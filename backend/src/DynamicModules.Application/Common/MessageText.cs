@@ -383,6 +383,14 @@ public static class MessageText
         // s3b3 報表小計與前 N 名
         ReportTopNOutOfRange = nameof(ReportTopNOutOfRange),
         ReportTopNOthersDeduped = nameof(ReportTopNOthersDeduped),
+        // s3b4 量值期間與列結構
+        ReportWindowNeedsRange = nameof(ReportWindowNeedsRange),
+        ReportStatementFormulaMissing = nameof(ReportStatementFormulaMissing),
+        ReportStatementFormulaHeading = nameof(ReportStatementFormulaHeading),
+        ReportStatementFormulaSelf = nameof(ReportStatementFormulaSelf),
+        ReportStatementFormulaCycle = nameof(ReportStatementFormulaCycle),
+        ReportStatementFormulaSyntax = nameof(ReportStatementFormulaSyntax),
+        ReportStatementTooManyLines = nameof(ReportStatementTooManyLines),
         // 還原後清掉的執行中紀錄寫進歷程的說明（備份設計 §6.5）
         BackupRestoredSetComplete = nameof(BackupRestoredSetComplete), BackupRestoredSetIncomplete = nameof(BackupRestoredSetIncomplete),
         // task-errors
@@ -3236,6 +3244,14 @@ public static class MessageText
         [ReportTopNOthersDeduped] = ("這張報表的分組會重複計算，不能把其餘併成『其他』", "This report's groups count some records more than once, so the rest cannot be combined into \"Others\"",
             "การจัดกลุ่มของรายงานนี้นับซ้ำ จึงรวมส่วนที่เหลือเป็น \"อื่น ๆ\" ไม่ได้",
             "Các nhóm của báo cáo này bị đếm trùng nên không thể gộp phần còn lại thành \"Khác\""),
+        // s3b4 量值期間與列結構
+        [ReportWindowNeedsRange] = ("期初、期末、累計類的量值需要日期區間", "Opening, closing and cumulative measures need a date range", "ตัวชี้วัดแบบยอดยกมา ยอดคงเหลือ และยอดสะสมต้องมีช่วงวันที่", "Giá trị đầu kỳ, cuối kỳ và lũy kế cần có khoảng ngày"),
+        [ReportStatementFormulaMissing] = ("第 {0} 列（{1}）的公式引用了不存在的列", "The formula on line {0} ({1}) refers to a line that does not exist", "สูตรของแถวที่ {0} ({1}) อ้างถึงแถวที่ไม่มีอยู่", "Công thức ở dòng {0} ({1}) tham chiếu đến dòng không tồn tại"),
+        [ReportStatementFormulaHeading] = ("第 {0} 列（{1}）的公式引用了標題列", "The formula on line {0} ({1}) refers to a heading line", "สูตรของแถวที่ {0} ({1}) อ้างถึงแถวหัวเรื่อง", "Công thức ở dòng {0} ({1}) tham chiếu đến dòng tiêu đề"),
+        [ReportStatementFormulaSelf] = ("第 {0} 列（{1}）的公式引用了自己", "The formula on line {0} ({1}) refers to itself", "สูตรของแถวที่ {0} ({1}) อ้างถึงตัวเอง", "Công thức ở dòng {0} ({1}) tham chiếu đến chính nó"),
+        [ReportStatementFormulaCycle] = ("第 {0} 列（{1}）的公式與其他列形成循環引用", "The formula on line {0} ({1}) forms a circular reference with other lines", "สูตรของแถวที่ {0} ({1}) อ้างอิงวนกับแถวอื่น", "Công thức ở dòng {0} ({1}) tạo tham chiếu vòng với các dòng khác"),
+        [ReportStatementFormulaSyntax] = ("第 {0} 列（{1}）的公式有誤：{2}", "The formula on line {0} ({1}) is invalid: {2}", "สูตรของแถวที่ {0} ({1}) ไม่ถูกต้อง: {2}", "Công thức ở dòng {0} ({1}) không hợp lệ: {2}"),
+        [ReportStatementTooManyLines] = ("列結構最多 {0} 列", "A statement layout can have at most {0} lines", "รายงานแบบงบมีได้สูงสุด {0} แถว", "Báo cáo dạng báo cáo tài chính có tối đa {0} dòng"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

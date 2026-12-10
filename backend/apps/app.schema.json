@@ -124,11 +124,18 @@
       "$comment": "格式 25 以下不收格式 26 的報表定義 subtotals、topN（s3b3 小計與前 N 名），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 25 } }, "required": ["formatVersion"] },
       "then": { "properties": { "reports": { "items": { "properties": { "definition": { "not": { "anyOf": [ { "required": ["subtotals"] }, { "required": ["topN"] } ] } } } } } } }
+    },
+    {
+      "$comment": "格式 26 以下不收格式 27 的報表定義 layout 與量值 window（s3b4 量值期間與列結構），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 26 } }, "required": ["formatVersion"] },
+      "then": { "properties": { "reports": { "items": { "properties": { "definition": { "allOf": [
+        { "not": { "required": ["layout"] } },
+        { "properties": { "measures": { "items": { "not": { "required": ["window"] } } } } } ] } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -395,7 +402,30 @@
           "topN": { "type": "object", "required": ["n", "by", "desc", "scope", "others"], "additionalProperties": false,
             "description": "格式 26 起（s3b3）：只顯示前 N 名，並列一起列出。n 的上限讀政策 report.maxTopN；by 是本報表的量值 Id；scope 是 all（全部分組一起排）或 perParent（最後一層在各自的上層分組內排，需要兩個以上分組）；others 為 true 時其餘併成一列「其他」（只限可相加的量值，結果會重複計算時不能開）。",
             "properties": { "n": { "type": "integer", "minimum": 1 }, "by": { "type": "string", "minLength": 1 }, "desc": { "type": "boolean" },
-              "scope": { "enum": ["all", "perParent"] }, "others": { "type": "boolean" } } } } }
+              "scope": { "enum": ["all", "perParent"] }, "others": { "type": "boolean" } } },
+          "measures": { "type": "array", "items": { "type": "object", "properties": {
+            "window": { "type": "object", "required": ["from", "to"], "additionalProperties": false,
+              "description": "格式 27 起（s3b4）：量值的期間基準，需要主要日期欄位與日期區間。合法組合：rangeStart→rangeEnd（本期）、beginning→beforeRangeStart（期初累計）、beginning→rangeEnd（期末累計）、fiscalYearStart→rangeEnd（本年累計）、fiscalYearStart→beforeRangeStart（年初至期初）；會計年度起始月讀政策 calendar.fiscalYearStartMonth。",
+              "properties": { "from": { "enum": ["rangeStart", "fiscalYearStart", "beginning"] }, "to": { "enum": ["rangeEnd", "beforeRangeStart"] } } } } } },
+          "layout": { "type": "object", "required": ["kind", "lines"], "additionalProperties": false,
+            "description": "格式 27 起（s3b4）：列結構（損益表式）。kind 目前只有 statement；groups 必須空，不收 subtotals、topN，viz 只能 table；columnGroup 設了就只能一個量值且只能本期。列數上限讀政策 report.maxStatementLines。公式列的運算式只收四則、括號、ROUND、IF，用 {列代號} 引用其他列的顯示值。",
+            "properties": {
+              "kind": { "const": "statement" },
+              "columnGroup": { "type": "object", "required": ["field"], "properties": { "field": { "type": "object" }, "bucket": { "enum": ["day", "week", "month", "quarter", "year", null] } } },
+              "lines": { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": "object", "required": ["id", "type", "label"],
+                "properties": {
+                  "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$" },
+                  "type": { "enum": ["heading", "data", "formula"] },
+                  "label": { "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "object" } ] },
+                  "filters": { "type": "array", "items": { "type": "object" } },
+                  "valueField": { "type": "object" },
+                  "expand": { "type": "object", "required": ["field"], "properties": { "field": { "type": "object" }, "hideZero": { "type": "boolean" } } },
+                  "expression": { "type": "string", "maxLength": 1000 },
+                  "negate": { "type": "boolean" },
+                  "indent": { "type": "integer", "minimum": 0, "maximum": 3 },
+                  "bold": { "type": "boolean" },
+                  "format": { "enum": ["number", "percent"] },
+                  "decimals": { "type": ["integer", "null"], "minimum": 0, "maximum": 6 } } } } } } } }
       }
     },
     "conversionBefore20": { "properties": { "header": { "not": { "required": ["same"] } } } },

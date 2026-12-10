@@ -107,7 +107,7 @@ public static class ReportRules
     /// <paramref name="maxTopN"/> 是政策 report.maxTopN 的生效值（null 時只擋技術上限）；<paramref name="existingTopN"/> 是修改前的 N：
     /// 調低政策後只擋這次把 N 加大的存檔（政策設計 §3.5）。
     /// </summary>
-    public static List<MessageRef> CheckShape(ReportDefinition d, int maxDays, int? maxTopN = null, int? existingTopN = null)
+    public static List<MessageRef> CheckShape(ReportDefinition d, int maxDays, int? maxTopN = null, int? existingTopN = null, int? maxLines = null, int? existingLines = null)
     {
         var errors = new List<MessageRef>();
         void Add(string literal) => errors.Add(MessageRef.Literal(literal));
@@ -168,7 +168,97 @@ public static class ReportRules
         if (CheckRange(d.DateRange, maxDays) is { } rangeError) Add(rangeError);
         if (d.DateRange is not null && d.PrimaryDateField is null) Add("設定日期區間需要選主要日期欄位");
         CheckStructure(d, task, maxTopN ?? PolicyCatalog.ReportMaxTopN.Max, existingTopN, errors);
+        CheckWindows(d, task, errors);
+        CheckLayout(d, task, maxLines ?? PolicyCatalog.ReportMaxStatementLines.Max, existingLines, errors);
         return errors;
+    }
+
+    /// <summary>套件驗證用：量值期間與列結構的結構檢查（與存檔同一套，不含模組與權限）。</summary>
+    public static List<MessageRef> CheckWindowsAndLayout(ReportDefinition d, int maxLines)
+    {
+        var errors = new List<MessageRef>();
+        var task = ReportDatasets.IsTask(d.Dataset);
+        CheckWindows(d, task, errors);
+        CheckLayout(d, task, maxLines, null, errors);
+        return errors;
+    }
+
+    /// <summary>量值的期間基準（s3b4 設計 §7.1）：五種合法組合；非本期的量值需要主要日期欄位與日期區間。</summary>
+    private static void CheckWindows(ReportDefinition d, bool task, List<MessageRef> errors)
+    {
+        var windowed = d.Measures.Where(m => m.Window is not null).ToList();
+        foreach (var m in windowed.Where(m => m.Window!.From is null || m.Window.To is null || !ReportWindows.IsValid(m.Window)))
+            errors.Add(MessageRef.Literal($"量值 {m.Id} 的期間不合法"));
+        if (windowed.Count == 0 || windowed.All(m => ReportWindows.IsThisPeriod(m.Window))) return;
+        if (task) errors.Add(MessageRef.Literal("任務資料來源不支援量值的期間"));
+        else if (d.PrimaryDateField is null || d.DateRange is null) errors.Add(MessageRef.Of(MessageText.ReportWindowNeedsRange));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex LineIdPattern = new("^[A-Za-z0-9_-]{1,40}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// 列結構（s3b4 設計 §8.1、§8.2）：只有 statement；groups 必須空、不收小計與前 N 名、圖表只能是表格；欄分組只能一個量值且只能本期（D-16）；
+    /// 公式列的引用錯誤與循環指出是哪一列；列數上限讀政策 report.maxStatementLines（調低後只擋增加列數的存檔）。
+    /// </summary>
+    private static void CheckLayout(ReportDefinition d, bool task, int maxLines, int? existingLines, List<MessageRef> errors)
+    {
+        if (d.Layout is not { } layout) return;
+        void Add(string literal) => errors.Add(MessageRef.Literal(literal));
+        if (task) { Add("任務資料來源不支援列結構"); return; }
+        if (layout.Kind != ReportLayout.Kinds.Statement) { Add("列結構的種類只能是 statement"); return; }
+        if (layout.Lines is null || layout.Lines.Any(l => l is null)) { Add("列結構的列清單必須提供，且不可有空項目"); return; }
+        if (d.Groups.Count > 0) Add("列結構報表不能設定分組");
+        if (d.Subtotals) Add("列結構報表不能顯示小計");
+        if (d.TopN is not null) Add("列結構報表不能設定前 N 名");
+        if (d.Viz != "table") Add("列結構報表只能用表格呈現");
+        if (d.Measures.Count == 0) Add("列結構報表至少要有一個量值（每個量值一欄）");
+        if (layout.Lines.Count == 0) Add("列結構至少要有一列");
+        if (layout.Lines.Count > maxLines && layout.Lines.Count > (existingLines ?? 0)) errors.Add(MessageRef.Of(MessageText.ReportStatementTooManyLines, maxLines));
+
+        if (layout.ColumnGroup is { } col)
+        {
+            if (col.Field is null) Add("欄分組必須指定欄位");
+            if (col.Bucket is not null && !Buckets.Contains(col.Bucket)) Add("分桶只能是 day、week、month、quarter、year");
+            if (d.Measures.Count != 1) Add("設了欄分組就只能有一個量值");
+            if (d.Measures.Any(m => !ReportWindows.IsThisPeriod(m.Window))) Add("設了欄分組，量值的期間只能是本期");
+        }
+
+        var measureKinds = d.Measures.Select(m => m.Kind).ToList();
+        var seen = new HashSet<string>();
+        foreach (var (line, i) in layout.Lines.Select((l, i) => (l, i)))
+        {
+            var name = $"第 {i + 1} 列";
+            if (line.Id is null || !LineIdPattern.IsMatch(line.Id)) Add($"{name}的代號只能用英數字、底線、連字號，最多 40 字");
+            else if (!seen.Add(line.Id)) Add($"{name}的代號 {line.Id} 重複");
+            if (line.Type is not (ReportLine.Types.Heading or ReportLine.Types.Data or ReportLine.Types.Formula)) { Add($"{name}的類型不合法"); continue; }
+            if (line.Label is null) Add($"{name}需要名稱");
+            else if (CheckMeasureLabel(line.Id ?? name, line.Label) is { } labelError) errors.Add(labelError);
+            if (line.Indent is < 0 or > ReportLine.MaxIndent) Add($"{name}的縮排必須是 0 到 {ReportLine.MaxIndent}");
+            if (line.Decimals is < 0 or > ReportLine.MaxDecimals) Add($"{name}的小數位數必須是 0 到 {ReportLine.MaxDecimals}");
+            if (line.Format is not null && !ReportLine.Formats.Contains(line.Format)) Add($"{name}的格式只能是 number 或 percent");
+            var data = line.Type == ReportLine.Types.Data;
+            if (!data && (line.Filters is { Count: > 0 } || line.ValueField is not null || line.Expand is not null || line.Negate))
+                Add($"{name}不是資料列，不能設定條件、數值欄位、展開或反號");
+            if (line.Type != ReportLine.Types.Formula && !string.IsNullOrEmpty(line.Expression)) Add($"{name}不是公式列，不能有運算式");
+            if (line.Filters?.Any(f => f?.Field is null || f.Op is null) == true) Add($"{name}的條件不可有空項目");
+            if (line.ValueField is not null && measureKinds.Any(k => k is not ("sum" or "avg" or "median" or "min" or "max")))
+                Add($"{name}改用數值欄位時，所有量值都必須是加總、平均、中位數、最小或最大");
+            if (line.Expand is not null && line.Expand.Field is null) Add($"{name}的展開欄位必須指定");
+        }
+        if (layout.Lines.All(l => l.Id is not null))
+            foreach (var issue in StatementFormulas.Validate(layout.Lines))
+            {
+                var line = layout.Lines[issue.LineIndex];
+                var label = line.Label?.Values.Values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? line.Id;
+                errors.Add(issue.Problem switch
+                {
+                    StatementFormulas.Problem.Missing => MessageRef.Of(MessageText.ReportStatementFormulaMissing, issue.LineIndex + 1, label),
+                    StatementFormulas.Problem.Heading => MessageRef.Of(MessageText.ReportStatementFormulaHeading, issue.LineIndex + 1, label),
+                    StatementFormulas.Problem.Self => MessageRef.Of(MessageText.ReportStatementFormulaSelf, issue.LineIndex + 1, label),
+                    StatementFormulas.Problem.Cycle => MessageRef.Of(MessageText.ReportStatementFormulaCycle, issue.LineIndex + 1, label),
+                    _ => MessageRef.Of(MessageText.ReportStatementFormulaSyntax, issue.LineIndex + 1, label, issue.Message ?? ""),
+                });
+            }
     }
 
     /// <summary>分組小計與前 N 名（s3b3 設計 §5、§6）。「其他」能不能用要看分組欄位型別，見 <see cref="CheckOthers"/>。</summary>
@@ -271,6 +361,21 @@ public static class ReportRules
         }
         if (d.PrimaryDateField is not null && Resolve(d.PrimaryDateField) is { } primary && !IsDateLike(primary))
             errors.Add("主要日期欄位必須是日期或日期時間");
+        if (d.Layout is { } layoutDef)
+        {
+            if (layoutDef.ColumnGroup is { } colGroup && Resolve(colGroup.Field) is { } colField)
+            {
+                if (!ReportFieldEligibility.CanGroup(colField)) errors.Add($"欄位 {colGroup.Field.FieldId} 不能分組");
+                if (colGroup.Bucket is not null && !IsDateLike(colField)) errors.Add($"欄位 {colGroup.Field.FieldId} 不是日期欄位，不能分桶");
+            }
+            foreach (var line in layoutDef.Lines)
+            {
+                if (line.Expand is { } expand && Resolve(expand.Field) is { } expandField && !ReportFieldEligibility.CanGroup(expandField))
+                    errors.Add($"欄位 {expand.Field.FieldId} 不能用來展開");
+                if (line.ValueField is { } valueField && Resolve(valueField) is { } vf && !ReportFieldEligibility.CanSum(vf) && !ReportFieldEligibility.CanMinMax(vf))
+                    errors.Add($"欄位 {valueField.FieldId} 不能當作數值欄位");
+            }
+        }
 
         ReportFilter? Normalize(ReportFilter f)
         {
@@ -291,11 +396,15 @@ public static class ReportRules
 
         var filters = d.Filters.Select(Normalize).ToList();
         var measures = d.Measures.Select(m => m.Condition is null ? m : m with { Condition = Normalize(m.Condition) ?? m.Condition }).ToList();
+        var layout = d.Layout is null ? null : d.Layout with
+        {
+            Lines = [.. d.Layout.Lines.Select(l => l.Filters is null ? l : l with { Filters = [.. l.Filters.Select(f => Normalize(f) ?? f)] })],
+        };
         if (errors.Count > 0) return (errors, null);
         // 明寫 module 存成 null、任務資料來源的主模組存成 ""：與不帶 dataset 的定義逐字相同（J23）
         return (errors, d with
         {
-            Filters = filters.Select(f => f!).ToList(), Measures = measures,
+            Filters = filters.Select(f => f!).ToList(), Measures = measures, Layout = layout,
             Dataset = task ? d.Dataset : null, MainModuleKey = task ? "" : d.MainModuleKey,
         });
     }

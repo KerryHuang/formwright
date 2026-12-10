@@ -1,0 +1,481 @@
+using System.Text.Json;
+using ClosedXML.Excel;
+using DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords;
+using DynamicModules.Application.Dynamic.ModuleService.Data;
+using DynamicModules.Application.Dynamic.PolicyService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.ReportService;
+using DynamicModules.Application.Dynamic.ReportService.Commands.CreateReport;
+using DynamicModules.Application.Dynamic.ReportService.Commands.UpdateReport;
+using DynamicModules.Application.Dynamic.ReportService.Data;
+using DynamicModules.Application.Dynamic.ReportService.Queries.ExportReport;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Policies;
+using DynamicModules.Domain.Reports;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+
+namespace DynamicModules.ApplicationTests.Dynamic;
+
+/// <summary>
+/// s3b4 量值期間（設計 §7；T-WN1～T-WN4）與列結構（設計 §8；T-ST1～T-ST3、T-ST5～T-ST9）。
+/// SQL 路徑與記憶體路徑用同一份資料各跑一次，結果必須逐格相同；SqlOnly 不能出現退回原因（T-ST7）。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class ReportWindowStatementTests : ReportTestBase
+{
+    private static readonly (DateOnly From, DateOnly To) October = (new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31));
+
+    private async Task Prepare()
+    {
+        await Arrange();
+        foreach (var module in new[] { "customer", "order", "shipment" })
+            foreach (var f in (await Detail(module)).Blocks.SelectMany(b => b.Fields))
+                (await Update(f, f.Config with { IsFilterable = true })).IsSuccess.Should().BeTrue();
+        await Svc<ISystemSettingRepository>().SetAsync(SystemSetting.IndexBackfillVersion, RecordIndexer.BackfillVersion, CancellationToken.None);
+        await Db.Context.SaveChangesAsync();
+    }
+
+    private async Task<long> Seed(string due, string note, decimal amount, string? status = null)
+    {
+        var values = new List<(FieldResponse, object?)> { (Due, due), (Note, note), (Amount, amount) };
+        if (status is not null) values.Add((Status, status));
+        var id = await Insert("order", "admin", [.. values]);
+        var m = (await Svc<IModuleRepository>().GetByKeyAsync("order", true, CancellationToken.None))!;
+        var record = await Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().SingleAsync(r => r.Id == id);
+        var rows = RecordIndexer.Build(m, RecordValueProcessor.Parse(record.ValuesJson), Svc<FieldTypeRegistry>());
+        foreach (var row in rows) row.RecordId = id;
+        Db.Context.AddRange(rows);
+        await Db.Context.SaveChangesAsync();
+        return id;
+    }
+
+    private async Task<ReportResult> RunWith(ReportDefinition d, ReportEngineMode engine, ReportRunOptions? o = null)
+    {
+        Svc<ReportOptions>().Engine = engine;
+        return await Svc<ReportRunner>().RunAsync(d, o ?? new ReportRunOptions(null, null, Window: October), CancellationToken.None);
+    }
+
+    private async Task<(ReportResult Memory, ReportResult Sql)> Both(ReportDefinition d, ReportRunOptions? o = null) =>
+        (await RunWith(d, ReportEngineMode.MemoryOnly, o), await RunWith(d, ReportEngineMode.SqlOnly, o));
+
+    private static ReportMeasure W(string id, string kind, ReportFieldRef? field, ReportWindow? window, ReportFilter? cond = null) =>
+        new(id, kind, field, cond, Window: window);
+
+    private static readonly ReportWindow Opening = new("beginning", "beforeRangeStart"), Closing = new("beginning", "rangeEnd"),
+        YearToDate = new("fiscalYearStart", "rangeEnd"), YearToOpening = new("fiscalYearStart", "beforeRangeStart");
+
+    // ---- 量值期間 ----
+
+    private ReportDefinition Inventory() => Def(groups: [G(MainF(Note))], primary: MainF(Due), range: new ReportDateRange("thisMonth", null), measures:
+    [
+        W("open", "sum", MainF(Amount), Opening),
+        W("in", "sum", MainF(Amount), null, F(MainF(Amount), "gt", 0)),
+        W("out", "sum", MainF(Amount), null, F(MainF(Amount), "lt", 0)),
+        W("close", "sum", MainF(Amount), Closing),
+    ]);
+
+    [Fact]
+    public async Task Windows_OpeningInOutClosing_BothEngines_T_WN1()
+    {
+        await Prepare();
+        await Seed("2026-09-10", "X", 10);
+        await Seed("2026-10-05", "X", 5);
+        await Seed("2026-10-20", "X", -3);
+        await Seed("2026-11-02", "X", 4);
+        await Seed("2026-11-03", "Y", 7);   // 區間之後才有資料的分組不出現
+
+        var (memory, sql) = await Both(Inventory());
+
+        foreach (var r in new[] { memory, sql })
+        {
+            r.State.Should().Be("ok");
+            var x = r.Groups!.Single();
+            x.GroupKeys.Should().Equal("X");
+            x.Values["open"].Should().Be(10);
+            x.Values["in"].Should().Be(5);
+            x.Values["out"].Should().Be(-3);
+            x.Values["close"].Should().Be(12);
+            r.Total!["close"].Should().Be(12);
+        }
+        memory.Engine.Should().Be("memory");
+        sql.Engine.Should().Be("sql");
+        sql.FallbackReasons.Should().BeEmpty();
+        sql.Groups!.Single().Values.Should().BeEquivalentTo(memory.Groups!.Single().Values);
+    }
+
+    [Fact]
+    public async Task Windows_GroupOnlyInOpening_ShowsEmptyCollectionValuesForOtherWindows()
+    {
+        await Prepare();
+        await Seed("2026-08-10", "Z", 50);
+        await Seed("2026-10-05", "X", 5);
+
+        var (memory, sql) = await Both(Inventory());
+
+        foreach (var r in new[] { memory, sql })
+        {
+            var z = r.Groups!.Single(g => g.GroupKeys[0] == "Z");
+            z.Values["open"].Should().Be(50);
+            z.Values["in"].Should().BeNull("本期沒有資料：加總空白");
+            z.Values["close"].Should().Be(50);
+        }
+    }
+
+    [Fact]
+    public async Task Windows_FiscalYear_FollowsPolicy_T_WN2()
+    {
+        await Prepare();
+        await Seed("2026-03-01", "X", 1);
+        await Seed("2026-07-15", "X", 10);
+        await Seed("2026-10-05", "X", 100);
+        var d = Def(groups: [G(MainF(Note))], primary: MainF(Due), measures:
+            [W("ytd", "sum", MainF(Amount), YearToDate), W("ytdOpening", "sum", MainF(Amount), YearToOpening)]);
+
+        var factory = await RunWith(d, ReportEngineMode.SqlOnly);
+        factory.Groups!.Single().Values["ytd"].Should().Be(111, "出廠 1 月：2026/1/1–10/31");
+        factory.Groups!.Single().Values["ytdOpening"].Should().Be(11);
+
+        (await Send(new UpdateSystemPolicyRequest(PolicyCatalog.CalendarFiscalYearStartMonth.Code, JsonSerializer.SerializeToElement(7)))).IsSuccess.Should().BeTrue();
+        Svc<IPolicyReader>().Invalidate();
+        var (memory, sql) = await Both(d);
+        foreach (var r in new[] { memory, sql })
+        {
+            r.Groups!.Single().Values["ytd"].Should().Be(110, "7 月起：2026/7/1–10/31");
+            r.Groups!.Single().Values["ytdOpening"].Should().Be(10);
+        }
+    }
+
+    [Fact]
+    public async Task Windows_Validation_NeedsDateRange_T_WN3()
+    {
+        await Prepare();
+        var withoutRange = Inventory() with { DateRange = null };
+        var created = await Send(new CreateReportRequest(TestI18n.ZhOnly("進出存"), withoutRange));
+        created.IsSuccess.Should().BeFalse();
+        JsonSerializer.Serialize(created.Errors, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Should().Contain("需要日期區間");
+        var withoutPrimary = Inventory() with { PrimaryDateField = null };
+        (await Send(new CreateReportRequest(TestI18n.ZhOnly("進出存"), withoutPrimary))).IsSuccess.Should().BeFalse();
+        (await Send(new CreateReportRequest(TestI18n.ZhOnly("進出存"), Inventory()))).IsSuccess.Should().BeTrue();
+        var bad = Inventory() with { Measures = [W("x", "sum", MainF(Amount), new ReportWindow("rangeStart", "beforeRangeStart"))] };
+        (await Send(new CreateReportRequest(TestI18n.ZhOnly("進出存"), bad))).IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Windows_CardCompare_EachPeriodUsesItsOwnWindow_T_WN4()
+    {
+        await Prepare();
+        await Seed("2026-08-10", "X", 10);
+        await Seed("2026-09-10", "X", 20);
+        await Seed("2026-10-10", "X", 30);
+        var d = Def(primary: MainF(Due), range: new ReportDateRange("thisMonth", null), measures: [W("close", "sum", MainF(Amount), Closing)]);
+
+        var september = await RunWith(d, ReportEngineMode.SqlOnly, new ReportRunOptions(null, null, Window: (new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30))));
+        var october = await RunWith(d, ReportEngineMode.SqlOnly);
+
+        september.Total!["close"].Should().Be(30, "9 月底累計：10 + 20");
+        october.Total!["close"].Should().Be(60);
+    }
+
+    [Fact]
+    public async Task Windows_Drill_UsesTheWindowOfTheClickedMeasure_Section7_3()
+    {
+        await Prepare();
+        await Seed("2026-09-10", "X", 10);
+        await Seed("2026-10-05", "X", 5);
+        var d = Inventory() with { Columns = [MainF(Note), MainF(Due)] };
+
+        foreach (var engine in new[] { ReportEngineMode.MemoryOnly, ReportEngineMode.Auto })
+        {
+            var opening = await RunWith(d, engine, new ReportRunOptions(null, ["X"], Window: October, DrillMeasureId: "open"));
+            opening.DetailRows.Should().ContainSingle("點期初累計那格：只有 9 月的記錄");
+            var closing = await RunWith(d, engine, new ReportRunOptions(null, ["X"], Window: October, DrillMeasureId: "close"));
+            closing.DetailRows.Should().HaveCount(2);
+        }
+    }
+
+    // ---- 列結構 ----
+
+    private static I18nText T(string text) => TestI18n.ZhOnly(text);
+
+    private ReportLine Heading(string id, string label) => new(id, ReportLine.Types.Heading, T(label), null, null, null, null, false, 0, false, "number", null);
+
+    private ReportLine Data(string id, string label, List<ReportFilter>? filters, ReportExpand? expand = null, bool negate = false, int indent = 1, ReportFieldRef? valueField = null) =>
+        new(id, ReportLine.Types.Data, T(label), filters, valueField, expand, null, negate, indent, false, "number", null);
+
+    private ReportLine Formula(string id, string label, string expression, string format = "number", bool bold = true) =>
+        new(id, ReportLine.Types.Formula, T(label), null, null, null, expression, false, 0, bold, format, null);
+
+    private ReportDefinition Statement(List<ReportLine> lines, ReportColumnGroup? columnGroup = null, ReportWindow? window = null) =>
+        Def(primary: MainF(Due), range: new ReportDateRange("thisMonth", null), measures: [W("s", "sum", MainF(Amount), window)]) with
+        { Layout = new ReportLayout(ReportLayout.Kinds.Statement, columnGroup, lines), Viz = "table" };
+
+    /// <summary>收入（狀態＝進行中，兩個科目 600、400，另有一個本期為 0 的科目）、成本（狀態＝已完成，金額為負）、費用（備註＝E1，沒有狀態）。</summary>
+    private async Task SeedIncome()
+    {
+        await Seed("2026-10-05", "A1", 600, OptOpen);
+        await Seed("2026-10-06", "A2", 400, OptOpen);
+        await Seed("2026-10-07", "A3", 0, OptOpen);
+        await Seed("2026-10-08", "C1", -600, OptDone);
+        await Seed("2026-10-09", "E1", -250);
+    }
+
+    private List<ReportLine> IncomeLines(bool hideZero = true) =>
+    [
+        Heading("h", "損益"),
+        Data("rev", "營業收入", [F(MainF(Status), "eq", OptOpen)], new ReportExpand(MainF(Note), hideZero)),
+        Data("cogs", "營業成本", [F(MainF(Status), "eq", OptDone)], negate: true),
+        Formula("gp", "營業毛利", "{rev} - {cogs}"),
+        Data("opex", "營業費用", [F(MainF(Note), "eq", "E1")], negate: true),
+        Formula("op", "營業利益", "{gp} - {opex}"),
+        Formula("margin", "毛利率", "{gp} / {rev}", "percent"),
+    ];
+
+    private static StatementLine Line(ReportResult r, string id) => r.Statement!.Lines.Single(l => l.Id == id);
+
+    [Fact]
+    public async Task Statement_IncomeNumbers_BothEnginesIdentical_T_ST1_T_ST7()
+    {
+        await Prepare();
+        await SeedIncome();
+
+        var (memory, sql) = await Both(Statement(IncomeLines()));
+
+        foreach (var r in new[] { memory, sql })
+        {
+            r.State.Should().Be("ok");
+            r.Groups.Should().BeNull();
+            r.Total.Should().BeNull();
+            Line(r, "h").Values.Should().BeEmpty();
+            Line(r, "rev").Values.Should().Equal(new decimal?[] { 1000 });
+            Line(r, "rev").Children!.Select(c => (c.Label, c.Values[0])).Should().Equal(("A1", (decimal?)600), ("A2", 400));
+            Line(r, "cogs").Values.Should().Equal(new decimal?[] { 600 });
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 400 });
+            Line(r, "opex").Values.Should().Equal(new decimal?[] { 250 });
+            Line(r, "op").Values.Should().Equal(new decimal?[] { 150 });
+            Line(r, "margin").Values.Should().Equal(new decimal?[] { 0.4m });
+        }
+        memory.Engine.Should().Be("memory");
+        sql.Engine.Should().Be("sql");
+        sql.FallbackReasons.Should().BeEmpty("T-ST7：SqlOnly 不出現退回原因");
+        JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+    }
+
+    [Fact]
+    public async Task Statement_ExpandHideZero_T_ST3()
+    {
+        await Prepare();
+        await SeedIncome();
+
+        var (hidden, hiddenSql) = await Both(Statement(IncomeLines(hideZero: true)));
+        var (shown, shownSql) = await Both(Statement(IncomeLines(hideZero: false)));
+
+        foreach (var r in new[] { hidden, hiddenSql }) Line(r, "rev").Children!.Select(c => c.Label).Should().Equal("A1", "A2");
+        foreach (var r in new[] { shown, shownSql })
+        {
+            Line(r, "rev").Children!.Select(c => c.Label).Should().Equal("A1", "A2", "A3");
+            Line(r, "rev").Children![2].Values[0].Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public async Task Statement_ColumnGroup_MonthsAndTotalColumn_T_ST2()
+    {
+        await Prepare();
+        await Seed("2026-08-05", "A1", 10, OptOpen);
+        await Seed("2026-09-05", "A1", 20, OptOpen);
+        await Seed("2026-10-05", "A1", 30, OptOpen);
+        await Seed("2026-10-06", "A2", 5, OptOpen);
+        await Seed("2026-10-07", "C1", 9, OptDone);
+        var lines = new List<ReportLine>
+        {
+            Data("rev", "收入", [F(MainF(Status), "eq", OptOpen)], new ReportExpand(MainF(Note), true)),
+            Data("cogs", "成本", [F(MainF(Status), "eq", OptDone)]),
+            Formula("gp", "毛利", "{rev} - {cogs}"),
+        };
+        var d = Statement(lines, new ReportColumnGroup(MainF(Due), "month"));
+        var o = new ReportRunOptions(null, null, Window: (new DateOnly(2026, 8, 1), new DateOnly(2026, 10, 31)));
+
+        var (memory, sql) = await Both(d, o);
+
+        foreach (var r in new[] { memory, sql })
+        {
+            r.Statement!.Columns.Select(c => c.Key).Should().Equal("2026-08", "2026-09", "2026-10", ReportRunner.TotalColumnKey);
+            Line(r, "rev").Values.Should().Equal(new decimal?[] { 10, 20, 35, 65 });
+            Line(r, "rev").Children!.Single(c => c.Label == "A1").Values.Should().Equal(new decimal?[] { 10, 20, 30, 60 });
+            Line(r, "rev").Children!.Single(c => c.Label == "A2").Values.Should().Equal(new decimal?[] { null, null, 5, 5 });
+            Line(r, "cogs").Values.Should().Equal(new decimal?[] { null, null, 9, 9 });
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { null, null, 26, 56 }, "任一運算元空白則空白，合計欄獨立計算");
+        }
+        // 合計欄等於獨立重算的值
+        var independent = await RunWith(Def(primary: MainF(Due), measures: [M("s", "sum", MainF(Amount))], filters: [F(MainF(Status), "eq", OptOpen)]), ReportEngineMode.SqlOnly, o);
+        Line(sql, "rev").Values.Last().Should().Be(independent.Total!["s"]);
+        JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+    }
+
+    [Fact]
+    public async Task Statement_ValueField_UsesAnotherNumericField()
+    {
+        await Prepare();
+        var id = await Seed("2026-10-05", "A1", 600, OptOpen);
+        var withPrice = Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == id);
+        _ = withPrice;
+        var lines = new List<ReportLine> { Data("amt", "金額", [F(MainF(Status), "eq", OptOpen)]), Data("other", "改用牌價", [F(MainF(Status), "eq", OptOpen)], valueField: MainF(Price)) };
+
+        var (memory, sql) = await Both(Statement(lines));
+
+        foreach (var r in new[] { memory, sql })
+        {
+            Line(r, "amt").Values[0].Should().Be(600);
+            Line(r, "other").Values[0].Should().BeNull("牌價沒有值");
+        }
+    }
+
+    [Fact]
+    public async Task Statement_Permission_HiddenFieldInLineCondition_WholeReportRestricted_T_ST5()
+    {
+        await Prepare();
+        await SeedIncome();
+        var lines = new List<ReportLine> { Data("rev", "收入", [F(MainF(Status), "eq", OptOpen)]), Data("secret", "機密", [F(MainF(Secret), "eq", "x")]) };
+        var d = Statement(lines);
+        (await RunWith(d, ReportEngineMode.Auto)).State.Should().BeOneOf("ok", "empty");
+
+        As("sales01");
+        var r = await RunWith(d, ReportEngineMode.Auto);
+
+        r.State.Should().Be("restricted");
+        r.Statement.Should().BeNull("不回部分結果");
+    }
+
+    [Fact]
+    public async Task Statement_Drill_LineCellAndExpandedChild_T_ST6()
+    {
+        await Prepare();
+        await SeedIncome();
+        var d = Statement(IncomeLines(hideZero: false)) with { Columns = [MainF(Note), MainF(Due), MainF(Amount)] };
+
+        foreach (var engine in new[] { ReportEngineMode.MemoryOnly, ReportEngineMode.Auto })
+        {
+            var rev = await RunWith(d, engine, new ReportRunOptions(null, null, Window: October, DrillLine: new StatementDrill("rev", null, null, "s")));
+            rev.DetailRows.Should().HaveCount(3, "收入列：三筆進行中的分錄");
+            var child = await RunWith(d, engine, new ReportRunOptions(null, null, Window: October, DrillLine: new StatementDrill("rev", null, "A2", "s")));
+            child.DetailRows.Should().ContainSingle();
+            (await RunWith(d, engine, new ReportRunOptions(null, null, Window: October, DrillLine: new StatementDrill("gp", null, null, "s")))).DetailRows.Should().BeNullOrEmpty("公式列不能下鑽");
+            (await RunWith(d, engine, new ReportRunOptions(null, null, Window: October, DrillLine: new StatementDrill("h", null, null, "s")))).DetailRows.Should().BeNullOrEmpty("標題列不能下鑽");
+        }
+    }
+
+    [Fact]
+    public async Task Statement_Validation_Rules_T_ST4()
+    {
+        await Prepare();
+        async Task<string> Save(ReportDefinition d)
+        {
+            var r = await Send(new CreateReportRequest(T("報表"), d));
+            return r.IsSuccess ? "" : JsonSerializer.Serialize(r.Errors, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        }
+        var ok = Statement(IncomeLines());
+        (await Save(ok)).Should().BeEmpty();
+
+        var withGroups = ok with { Groups = [G(MainF(Note))] };
+        (await Save(withGroups)).Should().Contain("不能設定分組");
+        (await Save(ok with { Viz = "bar" })).Should().Contain("只能用表格");
+        (await Save(ok with { Subtotals = true })).Should().Contain("小計");
+
+        string Expr(string expr, string? hid = null)
+        {
+            var lines = new List<ReportLine> { Heading("h", "標題"), Data("a", "甲", null), Formula("f", "公式", expr) };
+            return Save(Statement(lines)).Result;
+        }
+        Expr("{zzz} + 1").Should().Contain("第 3 列（公式）的公式引用了不存在的列");
+        Expr("{h} + 1").Should().Contain("引用了標題列");
+        Expr("{f} + 1").Should().Contain("引用了自己");
+        Expr("TODAY()").Should().Contain("第 3 列");
+        var cycle = new List<ReportLine> { Data("a", "甲", null), Formula("x", "乙", "{y} + 1"), Formula("y", "丙", "{x} + 1") };
+        (await Save(Statement(cycle))).Should().Contain("循環");
+
+        var twoMeasures = Statement(IncomeLines(), new ReportColumnGroup(MainF(Due), "month")) with { Measures = [M("s", "sum", MainF(Amount)), M("n", "countMain")] };
+        (await Save(twoMeasures)).Should().Contain("只能有一個量值");
+        var windowed = Statement(IncomeLines(), new ReportColumnGroup(MainF(Due), "month"), Closing);
+        (await Save(windowed)).Should().Contain("只能是本期");
+        (await Save(Statement([Data("a", "甲", null), Data("a", "乙", null)]))).Should().Contain("重複");
+    }
+
+    [Fact]
+    public async Task Statement_MaxLines_PolicyIsRaiseOnly()
+    {
+        await Prepare();
+        var lines = Enumerable.Range(0, 12).Select(i => Data($"l{i}", $"列{i}", null)).ToList();
+        var created = await Send(new CreateReportRequest(T("報表"), Statement(lines)));
+        created.IsSuccess.Should().BeTrue();
+        var id = ((ReportDetail)created.Data!).Id;
+
+        (await Send(new UpdateSystemPolicyRequest(PolicyCatalog.ReportMaxStatementLines.Code, JsonSerializer.SerializeToElement(10)))).IsSuccess.Should().BeTrue();
+        Svc<IPolicyReader>().Invalidate();
+
+        (await Send(new CreateReportRequest(T("報表"), Statement(lines)))).IsSuccess.Should().BeFalse("新增超過上限");
+        (await Send(new UpdateReportRequest(id, T("改名"), Statement(lines)))).IsSuccess.Should().BeTrue("既有 12 列照常存");
+        (await Send(new UpdateReportRequest(id, T("改名"), Statement([.. lines, Data("more", "更多", null)])))).IsSuccess.Should().BeFalse("增加才檢查");
+        var run = await RunWith(Statement(lines), ReportEngineMode.Auto);
+        run.State.Should().BeOneOf("ok", "empty");
+    }
+
+    [Fact]
+    public async Task Statement_Export_KeepsIndentBoldAndPercent_T_ST10()
+    {
+        await Prepare();
+        await SeedIncome();
+        var d = Statement(IncomeLines());
+        var created = await Send(new CreateReportRequest(T("損益"), d));
+        created.IsSuccess.Should().BeTrue();
+        var id = ((ReportDetail)created.Data!).Id;
+
+        // 匯出走報表自己的區間（本月）；測試資料在 10 月，所以另用固定窗口的結果核對畫面，這裡只驗版面
+        var r = await Send(new ExportReportRequest(id, "zh-TW"));
+        r.IsSuccess.Should().BeTrue(r.Message);
+        using var wb = new XLWorkbook(new MemoryStream(((ExportFile)r.Data!).Content));
+        var ws = wb.Worksheets.Single();
+        var rows = ws.RowsUsed().Skip(1).ToList();
+        rows.Select(x => x.Cell(1).GetString()).Should().Equal("損益", "營業收入", "營業成本", "營業毛利", "營業費用", "營業利益", "毛利率");
+        rows[3].Style.Font.Bold.Should().BeTrue();
+        rows[1].Cell(1).Style.Alignment.Indent.Should().Be(1);
+        rows[0].Cell(1).Style.Alignment.Indent.Should().Be(0);
+    }
+
+    // ---- 試算表預演（T-ST9）：分組＋小計＋量值期間 ----
+
+    [Fact]
+    public async Task TrialBalance_OpeningPlusMovementEqualsClosing_PerGroupAndSubtotals_T_ST9()
+    {
+        await Prepare();
+        // 分類（狀態）→ 科目（備註）：期初資料在 9 月，本期 10 月的借（正）貸（負）
+        await Seed("2026-09-01", "A1", 100, OptOpen);
+        await Seed("2026-10-02", "A1", 30, OptOpen);
+        await Seed("2026-10-03", "A1", -10, OptOpen);
+        await Seed("2026-09-05", "A2", 50, OptOpen);
+        await Seed("2026-10-04", "C1", -5, OptDone);
+        var d = Def(groups: [G(MainF(Status)), G(MainF(Note))], primary: MainF(Due), range: new ReportDateRange("thisMonth", null), measures:
+        [
+            W("open", "sum", MainF(Amount), Opening), W("debit", "sum", MainF(Amount), null, F(MainF(Amount), "gt", 0)),
+            W("credit", "sum", MainF(Amount), null, F(MainF(Amount), "lt", 0)), W("close", "sum", MainF(Amount), Closing),
+        ]) with { Subtotals = true };
+
+        var (memory, sql) = await Both(d);
+
+        foreach (var r in new[] { memory, sql })
+        {
+            foreach (var g in r.Groups!)
+                (g.Values["open"] ?? 0).Should().Be((g.Values["close"] ?? 0) - (g.Values["debit"] ?? 0) - (g.Values["credit"] ?? 0), string.Join("/", g.GroupKeys));
+            var open = r.Subtotals!.Single(s => s.Keys[0] == OptOpen);
+            open.Values["open"].Should().Be(150);
+            open.Values["close"].Should().Be(170);
+            r.Total!["close"].Should().Be(165);
+        }
+        JsonSerializer.Serialize(sql.Subtotals).Should().Be(JsonSerializer.Serialize(memory.Subtotals));
+        sql.Groups!.Select(g => string.Join("/", g.GroupKeys)).Should().Equal(memory.Groups!.Select(g => string.Join("/", g.GroupKeys)));
+    }
+}

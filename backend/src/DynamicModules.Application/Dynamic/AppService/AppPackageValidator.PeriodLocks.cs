@@ -15,6 +15,9 @@ public static partial class AppPackageValidator
     /// <summary>格式 26（s3b3）：報表定義的 subtotals、topN；25 以下帶了整份拒絕（AppJson）。</summary>
     public const int ReportStructureFormatVersion = 26;
 
+    /// <summary>格式 27（s3b4）：報表量值的 window 與報表定義的 layout；26 以下帶了整份拒絕（AppJson）。</summary>
+    public const int ReportWindowLayoutFormatVersion = 27;
+
     private static void PeriodLockStructure(AppPackageData p, List<string> errors)
     {
         if (p.PeriodLocks is not { Count: > 0 } locks) return;

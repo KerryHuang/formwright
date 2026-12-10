@@ -38,3 +38,19 @@ public record ReportLine(
 
 /// <summary>資料列的展開：依 Field 的每個值列出子列，資料列本身是這些子列的合計；HideZero 隱藏每欄都為空或 0 的子列。</summary>
 public record ReportExpand(ReportFieldRef Field, bool HideZero);
+
+/// <summary>列結構引用的欄位（欄分組、列條件、改用的數值欄位、展開欄位）；權限、載入與刪除前的引用盤點都用它。</summary>
+public static class ReportLayoutRefs
+{
+    public static IEnumerable<ReportFieldRef> Of(ReportLayout? layout)
+    {
+        if (layout is null) yield break;
+        if (layout.ColumnGroup is { } col) yield return col.Field;
+        foreach (var line in layout.Lines ?? [])
+        {
+            foreach (var f in line.Filters ?? []) yield return f.Field;
+            if (line.ValueField is { } v) yield return v;
+            if (line.Expand is { } e) yield return e.Field;
+        }
+    }
+}

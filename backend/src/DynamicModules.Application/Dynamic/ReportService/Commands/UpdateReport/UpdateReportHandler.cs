@@ -19,7 +19,8 @@ public class UpdateReportHandler(
         if (report.OwnerUserId != viewer.UserId) return ServiceResult.Forbidden();
 
         var (definition, failure) = await validator.ValidateAsync(
-            request.Name, report.NameI18n, request.Definition, ct, ReportDefinition.Parse(report.DefinitionJson).TopN?.N);
+            request.Name, report.NameI18n, request.Definition, ct,
+            ReportDefinition.Parse(report.DefinitionJson).TopN?.N, ReportDefinition.Parse(report.DefinitionJson).Layout?.Lines?.Count);
         if (definition is null) return failure!;
 
         report.NameI18n = request.Name!.Compacted();

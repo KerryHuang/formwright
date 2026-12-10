@@ -79,7 +79,7 @@ public partial class ReportRunner(
     /// </summary>
     private sealed record SourceRows(
         IReadOnlyDictionary<string, Bound> Bound, List<ReportRow> Rows, Side Main, Side? Child, Module RowModule,
-        RunContext Ctx, ReportAppliedRange? Applied, List<string> FallbackReasons, Func<long, long>? TaskIdOf = null);
+        RunContext Ctx, ReportAppliedRange? Applied, List<string> FallbackReasons, Func<long, long>? TaskIdOf = null, WindowPlan? Windows = null);
 
     /// <summary>Done 不為 null 時直接回它（早退、SQL 路徑的結果）；否則 Rows 交給共用尾段。</summary>
     private sealed record SourceLoad(ReportResult? Done, SourceRows? Rows);
@@ -108,8 +108,19 @@ public partial class ReportRunner(
         // 同一次執行只取一次營運時區偏移
         var offset = systemPolicy.BusinessOffset;
 
+        // 列結構報表：每個資料列拆成一般的聚合報表跑（s3b4 設計 §8.3），結果組成 Statement
+        if (d.Layout is not null) return await RunStatementAsync(d, o, basis, frozen, lc, ct);
+        // 量值期間：下鑽換成固定窗口的一般執行；否則依窗口拆開計算（設計 §7）
+        WindowPlan? windows = null;
+        if (ReportDatasets.IsModule(d.Dataset) && d.Measures.Any(m => !ReportWindows.IsThisPeriod(m.Window)))
+        {
+            var planned = await PlanWindowsAsync(d, o, basis, ct);
+            if (planned is null) return FailResult(FieldMissingState, messages.Get(lc, MessageText.ReportWindowNeedsRange), basis, frozen);
+            (d, o, windows) = planned.Value;
+        }
+
         // 1–6 由資料來源載入、組格子、套條件；不認得的資料來源 fail closed
-        var load = ReportDatasets.IsModule(d.Dataset) ? await LoadModuleAsync(d, o, basis, frozen, lc, offset, ct)
+        var load = ReportDatasets.IsModule(d.Dataset) ? await LoadModuleAsync(d, o, basis, frozen, lc, offset, windows, ct)
             : ReportDatasets.IsTask(d.Dataset) ? await LoadTasksAsync(d, o, basis, frozen, lc, offset, ct)
             : new SourceLoad(FailResult(ModuleDisabledState, messages.Get(lc, ReportText.ModuleDisabled), basis, frozen), null);
         if (load.Done is { } done) return done;
@@ -118,7 +129,7 @@ public partial class ReportRunner(
 
     /// <summary>模組來源：步驟 1–6（授權、綁欄位、SQL 路徑、載入、組格子、套條件）。</summary>
     private async Task<SourceLoad> LoadModuleAsync(
-        ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, TimeSpan offset, CancellationToken ct)
+        ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, TimeSpan offset, WindowPlan? windows, CancellationToken ct)
     {
         SourceLoad Fail(string state, string message) => new(FailResult(state, message, basis, frozen), null);
         string T(string key, params object[] args) => messages.Get(lc, key, args);
@@ -218,14 +229,14 @@ public partial class ReportRunner(
             return Fail(FieldMissingState, T(ReportText.TypeChanged, ColumnLabel(changed, lc)));
 
         // 日期區間與執行上下文在載入前就定好：SQL 路徑與記憶體路徑共用
-        var (_, resolved, applied) = await ResolveRangeAsync(d, o, basis, ct);
+        var (_, resolved, applied) = await ResolveRangeAsync(d, o, basis, ct, windows);
         var ctx = new RunContext(lc, await UserNamesAsync(bound.Values, ct), [], BucketsOf(d), BlankLabelsOf(d, lc), offset, messages);
 
         // 5a. 能在資料庫端聚合就不載入記錄；不能（或證明不了與記憶體路徑相同）就帶著原因走記憶體路徑
         var fallbackReasons = new List<string>();
         if (options.Engine != ReportEngineMode.MemoryOnly)
         {
-            var sqlResult = await TrySqlAsync(d, o, bound, mainSide, childSide, ctx, basis, resolved, frozen, applied, fallbackReasons, ct);
+            var sqlResult = await TrySqlAsync(d, o, bound, mainSide, childSide, ctx, basis, resolved, frozen, applied, fallbackReasons, windows, ct);
             if (sqlResult is not null) return new SourceLoad(sqlResult, null);
         }
         if (options.Engine == ReportEngineMode.SqlOnly)
@@ -279,13 +290,13 @@ public partial class ReportRunner(
         }
         // 合併且套用條件後的列數才是 spec §5 的上限，這裡縮小條件有用
         if (rows.Count > options.MaxRows) return Fail(TooManyState, T(ReportText.TooMany));
-        return new SourceLoad(null, new SourceRows(bound, rows, mainSide, childSide, childSide?.Module ?? main, ctx, applied, fallbackReasons));
+        return new SourceLoad(null, new SourceRows(bound, rows, mainSide, childSide, childSide?.Module ?? main, ctx, applied, fallbackReasons, Windows: windows));
     }
 
     /// <summary>共用尾段（步驟 7 以後）：下鑽、計算、欄位與分組標籤。資料來源只要交出套完條件的列。</summary>
     private ReportResult Finish(ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, SourceRows source)
     {
-        var (bound, rows, mainSide, childSide, rowModule, ctx, applied, fallbackReasons, taskIdOf) = source;
+        var (bound, rows, mainSide, childSide, rowModule, ctx, applied, fallbackReasons, taskIdOf, windows) = source;
         string T(string key, params object[] args) => messages.Get(lc, key, args);
 
         rows = MarkDue(rows, d, basis);
@@ -299,11 +310,14 @@ public partial class ReportRunner(
 
         var multiGroup = d.Groups.Any(g => bound[ReportCalculator.KeyOf(g.Field)].Field.Type == FieldType.MultiEnum);
         Func<ReportFilter, ReportCell, bool> matches = (f, c) => Matches(f, c, basis, ctx.BusinessOffset);
-        var calc = ReportCalculator.Calculate(rows, drilling ? [] : d.Groups, d.Measures, d.Child is not null, matches, multiGroup);
+        ReportCalcResult Calc(IReadOnlyList<ReportGroup> groups) => windows is null
+            ? ReportCalculator.Calculate(rows, groups, d.Measures, d.Child is not null, matches, multiGroup)
+            : CalculateWindowed(rows, groups, d, windows, matches, multiGroup);
+        var calc = Calc(drilling ? [] : d.Groups);
         // 小計與每組內前 N 名需要上層的值：用前綴分組重算一次，不靠下層相加（去重規則與總計相同）
         var prefixes = drilling || !NeedsPrefixes(d) ? null
             : Enumerable.Range(1, d.Groups.Count - 1)
-                .Select(level => ReportCalculator.Calculate(rows, [.. d.Groups.Take(level)], d.Measures, d.Child is not null, matches, multiGroup).Groups).ToList();
+                .Select(level => Calc([.. d.Groups.Take(level)]).Groups).ToList();
 
         // 任務資料來源下鑽固定列任務（使用者裁決 B3），不看報表自己的明細欄
         var fieldColumns = (drilling && taskIdOf is not null ? TaskDrillColumns(d) : FieldColumnsFor(d, drilling))
@@ -331,19 +345,29 @@ public partial class ReportRunner(
 
     /// <summary>日期區間：沒有主要日期欄位就沒有；固定區間（Window）優先，否則依基準日換算，只有要換算時才讀一週起始日。</summary>
     private async Task<(ReportDateRange? Range, (DateOnly, DateOnly)? Resolved, ReportAppliedRange? Applied)> ResolveRangeAsync(
-        ReportDefinition d, ReportRunOptions o, DateOnly basis, CancellationToken ct)
+        ReportDefinition d, ReportRunOptions o, DateOnly basis, CancellationToken ct, WindowPlan? windows = null)
     {
         var range = (o.RangeOverride ?? d.DateRange) is { } rangeDef && d.PrimaryDateField is not null ? rangeDef : null;
         // 只有真的要依區間換算（沒有固定區間）時才讀政策
         var weekStart = o.Window is null && range is not null
             ? PolicyCatalog.WeekStartOf(await policies.ChoiceAsync(PolicyCatalog.CalendarWeekStart, null, ct))
             : DayOfWeek.Monday;
+        var fiscalStart = o.Window is null && range is { Kind: "thisYear" or "lastYear" } ? await FiscalStartMonthAsync(ct) : 1;
         (DateOnly, DateOnly)? resolved = d.PrimaryDateField is null ? null
             : o.Window is { } fixedWindow ? fixedWindow
-            : range is null ? null : ReportDates.Resolve(range, basis, weekStart);
+            : range is null ? null : ReportDates.Resolve(range, basis, weekStart, fiscalStart);
         ReportAppliedRange? applied = range is null ? null : new ReportAppliedRange(resolved!.Value.Item1, resolved.Value.Item2, range.Kind, range.N);
+        // 量值有窗口時：載入與篩列用涵蓋所有窗口的範圍，畫面上標示的仍是報表自己的區間
+        if (windows is not null)
+        {
+            resolved = windows.Union;
+            applied = applied is null ? null : applied with { From = windows.Base.From, To = windows.Base.To };
+        }
         return (range, resolved, applied);
     }
+
+    private async Task<int> FiscalStartMonthAsync(CancellationToken ct) =>
+        await policies.IntAsync(PolicyCatalog.CalendarFiscalYearStartMonth, null, ct);
 
     private async Task<IReadOnlyDictionary<string, string>> UserNamesAsync(IEnumerable<Bound> bound, CancellationToken ct) =>
         bound.Any(b => b.Field.Type == FieldType.User)
@@ -374,6 +398,7 @@ public partial class ReportRunner(
         refs.AddRange(d.Measures.Where(m => m.Field is not null).Select(m => m.Field!));
         refs.AddRange(d.Measures.Where(m => m.Condition is not null).Select(m => m.Condition!.Field));
         refs.AddRange(d.Filters.Select(f => f.Field));
+        refs.AddRange(ReportLayoutRefs.Of(d.Layout));
         if (d.PrimaryDateField is not null) refs.Add(d.PrimaryDateField);
         refs.AddRange(d.Sort.Where(s => d.Measures.All(m => m.Id != s.Key))
             .Select(s => ReportFieldKeys.TryParse(s.Key)).Where(r => r is not null).Select(r => r!));

@@ -256,7 +256,12 @@ public static partial class AppPackageValidator
                 else if (topN.Scope == ReportTopN.Scopes.PerParent && r.Definition.Groups.Count < 2) errors.Add($"{at}.definition.topN.scope: perParent 需要兩個以上的分組");
                 if (topN.N < 1) errors.Add($"{at}.definition.topN.n: 必須是正整數");
             }
-            foreach (var e in AppReportCodec.ToDefinition(r.Definition, lookups).Errors) errors.Add($"{at}.definition: {e}");
+            var (converted, convertErrors) = AppReportCodec.ToDefinition(r.Definition, lookups);
+            foreach (var e in convertErrors) errors.Add($"{at}.definition: {e}");
+            // 量值期間與列結構（格式 27，s3b4）：與存檔驗證同一套規則；列數上限取技術範圍的上界（政策值是這個系統的設定，套件不看）
+            if (converted is not null && p.FormatVersion >= ReportWindowLayoutFormatVersion)
+                foreach (var e in ReportRules.CheckWindowsAndLayout(converted, DynamicModules.Domain.Policies.PolicyCatalog.ReportMaxStatementLines.Max))
+                    errors.Add($"{at}.definition: {e.Resolve("zh-TW")}");
             foreach (var e in masterErrors.Distinct()) errors.Add($"{at}.definition: {e}");
             masterErrors.Clear();
         }

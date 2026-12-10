@@ -57,8 +57,9 @@ public record AppPackageData(
     /// 24：查表 config.lookup 可以只寫 activeField（只做啟用過濾，#277）；23 以下照舊要求查表模組、條件與取值或候選。
     /// 25：s3b1 頂層 periodLocks（期間鎖定組）；24 以下帶了整份拒絕。
     /// 26：s3b3 報表定義的 subtotals（各層小計）與 topN（前 N 名）；25 以下帶了整份拒絕。
+    /// 27：s3b4 報表量值的 window（期間基準）與報表定義的 layout（列結構）；26 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 26;
+    public const int CurrentFormatVersion = 27;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -262,7 +263,8 @@ public record AppReportDefinition(
     List<AppReportFilter> Filters, AppReportFieldRef? PrimaryDateField, DynamicModules.Domain.Reports.ReportDateRange? DateRange,
     List<AppReportSort> Sort, string Viz,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Subtotals = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DynamicModules.Domain.Reports.ReportTopN? TopN = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DynamicModules.Domain.Reports.ReportTopN? TopN = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppReportLayout? Layout = null)
 {
     public List<AppReportFieldRef> Columns { get; init; } = Columns ?? [];
     public List<AppReportGroup> Groups { get; init; } = Groups ?? [];
@@ -283,7 +285,24 @@ public record AppReportGroup(AppReportFieldRef Field, string? Bucket,
 /// <summary>Label 是量值名稱（同 ReportMeasure.Label，格式 11 起）：字串（＝只有繁中）或多語物件；沒有就不寫。</summary>
 public record AppReportMeasure(
     string Id, string Kind, AppReportFieldRef? Field, AppReportFilter? Condition,
-    [property: JsonConverter(typeof(SectionTextJsonConverter)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] I18nText? Label = null);
+    [property: JsonConverter(typeof(SectionTextJsonConverter)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] I18nText? Label = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DynamicModules.Domain.Reports.ReportWindow? Window = null);
+
+/// <summary>列結構（格式 27，s3b4 設計 §8）的代號版：欄位引用、條件值同報表定義；26 以下帶了整份拒絕。</summary>
+public record AppReportLayout(string Kind, AppReportColumnGroup? ColumnGroup, List<AppReportLine> Lines)
+{
+    public List<AppReportLine> Lines { get; init; } = Lines ?? [];
+}
+
+public record AppReportColumnGroup(AppReportFieldRef Field, string? Bucket);
+
+public record AppReportLine(
+    string Id, string Type,
+    [property: JsonConverter(typeof(SectionTextJsonConverter))] I18nText Label,
+    List<AppReportFilter>? Filters, AppReportFieldRef? ValueField, AppReportExpand? Expand, string? Expression,
+    bool Negate, int Indent, bool Bold, string? Format, int? Decimals);
+
+public record AppReportExpand(AppReportFieldRef Field, bool HideZero);
 
 public record AppReportFilter(AppReportFieldRef Field, string Op, JsonElement? Value);
 

@@ -92,16 +92,23 @@ public static partial class AppReportCodec
             return new ReportFilter(field, f.Op, f.Value is { } v ? ConvertValue(v, module, l.OptionId) : null);
         }
 
+        ReportLayout? layout = null;
+        if (d.Layout is { } l0)
+            layout = new ReportLayout(l0.Kind, l0.ColumnGroup is { } cg && Ref(cg.Field) is { } cgf ? new ReportColumnGroup(cgf, cg.Bucket) : null,
+                [.. l0.Lines.Select(line => new ReportLine(line.Id, line.Type, line.Label,
+                    line.Filters?.Select(Filter).OfType<ReportFilter>().ToList(), Ref(line.ValueField),
+                    line.Expand is { } ex && Ref(ex.Field) is { } exf ? new ReportExpand(exf, ex.HideZero) : null,
+                    line.Expression, line.Negate, line.Indent, line.Bold, line.Format ?? "number", line.Decimals))]);
         var main = Module(d.MainModule);
         var child = d.Child is { } c ? new ReportChild(Module(c.Module) ?? "", Field(c.LinkField)) : null;
         var def = new ReportDefinition(
             d.Version, main ?? "", child,
             d.Columns.Select(Ref).OfType<ReportFieldRef>().ToList(),
             d.Groups.Select(g => Ref(g.Field) is { } r ? new ReportGroup(r, g.Bucket, g.BlankLabel, Ref(g.DueSoonDays)) : null).OfType<ReportGroup>().ToList(),
-            d.Measures.Select(m => new ReportMeasure(m.Id, m.Kind, Ref(m.Field), Filter(m.Condition), m.Label)).ToList(),
+            d.Measures.Select(m => new ReportMeasure(m.Id, m.Kind, Ref(m.Field), Filter(m.Condition), m.Label, Window: m.Window)).ToList(),
             d.Filters.Select(Filter).OfType<ReportFilter>().ToList(),
             Ref(d.PrimaryDateField), d.DateRange,
-            d.Sort.Select(s => new ReportSort(SortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz, Subtotals: d.Subtotals, TopN: d.TopN);
+            d.Sort.Select(s => new ReportSort(SortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz, Subtotals: d.Subtotals, TopN: d.TopN, Layout: layout);
         return (errors.Count == 0 ? def : null, errors.Distinct().ToList());
     }
 
@@ -174,15 +181,22 @@ public static partial class AppReportCodec
             return new AppReportFilter(field, f.Op, f.Value is { } v ? ExportValue(v, f.Field.FieldId, n) : null);
         }
 
+        AppReportLayout? layout = null;
+        if (d.Layout is { } l0)
+            layout = new AppReportLayout(l0.Kind, l0.ColumnGroup is { } cg && Ref(cg.Field) is { } cgf ? new AppReportColumnGroup(cgf, cg.Bucket) : null,
+                [.. (l0.Lines ?? []).Select(line => new AppReportLine(line.Id, line.Type, line.Label,
+                    line.Filters?.Select(Filter).OfType<AppReportFilter>().ToList(), Ref(line.ValueField),
+                    line.Expand is { } ex && Ref(ex.Field) is { } exf ? new AppReportExpand(exf, ex.HideZero) : null,
+                    line.Expression, line.Negate, line.Indent, line.Bold, line.Format, line.Decimals))]);
         var def = new AppReportDefinition(
             d.Version, Module(d.MainModuleKey),
             d.Child is { } c ? new AppReportChild(Module(c.ModuleKey), Field(c.LinkFieldId) ?? "") : null,
             (d.Columns ?? []).Select(Ref).OfType<AppReportFieldRef>().ToList(),
             (d.Groups ?? []).Select(g => Ref(g.Field) is { } r ? new AppReportGroup(r, g.Bucket, g.BlankLabel, Ref(g.DueSoonDays)) : null).OfType<AppReportGroup>().ToList(),
-            (d.Measures ?? []).Select(m => new AppReportMeasure(m.Id, m.Kind, Ref(m.Field), Filter(m.Condition), m.Label)).ToList(),
+            (d.Measures ?? []).Select(m => new AppReportMeasure(m.Id, m.Kind, Ref(m.Field), Filter(m.Condition), m.Label, m.Window)).ToList(),
             (d.Filters ?? []).Select(Filter).OfType<AppReportFilter>().ToList(),
             Ref(d.PrimaryDateField), d.DateRange,
-            (d.Sort ?? []).Select(s => new AppReportSort(ExportSortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz, d.Subtotals, d.TopN);
+            (d.Sort ?? []).Select(s => new AppReportSort(ExportSortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz, d.Subtotals, d.TopN, layout);
         return (errors.Count == 0 ? def : null, errors);
     }
 

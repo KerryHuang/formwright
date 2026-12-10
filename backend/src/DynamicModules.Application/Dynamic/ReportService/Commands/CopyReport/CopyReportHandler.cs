@@ -21,7 +21,8 @@ public class CopyReportHandler(IReportRepository reports, IUnitOfWork uow, IBusi
 
         // 另存要求看得到定義裡的一切：看不全就拒絕，不剝除條件另存；訊息不點名欄位
         var (valid, failure) = await validator.ValidateAsync(
-            ReportDefinition.Parse(source.DefinitionJson), ct, ReportDefinition.Parse(source.DefinitionJson).TopN?.N);
+            ReportDefinition.Parse(source.DefinitionJson), ct,
+            ReportDefinition.Parse(source.DefinitionJson).TopN?.N, ReportDefinition.Parse(source.DefinitionJson).Layout?.Lines?.Count);
         if (valid is null)
             return failure is { IsForbidden: true } ? failure : ServiceResult.Invalid(ReportRules.ToErrors("definition", [UnseeableMessage]));
 

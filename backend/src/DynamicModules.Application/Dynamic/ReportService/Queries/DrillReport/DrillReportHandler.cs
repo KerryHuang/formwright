@@ -17,7 +17,8 @@ public class DrillReportHandler(ReportAccess access, ReportRunner runner, Report
 
         var result = await runner.RunAsync(
             ReportDefinition.Parse(report.DefinitionJson), new ReportRunOptions(request.Range, request.GroupKeys, request.Locale,
-                DepartmentIds: request.DepartmentIds, IncludeSubDepartments: request.IncludeSubDepartments), ct);
+                DepartmentIds: request.DepartmentIds, IncludeSubDepartments: request.IncludeSubDepartments,
+                DrillMeasureId: request.MeasureId, DrillLine: request.Statement), ct);
         if (result.DetailRows is not { } rows || rows.Count <= limits.DrillLimit) return ServiceResult.Success(new DrillResult(result, false));
         return ServiceResult.Success(new DrillResult(ReportRules.TakeDetail(result, limits.DrillLimit), true));
     }

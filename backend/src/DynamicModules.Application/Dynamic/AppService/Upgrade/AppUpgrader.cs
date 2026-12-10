@@ -1186,7 +1186,8 @@ public sealed class AppUpgrader(
         {
             // 名稱是以現況為底、逐語系換成新版（Merge）：客戶自己補的譯名保留；套件文字只要求繁中（PackageTextScope）
             var (valid, failure) = await reportValidator.ValidateAsync(
-                name, entity.NameI18n, definition, ct, ReportDefinition.Parse(entity.DefinitionJson).TopN?.N);
+                name, entity.NameI18n, definition, ct,
+                ReportDefinition.Parse(entity.DefinitionJson).TopN?.N, ReportDefinition.Parse(entity.DefinitionJson).Layout?.Lines?.Count);
             if (valid is null) return Fail(failure!, itemId);
             entity.NameI18n = name.Compacted();
             // 沒套用定義變更就不重寫定義（kr3 審查 R1）：經套件轉換重建可能丟掉套件格式沒有的設定

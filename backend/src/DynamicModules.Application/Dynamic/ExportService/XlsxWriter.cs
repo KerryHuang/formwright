@@ -9,8 +9,10 @@ public readonly record struct XlsxPercent(decimal Value);
 public static class XlsxWriter
 {
     /// <param name="boldRows">要粗體的資料列（從 0 起算，不含表頭）；報表的小計列用。</param>
+    /// <param name="indents">第一欄的縮排層數（資料列從 0 起算，不含表頭）；列結構報表用。</param>
     public static byte[] Write(
-        string sheetName, IReadOnlyList<string> header, IEnumerable<IReadOnlyList<object>> rows, IReadOnlySet<int>? boldRows = null)
+        string sheetName, IReadOnlyList<string> header, IEnumerable<IReadOnlyList<object>> rows, IReadOnlySet<int>? boldRows = null,
+        IReadOnlyDictionary<int, int>? indents = null)
     {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add(SafeSheetName(sheetName));
@@ -31,6 +33,7 @@ public static class XlsxWriter
                 else cell.Value = (string)row[c]; // 文字儲存格不會被 Excel 當公式
             }
             if (boldRows?.Contains(r - 2) == true) ws.Row(r).Style.Font.Bold = true;
+            if (indents?.GetValueOrDefault(r - 2) is > 0 and var indent) ws.Cell(r, 1).Style.Alignment.Indent = indent;
             r++;
         }
         using var ms = new MemoryStream();

@@ -313,51 +313,77 @@ public partial class ReportRunner
         return used.FirstOrDefault(s => gaps.Contains(s.FieldId)) is { } hit ? $"indexIncomplete:{hit.FieldId}" : null;
     }
 
-    /// <summary>SQL 聚合的入口：回 null 表示不能走 SQL（原因已加進 <paramref name="reasons"/>），由呼叫端改走記憶體路徑。</summary>
+    /// <summary>
+    /// SQL 聚合的入口：回 null 表示不能走 SQL（原因已加進 <paramref name="reasons"/>），由呼叫端改走記憶體路徑。
+    /// 量值有窗口時每個窗口各一條查詢（含小計用的前綴查詢），結果依分組鍵合併（s3b4 D-14）。
+    /// </summary>
     private async Task<ReportResult?> TrySqlAsync(
         ReportDefinition d, ReportRunOptions o, IReadOnlyDictionary<string, Bound> bound, Side mainSide, Side? childSide, RunContext ctx,
-        DateOnly basis, (DateOnly, DateOnly)? resolved, bool frozen, ReportAppliedRange? applied, List<string> reasons, CancellationToken ct)
+        DateOnly basis, (DateOnly, DateOnly)? resolved, bool frozen, ReportAppliedRange? applied, List<string> reasons, WindowPlan? windows, CancellationToken ct)
     {
-        var planning = PlanAggregate(d, o, bound, mainSide, basis, ctx.BusinessOffset, resolved);
-        if (planning.Query is not { } query)
+        var parts = windows is null
+            ? [(d.Measures, resolved)]
+            : windows.Parts.Select(p => (p.Measures, (ValueTuple<DateOnly, DateOnly>?)p.Range)).ToList();
+        var calcs = new List<ReportCalcResult>();
+        var prefixParts = new List<List<IReadOnlyList<ReportGroupResult>>>();
+        foreach (var (measures, range) in parts)
         {
-            reasons.AddRange(planning.Reasons);
-            return null;
-        }
-        if (await IndexGateAsync(query.Stamps, ct) is { } gate)
-        {
-            reasons.Add(gate);
-            return null;
-        }
-        var outcome = await queries.AggregateAsync(query, ct);
-        if (outcome.FallbackReason == ReportSqlOutcome.TimeoutReason) return SqlTimeoutResult(ctx.Lc, basis, frozen);
-        if (outcome.FallbackReason is { } reason)
-        {
-            reasons.Add(reason);
-            return null;
-        }
-        // 分組數上限沿用記憶體路徑的 MaxRows，訊息相同（近乎唯一的欄位分組會產生與記錄數同量的分組）
-        if (outcome.Groups.Count > options.MaxRows)
-            return new ReportResult(TooManyState, messages.Get(ctx.Lc, ReportText.TooMany), "", [], null, null, null, false, basis, null, frozen,
-                Engine: "sql", FallbackReasons: []);
-        // 小計與每組內前 N 名的上層值：每一層多一條前綴 GROUP BY 查詢，與總計查詢同法（s3b3 D-11）；不靠下層相加
-        List<IReadOnlyList<ReportGroupResult>>? prefixes = null;
-        if (NeedsPrefixes(d))
-        {
-            prefixes = [];
-            for (var level = 1; level < d.Groups.Count; level++)
+            var planning = PlanAggregate(d with { Measures = [.. measures] }, o, bound, mainSide, basis, ctx.BusinessOffset, range);
+            if (planning.Query is not { } query)
             {
-                var prefixOutcome = await queries.AggregateAsync(query with { Groups = [.. query.Groups.Take(level)] }, ct);
-                if (prefixOutcome.FallbackReason == ReportSqlOutcome.TimeoutReason) return SqlTimeoutResult(ctx.Lc, basis, frozen);
-                if (prefixOutcome.FallbackReason is { } prefixReason)
+                reasons.AddRange(planning.Reasons);
+                return null;
+            }
+            if (await IndexGateAsync(query.Stamps, ct) is { } gate)
+            {
+                reasons.Add(gate);
+                return null;
+            }
+            var outcome = await queries.AggregateAsync(query, ct);
+            if (outcome.FallbackReason == ReportSqlOutcome.TimeoutReason) return SqlTimeoutResult(ctx.Lc, basis, frozen);
+            if (outcome.FallbackReason is { } reason)
+            {
+                reasons.Add(reason);
+                return null;
+            }
+            // 分組數上限沿用記憶體路徑的 MaxRows，訊息相同（近乎唯一的欄位分組會產生與記錄數同量的分組）
+            if (outcome.Groups.Count > options.MaxRows)
+                return new ReportResult(TooManyState, messages.Get(ctx.Lc, ReportText.TooMany), "", [], null, null, null, false, basis, null, frozen,
+                    Engine: "sql", FallbackReasons: []);
+            var groups = ToGroupResults(outcome.Groups, query.Groups, query.Measures);
+            var total = outcome.Total!;
+            calcs.Add(new ReportCalcResult(groups, MeasureValues(total, query.Measures), false, (int)total.RowCount));
+
+            // 小計與每組內前 N 名的上層值：每一層多一條前綴 GROUP BY 查詢，與總計查詢同法（s3b3 D-11）；不靠下層相加
+            if (NeedsPrefixes(d))
+            {
+                var levels = new List<IReadOnlyList<ReportGroupResult>>();
+                for (var level = 1; level < d.Groups.Count; level++)
                 {
-                    reasons.Add(prefixReason);
-                    return null;
+                    var prefixOutcome = await queries.AggregateAsync(query with { Groups = [.. query.Groups.Take(level)] }, ct);
+                    if (prefixOutcome.FallbackReason == ReportSqlOutcome.TimeoutReason) return SqlTimeoutResult(ctx.Lc, basis, frozen);
+                    if (prefixOutcome.FallbackReason is { } prefixReason)
+                    {
+                        reasons.Add(prefixReason);
+                        return null;
+                    }
+                    levels.Add(ToGroupResults(prefixOutcome.Groups, query.Groups.Take(level).ToList(), query.Measures));
                 }
-                prefixes.Add(ToGroupResults(prefixOutcome.Groups, query.Groups.Take(level).ToList(), query.Measures));
+                prefixParts.Add(levels);
             }
         }
-        return BuildSqlResult(d, query, outcome, prefixes, bound, mainSide, childSide, ctx, basis, frozen, applied);
+
+        var multiGroup = d.Groups.Any(g => bound[ReportCalculator.KeyOf(g.Field)].Field.Type == FieldType.MultiEnum);
+        var deduped = ReportCalculator.NeedsDedupedNote(d.Measures, d.Child is not null, multiGroup);
+        var partMeasures = parts.Select(p => (IReadOnlyList<ReportMeasure>)p.Measures).ToList();
+        var calc = calcs.Count == 1 && windows is null ? calcs[0] with { DedupedNote = deduped }
+            : ReportCalculator.Merge(calcs, partMeasures, d.Measures, deduped, null);
+        List<IReadOnlyList<ReportGroupResult>>? prefixes = null;
+        if (prefixParts.Count > 0)
+            prefixes = [.. Enumerable.Range(0, d.Groups.Count - 1).Select(level => windows is null ? prefixParts[0][level]
+                : ReportCalculator.Merge([.. prefixParts.Select(p => new ReportCalcResult(p[level], new Dictionary<string, decimal?>(), false, 0))],
+                    partMeasures, d.Measures, false, null).Groups)];
+        return BuildSqlResult(d, calc, prefixes, bound, mainSide, childSide, ctx, basis, frozen, applied);
     }
 
     /// <summary>縮小後備載入：回 null 表示不縮小（沒有可用的精確條件、回填未完成或探測沒過），呼叫端載入整個模組。</summary>
@@ -424,15 +450,10 @@ public partial class ReportRunner
 
     /// <summary>SQL 路徑成功時組出最終結果：分組鍵與量值換成 <see cref="ReportCalcResult"/>，其餘（標籤、排序、欄位）走與記憶體路徑相同的程式。</summary>
     private ReportResult BuildSqlResult(
-        ReportDefinition d, ReportSqlQuery query, ReportSqlOutcome outcome, IReadOnlyList<IReadOnlyList<ReportGroupResult>>? prefixes,
+        ReportDefinition d, ReportCalcResult calc, IReadOnlyList<IReadOnlyList<ReportGroupResult>>? prefixes,
         IReadOnlyDictionary<string, Bound> bound, Side mainSide, Side? childSide, RunContext ctx, DateOnly basis, bool frozen, ReportAppliedRange? applied)
     {
         var lc = ctx.Lc;
-        var groups = ToGroupResults(outcome.Groups, query.Groups, query.Measures);
-        var total = outcome.Total!;
-        var multiGroup = d.Groups.Any(g => bound[ReportCalculator.KeyOf(g.Field)].Field.Type == FieldType.MultiEnum);
-        var calc = new ReportCalcResult(groups, MeasureValues(total, query.Measures),
-            ReportCalculator.NeedsDedupedNote(d.Measures, d.Child is not null, multiGroup), (int)total.RowCount);
 
         var columns = new List<ReportColumn>();
         columns.AddRange(d.Groups.Select(g =>

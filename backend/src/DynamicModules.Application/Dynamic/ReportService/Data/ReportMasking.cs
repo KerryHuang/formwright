@@ -25,6 +25,12 @@ public static class ReportMasking
             if (obj["measures"] is JsonArray measures)
                 for (var i = 0; i < measures.Count && i < d.Measures.Count; i++)
                     if (d.Measures[i].Condition is { } c && measures[i]?["condition"] is JsonObject co && !Visible(c.Field, set)) Hide(co);
+            // 列結構的列條件同樣遮蔽（s3b4）
+            if (obj["layout"]?["lines"] is JsonArray lines && d.Layout?.Lines is { } defLines)
+                for (var i = 0; i < lines.Count && i < defLines.Count; i++)
+                    if (lines[i]?["filters"] is JsonArray lf && defLines[i].Filters is { } df)
+                        for (var j = 0; j < lf.Count && j < df.Count; j++)
+                            if (lf[j] is JsonObject o && !Visible(df[j].Field, set)) Hide(o);
         }
         return JsonSerializer.Deserialize<JsonElement>(root.ToJsonString());
     }

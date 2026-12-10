@@ -48,6 +48,8 @@ public static class ReportReferences
         }
         foreach (var f in d.Filters ?? []) Add(f.Field);
         Add(d.PrimaryDateField);
+        // 列結構（s3b4）：欄分組、列條件、改用的數值欄位與展開欄位
+        foreach (var r in ReportLayoutRefs.Of(d.Layout)) Add(r);
         // 排序鍵不是量值 Id 時是欄位鍵（與 ReportRunner.AllRefs 同一套判斷）
         foreach (var s in d.Sort ?? [])
             if ((d.Measures ?? []).All(m => m.Id != s.Key)) Add(ReportFieldKeys.TryParse(s.Key));

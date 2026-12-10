@@ -39,6 +39,13 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["report"] = [result.Message ?? result.State] });
 
         var lc = requestLocale.For(request.Locale);
+        if (result.Statement is { } statement)
+        {
+            // 列結構：列名稱縮排、粗體、百分比格式照畫面（s3b4 設計 §8.5）
+            var (statementHeader, statementRows, statementBold, statementIndents) = StatementSheet(statement);
+            var statementContent = XlsxWriter.Write(report.NameI18n.Resolve(lc), statementHeader, statementRows, statementBold, statementIndents);
+            return ServiceResult.Success(new ExportFile($"report-{report.Id}-{time.Now:yyyyMMdd-HHmm}.xlsx", XlsxType, statementContent));
+        }
         var bold = new HashSet<int>();
         var (header, rows) = result.DetailRows is not null ? Detail(result) : Grouped(result, messages, lc, bold);
         // 明細表沒有位置放量值，總計接在明細下方，每個量值一列
@@ -56,6 +63,23 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
         }
         var content = XlsxWriter.Write(report.NameI18n.Resolve(requestLocale.For(request.Locale)), header, rows, bold);
         return ServiceResult.Success(new ExportFile($"report-{report.Id}-{time.Now:yyyyMMdd-HHmm}.xlsx", XlsxType, content));
+    }
+
+    private static (List<string> Header, List<IReadOnlyList<object>> Rows, HashSet<int> Bold, Dictionary<int, int> Indents) StatementSheet(ReportStatement s)
+    {
+        var rows = new List<IReadOnlyList<object>>();
+        var bold = new HashSet<int>();
+        var indents = new Dictionary<int, int>();
+        void Add(StatementLine line)
+        {
+            if (line.Bold) bold.Add(rows.Count);
+            indents[rows.Count] = line.Indent;
+            object Cell(decimal? v) => v is not { } n ? "" : line.Format == "percent" ? new XlsxPercent(n) : n;
+            rows.Add([line.Label, .. s.Columns.Select((_, i) => line.Values.Count > i ? Cell(line.Values[i]) : "")]);
+            foreach (var child in line.Children ?? []) Add(child);
+        }
+        foreach (var line in s.Lines) Add(line);
+        return ([.. s.Columns.Select(c => c.Label).Prepend("")], rows, bold, indents);
     }
 
     private static (List<string>, List<IReadOnlyList<object>>) Detail(ReportResult r)

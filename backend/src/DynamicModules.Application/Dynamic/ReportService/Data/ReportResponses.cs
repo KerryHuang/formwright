@@ -18,7 +18,14 @@ public record ReportRunOptions(
     ReportDateRange? RangeOverride, IReadOnlyList<string>? DrillGroupKeys, string? Locale = null,
     int? TopN = null, string? SortKey = null, bool SortDesc = false, bool Cumulative = false, int? ComparePeriods = null,
     (DateOnly From, DateOnly ToInclusive)? Window = null, bool ForExport = false,
-    IReadOnlyList<long>? DepartmentIds = null, bool IncludeSubDepartments = true);
+    IReadOnlyList<long>? DepartmentIds = null, bool IncludeSubDepartments = true,
+    string? DrillMeasureId = null, StatementDrill? DrillLine = null);
+
+/// <summary>
+/// 列結構報表的下鑽（s3b4 設計 §8.5）：LineId 是資料列代號；ColumnKey 是欄分組的鍵（null 是「合計」欄或沒有欄分組）；
+/// ExpandKey 是展開子列的鍵（null 是資料列本身的合計）；MeasureId 是點的那一欄的量值（決定窗口）。
+/// </summary>
+public record StatementDrill(string LineId, string? ColumnKey, string? ExpandKey, string? MeasureId);
 
 /// <summary>
 /// 報表執行結果。State 是 ok|empty|restricted|fieldMissing|moduleDisabled|tooMany，HTTP 一律 200；ok、empty 以外不帶任何數字。
@@ -40,7 +47,19 @@ public record ReportResult(
     string? Engine = null, IReadOnlyList<string>? FallbackReasons = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<long>? TaskIds = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReportSubtotal>? Subtotals = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReportOthers>? Others = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReportOthers>? Others = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportStatement? Statement = null);
+
+/// <summary>列結構報表的結果（s3b4 設計 §8.4）：欄清單與列清單；有欄分組時最後一欄是「合計」。數字是顯示值（反號之後），百分比是小數（0.4＝40%）。</summary>
+public record ReportStatement(IReadOnlyList<StatementColumn> Columns, IReadOnlyList<StatementLine> Lines);
+
+/// <summary>Key：欄分組的鍵、量值 Id 或 <see cref="ReportRunner.TotalColumnKey"/>；MeasureId 是這一欄對應的量值（下鑽用）。</summary>
+public record StatementColumn(string Key, string Label, string MeasureId, string ValueType, int? Decimals = null);
+
+/// <summary>Values 對齊 Columns；標題列沒有數字（空陣列）。Children 是展開的子列（ExpandKey 是它們的鍵，供下鑽）。</summary>
+public record StatementLine(
+    string Id, string Type, string Label, int Indent, bool Bold, string Format, int? Decimals, IReadOnlyList<decimal?> Values,
+    string? ExpandKey = null, IReadOnlyList<StatementLine>? Children = null);
 
 /// <summary>與前幾期平均的比較：PreviousAverage 是前 N 期第一個量值的平均，DeltaPercent 是目前值相對它的百分比（平均為 0 時為 null）。</summary>
 public record ReportCompare(decimal? PreviousAverage, decimal? DeltaPercent);

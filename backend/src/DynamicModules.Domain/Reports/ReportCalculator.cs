@@ -58,7 +58,9 @@ public static class ReportCalculator
         IReadOnlyList<ReportCalcResult> parts, IReadOnlyList<IReadOnlyList<ReportMeasure>> partMeasures,
         IReadOnlyList<ReportMeasure> allMeasures, bool deduped, Func<ReportFilter, ReportCell, bool>? matches)
     {
-        var empties = partMeasures.Select(ms => Calculate([], [], ms, false, matches).Total).ToList();
+        // 空集合的結果（不需要評估條件）：筆數類是 0，加總、平均、最小、最大、占比是空白
+        var empties = partMeasures.Select(ms => (IReadOnlyDictionary<string, decimal?>)ms.ToDictionary(m => m.Id,
+            m => m.Kind is "countMain" or "countChild" or "countIf" ? (decimal?)0 : null)).ToList();
         var index = new Dictionary<List<string>, int>(KeySequenceComparer.Instance);
         var keys = new List<List<string>>();
         foreach (var part in parts)

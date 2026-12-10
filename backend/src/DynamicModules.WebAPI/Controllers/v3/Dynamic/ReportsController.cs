@@ -34,7 +34,9 @@ public class ReportsController(IMediator mediator) : ControllerBase
 
     public record RunBody(ReportDateRange? Range, List<long>? DepartmentIds = null, bool? IncludeSubDepartments = null);
 
-    public record DrillBody(List<string>? GroupKeys, ReportDateRange? Range, List<long>? DepartmentIds = null, bool? IncludeSubDepartments = null);
+    /// <summary>MeasureId：點的是哪個量值的格子（量值有期間窗口時，下鑽用同一個窗口，s3b4 §7.3）；Statement：列結構報表的哪一格（§8.5）。</summary>
+    public record DrillBody(List<string>? GroupKeys, ReportDateRange? Range, List<long>? DepartmentIds = null, bool? IncludeSubDepartments = null,
+        string? MeasureId = null, StatementDrill? Statement = null);
 
     private IActionResult Bad(string key, string message) =>
         ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] }).ToActionResult(this);
@@ -111,7 +113,7 @@ public class ReportsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Drill(long id, DrillBody body, [FromQuery] string? locale = null) =>
         body.GroupKeys is null
             ? Bad("groupKeys", "必填")
-            : (await mediator.Send(new DrillReportRequest(id, body.GroupKeys, body.Range, locale, body.DepartmentIds, body.IncludeSubDepartments ?? true))).ToActionResult(this);
+            : (await mediator.Send(new DrillReportRequest(id, body.GroupKeys, body.Range, locale, body.DepartmentIds, body.IncludeSubDepartments ?? true, body.MeasureId, body.Statement))).ToActionResult(this);
 
     /// <summary>匯出帶報表頁目前的暫時篩選：rangeKind／rangeN、departmentIds（可重複）、includeSubDepartments（預設 true）。</summary>
     [HttpGet("{id:long}/export")]
