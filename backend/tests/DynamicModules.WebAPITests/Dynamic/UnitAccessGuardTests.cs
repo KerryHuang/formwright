@@ -163,14 +163,29 @@ public class UnitAccessGuardTests : PartnerEventTestKit
         body.Should().NotContain("甲").And.NotContain("乙");
     }
 
-    /// <summary>候選模式：值沒改、查表條件改了而重驗時，讀不到目標模組的人看不到那筆記錄的標題（#277 M1）。</summary>
-    [Fact]
-    public async Task LookupNotCandidate_UnreadableTarget_NoTitle()
+    /// <summary>
+    /// 候選模式：值沒改、查表條件改了而重驗時（新參照值驗證不會先擋），讀不到目標模組、或那筆記錄在資料範圍外的人
+    /// 看不到它的標題（#277 M1）。
+    /// </summary>
+    [Theory]
+    [InlineData("allVisible", true)]
+    [InlineData("noRead", false)]
+    [InlineData("outOfScope", false)]
+    public async Task LookupNotCandidate_TitleOnlyWhenReadable(string access, bool showsTitle)
     {
         await SetupAsync();
         var y = await CreateAsync(L.Thing, new() { ["name"] = "Y", ["baseMeasure"] = _a, ["price"] = 20 });
         var id = await NewDocAsync(Admin, new() { ["thing"] = _x, ["measure"] = _b, ["qty"] = 1 });
         Grant(L.Doc, L.Line, L.Thing, L.ThingAlt);
+        if (access != "noRead") Grant(L.Measure);
+        if (access == "outOfScope")
+            Db(db =>
+            {
+                var moduleId = db.Set<Module>().Single(m => m.Key == L.Measure).Id;
+                foreach (var group in db.Set<PermissionGroup>().Where(g => g.Key != "mis").ToList())
+                    db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = moduleId, GroupId = group.Id, Scope = DataScope.Own });
+                return 0;
+            });
 
         var record = await RecordAsync(id);
         var row = record.GetProperty("details").GetProperty(L.Line)[0];
@@ -189,7 +204,9 @@ public class UnitAccessGuardTests : PartnerEventTestKit
 
         var body = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        body.Should().Contain("可選的範圍內").And.NotContain("乙");
+        body.Should().Contain("可選的範圍內");
+        if (showsTitle) body.Should().Contain("乙");
+        else body.Should().NotContain("乙");
     }
 
     [Fact]
