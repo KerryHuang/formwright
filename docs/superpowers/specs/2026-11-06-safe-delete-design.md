@@ -38,7 +38,7 @@
 | 報表 | `Report.DefinitionJson`：主模組、子模組、連結欄位、欄、分組、量值、篩選、日期欄位、排序鍵、經參照欄位帶出的欄位（`ViaFieldId`） | 被引用的模組與欄位 |
 | 儀表板 | `Dashboard.LayoutJson`（指派版與使用者自己的儀表板）與 `DashboardPersonalVersion.LayoutJson`（個人版）：每張卡片的 `Options.SortKey`，取其 `FieldId` 與 `ViaFieldId` | 被引用的欄位 |
 
-排序鍵（報表 `Sort.Key`、卡片 `SortKey`）是量值 Id 或 `來源:欄位Id:經由欄位Id` 欄位鍵，由共用的 `ReportFieldKeys.TryParse` 解析；兩者都不是的字串排序時會被忽略，不算引用。儀表板的其他內容檢查過：卡片 `ReportId` 指向報表、`LinkDashboardId` 指向儀表板、`Range` 只是日期區間種類、版面座標與標題是純文字，都不指向欄位或模組（欄位與模組只會經由報表被間接引用，而報表已盤點）。版面讀不出來時視為引用（fail-closed）。來源名稱用儀表板名稱，與報表一樣，會列出其他使用者自己的儀表板名稱。
+排序鍵（報表 `Sort.Key`、卡片 `SortKey`）是量值 Id 或 `來源:欄位Id:經由欄位Id` 欄位鍵，由共用的 `ReportFieldKeys.TryParse` 解析；兩者都不是的字串排序時會被忽略，不算引用。儀表板的其他內容檢查過：卡片 `ReportId` 指向報表、`LinkDashboardId` 指向儀表板、`Range` 只是日期區間種類、版面座標與標題是純文字，都不指向欄位或模組（欄位與模組只會經由報表被間接引用，而報表已盤點）。版面讀不出來時視為引用（fail-closed）。來源名稱用儀表板名稱；呼叫者看不到的儀表板與報表不列名稱（見「後端 API」的遮罩，#279）。
 
 自身模組的內部引用（本模組的欄位互相指向、本模組的檢視與規則）在**刪除整個模組**時不算被引用，因為會一起消失；刪除單一欄位或區塊時，其他欄位、規則、檢視引用它仍然擋下。
 
@@ -90,6 +90,7 @@
 
 `kind` 的值：`moduleActive`、`liveRecords`（`count` = 筆數）、`fieldActive`、`fieldData`（`count` = 有值的記錄數）、`titleField`、`lastBlock`、`referenceField`、`rollup`、`formula`、`parentDefault`、`rule`、`view`、`report`、`dashboard`（指派版或自己的儀表板，`id` 是儀表板 Id）、`personalDashboard`（個人版，`id` 是被個人化的儀表板 Id）。`moduleKey` 是來源所在的模組（報表為主模組），`name` 是來源的顯示名稱（欄位標籤、規則訊息、檢視名稱、報表名稱）。
 
+- **看不到的來源遮罩**（使用者裁決 2026-12-10，#279；比照 mcp3 設計 D-12）：檢查與 409 的 `blockers` 依呼叫者可見性遮罩——讀不到的檢視（別人的個人檢視，或所在模組讀不到）、沒分享給他的報表、不是他的也沒指派給他的儀表板、別人的儀表板個人版，不回名稱與 id，同種類合併成一條：`{ "kind": "report", "name": "你看不到的引用來源 N 個……", "count": N, "hidden": true }`（沒有 `id`、`moduleKey`）。照樣擋刪；**系統管理員也遮**，不例外。判斷在 `DeleteService/DeleteSourceMask`，MCP 刪除工具送同一個檢查、共用同一份遮罩。
 - 找不到目標回 404。
 - 被擋回 409，內容同上；這是裁決的「擋下時列出被誰引用」。
 - 成功回 200。
