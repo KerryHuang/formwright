@@ -66,6 +66,18 @@ describe('FieldEditorDialog 積木包設定（唯讀）', () => {
     w.unmount();
   });
 
+  it.each([
+    ['follow', '跟著使用者的部門：換算率'], ['snapshot', '新增時帶入使用者的部門：換算率'],
+  ] as const)('describes a fromUser %s field and does not send it back', async (mode, text) => {
+    const spy = vi.spyOn(dynamicApi, 'updateField').mockResolvedValue(undefined as never);
+    const w = await open(mk(7, 'reference', '部門', { refTarget: { kind: 'entity', key: 'department' }, fromUser: { fieldId: 2, mode } }));
+    expect(block()).toContain(text);
+    [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes('儲存'))!.click();
+    await flushPromises();
+    expect(spy.mock.calls[0]![1].config).not.toHaveProperty('fromUser');
+    w.unmount();
+  });
+
   it('describes an active-only lookup (no source module)', async () => {
     const w = await open(mk(6, 'reference', '換算單位', { refTarget: { kind: 'module', key: 'unit' }, lookup: { moduleId: 0, match: [], activeFieldId: 12 } }));
     expect(block()).toContain('只列啟用的記錄');

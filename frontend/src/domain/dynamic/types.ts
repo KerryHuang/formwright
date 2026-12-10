@@ -55,12 +55,16 @@ export const FORMULA_RESULT_TYPES: readonly string[] = formulaResultTypes;
 /** 查表帶值（有 valueFieldId）或候選（有 candidateFieldId）；只做啟用過濾時 moduleId 是 0。積木包宣告，設計器唯讀顯示。 */
 export interface LookupConfig { moduleId: number; valueFieldId?: number; candidateFieldId?: number; [key: string]: unknown }
 
+export interface FromUserConfig { fieldId: number; mode: 'follow' | 'snapshot' }
+
 export interface FieldConfig {
   lookup?: LookupConfig;
   /** 小數位依另一筆記錄決定；自身錨點是 via 第一個，沒有 via 就是 fieldId。 */
   scaleFrom?: { fieldId: number; via?: number[]; [key: string]: unknown };
   /** 單價依這個換算率欄位的新舊比例換算。 */
   perUnitOfFieldId?: number;
+  /** 部門參照欄位帶入同模組使用者欄位的部門（hr1a）：follow 跟著異動、唯讀；snapshot 只在新增時帶一次。積木包宣告。 */
+  fromUser?: FromUserConfig;
   /** 被其他記錄使用後不能修改：true 或指定的引用欄位清單。 */
   lockWhenReferenced?: boolean | unknown[];
   required: boolean;
@@ -304,9 +308,12 @@ export interface ReferenceInfo {
   /** The server omits null properties, so this may be absent. */
   title?: string | null;
   state: 'ok' | 'missing' | 'restricted';
+  /** 參照到已停用的項目（核心實體，如停用的部門）；伺服器只在 true 時送。 */
+  inactive?: boolean;
 }
 
-export interface LightItem { key: string; title: string }
+/** `depth`：樹狀實體（部門）的層級，0 是最上層；非樹狀時不送。 */
+export interface LightItem { key: string; title: string; depth?: number }
 export interface LightPage { items: LightItem[]; total: number }
 /** A row of `fields/{id}/line-options`: `fields` holds the visible pickerFields' display texts. */
 export interface LineOptionItem { id: string; label: string; headerId: string; fields: Record<string, string> }
@@ -470,7 +477,7 @@ export interface RecordHistoryEntry {
   /** 寫入的來源管道（#81，同稽核的來源管道）；功能上線前的舊列沒有值。 */
   channel?: 'ui' | 'mcp' | 'job' | 'opsCenter' | null;
   /** 系統寫入的來由（s2e §4.9）：自動轉移、重開重算、其他重算；一般寫入沒有。 */
-  cause?: 'autoTransition' | 'appReopen' | 'recompute' | 'catchUp' | 'amend' | null;
+  cause?: 'autoTransition' | 'appReopen' | 'recompute' | 'catchUp' | 'amend' | 'orgSync' | null;
   operationId?: string | null;
   /** 這列寫在第幾次變更期間（s2f §4.7）；不在變更期間沒有。 */
   amendmentSeq?: number | null;

@@ -6,19 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import type { Department } from 'src/domain/dynamic/organization';
-import type { AdminUser } from 'src/domain/dynamic/types';
-import { noSystemPrivileges } from 'src/domain/dynamic/system-privileges';
+import type { Department, OrganizationPerson } from 'src/domain/dynamic/organization';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import OrganizationPage from './OrganizationPage.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({
   dynamicApi: {
     getDepartments: vi.fn(), createDepartment: vi.fn(), updateDepartment: vi.fn(), deleteDepartment: vi.fn(),
-    getAdminUsers: vi.fn(),
+    getOrganizationPeople: vi.fn(), setUserDepartment: vi.fn(),
   },
 }));
 const api = vi.mocked(dynamicApi);
+Element.prototype.scrollTo = () => {}; // jsdom 沒有 scrollTo，Quasar 選單開啟時會捲到目前選項
 
 const dept = (id: number, code: string, name: string, parentId: number | null, extra: Partial<Department> = {}): Department => ({
   id, code, name: { 'zh-TW': name }, parentId, managerUserId: null, sortOrder: 0, active: true, memberUserIds: [], ...extra,
@@ -30,19 +29,20 @@ const DEPARTMENTS = [
   dept(3, 'sales-1', '業務一課', 2),
   dept(4, 'board', '董事會', null, { sortOrder: 1 }),
 ];
-const user = (userId: string, isActive = true): AdminUser => ({
-  userId, displayName: `名-${userId}`, isActive, isSystemAdmin: false, isDemoAccount: false, isLocked: false, groupIds: [],
-  systemPrivileges: noSystemPrivileges(), effectiveSystemPrivileges: noSystemPrivileges(), systemPrivilegeSources: [],
+const user = (userId: string, isActive = true, departmentId?: number): OrganizationPerson => ({
+  userId, displayName: `名-${userId}`, isActive, departmentId,
 });
 
 let mounted: ReturnType<typeof mount> | undefined;
 let queryClient: QueryClient;
 
-async function mountPage(width = 1366, usersPending = false) {
+async function mountPage(width = 1366, usersPending = false, peopleForbidden = false) {
   window.innerWidth = width;
   setActivePinia(createPinia());
   api.getDepartments.mockResolvedValue(DEPARTMENTS);
-  api.getAdminUsers.mockImplementation(() => (usersPending ? new Promise(() => {}) : Promise.resolve([user('manager01'), user('sales01'), user('old01', false)])));
+  api.getOrganizationPeople.mockImplementation(() => (peopleForbidden ? Promise.reject({ status: 403 }) : usersPending ? new Promise(() => {}) : Promise.resolve([
+    user('manager01', true, 1), user('sales01', true, 2), user('new01'), user('old01', false),
+  ])));
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(OrganizationPage))) };
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -72,7 +72,7 @@ describe('OrganizationPage', () => {
   });
   afterEach(() => { mounted?.unmount(); document.body.innerHTML = ''; });
 
-  it('shows no action buttons until the permission check (admin users request) has finished', async () => {
+  it('shows no action buttons until the permission check (people request) has finished', async () => {
     await mountPage(1366, true);
     expect(q('dept-add')).toBeNull();
     expect(q('dept-node-1')).toBeNull();
@@ -168,5 +168,48 @@ describe('OrganizationPage', () => {
     expect(api.createDepartment).toHaveBeenCalledWith({
       code: 'sales-2', name: { 'zh-TW': '業務二課' }, parentId: 2, managerUserId: null, sortOrder: 0, active: true,
     });
+  });
+
+  it('shows the forbidden notice when the people list is refused (neither system admin nor organization admin)', async () => {
+    await mountPage(1366, false, true);
+    expect(q('dept-add')).toBeNull();
+    expect(q('forbidden')).not.toBeNull();
+  });
+
+  it('removing a member chip moves that person out of the department', async () => {
+    api.setUserDepartment.mockResolvedValue(undefined);
+    await mountPage();
+    await click('dept-node-2');
+    q('dept-member-sales01')!.querySelector<HTMLElement>('.q-chip__icon--remove')!.click();
+    await flushPromises();
+    expect(api.setUserDepartment).toHaveBeenCalledWith('sales01', null);
+  });
+
+  it('"Add member" lists active people outside this department with where they are now, and moves the picked one in', async () => {
+    api.setUserDepartment.mockResolvedValue(undefined);
+    await mountPage();
+    await click('dept-node-2');
+    (q('dept-member-add')!.closest('.q-field')!.querySelector('.q-field__control') as HTMLElement).click();
+    await settled();
+    const options = [...document.body.querySelectorAll('.q-menu .q-item')];
+    const texts = options.map((o) => o.textContent ?? '');
+    expect(texts.some((x) => x.includes('名-manager01') && x.includes('總經理室'))).toBe(true);
+    expect(texts.some((x) => x.includes('名-new01'))).toBe(true);
+    expect(texts.some((x) => x.includes('名-sales01'))).toBe(false);   // already here
+    expect(texts.some((x) => x.includes('名-old01'))).toBe(false);     // inactive
+    (options.find((o) => o.textContent?.includes('名-new01')) as HTMLElement).click();
+    await flushPromises();
+    expect(api.setUserDepartment).toHaveBeenCalledWith('new01', 2);
+  });
+
+  it('warns what changes when the manager is changed, only while it differs from the saved one', async () => {
+    await mountPage();
+    await click('dept-node-1');
+    expect(q('dept-manager-impact')).toBeNull();
+    (q('dept-manager')!.closest('.q-field')!.querySelector('.q-field__control') as HTMLElement).click();
+    await settled();
+    (([...document.body.querySelectorAll('.q-menu .q-item')]).find((o) => o.textContent?.includes('名-sales01')) as HTMLElement).click();
+    await flushPromises();
+    expect(q('dept-manager-impact')!.textContent).toContain('簽核');
   });
 });

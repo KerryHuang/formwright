@@ -6,12 +6,17 @@ export function useDepartments() {
   return useQuery({ queryKey: ['departments'], queryFn: dynamicApi.getDepartments });
 }
 
-/** Departments carry member ids and admin users carry departmentId, so both change together. */
+/** 組織頁的人員清單；只有系統管理員與「組織管理」持有者讀得到，其他人 403（頁面拿它判斷能不能用）。 */
+export function useOrganizationPeople() {
+  return useQuery({ queryKey: ['organization-people'], queryFn: dynamicApi.getOrganizationPeople });
+}
+
+/** Departments carry member ids and people carry departmentId, so all three change together. */
 function useOrgMutation<V>(fn: (v: V) => Promise<unknown>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => Promise.all(['departments', 'admin-users'].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
+    onSuccess: () => Promise.all(['departments', 'admin-users', 'organization-people'].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
   });
 }
 

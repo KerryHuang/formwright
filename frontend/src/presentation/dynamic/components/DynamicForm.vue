@@ -4,7 +4,7 @@ import { useQuasar } from 'quasar';
 import { useForm } from 'vee-validate';
 import { computed, onMounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
+import { derivedLocks, fillPatch, fillReferenceInfos, fromUserLocks, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { isInLockedPeriod } from 'src/domain/dynamic/period-lock-types';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
@@ -160,8 +160,8 @@ const ruleState = computed(() => ruleStateOf(props.schema, formValues.value, sto
 const storedRuleState = computed(() => stored.value && ruleStateOf(props.schema, stored.value, stored.value, { skipComputed: true }));
 
 // Line-trace derive (s2e §4.3): while the trace has a value its derived fields are locked and filled by the server on save
-// (not required-checked here, 走查 W1); the server is the real guard.
-const derivedFrom = computed(() => derivedLocks(fields.value, formValues.value));
+// (not required-checked here, 走查 W1); the server is the real guard. A follow fromUser field (hr1a) locks the same way.
+const derivedFrom = computed(() => new Map([...derivedLocks(fields.value, formValues.value), ...fromUserLocks(fields.value, formValues.value)]));
 
 const { handleSubmit, values, errors, setErrors, setFieldValue, resetForm } = useForm({
   // Identity `cast`: vee-validate would otherwise rewrite the model with zod-normalized values (e.g. trimmed text).

@@ -2,18 +2,18 @@
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useCreateDepartment, useDeleteDepartment, useUpdateDepartment } from 'src/application/dynamic/queries/organization-queries';
+import { useCreateDepartment, useDeleteDepartment, useSetUserDepartment, useUpdateDepartment } from 'src/application/dynamic/queries/organization-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import {
-  buildDepartmentTree, departmentPath, descendantIds, flattenDepartmentTree, type Department, type DepartmentInput,
+  buildDepartmentTree, departmentPath, descendantIds, flattenDepartmentTree, type Department, type DepartmentInput, type OrganizationPerson,
 } from 'src/domain/dynamic/organization';
-import type { AdminUser, I18nText } from 'src/domain/dynamic/types';
+import type { I18nText } from 'src/domain/dynamic/types';
 import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import type { ApiError } from 'src/services/api/http';
 
 /** Detail and edit form of one department; `department` null means a new one under `newParentId`. */
-const props = defineProps<{ department: Department | null; newParentId: number | null; departments: Department[]; users: AdminUser[] }>();
+const props = defineProps<{ department: Department | null; newParentId: number | null; departments: Department[]; users: OrganizationPerson[] }>();
 const emit = defineEmits<{ saved: [id: number]; deleted: []; addChild: [parentId: number] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
@@ -86,6 +86,23 @@ function moveTo(target: number | null) {
   update.mutate({ id: d.id, body }, { onSuccess: () => ok(d.id), onError: fail });
 }
 
+// 成員：加入（從別的部門調來或原本沒部門）與移出（變成沒部門）；每次只調一人，伺服器同步帶入部門的欄位
+const setDepartment = useSetUserDepartment();
+const memberPick = ref<string | null>(null);
+const memberOptions = computed(() => props.users
+  .filter((u) => u.isActive && u.departmentId !== props.department?.id)
+  .map((u) => {
+    const from = u.departmentId ? departmentPath(props.departments, u.departmentId, locale.value) : '';
+    return { value: u.userId, label: `${u.displayName} (${u.userId})`, caption: from ? t('organization.memberFrom', { dept: from }) : '' };
+  }));
+function moveMember(userId: string, departmentId: number | null) {
+  memberPick.value = null;
+  setDepartment.mutate({ userId, departmentId }, {
+    onSuccess: () => $q.notify({ type: 'positive', message: t('organization.saved') }),
+    onError: (e: unknown) => notifyApiError((o) => $q.notify(o), e as ApiError, [], t('organization.saveFailed')),
+  });
+}
+
 const confirmDelete = ref(false);
 function runDelete() {
   confirmDelete.value = false;
@@ -115,6 +132,9 @@ function runDelete() {
           :display-value="form.managerUserId ? nameOf(form.managerUserId) : ''"
           :error="!!errorFor(apiError, 'managerUserId')" :error-message="errorFor(apiError, 'managerUserId')" data-testid="dept-manager"
         />
+        <div v-if="department && form.managerUserId !== department.managerUserId" class="text-caption text-warning q-mt-xs" data-testid="dept-manager-impact">
+          {{ t('organization.managerImpact') }}
+        </div>
       </div>
       <div class="col-6 col-sm-3">
         <q-input v-model.number="form.sortOrder" type="number" :label="t('organization.sortOrder')" dense outlined data-testid="dept-sort" />
@@ -139,9 +159,27 @@ function runDelete() {
     <div v-if="department">
       <div class="text-subtitle2">{{ t('organization.members') }}</div>
       <div data-testid="dept-members">
-        <q-chip v-for="m in department.memberUserIds" :key="m" dense>{{ nameOf(m) }}</q-chip>
+        <q-chip
+          v-for="m in department.memberUserIds" :key="m" dense removable :disable="setDepartment.isPending.value"
+          :remove-aria-label="t('organization.removeMember', { name: nameOf(m) })" :data-testid="`dept-member-${m}`"
+          @remove="moveMember(m, null)"
+        >{{ nameOf(m) }}</q-chip>
         <span v-if="!department.memberUserIds.length" class="text-muted">{{ t('organization.noMembers') }}</span>
       </div>
+      <q-select
+        v-model="memberPick" :options="memberOptions" :label="t('organization.addMember')" emit-value map-options dense outlined
+        class="q-mt-sm" :disable="setDepartment.isPending.value" data-testid="dept-member-add"
+        @update:model-value="(v) => v && moveMember(v, department!.id)"
+      >
+        <template #option="scope">
+          <q-item v-bind="scope.itemProps">
+            <q-item-section>
+              <q-item-label>{{ scope.opt.label }}</q-item-label>
+              <q-item-label v-if="scope.opt.caption" caption>{{ scope.opt.caption }}</q-item-label>
+            </q-item-section>
+          </q-item>
+        </template>
+      </q-select>
     </div>
 
     <div v-if="department && blocked" class="text-caption text-muted" data-testid="dept-delete-blocked">

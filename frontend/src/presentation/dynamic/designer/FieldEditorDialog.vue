@@ -238,6 +238,7 @@ const packageSettings = computed(() => {
     ...(config.scaleFrom ? [line('scaleFrom', { field: labelOf(config.scaleFrom.via?.[0] ?? config.scaleFrom.fieldId) })] : []),
     ...(config.perUnitOfFieldId ? [line('perUnitOf', { field: labelOf(config.perUnitOfFieldId) })] : []),
     ...(config.lockWhenReferenced ? [line('lockWhenReferenced')] : []),
+    ...(config.fromUser ? [line(config.fromUser.mode === 'follow' ? 'fromUserFollow' : 'fromUserSnapshot', { field: labelOf(config.fromUser.fieldId) })] : []),
     ...(config.derive?.length ? [line('derive', { fields: joinList(config.derive.map((d) => labelOf(d.to)), locale.value) })] : []),
   ];
 });

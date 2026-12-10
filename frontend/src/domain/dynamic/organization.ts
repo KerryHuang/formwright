@@ -1,6 +1,9 @@
 import { resolveI18n } from './i18n-text';
 import type { I18nText } from './types';
 
+/** 組織頁的人員（`GET departments/people`）：系統管理員與「組織管理」持有者都讀得到；沒有部門時伺服器省略 departmentId。 */
+export interface OrganizationPerson { userId: string; displayName: string; isActive: boolean; departmentId?: number | null }
+
 export interface Department {
   id: number;
   code: string;

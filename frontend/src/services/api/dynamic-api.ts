@@ -10,7 +10,7 @@ import type {
 } from 'src/domain/dynamic/report-types';
 import type { AvailabilityHint, AvailabilityQuery, AvailabilityReport, AvailableAmount, SuggestionResponse } from 'src/domain/dynamic/availability';
 import type { MeTheme, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
-import type { Department, DepartmentInput } from 'src/domain/dynamic/organization';
+import type { Department, DepartmentInput, OrganizationPerson } from 'src/domain/dynamic/organization';
 import type { CheckDefinition, LedgerBody, LedgerConfig, LedgerPoliciesBody, ModuleCheck, ModuleEvent, RecordEffects, RecordLedger } from 'src/domain/dynamic/events-ledger';
 import type {
   NotificationList, RecordTasks, TaskCapabilities, TaskComment, TaskCounts, TaskDetail, TaskInput, TaskListFilter, TaskListTab, TaskPage, TaskPatch,
@@ -443,6 +443,7 @@ export const dynamicApi = {
   getGroupImpact: (id: number) => http.get<GroupImpact>(`/admin/groups/${id}/impact`).then(data),
   deleteGroup: (id: number) => http.delete(`/admin/groups/${id}`).then(data),
   getDepartments: () => http.get<Department[]>('/departments').then(data).then((list) => list.map(withNulls)),
+  getOrganizationPeople: () => http.get<OrganizationPerson[]>('/departments/people').then(data),
   createDepartment: (body: DepartmentInput) => http.post<Department>('/departments', body).then(data).then(withNulls),
   updateDepartment: (id: number, body: DepartmentInput) => http.put<Department>(`/departments/${id}`, body).then(data).then(withNulls),
   deleteDepartment: (id: number) => http.delete(`/departments/${id}`).then(data),

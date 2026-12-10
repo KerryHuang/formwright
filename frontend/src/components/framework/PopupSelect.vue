@@ -74,7 +74,8 @@ const display = computed(() => {
   if (info && info.key === String(v)) {
     if (info.state === 'missing') return t('dynamic.reference.missing');
     if (info.state === 'restricted') return t('dynamic.reference.restricted');
-    if (info.title) return info.title;
+    // 已存的值之後被停用：照常顯示並標「已停用」，挑選清單只列啟用的（前端畫面通則）
+    if (info.title) return info.inactive ? t('dynamic.reference.inactive', { name: info.title }) : info.title;
   }
   return titleOf(v);
 });
@@ -123,7 +124,7 @@ const isPicked = (item: LightItem) => (props.multiple ? picked.value : current.v
       </q-card-section>
       <q-list separator style="max-height: 50vh; overflow: auto">
         <q-item v-for="i in items" :key="i.key" v-ripple clickable :active="isPicked(i)" data-testid="popup-item" @click="choose(i)">
-          <q-item-section>{{ i.title }}</q-item-section>
+          <q-item-section :style="i.depth ? { paddingLeft: `${Math.min(i.depth, 9) * 16}px` } : undefined">{{ i.title }}</q-item-section>
           <q-item-section v-if="isPicked(i)" side><q-icon name="check" /></q-item-section>
         </q-item>
         <q-item v-if="!items.length && !blocked">

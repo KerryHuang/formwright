@@ -2,8 +2,7 @@
 import { useQuasar } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useAdminUsers } from 'src/application/dynamic/queries/admin-queries';
-import { useDepartments } from 'src/application/dynamic/queries/organization-queries';
+import { useDepartments, useOrganizationPeople } from 'src/application/dynamic/queries/organization-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import DepartmentDetail from 'src/presentation/organization/DepartmentDetail.vue';
 import DepartmentTree from 'src/presentation/organization/DepartmentTree.vue';
@@ -13,8 +12,8 @@ import { isForbidden } from 'src/services/api/http';
 const { t } = useI18n();
 const $q = useQuasar();
 const departments = useDepartments();
-const users = useAdminUsers();
-// 部門清單所有登入者都能讀，使用者清單只有系統管理員能讀：用它判斷這頁能不能用
+const users = useOrganizationPeople();
+// 部門清單所有登入者都能讀，人員清單只有系統管理員與「組織管理」持有者能讀：用它判斷這頁能不能用
 const forbidden = computed(() => isForbidden(users.error.value));
 const wide = computed(() => $q.screen.gt.sm);
 

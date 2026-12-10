@@ -109,6 +109,12 @@ describe('RecordHistory', () => {
     expect(w.find('[data-testid="history-cause"]').text()).toBe('訂單變更自動調整');
   });
 
+  it('人員調動帶動的部門更新，來由寫「依組織異動更新」（hr1a fromUser follow）', async () => {
+    api.recordHistory.mockResolvedValue(paged([entry({ id: 1, cause: 'orgSync' })]));
+    const { w } = await mountHistory();
+    expect(w.find('[data-testid="history-cause"]').text()).toBe('依組織異動更新');
+  });
+
   it('shows create and delete as sentences, not as field rows', async () => {
     api.recordHistory.mockResolvedValue(paged([
       entry({ id: 2, operation: 'delete', fieldKey: undefined, fieldLabel: undefined, oldText: undefined, newText: undefined }),

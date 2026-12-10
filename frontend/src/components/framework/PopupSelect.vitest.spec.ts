@@ -197,4 +197,21 @@ describe('PopupSelect with a blank parent (rf1)', () => {
     await flushPromises();
     expect(items()).toHaveLength(0);
   });
+
+  it('indents tree items by depth (departments)', async () => {
+    light.mockResolvedValue({ items: [{ key: '1', title: '總經理室', depth: 0 }, { key: '2', title: '業務部', depth: 1 }, { key: '3', title: '業務一課', depth: 2 }], total: 3 });
+    const w = mountSelect();
+    await openDialog(w);
+    const pads = items().map((i) => (i.querySelector('.q-item__section') as HTMLElement).style.paddingLeft);
+    expect(pads).toEqual(['', '16px', '32px']);
+    w.unmount();
+  });
+
+  it('marks a saved value that has since been deactivated', async () => {
+    const w = mountSelect({ modelValue: 7, reference: { key: '7', title: '舊部門', state: 'ok', inactive: true } });
+    await flushPromises();
+    expect((w.get('input').element as HTMLInputElement).value).toBe('舊部門（已停用）');
+    w.unmount();
+  });
 });
+

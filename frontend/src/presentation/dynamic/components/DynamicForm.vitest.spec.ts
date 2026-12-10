@@ -146,6 +146,33 @@ describe('DynamicForm', () => {
     });
   });
 
+  describe('fromUser follow (hr1a)', () => {
+    const dept = (id: number, label: string, mode: 'follow' | 'snapshot'): SchemaField => ({
+      ...field(id, 'reference', label),
+      config: { ...field(id, 'reference', label).config, refTarget: { kind: 'entity', key: 'department' }, fromUser: { fieldId: 20, mode } },
+      reference: { kind: 'entity', key: 'department', name: { 'zh-TW': '部門' }, lightUrl: 'entities/department/light' },
+    });
+    const s: ModuleSchema = { ...schema, blocks: [{ id: 1, label: { 'zh-TW': 'b' }, collapsed: false, columns: 2,
+      fields: [field(1, 'text', '名稱'), field(20, 'user', '申請人'), dept(21, '所屬部門', 'follow'), dept(22, '報修部門', 'snapshot')] }] };
+    const dynOf = (w: ReturnType<typeof mountForm>, id: number) =>
+      w.findAllComponents({ name: 'DynamicField' }).find((c) => (c.props('field') as SchemaField).id === id)!;
+
+    it('locks a follow field with a hint while the user field has a value; a snapshot field stays editable', async () => {
+      const w = mountForm({ schema: s, mode: 'edit', record: { ...record, values: { f_1: 'a', f_20: 'u1', f_21: 3, f_22: 3 } } }, 'zh-TW', true);
+      await flushPromises();
+      expect(dynOf(w, 21).props('readonly')).toBe(true);
+      expect(w.find('[data-testid="derived-hint-f_21"]').text()).toBe('由申請人帶入');
+      expect(dynOf(w, 22).props('readonly')).toBe(false);
+    });
+
+    it('leaves the follow field editable while the user field is empty', async () => {
+      const w = mountForm({ schema: s, mode: 'edit', record: { ...record, values: { f_1: 'a', f_20: null, f_21: 3 } } }, 'zh-TW', true);
+      await flushPromises();
+      expect(dynOf(w, 21).props('readonly')).toBe(false);
+      expect(w.find('[data-testid="derived-hint-f_21"]').exists()).toBe(false);
+    });
+  });
+
   describe('line-trace derive (s2e §4.3)', () => {
     const trace: SchemaField = {
       ...field(10, 'reference', '來源明細'),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completeMap, fillPatch, fillReferenceInfos, lockedFillKeys } from './fill';
+import { completeMap, fillPatch, fillReferenceInfos, fromUserLocks, lockedFillKeys } from './fill';
 import type { FillConfig } from './types';
 
 const map = [{ from: 31, to: 12 }, { from: 32, to: 13 }];
@@ -50,5 +50,20 @@ describe('fillReferenceInfos', () => {
     const refs = { f_31: { key: '7', title: 'Seven', state: 'ok' }, f_32: { key: '8', title: 'Eight', state: 'ok' } };
     expect(fillReferenceInfos(lock, { f_12: 7 }, refs)).toEqual({ f_12: refs.f_31 });
     expect(fillReferenceInfos(lock, { f_12: 7, f_13: 8 }, undefined)).toEqual({});
+  });
+});
+
+describe('fromUserLocks', () => {
+  const user = { key: 'f_5', label: { 'zh-TW': '申請人' }, config: {} };
+  const follow = { key: 'f_6', label: { 'zh-TW': '部門' }, config: { fromUser: { fieldId: 5, mode: 'follow' as const } } };
+  const snap = { key: 'f_7', label: { 'zh-TW': '報修部門' }, config: { fromUser: { fieldId: 5, mode: 'snapshot' as const } } };
+
+  it('locks a follow field while its user field has a value, naming the user field', () => {
+    expect([...fromUserLocks([user, follow, snap], { f_5: 3 })]).toEqual([['f_6', user.label]]);
+  });
+
+  it('leaves a follow field editable when the user field is empty', () => {
+    expect(fromUserLocks([user, follow], { f_5: null }).size).toBe(0);
+    expect(fromUserLocks([user, follow], {}).size).toBe(0);
   });
 });

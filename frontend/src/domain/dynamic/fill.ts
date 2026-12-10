@@ -1,5 +1,5 @@
 import { sameValue } from './same-value';
-import type { FillConfig, FillMap, I18nText } from './types';
+import type { FillConfig, FillMap, FromUserConfig, I18nText } from './types';
 
 export const fieldKeyOf = (id: number) => `f_${id}`;
 
@@ -54,4 +54,21 @@ export function derivedLocks(
 ): Map<string, I18nText> {
   return new Map(fields.flatMap((f) => (f.config.derive?.length && !isEmpty(values[f.key])
     ? f.config.derive.map((d) => [fieldKeyOf(d.to), f.label] as [string, I18nText]) : [])));
+}
+
+/**
+ * Fields that follow a user's department (hr1a fromUser follow): while the user field has a value the server overwrites
+ * them on save and rejects a change, so the form locks them. Maps the locked key to the user field's label for the hint.
+ */
+export function fromUserLocks(
+  fields: { key: string; label: I18nText; config: { fromUser?: FromUserConfig } }[], values: Record<string, unknown>,
+): Map<string, I18nText> {
+  const labels = new Map(fields.map((f) => [f.key, f.label]));
+  return new Map(fields.flatMap((f) => {
+    const from = f.config.fromUser;
+    if (from?.mode !== 'follow') return [];
+    const basis = fieldKeyOf(from.fieldId);
+    const label = labels.get(basis);
+    return label && !isEmpty(values[basis]) ? [[f.key, label] as [string, I18nText]] : [];
+  }));
 }
