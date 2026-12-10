@@ -85,8 +85,27 @@ async function approve() {
     password.value = '';
     leavePage(r.redirectUrl);
   } catch (e) {
-    error.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('aiConnect.failed');
+    const err = e as unknown as ApiError;
+    error.value = joinList(leftoverMessages(err, [])) || t('aiConnect.failed');
+    // 填表期間超過「剛登入」時限（設計 U-01）：重新 inspect 取得要不要驗證，已勾的範圍與到期日不動，畫面多出密碼欄
+    if (err?.code === 'reauthFailed' && !info.value?.reauthRequired) await refreshReauth();
     busy.value = false;
+  }
+}
+
+async function refreshReauth() {
+  if (!ticket) return;
+  try {
+    const r = await dynamicApi.inspectMcpOAuth(ticket);
+    if (r.blocked) {
+      reason.value = r.blocked;
+      reasonHost.value = r.host ?? null;
+      view.value = 'blocked';
+      return;
+    }
+    info.value = r;
+  } catch {
+    // 讀不到就維持原畫面與訊息，使用者回 AI 服務重新連線
   }
 }
 

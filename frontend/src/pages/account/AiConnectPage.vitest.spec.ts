@@ -118,6 +118,33 @@ describe('AiConnectPage', () => {
     expect(leave).not.toHaveBeenCalled();
   });
 
+  it('S1: 填表期間超過剛登入時限，收到需要重新驗證時重新 inspect、保留已選範圍與到期日、顯示密碼欄', async () => {
+    await mountPage();
+    await click('ai-connect-scope-business.write');
+    api.approveMcpOAuth.mockRejectedValueOnce({ status: 400, code: 'reauthFailed', errors: { password: ['請輸入目前密碼'] } });
+    api.inspectMcpOAuth.mockResolvedValue(INFO({ reauthRequired: true }));
+    await click('ai-connect-approve');
+    expect(api.inspectMcpOAuth).toHaveBeenCalledTimes(2);
+    expect(q('ai-connect-password')).not.toBeNull();
+    expect(q('ai-connect-error')!.textContent).toContain('請輸入目前密碼');
+    await fill('ai-connect-password', 'pw');
+    await click('ai-connect-approve');
+    expect(api.approveMcpOAuth).toHaveBeenLastCalledWith({
+      ticket: 'TICKET1', scopes: ['business.read', 'business.write'], expiresOn: '2027-01-09', revokeExisting: true, password: 'pw',
+    });
+    expect(leave).toHaveBeenCalled();
+  });
+
+  it('S1: 已經在要求驗證時密碼錯誤只顯示訊息，不重新 inspect', async () => {
+    api.inspectMcpOAuth.mockResolvedValue(INFO({ reauthRequired: true }));
+    await mountPage();
+    api.approveMcpOAuth.mockRejectedValueOnce({ status: 400, code: 'reauthFailed', errors: { password: ['密碼不正確'] } });
+    await fill('ai-connect-password', 'wrong');
+    await click('ai-connect-approve');
+    expect(api.inspectMcpOAuth).toHaveBeenCalledTimes(1);
+    expect(q('ai-connect-error')!.textContent).toContain('密碼不正確');
+  });
+
   it('deny leaves with access_denied', async () => {
     await mountPage();
     await click('ai-connect-deny');
