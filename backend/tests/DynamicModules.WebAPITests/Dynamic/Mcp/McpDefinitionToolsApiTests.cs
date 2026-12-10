@@ -319,6 +319,43 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
         McpChildAudits().Should().BeEmpty();
     }
 
+    /// <summary>審查 r2 M2：模組代號重複、模組是 null，範本驗證的錯誤照常回報（invalid 或 invalid_arguments），不是 internal_error。</summary>
+    [Theory]
+    [InlineData("duplicateCode")]
+    [InlineData("nullModule")]
+    public async Task BrokenStructure_ValidationError_NotInternalError(string kind)
+    {
+        object definition = kind == "duplicateCode"
+            ? Definition(Equipment("ai-equip-a"), Equipment("ai-equip-b"))
+            : new { modules = new object?[] { null } };
+
+        foreach (var r in new[] { await Preview(definition), await Create(definition) })
+        {
+            if (Code(r) is null)
+                r.GetProperty("data").GetProperty("valid").GetBoolean().Should().BeFalse(r.GetRawText());
+            else
+                Code(r).Should().BeOneOf([McpErrorCodes.Invalid, McpErrorCodes.InvalidArguments], r.GetRawText());
+        }
+        if (kind == "duplicateCode")
+            Ok(await Preview(definition)).GetProperty("errors").TryGetProperty("equip", out _).Should().BeTrue();
+        ModuleExists("ai-equip-a").Should().BeFalse();
+    }
+
+    /// <summary>審查 r2 M3：擴充模組（hostEntityKey 指已註冊的既有實體，沒有參照欄位）可預覽、可建成草稿。</summary>
+    [Fact]
+    public async Task ExtensionModule_PreviewValid_CreatedAsDraft()
+    {
+        var definition = Definition(new
+        {
+            code = "ext", key = "ai-ext", name = "設備擴充", kind = "extension", hostEntityKey = "test.entity", titleField = (string?)null,
+            blocks = new[] { new { code = "main", label = "擴充", collapsed = false, fields = new[] { new { code = "memo", type = "text", label = "備註" } } } },
+        });
+
+        Ok(await Preview(definition)).GetProperty("valid").GetBoolean().Should().BeTrue();
+        Ok(await Create(definition)).GetProperty("modules")[0].GetProperty("status").GetString().Should().Be("draft");
+        Query(_app, db => db.Set<Module>().Single(m => m.Key == "ai-ext").HostEntityKey).Should().Be("test.entity");
+    }
+
     /// <summary>審查 r1 M2：設定值型別不對（required 寫成字串）在實例化前就回 invalid_arguments、鍵指到該設定，不是 internal_error；什麼都不建。</summary>
     [Fact]
     public async Task ConfigScalarWrongType_InvalidArguments_NotInternalError()

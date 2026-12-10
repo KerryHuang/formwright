@@ -184,9 +184,11 @@ public sealed class McpDefinitionCheck(PackageLimitReader limits, IModuleReposit
             list.Add(message);
         }
 
-        // 審查 r1 M1：用套件驗證（結構層含欄位設定的巢狀鍵與形狀，引用層含 TemplateValidator 與帶值、守衛等代號引用），
+        // 先跑範本驗證：結構壞了（null 項目、代號重複）就只回這些，不進套件驗證（它的引用層假設代號唯一，審查 r2 M2）。
+        // 結構沒問題才用套件驗證（結構層含欄位設定的巢狀鍵與形狀，引用層含 TemplateValidator 與帶值、守衛等代號引用），
         // 範本自己的驗證不查這些，實例化又寬鬆（解析不了的帶值整組略過），AI 的輸入要從嚴（C-04、C-11）
-        var validation = AppPackageValidator.Validate(AsPackage(p));
+        var templateErrors = TemplateValidator.Validate(p);
+        var validation = templateErrors.Count > 0 ? new AppValidation(templateErrors, []) : AppPackageValidator.Validate(AsPackage(p));
         for (var i = 0; i < validation.Errors.Count; i++)
         {
             // 「代號: 原因」：冒號前是路徑（T-11）；沒有路徑的（範本層級、循環依賴）放在 definition。有鍵的訊息本身帶路徑，照用以便依語系解析
@@ -213,16 +215,19 @@ public sealed class McpDefinitionCheck(PackageLimitReader limits, IModuleReposit
     }
 
     /// <summary>
-    /// 整份定義包成只有模組的應用程式套件（目前格式）給套件驗證用，不寫進任何資料。參照既有實體（使用者等）的目標列進 requires.entities，
-    /// 和定義本身一致；沒有 requires.apps，所以參照其他積木包的模組（refTarget.app）會被拒（C-11）。
+    /// 整份定義包成只有模組的應用程式套件（目前格式）給套件驗證用，不寫進任何資料。定義用到的既有實體（參照欄位的目標、擴充模組的
+    /// hostEntityKey，審查 r2 M3）列進 requires.entities，和定義本身一致；沒有 requires.apps，所以參照其他積木包的模組（refTarget.app）會被拒（C-11）。
+    /// 只在範本驗證通過後呼叫（模組與欄位都不是 null）。
     /// </summary>
     private static AppPackageData AsPackage(TemplatePackage p)
     {
-        var entities = p.Modules.Where(m => m is not null).SelectMany(m => m.Blocks).Where(b => b is not null).SelectMany(b => b.Fields)
-            .Where(f => f is not null && f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("refTarget", out var t)
+        var referenced = p.Modules.SelectMany(m => m.Blocks).SelectMany(b => b.Fields)
+            .Where(f => f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("refTarget", out var t)
                 && t.ValueKind == JsonValueKind.Object && t.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
                 && k.GetString() == ReferenceTarget.EntityKind && t.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String)
-            .Select(f => f.Config.GetProperty("refTarget").GetProperty("key").GetString()!).Distinct(StringComparer.Ordinal).ToList();
+            .Select(f => f.Config.GetProperty("refTarget").GetProperty("key").GetString()!);
+        var hosts = p.Modules.Select(m => m.HostEntityKey).OfType<string>().Where(k => k.Length > 0);
+        var entities = referenced.Concat(hosts).Distinct(StringComparer.Ordinal).ToList();
         var manifest = new AppManifest(McpDefinitionArgs.PackageKey, "1.0.0", p.Name, null, null, null, new AppManifestRequires(null, entities));
         return new AppPackageData(AppPackageData.FormatName, AppPackageData.CurrentFormatVersion, manifest, null, p.Modules,
             null, null, null, null, null, null, null, null);
