@@ -184,6 +184,8 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
         else message.Should().NotContain(SecretNote).And.Contain($"「{rate}」");
         var status = await KeyAsync(L.Doc, "status");
         (await RecordAsync(id)).GetProperty("values").GetProperty(status).GetString().Should().Be(await OptionAsync(L.Doc, "status", "posted"));
+        var rateThing = await KeyAsync(L.Rate, "thing");
+        (await RecordAsync(rate)).GetProperty("values").GetProperty(rateThing).ToString().Should().Be(x.ToString(), "事件目標整筆回滾");
     }
 
     /// <summary>手動改被引用而鎖住的欄位：標題欄位被隱藏的人看不到那筆記錄的標題。</summary>
@@ -277,5 +279,7 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
         message.Should().Contain("不能改「baseMeasure」");
         if (visible) message.Should().Contain($"「{SecretThing}」").And.Contain("「log」");
         else message.Should().NotContain(SecretThing).And.Contain($"「{thing}」").And.Contain("「其他記錄」").And.NotContain("「log」");
+        var baseMeasure = await KeyAsync(L.Thing, "baseMeasure");
+        (await RecordAsync(thing)).GetProperty("values").GetProperty(baseMeasure).ToString().Should().Be(a.ToString(), "事件目標整筆回滾");
     }
 }
