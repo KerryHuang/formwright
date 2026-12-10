@@ -80,7 +80,9 @@ async function submit() {
 }
 
 // 模組啟用中、還有記錄的 name 本身就是模組顯示名稱；其他原因有 moduleName 就用（缺時退回代碼），與 name 相同不重複列
+// 看不到的來源（hidden）只列種類與後端說明句，說明句已含筆數，不再接「N 筆」
 const blockerLine = (b: DeleteCheck['blockers'][number]) => {
+  if (b.hidden) return [t(`designer.delete.kind.${b.kind}`), b.name].join(' · ');
   const module = b.kind === 'moduleActive' || b.kind === 'liveRecords' ? null : (b.moduleName ?? b.moduleKey);
   return [t(`designer.delete.kind.${b.kind}`), module !== b.name ? module : null, b.name, b.count != null ? t('designer.delete.count', { n: b.count }) : null]
     .filter((x) => x != null && x !== '').join(' · ');

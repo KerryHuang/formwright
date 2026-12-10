@@ -8,7 +8,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.DeleteService.Commands.DeleteBlock;
 
 public class DeleteBlockHandler(
-    DeletePlanner planner, IModuleRepository modules, IDeletionRepository deletion, IUnitOfWork uow,
+    DeletePlanner planner, DeleteSourceMask mask, IModuleRepository modules, IDeletionRepository deletion, IUnitOfWork uow,
     ICurrentUser user, IBusinessTime time,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ApprovalService.PendingApprovalGuard pending,
     Dynamic.ApprovalService.LockedDataGuard lockedData)
@@ -18,7 +18,7 @@ public class DeleteBlockHandler(
     {
         var plan = await planner.PlanAsync(DeleteTarget.Block, null, request.BlockId, ct);
         if (plan is null) return ServiceResult.NotFound(DeleteMessages.NotFound(DeleteTarget.Block));
-        if (!plan.Check.CanDelete) return ServiceResult.ConflictWith(DeleteMessages.Blocked, plan.Check);
+        if (!plan.Check.CanDelete) return ServiceResult.ConflictWith(DeleteMessages.Blocked, await mask.ApplyAsync(plan.Check, plan.FieldIds, ct));
 
         var module = (await modules.GetByIdAsync(plan.ModuleId, includeChildren: true, ct))!;
         // 清除會從記錄、索引與歷程拿掉這些欄位的值；Closed 的資料唯讀。沒有任何值要清的刪除（空欄位、空區塊）與 Inactive 模組一樣放行

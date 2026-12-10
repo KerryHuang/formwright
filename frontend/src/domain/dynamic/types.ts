@@ -852,6 +852,8 @@ export interface DeleteBlocker {
   moduleName?: string | null;
   /** 應用程式的報表還在儀表板上時的報表名稱；沒帶時退回不含報表名的文案。 */
   reportName?: string | null;
+  /** 呼叫者看不到的引用來源合併成的一條（#279）：沒有 id 與 moduleKey，name 是後端的完整說明句（已含筆數），count 是筆數。 */
+  hidden?: boolean | null;
 }
 
 /** 刪除預檢；purge 是刪除會永久清除的軟刪除記錄與其索引、歷程筆數。 */

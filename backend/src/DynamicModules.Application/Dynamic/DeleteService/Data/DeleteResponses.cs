@@ -3,13 +3,13 @@ namespace DynamicModules.Application.Dynamic.DeleteService.Data;
 public enum DeleteTarget { Module, Field, Block }
 
 /// <summary>
-/// 擋下刪除的原因或引用來源。Kind 見 safe-delete 設計文件；Count 只用於 liveRecords 與 fieldData，以及 MCP 刪除預演把呼叫者看不到的來源
-/// 合併成一條時的筆數（Id 與 ModuleKey 為 null）。
+/// 擋下刪除的原因或引用來源。Kind 見 safe-delete 設計文件；Count 只用於 liveRecords 與 fieldData，以及把呼叫者看不到的來源
+/// 合併成一條時的筆數（<see cref="DeleteSourceMask"/>：Hidden 為 true，Id 與 ModuleKey 為 null，Name 是「看不到的引用來源 N 個」說明句）。
 /// ModuleName 是 ModuleKey 對應模組的顯示名稱（依請求語系，欄位類原因才帶）；ReportName 只在應用程式的報表還在儀表板上時帶。
-/// 兩者是選用欄位，舊呼叫端可忽略。
+/// 兩者是選用欄位，舊呼叫端可忽略。Hidden 只在遮罩合併的那一條帶 true，其餘為 null（序列化時省略）。
 /// </summary>
 public record DeleteBlocker(string Kind, string? ModuleKey, long? Id, string Name, int? Count = null,
-    string? ModuleName = null, string? ReportName = null);
+    string? ModuleName = null, string? ReportName = null, bool? Hidden = null);
 
 /// <summary>刪除會永久清除的軟刪除記錄與其索引、歷程筆數。</summary>
 public record PurgeCounts(int Records, int IndexRows, int HistoryRows);

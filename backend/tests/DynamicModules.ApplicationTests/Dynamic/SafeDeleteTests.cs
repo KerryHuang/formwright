@@ -510,8 +510,16 @@ public class SafeDeleteTests : DesignerTestBase
     private static string LayoutSortedBy(string? sortKey) => DashboardLayout.Serialize(new DashboardLayout(
         [new DashboardCard("c1", 1, null, "bar", 0, 0, 6, 4, CardOptions.None with { SortKey = sortKey })]));
 
+    /// <summary>呼叫者看不到的來源（#279）：照樣擋刪，但只回同種類合併的一條，不帶名稱與 id。</summary>
+    private static void ShouldBeHidden(DeleteBlocker b, int count)
+    {
+        (b.Hidden, b.Id, b.ModuleKey, b.Count).Should().Be((true, (long?)null, (string?)null, count));
+        b.Name.Should().Contain("你看不到的引用來源");
+    }
+
+    /// <summary>指派版（沒指派給呼叫者）引用欄位：照樣擋刪，呼叫者看不到，遮罩成一條（#279，系統管理員也遮）。</summary>
     [Fact]
-    public async Task Field_UsedAsAssignedDashboardCardSortKey_ListsDashboard()
+    public async Task Field_UsedAsAssignedDashboardCardSortKey_BlocksMasked()
     {
         var (name, _) = await CustWithFields();
         var dashboard = new Dashboard { OwnerUserId = null, NameI18n = TestI18n.ZhOnly("營運總覽"), LayoutJson = LayoutSortedBy($"main:{name.Id}:") };
@@ -522,25 +530,25 @@ public class SafeDeleteTests : DesignerTestBase
         var r = await Send(new DeleteFieldRequest(name.Id, 0));
 
         r.IsConflict.Should().BeTrue();
-        var b = Blocker(r, "dashboard");
-        b.Id.Should().Be(dashboard.Id);
-        b.Name.Should().Be("營運總覽");
+        ShouldBeHidden(Blocker(r, "dashboard"), 1);
+        CheckOf(r).Blockers.Should().NotContain(b => b.Name.Contains("營運總覽"));
     }
 
     [Fact]
     public async Task Field_UsedAsUsersOwnDashboardCardSortKey_ListsDashboard()
     {
         var (name, _) = await CustWithFields();
-        var dashboard = new Dashboard { OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("我的看板"), LayoutJson = LayoutSortedBy($"child:5:{name.Id}") };
+        var dashboard = new Dashboard { OwnerUserId = "admin", NameI18n = TestI18n.ZhOnly("我的看板"), LayoutJson = LayoutSortedBy($"child:5:{name.Id}") };
         Ctx.Set<Dashboard>().Add(dashboard);
         await Ctx.SaveForTestsAsync();
         await Deactivate(name.Id);
 
-        Blocker(await Send(new DeleteFieldRequest(name.Id, 0)), "dashboard").Id.Should().Be(dashboard.Id);
+        var b = Blocker(await Send(new DeleteFieldRequest(name.Id, 0)), "dashboard");
+        (b.Id, b.Name, b.Hidden).Should().Be((dashboard.Id, "我的看板", (bool?)null));
     }
 
     [Fact]
-    public async Task Field_UsedInAPersonalVersionOfAnAssignedDashboard_ListsPersonalDashboard()
+    public async Task Field_UsedInAPersonalVersionOfAnAssignedDashboard_BlocksMaskedPersonalDashboard()
     {
         var (name, _) = await CustWithFields();
         var assigned = new Dashboard { OwnerUserId = null, NameI18n = TestI18n.ZhOnly("營運總覽"), LayoutJson = LayoutSortedBy(null) };
@@ -554,7 +562,7 @@ public class SafeDeleteTests : DesignerTestBase
         var r = await Send(new DeleteFieldRequest(name.Id, 0));
 
         r.IsConflict.Should().BeTrue();
-        Blocker(r, "personalDashboard").Id.Should().Be(assigned.Id);
+        ShouldBeHidden(Blocker(r, "personalDashboard"), 1); // 別人的個人版，呼叫者也讀不到母版（#279）
         CheckOf(r).Blockers.Should().NotContain(b => b.Kind == "dashboard", "指派版本身沒有引用，只有個人版引用");
     }
 

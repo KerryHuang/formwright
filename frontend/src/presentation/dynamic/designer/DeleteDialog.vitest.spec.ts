@@ -78,6 +78,22 @@ describe('DeleteDialog', () => {
     w.unmount();
   });
 
+  it('a masked row (sources the caller cannot see, #279) shows the kind and the backend sentence, no count suffix or null', async () => {
+    const hidden = '你看不到的引用來源 2 個（例如別人的個人檢視、報表或儀表板）；請它們的擁有者先移除引用';
+    api.deleteCheck.mockResolvedValue({
+      canDelete: false, purge: { records: 0, indexRows: 0, historyRows: 0 },
+      blockers: [
+        { kind: 'view', moduleKey: 'cust', moduleName: '客戶資料', id: 3, name: '我的檢視' },
+        { kind: 'view', name: hidden, count: 2, hidden: true },
+      ],
+    });
+    const w = await mountDialog({ kind: 'field', id: 9 });
+    const rows = [...q('delete-blockers')!.querySelectorAll('.q-item')].map((r) => r.textContent!.trim());
+    expect(rows).toEqual(['檢視 · 客戶資料 · 我的檢視', `檢視 · ${hidden}`]);
+    expect(rawCodes(q('delete-blockers')!, ['view', 'null', 'undefined'])).toEqual([]);
+    w.unmount();
+  });
+
   it('module: warns with the purge counts and enables the button only after typing the module key', async () => {
     api.deleteCheck.mockResolvedValue(clean);
     const w = await mountDialog({ kind: 'module', key: 'cust' });

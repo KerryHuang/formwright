@@ -9,7 +9,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.DeleteService.Commands.DeleteField;
 
 public class DeleteFieldHandler(
-    DeletePlanner planner, IModuleRepository modules, IDeletionRepository deletion, IUnitOfWork uow,
+    DeletePlanner planner, DeleteSourceMask mask, IModuleRepository modules, IDeletionRepository deletion, IUnitOfWork uow,
     ICurrentUser user, IBusinessTime time,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ApprovalService.PendingApprovalGuard pending,
     Dynamic.ApprovalService.LockedDataGuard lockedData, PeriodLockService.PeriodLockDesignGuard periodLocks)
@@ -19,7 +19,7 @@ public class DeleteFieldHandler(
     {
         var plan = await planner.PlanAsync(DeleteTarget.Field, null, request.FieldId, ct);
         if (plan is null) return ServiceResult.NotFound(DeleteMessages.NotFound(DeleteTarget.Field));
-        if (!plan.Check.CanDelete) return ServiceResult.ConflictWith(DeleteMessages.Blocked, plan.Check);
+        if (!plan.Check.CanDelete) return ServiceResult.ConflictWith(DeleteMessages.Blocked, await mask.ApplyAsync(plan.Check, plan.FieldIds, ct));
         if (await periodLocks.DateFieldInUseAsync(plan.FieldIds, MessageText.PeriodLockFieldDelete, ct) is { } periodLockDate)
             return ServiceResult.Invalid("fieldId", periodLockDate);
 
