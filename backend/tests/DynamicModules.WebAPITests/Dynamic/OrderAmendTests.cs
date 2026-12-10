@@ -428,6 +428,10 @@ public class OrderAmendTests : OrderWorkorderKit
             var status = p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "order")!["blocks"]!.AsArray()
                 .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "status")!["options"]!.AsArray();
             status.Remove(status.Single(o => (string?)o!["code"] == "changing"));
+            // 接單摘要報表的列條件也列了 opt_changing；選項移除後，報表引用已不存在的選項本來就該被拒，所以一併從列條件拿掉（s3b4）
+            foreach (var value in p["reports"]!.AsArray().SelectMany(r => r!["definition"]!["layout"]?["lines"]?.AsArray() ?? []).SelectMany(l => l!["filters"]?.AsArray() ?? [])
+                         .Select(f => f!["value"]).OfType<JsonArray>())
+                foreach (var v in value.Where(v => (string?)v == "opt_changing").ToList()) value.Remove(v);
             File.WriteAllText(path, p.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             var catalog = AppCatalog.Load(dir);
 
