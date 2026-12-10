@@ -1,6 +1,6 @@
 # Formwright ERP 功能總清單
 
-依據 origin/main a053a30b，2026-11-11。總計：完成 217／共 358（另有 26 項決定不做）；進行中 4、已規劃 119、構想 18；待確認 0 項。更新於 2026-12-10。
+依據 origin/main a053a30b，2026-11-11。總計：完成 218／共 358（另有 26 項決定不做）；進行中 3、已規劃 119、構想 18；待確認 0 項。更新於 2026-12-10。
 
 範圍只含 Formwright ERP 的功能（核心平台與各應用程式）；產品內建的維運能力（觀測、事件中心、告警、廠商維運中心與維運 agent）也是產品功能，列在「核心平台：維運與監控」；不含部署流程與開發流程。`[x]` 已完成（行尾括號內灰底是完成日（`YYYY/MM/DD`），取打勾那天；清單 2026/11/11 建立時已完成的記建立日）、`[ ] 🚧` 進行中、`[ ] 📋` 已規劃（有設計或已排進 roadmap 工作段）、`[ ] 💡` 構想（只討論過，還沒設計）、`[-]` 決定不做。部分完成的項目算未完成，說明寫「部分：已有 X，缺 Y」。
 
@@ -111,7 +111,7 @@
 
 ## 核心平台：維運與監控
 
-完成 8／共 13。設計見 ops-observability；順序見 [roadmap](roadmap.md)：p1 → o1a → 簽核 a2d1 → a4b → a6 → a2d2–a2d7 → a4a → ci1 → tz1 → a5 → a3 → fg1–fg6 → kb、kr → st → gt → o1b、o1c → un1 → pg0 → pg1 → O2 → p2、p3 → mcp1 → O3–O6（簽核提前為使用者 11-12 裁決；p2、p3 位置與 O3–O6 的先後使用者 11-12 確認）。設計的 C1–C7 已由使用者 2026-11-12 全部裁決（ops-observability §16）。
+完成 9／共 13。設計見 ops-observability；順序見 [roadmap](roadmap.md)：p1 → o1a → 簽核 a2d1 → a4b → a6 → a2d2–a2d7 → a4a → ci1 → tz1 → a5 → a3 → fg1–fg6 → kb、kr → st → gt → o1b、o1c → un1 → pg0 → pg1 → O2 → p2、p3 → mcp1 → O3–O6（簽核提前為使用者 11-12 裁決；p2、p3 位置與 O3–O6 的先後使用者 11-12 確認）。設計的 C1–C7 已由使用者 2026-11-12 全部裁決（ops-observability §16）。
 
 - [x] 維運地基（段 O1） — o1a（request id、結構化 log、health live／ready、版本端點、前端錯誤收件端點）、o1b（背景排程器與資料表租約、通知維護工作、提醒新規則），o1c（前端錯誤回報、錯誤提示附錯誤代碼、前端版本注入）都已上線；結構化 log 與 request id、health live／ready、版本端點、前端錯誤收集、背景排程器（任務提醒不再依賴使用者上線）；「即將到期」提醒改為到期前 N 天內任一天打開通知或排程器跑到就補一次、同一任務只補一次（使用者 11-12 裁決）（`2026/11/18`）
 - [x] PostgreSQL provider 抽象（段 pg0a） — 依 `Database:Provider` 選 SQLite／PostgreSQL，SQLite 行為不變、不加 migration；設計見 [PostgreSQL provider](superpowers/specs/2026-11-12-postgres-provider-design.md)（`2026/11/18`）
@@ -120,10 +120,10 @@
 - [x] 事件中心（段 O2） — 健康檢查規則與紀錄、維運事件、稽核表（與 MCP 共用）、站內與 SMTP 告警、監控頁、客戶規則失控自動暫停與一鍵恢復（`2026/11/19`）
 - [x] 廠商維運中心骨架、外部探測與推播（段 o3a） — `ops-center/` 的 Cloudflare Workers＋D1：探測目前對外的 Demo（間隔可設定、出廠 60 分鐘）、Telegram 與 Email 推播、每日心跳、GitHub 看門狗、廠商控制台（Telegram 一次性登入碼；總覽、探測、設定）；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)（`2026/12/08`）
 - [x] 廠商維運中心：地端匿名回報與新版本通知（段 o3b） — 地端安裝精靈多一步「回報與更新」（預設勾選、可取消）；沒走精靈的升級客戶先通知、24 小時後才送；「維運監控 → 維運中心」分頁看得到每一份送出原文、白名單與安裝識別碼；總覽與站內通知提示新版本；維運中心跨安裝聚合匿名指紋、新指紋與擴散推播、版本清單與發版登記；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)（`2026/12/08`）
-- [ ] 🚧 廠商維運中心：雲端事件快照推送（段 o3c） — 雲端版每分鐘把未結事件與健康狀態的快照（不含原文）簽章推送給維運中心；維運中心比對出新開、回歸、升級、結案並推播，偵測推送中斷；控制台「實例」「事件」分頁與推送金鑰輪替；雲端寄信走 Resend SMTP 2587；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)
-- [ ] 📋 維運 agent 唯讀診斷（段 O4） — L1；Mac 開機領工、claude -p 唯讀診斷，經維運中心轉送呼叫產品 MCP 唯讀工具；子段 o4a 派工與轉送點、o4b Mac 拉取程式、o4c 資料庫深度檢查；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) ⛔ 等：o3c、bk2
+- [x] 廠商維運中心：雲端事件快照推送（段 o3c） — 雲端版每分鐘把未結事件與健康狀態的快照（不含原文）簽章推送給維運中心；維運中心比對出新開、回歸、升級、結案並推播，偵測推送中斷；控制台「實例」「事件」分頁與推送金鑰輪替；雲端寄信走 Resend SMTP 2587；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)（`2026/12/10`）
+- [ ] 📋 維運 agent 唯讀診斷（段 O4） — L1；Mac 開機領工、claude -p 唯讀診斷，經維運中心轉送呼叫產品 MCP 唯讀工具；子段 o4a 派工與轉送點、o4b Mac 拉取程式、o4c 資料庫深度檢查；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) ⛔ 等：bk2
 - [ ] 📋 維運 agent 修正 PR（段 O5） — L3；agent 開 PR、CI gate、使用者核准合併，日後可依告警類型放行自動合併；CI gate 已有，補 rulesets、`agent-pr.yml`、CODEOWNERS；子段 o5a GitHub 設定、o5b L3 修正 PR、o5c 自動合併放行，設計見 [O5 設計](superpowers/specs/2026-12-05-o5-l3-fix-pr-design.md) ⛔ 等：O4（o5a 不等 O4，可提前）
-- [ ] 📋 雲端版自動處置（段 O6） — L2；維運中心照 runbook 呼叫產品 MCP 維運處置工具（預演＋確認），冷卻、上限、稽核；只雲端版；L2 由維運中心 runbook 執行、agent 只能建議（使用者 11-12 裁決 C4）；L2 第一批四件：WAL 檢查點、PostgreSQL 更新統計、重跑排程工作、複驗完整性；子段 o6a–o6c，設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) ⛔ 等：o3c、O4
+- [ ] 📋 雲端版自動處置（段 O6） — L2；維運中心照 runbook 呼叫產品 MCP 維運處置工具（預演＋確認），冷卻、上限、稽核；只雲端版；L2 由維運中心 runbook 執行、agent 只能建議（使用者 11-12 裁決 C4）；L2 第一批四件：WAL 檢查點、PostgreSQL 更新統計、重跑排程工作、複驗完整性；子段 o6a–o6c，設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) ⛔ 等：O4
 - [x] 一鍵安裝版（段 in1） — in1a 後端、in1b 前端設定精靈與維護頁（`2026/11/26`）、in1c Ubuntu／Docker、in1d Windows 安裝檔、in1e 發版 workflow 與文件已合併；第一版發版（打 tag）待使用者；前置 lt1 SQLite 50 人壓測已通過（`2026/11/26`）；Windows 安裝檔與 Ubuntu 一行指令裝成系統服務，Ubuntu 另附 Docker compose；首次開啟走瀏覽器設定精靈（環境檢查、資料庫、admin、公司、備份）；預設 SQLite、進階接 PostgreSQL，只管內網、第一版不簽章（使用者 11-26 裁決）；設計見 [一鍵安裝版](superpowers/specs/2026-11-26-installer-design.md)（`2026/11/27`）
 - [ ] 📋 訂閱授權（段 lic1） — 票 #146，分 lic1–lic4；作者發授權碼、安裝時連 Azure 啟用並通知作者、回傳簽章授權檔管到期；使用者 11-27 裁決延後：產品完成或有客戶要用時再做，設計已寫；其中 3、8、10 題尚未問使用者；見 [訂閱授權設計](superpowers/specs/2026-12-05-subscription-license-design.md)
 
