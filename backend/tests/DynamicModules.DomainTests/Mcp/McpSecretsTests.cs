@@ -19,6 +19,34 @@ public class McpSecretsTests
         tokens.Should().OnlyContain(t => McpSecrets.LooksLikeToken(t));
     }
 
+    /// <summary>mcp4a（mcp4 設計 T-02）：三種 OAuth 祕密的前綴、長度與形狀檢查互不相認。</summary>
+    [Fact]
+    public void OAuthSecrets_PrefixedAndShapeChecked()
+    {
+        var access = McpSecrets.NewAccessToken();
+        var refresh = McpSecrets.NewRefreshToken();
+        var code = McpSecrets.NewAuthorizationCode();
+        access.Should().StartWith("fwa_").And.HaveLength(McpSecrets.TokenLength);
+        refresh.Should().StartWith("fwr_").And.HaveLength(McpSecrets.TokenLength);
+        code.Should().StartWith("fwo_").And.HaveLength(McpSecrets.TokenLength);
+        McpSecrets.LooksLike(access, McpSecrets.AccessPrefix).Should().BeTrue();
+        McpSecrets.LooksLike(access, McpSecrets.RefreshPrefix).Should().BeFalse();
+        McpSecrets.LooksLikeToken(access).Should().BeFalse();
+        McpSecrets.LooksLike(refresh, McpSecrets.RefreshPrefix).Should().BeTrue();
+        McpSecrets.LooksLike(code, McpSecrets.CodePrefix).Should().BeTrue();
+        McpSecrets.LooksLike(null, McpSecrets.CodePrefix).Should().BeFalse();
+        McpSecrets.LooksLike(code[..^1] + "!", McpSecrets.CodePrefix).Should().BeFalse();
+        McpSecrets.SecretPrefixes.Should().BeEquivalentTo(["fwp_", "fwc_", "fwa_", "fwr_", "fwo_"]);
+    }
+
+    [Fact]
+    public void PlaceholderHash_LooksLikeAHash_Unique()
+    {
+        var a = McpSecrets.NewPlaceholderHash();
+        a.Should().MatchRegex("^[0-9a-f]{64}$");
+        McpSecrets.NewPlaceholderHash().Should().NotBe(a);
+    }
+
     [Fact]
     public void NewConfirmationCode_PrefixAndBase62()
     {
