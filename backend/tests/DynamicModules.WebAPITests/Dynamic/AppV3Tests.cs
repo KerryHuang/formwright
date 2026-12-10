@@ -167,7 +167,7 @@ public class AppV3Tests : IDisposable
     {
         await ImportAndOpen(_admin, AppTestPackagesV3.Sales(), "sales-flow");
         var exported = await ExportOk("sales-flow");
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(23, "格式 23：tx1a 稅別與幣別核心");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(24, "匯出一律寫目前格式（#277 升到 24）");
         exported.GetProperty("workflows").GetArrayLength().Should().Be(1);
         exported.GetProperty("conversions").GetArrayLength().Should().Be(1);
         exported.GetProperty("reports").GetArrayLength().Should().Be(1);

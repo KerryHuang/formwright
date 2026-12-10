@@ -51,7 +51,7 @@ export interface UploadedAttachment extends AttachmentFile {
 /** 公式欄位可用的結果型別；來源是 shared/formula-result-types.json，後端內嵌同一個檔。 */
 export const FORMULA_RESULT_TYPES: readonly string[] = formulaResultTypes;
 
-/** 查表帶值（有 valueFieldId）或候選（有 candidateFieldId）；積木包宣告，設計器唯讀顯示。 */
+/** 查表帶值（有 valueFieldId）或候選（有 candidateFieldId）；只做啟用過濾時 moduleId 是 0。積木包宣告，設計器唯讀顯示。 */
 export interface LookupConfig { moduleId: number; valueFieldId?: number; candidateFieldId?: number; [key: string]: unknown }
 
 export interface FieldConfig {

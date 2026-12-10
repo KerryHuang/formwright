@@ -125,11 +125,20 @@ public record ScaleFromConfig(long FieldId, bool Parent, List<long>? Via, bool R
 /// 查表設定（欄位 Id 版）。Match：查表列要符合的條件；Date：取日期不晚於指定欄位的最新一列；ValueFieldId：取值欄位；
 /// CandidateFieldId：候選欄位；Baseline：基準值或固定候選；ActiveFieldId：目標模組的啟用欄位；Except：候選改成「扣掉符合列的值」；
 /// AsSystem：取值不看操作者的讀取權。
+/// 只做啟用過濾（格式 24）時只有 ActiveFieldId，ModuleId 是 0、Match 是空的。
 /// </summary>
 public record LookupConfig(
     long ModuleId, List<LookupMatchItem> Match, LookupDate? Date, long? ValueFieldId, long? CandidateFieldId, LookupBaseline? Baseline,
     long? ActiveFieldId, bool Except, bool AsSystem)
 {
+    /// <summary>只做啟用過濾：沒有查表模組、條件、取值與候選，只有目標模組的啟用欄位。</summary>
+    public bool OnlyActive() =>
+        this is { ModuleId: 0, Match.Count: 0, Date: null, ValueFieldId: null, CandidateFieldId: null, Baseline: null,
+            ActiveFieldId: not null, Except: false, AsSystem: false };
+
+    /// <summary>會限制本欄位能選哪些記錄（下拉過濾與存檔驗證）：有候選，或只做啟用過濾。</summary>
+    public bool LimitsTargets() => CandidateFieldId is not null || OnlyActive();
+
     /// <summary>本模組（不含表頭）被這個查表引用的欄位：這些值變了就要重新求值或重驗。</summary>
     public IEnumerable<long> OwnFieldIds()
     {

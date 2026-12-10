@@ -46,7 +46,7 @@ public class GetLightRecordsHandler(
             if (source.Field.Config.ParentFilter is not null)
                 filters.Add(await ParentValuesAsync(
                     source.Field, source.Module!, source.Header, source.Permissions!, module, request.ParentValue, ct));
-            if (source.Field.Config.Lookup?.CandidateFieldId is not null)
+            if (source.Field.Config.Lookup?.LimitsTargets() == true)
             {
                 var allowed = await LookupAllowedAsync(
                     source.Field, source.Module!, source.Header, source.Permissions!, request.ParentValue, ct);

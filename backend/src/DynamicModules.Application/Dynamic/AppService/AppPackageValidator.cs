@@ -312,7 +312,7 @@ public static partial class AppPackageValidator
             if (prop.Name == "lookup")
             {
                 if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
-                LookupShape($"{at}: config.lookup", prop.Value, errors);
+                LookupShape($"{at}: config.lookup", prop.Value, formatVersion >= ActiveOnlyLookupFormatVersion, errors);
             }
             if (prop.Name == "scaleFrom")
             {

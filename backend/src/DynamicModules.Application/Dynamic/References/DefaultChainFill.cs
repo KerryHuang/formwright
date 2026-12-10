@@ -78,7 +78,7 @@ public class DefaultChainFill(
                 candidates.Add(candidate);
             }
             // 本欄位有查表候選時，不在候選內的結果往下一項找；全部不合法就留空
-            if (field.Config.Lookup?.CandidateFieldId is not null)
+            if (field.Config.Lookup?.LimitsTargets() == true)
                 for (var i = 0; i < candidates.Count; i++)
                     if (!await allowed.AllowsAsync(module, field, candidates[i], MergedRow(), parentValues, null, null, ct))
                         candidates[i] = null;

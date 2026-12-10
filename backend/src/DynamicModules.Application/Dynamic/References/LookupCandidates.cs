@@ -17,7 +17,7 @@ public sealed record LookupAllowed(IReadOnlySet<long> Ids, bool Except, long? Ac
 }
 
 /// <summary>
-/// 查表候選（Config.Lookup 的 candidates 模式，s2g1 C-01）。以系統身分讀、只回 Id 集合，不洩漏記錄內容。
+/// 查表候選（Config.Lookup 的 candidates 模式，s2g1 C-01；只做啟用過濾時沒有候選集合，只看啟用欄位）。以系統身分讀、只回 Id 集合，不洩漏記錄內容。
 /// 值與表頭以 Field.Key 為鍵。
 /// </summary>
 public class LookupCandidates(
@@ -96,7 +96,7 @@ public class LookupCandidates(
         IReadOnlySet<string>? mirrored, Dictionary<string, string[]> errors, CancellationToken ct)
     {
         foreach (var field in module.Blocks.SelectMany(b => b.Fields)
-                     .Where(f => f is { Status: FieldStatus.Active, Type: FieldType.Reference, Config.Lookup.CandidateFieldId: not null }))
+                     .Where(f => f is { Status: FieldStatus.Active, Type: FieldType.Reference } && f.Config.Lookup?.LimitsTargets() == true))
         {
             var lookup = field.Config.Lookup!;
             if (mirrored?.Contains(field.Key) == true || errors.ContainsKey(field.Key)) continue;

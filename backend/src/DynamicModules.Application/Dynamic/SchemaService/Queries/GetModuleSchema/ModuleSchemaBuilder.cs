@@ -207,7 +207,7 @@ public class ModuleSchemaBuilder(
                 var linePick = guardedPickers && f.Config.LinePick is not null;
                 var pickUrl = linePick ? $"/fields/{f.Id}/line-options"
                     : guardedPickers && (f.Config.RefGuard is not null || f.Config.ParentFilter is not null
-                        || f.Config.Lookup?.CandidateFieldId is not null)
+                        || f.Config.Lookup?.LimitsTargets() == true)
                     ? $"{lightUrl}?sourceModule={Uri.EscapeDataString(module.Key)}&sourceField={Uri.EscapeDataString(f.Key)}" : null;
                 var parent = guardedPickers ? ParentOf(f, module, p, header, targetModule) : null;
                 SchemaParent? lookupParent = null;

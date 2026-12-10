@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is22_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is24_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(23, "格式 23：tx1a 稅別與幣別核心");
+        AppPackageData.CurrentFormatVersion.Should().Be(24, "格式 24：查表可以只寫 activeField（#277）");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

@@ -66,6 +66,12 @@ describe('FieldEditorDialog 積木包設定（唯讀）', () => {
     w.unmount();
   });
 
+  it('skips the lookup line for an active-only lookup (no source module)', async () => {
+    const w = await open(mk(6, 'reference', '換算單位', { refTarget: { kind: 'module', key: 'unit' }, lookup: { moduleId: 0, match: [], activeFieldId: 12 } }));
+    expect(document.body.querySelector('[data-testid="package-settings"]')).toBeNull();
+    w.unmount();
+  });
+
   it('shows no block for a plain field', async () => {
     const w = await open(fields[1]!);
     expect(document.body.querySelector('[data-testid="package-settings"]')).toBeNull();

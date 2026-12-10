@@ -13,9 +13,10 @@ public static partial class AppPackageValidator
     private static readonly string[] LookupKeys =
         ["module", "match", "date", "value", "candidates", "baseline", "activeField", "except", "asSystem"];
 
-    private static void LookupShape(string at, JsonElement v, List<string> errors)
+    private static void LookupShape(string at, JsonElement v, bool allowActiveOnly, List<string> errors)
     {
         if (v.ValueKind != JsonValueKind.Object) { errors.Add($"{at} 要是物件"); return; }
+        if (allowActiveOnly && IsActiveOnlyLookup(v)) return;
         foreach (var p in v.EnumerateObject().Where(x => !LookupKeys.Contains(x.Name))) errors.Add($"{at} 不認得 \"{p.Name}\"");
         if (ConfigString(v, "module") is null) errors.Add($"{at}.module 必填");
         if (ConfigArray(v, "match") is not { } match || match.GetArrayLength() == 0
@@ -153,8 +154,19 @@ public static partial class AppPackageValidator
 
         void Check(string at, string module, string? parent, TemplateField field, JsonElement lookup)
         {
+            void BadMatch(string? name) => errors.Add($"{at}: 查表條件「{name}」的兩邊必須是同型別的欄位，參照要指向同一個模組");
+            // 啟用欄位在本欄位指向的目標模組上
+            void CheckActive(string name)
+            {
+                var (ok, def, _) = TargetOf(field, module) is { } target ? targetField(name, target) : (false, null, null);
+                if (!ok || def is not null && def.Type != FieldType.Boolean) BadMatch(name);
+            }
             var source = ConfigString(lookup, "module");
-            if (source is null) return;
+            if (source is null)
+            {
+                if (IsActiveOnlyLookup(lookup)) CheckActive(ConfigString(lookup, "activeField")!);
+                return;
+            }
             var external = source.IndexOf('/') is var slash && slash > 0;
             if (external ? !scope.Declares(source[..slash]) : !modules.Contains(source))
             {
@@ -175,7 +187,6 @@ public static partial class AppPackageValidator
             }
             bool Same(TemplateField? left, TemplateField right) =>
                 left is null || left.Type == right.Type && (right.Type != FieldType.Reference || TargetOf(left, source) == TargetOf(right, module));
-            void BadMatch(string? name) => errors.Add($"{at}: 查表條件「{name}」的兩邊必須是同型別的欄位，參照要指向同一個模組");
 
             foreach (var item in ConfigArray(lookup, "match")?.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.Object) ?? [])
             {
@@ -196,12 +207,7 @@ public static partial class AppPackageValidator
                 if (!ok || def is not null && def.Type != FieldType.Date || Own(ConfigString(date, "onOrBefore"))?.Type != FieldType.Date)
                     BadMatch(ConfigString(date, "field"));
             }
-            if (ConfigString(lookup, "activeField") is { } active)
-            {
-                // 啟用欄位在本欄位指向的目標模組上
-                var (ok, def, _) = TargetOf(field, module) is { } target ? targetField(active, target) : (false, null, null);
-                if (!ok || def is not null && def.Type != FieldType.Boolean) BadMatch(active);
-            }
+            if (ConfigString(lookup, "activeField") is { } active) CheckActive(active);
             if (ConfigString(lookup, "value") is { } value)
             {
                 var (ok, def) = At(value);

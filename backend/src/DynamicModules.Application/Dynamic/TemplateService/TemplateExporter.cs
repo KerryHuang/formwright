@@ -218,6 +218,9 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 ok = false;
                 return "";
             }
+            // 只做啟用過濾（格式 24）：沒有查表模組與條件，只寫啟用欄位
+            if (lookup.OnlyActive())
+                return Symbol(lookup.ActiveFieldId!.Value) is { } only ? new JsonObject { ["activeField"] = only } : null;
             var match = new JsonArray();
             foreach (var item in lookup.Match)
             {

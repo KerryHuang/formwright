@@ -165,7 +165,7 @@ public static partial class AppPackageValidator
             if (link.TryGetProperty("lookup", out var table))
             {
                 if (link.EnumerateObject().Count(x => x.Name != "onCreateOnly") > 1) errors.Add($"{at}: config.defaultChain 的查表層只能寫 lookup");
-                LookupShape($"{at}: config.defaultChain.lookup", table, errors);
+                LookupShape($"{at}: config.defaultChain.lookup", table, allowActiveOnly: false, errors);
                 if (table.ValueKind == System.Text.Json.JsonValueKind.Object && ConfigString(table, "value") is null)
                     errors.Add($"{at}: config.defaultChain 的查表層要有 value");
             }

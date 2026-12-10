@@ -19,6 +19,10 @@ public static partial class FieldRules
     public static async Task<ServiceResult?> CheckLookupAsync(
         Module module, Field field, FieldConfig config, LookupConfig lookup, IModuleRepository modules, LocaleContext lc, CancellationToken ct)
     {
+        if (lookup.OnlyActive())
+            return field.Type == FieldType.Reference && await ActiveFieldValidAsync(config, lookup.ActiveFieldId!.Value, modules, ct)
+                ? null
+                : Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, Number(lookup.ActiveFieldId!.Value)));
         if (await modules.GetByIdAsync(lookup.ModuleId, includeChildren: true, ct) is not { Status: not ModuleStatus.Inactive } source)
             return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupModuleInvalid, Number(lookup.ModuleId)));
         if (lookup.ValueFieldId is null && lookup.CandidateFieldId is null) return InvalidRef(LookupKey, MessageText.FieldLookupNeedsTarget);
@@ -46,9 +50,7 @@ public static partial class FieldRules
             && (Active(source, date.FieldId) is not { Type: FieldType.Date }
                 || Active(date.Parent ? parent! : module, date.OnOrBeforeFieldId) is not { Type: FieldType.Date }))
             return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, Number(date.FieldId)));
-        if (lookup.ActiveFieldId is { } active
-            && (config.RefTarget is not { } refTarget || await modules.GetByKeyAsync(refTarget.Key, includeChildren: true, ct) is not { } targetModule
-                || Active(targetModule, active) is not { Type: FieldType.Boolean }))
+        if (lookup.ActiveFieldId is { } active && !await ActiveFieldValidAsync(config, active, modules, ct))
             return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, Number(active)));
         if (lookup.CandidateFieldId is { } candidateFieldId
             && (field.Type != FieldType.Reference || Active(source, candidateFieldId) is not { } candidateField
@@ -65,6 +67,11 @@ public static partial class FieldRules
             return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupBaselineInvalid, Number(baseline.FieldId)));
         return null;
     }
+
+    /// <summary>啟用欄位是本欄位參照目標模組上、仍啟用中的布林欄位。</summary>
+    private static async Task<bool> ActiveFieldValidAsync(FieldConfig config, long fieldId, IModuleRepository modules, CancellationToken ct) =>
+        config.RefTarget is { } target && await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is { } module
+        && Active(module, fieldId) is { Type: FieldType.Boolean };
 
     private static async Task<bool> BaselineValidAsync(
         Module module, Field field, FieldConfig config, Module source, LookupConfig lookup, LookupBaseline baseline,
