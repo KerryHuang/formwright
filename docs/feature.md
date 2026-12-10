@@ -141,7 +141,7 @@
 - [x] AI 設計器逐項寫入工具（段 mcp3b） — 範圍 `design.write`：12 個逐項寫入工具（加欄位、改標籤、加選項、規則、檢視、報表等），只開不影響既有資料的修改，改既有物件要帶 `moduleVersion`，AI 看不到的欄位不能引用；每分鐘設計寫入上限做成政策；AI 不改權限、不啟用模組、不開關應用程式（依使用者 11-20 裁決 mcp3-1～mcp3-8）（`2026/12/08`）
 - [x] AI 起草整份模組定義（段 mcp3c） — 一次送整份定義，先驗證與預覽、再一次建成草稿，由人在設計器按「啟用」；實機驗收 Claude Code 與 Codex 各從零建兩模組（未驗證，見 roadmap）
 - [x] AI 刪除欄位與模組（段 mcp3d） — 高風險地板工具，預演與確認碼（支援 elicitation 時由人確認）；高風險清單政策的地板多兩項，舊政策值讀取時補地板（`2026/12/10`）
-- [ ] 📋 MCP 連接器授權（段 mcp4a） — 內建窄版 OAuth 2.1 授權伺服器（授權碼＋PKCE、CIMD、refresh 輪替），Claude.ai、ChatGPT 的連接器用自己的帳號連上雲端版；同意頁、三項政策（允許連接器出廠關、允許的網域、允許本機程式）、稽核；實機驗收要非 Demo、有 https 公開網址的測試站（⏳ 外部）；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)
+- [ ] 🚧 MCP 連接器授權（段 mcp4a） — 內建窄版 OAuth 2.1 授權伺服器（授權碼＋PKCE、CIMD、refresh 輪替），Claude.ai、ChatGPT 的連接器用自己的帳號連上雲端版；同意頁、三項政策（允許連接器出廠關、允許的網域、允許本機程式）、稽核；實機驗收要非 Demo、有 https 公開網址的測試站（⏳ 外部）；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)
 - [ ] 📋 MCP 連接器管理與說明（段 mcp4b） — 個人頁分「連接器」與「存取權杖」兩區、管理員種類篩選與說明頁籤、Demo 展示列；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md) ⛔ 等：mcp4a
 - [ ] 💡 MCP DCR 動態註冊（段 mcp4c） — 條件段：只有實機證明目標 client（⚠️ 未驗證 Claude.ai 是否走 CIMD）不支援 CIMD 才做；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)
 - [ ] 📋 MCP 維運唯讀工具與維運服務帳號（段 mcpO1） — 隨 O4；服務帳號不受 AI 連線總開關約束、權杖由部署 secret 注入（使用者 11-12 裁決 C1、C6）；服務帳號統一 `AccountKind`（人員、維運服務、排程服務）；廠商權杖效期不受客戶政策限制、客戶靠停用帳號切斷（使用者 12-05 裁決 O4-U10）；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) §7 ⛔ 等：O4

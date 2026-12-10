@@ -126,6 +126,7 @@ MCP 設計的使用者裁決（§3 第 2 條）：「身分先做個人存取權
 | TokenHash | SHA-256；唯一索引 |
 | CreatedUtc、ExpiresUtc | access 是 1 小時（不超過授權到期），refresh 等於授權到期 |
 | RotatedUtc | refresh 換新時填（可空）；條件式更新 `WHERE RotatedUtc IS NULL`，並行只有一個成功 |
+| Scopes | 只有 access 用：refresh 帶 `scope` 縮小範圍時，這把 access token 的範圍（逗號串接，可空；空＝授權列的全部範圍）。實作時補（§14.3 I-01） |
 
 - 不設外鍵（同 `McpToken` 的理由）；授權列被清理時一併刪除它的 token 列。
 - 清理（接 `ops.upkeep`，主控技術決定 T-14）：授權碼結束（到期或使用）1 天後刪；access token 到期 1 天後刪；已輪替的 refresh token 保留到授權結束（到期或撤銷）再刪，重複使用偵測才查得到；授權列照既有規則隨 `ops.auditRetentionDays` 清。
@@ -369,7 +370,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 |---|---|---|---|
 | `mcp.oauth.approve` | 一般寫入 | 同意頁按「允許」 | 成功；目標是本人；摘要記範圍、client 主機、redirect 主機、是否 loopback、到期日 |
 | `mcp.oauth.deny` | 一般寫入 | 按「拒絕」或「返回 AI 服務」 | 被拒；原因 `userDenied` 或 §7.1 的擋下原因 |
-| `mcp.oauth.exchange` | 一般寫入 | 授權碼換發、refresh 被判定重複使用 | 成功（目標是新授權列）；被拒原因 `codeReuse`、`refreshReuse`、`pkceMismatch`、`accountBlocked`、`policyDenied`、`limitReached` |
+| `mcp.oauth.exchange` | 一般寫入 | 授權碼換發、refresh 被判定重複使用 | 成功（目標是本人，稽核的權杖欄與摘要 `tokenId` 是新授權列，§14.3 I-04）；被拒原因 `codeReuse`、`refreshReuse`、`pkceMismatch`、`accountBlocked`、`policyDenied`、`limitReached` |
 | 既有 `mcp.token.revoke`、`mcp.token.revokeAll` | 一般寫入 | 本人、管理員撤銷，或撤銷端點 | 原因多 `client`、`replaced` |
 | 既有 `mcp.<工具>` | 照舊 | 每次工具呼叫 | `TokenId` 是授權列 Id |
 
@@ -563,6 +564,36 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 | T-19 | `authTime` claim 在 `AuthCookies.SignInAsync` 寫 | 登入、第二步、Demo 一鍵登入都經過它，一處改完 |
 | T-20 | 帶路徑的站台網址不提供 OAuth | RFC 8414 metadata 在主機根目錄，子路徑部署收不到；產品部署都在根目錄 |
 
+### 14.3 實作時代為決定的事（mcp4a，2026-12-10）
+
+實作者依「設計沒寫到的使用者行為取最保守（拒絕、fail closed）」代為決定，交主控確認；技術類可推翻。
+
+**使用者行為類（主控裁決待確認）**
+
+| 編號 | 決定 | 理由 |
+|---|---|---|
+| B-01 | 啟用、關閉雙因素後重簽的 cookie 沿用原本的 `authTime`，不算「剛登入」 | 換雙因素不是重新登入；保守做法是讓同意頁照樣要求重新驗證 |
+| B-02 | 未登入（或登入過期）時，同意請求憑證暫存在這個分頁的 sessionStorage，登入頁的 `redirect` 只帶 `/account/ai-connect`；同意頁讀完就刪。瀏覽器不能存（隱私模式）時顯示「已過期或無效」 | 憑證放進 query 會在重新整理時送到伺服器、留在網址列；AC-19 要登入後憑證仍在 |
+| B-03 | 授權端點的 query、權杖與撤銷端點的 form 有重複參數一律 400（授權端點不導回） | RFC 6749 §3.1、§3.2 要求重複參數視為錯誤；不猜要用哪一個 |
+| B-04 | `state` 超過 1000 字在 redirect 可信後導回 `invalid_request`（不帶 state） | 防止把超長字串塞進同意請求憑證與導回網址 |
+| B-05 | 授權碼重用的判斷在到期檢查之前：過期的碼被第二次使用仍撤銷第一次換發的授權 | 碼被重用就代表外洩，不管有沒有過期 |
+| B-06 | 換發時再檢查一次每人上限（`revokeExisting` 時扣掉同 client 的舊授權）；超過回 `invalid_grant`、稽核原因 `limitReached` | 同意與換發之間可能另建了權杖；上限不能只在同意頁擋 |
+| B-07 | 同意頁的錯誤畫面分兩種：授權端點帶回的錯誤與無效憑證只顯示原因、沒有返回鈕（不知道該導回哪裡）；inspect 判定被擋時有「返回 AI 服務」鈕，按下等同拒絕，稽核原因是擋下原因 | redirect 可信之前不導回（§15）；被擋時讓 AI 服務收到 `access_denied` 而不是一直等 |
+| B-08 | 同一張憑證已換過碼再按允許回 409（代碼與文案同「已過期或無效」`oauthRequestExpired`）；被擋時按允許回 403 | 與 AC-15 一致；畫面只顯示後端訊息 |
+
+**技術類（可推翻）**
+
+| 編號 | 決定 | 理由 |
+|---|---|---|
+| I-01 | `Dynamic_McpOAuthToken` 加 `Scopes`（§5.3） | AC-24 要求 refresh 縮小範圍後新 access token 只有讀；範圍要跟著 access token 存，不能改授權列（會連 refresh 一起縮） |
+| I-02 | refresh 時政策不允許（帳號、群組、關閉、網域拿掉）只回 `invalid_grant`，不撤銷、不寫稽核 | 政策恢復後連線可繼續用（§7.4 表「保留，refresh 被拒」）；同 T-15 不記沒有資訊量的稽核 |
+| I-03 | 撤銷端點撤銷時 `RevokedBy` 記授權擁有者、原因 `client`，稽核 `mcp.token.revoke` 的行為者也是擁有者 | 呼叫的是 AI 服務、代表的是擁有者；撤銷端點沒有其他身分可記 |
+| I-04 | `mcp.oauth.exchange` 的稽核目標是本人，授權列 Id 記在稽核的權杖欄與摘要 `tokenId` | 和 `mcp.token.create`、`mcp.token.revoke` 一樣以人為目標，稽核頁依人篩選時查得到 |
+| I-05 | CIMD 抓取：主機解析出的任一位址不是公網就整個拒絕（不挑一個公網位址連） | 防 DNS 混合回應；連線時只連已檢查過的位址（防 DNS rebinding） |
+| I-06 | 同意請求憑證上限 8192 字；CIMD 快取最多 200 筆（滿了先清過期、仍滿就全清） | 技術限制，防記憶體被灌 |
+| I-07 | 同意頁 `approve` 的範圍錯誤沿用個人權杖的訊息，另帶機器代碼 `tokenScopeInvalid`、`tokenScopeMissingRequired`（camelCase，同其他代碼） | AC-13 要可判讀的代碼；個人權杖原本只回訊息 |
+| I-08 | 授權碼、權杖端點共用 MCP 認證的 IP 降速（分區 `oauth|<IP>`），`invalid_scope` 不計失敗，其餘被拒的換發計失敗 | 不多一套降速；分區避免和 `/mcp` 的失敗互相影響 |
+
 ## 15. 可寫死清單
 
 | 項目 | 性質 |
@@ -584,6 +615,8 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 | 授權碼、token、同意請求憑證明文不進稽核與 log | 安全 |
 | `HostList` 每項格式與 253 字、最多 20 項 | 技術限制 |
 | 資料保留：授權碼與 access 結束 1 天後清、已輪替 refresh 保留到授權結束 | 技術限制 |
+| `state` 最長 1000 字；同意請求憑證最長 8192 字；CIMD 快取最多 200 筆；重複參數拒絕（§14.3） | 技術限制、安全 |
+| CIMD 主機解析出任一非公網位址就拒絕；只連已檢查過的位址 | 安全 |
 
 數量上限、效期、開關、網域清單都是政策（§8），不寫死。
 
