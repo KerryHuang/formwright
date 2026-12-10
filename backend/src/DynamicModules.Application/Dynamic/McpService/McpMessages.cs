@@ -87,9 +87,6 @@ public static class McpMessages
     /// <summary>AI 看不到的欄位、含這類欄位的模組，AI 不能刪（mcp3d 代為決定 D-01）。</summary>
     public static MessageRef DeleteAiHidden => MessageRef.Of(MessageText.McpDeleteAiHidden);
 
-    /// <summary>刪除被呼叫者看不到的來源擋下（審查 r1 M2）：只說種類與數量，不帶名稱與 id。</summary>
-    public static MessageRef DeleteHiddenSources(int count) => MessageRef.Of(MessageText.McpDeleteHiddenSources, count);
-
     private static MessageRef ImpactReason(string kind) => kind switch
     {
         FieldService.DesignImpactKinds.RequiredMissing => MessageRef.Of(MessageText.McpImpactRequiredMissing),
