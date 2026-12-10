@@ -96,17 +96,15 @@ public sealed class PeriodLockDefinitionWriter(
     public async Task<PeriodLockPreviewResponse> ImpactAsync(
         PeriodLockGroup? group, IReadOnlyList<PeriodLockMember> before, IReadOnlyList<ResolvedPeriodLockMember> after, bool allowOpen, CancellationToken ct)
     {
-        if (group?.LockedThrough is not { } through) return new PeriodLockPreviewResponse(null, null, [], 0, false);
-        var rows = new List<PeriodLockCountRow>();
+        if (group?.LockedThrough is not { } through) return PeriodLockPreviewResponse.Empty(null, null);
+        var counts = new List<PeriodLockCount>();
         foreach (var m in after)
         {
             var old = before.FirstOrDefault(b => b.ModuleId == m.Module.Id);
             if (old is not null && old.DateFieldId == m.DateField.Id && old.OpenStateOptionIds.Order().SequenceEqual(m.OpenStates.Order())) continue;
-            var (count, open) = await counter.CountAsync(m.Module, m.DateField, m.OpenStates, null, through, ct);
-            rows.Add(new PeriodLockCountRow(m.Module.Key, m.Module.NameI18n, count, open));
+            counts.Add(await counter.CountAsync(m.Module, m.DateField, m.OpenStates, null, through, ct));
         }
-        var openTotal = rows.Sum(r => r.Open);
-        return new PeriodLockPreviewResponse(null, through, rows, openTotal, openTotal > 0 && !allowOpen);
+        return PeriodLockPreviewResponse.Of(null, through, counts, allowOpen);
     }
 
     /// <summary>把成員與授權換成輸入的內容（逐列追蹤增刪，授權表走寫入許可），寫歷程，存檔。</summary>

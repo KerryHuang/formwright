@@ -24,8 +24,11 @@ public static class PeriodLockMessages
     public static MessageRef EffectBlocked(PeriodLockGroup g, I18nText module) =>
         MessageRef.Of(MessageText.PeriodLockEffectBlocked, g.NameI18n, Through(g), module);
 
-    public static MessageRef OpenRecords(int count) => MessageRef.Of(MessageText.PeriodLockOpenRecords, count);
-    public static MessageRef DefineOpenRecords(int count) => MessageRef.Of(MessageText.PeriodLockDefineOpenRecords, count);
+    /// <summary>未完成記錄擋下；筆數不能全部透露給呼叫者（null，審查必修 1）時用不含數字的訊息。</summary>
+    public static MessageRef OpenRecords(int? count) =>
+        count is { } n ? MessageRef.Of(MessageText.PeriodLockOpenRecords, n) : MessageRef.Of(MessageText.PeriodLockOpenRecordsUncounted);
+    public static MessageRef DefineOpenRecords(int? count) =>
+        count is { } n ? MessageRef.Of(MessageText.PeriodLockDefineOpenRecords, n) : MessageRef.Of(MessageText.PeriodLockDefineOpenRecordsUncounted);
     public static MessageRef NoRight(PeriodLockGroup g, bool unlock) =>
         MessageRef.Of(unlock ? MessageText.PeriodLockNoUnlockRight : MessageText.PeriodLockNoLockRight, g.NameI18n);
     public static MessageRef FieldGuard(string key, PeriodLockGroup g) => MessageRef.Of(key, g.NameI18n);

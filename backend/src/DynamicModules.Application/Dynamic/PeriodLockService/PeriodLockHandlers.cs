@@ -70,16 +70,14 @@ public sealed class PeriodLockPreviewer(IModuleRepository modules, PeriodLockCou
     public async Task<PeriodLockPreviewResponse> PreviewAsync(
         PeriodLockGroup group, IEnumerable<PeriodLockMember> members, DateOnly? from, DateOnly to, CancellationToken ct)
     {
-        var rows = new List<PeriodLockCountRow>();
+        var counts = new List<PeriodLockCount>();
         foreach (var m in members.OrderBy(m => m.Id))
         {
             if (await modules.GetByIdAsync(m.ModuleId, includeChildren: true, ct) is not { } module
                 || PeriodLockIndex.FieldOf(module, m.DateFieldId) is not { } field) continue;
-            var (count, open) = await counter.CountAsync(module, field, m.OpenStateOptionIds, from, to, ct);
-            rows.Add(new PeriodLockCountRow(module.Key, module.NameI18n, count, open));
+            counts.Add(await counter.CountAsync(module, field, m.OpenStateOptionIds, from, to, ct));
         }
-        var openTotal = rows.Sum(r => r.Open);
-        return new PeriodLockPreviewResponse(from, to, rows, openTotal, openTotal > 0 && !group.AllowOpenRecords);
+        return PeriodLockPreviewResponse.Of(from, to, counts, group.AllowOpenRecords);
     }
 }
 
@@ -92,7 +90,7 @@ public sealed class PreviewPeriodLockHandler(PeriodLockLookup lookup, PeriodLock
         if (failure is not null) return failure;
         // 只有往後移才有新增鎖定的記錄；解鎖或不變回空清單
         if (request.Through is not { } to || (group!.LockedThrough is { } current && to <= current))
-            return ServiceResult.Success(new PeriodLockPreviewResponse(group!.LockedThrough, request.Through, [], 0, false));
+            return ServiceResult.Success(PeriodLockPreviewResponse.Empty(group!.LockedThrough, request.Through));
         var members = (await index.SnapshotAsync(ct)).Members.Where(m => m.GroupId == group.Id);
         return ServiceResult.Success(await previewer.PreviewAsync(group, members, group.LockedThrough, to, ct));
     }

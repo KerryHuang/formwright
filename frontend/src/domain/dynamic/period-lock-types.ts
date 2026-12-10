@@ -47,15 +47,36 @@ export interface PeriodLockList {
   maxGroups: number;
 }
 
-export interface PeriodLockCountRow { module: string; moduleName: I18nText; records: number; open: number }
+/**
+ * 一個成員的筆數，只含呼叫者看得到的：沒有讀取權或依據欄位隱藏時 records、open 不給，只有 hasRecords、hasOpen；
+ * scoped：資料範圍受限，筆數只數範圍內的。hasRecords、hasOpen 以全部記錄判斷。
+ */
+export interface PeriodLockCountRow {
+  module: string;
+  moduleName: I18nText;
+  records?: number | null;
+  open?: number | null;
+  scoped: boolean;
+  hasRecords: boolean;
+  hasOpen: boolean;
+}
 
-/** 鎖前檢查與改定義的影響：from（不含）到 to（含）。blocked：有未完成記錄又不允許。 */
+/**
+ * 鎖前檢查與改定義的影響：from（不含）到 to（含）。blocked：有未完成記錄又不允許（以全部記錄判斷）。
+ * openTotal：每個成員都是完整筆數時才有值，否則不給（不透露看不到的筆數）。
+ */
 export interface PeriodLockPreview {
   from: string | null;
   to: string | null;
   members: PeriodLockCountRow[];
-  openTotal: number;
+  openTotal?: number | null;
+  hasOpen: boolean;
   blocked: boolean;
+}
+
+/** 這一列的筆數是全部記錄（不是只數看得到的）。 */
+export function isExactCount(row: PeriodLockCountRow): boolean {
+  return row.records != null && row.open != null && !row.scoped;
 }
 
 export interface PeriodLockHistoryPage { items: PeriodLockHistoryItem[]; total: number }

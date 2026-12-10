@@ -22,8 +22,14 @@ const group = (o: Partial<PeriodLockGroup> = {}): PeriodLockGroup => ({
 });
 const list = (groups: PeriodLockGroup[], canDefine = true): PeriodLockList => ({ groups, canDefine, today: '2020-11-15', maxGroups: 20 });
 const preview = (open: number, blocked: boolean): PeriodLockPreview => ({
-  from: '2020-09-30', to: '2020-10-31', members: [{ module: 'doc', moduleName: { 'zh-TW': '單據' }, records: 3, open }], openTotal: open, blocked,
+  from: '2020-09-30', to: '2020-10-31', members: [{ module: 'doc', moduleName: { 'zh-TW': '單據' }, records: 3, open, scoped: false, hasRecords: true, hasOpen: open > 0 }],
+  openTotal: open, hasOpen: open > 0, blocked,
 });
+// 呼叫者看不到筆數（沒有讀取權或依據欄位隱藏）：伺服器不給 records、open、openTotal
+const uncounted: PeriodLockPreview = {
+  from: '2020-09-30', to: '2020-10-31', members: [{ module: 'doc', moduleName: { 'zh-TW': '單據' }, scoped: false, hasRecords: true, hasOpen: true }],
+  hasOpen: true, blocked: true,
+};
 
 async function mountPage(data: PeriodLockList, check: PeriodLockPreview = preview(0, false)) {
   const pinia = createPinia();
@@ -92,6 +98,18 @@ describe('PeriodLocksPage', () => {
     q('period-lock-lock-close')!.click();
     await flushPromises();
     expect(q('period-lock-blocked')?.textContent).toContain('還有 2 筆未完成的記錄');
+    expect(q('period-lock-confirm')?.hasAttribute('disabled') || q('period-lock-confirm')?.classList.contains('disabled')).toBe(true);
+    w.unmount();
+  });
+
+  it('counts the caller cannot see show a generic note, never a number', async () => {
+    const w = await mountPage(list([group()]), uncounted);
+    q('period-lock-lock-close')!.click();
+    await flushPromises();
+    expect(q('period-lock-uncounted')?.textContent).toContain('無權查看筆數');
+    expect(q('period-lock-count-note')).not.toBeNull();
+    expect(q('period-lock-blocked')?.textContent).toContain('這段期間還有未完成的記錄');
+    expect(q('period-lock-check')?.textContent).not.toMatch(/\d/);
     expect(q('period-lock-confirm')?.hasAttribute('disabled') || q('period-lock-confirm')?.classList.contains('disabled')).toBe(true);
     w.unmount();
   });

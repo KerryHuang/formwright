@@ -7,7 +7,7 @@ import { useGroups } from 'src/application/dynamic/queries/permissions-queries';
 import { useSavePeriodLock } from 'src/application/dynamic/queries/period-lock-queries';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { PeriodLockDefinition, PeriodLockGroup, PeriodLockMemberInput, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
+import { isExactCount, type PeriodLockDefinition, type PeriodLockGroup, type PeriodLockMemberInput, type PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
 import type { I18nText, ModuleDetail, WorkflowResponse } from 'src/domain/dynamic/types';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -163,7 +163,9 @@ async function submit() {
         />
         <q-toggle v-model="form.allowOpenRecords" :label="t('periodLocks.allowOpen')" data-testid="period-lock-allow-open" />
         <div v-if="impact" class="text-warning" data-testid="period-lock-impact">
-          {{ t('periodLocks.impact', { records: impact.members.reduce((s, r) => s + r.records, 0), open: impact.openTotal }) }}
+          {{ impact.openTotal != null && impact.members.every(isExactCount)
+            ? t('periodLocks.impact', { records: impact.members.reduce((s, r) => s + (r.records ?? 0), 0), open: impact.openTotal })
+            : t('periodLocks.impactUncounted') }}
         </div>
       </q-card-section>
       <q-card-actions align="right">

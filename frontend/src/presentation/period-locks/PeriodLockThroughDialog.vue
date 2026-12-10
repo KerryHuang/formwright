@@ -6,7 +6,7 @@ import { useSetPeriodLockThrough } from 'src/application/dynamic/queries/period-
 import DateSelect from 'src/components/framework/DateSelect.vue';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { PeriodLockGroup, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
+import { isExactCount, type PeriodLockGroup, type PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 
 // 鎖定與解鎖對話框（s3b §12.2）：鎖定時日期預設下一個月底、不能晚於今天，選定後跑鎖前檢查（模組、新增鎖定筆數、未完成筆數）；
@@ -24,6 +24,8 @@ const unlockAll = ref(false);
 const reason = ref('');
 const preview = ref<PeriodLockPreview | null>(null);
 const checking = ref(false);
+// 有成員的筆數不是全部記錄（沒有讀取權、依據欄位隱藏或資料範圍受限）時加註說明
+const partial = computed(() => !!preview.value && !preview.value.members.every(isExactCount));
 
 const dateError = computed(() => {
   if (props.mode === 'lock') {
@@ -94,13 +96,23 @@ async function confirm() {
                   <td class="text-left wrap-anywhere">
                     <router-link :to="`/dynamic/${m.module}`" :aria-label="t('periodLocks.openList')">{{ resolveI18n(m.moduleName, locale) }}</router-link>
                   </td>
-                  <td class="text-right">{{ m.records }}</td>
-                  <td class="text-right" :class="{ 'text-negative': m.open > 0 }">{{ m.open }}</td>
+                  <template v-if="m.records != null && m.open != null">
+                    <td class="text-right">{{ m.records }}</td>
+                    <td class="text-right" :class="{ 'text-negative': m.open > 0 }">{{ m.open }}</td>
+                  </template>
+                  <td v-else colspan="2" class="text-right wrap-anywhere" :class="{ 'text-negative': m.hasOpen }" data-testid="period-lock-uncounted">
+                    {{ t(m.hasOpen ? 'periodLocks.uncountedOpen' : m.hasRecords ? 'periodLocks.uncountedRecords' : 'periodLocks.uncountedNone') }}
+                  </td>
                 </tr>
               </tbody>
             </q-markup-table>
-            <div v-if="preview.blocked" class="text-negative" data-testid="period-lock-blocked">{{ t('periodLocks.blocked', { n: preview.openTotal }) }}</div>
-            <div v-else-if="preview.openTotal > 0" class="text-warning">{{ t('periodLocks.openAllowed', { n: preview.openTotal }) }}</div>
+            <div v-if="partial" class="text-caption text-muted" data-testid="period-lock-count-note">{{ t('periodLocks.countNote') }}</div>
+            <div v-if="preview.blocked" class="text-negative" data-testid="period-lock-blocked">
+              {{ preview.openTotal != null ? t('periodLocks.blocked', { n: preview.openTotal }) : t('periodLocks.blockedUncounted') }}
+            </div>
+            <div v-else-if="preview.hasOpen" class="text-warning">
+              {{ preview.openTotal != null ? t('periodLocks.openAllowed', { n: preview.openTotal }) : t('periodLocks.openAllowedUncounted') }}
+            </div>
           </template>
         </template>
         <template v-else>

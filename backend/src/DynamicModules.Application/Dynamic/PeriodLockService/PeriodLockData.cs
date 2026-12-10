@@ -1,3 +1,4 @@
+using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.PeriodLocks;
@@ -19,13 +20,34 @@ public sealed record PeriodLockGroupDto(
 /// <summary>期間鎖定頁的資料：<see cref="CanDefine"/> 是系統管理員（可改定義），<see cref="Today"/> 是營運時區的今天（鎖定日上限）。</summary>
 public sealed record PeriodLockListResponse(IReadOnlyList<PeriodLockGroupDto> Groups, bool CanDefine, DateOnly Today, int MaxGroups);
 
-/// <summary>一個成員在某段期間的筆數：落在期間的、其中未完成的（狀態在未完成狀態內或有進行中簽核）。</summary>
-public sealed record PeriodLockCountRow(string Module, I18nText ModuleName, int Records, int Open);
+/// <summary>
+/// 一個成員在某段期間的筆數：落在期間的、其中未完成的（狀態在未完成狀態內或有進行中簽核）。筆數只透露呼叫者看得到的（審查必修 1）：
+/// 沒有讀取權或依據欄位對他隱藏時 <see cref="Records"/>、<see cref="Open"/> 是 null，只回 <see cref="HasRecords"/>、<see cref="HasOpen"/>；
+/// 資料範圍受限時 <see cref="Scoped"/> 為真，筆數只算範圍內的。<see cref="HasRecords"/>、<see cref="HasOpen"/> 以全部記錄判斷。
+/// </summary>
+public sealed record PeriodLockCountRow(
+    string Module, I18nText ModuleName, int? Records, int? Open, bool Scoped, bool HasRecords, bool HasOpen);
 
 /// <summary>
-/// 鎖前檢查與改定義的影響。<see cref="From"/>（不含）到 <see cref="To"/>（含）；<see cref="Blocked"/> 為真表示有未完成的記錄、鎖定組又不允許。
+/// 鎖前檢查與改定義的影響。<see cref="From"/>（不含）到 <see cref="To"/>（含）；<see cref="Blocked"/> 為真表示有未完成的記錄、鎖定組又不允許
+/// （以全部記錄判斷）。<see cref="OpenTotal"/> 只在每個成員的筆數都是全部記錄時才有值，否則 null（不透露呼叫者看不到的筆數）。
 /// </summary>
-public sealed record PeriodLockPreviewResponse(DateOnly? From, DateOnly? To, IReadOnlyList<PeriodLockCountRow> Members, int OpenTotal, bool Blocked);
+public sealed record PeriodLockPreviewResponse(
+    DateOnly? From, DateOnly? To, IReadOnlyList<PeriodLockCountRow> Members, int? OpenTotal, bool HasOpen, bool Blocked)
+{
+    public static PeriodLockPreviewResponse Empty(DateOnly? from, DateOnly? to) => new(from, to, [], 0, false, false);
+
+    /// <summary>組回應：擋不擋看全部未完成筆數，回給呼叫者的總數只在全部成員都是完整筆數時才給。</summary>
+    public static PeriodLockPreviewResponse Of(DateOnly? from, DateOnly? to, IReadOnlyList<PeriodLockCount> counts, bool allowOpen)
+    {
+        var openAll = counts.Sum(c => c.OpenAll);
+        var exact = counts.All(c => c.Row.Open is not null && !c.Row.Scoped);
+        return new(from, to, counts.Select(c => c.Row).ToList(), exact ? openAll : null, openAll > 0, openAll > 0 && !allowOpen);
+    }
+}
+
+/// <summary>計數結果：回給呼叫者的列，與伺服器判斷擋下用的全部未完成筆數（不回給呼叫者）。</summary>
+public sealed record PeriodLockCount(PeriodLockCountRow Row, int OpenAll);
 
 public sealed record PeriodLockHistoryPage(IReadOnlyList<PeriodLockHistoryDto> Items, int Total);
 
@@ -42,22 +64,32 @@ public static class PeriodLockMapping
 
 /// <summary>
 /// 數一個成員落在 (from, to] 的記錄與其中未完成的筆數（§4.6 第 2 點）。讀模組內未刪除記錄的值（不追蹤），依據欄位在記憶體判斷；
-/// 小型企業每月單據量在千筆級，第一版不另建索引查詢。
+/// 小型企業每月單據量在千筆級，第一版不另建索引查詢。擋不擋以全部記錄判斷；回給呼叫者的筆數照他對模組的讀取權、資料範圍與
+/// 依據欄位可見性（<see cref="MatchDisclosure.ModuleViewAsync"/>，讀不到權限一律當看不到）。
 /// </summary>
-public sealed class PeriodLockCounter(IRecordRepository records, IApprovalInstanceRepository instances, PeriodLockIndex index)
+public sealed class PeriodLockCounter(
+    IRecordRepository records, IApprovalInstanceRepository instances, PeriodLockIndex index, MatchDisclosure disclosure)
 {
-    public async Task<(int Records, int Open)> CountAsync(
+    public async Task<PeriodLockCount> CountAsync(
         Module module, Field dateField, IReadOnlyCollection<long> openStates, DateOnly? from, DateOnly to, CancellationToken ct)
     {
         var pending = (await instances.ListPendingByModulesAsync([module.Id], ct)).Select(p => p.RecordId).ToHashSet();
-        var (count, open) = (0, 0);
+        var (hits, open) = (new List<long>(), new List<long>());
         foreach (var row in await records.ListLiveValuesAsync(module.Id, ct))
         {
             var values = RecordValueProcessor.Parse(row.ValuesJson);
             if (PeriodLockRules.DateOf(dateField, values, index.BusinessOffset) is not { } date || date > to || (from is { } f && date <= f)) continue;
-            count++;
-            if (pending.Contains(row.Id) || (module.Workflow?.StateOf(values) is { } state && openStates.Contains(state))) open++;
+            hits.Add(row.Id);
+            if (pending.Contains(row.Id) || (module.Workflow?.StateOf(values) is { } state && openStates.Contains(state))) open.Add(row.Id);
         }
-        return (count, open);
+        var (hasRecords, hasOpen) = (hits.Count > 0, open.Count > 0);
+        var view = await disclosure.ModuleViewAsync(module, ct);
+        if (view is null || !view.CanSee(dateField))
+            return new(new PeriodLockCountRow(module.Key, module.NameI18n, null, null, false, hasRecords, hasOpen), open.Count);
+        if (view.OwnerUserIds is null)
+            return new(new PeriodLockCountRow(module.Key, module.NameI18n, hits.Count, open.Count, false, hasRecords, hasOpen), open.Count);
+        var visible = hits.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(module.Id, hits, view.OwnerUserIds, ct);
+        return new(new PeriodLockCountRow(
+            module.Key, module.NameI18n, hits.Count(visible.Contains), open.Count(visible.Contains), true, hasRecords, hasOpen), open.Count);
     }
 }

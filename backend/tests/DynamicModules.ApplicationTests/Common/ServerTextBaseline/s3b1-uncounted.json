@@ -1,0 +1,14 @@
+{
+  "PeriodLockOpenRecordsUncounted": {
+    "zh-TW": "這段期間還有未完成的記錄，請先過帳、取消或改日期",
+    "en-US": "Unfinished records are still in this period. Post, cancel, or change their dates first",
+    "th": "ยังมีรายการที่ยังไม่เสร็จในงวดนี้ โปรดผ่านรายการ ยกเลิก หรือเปลี่ยนวันที่ก่อน",
+    "vi": "Vẫn còn bản ghi chưa hoàn tất trong kỳ này, vui lòng ghi sổ, hủy hoặc đổi ngày trước"
+  },
+  "PeriodLockDefineOpenRecordsUncounted": {
+    "zh-TW": "改完之後會有未完成的記錄落在已鎖定的期間，請先處理，或開啟「有未完成記錄時仍可鎖定」",
+    "en-US": "After this change, unfinished records would fall in the locked period. Handle them first, or turn on \"Allow locking with unfinished records\"",
+    "th": "หลังเปลี่ยนแล้วจะมีรายการที่ยังไม่เสร็จอยู่ในงวดที่ล็อก โปรดจัดการก่อน หรือเปิด \"ล็อกได้แม้มีรายการที่ยังไม่เสร็จ\"",
+    "vi": "Sau khi đổi sẽ có bản ghi chưa hoàn tất rơi vào kỳ đã khóa, vui lòng xử lý trước hoặc bật \"Vẫn khóa được khi còn bản ghi chưa hoàn tất\""
+  }
+}

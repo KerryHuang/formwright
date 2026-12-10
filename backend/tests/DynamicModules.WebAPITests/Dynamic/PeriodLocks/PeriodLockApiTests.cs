@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Data;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Record = DynamicModules.Domain.Entities.Dynamic.Record;
 using Microsoft.EntityFrameworkCore;
@@ -194,6 +195,70 @@ public sealed class PeriodLockApiTests(TestApp app) : IClassFixture<TestApp>
         (await Admin.DeleteAsync($"{Base}/admin/groups/{lockGroup}")).EnsureSuccessStatusCode();
         (await _rig.ThroughAsync(d, "2020-10-31", client: a)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         Query(db => db.Set<PeriodLockGrant>().Count(g => g.UserGroupId == lockGroup)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// 審查必修 1：鎖前檢查的筆數只透露呼叫者看得到的。擋不擋仍以全部記錄判斷；資料範圍受限時只數範圍內的，
+    /// 沒有讀取權或依據欄位隱藏時不回筆數，409 訊息也改用不含數字的。
+    /// </summary>
+    [Fact]
+    public async Task TPL11_Preview_CountsOnlyWhatCallerCanRead()
+    {
+        var lockGroup = await GroupWithAsync("鎖定", "planner01");
+        var d = await _rig.SetupAsync([lockGroup]);
+        var planner = app.AsUser("planner01");
+        (await PeriodLockRig.CreateAsAsync(planner, d, "2020-11-03")).StatusCode.Should().Be(HttpStatusCode.Created);
+        await _rig.DocAsync(d, "2020-11-05");
+        await _rig.DocAsync(d, "2020-11-06", d.Posted);
+        var url = $"{Base}/period-locks/{d.Code}/preview?through=2020-11-30";
+
+        var full = await GetOkAsync(app, Admin, url);
+        full.GetProperty("openTotal").GetInt32().Should().Be(2);
+        full.GetProperty("members")[0].GetProperty("records").GetInt32().Should().Be(3);
+        full.GetProperty("members")[0].GetProperty("scoped").GetBoolean().Should().BeFalse();
+
+        var moduleId = Query(db => db.Set<Module>().Single(m => m.Key == d.Key).Id);
+        var groups = Query(db => db.Set<PermissionGroup>().Where(g => g.Key != "mis").Select(g => g.Id).ToList());
+
+        // 資料範圍只看自己的：筆數只數自己那筆，總數不給，仍擋下
+        Query(db => { foreach (var g in groups) db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = moduleId, GroupId = g, Scope = DataScope.Own }); return db.SaveForTests(); });
+        var scoped = await GetOkAsync(app, planner, url);
+        var row = scoped.GetProperty("members")[0];
+        row.GetProperty("records").GetInt32().Should().Be(1);
+        row.GetProperty("open").GetInt32().Should().Be(1);
+        row.GetProperty("scoped").GetBoolean().Should().BeTrue();
+        Absent(scoped, "openTotal").Should().BeTrue();
+        scoped.GetProperty("blocked").GetBoolean().Should().BeTrue();
+        var message = await PeriodLockRig.ConflictMessageAsync(await _rig.ThroughAsync(d, "2020-11-30", client: planner));
+        message.Should().Contain("這段期間還有未完成的記錄").And.NotContainAny("1", "2", "3");
+        Query(db => { db.Set<ModuleDataScope>().RemoveRange(db.Set<ModuleDataScope>().Where(s => s.ModuleId == moduleId)); return db.SaveForTests(); });
+
+        // 依據欄位隱藏：不回筆數，只回有記錄、有未完成
+        Query(db => { foreach (var g in groups) db.Set<FieldPermission>().Add(new FieldPermission { GroupId = g, FieldId = d.DateId, Access = FieldAccess.Hidden }); return db.SaveForTests(); });
+        await AssertUncountedAsync(await GetOkAsync(app, planner, url));
+        Query(db => { db.Set<FieldPermission>().RemoveRange(db.Set<FieldPermission>().Where(f => f.FieldId == d.DateId)); return db.SaveForTests(); });
+
+        // 沒有讀取權：同樣不回筆數，仍擋下
+        var program = Query(db => db.Set<Module>().Single(m => m.Id == moduleId).ProgramCode);
+        Query(db => { db.Set<GroupProgramPrivilege>().RemoveRange(db.Set<GroupProgramPrivilege>().Where(p => p.ProgramCode == program)); return db.SaveForTests(); });
+        await AssertUncountedAsync(await GetOkAsync(app, planner, url));
+        (await PeriodLockRig.ConflictMessageAsync(await _rig.ThroughAsync(d, "2020-11-30", client: planner))).Should().NotContainAny("1", "2", "3");
+    }
+
+    /// <summary>API 不寫出 null 屬性：沒有這個屬性或值是 null 都算沒給。</summary>
+    private static bool Absent(JsonElement e, string name) => !e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null;
+
+    private static Task AssertUncountedAsync(JsonElement preview)
+    {
+        var row = preview.GetProperty("members")[0];
+        Absent(row, "records").Should().BeTrue();
+        Absent(row, "open").Should().BeTrue();
+        row.GetProperty("hasRecords").GetBoolean().Should().BeTrue();
+        row.GetProperty("hasOpen").GetBoolean().Should().BeTrue();
+        Absent(preview, "openTotal").Should().BeTrue();
+        preview.GetProperty("hasOpen").GetBoolean().Should().BeTrue();
+        preview.GetProperty("blocked").GetBoolean().Should().BeTrue();
+        return Task.CompletedTask;
     }
 
     [Fact]
