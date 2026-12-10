@@ -20,24 +20,28 @@ const file = ref<File | null>(null);
 const current = ref<{ file: File; result: CalendarImportResult } | null>(null);
 const previewing = ref(false);
 const committing = ref(false);
-/** 確認時日曆已變、已自動重新預覽：提示使用者看過新的變更再確認。 */
+/** 確認時日曆已變、自動重新預覽成功：提示使用者看過新的變更再確認（重新預覽中或失敗時不顯示）。 */
 const stale = ref(false);
 let seq = 0;
 const preview = computed(() => current.value?.result ?? null);
 const count = (c: string) => preview.value?.changes.filter((x) => x.change === c).length ?? 0;
 const canCommit = computed(() => !previewing.value && !committing.value && !!preview.value?.changes.length);
 
-async function loadPreview(f: File | null) {
+/** 預覽 f；回傳這次預覽成功且仍是最新的那次（較早送出、較晚回來的回覆丟掉）。失敗照元件既有方式通知。 */
+async function loadPreview(f: File | null): Promise<boolean> {
   const id = ++seq;
   file.value = f;
   current.value = null;
   previewing.value = !!f;
-  if (!f) return;
+  if (!f) return false;
   try {
     const result = await run.mutateAsync({ file: f });
-    if (id === seq) current.value = { file: f, result };
+    if (id !== seq) return false;
+    current.value = { file: f, result };
+    return true;
   } catch (e) {
     if (id === seq) notifyError(e);
+    return false;
   } finally {
     if (id === seq) previewing.value = false;
   }
@@ -59,8 +63,10 @@ async function commit() {
   } catch (e) {
     const err = e as ApiError;
     if (err.status === 409 && err.code === 'calendarImportStale') {
-      stale.value = true;
-      await loadPreview(target.file);
+      // 重新預覽成功才說「已依最新的日曆重新預覽」；失敗時連同原本的 409 訊息（請重新預覽）一起顯示，畫面沒有預覽可確認
+      stale.value = false;
+      if (await loadPreview(target.file)) stale.value = true;
+      else notifyError(e);
     } else notifyError(e);
   } finally {
     committing.value = false;

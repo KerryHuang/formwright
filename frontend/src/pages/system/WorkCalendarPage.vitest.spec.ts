@@ -227,6 +227,27 @@ describe('WorkCalendarPage', () => {
     w.unmount();
   });
 
+  // hr0 複審 r3：409 之後的自動重新預覽失敗（斷線、500）時，不能顯示「已重新預覽」；改顯示錯誤，沒有預覽可確認
+  it('import does not claim a re-preview when the re-preview fails', async () => {
+    let previews = 0;
+    const w = await mountPage(calendar(), true, (c) => {
+      if (c.params?.commit) return new HttpFail(409, { code: 'calendarImportStale', message: '工作日曆或匯入檔在預覽後有變動，請重新預覽後再確認' });
+      return ++previews === 1 ? preview : new HttpFail(500, { message: '伺服器錯誤' });
+    });
+    q('work-calendar-import')!.click();
+    await flushPromises();
+    w.findComponent(quasar.QFile).vm.$emit('update:modelValue', new File(['x'], 'cal.csv', { type: 'text/csv' }));
+    await flushPromises();
+    q('calendar-import-confirm')!.click();
+    await flushPromises();
+    expect(previews).toBe(2);
+    expect(q('calendar-import-stale')).toBeNull();
+    expect(q('calendar-import-summary')).toBeNull();
+    expect(q('calendar-import-confirm')!.hasAttribute('disabled') || q('calendar-import-confirm')!.classList.contains('disabled')).toBe(true);
+    expect(document.body.textContent).toContain('請重新預覽後再確認');
+    w.unmount();
+  });
+
   it('on a phone the month becomes a day list', async () => {
     const w = await mountPage(calendar());
     await resize(390);
