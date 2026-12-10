@@ -1,15 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { formatLocalMinute } from './format-minute';
 
+/** 絕對時間點在測試環境時區下應顯示的字串；用 Date.UTC 給時間點，不經過字串解析。 */
+const localText = (utcMs: number) => {
+  const d = new Date(utcMs);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+};
+
 describe('formatLocalMinute', () => {
   it('沒帶時區的字串照原本的牆上時間顯示到分鐘', () => {
     expect(formatLocalMinute('2026-01-05T09:07:59')).toBe('2026-01-05 09:07');
   });
 
   it('帶時區的字串換成瀏覽器時區', () => {
-    const iso = '2026-11-10T01:00:00Z';
-    const d = new Date(iso);
-    const two = (n: number) => String(n).padStart(2, '0');
-    expect(formatLocalMinute(iso)).toBe(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`);
+    expect(formatLocalMinute('2026-11-10T01:00:00Z')).toBe(localText(Date.UTC(2026, 10, 10, 1, 0)));
+  });
+
+  it('正偏移照偏移換算，UTC 時間點落在前一天（跨年）', () => {
+    expect(formatLocalMinute('2026-01-01T09:07:00+14:00')).toBe(localText(Date.UTC(2025, 11, 31, 19, 7)));
+  });
+
+  it('負偏移照偏移換算，UTC 時間點落在後一天（跨年）', () => {
+    expect(formatLocalMinute('2026-12-31T20:30:00-10:00')).toBe(localText(Date.UTC(2027, 0, 1, 6, 30)));
   });
 });
