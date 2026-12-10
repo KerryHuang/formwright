@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
 import { api, ApiError, type Instance, type InstanceDetail } from "../api";
+import { keepShownKey, type ShownKey } from "../newKey";
 import { KEY_STATE_TEXT, PUSH_STATE_TEXT, since, STATE_TEXT, when } from "../text";
 
 const props = defineProps<{ selected: string | null }>();
@@ -11,8 +12,8 @@ const detail = ref<InstanceDetail | null>(null);
 const message = ref("");
 const form = ref({ id: "", name: "" });
 const showForm = ref(false);
-/** 新增金鑰的回應：原值只顯示這一次（§5.3），關掉詳細或換實例就清掉。 */
-const newKey = ref<{ keyId: string; key: string } | null>(null);
+/** 新增金鑰的回應：原值只顯示這一次（§5.3）。關掉詳細、換實例、或撤銷的正是這把才清掉（keepShownKey）。 */
+const newKey = ref<ShownKey | null>(null);
 
 function errText(e: unknown): string {
   if (e instanceof ApiError) {
@@ -34,7 +35,7 @@ async function load(): Promise<void> {
 
 async function loadDetail(id: string | null): Promise<void> {
   detail.value = null;
-  newKey.value = null;
+  newKey.value = keepShownKey(newKey.value, { selected: id });
   if (!id) return;
   try {
     detail.value = await api<InstanceDetail>("GET", `/api/instances/${id}`);
@@ -78,8 +79,8 @@ async function addKey(id: string): Promise<void> {
   message.value = "";
   try {
     const created = await api<{ keyId: string; key: string }>("POST", `/api/instances/${id}/keys`);
+    newKey.value = { instanceId: id, ...created };
     await loadDetail(id);
-    newKey.value = created;
   } catch (e) {
     message.value = errText(e);
   }
@@ -90,6 +91,7 @@ async function revoke(id: string, keyId: string): Promise<void> {
   message.value = "";
   try {
     await api("POST", `/api/instances/${id}/keys/${keyId}/revoke`);
+    newKey.value = keepShownKey(newKey.value, { revoked: keyId });
     await loadDetail(id);
   } catch (e) {
     message.value = errText(e);
