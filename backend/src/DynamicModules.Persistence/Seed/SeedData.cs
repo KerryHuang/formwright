@@ -51,6 +51,10 @@ public static class SeedData
         if (!await db.Set<SystemSetting>().AnyAsync(s => s.Key == SystemSetting.InstanceId, ct))
             db.Set<SystemSetting>().Add(new SystemSetting { Key = SystemSetting.InstanceId, Value = Guid.NewGuid().ToString("N") });
 
+        // 出廠預設班別（HRM 設計 §6.1）：一筆都沒有時才建；之後是可改的資料，預設班別不能刪或停用
+        if (!await db.Set<WorkSchedule>().AnyAsync(ct))
+            db.Set<WorkSchedule>().Add(FactorySchedule());
+
         await db.SaveChangesAsync(ct);
 
         // 匿名記錄（第 2 階段以前的 OwnerUserId）改歸 admin。
@@ -72,4 +76,17 @@ public static class SeedData
         await AuthorizationWriteScope.RunAsync(AuthorizationPermit.Seed(), () => AuthorizationSaveChangesInterceptor.HasPendingGuardChanges(db),
             () => PermissionAxesImport.RunAsync(db, ct));
     }
+
+    /// <summary>出廠班別「日班」09:00–18:00、休息 12:00–13:00、週一至五上班、週六休息日、週日例假（HRM 設計 §6.1；可改的資料，不是常數）。</summary>
+    private static WorkSchedule FactorySchedule() => new()
+    {
+        Code = "day",
+        NameI18n = new I18nText([
+            KeyValuePair.Create("zh-TW", "日班"), KeyValuePair.Create("en-US", "Day shift"),
+            KeyValuePair.Create("th", "กะกลางวัน"), KeyValuePair.Create("vi", "Ca ngày")]),
+        Start = new TimeOnly(9, 0), End = new TimeOnly(18, 0),
+        Breaks = [new WorkScheduleBreak { Start = "12:00", End = "13:00" }],
+        WeekPattern = ["work", "work", "work", "work", "work", "rest", "off"],
+        IsDefault = true, Active = true, CreatedUserId = "system", CreatedTime = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified),
+    };
 }
