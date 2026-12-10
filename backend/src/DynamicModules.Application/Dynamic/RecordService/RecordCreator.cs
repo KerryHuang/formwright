@@ -54,15 +54,18 @@ public class RecordCreator(
         systemKeys.UnionWith(await chainFill.ApplyAsync(module, filled, null, validRefKeys, null, new HashSet<long>(),
             RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct, chainDefaults,
             trusted: new HashSet<string>([.. SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys), .. refFilled])));
-        // 帶入使用者的部門（HRM 設計 §7.2）：和帶值鏈同一個時點
-        var fromUserResult = await fromUser.ApplyAsync(module, filled, null, validRefKeys, ct);
+        systemKeys.UnionWith(picked.SystemKeys);
+        if (extraSystemKeys is not null) systemKeys.UnionWith(extraSystemKeys);
+        // 查表帶值不寫 fromUser 欄位；fromUser 在它之後，讀這次實際會保存的依據值（HRM 設計 §7.2、§7.4，審查 r2 P2）
+        var noLookup = new HashSet<string>([.. SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys), .. FromUserFields.TargetKeys(module)]);
+        var writable = RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today);
+        systemKeys.UnionWith(await lookupFill.ApplyAsync(module, filled, null, null, null, noLookup, writable, ct));
+        var fromUserResult = await fromUser.ApplyAsync(module, filled, null, validRefKeys, perms.Frozen, ct);
         if (fromUserResult.Errors.Count > 0) return (filled, fromUserResult.Errors);
         validRefKeys = fromUserResult.ValidRefKeys;
         systemKeys.UnionWith(fromUserResult.SystemKeys);
-        systemKeys.UnionWith(picked.SystemKeys);
-        if (extraSystemKeys is not null) systemKeys.UnionWith(extraSystemKeys);
-        systemKeys.UnionWith(await lookupFill.ApplyAsync(module, filled, null, null, null, SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys),
-            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct));
+        if (fromUserResult.SystemKeys.Count > 0 && FromUserFields.FeedsLookup(module))
+            systemKeys.UnionWith(await lookupFill.ApplyAsync(module, filled, null, null, null, noLookup, writable, ct));
         systemKeys.UnionWith(await perUnit.ApplyAsync(module, filled, null, null, null, refFilled, chainDefaults,
             RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct,
             SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys)));

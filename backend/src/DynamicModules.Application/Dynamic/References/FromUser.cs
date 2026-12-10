@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
@@ -24,6 +25,18 @@ internal static class FromUserFields
                 yield return (f, basis, from);
     }
 
+    /// <summary>有宣告 fromUser 的欄位鍵（表頭模組才有效）：查表帶值不寫這些欄位，由 fromUser 決定。</summary>
+    public static IReadOnlySet<string> TargetKeys(Module module) =>
+        ModuleRelations.IsDetail(module) ? new HashSet<string>() : Of(module).Select(x => x.Field.Key).ToHashSet();
+
+    /// <summary>有查表帶值的條件用到 fromUser 欄位：fromUser 帶出部門後要再跑一次查表。</summary>
+    public static bool FeedsLookup(Module module)
+    {
+        var targets = Of(module).Select(x => x.Field.Id).ToHashSet();
+        return targets.Count > 0 && module.Blocks.SelectMany(b => b.Fields)
+            .Any(f => f.Status == FieldStatus.Active && f.Config.Lookup?.ValueFieldId is not null && f.Config.Lookup.OwnFieldIds().Any(targets.Contains));
+    }
+
     public static string? UserOf(IReadOnlyDictionary<string, JsonElement?> values, Field basis) =>
         values.TryGetValue(basis.Key, out var v) && v is { ValueKind: JsonValueKind.String } s && s.GetString() is { Length: > 0 } id ? id : null;
 
@@ -39,19 +52,21 @@ public sealed record FromUserResult(
     IReadOnlySet<string> SystemKeys, IReadOnlyDictionary<long, IReadOnlySet<string>> ValidRefKeys, Dictionary<string, string[]> Errors);
 
 /// <summary>
-/// 帶入使用者的部門（HRM 設計 §7.2，H-05）的寫入步驟，在帶值鏈之後、查表之前：
+/// 帶入使用者的部門（HRM 設計 §7.2，H-05）的寫入步驟，在帶值鏈與查表帶值之後（審查 r2 P2：讀這次實際會保存的依據值）：
 /// <list type="bullet">
 /// <item>follow：依據欄位有值時，本欄位＝那個人現在的核心部門（沒有部門就是空白），一律由系統寫入；使用者送了和保存值、應有值都不同的值回 400（唯讀）。
 /// 依據欄位空白時本欄位照一般參照手填。</item>
 /// <item>snapshot：只在新增、依據欄位有值、本欄位沒填時帶入當時的部門；之後可改，不跟著調動。</item>
 /// </list>
+/// 依據值＝這次輸入（已去掉無權寫入的鍵、含帶值鏈與查表帶值）；沒送時新增取依據欄位的預設值（凍結欄位不套預設），修改取保存值，
+/// 和 <see cref="RecordValueProcessor.Process"/> 的取值一致。查表帶值不寫 fromUser 欄位（<see cref="FromUserFields.TargetKeys"/>），之後沒有步驟會覆寫它。
 /// 帶出的部門以系統身分寫入（停用的部門也照寫，那是那個人現在的部門），不看呼叫端對部門欄位的權限。
 /// </summary>
 public sealed class FromUserFill(IOrganizationRepository org, IMessageCatalog messages, RequestLocale locale)
 {
     public async Task<FromUserResult> ApplyAsync(
         Module module, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
-        IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, CancellationToken ct)
+        IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlyDictionary<long, FieldLock> frozen, CancellationToken ct)
     {
         var systemKeys = new HashSet<string>();
         var errors = new Dictionary<string, string[]>();
@@ -64,6 +79,8 @@ public sealed class FromUserFill(IOrganizationRepository org, IMessageCatalog me
         {
             var merged = new Dictionary<string, JsonElement?>(previous ?? new Dictionary<string, JsonElement?>());
             if (input.TryGetValue(basis.Key, out var typedUser)) merged[basis.Key] = typedUser;
+            // 表頭的使用者欄位只有固定預設值（DefaultToday、表頭預設不適用）
+            else if (previous is null && !frozen.ContainsKey(basis.Id) && basis.Config.DefaultValue is { } dflt) merged[basis.Key] = dflt;
             if (FromUserFields.UserOf(merged, basis) is not { } userId) continue;
             if (!config.IsFollow)
             {
