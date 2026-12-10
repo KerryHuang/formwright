@@ -303,7 +303,8 @@ public sealed class SuggestCoreTests : IDisposable
     [Fact]
     public async Task R6_MixedDepthAllocations_DeepShortage_Blocked()
     {
-        var json = Package
+        // 原始碼在 Windows 以 CRLF checkout 時常數也是 CRLF，下方依 LF 比對的替換會落空（#267）。
+        var json = Package.ReplaceLineEndings("\n")
             .Replace("\"guard\": { \"severity\": \"warn\" }", "\"guard\": { \"severity\": \"block\" }")
             .Replace("{ \"module\": \"g-hold\", ", """
                 { "module": "g-hold0", "reversalField": "g-hold0.reverses", "negate": ["g-hold0.qty"], "swap": [],
