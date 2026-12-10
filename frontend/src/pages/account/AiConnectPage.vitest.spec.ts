@@ -10,6 +10,7 @@ import type { McpOAuthInspect } from 'src/domain/mcp/mcp-types';
 import { leavePage, loginRedirectOf, resumeAfterAccountStep } from 'src/presentation/mcp/ai-connect-ticket';
 import { handlePasswordChangeRequired, handleTwoFactorEnrollmentRequired, handleUnauthorized } from 'src/router/auth-guard';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { http, setAuthHandlers } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { QueryClient } from '@tanstack/vue-query';
 import AiConnectPage from './AiConnectPage.vue';
@@ -237,17 +238,32 @@ describe('AiConnectPage 離開去完成帳號要求再回來（#284）', () => {
     expect(sessionStorage.getItem(STASH)).toBeNull();
   }
 
+  // 走真正的 approve API 與 http 攔截器：401／403 的分流由 http.ts 決定
   it.each([
-    ['twoFactorEnrollmentRequired', handleTwoFactorEnrollmentRequired, '/account/two-factor-setup'],
-    ['passwordChangeRequired', handlePasswordChangeRequired, '/change-password'],
-    ['401', (r: Router) => handleUnauthorized(r, new QueryClient()), '/login'],
-  ])('按允許收到 %s，完成後回同意頁仍是同一張憑證', async (_name, handler, stepPath) => {
+    [403, 'twoFactorEnrollmentRequired', '/account/two-factor-setup'],
+    [403, 'passwordChangeRequired', '/change-password'],
+    [401, undefined, '/login'],
+  ])('按允許收到 %s %s，完成後回同意頁仍是同一張憑證', async (status, code, stepPath) => {
     const router = await mountApp();
     await openThroughLogin(router);
-    // 同 http.ts 攔截器：先呼叫 handler，再把錯誤丟給呼叫端
-    api.approveMcpOAuth.mockImplementationOnce(async () => { handler(router); throw { status: 403 }; });
-    await click('ai-connect-approve');
-    await settle();
+    setAuthHandlers({
+      onUnauthorized: () => handleUnauthorized(router, new QueryClient()),
+      onPasswordChangeRequired: () => handlePasswordChangeRequired(router),
+      onTwoFactorEnrollmentRequired: () => handleTwoFactorEnrollmentRequired(router),
+    });
+    const adapter = http.defaults.adapter;
+    http.defaults.adapter = async (config) => {
+      throw Object.assign(new Error('x'), { isAxiosError: true, config, response: { status, data: { code }, headers: {}, statusText: '', config } });
+    };
+    const real = await vi.importActual<typeof import('src/services/api/dynamic-api')>('src/services/api/dynamic-api');
+    api.approveMcpOAuth.mockImplementationOnce((body) => real.dynamicApi.approveMcpOAuth(body));
+    try {
+      await click('ai-connect-approve');
+      await settle();
+    } finally {
+      http.defaults.adapter = adapter;
+      setAuthHandlers({ onUnauthorized() {}, onPasswordChangeRequired() {}, onTwoFactorEnrollmentRequired() {} });
+    }
     expect(router.currentRoute.value.path).toBe(stepPath);
     expect(router.currentRoute.value.fullPath).not.toContain('TICKET1');
     // 到達登入／帳號步驟時暫存要還在（沒被重掛的同意頁吃掉）

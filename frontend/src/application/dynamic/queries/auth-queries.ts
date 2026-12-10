@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { isTwoFactorChallenge, type AuthUser, type LoginResult } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import type { ApiError } from 'src/services/api/http';
 import { i18n } from 'src/i18n/instance';
 import { takeStartupAuthOptions } from 'src/i18n/startup';
 import { endPreview } from 'src/i18n/ui-messages';
-import { clearAiConnectStash } from 'src/presentation/mcp/ai-connect-ticket';
+import { clearAiConnectStash } from 'src/application/mcp/ai-connect-session';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { resetSessionSettings } from '../session-settings';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
@@ -83,6 +84,11 @@ export function useLogout() {
       resetSessionSettings();
       endPreview(i18n);
       clearAiConnectStash();
+    },
+    // 主動登出時 session 已過期（401）：一樣是放棄同意流程。攔截器的 401 處理在這之前跑過，可能剛又暫存了一次。
+    // 一般請求的 401 不經這裡，暫存照留（mcp4 設計 B-02）。
+    onError: (e) => {
+      if ((e as unknown as ApiError).status === 401) clearAiConnectStash();
     },
   });
 }

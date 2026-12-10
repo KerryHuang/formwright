@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios';
-import { http } from 'src/services/api/http';
+import { http, setAuthHandlers } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useThemeStore } from 'src/stores/use-theme-store';
 import { resetSessionSettings } from 'src/application/dynamic/session-settings';
@@ -854,19 +854,29 @@ describe('同意頁路徑變體與執行中的帳號要求（M3′、S2′）', 
 });
 
 describe('登出清掉同意頁暫存（#284）', () => {
-  afterEach(() => sessionStorage.clear());
+  afterEach(() => {
+    sessionStorage.clear();
+    setAuthHandlers({ onUnauthorized() {}, onPasswordChangeRequired() {}, onTwoFactorEnrollmentRequired() {} });
+  });
 
-  async function logoutWith(status: number) {
+  /** 登出回指定狀態碼；401 時照正式接線先走 handleUnauthorized。回傳登出前所在的 router。 */
+  async function logoutWith(status: number, from = '/change-password') {
     setActivePinia(createPinia());
+    useIdentityStore().setSession('admin', false);
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    await router.push(from);
+    const queryClient = new QueryClient();
+    setAuthHandlers({ onUnauthorized: () => handleUnauthorized(router, queryClient), onPasswordChangeRequired() {}, onTwoFactorEnrollmentRequired() {} });
     http.defaults.adapter = async (config) => {
       const res = { data: null, status, statusText: '', headers: {}, config };
       if (status >= 400) throw Object.assign(new Error('x'), { isAxiosError: true, response: res, config });
       return res;
     };
     let logout!: ReturnType<typeof useLogout>;
-    mount(defineComponent({ setup() { logout = useLogout(); return () => h('i'); } }), { global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] } });
+    mount(defineComponent({ setup() { logout = useLogout(); return () => h('i'); } }), { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
     sessionStorage.setItem(STASH, '#t=abandoned');
     await logout.mutateAsync().catch(() => {});
+    return router;
   }
 
   it('在帳號步驟登出（放棄同意流程）後不殘留憑證', async () => {
@@ -874,7 +884,13 @@ describe('登出清掉同意頁暫存（#284）', () => {
     expect(sessionStorage.getItem(STASH)).toBeNull();
   });
 
-  it('登出失敗時 session 還在，暫存保留', async () => {
+  it.each(['/change-password', '/account/ai-connect#t=abandoned'])('主動登出時 session 已過期（401，在 %s）也清掉暫存', async (from) => {
+    const router = await logoutWith(401, from);
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'));
+    expect(sessionStorage.getItem(STASH)).toBeNull();
+  });
+
+  it('登出失敗（500）時 session 還在，暫存保留', async () => {
     await logoutWith(500);
     expect(sessionStorage.getItem(STASH)).toBe('#t=abandoned');
   });

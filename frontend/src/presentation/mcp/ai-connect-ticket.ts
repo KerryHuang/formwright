@@ -2,10 +2,9 @@
 // 未登入時登入頁的 redirect 參數是 query string，帶著 # 會讓憑證跑進網址列的 query（重新整理就送到伺服器），
 // 所以導去登入前先把片段存進這個分頁的 sessionStorage，redirect 只帶路徑；同意頁先讀網址片段，沒有才讀暫存，讀完就刪。
 
+import { stashAiConnect, takeAiConnectStash } from 'src/application/mcp/ai-connect-session';
+
 export const AI_CONNECT_PATH = '/account/ai-connect';
-const STORAGE_KEY = 'fw.aiConnect.hash';
-// 同意頁讀完暫存就刪，使用中的憑證只在記憶體；頁面被 401／403 導走時要靠它重新暫存（#284）
-let held: { ticket: string } | null = null;
 
 export interface AiConnectFragment {
   ticket: string | null;
@@ -27,33 +26,10 @@ export interface RouteTarget {
  */
 export const isAiConnectRoute = (to: Pick<RouteTarget, 'matched'>) => to.matched.some((r) => r.path === AI_CONNECT_PATH);
 
-/** 同意頁登記使用中的憑證；回傳的函式在用掉或離開頁面時呼叫，只放掉自己登記的那一次。 */
-export function holdAiConnectTicket(ticket: string): () => void {
-  const mine = { ticket };
-  held = mine;
-  return () => {
-    if (held === mine) held = null;
-  };
-}
-
-/** 使用者登出＝放棄同意流程：暫存的憑證不留在分頁裡。 */
-export function clearAiConnectStash(): void {
-  try {
-    sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // 存取不了（隱私模式）代表當初也沒存進去
-  }
-}
-
 /** 要導去登入頁時的 redirect：同意頁就把片段暫存、只回標準路徑；其他頁照舊回完整路徑。 */
 export function loginRedirectOf(to: RouteTarget): string {
   if (!isAiConnectRoute(to)) return to.fullPath;
-  const hash = to.hash || (held ? `#${new URLSearchParams({ t: held.ticket })}` : '');
-  try {
-    if (hash) sessionStorage.setItem(STORAGE_KEY, hash);
-  } catch {
-    // 存不了（隱私模式）就只能請使用者回 AI 服務重來：同意頁會顯示「已過期或無效」
-  }
+  stashAiConnect(to.hash);
   return AI_CONNECT_PATH;
 }
 
@@ -73,13 +49,7 @@ export function resumeAfterAccountStep(redirect: unknown): string {
 
 /** 解析 #t=…／#error=…&host=…；網址沒有就讀暫存。讀到的暫存一律刪掉（只用一次）。 */
 export function takeAiConnectFragment(hash: string): AiConnectFragment {
-  let stored: string | null = null;
-  try {
-    stored = sessionStorage.getItem(STORAGE_KEY);
-    sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    stored = null;
-  }
+  const stored = takeAiConnectStash();
   const source = hash && hash.length > 1 ? hash : stored ?? '';
   const params = new URLSearchParams(source.startsWith('#') ? source.slice(1) : source);
   const value = (k: string) => {

@@ -2,11 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { holdAiConnectTicket } from 'src/application/mcp/ai-connect-session';
 import DateSelect from 'src/components/framework/DateSelect.vue';
 import type { McpOAuthInspect } from 'src/domain/mcp/mcp-types';
 import { formatTime } from 'src/domain/ops/ops-format';
 import { joinList } from 'src/i18n/translate';
-import { AI_CONNECT_GUIDE_URL, holdAiConnectTicket, leavePage, takeAiConnectFragment } from 'src/presentation/mcp/ai-connect-ticket';
+import { AI_CONNECT_GUIDE_URL, leavePage, takeAiConnectFragment } from 'src/presentation/mcp/ai-connect-ticket';
 import { scopeText } from 'src/presentation/mcp/token-text';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -134,6 +135,7 @@ async function deny() {
     releaseTicket();
     leavePage(r.redirectUrl);
   } catch (e) {
+    if (unmounted) return;
     error.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('aiConnect.failed');
     busy.value = false;
   }
