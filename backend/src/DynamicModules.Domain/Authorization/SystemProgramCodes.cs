@@ -12,5 +12,8 @@ public static class SystemProgramCodes
     /// <summary>權限設定：決定誰能看、能做什麼；只用 <c>CanEdit</c> 一個位元（T2）。</summary>
     public const string PermissionAdmin = "SYS00001";
 
-    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Designer, PermissionAdmin };
+    /// <summary>組織管理：維護部門、主管、使用者所屬部門、工作日曆與班別；只用 <c>CanEdit</c> 一個位元（HRM 設計 §7.3，H-06）。</summary>
+    public const string OrganizationAdmin = "SYS00002";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Designer, PermissionAdmin, OrganizationAdmin };
 }

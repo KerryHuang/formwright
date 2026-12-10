@@ -6,7 +6,7 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.AccountService.SystemPrivileges;
 
 /// <summary>安全事件明細的一筆：設計器動作固定依 read、add、edit、delete 的順序。</summary>
-public sealed record PrivilegeHolderState(List<string> Designer, bool PermissionAdmin);
+public sealed record PrivilegeHolderState(List<string> Designer, bool PermissionAdmin, bool OrganizationAdmin);
 
 public sealed record PrivilegeHolderChange(string UserId, PrivilegeHolderState Before, PrivilegeHolderState After);
 
@@ -43,28 +43,37 @@ public sealed class SystemPrivilegeHolders(IPermissionRepository permissions, Au
     }
 
     /// <summary>
-    /// 前後有效值不同的人就是異動者；有人就寫 <c>privilegeHolders</c> 明細並標記安全事件（任一人多了任一項就是 granted，只有收回才是 revoked）。
-    /// 沒有異動就不發，只記稽核。
+    /// 前後有效值不同的人就是異動者；有人就寫 <c>privilegeHolders</c> 明細並標記安全事件。設計器與權限設定有異動才發 <c>privilege.changed</c>
+    /// （任一人多了任一項就是 granted，只有收回才是 revoked）；有人開始持有組織管理另發 <c>organization.granted</c>（HRM 設計 §7.3），
+    /// 只收回組織管理只記稽核。沒有異動就不發，只記稽核。
     /// </summary>
     public void Report(PrivilegeHolderSnapshot before, PrivilegeHolderSnapshot after)
     {
         var changes = new List<PrivilegeHolderChange>();
         var granted = false;
+        var designerOrPermission = false;
+        var organizationGranted = false;
         foreach (var userId in before.Holders.Keys.Union(after.Holders.Keys).Order(StringComparer.Ordinal))
         {
             if (before.Admins.Contains(userId) || after.Admins.Contains(userId)) continue;
             var b = before.Holders.GetValueOrDefault(userId) ?? SystemPrivilegesDto.None;
             var a = after.Holders.GetValueOrDefault(userId) ?? SystemPrivilegesDto.None;
             if (b == a) continue;
-            granted |= Gained(b, a);
+            if (b.PermissionAdmin != a.PermissionAdmin || b.Designer != a.Designer)
+            {
+                designerOrPermission = true;
+                granted |= Gained(b, a);
+            }
+            organizationGranted |= a.OrganizationAdmin && !b.OrganizationAdmin;
             changes.Add(new PrivilegeHolderChange(userId, State(b), State(a)));
         }
         if (changes.Count == 0) return;
         audit.Detail("privilegeHolders", new PrivilegeHolderChanges(changes.Count, changes.Count > MaxItems, changes.Take(MaxItems).ToList()));
-        audit.MarkPrivilegeChanged(granted);
+        if (designerOrPermission) audit.MarkPrivilegeChanged(granted);
+        if (organizationGranted) audit.MarkSecurityEvent(OpsService.Incidents.SecurityIncidents.OrganizationGrantedCode);
     }
 
-    private static PrivilegeHolderState State(SystemPrivilegesDto p) => new(p.Designer.Names(), p.PermissionAdmin);
+    private static PrivilegeHolderState State(SystemPrivilegesDto p) => new(p.Designer.Names(), p.PermissionAdmin, p.OrganizationAdmin);
 
     private static bool Gained(SystemPrivilegesDto b, SystemPrivilegesDto a) =>
         (a.PermissionAdmin && !b.PermissionAdmin) || a.Designer.Names().Except(b.Designer.Names()).Any();

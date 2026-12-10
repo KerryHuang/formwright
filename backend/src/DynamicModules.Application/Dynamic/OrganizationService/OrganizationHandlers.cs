@@ -109,6 +109,18 @@ public class ListDepartmentsHandler(IOrganizationRepository org) : IRequestHandl
     }
 }
 
+public class ListOrganizationPeopleHandler(IPermissionRepository permissions, IOrganizationRepository org)
+    : IRequestHandler<ListOrganizationPeopleRequest, ServiceResult>
+{
+    public async Task<ServiceResult> Handle(ListOrganizationPeopleRequest request, CancellationToken ct)
+    {
+        var departments = await org.ListUserDepartmentsAsync(ct);
+        return ServiceResult.Success((await permissions.ListUsersAsync(ct)).OrderBy(u => u.UserId, StringComparer.Ordinal)
+            .Select(u => new OrganizationPersonResponse(u.UserId, u.DisplayName, u.IsActive, departments.TryGetValue(u.UserId, out var d) ? d : null))
+            .ToList());
+    }
+}
+
 public class CreateDepartmentHandler(
     IOrganizationRepository org, DepartmentValidator validator, IUnitOfWork uow, ICurrentUser user, IBusinessTime time)
     : IRequestHandler<CreateDepartmentRequest, ServiceResult>

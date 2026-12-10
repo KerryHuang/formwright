@@ -491,6 +491,12 @@
     "th": "การยืนยันตัวตนสองขั้นตอนของผู้ดูแลระบบอีกคนถูกรีเซ็ต",
     "vi": "Xác thực hai lớp của một quản trị viên khác đã bị đặt lại"
   },
+  "alert.TitleOrganizationGranted": {
+    "zh-TW": "有人取得組織管理權限",
+    "en-US": "Someone gained organization management rights",
+    "th": "มีผู้ได้รับสิทธิ์การจัดการองค์กร",
+    "vi": "Có người vừa được cấp quyền quản lý tổ chức"
+  },
   "alert.TitleTwoFactorFailures": {
     "zh-TW": "有帳號的驗證碼連續錯誤，已暫停輸入",
     "en-US": "An account had too many wrong verification codes and code entry was paused",

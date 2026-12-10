@@ -25,4 +25,7 @@ public interface IDynamicAccessGuard
 
     /// <summary>目前使用者有沒有「權限設定」（SYS00001 的 CanEdit）：不存在、已停用 → false；啟用的系統管理員 → true（權限軸設計 T5）。</summary>
     Task<bool> IsPermissionAdminAsync(CancellationToken ct);
+
+    /// <summary>目前使用者有沒有「組織管理」（SYS00002 的 CanEdit，HRM 設計 §7.3）：不存在、已停用 → false；啟用的系統管理員 → true。</summary>
+    Task<bool> IsOrganizationAdminAsync(CancellationToken ct);
 }

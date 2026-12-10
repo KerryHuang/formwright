@@ -113,6 +113,7 @@ const impactPrivileges = computed(() => {
   return joinList([
     ...(actions.length ? [t('systemPrivileges.designerWith', { actions: joinList(actions.map((a) => t(`designer.permissions.axes.${a}`))) })] : []),
     ...(p.permissionAdmin ? [t('systemPrivileges.permissionAdmin')] : []),
+    ...(p.organizationAdmin ? [t('systemPrivileges.organizationAdmin')] : []),
   ]);
 });
 const blocking = computed(() => conflictOptions.value ?? impact.data.value?.blockingOptions ?? []);

@@ -36,6 +36,7 @@ export function titleText(titleKey: string, params: TitleParams): string {
     case "ops.title.adminEmailChanged": return "系統管理員的 Email 被修改";
     case "ops.title.adminPasswordReset": return "系統管理員的密碼被重設";
     case "ops.title.adminTwoFactorReset": return "系統管理員的兩步驟驗證被重設";
+    case "ops.title.organizationGranted": return "有人取得組織管理權限";
     case "ops.title.twoFactorFailures": return "兩步驟驗證連續失敗";
     case "ops.title.rescueConfigLeft": return "救援設定沒有移除";
     case "ops.title.keysNotPersisted": return "登入金鑰沒有保存到磁碟";

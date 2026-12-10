@@ -83,6 +83,14 @@ describe('systemLinks', () => {
     const admin = { isSystemAdmin: true, designer: { read: false, add: false, edit: false, delete: false }, periodLocks: true } as never;
     expect(systemLinks(admin).filter((l) => l.to === '/system/period-locks')).toHaveLength(1);
   });
+  it('T-HR08 組織管理持有者（非管理員）：系統管理只看得到組織與工作日曆，沒有使用者、群組、權限類頁面', () => {
+    const org = { isSystemAdmin: false, designer: { read: false, add: false, edit: false, delete: false }, organizationAdmin: true } as never;
+    expect(systemLinks(org).map((l) => l.to)).toEqual(['/system/organization', '/system/work-calendar']);
+    const both = { isSystemAdmin: false, designer: { read: false, add: false, edit: false, delete: false }, organizationAdmin: true, periodLocks: true } as never;
+    expect(systemLinks(both).map((l) => l.to)).toEqual(['/system/organization', '/system/work-calendar', '/system/period-locks']);
+    const admin = { isSystemAdmin: true, designer: { read: false, add: false, edit: false, delete: false }, organizationAdmin: true } as never;
+    expect(systemLinks(admin).filter((l) => l.to === '/system/organization')).toHaveLength(1);
+  });
   it('PAX-36 只有權限設定的帳號（GET me 的設計器只有隱含讀取）：有動態模組設計，沒有使用者、群組、應用程式', () => {
     const permOnly = { isSystemAdmin: false, designer: { read: true, add: false, edit: false, delete: false }, permissionAdmin: true } as never;
     const links = systemLinks(permOnly).map((l) => l.testid);

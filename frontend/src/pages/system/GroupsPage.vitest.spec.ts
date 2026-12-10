@@ -258,7 +258,7 @@ describe('GroupsPage', () => {
 
   describe('系統權限（權限軸-b）', () => {
     const sp = (designer: Partial<SystemPrivileges['designer']>, permissionAdmin = false): SystemPrivileges =>
-      ({ designer: { ...noSystemPrivileges().designer, ...designer }, permissionAdmin });
+      ({ designer: { ...noSystemPrivileges().designer, ...designer }, permissionAdmin, organizationAdmin: false });
     const IT: AdminGroup = { id: 3, key: 'it', nameI18n: { 'zh-TW': 'IT' }, memberUserIds: ['a01'], systemPrivileges: sp({ read: true, edit: true }, true) };
     const WITH_IT = [...GROUPS, IT];
     const checked = (id: string) => q(id)!.getAttribute('aria-checked');
@@ -271,7 +271,7 @@ describe('GroupsPage', () => {
       expect(checked('sp-designer-add')).toBe('false');
       expect(checked('sp-designer-edit')).toBe('true');
       expect(checked('sp-permission-admin')).toBe('true');
-      expect(q('system-privileges')!.textContent).toContain('權限設定可以決定誰看得到、改得到資料，但不能授予這兩個系統權限');
+      expect(q('system-privileges')!.textContent).toContain('權限設定可以決定誰看得到、改得到資料，但不能授予這些系統權限');
       expect(q('system-privileges-inherited')).toBeNull();
       await click('sp-permission-admin');
       await click('group-save');

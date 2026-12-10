@@ -57,7 +57,7 @@ public record MeResponse(
     string UserId, string DisplayName, bool IsSystemAdmin, bool MustChangePassword,
     List<GroupBriefResponse> Groups, DesignerActionsResponse Designer, bool IsDemoAccount, MeThemeResponse Theme,
     bool PermissionAdmin = false, MeTwoFactorResponse? TwoFactor = null, bool TwoFactorEnrollmentRequired = false,
-    NameLimitsResponse? Limits = null, bool PeriodLocks = false);
+    NameLimitsResponse? Limits = null, bool PeriodLocks = false, bool OrganizationAdmin = false);
 
 /// <summary>
 /// 前端要用到的技術限制（<c>GET /me</c> 的 limits）：多語名稱每個語系的字數上限，以及筆數、區間等上限。

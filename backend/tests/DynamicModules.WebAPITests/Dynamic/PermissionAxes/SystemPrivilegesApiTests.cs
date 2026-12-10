@@ -44,7 +44,7 @@ public sealed class SystemPrivilegesApiTests : IAsyncLifetime
     private const string Password = "pax-Passw0rd!";
 
     private static object Body(bool read, bool add, bool edit, bool delete, bool permissionAdmin) =>
-        new { designer = new { read, add, edit, delete }, permissionAdmin };
+        new { designer = new { read, add, edit, delete }, permissionAdmin, organizationAdmin = false };
 
     private static readonly object Grant = Body(true, false, true, false, true);
     private static readonly object None = Body(false, false, false, false, false);

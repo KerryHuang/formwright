@@ -18,7 +18,7 @@ public static partial class IncidentTitles
         ConfigPrefix = "ops.title.config.", RulePaused = "ops.title.rulePaused", PrivilegeChanged = "ops.title.privilegeChanged",
         McpWriteLoop = "ops.title.mcpWriteLoop", McpDesignWriteLoop = "ops.title.mcpDesignWriteLoop", AccountMailFailed = "ops.title.accountMailFailed",
         AdminEmailChanged = "ops.title.adminEmailChanged", AdminPasswordReset = "ops.title.adminPasswordReset",
-        AdminTwoFactorReset = "ops.title.adminTwoFactorReset", TwoFactorFailures = "ops.title.twoFactorFailures", RescueConfigLeft = "ops.title.rescueConfigLeft", KeysNotPersisted = "ops.title.keysNotPersisted", KeysMayBeLost = "ops.title.keysMayBeLost",
+        AdminTwoFactorReset = "ops.title.adminTwoFactorReset", OrganizationGranted = "ops.title.organizationGranted", TwoFactorFailures = "ops.title.twoFactorFailures", RescueConfigLeft = "ops.title.rescueConfigLeft", KeysNotPersisted = "ops.title.keysNotPersisted", KeysMayBeLost = "ops.title.keysMayBeLost",
         GraceStartWriteFailed = "ops.title.graceStartWriteFailed", TelemetryRejected = "ops.title.telemetryRejected",
         CenterPushRejected = "ops.title.centerPushRejected",
         UpdateAvailable = "ops.title.updateAvailable", TelemetryNotice = "ops.title.telemetryNotice";
@@ -98,6 +98,7 @@ public static partial class IncidentTitles
             AdminEmailChanged => m.Get(locale, AlertMailText.TitleAdminEmailChanged),
             AdminPasswordReset => m.Get(locale, AlertMailText.TitleAdminPasswordReset),
             AdminTwoFactorReset => m.Get(locale, AlertMailText.TitleAdminTwoFactorReset),
+            OrganizationGranted => m.Get(locale, AlertMailText.TitleOrganizationGranted),
             TwoFactorFailures => m.Get(locale, AlertMailText.TitleTwoFactorFailures),
             RescueConfigLeft => m.Get(locale, AlertMailText.TitleRescueConfigLeft),
             KeysNotPersisted => m.Get(locale, AlertMailText.TitleKeysNotPersisted),

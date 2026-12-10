@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace DynamicModules.WebAPI.Controllers.v3.Dynamic;
 
-/// <summary>組織骨架的部門；清單登入者都可讀，增改刪的系統管理員檢查在 SystemAdminBehavior。</summary>
+/// <summary>組織骨架的部門；清單登入者都可讀，增改刪與人員清單限系統管理員或「組織管理」，檢查在 SystemAdminBehavior。</summary>
 [ApiController]
 [Route("api/v3/dynamic/departments")]
 public class DepartmentsController(IMediator mediator) : ControllerBase
@@ -18,6 +18,10 @@ public class DepartmentsController(IMediator mediator) : ControllerBase
 
     [HttpGet]
     public async Task<IActionResult> List() => (await mediator.Send(new ListDepartmentsRequest())).ToActionResult(this);
+
+    /// <summary>組織頁的人員清單（選主管、調動部門用）。</summary>
+    [HttpGet("people")]
+    public async Task<IActionResult> People() => (await mediator.Send(new ListOrganizationPeopleRequest())).ToActionResult(this);
 
     [HttpPost]
     public async Task<IActionResult> Create(DepartmentBody body) =>

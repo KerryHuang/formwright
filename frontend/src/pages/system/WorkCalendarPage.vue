@@ -24,7 +24,8 @@ const notifyError = useNotifyError();
 const me = useMe();
 const cal = useWorkCalendar();
 const remove = useDeleteWorkSchedule();
-const canEdit = computed(() => !!me.data.value?.isSystemAdmin);
+// 系統管理員或「組織管理」持有者能維護（HRM 設計 §6.2、§7.3）；權限以後端算好的 me 為準
+const canEdit = computed(() => !!me.data.value?.isSystemAdmin || !!me.data.value?.organizationAdmin);
 const forbidden = computed(() => isForbidden(cal.error.value));
 const data = computed(() => cal.data.value);
 

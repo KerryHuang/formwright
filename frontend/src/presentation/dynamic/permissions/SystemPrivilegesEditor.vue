@@ -16,6 +16,7 @@ const { t } = useI18n();
 const setDesigner = (k: keyof DesignerFlags, v: boolean) =>
   emit('update:modelValue', { ...props.modelValue, designer: { ...props.modelValue.designer, [k]: v } });
 const setPermissionAdmin = (v: boolean) => emit('update:modelValue', { ...props.modelValue, permissionAdmin: v });
+const setOrganizationAdmin = (v: boolean) => emit('update:modelValue', { ...props.modelValue, organizationAdmin: v });
 
 const quoted = (names: string[]) => joinList(names.map((name) => t('systemPrivileges.groupQuoted', { name })));
 const inherited = computed(() => {
@@ -25,6 +26,7 @@ const inherited = computed(() => {
       actions: joinList(d.actions.map((a) => t(`designer.permissions.axes.${a}`))), groups: quoted([d.groupName]),
     })),
     ...(s.permissionAdmin.length ? [t('systemPrivileges.permissionAdminFrom', { groups: quoted(s.permissionAdmin) })] : []),
+    ...(s.organizationAdmin.length ? [t('systemPrivileges.organizationAdminFrom', { groups: quoted(s.organizationAdmin) })] : []),
   ];
   return parts.length ? t('systemPrivileges.inherited', { list: parts.join(t('systemPrivileges.separator')) }) : '';
 });
@@ -44,6 +46,10 @@ const inherited = computed(() => {
     <q-toggle
       dense :model-value="modelValue.permissionAdmin" :label="t('systemPrivileges.permissionAdminToggle')" data-testid="sp-permission-admin"
       @update:model-value="setPermissionAdmin"
+    />
+    <q-toggle
+      dense :model-value="modelValue.organizationAdmin" :label="t('systemPrivileges.organizationAdminToggle')" data-testid="sp-organization-admin"
+      @update:model-value="setOrganizationAdmin"
     />
     <div class="text-caption text-muted">{{ t('systemPrivileges.hint') }}</div>
     <div v-if="inherited" class="text-caption" style="overflow-wrap: anywhere" data-testid="system-privileges-inherited">{{ inherited }}</div>

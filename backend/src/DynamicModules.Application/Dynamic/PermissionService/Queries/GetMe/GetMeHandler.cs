@@ -38,6 +38,8 @@ public class GetMeHandler(
                 (await devices.ListValidAsync(user, ct)).Count),
             decision?.EnrollmentRequired == true, NameLimitsResponse.Current,
             // 期間鎖定頁（s3b §12.2）：非管理員有鎖定或解鎖授權時，選單也要顯示這一項
-            await periodLockAccess.CanSeePageAsync((await periodLocks.LoadAsync(ct)).Grants, ct)));
+            await periodLockAccess.CanSeePageAsync((await periodLocks.LoadAsync(ct)).Grants, ct),
+            // 組織管理（HRM 設計 §7.3）：選單顯示組織、工作日曆，畫面開放維護按鈕；判斷同 SystemAdminBehavior
+            await guard.IsOrganizationAdminAsync(ct)));
     }
 }

@@ -113,7 +113,7 @@ public sealed class McpChannelGateTests : IAsyncLifetime
         // Demo 資料只驗拒絕：畫面通道會啟動背景產生，對照組見 PermissionAxesDemoTests
         await Check("產生 Demo 資料", () => _admin.PostAsync($"{Base}/demo-data/generate", null), null);
 
-        var system = new { designer = new { read = true, add = false, edit = false, delete = false }, permissionAdmin = false };
+        var system = new { designer = new { read = true, add = false, edit = false, delete = false }, permissionAdmin = false, organizationAdmin = false };
         await Check("群組系統權限", () => _admin.PutAsJsonAsync($"{Base}/admin/groups/{_w.GDesign}/system-privileges", system), HttpStatusCode.OK);
         await Check("使用者系統權限", () => _admin.PutAsJsonAsync($"{Base}/admin/users/{Zhang}/system-privileges", system), HttpStatusCode.OK);
         await Check("群組成員", () => _admin.PutAsJsonAsync($"{Base}/admin/groups/{_w.GPerm}/members", new { userIds = new[] { Li, Wang } }),

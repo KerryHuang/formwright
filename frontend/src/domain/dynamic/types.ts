@@ -625,9 +625,9 @@ export interface MailOutboxItem {
 export interface MailOutboxPage { items: MailOutboxItem[]; total: number; page: number; pageSize: number; publicUrlMissing: boolean; demoInbox: boolean }
 export interface DesignerFlags { read: boolean; add: boolean; edit: boolean; delete: boolean }
 /** 設計器四個動作與權限設定；直接設定或有效結果都用這個形狀，欄位名稱區分。 */
-export interface SystemPrivileges { designer: DesignerFlags; permissionAdmin: boolean }
+export interface SystemPrivileges { designer: DesignerFlags; permissionAdmin: boolean; organizationAdmin: boolean }
 export type SystemPrivilegeSource =
-  | { kind: 'group'; groupId: number; groupName: string; designer: DesignerFlags; permissionAdmin: boolean }
+  | { kind: 'group'; groupId: number; groupName: string; designer: DesignerFlags; permissionAdmin: boolean; organizationAdmin?: boolean }
   | { kind: 'systemAdmin' };
 export interface AdminUserUpdate { displayName: string; groupIds: number[]; isSystemAdmin: boolean }
 export interface AdminUserCreate extends AdminUserUpdate { userId: string; password: string }
@@ -669,6 +669,8 @@ export interface Me {
   limits?: NameLimits;
   /** 看得到期間鎖定頁（s3b §12.2）：系統管理員，或有任一鎖定組的鎖定、解鎖授權。 */
   periodLocks?: boolean;
+  /** 有效的「組織管理」（HRM 設計 §7.3）：系統管理員或 SYS00002 持有者，能維護組織與工作日曆；舊伺服器沒有這個欄位。 */
+  organizationAdmin?: boolean;
 }
 
 export interface NameLimits {

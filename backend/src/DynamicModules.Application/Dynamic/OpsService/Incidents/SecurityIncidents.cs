@@ -33,7 +33,11 @@ public class SecurityIncidents(IncidentRecorder recorder, IOpsEnvironment env)
         [AdminEmailChangedCode] = IncidentTitles.AdminEmailChanged,
         [AdminPasswordResetCode] = IncidentTitles.AdminPasswordReset,
         [AdminTwoFactorResetCode] = IncidentTitles.AdminTwoFactorReset,
+        [OrganizationGrantedCode] = IncidentTitles.OrganizationGranted,
     };
+
+    /// <summary>有人開始持有「組織管理」（SYS00002，HRM 設計 §7.3）：直接授予或經群組成員異動間接取得都算。</summary>
+    public const string OrganizationGrantedCode = "organization.granted";
 
     /// <summary>系統管理員改了或清空另一位系統管理員的 Email（Q21：送出當下就開，不等驗證）。</summary>
     public const string AdminEmailChangedCode = "security.adminEmailChanged";

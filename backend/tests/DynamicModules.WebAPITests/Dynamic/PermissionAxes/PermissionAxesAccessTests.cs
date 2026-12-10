@@ -43,7 +43,7 @@ public sealed class PermissionAxesAccessTests : IAsyncLifetime
             new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
 
     private static object SystemBody(bool read, bool add, bool edit, bool delete, bool permissionAdmin) =>
-        new { designer = new { read, add, edit, delete }, permissionAdmin };
+        new { designer = new { read, add, edit, delete }, permissionAdmin, organizationAdmin = false };
 
     private int AuditCount(string action) => _w.Db(db => db.Set<AuditLogEntry>().Count(a => a.Action == action));
 

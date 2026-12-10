@@ -33,7 +33,7 @@ public static class AlertMailText
         TitleAccountMail = P + nameof(TitleAccountMail), TitleAdminEmailChanged = P + nameof(TitleAdminEmailChanged),
         TitleAdminPasswordReset = P + nameof(TitleAdminPasswordReset),
         // 雙因素與金鑰（§8.7、§8.10、§8.11）
-        TitleAdminTwoFactorReset = P + nameof(TitleAdminTwoFactorReset), TitleTwoFactorFailures = P + nameof(TitleTwoFactorFailures), TitleRescueConfigLeft = P + nameof(TitleRescueConfigLeft),
+        TitleAdminTwoFactorReset = P + nameof(TitleAdminTwoFactorReset), TitleOrganizationGranted = P + nameof(TitleOrganizationGranted), TitleTwoFactorFailures = P + nameof(TitleTwoFactorFailures), TitleRescueConfigLeft = P + nameof(TitleRescueConfigLeft),
         TitleKeysNotPersisted = P + nameof(TitleKeysNotPersisted), TitleKeysMayBeLost = P + nameof(TitleKeysMayBeLost),
         TitleGraceStartWriteFailed = P + nameof(TitleGraceStartWriteFailed),
         // 廠商維運中心（O3 設計 §12.8、§8.3、§7.1）：匿名回報被拒收、新版本、回報等待期說明
@@ -99,6 +99,8 @@ public static class AlertMailText
             "บัญชีผู้ดูแลระบบรีเซ็ตรหัสผ่านด้วยลิงก์ทางอีเมล", "Một tài khoản quản trị viên đã đặt lại mật khẩu bằng liên kết qua email"),
         [TitleAdminTwoFactorReset] = ("另一位系統管理員的雙因素驗證被重設", "Another system administrator's two-factor authentication was reset",
             "การยืนยันตัวตนสองขั้นตอนของผู้ดูแลระบบอีกคนถูกรีเซ็ต", "Xác thực hai lớp của một quản trị viên khác đã bị đặt lại"),
+        [TitleOrganizationGranted] = ("有人取得組織管理權限", "Someone gained organization management rights",
+            "มีผู้ได้รับสิทธิ์การจัดการองค์กร", "Có người vừa được cấp quyền quản lý tổ chức"),
         [TitleTwoFactorFailures] = ("有帳號的驗證碼連續錯誤，已暫停輸入", "An account had too many wrong verification codes and code entry was paused",
             "มีบัญชีที่กรอกรหัสยืนยันผิดติดต่อกันหลายครั้ง จึงหยุดรับรหัสชั่วคราว", "Một tài khoản nhập sai mã xác minh nhiều lần liên tiếp và đã bị tạm dừng nhập mã"),
         [TitleRescueConfigLeft] = ("緊急救援設定（Auth:ResetAdminPassword）還沒移除", "The emergency rescue setting (Auth:ResetAdminPassword) has not been removed",

@@ -30,7 +30,7 @@ public class AuditCoverageTests
 
     private static IEnumerable<Type> RequestTypes() =>
         Concrete().Where(t => typeof(ITransactionalRequest).IsAssignableFrom(t))
-            .Where(t => typeof(ISystemAdminRequest).IsAssignableFrom(t) || IsDesignerWrite(t));
+            .Where(t => typeof(ISystemAdminRequest).IsAssignableFrom(t) || typeof(IOrganizationAdminRequest).IsAssignableFrom(t) || IsDesignerWrite(t));
 
     private static bool IsDesignerWrite(Type t) =>
         typeof(IDesignerRequest).IsAssignableFrom(t)

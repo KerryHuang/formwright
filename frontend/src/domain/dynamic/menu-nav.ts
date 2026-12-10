@@ -53,7 +53,7 @@ export interface SystemLink {
 }
 
 /** 系統管理 entries the signed-in user may see (the side menu). */
-export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer' | 'periodLocks'> | undefined): SystemLink[] {
+export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer' | 'periodLocks' | 'organizationAdmin'> | undefined): SystemLink[] {
   if (!me) return [];
   const links: SystemLink[] = [];
   if (me.isSystemAdmin) {
@@ -74,8 +74,17 @@ export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer' | 'periodL
       { to: '/system/ai-access', label: 'menu.aiAccess', icon: 'smart_toy', testid: 'ai-access-menu' },
     );
   }
-  // 非管理員有鎖定或解鎖授權時，系統管理只看得到這一項（s3b §12.2）
-  else if (me.periodLocks) links.push({ to: '/system/period-locks', label: 'menu.periodLocks', icon: 'event_busy', testid: 'period-locks-menu' });
+  else {
+    // 非管理員的「組織管理」持有者（HRM 設計 §7.3）：看得到組織與工作日曆
+    if (me.organizationAdmin) {
+      links.push(
+        { to: '/system/organization', label: 'menu.organization', icon: 'account_tree', testid: 'organization-menu' },
+        { to: '/system/work-calendar', label: 'menu.workCalendar', icon: 'calendar_month', testid: 'work-calendar-menu' },
+      );
+    }
+    // 非管理員有鎖定或解鎖授權時，系統管理看得到這一項（s3b §12.2）
+    if (me.periodLocks) links.push({ to: '/system/period-locks', label: 'menu.periodLocks', icon: 'event_busy', testid: 'period-locks-menu' });
+  }
   if (me.isSystemAdmin && me.designer.read)
     links.push({ to: '/system/apps', label: 'menu.apps', icon: 'inventory_2', testid: 'apps-menu' });
   if (me.designer.read) {

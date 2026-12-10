@@ -46,6 +46,18 @@ public static class SeedData
                 Active = true
             });
         else permissionAdmin.Active = true;
+        // 組織管理（HRM 設計 §7.3、§18.3）：同權限設定，只用 CanEdit；只由系統管理員授予，不隨套件自動授予
+        var organizationAdmin = await db.Set<DynamicProgram>().FirstOrDefaultAsync(p => p.ProgramCode == SystemProgramCodes.OrganizationAdmin, ct);
+        if (organizationAdmin is null)
+            db.Set<DynamicProgram>().Add(new DynamicProgram
+            {
+                ProgramCode = SystemProgramCodes.OrganizationAdmin,
+                NameI18n = new I18nText([
+                    KeyValuePair.Create("zh-TW", "組織管理"), KeyValuePair.Create("en-US", "Organization management"),
+                    KeyValuePair.Create("th", "การจัดการองค์กร"), KeyValuePair.Create("vi", "Quản lý tổ chức")]),
+                Active = true
+            });
+        else organizationAdmin.Active = true;
 
         // 本系統識別（語系包設計 §5.1 pack.instance；審查 r1 🔴3）：沒有才產生，之後跨重啟不變；隨機值、不帶機器名稱等可辨識資訊
         if (!await db.Set<SystemSetting>().AnyAsync(s => s.Key == SystemSetting.InstanceId, ct))

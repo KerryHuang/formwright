@@ -505,7 +505,7 @@ describe('UsersPage', () => {
 
   describe('系統權限（權限軸-b）', () => {
     const sp = (designer: Partial<SystemPrivileges['designer']>, permissionAdmin = false): SystemPrivileges =>
-      ({ designer: { ...noSystemPrivileges().designer, ...designer }, permissionAdmin });
+      ({ designer: { ...noSystemPrivileges().designer, ...designer }, permissionAdmin, organizationAdmin: false });
     // 只經群組 IT 取得設計器讀取＋修改與權限設定，個人只有設計器新增
     const wang = user('wang', {
       groupIds: [1], systemPrivileges: sp({ add: true }), effectiveSystemPrivileges: sp({ read: true, add: true, edit: true }, true),
@@ -553,7 +553,7 @@ describe('UsersPage', () => {
     it('PAX-31 目標是系統管理員時顯示自動擁有的提示，區塊照常可編', async () => {
       await mountPage(LIST);
       await click('user-row-boss');
-      expect(q('system-privileges-admin-hint')!.textContent).toBe('系統管理員自動擁有動態模組設計與權限設定；以下設定在取消系統管理員後才生效');
+      expect(q('system-privileges-admin-hint')!.textContent).toBe('系統管理員自動擁有動態模組設計、權限設定與組織管理；以下設定在取消系統管理員後才生效');
       expect(q('sp-designer-read')!.getAttribute('aria-disabled')).not.toBe('true');
       // 系統管理員那筆來源不另列成「經群組取得」
       expect(q('system-privileges-inherited')).toBeNull();

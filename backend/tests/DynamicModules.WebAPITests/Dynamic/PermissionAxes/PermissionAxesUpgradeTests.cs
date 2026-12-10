@@ -121,7 +121,7 @@ public sealed class PermissionAxesUpgradeTests
     }
 
     private static object Body(bool read, bool edit, bool permissionAdmin) =>
-        new { designer = new { read, add = false, edit, delete = false }, permissionAdmin };
+        new { designer = new { read, add = false, edit, delete = false }, permissionAdmin, organizationAdmin = false };
 
     [Fact]
     public async Task PAX02b_RollbackAndReupgrade_KeepGrantsAndRevokes_DeletingMarkerReimports()

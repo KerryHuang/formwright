@@ -27,7 +27,8 @@ public record AdminUserResponse(
 
 /// <summary>系統權限的來源：<c>group</c>（有任一系統權限的群組）或 <c>systemAdmin</c>（其餘欄位不輸出）。</summary>
 public record SystemPrivilegeSourceResponse(
-    string Kind, long? GroupId = null, string? GroupName = null, Common.Security.DesignerFlags? Designer = null, bool? PermissionAdmin = null);
+    string Kind, long? GroupId = null, string? GroupName = null, Common.Security.DesignerFlags? Designer = null, bool? PermissionAdmin = null,
+    bool? OrganizationAdmin = null);
 
 /// <summary>系統管理 → 群組的一列。</summary>
 public record AdminGroupResponse(long Id, string Key, DynamicModules.Domain.ValueObjects.I18nText NameI18n, List<string> MemberUserIds,

@@ -86,5 +86,13 @@ public class DynamicAccessGuard(
                || PermissionResolver.ResolveProgram(SystemProgramCodes.PermissionAdmin, inputs).Contains(PermissionAction.Edit);
     }
 
+    public async Task<bool> IsOrganizationAdminAsync(CancellationToken ct)
+    {
+        var inputs = await permissions.LoadProgramInputsAsync(user.UserId, SystemProgramCodes.OrganizationAdmin, ct);
+        if (inputs is not { User.IsActive: true }) return false;
+        return inputs.User.IsSystemAdmin
+               || PermissionResolver.ResolveProgram(SystemProgramCodes.OrganizationAdmin, inputs).Contains(PermissionAction.Edit);
+    }
+
     private static AccessResult Deny() => new(null, ServiceResult.Forbidden());
 }
