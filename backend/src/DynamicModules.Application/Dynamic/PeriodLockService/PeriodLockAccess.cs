@@ -28,6 +28,14 @@ public sealed class PeriodLockAccess(ICurrentUser user, IPermissionRepository pe
     /// <summary>系統管理員（帳號啟用中），不看政策；定義只有系統管理員能改（D-09）。</summary>
     public async Task<bool> IsAdminAsync(CancellationToken ct) => !IsMcp && (await WhoAsync(ct)).Admin;
 
+    /// <summary>看得到期間鎖定頁（選單依此顯示，§12.2）：系統管理員，或屬於任一鎖定組的可鎖定、可解鎖群組。</summary>
+    public async Task<bool> CanSeePageAsync(IEnumerable<PeriodLockGrant> grants, CancellationToken ct)
+    {
+        if (IsMcp) return false;
+        var (admin, groups) = await WhoAsync(ct);
+        return admin || grants.Any(g => (g.CanLock || g.CanUnlock) && groups.Contains(g.UserGroupId));
+    }
+
     public async Task<bool> CanAsync(PeriodLockGroup group, IEnumerable<PeriodLockGrant> grants, bool unlock, CancellationToken ct)
     {
         if (IsMcp) return false;

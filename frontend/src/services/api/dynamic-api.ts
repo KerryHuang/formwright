@@ -29,6 +29,7 @@ import type { TaskRule, TaskRuleInput } from 'src/domain/dynamic/task-rule-draft
 import type { ApplyLocalePackResult, DesignScopes, LocaleAdminList, LocalePackReportData, LocaleTemplateOptions } from 'src/domain/dynamic/locale-pack-types';
 import type { McpCreateBody, McpInfo, McpToken, McpTokenCall, McpTokenCreated } from 'src/domain/mcp/mcp-types';
 import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
+import type { PeriodLockDefinition, PeriodLockHistoryPage, PeriodLockList, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
 import type { EffectivePolicies, ModulePolicy, PolicyValue, SystemPolicy } from 'src/domain/dynamic/policy-types';
 import type {
   AuditAction, AuditDetail, AuditFilter, AuditList, HealthCheckConfig, HealthCheckState, HealthCheckUpdate, HealthResults, IncidentDetail, IncidentFilter,
@@ -779,6 +780,19 @@ export const dynamicApi = {
   /** 外部資料來源（tx1a §11.2）：清單看目標模組讀取權，立即執行要編輯權。 */
   getDataFeeds: () => http.get<DataFeed[]>('/ops/data-feeds').then(data),
   runDataFeed: (key: string) => http.post<DataFeed>(`/ops/data-feeds/${encodeURIComponent(key)}/run`).then(data),
+  /** 期間鎖定（s3b §11）：清單只列有授權的鎖定組（系統管理員看全部）；定義只有系統管理員能改。 */
+  getPeriodLocks: () => http.get<PeriodLockList>('/period-locks').then(data),
+  previewPeriodLock: (code: string, through: string | null) =>
+    http.get<PeriodLockPreview>(`/period-locks/${encodeURIComponent(code)}/preview`, { params: { through: through ?? undefined } }).then(data),
+  setPeriodLockThrough: (code: string, body: { through: string | null; reason?: string | null; rowVersion: string }) =>
+    http.put(`/period-locks/${encodeURIComponent(code)}/through`, body).then(data),
+  getPeriodLockHistory: (code: string, page: number, pageSize: number) =>
+    http.get<PeriodLockHistoryPage>(`/period-locks/${encodeURIComponent(code)}/history`, { params: { page, pageSize } }).then(data),
+  previewPeriodLockDefinition: (body: PeriodLockDefinition, code?: string) =>
+    http.post<PeriodLockPreview>('/period-locks/definition-preview', body, { params: { code } }).then(data),
+  createPeriodLock: (body: PeriodLockDefinition) => http.post('/period-locks', body).then(data),
+  updatePeriodLock: (code: string, body: PeriodLockDefinition) => http.put(`/period-locks/${encodeURIComponent(code)}`, body).then(data),
+  deletePeriodLock: (code: string) => http.delete(`/period-locks/${encodeURIComponent(code)}`).then(data),
   saveMailSettings: (body: MailSettingsInput) => http.put('/system/mail-settings', body).then(data),
   testMailSettings: () => http.post<MailTestResult>('/system/mail-settings/test').then(data),
   getMailOutbox: (page: number) => http.get<MailOutboxPage>('/system/mail-outbox', { params: { page } }).then(data),

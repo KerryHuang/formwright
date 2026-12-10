@@ -114,8 +114,10 @@ const stateLocked = computed(() => isReadOnlyState(workflow.value, currentState.
 const approval = computed(() => recordQuery.data.value?.approval ?? null);
 const approvalPending = computed(() => approval.value?.status === 'pending');
 const grant = computed(() => !!recordQuery.data.value?.approvalGrant);
-const canEdit = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value)));
-const canDelete = computed(() => !grant.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
+// 所屬期間已鎖定（s3b §12.1）：只能檢視，編輯（含改狀態、附件）與刪除都不提供，橫幅說明原因；轉換照常
+const periodLock = computed(() => recordQuery.data.value?.periodLock ?? null);
+const canEdit = computed(() => !grant.value && !periodLock.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value)));
+const canDelete = computed(() => !grant.value && !periodLock.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
 
 // No summary = the module has no approval for this record: no badge, no request.
 const canSubmit = computed(() => !grant.value && !!approval.value?.canSubmit && !schema.value?.readOnly);
@@ -333,11 +335,15 @@ async function onDelete() {
         <q-icon name="edit_note" class="q-mr-sm" />
         <span>{{ t('dynamic.amend.reasonBanner', { reason: amendment.reason }) }}</span>
       </div>
+      <div v-if="periodLock" class="row items-center no-wrap q-mb-sm text-muted" style="overflow-wrap: anywhere" data-testid="period-lock-banner">
+        <q-icon name="event_busy" class="q-mr-sm" />
+        <span>{{ t(periodLock.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner', { name: resolveI18n(periodLock.name, locale), date: periodLock.lockedThrough }) }}</span>
+      </div>
       <div v-if="frozen" class="row items-center no-wrap q-mb-sm text-muted" data-testid="frozen-notice">
         <q-icon name="lock" class="q-mr-sm" />
         <span>{{ t('ledger.frozen') }}</span>
       </div>
-      <RecordLedger v-if="schema.ledger && !grant" :record-id="recordId" :module-key="moduleKey" />
+      <RecordLedger v-if="schema.ledger && !grant" :record-id="recordId" :module-key="moduleKey" :period-locked="!!periodLock" />
       <RecordConversions v-if="!grant" :record-id="recordId" :closed="schema.readOnly" />
       <ApprovalPanel
         v-if="approval && approvalQuery.data.value" :approval="approvalQuery.data.value" :schema="schema" :record="recordQuery.data.value" :record-id="recordId" :module-key="moduleKey"

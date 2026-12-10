@@ -8,7 +8,8 @@ import { useRecordLedger, useReverseRecord } from 'src/application/dynamic/queri
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import type { ApiError } from 'src/services/api/http';
 
-const props = defineProps<{ recordId: number; moduleKey: string }>();
+/** periodLocked：這筆記錄在已鎖定的期間，沖銷單的日期由伺服器改填今天（s3b §4.9），對話框先說明。 */
+const props = defineProps<{ recordId: number; moduleKey: string; periodLocked?: boolean }>();
 const { t } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
@@ -65,6 +66,7 @@ async function submit() {
       <q-card class="record-ledger__dialog" data-testid="reverse-dialog">
         <q-card-section class="text-h6">{{ t('ledger.reverse.title') }}</q-card-section>
         <q-card-section>{{ t('ledger.reverse.confirm') }}</q-card-section>
+        <q-card-section v-if="periodLocked" class="q-pt-none text-warning" data-testid="reverse-period-hint">{{ t('periodLocks.reverseHint') }}</q-card-section>
         <q-card-actions align="right">
           <q-btn v-close-popup flat :label="t('dynamic.cancel')" data-testid="reverse-cancel" />
           <q-btn color="primary" :label="t('ledger.reverse.ok')" :loading="reverse.isPending.value" data-testid="reverse-confirm" @click="submit" />

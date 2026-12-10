@@ -6,6 +6,7 @@ import { computed, onMounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { isInLockedPeriod } from 'src/domain/dynamic/period-lock-types';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import { sameValue } from 'src/domain/dynamic/same-value';
 import { approvalTargets, canAdvance, intersectAllowed, isReadOnlyState, selectableStates } from 'src/domain/dynamic/workflow';
@@ -252,6 +253,11 @@ watch(() => parentWatched.value.map((k) => JSON.stringify(values[k] ?? null)), (
   notifyParentCleared($q.notify, cleared, locale.value, t);
 });
 // After an approval the server locks these fields (and the detail rows); the status field is never on the list, so unlocking transitions stay possible.
+// 期間鎖定（s3b §12.1）：依據欄位選到鎖定日以前，欄位下方立即提示；存檔時後端 400 訂在同一欄位
+function periodLockHint(f: SchemaField): string | undefined {
+  const hit = (props.schema.periodLocks ?? []).find((p) => p.dateField === f.key && isInLockedPeriod(values[f.key], p.lockedThrough));
+  return hit && t('periodLocks.dateHint', { name: resolveI18n(hit.name, locale.value), date: hit.lockedThrough });
+}
 const approvalLockedKeys = computed(() => new Set(props.mode === 'edit' ? props.record?.approvalLock?.fieldKeys ?? [] : []));
 const detailRowsLocked = computed(() => props.mode === 'edit' && !!props.record?.approvalLock?.detailRowsLocked);
 // 已記帳記錄改狀態（s2e §4.13，代做 #8 主控裁決）：與後端 EventFactLock.RequiredByStatusChange 同一份判斷——
@@ -356,6 +362,9 @@ watch(() => props.record, () => {
 <template>
   <form class="dynamic-form q-gutter-md" @submit.prevent="onSubmit">
     <div v-if="readOnlyForm" class="text-warning" data-testid="record-readonly">{{ t('dynamic.recordReadOnly') }}</div>
+    <div v-if="mode === 'edit' && record?.periodLock" class="text-warning" data-testid="period-lock-readonly">
+      {{ t(record.periodLock.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner', { name: resolveI18n(record.periodLock.name, locale), date: record.periodLock.lockedThrough }) }}
+    </div>
     <div v-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t('ledger.frozen') }}</div>
     <div v-else-if="workflowLocked" class="text-warning" data-testid="workflow-readonly">{{ t('docflow.readOnlyState') }}</div>
     <div v-if="bannerLines.length" class="text-negative" data-testid="record-error">
@@ -382,6 +391,7 @@ watch(() => props.record, () => {
                 :reference="fillReferences[f.key] ?? (record?.references ?? references)?.[f.key]"
                 :parent-value="f.reference?.parent ? values[f.reference.parent.field] : undefined" :self-rows="selfRowsOf(f)"
               />
+              <div v-if="periodLockHint(f)" class="text-caption text-warning q-mt-xs" :data-testid="`period-lock-hint-${f.key}`">{{ periodLockHint(f) }}</div>
               <div v-if="referenceLocked(f)" class="text-caption text-muted q-mt-xs" :data-testid="`reference-lock-${f.key}`">{{ t('dynamic.lockedByReference') }}</div>
               <div v-if="derivedFrom.get(f.key)" class="text-caption text-muted q-mt-xs" :data-testid="`derived-hint-${f.key}`">
                 {{ t('dynamic.derivedFrom', { field: resolveI18n(derivedFrom.get(f.key), locale) }) }}

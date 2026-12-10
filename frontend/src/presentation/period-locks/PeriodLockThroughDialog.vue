@@ -1,0 +1,132 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
+import { useSetPeriodLockThrough } from 'src/application/dynamic/queries/period-lock-queries';
+import DateSelect from 'src/components/framework/DateSelect.vue';
+import { useNotifyError } from 'src/components/framework/useNotifyError';
+import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import type { PeriodLockGroup, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
+import { dynamicApi } from 'src/services/api/dynamic-api';
+
+// 鎖定與解鎖對話框（s3b §12.2）：鎖定時日期預設下一個月底、不能晚於今天，選定後跑鎖前檢查（模組、新增鎖定筆數、未完成筆數）；
+// 未完成擋下時確認鈕停用。解鎖時日期要早於目前鎖定日或「全部解鎖」，原因必填。390 寬全螢幕。
+const props = defineProps<{ group: PeriodLockGroup; mode: 'lock' | 'unlock'; today: string }>();
+const emit = defineEmits<{ close: [] }>();
+const { t, locale } = useI18n();
+const $q = useQuasar();
+const notifyError = useNotifyError();
+const save = useSetPeriodLockThrough();
+
+const name = computed(() => resolveI18n(props.group.name, locale.value));
+const date = ref<string | null>(props.mode === 'lock' ? props.group.defaultLockDate : null);
+const unlockAll = ref(false);
+const reason = ref('');
+const preview = ref<PeriodLockPreview | null>(null);
+const checking = ref(false);
+
+const dateError = computed(() => {
+  if (props.mode === 'lock') return date.value && date.value > props.today ? t('periodLocks.notAfterToday', { today: props.today }) : undefined;
+  if (unlockAll.value || !date.value || !props.group.lockedThrough) return undefined;
+  return date.value >= props.group.lockedThrough ? t('periodLocks.unlockEarlier', { date: props.group.lockedThrough }) : undefined;
+});
+
+let seq = 0;
+watch(date, async (d) => {
+  if (props.mode !== 'lock') return;
+  preview.value = null;
+  if (!d || d > props.today) return;
+  const mine = ++seq;
+  checking.value = true;
+  try {
+    const p = await dynamicApi.previewPeriodLock(props.group.code, d);
+    if (mine === seq) preview.value = p;
+  } catch (e) {
+    if (mine === seq) notifyError(e);
+  } finally {
+    if (mine === seq) checking.value = false;
+  }
+}, { immediate: true });
+
+const canConfirm = computed(() => {
+  if (save.isPending.value || dateError.value) return false;
+  if (props.mode === 'lock') return !!date.value && !!preview.value && !preview.value.blocked && !checking.value;
+  return (unlockAll.value || !!date.value) && reason.value.trim().length > 0;
+});
+
+async function confirm() {
+  const through = props.mode === 'unlock' && unlockAll.value ? null : date.value;
+  try {
+    await save.mutateAsync({ code: props.group.code, through, reason: props.mode === 'unlock' ? reason.value.trim() : null, rowVersion: props.group.rowVersion });
+    $q.notify({ type: 'positive', message: props.mode === 'lock' ? t('periodLocks.locked', { date: through }) : t('periodLocks.unlocked') });
+    emit('close');
+  } catch (e) {
+    notifyError(e);
+  }
+}
+</script>
+
+<template>
+  <q-dialog :model-value="true" persistent :maximized="$q.screen.lt.sm" @update:model-value="emit('close')">
+    <q-card :style="$q.screen.lt.sm ? undefined : 'width: 560px; max-width: 95vw'" :data-testid="`period-lock-${mode}-dialog`">
+      <q-card-section class="text-h6 wrap-anywhere">{{ t(mode === 'lock' ? 'periodLocks.lockTitle' : 'periodLocks.unlockTitle', { name }) }}</q-card-section>
+      <q-card-section class="column q-gutter-y-md">
+        <template v-if="mode === 'lock'">
+          <DateSelect v-model="date" :label="t('periodLocks.dateLabel')" :error="dateError" required data-testid="period-lock-date" />
+          <div class="text-subtitle2">{{ t('periodLocks.checkTitle') }}</div>
+          <div v-if="checking" class="text-muted">{{ t('periodLocks.checking') }}</div>
+          <template v-else-if="preview">
+            <q-markup-table flat bordered dense class="period-lock-check" data-testid="period-lock-check">
+              <thead>
+                <tr>
+                  <th class="text-left">{{ t('periodLocks.colModule') }}</th>
+                  <th class="text-right">{{ t('periodLocks.colRecords') }}</th>
+                  <th class="text-right">{{ t('periodLocks.colOpen') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="m in preview.members" :key="m.module">
+                  <td class="text-left wrap-anywhere">
+                    <router-link :to="`/dynamic/${m.module}`" :aria-label="t('periodLocks.openList')">{{ resolveI18n(m.moduleName, locale) }}</router-link>
+                  </td>
+                  <td class="text-right">{{ m.records }}</td>
+                  <td class="text-right" :class="{ 'text-negative': m.open > 0 }">{{ m.open }}</td>
+                </tr>
+              </tbody>
+            </q-markup-table>
+            <div v-if="preview.blocked" class="text-negative" data-testid="period-lock-blocked">{{ t('periodLocks.blocked', { n: preview.openTotal }) }}</div>
+            <div v-else-if="preview.openTotal > 0" class="text-warning">{{ t('periodLocks.openAllowed', { n: preview.openTotal }) }}</div>
+          </template>
+        </template>
+        <template v-else>
+          <q-checkbox v-model="unlockAll" :label="t('periodLocks.unlockAll')" data-testid="period-unlock-all" />
+          <DateSelect
+            v-if="!unlockAll" v-model="date" :label="t('periodLocks.unlockDate')" :error="dateError"
+            :hint="group.lockedThrough ? t('periodLocks.unlockEarlier', { date: group.lockedThrough }) : undefined" data-testid="period-unlock-date"
+          />
+          <q-input
+            v-model="reason" outlined dense autogrow :label="`${t('periodLocks.reason')} *`" :hint="t('periodLocks.reasonRequired')"
+            data-testid="period-unlock-reason"
+          />
+          <q-banner dense class="bg-warning-soft">{{ t('periodLocks.unlockWarn') }}</q-banner>
+        </template>
+      </q-card-section>
+      <q-card-actions align="right">
+        <q-btn flat no-caps :label="t('dynamic.cancel')" @click="emit('close')" />
+        <q-btn
+          color="primary" no-caps :label="t('periodLocks.confirm')" :disable="!canConfirm" :loading="save.isPending.value"
+          data-testid="period-lock-confirm" @click="confirm"
+        />
+      </q-card-actions>
+    </q-card>
+  </q-dialog>
+</template>
+
+<style scoped>
+.wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+.period-lock-check {
+  max-width: 100%;
+}
+</style>

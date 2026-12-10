@@ -1,4 +1,5 @@
 import type { RecordApprovalLock, RecordApprovalSummary } from './approval-types';
+import type { PeriodLockSchemaHint, RecordPeriodLock } from './period-lock-types';
 import type { MeTheme } from 'src/domain/theme/theme-model';
 
 import type { LocaleCode } from 'src/i18n/locale';
@@ -294,6 +295,8 @@ export interface ModuleSchema {
   details?: SchemaDetail[];
   /** Absent when the module has no workflow. */
   workflow?: SchemaWorkflow;
+  /** 已鎖定的鎖定組（s3b §11）：表單依依據欄位即時提示；沒有時省略。 */
+  periodLocks?: PeriodLockSchemaHint[];
 }
 
 export interface ReferenceInfo {
@@ -397,6 +400,8 @@ export interface DynamicRecord {
   approval?: RecordApprovalSummary | null;
   /** Only while the record sits in an approval-locked state. */
   approvalLock?: RecordApprovalLock | null;
+  /** 所屬期間已鎖定（s3b §11）：只能檢視；沒有時省略。 */
+  periodLock?: RecordPeriodLock | null;
   /** This read relies on the temporary read right of an open approval task. */
   approvalGrant?: boolean;
   /** An open approval task shows rollups the plain schema leaves out: ask for the record-scoped schema. */
@@ -662,6 +667,8 @@ export interface Me {
   twoFactorEnrollmentRequired?: boolean;
   /** 前端要用到的技術限制（後端是唯一來源）。 */
   limits?: NameLimits;
+  /** 看得到期間鎖定頁（s3b §12.2）：系統管理員，或有任一鎖定組的鎖定、解鎖授權。 */
+  periodLocks?: boolean;
 }
 
 export interface NameLimits {

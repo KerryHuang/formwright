@@ -53,7 +53,7 @@ export interface SystemLink {
 }
 
 /** 系統管理 entries the signed-in user may see (the side menu). */
-export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer'> | undefined): SystemLink[] {
+export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer' | 'periodLocks'> | undefined): SystemLink[] {
   if (!me) return [];
   const links: SystemLink[] = [];
   if (me.isSystemAdmin) {
@@ -67,11 +67,14 @@ export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer'> | undefin
       { to: '/system/locales', label: 'menu.locales', icon: 'translate', testid: 'locales-menu' },
       { to: '/system/mail', label: 'menu.mail', icon: 'mail', testid: 'mail-menu' },
       { to: '/system/data-feeds', label: 'menu.dataFeeds', icon: 'sync', testid: 'data-feeds-menu' },
+      { to: '/system/period-locks', label: 'menu.periodLocks', icon: 'event_busy', testid: 'period-locks-menu' },
       { to: '/system/ops', label: 'menu.ops', icon: 'monitor_heart', testid: 'ops-menu' },
       { to: '/system/audit', label: 'menu.audit', icon: 'fact_check', testid: 'audit-menu' },
       { to: '/system/ai-access', label: 'menu.aiAccess', icon: 'smart_toy', testid: 'ai-access-menu' },
     );
   }
+  // 非管理員有鎖定或解鎖授權時，系統管理只看得到這一項（s3b §12.2）
+  else if (me.periodLocks) links.push({ to: '/system/period-locks', label: 'menu.periodLocks', icon: 'event_busy', testid: 'period-locks-menu' });
   if (me.isSystemAdmin && me.designer.read)
     links.push({ to: '/system/apps', label: 'menu.apps', icon: 'inventory_2', testid: 'apps-menu' });
   if (me.designer.read) {

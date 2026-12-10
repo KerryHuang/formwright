@@ -11,7 +11,8 @@ namespace DynamicModules.Application.Dynamic.PermissionService.Queries.GetMe;
 public class GetMeHandler(
     ICurrentUser current, IPermissionRepository permissions, IDynamicAccessGuard guard,
     ISystemSettingRepository settings, AuthSettings auth, ITwoFactorRepository twoFactor,
-    AccountService.TwoFactor.TwoFactorEnforcement enforcement, AccountService.TwoFactor.TrustedDevices devices)
+    AccountService.TwoFactor.TwoFactorEnforcement enforcement, AccountService.TwoFactor.TrustedDevices devices,
+    PeriodLockService.PeriodLockAccess periodLockAccess, IPeriodLockRepository periodLocks)
     : IRequestHandler<GetMeRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetMeRequest request, CancellationToken ct)
@@ -35,6 +36,8 @@ public class GetMeHandler(
             new MeTwoFactorResponse(user.TotpEnabledUtc is not null, decision?.Required == true, decision?.GraceUntilUtc,
                 user.TotpEnabledUtc is null ? 0 : await twoFactor.CountUnusedRecoveryCodesAsync(user.UserId, ct),
                 (await devices.ListValidAsync(user, ct)).Count),
-            decision?.EnrollmentRequired == true, NameLimitsResponse.Current));
+            decision?.EnrollmentRequired == true, NameLimitsResponse.Current,
+            // 期間鎖定頁（s3b §12.2）：非管理員有鎖定或解鎖授權時，選單也要顯示這一項
+            await periodLockAccess.CanSeePageAsync((await periodLocks.LoadAsync(ct)).Grants, ct)));
     }
 }
