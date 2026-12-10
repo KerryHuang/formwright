@@ -73,7 +73,7 @@ public partial class ReportRunner
 
         var previous = new List<decimal>();
         var weekStart = PolicyCatalog.WeekStartOf(await policies.ChoiceAsync(PolicyCatalog.CalendarWeekStart, null, ct));
-        foreach (var window in ReportCardMath.PreviousWindows(range, basis, periods, weekStart))
+        foreach (var window in ReportCardMath.PreviousWindows(range, basis, periods, weekStart, await FiscalStartMonthAsync(ct)))
         {
             var run = await RunAsync(d, new ReportRunOptions(null, null, o.Locale, Window: window), ct);
             if (run.State is not ("ok" or "empty")) return null;

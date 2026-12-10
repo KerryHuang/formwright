@@ -103,6 +103,25 @@ public class DemoReportsTests(DemoGeneratedFixture fx)
             .GetValueAsync(SystemSetting.DemoGeneratedOn, CancellationToken.None)).Should().Be("2026-11-05");
     }
 
+    /// <summary>s3b4：三個套件自帶的報表（庫存進出存、良率月報、接單摘要）在 Demo 資料上跑得出結果，不是空表。</summary>
+    [Theory]
+    [InlineData("庫存進出存（期初、入、出、期末）")]
+    [InlineData("良率月報")]
+    [InlineData("接單摘要")]
+    public async Task PackageReports_S3b4_RunOkWithData(string name)
+    {
+        fx.Generated();
+        var report = (await StoredReports()).Single(r => r.NameI18n.Resolve("zh-TW") == name);
+
+        var run = (ReportResult)(await fx.As("admin", new RunReportRequest(report.Id, null, "zh-TW"))).Data!;
+
+        run.State.Should().Be("ok", run.Message);
+        if (run.Statement is { } st)
+            st.Lines.Should().Contain(l => l.Values.Any(v => v != null), "列結構報表至少一格有數字");
+        else
+            run.Groups.Should().NotBeEmpty();
+    }
+
     [Fact]
     public async Task SalesOne_vs_SalesManager_SameReport_DifferentNumbers()
     {
