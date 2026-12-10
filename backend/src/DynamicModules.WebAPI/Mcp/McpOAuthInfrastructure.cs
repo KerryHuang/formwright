@@ -41,7 +41,11 @@ public sealed class DataProtectionMcpOAuthRequestCodec(IDataProtectionProvider p
 
     private readonly IDataProtector _protector = provider.CreateProtector(Purpose);
 
-    public string Protect(McpOAuthRequestTicket ticket) => _protector.Protect(JsonSerializer.Serialize(ticket));
+    public string? Protect(McpOAuthRequestTicket ticket)
+    {
+        var value = _protector.Protect(JsonSerializer.Serialize(ticket));
+        return value.Length > MaxLength ? null : value;
+    }
 
     public McpOAuthRequestTicket? TryUnprotect(string? value)
     {

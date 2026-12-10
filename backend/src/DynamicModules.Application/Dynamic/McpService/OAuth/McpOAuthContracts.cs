@@ -23,7 +23,8 @@ public sealed record McpOAuthRequestTicket(
 /// <summary>同意請求憑證的加解密（WebAPI 以 Data Protection 實作，purpose <c>mcp-oauth-request</c>）；解不開回 null（fail closed）。</summary>
 public interface IMcpOAuthRequestCodec
 {
-    string Protect(McpOAuthRequestTicket ticket);
+    /// <summary>加密成憑證；結果超過解碼端接受的長度時回 null（不發出自己解不開的憑證）。</summary>
+    string? Protect(McpOAuthRequestTicket ticket);
     McpOAuthRequestTicket? TryUnprotect(string? value);
 }
 

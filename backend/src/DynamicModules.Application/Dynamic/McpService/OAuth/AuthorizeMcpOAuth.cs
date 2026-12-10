@@ -29,7 +29,10 @@ public sealed class AuthorizeMcpOAuthHandler(
     McpPolicies policies, IMcpClientMetadataSource metadata, IMcpOAuthRequestCodec codec, TimeProvider time, ILogger<AuthorizeMcpOAuthHandler> logger)
     : IRequestHandler<AuthorizeMcpOAuthRequest, ServiceResult>
 {
-    /// <summary><c>state</c> 原樣帶回 client；超過這個長度當成格式錯（技術限制：憑證放在網址裡）。</summary>
+    /// <summary>
+    /// <c>state</c> 原樣帶回 client；超過這個長度當成格式錯（技術限制：憑證放在網址裡）。錯誤回應必須帶回原本的 state（RFC 6749 §4.1.2.1），
+    /// 做不到就不導回，顯示錯誤畫面（mcp4 設計 §14.3 B-04）。
+    /// </summary>
     public const int StateMax = 1000;
 
     private const string Base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -58,7 +61,7 @@ public sealed class AuthorizeMcpOAuthHandler(
         // redirect 已可信：之後的錯誤導回 client
         var redirectUri = request.RedirectUri!;
         var state = string.IsNullOrEmpty(request.State) ? null : request.State;
-        if (state is { Length: > StateMax }) return Done(Back(redirectUri, McpOAuthMessages.Protocol.InvalidRequest, null, site), false);
+        if (state is { Length: > StateMax }) return Done(McpOAuthMessages.ErrorPage(site, McpOAuthMessages.Blocked.RequestInvalid), true);
         if (request.ResponseType != "code" || request.CodeChallengeMethod != "S256" || !McpOAuth.ChallengeValid(request.CodeChallenge))
             return Done(Back(redirectUri, McpOAuthMessages.Protocol.InvalidRequest, state, site), false);
         if (!string.IsNullOrEmpty(request.Resource) && !McpOAuth.ResourceEquals(request.Resource, site.Resource))
@@ -68,7 +71,10 @@ public sealed class AuthorizeMcpOAuthHandler(
             client.ClientId, client.ClientName, redirectUri, McpOAuth.HostOf(redirect), McpOAuth.IsLoopbackRedirect(redirect), request.CodeChallenge!, state,
             McpOAuth.RequestedScopes(request.Scope), site.Resource, RandomNumberGenerator.GetString(Base62, 32),
             time.GetUtcNow().UtcDateTime + McpOAuth.RequestLifetime);
-        return Done(site.ConsentPage + "#t=" + Uri.EscapeDataString(codec.Protect(ticket)), false);
+        // 各欄位都在上限內，JSON 跳脫與加密後仍可能超過憑證上限：不發出同意頁一定會拒絕的憑證，改回協定錯誤
+        var protectedTicket = codec.Protect(ticket);
+        if (protectedTicket is null) return Done(Back(redirectUri, McpOAuthMessages.Protocol.InvalidRequest, state, site), false);
+        return Done(site.ConsentPage + "#t=" + Uri.EscapeDataString(protectedTicket), false);
     }
 
     /// <summary>導回 client 的錯誤（RFC 6749 §4.1.2.1）：帶 <c>error</c>、<c>error_description</c>、<c>state</c>（有才帶）、<c>iss</c>（RFC 9207）。</summary>

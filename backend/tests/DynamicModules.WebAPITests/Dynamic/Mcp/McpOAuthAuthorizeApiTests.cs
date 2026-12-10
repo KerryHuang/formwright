@@ -1,4 +1,5 @@
 using System.Net;
+using DynamicModules.Application.Dynamic.McpService.OAuth;
 using DynamicModules.Domain.Policies;
 using DynamicModules.WebAPI.Mcp;
 using FluentAssertions;
@@ -185,6 +186,34 @@ public class McpOAuthAuthorizeApiTests
         var noState = await h.AuthorizeAsync(OAuthHarness.AuthorizeUrl(responseType: "token", state: null));
         OAuthHarness.QueryOf(noState, "state").Should().BeNull();
         OAuthHarness.QueryOf(noState, "iss").Should().Be(OAuthHarness.Site);
+    }
+
+    /// <summary>§14.3 B-04：state 超過上限不導回（錯誤回應要原樣帶回 state，做不到就不送），顯示 Formwright 錯誤畫面。</summary>
+    [Fact]
+    public async Task StateTooLong_ErrorPage_NoRedirectBack()
+    {
+        using var h = new OAuthHarness();
+        var location = await h.AuthorizeAsync(OAuthHarness.AuthorizeUrl(state: new string('a', AuthorizeMcpOAuthHandler.StateMax + 1)));
+        location.Should().Be(OAuthHarness.Site + "/account/ai-connect#error=oauthRequestInvalid");
+    }
+
+    /// <summary>
+    /// 授權端點不能發出自己解不開的憑證：state 在上限內，但 JSON 跳脫（&lt; → \u003C）加上加密後超過憑證上限時，
+    /// 在 redirect 已可信的階段導回 <c>invalid_request</c>（帶回 state）；上限內的一般 state 照常能用。
+    /// </summary>
+    [Fact]
+    public async Task TicketTooLong_InvalidRequestBackToClient_NormalMaxStateStillWorks()
+    {
+        using var h = new OAuthHarness();
+        var state = new string('<', AuthorizeMcpOAuthHandler.StateMax);
+        var location = await h.AuthorizeAsync(OAuthHarness.AuthorizeUrl(state: state));
+        location.Should().StartWith(OAuthHarness.Redirect + "?");
+        (OAuthHarness.QueryOf(location, "error"), OAuthHarness.QueryOf(location, "state")).Should().Be(("invalid_request", state));
+
+        var ok = await h.AuthorizeAsync(OAuthHarness.AuthorizeUrl(state: new string('a', AuthorizeMcpOAuthHandler.StateMax)));
+        ok.Should().StartWith(OAuthHarness.Site + "/account/ai-connect#t=");
+        var ticket = OAuthHarness.Fragment(ok, "t")!;
+        (await OAuthHarness.Inspect(h.User(), ticket)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

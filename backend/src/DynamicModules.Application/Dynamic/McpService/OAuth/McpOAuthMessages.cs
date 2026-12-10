@@ -13,7 +13,7 @@ public static class McpOAuthMessages
     public static class Blocked
     {
         public const string ClientNotAllowed = "clientNotAllowed", ClientMetadataInvalid = "clientMetadataInvalid", RedirectUriInvalid = "redirectUriInvalid",
-            RequestExpired = "oauthRequestExpired", OAuthDisabled = McpMessages.CodeOAuthDisabled, PolicyInvalid = "oauthPolicyInvalid",
+            RequestExpired = "oauthRequestExpired", RequestInvalid = "oauthRequestInvalid", OAuthDisabled = McpMessages.CodeOAuthDisabled, PolicyInvalid = "oauthPolicyInvalid",
             NoIssuableScope = "noIssuableScope", TokenLimitReached = "tokenLimitReached",
             // 沿用 me/mcp 的 reason（McpService 403 機器碼去掉 mcp 前綴）
             AccountBlocked = "accountBlocked", Disabled = "disabled", NotAllowed = "notAllowed", McpPolicyInvalid = "policyInvalid";
