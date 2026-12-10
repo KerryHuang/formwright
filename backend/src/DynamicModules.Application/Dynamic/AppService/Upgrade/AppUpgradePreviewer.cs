@@ -100,7 +100,7 @@ public sealed class AppUpgradePreviewer(
             mine = await CompareAsync(app, candidate!, body, ct);
             warnings.AddRange(mine.Warnings);
             blockers.AddRange(mine.Errors.Select(e => new UpgradeBlocker("exportFailed", e)));
-            blockers.AddRange(await PrecheckAsync(candidate!.Package, ct));
+            blockers.AddRange(await PrecheckAsync(candidate!.Package, ct, StatementLinesOf(mine.Context?.Current)));
             if (!string.IsNullOrEmpty(candidate.Package.Manifest.Vendor)
                 && (await BaselinePackageAsync(app, ct))?.Manifest.Vendor is { } oldVendor && oldVendor != candidate.Package.Manifest.Vendor)
                 warnings.Add($"vendor: {oldVendor} → {candidate.Package.Manifest.Vendor}");
@@ -122,7 +122,7 @@ public sealed class AppUpgradePreviewer(
         {
             var c = await CompareAsync(master, source, new UpgradeBody(body.MasterGroupMap.GetValueOrDefault(master.Key), null), ct);
             blockers.AddRange(c.Errors.Select(e => new UpgradeBlocker("exportFailed", $"{master.Key}: {e}")));
-            blockers.AddRange((await PrecheckAsync(source.Package, ct)).Select(b => b with { Detail = $"{master.Key}: {b.Detail}" }));
+            blockers.AddRange((await PrecheckAsync(source.Package, ct, StatementLinesOf(c.Context?.Current))).Select(b => b with { Detail = $"{master.Key}: {b.Detail}" }));
             warnings.AddRange(c.Warnings.Select(w => $"{master.Key}: {w}"));
             parts.Add(new MasterPart(master, source, c));
             tokenParts.Add(c.TokenPart);
@@ -376,8 +376,12 @@ public sealed class AppUpgradePreviewer(
         return new SourcedPackage(merged, c.Source, JsonSerializer.Serialize(merged, TemplateJson.Options));
     }
 
+    /// <summary>現況每份列結構報表的列數（報表代號 → 列數）：政策調低後，列數沒增加的既有報表照常升級。</summary>
+    private static IReadOnlyDictionary<string, int>? StatementLinesOf(AppPackageData? current) =>
+        current?.Reports.Where(r => r?.Definition?.Layout?.Lines is not null).ToDictionary(r => r.Code, r => r.Definition!.Layout!.Lines.Count);
+
     /// <summary>新版的前置檢查（§8.2 第 1、2 點）：驗證、政策上限、requires。已開啟的主檔拿升級候選來對照（複核 R1）。</summary>
-    private async Task<List<UpgradeBlocker>> PrecheckAsync(AppPackageData n, CancellationToken ct)
+    private async Task<List<UpgradeBlocker>> PrecheckAsync(AppPackageData n, CancellationToken ct, IReadOnlyDictionary<string, int>? existingStatementLines = null)
     {
         var knownMasters = (await packages.ListAsync(ct)).Where(k => k.Package.Manifest.IsMaster)
             .GroupBy(k => k.Package.Manifest.Id).ToDictionary(g => g.Key, g => g.First().Package);
@@ -387,7 +391,7 @@ public sealed class AppUpgradePreviewer(
                 knownMasters[master.Key] = c.Package;
         var templateIds = await packages.TemplateIdsAsync(ct);
         var list = AppPackageValidator.Validate(n, knownMasters, templateIds).ErrorRefs
-            .Select(r => r.Resolve(messages, requestLocale.Current)).Concat(await limits.ErrorsAsync(n, ct))
+            .Select(r => r.Resolve(messages, requestLocale.Current)).Concat(await limits.ErrorsAsync(n, ct, existingStatementLines))
             .Select(e => new UpgradeBlocker("invalidPackage", e)).ToList();
         // requires.masters 的對象要真的是共用主檔：已開啟的看帳本種類（目錄同 id 的主檔遮不住已開啟的範本），沒開啟的不能是範本（codex 審查必修 2）
         var requiredMasters = n.Manifest.Requires.Masters;

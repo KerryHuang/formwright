@@ -258,7 +258,8 @@ public static partial class AppPackageValidator
             }
             var (converted, convertErrors) = AppReportCodec.ToDefinition(r.Definition, lookups);
             foreach (var e in convertErrors) errors.Add($"{at}.definition: {e}");
-            // 量值期間與列結構（格式 27，s3b4）：與存檔驗證同一套規則；列數上限取技術範圍的上界（政策值是這個系統的設定，套件不看）
+            // 量值期間與列結構（格式 27，s3b4）：與存檔驗證同一套規則；列數上限取技術範圍的上界（靜態驗證不讀資料庫）。
+            // 政策 report.maxStatementLines 的列數檢查在 PackageLimitReader（匯入、開啟、升級預覽共用，升級時既有報表列數沒增加照過）
             if (converted is not null && p.FormatVersion >= ReportWindowLayoutFormatVersion)
                 foreach (var e in ReportRules.CheckWindowsAndLayout(converted, DynamicModules.Domain.Policies.PolicyCatalog.ReportMaxStatementLines.Max))
                     errors.Add($"{at}.definition: {e.Resolve("zh-TW")}");
