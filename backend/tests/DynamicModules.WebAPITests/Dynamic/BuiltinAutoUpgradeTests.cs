@@ -134,6 +134,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             if (set["formula"]?["expr"] is JsonValue expr) set["formula"]!["expr"] = expr.GetValue<string>().Replace(".stockQty", ".qty");
         }
         p["formatVersion"] = 23; // txh：同上
+        p.AsObject().Remove("periodLocks"); // s3b2（4.1.0）才有的庫存月結，格式 25 起才收
         p["manifest"]!["version"] = "2.1.0";
         var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;
         foreach (var t in fromSales["traceTotals"]!.AsArray()) t!.AsObject().Remove("where");
