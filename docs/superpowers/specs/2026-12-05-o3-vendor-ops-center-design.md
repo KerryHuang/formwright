@@ -243,7 +243,7 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
 | `open[].count`、`firstSeenUtc`、`lastSeenUtc`、`firstVersion`、`lastVersion`、`lastRequestId`、`regression`、`reopenCount` | | |
 | `openTruncated` | 沒放進來的未結事件數 | |
 | `resolved[]` | 上次成功推送後結案的事件：`fingerprint`、`resolvedUtc`、`reason`（上限 200，超過的下一輪再送） | `(ResolvedUtc, Id)` 大於水位 `opsCenter.pushedThroughUtc`（格式同匿名回報的 `{ISO 時間}#{Id}`，同一時間結案的多件不會漏；第一次推送沒有水位，不補送歷史結案，水位直接設到組快照的時間減緩衝；o3c 實作定）。只取結案時間早於「組快照時間 − 60 秒」的：結案時間在交易裡就定了，較早結案的交易可能較晚提交，水位先越過它就永遠漏送，緩衝之內的留到下一輪（o3c r2 實作定，審查 S4） |
-| `resolvedPending` | 水位之後已結案、這份快照還沒放進 `resolved[]` 的件數（緩衝內或下一頁）；不算進雜湊 | 水位之後的結案總數減去放進去的件數（o3c r4 實作定，複審 M1） |
+| `resolvedPending` | 水位之後已結案、這份快照還沒放進 `resolved[]` 的件數（緩衝內或下一頁）；不算進雜湊 | 水位之後的結案總數減去放進去的件數（o3c r4 實作定，複審 M1）。未結事件與水位之後已結案的事件用**同一個查詢**讀出，結案清單與待送數從同一份結果切出（o3c r5 實作定，複審 r4 M1）：分開讀時，兩次讀取之間有事件結案或回歸重開，它可能兩邊都不在、待送數也少算，被維運中心誤判成消失 |
 | `snapshotHash` | `open` 與 `health` 正規化後的 SHA-256（十六進位），維運中心拿來判斷「沒變」 | |
 
 **絕對不送**：`NormalizedMessage`、樣本（原始訊息、stack、使用者、瀏覽器）、站內通知內容、稽核。測試以維運設計 B09 的同一句「客戶 王小明 token=abc123 fwp_… 無法出貨」驗證快照原文完全不含這些字（O3-AC15）。

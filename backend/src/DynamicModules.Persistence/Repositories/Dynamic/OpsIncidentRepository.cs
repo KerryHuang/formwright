@@ -95,16 +95,11 @@ public class OpsIncidentRepository(DynamicDbContext db) : IOpsIncidentRepository
                 && (afterUtc == null || i.LastSeenUtc > afterUtc || (i.LastSeenUtc == afterUtc && i.Id > afterId)))
             .OrderBy(i => i.LastSeenUtc).ThenBy(i => i.Id).Take(take).ToListAsync(ct);
 
-    public Task<List<OpsIncident>> ListResolvedAfterAsync(DateTime afterUtc, long afterId, DateTime beforeUtc, int take, CancellationToken ct) =>
+    public Task<List<OpsIncident>> ListForPushAsync(DateTime afterUtc, long afterId, CancellationToken ct) =>
         Incidents.AsNoTracking()
-            .Where(i => i.Status == IncidentStatus.Resolved && i.ResolvedUtc != null && i.ResolvedUtc < beforeUtc
-                && (i.ResolvedUtc > afterUtc || (i.ResolvedUtc == afterUtc && i.Id > afterId)))
-            .OrderBy(i => i.ResolvedUtc).ThenBy(i => i.Id).Take(take).ToListAsync(ct);
-
-    public Task<int> CountResolvedAfterAsync(DateTime afterUtc, long afterId, CancellationToken ct) =>
-        Incidents.AsNoTracking()
-            .CountAsync(i => i.Status == IncidentStatus.Resolved && i.ResolvedUtc != null
-                && (i.ResolvedUtc > afterUtc || (i.ResolvedUtc == afterUtc && i.Id > afterId)), ct);
+            .Where(i => i.Status != IncidentStatus.Resolved
+                || (i.ResolvedUtc != null && (i.ResolvedUtc > afterUtc || (i.ResolvedUtc == afterUtc && i.Id > afterId))))
+            .OrderBy(i => i.Id).ToListAsync(ct);
 
     public async Task<int> ExpireBatchAsync(IReadOnlyCollection<IncidentSource> sources, IReadOnlyCollection<string> excludeCodes, DateTime cutoffUtc,
         DateTime nowUtc, int batchSize, CancellationToken ct)

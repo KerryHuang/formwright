@@ -137,6 +137,46 @@ public class PushSnapshotTests
         none.Through.Should().BeNull("水位不動，下一輪再送");
     }
 
+    /// <summary>
+    /// 複審 r4 M1：未結、結案清單、待送數從同一個查詢結果切出。複審的交錯時序（讀完結案清單、數待送之前 A 回歸重開）在單一查詢下
+    /// 不會發生：A 在這份結果裡要嘛是已結案（進清單）、要嘛是未結（進 open），B（緩衝內）一定算進待送，維運中心不會把 B 判成消失。
+    /// </summary>
+    [Fact]
+    public void Split_OneResult_PendingFromSameRows_M1r4()
+    {
+        var generated = T0.AddMinutes(10);
+        var settled = generated.AddSeconds(-60);
+        var open = Incident(1);
+        var a = ResolvedAt(2, minutes: 5); // 已過緩衝
+        var b = ResolvedAt(3, minutes: 9); // 結案才 30 秒（T0+9:30 前），還在緩衝內
+        b.ResolvedUtc = generated.AddSeconds(-30);
+
+        var rows = PushSnapshot.Split([open, a, b], settled, firstPush: false);
+        rows.Unresolved.Select(i => i.Id).Should().Equal(1);
+        rows.Resolved.Select(i => i.Id).Should().Equal(2);
+        rows.Backlog.Should().Be(2);
+        var body = JsonNode.Parse(PushSnapshot.Build(generated, Inst, "ok", [], rows.Unresolved, rows.Resolved, resolvedBacklog: rows.Backlog).Json)!;
+        body["resolved"]!.AsArray().Should().HaveCount(1);
+        body["resolvedPending"]!.GetValue<int>().Should().Be(1, "B 在緩衝內，算待送");
+
+        // 同一份結果裡 A 已經回歸重開：A 進 open、不在結案清單，B 仍算待送
+        var reopened = Incident(2);
+        rows = PushSnapshot.Split([open, reopened, b], settled, firstPush: false);
+        rows.Unresolved.Select(i => i.Id).Should().Equal(1, 2);
+        rows.Resolved.Should().BeEmpty();
+        body = JsonNode.Parse(PushSnapshot.Build(generated, Inst, "ok", [], rows.Unresolved, rows.Resolved, resolvedBacklog: rows.Backlog).Json)!;
+        body["open"]!.AsArray().Select(o => o!["id"]!.GetValue<long>()).Should().BeEquivalentTo([1L, 2L]);
+        body["resolvedPending"]!.GetValue<int>().Should().Be(1);
+
+        // 第一次推送不送結案，水位之後已結案的都算待送；結案清單最多 200 件、依結案時間由舊到新
+        PushSnapshot.Split([open, a, b], settled, firstPush: true).Resolved.Should().BeEmpty();
+        var many = Enumerable.Range(1, 205).Select(i => ResolvedAt(100 + i, minutes: -i)).ToList();
+        var split = PushSnapshot.Split(many, settled, firstPush: false);
+        split.Resolved.Should().HaveCount(PushSnapshot.MaxResolved);
+        split.Resolved[0].Id.Should().Be(305, "最舊的先送");
+        split.Backlog.Should().Be(205);
+    }
+
     private static OpsIncident ResolvedAt(long id, int minutes)
     {
         var r = Incident(id);

@@ -36,16 +36,11 @@ public interface IOpsIncidentRepository
     Task<List<OpsIncident>> ListTelemetryCandidatesAsync(DateTime? afterUtc, long afterId, IReadOnlyCollection<string> excludeTitleKeys, int take,
         CancellationToken ct);
     /// <summary>
-    /// 雲端推送的結案清單（O3 設計 §5.2 <c>resolved[]</c>）：已結案、（<c>ResolvedUtc</c>、Id）晚於水位、<c>ResolvedUtc</c> 早於
-    /// <paramref name="beforeUtc"/> 的事件（還在提交中的交易可能帶著較早的結案時間，只取夠舊的，審查 S4），
-    /// 依 <c>ResolvedUtc</c> 再依 Id 由舊到新取 <paramref name="take"/> 件（送成功後水位推進到這批最大值，其餘下一輪）。不追蹤。
+    /// 雲端推送一輪要讀的事件（O3 設計 §5.2）：所有未結的，加上已結案、（<c>ResolvedUtc</c>、Id）晚於水位的（不限結案時間）。
+    /// 必須是同一個查詢：未結清單、結案清單與待送數取自同一份資料，中間有事件結案或回歸重開也不會兩邊都漏掉而被維運中心判成消失
+    /// （複審 r4 M1）。結案清單與待送數由呼叫端從結果切出（<c>PushSnapshot.Split</c>）。不追蹤。
     /// </summary>
-    Task<List<OpsIncident>> ListResolvedAfterAsync(DateTime afterUtc, long afterId, DateTime beforeUtc, int take, CancellationToken ct);
-    /// <summary>
-    /// 已結案、（<c>ResolvedUtc</c>、Id）晚於水位的事件數（不限結案時間）：快照的 <c>resolvedPending</c> 由它減去這一輪放進去的件數，
-    /// 告訴維運中心還有結案沒送完（緩衝內或下一頁），先不判定消失（複審 r2 M1）。
-    /// </summary>
-    Task<int> CountResolvedAfterAsync(DateTime afterUtc, long afterId, CancellationToken ct);
+    Task<List<OpsIncident>> ListForPushAsync(DateTime afterUtc, long afterId, CancellationToken ct);
     /// <summary>這些來源未結、最近一次出現早於 cutoff 的事件自動結案（<c>expired</c>），排除 excludeCodes；回傳結案數。</summary>
     Task<int> ExpireBatchAsync(IReadOnlyCollection<IncidentSource> sources, IReadOnlyCollection<string> excludeCodes, DateTime cutoffUtc,
         DateTime nowUtc, int batchSize, CancellationToken ct);

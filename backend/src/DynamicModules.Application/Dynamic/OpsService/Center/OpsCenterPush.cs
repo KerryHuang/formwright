@@ -55,25 +55,22 @@ public sealed class OpsCenterPush(
         if (env.Edition != PolicyDefinition.CloudEdition || !client.PushConfigured) return;
 
         var generated = time.GetUtcNow().UtcDateTime;
-        var unresolved = await incidents.ListUnresolvedAsync(ct);
-        var states = await monitor.StatesAsync(unresolved, ct);
         var watermark = TelemetryCursor.Parse(await settings.GetValueAsync(OpsCenterKeys.PushedThrough, ct));
         // 結案清單只取「結案時間早於組快照時間減緩衝」的：結案時間在交易裡就定了，較早結案的交易可能較晚提交，
         // 水位若先越過它就永遠漏送（審查 S4）；緩衝之內的留到下一輪
         var settled = generated.AddSeconds(-ResolvedSettleSeconds);
         // 第一次推送沒有水位：之前結案的事件維運中心本來就不知道，不送；水位從緩衝起點開始
-        var resolved = watermark is { } w
-            ? await incidents.ListResolvedAfterAsync(w.Utc, w.Id, settled, PushSnapshot.MaxResolved, ct)
-            : [];
-        // 水位之後已結案、這一輪還沒放進去的（緩衝內、或下一頁）：快照帶這個數，維運中心在送完之前不把它們判成消失（複審 r2 M1）。
-        // 在結案清單之後才數：中間新結案的只會多算（多等一輪），不會少算
         var from = watermark ?? new TelemetryCursor(settled, long.MaxValue);
-        var backlog = await incidents.CountResolvedAfterAsync(from.Utc, from.Id, ct);
+        // 未結、結案清單、待送數一次讀出（複審 r4 M1）：分開讀時，中間有事件結案或回歸重開，可能兩邊都沒有它、待送數也少算，被判成消失
+        var rows = PushSnapshot.Split(await incidents.ListForPushAsync(from.Utc, from.Id, ct), settled, firstPush: watermark is null);
+        var unresolved = rows.Unresolved;
+        var resolved = rows.Resolved;
+        var states = await monitor.StatesAsync(unresolved, ct);
         // 推送間隔隨快照送出：維運中心據此放寬這個實例的中斷門檻（§6.3，o3c r2 審查 S2）
         var interval = await policy.IntAsync(PolicyCatalog.OpsCenterPushMinutes, ct);
         var built = PushSnapshot.Build(generated, new PushSnapshot.Instance(env.Version, env.Commit, database.Provider, interval),
             OpsMonitorReader.Overall(states.Select(s => s.Status)), states.Select(s => (s.Code, s.Status)).ToList(), unresolved, resolved,
-            resolvedBacklog: backlog);
+            resolvedBacklog: rows.Backlog);
         var through = resolved.Count > 0 ? built.Through : watermark is null ? new TelemetryCursor(settled, long.MaxValue) : null;
 
         if (OpsCenterSchemas.PushError(built.Json) is { } localError)
@@ -228,6 +225,22 @@ public static partial class PushSnapshot
 
     public const string Schema = "fw.push.v1";
 
+    /// <summary>一輪要用的事件：未結（依 Id）、這一輪的結案清單（已過緩衝、依水位順序最多 <see cref="MaxResolved"/> 件）、水位之後已結案的總數。</summary>
+    public sealed record Rows(IReadOnlyList<OpsIncident> Unresolved, IReadOnlyList<OpsIncident> Resolved, int Backlog);
+
+    /// <summary>
+    /// 把同一個查詢的結果（<see cref="IOpsIncidentRepository.ListForPushAsync"/>）切成三份（複審 r4 M1）：待送數由同一份結果算，
+    /// 不再是「另一次 COUNT − 清單長度」，不會因為兩次讀取之間有事件重開而少算。第一次推送不送結案（水位從緩衝起點開始）。
+    /// </summary>
+    public static Rows Split(IReadOnlyList<OpsIncident> rows, DateTime settledUtc, bool firstPush)
+    {
+        var unresolved = rows.Where(i => i.Status != IncidentStatus.Resolved).OrderBy(i => i.Id).ToList();
+        var backlog = rows.Where(i => i.Status == IncidentStatus.Resolved && i.ResolvedUtc is not null)
+            .OrderBy(i => i.ResolvedUtc).ThenBy(i => i.Id).ToList();
+        List<OpsIncident> resolved = firstPush ? [] : backlog.TakeWhile(i => i.ResolvedUtc < settledUtc).Take(MaxResolved).ToList();
+        return new Rows(unresolved, resolved, backlog.Count);
+    }
+
     /// <summary>實例資訊；<see cref="PushIntervalMinutes"/> 是政策「事件推送間隔」目前的值（契約範圍 1–1440，超出就夾到範圍內）。</summary>
     public sealed record Instance(string Version, string Commit, string Database, int PushIntervalMinutes);
 
@@ -276,6 +289,7 @@ public static partial class PushSnapshot
         string Compose(List<Dictionary<string, object?>> open, int resolvedCount, out string hash)
         {
             var truncated = unresolved.Count - open.Count;
+            var pending = Math.Clamp(resolvedBacklog - resolvedCount, 0, 1_000_000_000);
             // 雜湊只算 open、health、openTruncated（generatedUtc 與 resolved 每次都可能不同，維運中心拿雜湊判斷「沒變」，§5.4）
             hash = Sha256(JsonSerializer.Serialize(new { open = open.Select(HashView), health, openTruncated = truncated }));
             return JsonSerializer.Serialize(new
@@ -288,7 +302,7 @@ public static partial class PushSnapshot
                 openTruncated = truncated,
                 resolved = resolvedItems.Take(resolvedCount).OfType<ResolvedItem>().ToList(),
                 // 還沒送的結案數（不算進雜湊）：大於 0 時維運中心不判定消失
-                resolvedPending = Math.Clamp(resolvedBacklog - resolvedCount, 0, 1_000_000_000),
+                resolvedPending = pending,
                 snapshotHash = hash,
             });
         }
