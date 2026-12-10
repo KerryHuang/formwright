@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import DateSelect from 'src/components/framework/DateSelect.vue';
 import type { McpOAuthInspect } from 'src/domain/mcp/mcp-types';
 import { formatTime } from 'src/domain/ops/ops-format';
 import { joinList } from 'src/i18n/translate';
-import { AI_CONNECT_GUIDE_URL, leavePage, takeAiConnectFragment } from 'src/presentation/mcp/ai-connect-ticket';
+import { AI_CONNECT_GUIDE_URL, holdAiConnectTicket, leavePage, takeAiConnectFragment } from 'src/presentation/mcp/ai-connect-ticket';
 import { scopeText } from 'src/presentation/mcp/token-text';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -42,6 +42,7 @@ const reasonText = computed(() => {
 onMounted(async () => {
   const fragment = takeAiConnectFragment(route.hash);
   ticket = fragment.ticket;
+  holdAiConnectTicket(ticket);
   // 授權端點在 redirect 可信之前的錯誤：不知道要導回哪裡，只顯示原因
   if (fragment.error || !ticket) {
     reason.value = fragment.error;
@@ -68,6 +69,8 @@ onMounted(async () => {
   }
 });
 
+onBeforeUnmount(() => holdAiConnectTicket(null));
+
 function toggleScope(scope: string, on: boolean) {
   scopes.value = on ? [...scopes.value, scope] : scopes.value.filter((s) => s !== scope);
 }
@@ -83,6 +86,7 @@ async function approve() {
   try {
     const r = await dynamicApi.approveMcpOAuth({ ticket, scopes: [...scopes.value], expiresOn: date, revokeExisting: revokeExisting.value, ...proof });
     password.value = '';
+    holdAiConnectTicket(null);
     leavePage(r.redirectUrl);
   } catch (e) {
     const err = e as unknown as ApiError;
@@ -114,7 +118,9 @@ async function deny() {
   busy.value = true;
   error.value = '';
   try {
-    leavePage((await dynamicApi.denyMcpOAuth(ticket)).redirectUrl);
+    const r = await dynamicApi.denyMcpOAuth(ticket);
+    holdAiConnectTicket(null);
+    leavePage(r.redirectUrl);
   } catch (e) {
     error.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('aiConnect.failed');
     busy.value = false;

@@ -3,11 +3,15 @@ import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import type { McpOAuthInspect } from 'src/domain/mcp/mcp-types';
-import { leavePage } from 'src/presentation/mcp/ai-connect-ticket';
+import { leavePage, loginRedirectOf, resumeAfterAccountStep } from 'src/presentation/mcp/ai-connect-ticket';
+import { handlePasswordChangeRequired, handleTwoFactorEnrollmentRequired, handleUnauthorized } from 'src/router/auth-guard';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
+import { QueryClient } from '@tanstack/vue-query';
 import AiConnectPage from './AiConnectPage.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({
@@ -183,5 +187,92 @@ describe('AiConnectPage', () => {
     sessionStorage.setItem('fw.aiConnect.hash', '#t=STASHED');
     await mountPage('/account/ai-connect');
     expect(api.inspectMcpOAuth).toHaveBeenCalledWith('STASHED');
+  });
+});
+
+// #284：同意頁讀完暫存就刪，之後被 403／401 導走時 route.hash 是空的，要靠頁面還握著的憑證重新暫存
+describe('AiConnectPage 離開去完成帳號要求再回來（#284）', () => {
+  const STASH = 'fw.aiConnect.hash';
+  const PATH = '/account/ai-connect';
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    setActivePinia(createPinia());
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    api.inspectMcpOAuth.mockResolvedValue(INFO());
+    api.approveMcpOAuth.mockResolvedValue({ redirectUrl: 'https://claude.ai/api/cb?code=c&state=s' });
+  });
+  afterEach(() => { mounted?.unmount(); mounted = undefined; document.body.innerHTML = ''; });
+
+  /** 真正的路由切換：同意頁掛在 router-view 上，被導走時會卸載、回來時重新掛載。 */
+  async function mountApp(): Promise<Router> {
+    const page = { template: '<i/>' };
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: PATH, component: { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(AiConnectPage))) } },
+        { path: '/:p(.*)*', component: page },
+      ],
+    });
+    const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+    mounted = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar }], i18n, router] } });
+    return router;
+  }
+  /** 未登入開同意連結：憑證暫存、redirect 只帶路徑；登入後回同意頁（hash 為空）。 */
+  async function openThroughLogin(router: Router) {
+    await router.push(loginRedirectOf(router.resolve(`${PATH}#t=TICKET1`)));
+    await flushPromises();
+    expect(api.inspectMcpOAuth).toHaveBeenLastCalledWith('TICKET1');
+    expect(router.currentRoute.value.hash).toBe('');
+    expect(sessionStorage.getItem(STASH)).toBeNull();
+  }
+
+  it.each([
+    ['twoFactorEnrollmentRequired', handleTwoFactorEnrollmentRequired, '/account/two-factor-setup'],
+    ['passwordChangeRequired', handlePasswordChangeRequired, '/change-password'],
+    ['401', (r: Router) => handleUnauthorized(r, new QueryClient()), '/login'],
+  ])('按允許收到 %s，完成後回同意頁仍是同一張憑證', async (_name, handler, stepPath) => {
+    const router = await mountApp();
+    await openThroughLogin(router);
+    useIdentityStore().setSession('sales01', false);
+    // 同 http.ts 攔截器：先呼叫 handler，再把錯誤丟給呼叫端
+    api.approveMcpOAuth.mockImplementationOnce(async () => { handler(router); throw { status: 403 }; });
+    await click('ai-connect-approve');
+    expect(router.currentRoute.value.path).toBe(stepPath);
+    expect(router.currentRoute.value.fullPath).not.toContain('TICKET1');
+    api.inspectMcpOAuth.mockClear();
+
+    await router.replace(resumeAfterAccountStep(router.currentRoute.value.query.redirect));
+    await flushPromises();
+    expect(api.inspectMcpOAuth).toHaveBeenCalledWith('TICKET1');
+    expect(sessionStorage.getItem(STASH)).toBeNull();
+  });
+
+  it('沒有使用中的憑證時 403 handler 不寫入暫存', async () => {
+    const router = await mountApp();
+    await router.push(PATH);
+    await flushPromises();
+    handleTwoFactorEnrollmentRequired(router);
+    await flushPromises();
+    expect(sessionStorage.getItem(STASH)).toBeNull();
+  });
+
+  it('憑證已用掉（允許成功）之後的 403 不再把它寫回暫存', async () => {
+    const router = await mountApp();
+    await openThroughLogin(router);
+    await click('ai-connect-approve');
+    expect(leave).toHaveBeenCalled();
+    handleTwoFactorEnrollmentRequired(router);
+    await flushPromises();
+    expect(sessionStorage.getItem(STASH)).toBeNull();
+  });
+
+  it('離開同意頁後不再握著憑證：之後導去同意頁（無 hash）的暫存不會被舊憑證填入', async () => {
+    const router = await mountApp();
+    await openThroughLogin(router);
+    await router.push('/account/ai-tokens');
+    await flushPromises();
+    expect(loginRedirectOf(router.resolve(PATH))).toBe(PATH);
+    expect(sessionStorage.getItem(STASH)).toBeNull();
   });
 });
