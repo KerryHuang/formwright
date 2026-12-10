@@ -247,6 +247,27 @@ public sealed class SuggestCoreTests : IDisposable
         (await Body(hidden)).Should().Contain("AvailabilityRestricted");
     }
 
+    /// <summary>#251：第一個維度看得到、第二個看不到時整個 403（D-58），不回 dims，也不透露那筆的名稱或 Id。</summary>
+    [Fact]
+    public async Task T251_SecondDimUnreadable_403_NoDimsNameOrId()
+    {
+        var (thing, place) = await SetupAsync();
+        await StockAsync(thing, place, null, 5);
+        await GrantSalesAsync(Stock);
+        await GrantSalesAsync(Hold);
+        await GrantSalesAsync(Thing);
+        var sales = _app.AsUser("sales01");
+
+        var first = await sales.GetAsync($"{Base}/allocations/{Hold}/available?dims={thing},");
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await Body(first));
+
+        var both = await sales.GetAsync($"{Base}/allocations/{Hold}/available?dims={thing},{place}");
+        var body = await Body(both);
+        both.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+        body.Should().NotContain("dims").And.NotContain("地點甲");
+        body.Should().NotMatchRegex($@"""id""\s*:\s*{place}\b");
+    }
+
     /// <summary>審查 R8：排除條件的成立前提 ref 不是參照欄位（批的代號是文字），安裝時 400，訊息指出成立前提；不靜默略過。</summary>
     [Fact]
     public async Task R8_OnlyIf_RefNotReference_Rejected()
