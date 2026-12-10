@@ -51,6 +51,18 @@ public sealed class AppDeleteMaskApiTests : IDisposable
 
     private static bool Masked(JsonElement b) => b.TryGetProperty("hidden", out _);
 
+    /// <summary>
+    /// 讀預檢或 409 的回應，並固定「內部欄位不公開」的契約（#285 審查建議）：擋下項目（含帶報表名稱的可見列）都沒有 sourceReportId，
+    /// 那是遮罩逐筆比對用的內部資料（<c>DeleteBlocker.SourceReportId</c>），不進回應。本類別的案例都經這裡讀回應。
+    /// </summary>
+    private static async Task<JsonElement> BodyOf(HttpResponseMessage res)
+    {
+        var body = await JsonOf(res);
+        foreach (var b in Blockers(body))
+            b.EnumerateObject().Select(p => p.Name).Should().NotContain(n => string.Equals(n, "sourceReportId", StringComparison.OrdinalIgnoreCase), b.GetRawText());
+        return body;
+    }
+
     private static void ShouldBeMasked(JsonElement b, int count)
     {
         foreach (var prop in new[] { "id", "moduleKey", "moduleName", "reportName" })
@@ -183,11 +195,11 @@ public sealed class AppDeleteMaskApiTests : IDisposable
 
         var check = await _admin.GetAsync($"{Apps}/crm/delete-check");
         check.StatusCode.Should().Be(HttpStatusCode.OK, await check.Content.ReadAsStringAsync());
-        ShouldMaskOthers(await JsonOf(check), s);
+        ShouldMaskOthers(await BodyOf(check), s);
 
         var delete = await _admin.DeleteAsync($"{Apps}/crm?purged=0");
         delete.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        ShouldMaskOthers(await JsonOf(delete), s);
+        ShouldMaskOthers(await BodyOf(delete), s);
 
         Query(_app, db => db.Set<App>().Any(a => a.Key == "crm")).Should().BeTrue();
     }
@@ -220,7 +232,7 @@ public sealed class AppDeleteMaskApiTests : IDisposable
 
         foreach (var res in new[] { await _admin.GetAsync($"{Apps}/crm/delete-check"), await _admin.DeleteAsync($"{Apps}/crm?purged=0") })
         {
-            var body = await JsonOf(res);
+            var body = await BodyOf(res);
             var raw = body.GetRawText();
             body.GetProperty("canDelete").GetBoolean().Should().BeFalse(raw);
             var personal = Blockers(body).Where(b => b.GetProperty("kind").GetString() == "personalDashboard").ToList();
@@ -250,13 +262,51 @@ public sealed class AppDeleteMaskApiTests : IDisposable
 
         foreach (var res in new[] { await _admin.GetAsync($"{Apps}/crm/delete-check"), await _admin.DeleteAsync($"{Apps}/crm?purged=0") })
         {
-            var body = await JsonOf(res);
+            var body = await BodyOf(res);
             var raw = body.GetRawText();
             body.GetProperty("canDelete").GetBoolean().Should().BeFalse(raw);
             raw.Should().NotContain("乙的唯一儀表板");
             var dashboards = Blockers(body).Where(b => b.GetProperty("kind").GetString() == "dashboard").ToList();
             dashboards.Should().ContainSingle(raw);
             ShouldBeMasked(dashboards[0], 1);
+        }
+    }
+
+    /// <summary>
+    /// 審查建議：積木包的兩張報表同名時，盤點不能在遮罩前把兩筆「報表還在個人版上」併成一筆（去重鍵含確切報表 id）。
+    /// 甲的個人版放 R1、乙的放同名的 R2：甲看到 R1 那筆，R2 那筆照樣遮成「看不到的引用來源 1 個」。
+    /// </summary>
+    [Fact]
+    public async Task SameNameReports_NotMergedBeforeMasking()
+    {
+        var crm = await OpenClosedCrm();
+        var r2 = AddOwnReport(crm, crm.OwnReportName);
+        long d = 0;
+        AuthDb(db =>
+        {
+            var group = GroupOfBoth(db);
+            var assigned = new Dashboard
+            {
+                OwnerUserId = null, NameI18n = TestI18n.ZhOnly("甲乙共用看板"), LayoutJson = Layout(UnrelatedReportId),
+                Assignments = [new DashboardAssignment { GroupId = group.Id }],
+            };
+            db.Add(assigned);
+            db.SaveForTests();
+            db.Set<DashboardPersonalVersion>().AddRange(
+                new DashboardPersonalVersion { DashboardId = assigned.Id, UserId = "admin", LayoutJson = Layout(crm.OwnReport), BaseVersion = 1 },
+                new DashboardPersonalVersion { DashboardId = assigned.Id, UserId = "sales01", LayoutJson = Layout(r2), BaseVersion = 1 });
+            d = assigned.Id;
+        });
+
+        foreach (var res in new[] { await _admin.GetAsync($"{Apps}/crm/delete-check"), await _admin.DeleteAsync($"{Apps}/crm?purged=0") })
+        {
+            var body = await BodyOf(res);
+            var raw = body.GetRawText();
+            var personal = Blockers(body).Where(b => b.GetProperty("kind").GetString() == "personalDashboard").ToList();
+            var shown = personal.Where(b => !Masked(b)).ToList();
+            shown.Should().ContainSingle(raw);
+            (shown[0].GetProperty("id").GetInt64(), shown[0].GetProperty("reportName").GetString()).Should().Be((d, crm.OwnReportName));
+            ShouldBeMasked(personal.Single(Masked), 1);
         }
     }
 }
