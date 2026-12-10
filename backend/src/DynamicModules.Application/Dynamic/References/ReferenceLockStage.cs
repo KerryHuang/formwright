@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// </summary>
 public sealed class ReferenceLockStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard,
-    LookupReader reader)
+    LookupReader reader, ISystemIdentity system)
     : IWriteStage
 {
     private IReadOnlyList<Module>? _all;
@@ -156,9 +156,13 @@ public sealed class ReferenceLockStage(
     private async Task<string> TitleAsync(long recordId, CancellationToken ct) =>
         await reader.VisibleTitleAsync(recordId, ct) is { Length: > 0 } title ? title : recordId.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>讀者對引用模組沒有讀取權時不透露模組名稱。</summary>
+    /// <summary>
+    /// 讀者對引用模組沒有讀取權時不透露模組名稱。系統身分下的寫入（外部資料來源等）也照原操作者判斷（#280）：
+    /// 訊息會存成略過原因或回給操作者；身分不是使用者時查不到權限，一律不透露。只影響訊息，不影響鎖定判斷。
+    /// </summary>
     private async Task<object> ModuleLabelAsync(Module referencing, CancellationToken ct)
     {
+        using var asOperator = system.Suspend();
         var module = (await modules.GetByIdAsync(referencing.Id, includeChildren: true, ct))!;
         var parentKey = ModuleRelations.DetailFieldOf(module)?.Config.RefTarget?.Key;
         var access = parentKey is not null && await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is { } parent

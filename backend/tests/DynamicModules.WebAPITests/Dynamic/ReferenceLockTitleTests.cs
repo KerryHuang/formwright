@@ -2,10 +2,16 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Dynamic.DataFeedService;
+using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using L = DynamicModules.WebAPITests.Dynamic.AppTestPackagesLookup;
 
@@ -201,6 +207,39 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
         message.Should().Contain("已經被「thing」使用，不能改「places」");
         if (showsTitle) message.Should().Contain($"「{SecretThing}」");
         else message.Should().NotContain(SecretThing).And.Contain($"「{a}」");
+    }
+
+    /// <summary>
+    /// 外部資料來源（整個寫入在系統身分內，鎖定守衛執行時系統身分仍有效）改到被引用而鎖住的欄位：整筆擋下；
+    /// 標題與使用它的模組名稱照原操作者判斷。外部資料的身分不是使用者，查不到權限就都不揭露。
+    /// </summary>
+    [Theory]
+    [InlineData("admin", true, true)]
+    [InlineData("sales01", true, false)]
+    [InlineData("feed:test.x", false, false)]
+    public async Task LockedField_StageUnderSystemIdentity_ModuleByOperator(string acting, bool titleVisible, bool moduleVisible)
+    {
+        await L.ImportBothAsync(Admin);
+        var a = await CreateAsync(L.Measure, new() { ["code"] = "S", ["name"] = SecretThing, ["places"] = 0 });
+        await CreateAsync(L.Thing, new() { ["name"] = "X", ["baseMeasure"] = a });
+        Grant(L.Measure);
+        var places = await KeyAsync(L.Measure, "places");
+        var rv = (await RecordAsync(a)).GetProperty("rowVersion").GetString()!;
+
+        ServiceResult result;
+        using (var scope = App.Services.CreateScope())
+        using (ActingScope.Begin(acting))
+            result = await scope.ServiceProvider.GetRequiredService<IMediator>().Send(new ApplyFeedRowRequest(
+                new UpdateRecordRequest(a, new() { [places] = JsonSerializer.SerializeToElement(2) }, rv), null));
+
+        result.IsSuccess.Should().BeFalse();
+        var message = result.Message!;
+        message.Should().Contain("不能改「places」");
+        message.Should().Contain(titleVisible ? SecretThing : $"「{a}」");
+        if (!titleVisible) message.Should().NotContain(SecretThing);
+        if (moduleVisible) message.Should().Contain("「thing」");
+        else message.Should().NotContain("「thing」").And.Contain("「其他記錄」");
+        (await RecordAsync(a)).GetProperty("values").GetProperty(places).GetInt32().Should().Be(0);
     }
 
     /// <summary>
