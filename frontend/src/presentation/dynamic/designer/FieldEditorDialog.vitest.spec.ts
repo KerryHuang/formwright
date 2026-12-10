@@ -363,6 +363,7 @@ describe('FieldEditorDialog', () => {
           { ...field('currency'), id: 7, label: { 'zh-TW': '單價' } },
           { ...field('text'), id: 8, label: { 'zh-TW': '備註' } },
           { ...field('date'), id: 9, label: { 'zh-TW': '日期欄' } },
+          { ...field('datetime'), id: 10, label: { 'zh-TW': '開始時間' } },
         ],
       }],
     } as ModuleDetail;
@@ -446,15 +447,15 @@ describe('FieldEditorDialog', () => {
       vm.showPopup();
       await new Promise((r) => setTimeout(r, 20));
       await flushPromises();
-      expect(sel.props('options')).toHaveLength(2);
+      expect(sel.props('options')).toHaveLength(3);
       w.unmount();
     });
 
-    it('lists only referable fields, not text', async () => {
+    it('lists only referable fields (datetime for the calendar functions), not text', async () => {
       const w = mountDialog({ field: field('formula') });
       await flushPromises();
       const opts = (insertSelect(w).props('options') as { value: number }[]).map((o) => o.value);
-      expect(opts).toEqual([7, 9]);
+      expect(opts).toEqual([7, 9, 10]);
       w.unmount();
     });
 

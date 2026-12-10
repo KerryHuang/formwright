@@ -177,12 +177,13 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : u
 
 const resultTypeOptions = computed(() => FORMULA_RESULT_TYPES.map((v) => ({ value: v, label: t(`designer.formula.resultTypes.${v}`) })));
 
-// Fields a formula may reference: numbers, dates and formulas of those result types (datetime and text cannot).
+// Fields a formula may reference: numbers, dates, datetimes (only as calendar-function and MINUTESBETWEEN arguments, HRM §6.3)
+// and formulas of those result types; text cannot.
 const moduleDetail = useModuleDetail(toRef(props, 'moduleKey'));
 const referable = computed(() => (moduleDetail.data.value?.blocks ?? [])
   .flatMap((b) => b.fields)
   .filter((f) => f.status === 'Active' && f.id !== props.field?.id
-    && (['integer', 'decimal', 'currency', 'percent', 'date', 'formula', 'rollup'] as FieldType[]).includes(f.type))
+    && (['integer', 'decimal', 'currency', 'percent', 'date', 'datetime', 'formula', 'rollup'] as FieldType[]).includes(f.type))
   .map((f) => ({ value: f.id, label: resolveI18n(f.label, locale.value) })));
 
 const isDetailModule = computed(() => !!moduleDetail.data.value?.detailOf);
