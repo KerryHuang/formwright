@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.OpsService.Center;
@@ -8,6 +9,7 @@ using DynamicModules.Application.Dynamic.OpsService.Scheduling;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Ops;
+using DynamicModules.Domain.Repositories.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -411,6 +413,136 @@ public class OpsCenterPushTests : IDisposable
         done["resolved"]!.AsArray().Select(r => r!["fingerprint"]!.GetValue<string>()).Should().BeEquivalentTo(resolvedFps);
         done["resolvedPending"]!.GetValue<int>().Should().Be(0);
         done["absenceProof"]!["status"]!.GetValue<string>().Should().Be("complete");
+    }
+
+    /// <summary>
+    /// O3D-AC7（流程層；o3d r2 建議 3）：一輪推送對事件表只查一次（<c>ListForPushAsync</c>），明細、計數與缺席證明都從這份結果切出，
+    /// 不另查補證明。讀完之後才發生的結案（A）與重開（R）不影響本輪快照、下一輪才反映；每一輪 A、R 都在
+    /// open、resolved、省略未結、待送結案四個集合之一（或已在先前輪次正式結案送出），中間沒有裂縫。
+    /// </summary>
+    [Fact]
+    public async Task OneRead_ChangesAfterRead_NextRound_NoGap_AC7()
+    {
+        var client = new FakeOpsCenterClient();
+        using var app = new TestApp().WithOpsCenter(client, new FakeOpsEnvironment("1.2.0", "Cloud"));
+        var probe = new ReadProbe.State();
+        var calls = probe.Calls;
+        var configure = app.ExtraServices;
+        app.ExtraServices = s =>
+        {
+            configure?.Invoke(s);
+            var original = s.Single(d => d.ServiceType == typeof(IOpsIncidentRepository));
+            s.Remove(original);
+            s.AddScoped(sp => ReadProbe.Wrap((IOpsIncidentRepository)ActivatorUtilities.CreateInstance(sp, original.ImplementationType!), probe));
+        };
+        app.CreateClient();
+        SetTime(app, T0);
+        DateTime Now() => app.Time.GetUtcNow().UtcDateTime;
+        async Task Round()
+        {
+            calls.Clear();
+            await using var scope = app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<OpsCenterPush>().RunRoundAsync(() => null, CancellationToken.None);
+        }
+        async Task Resolve(string fingerprint) =>
+            (await app.AsUser().PostAsJsonAsync($"{Base}/incidents/{(await Incident(app, fingerprint)).Id}/resolve", new { expectedStatus = "open" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+        static HashSet<string> Fps(JsonNode? list, string? field = "fingerprint") =>
+            list!.AsArray().Select(n => field is null ? n!.GetValue<string>() : n![field]!.GetValue<string>()).ToHashSet();
+        static bool Covered(JsonNode body, string fp) =>
+            Fps(body["open"]).Contains(fp) || Fps(body["resolved"]).Contains(fp)
+            || Fps(body["absenceProof"]!["omittedOpenFingerprints"], null).Contains(fp)
+            || Fps(body["absenceProof"]!["pendingResolvedFingerprints"], null).Contains(fp);
+
+        const string A = "00000000000a7a01", R = "00000000000a7b01";
+        await Record(app, Defect(A, Now()));
+        await Record(app, Defect(R, Now()));
+        await FlushIncidents(app);
+        await Round(); // 第一次推送沒有水位，之前結案的不送；先建立水位
+        await Resolve(R);
+        app.Time.Advance(TimeSpan.FromSeconds(61));
+        await Round();
+        var first = JsonNode.Parse(client.Pushed[^1])!;
+        Fps(first["open"]).Should().Equal(A);
+        Fps(first["resolved"]).Should().Equal([R], "R 已過緩衝，正式結案送出");
+        calls.Should().Equal("ListForPushAsync");
+
+        // 第二輪：讀完事件之後，A 結案、R 回歸重開
+        probe.AfterRead = async () =>
+        {
+            await Resolve(A);
+            await Record(app, Defect(R, Now()));
+            await FlushIncidents(app);
+        };
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        await Round();
+        calls.Should().Equal(["ListForPushAsync"], "整輪只查一次事件，證明不另查");
+        var second = JsonNode.Parse(client.Pushed[^1])!;
+        OpsCenterSchemas.PushError(client.Pushed[^1]).Should().BeNull();
+        second["absenceProof"]!["status"]!.GetValue<string>().Should().Be("complete");
+        Fps(second["open"]).Should().Equal([A], "快照照讀到的那一刻：A 仍未結、R 已結案（上一輪送過）");
+        (await Incident(app, A)).Status.Should().Be(IncidentStatus.Resolved);
+        (await Incident(app, R)).Status.Should().NotBe(IncidentStatus.Resolved);
+
+        // 第三輪：A 在緩衝內 → 待送；R 重開 → open
+        app.Time.Advance(TimeSpan.FromSeconds(10));
+        await Round();
+        var third = JsonNode.Parse(client.Pushed[^1])!;
+        Fps(third["open"]).Should().Equal(R);
+        Fps(third["absenceProof"]!["pendingResolvedFingerprints"], null).Should().Equal(A);
+        foreach (var body in new[] { second, third }) Covered(body, A).Should().BeTrue();
+        Covered(third, R).Should().BeTrue();
+
+        // 第四輪：過了緩衝，A 正式結案送出
+        app.Time.Advance(TimeSpan.FromSeconds(61));
+        await Round();
+        var fourth = JsonNode.Parse(client.Pushed[^1])!;
+        Fps(fourth["resolved"]).Should().Equal(A);
+        Fps(fourth["open"]).Should().Equal(R);
+        calls.Should().Equal("ListForPushAsync");
+    }
+
+    /// <summary>事件 repository 的代理：記下呼叫的方法；<c>ListForPushAsync</c> 讀完之後跑一次掛勾（模擬讀取後才提交的結案或重開）。</summary>
+    public class ReadProbe : DispatchProxy
+    {
+        /// <summary>所有範圍共用：呼叫紀錄（掛勾執行期間的呼叫不算，那是模擬的另一個交易）、下一次讀完要跑的掛勾（跑一次就清掉）。</summary>
+        internal sealed class State
+        {
+            public List<string> Calls { get; } = [];
+            public Func<Task>? AfterRead { get; set; }
+            public bool InHook { get; set; }
+        }
+
+        private IOpsIncidentRepository _target = null!;
+        private State _state = null!;
+
+        internal static IOpsIncidentRepository Wrap(IOpsIncidentRepository target, State state)
+        {
+            var proxy = Create<IOpsIncidentRepository, ReadProbe>();
+            var probe = (ReadProbe)(object)proxy;
+            (probe._target, probe._state) = (target, state);
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (!_state.InHook) lock (_state.Calls) _state.Calls.Add(method!.Name);
+            var result = method!.Invoke(_target, args);
+            return !_state.InHook && method.Name == nameof(IOpsIncidentRepository.ListForPushAsync) ? After((Task<List<OpsIncident>>)result!) : result;
+        }
+
+        private async Task<List<OpsIncident>> After(Task<List<OpsIncident>> read)
+        {
+            var rows = await read;
+            if (_state.AfterRead is { } hook)
+            {
+                _state.AfterRead = null;
+                _state.InHook = true;
+                try { await hook(); }
+                finally { _state.InHook = false; }
+            }
+            return rows;
+        }
     }
 
     /// <summary>O3-AC35（雲端）：最近推送成功 5 分鐘前 → 產品缺陷「已回報廠商」；15 分鐘前 → 回到原文字。</summary>
