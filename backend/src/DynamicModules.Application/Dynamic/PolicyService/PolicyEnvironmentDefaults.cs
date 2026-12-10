@@ -22,7 +22,7 @@ public sealed class PolicyEnvironmentDefaults(IReadOnlyDictionary<string, string
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (def, raw) in configured)
         {
-            if (def.Normalize(raw) is { } ok) { values[def.Code] = ok; continue; }
+            if (def.NormalizeStored(raw) is { } ok) { values[def.Code] = ok; continue; }
             if (def.Clamp(raw) is { } clamped)
             {
                 values[def.Code] = clamped;
@@ -42,7 +42,8 @@ public sealed class PolicyEnvironmentDefaults(IReadOnlyDictionary<string, string
     public string FactoryOf(PolicyDefinition def) => _resolved.GetOrAdd(def.Code, _ =>
     {
         if (!values.TryGetValue(def.Code, out var raw)) return def.Factory;
-        var normal = def.Normalize(raw);
+        // 部署設定寫的多選代碼只缺地板項目時補上地板（T-09，同資料庫存值的讀法）
+        var normal = def.NormalizeStored(raw);
         if (normal is null)
             logger?.LogWarning("政策 {Code} 的部署出廠值「{Value}」無法使用，改用程式出廠值", def.Code, raw);
         return normal ?? def.Factory;

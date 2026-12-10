@@ -108,7 +108,8 @@ public sealed class PolicyReader(
                 if (stored.Length == 0) return null;
             }
         }
-        var normal = options.Normalize(def, stored);
+        // 多選代碼只缺地板項目（之後才加進地板的）：補上地板、不算壞值（mcp3 設計 T-09）；寫入時照舊要求含地板
+        var normal = options.NormalizeStored(def, stored);
         if (normal is null)
             logger.LogWarning("政策 {Code} 的{Layer}值「{Value}」無法使用，改用上一層", def.Code, layer, stored);
         return normal;

@@ -132,6 +132,18 @@ public sealed partial record PolicyDefinition(
         }
     }
 
+    /// <summary>
+    /// 讀取已存的值（資料庫或部署設定）用的正規化（mcp3 設計 §7.7、T-09）：和 <see cref="Normalize"/> 相同，只多一件事——
+    /// CodeSet 的存值<b>只缺地板項目、其他都合法</b>時，補上地板當成合法。地板是之後才加的項目（例如新的工具進了地板），
+    /// 之前存的值少了它們不是壞值；補上只會更嚴。缺地板之外還有別的問題照舊不合法。寫入（政策 API）仍用 <see cref="Normalize"/>，要求含地板。
+    /// </summary>
+    public string? NormalizeStored(string? raw, IReadOnlyList<string>? options = null)
+    {
+        var normal = Normalize(raw, options);
+        if (normal is not null || raw is null || Kind != PolicyKind.CodeSet || Required is not { Count: > 0 } floor) return normal;
+        return Normalize(raw + "," + string.Join(",", floor), options);
+    }
+
     /// <summary>CodeList 的項目（不分大小寫、可帶前導點）是否在寫死黑名單內。</summary>
     public bool IsForbidden(string item) =>
         Forbidden is not null && Forbidden.Contains(CodeItem(item), StringComparer.Ordinal);

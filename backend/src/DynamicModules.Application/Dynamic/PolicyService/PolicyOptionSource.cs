@@ -13,4 +13,7 @@ public sealed class PolicyOptionSource(IInstalledLocales locales)
 
     /// <summary><see cref="PolicyDefinition.Normalize"/> 並套用執行期選項。</summary>
     public string? Normalize(PolicyDefinition def, string? raw) => def.Normalize(raw, Of(def));
+
+    /// <summary>讀取已存值用：<see cref="PolicyDefinition.NormalizeStored"/> 並套用執行期選項（地板缺項補上，T-09）。</summary>
+    public string? NormalizeStored(PolicyDefinition def, string? raw) => def.NormalizeStored(raw, Of(def));
 }

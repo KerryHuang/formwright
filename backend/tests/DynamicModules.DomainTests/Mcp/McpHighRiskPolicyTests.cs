@@ -56,6 +56,30 @@ public class McpHighRiskPolicyTests
         def.Normalize("a", def.Options).Should().Be("a");
     }
 
+    /// <summary>
+    /// mcp3 設計 T-09：讀取已存的值時，只缺地板項目（之後才加進地板）補上地板、當成合法；缺地板之外還有別的問題照舊不合法；
+    /// 寫入用的 <see cref="PolicyDefinition.Normalize"/> 不變，仍要求含地板。
+    /// </summary>
+    [Fact]
+    public void NormalizeStored_OnlyFloorMissing_FloorAdded_OtherProblemsStillInvalid()
+    {
+        var def = new PolicyDefinition("test.codeSet", "test", PolicyKind.CodeSet, PolicyScope.System, "a,b",
+            Options: ["a", "b", "c", "d"], Required: ["c", "d"]);
+        def.NormalizeStored("b", def.Options).Should().Be("b,c,d");
+        def.NormalizeStored("", def.Options).Should().Be("c,d");
+        def.NormalizeStored("d,a", def.Options).Should().Be("a,c,d");
+        def.NormalizeStored("a,c,d", def.Options).Should().Be("a,c,d");
+        // 有不認得的項目：不因補地板就放行
+        def.NormalizeStored("a,zzz", def.Options).Should().BeNull();
+        def.NormalizeStored(null, def.Options).Should().BeNull();
+        // 寫入照舊要求含地板
+        def.Normalize("b", def.Options).Should().BeNull();
+        // 沒有地板的多選代碼與其他型別：和 Normalize 相同
+        var plain = new PolicyDefinition("test.plain", "test", PolicyKind.CodeSet, PolicyScope.System, "", Options: ["a"]);
+        plain.NormalizeStored("zzz", plain.Options).Should().BeNull();
+        PolicyCatalog.McpConfirmTtlSeconds.NormalizeStored("abc").Should().BeNull();
+    }
+
     [Fact]
     public void WithoutElicitation_FactoryCode_TwoOptions()
     {
