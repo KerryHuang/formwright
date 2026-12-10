@@ -33,6 +33,10 @@ public partial class ReportRunner
         {
             // 累計占比的分母是全部分組（不是前 N 名的），所以要在截斷前算
             var all = groups.Sum(g => g.Values.GetValueOrDefault(first.Id) ?? 0);
+            // 報表自己設了前 N 名而卡片沒設：結果已被截掉，分母要改用不截斷的全部分組合計（手冊：分母不受前 N 名影響）
+            if (o.Cumulative && o.TopN is null && d.TopN is not null && AdditiveKinds.Contains(first.Kind)
+                && await RunAsync(d with { TopN = null }, options, ct) is { State: "ok", Groups: { } fullGroups })
+                all = fullGroups.Sum(g => g.Values.GetValueOrDefault(first.Id) ?? 0);
             if (o.TopN is { } top)
             {
                 var (by, desc) = CardRankBy(d, options, first);

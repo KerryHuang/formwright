@@ -441,4 +441,22 @@ public class ReportStructureTests : ReportTestBase
         result.Groups!.Should().HaveCount(4, "第 3 名並列的兩組一起列出");
         result.Total!["s"].Should().Be(160m, "總計是全部分組");
     }
+    /// <summary>報表自己設了前 N 名、卡片開累計占比又沒設卡片 N：分母仍是全部分組合計，最後一格不會到 100%。</summary>
+    [Fact]
+    public async Task Card_Cumulative_WithReportTopN_DenominatorIsAllGroups()
+    {
+        await Prepare();
+        await SeedSales();   // 甲 150、乙 50、丙 30、丁 20、戊 10，合計 260
+        var d = Def(groups: [G(MainF(Note))], measures: [M("s", "sum", MainF(Amount))]) with { TopN = Top(2) };
+        var reportId = ((ReportDetail)(await Create(d)).Data!).Id;
+        var layout = new DashboardLayout([new("c1", reportId, null, "bar", 0, 0, 6, 4, CardOptions.None with { Cumulative = true })]);
+        var dashboard = new Dashboard { NameI18n = TestI18n.ZhOnly("板"), LayoutJson = DashboardLayout.Serialize(layout), OwnerUserId = "admin" };
+        Db.Context.Add(dashboard);
+        await Db.Context.SaveChangesAsync();
+
+        var result = (ReportResult)(await Send(new RunCardRequest(dashboard.Id, "c1", null, "zh-TW"))).Data!;
+
+        result.Groups!.Should().HaveCount(2);
+        result.Cumulative!.Last()!.Value.Should().BeApproximately(200m / 260m * 100m, 0.01m);
+    }
 }
