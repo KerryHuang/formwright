@@ -11,13 +11,14 @@ namespace DynamicModules.WebAPITests.Dynamic.Mcp;
 /// <summary><c>me/mcp</c> 的連接器可用狀態（AC-32）與管理員清單的種類篩選（mcp4 設計 §10.2）。</summary>
 public class McpOAuthStatusApiTests
 {
-    private static async Task<(bool Available, string? Reason, string Raw)> OAuthOf(HttpClient c)
+    private static async Task<(bool Available, string? Reason)> OAuthOf(HttpClient c)
     {
         var res = await c.GetAsync($"{Base}/me/mcp");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var o = (await JsonOf(res)).GetProperty("oauth");
-        return (o.GetProperty("available").GetBoolean(), o.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null,
-            o.GetRawText());
+        // 白名單：只回能不能用與原因代碼，多任何一個鍵（政策內容、允許清單）都算外流
+        o.EnumerateObject().Select(p => p.Name).Should().BeSubsetOf(["available", "reason"]);
+        return (o.GetProperty("available").GetBoolean(), o.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null);
     }
 
     [Theory]
@@ -38,9 +39,7 @@ public class McpOAuthStatusApiTests
         using var h = new OAuthHarness();
         var c = h.User();
         var ok = await OAuthOf(c);
-        (ok.Available, ok.Reason).Should().Be((true, null));
-        // 只回能不能用與原因代碼：政策內容、允許清單不外流
-        ok.Raw.Should().NotContain("claude.ai").And.NotContain("Hosts").And.NotContain("loopback");
+        ok.Should().Be((true, (string?)null));
 
         async Task Expect(PolicyDefinition def, string value, string reason)
         {
