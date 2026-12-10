@@ -15,6 +15,13 @@ public class UnitOfWork(DynamicDbContext db, IWriteJournal journal) : IUnitOfWor
     /// </summary>
     public void Discard() => db.ChangeTracker.Clear();
 
+    public bool DiscardIfSaved()
+    {
+        if (db.ChangeTracker.HasChanges()) return false;
+        db.ChangeTracker.Clear();
+        return true;
+    }
+
     public async Task CommitAsync(CancellationToken ct)
     {
         // 偵測變更只在這裡做一次（pf1 §8）：追蹤的實體多時（開啟應用程式累積上千個欄位，JSON 欄位以序列化比較）每次全掃很貴，

@@ -89,13 +89,16 @@ public sealed class DemoStructure(
         {
             var groupMap = map.ToDictionary(m => m.Code, m => new GroupMapEntry("map", groupIds[m.Group]));
             var body = new OpenAppBody(null, null, groupMap, null, masterMap);
+            // 前一個應用程式已整個存好，它追蹤的實體用不到了：放掉，免得每次存檔的變更偵測越掃越多（pf1 §8，同 #200 的 BeginStep）。
+            // 這段只用 Id，不改先前拿到的實體；有未存的修改就不放
+            uow.DiscardIfSaved();
             // 客戶開發、銷售、採購開推導出的舊版，示範升級預覽（套件更新設計 §11.1）；其他照目錄版開啟，自己已是最新
             var app = appId switch
             {
-                DemoCatalog.CrmAppId => await appOpener.OpenTextAsync(DemoOldCrm.Derive(catalog.OriginalOf(appId)!), body, ct),
-                DemoCatalog.SalesAppId => await appOpener.OpenTextAsync(DemoOldCrm.DeriveSales(catalog.OriginalOf(appId)!), body, ct),
-                DemoCatalog.PurchaseAppId => await appOpener.OpenTextAsync(DemoOldCrm.DerivePurchase(catalog.OriginalOf(appId)!), body, ct),
-                _ => await appOpener.OpenAsync(appId, body, ct)
+                DemoCatalog.CrmAppId => await appOpener.OpenTextAsync(DemoOldCrm.Derive(catalog.OriginalOf(appId)!), body, ct, releaseOpenedMasters: true),
+                DemoCatalog.SalesAppId => await appOpener.OpenTextAsync(DemoOldCrm.DeriveSales(catalog.OriginalOf(appId)!), body, ct, releaseOpenedMasters: true),
+                DemoCatalog.PurchaseAppId => await appOpener.OpenTextAsync(DemoOldCrm.DerivePurchase(catalog.OriginalOf(appId)!), body, ct, releaseOpenedMasters: true),
+                _ => await appOpener.OpenAsync(appId, body, ct, releaseOpenedMasters: true)
             };
             if (!app.Result.IsSuccess) return (null, Fail($"開啟積木包 {appId}", app.Result));
             opened[appId] = app.Ids!;

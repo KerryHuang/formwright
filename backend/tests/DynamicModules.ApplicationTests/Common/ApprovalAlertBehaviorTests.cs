@@ -37,6 +37,7 @@ public class ApprovalAlertBehaviorTests
         public int Discards { get; private set; }
         public Task CommitAsync(CancellationToken ct) => Task.CompletedTask;
         public void Discard() => Discards++;
+        public bool DiscardIfSaved() => false;
     }
 
     private sealed class FakeTransactions(bool active) : ITransactionManager

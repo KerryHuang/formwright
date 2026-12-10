@@ -350,6 +350,7 @@ public class LocaleDesignDataApiTests : IDisposable
         }
 
         public void Discard() => inner.Discard();
+        public bool DiscardIfSaved() => inner.DiscardIfSaved();
     }
 
     [Fact]

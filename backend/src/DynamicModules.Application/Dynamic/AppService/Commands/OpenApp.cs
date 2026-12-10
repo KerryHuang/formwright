@@ -29,8 +29,9 @@ public record OpenAppRequest(string PackageId, OpenAppBody Body)
 
 public class OpenAppHandler(AppOpener opener) : IRequestHandler<OpenAppRequest, ServiceResult>
 {
+    // 這個 handler 開啟前後都不再用任何實體：先開的主檔存好檔就放掉追蹤（pf1 §8）
     public async Task<ServiceResult> Handle(OpenAppRequest request, CancellationToken ct) =>
-        (await opener.OpenAsync(request.PackageId, request.Body, ct)).Result;
+        (await opener.OpenAsync(request.PackageId, request.Body, ct, releaseOpenedMasters: true)).Result;
 
     /// <summary>模組代號依「被本套件內其他模組參照的先啟用」排序；循環時照宣告順序。</summary>
     internal static IReadOnlyList<string> ActivationOrder(AppPackageData package) => AppOpener.ActivationOrder(package);
@@ -50,10 +51,14 @@ public class AppOpener(
     MasterSymbols symbols, MasterSeedRecords seedRecords, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
     AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages)
 {
-    public async Task<AppOpenOutcome> OpenAsync(string packageId, OpenAppBody body, CancellationToken ct)
+    /// <param name="releaseOpenedMasters">
+    /// 自動開啟的共用主檔存好檔後放掉追蹤中的實體（<see cref="IUnitOfWork.DiscardIfSaved"/>），之後開本套件時每次存檔要偵測的實體少很多（pf1 §8）。
+    /// 只有確定開啟前拿到的實體之後不再修改的呼叫端才傳 true（<see cref="OpenAppHandler"/>、Demo 產生器）；預設照舊全部留著。
+    /// </param>
+    public async Task<AppOpenOutcome> OpenAsync(string packageId, OpenAppBody body, CancellationToken ct, bool releaseOpenedMasters = false)
     {
         TemplateIdMap? ids = null;
-        var result = await OpenCoreAsync(packageId, body, asMaster: false, i => ids = i, ct);
+        var result = await OpenCoreAsync(packageId, body, asMaster: false, i => ids = i, ct, releaseOpenedMasters: releaseOpenedMasters);
         return new AppOpenOutcome(result, result.IsSuccess ? ids : null);
     }
 
@@ -62,18 +67,20 @@ public class AppOpener(
     /// 基準存這份文字。Demo 用它開由目錄版推導出的舊版，示範升級預覽；共用主檔的文字也收（<paramref name="asMaster"/> 為 true，
     /// 要在使用它的應用程式之前開，之後的應用程式直接綁定，§9.6.5 pkg1d2）。
     /// </summary>
-    public async Task<AppOpenOutcome> OpenTextAsync(string packageJson, OpenAppBody body, CancellationToken ct, bool asMaster = false)
+    /// <param name="releaseOpenedMasters">同 <see cref="OpenAsync"/>。</param>
+    public async Task<AppOpenOutcome> OpenTextAsync(string packageJson, OpenAppBody body, CancellationToken ct, bool asMaster = false,
+        bool releaseOpenedMasters = false)
     {
         var (package, errors) = await packages.ReadAsync(packageJson, ct);
         if (package is null) return new AppOpenOutcome(ServiceResult.Invalid(new Dictionary<string, string[]> { ["package"] = [.. errors] }), null);
         TemplateIdMap? ids = null;
         var result = await OpenCoreAsync(package.Manifest.Id, body, asMaster, i => ids = i, ct,
-            new SourcedPackage(package, AppPackageSource.BuiltIn, packageJson));
+            new SourcedPackage(package, AppPackageSource.BuiltIn, packageJson), releaseOpenedMasters);
         return new AppOpenOutcome(result, result.IsSuccess ? ids : null);
     }
 
     private async Task<ServiceResult> OpenCoreAsync(string packageId, OpenAppBody body, bool asMaster, Action<TemplateIdMap> onIds, CancellationToken ct,
-        SourcedPackage? given = null)
+        SourcedPackage? given = null, bool releaseOpenedMasters = false)
     {
         // 套件內容只要求繁中，不跟政策 locale.requiredText（判斷 12）
         using var packageText = PackageTextScope.Begin();
@@ -100,6 +107,8 @@ public class AppOpener(
                     asMaster: true, _ => { }, ct);
                 if (!opened.IsSuccess) return opened;
                 if (opened.Data is AppResponse r) warnings.AddRange(r.Warnings.Select(w => messages.Get(requestLocale.Current, MessageText.AppMasterWarning, id, w)));
+                // 主檔已整個存好；這裡之後只用先前主檔的 Id、Key 與模組清單，不改它們。有未存的修改就不放（不丟資料）
+                if (releaseOpenedMasters) uow.DiscardIfSaved();
                 master = (await apps.GetByKeyAsync(id, ct))!;
             }
             else if (master.Status == AppStatus.Closed)
