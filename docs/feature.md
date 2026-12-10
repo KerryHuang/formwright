@@ -1,6 +1,6 @@
 # Formwright ERP 功能總清單
 
-依據 origin/main a053a30b，2026-11-11。總計：完成 222／共 358（另有 26 項決定不做）；進行中 4、已規劃 114、構想 18；待確認 0 項。更新於 2026-12-10。
+依據 origin/main a053a30b，2026-11-11。總計：完成 223／共 359（另有 26 項決定不做）；進行中 3、已規劃 115、構想 18；待確認 0 項。更新於 2026-12-10。
 
 範圍只含 Formwright ERP 的功能（核心平台與各應用程式）；產品內建的維運能力（觀測、事件中心、告警、廠商維運中心與維運 agent）也是產品功能，列在「核心平台：維運與監控」；不含部署流程與開發流程。`[x]` 已完成（行尾括號內灰底是完成日（`YYYY/MM/DD`），取打勾那天；清單 2026/11/11 建立時已完成的記建立日）、`[ ] 🚧` 進行中、`[ ] 📋` 已規劃（有設計或已排進 roadmap 工作段）、`[ ] 💡` 構想（只討論過，還沒設計）、`[-]` 決定不做。部分完成的項目算未完成，說明寫「部分：已有 X，缺 Y」。
 
@@ -111,7 +111,7 @@
 
 ## 核心平台：維運與監控
 
-完成 9／共 13。設計見 ops-observability；順序見 [roadmap](roadmap.md)：p1 → o1a → 簽核 a2d1 → a4b → a6 → a2d2–a2d7 → a4a → ci1 → tz1 → a5 → a3 → fg1–fg6 → kb、kr → st → gt → o1b、o1c → un1 → pg0 → pg1 → O2 → p2、p3 → mcp1 → O3–O6（簽核提前為使用者 11-12 裁決；p2、p3 位置與 O3–O6 的先後使用者 11-12 確認）。設計的 C1–C7 已由使用者 2026-11-12 全部裁決（ops-observability §16）。
+完成 9／共 14。設計見 ops-observability；順序見 [roadmap](roadmap.md)：p1 → o1a → 簽核 a2d1 → a4b → a6 → a2d2–a2d7 → a4a → ci1 → tz1 → a5 → a3 → fg1–fg6 → kb、kr → st → gt → o1b、o1c → un1 → pg0 → pg1 → O2 → p2、p3 → mcp1 → O3–O6（簽核提前為使用者 11-12 裁決；p2、p3 位置與 O3–O6 的先後使用者 11-12 確認）。設計的 C1–C7 已由使用者 2026-11-12 全部裁決（ops-observability §16）。
 
 - [x] 維運地基（段 O1） — o1a（request id、結構化 log、health live／ready、版本端點、前端錯誤收件端點）、o1b（背景排程器與資料表租約、通知維護工作、提醒新規則），o1c（前端錯誤回報、錯誤提示附錯誤代碼、前端版本注入）都已上線；結構化 log 與 request id、health live／ready、版本端點、前端錯誤收集、背景排程器（任務提醒不再依賴使用者上線）；「即將到期」提醒改為到期前 N 天內任一天打開通知或排程器跑到就補一次、同一任務只補一次（使用者 11-12 裁決）（`2026/11/18`）
 - [x] PostgreSQL provider 抽象（段 pg0a） — 依 `Database:Provider` 選 SQLite／PostgreSQL，SQLite 行為不變、不加 migration；設計見 [PostgreSQL provider](superpowers/specs/2026-11-12-postgres-provider-design.md)（`2026/11/18`）
@@ -121,6 +121,7 @@
 - [x] 廠商維運中心骨架、外部探測與推播（段 o3a） — `ops-center/` 的 Cloudflare Workers＋D1：探測目前對外的 Demo（間隔可設定、出廠 60 分鐘）、Telegram 與 Email 推播、每日心跳、GitHub 看門狗、廠商控制台（Telegram 一次性登入碼；總覽、探測、設定）；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)（`2026/12/08`）
 - [x] 廠商維運中心：地端匿名回報與新版本通知（段 o3b） — 地端安裝精靈多一步「回報與更新」（預設勾選、可取消）；沒走精靈的升級客戶先通知、24 小時後才送；「維運監控 → 維運中心」分頁看得到每一份送出原文、白名單與安裝識別碼；總覽與站內通知提示新版本；維運中心跨安裝聚合匿名指紋、新指紋與擴散推播、版本清單與發版登記；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)（`2026/12/08`）
 - [x] 廠商維運中心：雲端事件快照推送（段 o3c） — 雲端版每分鐘把未結事件與健康狀態的快照（不含原文）簽章推送給維運中心；維運中心比對出新開、回歸、升級、結案並推播，偵測推送中斷；控制台「實例」「事件」分頁與推送金鑰輪替；雲端寄信走 Resend SMTP 2587；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)（`2026/12/10`）
+- [ ] 📋 廠商維運中心：雲端事件消失逐件判定（段 o3d） — 快照帶完整的省略未結與待送結案指紋清單，兩份都完整時，從快照消失的事件逐件記為結案，不再被別的事件每輪結案或明細截斷卡住；超限退回現行全域守衛；有雲端客戶之前要補上；見 [o3d 設計](superpowers/specs/2026-12-10-o3d-disappearance-per-event-design.md)
 - [ ] 📋 維運 agent 唯讀診斷（段 O4） — L1；Mac 開機領工、claude -p 唯讀診斷，經維運中心轉送呼叫產品 MCP 唯讀工具；子段 o4a 派工與轉送點、o4b Mac 拉取程式、o4c 資料庫深度檢查；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) ⛔ 等：bk2
 - [ ] 📋 維運 agent 修正 PR（段 O5） — L3；agent 開 PR、CI gate、使用者核准合併，日後可依告警類型放行自動合併；CI gate 已有，補 rulesets、`agent-pr.yml`、CODEOWNERS；子段 o5a GitHub 設定、o5b L3 修正 PR、o5c 自動合併放行，設計見 [O5 設計](superpowers/specs/2026-12-05-o5-l3-fix-pr-design.md) ⛔ 等：O4（o5a 不等 O4，可提前）
 - [ ] 📋 雲端版自動處置（段 O6） — L2；維運中心照 runbook 呼叫產品 MCP 維運處置工具（預演＋確認），冷卻、上限、稽核；只雲端版；L2 由維運中心 runbook 執行、agent 只能建議（使用者 11-12 裁決 C4）；L2 第一批四件：WAL 檢查點、PostgreSQL 更新統計、重跑排程工作、複驗完整性；子段 o6a–o6c，設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) ⛔ 等：O4
@@ -129,7 +130,7 @@
 
 ## 核心平台：AI 接入（MCP）
 
-完成 10／共 17。設計見 mcp-server；地基 mcp1 排在簽核與 O2 之後（使用者 11-11 裁決；p2、p3 排在 mcp1a 之前，使用者 11-12 確認），之後 mcp1a → mcp1b → mcp2a → mcp2b → mcp3 → mcp4，mcpO1 隨 O4、mcpO2 隨 O6（使用者 11-12 確認）。設計的 C1、C6、C7 已由使用者 2026-11-12 裁決（mcp-server §20）。
+完成 11／共 17。設計見 mcp-server；地基 mcp1 排在簽核與 O2 之後（使用者 11-11 裁決；p2、p3 排在 mcp1a 之前，使用者 11-12 確認），之後 mcp1a → mcp1b → mcp2a → mcp2b → mcp3 → mcp4，mcpO1 隨 O4、mcpO2 隨 O6（使用者 11-12 確認）。設計的 C1、C6、C7 已由使用者 2026-11-12 裁決（mcp-server §20）。
 
 - [x] MCP 後端地基（段 mcp1a） — 個人存取權杖、範圍、權杖認證、工具分級與確認碼機制、稽核寫入點、速率限制、「不提供給 AI」欄位（後端）、12 個唯讀工具、MCP 類政策（`2026/11/21`）
 - [x] MCP 畫面（段 mcp1b） — 個人「AI 存取權杖」頁、管理員「AI 連線」頁、設計器「不提供給 AI」欄位設定、手冊章節（`2026/11/21`）
@@ -141,8 +142,8 @@
 - [x] AI 設計器逐項寫入工具（段 mcp3b） — 範圍 `design.write`：12 個逐項寫入工具（加欄位、改標籤、加選項、規則、檢視、報表等），只開不影響既有資料的修改，改既有物件要帶 `moduleVersion`，AI 看不到的欄位不能引用；每分鐘設計寫入上限做成政策；AI 不改權限、不啟用模組、不開關應用程式（依使用者 11-20 裁決 mcp3-1～mcp3-8）（`2026/12/08`）
 - [x] AI 起草整份模組定義（段 mcp3c） — 一次送整份定義，先驗證與預覽、再一次建成草稿，由人在設計器按「啟用」；實機驗收 Claude Code 與 Codex 各從零建兩模組（未驗證，見 roadmap）
 - [x] AI 刪除欄位與模組（段 mcp3d） — 高風險地板工具，預演與確認碼（支援 elicitation 時由人確認）；高風險清單政策的地板多兩項，舊政策值讀取時補地板（`2026/12/10`）
-- [ ] 🚧 MCP 連接器授權（段 mcp4a） — 內建窄版 OAuth 2.1 授權伺服器（授權碼＋PKCE、CIMD、refresh 輪替），Claude.ai、ChatGPT 的連接器用自己的帳號連上雲端版；同意頁、三項政策（允許連接器出廠關、允許的網域、允許本機程式）、稽核；實機驗收要非 Demo、有 https 公開網址的測試站（⏳ 外部）；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)
-- [ ] 📋 MCP 連接器管理與說明（段 mcp4b） — 個人頁分「連接器」與「存取權杖」兩區、管理員種類篩選與說明頁籤、Demo 展示列；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md) ⛔ 等：mcp4a
+- [x] MCP 連接器授權（段 mcp4a） — 內建窄版 OAuth 2.1 授權伺服器（授權碼＋PKCE、CIMD、refresh 輪替），Claude.ai、ChatGPT 的連接器用自己的帳號連上雲端版；同意頁、三項政策（允許連接器出廠關、允許的網域、允許本機程式）、稽核；Claude.ai、ChatGPT 實機連線未驗證，等非 Demo、有 https 公開網址的測試站；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)（`2026/12/10`）
+- [ ] 📋 MCP 連接器管理與說明（段 mcp4b） — 個人頁分「連接器」與「存取權杖」兩區、管理員種類篩選與說明頁籤、Demo 展示列；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)
 - [ ] 💡 MCP DCR 動態註冊（段 mcp4c） — 條件段：只有實機證明目標 client（⚠️ 未驗證 Claude.ai 是否走 CIMD）不支援 CIMD 才做；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)
 - [ ] 📋 MCP 維運唯讀工具與維運服務帳號（段 mcpO1） — 隨 O4；服務帳號不受 AI 連線總開關約束、權杖由部署 secret 注入（使用者 11-12 裁決 C1、C6）；服務帳號統一 `AccountKind`（人員、維運服務、排程服務）；廠商權杖效期不受客戶政策限制、客戶靠停用帳號切斷（使用者 12-05 裁決 O4-U10）；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) §7 ⛔ 等：O4
 - [ ] 📋 MCP 維運處置工具（段 mcpO2） — 隨 O6，只雲端版；四個工具 `ops_checkpoint_wal`、`ops_analyze_tables`、`ops_rerun_jobs`、`ops_recheck_integrity`，只給維運服務帳號、一律高風險；設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) §6 ⛔ 等：O6
