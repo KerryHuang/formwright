@@ -24,6 +24,7 @@ using DynamicModules.Application.Dynamic.ViewService.Commands.CreateView;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Reports;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.Domain.Views;
 using MediatR;
 
 namespace DynamicModules.Application.Dynamic.DemoService;
@@ -43,6 +44,7 @@ public static class DemoShowcase
     public const string RetiredRepairCategory = "crack";
 
     public const string PersonalViewName = "我手上的處理中報修";
+    public const string PurchaseBoardName = "採購單依狀態";
     public const string UrgentRuleKey = "repair-urgent-follow", ReviewRuleKey = "repair-downtime-review";
     public const string UrgentTaskTitle = "追蹤急件報修進度", ReviewTaskTitle = "整理停機原因與改善措施";
     public const string SubcategoryLabel = "子類別";
@@ -80,6 +82,7 @@ public static class DemoShowcase
             ("個人調整版儀表板", Maint, () => AdjustDashboard(demo, ct)),
             ("設備子類別與下拉連動", Admin, () => AddSubcategory(demo, masters, ct)),
             ("任務規則與手動套用", Admin, () => AddTaskRules(demo, maintenance, ct)),
+            ("採購單看板", Admin, () => CreatePurchaseBoard(demo, ct)),
             // 放最後：上面的步驟還要更新報修記錄
             ("停用故障類別選項", Admin, () => RetireOption(demo, maintenance, ct))
         };
@@ -125,6 +128,21 @@ public static class DemoShowcase
             Text(PersonalViewName, "My repairs in progress", "งานซ่อมที่ฉันกำลังดำเนินการ", "Yêu cầu sửa chữa tôi đang xử lý"), Shared: false,
             [Field("no"), Field("equipment"), Field("reportDate"), Field("urgent"), Field("description")], filter,
             [new ViewSort(Field("reportDate"), "asc")], IsDefault: false), ct);
+    }
+
+    /// <summary>
+    /// 共用看板「採購單依狀態」（記錄看板 v1 的 Demo）：草稿 → 已確認要送簽核，採購人員拖到「已確認」欄是灰的並看到要送簽的提示。
+    /// 沒開採購時略過。
+    /// </summary>
+    private static async Task<ServiceResult> CreatePurchaseBoard(DemoContext demo, CancellationToken ct)
+    {
+        if (demo.Purchase is not { } purchase) return ServiceResult.Success(null);
+        long Field(string code) => purchase.Ids.FieldIds[$"po.{code}"];
+        var config = new RecordBoardConfig(RecordBoardConfig.CurrentVersion, Field("status"), [Field("supplier"), Field("expectedDate"), Field("total")]);
+        return await demo.Sender.Send(new CreateViewRequest(purchase.Ids.ModuleKeys["po"],
+            Text(PurchaseBoardName, "Purchase orders by status", "ใบสั่งซื้อตามสถานะ", "Đơn mua hàng theo trạng thái"), Shared: true,
+            [], null, [new ViewSort(Field("expectedDate"), "asc")], IsDefault: false,
+            ViewDisplay.Board, JsonDocument.Parse(config.Serialize()).RootElement.Clone()), ct);
     }
 
     /// <summary>保養人員在指派版「設備與保養儀表板」上把狀態環圈和類別表格對調，存成個人調整版（指派版本身不變）。</summary>

@@ -533,8 +533,29 @@
                 "showInList": true,
                 "isFilterable": true
               }
+            },
+            {
+              "code": "lostReason",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "失敗原因",
+                "en-US": "Loss reason",
+                "th": "เหตุผลที่ไม่สำเร็จ",
+                "vi": "Lý do thất bại"
+              },
+              "config": {}
             }
           ]
+        }
+      ],
+      "rules": [
+        {
+          "kind": "required",
+          "targets": ["field:lostReason"],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": { "field": "stage", "op": "eq", "value": "opt_lost" }
         }
       ],
       "icon": "trending_up",
@@ -1158,7 +1179,7 @@
         {
           "from": "negotiation",
           "to": "won",
-          "groups": []
+          "groups": ["manager"]
         },
         {
           "from": "prospecting",
