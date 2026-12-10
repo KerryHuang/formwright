@@ -505,7 +505,7 @@ AI client ──/mcp──▶ 工具執行器（範圍 → 設計器工具開關
 | D-09 | T-09 做成通用機制：`PolicyDefinition.NormalizeStored` 對有地板的多選代碼政策，存值只缺地板時補上再驗；資料庫存值與部署設定值（`PolicyEnvironmentDefaults`）都適用。政策 API 寫入仍用嚴格的 `Normalize`（缺地板回 400） | 技術 |
 | D-10 | 建權杖「修改模組設計」文案保留 mcp3b 加的「區塊」（§10 原文漏列，AI 確實能新增與修改區塊），§10 同步補上 | 使用者行為（文案，待主控確認） |
 | D-11 | 刪除工具成功時 `data` 照 handler 原樣回（刪除請求沒有回傳資料） | 技術 |
-| D-12 | （審查 r1 M2）擋下時 `blockers` 依呼叫者可見性遮罩：別人的個人檢視、沒分享給他的報表、不是他的也沒指派給他的儀表板（含個人版），可見性沿用檢視清單、`ReportAccess.CanView`、`DashboardAccess.FindAsync`；看不到的依種類合併成一條（`id`、`moduleKey` 為 null，`name` 是「你看不到的引用來源 N 個……」，`count` 是筆數，新訊息鍵 `McpDeleteHiddenSources` 四語）。引用檢查照樣看全庫、照樣擋刪。設計器畫面的刪除檢查（`GET …/delete-check`）沒有這層遮罩，另開票處理 | 技術（安全） |
+| D-12 | （審查 r1 M2）擋下時 `blockers` 依呼叫者可見性遮罩：讀不到的檢視（別人的個人檢視，或所在模組不可讀、是明細、沒有讀取權——同檢視清單，共用 `ViewReadAccess`，審查 r2 M4）、沒分享給他的報表（`ReportAccess.CanView`）、不是他的也沒指派給他的儀表板（`DashboardAccess.FindAsync`），以及別人的儀表板個人版（只有呼叫者自己的個人版也引用目標時才列出，看得到母版不算，審查 r2 M5）；看不到的依種類合併成一條（`id`、`moduleKey` 為 null，`name` 是「你看不到的引用來源 N 個……」，`count` 是筆數，新訊息鍵 `McpDeleteHiddenSources` 四語）。引用檢查照樣看全庫、照樣擋刪。設計器畫面的刪除檢查（`GET …/delete-check`）沒有這層遮罩，另開票處理 | 技術（安全） |
 
 ## 15. 切段
 
