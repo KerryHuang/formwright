@@ -24,7 +24,7 @@ public class MesPackageTests
     public void Catalog_LoadsMes_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(22, "s2g5 完工批號：整合欄位帶值鏈與布林型別（s2g1 工令單位改參照單位主檔時是 19）");
+        p.FormatVersion.Should().Be(27, "s3b4 良率月報用報表列結構（格式 27）；s2g5 完工批號的整合欄位帶值鏈與布林型別是 22，s2g1 工令單位改參照單位主檔時是 19");
         p.Manifest.Requires.Apps.Should().BeEmpty("三個應用程式彼此獨立");
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
         p.Modules.Should().HaveCount(4, "客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存；pb4 設備、報修、保養、零件搬到設備保養，品質異常搬到品質管理");
