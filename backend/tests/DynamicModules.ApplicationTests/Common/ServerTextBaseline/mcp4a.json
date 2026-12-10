@@ -1,0 +1,56 @@
+{
+  "McpOAuthClientNotAllowed": {
+    "zh-TW": "系統管理員沒有允許這個 AI 服務（{0}）連線。",
+    "en-US": "Your system administrator has not allowed this AI service ({0}) to connect.",
+    "th": "ผู้ดูแลระบบไม่ได้อนุญาตให้บริการ AI นี้ ({0}) เชื่อมต่อ",
+    "vi": "Quản trị viên hệ thống chưa cho phép dịch vụ AI này ({0}) kết nối."
+  },
+  "McpOAuthClientMetadataInvalid": {
+    "zh-TW": "無法確認這個 AI 服務的身分，請稍後再試或洽系統管理員。",
+    "en-US": "The identity of this AI service could not be confirmed. Try again later or contact your system administrator.",
+    "th": "ยืนยันตัวตนของบริการ AI นี้ไม่ได้ โปรดลองใหม่ภายหลังหรือติดต่อผู้ดูแลระบบ",
+    "vi": "Không xác nhận được danh tính của dịch vụ AI này, vui lòng thử lại sau hoặc liên hệ quản trị viên hệ thống."
+  },
+  "McpOAuthRedirectUriInvalid": {
+    "zh-TW": "這個連線要求的導回網址不被允許，已中止。",
+    "en-US": "The return URL in this connection request is not allowed, so the request was stopped.",
+    "th": "URL สำหรับกลับของคำขอเชื่อมต่อนี้ไม่ได้รับอนุญาต จึงยกเลิกคำขอแล้ว",
+    "vi": "URL quay về của yêu cầu kết nối này không được phép nên đã dừng."
+  },
+  "McpOAuthRequestExpired": {
+    "zh-TW": "這個連線要求已過期或無效，請回到 AI 服務重新連線。",
+    "en-US": "This connection request has expired or is invalid. Go back to the AI service and connect again.",
+    "th": "คำขอเชื่อมต่อนี้หมดอายุหรือไม่ถูกต้อง โปรดกลับไปที่บริการ AI แล้วเชื่อมต่อใหม่",
+    "vi": "Yêu cầu kết nối này đã hết hạn hoặc không hợp lệ, vui lòng quay lại dịch vụ AI và kết nối lại."
+  },
+  "McpOAuthDisabled": {
+    "zh-TW": "系統管理員沒有開放 AI 服務連接器。仍可以用 AI 存取權杖連 Claude Code、Codex。",
+    "en-US": "Your system administrator has not enabled AI service connectors. You can still connect Claude Code or Codex with an AI access token.",
+    "th": "ผู้ดูแลระบบไม่ได้เปิดใช้ตัวเชื่อมต่อบริการ AI คุณยังเชื่อมต่อ Claude Code หรือ Codex ด้วยโทเค็นเข้าถึง AI ได้",
+    "vi": "Quản trị viên hệ thống chưa mở trình kết nối dịch vụ AI. Bạn vẫn có thể kết nối Claude Code, Codex bằng token truy cập AI."
+  },
+  "McpOAuthPolicyInvalid": {
+    "zh-TW": "AI 連線設定有誤，請洽系統管理員。",
+    "en-US": "The AI connection settings are invalid. Contact your system administrator.",
+    "th": "การตั้งค่าการเชื่อมต่อ AI ไม่ถูกต้อง โปรดติดต่อผู้ดูแลระบบ",
+    "vi": "Cài đặt kết nối AI không đúng, vui lòng liên hệ quản trị viên hệ thống."
+  },
+  "McpOAuthNoIssuableScope": {
+    "zh-TW": "這個 AI 服務要求的權限，你目前都沒有。",
+    "en-US": "You currently have none of the permissions this AI service asks for.",
+    "th": "ขณะนี้คุณไม่มีสิทธิ์ใดเลยที่บริการ AI นี้ขอ",
+    "vi": "Hiện bạn không có quyền nào mà dịch vụ AI này yêu cầu."
+  },
+  "McpOAuthTokenLimitReached": {
+    "zh-TW": "已達每人可同時使用的權杖與連接器上限（{0}），請先到「AI 存取權杖」頁撤銷不用的。",
+    "en-US": "You have reached the limit of {0} tokens and connectors per user. Revoke ones you no longer use on the AI access tokens page first.",
+    "th": "ถึงขีดจำกัดโทเค็นและตัวเชื่อมต่อที่ใช้พร้อมกันได้ต่อคน ({0}) แล้ว โปรดเพิกถอนรายการที่ไม่ใช้ในหน้าโทเค็นเข้าถึง AI ก่อน",
+    "vi": "Đã đạt giới hạn token và trình kết nối dùng cùng lúc mỗi người ({0}), vui lòng thu hồi mục không dùng ở trang Token truy cập AI trước."
+  },
+  "McpOAuthDisabledCall": {
+    "zh-TW": "系統管理員已關閉 AI 服務連接器。",
+    "en-US": "Your system administrator has turned off AI service connectors.",
+    "th": "ผู้ดูแลระบบปิดตัวเชื่อมต่อบริการ AI แล้ว",
+    "vi": "Quản trị viên hệ thống đã tắt trình kết nối dịch vụ AI."
+  }
+}
