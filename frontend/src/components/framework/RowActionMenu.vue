@@ -10,6 +10,8 @@ export interface RowAction {
   label: string;
   run: () => void;
   disable?: boolean;
+  /** 停用原因：手機上沒有 tooltip，顯示在項目下方。 */
+  hint?: string;
   negative?: boolean;
   testid?: string;
 }
@@ -25,7 +27,10 @@ const separatorAt = computed(() => props.actions.findIndex((a) => a.negative));
         <template v-for="(a, i) in actions" :key="i">
           <q-separator v-if="i > 0 && i === separatorAt" />
           <q-item v-close-popup clickable :disable="a.disable" :class="{ 'text-negative': a.negative }" :data-testid="a.testid" @click="a.run()">
-            <q-item-section>{{ a.label }}</q-item-section>
+            <q-item-section>
+              {{ a.label }}
+              <q-item-label v-if="a.hint" caption data-testid="row-action-hint">{{ a.hint }}</q-item-label>
+            </q-item-section>
           </q-item>
         </template>
       </q-list>

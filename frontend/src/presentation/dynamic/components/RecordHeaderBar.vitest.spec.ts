@@ -194,6 +194,24 @@ describe('RecordHeaderBar', () => {
     expect(item.classList.contains('disabled')).toBe(true);
   });
 
+  it('phone: a disabled action shows its reason under the menu item (no tooltip on touch)', async () => {
+    const w = await mountBar({
+      actions: [
+        { key: 'convert', label: '轉成進貨單', testid: 'a-convert', run, hint: '只在停用時顯示' },
+        { key: 'delete', label: '刪除', negative: true, testid: 'a-delete', run, disable: true, hint: '所屬期間已鎖定' },
+      ],
+    }, 390);
+    await w.find('[data-testid="record-more"]').trigger('click');
+    await flushPromises();
+    const del = document.body.querySelector('[data-testid="a-delete"]')!;
+    expect(del.classList.contains('disabled')).toBe(true);
+    expect(del.querySelector('[data-testid="row-action-hint"]')?.textContent?.trim()).toBe('所屬期間已鎖定');
+    expect(document.body.querySelector('[data-testid="a-convert"] [data-testid="row-action-hint"]')).toBeNull();
+    (del as HTMLElement).click();
+    await flushPromises();
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('style contract: padding follows the q-page padding at every breakpoint, the action group wraps inside the bar, the phone title ellipsizes', () => {
     // jsdom does not apply scoped SFC css; the numbers must match Quasar's .q-layout-padding (8 / 16 / 24 px).
     expect(barSource).not.toMatch(/margin:[^;]*-16px/);
