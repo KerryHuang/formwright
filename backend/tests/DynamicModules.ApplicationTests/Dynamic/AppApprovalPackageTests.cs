@@ -329,6 +329,16 @@ public class AppApprovalPackageTests
     }
 
     [Fact]
+    public void StageCode_NullOrEmpty_Rejected()
+    {
+        // code 是 null 時路徑退回關卡索引，空字串則照原樣放進路徑
+        Errors(Package(With(MidFlow, "\"code\": \"lead\"", "\"code\": null")))
+            .Should().Contain($"approvalFlows[t8-po-mid].stages[0].code: {ApprovalMessages.StageCodeInvalid}");
+        Errors(Package(With(MidFlow, "\"code\": \"lead\"", "\"code\": \"\"")))
+            .Should().Contain($"approvalFlows[t8-po-mid].stages[].code: {ApprovalMessages.StageCodeInvalid}");
+    }
+
+    [Fact]
     public void StageCode_FormatDuplicate_Rejected()
     {
         Errors(Package(With(MidFlow, "\"code\": \"lead\"", "\"code\": \"Lead_1\"")))

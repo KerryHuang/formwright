@@ -28,5 +28,18 @@ public class CodeFormatsTests
         Ok("1a").Should().BeFalse();
         Ok("Ab").Should().BeFalse();
         Ok("a.b").Should().BeFalse();
+        Ok("!ab").Should().BeFalse();
+        Ok("ab!").Should().BeFalse();
+        Ok(" ab").Should().BeFalse();
+        Ok("ab ").Should().BeFalse();
     }
+
+    /// <summary>.NET 的 <c>$</c> 允許結尾多一個換行。這是刻意鎖定的現行語意，不是期望的新規則；改成 <c>\z</c> 會讓本測試紅。</summary>
+    [Theory]
+    [InlineData(CodeFormats.ModuleKey)]
+    [InlineData(CodeFormats.ItemCode)]
+    [InlineData(CodeFormats.MemberCode)]
+    [InlineData(CodeFormats.OptionCode)]
+    public void TrailingNewline_IsAccepted_LockingCurrentDollarAnchorSemantics(string pattern) =>
+        Regex.IsMatch("ab\n", pattern).Should().BeTrue();
 }
