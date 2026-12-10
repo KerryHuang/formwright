@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace DynamicModules.TestSupport;
 
-/// <summary>期間鎖定（s3b1，格式 24）的測試積木包：單據 doc（日期、狀態草稿／過帳）、明細 line、備忘 memo（日期）；群組 closer、鎖定組 tClose。</summary>
+/// <summary>期間鎖定（s3b1，格式 25）的測試積木包：單據 doc（日期、狀態草稿／過帳）、明細 line、備忘 memo（日期）；群組 closer、鎖定組 tClose。</summary>
 public static class PeriodLockTestPackages
 {
     public const string Id = "tpl24", DocKey = "tpl24-doc", MemoKey = "tpl24-memo";
@@ -14,7 +14,7 @@ public static class PeriodLockTestPackages
         """;
 
     /// <summary>單據 doc（日期、狀態草稿／過帳）、明細 line、備忘 memo（日期）；群組 closer。</summary>
-    public static JsonObject Package(int formatVersion = 24, string? locks = DefaultLocks, string version = "1.0.0") => JsonNode.Parse($$"""
+    public static JsonObject Package(int formatVersion = 25, string? locks = DefaultLocks, string version = "1.0.0") => JsonNode.Parse($$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{Id}}", "version": "{{version}}", "name": { "zh-TW": "期間鎖定套件測試" } },

@@ -11,7 +11,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic.PeriodLocks;
 
 /// <summary>
-/// 套件格式 24 的 periodLocks（s3b 設計 §4.8、§9.1）：開啟時建立鎖定組（鎖定日空白、授權對到群組）、匯出帶回；
+/// 套件格式 25 的 periodLocks（s3b 設計 §4.8、§9.1）：開啟時建立鎖定組（鎖定日空白、授權對到群組）、匯出帶回；
 /// 升級補新成員，鎖定日與客戶加的授權不被覆蓋。T-PL19 第 1 步（庫存積木包的「庫存月結」）屬 s3b2。
 /// </summary>
 [Trait("Category", "Postgres")]

@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is24_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is25_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(24, "格式 24：查表可以只寫 activeField（#277）");
+        AppPackageData.CurrentFormatVersion.Should().Be(25, "格式 25：s3b1 期間鎖定組（24 是 #277 查表 activeField）");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

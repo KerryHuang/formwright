@@ -8,7 +8,7 @@ using static DynamicModules.TestSupport.PeriodLockTestPackages;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
-/// <summary>套件格式 24 的 periodLocks（s3b1，驗收 T-PL19 第 2、3 步）：23 以下帶了整份拒絕（伺服器與 schema 同案），成員只收本積木包的非明細模組與自己的日期欄位。</summary>
+/// <summary>套件格式 25 的 periodLocks（s3b1，驗收 T-PL19 第 2、3 步）：24 以下帶了整份拒絕（伺服器與 schema 同案），成員只收本積木包的非明細模組與自己的日期欄位。</summary>
 public class AppPeriodLockFormatTests
 {
     private static readonly JsonSchema Evaluator = JsonSchema.FromText(File.ReadAllText(Path.Combine(FindApps(), "app.schema.json")));
@@ -35,22 +35,22 @@ public class AppPeriodLockFormatTests
     }
 
     [Fact]
-    public void Format24_ValidLocks_PassBothGates()
+    public void Format25_ValidLocks_PassBothGates()
     {
         var json = Package().ToJsonString();
         Errors(json).Should().BeEmpty();
         Evaluator.Evaluate(JsonNode.Parse(json)).IsValid.Should().BeTrue();
-        AppPackageData.CurrentFormatVersion.Should().Be(24);
+        AppPackageData.CurrentFormatVersion.Should().Be(25);
     }
 
     [Fact]
-    public void TPL19_2_Format23_WithPeriodLocks_IsRejectedByServerAndSchema()
+    public void TPL19_2_Format24_WithPeriodLocks_IsRejectedByServerAndSchema()
     {
-        var json = Package(formatVersion: 23).ToJsonString();
-        Errors(json).Should().Contain(e => e.Contains("periodLocks") && e.Contains("formatVersion 24 才支援"));
+        var json = Package(formatVersion: 24).ToJsonString();
+        Errors(json).Should().Contain(e => e.Contains("periodLocks") && e.Contains("formatVersion 25 才支援"));
         Evaluator.Evaluate(JsonNode.Parse(json)).IsValid.Should().BeFalse();
-        Errors(Package(formatVersion: 23, locks: "null").ToJsonString()).Should().Contain(e => e.Contains("formatVersion 24 才支援 periodLocks"));
-        Errors(Package(formatVersion: 23, locks: null).ToJsonString()).Should().BeEmpty();
+        Errors(Package(formatVersion: 24, locks: "null").ToJsonString()).Should().Contain(e => e.Contains("formatVersion 25 才支援 periodLocks"));
+        Errors(Package(formatVersion: 24, locks: null).ToJsonString()).Should().BeEmpty();
     }
 
     [Theory]

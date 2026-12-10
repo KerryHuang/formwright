@@ -193,7 +193,7 @@ public class AppFormat7Tests : IDisposable
         await OpenCrm7Async();
         var (package, warnings) = await _rig.ExportAsync("crmx");
         warnings.Should().NotContain(w => w.Contains("任務規則"));
-        package.GetProperty("formatVersion").GetInt32().Should().Be(24, "匯出一律寫目前格式（#277 升到 24）");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(25, "匯出一律寫目前格式（s3b1 升到 25）");
         var exported = package.GetProperty("taskRules").EnumerateArray().ToList();
         exported.Select(r => r.GetProperty("code").GetString()).Should().Equal(LeadRule, PartnerRule);
         var lead = exported[0];

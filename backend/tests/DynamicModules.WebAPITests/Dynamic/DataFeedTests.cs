@@ -539,7 +539,7 @@ public class DataFeedTests : IDisposable
     {
         await Open();
         var package = await JsonOf(await _admin.GetAsync($"{Apps}/{FeedTestPackages.AppId}/export"));
-        package.GetProperty("formatVersion").GetInt32().Should().Be(24);
+        package.GetProperty("formatVersion").GetInt32().Should().Be(25);
         var feed = package.GetProperty("feeds").EnumerateArray().Single();
         feed.GetProperty("code").GetString().Should().Be(FeedTestPackages.FeedKey);
         feed.GetProperty("provider").GetString().Should().Be("bot-fx");

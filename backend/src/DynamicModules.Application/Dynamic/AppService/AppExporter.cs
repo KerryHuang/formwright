@@ -27,7 +27,7 @@ public sealed partial class AppExporter(
     private static partial Regex NotCode();
 
     /// <summary>依請求語系的訊息：下載對話框顯示的警告和檔案裡的是同一句（#199）。</summary>
-    /// <summary>這個應用程式宣告的期間鎖定組（格式 24）：成員只帶本套件的模組，群組換成套件群組代號；鎖定日與歷程是客戶資料，不帶。</summary>
+    /// <summary>這個應用程式宣告的期間鎖定組（格式 25）：成員只帶本套件的模組，群組換成套件群組代號；鎖定日與歷程是客戶資料，不帶。</summary>
     private async Task<List<AppPeriodLock>> ExportPeriodLocksAsync(
         App app, IReadOnlyDictionary<long, string> codeOfModule, AppReportCodec.Names names, Func<long, string> groupCode, CancellationToken ct)
     {
@@ -285,7 +285,7 @@ public sealed partial class AppExporter(
                 .Select(a => new AppRequirementData(a.Key, a.Value.Order(StringComparer.Ordinal).ToList())).ToList();
         var requires = new AppManifestRequires(Requirements(usedApps), entities, Requirements(usedMasters));
 
-        // 期間鎖定組（格式 24）：只帶這個應用程式宣告的組與本套件模組的成員；鎖定日與歷程是客戶的資料，不匯出
+        // 期間鎖定組（格式 25）：只帶這個應用程式宣告的組與本套件模組的成員；鎖定日與歷程是客戶的資料，不匯出
         var lockList = isMaster ? [] : await ExportPeriodLocksAsync(app, codeOfModule, names, GroupCode, ct);
         var groups = codeOfGroup.OrderBy(g => g.Key)
             .Select(g => new AppGroup(g.Value, groupList.First(x => x.Id == g.Key).NameI18n)).ToList();

@@ -305,7 +305,7 @@ public static class UpgradeItems
             Add(new UpgradeItem($"integration:{i.Code}", "integrations", null, i.Name,
                     Generic(i with { Conversions = i.Conversions?.Select(WithoutTolerance).ToList() })) { Refs = RefsOf(i) });
 
-        // 期間鎖定組（格式 24，s3b1 審查必修 2）：鎖定組、成員、授權各成一項，升級預覽才列得出新增的鎖定組、成員與授權。
+        // 期間鎖定組（格式 25，s3b1 審查必修 2）：鎖定組、成員、授權各成一項，升級預覽才列得出新增的鎖定組、成員與授權。
         // 既有鎖定組與成員的內容不覆蓋（s3b 設計 §4.8），預覽端只列新增；授權是權限類，新鎖定組的算附帶權限、既有鎖定組上的只列出（Q5）。
         // 成員的模組不放 Module：新模組上的成員才依賴得到那個模組（References 對同模組的模組項目不算依賴）
         foreach (var pl in p.PeriodLocks ?? [])

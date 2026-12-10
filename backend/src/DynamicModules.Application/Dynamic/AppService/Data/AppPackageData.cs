@@ -25,7 +25,7 @@ public record AppPackageData(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppFeed>? Feeds { get; init; }
 
-    /// <summary>格式 24：期間鎖定組（s3b 設計 §9.1），成員只收本套件的非明細模組；沒有時是 null。</summary>
+    /// <summary>格式 25：期間鎖定組（s3b 設計 §9.1），成員只收本套件的非明細模組；沒有時是 null。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppPeriodLock>? PeriodLocks { get; init; }
 
@@ -458,7 +458,7 @@ public record AppSeedRecord(string Module, System.Text.Json.Nodes.JsonObject Val
 /// { value?, lookup?, multiply? }：lookup 依值找本套件模組的記錄（「模組.欄位」或「套件 id/模組.欄位」）、multiply 乘上 lookup 到的記錄的數字欄位。
 /// Base 選填：本位幣所在（flagged 是布林旗標欄位、value 是代碼欄位），來源只提供某一種本位幣的報價時用來比對。
 /// </summary>
-/// <summary>期間鎖定組（格式 24，s3b 設計 §9.1）：群組寫套件群組代號；開啟時鎖定日空白。</summary>
+/// <summary>期間鎖定組（格式 25，s3b 設計 §9.1）：群組寫套件群組代號；開啟時鎖定日空白。</summary>
 public record AppPeriodLock(
     string Code, I18nText Name, List<AppPeriodLockMember> Members, List<string>? LockGroups = null, List<string>? UnlockGroups = null,
     bool AllowOpenRecords = false)

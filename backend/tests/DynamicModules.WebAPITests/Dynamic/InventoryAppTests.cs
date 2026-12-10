@@ -350,7 +350,7 @@ public class InventoryAppTests : IDisposable
         var res = await _admin.GetAsync($"{Apps}/inventory/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var exported = await JsonOf(res);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(24, "匯出一律寫目前格式（#277 升到 24）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(25, "匯出一律寫目前格式（s3b1 升到 25）");
         exported.GetProperty("events").GetArrayLength().Should().Be(20, "s2g2 加銷退、採退的過帳與取消沖銷；s2g3 加調撥、雜項、領退料");
         exported.GetProperty("checks").GetArrayLength().Should().Be(27, "s2g2 加兩條退回量不超過原單；s2g5 加批號不重複、八種單據各兩條分配檢查、兩條退回批號不超過原分配、過期批號不能出貨與領料、入庫批號必填三條（審查 R7）");
         // 審查 R8：過期排除與效期排序鍵的成立前提（onlyIf）能匯出

@@ -123,7 +123,7 @@
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -159,7 +159,7 @@
       "onEnter": { "type": "object", "required": ["status", "states"], "additionalProperties": false,
         "description": "格式 22 起（s2g5 D-105）：檢查模組是明細或子表時，改在最上層表頭的狀態欄位 status（<表頭>.<欄位>）進入 states 之一時，對該表頭底下的列全部評估；asOf 是表頭的日期欄位，評估時 beforeToday 以它為今天。訊息可用 {f:<欄位代號>} 帶出違規列的欄位值",
         "properties": { "status": { "type": "string" }, "states": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "asOf": { "type": "string" }, "when": { "type": "object", "description": "表頭條件（列表篩選格式，欄位寫表頭的限定欄位名），不成立時這次進入不評估" } } } } } },
-    "periodLocks": { "type": "array", "description": "格式 24 起（s3b1）：期間鎖定組。成員只能是本積木包的非明細模組，dateField 是該模組自己的日期或日期時間欄位，openStates 是該模組狀態流程的狀態（鎖前檢查的未完成狀態），lockGroups／unlockGroups 是本積木包的群組代號。開啟時鎖定日空白；組數上限讀政策 design.maxPeriodLockGroups。主檔與範本積木包不收。",
+    "periodLocks": { "type": "array", "description": "格式 25 起（s3b1）：期間鎖定組。成員只能是本積木包的非明細模組，dateField 是該模組自己的日期或日期時間欄位，openStates 是該模組狀態流程的狀態（鎖前檢查的未完成狀態），lockGroups／unlockGroups 是本積木包的群組代號。開啟時鎖定日空白；組數上限讀政策 design.maxPeriodLockGroups。主檔與範本積木包不收。",
       "items": { "type": "object", "additionalProperties": false, "required": ["code", "name", "members"], "properties": {
         "code": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]{1,39}$" },
         "name": { "$ref": "#/$defs/i18n" },

@@ -6,11 +6,11 @@ using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
-// 格式 24（s3b1，期間鎖定 §9.1）：頂層 periodLocks[]。成員只收本套件的非明細模組（D-10），依據欄位是該模組自己的日期或日期時間欄位，
+// 格式 25（s3b1，期間鎖定 §9.1）：頂層 periodLocks[]。成員只收本套件的非明細模組（D-10），依據欄位是該模組自己的日期或日期時間欄位，
 // 未完成狀態是該模組狀態流程的選項，群組是本套件群組；主檔與範本套件不收。23 以下帶了整份拒絕（AppJson）。數量上限讀政策（PackageLimitReader）。
 public static partial class AppPackageValidator
 {
-    public const int PeriodLockFormatVersion = 24;
+    public const int PeriodLockFormatVersion = 25;
 
     private static void PeriodLockStructure(AppPackageData p, List<string> errors)
     {
