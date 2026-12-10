@@ -169,12 +169,16 @@ public static class FormulaEvaluator
             }
         }
 
-        /// <summary>班別參數：文字是班別代號；參照欄位的值是班別 Id。找不到回 null（函數結果空白）。</summary>
+        /// <summary>
+        /// 班別參數：文字是班別代號；參照欄位的值是班別 Id，空白（沒值、null、空字串）用公司預設班別（HRM 設計 §6.3）。
+        /// 代號或 Id 找不到、值的格式不對回 null（函數結果空白）。
+        /// </summary>
         private WorkScheduleSpec? ScheduleOf(FormulaNode node)
         {
             if (node is TextNode t) return env.Calendar.ByCode(t.Value);
-            if (node is not FieldRefNode r || !fields.TryGetValue(r.FieldId, out var f)
-                || !values.TryGetValue(f.Key, out var raw) || raw is not { } v) return null;
+            if (node is not FieldRefNode r || !fields.TryGetValue(r.FieldId, out var f)) return null;
+            if (!values.TryGetValue(f.Key, out var raw) || raw is not { } v || v.ValueKind == JsonValueKind.Null
+                || (v.ValueKind == JsonValueKind.String && v.GetString() is "")) return env.Calendar.Default;
             long? id = v.ValueKind switch
             {
                 JsonValueKind.Number when v.TryGetInt64(out var n) => n,

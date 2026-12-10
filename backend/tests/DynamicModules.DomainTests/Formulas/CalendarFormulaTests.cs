@@ -192,6 +192,29 @@ public class CalendarFormulaTests
         Assert.Equal(5m, v!.Value.GetDecimal());
     }
 
+    /// <summary>
+    /// 審查 r2 #7：班別參照欄位空白（沒值、null、空字串）用公司預設班別（設計 §6.3「省略或空白用公司預設」）；
+    /// 指到不存在的班別仍是空值。日班 09:00 上班＝540 分，夜班 20:00＝1200 分。
+    /// </summary>
+    [Theory]
+    [InlineData("\"2\"", 1200)]
+    [InlineData(null, 540)]
+    [InlineData("null", 540)]
+    [InlineData("\"\"", 540)]
+    [InlineData("\"99\"", null)]
+    public void Blank_schedule_reference_uses_the_default_schedule(string? json, int? minutes)
+    {
+        var m = Mod(Fld(1, FieldType.Date), Fld(3, FieldType.DateTime),
+            Fld(9, FieldType.Reference, new FieldConfig { RefTarget = new ReferenceTarget(ReferenceTarget.EntityKind, WorkCalendarRefs.ScheduleEntityKey) }));
+        var p = FormulaParser.Parse("MINUTESBETWEEN({3}, SHIFTSTART({1}, {9}))", m);
+        Assert.Null(p.Error);
+        (long, string)[] values = json is null
+            ? [(1, "\"2025-12-22\""), (3, "\"2025-12-22T00:00:00+08:00\"")]
+            : [(1, "\"2025-12-22\""), (3, "\"2025-12-22T00:00:00+08:00\""), (9, json)];
+        var v = FormulaEvaluator.Evaluate(p.Node!, m, Values(values), Env, null);
+        Assert.Equal(minutes, v is { } x ? (int?)x.GetDecimal() : null);
+    }
+
     [Theory]
     [InlineData("WORKHOURS({1}, {2})", "WORKHOURS 的參數必須是日期時間")]
     [InlineData("WORKDAYS({1})", "WORKDAYS 的參數數量不正確")]

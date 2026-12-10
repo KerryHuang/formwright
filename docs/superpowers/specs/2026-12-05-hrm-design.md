@@ -150,7 +150,7 @@
 | `CEILING(x, 單位)` | 數字 | 無條件進位到單位的倍數（請假最小單位） |
 
 - `ADDMINUTES(t, n)`（日期時間加 n 分鐘）由 [bk 設計](2026-12-05-booking-fixed-asset-templates-design.md) tp4a 補（TA-01）；hr0 實作時若順手一起做，tp4a 縮成驗證。
-- `班別` 參數是指向工作時段的參照欄位（§7.1 的 entity 提供者 `workSchedule`）；省略或空白用公司預設。
+- `班別` 參數是指向工作時段的參照欄位（§7.1 的 entity 提供者 `workSchedule`）；省略或空白用公司預設（參照欄位沒值、null、空字串都算空白；指到不存在的班別 Id 或值格式不對時函式結果是空值，r2 修正）。
 - 公式現在只收日期型別；`WORKHOURS`、`SHIFTSTART`、`MINUTESBETWEEN` 要收日期時間，公式型別系統要加 `DateTime`（實作計畫第一步先確認 `FormulaValueType` 的改動量）。
 - 函數讀日曆要資料：求值前由 Application 層載入「本請求用得到的日期範圍」的日曆快照，注入求值環境；Domain 的求值器仍是純函式（鐵則：Domain 純函式）。
 - 技術上限：`WORKDAYS`、`WORKHOURS` 的區間最長 366 天，超過回 `null` 並讓公式欄位顯示「區間過長」（可寫死清單）。
