@@ -90,6 +90,9 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         integrations.Remove(integrations.Single(i => (string?)i!["code"] == "withInventory"));
         p["formatVersion"] = 23; // txh：舊版仍帶稅別、幣別（格式 23 才支援），格式不再倒回 15
         p["manifest"]!["version"] = "1.4.0";
+        // s3b3（3.1.0、格式 26）才有的小計與前 3 大客戶報表
+        var reports = p["reports"]!.AsArray();
+        foreach (var r in reports.Where(r => (string?)r!["code"] is "orderAmountBySalesCustomer" or "orderTop3CustomersBySales").ToList()) reports.Remove(r);
         var transitions = p["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!["transitions"]!.AsArray();
         transitions.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "shipped")!.AsObject().Remove("auto").Should().BeTrue();
         var completed = transitions.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "completed")!;

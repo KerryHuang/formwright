@@ -10,5 +10,23 @@
     "en-US": "This report's groups count some records more than once, so the rest cannot be combined into \"Others\"",
     "th": "การจัดกลุ่มของรายงานนี้นับซ้ำ จึงรวมส่วนที่เหลือเป็น \"อื่น ๆ\" ไม่ได้",
     "vi": "Các nhóm của báo cáo này bị đếm trùng nên không thể gộp phần còn lại thành \"Khác\""
+  },
+  "report.ExportRank": {
+    "zh-TW": "名次",
+    "en-US": "Rank",
+    "th": "อันดับ",
+    "vi": "Hạng"
+  },
+  "report.ExportSubtotal": {
+    "zh-TW": "{0} 小計",
+    "en-US": "{0} subtotal",
+    "th": "ยอดรวมย่อย {0}",
+    "vi": "Tổng phụ {0}"
+  },
+  "report.ExportOthers": {
+    "zh-TW": "其他",
+    "en-US": "Others",
+    "th": "อื่น ๆ",
+    "vi": "Khác"
   }
 }
