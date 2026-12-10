@@ -3,7 +3,7 @@
 > 起草 2026-12-05（主控派工，使用者不在場）｜路線段 HRM（階段 4），本文件把它切成 hr0～hr6b｜前置：[簽核流程](2026-11-10-approval-workflow-design.md)（下稱「簽核設計」）§6、§11、[權限軸](2026-11-19-permission-axes-design.md)、[政策設定](2026-11-11-policy-settings-design.md)、[共用主檔](2026-11-10-shared-master-design.md)、[簽核流程圖](2026-11-13-approval-flowgraph-design.md)、[範本套件](2026-11-25-template-package-design.md)、[ERP 資料模型](2026-11-10-erp-data-model-design.md)（下稱「資料模型」）§2.6、§3.6、[ERP 模組藍圖](2026-11-23-erp-module-blueprint-design.md)、[進銷存補強](2026-12-03-inventory-enhancement-design.md)（下稱「s2g」）§11、[稅別與幣別](2026-12-03-tax-currency-design.md)（下稱「tx1」）、[2026-11-20 設計題裁決](2026-11-20-design-rulings/README.md) 的 [apps.md](2026-11-20-design-rulings/apps.md)（下稱「11-20 裁決」，引用寫成「apps.md HRM-3」）。
 > 現況以 main `b80efdd2` 的程式與 `backend/apps/*.app.json` 為準。路線順序是 s2g → tx1／s2h → s3b → s3c → s4p → ct1 → HRM，所以 s2g 的 C-01～C-22（尤其 C-06 餘額與佔用、C-07 警告等級、C-08 依鍵比對、C-09 手動動作、C-10 排程觸發）、tx1 的外部資料來源 `feeds`、s3c 的會計應用程式都視為已合併；HRM 開工時任何一項沒合併，就照 §23 的相依表把該段往後排。本文件只寫設計，不改程式。
 > 標記：「依 11-20 裁決 apps.md ×××」是使用者裁決（A 區照推薦、B 區已確認），直接採用不重問；「未經專業確認」是 11-20 C 區勞動法、個資法題照台灣中小企業常見做法先定、做成可設定；「未經會計師確認」同義、指會計與稅務題；§25.1 使用者行為類每題一欄標明裁決狀態：「使用者裁決」是使用者親自裁決（2026-12-05）、「依既有裁決定案」是既有使用者裁決已涵蓋（附依據）、「主控裁決」是 domain-advisor 分流判為不必問使用者、由主控定案（2026-12-05）；「主控決定」是技術判斷（§25.2）。核心新能力編號 H-01～H-17（和 s2g 的 C-xx 區分）。驗收編號 T-HR。
-> 狀態：**hr0 已實作**（2026-12-10，分支 `feature/hr0`；實作時的決定與偏離見 §6.5）。hr1a 以後未開工。
+> 狀態：**hr0 已實作**（2026-12-10，分支 `feature/hr0`；實作時的決定與偏離見 §6.5）。**hr1a 已實作**（2026-12-11，分支 `feature/hr1a`，格式 28；實作時的決定與偏離見 §7.4）。hr1b 以後未開工。
 
 ## 1. 為什麼做
 
@@ -214,6 +214,29 @@
 - 授予與收回：只有系統管理員能授予（同權限設定），記稽核並發安全事件 `organization.granted`；持有者不能授予任何人（含自己）（可寫死清單）。
 - 組織頁、使用者頁的「部門」下拉對持有者開放；`SystemAdminBehavior` 對這幾個請求改成「系統管理員或 `SYS00002`」。
 - 畫面註明影響：「換主管會改變簽核找誰，以及主管看得到的『本部門』資料。」
+
+### 7.4 實作時決定（hr1a，2026-12-11，主控暫定）
+
+設計沒寫到或寫得不夠細的地方，照最保守的做法（fail closed）先定；第 4、12、13 條是和上文不同的偏離，其餘是補細節。
+
+1. **`organization.granted` 只在「開始持有」時發**（含經群組取得）；只收回組織管理不發事件，只記稽核。既有 `privilege.changed` 不變。
+2. **系統權限的請求本文缺 `organizationAdmin` 回 400**（使用者、群組兩個端點），不當成 false（缺輸入不放行也不默默收回）。
+3. **新端點 `GET departments/people`**：組織頁選主管、調動用的人員清單（帳號、名稱、啟用、部門），系統管理員與持有者可讀；不開放持有者讀 `admin/users`（那份含群組與系統權限）。
+4. **偏離 §7.3「使用者頁的部門下拉對持有者開放」**：持有者在組織頁的部門詳情調動成員（加入成員、移出），使用者頁仍只限系統管理員；調動端點 `PUT admin/users/{id}/department` 開放給持有者。
+5. MCP 通道沒有另外擋組織管理類請求（沿用同一套 `SystemAdminBehavior`）。
+6. **班別被參照時另有錯誤碼** `organization.workSchedule.referenced`，訊息「班別已被 {0} 筆資料引用（{1}），不能刪除」；部門是 `organization.department.referenced`。409 的 data 帶 `references[{moduleKey, moduleName, count}]` 與 `total`。
+7. **核心提供者（部門、班別）不能當擴充模組的宿主**（`IReferenceProvider.CanHostExtension = false`）。
+8. **刪除守衛算停用的模組與停用的欄位**（它們隨時可能重新啟用）；409 只列模組名稱與筆數，不列記錄標題（不洩漏讀不到的記錄）。
+9. **`fromUser` 不支援明細模組**；`field` 只接受同模組啟用中的使用者欄位，經員工參照的分支（§7.2 第一點）留給 hr1b 之後（員工主檔與記錄主體到位時再開）。`fromUser` 只能由積木包宣告，設計器唯讀顯示、改了會被拒。
+10. **停用部門不搬成員**，所以 follow 值不變、不跑同步；§7.2 表內「停用部門時」更新的情況不存在。
+11. `follow` 欄位的使用者欄位為空時可以手填；使用者沒有部門時 follow 值變空。使用者送出與預期值、已存值都不同的部門時回 400「「〈欄位〉」依「〈使用者欄位〉」目前的部門自動帶入，不能手改」。
+12. **`follow` 同步是靜默寫回**：不發事件、繞過期間鎖定與簽核的寫入後盾（同其他系統回寫），歷程來由 `orgSync`「依組織異動更新」；依部門算的公式欄位不重算（已知限制）。
+13. **報表的部門參照欄位「含下級」篩選沒做**（已知限制）：依 `RefKey` 分組與精確篩選可用；§7.1 寫的 `DepartmentScope.Expand` 只用在任務報表的部門篩選。
+14. 挑選器的關鍵字比對代碼或目前語系的名稱。
+15. 維修申請（`maintenance`）積木包 1.1.0、格式 28，設備報修加「報修部門」（`requesterDept`，`fromUser: { field: requester, mode: snapshot }`）。
+16. **Demo**：hr01「人資人員」由 Demo 產生器另建（不在測試基底的人員清單），屬總經理室、「人資」群組授予組織管理；維修 Demo 單經建單流程帶入生產部。
+
+可寫死清單（本段新增）：只有系統管理員能授予組織管理；`follow` 欄位唯讀；被參照的部門與班別不能刪除；`fromUser` 不用在明細模組。
 
 ## 8. 核心：本部門範圍與記錄主體（hr1b）
 
@@ -691,7 +714,7 @@ s3c 的設計已寫（2026-12-05，[s3c 設計](2026-12-05-s3c-accounting-design
 | 段 | 新鍵 | 格式 |
 |---|---|---|
 | hr0 | 無（公式函數是值，不是鍵）；`feeds` 目標 `core:calendar` 若做 | 不升；做 `feeds` 目標則升一號 |
-| hr1a | `fromUser`；參照 `entity: department｜workSchedule` 不是新鍵 | 升一號 |
+| hr1a | `fromUser`；參照 `entity: department｜workSchedule` 不是新鍵 | 升一號（實作為 28；27 已由 s3b4 先用） |
 | hr1b | 模組 `subject`；權限 `scope` 值 `department`、`departmentTree` | 升一號 |
 | hr2 | 無（`groupBy` 放寬是驗證放寬） | 不升 |
 | hr3a | `seedRecords` 用在應用程式套件；檢查 `noOverlap`；簽核 `from`（`limit.field` 是既有鍵，不是升版理由） | 升一號 |
