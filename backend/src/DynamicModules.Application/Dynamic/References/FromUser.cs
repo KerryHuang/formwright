@@ -37,19 +37,6 @@ internal static class FromUserFields
             .Any(f => f.Status == FieldStatus.Active && f.Config.Lookup?.ValueFieldId is not null && f.Config.Lookup.OwnFieldIds().Any(targets.Contains));
     }
 
-    /// <summary>
-    /// 補跑查表前，把第一次查表寫進的欄位還原成查表前的樣子（原本有值就還原、沒有就拿掉）：手填判定以查表前的輸入為準，
-    /// 補跑才會重算系統剛帶出的值（舊部門算出的值、部門空白時的基準值），真正手填的值照樣保護（複審 r2 必修 1）。
-    /// fromUser 欄位不在查表寫入範圍（<see cref="TargetKeys"/>），所以帶出的部門不受影響。
-    /// </summary>
-    public static void RestoreBeforeLookup(
-        Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?> beforeLookup, IEnumerable<string> looked)
-    {
-        foreach (var key in looked)
-            if (beforeLookup.TryGetValue(key, out var original)) input[key] = original;
-            else input.Remove(key);
-    }
-
     public static string? UserOf(IReadOnlyDictionary<string, JsonElement?> values, Field basis) =>
         values.TryGetValue(basis.Key, out var v) && v is { ValueKind: JsonValueKind.String } s && s.GetString() is { Length: > 0 } id ? id : null;
 

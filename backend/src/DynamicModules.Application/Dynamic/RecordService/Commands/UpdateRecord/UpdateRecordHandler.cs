@@ -100,10 +100,7 @@ public class UpdateRecordHandler(
         validRefKeys = fromUserResult.ValidRefKeys;
         systemKeys.UnionWith(fromUserResult.SystemKeys);
         if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
-        {
-            FromUserFields.RestoreBeforeLookup(input, beforeLookup, looked);
-            systemKeys.UnionWith(await lookupFill.ApplyAsync(module, input, previous, null, record.Id, noLookup, writable, ct));
-        }
+            systemKeys.UnionWith(await lookupFill.RefillAsync(module, input, beforeLookup, previous, null, record.Id, noLookup, writable, ct));
         systemKeys.UnionWith(await perUnit.ApplyAsync(module, input, previous, null, record.Id, refFilled, chainDefaults,
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct,
             new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys])));

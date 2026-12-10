@@ -67,10 +67,7 @@ public class PreviewRowHandler(
         var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, perms.Frozen, ct);
         system.UnionWith(fromUserResult.SystemKeys);
         if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
-        {
-            FromUserFields.RestoreBeforeLookup(input, beforeLookup, looked);
-            system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys));
-        }
+            system.UnionWith(await lookupFill.RefillAsync(module, input, beforeLookup, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys));
         system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct, manual: manualKeys));
 
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
