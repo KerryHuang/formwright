@@ -335,16 +335,17 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
         Confirmations().Should().Be(0);
         FieldExists(f.Id).Should().BeTrue();
-        var text = res.GetRawText();
-        text.Should().NotContain("乙的秘密報表").And.NotContain("乙的私人檢視");
-        var blockers = JsonDocument.Parse(res.GetProperty("error").GetProperty("fields").GetProperty("blockers").GetString()!).RootElement
-            .EnumerateArray().ToList();
+        BlockerNames(res).Should().NotContain(n => n.Contains("乙的秘密報表") || n.Contains("乙的私人檢視"));
+        var blockers = Blockers(res);
         var ids = blockers.Where(b => b.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number).Select(b => b.GetProperty("id").GetInt64()).ToList();
         ids.Should().Contain(myViewId).And.NotContain(otherViewId).And.NotContain(reportId);
-        blockers.Should().ContainSingle(b => b.GetProperty("kind").GetString() == "report")
-            .Which.GetProperty("count").GetInt32().Should().Be(1);
-        blockers.Where(b => b.GetProperty("kind").GetString() == "view").Select(b => b.GetProperty("name").GetString())
-            .Should().HaveCount(2).And.Contain("我的檢視");
+        var report = blockers.Should().ContainSingle(b => b.GetProperty("kind").GetString() == "report").Subject;
+        ShouldBeMasked(report);
+        report.GetProperty("count").GetInt32().Should().Be(1);
+        var views = blockers.Where(b => b.GetProperty("kind").GetString() == "view").ToList();
+        views.Should().HaveCount(2);
+        views.Should().ContainSingle(b => b.GetProperty("name").GetString() == "我的檢視");
+        ShouldBeMasked(views.Single(b => b.GetProperty("name").GetString() != "我的檢視"));
     }
 
     /// <summary>
