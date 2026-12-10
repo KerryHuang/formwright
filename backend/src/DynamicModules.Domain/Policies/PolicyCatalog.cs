@@ -367,6 +367,14 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition DesignMaxApprovalFlowsPerPackage =
         new("design.maxApprovalFlowsPerPackage", "design", PolicyKind.Integer, PolicyScope.System, "50", 1, 100, Unit: "count");
 
+    /// <summary>A43（s3b1）：鎖定組數上限（全系統；開啟套件時套件內的也照它檢查）。調低不溯及既有，只有新增時檢查。</summary>
+    public static readonly PolicyDefinition DesignMaxPeriodLockGroups =
+        new("design.maxPeriodLockGroups", "design", PolicyKind.Integer, PolicyScope.System, "20", 1, 100, Unit: "count");
+
+    /// <summary>A42（s3b1）：系統管理員可以鎖定、解鎖每一個鎖定組（主控裁決 U-04）；關掉後系統管理員也要在鎖定組的授權名單內。</summary>
+    public static readonly PolicyDefinition PeriodLockAdminOverride =
+        new("periodLock.adminOverride", "periodLock", PolicyKind.Boolean, PolicyScope.System, "true");
+
     /// <summary>A19：新模組是否自動建「名稱」欄位並設為標題欄位；「基本資料」區塊一律建立（從範本建立固定不建）。</summary>
     public static readonly PolicyDefinition ModuleCreateTitleField =
         new("module.createTitleField", "design", PolicyKind.Boolean, PolicyScope.System, "true");
@@ -647,7 +655,7 @@ public static class PolicyCatalog
          ApprovalOverdueReminderHours, ApprovalDefaultFallbackApprovers, ApprovalAlertRecipients,
          DesignMaxWorkflowStates, DesignMaxWorkflowTransitions, DesignMaxRulesPerModule, DesignMaxGroupsPerPackage,
          DesignMaxModulesPerPackage, DesignMaxFieldsPerModule, DesignMaxOptionsPerField, DesignMaxViewsPerModule,
-         DesignMaxIntegrationsPerPackage, DesignMaxApprovalFlowsPerPackage, ModuleCreateTitleField, FormDefaultColumns, FormMaxColumns,
+         DesignMaxIntegrationsPerPackage, DesignMaxApprovalFlowsPerPackage, DesignMaxPeriodLockGroups, PeriodLockAdminOverride, ModuleCreateTitleField, FormDefaultColumns, FormMaxColumns,
          ImportMaxRows, ImportMaxFileBytes, EventMaxEventsPerModule, EventMaxEffects, EventMaxDepth, EventMaxWritesPerRequest,
          EventMaxEachRows, EventScheduleCheckMinutes, RecordMaxDetailRows, ReportDrillLimit, ReportDetailLimit, ReportMaxRangeDays, DashboardMaxCards,
          MaintenanceIdempotencyRetentionDays, MaintenanceOrphanSweepGraceMinutes, CheckScanMaxViolations, CheckScanMaxGroups,

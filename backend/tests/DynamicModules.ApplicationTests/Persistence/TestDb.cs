@@ -82,6 +82,7 @@ public sealed class TestDb : IAsyncDisposable
             services.AddSingleton<IReportSqlSnapshot, PostgresReportSqlSnapshot>();
             services.AddSingleton(PostgresSettings);
             services.AddScoped<ITransactionManager, PostgresTransactionManager>();
+            services.AddScoped<DynamicModules.Domain.Repositories.Dynamic.IPeriodLockRowLocks, PostgresPeriodLockRowLocks>();
         }
         else
         {

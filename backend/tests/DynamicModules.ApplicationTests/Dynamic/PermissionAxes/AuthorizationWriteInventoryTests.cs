@@ -54,6 +54,7 @@ public class AuthorizationWriteInventoryTests
         $"{Seed}DemoPeople.cs",             // Demo 示範帳號與成員（沿用背景 GenerateDemoDataRequest 的許可）
         $"{Seed}PermissionAxesImport.cs",   // 升級帶入（Seed 許可內）
         $"{Repo}TwoFactorRepository.cs",    // 強制雙因素的群組範圍（UserGroupMapping）只讀：session 判定與存政策時批次清寬限起點（帳號安全設計 §8.7）
+        $"{Repo}PeriodLockRepository.cs",   // 期間鎖定組的鎖定、解鎖授權（PeriodLockGrant）讀寫（s3b 設計 §4.2）
     ];
 
     /// <summary>清單測試 5：四個守衛批次入口與它們該 Demand 的入口值。</summary>
@@ -175,6 +176,7 @@ public class AuthorizationWriteInventoryTests
         "DynamicModules.Persistence/SqliteDatabaseBackup.cs",              // 備份：VACUUM INTO、讀備份檔的 PRAGMA quick_check 與 migration 歷程（只寫備份檔）
         "DynamicModules.Persistence/SqliteMmapInterceptor.cs",              // PRAGMA mmap_size
         "DynamicModules.Persistence/DatabaseStartupTuning.cs",              // PRAGMA journal_mode = wal（啟動時，#20）
+        "DynamicModules.Persistence.Postgres/PostgresPeriodLockRowLocks.cs", // 期間鎖定組（PeriodLockGroup）的 FOR SHARE／FOR UPDATE 列鎖，只鎖不寫（s3b 設計 D-06）
         "DynamicModules.Persistence.Postgres/PostgresDatabaseBackup.cs",    // 備份：pg_database_size、server_version_num（只讀；快照由外部的 pg_dump 做）
         "DynamicModules.Persistence.Postgres/PostgresReportSqlSnapshot.cs", // SET TRANSACTION READ ONLY 與 statement_timeout
         "DynamicModules.Persistence.Postgres/PostgresStartupLock.cs",       // pg_advisory_lock／unlock（啟動鎖）

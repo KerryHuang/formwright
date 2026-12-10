@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Dynamic.OpsService.IDatabaseInfo, EfDatabaseInfo>();
         services.AddSingleton<IDatabaseStartupLock>(new PostgresStartupLock(connectionString));
         services.AddSingleton<IDatabaseStartupTuning, NoDatabaseStartupTuning>();
+        services.AddScoped<Domain.Repositories.Dynamic.IPeriodLockRowLocks, PostgresPeriodLockRowLocks>();
         return services.AddPersistenceRepositories();
     }
 }

@@ -9,6 +9,7 @@ using DynamicModules.Persistence.Dynamic.Query;
 using DynamicModules.Persistence.Seed;
 using DynamicModules.Persistence.Repositories.Dynamic;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -105,6 +106,9 @@ public static class DependencyInjection
         services.AddScoped<IApprovalFlowRepository, ApprovalFlowRepository>();
         services.AddScoped<IApprovalInstanceRepository, ApprovalInstanceRepository>();
         services.AddScoped<IApprovalDelegateRepository, ApprovalDelegateRepository>();
+        services.AddScoped<IPeriodLockRepository, PeriodLockRepository>();
+        // 列鎖：PostgreSQL 在 AddPostgresDatabase 先註冊 FOR SHARE／FOR UPDATE 版；其餘（SQLite、自組 DI 的測試）是 no-op
+        services.TryAddScoped<IPeriodLockRowLocks, NoPeriodLockRowLocks>();
         services.AddScoped<ReferenceProviderRegistry>();
         services.AddScoped<IDemoPeople, DemoPeopleSeeder>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

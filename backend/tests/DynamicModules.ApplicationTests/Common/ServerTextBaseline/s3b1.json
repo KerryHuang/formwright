@@ -1,0 +1,170 @@
+{
+  "PeriodLockDateLocked": {
+    "zh-TW": "{0} {1} 在已鎖定的期間（{2}，鎖定至 {3}），不能新增或改到這個日期",
+    "en-US": "{0} {1} is in a locked period ({2}, locked through {3}); records cannot be added or moved to this date",
+    "th": "{0} {1} อยู่ในงวดที่ล็อกแล้ว ({2} ล็อกถึง {3}) เพิ่มหรือเปลี่ยนมาเป็นวันที่นี้ไม่ได้",
+    "vi": "{0} {1} thuộc kỳ đã khóa ({2}, khóa đến {3}), không thể thêm hoặc đổi sang ngày này"
+  },
+  "PeriodLockRecordLocked": {
+    "zh-TW": "這筆記錄的{0}是 {1}，所屬期間已鎖定（{2}，鎖定至 {3}），不能修改、刪除或改狀態",
+    "en-US": "This record's {0} is {1} and its period is locked ({2}, locked through {3}); it cannot be edited, deleted, or change status",
+    "th": "{0} ของรายการนี้คือ {1} และงวดของรายการถูกล็อกแล้ว ({2} ล็อกถึง {3}) แก้ไข ลบ หรือเปลี่ยนสถานะไม่ได้",
+    "vi": "{0} của bản ghi này là {1}, kỳ của bản ghi đã khóa ({2}, khóa đến {3}), không thể sửa, xóa hoặc đổi trạng thái"
+  },
+  "PeriodLockHeaderLocked": {
+    "zh-TW": "「{0}」的期間已鎖定（{1}，鎖定至 {2}），不能新增、修改或刪除明細",
+    "en-US": "The period of \"{0}\" is locked ({1}, locked through {2}); detail rows cannot be added, edited, or deleted",
+    "th": "งวดของ \"{0}\" ถูกล็อกแล้ว ({1} ล็อกถึง {2}) เพิ่ม แก้ไข หรือลบรายการย่อยไม่ได้",
+    "vi": "Kỳ của \"{0}\" đã khóa ({1}, khóa đến {2}), không thể thêm, sửa hoặc xóa dòng chi tiết"
+  },
+  "PeriodLockEffectBlocked": {
+    "zh-TW": "這次操作會連帶在已鎖定的期間（{0}，鎖定至 {1}）寫入「{2}」，已全部取消",
+    "en-US": "This operation would also write to \"{2}\" in a locked period ({0}, locked through {1}), so all of it was cancelled",
+    "th": "การดำเนินการนี้จะเขียน \"{2}\" ในงวดที่ล็อกแล้ว ({0} ล็อกถึง {1}) ด้วย จึงยกเลิกทั้งหมด",
+    "vi": "Thao tác này sẽ ghi kèm vào \"{2}\" trong kỳ đã khóa ({0}, khóa đến {1}), nên đã hủy toàn bộ"
+  },
+  "PeriodLockOpenRecords": {
+    "zh-TW": "還有 {0} 筆未完成的記錄在這段期間，請先過帳、取消或改日期",
+    "en-US": "{0} unfinished records are still in this period. Post, cancel, or change their dates first",
+    "th": "ยังมีรายการที่ยังไม่เสร็จ {0} รายการในงวดนี้ โปรดผ่านรายการ ยกเลิก หรือเปลี่ยนวันที่ก่อน",
+    "vi": "Vẫn còn {0} bản ghi chưa hoàn tất trong kỳ này, vui lòng ghi sổ, hủy hoặc đổi ngày trước"
+  },
+  "PeriodLockDefineOpenRecords": {
+    "zh-TW": "改完之後會有 {0} 筆未完成的記錄落在已鎖定的期間，請先處理，或開啟「有未完成記錄時仍可鎖定」",
+    "en-US": "After this change, {0} unfinished records would fall in the locked period. Handle them first, or turn on \"Allow locking with unfinished records\"",
+    "th": "หลังเปลี่ยนแล้วจะมีรายการที่ยังไม่เสร็จ {0} รายการอยู่ในงวดที่ล็อก โปรดจัดการก่อน หรือเปิด \"ล็อกได้แม้มีรายการที่ยังไม่เสร็จ\"",
+    "vi": "Sau khi đổi sẽ có {0} bản ghi chưa hoàn tất rơi vào kỳ đã khóa, vui lòng xử lý trước hoặc bật \"Vẫn khóa được khi còn bản ghi chưa hoàn tất\""
+  },
+  "PeriodLockFutureDate": {
+    "zh-TW": "鎖定日不能晚於今天",
+    "en-US": "The lock date cannot be later than today",
+    "th": "วันที่ล็อกต้องไม่เกินวันนี้",
+    "vi": "Ngày khóa không được sau hôm nay"
+  },
+  "PeriodLockReasonRequired": {
+    "zh-TW": "解鎖要填寫原因",
+    "en-US": "Enter a reason to unlock",
+    "th": "ต้องระบุเหตุผลในการปลดล็อก",
+    "vi": "Phải nhập lý do mở khóa"
+  },
+  "PeriodLockReasonTooLong": {
+    "zh-TW": "原因最多 {0} 字",
+    "en-US": "The reason can be at most {0} characters",
+    "th": "เหตุผลยาวได้ไม่เกิน {0} ตัวอักษร",
+    "vi": "Lý do tối đa {0} ký tự"
+  },
+  "PeriodLockUnchanged": {
+    "zh-TW": "鎖定日沒有改變",
+    "en-US": "The lock date did not change",
+    "th": "วันที่ล็อกไม่ได้เปลี่ยน",
+    "vi": "Ngày khóa không thay đổi"
+  },
+  "PeriodLockNoLockRight": {
+    "zh-TW": "你沒有鎖定「{0}」的權限",
+    "en-US": "You do not have permission to lock \"{0}\"",
+    "th": "คุณไม่มีสิทธิ์ล็อก \"{0}\"",
+    "vi": "Bạn không có quyền khóa \"{0}\""
+  },
+  "PeriodLockNoUnlockRight": {
+    "zh-TW": "你沒有解鎖「{0}」的權限",
+    "en-US": "You do not have permission to unlock \"{0}\"",
+    "th": "คุณไม่มีสิทธิ์ปลดล็อก \"{0}\"",
+    "vi": "Bạn không có quyền mở khóa \"{0}\""
+  },
+  "PeriodLockStale": {
+    "zh-TW": "鎖定狀態已被其他人變更，請重新整理",
+    "en-US": "The lock was changed by someone else. Refresh and try again",
+    "th": "สถานะการล็อกถูกผู้อื่นเปลี่ยนแล้ว โปรดรีเฟรช",
+    "vi": "Trạng thái khóa đã bị người khác thay đổi, vui lòng tải lại"
+  },
+  "PeriodLockNotFound": {
+    "zh-TW": "鎖定組不存在",
+    "en-US": "The lock group does not exist",
+    "th": "ไม่มีกลุ่มล็อกนี้",
+    "vi": "Nhóm khóa không tồn tại"
+  },
+  "PeriodLockFieldDelete": {
+    "zh-TW": "這個欄位是「{0}」的期間依據欄位，不能刪除",
+    "en-US": "This field is the period date field of \"{0}\" and cannot be deleted",
+    "th": "ฟิลด์นี้เป็นฟิลด์วันที่ของงวดใน \"{0}\" ลบไม่ได้",
+    "vi": "Trường này là trường ngày xác định kỳ của \"{0}\", không thể xóa"
+  },
+  "PeriodLockFieldDisable": {
+    "zh-TW": "這個欄位是「{0}」的期間依據欄位，不能停用",
+    "en-US": "This field is the period date field of \"{0}\" and cannot be disabled",
+    "th": "ฟิลด์นี้เป็นฟิลด์วันที่ของงวดใน \"{0}\" ปิดใช้งานไม่ได้",
+    "vi": "Trường này là trường ngày xác định kỳ của \"{0}\", không thể ngừng dùng"
+  },
+  "PeriodLockFieldChangeType": {
+    "zh-TW": "這個欄位是「{0}」的期間依據欄位，不能改型別",
+    "en-US": "This field is the period date field of \"{0}\" and its type cannot be changed",
+    "th": "ฟิลด์นี้เป็นฟิลด์วันที่ของงวดใน \"{0}\" เปลี่ยนชนิดไม่ได้",
+    "vi": "Trường này là trường ngày xác định kỳ của \"{0}\", không thể đổi kiểu"
+  },
+  "PeriodLockMemberBecomesDetail": {
+    "zh-TW": "這個模組是「{0}」的成員，不能改成明細模組",
+    "en-US": "This module is a member of \"{0}\" and cannot become a detail module",
+    "th": "โมดูลนี้เป็นสมาชิกของ \"{0}\" เปลี่ยนเป็นโมดูลรายการย่อยไม่ได้",
+    "vi": "Mô-đun này là thành viên của \"{0}\", không thể đổi thành mô-đun chi tiết"
+  },
+  "PeriodLockCodeInvalid": {
+    "zh-TW": "代號格式錯誤（小寫英文、數字、連字號，2 到 40 字，英文開頭）",
+    "en-US": "Invalid code (lowercase letters, digits, and hyphens, 2 to 40 characters, starting with a letter)",
+    "th": "รหัสไม่ถูกต้อง (อักษรอังกฤษตัวเล็ก ตัวเลข ขีดกลาง 2 ถึง 40 ตัว ขึ้นต้นด้วยอักษร)",
+    "vi": "Mã không hợp lệ (chữ thường, số, gạch nối, 2 đến 40 ký tự, bắt đầu bằng chữ)"
+  },
+  "PeriodLockCodeTaken": {
+    "zh-TW": "代號已存在",
+    "en-US": "This code already exists",
+    "th": "มีรหัสนี้แล้ว",
+    "vi": "Mã này đã tồn tại"
+  },
+  "PeriodLockTooMany": {
+    "zh-TW": "鎖定組最多 {0} 個",
+    "en-US": "There can be at most {0} lock groups",
+    "th": "มีกลุ่มล็อกได้ไม่เกิน {0} กลุ่ม",
+    "vi": "Tối đa {0} nhóm khóa"
+  },
+  "PeriodLockMemberModuleInvalid": {
+    "zh-TW": "成員必須是存在、而且不是明細的模組",
+    "en-US": "A member must be an existing module that is not a detail module",
+    "th": "สมาชิกต้องเป็นโมดูลที่มีอยู่และไม่ใช่โมดูลรายการย่อย",
+    "vi": "Thành viên phải là mô-đun tồn tại và không phải mô-đun chi tiết"
+  },
+  "PeriodLockMemberDuplicate": {
+    "zh-TW": "同一個模組只能列一次",
+    "en-US": "Each module can be listed only once",
+    "th": "แต่ละโมดูลใส่ได้ครั้งเดียว",
+    "vi": "Mỗi mô-đun chỉ được liệt kê một lần"
+  },
+  "PeriodLockDateFieldInvalid": {
+    "zh-TW": "依據欄位必須是該模組自己的日期或日期時間欄位（不收公式，也不收沿參照帶出的欄位）",
+    "en-US": "The date field must be the module's own date or date-time field (not a formula or a field carried over a reference)",
+    "th": "ฟิลด์วันที่ต้องเป็นฟิลด์วันที่หรือวันที่และเวลาของโมดูลนั้นเอง (ไม่รับสูตร และไม่รับฟิลด์ที่ดึงผ่านการอ้างอิง)",
+    "vi": "Trường ngày phải là trường ngày hoặc ngày giờ của chính mô-đun đó (không nhận công thức hay trường lấy qua tham chiếu)"
+  },
+  "PeriodLockOpenStateInvalid": {
+    "zh-TW": "未完成狀態必須是該模組狀態流程的狀態",
+    "en-US": "Unfinished states must be states of the module's workflow",
+    "th": "สถานะที่ยังไม่เสร็จต้องเป็นสถานะในโฟลว์สถานะของโมดูลนั้น",
+    "vi": "Trạng thái chưa hoàn tất phải là trạng thái trong quy trình của mô-đun đó"
+  },
+  "PeriodLockUserGroupInvalid": {
+    "zh-TW": "授權群組不存在",
+    "en-US": "The permitted group does not exist",
+    "th": "ไม่มีกลุ่มที่ได้รับสิทธิ์นี้",
+    "vi": "Nhóm được cấp quyền không tồn tại"
+  },
+  "PeriodLockAppOwned": {
+    "zh-TW": "這個鎖定組由積木包「{0}」宣告，刪除積木包時才會一起刪除",
+    "en-US": "This lock group is declared by building block \"{0}\" and is removed only when the building block is deleted",
+    "th": "กลุ่มล็อกนี้ประกาศโดยบล็อกสำเร็จรูป \"{0}\" จะถูกลบพร้อมกับบล็อกเท่านั้น",
+    "vi": "Nhóm khóa này do khối dựng sẵn \"{0}\" khai báo, chỉ bị xóa khi xóa khối dựng sẵn"
+  },
+  "PeriodLockMcpReadOnly": {
+    "zh-TW": "AI 連線只能查看期間鎖定，不能鎖定、解鎖或修改",
+    "en-US": "AI connections can only view period locks; they cannot lock, unlock, or change them",
+    "th": "การเชื่อมต่อ AI ดูการล็อกงวดได้อย่างเดียว ล็อก ปลดล็อก หรือแก้ไขไม่ได้",
+    "vi": "Kết nối AI chỉ xem được khóa kỳ, không thể khóa, mở khóa hoặc sửa"
+  }
+}
