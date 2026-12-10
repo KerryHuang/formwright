@@ -83,6 +83,31 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         JsonDocument.Parse(r.GetProperty("error").GetProperty("fields").GetProperty("blockers").GetString()!).RootElement
             .EnumerateArray().Select(b => b.GetProperty("kind").GetString()!).ToList();
 
+    /// <summary>解析後的擋下項目（審查 r2 S2：名稱比對解碼後的字串，不比原始 JSON）。</summary>
+    private static List<JsonElement> Blockers(JsonElement r) =>
+        JsonDocument.Parse(r.GetProperty("error").GetProperty("fields").GetProperty("blockers").GetString()!).RootElement.EnumerateArray().ToList();
+
+    private static List<string> BlockerNames(JsonElement r) => Blockers(r).Select(b => b.GetProperty("name").GetString()!).ToList();
+
+    /// <summary>遮罩項目只剩種類、通用說明與筆數：沒有 id、模組代碼、模組名稱、報表名稱。</summary>
+    private static void ShouldBeMasked(JsonElement b)
+    {
+        foreach (var prop in new[] { "id", "moduleKey", "moduleName", "reportName" })
+            b.TryGetProperty(prop, out var v).Should().BeFalse($"遮罩項目不該有 {prop}：{v}");
+        b.GetProperty("name").GetString().Should().Contain("你看不到的引用來源");
+    }
+
+    /// <summary>有設計器讀取、新增、修改、刪除權的一般使用者（沒有任何模組權限），連線用全部範圍的權杖。</summary>
+    private async Task<McpClient> DesignerWithoutModuleRead(string userId)
+    {
+        EnsureUser(_app, userId, u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        AuthDb(db => db.Set<UserProgramPrivilege>().Add(new UserProgramPrivilege
+        {
+            UserId = userId, ProgramCode = SystemProgramCodes.Designer, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true,
+        }));
+        return await ConnectAsync(_app, IssueToken(_app, userId, AllScopes).Raw);
+    }
+
     private async Task<int> VersionOf(string key) =>
         (await JsonOf(await _admin.GetAsync($"{Base}/modules/{key}"))).GetProperty("version").GetInt32();
 
@@ -280,13 +305,14 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
 
     /// <summary>
     /// 審查 r1 M2：別人的私人報表與個人檢視引用欄位 F 時，刪除照樣被擋，但 blockers 不帶它們的名稱與 id，只回種類與數量；
-    /// 自己的個人檢視照常列出名稱與 id。
+    /// 自己的個人檢視照常列出名稱與 id。模組要啟用（檢視讀取規則同檢視清單：草稿模組的檢視讀不到，審查 r2 M4）。
     /// </summary>
     [Fact]
     public async Task DeleteField_OthersPrivateReportAndView_BlockedWithoutNamesOrIds()
     {
         var key = await CreateModule(_admin);
         var f = await AddField(_admin, key, "text");
+        await Activate(_admin, key);
         await Deactivate(f.Id);
         var moduleId = Query(_app, db => db.Set<Module>().Single(m => m.Key == key).Id);
         long reportId = 0, otherViewId = 0, myViewId = 0;
@@ -316,6 +342,42 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
             .Which.GetProperty("count").GetInt32().Should().Be(1);
         blockers.Where(b => b.GetProperty("kind").GetString() == "view").Select(b => b.GetProperty("name").GetString())
             .Should().HaveCount(2).And.Contain("我的檢視");
+    }
+
+    /// <summary>
+    /// 審查 r2 M4：呼叫者有設計器刪除權、沒有模組 A 的讀取權；A 的共用檢視引用欄位 F。刪 F 照樣被擋，檢視只回通用遮罩
+    /// （檢視讀取判斷同檢視清單：模組可讀、不是明細、有讀取權）。
+    /// </summary>
+    [Fact]
+    public async Task DeleteField_SharedViewOnModuleCallerCannotRead_Masked()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Activate(_admin, key);
+        await Deactivate(f.Id);
+        var moduleId = Query(_app, db => db.Set<Module>().Single(m => m.Key == key).Id);
+        long viewId = 0;
+        AuthDb(db =>
+        {
+            var view = new ListView { ModuleId = moduleId, OwnerUserId = null, NameI18n = TestI18n.ZhOnly("讀不到的共用檢視"), Columns = [f.Id] };
+            db.Add(view);
+            db.SaveForTests();
+            viewId = view.Id;
+        });
+        await using var designer = await DesignerWithoutModuleRead("design07");
+
+        var res = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key)), designer);
+
+        Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
+        Confirmations().Should().Be(0);
+        FieldExists(f.Id).Should().BeTrue();
+        BlockerNames(res).Should().NotContain(n => n.Contains("讀不到的共用檢視"));
+        var view = Blockers(res).Should().ContainSingle(b => b.GetProperty("kind").GetString() == "view").Subject;
+        ShouldBeMasked(view);
+        view.GetProperty("count").GetInt32().Should().Be(1);
+        // 對照：有讀取權的管理員看得到這個共用檢視
+        Blockers(await Call("delete_field", FieldArgs(f.Id, await VersionOf(key))))
+            .Should().Contain(b => b.GetProperty("kind").GetString() == "view" && b.GetProperty("id").GetInt64() == viewId);
     }
 
     /// <summary>預演時帶的 moduleVersion 已不是現在的版本：stale，不建碼（§7.4）。</summary>
