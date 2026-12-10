@@ -1,7 +1,7 @@
 import sharedOperators from '../../../../../shared/filter-operators.json';
 import { operatorNeedsValue } from 'src/domain/dynamic/condition';
 import type {
-  CatalogField, ModuleCatalog, ReportChild, ReportDataset, ReportDateRange, ReportDefinition, ReportFieldRef, ReportFilter, ReportGroup, ReportMeasure, ReportSort, ReportTopN,
+  CatalogField, ModuleCatalog, ReportChild, ReportDataset, ReportDateRange, ReportDefinition, ReportFieldRef, ReportFilter, ReportGroup, ReportLayout, ReportMeasure, ReportSort, ReportTopN,
   ReportViz,
 } from 'src/domain/dynamic/report-types';
 import { compactI18n } from 'src/domain/dynamic/i18n-text';
@@ -29,6 +29,8 @@ export interface DesignerState {
   subtotals: boolean;
   /** 只顯示前 N 名；null 是不限。 */
   topN: ReportTopN | null;
+  /** 列結構（s3b4）；null 是一般分組版面。 */
+  layout: ReportLayout | null;
   /** 載入的定義含被遮蔽的條件值（後端依觀看者遮蔽）；存回去會得到 400，所以永遠不能存。 */
   hasHidden: boolean;
 }
@@ -41,7 +43,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 export function emptyState(): DesignerState {
   return {
     name: {}, dataset: 'module', mainModuleKey: null, child: null, columns: [], groups: [], measures: [], filters: [],
-    primaryDateField: null, dateRange: null, sort: [], viz: 'table', subtotals: false, topN: null, hasHidden: false,
+    primaryDateField: null, dateRange: null, sort: [], viz: 'table', subtotals: false, topN: null, layout: null, hasHidden: false,
   };
 }
 
@@ -50,7 +52,7 @@ export function fromDefinition(def: ReportDefinition, name: I18nText = {}): Desi
   return {
     name: { ...name }, dataset: d.dataset ?? 'module', mainModuleKey: d.mainModuleKey, child: d.child ?? null, columns: d.columns, groups: d.groups, measures: d.measures,
     filters: d.filters, primaryDateField: d.primaryDateField ?? null, dateRange: d.dateRange ?? null, sort: d.sort ?? [], viz: d.viz,
-    subtotals: d.subtotals ?? false, topN: d.topN ?? null,
+    subtotals: d.subtotals ?? false, topN: d.topN ?? null, layout: d.layout ?? null,
     hasHidden: d.filters.some((f) => f.hidden) || d.measures.some((m) => m.condition?.hidden),
   };
 }
@@ -64,7 +66,7 @@ export function toDefinition(s: DesignerState): ReportDefinition {
     measures: s2.measures.map((m) => (m.condition && CONDITION_KINDS.includes(m.kind) ? { ...m, condition: plain(m.condition) } : { ...m, condition: null })),
     filters: s2.filters.map(plain), primaryDateField: s2.primaryDateField, dateRange: s2.dateRange, sort: s2.sort, viz: s2.viz,
     // 沒開就不送，舊格式的定義逐字不變（後端也是預設不輸出）
-    ...(s2.subtotals ? { subtotals: true } : {}), ...(s2.topN ? { topN: s2.topN } : {}),
+    ...(s2.subtotals ? { subtotals: true } : {}), ...(s2.topN ? { topN: s2.topN } : {}), ...(s2.layout ? { layout: s2.layout } : {}),
   };
 }
 
@@ -260,4 +262,37 @@ export function unavailableRefs(s: DesignerState, catalog: ModuleCatalog): Unava
 
 export function canSave(s: DesignerState, catalog: ModuleCatalog): boolean {
   return compactI18n(s.name) !== undefined && !s.hasHidden && !unavailableRefs(s, catalog).any && ([0, 1, 2, 3] as const).every((i) => canAdvance(s, i));
+}
+
+/** 列結構（s3b4）：開啟時一般分組版面的設定一律清掉（後端也不收並存），關閉就回到一般版面。 */
+export function setLayoutOn(s: DesignerState, on: boolean) {
+  if (!on) { s.layout = null; return; }
+  s.groups = []; s.subtotals = false; s.topN = null; s.viz = 'table'; s.sort = [];
+  s.layout = { kind: 'statement', columnGroup: null, lines: [] };
+}
+
+/** 新增一列，代號取 l1、l2…第一個沒被用過的（公式用 {代號} 引用）。 */
+export function addLine(s: DesignerState, type: 'heading' | 'data' | 'formula', label: I18nText): void {
+  if (!s.layout) return;
+  const used = new Set(s.layout.lines.map((l) => l.id));
+  let n = s.layout.lines.length + 1;
+  while (used.has(`l${n}`)) n++;
+  s.layout.lines.push({
+    id: `l${n}`, type, label, filters: type === 'data' ? [] : null, valueField: null, expand: null, expression: type === 'formula' ? '' : null,
+    negate: false, indent: 0, bold: type !== 'data', format: 'number', decimals: null,
+  });
+}
+
+export function moveLine(s: DesignerState, index: number, delta: -1 | 1) {
+  const lines = s.layout?.lines;
+  const to = index + delta;
+  if (!lines || to < 0 || to >= lines.length) return;
+  [lines[index], lines[to]] = [lines[to]!, lines[index]!];
+}
+
+/** 欄分組設了就只能有一個量值、期間只能是本期（後端規則）；回傳是否違反，畫面上提示。 */
+export function layoutColumnConflict(s: DesignerState): 'measures' | 'window' | null {
+  if (!s.layout?.columnGroup) return null;
+  if (s.measures.length !== 1) return 'measures';
+  return s.measures.some((m) => m.window) ? 'window' : null;
 }

@@ -12,3 +12,12 @@ export function useMaxTopN() {
     return typeof v === 'number' ? v : undefined;
   });
 }
+
+/** 列結構報表的列數上限：政策 report.maxStatementLines 的生效值（單一來源，後端存檔時照它擋）；還沒讀到時回 null。 */
+export function useMaxStatementLines() {
+  const policies = useEffectivePolicies(null);
+  return computed<number | null>(() => {
+    const v = policies.data.value?.values['report.maxStatementLines'];
+    return typeof v === 'number' ? v : null;
+  });
+}

@@ -7,7 +7,7 @@ import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useCopyReport, useDeleteReport, useReport, useRunReport, useSourceCatalog } from 'src/application/dynamic/queries/reports-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import { NO_RUN_FILTER, type ReportFilter, type ReportRunFilter } from 'src/domain/dynamic/report-types';
+import { NO_RUN_FILTER, type ReportFilter, type ReportRunFilter, type StatementDrill } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { saveBlob } from 'src/services/file/save-blob';
@@ -25,7 +25,7 @@ const id = computed(() => Number(route.params.id));
 const report = useReport(id);
 // 暫時篩選（期間、部門）只存頁面狀態，不進網址、不存檔；換報表就重置（看板設計 §8.2）
 const runFilter = ref<ReportRunFilter>({ ...NO_RUN_FILTER });
-watch(id, () => { runFilter.value = { ...NO_RUN_FILTER }; drillKeys.value = null; openTaskId.value = null; });
+watch(id, () => { runFilter.value = { ...NO_RUN_FILTER }; closeDrill(); openTaskId.value = null; });
 const run = useRunReport(id, locale, runFilter);
 const forbidden = computed(() => isForbidden(report.error.value));
 const notFound = computed(() => (report.error.value as ApiError | null)?.status === 404);
@@ -54,6 +54,10 @@ const filterText = (f: ReportFilter) => {
 };
 
 const drillKeys = ref<string[] | null>(null);
+// 列結構報表點格子下鑽：沒有分組鍵，用 statement 指出哪一列哪一欄（drillKeys 給空陣列只是開啟對話框）
+const drillStatement = ref<StatementDrill | null>(null);
+function drillCell(d: StatementDrill) { drillStatement.value = d; drillKeys.value = []; }
+function closeDrill() { drillKeys.value = null; drillStatement.value = null; }
 // 點明細列（任務資料來源）在原頁開任務詳細；下鑽清單留在底下，關掉就回到它。任務改過數字會變，關閉時重算
 const openTaskId = ref<number | null>(null);
 const qc = useQueryClient();
@@ -150,12 +154,12 @@ function doDelete() {
         <q-btn flat dense color="primary" :label="t('reports.retry')" data-testid="run-retry" @click="run.refetch()" />
       </div>
       <ReportResultView
-        v-else-if="run.data.value" drillable openable-tasks :result="run.data.value" :viz="detail.definition.viz" @drill="drillKeys = $event"
-        @open-task="setOpenTask"
+        v-else-if="run.data.value" drillable openable-tasks :result="run.data.value" :viz="detail.definition.viz" @drill="drillKeys = $event; drillStatement = null"
+        @drill-cell="drillCell" @open-task="setOpenTask"
       />
 
       <DrillDialog
-        :report-id="detail.id" :group-keys="drillKeys" :filter="runFilter" openable-tasks @close="drillKeys = null" @open-task="setOpenTask"
+        :report-id="detail.id" :group-keys="drillKeys" :filter="runFilter" :statement="drillStatement" openable-tasks @close="closeDrill" @open-task="setOpenTask"
       />
       <TaskDialog :task-id="openTaskId" :unavailable-text="t('reports.drillTaskUnavailable')" @update:task-id="setOpenTask" />
       <ShareDialog :report-id="detail.id" :open="shareOpen" :group-ids="detail.sharedGroupIds" @close="shareOpen = false" />

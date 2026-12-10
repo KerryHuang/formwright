@@ -5,10 +5,12 @@ import type { ModuleCatalog, ReportFieldRef } from 'src/domain/dynamic/report-ty
 import { findEntry, listFields, refKey, valueText } from '../report-catalog';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import {
-  addMeasure, clearStaleLabels, CONDITION_KINDS, defaultTopN, measureConditionKeys, normalizeStructure, operatorsOf, othersBlocker, removeGroup, removeMeasure,
+  addMeasure, clearStaleLabels, setLayoutOn, CONDITION_KINDS, defaultTopN, measureConditionKeys, normalizeStructure, operatorsOf, othersBlocker, removeGroup, removeMeasure,
   type DesignerState, type Unavailable,
 } from './designer-state';
-import { useMaxTopN } from '../use-max-top-n';
+import { useMaxStatementLines, useMaxTopN } from '../use-max-top-n';
+import { REPORT_WINDOWS, windowKey, type ReportWindow } from 'src/domain/dynamic/report-types';
+import StepLayout from './StepLayout.vue';
 import FilterRow from './FilterRow.vue';
 
 const props = defineProps<{ state: DesignerState; catalog: ModuleCatalog; unavailable: Unavailable }>();
@@ -21,6 +23,16 @@ const entries = computed(() => listFields(props.catalog, s.child, t('reports.tit
 // 小計與前 N 名（s3b3）：分組、量值、合併子模組改了就整理一次（分組不到兩個關小計、排名量值被刪改選第一個…）
 watch(() => [s.groups.length, s.measures.map((m) => m.id).join(), s.child?.moduleKey, props.catalog], () => normalizeStructure(s, props.catalog));
 const maxTopN = useMaxTopN();
+const maxStatementLines = useMaxStatementLines();
+// 列結構（s3b4）只有動態模組資料來源能用；開了之後一般分組、小計、前 N 名都不能並存
+const canLayout = computed(() => s.dataset === 'module' && s.measures.length > 0);
+// 量值的期間（s3b4 §7）：沒設是本期；設了欄分組的列結構只能用本期
+const windowOptions = computed(() => REPORT_WINDOWS.map((w) => ({ value: w.key, label: t(`reports.designer.window.${w.key}`) })));
+function setWindow(i: number, key: string) {
+  const w: ReportWindow | null = REPORT_WINDOWS.find((x) => x.key === key)?.window ?? null;
+  if (w) s.measures[i]!.window = { ...w };
+  else delete s.measures[i]!.window;
+}
 const canSubtotals = computed(() => s.groups.length >= 2);
 const topNOn = computed(() => s.topN !== null);
 function toggleTopN(on: boolean) {
@@ -103,9 +115,9 @@ const measureText = (i: number) => {
 
 <template>
   <div class="column q-gutter-y-md" data-testid="designer-step-3">
-    <div class="text-subtitle2">{{ t('reports.designer.groups') }}</div>
-    <div class="text-caption text-muted">{{ t('reports.designer.groupsHint') }}</div>
-    <div v-for="(g, i) in s.groups" :key="i" class="row items-center q-gutter-x-sm" :data-testid="`group-row-${i}`">
+    <div v-if="!s.layout" class="text-subtitle2">{{ t('reports.designer.groups') }}</div>
+    <div v-if="!s.layout" class="text-caption text-muted">{{ t('reports.designer.groupsHint') }}</div>
+    <div v-for="(g, i) in s.layout ? [] : s.groups" :key="i" class="row items-center q-gutter-x-sm" :data-testid="`group-row-${i}`">
       <template v-if="findEntry(entries, g.field)">
         <span>{{ findEntry(entries, g.field)!.label }}</span>
         <q-select
@@ -118,7 +130,7 @@ const measureText = (i: number) => {
       <q-btn flat dense round icon="close" :aria-label="t('reports.designer.remove')" :data-testid="`group-remove-${i}`" @click="removeGroup(s, i)" />
     </div>
     <q-select
-      dense outlined emit-value map-options :label="t('reports.designer.addGroup')" :options="groupable" :model-value="addingGroup"
+      v-if="!s.layout" dense outlined emit-value map-options :label="t('reports.designer.addGroup')" :options="groupable" :model-value="addingGroup"
       data-testid="group-add" @update:model-value="addGroup"
     />
 
@@ -133,6 +145,10 @@ const measureText = (i: number) => {
         v-if="hasDecimals(m.kind)" dense outlined emit-value map-options class="q-ml-md q-mb-sm" style="max-width: 24rem"
         :label="t('reports.designer.decimals')" :options="decimalOptions" :model-value="m.decimals ?? null" :data-testid="`measure-decimals-${i}`"
         @update:model-value="setDecimals(i, $event)"
+      />
+      <q-select
+        dense outlined emit-value map-options class="q-ml-md q-mb-sm" style="max-width: 24rem" :label="t('reports.designer.window.label')" :options="windowOptions"
+        :model-value="windowKey(m.window)" :disable="!!s.layout?.columnGroup" :data-testid="`measure-window-${i}`" @update:model-value="setWindow(i, $event)"
       />
       <FilterRow
         v-if="CONDITION_KINDS.includes(m.kind) && m.condition" class="q-ml-md" :filter="m.condition" :entries="entries" :tid="`measure-cond-${i}`"
@@ -159,7 +175,14 @@ const measureText = (i: number) => {
       <q-btn outline no-caps :label="t('reports.designer.addMeasure')" :disable="!canAddMeasure" data-testid="measure-add" @click="add" />
     </div>
 
-    <template v-if="s.groups.length > 0 && s.measures.length > 0">
+    <template v-if="canLayout">
+      <q-separator />
+      <div class="text-subtitle2">{{ t('reports.designer.layout.title') }}</div>
+      <q-toggle dense :model-value="!!s.layout" :label="t('reports.designer.layout.toggle')" data-testid="layout-toggle" @update:model-value="setLayoutOn(s, $event)" />
+      <StepLayout v-if="s.layout" :state="s" :catalog="catalog" :max-lines="maxStatementLines" />
+    </template>
+
+    <template v-if="!s.layout && s.groups.length > 0 && s.measures.length > 0">
       <q-separator />
       <div class="text-subtitle2">{{ t('reports.designer.structureTitle') }}</div>
       <q-toggle

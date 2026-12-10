@@ -35,7 +35,7 @@ describe('DrillDialog', () => {
   it('drill truncated shows notice, detail rows and the dedupe note', async () => {
     api.drillReport.mockResolvedValue(RESULT);
     await open(['a']);
-    expect(api.drillReport).toHaveBeenCalledWith(3, ['a'], null, 'zh-TW', { range: null, departmentIds: [], includeSubDepartments: true });
+    expect(api.drillReport).toHaveBeenCalledWith(3, ['a'], null, 'zh-TW', { range: null, departmentIds: [], includeSubDepartments: true }, null);
     expect(q('drill-truncated')!.textContent).toContain('明細太多，只顯示前 1 列');
     expect(q('report-detail-table')!.textContent).toContain('SO-1');
     expect(q('deduped-note')).not.toBeNull();
@@ -62,7 +62,7 @@ describe('DrillDialog', () => {
     api.drillReport.mockResolvedValue({ ...RESULT, taskIds: [77] });
     const filter = { range: { kind: 'thisMonth', n: null }, departmentIds: [4, 5], includeSubDepartments: false };
     await open(['a'], { filter, openableTasks: true });
-    expect(api.drillReport).toHaveBeenCalledWith(3, ['a'], { kind: 'thisMonth', n: null }, 'zh-TW', filter);
+    expect(api.drillReport).toHaveBeenCalledWith(3, ['a'], { kind: 'thisMonth', n: null }, 'zh-TW', filter, null);
     (q('detail-row-0') as HTMLElement).click();
     expect(mounted!.emitted('openTask')).toEqual([[77]]);
   });

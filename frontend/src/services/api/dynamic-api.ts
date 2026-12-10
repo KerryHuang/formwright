@@ -6,7 +6,7 @@ import type {
   AdminDashboardDetail, AdminDashboardItem, CardResult, DashboardCard, DashboardDetail, DashboardLayout, DashboardList,
 } from 'src/domain/dynamic/dashboard-types';
 import type {
-  CatalogModule, DrillResult, ModuleCatalog, ReportDatasetItem, ReportDateRange, ReportDefinition, ReportDetail, ReportItem, ReportResult, ReportRunFilter, ReportShareTarget,
+  CatalogModule, DrillResult, ModuleCatalog, ReportDatasetItem, ReportDateRange, ReportDefinition, ReportDetail, ReportItem, ReportResult, ReportRunFilter, ReportShareTarget, StatementDrill,
 } from 'src/domain/dynamic/report-types';
 import type { AvailabilityHint, AvailabilityQuery, AvailabilityReport, AvailableAmount, SuggestionResponse } from 'src/domain/dynamic/availability';
 import type { MeTheme, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
@@ -670,8 +670,8 @@ export const dynamicApi = {
   /** filter 是報表頁的暫時篩選；沒有部門時不送部門欄位（模組報表一律不送）。 */
   runReport: (id: number, range: ReportDateRange | null, locale: string, filter?: ReportRunFilter) =>
     http.post<ReportResult>(`/reports/${id}/run`, { range, ...departmentBody(filter) }, { params: { locale } }).then(data),
-  drillReport: (id: number, groupKeys: string[], range: ReportDateRange | null, locale: string, filter?: ReportRunFilter) =>
-    http.post<DrillResult>(`/reports/${id}/drill`, { groupKeys, range, ...departmentBody(filter) }, { params: { locale } }).then(data),
+  drillReport: (id: number, groupKeys: string[], range: ReportDateRange | null, locale: string, filter?: ReportRunFilter, statement?: StatementDrill | null) =>
+    http.post<DrillResult>(`/reports/${id}/drill`, { groupKeys, range, ...departmentBody(filter), ...(statement ? { statement, measureId: statement.measureId } : {}) }, { params: { locale } }).then(data),
   getReportDatasets: (locale: string) => http.get<ReportDatasetItem[]>('/reports/datasets', { params: { locale } }).then(data),
   getReportDatasetCatalog: (dataset: string, locale: string) =>
     http.get<ModuleCatalog>(`/reports/datasets/${encodeURIComponent(dataset)}/catalog`, { params: { locale } }).then(data),

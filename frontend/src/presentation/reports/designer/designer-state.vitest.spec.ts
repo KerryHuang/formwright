@@ -352,4 +352,31 @@ describe('小計與前 N 名的整理（s3b3）', () => {
     expect(s.topN).toBeNull();
     expect(JSON.stringify(toDefinition(s))).not.toMatch(/subtotals|topN/);
   });
+
+  it('layout on clears groups and structure, adds lines with unique ids, round-trips through toDefinition (s3b4)', async () => {
+    const { emptyState, setLayoutOn, addLine, moveLine, layoutColumnConflict, toDefinition, fromDefinition } = await import('./designer-state');
+    const s = emptyState();
+    const f = { source: 'main' as const, fieldId: 1, viaFieldId: null };
+    s.groups.push({ field: f, bucket: null });
+    s.measures.push({ id: 'm1', kind: 'sum', field: f, window: { from: 'beginning', to: 'rangeEnd' } });
+    s.subtotals = true;
+    setLayoutOn(s, true);
+    expect(s.groups).toEqual([]);
+    expect(s.subtotals).toBe(false);
+    addLine(s, 'data', { 'zh-TW': 'A' });
+    addLine(s, 'formula', { 'zh-TW': 'B' });
+    s.layout!.lines.splice(0, 1);
+    addLine(s, 'heading', { 'zh-TW': 'C' });
+    expect(new Set(s.layout!.lines.map((l) => l.id)).size).toBe(2);
+    moveLine(s, 0, 1);
+    expect(s.layout!.lines[1]!.label['zh-TW']).toBe('B');
+    s.layout!.columnGroup = { field: f, bucket: 'month' };
+    expect(layoutColumnConflict(s)).toBe('window');
+    const def = toDefinition(s);
+    expect(def.layout!.lines).toHaveLength(2);
+    expect(def.measures[0]!.window).toEqual({ from: 'beginning', to: 'rangeEnd' });
+    expect(fromDefinition(def).layout).toEqual(s.layout);
+    setLayoutOn(s, false);
+    expect(JSON.stringify(toDefinition(s))).not.toMatch(/layout/);
+  });
 });

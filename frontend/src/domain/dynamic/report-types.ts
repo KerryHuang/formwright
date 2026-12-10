@@ -49,7 +49,18 @@ export interface ReportResult {
   subtotals?: ReportSubtotal[] | null;
   /** 前 N 名的「其他」（定義開了才有）。 */
   others?: ReportOthers[] | null;
+  /** 列結構報表的結果（s3b4）；有值時畫面用損益表式的表格，groups 為空。 */
+  statement?: ReportStatement | null;
 }
+/** 列結構結果（s3b4 §8.4）：values 對齊 columns；標題列沒有數字；children 是展開的子列。百分比是小數（0.4＝40%）。 */
+export interface StatementColumn { key: string; label: string; measureId: string; valueType: string; decimals?: number | null }
+export interface StatementLine {
+  id: string; type: 'heading' | 'data' | 'formula'; label: string; indent: number; bold: boolean; format: 'number' | 'percent'; decimals?: number | null;
+  values: (number | null)[]; expandKey?: string | null; children?: StatementLine[] | null;
+}
+/** 列結構下鑽（s3b4 §8.5）：點哪一列、哪一欄（columnKey 空是合計欄）、哪個展開子列。 */
+export interface StatementDrill { lineId: string; columnKey: string | null; expandKey: string | null; measureId: string | null }
+export interface ReportStatement { columns: StatementColumn[]; lines: StatementLine[] }
 export interface DrillResult extends ReportResult { truncated: boolean }
 
 export interface ReportItem {
@@ -78,7 +89,26 @@ export interface ReportFilter { field: ReportFieldRef; op: string; value?: unkno
 export interface ReportGroup { field: ReportFieldRef; bucket?: string | null; blankLabel?: I18nText | null; dueSoonDays?: ReportFieldRef | null }
 
 /** decimals 只給 avg、median：顯示的小數位數（#153），沒設照預設顯示。 */
-export interface ReportMeasure { id: string; kind: string; field?: ReportFieldRef | null; condition?: ReportFilter | null; label?: I18nText; decimals?: number }
+export interface ReportMeasure { id: string; kind: string; field?: ReportFieldRef | null; condition?: ReportFilter | null; label?: I18nText; decimals?: number; window?: ReportWindow | null }
+/** 量值的期間基準（s3b4 §7）：沒設是本期；from 是 rangeStart|fiscalYearStart|beginning，to 是 rangeEnd|beforeRangeStart。 */
+export interface ReportWindow { from: string; to: string }
+/** 量值期間的五種選法（s3b4 §7.2）；null 是本期。 */
+export const REPORT_WINDOWS: { key: string; window: ReportWindow | null }[] = [
+  { key: 'thisPeriod', window: null },
+  { key: 'opening', window: { from: 'beginning', to: 'beforeRangeStart' } },
+  { key: 'closing', window: { from: 'beginning', to: 'rangeEnd' } },
+  { key: 'yearToDate', window: { from: 'fiscalYearStart', to: 'rangeEnd' } },
+  { key: 'yearStartToOpening', window: { from: 'fiscalYearStart', to: 'beforeRangeStart' } },
+];
+export const windowKey = (w: ReportWindow | null | undefined) =>
+  REPORT_WINDOWS.find((x) => (x.window?.from ?? '') === (w?.from ?? '') && (x.window?.to ?? '') === (w?.to ?? ''))?.key ?? 'thisPeriod';
+/** 列結構（s3b4 §8.1）：filters、valueField、expand 用的欄位引用與一般報表同一種。 */
+export interface ReportLine {
+  id: string; type: 'heading' | 'data' | 'formula'; label: I18nText; filters?: ReportFilter[] | null; valueField?: ReportFieldRef | null;
+  expand?: { field: ReportFieldRef; hideZero: boolean } | null; expression?: string | null; negate: boolean; indent: number; bold: boolean;
+  format: 'number' | 'percent'; decimals?: number | null;
+}
+export interface ReportLayout { kind: 'statement'; columnGroup?: { field: ReportFieldRef; bucket?: string | null } | null; lines: ReportLine[] }
 export interface ReportChild { moduleKey: string; linkFieldId: number }
 export interface ReportSort { key: string; desc: boolean }
 /** 前 N 名（s3b3 §6.1）：by 是量值 Id；scope：all 全部分組一起排，perParent 最後一層在各自的上層分組內排；others 其餘併成「其他」。 */
@@ -100,6 +130,8 @@ export interface ReportDefinition {
   /** 顯示除最後一層以外每一層的小計（兩個以上分組才能開，s3b3 §5）。 */
   subtotals?: boolean;
   topN?: ReportTopN | null;
+  /** 列結構（s3b4）；沒有就是一般分組版面。 */
+  layout?: ReportLayout | null;
 }
 export interface ReportDetail extends ReportItem { definition: ReportDefinition; canExport: boolean }
 

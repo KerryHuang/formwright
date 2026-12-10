@@ -323,4 +323,33 @@ describe('ReportResultView 小計與前 N 名（s3b3）', () => {
     expect(groups.slice(3).map((g) => g.groupLabels.join('/'))).toEqual(['甲/其他', '乙/其他']);
     expect(groups.slice(3).map((g) => g.values.m1)).toEqual([5, 2]);
   });
+
+  it('renders a statement result as an indented table, percent as percentage, drill only on data cells (s3b4)', async () => {
+    const result: ReportResult = {
+      ...OK, groups: [], total: null,
+      statement: {
+        columns: [
+          { key: '2026-10', label: '2026-10', measureId: 'm1', valueType: 'number' }, { key: '2026-11', label: '2026-11', measureId: 'm1', valueType: 'number' },
+          { key: '__total', label: '合計', measureId: 'm1', valueType: 'number' }, { key: 'x4', label: 'x4', measureId: 'm1', valueType: 'number' },
+        ],
+        lines: [
+          { id: 'h', type: 'heading', label: '標題', indent: 0, bold: true, format: 'number', values: [] },
+          { id: 'a', type: 'data', label: '良品', indent: 1, bold: false, format: 'number', values: [90, 80, 170, null], children: [
+            { id: 'a1', type: 'data', label: '外觀', indent: 2, bold: false, format: 'number', values: [1, 2, 3, null], expandKey: 'opt_x' }] },
+          { id: 'r', type: 'formula', label: '良率', indent: 0, bold: true, format: 'percent', decimals: 1, values: [0.9, 0.8, 0.85, null] },
+        ],
+      },
+    };
+    const w = mountView(result, 'table', 'zh-TW', true);
+    expect(has(w, 'report-statement-table').exists()).toBe(true);
+    expect(has(w, 'report-group-table').exists()).toBe(false);
+    expect(has(w, 'statement-scroll-hint').exists()).toBe(true);
+    expect(has(w, 'statement-cell-1-0').text()).toBe('90');
+    expect(has(w, 'statement-cell-3-0').text()).toBe('90.0%');
+    expect(has(w, 'statement-cell-1-3').text()).toBe('');
+    await has(w, 'statement-cell-2-1').trigger('click');
+    await has(w, 'statement-cell-3-1').trigger('click');
+    expect(w.emitted('drillCell')).toEqual([[{ lineId: 'a', columnKey: '2026-11', expandKey: 'opt_x', measureId: 'm1' }]]);
+  });
 });
+

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { toValue, type MaybeRef } from 'vue';
-import { NO_RUN_FILTER, type ReportDataset, type ReportDefinition, type ReportRunFilter } from 'src/domain/dynamic/report-types';
+import { NO_RUN_FILTER, type ReportDataset, type ReportDefinition, type ReportRunFilter, type StatementDrill } from 'src/domain/dynamic/report-types';
 import type { I18nText } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 
@@ -27,10 +27,11 @@ export function useRunReport(id: MaybeRef<number>, locale: MaybeRef<string>, fil
 /** 下鑽：groupKeys 為 null 時不查。 */
 export function useDrillReport(
   id: MaybeRef<number>, groupKeys: MaybeRef<string[] | null>, locale: MaybeRef<string>, filter: MaybeRef<ReportRunFilter> = NO_RUN_FILTER,
+  statement: MaybeRef<StatementDrill | null> = null,
 ) {
   return useQuery({
-    queryKey: ['report-drill', id, groupKeys, locale, filter],
-    queryFn: () => dynamicApi.drillReport(toValue(id), toValue(groupKeys)!, toValue(filter).range, toValue(locale), toValue(filter)),
+    queryKey: ['report-drill', id, groupKeys, locale, filter, statement],
+    queryFn: () => dynamicApi.drillReport(toValue(id), toValue(groupKeys)!, toValue(filter).range, toValue(locale), toValue(filter), toValue(statement)),
     enabled: () => toValue(groupKeys) !== null,
     staleTime: 0,
     gcTime: 0,

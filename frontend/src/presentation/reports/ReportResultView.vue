@@ -2,13 +2,13 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { CardResult } from 'src/domain/dynamic/dashboard-types';
-import type { ReportColumn, ReportGroupResult, ReportOthers, ReportResult, ReportSubtotal } from 'src/domain/dynamic/report-types';
+import type { ReportColumn, ReportGroupResult, ReportOthers, ReportResult, ReportSubtotal, StatementDrill, StatementLine } from 'src/domain/dynamic/report-types';
 import ReportChart from './ReportChart.vue';
 import { formatValue } from './report-format';
 
 /** openableTasks：任務資料來源的明細列可以點開任務（taskIds 逐列對齊）；儀表板卡片不開。 */
 const props = defineProps<{ result: ReportResult; viz: string; chartHeight?: string; drillable?: boolean; openableTasks?: boolean }>();
-const emit = defineEmits<{ drill: [groupKeys: string[]]; openTask: [taskId: number] }>();
+const emit = defineEmits<{ drill: [groupKeys: string[]]; drillCell: [cell: StatementDrill]; openTask: [taskId: number] }>();
 const hasTaskLinks = computed(() => !!props.openableTasks && !!props.result.taskIds?.length);
 const taskIdAt = (ri: number) => (props.openableTasks ? (props.result.taskIds?.[ri] ?? null) : null);
 const { t, locale } = useI18n();
@@ -24,6 +24,25 @@ const stateText = computed(() => {
   return (s === 'restricted' || s === 'fieldMissing' || s === 'tooMany') && props.result.message ? props.result.message : t(key);
 });
 
+// 列結構報表（s3b4）：損益表式表格，只有表格、沒有圖；第一欄（列名）固定，欄多時只在 .report-table-scroll 內橫捲
+const statement = computed(() => props.result.statement ?? null);
+type StatementRow = { line: StatementLine; parent: StatementLine | null };
+const statementRows = computed<StatementRow[]>(() =>
+  (statement.value?.lines ?? []).flatMap((l) => [{ line: l, parent: null }, ...(l.children ?? []).map((c) => ({ line: c, parent: l }))]));
+const manyColumns = computed(() => (statement.value?.columns.length ?? 0) > 3);
+function statementText(v: number | null | undefined, l: StatementLine) {
+  if (v === null || v === undefined) return '';
+  return l.format === 'percent' ? formatValue(v * 100, 'percent', locale.value, l.decimals ?? 1) : formatValue(v, 'number', locale.value, l.decimals ?? undefined);
+}
+function drillStatementCell(r: StatementRow, ci: number) {
+  if (!props.drillable || r.line.type === 'heading' || r.line.type === 'formula') return;
+  const col = statement.value!.columns[ci]!;
+  const total = col.key === '__total';
+  emit('drillCell', {
+    lineId: (r.parent ?? r.line).id, columnKey: total || col.key === col.measureId ? null : col.key,
+    expandKey: r.parent ? (r.line.expandKey ?? null) : null, measureId: col.measureId,
+  });
+}
 const groupCols = computed(() => props.result.columns.filter((c) => c.role === 'group'));
 const measureCols = computed(() => props.result.columns.filter((c) => c.role === 'measure'));
 const fieldCols = computed(() => props.result.columns.filter((c) => c.role === 'field'));
@@ -98,7 +117,33 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
       </div>
       <div v-if="result.state === 'empty'" data-testid="state-empty">{{ stateText }}</div>
       <template v-else>
-        <div v-if="showIndicator" class="row q-gutter-md stat-tiles" data-testid="report-indicator">
+        <template v-if="statement">
+          <div v-if="manyColumns" class="text-caption text-muted statement-scroll-hint" data-testid="statement-scroll-hint">{{ t('reports.statement.scrollHint') }}</div>
+          <div class="report-table-scroll">
+            <q-markup-table flat bordered dense :wrap-cells="compact" class="statement-table" data-testid="report-statement-table">
+              <thead>
+                <tr>
+                  <th class="text-left statement-sticky" />
+                  <th v-for="c in statement.columns" :key="c.key" class="text-right">{{ c.label }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(r, ri) in statementRows" :key="ri" :class="{ 'text-weight-bold': r.line.bold, 'statement-heading': r.line.type === 'heading' }"
+                  :data-testid="`statement-row-${ri}`"
+                >
+                  <td class="statement-sticky" :style="{ paddingLeft: `${8 + r.line.indent * 16}px` }">{{ r.line.label }}</td>
+                  <td
+                    v-for="(c, ci) in statement.columns" :key="c.key" class="report-cell-value text-right"
+                    :class="{ 'row-clickable': drillable && r.line.type === 'data' }" :data-testid="`statement-cell-${ri}-${ci}`"
+                    @click="drillStatementCell(r, ci)"
+                  >{{ r.line.type === 'heading' ? '' : statementText(r.line.values[ci], r.line) }}</td>
+                </tr>
+              </tbody>
+            </q-markup-table>
+          </div>
+        </template>
+        <div v-else-if="showIndicator" class="row q-gutter-md stat-tiles" data-testid="report-indicator">
           <q-card v-for="m in measureCols" :key="m.key" flat bordered class="q-pa-md">
             <div class="text-caption">{{ m.label }}</div>
             <div class="text-stat">{{ fmt(result.total?.[m.key], m) }}</div>
@@ -191,6 +236,8 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
 .report-result { min-width: 0; }
 .report-result-meta { overflow-wrap: anywhere; }
 .report-table-scroll { overflow-x: auto; max-width: 100%; }
+.statement-sticky { position: sticky; left: 0; z-index: 1; background: var(--q-bg-surface, inherit); text-align: left; min-width: 9rem; }
+.statement-heading td { background: rgba(127, 127, 127, 0.08); }
 .report-result--compact .report-cell-text { overflow-wrap: anywhere; }
 .report-result--compact .report-cell-value { white-space: nowrap; }
 </style>

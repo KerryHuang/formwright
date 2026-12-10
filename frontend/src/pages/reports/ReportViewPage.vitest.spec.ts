@@ -206,7 +206,7 @@ describe('ReportViewPage', () => {
     api.drillReport.mockResolvedValue({ ...RESULT, truncated: false, groups: null, columns: [{ key: 'main:5:', label: '單號', role: 'field', valueType: 'text' }], detailRows: [['SO-1']] });
     q('group-row-0')!.click();
     await flushPromises();
-    expect(api.drillReport).toHaveBeenCalledWith(7, ['a'], null, 'zh-TW', { range: null, departmentIds: [], includeSubDepartments: true });
+    expect(api.drillReport).toHaveBeenCalledWith(7, ['a'], null, 'zh-TW', { range: null, departmentIds: [], includeSubDepartments: true }, null);
     expect(q('report-detail-table')!.textContent).toContain('SO-1');
   });
 
@@ -297,7 +297,7 @@ describe('ReportViewPage', () => {
       api.drillReport.mockResolvedValue(DRILL);
       q('group-row-0')!.click();
       await flushPromises();
-      expect(api.drillReport).toHaveBeenCalledWith(7, ['a'], null, 'zh-TW', { range: null, departmentIds: [1], includeSubDepartments: true });
+      expect(api.drillReport).toHaveBeenCalledWith(7, ['a'], null, 'zh-TW', { range: null, departmentIds: [1], includeSubDepartments: true }, null);
     });
 
     it('switching to another report resets the filter', async () => {
