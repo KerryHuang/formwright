@@ -1,4 +1,3 @@
-using System.Globalization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.SaveConversion;
@@ -8,6 +7,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -307,6 +307,4 @@ public sealed class ShipmentScenario : IDemoScenario
 
     private static Func<DemoContext, DemoRecord, UpdateRecordRequest> ShipmentStatus(string code) =>
         (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Inventory!.Values("shipment", ("status", ctx.Inventory.Opt("shipment", code))), r.RowVersion);
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

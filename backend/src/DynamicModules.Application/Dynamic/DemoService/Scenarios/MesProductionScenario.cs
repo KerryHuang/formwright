@@ -4,6 +4,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -273,6 +274,4 @@ public sealed class MesProductionScenario : IDemoScenario
 
     private static Func<DemoContext, DemoRecord, UpdateRecordRequest> Status(string module, string code) =>
         (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Values(module, ("status", ctx.Opt(module, code))), r.RowVersion);
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

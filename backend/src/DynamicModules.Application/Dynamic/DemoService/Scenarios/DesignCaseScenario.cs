@@ -1,10 +1,10 @@
-using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AttachmentService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.TaskService;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -218,6 +218,4 @@ public sealed class DesignCaseScenario : IDemoScenario
     }
 
     private static DateOnly Day(DemoPlan plan, int offset) => plan.Today.AddDays(offset);
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

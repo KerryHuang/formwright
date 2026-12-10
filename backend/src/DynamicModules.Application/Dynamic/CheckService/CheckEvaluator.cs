@@ -133,7 +133,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         }
         if (agg.MissingScaled > 0) return new GroupOutcome(null, ServiceResult.Conflict(Incomplete), 0, null);
 
-        var value = sumField is null ? agg.Count : agg.ScaledSum / Pow10(ScaledNumber.ScaleOf(sumField));
+        var value = sumField is null ? agg.Count : agg.ScaledSum / ScaledNumber.Pow10(ScaledNumber.ScaleOf(sumField));
         var message = def.Message.Resolve(locale.Current);
         var limit = await LimitAsync(def.Assert.Limit, group.Source, ct);
         if (limit is null)
@@ -314,11 +314,4 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     };
 
     private static string Format(decimal d) => d.ToString("0.############################", CultureInfo.InvariantCulture);
-
-    private static decimal Pow10(int n)
-    {
-        var r = 1m;
-        for (var i = 0; i < n; i++) r *= 10m;
-        return r;
-    }
 }

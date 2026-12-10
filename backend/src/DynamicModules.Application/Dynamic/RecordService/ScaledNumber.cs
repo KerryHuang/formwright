@@ -50,7 +50,7 @@ public static class ScaledNumber
         }
     }
 
-    private static decimal Pow10(int n)
+    internal static decimal Pow10(int n)
     {
         var r = 1m;
         for (var i = 0; i < n; i++) r *= 10m;

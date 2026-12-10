@@ -1,6 +1,6 @@
-using System.Globalization;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -68,6 +68,4 @@ public sealed class StockDocScenario : IDemoScenario
         // 沒開生產時沒有工令可檢查，不留這張
         if (workorder is not null) Doc("issue", OverReturnRemark, "PT-003", 7, false, Issue("issue-return"), workorder);
     }
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

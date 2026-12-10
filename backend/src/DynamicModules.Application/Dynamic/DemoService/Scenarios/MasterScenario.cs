@@ -3,6 +3,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -499,6 +500,4 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     }
 
     private static System.Text.Json.JsonElement? Json(string value) => System.Text.Json.JsonSerializer.SerializeToElement(value);
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 }

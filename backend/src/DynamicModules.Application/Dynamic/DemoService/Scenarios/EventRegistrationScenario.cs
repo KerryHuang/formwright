@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ApprovalService;
@@ -9,6 +8,7 @@ using DynamicModules.Application.Dynamic.WorkflowService.Data;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -173,6 +173,4 @@ public sealed class EventRegistrationScenario : IDemoScenario
         if (!created.IsSuccess) return created;
         return await demo.Sender.Send(new SaveWorkflowRequest(moduleKey, Workflow(new TransitionApproval(true, ApprovalNoMatch.Direct))), ct);
     }
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

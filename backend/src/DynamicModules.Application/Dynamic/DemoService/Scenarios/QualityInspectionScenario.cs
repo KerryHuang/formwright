@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -88,6 +88,4 @@ public sealed class QualityInspectionScenario : IDemoScenario
             });
         }
     }
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -113,6 +113,4 @@ public sealed class RepairScenario : IDemoScenario
     }
 
     private static JsonElement? Json(object value) => JsonSerializer.SerializeToElement(value);
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

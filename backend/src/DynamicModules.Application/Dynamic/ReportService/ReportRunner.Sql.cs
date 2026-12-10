@@ -19,13 +19,6 @@ public partial class ReportRunner
     /// <summary>規劃的結果：Query 為 null 時 Reasons 說明為什麼不能走 SQL。</summary>
     private sealed record SqlPlanning(ReportSqlQuery? Query, List<string> Reasons);
 
-    private static decimal Pow10(int n)
-    {
-        var r = 1m;
-        for (var i = 0; i < n; i++) r *= 10m;
-        return r;
-    }
-
     /// <summary>欄位型別 → 索引欄種類；null 表示 SQL 路徑不支援這個型別。</summary>
     private static ReportSqlKind? KindOf(Field f) => f.Type switch
     {
@@ -141,7 +134,7 @@ public partial class ReportRunner
         /// </summary>
         private ReportSqlCondition? NumberCondition(ReportSqlField field, FilterOperator op, JsonElement v, string name)
         {
-            var factor = Pow10(field.Scale);
+            var factor = ScaledNumber.Pow10(field.Scale);
             try
             {
                 switch (op)
@@ -296,7 +289,7 @@ public partial class ReportRunner
             case ReportSqlKind.Number:
                 if (key.Length == 0) return new(field, ReportSqlOp.Empty, []);
                 if (!decimal.TryParse(key, NumberStyles.Number, CultureInfo.InvariantCulture, out var n)) return null;
-                var scaled = n * Pow10(field.Scale);
+                var scaled = n * ScaledNumber.Pow10(field.Scale);
                 return scaled == decimal.Truncate(scaled) && scaled is >= long.MinValue and <= long.MaxValue
                     ? new(field, ReportSqlOp.Eq, [(long)scaled]) : null;
             case ReportSqlKind.Date:
@@ -384,7 +377,7 @@ public partial class ReportRunner
     private static decimal Normalize(decimal d) => d / 1.0000000000000000000000000000m;
 
     private static string NumberKey(long? scaled, int scale) =>
-        scaled is null ? "" : ((decimal)scaled.Value / Pow10(scale)).ToString("0.############################", CultureInfo.InvariantCulture);
+        scaled is null ? "" : ((decimal)scaled.Value / ScaledNumber.Pow10(scale)).ToString("0.############################", CultureInfo.InvariantCulture);
 
     private static Dictionary<string, decimal?> MeasureValues(ReportSqlRow row, IReadOnlyList<ReportSqlMeasure> measures)
     {
@@ -399,11 +392,11 @@ public partial class ReportRunner
                 "countChild" => 0,
                 "ratio" => row.RowCount == 0 ? null : (decimal)raw.Hit / row.RowCount,
                 "countIf" => raw.Hit,
-                "sum" => raw.Count == 0 ? null : Normalize(Sum(raw) / Pow10(m.Field!.Scale)),
-                "avg" => raw.Count == 0 ? null : Normalize(Sum(raw) / Pow10(m.Field!.Scale) / raw.Count),
+                "sum" => raw.Count == 0 ? null : Normalize(Sum(raw) / ScaledNumber.Pow10(m.Field!.Scale)),
+                "avg" => raw.Count == 0 ? null : Normalize(Sum(raw) / ScaledNumber.Pow10(m.Field!.Scale) / raw.Count),
                 _ => m.Field!.Kind == ReportSqlKind.Date
                     ? (m.Kind == "min" ? raw.MinDate : raw.MaxDate) is { } dt ? DateOnly.FromDateTime(dt).DayNumber : null
-                    : (m.Kind == "min" ? raw.MinScaled : raw.MaxScaled) is { } s ? Normalize((decimal)s / Pow10(m.Field.Scale)) : null,
+                    : (m.Kind == "min" ? raw.MinScaled : raw.MaxScaled) is { } s ? Normalize((decimal)s / ScaledNumber.Pow10(m.Field.Scale)) : null,
             };
             values[m.Id] = value;
         }

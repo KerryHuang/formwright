@@ -1,4 +1,3 @@
-using System.Globalization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
@@ -6,6 +5,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
+using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -178,8 +178,6 @@ public sealed class TaxCurrencyScenario(IReadOnlyCollection<string> openApps) : 
 
     /// <summary>晚於 <paramref name="after"/> 一點的時刻（同一天已無空檔時挪到隔天）。</summary>
     private static DateTime After(DemoPlan plan, DateTime after, int days) => plan.At(DateOnly.FromDateTime(after).AddDays(days), after);
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static async Task<ServiceResult> FindAsync(DemoContext masters, string symbol, string field, string value, CancellationToken ct)
     {
