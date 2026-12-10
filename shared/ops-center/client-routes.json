@@ -2,6 +2,7 @@
   "$comment": "匿名回報（O3 設計 §7.2、審查 M1）只送這裡登記的前端路由樣板；後端內嵌比對，前端 src/router/client-routes.vitest.spec.ts 守住與路由表一致。新增或改名路由時一起改。",
   "routes": [
     "/",
+    "/account/ai-connect",
     "/account/ai-tokens",
     "/account/security",
     "/account/two-factor-setup",
