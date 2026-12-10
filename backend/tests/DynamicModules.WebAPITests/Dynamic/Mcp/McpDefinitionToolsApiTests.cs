@@ -537,7 +537,9 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
     public async Task ConcurrentSameKey_OneCreated_OneConflict()
     {
         await using var second = await ConnectAsync(_app, IssueToken(_app, "admin", AllScopes).Raw);
-        // 審查 r2 S1：兩個請求都準備好、在同一個閘門前等著，同時放行，讓它們真的重疊（連線已先建好，不吃掉時間差）
+        // 審查 r2 S1、r3 S1：兩條連線先建好、兩個請求在同一個閘門前等著再同時送出，縮小送出的時間差；
+        // 不保證兩者在服務端的競爭點（查代碼、寫入）真的重疊——可能其中一個先整筆完成，另一個走「代碼已存在」的預先檢查。
+        // 這個測試保證的是：不論交錯順序，結果都是一個成功、一個 conflict，只有一個模組、子稽核只屬於成功那次
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var ready = new CountdownEvent(2);
         async Task<JsonElement> Racer(string idem, McpClient? client)
