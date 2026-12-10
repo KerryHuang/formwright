@@ -160,12 +160,15 @@ export async function handlePush(req: Request, env: PushEnv & ChannelEnv, d: Pus
   const verdict = validate(PUSH_SCHEMA, body);
   if (!verdict.ok) return reply(400, { code: "invalidPayload", path: verdict.path });
   const snap = body as Snapshot;
-  // 同一個指紋在 open[] 出現兩次（審查 S7）：會走兩次 INSERT 撞主鍵、整批失敗回 503，產品每輪重送都一樣失敗。
-  // JSON schema 表達不了「物件陣列某欄位唯一」，在這裡擋，回第一個重複的欄位路徑
-  const seen = new Set<string>();
-  for (const [i, it] of snap.open.entries()) {
-    if (seen.has(it.fingerprint)) return reply(400, { code: "invalidPayload", path: `/open/${i}/fingerprint` });
-    seen.add(it.fingerprint);
+  // 同一個指紋在 open[] 或 resolved[] 出現兩次就整份拒收，回第二次出現的欄位路徑（JSON schema 表達不了「物件陣列某欄位唯一」）。
+  // open[] 重複會走兩次 INSERT 撞主鍵、每輪 503（審查 S7）；resolved[] 重複會重記結案歷程、後一筆的原因蓋掉前一筆（複審 r5 M2）。
+  // 兩個清單各自檢查：同一指紋同時在兩邊是允許的（未結優先，§5.4）
+  for (const [name, list] of [["open", snap.open], ["resolved", snap.resolved]] as const) {
+    const seen = new Set<string>();
+    for (const [i, it] of list.entries()) {
+      if (seen.has(it.fingerprint)) return reply(400, { code: "invalidPayload", path: `/${name}/${i}/fingerprint` });
+      seen.add(it.fingerprint);
+    }
   }
   // 快照時間比維運中心快超過時間窗就拒收（審查 S6）：防重放只擋「較舊」的，一份 generatedUtc 很遠的快照會讓之後所有正常快照都回 409、
   // 產品又把 409 當成功，維運中心從此不更新。和標頭時間戳同一個回應，產品端照時鐘差處理

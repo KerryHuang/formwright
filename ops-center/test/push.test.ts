@@ -383,6 +383,27 @@ describe("比對與推播（§5.4、§6.5）", () => {
     expect((await historyRows()).filter((r) => r.transition === "vanished").map((r) => r.fingerprint)).toEqual([d.fingerprint]);
   });
 
+  it.each([
+    ["同原因", "manual"],
+    ["不同原因", "expired"],
+  ])("複審 r5 M2：resolved[] 同一指紋出現兩次（%s）回 400 /resolved/1/fingerprint，什麼都不寫", async (_name, second) => {
+    const h = pushHarness();
+    const a = item();
+    await h.push(snapshot(T0, [a]));
+    const state = async () => ({
+      incidents: await incidents(),
+      history: await historyRows(),
+      outbox: await outbox(),
+      instance: await rows(`SELECT last_snapshot_hash, last_generated_utc, last_batch, last_push_utc FROM instance`),
+    });
+    const before = await state();
+    h.clock.advance(MINUTE);
+    const entry = { fingerprint: a.fingerprint, resolvedUtc: iso(T0 + 30_000), reason: "manual" };
+    const r = await h.push(snapshot(h.clock.t, [], { resolved: [entry, { ...entry, reason: second }] }));
+    expect([r.status, await r.json()]).toEqual([400, { code: "invalidPayload", path: "/resolved/1/fingerprint" }]);
+    expect(await state()).toEqual(before);
+  });
+
   it("沒推過的事件結案不推（客戶設定類）", async () => {
     const h = pushHarness();
     await h.push(snapshot(T0, [item({ category: "config", source: "config" })]));
