@@ -32,6 +32,7 @@ import type {
 } from 'src/domain/mcp/mcp-types';
 import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
 import type { PeriodLockDefinition, PeriodLockHistoryPage, PeriodLockList, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
+import type { CalendarDayKind, CalendarImportResult, WorkCalendar, WorkScheduleInput } from 'src/domain/dynamic/work-calendar-types';
 import type { EffectivePolicies, ModulePolicy, PolicyValue, SystemPolicy } from 'src/domain/dynamic/policy-types';
 import type {
   AuditAction, AuditDetail, AuditFilter, AuditList, HealthCheckConfig, HealthCheckState, HealthCheckUpdate, HealthResults, IncidentDetail, IncidentFilter,
@@ -795,6 +796,20 @@ export const dynamicApi = {
   createPeriodLock: (body: PeriodLockDefinition) => http.post('/period-locks', body).then(data),
   updatePeriodLock: (code: string, body: PeriodLockDefinition) => http.put(`/period-locks/${encodeURIComponent(code)}`, body).then(data),
   deletePeriodLock: (code: string) => http.delete(`/period-locks/${encodeURIComponent(code)}`).then(data),
+  // 核心工作日曆（HRM 設計 §6.2）：登入者都可讀；寫入限系統管理員（後端把關）
+  getWorkCalendar: (range?: { from: string; to: string }) => http.get<WorkCalendar>('/work-calendar', { params: range }).then(data),
+  createWorkSchedule: (body: WorkScheduleInput) => http.post('/work-calendar/schedules', body).then(data),
+  updateWorkSchedule: (id: number, body: WorkScheduleInput) => http.put(`/work-calendar/schedules/${id}`, body).then(data),
+  deleteWorkSchedule: (id: number) => http.delete(`/work-calendar/schedules/${id}`).then(data),
+  /** kind 為 null 表示移除例外日（照班別）。 */
+  setCalendarDay: (date: string, body: { kind: CalendarDayKind | null; name: I18nText }) =>
+    http.put(`/work-calendar/days/${date}`, body).then(data),
+  /** commit=false 只預覽；true 寫入正確的列。 */
+  importWorkCalendar: (file: File, commit: boolean) => {
+    const body = new FormData();
+    body.append('file', file);
+    return http.post<CalendarImportResult>('/work-calendar/import', body, { params: { commit } }).then(data);
+  },
   saveMailSettings: (body: MailSettingsInput) => http.put('/system/mail-settings', body).then(data),
   testMailSettings: () => http.post<MailTestResult>('/system/mail-settings/test').then(data),
   getMailOutbox: (page: number) => http.get<MailOutboxPage>('/system/mail-outbox', { params: { page } }).then(data),

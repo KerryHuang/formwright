@@ -61,6 +61,7 @@ export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer' | 'periodL
       { to: '/system/users', label: 'menu.users', icon: 'person', testid: 'users-menu' },
       { to: '/system/groups', label: 'menu.groups', icon: 'groups', testid: 'groups-menu' },
       { to: '/system/organization', label: 'menu.organization', icon: 'account_tree', testid: 'organization-menu' },
+      { to: '/system/work-calendar', label: 'menu.workCalendar', icon: 'calendar_month', testid: 'work-calendar-menu' },
       { to: '/system/dashboards', label: 'menu.dashboardsAdmin', icon: 'space_dashboard', testid: 'dashboards-admin-menu' },
       { to: '/system/appearance', label: 'theme.adminMenu', icon: 'palette', testid: 'appearance-menu' },
       { to: '/system/policies', label: 'policies.menu', icon: 'tune', testid: 'policies-menu' },

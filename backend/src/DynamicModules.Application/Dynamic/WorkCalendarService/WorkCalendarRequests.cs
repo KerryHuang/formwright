@@ -21,8 +21,9 @@ public sealed record WorkScheduleResponse(
 
 public sealed record CalendarDayResponse(string Date, string Kind, I18nText Name);
 
-/// <summary>MaxBreaks 是休息時段上限（技術限制），畫面從這裡讀，不另存一份。</summary>
-public sealed record WorkCalendarResponse(IReadOnlyList<WorkScheduleResponse> Schedules, IReadOnlyList<CalendarDayResponse> Days, int MaxBreaks);
+/// <summary>MaxBreaks 是休息時段上限（技術限制），畫面從這裡讀，不另存一份；Today 是營運時區的今天、WeekStart 是政策 calendar.weekStart，月曆不自己算。</summary>
+public sealed record WorkCalendarResponse(
+    IReadOnlyList<WorkScheduleResponse> Schedules, IReadOnlyList<CalendarDayResponse> Days, int MaxBreaks, string Today, string WeekStart);
 
 /// <summary>from、to 為 null 表示不限。</summary>
 public record GetWorkCalendarRequest(DateOnly? From, DateOnly? To) : IRequest<ServiceResult>;

@@ -62,19 +62,20 @@ describe('systemLinks', () => {
     expect(systemLinks(me(false, false))).toEqual([]);
     expect(systemLinks(undefined)).toEqual([]);
   });
-  it('system admins get users, groups, organization, dashboards, appearance, policies, mail, ops, audit, AI access, locales; designer readers get designer, conversions and demo data', () => {
+  it('system admins get users, groups, organization, work calendar, dashboards, appearance, policies, mail, ops, audit, AI access, locales; designer readers get designer, conversions and demo data', () => {
     expect(systemLinks(me(true, false)).map((l) => l.to))
-      .toEqual(['/system/users', '/system/groups', '/system/organization', '/system/dashboards', '/system/appearance', '/system/policies', '/system/locales',
+      .toEqual(['/system/users', '/system/groups', '/system/organization', '/system/work-calendar', '/system/dashboards', '/system/appearance', '/system/policies', '/system/locales',
         '/system/mail', '/system/data-feeds', '/system/period-locks', '/system/ops', '/system/audit', '/system/ai-access']);
     expect(systemLinks(me(false, true)).map((l) => l.to)).not.toContain('/system/locales');
     expect(systemLinks(me(false, true)).map((l) => l.to)).not.toContain('/system/ops');
     expect(systemLinks(me(true, false)).find((l) => l.to === '/system/organization'))
       .toEqual({ to: '/system/organization', label: 'menu.organization', icon: 'account_tree', testid: 'organization-menu' });
     expect(systemLinks(me(false, true)).map((l) => l.testid)).not.toContain('organization-menu');
+    expect(systemLinks(me(false, true)).map((l) => l.testid)).not.toContain('work-calendar-menu');
     expect(systemLinks(me(true, true)).map((l) => l.to)).toContain('/system/apps');
     expect(systemLinks(me(false, true)).map((l) => l.to)).not.toContain('/system/apps');
     expect(systemLinks(me(false, true)).map((l) => l.to)).toEqual(['/system/dynamic-modules', '/system/conversions', '/system/demo-data']);
-    expect(systemLinks(me(true, true))).toHaveLength(17);
+    expect(systemLinks(me(true, true))).toHaveLength(18);
   });
   it('s3b §12.2 有鎖定或解鎖授權的非管理員：系統管理只看得到期間鎖定（管理員不重複）', () => {
     const locker = { isSystemAdmin: false, designer: { read: false, add: false, edit: false, delete: false }, periodLocks: true } as never;

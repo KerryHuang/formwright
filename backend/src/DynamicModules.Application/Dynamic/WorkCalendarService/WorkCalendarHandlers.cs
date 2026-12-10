@@ -3,8 +3,10 @@ using System.Text.RegularExpressions;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Calendars;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
@@ -84,13 +86,16 @@ public static partial class WorkScheduleRules
         new(d.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), d.Kind, d.NameI18n);
 }
 
-public class GetWorkCalendarHandler(IWorkCalendarRepository repo) : IRequestHandler<GetWorkCalendarRequest, ServiceResult>
+public class GetWorkCalendarHandler(IWorkCalendarRepository repo, IPolicyReader policies, IBusinessTime time)
+    : IRequestHandler<GetWorkCalendarRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetWorkCalendarRequest request, CancellationToken ct) =>
         ServiceResult.Success(new WorkCalendarResponse(
             (await repo.ListSchedulesAsync(ct)).Select(WorkScheduleRules.ToResponse).ToList(),
             (await repo.ListDaysAsync(request.From, request.To, ct)).Select(WorkScheduleRules.ToResponse).ToList(),
-            WorkScheduleRules.MaxBreaks));
+            WorkScheduleRules.MaxBreaks,
+            time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            (await policies.ChoiceAsync(PolicyCatalog.CalendarWeekStart, null, ct)).ToLowerInvariant()));
 }
 
 /// <summary>新增與修改共用：代號、名稱、形狀；預設班別的規則由各 handler 處理。</summary>

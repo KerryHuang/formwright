@@ -51,6 +51,8 @@ public class WorkCalendarApiTests : IDisposable
             .Equal("work", "work", "work", "work", "work", "rest", "off");
         cal.GetProperty("days").GetArrayLength().Should().Be(0, "不內建國定假日（apps.md HRM-N7）");
         cal.GetProperty("maxBreaks").GetInt32().Should().Be(3);
+        DateOnly.ParseExact(cal.GetProperty("today").GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        cal.GetProperty("weekStart").GetString().Should().Be("monday", "政策 calendar.weekStart 的出廠值；月曆照它排");
     }
 
     [Fact]

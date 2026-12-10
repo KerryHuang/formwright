@@ -470,6 +470,7 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
               v-model="form.formula" :label="t('designer.formula.expression')" :error="errorFor(error, 'Config.Formula')"
             />
             <div class="text-caption text-muted q-mt-xs">{{ t('designer.formula.hint') }}</div>
+            <div class="text-caption text-muted q-mt-xs" data-testid="formula-calendar-hint">{{ t('designer.formula.calendarHint') }}</div>
           </div>
           <q-select data-testid="insert-field" :model-value="null" :options="insertSel.filtered.value" :label="t('designer.formula.insertField')"
             emit-value map-options outlined dense @update:model-value="insertField" use-input input-debounce="0" @filter="insertSel.onFilter" @popup-hide="insertSel.reset" ref="insertSelEl">

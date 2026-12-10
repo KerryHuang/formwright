@@ -385,6 +385,7 @@ describe('FieldEditorDialog', () => {
       expect(q('maxlength-input')).toBeNull();
       expect(q('autonumber-format')).toBeNull();
       expect(document.body.textContent).toContain('DATEDIFF(a, b)');
+      expect(document.body.textContent).toContain('WORKHOURS(a, b, 班別)');
       expect(document.body.textContent).toContain('{欄位編號}');
       w.unmount();
     });
