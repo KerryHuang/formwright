@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -22,7 +23,8 @@ public sealed record LookupAllowed(IReadOnlySet<long> Ids, bool Except, long? Ac
 /// 值與表頭以 Field.Key 為鍵。
 /// </summary>
 public class LookupCandidates(
-    LookupReader reader, IModuleRepository modules, IRecordRepository records, RequestLocale locale, IMessageCatalog messages)
+    LookupReader reader, IModuleRepository modules, IRecordRepository records, RequestLocale locale, IMessageCatalog messages,
+    ISystemIdentity system)
 {
     private static bool IsSelf(LookupConfig lookup) => lookup.Match.Any(m => m.EqSpecial == LookupMatchItem.Self);
 
@@ -125,15 +127,18 @@ public class LookupCandidates(
 
     /// <summary>
     /// 錯誤訊息用的標題。守衛以系統身分判斷，但只有操作者讀得到那筆記錄（讀取權、資料範圍、標題欄位可見）時才帶標題，
-    /// 否則回 null，訊息改用請求本來就帶著的 Id。
+    /// 否則回 null，訊息改用請求本來就帶著的 Id。事件回寫等系統身分下的寫入也照原操作者判斷：錯誤會原樣回給操作者。
     /// </summary>
-    private async Task<string?> VisibleTitleAsync(long id, CancellationToken ct) =>
-        await records.GetAsync(id, ct) is { DeleteFlag: false } record
-        && await reader.ModuleAsync(record.ModuleId, ct) is { } target
-        && await reader.ReadPermissionsAsync(target, ct) is { } perms
-        && perms.InScope(record.OwnerUserId) && target.TitleVisibleTo(perms)
-            ? record.Title
-            : null;
+    private async Task<string?> VisibleTitleAsync(long id, CancellationToken ct)
+    {
+        using var asOperator = system.Suspend();
+        return await records.GetAsync(id, ct) is { DeleteFlag: false } record
+            && await reader.ModuleAsync(record.ModuleId, ct) is { } target
+            && await reader.ReadPermissionsAsync(target, ct) is { } perms
+            && perms.InScope(record.OwnerUserId) && target.TitleVisibleTo(perms)
+                ? record.Title
+                : null;
+    }
 
     /// <summary>明細列有新增、刪除，或改了候選欄位。</summary>
     private static bool RowsAffected(RecordService.DetailSet set, LookupConfig lookup)

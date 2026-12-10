@@ -174,23 +174,40 @@ public sealed class LookupActiveOnlyTests : PartnerEventTestKit
         Rows(L.Log).Should().BeEmpty();
     }
 
-    /// <summary>事件回寫：來源單成立後單位才停用，過帳要建的記錄帶著停用 Id，整筆過帳擋下。</summary>
-    [Fact]
-    public async Task ActiveFieldOnly_EventWriteback_InactiveRecord_Rejected()
+    /// <summary>
+    /// 事件回寫：來源單成立後單位才停用，過帳要建的記錄帶著停用 Id，整筆過帳擋下。事件以系統身分寫入，
+    /// 但錯誤訊息帶不帶單位標題照按下過帳的人的權限判斷。
+    /// </summary>
+    [Theory]
+    [InlineData("admin", true)]
+    [InlineData("allVisible", true)]
+    [InlineData("titleHidden", false)]
+    [InlineData("noRead", false)]
+    [InlineData("outOfScope", false)]
+    public async Task ActiveFieldOnly_EventWriteback_InactiveRecord_Rejected(string access, bool showsTitle)
     {
         await L.ImportBothAsync(Admin, Master(), Doc());
-        var unit = await MeasureAsync(Admin, "U", true);
+        var created = await PostAsync(Admin, L.Measure, new() { ["code"] = "S", ["name"] = SecretName, ["places"] = 0, ["active"] = true });
+        var createdBody = await created.Content.ReadAsStringAsync();
+        created.StatusCode.Should().Be(HttpStatusCode.Created, createdBody);
+        var unit = JsonDocument.Parse(createdBody).RootElement.GetProperty("id").GetInt64();
         var thing = await CreateAsync(L.Thing, new() { ["name"] = "X", ["baseMeasure"] = unit });
         var doc = await CreateAsync(L.Doc, new() { ["no"] = "D1" },
             new() { [L.Line] = [new() { ["thing"] = thing, ["measure"] = unit, ["qty"] = 1 }] });
         var off = await UpdateAsync(unit, new() { ["active"] = false }, L.Measure);
         off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync());
+        Grant(L.Doc, L.Line, L.Thing, L.ThingAlt);
+        if (access != "noRead") Grant(L.Measure);
+        if (access == "titleHidden") await HideFromSalesAsync("name");
+        if (access == "outOfScope") OwnScopeOnly(L.Measure);
 
-        var res = await SetStatusAsync(L.Doc, doc, "posted");
+        var res = await SetStatusAsync(L.Doc, doc, "posted", access == "admin" ? Admin : App.AsUser("sales01"));
 
         var body = await res.Content.ReadAsStringAsync();
-        res.IsSuccessStatusCode.Should().BeFalse(body);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain("可選的範圍內");
+        if (showsTitle) body.Should().Contain(SecretName);
+        else body.Should().NotContain(SecretName);
         Rows(L.Log).Should().BeEmpty();
     }
 
