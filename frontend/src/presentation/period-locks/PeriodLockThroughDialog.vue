@@ -146,4 +146,8 @@ async function confirm() {
 .period-lock-check {
   max-width: 100%;
 }
+/* 表格儲存格預設不換行：模組名稱與「看不到筆數」的說明要能折行，390 寬才不橫捲 */
+.period-lock-check td.wrap-anywhere {
+  white-space: normal;
+}
 </style>
