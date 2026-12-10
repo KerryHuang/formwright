@@ -131,4 +131,100 @@ public class ReportBenchmarkTests(ITestOutputHelper output)
         output.WriteLine($".NET {Environment.Version}");
         median.Should().BeLessThan(1000);
     }
+
+    /// <summary>
+    /// s3b4 的查詢成本：1 萬筆單據（日期、金額、類別），同一份資料依序量
+    /// 一般分組、四個量值各用一種期間（本期、期初、期末，各期間各查一次）、十列的列結構（含展開、欄分組與公式）。
+    /// 列結構每個資料列／展開列各跑一次一般彙總，所以查詢數是資料列數加展開列數，不是窗口數乘列數（見設計 §8.3 的偏離說明）。
+    /// 只輸出各自的中位數；這裡的門檻是整體 3 秒內，不是退步比較。
+    /// </summary>
+    [Fact]
+    public async Task Run_10k_WindowedAndStatement_ReportMedians()
+    {
+        await using var db = await TestDb.CreateAsync();
+        await SeedData.EnsureSeededAsync(db.Context);
+        await TestPermits.RunForTestsAsync(() => DemoPeople.EnsureAsync(db.Context));
+        var services = new ServiceCollection();
+        services.AddApplication();
+        services.AddPersistenceRepositories();
+        TestDb.AddProviderServices(services);
+        services.AddScoped(_ => db.Context);
+        services.AddScoped<IWorkSavepoints, EfWorkSavepoints>();
+        services.AddSingleton<ICurrentUser, FakeUser>();
+        services.AddSingleton<IBusinessTime, FakeTime>();
+        services.AddSingleton(new AuthSettings(false));
+        await using var sp = services.BuildServiceProvider();
+        var mediator = sp.GetRequiredService<IMediator>();
+
+        async Task<ModuleDetailResponse> Module(string key) => (ModuleDetailResponse)(await mediator.Send(new GetModuleRequest(key))).Data!;
+        async Task<FieldResponse> Add(string key, FieldType type, FieldConfig? config = null) =>
+            (FieldResponse)(await mediator.Send(new AddFieldRequest(key, (await Module(key)).Blocks[0].Id, type, Text(type.ToString()), config ?? new FieldConfig()))).Data!;
+
+        await mediator.Send(new CreateModuleRequest("bench-move", Text("異動"), null, null));
+        var qty = await Add("bench-move", FieldType.Decimal);
+        var day = await Add("bench-move", FieldType.Date);
+        var kind = await Add("bench-move", FieldType.Text);
+        (await mediator.Send(new ActivateModuleRequest("bench-move"))).IsSuccess.Should().BeTrue();
+        var moduleId = (await Module("bench-move")).Id;
+
+        // 基準日 2026-11-05：本期是上個月（2026-10），資料散在前 12 個月
+        var rnd = new Random(20261205);
+        var rows = Enumerable.Range(0, MainCount).Select(i =>
+        {
+            var d = new DateTime(2025, 11, 1).AddDays(rnd.Next(0, 360));
+            var r = new Record
+            {
+                ModuleId = moduleId, Title = "r", OwnerUserId = "admin", RowVersion = "v1",
+                ValuesJson = JsonSerializer.Serialize(new Dictionary<string, object> { [qty.Key] = rnd.Next(1, 50) * (i % 3 == 0 ? -1m : 1m), [day.Key] = d.ToString("yyyy-MM-dd"), [kind.Key] = $"K{i % 8}" }),
+            };
+            r.StampCreated("admin", new DateTime(2026, 11, 5));
+            return r;
+        }).ToList();
+        db.Context.AddRange(rows);
+        await db.Context.SaveChangesAsync();
+        db.Context.ChangeTracker.Clear();
+
+        var main = (FieldResponse f) => new ReportFieldRef("main", f.Id, null);
+        var range = new ReportDateRange("lastMonth", null);
+        ReportMeasure M(string id, ReportWindow? window = null) => new(id, "sum", main(qty), null, Window: window);
+        ReportDefinition Plain(List<ReportMeasure> measures) =>
+            new(1, "bench-move", null, [], [new ReportGroup(main(kind), null)], measures, [], main(day), range, [], "table");
+        ReportLine Data(string id, ReportExpand? expand = null) =>
+            new(id, "data", Text(id), [], null, expand, null, false, 1, false, "number", null);
+        ReportLine Formula(string id, string expr) => new(id, "formula", Text(id), null, null, null, expr, false, 0, true, "number", null);
+        var statement = new ReportDefinition(1, "bench-move", null, [], [], [M("s")], [], main(day), new ReportDateRange("lastMonths", 6), [], "table",
+            Layout: new ReportLayout("statement", new ReportColumnGroup(main(day), "month"),
+            [
+                new ReportLine("h", "heading", Text("h"), null, null, null, null, false, 0, true, "number", null),
+                Data("d1"), Data("d2", new ReportExpand(main(kind), true)), Data("d3"), Data("d4", new ReportExpand(main(kind), true)),
+                Data("d5"), Data("d6"), Formula("f1", "{d1} + {d2}"), Formula("f2", "{f1} - {d3}"), Formula("f3", "{f2} / {d1}"),
+            ]));
+
+        var cases = new (string Name, ReportDefinition Definition)[]
+        {
+            ("一般分組（1 個量值）", Plain([M("a")])),
+            ("四個量值：本期、期初、期末、本期（3 個期間）", Plain([M("a"), M("open", new ReportWindow("beginning", "beforeRangeStart")), M("close", new ReportWindow("beginning", "rangeEnd")), M("b")])),
+            ("列結構：6 個資料列（其中 2 個各展開 8 子列）＋3 個公式列，欄分組 6 個月", statement),
+        };
+        var runner = sp.GetRequiredService<ReportRunner>();
+        var all = new List<double>();
+        foreach (var (name, definition) in cases)
+        {
+            var times = new List<double>();
+            for (var i = -1; i < Runs; i++) // i = -1 是暖身
+            {
+                var sw = Stopwatch.StartNew();
+                var r = await runner.RunAsync(definition, new ReportRunOptions(null, null), CancellationToken.None);
+                sw.Stop();
+                r.State.Should().Be("ok", name);
+                if (i >= 0) times.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            var median = times.Order().ElementAt(Runs / 2);
+            all.Add(median);
+            output.WriteLine($"{name}：中位數 {median:F0} ms（各次 {string.Join(", ", times.Select(t => t.ToString("F0")))}）");
+        }
+        output.WriteLine($".NET {Environment.Version}，{MainCount} 筆");
+        all.Should().OnlyContain(m => m < 3000);
+    }
 }
+
