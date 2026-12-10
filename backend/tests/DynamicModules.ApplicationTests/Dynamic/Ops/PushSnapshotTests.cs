@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.OpsService.Center;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -30,7 +31,8 @@ public class PushSnapshotTests
         var incidents = Enumerable.Range(1, 201).Select(i => Incident(i, minutes: i)).ToList();
         incidents.Add(Incident(500, IncidentSeverity.Critical, minutes: 0));
 
-        var built = PushSnapshot.Build(T0, Inst, "ok", [("db.connect", "ok")], incidents, []);
+        // 只看件數上限：位元組上限放寬（位元組截斷另見 LongestFields_*）
+        var built = PushSnapshot.Build(T0, Inst, "ok", [("db.connect", "ok")], incidents, [], maxBytes: 10_000_000);
 
         OpsCenterSchemas.PushError(built.Json).Should().BeNull();
         var body = JsonNode.Parse(built.Json)!;
@@ -49,7 +51,7 @@ public class PushSnapshotTests
     public void TitleParams_OnlyContractKeys_BadValuesDropped_BadFingerprintTruncated()
     {
         var built = PushSnapshot.Build(T0, Inst, "warning", [("disk.free", "warning"), ("bad code!", "ok"), ("x", "weird")], [
-            Incident(1, titleParams: """{"exceptionType":"InvalidOperationException","secret":"王小明","route":"/api/{key}","value":"7","failures":3}"""),
+            Incident(1, titleParams: """{"exceptionType":"InvalidOperationException","secret":"王小明","route":"/api/{key}","value":"7","failures":3,"serverCode":1000}"""),
             Incident(2, fingerprint: "NOT-HEX"),
         ], []);
 
@@ -79,5 +81,91 @@ public class PushSnapshotTests
         OpsCenterSchemas.PushError(b.Json).Should().BeNull();
         JsonNode.Parse(b.Json)!["resolved"]![0]!["reason"]!.GetValue<string>().Should().Be("recovered");
         PushSnapshot.Build(T0, Inst, "ok", [], [Incident(1, IncidentSeverity.Critical)], []).Hash.Should().NotBe(a.Hash);
+    }
+
+    /// <summary>
+    /// 審查 M1：200 件、每個欄位都填到最長（含 JSON 會跳脫成 6 位元組的字元），加 200 件結案與 100 項檢查；
+    /// 整份不超過共用的位元組上限、合契約；未結從排序尾端丟、算進 openTruncated；結案也按位元組截，水位只到實際放進去的最後一件。
+    /// </summary>
+    [Fact]
+    public void LongestFields_200_FitsUnderByteLimit_ValidContract_M1()
+    {
+        var incidents = Enumerable.Range(1, 200).Select(i => Longest(i, minutes: i)).ToList();
+        var resolved = Enumerable.Range(1, 200).Select(i => ResolvedAt(1000 + i, minutes: i)).ToList();
+        var checks = Enumerable.Range(0, 100).Select(i => (i.ToString("d3") + new string('c', 97), "notApplicable")).ToList();
+        var inst = new PushSnapshot.Instance("1" + new string('9', 49), new string('f', 64), "postgres");
+
+        var built = PushSnapshot.Build(T0, inst, "critical", checks, incidents, resolved);
+
+        Encoding.UTF8.GetByteCount(built.Json).Should().BeLessThanOrEqualTo(OpsCenterSchemas.PushMaxBytes);
+        OpsCenterSchemas.PushError(built.Json).Should().BeNull();
+        var body = JsonNode.Parse(built.Json)!;
+        var open = body["open"]!.AsArray();
+        open.Count.Should().BeInRange(1, 199);
+        body["openTruncated"]!.GetValue<int>().Should().Be(200 - open.Count);
+        (built.OpenCount + built.Truncated).Should().Be(200);
+        open.Select(o => o!["id"]!.GetValue<long>()).Should().Equal(Enumerable.Range(0, open.Count).Select(i => 200L - i), "從排序尾端丟（最近的先放）");
+        var res = body["resolved"]!.AsArray();
+        res.Count.Should().BeGreaterThan(0, "結案保留預算，事件多時也送得出");
+        res.Select(r => r!["fingerprint"]!.GetValue<string>()).Should().Equal(resolved.Take(res.Count).Select(r => r.Fingerprint), "只取前段");
+        built.Through.Should().Be(new TelemetryCursor(T0.AddMinutes(res.Count), 1000 + res.Count), "水位只推進到放進去的最後一件");
+    }
+
+    /// <summary>上限很小時：結案最多先佔四分之一預算，剩下給未結；放不下的結案不送、水位不越過它。</summary>
+    [Fact]
+    public void SmallLimit_ResolvedKeepsQuarter_ThroughStopsAtLastSent_M1()
+    {
+        var incidents = Enumerable.Range(1, 50).Select(i => Incident(i, minutes: i)).ToList();
+        var resolved = Enumerable.Range(1, 50).Select(i => ResolvedAt(1000 + i, minutes: i)).ToList();
+
+        var built = PushSnapshot.Build(T0, Inst, "ok", [], incidents, resolved, maxBytes: 8_000);
+
+        Encoding.UTF8.GetByteCount(built.Json).Should().BeLessThanOrEqualTo(8_000);
+        OpsCenterSchemas.PushError(built.Json).Should().BeNull();
+        var body = JsonNode.Parse(built.Json)!;
+        var res = body["resolved"]!.AsArray();
+        res.Count.Should().BeInRange(1, 49);
+        body["open"]!.AsArray().Count.Should().BeInRange(1, 49);
+        built.Through.Should().Be(new TelemetryCursor(T0.AddMinutes(res.Count), 1000 + res.Count));
+
+        var none = PushSnapshot.Build(T0, Inst, "ok", [], [], resolved, maxBytes: 1_100);
+        JsonNode.Parse(none.Json)!["resolved"]!.AsArray().Should().BeEmpty("一件都放不下");
+        none.Through.Should().BeNull("水位不動，下一輪再送");
+    }
+
+    private static OpsIncident ResolvedAt(long id, int minutes)
+    {
+        var r = Incident(id);
+        r.Status = IncidentStatus.Resolved;
+        r.ResolvedUtc = T0.AddMinutes(minutes);
+        r.ResolvedReason = IncidentResolvedReason.RuleDeleted;
+        return r;
+    }
+
+    /// <summary>每個欄位都填到契約允許的最長；字串參數用 JSON 會跳脫成 \u003C 的字元（最壞情況）。</summary>
+    private static OpsIncident Longest(long id, int minutes)
+    {
+        var p = new JsonObject();
+        foreach (var (key, max) in SchemaTitleParams()) p[key] = max is { } m ? JsonValue.Create(m) : new string('<', 200);
+        return new OpsIncident
+        {
+            Id = id, Fingerprint = id.ToString("x16"), FingerprintVersion = 1000, Source = IncidentSource.Client,
+            Category = IncidentCategory.Defect, Severity = IncidentSeverity.Warning, Status = IncidentStatus.Acknowledged,
+            Code = new string('+', 100), TitleKey = "ops.title." + new string('a', 90), TitleParamsJson = p.ToJsonString(),
+            ModuleKey = new string('m', 100), RuleKind = new string('k', 20), RuleId = 9_007_199_254_740_991, Route = "/" + new string('r', 199),
+            OccurrenceCount = 1_000_000_000_000, FirstSeenUtc = T0, LastSeenUtc = T0.AddMinutes(minutes),
+            FirstVersion = "1" + new string('9', 49), LastVersion = "1" + new string('8', 49), LastRequestId = new string('q', 100),
+            Regression = true, ReopenCount = 1_000_000_000,
+        };
+    }
+
+    /// <summary>契約列的標題參數（讀 shared 的 schema，不在測試另列一份）：鍵 → 整數的上限（字串是 null）。</summary>
+    private static IEnumerable<(string Key, long? Maximum)> SchemaTitleParams()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "shared", "ops-center", "push.v1.schema.json"))) dir = dir.Parent;
+        var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(dir!.FullName, "shared", "ops-center", "push.v1.schema.json")))!;
+        return schema["properties"]!["open"]!["items"]!["properties"]!["titleParams"]!["properties"]!.AsObject()
+            .Select(p => (p.Key, p.Value!["type"]!.GetValue<string>() == "integer" ? p.Value!["maximum"]!.GetValue<long>() : (long?)null)).ToList();
     }
 }

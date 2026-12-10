@@ -220,6 +220,8 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
 - 冪等：同一份快照送幾次結果都一樣，推送失敗下一輪補上，不需要佇列、重試與去重表。
 - 不必改 `IncidentRecorder` 的每條寫入路徑去記「哪些事件變了」。
 - 事件數量小：未結事件正常是個位數；上限 200 件（技術限制，超過時依嚴重度、最近時間取前 200，另帶 `openTruncated` 筆數）。
+- 另按 UTF-8 位元組截斷（o3c r2 實作定，審查 M1）：一件約 0.5–1 KB，64 KB 裝不下 200 件。產品組快照時以 body 上限減 1 KB 餘裕為預算，未結事件照上面的順序從尾端丟、計入 `openTruncated`；`resolved[]` 先保留最多四分之一的預算（事件多時結案也送得出），只取前段，水位只推進到實際放進去的最後一件；組完仍超過上限就再逐件丟。body 上限的單一來源是 `shared/ops-center/limits.json` 的 `pushMaxBytes`，產品（內嵌）與維運中心都讀這一份。
+- 標題參數的整數值也照 schema 的範圍過濾，範圍外的不送（o3c r2：只看型別時，超出範圍的值會讓整份快照本機驗不過、每輪都送不出去）。
 
 快照格式 `fw.push.v1`（契約全文在 `shared/ops-center/push.v1.schema.json`；`additionalProperties: false`，多一個欄位維運中心就拒收）：
 
@@ -268,7 +270,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 維運中心的驗證順序（任何一步失敗就停，回應不說明是哪一個欄位錯，只回代碼）：
 
-1. 三個標頭都在、body 不超過 64 KB（技術限制），否則 400 `badRequest`／413 `tooLarge`。
+1. 三個標頭都在、body 不超過 64 KB（技術限制，`shared/ops-center/limits.json` 的 `pushMaxBytes`），否則 400 `badRequest`／413 `tooLarge`。
 2. 時間戳與維運中心時鐘相差不超過 300 秒，否則 401 `clockSkew`，回應帶 `X-FW-Server-Time`（產品據此記 Warning「時鐘差 N 秒」）。
 3. 依 `keyId` 找金鑰：不存在 401 `unknownKey`；已撤銷 401 `keyRevoked`。
 4. `crypto.subtle.verify` 驗 HMAC（常數時間比對），失敗 401 `badSignature`。
@@ -326,7 +328,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 | 401 `unknownKey`、`keyRevoked`、`badSignature` | Error log（結果代碼改變時才記，同上）；照常每輪再試（換金鑰重新部署後自動恢復） | 「推送被拒：金鑰無效或已撤銷，請聯絡廠商」 |
 | 400 `invalidPayload` | Error log 帶欄位路徑；開一件產品缺陷事件（`ops.title.centerPushRejected`，契約不一致就是產品缺陷） | 「推送格式被拒（產品問題）」 |
 | 409 `staleSnapshot` | 當成功處理（時鐘倒退或重送） | 不顯示 |
-| 413 | 不會發生（產品端先截斷到 200 件）；發生就同 400 | |
+| 413 | 只有產品與維運中心的上限不一致時才會發生（產品端已按同一個位元組上限截斷，o3c r2）；發生就同 400 | 「推送格式被拒（產品問題）」 |
 | 429、503、網路錯誤、逾時 | 下一輪再試，不加速 | 「維運中心暫時無法連線」與最近失敗時間 |
 
 - 連續推送失敗**不**在產品內開事件或寄信（避免維運中心掛掉時每個雲端客戶都收到告警）；廠商由維運中心的「推送中斷」偵測得知（§6.3）。
@@ -664,7 +666,7 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 
 - 索引：`SentUtc`（清理與分頁）。保留 `ops.centerSentLogRetentionDays`（§12.4）。
 - 版本查詢的結果代碼：200 且清單合格記 `accepted`（ResponseSummary 再分 `upToDate`、`dev`、`latest=… security=…`）；200 但清單不合格記 `invalidPayload`（o3b 實作定）。
-- PayloadJson 長度：推送最多 200 件約 80 KB，PostgreSQL `text`、SQLite `TEXT` 都沒問題。
+- PayloadJson 長度：推送一份最多 64 KB（產品按位元組上限截斷，§5.2），PostgreSQL `text`、SQLite `TEXT` 都沒問題。
 
 **`Dynamic_OpsIncident` 加一欄**
 
@@ -1154,7 +1156,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 
 **技術限制**
 
-- 推送：逾時 15 秒、body 64 KB、未結事件與結案各最多 200 件。
+- 推送：逾時 15 秒、body 64 KB（單一來源 `shared/ops-center/limits.json`；產品按位元組截斷時留 1 KB 餘裕、結案最多先佔四分之一預算）、未結事件與結案各最多 200 件、健康檢查最多 100 項（`MaxChecks`）。
 - 匿名回報：body 16 KB、每份最多 20 件、時間截到整點；回報與查詢的最短間隔 60 分鐘（政策下限）；匿名回報與版本查詢同樣逾時 15 秒、回應最多讀 64 KB。
 - 「立即檢查」同一管理員 60 秒一次；「已回報廠商」看最近 10 分鐘內的推送成功。
 - 呼叫框最多 3 個、每個 200 字。

@@ -7,14 +7,15 @@ import type { Db, Stmt } from "../shared/db";
 import { verifySigned } from "../shared/hmac";
 import { enqueueStmts, type Guard, type Message } from "../shared/outbox";
 import type { ChannelEnv, Runtime } from "../shared/runtime";
+import limits from "../../../shared/ops-center/limits.json";
 import { PUSH_SCHEMA, validate } from "../shared/schema";
 import { importSealingKey, unseal } from "../shared/sealing";
 import { loadSettings, type Settings } from "../shared/settings";
 import { CATEGORY_TEXT, SEVERITY_ICON, SEVERITY_TEXT, titleText } from "../shared/titles";
 import { durationText, HOUR, iso, MINUTE, taipeiTime } from "../shared/util";
 
-/** 推送 body 上限（§5.3 第 1 步，技術限制）。 */
-export const PUSH_MAX_BYTES = 64 * 1024;
+/** 推送 body 上限（§5.3 第 1 步，技術限制）：單一來源 shared/ops-center/limits.json，產品組快照時按同一個值截斷。 */
+export const PUSH_MAX_BYTES: number = limits.pushMaxBytes;
 /** 每輪最多處理幾件重複提醒（§6.2 單輪上限：推播每輪最多送 10 則）。 */
 export const RENOTIFY_PER_ROUND = 10;
 

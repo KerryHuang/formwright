@@ -141,15 +141,24 @@ public static class OpsCenterSchemas
     public static string? PushError(string json) => FirstError(Push, json);
 
     /// <summary>
-    /// 快照 <c>titleParams</c> 允許的鍵與型別（單一來源是 push schema 本身，不在 C# 另列一份）：鍵 → 是不是整數。
+    /// 快照 <c>titleParams</c> 允許的鍵、型別與整數範圍（單一來源是 push schema 本身，不在 C# 另列一份）。
+    /// 範圍外的整數不送（review r2：只看型別時，超出範圍的值會讓整份快照本機驗不過、每輪都送不出去）。
     /// </summary>
-    internal static readonly IReadOnlyDictionary<string, bool> PushTitleParams = LoadPushTitleParams();
+    internal static readonly IReadOnlyDictionary<string, PushParamRule> PushTitleParams = LoadPushTitleParams();
 
-    private static IReadOnlyDictionary<string, bool> LoadPushTitleParams()
+    /// <summary>一個標題參數的規則：整數才有範圍；字串一律套契約的同一個 pattern。</summary>
+    internal sealed record PushParamRule(bool IsInteger, long Minimum, long Maximum);
+
+    /// <summary>推送 body 的上限（UTF-8 位元組；單一來源 <c>shared/ops-center/limits.json</c>，維運中心讀同一份，§5.3、§17）。</summary>
+    public static readonly int PushMaxBytes = JsonNode.Parse(Text("ops-center/limits.json"))!["pushMaxBytes"]!.GetValue<int>();
+
+    private static IReadOnlyDictionary<string, PushParamRule> LoadPushTitleParams()
     {
         var node = JsonNode.Parse(Text("ops-center/push.v1.schema.json"))!;
         var props = node["properties"]!["open"]!["items"]!["properties"]!["titleParams"]!["properties"]!.AsObject();
-        return props.ToDictionary(p => p.Key, p => p.Value!["type"]!.GetValue<string>() == "integer", StringComparer.Ordinal);
+        return props.ToDictionary(p => p.Key, p => p.Value!["type"]!.GetValue<string>() == "integer"
+            ? new PushParamRule(true, p.Value!["minimum"]!.GetValue<long>(), p.Value!["maximum"]!.GetValue<long>())
+            : new PushParamRule(false, 0, 0), StringComparer.Ordinal);
     }
 
     /// <summary>

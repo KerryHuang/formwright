@@ -2,7 +2,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleIngest, runMinute } from "../src/ingest/index";
-import { runPushStale, runRenotify } from "../src/ingest/push";
+import limits from "../../shared/ops-center/limits.json";
+import { PUSH_MAX_BYTES, runPushStale, runRenotify } from "../src/ingest/push";
 import { runDaily } from "../src/ingest/daily";
 import { Db } from "../src/shared/db";
 import { loadSettings } from "../src/shared/settings";
@@ -69,6 +70,30 @@ describe("O3-AC11 簽章錯誤被拒", () => {
     expect([r.status, await r.json()]).toEqual([413, { code: "tooLarge" }]);
     const get = await handleIngest(new Request("https://fw-ops-ingest.example.workers.dev/v1/push"), h.env, { rt: h.rt, db: db(), anon: anonDb() });
     expect(get.status).toBe(405);
+  });
+
+  it("審查 M1：欄位填長、件數放到接近共用上限的整份快照照常收下；剛好等於上限也收，多 1 位元組才 413", async () => {
+    expect(PUSH_MAX_BYTES).toBe(limits.pushMaxBytes);
+    const h = pushHarness();
+    const long = (n: number) => item({
+      fingerprint: n.toString(16).padStart(16, "0"), code: "+".repeat(100), route: "/" + "r".repeat(199), moduleKey: "m".repeat(100),
+      ruleKind: "k".repeat(20), ruleId: 9007199254740991, lastRequestId: "q".repeat(100), firstVersion: "1" + "9".repeat(49),
+      lastVersion: "1" + "8".repeat(49), titleParams: { exceptionType: "<".repeat(200), route: "/" + "p".repeat(199), recordId: 9007199254740991 },
+    });
+    // 和產品同一個做法：一件一件加，整份（含 1 KB 餘裕）不超過上限為止
+    const open = [];
+    for (let n = 1; JSON.stringify(snapshot(T0, [...open, long(n)])).length <= PUSH_MAX_BYTES - 1024; n++) open.push(long(n));
+    const s = snapshot(T0, open, { openTruncated: 200 - open.length });
+    const body = JSON.stringify(s);
+    expect(open.length).toBeGreaterThan(30);
+    const padded = body + " ".repeat(PUSH_MAX_BYTES - new TextEncoder().encode(body).length); // JSON 尾端空白合法：剛好等於上限
+    const r = await h.send(padded);
+    expect([r.status, await r.json()]).toEqual([200, { code: "accepted", transitions: open.length }]);
+    expect(await incidents()).toHaveLength(open.length);
+
+    h.clock.advance(MINUTE);
+    const over = await h.send(JSON.stringify({ ...s, generatedUtc: iso(T0 + MINUTE) }) + " ".repeat(PUSH_MAX_BYTES));
+    expect([over.status, await over.json()]).toEqual([413, { code: "tooLarge" }]);
   });
 });
 

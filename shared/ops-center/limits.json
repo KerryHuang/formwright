@@ -1,0 +1,4 @@
+{
+  "$comment": "維運中心契約的技術限制（O3 設計 §5.3、§17），產品（C# 內嵌）與維運中心（TypeScript）都讀這一份，不各寫一份。pushMaxBytes：POST /v1/push 的 body 上限（UTF-8 位元組）；產品組快照時按這個值截斷（另留餘裕），維運中心超過就回 413 tooLarge。",
+  "pushMaxBytes": 65536
+}

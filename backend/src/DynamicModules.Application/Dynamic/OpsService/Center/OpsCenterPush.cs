@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.OpsService.Incidents;
@@ -195,6 +196,12 @@ public static partial class PushSnapshot
     /// <summary>快照的件數上限（技術限制，§5.2、§17）。</summary>
     public const int MaxOpen = 200, MaxResolved = 200, MaxChecks = 100;
 
+    /// <summary>
+    /// 按位元組截斷時留的餘裕（技術限制，§17）：預算是 <see cref="OpsCenterSchemas.PushMaxBytes"/> 減這個值，
+    /// 吸收 <c>openTruncated</c> 位數等估算差；組完仍超過上限時逐件再丟，保證送出的 body 不超過上限。
+    /// </summary>
+    public const int ByteMargin = 1024;
+
     public const string Schema = "fw.push.v1";
 
     public sealed record Instance(string Version, string Commit, string Database);
@@ -205,10 +212,20 @@ public static partial class PushSnapshot
     private static readonly HashSet<string> CheckStatuses = new(StringComparer.Ordinal)
         { "ok", "warning", "critical", "error", "notConfigured", "notApplicable", "pending" };
 
+    private sealed record ResolvedItem(
+        [property: JsonPropertyName("fingerprint")] string Fingerprint,
+        [property: JsonPropertyName("resolvedUtc")] string ResolvedUtc,
+        [property: JsonPropertyName("reason")] string Reason);
+
+    /// <summary>
+    /// 組快照（§5.2）。件數之外再按 UTF-8 位元組截斷（M1 r2）：未結事件依嚴重度、最近發生排序後從尾端丟，丟掉的算進 <c>openTruncated</c>；
+    /// 結案清單先保留最多四分之一的預算（事件多時也送得出結案，不會一直被未結事件擠掉），只取前段，水位只推進到實際放進去的最後一件。
+    /// </summary>
     public static Built Build(DateTime generatedUtc, Instance instance, string overall, IReadOnlyList<(string Code, string Status)> checks,
-        IReadOnlyList<OpsIncident> unresolved, IReadOnlyList<OpsIncident> resolved)
+        IReadOnlyList<OpsIncident> unresolved, IReadOnlyList<OpsIncident> resolved, int? maxBytes = null)
     {
-        var open = unresolved
+        var limit = maxBytes ?? OpsCenterSchemas.PushMaxBytes;
+        var candidates = unresolved
             .OrderByDescending(i => i.Severity).ThenByDescending(i => i.LastSeenUtc).ThenByDescending(i => i.Id)
             .Select(Item).OfType<Dictionary<string, object?>>().Take(MaxOpen).ToList();
         var health = new
@@ -217,32 +234,73 @@ public static partial class PushSnapshot
             checks = checks.Where(c => CheckCodePattern().IsMatch(c.Code) && CheckStatuses.Contains(c.Status))
                 .Take(MaxChecks).Select(c => new { code = c.Code, status = c.Status }).ToList(),
         };
-        var truncated = unresolved.Count - open.Count;
-        // 雜湊只算 open、health、openTruncated（generatedUtc 與 resolved 每次都可能不同，維運中心拿雜湊判斷「沒變」，§5.4）
-        var hash = Sha256(JsonSerializer.Serialize(new { open, health, openTruncated = truncated }));
-        var resolvedItems = resolved.Take(MaxResolved).ToList();
-        var json = JsonSerializer.Serialize(new
+        // 結案清單只能取前段（水位是順序游標）：格式不合的不送，但仍算「處理過」，水位可以越過它
+        var resolvedSource = resolved.Take(MaxResolved).ToList();
+        var resolvedItems = resolvedSource.Select(r => FingerprintPattern().IsMatch(r.Fingerprint) && r.ResolvedUtc is not null
+            ? new ResolvedItem(r.Fingerprint, Iso(r.ResolvedUtc.Value), Camel(r.ResolvedReason ?? IncidentResolvedReason.Manual))
+            : null).ToList();
+        var inst = new
         {
-            schema = Schema,
-            generatedUtc = Iso(generatedUtc),
-            instance = new
+            version = VersionOr(instance.Version),
+            commit = CommitPattern().IsMatch(instance.Commit) ? instance.Commit : "unknown",
+            database = instance.Database is "postgres" ? "postgres" : "sqlite",
+        };
+
+        string Compose(List<Dictionary<string, object?>> open, int resolvedCount, out string hash)
+        {
+            var truncated = unresolved.Count - open.Count;
+            // 雜湊只算 open、health、openTruncated（generatedUtc 與 resolved 每次都可能不同，維運中心拿雜湊判斷「沒變」，§5.4）
+            hash = Sha256(JsonSerializer.Serialize(new { open, health, openTruncated = truncated }));
+            return JsonSerializer.Serialize(new
             {
-                version = VersionOr(instance.Version),
-                commit = CommitPattern().IsMatch(instance.Commit) ? instance.Commit : "unknown",
-                database = instance.Database is "postgres" ? "postgres" : "sqlite",
-            },
-            health,
-            open,
-            openTruncated = truncated,
-            resolved = resolvedItems.Where(r => FingerprintPattern().IsMatch(r.Fingerprint) && r.ResolvedUtc is not null)
-                .Select(r => new { fingerprint = r.Fingerprint, resolvedUtc = Iso(r.ResolvedUtc!.Value), reason = Camel(r.ResolvedReason ?? IncidentResolvedReason.Manual) })
-                .ToList(),
-            snapshotHash = hash,
-        });
-        var last = resolvedItems.LastOrDefault(r => r.ResolvedUtc is not null);
-        return new Built(json, hash, open.Count, truncated,
+                schema = Schema,
+                generatedUtc = Iso(generatedUtc),
+                instance = inst,
+                health,
+                open,
+                openTruncated = truncated,
+                resolved = resolvedItems.Take(resolvedCount).OfType<ResolvedItem>().ToList(),
+                snapshotHash = hash,
+            });
+        }
+
+        // 預算：上限 − 餘裕 − 空殼（open、resolved 都空、openTruncated 取最大位數）；每件多一個逗號
+        var budget = limit - ByteMargin - Bytes(Compose([], 0, out _));
+        static int Size(object item) => JsonSerializer.SerializeToUtf8Bytes(item).Length + 1;
+        var resolvedSizes = resolvedItems.Select(r => r is null ? 0 : Size(r)).ToList();
+        var openSizes = candidates.Select(Size).ToList();
+
+        var resolvedCount = Prefix(resolvedSizes, Math.Min(budget / 4, resolvedSizes.Sum()));
+        var openCount = Prefix(openSizes, budget - resolvedSizes.Take(resolvedCount).Sum());
+        resolvedCount = Prefix(resolvedSizes, budget - openSizes.Take(openCount).Sum());
+        var open = candidates.Take(openCount).ToList();
+        var json = Compose(open, resolvedCount, out var hash);
+        // 估算之外的保險：仍超過就先丟結案、再丟未結，直到不超過上限
+        while (Bytes(json) > limit && (resolvedCount > 0 || open.Count > 0))
+        {
+            if (resolvedCount > 0) resolvedCount--;
+            else open.RemoveAt(open.Count - 1);
+            json = Compose(open, resolvedCount, out hash);
+        }
+
+        var last = resolvedSource.Take(resolvedCount).LastOrDefault(r => r.ResolvedUtc is not null);
+        return new Built(json, hash, open.Count, unresolved.Count - open.Count,
             last is null ? null : new TelemetryCursor(DateTime.SpecifyKind(last.ResolvedUtc!.Value, DateTimeKind.Utc), last.Id));
     }
+
+    /// <summary>從頭依序放，放到第一件放不下為止（不跳著放：未結事件的排序就是優先順序，結案清單是水位順序）。</summary>
+    private static int Prefix(IReadOnlyList<int> sizes, int budget)
+    {
+        var used = 0;
+        for (var i = 0; i < sizes.Count; i++)
+        {
+            if (used + sizes[i] > budget) return i;
+            used += sizes[i];
+        }
+        return sizes.Count;
+    }
+
+    private static int Bytes(string json) => Encoding.UTF8.GetByteCount(json);
 
     /// <summary>一件未結事件；指紋或標題代碼不合格式回 null（不送、算進 openTruncated）。</summary>
     private static Dictionary<string, object?>? Item(OpsIncident i)
@@ -291,8 +349,9 @@ public static partial class PushSnapshot
         if (p is null) return result;
         foreach (var (key, value) in p)
         {
-            if (!OpsCenterSchemas.PushTitleParams.TryGetValue(key, out var isInteger)) continue;
-            if (isInteger ? value is long : value is string s && ParamPattern().IsMatch(s)) result[key] = value;
+            if (!OpsCenterSchemas.PushTitleParams.TryGetValue(key, out var rule)) continue;
+            if (rule.IsInteger ? value is long n && n >= rule.Minimum && n <= rule.Maximum : value is string s && ParamPattern().IsMatch(s))
+                result[key] = value;
         }
         return result;
     }
