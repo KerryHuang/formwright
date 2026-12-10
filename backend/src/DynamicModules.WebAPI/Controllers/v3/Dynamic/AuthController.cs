@@ -94,10 +94,13 @@ public class AuthController(IMediator mediator, ClientIpResolver clientIp, Appli
 
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword(ChangePasswordBody body) =>
-        await SignInOnSuccess(await mediator.Send(new ChangePasswordRequest(body.OldPassword ?? "", body.NewPassword ?? "", clientIp.Resolve(HttpContext))));
+        await SignInOnSuccess(await mediator.Send(new ChangePasswordRequest(body.OldPassword ?? "", body.NewPassword ?? "", clientIp.Resolve(HttpContext))), reissue: true);
 
-    /// <summary>成功就（重）發 cookie，回應不含 SecurityStamp。已啟用雙因素時改發第二步憑證 cookie、不發 session（§8.3 第 1 點）；帶來的裝置 cookie 確定失效就刪掉。</summary>
-    private async Task<IActionResult> SignInOnSuccess(Application.Common.ServiceResult result)
+    /// <summary>
+    /// 成功就（重）發 cookie，回應不含 SecurityStamp。已啟用雙因素時改發第二步憑證 cookie、不發 session（§8.3 第 1 點）；帶來的裝置 cookie 確定失效就刪掉。
+    /// <paramref name="reissue"/>：同一個 session 的重簽（改密碼）沿用原本的登入時間，只驗舊密碼不算完成登入（mcp4 設計 §14.3 B-01）。
+    /// </summary>
+    private async Task<IActionResult> SignInOnSuccess(Application.Common.ServiceResult result, bool reissue = false)
     {
         if (result.Data is Application.Dynamic.AccountService.TwoFactor.TwoFactorChallenge challenge)
         {
@@ -106,7 +109,7 @@ public class AuthController(IMediator mediator, ClientIpResolver clientIp, Appli
             return Ok(new { twoFactorRequired = true, demoHint = challenge.DemoHint });
         }
         if (result.Data is not AuthUserResponse user) return result.ToActionResult(this);
-        await AuthCookies.SignInAsync(HttpContext, user);
+        await (reissue ? AuthCookies.ReissueAsync(HttpContext, user) : AuthCookies.SignInAsync(HttpContext, user));
         return Ok(new { user.UserId, user.DisplayName, user.MustChangePassword });
     }
 }

@@ -19,7 +19,7 @@ public static class AuthCookies
         IssueAsync(ctx, user, ctx.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
-    /// 同一個 session 換 stamp 後重簽（啟用、關閉雙因素）：沿用原本的登入時間，沒有就不帶——這不是重新登入，
+    /// 同一個 session 換 stamp 後重簽（改密碼、啟用與關閉雙因素）：沿用原本的登入時間，沒有就不帶——這不是重新登入，
     /// 不能讓「剛登入」的效期因此延長（mcp4 設計 §14.3）。
     /// </summary>
     public static Task ReissueAsync(HttpContext ctx, AuthUserResponse user) => IssueAsync(ctx, user, ctx.User.FindFirstValue(AuthTimeClaim));

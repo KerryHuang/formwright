@@ -158,6 +158,30 @@ public class McpOAuthConsentApiTests : IDisposable
         (await Code(await OAuthHarness.Approve(c, await h.TicketAsync()))).Should().Be("reauthFailed");
     }
 
+    /// <summary>
+    /// 改密碼重簽 cookie 不算重新登入（§14.3 B-01）：已綁雙因素、登入超過 5 分鐘的人只用舊密碼改密碼，
+    /// 同意頁仍要重新驗證（含驗證碼），不能藉此略過第二因素。
+    /// </summary>
+    [Fact]
+    public async Task AC14_ChangePassword_DoesNotRefreshAuthTime()
+    {
+        using var h = new OAuthHarness(realAuth: true);
+        EnsureUser(h.App, UserId, u =>
+        {
+            u.PasswordHash = new PasswordHasher<AppUser>().HashPassword(new AppUser(), Password);
+            u.MustChangePassword = false;
+        });
+        var c = h.Anon();
+        (await c.PostAsJsonAsync("/api/v3/dynamic/auth/login", new { userId = UserId, password = Password })).StatusCode.Should().Be(HttpStatusCode.OK);
+        h.App.Time.Advance(TimeSpan.FromMinutes(6));
+
+        var changed = await c.PostAsJsonAsync("/api/v3/dynamic/auth/change-password", new { oldPassword = Password, newPassword = "Consent-New-Pass-9" });
+        changed.StatusCode.Should().Be(HttpStatusCode.OK, await changed.Content.ReadAsStringAsync());
+
+        (await InspectOk(await h.TicketAsync(), c)).GetProperty("reauthRequired").GetBoolean().Should().BeTrue();
+        (await Code(await OAuthHarness.Approve(c, await h.TicketAsync()))).Should().Be("reauthFailed");
+    }
+
     [Fact]
     public async Task AC15_SameTicketTwice_SecondConflict_OneCode()
     {
