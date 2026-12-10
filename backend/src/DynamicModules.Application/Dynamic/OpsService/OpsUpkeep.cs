@@ -74,6 +74,12 @@ public sealed class OpsUpkeepJob(OpsUpkeepOptions options) : IScheduledJob
         var tokenCutoff = now.AddDays(-await policy.IntAsync(PolicyCatalog.OpsAuditRetentionDays, ct));
         while ((int)Lease(await sender.Send(new McpService.Upkeep.PurgeMcpTokensBatchRequest(
                    context.Fence(), tokenCutoff, options.PurgeBatchSize), ct)).Data! >= options.PurgeBatchSize) { }
+        // AI 服務連接器（mcp4 設計 T-14）：授權碼與 access token 結束 1 天後清；refresh 保留到授權結束（重用偵測要查得到）
+        var oauthCutoff = now.AddDays(-McpOAuth.PurgeDays);
+        while ((int)Lease(await sender.Send(new McpService.OAuth.PurgeMcpOAuthCodesBatchRequest(
+                   context.Fence(), oauthCutoff, options.PurgeBatchSize), ct)).Data! >= options.PurgeBatchSize) { }
+        while ((int)Lease(await sender.Send(new McpService.OAuth.PurgeMcpOAuthTokensBatchRequest(
+                   context.Fence(), oauthCutoff, options.PurgeBatchSize), ct)).Data! >= options.PurgeBatchSize) { }
         return new JobOutcome(ScheduledJobStatus.Succeeded);
     }
 

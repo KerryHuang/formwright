@@ -12,9 +12,10 @@ public class AuditSummaryTests
     {
         var json = new AuditSummary()
             .Diff(new { Name = "舊", Password = "p@ss", Token = (string?)null }, new { Name = "fwp_0123456789abcdef", Password = "new", Token = "t" })
-            .Add("nested", new { Secret = 1, List = new[] { "ok", "fwc_abc" }, Note = "含 fwp_ 但不是開頭" })
+            .Add("nested", new { Secret = 1, List = new[] { "ok", "fwc_abc", "fwa_access", "fwr_refresh", "fwo_code" }, Note = "含 fwp_ 但不是開頭" })
             .ToJson()!;
-        json.Should().NotContain("p@ss").And.NotContain("\"new\"").And.NotContain("fwp_0123").And.NotContain("fwc_abc");
+        json.Should().NotContain("p@ss").And.NotContain("\"new\"").And.NotContain("fwp_0123").And.NotContain("fwc_abc")
+            .And.NotContain("fwa_access").And.NotContain("fwr_refresh").And.NotContain("fwo_code");
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         root.GetProperty("before").GetProperty("password").GetString().Should().Be("***");

@@ -332,6 +332,8 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.McpService.Tokens.McpTokenViews>();
         services.AddScoped<Dynamic.McpService.Tokens.McpIssuableScopes>();
         services.AddScoped<Dynamic.McpService.McpTokenRevoker>();
+        services.AddScoped<Dynamic.McpService.OAuth.McpOAuthGate>();
+        services.AddScoped<Dynamic.McpService.OAuth.McpOAuthGrants>();
         // MCP 工具（mcp1a 判斷 19）：每個工具一筆 IMcpTool，執行器依名稱找
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Read.WhoAmITool>();
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Read.ListModulesTool>();

@@ -149,4 +149,12 @@ public class McpOAuthTests
     {
         McpOAuth.IsPublicAddress(IPAddress.Parse(ip)).Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("LOCALHOST", true)]
+    [InlineData("[::1]", true)]
+    [InlineData("claude.ai", false)]
+    [InlineData("127.0.0.2", false)]
+    public void IsLoopbackHost(string host, bool expected) => McpOAuth.IsLoopbackHost(host).Should().Be(expected);
 }

@@ -162,6 +162,10 @@ public static class AuditActions
         new("mcp.token.create", Mcp, W),
         new("mcp.token.revoke", Mcp, W),
         new("mcp.token.revokeAll", Mcp, W),
+        // AI 服務連接器（mcp4 設計 §9）：同意頁允許、拒絕與授權碼換發（含重用偵測）都是一般寫入
+        new("mcp.oauth.approve", Mcp, W),
+        new("mcp.oauth.deny", Mcp, W),
+        new("mcp.oauth.exchange", Mcp, W),
         new("mcp.whoami", Mcp, R),
         new("mcp.listModules", Mcp, R),
         new("mcp.describeModule", Mcp, R),

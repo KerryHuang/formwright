@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Mcp;
 
 namespace DynamicModules.Application.Common.Audit;
 
@@ -14,7 +15,7 @@ public sealed class AuditSummary
 {
     public const string Masked = "***";
     private static readonly string[] MaskedKeys = ["password", "token", "secret"];
-    private static readonly string[] MaskedPrefixes = ["fwp_", "fwc_"];
+    private static readonly IReadOnlyList<string> MaskedPrefixes = McpSecrets.SecretPrefixes;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {

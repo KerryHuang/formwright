@@ -56,7 +56,8 @@ public sealed class McpTokenViews(
     {
         McpScopes.TryParse(t.Scopes, out var scopes);
         return new McpTokenItem(t.Id, t.UserId, t.Name, t.Last4, scopes, t.CreatedUtc, t.ExpiresUtc, ExpiresOnOf(t.ExpiresUtc), t.LastUsedUtc,
-            t.LastUsedIp, StatusOf(t, now), t.RevokedUtc, t.RevokedBy, t.RevokeReason is { } r ? Camel(r.ToString()) : null, today);
+            t.LastUsedIp, StatusOf(t, now), t.RevokedUtc, t.RevokedBy, t.RevokeReason is { } r ? Camel(r.ToString()) : null, today,
+            Camel(t.Kind.ToString()), t.RedirectHost);
     }
 
     /// <summary>撤銷；已撤銷的不改原因與時間（冪等）。回傳這次有沒有改。</summary>

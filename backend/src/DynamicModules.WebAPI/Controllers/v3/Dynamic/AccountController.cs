@@ -42,7 +42,7 @@ public class AccountController(IMediator mediator, ClientIpResolver clientIp) : 
     {
         var result = await mediator.Send(new EnableTwoFactorRequest(body.Code, clientIp.Resolve(HttpContext)));
         if (result.Data is not TwoFactorCodesResult codes) return result.ToActionResult(this);
-        await AuthCookies.SignInAsync(HttpContext, codes.User!);
+        await AuthCookies.ReissueAsync(HttpContext, codes.User!);
         return NoStore(Ok(new { codes.RecoveryCodes }));
     }
 
@@ -52,7 +52,7 @@ public class AccountController(IMediator mediator, ClientIpResolver clientIp) : 
     {
         var result = await mediator.Send(new DisableTwoFactorRequest(body.Password, body.Code, body.RecoveryCode, clientIp.Resolve(HttpContext)));
         if (result.Data is not AuthUserResponse user) return result.ToActionResult(this);
-        await AuthCookies.SignInAsync(HttpContext, user);
+        await AuthCookies.ReissueAsync(HttpContext, user);
         return Ok();
     }
 

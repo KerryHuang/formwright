@@ -14,6 +14,9 @@ public static class McpMessages
     public const string CodeDisabled = "mcpDisabled", CodeNotAllowed = "mcpNotAllowed", CodeDemoSite = "mcpDemoSite",
         CodeAccountBlocked = "mcpAccountBlocked", CodeTokenLimit = "mcpTokenLimit", CodePolicyInvalid = "mcpPolicyInvalid";
 
+    /// <summary>OAuth access token 呼叫 <c>/mcp</c>、政策 <c>mcp.oauthEnabled</c> 為否時的 403 機器碼（mcp4 設計 §6.6）；個人權杖不受影響。</summary>
+    public const string CodeOAuthDisabled = "oauthDisabled";
+
     /// <summary>設計器工具被政策 <c>mcp.designToolsEnabled</c> 關閉時的稽核原因（mcp3 設計 §7.5）；工具結果的錯誤碼是 forbidden。</summary>
     public const string ReasonDesignToolsDisabled = "designToolsDisabled";
 
@@ -38,6 +41,7 @@ public static class McpMessages
         CodeDemoSite => MessageRef.Of(MessageText.McpDemoSite),
         CodeAccountBlocked => MessageRef.Of(MessageText.McpAccountBlocked),
         CodePolicyInvalid => MessageRef.Of(MessageText.McpPolicyInvalid),
+        CodeOAuthDisabled => MessageRef.Of(MessageText.McpOAuthDisabledCall),
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "不是 MCP 的 403 機器碼"),
     };
 

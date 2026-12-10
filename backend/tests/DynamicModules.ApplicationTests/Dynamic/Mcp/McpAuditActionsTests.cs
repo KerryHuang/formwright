@@ -37,11 +37,14 @@ public class McpAuditActionsTests
     /// </summary>
     private static readonly string[] HighRiskTools = ["mcp.deleteRecord", "mcp.approve", "mcp.reject", "mcp.deleteField", "mcp.deleteModule"];
 
+    /// <summary>mcp4a：AI 服務連接器的同意、拒絕、換發（mcp4 設計 §9），一般寫入。</summary>
+    private static readonly string[] OAuthCodes = ["mcp.oauth.approve", "mcp.oauth.deny", "mcp.oauth.exchange"];
+
     [Fact]
     public void McpGroup_HasFiftyCodes()
     {
         AuditActions.CodesOf(AuditActions.Mcp).Should().BeEquivalentTo(
-            Tools.Concat(WriteTools).Concat(HighRiskTools).Concat(["mcp.access", "mcp.token.create", "mcp.token.revoke", "mcp.token.revokeAll", "mcp.unknownTool"]));
+            Tools.Concat(WriteTools).Concat(HighRiskTools).Concat(["mcp.access", "mcp.token.create", "mcp.token.revoke", "mcp.token.revokeAll", "mcp.unknownTool", .. OAuthCodes]));
     }
 
     [Fact]
@@ -49,7 +52,7 @@ public class McpAuditActionsTests
     {
         foreach (var code in Tools.Append(McpToolCatalog.UnknownToolAuditCode))
             AuditActions.Find(code)!.Risk.Should().Be(AuditRiskLevel.Read, code);
-        foreach (var code in WriteTools.Concat(["mcp.access", "mcp.token.create", "mcp.token.revoke", "mcp.token.revokeAll"]))
+        foreach (var code in WriteTools.Concat(["mcp.access", "mcp.token.create", "mcp.token.revoke", "mcp.token.revokeAll", .. OAuthCodes]))
             AuditActions.Find(code)!.Risk.Should().Be(AuditRiskLevel.Write, code);
         foreach (var code in HighRiskTools)
             AuditActions.Find(code)!.Risk.Should().Be(AuditRiskLevel.HighRisk, code);

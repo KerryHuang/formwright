@@ -2,11 +2,15 @@ namespace DynamicModules.Application.Dynamic.McpService.Tokens;
 
 /// <summary>
 /// 權杖清單的一列（mcp1a 計畫判斷 7）：不含雜湊與明文。<c>Status</c> 是 <c>active</c>／<c>expired</c>／<c>revoked</c>，
-/// <c>RevokeReason</c> 是 <c>owner</c>／<c>admin</c>／<c>userDeactivated</c>／<c>passwordReset</c>；<c>ExpiresOn</c> 是營運時區的到期日（當天結束時失效）。
+/// <c>RevokeReason</c> 是 <c>owner</c>／<c>admin</c>／<c>userDeactivated</c>／<c>passwordReset</c>，連接器授權（mcp4a）另有
+/// <c>replaced</c>／<c>refreshReuse</c>／<c>codeReuse</c>／<c>client</c>；<c>ExpiresOn</c> 是營運時區的到期日（當天結束時失效）。
+/// <c>Kind</c> 是 <c>personal</c>（個人權杖）或 <c>oauth</c>（AI 服務連接器授權，<c>Name</c> 是對方自報的 client 名稱、<c>Last4</c> 是空字串，
+/// <c>RedirectHost</c> 是導回主機）。
 /// </summary>
 public sealed record McpTokenItem(
     long Id, string UserId, string Name, string Last4, IReadOnlyList<string> Scopes, DateTime CreatedUtc, DateTime ExpiresUtc, DateOnly ExpiresOn,
-    DateTime? LastUsedUtc, string? LastUsedIp, string Status, DateTime? RevokedUtc, string? RevokedBy, string? RevokeReason, int TodayCalls);
+    DateTime? LastUsedUtc, string? LastUsedIp, string Status, DateTime? RevokedUtc, string? RevokedBy, string? RevokeReason, int TodayCalls,
+    string Kind = "personal", string? RedirectHost = null);
 
 /// <summary>建立成功的回應：<c>Token</c> 是明文，只在這一次回傳。</summary>
 public sealed record McpTokenCreated(string Token, McpTokenItem Item);

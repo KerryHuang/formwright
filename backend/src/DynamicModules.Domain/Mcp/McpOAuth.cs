@@ -115,6 +115,12 @@ public static class McpOAuth
     public static bool IsLoopbackRedirect(Uri uri) =>
         uri.Scheme == Uri.UriSchemeHttp && LoopbackHosts.Contains(HostOf(uri), StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 授權列記的導回主機是不是 loopback（refresh 時重查政策用）。https 導回不可能是這三個主機：允許清單只收含點的網域名稱、不收 IP，
+    /// <see cref="MatchRedirect"/> 不會讓它們以 https 通過。
+    /// </summary>
+    public static bool IsLoopbackHost(string host) => LoopbackHosts.Contains(host, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>畫面與比對用的主機名稱（IPv6 帶中括號）。</summary>
     public static string HostOf(Uri uri) => uri.HostNameType == UriHostNameType.IPv6 ? "[" + uri.Host.Trim('[', ']') + "]" : uri.Host;
 

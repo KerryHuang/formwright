@@ -12,7 +12,7 @@ namespace DynamicModules.WebAPITests;
 
 /// <summary>
 /// 測試用 scheme：讀 X-User，從資料庫查使用者，有就發和真實 cookie 相同的 NameIdentifier、stamp claim，沒有就 NoResult。
-/// SessionMiddleware 對它不做任何特例。
+/// SessionMiddleware 對它不做任何特例。可選的 X-Auth-Time（Unix 秒）發 <c>authTime</c> claim，模擬 session 的登入時間（mcp4 設計 §7.2）。
 /// </summary>
 public class TestAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
@@ -30,8 +30,9 @@ public class TestAuthHandler(
             .Select(u => u.SecurityStamp).FirstOrDefaultAsync();
         if (stamp is null) return AuthenticateResult.NoResult();
 
-        var identity = new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, userId), new Claim("stamp", stamp)], SchemeName);
+        List<Claim> claims = [new Claim(ClaimTypes.NameIdentifier, userId), new Claim("stamp", stamp)];
+        if (Request.Headers["X-Auth-Time"].FirstOrDefault() is { Length: > 0 } authTime) claims.Add(new Claim("authTime", authTime));
+        var identity = new ClaimsIdentity(claims, SchemeName);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
     }
 }

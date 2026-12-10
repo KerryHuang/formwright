@@ -25,6 +25,15 @@ public sealed record McpHighRiskSettings(IReadOnlySet<string> Tools, bool Reject
     public static McpHighRiskSettings Rejected { get; } = new(new HashSet<string>(), true, Unusable: true);
 }
 
+/// <summary>
+/// AI 服務連接器（OAuth）三項政策的一次讀值（mcp4 設計 §8.1）。<see cref="Invalid"/>：任一有存值但無法使用、或讀取丟例外，
+/// 這時 OAuth 一律拒絕（fail closed），其餘欄位不使用；個人權杖不受影響。
+/// </summary>
+public sealed record McpOAuthSettings(bool Enabled, IReadOnlyList<string> AllowedHosts, bool AllowLoopback, bool Invalid = false)
+{
+    public static McpOAuthSettings Rejected { get; } = new(false, [], false, Invalid: true);
+}
+
 /// <summary>MCP 政策的讀值與存取判斷；每次呼叫都經 <see cref="IPolicyReader"/> 讀（不另外快取，改值下一個請求就生效）。</summary>
 public sealed class McpPolicies(IPolicyReader policies, RecipientResolver recipients, ILogger<McpPolicies> logger)
 {
@@ -119,6 +128,30 @@ public sealed class McpPolicies(IPolicyReader policies, RecipientResolver recipi
             return false;
         }
         return row.Effective == "true";
+    }
+
+    /// <summary>AI 服務連接器的三項政策（mcp4 設計 §8.1）；不併進 <see cref="ReadAsync"/>：壞值只停 OAuth，不讓個人權杖跟著停擺。</summary>
+    public async Task<McpOAuthSettings> ReadOAuthAsync(CancellationToken ct)
+    {
+        PolicyResolution enabled, hosts, loopback;
+        try
+        {
+            enabled = await policies.ResolveAsync(PolicyCatalog.McpOAuthEnabled, null, ct);
+            hosts = await policies.ResolveAsync(PolicyCatalog.McpOAuthAllowedHosts, null, ct);
+            loopback = await policies.ResolveAsync(PolicyCatalog.McpOAuthAllowLoopback, null, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 之後不再發查詢（交易內的資料庫錯誤會讓 PostgreSQL 整個交易失效）
+            logger.LogError(ex, "讀取 AI 服務連接器政策失敗，OAuth 一律拒絕");
+            return McpOAuthSettings.Rejected;
+        }
+        if (enabled.SystemUnusable || hosts.SystemUnusable || loopback.SystemUnusable)
+        {
+            logger.LogWarning("AI 服務連接器政策有無法使用的值，OAuth 一律拒絕");
+            return McpOAuthSettings.Rejected;
+        }
+        return new McpOAuthSettings(enabled.Effective == "true", PolicyDefinition.RecipientItems(hosts.Effective), loopback.Effective == "true");
     }
 
     private static readonly PolicyDefinition[] Defs =

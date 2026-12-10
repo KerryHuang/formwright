@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.McpService.Tokens;
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Mcp;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
@@ -37,7 +38,9 @@ public sealed class AuthenticateMcpTokenHandler(
         var hash = McpSecrets.Hash(request.RawToken);
         var token = await tokens.FindByHashAsync(hash, ct);
         var now = time.GetUtcNow().UtcDateTime;
-        if (token is null || !McpSecrets.HashEquals(hash, token.TokenHash) || token.RevokedUtc is not null || token.ExpiresUtc <= now)
+        // OAuth 授權列（mcp4a）的雜湊是隨機佔位值，本來就比對不到；仍明確只收個人權杖
+        if (token is null || !McpSecrets.HashEquals(hash, token.TokenHash) || token.Kind != McpTokenKind.Personal || token.RevokedUtc is not null
+            || token.ExpiresUtc <= now)
             return McpAuthResult.Unauthorized;
         if (!McpScopes.TryParse(token.Scopes, out var scopes)) return McpAuthResult.Unauthorized;
         if (!McpTokenViews.AccountUsable(await accounts.GetTrackedAsync(token.UserId, ct))) return McpAuthResult.Unauthorized;

@@ -5,6 +5,8 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Dynamic.McpService;
 using DynamicModules.Application.Dynamic.McpService.Auth;
+using DynamicModules.Application.Dynamic.McpService.OAuth;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Mcp;
 using DynamicModules.WebAPI.Errors;
@@ -24,7 +26,10 @@ public sealed class McpGateMiddleware(RequestDelegate next, McpAuthThrottle thro
 {
     private static readonly string[] QueryTokenKeys = ["access_token", "token", "api_key"];
 
-    public async Task InvokeAsync(HttpContext ctx, ISender sender, IAuditLog audit, ClientIpResolver ips)
+    /// <summary>query string 裡不准出現的權杖前綴：個人權杖，以及 OAuth 的 access、refresh（mcp4 設計 §6.6）。</summary>
+    private static readonly string[] QueryTokenPrefixes = [McpSecrets.TokenPrefix, McpSecrets.AccessPrefix, McpSecrets.RefreshPrefix];
+
+    public async Task InvokeAsync(HttpContext ctx, ISender sender, IAuditLog audit, ClientIpResolver ips, AuthSettings auth)
     {
         if (TokenInQuery(ctx.Request.Query))
         {
@@ -56,10 +61,12 @@ public sealed class McpGateMiddleware(RequestDelegate next, McpAuthThrottle thro
         McpAuthResult result;
         try
         {
-            // 沒帶或格式不符也算一次失敗（同壞權杖，一律 401、不透露原因）
-            result = BearerOf(ctx.Request) is { } raw
-                ? await sender.Send(new AuthenticateMcpTokenRequest(raw, ip), ctx.RequestAborted)
-                : McpAuthResult.Unauthorized;
+            // 沒帶或格式不符也算一次失敗（同壞權杖，一律 401、不透露原因）；依前綴分流，OAuth access token 走自己的認證（mcp4 設計 §6.6）
+            var raw = BearerOf(ctx.Request);
+            result = raw is null ? McpAuthResult.Unauthorized
+                : raw.StartsWith(McpSecrets.AccessPrefix, StringComparison.Ordinal)
+                    ? await sender.Send(new AuthenticateMcpAccessTokenRequest(raw, ip, McpOAuthAvailability.Site(config, auth)), ctx.RequestAborted)
+                    : await sender.Send(new AuthenticateMcpTokenRequest(raw, ip), ctx.RequestAborted);
         }
         catch
         {
@@ -108,7 +115,7 @@ public sealed class McpGateMiddleware(RequestDelegate next, McpAuthThrottle thro
 
     private static bool TokenInQuery(IQueryCollection query) =>
         query.Any(q => QueryTokenKeys.Contains(q.Key, StringComparer.OrdinalIgnoreCase)
-                       || q.Value.Any(v => v?.StartsWith(McpSecrets.TokenPrefix, StringComparison.Ordinal) == true));
+                       || q.Value.Any(v => v is not null && QueryTokenPrefixes.Any(p => v.StartsWith(p, StringComparison.Ordinal))));
 
     /// <summary>
     /// 可信 loopback：連線來源是 loopback，而且沒開轉送標頭（開著代表前面有代理，代理同機時所有請求都會是 loopback）。
@@ -143,11 +150,17 @@ public sealed class McpGateMiddleware(RequestDelegate next, McpAuthThrottle thro
         return header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && header.Length > prefix.Length ? header[prefix.Length..].Trim() : null;
     }
 
-    /// <summary>所有拒絕回應的唯一出口；401 一律帶 <c>WWW-Authenticate: Bearer</c>（設計 §5.3）。</summary>
-    private static Task Reject(HttpContext ctx, int status, string code, MessageRef message)
+    /// <summary>
+    /// 所有拒絕回應的唯一出口；401 一律帶 <c>WWW-Authenticate: Bearer</c>（設計 §5.3）。OAuth 可用時多帶 <c>resource_metadata</c>
+    /// 指向 PRM（mcp4 設計 §6.6），不帶 <c>scope</c>。
+    /// </summary>
+    private Task Reject(HttpContext ctx, int status, string code, MessageRef message)
     {
         ctx.Response.StatusCode = status;
-        if (status == StatusCodes.Status401Unauthorized) ctx.Response.Headers.WWWAuthenticate = "Bearer";
+        if (status == StatusCodes.Status401Unauthorized)
+            ctx.Response.Headers.WWWAuthenticate = McpOAuthAvailability.Site(config, ctx.RequestServices.GetRequiredService<AuthSettings>()) is { } site
+                ? $"Bearer resource_metadata=\"{site.Issuer}{McpOAuthEndpoints.ProtectedResourcePath}{McpEndpoints.Path}\""
+                : "Bearer";
         return ctx.Response.WriteAsJsonAsync(new { traceId = ctx.TraceIdentifier, message = RequestMessages.Text(ctx, message), code });
     }
 }

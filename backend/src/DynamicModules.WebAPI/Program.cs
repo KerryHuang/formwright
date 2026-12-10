@@ -108,6 +108,7 @@ builder.Services.AddChannelPermissionMasking();
 builder.Services.AddScoped<IRequestChannel, DynamicModules.WebAPI.Mcp.HttpRequestChannel>();
 // AI 連線（MCP，mcp1a 判斷 11）：SDK stateless、閘門與 /mcp 端點在下面的管線
 builder.Services.AddFormwrightMcp();
+builder.Services.AddFormwrightMcpOAuth();
 if (builder.Configuration.GetValue<bool>("Mcp:AllowHttp"))
     startupWarnings.Add("Mcp:AllowHttp 已開啟：/mcp 接受非 HTTPS 的連線，權杖會以明文傳輸；只能用在內網或測試環境");
 builder.Services.AddScoped<ICurrentUser, ClaimsCurrentUser>();
@@ -325,6 +326,8 @@ app.MapControllers();
 app.MapOpsEndpoints();
 // 在 wwwroot 區塊之前：GET /mcp 回 405，不掉進 SPA 的 fallback（B19）
 app.MapFormwrightMcp();
+// AI 服務連接器（mcp4 設計 §6）：.well-known metadata 與 /oauth/*，同樣在 SPA fallback 之前
+app.MapFormwrightMcpOAuth();
 
 // 部署時前端建置結果放在 wwwroot（Dockerfile），由同一個站台提供；本機開發沒有 wwwroot，前端走 quasar dev。
 if (Directory.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot")))
