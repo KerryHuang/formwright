@@ -39,6 +39,7 @@ const routes = [
   { path: '/maintenance', component: page, meta: { public: true, maintenance: true } },
   { path: '/account/ai-connect', component: page },
 ];
+const STASH = 'fw.aiConnect.hash';
 
 let meResponse: { status: number; data: unknown };
 let meCalls: number;
@@ -235,6 +236,45 @@ describe('auth guard', () => {
     expect(meCalls).toBe(0);
   });
 
+  it('M3: /me 暫時失敗時，同意頁的憑證走暫存，service-unavailable 的 redirect 只帶路徑', async () => {
+    sessionStorage.clear();
+    meResponse = { status: 503, data: {} };
+    const router = setup();
+    await router.push('/account/ai-connect#t=TICKET503');
+    expect(router.currentRoute.value.path).toBe('/service-unavailable');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    expect(decodeURIComponent(router.currentRoute.value.fullPath)).not.toContain('#t=');
+    expect(router.currentRoute.value.fullPath).not.toContain('TICKET503');
+    expect(sessionStorage.getItem(STASH)).toBe('#t=TICKET503');
+    sessionStorage.clear();
+  });
+
+  it('S2: 強制改密碼時從同意頁來，帶 redirect＝同意頁、憑證暫存；其他頁照舊只到改密碼頁', async () => {
+    sessionStorage.clear();
+    meResponse = { status: 200, data: { userId: 'admin', mustChangePassword: true } };
+    const router = setup();
+    await router.push('/account/ai-connect#t=TK1');
+    expect(router.currentRoute.value.path).toBe('/change-password');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    expect(router.currentRoute.value.fullPath).not.toContain('TK1');
+    expect(sessionStorage.getItem(STASH)).toBe('#t=TK1');
+    await router.push('/dynamic/order');
+    expect(router.currentRoute.value.fullPath).toBe('/change-password');
+    sessionStorage.clear();
+  });
+
+  it('S2: 強制綁雙因素時從同意頁來，帶 redirect＝同意頁、憑證暫存', async () => {
+    sessionStorage.clear();
+    meResponse = { status: 200, data: { userId: 'admin', mustChangePassword: false, twoFactorEnrollmentRequired: true } };
+    const router = setup();
+    await router.push('/account/ai-connect#t=TK2');
+    expect(router.currentRoute.value.path).toBe('/account/two-factor-setup');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    expect(router.currentRoute.value.fullPath).not.toContain('TK2');
+    expect(sessionStorage.getItem(STASH)).toBe('#t=TK2');
+    sessionStorage.clear();
+  });
+
   it('anonymous visitor may open /login', async () => {
     const router = setup();
     await router.push('/login');
@@ -256,6 +296,19 @@ describe('auth guard: business time zone (營運時區)', () => {
     expect(router.currentRoute.value.path).toBe('/dynamic/order');
     expect(businessOffset()).toBe('+07:00');
     expect(effCalls).toBe(1);
+  });
+
+  it('M3: 取生效值失敗時，同意頁的憑證走暫存、redirect 不含 t=', async () => {
+    sessionStorage.clear();
+    meResponse = { status: 200, data: { userId: 'admin', mustChangePassword: false } };
+    effResponse = { status: 500, data: {} };
+    const router = setup();
+    await router.push('/account/ai-connect#t=TICKETEFF');
+    expect(router.currentRoute.value.path).toBe('/service-unavailable');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    expect(router.currentRoute.value.fullPath).not.toContain('TICKETEFF');
+    expect(sessionStorage.getItem(STASH)).toBe('#t=TICKETEFF');
+    sessionStorage.clear();
   });
 
   it('取生效值失敗導到 service-unavailable', async () => {

@@ -16,7 +16,7 @@ vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: {
 const api = vi.mocked(dynamicApi);
 let mounted: ReturnType<typeof mount> | undefined;
 
-async function mountPage() {
+async function mountPage(redirect?: string) {
   setActivePinia(createPinia());
   useIdentityStore().setSession('admin');
   useIdentityStore().setEnrollmentRequired(true);
@@ -24,7 +24,7 @@ async function mountPage() {
     history: createMemoryHistory(),
     routes: [{ path: '/account/two-factor-setup', component: TwoFactorSetupPage }, { path: '/:p(.*)*', component: { template: '<i/>' } }],
   });
-  await router.push('/account/two-factor-setup');
+  await router.push(redirect ? { path: '/account/two-factor-setup', query: { redirect } } : '/account/two-factor-setup');
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   mounted = mount({ template: '<router-view />' }, {
     attachTo: document.body,
@@ -62,6 +62,19 @@ describe('強制綁定頁（帳號安全設計 §8.7、§12）', () => {
     await click('security-2fa-codes-done');
     expect(useIdentityStore().twoFactorEnrollmentRequired).toBe(false);
     expect(router.currentRoute.value.path).toBe('/');
+  });
+
+  it('從 AI 服務連接器同意頁來的，綁定完成後回同意頁續行同意流程（mcp4 設計 §7.1）', async () => {
+    const router = await mountPage('/account/ai-connect');
+    api.startTwoFactorSetup.mockResolvedValue({ secret: 'JBSWY3DPEHPK3PXP', otpAuthUri: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP', pendingMinutes: 10 });
+    api.enableTwoFactor.mockResolvedValue({ recoveryCodes: ['AAAA-BBBB-CCCC-DDDD'] });
+    await click('security-2fa-enable');
+    await fill('security-2fa-password', 'pw-1');
+    await click('security-2fa-submit');
+    await fill('security-2fa-confirm-code', '123456');
+    await click('security-2fa-finish');
+    await click('security-2fa-codes-done');
+    expect(router.currentRoute.value.path).toBe('/account/ai-connect');
   });
 
   it('只有登出能離開', async () => {

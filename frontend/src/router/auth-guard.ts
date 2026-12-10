@@ -11,7 +11,7 @@ import { applyStartupOptions, startupOutcome, takeStartupAuthOptions } from 'src
 import { endPreview, switchLocale } from 'src/i18n/ui-messages';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useThemeStore } from 'src/stores/use-theme-store';
-import { loginRedirectOf } from 'src/presentation/mcp/ai-connect-ticket';
+import { accountStepLocation, loginRedirectOf } from 'src/presentation/mcp/ai-connect-ticket';
 
 /** Only same-origin absolute paths: starts with a single '/', never '//' or '/\' (both are protocol-relative to a browser). */
 export function safeRedirect(path: string | undefined): string {
@@ -90,9 +90,7 @@ export function installAuthGuard(router: Router) {
       } catch (e) {
         const limited = limitedModePath(e);
         if (limited) return limited;
-        if ((e as ApiError | null)?.status !== 401) {
-          return { path: SERVICE_UNAVAILABLE, query: to.fullPath === '/' ? {} : { redirect: to.fullPath } };
-        }
+        if ((e as ApiError | null)?.status !== 401) return unavailableLocation(to);
         identity.clear();
         endPreview(i18n);
         sessionLoaded = true;
@@ -105,12 +103,12 @@ export function installAuthGuard(router: Router) {
     // 要在載入營運時區之前：強制改密碼期間後端只放行 /auth/* 與 GET /me，政策 API 會回 403
     if (identity.mustChangePassword) {
       endPreview(i18n);
-      return to.path === '/change-password' ? true : '/change-password';
+      return to.path === '/change-password' ? true : accountStepLocation('/change-password', to);
     }
     // 強制綁定雙因素（§8.7）排在改密碼之後、載入營運時區之前：期間後端只放行綁定、/auth/* 與 GET /me
     if (identity.twoFactorEnrollmentRequired) {
       endPreview(i18n);
-      return to.path === TWO_FACTOR_SETUP ? true : TWO_FACTOR_SETUP;
+      return to.path === TWO_FACTOR_SETUP ? true : accountStepLocation(TWO_FACTOR_SETUP, to);
     }
     if (to.path === TWO_FACTOR_SETUP) return '/';
     if (identity.isDemoAccount && to.path === '/change-password') return '/';
@@ -120,12 +118,18 @@ export function installAuthGuard(router: Router) {
         await loadSessionSettings();
       } catch {
         // 試看值保留，下次成功載入時再驗
-        return { path: SERVICE_UNAVAILABLE, query: to.fullPath === '/' ? {} : { redirect: to.fullPath } };
+        return unavailableLocation(to);
       }
       resumePreview(admin, identity.userId);
     }
     return to.meta.public ? '/' : true;
   });
+}
+
+/** 服務暫時不可用：恢復後回原頁；同意頁的憑證走暫存、redirect 只帶路徑（不讓憑證進 query）。 */
+function unavailableLocation(to: { path: string; fullPath: string; hash: string }) {
+  const redirect = loginRedirectOf(to);
+  return { path: SERVICE_UNAVAILABLE, query: redirect === '/' ? {} : { redirect } };
 }
 
 /** A 401 from a normal request: the session expired. Return to the current page after logging in again. */

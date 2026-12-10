@@ -9,6 +9,7 @@ import { joinList } from 'src/i18n/translate';
 import { isTwoFactorChallenge, type AuthUser, type LoginResult, type TwoFactorChallenge } from 'src/domain/dynamic/types';
 import BrandMark from 'src/presentation/brand/BrandMark.vue';
 import LocaleSwitcher from 'src/presentation/locale/LocaleSwitcher.vue';
+import { accountStepLocation } from 'src/presentation/mcp/ai-connect-ticket';
 import { safeRedirect } from 'src/router/auth-guard';
 import { isNetworkFailure, type ApiError } from 'src/services/api/http';
 import { deviceLabel } from 'src/services/ops/error-reporter';
@@ -39,7 +40,9 @@ const enter = (u: AuthUser) => {
   // 用復原碼登入：提示剩幾組（§8.4）
   if (typeof u.recoveryCodesLeft === 'number') $q.notify({ type: 'warning', message: t('twoFactor.recoveryUsed', { count: u.recoveryCodesLeft }) });
   const redirect = route.query.redirect;
-  void router.replace(u.mustChangePassword ? '/change-password' : safeRedirect(typeof redirect === 'string' ? redirect : undefined));
+  const target = safeRedirect(typeof redirect === 'string' ? redirect : undefined);
+  // 強制改密碼：同意頁的目的地帶過去，改完續行同意流程（設計 §7.1）
+  void router.replace(u.mustChangePassword ? accountStepLocation('/change-password', { path: target, fullPath: target, hash: '' }) : target);
 };
 const done = (r: LoginResult) => {
   if (isTwoFactorChallenge(r)) {

@@ -175,6 +175,14 @@ describe('LoginPage', () => {
     expect(router.currentRoute.value.path).toBe('/change-password');
   });
 
+  it('mustChangePassword from the AI connect page carries the consent page on to /change-password (mcp4 §7.1)', async () => {
+    const { router } = await mountPage(off, '/account/ai-connect');
+    api.login.mockResolvedValue({ userId: 'admin', displayName: 'A', mustChangePassword: true });
+    await submit();
+    expect(router.currentRoute.value.path).toBe('/change-password');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+  });
+
   it('demo mode lists accounts and one click calls demo-login', async () => {
     const { router } = await mountPage(on);
     api.demoLogin.mockResolvedValue({ userId: 'sales01', displayName: '業務一', mustChangePassword: false });

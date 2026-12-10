@@ -22,6 +22,20 @@ export function loginRedirectOf(to: { path: string; fullPath: string; hash: stri
   return AI_CONNECT_PATH;
 }
 
+/**
+ * 登入後還要先完成帳號要求（強制改密碼、強制綁雙因素）時的導頁（設計 §7.1：先完成帳號要求、再續行同意流程）：
+ * 目的地是同意頁就暫存片段、帶 redirect=同意頁路徑；其他頁照舊只回那一頁。
+ */
+export function accountStepLocation(stepPath: string, to: { path: string; fullPath: string; hash: string }): string | { path: string; query: { redirect: string } } {
+  if (to.path !== AI_CONNECT_PATH) return stepPath;
+  return { path: stepPath, query: { redirect: loginRedirectOf(to) } };
+}
+
+/** 帳號要求完成後回哪裡：redirect 是同意頁就回同意頁（從暫存讀憑證），其他一律回首頁（沿用原本行為）。 */
+export function resumeAfterAccountStep(redirect: unknown): string {
+  return redirect === AI_CONNECT_PATH ? AI_CONNECT_PATH : '/';
+}
+
 /** 解析 #t=…／#error=…&host=…；網址沒有就讀暫存。讀到的暫存一律刪掉（只用一次）。 */
 export function takeAiConnectFragment(hash: string): AiConnectFragment {
   let stored: string | null = null;

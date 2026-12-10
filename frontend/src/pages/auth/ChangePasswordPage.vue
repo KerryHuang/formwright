@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthOptions, useChangePassword, useLogout } from 'src/application/dynamic/queries/auth-queries';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { joinList } from 'src/i18n/translate';
+import { resumeAfterAccountStep } from 'src/presentation/mcp/ai-connect-ticket';
 
 const { t } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const identity = useIdentityStore();
 const change = useChangePassword();
@@ -29,7 +31,7 @@ const submit = () => {
   if (min !== undefined && newPassword.value.length < min) { error.value = t('auth.passwordTooShort', { min }); return; }
   if (newPassword.value !== confirm.value) { error.value = t('auth.passwordMismatch'); return; }
   change.send({}, { oldPassword: oldPassword.value, newPassword: newPassword.value }, {
-    onSuccess: () => { void router.replace('/'); },
+    onSuccess: () => { void router.replace(resumeAfterAccountStep(route.query.redirect)); },
     onError: (e) => { error.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('auth.changeFailed'); },
   });
 };

@@ -16,14 +16,14 @@ const api = vi.mocked(dynamicApi);
 let mounted: ReturnType<typeof mount> | undefined;
 let queryClient: QueryClient;
 
-async function mountPage(forced = true) {
+async function mountPage(forced = true, redirect?: string) {
   setActivePinia(createPinia());
   useIdentityStore().setSession('admin', forced);
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/change-password', component: ChangePasswordPage }, { path: '/login', component: { template: '<i/>' } }, { path: '/', component: { template: '<i/>' } }],
+    routes: [{ path: '/change-password', component: ChangePasswordPage }, { path: '/login', component: { template: '<i/>' } }, { path: '/:p(.*)*', component: { template: '<i/>' } }],
   });
-  await router.push('/change-password');
+  await router.push(redirect ? { path: '/change-password', query: { redirect } } : '/change-password');
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   queryClient = new QueryClient();
   const w = mount(ChangePasswordPage, {
@@ -85,6 +85,20 @@ describe('ChangePasswordPage', () => {
     expect(api.changePassword).toHaveBeenCalledWith({ oldPassword: 'old-password', newPassword: 'new-password-1' });
     expect(useIdentityStore().mustChangePassword).toBe(false);
     expect(router.currentRoute.value.path).toBe('/');
+  });
+
+  it('從 AI 服務連接器同意頁來的（redirect＝同意頁）改完回同意頁續行同意流程（mcp4 設計 §7.1）', async () => {
+    const router = await mountPage(true, '/account/ai-connect');
+    api.changePassword.mockResolvedValue({ userId: 'admin', displayName: 'A', mustChangePassword: false });
+    await submit('old-password', 'new-password-1', 'new-password-1');
+    expect(router.currentRoute.value.path).toBe('/account/ai-connect');
+  });
+
+  it('redirect 是其他頁時照舊回首頁（不變成任意跳轉）', async () => {
+    const router = await mountPage(true, '//evil.example');
+    api.changePassword.mockResolvedValue({ userId: 'admin', displayName: 'A', mustChangePassword: false });
+    await submit('old-password', 'new-password-1', 'new-password-1');
+    expect(router.currentRoute.value.fullPath).toBe('/');
   });
 
   it('shows the backend 400 message and stays', async () => {
