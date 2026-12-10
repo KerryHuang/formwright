@@ -1336,12 +1336,19 @@ public class McpHighRiskToolsApiTests : IAsyncLifetime
         var item = list.EnumerateArray().Single(p => p.GetProperty("code").GetString() == "mcp.highRiskTools");
         item.GetProperty("kind").GetString().Should().Be("codeSet");
         item.GetProperty("options").EnumerateArray().Select(o => o.GetString()).Should().Equal(McpToolCatalog.HighRiskOptions);
-        item.GetProperty("required").GetArrayLength().Should().Be(0);
-        item.GetProperty("effective").EnumerateArray().Select(o => o.GetString()).Should().Equal("delete_record", "approve", "reject");
+        // mcp3d：刪欄位、刪模組是地板（前端顯示成勾選且停用），出廠值依目錄順序含地板
+        item.GetProperty("required").EnumerateArray().Select(o => o.GetString()).Should().Equal("delete_field", "delete_module");
+        item.GetProperty("effective").EnumerateArray().Select(o => o.GetString()).Should()
+            .Equal("delete_field", "delete_module", "delete_record", "approve", "reject");
 
         (await _admin.PutAsJsonAsync($"{Base}/system/policies/mcp.highRiskTools", new { value = new[] { "query_records" } }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // 地板缺一個就不收（AC-29）；只留地板可以
         (await _admin.PutAsJsonAsync($"{Base}/system/policies/mcp.highRiskTools", new { value = Array.Empty<string>() }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _admin.PutAsJsonAsync($"{Base}/system/policies/mcp.highRiskTools", new { value = new[] { "delete_record", "delete_module" } }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _admin.PutAsJsonAsync($"{Base}/system/policies/mcp.highRiskTools", new { value = new[] { "delete_field", "delete_module" } }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await _admin.PutAsJsonAsync($"{Base}/system/policies/mcp.highRiskWithoutElicitation", new { value = "allow" }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);

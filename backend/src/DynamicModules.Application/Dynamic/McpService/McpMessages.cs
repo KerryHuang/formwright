@@ -78,6 +78,10 @@ public static class McpMessages
     public static MessageRef DefinitionModuleKeyExists(string key) => MessageRef.Of(MessageText.McpDefinitionModuleKeyExists, key);
     /// <summary>建成草稿後的固定下一步說明（§7.2）。</summary>
     public static MessageRef DefinitionNextStep => MessageRef.Of(MessageText.McpDefinitionNextStep);
+    /// <summary>刪除欄位與模組的預演補充說明（mcp3d，§7.7）：刪除後無法復原。</summary>
+    public static MessageRef DeleteIrreversible => MessageRef.Of(MessageText.McpDeleteIrreversible);
+    /// <summary>AI 看不到的欄位、含這類欄位的模組，AI 不能刪（mcp3d 代為決定 D-01）。</summary>
+    public static MessageRef DeleteAiHidden => MessageRef.Of(MessageText.McpDeleteAiHidden);
 
     private static MessageRef ImpactReason(string kind) => kind switch
     {

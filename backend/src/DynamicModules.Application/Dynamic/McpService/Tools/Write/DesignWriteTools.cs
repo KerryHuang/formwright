@@ -44,10 +44,24 @@ public abstract class DesignWriteTool(ISender sender, string name, string schema
                     ["code"] = MessageRef.Literal(McpDesignResults.AffectsExistingData), ["kind"] = MessageRef.Literal(impact.Kind),
                     ["count"] = MessageRef.Literal(impact.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 }) with { TargetKind = kind, TargetId = id };
+        if (DeleteBlocked(r) is { } blocked) return blocked with { TargetKind = kind, TargetId = id };
         if (r is { IsConflict: true, Code: McpErrorCodes.WriteLoop, Params: McpDesignResults.LoopHit loop })
             return McpToolOutcome.Error(McpErrorCodes.WriteLoop, McpMessages.DesignWriteLoop(loop.Count, loop.Minutes)) with { TargetKind = kind, TargetId = id };
         return Fail(r) with { TargetKind = kind, TargetId = id };
     }
+
+    /// <summary>
+    /// 刪除被擋（mcp3d，§7.7、§11）：conflict，訊息照 <c>DeleteMessages.Blocked</c>，<c>fields.blockers</c> 是擋下項目的 JSON 陣列
+    /// （種類、所在模組、id、名稱、筆數），AI 據此告訴使用者先處理什麼。不是刪除被擋回 null。
+    /// </summary>
+    protected static McpToolOutcome? DeleteBlocked(ServiceResult r) =>
+        r is { IsConflict: true, Code: McpDesignResults.DeleteBlockedCode, Data: DeleteService.Data.DeleteCheckResponse check }
+            ? McpToolOutcome.Error(McpErrorCodes.Conflict, MessageRef.Literal(DeleteService.DeleteMessages.Blocked),
+                new Dictionary<string, MessageRef>(StringComparer.Ordinal)
+                {
+                    ["blockers"] = MessageRef.Literal(System.Text.Json.JsonSerializer.Serialize(check.Blockers, McpResultFormatter.Json)),
+                })
+            : null;
 }
 
 public sealed class UpdateModuleTool(ISender sender)
@@ -101,3 +115,43 @@ public sealed class CreateModulesFromDefinitionTool(ISender sender)
         return await McpDefinitionArgs.ParseAsync(a, Sender, ct) is null ? a.Invalid() : await base.RunAsync(call, ct);
     }
 }
+
+/// <summary>
+/// <c>delete_field</c>、<c>delete_module</c> 共用（mcp3d，§7.7）：地板，一律高風險。預演送 <see cref="McpDesignDeletePreviewRequest"/>
+/// （設計器刪除權、版本、AI 看不到的欄位、刪除前檢查）：被擋回 conflict 帶 <c>blockers</c>、不建確認碼；可刪回伺服器產生的摘要
+/// （目標、將永久清除的筆數、「刪除後無法復原」）與目標版本。確認後照共用流程送外殼，外殼的命令在交易內重跑預演再送既有刪除請求。
+/// </summary>
+public abstract class DesignDeleteTool(ISender sender, string name, string schema, string description, Func<McpArgs, object?> parse)
+    : DesignWriteTool(sender, name, schema, description, parse)
+{
+    public override async Task<McpPreview> PreviewAsync(McpToolCall call, CancellationToken ct)
+    {
+        var a = McpArgs.Of(call.Arguments);
+        Validate(a);
+        if (a.HasErrors) return McpPreview.Failed(a.Invalid());
+        var (kind, id) = McpWriteTargets.Design(Descriptor.Name, call.Arguments, null);
+        var r = await Sender.Send(new McpDesignDeletePreviewRequest(Descriptor.Name, call.Arguments), ct);
+        if (r is not { IsSuccess: true, Data: McpDeletePreview p })
+            return McpPreview.Failed((DeleteBlocked(r) ?? Fail(r)) with { TargetKind = kind, TargetId = id });
+        // 摘要由伺服器產生（不照 AI 送的參數）：名稱與標籤是描述性文字，對話框可以截短；id、代碼、筆數不截
+        object target = p.FieldId is { } fieldId
+            ? new { kind = p.Kind, moduleKey = p.ModuleKey, moduleName = p.ModuleName, fieldId, fieldLabel = p.FieldLabel }
+            : new { kind = p.Kind, moduleKey = p.ModuleKey, moduleName = p.ModuleName };
+        var purge = p.Check.Purge;
+        return new McpPreview(new
+            {
+                tool = Descriptor.Name, target,
+                purge = new { records = purge.Records, indexRows = purge.IndexRows, historyRows = purge.HistoryRows },
+            }, p.Fingerprint, kind, id, Notice: McpMessages.DeleteIrreversible,
+            Descriptive: new HashSet<string>(StringComparer.Ordinal)
+            {
+                McpSummaryPath.Of("target", "moduleName"), McpSummaryPath.Of("target", "fieldLabel"),
+            });
+    }
+}
+
+public sealed class DeleteFieldTool(ISender sender)
+    : DesignDeleteTool(sender, "delete_field", McpTexts.DeleteFieldSchema, McpTexts.DeleteFieldDescription, McpDesignArgs.DeleteField);
+
+public sealed class DeleteModuleTool(ISender sender)
+    : DesignDeleteTool(sender, "delete_module", McpTexts.DeleteModuleSchema, McpTexts.DeleteModuleDescription, McpDesignArgs.DeleteModule);

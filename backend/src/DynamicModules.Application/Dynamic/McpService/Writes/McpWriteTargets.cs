@@ -68,6 +68,8 @@ public static class McpWriteTargets
             "save_report" => (Domain.Mcp.McpLoopTargets.Report, IdOf(data)),
             // 整份定義（mcp3c）：只有一個模組時目標是它的代碼；多個時 id 留空（同多則通知），逐個模組在子稽核列
             "create_modules_from_definition" => (Domain.Mcp.McpLoopTargets.Module, DefinitionModuleKey(args)),
+            // 刪欄位（mcp3d）：目標是被刪的欄位；刪模組照下面的 moduleKey
+            "delete_field" => (Domain.Mcp.McpLoopTargets.Field, ArgText(args, "fieldId")),
             _ => ArgText(args, "moduleKey") is { } key ? (Domain.Mcp.McpLoopTargets.Module, key) : (null, null),
         };
     }

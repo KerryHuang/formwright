@@ -28,7 +28,7 @@ public static class McpLoopTargets
 /// <summary>
 /// 正式的工具清單（設計 §7.1、§7.2）：平台功能清單，寫在程式、不是政策（§5.2、§15）。mcp1a 12 個唯讀、mcp2a 7 個一般寫入、mcp2b 3 個出廠高風險；
 /// 通知工具唯讀與一般寫入各 1 個（#82）；mcp3a 5 個設計讀取（範圍 <c>design.read</c>，mcp3 設計 §7.8）；mcp3b 12 個逐項設計寫入（範圍 <c>design.write</c>）；
-/// mcp3c 整份定義的預覽（唯讀，範圍 <c>design.write</c>）與建立（一般寫入）。
+/// mcp3c 整份定義的預覽（唯讀，範圍 <c>design.write</c>）與建立（一般寫入）；mcp3d 刪欄位、刪模組（地板，範圍 <c>design.write</c>）。
 /// </summary>
 public static class McpToolCatalog
 {
@@ -44,6 +44,10 @@ public static class McpToolCatalog
     /// <summary>設計寫入（mcp3b，mcp3 設計 §7.8）：一般寫入；修改類以 <paramref name="loopTargetArg"/> 指的設計物件偵測迴圈（§7.6），新增類不偵測。</summary>
     private static McpToolDescriptor DesignWrite(string name, string auditCode, string? loopTargetArg = null, string loopTargetKind = McpLoopTargets.Record) =>
         new(name, auditCode, McpScopes.DesignWrite, McpRisk.Write, LoopTargetArg: loopTargetArg, LoopTargetKind: loopTargetKind);
+
+    /// <summary>設計器的地板工具（mcp3d，mcp3 設計 §7.7）：範圍 <c>design.write</c>，一律高風險、管理員移不出清單（C7）；不偵測迴圈。</summary>
+    private static McpToolDescriptor DesignFloor(string name, string auditCode) =>
+        new(name, auditCode, McpScopes.DesignWrite, McpRisk.HighRisk, HighRiskFloor: true);
 
     /// <summary>出廠是高風險、管理員可移出清單的寫入工具（mcp2b，設計 §6.4）。</summary>
     private static McpToolDescriptor HighRisk(string name, string auditCode) =>
@@ -92,6 +96,9 @@ public static class McpToolCatalog
         // mcp3c：整份定義。預覽唯讀但要 design.write（它是建立前的檢查，§6.2）；建立是新增類，不偵測迴圈（§7.6）
         Read("preview_module_definition", "mcp.previewModuleDefinition", McpScopes.DesignWrite),
         DesignWrite("create_modules_from_definition", "mcp.createModulesFromDefinition"),
+        // mcp3d：刪欄位、刪模組在地板（C7）；預演是刪除前檢查，確認走寫入路徑（§7.7、T-03）
+        DesignFloor("delete_field", "mcp.deleteField"),
+        DesignFloor("delete_module", "mcp.deleteModule"),
         HighRisk("delete_record", "mcp.deleteRecord"),
         HighRisk("approve", "mcp.approve"),
         HighRisk("reject", "mcp.reject"),
@@ -103,7 +110,10 @@ public static class McpToolCatalog
     public static IReadOnlyList<string> HighRiskOptions { get; } =
         Production.Where(t => t.Risk != McpRisk.Read).Select(t => t.Name).ToList();
 
-    /// <summary>地板（依 C7 使用者裁決，寫死）：一律高風險、移不出清單。mcp2b 的正式工具都不在地板；地板工具隨 mcp3、mcpO2 加。</summary>
+    /// <summary>
+    /// 地板（依 C7 使用者裁決，寫死）：一律高風險、移不出清單。mcp3d 的 <c>delete_field</c>、<c>delete_module</c>；mcp2b 的正式工具都不在地板。
+    /// 新加的地板項目不會讓之前存的政策值變成壞值：讀取時補上地板（<c>PolicyDefinition.NormalizeStored</c>，mcp3 設計 T-09）。
+    /// </summary>
     public static IReadOnlyList<string> HighRiskFloor { get; } =
         Production.Where(t => t.HighRiskFloor).Select(t => t.Name).ToList();
 

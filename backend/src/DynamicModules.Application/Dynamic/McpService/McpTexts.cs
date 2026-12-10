@@ -430,4 +430,28 @@ public static class McpTexts
     public static readonly string CreateModulesFromDefinitionSchema =
         "{\"type\":\"object\",\"properties\":{" + DefinitionProperty + "," + IdempotencyKeyProperty
         + "},\"required\":[\"definition\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    // ───────── mcp3d 刪欄位、刪模組（mcp3 設計 §7.7；範圍 design.write、地板）─────────
+
+    /// <summary>兩個刪除工具描述共用的確認說明：一律高風險，預演看得到會永久清除的筆數；被擋時照 blockers 請使用者先處理。</summary>
+    private const string DeleteConfirmNote =
+        " This tool is always high-risk: the first call deletes nothing and returns data.preview with the target and the number of soft-deleted records, "
+        + "index rows and history rows that will be permanently removed; deleting cannot be undone. When the delete is not allowed you get error code "
+        + "conflict with fields.blockers (kind, module, name): tell the user what to handle first. Fields and modules hidden from AI cannot be deleted by AI.";
+
+    public const string DeleteFieldDescription =
+        "Permanently deletes a field. The field must be inactive first (set_field_status) and no live record may have a value in it; "
+        + "fields used by formulas, rollups, rules, views, reports, workflows or approvals are refused until those are changed." + DeleteConfirmNote;
+
+    public static readonly string DeleteFieldSchema =
+        "{\"type\":\"object\",\"properties\":{\"fieldId\":{\"type\":\"integer\",\"minimum\":1}," + ModuleVersionProperty + ","
+        + IdempotencyKeyProperty + "},\"required\":[\"fieldId\",\"moduleVersion\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string DeleteModuleDescription =
+        "Permanently deletes a module with its blocks, fields, rules and views. Only a draft module or one a person has deactivated can be deleted "
+        + "(you cannot deactivate modules), and it must have no live records and not be referenced by other modules, reports or workflows." + DeleteConfirmNote;
+
+    public static readonly string DeleteModuleSchema =
+        "{\"type\":\"object\",\"properties\":{" + ModuleKeyArg + "," + ModuleVersionProperty + ","
+        + IdempotencyKeyProperty + "},\"required\":[\"moduleKey\",\"moduleVersion\",\"idempotencyKey\"],\"additionalProperties\":false}";
 }

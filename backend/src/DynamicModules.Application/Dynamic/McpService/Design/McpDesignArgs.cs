@@ -25,6 +25,8 @@ public sealed record SaveRulesArgs(string ModuleKey, int Version, List<RuleInput
 public sealed record SaveViewArgs(string ModuleKey, long? ViewId, I18nText? Name, bool? Shared, List<long> Columns, JsonElement? Filter,
     List<ViewSort> Sort, bool IsDefault);
 public sealed record SaveReportArgs(long? ReportId, I18nText? Name, ReportDefinition Definition);
+public sealed record DeleteFieldArgs(long FieldId, int Version);
+public sealed record DeleteModuleArgs(string ModuleKey, int Version);
 
 public static class McpDesignArgs
 {
@@ -130,6 +132,22 @@ public static class McpDesignArgs
         var status = a.String("status", required: true);
         if (status is not null && !FieldStatuses.Contains(status, StringComparer.Ordinal)) a.Fail("status");
         return a.HasErrors ? null : new SetFieldStatusArgs(id!.Value, version!.Value, status == "active" ? FieldStatus.Active : FieldStatus.Inactive);
+    }
+
+    /// <summary><c>delete_field</c>（mcp3d，§7.8）：欄位 id 與 <c>moduleVersion</c>。</summary>
+    public static DeleteFieldArgs? DeleteField(McpArgs a)
+    {
+        var id = a.Long("fieldId", required: true);
+        var version = Version(a);
+        return a.HasErrors ? null : new DeleteFieldArgs(id!.Value, version!.Value);
+    }
+
+    /// <summary><c>delete_module</c>（mcp3d，§7.8）：模組代碼與 <c>moduleVersion</c>。</summary>
+    public static DeleteModuleArgs? DeleteModule(McpArgs a)
+    {
+        var key = ModuleKey(a);
+        var version = Version(a);
+        return a.HasErrors ? null : new DeleteModuleArgs(key!, version!.Value);
     }
 
     public static ReorderFieldsArgs? ReorderFields(McpArgs a)

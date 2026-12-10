@@ -308,6 +308,8 @@ public static class MessageText
         McpDefinitionPermissionsNotAllowed = nameof(McpDefinitionPermissionsNotAllowed),
         McpDefinitionAiExclusionNotAllowed = nameof(McpDefinitionAiExclusionNotAllowed),
         McpDefinitionModuleKeyExists = nameof(McpDefinitionModuleKeyExists), McpDefinitionNextStep = nameof(McpDefinitionNextStep),
+        // AI 刪除欄位與模組（mcp3d，mcp3 設計 §7.7、§11）
+        McpDeleteIrreversible = nameof(McpDeleteIrreversible), McpDeleteAiHidden = nameof(McpDeleteAiHidden),
         // 共用主檔基本欄位的參照目標（使用者裁決 2026-11-10；組 MessageRef 在 AppService/SharedMasters/MasterDesigner.cs）
         MasterBaseRefTarget = nameof(MasterBaseRefTarget),
         // 產品內備份（備份設計 §11、§5.5）
@@ -1920,6 +1922,14 @@ public static class MessageText
             "Created as drafts. Ask the user to review them in the Dynamic Module Designer and click Activate; a permission administrator sets permissions on the Permissions tab",
             "สร้างเป็นฉบับร่างแล้ว โปรดให้ผู้ใช้ตรวจสอบใน \"ออกแบบโมดูลไดนามิก\" แล้วกด \"เปิดใช้งาน\" ส่วนสิทธิ์ให้ผู้ตั้งค่าสิทธิ์ตั้งค่าในแท็บสิทธิ์",
             "Đã tạo ở dạng bản nháp. Hãy nhờ người dùng kiểm tra trong \"Thiết kế module động\" rồi bấm \"Kích hoạt\"; người quản trị quyền thiết lập quyền ở thẻ Quyền"),
+        [McpDeleteIrreversible] = ("刪除後無法復原：上面列出的軟刪除記錄、索引與歷程會一併永久清除",
+            "This cannot be undone: the soft-deleted records, index rows and history listed above are permanently removed as well",
+            "ลบแล้วกู้คืนไม่ได้ ระเบียนที่ลบแบบซอฟต์ ดัชนี และประวัติที่แสดงไว้ข้างบนจะถูกล้างถาวรไปด้วย",
+            "Xóa rồi sẽ không khôi phục được: các bản ghi đã xóa mềm, chỉ mục và lịch sử liệt kê ở trên cũng bị xóa vĩnh viễn"),
+        [McpDeleteAiHidden] = ("AI 不能刪除 AI 看不到的欄位（標了「不提供給 AI 工具」的欄位與依賴它的計算欄位），也不能刪除含有這類欄位的模組；請使用者在設計器處理",
+            "AI cannot delete fields hidden from AI (fields marked \"Hide from AI tools\" and calculated fields that depend on them) or modules that contain them. Ask the user to do it in the designer",
+            "AI ลบฟิลด์ที่ซ่อนจาก AI ไม่ได้ (ฟิลด์ที่ทำเครื่องหมาย \"ไม่ให้เครื่องมือ AI\" และฟิลด์คำนวณที่ขึ้นกับฟิลด์นั้น) และลบโมดูลที่มีฟิลด์แบบนี้ไม่ได้ โปรดให้ผู้ใช้ทำในหน้าออกแบบ",
+            "AI không thể xóa trường bị ẩn với AI (trường được đánh dấu \"Không cung cấp cho công cụ AI\" và trường tính toán phụ thuộc vào nó) hoặc mô-đun có chứa các trường đó. Hãy nhờ người dùng xử lý trong trình thiết kế"),
         [McpTooManyNotificationIds] = ("一次最多標記 {0} 則通知", "At most {0} notifications can be marked in one call",
             "ทำเครื่องหมายได้สูงสุด {0} การแจ้งเตือนต่อครั้ง", "Mỗi lần chỉ đánh dấu tối đa {0} thông báo"),
         [McpElicitationTruncated] = ("…（已截短，全文 {0} 字）", "… (shortened; full text is {0} characters)",

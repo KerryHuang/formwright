@@ -370,6 +370,11 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.CreateModulesFromDefinitionTool>();
         services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.CreateModulesFromDefinitionCommand>();
         services.AddScoped<Dynamic.McpService.Design.McpDefinitionCheck>();
+        // 刪欄位、刪模組（mcp3d）：地板高風險；預演與外殼命令共用 McpDesignDeletePreviewRequest
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.DeleteFieldTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.DeleteModuleTool>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.DeleteFieldCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.DeleteModuleCommand>();
         services.AddSingleton<Dynamic.McpService.Tools.McpDesignRateGate>();
         // 一般寫入工具（mcp2a 判斷 1、2）
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.CreateRecordTool>();

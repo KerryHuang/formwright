@@ -1,0 +1,365 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DynamicModules.Domain.Authorization;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Mcp;
+using DynamicModules.Domain.Policies;
+using DynamicModules.Application.Dynamic.McpService.Tools;
+using DynamicModules.Domain.Data;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using static DynamicModules.WebAPITests.Dynamic.Mcp.McpTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic.Mcp;
+
+/// <summary>
+/// mcp3d 刪欄位、刪模組經正式 <c>/mcp</c>（mcp3 設計 §7.7、§13 AC-26～AC-29）：地板一律高風險、被擋時回 blockers 不建碼、
+/// 預演摘要與確認碼、目標版本改變後確認碼失效、elicitation 刪草稿、政策地板（API 存值要含地板、舊存值讀取時補地板）、
+/// 版本不符、AI 看不到的欄位不刪、沒有設計器刪除權。模組、欄位與值全是虛構。
+/// </summary>
+[Trait("Category", "Postgres")]
+public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
+{
+    private static readonly string AllScopes =
+        McpScopes.Join([McpScopes.BusinessRead, McpScopes.BusinessWrite, McpScopes.DesignRead, McpScopes.DesignWrite]);
+
+    private TestApp _app = null!;
+    private HttpClient _admin = null!;
+    private McpClient _ai = null!;
+    private string _token = "";
+
+    public async Task InitializeAsync()
+    {
+        _app = NewApp();
+        EnableMcp(_app);
+        SetPolicy(_app, PolicyCatalog.McpDesignToolsEnabled, "true");
+        _admin = _app.AsUser();
+        _token = IssueToken(_app, "admin", AllScopes).Raw;
+        _ai = await ConnectAsync(_app, _token);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _ai.DisposeAsync();
+        _app.Dispose();
+    }
+
+    private static string NewIdem() => "k-" + Guid.NewGuid().ToString("N");
+
+    private static async Task<CallToolResult> CallRaw(McpClient client, string tool, object args) =>
+        await client.CallToolAsync(tool, JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(args)));
+
+    private async Task<JsonElement> Call(string tool, object args, McpClient? client = null) =>
+        (await CallRaw(client ?? _ai, tool, args)).StructuredContent!.Value;
+
+    private static string? Code(JsonElement r) => r.TryGetProperty("error", out var e) ? e.GetProperty("code").GetString() : null;
+
+    private static JsonElement Ok(JsonElement r)
+    {
+        Code(r).Should().BeNull(r.GetRawText());
+        return r;
+    }
+
+    private static string ConfirmCode(JsonElement preview) =>
+        Ok(preview).GetProperty("meta").GetProperty("confirmation").GetProperty("code").GetString()!;
+
+    private static Dictionary<string, object?> WithCode(Dictionary<string, object?> args, string code) => new(args) { ["confirmationCode"] = code };
+
+    private static Dictionary<string, object?> FieldArgs(long fieldId, int version) =>
+        new() { ["fieldId"] = fieldId, ["moduleVersion"] = version, ["idempotencyKey"] = NewIdem() };
+
+    private static Dictionary<string, object?> ModuleArgs(string key, int version) =>
+        new() { ["moduleKey"] = key, ["moduleVersion"] = version, ["idempotencyKey"] = NewIdem() };
+
+    /// <summary>擋下項目（<c>error.fields.blockers</c> 是 JSON 陣列字串）的種類。</summary>
+    private static List<string> BlockerKinds(JsonElement r) =>
+        JsonDocument.Parse(r.GetProperty("error").GetProperty("fields").GetProperty("blockers").GetString()!).RootElement
+            .EnumerateArray().Select(b => b.GetProperty("kind").GetString()!).ToList();
+
+    private async Task<int> VersionOf(string key) =>
+        (await JsonOf(await _admin.GetAsync($"{Base}/modules/{key}"))).GetProperty("version").GetInt32();
+
+    private bool FieldExists(long id) => Query(_app, db => db.Set<Field>().Any(f => f.Id == id));
+
+    private bool ModuleExists(string key) => Query(_app, db => db.Set<Module>().Any(m => m.Key == key));
+
+    private int Confirmations() => Query(_app, db => db.Set<McpConfirmation>().Count());
+
+    private List<AuditLogEntry> Audits(string action) =>
+        Query(_app, db => db.Set<AuditLogEntry>().AsNoTracking().Where(a => a.Action == action).OrderBy(a => a.Id).ToList());
+
+    /// <summary>直接改授權相關資料（欄位旗標、設計器權限）：測試專用的存檔，不經寫入許可。</summary>
+    private void AuthDb(Action<DynamicDbContext> act)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        act(db);
+        db.SaveForTests();
+    }
+
+    private async Task Deactivate(long fieldId) =>
+        (await _admin.PutAsJsonAsync($"{Base}/fields/{fieldId}/status", new { status = "inactive" })).EnsureSuccessStatusCode();
+
+    /// <summary>啟用中的模組，多一個文字欄位；建一筆有填它的記錄後軟刪除（刪欄位時要永久清除的就是這筆的值）。</summary>
+    private async Task<(string Key, long FieldId)> ActiveModuleWithDeletedRecord()
+    {
+        var key = await CreateModule(_admin);
+        var title = await TitleKey(_admin, key);
+        var f = await AddField(_admin, key, "text");
+        await Activate(_admin, key);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/records",
+            new { values = new Dictionary<string, object?> { [title] = "舊工單", [f.Key] = "已作廢的備註" } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var record = await JsonOf(res);
+        var rv = Uri.EscapeDataString(record.GetProperty("rowVersion").GetString()!);
+        (await _admin.DeleteAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}?rowVersion={rv}")).EnsureSuccessStatusCode();
+        return (key, f.Id);
+    }
+
+    private async Task<(McpClient Client, List<ElicitRequestParams?> Asked)> ElicitingClient(Func<ElicitResult> answer)
+    {
+        var asked = new List<ElicitRequestParams?>();
+        var http = _app.CreateClient();
+        var transport = new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(http.BaseAddress!, "/mcp"), AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {_token}" },
+        }, http);
+        var client = await McpClient.CreateAsync(transport, new McpClientOptions
+        {
+            Handlers = new McpClientHandlers
+            {
+                ElicitationHandler = (request, _) =>
+                {
+                    asked.Add(request);
+                    return ValueTask.FromResult(answer());
+                },
+            },
+        });
+        return (client, asked);
+    }
+
+    private static ElicitResult Accept() => new()
+    {
+        Action = "accept", Content = new Dictionary<string, JsonElement> { ["confirm"] = JsonSerializer.SerializeToElement(true) },
+    };
+
+    // ───────── AC-26 刪欄位 ─────────
+
+    /// <summary>
+    /// AC-26：欄位仍啟用時預演回 conflict、blockers 含 fieldActive、不建碼；停用後預演回清除筆數與確認碼；帶碼送出後欄位不存在；
+    /// 稽核預演與確認兩列、級別高風險，另有一列 MCP 通道的 field.delete 子紀錄與確認列同一個 request id。
+    /// </summary>
+    [Fact]
+    public async Task DeleteField_ActiveBlocked_ThenInactivePreviewConfirm_Deleted()
+    {
+        var (key, fieldId) = await ActiveModuleWithDeletedRecord();
+
+        var blocked = await Call("delete_field", FieldArgs(fieldId, await VersionOf(key)));
+        Code(blocked).Should().Be(McpErrorCodes.Conflict, blocked.GetRawText());
+        BlockerKinds(blocked).Should().Contain("fieldActive");
+        Confirmations().Should().Be(0, "被擋不建確認碼");
+
+        // AI 自己可以停用欄位（§14.1 U-02）
+        Ok(await Call("set_field_status", new { fieldId, moduleVersion = await VersionOf(key), status = "inactive", idempotencyKey = NewIdem() }));
+        var args = FieldArgs(fieldId, await VersionOf(key));
+        var preview = await Call("delete_field", args);
+        var code = ConfirmCode(preview);
+        var data = preview.GetProperty("data");
+        var summary = data.GetProperty("preview");
+        var target = summary.GetProperty("target");
+        (target.GetProperty("kind").GetString(), target.GetProperty("moduleKey").GetString(), target.GetProperty("fieldId").GetInt64(),
+            target.GetProperty("fieldLabel").GetString()).Should().Be(("field", key, fieldId, "欄位"));
+        summary.GetProperty("purge").GetProperty("records").GetInt32().Should().Be(1);
+        data.GetProperty("notice").GetString().Should().Contain("無法復原");
+        FieldExists(fieldId).Should().BeTrue("預演不刪");
+
+        Ok(await Call("delete_field", WithCode(args, code)));
+
+        FieldExists(fieldId).Should().BeFalse();
+        var rows = Audits("mcp.deleteField");
+        rows.Select(r => (r.ConfirmationOutcome, r.RiskLevel, r.Result)).Should().Equal(
+            (null, AuditRiskLevel.HighRisk, AuditResult.Invalid),
+            (AuditConfirmationOutcome.Preview, AuditRiskLevel.HighRisk, AuditResult.Success),
+            (AuditConfirmationOutcome.Confirmed, AuditRiskLevel.HighRisk, AuditResult.Success));
+        (rows[2].TargetKind, rows[2].TargetId).Should().Be(("field", fieldId.ToString()));
+        rows[2].ConfirmationId.Should().Be(rows[1].ConfirmationId);
+        var child = Audits("field.delete").Should().ContainSingle().Subject;
+        (child.Channel, child.RequestId).Should().Be((AuditChannel.Mcp, rows[2].RequestId));
+    }
+
+    // ───────── AC-27 版本改變 ─────────
+
+    /// <summary>AC-27：預演後畫面改了同模組（加欄位，模組版本加一），帶碼送出回 confirmation_invalid，欄位還在。</summary>
+    [Fact]
+    public async Task DeleteField_ModuleChangedAfterPreview_ConfirmationInvalid()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Deactivate(f.Id);
+        var args = FieldArgs(f.Id, await VersionOf(key));
+        var code = ConfirmCode(await Call("delete_field", args));
+
+        await AddField(_admin, key, "integer");
+
+        var res = await Call("delete_field", WithCode(args, code));
+        Code(res).Should().Be(McpErrorCodes.ConfirmationInvalid, res.GetRawText());
+        FieldExists(f.Id).Should().BeTrue();
+        Audits("field.delete").Should().BeEmpty();
+    }
+
+    /// <summary>預演時帶的 moduleVersion 已不是現在的版本：stale，不建碼（§7.4）。</summary>
+    [Fact]
+    public async Task DeleteField_StaleVersion_Stale_NoCode()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Deactivate(f.Id);
+
+        var res = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key) - 1));
+
+        Code(res).Should().Be(McpErrorCodes.Stale, res.GetRawText());
+        Confirmations().Should().Be(0);
+    }
+
+    // ───────── AC-28 刪草稿模組 ─────────
+
+    /// <summary>AC-28：AI 建的草稿經 elicitation 同意後刪除；對話框看得到目標與「刪除後無法復原」，碼不回給 AI。</summary>
+    [Fact]
+    public async Task DeleteModule_AiDraft_ElicitationAccepted_Deleted()
+    {
+        var key = "m-" + Guid.NewGuid().ToString("N")[..8];
+        Ok(await Call("create_modules_from_definition", new
+        {
+            definition = new
+            {
+                modules = new[]
+                {
+                    new
+                    {
+                        code = "kit", key, name = "工具借用", kind = "standalone", titleField = "name",
+                        blocks = new[]
+                        {
+                            new { code = "main", label = "基本資料", collapsed = false, fields = new[] { new { code = "name", type = "text", label = "工具名稱" } } },
+                        },
+                    },
+                },
+            },
+            idempotencyKey = NewIdem(),
+        }));
+        var (client, asked) = await ElicitingClient(Accept);
+        await using var _ = client;
+
+        var raw = await CallRaw(client, "delete_module", ModuleArgs(key, await VersionOf(key)));
+
+        Ok(raw.StructuredContent!.Value);
+        ModuleExists(key).Should().BeFalse();
+        var message = asked.Should().ContainSingle().Subject!.Message;
+        message.Should().Contain("delete_module").And.Contain(key).And.Contain("無法復原");
+        JsonSerializer.Serialize(raw).Should().NotContain("confirmation\":{\"code");
+        Audits("mcp.deleteModule").Select(r => r.ConfirmationOutcome)
+            .Should().Equal(AuditConfirmationOutcome.Preview, AuditConfirmationOutcome.Confirmed);
+        Audits("module.delete").Should().ContainSingle().Which.Channel.Should().Be(AuditChannel.Mcp);
+    }
+
+    /// <summary>AC-28：啟用中的模組預演回 conflict、blockers 含 moduleActive，不建碼、模組還在（AI 不能停用模組）。</summary>
+    [Fact]
+    public async Task DeleteModule_Active_BlockedModuleActive()
+    {
+        var key = await CreateModule(_admin);
+        await Activate(_admin, key);
+
+        var res = await Call("delete_module", ModuleArgs(key, await VersionOf(key)));
+
+        Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
+        BlockerKinds(res).Should().Contain("moduleActive");
+        Confirmations().Should().Be(0);
+        ModuleExists(key).Should().BeTrue();
+    }
+
+    // ───────── AC-29 地板 ─────────
+
+    /// <summary>AC-29：政策 API 存不含 delete_field 的值回 400；資料庫直接存 mcp3 之前的合法值，寫入類工具照常可用、delete_field 仍是高風險。</summary>
+    [Fact]
+    public async Task Floor_ApiRequiresFloor_PreMcp3StoredValueStillUsable()
+    {
+        (await _admin.PutAsJsonAsync($"{Base}/system/policies/mcp.highRiskTools", new { value = new[] { "delete_record", "delete_module" } }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        SetPolicy(_app, PolicyCatalog.McpHighRiskTools, "delete_record,approve,reject");
+        var key = await CreateModule(_admin);
+        var block = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{key}"))).GetProperty("blocks")[0].GetProperty("id").GetInt64();
+
+        // 一般寫入直接執行（不是 SystemUnusable 而全部被拒）
+        var added = Ok(await Call("add_field", new { moduleKey = key, blockId = block, type = "text", label = "備註", idempotencyKey = NewIdem() }));
+        added.GetProperty("meta").TryGetProperty("confirmation", out _).Should().BeFalse();
+        var fieldId = added.GetProperty("data").GetProperty("id").GetInt64();
+        await Deactivate(fieldId);
+        // 地板仍是高風險：第一次只回預演與確認碼
+        ConfirmCode(await Call("delete_field", FieldArgs(fieldId, await VersionOf(key))));
+        FieldExists(fieldId).Should().BeTrue();
+        // 政策頁看到的生效值補上了地板
+        var list = await JsonOf(await _admin.GetAsync($"{Base}/system/policies"));
+        list.EnumerateArray().Single(p => p.GetProperty("code").GetString() == "mcp.highRiskTools").GetProperty("effective")
+            .EnumerateArray().Select(o => o.GetString()).Should().Equal("delete_field", "delete_module", "delete_record", "approve", "reject");
+    }
+
+    // ───────── 代為決定與權限 ─────────
+
+    /// <summary>D-01：AI 看不到的欄位（標了不提供給 AI）不能由 AI 刪除，含這類欄位的模組也不行；invalid、不建碼。</summary>
+    [Fact]
+    public async Task AiHiddenField_DeleteFieldAndModule_Invalid()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Deactivate(f.Id);
+        AuthDb(db => db.Set<Field>().Single(x => x.Id == f.Id).ExcludeFromAi = true);
+
+        var field = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key)));
+        Code(field).Should().Be(McpErrorCodes.Invalid, field.GetRawText());
+        field.GetProperty("error").GetProperty("fields").TryGetProperty("fieldId", out _).Should().BeTrue();
+        var module = await Call("delete_module", ModuleArgs(key, await VersionOf(key)));
+        Code(module).Should().Be(McpErrorCodes.Invalid, module.GetRawText());
+        Confirmations().Should().Be(0);
+        (FieldExists(f.Id), ModuleExists(key)).Should().Be((true, true));
+    }
+
+    /// <summary>有設計器新增、修改權但沒有刪除權：預演回 forbidden（通用句），不建碼。</summary>
+    [Fact]
+    public async Task NoDesignerDelete_Forbidden()
+    {
+        EnsureUser(_app, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        AuthDb(db => db.Set<UserProgramPrivilege>().Add(new UserProgramPrivilege
+        {
+            UserId = "sales01", ProgramCode = SystemProgramCodes.Designer, CanRead = true, CanAdd = true, CanEdit = true,
+        }));
+        await using var sales = await ConnectAsync(_app, IssueToken(_app, "sales01", AllScopes).Raw);
+        var key = await CreateModule(_admin);
+
+        var res = await Call("delete_module", ModuleArgs(key, await VersionOf(key)), sales);
+
+        Code(res).Should().Be(McpErrorCodes.Forbidden, res.GetRawText());
+        Confirmations().Should().Be(0);
+        ModuleExists(key).Should().BeTrue();
+    }
+
+    /// <summary>刪除工具只在 design.write：只有業務範圍的權杖看不到也叫不動；schema 必填 moduleVersion。</summary>
+    [Fact]
+    public async Task ToolsList_DeleteToolsDesignWriteOnly_Destructive()
+    {
+        var tools = await _ai.ListToolsAsync();
+        foreach (var name in new[] { "delete_field", "delete_module" })
+        {
+            var tool = tools.Single(t => t.Name == name);
+            tool.ProtocolTool.Annotations!.DestructiveHint.Should().BeTrue(name);
+            tool.ProtocolTool.InputSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString()).Should().Contain("moduleVersion");
+        }
+        await using var business = await ConnectAsync(_app, IssueToken(_app, "admin", McpScopes.Join([McpScopes.BusinessRead, McpScopes.BusinessWrite])).Raw);
+        (await business.ListToolsAsync()).Select(t => t.Name).Should().NotContain(["delete_field", "delete_module"]);
+    }
+}

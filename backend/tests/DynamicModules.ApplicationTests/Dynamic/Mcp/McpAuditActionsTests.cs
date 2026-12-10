@@ -32,11 +32,13 @@ public class McpAuditActionsTests
         "mcp.createModulesFromDefinition",
     ];
 
-    /// <summary>mcp2b：出廠高風險工具，登記級別 HighRisk（實際級別由執行器依政策 mcp.highRiskTools 覆寫）。</summary>
-    private static readonly string[] HighRiskTools = ["mcp.deleteRecord", "mcp.approve", "mcp.reject"];
+    /// <summary>
+    /// mcp2b：出廠高風險工具，登記級別 HighRisk（實際級別由執行器依政策 mcp.highRiskTools 覆寫）；mcp3d：刪欄位、刪模組在地板，一律高風險。
+    /// </summary>
+    private static readonly string[] HighRiskTools = ["mcp.deleteRecord", "mcp.approve", "mcp.reject", "mcp.deleteField", "mcp.deleteModule"];
 
     [Fact]
-    public void McpGroup_HasFortyEightCodes()
+    public void McpGroup_HasFiftyCodes()
     {
         AuditActions.CodesOf(AuditActions.Mcp).Should().BeEquivalentTo(
             Tools.Concat(WriteTools).Concat(HighRiskTools).Concat(["mcp.access", "mcp.token.create", "mcp.token.revoke", "mcp.token.revokeAll", "mcp.unknownTool"]));

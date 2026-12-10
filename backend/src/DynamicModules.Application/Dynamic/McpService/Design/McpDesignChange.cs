@@ -81,6 +81,13 @@ public static class McpDesignResults
 
     public sealed record LoopHit(int Count, int Minutes);
 
+    /// <summary>衝突的機器碼：刪除被擋（mcp3d，§7.7、§11）；<c>Data</c> 是刪除前檢查，工具據此把擋下項目放進 <c>fields.blockers</c>。</summary>
+    public const string DeleteBlockedCode = "deleteBlocked";
+
+    /// <summary>刪除被擋（§7.7）：訊息照 <see cref="DeleteService.DeleteMessages.Blocked"/>，不建確認碼、不刪。</summary>
+    public static ServiceResult DeleteBlocked(DeleteService.Data.DeleteCheckResponse check) =>
+        ServiceResult.ConflictWith(DeleteService.DeleteMessages.Blocked, check, DeleteBlockedCode);
+
     /// <summary>引用 AI 看不到的欄位（§7.3 (2)）：invalid，鍵指向該設定。</summary>
     public static ServiceResult Masked(string key) => ServiceResult.Invalid(key, McpMessages.AiMaskedReference);
 }

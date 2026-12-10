@@ -200,6 +200,9 @@ public static class AuditActions
         new("mcp.saveReport", Mcp, W),
         // mcp3c：整份定義建成草稿；每個巢狀設計器指令另有自己的子紀錄（module.create、field.add、rule.save…）
         new("mcp.createModulesFromDefinition", Mcp, W),
+        // mcp3d：刪欄位、刪模組在地板，一律高風險；每次確認另有巢狀的 field.delete、module.delete 子紀錄
+        new("mcp.deleteField", Mcp, H),
+        new("mcp.deleteModule", Mcp, H),
         // mcp2b：出廠高風險；移出政策 mcp.highRiskTools 後由呼叫端傳一般寫入（AuditEntry.Risk）
         new("mcp.deleteRecord", Mcp, H),
         new("mcp.approve", Mcp, H),
