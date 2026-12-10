@@ -11,6 +11,8 @@ namespace DynamicModules.Application.Dynamic.McpService.Confirmations;
 /// 高風險工具執行時送的請求（mcp1a 計畫判斷 18）：必須同時是 <see cref="ITransactionalRequest"/>、不得同時是
 /// <c>IAuditedRequest</c>（架構測試與 <see cref="McpConfirmationBehavior{TReq,TRes}"/> 入口都鎖住）。
 /// handler 讀到目標後要呼叫 <see cref="IMcpConfirmationScope.ConsumeAsync"/>，沒消耗就回成功會整筆回滾。
+/// 現況（mcp3d）：正式工具的高風險執行都走寫入路徑、在 <c>McpWriteAuditBehavior</c> 驗碼（刪記錄、簽核、刪欄位、刪模組皆然），
+/// 沒有正式請求實作本介面；保留給將來無法做成冪等寫入的確認請求。
 /// </summary>
 public interface IMcpConfirmedRequest
 {
