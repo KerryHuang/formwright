@@ -431,9 +431,10 @@ public partial class ReportRunner
             var raw = row.Measures[j];
             decimal? value = m.Kind switch
             {
-                "countMain" => row.RowCount,
+                // 帶 Where（列結構的資料列條件）的量值：筆數與分母只算符合 Where 的記錄
+                "countMain" => m.HasWhere ? raw.Hit : row.RowCount,
                 "countChild" => 0,
-                "ratio" => row.RowCount == 0 ? null : (decimal)raw.Hit / row.RowCount,
+                "ratio" => m.HasWhere ? raw.Scope == 0 ? null : (decimal)raw.Hit / raw.Scope : row.RowCount == 0 ? null : (decimal)raw.Hit / row.RowCount,
                 "countIf" => raw.Hit,
                 "sum" => raw.Count == 0 ? null : Normalize(Sum(raw) / ScaledNumber.Pow10(m.Field!.Scale)),
                 "avg" => raw.Count == 0 ? null : Normalize(Sum(raw) / ScaledNumber.Pow10(m.Field!.Scale) / raw.Count),

@@ -1,3 +1,6 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using DynamicModules.Application.Dynamic.ReportService.Data;
 using DynamicModules.Domain.Reports;
@@ -5,10 +8,11 @@ using DynamicModules.Domain.Reports;
 namespace DynamicModules.Application.Dynamic.ReportService;
 
 /// <summary>
-/// 列結構報表（損益表式，s3b4 設計 §8）。每個資料列（與展開列）改寫成一份一般的聚合報表定義（列條件併進報表條件、欄分組與展開欄位當分組）交給 <see cref="RunAsync"/>，
-/// 所以授權、欄位綁定、窗口、SQL 與記憶體兩條路徑、去重與權限遮蔽全部沿用同一套，兩條路徑的結果一定逐格相同（T-ST7）；
-/// 公式列最後在 C# 以 decimal 逐欄計算（<see cref="StatementFormulas"/>）。任何一個子執行不是 ok／empty（無權限、欄位已不存在…）整張原樣回傳，不回部分結果。
-/// 代價：查詢數＝資料列數與展開列數的總和（設計 §8.3 預期的是一個窗口一條查詢），壓測見 Benchmark。
+/// 列結構報表（損益表式，s3b4 設計 §8）。授權、欄位綁定與資料範圍照一般報表只做一次，資料也只載入一次（同一份資料快照）：
+/// 記憶體路徑對每個資料列用「報表條件加列條件」重新組列、對每欄呼叫 <see cref="ReportCalculator.Calculate"/>（有欄分組時以欄分組為唯一分組），
+/// 展開列在篩過的列上依展開欄位分組；SQL 路徑每個窗口一條查詢（列條件是帶條件量值），每個展開列另一條（見 <c>ReportRunner.StatementSql</c>）。
+/// 公式列最後在 C# 以 decimal 逐欄計算（<see cref="StatementFormulas"/>）。兩條路徑都產生 <see cref="StatementCalc"/>，由 <see cref="AssembleStatement"/> 組成同一種結果，
+/// 所以逐格相同（T-ST7）。查詢數與資料列數無關。
 /// </summary>
 public partial class ReportRunner
 {
@@ -20,39 +24,100 @@ public partial class ReportRunner
     private static ReportDefinition SubDefinition(ReportDefinition d, ReportLine? line, List<ReportGroup> groups)
     {
         var filters = line?.Filters is { Count: > 0 } extra ? [.. d.Filters, .. extra] : d.Filters;
-        var valueField = line?.ValueField;
-        var measures = valueField is null ? d.Measures
-            : [.. d.Measures.Select(m => m.Kind is "sum" or "avg" or "median" or "min" or "max" ? m with { Field = valueField } : m)];
-        return d with { Layout = null, Groups = groups, Filters = filters, Measures = measures, Sort = [], Subtotals = false, TopN = null, Viz = "table", Columns = [] };
+        return d with { Layout = null, Groups = groups, Filters = filters, Measures = MeasuresOf(d.Measures, line), Sort = [], Subtotals = false, TopN = null, Viz = "table", Columns = [] };
     }
+
+    /// <summary>資料列改用另一個數值欄位時，加總、平均、中位數、最小、最大的量值換成它；其餘量值照舊。</summary>
+    private static List<ReportMeasure> MeasuresOf(IReadOnlyList<ReportMeasure> measures, ReportLine? line) =>
+        line?.ValueField is { } valueField
+            ? [.. measures.Select(m => m.Kind is "sum" or "avg" or "median" or "min" or "max" ? m with { Field = valueField } : m)]
+            : [.. measures];
 
     private static ReportRunOptions SubOptions(ReportRunOptions o) => o with { DrillGroupKeys = null, DrillLine = null, DrillMeasureId = null, SortKey = null };
 
-    private static bool Usable(ReportResult r) => r.State is "ok" or "empty";
+    /// <summary>兩條路徑算完交給組裝的資料：欄清單來源（Base）、每個資料列（依欄分組，沒有欄分組時只有 Total）、展開列。</summary>
+    /// <param name="Base">依欄分組、不帶列條件的分組結果（只用分組鍵與列數；欄的順序與標籤由它決定）。</param>
+    /// <param name="Lines">依列的位置；標題列與公式列為 null。</param>
+    /// <param name="ByExpand">依列的位置：只依展開欄位分組。</param>
+    /// <param name="ByColumnAndExpand">依列的位置：依欄分組鍵與展開欄位（鍵順序是欄在前）；沒有欄分組時為空。</param>
+    private sealed record StatementCalc(
+        ReportCalcResult Base, IReadOnlyList<ReportCalcResult?> Lines,
+        IReadOnlyDictionary<int, ReportCalcResult> ByExpand, IReadOnlyDictionary<int, ReportCalcResult> ByColumnAndExpand);
+
+    private static List<ReportGroup> ColumnGroupsOf(ReportLayout layout) =>
+        layout.ColumnGroup is { } colGroup ? [new ReportGroup(colGroup.Field, colGroup.Bucket)] : [];
 
     private async Task<ReportResult> RunStatementAsync(
         ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, CancellationToken ct)
     {
         var layout = d.Layout!;
         if (o.DrillLine is { } drill) return await DrillStatementAsync(d, o, drill, ct);
-        if (layout.Kind != ReportLayout.Kinds.Statement || d.Measures.Count == 0 || d.Groups.Count > 0)
+        if (layout.Kind != ReportLayout.Kinds.Statement || d.Measures.Count == 0 || d.Groups.Count > 0 || !ReportDatasets.IsModule(d.Dataset))
             return FailResult(FieldMissingState, messages.Get(lc, ReportText.FieldGone), basis, frozen);
 
-        var colGroup = layout.ColumnGroup;
-        List<ReportGroup> colGroups = colGroup is null ? [] : [new ReportGroup(colGroup.Field, colGroup.Bucket)];
         var sub = SubOptions(o);
-        var runs = new List<ReportResult>();
-        async Task<ReportResult> Run(ReportLine? line, List<ReportGroup> groups)
+        WindowPlan? windows = null;
+        if (d.Measures.Any(m => !ReportWindows.IsThisPeriod(m.Window)))
         {
-            var run = await RunAsync(SubDefinition(d, line, groups), sub, ct);
-            runs.Add(run);
-            return run;
+            var planned = await PlanWindowsAsync(d, sub, basis, ct);
+            if (planned is null) return FailResult(FieldMissingState, messages.Get(lc, MessageText.ReportWindowNeedsRange), basis, frozen);
+            (_, sub, windows) = planned.Value;
         }
 
-        // 基準執行：欄清單、欄名與整張的狀態
-        var baseRun = await Run(null, colGroups);
-        if (!Usable(baseRun)) return baseRun;
-        var measureColumns = baseRun.Columns.Where(c => c.Role == "measure").ToDictionary(c => c.Key);
+        var load = await LoadModuleAsync(d, sub, basis, frozen, lc, systemPolicy.BusinessOffset, windows, ct);
+        if (load.Done is { } done) return done;
+        var source = load.Rows!;
+        var calc = CalculateStatement(d, source, windows, basis);
+        return AssembleStatement(d, calc, source.Bound, source.Main, source.Child, source.RowModule, source.Ctx, basis, frozen, source.Applied,
+            "memory", source.FallbackReasons, source.Rows.Count);
+    }
+
+    /// <summary>記憶體路徑：同一份資料，每個資料列各自篩列後計算；有窗口時每個窗口各算一次再合併（沿用 <see cref="CalculateWindowed"/>）。</summary>
+    private StatementCalc CalculateStatement(ReportDefinition d, SourceRows source, WindowPlan? windows, DateOnly basis)
+    {
+        var layout = d.Layout!;
+        var colGroups = ColumnGroupsOf(layout);
+        Func<ReportFilter, ReportCell, bool> matches = (f, c) => Matches(f, c, basis, source.Ctx.BusinessOffset);
+
+        ReportCalcResult Calc(List<ReportRow> rows, ReportLine? line, List<ReportGroup> groups)
+        {
+            var definition = SubDefinition(d, line, groups);
+            var multiGroup = groups.Any(g => source.Bound[ReportCalculator.KeyOf(g.Field)].Field.Type == FieldType.MultiEnum);
+            if (windows is null) return ReportCalculator.Calculate(rows, groups, definition.Measures, d.Child is not null, matches, multiGroup);
+            var plan = windows with { Parts = [.. windows.Parts.Select(p => (p.Window, (IReadOnlyList<ReportMeasure>)MeasuresOf(p.Measures, line), p.Range))] };
+            return CalculateWindowed(rows, groups, definition, plan, matches, multiGroup);
+        }
+
+        var baseCalc = Calc(source.Rows, null, colGroups);
+        var lines = new ReportCalcResult?[layout.Lines.Count];
+        var byExpand = new Dictionary<int, ReportCalcResult>();
+        var byColumnAndExpand = new Dictionary<int, ReportCalcResult>();
+        for (var i = 0; i < layout.Lines.Count; i++)
+        {
+            var line = layout.Lines[i];
+            if (line.Type != ReportLine.Types.Data) continue;
+            var rows = line.Filters is { Count: > 0 } ? source.RowsFor!([.. d.Filters, .. line.Filters]) : source.Rows;
+            lines[i] = Calc(rows, line, colGroups);
+            if (line.Expand is not { } expand) continue;
+            var expandGroup = new ReportGroup(expand.Field, null);
+            byExpand[i] = Calc(rows, line, [expandGroup]);
+            if (colGroups.Count > 0) byColumnAndExpand[i] = Calc(rows, line, [colGroups[0], expandGroup]);
+        }
+        return new StatementCalc(baseCalc, lines, byExpand, byColumnAndExpand);
+    }
+
+    /// <summary>兩條路徑共用：欄清單與順序、每列每欄的值（反號、空白補齊）、展開子列、公式列，組成結果。</summary>
+    private ReportResult AssembleStatement(
+        ReportDefinition d, StatementCalc calc, IReadOnlyDictionary<string, Bound> bound, Side mainSide, Side? childSide, Module rowModule,
+        RunContext ctx, DateOnly basis, bool frozen, ReportAppliedRange? applied, string engine, List<string> fallbackReasons, int rowCount)
+    {
+        var layout = d.Layout!;
+        var lc = ctx.Lc;
+        var colGroup = layout.ColumnGroup;
+        var colGroups = ColumnGroupsOf(layout);
+
+        // 欄清單：欄名來自量值，欄分組時各組依一般分組的排序與標籤，最後一欄是合計
+        var measureColumns = d.Measures.ToDictionary(m => m.Id, m => MeasureColumn(m, bound, mainSide, childSide, ctx.Display));
         List<StatementColumn> columns;
         if (colGroup is null)
             columns = [.. d.Measures.Select(m => new StatementColumn(m.Id, measureColumns[m.Id].Label, m.Id, measureColumns[m.Id].ValueType, measureColumns[m.Id].Decimals))];
@@ -60,7 +125,8 @@ public partial class ReportRunner
         {
             var m0 = d.Measures[0];
             var type = measureColumns[m0.Id];
-            columns = [.. baseRun.Groups!.Select(g => new StatementColumn(g.GroupKeys[0], g.GroupLabels[0], m0.Id, type.ValueType, type.Decimals)),
+            var baseGroups = Structure(SubDefinition(d, null, colGroups), calc.Base.Groups, null, calc.Base.Total, false, bound, ctx).Groups;
+            columns = [.. baseGroups.Select(g => new StatementColumn(g.GroupKeys[0], g.GroupLabels[0], m0.Id, type.ValueType, type.Decimals)),
                 new StatementColumn(TotalColumnKey, messages.Get(lc, ReportText.ExportTotalColumn), m0.Id, type.ValueType, type.Decimals)];
         }
         var width = columns.Count;
@@ -78,35 +144,33 @@ public partial class ReportRunner
             var negate = line.Negate;
 
             // 資料列本身：欄分組時依欄分組的各組加「合計」欄（Total），否則每個量值一欄（Total）
-            var run = await Run(line, colGroups);
-            if (!Usable(run)) return run;
+            var run = calc.Lines[i]!;
             decimal?[] values;
-            if (colGroup is null) values = [.. d.Measures.Select(m => run.Total!.GetValueOrDefault(m.Id))];
+            if (colGroup is null) values = [.. d.Measures.Select(m => run.Total.GetValueOrDefault(m.Id))];
             else
             {
                 values = Blank();
-                foreach (var g in run.Groups!)
+                foreach (var g in run.Groups)
                     if (colIndex.TryGetValue(g.GroupKeys[0], out var ci)) values[ci] = g.Values.GetValueOrDefault(columns[ci].MeasureId);
-                values[width - 1] = run.Total!.GetValueOrDefault(d.Measures[0].Id);
+                values[width - 1] = run.Total.GetValueOrDefault(d.Measures[0].Id);
             }
             data[i] = Negated(values, negate);
 
             if (line.Expand is not { } expand) continue;
             var expandGroup = new ReportGroup(expand.Field, null);
-            var byExpand = await Run(line, [expandGroup]);
-            if (!Usable(byExpand)) return byExpand;
-            var byColumnAndExpand = colGroup is null ? null : await Run(line, [colGroups[0], expandGroup]);
-            if (byColumnAndExpand is not null && !Usable(byColumnAndExpand)) return byColumnAndExpand;
+            var byExpand = calc.ByExpand[i];
+            var expandGroups = Structure(SubDefinition(d, line, [expandGroup]), byExpand.Groups, null, byExpand.Total, false, bound, ctx).Groups;
+            var byColumnAndExpand = colGroup is null ? null : calc.ByColumnAndExpand[i];
 
             var children = new List<(string, string, decimal?[])>();
-            foreach (var g in byExpand.Groups!)
+            foreach (var g in expandGroups)
             {
                 decimal?[] child;
                 if (colGroup is null) child = [.. d.Measures.Select(m => g.Values.GetValueOrDefault(m.Id))];
                 else
                 {
                     child = Blank();
-                    foreach (var cg in byColumnAndExpand!.Groups!.Where(x => x.GroupKeys[1] == g.GroupKeys[0]))
+                    foreach (var cg in byColumnAndExpand!.Groups.Where(x => x.GroupKeys[1] == g.GroupKeys[0]))
                         if (colIndex.TryGetValue(cg.GroupKeys[0], out var ci)) child[ci] = cg.Values.GetValueOrDefault(columns[ci].MeasureId);
                     child[width - 1] = g.Values.GetValueOrDefault(d.Measures[0].Id);
                 }
@@ -131,14 +195,9 @@ public partial class ReportRunner
                 Children: children));
         }
 
-        var engines = runs.Select(r => r.Engine).Distinct().ToList();
-        return baseRun with
-        {
-            Groups = null, Total = null, Columns = [], Cumulative = null, Compare = null, DetailRows = null, DetailTotal = null, DedupedNote = false,
-            Engine = engines is ["sql"] ? "sql" : "memory",
-            FallbackReasons = [.. runs.SelectMany(r => r.FallbackReasons ?? []).Distinct()],
-            Statement = new ReportStatement(columns, lines), Subtotals = null, Others = null,
-        };
+        return new ReportResult(rowCount == 0 ? Empty : Ok, null, messages.Get(lc, ReportText.RowMeaning, rowModule.NameI18n.Resolve(lc)), [],
+            null, null, null, false, basis, applied, frozen, Engine: engine, FallbackReasons: [.. fallbackReasons.Distinct()],
+            Statement: new ReportStatement(columns, lines));
     }
 
     /// <summary>下鑽一格：符合「報表條件 ∧ 列條件 ∧ 欄分組鍵 ∧ 展開鍵 ∧ 量值窗口」的記錄（設計 §8.5）；標題列、公式列沒有下鑽。</summary>

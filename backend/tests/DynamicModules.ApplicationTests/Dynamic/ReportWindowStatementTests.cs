@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using ClosedXML.Excel;
 using DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords;
@@ -15,9 +17,11 @@ using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Reports;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.Persistence.Repositories.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
@@ -317,6 +321,138 @@ public class ReportWindowStatementTests : ReportTestBase
         JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
     }
 
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        // 數記憶體路徑載入記錄的次數（列結構報表要載入一次，不隨列數增加）
+        services.AddScoped<IRecordRepository>(sp =>
+        {
+            var proxy = DispatchProxy.Create<IRecordRepository, CallCounter<IRecordRepository>>();
+            ((CallCounter<IRecordRepository>)(object)proxy).Inner = ActivatorUtilities.CreateInstance<RecordRepository>(sp);
+            return proxy;
+        });
+    }
+
+    private int RecordLoads => ((CallCounter<IRecordRepository>)(object)Svc<IRecordRepository>()).Calls.GetValueOrDefault(nameof(IRecordRepository.ListForReportAsync));
+
+    private ReportDefinition MultiMeasureStatement(List<ReportLine> lines, ReportColumnGroup? columnGroup = null, List<ReportMeasure>? measures = null) =>
+        Def(primary: MainF(Due), range: new ReportDateRange("thisMonth", null), measures: measures ??
+        [
+            M("s", "sum", MainF(Amount)), M("n", "countMain"), M("a", "avg", MainF(Amount)), M("lo", "min", MainF(Amount)), M("hi", "max", MainF(Amount)),
+            M("r", "ratio", null, F(MainF(Amount), "gt", 0)), M("c", "countIf", null, F(MainF(Amount), "gt", 0)),
+        ]) with { Layout = new ReportLayout(ReportLayout.Kinds.Statement, columnGroup, lines), Viz = "table" };
+
+    [Fact]
+    public async Task Statement_LineConditionedMeasures_EveryKind_BothEnginesIdentical_T_ST7()
+    {
+        await Prepare();
+        await SeedIncome();
+        var lines = new List<ReportLine>
+        {
+            Data("all", "全部", null),
+            Data("open", "進行中", [F(MainF(Status), "eq", OptOpen)]),
+            Data("none", "沒有符合", [F(MainF(Note), "eq", "ZZ")]),
+            Data("big", "大額", [F(MainF(Amount), "gte", 400)]),
+            Data("two", "進行中且大額", [F(MainF(Status), "eq", OptOpen), F(MainF(Amount), "gte", 400)]),
+        };
+
+        var (memory, sql) = await Both(MultiMeasureStatement(lines));
+
+        sql.Engine.Should().Be("sql");
+        sql.FallbackReasons.Should().BeEmpty();
+        foreach (var r in new[] { memory, sql })
+        {
+            // 欄依序：s、n、a、lo、hi、r、c
+            Line(r, "all").Values.Select(v => v).Should().Equal(new decimal?[] { 150, 5, 30, -600, 600, 0.4m, 2 });
+            var open = Line(r, "open").Values;
+            (open[0], open[1], open[3], open[4], open[6]).Should().Be((1000m, 3m, 0m, 600m, 2m));
+            open[5].Should().BeApproximately(2m / 3, 0.0000001m);
+            Line(r, "none").Values.Should().Equal(new decimal?[] { null, 0, null, null, null, null, 0 });
+            Line(r, "big").Values.Should().Equal(new decimal?[] { 1000, 2, 500, 400, 600, 1, 2 });
+            Line(r, "two").Values.Should().Equal(new decimal?[] { 1000, 2, 500, 400, 600, 1, 2 });
+        }
+        JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+    }
+
+    [Fact]
+    public async Task Statement_LineConditionedRatioWithColumnGroup_BothEnginesIdentical_T_ST7()
+    {
+        await Prepare();
+        await Seed("2026-08-05", "A1", 10, OptOpen);
+        await Seed("2026-08-06", "A2", -4, OptOpen);
+        await Seed("2026-09-05", "A1", 20, OptDone);
+        await Seed("2026-10-05", "A1", 30, OptOpen);
+        await Seed("2026-10-06", "A2", 5, OptOpen);
+        var lines = new List<ReportLine>
+        {
+            Data("all", "全部", null, new ReportExpand(MainF(Note), false)),
+            Data("open", "進行中", [F(MainF(Status), "eq", OptOpen)]),
+        };
+        var d = MultiMeasureStatement(lines, new ReportColumnGroup(MainF(Due), "month"), [M("r", "ratio", null, F(MainF(Amount), "gt", 0))]);
+        var o = new ReportRunOptions(null, null, Window: (new DateOnly(2026, 8, 1), new DateOnly(2026, 10, 31)));
+
+        var (memory, sql) = await Both(d, o);
+
+        sql.FallbackReasons.Should().BeEmpty();
+        Line(sql, "all").Values.Should().Equal(new decimal?[] { 0.5m, 1, 1, 0.8m });
+        Line(sql, "open").Values.Should().Equal(new decimal?[] { 0.5m, null, 1, 0.75m }, "九月沒有進行中的記錄：分母為 0 是空白");
+        JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+    }
+
+    [Fact]
+    public async Task Statement_QueryCountDoesNotGrowWithLines_RecordsLoadedOnce_Section8_3()
+    {
+        await Prepare();
+        await SeedIncome();
+        var queries = (ScopeCheckingReportQueries)Svc<IReportQueryRepository>();
+        List<ReportLine> Lines(int count, bool expand = false) =>
+        [
+            .. Enumerable.Range(0, count).Select(i => Data($"l{i}", $"列{i}", [F(MainF(Status), "eq", i % 2 == 0 ? OptOpen : OptDone)])),
+            .. (expand ? [Data("x", "展開", [F(MainF(Status), "eq", OptOpen)], new ReportExpand(MainF(Note), true))] : Array.Empty<ReportLine>()),
+        ];
+        async Task<int> AggregatesOf(ReportDefinition d)
+        {
+            var before = queries.Aggregates;
+            var r = await RunWith(d, ReportEngineMode.SqlOnly);
+            r.Engine.Should().Be("sql");
+            return queries.Aggregates - before;
+        }
+        async Task<int> LoadsOf(ReportDefinition d)
+        {
+            var before = RecordLoads;
+            var r = await RunWith(d, ReportEngineMode.MemoryOnly);
+            r.Engine.Should().Be("memory");
+            return RecordLoads - before;
+        }
+
+        // 沒有展開列：一個窗口一條查詢（含總計，是同一次聚合），與資料列數無關
+        (await AggregatesOf(Statement(Lines(3)))).Should().Be(1);
+        (await AggregatesOf(Statement(Lines(60)))).Should().Be(1);
+        // 每個展開列另一條；有欄分組時多一條依欄分組鍵與展開鍵的
+        (await AggregatesOf(Statement(Lines(3, expand: true)))).Should().Be(2);
+        (await AggregatesOf(Statement(Lines(60, expand: true)))).Should().Be(2);
+        (await AggregatesOf(Statement(Lines(60, expand: true), new ReportColumnGroup(MainF(Due), "month")))).Should().Be(3);
+        // 兩個窗口：每個窗口各一輪
+        var windowed = Statement(Lines(60, expand: true)) with { Measures = [W("a", "sum", MainF(Amount), null), W("b", "sum", MainF(Amount), Closing)] };
+        (await AggregatesOf(windowed)).Should().Be(4);
+
+        // 記憶體路徑：記錄只載入一次
+        (await LoadsOf(Statement(Lines(3)))).Should().Be(1);
+        (await LoadsOf(Statement(Lines(60, expand: true), new ReportColumnGroup(MainF(Due), "month")))).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Statement_UnsupportedLineCondition_WholeReportFallsBackToMemory()
+    {
+        await Prepare();
+        await SeedIncome();
+        // 子模組欄位的列條件：SQL 路徑不支援合併，整張退回記憶體路徑，結果仍相同
+        var d = Statement([Data("a", "甲", [F(MainF(Status), "eq", OptOpen)])]) with { Child = Shipments };
+        var auto = await RunWith(d, ReportEngineMode.Auto);
+        auto.Engine.Should().Be("memory");
+        auto.FallbackReasons.Should().Contain("mergedNotSupported");
+    }
+
     [Fact]
     public async Task Statement_ValueField_UsesAnotherNumericField()
     {
@@ -477,5 +613,26 @@ public class ReportWindowStatementTests : ReportTestBase
         }
         JsonSerializer.Serialize(sql.Subtotals).Should().Be(JsonSerializer.Serialize(memory.Subtotals));
         sql.Groups!.Select(g => string.Join("/", g.GroupKeys)).Should().Equal(memory.Groups!.Select(g => string.Join("/", g.GroupKeys)));
+    }
+}
+
+/// <summary>數方法被呼叫幾次（測試用）：只轉呼叫內部實作，名稱計次。</summary>
+public class CallCounter<T> : DispatchProxy where T : class
+{
+    public T Inner { get; set; } = null!;
+    public Dictionary<string, int> Calls { get; } = [];
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        lock (Calls) Calls[targetMethod!.Name] = Calls.GetValueOrDefault(targetMethod.Name) + 1;
+        try
+        {
+            return targetMethod.Invoke(Inner, args);
+        }
+        catch (TargetInvocationException e)
+        {
+            ExceptionDispatchInfo.Capture(e.InnerException!).Throw();
+            throw;
+        }
     }
 }

@@ -79,7 +79,11 @@ public partial class ReportRunner(
     /// </summary>
     private sealed record SourceRows(
         IReadOnlyDictionary<string, Bound> Bound, List<ReportRow> Rows, Side Main, Side? Child, Module RowModule,
-        RunContext Ctx, ReportAppliedRange? Applied, List<string> FallbackReasons, Func<long, long>? TaskIdOf = null, WindowPlan? Windows = null);
+        RunContext Ctx, ReportAppliedRange? Applied, List<string> FallbackReasons, Func<long, long>? TaskIdOf = null, WindowPlan? Windows = null)
+    {
+        /// <summary>列結構報表（s3b4 §8.3）用：同一份載入的資料快照，套「報表條件加這一列的條件」重新組列；其他報表為 null。</summary>
+        public Func<IReadOnlyList<ReportFilter>, List<ReportRow>>? RowsFor { get; init; }
+    }
 
     /// <summary>Done 不為 null 時直接回它（早退、SQL 路徑的結果）；否則 Rows 交給共用尾段。</summary>
     private sealed record SourceLoad(ReportResult? Done, SourceRows? Rows);
@@ -108,7 +112,7 @@ public partial class ReportRunner(
         // 同一次執行只取一次營運時區偏移
         var offset = systemPolicy.BusinessOffset;
 
-        // 列結構報表：每個資料列拆成一般的聚合報表跑（s3b4 設計 §8.3），結果組成 Statement
+        // 列結構報表：載入一次，每個資料列在同一份資料上計算（s3b4 設計 §8.3），結果組成 Statement
         if (d.Layout is not null) return await RunStatementAsync(d, o, basis, frozen, lc, ct);
         // 量值期間：下鑽換成固定窗口的一般執行；否則依窗口拆開計算（設計 §7）
         WindowPlan? windows = null;
@@ -208,8 +212,10 @@ public partial class ReportRunner(
 
         // 條件與量值用到不可讀模組的帶出欄位，結果會是假的 empty、0% 或 null，整張擋下（spec §7、§13.2）；
         // 欄位與分組位置照常，值標無權限。範圍內單筆看不到的目標仍是逐列不符合，見 Matches。
-        var conditionRefs = d.Filters.Select(f => f.Field).Concat(d.Measures.Where(m => m.Condition is not null).Select(m => m.Condition!.Field)).ToList();
-        var computedRefs = conditionRefs.Concat(d.Measures.Where(m => m.Field is not null).Select(m => m.Field!));
+        var layoutFilters = (d.Layout?.Lines ?? []).SelectMany(l => l.Filters ?? []).ToList();
+        var conditionRefs = d.Filters.Concat(layoutFilters).Select(f => f.Field).Concat(d.Measures.Where(m => m.Condition is not null).Select(m => m.Condition!.Field)).ToList();
+        var computedRefs = conditionRefs.Concat(d.Measures.Where(m => m.Field is not null).Select(m => m.Field!))
+            .Concat((d.Layout?.Lines ?? []).Where(l => l.ValueField is not null).Select(l => l.ValueField!));
         if (d.PrimaryDateField is not null) computedRefs = computedRefs.Append(d.PrimaryDateField);
         if (computedRefs.Any(r => bound[ReportCalculator.KeyOf(r)].Target is { Perms: null }))
             return hiddenField();
@@ -236,7 +242,9 @@ public partial class ReportRunner(
         var fallbackReasons = new List<string>();
         if (options.Engine != ReportEngineMode.MemoryOnly)
         {
-            var sqlResult = await TrySqlAsync(d, o, bound, mainSide, childSide, ctx, basis, resolved, frozen, applied, fallbackReasons, windows, ct);
+            var sqlResult = d.Layout is not null
+                ? await TryStatementSqlAsync(d, bound, mainSide, childSide, ctx, basis, resolved, frozen, applied, fallbackReasons, windows, ct)
+                : await TrySqlAsync(d, o, bound, mainSide, childSide, ctx, basis, resolved, frozen, applied, fallbackReasons, windows, ct);
             if (sqlResult is not null) return new SourceLoad(sqlResult, null);
         }
         if (options.Engine == ReportEngineMode.SqlOnly)
@@ -264,33 +272,43 @@ public partial class ReportRunner(
             ? new Dictionary<long, Dictionary<string, ReportCell>>()
             : await BuildCellsAsync(childSide, childRows, bound.Values, ctx, ct);
 
-        // 6. 條件先套主模組與其帶出欄位，再過濾子記錄（spec §6.2）；日期區間作用在主要日期欄位那一邊
-        bool Passes(string source, IReadOnlyDictionary<string, ReportCell> cells) =>
-            d.Filters.Where(f => f.Field.Source == source).All(f => Matches(f, cells[ReportCalculator.KeyOf(f.Field)], basis, offset))
-            && (resolved is not { } window || d.PrimaryDateField!.Source != source
-                || ReportDates.Contains(window, cells[ReportCalculator.KeyOf(d.PrimaryDateField)]));
-
-        var rows = new List<ReportRow>();
-        var childConditioned = d.Filters.Any(f => f.Field.Source == "child") || (resolved is not null && d.PrimaryDateField!.Source == "child");
-        var kidsByMain = childRows.Where(r => Passes("child", childCells[r.Id]))
-            .ToLookup(r => LinkIdOf(r, link!));
-        var blankChild = bound.Values.Where(b => b.Source == childSide).ToDictionary(b => b.Key, _ => EmptyCell);
-        foreach (var m in mainRows)
+        // 6. 條件先套主模組與其帶出欄位，再過濾子記錄（spec §6.2）；日期區間作用在主要日期欄位那一邊。
+        // 條件是參數：列結構報表用同一份載入的資料，對每一列各組一次「報表條件加列條件」的列
+        List<ReportRow> BuildRows(IReadOnlyList<ReportFilter> filters)
         {
-            var cells = mainCells[m.Id];
-            if (!Passes("main", cells)) continue;
-            if (childSide is null)
+            bool Passes(string source, IReadOnlyDictionary<string, ReportCell> cells) =>
+                filters.Where(f => f.Field.Source == source).All(f => Matches(f, cells[ReportCalculator.KeyOf(f.Field)], basis, offset))
+                && (resolved is not { } window || d.PrimaryDateField!.Source != source
+                    || ReportDates.Contains(window, cells[ReportCalculator.KeyOf(d.PrimaryDateField)]));
+
+            var built = new List<ReportRow>();
+            var childConditioned = filters.Any(f => f.Field.Source == "child") || (resolved is not null && d.PrimaryDateField!.Source == "child");
+            var kidsByMain = childRows.Where(r => Passes("child", childCells[r.Id]))
+                .ToLookup(r => LinkIdOf(r, link!));
+            var blankChild = bound.Values.Where(b => b.Source == childSide).ToDictionary(b => b.Key, _ => EmptyCell);
+            foreach (var m in mainRows)
             {
-                rows.Add(new ReportRow(m.Id, null, cells));
-                continue;
+                var cells = mainCells[m.Id];
+                if (!Passes("main", cells)) continue;
+                if (childSide is null)
+                {
+                    built.Add(new ReportRow(m.Id, null, cells));
+                    continue;
+                }
+                var kids = kidsByMain[m.Id].ToList();
+                if (kids.Count == 0 && !childConditioned) built.Add(new ReportRow(m.Id, null, Merge(cells, blankChild)));
+                foreach (var kid in kids) built.Add(new ReportRow(m.Id, kid.Id, Merge(cells, childCells[kid.Id])));
             }
-            var kids = kidsByMain[m.Id].ToList();
-            if (kids.Count == 0 && !childConditioned) rows.Add(new ReportRow(m.Id, null, Merge(cells, blankChild)));
-            foreach (var kid in kids) rows.Add(new ReportRow(m.Id, kid.Id, Merge(cells, childCells[kid.Id])));
+            return built;
         }
-        // 合併且套用條件後的列數才是 spec §5 的上限，這裡縮小條件有用
+
+        var rows = BuildRows(d.Filters);
+        // 合併且套用條件後的列數才是 spec §5 的上限，這裡縮小條件有用（列結構的每一列只會比這份更少）
         if (rows.Count > options.MaxRows) return Fail(TooManyState, T(ReportText.TooMany));
-        return new SourceLoad(null, new SourceRows(bound, rows, mainSide, childSide, childSide?.Module ?? main, ctx, applied, fallbackReasons, Windows: windows));
+        return new SourceLoad(null, new SourceRows(bound, rows, mainSide, childSide, childSide?.Module ?? main, ctx, applied, fallbackReasons, Windows: windows)
+        {
+            RowsFor = d.Layout is null ? null : BuildRows,
+        });
     }
 
     /// <summary>共用尾段（步驟 7 以後）：下鑽、計算、欄位與分組標籤。資料來源只要交出套完條件的列。</summary>
@@ -383,8 +401,13 @@ public partial class ReportRunner(
         return labels;
     }
 
-    private static Dictionary<string, string> BucketsOf(ReportDefinition d) =>
-        d.Groups.Where(g => g.Bucket is not null).ToDictionary(g => ReportCalculator.KeyOf(g.Field), g => g.Bucket!);
+    /// <summary>日期分組的分桶（鍵是欄位鍵）；列結構報表的欄分組也算（它是唯一用分桶的分組）。</summary>
+    private static Dictionary<string, string> BucketsOf(ReportDefinition d)
+    {
+        var buckets = d.Groups.Where(g => g.Bucket is not null).ToDictionary(g => ReportCalculator.KeyOf(g.Field), g => g.Bucket!);
+        if (d.Layout?.ColumnGroup is { Bucket: not null } col) buckets.TryAdd(ReportCalculator.KeyOf(col.Field), col.Bucket);
+        return buckets;
+    }
 
     private async Task<Module?> ActiveModuleAsync(string key, CancellationToken ct) =>
         await modules.GetByKeyAsync(key, includeChildren: true, ct) is { } m && m.IsReadable() ? m : null;
@@ -464,6 +487,23 @@ public partial class ReportRunner(
             if (!ReportRules.IsDateLike(Of(g.Field).Field)) return Of(g.Field);
         foreach (var f in d.Filters.Concat(d.Measures.Where(m => m.Condition is not null).Select(m => m.Condition!)))
             if (!ConditionFits(f, Of(f.Field).Field, offset)) return Of(f.Field);
+        // 列結構（s3b4）：欄分組的分桶、列條件、改用的數值欄位與展開欄位，型別事後改變一樣要明講
+        if (d.Layout is { } layout)
+        {
+            if (layout.ColumnGroup is { Bucket: not null } col && !ReportRules.IsDateLike(Of(col.Field).Field)) return Of(col.Field);
+            foreach (var line in layout.Lines ?? [])
+            {
+                foreach (var f in line.Filters ?? [])
+                    if (!ConditionFits(f, Of(f.Field).Field, offset)) return Of(f.Field);
+                if (line.ValueField is { } value)
+                    foreach (var m in d.Measures)
+                    {
+                        var b = Of(value);
+                        if ((m.Kind is "sum" or "avg" or "median" && !ReportFieldEligibility.CanSum(b.Field))
+                            || (m.Kind is "min" or "max" && !ReportFieldEligibility.CanMinMax(b.Field))) return b;
+                    }
+            }
+        }
         return null;
     }
 }

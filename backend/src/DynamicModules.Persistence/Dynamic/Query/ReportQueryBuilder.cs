@@ -185,13 +185,17 @@ public static class ReportQueryBuilder
                     joins.Append($" LEFT JOIN \"Dynamic_RecordIndex\" {a} ON {a}.\"RecordId\" = r.\"Id\" AND {a}.\"FieldId\" = {ctx.Add(f.FieldId)} AND {a}.\"Seq\" = 0");
                 }
             }
+            // 帶 Where（列結構的資料列條件）的量值：Where 與量值自己的條件併成一串 AND，每個欄位各自產生謂詞（別名與參數獨立）
+            string When(params ReportSqlCondition?[] extra) =>
+                string.Join(" AND ", (m.Where ?? []).Concat(extra.OfType<ReportSqlCondition>()).Select(c => Predicate(c, RecordId, ctx, dialect, ref aliasCounter)));
             switch (m.Kind)
             {
-                case "sum" or "avg" when m.Condition is { } cond:
+                case "sum" or "avg" when m.Condition is not null || m.HasWhere:
                     // 只加總符合條件的列；除法與餘數用整數常數 Split（不寫浮點常值，否則 hi 帶小數、15 位數金額不精確）。謂詞各自產生，別名與參數獨立
-                    select.Add($"COUNT(CASE WHEN {Predicate(cond, RecordId, ctx, dialect, ref aliasCounter)} THEN {a}.\"ScaledValue\" END) AS n{j}");
-                    select.Add($"SUM(CASE WHEN {Predicate(cond, RecordId, ctx, dialect, ref aliasCounter)} THEN {a}.\"ScaledValue\" / {Split} END) AS hi{j}");
-                    select.Add($"SUM(CASE WHEN {Predicate(cond, RecordId, ctx, dialect, ref aliasCounter)} THEN {a}.\"ScaledValue\" % {Split} END) AS lo{j}");
+                    var cond = m.Condition;
+                    select.Add($"COUNT(CASE WHEN {When(cond)} THEN {a}.\"ScaledValue\" END) AS n{j}");
+                    select.Add($"SUM(CASE WHEN {When(cond)} THEN {a}.\"ScaledValue\" / {Split} END) AS hi{j}");
+                    select.Add($"SUM(CASE WHEN {When(cond)} THEN {a}.\"ScaledValue\" % {Split} END) AS lo{j}");
                     break;
                 case "sum" or "avg":
                     select.Add($"COUNT({a}.\"ScaledValue\") AS n{j}");
@@ -200,10 +204,15 @@ public static class ReportQueryBuilder
                     break;
                 case "min" or "max":
                     var fn = m.Kind == "min" ? "MIN" : "MAX";
-                    select.Add(m.Field!.Kind == ReportSqlKind.Date ? $"{fn}({a}.\"DateValue\") AS v{j}" : $"{fn}({a}.\"ScaledValue\") AS v{j}");
+                    var column = m.Field!.Kind == ReportSqlKind.Date ? $"{a}.\"DateValue\"" : $"{a}.\"ScaledValue\"";
+                    select.Add(m.HasWhere ? $"{fn}(CASE WHEN {When()} THEN {column} END) AS v{j}" : $"{fn}({column}) AS v{j}");
                     break;
                 case "ratio" or "countIf":
-                    select.Add($"SUM(CASE WHEN {Predicate(m.Condition!, RecordId, ctx, dialect, ref aliasCounter)} THEN 1 ELSE 0 END) AS hit{j}");
+                    select.Add($"SUM(CASE WHEN {When(m.Condition)} THEN 1 ELSE 0 END) AS hit{j}");
+                    if (m.Kind == "ratio" && m.HasWhere) select.Add($"SUM(CASE WHEN {When()} THEN 1 ELSE 0 END) AS scope{j}");
+                    break;
+                case "countMain" when m.HasWhere:
+                    select.Add($"SUM(CASE WHEN {When()} THEN 1 ELSE 0 END) AS hit{j}");
                     break;
             }
         }

@@ -30,8 +30,12 @@ public sealed class ScopeCheckingReportQueries(ReportQueryRepository inner, ISql
     /// <summary>本次測試有幾次計畫通過檢查並送進資料庫（聚合、縮小）。</summary>
     public int Checked { get; private set; }
 
+    /// <summary>本次測試送進資料庫的聚合查詢次數（只算 AggregateAsync，不含縮小載入）。</summary>
+    public int Aggregates { get; private set; }
+
     public Task<ReportSqlOutcome> AggregateAsync(ReportSqlQuery query, CancellationToken ct)
     {
+        Aggregates++;
         foreach (var driver in Drivers(query.Filters))
             foreach (var total in new[] { false, true })
                 ShouldBeScoped(ReportQueryBuilder.Aggregate(query, driver, total, dialect), new() { ["r"] = query.Main });

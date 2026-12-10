@@ -128,7 +128,7 @@ public class ReportQueryRepository(
             var measures = new List<ReportSqlMeasureRaw>();
             foreach (var m in q.Measures)
             {
-                long count = 0, hi = 0, lo = 0, hit = 0;
+                long count = 0, hi = 0, lo = 0, hit = 0, scope = 0;
                 long? min = null, max = null;
                 DateTime? minDate = null, maxDate = null;
                 switch (m.Kind)
@@ -154,9 +154,18 @@ public class ReportQueryRepository(
                     case "ratio" or "countIf":
                         hit = reader.IsDBNull(i) ? 0 : reader.GetInt64(i);
                         i++;
+                        if (m.Kind == "ratio" && m.HasWhere)
+                        {
+                            scope = reader.IsDBNull(i) ? 0 : reader.GetInt64(i);
+                            i++;
+                        }
+                        break;
+                    case "countMain" when m.HasWhere:
+                        hit = reader.IsDBNull(i) ? 0 : reader.GetInt64(i);
+                        i++;
                         break;
                 }
-                measures.Add(new ReportSqlMeasureRaw(count, hi, lo, min, max, minDate, maxDate, hit));
+                measures.Add(new ReportSqlMeasureRaw(count, hi, lo, min, max, minDate, maxDate, hit, scope));
             }
             rows.Add(new ReportSqlRow(keys, rowCount, measures));
         }

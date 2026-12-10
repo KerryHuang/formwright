@@ -22,8 +22,13 @@ public sealed record ReportSqlCondition(ReportSqlField Field, ReportSqlOp Op, IR
 /// <summary>
 /// Kind 同 <see cref="ReportMeasure.Kind"/>：sum|avg|min|max|countMain|countChild|ratio|countIf（median 不在其中，退回記憶體路徑）。
 /// Condition：ratio、countIf 必有；sum、avg 有值時只加總符合條件的記錄。
+/// Where：這個量值只算同時符合全部條件（AND）的記錄，所有種類都適用（列結構的資料列條件，s3b4 §8.3）；沒有（null 或空）就算全部。
+/// ratio 的分母是符合 Where 的記錄數（<see cref="ReportSqlMeasureRaw.Scope"/>）。
 /// </summary>
-public sealed record ReportSqlMeasure(string Id, string Kind, ReportSqlField? Field, ReportSqlCondition? Condition);
+public sealed record ReportSqlMeasure(string Id, string Kind, ReportSqlField? Field, ReportSqlCondition? Condition, IReadOnlyList<ReportSqlCondition>? Where = null)
+{
+    public bool HasWhere => Where is { Count: > 0 };
+}
 
 /// <summary>一個模組的範圍：OwnerUserIds 為 null 表示全部，空集合表示沒有任何記錄（與 ListForReportAsync 一致）。</summary>
 public sealed record ReportSqlScope(long ModuleId, IReadOnlyCollection<string>? OwnerUserIds);
@@ -54,10 +59,11 @@ public sealed record ReportSqlNarrowing(
 
 /// <summary>
 /// 一個量值的原始聚合：Count 是有值的筆數（sum、avg）；SumHi、SumLo 是 ScaledValue 除以與餘 10^9 後各自的加總；
-/// MinScaled、MaxScaled 是數字的極值，MinDate、MaxDate 是日期的極值；Hit 是 ratio 符合條件的筆數。
+/// MinScaled、MaxScaled 是數字的極值，MinDate、MaxDate 是日期的極值；Hit 是 ratio 符合條件的筆數（帶 Where 的 countMain 是符合 Where 的筆數）。
+/// Scope 只有帶 Where 的 ratio 有值：符合 Where 的筆數（分母）。
 /// </summary>
 public sealed record ReportSqlMeasureRaw(
-    long Count, long SumHi, long SumLo, long? MinScaled, long? MaxScaled, DateTime? MinDate, DateTime? MaxDate, long Hit);
+    long Count, long SumHi, long SumLo, long? MinScaled, long? MaxScaled, DateTime? MinDate, DateTime? MaxDate, long Hit, long Scope = 0);
 
 /// <summary>Keys 的順序同 <see cref="ReportSqlQuery.Groups"/>：Text／Ref／Date 是 string，Number 是 long?（ScaledValue），Boolean 是 string（true、false 或空）。</summary>
 public sealed record ReportSqlRow(IReadOnlyList<object?> Keys, long RowCount, IReadOnlyList<ReportSqlMeasureRaw> Measures);
