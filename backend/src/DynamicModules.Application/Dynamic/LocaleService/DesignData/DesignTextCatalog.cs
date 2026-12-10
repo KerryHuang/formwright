@@ -45,6 +45,7 @@ public static class DesignTextSources
         new("group", ["PermissionGroup.NameI18n"], b => b.Groups()),
         new("department", ["Department.NameI18n"], b => b.Departments()),
         new("program", ["DynamicProgram.NameI18n"], b => b.Programs()),
+        new("periodLock", ["PeriodLockGroup.NameI18n"], b => b.PeriodLocks()),
     ];
 
     /// <summary>刻意不翻的 <c>I18nText</c> 屬性（§23.1 排除清單）。</summary>
@@ -321,6 +322,15 @@ public sealed class DesignTextBuild
     internal IEnumerable<DesignTextItem> Departments() =>
         Data.Departments.Select(d => Item($"department:{d.Code}/name", "department", null, null, false,
             Target(AuditTargets.Department, d.Id, () => d.NameI18n, t => { d.NameI18n = t; Stamp(d); })));
+
+    /// <summary>期間鎖定組（s3b1）：代碼全站唯一、套件帶入時照套件代碼，所以和部門一樣用 <c>periodLock:{code}</c>；應用程式帶入的算在該應用程式的範圍。</summary>
+    internal IEnumerable<DesignTextItem> PeriodLocks()
+    {
+        var appKeys = Data.Apps.ToDictionary(a => a.Id, a => a.Key);
+        return Data.PeriodLockGroups.Select(g => Item($"periodLock:{g.Code}/name", "periodLock", g.AppId is { } a ? appKeys.GetValueOrDefault(a) : null, null, false,
+            Target(AuditTargets.PeriodLock, g.Id, () => g.NameI18n, t => { g.NameI18n = t; g.RowVersion = Guid.NewGuid().ToString(); Stamp(g); }),
+            ReportRules.MaxNameLength));
+    }
 
     /// <summary>
     /// 權限目錄項目（審查 r1 🔴2）：只有平台固定代碼（<see cref="SystemProgramCodes.All"/>）用 <c>program:{code}</c>；

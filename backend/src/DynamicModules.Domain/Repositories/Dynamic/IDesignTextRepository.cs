@@ -27,4 +27,5 @@ public sealed record DesignTextData(
     IReadOnlyList<Module> Modules, IReadOnlyList<ModuleCheck> Checks, IReadOnlyList<ModuleEvent> Events, IReadOnlyList<Conversion> Conversions,
     IReadOnlyList<PrintTemplate> PrintTemplates, IReadOnlyList<TaskRule> TaskRules, IReadOnlyList<ApprovalFlow> ApprovalFlows,
     IReadOnlyList<ListView> ListViews, IReadOnlyList<Report> Reports, IReadOnlyList<Dashboard> Dashboards,
-    IReadOnlyList<PermissionGroup> Groups, IReadOnlyList<Department> Departments, IReadOnlyList<DynamicProgram> Programs);
+    IReadOnlyList<PermissionGroup> Groups, IReadOnlyList<Department> Departments, IReadOnlyList<DynamicProgram> Programs,
+    IReadOnlyList<PeriodLockGroup> PeriodLockGroups);

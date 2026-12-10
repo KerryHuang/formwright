@@ -19,7 +19,7 @@ public class DesignTextRepository(DynamicDbContext db) : IDesignTextRepository
     {
         var apps = await db.Set<App>().AsNoTracking().Include(a => a.Modules).OrderBy(a => a.Id).ToListAsync(ct);
         var modules = await db.Set<Module>().AsNoTracking().OrderBy(m => m.Id).ToListAsync(ct);
-        return new DesignTextData(apps, [], [], [], modules, [], [], [], [], [], [], [], [], [], [], [], []);
+        return new DesignTextData(apps, [], [], [], modules, [], [], [], [], [], [], [], [], [], [], [], [], []);
     }
 
     /// <summary>唯讀時暫時把整個 context 改成不追蹤（每個 <c>Set&lt;實體&gt;</c> 仍是具體型別，權限寫入盤點的守衛看得懂），讀完改回原設定。</summary>
@@ -48,8 +48,9 @@ public class DesignTextRepository(DynamicDbContext db) : IDesignTextRepository
             var groups = await db.Set<PermissionGroup>().OrderBy(x => x.Id).ToListAsync(ct);
             var departments = await db.Set<Department>().OrderBy(x => x.Id).ToListAsync(ct);
             var programs = await db.Set<DynamicProgram>().OrderBy(x => x.ProgramCode).ToListAsync(ct);
+            var periodLocks = await db.Set<PeriodLockGroup>().OrderBy(x => x.Id).ToListAsync(ct);
             return new DesignTextData(apps, appFields, appOptions, appBlocks, modules, checks, events, conversions, prints, taskRules, flows,
-                views, reports, dashboards, groups, departments, programs);
+                views, reports, dashboards, groups, departments, programs, periodLocks);
         }
         finally
         {

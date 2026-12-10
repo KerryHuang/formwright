@@ -126,7 +126,8 @@ public class DesignTextCatalogTests
             [new PermissionGroup { Id = 5, Key = "sales", NameI18n = Zh("業務") }],
             [new Department { Id = 6, Code = "D01", NameI18n = Zh("業務部") }],
             [new DynamicProgram { ProgramCode = SystemProgramCodes.Designer, NameI18n = Zh("設計器") },
-                new DynamicProgram { ProgramCode = "DYN00003", NameI18n = Zh("模組甲") }, new DynamicProgram { ProgramCode = "DYN00004", NameI18n = Zh("模組乙") }]);
+                new DynamicProgram { ProgramCode = "DYN00003", NameI18n = Zh("模組甲") }, new DynamicProgram { ProgramCode = "DYN00004", NameI18n = Zh("模組乙") }],
+            [new PeriodLockGroup { Id = 40, Code = "month-close", NameI18n = Zh("月結"), AppId = 7 }, new PeriodLockGroup { Id = 41, Code = "mine", NameI18n = Zh("自建結帳") }]);
         return (data, order, note);
     }
 
@@ -148,7 +149,10 @@ public class DesignTextCatalogTests
             "app:crm/module:order/taskRule:follow/name", "app:crm/module:order/taskRule:follow/task:call/title",
             "app:crm/module:order/taskRule:follow/task:call/description",
             "local:view:80/name", "local:dashboard:90/name", "group:sales/name", "department:D01/name", "program:DYN00000/name",
+            "periodLock:month-close/name", "periodLock:mine/name",
         ]);
+        items["periodLock:month-close/name"].AppKey.Should().Be("crm", "應用程式帶入的鎖定組算在該應用程式的範圍");
+        items["periodLock:mine/name"].AppKey.Should().BeNull();
         items["local:field:12/label"].Local.Should().BeTrue();
         items["local:field:12/label"].AppKey.Should().Be("crm", "篩選範圍仍算在應用程式");
         items["app:crm/module:order/field:status/label"].Local.Should().BeFalse();
@@ -297,6 +301,7 @@ public class DesignTextCatalogTests
         [("group", "name")] = PermissionGroup.NameMax,
         [("department", "name")] = AppPackageValidator.MaxTextLength,
         [("program", "name")] = AppPackageValidator.MaxTextLength,
+        [("periodLock", "name")] = ReportRules.MaxNameLength,
     };
 
     [Fact]
