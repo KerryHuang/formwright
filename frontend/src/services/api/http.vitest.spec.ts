@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia';
+import { AxiosHeaders } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from 'src/boot/i18n';
 import { recentFailedRequestId } from 'src/services/ops/last-failure';
@@ -300,6 +301,15 @@ describe('throwIfBlobError（#227：blob 下載的錯誤本文）', () => {
     const r = { ...reply(500, JSON.stringify({ message: '系統發生錯誤，請稍後再試' })), headers: { 'x-request-id': rid } };
     await expect(throwIfBlobError(r)).rejects.toEqual({ status: 500, message: '系統發生錯誤，請稍後再試（錯誤代碼：fedcba98）', requestId: rid });
     expect(recentFailedRequestId(Date.now())).toBe(rid);
+  });
+
+  it('4xx 帶 request id 也記失敗請求，且在 auth handler 之前記（比照 interceptor）', async () => {
+    const rid = '00112233445566778899aabbccddeeff';
+    let recordedBeforeHandler: string | undefined;
+    onUnauthorized.mockImplementationOnce(() => { recordedBeforeHandler = recentFailedRequestId(Date.now()); });
+    const r = { ...reply(401, ''), headers: new AxiosHeaders({ 'x-request-id': rid }) };
+    await expect(throwIfBlobError(r)).rejects.toMatchObject({ status: 401, requestId: rid });
+    expect(recordedBeforeHandler).toBe(rid);
   });
 
   it('一般 403 照樣丟 ApiError，不叫任何 auth handler', async () => {
