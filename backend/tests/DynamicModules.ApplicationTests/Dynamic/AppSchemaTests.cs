@@ -345,6 +345,20 @@ public class AppSchemaTests
         errors.Should().Contain(e => e.Contains("receipt-line.qty") && e.Contains("$parent"), string.Join("\n", errors));
     }
 
+    /// <summary>s3b4：格式 26 以下帶 layout 或量值 window，schema 與伺服器都拒絕；格式 27 照常收（內建套件本身就帶）。</summary>
+    [Theory]
+    [InlineData("production", "layout")]
+    [InlineData("inventory", "window")]
+    public void S3b4_Format26_LayoutAndWindow_RejectedBySchemaAndServer(string file, string key)
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, file + ".app.json")))!;
+        Evaluator.Evaluate(package).IsValid.Should().BeTrue("格式 27 合法");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        package["formatVersion"] = 26;
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收 " + key);
+        AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains(key) && e.Contains("27"));
+    }
+
     /// <summary>s2g5 審查 R14：格式 21 的餘額排除條件寫 before（沒有 suggest）——schema 與伺服器都拒絕。</summary>
     [Fact]
     public void S2g5R14_Format21_ExcludeBefore_RejectedBySchemaAndServer()
