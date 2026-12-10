@@ -1,5 +1,6 @@
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -145,6 +146,33 @@ public sealed class AuthorizationWriteBoundaryTests : AuthorizationBoundaryTestB
         await Db.Context.SaveChangesAsync();
         Db.Context.ChangeTracker.Clear();
         (await VisibilityRestrictedAsync(Other)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// 工作單元只偵測一次變更、存檔期間關掉自動偵測（pf1 §8）：就地改掉守衛欄、沒有標記的變更，經 CommitAsync 照樣被攔截器看到並擋下；
+    /// 自動偵測關閉時攔截器不再偵測，EF 也不會寫沒偵測到的變更，看到的與寫入的一致（不會漏擋要寫的列）。
+    /// </summary>
+    [Fact]
+    public async Task PAX23f_UnitOfWorkCommit_InPlaceRelax_StillThrows_AndUndetectedChangeIsNotWritten()
+    {
+        await SetVisibilityRestrictedAsync(Target, true);
+        var db = Db.Context;
+
+        var field = await db.Set<Field>().SingleAsync(f => f.Id == Target);
+        field.VisibilityRestricted = false;
+        var commit = () => Svc<IUnitOfWork>().CommitAsync(CancellationToken.None);
+        await commit.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Dynamic_Field*沒有寫入許可*");
+        db.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue("失敗也要還原自動偵測");
+        db.ChangeTracker.Clear();
+        (await VisibilityRestrictedAsync(Target)).Should().BeTrue();
+
+        field = await db.Set<Field>().SingleAsync(f => f.Id == Target);
+        field.VisibilityRestricted = false;
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
+        try { await db.SaveChangesAsync(); }
+        finally { db.ChangeTracker.AutoDetectChangesEnabled = true; }
+        db.ChangeTracker.Clear();
+        (await VisibilityRestrictedAsync(Target)).Should().BeTrue("沒偵測到的變更不寫入");
     }
 
     // ── 「不提供給 AI」守衛欄（mcp1a 計畫判斷 3）：Modified 且被標已修改（不論新值）、Added 且為 true ──

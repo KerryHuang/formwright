@@ -39,8 +39,9 @@ public sealed class AuthorizationSaveChangesInterceptor : SaveChangesInterceptor
 
     private static void Check(DbContext context)
     {
-        // EF 在 SavingChanges 之後才偵測變更；不先做會漏掉只改屬性、沒標記的變更
-        context.ChangeTracker.DetectChanges();
+        // EF 在 SavingChanges 之後才偵測變更；不先做會漏掉只改屬性、沒標記的變更。
+        // 自動偵測關閉時 EF 不會再偵測，這次只寫已標記的變更，看到的就是要寫的全部（呼叫端已自己偵測過，見 UnitOfWork，pf1 §8）
+        if (context.ChangeTracker.AutoDetectChangesEnabled) context.ChangeTracker.DetectChanges();
         var entries = GuardedEntries(context).ToList();
         if (entries.Count == 0) return;
         var permit = AuthorizationWriteScope.Current;

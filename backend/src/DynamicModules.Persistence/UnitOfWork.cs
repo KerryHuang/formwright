@@ -17,21 +17,33 @@ public class UnitOfWork(DynamicDbContext db, IWriteJournal journal) : IUnitOfWor
 
     public async Task CommitAsync(CancellationToken ct)
     {
-        var pending = db.ChangeTracker.Entries<Record>()
-            .Where(e => e.State is EntityState.Added or EntityState.Modified)
-            .Select(e => new Pending(
-                e.Entity, e.State == EntityState.Added ? JournalKind.Added : JournalKind.Modified,
-                e.State == EntityState.Added ? null : (string)e.OriginalValues[nameof(Record.ValuesJson)]!,
-                e.State == EntityState.Added ? false : (bool)e.OriginalValues[nameof(Record.DeleteFlag)]!,
-                journal.IsMarkedSilent(e.Entity)))
-            .ToList();
+        // 偵測變更只在這裡做一次（pf1 §8）：追蹤的實體多時（開啟應用程式累積上千個欄位，JSON 欄位以序列化比較）每次全掃很貴，
+        // 原本 Entries、SaveChanges 各自再掃一次。掃過之後到存檔結束前關掉自動偵測，中間沒有程式改實體，存的內容與原本相同；
+        // 授權攔截器照它自己的規則明確再偵測一次，不受影響。
+        var tracker = db.ChangeTracker;
+        tracker.DetectChanges();
+        var autoDetect = tracker.AutoDetectChangesEnabled;
+        tracker.AutoDetectChangesEnabled = false;
+        List<Pending> pending;
         try
         {
+            pending = tracker.Entries<Record>()
+                .Where(e => e.State is EntityState.Added or EntityState.Modified)
+                .Select(e => new Pending(
+                    e.Entity, e.State == EntityState.Added ? JournalKind.Added : JournalKind.Modified,
+                    e.State == EntityState.Added ? null : (string)e.OriginalValues[nameof(Record.ValuesJson)]!,
+                    e.State == EntityState.Added ? false : (bool)e.OriginalValues[nameof(Record.DeleteFlag)]!,
+                    journal.IsMarkedSilent(e.Entity)))
+                .ToList();
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && DatabaseBusy.Is(ex))
         {
             throw new DatabaseBusyException(DatabaseBusyException.DefaultMessage, ex);
+        }
+        finally
+        {
+            tracker.AutoDetectChangesEnabled = autoDetect;
         }
         foreach (var p in pending)
         {
