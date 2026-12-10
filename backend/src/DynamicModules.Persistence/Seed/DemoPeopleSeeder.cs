@@ -12,6 +12,7 @@ public class DemoPeopleSeeder(DynamicDbContext db, IBusinessTime time, TimeProvi
     {
         await DemoPeople.EnsureAsync(db, ct);
         await DemoPeople.EnsureOrganizationAsync(db, time.Now, ct);
+        await DemoPeople.EnsureHrAsync(db, ct);
         await DemoPeople.EnsureAccountSecurityAsync(db, clock.GetUtcNow().UtcDateTime, ct);
     }
 }

@@ -39,7 +39,7 @@ public class DemoOrganizationTests(DemoGeneratedFixture fx)
         members.GroupBy(m => code[m.DepartmentId]).ToDictionary(g => g.Key, g => g.Select(m => m.UserId).Order().ToArray())
             .Should().BeEquivalentTo(new Dictionary<string, string[]>
             {
-                ["exec"] = ["manager01"],
+                ["exec"] = ["hr01", "manager01"],   // hr01「人資人員」（HRM §21 hr1a）
                 ["sales"] = ["sales01", "sales02", "sales03"],
                 ["design"] = ["designer01"],
                 ["ops"] = ["keeper01", "ops01"],

@@ -66,8 +66,8 @@ public class DemoPeopleTests
         await TestPermits.RunForTestsAsync(() => host.Services.GetRequiredService<IDemoPeople>().AddAsync(CancellationToken.None));
 
         var users = await host.Db.Context.Set<AppUser>().AsNoTracking().Where(u => u.IsDemoAccount).ToListAsync();
-        // 示範帳號加上「雙因素示範」mfa01（au1b 先建，§13.1）：已驗證 Email、不在任何群組
-        users.Should().HaveCount(DemoPeople.Users.Length + 1);
+        // 示範帳號加上「雙因素示範」mfa01（au1b 先建，§13.1）：已驗證 Email、不在任何群組；與「人資人員」hr01（HRM §21 hr1a）
+        users.Should().HaveCount(DemoPeople.Users.Length + 2);
         users.Should().Contain(u => u.UserId == "mfa01" && u.DisplayName == "雙因素示範" && u.EmailVerifiedUtc != null);
         (await host.Db.Context.Set<UserGroupMapping>().AsNoTracking().AnyAsync(m => m.UserId == "mfa01")).Should().BeFalse();
         // 帳號安全設計 §13.1、§13.3：已啟用雙因素、10 組復原碼雜湊；建置時不寫 TOTP 密文（啟動時才用當下的金鑰寫回）
@@ -78,5 +78,41 @@ public class DemoPeopleTests
         users.Should().OnlyContain(u => u.Email == u.UserId + "@example.com");
         users.Where(u => u.EmailVerifiedUtc == null).Select(u => u.UserId).Should().Equal(DemoPeople.UnverifiedEmailUser);
         (await host.Db.Context.Set<SystemSetting>().AsNoTracking().SingleAsync(s => s.Key == "site.name")).Value.Should().Be("示範科技");
+    }
+
+    [Fact]
+    public async Task AddPeople_Hr01_InExecutiveOffice_HrGroupGrantsOrganizationAdmin_NotPermissionAdmin()
+    {
+        await using var host = await DemoTestHost.CreateAsync();
+        await TestPermits.RunForTestsAsync(() => host.Services.GetRequiredService<IDemoPeople>().AddAsync(CancellationToken.None));
+        var db = host.Db.Context;
+
+        var hr = await db.Set<AppUser>().AsNoTracking().SingleAsync(u => u.UserId == "hr01");
+        hr.DisplayName.Should().Be("人資人員");
+        hr.IsDemoAccount.Should().BeTrue();
+        hr.IsSystemAdmin.Should().BeFalse();
+        var group = await db.Set<PermissionGroup>().AsNoTracking().SingleAsync(g => g.Key == "hr");
+        (await db.Set<UserGroupMapping>().AsNoTracking().Where(m => m.GroupId == group.Id).Select(m => m.UserId).ToListAsync())
+            .Should().Equal("hr01");
+        var rows = await db.Set<GroupProgramPrivilege>().AsNoTracking().Where(p => p.GroupId == group.Id).ToListAsync();
+        var direct = DynamicModules.Application.Common.Security.SystemPrivilegeRules.Direct(rows);
+        direct.OrganizationAdmin.Should().BeTrue();
+        direct.PermissionAdmin.Should().BeFalse();
+        direct.Designer.Any.Should().BeFalse();
+        var exec = await db.Set<Department>().AsNoTracking().SingleAsync(d => d.Code == "exec");
+        (await db.Set<UserDepartment>().AsNoTracking().SingleAsync(m => m.UserId == "hr01")).DepartmentId.Should().Be(exec.Id);
+    }
+
+    [Fact]
+    public async Task Generate_ExistingHrGroup_Conflict()
+    {
+        await using var host = await DemoTestHost.CreateAsync();
+        host.Db.Context.Set<PermissionGroup>().Add(new PermissionGroup { Key = "hr", NameI18n = new DynamicModules.Domain.ValueObjects.I18nText() });
+        await host.Db.Context.SaveChangesAsync();
+
+        var r = await host.Send(new GenerateDemoDataRequest(DemoTestHost.Today));
+
+        r.IsConflict.Should().BeTrue();
+        ((DemoConflicts)r.Data!).Items.Should().Contain("群組 hr 已存在");
     }
 }

@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -116,7 +117,7 @@ public static class DemoPeople
                 db.Set<UserRecoveryCode>().AddRange(Application.Dynamic.DemoService.DemoAccounts.MfaRecoveryCodes.Select(c =>
                     new UserRecoveryCode { UserId = MfaUser.Id, CodeHash = Domain.Accounts.RecoveryCodes.Hash(c)!, CreatedUtc = nowUtc }));
         }
-        var ids = Users.Select(u => u.Id).ToList();
+        var ids = Users.Select(u => u.Id).Append(HrUser.Id).ToList();
         foreach (var user in await db.Set<AppUser>().Where(u => ids.Contains(u.UserId) && u.Email == null).ToListAsync(ct))
         {
             user.Email = $"{user.UserId}@example.com";
@@ -124,6 +125,43 @@ public static class DemoPeople
         }
         if (!await db.Set<SystemSetting>().AnyAsync(s => s.Key == Application.Dynamic.MailService.SiteName.Key, ct))
             db.Set<SystemSetting>().Add(new SystemSetting { Key = Application.Dynamic.MailService.SiteName.Key, Value = DemoSiteName });
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// 「人資人員」帳號（HRM 設計 §21 hr1a）：屬總經理室、在「人資」群組，群組授予「組織管理」系統權限（SYS00002）。
+    /// 只由 <see cref="EnsureHrAsync"/> 建立，不在 <see cref="Users"/>：測試基底呼叫 <see cref="EnsureAsync"/>，不改既有群組、成員與提及候選的筆數。
+    /// </summary>
+    public static readonly (string Id, string Name) HrUser = ("hr01", "人資人員");
+
+    /// <summary><see cref="HrUser"/> 所在的群組。</summary>
+    public static readonly (string Key, I18nText Name) HrGroup = ("hr", Name("人資", "Human resources", "ฝ่ายบุคคล", "Nhân sự"));
+
+    /// <summary><see cref="HrUser"/> 隸屬的部門代碼（總經理室）。</summary>
+    private const string HrDepartment = "exec";
+
+    /// <summary>
+    /// 補齊 <see cref="HrUser"/>、<see cref="HrGroup"/> 與群組的組織管理權限，並把帳號放進總經理室（先要有示範組織）；
+    /// 已存在的帳號、群組、權限列與已有部門的帳號不覆寫；會自行 SaveChanges。只由 Demo 產生器呼叫。
+    /// </summary>
+    public static async Task EnsureHrAsync(DynamicDbContext db, CancellationToken ct = default)
+    {
+        if (!await db.Set<AppUser>().AnyAsync(u => u.UserId == HrUser.Id, ct))
+            db.Set<AppUser>().Add(new AppUser { UserId = HrUser.Id, DisplayName = HrUser.Name, IsDemoAccount = true });
+        var group = await db.Set<PermissionGroup>().FirstOrDefaultAsync(g => g.Key == HrGroup.Key, ct);
+        if (group is null) db.Set<PermissionGroup>().Add(group = new PermissionGroup { Key = HrGroup.Key, NameI18n = new I18nText(HrGroup.Name.Values) });
+        await db.SaveChangesAsync(ct);
+
+        if (!await db.Set<UserGroupMapping>().AnyAsync(m => m.GroupId == group.Id && m.UserId == HrUser.Id, ct))
+            db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = group.Id, UserId = HrUser.Id });
+        if (!await db.Set<GroupProgramPrivilege>().AnyAsync(p => p.GroupId == group.Id && p.ProgramCode == SystemProgramCodes.OrganizationAdmin, ct))
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+            {
+                GroupId = group.Id, ProgramCode = SystemProgramCodes.OrganizationAdmin, CanRead = true, CanEdit = true,
+            });
+        var department = await db.Set<Department>().FirstOrDefaultAsync(d => d.Code == HrDepartment, ct);
+        if (department is not null && !await db.Set<UserDepartment>().AnyAsync(m => m.UserId == HrUser.Id, ct))
+            db.Set<UserDepartment>().Add(new UserDepartment { UserId = HrUser.Id, DepartmentId = department.Id });
         await db.SaveChangesAsync(ct);
     }
 
@@ -156,9 +194,9 @@ public static class DemoPeople
     {
         var conflicts = new List<string>();
         var users = await db.Set<AppUser>().Select(u => u.UserId).ToListAsync(ct);
-        conflicts.AddRange(Users.Where(u => users.Contains(u.Id)).Select(u => $"使用者 {u.Id} 已存在"));
+        conflicts.AddRange(Users.Append(HrUser).Where(u => users.Contains(u.Id)).Select(u => $"使用者 {u.Id} 已存在"));
         var groups = await db.Set<PermissionGroup>().Select(g => g.Key).ToListAsync(ct);
-        conflicts.AddRange(Groups.Where(g => groups.Contains(g.Key)).Select(g => $"群組 {g.Key} 已存在"));
+        conflicts.AddRange(Groups.Select(g => g.Key).Append(HrGroup.Key).Where(groups.Contains).Select(k => $"群組 {k} 已存在"));
         var departments = await db.Set<Department>().Select(d => d.Code).ToListAsync(ct);
         conflicts.AddRange(Departments.Where(d => departments.Contains(d.Code)).Select(d => $"部門 {d.Code} 已存在"));
         return conflicts;

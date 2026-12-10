@@ -148,6 +148,19 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
+    public async Task Repairs_CarryRequesterDepartmentSnapshot()
+    {
+        Generated();
+        // 報修部門是 fromUser snapshot（HRM §21 hr1a）：建單時帶入申請人的部門；Demo 的報修人都在生產部
+        var dept = await fx.Key("maint-repair", "報修部門");
+        var production = await fx.Host.Db.Context.Set<Department>().AsNoTracking().SingleAsync(d => d.Code == "production");
+        var repairs = await fx.Records("maint-repair");
+        repairs.Should().NotBeEmpty();
+        foreach (var r in repairs)
+            r.Values.GetValueOrDefault(dept)?.ToString().Should().Be(production.Id.ToString(CultureInfo.InvariantCulture), $"報修單 {r.Id}");
+    }
+
+    [Fact]
     public async Task Repairs_ClosedHaveResolutionAndFinishDate()
     {
         Generated();
