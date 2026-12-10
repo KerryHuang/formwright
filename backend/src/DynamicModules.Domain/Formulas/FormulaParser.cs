@@ -83,7 +83,28 @@ public static class FormulaParser
     private static readonly HashSet<string> CalendarReaders =
         ["WORKDAYS", "WORKHOURS", "ISWORKDAY", "DAYKIND", "SHIFTSTART", "SHIFTEND", "SHIFTHOURS"];
 
-    private static List<Token> Tokenize(string s)
+    /// <summary>
+    /// 列結構報表的公式（s3b4 設計 §8.2、D-18）：{列代號} 引用其他列，只收四則、括號、ROUND（位數是整數常數）與 IF，
+    /// 不收 TODAY、DATEDIFF、DATEADD。<paramref name="lines"/> 是列代號對應到的序號，結果的 FieldRefs 與 FieldRefNode.FieldId 都是這個序號。
+    /// </summary>
+    public static FormulaParseResult ParseStatement(string? expression, IReadOnlyDictionary<string, long> lines)
+    {
+        var refs = new HashSet<long>();
+        try
+        {
+            if (string.IsNullOrWhiteSpace(expression)) throw new ParseException("運算式是空的");
+            if (expression.Length > MaxLength) throw new ParseException("運算式太長");
+            var p = new Parser(Tokenize(expression, true), null, refs, lines);
+            var (node, type) = p.ParseAll();
+            return new FormulaParseResult(node, type, refs, null);
+        }
+        catch (ParseException e)
+        {
+            return new FormulaParseResult(null, FormulaValueType.Number, new HashSet<long>(), e.Message);
+        }
+    }
+
+    private static List<Token> Tokenize(string s, bool lineCodes = false)
     {
         var tokens = new List<Token>();
         var i = 0;
@@ -108,7 +129,8 @@ public static class FormulaParser
                 var end = s.IndexOf('}', i);
                 if (end < 0) throw new ParseException("語法錯誤");
                 var inner = s[(i + 1)..end];
-                if (inner.Length == 0 || !inner.All(char.IsAsciiDigit)) throw new ParseException("語法錯誤");
+                if (inner.Length == 0 || !inner.All(ch => lineCodes ? char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-' : char.IsAsciiDigit(ch)))
+                    throw new ParseException("語法錯誤");
                 tokens.Add(new Token(Tk.Field, inner));
                 i = end + 1;
             }
@@ -147,7 +169,7 @@ public static class FormulaParser
         return tokens;
     }
 
-    private sealed class Parser(List<Token> tokens, Module module, HashSet<long> refs)
+    private sealed class Parser(List<Token> tokens, Module? module, HashSet<long> refs, IReadOnlyDictionary<string, long>? lines = null)
     {
         private static readonly HashSet<string> CompareOps = ["=", "<>", "<", "<=", ">", ">="];
 
@@ -288,8 +310,15 @@ public static class FormulaParser
 
         private (FormulaNode, FormulaValueType) FieldRef(string text)
         {
+            if (lines is not null)
+            {
+                if (!lines.TryGetValue(text, out var lineIndex)) throw new ParseException($"引用了不存在的列 {text}");
+                refs.Add(lineIndex);
+                return (new FieldRefNode(lineIndex), FormulaValueType.Number);
+            }
+            var mod = module!;
             if (!long.TryParse(text, out var id)) throw Syntax();
-            var field = module.Blocks.SelectMany(b => b.Fields)
+            var field = mod.Blocks.SelectMany(b => b.Fields)
                 .FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active)
                 ?? throw new ParseException($"欄位 {id} 不存在或未啟用");
             var type = FormulaFieldTypes.ValueTypeOf(field)
@@ -299,12 +328,13 @@ public static class FormulaParser
         }
 
         private bool IsIntegerField(long id) =>
-            module.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == id && f.Type == FieldType.Integer);
+            module?.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == id && f.Type == FieldType.Integer) == true;
 
         private (FormulaNode, FormulaValueType) ParseCall(string name)
         {
             if (name is not ("ROUND" or "ROUNDUP" or "ROUNDDOWN" or "IF" or "DATEDIFF" or "DATEADD" or "TODAY")
-                && !CalendarArity.ContainsKey(name))
+                && !CalendarArity.ContainsKey(name)
+                || (lines is not null && name is not ("ROUND" or "IF")))
                 throw new ParseException($"不支援的函式 {name}");
             Expect(Tk.LParen);
             var args = new List<(FormulaNode Node, FormulaValueType Type)>();

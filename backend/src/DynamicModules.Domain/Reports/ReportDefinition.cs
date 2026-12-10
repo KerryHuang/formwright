@@ -9,6 +9,7 @@ namespace DynamicModules.Domain.Reports;
 /// Kind 是 sum|avg|median|min|max|countMain|countChild|countIf|ratio；Viz 是 table|indicator|line|bar|donut。
 /// Filters 為 AND 清單，Op 沿用 FilterOperator 的 camelCase 名稱。
 /// Dataset 見 <see cref="ReportDatasets"/>：null 是模組報表，序列化時不輸出，舊定義的 JSON 逐字不變（看板設計 §7.1）。
+/// Layout：列結構（損益表式，s3b4 設計 §8），null 是一般的分組版面；量值的 Window 是期間基準（§7）。兩者預設不輸出，舊定義的 JSON 逐字不變。
 /// Subtotals：有兩個以上分組時顯示除最後一層以外每一層的小計；TopN：只留前 N 名。兩者預設不輸出，舊定義的 JSON 逐字不變（s3b3 設計 §5、§6）。
 /// </summary>
 public record ReportDefinition(
@@ -18,7 +19,8 @@ public record ReportDefinition(
     List<ReportSort> Sort, string Viz,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Dataset = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Subtotals = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportTopN? TopN = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportTopN? TopN = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportLayout? Layout = null)
 {
     public const int CurrentVersion = 1;
 
@@ -50,7 +52,8 @@ public record ReportGroup(ReportFieldRef Field, string? Bucket,
 /// </summary>
 public record ReportMeasure(string Id, string Kind, ReportFieldRef? Field, ReportFilter? Condition,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] I18nText? Label = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Decimals = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Decimals = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportWindow? Window = null);
 
 public record ReportFilter(ReportFieldRef Field, string Op, JsonElement? Value);
 

@@ -6,7 +6,8 @@ namespace DynamicModules.Domain.Reports;
 public static class ReportDates
 {
     /// <summary>把區間設定依基準日解析成含頭含尾的日期範圍。last* 系列包含基準日所在的週／月。</summary>
-    public static (DateOnly From, DateOnly ToInclusive) Resolve(ReportDateRange r, DateOnly basis, DayOfWeek weekStart)
+    /// <param name="fiscalYearStartMonth">會計年度起始月（政策 calendar.fiscalYearStartMonth）；只影響 thisYear、lastYear，出廠 1 月即曆年（s3b4 U-12）。</param>
+    public static (DateOnly From, DateOnly ToInclusive) Resolve(ReportDateRange r, DateOnly basis, DayOfWeek weekStart, int fiscalYearStartMonth = 1)
     {
         var n = r.N ?? 1;
         return r.Kind switch
@@ -16,13 +17,23 @@ public static class ReportDates
             "lastWeek" => (WeekStart(basis, weekStart).AddDays(-7), WeekStart(basis, weekStart).AddDays(-1)),
             "thisMonth" => Months(basis, 1),
             "lastMonth" => Months(basis.AddMonths(-1), 1),
-            "thisYear" => (new DateOnly(basis.Year, 1, 1), new DateOnly(basis.Year, 12, 31)),
-            "lastYear" => (new DateOnly(basis.Year - 1, 1, 1), new DateOnly(basis.Year - 1, 12, 31)),
+            "thisYear" => FiscalYear(basis, fiscalYearStartMonth),
+            "lastYear" => FiscalYear(FiscalYearStart(basis, fiscalYearStartMonth).AddDays(-1), fiscalYearStartMonth),
             "lastDays" => (basis.AddDays(1 - n), basis),
             "lastWeeks" => Weeks(basis, n, weekStart),
             "lastMonths" => Months(basis, n),
             _ => throw new ArgumentException($"未知的日期區間：{r.Kind}", nameof(r)),
         };
+    }
+
+    /// <summary>日期所在會計年度的第一天（起始月 1 即曆年的 1 月 1 日）。</summary>
+    public static DateOnly FiscalYearStart(DateOnly d, int fiscalYearStartMonth) =>
+        new(d.Month >= fiscalYearStartMonth ? d.Year : d.Year - 1, fiscalYearStartMonth, 1);
+
+    private static (DateOnly, DateOnly) FiscalYear(DateOnly d, int fiscalYearStartMonth)
+    {
+        var start = FiscalYearStart(d, fiscalYearStartMonth);
+        return (start, start.AddYears(1).AddDays(-1));
     }
 
     /// <summary>

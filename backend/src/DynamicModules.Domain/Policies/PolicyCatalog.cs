@@ -71,6 +71,10 @@ public static class PolicyCatalog
         new("calendar.weekStart", "locale", PolicyKind.Choice, PolicyScope.System, "monday",
             Options: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]);
 
+    /// <summary>A46（s3b4）：會計年度起始月；報表與儀表板卡片的本年累計、今年、去年依它計算，不影響清單篩選（U-12）。</summary>
+    public static readonly PolicyDefinition CalendarFiscalYearStartMonth =
+        new("calendar.fiscalYearStartMonth", "locale", PolicyKind.Integer, PolicyScope.System, "1", 1, 12);
+
     /// <summary>
     /// A17：營運時區可選的固定 UTC 偏移（世界實際使用的 38 個；不存 IANA 名稱、不支援日光節約，計畫判斷 1）。
     /// 技術清單，不是業務政策。
@@ -463,6 +467,10 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition ReportMaxTopN =
         new("report.maxTopN", "report", PolicyKind.Integer, PolicyScope.System, "100", 1, 1000, Unit: "count");
 
+    /// <summary>A45（s3b4）：列結構報表的列數上限。調低後既有報表照常執行，只有存檔時增加列數才檢查。</summary>
+    public static readonly PolicyDefinition ReportMaxStatementLines =
+        new("report.maxStatementLines", "report", PolicyKind.Integer, PolicyScope.System, "200", 10, 500, Unit: "count");
+
     /// <summary>A24：每個儀表板的卡片數（調低後只擋這次比原本多的存檔）。</summary>
     public static readonly PolicyDefinition DashboardMaxCards =
         new("dashboard.maxCards", "report", PolicyKind.Integer, PolicyScope.System, "40", 1, 100, Unit: "count");
@@ -678,7 +686,7 @@ public static class PolicyCatalog
         [TaskMaxRulesPerModule, TaskMaxTasksPerRule, TaskMaxRulesPerPackage,
          TaskReminderLeadDays, TaskRemindOverdue, TaskNotifyCommented, TaskNotifyCompleted, TaskNotifyCancelled, TaskNotifySubtasksDone,
          TaskSupervisorScope, TaskSupervisorScopeRecursive, TaskMaxSubtasksPerTask,
-         NotificationRetentionDays, NotificationReminderScanMinutes, CalendarWeekStart, LocaleTimeZone, LocaleDefault, LocaleEnabled, LocaleRequiredText,
+         NotificationRetentionDays, NotificationReminderScanMinutes, CalendarWeekStart, CalendarFiscalYearStartMonth, LocaleTimeZone, LocaleDefault, LocaleEnabled, LocaleRequiredText,
          LocalePackMaxBytes, LocaleMaxInstalled,
          OrganizationMaxDepth,
          AttachmentMaxFileBytes, AttachmentMaxFilesPerField, AttachmentAllowedExtensions, AttachmentMaxFilesPerComment,
@@ -697,7 +705,7 @@ public static class PolicyCatalog
          DesignMaxModulesPerPackage, DesignMaxFieldsPerModule, DesignMaxOptionsPerField, DesignMaxViewsPerModule,
          DesignMaxIntegrationsPerPackage, DesignMaxApprovalFlowsPerPackage, DesignMaxPeriodLockGroups, PeriodLockAdminOverride, ModuleCreateTitleField, FormDefaultColumns, FormMaxColumns,
          ImportMaxRows, ImportMaxFileBytes, EventMaxEventsPerModule, EventMaxEffects, EventMaxDepth, EventMaxWritesPerRequest,
-         EventMaxEachRows, EventScheduleCheckMinutes, RecordMaxDetailRows, ReportDrillLimit, ReportDetailLimit, ReportMaxRangeDays, ReportMaxTopN, DashboardMaxCards,
+         EventMaxEachRows, EventScheduleCheckMinutes, RecordMaxDetailRows, ReportDrillLimit, ReportDetailLimit, ReportMaxRangeDays, ReportMaxTopN, ReportMaxStatementLines, DashboardMaxCards,
          MaintenanceIdempotencyRetentionDays, MaintenanceOrphanSweepGraceMinutes, CheckScanMaxViolations, CheckScanMaxGroups,
          CheckMaxGroupsPerWrite, CheckMaxBackfillRecords,
          McpEnabled, McpAllowedGroups, McpTokenMaxLifetimeDays, McpTokenDefaultLifetimeDays, McpTokenMaxPerUser,

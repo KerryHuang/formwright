@@ -50,6 +50,47 @@ public static class ReportCalculator
     }
 
     /// <summary>
+    /// 把「每個窗口各算一次」的結果依分組鍵合併（s3b4 設計 §7.2）：分組依各部分第一次出現的順序取聯集；某分組在某部分沒有資料時，
+    /// 那一部分的量值取 <see cref="Calculate"/> 對空集合的結果（加總空白、筆數 0）。總計逐部分各自重算後合併，不是相加。
+    /// <paramref name="parts"/> 的每一項只含自己窗口的量值，<paramref name="partMeasures"/> 是對應的量值清單。
+    /// </summary>
+    public static ReportCalcResult Merge(
+        IReadOnlyList<ReportCalcResult> parts, IReadOnlyList<IReadOnlyList<ReportMeasure>> partMeasures,
+        IReadOnlyList<ReportMeasure> allMeasures, bool deduped, Func<ReportFilter, ReportCell, bool>? matches)
+    {
+        var empties = partMeasures.Select(ms => Calculate([], [], ms, false, matches).Total).ToList();
+        var index = new Dictionary<List<string>, int>(KeySequenceComparer.Instance);
+        var keys = new List<List<string>>();
+        foreach (var part in parts)
+            foreach (var g in part.Groups)
+            {
+                var k = g.GroupKeys.ToList();
+                if (index.TryAdd(k, keys.Count)) keys.Add(k);
+            }
+
+        var lookups = parts.Select(p => p.Groups.ToDictionary(g => g.GroupKeys.ToList(), KeySequenceComparer.Instance)).ToList();
+        var groups = keys.Select(k =>
+        {
+            var values = new Dictionary<string, decimal?>();
+            for (var i = 0; i < parts.Count; i++)
+            {
+                var source = lookups[i].TryGetValue(k, out var g) ? g.Values : empties[i];
+                foreach (var m in partMeasures[i]) values[m.Id] = source.GetValueOrDefault(m.Id);
+            }
+            var first = parts.SelectMany(p => p.Groups).First(g => g.GroupKeys.SequenceEqual(k));
+            return new ReportGroupResult(first.GroupKeys, first.GroupLabels, Ordered(values, allMeasures));
+        }).ToList();
+
+        var total = new Dictionary<string, decimal?>();
+        for (var i = 0; i < parts.Count; i++)
+            foreach (var m in partMeasures[i]) total[m.Id] = parts[i].Total.GetValueOrDefault(m.Id);
+        return new ReportCalcResult(groups, Ordered(total, allMeasures), deduped, parts.Count == 0 ? 0 : parts.Max(p => p.RowCount));
+    }
+
+    private static Dictionary<string, decimal?> Ordered(Dictionary<string, decimal?> values, IReadOnlyList<ReportMeasure> measures) =>
+        measures.ToDictionary(m => m.Id, m => values.GetValueOrDefault(m.Id));
+
+    /// <summary>
     /// 列相加或下鑽列數對不上總計時要說明（spec §6.3、§13.1）。合併時主模組的數字每筆只算一次；
     /// 依多選欄位分組時一筆落在多組，任何相加型量值都會加超過總計。最小、最大與條件占比不是相加出來的，不需要說明。
     /// </summary>
