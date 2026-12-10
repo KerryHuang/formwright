@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.OpsService.Center;
 using DynamicModules.Application.Dynamic.OpsService.Incidents;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Policies;
 using FluentAssertions;
 using Xunit;
 
@@ -20,6 +21,86 @@ public class OpsCenterContractTests
     public static IEnumerable<object[]> ReleasesInvalid() => Cases("releases.json", "releases", "invalid");
     public static IEnumerable<object[]> PushValid() => Cases("push.json", null, "valid");
     public static IEnumerable<object[]> PushInvalid() => Cases("push.json", null, "invalid");
+    public static IEnumerable<object[]> PushV2Valid() => Cases("push.v2.json", null, "valid");
+
+    /// <summary>v2 不合法案例：名稱、body、預期路徑、是否為語意檢查（語意檢查兩端路徑必須完全相同）。</summary>
+    public static IEnumerable<object[]> PushV2Invalid() =>
+        CaseElements("push.v2.json", null, "invalid").Select(c => new object[]
+        {
+            c.GetProperty("name").GetString()!, c.GetProperty("body").GetRawText(), c.GetProperty("path").GetString()!,
+            c.GetProperty("semantic").GetBoolean(),
+        });
+
+    /// <summary>O3D-AC12：v2 合法案例（完整證明、空系統、兩種非完整狀態、未結與結案同指紋）通過。</summary>
+    [Theory]
+    [MemberData(nameof(PushV2Valid))]
+    public void PushV2_ValidCases_Pass(string name, string body) =>
+        OpsCenterSchemas.PushError(body).Should().BeNull(name);
+
+    /// <summary>O3D-AC9：v2 不合法案例兩端都擋下；跨欄位（語意）檢查回和維運中心相同的路徑。</summary>
+    [Theory]
+    [MemberData(nameof(PushV2Invalid))]
+    public void PushV2_InvalidCases_Rejected_SamePath(string name, string body, string path, bool semantic)
+    {
+        var error = OpsCenterSchemas.PushError(body);
+        error.Should().NotBeNull(name);
+        if (semantic) error.Should().Be(path, name);
+    }
+
+    /// <summary>O3D-AC4：v1 合法推送照舊通過（升級後的驗證器不因 v2 的必填欄位拒收舊格式）。</summary>
+    [Theory]
+    [MemberData(nameof(PushValid))]
+    public void PushV1_ValidCases_StillPass(string name, string body) =>
+        OpsCenterSchemas.PushError(body).Should().BeNull(name);
+
+    /// <summary>
+    /// o3d §5.1、O3D-AC12：證明指紋技術上界由共用 limits 推導，和 v2 schema 兩個陣列的 maxItems、政策的上限都一致；出廠 1000、下限 1、只在雲端版。
+    /// 兩份各自沒超、合計超過技術上界也擋。
+    /// </summary>
+    [Fact]
+    public void ProofBound_DerivedFromLimits_MatchesSchemaAndPolicy()
+    {
+        var limits = JsonNode.Parse(File.ReadAllText(SharedPath("limits.json")))!;
+        var derived = (limits["pushMaxBytes"]!.GetValue<int>() - limits["pushByteMargin"]!.GetValue<int>()) / limits["proofFingerprintBytes"]!.GetValue<int>();
+        OpsCenterSchemas.PushProofMaxFingerprints.Should().Be(derived);
+        PushSnapshot.ByteMargin.Should().Be(limits["pushByteMargin"]!.GetValue<int>());
+        var proof = JsonNode.Parse(File.ReadAllText(SharedPath("push.v2.schema.json")))!["properties"]!["absenceProof"]!["properties"]!;
+        proof["omittedOpenFingerprints"]!["maxItems"]!.GetValue<int>().Should().Be(derived);
+        proof["pendingResolvedFingerprints"]!["maxItems"]!.GetValue<int>().Should().Be(derived);
+        var policy = PolicyCatalog.OpsCenterPushProofMaxFingerprints;
+        (policy.Min, policy.Max, policy.Factory, policy.Scope, policy.Edition).Should()
+            .Be((1, derived, "1000", PolicyScope.System, PolicyDefinition.CloudEdition));
+
+        string Big(int omitted, int pending)
+        {
+            var body = JsonNode.Parse(PushV2Valid().ElementAt(1)[1].ToString()!)!.AsObject();
+            static JsonArray Fps(int from, int n) => new(Enumerable.Range(from, n).Select(i => (JsonNode)i.ToString("x16")).ToArray());
+            body["openTruncated"] = omitted;
+            body["resolvedPending"] = pending;
+            body["absenceProof"] = new JsonObject
+            {
+                ["status"] = "complete", ["omittedOpenFingerprints"] = Fps(0x1000, omitted), ["pendingResolvedFingerprints"] = Fps(0x100000, pending),
+            };
+            return body.ToJsonString();
+        }
+        var half = derived / 2;
+        OpsCenterSchemas.PushError(Big(half, derived - half)).Should().BeNull();
+        OpsCenterSchemas.PushError(Big(half + 1, derived - half)).Should().Be("/absenceProof");
+        OpsCenterSchemas.PushError(Big(derived + 1, 0)).Should().NotBeNull();
+    }
+
+    /// <summary>o3d §3.1：v2 保留 v1 原有欄位與語意，只多 absenceProof、schema 常數不同（標題參數白名單從 v2 讀，兩版要一致）。</summary>
+    [Fact]
+    public void PushV2_KeepsV1Fields()
+    {
+        var v1 = JsonNode.Parse(File.ReadAllText(SharedPath("push.v1.schema.json")))!;
+        var v2 = JsonNode.Parse(File.ReadAllText(SharedPath("push.v2.schema.json")))!;
+        v2["required"]!.AsArray().Select(r => r!.GetValue<string>()).Should()
+            .Equal(v1["required"]!.AsArray().Select(r => r!.GetValue<string>()).Append("absenceProof"));
+        foreach (var (key, value) in v1["properties"]!.AsObject().Where(p => p.Key != "schema"))
+            JsonNode.DeepEquals(value, v2["properties"]![key]).Should().BeTrue(key);
+        v2["properties"]!["schema"]!["const"]!.GetValue<string>().Should().Be("fw.push.v2");
+    }
 
     [Theory]
     [MemberData(nameof(PushValid))]
@@ -203,13 +284,21 @@ public class OpsCenterContractTests
         built.Through.Should().Be(new TelemetryCursor(at.AddMinutes(built.Count - 1), built.Count), "從最舊的開始放，水位停在最後放進去的那件");
     }
 
-    private static IEnumerable<object[]> Cases(string file, string? section, string kind)
+    private static IEnumerable<object[]> Cases(string file, string? section, string kind) =>
+        CaseElements(file, section, kind).Select(c => new object[] { c.GetProperty("name").GetString()!, c.GetProperty("body").GetRawText() });
+
+    private static IEnumerable<JsonElement> CaseElements(string file, string? section, string kind)
+    {
+        var root = JsonDocument.Parse(File.ReadAllText(SharedPath(Path.Combine("cases", file)))).RootElement.Clone();
+        var node = section is null ? root : root.GetProperty(section);
+        return node.GetProperty(kind).EnumerateArray().ToList();
+    }
+
+    private static string SharedPath(string relative)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "shared", "ops-center", "cases", file))) dir = dir.Parent;
-        if (dir is null) throw new FileNotFoundException($"找不到 shared/ops-center/cases/{file}");
-        var root = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir.FullName, "shared", "ops-center", "cases", file))).RootElement.Clone();
-        var node = section is null ? root : root.GetProperty(section);
-        return node.GetProperty(kind).EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()!, c.GetProperty("body").GetRawText() });
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "shared", "ops-center", relative))) dir = dir.Parent;
+        if (dir is null) throw new FileNotFoundException($"找不到 shared/ops-center/{relative}");
+        return Path.Combine(dir.FullName, "shared", "ops-center", relative);
     }
 }

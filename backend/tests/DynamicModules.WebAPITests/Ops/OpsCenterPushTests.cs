@@ -97,7 +97,7 @@ public class OpsCenterPushTests : IDisposable
 
         _client.Pushed.Should().ContainSingle();
         var json = _client.Pushed[0];
-        OpsCenterSchemas.PushError(json).Should().BeNull("快照合 push.v1.schema.json");
+        OpsCenterSchemas.PushError(json).Should().BeNull("快照合 push.v2.schema.json（含缺席證明的跨欄位限制）");
         foreach (var part in new[] { "王小明", "token=", "abc123 ", "fwp_", "無法出貨", "u-wang", "Mozilla" }) json.Should().NotContain(part);
         stateWhilePosting.Should().Be(OpsCenterSentLog.Sending, "送出前原文已寫");
         var log = (await SentLogs()).Single();
@@ -107,7 +107,8 @@ public class OpsCenterPushTests : IDisposable
         log.ItemCount.Should().Be(1);
 
         var body = JsonNode.Parse(json)!;
-        body["schema"]!.GetValue<string>().Should().Be("fw.push.v1");
+        body["schema"]!.GetValue<string>().Should().Be("fw.push.v2");
+        body["absenceProof"]!["status"]!.GetValue<string>().Should().Be("complete", "O3D-AC11：送出原文帶證明狀態");
         body["instance"]!["version"]!.GetValue<string>().Should().Be("1.2.0");
         body["instance"]!["pushIntervalMinutes"]!.GetValue<int>().Should().Be(1, "政策「事件推送間隔」出廠 1 分鐘，隨快照送給維運中心（審查 S2）");
         body["resolved"]!.AsArray().Should().BeEmpty("第一次推送沒有水位，之前結案的不送");
@@ -343,6 +344,73 @@ public class OpsCenterPushTests : IDisposable
 
         _client.PushConfigured = true;
         (await Status()).GetProperty("state").GetString().Should().Be("pending", "還沒推過");
+    }
+
+    /// <summary>
+    /// O3D-AC5、AC11、AC12（產品端）：政策「缺席證明指紋上限」從政策 API 取得（出廠 1000、範圍 1 到技術上界、只在雲端版）；
+    /// 待送結案超過生效值時送 fingerprintLimitExceeded、兩個陣列空，正式結案照推進；調高後下一輪送完整證明、雜湊改變並記一列送出紀錄。
+    /// 成功而沒變的心跳不記；記下的原文帶證明狀態。
+    /// </summary>
+    [Fact]
+    public async Task ProofLimitPolicy_FallsBackAndRecovers_AC5_AC11_AC12()
+    {
+        const string Code = "ops.centerPushProofMaxFingerprints";
+        var policyBase = "/api/v3/dynamic/system/policies";
+        var item = (await _app.AsUser().GetFromJsonAsync<JsonElement>(policyBase)).EnumerateArray().Single(p => p.GetProperty("code").GetString() == Code);
+        item.GetProperty("factory").GetInt32().Should().Be(1000);
+        item.GetProperty("min").GetInt32().Should().Be(1);
+        item.GetProperty("max").GetInt32().Should().Be(OpsCenterSchemas.PushProofMaxFingerprints);
+        (await _app.AsUser().PutAsJsonAsync($"{policyBase}/{Code}", new { value = 0 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _app.AsUser().PutAsJsonAsync($"{policyBase}/{Code}", new { value = OpsCenterSchemas.PushProofMaxFingerprints + 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        await Seed("keep");
+        await Seed("a");
+        await Seed("b");
+        await FlushIncidents(_app);
+        _client.Push = _ => FakeOpsCenterClient.Reply(200, """{"code":"accepted"}""");
+        await Push();
+        _app.Time.Advance(TimeSpan.FromMinutes(1));
+        _client.Push = _ => FakeOpsCenterClient.Reply(200, """{"code":"unchanged"}""");
+        await Push();
+        (await SentLogs()).Should().ContainSingle("沒變的成功心跳不記");
+
+        var all = await Incidents(_app);
+        var resolvedFps = new List<string>();
+        foreach (var i in all.Where(i => i.Fingerprint != all.OrderBy(x => x.Id).First().Fingerprint))
+        {
+            (await _app.AsUser().PostAsJsonAsync($"/api/v3/dynamic/system/ops/incidents/{i.Id}/resolve", new { expectedStatus = "open" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            resolvedFps.Add(i.Fingerprint);
+        }
+        (await _app.AsUser().PutAsJsonAsync($"{policyBase}/{Code}", new { value = 1 })).StatusCode.Should().Be(HttpStatusCode.OK);
+        _app.Time.Advance(TimeSpan.FromSeconds(10));
+        _client.Push = _ => FakeOpsCenterClient.Reply(200, """{"code":"accepted"}""");
+        await Push();
+        var over = JsonNode.Parse(_client.Pushed[^1])!;
+        OpsCenterSchemas.PushError(_client.Pushed[^1]).Should().BeNull();
+        over["absenceProof"]!["status"]!.GetValue<string>().Should().Be("fingerprintLimitExceeded", "兩件緩衝內待送結案，政策只允許 1 個指紋");
+        over["absenceProof"]!["pendingResolvedFingerprints"]!.AsArray().Should().BeEmpty();
+        over["resolvedPending"]!.GetValue<int>().Should().Be(2);
+        (await SentLogs()).Last().PayloadJson.Should().Contain("\"fingerprintLimitExceeded\"");
+
+        (await _app.AsUser().PutAsJsonAsync($"{policyBase}/{Code}", new { value = 2 })).StatusCode.Should().Be(HttpStatusCode.OK);
+        _app.Time.Advance(TimeSpan.FromSeconds(10));
+        await Push();
+        var back = JsonNode.Parse(_client.Pushed[^1])!;
+        back["absenceProof"]!["status"]!.GetValue<string>().Should().Be("complete");
+        back["absenceProof"]!["pendingResolvedFingerprints"]!.AsArray().Select(f => f!.GetValue<string>()).Should()
+            .Equal(resolvedFps.Order(StringComparer.Ordinal));
+        back["snapshotHash"]!.GetValue<string>().Should().NotBe(over["snapshotHash"]!.GetValue<string>());
+        (await SentLogs()).Should().HaveCount(3, "改了證明狀態與成員：記一列");
+
+        // 過了緩衝：正式結案送出、水位推進，待送清空
+        _app.Time.Advance(TimeSpan.FromSeconds(61));
+        await Push();
+        var done = JsonNode.Parse(_client.Pushed[^1])!;
+        done["resolved"]!.AsArray().Select(r => r!["fingerprint"]!.GetValue<string>()).Should().BeEquivalentTo(resolvedFps);
+        done["resolvedPending"]!.GetValue<int>().Should().Be(0);
+        done["absenceProof"]!["status"]!.GetValue<string>().Should().Be("complete");
     }
 
     /// <summary>O3-AC35（雲端）：最近推送成功 5 分鐘前 → 產品缺陷「已回報廠商」；15 分鐘前 → 回到原文字。</summary>

@@ -271,6 +271,15 @@ public static class PolicyCatalog
         new("ops.centerPushMinutes", "ops", PolicyKind.Integer, PolicyScope.System, "1", 1, 60, Unit: "minutes",
             Edition: PolicyDefinition.CloudEdition);
 
+    /// <summary>
+    /// o3d（設計 2026-12-10 §5.1、O3D-U1）：每份推送的缺席證明最多列幾個指紋（省略未結與待送結案兩份清單合計）。超過時送非完整證明，
+    /// 維運中心改用全域守衛。上限 3395 是技術上界＝floor((pushMaxBytes − pushByteMargin) ÷ proofFingerprintBytes)，由共用
+    /// <c>shared/ops-center/limits.json</c> 推導；Domain 讀不到共用檔，這裡的數字由 <c>OpsCenterContractTests</c> 驗與推導值一致。
+    /// </summary>
+    public static readonly PolicyDefinition OpsCenterPushProofMaxFingerprints =
+        new("ops.centerPushProofMaxFingerprints", "ops", PolicyKind.Integer, PolicyScope.System, "1000", 1, 3395, Unit: "count",
+            Edition: PolicyDefinition.CloudEdition);
+
     /// <summary>O3（設計 §12.3）：「最近送出內容」（送給廠商維運中心的原文紀錄）保留天數，由 <c>ops.upkeep</c> 清除。</summary>
     public static readonly PolicyDefinition OpsCenterSentLogRetentionDays =
         new("ops.centerSentLogRetentionDays", "ops", PolicyKind.Integer, PolicyScope.System, "30", 7, 90, Unit: "days");
@@ -672,7 +681,8 @@ public static class PolicyCatalog
          OpsRuleLoopTriggersPerRecord, OpsRuleLoopWindowMinutes,
          OpsConfigIssueRecipients, OpsAlertRecipients, OpsAlertEmailCategories, OpsAlertEmailMinSeverity, OpsAlertEmailMaxPerHour,
          OpsLoginFailureWindowMinutes, OpsSchedulerLagIntervals, OpsBackupHour, OpsBackupRetentionCount, OpsBackupManualRetentionDays,
-         OpsTelemetryEnabled, OpsUpdateCheckEnabled, OpsTelemetryIntervalMinutes, OpsCenterPushMinutes, OpsCenterSentLogRetentionDays,
+         OpsTelemetryEnabled, OpsUpdateCheckEnabled, OpsTelemetryIntervalMinutes, OpsCenterPushMinutes, OpsCenterPushProofMaxFingerprints,
+         OpsCenterSentLogRetentionDays,
          ApprovalMaxStages, ApprovalMaxBranches, ApprovalMaxApprovers, ApprovalMaxDueHours, ApprovalMaxCommentLength, ApprovalMaxManagerLevel,
          ApprovalAllowSelfApproval, ApprovalAdminBypassTransitionGroups, ApprovalMaxAddSignUsers, ApprovalMaxAddSignStages,
          ApprovalOverdueReminderHours, ApprovalDefaultFallbackApprovers, ApprovalAlertRecipients,

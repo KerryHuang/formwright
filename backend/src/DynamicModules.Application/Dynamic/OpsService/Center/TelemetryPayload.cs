@@ -130,6 +130,7 @@ public static class OpsCenterSchemas
     internal static readonly JsonSchema Telemetry = Load("ops-center/telemetry.v1.schema.json");
     internal static readonly JsonSchema Releases = Load("ops-center/releases.v1.schema.json");
     internal static readonly JsonSchema Push = Load("ops-center/push.v1.schema.json");
+    internal static readonly JsonSchema PushV2 = Load("ops-center/push.v2.schema.json");
 
     /// <summary>匿名回報原文是否合 <c>fw.telemetry.v1</c>：合格回 null，否則回第一個錯誤的欄位路徑。</summary>
     public static string? TelemetryError(string json) => FirstError(Telemetry, json);
@@ -137,11 +138,73 @@ public static class OpsCenterSchemas
     /// <summary>版本清單原文是否合 <c>fw.releases.v1</c>：合格回 null，否則回第一個錯誤的欄位路徑。</summary>
     public static string? ReleasesError(string json) => FirstError(Releases, json);
 
-    /// <summary>事件快照原文是否合 <c>fw.push.v1</c>（o3c）：合格回 null，否則回第一個錯誤的欄位路徑。</summary>
-    public static string? PushError(string json) => FirstError(Push, json);
+    /// <summary>
+    /// 事件快照原文是否合契約（o3c；o3d §3.3）：依 body 的 <c>schema</c> 選 <c>fw.push.v1</c>／<c>fw.push.v2</c>，不認得的版本回 <c>/schema</c>；
+    /// schema 之後再驗 JSON schema 表達不了的跨欄位限制（open[]、resolved[] 指紋不重複；v2 缺席證明的排序、互斥、件數與技術上界）。
+    /// 規則與維運中心 <c>push-contract.ts</c> 相同，兩邊跑同一批案例（<c>cases/push.v2.json</c>）。合格回 null，否則回第一個錯誤的欄位路徑。
+    /// </summary>
+    public static string? PushError(string json)
+    {
+        JsonNode? node;
+        try
+        {
+            node = JsonNode.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
+        if (node is JsonObject obj && obj.TryGetPropertyValue("schema", out var version)
+            && !(version is JsonValue v && v.TryGetValue<string>(out var text) && text is "fw.push.v1" or "fw.push.v2"))
+            return "/schema";
+        var v2 = node is JsonObject o && o["schema"] is JsonValue sv && sv.TryGetValue<string>(out var name) && name == "fw.push.v2";
+        return FirstError(v2 ? PushV2 : Push, node) ?? PushSemanticError(node!.AsObject(), v2);
+    }
 
     /// <summary>
-    /// 快照 <c>titleParams</c> 允許的鍵、型別與整數範圍（單一來源是 push schema 本身，不在 C# 另列一份）。
+    /// 缺席證明兩個陣列合計的技術上界（o3d §5.1）：由共用 <c>limits.json</c> 的 pushMaxBytes、pushByteMargin、proofFingerprintBytes 推導，
+    /// v2 schema 的 maxItems 與政策 <c>ops.centerPushProofMaxFingerprints</c> 的上限都有一致性測試。不是出廠政策值。
+    /// </summary>
+    public static readonly int PushProofMaxFingerprints;
+
+    /// <summary>按位元組截斷時留的餘裕（共用 <c>limits.json</c> 的 pushByteMargin）。</summary>
+    public static readonly int PushByteMargin;
+
+    /// <summary>schema 驗過之後的跨欄位檢查；檢查順序與維運中心一致（第一個違例的路徑要相同）。</summary>
+    private static string? PushSemanticError(JsonObject root, bool v2)
+    {
+        foreach (var name in new[] { "open", "resolved" })
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var list = root[name]!.AsArray();
+            for (var i = 0; i < list.Count; i++)
+                if (!seen.Add(list[i]!["fingerprint"]!.GetValue<string>())) return $"/{name}/{i}/fingerprint";
+        }
+        if (!v2) return null;
+        var proof = root["absenceProof"]!;
+        var omitted = proof["omittedOpenFingerprints"]!.AsArray().Select(f => f!.GetValue<string>()).ToList();
+        var pending = proof["pendingResolvedFingerprints"]!.AsArray().Select(f => f!.GetValue<string>()).ToList();
+        const string Base = "/absenceProof";
+        // 非完整：兩個陣列都必須是空的（沒有「前 N 件可用」的語意）
+        if (proof["status"]!.GetValue<string>() != "complete")
+            return omitted.Count > 0 ? $"{Base}/omittedOpenFingerprints" : pending.Count > 0 ? $"{Base}/pendingResolvedFingerprints" : null;
+        var open = root["open"]!.AsArray().Select(o => o!["fingerprint"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        var resolved = root["resolved"]!.AsArray().Select(r => r!["fingerprint"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < omitted.Count; i++)
+            if ((i > 0 && string.CompareOrdinal(omitted[i - 1], omitted[i]) >= 0) || open.Contains(omitted[i]) || resolved.Contains(omitted[i]))
+                return $"{Base}/omittedOpenFingerprints/{i}";
+        var omittedSet = omitted.ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < pending.Count; i++)
+            if ((i > 0 && string.CompareOrdinal(pending[i - 1], pending[i]) >= 0) || omittedSet.Contains(pending[i])
+                || open.Contains(pending[i]) || resolved.Contains(pending[i]))
+                return $"{Base}/pendingResolvedFingerprints/{i}";
+        if (omitted.Count != root["openTruncated"]!.GetValue<long>()) return $"{Base}/omittedOpenFingerprints";
+        if (pending.Count != root["resolvedPending"]!.GetValue<long>()) return $"{Base}/pendingResolvedFingerprints";
+        return omitted.Count + pending.Count > PushProofMaxFingerprints ? Base : null;
+    }
+
+    /// <summary>
+    /// 快照 <c>titleParams</c> 允許的鍵、型別與整數範圍（單一來源是產品目前送的 push v2 schema 本身，不在 C# 另列一份；v1 的欄位與 v2 相同，有一致性測試）。
     /// 範圍外的整數不送（review r2：只看型別時，超出範圍的值會讓整份快照本機驗不過、每輪都送不出去）。
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, PushParamRule> PushTitleParams = LoadPushTitleParams();
@@ -150,11 +213,19 @@ public static class OpsCenterSchemas
     internal sealed record PushParamRule(bool IsInteger, long Minimum, long Maximum);
 
     /// <summary>推送 body 的上限（UTF-8 位元組；單一來源 <c>shared/ops-center/limits.json</c>，維運中心讀同一份，§5.3、§17）。</summary>
-    public static readonly int PushMaxBytes = JsonNode.Parse(Text("ops-center/limits.json"))!["pushMaxBytes"]!.GetValue<int>();
+    public static readonly int PushMaxBytes;
+
+    static OpsCenterSchemas()
+    {
+        var limits = JsonNode.Parse(Text("ops-center/limits.json"))!;
+        PushMaxBytes = limits["pushMaxBytes"]!.GetValue<int>();
+        PushByteMargin = limits["pushByteMargin"]!.GetValue<int>();
+        PushProofMaxFingerprints = (PushMaxBytes - PushByteMargin) / limits["proofFingerprintBytes"]!.GetValue<int>();
+    }
 
     private static IReadOnlyDictionary<string, PushParamRule> LoadPushTitleParams()
     {
-        var node = JsonNode.Parse(Text("ops-center/push.v1.schema.json"))!;
+        var node = JsonNode.Parse(Text("ops-center/push.v2.schema.json"))!;
         var props = node["properties"]!["open"]!["items"]!["properties"]!["titleParams"]!["properties"]!.AsObject();
         return props.ToDictionary(p => p.Key, p => p.Value!["type"]!.GetValue<string>() == "integer"
             ? new PushParamRule(true, p.Value!["minimum"]!.GetValue<long>(), p.Value!["maximum"]!.GetValue<long>())
