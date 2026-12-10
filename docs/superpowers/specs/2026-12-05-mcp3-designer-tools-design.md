@@ -494,10 +494,10 @@ AI client ──/mcp──▶ 工具執行器（範圍 → 設計器工具開關
 
 | # | 決定 | 類別 |
 |---|---|---|
-| D-01 | AI 看不到的欄位（標了「不提供給 AI」與依賴它的計算欄位，`McpDesignAiMask`）AI 不能刪；模組裡有任何這類欄位，整個模組 AI 也不能刪。回 `invalid_arguments`（鍵 `fieldId`／`moduleKey`），新訊息鍵 `McpDeleteAiHidden`（四語），請使用者在設計器處理 | 使用者行為（待主控確認） |
+| D-01 | AI 看不到的欄位（標了「不提供給 AI」與依賴它的計算欄位，`McpDesignAiMask`）AI 不能刪；模組裡有任何這類欄位，整個模組 AI 也不能刪。回 `invalid`（共用的錯誤對照，和其他設計工具的 `ServiceResult.Invalid` 相同；`fields` 的鍵是 `fieldId`／`moduleKey`；審查 r1 M3 統一），新訊息鍵 `McpDeleteAiHidden`（四語），請使用者在設計器處理 | 使用者行為（待主控確認） |
 | D-02 | 預演也比對 `moduleVersion`（兩個工具都必填）：不符回 `stale`、不產生確認碼，和逐項修改工具一致 | 技術 |
 | D-03 | 擋下時回 `conflict`（機器碼 `deleteBlocked`，訊息沿用設計器的 `DeleteMessages.Blocked`，目前只有繁中，既有限制），`fields.blockers` 是 blockers 陣列的 JSON 字串（`kind`、`moduleKey`、`id`、`name`、`count` 等，同 `CheckDeleteRequest`） | 技術 |
-| D-04 | 目標版本＝SHA-256（目標、模組 `Version`、三種清除筆數、排序後 blockers 的種類／模組／id／筆數）前 32 字；不含名稱，避免請求語系不同造成誤判不符 | 技術 |
+| D-04 | 目標版本＝SHA-256（目標、模組 id 與 `Version`、三種清除筆數、排序後 blockers 的種類／模組／id／筆數）前 32 字；不含名稱，避免請求語系不同造成誤判不符。模組 id 不重用：預演後模組被刪、再建同代碼同版本的模組，舊確認碼回 `confirmation_invalid`（審查 r1 M1） | 技術 |
 | D-05 | 預演、確認時重算目標版本、外殼執行前重檢共用同一個唯讀請求 `McpDesignDeletePreviewRequest`；執行送 `DeleteFieldRequest(FieldId, Purged)`／`DeleteModuleRequest(Key, Purged)`，`Purged` 用交易內重算的筆數——`McpWriteAuditBehavior` 已在同一交易比對含筆數的目標版本，等同預演時的筆數 | 技術 |
 | D-06 | 預演摘要：`{tool, target{kind, moduleKey, moduleName, fieldId?, fieldLabel?}, purge{records, indexRows, historyRows}}`，名稱與標籤依請求語系、在對話框可截短（Descriptive）；`Notice` 新訊息鍵 `McpDeleteIrreversible`（四語）。摘要固定很短，實務上不會超過對話框 3,000 字；超過時照原行為回 `invalid`（px1b 未上線） | 技術 |
 | D-07 | 刪除工具計入設計寫入每分鐘上限（含預演呼叫，和其他 `design.write` 寫入類工具同一套計數）；不納入迴圈偵測（刪掉的物件不會再被改） | 技術 |
@@ -505,6 +505,7 @@ AI client ──/mcp──▶ 工具執行器（範圍 → 設計器工具開關
 | D-09 | T-09 做成通用機制：`PolicyDefinition.NormalizeStored` 對有地板的多選代碼政策，存值只缺地板時補上再驗；資料庫存值與部署設定值（`PolicyEnvironmentDefaults`）都適用。政策 API 寫入仍用嚴格的 `Normalize`（缺地板回 400） | 技術 |
 | D-10 | 建權杖「修改模組設計」文案保留 mcp3b 加的「區塊」（§10 原文漏列，AI 確實能新增與修改區塊），§10 同步補上 | 使用者行為（文案，待主控確認） |
 | D-11 | 刪除工具成功時 `data` 照 handler 原樣回（刪除請求沒有回傳資料） | 技術 |
+| D-12 | （審查 r1 M2）擋下時 `blockers` 依呼叫者可見性遮罩：別人的個人檢視、沒分享給他的報表、不是他的也沒指派給他的儀表板（含個人版），可見性沿用檢視清單、`ReportAccess.CanView`、`DashboardAccess.FindAsync`；看不到的依種類合併成一條（`id`、`moduleKey` 為 null，`name` 是「你看不到的引用來源 N 個……」，`count` 是筆數，新訊息鍵 `McpDeleteHiddenSources` 四語）。引用檢查照樣看全庫、照樣擋刪。設計器畫面的刪除檢查（`GET …/delete-check`）沒有這層遮罩，另開票處理 | 技術（安全） |
 
 ## 15. 切段
 
@@ -553,6 +554,7 @@ mcp3c、mcp3d 上線時，要把建權杖對話框「修改模組設計」勾選
 | 逐項工具的多語標籤單一語系最多 500 字（參數檢查；實際長度規則仍由設計器 handler 判斷） | 技術限制 |
 | 「影響既有資料」從嚴的補充（§14.3 I-01、I-02、I-10，以及選項改名重寫標題） | 資料完整性 |
 | AI 看不到的欄位不給 AI 刪、含這類欄位的模組不給 AI 刪（§14.5 D-01） | 安全 |
+| AI 刪除被擋時，呼叫者看不到的引用來源不回名稱與 id（§14.5 D-12） | 安全 |
 | 多選代碼政策的存值只缺地板項目時讀取補上地板（T-09，§14.5 D-09） | 資料完整性（舊值相容） |
 | 迴圈偵測的目標對照（哪些工具、哪種物件） | 平台機制 |
 
