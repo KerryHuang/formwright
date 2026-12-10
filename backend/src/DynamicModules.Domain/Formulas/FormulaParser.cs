@@ -37,6 +37,35 @@ public static class FormulaParser
         }
     }
 
+    /// <summary>
+    /// 公式以文字常值寫到的班別代號（日曆函數的班別參數）。這些函數的其他參數都不收文字，所以最後一個參數是文字常值就是班別代號；
+    /// 存檔時由呼叫端確認代號存在，避免打錯字只得到空值。
+    /// </summary>
+    public static IReadOnlySet<string> ScheduleCodes(FormulaNode? node)
+    {
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        Walk(node);
+        return codes;
+
+        void Walk(FormulaNode? n)
+        {
+            switch (n)
+            {
+                case CallNode c:
+                    if (c.Args.Count > 0 && c.Args[^1] is TextNode code) codes.Add(code.Value);
+                    foreach (var a in c.Args) Walk(a);
+                    break;
+                case NegateNode x: Walk(x.Operand); break;
+                case BinaryNode x: Walk(x.Left); Walk(x.Right); break;
+                case CompareNode x: Walk(x.Left); Walk(x.Right); break;
+                case RoundNode x: Walk(x.Value); Walk(x.Digits); break;
+                case IfNode x: Walk(x.Condition); Walk(x.Then); Walk(x.Else); break;
+                case DateDiffNode x: Walk(x.Left); Walk(x.Right); break;
+                case DateAddNode x: Walk(x.Date); Walk(x.Days); break;
+            }
+        }
+    }
+
     /// <summary>運算式是否呼叫讀日曆的函數（呼叫端據此決定要不要載入日曆快照）；只看識別字，不解析。</summary>
     public static bool UsesCalendar(string? expression)
     {

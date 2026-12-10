@@ -158,6 +158,16 @@ public class CalendarFormulaTests
     }
 
     [Fact]
+    public void Schedule_codes_are_collected_from_calendar_calls_only()
+    {
+        var m = M();
+        var parsed = FormulaParser.Parse("IF(DAYKIND(TODAY(), \"night\") = \"holiday\", SHIFTHOURS(\"day\"), WORKDAYS(TODAY(), TODAY()))", m);
+        Assert.Null(parsed.Error);
+        Assert.Equal(new[] { "day", "night" }, FormulaParser.ScheduleCodes(parsed.Node).Order());
+        Assert.Empty(FormulaParser.ScheduleCodes(FormulaParser.Parse("SHIFTHOURS() + 1", m).Node));
+    }
+
+    [Fact]
     public void Unknown_schedule_code_is_empty() =>
         Assert.Null(Run("SHIFTHOURS(\"nope\")").Value);
 

@@ -115,6 +115,29 @@ public class WorkCalendarApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Formula_with_unknown_schedule_code_is_rejected_on_add_and_update()
+    {
+        var key = await CreateModule(_admin);
+        var module = await JsonOf(await _admin.GetAsync($"{Base}/modules/{key}"));
+        var blockId = module.GetProperty("blocks")[0].GetProperty("id").GetInt64();
+        object Body(string formula) => new
+        {
+            blockId, type = "formula", label = new Dictionary<string, string> { ["zh-TW"] = "時數" }, config = new { formula, resultType = "number" }
+        };
+
+        var added = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/fields", Body("SHIFTHOURS(\"nigth\")"));
+        added.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await FirstError(added, "Config.Formula")).Should().Be("公式不正確：找不到班別代號「nigth」");
+
+        var ok = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/fields", Body("SHIFTHOURS(\"day\")"));
+        ok.IsSuccessStatusCode.Should().BeTrue();
+        var id = (await JsonOf(ok)).GetProperty("id").GetInt64();
+        var updated = await _admin.PutAsJsonAsync($"{Base}/fields/{id}", Body("SHIFTHOURS() + WORKDAYS(TODAY(), TODAY(), \"nope\")"));
+        updated.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await FirstError(updated, "Config.Formula")).Should().Be("公式不正確：找不到班別代號「nope」");
+    }
+
+    [Fact]
     public async Task Record_formula_reads_calendar_and_rejects_too_long_range()
     {
         (await _admin.PutAsJsonAsync($"{Calendar}/days/2025-12-25", new { kind = "holiday", name = Zh("公司休假") })).StatusCode.Should().Be(HttpStatusCode.OK);

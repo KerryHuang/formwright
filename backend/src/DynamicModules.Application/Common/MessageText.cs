@@ -339,6 +339,7 @@ public static class MessageText
         PeriodLockReasonRequired = nameof(PeriodLockReasonRequired),
         // 核心工作日曆（HRM 設計 §6、§16）
         FormulaRangeTooLong = nameof(FormulaRangeTooLong),
+        FormulaScheduleUnknown = nameof(FormulaScheduleUnknown),
         WorkScheduleNotFound = nameof(WorkScheduleNotFound),
         WorkScheduleCodeInvalid = nameof(WorkScheduleCodeInvalid),
         WorkScheduleCodeExists = nameof(WorkScheduleCodeExists),
@@ -3102,6 +3103,9 @@ public static class MessageText
         [FormulaRangeTooLong] = ("區間過長（最長 {0} 天）", "The range is too long (at most {0} days)",
             "ช่วงเวลายาวเกินไป (สูงสุด {0} วัน)",
             "Khoảng thời gian quá dài (tối đa {0} ngày)"),
+        [FormulaScheduleUnknown] = ("公式不正確：找不到班別代號「{0}」", "Invalid formula: shift code \"{0}\" not found",
+            "สูตรไม่ถูกต้อง: ไม่พบรหัสกะ \"{0}\"",
+            "Công thức không hợp lệ: không tìm thấy mã ca \"{0}\""),
         [WorkScheduleNotFound] = ("找不到班別", "Shift not found",
             "ไม่พบกะการทำงาน",
             "Không tìm thấy ca làm việc"),

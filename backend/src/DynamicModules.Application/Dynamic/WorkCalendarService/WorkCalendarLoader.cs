@@ -1,4 +1,5 @@
 using System.Globalization;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Calendars;
@@ -48,4 +49,22 @@ public sealed class FormulaEnvSource(WorkCalendarLoader loader, IBusinessTime ti
     private static bool UsesCalendar(Module module) =>
         module.Blocks.SelectMany(b => b.Fields)
             .Any(f => f.Type == FieldType.Formula && f.Status == FieldStatus.Active && FormulaParser.UsesCalendar(f.Config.Formula));
+}
+
+/// <summary>
+/// 存公式欄位時檢查公式以代號寫到的班別都存在（HRM 設計 §6.5）：打錯字的代號求值只會得到空值，存檔時就擋下（fail closed）。
+/// 停用的班別仍算存在（停用不影響既有公式）；指向班別的參照欄位在求值時才知道是哪個班別，不在這裡檢查。
+/// </summary>
+public sealed class FormulaScheduleCheck(IWorkCalendarRepository repo)
+{
+    public async Task<ServiceResult?> CheckAsync(string? formula, Module module, CancellationToken ct)
+    {
+        if (!FormulaParser.UsesCalendar(formula)) return null;
+        var codes = FormulaParser.ScheduleCodes(FormulaParser.Parse(formula, module).Node);
+        if (codes.Count == 0) return null;
+        var existing = (await repo.ListSchedulesAsync(ct)).Select(s => s.Code).ToHashSet(StringComparer.Ordinal);
+        return codes.Order(StringComparer.Ordinal).FirstOrDefault(c => !existing.Contains(c)) is { } missing
+            ? ServiceResult.Invalid("Config.Formula", MessageRef.Of(MessageText.FormulaScheduleUnknown, missing))
+            : null;
+    }
 }

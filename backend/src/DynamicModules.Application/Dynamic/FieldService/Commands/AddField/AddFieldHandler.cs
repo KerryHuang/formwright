@@ -18,7 +18,7 @@ public class AddFieldHandler(
     ReferenceProviderRegistry providers, RollupRecalc rollups, Rollups.FrozenRecordsLoader loader,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ApprovalService.PendingApprovalGuard pending, Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, Common.Security.FieldLocks locks,
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, Common.RequestLocale requestLocale, PermissionAdminGate gate, ILedgerRepository ledgers,
-    PeriodLockService.PeriodLockDesignGuard periodLocks)
+    PeriodLockService.PeriodLockDesignGuard periodLocks, WorkCalendarService.FormulaScheduleCheck scheduleCheck)
     : IRequestHandler<AddFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(AddFieldRequest request, CancellationToken ct)
@@ -99,6 +99,7 @@ public class AddFieldHandler(
         {
             var bad = FieldRules.CheckFormula(module, 0, config);
             if (bad is not null) return bad;
+            if (await scheduleCheck.CheckAsync(config.Formula, module, ct) is { } unknownSchedule) return unknownSchedule;
         }
 
         if (request.Type == FieldType.Attachment && ModuleRelations.IsDetail(module))
