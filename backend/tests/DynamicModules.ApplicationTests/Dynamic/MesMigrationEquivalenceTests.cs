@@ -87,7 +87,8 @@ public class MesMigrationEquivalenceTests
     // 選單分組併入通用名稱（導覽首頁設計 §3）、pb4 搬到設備保養：只比對期望的新繁中分組
     private static readonly Dictionary<string, string> RenamedSections = new() { ["quality"] = "品管", ["repair"] = "設備保養", ["care"] = "設備保養" };
     // 掛工令（s2d-0 加的基本欄位）pb4 改成品質管理 fromProduction 的整合欄位，不再是模組欄位；pb4 D-10 加品項、往來對象
-    private static readonly HashSet<string> AddedFields = ["quality.item", "quality.partner"];
+    // hr1a：維修申請加報修部門（HRM 設計 §18.2，fromUser snapshot）
+    private static readonly HashSet<string> AddedFields = ["quality.item", "quality.partner", "repair.requesterDept"];
     private static readonly Dictionary<string, string[]> AddedPermissionGroups =
         new() { ["quality"] = ["viewer"] };                                                      // pb4 D-08：品質管理查詢（原生管、業務、業務主管）唯讀
     // pb4 D-08：群組換成品質管理的群組（舊代號 → 新代號，權限內容不變）；業務、業務主管不保留（改當 viewer）

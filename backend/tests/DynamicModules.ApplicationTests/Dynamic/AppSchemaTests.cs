@@ -122,6 +122,7 @@ public class AppSchemaTests
             .Select(f => f!["config"]).OfType<JsonObject>();
         foreach (var config in configs)
         {
+            config.Remove("fromUser");   // 格式 28（hr1a 帶入使用者的部門）
             // 格式 24：只寫 activeField 的查表（#277），舊格式沒有這個寫法
             if (config["lookup"] is JsonObject { Count: 1 } lookup && lookup.ContainsKey("activeField")) config.Remove("lookup");
             if (config.ContainsKey("refGuard") && (config["refGuard"] is not JsonObject guard || guard.ContainsKey("eq"))) config.Remove("refGuard");
