@@ -188,7 +188,10 @@ public class ReferenceValidator(
         if (target.Kind == ReferenceTarget.EntityKind)
         {
             var provider = providers.Get(target.Key);
-            return provider is null ? new HashSet<string>() : (await provider.TitlesAsync([key], ct)).Keys.ToHashSet();
+            if (provider is null) return new HashSet<string>();
+            // 停用的不能新選（HRM 設計 §7.1）；值沒變的不會走到這裡（上面已略過）
+            var inactive = await provider.InactiveAsync([key], ct);
+            return (await provider.TitlesAsync([key], ct)).Keys.Where(k => !inactive.Contains(k)).ToHashSet();
         }
 
         var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);

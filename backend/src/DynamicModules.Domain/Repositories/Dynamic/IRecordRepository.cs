@@ -46,6 +46,8 @@ public interface IRecordRepository
     Task<IReadOnlyList<Record>> ListByRefAsync(long fieldId, string refKey, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值在 refKeys 之中、未刪除的記錄（追蹤中、不套資料範圍、依 Id 遞增），一次查多個鍵（轉換帳本的明細追溯）。</summary>
     Task<IReadOnlyList<Record>> ListByRefKeysAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct);
+    /// <summary>任一個 fieldIds 參照欄位的值等於 refKey 的未刪除記錄數，依模組分組（鍵是 ModuleId，沒有的不列；一筆經兩個欄位引用只算一次）；不套資料範圍。核心部門、班別的刪除守衛用。</summary>
+    Task<IReadOnlyDictionary<long, int>> CountByRefPerModuleAsync(IReadOnlyCollection<long> fieldIds, string refKey, CancellationToken ct);
     /// <summary>模組裡參照欄位有值（有索引列）的未刪除記錄數。</summary>
     Task<int> CountByRefFieldAsync(long moduleId, long fieldId, CancellationToken ct);
     /// <summary>明細欄位 detailFieldId 指向 parentKey 的明細列 Id（含已刪除：軟刪除不清索引），供讀歷程。</summary>

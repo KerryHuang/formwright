@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
-/// <summary>產品 DI（AddApplication、AddPersistenceRepositories）本身不註冊任何參照提供者；不加測試實體時，既有實體清單是空的。</summary>
+/// <summary>產品 DI（AddApplication、AddPersistenceRepositories）只註冊核心的部門、班別（HRM 設計 §7.1）；不加測試實體時，既有實體清單只有這兩個。</summary>
 public class EntityServiceNoProviderTests : IAsyncLifetime
 {
     private TestDb _db = null!;
@@ -50,14 +50,14 @@ public class EntityServiceNoProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListEntities_WithNoProviderRegistered_IsEmpty()
+    public async Task ListEntities_WithNoExternalProvider_HasOnlyCoreTargets()
     {
-        _sp.GetRequiredService<ReferenceProviderRegistry>().All.Should().BeEmpty();
+        _sp.GetRequiredService<ReferenceProviderRegistry>().All.Select(p => p.EntityKey).Should().BeEquivalentTo("department", "workSchedule");
 
         var r = await _sp.GetRequiredService<IMediator>().Send(new ListEntitiesRequest());
 
         r.IsSuccess.Should().BeTrue();
-        ((System.Collections.IEnumerable)r.Data!).Cast<object>().Should().BeEmpty();
+        ((System.Collections.IEnumerable)r.Data!).Cast<object>().Should().HaveCount(2);
     }
 
     [Fact]

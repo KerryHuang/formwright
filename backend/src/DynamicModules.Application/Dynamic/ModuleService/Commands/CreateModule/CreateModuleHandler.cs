@@ -25,7 +25,7 @@ public class CreateModuleHandler(
         var isExtension = request.Kind == ModuleKind.Extension;
         if (isExtension)
         {
-            if (request.HostEntityKey is not { } host || providers.Get(host) is null)
+            if (request.HostEntityKey is not { } host || providers.Get(host) is not { CanHostExtension: true })
                 return ServiceResult.Invalid(new Dictionary<string, string[]> { ["HostEntityKey"] = ["擴充模組必須指定既有實體"] });
             if (await modules.HostEntityExistsAsync(host, ct)) return ServiceResult.Conflict("這個既有實體已經有擴充模組");
         }

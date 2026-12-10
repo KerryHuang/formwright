@@ -10,8 +10,12 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.References;
 
 /// <summary>State 為 ok／missing（目標不存在或已刪）／restricted（存在但看不到，不洩漏標題）。</summary>
+/// <remarks>Inactive：目標存在但已停用（核心部門、班別，HRM 設計 §7.1），畫面標「已停用」；其他情況 null、不輸出。</remarks>
 public record ReferenceInfo(string Key, string? Title, string State)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Inactive { get; init; }
+
     public const string Ok = "ok";
     public const string Missing = "missing";
     public const string Restricted = "restricted";
@@ -77,11 +81,12 @@ public class ReferenceResolver(
 
     private async Task<Dictionary<string, ReferenceInfo>> ResolveEntityAsync(string entityKey, List<string> keys, CancellationToken ct)
     {
-        var titles = providers.Get(entityKey) is { } p
-            ? await p.TitlesAsync(keys, ct)
-            : new Dictionary<string, string>();
+        var p = providers.Get(entityKey);
+        var titles = p is null ? new Dictionary<string, string>() : await p.TitlesAsync(keys, ct);
+        var inactive = p is null ? new HashSet<string>() : await p.InactiveAsync(keys, ct);
         return keys.ToDictionary(k => k, k => titles.TryGetValue(k, out var t)
-            ? new ReferenceInfo(k, t, ReferenceInfo.Ok) : new ReferenceInfo(k, null, ReferenceInfo.Missing));
+            ? new ReferenceInfo(k, t, ReferenceInfo.Ok) { Inactive = inactive.Contains(k) ? true : null }
+            : new ReferenceInfo(k, null, ReferenceInfo.Missing));
     }
 
     /// <summary>

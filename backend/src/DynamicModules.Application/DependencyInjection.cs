@@ -55,6 +55,9 @@ public static class DependencyInjection
         services.AddSingleton<Dynamic.PolicyService.PolicyOptionSource>();
         services.AddSingleton<Common.RequiredTextGuard>();
         services.AddScoped<Common.RequestLocale>();
+        // 核心的參照目標（HRM 設計 §7.1）：部門、班別；外部系統的既有實體由宿主另外註冊
+        services.AddScoped<Dynamic.References.IReferenceProvider, Dynamic.References.DepartmentReferenceProvider>();
+        services.AddScoped<Dynamic.References.IReferenceProvider, Dynamic.References.WorkScheduleReferenceProvider>();
         services.AddSingleton<Dynamic.PolicyService.CachedSystemPolicy>();
         services.AddSingleton<Common.Localization.IMessageCatalog, Common.Localization.MessageCatalog>();
         // 語系包分析與重驗的輸入：交易內讀最新清單、覆寫層與三個語系政策（i4d1 計畫判斷 25）
@@ -175,6 +178,7 @@ public static class DependencyInjection
         services.AddSingleton<Dynamic.EventService.IEffectHandlerRegistry, Dynamic.EventService.EffectHandlerRegistry>();
         services.AddScoped<Dynamic.PrintService.PrintTemplateValidator>();
         services.AddScoped<Dynamic.References.ReferenceDeletePlanner>();
+        services.AddScoped<Dynamic.References.EntityReferenceGuard>();
         services.AddScoped<Dynamic.RecordService.DetailWriter>();
         services.AddScoped<Dynamic.RecordService.DetailReader>();
         services.AddScoped<Dynamic.RecordService.RecordHistoryWriter>();

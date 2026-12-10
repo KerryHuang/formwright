@@ -111,6 +111,16 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
             .OrderBy(x => x.Field.Id).ToList();
     }
 
+    public async Task<IReadOnlyList<(Module Source, Field Field)>> ListEntityReferenceFieldsAsync(string entityKey, CancellationToken ct)
+    {
+        var modules = await AllAsync(ct);
+        return modules
+            .SelectMany(m => m.Blocks.SelectMany(b => b.Fields).Select(f => (Source: m, Field: f)))
+            .Where(x => x.Field.Type == FieldType.Reference
+                        && x.Field.Config.RefTarget is { Kind: ReferenceTarget.EntityKind } t && t.Key == entityKey)
+            .OrderBy(x => x.Field.Id).ToList();
+    }
+
     public async Task<bool> IsReferencedAsync(string targetModuleKey, CancellationToken ct)
     {
         var fields = await db.Set<Field>().AsNoTracking().Where(f => f.Type == FieldType.Reference).ToListAsync(ct);

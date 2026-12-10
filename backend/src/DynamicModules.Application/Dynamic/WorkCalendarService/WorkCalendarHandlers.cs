@@ -4,6 +4,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.PolicyService;
+using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Calendars;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Formulas;
@@ -165,7 +166,7 @@ public class UpdateWorkScheduleHandler(
     }
 }
 
-public class DeleteWorkScheduleHandler(IWorkCalendarRepository repo, IEventRepository events, IUnitOfWork uow)
+public class DeleteWorkScheduleHandler(IWorkCalendarRepository repo, IEventRepository events, IUnitOfWork uow, EntityReferenceGuard references)
     : IRequestHandler<DeleteWorkScheduleRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(DeleteWorkScheduleRequest request, CancellationToken ct)
@@ -174,7 +175,7 @@ public class DeleteWorkScheduleHandler(IWorkCalendarRepository repo, IEventRepos
         if (s is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.WorkScheduleNotFound));
         if (s.IsDefault) return ServiceResult.Conflict(MessageRef.Of(MessageText.WorkScheduleDefaultLocked));
         // 公式以代號引用班別：刪了公式會變空白，擋下。停用的公式欄位與事件都算（隨時可能重新啟用）；以解析出的班別參數判斷，
-        // 切不出 token 的運算式保守當成有引用。參照欄位的刪除守衛在 hr1a（§7.1）
+        // 切不出 token 的運算式保守當成有引用。參照欄位的引用另由 EntityReferenceGuard 擋（hr1a §7.1）
         var formulas = (await repo.ListFormulaExpressionsAsync(ct))
             .Concat((await events.ListAsync(ct)).SelectMany(EventService.EffectReferences.FormulasOf));
         var quoted = $"\"{s.Code}\"";
@@ -182,6 +183,8 @@ public class DeleteWorkScheduleHandler(IWorkCalendarRepository repo, IEventRepos
             ? codes.Contains(s.Code)
             : e.Contains(quoted, StringComparison.Ordinal));
         if (used > 0) return ServiceResult.Conflict(MessageRef.Of(MessageText.WorkScheduleInUse, s.Code, used));
+        if (await references.BlockIfReferencedAsync(WorkScheduleReferenceProvider.Key, s.Id, MessageText.WorkScheduleReferenced,
+                EntityReferenceGuard.WorkScheduleCode, ct) is { } blocked) return blocked;
         repo.RemoveSchedule(s);
         await uow.CommitAsync(ct);
         return ServiceResult.Success();
