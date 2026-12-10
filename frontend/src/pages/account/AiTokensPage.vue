@@ -40,6 +40,8 @@ const calls = useMcpCalls(expanded);
 const toRevoke = ref<McpToken | null>(null);
 const revokeError = ref(false);
 
+// 連接器沒有使用者拿得到的權杖，確認框另用連接器字樣
+const revokeTexts = computed(() => (toRevoke.value && isConnector(toRevoke.value) ? 'aiTokens.connectors' : 'aiTokens'));
 const confirmRevoke = () => {
   const target = toRevoke.value;
   if (!target) return;
@@ -140,7 +142,7 @@ const callText = (c: { action: string; tool?: string | null }) => c.tool || labe
 
     <CreateAiTokenDialog v-if="info.data.value" v-model="createOpen" :info="info.data.value" />
     <McpConfirmDialog
-      :model-value="toRevoke !== null" :title="t('aiTokens.revokeTitle', { name: toRevoke?.name ?? '' })" :body="t('aiTokens.revokeBody')"
+      :model-value="toRevoke !== null" :title="t(`${revokeTexts}.revokeTitle`, { name: toRevoke?.name ?? '' })" :body="t(`${revokeTexts}.revokeBody`)"
       :confirm-label="t('aiTokens.revoke')" :loading="revoke.isPending.value" testid="ai-revoke-confirm"
       @update:model-value="(v) => { if (!v) toRevoke = null; }" @confirm="confirmRevoke"
     />

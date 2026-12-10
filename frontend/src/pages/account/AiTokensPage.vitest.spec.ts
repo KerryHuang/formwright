@@ -207,12 +207,26 @@ describe('AiTokensPage', () => {
     expect(q('ai-calls-1')!.textContent).toContain('list_records');
   });
 
+  it('asks about the connector, not a token, when revoking a connector', async () => {
+    api.revokeMyMcpToken.mockResolvedValue(undefined);
+    api.getMyMcpTokens.mockResolvedValue([TOKEN({ id: 2, name: 'Claude', last4: '', kind: 'oauth', redirectHost: 'claude.ai' })]);
+    await mountPage();
+    await click('ai-revoke-2');
+    const dialog = q('ai-revoke-confirm')!.textContent;
+    expect(dialog).toContain('撤銷連接器「Claude」？');
+    expect(dialog).toContain('撤銷後，這個 AI 服務會立刻連不上，下次使用要重新連線，而且無法復原。');
+    expect(dialog).not.toContain('權杖');
+    await click('ai-revoke-confirm-yes');
+    expect(api.revokeMyMcpToken).toHaveBeenCalledWith(2);
+  });
+
   it('revokes only after the confirmation', async () => {
     api.revokeMyMcpToken.mockResolvedValue(undefined);
     await mountPage();
     await click('ai-revoke-1');
     expect(api.revokeMyMcpToken).not.toHaveBeenCalled();
-    expect(q('ai-revoke-confirm')!.textContent).toContain('筆電');
+    expect(q('ai-revoke-confirm')!.textContent).toContain('撤銷權杖「筆電」？');
+    expect(q('ai-revoke-confirm')!.textContent).toContain('使用這把權杖的 AI 工具會立刻連不上');
     await click('ai-revoke-confirm-yes');
     expect(api.revokeMyMcpToken).toHaveBeenCalledWith(1);
   });
