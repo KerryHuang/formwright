@@ -418,7 +418,8 @@ public sealed class TemplateInstantiator(
         return all.Where(x => !IsComputed(x.F)).Concat(ordered);
     }
 
-    private static bool HasDefaults(TemplateField f) =>
+    /// <summary>要第二輪（第 5 步）用 withDefaults 重送設定的欄位；其餘欄位最後的設定就是第一輪的 <c>Config(withDefaults: false)</c>。</summary>
+    internal static bool HasDefaults(TemplateField f) =>
         f.Config.ValueKind == JsonValueKind.Object
         && (f.Config.TryGetProperty("defaultValue", out var d) && d.ValueKind != JsonValueKind.Null
             || TemplateGraph.ConfigString(f.Config, "parentDefaultField") is not null

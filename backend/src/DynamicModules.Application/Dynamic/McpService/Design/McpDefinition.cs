@@ -109,8 +109,19 @@ public static class McpDefinitionArgs
                 }
             }
         }
-        return a.HasErrors ? null : new TemplatePackage(TemplatePackage.CurrentFormatVersion, PackageKey,
+        if (a.HasErrors) return null;
+        var package = new TemplatePackage(TemplatePackage.CurrentFormatVersion, PackageKey,
             new I18nText([KeyValuePair.Create(I18nText.FallbackLocale, PackageNameZh)]), null, modules, null);
+
+        // 審查 r2 M1：實例化會丟掉的設定值（任何深度）一律拒收，用實際轉換結果判斷，不靠逐鍵白名單（McpDefinitionProbe）。
+        // 結構壞了（null、代號重複）探不了，交給驗證回報
+        if (TemplateValidator.Validate(package).Count == 0)
+            foreach (var (i, j, k, path) in McpDefinitionProbe.IgnoredConfigPaths(package))
+            {
+                var at = $"{Modules}[{i}].blocks[{j}].fields[{k}].config";
+                a.Fail(path.Length == 0 ? at : $"{at}.{path}");
+            }
+        return a.HasErrors ? null : package;
     }
 
     /// <summary>

@@ -310,12 +310,88 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
             })),
             _ => Definition(Equipment("ai-equip", new { code = "x", type = "text", label = "帶表頭", config = new { parentDefaultField = 5 } })),
         };
-        var at = kind == "parentDefaultNumber" ? "modules[0].blocks[0].fields[2].config.parentDefaultField" : "care.equipment";
+        // 審查 r2 M1 起，會被實例化丟掉的帶值與 refTarget 鍵在參數層就擋下，鍵是完整路徑（McpDefinitionProbe）
+        var at = kind switch
+        {
+            "parentDefaultNumber" => "modules[0].blocks[0].fields[2].config.parentDefaultField",
+            "refTargetUnknownKey" => "modules[1].blocks[0].fields[1].config.refTarget.filter",
+            _ => "modules[1].blocks[0].fields[1].config.fill.map[0].from",
+        };
 
         ShouldReject(await Preview(definition), at);
         ShouldReject(await Create(definition), at);
         ModuleExists("ai-equip").Should().BeFalse();
         ModuleExists("ai-care").Should().BeFalse();
+        McpChildAudits().Should().BeEmpty();
+    }
+
+    /// <summary>費率（被查表）與紀錄（查表帶係數）；<paramref name="logFactorConfig"/> 是紀錄係數欄位的設定，紀錄的欄位依序是 code、on、factor。</summary>
+    private static object RateAndLog(object logFactorConfig, object? rateExtraField = null) => Definition(
+        new
+        {
+            code = "rate", key = "ai-rate", name = "費率", titleField = "code",
+            blocks = new[] { new { code = "main", label = "費率", collapsed = false, fields = new object?[]
+            {
+                new { code = "code", type = "text", label = "代碼" },
+                new { code = "effective", type = "date", label = "生效日" },
+                new { code = "factor", type = "decimal", label = "係數", config = new { scale = 6 } },
+                rateExtraField,
+            }.Where(f => f is not null).ToArray() } },
+        },
+        new
+        {
+            code = "log", key = "ai-log", name = "紀錄", titleField = "code",
+            blocks = new[] { new { code = "main", label = "紀錄", collapsed = false, fields = new object[]
+            {
+                new { code = "code", type = "text", label = "代碼" },
+                new { code = "on", type = "date", label = "日期" },
+                new { code = "factor", type = "decimal", label = "係數", config = logFactorConfig },
+            } } },
+        });
+
+    /// <summary>
+    /// 審查 r2 M1：實例化轉換或重組設定時會丟掉的鍵（任何深度）一律在參數層拒收、鍵是完整路徑；預覽與建立都一樣，什麼都不建。
+    /// 涵蓋查表的 date、baseline，帶值對應，refTarget，彙總各一例。
+    /// </summary>
+    [Theory]
+    [InlineData("lookupDate", "modules[1].blocks[0].fields[2].config.lookup.date.timezone")]
+    [InlineData("lookupBaseline", "modules[1].blocks[0].fields[2].config.lookup.baseline.memo")]
+    [InlineData("fill", "modules[1].blocks[0].fields[1].config.fill.map[0].memo")]
+    [InlineData("refTarget", "modules[1].blocks[0].fields[1].config.refTarget.filter")]
+    [InlineData("rollup", "modules[0].blocks[0].fields[2].config.rollup.memo")]
+    public async Task IgnoredNestedKeys_InvalidArguments_FullPath(string kind, string path)
+    {
+        object match = new[] { new { field = "rate.code", eq = "code" } };
+        var definition = kind switch
+        {
+            "lookupDate" => RateAndLog(new
+            {
+                scale = 6, lookup = new { module = "rate", match, value = "rate.factor", date = new { field = "rate.effective", onOrBefore = "on", timezone = "UTC" } },
+            }),
+            "lookupBaseline" => RateAndLog(new
+            {
+                scale = 6, lookup = new { module = "rate", match, value = "rate.factor", baseline = new { field = "rate.factor", value = 1, on = "on", memo = "x" } },
+            }),
+            "fill" => Definition(Equipment("ai-equip"), Care("ai-care", equipmentConfig: new
+            {
+                refTarget = new { kind = "module", key = "equip" }, fill = new { mode = "default", map = new[] { new { from = "equip.location", to = "note", memo = "x" } } },
+            })),
+            "refTarget" => Definition(Equipment("ai-equip"), Care("ai-care", equipmentConfig: new
+            {
+                refTarget = new { kind = "module", key = "equip", filter = "active" }, required = true,
+            })),
+            _ => Definition(
+                Equipment("ai-equip", new { code = "cares", type = "rollup", label = "保養次數", config = new { rollup = new { sourceField = "care.equipment", function = "count", memo = "x" } } }),
+                Care("ai-care")),
+        };
+
+        foreach (var r in new[] { await Preview(definition), await Create(definition) })
+        {
+            Code(r).Should().Be(McpErrorCodes.InvalidArguments, r.GetRawText());
+            Fields(r).TryGetProperty(path, out _).Should().BeTrue(r.GetRawText());
+        }
+        ModuleExists("ai-equip").Should().BeFalse();
+        ModuleExists("ai-log").Should().BeFalse();
         McpChildAudits().Should().BeEmpty();
     }
 
@@ -372,11 +448,12 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 審查 r1 M2 的保險：驗證層沒擋到、到實例化轉換才發現的值型別錯（查表的 asSystem 寫成字串）回 invalid、鍵指到「模組.欄位.config」，
-    /// 不是 internal_error；先建好的模組一起回滾、沒有子稽核。
+    /// 轉換時才會發現的值型別錯（查表的 asSystem 寫成字串，套件驗證只看是不是 true）：審查 r2 M1 起由參數層的試算轉換擋下，
+    /// 預覽與建立都回 invalid_arguments、鍵到該欄位的 config，不是 internal_error；什麼都不建。
+    /// （r1 M2 加在建立命令的保險仍在，現在被試算擋在前面，外部輸入到不了。）
     /// </summary>
     [Fact]
-    public async Task ConversionTypeError_Invalid_WithFieldPath_RolledBack()
+    public async Task ConversionTypeError_InvalidArguments_AtFieldConfig()
     {
         var rate = new
         {
@@ -400,12 +477,11 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
             } } },
         };
         var definition = Definition(rate, log);
-        Ok(await Preview(definition)).GetProperty("valid").GetBoolean().Should().BeTrue("前提：驗證層擋不到，要到實例化轉換才失敗");
-
-        var r = await Create(definition);
-
-        Code(r).Should().Be(McpErrorCodes.Invalid, r.GetRawText());
-        Fields(r).TryGetProperty("log.factor.config", out _).Should().BeTrue(r.GetRawText());
+        foreach (var r in new[] { await Preview(definition), await Create(definition) })
+        {
+            Code(r).Should().Be(McpErrorCodes.InvalidArguments, r.GetRawText());
+            Fields(r).TryGetProperty("modules[1].blocks[0].fields[1].config", out _).Should().BeTrue(r.GetRawText());
+        }
         ModuleExists("ai-rate").Should().BeFalse();
         ModuleExists("ai-log").Should().BeFalse();
         McpChildAudits().Should().BeEmpty();
