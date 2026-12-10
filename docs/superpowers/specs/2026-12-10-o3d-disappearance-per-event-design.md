@@ -319,4 +319,10 @@ r2（o3d 最終審查修正，2026-12-10）：
 - **O3D-I12 v1 行為照最保守收緊**：產品端 v1 驗證（目前只剩測試與相容路徑使用）同樣拒收結尾帶換行的指紋，與中心既有行為一致；中心行為不變。匿名回報遇到這種指紋整件不送（原本會送出後被中心拒收）。
 - **O3D-I13 AC7 流程層測試**：`OpsCenterPushTests.OneRead_ChangesAfterRead_NextRound_NoGap_AC7` 以 repository 代理鎖住一輪只呼叫一次 `ListForPushAsync`，並在讀完後注入結案與回歸重開，驗證本輪快照照讀到的那一刻、下一輪才反映、每輪都沒有裂縫。
 
+r3（o3d 複審 r2 修正，2026-12-10）：
+
+- **O3D-I14 推送契約的數字照原文判斷**：r2 的直譯器先把數字轉成 double，原文 `0.99999999999999999` 會捨入成 1 而放行（舊 JsonSchema.Net 用 decimal 會拒收），`1000000000.00000001` 通過 schema 後語意層 `GetValue<long>()` 拋 `FormatException`。改成兩端同一條規則：**推送契約的數字只收整數字面值 `-?(0|[1-9][0-9]*)`**；小數點、指數寫法一律算非整數，整數欄位回該欄位路徑，不比範圍。整數範圍逐位比較字面值，不轉數字（任何長度都精確，400 位整數也回欄位路徑）。中心改用 `parsePushBody` 解析原文：靠 `JSON.parse` reviver 的數字原文（Workers 支援；拿不到原文也換成 NaN，fail closed），把非整數字面值換成 NaN。產品語意層讀 `openTruncated`／`resolvedPending` 改用同一種讀法（`ContractSchema.Integer`），讀不到就回路徑，不拋例外。原文案例在 `shared/ops-center/cases/push.raw.json`（原文字串，不經解析器轉值），兩端都跑。
+  - **行為收緊（照最保守）**：`1.0`、`1e2` 這類寫法以前兩端都當整數收，現在兩端都拒收；產品自己的序列化只會寫整數字面值，正常推送不受影響。數字界限只收 ±(2⁵³−1) 內的整數，才能保證兩端比較結果相同。
+- **O3D-I15 直譯器只收能和 JavaScript 對齊的 schema 形狀，載入時 fail closed**：`ContractSchema.Load` 對下列寫法直接丟錯（產品啟動即失敗、契約測試也會擋）：陣列形式的 `items`、非物件的 `properties` 值、`const`／`enum` 含數字或物件（.NET 比的是原文、JavaScript 比的是值）、`required` 不是字串陣列、未知的 `type`、長度與件數界限不是 0 到 999999999 的整數、`minimum`／`maximum` 不是 ±(2⁵³−1) 內的整數，以及 pattern 超出子集。子集是 `^` 開頭、未跳脫的 `$` 結尾，中間只有 ASCII 英數與少數標點、跳脫的語法字元、不含跳脫與否定的 ASCII 字元類、量詞 `? * + {n} {n,m}`；群組、`|`、`.`、`\d` 這類類別跳脫、中間錨點都不收。現行 v1、v2 推送契約都在子集內（有測試）。properties 也照 JavaScript 的鍵順序走（陣列索引形式的鍵由小到大排前）。中心端的 `assertSupported` 原本就會在陣列形式的 `items` 丟錯；其餘子集限制只在產品端執行，因為中心用的就是 JavaScript 原生語意。
+
 沒有遇到設計未涵蓋的使用者行為分岔。
