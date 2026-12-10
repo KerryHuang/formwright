@@ -15,7 +15,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 查表的讀取（s2g1 C-01）。本模組與表頭的值以 Field.Key 為鍵。一般情形照操作者對查表模組的讀取權、資料範圍與欄位可見度
 /// （看不到當成沒查到）；AsSystem 時只讀需要的那一個值，不看權限。
 /// </summary>
-public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
+public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ISystemIdentity system)
 {
     private readonly Dictionary<long, Module?> _modules = new();
 
@@ -114,6 +114,21 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
             .Select(r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson)))
             .Where(r => conditions.All(c => LookupMatch.KeyOf(r.Values.GetValueOrDefault(KeyOfField(c.FieldId))) == c.Value))
             .ToList();
+    }
+
+    /// <summary>
+    /// 錯誤訊息用的標題（查表候選、被引用鎖定）。守衛以系統身分判斷，但只有操作者讀得到那筆記錄（讀取權、資料範圍、標題欄位可見）
+    /// 時才帶標題，否則回 null，訊息改用 Id。事件回寫等系統身分下的寫入也照原操作者判斷：錯誤會原樣回給操作者。只影響訊息，不影響守衛。
+    /// </summary>
+    public async Task<string?> VisibleTitleAsync(long id, CancellationToken ct)
+    {
+        using var asOperator = system.Suspend();
+        return await records.GetAsync(id, ct) is { DeleteFlag: false } record
+            && await ModuleAsync(record.ModuleId, ct) is { } target
+            && await ReadPermissionsAsync(target, ct) is { } perms
+            && perms.InScope(record.OwnerUserId) && target.TitleVisibleTo(perms)
+                ? record.Title
+                : null;
     }
 
     /// <summary>明細模組的權限來自表頭模組。</summary>

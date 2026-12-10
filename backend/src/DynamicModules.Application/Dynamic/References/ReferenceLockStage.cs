@@ -42,7 +42,7 @@ public sealed class ReferenceLockStage(
             foreach (var field in declared.Where(f => Raw(before, f.Key) != Raw(after, f.Key)))
             {
                 if (await ReferencingModuleAsync(module!, field, e.RecordId, ct) is not { } referencing) continue;
-                var title = (await records.GetAsync(e.RecordId, ct))?.Title ?? e.RecordId.ToString(CultureInfo.InvariantCulture);
+                var title = await TitleAsync(e.RecordId, ct);
                 return ServiceResult.Conflict(
                     MessageRef.Of(MessageText.FieldLockedByReference, title, await ModuleLabelAsync(referencing, ct), field.LabelI18n),
                     MessageText.FieldLockedByReference);
@@ -74,8 +74,7 @@ public sealed class ReferenceLockStage(
                 : pairs.Select(x => x.Row).FirstOrDefault(id => Raw(before, LookupReader.KeyOfField(id)) != Raw(after, LookupReader.KeyOfField(id)));
             if (after is not null && changed is null or 0) continue;
             if (!await UsedAsync(host, pairs, before, ct)) continue;
-            var title = (await records.GetAsync(e.RecordId, ct))?.Title;
-            if (string.IsNullOrEmpty(title)) title = e.RecordId.ToString(CultureInfo.InvariantCulture);
+            var title = await TitleAsync(e.RecordId, ct);
             if (after is null)
                 return ServiceResult.Conflict(
                     MessageRef.Of(MessageText.LookupRowInUse, title, await ModuleLabelAsync(host, ct)), MessageText.LookupRowInUse);
@@ -152,6 +151,10 @@ public sealed class ReferenceLockStage(
         async Task<bool> AnyAsync(long fieldId, long sourceModuleId, CancellationToken token) =>
             (await records.ListByRefAsync(fieldId, refKey, token)).Any(r => sourceModuleId != module.Id || r.Id != recordId);
     }
+
+    /// <summary>操作者讀得到那筆記錄的標題才帶標題（#280），否則用 Id。</summary>
+    private async Task<string> TitleAsync(long recordId, CancellationToken ct) =>
+        await reader.VisibleTitleAsync(recordId, ct) is { Length: > 0 } title ? title : recordId.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>讀者對引用模組沒有讀取權時不透露模組名稱。</summary>
     private async Task<object> ModuleLabelAsync(Module referencing, CancellationToken ct)
