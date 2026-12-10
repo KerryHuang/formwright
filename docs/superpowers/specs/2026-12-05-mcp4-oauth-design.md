@@ -510,6 +510,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 | 同意頁錯誤畫面 | `clientMetadataInvalid` | 抓不到或看不懂 client 文件 | 無法確認這個 AI 服務的身分，請稍後再試或洽系統管理員。 |
 | 同意頁錯誤畫面 | `redirectUriInvalid` | 導回網址不可信 | 這個連線要求的導回網址不被允許，已中止。 |
 | 同意頁 | `oauthRequestExpired` | 憑證過期、無效或已用過 | 這個連線要求已過期或無效，請回到 AI 服務重新連線。 |
+| 同意頁錯誤畫面 | `oauthRequestInvalid` | `state` 超過 1000 字（§14.3 B-04） | 這個連線要求的格式不正確，已中止。請回到 AI 服務重新連線，或洽系統管理員。 |
 | 同意頁 | `oauthDisabled` | `mcp.oauthEnabled` 否 | 系統管理員沒有開放 AI 服務連接器。仍可以用 AI 存取權杖連 Claude Code、Codex。 |
 | 同意頁 | `oauthPolicyInvalid` | 三項政策讀不到或壞值 | AI 連線設定有誤，請洽系統管理員。 |
 | 同意頁 | `noIssuableScope` | 可勾範圍是空的 | 這個 AI 服務要求的權限，你目前都沒有。 |
@@ -572,14 +573,15 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 
 | 編號 | 決定 | 理由 |
 |---|---|---|
-| B-01 | 啟用、關閉雙因素後重簽的 cookie 沿用原本的 `authTime`，不算「剛登入」 | 換雙因素不是重新登入；保守做法是讓同意頁照樣要求重新驗證 |
-| B-02 | 未登入（或登入過期）時，同意請求憑證暫存在這個分頁的 sessionStorage，登入頁的 `redirect` 只帶 `/account/ai-connect`；同意頁讀完就刪。瀏覽器不能存（隱私模式）時顯示「已過期或無效」 | 憑證放進 query 會在重新整理時送到伺服器、留在網址列；AC-19 要登入後憑證仍在 |
+| B-01 | 改密碼、啟用與關閉雙因素後重簽的 cookie 沿用原本的 `authTime`，不算「剛登入」；只有完成登入（含雙因素第二步、Demo 一鍵登入）才更新 | 這些都不是重新登入；改密碼只驗舊密碼，若算剛登入，已綁雙因素的人可藉改密碼略過同意頁的驗證碼（r2 審查必修） |
+| B-02 | 所有會保存同意頁目的地的導頁（未登入、登入過期、服務暫時不可用、強制改密碼、強制綁雙因素），同意請求憑證都暫存在這個分頁的 sessionStorage，`redirect` 只帶 `/account/ai-connect`；同意頁讀完就刪。強制改密碼、綁雙因素完成後回同意頁續行（§7.1）。sessionStorage 不可用時顯示「已過期或無效」 | 憑證放進 query 會在重新整理時送到伺服器、留在網址列；AC-19 要登入後憑證仍在 |
 | B-03 | 授權端點的 query、權杖與撤銷端點的 form 有重複參數一律 400（授權端點不導回） | RFC 6749 §3.1、§3.2 要求重複參數視為錯誤；不猜要用哪一個 |
-| B-04 | `state` 超過 1000 字在 redirect 可信後導回 `invalid_request`（不帶 state） | 防止把超長字串塞進同意請求憑證與導回網址 |
+| B-04 | `state` 超過 1000 字不導回，顯示 Formwright 錯誤畫面 `oauthRequestInvalid`（沒有返回鈕） | 防止把超長字串塞進同意請求憑證與導回網址；RFC 6749 §4.1.2.1 的錯誤回應要原樣帶回 state，做不到就不送 |
 | B-05 | 授權碼重用的判斷在到期檢查之前：過期的碼被第二次使用仍撤銷第一次換發的授權 | 碼被重用就代表外洩，不管有沒有過期 |
 | B-06 | 換發時再檢查一次每人上限（`revokeExisting` 時扣掉同 client 的舊授權）；超過回 `invalid_grant`、稽核原因 `limitReached` | 同意與換發之間可能另建了權杖；上限不能只在同意頁擋 |
 | B-07 | 同意頁的錯誤畫面分兩種：授權端點帶回的錯誤與無效憑證只顯示原因、沒有返回鈕（不知道該導回哪裡）；inspect 判定被擋時有「返回 AI 服務」鈕，按下等同拒絕，稽核原因是擋下原因 | redirect 可信之前不導回（§15）；被擋時讓 AI 服務收到 `access_denied` 而不是一直等 |
 | B-08 | 同一張憑證已換過碼再按允許回 409（代碼與文案同「已過期或無效」`oauthRequestExpired`）；被擋時按允許回 403 | 與 AC-15 一致；畫面只顯示後端訊息 |
+| B-09 | 同意頁開著超過「剛登入」時限再按允許，收到需要重新驗證時重新 inspect，已勾的範圍與到期日不動，畫面補出密碼（與驗證碼）欄 | U-01 的本意：剛登入免輸、否則要輸；不讓人卡在一個按了也過不去的畫面 |
 
 **技術類（可推翻）**
 
@@ -590,9 +592,10 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 | I-03 | 撤銷端點撤銷時 `RevokedBy` 記授權擁有者、原因 `client`，稽核 `mcp.token.revoke` 的行為者也是擁有者 | 呼叫的是 AI 服務、代表的是擁有者；撤銷端點沒有其他身分可記 |
 | I-04 | `mcp.oauth.exchange` 的稽核目標是本人，授權列 Id 記在稽核的權杖欄與摘要 `tokenId` | 和 `mcp.token.create`、`mcp.token.revoke` 一樣以人為目標，稽核頁依人篩選時查得到 |
 | I-05 | CIMD 抓取：主機解析出的任一位址不是公網就整個拒絕（不挑一個公網位址連） | 防 DNS 混合回應；連線時只連已檢查過的位址（防 DNS rebinding） |
-| I-06 | 同意請求憑證上限 8192 字；CIMD 快取最多 200 筆（滿了先清過期、仍滿就全清） | 技術限制，防記憶體被灌 |
+| I-06 | 同意請求憑證上限 8192 字，加密後超過就在 redirect 已可信的階段導回 `invalid_request`（帶回 state），不發出同意頁一定拒絕的憑證；CIMD 快取最多 200 筆（滿了先清過期、仍滿就全清） | 技術限制，防記憶體被灌；欄位各自在上限內，JSON 跳脫與加密後仍可能超過 |
 | I-07 | 同意頁 `approve` 的範圍錯誤沿用個人權杖的訊息，另帶機器代碼 `tokenScopeInvalid`、`tokenScopeMissingRequired`（camelCase，同其他代碼） | AC-13 要可判讀的代碼；個人權杖原本只回訊息 |
-| I-08 | 授權碼、權杖端點共用 MCP 認證的 IP 降速（分區 `oauth|<IP>`），`invalid_scope` 不計失敗，其餘被拒的換發計失敗 | 不多一套降速；分區避免和 `/mcp` 的失敗互相影響 |
+| I-08 | 授權碼、權杖端點共用 MCP 認證的 IP 降速（分區 `oauth\|<IP>`），`invalid_scope` 不計失敗，其餘被拒的換發計失敗 | 不多一套降速；分區避免和 `/mcp` 的失敗互相影響 |
+| I-09 | 前端頁面（`index.html`）一律帶 CSP `frame-ancestors 'none'` 與 `X-Frame-Options: DENY`，整個 SPA 都加 | 同意頁防 clickjacking（同站不同 origin 的 iframe 仍帶得到 `SameSite=Lax` cookie）；前端沒有頁面需要被嵌入（列印預覽用 srcdoc），整站加最簡單、不會漏 |
 
 ## 15. 可寫死清單
 
@@ -616,6 +619,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 | `HostList` 每項格式與 253 字、最多 20 項 | 技術限制 |
 | 資料保留：授權碼與 access 結束 1 天後清、已輪替 refresh 保留到授權結束 | 技術限制 |
 | `state` 最長 1000 字；同意請求憑證最長 8192 字；CIMD 快取最多 200 筆；重複參數拒絕（§14.3） | 技術限制、安全 |
+| 前端頁面禁止被嵌入（`frame-ancestors 'none'`、`X-Frame-Options: DENY`） | 安全 |
 | CIMD 主機解析出任一非公網位址就拒絕；只連已檢查過的位址 | 安全 |
 
 數量上限、效期、開關、網域清單都是政策（§8），不寫死。
