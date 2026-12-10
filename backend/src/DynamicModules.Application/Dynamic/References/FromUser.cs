@@ -37,6 +37,19 @@ internal static class FromUserFields
             .Any(f => f.Status == FieldStatus.Active && f.Config.Lookup?.ValueFieldId is not null && f.Config.Lookup.OwnFieldIds().Any(targets.Contains));
     }
 
+    /// <summary>
+    /// fromUser 帶出部門後補跑查表的起點（HRM 設計 §7.4 第 17 條）：第一次查表前的輸入，加上 fromUser 寫入的鍵，第一次查表的結果全部丟掉。
+    /// 之後照常跑一趟查表，結果就和使用者在原始請求裡直接填了這個部門一樣；手填值與帶值鏈的結果都在快照裡。
+    /// </summary>
+    public static void ResetForRefill(
+        Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?> beforeLookup, IReadOnlySet<string> fromUserKeys)
+    {
+        var written = fromUserKeys.Where(input.ContainsKey).ToDictionary(key => key, key => input[key]);
+        input.Clear();
+        foreach (var (key, value) in beforeLookup) input[key] = value;
+        foreach (var (key, value) in written) input[key] = value;
+    }
+
     public static string? UserOf(IReadOnlyDictionary<string, JsonElement?> values, Field basis) =>
         values.TryGetValue(basis.Key, out var v) && v is { ValueKind: JsonValueKind.String } s && s.GetString() is { Length: > 0 } id ? id : null;
 

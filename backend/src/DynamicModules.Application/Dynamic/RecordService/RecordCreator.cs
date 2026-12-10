@@ -67,7 +67,10 @@ public class RecordCreator(
         validRefKeys = fromUserResult.ValidRefKeys;
         systemKeys.UnionWith(fromUserResult.SystemKeys);
         if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
-            systemKeys.UnionWith(await lookupFill.RefillAsync(module, filled, beforeLookup, null, null, null, noLookup, writable, ct));
+        {
+            FromUserFields.ResetForRefill(filled, beforeLookup, fromUserResult.SystemKeys);
+            systemKeys.UnionWith(await lookupFill.ApplyAsync(module, filled, null, null, null, noLookup, writable, ct));
+        }
         systemKeys.UnionWith(await perUnit.ApplyAsync(module, filled, null, null, null, refFilled, chainDefaults,
             RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct,
             SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys)));
