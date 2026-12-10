@@ -242,7 +242,7 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
 | `open[].moduleKey`、`ruleKind`、`ruleId`、`route` | C2 允許的四項；`route` 是樣板 | |
 | `open[].count`、`firstSeenUtc`、`lastSeenUtc`、`firstVersion`、`lastVersion`、`lastRequestId`、`regression`、`reopenCount` | | |
 | `openTruncated` | 沒放進來的未結事件數 | |
-| `resolved[]` | 上次成功推送後結案的事件：`fingerprint`、`resolvedUtc`、`reason`（上限 200，超過的下一輪再送） | `(ResolvedUtc, Id)` 大於水位 `opsCenter.pushedThroughUtc`（格式同匿名回報的 `{ISO 時間}#{Id}`，同一時間結案的多件不會漏；第一次推送沒有水位，不補送歷史結案，水位直接設到組快照的時間；o3c 實作定） |
+| `resolved[]` | 上次成功推送後結案的事件：`fingerprint`、`resolvedUtc`、`reason`（上限 200，超過的下一輪再送） | `(ResolvedUtc, Id)` 大於水位 `opsCenter.pushedThroughUtc`（格式同匿名回報的 `{ISO 時間}#{Id}`，同一時間結案的多件不會漏；第一次推送沒有水位，不補送歷史結案，水位直接設到組快照的時間減緩衝；o3c 實作定）。只取結案時間早於「組快照時間 − 60 秒」的：結案時間在交易裡就定了，較早結案的交易可能較晚提交，水位先越過它就永遠漏送，緩衝之內的留到下一輪（o3c r2 實作定，審查 S4） |
 | `snapshotHash` | `open` 與 `health` 正規化後的 SHA-256（十六進位），維運中心拿來判斷「沒變」 | |
 
 **絕對不送**：`NormalizedMessage`、樣本（原始訊息、stack、使用者、瀏覽器）、站內通知內容、稽核。測試以維運設計 B09 的同一句「客戶 王小明 token=abc123 fwp_… 無法出貨」驗證快照原文完全不含這些字（O3-AC15）。
@@ -1159,7 +1159,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 
 **技術限制**
 
-- 推送：逾時 15 秒、body 64 KB（單一來源 `shared/ops-center/limits.json`；產品按位元組截斷時留 1 KB 餘裕、結案最多先佔四分之一預算）、未結事件與結案各最多 200 件、健康檢查最多 100 項（`MaxChecks`）。
+- 推送：逾時 15 秒、結案清單緩衝 60 秒（`ResolvedSettleSeconds`，大於寫入鎖等待上限 30 秒，§5.2）、body 64 KB（單一來源 `shared/ops-center/limits.json`；產品按位元組截斷時留 1 KB 餘裕、結案最多先佔四分之一預算）、未結事件與結案各最多 200 件、健康檢查最多 100 項（`MaxChecks`）。
 - 匿名回報：body 16 KB、每份最多 20 件、時間截到整點；回報與查詢的最短間隔 60 分鐘（政策下限）；匿名回報與版本查詢同樣逾時 15 秒、回應最多讀 64 KB。
 - 「立即檢查」同一管理員 60 秒一次；「已回報廠商」看最近 10 分鐘內的推送成功。
 - 呼叫框最多 3 個、每個 200 字。
@@ -1203,6 +1203,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 10. **控制台的 CPU 10 ms**：每次請求一次 HMAC-SHA256 與 D1 查詢，理論上夠，未實測（§21）。
 11. **控制台登入只靠 Telegram**（O3-U10）：少一道 Cloudflare 邊緣驗證、Telegram 帳號被盜即可登入、發碼上限可被惡意用完讓廠商一小時登不進來；對策見 §14 控制台條列與 §13.2.3。
 12. **探測網址的內網檢查只看字面值**（§14）：網域名稱解析到內網位址的情況，Workers 的 `fetch` 不給解析結果、也沒有連線前的位址檢查掛勾，擋不到；目標只有廠商自己能在控制台新增，風險限於廠商誤填。
+13. **結案清單的緩衝 60 秒**（§5.2，o3c r2）：結案交易比緩衝還晚提交時（寫入鎖等待上限調超過 60 秒、或設成不限），那件結案可能漏送；維運中心之後以 `missingFromSnapshot`（`openTruncated` 為 0 時）結案，結案原因記錯、不回覆「已結案」。
 
 ## 21. 未驗證（開工第一步實測）
 

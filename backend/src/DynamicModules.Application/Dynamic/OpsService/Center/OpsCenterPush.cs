@@ -58,15 +58,18 @@ public sealed class OpsCenterPush(
         var unresolved = await incidents.ListUnresolvedAsync(ct);
         var states = await monitor.StatesAsync(unresolved, ct);
         var watermark = TelemetryCursor.Parse(await settings.GetValueAsync(OpsCenterKeys.PushedThrough, ct));
-        // 第一次推送沒有水位：之前結案的事件維運中心本來就不知道，不送；水位從這份快照的時間開始
+        // 結案清單只取「結案時間早於組快照時間減緩衝」的：結案時間在交易裡就定了，較早結案的交易可能較晚提交，
+        // 水位若先越過它就永遠漏送（審查 S4）；緩衝之內的留到下一輪
+        var settled = generated.AddSeconds(-ResolvedSettleSeconds);
+        // 第一次推送沒有水位：之前結案的事件維運中心本來就不知道，不送；水位從緩衝起點開始
         var resolved = watermark is { } w
-            ? await incidents.ListResolvedAfterAsync(w.Utc, w.Id, PushSnapshot.MaxResolved, ct)
+            ? await incidents.ListResolvedAfterAsync(w.Utc, w.Id, settled, PushSnapshot.MaxResolved, ct)
             : [];
         // 推送間隔隨快照送出：維運中心據此放寬這個實例的中斷門檻（§6.3，o3c r2 審查 S2）
         var interval = await policy.IntAsync(PolicyCatalog.OpsCenterPushMinutes, ct);
         var built = PushSnapshot.Build(generated, new PushSnapshot.Instance(env.Version, env.Commit, database.Provider, interval),
             OpsMonitorReader.Overall(states.Select(s => s.Status)), states.Select(s => (s.Code, s.Status)).ToList(), unresolved, resolved);
-        var through = resolved.Count > 0 ? built.Through : watermark is null ? new TelemetryCursor(generated, long.MaxValue) : null;
+        var through = resolved.Count > 0 ? built.Through : watermark is null ? new TelemetryCursor(settled, long.MaxValue) : null;
 
         if (OpsCenterSchemas.PushError(built.Json) is { } localError)
         {
@@ -99,6 +102,12 @@ public sealed class OpsCenterPush(
         (long)Lease(await sender.Send(new BeginCenterSendRequest(fence(), OpsCenterSentLog.KindPush, PushPath, built.Json, built.OpenCount), ct)).Data!;
 
     public const string PushPath = "/v1/push";
+
+    /// <summary>
+    /// 結案清單的緩衝秒數（技術限制，§17）：結案時間早於「組快照時間 − 這個秒數」的才送。比寫入鎖的出廠等待上限（30 秒）長，
+    /// 一般的結案交易在這段時間內已經提交或放棄；比它更久才提交的仍可能漏送（已知限制，設計 §20）。
+    /// </summary>
+    public const int ResolvedSettleSeconds = 60;
 
     /// <summary>回應處理（§5.5 回應表）：回 (結果代碼, 算不算成功, 時鐘差秒數)。</summary>
     private (string Code, bool Success, long? Skew) Interpret(OpsCenterReply reply)

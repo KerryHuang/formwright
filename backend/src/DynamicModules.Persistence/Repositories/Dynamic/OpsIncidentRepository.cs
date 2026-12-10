@@ -95,9 +95,9 @@ public class OpsIncidentRepository(DynamicDbContext db) : IOpsIncidentRepository
                 && (afterUtc == null || i.LastSeenUtc > afterUtc || (i.LastSeenUtc == afterUtc && i.Id > afterId)))
             .OrderBy(i => i.LastSeenUtc).ThenBy(i => i.Id).Take(take).ToListAsync(ct);
 
-    public Task<List<OpsIncident>> ListResolvedAfterAsync(DateTime afterUtc, long afterId, int take, CancellationToken ct) =>
+    public Task<List<OpsIncident>> ListResolvedAfterAsync(DateTime afterUtc, long afterId, DateTime beforeUtc, int take, CancellationToken ct) =>
         Incidents.AsNoTracking()
-            .Where(i => i.Status == IncidentStatus.Resolved && i.ResolvedUtc != null
+            .Where(i => i.Status == IncidentStatus.Resolved && i.ResolvedUtc != null && i.ResolvedUtc < beforeUtc
                 && (i.ResolvedUtc > afterUtc || (i.ResolvedUtc == afterUtc && i.Id > afterId)))
             .OrderBy(i => i.ResolvedUtc).ThenBy(i => i.Id).Take(take).ToListAsync(ct);
 

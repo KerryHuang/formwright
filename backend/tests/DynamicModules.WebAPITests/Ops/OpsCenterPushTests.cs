@@ -139,18 +139,22 @@ public class OpsCenterPushTests : IDisposable
         _app.Time.Advance(TimeSpan.FromMinutes(1));
         (await _app.AsUser().PostAsJsonAsync($"/api/v3/dynamic/system/ops/incidents/{incident.Id}/resolve", new { expectedStatus = "open" }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
-        _app.Time.Advance(TimeSpan.FromMinutes(1));
+        // 審查 S4：結案不到緩衝秒數（60 秒）的先不送，下一輪才送
+        _app.Time.Advance(TimeSpan.FromSeconds(30));
         _client.Push = _ => FakeOpsCenterClient.Reply(200, """{"code":"accepted"}""");
         await Push();
-        var third = JsonNode.Parse(_client.Pushed[2])!;
+        JsonNode.Parse(_client.Pushed[2])!["resolved"]!.AsArray().Should().BeEmpty("結案才 30 秒，交易可能還沒全部提交");
+        _app.Time.Advance(TimeSpan.FromSeconds(31));
+        await Push();
+        var third = JsonNode.Parse(_client.Pushed[3])!;
         third["open"]!.AsArray().Should().BeEmpty();
         third["resolved"]!.AsArray().Select(r => (r!["fingerprint"]!.GetValue<string>(), r["reason"]!.GetValue<string>()))
             .Should().Equal((incident.Fingerprint, "manual"));
-        (await SentLogs()).Should().HaveCount(2, "快照有變（含結案清單）就記");
+        (await SentLogs()).Should().HaveCount(3, "快照有變（open 清空、再加上結案清單）就記");
 
         _app.Time.Advance(TimeSpan.FromMinutes(1));
         await Push();
-        JsonNode.Parse(_client.Pushed[3])!["resolved"]!.AsArray().Should().BeEmpty("水位已推進");
+        JsonNode.Parse(_client.Pushed[4])!["resolved"]!.AsArray().Should().BeEmpty("水位已推進");
     }
 
     /// <summary>
