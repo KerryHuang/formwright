@@ -19,9 +19,10 @@ public class McpHighRiskPolicyTests
         // 唯讀工具不能選
         McpToolCatalog.HighRiskOptions.Should().NotContain(["whoami", "query_records", "get_record"]);
         McpToolCatalog.HighRiskOptions.Should().Contain(["create_record", "update_record", "delete_record", "approve", "reject"]);
-        // mcp3b 多 12 個設計寫入（一般寫入，管理員可勾成高風險）
-        McpToolCatalog.HighRiskOptions.Should().HaveCount(23);
-        McpToolCatalog.HighRiskOptions.Should().Contain(["update_field", "save_rules", "save_report"]);
+        // mcp3b 多 12 個設計寫入、mcp3c 多 1 個整份定義建立（一般寫入，管理員可勾成高風險）；整份定義的預覽是唯讀、不能選
+        McpToolCatalog.HighRiskOptions.Should().HaveCount(24);
+        McpToolCatalog.HighRiskOptions.Should().Contain(["update_field", "save_rules", "save_report", "create_modules_from_definition"]);
+        McpToolCatalog.HighRiskOptions.Should().NotContain("preview_module_definition");
         PolicyCatalog.McpHighRiskTools.Normalize(PolicyCatalog.McpHighRiskTools.Factory, McpToolCatalog.HighRiskOptions)
             .Should().Be("delete_record,approve,reject");
     }

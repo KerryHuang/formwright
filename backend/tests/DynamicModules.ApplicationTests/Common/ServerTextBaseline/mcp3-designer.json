@@ -58,5 +58,29 @@
     "en-US": "This token changed the same design item {0} times within {1} minutes; its writes to that item are paused. Stop and ask the user to check",
     "th": "โทเค็นนี้แก้ไขรายการออกแบบเดียวกัน {0} ครั้งภายใน {1} นาที จึงหยุดการเขียนรายการนั้นไว้ชั่วคราว โปรดหยุดและให้ผู้ใช้ตรวจสอบ",
     "vi": "Token này đã sửa cùng một mục thiết kế {0} lần trong {1} phút; việc ghi vào mục đó đã bị tạm dừng. Hãy dừng lại và nhờ người dùng kiểm tra"
+  },
+  "McpDefinitionPermissionsNotAllowed": {
+    "zh-TW": "AI 不能設定權限；請把建議的群組與動作告訴使用者，由權限設定者到模組的權限分頁設定",
+    "en-US": "AI cannot set permissions. Tell the user which groups and actions you suggest; a permission administrator sets them on the module's Permissions tab",
+    "th": "AI ตั้งค่าสิทธิ์ไม่ได้ โปรดบอกผู้ใช้ว่าแนะนำกลุ่มและการดำเนินการใด แล้วให้ผู้ตั้งค่าสิทธิ์ตั้งค่าในแท็บสิทธิ์ของโมดูล",
+    "vi": "AI không thể thiết lập quyền. Hãy cho người dùng biết nhóm và thao tác bạn đề xuất; người quản trị quyền sẽ thiết lập ở thẻ Quyền của mô-đun"
+  },
+  "McpDefinitionAiExclusionNotAllowed": {
+    "zh-TW": "AI 不能設定「不提供給 AI 工具」，請使用者在設計器的欄位設定勾選",
+    "en-US": "AI cannot set \"Hide from AI tools\". Ask the user to check it in the field settings in the designer",
+    "th": "AI ตั้งค่า \"ไม่ให้เครื่องมือ AI\" ไม่ได้ โปรดให้ผู้ใช้ทำเครื่องหมายในการตั้งค่าฟิลด์ในหน้าออกแบบ",
+    "vi": "AI không thể đặt \"Không cung cấp cho công cụ AI\". Hãy nhờ người dùng đánh dấu trong phần thiết lập trường ở trình thiết kế"
+  },
+  "McpDefinitionModuleKeyExists": {
+    "zh-TW": "模組代碼已存在：{0}",
+    "en-US": "A module with this code already exists: {0}",
+    "th": "มีโมดูลที่ใช้รหัสนี้อยู่แล้ว: {0}",
+    "vi": "Đã có mô-đun dùng mã này: {0}"
+  },
+  "McpDefinitionNextStep": {
+    "zh-TW": "已建成草稿，請使用者到「動態模組設計」檢查並按「啟用」；權限請由權限設定者到權限分頁設定",
+    "en-US": "Created as drafts. Ask the user to review them in the Dynamic Module Designer and click Activate; a permission administrator sets permissions on the Permissions tab",
+    "th": "สร้างเป็นฉบับร่างแล้ว โปรดให้ผู้ใช้ตรวจสอบใน \"ออกแบบโมดูลไดนามิก\" แล้วกด \"เปิดใช้งาน\" ส่วนสิทธิ์ให้ผู้ตั้งค่าสิทธิ์ตั้งค่าในแท็บสิทธิ์",
+    "vi": "Đã tạo ở dạng bản nháp. Hãy nhờ người dùng kiểm tra trong \"Thiết kế module động\" rồi bấm \"Kích hoạt\"; người quản trị quyền thiết lập quyền ở thẻ Quyền"
   }
 }

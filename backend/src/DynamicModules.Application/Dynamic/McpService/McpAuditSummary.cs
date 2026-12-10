@@ -16,6 +16,7 @@ namespace DynamicModules.Application.Dynamic.McpService;
 /// <c>dueDate</c>／<c>startDate</c> 只記有或清除；<c>notificationIds</c> 保留去重排序的數字（通知 id，事後查得出標了哪幾則；超過整份長度上限時也留著）；id、版本、代碼類參數（<see cref="Kept"/>）只有純量且不超過 <see cref="KeptMax"/> 字才存原值；
 /// 其餘的鍵、型別不對的值一律只記型別與長度。
 /// </para>
+/// <para><c>definition</c>（mcp3c 整份定義）不分模式，只留模組代號、欄位數與規則數（mcp3 設計 §8）。</para>
 /// <para>所有鍵名（頂層參數、<c>values</c>、明細模組與 <c>other</c>、<c>picks</c>、條件樹）都截到 <see cref="ClientMax"/> 字：鍵名是 AI 給的，可能夾帶值。</para>
 /// </summary>
 public static class McpAuditSummary
@@ -51,6 +52,8 @@ public static class McpAuditSummary
             {
                 "filter" => Filter(p.Value),
                 "keyword" => new JsonObject { ["length"] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()!.Length : 0 },
+                // 整份定義（mcp3c，mcp3 設計 §8）：唯讀的預覽也一樣，只記模組代號、各模組欄位數與規則數，不留名稱與標籤
+                "definition" => Definition(p.Value),
                 _ when !strict => JsonNode.Parse(p.Value.GetRawText()),
                 "values" => Keys(p.Value),
                 "details" => Details(p.Value),
@@ -141,6 +144,29 @@ public static class McpAuditSummary
                 .Select(n => Cut(n)!).Order(StringComparer.Ordinal).ToList();
             if (other.Count > 0) r["other"] = new JsonArray([.. other.Select(n => (JsonNode?)n)]);
             return r;
+        }
+    }
+
+    /// <summary>
+    /// 整份定義：<c>modules</c> 每項只留 <c>code</c>（短字串才留）、欄位數、規則數；形狀不對的節點只記型別與長度。
+    /// </summary>
+    private static JsonNode Definition(JsonElement v)
+    {
+        if (v.ValueKind != JsonValueKind.Object || !v.TryGetProperty("modules", out var modules) || modules.ValueKind != JsonValueKind.Array) return TypeOnly(v);
+        return new JsonObject { ["modules"] = new JsonArray([.. modules.EnumerateArray().Select(Module)]) };
+
+        static JsonNode? Module(JsonElement m)
+        {
+            if (m.ValueKind != JsonValueKind.Object) return TypeOnly(m);
+            var o = new JsonObject();
+            o["code"] = m.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String && code.GetString()!.Length <= KeptMax
+                ? code.GetString() : m.TryGetProperty("code", out var other) ? TypeOnly(other) : null;
+            o["fields"] = m.TryGetProperty("blocks", out var blocks) && blocks.ValueKind == JsonValueKind.Array
+                ? blocks.EnumerateArray().Sum(b => b.ValueKind == JsonValueKind.Object && b.TryGetProperty("fields", out var f)
+                    && f.ValueKind == JsonValueKind.Array ? f.GetArrayLength() : 0)
+                : 0;
+            o["rules"] = m.TryGetProperty("rules", out var rules) && rules.ValueKind == JsonValueKind.Array ? rules.GetArrayLength() : 0;
+            return o;
         }
     }
 

@@ -43,6 +43,8 @@ public class McpWriteTargetsTests
         (Design("save_view", """{"moduleKey":"m-x","columns":[1]}"""), new Created(41, "a"), "view", "41"),
         (Design("save_view", """{"moduleKey":"m-x","viewId":9,"columns":[1]}"""), new Created(9, "a"), "view", "9"),
         (Design("save_report", """{"definition":{}}"""), new Created(42, "a"), "report", "42"),
+        // mcp3c 整份定義：一個模組時目標是它的代碼（多個時見 DefinitionWithSeveralModules_IdEmpty）
+        (Design("create_modules_from_definition", """{"definition":{"modules":[{"code":"eq","key":"m-eq"}]}}"""), null, "module", "m-eq"),
     ];
 
     private static McpDesignChangeRequest Design(string tool, string args) => new(tool, JsonDocument.Parse(args).RootElement.Clone());
@@ -56,6 +58,13 @@ public class McpWriteTargetsTests
         var (request, data, kind, id) = Cases[index];
         McpWriteTargets.Of(request, data).Should().Be((kind, id));
     }
+
+    /// <summary>mcp3c 整份定義有多個模組、或形狀不對：目標種類是模組、id 留空（逐個模組在子稽核列）。</summary>
+    [Theory]
+    [InlineData("""{"definition":{"modules":[{"key":"m-a"},{"key":"m-b"}]}}""")]
+    [InlineData("""{"definition":"x"}""")]
+    public void DefinitionWithSeveralModules_IdEmpty(string args) =>
+        McpWriteTargets.Of(Design("create_modules_from_definition", args), null).Should().Be(("module", (string?)null));
 
     [Fact]
     public void Unknown_Null() => McpWriteTargets.Of(new object(), null).Should().Be(((string?)null, (string?)null));
@@ -74,6 +83,7 @@ public class McpWriteTargetsTests
     [InlineData("save_report", """{"reportId":3,"definition":{}}""", false)]
     [InlineData("update_field", """{"fieldId":21}""", false)]
     [InlineData("save_rules", """{"moduleKey":"m-x"}""", false)]
+    [InlineData("create_modules_from_definition", """{"definition":{"modules":[]}}""", true)]
     public void IsDesignCreation(string tool, string args, bool expected) =>
         McpWriteTargets.IsDesignCreation(Design(tool, args)).Should().Be(expected);
 

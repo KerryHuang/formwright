@@ -175,6 +175,8 @@ public static class AuditActions
         new("mcp.describeReport", Mcp, R),
         new("mcp.listGroups", Mcp, R),
         new("mcp.listApps", Mcp, R),
+        // mcp3c：整份定義的預覽（唯讀，範圍 design.write）
+        new("mcp.previewModuleDefinition", Mcp, R),
         new("mcp.createRecord", Mcp, W),
         new("mcp.updateRecord", Mcp, W),
         new("mcp.createTask", Mcp, W),
@@ -196,6 +198,8 @@ public static class AuditActions
         new("mcp.saveRules", Mcp, W),
         new("mcp.saveView", Mcp, W),
         new("mcp.saveReport", Mcp, W),
+        // mcp3c：整份定義建成草稿；每個巢狀設計器指令另有自己的子紀錄（module.create、field.add、rule.save…）
+        new("mcp.createModulesFromDefinition", Mcp, W),
         // mcp2b：出廠高風險；移出政策 mcp.highRiskTools 後由呼叫端傳一般寫入（AuditEntry.Risk）
         new("mcp.deleteRecord", Mcp, H),
         new("mcp.approve", Mcp, H),

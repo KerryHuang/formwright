@@ -7,7 +7,7 @@ namespace DynamicModules.DomainTests.Mcp;
 public class McpToolCatalogTests
 {
     [Fact]
-    public void Production_FortyOneTools_IncludingWhoami() =>
+    public void Production_FortyThreeTools_IncludingWhoami() =>
         McpToolCatalog.Production.Select(t => t.Name).Should().BeEquivalentTo(
             "whoami", "list_modules", "describe_module", "query_records", "get_record", "get_record_history",
             "list_reports", "run_report", "list_my_tasks", "get_task", "list_approval_tasks", "get_record_approval",
@@ -16,7 +16,8 @@ public class McpToolCatalogTests
             "create_record", "update_record", "create_task", "update_task", "add_task_comment", "submit_approval", "withdraw_approval",
             "delete_record", "approve", "reject",
             "update_module", "add_block", "update_block", "add_field", "update_field", "set_field_status", "reorder_fields",
-            "add_option", "update_option", "save_rules", "save_view", "save_report");
+            "add_option", "update_option", "save_rules", "save_view", "save_report",
+            "preview_module_definition", "create_modules_from_definition");
 
     [Fact]
     public void Names_UniqueSnakeCase()
@@ -41,14 +42,17 @@ public class McpToolCatalogTests
         McpToolCatalog.Find("whoami")!.Scope.Should().BeNull();
         var read = McpToolCatalog.Production.Where(t => t.Risk == McpRisk.Read).ToList();
         var write = McpToolCatalog.Production.Where(t => t.Risk != McpRisk.Read).ToList();
-        (read.Count, write.Count).Should().Be((18, 23));
-        // mcp3a：設計讀取的五個工具範圍是 design.read，其餘唯讀工具是 business.read
+        (read.Count, write.Count).Should().Be((19, 24));
+        // mcp3a：設計讀取的五個工具範圍是 design.read；mcp3c 的整份定義預覽唯讀但範圍是 design.write（§6.2）；其餘唯讀工具是 business.read
         string[] design = ["list_design_modules", "describe_module_design", "describe_report", "list_groups", "list_apps"];
         read.Where(t => design.Contains(t.Name)).Should().HaveCount(5).And.OnlyContain(t => t.Scope == McpScopes.DesignRead && McpToolCatalog.IsDesignTool(t));
-        read.Where(t => t.Name != "whoami" && !design.Contains(t.Name)).Should().OnlyContain(t => t.Scope == McpScopes.BusinessRead && !McpToolCatalog.IsDesignTool(t));
-        // mcp3b：12 個逐項設計寫入是 design.write、一般寫入、受設計器工具開關管；其餘寫入是 business.write
+        var preview = McpToolCatalog.Find("preview_module_definition")!;
+        (preview.Risk, preview.Scope, McpToolCatalog.IsDesignTool(preview)).Should().Be((McpRisk.Read, McpScopes.DesignWrite, true));
+        read.Where(t => t.Name != "whoami" && t != preview && !design.Contains(t.Name))
+            .Should().OnlyContain(t => t.Scope == McpScopes.BusinessRead && !McpToolCatalog.IsDesignTool(t));
+        // mcp3b 12 個逐項設計寫入、mcp3c 整份定義建立是 design.write、一般寫入、受設計器工具開關管；其餘寫入是 business.write
         var designWrite = write.Where(t => t.Scope == McpScopes.DesignWrite).ToList();
-        designWrite.Should().HaveCount(12).And.OnlyContain(t => t.Risk == McpRisk.Write && McpToolCatalog.IsDesignTool(t));
+        designWrite.Should().HaveCount(13).And.OnlyContain(t => t.Risk == McpRisk.Write && McpToolCatalog.IsDesignTool(t));
         write.Except(designWrite).Should().OnlyContain(t => t.Scope == McpScopes.BusinessWrite && !McpToolCatalog.IsDesignTool(t));
         // mcp2b：刪除與簽核出廠高風險，其餘一般寫入
         write.Where(t => t.Risk == McpRisk.HighRisk).Select(t => t.Name).Should().BeEquivalentTo("delete_record", "approve", "reject");

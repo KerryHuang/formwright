@@ -365,6 +365,11 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.SaveViewCommand>();
         services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.SaveReportCommand>();
         services.AddScoped<Dynamic.McpService.Design.McpAiVisibility>();
+        // 整份定義（mcp3c）：預覽是唯讀工具送查詢，建立是外殼的命令；驗證兩者共用
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Read.PreviewModuleDefinitionTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.CreateModulesFromDefinitionTool>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.CreateModulesFromDefinitionCommand>();
+        services.AddScoped<Dynamic.McpService.Design.McpDefinitionCheck>();
         services.AddSingleton<Dynamic.McpService.Tools.McpDesignRateGate>();
         // 一般寫入工具（mcp2a 判斷 1、2）
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.CreateRecordTool>();

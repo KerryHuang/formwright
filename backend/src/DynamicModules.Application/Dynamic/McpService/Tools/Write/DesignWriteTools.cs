@@ -85,3 +85,11 @@ public sealed class SaveViewTool(ISender sender)
 
 public sealed class SaveReportTool(ISender sender)
     : DesignWriteTool(sender, "save_report", McpTexts.SaveReportSchema, McpTexts.SaveReportDescription, McpDesignArgs.SaveReport);
+
+/// <summary>
+/// <c>create_modules_from_definition</c>（mcp3c，§7.2）：整份定義一次建成草稿。新增類，不偵測迴圈、成功列記 <c>created</c>（§7.6、I-12）；
+/// 被管理員設成高風險時沒有既存目標可比對。
+/// </summary>
+public sealed class CreateModulesFromDefinitionTool(ISender sender)
+    : DesignWriteTool(sender, "create_modules_from_definition", McpTexts.CreateModulesFromDefinitionSchema, McpTexts.CreateModulesFromDefinitionDescription,
+        McpDefinitionArgs.Parse);

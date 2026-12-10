@@ -220,3 +220,19 @@ public sealed class ListAppsTool(ISender sender)
         return McpToolOutcome.Ok(new { apps, packages = available }) with { ResultCount = apps.Count + available.Count };
     }
 }
+
+/// <summary>
+/// <c>preview_module_definition</c>（mcp3c，§7.2；唯讀、範圍 <c>design.write</c>）：整份定義只驗證不寫入，回 <c>valid</c>、<c>errors</c>、<c>conflicts</c>、<c>summary</c>。
+/// 參數形狀與權限、「不提供給 AI」的拒收和建立同一份解析（invalid_arguments）；沒有確認碼，也不強制先預覽再建立（U-01）。
+/// </summary>
+public sealed class PreviewModuleDefinitionTool(ISender sender)
+    : ReadTool(sender, "preview_module_definition", McpTexts.PreviewModuleDefinitionSchema, McpTexts.PreviewModuleDefinitionDescription)
+{
+    public override async Task<McpToolOutcome> RunAsync(McpToolCall call, CancellationToken ct)
+    {
+        var a = McpArgs.Of(call.Arguments);
+        if (McpDefinitionArgs.Parse(a) is not { } package) return a.Invalid();
+        var r = await Sender.Send(new PreviewModuleDefinitionRequest(package), ct);
+        return r.IsSuccess ? McpToolOutcome.Ok(r.Data) with { ResultCount = package.Modules.Count } : Fail(r);
+    }
+}

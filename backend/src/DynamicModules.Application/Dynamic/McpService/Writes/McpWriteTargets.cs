@@ -66,13 +66,15 @@ public static class McpWriteTargets
             "add_option" => (Domain.Mcp.McpLoopTargets.Option, IdOf(data)),
             "save_view" => (Domain.Mcp.McpLoopTargets.View, IdOf(data)),
             "save_report" => (Domain.Mcp.McpLoopTargets.Report, IdOf(data)),
+            // 整份定義（mcp3c）：只有一個模組時目標是它的代碼；多個時 id 留空（同多則通知），逐個模組在子稽核列
+            "create_modules_from_definition" => (Domain.Mcp.McpLoopTargets.Module, DefinitionModuleKey(args)),
             _ => ArgText(args, "moduleKey") is { } key ? (Domain.Mcp.McpLoopTargets.Module, key) : (null, null),
         };
     }
 
-    /// <summary>設計寫入的新增類：新增區塊、欄位、選項，以及沒帶 id 的檢視與報表（成功列記 <see cref="Created"/>）。</summary>
+    /// <summary>設計寫入的新增類：新增區塊、欄位、選項、整份定義建模組，以及沒帶 id 的檢視與報表（成功列記 <see cref="Created"/>）。</summary>
     public static bool IsDesignCreation(object request) => request is McpDesignChangeRequest r
-        && (r.Tool is "add_block" or "add_field" or "add_option"
+        && (r.Tool is "add_block" or "add_field" or "add_option" or "create_modules_from_definition"
             || (r.Tool is "save_view" or "save_report" && Domain.Mcp.McpToolCatalog.Find(r.Tool)?.LoopTargetArg is { } arg && ArgText(r.Arguments, arg) is null));
 
     /// <summary>迴圈目標：記錄與多數設計物件是正整數 id，模組與規則組是模組代碼；工具沒有迴圈參數或沒帶回 null（不偵測）。執行器的預檢與外殼的鎖內重查共用。</summary>
@@ -83,6 +85,12 @@ public static class McpWriteTargets
         return v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var id) && id >= 1
             ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
     }
+
+    /// <summary>整份定義只有一個模組時的模組代碼（<c>definition.modules[0].key</c>）；多個、或形狀不對回 null。</summary>
+    private static string? DefinitionModuleKey(JsonElement args) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty("definition", out var d) && d.ValueKind == JsonValueKind.Object
+        && d.TryGetProperty("modules", out var m) && m is { ValueKind: JsonValueKind.Array } && m.GetArrayLength() == 1
+            ? ArgText(m[0], "key") : null;
 
     /// <summary>參數的字串或整數值；其他形狀回 null。</summary>
     public static string? ArgText(JsonElement args, string name)

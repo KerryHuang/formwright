@@ -70,6 +70,14 @@ public static class McpMessages
     public static MessageRef DesignRateLimited(int max) => MessageRef.Of(MessageText.McpDesignRateLimited, max);
     /// <summary>設計物件的寫入迴圈被擋（§7.6）：時間窗內已成功修改 <paramref name="count"/> 次。</summary>
     public static MessageRef DesignWriteLoop(int count, int minutes) => MessageRef.Of(MessageText.McpDesignWriteLoop, count, minutes);
+    /// <summary>整份定義帶了權限（§7.3 (1)、U-06）：拒收，請 AI 改成回建議。</summary>
+    public static MessageRef DefinitionPermissionsNotAllowed => MessageRef.Of(MessageText.McpDefinitionPermissionsNotAllowed);
+    /// <summary>整份定義的欄位標了「不提供給 AI」（§7.3 (1)）：拒收，請使用者在設計器勾選。</summary>
+    public static MessageRef DefinitionAiExclusionNotAllowed => MessageRef.Of(MessageText.McpDefinitionAiExclusionNotAllowed);
+    /// <summary>整份定義的模組代碼已存在（§7.2 第 4 步、§11）。</summary>
+    public static MessageRef DefinitionModuleKeyExists(string key) => MessageRef.Of(MessageText.McpDefinitionModuleKeyExists, key);
+    /// <summary>建成草稿後的固定下一步說明（§7.2）。</summary>
+    public static MessageRef DefinitionNextStep => MessageRef.Of(MessageText.McpDefinitionNextStep);
 
     private static MessageRef ImpactReason(string kind) => kind switch
     {

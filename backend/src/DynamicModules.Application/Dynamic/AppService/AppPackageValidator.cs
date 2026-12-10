@@ -95,16 +95,7 @@ public static partial class AppPackageValidator
         if (p.Workflows.Count > l.MaxModules) errors.Add($"workflows: 最多 {l.MaxModules} 個");
         if (p.Integrations.Count > l.MaxIntegrations) errors.Add($"integrations: 最多 {l.MaxIntegrations} 個");
         if (p.ApprovalFlows.Count > l.MaxApprovalFlows) errors.Add($"approvalFlows: 最多 {l.MaxApprovalFlows} 個");
-        foreach (var mod in p.Modules.Where(x => x is not null))
-        {
-            var at = mod.Code ?? "?";
-            var fields = mod.Blocks.Where(b => b is not null).SelectMany(b => b.Fields).Where(f => f is not null).ToList();
-            if (fields.Count > l.MaxFieldsPerModule) errors.Add($"{at}: 欄位最多 {l.MaxFieldsPerModule} 個");
-            if (mod.Rules.Count > l.MaxRulesPerModule) errors.Add($"{at}: 規則最多 {l.MaxRulesPerModule} 條");
-            if (mod.Views.Count > l.MaxViewsPerModule) errors.Add($"{at}: 檢視最多 {l.MaxViewsPerModule} 個");
-            foreach (var f in fields.Where(f => f.Options.Count > l.MaxOptionsPerField))
-                errors.Add($"{at}.{f.Code}: 選項最多 {l.MaxOptionsPerField} 個");
-        }
+        errors.AddRange(PerModuleLimitErrors(p.Modules, l));
         for (var i = 0; i < p.Contributions.Count; i++)
         {
             if (p.Contributions[i] is not { } c) continue;
@@ -112,6 +103,31 @@ public static partial class AppPackageValidator
                 errors.Add($"contributions[{i}].fields[{f.Code}]: 選項最多 {l.MaxOptionsPerField} 個");
         }
         return errors;
+    }
+
+    /// <summary>
+    /// 只有模組段的設計上限（AI 整份定義，mcp3 設計 §7.2、T-05）：模組數加上每個模組的欄位、規則、檢視、選項數，和套件同一份檢查與訊息。
+    /// </summary>
+    public static IReadOnlyList<string> ModuleLimitErrors(IReadOnlyList<TemplateModule> modules, DesignLimits l)
+    {
+        var errors = new List<string>();
+        if (modules.Count > l.MaxModules) errors.Add($"modules: 最多 {l.MaxModules} 個");
+        errors.AddRange(PerModuleLimitErrors(modules, l));
+        return errors;
+    }
+
+    private static IEnumerable<string> PerModuleLimitErrors(IEnumerable<TemplateModule> modules, DesignLimits l)
+    {
+        foreach (var mod in modules.Where(x => x is not null))
+        {
+            var at = mod.Code ?? "?";
+            var fields = mod.Blocks.Where(b => b is not null).SelectMany(b => b.Fields).Where(f => f is not null).ToList();
+            if (fields.Count > l.MaxFieldsPerModule) yield return $"{at}: 欄位最多 {l.MaxFieldsPerModule} 個";
+            if (mod.Rules.Count > l.MaxRulesPerModule) yield return $"{at}: 規則最多 {l.MaxRulesPerModule} 條";
+            if (mod.Views.Count > l.MaxViewsPerModule) yield return $"{at}: 檢視最多 {l.MaxViewsPerModule} 個";
+            foreach (var f in fields.Where(f => f.Options.Count > l.MaxOptionsPerField))
+                yield return $"{at}.{f.Code}: 選項最多 {l.MaxOptionsPerField} 個";
+        }
     }
 
     // ---- 結構層 ----

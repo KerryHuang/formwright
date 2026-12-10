@@ -50,6 +50,9 @@ public sealed class McpArgs
 
     public void Fail(string name) => _errors.TryAdd(name, McpMessages.InvalidArgument(name));
 
+    /// <summary>帶專屬訊息的參數錯誤（mcp3c 整份定義拒收權限與「不提供給 AI」，訊息要告訴 AI 改成回建議）。</summary>
+    public void Fail(string name, MessageRef message) => _errors.TryAdd(name, message);
+
     /// <summary>參數原樣（有帶而且不是 JSON null）；型別由呼叫端自己判斷（mcp3b 設計工具的多語標籤、合併 patch）。</summary>
     public JsonElement? Element(string name) => TryGet(name, out var v) ? v.Clone() : null;
 

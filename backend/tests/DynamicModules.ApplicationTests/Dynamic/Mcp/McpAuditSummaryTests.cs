@@ -49,6 +49,29 @@ public class McpAuditSummaryTests
 
     private static string Strict(string json) => McpAuditSummary.Args(JsonDocument.Parse(json).RootElement, strict: true).ToJsonString();
 
+    /// <summary>mcp3c 整份定義（mcp3 設計 §8）：唯讀的預覽與寫入的建立都只留模組代號、欄位數、規則數，名稱、標籤、選項、公式都不留。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Definition_OnlyCodesAndCounts(bool strict)
+    {
+        var json = $$$"""
+            {"definition":{"modules":[
+              {"code":"eq","key":"m-eq","name":"{{{Secret}}}","blocks":[{"code":"b","label":"{{{Secret}}}","fields":[{"code":"a","label":"x"},{"code":"c","label":"y"}]},
+                {"code":"b2","fields":[{"code":"d","config":{"formula":"{{{Secret}}}"}}]}],"rules":[{"kind":"required"}]},
+              {"code":"{{{new string('c', 150)}}}","blocks":"bad"},
+              7]}}
+            """;
+        var s = strict ? Strict(json) : Of(json);
+
+        s.Should().NotContain(Secret).And.NotContain("m-eq");
+        var modules = JsonDocument.Parse(s).RootElement.GetProperty("definition").GetProperty("modules");
+        modules[0].GetRawText().Should().Be("""{"code":"eq","fields":3,"rules":1}""");
+        modules[1].GetProperty("code").GetProperty("length").GetInt32().Should().Be(150);
+        modules[1].GetProperty("fields").GetInt32().Should().Be(0);
+        modules[2].GetProperty("type").GetString().Should().Be("number");
+    }
+
     [Fact]
     public void Strict_Values_SortedKeysOnly()
     {

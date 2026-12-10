@@ -20,6 +20,10 @@ public sealed class PackageLimitReader(IPolicyReader policies)
         return errors;
     }
 
+    /// <summary>只有模組段的定義（AI 整份定義，mcp3 設計 §7.2、T-05）：沿用同一組設計上限政策，不另設。</summary>
+    public async Task<IReadOnlyList<string>> ModuleErrorsAsync(IReadOnlyList<TemplateService.Data.TemplateModule> modules, CancellationToken ct) =>
+        AppPackageValidator.ModuleLimitErrors(modules, await DesignLimitsAsync(ct));
+
     private async Task<DesignLimits> DesignLimitsAsync(CancellationToken ct) => new(
         await policies.IntAsync(PolicyCatalog.DesignMaxGroupsPerPackage, null, ct),
         await policies.IntAsync(PolicyCatalog.DesignMaxModulesPerPackage, null, ct),

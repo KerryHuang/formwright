@@ -391,4 +391,43 @@ public static class McpTexts
         "{\"type\":\"object\",\"properties\":{\"reportId\":{\"type\":\"integer\",\"minimum\":1},\"name\":" + LabelSchema + ","
         + "\"definition\":{\"type\":\"object\"}," + IdempotencyKeyProperty
         + "},\"required\":[\"definition\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    // ───────── mcp3c 整份定義（mcp3 設計 §7.2；範圍 design.write）─────────
+
+    /// <summary>整份定義的格式說明（範本格式 2 的 modules，T-04）：預覽與建立兩個工具共用。</summary>
+    private const string DefinitionFormat =
+        " definition is {modules: [...]}. Each module is {code, key, name, icon?, section?, kind: standalone, titleField, titleTemplate?, "
+        + "blocks: [{code, label, collapsed, columns?, fields: [{code, type, label, config?, options?: [{code, label, color?}]}]}], "
+        + "rules?: [{kind, targets: [field:<fieldCode> | block:<blockCode> | *], condition?, options?: [<optionCode>], message?, active}], "
+        + "views?: [{name, columns: [<fieldCode>], filter?, sort: [{field: <fieldCode>, order: asc|desc}], isDefault}]}. "
+        + "code is your own short code (lowercase letters first); key is the module code users see in URLs and must not exist yet. "
+        + "Everything refers to codes, never ids: formulas use {fieldCode}; a reference to another module of the same definition uses "
+        + "config.refTarget {kind: module, key: <module code>}; rollup sourceField is <moduleCode>.<fieldCode>; conditions use field codes and "
+        + "select options as opt_<optionCode>. The titleField must be a text or autonumber field; views can sort only by fields with config.isSortable true "
+        + "and filter only by fields with config.isFilterable true. Names and labels are a string (Traditional Chinese, zh-TW) "
+        + "or an object keyed by locale code, and must include zh-TW. Do not send permissions or excludeFromAi: suggest permissions and fields to hide from AI "
+        + "to the user instead.";
+
+    public const string PreviewModuleDefinitionDescription =
+        "Checks a whole definition of one or more new modules without saving anything; it runs the same validation as create_modules_from_definition. "
+        + "data is {valid, errors, conflicts, summary}: errors are keyed by module code or moduleCode.fieldCode, conflicts lists module codes (key) that "
+        + "already exist, summary lists each module's blocks, fields (code, label, type, required), rule and view counts. Use it to check a draft and to "
+        + "explain it to the user; it is not required before creating." + DefinitionFormat;
+
+    public const string CreateModulesFromDefinitionDescription =
+        "Creates one or more new modules from a whole definition in one step (all or nothing: on any error nothing is created). The modules are drafts: "
+        + "they are not visible to other users until a person reviews them in the designer and activates them; permissions are set there by a permission "
+        + "administrator. data is {modules: [{code, key, id, status}], warnings, nextStep}; tell the user what nextStep says. To change a draft afterwards, "
+        + "use describe_module_design and the item tools (add_field, update_field, save_rules, ...)." + DefinitionFormat;
+
+    private const string DefinitionProperty =
+        "\"definition\":{\"type\":\"object\",\"properties\":{\"modules\":{\"type\":\"array\",\"minItems\":1,\"items\":{\"type\":\"object\"}}},"
+        + "\"required\":[\"modules\"],\"additionalProperties\":false}";
+
+    public const string PreviewModuleDefinitionSchema =
+        "{\"type\":\"object\",\"properties\":{" + DefinitionProperty + "},\"required\":[\"definition\"],\"additionalProperties\":false}";
+
+    public static readonly string CreateModulesFromDefinitionSchema =
+        "{\"type\":\"object\",\"properties\":{" + DefinitionProperty + "," + IdempotencyKeyProperty
+        + "},\"required\":[\"definition\",\"idempotencyKey\"],\"additionalProperties\":false}";
 }

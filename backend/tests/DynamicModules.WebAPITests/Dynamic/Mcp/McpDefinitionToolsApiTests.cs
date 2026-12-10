@@ -1,0 +1,371 @@
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.McpService.Tools;
+using DynamicModules.Domain.Authorization;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Mcp;
+using DynamicModules.Domain.Policies;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using static DynamicModules.WebAPITests.Dynamic.Mcp.McpTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic.Mcp;
+
+/// <summary>
+/// mcp3c 整份定義經正式 <c>/mcp</c>（mcp3 設計 §7.2、§13 AC-20～AC-25）：預覽只驗證不寫入、建成草稿、拒收權限與「不提供給 AI」、
+/// 實例化失敗不留半成品、大小上限沿用設計上限政策、從零起草兩個模組（AC-25 實機部分由這裡的整合測試模擬）。
+/// 模組、欄位與選項全是虛構。
+/// </summary>
+[Trait("Category", "Postgres")]
+public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
+{
+    private static readonly string AllScopes =
+        McpScopes.Join([McpScopes.BusinessRead, McpScopes.BusinessWrite, McpScopes.DesignRead, McpScopes.DesignWrite]);
+
+    private TestApp _app = null!;
+    private HttpClient _admin = null!;
+    private McpClient _ai = null!;
+
+    public async Task InitializeAsync()
+    {
+        _app = NewApp();
+        EnableMcp(_app);
+        SetPolicy(_app, PolicyCatalog.McpDesignToolsEnabled, "true");
+        _admin = _app.AsUser();
+        _ai = await ConnectAsync(_app, IssueToken(_app, "admin", AllScopes).Raw);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _ai.DisposeAsync();
+        _app.Dispose();
+    }
+
+    private async Task<JsonElement> Call(string tool, object args, McpClient? client = null) =>
+        (await (client ?? _ai).CallToolAsync(tool, JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(args))!))
+        .StructuredContent!.Value;
+
+    private Task<JsonElement> Create(object definition, string? idempotencyKey = null, McpClient? client = null) =>
+        Call("create_modules_from_definition", new { definition, idempotencyKey = idempotencyKey ?? "k-" + Guid.NewGuid().ToString("N") }, client);
+
+    private Task<JsonElement> Preview(object definition) => Call("preview_module_definition", new { definition });
+
+    private static string? Code(JsonElement r) => r.TryGetProperty("error", out var e) ? e.GetProperty("code").GetString() : null;
+
+    private static JsonElement Fields(JsonElement r) => r.GetProperty("error").GetProperty("fields");
+
+    private static JsonElement Ok(JsonElement r)
+    {
+        Code(r).Should().BeNull(r.GetRawText());
+        return r.GetProperty("data");
+    }
+
+    private bool ModuleExists(string key) => Query(_app, db => db.Set<Module>().Any(m => m.Key == key));
+
+    private List<AuditLogEntry> Audits(string action) =>
+        Query(_app, db => db.Set<AuditLogEntry>().AsNoTracking().Where(a => a.Action == action).OrderBy(a => a.Id).ToList());
+
+    private List<AuditLogEntry> McpChildAudits() => Query(_app, db => db.Set<AuditLogEntry>().AsNoTracking()
+        .Where(a => a.Channel == AuditChannel.Mcp && !a.Action.StartsWith("mcp.")).ToList());
+
+    // ───────── 定義（虛構的設備與保養紀錄）─────────
+
+    private static object Equipment(string key, object? extraField = null) => new
+    {
+        code = "equip", key, name = "設備", icon = "precision_manufacturing", section = "設備", kind = "standalone", titleField = "name",
+        blocks = new[]
+        {
+            new
+            {
+                code = "main", label = "基本資料", collapsed = false,
+                fields = new object?[]
+                {
+                    new { code = "name", type = "text", label = "設備名稱", config = new { required = true, showInList = true } },
+                    new { code = "location", type = "text", label = "放置地點" },
+                    extraField,
+                }.Where(f => f is not null).ToArray(),
+            },
+        },
+    };
+
+    /// <summary>保養紀錄：參照設備（必填）、下拉（保養類別）、公式（下次保養日）、一條規則（維修時備註必填）、一個共用檢視。</summary>
+    private static object Care(string key, string formula = "DATEADD({careDate}, {cycleDays})", object? permissions = null) => new
+    {
+        code = "care", key, name = new Dictionary<string, string> { ["zh-TW"] = "保養紀錄", ["en-US"] = "Care records" },
+        icon = "handyman", section = "設備", kind = "standalone", titleField = "no",
+        blocks = new[]
+        {
+            new
+            {
+                code = "main", label = "保養", collapsed = false,
+                fields = new object[]
+                {
+                    new { code = "no", type = "autonumber", label = "保養單號", config = new { format = "MR-{0000}", showInList = true } },
+                    new { code = "equipment", type = "reference", label = "設備", config = new { refTarget = new { kind = "module", key = "equip" }, required = true } },
+                    new
+                    {
+                        code = "kind", type = "enum", label = "保養類別",
+                        options = new object[] { new { code = "routine", label = "定期保養", color = "#2e7d32" }, new { code = "repair", label = "維修" } },
+                    },
+                    new { code = "careDate", type = "date", label = "保養日期", config = new { required = true, defaultToday = true, isSortable = true } },
+                    new { code = "cycleDays", type = "integer", label = "保養週期（天）" },
+                    new { code = "nextDate", type = "formula", label = "下次保養日", config = new { formula, resultType = "date" } },
+                    new { code = "note", type = "textarea", label = "備註" },
+                },
+            },
+        },
+        rules = new[]
+        {
+            new { kind = "required", targets = new[] { "field:note" }, condition = new { field = "kind", op = "eq", value = "opt_repair" }, active = true },
+        },
+        views = new[]
+        {
+            new
+            {
+                name = "全部保養紀錄", columns = new[] { "no", "equipment", "careDate", "kind" },
+                sort = new[] { new { field = "careDate", order = "desc" } }, isDefault = true,
+            },
+        },
+        permissions = permissions ?? Array.Empty<object>(),
+    };
+
+    private static object Definition(params object[] modules) => new { modules };
+
+    // ───────── AC-20 預覽 ─────────
+
+    /// <summary>AC-20：第二個模組的公式引用不存在的欄位：valid false、錯誤鍵含模組與欄位代號；沒有任何新模組；稽核一列、級別唯讀，參數只記代號與數量。</summary>
+    [Fact]
+    public async Task Preview_FormulaUnknownField_ValidFalse_NothingWritten_AuditedAsRead()
+    {
+        var data = Ok(await Preview(Definition(Equipment("ai-equip"), Care("ai-care", formula: "DATEADD({careDate}, {nosuch})"))));
+
+        data.GetProperty("valid").GetBoolean().Should().BeFalse();
+        var errors = data.GetProperty("errors");
+        errors.TryGetProperty("care.nextDate", out var messages).Should().BeTrue(errors.GetRawText());
+        messages[0].GetString().Should().Contain("nosuch");
+        data.GetProperty("summary").GetArrayLength().Should().Be(2);
+        ModuleExists("ai-equip").Should().BeFalse();
+        ModuleExists("ai-care").Should().BeFalse();
+        var row = Audits("mcp.previewModuleDefinition").Should().ContainSingle().Subject;
+        (row.Result, row.RiskLevel, row.Channel).Should().Be((AuditResult.Success, AuditRiskLevel.Read, AuditChannel.Mcp));
+        row.SummaryJson.Should().Contain("\"code\":\"care\"").And.NotContain("保養").And.NotContain("ai-care");
+        McpChildAudits().Should().BeEmpty();
+    }
+
+    /// <summary>預覽合法的定義：valid、summary 帶區塊數、欄位（代號、標籤、型別、必填）、規則數、檢視數；已存在的代碼列在 conflicts、valid false。</summary>
+    [Fact]
+    public async Task Preview_ValidDefinition_SummaryAndConflicts()
+    {
+        var data = Ok(await Preview(Definition(Equipment("ai-equip"), Care("ai-care"))));
+
+        data.GetProperty("valid").GetBoolean().Should().BeTrue(data.GetRawText());
+        data.GetProperty("conflicts").GetArrayLength().Should().Be(0);
+        var care = data.GetProperty("summary")[1];
+        (care.GetProperty("code").GetString(), care.GetProperty("blocks").GetInt32(), care.GetProperty("rules").GetInt32(), care.GetProperty("views").GetInt32())
+            .Should().Be(("care", 1, 1, 1));
+        var equipment = care.GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("code").GetString() == "equipment");
+        (equipment.GetProperty("type").GetString(), equipment.GetProperty("required").GetBoolean()).Should().Be(("reference", true));
+
+        var existing = await CreateModule(_admin);
+        var conflict = Ok(await Preview(Definition(Equipment(existing))));
+        conflict.GetProperty("valid").GetBoolean().Should().BeFalse();
+        conflict.GetProperty("conflicts")[0].GetProperty("key").GetString().Should().Be(existing);
+    }
+
+    // ───────── AC-21 建草稿 ─────────
+
+    /// <summary>
+    /// AC-21：設備與保養紀錄（參照、下拉、必填、規則、共用檢視）建成草稿；list_modules 看不到；回應有下一步說明；
+    /// 外殼一列記 created、每個巢狀設計器指令一列子紀錄、同 request id；同 idempotencyKey 重送回放、不多建。
+    /// </summary>
+    [Fact]
+    public async Task Create_TwoModules_Drafts_NotListed_NextStep_ChildAudits()
+    {
+        const string idem = "k-ac21-equipment-care";
+        var result = await Create(Definition(Equipment("ai-equip"), Care("ai-care")), idem);
+        var data = Ok(result);
+
+        data.GetProperty("modules").EnumerateArray().Select(m => (m.GetProperty("key").GetString(), m.GetProperty("status").GetString()))
+            .Should().Equal(("ai-equip", "draft"), ("ai-care", "draft"));
+        data.GetProperty("nextStep").GetString().Should().Contain("草稿").And.Contain("啟用");
+        Query(_app, db => db.Set<Module>().Where(m => m.Key == "ai-equip" || m.Key == "ai-care").Select(m => m.Status).ToList())
+            .Should().HaveCount(2).And.OnlyContain(s => s == ModuleStatus.Draft);
+
+        var listed = Ok(await Call("list_modules", new { }));
+        listed.GetRawText().Should().NotContain("ai-equip").And.NotContain("ai-care");
+
+        var outer = Audits("mcp.createModulesFromDefinition").Should().ContainSingle().Subject;
+        (outer.Result, outer.ReasonCode, outer.TargetKind, outer.TargetId).Should().Be((AuditResult.Success, "created", "module", null));
+        outer.SummaryJson.Should().NotContain("保養").And.NotContain("設備名稱");
+        var children = McpChildAudits();
+        children.Where(a => a.Action == "module.create").Should().HaveCount(2);
+        children.Select(a => a.Action).Should().Contain(["field.add", "option.add", "rule.save"]);
+        children.Should().OnlyContain(a => a.RequestId == outer.RequestId);
+
+        var replay = await Create(Definition(Equipment("ai-equip"), Care("ai-care")), idem);
+        Ok(replay).GetProperty("modules")[0].GetProperty("id").GetInt64().Should().Be(data.GetProperty("modules")[0].GetProperty("id").GetInt64());
+        Query(_app, db => db.Set<Module>().Count(m => m.Key == "ai-equip")).Should().Be(1);
+    }
+
+    /// <summary>模組代碼已存在：conflict（機器碼 moduleKeyExists、帶模組代號與代碼），什麼都不建。</summary>
+    [Fact]
+    public async Task Create_ExistingKey_Conflict_NothingCreated()
+    {
+        var existing = await CreateModule(_admin);
+        var r = await Create(Definition(Equipment("ai-equip"), Care(existing)));
+
+        Code(r).Should().Be(McpErrorCodes.Conflict, r.GetRawText());
+        (Fields(r).GetProperty("code").GetString(), Fields(r).GetProperty("params.module").GetString()).Should().Be(("moduleKeyExists", "care"));
+        ModuleExists("ai-equip").Should().BeFalse();
+    }
+
+    // ───────── AC-22 拒收權限與旗標 ─────────
+
+    /// <summary>AC-22：帶 permissions 或 excludeFromAi: true 回 invalid_arguments，鍵指到該位置、訊息請 AI 改成建議；預覽與建立都一樣，什麼都不建。</summary>
+    [Fact]
+    public async Task PermissionsOrAiExclusion_InvalidArguments_NothingCreated()
+    {
+        var perms = new[] { new { group = "maint", scope = "all", privileges = new { read = true } } };
+        var withPermissions = Definition(Equipment("ai-equip"), Care("ai-care", permissions: perms));
+        var withFlag = Definition(Equipment("ai-equip", new { code = "serial", type = "text", label = "序號", excludeFromAi = true }), Care("ai-care"));
+
+        foreach (var r in new[] { await Create(withPermissions), await Preview(withPermissions) })
+        {
+            Code(r).Should().Be(McpErrorCodes.InvalidArguments, r.GetRawText());
+            Fields(r).GetProperty("modules[1].permissions").GetString().Should().StartWith("AI 不能設定權限");
+        }
+        foreach (var r in new[] { await Create(withFlag), await Preview(withFlag) })
+        {
+            Code(r).Should().Be(McpErrorCodes.InvalidArguments, r.GetRawText());
+            Fields(r).GetProperty("modules[0].blocks[0].fields[2].excludeFromAi").GetString().Should().Contain("不提供給 AI 工具");
+        }
+        ModuleExists("ai-equip").Should().BeFalse();
+        McpChildAudits().Should().BeEmpty();
+    }
+
+    /// <summary>形狀不對不靜默略過：未知屬性、欄位設定的未知鍵、直接寫欄位 id（範本格式用代號）、extensible，都是 invalid_arguments。</summary>
+    [Fact]
+    public async Task UnknownKeysOrRawIds_InvalidArguments()
+    {
+        var unknownTop = await Create(new { modules = new[] { Equipment("ai-equip") }, extra = 1 });
+        Fields(unknownTop).TryGetProperty("definition.extra", out _).Should().BeTrue(unknownTop.GetRawText());
+
+        var unknownModuleKey = await Create(Definition(new { code = "equip", key = "ai-equip", name = "設備", titleField = "name", blocks = Array.Empty<object>(), color = "red" }));
+        Code(unknownModuleKey).Should().Be(McpErrorCodes.InvalidArguments, unknownModuleKey.GetRawText());
+
+        var rawId = await Create(Definition(Equipment("ai-equip", new { code = "x", type = "text", label = "帶表頭", config = new { parentDefaultFieldId = 1 } })));
+        Fields(rawId).TryGetProperty("modules[0].blocks[0].fields[2].config.parentDefaultFieldId", out _).Should().BeTrue(rawId.GetRawText());
+
+        var unknownConfig = await Create(Definition(Equipment("ai-equip", new { code = "x", type = "text", label = "多送", config = new { noSuchKey = true } })));
+        Fields(unknownConfig).TryGetProperty("modules[0].blocks[0].fields[2].config.noSuchKey", out _).Should().BeTrue(unknownConfig.GetRawText());
+
+        var extensible = await Create(Definition(new { code = "equip", key = "ai-equip", name = "設備", titleField = "name", extensible = true,
+            blocks = new[] { new { code = "main", label = "基本", collapsed = false, fields = new[] { new { code = "name", type = "text", label = "名稱" } } } } }));
+        Fields(extensible).TryGetProperty("modules[0].extensible", out _).Should().BeTrue(extensible.GetRawText());
+
+        ModuleExists("ai-equip").Should().BeFalse();
+    }
+
+    // ───────── AC-23 不留半成品 ─────────
+
+    /// <summary>AC-23：第二個模組的公式在實例化時才失敗（驗證器只查引用，語法由設計器指令判斷）：回錯誤、第一個模組也不存在、沒有子稽核列。</summary>
+    [Fact]
+    public async Task Create_SecondModuleFailsDuringInstantiation_NothingLeft_NoChildAudits()
+    {
+        var definition = Definition(Equipment("ai-equip"), Care("ai-care", formula: "DATEADD({careDate}, {cycleDays}"));
+        Ok(await Preview(definition)).GetProperty("valid").GetBoolean().Should().BeTrue("前提：驗證器擋不到，要到實例化才失敗");
+
+        var r = await Create(definition);
+
+        Code(r).Should().Be(McpErrorCodes.Invalid, r.GetRawText());
+        Fields(r).EnumerateObject().Select(p => p.Name).Should().Contain(n => n.StartsWith("care.nextDate."));
+        ModuleExists("ai-equip").Should().BeFalse();
+        ModuleExists("ai-care").Should().BeFalse();
+        McpChildAudits().Should().BeEmpty();
+        Audits("mcp.createModulesFromDefinition").Should().ContainSingle().Which.Result.Should().NotBe(AuditResult.Success);
+    }
+
+    // ───────── AC-24 大小上限 ─────────
+
+    /// <summary>AC-24：design.maxModulesPerPackage 設 1，兩個模組的定義回 invalid（鍵 modules、訊息帶上限）；預覽 valid false。</summary>
+    [Fact]
+    public async Task ModuleLimitPolicy_TwoModules_Invalid()
+    {
+        SetPolicy(_app, PolicyCatalog.DesignMaxModulesPerPackage, "1");
+        var definition = Definition(Equipment("ai-equip"), Care("ai-care"));
+
+        var r = await Create(definition);
+        Code(r).Should().Be(McpErrorCodes.Invalid, r.GetRawText());
+        Fields(r).GetProperty("modules").GetString().Should().Contain("1");
+        var preview = Ok(await Preview(definition));
+        preview.GetProperty("valid").GetBoolean().Should().BeFalse();
+        preview.GetProperty("errors").TryGetProperty("modules", out _).Should().BeTrue();
+        ModuleExists("ai-equip").Should().BeFalse();
+
+        Ok(await Create(Definition(Equipment("ai-equip"))));
+    }
+
+    /// <summary>權限：只有設計器讀取的人（沒有新增權）預覽與建立都回 forbidden，探不到代碼存不存在。</summary>
+    [Fact]
+    public async Task DesignerReadOnly_Forbidden()
+    {
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<UserProgramPrivilege>().Add(new UserProgramPrivilege { UserId = UserId, ProgramCode = SystemProgramCodes.Designer, CanRead = true, CanEdit = true });
+            db.SaveForTests();
+        }
+        await using var client = await ConnectAsync(_app, IssueToken(_app, UserId, McpScopes.Join([McpScopes.DesignRead, McpScopes.DesignWrite])).Raw);
+
+        Code(await Call("preview_module_definition", new { definition = Definition(Equipment("ai-equip")) }, client)).Should().Be(McpErrorCodes.Forbidden);
+        Code(await Create(Definition(Equipment("ai-equip")), client: client)).Should().Be(McpErrorCodes.Forbidden);
+        ModuleExists("ai-equip").Should().BeFalse();
+    }
+
+    // ───────── AC-25 從零起草兩個模組（實機的模擬） ─────────
+
+    /// <summary>
+    /// AC-25（[manual] 的整合測試模擬）：兩把權杖（代表 Claude Code 與 Codex 兩個 client）各從零起草設備與保養紀錄；
+    /// 設計器看到的區塊、欄位、選項、規則、檢視與定義一致；人按「啟用」後 list_modules 出現。實機 client 部分未在這裡驗證。
+    /// </summary>
+    [Theory]
+    [InlineData("claude")]
+    [InlineData("codex")]
+    public async Task FromScratch_TwoModules_DesignerMatchesDefinition_ActivateShowsInMenu(string client)
+    {
+        await using var ai = await ConnectAsync(_app, IssueToken(_app, "admin", AllScopes).Raw);
+        var (equipKey, careKey) = ($"{client}-equip", $"{client}-care");
+
+        Ok(await Create(Definition(Equipment(equipKey), Care(careKey)), client: ai));
+
+        var care = await JsonOf(await _admin.GetAsync($"{Base}/modules/{careKey}"));
+        care.GetProperty("status").GetString().Should().Be("Draft");
+        var block = care.GetProperty("blocks").EnumerateArray().Should().ContainSingle().Subject;
+        block.GetProperty("label").GetProperty("zh-TW").GetString().Should().Be("保養");
+        var fields = block.GetProperty("fields").EnumerateArray().ToList();
+        fields.Select(f => (f.GetProperty("label").GetProperty("zh-TW").GetString(), f.GetProperty("type").GetString())).Should().Equal(
+            ("保養單號", "autonumber"), ("設備", "reference"), ("保養類別", "enum"), ("保養日期", "date"), ("保養週期（天）", "integer"),
+            ("下次保養日", "formula"), ("備註", "textarea"));
+        fields[2].GetProperty("options").EnumerateArray().Select(o => o.GetProperty("label").GetProperty("zh-TW").GetString())
+            .Should().Equal("定期保養", "維修");
+        fields[1].GetProperty("config").GetProperty("required").GetBoolean().Should().BeTrue();
+        care.GetProperty("titleFieldId").GetInt64().Should().Be(fields[0].GetProperty("id").GetInt64());
+        var equipModuleKey = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{equipKey}"))).GetProperty("key").GetString();
+        fields[1].GetProperty("config").GetProperty("refTarget").GetProperty("key").GetString().Should().Be(equipModuleKey);
+
+        var rules = await JsonOf(await _admin.GetAsync($"{Base}/modules/{careKey}/rules"));
+        rules.EnumerateArray().Should().ContainSingle().Which.GetProperty("kind").GetString().Should().Be("required");
+        var careId = care.GetProperty("id").GetInt64();
+        Query(_app, db => db.Set<ListView>().Where(v => v.ModuleId == careId && v.OwnerUserId == null).Select(v => v.IsDefault).ToList())
+            .Should().Equal(true);
+
+        await Activate(_admin, equipKey);
+        await Activate(_admin, careKey);
+        var listed = Ok(await Call("list_modules", new { }, ai)).GetRawText();
+        listed.Should().Contain(equipKey).And.Contain(careKey);
+    }
+}

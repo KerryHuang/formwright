@@ -17,6 +17,8 @@ public class McpAuditActionsTests
         "mcp.listNotifications",
         // mcp3a 設計讀取
         "mcp.listDesignModules", "mcp.describeModuleDesign", "mcp.describeReport", "mcp.listGroups", "mcp.listApps",
+        // mcp3c 整份定義的預覽（唯讀）
+        "mcp.previewModuleDefinition",
     ];
 
     private static readonly string[] WriteTools =
@@ -26,13 +28,15 @@ public class McpAuditActionsTests
         // mcp3b 逐項設計寫入
         "mcp.updateModule", "mcp.addBlock", "mcp.updateBlock", "mcp.addField", "mcp.updateField", "mcp.setFieldStatus", "mcp.reorderFields",
         "mcp.addOption", "mcp.updateOption", "mcp.saveRules", "mcp.saveView", "mcp.saveReport",
+        // mcp3c 整份定義建立
+        "mcp.createModulesFromDefinition",
     ];
 
     /// <summary>mcp2b：出廠高風險工具，登記級別 HighRisk（實際級別由執行器依政策 mcp.highRiskTools 覆寫）。</summary>
     private static readonly string[] HighRiskTools = ["mcp.deleteRecord", "mcp.approve", "mcp.reject"];
 
     [Fact]
-    public void McpGroup_HasFortySixCodes()
+    public void McpGroup_HasFortyEightCodes()
     {
         AuditActions.CodesOf(AuditActions.Mcp).Should().BeEquivalentTo(
             Tools.Concat(WriteTools).Concat(HighRiskTools).Concat(["mcp.access", "mcp.token.create", "mcp.token.revoke", "mcp.token.revokeAll", "mcp.unknownTool"]));

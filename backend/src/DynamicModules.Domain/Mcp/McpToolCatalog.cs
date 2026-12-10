@@ -27,7 +27,8 @@ public static class McpLoopTargets
 
 /// <summary>
 /// 正式的工具清單（設計 §7.1、§7.2）：平台功能清單，寫在程式、不是政策（§5.2、§15）。mcp1a 12 個唯讀、mcp2a 7 個一般寫入、mcp2b 3 個出廠高風險；
-/// 通知工具唯讀與一般寫入各 1 個（#82）；mcp3a 5 個設計讀取（範圍 <c>design.read</c>，mcp3 設計 §7.8）；mcp3b 12 個逐項設計寫入（範圍 <c>design.write</c>）。
+/// 通知工具唯讀與一般寫入各 1 個（#82）；mcp3a 5 個設計讀取（範圍 <c>design.read</c>，mcp3 設計 §7.8）；mcp3b 12 個逐項設計寫入（範圍 <c>design.write</c>）；
+/// mcp3c 整份定義的預覽（唯讀，範圍 <c>design.write</c>）與建立（一般寫入）。
 /// </summary>
 public static class McpToolCatalog
 {
@@ -88,6 +89,9 @@ public static class McpToolCatalog
         DesignWrite("save_rules", "mcp.saveRules", "moduleKey", McpLoopTargets.Rule),
         DesignWrite("save_view", "mcp.saveView", "viewId", McpLoopTargets.View),
         DesignWrite("save_report", "mcp.saveReport", "reportId", McpLoopTargets.Report),
+        // mcp3c：整份定義。預覽唯讀但要 design.write（它是建立前的檢查，§6.2）；建立是新增類，不偵測迴圈（§7.6）
+        Read("preview_module_definition", "mcp.previewModuleDefinition", McpScopes.DesignWrite),
+        DesignWrite("create_modules_from_definition", "mcp.createModulesFromDefinition"),
         HighRisk("delete_record", "mcp.deleteRecord"),
         HighRisk("approve", "mcp.approve"),
         HighRisk("reject", "mcp.reject"),
