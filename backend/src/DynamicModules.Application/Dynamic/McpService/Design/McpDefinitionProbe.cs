@@ -23,8 +23,11 @@ public static class McpDefinitionProbe
 {
     private const string Suffix = "__probe";
 
-    /// <summary>每個欄位（依模組、區塊、欄位的索引）會被忽略的設定路徑（相對 config）；基準轉換就失敗的欄位回 <c>""</c>（整個 config 有問題）。只在範本驗證通過後呼叫。</summary>
-    public static IEnumerable<(int Module, int Block, int Field, string Path)> IgnoredConfigPaths(TemplatePackage p)
+    /// <summary>
+    /// 每個欄位（依模組、區塊、欄位的索引）會被忽略的設定路徑（相對 config）；基準轉換就失敗的欄位回 <c>""</c>（整個 config 有問題）。
+    /// 只在範本驗證與設計上限都通過後呼叫（<c>McpDefinitionArgs.ParseAsync</c>）；每試一個改動前檢查 <paramref name="ct"/>。
+    /// </summary>
+    public static IEnumerable<(int Module, int Block, int Field, string Path)> IgnoredConfigPaths(TemplatePackage p, CancellationToken ct = default)
     {
         var map = FakeMap(p);
         for (var i = 0; i < p.Modules.Count; i++)
@@ -42,8 +45,11 @@ public static class McpDefinitionProbe
                     }
                     var root = JsonNode.Parse(f.Config.GetRawText())!;
                     foreach (var (path, changed) in Perturbations(root, ""))
+                    {
+                        ct.ThrowIfCancellationRequested();
                         if (Final(map, m.Code, f with { Config = JsonSerializer.SerializeToElement(changed) }) == baseline)
                             yield return (i, j, k, path);
+                    }
                 }
         }
     }

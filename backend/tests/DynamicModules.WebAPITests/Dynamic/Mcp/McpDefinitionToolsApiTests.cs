@@ -615,6 +615,33 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
         Ok(await Create(Definition(Equipment("ai-equip"))));
     }
 
+    /// <summary>
+    /// 審查 r3 S2：超過設計上限（每個模組的欄位數）時不進試算，只回上限錯誤（建立 invalid、預覽 valid false）；
+    /// 定義裡會被丟掉的查表鍵不會出現在錯誤裡（沒試算）。上限放寬後同一份定義才由試算回 invalid_arguments。
+    /// </summary>
+    [Fact]
+    public async Task OverFieldLimit_NoProbe_LimitErrorOnly()
+    {
+        SetPolicy(_app, PolicyCatalog.DesignMaxFieldsPerModule, "2");
+        var definition = RateAndLog(new
+        {
+            scale = 6,
+            lookup = new { module = "rate", match = new[] { new { field = "rate.code", eq = "code" } }, value = "rate.factor", date = new { field = "rate.effective", onOrBefore = "on", timezone = "UTC" } },
+        });
+
+        var created = await Create(definition);
+        Code(created).Should().Be(McpErrorCodes.Invalid, created.GetRawText());
+        created.GetRawText().Should().NotContain("timezone");
+        var preview = Ok(await Preview(definition));
+        preview.GetProperty("valid").GetBoolean().Should().BeFalse();
+        preview.GetProperty("errors").EnumerateObject().Should().NotBeEmpty().And.OnlyContain(e => !e.Name.Contains("timezone"));
+        ModuleExists("ai-log").Should().BeFalse();
+
+        SetPolicy(_app, PolicyCatalog.DesignMaxFieldsPerModule, "50");
+        var probed = await Preview(definition);
+        Code(probed).Should().Be(McpErrorCodes.InvalidArguments, probed.GetRawText());
+    }
+
     /// <summary>權限：只有設計器讀取的人（沒有新增權）預覽與建立都回 forbidden，探不到代碼存不存在。</summary>
     [Fact]
     public async Task DesignerReadOnly_Forbidden()

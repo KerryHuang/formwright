@@ -116,17 +116,19 @@ public static class McpDefinitionArgs
                     CheckCondition(a, $"{Modules}[{i}].views[{j}].filter", filter);
         }
         if (a.HasErrors) return null;
-        var package = new TemplatePackage(TemplatePackage.CurrentFormatVersion, PackageKey,
+        return new TemplatePackage(TemplatePackage.CurrentFormatVersion, PackageKey,
             new I18nText([KeyValuePair.Create(I18nText.FallbackLocale, PackageNameZh)]), null, modules, null);
+    }
 
-        // 審查 r2 M1：實例化會丟掉的設定值（任何深度）一律拒收，用實際轉換結果判斷，不靠逐鍵白名單（McpDefinitionProbe）。
-        // 結構壞了（null、代號重複）探不了，交給驗證回報
-        if (TemplateValidator.Validate(package).Count == 0)
-            foreach (var (i, j, k, path) in McpDefinitionProbe.IgnoredConfigPaths(package))
-            {
-                var at = $"{Modules}[{i}].blocks[{j}].fields[{k}].config";
-                a.Fail(path.Length == 0 ? at : $"{at}.{path}");
-            }
+    /// <summary>
+    /// 工具執行時的完整參數解析：<see cref="Parse"/> 再加試算（審查 r2 M1）——實例化會丟掉的設定值（任何深度）一律拒收，
+    /// 用實際轉換結果判斷，不靠逐鍵白名單（<see cref="McpDefinitionProbe"/>）。
+    /// 試算的成本隨欄位數與設定葉值數成長（審查 r3 S2）：要讀設計上限政策，經 <see cref="McpDefinitionProbeRequest"/>（工具只能用 ISender）。
+    /// </summary>
+    public static async Task<TemplatePackage?> ParseAsync(McpArgs a, ISender sender, CancellationToken ct)
+    {
+        if (Parse(a) is not { } package) return null;
+        foreach (var key in await sender.Send(new McpDefinitionProbeRequest(package), ct)) a.Fail(key);
         return a.HasErrors ? null : package;
     }
 
@@ -212,6 +214,27 @@ public static class McpDefinitionArgs
                     if (p.Name == "condition") CheckCondition(a, $"{at}.rollup.condition", p.Value);
                     else if (p.Value.ValueKind != JsonValueKind.String) a.Fail($"{at}.rollup.{p.Name}");
         }
+    }
+}
+
+/// <summary>
+/// 試算（審查 r2 M1、r3 S2）：回會被實例化丟掉的設定值的參數鍵（<c>modules[i].blocks[j].fields[k].config.&lt;路徑&gt;</c>）。
+/// 結構壞了（null、代號重複）或超過設計上限政策（模組、欄位、選項、規則、檢視數，和 <see cref="McpDefinitionCheck"/> 同一份）就不試算、回空，
+/// 交給驗證回報；試算中途可取消。唯讀、純記憶體運算。
+/// </summary>
+public sealed record McpDefinitionProbeRequest(TemplatePackage Package) : IRequest<IReadOnlyList<string>>;
+
+public sealed class McpDefinitionProbeHandler(PackageLimitReader limits) : IRequestHandler<McpDefinitionProbeRequest, IReadOnlyList<string>>
+{
+    public async Task<IReadOnlyList<string>> Handle(McpDefinitionProbeRequest request, CancellationToken ct)
+    {
+        var p = request.Package;
+        if (TemplateValidator.Validate(p).Count > 0 || (await limits.ModuleErrorsAsync(p.Modules, ct)).Count > 0) return [];
+        return McpDefinitionProbe.IgnoredConfigPaths(p, ct).Select(x =>
+        {
+            var at = $"{McpDefinitionArgs.Modules}[{x.Module}].blocks[{x.Block}].fields[{x.Field}].config";
+            return x.Path.Length == 0 ? at : $"{at}.{x.Path}";
+        }).ToList();
     }
 }
 

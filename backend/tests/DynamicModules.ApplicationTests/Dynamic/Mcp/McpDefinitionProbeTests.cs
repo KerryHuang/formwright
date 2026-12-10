@@ -52,4 +52,17 @@ public class McpDefinitionProbeTests
         wrong.Should().BeEmpty(string.Join("\n", wrong));
         checkedFields.Should().BeGreaterThan(300);
     }
+
+    /// <summary>審查 r3 S2：試算迴圈支援取消，取消後不再往下算。</summary>
+    [Fact]
+    public void Cancelled_StopsProbing()
+    {
+        var file = Directory.GetFiles(AppsDir(), "*.app.json").Order().First();
+        var t = AppPackageAdapter.ToTemplate(AppJson.Parse(File.ReadAllBytes(file)).V2!);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var probe = () => McpDefinitionProbe.IgnoredConfigPaths(t, cts.Token).ToList();
+        probe.Should().Throw<OperationCanceledException>();
+    }
 }

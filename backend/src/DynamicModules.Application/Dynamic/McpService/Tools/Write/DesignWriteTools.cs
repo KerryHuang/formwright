@@ -92,4 +92,12 @@ public sealed class SaveReportTool(ISender sender)
 /// </summary>
 public sealed class CreateModulesFromDefinitionTool(ISender sender)
     : DesignWriteTool(sender, "create_modules_from_definition", McpTexts.CreateModulesFromDefinitionSchema, McpTexts.CreateModulesFromDefinitionDescription,
-        McpDefinitionArgs.Parse);
+        McpDefinitionArgs.Parse)
+{
+    /// <summary>執行前先跑含試算的完整解析（審查 r3 S2：試算在設計上限檢查之後）；通過才交給共用流程送出。</summary>
+    public override async Task<McpToolOutcome> RunAsync(McpToolCall call, CancellationToken ct)
+    {
+        var a = McpArgs.Of(call.Arguments);
+        return await McpDefinitionArgs.ParseAsync(a, Sender, ct) is null ? a.Invalid() : await base.RunAsync(call, ct);
+    }
+}

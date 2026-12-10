@@ -231,7 +231,7 @@ public sealed class PreviewModuleDefinitionTool(ISender sender)
     public override async Task<McpToolOutcome> RunAsync(McpToolCall call, CancellationToken ct)
     {
         var a = McpArgs.Of(call.Arguments);
-        if (McpDefinitionArgs.Parse(a) is not { } package) return a.Invalid();
+        if (await McpDefinitionArgs.ParseAsync(a, Sender, ct) is not { } package) return a.Invalid();
         var r = await Sender.Send(new PreviewModuleDefinitionRequest(package), ct);
         return r.IsSuccess ? McpToolOutcome.Ok(r.Data) with { ResultCount = package.Modules.Count } : Fail(r);
     }
