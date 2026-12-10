@@ -1086,7 +1086,7 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 
 | # | 決定 | 理由 |
 |---|---|---|
-| O3-T29 | 產品端用 JsonSchema.Net 驗契約，套件參照設 `PrivateAssets="compile"`，schema 物件只在 Application 內部用 | 套件的根命名空間 `Json` 經專案參照外流，會和測試的 `Json(...)` helper 撞名 |
+| O3-T29 | 產品端用 JsonSchema.Net 驗契約，套件參照設 `PrivateAssets="compile"`，schema 物件只在 Application 內部用；o3d 起推送契約（v1、v2）改用與維運中心同規則的子集直譯器，兩端錯誤路徑一致（[o3d 設計](2026-12-10-o3d-disappearance-per-event-design.md) §14 O3D-I10、I11，o3d 已實作） | 套件的根命名空間 `Json` 經專案參照外流，會和測試的 `Json(...)` helper 撞名；JsonSchema.Net 的錯誤位置與 .NET 正則 `$` 語意和中心不同 |
 | O3-T30 | 維運中心不裝 JSON schema 套件，自寫只涵蓋契約用到的關鍵字的驗證器；兩邊跑同一批 `shared/ops-center/` 案例 | Workers 執行環境不允許 `eval`／`new Function`，Ajv 這類產生程式碼的驗證器不能用；用到沒實作的關鍵字直接丟錯；案例共用保證兩邊判斷一致 |
 | O3-T31 | 每安裝每日與全帳號每日的計數「先讀再寫」，並行時可能多收幾份 | D1 沒有跨陳述式的條件遞增；上限是保額度用，多幾份無害 |
 | O3-T32 | `fw-ops-public` 綁 `ops_core` 只讀設定（`anon.*`），寫入只到 `ops_anon` | 設定登記單一來源；公開端點不寫廠商資料 |
