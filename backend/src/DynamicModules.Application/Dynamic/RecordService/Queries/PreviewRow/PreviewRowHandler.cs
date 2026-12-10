@@ -61,11 +61,16 @@ public class PreviewRowHandler(
         // 帶入使用者的部門：和存檔同一個時點（查表帶值之後，查表不寫 fromUser 欄位，HRM 設計 §7.4 第 17 條）。
         // 手改 follow 欄位的錯誤由存檔回報，試算只是不帶出那一欄
         var noLookup = FromUserFields.TargetKeys(module);
-        system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys));
+        var beforeLookup = FromUserFields.FeedsLookup(module) ? new Dictionary<string, JsonElement?>(input) : null;
+        var looked = await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys);
+        system.UnionWith(looked);
         var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, perms.Frozen, ct);
         system.UnionWith(fromUserResult.SystemKeys);
-        if (fromUserResult.SystemKeys.Count > 0 && FromUserFields.FeedsLookup(module))
+        if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
+        {
+            FromUserFields.RestoreBeforeLookup(input, beforeLookup, looked);
             system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys));
+        }
         system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct, manual: manualKeys));
 
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);

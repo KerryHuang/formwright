@@ -92,13 +92,18 @@ public class UpdateRecordHandler(
         // 查表帶值不寫 fromUser 欄位；fromUser 在它之後讀這次實際會保存的依據值，follow 欄位手改回 400（HRM 設計 §7.2、§7.4，審查 r2 P2）
         var noLookup = new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys, .. FromUserFields.TargetKeys(module)]);
         var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today);
-        systemKeys.UnionWith(await lookupFill.ApplyAsync(module, input, previous, null, record.Id, noLookup, writable, ct));
+        var beforeLookup = FromUserFields.FeedsLookup(module) ? new Dictionary<string, JsonElement?>(input) : null;
+        var looked = await lookupFill.ApplyAsync(module, input, previous, null, record.Id, noLookup, writable, ct);
+        systemKeys.UnionWith(looked);
         var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, perms.Frozen, ct);
         if (fromUserResult.Errors.Count > 0) return ServiceResult.Invalid(fromUserResult.Errors);
         validRefKeys = fromUserResult.ValidRefKeys;
         systemKeys.UnionWith(fromUserResult.SystemKeys);
-        if (fromUserResult.SystemKeys.Count > 0 && FromUserFields.FeedsLookup(module))
+        if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
+        {
+            FromUserFields.RestoreBeforeLookup(input, beforeLookup, looked);
             systemKeys.UnionWith(await lookupFill.ApplyAsync(module, input, previous, null, record.Id, noLookup, writable, ct));
+        }
         systemKeys.UnionWith(await perUnit.ApplyAsync(module, input, previous, null, record.Id, refFilled, chainDefaults,
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct,
             new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys])));
