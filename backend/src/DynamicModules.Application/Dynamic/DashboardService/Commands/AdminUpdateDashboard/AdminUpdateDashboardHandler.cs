@@ -22,7 +22,8 @@ public class AdminUpdateDashboardHandler(IDashboardRepository dashboards, IUnitO
         if (d.Version != request.Version) return ServiceResult.Conflict("儀表板已被其他人更新，請重新載入後再改");
 
         var viewer = await reportAccess.ViewerAsync(ct);
-        var errors = DashboardRules.CheckLayout(request.Layout, await limitReader.GetAsync(ct), await limitReader.MaxCardsAsync(ct), DashboardLayout.Parse(d.LayoutJson).Cards.Count);
+        var errors = DashboardRules.CheckLayout(request.Layout, await limitReader.GetAsync(ct), await limitReader.MaxCardsAsync(ct),
+            DashboardLayout.Parse(d.LayoutJson).Cards.Count, DashboardLayout.Parse(d.LayoutJson).Cards);
         if (ReportRules.CheckName(requiredText, request.Name, d.NameI18n) is { } nameError) errors.Add(nameError);
         if (errors.Count == 0 && await access.CheckReportsAsync(request.Layout, DashboardLayout.Parse(d.LayoutJson).ReportIds(), viewer, ct) is { } reportError)
             errors.Add(MessageRef.Literal(reportError));

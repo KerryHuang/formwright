@@ -1,0 +1,14 @@
+{
+  "ReportTopNOutOfRange": {
+    "zh-TW": "前 N 名的 N 必須介於 1 到 {0}",
+    "en-US": "N for the top N must be between 1 and {0}",
+    "th": "N ของ N อันดับแรกต้องอยู่ระหว่าง 1 ถึง {0}",
+    "vi": "N của N hàng đầu phải nằm trong khoảng từ 1 đến {0}"
+  },
+  "ReportTopNOthersDeduped": {
+    "zh-TW": "這張報表的分組會重複計算，不能把其餘併成『其他』",
+    "en-US": "This report's groups count some records more than once, so the rest cannot be combined into \"Others\"",
+    "th": "การจัดกลุ่มของรายงานนี้นับซ้ำ จึงรวมส่วนที่เหลือเป็น \"อื่น ๆ\" ไม่ได้",
+    "vi": "Các nhóm của báo cáo này bị đếm trùng nên không thể gộp phần còn lại thành \"Khác\""
+  }
+}

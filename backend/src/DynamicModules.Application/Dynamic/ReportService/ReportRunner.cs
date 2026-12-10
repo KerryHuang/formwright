@@ -290,15 +290,20 @@ public partial class ReportRunner(
 
         rows = MarkDue(rows, d, basis);
 
-        // 7. 下鑽只留該分組的列；各欄位值的 key 判斷與分組相同
+        // 7. 下鑽只留該分組的列；各欄位值的 key 判斷與分組相同。開了小計的報表也收前綴鍵（小計列下鑽，s3b3 D-21），沒開的鍵數對不上就是空
         var drilling = o.DrillGroupKeys is not null;
         if (o.DrillGroupKeys is { } drill)
-            rows = drill.Count != d.Groups.Count
+            rows = drill.Count != d.Groups.Count && !(d.Subtotals && drill.Count >= 1 && drill.Count < d.Groups.Count)
                 ? []
-                : rows.Where(r => d.Groups.Select((g, i) => ReportCalculator.KeysOf(r.Cells[ReportCalculator.KeyOf(g.Field)]).Contains(drill[i])).All(x => x)).ToList();
+                : rows.Where(r => drill.Select((key, i) => ReportCalculator.KeysOf(r.Cells[ReportCalculator.KeyOf(d.Groups[i].Field)]).Contains(key)).All(x => x)).ToList();
 
         var multiGroup = d.Groups.Any(g => bound[ReportCalculator.KeyOf(g.Field)].Field.Type == FieldType.MultiEnum);
-        var calc = ReportCalculator.Calculate(rows, drilling ? [] : d.Groups, d.Measures, d.Child is not null, (f, c) => Matches(f, c, basis, ctx.BusinessOffset), multiGroup);
+        Func<ReportFilter, ReportCell, bool> matches = (f, c) => Matches(f, c, basis, ctx.BusinessOffset);
+        var calc = ReportCalculator.Calculate(rows, drilling ? [] : d.Groups, d.Measures, d.Child is not null, matches, multiGroup);
+        // 小計與每組內前 N 名需要上層的值：用前綴分組重算一次，不靠下層相加（去重規則與總計相同）
+        var prefixes = drilling || !NeedsPrefixes(d) ? null
+            : Enumerable.Range(1, d.Groups.Count - 1)
+                .Select(level => ReportCalculator.Calculate(rows, [.. d.Groups.Take(level)], d.Measures, d.Child is not null, matches, multiGroup).Groups).ToList();
 
         // 任務資料來源下鑽固定列任務（使用者裁決 B3），不看報表自己的明細欄
         var fieldColumns = (drilling && taskIdOf is not null ? TaskDrillColumns(d) : FieldColumnsFor(d, drilling))
@@ -315,12 +320,13 @@ public partial class ReportRunner(
         }
         columns.AddRange(fieldColumns.Select(b => new ReportColumn(b.Key, ColumnLabel(b, lc), "field", ValueTypeOf(b.Field))));
 
-        IReadOnlyList<ReportGroupResult>? groups = drilling ? null : LabeledGroups(calc.Groups, d, bound, ctx);
+        var structured = drilling ? null : Structure(d, calc.Groups, prefixes, calc.Total, calc.DedupedNote, bound, ctx);
+        IReadOnlyList<ReportGroupResult>? groups = structured?.Groups;
         var (detail, ordered) = fieldColumns.Count == 0 ? (null, null) : DetailRows(rows, fieldColumns, d, bound, ctx);
         IReadOnlyList<long>? taskIds = taskIdOf is null || ordered is null ? null : ordered.Select(r => taskIdOf(r.MainId)).ToList();
         return new ReportResult(rows.Count == 0 ? Empty : Ok, null, T(ReportText.RowMeaning, rowModule.NameI18n.Resolve(lc)), columns,
             groups, calc.Total, detail, calc.DedupedNote, basis, applied, frozen, detail?.Count,
-            Engine: "memory", FallbackReasons: fallbackReasons, TaskIds: taskIds);
+            Engine: "memory", FallbackReasons: fallbackReasons, TaskIds: taskIds, Subtotals: structured?.Subtotals, Others: structured?.Others);
     }
 
     /// <summary>日期區間：沒有主要日期欄位就沒有；固定區間（Window）優先，否則依基準日換算，只有要換算時才讀一週起始日。</summary>

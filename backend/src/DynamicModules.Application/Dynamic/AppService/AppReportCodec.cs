@@ -101,7 +101,7 @@ public static partial class AppReportCodec
             d.Measures.Select(m => new ReportMeasure(m.Id, m.Kind, Ref(m.Field), Filter(m.Condition), m.Label)).ToList(),
             d.Filters.Select(Filter).OfType<ReportFilter>().ToList(),
             Ref(d.PrimaryDateField), d.DateRange,
-            d.Sort.Select(s => new ReportSort(SortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz);
+            d.Sort.Select(s => new ReportSort(SortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz, Subtotals: d.Subtotals, TopN: d.TopN);
         return (errors.Count == 0 ? def : null, errors.Distinct().ToList());
     }
 
@@ -182,7 +182,7 @@ public static partial class AppReportCodec
             (d.Measures ?? []).Select(m => new AppReportMeasure(m.Id, m.Kind, Ref(m.Field), Filter(m.Condition), m.Label)).ToList(),
             (d.Filters ?? []).Select(Filter).OfType<AppReportFilter>().ToList(),
             Ref(d.PrimaryDateField), d.DateRange,
-            (d.Sort ?? []).Select(s => new AppReportSort(ExportSortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz);
+            (d.Sort ?? []).Select(s => new AppReportSort(ExportSortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz, d.Subtotals, d.TopN);
         return (errors.Count == 0 ? def : null, errors);
     }
 

@@ -38,7 +38,9 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
         if (result.State is not ("ok" or "empty"))
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["report"] = [result.Message ?? result.State] });
 
-        var (header, rows) = result.DetailRows is not null ? Detail(result) : Grouped(result, messages.Get(requestLocale.For(request.Locale), ReportText.ExportTotal));
+        var lc = requestLocale.For(request.Locale);
+        var bold = new HashSet<int>();
+        var (header, rows) = result.DetailRows is not null ? Detail(result) : Grouped(result, messages, lc, bold);
         // 明細表沒有位置放量值，總計接在明細下方，每個量值一列
         if (result.DetailRows is not null && result.Total is { Count: > 0 } total)
         {
@@ -52,7 +54,7 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
             rows.Add([]);
             rows.Add([messages.Get(requestLocale.For(request.Locale), ReportText.DedupedNote)]);
         }
-        var content = XlsxWriter.Write(report.NameI18n.Resolve(requestLocale.For(request.Locale)), header, rows);
+        var content = XlsxWriter.Write(report.NameI18n.Resolve(requestLocale.For(request.Locale)), header, rows, bold);
         return ServiceResult.Success(new ExportFile($"report-{report.Id}-{time.Now:yyyyMMdd-HHmm}.xlsx", XlsxType, content));
     }
 
@@ -63,20 +65,47 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
             r.DetailRows!.Select(row => (IReadOnlyList<object>)row.Select((v, i) => Cell(columns[i], v)).ToList()).ToList());
     }
 
-    private static (List<string>, List<IReadOnlyList<object>>) Grouped(ReportResult r, string totalLabel)
+    /// <summary>
+    /// 分組表：與畫面相同的列順序——開了前 N 名多一欄名次；開了小計時每個上層分組後接一列「{上層值} 小計」（粗體，記在 <paramref name="bold"/>）；
+    /// 其他列接在該上層（沒有上層就是全部）的最後一個分組之後、小計之前；總計在最後。
+    /// </summary>
+    private static (List<string>, List<IReadOnlyList<object>>) Grouped(
+        ReportResult r, Common.Localization.IMessageCatalog messages, Domain.ValueObjects.LocaleContext lc, HashSet<int> bold)
     {
         var columns = r.Columns.Where(c => c.Role is "group" or "measure").ToList();
         var measures = columns.Where(c => c.Role == "measure").ToList();
+        var groupCount = columns.Count - measures.Count;
+        var groups = r.Groups ?? [];
+        var ranked = groups.Any(g => g.Rank is not null);
         object Value(ReportColumn c, IReadOnlyDictionary<string, decimal?> values) => Measure(c, values.GetValueOrDefault(c.Key));
+        IReadOnlyList<object> Row(string? rank, IEnumerable<string> labels, IReadOnlyDictionary<string, decimal?> values) =>
+            [.. (ranked ? [rank ?? ""] : Array.Empty<object>()), .. labels, .. measures.Select(m => Value(m, values))];
+        IEnumerable<string> Padded(string first) => Enumerable.Range(0, groupCount).Select(i => i == 0 ? first : "");
 
         var rows = new List<IReadOnlyList<object>>();
-        foreach (var g in r.Groups ?? [])
-            rows.Add(g.GroupLabels.Select(l => (object)l).Concat(measures.Select(m => Value(m, g.Values))).ToList());
-        var groupCount = columns.Count - measures.Count;
-        var total = r.Total ?? new Dictionary<string, decimal?>();
-        rows.Add(Enumerable.Range(0, groupCount).Select(i => (object)(i == 0 ? totalLabel : ""))
-            .Concat(measures.Select(m => Value(m, total))).ToList());
-        return (columns.Select(c => c.Label).ToList(), rows);
+        bool Ends(int i, int level) => i + 1 >= groups.Count || !groups[i + 1].GroupKeys.Take(level).SequenceEqual(groups[i].GroupKeys.Take(level));
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var g = groups[i];
+            rows.Add(Row(g.Rank?.ToString(CultureInfo.InvariantCulture), g.GroupLabels, g.Values));
+            // 其他：上層分組的最後一個分組之後；沒有上層的在全部分組之後（下面處理）
+            if (groupCount >= 2 && Ends(i, groupCount - 1))
+                foreach (var o in (r.Others ?? []).Where(o => o.ParentKeys.Count == groupCount - 1 && o.ParentKeys.SequenceEqual(g.GroupKeys.Take(groupCount - 1))))
+                    rows.Add(Row(null, Padded(messages.Get(lc, ReportText.ExportOthers)), o.Values));
+            for (var level = groupCount - 1; level >= 1 && r.Subtotals is not null; level--)
+            {
+                if (!Ends(i, level)) continue;
+                if (r.Subtotals.FirstOrDefault(s => s.Level == level && s.Keys.SequenceEqual(g.GroupKeys.Take(level))) is not { } sub) continue;
+                bold.Add(rows.Count);
+                rows.Add(Row(null, Padded(messages.Get(lc, ReportText.ExportSubtotal, string.Join(" / ", sub.Labels))), sub.Values));
+            }
+        }
+        foreach (var o in (r.Others ?? []).Where(o => o.ParentKeys.Count == 0))
+            rows.Add(Row(null, Padded(messages.Get(lc, ReportText.ExportOthers)), o.Values));
+        rows.Add(Row(null, Padded(messages.Get(lc, ReportText.ExportTotal)), r.Total ?? new Dictionary<string, decimal?>()));
+        var header = columns.Take(groupCount).Select(c => c.Label).Prepend(ranked ? messages.Get(lc, ReportText.ExportRank) : null)
+            .Where(h => h is not null).Select(h => h!).Concat(measures.Select(m => m.Label)).ToList();
+        return (header, rows);
     }
 
     private static object Measure(ReportColumn c, decimal? v) => v switch

@@ -7,15 +7,20 @@ namespace DynamicModules.Application.Dynamic.ReportService;
 
 public partial class ReportRunner
 {
-    private static readonly string[] AdditiveKinds = ["sum", "countMain", "countChild", "countIf"];
+    private static readonly IReadOnlyList<string> AdditiveKinds = ReportRanking.AdditiveKinds;
 
     /// <summary>
     /// 儀表板卡片的執行：<see cref="RunAsync"/> 加上卡片選項（spec §4）。前 N 名與累計占比靠排序後的分組，期間比較每期各跑一次，
     /// 所以每期都走相同的去重與權限。非 ok 的結果（無權限、欄位失效…）原樣回傳，不帶選項。
+    /// 卡片的 TopN 覆寫報表自己的 topN（s3b3 §6.4、D-20）：範圍是全部分組、不併「其他」、並列一起列出，排名用 <see cref="ReportRanking"/> 與報表層同一套。
+    /// 報表開了小計時前 N 名與累計占比都不適用（兩者假設扁平清單），卡片的這兩個選項略過。
     /// </summary>
     public async Task<ReportResult> RunCardAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct)
     {
         var first = d.Measures.FirstOrDefault();
+        if (d.Subtotals) o = o with { TopN = null, Cumulative = false };
+        // 卡片的前 N 名取代報表的前 N 名：報表層先不截斷，下面用卡片的 N 重排
+        if (o.TopN is not null && d.TopN is not null) d = d with { TopN = null };
         var options = o;
         // 累計占比要依數值由大到小；只設前 N 名又沒有任何排序時，也以第一個量值由大到小，否則「前 N 名」沒有意義
         if (first is not null && (o.Cumulative || (o.TopN is not null && o.SortKey is null && d.Sort.Count == 0)))
@@ -26,19 +31,32 @@ public partial class ReportRunner
 
         if (result.Groups is { } groups && first is not null)
         {
-            if (o.Cumulative && AdditiveKinds.Contains(first.Kind))
+            // 累計占比的分母是全部分組（不是前 N 名的），所以要在截斷前算
+            var all = groups.Sum(g => g.Values.GetValueOrDefault(first.Id) ?? 0);
+            if (o.TopN is { } top)
             {
-                var all = groups.Sum(g => g.Values.GetValueOrDefault(first.Id) ?? 0);
-                var shown = o.TopN is { } n ? groups.Take(n) : groups;
-                result = result with { Cumulative = ReportCardMath.CumulativePercent([.. shown.Select(g => g.Values.GetValueOrDefault(first.Id))], all) };
+                var (by, desc) = CardRankBy(d, options, first);
+                var ranks = ReportRanking.TopRanks([.. groups.Select(g => g.Values.GetValueOrDefault(by.Id))], top, desc);
+                groups = [.. groups.Select((g, i) => (Group: g, Rank: ranks[i])).Where(x => x.Rank is not null).Select(x => x.Group with { Rank = x.Rank })];
+                result = result with { Groups = groups };
             }
-            if (o.TopN is { } top) result = result with { Groups = [.. groups.Take(top)] };
+            if (o.Cumulative && AdditiveKinds.Contains(first.Kind))
+                result = result with { Cumulative = ReportCardMath.CumulativePercent([.. groups.Select(g => g.Values.GetValueOrDefault(first.Id))], all) };
         }
 
         if (o.ComparePeriods is { } periods && first is not null && d.PrimaryDateField is not null
             && (o.RangeOverride ?? d.DateRange) is { } range && result.Total is { } total)
             result = result with { Compare = await CompareAsync(d, o, first, range, periods, result.BasisDate, total, ct) };
         return result;
+    }
+
+    /// <summary>卡片前 N 名依哪個量值、哪個方向排：卡片排序鍵是量值就用它，否則報表第一個排序鍵是量值就用它，再沒有就第一個量值由大到小。</summary>
+    private static (ReportMeasure By, bool Desc) CardRankBy(ReportDefinition d, ReportRunOptions options, ReportMeasure first)
+    {
+        if (options.SortKey is { } key && d.Measures.FirstOrDefault(m => m.Id == key) is { } picked) return (picked, options.SortDesc);
+        if (options.SortKey is null && d.Sort.FirstOrDefault() is { } sort && d.Measures.FirstOrDefault(m => m.Id == sort.Key) is { } reportPicked)
+            return (reportPicked, sort.Desc);
+        return (first, true);
     }
 
     private async Task<ReportCompare?> CompareAsync(

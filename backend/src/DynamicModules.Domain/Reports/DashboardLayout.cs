@@ -55,7 +55,7 @@ public record DashboardLayout(List<DashboardCard> Cards)
 public record DashboardCard(string Id, long ReportId, [property: JsonConverter(typeof(I18nTextOrStringJsonConverter))] I18nText? Title, string Viz, int X, int Y, int W, int H, CardOptions Options, bool FromAssigned = false);
 
 /// <summary>
-/// 卡片自己的選項（spec §4）。Range 是卡片自己的日期區間；TopN 不併「其他」；Cumulative 只限長條；ComparePeriods 只限指標卡且報表要有主要日期欄位；
+/// 卡片自己的選項（spec §4）。Range 是卡片自己的日期區間；TopN 覆寫報表的前 N 名（並列一起列出、不併「其他」，N 上限讀政策 report.maxTopN）；Cumulative 只限長條；ComparePeriods 只限指標卡且報表要有主要日期欄位；
 /// LinkDashboardId 是點擊後前往的另一張儀表板。SortKey 是量值 Id 或 <see cref="ReportCalculator.KeyOf"/> 格式的欄位鍵。
 /// </summary>
 public record CardOptions(

@@ -119,11 +119,16 @@
       "$comment": "格式 24 以下不收格式 25 的頂層 periodLocks（s3b1 期間鎖定），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 24 } }, "required": ["formatVersion"] },
       "then": { "not": { "required": ["periodLocks"] } }
+    },
+    {
+      "$comment": "格式 25 以下不收格式 26 的報表定義 subtotals、topN（s3b3 小計與前 N 名），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 25 } }, "required": ["formatVersion"] },
+      "then": { "properties": { "reports": { "items": { "properties": { "definition": { "not": { "anyOf": [ { "required": ["subtotals"] }, { "required": ["topN"] } ] } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -385,7 +390,12 @@
           { "type": "object", "required": ["zh-TW"], "maxProperties": 30, "propertyNames": { "$ref": "#/$defs/localeCode" },
             "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 100 } } ] },
         "shareWith": { "type": "array", "items": { "$ref": "#/$defs/code" } },
-        "definition": { "type": "object" }
+        "definition": { "type": "object", "properties": {
+          "subtotals": { "type": "boolean", "description": "格式 26 起（s3b3）：顯示除最後一層以外每一層的小計（小計用前綴分組重算，不是下層相加）；需要兩個以上分組。" },
+          "topN": { "type": "object", "required": ["n", "by", "desc", "scope", "others"], "additionalProperties": false,
+            "description": "格式 26 起（s3b3）：只顯示前 N 名，並列一起列出。n 的上限讀政策 report.maxTopN；by 是本報表的量值 Id；scope 是 all（全部分組一起排）或 perParent（最後一層在各自的上層分組內排，需要兩個以上分組）；others 為 true 時其餘併成一列「其他」（只限可相加的量值，結果會重複計算時不能開）。",
+            "properties": { "n": { "type": "integer", "minimum": 1 }, "by": { "type": "string", "minLength": 1 }, "desc": { "type": "boolean" },
+              "scope": { "enum": ["all", "perParent"] }, "others": { "type": "boolean" } } } } }
       }
     },
     "conversionBefore20": { "properties": { "header": { "not": { "required": ["same"] } } } },

@@ -56,8 +56,9 @@ public record AppPackageData(
     /// 23：tx1a 稅別與幣別核心：參照欄位的 defaultChain（flagged、onCreateOnly）、fill.map[].convert、refGuard 陣列與布林條件、公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的欄位位數；s2ha 再加頂層 feeds（外部資料來源）；22 以下帶了新鍵整份拒絕。
     /// 24：查表 config.lookup 可以只寫 activeField（只做啟用過濾，#277）；23 以下照舊要求查表模組、條件與取值或候選。
     /// 25：s3b1 頂層 periodLocks（期間鎖定組）；24 以下帶了整份拒絕。
+    /// 26：s3b3 報表定義的 subtotals（各層小計）與 topN（前 N 名）；25 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 25;
+    public const int CurrentFormatVersion = 26;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -251,12 +252,17 @@ public record AppPackageReport(
     public List<string> ShareWith { get; init; } = ShareWith ?? [];
 }
 
-/// <summary>ReportDefinition 的代號版：模組用模組代號、欄位用限定欄位名、選項值寫 opt_&lt;選項代號&gt;。</summary>
+/// <summary>
+/// ReportDefinition 的代號版：模組用模組代號、欄位用限定欄位名、選項值寫 opt_&lt;選項代號&gt;。
+/// 格式 26 起（s3b3）可帶 subtotals（各層小計）與 topN（前 N 名，By 是本報表的量值 Id）；25 以下帶了整份拒絕。
+/// </summary>
 public record AppReportDefinition(
     int Version, string MainModule, AppReportChild? Child,
     List<AppReportFieldRef> Columns, List<AppReportGroup> Groups, List<AppReportMeasure> Measures,
     List<AppReportFilter> Filters, AppReportFieldRef? PrimaryDateField, DynamicModules.Domain.Reports.ReportDateRange? DateRange,
-    List<AppReportSort> Sort, string Viz)
+    List<AppReportSort> Sort, string Viz,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Subtotals = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DynamicModules.Domain.Reports.ReportTopN? TopN = null)
 {
     public List<AppReportFieldRef> Columns { get; init; } = Columns ?? [];
     public List<AppReportGroup> Groups { get; init; } = Groups ?? [];

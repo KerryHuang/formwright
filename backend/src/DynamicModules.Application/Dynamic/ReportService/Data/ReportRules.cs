@@ -49,6 +49,9 @@ public static class ReportRules
 
     public static MessageRef NameTooLong => MessageRef.Of(MessageText.ReportNameTooLong, MaxNameLength);
 
+    /// <summary>前 N 名的 N 超出範圍；上限讀政策 report.maxTopN（報表與卡片共用一個來源）。</summary>
+    public static MessageRef TopNOutOfRange(int max) => MessageRef.Of(MessageText.ReportTopNOutOfRange, max);
+
     public static Dictionary<string, MessageRef[]> ToErrorRefs(string key, IReadOnlyList<MessageRef> messages) =>
         new() { [key] = messages.ToArray() };
 
@@ -99,8 +102,12 @@ public static class ReportRules
 
     private static bool IsIgnoredDecimals(ReportMeasure? m) => m is { Decimals: not null, Kind: not ("avg" or "median") };
 
-    /// <summary>結構檢查：版本、清單與引用不可缺、量值 Id 唯一、量值與分組的組合合法。通過後才能載入模組做後續檢查。</summary>
-    public static List<MessageRef> CheckShape(ReportDefinition d, int maxDays)
+    /// <summary>
+    /// 結構檢查：版本、清單與引用不可缺、量值 Id 唯一、量值與分組的組合合法。通過後才能載入模組做後續檢查。
+    /// <paramref name="maxTopN"/> 是政策 report.maxTopN 的生效值（null 時只擋技術上限）；<paramref name="existingTopN"/> 是修改前的 N：
+    /// 調低政策後只擋這次把 N 加大的存檔（政策設計 §3.5）。
+    /// </summary>
+    public static List<MessageRef> CheckShape(ReportDefinition d, int maxDays, int? maxTopN = null, int? existingTopN = null)
     {
         var errors = new List<MessageRef>();
         void Add(string literal) => errors.Add(MessageRef.Literal(literal));
@@ -160,7 +167,36 @@ public static class ReportRules
 
         if (CheckRange(d.DateRange, maxDays) is { } rangeError) Add(rangeError);
         if (d.DateRange is not null && d.PrimaryDateField is null) Add("設定日期區間需要選主要日期欄位");
+        CheckStructure(d, task, maxTopN ?? PolicyCatalog.ReportMaxTopN.Max, existingTopN, errors);
         return errors;
+    }
+
+    /// <summary>分組小計與前 N 名（s3b3 設計 §5、§6）。「其他」能不能用要看分組欄位型別，見 <see cref="CheckOthers"/>。</summary>
+    private static void CheckStructure(ReportDefinition d, bool task, int maxTopN, int? existingTopN, List<MessageRef> errors)
+    {
+        if (d.Subtotals && d.Groups.Count < 2) errors.Add(MessageRef.Literal("顯示各層小計需要兩個以上的分組"));
+        if (d.TopN is not { } top) return;
+        if (top.N < 1 || (top.N > maxTopN && top.N > (existingTopN ?? 0))) errors.Add(TopNOutOfRange(maxTopN));
+        if (top.By is null || d.Measures.All(m => m.Id != top.By)) errors.Add(MessageRef.Literal("前 N 名要依一個已選的量值排名"));
+        if (top.Scope is not (ReportTopN.Scopes.All or ReportTopN.Scopes.PerParent)) errors.Add(MessageRef.Literal("前 N 名的範圍只能是全部或每個上層分組內"));
+        else if (top.Scope == ReportTopN.Scopes.PerParent && d.Groups.Count < 2) errors.Add(MessageRef.Literal("每個上層分組內的前 N 名需要兩個以上的分組"));
+        if (d.Groups.Count == 0) errors.Add(MessageRef.Literal("前 N 名需要至少一個分組"));
+        if (top.Others && d.Measures.All(m => !ReportRanking.AdditiveKinds.Contains(m.Kind))) errors.Add(MessageRef.Literal("沒有可相加的量值，不能把其餘併成『其他』"));
+    }
+
+    /// <summary>
+    /// 併「其他」的條件（U-09）：結果需要去重說明（合併子模組或依多選欄位分組）時各組相加不等於總計，相減會錯，不能開。
+    /// 要看分組欄位型別，所以在欄位解析後才檢查；沒開「其他」回 null。
+    /// </summary>
+    public static MessageRef? CheckOthers(ReportDefinition d, ReportModuleSet set)
+    {
+        if (d.TopN is not { Others: true }) return null;
+        var multiGroup = d.Groups.Any(g =>
+        {
+            var side = g.Field.Source == "main" ? set.Main : set.Child;
+            return side is not null && g.Field.ViaFieldId is null && Active(side.Module, g.Field.FieldId) is { Type: FieldType.MultiEnum };
+        });
+        return ReportCalculator.NeedsDedupedNote(d.Measures, d.Child is not null, multiGroup) ? MessageRef.Of(MessageText.ReportTopNOthersDeduped) : null;
     }
 
     /// <summary>

@@ -263,7 +263,7 @@ public partial class ReportRunner
             if (planner.Condition(f) is { } c) conditions.Add(c);
         if (window is { } w && d.PrimaryDateField is { Source: "main" } primary && planner.Field(primary, checkText: false) is { } df)
             conditions.Add(new(df, ReportSqlOp.Range, [w.From.ToDateTime(TimeOnly.MinValue), w.ToInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue)]));
-        if (d.Child is null && o.DrillGroupKeys is { } keys && keys.Count == d.Groups.Count)
+        if (d.Child is null && o.DrillGroupKeys is { } keys && keys.Count <= d.Groups.Count)
             for (var i = 0; i < keys.Count; i++)
                 if (DrillCondition(planner, d.Groups[i], keys[i]) is { } dc) conditions.Add(dc);
         return conditions.Count == 0 ? null : new ReportSqlNarrowing(conditions, [.. planner.Checks], [.. planner.Stamps]);
@@ -340,7 +340,24 @@ public partial class ReportRunner
         if (outcome.Groups.Count > options.MaxRows)
             return new ReportResult(TooManyState, messages.Get(ctx.Lc, ReportText.TooMany), "", [], null, null, null, false, basis, null, frozen,
                 Engine: "sql", FallbackReasons: []);
-        return BuildSqlResult(d, query, outcome, bound, mainSide, childSide, ctx, basis, frozen, applied);
+        // 小計與每組內前 N 名的上層值：每一層多一條前綴 GROUP BY 查詢，與總計查詢同法（s3b3 D-11）；不靠下層相加
+        List<IReadOnlyList<ReportGroupResult>>? prefixes = null;
+        if (NeedsPrefixes(d))
+        {
+            prefixes = [];
+            for (var level = 1; level < d.Groups.Count; level++)
+            {
+                var prefixOutcome = await queries.AggregateAsync(query with { Groups = [.. query.Groups.Take(level)] }, ct);
+                if (prefixOutcome.FallbackReason == ReportSqlOutcome.TimeoutReason) return SqlTimeoutResult(ctx.Lc, basis, frozen);
+                if (prefixOutcome.FallbackReason is { } prefixReason)
+                {
+                    reasons.Add(prefixReason);
+                    return null;
+                }
+                prefixes.Add(ToGroupResults(prefixOutcome.Groups, query.Groups.Take(level).ToList(), query.Measures));
+            }
+        }
+        return BuildSqlResult(d, query, outcome, prefixes, bound, mainSide, childSide, ctx, basis, frozen, applied);
     }
 
     /// <summary>縮小後備載入：回 null 表示不縮小（沒有可用的精確條件、回填未完成或探測沒過），呼叫端載入整個模組。</summary>
@@ -407,22 +424,11 @@ public partial class ReportRunner
 
     /// <summary>SQL 路徑成功時組出最終結果：分組鍵與量值換成 <see cref="ReportCalcResult"/>，其餘（標籤、排序、欄位）走與記憶體路徑相同的程式。</summary>
     private ReportResult BuildSqlResult(
-        ReportDefinition d, ReportSqlQuery query, ReportSqlOutcome outcome, IReadOnlyDictionary<string, Bound> bound,
-        Side mainSide, Side? childSide, RunContext ctx, DateOnly basis, bool frozen, ReportAppliedRange? applied)
+        ReportDefinition d, ReportSqlQuery query, ReportSqlOutcome outcome, IReadOnlyList<IReadOnlyList<ReportGroupResult>>? prefixes,
+        IReadOnlyDictionary<string, Bound> bound, Side mainSide, Side? childSide, RunContext ctx, DateOnly basis, bool frozen, ReportAppliedRange? applied)
     {
         var lc = ctx.Lc;
-        var groups = outcome.Groups.Select(row =>
-        {
-            var keys = new List<string>(query.Groups.Count);
-            for (var i = 0; i < query.Groups.Count; i++)
-                keys.Add(row.Keys[i] switch
-                {
-                    long scaled => NumberKey(scaled, query.Groups[i].Scale),
-                    string s => s,
-                    _ => "",
-                });
-            return new ReportGroupResult(keys, keys, MeasureValues(row, query.Measures));
-        }).ToList();
+        var groups = ToGroupResults(outcome.Groups, query.Groups, query.Measures);
         var total = outcome.Total!;
         var multiGroup = d.Groups.Any(g => bound[ReportCalculator.KeyOf(g.Field)].Field.Type == FieldType.MultiEnum);
         var calc = new ReportCalcResult(groups, MeasureValues(total, query.Measures),
@@ -435,8 +441,25 @@ public partial class ReportRunner
             return new ReportColumn(b.Key, ColumnLabel(b, lc), "group", g.Bucket is null ? ValueTypeOf(b.Field) : "text");
         }));
         columns.AddRange(d.Measures.Select(m => MeasureColumn(m, bound, mainSide, childSide, ctx.Display)));
-        var labeled = LabeledGroups(calc.Groups, d, bound, ctx);
+        var structured = Structure(d, calc.Groups, prefixes, calc.Total, calc.DedupedNote, bound, ctx);
         return new ReportResult(calc.RowCount == 0 ? Empty : Ok, null, messages.Get(lc, ReportText.RowMeaning, mainSide.Module.NameI18n.Resolve(lc)),
-            columns, labeled, calc.Total, null, calc.DedupedNote, basis, applied, frozen, null, false, null, null, false, "sql", []);
+            columns, structured.Groups, calc.Total, null, calc.DedupedNote, basis, applied, frozen, null, false, null, null, false, "sql", [],
+            Subtotals: structured.Subtotals, Others: structured.Others);
     }
+
+    /// <summary>SQL 的原始列換成分組結果：分組鍵轉成與記憶體路徑相同的字串。</summary>
+    private static List<ReportGroupResult> ToGroupResults(
+        IReadOnlyList<ReportSqlRow> rows, IReadOnlyList<ReportSqlField> groupFields, IReadOnlyList<ReportSqlMeasure> measures) =>
+        rows.Select(row =>
+        {
+            var keys = new List<string>(groupFields.Count);
+            for (var i = 0; i < groupFields.Count; i++)
+                keys.Add(row.Keys[i] switch
+                {
+                    long scaled => NumberKey(scaled, groupFields[i].Scale),
+                    string s => s,
+                    _ => "",
+                });
+            return new ReportGroupResult(keys, keys, MeasureValues(row, measures));
+        }).ToList();
 }

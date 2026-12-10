@@ -357,6 +357,9 @@ public static class MessageText
         PeriodLockUserGroupInvalid = nameof(PeriodLockUserGroupInvalid),
         PeriodLockAppOwned = nameof(PeriodLockAppOwned),
         PeriodLockMcpReadOnly = nameof(PeriodLockMcpReadOnly),
+        // s3b3 報表小計與前 N 名
+        ReportTopNOutOfRange = nameof(ReportTopNOutOfRange),
+        ReportTopNOthersDeduped = nameof(ReportTopNOthersDeduped),
         // 還原後清掉的執行中紀錄寫進歷程的說明（備份設計 §6.5）
         BackupRestoredSetComplete = nameof(BackupRestoredSetComplete), BackupRestoredSetIncomplete = nameof(BackupRestoredSetIncomplete),
         // task-errors
@@ -3135,6 +3138,13 @@ public static class MessageText
         [PeriodLockMcpReadOnly] = ("AI 連線只能查看期間鎖定，不能鎖定、解鎖或修改", "AI connections can only view period locks; they cannot lock, unlock, or change them",
             "การเชื่อมต่อ AI ดูการล็อกงวดได้อย่างเดียว ล็อก ปลดล็อก หรือแก้ไขไม่ได้",
             "Kết nối AI chỉ xem được khóa kỳ, không thể khóa, mở khóa hoặc sửa"),
+        // s3b3 報表小計與前 N 名
+        [ReportTopNOutOfRange] = ("前 N 名的 N 必須介於 1 到 {0}", "N for the top N must be between 1 and {0}",
+            "N ของ N อันดับแรกต้องอยู่ระหว่าง 1 ถึง {0}",
+            "N của N hàng đầu phải nằm trong khoảng từ 1 đến {0}"),
+        [ReportTopNOthersDeduped] = ("這張報表的分組會重複計算，不能把其餘併成『其他』", "This report's groups count some records more than once, so the rest cannot be combined into \"Others\"",
+            "การจัดกลุ่มของรายงานนี้นับซ้ำ จึงรวมส่วนที่เหลือเป็น \"อื่น ๆ\" ไม่ได้",
+            "Các nhóm của báo cáo này bị đếm trùng nên không thể gộp phần còn lại thành \"Khác\""),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

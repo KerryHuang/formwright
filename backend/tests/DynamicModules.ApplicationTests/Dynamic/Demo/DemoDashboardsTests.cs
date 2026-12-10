@@ -19,7 +19,8 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 public class DemoDashboardsTests(DemoGeneratedFixture fx)
 {
     private static readonly ReportLimits Factory = new(int.Parse(PolicyCatalog.ReportDrillLimit.Factory),
-        int.Parse(PolicyCatalog.ReportDetailLimit.Factory), int.Parse(PolicyCatalog.ReportMaxRangeDays.Factory));
+        int.Parse(PolicyCatalog.ReportDetailLimit.Factory), int.Parse(PolicyCatalog.ReportMaxRangeDays.Factory),
+        int.Parse(PolicyCatalog.ReportMaxTopN.Factory));
 
     /// <summary>各指派版主要對象的帳號（示範人員清單的成員）。</summary>
     private static readonly Dictionary<string, string> Owners = new()

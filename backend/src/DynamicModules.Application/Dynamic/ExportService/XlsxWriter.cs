@@ -8,7 +8,9 @@ public readonly record struct XlsxPercent(decimal Value);
 /// <summary>xlsx：一個工作表；Cell 為 decimal 的寫成數字儲存格，<see cref="XlsxPercent"/> 寫成百分比格式，其餘寫文字。</summary>
 public static class XlsxWriter
 {
-    public static byte[] Write(string sheetName, IReadOnlyList<string> header, IEnumerable<IReadOnlyList<object>> rows)
+    /// <param name="boldRows">要粗體的資料列（從 0 起算，不含表頭）；報表的小計列用。</param>
+    public static byte[] Write(
+        string sheetName, IReadOnlyList<string> header, IEnumerable<IReadOnlyList<object>> rows, IReadOnlySet<int>? boldRows = null)
     {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add(SafeSheetName(sheetName));
@@ -28,6 +30,7 @@ public static class XlsxWriter
                 }
                 else cell.Value = (string)row[c]; // 文字儲存格不會被 Excel 當公式
             }
+            if (boldRows?.Contains(r - 2) == true) ws.Row(r).Style.Font.Bold = true;
             r++;
         }
         using var ms = new MemoryStream();

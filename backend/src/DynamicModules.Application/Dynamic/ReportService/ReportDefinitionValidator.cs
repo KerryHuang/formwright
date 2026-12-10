@@ -15,30 +15,35 @@ public class ReportDefinitionValidator(
     RequiredTextGuard requiredText)
 {
     /// <summary>不檢查名稱（預覽、另存）。</summary>
-    public Task<(ReportDefinition? Definition, ServiceResult? Failure)> ValidateAsync(ReportDefinition definition, CancellationToken ct) =>
-        ValidateCoreAsync(false, null, null, definition, ct);
+    /// <param name="existingTopN">另存時來源報表的前 N 名 N：複製不算把 N 加大，政策調低後仍可另存。</param>
+    public Task<(ReportDefinition? Definition, ServiceResult? Failure)> ValidateAsync(
+        ReportDefinition definition, CancellationToken ct, int? existingTopN = null) =>
+        ValidateCoreAsync(false, null, null, definition, existingTopN, ct);
 
     /// <param name="stored">修改前的名稱（新增傳 null），沒改就不檢查新增的必填語系。</param>
+    /// <param name="existingTopN">修改前的前 N 名 N（新增傳 null）：調低政策後只擋這次把 N 加大的存檔。</param>
     public Task<(ReportDefinition? Definition, ServiceResult? Failure)> ValidateAsync(
-        I18nText? name, I18nText? stored, ReportDefinition definition, CancellationToken ct) =>
-        ValidateCoreAsync(true, name, stored, definition, ct);
+        I18nText? name, I18nText? stored, ReportDefinition definition, CancellationToken ct, int? existingTopN = null) =>
+        ValidateCoreAsync(true, name, stored, definition, existingTopN, ct);
 
     private async Task<(ReportDefinition? Definition, ServiceResult? Failure)> ValidateCoreAsync(
-        bool checkName, I18nText? name, I18nText? stored, ReportDefinition definition, CancellationToken ct)
+        bool checkName, I18nText? name, I18nText? stored, ReportDefinition definition, int? existingTopN, CancellationToken ct)
     {
         definition = ReportRules.DropIgnoredConditions(definition);
         var errors = new Dictionary<string, MessageRef[]>();
         if (checkName && ReportRules.CheckName(requiredText, name, stored) is { } nameError) errors["name"] = [nameError];
-        var maxDays = (await limitReader.GetAsync(ct)).MaxRangeDays;
-        var shape = ReportRules.CheckShape(definition, maxDays);
+        var limits = await limitReader.GetAsync(ct);
+        var maxDays = limits.MaxRangeDays;
+        var shape = ReportRules.CheckShape(definition, maxDays, limits.MaxTopN, existingTopN);
         if (shape.Count > 0) errors["definition"] = shape.ToArray();
         if (errors.Count > 0) return (null, ServiceResult.Invalid(errors));
 
         var (set, denied) = await loader.LoadAsync(definition, PermissionAction.Read, ct);
         if (set is null) return (null, denied);
         var (checkErrors, normalized) = ReportRules.Check(definition, set, registry, await modules.ListUserIdsAsync(ct), maxDays, systemPolicy.BusinessOffset);
-        return normalized is null
-            ? (null, ServiceResult.Invalid(ReportRules.ToErrors("definition", checkErrors.Distinct().ToList())))
-            : (normalized, null);
+        if (normalized is null) return (null, ServiceResult.Invalid(ReportRules.ToErrors("definition", checkErrors.Distinct().ToList())));
+        if (ReportRules.CheckOthers(normalized, set) is { } othersError)
+            return (null, ServiceResult.Invalid(ReportRules.ToErrorRefs("definition", [othersError])));
+        return (normalized, null);
     }
 }

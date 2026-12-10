@@ -105,6 +105,9 @@ public static class AppJson
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
+        // 格式 26（s3b3）：報表定義的 subtotals、topN，25 以下出現就拒絕（值是 null 也算）
+        if (version < AppPackageValidator.ReportStructureFormatVersion && Format26KeysInOlderFormat(obj) is { Count: > 0 } reportStructure)
+            return Fail(string.Join("；", reportStructure));
         // 排除條件的 soonDays 明確寫 null 時拒絕（複審 G2）：反序列化後 null 和沒寫分不出來，依原始鍵判斷，與 app.schema.json 一致
         if (obj["ledgers"] is JsonArray soonLedgers
             && soonLedgers.OfType<JsonObject>().Where(l => l["balance"] is JsonObject b && b["exclude"] is JsonArray)
@@ -135,6 +138,21 @@ public static class AppJson
     /// 格式 18 的新鍵（狀態 amending、事件 amend、欄位設定 toleranceField、defaultChain）在 17 以下出現就拒絕（s2f §9.1）：
     /// 依原始 JSON 的鍵存在性判斷，值是 null 也算，與 app.schema.json 一致（反序列化後 null 和沒寫分不出來）。
     /// </summary>
+    internal static List<string> Format26KeysInOlderFormat(JsonObject obj)
+    {
+        var errors = new List<string>();
+        if (obj["reports"] is not JsonArray reports) return errors;
+        foreach (var report in reports.OfType<JsonObject>())
+        {
+            if (report["definition"] is not JsonObject definition) continue;
+            var code = report["code"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+            foreach (var key in new[] { "subtotals", "topN" })
+                if (definition.ContainsKey(key))
+                    errors.Add($"reports[{code}].definition.{key}: formatVersion {AppPackageValidator.ReportStructureFormatVersion} 才支援 {key}");
+        }
+        return errors;
+    }
+
     internal static List<string> Format18KeysInOlderFormat(JsonObject obj, int version)
     {
         var errors = new List<string>();

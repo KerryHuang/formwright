@@ -2,6 +2,7 @@ using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.ReportService.Data;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Reports;
 using DynamicModules.Domain.ValueObjects;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
@@ -246,6 +247,14 @@ public static partial class AppPackageValidator
                 var lat = $"{at}.definition.measures[{j}].label";
                 if (p.FormatVersion < MeasureLabelFormatVersion) errors.Add($"{lat}: formatVersion {MeasureLabelFormatVersion} 才支援量值名稱");
                 else CheckText(label, lat, errors, p.FormatVersion, ReportRules.MaxNameLength);
+            }
+            if (r.Definition.Subtotals && r.Definition.Groups.Count < 2) errors.Add($"{at}.definition.subtotals: 需要兩個以上的分組");
+            if (r.Definition.TopN is { } topN)
+            {
+                if (r.Definition.Measures.All(m => m?.Id != topN.By)) errors.Add($"{at}.definition.topN.by: 必須是本報表的量值 Id");
+                if (topN.Scope is not (ReportTopN.Scopes.All or ReportTopN.Scopes.PerParent)) errors.Add($"{at}.definition.topN.scope: 只能是 all 或 perParent");
+                else if (topN.Scope == ReportTopN.Scopes.PerParent && r.Definition.Groups.Count < 2) errors.Add($"{at}.definition.topN.scope: perParent 需要兩個以上的分組");
+                if (topN.N < 1) errors.Add($"{at}.definition.topN.n: 必須是正整數");
             }
             foreach (var e in AppReportCodec.ToDefinition(r.Definition, lookups).Errors) errors.Add($"{at}.definition: {e}");
             foreach (var e in masterErrors.Distinct()) errors.Add($"{at}.definition: {e}");

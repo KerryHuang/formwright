@@ -28,6 +28,8 @@ public record ReportRunOptions(
 /// DetailRows 每列的順序對齊 Columns 中 Role 為 field 的欄。DetailTotal 是明細全部的列數；DetailTruncated 表示畫面上限截掉了部分列（<see cref="ReportRules.CapDetail"/>），Total 不受影響。
 /// TaskIds 只有任務資料來源且有明細時有值，與 DetailRows 逐列對齊（taskEvents 同一任務的兩列對回同一個 Id）；模組報表為 null、不輸出（J12）。
 /// 截斷明細一律走 <see cref="ReportRules.TakeDetail"/>，兩者才會一起截。
+/// Subtotals 是各層小計（只有定義開了小計才有）、Others 是前 N 名併出的「其他」（只有開了才有），Groups 的 Rank 是前 N 名的名次；
+/// 三者都可省略，舊前端忽略即可（s3b3 設計 §11、D-12）。
 /// </summary>
 public record ReportResult(
     string State, string? Message, string RowMeaning, IReadOnlyList<ReportColumn> Columns,
@@ -36,7 +38,9 @@ public record ReportResult(
     int? DetailTotal = null, bool DetailTruncated = false,
     IReadOnlyList<decimal?>? Cumulative = null, ReportCompare? Compare = null, bool IgnoresDateFilter = false,
     string? Engine = null, IReadOnlyList<string>? FallbackReasons = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<long>? TaskIds = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<long>? TaskIds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReportSubtotal>? Subtotals = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReportOthers>? Others = null);
 
 /// <summary>與前幾期平均的比較：PreviousAverage 是前 N 期第一個量值的平均，DeltaPercent 是目前值相對它的百分比（平均為 0 時為 null）。</summary>
 public record ReportCompare(decimal? PreviousAverage, decimal? DeltaPercent);

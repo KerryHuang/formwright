@@ -20,7 +20,8 @@ public class SaveDashboardLayoutHandler(IDashboardRepository dashboards, IUnitOf
         var scope = await access.FindAsync(request.Id, viewer, ct);
         if (scope is null) return ServiceResult.NotFound(DashboardRules.NotFound);
 
-        var errors = DashboardRules.CheckLayout(request.Layout, await limitReader.GetAsync(ct), await limitReader.MaxCardsAsync(ct), scope.EffectiveLayout.Cards.Count);
+        var errors = DashboardRules.CheckLayout(request.Layout, await limitReader.GetAsync(ct), await limitReader.MaxCardsAsync(ct),
+            scope.EffectiveLayout.Cards.Count, scope.EffectiveLayout.Cards);
         if (!scope.IsAssigned && request.Name is not null && ReportRules.CheckName(requiredText, request.Name, scope.Dashboard.NameI18n) is { } nameError) errors.Add(nameError);
         if (errors.Count == 0)
         {

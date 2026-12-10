@@ -19,7 +19,8 @@ public static class ReportText
         Title = "report." + nameof(Title), FieldPath = "report." + nameof(FieldPath), Deleted = "report." + nameof(Deleted), NoPermission = "report." + nameof(NoPermission), Blank = "report." + nameof(Blank),
         Overdue = "report." + nameof(Overdue), DueSoon = "report." + nameof(DueSoon), DueMarked = "report." + nameof(DueMarked),
         Yes = "report." + nameof(Yes), No = "report." + nameof(No),
-        ExportTotal = "report." + nameof(ExportTotal), DedupedNote = "report." + nameof(DedupedNote), Unshared = "report." + nameof(Unshared), ReportGone = "report." + nameof(ReportGone);
+        ExportTotal = "report." + nameof(ExportTotal), ExportRank = "report." + nameof(ExportRank), ExportSubtotal = "report." + nameof(ExportSubtotal),
+        ExportOthers = "report." + nameof(ExportOthers), DedupedNote = "report." + nameof(DedupedNote), Unshared = "report." + nameof(Unshared), ReportGone = "report." + nameof(ReportGone);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -65,6 +66,10 @@ public static class ReportText
         [DueSoon] = ("快到期", "Due soon", "ใกล้ถึงกำหนด", "Sắp đến hạn"),
         [DueMarked] = ("{0}（{1}）", "{0} ({1})", "{0} ({1})", "{0} ({1})"),
         [ExportTotal] = ("總計", "Total", "รวม", "Tổng"),
+        // s3b3 小計與前 N 名：匯出的名次欄名、小計列與其他列的名稱
+        [ExportRank] = ("名次", "Rank", "อันดับ", "Hạng"),
+        [ExportSubtotal] = ("{0} 小計", "{0} subtotal", "ยอดรวมย่อย {0}", "Tổng phụ {0}"),
+        [ExportOthers] = ("其他", "Others", "อื่น ๆ", "Khác"),
         [Unshared] = ("此報表已不再分享", "This report is no longer shared", "รายงานนี้ไม่ได้แชร์อีกต่อไป", "Báo cáo này không còn được chia sẻ"),
         [ReportGone] = ("報表已不存在", "The report no longer exists", "ไม่มีรายงานนี้อีกต่อไป", "Báo cáo không còn tồn tại"),
         [DedupedNote] = ("總計每筆記錄只算一次；同一筆可能出現在多列或多個分組，所以各列相加不一定等於總計。",

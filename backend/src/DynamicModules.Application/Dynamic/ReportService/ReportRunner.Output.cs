@@ -96,13 +96,41 @@ public partial class ReportRunner
         return text.Length == 0 ? null : text;
     }
 
+    /// <param name="prefixIndex">
+    /// 有值時是階層式排序（開了小計或每組內前 N 名，s3b3 §5.2）：先依第一層排、再在各自的上層內排；排序鍵是量值時，上層用前綴重算的小計值。
+    /// prefixIndex[k] 是前 k + 1 個分組的結果，以 <see cref="PrefixId"/> 索引；null 時是原本的扁平排序。
+    /// </param>
     private List<ReportGroupResult> LabeledGroups(
-        IReadOnlyList<ReportGroupResult> groups, ReportDefinition d, IReadOnlyDictionary<string, Bound> bound, RunContext ctx)
+        IReadOnlyList<ReportGroupResult> groups, ReportDefinition d, IReadOnlyDictionary<string, Bound> bound, RunContext ctx,
+        IReadOnlyList<IReadOnlyDictionary<string, ReportGroupResult>>? prefixIndex = null)
     {
         var fields = d.Groups.Select(g => bound[ReportCalculator.KeyOf(g.Field)]).ToList();
         var sorted = groups.ToList();
+        // 沒有排序時前 N 名照名次排（s3b3 §6.2）；有排序就照排序
+        var byRank = d.TopN is not null && d.Sort.Count == 0;
+        IReadOnlyDictionary<string, decimal?> ValuesAt(ReportGroupResult g, int level) =>
+            level == fields.Count - 1 ? g.Values
+            : prefixIndex![level].TryGetValue(PrefixId(g.GroupKeys, level + 1), out var p) ? p.Values : new Dictionary<string, decimal?>();
         sorted.Sort((x, y) =>
         {
+            if (prefixIndex is not null)
+            {
+                for (var level = 0; level < fields.Count; level++)
+                {
+                    foreach (var s in d.Sort)
+                    {
+                        int c;
+                        if (d.Measures.Any(m => m.Id == s.Key)) c = CompareNullable(ValuesAt(x, level).GetValueOrDefault(s.Key), ValuesAt(y, level).GetValueOrDefault(s.Key), s.Desc);
+                        else if (fields.FindIndex(f => f.Key == s.Key) == level) c = CompareKeys(fields[level], x.GroupKeys[level], y.GroupKeys[level], s.Desc);
+                        else continue;
+                        if (c != 0) return c;
+                    }
+                    if (byRank && level == fields.Count - 1 && x.Rank is { } rx && y.Rank is { } ry && rx != ry) return rx.CompareTo(ry);
+                    var natural = CompareKeys(fields[level], x.GroupKeys[level], y.GroupKeys[level], false);
+                    if (natural != 0) return natural;
+                }
+                return 0;
+            }
             foreach (var s in d.Sort)
             {
                 int c;
@@ -118,6 +146,7 @@ public partial class ReportRunner
                 }
                 if (c != 0) return c;
             }
+            if (byRank && x.Rank is { } rx2 && y.Rank is { } ry2 && rx2 != ry2) return rx2.CompareTo(ry2);
             for (var i = 0; i < fields.Count; i++)
             {
                 var c = CompareKeys(fields[i], x.GroupKeys[i], y.GroupKeys[i], false);
@@ -125,8 +154,7 @@ public partial class ReportRunner
             }
             return 0;
         });
-        return sorted.Select(g => new ReportGroupResult(
-            g.GroupKeys, g.GroupKeys.Select((k, i) => GroupLabel(fields[i], k, ctx)).ToList(), g.Values)).ToList();
+        return sorted.Select(g => g with { GroupLabels = g.GroupKeys.Select((k, i) => GroupLabel(fields[i], k, ctx)).ToList() }).ToList();
     }
 
     private static int CompareNullable(decimal? x, decimal? y, bool desc)
