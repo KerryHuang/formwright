@@ -41,8 +41,10 @@ public static class DemoDashboards
                 CardOptions.None with { TopN = 5, Cumulative = true }, DemoText.Of("前 5 大客戶（累計占比）", "Top 5 customers (cumulative share)", "ลูกค้า 5 อันดับแรก (สัดส่วนสะสม)", "5 khách hàng hàng đầu (tỷ lệ lũy kế)")),
             new("近 90 天各客戶訂單金額", "table", 0, 6, 4, 4,
                 CardOptions.None with { TopN = 5, SortKey = "amount", SortDesc = true }, DemoText.Of("金額前 5 大客戶", "Top 5 customers by amount", "ลูกค้า 5 อันดับแรกตามยอดเงิน", "5 khách hàng hàng đầu theo giá trị")),
+            // 引用銷售套件自帶的報表（s3b3）：報表層的前 N 名，每位業務各列前 3 大客戶，其餘併成「其他」
+            new("每位業務前 3 大客戶（含其他）", "table", 0, 10, 12, 4, Plain, null),
             // 內建任務報表（kr3 Q4）：業務主管看到整個部門、業務只看到自己，同一張卡片不同數字
-            BuiltIn(ReportService.BuiltInReports.Workload, "bar", 0, 10, 12, 4),
+            BuiltIn(ReportService.BuiltInReports.Workload, "bar", 0, 14, 12, 4),
         ]),
         new(DemoText.Of(Equipment, "Equipment & maintenance dashboard", "แดชบอร์ดอุปกรณ์และการบำรุงรักษา", "Bảng điều khiển thiết bị và bảo trì"), ["maint", "floor", "mis"],
         [
