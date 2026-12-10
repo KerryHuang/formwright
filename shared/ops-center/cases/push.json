@@ -57,6 +57,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -78,6 +79,7 @@
         "open": [],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -235,6 +237,67 @@
             "reason": "manual"
           }
         ],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "結案還沒送完（緩衝內或下一頁）",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 3,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     }
@@ -297,6 +360,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -357,6 +421,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "samples": []
       }
@@ -419,6 +484,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -478,7 +544,8 @@
           }
         ],
         "openTruncated": 0,
-        "resolved": []
+        "resolved": [],
+        "resolvedPending": 0
       }
     },
     {
@@ -537,6 +604,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -597,6 +665,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -657,6 +726,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -717,6 +787,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -776,6 +847,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -834,6 +906,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -892,6 +965,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -952,6 +1026,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1012,6 +1087,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1072,6 +1148,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1132,6 +1209,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1183,6 +1261,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1240,6 +1319,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1306,6 +1386,7 @@
             "reason": "deleted"
           }
         ],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1366,6 +1447,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
       }
     },
@@ -1426,6 +1508,7 @@
         ],
         "openTruncated": -1,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1486,6 +1569,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1545,6 +1629,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1605,6 +1690,7 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
@@ -1665,6 +1751,189 @@
         ],
         "openTruncated": 0,
         "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "結案待送數缺",
+      "path": "/resolvedPending",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "結案待送數為負",
+      "path": "/resolvedPending",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": -1,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "結案待送數給成字串",
+      "path": "/resolvedPending",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": "1",
         "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     }

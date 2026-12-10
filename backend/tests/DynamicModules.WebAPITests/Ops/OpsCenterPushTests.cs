@@ -144,12 +144,16 @@ public class OpsCenterPushTests : IDisposable
         _client.Push = _ => FakeOpsCenterClient.Reply(200, """{"code":"accepted"}""");
         await Push();
         JsonNode.Parse(_client.Pushed[2])!["resolved"]!.AsArray().Should().BeEmpty("結案才 30 秒，交易可能還沒全部提交");
+        // 複審 r2 M1：緩衝內的結案算待送，維運中心先不把它判成消失
+        JsonNode.Parse(_client.Pushed[2])!["resolvedPending"]!.GetValue<int>().Should().Be(1);
+        JsonNode.Parse(_client.Pushed[0])!["resolvedPending"]!.GetValue<int>().Should().Be(0);
         _app.Time.Advance(TimeSpan.FromSeconds(31));
         await Push();
         var third = JsonNode.Parse(_client.Pushed[3])!;
         third["open"]!.AsArray().Should().BeEmpty();
         third["resolved"]!.AsArray().Select(r => (r!["fingerprint"]!.GetValue<string>(), r["reason"]!.GetValue<string>()))
             .Should().Equal((incident.Fingerprint, "manual"));
+        third["resolvedPending"]!.GetValue<int>().Should().Be(0, "都送了");
         (await SentLogs()).Should().HaveCount(3, "快照有變（open 清空、再加上結案清單）就記");
 
         _app.Time.Advance(TimeSpan.FromMinutes(1));

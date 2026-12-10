@@ -315,6 +315,50 @@ describe("比對與推播（§5.4、§6.5）", () => {
     expect(await (await h.push(snapshot(T0 + 5 * MINUTE, [x], { openTruncated: 2 }))).json()).toEqual({ code: "unchanged" });
   });
 
+  it("複審 r2 M1：開啟 → 結案後 30 秒推送（還在緩衝、resolvedPending 1）不判消失 → 61 秒推送帶正式結案：原因 manual、只回覆一次", async () => {
+    const h = pushHarness();
+    const a = item();
+    await h.push(snapshot(T0, [a]));
+    const resolvedAt = T0 + MINUTE;
+    h.clock.t = resolvedAt + 30_000;
+    expect(await (await h.push(snapshot(h.clock.t, [], { resolvedPending: 1 }))).json()).toEqual({ code: "accepted", transitions: 0 });
+    expect((await incidents())[0]).toMatchObject({ status: "open", resolved_reason: null });
+    h.clock.t = resolvedAt + 61_000;
+    const done = snapshot(h.clock.t, [], { resolved: [{ fingerprint: a.fingerprint, resolvedUtc: iso(resolvedAt), reason: "manual" }] });
+    expect(await (await h.push(done)).json()).toEqual({ code: "accepted", transitions: 1 });
+    // 產品沒收到回應、重送
+    h.clock.advance(MINUTE);
+    expect(await (await h.push({ ...done, generatedUtc: iso(h.clock.t) })).json()).toEqual({ code: "accepted", transitions: 0 });
+    expect((await incidents())[0]).toMatchObject({ status: "resolved", resolved_reason: "manual", resolved_utc: iso(resolvedAt) });
+    expect((await historyRows()).map((r) => r.transition)).toEqual(["opened", "resolved"]);
+    expect((await outbox()).filter((o) => o.dedupe_key.includes(":resolved:")).map((o) => o.dedupe_key)).toEqual([`inc:c-001:${a.fingerprint}:resolved:0`]);
+  });
+
+  it("複審 r2 M1：已判成消失（missingFromSnapshot）的事件，後到的正式結案校正結案時間與原因並補一則「已結案」；重送不重複", async () => {
+    const h = pushHarness();
+    const a = item();
+    await h.push(snapshot(T0, [a]));
+    const resolvedAt = T0 + MINUTE;
+    h.clock.t = resolvedAt + 30_000;
+    await h.push(snapshot(h.clock.t, []));
+    expect((await incidents())[0]).toMatchObject({ status: "resolved", resolved_reason: "missingFromSnapshot" });
+    expect((await outbox()).some((o) => o.dedupe_key.includes(":resolved:"))).toBe(false);
+    h.clock.t = resolvedAt + 61_000;
+    const done = snapshot(h.clock.t, [], { resolved: [{ fingerprint: a.fingerprint, resolvedUtc: iso(resolvedAt), reason: "manual" }] });
+    expect(await (await h.push(done)).json()).toEqual({ code: "accepted", transitions: 1 });
+    h.clock.advance(MINUTE);
+    expect(await (await h.push({ ...done, generatedUtc: iso(h.clock.t) })).json()).toEqual({ code: "accepted", transitions: 0 });
+    expect((await incidents())[0]).toMatchObject({ status: "resolved", resolved_reason: "manual", resolved_utc: iso(resolvedAt) });
+    expect((await historyRows()).map((r) => [r.transition, r.detail])).toEqual([["opened", null], ["vanished", "missingFromSnapshot"], ["resolved", "manual"]]);
+    const replies = (await outbox()).filter((o) => o.dedupe_key.includes(":resolved:"));
+    expect(replies.map((o) => [o.channel, o.reply_to_key])).toEqual([["telegram", `inc:c-001:${a.fingerprint}:opened:0`]]);
+    // 回歸過的（重開後又結案）不受影響：正常的已結案不會被另一份結案清單改寫
+    h.clock.advance(MINUTE);
+    const other = snapshot(h.clock.t, [], { resolved: [{ fingerprint: a.fingerprint, resolvedUtc: iso(h.clock.t - 90_000), reason: "expired" }] });
+    expect(await (await h.push(other)).json()).toEqual({ code: "accepted", transitions: 0 });
+    expect((await incidents())[0]).toMatchObject({ resolved_reason: "manual", resolved_utc: iso(resolvedAt) });
+  });
+
   it("沒推過的事件結案不推（客戶設定類）", async () => {
     const h = pushHarness();
     await h.push(snapshot(T0, [item({ category: "config", source: "config" })]));

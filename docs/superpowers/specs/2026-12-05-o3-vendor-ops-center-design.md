@@ -243,6 +243,7 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
 | `open[].count`、`firstSeenUtc`、`lastSeenUtc`、`firstVersion`、`lastVersion`、`lastRequestId`、`regression`、`reopenCount` | | |
 | `openTruncated` | 沒放進來的未結事件數 | |
 | `resolved[]` | 上次成功推送後結案的事件：`fingerprint`、`resolvedUtc`、`reason`（上限 200，超過的下一輪再送） | `(ResolvedUtc, Id)` 大於水位 `opsCenter.pushedThroughUtc`（格式同匿名回報的 `{ISO 時間}#{Id}`，同一時間結案的多件不會漏；第一次推送沒有水位，不補送歷史結案，水位直接設到組快照的時間減緩衝；o3c 實作定）。只取結案時間早於「組快照時間 − 60 秒」的：結案時間在交易裡就定了，較早結案的交易可能較晚提交，水位先越過它就永遠漏送，緩衝之內的留到下一輪（o3c r2 實作定，審查 S4） |
+| `resolvedPending` | 水位之後已結案、這份快照還沒放進 `resolved[]` 的件數（緩衝內或下一頁）；不算進雜湊 | 水位之後的結案總數減去放進去的件數（o3c r4 實作定，複審 M1） |
 | `snapshotHash` | `open` 與 `health` 正規化後的 SHA-256（十六進位），維運中心拿來判斷「沒變」 | |
 
 **絕對不送**：`NormalizedMessage`、樣本（原始訊息、stack、使用者、瀏覽器）、站內通知內容、稽核。測試以維運設計 B09 的同一句「客戶 王小明 token=abc123 fwp_… 無法出貨」驗證快照原文完全不含這些字（O3-AC15）。
@@ -308,7 +309,12 @@ signature = base64url(HMAC-SHA256(key, canonical))
 | 快照有、嚴重度降低 | `deescalated` | 不推 |
 | 快照有、次數或時間變了 | `updated` | 不推 |
 | `resolved[]` 有 | `resolved` | 只有原本推播過的事件才推「已結案」，同一則訊息回覆原推播（Telegram `reply_parameters`） |
-| 維運中心記為未結、快照沒有、`resolved[]` 也沒有，而且 `openTruncated` 為 0 | `vanished`：記為結案、原因 `missingFromSnapshot`（產品端資料被清或還原） | 不推 |
+| `resolved[]` 有、維運中心已判成消失（原因 `missingFromSnapshot`） | `resolved`：校正結案時間與原因 | 同上，補一則「已結案」 |
+| 維運中心記為未結、快照沒有、`resolved[]` 也沒有，而且 `openTruncated` 與 `resolvedPending` 都是 0 | `vanished`：記為結案、原因 `missingFromSnapshot`（產品端資料被清或還原） | 不推 |
+
+事件一結案就退出 `open[]`，但要過了緩衝（60 秒）才進 `resolved[]`，結案多時還可能排到下一頁。這段時間它兩邊都不在。所以產品帶 `resolvedPending`，大於 0 時維運中心不做消失判定，等正式結案送來（o3c r4 實作定，複審 M1）。
+
+萬一仍先判成消失，後到的正式結案照樣套用：結案時間與原因改成產品送來的值，歷程多一列 `resolved`，推播過的補一則「已結案」。其他已結案的事件不會被結案清單改寫，所以重送同一份結案清單不會重記歷程或重推（「已結案」推播的 dedupe_key 一個重開次數只有一則）。
 
 4. 這些寫入與推播佇列的列放在同一個 `db.batch()`（D1 的批次是一個交易）；寫入失敗回 503，產品下一輪重送同一份快照。並行的另一份快照先套用時，這一批整個不成立，回 503 `conflict`（o3c r2 實作定，審查 S3）：不和舊快照共用 409 `staleSnapshot`，因為產品把 409 當成功、推進結案水位，被擠掉的若是較新的快照，它的 `resolved[]` 就再也不會送。
 5. 更新實例的 `last_snapshot_hash`、`last_generated_utc`、版本、心跳。
@@ -1207,7 +1213,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 10. **控制台的 CPU 10 ms**：每次請求一次 HMAC-SHA256 與 D1 查詢，理論上夠，未實測（§21）。
 11. **控制台登入只靠 Telegram**（O3-U10）：少一道 Cloudflare 邊緣驗證、Telegram 帳號被盜即可登入、發碼上限可被惡意用完讓廠商一小時登不進來；對策見 §14 控制台條列與 §13.2.3。
 12. **探測網址的內網檢查只看字面值**（§14）：網域名稱解析到內網位址的情況，Workers 的 `fetch` 不給解析結果、也沒有連線前的位址檢查掛勾，擋不到；目標只有廠商自己能在控制台新增，風險限於廠商誤填。
-13. **結案清單的緩衝 60 秒**（§5.2，o3c r2）：結案交易比緩衝還晚提交時（寫入鎖等待上限調超過 60 秒、或設成不限），那件結案可能漏送；維運中心之後以 `missingFromSnapshot`（`openTruncated` 為 0 時）結案，結案原因記錯、不回覆「已結案」。
+13. **結案清單的緩衝 60 秒**（§5.2，o3c r2）：結案交易比緩衝還晚提交時（寫入鎖等待上限調超過 60 秒、或設成不限），那件結案可能漏送；維運中心之後以 `missingFromSnapshot`（`openTruncated` 與 `resolvedPending` 都是 0 時）結案，結案原因記錯、不回覆「已結案」。這件的結案時間早於水位，`resolvedPending` 也不會算到它，所以不會被後到的正式結案校正（§5.4）。
 
 ## 21. 未驗證（開工第一步實測）
 

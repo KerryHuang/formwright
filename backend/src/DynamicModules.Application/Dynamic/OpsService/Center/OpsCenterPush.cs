@@ -65,10 +65,15 @@ public sealed class OpsCenterPush(
         var resolved = watermark is { } w
             ? await incidents.ListResolvedAfterAsync(w.Utc, w.Id, settled, PushSnapshot.MaxResolved, ct)
             : [];
+        // 水位之後已結案、這一輪還沒放進去的（緩衝內、或下一頁）：快照帶這個數，維運中心在送完之前不把它們判成消失（複審 r2 M1）。
+        // 在結案清單之後才數：中間新結案的只會多算（多等一輪），不會少算
+        var from = watermark ?? new TelemetryCursor(settled, long.MaxValue);
+        var backlog = await incidents.CountResolvedAfterAsync(from.Utc, from.Id, ct);
         // 推送間隔隨快照送出：維運中心據此放寬這個實例的中斷門檻（§6.3，o3c r2 審查 S2）
         var interval = await policy.IntAsync(PolicyCatalog.OpsCenterPushMinutes, ct);
         var built = PushSnapshot.Build(generated, new PushSnapshot.Instance(env.Version, env.Commit, database.Provider, interval),
-            OpsMonitorReader.Overall(states.Select(s => s.Status)), states.Select(s => (s.Code, s.Status)).ToList(), unresolved, resolved);
+            OpsMonitorReader.Overall(states.Select(s => s.Status)), states.Select(s => (s.Code, s.Status)).ToList(), unresolved, resolved,
+            resolvedBacklog: backlog);
         var through = resolved.Count > 0 ? built.Through : watermark is null ? new TelemetryCursor(settled, long.MaxValue) : null;
 
         if (OpsCenterSchemas.PushError(built.Json) is { } localError)
@@ -239,9 +244,10 @@ public static partial class PushSnapshot
     /// <summary>
     /// 組快照（§5.2）。件數之外再按 UTF-8 位元組截斷（M1 r2）：未結事件依嚴重度、最近發生排序後從尾端丟，丟掉的算進 <c>openTruncated</c>；
     /// 結案清單先保留最多四分之一的預算（事件多時也送得出結案，不會一直被未結事件擠掉），只取前段，水位只推進到實際放進去的最後一件。
+    /// <paramref name="resolvedBacklog"/> 是水位之後已結案的總數（含緩衝內），減掉放進去的件數就是 <c>resolvedPending</c>。
     /// </summary>
     public static Built Build(DateTime generatedUtc, Instance instance, string overall, IReadOnlyList<(string Code, string Status)> checks,
-        IReadOnlyList<OpsIncident> unresolved, IReadOnlyList<OpsIncident> resolved, int? maxBytes = null)
+        IReadOnlyList<OpsIncident> unresolved, IReadOnlyList<OpsIncident> resolved, int? maxBytes = null, int resolvedBacklog = 0)
     {
         var limit = maxBytes ?? OpsCenterSchemas.PushMaxBytes;
         var candidates = unresolved
@@ -280,11 +286,13 @@ public static partial class PushSnapshot
                 open,
                 openTruncated = truncated,
                 resolved = resolvedItems.Take(resolvedCount).OfType<ResolvedItem>().ToList(),
+                // 還沒送的結案數（不算進雜湊）：大於 0 時維運中心不判定消失
+                resolvedPending = Math.Clamp(resolvedBacklog - resolvedCount, 0, 1_000_000_000),
                 snapshotHash = hash,
             });
         }
 
-        // 預算：上限 − 餘裕 − 空殼（open、resolved 都空、openTruncated 取最大位數）；每件多一個逗號
+        // 預算：上限 − 餘裕 − 空殼（open、resolved 都空、openTruncated 與 resolvedPending 取最大位數）；每件多一個逗號
         var budget = limit - ByteMargin - Bytes(Compose([], 0, out _));
         static int Size(object item) => JsonSerializer.SerializeToUtf8Bytes(item).Length + 1;
         var resolvedSizes = resolvedItems.Select(r => r is null ? 0 : Size(r)).ToList();

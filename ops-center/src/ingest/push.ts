@@ -60,6 +60,8 @@ export interface Snapshot {
   open: OpenItem[];
   openTruncated: number;
   resolved: { fingerprint: string; resolvedUtc: string; reason: string }[];
+  /** 產品還沒送的結案數（緩衝內或下一頁）：大於 0 時不判定消失（複審 r2 M1）。 */
+  resolvedPending: number;
   snapshotHash: string;
 }
 
@@ -381,12 +383,15 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
     stmts.push(...enqueue);
   }
 
-  // 結案（§5.4）：只有推播過的事件才推「已結案」，回覆原推播（只走 Telegram，回覆標記只在 Telegram 有意義）
+  // 結案（§5.4）：只有推播過的事件才推「已結案」，回覆原推播（只走 Telegram，回覆標記只在 Telegram 有意義）。
+  // 已被判成消失（missingFromSnapshot）的，後到的正式結案照樣套用：校正結案時間與原因、補一則「已結案」（複審 r2 M1）；
+  // 其他已結案的略過（冪等：重送同一份結案清單不重記）
   const resolvedFps = new Set<string>();
   for (const r of snap.resolved) {
     resolvedFps.add(r.fingerprint);
     const ex = existing.get(r.fingerprint);
-    if (!ex || ex.status === "resolved" || openFps.has(r.fingerprint)) continue;
+    if (!ex || openFps.has(r.fingerprint)) continue;
+    if (ex.status === "resolved" && ex.resolved_reason !== "missingFromSnapshot") continue;
     transitions++;
     stmts.push(db.stmt(
       `UPDATE incident SET status = 'resolved', resolved_utc = ?, resolved_reason = ?, updated_utc = ? WHERE instance_id = ? AND fingerprint = ?${g}`,
@@ -411,8 +416,9 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
     }
   }
 
-  // 消失（§5.4 vanished）：維運中心記為未結、快照沒有、結案清單也沒有，而且沒有截斷 → 記為結案，不推
-  if (snap.openTruncated === 0) {
+  // 消失（§5.4 vanished）：維運中心記為未結、快照沒有、結案清單也沒有，而且沒有截斷、產品也沒有還沒送的結案 → 記為結案，不推。
+  // 還有結案沒送完（緩衝內或下一頁，resolvedPending > 0）時先不判定：那件多半就在裡面，等正式結案送來（複審 r2 M1）
+  if (snap.openTruncated === 0 && snap.resolvedPending === 0) {
     for (const ex of existingRows) {
       if (ex.status === "resolved" || openFps.has(ex.fingerprint) || resolvedFps.has(ex.fingerprint)) continue;
       transitions++;

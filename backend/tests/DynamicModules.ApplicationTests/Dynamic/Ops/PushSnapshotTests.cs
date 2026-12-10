@@ -118,7 +118,8 @@ public class PushSnapshotTests
         var incidents = Enumerable.Range(1, 50).Select(i => Incident(i, minutes: i)).ToList();
         var resolved = Enumerable.Range(1, 50).Select(i => ResolvedAt(1000 + i, minutes: i)).ToList();
 
-        var built = PushSnapshot.Build(T0, Inst, "ok", [], incidents, resolved, maxBytes: 8_000);
+        // 水位之後共 60 件已結案（另 10 件還在緩衝內，沒進結案清單）
+        var built = PushSnapshot.Build(T0, Inst, "ok", [], incidents, resolved, maxBytes: 8_000, resolvedBacklog: 60);
 
         Encoding.UTF8.GetByteCount(built.Json).Should().BeLessThanOrEqualTo(8_000);
         OpsCenterSchemas.PushError(built.Json).Should().BeNull();
@@ -127,9 +128,12 @@ public class PushSnapshotTests
         res.Count.Should().BeInRange(1, 49);
         body["open"]!.AsArray().Count.Should().BeInRange(1, 49);
         built.Through.Should().Be(new TelemetryCursor(T0.AddMinutes(res.Count), 1000 + res.Count));
+        body["resolvedPending"]!.GetValue<int>().Should().Be(60 - res.Count, "複審 r2 M1：沒放進來的結案（下一頁與緩衝內）都算待送");
 
-        var none = PushSnapshot.Build(T0, Inst, "ok", [], [], resolved, maxBytes: 1_100);
+        var none = PushSnapshot.Build(T0, Inst, "ok", [], [], resolved, maxBytes: 1_100, resolvedBacklog: 50);
         JsonNode.Parse(none.Json)!["resolved"]!.AsArray().Should().BeEmpty("一件都放不下");
+        JsonNode.Parse(none.Json)!["resolvedPending"]!.GetValue<int>().Should().Be(50);
+        JsonNode.Parse(PushSnapshot.Build(T0, Inst, "ok", [], [], []).Json)!["resolvedPending"]!.GetValue<int>().Should().Be(0);
         none.Through.Should().BeNull("水位不動，下一輪再送");
     }
 

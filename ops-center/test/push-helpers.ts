@@ -48,7 +48,7 @@ export function snapshot(generated: number, open: OpenItem[], o: Partial<Snapsho
     schema: "fw.push.v1" as const, generatedUtc: iso(generated),
     instance: { version: "1.2.0", commit: "abc1234", database: "postgres", pushIntervalMinutes: 1 },
     health: { overall: "ok", checks: [{ code: "db.connect", status: "ok" }] },
-    open, openTruncated: 0, resolved: [], ...o,
+    open, openTruncated: 0, resolved: [], resolvedPending: 0, ...o,
   };
   return { ...base, snapshotHash: o.snapshotHash ?? fakeHash(JSON.stringify([base.open, base.health, base.openTruncated])) };
 }
