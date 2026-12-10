@@ -36,7 +36,7 @@ public partial class EffectApplier
             var dims = setup.AllocDims.Select(f => ReferenceId(values.GetValueOrDefault(f.Key))?.ToString(CultureInfo.InvariantCulture)).ToList();
             if (dims[0] is null) continue;   // 第一個維度空白不佔用
             var key = itemKey > 0 ? itemKey : run.SourceRecordId;
-            if (Amount(run, fx, lineModule, lineValues, setup.AllocQty) is not { } wanted)
+            if (await AmountAsync(run, fx, lineModule, lineValues, setup.AllocQty, ct) is not { } wanted)
                 return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationAmountInvalid, run.Event.NameI18n));
             var need = wanted - await OutstandingAsync(setup, fx.KeyFieldId!.Value, key, ct);
             if (need <= 0) continue;
@@ -73,7 +73,7 @@ public partial class EffectApplier
             decimal? remaining = null;
             if (fx.Amount is not null)
             {
-                if (Amount(run, fx, lineModule, lineValues, setup.AllocQty) is not { } amount)
+                if (await AmountAsync(run, fx, lineModule, lineValues, setup.AllocQty, ct) is not { } amount)
                     return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationAmountInvalid, run.Event.NameI18n));
                 if (amount <= 0) continue;
                 remaining = amount;
@@ -145,7 +145,7 @@ public partial class EffectApplier
                     var dims = setup.AllocDims.Select(f => ReferenceId(values.GetValueOrDefault(f.Key))?.ToString(CultureInfo.InvariantCulture)).ToList();
                     if (dims[0] is not null)
                     {
-                        if (Amount(run, fx, lineModule, current, setup.AllocQty) is not { } amount)
+                        if (await AmountAsync(run, fx, lineModule, current, setup.AllocQty, ct) is not { } amount)
                             return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationAmountInvalid, run.Event.NameI18n));
                         (wantDims, wanted) = (dims, Math.Max(amount, 0));
                     }
@@ -261,8 +261,9 @@ public partial class EffectApplier
         return rows.Sum(r => AvailabilityCalculator.Scaled(r.ScaledSum, setup.AllocQty));
     }
 
-    /// <summary>amount 公式的值，依佔用數量欄位的小數位數四捨五入；算不出數字時 null。</summary>
-    private decimal? Amount(EffectRun run, EventEffect fx, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, Field qty)
+    /// <summary>amount 公式的值，依佔用數量欄位的小數位數四捨五入；算不出數字時 null。日曆函式照工作日曆與營運時區算（HRM 設計 §6.3）。</summary>
+    private async Task<decimal?> AmountAsync(EffectRun run, EventEffect fx, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, Field qty,
+        CancellationToken ct)
     {
         var f = fx.Amount!;
         var module = f.Side == "line" ? lineModule ?? run.SourceModule : run.SourceModule;
@@ -275,7 +276,7 @@ public partial class EffectApplier
             if (fields.TryGetValue(id, out var referenced) && referenced.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent or FieldType.Formula
                 && values.GetValueOrDefault(referenced.Key) is null or { ValueKind: JsonValueKind.Null })
                 values[referenced.Key] = JsonSerializer.SerializeToElement(0);
-        var value = FormulaEvaluator.Evaluate(parsed.Node, module, values, Time.Today, ScaledNumber.ScaleOf(qty));
+        var value = FormulaEvaluator.Evaluate(parsed.Node, module, values, await envs.ForExpressionAsync(f.Expr, ct), ScaledNumber.ScaleOf(qty));
         return Number(value) is { } d ? Round(d, qty) : null;
     }
 
