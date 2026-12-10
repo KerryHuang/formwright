@@ -28,11 +28,13 @@ internal sealed record AppDeleteContribution(Module Module, Field Field, string 
 /// <summary>
 /// 刪除應用程式前的唯讀盤點：擋下原因、將清除的筆數、貢獻欄位的處理、它自己的報表。
 /// 刪除預檢（GET apps/{key}/delete-check）與 DELETE 共用，判斷只有這一份。
+/// 擋下項目回傳前經 <see cref="DeleteSourceMask"/> 遮罩呼叫者看不到的引用來源（#285，同設計器刪除 #279；系統管理員也遮），
+/// 所以預檢與 DELETE 被擋的 409 都是遮罩後的清單；能不能刪在遮罩前就算好，遮罩不改變結果。
 /// </summary>
 public sealed class AppDeleteInspector(
     IAppRepository apps, IModuleRepository modules, DeletePlanner planner, AppDependencyChecker dependencies,
     IReportRepository reports, IDashboardRepository dashboards, ISharedMasterRepository shared, IDeletionRepository deletion,
-    DynamicModules.Application.Common.RequestLocale requestLocale, IntegrationUninstallPlanner uninstaller)
+    DynamicModules.Application.Common.RequestLocale requestLocale, IntegrationUninstallPlanner uninstaller, DeleteSourceMask mask)
 {
     public async Task<AppDeleteInventory> InspectAsync(App app, CancellationToken ct)
     {
@@ -79,10 +81,13 @@ public sealed class AppDeleteInspector(
         var records = 0;
         var indexRows = 0;
         var historyRows = 0;
+        // 遮罩判斷呼叫者自己的個人版是否也引用目標：成員模組的全部欄位、貢獻欄位與卸除欄位（被引用就擋下的欄位）
+        var targetFieldIds = scope.ExemptFieldIds.Concat(uninstallFieldIds).ToHashSet();
         foreach (var m in members)
         {
             var plan = await planner.PlanAsync(DeleteTarget.Module, m.Key, 0, ct, keys, scope);
             if (plan is null) continue;
+            targetFieldIds.UnionWith(plan.FieldIds);
             blockers.AddRange(plan.Check.Blockers.Where(b => !(b.Kind == DeleteBlockerKind.Report && b.Id is { } id && ownReportIds.Contains(id))));
             records += plan.Check.Purge.Records;
             indexRows += plan.Check.Purge.IndexRows;
@@ -114,7 +119,8 @@ public sealed class AppDeleteInspector(
         var cleared = contributions.Where(c => c.Fate == ContributionFate.Purge).Sum(c => c.Values);
         List<ClearedField> List(IEnumerable<AppDeleteContribution> xs) =>
             xs.Select(c => new ClearedField(c.Module.Key, c.Field.LabelI18n.Resolve(requestLocale.Current), c.Values)).ToList();
-        var check = new DeleteAppCheck(blockers.Count == 0, blockers.DistinctBy(b => (b.Kind, b.ModuleKey, b.Id, b.Name, b.ReportName)).ToList(), purge,
+        var shown = await mask.ApplyAsync(blockers.DistinctBy(b => (b.Kind, b.ModuleKey, b.Id, b.Name, b.ReportName)).ToList(), targetFieldIds, ownReportIds, ct);
+        var check = new DeleteAppCheck(blockers.Count == 0, shown, purge,
             cleared, records + cleared, List(contributions.Where(c => c.Fate == ContributionFate.Purge)),
             List(contributions.Where(c => c.Fate == ContributionFate.Orphan)), ownReports);
         return new AppDeleteInventory(check, members, bindings, masterModules, uses)

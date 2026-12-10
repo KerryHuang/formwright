@@ -88,6 +88,29 @@ describe('AppDeleteDialog', () => {
     expect(text).toContain('報表『不良率報表』還在儀表板『品質看板』的個人版上，請先移除卡片');
   });
 
+  it('masked rows (sources the caller cannot see, #285) show the kind and the backend sentence, never the name template or null', async () => {
+    const hidden = (n: number) => `你看不到的引用來源 ${n} 個（例如別人的個人檢視、報表或儀表板）；請它們的擁有者先移除引用`;
+    api.getAppDeleteCheck.mockResolvedValue({
+      ...blocked,
+      blockers: [
+        { kind: 'report', id: 7, name: '分享給我的報表' },
+        { kind: 'report', name: hidden(2), count: 2, hidden: true },
+        { kind: 'dashboard', name: hidden(1), count: 1, hidden: true },
+        { kind: 'personalDashboard', name: hidden(3), count: 3, hidden: true },
+      ],
+    });
+    await mountDialog();
+    const rows = [...q('app-delete-blockers')!.querySelectorAll('.q-item')].map((r) => r.textContent!.trim());
+    expect(rows).toEqual([
+      '報表『分享給我的報表』引用它，請先處理',
+      `報表 · ${hidden(2)}`,
+      `儀表板 · ${hidden(1)}`,
+      `儀表板個人版 · ${hidden(3)}`,
+    ]);
+    expect(rawCodes(q('app-delete-blockers')!, ['report', 'dashboard', 'personalDashboard', 'null', 'undefined'])).toEqual([]);
+    expect(submit().disabled).toBe(true);
+  });
+
   it('event and report reasons are full sentences', async () => {
     api.getAppDeleteCheck.mockResolvedValue({
       ...blocked,

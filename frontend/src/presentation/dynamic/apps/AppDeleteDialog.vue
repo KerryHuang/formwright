@@ -88,7 +88,9 @@ function submit() {
 const SENTENCE_KINDS = ['liveRecords', 'appDependent', 'referenceField', 'dashboard', 'personalDashboard', 'appNotClosed', 'masterInUse', 'event', 'report', 'integrationHistory'];
 // 有專句的種類用專句；其他種類沿用設計器的種類名稱加後端給的名稱，沒有翻譯就顯示 kind 原字，不吞掉
 // 後端帶了模組顯示名稱、報表名稱就用（不顯示代碼）；舊版後端沒帶時退回原本的文案
+// 看不到的來源（hidden，#285）不套專句（專句要名稱），同設計器只列種類與後端說明句，說明句已含筆數
 function blockerLine(b: DeleteBlocker): string {
+  if (b.hidden) return [te(`designer.delete.kind.${b.kind}`) ? t(`designer.delete.kind.${b.kind}`) : b.kind, b.name].join(' · ');
   if (SENTENCE_KINDS.includes(b.kind)) {
     const key = b.reportName && (b.kind === 'dashboard' || b.kind === 'personalDashboard') ? `${b.kind}Report` : b.kind;
     const module = b.kind === 'liveRecords' ? b.name : (b.moduleName ?? b.moduleKey ?? '');
