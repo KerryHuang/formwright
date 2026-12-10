@@ -202,6 +202,16 @@ public class PolicyCatalogFixtureTests
     }
 
     [Fact]
+    public void BoardPolicies_FactoryAndRange()
+    {
+        // 階段 5 設計 §21.4
+        PolicyCatalog.ViewBoardMaxColumns.Should().Match<PolicyDefinition>(d =>
+            d.Code == "view.boardMaxColumns" && d.Scope == PolicyScope.System && d.Factory == "20" && d.Min == 5 && d.Max == 50);
+        PolicyCatalog.ViewBoardPageSize.Should().Match<PolicyDefinition>(d =>
+            d.Code == "view.boardPageSize" && d.Scope == PolicyScope.System && d.Factory == "20" && d.Min == 5 && d.Max == 100);
+    }
+
+    [Fact]
     public void Catalog_MatchesSharedFixture()
     {
         var fixture = JsonSerializer.Deserialize<Fixture>(File.ReadAllText(FixturePath()),

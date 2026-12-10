@@ -475,6 +475,14 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition DashboardMaxCards =
         new("dashboard.maxCards", "report", PolicyKind.Integer, PolicyScope.System, "40", 1, 100, Unit: "count");
 
+    /// <summary>記錄看板的欄數上限（階段 5 設計 §21.4）：使用者、參照分欄超過時，超出的併成唯讀的「其他」欄。</summary>
+    public static readonly PolicyDefinition ViewBoardMaxColumns =
+        new("view.boardMaxColumns", "view", PolicyKind.Integer, PolicyScope.System, "20", 5, 50, Unit: "count");
+
+    /// <summary>記錄看板每欄一次載入的卡片數（階段 5 設計 §21.4），捲到底再載下一頁。</summary>
+    public static readonly PolicyDefinition ViewBoardPageSize =
+        new("view.boardPageSize", "view", PolicyKind.Integer, PolicyScope.System, "20", 5, 100, Unit: "count");
+
     /// <summary>A26：重送保護（Idempotency-Key）紀錄保留天數；過期的在下一次帶 key 的寫入時清掉。代碼 maintenance.*，分類沿用 O1 的 ops。</summary>
     public static readonly PolicyDefinition MaintenanceIdempotencyRetentionDays =
         new("maintenance.idempotencyRetentionDays", "ops", PolicyKind.Integer, PolicyScope.System, "7", 1, 90, Unit: "days");
@@ -714,7 +722,8 @@ public static class PolicyCatalog
          AuthPasswordResetEnabled, AuthPasswordResetLinkMinutes, AuthPasswordResetMaxPerHour, AuthPasswordMinLength,
          AuthTwoFactorMode, AuthTwoFactorGroups, AuthTwoFactorRequireAdmins, AuthTwoFactorGraceDays, AuthTwoFactorRememberDays,
          LookupDeviationWarnPercent, LookupStaleWarnDays,
-         DataFeedEnabled, DataFeedRunHour, DataFeedPick, DataFeedNotifyAfterFailures, DataFeedCheckMinutes];
+         DataFeedEnabled, DataFeedRunHour, DataFeedPick, DataFeedNotifyAfterFailures, DataFeedCheckMinutes,
+         ViewBoardMaxColumns, ViewBoardPageSize];
 
     public static PolicyDefinition? Find(string code) =>
         All.FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.Ordinal));
