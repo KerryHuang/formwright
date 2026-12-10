@@ -245,6 +245,57 @@ public sealed class PeriodLockApiTests(TestApp app) : IClassFixture<TestApp>
         (await PeriodLockRig.ConflictMessageAsync(await _rig.ThroughAsync(d, "2020-11-30", client: planner))).Should().NotContainAny("1", "2", "3");
     }
 
+    /// <summary>
+    /// 複審必修 1：未完成筆數不經隱藏的狀態欄位或看不到的簽核外洩。範圍外記錄的進行中簽核不算進呼叫者的未完成數；
+    /// 狀態欄位對他隱藏時只回筆數與有沒有未完成，不回未完成數、總數，409 用不含數字的訊息；擋不擋仍以全部記錄判斷。
+    /// </summary>
+    [Fact]
+    public async Task TPL11_Preview_OpenHiddenWithStatusFieldOrInvisibleApproval()
+    {
+        var lockGroup = await GroupWithAsync("鎖定", "planner01");
+        var d = await _rig.SetupAsync([lockGroup]);
+        var planner = app.AsUser("planner01");
+        (await PeriodLockRig.CreateAsAsync(planner, d, "2020-11-03")).StatusCode.Should().Be(HttpStatusCode.Created);
+        var approving = await _rig.DocAsync(d, "2020-11-06", d.Posted);
+        var moduleId = Query(db => db.Set<Module>().Single(m => m.Key == d.Key).Id);
+        // 管理員那筆已過帳、但有進行中簽核：算未完成
+        Query(db =>
+        {
+            db.Set<ApprovalInstance>().Add(new ApprovalInstance
+            {
+                RecordId = approving, ModuleId = moduleId, FromOptionId = d.Draft, ToOptionId = d.Posted, InitiatorUserId = "admin",
+                SubmittedTime = DateTime.Now, RowVersion = Guid.NewGuid().ToString("N"), OperationId = Guid.NewGuid().ToString("N"),
+            });
+            return db.SaveForTests();
+        });
+        var url = $"{Base}/period-locks/{d.Code}/preview?through=2020-11-30";
+        (await GetOkAsync(app, Admin, url)).GetProperty("openTotal").GetInt32().Should().Be(2);
+
+        // 簽核看不到（記錄在資料範圍外）：未完成只數自己那筆，仍擋下
+        var groups = Query(db => db.Set<PermissionGroup>().Where(g => g.Key != "mis").Select(g => g.Id).ToList());
+        Query(db => { foreach (var g in groups) db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = moduleId, GroupId = g, Scope = DataScope.Own }); return db.SaveForTests(); });
+        var scoped = await GetOkAsync(app, planner, url);
+        scoped.GetProperty("members")[0].GetProperty("open").GetInt32().Should().Be(1);
+        Absent(scoped, "openTotal").Should().BeTrue();
+        scoped.GetProperty("blocked").GetBoolean().Should().BeTrue();
+        Query(db => { db.Set<ModuleDataScope>().RemoveRange(db.Set<ModuleDataScope>().Where(s => s.ModuleId == moduleId)); return db.SaveForTests(); });
+        (await GetOkAsync(app, planner, url)).GetProperty("openTotal").GetInt32().Should().Be(2, "有讀取權、範圍不限時簽核看得到，總數照給");
+
+        // 狀態欄位隱藏：筆數照給，未完成數與總數不給，仍擋下
+        var statusId = Query(db => db.Set<Field>().Single(f => f.Key == d.Status).Id);
+        Query(db => { foreach (var g in groups) db.Set<FieldPermission>().Add(new FieldPermission { GroupId = g, FieldId = statusId, Access = FieldAccess.Hidden }); return db.SaveForTests(); });
+        var hidden = await GetOkAsync(app, planner, url);
+        var row = hidden.GetProperty("members")[0];
+        row.GetProperty("records").GetInt32().Should().Be(2);
+        Absent(row, "open").Should().BeTrue();
+        row.GetProperty("hasOpen").GetBoolean().Should().BeTrue();
+        Absent(hidden, "openTotal").Should().BeTrue();
+        hidden.GetProperty("hasOpen").GetBoolean().Should().BeTrue();
+        hidden.GetProperty("blocked").GetBoolean().Should().BeTrue();
+        (await PeriodLockRig.ConflictMessageAsync(await _rig.ThroughAsync(d, "2020-11-30", client: planner)))
+            .Should().Contain("這段期間還有未完成的記錄").And.NotContainAny("1", "2", "3");
+    }
+
     /// <summary>API 不寫出 null 屬性：沒有這個屬性或值是 null 都算沒給。</summary>
     private static bool Absent(JsonElement e, string name) => !e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null;
 

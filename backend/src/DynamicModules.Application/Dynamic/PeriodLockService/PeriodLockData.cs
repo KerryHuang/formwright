@@ -23,6 +23,7 @@ public sealed record PeriodLockListResponse(IReadOnlyList<PeriodLockGroupDto> Gr
 /// <summary>
 /// 一個成員在某段期間的筆數：落在期間的、其中未完成的（狀態在未完成狀態內或有進行中簽核）。筆數只透露呼叫者看得到的（審查必修 1）：
 /// 沒有讀取權或依據欄位對他隱藏時 <see cref="Records"/>、<see cref="Open"/> 是 null，只回 <see cref="HasRecords"/>、<see cref="HasOpen"/>；
+/// 只有工作流程狀態欄位對他隱藏時 <see cref="Open"/> 是 null；
 /// 資料範圍受限時 <see cref="Scoped"/> 為真，筆數只算範圍內的。<see cref="HasRecords"/>、<see cref="HasOpen"/> 以全部記錄判斷。
 /// </summary>
 public sealed record PeriodLockCountRow(
@@ -86,10 +87,14 @@ public sealed class PeriodLockCounter(
         var view = await disclosure.ModuleViewAsync(module, ct);
         if (view is null || !view.CanSee(dateField))
             return new(new PeriodLockCountRow(module.Key, module.NameI18n, null, null, false, hasRecords, hasOpen), open.Count);
+        // 未完成看狀態欄位：狀態欄位對他隱藏時不回未完成筆數（複審必修 1）。進行中簽核照記錄的簽核可見性
+        // （GetRecordApprovalHandler：有讀取權且在資料範圍內就看得到全部實例），下面只數範圍內的記錄即符合
+        var openShown = openStates.Count == 0 || module.Workflow is not { } wf || !view.HiddenFieldIds.Contains(wf.StatusFieldId);
         if (view.OwnerUserIds is null)
-            return new(new PeriodLockCountRow(module.Key, module.NameI18n, hits.Count, open.Count, false, hasRecords, hasOpen), open.Count);
+            return new(new PeriodLockCountRow(
+                module.Key, module.NameI18n, hits.Count, openShown ? open.Count : null, false, hasRecords, hasOpen), open.Count);
         var visible = hits.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(module.Id, hits, view.OwnerUserIds, ct);
         return new(new PeriodLockCountRow(
-            module.Key, module.NameI18n, hits.Count(visible.Contains), open.Count(visible.Contains), true, hasRecords, hasOpen), open.Count);
+            module.Key, module.NameI18n, hits.Count(visible.Contains), openShown ? open.Count(visible.Contains) : null, true, hasRecords, hasOpen), open.Count);
     }
 }
