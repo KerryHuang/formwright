@@ -27,7 +27,8 @@ async function mountPage(options: unknown, redirect?: string) {
   api.getAuthOptions.mockResolvedValue(options as never);
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/login', component: LoginPage }, { path: '/:p(.*)*', component: { template: '<i/>' } }],
+    // 同意頁照正式路由表登記：是不是同意頁依匹配到的路由紀錄判斷（mcp4a M3′）
+    routes: [{ path: '/login', component: LoginPage }, { path: '/account/ai-connect', component: { template: '<i/>' } }, { path: '/:p(.*)*', component: { template: '<i/>' } }],
   });
   await router.push(redirect ? { path: '/login', query: { redirect } } : '/login');
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });

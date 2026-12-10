@@ -11,7 +11,7 @@ import { applyStartupOptions, startupOutcome, takeStartupAuthOptions } from 'src
 import { endPreview, switchLocale } from 'src/i18n/ui-messages';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useThemeStore } from 'src/stores/use-theme-store';
-import { accountStepLocation, loginRedirectOf } from 'src/presentation/mcp/ai-connect-ticket';
+import { accountStepLocation, loginRedirectOf, type RouteTarget } from 'src/presentation/mcp/ai-connect-ticket';
 
 /** Only same-origin absolute paths: starts with a single '/', never '//' or '/\' (both are protocol-relative to a browser). */
 export function safeRedirect(path: string | undefined): string {
@@ -127,7 +127,7 @@ export function installAuthGuard(router: Router) {
 }
 
 /** 服務暫時不可用：恢復後回原頁；同意頁的憑證走暫存、redirect 只帶路徑（不讓憑證進 query）。 */
-function unavailableLocation(to: { path: string; fullPath: string; hash: string }) {
+function unavailableLocation(to: RouteTarget) {
   const redirect = loginRedirectOf(to);
   return { path: SERVICE_UNAVAILABLE, query: redirect === '/' ? {} : { redirect } };
 }
@@ -145,14 +145,16 @@ export function handleUnauthorized(router: Router, queryClient: QueryClient) {
   void router.replace(loginLocation(redirect));
 }
 
-/** 403 passwordChangeRequired: another tab or an admin reset flagged the account. */
+/** 403 passwordChangeRequired: another tab or an admin reset flagged the account. 在同意頁時暫存憑證、改完續行同意流程（mcp4 設計 §7.1）。 */
 export function handlePasswordChangeRequired(router: Router) {
   useIdentityStore().mustChangePassword = true;
-  if (router.currentRoute.value.path !== '/change-password') void router.replace('/change-password');
+  const current = router.currentRoute.value;
+  if (current.path !== '/change-password') void router.replace(accountStepLocation('/change-password', current));
 }
 
 /** 403 twoFactorEnrollmentRequired（§8.7）：寬限在使用中到期、或管理員剛把帳號納入強制範圍。 */
 export function handleTwoFactorEnrollmentRequired(router: Router) {
   useIdentityStore().setEnrollmentRequired(true);
-  if (router.currentRoute.value.path !== TWO_FACTOR_SETUP) void router.replace(TWO_FACTOR_SETUP);
+  const current = router.currentRoute.value;
+  if (current.path !== TWO_FACTOR_SETUP) void router.replace(accountStepLocation(TWO_FACTOR_SETUP, current));
 }

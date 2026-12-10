@@ -42,7 +42,7 @@ const enter = (u: AuthUser) => {
   const redirect = route.query.redirect;
   const target = safeRedirect(typeof redirect === 'string' ? redirect : undefined);
   // 強制改密碼：同意頁的目的地帶過去，改完續行同意流程（設計 §7.1）
-  void router.replace(u.mustChangePassword ? accountStepLocation('/change-password', { path: target, fullPath: target, hash: '' }) : target);
+  void router.replace(u.mustChangePassword ? accountStepLocation('/change-password', router.resolve(target)) : target);
 };
 const done = (r: LoginResult) => {
   if (isTwoFactorChallenge(r)) {

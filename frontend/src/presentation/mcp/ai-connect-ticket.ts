@@ -11,9 +11,23 @@ export interface AiConnectFragment {
   host: string | null;
 }
 
-/** 要導去登入頁時的 redirect：同意頁就把片段暫存、只回路徑；其他頁照舊回完整路徑。 */
-export function loginRedirectOf(to: { path: string; fullPath: string; hash: string }): string {
-  if (to.path !== AI_CONNECT_PATH) return to.fullPath;
+/** 導頁時要看的目的地欄位（Vue Router 的路由位置）。 */
+export interface RouteTarget {
+  path: string;
+  fullPath: string;
+  hash: string;
+  matched: readonly { path: string }[];
+}
+
+/**
+ * 是不是同意頁：依 Router 實際匹配到的路由紀錄判斷，不比對網址字串——Router 預設不分大小寫、接受尾斜線，
+ * `/Account/Ai-Connect/` 也會開到同意頁，字串比對會漏掉而讓憑證進 query。
+ */
+export const isAiConnectRoute = (to: Pick<RouteTarget, 'matched'>) => to.matched.some((r) => r.path === AI_CONNECT_PATH);
+
+/** 要導去登入頁時的 redirect：同意頁就把片段暫存、只回標準路徑；其他頁照舊回完整路徑。 */
+export function loginRedirectOf(to: RouteTarget): string {
+  if (!isAiConnectRoute(to)) return to.fullPath;
   try {
     if (to.hash) sessionStorage.setItem(STORAGE_KEY, to.hash);
   } catch {
@@ -26,8 +40,8 @@ export function loginRedirectOf(to: { path: string; fullPath: string; hash: stri
  * 登入後還要先完成帳號要求（強制改密碼、強制綁雙因素）時的導頁（設計 §7.1：先完成帳號要求、再續行同意流程）：
  * 目的地是同意頁就暫存片段、帶 redirect=同意頁路徑；其他頁照舊只回那一頁。
  */
-export function accountStepLocation(stepPath: string, to: { path: string; fullPath: string; hash: string }): string | { path: string; query: { redirect: string } } {
-  if (to.path !== AI_CONNECT_PATH) return stepPath;
+export function accountStepLocation(stepPath: string, to: RouteTarget): string | { path: string; query: { redirect: string } } {
+  if (!isAiConnectRoute(to)) return stepPath;
   return { path: stepPath, query: { redirect: loginRedirectOf(to) } };
 }
 

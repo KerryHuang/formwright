@@ -24,7 +24,7 @@ import { mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 import { LOCALE_KEY } from 'src/i18n/locale';
 import { setupApi } from 'src/services/api/setup-api';
-import { handleTwoFactorEnrollmentRequired, handleUnauthorized, installAuthGuard, safeRedirect } from './auth-guard';
+import { handlePasswordChangeRequired, handleTwoFactorEnrollmentRequired, handleUnauthorized, installAuthGuard, safeRedirect } from './auth-guard';
 
 const page = { template: '<i/>' };
 const routes = [
@@ -768,5 +768,87 @@ describe('setup / maintenance routes (in1b)', () => {
     const router = setup();
     await router.push('/');
     expect(router.currentRoute.value.path).toBe('/service-unavailable');
+  });
+});
+
+describe('同意頁路徑變體與執行中的帳號要求（M3′、S2′）', () => {
+  const VARIANTS = ['/account/ai-connect/', '/Account/Ai-Connect', '/account/ai-connect'];
+  const signedIn = { status: 200, data: { userId: 'admin', mustChangePassword: false } };
+  const noTicketInUrl = (router: Router, secret: string) => {
+    const url = decodeURIComponent(router.currentRoute.value.fullPath);
+    expect(url).not.toContain('#t=');
+    expect(url).not.toContain(secret);
+    expect(sessionStorage.getItem(STASH)).toBe(`#t=${secret}`);
+  };
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => sessionStorage.clear());
+
+  it.each(VARIANTS)('未登入打開 %s：導到登入頁，redirect 只放標準路徑', async (path) => {
+    meResponse = { status: 401, data: {} };
+    const router = setup();
+    await router.push(`${path}#t=SECRET1`);
+    expect(router.currentRoute.value.path).toBe('/login');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    noTicketInUrl(router, 'SECRET1');
+  });
+
+  it.each(VARIANTS)('在 %s 執行中收到 401：導到登入頁，redirect 只放標準路徑', async (path) => {
+    meResponse = signedIn;
+    const router = setup();
+    await router.push(`${path}#t=SECRET2`);
+    sessionStorage.clear();
+    handleUnauthorized(router, new QueryClient());
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'));
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    noTicketInUrl(router, 'SECRET2');
+  });
+
+  it.each(VARIANTS)('打開 %s 時 /me 回 503：service-unavailable 的 redirect 只放標準路徑', async (path) => {
+    meResponse = { status: 503, data: {} };
+    const router = setup();
+    await router.push(`${path}#t=SECRET3`);
+    expect(router.currentRoute.value.path).toBe('/service-unavailable');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    noTicketInUrl(router, 'SECRET3');
+  });
+
+  it.each(VARIANTS)('打開 %s 時營運時區載入失敗：service-unavailable 的 redirect 只放標準路徑', async (path) => {
+    meResponse = signedIn;
+    effResponse = { status: 500, data: {} };
+    const router = setup();
+    await router.push(`${path}#t=SECRET4`);
+    expect(router.currentRoute.value.path).toBe('/service-unavailable');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    noTicketInUrl(router, 'SECRET4');
+  });
+
+  it.each(VARIANTS)('在 %s 執行中收到 403 passwordChangeRequired：帶 redirect＝同意頁、憑證暫存', async (path) => {
+    meResponse = signedIn;
+    const router = setup();
+    await router.push(`${path}#t=SECRET5`);
+    sessionStorage.clear();
+    handlePasswordChangeRequired(router);
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/change-password'));
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    noTicketInUrl(router, 'SECRET5');
+  });
+
+  it.each(VARIANTS)('在 %s 執行中收到 403 twoFactorEnrollmentRequired：帶 redirect＝同意頁、憑證暫存', async (path) => {
+    meResponse = signedIn;
+    const router = setup();
+    await router.push(`${path}#t=SECRET6`);
+    sessionStorage.clear();
+    handleTwoFactorEnrollmentRequired(router);
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/account/two-factor-setup'));
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    noTicketInUrl(router, 'SECRET6');
+  });
+
+  it('其他頁執行中收到 403 仍照舊只到帳號頁、不帶 redirect', async () => {
+    meResponse = signedIn;
+    const router = setup();
+    await router.push('/dynamic/order');
+    handlePasswordChangeRequired(router);
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/change-password'));
   });
 });
