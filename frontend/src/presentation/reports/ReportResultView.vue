@@ -61,9 +61,14 @@ const tableRows = computed<TableRow[]>(() => {
 const labelColspan = computed(() => Math.max(groupCols.value.length, 1));
 // 圖表要把「其他」畫成一塊（環圈圖、占比沒有它會誤導，U-09）；累計占比與分組對齊，有累計時不加
 const chartGroups = computed<ReportGroupResult[]>(() => {
-  const o = (props.result.others ?? []).find((x) => x.parentKeys.length === 0);
-  if (!o || cumulative.value) return groups.value;
-  return [...groups.value, { groupKeys: ['__others'], groupLabels: [t('reports.others')], values: o.values }];
+  const others = props.result.others ?? [];
+  if (others.length === 0 || cumulative.value) return groups.value;
+  // 每個上層的「其他」也畫進去，標籤帶上層值（依業務 → 客戶且每位業務各排前 N 名時，各業務被截掉的客戶不能憑空消失）
+  return [...groups.value, ...others.map((o, i) => ({
+    groupKeys: ['__others', ...o.parentKeys, String(i)],
+    groupLabels: [...o.parentLabels, t('reports.others')],
+    values: o.values,
+  }))];
 });
 const chartViz = computed(() => (['line', 'bar', 'donut'] as const).find((v) => v === props.viz));
 const showChart = computed(() => !!chartViz.value && hasGroups.value && measureCols.value.length > 0);

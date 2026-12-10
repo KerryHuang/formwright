@@ -313,4 +313,14 @@ describe('ReportResultView 小計與前 N 名（s3b3）', () => {
     expect(has(w, 'rank-header').exists()).toBe(false);
     expect(w.findAll('tbody tr')).toHaveLength(3);
   });
+  it('chart gets every parent others row as a labelled slice, not just the unscoped one', () => {
+    const w = mountView({ ...RES, others: [
+      { parentKeys: ['a'], parentLabels: ['甲'], values: { m1: 5 } },
+      { parentKeys: ['b'], parentLabels: ['乙'], values: { m1: 2 } },
+    ] }, 'bar');
+    const groups = w.findComponent({ name: 'ReportChart' }).props('groups') as { groupLabels: string[]; values: Record<string, number> }[];
+    expect(groups).toHaveLength(5);
+    expect(groups.slice(3).map((g) => g.groupLabels.join('/'))).toEqual(['甲/其他', '乙/其他']);
+    expect(groups.slice(3).map((g) => g.values.m1)).toEqual([5, 2]);
+  });
 });
