@@ -931,7 +931,7 @@ public class AppUpgradeMasterTests
         before.TryGetProperty(credit, out _).Should().BeFalse();
 
         var preview = await PreviewAsync(rig, "sales");
-        preview.GetProperty("toVersion").GetString().Should().Be("3.0.0");
+        preview.GetProperty("toVersion").GetString().Should().Be("3.1.0");
         var master = MasterOf(preview);
         (master.GetProperty("fromVersion").GetString(), master.GetProperty("toVersion").GetString()).Should().Be(("1.0.1", "1.1.0"));
         Category(master, "field:partner.website").Should().Be("added");
@@ -944,7 +944,7 @@ public class AppUpgradeMasterTests
         blocks[1].Fields.Should().BeEquivalentTo(["信用等級:Enum:Active", "超交容許 %:Percent:Active", "預設銷項稅別:Reference:Active", "預設銷售幣別:Reference:Active", "網站:Url:Active"],
             "新版移除的欄位只列出、不刪（套件更新設計 Q4）");
         rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion).Should().Be("1.1.0");
-        rig.Db(db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.0.0");
+        rig.Db(db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.1.0");
         await rig.AssertIntegrityAsync();
 
         var website = rig.FieldKey("partner", "partner.website");

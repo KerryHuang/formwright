@@ -109,6 +109,11 @@ public class AppSchemaTests
     {
         package.AsObject().Remove("feeds");
         package.AsObject().Remove("periodLocks");   // 格式 25（s3b1）
+        foreach (var definition in (package["reports"]?.AsArray() ?? []).Select(r => r!["definition"]).OfType<JsonObject>())
+        {
+            definition.Remove("subtotals");   // 格式 26（s3b3）
+            definition.Remove("topN");
+        }
         var configs = (package["modules"]?.AsArray() ?? []).SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
             .Concat((package["contributions"]?.AsArray() ?? []).SelectMany(c => c!["fields"]?.AsArray() ?? []))
             .Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["fields"]?.AsArray() ?? []))

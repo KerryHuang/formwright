@@ -200,7 +200,7 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.1.0");
-        Package("sales").Manifest.Version.Should().Be("3.0.0");   // txh 稅別幣別升主版
+        Package("sales").Manifest.Version.Should().Be("3.1.0");   // s3b3 加小計與前 N 名報表（格式 26）
         Package("purchase").Manifest.Version.Should().Be("3.0.0");
         Package("inventory").Manifest.Version.Should().Be("4.1.0");   // s3b2 加庫存月結（格式 25）
         Package("production").Manifest.Version.Should().Be("3.1.0");

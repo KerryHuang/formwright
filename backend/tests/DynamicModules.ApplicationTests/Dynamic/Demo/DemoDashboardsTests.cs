@@ -126,6 +126,23 @@ public class DemoDashboardsTests(DemoGeneratedFixture fx)
         manager.Groups!.Should().HaveCountGreaterThan(1, "部門裡不只一位負責人");
     }
 
+    /// <summary>s3b3：業務儀表板的「每位業務前 3 大客戶（含其他）」卡片；主管看到各業務各至多前 3 名（並列可多）與其他列，名次由 1 起。</summary>
+    [Fact]
+    public async Task SalesDashboard_TopCustomersPerSalesCard_ShowsRankAndOthers()
+    {
+        fx.Generated();
+        var sales = (await Stored()).Single(d => d.NameI18n.Resolve("zh-TW") == DemoDashboards.Sales);
+        var report = (await fx.Host.Db.Context.Set<Report>().AsNoTracking().ToListAsync()).Single(r => r.NameI18n.Resolve("zh-TW") == "每位業務前 3 大客戶（含其他）");
+        var card = DashboardLayout.Parse(sales.LayoutJson).Cards.Single(c => c.ReportId == report.Id);
+
+        var result = await Run("manager01", sales.Id, card.Id);
+
+        result.State.Should().Be("ok", result.Message);
+        result.Groups!.Should().OnlyContain(g => g.Rank != null && g.Rank <= 3);
+        result.Groups!.GroupBy(g => g.GroupKeys[0]).Should().OnlyContain(p => p.Min(g => g.Rank) == 1);
+        result.Others.Should().NotBeNull("Demo 的客戶比 3 位多");
+    }
+
     /// <summary>kr3 Q5：補了歷史任務後，五份內建報表在 Demo 都有內容（業務主管看）。</summary>
     [Fact]
     public async Task BuiltInReports_AllHaveContent_ForSalesManager()

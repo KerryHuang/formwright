@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 23,
+  "formatVersion": 26,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -3123,6 +3123,122 @@
         "dateRange": null,
         "sort": [],
         "viz": "bar"
+      }
+    },
+    {
+      "code": "orderAmountBySalesCustomer",
+      "name": {
+        "zh-TW": "各業務 × 客戶訂單金額（含小計）",
+        "en-US": "Order amount by salesperson and customer (with subtotals)",
+        "th": "ยอดคำสั่งซื้อตามพนักงานขายและลูกค้า (พร้อมยอดรวมย่อย)",
+        "vi": "Giá trị đơn hàng theo nhân viên kinh doanh và khách hàng (kèm tổng phụ)"
+      },
+      "shareWith": [
+        "sales",
+        "manager"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "order",
+        "child": null,
+        "columns": [],
+        "groups": [
+          {
+            "field": {
+              "source": "main",
+              "field": "order.owner",
+              "via": null
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "order.customer",
+              "via": null
+            },
+            "bucket": null
+          }
+        ],
+        "measures": [
+          {
+            "id": "amount",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "order.baseSubtotal",
+              "via": null
+            },
+            "condition": null
+          }
+        ],
+        "filters": [],
+        "primaryDateField": null,
+        "dateRange": null,
+        "sort": [],
+        "viz": "table",
+        "subtotals": true
+      }
+    },
+    {
+      "code": "orderTop3CustomersBySales",
+      "name": {
+        "zh-TW": "每位業務前 3 大客戶（含其他）",
+        "en-US": "Top 3 customers per salesperson (with others)",
+        "th": "ลูกค้า 3 อันดับแรกของพนักงานขายแต่ละคน (พร้อมอื่น ๆ)",
+        "vi": "3 khách hàng hàng đầu của từng nhân viên kinh doanh (kèm khác)"
+      },
+      "shareWith": [
+        "sales",
+        "manager"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "order",
+        "child": null,
+        "columns": [],
+        "groups": [
+          {
+            "field": {
+              "source": "main",
+              "field": "order.owner",
+              "via": null
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "order.customer",
+              "via": null
+            },
+            "bucket": null
+          }
+        ],
+        "measures": [
+          {
+            "id": "amount",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "order.baseSubtotal",
+              "via": null
+            },
+            "condition": null
+          }
+        ],
+        "filters": [],
+        "primaryDateField": null,
+        "dateRange": null,
+        "sort": [],
+        "viz": "table",
+        "topN": {
+          "n": 3,
+          "by": "amount",
+          "desc": true,
+          "scope": "perParent",
+          "others": true
+        }
       }
     }
   ],
