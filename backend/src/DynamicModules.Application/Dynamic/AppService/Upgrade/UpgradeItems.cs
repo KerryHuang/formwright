@@ -9,6 +9,7 @@ using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Formulas;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AppService.Upgrade;
@@ -597,16 +598,20 @@ public static class UpgradeItems
 
     private static readonly string[] RefPrefixes = ["field:", "block:", "opt_"];
 
+    /// <summary>標題樣板、編號格式、訊息這類非公式文字的 {代號}；公式另走 <see cref="FormulaReferences"/>。</summary>
     private static readonly System.Text.RegularExpressions.Regex Placeholder = new(@"\{\s*([A-Za-z0-9_./-]+)\s*\}");
+
+    /// <summary>值是公式運算式的屬性：欄位設定的 formula、事件的 expr（文字常值裡的大括號不算引用）。</summary>
+    private static readonly HashSet<string> FormulaKeys = new(StringComparer.Ordinal) { "formula", "expr" };
 
     /// <summary>內容裡出現的所有字串（含物件鍵值）與字串裡的 {代號}，給相依判斷比對新項目的代號用。</summary>
     private static HashSet<string> RefsOf(params object?[] values)
     {
         var refs = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var v in values) Collect(v is JsonElement e ? JsonNode.Parse(e.GetRawText()) : JsonSerializer.SerializeToNode(v, TemplateJson.Options), refs);
+        foreach (var v in values) Collect(v is JsonElement e ? JsonNode.Parse(e.GetRawText()) : JsonSerializer.SerializeToNode(v, TemplateJson.Options), refs, null);
         return refs;
 
-        static void Collect(JsonNode? node, HashSet<string> refs)
+        static void Collect(JsonNode? node, HashSet<string> refs, string? key)
         {
             switch (node)
             {
@@ -614,17 +619,21 @@ public static class UpgradeItems
                     // { source／module／mainModule: m, field: f } 這類成對的寫法也記成限定名 m.f
                     var module = (o["source"] ?? o["module"] ?? o["mainModule"]) is JsonValue mv && mv.GetValueKind() == JsonValueKind.String ? mv.GetValue<string>() : null;
                     if (module is not null && o["field"] is JsonValue fv && fv.GetValueKind() == JsonValueKind.String) refs.Add($"{module}.{fv.GetValue<string>()}");
-                    foreach (var (_, v) in o) Collect(v, refs);
+                    foreach (var (k, v) in o) Collect(v, refs, k);
                     break;
-                case JsonArray a: foreach (var x in a) Collect(x, refs); break;
+                case JsonArray a: foreach (var x in a) Collect(x, refs, key); break;
                 case JsonValue v when v.GetValueKind() == JsonValueKind.String:
                     var text = v.GetValue<string>();
                     refs.Add(text);
                     // 規則 target 的 field:代號、block:代號，條件值的 opt_代號：另記去掉前綴的代號（審查 M2）
                     foreach (var prefix in RefPrefixes)
                         if (text.StartsWith(prefix, StringComparison.Ordinal) && text.Length > prefix.Length) refs.Add(text[prefix.Length..]);
-                    // 公式與樣板裡的 {代號}（例如 {subtotal} * {taxRate}）：逐個記下，新欄位被公式引用時才連得上（審查 S1）
-                    foreach (System.Text.RegularExpressions.Match match in Placeholder.Matches(text)) refs.Add(match.Groups[1].Value);
+                    // 公式與樣板裡的 {代號}（例如 {subtotal} * {taxRate}）：逐個記下，新欄位被公式引用時才連得上（審查 S1）；
+                    // 公式略過文字常值裡的大括號（hr0 複審 r3），樣板沒有文字常值、照原本語法
+                    if (key is not null && FormulaKeys.Contains(key))
+                        foreach (var token in FormulaReferences.Tokens(text)) refs.Add(token.Trim());
+                    else
+                        foreach (System.Text.RegularExpressions.Match match in Placeholder.Matches(text)) refs.Add(match.Groups[1].Value);
                     break;
             }
         }
