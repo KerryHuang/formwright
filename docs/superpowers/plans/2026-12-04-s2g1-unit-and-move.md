@@ -19,6 +19,7 @@
   - `ScaleExceeded` 沿用；位數來自 `scaleFrom` 時改用新文字鍵 `ScaleExceededFrom`「小數最多 {0} 位（依「{1}」的設定）」（{1} 是提供位數的記錄標題，例「瓶」）。錯誤類別仍是 `ScaleExceeded`（見決策紀錄 P-07）。
   - `FieldLockedByReference` 409「「{0}」已經被「{1}」使用，不能改「{2}」」（{0} 記錄標題、{1} 引用它的模組名稱、{2} 欄位名稱）；讀者對引用模組沒有讀取權時 {1} 用新鍵 `ReferenceOtherRecords`「其他記錄」。
   - `LookupRowInUse` 409「「{0}」已經被「{1}」使用，不能刪除，不再使用請改成停用」（決策 P-08；設計 §13.4 沒列，屬 C-04「被查表引用過就鎖刪除」的訊息）。
+  - 訊息遮罩（#277、#280 補記，實作以此為準）：`LookupNotCandidate`、`FieldLockedByReference`、`LookupRowInUse` 的 {0} 只在操作者通過目標模組 Read、資料範圍、標題欄位可見（`TitleVisibleTo`）時是記錄標題，否則用記錄 Id；後兩者的 {1} 在操作者讀不到引用模組時用 `ReferenceOtherRecords`「其他記錄」。系統身分下的寫入（事件回寫、外部資料來源）也照原操作者判斷，身分不是使用者就都不揭露。只影響訊息，不影響守衛。
   - `LineTraceDerivedLocked` 沿用既有 400「{0}由{1}帶入，不能修改」。
 - 錯誤碼字串＝`MessageText` 鍵名；後端訊息進 `Common/MessageText.cs` 四語表（常數＋`Table` 條目），前端文字進 `shared/i18n/{zh-TW,en-US,th,vi}/ui.json` 四語、鍵集合一致、維持單行 JSON。新的 `FieldConfig` 屬性要在四語 `ui.json` 補 `apps.upgrade.prop.<鍵>`（`UpgradeDisplayKeyTests`），以 Id 為值的屬性登記在該測試的 `ConfigRenames`。
 - 換算的可寫死清單（設計 §14.3 第 1 點，交付說明逐條列出）：數量 3 位小數、換算後四捨五入 3 位；換算率「1 交易單位＝N 庫存單位」、6 位小數；單位小數位上限 3；有異動後不能改庫存單位；單位被引用後不能改小數位；換算率快照不隨主檔變；單位代碼唯一；用過的換算列不能刪。其餘一律是套件資料。
