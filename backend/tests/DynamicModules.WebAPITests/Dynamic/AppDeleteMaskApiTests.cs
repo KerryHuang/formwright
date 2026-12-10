@@ -38,8 +38,10 @@ public sealed class AppDeleteMaskApiTests : IDisposable
         db.SaveForTests();
     }
 
-    private static string Layout(long reportId, string? sortKey = null) => DashboardLayout.Serialize(new DashboardLayout(
-        [new DashboardCard("c1", reportId, null, "bar", 0, 0, 6, 4, CardOptions.None with { SortKey = sortKey })]));
+    private static string Layout(long reportId, string? sortKey = null) => Cards((reportId, sortKey));
+
+    private static string Cards(params (long ReportId, string? SortKey)[] cards) => DashboardLayout.Serialize(new DashboardLayout(
+        cards.Select((c, i) => new DashboardCard($"c{i + 1}", c.ReportId, null, "bar", 0, i * 4, 6, 4, CardOptions.None with { SortKey = c.SortKey })).ToList()));
 
     private static List<JsonElement> Blockers(JsonElement body) => body.GetProperty("blockers").EnumerateArray().ToList();
 
@@ -67,28 +69,61 @@ public sealed class AppDeleteMaskApiTests : IDisposable
     /// 乙不分享的報表兩張（引用 F）、乙分享給甲所在群組的報表（引用 F）；乙自己的儀表板兩張（一張排序鍵指 F、一張放了 R）；
     /// 甲自己的儀表板放了 R；指派給甲乙的儀表板上，乙的個人版排序鍵指 F、甲的個人版放了 R。
     /// </summary>
-    private async Task<Sources> Arrange()
+    private sealed record Crm(long AppId, string ModuleKey, long FieldId, long OwnReport, string OwnReportName);
+
+    /// <summary>開啟並關閉內建 CRM，取第一個成員模組的第一個欄位與 CRM 自己的第一張報表；並建好乙（sales01）。</summary>
+    private async Task<Crm> OpenClosedCrm()
     {
         (await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open", new { })).StatusCode.Should().Be(HttpStatusCode.Created);
         (await _admin.PostAsJsonAsync($"{Apps}/crm/close", new { cascade = false })).EnsureSuccessStatusCode();
-        var (moduleKey, fieldId, ownReport, ownReportName) = Query(_app, db =>
+        EnsureUser(_app, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        return Query(_app, db =>
         {
             var app = db.Set<App>().Single(a => a.Key == "crm");
             var moduleId = db.Set<AppModule>().Where(m => m.AppId == app.Id).OrderBy(m => m.ModuleId).First().ModuleId;
             var field = db.Set<Field>().Where(f => f.ModuleId == moduleId).OrderBy(f => f.Id).First();
             var reportId = db.Set<AppReport>().Where(r => r.AppId == app.Id).OrderBy(r => r.ReportId).First().ReportId;
             var name = db.Set<Report>().Single(r => r.Id == reportId).NameI18n.Resolve("zh-TW");
-            return (db.Set<Module>().Single(m => m.Id == moduleId).Key, field.Id, reportId, name);
+            return new Crm(app.Id, db.Set<Module>().Single(m => m.Id == moduleId).Key, field.Id, reportId, name);
         });
-        EnsureUser(_app, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+    }
+
+    /// <summary>甲乙同在的群組（報表分享、儀表板指派用）。</summary>
+    private static PermissionGroup GroupOfBoth(DynamicDbContext db)
+    {
+        var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + Guid.NewGuid().ToString("N")[..8], NameI18n = new() };
+        db.Set<PermissionGroup>().Add(group);
+        db.SaveForTests();
+        db.Set<UserGroupMapping>().AddRange(new UserGroupMapping { GroupId = group.Id, UserId = "admin" }, new UserGroupMapping { GroupId = group.Id, UserId = "sales01" });
+        return group;
+    }
+
+    /// <summary>替 CRM 再登記一張自己的報表（跟著積木包一起刪），讓積木包有兩張以上報表。</summary>
+    private long AddOwnReport(Crm crm, string name)
+    {
+        long id = 0;
+        AuthDb(db =>
+        {
+            var def = ReportDefinition.Serialize(new ReportDefinition(1, crm.ModuleKey, null, [new ReportFieldRef("main", crm.FieldId, null)], [], [], [], null, null, [], "table"));
+            // 擁有者照 CRM 開啟時建的那張（開啟者）
+            var owner = db.Set<Report>().Single(r => r.Id == crm.OwnReport).OwnerUserId ?? "admin";
+            var report = new Report { OwnerUserId = owner, NameI18n = TestI18n.ZhOnly(name), DefinitionJson = def, RowVersion = "x" };
+            db.Add(report);
+            db.SaveForTests();
+            db.Set<AppReport>().Add(new AppReport { AppId = crm.AppId, ReportId = report.Id, Code = "extra-" + report.Id });
+            id = report.Id;
+        });
+        return id;
+    }
+
+    private async Task<Sources> Arrange()
+    {
+        var (_, moduleKey, fieldId, ownReport, ownReportName) = await OpenClosedCrm();
         var def = ReportDefinition.Serialize(new ReportDefinition(1, moduleKey, null, [new ReportFieldRef("main", fieldId, null)], [], [], [], null, null, [], "table"));
         Sources? s = null;
         AuthDb(db =>
         {
-            var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + Guid.NewGuid().ToString("N")[..8], NameI18n = new() };
-            db.Set<PermissionGroup>().Add(group);
-            db.SaveForTests();
-            db.Set<UserGroupMapping>().AddRange(new UserGroupMapping { GroupId = group.Id, UserId = "admin" }, new UserGroupMapping { GroupId = group.Id, UserId = "sales01" });
+            var group = GroupOfBoth(db);
             Report Private(string name) => new() { OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly(name), DefinitionJson = def, RowVersion = "x" };
             var r1 = Private("乙的秘密報表一");
             var r2 = Private("乙的秘密報表二");
@@ -155,5 +190,73 @@ public sealed class AppDeleteMaskApiTests : IDisposable
         ShouldMaskOthers(await JsonOf(delete), s);
 
         Query(_app, db => db.Set<App>().Any(a => a.Key == "crm")).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// 審查必修 P1：積木包有報表 R1、R2；甲乙都讀得到指派儀表板 D，甲的個人版只放 R1、乙的個人版只放 R2。
+    /// 甲只看得到「R1 還在 D 的個人版上」；R2 那筆只存在於乙的個人版，要遮（不回 R2 的報表名稱，也不另列 D 的名稱與 id）。
+    /// </summary>
+    [Fact]
+    public async Task PersonalVersion_OnlyTheReportOnMyOwnVersionIsShown()
+    {
+        var crm = await OpenClosedCrm();
+        var r2 = AddOwnReport(crm, "積木包第二張報表");
+        long d = 0;
+        AuthDb(db =>
+        {
+            var group = GroupOfBoth(db);
+            var assigned = new Dashboard
+            {
+                OwnerUserId = null, NameI18n = TestI18n.ZhOnly("甲乙共用看板"), LayoutJson = Layout(UnrelatedReportId),
+                Assignments = [new DashboardAssignment { GroupId = group.Id }],
+            };
+            db.Add(assigned);
+            db.SaveForTests();
+            db.Set<DashboardPersonalVersion>().AddRange(
+                new DashboardPersonalVersion { DashboardId = assigned.Id, UserId = "admin", LayoutJson = Layout(crm.OwnReport), BaseVersion = 1 },
+                new DashboardPersonalVersion { DashboardId = assigned.Id, UserId = "sales01", LayoutJson = Layout(r2), BaseVersion = 1 });
+            d = assigned.Id;
+        });
+
+        foreach (var res in new[] { await _admin.GetAsync($"{Apps}/crm/delete-check"), await _admin.DeleteAsync($"{Apps}/crm?purged=0") })
+        {
+            var body = await JsonOf(res);
+            var raw = body.GetRawText();
+            body.GetProperty("canDelete").GetBoolean().Should().BeFalse(raw);
+            var personal = Blockers(body).Where(b => b.GetProperty("kind").GetString() == "personalDashboard").ToList();
+            var shown = personal.Where(b => !Masked(b)).ToList();
+            shown.Should().ContainSingle(raw);
+            (shown[0].GetProperty("id").GetInt64(), shown[0].GetProperty("name").GetString(), shown[0].GetProperty("reportName").GetString())
+                .Should().Be((d, "甲乙共用看板", crm.OwnReportName));
+            Blockers(body).Where(b => b.TryGetProperty("reportName", out var rn) && rn.GetString() == "積木包第二張報表").Should().BeEmpty(raw);
+            ShouldBeMasked(personal.Single(Masked), 1);
+        }
+    }
+
+    /// <summary>
+    /// 審查必修 P2：乙只有一張甲看不到的儀表板 E，同時放了積木包的 R1、R2，排序鍵又指向成員欄位——三個引用原因、同一個來源，
+    /// 遮罩只算「看不到的引用來源 1 個」。
+    /// </summary>
+    [Fact]
+    public async Task HiddenSource_WithSeveralReasons_CountedOnce()
+    {
+        var crm = await OpenClosedCrm();
+        var r2 = AddOwnReport(crm, "積木包第二張報表");
+        AuthDb(db => db.Add(new Dashboard
+        {
+            OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的唯一儀表板"),
+            LayoutJson = Cards((crm.OwnReport, null), (r2, null), (UnrelatedReportId, $"main:{crm.FieldId}:")),
+        }));
+
+        foreach (var res in new[] { await _admin.GetAsync($"{Apps}/crm/delete-check"), await _admin.DeleteAsync($"{Apps}/crm?purged=0") })
+        {
+            var body = await JsonOf(res);
+            var raw = body.GetRawText();
+            body.GetProperty("canDelete").GetBoolean().Should().BeFalse(raw);
+            raw.Should().NotContain("乙的唯一儀表板");
+            var dashboards = Blockers(body).Where(b => b.GetProperty("kind").GetString() == "dashboard").ToList();
+            dashboards.Should().ContainSingle(raw);
+            ShouldBeMasked(dashboards[0], 1);
+        }
     }
 }

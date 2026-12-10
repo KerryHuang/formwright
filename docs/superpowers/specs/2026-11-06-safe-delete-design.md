@@ -90,7 +90,7 @@
 
 `kind` 的值：`moduleActive`、`liveRecords`（`count` = 筆數）、`fieldActive`、`fieldData`（`count` = 有值的記錄數）、`titleField`、`lastBlock`、`referenceField`、`rollup`、`formula`、`parentDefault`、`rule`、`view`、`report`、`dashboard`（指派版或自己的儀表板，`id` 是儀表板 Id）、`personalDashboard`（個人版，`id` 是被個人化的儀表板 Id）。`moduleKey` 是來源所在的模組（報表為主模組），`name` 是來源的顯示名稱（欄位標籤、規則訊息、檢視名稱、報表名稱）。
 
-- **看不到的來源遮罩**（使用者裁決 2026-12-10，#279；比照 mcp3 設計 D-12）：檢查與 409 的 `blockers` 依呼叫者可見性遮罩——讀不到的檢視（別人的個人檢視，或所在模組讀不到）、沒分享給他的報表、不是他的也沒指派給他的儀表板、別人的儀表板個人版，不回名稱與 id，同種類合併成一條：`{ "kind": "report", "name": "你看不到的引用來源 N 個……", "count": N, "hidden": true }`（沒有 `id`、`moduleKey`）。照樣擋刪；**系統管理員也遮**，不例外。判斷在 `DeleteService/DeleteSourceMask`，MCP 刪除工具送同一個檢查、共用同一份遮罩；刪除積木包的檢查與 409 也套同一份（#285，範本套件設計 §9.4）。
+- **看不到的來源遮罩**（使用者裁決 2026-12-10，#279；比照 mcp3 設計 D-12）：檢查與 409 的 `blockers` 依呼叫者可見性遮罩——讀不到的檢視（別人的個人檢視，或所在模組讀不到）、沒分享給他的報表、不是他的也沒指派給他的儀表板、別人的儀表板個人版，不回名稱與 id，同種類合併成一條：`{ "kind": "report", "name": "你看不到的引用來源 N 個……", "count": N, "hidden": true }`（沒有 `id`、`moduleKey`）；`N` 是看不到的來源個數，同一個來源（種類＋id）不論有幾個引用原因只算一個（#285 審查 P2）。照樣擋刪；**系統管理員也遮**，不例外。判斷在 `DeleteService/DeleteSourceMask`，MCP 刪除工具送同一個檢查、共用同一份遮罩；刪除積木包的檢查與 409 也套同一份（#285，範本套件設計 §9.4）。
 - 找不到目標回 404。
 - 被擋回 409，內容同上；這是裁決的「擋下時列出被誰引用」。
 - 成功回 200。

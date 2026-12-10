@@ -9,7 +9,14 @@ public enum DeleteTarget { Module, Field, Block }
 /// 兩者是選用欄位，舊呼叫端可忽略。Hidden 只在遮罩合併的那一條帶 true，其餘為 null（序列化時省略）。
 /// </summary>
 public record DeleteBlocker(string Kind, string? ModuleKey, long? Id, string Name, int? Count = null,
-    string? ModuleName = null, string? ReportName = null, bool? Hidden = null);
+    string? ModuleName = null, string? ReportName = null, bool? Hidden = null)
+{
+    /// <summary>
+    /// 內部用、不序列化（非公開屬性，回應形狀不變）：「報表還在儀表板上」那張報表的 id（刪除積木包，#285 審查 P1）。
+    /// 遮罩以它逐筆確認呼叫者自己的個人版是否放了這一張，不用報表名稱比對。
+    /// </summary>
+    internal long? SourceReportId { get; init; }
+}
 
 /// <summary>刪除會永久清除的軟刪除記錄與其索引、歷程筆數。</summary>
 public record PurgeCounts(int Records, int IndexRows, int HistoryRows);

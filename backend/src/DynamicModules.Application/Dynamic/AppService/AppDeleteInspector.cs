@@ -102,7 +102,8 @@ public sealed class AppDeleteInspector(
             var reportName = (await reports.GetAsync(reportId, ct))?.NameI18n.Resolve(requestLocale.Current);
             foreach (var reference in references)
                 blockers.Add(new(reference.IsPersonalVersion ? DeleteBlockerKind.PersonalDashboard : DeleteBlockerKind.Dashboard,
-                    null, reference.DashboardId, reference.DashboardNameI18n.Resolve(requestLocale.Current), ReportName: reportName));
+                    null, reference.DashboardId, reference.DashboardNameI18n.Resolve(requestLocale.Current), ReportName: reportName)
+                    { SourceReportId = reportId });
         }
         foreach (var dependent in (await dependencies.DependentsOfAsync(app, ct, integrationFields: linkedFields)).Apps)
             blockers.Add(new(DeleteAppHandler.DependentKind, null, null, dependent.Key));
@@ -119,7 +120,7 @@ public sealed class AppDeleteInspector(
         var cleared = contributions.Where(c => c.Fate == ContributionFate.Purge).Sum(c => c.Values);
         List<ClearedField> List(IEnumerable<AppDeleteContribution> xs) =>
             xs.Select(c => new ClearedField(c.Module.Key, c.Field.LabelI18n.Resolve(requestLocale.Current), c.Values)).ToList();
-        var shown = await mask.ApplyAsync(blockers.DistinctBy(b => (b.Kind, b.ModuleKey, b.Id, b.Name, b.ReportName)).ToList(), targetFieldIds, ownReportIds, ct);
+        var shown = await mask.ApplyAsync(blockers.DistinctBy(b => (b.Kind, b.ModuleKey, b.Id, b.Name, b.ReportName, b.SourceReportId)).ToList(), targetFieldIds, ct);
         var check = new DeleteAppCheck(blockers.Count == 0, shown, purge,
             cleared, records + cleared, List(contributions.Where(c => c.Fate == ContributionFate.Purge)),
             List(contributions.Where(c => c.Fate == ContributionFate.Orphan)), ownReports);
