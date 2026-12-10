@@ -209,6 +209,49 @@ public class OpsCenterPushTests : IDisposable
         status.GetProperty("lastSuccessUtc").GetDateTime().Should().Be(successAt);
     }
 
+    /// <summary>
+    /// 審查 S5：持續被 400 拒收時，「推送被拒」事件每輪次數加一，但雜湊不變、不每輪記一列；維運中心掛掉期間事件持續發生（快照每輪都變），
+    /// 同一個失敗代碼也只記第一列、不先寫 sending；恢復成功而內容有變時補記一列。
+    /// </summary>
+    [Fact]
+    public async Task SameFailure_NotLoggedEachRound_EvenWhenSnapshotChanges_S5()
+    {
+        await Seed("server500");
+        _client.Push = _ => FakeOpsCenterClient.Reply(400, """{"code":"invalidPayload","path":"/open/0/route"}""");
+        for (var n = 0; n < 3; n++)
+        {
+            await Push();
+            await FlushIncidents(_app);
+            _app.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+        (await Incidents(_app)).Single(i => i.TitleKey == IncidentTitles.CenterPushRejected).OccurrenceCount.Should().Be(3);
+        JsonNode.Parse(_client.Pushed[2])!["snapshotHash"]!.GetValue<string>()
+            .Should().Be(JsonNode.Parse(_client.Pushed[1])!["snapshotHash"]!.GetValue<string>(), "拒收事件自己的次數變化不算快照有變");
+        (await SentLogs()).Select(l => l.ResultCode).Should().Equal("invalidPayload");
+
+        string? stateWhilePosting = "none";
+        _client.Push = _ =>
+        {
+            stateWhilePosting = SentLogs().GetAwaiter().GetResult().LastOrDefault()?.ResultCode;
+            return new OpsCenterReply(null, null, null, OpsCenterReply.NetworkError, 15000);
+        };
+        for (var n = 0; n < 3; n++)
+        {
+            await Seed("server500"); // 事件持續發生：快照每輪都變
+            await FlushIncidents(_app);
+            await Push();
+            stateWhilePosting.Should().NotBe(OpsCenterSentLog.Sending, "上一輪已失敗時不先寫 sending");
+            _app.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+        (await SentLogs()).Select(l => l.ResultCode).Should().Equal("invalidPayload", "networkError");
+
+        _client.Push = _ => FakeOpsCenterClient.Reply(200, """{"code":"accepted"}""");
+        await Push();
+        var logs = await SentLogs();
+        logs.Select(l => l.ResultCode).Should().Equal("invalidPayload", "networkError", "accepted");
+        logs[^1].PayloadJson.Should().Be(_client.Pushed[^1], "恢復後補記的是實際送出的原文");
+    }
+
     /// <summary>O3-AC12（產品端）：本機時鐘快 10 分鐘 → 401 clockSkew，記 Warning 帶時鐘差，分頁顯示約 600 秒。</summary>
     [Fact]
     public async Task ClockSkew_WarningAndStatus_AC12()

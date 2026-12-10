@@ -81,16 +81,19 @@ public sealed class OpsCenterPush(
         }
 
         var previous = await settings.GetValueAsync(OpsCenterKeys.LastPushResult, ct);
+        var previousFailed = previous is not null && !SuccessCodes.Contains(previous);
         var digest = Sha256(built.Hash + "|" + string.Join(",", resolved.Select(r => $"{r.Fingerprint}@{r.ResolvedUtc:O}")));
-        long? logId = null;
-        if (digest != await settings.GetValueAsync(OpsCenterKeys.PushLoggedDigest, ct))
-            logId = await BeginAsync(fence, built, ct);
+        var changed = digest != await settings.GetValueAsync(OpsCenterKeys.PushLoggedDigest, ct);
+        // 先寫原文再送（§5.5）只在上一輪成功時做：上一輪已經失敗，這一輪多半照樣失敗，先寫 sending 就會每輪一列（審查 S5）；
+        // 這時改成送完再看——結果代碼和上一輪一樣就不記，不一樣（含恢復成功而內容有變）才補記一列
+        long? logId = changed && !previousFailed ? await BeginAsync(fence, built, ct) : null;
 
         var reply = await client.PostPushAsync(built.Json, ct);
         var (code, success, skew) = Interpret(reply);
         var values = success ? Success(code, through) : Failure(code, reply.Status, skew);
+        if (logId is null && (success ? changed && previousFailed : code != previous))
+            logId = await BeginAsync(fence, built, ct);
         if (logId is not null) values[OpsCenterKeys.PushLoggedDigest] = digest;
-        else if (!success && code != previous) logId = await BeginAsync(fence, built, ct); // 失敗只在結果代碼改變時補記一列
 
         var summary = OpsCenterTelemetry.Summary(reply) is { } s ? skew is { } k ? $"{s} skew={k}" : s : null;
         Lease(logId is { } id
@@ -102,6 +105,9 @@ public sealed class OpsCenterPush(
         (long)Lease(await sender.Send(new BeginCenterSendRequest(fence(), OpsCenterSentLog.KindPush, PushPath, built.Json, built.OpenCount), ct)).Data!;
 
     public const string PushPath = "/v1/push";
+
+    /// <summary>算成功的結果代碼（同 §13.1 的「正常」）。</summary>
+    private static readonly HashSet<string> SuccessCodes = new(StringComparer.Ordinal) { "accepted", "unchanged", "staleSnapshot" };
 
     /// <summary>
     /// 結案清單的緩衝秒數（技術限制，§17）：結案時間早於「組快照時間 − 這個秒數」的才送。比寫入鎖的出廠等待上限（30 秒）長，
@@ -264,7 +270,7 @@ public static partial class PushSnapshot
         {
             var truncated = unresolved.Count - open.Count;
             // 雜湊只算 open、health、openTruncated（generatedUtc 與 resolved 每次都可能不同，維運中心拿雜湊判斷「沒變」，§5.4）
-            hash = Sha256(JsonSerializer.Serialize(new { open, health, openTruncated = truncated }));
+            hash = Sha256(JsonSerializer.Serialize(new { open = open.Select(HashView), health, openTruncated = truncated }));
             return JsonSerializer.Serialize(new
             {
                 schema = Schema,
@@ -300,6 +306,18 @@ public static partial class PushSnapshot
         var last = resolvedSource.Take(resolvedCount).LastOrDefault(r => r.ResolvedUtc is not null);
         return new Built(json, hash, open.Count, unresolved.Count - open.Count,
             last is null ? null : new TelemetryCursor(DateTime.SpecifyKind(last.ResolvedUtc!.Value, DateTimeKind.Utc), last.Id));
+    }
+
+    /// <summary>
+    /// 算雜湊用的一件：推送機制自己開的「推送被拒」事件（<c>ops.title.centerPushRejected</c>）每輪被拒就多一次，
+    /// 它的次數、最近發生、版本、請求編號不算「快照有變」，否則持續被拒時每輪都記一列送出紀錄（比照 O3-T46，審查 S5）。
+    /// </summary>
+    private static Dictionary<string, object?> HashView(Dictionary<string, object?> item)
+    {
+        if (!Equals(item["titleKey"], IncidentTitles.CenterPushRejected)) return item;
+        var view = new Dictionary<string, object?>(item);
+        foreach (var key in new[] { "count", "lastSeenUtc", "lastVersion", "lastRequestId" }) view.Remove(key);
+        return view;
     }
 
     /// <summary>從頭依序放，放到第一件放不下為止（不跳著放：未結事件的排序就是優先順序，結案清單是水位順序）。</summary>
