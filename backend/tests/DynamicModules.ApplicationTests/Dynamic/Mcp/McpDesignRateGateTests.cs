@@ -71,7 +71,7 @@ public sealed class McpDesignRateGateTests
         gate.TrackedTokenCount.Should().Be(1, "過了的窗清掉");
     }
 
-    /// <summary>時間倒退（舊分鐘的時間晚到）時算在較新的窗裡，不能清掉它。不驗取時間是否在鎖內，那由下一個測試守。</summary>
+    /// <summary>時間倒退（舊分鐘的時間晚到）時算在較新的窗裡，不能清掉它。不驗取時間是否在鎖內；下一個測試驗跨分鐘交錯的計數結果。</summary>
     [Fact]
     public void OlderTimestamp_DoesNotClearNewerWindow()
     {
