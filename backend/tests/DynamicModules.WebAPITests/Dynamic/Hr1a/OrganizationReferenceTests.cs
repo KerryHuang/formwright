@@ -182,6 +182,93 @@ public sealed class OrganizationReferenceTests : IDisposable
         lineUsage.GetProperty("count").GetInt32().Should().Be(1);
     }
 
+    /// <summary>
+    /// 審查 r2 P1：409 只列呼叫者看得到的引用。組織管理持有者沒有讀取權、記錄在資料範圍外、參照欄位被隱藏的模組，
+    /// 不列模組、不給筆數、total 不含；改說「還有你沒有權限查看的引用」。擋不擋照全部引用算；系統管理員看得到全部。
+    /// </summary>
+    [Fact]
+    public async Task THR06_DeleteBlocked_HidesReferencesTheCallerCannotRead()
+    {
+        const string holder = "hr-t06-holder";
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<AppUser>().Add(new AppUser { UserId = holder, DisplayName = "人資測試" });
+            db.SaveChanges();
+        }
+        await Expect(await _admin.PutAsJsonAsync($"{Base}/admin/users/{holder}/system-privileges", new
+        {
+            designer = new { read = false, add = false, edit = false, delete = false }, permissionAdmin = false, organizationAdmin = true,
+        }), HttpStatusCode.OK);
+        var groupRes = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "人資檢視", locale = "zh-TW" });
+        await Expect(groupRes, HttpStatusCode.Created);
+        var group = (await JsonOf(groupRes)).GetProperty("id").GetInt64();
+        await Expect(await _admin.PutAsJsonAsync($"{Base}/admin/groups/{group}/members", new { userIds = new[] { holder } }), HttpStatusCode.OK);
+
+        var shared = await CreateDeptAsync("t06-hide-shared");
+        var secret = await CreateDeptAsync("t06-hide-secret");
+
+        async Task<(string Module, (long Id, string Key, long BlockId) Ref)> ReferencingModuleAsync(string name, params long[] depts)
+        {
+            var key = NewKey();
+            await Expect(await _admin.PostAsJsonAsync($"{Base}/modules",
+                new { key, name = new Dictionary<string, string> { ["zh-TW"] = name } }), HttpStatusCode.Created);
+            var title = await TitleKey(_admin, key);
+            var field = await AddField(_admin, key, "reference", new { refTarget = new { kind = "entity", key = "department" } });
+            await Activate(_admin, key);
+            foreach (var d in depts)
+                await Expect(await _admin.PostAsJsonAsync($"{Base}/modules/{key}/records",
+                    new { values = new Dictionary<string, object> { [title] = "引用", [field.Key] = d.ToString() } }), HttpStatusCode.Created);
+            return (key, field);
+        }
+
+        async Task GrantReadAsync(string module, string scope, long? hiddenField = null) =>
+            await Expect(await _admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
+            {
+                groups = new[] { new { groupId = group, privileges = new { read = true, add = false, edit = false, delete = false, printExport = false, pricing = false, approve = false }, scope } },
+                users = Array.Empty<object>(),
+                fields = hiddenField is { } f ? new object[] { new { fieldId = f, groupId = group, access = "hidden" } } : [],
+                options = Array.Empty<object>(),
+            }), HttpStatusCode.OK);
+
+        var (seen, _) = await ReferencingModuleAsync("看得到的模組", shared);
+        await GrantReadAsync(seen, "all");
+        await ReferencingModuleAsync("沒有讀取權的模組", shared, shared, secret);
+        var (own, _) = await ReferencingModuleAsync("只看自己的模組", shared);
+        await GrantReadAsync(own, "own");
+        var (masked, maskedRef) = await ReferencingModuleAsync("欄位隱藏的模組", shared);
+        await GrantReadAsync(masked, "all", maskedRef.Id);
+
+        var hr = _app.AsUser(holder);
+        var partly = await hr.DeleteAsync($"{Departments}/{shared}");
+        await Expect(partly, HttpStatusCode.Conflict);
+        var body = await JsonOf(partly);
+        body.GetProperty("code").GetString().Should().Be("organization.department.referenced");
+        body.GetProperty("total").GetInt32().Should().Be(1);
+        body.GetProperty("hidden").GetBoolean().Should().BeTrue();
+        var usage = body.GetProperty("references").EnumerateArray().Single();
+        usage.GetProperty("moduleKey").GetString().Should().Be(seen);
+        usage.GetProperty("count").GetInt32().Should().Be(1);
+        var message = body.GetProperty("message").GetString()!;
+        message.Should().Contain("看得到的模組").And.Contain("還有你沒有權限查看的引用")
+            .And.NotContain("沒有讀取權的模組").And.NotContain("只看自己的模組").And.NotContain("欄位隱藏的模組").And.NotContain("5");
+
+        // 全部看不到：不列模組、不給數字
+        var hidden = await hr.DeleteAsync($"{Departments}/{secret}");
+        await Expect(hidden, HttpStatusCode.Conflict);
+        var hiddenBody = await JsonOf(hidden);
+        hiddenBody.GetProperty("references").GetArrayLength().Should().Be(0);
+        hiddenBody.GetProperty("total").GetInt32().Should().Be(0);
+        hiddenBody.GetProperty("hidden").GetBoolean().Should().BeTrue();
+        hiddenBody.GetProperty("message").GetString().Should().Be("部門還有你沒有權限查看的引用，不能刪除");
+
+        // 系統管理員看得到全部：5 筆、4 個模組、沒有隱藏
+        var all = await JsonOf(await _admin.DeleteAsync($"{Departments}/{shared}"));
+        all.GetProperty("total").GetInt32().Should().Be(5);
+        all.GetProperty("hidden").GetBoolean().Should().BeFalse();
+        all.GetProperty("references").GetArrayLength().Should().Be(4);
+    }
+
     [Fact]
     public async Task THR06_WorkScheduleReference_DeleteBlockedWhenReferenced()
     {

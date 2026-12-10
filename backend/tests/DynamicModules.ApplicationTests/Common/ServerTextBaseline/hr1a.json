@@ -11,6 +11,30 @@
     "th": "กะนี้ถูกอ้างอิงโดยข้อมูล {0} รายการ ({1}) จึงลบไม่ได้",
     "vi": "Ca làm việc đang được {0} bản ghi tham chiếu ({1}) nên không thể xóa"
   },
+  "DepartmentReferencedPartly": {
+    "zh-TW": "部門已被 {0} 筆資料引用（{1}），還有你沒有權限查看的引用，不能刪除",
+    "en-US": "The department is referenced by {0} records ({1}) and by records you cannot view, so it cannot be deleted",
+    "th": "แผนกนี้ถูกอ้างอิงโดยข้อมูล {0} รายการ ({1}) และยังมีการอ้างอิงที่คุณไม่มีสิทธิ์ดู จึงลบไม่ได้",
+    "vi": "Phòng ban đang được {0} bản ghi tham chiếu ({1}) và còn tham chiếu bạn không có quyền xem nên không thể xóa"
+  },
+  "DepartmentReferencedHidden": {
+    "zh-TW": "部門還有你沒有權限查看的引用，不能刪除",
+    "en-US": "The department is referenced by records you cannot view and cannot be deleted",
+    "th": "แผนกนี้ยังมีการอ้างอิงที่คุณไม่มีสิทธิ์ดู จึงลบไม่ได้",
+    "vi": "Phòng ban còn tham chiếu bạn không có quyền xem nên không thể xóa"
+  },
+  "WorkScheduleReferencedPartly": {
+    "zh-TW": "班別已被 {0} 筆資料引用（{1}），還有你沒有權限查看的引用，不能刪除",
+    "en-US": "The shift is referenced by {0} records ({1}) and by records you cannot view, so it cannot be deleted",
+    "th": "กะนี้ถูกอ้างอิงโดยข้อมูล {0} รายการ ({1}) และยังมีการอ้างอิงที่คุณไม่มีสิทธิ์ดู จึงลบไม่ได้",
+    "vi": "Ca làm việc đang được {0} bản ghi tham chiếu ({1}) và còn tham chiếu bạn không có quyền xem nên không thể xóa"
+  },
+  "WorkScheduleReferencedHidden": {
+    "zh-TW": "班別還有你沒有權限查看的引用，不能刪除",
+    "en-US": "The shift is referenced by records you cannot view and cannot be deleted",
+    "th": "กะนี้ยังมีการอ้างอิงที่คุณไม่มีสิทธิ์ดู จึงลบไม่ได้",
+    "vi": "Ca làm việc còn tham chiếu bạn không có quyền xem nên không thể xóa"
+  },
   "ReferenceUsageItem": {
     "zh-TW": "{0} {1} 筆",
     "en-US": "{0}: {1}",

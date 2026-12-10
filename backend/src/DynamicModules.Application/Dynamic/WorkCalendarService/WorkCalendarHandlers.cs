@@ -183,8 +183,7 @@ public class DeleteWorkScheduleHandler(IWorkCalendarRepository repo, IEventRepos
             ? codes.Contains(s.Code)
             : e.Contains(quoted, StringComparison.Ordinal));
         if (used > 0) return ServiceResult.Conflict(MessageRef.Of(MessageText.WorkScheduleInUse, s.Code, used));
-        if (await references.BlockIfReferencedAsync(WorkScheduleReferenceProvider.Key, s.Id, MessageText.WorkScheduleReferenced,
-                EntityReferenceGuard.WorkScheduleCode, ct) is { } blocked) return blocked;
+        if (await references.BlockIfReferencedAsync(WorkScheduleReferenceProvider.Key, s.Id, EntityReferenceGuard.WorkSchedule, ct) is { } blocked) return blocked;
         repo.RemoveSchedule(s);
         await uow.CommitAsync(ct);
         return ServiceResult.Success();

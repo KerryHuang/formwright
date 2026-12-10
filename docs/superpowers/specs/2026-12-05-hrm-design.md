@@ -224,9 +224,11 @@
 3. **新端點 `GET departments/people`**：組織頁選主管、調動用的人員清單（帳號、名稱、啟用、部門），系統管理員與持有者可讀；不開放持有者讀 `admin/users`（那份含群組與系統權限）。
 4. **偏離 §7.3「使用者頁的部門下拉對持有者開放」**：持有者在組織頁的部門詳情調動成員（加入成員、移出），使用者頁仍只限系統管理員；調動端點 `PUT admin/users/{id}/department` 開放給持有者。
 5. MCP 通道沒有另外擋組織管理類請求（沿用同一套 `SystemAdminBehavior`）。
-6. **班別被參照時另有錯誤碼** `organization.workSchedule.referenced`，訊息「班別已被 {0} 筆資料引用（{1}），不能刪除」；部門是 `organization.department.referenced`。409 的 data 帶 `references[{moduleKey, moduleName, count}]` 與 `total`。
+6. **班別被參照時另有錯誤碼** `organization.workSchedule.referenced`，訊息「班別已被 {0} 筆資料引用（{1}），不能刪除」；部門是 `organization.department.referenced`。409 的 data 帶 `references[{moduleKey, moduleName, count}]`、`total` 與 `hidden`（另有呼叫者看不到的引用）。
 7. **核心提供者（部門、班別）不能當擴充模組的宿主**（`IReferenceProvider.CanHostExtension = false`）。
 8. **刪除守衛算停用的模組與停用的欄位**（它們隨時可能重新啟用）；409 只列模組名稱與筆數，不列記錄標題（不洩漏讀不到的記錄）。
+   - 409 只列呼叫者看得到的引用（審查 r2 P1，主控暫定）：模組可讀、有讀取權（明細照表頭）、記錄在資料範圍內、參照欄位沒被隱藏，判斷沿用記錄刪除的揭露規則（`DeleteSourceDisclosure`）。
+   - 看不到的不列模組、不給筆數，`total` 也不含，訊息改說「還有你沒有權限查看的引用」；全部看不到時只說「部門（班別）還有你沒有權限查看的引用，不能刪除」。擋不擋仍以全部引用計算。
    - 引用照保存值（`ValuesJson`）算，不靠 `RecordIndex`（審查 r2 P1，主控暫定）。
    - 理由：索引只是啟用欄位的查詢輔助，停用欄位的參照在記錄再存檔後會從索引消失；完整性判斷要讀資料本身。
    - 比較過的另一案是讓索引保留停用的參照欄位：要改索引器與所有讀索引的查詢語意，影響面大。

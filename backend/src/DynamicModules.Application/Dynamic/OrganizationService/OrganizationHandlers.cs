@@ -177,8 +177,7 @@ public class DeleteDepartmentHandler(IOrganizationRepository org, ITaskViewRepos
         var members = await org.CountMembersAsync(d.Id, ct);
         if (children + members > 0) return ServiceResult.Conflict(OrganizationMessages.HasDependents(children, members));
         // 被記錄的部門參照欄位引用時不能刪（HRM 設計 §7.1）
-        if (await references.BlockIfReferencedAsync(DepartmentReferenceProvider.Key, d.Id, MessageText.DepartmentReferenced,
-                EntityReferenceGuard.DepartmentCode, ct) is { } blocked) return blocked;
+        if (await references.BlockIfReferencedAsync(DepartmentReferenceProvider.Key, d.Id, EntityReferenceGuard.Department, ct) is { } blocked) return blocked;
         // 看板分享給這個部門的對象一併清掉（看板設計 §6.3）
         await taskViews.RemoveSharesToAsync(TaskViewShareKinds.Department, d.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
         org.Remove(d);
