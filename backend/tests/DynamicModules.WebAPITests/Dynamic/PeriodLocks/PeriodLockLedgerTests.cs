@@ -85,6 +85,15 @@ public sealed class PeriodLockLedgerTests : IDisposable
         var locked = await EntryAsync(l, "2020-10-15");
         var open = await EntryAsync(l, "2020-11-15");
         await ThroughAsync(l, "2020-10-31");
+        // 同一個依據欄位也在另一個已鎖定的鎖定組：只列一次
+        var other = l with { Code = "l-" + Guid.NewGuid().ToString("N")[..8] };
+        (await _admin.PostAsJsonAsync($"{Base}/period-locks", new
+        {
+            code = other.Code, name = new Dictionary<string, string> { ["zh-TW"] = "另一組" },
+            members = new[] { new { module = l.Module, dateField = l.Date, openStates = Array.Empty<long>() } },
+            lockGroups = Array.Empty<long>(), unlockGroups = Array.Empty<long>(), allowOpenRecords = true,
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        await ThroughAsync(other, "2020-10-31");
 
         var info = await JsonOf(await _admin.GetAsync($"{Base}/records/{locked}/ledger"));
         var date = info.GetProperty("reverseDates").EnumerateArray().Should().ContainSingle().Subject;

@@ -121,7 +121,8 @@ public class LedgerReverser(
         var result = new List<(Field, string)>();
         foreach (var (group, member) in await periodLocks.MembershipsAsync(module.Id, ct))
         {
-            if (PeriodLockService.PeriodLockIndex.FieldOf(module, member.DateFieldId) is not { } field
+            // 同一個欄位是好幾個鎖定組的依據欄位時只列一次
+            if (PeriodLockService.PeriodLockIndex.FieldOf(module, member.DateFieldId) is not { } field || result.Any(x => x.Item1.Id == field.Id)
                 || !Domain.PeriodLocks.PeriodLockRules.IsLocked(Domain.PeriodLocks.PeriodLockRules.DateOf(field, values, periodLocks.BusinessOffset), group.LockedThrough))
                 continue;
             result.Add((field, field.Type == FieldType.Date
