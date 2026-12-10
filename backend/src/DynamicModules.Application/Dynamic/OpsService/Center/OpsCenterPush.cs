@@ -90,13 +90,14 @@ public sealed class OpsCenterPush(
         var digest = Sha256(built.Hash + "|" + string.Join(",", resolved.Select(r => $"{r.Fingerprint}@{r.ResolvedUtc:O}")));
         var changed = digest != await settings.GetValueAsync(OpsCenterKeys.PushLoggedDigest, ct);
         // 先寫原文再送（§5.5）只在上一輪成功時做：上一輪已經失敗，這一輪多半照樣失敗，先寫 sending 就會每輪一列（審查 S5）；
-        // 這時改成送完再看——結果代碼和上一輪一樣就不記，不一樣（含恢復成功而內容有變）才補記一列
+        // 這時改成送完再看——結果代碼和上一輪一樣就不記，不一樣才補記一列。恢復成功一定記，內容沒變也記（複審 r2 S1：
+        // 否則「最近送出內容」停在失敗那列，看不出已經恢復）
         long? logId = changed && !previousFailed ? await BeginAsync(fence, built, ct) : null;
 
         var reply = await client.PostPushAsync(built.Json, ct);
         var (code, success, skew) = Interpret(reply);
         var values = success ? Success(code, through) : Failure(code, reply.Status, skew);
-        if (logId is null && (success ? changed && previousFailed : code != previous))
+        if (logId is null && (success ? previousFailed : code != previous))
             logId = await BeginAsync(fence, built, ct);
         if (logId is not null) values[OpsCenterKeys.PushLoggedDigest] = digest;
 

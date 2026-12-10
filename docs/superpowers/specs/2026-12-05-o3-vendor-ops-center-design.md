@@ -325,7 +325,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 - `ops.centerpush` 工作每一輪：組快照 → 簽章 → POST `{IngestUrl}/v1/push`，逾時 15 秒（技術限制）。HTTP 呼叫不在任何交易裡（同 SMTP 的規則）。
 - 結果寫回：成功把水位 `opsCenter.pushedThroughUtc` 推進到這份快照 `resolved[]` 的最後一件（`(resolvedUtc, id)`），記 `opsCenter.lastPushUtc`、`opsCenter.lastPushResult`、`opsCenter.lastPushFailure`（`Dynamic_SystemSetting`，不另開表）。
-- 「最近送出內容」只記「快照有變的那一份」與失敗；快照沒變的成功心跳不記（否則每分鐘一列、內容都一樣）。「有沒有變」以 `snapshotHash` 加 `resolved[]` 判斷（`opsCenter.pushLoggedDigest`）；一直失敗時，不論內容有沒有變，只在結果代碼改變時記一筆（例如從 `accepted` 變 `unreachable`），維運中心掛一小時、期間事件持續發生也不會記 60 列（o3c 實作定，r2 補「內容有變」也一樣，審查 S5）。上一輪成功時照「先寫原文再送」；上一輪已經失敗時不先寫 `sending`，送完結果代碼和上一輪一樣就不記，不一樣（含恢復成功而內容有變）才補記實際送出的原文。推送機制自己開的「推送被拒」事件（`ops.title.centerPushRejected`）的次數、最近發生、版本、請求編號不算進 `snapshotHash`，持續被拒時雜湊不會每輪變（比照 O3-T46）。
+- 「最近送出內容」只記「快照有變的那一份」與失敗；快照沒變的成功心跳不記（否則每分鐘一列、內容都一樣）。「有沒有變」以 `snapshotHash` 加 `resolved[]` 判斷（`opsCenter.pushLoggedDigest`）；一直失敗時，不論內容有沒有變，只在結果代碼改變時記一筆（例如從 `accepted` 變 `unreachable`），維運中心掛一小時、期間事件持續發生也不會記 60 列（o3c 實作定，r2 補「內容有變」也一樣，審查 S5）。上一輪成功時照「先寫原文再送」；上一輪已經失敗時不先寫 `sending`，送完結果代碼和上一輪一樣就不記，不一樣才補記實際送出的原文；恢復成功一定補記一列，內容沒變也記，「最近送出內容」才看得出已經恢復（o3c r4 實作定，複審 S1）。推送機制自己開的「推送被拒」事件（`ops.title.centerPushRejected`）的次數、最近發生、版本、請求編號不算進 `snapshotHash`，持續被拒時雜湊不會每輪變（比照 O3-T46）。
 - 組好的快照先在產品端用同一份 schema 驗一次；不合格就不送，Error log 帶欄位路徑、開 `ops.title.centerPushRejected` 事件、結果記 `invalidPayload`（契約不一致就是產品缺陷，不必等維運中心拒收；o3c 實作定）。
 - 回應處理：
 

@@ -256,6 +256,30 @@ public class OpsCenterPushTests : IDisposable
         logs[^1].PayloadJson.Should().Be(_client.Pushed[^1], "恢復後補記的是實際送出的原文");
     }
 
+    /// <summary>複審 r2 S1：同一份快照第一次遇到網路錯誤、之後內容沒變而恢復成功，也補記一列成功（最近送出內容看得出已恢復）；再下一輪沒變就不記。</summary>
+    [Fact]
+    public async Task Recovered_SameContent_LoggedOnce_S1()
+    {
+        await Seed("server500");
+        _client.Push = _ => new OpsCenterReply(null, null, null, OpsCenterReply.NetworkError, 15000);
+        await Push();
+        (await SentLogs()).Select(l => l.ResultCode).Should().Equal("networkError");
+
+        _client.Push = _ => FakeOpsCenterClient.Reply(200, """{"code":"accepted"}""");
+        _app.Time.Advance(TimeSpan.FromMinutes(1));
+        await Push();
+        JsonNode.Parse(_client.Pushed[1])!["snapshotHash"]!.GetValue<string>()
+            .Should().Be(JsonNode.Parse(_client.Pushed[0])!["snapshotHash"]!.GetValue<string>(), "內容沒變");
+        var logs = await SentLogs();
+        logs.Select(l => l.ResultCode).Should().Equal("networkError", "accepted");
+        logs[^1].PayloadJson.Should().Be(_client.Pushed[1]);
+
+        _client.Push = _ => FakeOpsCenterClient.Reply(200, """{"code":"unchanged"}""");
+        _app.Time.Advance(TimeSpan.FromMinutes(1));
+        await Push();
+        (await SentLogs()).Should().HaveCount(2, "恢復之後沒變的成功心跳照舊不記");
+    }
+
     /// <summary>O3-AC12（產品端）：本機時鐘快 10 分鐘 → 401 clockSkew，記 Warning 帶時鐘差，分頁顯示約 600 秒。</summary>
     [Fact]
     public async Task ClockSkew_WarningAndStatus_AC12()
