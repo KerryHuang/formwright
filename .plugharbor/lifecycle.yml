@@ -8,6 +8,42 @@ ticket:
     in-review: "stage:in-review"
     done: closed
     canceled: "closed: not planned"
+  project:
+    owner: KerryHuang
+    number: 5
+    field: Status
+    options:
+      backlog: Backlog
+      todo: Todo
+      in-progress: In Progress
+      in-review: In Review
+      done: Done
+      canceled: Canceled
+  planning:
+    kinds: {segment: segment, idea: idea}
+    areas:
+      - "核心平台：模組與設計器"
+      - "核心平台：記錄使用（列表、歷程、匯出入）"
+      - "核心平台：權限、使用者與群組"
+      - "核心平台：報表與儀表板"
+      - "核心平台：外觀、語言與應用程式管理"
+      - "核心平台：維運與監控"
+      - "核心平台：AI 接入（MCP）"
+      - "單據流"
+      - "事件與帳本"
+      - "CRM 與銷售"
+      - "進銷存"
+      - "MES 生產製造"
+      - "組織與簽核"
+      - "多語系"
+      - "會計（階段 3）"
+      - "HRM（階段 4）"
+      - "檢視與收尾（階段 5）"
+      - "合約與週期開票（ct1）"
+      - "範本套件"
+      - "Demo 與文件"
+    area: {mode: field, field: 領域}
+    rank: {mode: native}
 qa:
   environments:
     - {name: local, url: "http://127.0.0.1:9180/", writable: true}

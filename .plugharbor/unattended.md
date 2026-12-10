@@ -66,7 +66,10 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 - 做完清掉 emulate，導回 about:blank。
 
 ## 空檔來源
-`docs/todo.md` 的「近期可開工」區（欄位照 workspace unattended 的 speed-rules）；做完一項就從 GitHub backlog 票（`stage:backlog`）挑一項補上，行尾寫票號。
+掛 `stage:todo` 的票（「近期可開工」）；做完一項就從 `stage:backlog` 的票挑一項改成 `stage:todo` 補上。
+
+## 取段
+自動駕駛取下一段一律用 `tickets:ticket-ops` 的 `next`（GitHub Project「Formwright 路線」的段順序），不讀 `docs/roadmap.md`（已凍結）；`next` 退出碼 3 就停下回報，不當成沒有下一段。
 
 ## 不並行的工作
 - 獨占資源：本機 Demo 埠（9180）、瀏覽器（chrome-devtools）、本機 Demo DB；同時只給一條線用，另一條線要走查就等前一條收掉。
