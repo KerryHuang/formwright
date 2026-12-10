@@ -59,6 +59,9 @@ describe("O3-AC11 簽章錯誤被拒", () => {
     (s.open as Record<string, unknown>[])[0]!.normalizedMessage = "客戶 王小明 無法出貨";
     const r = await h.send(JSON.stringify(s));
     expect([r.status, await r.json()]).toEqual([400, { code: "invalidPayload", path: "/open/0/normalizedMessage" }]);
+    // 審查 S7：open[] 指紋重複也是 400（不讓它撞主鍵變成每輪 503）
+    const dup = await h.push(snapshot(T0, [item({ fingerprint: "00000000000000d1" }), item(), item({ fingerprint: "00000000000000d1", count: 9 })]));
+    expect([dup.status, await dup.json()]).toEqual([400, { code: "invalidPayload", path: "/open/2/fingerprint" }]);
     const notJson = await h.send("{");
     expect(await notJson.json()).toEqual({ code: "invalidPayload", path: "" });
     expect(await incidents()).toEqual([]);

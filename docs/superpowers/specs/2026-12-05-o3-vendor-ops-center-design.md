@@ -275,7 +275,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 2. 時間戳與維運中心時鐘相差不超過 300 秒，否則 401 `clockSkew`，回應帶 `X-FW-Server-Time`（產品據此記 Warning「時鐘差 N 秒」）。
 3. 依 `keyId` 找金鑰：不存在 401 `unknownKey`；已撤銷 401 `keyRevoked`。
 4. `crypto.subtle.verify` 驗 HMAC（常數時間比對），失敗 401 `badSignature`。
-5. 驗 JSON 格式（契約），失敗 400 `invalidPayload`，回第一個不合格的欄位路徑。
+5. 驗 JSON 格式（契約），失敗 400 `invalidPayload`，回第一個不合格的欄位路徑。`open[]` 裡同一個指紋出現兩次也回 400，路徑是第二次出現的 `/open/N/fingerprint`（o3c r2 實作定，審查 S7：否則兩次 INSERT 撞主鍵、整批 503，產品每輪重送都失敗）。JSON schema 表達不了「物件陣列某欄位唯一」，這一條只在維運中心收件檢查、不進共用案例；產品端的指紋有全表唯一索引，正常不會送出重複。
 6. **防重放**：`generatedUtc` 比維運中心時鐘快超過 300 秒時回 401 `clockSkew`（同第 2 步，帶 `X-FW-Server-Time`；o3c r2 實作定，審查 S6：否則一份時間很遠的快照會讓之後所有正常快照都回 409，而產品把 409 當成功，維運中心從此不更新）。`generatedUtc` 早於這個實例記下的 `last_generated_utc` 時回 409 `staleSnapshot`、不改狀態。同一份快照重送（雜湊相同）視為心跳。不另存 nonce（要多一張每次都寫的表；快照本身冪等，重放舊快照的唯一危害「讓已結案的事件復活」由這一步擋下）。
 
 **金鑰存放**（技術決定 O3-T5）：
