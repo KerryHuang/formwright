@@ -119,6 +119,18 @@ describe('PolicyValueEditor', () => {
     expect(lastEmit()).toEqual(['pdf']);
   });
 
+  it('HostList：輸入網域按 Enter 送出，欄位下有格式說明（mcp4 設計 §8.1）', async () => {
+    make({ code: 'mcp.oauthAllowedHosts', category: 'mcp', kind: 'hostList', min: 0, max: 20 }, ['claude.ai']);
+    expect(document.body.textContent).toContain('輸入網域名稱後按 Enter');
+    const input = document.body.querySelector('input') as HTMLInputElement;
+    input.focus();
+    input.value = 'chatgpt.com';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+    await flushPromises();
+    expect(lastEmit()).toEqual(['claude.ai', 'chatgpt.com']);
+  });
+
   describe('Recipients', () => {
     const meta: PolicyMeta = { code: 'a', category: 'approval', kind: 'recipients', min: 1, max: 20 };
     const options = buildRecipientOptions(

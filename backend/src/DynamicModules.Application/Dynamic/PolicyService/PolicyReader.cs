@@ -78,7 +78,7 @@ public sealed class PolicyReader(
 
     public async Task<IReadOnlyList<string>> ListAsync(PolicyDefinition def, long? moduleId, CancellationToken ct)
     {
-        Expect(def, PolicyKind.RoleSet, PolicyKind.CodeSet, PolicyKind.CodeList, PolicyKind.Recipients);
+        Expect(def, PolicyKind.RoleSet, PolicyKind.CodeSet, PolicyKind.CodeList, PolicyKind.Recipients, PolicyKind.HostList);
         var effective = (await ResolveAsync(def, moduleId, ct)).Effective;
         return effective.Length == 0 ? [] : effective.Split(',');
     }

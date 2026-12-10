@@ -121,6 +121,7 @@ const hint = computed(() => props.meta.kind === 'integer' && (props.meta.unit ==
   </div>
   <q-select
     v-else :model-value="modelValue as string[]" multiple use-chips use-input new-value-mode="add-unique" hide-dropdown-icon dense outlined
-    :label="shown" :aria-label="label" :disable="disable" @update:model-value="(v: string[]) => emit('update:modelValue', v)"
+    :label="shown" :aria-label="label" :disable="disable" :hint="meta.kind === 'hostList' ? t('policies.hostListHint') : undefined"
+    @update:model-value="(v: string[]) => emit('update:modelValue', v)"
   />
 </template>

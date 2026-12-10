@@ -24,6 +24,13 @@ describe('policy-types', () => {
     expect(policyRangeText({ code: 'x', category: 'task', kind: 'integer', min: 1, max: 100 }, t)).toBe('1 到 100');
     expect(policyRangeText({ code: 'x', category: 'task', kind: 'codeList', min: 1, max: 40 }, t)).toBe('1 到 40 個');
     expect(policyRangeText({ code: 'x', category: 'task', kind: 'boolean' }, t)).toBeNull();
+    expect(policyRangeText({ code: 'x', category: 'mcp', kind: 'hostList', min: 0, max: 20 }, t)).toBe('0 到 20 個');
+  });
+
+  it('hostList：policyValueText 照原文列出，空清單顯示（無）', () => {
+    const meta = { code: 'x', category: 'mcp', kind: 'hostList', min: 0, max: 20 } as const;
+    expect(policyValueText(meta, ['claude.ai', 'chatgpt.com'], t, 'zh-TW')).toBe('claude.ai、chatgpt.com');
+    expect(policyValueText(meta, [], t, 'zh-TW')).toBe('（無）');
   });
 
   it('recipients：policyValueText 換成名稱、policyRangeText 寫項數範圍', () => {

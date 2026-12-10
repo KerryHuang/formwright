@@ -50,6 +50,37 @@ public class PolicyDefinitionTests
     [InlineData(null, null)]
     public void RoleSet_Normalize(string? raw, string? expected) => Roles().Normalize(raw).Should().Be(expected);
 
+    /// <summary>HostList（mcp4 設計 §8.1、T-12）：小寫、去空白、去重保留首次順序；不收 IP、萬用字元、scheme、埠、單段名稱；項數 0 到 20。</summary>
+    [Theory]
+    [InlineData("Claude.AI, chatgpt.com ,claude.ai", "claude.ai,chatgpt.com")]
+    [InlineData("", "")]
+    [InlineData("a-b.example.test", "a-b.example.test")]
+    [InlineData("localhost", null)]
+    [InlineData("10.0.0.1", null)]
+    [InlineData("*.claude.ai", null)]
+    [InlineData("https://claude.ai", null)]
+    [InlineData("claude.ai:443", null)]
+    [InlineData("claude.ai/path", null)]
+    [InlineData("claude..ai", null)]
+    [InlineData("claude_ai.com", null)]
+    [InlineData(null, null)]
+    public void HostList_Normalize(string? raw, string? expected) => PolicyCatalog.McpOAuthAllowedHosts.Normalize(raw).Should().Be(expected);
+
+    [Fact]
+    public void HostList_ItemLengthAndCount()
+    {
+        var def = PolicyCatalog.McpOAuthAllowedHosts;
+        var label = new string('a', 63);
+        var host253 = string.Join(".", label, label, label, new string('b', 61));
+        host253.Length.Should().Be(253);
+        def.Normalize(host253).Should().Be(host253);
+        def.Normalize(host253 + "c").Should().BeNull();
+        def.Normalize(string.Join(",", Enumerable.Range(1, 20).Select(i => $"h{i}.example.test"))).Should().NotBeNull();
+        def.Normalize(string.Join(",", Enumerable.Range(1, 21).Select(i => $"h{i}.example.test"))).Should().BeNull();
+        // 部署設定檔用的 Clamp 對 HostList 等於 Normalize（壞值不截短放行）
+        def.Clamp("claude.ai,*.x.test").Should().BeNull();
+    }
+
     [Fact]
     public void Normalize_UsesGivenOptions()
     {

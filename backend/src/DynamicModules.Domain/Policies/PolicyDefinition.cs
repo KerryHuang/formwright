@@ -10,7 +10,7 @@ public enum PolicyScope { System, Module }
 public enum PolicyModuleTarget { Main, Detail, Any }
 
 /// <summary>政策值的型別；值一律以標準字串存放，由型別解析。</summary>
-public enum PolicyKind { Integer, Boolean, Choice, RoleSet, CodeList, Recipients, UtcOffset, CodeSet }
+public enum PolicyKind { Integer, Boolean, Choice, RoleSet, CodeList, Recipients, UtcOffset, CodeSet, HostList }
 
 /// <summary>
 /// 一個業務政策的登記項。<see cref="Min"/>／<see cref="Max"/> 是寫死的技術上下限（Integer 是數值，CodeList 是項目數）。
@@ -24,6 +24,8 @@ public enum PolicyKind { Integer, Boolean, Choice, RoleSet, CodeList, Recipients
 /// <see cref="GroupsOnly"/> 的 Recipients 只收 <c>group:&lt;id&gt;</c>（帳號安全設計 T26：強制雙因素的群組），其他項目一律不合法。
 /// CodeSet（多選代碼，MCP 設計 §6.4）：從 <see cref="Options"/> 挑任意幾個、依選項順序、逗號分隔、可為空；<see cref="Required"/> 是寫死的地板，
 /// 一定要全部包含（少一個就不合法）。和 RoleSet 的差別只在地板，前端把地板項目顯示成勾選且不能取消。
+/// HostList（主機名稱清單，mcp4 設計 §8.1、T-12）：小寫、去前後空白、去重保留首次順序、逗號分隔、項數 Min 到 Max；每項是網域名稱
+/// （<c>^[a-z0-9-]+(\.[a-z0-9-]+)+$</c>、不超過 <see cref="HostItemMaxLength"/> 字），不收 IP、萬用字元、scheme 與埠。
 /// <see cref="Edition"/> 是適用的版別（O3 設計 §12.4）：null 兩版都有、<see cref="OnPremEdition"/> 或 <see cref="CloudEdition"/>；
 /// 政策清單只列目前版別適用的，不適用的不能設定（409 <c>policyNotApplicable</c>）。讀值的程式照讀，由工作自己先看版別。
 /// </summary>
@@ -94,6 +96,13 @@ public sealed partial record PolicyDefinition(
             {
                 var items = Split(raw).Select(CodeItem).ToList();
                 if (items.Any(i => !ValidCode(i) || IsForbidden(i))) return null;
+                var distinct = items.Distinct(StringComparer.Ordinal).ToList();
+                return distinct.Count >= Min && distinct.Count <= Max ? string.Join(",", distinct) : null;
+            }
+            case PolicyKind.HostList:
+            {
+                var items = Split(raw).Select(i => i.ToLowerInvariant()).ToList();
+                if (items.Any(i => !ValidHost(i))) return null;
                 var distinct = items.Distinct(StringComparer.Ordinal).ToList();
                 return distinct.Count >= Min && distinct.Count <= Max ? string.Join(",", distinct) : null;
             }
@@ -188,4 +197,14 @@ public sealed partial record PolicyDefinition(
     private static partial Regex CodePattern();
 
     private static bool ValidCode(string item) => item.Length <= CodeItemMaxLength && CodePattern().IsMatch(item);
+
+    /// <summary>HostList 單一項目的長度上限（DNS 名稱上限，技術限制）；訊息與檢查共用。</summary>
+    public const int HostItemMaxLength = 253;
+
+    // 網域名稱：至少兩段，每段英數與連字號；全是數字的最後一段（IPv4）另外擋
+    [GeneratedRegex(@"^[a-z0-9-]+(\.[a-z0-9-]+)+\z")]
+    private static partial Regex HostPattern();
+
+    private static bool ValidHost(string item) =>
+        item.Length <= HostItemMaxLength && HostPattern().IsMatch(item) && !item[(item.LastIndexOf('.') + 1)..].All(char.IsAsciiDigit);
 }

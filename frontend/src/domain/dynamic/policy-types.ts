@@ -2,7 +2,7 @@ import type { LocaleInfo } from 'src/i18n/locale-settings';
 import { formatBytes } from '../format-bytes';
 import { localeSource } from './locale-source';
 
-export type PolicyKind = 'integer' | 'boolean' | 'choice' | 'roleSet' | 'codeList' | 'recipients' | 'utcOffset' | 'codeSet';
+export type PolicyKind = 'integer' | 'boolean' | 'choice' | 'roleSet' | 'codeList' | 'recipients' | 'utcOffset' | 'codeSet' | 'hostList';
 export type PolicyValue = number | boolean | string | string[];
 
 export interface PolicyMeta {
@@ -81,6 +81,8 @@ export function policyValueText(meta: PolicyMeta, v: PolicyValue, t: Translate, 
       return list.length ? joinList(list.map((o) => choiceLabel(meta, o, t))) : t('policies.none');
     }
     case 'codeList': return joinList(v as string[]);
+    // 主機名稱清單（mcp4 設計 §8.1）照原文顯示；空清單顯示「（無）」
+    case 'hostList': return (v as string[]).length ? joinList(v as string[]) : t('policies.none');
     // 多選代碼的選項是協定代碼（MCP 工具名稱），照原文顯示、不翻譯
     case 'codeSet': return (v as string[]).length ? joinList(v as string[]) : t('policies.none');
     // 名稱還沒載入（names 為 undefined）時顯示原始項目，不誤報找不到；空清單（例：強制雙因素的群組）顯示「（無）」
@@ -97,7 +99,7 @@ export function policyValueText(meta: PolicyMeta, v: PolicyValue, t: Translate, 
 
 export function policyRangeText(meta: PolicyMeta, t: Translate): string | null {
   if (meta.kind === 'integer') return t('policies.rangeInt', { min: meta.min, max: meta.max });
-  if (meta.kind === 'codeList') return t('policies.rangeList', { min: meta.min, max: meta.max });
+  if (meta.kind === 'codeList' || meta.kind === 'hostList') return t('policies.rangeList', { min: meta.min, max: meta.max });
   if (meta.kind === 'recipients') return t('policies.rangeItems', { min: meta.min, max: meta.max });
   return null;
 }

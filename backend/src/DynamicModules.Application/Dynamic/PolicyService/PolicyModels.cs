@@ -5,7 +5,7 @@ using DynamicModules.Domain.Policies;
 namespace DynamicModules.Application.Dynamic.PolicyService;
 
 /// <summary>
-/// 系統政策一列。Value 沒設時為 null（序列化時省略）；Min／Max 只在 Integer、CodeList，Options 只在 Choice、RoleSet、UtcOffset；
+/// 系統政策一列。Value 沒設時為 null（序列化時省略）；Min／Max 只在 Integer、CodeList、Recipients、HostList，Options 只在 Choice、RoleSet、UtcOffset；
 /// DynamicRecipients 只在允許動態收件人的政策（<c>ops.configIssueRecipients</c> 的 <c>ruleEditor</c>，維運設計 §17.2.5）；
 /// GroupsOnly 只在只收群組的收件人政策（<c>auth.twoFactorGroups</c>，帳號安全設計 T26），政策頁的選項只列群組。
 /// Required 只在多選代碼（CodeSet）：寫死的地板項目，政策頁顯示成勾選且不能取消（MCP 設計 §6.4）。
@@ -59,7 +59,7 @@ public static class PolicyJson
             ? []
             : def.ForbiddenIn(string.Join(",", value.EnumerateArray().Select(e => e.GetString())));
 
-    public static bool HasRange(PolicyDefinition def) => def.Kind is PolicyKind.Integer or PolicyKind.CodeList or PolicyKind.Recipients;
+    public static bool HasRange(PolicyDefinition def) => def.Kind is PolicyKind.Integer or PolicyKind.CodeList or PolicyKind.Recipients or PolicyKind.HostList;
 
     public static bool HasOptions(PolicyDefinition def) => def.Kind is PolicyKind.Choice or PolicyKind.RoleSet or PolicyKind.UtcOffset or PolicyKind.CodeSet;
 

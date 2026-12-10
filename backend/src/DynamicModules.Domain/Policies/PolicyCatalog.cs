@@ -537,6 +537,23 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition McpDesignWritesPerMinute =
         new("mcp.designWritesPerMinute", "mcp", PolicyKind.Integer, PolicyScope.System, "10", 1, 60, Unit: "count");
 
+    // mcp4a：AI 服務連接器（OAuth，mcp4 設計 §8.1）。三項任一讀不到或壞值時 OAuth 一律拒絕，個人權杖不受影響。
+
+    /// <summary>允許 AI 服務連接器（Claude、ChatGPT 這類網頁或桌面版 AI 用 OAuth 連線）；出廠關閉（U-04）。</summary>
+    public static readonly PolicyDefinition McpOAuthEnabled =
+        new("mcp.oauthEnabled", "mcp", PolicyKind.Boolean, PolicyScope.System, "false");
+
+    /// <summary>
+    /// 允許的 AI 服務網域（U-05）：client 文件網址與導回網址的主機都要在清單內（完全相符，不做萬用字元）。出廠是 Claude 現行與預告的 callback 網域、
+    /// ChatGPT 的 callback 與 CIMD 網域；AI 服務換網域時由管理員自己加。
+    /// </summary>
+    public static readonly PolicyDefinition McpOAuthAllowedHosts =
+        new("mcp.oauthAllowedHosts", "mcp", PolicyKind.HostList, PolicyScope.System, "claude.ai,claude.com,chatgpt.com", 0, 20);
+
+    /// <summary>允許本機程式（例如 Claude Code）用連接器授權（loopback redirect）；出廠關閉（U-06）。</summary>
+    public static readonly PolicyDefinition McpOAuthAllowLoopback =
+        new("mcp.oauthAllowLoopback", "mcp", PolicyKind.Boolean, PolicyScope.System, "false");
+
     // au1a：帳號安全（帳號安全設計 §9）。全部只限全系統；分類 auth 的其餘項目由 au1b、au1c 加。
 
     /// <summary>Email 驗證連結的時效（小時）；只影響之後寄出的連結。</summary>
@@ -662,7 +679,7 @@ public static class PolicyCatalog
          CheckMaxGroupsPerWrite, CheckMaxBackfillRecords,
          McpEnabled, McpAllowedGroups, McpTokenMaxLifetimeDays, McpTokenDefaultLifetimeDays, McpTokenMaxPerUser,
          McpCallsPerMinute, McpCallsPerDay, McpMaxRows, McpConfirmTtlSeconds, McpHighRiskTools, McpHighRiskWithoutElicitation,
-         McpDesignToolsEnabled, McpDesignWritesPerMinute, AuthEmailVerifyLinkHours, MailOutboxRetentionDays,
+         McpDesignToolsEnabled, McpDesignWritesPerMinute, McpOAuthEnabled, McpOAuthAllowedHosts, McpOAuthAllowLoopback, AuthEmailVerifyLinkHours, MailOutboxRetentionDays,
          AuthPasswordResetEnabled, AuthPasswordResetLinkMinutes, AuthPasswordResetMaxPerHour, AuthPasswordMinLength,
          AuthTwoFactorMode, AuthTwoFactorGroups, AuthTwoFactorRequireAdmins, AuthTwoFactorGraceDays, AuthTwoFactorRememberDays,
          LookupDeviationWarnPercent, LookupStaleWarnDays,
