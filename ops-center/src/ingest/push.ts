@@ -259,7 +259,9 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
     }, channels, now, guard);
   };
 
-  if (snap.snapshotHash === inst.last_snapshot_hash) {
+  // 雜湊不含 resolved[]：雜湊相同但帶了結案清單（緩衝或分頁送出的結案）時不能走心跳捷徑，要照完整比對處理完才回成功，
+  // 否則產品把回應當成功、水位越過這些結案，維運中心卻沒記（審查 r2 M2）。結案處理是冪等的，重送不會重複記歷程或推播
+  if (snap.snapshotHash === inst.last_snapshot_hash && snap.resolved.length === 0) {
     // 快照沒變：只合併寫心跳（§5.4 第 1 步、O3-AC16）；從中斷或未知狀態回來、或產品的推送間隔改了時一定寫
     const due = inst.last_push_utc === null || Date.parse(inst.last_push_utc) <= now - heartbeatMs;
     const intervalChanged = inst.push_interval_minutes !== snap.instance.pushIntervalMinutes;
@@ -279,7 +281,7 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
     return reply(200, { code: "unchanged" });
   }
 
-  // 快照變了：讀這個實例未結的事件，加上快照裡提到的指紋（已結案的要判斷回歸）
+  // 快照變了（或帶了結案清單）：讀這個實例未結的事件，加上快照裡提到的指紋（已結案的要判斷回歸）
   const mentioned = [...snap.open.map((i) => i.fingerprint), ...snap.resolved.map((r) => r.fingerprint)];
   const existingRows = await db.all<IncidentRow>(
     `SELECT * FROM incident WHERE instance_id = ? AND (status != 'resolved' OR fingerprint IN (SELECT value FROM json_each(?)))`,

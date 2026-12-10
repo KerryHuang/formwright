@@ -295,8 +295,9 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 一次推送進來（已驗簽、已驗格式）：
 
-1. 讀這個實例的 `last_snapshot_hash`。相同 → 只更新心跳（若上次寫入心跳超過 `push.heartbeatWriteMinutes`，出廠 10 分鐘），回 200 `unchanged`。
-2. 不同 → 讀這個實例目前所有未結的 `incident` 列（以 `(instance_id, fingerprint)` 為主鍵，一個指紋一列，和產品端同規則）。
+1. 讀這個實例的 `last_snapshot_hash`。相同、而且 `resolved[]` 是空的 → 只更新心跳（若上次寫入心跳超過 `push.heartbeatWriteMinutes`，出廠 10 分鐘），回 200 `unchanged`。
+   雜湊不含 `resolved[]`：雜湊相同但帶了結案清單時（緩衝或分頁送出的結案），照第 2 步起的完整比對處理完才回 200 `accepted`。否則產品把回應當成功、水位越過這些結案，維運中心卻沒記（o3c r4 實作定，複審 M2）。結案處理是冪等的：已結案的不重記歷程、不重推，重送同一頁回 `accepted`、轉換數 0。
+2. 不同（或帶了結案清單）→ 讀這個實例目前所有未結的 `incident` 列（以 `(instance_id, fingerprint)` 為主鍵，一個指紋一列，和產品端同規則）。
 3. 逐件比對，決定轉換：
 
 | 情況 | 轉換 | 推播 |

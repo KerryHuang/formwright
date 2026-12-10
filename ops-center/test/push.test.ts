@@ -284,6 +284,37 @@ describe("比對與推播（§5.4、§6.5）", () => {
     expect((await historyRows()).filter((r) => r.transition === "vanished").map((r) => r.fingerprint)).toEqual(["00000000000000b2", "00000000000000b3"]);
   });
 
+  it("審查 r2 M2：雜湊相同、只有結案清單不同（分頁送出）時照樣處理結案才回成功；重送同一頁不重複記歷程或推播", async () => {
+    const h = pushHarness();
+    const fps = ["00000000000000c1", "00000000000000c2", "00000000000000c3"];
+    const x = item();
+    await h.push(snapshot(T0, [x, ...fps.map((fingerprint) => item({ fingerprint }))]));
+    const page = (n: number, fp: string) =>
+      snapshot(T0 + n * MINUTE, [x], { openTruncated: 2, resolved: [{ fingerprint: fp, resolvedUtc: iso(T0 + 10_000 * n), reason: "manual" }] });
+    const replies: unknown[] = [];
+    for (const [n, fp] of fps.entries()) {
+      h.clock.advance(MINUTE);
+      const s = page(n + 1, fp);
+      // 第 2、3 頁的雜湊和第 1 頁一樣（未結清單、健康、截斷數都沒變）
+      if (n > 0) expect(s.snapshotHash).toBe(page(1, fps[0]!).snapshotHash);
+      replies.push(await (await h.push(s)).json());
+    }
+    expect(replies).toEqual([1, 1, 1].map((transitions) => ({ code: "accepted", transitions })));
+    expect((await incidents()).filter((i) => i.status === "resolved").map((i) => [i.fingerprint, i.resolved_reason]))
+      .toEqual(fps.map((fp) => [fp, "manual"]));
+    const before = { history: (await historyRows()).length, outbox: (await outbox()).length };
+    expect((await outbox()).filter((o) => o.dedupe_key.endsWith(":resolved:0")).map((o) => o.dedupe_key))
+      .toEqual(fps.map((fp) => `inc:c-001:${fp}:resolved:0`));
+    // 產品沒收到回應、下一輪重送最後一頁（generatedUtc 較新）：冪等，不重複記
+    h.clock.advance(MINUTE);
+    const again = page(4, fps[2]!);
+    expect(await (await h.push(again)).json()).toEqual({ code: "accepted", transitions: 0 });
+    expect({ history: (await historyRows()).length, outbox: (await outbox()).length }).toEqual(before);
+    // 沒有結案清單時才回到心跳捷徑
+    h.clock.advance(MINUTE);
+    expect(await (await h.push(snapshot(T0 + 5 * MINUTE, [x], { openTruncated: 2 }))).json()).toEqual({ code: "unchanged" });
+  });
+
   it("沒推過的事件結案不推（客戶設定類）", async () => {
     const h = pushHarness();
     await h.push(snapshot(T0, [item({ category: "config", source: "config" })]));
