@@ -276,7 +276,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 3. 依 `keyId` 找金鑰：不存在 401 `unknownKey`；已撤銷 401 `keyRevoked`。
 4. `crypto.subtle.verify` 驗 HMAC（常數時間比對），失敗 401 `badSignature`。
 5. 驗 JSON 格式（契約），失敗 400 `invalidPayload`，回第一個不合格的欄位路徑。
-6. **防重放**：`generatedUtc` 早於這個實例記下的 `last_generated_utc` 時回 409 `staleSnapshot`、不改狀態。同一份快照重送（雜湊相同）視為心跳。不另存 nonce（要多一張每次都寫的表；快照本身冪等，重放舊快照的唯一危害「讓已結案的事件復活」由這一步擋下）。
+6. **防重放**：`generatedUtc` 比維運中心時鐘快超過 300 秒時回 401 `clockSkew`（同第 2 步，帶 `X-FW-Server-Time`；o3c r2 實作定，審查 S6：否則一份時間很遠的快照會讓之後所有正常快照都回 409，而產品把 409 當成功，維運中心從此不更新）。`generatedUtc` 早於這個實例記下的 `last_generated_utc` 時回 409 `staleSnapshot`、不改狀態。同一份快照重送（雜湊相同）視為心跳。不另存 nonce（要多一張每次都寫的表；快照本身冪等，重放舊快照的唯一危害「讓已結案的事件復活」由這一步擋下）。
 
 **金鑰存放**（技術決定 O3-T5）：
 

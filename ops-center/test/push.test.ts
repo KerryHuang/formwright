@@ -105,6 +105,17 @@ describe("O3-AC12 時鐘差", () => {
     expect(await r.json()).toEqual({ code: "clockSkew" });
     expect(r.headers.get("x-fw-server-time")).toBe(String(Math.floor(T0 / 1000)));
   });
+
+  it("審查 S6：標頭時間戳正常、但 generatedUtc 比維運中心快 301 秒也回 401 clockSkew，不寫入、不擋之後的正常快照；快 300 秒照收", async () => {
+    const h = pushHarness();
+    const future = await h.push(snapshot(T0 + 301_000, [item()]));
+    expect([future.status, await future.json()]).toEqual([401, { code: "clockSkew" }]);
+    expect(future.headers.get("x-fw-server-time")).toBe(String(Math.floor(T0 / 1000)));
+    expect(await rows(`SELECT last_generated_utc FROM instance`)).toEqual([{ last_generated_utc: null }]);
+    expect((await h.push(snapshot(T0, [item()]))).status).toBe(200);
+    h.clock.advance(MINUTE);
+    expect((await h.push(snapshot(h.clock.t + 300_000, [item({ count: 4 })]))).status).toBe(200);
+  });
 });
 
 describe("O3-AC13 舊快照重放", () => {

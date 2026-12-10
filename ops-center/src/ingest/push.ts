@@ -4,7 +4,7 @@
 
 import type { Channel } from "../shared/channels";
 import type { Db, Stmt } from "../shared/db";
-import { verifySigned } from "../shared/hmac";
+import { CLOCK_SKEW_SECONDS, verifySigned } from "../shared/hmac";
 import { enqueueStmts, type Guard, type Message } from "../shared/outbox";
 import type { ChannelEnv, Runtime } from "../shared/runtime";
 import limits from "../../../shared/ops-center/limits.json";
@@ -157,7 +157,13 @@ export async function handlePush(req: Request, env: PushEnv & ChannelEnv, d: Pus
   }
   const verdict = validate(PUSH_SCHEMA, body);
   if (!verdict.ok) return reply(400, { code: "invalidPayload", path: verdict.path });
-  return applySnapshot(d, env, instanceId, v.keyId, body as Snapshot, now);
+  const snap = body as Snapshot;
+  // 快照時間比維運中心快超過時間窗就拒收（審查 S6）：防重放只擋「較舊」的，一份 generatedUtc 很遠的快照會讓之後所有正常快照都回 409、
+  // 產品又把 409 當成功，維運中心從此不更新。和標頭時間戳同一個回應，產品端照時鐘差處理
+  if (Date.parse(snap.generatedUtc) > now + CLOCK_SKEW_SECONDS * 1000) {
+    return reply(401, { code: "clockSkew" }, { "x-fw-server-time": String(Math.floor(now / 1000)) });
+  }
+  return applySnapshot(d, env, instanceId, v.keyId, snap, now);
 }
 
 /** 依規則決定雲端事件的推播通道（§6.5）；靜音的實例一律不推。 */
