@@ -21,7 +21,7 @@ public sealed class ApprovalEngine(
     IApprovalInstanceRepository repo, ApproverResolver resolver, ApprovalTaskFactory tasks, ApprovalNotifier notifier,
     ApprovalTransitionRunner runner, FieldTypeRegistry registry, IModuleRepository modules, IBusinessTime time, ICurrentUser user,
     IOperationContext op, IUnitOfWork uow, ApprovalWriteContext context, ApprovalAlert alert, ApprovalGraphEngine graph, DynamicModules.Application.Common.RequestLocale requestLocale,
-    IMessageCatalog messages) : IApprovalStageSteps
+    IMessageCatalog messages, ApprovalDueTime dueTime) : IApprovalStageSteps
 {
     public const string SystemActor = "system";
 
@@ -142,7 +142,7 @@ public sealed class ApprovalEngine(
         var now = time.Now;
         run.Status = ApprovalStageStatus.Active;
         run.ActivatedTime = now;
-        run.DueTime = dueHours is { } h ? now.AddHours(h) : null;
+        run.DueTime = dueHours is { } h ? await dueTime.ComputeAsync(inst.ModuleId, now, h, ct) : null;
         if (run.Id == 0) repo.AddRun(run);   // 排隊中的加簽關卡已經存在，只改狀態
         await uow.CommitAsync(ct);
         var (created, notes) = await tasks.CreateAsync(inst, run, seats, ct);

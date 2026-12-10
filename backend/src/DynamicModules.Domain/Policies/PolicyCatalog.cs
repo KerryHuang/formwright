@@ -324,6 +324,13 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition ApprovalOverdueReminderHours =
         new("approval.overdueReminderHours", "approval", PolicyKind.Integer, PolicyScope.Module, "24", 1, 720, Unit: "hours");
 
+    /// <summary>
+    /// 簽核關卡的 dueHours 怎麼算（HRM 設計 §6.4、H-03）：calendar 每個小時都算（出廠，維持原本做法）；workHours 只算預設班別的工作時段、
+    /// 遇放假順延。期限在關卡啟動時算好存在任務上，改政策只影響之後啟動的關卡（T-06）。
+    /// </summary>
+    public static readonly PolicyDefinition ApprovalDueBasis =
+        new("approval.dueBasis", "approval", PolicyKind.Choice, PolicyScope.Module, "calendar", Options: ["calendar", "workHours"]);
+
     /// <summary>A15：系統管理員是否略過狀態轉移上的群組限制（只管轉移群組，不影響其他權限）。</summary>
     public static readonly PolicyDefinition ApprovalAdminBypassTransitionGroups =
         new("approval.adminBypassTransitionGroups", "approval", PolicyKind.Boolean, PolicyScope.System, "true");
@@ -685,7 +692,7 @@ public static class PolicyCatalog
          OpsCenterSentLogRetentionDays,
          ApprovalMaxStages, ApprovalMaxBranches, ApprovalMaxApprovers, ApprovalMaxDueHours, ApprovalMaxCommentLength, ApprovalMaxManagerLevel,
          ApprovalAllowSelfApproval, ApprovalAdminBypassTransitionGroups, ApprovalMaxAddSignUsers, ApprovalMaxAddSignStages,
-         ApprovalOverdueReminderHours, ApprovalDefaultFallbackApprovers, ApprovalAlertRecipients,
+         ApprovalOverdueReminderHours, ApprovalDueBasis, ApprovalDefaultFallbackApprovers, ApprovalAlertRecipients,
          DesignMaxWorkflowStates, DesignMaxWorkflowTransitions, DesignMaxRulesPerModule, DesignMaxGroupsPerPackage,
          DesignMaxModulesPerPackage, DesignMaxFieldsPerModule, DesignMaxOptionsPerField, DesignMaxViewsPerModule,
          DesignMaxIntegrationsPerPackage, DesignMaxApprovalFlowsPerPackage, DesignMaxPeriodLockGroups, PeriodLockAdminOverride, ModuleCreateTitleField, FormDefaultColumns, FormMaxColumns,
