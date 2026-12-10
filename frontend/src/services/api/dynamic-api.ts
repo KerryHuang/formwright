@@ -805,10 +805,11 @@ export const dynamicApi = {
   setCalendarDay: (date: string, body: { kind: CalendarDayKind | null; name: I18nText }) =>
     http.put(`/work-calendar/days/${date}`, body).then(data),
   /** commit=false 只預覽；true 寫入正確的列。 */
-  importWorkCalendar: (file: File, commit: boolean) => {
+  importWorkCalendar: (file: File, fingerprint?: string) => {
     const body = new FormData();
     body.append('file', file);
-    return http.post<CalendarImportResult>('/work-calendar/import', body, { params: { commit } }).then(data);
+    const params = fingerprint === undefined ? { commit: false } : { commit: true, fingerprint };
+    return http.post<CalendarImportResult>('/work-calendar/import', body, { params }).then(data);
   },
   saveMailSettings: (body: MailSettingsInput) => http.put('/system/mail-settings', body).then(data),
   testMailSettings: () => http.post<MailTestResult>('/system/mail-settings/test').then(data),

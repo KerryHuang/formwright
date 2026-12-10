@@ -280,7 +280,7 @@ public class WorkCalendarApiTests : IDisposable
         p.GetProperty("skipped").GetInt32().Should().Be(1);
         (await Get()).GetProperty("days").GetArrayLength().Should().Be(2, "預覽不寫入");
 
-        var confirm = await _admin.PostAsync($"{Calendar}/import?commit=true", Csv(csv));
+        var confirm = await _admin.PostAsync($"{Calendar}/import?commit=true&fingerprint={Uri.EscapeDataString(p.GetProperty("fingerprint").GetString()!)}", Csv(csv));
         confirm.StatusCode.Should().Be(HttpStatusCode.OK, await confirm.Content.ReadAsStringAsync());
         var after = (await Get()).GetProperty("days").EnumerateArray()
             .Select(d => $"{d.GetProperty("date").GetString()}:{d.GetProperty("kind").GetString()}:{d.GetProperty("name").GetProperty("zh-TW").GetString()}");
@@ -288,6 +288,48 @@ public class WorkCalendarApiTests : IDisposable
 
         // 檔案層級錯誤
         (await FirstError(await _admin.PostAsync($"{Calendar}/import", Csv("日期,是否放假,名稱\n")), "file")).Should().Be("檔案沒有資料列");
+    }
+
+    /// <summary>審查 r2 #3：確認要帶回預覽的指紋；預覽後例外日、預設班別或檔案變了就 409 calendarImportStale，要重新預覽。</summary>
+    [Fact]
+    public async Task Import_confirm_is_bound_to_the_previewed_state()
+    {
+        const string csv = "日期,是否放假,名稱\n2026-01-02,否,\n2026-01-05,是,公司旅遊\n";   // 週五照班別（預覽：略過）、週一放假
+        async Task<string> Preview(string text = csv) =>
+            (await JsonOf(await _admin.PostAsync($"{Calendar}/import", Csv(text)))).GetProperty("fingerprint").GetString()!;
+        Task<HttpResponseMessage> Confirm(string? fp, string text = csv) =>
+            _admin.PostAsync($"{Calendar}/import?commit=true" + (fp is null ? "" : $"&fingerprint={Uri.EscapeDataString(fp)}"), Csv(text));
+        async Task ExpectStale(HttpResponseMessage res)
+        {
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+            var body = await JsonOf(res);
+            body.GetProperty("code").GetString().Should().Be("calendarImportStale");
+            body.GetProperty("message").GetString().Should().Be("工作日曆或匯入檔在預覽後有變動，請重新預覽後再確認");
+        }
+
+        var first = await Preview();
+        first.Should().NotBeNullOrEmpty();
+        (await Preview()).Should().Be(first, "同樣的檔案與日曆，指紋相同");
+        await ExpectStale(await Confirm(null));
+
+        // 另一位管理員把預覽時略過的那天設成放假：確認會變成「移除」，使用者沒看過，擋下
+        (await _admin.PutAsJsonAsync($"{Calendar}/days/2026-01-02", new { kind = "holiday", name = Zh("颱風假") })).EnsureSuccessStatusCode();
+        await ExpectStale(await Confirm(first));
+        (await Get()).GetProperty("days").EnumerateArray().Select(d => d.GetProperty("date").GetString()).Should().Equal("2026-01-02");
+
+        // 換了檔案也擋
+        var second = await Preview();
+        second.Should().NotBe(first);
+        await ExpectStale(await Confirm(second, csv + "2026-01-06,是,\n"));
+
+        // 預設班別的週型態變了也擋（同一個檔案的判定會跟著變）
+        var dayId = (await Get()).GetProperty("schedules").EnumerateArray().Single().GetProperty("id").GetInt64();
+        (await _admin.PutAsJsonAsync($"{Calendar}/schedules/{dayId}", Schedule("day", "09:00", "18:00", [new { start = "12:00", end = "13:00" }],
+            isDefault: true, week: ["work", "work", "work", "work", "rest", "rest", "off"]))).EnsureSuccessStatusCode();
+        await ExpectStale(await Confirm(second));
+
+        (await Confirm(await Preview())).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Get()).GetProperty("days").EnumerateArray().Select(d => d.GetProperty("date").GetString()).Should().Equal("2026-01-02", "2026-01-05");
     }
 
     /// <summary>T-HR05：模組覆寫 approval.dueBasis = workHours、dueHours 8、週五 17:00 送出 → 下週一 17:00；改回 calendar 後舊任務不變、新送出是週六 01:00。</summary>

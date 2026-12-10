@@ -66,6 +66,8 @@ export interface CalendarImportResult {
   errors: { line: number; message: string }[];
   unchanged: number;
   skipped: number;
+  /** 預覽依據的檔案與日曆狀態；確認時帶回，不同時後端回 409 calendarImportStale。 */
+  fingerprint: string;
 }
 
 /** 星期一為 0 的星期序（週型態的索引）。 */

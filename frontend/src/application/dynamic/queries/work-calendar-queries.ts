@@ -39,7 +39,8 @@ export function useSetCalendarDay() {
 export function useImportWorkCalendar() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (v: { file: File; commit: boolean }) => dynamicApi.importWorkCalendar(v.file, v.commit),
-    onSuccess: (_r, v) => (v.commit ? invalidate() : undefined),
+    /** 不帶 fingerprint 是預覽；帶預覽回傳的 fingerprint 是確認寫入。 */
+    mutationFn: (v: { file: File; fingerprint?: string }) => dynamicApi.importWorkCalendar(v.file, v.fingerprint),
+    onSuccess: (_r, v) => (v.fingerprint !== undefined ? invalidate() : undefined),
   });
 }

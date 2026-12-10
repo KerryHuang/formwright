@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
@@ -19,9 +21,12 @@ public sealed record CalendarImportChange(int Line, string Date, string Kind, st
 
 public sealed record CalendarImportError(int Line, string Message);
 
-/// <summary>Unchanged：和現有例外日相同；Skipped：和預設班別相同、沒有名稱，也沒有例外日可移除。</summary>
+/// <summary>
+/// Unchanged：和現有例外日相同；Skipped：和預設班別相同、沒有名稱，也沒有例外日可移除。
+/// Fingerprint：檔案內容、檔案日期上的例外日、預設班別與存檔語系的雜湊；確認時帶回，不同就要重新預覽（審查 r2 #3）。
+/// </summary>
 public sealed record CalendarImportResponse(
-    IReadOnlyList<CalendarImportChange> Changes, IReadOnlyList<CalendarImportError> Errors, int Unchanged, int Skipped);
+    IReadOnlyList<CalendarImportChange> Changes, IReadOnlyList<CalendarImportError> Errors, int Unchanged, int Skipped, string Fingerprint);
 
 /// <summary>
 /// 日曆 CSV 匯入（HRM 設計 §6.2）：欄位「日期、是否放假（是／否或 2／0）、名稱」；表頭第二欄是「星期」時視為政府資料開放平臺
@@ -33,6 +38,8 @@ public sealed class CalendarImportPlanner(
 {
     public const string FileKey = "file";
     public const string Add = "add", Update = "update", Remove = "remove";
+    /// <summary>確認時指紋不符（預覽後日曆或檔案變了）的機器代碼，前端據此重新預覽。</summary>
+    public const string StaleCode = "calendarImportStale";
 
     private static readonly string[] DateFormats = ["yyyyMMdd", "yyyy-MM-dd", "yyyy/MM/dd", "yyyy-M-d", "yyyy/M/d"];
 
@@ -109,7 +116,28 @@ public sealed class CalendarImportPlanner(
             changes.Add(new CalendarImportChange(line, dateText, kind, name, current is null ? Add : Update));
             writes.Add((date, kind, name));
         }
-        return (new Plan(new CalendarImportResponse(changes, errors, unchanged, skipped), writes), null);
+        var fingerprint = Fingerprint(content, defaultSchedule, storeLocale, existing.Values);
+        return (new Plan(new CalendarImportResponse(changes, errors, unchanged, skipped, fingerprint), writes), null);
+    }
+
+    /// <summary>預覽結果所依賴的全部輸入：檔案位元組、預設班別（週型態決定「和班別相同」）、存檔語系（比對名稱）、檔案日期上現有的例外日。</summary>
+    private static string Fingerprint(byte[] content, WorkSchedule schedule, string storeLocale, IEnumerable<WorkCalendarDay> days)
+    {
+        var state = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schedule = new { schedule.Id, schedule.Code, schedule.WeekPattern },
+            storeLocale,
+            days = days.OrderBy(d => d.Date).Select(d => new
+            {
+                date = d.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                d.Kind,
+                name = d.NameI18n.Values.OrderBy(v => v.Key, StringComparer.Ordinal).ToList(),
+            }),
+        });
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(content);
+        hash.AppendData(state);
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
     private static string Cell(IReadOnlyList<string> cells, int index) => index < cells.Count ? cells[index].Trim() : "";
@@ -141,7 +169,10 @@ public class ImportCalendarHandler(
     {
         var (plan, failure) = await planner.PlanAsync(request.Content, ct);
         if (failure is not null) return failure;
-        var existing = await repo.GetDaysTrackedAsync(plan!.Writes.Select(w => w.Date).ToList(), ct);
+        // 交易內重新規劃後比對預覽的指紋：不同（或沒帶）就不寫，要使用者看過新的預覽再確認
+        if (!string.Equals(request.Fingerprint, plan!.Response.Fingerprint, StringComparison.Ordinal))
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.CalendarImportStale), CalendarImportPlanner.StaleCode);
+        var existing = await repo.GetDaysTrackedAsync(plan.Writes.Select(w => w.Date).ToList(), ct);
         var storeLocale = locale.SystemDefault.Locale;
         foreach (var (date, kind, name) in plan.Writes)
         {

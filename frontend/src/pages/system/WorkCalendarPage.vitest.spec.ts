@@ -8,7 +8,7 @@ import { createI18n } from 'vue-i18n';
 import type { CalendarImportResult, WorkCalendar, WorkSchedule } from 'src/domain/dynamic/work-calendar-types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { useIdentityStore } from 'src/stores/use-identity-store';
-import { bodyOf, mockHttp, type Call } from 'src/test-utils/mock-http';
+import { bodyOf, HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
 import WorkCalendarPage from './WorkCalendarPage.vue';
 
 let calls: Call[];
@@ -28,17 +28,17 @@ const calendar = (o: Partial<WorkCalendar> = {}): WorkCalendar => ({
 });
 const preview: CalendarImportResult = {
   changes: [{ line: 2, date: '2026-01-01', kind: 'holiday', name: '元旦', change: 'update' }, { line: 3, date: '2026-01-02', kind: '', name: '', change: 'remove' }],
-  errors: [{ line: 5, message: '第 5 列：日期格式不對' }], unchanged: 1, skipped: 3,
+  errors: [{ line: 5, message: '第 5 列：日期格式不對' }], unchanged: 1, skipped: 3, fingerprint: 'fp1',
 };
 
-async function mountPage(data: WorkCalendar, admin = true) {
+async function mountPage(data: WorkCalendar, admin = true, importReply: (c: Call) => unknown = () => preview) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useIdentityStore().setSession(admin ? 'admin' : 'sales01');
   calls = mockHttp((c) => {
     if (c.url === '/me') return { userId: 'x', isSystemAdmin: admin, designer: { read: false } };
     if (c.url === '/work-calendar' && c.method === 'get') return data;
-    if (c.url === '/work-calendar/import') return preview;
+    if (c.url === '/work-calendar/import') return importReply(c);
     return {};
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -171,7 +171,59 @@ describe('WorkCalendarPage', () => {
     expect(q('calendar-import-errors')?.textContent).toContain('第 5 列');
     q('calendar-import-confirm')!.click();
     await flushPromises();
-    expect(calls.filter((c) => c.url === '/work-calendar/import').map((c) => c.params)).toEqual([{ commit: false }, { commit: true }]);
+    expect(calls.filter((c) => c.url === '/work-calendar/import').map((c) => c.params)).toEqual([{ commit: false }, { commit: true, fingerprint: 'fp1' }]);
+    w.unmount();
+  });
+
+  // 審查 r2 #4：先選 A 再選 B，B 的預覽先回、A 的後回；畫面與確認都要是 B，預覽中不能確認
+  it('import ignores a stale preview reply and commits the file it shows', async () => {
+    const pending: Record<string, (v: unknown) => void> = {};
+    const fileOf = (c: Call) => ((c.data as FormData).get('file') as File).name;
+    const w = await mountPage(calendar(), true, (c) => (c.params?.commit
+      ? { ...preview, fingerprint: 'done' }
+      : new Promise((resolve) => { pending[fileOf(c)] = resolve; })));
+    q('work-calendar-import')!.click();
+    await flushPromises();
+    const pick = async (name: string) => {
+      w.findComponent(quasar.QFile).vm.$emit('update:modelValue', new File(['x'], name, { type: 'text/csv' }));
+      await flushPromises();
+    };
+    const confirmDisabled = () => q('calendar-import-confirm')!.hasAttribute('disabled') || q('calendar-import-confirm')!.classList.contains('disabled');
+    await pick('a.csv');
+    await pick('b.csv');
+    expect(confirmDisabled()).toBe(true);
+    pending['b.csv']!({ ...preview, changes: [{ line: 2, date: '2026-01-05', kind: 'holiday', name: '', change: 'add' }], fingerprint: 'fpB' });
+    await flushPromises();
+    pending['a.csv']!({ ...preview, fingerprint: 'fpA' });
+    await flushPromises();
+    expect(q('calendar-import-summary')?.textContent).toContain('新增 1');
+    expect(q('calendar-import-summary')?.textContent).toContain('覆蓋 0');
+    expect(confirmDisabled()).toBe(false);
+    q('calendar-import-confirm')!.click();
+    await flushPromises();
+    const commit = calls.find((c) => c.url === '/work-calendar/import' && c.params?.commit);
+    expect(commit?.params).toEqual({ commit: true, fingerprint: 'fpB' });
+    expect(fileOf(commit!)).toBe('b.csv');
+    w.unmount();
+  });
+
+  // 審查 r2 #3：確認時日曆已變（409 calendarImportStale）→ 提示並自動重新預覽，對話框留著讓人看過新的變更再確認
+  it('import re-previews when the calendar changed after the preview', async () => {
+    let previews = 0;
+    const w = await mountPage(calendar(), true, (c) => (c.params?.commit
+      ? new HttpFail(409, { code: 'calendarImportStale', message: '工作日曆或匯入檔在預覽後有變動，請重新預覽後再確認' })
+      : { ...preview, fingerprint: `fp${++previews}`, unchanged: previews }));
+    q('work-calendar-import')!.click();
+    await flushPromises();
+    w.findComponent(quasar.QFile).vm.$emit('update:modelValue', new File(['x'], 'cal.csv', { type: 'text/csv' }));
+    await flushPromises();
+    q('calendar-import-confirm')!.click();
+    await flushPromises();
+    expect(calls.filter((c) => c.url === '/work-calendar/import').map((c) => c.params))
+      .toEqual([{ commit: false }, { commit: true, fingerprint: 'fp1' }, { commit: false }]);
+    expect(q('calendar-import-dialog')).not.toBeNull();
+    expect(q('calendar-import-stale')?.textContent).toContain('已依最新的日曆重新預覽');
+    expect(q('calendar-import-summary')?.textContent).toContain('不變 5');   // 第二次預覽：unchanged 2 + skipped 3
     w.unmount();
   });
 

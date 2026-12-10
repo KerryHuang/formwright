@@ -53,8 +53,8 @@ public record SetCalendarDayRequest(DateOnly Date, string? Kind, I18nText? Name)
 /// <summary>匯入預覽：不寫入，列出新增、覆蓋、移除與錯誤列。</summary>
 public record PreviewCalendarImportRequest(byte[] Content) : IRequest<ServiceResult>, ISystemAdminRequest;
 
-/// <summary>匯入確認：重新解析同一個檔案，只寫入正確的列。</summary>
-public record ImportCalendarRequest(byte[] Content) : IRequest<ServiceResult>, ITransactionalRequest, ISystemAdminRequest, IAuditedRequest
+/// <summary>匯入確認：重新解析同一個檔案，只寫入正確的列；Fingerprint 是預覽回傳的指紋，和交易內重算的不同就拒絕。</summary>
+public record ImportCalendarRequest(byte[] Content, string? Fingerprint) : IRequest<ServiceResult>, ITransactionalRequest, ISystemAdminRequest, IAuditedRequest
 {
     public AuditAction Audit => AuditAction.For("workCalendar.import", AuditTargets.WorkCalendar, null);
 }

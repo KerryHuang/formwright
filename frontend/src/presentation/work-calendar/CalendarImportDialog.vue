@@ -5,9 +5,11 @@ import { useQuasar } from 'quasar';
 import { useImportWorkCalendar } from 'src/application/dynamic/queries/work-calendar-queries';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import type { CalendarImportResult } from 'src/domain/dynamic/work-calendar-types';
+import type { ApiError } from 'src/services/api/http';
 
 // 日曆 CSV 匯入（HRM 設計 §6.2）：選檔後先預覽新增、覆蓋、移除與錯誤列，確認後只寫入正確的列。
 // 檔案格式：「日期、是否放假（是／否）、名稱」，或政府資料開放平臺的行政機關辦公日曆表（直接上傳）。
+// 預覽和產生它的檔案綁成一份狀態，確認只送這份（帶回預覽的指紋）；連續選檔時只採用最後一次的回覆（審查 r2 #3、#4）。
 const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
 const $q = useQuasar();
@@ -15,29 +17,53 @@ const notifyError = useNotifyError();
 const run = useImportWorkCalendar();
 
 const file = ref<File | null>(null);
-const preview = ref<CalendarImportResult | null>(null);
+const current = ref<{ file: File; result: CalendarImportResult } | null>(null);
+const previewing = ref(false);
+const committing = ref(false);
+/** 確認時日曆已變、已自動重新預覽：提示使用者看過新的變更再確認。 */
+const stale = ref(false);
+let seq = 0;
+const preview = computed(() => current.value?.result ?? null);
 const count = (c: string) => preview.value?.changes.filter((x) => x.change === c).length ?? 0;
-const canCommit = computed(() => !!preview.value?.changes.length);
+const canCommit = computed(() => !previewing.value && !committing.value && !!preview.value?.changes.length);
 
-async function onFile(f: File | null) {
+async function loadPreview(f: File | null) {
+  const id = ++seq;
   file.value = f;
-  preview.value = null;
+  current.value = null;
+  previewing.value = !!f;
   if (!f) return;
   try {
-    preview.value = await run.mutateAsync({ file: f, commit: false });
+    const result = await run.mutateAsync({ file: f });
+    if (id === seq) current.value = { file: f, result };
   } catch (e) {
-    notifyError(e);
+    if (id === seq) notifyError(e);
+  } finally {
+    if (id === seq) previewing.value = false;
   }
 }
 
+function onFile(f: File | null) {
+  stale.value = false;
+  void loadPreview(f);
+}
+
 async function commit() {
-  if (!file.value) return;
+  const target = current.value;
+  if (!target || !canCommit.value) return;
+  committing.value = true;
   try {
-    const r = await run.mutateAsync({ file: file.value, commit: true });
+    const r = await run.mutateAsync({ file: target.file, fingerprint: target.result.fingerprint });
     $q.notify({ type: 'positive', message: t('workCalendar.imported', { n: r.changes.length }) });
     emit('close');
   } catch (e) {
-    notifyError(e);
+    const err = e as ApiError;
+    if (err.status === 409 && err.code === 'calendarImportStale') {
+      stale.value = true;
+      await loadPreview(target.file);
+    } else notifyError(e);
+  } finally {
+    committing.value = false;
   }
 }
 </script>
@@ -49,11 +75,14 @@ async function commit() {
       <q-card-section class="column q-gutter-y-md">
         <div class="text-caption text-muted">{{ t('workCalendar.importHint') }}</div>
         <q-file
-          :model-value="file" outlined dense accept=".csv,text/csv" :label="t('workCalendar.importFile')" :loading="run.isPending.value"
+          :model-value="file" outlined dense accept=".csv,text/csv" :label="t('workCalendar.importFile')" :loading="previewing" :disable="committing"
           data-testid="calendar-import-file" @update:model-value="onFile"
         >
           <template #prepend><q-icon name="upload_file" /></template>
         </q-file>
+        <q-banner v-if="stale" dense rounded class="bg-warning-soft" role="status" data-testid="calendar-import-stale">
+          {{ t('workCalendar.importStale') }}
+        </q-banner>
         <template v-if="preview">
           <div class="row q-gutter-sm" data-testid="calendar-import-summary">
             <q-chip dense outline color="positive">{{ t('workCalendar.importAdd', { n: count('add') }) }}</q-chip>
@@ -84,7 +113,7 @@ async function commit() {
       <q-card-actions align="right">
         <q-btn flat no-caps :label="t('dynamic.cancel')" @click="emit('close')" />
         <q-btn
-          color="primary" no-caps :label="t('workCalendar.importConfirm')" :disable="!canCommit" :loading="run.isPending.value"
+          color="primary" no-caps :label="t('workCalendar.importConfirm')" :disable="!canCommit" :loading="committing"
           data-testid="calendar-import-confirm" @click="commit"
         />
       </q-card-actions>

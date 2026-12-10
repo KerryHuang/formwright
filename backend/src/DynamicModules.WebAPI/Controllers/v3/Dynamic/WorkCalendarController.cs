@@ -42,10 +42,10 @@ public class WorkCalendarController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> SetDay(DateOnly date, DayBody body) =>
         (await mediator.Send(new SetCalendarDayRequest(date, body.Kind, body.Name))).ToActionResult(this);
 
-    /// <summary>CSV 匯入：commit=false 預覽、true 確認寫入；大小上限沿用匯入政策（<see cref="ImportBodyLimitFilter"/>）。</summary>
+    /// <summary>CSV 匯入：commit=false 預覽（回傳 fingerprint）、true 確認寫入（帶回 fingerprint）；大小上限沿用匯入政策（<see cref="ImportBodyLimitFilter"/>）。</summary>
     [HttpPost("import")]
     [TypeFilter(typeof(ImportBodyLimitFilter))]
-    public async Task<IActionResult> Import(IFormFile? file, [FromQuery] bool commit = false)
+    public async Task<IActionResult> Import(IFormFile? file, [FromQuery] bool commit = false, [FromQuery] string? fingerprint = null)
     {
         byte[] content = [];
         if (file is not null)
@@ -55,7 +55,7 @@ public class WorkCalendarController(IMediator mediator) : ControllerBase
             content = buffer.ToArray();
         }
         var result = commit
-            ? await mediator.Send(new ImportCalendarRequest(content))
+            ? await mediator.Send(new ImportCalendarRequest(content, fingerprint))
             : await mediator.Send(new PreviewCalendarImportRequest(content));
         return result.ToActionResult(this);
     }
