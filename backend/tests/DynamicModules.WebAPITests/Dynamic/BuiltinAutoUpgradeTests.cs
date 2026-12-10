@@ -82,7 +82,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         && ((string?)o["code"] is "unitRatio" or "stockQty" or "docUnit" or "docQty" || ((string?)(o["from"] as JsonValue))?.EndsWith(".unitRatio", StringComparison.Ordinal) == true
         || (string?)(o["to"] as JsonValue) is "move.docUnit" or "move.docQty" or "move.unitRatio");
 
-    private static void OldSales(JsonNode p)
+    internal static void OldSales(JsonNode p)
     {
         StripUnitKeys(p);
         // s2g4（2.1.0）才有的「搭配庫存」整合（出貨倉、已預留、缺量）
@@ -119,7 +119,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         _ => []
     };
 
-    private static void OldInventory(JsonNode p)
+    internal static void OldInventory(JsonNode p)
     {
         // 異動模組的欄位保留新版（生產的完工入庫整合寫這些欄位，舊版庫存要載得進來），只拿掉本包事件對它們的寫入
         var modules = p["modules"]!.AsArray();
