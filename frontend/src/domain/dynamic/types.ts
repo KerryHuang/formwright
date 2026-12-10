@@ -1,5 +1,6 @@
 import type { RecordApprovalLock, RecordApprovalSummary } from './approval-types';
 import type { PeriodLockSchemaHint, RecordPeriodLock } from './period-lock-types';
+import type { RecordBoardConfig, ViewDisplay } from './record-board';
 import type { MeTheme } from 'src/domain/theme/theme-model';
 
 import type { LocaleCode } from 'src/i18n/locale';
@@ -698,6 +699,8 @@ export interface NameLimits {
   recordSearch: number;
   printTemplateKey: number;
   siteName: number;
+  /** 看板卡片上除標題外最多顯示幾個欄位（階段 5 設計 §6.2）。 */
+  boardCardFields: number;
 }
 
 /** GetModule response: every status of field and option, for the designer. */
@@ -791,6 +794,10 @@ export interface ListView {
   sort: ViewSort[];
   isDefault: boolean;
   staleFieldIds: number[];
+  /** 顯示方式（階段 5 設計 §6.2）；舊回應沒有時當清單。 */
+  display?: ViewDisplay;
+  /** 看板設定；清單檢視省略。看不到或已停用的卡片、顏色欄位已由後端剔除。 */
+  config?: RecordBoardConfig | null;
 }
 
 export type DataScope = 'all' | 'group' | 'own';

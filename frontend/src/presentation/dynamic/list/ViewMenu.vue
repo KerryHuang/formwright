@@ -19,6 +19,8 @@ const { t, locale } = useI18n();
 const me = useMe();
 
 const nameOf = (v: ListView) => resolveI18n(v.name, locale.value);
+/** 檢視有清單、看板兩種（階段 5 設計 §6.1），選單裡用圖示區分。 */
+const iconOf = (v?: ListView) => (v?.display === 'board' ? 'view_kanban' : 'view_list');
 const canEdit = computed(() => !!props.current && (props.current.isOwner || (props.current.shared && !!me.data.value?.designer.edit)));
 
 const saving = ref(false);
@@ -41,13 +43,14 @@ function confirmRemove() {
 
 <template>
   <div class="row items-center no-wrap view-menu">
-    <q-btn outline no-caps icon="view_list" :label="current ? nameOf(current) : t('dynamic.view.none')" data-testid="view-btn">
+    <q-btn outline no-caps :icon="iconOf(current)" :label="current ? nameOf(current) : t('dynamic.view.none')" data-testid="view-btn">
       <q-menu>
         <q-list style="min-width: 14rem">
           <q-item v-close-popup clickable :active="!current" data-testid="view-none" @click="emit('select', null)">
             <q-item-section>{{ t('dynamic.view.none') }}</q-item-section>
           </q-item>
           <q-item v-for="v in views" :key="v.id" v-close-popup clickable :active="v.id === current?.id" @click="emit('select', v.id)">
+            <q-item-section avatar><q-icon :name="iconOf(v)" :aria-label="t(`recordBoard.display.${v.display ?? 'list'}`)" /></q-item-section>
             <q-item-section>{{ nameOf(v) }}</q-item-section>
             <q-item-section v-if="v.isDefault" side><q-badge outline :label="t('dynamic.view.defaultMark')" /></q-item-section>
           </q-item>

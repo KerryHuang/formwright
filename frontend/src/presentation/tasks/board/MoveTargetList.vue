@@ -4,7 +4,8 @@ import { useI18n } from 'vue-i18n';
 import { moveBlockKey, type MoveTarget } from 'src/domain/dynamic/task-board-types';
 
 /** 「移到…」選單／對話框共用的欄清單（鍵盤：方向鍵與 Home／End 移動焦點，Enter 或空白鍵選取）。不能放的欄灰掉但仍可聚焦，原因寫在項目裡讓報讀器讀得到。 */
-const props = defineProps<{ targets: MoveTarget[]; labelOf: (key: string) => string }>();
+/** reasonOf：呼叫端自己給不能放的原因文字（記錄看板用後端訊息）；沒給時照 reason 翻譯。 */
+const props = defineProps<{ targets: MoveTarget[]; labelOf: (key: string) => string; reasonOf?: (key: string) => string | null }>();
 const emit = defineEmits<{ pick: [key: string]; close: [] }>();
 const { t } = useI18n();
 
@@ -47,6 +48,7 @@ function pick(x: MoveTarget) {
     >
       <span class="move-label">{{ labelOf(x.key) }}</span>
       <span v-if="x.current" class="move-note text-caption text-muted">{{ t('taskBoard.moveTo.current') }}</span>
+      <span v-else-if="reasonOf && reasonOf(x.key)" class="move-note text-caption text-muted" data-testid="move-reason">{{ reasonOf(x.key) }}</span>
       <span v-else-if="x.reason" class="move-note text-caption text-muted" data-testid="move-reason">{{ t(moveBlockKey(x.reason)) }}</span>
     </button>
   </div>

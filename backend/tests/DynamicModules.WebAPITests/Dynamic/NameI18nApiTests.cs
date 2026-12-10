@@ -212,6 +212,8 @@ public class NameI18nApiTests : IDisposable
         limits.GetProperty("taskOffsetDays").GetInt32().Should().Be(3650);
         limits.GetProperty("conditionListItems").GetInt32().Should().Be(50);
         limits.GetProperty("sortFields").GetInt32().Should().Be(3);
+        // 看板卡片欄位上限（階段 5 設計 §6.2）：前端設定對話框從這裡取，不另寫一份
+        limits.GetProperty("boardCardFields").GetInt32().Should().Be(6);
     }
 
     /// <summary>票 #218：欄位長度上限同樣只有後端一份。</summary>

@@ -4,7 +4,8 @@ import { Notify, useQuasar, type QTableColumn } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
-import { usePagedRecords, type RecordsState } from 'src/application/dynamic/queries/records-queries';
+import { usePagedRecords, useSaveRecord, type RecordsState } from 'src/application/dynamic/queries/records-queries';
+import { loadRecordBoardPage, useRecordBoard } from 'src/application/dynamic/queries/record-board-queries';
 import { useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
 import {
   pickDefaultView, useCreateView, useDeleteView, useUpdateView, useViews,
@@ -14,7 +15,15 @@ import type { ApprovalListFilter } from 'src/domain/dynamic/approval-types';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { listColumnFields } from 'src/domain/dynamic/list-columns';
+import {
+  appendPage, configSignature, defaultBoardConfig, dropTarget, groupableFields, moveValue, needsForm,
+  type RecordBoard, type RecordBoardCard, type RecordBoardConfig, type RecordBoardQuery, type ViewDisplay,
+} from 'src/domain/dynamic/record-board';
 import type { ConditionNode, DynamicRecord, I18nText, ListView, PagedResponse, ViewSort } from 'src/domain/dynamic/types';
+import BoardMoveFormDialog from 'src/presentation/dynamic/board/BoardMoveFormDialog.vue';
+import RecordBoardSettingsDialog from 'src/presentation/dynamic/board/RecordBoardSettingsDialog.vue';
+import RecordBoardView from 'src/presentation/dynamic/board/RecordBoardView.vue';
+import { columnLabel, dropReasonText } from 'src/presentation/dynamic/board/board-text';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import { expiryChipOf, statusChipOf } from 'src/presentation/dynamic/status-chip';
 import RecordCard from 'src/presentation/dynamic/components/RecordCard.vue';
@@ -30,6 +39,7 @@ import ToolbarPanel from 'src/presentation/dynamic/list/ToolbarPanel.vue';
 import ViewMenu from 'src/presentation/dynamic/list/ViewMenu.vue';
 import EmptyState from 'src/components/framework/EmptyState.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { formatLocalMinute } from 'src/presentation/format-minute';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
@@ -51,6 +61,9 @@ const approval = ref<ApprovalListFilter>();
 /** null = the schema's ShowInList fields. */
 const columnIds = ref<number[] | null>(null);
 const currentViewId = ref<number | null>(null);
+/** 清單或看板（階段 5 設計 §6）；看板的設定跟著檢視走，未存時是畫面上的臨時設定。 */
+const display = ref<ViewDisplay>('list');
+const boardConfig = ref<RecordBoardConfig>();
 /** Module the current state was initialised for; the records query only runs when it matches the route. */
 const initializedFor = ref<string | null>(null);
 const initialized = computed(() => initializedFor.value === moduleKey.value);
@@ -74,7 +87,14 @@ const exportQuery = computed(() => ({
 const importing = ref(false);
 // 擴充模組的記錄掛在既有實體上，後端不支援匯入（決策 6）
 const canImport = computed(() => !!schema.value?.permissions.add && schema.value.kind !== 'extension');
-const recordsQuery = usePagedRecords(moduleKey, state, initialized);
+/** 有可分欄的欄位（參照，或開了篩選或排序的單選、使用者欄）才給切換看板。 */
+const canBoard = computed(() => !!schema.value && groupableFields(schema.value).length > 0);
+const isBoard = computed(() => display.value === 'board' && canBoard.value && !!boardConfig.value);
+const recordsQuery = usePagedRecords(moduleKey, state, computed(() => initialized.value && !isBoard.value));
+const boardBody = computed<RecordBoardQuery | undefined>(() => (initialized.value && isBoard.value ? {
+  config: boardConfig.value!, filter: pruneCondition(filter.value) ?? null, sort: sort.value, q: q.value.trim() || undefined,
+} : undefined));
+const boardQuery = useRecordBoard(moduleKey, boardBody);
 
 const allFields = computed(() => schema.value?.blocks.flatMap((b) => b.fields) ?? []);
 const defaultColumns = computed(() =>
@@ -88,9 +108,21 @@ function applyView(v?: ListView) {
   currentViewId.value = v?.id ?? null;
   filter.value = v?.filter;
   sort.value = v?.sort ?? [];
-  columnIds.value = v ? v.columns : null;
+  columnIds.value = v && v.display !== 'board' ? v.columns : null;
+  display.value = v?.display ?? 'list';
+  boardConfig.value = v?.config ?? undefined;
   page.value = 1;
 }
+function setDisplay(v: ViewDisplay) {
+  if (v === 'board' && !boardConfig.value && schema.value) boardConfig.value = defaultBoardConfig(schema.value);
+  // 看板 API 不收簽核切換，切過去時一併清掉，匯出才不會帶著看不到的條件
+  if (v === 'board') approval.value = undefined;
+  display.value = v;
+  page.value = 1;
+}
+const displayOptions = computed(() => (['list', 'board'] as const).map((value) => ({
+  value, icon: value === 'list' ? 'view_list' : 'view_kanban', label: t(`recordBoard.display.${value}`),
+})));
 function resetAll() {
   applyView();
   q.value = '';
@@ -107,10 +139,13 @@ watch([schema, fresh, moduleKey], () => {
   initializedFor.value = moduleKey.value;
 }, { immediate: true });
 
-const signature = (f: ConditionNode | undefined, s: ViewSort[], c: number[]) => JSON.stringify([pruneCondition(f) ?? null, s, c]);
+const signature = (d: ViewDisplay, f: ConditionNode | undefined, s: ViewSort[], c: number[], cfg: RecordBoardConfig | null | undefined) =>
+  JSON.stringify([d, pruneCondition(f) ?? null, s, d === 'board' ? [] : c, d === 'board' ? configSignature(cfg) : '']);
+const shownDisplay = computed<ViewDisplay>(() => (isBoard.value ? 'board' : 'list'));
 const modified = computed(() => {
   const v = currentView.value;
-  return !!v && signature(filter.value, sort.value, effectiveColumns.value) !== signature(v.filter, v.sort, v.columns);
+  return !!v && signature(shownDisplay.value, filter.value, sort.value, effectiveColumns.value, boardConfig.value)
+    !== signature(v.display ?? 'list', v.filter, v.sort, v.columns, v.config);
 });
 
 watch(() => recordsQuery.data.value, (d) => {
@@ -119,7 +154,7 @@ watch(() => recordsQuery.data.value, (d) => {
 const pageData = computed(() => recordsQuery.data.value ?? lastGood.value);
 
 const notFound = computed(() => (schemaQuery.error.value as ApiError | null)?.status === 404);
-const recordsError = computed(() => recordsQuery.error.value as ApiError | null);
+const recordsError = computed(() => (isBoard.value ? boardQuery.error.value : recordsQuery.error.value) as ApiError | null);
 const forbidden = computed(() => isForbidden(schemaQuery.error.value) || isForbidden(recordsError.value));
 const failed = computed(() => !notFound.value && !forbidden.value
   && (!!schemaQuery.error.value || (!!recordsError.value && recordsError.value.status !== 400)));
@@ -214,8 +249,10 @@ watch(() => !!schema.value?.approvalEnabled, (enabled) => {
 const createView = useCreateView();
 const updateView = useUpdateView();
 const deleteView = useDeleteView();
+/** 存檢視的本文：看板存 display、config，columns 傳空陣列（§6.5）；清單照舊不帶 display。 */
 const currentBody = (isDefault: boolean) => ({
-  columns: effectiveColumns.value, filter: pruneCondition(filter.value) ?? null, sort: sort.value, isDefault,
+  filter: pruneCondition(filter.value) ?? null, sort: sort.value, isDefault,
+  ...(isBoard.value ? { columns: [], display: 'board' as const, config: boardConfig.value } : { columns: effectiveColumns.value }),
 });
 
 function saveAs(v: { name: I18nText; shared: boolean; isDefault: boolean }) {
@@ -231,7 +268,10 @@ function updateCurrent() {
 function setDefault() {
   const v = currentView.value;
   if (!v) return;
-  const body = { name: v.name, columns: v.columns, filter: v.filter ?? null, sort: v.sort, isDefault: true };
+  const body = {
+    name: v.name, columns: v.columns, filter: v.filter ?? null, sort: v.sort, isDefault: true,
+    ...(v.display === 'board' ? { display: 'board' as const, config: v.config } : {}),
+  };
   updateView.mutate({ moduleKey: moduleKey.value, id: v.id, body }, { onError: notifyViewError });
 }
 function removeCurrent() {
@@ -241,6 +281,66 @@ function removeCurrent() {
     onSuccess: () => applyView(),
     onError: notifyViewError,
   });
+}
+
+/** 看板畫面上的資料：第一屏來自查詢，「載入更多」接在各欄後面；重新查詢時整份換掉。 */
+const board = ref<RecordBoard>();
+watch(() => boardQuery.data.value, (d) => { board.value = d ? { ...d, columns: [...d.columns] } : undefined; }, { immediate: true });
+const loadingColumns = ref(new Set<string>());
+const settingsOpen = ref(false);
+function applyBoardConfig(c: RecordBoardConfig) { boardConfig.value = c; }
+
+async function loadMore(key: string) {
+  const col = board.value?.columns.find((c) => c.key === key);
+  const body = boardBody.value;
+  if (!col?.next || !body || loadingColumns.value.has(key)) return;
+  loadingColumns.value = new Set(loadingColumns.value).add(key);
+  try {
+    const page = await loadRecordBoardPage(moduleKey.value, key, { ...body, after: col.next });
+    const b = board.value;
+    if (b) board.value = { ...b, columns: b.columns.map((c) => (c.key === key ? appendPage(c, page) : c)) };
+  } catch (e) {
+    const err = e as ApiError;
+    Notify.create({ type: 'negative', message: err.message ?? t('recordBoard.loadFailed') });
+  } finally {
+    const next = new Set(loadingColumns.value);
+    next.delete(key);
+    loadingColumns.value = next;
+  }
+}
+
+/** 拖拉或「移到…」：送既有的 PUT 只改分欄欄位（D-03）；要補欄位時開表單，其他錯誤退回原欄並顯示訊息（§6.4）。 */
+const saveRecord = useSaveRecord();
+const moveForm = ref<{ open: boolean; recordId: number; value: unknown; columnLabel: string; errors?: Record<string, string[]> }>({
+  open: false, recordId: 0, value: null, columnLabel: '',
+});
+async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
+  const b = board.value;
+  const column = b?.columns.find((c) => c.key === toKey);
+  if (!b || !column) return;
+  const target = dropTarget(card, fromKey, column, b.transitions);
+  if (!target.droppable) {
+    if (!target.current) Notify.create({ type: 'warning', message: dropReasonText(target, t) ?? t('recordBoard.moveFailed') });
+    return;
+  }
+  const value = moveValue(column);
+  try {
+    await saveRecord.mutateAsync({
+      moduleKey: moduleKey.value, id: card.record.id, values: { [b.groupByKey]: value }, rowVersion: card.record.rowVersion,
+    });
+    Notify.create({ type: 'positive', message: t('recordBoard.moved', { column: columnLabel(column, t) }) });
+  } catch (e) {
+    const err = e as ApiError;
+    if (err.status === 400 && needsForm(err.errors, b.groupByKey)) {
+      moveForm.value = { open: true, recordId: card.record.id, value, columnLabel: columnLabel(column, t), errors: err.errors };
+    } else if (err.status === 400) {
+      const message = Object.values(err.errors ?? {}).flat().find((m) => !!m);
+      Notify.create({ type: 'negative', message: message ?? t('recordBoard.moveFailed') });
+    } else if (err.status === 409 && isStale(err)) {
+      Notify.create({ type: 'warning', message: t('recordBoard.stale') });
+      void boardQuery.refetch();
+    } else Notify.create({ type: 'negative', message: err.message ?? t('recordBoard.moveFailed') });
+  }
 }
 
 /** 點整列進明細：給 q-table 的列 class（hover、手指、手機箭頭） */
@@ -256,7 +356,13 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
     <template v-else-if="schema">
       <!-- 標題、檢視、搜尋、篩選／排序／欄位與新增／匯入／匯出併成一列；手機上檢視與三顆按鈕一列、關鍵字獨佔一列 -->
       <div class="row items-center q-mb-sm list-toolbar" data-testid="list-toolbar">
-        <div class="text-h6 list-toolbar__title">{{ resolveI18n(schema.name, locale) }}</div>
+        <div class="row items-center no-wrap list-toolbar__title">
+          <div class="text-h6 ellipsis">{{ resolveI18n(schema.name, locale) }}</div>
+          <q-btn-toggle
+            v-if="canBoard" :model-value="shownDisplay" :options="displayOptions" dense no-caps unelevated toggle-color="primary" class="q-ml-sm"
+            :aria-label="t('recordBoard.display.label')" role="group" data-testid="display-toggle" @update:model-value="setDisplay"
+          />
+        </div>
         <ViewMenu
           class="list-toolbar__view" :views="views" :current="currentView" :modified="modified"
           @select="(id) => applyView(views.find((v) => v.id === id))"
@@ -274,7 +380,11 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
         <ToolbarPanel icon="sort" testid="toolbar-sort" :label="t('dynamic.sort.title')" :count="sort.length">
           <SortEditor :schema="schema" :model-value="sort" @update:model-value="setSort" />
         </ToolbarPanel>
-        <ToolbarPanel icon="view_column" testid="toolbar-columns" :label="t('dynamic.columns.button')">
+        <q-btn
+          v-if="isBoard" outline no-caps icon="tune" data-testid="toolbar-board-settings" :label="$q.screen.lt.sm ? undefined : t('recordBoard.settings.button')"
+          :aria-label="t('recordBoard.settings.button')" @click="settingsOpen = true"
+        />
+        <ToolbarPanel v-else icon="view_column" testid="toolbar-columns" :label="t('dynamic.columns.button')">
           <ColumnChooser :schema="schema" :model-value="effectiveColumns" @update:model-value="(v) => (columnIds = v)" />
         </ToolbarPanel>
         <q-space class="list-toolbar__space" />
@@ -292,7 +402,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
       <div v-if="currentView?.staleFieldIds.length" class="text-warning q-mb-sm" data-testid="stale-notice">
         {{ t('dynamic.view.stale', { n: currentView.staleFieldIds.length }) }}
       </div>
-      <div v-if="schema.approvalEnabled" class="row items-center q-mb-sm" style="gap: 8px" data-testid="approval-filter">
+      <div v-if="schema.approvalEnabled && !isBoard" class="row items-center q-mb-sm" style="gap: 8px" data-testid="approval-filter">
         <span class="text-muted">{{ t('dynamic.approvalFilter.label') }}</span>
         <q-btn-toggle
           :model-value="approval ?? 'all'" :options="approvalOptions" :dense="!$q.screen.lt.sm" no-caps unelevated toggle-color="primary"
@@ -300,8 +410,22 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
           @update:model-value="(v) => setApproval(v as 'all' | ApprovalListFilter)"
         />
       </div>
+      <template v-if="isBoard">
+        <RecordBoardView
+          v-if="board" :schema="schema" :board="board" :phone="$q.screen.lt.sm" :loading-columns="loadingColumns"
+          @open="(id) => router.push(`/dynamic/${moduleKey}/${id}`)" @move="moveCard" @load-more="loadMore"
+        />
+        <q-inner-loading v-else :showing="boardQuery.isFetching.value" />
+        <RecordBoardSettingsDialog
+          v-model="settingsOpen" :schema="schema" :config="boardConfig" :max-card-fields="identity.nameLimits?.boardCardFields" @apply="applyBoardConfig"
+        />
+        <BoardMoveFormDialog
+          v-if="board" v-model="moveForm.open" :schema="schema" :record-id="moveForm.recordId" :group-by-key="board.groupByKey" :value="moveForm.value"
+          :column-label="moveForm.columnLabel" :initial-errors="moveForm.errors" @stale="boardQuery.refetch()"
+        />
+      </template>
       <q-table
-        flat bordered row-key="id" :rows="pageData?.items ?? []" :columns="columns" :grid="$q.screen.lt.sm"
+        v-else flat bordered row-key="id" :rows="pageData?.items ?? []" :columns="columns" :grid="$q.screen.lt.sm"
         :loading="recordsQuery.isFetching.value" :pagination="pagination" :rows-per-page-options="[20]"
         :no-data-label="t('dynamic.noData')" :table-row-class-fn="rowClass"
         @request="(p) => onPagination(p.pagination)"

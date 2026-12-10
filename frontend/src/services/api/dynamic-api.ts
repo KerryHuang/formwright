@@ -31,6 +31,7 @@ import type {
   McpCreateBody, McpInfo, McpOAuthApproveBody, McpOAuthInspect, McpOAuthRedirect, McpToken, McpTokenCall, McpTokenCreated, McpTokenKind,
 } from 'src/domain/mcp/mcp-types';
 import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
+import type { RecordBoard, RecordBoardConfig, RecordBoardPage, RecordBoardQuery, ViewDisplay } from 'src/domain/dynamic/record-board';
 import type { PeriodLockDefinition, PeriodLockHistoryPage, PeriodLockList, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
 import type { CalendarDayKind, CalendarImportResult, WorkCalendar, WorkScheduleInput } from 'src/domain/dynamic/work-calendar-types';
 import type { EffectivePolicies, ModulePolicy, PolicyValue, SystemPolicy } from 'src/domain/dynamic/policy-types';
@@ -315,6 +316,9 @@ export interface ViewBody {
   filter?: ConditionNode | null;
   sort: ViewSort[];
   isDefault: boolean;
+  /** 省略＝清單；看板時 columns 傳空陣列、config 必填（階段 5 設計 §6.5）。 */
+  display?: ViewDisplay;
+  config?: RecordBoardConfig | null;
 }
 
 export type ExportQuery = Omit<PagedRecordsQuery, 'currentPage' | 'pagesSize'>;
@@ -609,6 +613,11 @@ export const dynamicApi = {
     http.post<ListView>(`/modules/${key}/views`, body).then(data),
   updateView: (id: number, body: ViewBody) => http.put<ListView>(`/views/${id}`, body).then(data),
   deleteView: (id: number) => http.delete<void>(`/views/${id}`).then(data),
+  /** 記錄看板（階段 5 設計 §6.5）：各欄總數、第一頁卡片、能不能放下。 */
+  getRecordBoard: (key: string, body: RecordBoardQuery) => http.post<RecordBoard>(`/modules/${key}/board`, body).then(data),
+  /** 看板某一欄的下一頁（body.after 是上一頁回的 next）。 */
+  getRecordBoardPage: (key: string, column: string, body: RecordBoardQuery) =>
+    http.post<RecordBoardPage>(`/modules/${key}/board/columns/${encodeURIComponent(column)}/page`, body).then(data),
   /** `lightUrl` comes from SchemaReference and is relative to the API base. */
   light: (lightUrl: string, { keyword, page, size }: { keyword?: string; page: number; size: number }) =>
     http.get<LightPage | LineOptionPage>(lightUrl, { params: { keyword, page, size } }).then(data).then(toLightPage),
