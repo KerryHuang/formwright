@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Record = DynamicModules.Domain.Entities.Dynamic.Record;
@@ -115,7 +116,7 @@ public class AppFormat13Tests : IDisposable
     {
         await OpenAsync(Package());
         var (package, _) = await _rig.ExportAsync(Id);
-        package.GetProperty("formatVersion").GetInt32().Should().Be(25);
+        package.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var states = package.GetProperty("workflows")[0].GetProperty("states").EnumerateArray().ToList();
         states.Single(s => s.GetProperty("option").GetString() == "void").GetProperty("cancelled").GetBoolean().Should().BeTrue();
         states.Single(s => s.GetProperty("option").GetString() == "draft").TryGetProperty("cancelled", out _)
