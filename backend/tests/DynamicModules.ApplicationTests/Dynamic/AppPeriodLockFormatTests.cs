@@ -40,7 +40,7 @@ public class AppPeriodLockFormatTests
         var json = Package().ToJsonString();
         Errors(json).Should().BeEmpty();
         Evaluator.Evaluate(JsonNode.Parse(json)).IsValid.Should().BeTrue();
-        AppPackageData.CurrentFormatVersion.Should().Be(25);
+        AppPackageData.CurrentFormatVersion.Should().BeGreaterThanOrEqualTo(25);   // 本意是格式 25 的 periodLocks 合法，不綁死目前格式號
     }
 
     [Fact]
