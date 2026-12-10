@@ -10,6 +10,7 @@ import { loadSettings } from "../src/shared/settings";
 import { canonical, sign } from "../src/shared/hmac";
 import { base64url, DAY, HOUR, iso, MINUTE } from "../src/shared/util";
 import { addTarget, anonDb, CHANNEL_ENV, FakeNet, resendOk, rows, telegramFail, telegramOk } from "./helpers";
+import type { OpenItem } from "../src/ingest/push";
 import { addInstance, addKey, historyRows, incidents, item, outbox, PUSH_KEY, PUSH_KEY_2, pushHarness, SEALING_KEY, snapshot } from "./push-helpers";
 
 const db = () => new Db(env.DB);
@@ -238,6 +239,28 @@ describe("比對與推播（§5.4、§6.5）", () => {
     expect((await outbox()).filter((o) => o.channel === "telegram").map((o) => o.dedupe_key)).toEqual([
       "inc:c-001:1a2b3c4d5e6f7a8b:opened:0", "inc:c-001:1a2b3c4d5e6f7a8b:escalated:0:critical",
     ]);
+  });
+
+  it("審查 S9：只有分類、來源、標題代碼、模組、規則、指紋版本或首次版本變了也寫入（updated，不記歷程、不推播）", async () => {
+    const h = pushHarness();
+    const base = item({ severity: "info" });
+    await h.push(snapshot(T0, [base]));
+    const changes: Partial<OpenItem>[] = [
+      { category: "infra" }, { source: "health" }, { titleKey: "ops.title.healthCheck" }, { moduleKey: "sample_items" },
+      { ruleKind: "task" }, { ruleId: 42 }, { fingerprintVersion: 2 }, { firstVersion: "1.1.0" },
+    ];
+    let current = base;
+    for (const change of changes) {
+      h.clock.advance(MINUTE);
+      current = { ...current, ...change };
+      const r = await h.push(snapshot(h.clock.t, [current]));
+      expect([Object.keys(change)[0], await r.json()]).toEqual([Object.keys(change)[0], { code: "accepted", transitions: 1 }]);
+    }
+    expect((await incidents())[0]).toMatchObject({
+      category: "infra", source: "health", title_key: "ops.title.healthCheck", module_key: "sample_items", rule_kind: "task", rule_id: 42,
+      fingerprint_version: 2, first_version: "1.1.0",
+    });
+    expect((await historyRows()).map((r) => r.transition)).toEqual(["opened"]);
   });
 
   it("結案：推過的事件推「已結案」並回覆原推播；消失（沒截斷）記 missingFromSnapshot 不推；有截斷時不判定消失", async () => {

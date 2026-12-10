@@ -438,12 +438,15 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
   return reply(200, { code: "accepted", transitions });
 }
 
-/** 次數、時間、狀態或其他欄位有變（updated：寫入但不記歷程、不推播）。 */
+/** 快照帶來的任何欄位有變（updated：寫入但不記歷程、不推播）。比對的欄位就是 UPDATE 會寫的欄位，漏一個就會漏寫（審查 S9）。 */
 function changed(ex: IncidentRow, it: OpenItem): boolean {
   return ex.count !== it.count || ex.last_seen_utc !== it.lastSeenUtc || ex.status !== it.status || ex.last_version !== it.lastVersion
     || ex.last_request_id !== it.lastRequestId || ex.title_params !== JSON.stringify(it.titleParams) || ex.reopen_count !== it.reopenCount
     || ex.regression !== (it.regression ? 1 : 0) || ex.product_id !== it.id || ex.reported_severity !== it.severity || ex.code !== it.code
-    || ex.route !== it.route || ex.first_seen_utc !== it.firstSeenUtc;
+    || ex.route !== it.route || ex.first_seen_utc !== it.firstSeenUtc
+    || ex.category !== it.category || ex.source !== it.source || ex.title_key !== it.titleKey || ex.module_key !== it.moduleKey
+    || ex.rule_kind !== it.ruleKind || ex.rule_id !== it.ruleId || ex.fingerprint_version !== it.fingerprintVersion
+    || ex.first_version !== it.firstVersion;
 }
 
 export interface CronContext {
