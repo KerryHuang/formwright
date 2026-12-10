@@ -237,7 +237,7 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
 .report-result-meta { overflow-wrap: anywhere; }
 .report-table-scroll { overflow-x: auto; max-width: 100%; }
 .statement-sticky { position: sticky; left: 0; z-index: 1; background: var(--q-bg-surface, inherit); text-align: left; min-width: 9rem; }
-.statement-heading td { background: rgba(127, 127, 127, 0.08); }
+.statement-heading td { background: color-mix(in srgb, var(--t-text) 6%, var(--t-panel)); }
 .report-result--compact .report-cell-text { overflow-wrap: anywhere; }
 .report-result--compact .report-cell-value { white-space: nowrap; }
 </style>
