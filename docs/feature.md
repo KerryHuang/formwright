@@ -1,6 +1,6 @@
 # Formwright ERP 功能總清單
 
-依據 origin/main a053a30b，2026-11-11。總計：完成 223／共 359（另有 26 項決定不做）；進行中 3、已規劃 115、構想 18；待確認 0 項。更新於 2026-12-10。
+依據 origin/main a053a30b，2026-11-11。總計：完成 224／共 359（另有 26 項決定不做）；進行中 3、已規劃 114、構想 18；待確認 0 項。更新於 2026-12-10。
 
 範圍只含 Formwright ERP 的功能（核心平台與各應用程式）；產品內建的維運能力（觀測、事件中心、告警、廠商維運中心與維運 agent）也是產品功能，列在「核心平台：維運與監控」；不含部署流程與開發流程。`[x]` 已完成（行尾括號內灰底是完成日（`YYYY/MM/DD`），取打勾那天；清單 2026/11/11 建立時已完成的記建立日）、`[ ] 🚧` 進行中、`[ ] 📋` 已規劃（有設計或已排進 roadmap 工作段）、`[ ] 💡` 構想（只討論過，還沒設計）、`[-]` 決定不做。部分完成的項目算未完成，說明寫「部分：已有 X，缺 Y」。
 
@@ -130,7 +130,7 @@
 
 ## 核心平台：AI 接入（MCP）
 
-完成 11／共 17。設計見 mcp-server；地基 mcp1 排在簽核與 O2 之後（使用者 11-11 裁決；p2、p3 排在 mcp1a 之前，使用者 11-12 確認），之後 mcp1a → mcp1b → mcp2a → mcp2b → mcp3 → mcp4，mcpO1 隨 O4、mcpO2 隨 O6（使用者 11-12 確認）。設計的 C1、C6、C7 已由使用者 2026-11-12 裁決（mcp-server §20）。
+完成 12／共 17。設計見 mcp-server；地基 mcp1 排在簽核與 O2 之後（使用者 11-11 裁決；p2、p3 排在 mcp1a 之前，使用者 11-12 確認），之後 mcp1a → mcp1b → mcp2a → mcp2b → mcp3 → mcp4，mcpO1 隨 O4、mcpO2 隨 O6（使用者 11-12 確認）。設計的 C1、C6、C7 已由使用者 2026-11-12 裁決（mcp-server §20）。
 
 - [x] MCP 後端地基（段 mcp1a） — 個人存取權杖、範圍、權杖認證、工具分級與確認碼機制、稽核寫入點、速率限制、「不提供給 AI」欄位（後端）、12 個唯讀工具、MCP 類政策（`2026/11/21`）
 - [x] MCP 畫面（段 mcp1b） — 個人「AI 存取權杖」頁、管理員「AI 連線」頁、設計器「不提供給 AI」欄位設定、手冊章節（`2026/11/21`）
@@ -143,7 +143,7 @@
 - [x] AI 起草整份模組定義（段 mcp3c） — 一次送整份定義，先驗證與預覽、再一次建成草稿，由人在設計器按「啟用」；實機驗收 Claude Code 與 Codex 各從零建兩模組（未驗證，見 roadmap）
 - [x] AI 刪除欄位與模組（段 mcp3d） — 高風險地板工具，預演與確認碼（支援 elicitation 時由人確認）；高風險清單政策的地板多兩項，舊政策值讀取時補地板（`2026/12/10`）
 - [x] MCP 連接器授權（段 mcp4a） — 內建窄版 OAuth 2.1 授權伺服器（授權碼＋PKCE、CIMD、refresh 輪替），Claude.ai、ChatGPT 的連接器用自己的帳號連上雲端版；同意頁、三項政策（允許連接器出廠關、允許的網域、允許本機程式）、稽核；Claude.ai、ChatGPT 實機連線未驗證，等非 Demo、有 https 公開網址的測試站；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)（`2026/12/10`）
-- [ ] 📋 MCP 連接器管理與說明（段 mcp4b） — 個人頁分「連接器」與「存取權杖」兩區、管理員種類篩選與說明頁籤、Demo 展示列；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)
+- [x] MCP 連接器管理與說明（段 mcp4b） — 個人頁分「AI 服務連接器」與「存取權杖」兩區（伺服器網址與複製鈕、不可用原因）、管理員種類篩選與說明頁籤、Demo 展示列；官網待實機連線驗過才改；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)（`2026/12/10`）
 - [ ] 💡 MCP DCR 動態註冊（段 mcp4c） — 條件段：只有實機證明目標 client（⚠️ 未驗證 Claude.ai 是否走 CIMD）不支援 CIMD 才做；見 [mcp4 設計](superpowers/specs/2026-12-05-mcp4-oauth-design.md)
 - [ ] 📋 MCP 維運唯讀工具與維運服務帳號（段 mcpO1） — 隨 O4；服務帳號不受 AI 連線總開關約束、權杖由部署 secret 注入（使用者 11-12 裁決 C1、C6）；服務帳號統一 `AccountKind`（人員、維運服務、排程服務）；廠商權杖效期不受客戶政策限制、客戶靠停用帳號切斷（使用者 12-05 裁決 O4-U10）；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) §7 ⛔ 等：O4
 - [ ] 📋 MCP 維運處置工具（段 mcpO2） — 隨 O6，只雲端版；四個工具 `ops_checkpoint_wal`、`ops_analyze_tables`、`ops_rerun_jobs`、`ops_recheck_integrity`，只給維運服務帳號、一律高風險；設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) §6 ⛔ 等：O6

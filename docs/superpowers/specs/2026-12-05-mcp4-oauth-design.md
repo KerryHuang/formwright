@@ -597,6 +597,27 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 | I-08 | 授權碼、權杖端點共用 MCP 認證的 IP 降速（分區 `oauth\|<IP>`），`invalid_scope` 不計失敗，其餘被拒的換發計失敗 | 不多一套降速；分區避免和 `/mcp` 的失敗互相影響 |
 | I-09 | 前端頁面（`index.html`）一律帶 CSP `frame-ancestors 'none'` 與 `X-Frame-Options: DENY`，整個 SPA 都加 | 同意頁防 clickjacking（同站不同 origin 的 iframe 仍帶得到 `SameSite=Lax` cookie）；前端沒有頁面需要被嵌入（列印預覽用 srcdoc），整站加最簡單、不會漏 |
 
+### 14.4 實作時代為決定的事（mcp4b，2026-12-10）
+
+依同一原則：設計沒寫到的使用者行為取最保守（不開放、不揭露），交主控確認；技術類可推翻。
+
+**使用者行為類（主控裁決待確認）**
+
+| 編號 | 決定 | 理由 |
+|---|---|---|
+| B-10 | 連接器區只在本人能用 AI 連線（`canUse`）而且 `oauth.available` 時顯示伺服器網址與複製鈕；本人不能用時改寫「目前不能新增連接器，原因見本頁上方」，不另列站台層級的原因 | 給不能用的人網址只會讓他在 AI 服務連到一半被擋；頁面頂端已有他的原因，Demo 站不會同時出現兩種互相矛盾的說法 |
+| B-11 | Demo 站的 `oauth.reason` 回 `disabled` | §10.2 只定四個代碼，Demo 站是「這個站台不開放」，不是網址問題 |
+| B-12 | 兩筆展示用連接器只在 Demo 站（`Demo:LoginEnabled`）產生；客戶安裝按「產生 Demo 資料」不寫 | 管理員在正式站台看到不存在的 Claude、ChatGPT 對外連線，容易當成帳號被盜用；同維運中心示範種子的做法 |
+
+**技術類（可推翻）**
+
+| 編號 | 決定 | 理由 |
+|---|---|---|
+| I-10 | `oauth` 的判斷順序：部署條件（`McpOAuthAvailability.Check`，`/oauth/*` 的 404 用同一份）→ `mcp.enabled` → 連接器三項政策；不看允許對象與帳號狀態（那是 `canUse`） | 與同意頁的順序一致；`oauth` 是站台層級，管理員「說明」頁籤直接用自己的 `me/mcp` |
+| I-11 | 連接器可用時 `serverUrl` 取 canonical resource（站台網址正規化後加 `/mcp`） | Claude 要求使用者填的網址等於 metadata 的 `resource`；站台網址寫了大寫主機或 `:443` 時才有差別 |
+| I-12 | 管理員清單的種類篩選在後端（`system/mcp/tokens?kind=personal\|oauth`），未知值回 400 | 同既有的使用者、狀態篩選 |
+| I-13 | 展示列用佔位雜湊、不建 access／refresh、`Resource` 留空，效期取政策的最長效期 | 沒有任何憑證能呼叫；Demo 映像隔久沒重建時有效的那張不會變成過期 |
+
 ## 15. 可寫死清單
 
 | 項目 | 性質 |
@@ -621,6 +642,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 | `state` 最長 1000 字；同意請求憑證最長 8192 字；CIMD 快取最多 200 筆；重複參數拒絕（§14.3） | 技術限制、安全 |
 | 前端頁面禁止被嵌入（`frame-ancestors 'none'`、`X-Frame-Options: DENY`） | 安全 |
 | CIMD 主機解析出任一非公網位址就拒絕；只連已檢查過的位址 | 安全 |
+| Demo 站的兩筆展示用連接器（帳號 `sales01`、名稱、主機、幾天前建立與撤銷，§11.2） | Demo 種子資料 |
 
 數量上限、效期、開關、網域清單都是政策（§8），不寫死。
 
