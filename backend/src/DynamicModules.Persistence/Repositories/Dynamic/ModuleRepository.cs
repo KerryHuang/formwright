@@ -132,6 +132,9 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
     public async Task<IReadOnlyList<(Module Parent, Field Rollup, Field Source)>> ListRollupsBySourceModuleAsync(
         long sourceModuleId, CancellationToken ct)
     {
+        // 快取沒有全部模組時先只看彙總欄位（pf1 §8）：沒有啟用中的彙總以本模組欄位為來源（開啟、設計器多半如此）就不載入全部模組；
+        // 有的話照原本整份載入，結果與原本相同
+        if (!(Cacheable() && _all is not null) && !await HasRollupSourcedInAsync(sourceModuleId, ct)) return [];
         var modules = await AllAsync(ct);
         var sourceFields = modules.Where(m => m.Id == sourceModuleId)
             .SelectMany(m => m.Blocks.SelectMany(b => b.Fields)).ToDictionary(f => f.Id);
@@ -141,6 +144,16 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
                         && sourceFields.ContainsKey(x.Rollup.Config.Rollup!.SourceFieldId))
             .OrderBy(x => x.Rollup.Id)
             .Select(x => (x.Parent, x.Rollup, sourceFields[x.Rollup.Config.Rollup!.SourceFieldId])).ToList();
+    }
+
+    /// <summary>有沒有啟用中的彙總欄位以這個模組（經區塊）的欄位為來源；條件同 <see cref="ListRollupsBySourceModuleAsync"/>。</summary>
+    private async Task<bool> HasRollupSourcedInAsync(long sourceModuleId, CancellationToken ct)
+    {
+        var sources = (await db.Set<Field>().AsNoTracking()
+                .Where(f => f.Type == FieldType.Rollup && f.Status == FieldStatus.Active).Select(f => f.Config).ToListAsync(ct))
+            .Where(c => c.Rollup is not null).Select(c => c.Rollup!.SourceFieldId).Distinct().ToList();
+        return sources.Count > 0 && await db.Set<Block>().Where(b => b.ModuleId == sourceModuleId)
+            .SelectMany(b => b.Fields).AnyAsync(f => sources.Contains(f.Id), ct);
     }
 
     public void Add(Module m) => db.Set<Module>().Add(m);
