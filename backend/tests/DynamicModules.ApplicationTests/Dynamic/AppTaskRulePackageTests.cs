@@ -216,6 +216,18 @@ public class AppTaskRulePackageTests
         Errors(Package(rule)).Should().Contain(e => e.StartsWith("taskRules[t7-lead-follow]") && e.Contains(AppEffectsCodec.ConcreteRecordMessage));
     }
 
+    /// <summary>複審 r3 必修 2：報表專用的「是其中之一（含下級）」不能經任務規則條件進積木包；身分欄位另外算指定了具體對象。</summary>
+    [Theory]
+    [InlineData("lead.owner", true)]
+    [InlineData("lead.company", false)]
+    public void ConditionInTree_Rejected(string field, bool identity)
+    {
+        var rule = With(Rule, "\"tasks\":", $$""" "when": { "all": [ { "field": "{{field}}", "op": "inTree", "value": ["7"] } ] }, "tasks":""");
+        var errors = Errors(Package(rule));
+        errors.Should().Contain(e => e.StartsWith("taskRules[t7-lead-follow].when: ") && e.Contains(AppEffectsCodec.InTreeMessage));
+        if (identity) errors.Should().Contain(e => e.StartsWith("taskRules[t7-lead-follow].when: ") && e.Contains(AppEffectsCodec.ConcreteRecordMessage));
+    }
+
     [Fact]
     public void Repeat_Invalid_Rejected()
     {

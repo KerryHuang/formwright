@@ -26,6 +26,8 @@ public static partial class AppEffectsCodec
     private static partial Regex OptionValue();
 
     public const string ConcreteRecordMessage = "條件指定了具體記錄或使用者帳號，換一個資料庫會指到別的對象，積木包不收這種條件";
+    /// <summary>「是其中之一（含下級）」只有報表認得，指定的又是這個資料庫的部門：事件、任務規則、簽核等條件匯入一律拒絕，不看欄位型別。</summary>
+    public const string InTreeMessage = "條件用了報表專用的「是其中之一（含下級）」，積木包不收這種條件";
     public const string ConstantRecordMessage = "事件對參照或使用者欄位設定了固定的記錄或帳號，換一個資料庫會指到別的對象，積木包不收";
     public const string CustomMessage = "自訂效果的參數是外掛專屬的，無法轉成代號，積木包不收";
 
@@ -457,6 +459,8 @@ public static partial class AppEffectsCodec
                         }
                         else copy[key] = Walk(value);
                     }
+                    if (obj["op"] is JsonValue opValue && opValue.TryGetValue<string>(out var op) && op == ReportService.Data.ReportRules.InTreeOp)
+                        errors.Add(InTreeMessage);
                     if (fieldName is not null && copy["value"] is { } raw)
                     {
                         var value = JsonSerializer.SerializeToElement(raw);

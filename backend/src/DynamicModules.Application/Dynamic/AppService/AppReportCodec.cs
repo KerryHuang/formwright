@@ -46,11 +46,13 @@ public static partial class AppReportCodec
     internal static bool IsOptionType(FieldType? type) => type is FieldType.Enum or FieldType.MultiEnum;
 
     /// <summary>
-    /// 指定哪一筆記錄或哪個帳號的條件（參照欄位 = / ≠ / 屬於 某個 Id，使用者欄位 = / ≠ / 屬於 某個帳號）：
+    /// 指定哪一筆記錄或哪個帳號的條件（參照欄位 = / ≠ / 屬於 / 屬於（含下級）某個 Id，使用者欄位 = / ≠ / 屬於 某個帳號）：
     /// 換一個資料庫 Id 會指到別的記錄、帳號在另一個資料庫不存在（還會把真實帳號寫進公開的套件），套件不收。
+    /// 報表 codec 另外對「含下級」一律拒絕；事件、任務規則等條件的匯出也經這裡判斷，所以「含下級」要留著（複審 r3 必修 2）。
     /// </summary>
     internal static bool PicksConcreteRecord(string op, JsonElement? value) =>
-        op is "eq" or "ne" or "in" or "notIn" && value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
+        op is "eq" or "ne" or "in" or "notIn" or ReportService.Data.ReportRules.InTreeOp
+        && value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
 
     public const string ConcreteRecordMessage = "報表條件指定了具體記錄，換一個資料庫會指到別的記錄，積木包不收這種條件";
     /// <summary>「是其中之一（含下級）」指定的是這個資料庫的部門：積木包匯入、匯出一律拒絕，不看欄位型別（經實體標題帶出的欄位判斷不到型別）。</summary>
