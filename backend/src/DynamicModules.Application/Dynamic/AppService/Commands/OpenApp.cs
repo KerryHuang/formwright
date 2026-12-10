@@ -49,7 +49,7 @@ public class AppOpener(
     AppResponseBuilder builder, AppFlowInstaller flows, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
     IntegrationReconciler integrations, ISharedMasterRepository shared, IModuleRepository modules, IPermissionRepository permissions,
     MasterSymbols symbols, MasterSeedRecords seedRecords, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
-    AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages)
+    AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages, AppPeriodLockInstaller periodLocks)
 {
     /// <param name="releaseOpenedMasters">
     /// 自動開啟的共用主檔存好檔後放掉追蹤中的實體（<see cref="IUnitOfWork.DiscardIfSaved"/>），之後開本套件時每次存檔要偵測的實體少很多（pf1 §8）。
@@ -197,6 +197,8 @@ public class AppOpener(
         // 範本開啟後屬於客戶，不提供更新，所以不寫升級基準
         if (app.Kind != AppKind.Template) apps.AddBaseline(BaselineOf(app.Id, plan.Source, groupIds, body.ExcludeFields));
         await uow.CommitAsync(ct);
+        // 期間鎖定組（格式 24）：鎖定日空白，群組用上面解析好的 id
+        await periodLocks.InstallAsync(app, package.PeriodLocks, groupIds, ct);
 
         if (await RecordGrantsAsync(package, app, result, contributions, ids2, groupIds, ct) is { } grantFailure) return grantFailure;
         foreach (var moduleId in contributions.Select(c => seeds.Modules[c.Prefix].Id).Distinct())

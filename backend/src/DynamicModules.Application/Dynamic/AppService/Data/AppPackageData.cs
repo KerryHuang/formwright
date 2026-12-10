@@ -25,6 +25,10 @@ public record AppPackageData(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppFeed>? Feeds { get; init; }
 
+    /// <summary>格式 24：期間鎖定組（s3b 設計 §9.1），成員只收本套件的非明細模組；沒有時是 null。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppPeriodLock>? PeriodLocks { get; init; }
+
     public const string FormatName = "formwright-app";
     /// <summary>
     /// 3：workflows、conversions、reports、printTemplates 與 config.fill 可用（2 的檔案這些必須是空的）。
@@ -51,8 +55,9 @@ public record AppPackageData(
     /// 22：s2g5 明細子表（明細的明細，最多兩層，C-05）、餘額的 suggest（C-06 依序建議）、create 效果的 match 與 as（C-08）；21 以下帶了整份拒絕。
     /// 23：tx1a 稅別與幣別核心：參照欄位的 defaultChain（flagged、onCreateOnly）、fill.map[].convert、refGuard 陣列與布林條件、公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的欄位位數；s2ha 再加頂層 feeds（外部資料來源）；22 以下帶了新鍵整份拒絕。
     /// 24：查表 config.lookup 可以只寫 activeField（只做啟用過濾，#277）；23 以下照舊要求查表模組、條件與取值或候選。
+    /// 25：s3b1 頂層 periodLocks（期間鎖定組）；24 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 24;
+    public const int CurrentFormatVersion = 25;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -453,6 +458,22 @@ public record AppSeedRecord(string Module, System.Text.Json.Nodes.JsonObject Val
 /// { value?, lookup?, multiply? }：lookup 依值找本套件模組的記錄（「模組.欄位」或「套件 id/模組.欄位」）、multiply 乘上 lookup 到的記錄的數字欄位。
 /// Base 選填：本位幣所在（flagged 是布林旗標欄位、value 是代碼欄位），來源只提供某一種本位幣的報價時用來比對。
 /// </summary>
+/// <summary>期間鎖定組（格式 24，s3b 設計 §9.1）：群組寫套件群組代號；開啟時鎖定日空白。</summary>
+public record AppPeriodLock(
+    string Code, I18nText Name, List<AppPeriodLockMember> Members, List<string>? LockGroups = null, List<string>? UnlockGroups = null,
+    bool AllowOpenRecords = false)
+{
+    public List<AppPeriodLockMember> Members { get; init; } = Members ?? [];
+    public List<string> LockGroups { get; init; } = LockGroups ?? [];
+    public List<string> UnlockGroups { get; init; } = UnlockGroups ?? [];
+}
+
+/// <summary>成員：本套件的模組代號、該模組的日期或日期時間欄位代號、未完成狀態（狀態欄位的選項代號）。</summary>
+public record AppPeriodLockMember(string Module, string DateField, List<string>? OpenStates = null)
+{
+    public List<string> OpenStates { get; init; } = OpenStates ?? [];
+}
+
 public record AppFeed(string Code, string Provider, string Module, List<string> Key, Dictionary<string, JsonElement> Map, AppFeedBase? Base = null)
 {
     public List<string> Key { get; init; } = Key ?? [];

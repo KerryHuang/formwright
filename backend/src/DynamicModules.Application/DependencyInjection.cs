@@ -150,6 +150,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.PeriodLockService.PeriodLockWriteContext>();
         services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.PeriodLockService.PeriodLockBackstopStage>();
         services.AddScoped<Dynamic.PeriodLockService.PeriodLockAccess>();
+        services.AddScoped<Dynamic.AppService.AppPeriodLockInstaller>();
         services.AddScoped<Dynamic.PeriodLockService.PeriodLockDesignGuard>();
         services.AddScoped<Dynamic.PeriodLockService.PeriodLockCounter>();
         services.AddScoped<Dynamic.PeriodLockService.PeriodLockLookup>();

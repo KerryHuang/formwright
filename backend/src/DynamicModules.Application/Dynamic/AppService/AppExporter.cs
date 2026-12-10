@@ -21,12 +21,36 @@ public sealed partial class AppExporter(
     IConversionRepository conversions, IReportRepository reports, IPrintTemplateRepository printTemplates,
     IEventRepository events, ICheckRepository checks, ILedgerRepository ledgers, ISharedMasterRepository shared,
     AppPackageSource packages, ITaskRuleRepository taskRules, IApprovalFlowRepository approvalFlows, DynamicModules.Application.Common.RequestLocale requestLocale,
-    DynamicModules.Application.Common.Localization.IMessageCatalog messages)
+    DynamicModules.Application.Common.Localization.IMessageCatalog messages, IPeriodLockRepository periodLocks)
 {
     [GeneratedRegex("[^a-zA-Z0-9_]")]
     private static partial Regex NotCode();
 
     /// <summary>依請求語系的訊息：下載對話框顯示的警告和檔案裡的是同一句（#199）。</summary>
+    /// <summary>這個應用程式宣告的期間鎖定組（格式 24）：成員只帶本套件的模組，群組換成套件群組代號；鎖定日與歷程是客戶資料，不帶。</summary>
+    private async Task<List<AppPeriodLock>> ExportPeriodLocksAsync(
+        App app, IReadOnlyDictionary<long, string> codeOfModule, AppReportCodec.Names names, Func<long, string> groupCode, CancellationToken ct)
+    {
+        var snapshot = await periodLocks.LoadAsync(ct);
+        var result = new List<AppPeriodLock>();
+        foreach (var g in snapshot.Groups.Where(g => g.AppId == app.Id).OrderBy(g => g.Code, StringComparer.Ordinal))
+        {
+            var members = new List<AppPeriodLockMember>();
+            foreach (var m in snapshot.Members.Where(m => m.GroupId == g.Id).OrderBy(m => m.Id))
+            {
+                if (!codeOfModule.TryGetValue(m.ModuleId, out var module) || names.Field(m.DateFieldId) is not { } date) continue;
+                var statusFieldId = (await modules.GetByIdAsync(m.ModuleId, includeChildren: true, ct))?.Workflow?.StatusFieldId;
+                var states = statusFieldId is { } sf ? m.OpenStateOptionIds.Select(o => names.Option(sf, o)).OfType<string>().ToList() : [];
+                members.Add(new AppPeriodLockMember(module, date[(module.Length + 1)..], states.Count > 0 ? states : null));
+            }
+            var grants = snapshot.Grants.Where(x => x.GroupId == g.Id).ToList();
+            result.Add(new AppPeriodLock(g.Code, g.NameI18n, members,
+                grants.Where(x => x.CanLock).Select(x => groupCode(x.UserGroupId)).ToList(),
+                grants.Where(x => x.CanUnlock).Select(x => groupCode(x.UserGroupId)).ToList(), g.AllowOpenRecords));
+        }
+        return result;
+    }
+
     private string Text(string key, params object[] args) => messages.Get(requestLocale.Current, key, args);
 
     /// <summary>編解碼器回的略過原因：依請求語系解析、去掉重複後接成一串。</summary>
@@ -261,6 +285,8 @@ public sealed partial class AppExporter(
                 .Select(a => new AppRequirementData(a.Key, a.Value.Order(StringComparer.Ordinal).ToList())).ToList();
         var requires = new AppManifestRequires(Requirements(usedApps), entities, Requirements(usedMasters));
 
+        // 期間鎖定組（格式 24）：只帶這個應用程式宣告的組與本套件模組的成員；鎖定日與歷程是客戶的資料，不匯出
+        var lockList = isMaster ? [] : await ExportPeriodLocksAsync(app, codeOfModule, names, GroupCode, ct);
         var groups = codeOfGroup.OrderBy(g => g.Key)
             .Select(g => new AppGroup(g.Value, groupList.First(x => x.Id == g.Key).NameI18n)).ToList();
         var package = new AppPackageData(
@@ -268,7 +294,8 @@ public sealed partial class AppExporter(
             new AppManifest(app.Key, app.PackageVersion, app.NameI18n, null, app.Icon, null, requires, app.Kind == AppKind.App ? null : AppManifest.KindNameOf(app.Kind)),
             groups, moduleList, fieldAccess, optionScopes, reportList, null, workflows, conversionList, eventList, printList,
             checkList, ledgerList, ExportIntegrations(app, integrationConversions), contributions, taskRuleList, approvalList)
-        { SeedRecords = DeclaredSeeds(declared, moduleList), Feeds = DataFeedService.FeedDeclarations.Parse(app.FeedsJson) is { Count: > 0 } feeds ? feeds : null };
+        { SeedRecords = DeclaredSeeds(declared, moduleList), Feeds = DataFeedService.FeedDeclarations.Parse(app.FeedsJson) is { Count: > 0 } feeds ? feeds : null,
+          PeriodLocks = lockList.Count > 0 ? lockList : null };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
         return new Exported(package, warnings, approvalErrors) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
     }

@@ -102,6 +102,9 @@ public static class AppJson
         if (Format21KeysInOlderFormat(obj, version) is { Count: > 0 } allocations) return Fail(string.Join("；", allocations));
         if (Format22KeysInOlderFormat(obj, version) is { Count: > 0 } subLines) return Fail(string.Join("；", subLines));
         if (Format23KeysInOlderFormat(obj, version) is { Count: > 0 } taxCore) return Fail(string.Join("；", taxCore));
+        // 格式 24（s3b1）：頂層 periodLocks，23 以下出現就拒絕（值是 null 也算）
+        if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
+            return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
         // 排除條件的 soonDays 明確寫 null 時拒絕（複審 G2）：反序列化後 null 和沒寫分不出來，依原始鍵判斷，與 app.schema.json 一致
         if (obj["ledgers"] is JsonArray soonLedgers
             && soonLedgers.OfType<JsonObject>().Where(l => l["balance"] is JsonObject b && b["exclude"] is JsonArray)

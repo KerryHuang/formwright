@@ -55,6 +55,8 @@
     <Compile Include="..\Fixtures\TestI18n.cs" Link="TestSupport\TestI18n.cs" />
     <!-- 外部資料來源的測試積木包（s2ha），兩個測試專案共用 -->
     <Compile Include="..\Fixtures\FeedTestPackages.cs" Link="TestSupport\FeedTestPackages.cs" />
+    <!-- 期間鎖定的測試積木包（s3b1，格式 24），兩個測試專案共用 -->
+    <Compile Include="..\Fixtures\PeriodLockTestPackages.cs" Link="TestSupport\PeriodLockTestPackages.cs" />
     <!-- 只清指定連線字串的 SQLite 連線池（#3） -->
     <Compile Include="..\Fixtures\SqlitePools.cs" Link="TestSupport\SqlitePools.cs" />
     <!-- 權限軸升級帶入的資料（PAX-01b、02、02b、02c、03），兩個測試專案共用 -->

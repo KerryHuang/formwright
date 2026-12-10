@@ -50,7 +50,8 @@ public sealed class AppUpgrader(
     RequestLocale requestLocale, AuditContext audit, IAuditLog auditLog, IMessageCatalog messages,
     IReportRepository reports, ReportDefinitionValidator reportValidator, ICurrentUser user, AppFlowUpgrader flowUpgrader,
     MasterLifecycle lifecycle, MasterGrants masterGrants, IAppPackageRepository packageRows, ISharedMasterRepository shared,
-    Integrations.IntegrationReconciler integrations, IWorkSavepoints savepoints, MasterFieldRestrictions restrictions)
+    Integrations.IntegrationReconciler integrations, IWorkSavepoints savepoints, MasterFieldRestrictions restrictions,
+    AppPeriodLockInstaller periodLocks)
 {
     private static readonly IReadOnlyDictionary<string, long> None = new Dictionary<string, long>();
 
@@ -584,6 +585,8 @@ public sealed class AppUpgrader(
         }
         else WriteAudit(app, from, chosen, skippedCount + masterSkipped, grants, masterApplied);
         await uow.CommitAsync(ct);
+        // 期間鎖定組（格式 24）不逐項比對：補新的鎖定組與成員、授權，鎖定日、歷程與客戶的改動不動（s3b 設計 §4.8）
+        await periodLocks.InstallAsync(app, n.PeriodLocks, groupIds, ct);
         return new Outcome(null, chosen.Count, touched, skippedCount);
     }
 
