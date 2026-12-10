@@ -561,7 +561,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 - 刪除前檢查從 `DeleteRecordHandler` 抽成 `DeleteRecordChecks`，預演（`PreviewDeleteRecordRequest`）與實際刪除跑同一份，保證預演看到的阻擋與實際一致。
 - 簽核預演（`PreviewApprovalActionRequest`）照同意與退回 handler 的前置檢查，只讀取，不取處理權。
 - 政策登記新增型別 `CodeSet`（多選代碼）：選項是子集合、依選項順序、可為空，`Required` 是寫死的地板，少一個就不合法；政策 API 回 `required`，前端政策頁把地板項目顯示成勾選且停用。選項是 MCP 工具的協定名稱，前端照原文顯示、不翻譯。
-- 正式目錄目前沒有地板工具（改權限、套用套件、刪除模組或欄位、維運處置都還沒做成工具）；機制由 `McpToolDescriptor.HighRiskFloor` 驅動，用測試登記驗過「移不出」。
+- 正式目錄目前沒有地板工具（改權限、套用套件、刪除模組或欄位、維運處置都還沒做成工具）；機制由 `McpToolDescriptor.HighRiskFloor` 驅動，用測試登記驗過「移不出」。（2026-12-10 註記：mcp3d 起正式目錄有兩個地板工具 `delete_field`、`delete_module`，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §7.7。）
 
 **工具行為**
 
