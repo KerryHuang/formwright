@@ -47,6 +47,8 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         if (failed is not null) return failed;
         // 維運中心的示範（O3 §13.4）只在 Demo 站：客戶安裝產生 Demo 資料時不寫同意標記
         if (auth.DemoLoginEnabled) await services.GetRequiredService<DemoOpsCenter>().ApplyAsync(ct);
+        // AI 服務連接器的展示列（mcp4b），同樣只在 Demo 站
+        if (auth.DemoLoginEnabled) await services.GetRequiredService<DemoMcpConnectors>().ApplyAsync(ct);
         // 資料日期停在這天；Demo 登入開啟時報表以它為基準日
         await settings.SetAsync(SystemSetting.DemoGeneratedOn, request.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ct);
         await uow.CommitAsync(ct);

@@ -232,6 +232,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.DemoService.DemoPreflight>();
         services.AddScoped<Dynamic.DemoService.DemoStructure>();
         services.AddScoped<Dynamic.DemoService.DemoOpsCenter>();
+        services.AddScoped<Dynamic.DemoService.DemoMcpConnectors>();
         services.AddScoped<Dynamic.DeleteService.DeletePlanner>();
         services.AddScoped<Dynamic.DeleteService.DeleteSourceMask>();
         services.AddScoped<Dynamic.DeleteService.ModuleRemover>();

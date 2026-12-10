@@ -22,6 +22,7 @@ public sealed class DemoSeedOnStartupApiTests
     public async Task SeedOnStartup_True_GeneratesInBackground()
     {
         using var app = new DemoDataApiTests.DemoApp(fileDatabase: true) { SeedOnStartup = true };
+        app.Settings["Demo:LoginEnabled"] = "true"; // Demo 站才有的種子（AI 服務連接器展示列，mcp4b AC-35）要走得到
         app.Gate.When = r => r is GenerateDemoDataRequest;
         var admin = app.AsUser();
 
@@ -31,5 +32,16 @@ public sealed class DemoSeedOnStartupApiTests
 
         app.Gate.Release.SetResult();
         (await DemoDataApiTests.PollUntilDone(admin)).GetProperty("state").GetString().Should().Be("generated");
+
+        // AC-35：sales01 看得到兩個展示用連接器，一個有效、一個「被新的連線取代」
+        var cards = (await JsonOf(await app.AsUser("sales01").GetAsync($"{Base}/me/mcp/tokens"))).EnumerateArray()
+            .Select(t => (Name: t.GetProperty("name").GetString(), Kind: t.GetProperty("kind").GetString(), Host: t.GetProperty("redirectHost").GetString(),
+                Status: t.GetProperty("status").GetString(), Reason: t.TryGetProperty("revokeReason", out var r) ? r.GetString() : null,
+                Scopes: string.Join(',', t.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()))))
+            .ToList();
+        cards.Should().BeEquivalentTo([
+            (Name: "Claude", Kind: "oauth", Host: "claude.ai", Status: "active", Reason: (string?)null, Scopes: "business.read"),
+            (Name: "ChatGPT", Kind: "oauth", Host: "chatgpt.com", Status: "revoked", Reason: (string?)"replaced", Scopes: "business.read"),
+        ]);
     }
 }
