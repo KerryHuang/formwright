@@ -161,6 +161,40 @@ public sealed class LookupActiveOnlyTests : PartnerEventTestKit
     }
 
     [Fact]
+    public async Task ActiveFieldOnly_Import_InactiveRecord_Rejected()
+    {
+        await DisabledSecretAsync();
+        var csv = new ByteArrayContent(Encoding.UTF8.GetBytes($"measure\n{SecretName}\n"));
+
+        var res = await Admin.PostAsync($"{Base}/modules/{L.Log}/import?commit=true",
+            new MultipartFormDataContent { { csv, "file", "import.csv" } });
+
+        var body = await res.Content.ReadAsStringAsync();
+        body.Should().Contain("可選的範圍內");
+        Rows(L.Log).Should().BeEmpty();
+    }
+
+    /// <summary>事件回寫：來源單成立後單位才停用，過帳要建的記錄帶著停用 Id，整筆過帳擋下。</summary>
+    [Fact]
+    public async Task ActiveFieldOnly_EventWriteback_InactiveRecord_Rejected()
+    {
+        await L.ImportBothAsync(Admin, Master(), Doc());
+        var unit = await MeasureAsync(Admin, "U", true);
+        var thing = await CreateAsync(L.Thing, new() { ["name"] = "X", ["baseMeasure"] = unit });
+        var doc = await CreateAsync(L.Doc, new() { ["no"] = "D1" },
+            new() { [L.Line] = [new() { ["thing"] = thing, ["measure"] = unit, ["qty"] = 1 }] });
+        var off = await UpdateAsync(unit, new() { ["active"] = false }, L.Measure);
+        off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync());
+
+        var res = await SetStatusAsync(L.Doc, doc, "posted");
+
+        var body = await res.Content.ReadAsStringAsync();
+        res.IsSuccessStatusCode.Should().BeFalse(body);
+        body.Should().Contain("可選的範圍內");
+        Rows(L.Log).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ActiveFieldOnly_DefaultChain_DoesNotBringAnInactiveRecord()
     {
         var node = L.Node(Doc());
