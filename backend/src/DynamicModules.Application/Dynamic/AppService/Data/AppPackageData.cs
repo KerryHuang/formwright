@@ -58,8 +58,9 @@ public record AppPackageData(
     /// 25：s3b1 頂層 periodLocks（期間鎖定組）；24 以下帶了整份拒絕。
     /// 26：s3b3 報表定義的 subtotals（各層小計）與 topN（前 N 名）；25 以下帶了整份拒絕。
     /// 27：s3b4 報表量值的 window（期間基準）與報表定義的 layout（列結構）；26 以下帶了整份拒絕。
+    /// 28：hr1a 欄位 config.fromUser（帶入使用者的部門，HRM 設計 §7.2）；27 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 27;
+    public const int CurrentFormatVersion = 28;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];

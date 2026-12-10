@@ -174,6 +174,7 @@ public static partial class AppPackageValidator
 
         Format18FieldReferences(p, fields, scope, TargetField, errors);
         Format19FieldReferences(p, fields, scope, TargetField, errors);
+        FromUserReferences(p, errors);
 
         // ---- config.refGuard ----
         foreach (var m in p.Modules)

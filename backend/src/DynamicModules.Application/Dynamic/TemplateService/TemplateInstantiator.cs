@@ -429,6 +429,7 @@ public sealed class TemplateInstantiator(
             || TemplateGraph.ConfigObject(f.Config, "traceTotal") is not null
             || TemplateGraph.ConfigString(f.Config, "toleranceField") is not null
             || TemplateGraph.ConfigString(f.Config, "perUnitOf") is not null
+            || TemplateGraph.ConfigObject(f.Config, "fromUser") is not null
             || TemplateGraph.ConfigArray(f.Config, "derive") is not null
             || TemplateGraph.ConfigObject(f.Config, "linePick") is not null
             || TemplateGraph.ConfigObject(f.Config, "lookup") is not null
@@ -533,6 +534,7 @@ public sealed class TemplateInstantiator(
                 node.Remove("toleranceField"); // 容許比例欄位與帶值鏈引用其他欄位，同樣等全部建好（s2f §8）
                 node.Remove("defaultChain");
                 node.Remove("perUnitOf"); // 每單位價格引用同模組的比例欄位（s2g1 C-03）
+                node.Remove("fromUser"); // 帶入部門引用同模組的使用者欄位（HRM 設計 §7.2）
                 node.Remove("derive"); // 唯讀追溯的 derive 引用追溯列與本模組欄位（s2g1 C-19）
                 // 可手選追溯引用追溯列表頭與追溯列的欄位、選項（s2g2 C-14）；先照沒有 linePick 的明細追溯建成唯讀，第二輪再改回可手選
                 if (node.Remove("linePick")) node["readOnly"] = true;
@@ -563,6 +565,12 @@ public sealed class TemplateInstantiator(
                     node.Remove("perUnitOf");
                     node["perUnitOfFieldId"] = Fields.TryGetValue(TemplateGraph.Qualify(m, unit), out var unitId) ? unitId : 0;
                 }
+                if (node["fromUser"] is JsonObject from)
+                    node["fromUser"] = new JsonObject
+                    {
+                        ["fieldId"] = Str(from["field"]) is { } basis && Fields.TryGetValue(TemplateGraph.Qualify(m, basis), out var basisId) ? basisId : 0,
+                        ["mode"] = Str(from["mode"]),
+                    };
                 if (node["defaultChain"] is JsonArray chain) node["defaultChain"] = DefaultChain(m, chain);
                 if (node["lookup"] is JsonObject lookup) node["lookup"] = Lookup(m, lookup);
                 if (node["scaleFrom"] is JsonObject scale) node["scaleFrom"] = ScaleFrom(m, scale);

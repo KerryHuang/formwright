@@ -181,7 +181,7 @@ public static class McpDefinitionArgs
     private static readonly string[] CodeReferenceKeys =
     [
         "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "perUnitOf", "derive", "linePick",
-        "lookup", "scaleFrom", "parentDefaultField", "rollup",
+        "lookup", "scaleFrom", "parentDefaultField", "rollup", "fromUser",
     ];
 
     /// <summary>

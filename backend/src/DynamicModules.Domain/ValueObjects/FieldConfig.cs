@@ -94,6 +94,21 @@ public record FieldConfig
 
     /// <summary>每單位價格（s2g1 C-03）：本欄位是依同模組某個比例欄位計價的單價；比例改變時單價依比例換算。只能由積木包宣告。</summary>
     public long? PerUnitOfFieldId { get; init; }
+
+    /// <summary>
+    /// 帶入使用者的部門（HRM 設計 §7.2，H-05）：部門參照欄位依同模組某個使用者欄位帶出那個人的核心部門；follow 跟著組織異動、唯讀，
+    /// snapshot 只在新增時帶、之後可改。只能由積木包宣告。
+    /// </summary>
+    public FromUserConfig? FromUser { get; init; }
+}
+
+/// <summary><see cref="FieldConfig.FromUser"/>：FieldId 是同模組的使用者欄位；Mode 是 follow 或 snapshot。</summary>
+public record FromUserConfig(long FieldId, string Mode)
+{
+    public const string Follow = "follow";
+    public const string Snapshot = "snapshot";
+    public static readonly IReadOnlySet<string> Modes = new HashSet<string>(StringComparer.Ordinal) { Follow, Snapshot };
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsFollow => Mode == Follow;
 }
 
 /// <summary>

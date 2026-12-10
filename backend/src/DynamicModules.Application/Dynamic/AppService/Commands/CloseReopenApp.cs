@@ -81,7 +81,7 @@ public record ReopenAppRequest(string Key)
 public class ReopenAppHandler(
     IAppRepository apps, IModuleRepository modules, IProgramRepository programs, AppDependencyChecker dependencies,
     AppResponseBuilder builder, IUnitOfWork uow, ICurrentUser user, IBusinessTime time, IntegrationReconciler integrations,
-    MasterLifecycle lifecycle) : IRequestHandler<ReopenAppRequest, ServiceResult>
+    MasterLifecycle lifecycle, References.FromUserSync fromUser) : IRequestHandler<ReopenAppRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(ReopenAppRequest request, CancellationToken ct)
     {
@@ -114,6 +114,8 @@ public class ReopenAppHandler(
         // 履約欄位整批重算（s2e §4.4「重開的接點」）：調和之後、同一交易；依賴失效整個回 409，積木包維持關閉
         if (await integrations.RecomputeAsync(app.Modules.Select(m => m.ModuleId), ct, Domain.Entities.Dynamic.HistoryCauses.AppReopen) is { } broken)
             return ServiceResult.Conflict(MessageRef.Of(MessageText.TraceTotalDependencyBroken, broken));
+        // 關閉期間的組織異動沒寫進 follow 欄位：重開時整批調和（HRM 設計 §7.2，T-03）
+        if (await fromUser.SyncAsync(null, app.Modules.Select(m => m.ModuleId).ToList(), ct) > 0) await uow.CommitAsync(ct);
         await batch.CompleteAsync(ct);
         return ServiceResult.Success(await builder.BuildAsync(app, true, warnings, ct));
     }

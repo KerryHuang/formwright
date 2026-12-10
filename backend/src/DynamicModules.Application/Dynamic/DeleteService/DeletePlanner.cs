@@ -371,7 +371,8 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         if (f.Config.DefaultChain?.Any(l => l.FieldIds().Any(targetIds.Contains)) == true
             || f.Config.Lookup?.FieldIds().Any(targetIds.Contains) == true
             || f.Config.ScaleFrom?.FieldIds().Any(targetIds.Contains) == true
-            || f.Config.PerUnitOfFieldId is { } u && targetIds.Contains(u))
+            || f.Config.PerUnitOfFieldId is { } u && targetIds.Contains(u)
+            || f.Config.FromUser is { } from && targetIds.Contains(from.FieldId))
             blockers.Add(FieldBlocker(DeleteBlockerKind.DefaultChain, owner, f));
     }
 

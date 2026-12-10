@@ -459,6 +459,14 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 if (Exported.Contains(unitId) && _moduleOf[unitId] == _moduleOf[f.Id]) node["perUnitOf"] = Code(unitId);
                 else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
             }
+            if (f.Config.FromUser is { } fromUser)
+            {
+                // 帶入使用者的部門（HRM 設計 §7.2）：同模組使用者欄位代號
+                node.Remove("fromUser");
+                if (Exported.Contains(fromUser.FieldId) && _moduleOf[fromUser.FieldId] == _moduleOf[f.Id])
+                    node["fromUser"] = new System.Text.Json.Nodes.JsonObject { ["field"] = Code(fromUser.FieldId), ["mode"] = fromUser.Mode };
+                else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
             if (f.Config.DefaultChain is { } chain)
             {
                 // 帶值鏈（s2f §8.1）：ref 換回本模組參照代號或「$parent.表頭參照代號」，field 換回限定名或主檔符號；任一層解析不了整個不匯出

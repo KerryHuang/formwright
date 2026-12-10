@@ -16,5 +16,17 @@
     "en-US": "{0}: {1}",
     "th": "{0} {1} รายการ",
     "vi": "{0}: {1} bản ghi"
+  },
+  "FieldFromUserInvalid": {
+    "zh-TW": "帶入部門只能設在表頭模組的部門參照欄位，依據「{0}」要是同模組啟用中的使用者欄位，模式只能是 follow 或 snapshot",
+    "en-US": "Department auto-fill can only be set on a department reference field of a header module; the basis \"{0}\" must be an active user field in the same module, and the mode must be follow or snapshot",
+    "th": "การดึงแผนกอัตโนมัติตั้งได้เฉพาะฟิลด์อ้างอิงแผนกของโมดูลหลัก โดยฟิลด์ \"{0}\" ต้องเป็นฟิลด์ผู้ใช้ที่ใช้งานอยู่ในโมดูลเดียวกัน และโหมดต้องเป็น follow หรือ snapshot",
+    "vi": "Tự điền phòng ban chỉ đặt được trên trường tham chiếu phòng ban của mô-đun chính; trường \"{0}\" phải là trường người dùng đang dùng trong cùng mô-đun, chế độ chỉ là follow hoặc snapshot"
+  },
+  "FromUserReadOnly": {
+    "zh-TW": "「{0}」依「{1}」目前的部門自動帶入，不能手改",
+    "en-US": "\"{0}\" follows the current department of \"{1}\" and cannot be edited",
+    "th": "\"{0}\" ดึงตามแผนกปัจจุบันของ \"{1}\" โดยอัตโนมัติ จึงแก้ไขเองไม่ได้",
+    "vi": "\"{0}\" tự lấy theo phòng ban hiện tại của \"{1}\" nên không thể sửa tay"
   }
 }

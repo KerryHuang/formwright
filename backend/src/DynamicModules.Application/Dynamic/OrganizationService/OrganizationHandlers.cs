@@ -187,7 +187,7 @@ public class DeleteDepartmentHandler(IOrganizationRepository org, ITaskViewRepos
     }
 }
 
-public class SetUserDepartmentHandler(IOrganizationRepository org, IPermissionRepository permissions, IUnitOfWork uow)
+public class SetUserDepartmentHandler(IOrganizationRepository org, IPermissionRepository permissions, IUnitOfWork uow, FromUserSync fromUser)
     : IRequestHandler<SetUserDepartmentRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SetUserDepartmentRequest request, CancellationToken ct)
@@ -201,6 +201,8 @@ public class SetUserDepartmentHandler(IOrganizationRepository org, IPermissionRe
         }
         await org.SetUserDepartmentAsync(request.UserId, request.DepartmentId, ct);
         await uow.CommitAsync(ct);
+        // 帶入部門的 follow 欄位跟著調動，同一個交易（HRM 設計 §7.2）
+        if (await fromUser.SyncAsync([request.UserId], null, ct) > 0) await uow.CommitAsync(ct);
         return ServiceResult.Success();
     }
 

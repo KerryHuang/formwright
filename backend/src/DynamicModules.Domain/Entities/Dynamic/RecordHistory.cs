@@ -35,4 +35,6 @@ public static class HistoryCauses
     public const string AutoTransition = "autoTransition", AppReopen = "appReopen", Recompute = "recompute", CatchUp = "catchUp";
     /// <summary>變更再確認時事件調和自動調整的目標（s2f 設計 §6.3）。</summary>
     public const string Amend = "amend";
+    /// <summary>組織異動（調動使用者部門、停用部門、應用程式重開調和）更新帶入部門的 follow 欄位（HRM 設計 §7.2）。</summary>
+    public const string OrgSync = "orgSync";
 }

@@ -179,6 +179,8 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.PrintService.PrintTemplateValidator>();
         services.AddScoped<Dynamic.References.ReferenceDeletePlanner>();
         services.AddScoped<Dynamic.References.EntityReferenceGuard>();
+        services.AddScoped<Dynamic.References.FromUserFill>();
+        services.AddScoped<Dynamic.References.FromUserSync>();
         services.AddScoped<Dynamic.RecordService.DetailWriter>();
         services.AddScoped<Dynamic.RecordService.DetailReader>();
         services.AddScoped<Dynamic.RecordService.RecordHistoryWriter>();

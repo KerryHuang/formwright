@@ -69,6 +69,7 @@ public class AddFieldHandler(
         if (await FieldRules.CheckScaleFromAsync(module, request.Type, config, modules, requestLocale.Current, ct) is { } badScale) return badScale;
 
         if (FieldRules.CheckPerUnitOf(module, 0, request.Type, config, requestLocale.Current) is { } badUnit) return badUnit;
+        if (FieldRules.CheckFromUser(module, request.Type, config, requestLocale.Current) is { } badFrom) return badFrom;
 
         config = FieldRules.KeepToleranceSettings(field, config);
         if (FieldRules.KeepAsSystem(field, config, request.Designer).Error is { } systemLocked) return systemLocked;

@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 public class RecordCreator(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     ICurrentUser user, ISystemIdentity system, IBusinessTime time, ReferenceValidator refs, ReferenceFill fill, WorkflowEnforcer workflow, RollupRecalc rollups, RecordHistoryWriter history,
-    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit, WorkCalendarService.FormulaEnvSource envs)
+    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit, WorkCalendarService.FormulaEnvSource envs)
 {
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（明細彙總）；沒給的一般參照彙總取空集合的值（第 6 階段 R13）。</param>
     /// <param name="copiedAsIs">照原分錄鏡像過來的欄位鍵（沖銷）：不重驗上層過濾。</param>
@@ -54,6 +54,11 @@ public class RecordCreator(
         systemKeys.UnionWith(await chainFill.ApplyAsync(module, filled, null, validRefKeys, null, new HashSet<long>(),
             RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct, chainDefaults,
             trusted: new HashSet<string>([.. SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys), .. refFilled])));
+        // 帶入使用者的部門（HRM 設計 §7.2）：和帶值鏈同一個時點
+        var fromUserResult = await fromUser.ApplyAsync(module, filled, null, validRefKeys, ct);
+        if (fromUserResult.Errors.Count > 0) return (filled, fromUserResult.Errors);
+        validRefKeys = fromUserResult.ValidRefKeys;
+        systemKeys.UnionWith(fromUserResult.SystemKeys);
         systemKeys.UnionWith(picked.SystemKeys);
         if (extraSystemKeys is not null) systemKeys.UnionWith(extraSystemKeys);
         systemKeys.UnionWith(await lookupFill.ApplyAsync(module, filled, null, null, null, SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys),

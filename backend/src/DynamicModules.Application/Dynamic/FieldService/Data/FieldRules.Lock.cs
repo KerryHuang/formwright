@@ -20,6 +20,25 @@ public static partial class FieldRules
             ratio?.LabelI18n.Resolve(lc) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
+    public const string FromUserKey = "Config.FromUser";
+
+    /// <summary>
+    /// 帶入使用者的部門（HRM 設計 §7.2）：本欄是表頭模組指向核心部門的參照；依據是同模組啟用中的使用者欄位；模式 follow 或 snapshot。
+    /// 明細模組不支援（hr1a 實作時決定：組織異動的同步與寫入管線只做表頭）。經員工參照的分支屬 hr1b 之後。
+    /// </summary>
+    public static ServiceResult? CheckFromUser(Module module, FieldType type, FieldConfig config, LocaleContext lc)
+    {
+        if (config.FromUser is not { } from) return null;
+        var basis = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == from.FieldId && f.Status == FieldStatus.Active);
+        var ok = type == FieldType.Reference
+            && config.RefTarget is { Kind: ReferenceTarget.EntityKind, Key: Dynamic.References.DepartmentReferenceProvider.Key }
+            && config.Relation is null or ReferenceRelation.Lookup
+            && basis is { Type: FieldType.User } && FromUserConfig.Modes.Contains(from.Mode)
+            && !Domain.Modules.ModuleRelations.IsDetail(module);
+        return ok ? null : Invalid(FromUserKey, MessageRef.Of(MessageText.FieldFromUserInvalid,
+            basis?.LabelI18n.Resolve(lc) ?? from.FieldId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
     /// <summary>請求沒帶就保留原值；設計器帶了不同的值（新增欄位時＝帶了任何值）回 400。回傳要保存的設定，或錯誤。</summary>
     public static (FieldConfig Config, ServiceResult? Error) KeepLockSettings(Field field, FieldConfig requested, bool designer)
     {
@@ -36,6 +55,9 @@ public static partial class FieldRules
         if (config.PerUnitOfFieldId is null && field.Config.PerUnitOfFieldId is { } unit) config = config with { PerUnitOfFieldId = unit };
         if (designer && config.PerUnitOfFieldId != field.Config.PerUnitOfFieldId)
             return (config, InvalidRef(PerUnitOfKey, MessageText.FieldPackageSettingLocked));
+        if (config.FromUser is null && field.Config.FromUser is { } from) config = config with { FromUser = from };
+        if (designer && !Equals(config.FromUser, field.Config.FromUser))
+            return (config, InvalidRef(FromUserKey, MessageText.FieldPackageSettingLocked));
         return (config, null);
     }
 }

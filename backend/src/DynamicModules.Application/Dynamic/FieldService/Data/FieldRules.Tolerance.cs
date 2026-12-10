@@ -124,5 +124,6 @@ public static partial class FieldRules
             .Concat(f.Config.Lookup?.FieldIds() ?? [])
             .Concat(f.Config.ScaleFrom?.FieldIds() ?? [])
             .Concat(f.Config.PerUnitOfFieldId is { } u ? new[] { u } : [])
+            .Concat(f.Config.FromUser is { } fromUser ? new[] { fromUser.FieldId } : [])
         select (id, m);
 }

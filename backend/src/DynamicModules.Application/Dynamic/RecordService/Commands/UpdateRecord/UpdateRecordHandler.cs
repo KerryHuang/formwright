@@ -22,7 +22,7 @@ public class UpdateRecordHandler(
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
-    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
+    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
     LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
@@ -87,6 +87,11 @@ public class UpdateRecordHandler(
         var chainDefaults = new Dictionary<string, JsonElement?>();
         systemKeys.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, null, new HashSet<long>(),
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct, chainDefaults));
+        // 帶入使用者的部門（HRM 設計 §7.2）：follow 欄位手改回 400
+        var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, ct);
+        if (fromUserResult.Errors.Count > 0) return ServiceResult.Invalid(fromUserResult.Errors);
+        validRefKeys = fromUserResult.ValidRefKeys;
+        systemKeys.UnionWith(fromUserResult.SystemKeys);
         systemKeys.UnionWith(picked.SystemKeys);
         if (request.SystemKeys is not null) systemKeys.UnionWith(request.SystemKeys);
         systemKeys.UnionWith(await lookupFill.ApplyAsync(module, input, previous, null, record.Id,

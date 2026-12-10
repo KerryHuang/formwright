@@ -131,11 +131,18 @@
       "then": { "properties": { "reports": { "items": { "properties": { "definition": { "allOf": [
         { "not": { "required": ["layout"] } },
         { "properties": { "measures": { "items": { "not": { "required": ["window"] } } } } } ] } } } } } }
+    },
+    {
+      "$comment": "格式 27 以下不收格式 28 的欄位設定 fromUser（hr1a 帶入使用者的部門），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 27 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore28" } } } } } } } },
+        "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore28" } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -436,6 +443,7 @@
       "properties": { "field": { "type": "string", "description": "參照目標模組的欄位（<積木包 id>/<模組>.<欄位>）" },
                       "in": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }, "eq": { "type": "boolean" } },
       "oneOf": [ { "required": ["in"] }, { "required": ["eq"] } ] },
+    "fieldBefore28": { "properties": { "config": { "not": { "required": ["fromUser"] } } } },
     "fieldBefore24": { "properties": { "config": { "properties": { "lookup": { "required": ["module", "match"] } } } } },
     "fieldBefore23": { "properties": { "config": { "properties": {
       "refGuard": { "type": "object", "not": { "required": ["eq"] } },
@@ -454,7 +462,7 @@
       { "properties": { "defaultChain": { "items": { "not": { "required": ["lookup"] } } } } }
     ] } } },
     "field": {
-      "description": "模組與貢獻的欄位。格式 19 起 config 可帶 lockWhenReferenced（true 或 [\"app/module.field\"]：被引用後本欄位不能改）與 lookup（查表：{ module, match[{ field, eq|const }], date?{ field, onOrBefore }, value?, candidates?, baseline?{ ref?, field, value?, on? }, activeField?, except?, asSystem? }，value 與 candidates 至少一個；格式 24 起欄位的 lookup 也可以只寫 { activeField }：只做啟用過濾，下拉只列、只能新選該欄位為是或沒有值的記錄；defaultChain 的一層也可以改寫 { lookup }；格式 22 起一層可加 asSystem: true 以系統身分讀來源，只用在唯讀欄位）與 scaleFrom（位數來源：{ field } 本筆或 $parent.<表頭欄位> 的整數欄位，或 { via: [本模組參照（格式 22 起也可以是 $parent.<表頭參照>）, <模組>.<參照>?], field: <模組>.<整數欄位> }；公式可加 reject: true 改成超過就擋）與 perUnitOf（每單位價格：同模組以查表取值且設定基準欄位的欄位代號，比例改變時單價依比例換算）。唯讀的 lineTrace 欄位也可只帶 derive（[{ from, to }]）：追溯有值時 to 不能改。格式 20 起模組與貢獻的 lineTrace 欄位可帶 linePick（可手選，不能唯讀；headerGuard{ field, in }、where{ via?, field, in }、pickerFields 追溯列欄位代號）與 derive，同一欄可兼轉換的 lines.sourceLineField（s2g2 C-14）；整合的唯讀 lineTrace 欄位可帶 derivedFrom（{ trace: <模組>.<可手選追溯欄位>, field: <追溯列模組>.<欄位> }：隨那個追溯推得）。config 的形狀由伺服器驗證；格式 15 起 config 可帶 linePick、derive（relation lineTrace 的可手選追溯與推得，s2e §4.3）與 traceTotal（明細模組唯讀小數欄位的履約設定：manual baseline／none、max、min、accepts[{app, integration}]，§4.4），14 以下帶了整份拒絕。格式 18 起 config 可帶 toleranceField（同模組百分比欄位代號，逐列容許比例，s2f §8）與 defaultChain（[{ ref, field }]：ref 是本模組或 $parent.<表頭欄位> 的參照欄位、field 是 <目標模組>.<欄位> 或夥伴符號，依序取第一個有值的），17 以下帶了整份拒絕。excludeFromAi 是格式 10 的「不提供給 AI」旗標（省略＝false；格式 9 以下帶了整份拒絕，伺服器檢查）。",
+      "description": "模組與貢獻的欄位。格式 19 起 config 可帶 lockWhenReferenced（true 或 [\"app/module.field\"]：被引用後本欄位不能改）與 lookup（查表：{ module, match[{ field, eq|const }], date?{ field, onOrBefore }, value?, candidates?, baseline?{ ref?, field, value?, on? }, activeField?, except?, asSystem? }，value 與 candidates 至少一個；格式 24 起欄位的 lookup 也可以只寫 { activeField }：只做啟用過濾，下拉只列、只能新選該欄位為是或沒有值的記錄；defaultChain 的一層也可以改寫 { lookup }；格式 22 起一層可加 asSystem: true 以系統身分讀來源，只用在唯讀欄位）與 scaleFrom（位數來源：{ field } 本筆或 $parent.<表頭欄位> 的整數欄位，或 { via: [本模組參照（格式 22 起也可以是 $parent.<表頭參照>）, <模組>.<參照>?], field: <模組>.<整數欄位> }；公式可加 reject: true 改成超過就擋）與 perUnitOf（每單位價格：同模組以查表取值且設定基準欄位的欄位代號，比例改變時單價依比例換算）。唯讀的 lineTrace 欄位也可只帶 derive（[{ from, to }]）：追溯有值時 to 不能改。格式 20 起模組與貢獻的 lineTrace 欄位可帶 linePick（可手選，不能唯讀；headerGuard{ field, in }、where{ via?, field, in }、pickerFields 追溯列欄位代號）與 derive，同一欄可兼轉換的 lines.sourceLineField（s2g2 C-14）；整合的唯讀 lineTrace 欄位可帶 derivedFrom（{ trace: <模組>.<可手選追溯欄位>, field: <追溯列模組>.<欄位> }：隨那個追溯推得）。config 的形狀由伺服器驗證；格式 15 起 config 可帶 linePick、derive（relation lineTrace 的可手選追溯與推得，s2e §4.3）與 traceTotal（明細模組唯讀小數欄位的履約設定：manual baseline／none、max、min、accepts[{app, integration}]，§4.4），14 以下帶了整份拒絕。格式 18 起 config 可帶 toleranceField（同模組百分比欄位代號，逐列容許比例，s2f §8）與 defaultChain（[{ ref, field }]：ref 是本模組或 $parent.<表頭欄位> 的參照欄位、field 是 <目標模組>.<欄位> 或夥伴符號，依序取第一個有值的），17 以下帶了整份拒絕。excludeFromAi 是格式 10 的「不提供給 AI」旗標（省略＝false；格式 9 以下帶了整份拒絕，伺服器檢查）。格式 28 起參照核心部門（refTarget { kind: entity, key: department }）的表頭欄位可帶 fromUser（{ field: 同模組使用者欄位代號, mode: follow | snapshot }：follow 依那個人現在的部門、唯讀並跟著組織異動更新，snapshot 只在新增時帶入、之後可改；hr1a），27 以下帶了整份拒絕。",
       "type": "object",
       "required": ["code", "type", "label"],
       "additionalProperties": false,
