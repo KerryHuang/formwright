@@ -748,12 +748,18 @@
                 },
                 "required": true,
                 "showInList": true,
-                "refGuard": [
-                  {
-                    "field": "unit.active",
-                    "eq": true
-                  }
-                ]
+                "lookup": {
+                  "module": "item-uom",
+                  "match": [
+                    {
+                      "field": "item-uom.unit",
+                      "const": 0
+                    }
+                  ],
+                  "candidates": "item-uom.unit",
+                  "except": true,
+                  "activeField": "unit.active"
+                }
               }
             },
             {

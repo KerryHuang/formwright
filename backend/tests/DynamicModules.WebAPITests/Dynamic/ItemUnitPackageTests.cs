@@ -62,7 +62,7 @@ public sealed class ItemUnitPackageTests : PartnerEventTestKit
 
     /// <summary>改品項表頭，並可刪除或新增換算列。</summary>
     private async Task<HttpResponseMessage> SaveItemAsync(long id, Dictionary<string, object?> header, long? deleteUom = null,
-        Dictionary<string, object?>? addUom = null)
+        Dictionary<string, object?>? addUom = null, Dictionary<string, object?>? updateUom = null)
     {
         var record = await RecordAsync(id);
         var body = new Dictionary<string, object?>
@@ -81,6 +81,15 @@ public sealed class ItemUnitPackageTests : PartnerEventTestKit
             });
         }
         if (addUom is not null) rows.Add(new { values = await ByKeyAsync(Uom, addUom) });
+        if (updateUom is not null)
+        {
+            var row = record.GetProperty("details").GetProperty(Uom).EnumerateArray().Single();
+            rows.Add(new
+            {
+                id = row.GetProperty("id").GetInt64(), rowVersion = row.GetProperty("rowVersion").GetString(),
+                values = await ByKeyAsync(Uom, updateUom)
+            });
+        }
         if (rows.Count > 0) body["details"] = new Dictionary<string, object> { [Uom] = rows };
         return await Admin.PutAsJsonAsync($"{Base}/records/{id}", body);
     }
@@ -121,26 +130,51 @@ public sealed class ItemUnitPackageTests : PartnerEventTestKit
         (await BodyAsync(res, HttpStatusCode.BadRequest)).Should().Contain("單位代碼「BTL」已經有了");
     }
 
-    /// <summary>#260：換算明細的單位下拉只列啟用單位、停用的不能新選；已存的停用值照舊顯示、品項照常存檔。</summary>
+    private async Task<List<long>> PickableAsync(string module, string label)
+    {
+        var field = await KeyAsync(module, label);
+        var light = await JsonOf(await Admin.GetAsync($"{Base}/modules/{Unit}/records/light?size=100&sourceModule={module}&sourceField={field}"));
+        return light.GetProperty("items").EnumerateArray().Select(i => long.Parse(i.GetProperty("key").GetString()!)).ToList();
+    }
+
+    /// <summary>#260：換算明細的單位對「啟用」是、空白、否的下拉與寫入，和同表單的庫存單位一致（空白視為啟用）。</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(null, true)]
+    [InlineData(false, false)]
+    public async Task UomUnit_ActiveValue_SameAsStockUnit(bool? active, bool selectable)
+    {
+        await SetupAsync();
+        long bottle = await UnitAsync("BTL"), dozen = await UnitAsync("DZ");
+        var item = await ItemOkAsync(bottle);
+        await BodyAsync(await UpdateAsync(dozen, new() { ["啟用"] = active }, Unit), HttpStatusCode.OK);
+
+        (await PickableAsync(Uom, "單位")).Contains(dozen).Should().Be(selectable);
+        (await PickableAsync(ItemModule, "庫存單位")).Contains(dozen).Should().Be(selectable);
+
+        var status = selectable ? HttpStatusCode.Created : HttpStatusCode.BadRequest;
+        await BodyAsync(await NewItemAsync(bottle, null, UomRow(dozen, 12)), status);
+        await BodyAsync(await NewItemAsync(dozen), status);
+        await BodyAsync(await SaveItemAsync(item, [], addUom: UomRow(dozen, 12)), selectable ? HttpStatusCode.OK : HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>#260：已存的停用單位照舊顯示；同列改換算率、原值送回都能存，改選另一個停用單位才擋。</summary>
     [Fact]
-    public async Task UomUnit_Disabled_NotSelectable_StoredValueKept()
+    public async Task UomUnit_Disabled_StoredRowStillEditable()
     {
         await SetupAsync();
         long bottle = await UnitAsync("BTL"), dozen = await UnitAsync("DZ"), box = await UnitAsync("BOX");
         var item = await ItemOkAsync(bottle, null, UomRow(dozen, 12));
         await BodyAsync(await UpdateAsync(dozen, new() { ["啟用"] = false }, Unit), HttpStatusCode.OK);
-
+        await BodyAsync(await UpdateAsync(box, new() { ["啟用"] = false }, Unit), HttpStatusCode.OK);
         var unitKey = await KeyAsync(Uom, "單位");
-        var light = await JsonOf(await Admin.GetAsync($"{Base}/modules/{Unit}/records/light?size=100&sourceModule={Uom}&sourceField={unitKey}"));
-        var listed = light.GetProperty("items").EnumerateArray().Select(i => long.Parse(i.GetProperty("key").GetString()!)).ToList();
-        listed.Should().Contain(box).And.NotContain(dozen);
-
-        var added = await NewItemAsync(bottle, null, UomRow(dozen, 12));
-        (await BodyAsync(added, HttpStatusCode.BadRequest)).Should().Contain(unitKey);
-        var appended = await SaveItemAsync(item, [], addUom: UomRow(dozen, 6));
-        (await BodyAsync(appended, HttpStatusCode.BadRequest)).Should().Contain(unitKey);
 
         await BodyAsync(await SaveItemAsync(item, new() { ["名稱"] = "氣泡水改名" }), HttpStatusCode.OK);
+        await BodyAsync(await SaveItemAsync(item, [], updateUom: new() { ["換算率"] = 6 }), HttpStatusCode.OK);
+        await BodyAsync(await SaveItemAsync(item, [], updateUom: UomRow(dozen, 8)), HttpStatusCode.OK);
+        var change = await SaveItemAsync(item, [], updateUom: new() { ["單位"] = box });
+        (await BodyAsync(change, HttpStatusCode.BadRequest)).Should().Contain(unitKey);
+
         var stored = (await RecordAsync(item)).GetProperty("details").GetProperty(Uom).EnumerateArray().Single();
         stored.GetProperty("values").GetProperty(unitKey).GetInt64().Should().Be(dozen);
         stored.GetProperty("references").GetProperty(unitKey).GetProperty("title").GetString().Should().Contain("打");
