@@ -118,7 +118,7 @@ public sealed class ItemUnitPackageTests : PartnerEventTestKit
             values = await ByKeyAsync(Unit, new() { ["代碼"] = "BTL", ["名稱"] = "另一種瓶", ["小數位"] = 0 })
         });
 
-        (await BodyAsync(res, HttpStatusCode.BadRequest)).Should().Contain("單位代碼已經有了");
+        (await BodyAsync(res, HttpStatusCode.BadRequest)).Should().Contain("單位代碼「BTL」已經有了");
     }
 
     /// <summary>#260：換算明細的單位下拉只列啟用單位、停用的不能新選；已存的停用值照舊顯示、品項照常存檔。</summary>

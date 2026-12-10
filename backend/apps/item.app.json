@@ -837,10 +837,10 @@
         }
       },
       "message": {
-        "zh-TW": "單位代碼已經有了",
-        "en-US": "This unit code already exists",
-        "th": "มีรหัสหน่วยนี้แล้ว",
-        "vi": "Mã đơn vị này đã tồn tại"
+        "zh-TW": "單位代碼「{f:code}」已經有了",
+        "en-US": "Unit code \"{f:code}\" already exists",
+        "th": "มีรหัสหน่วย \"{f:code}\" อยู่แล้ว",
+        "vi": "Mã đơn vị \"{f:code}\" đã tồn tại"
       }
     },
     {
