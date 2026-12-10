@@ -108,6 +108,12 @@ public static class McpDefinitionArgs
                     if (!unknown) CheckConfigTypes(a, $"{at}.config", f.Config);
                 }
             }
+            for (var j = 0; j < m.Rules.Count; j++)
+                if (m.Rules[j] is { Condition.ValueKind: not (JsonValueKind.Undefined or JsonValueKind.Null) } rule)
+                    CheckCondition(a, $"{Modules}[{i}].rules[{j}].condition", rule.Condition);
+            for (var j = 0; j < m.Views.Count; j++)
+                if (m.Views[j] is { Filter: { ValueKind: not JsonValueKind.Null } filter })
+                    CheckCondition(a, $"{Modules}[{i}].views[{j}].filter", filter);
         }
         if (a.HasErrors) return null;
         var package = new TemplatePackage(TemplatePackage.CurrentFormatVersion, PackageKey,
@@ -122,6 +128,48 @@ public static class McpDefinitionArgs
                 a.Fail(path.Length == 0 ? at : $"{at}.{path}");
             }
         return a.HasErrors ? null : package;
+    }
+
+    /// <summary>
+    /// 審查 r3 M2：規則條件與檢視篩選的遞迴形狀驗證，鍵集合照條件語意的權威來源 <c>Domain.Conditions.ConditionParser</c>（範本寫法：欄位用代號字串）。
+    /// 群組只有單一 <c>all</c>／<c>any</c> 且是陣列；條件只收 <c>field</c>、<c>op</c>、<c>value</c>（規則的 <c>fieldRef</c> 只能放在 value 裡）；
+    /// value 物件帶 <c>fieldRef</c> 時只能有這一個鍵、值是代號字串——實例化會把它重建成只有 fieldRef 的物件，其他鍵在這裡不拒收就會被靜默丟掉。
+    /// 其餘語意（欄位存不存在、運算子、值的型別、深度與數量）照舊由範本驗證與存檔時的 <c>ConditionParser</c> 判斷。
+    /// </summary>
+    private static void CheckCondition(McpArgs a, string at, JsonElement node)
+    {
+        if (node.ValueKind != JsonValueKind.Object)
+        {
+            a.Fail(at);
+            return;
+        }
+        var props = node.EnumerateObject().ToList();
+        if (props is [{ Name: "all" or "any" } group])
+        {
+            var groupAt = $"{at}.{group.Name}";
+            if (group.Value.ValueKind != JsonValueKind.Array) a.Fail(groupAt);
+            else
+            {
+                var n = 0;
+                foreach (var child in group.Value.EnumerateArray()) CheckCondition(a, $"{groupAt}[{n++}]", child);
+            }
+            return;
+        }
+        foreach (var p in props)
+            switch (p.Name)
+            {
+                case "field" or "op":
+                    if (p.Value.ValueKind != JsonValueKind.String) a.Fail($"{at}.{p.Name}");
+                    break;
+                case "value":
+                    if (p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("fieldRef", out _))
+                        foreach (var r in p.Value.EnumerateObject())
+                            if (r.Name != "fieldRef" || r.Value.ValueKind != JsonValueKind.String) a.Fail($"{at}.value.{r.Name}");
+                    break;
+                default:
+                    a.Fail($"{at}.{p.Name}");
+                    break;
+            }
     }
 
     /// <summary>
@@ -161,8 +209,8 @@ public static class McpDefinitionArgs
             if (rollup.ValueKind != JsonValueKind.Object) a.Fail($"{at}.rollup");
             else
                 foreach (var p in rollup.EnumerateObject())
-                    if (p.Name == "condition" ? p.Value.ValueKind != JsonValueKind.Object : p.Value.ValueKind != JsonValueKind.String)
-                        a.Fail($"{at}.rollup.{p.Name}");
+                    if (p.Name == "condition") CheckCondition(a, $"{at}.rollup.condition", p.Value);
+                    else if (p.Value.ValueKind != JsonValueKind.String) a.Fail($"{at}.rollup.{p.Name}");
         }
     }
 }

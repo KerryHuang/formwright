@@ -363,6 +363,10 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
     // 審查 r3 M1：被丟的鍵是超出 decimal 範圍的數字，試算不能溢位變成 internal_error
     [InlineData("lookupDateDecimalMax", "modules[1].blocks[0].fields[2].config.lookup.date.timezone")]
     [InlineData("lookupDateHuge", "modules[1].blocks[0].fields[2].config.lookup.date.timezone")]
+    // 審查 r3 M2：規則條件裡 value.fieldRef 物件的其他鍵會被實例化重建時丟掉（含群組裡的條件）
+    [InlineData("ruleFieldRef", "modules[0].rules[0].condition.value.memo")]
+    [InlineData("ruleFieldRefInGroup", "modules[0].rules[0].condition.all[0].value.memo")]
+    [InlineData("rollupCondition", "modules[0].blocks[0].fields[2].config.rollup.condition.note")]
     public async Task IgnoredNestedKeys_InvalidArguments_FullPath(string kind, string path)
     {
         object match = new[] { new { field = "rate.code", eq = "code" } };
@@ -382,6 +386,13 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
             "lookupDateHuge" => Date(1e100),
             "ruleFieldRef" => Rule(leaf),
             "ruleFieldRefInGroup" => Rule(new { all = new[] { leaf } }),
+            "rollupCondition" => Definition(
+                Equipment("ai-equip", new
+                {
+                    code = "repairs", type = "rollup", label = "維修次數",
+                    config = new { rollup = new { sourceField = "care.equipment", function = "count", condition = new { field = "kind", op = "eq", value = "opt_repair", note = "x" } } },
+                }),
+                Care("ai-care")),
             "lookupBaseline" => RateAndLog(new
             {
                 scale = 6, lookup = new { module = "rate", match, value = "rate.factor", baseline = new { field = "rate.factor", value = 1, on = "on", memo = "x" } },
@@ -407,6 +418,24 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
         ModuleExists("ai-equip").Should().BeFalse();
         ModuleExists("ai-log").Should().BeFalse();
         McpChildAudits().Should().BeEmpty();
+    }
+
+    /// <summary>審查 r3 M2 的反面：規則條件照條件語意寫（value 只有 fieldRef、群組裡的條件）照常通過、建成，不被形狀驗證誤擋。</summary>
+    [Fact]
+    public async Task RuleConditionFieldRef_WellFormed_Created()
+    {
+        var definition = Definition(Equipment("ai-equip", rules: new[]
+        {
+            new
+            {
+                kind = "required", targets = new[] { "field:location" }, active = true,
+                condition = new { any = new object[] { new { field = "name", op = "eq", value = new { fieldRef = "location" } }, new { field = "name", op = "isEmpty" } } },
+            },
+        }));
+
+        Ok(await Preview(definition)).GetProperty("valid").GetBoolean().Should().BeTrue();
+        Ok(await Create(definition));
+        ModuleExists("ai-equip").Should().BeTrue();
     }
 
     /// <summary>審查 r2 M2：模組代號重複、模組是 null，範本驗證的錯誤照常回報（invalid 或 invalid_arguments），不是 internal_error。</summary>

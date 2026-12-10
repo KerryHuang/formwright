@@ -15,7 +15,8 @@ namespace DynamicModules.Application.Dynamic.McpService.Design;
 /// </para>
 /// <para>
 /// 涵蓋範圍：轉換與重組（帶值、守衛、查表、位數來源…）丟掉的鍵、照抄後 <c>FieldConfig</c> 反序列化忽略的鍵，都會被找到，因為比的是實際結果。
-/// 不涵蓋：欄位設定以外的部分（規則條件、檢視欄位與排序，由型別的 Disallow 與既有驗證處理）。
+/// 不涵蓋：欄位設定以外的部分。規則條件與檢視篩選由 <c>McpDefinitionArgs</c> 的條件形狀驗證處理（實例化會把 value.fieldRef 重建成只剩 fieldRef，審查 r3 M2）；
+/// 檢視欄位與排序、模組與區塊屬性由型別的 Disallow 與既有驗證處理。
 /// </para>
 /// </summary>
 public static class McpDefinitionProbe
