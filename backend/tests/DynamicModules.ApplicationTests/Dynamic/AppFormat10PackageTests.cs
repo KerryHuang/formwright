@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is26_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is27_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(26, "格式 26：s3b3 報表小計與前 N 名（25 是 s3b1 期間鎖定組，24 是 #277 查表 activeField）");
+        AppPackageData.CurrentFormatVersion.Should().Be(27, "格式 27：s3b4 報表量值期間與列結構（26 是 s3b3 報表小計與前 N 名，25 是 s3b1 期間鎖定組，24 是 #277 查表 activeField）");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

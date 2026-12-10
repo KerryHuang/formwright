@@ -1,0 +1,50 @@
+{
+  "ReportWindowNeedsRange": {
+    "zh-TW": "期初、期末、累計類的量值需要日期區間",
+    "en-US": "Opening, closing and cumulative measures need a date range",
+    "th": "ตัวชี้วัดแบบยอดยกมา ยอดคงเหลือ และยอดสะสมต้องมีช่วงวันที่",
+    "vi": "Giá trị đầu kỳ, cuối kỳ và lũy kế cần có khoảng ngày"
+  },
+  "ReportStatementFormulaMissing": {
+    "zh-TW": "第 {0} 列（{1}）的公式引用了不存在的列",
+    "en-US": "The formula on line {0} ({1}) refers to a line that does not exist",
+    "th": "สูตรของแถวที่ {0} ({1}) อ้างถึงแถวที่ไม่มีอยู่",
+    "vi": "Công thức ở dòng {0} ({1}) tham chiếu đến dòng không tồn tại"
+  },
+  "ReportStatementFormulaHeading": {
+    "zh-TW": "第 {0} 列（{1}）的公式引用了標題列",
+    "en-US": "The formula on line {0} ({1}) refers to a heading line",
+    "th": "สูตรของแถวที่ {0} ({1}) อ้างถึงแถวหัวเรื่อง",
+    "vi": "Công thức ở dòng {0} ({1}) tham chiếu đến dòng tiêu đề"
+  },
+  "ReportStatementFormulaSelf": {
+    "zh-TW": "第 {0} 列（{1}）的公式引用了自己",
+    "en-US": "The formula on line {0} ({1}) refers to itself",
+    "th": "สูตรของแถวที่ {0} ({1}) อ้างถึงตัวเอง",
+    "vi": "Công thức ở dòng {0} ({1}) tham chiếu đến chính nó"
+  },
+  "ReportStatementFormulaCycle": {
+    "zh-TW": "第 {0} 列（{1}）的公式與其他列形成循環引用",
+    "en-US": "The formula on line {0} ({1}) forms a circular reference with other lines",
+    "th": "สูตรของแถวที่ {0} ({1}) อ้างอิงวนกับแถวอื่น",
+    "vi": "Công thức ở dòng {0} ({1}) tạo tham chiếu vòng với các dòng khác"
+  },
+  "ReportStatementFormulaSyntax": {
+    "zh-TW": "第 {0} 列（{1}）的公式有誤：{2}",
+    "en-US": "The formula on line {0} ({1}) is invalid: {2}",
+    "th": "สูตรของแถวที่ {0} ({1}) ไม่ถูกต้อง: {2}",
+    "vi": "Công thức ở dòng {0} ({1}) không hợp lệ: {2}"
+  },
+  "ReportStatementTooManyLines": {
+    "zh-TW": "列結構最多 {0} 列",
+    "en-US": "A statement layout can have at most {0} lines",
+    "th": "รายงานแบบงบมีได้สูงสุด {0} แถว",
+    "vi": "Báo cáo dạng báo cáo tài chính có tối đa {0} dòng"
+  },
+  "report.ExportTotalColumn": {
+    "zh-TW": "合計",
+    "en-US": "Total",
+    "th": "รวม",
+    "vi": "Tổng"
+  }
+}
