@@ -29,8 +29,11 @@ export function availabilityQuery(picked: Record<string, string | null | undefin
   return { first: picked.first || null, where };
 }
 
-/** 單點可用量：available 是各層的最小值；沒有任何記錄時全是 null。 */
-export interface AvailableAmount { available: number | null; onHand: number | null; allocated: number | null; unit?: string | null }
+/** 單點可用量：available 是各層的最小值；沒有任何記錄時數量全是 null。dims 和查詢的維度同順序，沒指定的是 null。 */
+export interface AvailableAmount {
+  available: number | null; onHand: number | null; allocated: number | null; unit?: string | null;
+  dims?: (AvailabilityDim | null)[];
+}
 
 /** 明細模組的可用量提示描述（D-47）：各維度從列（line）或表頭（header）的哪個欄位取值。 */
 export interface AvailabilityHint { allocationModuleKey: string; dims: { side: 'line' | 'header'; fieldKey: string }[] }
