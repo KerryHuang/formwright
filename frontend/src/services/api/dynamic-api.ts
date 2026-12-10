@@ -28,7 +28,7 @@ import type {
 import type { TaskRule, TaskRuleInput } from 'src/domain/dynamic/task-rule-draft';
 import type { ApplyLocalePackResult, DesignScopes, LocaleAdminList, LocalePackReportData, LocaleTemplateOptions } from 'src/domain/dynamic/locale-pack-types';
 import type {
-  McpCreateBody, McpInfo, McpOAuthApproveBody, McpOAuthInspect, McpOAuthRedirect, McpToken, McpTokenCall, McpTokenCreated,
+  McpCreateBody, McpInfo, McpOAuthApproveBody, McpOAuthInspect, McpOAuthRedirect, McpToken, McpTokenCall, McpTokenCreated, McpTokenKind,
 } from 'src/domain/mcp/mcp-types';
 import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
 import type { PeriodLockDefinition, PeriodLockHistoryPage, PeriodLockList, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
@@ -810,8 +810,8 @@ export const dynamicApi = {
   inspectMcpOAuth: (ticket: string) => http.post<McpOAuthInspect>('/me/mcp/oauth/inspect', { ticket }).then(data),
   approveMcpOAuth: (body: McpOAuthApproveBody) => http.post<McpOAuthRedirect>('/me/mcp/oauth/approve', body).then(data),
   denyMcpOAuth: (ticket: string) => http.post<McpOAuthRedirect>('/me/mcp/oauth/deny', { ticket }).then(data),
-  getAdminMcpTokens: (f: { userId?: string; status?: string }) =>
-    http.get<McpToken[]>('/system/mcp/tokens', { params: { userId: f.userId || undefined, status: f.status || undefined } }).then(data),
+  getAdminMcpTokens: (f: { userId?: string; status?: string; kind?: McpTokenKind }) =>
+    http.get<McpToken[]>('/system/mcp/tokens', { params: { userId: f.userId || undefined, status: f.status || undefined, kind: f.kind || undefined } }).then(data),
   adminRevokeMcpToken: (id: number) => http.post(`/system/mcp/tokens/${id}/revoke`).then(data),
   adminRevokeAllMcpTokens: (userId: string) => http.post<{ revoked: number }>(`/system/mcp/users/${encodeURIComponent(userId)}/revoke-all`).then(data),
   getOpsCenter: () => http.get<OpsCenterStatus>('/system/ops/center').then(data),

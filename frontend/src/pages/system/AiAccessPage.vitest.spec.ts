@@ -12,9 +12,10 @@ import { dynamicApi } from 'src/services/api/dynamic-api';
 import AiAccessPage from './AiAccessPage.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({
-  dynamicApi: { getMe: vi.fn(), getUsers: vi.fn(), getAdminMcpTokens: vi.fn(), adminRevokeMcpToken: vi.fn(), adminRevokeAllMcpTokens: vi.fn() },
+  dynamicApi: { getMyMcp: vi.fn(), getMe: vi.fn(), getUsers: vi.fn(), getAdminMcpTokens: vi.fn(), adminRevokeMcpToken: vi.fn(), adminRevokeAllMcpTokens: vi.fn() },
 }));
 const api = vi.mocked(dynamicApi);
+Element.prototype.scrollTo = () => {}; // jsdom 沒有 scrollTo，Quasar 選單開啟時會捲到目前選項
 
 const TOKEN = (id: number, userId: string, over: Partial<McpToken> = {}): McpToken => ({
   id, userId, name: `權杖${id}`, last4: 'abcd', scopes: ['business.read'], createdUtc: '2026-11-21T00:00:00Z', expiresUtc: '2026-12-21T16:00:00Z',
@@ -53,6 +54,7 @@ describe('AiAccessPage', () => {
     vi.clearAllMocks();
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     onlineManager.setOnline(true);
+    api.getMyMcp.mockResolvedValue({ oauth: { available: true } } as never);
     api.getAdminMcpTokens.mockResolvedValue([TOKEN(1, 'amy'), TOKEN(2, 'admin', { status: 'revoked', revokeReason: 'admin' })]);
   });
   afterEach(() => { mounted?.unmount(); document.body.innerHTML = ''; });
@@ -124,6 +126,49 @@ describe('AiAccessPage', () => {
     expect(help.textContent).toContain('不提供給 AI 工具');
     expect(help.querySelector('a[href="/system/policies"]')).not.toBeNull();
     expect(help.querySelector('a[href="/system/audit?channel=mcp"]')).not.toBeNull();
+  });
+
+  it('AC-34 filters by type: all, access tokens, connectors', async () => {
+    await mountPage();
+    (q('ai-admin-filter-kind')!.closest('.q-field')!.querySelector('.q-field__control') as HTMLElement).click();
+    await flushPromises();
+    expect([...document.body.querySelectorAll('.q-menu .q-item')].map((i) => i.textContent?.trim())).toEqual(['全部', '存取權杖', '連接器']);
+    document.body.querySelectorAll<HTMLElement>('.q-menu .q-item')[2]!.click();
+    await flushPromises();
+    expect(api.getAdminMcpTokens).toHaveBeenLastCalledWith({ kind: 'oauth' });
+    await pick('ai-admin-filter-kind', '存取權杖');
+    expect(api.getAdminMcpTokens).toHaveBeenLastCalledWith({ kind: 'personal' });
+    await pick('ai-admin-filter-kind', '全部');
+    expect(api.getAdminMcpTokens).toHaveBeenLastCalledWith({});
+  });
+
+  it('AC-34 the help tab explains connectors and shows that they are available', async () => {
+    api.getMyMcp.mockResolvedValue({ oauth: { available: true } } as never);
+    await mountPage(true, '/system/ai-access?tab=help');
+    const section = q('ai-admin-help-connectors')!;
+    expect(section.textContent).toContain('refresh token 直到授權到期日');
+    expect(section.textContent).toContain('允許的 AI 服務網域');
+    expect(section.textContent).toContain('預設不允許');
+    expect(q('ai-admin-connector-status')!.textContent).toContain('可以使用');
+  });
+
+  it.each([
+    ['noPublicHttpsUrl', '沒有設定 https 公開網址'],
+    ['publicUrlHasPath', '帶有路徑'],
+    ['disabled', '沒有打開'],
+    ['policyInvalid', '政策設定有誤或無法讀取'],
+  ])('AC-34 the help tab shows why connectors are unavailable (%s)', async (reason, text) => {
+    api.getMyMcp.mockResolvedValue({ oauth: { available: false, reason } } as never);
+    await mountPage(true, '/system/ai-access?tab=help');
+    expect(q('ai-admin-connector-status')!.textContent).toContain('不能使用');
+    expect(q('ai-admin-connector-status')!.textContent).toContain(text);
+  });
+
+  it('the help tab shows an error instead of a status when it cannot be read', async () => {
+    api.getMyMcp.mockRejectedValue({ status: 500 });
+    await mountPage(true, '/system/ai-access?tab=help');
+    expect(q('ai-admin-connector-error')).not.toBeNull();
+    expect(q('ai-admin-connector-status')).toBeNull();
   });
 
   it('remembers the tab in the URL', async () => {

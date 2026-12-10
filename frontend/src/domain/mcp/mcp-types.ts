@@ -8,6 +8,10 @@ export type McpRevokeReason = 'owner' | 'admin' | 'userDeactivated' | 'passwordR
 /** personal：個人存取權杖；oauth：AI 服務連接器的授權（name 是對方自報的 client 名稱、last4 是空字串）。 */
 export type McpTokenKind = 'personal' | 'oauth';
 
+/** me/mcp 的 oauth：AI 服務連接器能不能用（mcp4 設計 §10.2）；reason 在能用時省略。 */
+export type McpOAuthReason = 'noPublicHttpsUrl' | 'publicUrlHasPath' | 'disabled' | 'policyInvalid';
+export interface McpOAuthStatus { available: boolean; reason?: McpOAuthReason | null }
+
 export interface McpClientExamples { claudeCode: string; codex: string }
 
 export interface McpInfo {
@@ -23,6 +27,8 @@ export interface McpInfo {
   maxExpiresOn: string;
   serverUrl: string;
   examples: McpClientExamples;
+  /** 舊版後端沒有這個欄位，視為不可用。 */
+  oauth?: McpOAuthStatus;
 }
 
 export interface McpToken {

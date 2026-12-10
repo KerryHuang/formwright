@@ -3,16 +3,16 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  useAdminMcpTokens, useAdminRevokeAllMcpTokens, useAdminRevokeMcpToken,
+  useAdminMcpTokens, useAdminRevokeAllMcpTokens, useAdminRevokeMcpToken, useMyMcp,
 } from 'src/application/dynamic/queries/mcp-queries';
 import { useMe, useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import type { McpToken } from 'src/domain/mcp/mcp-types';
-import { formatTime } from 'src/domain/ops/ops-format';
+import type { McpToken, McpTokenKind } from 'src/domain/mcp/mcp-types';
+import { formatTime, labelOr } from 'src/domain/ops/ops-format';
 import McpConfirmDialog from 'src/presentation/mcp/McpConfirmDialog.vue';
 import { isConnector, scopeText, tokenSourceText, tokenStatusText } from 'src/presentation/mcp/token-text';
 
-// 管理員「AI 連線」頁（MCP 設計 §13.5）：權杖（全部、依使用者與狀態篩選、單筆與整人撤銷，皆二次確認）與說明兩個頁籤。
+// 管理員「AI 連線」頁（MCP 設計 §13.5）：權杖（全部、依使用者、種類與狀態篩選、單筆與整人撤銷，皆二次確認）與說明兩個頁籤。
 // 開關與上限在政策頁；呼叫紀錄不另做頁面，連到稽核頁帶來源管道＝MCP。頁籤用網址 `tab` 記住。
 const { t, te } = useI18n();
 const route = useRoute();
@@ -28,11 +28,23 @@ const tab = computed<Tab>({
   set: (v) => { void router.replace({ query: { ...route.query, tab: v } }); },
 });
 
-const filter = ref<{ userId: string | null; status: string | null }>({ userId: null, status: null });
+const filter = ref<{ userId: string | null; status: string | null; kind: McpTokenKind | 'all' }>({ userId: null, status: null, kind: 'all' });
 const apiFilter = computed(() => ({
   ...(filter.value.userId ? { userId: filter.value.userId } : {}),
   ...(filter.value.status ? { status: filter.value.status } : {}),
+  ...(filter.value.kind !== 'all' ? { kind: filter.value.kind } : {}),
 }));
+const kindOptions = computed(() => (['all', 'personal', 'oauth'] as const).map((k) => ({ value: k, label: t(`aiAccess.kindOption.${k}`) })));
+
+// 說明頁籤的連接器狀態：oauth 是站台層級（不分人），所以用本人的 me/mcp
+const myMcp = useMyMcp();
+const connectorStatus = computed(() => {
+  const info = myMcp.data.value;
+  if (!info) return null;
+  if (info.oauth?.available) return t('aiAccess.help.connectors.available');
+  const reason = labelOr(t, te, `aiAccess.help.connectors.reasons.${info.oauth?.reason}`, t('aiAccess.help.connectors.reasons.other'));
+  return t('aiAccess.help.connectors.unavailable', { reason });
+});
 const tokens = useAdminMcpTokens(apiFilter, isAdmin);
 const userOptions = computed(() => (users.data.value ?? []).map((u) => ({ value: u.userId, label: `${u.displayName || u.userId}（${u.userId}）` })));
 const statusOptions = computed(() => ['active', 'expired', 'revoked'].map((s) => ({ value: s, label: t(`aiAccess.statusOption.${s}`) })));
@@ -90,6 +102,12 @@ function confirmAll() {
                 data-testid="ai-admin-filter-status"
               />
             </div>
+            <div class="col-12 col-sm-6 col-md-4">
+              <q-select
+                v-model="filter.kind" :options="kindOptions" emit-value map-options dense outlined :label="t('aiAccess.filters.kind')"
+                data-testid="ai-admin-filter-kind"
+              />
+            </div>
           </div>
           <div v-if="revokedCount !== null" class="text-positive q-mb-sm" data-testid="ai-admin-revoked">{{ t('aiAccess.revoked', { count: revokedCount }) }}</div>
           <div v-if="failed" class="text-negative q-mb-sm" data-testid="ai-admin-revoke-error">{{ t('aiAccess.revokeFailed') }}</div>
@@ -140,6 +158,16 @@ function confirmAll() {
             <section v-for="s in ['data', 'groups', 'fields']" :key="s" class="q-mb-md">
               <div class="text-subtitle1 text-weight-medium">{{ t(`aiAccess.help.${s}Title`) }}</div>
               <div>{{ t(`aiAccess.help.${s}Body`) }}</div>
+            </section>
+            <section class="q-mb-md" data-testid="ai-admin-help-connectors">
+              <div class="text-subtitle1 text-weight-medium">{{ t('aiAccess.help.connectors.title') }}</div>
+              <div>{{ t('aiAccess.help.connectors.intro') }}</div>
+              <ul class="q-my-xs">
+                <li v-for="s in ['token', 'hosts', 'loopback']" :key="s">{{ t(`aiAccess.help.connectors.${s}`) }}</li>
+              </ul>
+              <div class="text-weight-medium">{{ t('aiAccess.help.connectors.statusTitle') }}</div>
+              <div v-if="myMcp.isError.value" class="text-negative" data-testid="ai-admin-connector-error">{{ t('aiAccess.help.connectors.loadFailed') }}</div>
+              <div v-else-if="connectorStatus" style="overflow-wrap: anywhere" data-testid="ai-admin-connector-status">{{ connectorStatus }}</div>
             </section>
             <section class="q-mb-md">
               <div class="text-subtitle1 text-weight-medium">{{ t('aiAccess.help.policyTitle') }}</div>

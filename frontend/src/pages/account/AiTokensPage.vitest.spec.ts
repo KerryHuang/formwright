@@ -19,6 +19,7 @@ const INFO: McpInfo = {
   enabled: true, canUse: true, reason: null, scopes: ['business.read', 'business.write'], defaultScopes: ['business.read'], defaultExpiresOn: '2026-12-21', maxExpiresOn: '2027-02-19',
   serverUrl: 'https://fw.example/mcp',
   examples: { claudeCode: "claude mcp add --transport http formwright https://fw.example/mcp --header 'Authorization: Bearer ${FORMWRIGHT_TOKEN}'", codex: '[mcp_servers.formwright]\nurl = "https://fw.example/mcp"' },
+  oauth: { available: true },
 };
 const TOKEN = (over: Partial<McpToken> = {}): McpToken => ({
   id: 1, userId: 'admin', name: '筆電', last4: 'abcd', scopes: ['business.read'], createdUtc: '2026-11-21T00:00:00Z', expiresUtc: '2026-12-21T16:00:00Z',
@@ -81,6 +82,83 @@ describe('AiTokensPage', () => {
     expect(connector.querySelector('[data-testid="ai-connector-tag"]')!.textContent).toContain('連接器');
     expect(connector.querySelector('[data-testid="ai-token-source"]')!.textContent).toContain('來自 claude.ai');
     expect(connector.textContent).toContain('被新的連線取代');
+  });
+
+  const ids = (section: string) => [...q(`ai-section-${section}`)!.querySelectorAll('[data-testid^="ai-token-"].q-card')].map((e) => e.getAttribute('data-testid'));
+
+  it('AC-33 splits the page into connectors and access tokens, each listing only its own kind', async () => {
+    api.getMyMcpTokens.mockResolvedValue([TOKEN({ id: 1 }), TOKEN({ id: 2, name: 'Claude', last4: '', kind: 'oauth', redirectHost: 'claude.ai' })]);
+    await mountPage();
+    expect(q('ai-section-connectors')!.textContent).toContain('AI 服務連接器');
+    expect(q('ai-section-personal')!.textContent).toContain('存取權杖');
+    expect(ids('connectors')).toEqual(['ai-token-2']);
+    expect(ids('personal')).toEqual(['ai-token-1']);
+    expect(q('ai-section-personal')!.querySelector('[data-testid="ai-create"]')).not.toBeNull();
+    // 連接器區排在上面
+    expect(q('ai-section-connectors')!.compareDocumentPosition(q('ai-section-personal')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('AC-33 tells how to connect with the server URL and copies it', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await mountPage();
+    expect(q('ai-connect-howto')!.textContent).toContain('在 Claude 或 ChatGPT 新增自訂連接器，伺服器網址填 https://fw.example/mcp');
+    expect(q('ai-connect-blocked')).toBeNull();
+    await click('ai-connect-copy');
+    expect(writeText).toHaveBeenCalledWith('https://fw.example/mcp');
+    expect(q('ai-connect-copy')!.textContent).toContain('已複製');
+  });
+
+  it('says so when the server URL cannot be copied automatically', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) }, configurable: true });
+    await mountPage();
+    await click('ai-connect-copy');
+    expect(q('ai-connect-copy-failed')).not.toBeNull();
+  });
+
+  it.each([
+    ['noPublicHttpsUrl', '沒有 https 公開網址'],
+    ['publicUrlHasPath', '公開網址帶有路徑'],
+    ['disabled', '系統管理員沒有開放 AI 服務連接器'],
+    ['policyInvalid', 'AI 連線設定有誤'],
+    ['brandNew', '目前不能使用 AI 服務連接器'],
+  ])('AC-33 shows why connectors are unavailable (%s) instead of the connect instructions', async (reason, text) => {
+    api.getMyMcp.mockResolvedValue({ ...INFO, oauth: { available: false, reason: reason as never } });
+    await mountPage();
+    expect(q('ai-connect-blocked')!.textContent).toContain(text);
+    expect(q('ai-connect-howto')).toBeNull();
+    expect(q('ai-connect-copy')).toBeNull();
+    // 個人權杖不受影響
+    expect(q('ai-create')!.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('gives no connect instructions to someone who cannot use AI connections, or when the server sends no connector status', async () => {
+    api.getMyMcp.mockResolvedValue({ ...INFO, canUse: false, reason: 'notAllowed' });
+    await mountPage();
+    expect(q('ai-connect-howto')).toBeNull();
+    expect(q('ai-connect-blocked')!.textContent).toContain('原因見本頁上方');
+    mounted!.unmount();
+    document.body.innerHTML = '';
+    const { oauth: _, ...legacy } = INFO;
+    api.getMyMcp.mockResolvedValue(legacy);
+    await mountPage();
+    expect(q('ai-connect-howto')).toBeNull();
+    expect(q('ai-connect-blocked')).not.toBeNull();
+  });
+
+  it('AC-35 shows the two Demo connector cards, one active and one replaced', async () => {
+    api.getMyMcp.mockResolvedValue({ ...INFO, canUse: false, reason: 'accountBlocked', oauth: { available: false, reason: 'disabled' } });
+    api.getMyMcpTokens.mockResolvedValue([
+      TOKEN({ id: 7, userId: 'sales01', name: 'Claude', last4: '', kind: 'oauth', redirectHost: 'claude.ai' }),
+      TOKEN({ id: 6, userId: 'sales01', name: 'ChatGPT', last4: '', kind: 'oauth', redirectHost: 'chatgpt.com', status: 'revoked', revokeReason: 'replaced' }),
+    ]);
+    await mountPage();
+    expect(ids('connectors')).toEqual(['ai-token-7', 'ai-token-6']);
+    expect(q('ai-token-7')!.textContent).toContain('有效');
+    expect(q('ai-token-7')!.textContent).toContain('來自 claude.ai');
+    expect(q('ai-token-6')!.textContent).toContain('已撤銷（被新的連線取代）');
+    expect(q('ai-empty-personal')).not.toBeNull();
+    expect(q('ai-empty-connectors')).toBeNull();
   });
 
   it('lists tokens with status, expiry and today calls', async () => {

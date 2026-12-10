@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
-import type { McpCreateBody } from 'src/domain/mcp/mcp-types';
+import type { McpCreateBody, McpTokenKind } from 'src/domain/mcp/mcp-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
 
@@ -39,7 +39,7 @@ export function useRevokeMyMcpToken() {
   });
 }
 
-export const useAdminMcpTokens = (filter: MaybeRefOrGetter<{ userId?: string; status?: string }>, enabled: MaybeRefOrGetter<boolean> = true) =>
+export const useAdminMcpTokens = (filter: MaybeRefOrGetter<{ userId?: string; status?: string; kind?: McpTokenKind }>, enabled: MaybeRefOrGetter<boolean> = true) =>
   useQuery({
     queryKey: computed(() => ['mcp-admin-tokens', toValue(filter)]),
     queryFn: () => dynamicApi.getAdminMcpTokens(toValue(filter)),
