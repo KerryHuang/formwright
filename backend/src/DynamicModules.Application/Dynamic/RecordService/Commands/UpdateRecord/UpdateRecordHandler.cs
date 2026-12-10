@@ -23,7 +23,7 @@ public class UpdateRecordHandler(
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
     IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
-    LookupHints hints)
+    LookupHints hints, PeriodLockService.PeriodLockGuard periodLock)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -38,6 +38,9 @@ public class UpdateRecordHandler(
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return ledgerLocked;
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
+        // 期間鎖定第一道（s3b 設計 §4.5）：所屬期間已鎖定的記錄（明細看表頭）不能改；改依據欄位回 400、其餘 409
+        if (await periodLock.RejectLockedAsync(module, RecordValueProcessor.Parse(record.ValuesJson), request.Values, ct) is { } periodLocked)
+            return periodLocked;
         amendContext.Reason = request.AmendReason;
         var saved = RecordValueProcessor.Parse(record.ValuesJson);
         // 進入變更狀態的請求只能改狀態（s2f 設計 §4.2 第 4 條），排在事實鎖之前：有事實的單改了內容也回這句，不回事實鎖的 409
@@ -119,6 +122,8 @@ public class UpdateRecordHandler(
         if (errors.Count == 0)
             foreach (var (key, messages) in flow.Errors) errors[key] = messages;
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
+        // 期間鎖定第一道：把日期改進鎖定期間（400，鍵為依據欄位）
+        if (await periodLock.RejectDateAsync(module, values, ct) is { } dateLocked) return dateLocked;
 
         FieldLocks.Restore(module, perms.Frozen, previous, values);   // 生命週期鎖第二道：凍結欄位落地時蓋回舊值
         if (module.Kind != ModuleKind.Extension) record.Title = RecordValueProcessor.TitleOf(module, values, locale.SystemDefault);

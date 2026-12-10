@@ -22,7 +22,8 @@ namespace DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSche
 /// </summary>
 public class ModuleSchemaBuilder(
     IModuleRepository modules, FieldTypeRegistry registry, ReferenceProviderRegistry providers, ILedgerRepository ledgers,
-    IConversionRepository conversions, IEventRepository events, ICheckRepository checks, IDynamicAccessGuard guard, IAppRepository apps)
+    IConversionRepository conversions, IEventRepository events, ICheckRepository checks, IDynamicAccessGuard guard, IAppRepository apps,
+    PeriodLockService.PeriodLockIndex periodLockIndex)
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
@@ -62,6 +63,15 @@ public class ModuleSchemaBuilder(
             .SelectMany(a => DataFeedService.FeedDeclarations.Parse(a.FeedsJson).Select(f => new DataFeedService.DeclaredFeed(a, f)))
             .Any(f => f.TargetModuleId == module.Id);
         if (feedTarget) etagVersion += ".feed";
+        // 期間鎖定（s3b 設計 §11）：已鎖定的組、依據欄位看得到才帶；鎖定日變了 ETag 跟著變
+        var visible = blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToHashSet();
+        var periodLocks = new List<PeriodLockService.PeriodLockSchemaDto>();
+        foreach (var (group, member) in await periodLockIndex.MembershipsAsync(module.Id, ct))
+            if (group.LockedThrough is { } through && PeriodLockService.PeriodLockIndex.FieldOf(module, member.DateFieldId) is { } dateField
+                && visible.Contains(dateField.Id))
+                periodLocks.Add(new PeriodLockService.PeriodLockSchemaDto(group.Code, group.NameI18n, dateField.Key, through));
+        if (periodLocks.Count > 0)
+            etagVersion += ".pl" + string.Join("-", periodLocks.Select(l => $"{l.Code}{l.LockedThrough:yyyyMMdd}"));
 
         var closed = module.Status == ModuleStatus.Closed;
         var ledger = await ledgers.IsLedgerModuleAsync(module.Id, ct);
@@ -72,7 +82,10 @@ public class ModuleSchemaBuilder(
                 !closed && !ledger && p.Can(PermissionAction.Delete), p.Can(PermissionAction.PrintExport), p.Can(PermissionAction.Pricing)), rules, module.Kind, module.HostEntityKey,
             details, workflow, closed, ledger, module.TitleTemplate is not null, module.TasksEnabled,
             module.Workflow?.Transitions.Any(t => t.Approval is { Required: true }) == true)
-        { PermHash = permHash, ETagVersion = etagVersion, Allocation = allocation, FeedTarget = feedTarget };
+        {
+            PermHash = permHash, ETagVersion = etagVersion, Allocation = allocation, FeedTarget = feedTarget,
+            PeriodLocks = periodLocks.Count > 0 ? periodLocks : null,
+        };
     }
 
     /// <summary>狀態欄位對我隱藏時不外露狀態機。</summary>

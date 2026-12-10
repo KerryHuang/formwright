@@ -14,7 +14,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord
 public class CreateRecordHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ReferenceProviderRegistry providers, DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordCreator creator,
-    IDatabaseErrors databaseErrors, LookupHints hints)
+    IDatabaseErrors databaseErrors, LookupHints hints, PeriodLockService.PeriodLockGuard periodLock)
     : IRequestHandler<CreateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CreateRecordRequest request, CancellationToken ct)
@@ -49,6 +49,8 @@ public class CreateRecordHandler(
             request.Mirrors ? request.SystemKeys : null, requiredMissing: request.RequiredMissing, detailSets: plan.Sets);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
+        // 期間鎖定第一道（s3b 設計 §4.5）：日期落在鎖定期間不能新增（400，鍵為依據欄位）
+        if (await periodLock.RejectDateAsync(module, values, ct) is { } dateLocked) return dateLocked;
         var record = await creator.InsertAsync(module, values, hostKey, hostTitle, ct);
         try
         {

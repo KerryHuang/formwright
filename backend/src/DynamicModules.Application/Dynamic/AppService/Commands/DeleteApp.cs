@@ -53,7 +53,8 @@ public class DeleteAppHandler(
     SharedMasters.MasterLifecycle lifecycle, ICurrentUser user, Common.Time.IBusinessTime time, ITaskRuleRepository taskRules,
     OpsService.RulePause.RulePauseCleanup rulePause, DynamicModules.Application.Common.RequestLocale requestLocale,
     Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions, IConversionRepository conversions,
-    IEventRepository events, ICheckRepository checks, IModuleRepository modules, IDataFeedRunRepository feedRuns)
+    IEventRepository events, ICheckRepository checks, IModuleRepository modules, IDataFeedRunRepository feedRuns,
+    IPeriodLockRepository periodLocks)
     : IRequestHandler<DeleteAppRequest, ServiceResult>
 {
     public const string DependentKind = "appDependent";
@@ -95,6 +96,8 @@ public class DeleteAppHandler(
         var released = await restrictions.SnapshotAsync(app.Id, ct);
         // 外部資料來源的執行狀態（tx1a §9.3）：同 id 重新開啟時不沿用舊的上次執行日與連續失敗次數（審查建議）
         await feedRuns.DeleteByAppAsync(app.Key, ct);
+        // 積木包宣告的期間鎖定組（含客戶加的成員、授權與歷程）跟著刪，稽核另存（s3b 設計 §4.2）；外鍵是 Restrict，要在移除應用程式之前
+        foreach (var group in await periodLocks.ListByAppTrackedAsync(app.Id, ct)) await periodLocks.RemoveGroupAsync(group, ct);
         apps.Remove(app);
         await uow.CommitAsync(ct);
         await restrictions.ReleaseAsync(released, ct);

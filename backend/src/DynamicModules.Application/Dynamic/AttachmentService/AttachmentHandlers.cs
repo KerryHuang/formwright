@@ -44,7 +44,7 @@ public sealed record UploadTarget(
 public sealed class AttachmentUploadGate(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, FieldTypeRegistry registry,
     AttachmentSettings settings, IBusinessTime time, IApprovalInstanceRepository instances, ApprovalLockService approvalLock,
-    EventFactLock factLock, LedgerGate ledgerGate)
+    EventFactLock factLock, LedgerGate ledgerGate, PeriodLockService.PeriodLockGuard periodLock)
 {
     public async Task<(ServiceResult? Rejected, UploadTarget? Target)> CheckAsync(long recordId, long fieldId, CancellationToken ct)
     {
@@ -74,6 +74,8 @@ public sealed class AttachmentUploadGate(
         // 變更中可增減附件（s2f §4.3）：只豁免事實那一項，記帳類模組照擋
         if ((!AmendService.AmendGate.IsAmending(module.Workflow, previous) && await factLock.IsFrozenAsync(record.Id, ct)) || await ledgerGate.IsLedgerAsync(module, ct))
             return (ServiceResult.Conflict(MessageRef.Of(MessageText.AttachmentPosted)), null);
+        // 所屬期間已鎖定（s3b 設計 §4.4）：收檔前 409
+        if (await periodLock.RejectLockedAsync(module, previous, null, ct) is { } periodLocked) return (periodLocked, null);
         if (!RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, today)(field))
             return (ServiceResult.Invalid(field.Key, "此欄位目前不可修改"), null);
 

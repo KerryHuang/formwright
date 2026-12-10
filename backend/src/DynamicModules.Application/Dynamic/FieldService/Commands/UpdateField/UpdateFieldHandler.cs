@@ -22,7 +22,7 @@ public class UpdateFieldHandler(
     Dynamic.EventService.EventValidator eventValidator, Dynamic.EventService.EventHiddenGuard hiddenGuard,
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, RequiredTextGuard requiredText, Common.RequestLocale requestLocale,
     Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals, ILedgerRepository ledgers,
-    AllocationService.AllocationFieldGuard allocationFields)
+    AllocationService.AllocationFieldGuard allocationFields, PeriodLockService.PeriodLockDesignGuard periodLocks)
     : IRequestHandler<UpdateFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateFieldRequest request, CancellationToken ct)
@@ -36,6 +36,9 @@ public class UpdateFieldHandler(
         if (aiFlag is not null && await gate.CheckAsync(ct) is var aiCheck && aiCheck != Common.Security.PermissionAdminCheck.Allowed)
             return Common.Security.PermissionAdminGate.Denied(aiCheck);
 
+        if (request.Type != field.Type
+            && await periodLocks.DateFieldInUseAsync([field.Id], MessageText.PeriodLockFieldChangeType, ct) is { } periodLockDate)
+            return FieldRules.Invalid("Type", periodLockDate);
         if (request.Type != field.Type) return FieldRules.Invalid("Type", "欄位型別建立後不能更改");
         if (requiredText.CheckRef(request.Label, field.LabelI18n, MessageRef.Of(MessageText.SubjectName)) is { } labelError) return FieldRules.Invalid("Label", labelError);
         var newBlock = module.Blocks.FirstOrDefault(b => b.Id == request.BlockId);

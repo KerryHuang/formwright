@@ -8,11 +8,12 @@ namespace DynamicModules.Application.Dynamic.Rollups;
 
 /// <summary>
 /// 載入整批重算要固定的記錄（<see cref="FrozenRecords"/>）：本模組的事實與進行中實例、鎖定規則；明細模組再加上表頭的事實、
-/// 進行中、唯讀與鎖定狀態（只讀 rows 裡出現的表頭，不讀整個表頭模組）。rows 由呼叫端傳入，避免多讀一次。
+/// 進行中、唯讀與鎖定狀態（只讀 rows 裡出現的表頭，不讀整個表頭模組）。期間鎖定（s3b 設計 §4.9）：落在鎖定期間的記錄、
+/// 表頭在鎖定期間的明細列也固定。rows 由呼叫端傳入，避免多讀一次。
 /// </summary>
 public sealed class FrozenRecordsLoader(
     IEventFactRepository facts, IApprovalInstanceRepository instances, IRecordRepository records, IModuleRepository modules,
-    ApprovalLockService locks)
+    ApprovalLockService locks, PeriodLockService.PeriodLockIndex periodLocks)
 {
     public async Task<FrozenRecords> LoadAsync(Module module, IReadOnlyCollection<Record> rows, CancellationToken ct)
     {
@@ -51,8 +52,16 @@ public sealed class FrozenRecordsLoader(
                     if (AmendService.AmendGate.IsAmending(wf, hv)) factHeaders.Remove(h.Id);
                 }
             }
+            if (headerIds.Count > 0 && await periodLocks.IsCoveredAsync(header, ct))
+                foreach (var h in await records.ListByIdsAsync(header.Id, headerIds, ct))
+                    if (await periodLocks.RecordHitAsync(header, RecordService.RecordValueProcessor.Parse(h.ValuesJson), ct) is not null)
+                        frozenHeaders.Add(h.Id);
         }
         frozenHeaders.UnionWith(factHeaders);
+        if (!ModuleRelations.IsDetail(module) && (await periodLocks.MembershipsAsync(module.Id, ct)).Count > 0)
+            foreach (var r in rows.Where(r => !r.DeleteFlag))
+                if (await periodLocks.HitAsync(module, RecordService.RecordValueProcessor.Parse(r.ValuesJson), ct) is not null)
+                    withFacts.Add(r.Id);   // 和事實同樣整筆固定
         return new FrozenRecords(module, withFacts, frozenHeaders, pending, await locks.ForModuleAsync(module, null, ct));
     }
 }

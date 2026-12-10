@@ -36,6 +36,9 @@ public record DynamicRecordResponse(
     /// <summary>因為已被引用而不能改的欄位代號（s2g1 C-04，只列讀者看得到的）；沒有時是 null。只有單筆讀取會填。</summary>
     public IReadOnlyList<string>? LockedByReference { get; init; }
 
+    /// <summary>所屬期間已鎖定（s3b 設計 §11）：第一個成立的鎖定組；明細看表頭。沒鎖是 null。只有單筆讀取會填。</summary>
+    public PeriodLockService.PeriodLockRecordDto? PeriodLock { get; init; }
+
     /// <summary>由哪筆記錄的事件建立（s2g1 C-13）；不是事件建立的是 null。只有單筆讀取會填。</summary>
     public RecordOriginResponse? Origin { get; init; }
 

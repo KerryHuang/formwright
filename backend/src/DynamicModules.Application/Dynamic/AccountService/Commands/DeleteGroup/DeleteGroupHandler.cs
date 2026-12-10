@@ -7,7 +7,7 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.AccountService.Commands.DeleteGroup;
 
-public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowRepository approvalFlows, ISystemSettingRepository settings, IModulePolicyRepository modulePolicies, IModuleRepository modules, IUnitOfWork uow, SystemPrivilegeHolders holders, DynamicModules.Application.Common.RequestLocale requestLocale) : IRequestHandler<DeleteGroupRequest, ServiceResult>
+public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowRepository approvalFlows, ISystemSettingRepository settings, IModulePolicyRepository modulePolicies, IModuleRepository modules, IUnitOfWork uow, SystemPrivilegeHolders holders, IPeriodLockRepository periodLocks, DynamicModules.Application.Common.RequestLocale requestLocale) : IRequestHandler<DeleteGroupRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(DeleteGroupRequest request, CancellationToken ct)
     {
@@ -39,6 +39,8 @@ public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowReposi
         if (referenced.Count > 0) return ServiceResult.Conflict(PolicyMessages.GroupUsedByPolicies(referenced.Distinct()));
 
         var holdersBefore = await holders.SnapshotAsync(ct);
+        // 期間鎖定的授權跟著群組刪除：少一個人有權，不會被之後重用同一個 Id 的群組繼承（s3b 設計 §4.7）
+        await periodLocks.RemoveGrantsOfUserGroupAsync(group.Id, ct);
         await accounts.DeleteGroupAsync(group, ct);
         await uow.CommitAsync(ct);
         holders.Report(holdersBefore, await holders.SnapshotAsync(ct));

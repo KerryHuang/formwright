@@ -24,7 +24,8 @@ public sealed record ReversalPlan(
 /// 使用者看不到的欄位一樣照抄（#172，他本來就改不到）：值只在伺服器內部，回應照欄位權限遮罩；決定抵銷的欄位看不到仍整個擋下。
 /// </summary>
 public class LedgerReverser(
-    IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IEventRepository events, IDynamicAccessGuard guard)
+    IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IEventRepository events, IDynamicAccessGuard guard,
+    PeriodLockService.PeriodLockIndex periodLocks, Common.Time.IBusinessTime time)
 {
     public const string HiddenNeeded = "你沒有權限看到沖銷所需的欄位";
     public const string SelfCheckFailed = "沖銷紀錄與原紀錄不一致，已取消";
@@ -81,6 +82,7 @@ public class LedgerReverser(
         values[reversalKey] = JsonDocument.Parse(original.Id.ToString(CultureInfo.InvariantCulture)).RootElement.Clone();
         // 只有照原分錄算出來的值能當系統填入；使用者覆寫的值照他自己的寫入權限走（設計 §6.3），不能進這個集合
         var mirrored = values.Keys.ToHashSet();
+        await TodayForLockedDateAsync(module, values, ct);
 
         foreach (var (key, value) in overrides ?? new Dictionary<string, JsonElement?>())
         {
@@ -97,6 +99,24 @@ public class LedgerReverser(
         if (hiddenDetail) return new ReversalPlan([], [], new() { [RecordValueProcessor.RecordErrorKey] = [HiddenNeeded] }, null);
         if (!SelfCheck(fields, source, values, negate, swapOf)) return new ReversalPlan([], [], [], SelfCheckFailed);
         return new ReversalPlan(values, details, [], null, mirrored);
+    }
+
+    /// <summary>
+    /// 鏡像的依據欄位原值落在鎖定期間時改填今天（營運時區，s3b 設計 §4.6、U-07）；仍是系統填入的鏡像值。
+    /// 使用者覆寫日期在這之後套用，覆寫成鎖定期間的日期由入口檢查擋下。
+    /// </summary>
+    private async Task TodayForLockedDateAsync(Module module, Dictionary<string, JsonElement?> values, CancellationToken ct)
+    {
+        foreach (var (group, member) in await periodLocks.MembershipsAsync(module.Id, ct))
+        {
+            if (PeriodLockService.PeriodLockIndex.FieldOf(module, member.DateFieldId) is not { } field
+                || !Domain.PeriodLocks.PeriodLockRules.IsLocked(Domain.PeriodLocks.PeriodLockRules.DateOf(field, values, periodLocks.BusinessOffset), group.LockedThrough))
+                continue;
+            var today = field.Type == FieldType.Date
+                ? time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : time.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+            values[field.Key] = JsonSerializer.SerializeToElement(today);
+        }
     }
 
     /// <summary>可寫的明細模組（含欄位）與它連到表頭的欄位。</summary>

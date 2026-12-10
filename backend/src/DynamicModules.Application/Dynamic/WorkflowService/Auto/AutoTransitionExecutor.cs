@@ -34,7 +34,8 @@ public sealed record AutoTransitionWrite(long RecordId, long ModuleId, long From
 /// </summary>
 public sealed class AutoTransitionExecutor(
     IModuleRepository modules, IRecordRepository records, ISystemIdentity system, AutoTransitionGrant grant, HistoryCause cause,
-    IApprovalInstanceRepository instances, IDynamicAccessGuard guard, IServiceProvider services)
+    IApprovalInstanceRepository instances, IDynamicAccessGuard guard, IServiceProvider services, IWriteJournal journal,
+    PeriodLockService.PeriodLockWriteContext periodLocks)
 {
     /// <summary>從保存值取值（管線外：整批重算剛寫回，保存值就是重算結果）。</summary>
     public static AutoLineValues Saved => (field, lines, _) => Task.FromResult<Dictionary<long, decimal>?>(
@@ -61,12 +62,15 @@ public sealed class AutoTransitionExecutor(
         var handler = services.GetRequiredService<MediatR.IRequestHandler<UpdateRecordRequest, ServiceResult>>();
         var status = wf.StatusFieldKey;
         ServiceResult result;
+        var before = journal.Checkpoint;
         using (grant.Enter(headerId, state, to))
         using (cause.Enter(info))
         using (system.Enter(null))
             result = await handler.Handle(new UpdateRecordRequest(headerId,
                 new Dictionary<string, JsonElement?> { [status] = JsonSerializer.SerializeToElement($"opt_{to}") },
                 record.RowVersion, null, new HashSet<string> { status }), ct);
+        // 期間鎖定的豁免（s3b 設計 §4.4 放行第 2 點）：只放行這次寫入、這筆記錄的狀態欄位
+        periodLocks.AutoTransition(headerId, status, before, journal.Checkpoint);
         if (!result.IsSuccess)
             throw new AutoTransitionFailedException(result.IsConflict ? result : ServiceResult.Conflict(MessageRef.Literal(
                 result.Message ?? string.Join("；", result.Errors.Values.SelectMany(v => v)))));

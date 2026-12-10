@@ -1,0 +1,35 @@
+using System.Globalization;
+using DynamicModules.Application.Common;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
+namespace DynamicModules.Application.Dynamic.PeriodLockService;
+
+/// <summary>期間鎖定的使用者訊息（s3b 設計 §13）。日期一律 ISO（yyyy-MM-dd），鎖定組與欄位名稱是多語文字，依讀者語系解析。</summary>
+public static class PeriodLockMessages
+{
+    public static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string Through(PeriodLockGroup g) => g.LockedThrough is { } t ? Iso(t) : "";
+
+    public static MessageRef DateLocked(Field field, DateOnly date, PeriodLockGroup g) =>
+        MessageRef.Of(MessageText.PeriodLockDateLocked, field.LabelI18n, Iso(date), g.NameI18n, Through(g));
+
+    public static MessageRef RecordLocked(Field field, DateOnly date, PeriodLockGroup g) =>
+        MessageRef.Of(MessageText.PeriodLockRecordLocked, field.LabelI18n, Iso(date), g.NameI18n, Through(g));
+
+    public static MessageRef HeaderLocked(I18nText headerModule, PeriodLockGroup g) =>
+        MessageRef.Of(MessageText.PeriodLockHeaderLocked, headerModule, g.NameI18n, Through(g));
+
+    public static MessageRef EffectBlocked(PeriodLockGroup g, I18nText module) =>
+        MessageRef.Of(MessageText.PeriodLockEffectBlocked, g.NameI18n, Through(g), module);
+
+    public static MessageRef OpenRecords(int count) => MessageRef.Of(MessageText.PeriodLockOpenRecords, count);
+    public static MessageRef DefineOpenRecords(int count) => MessageRef.Of(MessageText.PeriodLockDefineOpenRecords, count);
+    public static MessageRef NoRight(PeriodLockGroup g, bool unlock) =>
+        MessageRef.Of(unlock ? MessageText.PeriodLockNoUnlockRight : MessageText.PeriodLockNoLockRight, g.NameI18n);
+    public static MessageRef FieldGuard(string key, PeriodLockGroup g) => MessageRef.Of(key, g.NameI18n);
+    public static MessageRef TooMany(int max) => MessageRef.Of(MessageText.PeriodLockTooMany, max);
+    public static MessageRef AppOwned(I18nText appName) => MessageRef.Of(MessageText.PeriodLockAppOwned, appName);
+    public static MessageRef Of(string key) => MessageRef.Of(key);
+}

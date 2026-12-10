@@ -144,6 +144,18 @@ public static class DependencyInjection
         // s2g4 佔用守衛（Order 12）：用掉別人的佔用量時警告或擋
         services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.AllocationService.AllocationGuardStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.CheckService.CheckStage>());
+        // s3b1 期間鎖定：入口檢查、後盾（Order 11，排在同序的跨記錄驗證之後）、自動轉移豁免、請求內對照
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockIndex>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockGuard>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockWriteContext>();
+        services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.PeriodLockService.PeriodLockBackstopStage>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockAccess>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockDesignGuard>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockCounter>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockLookup>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockPreviewer>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockDefinitionValidator>();
+        services.AddScoped<Dynamic.PeriodLockService.PeriodLockDefinitionWriter>();
         services.AddScoped<Dynamic.LedgerService.LedgerGate>();
         services.AddScoped<Dynamic.LedgerService.ImmutableDataGuard>();
         services.AddScoped<Dynamic.ModuleService.TitleRewriteGuard>();

@@ -98,6 +98,12 @@ public static class AuditActions
         new("ledger.save", Design, W),
         new("ledger.policies", Design, W),   // s2g4：餘額與佔用的政策值（排除條件開關、守衛等級）
         new("ledger.delete", Design, W),
+        // s3b1 期間鎖定：定義（含可鎖定、可解鎖的群組名單）只有系統管理員改，改的是誰有權 → 高風險；鎖定是一般寫入，解鎖打開已結期間 → 高風險
+        new("periodLock.create", Design, H),
+        new("periodLock.update", Design, H),
+        new("periodLock.delete", Design, H),
+        new("periodLock.lock", Ops, W),
+        new("periodLock.unlock", Ops, H),
         new("taskRule.create", Design, W),
         new("taskRule.update", Design, W),
         new("taskRule.delete", Design, W),

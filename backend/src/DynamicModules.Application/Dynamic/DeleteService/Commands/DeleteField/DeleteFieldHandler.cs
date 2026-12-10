@@ -12,7 +12,7 @@ public class DeleteFieldHandler(
     DeletePlanner planner, IModuleRepository modules, IDeletionRepository deletion, IUnitOfWork uow,
     ICurrentUser user, IBusinessTime time,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ApprovalService.PendingApprovalGuard pending,
-    Dynamic.ApprovalService.LockedDataGuard lockedData)
+    Dynamic.ApprovalService.LockedDataGuard lockedData, PeriodLockService.PeriodLockDesignGuard periodLocks)
     : IRequestHandler<DeleteFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(DeleteFieldRequest request, CancellationToken ct)
@@ -20,6 +20,8 @@ public class DeleteFieldHandler(
         var plan = await planner.PlanAsync(DeleteTarget.Field, null, request.FieldId, ct);
         if (plan is null) return ServiceResult.NotFound(DeleteMessages.NotFound(DeleteTarget.Field));
         if (!plan.Check.CanDelete) return ServiceResult.ConflictWith(DeleteMessages.Blocked, plan.Check);
+        if (await periodLocks.DateFieldInUseAsync(plan.FieldIds, MessageText.PeriodLockFieldDelete, ct) is { } periodLockDate)
+            return ServiceResult.Invalid("fieldId", periodLockDate);
 
         var module = (await modules.GetByIdAsync(plan.ModuleId, includeChildren: true, ct))!;
         // 清除會從記錄、索引與歷程拿掉這些欄位的值；Closed 的資料唯讀。沒有任何值要清的刪除（空欄位、空區塊）與 Inactive 模組一樣放行

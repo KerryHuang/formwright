@@ -21,7 +21,7 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
     ITaskRuleRepository taskRules, Dynamic.ApprovalService.PendingApprovalGuard pending,
     Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, TraceService.TraceTotalDependencies traceTotals,
     AllocationService.AllocationFieldGuard allocationFields, EventService.EventValidator eventValidator, EventService.EventHiddenGuard hiddenGuard,
-    ICheckRepository checks)
+    ICheckRepository checks, PeriodLockService.PeriodLockDesignGuard periodLocks)
     : IRequestHandler<SetFieldStatusRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SetFieldStatusRequest request, CancellationToken ct)
@@ -34,6 +34,9 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
         if (request.Status == FieldStatus.Inactive && module.TitleFieldIds().Contains(request.FieldId))
             return FieldRules.Invalid("Status", "標題樣板用到的欄位不能停用");
 
+        if (request.Status == FieldStatus.Inactive
+            && await periodLocks.DateFieldInUseAsync([request.FieldId], MessageText.PeriodLockFieldDisable, ct) is { } periodLockDate)
+            return FieldRules.Invalid("Status", periodLockDate);
         if (request.Status == FieldStatus.Inactive && module.Workflow?.StatusFieldId == request.FieldId)
             return FieldRules.Invalid("Status", "這是狀態流程的狀態欄位，請先移除狀態流程");
 

@@ -22,6 +22,10 @@ public record ModuleSchemaResponse(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FeedTarget { get; init; }
 
+    /// <summary>已鎖定的期間（s3b 設計 §11）：表單依此在依據欄位下方即時提示；沒有鎖定時省略。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<PeriodLockService.PeriodLockSchemaDto>? PeriodLocks { get; init; }
+
     /// <summary>ETag 用的版本：表頭 Version 接上每個明細模組的 Version（依 Key 排序），以 . 串接；不序列化。</summary>
     [JsonIgnore]
     public string ETagVersion { get; init; } = Version.ToString();

@@ -15,7 +15,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
     ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp, Dynamic.EventService.Manual.RecordActionPlanner actions,
     IRecordAmendmentRepository amendments, IPermissionRepository permissions,
     References.ReferenceLockStage referenceLocks, Dynamic.EventService.RecordOrigin origin, AllocationService.DueMarks dueMarks,
-    LookupHints hints)
+    LookupHints hints, PeriodLockService.PeriodLockIndex periodLocks)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -60,6 +60,9 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 DueState = (await dueMarks.ForAsync(module, [record], p.HiddenFieldIds, ct)).GetValueOrDefault(record.Id),
                 ApprovalLock = await LockOfAsync(module, record, p, ct),
                 LockedByReference = await LockedByReferenceAsync(module, record, p, ct),
+                PeriodLock = await periodLocks.RecordHitAsync(module, RecordValueProcessor.Parse(record.ValuesJson), ct) is { } locked
+                    ? new PeriodLockService.PeriodLockRecordDto(locked.Hit.Group.Code, locked.Hit.Group.NameI18n, locked.Hit.Group.LockedThrough!.Value, locked.Header is not null)
+                    : null,
                 Hints = await hints.ForAsync(module, RecordValueProcessor.Parse(record.ValuesJson), p, ct),
                 // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
                 CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null,

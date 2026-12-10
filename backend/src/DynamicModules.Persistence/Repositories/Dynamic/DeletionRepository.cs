@@ -147,6 +147,8 @@ public class DeletionRepository(DynamicDbContext db) : IDeletionRepository
         await db.Set<RecordIndex>().Where(i => recordIds.Contains(i.RecordId)).ExecuteDeleteAsync(ct);
         await db.Set<Record>().Where(r => r.ModuleId == module.Id).ExecuteDeleteAsync(ct);
         await db.Set<NumberSequence>().Where(n => n.ModuleId == module.Id).ExecuteDeleteAsync(ct);
+        // 期間鎖定成員資格跟著模組刪除，鎖定組變空仍保留（s3b 設計 §4.8）；外鍵是 Restrict，要在刪欄位與模組之前
+        await db.Set<PeriodLockMember>().Where(m => m.ModuleId == module.Id).ExecuteDeleteAsync(ct);
         await db.Set<ModuleDataScope>().Where(s => s.ModuleId == module.Id).ExecuteDeleteAsync(ct);
         await PurgeFieldsAsync(await db.Set<Field>().AsNoTracking().Where(f => f.ModuleId == module.Id).Select(f => f.Id).ToListAsync(ct), ct);
         await db.Set<GroupProgramPrivilege>().Where(p => p.ProgramCode == module.ProgramCode).ExecuteDeleteAsync(ct);

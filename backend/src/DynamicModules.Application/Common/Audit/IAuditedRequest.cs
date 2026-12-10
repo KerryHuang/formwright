@@ -34,5 +34,7 @@ public static class AuditTargets
         Integration = "integration", HealthCheck = "healthCheck", Incident = "incident", Channel = "channel",
         MailSettings = "mailSettings", Locale = "locale", Backup = "backup",
         // i4e 設計資料翻譯（design.translate）的目標：共用清單檢視、應用程式報表、權限目錄項目
-        View = "view", Report = "report", Program = "program";
+        View = "view", Report = "report", Program = "program",
+        // s3b1 期間鎖定組
+        PeriodLock = "periodLock";
 }

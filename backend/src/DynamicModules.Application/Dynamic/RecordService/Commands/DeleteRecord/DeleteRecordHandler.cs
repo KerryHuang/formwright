@@ -14,7 +14,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord
 
 public class DeleteRecordHandler(
     IModuleRepository modules, IRecordRepository records, ICurrentUser user, IBusinessTime time,
-    RollupRecalc rollups, RecordHistoryWriter history, DeleteRecordChecks checks)
+    RollupRecalc rollups, RecordHistoryWriter history, DeleteRecordChecks checks, PeriodLockService.PeriodLockGuard periodLock)
     : IRequestHandler<DeleteRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(DeleteRecordRequest request, CancellationToken ct)
@@ -22,6 +22,8 @@ public class DeleteRecordHandler(
         var (check, failure) = await checks.RunAsync(request.Id, request.RowVersion, ct);
         if (check is null) return failure!;
         var (record, module, plan) = check;
+        // 期間鎖定第一道（s3b 設計 §4.5）：所屬期間已鎖定不能刪；連帶刪除、清空的其他記錄由後盾判斷
+        if (await periodLock.RejectLockedAsync(module, RecordValueProcessor.Parse(record.ValuesJson), null, ct) is { } periodLocked) return periodLocked;
 
         // 交易由 TransactionBehavior 包住（ITransactionalRequest）：軟刪、清空、索引、彙總重算一起提交或回滾。
         var now = time.Now;

@@ -17,7 +17,8 @@ public class AddFieldHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, FieldTypeRegistry registry, ICurrentUser user, IBusinessTime time,
     ReferenceProviderRegistry providers, RollupRecalc rollups, Rollups.FrozenRecordsLoader loader,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ApprovalService.PendingApprovalGuard pending, Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, Common.Security.FieldLocks locks,
-    Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, Common.RequestLocale requestLocale, PermissionAdminGate gate, ILedgerRepository ledgers)
+    Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, Common.RequestLocale requestLocale, PermissionAdminGate gate, ILedgerRepository ledgers,
+    PeriodLockService.PeriodLockDesignGuard periodLocks)
     : IRequestHandler<AddFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(AddFieldRequest request, CancellationToken ct)
@@ -82,6 +83,7 @@ public class AddFieldHandler(
             {
                 var notDetail = await FieldRules.CheckDetailAsync(module, config, modules, records, ct, subLines: !request.Designer);
                 if (notDetail is not null) return notDetail;
+                if (await periodLocks.BecomesDetailAsync(module, ct) is { } periodLockMember) return FieldRules.Invalid("Config.Relation", periodLockMember);
                 config = config with { Required = true, OnDelete = ReferenceOnDelete.Cascade };
             }
             // 子表（s2g5 C-05）：明細參照的目標可以是明細模組，深度已由 CheckDetailAsync 把關

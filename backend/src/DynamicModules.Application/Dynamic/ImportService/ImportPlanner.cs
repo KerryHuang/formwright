@@ -27,7 +27,7 @@ public sealed record ImportPlan(Module Module, List<ImportColumn> Columns, List<
 public class ImportPlanner(
     IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, IDynamicAccessGuard guard,
     ReferenceProviderRegistry providers, RecordCreator creator, IPolicyReader policies, CachedSystemPolicy systemPolicy, DynamicModules.Application.Common.RequestLocale requestLocale,
-    Common.LocaleRegistry registry, Common.Localization.IMessageCatalog messages)
+    Common.LocaleRegistry registry, Common.Localization.IMessageCatalog messages, PeriodLockService.PeriodLockGuard periodLock)
 {
     public const string FileKey = "file";
     public const string ComputedColumn = "系統計算的欄位";
@@ -110,6 +110,9 @@ public class ImportPlanner(
             var (values, errors) = await creator.ValidateAsync(module, perms, input, null, ct);
             // 解析失敗的欄位沒有送進驗證，以解析錯誤為準
             foreach (var (key, messages) in parseErrors) errors[key] = messages;
+            // 期間鎖定第一道（s3b 設計 §4.6、T-PL10）：日期落在鎖定期間照逐列錯誤回報，鍵為依據欄位
+            if (!errors.ContainsKey(RecordValueProcessor.RecordErrorKey) && await periodLock.DateErrorAsync(module, values, ct) is { } locked)
+                errors.TryAdd(locked.Key, [locked.Message.Resolve(messages, requestLocale.Current)]);
             rows.Add(new ImportRowPlan(row.Line, values, errors));
         }
         return (new ImportPlan(module, columns, rows), null);
