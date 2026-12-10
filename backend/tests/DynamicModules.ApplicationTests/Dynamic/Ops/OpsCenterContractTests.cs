@@ -127,6 +127,20 @@ public class OpsCenterContractTests
             FluentActions.Invoking(() => ContractSchema.Load(bad, "bad")).Should().Throw<InvalidOperationException>(bad);
     }
 
+    /// <summary>#497（O3D-I16）：非整數字面值不比 <c>minimum</c>／<c>maximum</c>，所以 <c>number</c> 型別（含型別陣列）在載入時就拒收。</summary>
+    [Theory]
+    [InlineData("""{"type":"number","minimum":1}""")]
+    [InlineData("""{"type":"object","properties":{"a":{"type":["null","number"]}}}""")]
+    public void ContractSchema_NumberType_FailsAtLoad(string bad) =>
+        FluentActions.Invoking(() => ContractSchema.Load(bad, "bad")).Should().Throw<InvalidOperationException>();
+
+    /// <summary>#497（O3D-I16）：形狀在子集內但正則本身無效（量詞上下限顛倒、字元範圍顛倒），載入時就拒收，不等到驗證時。</summary>
+    [Theory]
+    [InlineData("""{"type":"string","pattern":"^a{2,1}$"}""")]
+    [InlineData("""{"type":"array","items":{"type":"string","pattern":"^[z-a]$"}}""")]
+    public void ContractSchema_InvalidRegex_FailsAtLoad(string bad) =>
+        FluentActions.Invoking(() => ContractSchema.Load(bad, "bad")).Should().Throw<InvalidOperationException>();
+
     /// <summary>o3d r3 建議（O3D-I15）：properties 照 JavaScript 的鍵順序走（陣列索引形式的鍵由小到大排最前），第一個錯誤的路徑和維運中心相同。</summary>
     [Fact]
     public void ContractSchema_PropertiesInJsKeyOrder()

@@ -17,8 +17,8 @@ namespace DynamicModules.Application.Dynamic.OpsService.Center;
 /// </para>
 /// <para>
 /// 只支援能和 JavaScript（<c>u</c> 旗標）對齊的形狀，其他在載入時丟錯（O3D-I15，fail closed）：關鍵字白名單同中心的 <c>assertSupported</c>；
-/// const／enum 只收字串、布林、null；items、properties 的值必須是物件；數字界限是整數字面值且在 ±(2⁵³−1) 內；
-/// pattern 限於 <c>^…$</c> 加 ASCII 字面、字元類與量詞的子集，結尾的 <c>$</c> 換成 <c>\z</c>（.NET 的 <c>$</c> 會匹配結尾換行之前）。
+/// type 不收 <c>number</c>（非整數不比範圍，界限會形同虛設）；const／enum 只收字串、布林、null；items、properties 的值必須是物件；數字界限是整數字面值且在 ±(2⁵³−1) 內；
+/// pattern 限於 <c>^…$</c> 加 ASCII 字面、字元類與量詞的子集，結尾的 <c>$</c> 換成 <c>\z</c>（.NET 的 <c>$</c> 會匹配結尾換行之前），而且載入時就編譯一次，正則無效即丟錯。
 /// </para>
 /// </summary>
 public static partial class ContractSchema
@@ -29,7 +29,7 @@ public static partial class ContractSchema
         "pattern", "minLength", "maxLength", "minimum", "maximum", "minItems", "maxItems",
     };
 
-    private static readonly HashSet<string> Types = new(StringComparer.Ordinal) { "null", "boolean", "object", "array", "number", "integer", "string" };
+    private static readonly HashSet<string> Types = new(StringComparer.Ordinal) { "null", "boolean", "object", "array", "integer", "string" };
 
     /// <summary>JavaScript 能精確表示的最大整數（2⁵³−1）；數字界限超過它，兩端的比較就可能不同。</summary>
     private const string MaxSafeInteger = "9007199254740991";
@@ -44,7 +44,7 @@ public static partial class ContractSchema
         if (schema["type"] is { } type)
         {
             var types = type is JsonArray list ? list.Select(t => t!.GetValue<string>()) : [type.GetValue<string>()];
-            if (!types.Any(t => TypeMatches(t, value))) return path;
+            if (!types.Contains(TypeOf(value))) return path;
         }
         var kind = TypeOf(value);
         if (kind == "string")
@@ -134,6 +134,12 @@ public static partial class ContractSchema
         if (schema.TryGetPropertyValue("pattern", out var pattern)
             && !(pattern?.GetValueKind() == JsonValueKind.String && IsSupportedPattern(pattern.GetValue<string>())))
             throw Bad("pattern 超出子集（只收 ^…$、ASCII 字面、字元類與量詞）");
+        if (pattern is not null)
+        {
+            // 子集只看形狀（^a{2,1}$、^[z-a]$ 也符合），用驗證時的同一個正則先編譯一次
+            try { Pattern(pattern.GetValue<string>()); }
+            catch (ArgumentException e) { throw new InvalidOperationException($"{Bad("pattern 不是有效的正則").Message}：{e.Message}", e); }
+        }
         if (schema.TryGetPropertyValue("properties", out var props))
         {
             if (props is not JsonObject map) throw Bad("properties 必須是物件");
@@ -185,12 +191,6 @@ public static partial class ContractSchema
             _ => "null",
         },
     };
-
-    private static bool TypeMatches(string want, JsonNode? value)
-    {
-        var got = TypeOf(value);
-        return want == got || (want == "number" && got == "integer");
-    }
 
     /// <summary>子集已保證最後一個字元是唯一的結尾錨點 <c>$</c>，換成只匹配字串結尾的 <c>\z</c>。</summary>
     private static Regex Pattern(string pattern) =>
