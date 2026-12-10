@@ -318,16 +318,17 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         await Activate(_admin, key);
         await Deactivate(f.Id);
         var moduleId = Query(_app, db => db.Set<Module>().Single(m => m.Key == key).Id);
-        long reportId = 0, otherViewId = 0, myViewId = 0;
+        long reportId = 0, secondReportId = 0, otherViewId = 0, myViewId = 0;
         AuthDb(db =>
         {
             var def = new ReportDefinition(1, key, null, [new ReportFieldRef("main", f.Id, null)], [], [], [], null, null, [], "table");
             var report = new Report { OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的秘密報表"), DefinitionJson = ReportDefinition.Serialize(def), RowVersion = "x" };
             var other = new ListView { ModuleId = moduleId, OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的私人檢視"), Columns = [f.Id] };
             var mine = new ListView { ModuleId = moduleId, OwnerUserId = "admin", NameI18n = TestI18n.ZhOnly("我的檢視"), Columns = [f.Id] };
-            db.AddRange(report, other, mine);
+            var second = new Report { OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的第二張報表"), DefinitionJson = ReportDefinition.Serialize(def), RowVersion = "x" };
+            db.AddRange(report, second, other, mine);
             db.SaveForTests();
-            (reportId, otherViewId, myViewId) = (report.Id, other.Id, mine.Id);
+            (reportId, secondReportId, otherViewId, myViewId) = (report.Id, second.Id, other.Id, mine.Id);
         });
 
         var res = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key)));
@@ -335,13 +336,15 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
         Confirmations().Should().Be(0);
         FieldExists(f.Id).Should().BeTrue();
-        BlockerNames(res).Should().NotContain(n => n.Contains("乙的秘密報表") || n.Contains("乙的私人檢視"));
+        BlockerNames(res).Should().NotContain(n => n.Contains("乙的秘密報表") || n.Contains("乙的第二張報表") || n.Contains("乙的私人檢視"));
         var blockers = Blockers(res);
         var ids = blockers.Where(b => b.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number).Select(b => b.GetProperty("id").GetInt64()).ToList();
-        ids.Should().Contain(myViewId).And.NotContain(otherViewId).And.NotContain(reportId);
+        ids.Should().Contain(myViewId).And.NotContain(otherViewId).And.NotContain(reportId).And.NotContain(secondReportId);
         var report = blockers.Should().ContainSingle(b => b.GetProperty("kind").GetString() == "report").Subject;
         ShouldBeMasked(report);
-        report.GetProperty("count").GetInt32().Should().Be(1);
+        // 同種類兩個看不到的來源只回一列、筆數 2（遮兩次會被重算成 1）
+        report.GetProperty("count").GetInt32().Should().Be(2);
+        report.GetProperty("hidden").GetBoolean().Should().BeTrue();
         var views = blockers.Where(b => b.GetProperty("kind").GetString() == "view").ToList();
         views.Should().HaveCount(2);
         views.Should().ContainSingle(b => b.GetProperty("name").GetString() == "我的檢視");

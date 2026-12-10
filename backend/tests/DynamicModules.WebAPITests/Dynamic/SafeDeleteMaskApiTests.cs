@@ -114,6 +114,9 @@ public sealed class SafeDeleteMaskApiTests : IDisposable
             Ids(body).Should().Contain(("view", s.MyView), raw);
             blockers.Should().Contain(b => b.GetProperty("name").GetString() == "甲的檢視", raw);
         }
+        // 可見列的 JSON 形狀不變：連 hidden 屬性都沒有（不是 false）
+        blockers.Where(b => !b.GetProperty("name").GetString()!.Contains("你看不到的引用來源"))
+            .Should().NotBeEmpty().And.OnlyContain(b => b.EnumerateObject().All(p => p.Name != "hidden"), raw);
         foreach (var kind in views ? new[] { "report", "view", "dashboard", "personalDashboard" } : ["report", "dashboard", "personalDashboard"])
             ShouldBeMasked(blockers.Single(b => b.GetProperty("kind").GetString() == kind && b.TryGetProperty("hidden", out _)), 1);
     }
