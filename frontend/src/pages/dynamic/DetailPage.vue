@@ -116,8 +116,14 @@ const approvalPending = computed(() => approval.value?.status === 'pending');
 const grant = computed(() => !!recordQuery.data.value?.approvalGrant);
 // 所屬期間已鎖定（s3b §12.1）：只能檢視，編輯（含改狀態、附件）與刪除都不提供，橫幅說明原因；轉換照常
 const periodLock = computed(() => recordQuery.data.value?.periodLock ?? null);
-const canEdit = computed(() => !grant.value && !periodLock.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value)));
-const canDelete = computed(() => !grant.value && !periodLock.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
+// 所屬期間已鎖定時編輯、刪除照樣顯示但停用，說明鎖定原因（s3b §12.2）；其他原因不能做的照舊不顯示
+const editRight = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value)));
+const deleteRight = computed(() => !grant.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
+const canEdit = computed(() => editRight.value && !periodLock.value);
+const canDelete = computed(() => deleteRight.value && !periodLock.value);
+const periodLockHint = computed(() => periodLock.value
+  ? t(periodLock.value.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner', { name: resolveI18n(periodLock.value.name, locale.value), date: periodLock.value.lockedThrough })
+  : undefined);
 
 // No summary = the module has no approval for this record: no badge, no request.
 const canSubmit = computed(() => !grant.value && !!approval.value?.canSubmit && !schema.value?.readOnly);
@@ -267,8 +273,18 @@ const headerActions = computed<HeaderAction[]>(() => {
       })),
     });
   }
-  if (canEdit.value) list.push({ key: 'edit', label: t('dynamic.edit'), color: 'primary', to: `/dynamic/${moduleKey.value}/${recordId.value}/edit`, bottom: true });
-  if (canDelete.value) list.push({ key: 'delete', label: t('dynamic.delete'), color: 'negative', outline: true, negative: true, run: () => { confirming.value = true; } });
+  if (editRight.value) {
+    list.push({
+      key: 'edit', label: t('dynamic.edit'), color: 'primary', to: `/dynamic/${moduleKey.value}/${recordId.value}/edit`, bottom: true,
+      disable: !canEdit.value, hint: periodLockHint.value, testid: 'record-edit',
+    });
+  }
+  if (deleteRight.value) {
+    list.push({
+      key: 'delete', label: t('dynamic.delete'), color: 'negative', outline: true, negative: true, run: () => { confirming.value = true; },
+      disable: !canDelete.value, hint: periodLockHint.value, testid: 'record-delete',
+    });
+  }
   // Phone: one main button on the bottom bar: Edit, else the first submit target.
   const main = list.find((a) => a.key === 'edit') ?? list.find((a) => a.key.startsWith('submit-'));
   if (main) main.bottom = true;

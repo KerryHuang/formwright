@@ -76,6 +76,15 @@ describe('RecordHeaderBar', () => {
     expect(save.attributes('form')).toBe('record-form');
   });
 
+  it('wide: a disabled action shows with its reason as the tooltip and does not run', async () => {
+    const w = await mountBar({ actions: [{ key: 'delete', label: '刪除', outline: true, testid: 'a-delete', run, disable: true, hint: '所屬期間已鎖定' }] });
+    const btn = w.find('[data-testid="a-delete"]');
+    expect(btn.attributes('disabled')).toBeDefined();
+    expect(btn.attributes('title')).toBe('所屬期間已鎖定');
+    await btn.trigger('click');
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('wide: no actions leaves only back, title and badge', async () => {
     const w = await mountBar({ actions: [] });
     expect(w.find('[data-testid="record-actions"]').exists()).toBe(false);

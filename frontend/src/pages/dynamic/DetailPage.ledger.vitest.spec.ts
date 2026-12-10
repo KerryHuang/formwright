@@ -195,13 +195,17 @@ describe('DetailPage linked results', () => {
     const stuck = await mountPage(schema({ workflow }), record({ frozenByEffects: true, values: { f_1: 'x', f_5: 'opt_13' } }));
     expect(stuck.w.text()).not.toContain(zhTW.dynamic.edit);
   });
-  it('s3b §12.1 a record in a locked period: banner, no edit or delete, reverse dialog explains the date', async () => {
+  it('s3b §12.1 a record in a locked period: banner, edit and delete disabled with the reason, reverse dialog explains the date', async () => {
     const lock = { code: 'close', name: { 'zh-TW': '庫存月結' }, lockedThrough: '2026-10-31', header: false };
     const { w } = await mountPage(schema({ ledger: true }), record({ periodLock: lock }), { reversible: true, reversedBy: null, reverses: null });
-    expect(w.find('[data-testid="period-lock-banner"]').text()).toContain('所屬期間已鎖定（庫存月結，鎖定至 2026-10-31），只能檢視');
-    const buttons = w.findAll('button, a').map((b) => b.text());
-    expect(buttons).not.toContain(zhTW.dynamic.edit);
-    expect(buttons).not.toContain(zhTW.dynamic.delete);
+    const reason = '所屬期間已鎖定（庫存月結，鎖定至 2026-10-31），只能檢視';
+    expect(w.find('[data-testid="period-lock-banner"]').text()).toContain(reason);
+    for (const id of ['record-edit', 'record-delete']) {
+      const btn = w.find(`[data-testid="${id}"]`);
+      expect(btn.exists()).toBe(true);
+      expect(btn.attributes('disabled') !== undefined || btn.classes().includes('disabled') || btn.attributes('aria-disabled') === 'true').toBe(true);
+      expect(btn.attributes('title')).toBe(reason);
+    }
     await w.find('[data-testid="reverse-open"]').trigger('click');
     await flushPromises();
     expect($('reverse-period-hint')!.textContent).toContain('日期會改填今天');
@@ -211,5 +215,8 @@ describe('DetailPage linked results', () => {
     const { w } = await mountPage(schema(), record());
     expect(w.find('[data-testid="period-lock-banner"]').exists()).toBe(false);
     expect(w.findAll('button, a').map((b) => b.text())).toContain(zhTW.dynamic.edit);
+    const edit = w.find('[data-testid="record-edit"]');
+    expect(edit.attributes('disabled')).toBeUndefined();
+    expect(edit.attributes('title')).toBeUndefined();
   });
 });

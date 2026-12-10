@@ -30,6 +30,10 @@ export interface HeaderAction {
   testid?: string;
   /** A dropdown of sub-actions (e.g. print templates); on the phone each child is a menu item. */
   children?: HeaderActionChild[];
+  /** Shown but not usable (e.g. the record's period is locked); say why in `hint`. */
+  disable?: boolean;
+  /** Why the action is disabled: the button's tooltip. */
+  hint?: string;
 }
 </script>
 
@@ -62,13 +66,14 @@ const bottomActions = computed(() => (phone.value && !props.menuOnly ? props.act
 const menuSource = computed(() => (props.menuOnly ? props.actions : props.actions.filter((a) => !a.bottom)));
 const menu = computed<RowAction[]>(() => menuSource.value.flatMap((a): RowAction[] => (a.children
   ? a.children.map((c) => ({ label: c.menuLabel ?? c.label, run: c.run, disable: c.disable, testid: c.testid }))
-  : [{ label: a.menuLabel ?? a.label, run: a.run ?? (() => { if (a.to) void router.push(a.to); }), negative: a.negative, testid: a.testid }])));
+  : [{ label: a.menuLabel ?? a.label, run: a.run ?? (() => { if (a.to) void router.push(a.to); }), disable: a.disable, negative: a.negative, testid: a.testid }])));
 const showBottom = computed(() => phone.value && !props.menuOnly && (bottomActions.value.length > 0 || menu.value.length > 0));
 const barTitle = computed(() => props.title || (phone.value ? props.backLabel : undefined));
 
 function btnProps(a: HeaderAction) {
   return {
     color: a.color, outline: a.outline, flat: a.flat, icon: a.icon, label: a.label, loading: a.loading, noCaps: false,
+    disable: a.disable, title: a.hint,
     'data-testid': a.testid,
     ...(a.to ? { to: a.to } : {}),
     ...(a.submitForm ? { type: 'submit', form: a.submitForm } : {}),
