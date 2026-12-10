@@ -17,7 +17,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow;
 public class PreviewRowHandler(
     IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time, IDynamicAccessGuard guard,
     ReferenceValidator refs, ReferenceFill fill, DefaultChainFill chainFill, LookupFill lookupFill, PerUnitPrice perUnit,
-    ScaleFromResolver scales, ReferenceResolver resolver)
+    ScaleFromResolver scales, ReferenceResolver resolver, WorkCalendarService.FormulaEnvSource envs)
     : IRequestHandler<PreviewRowRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(PreviewRowRequest request, CancellationToken ct)
@@ -63,7 +63,7 @@ public class PreviewRowHandler(
 
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;
-        RecordValueProcessor.ApplyFormulas(module, merged, time.Today, perms.Frozen,
+        RecordValueProcessor.ApplyFormulas(module, merged, await envs.ForAsync(module, ct), perms.Frozen,
             scaleOverrides: await scales.FormulaOverridesAsync(module, merged, headerValues, ct));
 
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToList();

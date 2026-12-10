@@ -31,7 +31,7 @@ public partial class EffectApplier(
     LedgerReverser reverser, IEffectHandlerRegistry handlers, EffectWriter writer, IOperationContext operation,
     Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies,
     ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability, RequestLocale locale,
-    MatchDisclosure disclosure)
+    MatchDisclosure disclosure, WorkCalendarService.FormulaEnvSource envs)
 {
     // 給 EffectApplier.Allocation.cs（s2g4 claim／release）用：主建構式參數只在宣告它的這一段可見
     private IRecordRepository Records => records;
@@ -356,7 +356,7 @@ public partial class EffectApplier(
                 var parsed = FormulaParser.Parse(formula.Expr, side ?? run.SourceModule);
                 if (parsed.Node is null) return (values, $"公式不正確：{parsed.Error}");
                 value = FormulaEvaluator.Evaluate(parsed.Node, side ?? run.SourceModule,
-                    (formula.Side == "line" ? lineValues : run.Source) ?? run.Source, time.Today, to.Config.Scale);
+                    (formula.Side == "line" ? lineValues : run.Source) ?? run.Source, await envs.ForExpressionAsync(formula.Expr, ct), to.Config.Scale);
             }
             else
                 value = set.Const is { ValueKind: JsonValueKind.String } c && c.GetString() == "today" && to.Type == FieldType.Date

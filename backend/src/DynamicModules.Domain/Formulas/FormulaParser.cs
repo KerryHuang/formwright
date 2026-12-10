@@ -1,5 +1,7 @@
 using System.Globalization;
+using DynamicModules.Domain.Calendars;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Domain.Formulas;
 
@@ -14,7 +16,7 @@ public static class FormulaParser
 
     private sealed class ParseException(string message) : Exception(message);
 
-    private enum Tk { Number, Field, Ident, Op, LParen, RParen, Comma, End }
+    private enum Tk { Number, Field, Ident, Op, LParen, RParen, Comma, String, End }
 
     private readonly record struct Token(Tk Kind, string Text);
 
@@ -34,6 +36,22 @@ public static class FormulaParser
             return new FormulaParseResult(null, FormulaValueType.Number, new HashSet<long>(), e.Message);
         }
     }
+
+    /// <summary>運算式是否呼叫讀日曆的函數（呼叫端據此決定要不要載入日曆快照）；只看識別字，不解析。</summary>
+    public static bool UsesCalendar(string? expression)
+    {
+        if (string.IsNullOrEmpty(expression)) return false;
+        try
+        {
+            var tokens = Tokenize(expression);
+            return tokens.Where((t, i) => t.Kind == Tk.Ident && i + 1 < tokens.Count && tokens[i + 1].Kind == Tk.LParen)
+                .Any(t => CalendarReaders.Contains(t.Text.ToUpperInvariant()));
+        }
+        catch (ParseException) { return false; }
+    }
+
+    private static readonly HashSet<string> CalendarReaders =
+        ["WORKDAYS", "WORKHOURS", "ISWORKDAY", "DAYKIND", "SHIFTSTART", "SHIFTEND", "SHIFTHOURS"];
 
     private static List<Token> Tokenize(string s)
     {
@@ -82,6 +100,14 @@ public static class FormulaParser
                 }
                 else { tokens.Add(new Token(Tk.Op, c.ToString())); i++; }
             }
+            else if (c == '"')
+            {
+                // 文字常值（班別代號、DAYKIND 的比較值）：不支援跳脫，沒有收尾的引號是語法錯誤
+                var end = s.IndexOf('"', i + 1);
+                if (end < 0) throw new ParseException("語法錯誤");
+                tokens.Add(new Token(Tk.String, s[(i + 1)..end]));
+                i = end + 1;
+            }
             else if (c == '(') { tokens.Add(new Token(Tk.LParen, "(")); i++; }
             else if (c == ')') { tokens.Add(new Token(Tk.RParen, ")")); i++; }
             else if (c == ',') { tokens.Add(new Token(Tk.Comma, ",")); i++; }
@@ -104,7 +130,9 @@ public static class FormulaParser
         {
             var result = ParseComparison();
             if (Cur.Kind != Tk.End) throw Syntax();
-            RequireNotBoolean(result);
+            RequireScalar(result);
+            if (result.Type == FormulaValueType.DateTime)
+                throw new ParseException("日期時間不能當公式結果，請用 MINUTESBETWEEN 或 WORKHOURS 換成數字");
             return (result.Node, result.Type);
         }
 
@@ -134,6 +162,15 @@ public static class FormulaParser
                 var right = ParseAdditive();
                 RequireNotBoolean(left);
                 RequireNotBoolean(right);
+                if (left.Type == FormulaValueType.Text || right.Type == FormulaValueType.Text)
+                {
+                    if (op is not ("=" or "<>")) throw new ParseException("文字只能比較等於或不等於");
+                }
+                else
+                {
+                    RequireScalar(left);
+                    RequireScalar(right);
+                }
                 if (left.Type != right.Type) throw new ParseException("比較的兩邊型別必須相同");
                 left = (new CompareNode(op, left.Node, right.Node), FormulaValueType.Boolean);
             }
@@ -168,10 +205,12 @@ public static class FormulaParser
         private static (FormulaNode, FormulaValueType) Arithmetic(
             char op, (FormulaNode Node, FormulaValueType Type) l, (FormulaNode Node, FormulaValueType Type) r)
         {
-            RequireNotBoolean(l);
-            RequireNotBoolean(r);
+            RequireScalar(l);
+            RequireScalar(r);
             if (l.Type == FormulaValueType.Date || r.Type == FormulaValueType.Date)
                 throw new ParseException("日期不能直接加減，請用 DATEADD");
+            if (l.Type == FormulaValueType.DateTime || r.Type == FormulaValueType.DateTime)
+                throw new ParseException("日期時間不能直接加減，請用 ADDMINUTES");
             return (new BinaryNode(op, l.Node, r.Node), FormulaValueType.Number);
         }
 
@@ -182,8 +221,9 @@ public static class FormulaParser
             _pos++;
             var operand = ParseUnary();
             _depth--;
-            RequireNotBoolean(operand);
+            RequireScalar(operand);
             if (operand.Type == FormulaValueType.Date) throw new ParseException("日期不能直接加減，請用 DATEADD");
+            if (operand.Type == FormulaValueType.DateTime) throw new ParseException("日期時間不能直接加減，請用 ADDMINUTES");
             return (new NegateNode(operand.Node), FormulaValueType.Number);
         }
 
@@ -200,6 +240,9 @@ public static class FormulaParser
                 case Tk.Field:
                     _pos++;
                     return FieldRef(t.Text);
+                case Tk.String:
+                    _pos++;
+                    return (new TextNode(t.Text), FormulaValueType.Text);
                 case Tk.LParen:
                     _pos++;
                     var inner = ParseComparison();
@@ -230,7 +273,8 @@ public static class FormulaParser
 
         private (FormulaNode, FormulaValueType) ParseCall(string name)
         {
-            if (name is not ("ROUND" or "ROUNDUP" or "ROUNDDOWN" or "IF" or "DATEDIFF" or "DATEADD" or "TODAY"))
+            if (name is not ("ROUND" or "ROUNDUP" or "ROUNDDOWN" or "IF" or "DATEDIFF" or "DATEADD" or "TODAY")
+                && !CalendarArity.ContainsKey(name))
                 throw new ParseException($"不支援的函式 {name}");
             Expect(Tk.LParen);
             var args = new List<(FormulaNode Node, FormulaValueType Type)>();
@@ -240,6 +284,12 @@ public static class FormulaParser
                 while (Cur.Kind == Tk.Comma) { _pos++; args.Add(ParseComparison()); }
             }
             Expect(Tk.RParen);
+
+            if (CalendarArity.TryGetValue(name, out var arity))
+            {
+                if (args.Count < arity.Min || args.Count > arity.Max) throw new ParseException($"{name} 的參數數量不正確");
+                return ParseCalendarCall(name, args);
+            }
 
             var expected = name switch { "IF" => 3, "TODAY" => 0, _ => 2 };
             if (args.Count != expected) throw new ParseException($"{name} 的參數數量不正確");
@@ -270,11 +320,78 @@ public static class FormulaParser
                 default: // IF
                     if (args[0].Type != FormulaValueType.Boolean)
                         throw new ParseException("IF 的第一個參數必須是比較或布林欄位");
-                    RequireNotBoolean(args[1]);
-                    RequireNotBoolean(args[2]);
+                    RequireScalar(args[1]);
+                    RequireScalar(args[2]);
                     if (args[1].Type != args[2].Type) throw new ParseException("IF 兩個結果的型別必須相同");
                     return (new IfNode(args[0].Node, args[1].Node, args[2].Node), args[1].Type);
             }
+        }
+
+        /// <summary>日曆與日期函數的參數個數（HRM 設計 §6.3）；班別參數一律在最後、可省略。</summary>
+        private static readonly Dictionary<string, (int Min, int Max)> CalendarArity = new()
+        {
+            ["WORKDAYS"] = (2, 3), ["WORKHOURS"] = (2, 3), ["ISWORKDAY"] = (1, 2), ["DAYKIND"] = (1, 2),
+            ["SHIFTSTART"] = (1, 2), ["SHIFTEND"] = (1, 2), ["SHIFTHOURS"] = (0, 1),
+            ["MINUTESBETWEEN"] = (2, 2), ["MONTHSBETWEEN"] = (2, 2), ["ADDMONTHS"] = (2, 2), ["ADDMINUTES"] = (2, 2),
+            ["YEAR"] = (1, 1), ["MONTH"] = (1, 1), ["CEILING"] = (2, 2),
+        };
+
+        private static (FormulaNode, FormulaValueType) ParseCalendarCall(string name, List<(FormulaNode Node, FormulaValueType Type)> args)
+        {
+            // 有班別參數的函數：參數數量到上限時最後一個是班別
+            var scheduled = name is "WORKDAYS" or "WORKHOURS" or "ISWORKDAY" or "DAYKIND" or "SHIFTSTART" or "SHIFTEND" or "SHIFTHOURS";
+            if (scheduled && args.Count == CalendarArity[name].Max) RequireSchedule(args[^1], name);
+            var plain = scheduled && args.Count == CalendarArity[name].Max ? args.Count - 1 : args.Count;
+            for (var i = 0; i < plain; i++)
+            {
+                var kind = (name, i) switch
+                {
+                    ("WORKHOURS" or "MINUTESBETWEEN", _) or ("ADDMINUTES", 0) => FormulaValueType.DateTime,
+                    ("ADDMONTHS", 0) => FormulaValueType.Date,
+                    ("CEILING", _) or ("ADDMONTHS" or "ADDMINUTES", 1) => FormulaValueType.Number,
+                    _ => (FormulaValueType?)null,   // 日期或日期時間都收（取日期部分）
+                };
+                if (kind == FormulaValueType.DateTime) RequireDateTime(args[i], name);
+                else if (kind == FormulaValueType.Date) RequireDate(args[i], name);
+                else if (kind == FormulaValueType.Number) RequireNumber(args[i], name);
+                else RequireDateLike(args[i], name);
+            }
+            var node = new CallNode(name, args.Select(a => a.Node).ToList());
+            return (node, name switch
+            {
+                "ISWORKDAY" => FormulaValueType.Boolean,
+                "DAYKIND" => FormulaValueType.Text,
+                "SHIFTSTART" or "SHIFTEND" or "ADDMINUTES" => FormulaValueType.DateTime,
+                "ADDMONTHS" => FormulaValueType.Date,
+                _ => FormulaValueType.Number,
+            });
+        }
+
+        /// <summary>班別參數：文字常值（班別代號）或指向班別的參照欄位。</summary>
+        private static void RequireSchedule((FormulaNode Node, FormulaValueType Type) x, string fn)
+        {
+            if (x.Type == FormulaValueType.Schedule || x is { Type: FormulaValueType.Text, Node: TextNode }) return;
+            throw new ParseException($"{fn} 的班別必須是班別代號或指向班別的參照欄位");
+        }
+
+        /// <summary>能當運算元與結果的值：布林、文字、班別參照都不行。</summary>
+        private static void RequireScalar((FormulaNode Node, FormulaValueType Type) x)
+        {
+            RequireNotBoolean(x);
+            if (x.Type == FormulaValueType.Text) throw new ParseException("文字只能用在 IF 條件的比較");
+            if (x.Type == FormulaValueType.Schedule) throw new ParseException("班別參照欄位只能當日曆函數的班別參數");
+        }
+
+        private static void RequireDateTime((FormulaNode Node, FormulaValueType Type) x, string fn)
+        {
+            RequireScalar(x);
+            if (x.Type != FormulaValueType.DateTime) throw new ParseException($"{fn} 的參數必須是日期時間");
+        }
+
+        private static void RequireDateLike((FormulaNode Node, FormulaValueType Type) x, string fn)
+        {
+            RequireScalar(x);
+            if (x.Type is not (FormulaValueType.Date or FormulaValueType.DateTime)) throw new ParseException($"{fn} 的參數必須是日期");
         }
 
         /// <summary>布林只能是 IF 的條件：比較的結果，或直接引用布林欄位（s2e §4.11）。</summary>
@@ -287,13 +404,13 @@ public static class FormulaParser
 
         private static void RequireNumber((FormulaNode Node, FormulaValueType Type) x, string fn)
         {
-            RequireNotBoolean(x);
+            RequireScalar(x);
             if (x.Type != FormulaValueType.Number) throw new ParseException($"{fn} 的參數必須是數字");
         }
 
         private static void RequireDate((FormulaNode Node, FormulaValueType Type) x, string fn)
         {
-            RequireNotBoolean(x);
+            RequireScalar(x);
             if (x.Type != FormulaValueType.Date) throw new ParseException($"{fn} 的參數必須是日期");
         }
     }
@@ -306,6 +423,9 @@ internal static class FormulaFieldTypes
     {
         FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent => FormulaValueType.Number,
         FieldType.Date => FormulaValueType.Date,
+        FieldType.DateTime => FormulaValueType.DateTime,   // 只能當日曆函數與分鐘差的參數（HRM 設計 §6.3）
+        FieldType.Reference when f.Config.RefTarget is { Kind: ReferenceTarget.EntityKind, Key: WorkCalendarRefs.ScheduleEntityKey }
+            => FormulaValueType.Schedule,
         FieldType.Boolean => FormulaValueType.Boolean,   // 只能當 IF 的條件（s2e §4.11），解析時檢查位置
         FieldType.Formula or FieldType.Rollup => f.Config.ResultType switch
         {

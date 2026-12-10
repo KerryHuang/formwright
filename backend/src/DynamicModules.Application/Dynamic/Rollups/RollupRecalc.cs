@@ -16,8 +16,11 @@ namespace DynamicModules.Application.Dynamic.Rollups;
 public class RollupRecalc(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, FieldTypeRegistry registry, IBusinessTime time, IWriteJournal journal,
     IEventFactRepository facts, Common.Security.FieldLocks locks, FrozenRecordsLoader loader,
-    References.ScaleFromResolver scales)
+    References.ScaleFromResolver scales, WorkCalendarService.FormulaEnvSource envs)
 {
+    /// <summary>公式求值環境（日曆快照）；FormulaRecalc 借用同一個來源。</summary>
+    public WorkCalendarService.FormulaEnvSource Envs => envs;
+
     /// <summary>公式重算（<see cref="FieldService.FormulaRecalc"/>）也要依位數來源取位。</summary>
     internal References.ScaleFromResolver Scales => scales;
 
@@ -148,7 +151,7 @@ public class RollupRecalc(
         var frozen = await locks.FrozenAsync(parent, ct);
         // 變更中的表頭（s2f §4.3）公式照常重算：金額隨改後的數量走
         if (AmendService.AmendGate.IsAmending(parent.Workflow, previous) || !await facts.AnyBySourceAsync(record.Id, ct))
-            RecordValueProcessor.ApplyFormulas(parent, values, today, frozen,
+            RecordValueProcessor.ApplyFormulas(parent, values, (await envs.ForAsync(parent, ct)) with { Today = today }, frozen,
                 scaleOverrides: await scales.FormulaOverridesAsync(parent, values, null, ct));
         Common.Security.FieldLocks.Restore(parent, frozen, previous, values);   // 生命週期鎖第二道：凍結的貢獻欄位保持最後的值
         var json = RecordValueProcessor.Serialize(values);

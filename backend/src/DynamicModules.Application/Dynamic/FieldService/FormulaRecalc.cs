@@ -19,10 +19,11 @@ public static class FormulaRecalc
         var locked = await locks.FrozenAsync(module, ct);                 // 凍結的貢獻欄位不重算（共用主檔設計 §7）
         var live = all.Where(r => !r.DeleteFlag).ToLookup(frozen.Contains);   // 每列只判定一次
         var preserved = live[true].Count();
+        var env = (await rollups.Envs.ForAsync(module, ct)) with { Today = today };
         foreach (var record in live[false])
         {
             var values = RecordValueProcessor.Parse(record.ValuesJson);
-            RecordValueProcessor.ApplyFormulas(module, values, today, locked,
+            RecordValueProcessor.ApplyFormulas(module, values, env, locked,
                 scaleOverrides: await rollups.Scales.FormulaOverridesAsync(module, values, null, ct));
             record.ValuesJson = RecordValueProcessor.Serialize(values);
             record.RowVersion = Guid.NewGuid().ToString();

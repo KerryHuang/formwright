@@ -11,7 +11,7 @@ public class FormulaParserTests
     [InlineData("{1} +", "語法錯誤")]
     [InlineData("{99}", "欄位 99 不存在或未啟用")]
     [InlineData("{5} + 1", "欄位 5 的型別不能用在公式")]
-    [InlineData("{7}", "欄位 7 的型別不能用在公式")]
+    [InlineData("{7}", "日期時間不能當公式結果，請用 MINUTESBETWEEN 或 WORKHOURS 換成數字")]
     [InlineData("{4} + 1", "日期不能直接加減，請用 DATEADD")]
     [InlineData("IF({1}, 1, 2)", "IF 的第一個參數必須是比較或布林欄位")]
     [InlineData("IF({1} > 0, 1, TODAY())", "IF 兩個結果的型別必須相同")]

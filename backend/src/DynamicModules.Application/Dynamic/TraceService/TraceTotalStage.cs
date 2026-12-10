@@ -23,16 +23,16 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 public sealed class TraceTotalStage(
     TraceTotalSnapshot snapshot, IRecordRepository records, IModuleRepository modules, IConversionRepository conversions,
     ITraceTotalRepository repo, IWriteJournal journal, IUnitOfWork uow, FieldTypeRegistry registry, IDynamicAccessGuard guard,
-    ICurrentUser user, TraceGraph graph, TraceMessages messages, Common.Time.IBusinessTime time)
+    ICurrentUser user, TraceGraph graph, TraceMessages messages, WorkCalendarService.FormulaEnvSource envs)
     : IWriteStage
 {
     /// <summary>履約衍生公式（s2g4 D-51）隨回寫重算；其餘公式不動（已記帳的保留記帳當時的值，§4.7）。</summary>
-    private static void RecomputeDerived(Module module, Dictionary<string, JsonElement?> values, DateOnly today)
+    private static void RecomputeDerived(Module module, Dictionary<string, JsonElement?> values, Domain.Formulas.FormulaEnv env)
     {
         var derived = Domain.Formulas.FormulaGraph.TraceDerived(module);
         if (derived.Count == 0) return;
         var keep = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Formula && !derived.Contains(f.Id)).Select(f => f.Id).ToHashSet();
-        RecordValueProcessor.ApplyFormulas(module, values, today, keep: keep);
+        RecordValueProcessor.ApplyFormulas(module, values, env, keep: keep);
     }
 
     public int Order => 9;
@@ -115,7 +115,7 @@ public sealed class TraceTotalStage(
             changed = true;
         }
         if (!changed) return;
-        RecomputeDerived(module, values, time.Today);
+        RecomputeDerived(module, values, await envs.ForAsync(module, ct));
         record.ValuesJson = RecordValueProcessor.Serialize(values);
         record.RowVersion = Guid.NewGuid().ToString();
         journal.MarkSilent(record);   // 履約寫回不觸發事件（§4.4），但仍列入驗證

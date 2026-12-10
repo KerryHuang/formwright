@@ -64,7 +64,7 @@ public class DetailWriter(
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
     TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
-    SubLineAutoFill autoFill, IUnitOfWork uow)
+    SubLineAutoFill autoFill, IUnitOfWork uow, WorkCalendarService.FormulaEnvSource envs)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -301,6 +301,7 @@ public class DetailWriter(
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;
         var scaleOverrides = await scales.FormulaOverridesAsync(set.Child, merged, scaleHeader, ct);
+        var formulaEnv = await envs.ForAsync(set.Child, ct);
         Dictionary<string, JsonElement?> CopyOfInput()
         {
             var copy = new Dictionary<string, JsonElement?>(input);
@@ -310,7 +311,7 @@ public class DetailWriter(
         (Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors) ProcessRow(IReadOnlyDictionary<string, JsonElement?>? rollups) =>
             RecordValueProcessor.Process(
                 set.Child, CopyOfInput(), previous, userIds, registry, hidden.Permissions,
-                new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,
+                new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, formulaEnv), validRefKeys,
                 rollupValues: rollups, parentValues: parentValues, systemKeys: systemKeys,
                 keepComputed: keepComputedRows && previous is not null
                     ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()

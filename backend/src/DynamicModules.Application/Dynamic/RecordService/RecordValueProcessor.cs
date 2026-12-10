@@ -15,7 +15,8 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 
 /// <summary>規則求值需要的環境；today 取自 IBusinessTime，locale 是規則訊息要解析的請求語系（ICurrentLocale）。</summary>
 /// <summary>Locale：回給使用者的訊息語系（請求語系＋退回鏈），Messages 沿它的鏈取句子（語系包 i4c 計畫判斷 7）。SystemLocale：寫進記錄或記錄檔的文字（標題樣板的選項標籤、凍結例外的 Message）用的系統預設語系（N1）；null 為繁中。</summary>
-public sealed record RuleContext(DateOnly Today, LocaleContext Locale, IMessageCatalog Messages, LocaleContext? SystemLocale = null);
+/// <summary>Formula：公式求值環境（日曆快照、營運時區，HRM 設計 §6.3）；null 時用沒有日曆的環境（日曆函數回空白）。</summary>
+public sealed record RuleContext(DateOnly Today, LocaleContext Locale, IMessageCatalog Messages, LocaleContext? SystemLocale = null, FormulaEnv? Formula = null);
 
 /// <summary>把輸入值依欄位型別正規化、套預設值、算公式，再套規則（必填、下拉連動、驗證），並與舊值合併。</summary>
 public static class RecordValueProcessor
@@ -107,7 +108,16 @@ public static class RecordValueProcessor
             if (keptKeys?.Contains(key) == true) continue;
             else if (value is null) values.Remove(key);
             else values[key] = value;
-        if (!frozen) ApplyFormulas(module, values, rules.Today, permissions.Frozen, keepComputed, scaleOverrides);
+        var formulaIssues = new Dictionary<string, string>();
+        if (!frozen) ApplyFormulas(module, values, rules.Formula ?? FormulaEnv.Plain(rules.Today), permissions.Frozen, keepComputed, scaleOverrides, formulaIssues);
+        // 日曆函數區間超過上限（HRM 設計 §6.3）：公式欄位是空白，存檔時說明原因；看不到該欄位的人掛在整筆
+        foreach (var (key, issue) in formulaIssues)
+            if (issue == FormulaIssues.RangeTooLong)
+            {
+                var target = fields.FirstOrDefault(f => f.Key == key) is { } ff && permissions.CanSee(ff) ? key : RecordErrorKey;
+                if (!errors.ContainsKey(target))
+                    errors[target] = [rules.Messages.Get(rules.Locale, MessageText.FormulaRangeTooLong, Domain.Calendars.WorkCalendar.MaxRangeDays)];
+            }
         var outcome = RuleEngine.Evaluate(module, values, previous, registry, userIds, rules.Today);
 
         foreach (var field in fields.Where(f => outcome.RequiredFieldIds.Contains(f.Id) && Writable(f)))
@@ -258,9 +268,10 @@ public static class RecordValueProcessor
             : [];
 
     /// <summary>依相依順序算出每個啟用中的公式欄位並寫回 values；結果為 null 就移除鍵。凍結的公式（skip）與簽核鎖定要保留的公式（keep）保持最後的值、不重算。</summary>
-    public static void ApplyFormulas(Module module, Dictionary<string, JsonElement?> values, DateOnly today,
+    /// <param name="issues">有給時收集結果空白的原因（欄位鍵 → <see cref="FormulaIssues"/>）。</param>
+    public static void ApplyFormulas(Module module, Dictionary<string, JsonElement?> values, FormulaEnv env,
         IReadOnlyDictionary<long, FieldLock>? skip = null, IReadOnlySet<long>? keep = null,
-        IReadOnlyDictionary<string, int>? scaleOverrides = null)
+        IReadOnlyDictionary<string, int>? scaleOverrides = null, IDictionary<string, string>? issues = null)
     {
         foreach (var field in FormulaGraph.EvaluationOrder(module))
         {
@@ -268,7 +279,8 @@ public static class RecordValueProcessor
             var node = FormulaParser.Parse(field.Config.Formula, module).Node;
             var scale = field.Config.ResultType == "date" ? null
                 : scaleOverrides is not null && scaleOverrides.TryGetValue(field.Key, out var narrowed) ? narrowed : field.Config.Scale;
-            var result = node is null ? null : FormulaEvaluator.Evaluate(node, module, values, today, scale);
+            var (result, issue) = node is null ? (null, null) : FormulaEvaluator.EvaluateWithIssue(node, module, values, env, scale);
+            if (issue is not null) issues?.TryAdd(field.Key, issue);
             if (result is null) values.Remove(field.Key);
             else values[field.Key] = result;
         }
