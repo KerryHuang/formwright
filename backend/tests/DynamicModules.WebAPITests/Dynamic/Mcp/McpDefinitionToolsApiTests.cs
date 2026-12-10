@@ -494,7 +494,20 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
     public async Task ConcurrentSameKey_OneCreated_OneConflict()
     {
         await using var second = await ConnectAsync(_app, IssueToken(_app, "admin", AllScopes).Raw);
-        var results = await Task.WhenAll(Create(Definition(Equipment("ai-equip")), "k-race-1"), Create(Definition(Equipment("ai-equip")), "k-race-2", second));
+        // 審查 r2 S1：兩個請求都準備好、在同一個閘門前等著，同時放行，讓它們真的重疊（連線已先建好，不吃掉時間差）
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new CountdownEvent(2);
+        async Task<JsonElement> Racer(string idem, McpClient? client)
+        {
+            await Task.Yield();
+            ready.Signal();
+            await gate.Task;
+            return await Create(Definition(Equipment("ai-equip")), idem, client);
+        }
+        var racers = new[] { Racer("k-race-1", null), Racer("k-race-2", second) };
+        ready.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+        gate.SetResult();
+        var results = await Task.WhenAll(racers);
 
         results.Count(r => Code(r) is null).Should().Be(1, string.Join("\n", results.Select(r => r.GetRawText())));
         results.Count(r => Code(r) == McpErrorCodes.Conflict).Should().Be(1, string.Join("\n", results.Select(r => r.GetRawText())));
