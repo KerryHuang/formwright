@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Domain.Text;
 using FluentAssertions;
 using Json.Schema;
 
@@ -698,6 +699,20 @@ public class AppSchemaTests
 
         Keys(defs.GetProperty("field").GetProperty("properties")).Should().Contain(Properties(typeof(DynamicModules.Application.Dynamic.TemplateService.Data.TemplateField)));
         defs.GetProperty("field").GetProperty("properties").GetProperty("excludeFromAi").GetProperty("type").GetString().Should().Be("boolean");
+    }
+
+    /// <summary>
+    /// #273：schema 與伺服器同一職責的代碼格式逐字相同，任一邊單獨改動就紅。OptionCode 在 schema 沒有對應的 pattern。
+    /// </summary>
+    [Theory]
+    [InlineData("eventEffect/properties/as", CodeFormats.ResultName)]
+    [InlineData("code", CodeFormats.MemberCode)]
+    [InlineData("appId", CodeFormats.ModuleKey)]
+    [InlineData("nodeId", CodeFormats.ItemCode)]
+    public void AppSchema_CodePatterns_EqualCodeFormats(string def, string expected)
+    {
+        var node = def.Split('/').Aggregate(Schema().GetProperty("$defs"), (n, key) => n.GetProperty(key));
+        node.GetProperty("pattern").GetString().Should().Be(expected);
     }
 
     /// <summary>
