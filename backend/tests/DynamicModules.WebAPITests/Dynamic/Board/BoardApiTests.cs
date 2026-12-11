@@ -201,6 +201,65 @@ public class BoardApiTests(TestApp app) : IClassFixture<TestApp>
         listed.GetProperty("config").GetProperty("cardFields").GetArrayLength().Should().Be(0);
     }
 
+    // ---- 審查 r1 必修 2：可不可以拖和一般寫入用同一套「可寫」判斷 ----
+
+    /// <summary>照狀態流程一步步改狀態（一般 PUT），回傳最新版本。</summary>
+    private static async Task<string> MoveStatusAsync(HttpClient c, Rig r, JsonElement created, params long[] path)
+    {
+        var id = created.GetProperty("id").GetInt64();
+        var version = created.GetProperty("rowVersion").GetString()!;
+        foreach (var to in path)
+        {
+            var res = await c.PutAsJsonAsync($"{Base}/records/{id}",
+                new { values = new Dictionary<string, object> { [r.Status.Key] = $"opt_{to}" }, rowVersion = version });
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            version = (await JsonOf(res)).GetProperty("rowVersion").GetString()!;
+        }
+        return version;
+    }
+
+    [Fact]
+    public async Task CanMove_LockedWorkflowState_OnlyTheStatusFieldIsWritable()
+    {
+        var r = await SetupAsync();
+        // 「已完成」是唯讀狀態：記錄停在這裡時只能改狀態欄，改類別會被一般寫入忽略
+        Db(db =>
+        {
+            var wf = db.Set<Workflow>().Single(w => w.StatusFieldId == r.Status.Id);
+            wf.States = wf.States.Select(s => s.OptionId == r.Done ? s with { ReadOnly = true } : s).ToList();
+        });
+        var open = (await CreateAsync(_admin, r, new() { [r.Title] = "進行中", [r.Category.Key] = $"opt_{r.CatA}" })).GetProperty("id").GetInt64();
+        var doneRecord = await CreateAsync(_admin, r, new() { [r.Title] = "已完成", [r.Category.Key] = $"opt_{r.CatA}" });
+        var done = doneRecord.GetProperty("id").GetInt64();
+        await MoveStatusAsync(app.AsUser("manager01"), r, doneRecord, r.Doing, r.Done);
+
+        var board = await BoardOkAsync(_admin, r.Key, new { config = new { version = 1, groupBy = r.Category.Id } });
+        bool CanMove(long id) => Column(board, $"opt_{r.CatA}").GetProperty("cards").EnumerateArray()
+            .Single(c => c.GetProperty("record").GetProperty("id").GetInt64() == id).GetProperty("canMove").GetBoolean();
+        CanMove(open).Should().BeTrue();
+        CanMove(done).Should().BeFalse("唯讀狀態下類別不可寫，拖過去一般寫入會忽略它");
+
+        // 依狀態分欄時，唯讀狀態的卡片仍可移（狀態欄本身可寫）
+        var byStatus = await BoardOkAsync(_admin, r.Key, new { config = new { version = 1, groupBy = r.Status.Id } });
+        Column(byStatus, $"opt_{r.Done}").GetProperty("cards").EnumerateArray().Single().GetProperty("canMove").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CanMove_ReadOnlyGroupByField_NothingIsDroppable()
+    {
+        var r = await SetupAsync();
+        await CreateAsync(_admin, r, new() { [r.Title] = "一號", [r.Category.Key] = $"opt_{r.CatA}" });
+        Db(db =>
+        {
+            var f = db.Set<Field>().Single(x => x.Id == r.Category.Id);
+            f.Config = f.Config with { ReadOnly = true };
+        });
+        var board = await BoardOkAsync(_admin, r.Key, new { config = new { version = 1, groupBy = r.Category.Id } });
+        board.GetProperty("canEdit").GetBoolean().Should().BeFalse("分欄欄位設成唯讀，一般寫入會忽略它");
+        board.GetProperty("columns").EnumerateArray().Should().OnlyContain(c => !c.GetProperty("droppable").GetBoolean());
+        Column(board, $"opt_{r.CatA}").GetProperty("cards").EnumerateArray().Should().OnlyContain(c => !c.GetProperty("canMove").GetBoolean());
+    }
+
     // ---- T-V02 ----
 
     [Fact]
@@ -376,7 +435,8 @@ public class BoardApiTests(TestApp app) : IClassFixture<TestApp>
         var first = col.GetProperty("cards").EnumerateArray().Select(c => c.GetProperty("record").GetProperty("title").GetString()).ToList();
         first.Should().HaveCount(20);
         first[0].Should().Be("卡00", "欄內依檢視排序");
-        col.GetProperty("next").GetString().Should().Be("2");
+        var cursor = col.GetProperty("next").GetString()!;
+        cursor.Should().StartWith("2.", "游標是頁碼加這一欄的資料版本");
 
         async Task<JsonElement> PageAsync(string after)
         {
@@ -385,11 +445,11 @@ public class BoardApiTests(TestApp app) : IClassFixture<TestApp>
             res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
             return await JsonOf(res);
         }
-        var second = await PageAsync("2");
+        var second = await PageAsync(cursor);
         second.GetProperty("cards").GetArrayLength().Should().Be(20);
         second.GetProperty("total").GetInt32().Should().Be(45);
-        second.GetProperty("next").GetString().Should().Be("3");
-        var third = await PageAsync("3");
+        second.GetProperty("reset").GetBoolean().Should().BeFalse();
+        var third = await PageAsync(second.GetProperty("next").GetString()!);
         third.GetProperty("cards").GetArrayLength().Should().Be(5);
         (third.TryGetProperty("next", out var last) ? last.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null, "最後一頁沒有游標");
         var ids = new[] { col, second, third }.SelectMany(p => p.GetProperty("cards").EnumerateArray())
@@ -398,8 +458,43 @@ public class BoardApiTests(TestApp app) : IClassFixture<TestApp>
 
         (await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_{r.New}/page", new { config = body.config, after = "x" }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_999999/page", new { config = body.config, after = "2" }))
+        // 只有頁碼、沒有版本的舊格式也不收
+        (await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_{r.New}/page", new { config = body.config, after = "2" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_999999/page", new { config = body.config, after = cursor }))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// 審查 r1 必修 4：載完第一頁後欄裡的資料變了（第一張被移走），位移式分頁會跳過一張；
+    /// 游標帶這一欄的資料版本，版本不同就回這一欄的第一頁並標 reset，由前端整欄換掉。
+    /// </summary>
+    [Fact]
+    public async Task Paging_ColumnChangedAfterFirstPage_ResetsTheColumn()
+    {
+        var r = await SetupAsync();
+        var created = new List<JsonElement>();
+        for (var i = 0; i < 45; i++) created.Add(await CreateAsync(_admin, r, new() { [r.Title] = $"卡{i:00}", [r.Note.Key] = $"{i:00}" }));
+        var body = new { config = new { version = 1, groupBy = r.Status.Id }, sort = new[] { new { field = r.Note.Id, order = "asc" } } };
+        var cursor = Column(await BoardOkAsync(_admin, r.Key, body), $"opt_{r.New}").GetProperty("next").GetString()!;
+
+        await MoveStatusAsync(_admin, r, created[0], r.Doing);
+
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_{r.New}/page", new { config = body.config, sort = body.sort, after = cursor });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var page = await JsonOf(res);
+        page.GetProperty("reset").GetBoolean().Should().BeTrue("欄裡的資料在第一頁之後變了");
+        page.GetProperty("total").GetInt32().Should().Be(44);
+        var titles = page.GetProperty("cards").EnumerateArray().Select(c => c.GetProperty("record").GetProperty("title").GetString()).ToList();
+        titles.Should().HaveCount(20);
+        titles[0].Should().Be("卡01", "回的是目前的第一頁，原第 21 張不會被跳過");
+
+        // 沒變就照常接下一頁
+        var next = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_{r.New}/page",
+            new { config = body.config, sort = body.sort, after = page.GetProperty("next").GetString() });
+        var second = await JsonOf(next);
+        second.GetProperty("reset").GetBoolean().Should().BeFalse();
+        second.GetProperty("cards").EnumerateArray().First().GetProperty("record").GetProperty("title").GetString().Should().Be("卡21");
     }
 
     // ---- T-V06 ----

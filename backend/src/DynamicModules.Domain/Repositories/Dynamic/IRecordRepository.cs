@@ -44,6 +44,11 @@ public interface IRecordRepository
     /// 值空白的記錄 Key 為 null。groupBy 只能是單選、使用者或參照欄位。
     /// </summary>
     Task<IReadOnlyList<GroupCount>> GroupCountAsync(RecordQuery q, Field groupBy, CancellationToken ct);
+    /// <summary>
+    /// 看板分頁的資料版本：和 <see cref="QueryAsync"/> 同一套條件下的筆數、Id 總和、最後修改時間。
+    /// 有卡片移進、移出、刪除或被改過時至少一項會變，分頁據此判斷位移式的下一頁還接不接得上。
+    /// </summary>
+    Task<RecordSetVersion> VersionAsync(RecordQuery q, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除、在 ownerUserIds 範圍內（null 不限）的記錄，依 Id 遞減分頁（不追蹤）。</summary>
     Task<(IReadOnlyList<Record> Items, int Total)> QueryByRefAsync(
         long fieldId, string refKey, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct);
@@ -102,6 +107,9 @@ public record FieldValueIn(string FieldKey, IReadOnlyList<string> Values, bool I
 
 /// <summary>看板每欄的筆數：Key 是單選的選項值（opt_&lt;id&gt;）或使用者、參照的鍵；null 是沒有值。</summary>
 public sealed record GroupCount(string? Key, int Count);
+
+/// <summary>一批記錄的版本（見 <see cref="IRecordRepository.VersionAsync"/>）；LastModified 是資料庫回的文字，只拿來比對。</summary>
+public sealed record RecordSetVersion(long Count, long IdSum, string? LastModified);
 
 /// <summary>記錄的 Id 與值（ValuesJson），不帶其他欄位。</summary>
 public record RecordValues(long Id, string ValuesJson);

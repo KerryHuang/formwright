@@ -27,8 +27,8 @@ public record BoardCard(DynamicRecordResponse Record, bool CanMove);
 /// <summary>狀態轉移 From → To（選項值 opt_&lt;id&gt;）對目前使用者能不能放下；Reason 是原因碼（見 <see cref="BoardReasons"/>）。</summary>
 public record BoardTransition(string From, string To, bool Droppable, string? Reason, string? Message);
 
-/// <summary>某一欄的下一頁。</summary>
-public record BoardColumnPage(string Key, int Total, IReadOnlyList<BoardCard> Cards, string? Next);
+/// <summary>某一欄的下一頁；Reset 為 true 時欄裡的資料在上一頁之後變了，Cards 是目前的第一頁，前端要整欄換掉而不是接在後面。</summary>
+public record BoardColumnPage(string Key, int Total, IReadOnlyList<BoardCard> Cards, string? Next, bool Reset = false);
 
 /// <summary>不能放下的原因碼（前端依它決定提示，判斷以後端為準，D-04）。</summary>
 public static class BoardReasons

@@ -116,6 +116,18 @@ public static class DynamicQueryBuilder
     }
 
     /// <summary>
+    /// 看板分頁的資料版本（審查 r1 必修 4）：和 <see cref="Build"/> 同一套 WHERE 的筆數、Id 總和、最後異動時間（新增不寫 ModifiedTime，沒有時用 CreatedTime；
+    /// 轉文字只拿來比對）。
+    /// </summary>
+    public static (string sql, DynamicParameters parameters) BuildVersion(RecordQuery q, ISqlDialect dialect)
+    {
+        var ctx = new Ctx(dialect);
+        var where = Where(q, ctx, dialect);
+        return ("SELECT COUNT(*) AS \"Count\", CAST(COALESCE(SUM(r.\"Id\"), 0) AS BIGINT) AS \"IdSum\", "
+                + $"COALESCE(CAST(MAX(COALESCE(r.\"ModifiedTime\", r.\"CreatedTime\")) AS TEXT), '') AS \"LastModified\" FROM \"Dynamic_Record\" r WHERE {where}", ctx.Parameters);
+    }
+
+    /// <summary>
     /// 跨記錄驗證的聚合 SQL（設計 §5.2）：組鍵與條件走和列表篩選相同的參數化子查詢；加總用索引時算好的 ScaledValue（精確整數）。
     /// 加總與常數一律 CAST 成 BIGINT，兩種資料庫都回 64 位元整數（PostgreSQL 的 SUM(bigint) 回 numeric）。
     /// </summary>

@@ -9,7 +9,10 @@ namespace DynamicModules.Application.Dynamic.ViewService.Board;
 public record GetBoardRequest(string ModuleKey, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q)
     : IRequest<ServiceResult>;
 
-/// <summary>某一欄的下一頁；After 是上一次回應的 next 游標。來源與第一屏相同（重新算欄，欄鍵不在了回 404）。</summary>
+/// <summary>
+/// 某一欄的下一頁；After 是上一次回應的 next 游標。來源與第一屏相同（重新算欄，欄鍵不在了回 404）；
+/// 欄裡的資料在上一頁之後變了就回這一欄的第一頁並標 Reset。
+/// </summary>
 public record GetBoardColumnPageRequest(
     string ModuleKey, string Column, string? After, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q)
     : IRequest<ServiceResult>;
@@ -25,7 +28,7 @@ public class GetBoardHandler(BoardPlanner planner, Common.Localization.IMessageC
         var columns = new List<BoardColumn>();
         foreach (var c in plan.Columns)
         {
-            var (cards, next) = await planner.CardsAsync(plan, c, 1, ct);
+            var (cards, next, _) = await planner.CardsAsync(plan, c, 1, null, ct);
             columns.Add(new BoardColumn(c.Key, c.Kind, c.Title, c.TitleState, c.Color, c.Value, c.Inactive, c.Total, cards, next,
                 c.Droppable, c.Reason, c.Message));
         }
@@ -45,12 +48,12 @@ public class GetBoardColumnPageHandler(BoardPlanner planner) : IRequestHandler<G
 
     public async Task<ServiceResult> Handle(GetBoardColumnPageRequest request, CancellationToken ct)
     {
-        if (BoardPlanner.ParseCursor(request.After) is not { } page) return ServiceResult.Invalid("after", CursorInvalid);
+        if (BoardPlanner.ParseCursor(request.After) is not { } cursor) return ServiceResult.Invalid("after", CursorInvalid);
         var (plan, failure) = await planner.PlanAsync(
             new BoardSource(request.ModuleKey, request.ViewId, request.Config, request.Filter, request.Sort, request.Q), ct);
         if (plan is null) return failure!;
         if (plan.Columns.FirstOrDefault(c => c.Key == request.Column) is not { } column) return ServiceResult.NotFound(ColumnNotFound);
-        var (cards, next) = await planner.CardsAsync(plan, column, page, ct);
-        return ServiceResult.Success(new BoardColumnPage(column.Key, column.Total, cards, next));
+        var (cards, next, reset) = await planner.CardsAsync(plan, column, cursor.Page, cursor.Version, ct);
+        return ServiceResult.Success(new BoardColumnPage(column.Key, column.Total, cards, next, reset));
     }
 }

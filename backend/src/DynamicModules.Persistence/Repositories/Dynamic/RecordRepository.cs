@@ -155,6 +155,25 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         }
     }
 
+    public async Task<RecordSetVersion> VersionAsync(RecordQuery q, CancellationToken ct)
+    {
+        var (sql, parameters) = DynamicQueryBuilder.BuildVersion(q, dialect);
+        var connection = db.Database.GetDbConnection();
+        var transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            var row = await connection.QuerySingleAsync<VersionRow>(new CommandDefinition(sql, parameters, transaction, cancellationToken: ct));
+            return new RecordSetVersion(row.Count, row.IdSum, row.LastModified);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private sealed record VersionRow(long Count, long IdSum, string? LastModified);
+
     public async Task<(IReadOnlyList<Record> Items, int Total)> QueryByRefAsync(
         long fieldId, string refKey, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct)
     {

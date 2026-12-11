@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
@@ -111,7 +113,9 @@ public sealed class BoardPlanner(
 
         var edit = await guard.AuthorizeAsync(module, PermissionAction.Edit, ct);
         var editPerms = edit.Permissions is { } ep && ep.Can(PermissionAction.Edit) ? ep : null;
-        var canEdit = module.IsWritable() && editPerms is not null && editPerms.CanWrite(groupBy) && !editPerms.Frozen.ContainsKey(groupBy.Id);
+        // 分欄欄位能不能寫用一般修改的同一個判斷（權限、欄位唯讀、計算欄位）；不可寫的輸入一般修改會直接忽略，看板不能假裝移成功
+        var canEdit = module.IsWritable() && editPerms is not null && !editPerms.Frozen.ContainsKey(groupBy.Id)
+            && RecordValueProcessor.WritablePredicate(module, null, editPerms, registry, new HashSet<string>(), time.Today)(groupBy);
 
         var counts = await records.GroupCountAsync(query, groupBy, ct);
         var countOf = counts.Where(c => c.Key is not null).GroupBy(c => c.Key!).ToDictionary(g => g.Key, g => g.Sum(x => x.Count), StringComparer.Ordinal);
@@ -165,11 +169,25 @@ public sealed class BoardPlanner(
         return (new Plan(module, perms, editPerms, config, groupBy, query, pageSize, columns, transitions, truncated, maxColumns, canEdit), null);
     }
 
-    /// <summary>某一欄第 <paramref name="page"/> 頁的卡片；Next 是下一頁的游標（頁碼字串），沒有下一頁為 null。</summary>
-    public async Task<(IReadOnlyList<BoardCard> Cards, string? Next)> CardsAsync(Plan plan, Column column, int page, CancellationToken ct)
+    /// <summary>
+    /// 某一欄第 <paramref name="page"/> 頁的卡片。Next 是下一頁的游標「頁碼.版本」，沒有下一頁為 null；
+    /// 版本是這一欄目前資料的指紋（筆數、Id 總和、最後修改時間）。帶了 <paramref name="expectedVersion"/> 而欄裡的資料已經變了，
+    /// 位移式的下一頁會漏卡或重複，改回這一欄的第一頁並標 Reset，由前端整欄換掉（審查 r1 必修 4）。
+    /// </summary>
+    public async Task<(IReadOnlyList<BoardCard> Cards, string? Next, bool Reset)> CardsAsync(
+        Plan plan, Column column, int page, string? expectedVersion, CancellationToken ct)
     {
-        if (column.Total == 0 || (page - 1) * plan.PageSize >= column.Total) return ([], null);
         var filter = plan.Query.Filter is null ? column.Condition : new ConditionGroup(true, [plan.Query.Filter, column.Condition]);
+        string? version = null;
+        var reset = false;
+        if (expectedVersion is not null)
+        {
+            version = await ColumnVersionAsync(plan, filter, ct);
+            if (!string.Equals(version, expectedVersion, StringComparison.Ordinal)) (page, reset) = (1, true);
+        }
+        if (column.Total == 0 || (page - 1) * plan.PageSize >= column.Total) return ([], null, reset);
+        // 版本在取卡片之前算：之後才發生的變動會讓下一頁的版本對不上而重載，不會漏
+        if (page * plan.PageSize < column.Total) version ??= await ColumnVersionAsync(plan, filter, ct);
         var (items, total) = await records.QueryAsync(plan.Query with { Filter = filter, Page = page, Size = plan.PageSize }, ct);
         var refs = await resolver.ResolveAsync(plan.Module, plan.Perms, items, ct);
         var userIds = await modules.ListUserIdsAsync(ct);
@@ -189,23 +207,41 @@ public sealed class BoardPlanner(
             };
             cards.Add(new BoardCard(trimmed, CanMove(plan, column, r, userIds)));
         }
-        var next = page * plan.PageSize < total ? (page + 1).ToString(CultureInfo.InvariantCulture) : null;
-        return (cards, next);
+        var next = page * plan.PageSize < total
+            ? $"{(page + 1).ToString(CultureInfo.InvariantCulture)}.{version ?? await ColumnVersionAsync(plan, filter, ct)}" : null;
+        return (cards, next, reset);
     }
 
-    /// <summary>卡片能不能拖：看板可改、不在「其他」欄、在修改範圍內、規則沒把整筆或分欄欄位鎖成唯讀。後端寫入時仍照一般修改全部檢查。</summary>
+    private async Task<string> ColumnVersionAsync(Plan plan, ConditionNode filter, CancellationToken ct)
+    {
+        var v = await records.VersionAsync(plan.Query with { Filter = filter }, ct);
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{v.Count}|{v.IdSum}|{v.LastModified}")));
+        return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// 卡片能不能拖：看板可改、不在「其他」欄、在修改範圍內、沒被規則鎖成全單唯讀，且分欄欄位對這筆記錄可寫——
+    /// 可寫判斷和一般修改共用 <see cref="RecordValueProcessor.WritablePredicate"/>（規則唯讀、欄位唯讀、狀態機唯讀狀態只能改狀態欄）。
+    /// 後端寫入時仍照一般修改全部檢查。
+    /// </summary>
     private bool CanMove(Plan plan, Column column, Record r, IReadOnlySet<string> userIds)
     {
         if (!plan.CanEdit || column.Kind == KindOther || plan.EditPerms is not { } ep || !ep.InScope(r.OwnerUserId)) return false;
         var values = RecordValueProcessor.Parse(r.ValuesJson);
-        var outcome = RuleEngine.Evaluate(plan.Module, values, values, registry, userIds, time.Today);
-        return !outcome.ReadOnlyAll && !outcome.ReadOnlyFieldIds.Contains(plan.GroupBy.Id);
+        if (RuleEngine.Evaluate(plan.Module, values, values, registry, userIds, time.Today).ReadOnlyAll) return false;
+        return RecordValueProcessor.WritablePredicate(plan.Module, values, ep, registry, userIds, time.Today)(plan.GroupBy);
     }
 
-    /// <summary>游標：頁碼字串（2 起）；格式不對回 null。</summary>
-    public static int? ParseCursor(string? after) =>
-        string.IsNullOrEmpty(after) ? 1
-        : int.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var page) && page >= 1 ? page : null;
+    /// <summary>游標：「頁碼.版本」（頁碼 2 起）；沒帶是第一頁；格式不對回 null。</summary>
+    public static (int Page, string? Version)? ParseCursor(string? after)
+    {
+        if (string.IsNullOrEmpty(after)) return (1, null);
+        var dot = after.IndexOf('.');
+        if (dot <= 0 || dot == after.Length - 1) return null;
+        var version = after[(dot + 1)..];
+        return int.TryParse(after.AsSpan(0, dot), NumberStyles.None, CultureInfo.InvariantCulture, out var page) && page >= 2
+            && version.All(char.IsAsciiHexDigitLower) ? (page, version) : null;
+    }
 
     private sealed record Candidate(string Key, string RawKey, string? Title, string? TitleState, string? Color, JsonElement? Value, bool Inactive, int Total);
 
