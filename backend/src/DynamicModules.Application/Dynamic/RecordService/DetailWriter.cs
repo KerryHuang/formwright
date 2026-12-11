@@ -114,7 +114,8 @@ public class DetailWriter(
             var needsHeader = child.Blocks.SelectMany(b => b.Fields).Any(f => f.Config.ParentDefaultFieldId is not null);
             // 帶值鏈引用表頭參照（$parent，s2f §8.1）：表頭的這些參照這次改了，沒送上來的既有列也重新求值（系統寫入）
             var parentLinks = child.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active)
-                .SelectMany(f => f.Config.DefaultChain ?? []).Where(l => l.Parent).Select(l => l.RefFieldId).ToHashSet();
+                .SelectMany(f => f.Config.DefaultChain ?? []).SelectMany(l => (l.Parent ? [l.RefFieldId] : Array.Empty<long>())
+                    .Concat(l.When is { Parent: true } w ? [w.FieldId] : [])).ToHashSet();   // 表頭的條件欄位（s3c K-08）同樣觸發重算
             IReadOnlyDictionary<string, JsonElement?>? chainHeader = null;
             var changedParentRefs = new HashSet<long>();
             if (parentLinks.Count > 0 && headerValues is not null)

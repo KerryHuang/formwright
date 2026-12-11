@@ -74,6 +74,20 @@ public static partial class FieldRules
         Module? parent = null;
         foreach (var link in chain)
         {
+            // 條件（s3c K-08）：本模組（parent 時表頭）啟用中的布林欄位配 eq，或下拉欄位配至少一個它的選項
+            if (link.When is { } when)
+            {
+                Module? whenHolder = module;
+                if (when.Parent) whenHolder = parent ??= await ParentOfAsync(module, modules, ct);
+                var cond = whenHolder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == when.FieldId && f.Status == FieldStatus.Active && f.Id != field.Id);
+                var ok = cond switch
+                {
+                    { Type: FieldType.Boolean } => when.Eq is not null && when.OptionIds is not { Count: > 0 },
+                    { Type: FieldType.Enum } => when.Eq is null && when.OptionIds is { Count: > 0 } ids && ids.All(id => cond.Options.Any(o => o.Id == id)),
+                    _ => false,
+                };
+                if (!ok) return InvalidRef(DefaultChainKey, MessageText.FieldDefaultChainWhenInvalid);
+            }
             if (link.Lookup is { } table)
             {
                 if (table.ValueFieldId is null) return InvalidRef(LookupKey, MessageText.FieldLookupNeedsTarget);

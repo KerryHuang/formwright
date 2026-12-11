@@ -738,12 +738,29 @@ public sealed class TemplateInstantiator(
         {
             var parent = DetailParentsOf(p).GetValueOrDefault(m) ?? DetailParents?.GetValueOrDefault(m);
             var converted = new JsonArray();
+            // s3c K-08：when.field 是本模組欄位代號或 $parent.表頭欄位代號；in 是該欄位的選項代號。解析不了給 0，由欄位建立時的驗證回錯
+            JsonNode? When(JsonNode? entry)
+            {
+                if (entry?["when"] is not JsonObject w) return null;
+                var name = Str(w["field"]) ?? "";
+                var onParent = name.StartsWith("$parent.", StringComparison.Ordinal);
+                var qualified = onParent ? parent is null ? null : TemplateGraph.Qualify(parent, name["$parent.".Length..]) : TemplateGraph.Qualify(m, name);
+                var node = new JsonObject { ["fieldId"] = qualified is not null && Fields.TryGetValue(qualified, out var wid) ? wid : 0, ["parent"] = onParent };
+                if (w["eq"] is JsonValue eq && eq.TryGetValue<bool>(out var eqValue)) node["eq"] = eqValue;
+                if (w["in"] is JsonArray codes)
+                {
+                    var split = qualified is null ? null : TemplateGraph.SplitQualified(qualified);
+                    node["optionIds"] = new JsonArray(codes.Select(c => (JsonNode?)(split is not null && Str(c) is { } o
+                        && Options.TryGetValue($"{split.Value.Module}.{o}", out var oid) ? oid : 0)).ToArray());
+                }
+                return node;
+            }
             foreach (var entry in chain)
             {
                 var createOnly = entry?["onCreateOnly"]?.GetValue<bool>() ?? false;
                 if (entry?["lookup"] is JsonObject table)
                 {
-                    converted.Add(new JsonObject { ["refFieldId"] = 0, ["parent"] = false, ["fieldId"] = 0, ["lookup"] = Lookup(m, table), ["onCreateOnly"] = createOnly });
+                    converted.Add(new JsonObject { ["refFieldId"] = 0, ["parent"] = false, ["fieldId"] = 0, ["lookup"] = Lookup(m, table), ["onCreateOnly"] = createOnly, ["when"] = When(entry) });
                     continue;
                 }
                 if (entry is JsonObject flaggedLink && flaggedLink.ContainsKey("flagged"))
@@ -752,7 +769,8 @@ public sealed class TemplateInstantiator(
                     converted.Add(new JsonObject
                     {
                         ["refFieldId"] = 0, ["parent"] = false, ["fieldId"] = 0, ["onCreateOnly"] = createOnly,
-                        ["flaggedFieldId"] = Str(flaggedLink["flagged"]) is { } name && Fields.TryGetValue(name, out var flaggedId) ? flaggedId : 0
+                        ["flaggedFieldId"] = Str(flaggedLink["flagged"]) is { } name && Fields.TryGetValue(name, out var flaggedId) ? flaggedId : 0,
+                        ["when"] = When(entry),
                     });
                     continue;
                 }
@@ -766,6 +784,7 @@ public sealed class TemplateInstantiator(
                     ["fieldId"] = Str(entry?["field"]) is { } field && Fields.TryGetValue(field, out var fieldId) ? fieldId : 0,
                     ["asSystem"] = entry?["asSystem"]?.GetValue<bool>() ?? false,
                     ["onCreateOnly"] = createOnly,
+                    ["when"] = When(entry),
                 });
             }
             return converted;

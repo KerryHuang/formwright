@@ -130,7 +130,7 @@ public static partial class AppPackageValidator
 // 格式 18（s2f §8）：欄位設定 toleranceField（逐列容許比例欄位）、defaultChain（依序帶值）。
 public static partial class AppPackageValidator
 {
-    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field", "lookup", "asSystem", "flagged", "onCreateOnly" };
+    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field", "lookup", "asSystem", "flagged", "onCreateOnly", "when" };
 
     private static void ToleranceShape(string at, string key, System.Text.Json.JsonElement v, List<string> errors)
     {
@@ -157,14 +157,16 @@ public static partial class AppPackageValidator
             {
                 if (flagged.ValueKind != System.Text.Json.JsonValueKind.String || string.IsNullOrEmpty(flagged.GetString()))
                     errors.Add($"{at}: config.defaultChain[].flagged 要寫目標模組的布林欄位");
-                if (link.EnumerateObject().Any(x => x.Name is not ("flagged" or "onCreateOnly")))
-                    errors.Add($"{at}: config.defaultChain 的 flagged 層只能寫 flagged（可加 onCreateOnly）");
+                if (link.EnumerateObject().Any(x => x.Name is not ("flagged" or "onCreateOnly" or "when")))
+                    errors.Add($"{at}: config.defaultChain 的 flagged 層只能寫 flagged（可加 onCreateOnly、when）");
+                DefaultChainWhenShape(at, link, errors);
                 continue;
             }
+            DefaultChainWhenShape(at, link, errors);
             // 格式 19：一層是「ref＋field」或「lookup」二選一
             if (link.TryGetProperty("lookup", out var table))
             {
-                if (link.EnumerateObject().Count(x => x.Name != "onCreateOnly") > 1) errors.Add($"{at}: config.defaultChain 的查表層只能寫 lookup");
+                if (link.EnumerateObject().Count(x => x.Name is not ("onCreateOnly" or "when")) > 1) errors.Add($"{at}: config.defaultChain 的查表層只能寫 lookup");
                 LookupShape($"{at}: config.defaultChain.lookup", table, allowActiveOnly: false, errors);
                 if (table.ValueKind == System.Text.Json.JsonValueKind.Object && ConfigString(table, "value") is null)
                     errors.Add($"{at}: config.defaultChain 的查表層要有 value");

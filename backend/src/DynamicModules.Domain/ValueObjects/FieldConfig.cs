@@ -121,11 +121,18 @@ public record FromUserConfig(long FieldId, string Mode)
 /// OnCreateOnly：只在新增記錄時求值，更新時這一層當成沒有值（格式 23）。
 /// </summary>
 public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, LookupConfig? Lookup = null, bool AsSystem = false,
-    long? FlaggedFieldId = null, bool OnCreateOnly = false)
+    long? FlaggedFieldId = null, bool OnCreateOnly = false, DefaultChainWhen? When = null)
 {
     /// <summary>定義上引用到的欄位（停用、刪除守衛用）。</summary>
-    public IEnumerable<long> FieldIds() => Lookup?.FieldIds() ?? (FlaggedFieldId is { } flagged ? [flagged] : [RefFieldId, FieldId]);
+    public IEnumerable<long> FieldIds() => (Lookup?.FieldIds() ?? (FlaggedFieldId is { } flagged ? [flagged] : [RefFieldId, FieldId]))
+        .Concat(When is { } w ? [w.FieldId] : []);
 }
+
+/// <summary>
+/// 帶值鏈一層的條件（s3c K-08，格式 31）：FieldId 是本模組（Parent 時是表頭）的布林欄位（Eq：必須等於，沒有值當否）
+/// 或下拉欄位（OptionIds：值在其中）。不成立時這一層當成沒有值，往下一層。
+/// </summary>
+public record DefaultChainWhen(long FieldId, bool Parent, bool? Eq = null, List<long>? OptionIds = null);
 
 /// <summary>
 /// 位數來源（欄位 Id 版）。FieldId 是整數欄位：本筆、表頭（Parent），或經參照讀取（Via：第一層是本模組參照欄位，Parent 時是表頭的參照欄位；

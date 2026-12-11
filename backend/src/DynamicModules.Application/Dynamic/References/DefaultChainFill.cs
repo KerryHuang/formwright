@@ -49,9 +49,11 @@ public class DefaultChainFill(
         {
             var chain = field.Config.DefaultChain!;
             // onCreateOnly 的層在更新時不求值，也就不會觸發重算；flagged 沒有依賴的本列欄位
-            var skip = previous is not null && !chain.Where(l => !l.OnCreateOnly).Any(l => l.Lookup is { } t ? t.OwnFieldIds().Any(OwnValueChanged)
+            var skip = previous is not null && !chain.Where(l => !l.OnCreateOnly).Any(l => (l.Lookup is { } t ? t.OwnFieldIds().Any(OwnValueChanged)
                     : l.FlaggedFieldId is not null ? false
-                    : l.Parent ? changedParentRefIds.Contains(l.RefFieldId) : OwnRefChanged(l.RefFieldId));
+                    : l.Parent ? changedParentRefIds.Contains(l.RefFieldId) : OwnRefChanged(l.RefFieldId))
+                    // 條件欄位改了也重算（s3c K-08）：表頭的條件欄位由明細寫入端放進 changedParentRefIds
+                    || l.When is { } w && (w.Parent ? changedParentRefIds.Contains(w.FieldId) : OwnValueChanged(w.FieldId)));
             // 使用者在同一個請求手改了本欄位：不覆蓋（ReferenceFill 的 untouched 判斷）
             skip |= userCanWrite(field) && input.TryGetValue(field.Key, out var typed) && !DefaultChain.IsEmpty(typed)
                 && (previous is null || manual?.Contains(field.Key) == true || !Same(typed, previous.GetValueOrDefault(field.Key)));
@@ -66,6 +68,7 @@ public class DefaultChainFill(
             {
                 JsonElement? candidate;
                 if (link.OnCreateOnly && previous is not null) candidate = null;
+                else if (link.When is { } when && !WhenHolds(when)) candidate = null;
                 else if (link.Lookup is { } table)
                 {
                     candidate = await lookups.ValueAsync(module, field, table, MergedRow(), parentValues, null, ct);
@@ -116,6 +119,15 @@ public class DefaultChainFill(
                 onlyFieldIds: chainedRefs, parentValues: parentValues));
         return systemKeys;
 
+        // 條件（s3c K-08）：布林欄位沒有值當否；下拉欄位的值要在選項中；判斷不到（拿不到表頭）當不成立
+        bool WhenHolds(DefaultChainWhen when)
+        {
+            var source = when.Parent ? parentValues : MergedRow();
+            if (source is null) return false;
+            var value = source.GetValueOrDefault($"f_{when.FieldId}");
+            if (when.Eq is { } eq) return (value is { ValueKind: JsonValueKind.True }) == eq;
+            return value is { ValueKind: JsonValueKind.String } s && (when.OptionIds ?? []).Any(o => s.GetString() == $"opt_{o}");
+        }
         bool OwnValueChanged(long fieldId) =>
             input.TryGetValue(LookupReader.KeyOfField(fieldId), out var after)
             && Domain.Lookups.LookupMatch.KeyOf(after) != Domain.Lookups.LookupMatch.KeyOf(previous?.GetValueOrDefault(LookupReader.KeyOfField(fieldId)));

@@ -126,6 +126,8 @@ export interface FieldConfig {
 export interface DefaultChainLink {
   refFieldId: number; parent: boolean; fieldId: number; lookup?: ChainLookup | null;
   flaggedFieldId?: number | null; onCreateOnly?: boolean;
+  /** 這一層的條件（s3c K-08）：本列（parent 時表頭）的布林欄位等於 eq，或下拉欄位值在 optionIds；由伺服器求值。 */
+  when?: { fieldId: number; parent: boolean; eq?: boolean | null; optionIds?: number[] | null } | null;
 }
 /** 查表鏈項裡前端用得到的部分：哪些本列欄位變了要重新試算。 */
 export interface ChainLookup {

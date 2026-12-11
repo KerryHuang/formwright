@@ -118,4 +118,16 @@ public static partial class AppPackageValidator
         Pairs("match", "field", "eq");
         Pairs("defaults", "from", "to");
     }
+
+    /// <summary>帶值鏈一層的 when（s3c K-08）：field 是本模組欄位代號或 $parent.表頭欄位代號；eq（布林）與 in（選項代號）二擇一。型別由建欄規則驗。</summary>
+    private static void DefaultChainWhenShape(string at, JsonElement link, List<string> errors)
+    {
+        if (!link.TryGetProperty("when", out var when)) return;
+        var hasEq = when.ValueKind == JsonValueKind.Object && when.TryGetProperty("eq", out var eq) && eq.ValueKind is JsonValueKind.True or JsonValueKind.False;
+        var hasIn = when.ValueKind == JsonValueKind.Object && when.TryGetProperty("in", out var list) && list.ValueKind == JsonValueKind.Array
+            && list.GetArrayLength() > 0 && list.EnumerateArray().All(x => x.ValueKind == JsonValueKind.String);
+        if (when.ValueKind != JsonValueKind.Object || ConfigString(when, "field") is not { Length: > 0 } || hasEq == hasIn
+            || when.EnumerateObject().Any(x => x.Name is not ("field" or "eq" or "in")))
+            errors.Add($"{at}: config.defaultChain[].when 要寫 field，並以 eq（布林）或 in（選項代號陣列）二擇一");
+    }
 }

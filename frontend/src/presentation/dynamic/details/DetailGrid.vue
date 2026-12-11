@@ -66,16 +66,19 @@ const manualCell = (f: SchemaField, r: DetailRowState, state: RuleState) =>
   !!r.manualTraceFields?.includes(f.key) && !state.readOnlyAll && !state.readOnly.has(f.id);
 
 /** 帶值鏈裡有查表項的欄位只能由伺服器求值（走列試算）；其餘的鏈在前端預覽。 */
-const hasLookupLink = (f: SchemaField) => !!f.config.defaultChain?.some((l) => l.lookup || l.flaggedFieldId);
+const hasLookupLink = (f: SchemaField) => !!f.config.defaultChain?.some((l) => l.lookup || l.flaggedFieldId || l.when);
 /** 走伺服器試算的整條鏈引用的本列欄位：查表項的條件，加上一般項的參照。 */
-const lookupChainKeys = computed(() => fields.value.filter(hasLookupLink).flatMap((f) => f.config.defaultChain!.flatMap(({ lookup, refFieldId, parent, flaggedFieldId }) => (!lookup
-  ? [parent || flaggedFieldId ? null : refFieldId]
-  : [
-    ...lookup.match.filter((m) => !m.eqParent).map((m) => m.eqFieldId),
-    lookup.date && !lookup.date.parent ? lookup.date.onOrBeforeFieldId : null,
-    lookup.baseline ? lookup.baseline.refFieldId ?? lookup.baseline.fieldId : null,
-    lookup.baseline?.onFieldId,
-  ]))).filter((id): id is number => !!id).map((id) => `f_${id}`));
+const lookupChainKeys = computed(() => fields.value.filter(hasLookupLink).flatMap((f) => f.config.defaultChain!.flatMap(({ lookup, refFieldId, parent, flaggedFieldId, when }) => [
+  when && !when.parent ? when.fieldId : null,   // 條件（s3c K-08）的本列欄位改了也試算
+  ...(!lookup
+    ? [parent || flaggedFieldId ? null : refFieldId]
+    : [
+      ...lookup.match.filter((m) => !m.eqParent).map((m) => m.eqFieldId),
+      lookup.date && !lookup.date.parent ? lookup.date.onOrBeforeFieldId : null,
+      lookup.baseline ? lookup.baseline.refFieldId ?? lookup.baseline.fieldId : null,
+      lookup.baseline?.onFieldId,
+    ]),
+])).filter((id): id is number => !!id).map((id) => `f_${id}`));
 /** 查表帶值、候選條件或小數位會用到的欄位改了就試算：參照（品項、單位）與數量、單價這些依列而定的欄位。 */
 const previewTriggers = computed(() => {
   const keys = new Set(lookupChainKeys.value);

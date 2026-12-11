@@ -76,6 +76,7 @@ public static class MessageText
         // 明細追溯欄位（pb1 D-17）
         FieldLineTraceDesignerLocked = nameof(FieldLineTraceDesignerLocked), FieldLineTraceReadOnly = nameof(FieldLineTraceReadOnly),
         FieldHeaderTraceDesignerLocked = nameof(FieldHeaderTraceDesignerLocked),
+        FieldDefaultChainWhenInvalid = nameof(FieldDefaultChainWhenInvalid),
         LinePickMultipleNotDetail = nameof(LinePickMultipleNotDetail), LinePickMatchInvalid = nameof(LinePickMatchInvalid), LinePickDefaultsInvalid = nameof(LinePickDefaultsInvalid),
         FieldLineTraceValueSetting = nameof(FieldLineTraceValueSetting), TemplateLineTraceNotSupported = nameof(TemplateLineTraceNotSupported),
         DeleteReferenced = nameof(DeleteReferenced), DeleteLockedReferenced = nameof(DeleteLockedReferenced),
@@ -1019,6 +1020,10 @@ public static class MessageText
             "where.via ต้องเป็นฟิลด์ที่ใช้งานอยู่ของโมดูลรายการติดตามและอ้างอิงโมดูลไดนามิก", "where.via phải là trường đang dùng của mô-đun dòng truy vết và tham chiếu tới mô-đun động"),
         [LinePickWhereInvalid] = ("where 的條件欄位必須是下拉欄位，且至少列一個它的選項", "The where condition field must be a dropdown field, with at least one of its options listed",
             "ฟิลด์เงื่อนไขของ where ต้องเป็นฟิลด์ดรอปดาวน์ และระบุอย่างน้อยหนึ่งตัวเลือกของฟิลด์นั้น", "Trường điều kiện của where phải là trường danh sách thả xuống và liệt kê ít nhất một lựa chọn của nó"),
+        [FieldDefaultChainWhenInvalid] = ("帶值鏈的 when 要是本模組（或表頭）另一個啟用中的布林欄位配 eq，或下拉欄位配至少一個它的選項",
+            "A default chain when must be another active boolean field of this module (or its header) with eq, or a dropdown field with at least one of its options",
+            "when ของลำดับค่าเริ่มต้นต้องเป็นฟิลด์บูลีนอื่นที่ใช้งานอยู่ของโมดูลนี้ (หรือส่วนหัว) พร้อม eq หรือฟิลด์ดรอปดาวน์พร้อมตัวเลือกอย่างน้อยหนึ่งรายการ",
+            "when của chuỗi mặc định phải là một trường boolean khác đang dùng của mô-đun này (hoặc phần đầu) kèm eq, hoặc trường danh sách chọn kèm ít nhất một lựa chọn của nó"),
         [LinePickMultipleNotDetail] = ("linePick.multiple 只能用在明細模組的追溯欄位", "linePick.multiple can only be used on a trace field of a detail module",
             "linePick.multiple ใช้ได้เฉพาะฟิลด์ติดตามของโมดูลรายการย่อย", "linePick.multiple chỉ dùng được cho trường truy vết của mô-đun chi tiết"),
         [LinePickMatchInvalid] = ("linePick.match 的 field 必須是追溯列或其表頭啟用中的欄位，eq 必須是本模組或本模組表頭啟用中、型別相同的欄位",

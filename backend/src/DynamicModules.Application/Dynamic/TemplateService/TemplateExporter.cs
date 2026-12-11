@@ -524,6 +524,16 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                     }
                     if (exported is null) continue;
                     if (link.OnCreateOnly) exported["onCreateOnly"] = true;
+                    // s3c K-08：when 換回本模組欄位代號或 $parent.表頭欄位代號、選項代號；解析不了整個鏈不匯出
+                    if (link.When is { } when)
+                    {
+                        var codes = (when.OptionIds ?? []).Select(id => OptionCodeOrNull(id)).ToList();
+                        if (!Exported.Contains(when.FieldId) || codes.Any(c => c is null)) continue;
+                        var w = new JsonObject { ["field"] = (when.Parent ? "$parent." : "") + Code(when.FieldId) };
+                        if (when.Eq is { } eq) w["eq"] = eq;
+                        if (when.OptionIds is { Count: > 0 }) w["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+                        exported["when"] = w;
+                    }
                     links.Add(exported);
                 }
                 if (links.Count == chain.Count) node["defaultChain"] = links;
