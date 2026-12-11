@@ -2355,7 +2355,6 @@
                 "vi": "Số chứng từ"
               },
               "config": {
-                "showInList": true,
                 "isFilterable": true
               }
             },
