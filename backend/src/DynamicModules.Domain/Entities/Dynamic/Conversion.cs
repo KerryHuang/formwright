@@ -50,6 +50,10 @@ public record ConversionLines(
     /// <summary>子表複製（s2g5 C-05，D-109）：每轉一列，把來源列的子表列依對應複製到目標列的子表；null 是不複製。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ConversionSubLines? SubLines { get; init; }
+
+    /// <summary>任一成立（s3c K-11，格式 31）：有值時來源明細列要符合其中至少一條（和 Where 同時存在時兩者都要成立）；null 是不限。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ConversionLineWhere>? AnyOf { get; init; }
 }
 
 /// <summary>
@@ -97,4 +101,10 @@ public record ConversionLineWhere(long? ViaFieldId, long FieldId, List<long> Opt
 {
     /// <summary>布林條件（s2g5，只用在事件 eachWhere）：有值時 FieldId 是布林欄位、OptionIds 為空；沒有值的布林欄位視同 false。</summary>
     public bool? Is { get; init; }
+
+    /// <summary>判斷不到時的結果（s3c K-11，只用在轉換明細）：match 當成符合；null 或 skip 當不符合（D-10 既有行為）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OnEmpty { get; init; }
+
+    public const string OnEmptyMatch = "match", OnEmptySkip = "skip";
 }

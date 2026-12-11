@@ -112,7 +112,7 @@ internal sealed class IntegrationWorld
         var chainFields = decl.Fields.SelectMany(f => TemplateService.TemplateGraph.ConfigArray(f.Config, "defaultChain") is { } chain
             ? chain.EnumerateArray().Select(l => l.ValueKind == System.Text.Json.JsonValueKind.Object ? TemplateService.TemplateGraph.ConfigString(l, "field") : null)
             : []);
-        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).Concat(traceWhere).Concat(eachWhere).Concat(chainFields).OfType<string>()
+        var masterIds = (decl.Conversions ?? []).SelectMany(c => (c.Lines?.AnyOf ?? []).Select(w => w.Field).Prepend(c.Lines?.Where?.Field)).Concat(pickWhere).Concat(traceWhere).Concat(eachWhere).Concat(chainFields).OfType<string>()
             .Select(f => f.IndexOf('/') is > 0 and var slash ? f[..slash] : null).OfType<string>()
             // 整合的參照欄位也可以直接指向 requires.masters 的主檔模組（§10；套件驗證已放行）
             .Concat(decl.Fields.Select(f => TemplateService.TemplateGraph.ConfigObject(f.Config, "refTarget") is { } t

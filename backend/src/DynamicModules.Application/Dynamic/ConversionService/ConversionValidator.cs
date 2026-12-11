@@ -136,6 +136,13 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         CheckCopy(lines.Copy, from, to, traceKeys, "definition.lines.copy", errors);
         if (lines.Where is { } where && !OptionsValid(where, await WhereFieldAsync(where, sourceLine, ct)))
             Err("definition.lines.where", ConversionMessages.WhereInvalid);
+        // s3c K-11：anyOf 每條同 where；onEmpty 只收 match、skip
+        foreach (var (w, i) in (lines.AnyOf ?? []).Select((w, i) => (w, i)))
+            if (!OptionsValid(w, await WhereFieldAsync(w, sourceLine, ct)) || w.Is is not null)
+                Err($"definition.lines.anyOf[{i}]", ConversionMessages.WhereInvalid);
+        if ((lines.AnyOf ?? []).Prepend(lines.Where).OfType<ConversionLineWhere>()
+            .Any(w => w.OnEmpty is not (null or ConversionLineWhere.OnEmptyMatch or ConversionLineWhere.OnEmptySkip)))
+            Err("definition.lines.where", ConversionMessages.WhereInvalid);
         if (lines.SubLines is { } sub) await CheckSubLinesAsync(sub, sourceLine, targetLine, errors, ct);
     }
 

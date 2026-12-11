@@ -195,8 +195,8 @@ public class ConvertRecordHandler(
                 errors[$"lines[{i}].sourceLineId"] = [MessageRef.Literal(LineNotOfSource)];
                 continue;
             }
-            // 明細條件（D-09、D-10）：不符合（含判斷不到）的列不能轉
-            if (lines.Where is { } where && !await filter.MatchesAsync(where, sourceLineModule, values!, ct))
+            // 明細條件（D-09、D-10；s3c K-11 anyOf、onEmpty）：不符合（含判斷不到且沒設 onEmpty: match）的列不能轉
+            if (!await filter.LineMatchesAsync(lines, sourceLineModule, values!, ct))
             {
                 errors[$"lines[{i}].sourceLineId"] = [MessageRef.Literal(ConversionMessages.LineNotMatched)];
                 continue;

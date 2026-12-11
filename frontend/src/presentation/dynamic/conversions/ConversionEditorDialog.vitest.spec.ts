@@ -285,8 +285,17 @@ describe('ConversionEditorDialog 扣量履約欄位（s2e §5.6、D-F3）', () =
     expect(q('conversion-fulfills')?.querySelector('input, select')).toBeNull();
   });
 
+  it('唯讀提示積木包宣告的任一成立明細條件（s3c K-11）', async () => {
+    const c = conversion();
+    c.definition.lines!.anyOf = [{ fieldId: 32, optionIds: [1] }, { fieldId: 32, optionIds: [2], onEmpty: 'match' }];
+    await mountDialog(c);
+    expect(q('conversion-any-of')?.textContent).toContain('2');
+    expect(q('conversion-any-of')?.querySelector('input, select')).toBeNull();
+  });
+
   it('沒有宣告時不顯示', async () => {
     await mountDialog(conversion());
+    expect(q('conversion-any-of')).toBeNull();
     expect(q('conversion-fulfills')).toBeNull();
     expect(q('conversion-same')).toBeNull();
   });

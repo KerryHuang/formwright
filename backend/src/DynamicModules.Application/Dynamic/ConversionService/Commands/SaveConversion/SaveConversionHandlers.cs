@@ -84,6 +84,9 @@ public class UpdateConversionHandler(
                     return CreateConversionHandler.SubLinesLocked();
             }
             else if (keptSub is not null) return CreateConversionHandler.SubLinesLocked();
+            // 任一成立的明細條件（s3c K-11）：設計器還沒有編輯畫面，存檔沒帶就保留原值（同 subLines 的省略規則）
+            if (input.Definition.Lines is { AnyOf: null } anyIn && conversion.Definition.Lines?.AnyOf is { } keptAny)
+                input = input with { Definition = input.Definition with { Lines = anyIn with { AnyOf = keptAny } } };
         }
         if (await validator.ValidateAsync(input, ct, conversion.NameI18n) is { } invalid) return invalid;
 

@@ -394,7 +394,8 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             if (d.Lines is { } l)
                 refs.AddRange(l.Copy.SelectMany(m => new[] { m.From, m.To }).Concat([l.Quantity.From, l.Quantity.To, l.SourceLineFieldId]));
             // 明細條件（pb1 TD-06）：via 與條件欄位；選項只能停用不能刪，停用後由執行前重驗判成失效
-            if (d.Lines?.Where is { } w) refs.AddRange(w.ViaFieldId is { } via ? [via, w.FieldId] : [w.FieldId]);
+            foreach (var w in (d.Lines?.AnyOf ?? []).Prepend(d.Lines?.Where).OfType<ConversionLineWhere>())   // s3c K-11：anyOf 同 where
+                refs.AddRange(w.ViaFieldId is { } via ? [via, w.FieldId] : [w.FieldId]);
             // 子表（s2g5 D-109，fix2 C4）：複製的欄位、追溯欄位與兩個子表模組
             var sub = d.Lines?.SubLines;
             if (sub is not null)

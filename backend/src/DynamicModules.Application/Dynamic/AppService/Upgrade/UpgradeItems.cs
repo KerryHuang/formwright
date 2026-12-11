@@ -257,8 +257,8 @@ public static class UpgradeItems
         foreach (var c in p.Conversions)
         {
             // 明細條件的選項也是依賴（<條件欄位所屬模組>.<選項代號>），新版新增的選項要先建才能被轉換引用
-            var whereOptions = c.Lines?.Where is { Field: { } wf } w && wf.LastIndexOf('.') > 0
-                ? w.In.Select(code => $"{wf[..wf.LastIndexOf('.')]}.{code}") : [];
+            var whereOptions = (c.Lines?.AnyOf ?? []).Prepend(c.Lines?.Where).OfType<AppConversionWhere>()   // s3c K-11：anyOf 同 where
+                .Where(w => w.Field is { } wf && wf.LastIndexOf('.') > 0).SelectMany(w => w.In.Select(code => $"{w.Field[..w.Field.LastIndexOf('.')]}.{code}"));
             Add(Coded("conversions", "conversion", c.Code, c.Source, c.Name, WithoutTolerance(c),
                 c.SourceStates.Select(x => $"{c.Source}.{x}").Concat(whereOptions)));
         }

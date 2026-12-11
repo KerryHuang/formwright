@@ -96,7 +96,7 @@ public class GetRecordConversionsHandler(
         {
             var values = RecordValueProcessor.Parse(row.ValuesJson);
             // 明細條件（D-09～D-13）：不符合的列不列、不計未轉量；已轉過後來不符合的列照樣不列（已轉量照算在帳本裡）
-            if (cfg.Where is { } where && !await filter.MatchesAsync(where, sourceLine, values, ct)) continue;
+            if (!await filter.LineMatchesAsync(cfg, sourceLine, values, ct)) continue;   // s3c K-11：含 anyOf
             var qty = ConversionLedger.NumberOf(values, qtyField.Key) ?? 0;
             var done = converted.GetValueOrDefault(row.Id);
             var percent = TolerancePercent.Of(qtyField, values, cfg.TolerancePercent) ?? 0;

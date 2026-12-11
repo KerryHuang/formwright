@@ -789,15 +789,16 @@ public sealed partial class AppExporter(
                 var qty = Copy(l.Quantity);
                 var copies = l.Copy.Select(Copy).ToList();
                 // 明細條件：via、條件欄位用限定名（主檔欄位是主檔符號），選項用條件欄位的選項代號
-                AppConversionWhere? where = null;
-                if (l.Where is { } w)
+                AppConversionWhere? WhereOf(ConversionLineWhere w)
                 {
                     var via = w.ViaFieldId is { } viaId ? names.Field(viaId) : null;
                     var field = names.Field(w.FieldId);
                     var codes = w.OptionIds.Select(o => names.Option(w.FieldId, o)).ToList();
-                    if ((w.ViaFieldId is null || via is not null) && field is not null && codes.All(x => x is not null))
-                        where = new AppConversionWhere(via, field, codes.OfType<string>().ToList());
+                    return (w.ViaFieldId is null || via is not null) && field is not null && codes.All(x => x is not null)
+                        ? new AppConversionWhere(via, field, codes.OfType<string>().ToList()) { OnEmpty = w.OnEmpty } : null;
                 }
+                var where = l.Where is { } lw ? WhereOf(lw) : null;
+                var anyOf = l.AnyOf?.Select(WhereOf).ToList();   // s3c K-11
                 var fulfills = l.FulfillsFieldId is { } fulfillsId ? names.Field(fulfillsId) : null;   // s2e D-F4：有值才寫出
                 // 子表複製（D-109）：子表模組、對應欄位、追溯欄位都要匯得出
                 AppConversionSubLines? subLines = null;
@@ -810,9 +811,10 @@ public sealed partial class AppExporter(
                         subLines = new AppConversionSubLines(codeOf[ssm.Id], codeOf[stm.Id], subCopies.OfType<AppCopy>().ToList(), subTrace) { Quantity = subQty };
                 }
                 if (sm is null || tm is null || trace is null || qty is null || copies.Any(x => x is null) || (l.Where is not null && where is null)
+                    || anyOf?.Any(x => x is null) == true
                     || (l.FulfillsFieldId is not null && fulfills is null) || (l.SubLines is not null && subLines is null)) ok = false;
                 else lines = new AppConversionLines(codeOf[sm.Id], codeOf[tm.Id], trace, qty, copies.OfType<AppCopy>().ToList(), where,
-                    l.TolerancePercent > 0 ? l.TolerancePercent : null, fulfills) { SubLines = subLines };   // D-11：0 與沒設不寫出
+                    l.TolerancePercent > 0 ? l.TolerancePercent : null, fulfills) { SubLines = subLines, AnyOf = anyOf?.OfType<AppConversionWhere>().ToList() };   // D-11：0 與沒設不寫出
             }
             if (!ok)
             {

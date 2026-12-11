@@ -21,7 +21,21 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
     /// <param name="sourceLineModule">來源明細模組（要已載入區塊與欄位）。</param>
     public async Task<bool> MatchesAsync(
         ConversionLineWhere where, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct) =>
-        await EvaluateAsync(where, sourceLineModule, lineValues, ct) == true;
+        await EvaluateAsync(where, sourceLineModule, lineValues, ct) ?? where.OnEmpty == ConversionLineWhere.OnEmptyMatch;
+
+    /// <summary>
+    /// 轉換明細的條件（s3c K-11）：where（有的話）要成立，anyOf（有的話）至少一條成立；每條判斷不到時依自己的 onEmpty
+    /// （match 當符合，省略或 skip 當不符合）。
+    /// </summary>
+    public async Task<bool> LineMatchesAsync(
+        ConversionLines lines, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct)
+    {
+        if (lines.Where is { } where && !await MatchesAsync(where, sourceLineModule, lineValues, ct)) return false;
+        if (lines.AnyOf is not { Count: > 0 } anyOf) return true;
+        foreach (var w in anyOf)
+            if (await MatchesAsync(w, sourceLineModule, lineValues, ct)) return true;
+        return false;
+    }
 
     /// <summary>
     /// 三態判斷（事件的 eachWhere 用，s2e §4.10）：true 符合、false 有值但不在選項裡、null 判斷不到（via 空白、指向的記錄已刪除、

@@ -933,10 +933,15 @@ export interface ConversionLines {
     sourceModuleKey: string; targetModuleKey: string; sourceField?: number;
     copy?: FillMap[]; quantity?: { from: number; to: number; sourceField?: number };
   } | null;
+  /** 任一成立的明細條件（s3c K-11）：由積木包宣告，設計器只顯示提示；存檔不帶、後端保留原值。 */
+  anyOf?: ConversionLineWhere[] | null;
 }
 
-/** Without `viaFieldId` the dropdown `fieldId` is on the source line itself; with it, on the module that reference points at. */
-export interface ConversionLineWhere { viaFieldId?: number; fieldId: number; optionIds: number[] }
+/**
+ * Without `viaFieldId` the dropdown `fieldId` is on the source line itself; with it, on the module that reference points at.
+ * `onEmpty`（s3c K-11）：判斷不到時 match 當符合；由積木包宣告，編輯器照原值帶回。
+ */
+export interface ConversionLineWhere { viaFieldId?: number; fieldId: number; optionIds: number[]; onEmpty?: 'match' | 'skip' | null }
 
 /** One choice of GET /modules/{sourceLineModule}/conversion-where-options; the first (no `viaFieldId`) is the line itself. */
 export interface ConversionWhereSource {

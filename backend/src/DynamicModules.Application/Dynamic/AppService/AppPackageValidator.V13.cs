@@ -151,13 +151,16 @@ public static partial class AppPackageValidator
                         errors.Add($"{cat}.lines.subLines.quantity: 數量欄位必須分別是夥伴來源子表與目標子表模組的欄位");
                 }
             }
-            if (lines.Where is { } where)
+            // s3c K-11：anyOf 的每一條和 where 同樣驗
+            foreach (var (where, wat) in (lines.AnyOf ?? []).Select((x, k) => (x, $"{cat}.lines.anyOf[{k}]")).Prepend((lines.Where!, $"{cat}.lines.where")).Where(x => x.Item1 is not null))
             {
                 if (where.Via is not null && !Of(where.Via, lines.SourceModule!))
-                    errors.Add($"{cat}.lines.where.via: {where.Via} 必須是夥伴來源明細 {lines.SourceModule} 的欄位");
+                    errors.Add($"{wat}.via: {where.Via} 必須是夥伴來源明細 {lines.SourceModule} 的欄位");
                 if (where.Via is null && !Of(where.Field, lines.SourceModule!) || where.Via is not null && SplitPartner(where.Field) is null)
-                    errors.Add($"{cat}.lines.where.field: {where.Field} 必須是夥伴來源明細或 via 目標模組的下拉欄位（夥伴或主檔符號）");
-                if (where.In.Count == 0 || where.In.Distinct().Count() != where.In.Count) errors.Add($"{cat}.lines.where.in: 至少要有一個選項代號，且不能重複");
+                    errors.Add($"{wat}.field: {where.Field} 必須是夥伴來源明細或 via 目標模組的下拉欄位（夥伴或主檔符號）");
+                if (where.In.Count == 0 || where.In.Distinct().Count() != where.In.Count) errors.Add($"{wat}.in: 至少要有一個選項代號，且不能重複");
+                if (where.OnEmpty is not (null or ConversionLineWhere.OnEmptyMatch or ConversionLineWhere.OnEmptySkip))
+                    errors.Add($"{wat}.onEmpty: 只能是 match 或 skip");
             }
         }
     }
@@ -188,8 +191,17 @@ public static partial class AppPackageValidator
             name is not null && fields.TryGetValue(name, out var f) && SplitQualified(name)?.Module == module ? f : null;
         for (var i = 0; i < p.Conversions.Count; i++)
         {
-            if (p.Conversions[i]?.Lines is not { Where: { } where, SourceModule: { } sourceModule }) continue;
-            var at = $"conversions[{i}].lines.where";
+            if (p.Conversions[i]?.Lines is not { SourceModule: { } sourceModule } cl) continue;
+            // s3c K-11：anyOf 的每一條和 where 同樣驗
+            if (cl.Where is { } w0) CheckWhere(w0, $"conversions[{i}].lines.where", sourceModule);
+            foreach (var (wk, k) in (cl.AnyOf ?? []).Select((x, k) => (x, k)))
+                if (wk is not null) CheckWhere(wk, $"conversions[{i}].lines.anyOf[{k}]", sourceModule);
+        }
+
+        void CheckWhere(AppConversionWhere where, string at, string sourceModule)
+        {
+            if (where.OnEmpty is not (null or ConversionLineWhere.OnEmptyMatch or ConversionLineWhere.OnEmptySkip))
+                errors.Add($"{at}.onEmpty: 只能是 match 或 skip");
             var owner = sourceModule;
             if (where.Via is not null)
             {
@@ -207,7 +219,7 @@ public static partial class AppPackageValidator
                     || (targetModule is not null && FieldsOf(targetModule).Any(IsDetailReference)))
                 {
                     errors.Add($"{at}.via: {where.Via} 必須是來源明細模組 {sourceModule} 的一般參照欄位，指向本套件或 requires.masters 主檔的非明細模組");
-                    continue;
+                    return;
                 }
                 owner = target.App is null ? target.Key : $"{target.App}/{target.Key}";
             }
@@ -218,7 +230,7 @@ public static partial class AppPackageValidator
                 if (def is null)
                 {
                     errors.Add($"{at}.field: {where.Field} 必須是模組 {owner} 的欄位");
-                    continue;
+                    return;
                 }
             }
             else
@@ -226,13 +238,13 @@ public static partial class AppPackageValidator
                 if (MasterScope.Parse(where.Field) is not { Tail: not null } s || $"{s.App}/{s.Module}" != owner)
                 {
                     errors.Add($"{at}.field: {where.Field} 必須是主檔模組 {owner} 的欄位（主檔符號）");
-                    continue;
+                    return;
                 }
                 (def, var why) = scope.Field(where.Field!);
                 if (why is not null)
                 {
                     errors.Add($"{at}.field: {why}");
-                    continue;
+                    return;
                 }
             }
             if (def is not null && def.Type != FieldType.Enum) errors.Add($"{at}.field: 明細條件只能用下拉欄位，{where.Field} 不是");

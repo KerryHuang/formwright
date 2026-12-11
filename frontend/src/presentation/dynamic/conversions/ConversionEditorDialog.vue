@@ -119,6 +119,8 @@ const fulfillsLabel = computed(() => {
   const field = lineSource.data.value?.blocks.flatMap((b) => b.fields).find((f) => f.id === id);
   return field ? resolveI18n(field.label, locale.value) : `#${id}`;
 });
+// 任一成立的明細條件（s3c K-11）只能由積木包宣告：顯示條數提示，存檔不帶、後端保留原值
+const anyOfCount = computed(() => props.conversion?.definition.lines?.anyOf?.length ?? 0);
 // 表頭一致欄位只能由積木包宣告（s2g2 C-18）：唯讀顯示目標欄位名稱，存檔不帶、後端保留原值
 const sameLabels = computed(() => {
   const ids = props.conversion?.definition.header.same ?? [];
@@ -275,6 +277,10 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
                 type="number" min="0" max="100" step="0.01" outlined dense data-testid="conversion-tolerance"
                 @update:model-value="(v) => (form.tolerancePercent = v === '' || v === null ? null : Number(v))"
               />
+              <div v-if="anyOfCount" class="text-body2" data-testid="conversion-any-of">
+                {{ t('docflow.conversion.anyOf', { n: anyOfCount }) }}
+                <div class="text-caption text-muted">{{ t('docflow.conversion.anyOfHint') }}</div>
+              </div>
               <div v-if="fulfillsLabel" class="text-body2" data-testid="conversion-fulfills">
                 {{ t('docflow.conversion.fulfills', { field: fulfillsLabel }) }}
                 <div class="text-caption text-muted">{{ t('docflow.conversion.fulfillsHint') }}</div>

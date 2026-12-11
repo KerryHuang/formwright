@@ -227,6 +227,9 @@ public record AppConversionLines(
 
     /// <summary>格式 22（s2g5 D-109）：轉換時一起複製子表。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppConversionSubLines? SubLines { get; init; }
+
+    /// <summary>格式 31（s3c K-11）：任一成立的明細條件。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppConversionWhere>? AnyOf { get; init; }
 }
 
 /// <summary>
@@ -246,6 +249,9 @@ public record AppConversionSubLines(string SourceModule, string TargetModule, Li
 public record AppConversionWhere(string? Via, string Field, List<string> In)
 {
     public List<string> In { get; init; } = In ?? [];
+
+    /// <summary>格式 31（s3c K-11，只用在轉換明細）：判斷不到時 match 當符合、skip（省略）當不符合。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? OnEmpty { get; init; }
 }
 
 /// <summary>
