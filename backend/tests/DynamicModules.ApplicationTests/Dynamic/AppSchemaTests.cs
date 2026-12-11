@@ -109,6 +109,13 @@ public class AppSchemaTests
     {
         package.AsObject().Remove("feeds");
         package.AsObject().Remove("periodLocks");   // 格式 25（s3b1）
+        // 格式 30（s3c1）：應用程式積木包的 seedRecords（K-12）；效果的 lines（K-01）與 set 的 chain、lookup（K-02）整個效果拿掉
+        if ((string?)package["manifest"]?["kind"] != "master") package.AsObject().Remove("seedRecords");
+        static bool Uses30(JsonNode fx) => fx["lines"] is not null
+            || (fx["set"]?.AsArray() ?? []).Any(s => s!["chain"] is not null || s["lookup"] is not null);
+        foreach (var events in new[] { package["events"] as JsonArray }.Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["events"] as JsonArray)).OfType<JsonArray>())
+            foreach (var ev in events)
+                foreach (var fx in ev!["effects"]!.AsArray().Where(fx => Uses30(fx!)).ToList()) ev["effects"]!.AsArray().Remove(fx);
         // 格式 29（v1）：看板檢視整份拿掉（清單檢視沒有 display、board）
         foreach (var views in (package["modules"]?.AsArray() ?? []).Select(m => m!["views"]).OfType<JsonArray>())
             foreach (var v in views.Where(v => v!["display"] is not null || v["board"] is not null).ToList()) views.Remove(v);
@@ -209,6 +216,9 @@ public class AppSchemaTests
             foreach (var fx in effects.Where(fx => (string?)fx!["kind"] == "reverse" && fx["ofEffect"] is not null
                          && !effectKeys.Contains($"{fx["ofEvent"]}/{fx["ofEffect"]}")).ToList()) effects.Remove(fx);
         }
+        // 效果全被拿掉的事件整個拿掉（格式 30 的 lines／chain）
+        foreach (var events in new[] { package["events"] as JsonArray }.Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["events"] as JsonArray)).OfType<JsonArray>())
+            foreach (var ev in events.Where(e => e!["effects"]!.AsArray().Count == 0).ToList()) events.Remove(ev);
         // 檢查與貢獻欄位上引用子表的地方
         // 頂層與整合位置一樣處理（fix2 C3）；onEnter 依鍵存在性判斷，值是 null 也拿掉
         foreach (var checks in new[] { package["checks"] as JsonArray }.Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["checks"] as JsonArray)).OfType<JsonArray>())

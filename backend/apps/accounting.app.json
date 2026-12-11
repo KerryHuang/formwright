@@ -1,0 +1,5755 @@
+{
+  "format": "formwright-app",
+  "formatVersion": 30,
+  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對；科目、分錄與稅務做法未經會計師確認",
+  "manifest": {
+    "id": "accounting",
+    "version": "1.0.0",
+    "name": {
+      "zh-TW": "會計",
+      "en-US": "Accounting",
+      "th": "บัญชี",
+      "vi": "Kế toán"
+    },
+    "description": {
+      "zh-TW": "科目、手動傳票、傳票只能沖銷、銀行帳戶與對帳、試算表與財務報表",
+      "en-US": "Chart of accounts, manual journals, reverse-only vouchers, bank accounts and reconciliation, trial balance and financial statements",
+      "th": "ผังบัญชี ใบสำคัญทั่วไป ใบสำคัญที่กลับรายการได้เท่านั้น บัญชีธนาคารและการกระทบยอด งบทดลองและงบการเงิน",
+      "vi": "Hệ thống tài khoản, bút toán thủ công, chứng từ chỉ đảo được, tài khoản ngân hàng và đối chiếu, bảng cân đối thử và báo cáo tài chính"
+    },
+    "icon": "payments",
+    "requires": {
+      "masters": [
+        {
+          "id": "partner",
+          "modules": [
+            "partner"
+          ]
+        },
+        {
+          "id": "currency",
+          "modules": [
+            "currency"
+          ]
+        }
+      ]
+    }
+  },
+  "groups": [
+    {
+      "code": "clerk",
+      "name": {
+        "zh-TW": "會計人員",
+        "en-US": "Accounting clerk",
+        "th": "พนักงานบัญชี",
+        "vi": "Nhân viên kế toán"
+      }
+    },
+    {
+      "code": "cashier",
+      "name": {
+        "zh-TW": "出納",
+        "en-US": "Cashier",
+        "th": "พนักงานการเงิน",
+        "vi": "Thủ quỹ"
+      }
+    },
+    {
+      "code": "manager",
+      "name": {
+        "zh-TW": "會計主管",
+        "en-US": "Accounting manager",
+        "th": "ผู้จัดการบัญชี",
+        "vi": "Kế toán trưởng"
+      }
+    },
+    {
+      "code": "viewer",
+      "name": {
+        "zh-TW": "會計查詢",
+        "en-US": "Accounting viewer",
+        "th": "ผู้ดูข้อมูลบัญชี",
+        "vi": "Tra cứu Kế toán"
+      }
+    }
+  ],
+  "modules": [
+    {
+      "code": "account",
+      "key": "acc-account",
+      "name": {
+        "zh-TW": "科目",
+        "en-US": "Chart of accounts",
+        "th": "ผังบัญชี",
+        "vi": "Hệ thống tài khoản"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "code",
+              "type": "text",
+              "label": {
+                "zh-TW": "科目代號",
+                "en-US": "Account code",
+                "th": "รหัสบัญชี",
+                "vi": "Mã tài khoản"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "科目名稱",
+                "en-US": "Account name",
+                "th": "ชื่อบัญชี",
+                "vi": "Tên tài khoản"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "category",
+              "type": "enum",
+              "label": {
+                "zh-TW": "科目分類",
+                "en-US": "Category",
+                "th": "หมวดบัญชี",
+                "vi": "Loại tài khoản"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "asset",
+                  "label": {
+                    "zh-TW": "資產",
+                    "en-US": "Assets",
+                    "th": "สินทรัพย์",
+                    "vi": "Tài sản"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "liability",
+                  "label": {
+                    "zh-TW": "負債",
+                    "en-US": "Liabilities",
+                    "th": "หนี้สิน",
+                    "vi": "Nợ phải trả"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "equity",
+                  "label": {
+                    "zh-TW": "權益",
+                    "en-US": "Equity",
+                    "th": "ส่วนของเจ้าของ",
+                    "vi": "Vốn chủ sở hữu"
+                  },
+                  "color": "purple"
+                },
+                {
+                  "code": "revenue",
+                  "label": {
+                    "zh-TW": "營業收入",
+                    "en-US": "Operating revenue",
+                    "th": "รายได้จากการดำเนินงาน",
+                    "vi": "Doanh thu hoạt động"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "cogs",
+                  "label": {
+                    "zh-TW": "營業成本",
+                    "en-US": "Cost of revenue",
+                    "th": "ต้นทุนขาย",
+                    "vi": "Giá vốn"
+                  },
+                  "color": "red"
+                },
+                {
+                  "code": "opex",
+                  "label": {
+                    "zh-TW": "營業費用",
+                    "en-US": "Operating expenses",
+                    "th": "ค่าใช้จ่ายในการดำเนินงาน",
+                    "vi": "Chi phí hoạt động"
+                  },
+                  "color": "red"
+                },
+                {
+                  "code": "nonop-income",
+                  "label": {
+                    "zh-TW": "營業外收益",
+                    "en-US": "Non-operating income",
+                    "th": "รายได้อื่น",
+                    "vi": "Thu nhập khác"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "nonop-expense",
+                  "label": {
+                    "zh-TW": "營業外費損",
+                    "en-US": "Non-operating expenses",
+                    "th": "ค่าใช้จ่ายอื่น",
+                    "vi": "Chi phí khác"
+                  },
+                  "color": "red"
+                },
+                {
+                  "code": "income-tax",
+                  "label": {
+                    "zh-TW": "所得稅",
+                    "en-US": "Income tax",
+                    "th": "ภาษีเงินได้",
+                    "vi": "Thuế thu nhập"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "parent",
+              "type": "reference",
+              "label": {
+                "zh-TW": "上層科目",
+                "en-US": "Parent account",
+                "th": "บัญชีแม่",
+                "vi": "Tài khoản cha"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "account"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "postable",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "可入帳",
+                "en-US": "Postable",
+                "th": "ลงบัญชีได้",
+                "vi": "Được hạch toán"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "needsPartner",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "需填往來對象",
+                "en-US": "Partner required",
+                "th": "ต้องระบุคู่ค้า",
+                "vi": "Bắt buộc đối tượng"
+              },
+              "config": {
+                "defaultValue": false
+              }
+            },
+            {
+              "code": "isBank",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "銀行或現金科目",
+                "en-US": "Bank or cash account",
+                "th": "บัญชีธนาคารหรือเงินสด",
+                "vi": "Tài khoản ngân hàng hoặc tiền mặt"
+              },
+              "config": {
+                "defaultValue": false,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "description",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ]
+    },
+    {
+      "code": "posting",
+      "key": "acc-posting",
+      "name": {
+        "zh-TW": "過帳設定",
+        "en-US": "Posting settings",
+        "th": "การตั้งค่าการลงบัญชี",
+        "vi": "Thiết lập hạch toán"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "role",
+              "type": "text",
+              "label": {
+                "zh-TW": "角色代碼",
+                "en-US": "Role code",
+                "th": "รหัสบทบาท",
+                "vi": "Mã vai trò"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "account",
+              "type": "reference",
+              "label": {
+                "zh-TW": "科目",
+                "en-US": "Account",
+                "th": "บัญชี",
+                "vi": "Tài khoản"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "account"
+                },
+                "required": true,
+                "showInList": true,
+                "refGuard": [
+                  {
+                    "field": "account.postable",
+                    "eq": true
+                  },
+                  {
+                    "field": "account.active",
+                    "eq": true
+                  }
+                ],
+                "lookup": {
+                  "activeField": "account.active"
+                }
+              }
+            },
+            {
+              "code": "remark",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "用在哪些單據",
+                "en-US": "Used by",
+                "th": "ใช้กับเอกสาร",
+                "vi": "Dùng cho chứng từ"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "settings",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "rules": [
+        {
+          "kind": "readOnly",
+          "targets": [
+            "field:role"
+          ],
+          "active": true,
+          "options": [],
+          "condition": {
+            "field": "role",
+            "op": "isNotEmpty"
+          }
+        }
+      ]
+    },
+    {
+      "code": "bank",
+      "key": "acc-bank",
+      "name": {
+        "zh-TW": "銀行帳戶",
+        "en-US": "Bank accounts",
+        "th": "บัญชีธนาคาร",
+        "vi": "Tài khoản ngân hàng"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "帳戶名稱",
+                "en-US": "Account name",
+                "th": "ชื่อบัญชี",
+                "vi": "Tên tài khoản"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "kind",
+              "type": "enum",
+              "label": {
+                "zh-TW": "種類",
+                "en-US": "Type",
+                "th": "ประเภท",
+                "vi": "Loại"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_bank",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "bank",
+                  "label": {
+                    "zh-TW": "銀行",
+                    "en-US": "Bank",
+                    "th": "ธนาคาร",
+                    "vi": "Ngân hàng"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "cash",
+                  "label": {
+                    "zh-TW": "現金",
+                    "en-US": "Cash",
+                    "th": "เงินสด",
+                    "vi": "Tiền mặt"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "note",
+                  "label": {
+                    "zh-TW": "票據",
+                    "en-US": "Notes",
+                    "th": "ตั๋วเงิน",
+                    "vi": "Thương phiếu"
+                  },
+                  "color": "orange"
+                }
+              ]
+            },
+            {
+              "code": "bankName",
+              "type": "text",
+              "label": {
+                "zh-TW": "銀行名稱",
+                "en-US": "Bank name",
+                "th": "ชื่อธนาคาร",
+                "vi": "Tên ngân hàng"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "accountNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "帳號",
+                "en-US": "Account no.",
+                "th": "เลขที่บัญชี",
+                "vi": "Số tài khoản"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "currency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "幣別",
+                "en-US": "Currency",
+                "th": "สกุลเงิน",
+                "vi": "Tiền tệ"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                },
+                "required": true,
+                "showInList": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "account",
+              "type": "reference",
+              "label": {
+                "zh-TW": "科目",
+                "en-US": "Account",
+                "th": "บัญชี",
+                "vi": "Tài khoản"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "account"
+                },
+                "required": true,
+                "showInList": true,
+                "refGuard": [
+                  {
+                    "field": "account.postable",
+                    "eq": true
+                  },
+                  {
+                    "field": "account.active",
+                    "eq": true
+                  },
+                  {
+                    "field": "account.isBank",
+                    "eq": true
+                  }
+                ],
+                "lookup": {
+                  "activeField": "account.active"
+                }
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "business",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ]
+    },
+    {
+      "code": "voucher",
+      "key": "acc-voucher",
+      "name": {
+        "zh-TW": "傳票",
+        "en-US": "Vouchers",
+        "th": "ใบสำคัญ",
+        "vi": "Chứng từ kế toán"
+      },
+      "kind": "standalone",
+      "titleField": "no",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "傳票號碼",
+                "en-US": "Voucher no.",
+                "th": "เลขที่ใบสำคัญ",
+                "vi": "Số chứng từ"
+              },
+              "config": {
+                "format": "JV-{yyyyMM}-{00000}",
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "voucherDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "入帳日期",
+                "en-US": "Posting date",
+                "th": "วันที่ลงบัญชี",
+                "vi": "Ngày hạch toán"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "kind",
+              "type": "enum",
+              "label": {
+                "zh-TW": "傳票類別",
+                "en-US": "Voucher type",
+                "th": "ประเภทใบสำคัญ",
+                "vi": "Loại chứng từ"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "receipt",
+                  "label": {
+                    "zh-TW": "收入",
+                    "en-US": "Receipt",
+                    "th": "รับ",
+                    "vi": "Thu"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "payment",
+                  "label": {
+                    "zh-TW": "支出",
+                    "en-US": "Payment",
+                    "th": "จ่าย",
+                    "vi": "Chi"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "transfer",
+                  "label": {
+                    "zh-TW": "轉帳",
+                    "en-US": "Transfer",
+                    "th": "โอน",
+                    "vi": "Chuyển khoản"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "opening",
+                  "label": {
+                    "zh-TW": "期初",
+                    "en-US": "Opening",
+                    "th": "ยอดยกมา",
+                    "vi": "Đầu kỳ"
+                  },
+                  "color": "purple"
+                },
+                {
+                  "code": "adjust",
+                  "label": {
+                    "zh-TW": "調整",
+                    "en-US": "Adjustment",
+                    "th": "ปรับปรุง",
+                    "vi": "Điều chỉnh"
+                  },
+                  "color": "teal"
+                },
+                {
+                  "code": "closing",
+                  "label": {
+                    "zh-TW": "結帳",
+                    "en-US": "Closing",
+                    "th": "ปิดบัญชี",
+                    "vi": "Kết chuyển"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "summary",
+              "type": "text",
+              "label": {
+                "zh-TW": "摘要",
+                "en-US": "Summary",
+                "th": "คำอธิบาย",
+                "vi": "Diễn giải"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "sourceNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "來源單號",
+                "en-US": "Source document",
+                "th": "เลขที่เอกสารต้นทาง",
+                "vi": "Số chứng từ nguồn"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "debitTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "借方合計",
+                "en-US": "Total debit",
+                "th": "รวมเดบิต",
+                "vi": "Tổng nợ"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "voucher-line.voucher",
+                  "function": "sum",
+                  "aggregateField": "voucher-line.debit"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "creditTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "貸方合計",
+                "en-US": "Total credit",
+                "th": "รวมเครดิต",
+                "vi": "Tổng có"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "voucher-line.voucher",
+                  "function": "sum",
+                  "aggregateField": "voucher-line.credit"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "reverses",
+              "type": "reference",
+              "label": {
+                "zh-TW": "沖銷的傳票",
+                "en-US": "Reverses",
+                "th": "ใบสำคัญที่กลับรายการ",
+                "vi": "Chứng từ bị đảo"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "voucher"
+                },
+                "readOnly": true,
+                "showInList": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "receipt_long",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:debitTotal"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "傳票至少要有借貸各一列分錄",
+            "en-US": "A voucher needs at least one debit line and one credit line",
+            "th": "ใบสำคัญต้องมีรายการเดบิตและเครดิตอย่างน้อยอย่างละหนึ่งบรรทัด",
+            "vi": "Chứng từ cần ít nhất một dòng nợ và một dòng có"
+          },
+          "condition": {
+            "field": "debitTotal",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "voucher-line",
+      "key": "acc-voucher-line",
+      "name": {
+        "zh-TW": "分錄",
+        "en-US": "Voucher lines",
+        "th": "รายการบัญชี",
+        "vi": "Dòng bút toán"
+      },
+      "kind": "standalone",
+      "titleField": "description",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "voucher",
+              "type": "reference",
+              "label": {
+                "zh-TW": "傳票",
+                "en-US": "Voucher",
+                "th": "ใบสำคัญ",
+                "vi": "Chứng từ"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "voucher"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent",
+                "showInList": true
+              }
+            },
+            {
+              "code": "account",
+              "type": "reference",
+              "label": {
+                "zh-TW": "科目",
+                "en-US": "Account",
+                "th": "บัญชี",
+                "vi": "Tài khoản"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "account"
+                },
+                "required": true,
+                "showInList": true,
+                "refGuard": [
+                  {
+                    "field": "account.postable",
+                    "eq": true
+                  },
+                  {
+                    "field": "account.active",
+                    "eq": true
+                  }
+                ],
+                "lookup": {
+                  "activeField": "account.active"
+                }
+              }
+            },
+            {
+              "code": "description",
+              "type": "text",
+              "label": {
+                "zh-TW": "摘要",
+                "en-US": "Description",
+                "th": "คำอธิบาย",
+                "vi": "Diễn giải"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "debit",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "借方",
+                "en-US": "Debit",
+                "th": "เดบิต",
+                "vi": "Nợ"
+              },
+              "config": {
+                "scale": 2,
+                "defaultValue": 0,
+                "showInList": true
+              }
+            },
+            {
+              "code": "credit",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "貸方",
+                "en-US": "Credit",
+                "th": "เครดิต",
+                "vi": "Có"
+              },
+              "config": {
+                "scale": 2,
+                "defaultValue": 0,
+                "showInList": true
+              }
+            },
+            {
+              "code": "balance",
+              "type": "formula",
+              "label": {
+                "zh-TW": "借減貸",
+                "en-US": "Debit minus credit",
+                "th": "เดบิตหักเครดิต",
+                "vi": "Nợ trừ có"
+              },
+              "config": {
+                "formula": "{debit} - {credit}",
+                "resultType": "number",
+                "scale": 2
+              }
+            },
+            {
+              "code": "partner",
+              "type": "reference",
+              "label": {
+                "zh-TW": "往來對象",
+                "en-US": "Partner",
+                "th": "คู่ค้า",
+                "vi": "Đối tượng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "bankAccount",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銀行帳戶",
+                "en-US": "Bank account",
+                "th": "บัญชีธนาคาร",
+                "vi": "Tài khoản ngân hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "bank"
+                },
+                "showInList": true,
+                "refGuard": [
+                  {
+                    "field": "bank.active",
+                    "eq": true
+                  }
+                ],
+                "lookup": {
+                  "activeField": "bank.active"
+                }
+              }
+            },
+            {
+              "code": "currency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "幣別",
+                "en-US": "Currency",
+                "th": "สกุลเงิน",
+                "vi": "Tiền tệ"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                }
+              }
+            },
+            {
+              "code": "exchangeRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "匯率",
+                "en-US": "Exchange rate",
+                "th": "อัตราแลกเปลี่ยน",
+                "vi": "Tỷ giá"
+              },
+              "config": {
+                "scale": 6
+              }
+            },
+            {
+              "code": "amountFC",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "原幣金額（借正貸負）",
+                "en-US": "Amount in currency (debit +, credit -)",
+                "th": "จำนวนเงินสกุลเดิม (เดบิต + เครดิต -)",
+                "vi": "Số tiền nguyên tệ (nợ +, có -)"
+              },
+              "config": {
+                "scale": 2
+              }
+            },
+            {
+              "code": "needsPartner",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "需填往來對象",
+                "en-US": "Partner required",
+                "th": "ต้องระบุคู่ค้า",
+                "vi": "Bắt buộc đối tượng"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "account",
+                    "field": "account.needsPartner",
+                    "asSystem": true
+                  }
+                ]
+              }
+            },
+            {
+              "code": "isBank",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "銀行或現金科目",
+                "en-US": "Bank or cash account",
+                "th": "บัญชีธนาคารหรือเงินสด",
+                "vi": "Tài khoản ngân hàng hoặc tiền mặt"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "account",
+                    "field": "account.isBank",
+                    "asSystem": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:debit",
+            "field:credit"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "每一列分錄只能填借方或貸方其中一個，且不能為 0 或負數",
+            "en-US": "Each line takes either a debit or a credit, not both, and it must be greater than 0",
+            "th": "แต่ละบรรทัดใส่ได้เฉพาะเดบิตหรือเครดิตอย่างใดอย่างหนึ่ง และต้องมากกว่า 0",
+            "vi": "Mỗi dòng chỉ nhập nợ hoặc có, không nhập cả hai, và phải lớn hơn 0"
+          },
+          "condition": {
+            "any": [
+              {
+                "all": [
+                  {
+                    "field": "debit",
+                    "op": "gt",
+                    "value": 0
+                  },
+                  {
+                    "field": "credit",
+                    "op": "eq",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "field": "credit",
+                    "op": "gt",
+                    "value": 0
+                  },
+                  {
+                    "field": "debit",
+                    "op": "eq",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "required",
+          "targets": [
+            "field:partner"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "這個科目要填往來對象",
+            "en-US": "This account needs a partner",
+            "th": "บัญชีนี้ต้องระบุคู่ค้า",
+            "vi": "Tài khoản này cần đối tượng"
+          },
+          "condition": {
+            "field": "needsPartner",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "kind": "required",
+          "targets": [
+            "field:bankAccount"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "銀行或現金科目要選銀行帳戶",
+            "en-US": "Bank or cash accounts need a bank account",
+            "th": "บัญชีธนาคารหรือเงินสดต้องเลือกบัญชีธนาคาร",
+            "vi": "Tài khoản ngân hàng hoặc tiền mặt cần chọn tài khoản ngân hàng"
+          },
+          "condition": {
+            "field": "isBank",
+            "op": "eq",
+            "value": true
+          }
+        }
+      ]
+    },
+    {
+      "code": "journal",
+      "key": "acc-journal",
+      "name": {
+        "zh-TW": "手動傳票",
+        "en-US": "Manual journals",
+        "th": "ใบสำคัญทั่วไป",
+        "vi": "Bút toán thủ công"
+      },
+      "kind": "standalone",
+      "titleField": "no",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "手動傳票號碼",
+                "en-US": "Journal no.",
+                "th": "เลขที่ใบสำคัญทั่วไป",
+                "vi": "Số bút toán"
+              },
+              "config": {
+                "format": "MJ-{yyyyMM}-{0000}",
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "journalDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "入帳日期",
+                "en-US": "Posting date",
+                "th": "วันที่ลงบัญชี",
+                "vi": "Ngày hạch toán"
+              },
+              "config": {
+                "required": true,
+                "defaultToday": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "kind",
+              "type": "enum",
+              "label": {
+                "zh-TW": "傳票類別",
+                "en-US": "Voucher type",
+                "th": "ประเภทใบสำคัญ",
+                "vi": "Loại chứng từ"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_transfer",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "receipt",
+                  "label": {
+                    "zh-TW": "收入",
+                    "en-US": "Receipt",
+                    "th": "รับ",
+                    "vi": "Thu"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "payment",
+                  "label": {
+                    "zh-TW": "支出",
+                    "en-US": "Payment",
+                    "th": "จ่าย",
+                    "vi": "Chi"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "transfer",
+                  "label": {
+                    "zh-TW": "轉帳",
+                    "en-US": "Transfer",
+                    "th": "โอน",
+                    "vi": "Chuyển khoản"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "opening",
+                  "label": {
+                    "zh-TW": "期初",
+                    "en-US": "Opening",
+                    "th": "ยอดยกมา",
+                    "vi": "Đầu kỳ"
+                  },
+                  "color": "purple"
+                },
+                {
+                  "code": "adjust",
+                  "label": {
+                    "zh-TW": "調整",
+                    "en-US": "Adjustment",
+                    "th": "ปรับปรุง",
+                    "vi": "Điều chỉnh"
+                  },
+                  "color": "teal"
+                },
+                {
+                  "code": "closing",
+                  "label": {
+                    "zh-TW": "結帳",
+                    "en-US": "Closing",
+                    "th": "ปิดบัญชี",
+                    "vi": "Kết chuyển"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "summary",
+              "type": "text",
+              "label": {
+                "zh-TW": "摘要",
+                "en-US": "Summary",
+                "th": "คำอธิบาย",
+                "vi": "Diễn giải"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "debitTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "借方合計",
+                "en-US": "Total debit",
+                "th": "รวมเดบิต",
+                "vi": "Tổng nợ"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "journal-line.journal",
+                  "function": "sum",
+                  "aggregateField": "journal-line.debit"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "creditTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "貸方合計",
+                "en-US": "Total credit",
+                "th": "รวมเครดิต",
+                "vi": "Tổng có"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "journal-line.journal",
+                  "function": "sum",
+                  "aggregateField": "journal-line.credit"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_draft",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "draft",
+                  "label": {
+                    "zh-TW": "草稿",
+                    "en-US": "Draft",
+                    "th": "ฉบับร่าง",
+                    "vi": "Bản nháp"
+                  },
+                  "color": "grey"
+                },
+                {
+                  "code": "posted",
+                  "label": {
+                    "zh-TW": "已過帳",
+                    "en-US": "Posted",
+                    "th": "ลงบัญชีแล้ว",
+                    "vi": "Đã ghi sổ"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "cancelled",
+                  "label": {
+                    "zh-TW": "已取消",
+                    "en-US": "Cancelled",
+                    "th": "ยกเลิกแล้ว",
+                    "vi": "Đã hủy"
+                  },
+                  "color": "red"
+                }
+              ]
+            },
+            {
+              "code": "remark",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remark",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "assignment",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:status"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "借方合計要等於貸方合計且大於 0 才能過帳",
+            "en-US": "Total debit must equal total credit and be greater than 0 to post",
+            "th": "ยอดรวมเดบิตต้องเท่ากับยอดรวมเครดิตและมากกว่า 0 จึงจะลงบัญชีได้",
+            "vi": "Tổng nợ phải bằng tổng có và lớn hơn 0 mới ghi sổ được"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_posted"
+              },
+              {
+                "all": [
+                  {
+                    "field": "debitTotal",
+                    "op": "gt",
+                    "value": 0
+                  },
+                  {
+                    "field": "debitTotal",
+                    "op": "eq",
+                    "value": {
+                      "fieldRef": "creditTotal"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "journal-line",
+      "key": "acc-journal-line",
+      "name": {
+        "zh-TW": "手動傳票明細",
+        "en-US": "Journal lines",
+        "th": "รายการใบสำคัญทั่วไป",
+        "vi": "Dòng bút toán thủ công"
+      },
+      "kind": "standalone",
+      "titleField": "description",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "journal",
+              "type": "reference",
+              "label": {
+                "zh-TW": "手動傳票",
+                "en-US": "Manual journal",
+                "th": "ใบสำคัญทั่วไป",
+                "vi": "Bút toán thủ công"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "journal"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent",
+                "showInList": true
+              }
+            },
+            {
+              "code": "account",
+              "type": "reference",
+              "label": {
+                "zh-TW": "科目",
+                "en-US": "Account",
+                "th": "บัญชี",
+                "vi": "Tài khoản"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "account"
+                },
+                "required": true,
+                "showInList": true,
+                "refGuard": [
+                  {
+                    "field": "account.postable",
+                    "eq": true
+                  },
+                  {
+                    "field": "account.active",
+                    "eq": true
+                  }
+                ],
+                "lookup": {
+                  "activeField": "account.active"
+                },
+                "defaultChain": [
+                  {
+                    "ref": "bankAccount",
+                    "field": "bank.account"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "description",
+              "type": "text",
+              "label": {
+                "zh-TW": "摘要",
+                "en-US": "Description",
+                "th": "คำอธิบาย",
+                "vi": "Diễn giải"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "debit",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "借方",
+                "en-US": "Debit",
+                "th": "เดบิต",
+                "vi": "Nợ"
+              },
+              "config": {
+                "scale": 2,
+                "defaultValue": 0,
+                "showInList": true
+              }
+            },
+            {
+              "code": "credit",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "貸方",
+                "en-US": "Credit",
+                "th": "เครดิต",
+                "vi": "Có"
+              },
+              "config": {
+                "scale": 2,
+                "defaultValue": 0,
+                "showInList": true
+              }
+            },
+            {
+              "code": "balance",
+              "type": "formula",
+              "label": {
+                "zh-TW": "借減貸",
+                "en-US": "Debit minus credit",
+                "th": "เดบิตหักเครดิต",
+                "vi": "Nợ trừ có"
+              },
+              "config": {
+                "formula": "{debit} - {credit}",
+                "resultType": "number",
+                "scale": 2
+              }
+            },
+            {
+              "code": "partner",
+              "type": "reference",
+              "label": {
+                "zh-TW": "往來對象",
+                "en-US": "Partner",
+                "th": "คู่ค้า",
+                "vi": "Đối tượng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "bankAccount",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銀行帳戶",
+                "en-US": "Bank account",
+                "th": "บัญชีธนาคาร",
+                "vi": "Tài khoản ngân hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "bank"
+                },
+                "showInList": true,
+                "refGuard": [
+                  {
+                    "field": "bank.active",
+                    "eq": true
+                  }
+                ],
+                "lookup": {
+                  "activeField": "bank.active"
+                }
+              }
+            },
+            {
+              "code": "currency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "幣別",
+                "en-US": "Currency",
+                "th": "สกุลเงิน",
+                "vi": "Tiền tệ"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                },
+                "defaultChain": [
+                  {
+                    "ref": "bankAccount",
+                    "field": "bank.currency"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "exchangeRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "匯率",
+                "en-US": "Exchange rate",
+                "th": "อัตราแลกเปลี่ยน",
+                "vi": "Tỷ giá"
+              },
+              "config": {
+                "scale": 6
+              }
+            },
+            {
+              "code": "amountFC",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "原幣金額（借正貸負）",
+                "en-US": "Amount in currency (debit +, credit -)",
+                "th": "จำนวนเงินสกุลเดิม (เดบิต + เครดิต -)",
+                "vi": "Số tiền nguyên tệ (nợ +, có -)"
+              },
+              "config": {
+                "scale": 2
+              }
+            },
+            {
+              "code": "needsPartner",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "需填往來對象",
+                "en-US": "Partner required",
+                "th": "ต้องระบุคู่ค้า",
+                "vi": "Bắt buộc đối tượng"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "account",
+                    "field": "account.needsPartner",
+                    "asSystem": true
+                  }
+                ]
+              }
+            },
+            {
+              "code": "isBank",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "銀行或現金科目",
+                "en-US": "Bank or cash account",
+                "th": "บัญชีธนาคารหรือเงินสด",
+                "vi": "Tài khoản ngân hàng hoặc tiền mặt"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "account",
+                    "field": "account.isBank",
+                    "asSystem": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:debit",
+            "field:credit"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "每一列分錄只能填借方或貸方其中一個，且不能為 0 或負數",
+            "en-US": "Each line takes either a debit or a credit, not both, and it must be greater than 0",
+            "th": "แต่ละบรรทัดใส่ได้เฉพาะเดบิตหรือเครดิตอย่างใดอย่างหนึ่ง และต้องมากกว่า 0",
+            "vi": "Mỗi dòng chỉ nhập nợ hoặc có, không nhập cả hai, và phải lớn hơn 0"
+          },
+          "condition": {
+            "any": [
+              {
+                "all": [
+                  {
+                    "field": "debit",
+                    "op": "gt",
+                    "value": 0
+                  },
+                  {
+                    "field": "credit",
+                    "op": "eq",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "field": "credit",
+                    "op": "gt",
+                    "value": 0
+                  },
+                  {
+                    "field": "debit",
+                    "op": "eq",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "required",
+          "targets": [
+            "field:partner"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "這個科目要填往來對象",
+            "en-US": "This account needs a partner",
+            "th": "บัญชีนี้ต้องระบุคู่ค้า",
+            "vi": "Tài khoản này cần đối tượng"
+          },
+          "condition": {
+            "field": "needsPartner",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "kind": "required",
+          "targets": [
+            "field:bankAccount"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "銀行或現金科目要選銀行帳戶",
+            "en-US": "Bank or cash accounts need a bank account",
+            "th": "บัญชีธนาคารหรือเงินสดต้องเลือกบัญชีธนาคาร",
+            "vi": "Tài khoản ngân hàng hoặc tiền mặt cần chọn tài khoản ngân hàng"
+          },
+          "condition": {
+            "field": "isBank",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "kind": "readOnly",
+          "targets": [
+            "field:account",
+            "field:currency"
+          ],
+          "active": true,
+          "options": [],
+          "condition": {
+            "field": "bankAccount",
+            "op": "isNotEmpty"
+          }
+        }
+      ]
+    },
+    {
+      "code": "bank-entry",
+      "key": "acc-bank-entry",
+      "name": {
+        "zh-TW": "銀行收支",
+        "en-US": "Bank transactions",
+        "th": "รายการเดินบัญชีธนาคาร",
+        "vi": "Giao dịch ngân hàng"
+      },
+      "kind": "standalone",
+      "titleField": "summary",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "bankAccount",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銀行帳戶",
+                "en-US": "Bank account",
+                "th": "บัญชีธนาคาร",
+                "vi": "Tài khoản ngân hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "bank"
+                },
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "entryDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "入帳日期",
+                "en-US": "Posting date",
+                "th": "วันที่ลงบัญชี",
+                "vi": "Ngày hạch toán"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "amount",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "金額（存入為正）",
+                "en-US": "Amount (deposit +)",
+                "th": "จำนวนเงิน (ฝากเป็นบวก)",
+                "vi": "Số tiền (gửi vào dương)"
+              },
+              "config": {
+                "scale": 2,
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "baseAmount",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "本位幣金額",
+                "en-US": "Base amount",
+                "th": "จำนวนเงินสกุลหลัก",
+                "vi": "Số tiền quy đổi"
+              },
+              "config": {
+                "scale": 2
+              }
+            },
+            {
+              "code": "deposit",
+              "type": "formula",
+              "label": {
+                "zh-TW": "存入",
+                "en-US": "Deposit",
+                "th": "ฝาก",
+                "vi": "Gửi vào"
+              },
+              "config": {
+                "formula": "IF({amount} > 0, {amount}, 0)",
+                "resultType": "number",
+                "scale": 2
+              }
+            },
+            {
+              "code": "withdrawal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "支出",
+                "en-US": "Withdrawal",
+                "th": "ถอน",
+                "vi": "Rút ra"
+              },
+              "config": {
+                "formula": "IF({amount} < 0, 0 - {amount}, 0)",
+                "resultType": "number",
+                "scale": 2
+              }
+            },
+            {
+              "code": "summary",
+              "type": "text",
+              "label": {
+                "zh-TW": "摘要",
+                "en-US": "Summary",
+                "th": "คำอธิบาย",
+                "vi": "Diễn giải"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "sourceNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "來源單號",
+                "en-US": "Source document",
+                "th": "เลขที่เอกสารต้นทาง",
+                "vi": "Số chứng từ nguồn"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "voucherNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "傳票號碼",
+                "en-US": "Voucher no.",
+                "th": "เลขที่ใบสำคัญ",
+                "vi": "Số chứng từ"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "reconciled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "已對帳",
+                "en-US": "Reconciled",
+                "th": "กระทบยอดแล้ว",
+                "vi": "Đã đối chiếu"
+              },
+              "config": {
+                "defaultValue": false,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "reconciledDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "對帳日",
+                "en-US": "Reconciled on",
+                "th": "วันที่กระทบยอด",
+                "vi": "Ngày đối chiếu"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "statementRef",
+              "type": "text",
+              "label": {
+                "zh-TW": "對帳單備註",
+                "en-US": "Statement note",
+                "th": "หมายเหตุใบแจ้งยอด",
+                "vi": "Ghi chú sao kê"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "fact_check",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:reconciledDate"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "對帳日必填，且不能早於入帳日期",
+            "en-US": "Enter the reconciliation date; it cannot be earlier than the posting date",
+            "th": "ต้องระบุวันที่กระทบยอด และต้องไม่ก่อนวันที่ลงบัญชี",
+            "vi": "Phải nhập ngày đối chiếu và không được trước ngày hạch toán"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "reconciled",
+                "op": "isEmpty"
+              },
+              {
+                "field": "reconciled",
+                "op": "eq",
+                "value": false
+              },
+              {
+                "all": [
+                  {
+                    "field": "reconciledDate",
+                    "op": "isNotEmpty"
+                  },
+                  {
+                    "field": "reconciledDate",
+                    "op": "gte",
+                    "value": {
+                      "fieldRef": "entryDate"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "fieldAccess": [
+    {
+      "field": "bank-entry.bankAccount",
+      "group": "cashier",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.entryDate",
+      "group": "cashier",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.amount",
+      "group": "cashier",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.baseAmount",
+      "group": "cashier",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.summary",
+      "group": "cashier",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.sourceNo",
+      "group": "cashier",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.voucherNo",
+      "group": "cashier",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.bankAccount",
+      "group": "manager",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.entryDate",
+      "group": "manager",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.amount",
+      "group": "manager",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.baseAmount",
+      "group": "manager",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.summary",
+      "group": "manager",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.sourceNo",
+      "group": "manager",
+      "access": "readOnly"
+    },
+    {
+      "field": "bank-entry.voucherNo",
+      "group": "manager",
+      "access": "readOnly"
+    }
+  ],
+  "optionScopes": [],
+  "reports": [
+    {
+      "code": "accTrialBalance",
+      "name": {
+        "zh-TW": "試算表",
+        "en-US": "Trial balance",
+        "th": "งบทดลอง",
+        "vi": "Bảng cân đối thử"
+      },
+      "shareWith": [
+        "clerk",
+        "cashier",
+        "manager",
+        "viewer"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "voucher",
+        "child": {
+          "module": "voucher-line",
+          "linkField": "voucher-line.voucher"
+        },
+        "columns": [
+          {
+            "source": "main",
+            "field": "voucher.voucherDate",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "voucher.no",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.account",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.description",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.debit",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.credit",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.partner",
+            "via": null
+          }
+        ],
+        "groups": [
+          {
+            "field": {
+              "source": "child",
+              "field": "account.category",
+              "via": "voucher-line.account"
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "child",
+              "field": "voucher-line.account",
+              "via": null
+            },
+            "bucket": null
+          }
+        ],
+        "measures": [
+          {
+            "id": "opening",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.balance",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "期初餘額",
+              "en-US": "Opening balance",
+              "th": "ยอดยกมา",
+              "vi": "Số dư đầu kỳ"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "beforeRangeStart"
+            }
+          },
+          {
+            "id": "debit",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.debit",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "本期借方",
+              "en-US": "Debit this period",
+              "th": "เดบิตงวดนี้",
+              "vi": "Nợ trong kỳ"
+            }
+          },
+          {
+            "id": "credit",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.credit",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "本期貸方",
+              "en-US": "Credit this period",
+              "th": "เครดิตงวดนี้",
+              "vi": "Có trong kỳ"
+            }
+          },
+          {
+            "id": "closing",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.balance",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "期末餘額",
+              "en-US": "Closing balance",
+              "th": "ยอดยกไป",
+              "vi": "Số dư cuối kỳ"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "rangeEnd"
+            }
+          }
+        ],
+        "filters": [],
+        "primaryDateField": {
+          "source": "main",
+          "field": "voucher.voucherDate",
+          "via": null
+        },
+        "dateRange": {
+          "kind": "thisMonth",
+          "n": null
+        },
+        "sort": [],
+        "viz": "table",
+        "subtotals": true
+      }
+    },
+    {
+      "code": "accIncomeStatement",
+      "name": {
+        "zh-TW": "損益表",
+        "en-US": "Income statement",
+        "th": "งบกำไรขาดทุน",
+        "vi": "Báo cáo kết quả kinh doanh"
+      },
+      "shareWith": [
+        "clerk",
+        "cashier",
+        "manager",
+        "viewer"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "voucher",
+        "child": {
+          "module": "voucher-line",
+          "linkField": "voucher-line.voucher"
+        },
+        "columns": [
+          {
+            "source": "main",
+            "field": "voucher.voucherDate",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "voucher.no",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.account",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.description",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.debit",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.credit",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.partner",
+            "via": null
+          }
+        ],
+        "groups": [],
+        "measures": [
+          {
+            "id": "amount",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.balance",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "本期",
+              "en-US": "This period",
+              "th": "งวดนี้",
+              "vi": "Kỳ này"
+            }
+          },
+          {
+            "id": "ytd",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.balance",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "本年累計",
+              "en-US": "Year to date",
+              "th": "สะสมทั้งปี",
+              "vi": "Lũy kế năm"
+            },
+            "window": {
+              "from": "fiscalYearStart",
+              "to": "rangeEnd"
+            }
+          }
+        ],
+        "filters": [
+          {
+            "field": {
+              "source": "main",
+              "field": "voucher.kind",
+              "via": null
+            },
+            "op": "ne",
+            "value": "opt_closing"
+          }
+        ],
+        "primaryDateField": {
+          "source": "main",
+          "field": "voucher.voucherDate",
+          "via": null
+        },
+        "dateRange": {
+          "kind": "thisMonth",
+          "n": null
+        },
+        "sort": [],
+        "viz": "table",
+        "layout": {
+          "kind": "statement",
+          "lines": [
+            {
+              "id": "rev",
+              "type": "data",
+              "label": {
+                "zh-TW": "營業收入",
+                "en-US": "Operating revenue",
+                "th": "รายได้จากการดำเนินงาน",
+                "vi": "Doanh thu hoạt động"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_revenue"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": true,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "cogs",
+              "type": "data",
+              "label": {
+                "zh-TW": "營業成本",
+                "en-US": "Cost of revenue",
+                "th": "ต้นทุนขาย",
+                "vi": "Giá vốn"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_cogs"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": false,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "gp",
+              "type": "data",
+              "label": {
+                "zh-TW": "營業毛利",
+                "en-US": "Gross profit",
+                "th": "กำไรขั้นต้น",
+                "vi": "Lợi nhuận gộp"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "in",
+                  "value": [
+                    "opt_revenue",
+                    "opt_cogs"
+                  ]
+                }
+              ],
+              "negate": true,
+              "indent": 0,
+              "bold": true,
+              "format": "number"
+            },
+            {
+              "id": "opex",
+              "type": "data",
+              "label": {
+                "zh-TW": "營業費用",
+                "en-US": "Operating expenses",
+                "th": "ค่าใช้จ่ายในการดำเนินงาน",
+                "vi": "Chi phí hoạt động"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_opex"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": false,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "op",
+              "type": "data",
+              "label": {
+                "zh-TW": "營業利益",
+                "en-US": "Operating income",
+                "th": "กำไรจากการดำเนินงาน",
+                "vi": "Lợi nhuận hoạt động"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "in",
+                  "value": [
+                    "opt_revenue",
+                    "opt_cogs",
+                    "opt_opex"
+                  ]
+                }
+              ],
+              "negate": true,
+              "indent": 0,
+              "bold": true,
+              "format": "number"
+            },
+            {
+              "id": "nonopIn",
+              "type": "data",
+              "label": {
+                "zh-TW": "營業外收益",
+                "en-US": "Non-operating income",
+                "th": "รายได้อื่น",
+                "vi": "Thu nhập khác"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_nonop-income"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": true,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "nonopEx",
+              "type": "data",
+              "label": {
+                "zh-TW": "營業外費損",
+                "en-US": "Non-operating expenses",
+                "th": "ค่าใช้จ่ายอื่น",
+                "vi": "Chi phí khác"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_nonop-expense"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": false,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "pretax",
+              "type": "data",
+              "label": {
+                "zh-TW": "稅前淨利",
+                "en-US": "Profit before tax",
+                "th": "กำไรก่อนภาษี",
+                "vi": "Lợi nhuận trước thuế"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "in",
+                  "value": [
+                    "opt_revenue",
+                    "opt_cogs",
+                    "opt_opex",
+                    "opt_nonop-income",
+                    "opt_nonop-expense"
+                  ]
+                }
+              ],
+              "negate": true,
+              "indent": 0,
+              "bold": true,
+              "format": "number"
+            },
+            {
+              "id": "tax",
+              "type": "data",
+              "label": {
+                "zh-TW": "所得稅",
+                "en-US": "Income tax",
+                "th": "ภาษีเงินได้",
+                "vi": "Thuế thu nhập"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_income-tax"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": false,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "net",
+              "type": "data",
+              "label": {
+                "zh-TW": "本期淨利",
+                "en-US": "Net income",
+                "th": "กำไรสุทธิ",
+                "vi": "Lợi nhuận ròng"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "in",
+                  "value": [
+                    "opt_revenue",
+                    "opt_cogs",
+                    "opt_opex",
+                    "opt_nonop-income",
+                    "opt_nonop-expense",
+                    "opt_income-tax"
+                  ]
+                }
+              ],
+              "negate": true,
+              "indent": 0,
+              "bold": true,
+              "format": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "accBalanceSheet",
+      "name": {
+        "zh-TW": "資產負債表",
+        "en-US": "Balance sheet",
+        "th": "งบแสดงฐานะการเงิน",
+        "vi": "Bảng cân đối kế toán"
+      },
+      "shareWith": [
+        "clerk",
+        "cashier",
+        "manager",
+        "viewer"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "voucher",
+        "child": {
+          "module": "voucher-line",
+          "linkField": "voucher-line.voucher"
+        },
+        "columns": [
+          {
+            "source": "main",
+            "field": "voucher.voucherDate",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "voucher.no",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.account",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.description",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.debit",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.credit",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.partner",
+            "via": null
+          }
+        ],
+        "groups": [],
+        "measures": [
+          {
+            "id": "closing",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.balance",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "期末餘額",
+              "en-US": "Closing balance",
+              "th": "ยอดยกไป",
+              "vi": "Số dư cuối kỳ"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "rangeEnd"
+            }
+          }
+        ],
+        "filters": [],
+        "primaryDateField": {
+          "source": "main",
+          "field": "voucher.voucherDate",
+          "via": null
+        },
+        "dateRange": {
+          "kind": "thisMonth",
+          "n": null
+        },
+        "sort": [],
+        "viz": "table",
+        "layout": {
+          "kind": "statement",
+          "lines": [
+            {
+              "id": "assets",
+              "type": "data",
+              "label": {
+                "zh-TW": "資產",
+                "en-US": "Assets",
+                "th": "สินทรัพย์",
+                "vi": "Tài sản"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_asset"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": false,
+              "indent": 0,
+              "bold": true,
+              "format": "number"
+            },
+            {
+              "id": "liabilities",
+              "type": "data",
+              "label": {
+                "zh-TW": "負債",
+                "en-US": "Liabilities",
+                "th": "หนี้สิน",
+                "vi": "Nợ phải trả"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_liability"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": true,
+              "indent": 0,
+              "bold": true,
+              "format": "number"
+            },
+            {
+              "id": "equity",
+              "type": "data",
+              "label": {
+                "zh-TW": "權益",
+                "en-US": "Equity",
+                "th": "ส่วนของเจ้าของ",
+                "vi": "Vốn chủ sở hữu"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "eq",
+                  "value": "opt_equity"
+                }
+              ],
+              "expand": {
+                "field": {
+                  "source": "child",
+                  "field": "voucher-line.account",
+                  "via": null
+                },
+                "hideZero": true
+              },
+              "negate": true,
+              "indent": 0,
+              "bold": true,
+              "format": "number"
+            },
+            {
+              "id": "unclosed",
+              "type": "data",
+              "label": {
+                "zh-TW": "本期損益（未結轉）",
+                "en-US": "Current earnings (not yet closed)",
+                "th": "กำไรขาดทุนงวดนี้ (ยังไม่ปิด)",
+                "vi": "Lãi lỗ kỳ này (chưa kết chuyển)"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "in",
+                  "value": [
+                    "opt_revenue",
+                    "opt_cogs",
+                    "opt_opex",
+                    "opt_nonop-income",
+                    "opt_nonop-expense",
+                    "opt_income-tax"
+                  ]
+                }
+              ],
+              "negate": true,
+              "indent": 1,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "totalLe",
+              "type": "data",
+              "label": {
+                "zh-TW": "負債及權益合計",
+                "en-US": "Total liabilities and equity",
+                "th": "รวมหนี้สินและส่วนของเจ้าของ",
+                "vi": "Tổng nợ phải trả và vốn chủ sở hữu"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "child",
+                    "field": "account.category",
+                    "via": "voucher-line.account"
+                  },
+                  "op": "in",
+                  "value": [
+                    "opt_liability",
+                    "opt_equity",
+                    "opt_revenue",
+                    "opt_cogs",
+                    "opt_opex",
+                    "opt_nonop-income",
+                    "opt_nonop-expense",
+                    "opt_income-tax"
+                  ]
+                }
+              ],
+              "negate": true,
+              "indent": 0,
+              "bold": true,
+              "format": "number"
+            },
+            {
+              "id": "diff",
+              "type": "formula",
+              "label": {
+                "zh-TW": "差額（應為 0）",
+                "en-US": "Difference (should be 0)",
+                "th": "ผลต่าง (ควรเป็น 0)",
+                "vi": "Chênh lệch (phải bằng 0)"
+              },
+              "expression": "{assets} - {totalLe}",
+              "negate": false,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "accAccountDetail",
+      "name": {
+        "zh-TW": "科目明細",
+        "en-US": "Account ledger",
+        "th": "บัญชีแยกประเภทรายบัญชี",
+        "vi": "Sổ chi tiết tài khoản"
+      },
+      "shareWith": [
+        "clerk",
+        "cashier",
+        "manager",
+        "viewer"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "voucher",
+        "child": {
+          "module": "voucher-line",
+          "linkField": "voucher-line.voucher"
+        },
+        "columns": [
+          {
+            "source": "main",
+            "field": "voucher.voucherDate",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "voucher.no",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.account",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.description",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.debit",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.credit",
+            "via": null
+          },
+          {
+            "source": "child",
+            "field": "voucher-line.partner",
+            "via": null
+          }
+        ],
+        "groups": [
+          {
+            "field": {
+              "source": "child",
+              "field": "voucher-line.account",
+              "via": null
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "child",
+              "field": "voucher-line.partner",
+              "via": null
+            },
+            "bucket": null
+          }
+        ],
+        "measures": [
+          {
+            "id": "opening",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.balance",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "期初餘額",
+              "en-US": "Opening balance",
+              "th": "ยอดยกมา",
+              "vi": "Số dư đầu kỳ"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "beforeRangeStart"
+            }
+          },
+          {
+            "id": "debit",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.debit",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "本期借方",
+              "en-US": "Debit this period",
+              "th": "เดบิตงวดนี้",
+              "vi": "Nợ trong kỳ"
+            }
+          },
+          {
+            "id": "credit",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.credit",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "本期貸方",
+              "en-US": "Credit this period",
+              "th": "เครดิตงวดนี้",
+              "vi": "Có trong kỳ"
+            }
+          },
+          {
+            "id": "closing",
+            "kind": "sum",
+            "field": {
+              "source": "child",
+              "field": "voucher-line.balance",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "期末餘額",
+              "en-US": "Closing balance",
+              "th": "ยอดยกไป",
+              "vi": "Số dư cuối kỳ"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "rangeEnd"
+            }
+          }
+        ],
+        "filters": [],
+        "primaryDateField": {
+          "source": "main",
+          "field": "voucher.voucherDate",
+          "via": null
+        },
+        "dateRange": {
+          "kind": "thisMonth",
+          "n": null
+        },
+        "sort": [],
+        "viz": "table",
+        "subtotals": true
+      }
+    },
+    {
+      "code": "accBankBalance",
+      "name": {
+        "zh-TW": "銀行對帳餘額",
+        "en-US": "Bank reconciliation balance",
+        "th": "ยอดกระทบยอดธนาคาร",
+        "vi": "Số dư đối chiếu ngân hàng"
+      },
+      "shareWith": [
+        "clerk",
+        "cashier",
+        "manager",
+        "viewer"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "bank-entry",
+        "child": null,
+        "columns": [
+          {
+            "source": "main",
+            "field": "bank-entry.entryDate",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "bank-entry.summary",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "bank-entry.amount",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "bank-entry.reconciled",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "bank-entry.reconciledDate",
+            "via": null
+          }
+        ],
+        "groups": [
+          {
+            "field": {
+              "source": "main",
+              "field": "bank-entry.bankAccount",
+              "via": null
+            },
+            "bucket": null
+          }
+        ],
+        "measures": [
+          {
+            "id": "book",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "bank-entry.amount",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "帳上餘額",
+              "en-US": "Book balance",
+              "th": "ยอดตามบัญชี",
+              "vi": "Số dư sổ sách"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "rangeEnd"
+            }
+          },
+          {
+            "id": "reconciled",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "bank-entry.amount",
+              "via": null
+            },
+            "condition": {
+              "field": {
+                "source": "main",
+                "field": "bank-entry.reconciled",
+                "via": null
+              },
+              "op": "eq",
+              "value": true
+            },
+            "label": {
+              "zh-TW": "已對帳餘額",
+              "en-US": "Reconciled balance",
+              "th": "ยอดที่กระทบแล้ว",
+              "vi": "Số dư đã đối chiếu"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "rangeEnd"
+            }
+          },
+          {
+            "id": "openIn",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "bank-entry.deposit",
+              "via": null
+            },
+            "condition": {
+              "field": {
+                "source": "main",
+                "field": "bank-entry.reconciled",
+                "via": null
+              },
+              "op": "eq",
+              "value": false
+            },
+            "label": {
+              "zh-TW": "未對帳存入",
+              "en-US": "Unreconciled deposits",
+              "th": "เงินฝากที่ยังไม่กระทบ",
+              "vi": "Tiền gửi chưa đối chiếu"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "rangeEnd"
+            }
+          },
+          {
+            "id": "openOut",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "bank-entry.withdrawal",
+              "via": null
+            },
+            "condition": {
+              "field": {
+                "source": "main",
+                "field": "bank-entry.reconciled",
+                "via": null
+              },
+              "op": "eq",
+              "value": false
+            },
+            "label": {
+              "zh-TW": "未對帳支出",
+              "en-US": "Unreconciled withdrawals",
+              "th": "เงินถอนที่ยังไม่กระทบ",
+              "vi": "Tiền rút chưa đối chiếu"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "rangeEnd"
+            }
+          }
+        ],
+        "filters": [],
+        "primaryDateField": {
+          "source": "main",
+          "field": "bank-entry.entryDate",
+          "via": null
+        },
+        "dateRange": {
+          "kind": "thisMonth",
+          "n": null
+        },
+        "sort": [],
+        "viz": "table"
+      }
+    }
+  ],
+  "dashboards": [],
+  "workflows": [
+    {
+      "module": "journal",
+      "statusField": "status",
+      "initial": "draft",
+      "states": [
+        {
+          "option": "draft"
+        },
+        {
+          "option": "posted",
+          "readOnly": true
+        },
+        {
+          "option": "cancelled",
+          "readOnly": true,
+          "cancelled": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "draft",
+          "to": "posted",
+          "groups": [
+            "clerk",
+            "manager"
+          ]
+        },
+        {
+          "from": "posted",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "draft",
+          "to": "cancelled",
+          "groups": [
+            "clerk",
+            "manager"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "code": "acc-journal-post-receipt",
+      "name": {
+        "zh-TW": "手動傳票過帳（收入）",
+        "en-US": "Post manual journal (Receipt)",
+        "th": "ลงบัญชีใบสำคัญทั่วไป (รับ)",
+        "vi": "Ghi sổ bút toán thủ công (Thu)"
+      },
+      "active": true,
+      "source": "journal",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "journal.kind",
+            "op": "eq",
+            "value": "opt_receipt"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "journal.journalDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_receipt"
+            },
+            {
+              "to": "voucher.summary",
+              "from": {
+                "side": "header",
+                "field": "journal.summary"
+              }
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "journal.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "each": "journal-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.account"
+                  }
+                },
+                {
+                  "to": "voucher-line.description",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.description"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "header",
+                        "field": "journal.summary"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.debit"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.credit"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.partner"
+                  }
+                },
+                {
+                  "to": "voucher-line.bankAccount",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.bankAccount"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.exchangeRate"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.amountFC"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.balance"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-journal-post-payment",
+      "name": {
+        "zh-TW": "手動傳票過帳（支出）",
+        "en-US": "Post manual journal (Payment)",
+        "th": "ลงบัญชีใบสำคัญทั่วไป (จ่าย)",
+        "vi": "Ghi sổ bút toán thủ công (Chi)"
+      },
+      "active": true,
+      "source": "journal",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "journal.kind",
+            "op": "eq",
+            "value": "opt_payment"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "journal.journalDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_payment"
+            },
+            {
+              "to": "voucher.summary",
+              "from": {
+                "side": "header",
+                "field": "journal.summary"
+              }
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "journal.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "each": "journal-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.account"
+                  }
+                },
+                {
+                  "to": "voucher-line.description",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.description"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "header",
+                        "field": "journal.summary"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.debit"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.credit"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.partner"
+                  }
+                },
+                {
+                  "to": "voucher-line.bankAccount",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.bankAccount"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.exchangeRate"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.amountFC"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.balance"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-journal-post-transfer",
+      "name": {
+        "zh-TW": "手動傳票過帳（轉帳）",
+        "en-US": "Post manual journal (Transfer)",
+        "th": "ลงบัญชีใบสำคัญทั่วไป (โอน)",
+        "vi": "Ghi sổ bút toán thủ công (Chuyển khoản)"
+      },
+      "active": true,
+      "source": "journal",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "journal.kind",
+            "op": "eq",
+            "value": "opt_transfer"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "journal.journalDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_transfer"
+            },
+            {
+              "to": "voucher.summary",
+              "from": {
+                "side": "header",
+                "field": "journal.summary"
+              }
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "journal.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "each": "journal-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.account"
+                  }
+                },
+                {
+                  "to": "voucher-line.description",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.description"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "header",
+                        "field": "journal.summary"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.debit"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.credit"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.partner"
+                  }
+                },
+                {
+                  "to": "voucher-line.bankAccount",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.bankAccount"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.exchangeRate"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.amountFC"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.balance"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-journal-post-opening",
+      "name": {
+        "zh-TW": "手動傳票過帳（期初）",
+        "en-US": "Post manual journal (Opening)",
+        "th": "ลงบัญชีใบสำคัญทั่วไป (ยอดยกมา)",
+        "vi": "Ghi sổ bút toán thủ công (Đầu kỳ)"
+      },
+      "active": true,
+      "source": "journal",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "journal.kind",
+            "op": "eq",
+            "value": "opt_opening"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "journal.journalDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_opening"
+            },
+            {
+              "to": "voucher.summary",
+              "from": {
+                "side": "header",
+                "field": "journal.summary"
+              }
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "journal.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "each": "journal-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.account"
+                  }
+                },
+                {
+                  "to": "voucher-line.description",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.description"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "header",
+                        "field": "journal.summary"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.debit"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.credit"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.partner"
+                  }
+                },
+                {
+                  "to": "voucher-line.bankAccount",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.bankAccount"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.exchangeRate"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.amountFC"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.balance"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-journal-post-adjust",
+      "name": {
+        "zh-TW": "手動傳票過帳（調整）",
+        "en-US": "Post manual journal (Adjustment)",
+        "th": "ลงบัญชีใบสำคัญทั่วไป (ปรับปรุง)",
+        "vi": "Ghi sổ bút toán thủ công (Điều chỉnh)"
+      },
+      "active": true,
+      "source": "journal",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "journal.kind",
+            "op": "eq",
+            "value": "opt_adjust"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "journal.journalDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_adjust"
+            },
+            {
+              "to": "voucher.summary",
+              "from": {
+                "side": "header",
+                "field": "journal.summary"
+              }
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "journal.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "each": "journal-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.account"
+                  }
+                },
+                {
+                  "to": "voucher-line.description",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.description"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "header",
+                        "field": "journal.summary"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.debit"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.credit"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.partner"
+                  }
+                },
+                {
+                  "to": "voucher-line.bankAccount",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.bankAccount"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.exchangeRate"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.amountFC"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.balance"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-journal-post-closing",
+      "name": {
+        "zh-TW": "手動傳票過帳（結帳）",
+        "en-US": "Post manual journal (Closing)",
+        "th": "ลงบัญชีใบสำคัญทั่วไป (ปิดบัญชี)",
+        "vi": "Ghi sổ bút toán thủ công (Kết chuyển)"
+      },
+      "active": true,
+      "source": "journal",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "journal.kind",
+            "op": "eq",
+            "value": "opt_closing"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "journal.journalDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_closing"
+            },
+            {
+              "to": "voucher.summary",
+              "from": {
+                "side": "header",
+                "field": "journal.summary"
+              }
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "journal.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "each": "journal-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.account"
+                  }
+                },
+                {
+                  "to": "voucher-line.description",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.description"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "header",
+                        "field": "journal.summary"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.debit"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.credit"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.partner"
+                  }
+                },
+                {
+                  "to": "voucher-line.bankAccount",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.bankAccount"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "line",
+                    "field": "journal-line.exchangeRate"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.amountFC"
+                      }
+                    },
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "journal-line.balance"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-journal-cancel",
+      "name": {
+        "zh-TW": "取消手動傳票沖銷",
+        "en-US": "Reverse cancelled manual journal",
+        "th": "กลับรายการเมื่อยกเลิกใบสำคัญทั่วไป",
+        "vi": "Đảo bút toán khi hủy bút toán thủ công"
+      },
+      "active": true,
+      "source": "journal",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "posted"
+        ],
+        "to": "cancelled"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "undo-receipt",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-journal-post-receipt",
+          "ofEffect": "post"
+        },
+        {
+          "code": "undo-payment",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-journal-post-payment",
+          "ofEffect": "post"
+        },
+        {
+          "code": "undo-transfer",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-journal-post-transfer",
+          "ofEffect": "post"
+        },
+        {
+          "code": "undo-opening",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-journal-post-opening",
+          "ofEffect": "post"
+        },
+        {
+          "code": "undo-adjust",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-journal-post-adjust",
+          "ofEffect": "post"
+        },
+        {
+          "code": "undo-closing",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-journal-post-closing",
+          "ofEffect": "post"
+        }
+      ]
+    },
+    {
+      "code": "acc-bank-entry-sync",
+      "name": {
+        "zh-TW": "傳票產生銀行收支",
+        "en-US": "Bank transactions from vouchers",
+        "th": "สร้างรายการเดินบัญชีจากใบสำคัญ",
+        "vi": "Tạo giao dịch ngân hàng từ chứng từ"
+      },
+      "active": true,
+      "source": "voucher",
+      "trigger": {
+        "on": "create"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "entry",
+          "kind": "create",
+          "target": "bank-entry",
+          "each": "voucher-line",
+          "eachWhere": [
+            {
+              "via": "voucher-line.bankAccount",
+              "field": "bank.kind",
+              "in": [
+                "bank",
+                "cash",
+                "note"
+              ],
+              "onEmpty": "skip"
+            }
+          ],
+          "set": [
+            {
+              "to": "bank-entry.bankAccount",
+              "from": {
+                "side": "line",
+                "field": "voucher-line.bankAccount"
+              }
+            },
+            {
+              "to": "bank-entry.entryDate",
+              "from": {
+                "side": "header",
+                "field": "voucher.voucherDate"
+              }
+            },
+            {
+              "to": "bank-entry.amount",
+              "from": {
+                "side": "line",
+                "field": "voucher-line.amountFC"
+              }
+            },
+            {
+              "to": "bank-entry.baseAmount",
+              "from": {
+                "side": "line",
+                "field": "voucher-line.balance"
+              }
+            },
+            {
+              "to": "bank-entry.summary",
+              "chain": [
+                {
+                  "from": {
+                    "side": "line",
+                    "field": "voucher-line.description"
+                  }
+                },
+                {
+                  "from": {
+                    "side": "header",
+                    "field": "voucher.summary"
+                  }
+                }
+              ]
+            },
+            {
+              "to": "bank-entry.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "voucher.sourceNo"
+              }
+            },
+            {
+              "to": "bank-entry.voucherNo",
+              "from": {
+                "side": "header",
+                "field": "voucher.no"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "code": "acc-voucher-balanced",
+      "name": {
+        "zh-TW": "傳票借貸平衡",
+        "en-US": "Vouchers balance",
+        "th": "ใบสำคัญต้องสมดุล",
+        "vi": "Chứng từ cân đối"
+      },
+      "active": true,
+      "module": "voucher-line",
+      "groupBy": [
+        "voucher-line.voucher"
+      ],
+      "function": "sum",
+      "field": "voucher-line.balance",
+      "where": null,
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "傳票借貸不平衡",
+        "en-US": "The voucher does not balance: total debit must equal total credit",
+        "th": "ใบสำคัญไม่สมดุล ยอดเดบิตต้องเท่ากับยอดเครดิต",
+        "vi": "Chứng từ không cân đối: tổng nợ phải bằng tổng có"
+      }
+    },
+    {
+      "code": "acc-voucher-min-lines",
+      "name": {
+        "zh-TW": "傳票至少兩列分錄",
+        "en-US": "Vouchers have at least two lines",
+        "th": "ใบสำคัญมีอย่างน้อยสองบรรทัด",
+        "vi": "Chứng từ có ít nhất hai dòng"
+      },
+      "active": true,
+      "module": "voucher-line",
+      "groupBy": [
+        "voucher-line.voucher"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "gte",
+        "limit": {
+          "const": 2
+        }
+      },
+      "message": {
+        "zh-TW": "傳票至少要有兩列分錄",
+        "en-US": "A voucher needs at least two lines",
+        "th": "ใบสำคัญต้องมีอย่างน้อยสองบรรทัด",
+        "vi": "Chứng từ cần ít nhất hai dòng"
+      }
+    },
+    {
+      "code": "acc-account-code-unique",
+      "name": {
+        "zh-TW": "科目代號不重複",
+        "en-US": "Unique account codes",
+        "th": "รหัสบัญชีไม่ซ้ำ",
+        "vi": "Mã tài khoản không trùng"
+      },
+      "active": true,
+      "module": "account",
+      "groupBy": [
+        "account.code"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "科目代號已經有人用過",
+        "en-US": "This account code is already in use",
+        "th": "รหัสบัญชีนี้ถูกใช้แล้ว",
+        "vi": "Mã tài khoản này đã được dùng"
+      }
+    },
+    {
+      "code": "acc-posting-role-unique",
+      "name": {
+        "zh-TW": "過帳角色不重複",
+        "en-US": "Unique posting roles",
+        "th": "บทบาทการลงบัญชีไม่ซ้ำ",
+        "vi": "Vai trò hạch toán không trùng"
+      },
+      "active": true,
+      "module": "posting",
+      "groupBy": [
+        "posting.role"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "這個過帳角色已經設定過了",
+        "en-US": "This posting role is already set up",
+        "th": "บทบาทการลงบัญชีนี้ตั้งค่าแล้ว",
+        "vi": "Vai trò hạch toán này đã được thiết lập"
+      }
+    },
+    {
+      "code": "acc-bank-account-unique",
+      "name": {
+        "zh-TW": "一個科目只對應一個銀行帳戶",
+        "en-US": "One bank account per ledger account",
+        "th": "หนึ่งบัญชีแยกประเภทต่อหนึ่งบัญชีธนาคาร",
+        "vi": "Mỗi tài khoản sổ cái một tài khoản ngân hàng"
+      },
+      "active": true,
+      "module": "bank",
+      "groupBy": [
+        "bank.account"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "這個科目已經對應到另一個銀行帳戶",
+        "en-US": "This ledger account is already linked to another bank account",
+        "th": "บัญชีแยกประเภทนี้ผูกกับบัญชีธนาคารอื่นแล้ว",
+        "vi": "Tài khoản sổ cái này đã gắn với tài khoản ngân hàng khác"
+      }
+    }
+  ],
+  "ledgers": [
+    {
+      "module": "voucher",
+      "reversalField": "voucher.reverses",
+      "negate": [
+        "voucher-line.amountFC"
+      ],
+      "swap": [
+        [
+          "voucher-line.debit",
+          "voucher-line.credit"
+        ]
+      ]
+    }
+  ],
+  "periodLocks": [
+    {
+      "code": "acc-period",
+      "name": {
+        "zh-TW": "會計期間",
+        "en-US": "Accounting period",
+        "th": "งวดบัญชี",
+        "vi": "Kỳ kế toán"
+      },
+      "members": [
+        {
+          "module": "voucher",
+          "dateField": "voucherDate"
+        },
+        {
+          "module": "journal",
+          "dateField": "journalDate",
+          "openStates": [
+            "draft"
+          ]
+        }
+      ],
+      "lockGroups": [
+        "manager"
+      ],
+      "unlockGroups": [
+        "manager"
+      ],
+      "allowOpenRecords": false
+    }
+  ],
+  "printTemplates": [],
+  "contributions": [
+    {
+      "master": "partner",
+      "module": "partner",
+      "block": {
+        "code": "accounting",
+        "name": {
+          "zh-TW": "會計",
+          "en-US": "Accounting",
+          "th": "บัญชี",
+          "vi": "Kế toán"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "currency",
+      "module": "currency",
+      "block": {
+        "code": "accounting",
+        "name": {
+          "zh-TW": "會計",
+          "en-US": "Accounting",
+          "th": "บัญชี",
+          "vi": "Kế toán"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    }
+  ],
+  "seedRecords": [
+    {
+      "module": "account",
+      "values": {
+        "code": "1111",
+        "name": "庫存現金",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": true,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "1112",
+        "name": "零用金",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": true,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "1113",
+        "name": "銀行存款",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": true,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "1131",
+        "name": "應收票據",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": true,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "1141",
+        "name": "應收帳款",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": true,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "1211",
+        "name": "存貨",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "1261",
+        "name": "預付貨款",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": true,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "1281",
+        "name": "進項稅額",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "2131",
+        "name": "應付票據",
+        "category": "liability",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": true,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "2141",
+        "name": "應付帳款",
+        "category": "liability",
+        "postable": true,
+        "needsPartner": true,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "2161",
+        "name": "銷項稅額",
+        "category": "liability",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "2171",
+        "name": "其他應付款",
+        "category": "liability",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "2311",
+        "name": "預收貨款",
+        "category": "liability",
+        "postable": true,
+        "needsPartner": true,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "3111",
+        "name": "資本",
+        "category": "equity",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "3351",
+        "name": "保留盈餘",
+        "category": "equity",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "3353",
+        "name": "本期損益",
+        "category": "equity",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "3999",
+        "name": "期初開帳",
+        "category": "equity",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "4111",
+        "name": "銷貨收入",
+        "category": "revenue",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "4171",
+        "name": "銷貨退回",
+        "category": "revenue",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "4191",
+        "name": "銷貨折讓",
+        "category": "revenue",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "4611",
+        "name": "勞務收入",
+        "category": "revenue",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "5111",
+        "name": "銷貨成本",
+        "category": "cogs",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "5121",
+        "name": "進貨",
+        "category": "cogs",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "5151",
+        "name": "進貨退出",
+        "category": "cogs",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "5161",
+        "name": "進貨折讓",
+        "category": "cogs",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6111",
+        "name": "薪資支出",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6112",
+        "name": "租金支出",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6113",
+        "name": "文具用品",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6114",
+        "name": "旅費",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6115",
+        "name": "運費",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6116",
+        "name": "郵電費",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6121",
+        "name": "交際費",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6131",
+        "name": "手續費",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "6188",
+        "name": "雜項費用",
+        "category": "opex",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "7111",
+        "name": "利息收入",
+        "category": "nonop-income",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "7131",
+        "name": "兌換利益",
+        "category": "nonop-income",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "7132",
+        "name": "未實現兌換利益",
+        "category": "nonop-income",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "7531",
+        "name": "兌換損失",
+        "category": "nonop-expense",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "7532",
+        "name": "未實現兌換損失",
+        "category": "nonop-expense",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "8111",
+        "name": "所得稅費用",
+        "category": "income-tax",
+        "postable": true,
+        "needsPartner": false,
+        "isBank": false,
+        "active": true
+      }
+    }
+  ]
+}
