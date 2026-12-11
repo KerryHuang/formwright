@@ -1179,7 +1179,7 @@
         {
           "from": "negotiation",
           "to": "won",
-          "groups": ["manager"]
+          "groups": []
         },
         {
           "from": "prospecting",

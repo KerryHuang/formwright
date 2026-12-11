@@ -12,7 +12,8 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
 /// <summary>
 /// 記錄看板 v1 的 Demo（階段 5 設計 §6.9）：業務主管在「商機依階段」把需求確認拖到提案報價；
-/// 失敗分支：一般業務拖到「成交」是灰的、拖到「失敗」要補失敗原因、採購人員拖採購單到要簽核的「已確認」是灰的。
+/// 業務自己能把議價拖到成交（14c 改回）；失敗分支：拖到「失敗」要補失敗原因、採購人員拖採購單到要簽核的「已確認」
+/// 和只開放主管的「已取消」都是灰的。
 /// 只讀看板與送會被擋的修改，不改共用 fixture 的資料。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
@@ -47,13 +48,11 @@ public class BoardDemoSeedTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task Demo_OpportunityBoard_SalesRepCannotDropIntoWon()
+    public async Task Demo_OpportunityBoard_SalesRepCanDropIntoWon()
     {
         fx.Generated();
         var board = await Board(Opportunity, "商機依階段", "sales01");
-        var won = Transition(board, await fx.Opt(Opportunity, "階段", "議價"), await fx.Opt(Opportunity, "階段", "成交"));
-        won.Droppable.Should().BeFalse();
-        won.Reason.Should().Be(BoardReasons.NotPermitted);
+        Transition(board, await fx.Opt(Opportunity, "階段", "議價"), await fx.Opt(Opportunity, "階段", "成交")).Droppable.Should().BeTrue();
     }
 
     [Fact]
@@ -89,5 +88,23 @@ public class BoardDemoSeedTests(DemoGeneratedFixture fx)
         t.Droppable.Should().BeFalse();
         t.Reason.Should().Be(BoardReasons.NeedsApproval);
         board.Columns.Single(c => c.Key == draft).Total.Should().BeGreaterThan(0, "草稿欄要有採購單可以拖");
+
+        // 標灰和後端一致：沒有符合的簽核流程時（noMatch: direct）也只在送簽時直接轉，一般寫入照樣擋下
+        var status = await fx.Key(Po, "狀態");
+        var target = (await fx.Records(Po, "buyer01")).First(r => DemoGeneratedFixture.Text(r, status) == draft);
+        var result = await fx.As("buyer01", new UpdateRecordRequest(target.Id,
+            new Dictionary<string, JsonElement?> { [status] = JsonSerializer.SerializeToElement(confirmed) }, target.RowVersion));
+        result.IsSuccess.Should().BeFalse();
+        result.Errors.Keys.Should().Contain(status);
+    }
+
+    [Fact]
+    public async Task Demo_PurchaseBoard_BuyerCannotCancel()
+    {
+        fx.Generated();
+        var board = await Board(Po, DemoShowcase.PurchaseBoardName, "buyer01");
+        var t = Transition(board, await fx.Opt(Po, "狀態", "草稿"), await fx.Opt(Po, "狀態", "已取消"));
+        t.Droppable.Should().BeFalse();
+        t.Reason.Should().Be(BoardReasons.NotPermitted);
     }
 }

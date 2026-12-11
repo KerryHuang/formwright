@@ -16,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// （另有示範分支：兩筆商機、一張聯絡人換公司的已核准報價單，見 PlanShowcase）
 /// （有一張報價單只轉了一部分，一張分兩次轉完；轉出的訂單是草稿，由業務確認，生產劇本拿它們開工令）。
 /// 全部走一般的建立、更新、轉換指令，權限、狀態機、帶值照常生效，
-/// 步驟由 sales01、sales02 執行，核准、取消與商機成交由 manager01 執行。人名、公司、電話、Email 全是虛構（Email 一律 example.com）。
+/// 步驟由 sales01、sales02 執行，核准與取消由 manager01 執行。人名、公司、電話、Email 全是虛構（Email 一律 example.com）。
 /// </summary>
 public sealed class CrmScenario : IDemoScenario
 {
@@ -133,8 +133,7 @@ public sealed class CrmScenario : IDemoScenario
             {
                 at = After(at);
                 var stage = Stages[depth];
-                // 議價 → 成交只開放客戶開發主管（看板 v1 的 Demo：一般業務拖到「成交」欄是灰的）
-                plan.Update(opp, at, stage == "won" ? Manager : Rep(i), $"商機 {spec.Name} → {stage}", (ctx, r) =>
+                plan.Update(opp, at, Rep(i), $"商機 {spec.Name} → {stage}", (ctx, r) =>
                     new UpdateRecordRequest(r.Id, ctx.Crm!.Values("opportunity", ("stage", ctx.Crm.Opt("opportunity", stage))), r.RowVersion));
             }
             if (spec.Lost)

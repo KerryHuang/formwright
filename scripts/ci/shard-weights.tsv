@@ -87,6 +87,7 @@ ApplicationTests.Dynamic.CrmPackageApprovalTests	0
 ApplicationTests.Dynamic.CsvReaderTests	0
 ApplicationTests.Dynamic.DeactivatedUserTests	0
 ApplicationTests.Dynamic.Demo.ApprovalReminderAndGraphDemoTests	1	demo-a
+ApplicationTests.Dynamic.Demo.BoardDemoSeedTests	1	demo-a
 ApplicationTests.Dynamic.Demo.CampaignTaskScenarioTests	1	demo-a
 ApplicationTests.Dynamic.Demo.CrmScenarioTests	1	demo-a
 ApplicationTests.Dynamic.Demo.DemoDashboardsTests	2	demo-a
