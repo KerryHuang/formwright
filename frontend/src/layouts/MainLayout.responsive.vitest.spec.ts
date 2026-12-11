@@ -90,12 +90,39 @@ describe('MainLayout 響應式選單', () => {
     w.unmount();
   });
 
-  it.each([[1366], [1920]])('%ipx（筆電、桌機）：選單常駐，沒有 ☰ 鈕、沒有遮罩', async (width) => {
+  it.each([[1366], [1920]])('%ipx（筆電、桌機）：選單常駐、沒有遮罩，☰ 鈕切換縮成圖示列', async (width) => {
+    localStorage.removeItem('menu.mini');
     const { w } = await mountAtWidth(width);
-    expect(w.find('[data-testid="menu-toggle"]').exists()).toBe(false);
     expect(w.find('.q-drawer--standard').exists()).toBe(true);
+    expect(w.find('.q-drawer--mini').exists()).toBe(false);
     expect(drawerOpen()).toBe(false);
+    const toggle = w.get('[data-testid="menu-toggle"]');
+    expect(toggle.attributes('aria-expanded')).toBe('true');
+    await toggle.trigger('click');
+    expect(w.find('.q-drawer--mini').exists()).toBe(true);
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(drawerOpen()).toBe(false);
+    // 縮起來時文字仍在 DOM（視覺隱藏），項目保有可讀名稱
+    expect(w.get('[data-testid="reports-menu"]').text()).toContain(zhTW.menu.myReports);
+    await toggle.trigger('click');
+    expect(w.find('.q-drawer--mini').exists()).toBe(false);
     w.unmount();
+  });
+
+  it('縮成圖示列記在瀏覽器，重新載入維持；手機寬度不受影響', async () => {
+    localStorage.removeItem('menu.mini');
+    const first = await mountAtWidth(1366);
+    await first.w.get('[data-testid="menu-toggle"]').trigger('click');
+    first.w.unmount();
+    const again = await mountAtWidth(1366);
+    expect(again.w.find('.q-drawer--mini').exists()).toBe(true);
+    again.w.unmount();
+    const phone = await mountAtWidth(390);
+    await phone.w.get('[data-testid="menu-toggle"]').trigger('click');
+    expect(drawerOpen()).toBe(true);
+    expect(phone.w.find('.q-drawer--mini').exists()).toBe(false);
+    phone.w.unmount();
+    localStorage.removeItem('menu.mini');
   });
 
   // jsdom 不排版，量不到 scrollWidth；改驗會撐寬頁首的東西：鈴鐺只有圖示（沒有文字標籤），badge 浮在圖示上不佔寬
@@ -182,7 +209,7 @@ describe('MainLayout 響應式選單', () => {
     expect(drawer.props('noSwipeOpen')).toBe(false);
     if (width >= 1024) {
       expect(drawer.props('modelValue')).toBe(true);
-      expect(w.find('[data-testid="menu-toggle"]').exists()).toBe(false);
+      expect(drawer.props('mini')).toBe(false);
     } else expect(drawerOpen()).toBe(false);
     w.unmount();
   });

@@ -2,10 +2,10 @@
   <q-layout view="hHh Lpr lFf">
     <q-header elevated>
       <q-toolbar>
-        <!-- 手機與平板（Quasar md 斷點以下）選單是覆蓋式抽屜，要有開關；筆電以上常駐，不需要 -->
+        <!-- 手機與平板（Quasar md 斷點以下）與流程圖設計頁：開關覆蓋式抽屜；筆電以上：選單常駐，切換縮成圖示列 -->
         <q-btn
-          v-if="$q.screen.lt.md || collapseDrawer" flat dense round icon="menu" class="q-mr-xs" :aria-label="t('menu.toggle')"
-          :aria-expanded="drawerOpen" data-testid="menu-toggle" @click="drawerOpen = !drawerOpen"
+          flat dense round icon="menu" class="q-mr-xs" :aria-label="t('menu.toggle')"
+          :aria-expanded="miniToggle ? !miniPref : drawerOpen" data-testid="menu-toggle" @click="toggleMenu"
         />
         <q-toolbar-title><router-link to="/" class="brand-link" data-testid="brand" :aria-label="BRAND_NAME" :title="BRAND_NAME">
             <BrandMark /><span class="brand-name">{{ BRAND_NAME }}</span>
@@ -38,19 +38,22 @@
       <q-resize-observer @resize="onHeaderResize" />
     </q-header>
 
-    <q-drawer v-model="drawerOpen" :show-if-above="!collapseDrawer" :no-swipe-open="collapseDrawer" bordered :width="theme.sidebarWidth" :breakpoint="1024">
+    <q-drawer v-model="drawerOpen" :show-if-above="!collapseDrawer" :no-swipe-open="collapseDrawer" bordered :width="theme.sidebarWidth" :breakpoint="1024" :mini="mini">
       <q-list @click="closeWhenOverlay">
         <q-item clickable exact to="/" data-testid="home-menu">
           <q-item-section avatar><q-icon name="home" /></q-item-section>
           <q-item-section>{{ t('menu.home') }}</q-item-section>
+          <q-tooltip v-if="mini" v-bind="TIP">{{ t('menu.home') }}</q-tooltip>
         </q-item>
         <q-item clickable to="/tasks" v-bind="navActive('/tasks')" data-testid="my-tasks-menu">
           <q-item-section avatar><q-icon name="task_alt" /></q-item-section>
           <q-item-section>{{ t('menu.myTasks') }}</q-item-section>
+          <q-tooltip v-if="mini" v-bind="TIP">{{ t('menu.myTasks') }}</q-tooltip>
         </q-item>
         <q-item clickable to="/approvals" v-bind="navActive('/approvals')" data-testid="approvals-menu">
           <q-item-section avatar><q-icon name="fact_check" /></q-item-section>
           <q-item-section>{{ t('menu.approvals') }}</q-item-section>
+          <q-tooltip v-if="mini" v-bind="TIP">{{ t('menu.approvals') }}</q-tooltip>
         </q-item>
 
         <template v-for="g in menuGroups" :key="g.closed ? '__closed' : (g.key ?? '')">
@@ -68,6 +71,7 @@
               <!-- 同名模組用積木包名稱區分 -->
               <q-item-label v-if="menuHints.has(m.key)" caption>{{ menuHints.get(m.key) }}</q-item-label>
             </q-item-section>
+            <q-tooltip v-if="mini" v-bind="TIP">{{ resolveI18n(m.name, locale) }}</q-tooltip>
           </q-item>
         </template>
 
@@ -76,10 +80,12 @@
         <q-item clickable to="/dashboards" v-bind="navActive('/dashboards')" data-testid="dashboards-menu">
           <q-item-section avatar><q-icon name="dashboard" /></q-item-section>
           <q-item-section>{{ t('menu.dashboards') }}</q-item-section>
+          <q-tooltip v-if="mini" v-bind="TIP">{{ t('menu.dashboards') }}</q-tooltip>
         </q-item>
         <q-item clickable to="/reports" v-bind="navActive('/reports')" data-testid="reports-menu">
           <q-item-section avatar><q-icon name="bar_chart" /></q-item-section>
           <q-item-section>{{ t('menu.myReports') }}</q-item-section>
+          <q-tooltip v-if="mini" v-bind="TIP">{{ t('menu.myReports') }}</q-tooltip>
         </q-item>
 
         <template v-if="links.length">
@@ -88,6 +94,7 @@
           <q-item v-for="l in links" :key="l.to" clickable :to="l.to" v-bind="navActive(l.to)" :data-testid="l.testid">
             <q-item-section avatar><q-icon :name="l.icon" /></q-item-section>
             <q-item-section>{{ t(l.label) }}</q-item-section>
+            <q-tooltip v-if="mini" v-bind="TIP">{{ t(l.label) }}</q-tooltip>
           </q-item>
         </template>
       </q-list>
@@ -150,6 +157,15 @@ const router = useRouter();
 // 路由 meta `collapseDrawer`（流程圖設計頁）：選單預設收起、可再打開，滑動不會拉出選單（平板的畫布手勢不被搶）；換到沒有這個 meta 的路由恢復原行為。
 const collapseDrawer = computed(() => router.currentRoute.value.meta.collapseDrawer === true);
 watch(collapseDrawer, (c) => { drawerOpen.value = c ? false : !overlayMode.value; });
+// 筆電以上可把常駐選單縮成圖示列（滑過顯示名稱）；偏好記在瀏覽器。覆蓋式抽屜與流程圖設計頁不縮，沿用開關抽屜。
+const MINI_KEY = 'menu.mini';
+const TIP = { anchor: 'center right', self: 'center left' } as const;
+function readMiniPref() { try { return localStorage.getItem(MINI_KEY) === '1'; } catch { return false; } }
+const miniPref = ref(readMiniPref());
+watch(miniPref, (v) => { try { localStorage.setItem(MINI_KEY, v ? '1' : '0'); } catch { /* 無痕或被封鎖時略過：只是便利功能 */ } });
+const miniToggle = computed(() => !overlayMode.value && !collapseDrawer.value);
+const mini = computed(() => miniToggle.value && miniPref.value);
+function toggleMenu() { if (miniToggle.value) miniPref.value = !miniPref.value; else drawerOpen.value = !drawerOpen.value; }
 // 路由 meta `designing`：正在改系統設計，頁首下方加墨色頂條提示
 const designing = computed(() => router.currentRoute.value.meta.designing === true);
 const logoutMutation = useLogout();
@@ -215,6 +231,19 @@ function logout() {
   min-height: 44px;
   justify-content: center;
   gap: 0.4em;
+}
+/* 縮成圖示列：Quasar 用 display:none 藏文字，項目就沒有可讀名稱；改成視覺隱藏，螢幕報讀仍唸得到 */
+:global(.q-drawer--mini .q-item__section--main) {
+  display: block !important;
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:global(.q-drawer--mini .q-item__section--main .q-item__label) {
+  display: block !important;
 }
 /* #76：頂列按鈕變多後 820 以下放不下品牌字，只留 mark（連結仍有 aria-label 與 title） */
 @media (max-width: 1023px) {
