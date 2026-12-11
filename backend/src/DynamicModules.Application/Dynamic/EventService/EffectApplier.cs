@@ -468,8 +468,8 @@ public partial class EffectApplier(
     }
 
     /// <summary>
-    /// 以觸發者身分經參照讀一層（I-09，用在有 asSystem: false 查表的取值鏈）：被參照記錄要在觸發者的讀取權與資料範圍內、
-    /// 讀的欄位觸發者看得到，才回值；任一不成立當空值（fail closed）。不進系統讀取的快取。
+    /// 以觸發者身分經參照讀一層（I-09，用在有 asSystem: false 查表的取值鏈）：來源上的參照欄位觸發者看得到、
+    /// 被參照記錄在觸發者的讀取權與資料範圍內、讀的欄位觸發者看得到，才回值；任一不成立當空值（fail closed）。不進系統讀取的快取。
     /// </summary>
     private async Task<JsonElement?> ViaValueAsUserAsync(
         Module owner, IReadOnlyDictionary<string, JsonElement?> ownerValues, long viaFieldId, long fieldId, CancellationToken ct)
@@ -477,6 +477,7 @@ public partial class EffectApplier(
         if (ReferenceId(ownerValues.GetValueOrDefault($"f_{viaFieldId}")) is not { } id) return null;
         var via = owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaFieldId);
         if (via?.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } rt
+            || await Disclosure.HiddenFieldsAsync(owner, ct) is not { } ownerHidden || ownerHidden.Contains(via.Id)
             || await modules.GetByKeyAsync(rt.Key, includeChildren: true, ct) is not { } module
             || await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id
             || await Disclosure.ViewAsync(module, row, ct) is not { } view

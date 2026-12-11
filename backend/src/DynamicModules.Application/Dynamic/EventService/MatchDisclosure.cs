@@ -11,7 +11,8 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// 判斷用「原操作者」（目前請求的使用者）自己的權限，不受事件的系統身分影響：目標模組可讀、program 啟用、有讀取權、記錄在讀取範圍內，
 /// 才算看得到這筆；看得到時再依欄位可見性逐欄判斷。讀不到權限輸入一律當看不到（fail closed）。
 /// </summary>
-public class MatchDisclosure(IPermissionRepository permissions, IProgramRepository programs, RollupSourceMasks sources, ICurrentUser user)
+public class MatchDisclosure(IPermissionRepository permissions, IProgramRepository programs, RollupSourceMasks sources, ICurrentUser user,
+    ApprovalHiddenFields hiddenFields, IModuleRepository modules)
 {
     /// <summary>看得到這筆記錄時回它的有效權限（含隱藏欄位）；看不到回 null。</summary>
     public async Task<EffectivePermissions?> ViewAsync(Module module, Record record, CancellationToken ct) =>
@@ -31,6 +32,17 @@ public class MatchDisclosure(IPermissionRepository permissions, IProgramReposito
         if (!ok) return null;
         var effective = PermissionResolver.Resolve(module, inputs, null, mask, PermissionAction.Read);
         return effective.Can(PermissionAction.Read) ? effective : null;
+    }
+
+    /// <summary>
+    /// 原操作者看不到的欄位：一般模組用自己的欄位例外，明細照表頭＋明細的規則（同 AuthorizeDetailAsync，<see cref="ApprovalHiddenFields.ForDetailUserAsync"/>）。
+    /// 讀不到權限輸入、找不到表頭、或表頭本身也是明細（子表）時回 null，呼叫端當成全部看不到（fail closed）。
+    /// </summary>
+    public async Task<IReadOnlySet<long>?> HiddenFieldsAsync(Module module, CancellationToken ct)
+    {
+        if (ModuleRelations.ParentKeyOf(module) is not { } parentKey) return await hiddenFields.ForUserAsync(module, user.UserId, ct);
+        if (await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is not { } parent || ModuleRelations.IsDetail(parent)) return null;
+        return await hiddenFields.ForDetailUserAsync(parent, module, user.UserId, ct);
     }
 
     /// <summary>記錄的標題：看得到這筆、且組成標題的欄位都看得到才回標題；否則 null。</summary>

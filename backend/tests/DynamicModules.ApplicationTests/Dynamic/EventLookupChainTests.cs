@@ -256,9 +256,10 @@ public class EventLookupChainTests : EffectsTestBase
     [InlineData("visible")]
     [InlineData("scope")]
     [InlineData("hidden")]
+    [InlineData("refhidden")]   // 第三輪複審：來源上的參照欄位本身對觸發者隱藏，沿它讀出的值會透露它指向誰
     public async Task Chain_via_with_user_lookup_reads_the_referenced_record_as_the_trigger(string mode)
     {
-        var p = $"klv{mode[0]}";
+        var p = $"klv{mode[0]}{mode.Length}";
         var s = await BuildStock(p);
         var m = await BuildMap(p);
         await NewModule($"{p}-src");
@@ -288,6 +289,7 @@ public class EventLookupChainTests : EffectsTestBase
         var srcModuleId = Db.Context.Set<Module>().Single(x => x.Key == $"{p}-src").Id;
         if (mode == "scope") Db.Context.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = srcModuleId, GroupId = sales, Scope = DataScope.Own });
         if (mode == "hidden") Db.Context.Set<FieldPermission>().Add(new FieldPermission { FieldId = srcCode.Id, GroupId = sales, Access = FieldAccess.Hidden });
+        if (mode == "refhidden") Db.Context.Set<FieldPermission>().Add(new FieldPermission { FieldId = docRef.Id, GroupId = sales, Access = FieldAccess.Hidden });
         await Db.Context.SaveForTestsAsync();
 
         var r = await CompleteDoc(s, memo: null, user: "sales01", extra: new() { [K(docRef.Id)] = J(src.Id.ToString()) });
