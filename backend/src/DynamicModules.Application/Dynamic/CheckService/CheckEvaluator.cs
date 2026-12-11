@@ -195,15 +195,16 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
 
     /// <summary>
     /// 明細模組用最上層表頭的權限輸入（子表往上找到根表頭，同 AuthorizeDetailAsync，s2g5 審查 S2）；找不到表頭或根仍是明細回 null＝全部隱藏。
-    /// 其餘用模組自己的。明細參照缺表頭目標也回 null（#507）。public 只為了測試這條 fail closed 分支。
+    /// 其餘用模組自己的。明細（含子表的父明細）參照缺表頭目標也回 null（#507）。
     /// </summary>
-    public async Task<IReadOnlySet<long>?> HiddenFieldsAsync(Module module, CancellationToken ct)
+    private async Task<IReadOnlySet<long>?> HiddenFieldsAsync(Module module, CancellationToken ct)
     {
         if (!ModuleRelations.IsDetail(module)) return await hiddenFields.ForUserAsync(module, user.UserId, ct);
         if (ModuleRelations.ParentKeyOf(module) is not { } parentKey) return null;
         var parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
-        if (parent is not null && ModuleRelations.ParentKeyOf(parent) is { } rootKey)
+        if (parent is not null && ModuleRelations.IsDetail(parent))
         {
+            if (ModuleRelations.ParentKeyOf(parent) is not { } rootKey) return null;
             parent = await modules.GetByKeyAsync(rootKey, includeChildren: true, ct);
             if (parent is null || ModuleRelations.IsDetail(parent)) return null;
         }
