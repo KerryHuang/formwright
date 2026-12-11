@@ -1,0 +1,32 @@
+{
+  "FieldHeaderTraceDesignerLocked": {
+    "zh-TW": "表頭追溯欄位只能由應用程式套件宣告，設計器不能新增或改成表頭追溯",
+    "en-US": "Header trace fields can only be declared by an app package; the designer cannot add one or change a field into one",
+    "th": "ฟิลด์ติดตามหัวเอกสารกำหนดได้จากแพ็กเกจแอปเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",
+    "vi": "Trường truy vết đầu phiếu chỉ có thể do gói ứng dụng khai báo; trình thiết kế không thể thêm hoặc đổi sang loại này"
+  },
+  "FieldDefaultChainWhenInvalid": {
+    "zh-TW": "帶值鏈的 when 要是本模組（或表頭）另一個啟用中的布林欄位配 eq，或下拉欄位配至少一個它的選項",
+    "en-US": "A default chain when must be another active boolean field of this module (or its header) with eq, or a dropdown field with at least one of its options",
+    "th": "when ของลำดับค่าเริ่มต้นต้องเป็นฟิลด์บูลีนอื่นที่ใช้งานอยู่ของโมดูลนี้ (หรือส่วนหัว) พร้อม eq หรือฟิลด์ดรอปดาวน์พร้อมตัวเลือกอย่างน้อยหนึ่งรายการ",
+    "vi": "when của chuỗi mặc định phải là một trường boolean khác đang dùng của mô-đun này (hoặc phần đầu) kèm eq, hoặc trường danh sách chọn kèm ít nhất một lựa chọn của nó"
+  },
+  "LinePickMultipleNotDetail": {
+    "zh-TW": "linePick.multiple 只能用在明細模組的追溯欄位",
+    "en-US": "linePick.multiple can only be used on a trace field of a detail module",
+    "th": "linePick.multiple ใช้ได้เฉพาะฟิลด์ติดตามของโมดูลรายการย่อย",
+    "vi": "linePick.multiple chỉ dùng được cho trường truy vết của mô-đun chi tiết"
+  },
+  "LinePickMatchInvalid": {
+    "zh-TW": "linePick.match 的 field 必須是追溯列或其表頭啟用中的欄位，eq 必須是本模組或本模組表頭啟用中、型別相同的欄位",
+    "en-US": "linePick.match field must be an active field of the trace line or its header, and eq an active field of the same type on this module or its header",
+    "th": "linePick.match field ต้องเป็นฟิลด์ที่ใช้งานอยู่ของรายการติดตามหรือส่วนหัว และ eq ต้องเป็นฟิลด์ชนิดเดียวกันที่ใช้งานอยู่ของโมดูลนี้หรือส่วนหัว",
+    "vi": "linePick.match field phải là trường đang dùng của dòng truy vết hoặc phần đầu của nó, eq phải là trường đang dùng cùng kiểu của mô-đun này hoặc phần đầu"
+  },
+  "LinePickDefaultsInvalid": {
+    "zh-TW": "linePick.defaults 的 from 必須是追溯列模組啟用中的欄位，to 必須是本模組另一個型別相同、不是推得目標的欄位",
+    "en-US": "linePick.defaults from must be an active field of the trace line module, and to another field of the same type on this module that is not a derive target",
+    "th": "linePick.defaults from ต้องเป็นฟิลด์ที่ใช้งานอยู่ของโมดูลรายการติดตาม และ to ต้องเป็นฟิลด์อื่นชนิดเดียวกันของโมดูลนี้ที่ไม่ใช่ปลายทาง derive",
+    "vi": "linePick.defaults from phải là trường đang dùng của mô-đun dòng truy vết, to phải là trường khác cùng kiểu của mô-đun này và không phải đích derive"
+  }
+}
