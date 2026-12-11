@@ -13,6 +13,16 @@ describe('formatLocalMinute', () => {
     expect(formatLocalMinute('2026-01-05T09:07:59')).toBe('2026-01-05 09:07');
   });
 
+  it('沒帶時區的字串落在瀏覽器日光節約跳時缺口也原樣顯示', () => {
+    const original = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      expect(formatLocalMinute('2026-03-08T02:30:00')).toBe('2026-03-08 02:30');
+    } finally {
+      process.env.TZ = original;
+    }
+  });
+
   it('帶時區的字串換成瀏覽器時區', () => {
     expect(formatLocalMinute('2026-11-10T01:00:00Z')).toBe(localText(Date.UTC(2026, 10, 10, 1, 0)));
   });
