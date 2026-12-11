@@ -88,6 +88,57 @@ public class ReturnScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
+    public async Task Demo_ReturnedQty_OnShipmentLine_CountsPostedReturnsOnly()
+    {
+        fx.Generated();
+        // s3c3 K-04：出 8、退 3 已過帳 → 原出貨明細已退回量 3；已完成訂單那張銷退留草稿 → 0
+        var returnedKey = await fx.Key("inv-shipment-line", "已退回量");
+        decimal Returned(DynamicRecordResponse shipment) =>
+            shipment.Details!["inv-shipment-line"].Single().Values.GetValueOrDefault(returnedKey) is { ValueKind: JsonValueKind.Number } v ? v.GetDecimal() : 0m;
+        Returned(await ShipmentOf(await OrderByRemark(ShipmentScenario.ReturnOrderRemark))).Should().Be(3m);
+        Returned(await ShipmentOf(await OrderByRemark(ShipmentScenario.ReturnClosedOrderRemark))).Should().Be(0m, "草稿銷退不累計");
+    }
+
+    private async Task<DynamicRecordResponse> MultiReturn()
+    {
+        var remark = await fx.Key("inv-sreturn", "備註");
+        return await Full((await fx.Records("inv-sreturn")).Single(r => DemoGeneratedFixture.Text(r, remark) == ShipmentScenario.MultiReturnRemark).Id);
+    }
+
+    [Fact]
+    public async Task Demo_MultiPickReturn_DraftHasTwoPickedLines()
+    {
+        fx.Generated();
+        var ret = await MultiReturn();
+        (await StatusOf("inv-sreturn", ret)).Should().Be("草稿");
+        var (source, item) = (await fx.Key("inv-sreturn-line", "原出貨明細"), await fx.Key("inv-sreturn-line", "品項"));
+        var lines = ret.Details!["inv-sreturn-line"];
+        lines.Should().HaveCount(2);
+        lines.Select(l => l.Values[source]!.Value.GetInt64()).Distinct().Should().HaveCount(2);
+        lines.Should().OnlyContain(l => l.Values[item]!.Value.ValueKind == JsonValueKind.Number, "選了原出貨明細就帶入品項");
+    }
+
+    [Fact]
+    public async Task Demo_MultiPick_OtherCustomersShipmentLine_Blocked()
+    {
+        fx.Generated();
+        var ret = await MultiReturn();
+        var other = await ShipmentOf(await OrderByRemark(ShipmentScenario.ReturnClosedOrderRemark));   // 綠野食品的出貨
+        var (source, qty) = (await fx.Key("inv-sreturn-line", "原出貨明細"), await fx.Key("inv-sreturn-line", "數量"));
+        await using var host = await DemoSnapshot.CreateHostAsync();
+        using var _ = ActingScope.Begin("keeper01");
+        var result = await host.Send(new UpdateRecordRequest(ret.Id, [], ret.RowVersion, Details: new()
+        {
+            ["inv-sreturn-line"] = [new DetailRowInput(null, new()
+            {
+                [source] = JsonSerializer.SerializeToElement(other.Details!["inv-shipment-line"].Single().Id), [qty] = JsonSerializer.SerializeToElement(1m),
+            }, null)]
+        }));
+        result.IsSuccess.Should().BeFalse();
+        string.Join(";", result.Errors.SelectMany(e => e.Value)).Should().Contain("不能選為原出貨明細");
+    }
+
+    [Fact]
     public async Task Demo_PurchaseReturnPosted_ReceivedIsNet_PoStaysClosed()
     {
         fx.Generated();

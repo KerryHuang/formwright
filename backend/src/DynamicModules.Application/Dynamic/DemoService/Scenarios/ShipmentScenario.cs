@@ -110,6 +110,8 @@ public sealed class ShipmentScenario : IDemoScenario
         }
 
         // ---- 出貨示範 ----
+        DemoRecord? twoLineShip = null;   // 第一單的第一批（兩列），給下面的多選銷退示範
+        DateTime twoLineShipAt = default;
         foreach (var (daysAgo, customer, remark, lines, first, second) in new (int, string, string, (string, int)[], int[], int[])[]
         {
             (34, "遠見電子", "分兩批出貨（第一單）", [("FG-001", 4), ("P-2001", 10)], [2, 5], [2, 5]),
@@ -117,7 +119,8 @@ public sealed class ShipmentScenario : IDemoScenario
         })
         {
             var (order, at) = Order(daysAgo, customer, remark, lines);
-            (_, at) = Ship(order, at, $"{remark} 第一批", first);
+            (var firstShip, at) = Ship(order, at, $"{remark} 第一批", first);
+            if (twoLineShip is null) (twoLineShip, twoLineShipAt) = (firstShip, at);
             Ship(order, After(at), $"{remark} 第二批", second);   // 全數出完 → 訂單自動轉「已出貨」
         }
 
@@ -164,6 +167,23 @@ public sealed class ShipmentScenario : IDemoScenario
         var (sreturn, sreturnAt) = Return(returnedShip, returnedShipAt, "銷退示範", 3, "quality", "銷退示範：品質不良退 3");
         plan.Update(sreturn, After(sreturnAt, 0), Keeper, "銷退示範 過帳", (ctx, r) => new UpdateRecordRequest(r.Id,
             ctx.Inventory!.Values("sreturn", ("status", ctx.Inventory.Opt("sreturn", "posted"))), r.RowVersion));
+
+        // 多選帶入（s3c3 K-07）：倉管新建銷退單、按「從「原出貨明細」帶入」一次勾兩列，數量預填原出貨量後改成各退 1；留草稿。
+        // 只列同客戶、已出貨的出貨明細；選別家客戶的出貨明細會被擋（「不能選為原出貨明細」）。原出貨明細的「已退回量」在過帳後才累計
+        var multiAt = After(twoLineShipAt);
+        plan.Create("inv-sreturn", multiAt, Keeper, "多選銷退示範 建立", ctx =>
+        {
+            var inv = ctx.Inventory!;
+            var shipped = twoLineShip!.DetailRows[inv.Ids.ModuleKeys["shipment-line"]];
+            return new CreateRecordRequest(inv.Ids.ModuleKeys["sreturn"],
+                inv.Values("sreturn", ("customer", customers["遠見電子"].Id), ("warehouse", main.Id), ("reason", inv.Opt("sreturn", "quality")),
+                    ("returnDate", Iso(DateOnly.FromDateTime(multiAt))), ("status", inv.Opt("sreturn", "draft")), ("remark", MultiReturnRemark)),
+                Details: new()
+                {
+                    [inv.Ids.ModuleKeys["sreturn-line"]] = shipped.Take(2).Select(l => new DetailRowInput(null,
+                        inv.Values("sreturn-line", ("sourceLine", l.Id), ("qty", 1m)), null)).ToList()
+                });
+        });
 
         // 擋下：訂單已完成（鎖定下游）時銷退留在草稿；走查由倉管過帳會被擋，要先由主管重開訂單
         var (closed, closedAt) = Order(14, "綠野食品", ReturnClosedOrderRemark, [("P-2004", 5)]);
@@ -294,6 +314,9 @@ public sealed class ShipmentScenario : IDemoScenario
 
     /// <summary>銷退示範訂單的備註（走查辨認用）。</summary>
     public const string ReturnOrderRemark = "銷退示範：出 8、退 3", ReturnClosedOrderRemark = "銷退示範：已完成訂單要先重開";
+
+    /// <summary>多選銷退示範的備註（s3c3 K-07，走查辨認用）。</summary>
+    public const string MultiReturnRemark = "多選銷退示範：一次帶入兩列出貨明細";
 
     /// <summary>同設計器：讀出轉換現值、只改允許超轉比例、整份存回。</summary>
     private static async Task<ServiceResult> SetTolerance(DemoContext ctx, string key, decimal percent, CancellationToken ct)
