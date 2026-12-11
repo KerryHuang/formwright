@@ -3,7 +3,7 @@ import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
-import type { DetailRowPayload, DynamicRecord, ModuleSchema } from 'src/domain/dynamic/types';
+import type { DetailRowPayload, ModuleSchema } from 'src/domain/dynamic/types';
 import DynamicForm from 'src/presentation/dynamic/components/DynamicForm.vue';
 import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { joinList } from 'src/i18n/translate';
@@ -33,11 +33,14 @@ watch(open, (v) => {
   void recordQuery.refetch();
 });
 
-/** 表單看到的記錄：分欄欄位換成目標欄的值，規則（例如「輸單時要填原因」）照目標狀態判斷必填。 */
-const record = computed<DynamicRecord | undefined>(() => {
-  const r = recordQuery.data.value;
-  return r ? { ...r, values: { ...r.values, [props.groupByKey]: props.value } } : undefined;
-});
+/**
+ * 表單拿原記錄當唯讀判斷與變更比對的基準（審查 r1 必修 1：目標狀態若會觸發「全單唯讀」，不能提前鎖住表單）；
+ * 目標欄的值當成未存的變更預填，必填規則（例如「失敗時要填原因」）照目標狀態判斷。
+ */
+const changes = computed(() => ({ [props.groupByKey]: props.value }));
+// 表單裡上傳附件會自己存檔、換掉版本；重新載入記錄時以載入的版本為準（同 FormPage）
+const uploadedRowVersion = ref<string>();
+watch(() => recordQuery.data.value?.rowVersion, () => { uploadedRowVersion.value = undefined; });
 
 async function onSubmit(values: Record<string, unknown>, details: Record<string, DetailRowPayload[]>) {
   const r = recordQuery.data.value;
@@ -46,7 +49,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
   try {
     // 編輯模式只送改過的值；分欄欄位是預填的，要自己帶上
     await save.mutateAsync({
-      moduleKey: props.schema.key, id: r.id, values: { ...values, [props.groupByKey]: props.value }, rowVersion: r.rowVersion,
+      moduleKey: props.schema.key, id: r.id, values: { ...values, [props.groupByKey]: props.value }, rowVersion: uploadedRowVersion.value ?? r.rowVersion,
       details: Object.keys(details).length ? details : undefined, idempotencyKey,
     });
     open.value = false;
@@ -76,9 +79,10 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
         <q-btn flat round dense icon="close" :aria-label="t('dynamic.cancel')" data-testid="board-move-form-close" @click="open = false" />
       </q-card-section>
       <q-card-section class="board-move-form__body">
-        <q-inner-loading :showing="!record" />
+        <q-inner-loading :showing="!recordQuery.data.value" />
         <DynamicForm
-          v-if="record" mode="edit" :schema="schema" :record="record" :server-errors="serverErrors" :saving="save.isPending.value" @submit="onSubmit"
+          v-if="recordQuery.data.value" mode="edit" :schema="schema" :record="recordQuery.data.value" :changes="changes"
+          :server-errors="serverErrors" :saving="save.isPending.value" @submit="onSubmit" @row-version="(v) => (uploadedRowVersion = v)"
         />
       </q-card-section>
     </q-card>

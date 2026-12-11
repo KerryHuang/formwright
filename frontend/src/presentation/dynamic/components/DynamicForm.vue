@@ -29,6 +29,11 @@ const props = defineProps<{
   record?: DynamicRecord;
   /** Create mode: initial values that override the defaults (e.g. reference prefill). */
   initial?: Record<string, unknown>;
+  /**
+   * Edit mode: unsaved changes put into the form on open and on every reload (the board's target column). Read-only rules,
+   * the workflow lock and change detection still follow `record`, so a target that would lock the record does not lock the form.
+   */
+  changes?: Record<string, unknown>;
   /** Create mode: reference info for `initial` values (e.g. the prefilled target's title). */
   references?: Record<string, ReferenceInfo>;
   serverErrors?: Record<string, string[]>;
@@ -70,6 +75,8 @@ function initialValues(): Record<string, unknown> {
 }
 
 let snapshot = initialValues();
+/** The form model on open: the record plus the unsaved `changes` (edit mode). */
+const openingValues = () => (props.mode === 'edit' && props.changes ? { ...snapshot, ...props.changes } : snapshot);
 
 // Detail rows live outside vee-validate; edit mode starts from the record's rows.
 const initialRows = () => Object.fromEntries((props.schema.details ?? []).map((d) => [
@@ -152,7 +159,7 @@ function setSubRows(detailKey: string, uid: string, subKey: string, rows: Detail
 }
 
 // Declared before useForm so the schema computed can read it; filled right after.
-const formValues = ref<Record<string, unknown>>(snapshot);
+const formValues = ref<Record<string, unknown>>(openingValues());
 
 // ReadOnly rules look at the loaded record only (decision 4); the rest follow the live form values.
 const stored = computed(() => (props.mode === 'edit' ? props.record?.values : undefined));
@@ -171,7 +178,7 @@ const { handleSubmit, values, errors, setErrors, setFieldValue, resetForm } = us
     })),
     cast: (v: unknown) => v,
   })),
-  initialValues: snapshot,
+  initialValues: openingValues(),
   // Rule-hidden fields unmount but keep their value; a changed one is still submitted (decision 8).
   keepValuesOnUnmount: true,
 });
@@ -228,7 +235,7 @@ const parentWatched = computed(() => [...new Set([
   ...fields.value.flatMap((f) => (f.reference?.parent ? [f.key, f.reference.parent.field] : [])),
   ...(props.schema.details ?? []).flatMap((d) => d.fields.flatMap((f) => (f.reference?.parent?.scope === 'header' ? [f.reference.parent.field] : []))),
 ])]);
-let lastValues: Record<string, unknown> = { ...snapshot };
+let lastValues: Record<string, unknown> = { ...openingValues() };
 watch(() => parentWatched.value.map((k) => JSON.stringify(values[k] ?? null)), () => {
   const changed = parentWatched.value.filter((k) => !sameValue(values[k], lastValues[k]));
   lastValues = { ...(values as Record<string, unknown>) };
@@ -346,9 +353,10 @@ watch(() => props.serverErrors, (errs) => {
 // A reloaded record (e.g. after a 409) replaces the form's values and the change-detection baseline.
 watch(() => props.record, () => {
   snapshot = initialValues();
-  lastValues = { ...snapshot };
+  const opening = openingValues();
+  lastValues = { ...opening };
   for (const f of fillFields.value) appliedRef[f.key] = snapshot[f.key] ?? null; // a reload is not a user pick
-  resetForm({ values: snapshot });
+  resetForm({ values: opening });
   detailRows.value = initialRows();
   uidAt.value = {};
   subUidAt.value = {};

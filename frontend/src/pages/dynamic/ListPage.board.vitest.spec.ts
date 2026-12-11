@@ -59,12 +59,15 @@ const view = (p: Partial<ListView>): ListView => ({
   id: 9, name: { 'zh-TW': '商機依階段' }, shared: false, isOwner: true, columns: [], sort: [], isDefault: true, staleFieldIds: [], ...p,
 });
 
-/** 動態表單換成替身：只看對話框餵進去的記錄與錯誤，送出由測試觸發。 */
+/** 動態表單換成替身：只看對話框餵進去的記錄、預填的變更與錯誤，送出由測試觸發。 */
 const FormStub = defineComponent({
   name: 'DynamicForm',
-  props: ['schema', 'mode', 'record', 'serverErrors', 'saving'],
-  emits: ['submit'],
-  setup: (props) => () => h('div', { 'data-testid': 'form-stub', 'data-stage': String(props.record?.values.stage), 'data-errors': JSON.stringify(props.serverErrors ?? null) }),
+  props: ['schema', 'mode', 'record', 'changes', 'serverErrors', 'saving'],
+  emits: ['submit', 'rowVersion'],
+  setup: (props) => () => h('div', {
+    'data-testid': 'form-stub', 'data-stored-stage': String(props.record?.values.stage), 'data-stage': String(props.changes?.stage),
+    'data-errors': JSON.stringify(props.serverErrors ?? null),
+  }),
 });
 
 let qc: QueryClient;
@@ -184,6 +187,7 @@ describe('ListPage board', () => {
     expect(form).not.toBeNull();
     expect(document.body.querySelector('[data-testid="board-move-form"]')!.textContent).toContain('補齊資料後移到「lost」');
     expect(form.dataset.stage).toBe('lost');
+    expect(form.dataset.storedStage).toBe('need'); // 唯讀判斷與變更比對看原記錄（審查 r1 必修 1）
     expect(JSON.parse(form.dataset.errors!)).toEqual({ lostReason: ['輸單時要填輸單原因'] });
     // 取消：不再送出，卡片留在原欄
     document.body.querySelector<HTMLElement>('[data-testid="board-move-form-close"]')!.click();
