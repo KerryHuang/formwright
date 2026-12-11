@@ -16,7 +16,7 @@ import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { listColumnFields } from 'src/domain/dynamic/list-columns';
 import {
-  appendPage, configSignature, defaultBoardConfig, dropTarget, groupableFields, moveValue, needsForm,
+  appendPage, configSignature, defaultBoardConfig, dropTarget, groupableFields, landedIn, moveValue, needsForm,
   type RecordBoard, type RecordBoardCard, type RecordBoardConfig, type RecordBoardQuery, type ViewDisplay,
 } from 'src/domain/dynamic/record-board';
 import type { ConditionNode, DynamicRecord, I18nText, ListView, PagedResponse, ViewSort } from 'src/domain/dynamic/types';
@@ -115,11 +115,11 @@ function applyView(v?: ListView) {
 }
 function setDisplay(v: ViewDisplay) {
   if (v === 'board' && !boardConfig.value && schema.value) boardConfig.value = defaultBoardConfig(schema.value);
-  // 看板 API 不收簽核切換，切過去時一併清掉，匯出才不會帶著看不到的條件
-  if (v === 'board') approval.value = undefined;
   display.value = v;
   page.value = 1;
 }
+// 看板 API 不收簽核切換：不論從切換鈕、檢視選單或預設檢視進看板，都在這裡清掉，匯出才不會帶著看不到的條件（審查 r1 必修 6）
+watch(isBoard, (board) => { if (board) approval.value = undefined; });
 const displayOptions = computed(() => (['list', 'board'] as const).map((value) => ({
   value, icon: value === 'list' ? 'view_list' : 'view_kanban', label: t(`recordBoard.display.${value}`),
 })));
@@ -283,10 +283,19 @@ function removeCurrent() {
   });
 }
 
-/** 看板畫面上的資料：第一屏來自查詢，「載入更多」接在各欄後面；重新查詢時整份換掉。 */
+/**
+ * 看板畫面上的資料：第一屏來自查詢，「載入更多」接在各欄後面；重新查詢時整份換掉，世代加一，
+ * 還在路上的「載入更多」回來時對不上世代就丟掉（審查 r1 必修 3）。
+ */
 const board = ref<RecordBoard>();
-watch(() => boardQuery.data.value, (d) => { board.value = d ? { ...d, columns: [...d.columns] } : undefined; }, { immediate: true });
 const loadingColumns = ref(new Set<string>());
+let boardGeneration = 0;
+// 看 dataUpdatedAt：重抓回來的內容一樣時 vue-query 會沿用同一個物件，但仍算重新載入
+watch([() => boardQuery.data.value, () => boardQuery.dataUpdatedAt.value], ([d]) => {
+  boardGeneration += 1;
+  loadingColumns.value = new Set();
+  board.value = d ? { ...d, columns: [...d.columns] } : undefined;
+}, { immediate: true });
 const settingsOpen = ref(false);
 function applyBoardConfig(c: RecordBoardConfig) { boardConfig.value = c; }
 
@@ -294,18 +303,25 @@ async function loadMore(key: string) {
   const col = board.value?.columns.find((c) => c.key === key);
   const body = boardBody.value;
   if (!col?.next || !body || loadingColumns.value.has(key)) return;
+  // 查詢身分（模組＋看板本文）與世代都要對得上，回應才接得回去：切換檢視、改設定、重新整理都會讓舊請求失效
+  const generation = boardGeneration;
+  const identity = JSON.stringify([moduleKey.value, body]);
+  const current = () => generation === boardGeneration && identity === JSON.stringify([moduleKey.value, boardBody.value]);
   loadingColumns.value = new Set(loadingColumns.value).add(key);
   try {
     const page = await loadRecordBoardPage(moduleKey.value, key, { ...body, after: col.next });
     const b = board.value;
-    if (b) board.value = { ...b, columns: b.columns.map((c) => (c.key === key ? appendPage(c, page) : c)) };
+    if (b && current()) board.value = { ...b, columns: b.columns.map((c) => (c.key === key ? appendPage(c, page) : c)) };
   } catch (e) {
     const err = e as ApiError;
-    Notify.create({ type: 'negative', message: err.message ?? t('recordBoard.loadFailed') });
+    if (current()) Notify.create({ type: 'negative', message: err.message ?? t('recordBoard.loadFailed') });
   } finally {
-    const next = new Set(loadingColumns.value);
-    next.delete(key);
-    loadingColumns.value = next;
+    // 世代變了：新的看板已經重設過載入中的欄，不去動它
+    if (generation === boardGeneration) {
+      const next = new Set(loadingColumns.value);
+      next.delete(key);
+      loadingColumns.value = next;
+    }
   }
 }
 
@@ -325,9 +341,14 @@ async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
   }
   const value = moveValue(column);
   try {
-    await saveRecord.mutateAsync({
+    const saved = await saveRecord.mutateAsync({
       moduleKey: moduleKey.value, id: card.record.id, values: { [b.groupByKey]: value }, rowVersion: card.record.rowVersion,
     });
+    if (!landedIn(saved, b.groupByKey, value)) {
+      Notify.create({ type: 'negative', message: t('recordBoard.moveIgnored') });
+      void boardQuery.refetch();
+      return;
+    }
     Notify.create({ type: 'positive', message: t('recordBoard.moved', { column: columnLabel(column, t) }) });
   } catch (e) {
     const err = e as ApiError;

@@ -76,6 +76,8 @@ export interface RecordBoardPage {
   total: number;
   cards: RecordBoardCard[];
   next?: string | null;
+  /** 該欄在第一頁之後變過（游標帶的資料版本不符），後端改回第一頁：整欄換掉，不接在後面（審查 r1 必修 4）。 */
+  reset?: boolean;
 }
 
 /** 看板 API 的本文：設定（未存或已存的檢視設定）加清單的篩選、排序、關鍵字；取下一頁時另帶 after。 */
@@ -136,8 +138,18 @@ export const columnOf = (board: Pick<RecordBoard, 'columns'>, cardId: number) =>
 /** 放進欄時寫入分欄欄位的值：未指定欄是清空。 */
 export const moveValue = (column: RecordBoardColumn): unknown => (column.kind === 'none' ? null : column.value ?? null);
 
-/** 下一頁接在後面，已經在的卡片不重複（分頁是位移式，期間有人改過資料時可能重疊）。 */
+/**
+ * 存檔回來的記錄真的落在目標欄了嗎：一般寫入會略過不可寫的輸入、照樣回 200（審查 r1 必修 2），看板把沒改到的當失敗。
+ * 參照欄的值是數字 id、其他是字串，一律比字串；空值都當清空。
+ */
+export function landedIn(saved: Pick<DynamicRecord, 'values'> | undefined, groupByKey: string, value: unknown): boolean {
+  const text = (v: unknown) => (v === undefined || v === null || v === '' ? '' : String(v));
+  return !!saved && text(saved.values[groupByKey]) === text(value);
+}
+
+/** 下一頁接在後面，已經在的卡片不重複；後端標 reset（該欄資料變過、改回第一頁）時整欄換掉。 */
 export function appendPage(column: RecordBoardColumn, page: RecordBoardPage): RecordBoardColumn {
+  if (page.reset) return { ...column, total: page.total, next: page.next ?? null, cards: page.cards };
   const seen = new Set(column.cards.map((c) => c.record.id));
   return { ...column, total: page.total, next: page.next ?? null, cards: [...column.cards, ...page.cards.filter((c) => !seen.has(c.record.id))] };
 }

@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
 import type { DetailRowPayload, ModuleSchema } from 'src/domain/dynamic/types';
+import { landedIn } from 'src/domain/dynamic/record-board';
 import DynamicForm from 'src/presentation/dynamic/components/DynamicForm.vue';
 import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { joinList } from 'src/i18n/translate';
@@ -48,11 +49,17 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
   serverErrors.value = undefined;
   try {
     // 編輯模式只送改過的值；分欄欄位是預填的，要自己帶上
-    await save.mutateAsync({
+    const saved = await save.mutateAsync({
       moduleKey: props.schema.key, id: r.id, values: { ...values, [props.groupByKey]: props.value }, rowVersion: uploadedRowVersion.value ?? r.rowVersion,
       details: Object.keys(details).length ? details : undefined, idempotencyKey,
     });
     open.value = false;
+    // 後端略過不可寫的輸入仍回 200：分欄欄位沒變就是沒移成，通知並讓看板重新整理（審查 r1 必修 2）
+    if (!landedIn(saved, props.groupByKey, props.value)) {
+      $q.notify({ type: 'negative', message: t('recordBoard.moveIgnored') });
+      emit('stale');
+      return;
+    }
     emit('saved');
   } catch (e) {
     const err = e as ApiError;

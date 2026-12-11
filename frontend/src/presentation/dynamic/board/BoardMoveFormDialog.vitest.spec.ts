@@ -36,7 +36,7 @@ function mountDialog() {
   return mount(BoardMoveFormDialog, {
     props: { schema, recordId: 7, groupByKey: 'f_1', value: 'opt_2', columnLabel: '結案', modelValue: true },
     global: {
-      plugins: [[quasar.Quasar, { components: quasar }], createPinia(), i18n,
+      plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], createPinia(), i18n,
         [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
       stubs: { QDialog: { template: '<div><slot /></div>' } },
     },
@@ -60,7 +60,7 @@ describe('BoardMoveFormDialog（審查 r1 必修 1、7）', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('移到「結案」時，結案後全單唯讀的規則還沒成立：欄位能填、有存檔鈕，必填照目標狀態判斷', async () => {
-    const update = vi.spyOn(dynamicApi, 'updateRecord').mockResolvedValue({ ...record, rowVersion: 'rv2' });
+    const update = vi.spyOn(dynamicApi, 'updateRecord').mockResolvedValue({ ...record, values: { f_1: 'opt_2', f_2: '更換軸承' }, rowVersion: 'rv2' });
     const w = mountDialog();
     await flushPromises();
     expect(w.text()).not.toContain(zhTW.dynamic.recordReadOnly);
@@ -81,7 +81,7 @@ describe('BoardMoveFormDialog（審查 r1 必修 1、7）', () => {
   });
 
   it('表單裡上傳附件後，存檔用上傳回來的新版本', async () => {
-    const update = vi.spyOn(dynamicApi, 'updateRecord').mockResolvedValue({ ...record, rowVersion: 'rv3' });
+    const update = vi.spyOn(dynamicApi, 'updateRecord').mockResolvedValue({ ...record, values: { f_1: 'opt_2', f_2: '更換軸承' }, rowVersion: 'rv3' });
     const w = mountDialog();
     await flushPromises();
     w.findComponent(DynamicForm).vm.$emit('rowVersion', 'rv2');
@@ -89,5 +89,17 @@ describe('BoardMoveFormDialog（審查 r1 必修 1、7）', () => {
     await submit(w);
     expect(update).toHaveBeenCalledTimes(1);
     expect(update.mock.calls[0]![2]).toBe('rv2');
+  });
+
+  it('存檔回 200 但狀態沒變（後端略過不可寫的輸入）當成沒移成，讓看板重新整理', async () => {
+    vi.spyOn(dynamicApi, 'updateRecord').mockResolvedValue({ ...record, values: { f_1: 'opt_1', f_2: '更換軸承' }, rowVersion: 'rv2' });
+    const w = mountDialog();
+    const notify = vi.spyOn(w.vm.$q, 'notify').mockImplementation(() => () => {});
+    await flushPromises();
+    await resolutionInput(w).setValue('更換軸承');
+    await submit(w);
+    expect(w.emitted('saved')).toBeFalsy();
+    expect(w.emitted('stale')).toBeTruthy();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: zhTW.recordBoard.moveIgnored }));
   });
 });

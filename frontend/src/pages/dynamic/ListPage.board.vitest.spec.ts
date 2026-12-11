@@ -11,6 +11,7 @@ import type { RecordBoard, RecordBoardCard, RecordBoardColumn } from 'src/domain
 import type { DynamicRecord, ListView, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
 import RecordBoardSettingsDialog from 'src/presentation/dynamic/board/RecordBoardSettingsDialog.vue';
 import RecordBoardView from 'src/presentation/dynamic/board/RecordBoardView.vue';
+import ExportMenu from 'src/presentation/dynamic/list/ExportMenu.vue';
 import ViewMenu from 'src/presentation/dynamic/list/ViewMenu.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { TEST_LIMITS } from 'src/stores/test-limits';
@@ -225,5 +226,90 @@ describe('ListPage board', () => {
     await flushPromises();
     expect(api.getRecordBoardPage).toHaveBeenCalledWith('deal', 'opt_need', expect.objectContaining({ after: '1' }));
     expect(w.findComponent(RecordBoardView).props('board').columns[0]!.cards.map((c) => c.record.id)).toEqual([1, 5]);
+  });
+
+  // ---- 審查 r1 必修 2：後端略過不可寫的輸入仍回 200 ----
+  it('a 200 whose group-by value did not change is a failed move: says so and reloads the board', async () => {
+    api.updateRecord.mockResolvedValue(rec(1, { stage: 'need' }));
+    const w = await mountPage();
+    await toBoard(w);
+    const before = api.getRecordBoard.mock.calls.length;
+    await move(w, 'opt_proposal');
+    expect(messages()).not.toContain('已移到「proposal」');
+    expect(messages()).toContain(zhTW.recordBoard.moveIgnored);
+    expect(api.getRecordBoard.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  // ---- 審查 r1 必修 3：晚回來的分頁不能混進另一份看板 ----
+  const deferred = <T,>() => {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+  const cardIds = (w: Wrapper) => w.findComponent(RecordBoardView).props('board').columns[0]!.cards.map((c) => c.record.id);
+
+  it('a page that comes back after the board settings changed is dropped', async () => {
+    const late = deferred<{ key: string; total: number; cards: RecordBoardCard[] }>();
+    api.getRecordBoardPage.mockReturnValue(late.promise);
+    const w = await mountPage();
+    await toBoard(w);
+    w.findComponent(RecordBoardView).vm.$emit('loadMore', 'opt_need');
+    await flushPromises();
+    w.findComponent(RecordBoardSettingsDialog).vm.$emit('apply', { version: 1, groupBy: 2, cardFields: [4] });
+    await flushPromises();
+    late.resolve({ key: 'opt_need', total: 2, cards: [card(5, 'need')] });
+    await flushPromises();
+    expect(cardIds(w)).toEqual([1]);
+    // 新看板的這一欄照常能載入更多
+    api.getRecordBoardPage.mockResolvedValue({ key: 'opt_need', total: 2, cards: [card(6, 'need')] });
+    w.findComponent(RecordBoardView).vm.$emit('loadMore', 'opt_need');
+    await flushPromises();
+    expect(cardIds(w)).toEqual([1, 6]);
+  });
+
+  it('a page that comes back after the board reloaded (same settings) is dropped', async () => {
+    const late = deferred<{ key: string; total: number; cards: RecordBoardCard[] }>();
+    api.getRecordBoardPage.mockReturnValue(late.promise);
+    api.updateRecord.mockResolvedValue(rec(1, { stage: 'proposal' }));
+    const w = await mountPage();
+    await toBoard(w);
+    w.findComponent(RecordBoardView).vm.$emit('loadMore', 'opt_need');
+    await flushPromises();
+    await move(w, 'opt_proposal'); // 存檔成功後看板重抓
+    late.resolve({ key: 'opt_need', total: 2, cards: [card(5, 'need')] });
+    await flushPromises();
+    expect(cardIds(w)).toEqual([1]);
+  });
+
+  // ---- 審查 r1 必修 4：該欄在第一頁之後變過，後端改回第一頁 ----
+  it('a reset page replaces the whole column instead of appending', async () => {
+    api.getRecordBoardPage.mockResolvedValue({ key: 'opt_need', total: 3, cards: [card(7, 'need'), card(8, 'need')], next: '2.ab12', reset: true });
+    const w = await mountPage();
+    await toBoard(w);
+    w.findComponent(RecordBoardView).vm.$emit('loadMore', 'opt_need');
+    await flushPromises();
+    const column = w.findComponent(RecordBoardView).props('board').columns[0]!;
+    expect(column.cards.map((c) => c.record.id)).toEqual([7, 8]);
+    expect(column.next).toBe('2.ab12');
+    expect(column.total).toBe(3);
+  });
+
+  // ---- 審查 r1 必修 6：每條進看板的路都清掉簽核切換，匯出條件跟著 ----
+  it('picking a board view from the view menu clears the approval switch, and export follows', async () => {
+    const list = view({ id: 8, name: { 'zh-TW': '全部' }, isDefault: true });
+    const boardView = view({ id: 9, isDefault: false, display: 'board', config: { version: 1, groupBy: 2, cardFields: [] } });
+    const w = await mountPage([list, boardView], { ...schema, approvalEnabled: true });
+    w.findAllComponents(quasar.QBtnToggle).find((c) => c.attributes('data-testid') === 'approval-toggle')!.vm.$emit('update:modelValue', 'pending');
+    await flushPromises();
+    expect(w.findComponent(ExportMenu).props('query')).toMatchObject({ approval: 'pending' });
+    w.findComponent(ViewMenu).vm.$emit('select', 9);
+    await flushPromises();
+    expect(w.find('[data-testid="record-board"]').exists()).toBe(true);
+    expect(w.findComponent(ExportMenu).props('query').approval).toBeUndefined();
+    // 回到清單時簽核切換是「全部」
+    w.findComponent(ViewMenu).vm.$emit('select', 8);
+    await flushPromises();
+    expect(w.findAllComponents(quasar.QBtnToggle).find((c) => c.attributes('data-testid') === 'approval-toggle')!.props('modelValue')).toBe('all');
+    expect(w.findComponent(ExportMenu).props('query').approval).toBeUndefined();
   });
 });

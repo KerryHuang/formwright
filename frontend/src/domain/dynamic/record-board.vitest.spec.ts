@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  appendPage, columnOf, configSignature, defaultBoardConfig, dropTarget, groupableFields, moveValue, needsForm,
+  appendPage, columnOf, configSignature, defaultBoardConfig, dropTarget, groupableFields, landedIn, moveValue, needsForm,
   type RecordBoardCard, type RecordBoardColumn,
 } from './record-board';
 import type { ModuleSchema, SchemaField } from './types';
@@ -67,6 +67,25 @@ describe('record-board', () => {
     const next = appendPage(col('a', { cards: [card(1), card(2)], total: 3, next: '1' }), { key: 'a', total: 4, cards: [card(2), card(3)] });
     expect(next.cards.map((c) => c.record.id)).toEqual([1, 2, 3]);
     expect(next).toMatchObject({ total: 4, next: null });
+  });
+
+  it('appendPage: a reset page (the column changed since the first page) replaces the column', () => {
+    const next = appendPage(col('a', { cards: [card(1), card(2)], total: 3, next: '2.aa' }), { key: 'a', total: 2, cards: [card(2), card(3)], next: '2.bb', reset: true });
+    expect(next.cards.map((c) => c.record.id)).toEqual([2, 3]);
+    expect(next).toMatchObject({ total: 2, next: '2.bb' });
+  });
+
+  it('landedIn: the saved group-by value must equal the target (reference ids are numbers, empties are all the same)', () => {
+    const saved = (v: unknown) => ({ values: { g: v } });
+    expect(landedIn(saved('opt_2'), 'g', 'opt_2')).toBe(true);
+    expect(landedIn(saved('opt_1'), 'g', 'opt_2')).toBe(false);
+    expect(landedIn(saved(12), 'g', 12)).toBe(true);
+    expect(landedIn(saved(12), 'g', '12')).toBe(true);
+    expect(landedIn(saved(null), 'g', null)).toBe(true);
+    expect(landedIn({ values: {} }, 'g', null)).toBe(true);
+    expect(landedIn(saved(''), 'g', null)).toBe(true);
+    expect(landedIn(saved('u1'), 'g', null)).toBe(false);
+    expect(landedIn(undefined, 'g', 'opt_2')).toBe(false);
   });
 
   it('needsForm: errors only on the group-by field roll back; errors on other fields open the form', () => {
