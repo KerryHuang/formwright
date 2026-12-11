@@ -4,11 +4,19 @@ using System.Text.Json.Serialization;
 namespace DynamicModules.Domain.Entities.Dynamic;
 
 /// <summary>
-/// 參照欄位的關係：一般參照、明細（子記錄）、明細追溯（指向另一個明細模組的列，唯讀、只由轉換寫入，pb1 設計 D-17）；
-/// JSON 為 lookup、detail、lineTrace。
+/// 參照欄位的關係：一般參照、明細（子記錄）、明細追溯（指向另一個明細模組的列，唯讀、只由轉換寫入，pb1 設計 D-17）、
+/// 表頭追溯（指向同積木包的一般模組記錄，可由使用者挑選；算追溯關係，有下游時擋上游取消與刪除、可當履約來源，s3c 設計 §10.4 K-04）；
+/// JSON 為 lookup、detail、lineTrace、headerTrace。
 /// </summary>
 [JsonConverter(typeof(ReferenceRelationConverter))]
-public enum ReferenceRelation { Lookup, Detail, LineTrace }
+public enum ReferenceRelation { Lookup, Detail, LineTrace, HeaderTrace }
+
+/// <summary>追溯關係的共用判斷。</summary>
+public static class ReferenceRelations
+{
+    /// <summary>明細追溯或表頭追溯（追溯守衛、履約來源都認這兩種）。</summary>
+    public static bool IsTrace(ReferenceRelation? relation) => relation is ReferenceRelation.LineTrace or ReferenceRelation.HeaderTrace;
+}
 
 public sealed class ReferenceRelationConverter : JsonConverter<ReferenceRelation>
 {

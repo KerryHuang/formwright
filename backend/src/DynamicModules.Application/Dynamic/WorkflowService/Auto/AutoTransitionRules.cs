@@ -83,6 +83,18 @@ public static class AutoTransitionRules
         return (merged, null);
     }
 
+    /// <summary>表頭條件（s3c K-05）引用的本模組欄位 Id（條件欄位、比較欄位）：不能停用、刪除、改位數與計算設定。</summary>
+    public static HashSet<long> HeaderFieldIds(Module module)
+    {
+        var ids = new HashSet<long>();
+        foreach (var rule in module.Workflow?.AutoTransitions.Select(t => t.Auto!).Where(r => r.OnHeader) ?? [])
+        {
+            ids.Add(rule.FieldId);
+            if (rule.CompareFieldId is { } c) ids.Add(c);
+        }
+        return ids;
+    }
+
     /// <summary>明細模組（<paramref name="lineModule"/>）上被它表頭的自動轉移引用的欄位 Id（條件欄位、比較欄位、表頭參照）。</summary>
     public static async Task<HashSet<long>> FieldIdsOnLinesAsync(Module lineModule, IModuleRepository modules, CancellationToken ct) =>
         ModuleRelations.DetailFieldOf(lineModule) is { Config.RefTarget.Key: { } headerKey }

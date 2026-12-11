@@ -282,7 +282,7 @@ public sealed class McpDefinitionCheck(PackageLimitReader limits, IModuleReposit
         // 明細追溯只能由應用程式套件宣告（同匯入範本）；前段有錯（含 null 項目）就不往下查
         if (validation.Errors.Count == 0)
             foreach (var m in p.Modules)
-                foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => TemplateGraph.RelationOf(f.Config) == ReferenceRelation.LineTrace))
+                foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => ReferenceRelations.IsTrace(TemplateGraph.RelationOf(f.Config))))
                     Add($"{m.Code}.{f.Code}", TemplateMessages.LineTraceNotSupported($"{m.Code}.{f.Code}.config.relation"));
         foreach (var e in await limits.ModuleErrorsAsync(p.Modules, ct))
         {

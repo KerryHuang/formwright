@@ -152,8 +152,13 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
     internal async Task<(AutoTransitionRule? Rule, string? Unresolved)> AutoRuleAsync(AppAutoTransition? a, TemplateIdMap ids, CancellationToken ct)
     {
         if (a is null) return (null, null);
-        if (!ids.ModuleKeys.TryGetValue(a.Lines, out var linesKey) || await modules.GetByKeyAsync(linesKey, includeChildren: false, ct) is not { } lines)
-            return (null, a.Lines);
+        long? linesId = null;
+        if (a.Lines is not null)   // 沒寫 lines 是表頭條件（格式 31，s3c K-05）
+        {
+            if (!ids.ModuleKeys.TryGetValue(a.Lines, out var linesKey) || await modules.GetByKeyAsync(linesKey, includeChildren: false, ct) is not { } lines)
+                return (null, a.Lines);
+            linesId = lines.Id;
+        }
         if (!ids.FieldIds.TryGetValue(a.Field, out var field)) return (null, a.Field);
         long? compare = null;
         if (a.CompareTo.Field is { } cf)
@@ -161,7 +166,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             if (!ids.FieldIds.TryGetValue(cf, out var cid)) return (null, cf);
             compare = cid;
         }
-        return (new AutoTransitionRule(lines.Id, a.Match, field, a.Op, compare, compare is null ? a.CompareTo.Value : null), null);
+        return (new AutoTransitionRule(linesId, a.Match ?? AutoTransitionRule.All, field, a.Op, compare, compare is null ? a.CompareTo.Value : null), null);
     }
 
     /// <summary>狀態機第二趟：帶 approval 再存，入口約束、事件交叉檢查、鎖定規則都照設計器規則跑；任何一項失敗整批回滾。</summary>

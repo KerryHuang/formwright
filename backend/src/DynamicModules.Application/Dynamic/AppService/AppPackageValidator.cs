@@ -298,7 +298,7 @@ public static partial class AppPackageValidator
             if (prop.Name == "traceTotal")
             {
                 if (formatVersion < TraceFormatVersion) { errors.Add($"{at}: config.traceTotal 要 formatVersion {TraceFormatVersion}"); continue; }
-                TraceTotalShape(at, prop.Value, errors);
+                TraceTotalShape(at, prop.Value, errors, acceptsOptional: formatVersion >= CoreTwoFormatVersion);
             }
             if (prop.Name is "toleranceField" or "defaultChain")
             {
@@ -494,6 +494,8 @@ public static partial class AppPackageValidator
         Format13References(p, fieldNames, scope, errors);
         ParentFilterReferences(p, scope, errors);
         TraceTotalReferences(p, fieldNames, errors);
+        HeaderTraceReferences(p, errors);
+        PackageTraceTotals(p, fieldNames, errors, refs);
         Format16Structure(p, fieldNames, errors);
         Format17Structure(p, fieldNames, errors);
         FulfillsReferences(p, fieldNames, errors);

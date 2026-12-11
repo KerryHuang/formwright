@@ -338,6 +338,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
                 blockers.Add(new(DeleteBlockerKind.ApprovalFlow, module.Key, flowId, flowKey));
         // 自動轉移條件引用的欄位與明細的表頭參照（s2e §4.9）
         var autoUsed = WorkflowService.Auto.AutoTransitionRules.FieldIdsOnLines(module, all);
+        autoUsed.UnionWith(WorkflowService.Auto.AutoTransitionRules.HeaderFieldIds(module));   // 表頭條件（s3c K-05）
         foreach (var f in targetFields.Where(f => autoUsed.Contains(f.Id)))
             blockers.Add(FieldBlocker(DeleteBlockerKind.AutoTransition, module, f));
         // 履約來源引用的欄位（追溯、加總、目標與其上下限，s2e §4.4）；可手選追溯 derive 的目標欄位（§4.3）

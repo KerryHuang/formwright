@@ -74,6 +74,9 @@ public sealed class TraceTotalRecompute(
         var headers = new SortedDictionary<long, Module>();
         foreach (var (lineModule, live) in lineModules)
         {
+            // 表頭條件（s3c K-05）：被重算的記錄本身有表頭條件的自動轉移（表頭的履約欄位，K-04）
+            if (lineModule.Workflow?.AutoTransitions.Any(t => t.Auto!.OnHeader) == true)
+                foreach (var record in live) headers.TryAdd(record.Id, lineModule);
             if (ModuleRelations.DetailFieldOf(lineModule) is not { Config.RefTarget.Key: { } headerKey } parent
                 || await modules.GetByKeyAsync(headerKey, includeChildren: true, ct) is not { Workflow: { } wf } header
                 || !wf.AutoTransitions.Any(t => t.Auto!.LinesModuleId == lineModule.Id)) continue;

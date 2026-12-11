@@ -155,6 +155,9 @@ public static partial class FieldRules
     /// </summary>
     public static ServiceResult? CheckLineTrace(FieldConfig config, bool designer, bool wasLineTrace)
     {
+        // 表頭追溯（s3c K-04）：同明細追溯只能由套件宣告；值由使用者挑選（一般參照的挑選、守衛照用），不收 linePick、derive
+        if (config.Relation == ReferenceRelation.HeaderTrace && designer && !wasLineTrace)
+            return InvalidRef("Config.Relation", MessageText.FieldHeaderTraceDesignerLocked);
         if (config.Relation != ReferenceRelation.LineTrace)
             return config.LinePick is null && config.Derive is null ? null : Invalid(LinePickKey, "只有明細追溯欄位可以設定可手選與帶入");
         if (designer && !wasLineTrace) return InvalidRef("Config.Relation", MessageText.FieldLineTraceDesignerLocked);

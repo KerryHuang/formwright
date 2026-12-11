@@ -44,18 +44,17 @@ public static partial class FieldRules
 
     /// <summary>
     /// 履約欄位的欄位層規則（§4.4，審查 M3）：和套件驗證器同一組，給樣板與套件建欄、改欄時再驗一次（樣板解析不了的引用給 0，靠這裡擋）。
-    /// 明細模組、小數、唯讀、不是分錄模組、manual 是 baseline 或 none、accepts 非空、max／min 是同模組啟用中的其他數字欄位。沒有 traceTotal 回 null。
+    /// 小數、唯讀、不是分錄模組、manual 是 baseline 或 none、max／min 是同模組啟用中的其他數字欄位。沒有 traceTotal 回 null。
+    /// s3c K-04 起可以在表頭模組，accepts 可以空白（來源只由同積木包的頂層 traceTotals 宣告；「至少有一個來源」由套件驗證器把關）。
     /// </summary>
     public static async Task<ServiceResult?> CheckTraceTotalAsync(
         Module module, long fieldId, FieldType type, FieldConfig config, ILedgerRepository ledgers, CancellationToken ct)
     {
         if (config.TraceTotal is not { } tt) return null;
         const string key = "Config.TraceTotal";
-        if (!ModuleRelations.IsDetail(module)) return Invalid(key, MessageRef.Of(MessageText.TraceTotalNotDetail));
         if (type != FieldType.Decimal) return Invalid(key, MessageRef.Of(MessageText.TraceTotalNotDecimal));
         if (!config.ReadOnly) return Invalid(key, MessageRef.Of(MessageText.TraceTotalNotReadOnly));
         if (tt.Manual is not (TraceTotalConfig.Baseline or TraceTotalConfig.None)) return Invalid(key, MessageRef.Of(MessageText.TraceTotalManualInvalid));
-        if (tt.Accepts is not { Count: > 0 }) return Invalid(key, MessageRef.Of(MessageText.TraceTotalAcceptsEmpty, "{ app, integration }"));
         foreach (var (bound, id) in new[] { ("max", tt.MaxFieldId), ("min", tt.MinFieldId) })
             if (id is { } boundId && (boundId == fieldId || module.Blocks.SelectMany(b => b.Fields)
                     .FirstOrDefault(f => f.Id == boundId && f.Status == FieldStatus.Active) is not { } target

@@ -41,7 +41,7 @@ public sealed class TraceTotalInputs(IWriteJournal journal)
 }
 
 /// <summary>
-/// 履約欄位目前有沒有適用的 Active 來源（§4.4「基準量」、s2e-b1 §4.12）：來源列所屬的整合此刻推導為運作中
+/// 履約欄位目前有沒有適用的 Active 來源（§4.4「基準量」、s2e-b1 §4.12）：來源列所屬的整合此刻推導為運作中（同積木包的頂層來源看應用程式開著）
 /// （<see cref="IntegrationReconciler.IsRunningAsync"/>），而且這一列符合來源的適用條件（沒有 where 時一律符合）。
 /// 有的欄位不能人工改基準量。where 判斷不到值（參照空白、指向已刪除、沒有值）當不符合；判斷用的欄位失效回 null（呼叫端 fail closed）。
 /// </summary>
@@ -57,6 +57,12 @@ public sealed class TraceTotalActivity(IAppRepository apps, IntegrationReconcile
         var appList = await apps.ListAsync(ct);
         foreach (var group in sources.GroupBy(s => (s.AppId, s.IntegrationCode)))
         {
+            // 同積木包的頂層來源（s3c K-04）：應用程式開著就運作
+            if (group.Key.IntegrationCode == IntegrationReconciler.PackageSourceCode)
+            {
+                if (appList.FirstOrDefault(a => a.Id == group.Key.AppId) is { Status: AppStatus.Open }) result.AddRange(group);
+                continue;
+            }
             var row = rows.FirstOrDefault(r => r.AppId == group.Key.AppId && r.Code == group.Key.IntegrationCode);
             if (row is not null && await reconciler.IsRunningAsync(row, appList, ct)) result.AddRange(group);
         }

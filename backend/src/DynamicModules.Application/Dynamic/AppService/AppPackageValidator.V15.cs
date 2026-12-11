@@ -82,8 +82,11 @@ public static partial class AppPackageValidator
 
     private static readonly HashSet<string> TraceTotalKeys = new(StringComparer.Ordinal) { "manual", "max", "min", "accepts" };
 
-    /// <summary>欄位 config.traceTotal 的形狀（s2e §4.4）：manual 是 baseline／none；max、min 是 {{ field }}；accepts 至少一個 {{ app, integration }}。</summary>
-    private static void TraceTotalShape(string at, JsonElement v, List<string> errors)
+    /// <summary>
+    /// 欄位 config.traceTotal 的形狀（s2e §4.4）：manual 是 baseline／none；max、min 是 {{ field }}；accepts 至少一個 {{ app, integration }}。
+    /// <paramref name="acceptsOptional"/>（格式 31 起的模組欄位，s3c K-04）：accepts 可省略或空陣列（只收同積木包的頂層 traceTotals），寫了仍要每項 {{ app, integration }}。
+    /// </summary>
+    private static void TraceTotalShape(string at, JsonElement v, List<string> errors, bool acceptsOptional = false)
     {
         if (v.ValueKind != JsonValueKind.Object) { errors.Add($"{at}: config.traceTotal 必須是物件"); return; }
         foreach (var inner in v.EnumerateObject().Where(x => !TraceTotalKeys.Contains(x.Name)))
@@ -93,7 +96,8 @@ public static partial class AppPackageValidator
         foreach (var bound in new[] { "max", "min" })
             if (v.TryGetProperty(bound, out var b) && (b.ValueKind != JsonValueKind.Object || ConfigString(b, "field") is null))
                 errors.Add($"{at}: config.traceTotal.{bound} 要寫 {{ \"field\": <同模組欄位代號> }}");
-        if (!v.TryGetProperty("accepts", out var accepts) || accepts.ValueKind != JsonValueKind.Array || accepts.GetArrayLength() == 0
+        if (acceptsOptional && !v.TryGetProperty("accepts", out _)) return;
+        if (!v.TryGetProperty("accepts", out var accepts) || accepts.ValueKind != JsonValueKind.Array || accepts.GetArrayLength() == 0 && !acceptsOptional
             || accepts.EnumerateArray().Any(a => a.ValueKind != JsonValueKind.Object || ConfigString(a, "app") is null || ConfigString(a, "integration") is null))
             errors.Add($"{at}: config.traceTotal.accepts 至少要有一個 {{ app, integration }}");
     }
@@ -110,7 +114,8 @@ public static partial class AppPackageValidator
                 if (ConfigObject(f.Config, "traceTotal") is not { } tt) continue;
                 var at = $"{m.Code}.{f.Code}.traceTotal";
                 var detail = m.Blocks.SelectMany(b => b.Fields).Any(x => RelationOf(x.Config) == Domain.Entities.Dynamic.ReferenceRelation.Detail);
-                if (!detail) errors.Add($"{at}: 履約欄位只能在明細模組");
+                // 格式 31 起可以在表頭模組（s3c K-04：發票已收金額）
+                if (!detail && p.FormatVersion < CoreTwoFormatVersion) errors.Add($"{at}: 履約欄位只能在明細模組");
                 if (f.Type != Domain.Entities.Dynamic.FieldType.Decimal) errors.Add($"{at}: 履約欄位必須是小數欄位");
                 if (!f.Config.TryGetProperty("readOnly", out var ro) || ro.ValueKind != JsonValueKind.True) errors.Add($"{at}: 履約欄位必須唯讀");
                 if (ledgers.Contains(m.Code)) errors.Add($"{at}: 分錄模組不能有履約欄位");

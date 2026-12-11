@@ -75,7 +75,8 @@ public class UpdateFieldHandler(
             return FieldRules.InvalidRef("Config", MessageText.FieldUsedByTraceTotal);
         // 自動轉移條件引用的欄位不能改位數與計算設定（s2e §4.9「依賴保護」）
         if ((field.Config.Scale != config.Scale || field.Config.Formula != config.Formula || field.Config.ResultType != config.ResultType)
-            && (await WorkflowService.Auto.AutoTransitionRules.FieldIdsOnLinesAsync(module, modules, ct)).Contains(field.Id))
+            && ((await WorkflowService.Auto.AutoTransitionRules.FieldIdsOnLinesAsync(module, modules, ct)).Contains(field.Id)
+                || WorkflowService.Auto.AutoTransitionRules.HeaderFieldIds(module).Contains(field.Id)))
             return FieldRules.InvalidRef("Config", MessageText.FieldUsedByAutoTransition);
         // 樣板與套件路徑改履約設定時驗欄位層規則（審查 M3）；設計器路徑已由 KeepTraceTotal 鎖住
         if (!request.Designer && await FieldRules.CheckTraceTotalChangeAsync(module, field, config, ledgers, ct) is { } badTotal) return badTotal;
@@ -113,7 +114,7 @@ public class UpdateFieldHandler(
 
         if (field.Type == FieldType.Reference)
         {
-            var wasLineTrace = field.Config.Relation == ReferenceRelation.LineTrace;
+            var wasLineTrace = ReferenceRelations.IsTrace(field.Config.Relation);
             if (FieldRules.CheckLineTrace(config, request.Designer, wasLineTrace) is { } badTrace) return badTrace;
             if (await FieldRules.CheckLinePickAsync(module, field.Id, config, modules, ct) is { } badPick) return badPick;
             if (config.RefTarget != field.Config.RefTarget)

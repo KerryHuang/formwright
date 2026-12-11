@@ -104,6 +104,7 @@ public static class AppJson
         if (Format22KeysInOlderFormat(obj, version) is { Count: > 0 } subLines) return Fail(string.Join("；", subLines));
         if (Format23KeysInOlderFormat(obj, version) is { Count: > 0 } taxCore) return Fail(string.Join("；", taxCore));
         if (Format30KeysInOlderFormat(obj, version) is { Count: > 0 } coreOne) return Fail(string.Join("；", coreOne));
+        if (Format31KeysInOlderFormat(obj, version) is { Count: > 0 } coreTwo) return Fail(string.Join("；", coreTwo));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -530,6 +531,45 @@ public static class AppJson
             foreach (var (setAt, list) in sets)
                 foreach (var key in new[] { "chain", "lookup" }.Where(k => list.Any(s => s.ContainsKey(k))))
                     errors.Add(Need(setAt, $"set[].{key}"));
+        }
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 31 的新鍵（s3c3，s3c 設計 §11.1）在 30 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>（依原始鍵，值是 null 也算）：
+    /// 頂層 traceTotals 與 relation headerTrace（K-04）、自動轉移不寫 lines（K-05）、linePick 的 multiple／match／defaults（K-07）、
+    /// defaultChain 一層的 when（K-08）、轉換明細的 anyOf 與條件的 onEmpty（K-11）。
+    /// </summary>
+    internal static List<string> Format31KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.CoreTwoFormatVersion) return errors;
+        string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.CoreTwoFormatVersion} 才支援 {key}";
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        if (obj.ContainsKey("traceTotals")) errors.Add(Need("traceTotals", "頂層 traceTotals"));
+        foreach (var (at, config) in FieldConfigs(obj))
+        {
+            if (config["relation"] is JsonValue r && r.TryGetValue<string>(out var relation)
+                && string.Equals(relation, "headerTrace", StringComparison.OrdinalIgnoreCase))
+                errors.Add(Need(at, "config.relation headerTrace"));
+            if (config["linePick"] is JsonObject pick)
+                foreach (var key in new[] { "multiple", "match", "defaults" }.Where(pick.ContainsKey))
+                    errors.Add(Need(at, $"config.linePick.{key}"));
+            if (config["defaultChain"] is JsonArray chain && chain.OfType<JsonObject>().Any(l => l.ContainsKey("when")))
+                errors.Add(Need(at, "config.defaultChain[].when"));
+        }
+        foreach (var w in Objects(obj["workflows"]))
+            foreach (var t in Objects(w["transitions"]))
+                if (t["auto"] is JsonObject auto && !auto.ContainsKey("lines"))
+                    errors.Add(Need($"workflows[{Code(w, "module")}].transitions[{Code(t, "from")}>{Code(t, "to")}].auto", "不寫 lines 的自動轉移（表頭條件）"));
+        var conversions = Objects(obj["conversions"]).Select(c => (At: $"conversions[{Code(c, "code")}]", Conversion: c))
+            .Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["conversions"]).Select(c => (At: $"integrations[{Code(g, "code")}].conversions[{Code(c, "code")}]", Conversion: c))));
+        foreach (var (at, c) in conversions)
+        {
+            if (c["lines"] is not JsonObject lines) continue;
+            if (lines.ContainsKey("anyOf")) errors.Add(Need($"{at}.lines", "anyOf"));
+            if (lines["where"] is JsonObject where && where.ContainsKey("onEmpty")) errors.Add(Need($"{at}.lines.where", "onEmpty"));
         }
         return errors;
     }

@@ -100,6 +100,56 @@ public partial class IntegrationReconciler
         return options.Count == 0 ? null : new TraceTotalWhere(viaId, fieldId, options);
     }
 
+    /// <summary>同積木包頂層 traceTotals（s3c K-04）的來源列的 IntegrationCode：空字串（整合代碼不可能是空字串，不會撞號）。</summary>
+    public const string PackageSourceCode = "";
+
+    /// <summary>
+    /// 頂層 traceTotals（s3c 設計 §10.4 K-04）同步成來源列：開啟與升級後呼叫（綁定已存檔）。符號經本應用程式的對照列解析；
+    /// 升級時沒勾選加入的欄位解析不到，那一條略過（記 log，同整合的 unbound 不讓整個升級失敗）。多的刪、少的加、有增刪時整批重算。
+    /// 來源是否運作看應用程式是否開啟（<see cref="TraceService.TraceTotalActivity"/>）。
+    /// </summary>
+    internal async Task SyncPackageTraceTotalsAsync(App owner, IReadOnlyList<AppTraceTotal>? declared, CancellationToken ct)
+    {
+        var bindings = await apps.GetBindingsAsync(owner.Id, ct);
+        var moduleIds = owner.Modules.ToDictionary(m => m.Code, m => m.ModuleId, StringComparer.Ordinal);
+        var desired = new List<TraceTotalSource>();
+        foreach (var t in declared ?? [])
+        {
+            var targetCode = t.Target?.Split('.')[0];
+            if (t.Target is null || t.Trace is null || t.Sum is null || t.Module is null
+                || !bindings.Fields.TryGetValue(t.Target, out var targetId) || !bindings.Fields.TryGetValue(t.Trace, out var traceId)
+                || !bindings.Fields.TryGetValue(t.Sum, out var sumId) || !moduleIds.TryGetValue(t.Module, out var sourceId)
+                || targetCode is null || !moduleIds.TryGetValue(targetCode, out var targetModuleId)
+                || await modules.GetByIdAsync(sourceId, includeChildren: true, ct) is not { } source)
+            {
+                services.GetRequiredService<ILogger<IntegrationReconciler>>().LogWarning("頂層履約來源 {Target}（{Module}）解析不到，略過（{App}）", t.Target, t.Module, owner.Key);
+                continue;
+            }
+            var (stateCode, stateModuleId) = (t.Module, sourceId);
+            if (Domain.Modules.ModuleRelations.ParentKeyOf(source) is { } parentKey)
+            {
+                var parent = owner.Modules.Select(m => (m.Code, m.ModuleId)).ToList();
+                var found = false;
+                foreach (var (code, id) in parent)
+                    if ((await modules.GetByIdAsync(id, includeChildren: false, ct))?.Key == parentKey) { (stateCode, stateModuleId, found) = (code, id, true); break; }
+                if (!found) continue;
+            }
+            var states = new List<long>();
+            var ok = true;
+            foreach (var code in t.States ?? [])
+                if (bindings.Options.TryGetValue($"{stateCode}.{code}", out var optionId)) states.Add(optionId);
+                else ok = false;
+            if (!ok) continue;
+            desired.Add(new TraceTotalSource
+            {
+                TargetFieldId = targetId, TargetModuleId = targetModuleId, AppId = owner.Id, IntegrationCode = PackageSourceCode,
+                SourceModuleId = sourceId, TraceFieldId = traceId, SumFieldId = sumId,
+                StatesMode = t.States is null ? TraceTotalSource.NonCancelled : TraceTotalSource.Explicit, States = states, StateModuleId = stateModuleId
+            });
+        }
+        await SyncTraceSourcesAsync(owner.Id, PackageSourceCode, desired, ct);
+    }
+
     /// <summary>
     /// 來源列與宣告同步（§4.4「來源列的增刪」）：多的刪、少的加；有增刪時同一交易對受影響目標模組整批重算（只寫回、不檢查上下限）。
     /// </summary>

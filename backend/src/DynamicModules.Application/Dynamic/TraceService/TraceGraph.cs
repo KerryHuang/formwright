@@ -15,7 +15,8 @@ public sealed record TraceDoc(Record Record, Module Module, bool Cancelled);
 /// 追溯關係（s2e 設計 §4.7「下游」的定義）：
 /// 1. 轉換的表頭追溯（header.sourceField，欄位在目標表頭、指向來源表頭）；
 /// 2. 轉換的整數明細追溯（lines.sourceLineField 不是 lineTrace 時，走 ConversionLedger 既有的表頭 → 明細路徑，T-14）；
-/// 3. 任何 lineTrace 欄位（含可手選的），走參照索引。
+/// 3. 任何 lineTrace 欄位（含可手選的），走參照索引；
+/// 4. 任何 headerTrace 欄位（指向一般模組的記錄，s3c K-04），同樣走參照索引，被指向的記錄就是上游單據。
 /// 一般參照不是追溯。只看直接上下游，不沿鏈。請求範圍：拓撲第一次用到才載入，同一請求共用。
 /// </summary>
 public sealed class TraceGraph(IConversionRepository conversions, IModuleRepository modules, IRecordRepository records,
@@ -48,7 +49,7 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
             ints.Add(new IntLineLink(c.Definition.Header.SourceFieldId, c.TargetModuleId, l.TargetModuleKey, l.SourceLineFieldId, l.SourceModuleKey));
         }
         var lines = all.SelectMany(m => m.Blocks.SelectMany(b => b.Fields)
-                .Where(f => f is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace }
+                .Where(f => f is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace or ReferenceRelation.HeaderTrace }
                             && f.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind })
                 .Select(f => new LineLink(f.Id, m.Id, f.Config.RefTarget!.Key)))
             .ToList();
@@ -68,7 +69,7 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
     public async Task<IReadOnlySet<long>> HeldTraceFieldsAsync(Module module, CancellationToken ct)
     {
         var ids = module.Blocks.SelectMany(b => b.Fields)
-            .Where(f => f is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace }).Select(f => f.Id).ToHashSet();
+            .Where(f => f is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace or ReferenceRelation.HeaderTrace }).Select(f => f.Id).ToHashSet();
         var topo = await LoadAsync(ct);
         foreach (var h in topo.Headers.Where(h => h.HolderModuleId == module.Id)) ids.Add(h.FieldId);
         foreach (var i in topo.IntLines.Where(i => i.HolderLineModuleKey == module.Key)) ids.Add(i.LineFieldId);
@@ -117,6 +118,9 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
         {
             foreach (var h in topo.Headers.Where(h => h.UpstreamModuleId == module.Id))
                 found.AddRange(await records.ListByRefAsync(h.FieldId, record.Id.ToString(), ct));
+            // 表頭追溯（s3c K-04）：指向本記錄的追溯欄位（lineTrace 的目標一定是明細模組，不會命中這裡）
+            foreach (var link in topo.Lines.Where(l => l.UpstreamLineModuleKey == module.Key))
+                found.AddRange(await records.ListByRefAsync(link.FieldId, record.Id.ToString(), ct));
             foreach (var (child, parent) in await modules.ListDetailModulesAsync(module.Key, ct))
                 foreach (var row in await records.ListByRefAsync(parent.Id, record.Id.ToString(), ct))
                     lines.Add((row, child, record.Id));

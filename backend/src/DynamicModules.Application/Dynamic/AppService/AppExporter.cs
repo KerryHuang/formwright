@@ -21,7 +21,7 @@ public sealed partial class AppExporter(
     IConversionRepository conversions, IReportRepository reports, IPrintTemplateRepository printTemplates,
     IEventRepository events, ICheckRepository checks, ILedgerRepository ledgers, ISharedMasterRepository shared,
     AppPackageSource packages, ITaskRuleRepository taskRules, IApprovalFlowRepository approvalFlows, DynamicModules.Application.Common.RequestLocale requestLocale,
-    DynamicModules.Application.Common.Localization.IMessageCatalog messages, IPeriodLockRepository periodLocks)
+    DynamicModules.Application.Common.Localization.IMessageCatalog messages, IPeriodLockRepository periodLocks, ITraceTotalRepository traceTotals)
 {
     [GeneratedRegex("[^a-zA-Z0-9_]")]
     private static partial Regex NotCode();
@@ -47,6 +47,27 @@ public sealed partial class AppExporter(
             result.Add(new AppPeriodLock(g.Code, g.NameI18n, members,
                 grants.Where(x => x.CanLock).Select(x => groupCode(x.UserGroupId)).ToList(),
                 grants.Where(x => x.CanUnlock).Select(x => groupCode(x.UserGroupId)).ToList(), g.AllowOpenRecords));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 同積木包的履約來源（格式 31，s3c K-04）：本應用程式、整合代碼為空的來源列照原樣輸出；狀態全列時省略 states。
+    /// 引用的模組或欄位不在本積木包時省略該列。
+    /// </summary>
+    private async Task<List<AppTraceTotal>> ExportPackageTraceTotalsAsync(
+        App app, IReadOnlyDictionary<long, string> codeOfModule, AppReportCodec.Names names, CancellationToken ct)
+    {
+        var result = new List<AppTraceTotal>();
+        foreach (var s in (await traceTotals.ListSourcesOfAsync(app.Id, Integrations.IntegrationReconciler.PackageSourceCode, ct)).OrderBy(s => s.Id))
+        {
+            if (!codeOfModule.TryGetValue(s.SourceModuleId, out var module) || names.Field(s.TargetFieldId) is not { } target
+                || names.Field(s.TraceFieldId) is not { } trace || names.Field(s.SumFieldId) is not { } sum) continue;
+            List<string>? states = null;
+            if (s.StatesMode == TraceTotalSource.Explicit
+                && (await modules.GetByIdAsync(s.StateModuleId, includeChildren: false, ct))?.Workflow?.StatusFieldId is { } sf)
+                states = s.States.Select(o => names.Option(sf, o)).OfType<string>().ToList();
+            result.Add(new AppTraceTotal(target, module, trace, sum, states is { Count: > 0 } ? states : null));
         }
         return result;
     }
@@ -287,6 +308,7 @@ public sealed partial class AppExporter(
 
         // 期間鎖定組（格式 25）：只帶這個應用程式宣告的組與本套件模組的成員；鎖定日與歷程是客戶的資料，不匯出
         var lockList = isMaster ? [] : await ExportPeriodLocksAsync(app, codeOfModule, names, GroupCode, ct);
+        var traceTotalList = isMaster ? [] : await ExportPackageTraceTotalsAsync(app, codeOfModule, names, ct);
         var groups = codeOfGroup.OrderBy(g => g.Key)
             .Select(g => new AppGroup(g.Value, groupList.First(x => x.Id == g.Key).NameI18n)).ToList();
         var package = new AppPackageData(
@@ -295,7 +317,7 @@ public sealed partial class AppExporter(
             groups, moduleList, fieldAccess, optionScopes, reportList, null, workflows, conversionList, eventList, printList,
             checkList, ledgerList, ExportIntegrations(app, integrationConversions), contributions, taskRuleList, approvalList)
         { SeedRecords = DeclaredSeeds(declared, moduleList), Feeds = DataFeedService.FeedDeclarations.Parse(app.FeedsJson) is { Count: > 0 } feeds ? feeds : null,
-          PeriodLocks = lockList.Count > 0 ? lockList : null };
+          PeriodLocks = lockList.Count > 0 ? lockList : null, TraceTotals = traceTotalList.Count > 0 ? traceTotalList : null };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
         return new Exported(package, warnings, [.. exported.Errors, .. approvalErrors]) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
     }
@@ -675,9 +697,11 @@ public sealed partial class AppExporter(
                 continue;
             }
             // 自動轉移照原樣輸出（s2e §4.9、§5.1）；引用的明細或欄位不在本積木包時省略
+            // 表頭條件（s3c K-05）不輸出 lines、match
             AppAutoTransition? AutoOf(AutoTransitionRule? r) =>
-                r is null || !codeOf.TryGetValue(r.LinesModuleId, out var lines) || names.Field(r.FieldId) is not { } f ? null
-                : new AppAutoTransition(lines, r.Match, f, r.Op,
+                r is null || names.Field(r.FieldId) is not { } f ? null
+                : r.LinesModuleId is { } linesId && !codeOf.ContainsKey(linesId) ? null
+                : new AppAutoTransition(r.LinesModuleId is { } lid ? codeOf[lid] : null, r.OnHeader ? null : r.Match, f, r.Op,
                     r.CompareFieldId is { } c ? new AppAutoCompare(names.Field(c)) : new AppAutoCompare(null, r.CompareValue));
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,
                 w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null, s.LocksDownstream ? true : null, AppWorkflowState.AmendingJson(s.Amending))).ToList(),

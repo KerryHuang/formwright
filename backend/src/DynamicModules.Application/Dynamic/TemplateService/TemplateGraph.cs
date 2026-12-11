@@ -189,9 +189,9 @@ public sealed partial class TemplateGraph
     internal static bool IsDetailReference(TemplateField field) =>
         field.Type == FieldType.Reference && RelationOf(field.Config) == ReferenceRelation.Detail;
 
-    /// <summary>明細追溯參照（pb1 設計 D-17，config.relation = lineTrace）。</summary>
+    /// <summary>追溯參照：明細追溯（pb1 設計 D-17，config.relation = lineTrace）或表頭追溯（s3c K-04，headerTrace）。</summary>
     internal static bool IsLineTraceReference(TemplateField field) =>
-        field.Type == FieldType.Reference && RelationOf(field.Config) == ReferenceRelation.LineTrace;
+        field.Type == FieldType.Reference && ReferenceRelations.IsTrace(RelationOf(field.Config));
 
     /// <summary>config.relation 照安裝時反序列化的同一套解析（不分大小寫，<see cref="ReferenceRelationConverter.TryParse"/>）；沒有或解析不了回 null。</summary>
     internal static ReferenceRelation? RelationOf(JsonElement config) =>

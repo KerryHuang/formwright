@@ -26,7 +26,7 @@ public class ImportTemplateHandler(
         if (invalid.Count > 0)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["template"] = invalid.ToArray() });
         var lineTraces = package.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields)
-            .Where(f => TemplateGraph.RelationOf(f.Config) == ReferenceRelation.LineTrace)
+            .Where(f => ReferenceRelations.IsTrace(TemplateGraph.RelationOf(f.Config)))   // 表頭追溯（s3c K-04）同樣只能由套件宣告
             .Select(f => TemplateMessages.LineTraceNotSupported($"{m.Code}.{f.Code}.config.relation"))).ToArray();
         if (lineTraces.Length > 0)
             return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["template"] = lineTraces });

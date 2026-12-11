@@ -75,6 +75,7 @@ public static class MessageText
         ConversionLineNotMatched = nameof(ConversionLineNotMatched), ConversionWhereInvalid = nameof(ConversionWhereInvalid),
         // 明細追溯欄位（pb1 D-17）
         FieldLineTraceDesignerLocked = nameof(FieldLineTraceDesignerLocked), FieldLineTraceReadOnly = nameof(FieldLineTraceReadOnly),
+        FieldHeaderTraceDesignerLocked = nameof(FieldHeaderTraceDesignerLocked),
         FieldLineTraceValueSetting = nameof(FieldLineTraceValueSetting), TemplateLineTraceNotSupported = nameof(TemplateLineTraceNotSupported),
         DeleteReferenced = nameof(DeleteReferenced), DeleteLockedReferenced = nameof(DeleteLockedReferenced),
         DeleteBookedReferenced = nameof(DeleteBookedReferenced), DeleteTooDeep = nameof(DeleteTooDeep),
@@ -1161,6 +1162,10 @@ public static class MessageText
             "Line trace fields can only be declared by an app package or integration; the designer cannot add one or change a field into one",
             "ฟิลด์ติดตามรายการต้นทางกำหนดได้จากแพ็กเกจแอปหรือการเชื่อมต่อเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",
             "Trường truy vết dòng chỉ có thể do gói ứng dụng hoặc tích hợp khai báo; trình thiết kế không thể thêm hoặc đổi sang loại này"),
+        [FieldHeaderTraceDesignerLocked] = ("表頭追溯欄位只能由應用程式套件宣告，設計器不能新增或改成表頭追溯",
+            "Header trace fields can only be declared by an app package; the designer cannot add one or change a field into one",
+            "ฟิลด์ติดตามหัวเอกสารกำหนดได้จากแพ็กเกจแอปเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",
+            "Trường truy vết đầu phiếu chỉ có thể do gói ứng dụng khai báo; trình thiết kế không thể thêm hoặc đổi sang loại này"),
         [FieldLineTraceReadOnly] = ("明細追溯欄位必須是唯讀", "A line trace field must be read-only",
             "ฟิลด์ติดตามรายการต้นทางต้องเป็นแบบอ่านอย่างเดียว", "Trường truy vết dòng phải ở chế độ chỉ đọc"),
         [FieldLineTraceValueSetting] = ("明細追溯欄位的值只能由轉換寫入，不能設定預設值、帶入表頭欄位、帶值、參照守衛或上層過濾",

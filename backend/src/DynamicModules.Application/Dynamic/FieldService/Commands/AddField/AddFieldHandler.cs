@@ -90,6 +90,9 @@ public class AddFieldHandler(
             // 子表（s2g5 C-05）：明細參照的目標可以是明細模組，深度已由 CheckDetailAsync 把關
             var targetOk = config.Relation == ReferenceRelation.LineTrace
                 ? await FieldRules.IsValidLineTraceTargetAsync(config.RefTarget, modules, ct)
+                // 表頭追溯（s3c K-04）：目標是一般（非明細）的動態模組
+                : config.Relation == ReferenceRelation.HeaderTrace
+                ? config.RefTarget is { Kind: Domain.ValueObjects.ReferenceTarget.ModuleKind } && await FieldRules.IsValidRefTargetAsync(config.RefTarget, modules, providers, ct)
                 : config.Relation == ReferenceRelation.Detail && !request.Designer && await FieldRules.IsValidLineTraceTargetAsync(config.RefTarget, modules, ct)
                   || await FieldRules.IsValidRefTargetAsync(config.RefTarget, modules, providers, ct);
             var bad = FieldRules.CheckReference(config, targetOk);

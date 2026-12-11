@@ -325,9 +325,7 @@ public class TraceTotalTests : IClassFixture<TestApp>
             ("min 不是同模組欄位", r.TgtLine, lineBlock, FieldType.Decimal, ok with { TraceTotal = Tt(min: r.ShipQtyId) }),
             ("不是唯讀", r.TgtLine, lineBlock, FieldType.Decimal, ok with { ReadOnly = false }),
             ("不是小數", r.TgtLine, lineBlock, FieldType.Integer, ok with { Scale = null }),
-            ("accepts 空", r.TgtLine, lineBlock, FieldType.Decimal, ok with { TraceTotal = Tt(accepts: []) }),
             ("manual 不合法", r.TgtLine, lineBlock, FieldType.Decimal, ok with { TraceTotal = Tt(manual: "free") }),
-            ("不是明細模組", r.Tgt, await BlockOf(r.Tgt), FieldType.Decimal, ok with { TraceTotal = Tt() }),
         };
         foreach (var (why, module, block, type, config) in bad)
         {
@@ -335,6 +333,8 @@ public class TraceTotalTests : IClassFixture<TestApp>
             res.IsSuccess.Should().BeFalse(why);
             res.Errors.Keys.Should().Contain(k => k.StartsWith("Config.TraceTotal", StringComparison.Ordinal) || k == "Config.ReadOnly", why);
         }
+        // s3c3 K-04：履約欄位可以在表頭模組、accepts 可空（只接受同積木包的頂層 traceTotals；套件層驗證要求有對應來源）
+        (await AddAsync(r.Tgt, await BlockOf(r.Tgt), FieldType.Decimal, ok with { TraceTotal = Tt(accepts: []) })).IsCreated.Should().BeTrue();
     }
     [Fact]
     public async Task Event_FromTraceTotalField_Rejected()   // 審查 M4：事件 from 不能讀履約欄位（§4.4「其他」）

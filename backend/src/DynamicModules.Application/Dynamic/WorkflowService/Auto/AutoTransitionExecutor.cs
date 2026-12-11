@@ -50,7 +50,7 @@ public sealed class AutoTransitionExecutor(
         var state = wf.StateOf(RecordValueProcessor.Parse(record.ValuesJson)) ?? wf.InitialOptionId;
         var transition = wf.AutoTransitions.FirstOrDefault(t => t.From == state || t.To == state);
         if (transition?.Auto is not { } rule) return null;
-        if (await HoldsAsync(rule, headerId, lineValues, ct) is not { } holds) return null;
+        if (await (rule.OnHeader ? HeaderHoldsAsync(rule, module, record, lineValues, ct) : HoldsAsync(rule, headerId, lineValues, ct)) is not { } holds) return null;
         long? target = state == transition.From && holds ? transition.To : state == transition.To && !holds ? transition.From : null;
         if (target is not { } to) return null;   // 狀態已相符：不寫、不記歷程（冪等）
 
@@ -77,10 +77,32 @@ public sealed class AutoTransitionExecutor(
         return new AutoTransitionWrite(headerId, module.Id, state, to);
     }
 
+    /// <summary>
+    /// 表頭條件（s3c 設計 §10.5 K-05）：本記錄的 FieldId 以 Op 比 CompareFieldId 或 CompareValue；履約欄位取交易後快照，其他欄位取保存值；
+    /// 沒有值當 0（同明細條件）。欄位已不在回 null（不動狀態）。
+    /// </summary>
+    private static async Task<bool?> HeaderHoldsAsync(AutoTransitionRule rule, Module module, Record record, AutoLineValues lineValues, CancellationToken ct)
+    {
+        var fields = module.Blocks.SelectMany(b => b.Fields).ToList();
+        if (fields.FirstOrDefault(f => f.Id == rule.FieldId) is not { } field) return null;
+        var compare = rule.CompareFieldId is { } cid ? fields.FirstOrDefault(f => f.Id == cid) : null;
+        if (rule.CompareFieldId is not null && compare is null) return null;
+        var values = RecordValueProcessor.Parse(record.ValuesJson);
+        decimal value;
+        if (field.Config.TraceTotal is not null)
+        {
+            if (await lineValues(field, [record], ct) is not { } got) return null;
+            value = got.GetValueOrDefault(record.Id);
+        }
+        else value = ConversionLedger.NumberOf(values, field.Key) ?? 0;
+        var limit = compare is null ? rule.CompareValue ?? 0 : ConversionLedger.NumberOf(values, compare.Key) ?? 0;
+        return rule.Holds(value, limit);
+    }
+
     /// <summary>條件成不成立；判斷不到回 null。沒有未刪除的明細列時不成立（空表頭不會被推進）。</summary>
     private async Task<bool?> HoldsAsync(AutoTransitionRule rule, long headerId, AutoLineValues lineValues, CancellationToken ct)
     {
-        if (await modules.GetByIdAsync(rule.LinesModuleId, includeChildren: true, ct) is not { } lineModule
+        if (rule.LinesModuleId is not { } linesId || await modules.GetByIdAsync(linesId, includeChildren: true, ct) is not { } lineModule
             || ModuleRelations.DetailFieldOf(lineModule) is not { } parent) return null;
         var fields = lineModule.Blocks.SelectMany(b => b.Fields).ToList();
         if (fields.FirstOrDefault(f => f.Id == rule.FieldId) is not { } field) return null;

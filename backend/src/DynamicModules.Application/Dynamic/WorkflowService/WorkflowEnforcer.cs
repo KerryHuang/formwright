@@ -112,7 +112,8 @@ public class WorkflowEnforcer(
     {
         var status = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId);
         string Label(long option) => status?.Options.FirstOrDefault(o => o.Id == option)?.LabelI18n.Resolve(locale.Current) ?? option.ToString();
-        var lines = await modules.GetByIdAsync(t.Auto!.LinesModuleId, includeChildren: true, ct);
+        // 表頭條件（s3c K-05）的條件欄位在本模組
+        var lines = t.Auto!.LinesModuleId is { } linesId ? await modules.GetByIdAsync(linesId, includeChildren: true, ct) : module;
         var field = lines?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == t.Auto.FieldId);
         var fieldName = field?.LabelI18n.Resolve(locale.Current) ?? "";
         return ServiceResult.Conflict(MessageRef.Of(MessageText.AutoTransitionManual, $"{Label(t.From)} → {Label(t.To)}", fieldName), MessageText.AutoTransitionManual);

@@ -205,6 +205,9 @@ public record LinePickConfig(RefGuardConfig? HeaderGuard, ConversionLineWhere? W
 /// </summary>
 public record TraceTotalConfig(string Manual, long? MaxFieldId, long? MinFieldId, List<TraceTotalAccept> Accepts)
 {
+    /// <summary>s3c K-04 起可省略（只接受同積木包的頂層 traceTotals）；省略時是空清單。</summary>
+    public List<TraceTotalAccept> Accepts { get; init; } = Accepts ?? [];
+
     public const string Baseline = "baseline";
     public const string None = "none";
     public bool AllowsBaseline => Manual == Baseline;

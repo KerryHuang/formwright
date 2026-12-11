@@ -47,11 +47,13 @@ public sealed class AutoTransitionStage(
             var header = cache.Values.FirstOrDefault(m => m?.Key == key) ?? await modules.GetByKeyAsync(key, includeChildren: true, ct);
             if (header is null) return null;
             cache[header.Id] = header;
-            return header.Workflow?.AutoTransitions.Any(t => t.Auto!.LinesModuleId == lineModule.Id) == true ? header : null;
+            // 表頭條件（s3c K-05）：明細寫入會改表頭的彙總，表頭也要重新評估
+            return header.Workflow?.AutoTransitions.Any(t => t.Auto!.LinesModuleId == lineModule.Id || t.Auto.OnHeader) == true ? header : null;
         }
 
         foreach (var row in view.Rows)
-            if (await ModuleAsync(row.Module.Id) is { } lineModule && merged.FirstOrDefault(e => e.RecordId == row.RowId) is var e)
+            if (row.Module.Workflow?.AutoTransitions.Any(t => t.Auto!.OnHeader) == true) headers.TryAdd(row.RowId, row.Module);   // 表頭的履約欄位（K-04、K-05）
+            else if (await ModuleAsync(row.Module.Id) is { } lineModule && merged.FirstOrDefault(e => e.RecordId == row.RowId) is var e)
             {
                 // 受影響列的表頭：本次寫入碰到它就用日誌的值，否則讀目前的值
                 if (e is not null) await AddLineAsync(lineModule, RecordValueProcessor.Parse(e.AfterValues));
@@ -98,10 +100,13 @@ public sealed class AutoTransitionStage(
     private async Task<long> TriggerAsync(Module header, long headerId, IReadOnlyList<TraceTotalSource> sources, Func<long, Task<Module?>> moduleOf,
         CancellationToken ct)
     {
-        var lineModules = header.Workflow!.AutoTransitions.Select(t => t.Auto!.LinesModuleId).ToHashSet();
-        var mine = sources.Where(s => lineModules.Contains(s.TargetModuleId)).ToList();
+        var lineModules = header.Workflow!.AutoTransitions.Select(t => t.Auto!.LinesModuleId).OfType<long>().ToHashSet();
+        // 表頭條件（s3c K-05）：表頭自己的履約欄位的來源也算
+        var onHeader = header.Workflow.AutoTransitions.Any(t => t.Auto!.OnHeader);
+        var mine = sources.Where(s => lineModules.Contains(s.TargetModuleId) || onHeader && s.TargetModuleId == header.Id).ToList();
         if (mine.Count == 0) return headerId;
         var lineIds = new HashSet<long>();
+        if (onHeader) lineIds.Add(headerId);
         foreach (var id in lineModules)
             if (await moduleOf(id) is { } lineModule && ModuleRelations.DetailFieldOf(lineModule) is { } parent)
                 foreach (var r in await records.ListByRefAsync(parent.Id, headerId.ToString(), ct))

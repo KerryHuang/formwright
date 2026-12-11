@@ -56,8 +56,22 @@ public static partial class AppPackageValidator
                     errors.Add($"{at}: 不能另有 {t.To} → {t.From} 的轉移");
                 if (t.Groups.Count > 0 || t.Approval is not null) errors.Add($"{at}: 自動轉移不收 groups 與 approval");
                 // 宣告形狀
-                if (a.Match is not (AutoTransitionRule.All or AutoTransitionRule.Any)) errors.Add($"{at}.match: 只能是 all 或 any");
                 if (a.Op is not (AutoTransitionRule.Gte or AutoTransitionRule.Gt)) errors.Add($"{at}.op: 只能是 gte 或 gt");
+                if (a.Lines is null)
+                {
+                    // 表頭條件（格式 31，s3c K-05）：field、compareTo.field 是本模組自己的數字欄位；不收 match（#207：形狀限制只放寬條件來源）
+                    if (p.FormatVersion < CoreTwoFormatVersion) { errors.Add($"{at}.lines: formatVersion {CoreTwoFormatVersion} 才支援不寫 lines 的自動轉移（表頭條件）"); continue; }
+                    if (a.Match is not null) errors.Add($"{at}.match: 表頭條件不收 match");
+                    if (a.Field is null || !a.Field.StartsWith(w.Module + ".", StringComparison.Ordinal) || !fields.TryGetValue(a.Field, out var own) || !IsNumericField(own))
+                        errors.Add($"{at}.field: 要是 {w.Module} 的數字欄位");
+                    if (a.CompareTo is null || (a.CompareTo.Field is null) == (a.CompareTo.Value is null))
+                        errors.Add($"{at}.compareTo: field 與 value 要二擇一");
+                    else if (a.CompareTo.Field is { } hf && (!hf.StartsWith(w.Module + ".", StringComparison.Ordinal) || !fields.TryGetValue(hf, out var hc) || !IsNumericField(hc)))
+                        errors.Add($"{at}.compareTo.field: 要是 {w.Module} 的數字欄位");
+                    RulesThreeAndFour(t, at);
+                    continue;
+                }
+                if (a.Match is not (AutoTransitionRule.All or AutoTransitionRule.Any)) errors.Add($"{at}.match: 只能是 all 或 any");
                 var lines = p.Modules.FirstOrDefault(m => m?.Code == a.Lines);
                 var parent = lines?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => RelationOf(f.Config) == ReferenceRelation.Detail);
                 if (lines is null || parent is null || ConfigObject(parent.Config, "refTarget") is not { } pt || ConfigString(pt, "key") != w.Module)
@@ -72,11 +86,19 @@ public static partial class AppPackageValidator
                     errors.Add($"{at}.compareTo: field 與 value 要二擇一");
                 else if (a.CompareTo.Field is { } cf && (!cf.StartsWith(a.Lines + ".", StringComparison.Ordinal) || !fields.TryGetValue(cf, out var c) || !IsNumericField(c)))
                     errors.Add($"{at}.compareTo.field: 要是 {a.Lines} 的數字欄位");
-                // 第 3 條（本積木包內）：本模組不能是履約來源的狀態判斷模組
+                RulesThreeAndFour(t, at);
+            }
+
+            // 第 3 條（本積木包內）：本模組不能是履約來源的狀態判斷模組；第 4 條：沒有事件以這一對的任一方向為觸發
+            void RulesThreeAndFour(AppWorkflowTransition t, string at)
+            {
                 foreach (var g in p.Integrations.Where(g => g is not null))
                     foreach (var tt in g.TraceTotals ?? [])
                         if (tt is not null && StateModuleOf(p, tt.Module) == w.Module)
                             errors.Add($"{at}: {w.Module} 是整合 {g.Code} 履約來源的狀態判斷模組，不能宣告自動轉移");
+                foreach (var tt in p.TraceTotals ?? [])
+                    if (tt is not null && StateModuleOf(p, tt.Module) == w.Module)
+                        errors.Add($"{at}: {w.Module} 是頂層履約來源的狀態判斷模組，不能宣告自動轉移");
                 // 第 4 條（本積木包內）：沒有事件以這一對的任一方向為觸發
                 foreach (var e in p.Events.Concat(p.Integrations.Where(g => g is not null).SelectMany(g => g.Events)).Where(e => e is not null))
                     if (e.Source == w.Module && e.Trigger is { On: "transition" } tr && AutoTransitionRules.TriggeredBy(t.From, t.To, tr.From, tr.To))

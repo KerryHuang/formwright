@@ -205,7 +205,7 @@ public sealed class UpgradeFlowGuards(
         var nw = ctx.New.Workflows.FirstOrDefault(w => w.Module == code);
         if (nw is null) return module.Workflow;
         // 自動轉移照新版帶入候選（審查 5）：預覽與套用看同一份，結構規則（審查 2）才判得到；新欄位、新模組用臨時 id
-        AutoTransitionRule? Auto(AppAutoTransition? a) => a is null ? null : new AutoTransitionRule(moduleIdOf(a.Lines), a.Match, fieldIdOf(a.Field), a.Op,
+        AutoTransitionRule? Auto(AppAutoTransition? a) => a is null ? null : new AutoTransitionRule(a.Lines is null ? null : moduleIdOf(a.Lines), a.Match ?? AutoTransitionRule.All, fieldIdOf(a.Field), a.Op,
             a.CompareTo.Field is { } cf ? fieldIdOf(cf) : null, a.CompareTo.Field is null ? a.CompareTo.Value : null);
         List<long> Groups(IEnumerable<string> g) => g.Where(groups.ContainsKey).Select(x => groups[x]).Distinct().ToList();
         static TransitionApproval? Approval(AppTransitionApproval? a) =>

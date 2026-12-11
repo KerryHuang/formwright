@@ -147,10 +147,15 @@ public record WorkflowTransition(long From, long To, List<long> GroupIds, Transi
 /// <summary>
 /// 自動轉移的條件（s2e 設計 §4.9）：LinesModuleId 的明細列中，FieldId（履約欄位）以 Op（gte／gt）比 CompareFieldId（同一明細的數字欄位）
 /// 或 CompareValue（常數）；Match 為 all（每一列）或 any（至少一列）。沒有未刪除的明細列時一律不成立。
+/// LinesModuleId 為 null 時是表頭條件（s3c 設計 §10.5 K-05）：FieldId、CompareFieldId 是本模組（表頭）自己的數字欄位，Match 不適用。
 /// </summary>
-public record AutoTransitionRule(long LinesModuleId, string Match, long FieldId, string Op, long? CompareFieldId = null, decimal? CompareValue = null)
+public record AutoTransitionRule(long? LinesModuleId, string Match, long FieldId, string Op, long? CompareFieldId = null, decimal? CompareValue = null)
 {
     public const string All = "all", Any = "any", Gte = "gte", Gt = "gt";
+
+    /// <summary>表頭條件（不看明細）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool OnHeader => LinesModuleId is null;
 
     /// <summary>一列是否成立。</summary>
     public bool Holds(decimal value, decimal compareTo) => Op == Gt ? value > compareTo : value >= compareTo;

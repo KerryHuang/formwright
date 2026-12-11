@@ -295,7 +295,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         {
             var unresolved = Text(Common.MessageText.ExportFieldRefUnresolved, Label(f));
             // 範本（沒有 refTargets）表達不了明細追溯，匯入也會拒絕（D-17）；應用程式套件照常匯出
-            if (_refTargets is null && f.Config.Relation == ReferenceRelation.LineTrace)
+            if (_refTargets is null && ReferenceRelations.IsTrace(f.Config.Relation))
                 return Text(Common.MessageText.ExportFieldLineTraceUnsupported, Label(f));
             if (_refTargets is not null && f.Type == FieldType.Reference && f.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } target
                 && _refTargets(target.Key) is null)

@@ -97,7 +97,7 @@ export interface FieldConfig {
    * reference: `detail` makes the referencing module a detail (line) module of the target.
    * `lineTrace` points at the source detail row of a conversion; only app packages and integrations declare it.
    */
-  relation?: 'lookup' | 'detail' | 'lineTrace';
+  relation?: 'lookup' | 'detail' | 'lineTrace' | 'headerTrace';
   /** autonumber: `parent` numbers within the header record (detail modules only). */
   scope?: 'parent';
   /** reference (module target): copies values of the picked record into this record. */
@@ -456,9 +456,9 @@ export interface PagedResponse<T> {
   pagesSize: number;
 }
 
-/** 自動轉移的條件（s2e §4.9）：明細模組每一列（all）或任一列（any）的 field 與 compareFieldId 或 compareValue 比較。 */
+/** 自動轉移的條件（s2e §4.9）：明細模組每一列（all）或任一列（any）的 field 與 compareFieldId 或 compareValue 比較；linesModuleId 為 null 是表頭條件（s3c K-05）。 */
 export interface AutoTransitionRule {
-  linesModuleId: number;
+  linesModuleId: number | null;
   match: 'all' | 'any';
   fieldId: number;
   op: 'gte' | 'gt';
