@@ -81,7 +81,12 @@ function onPointerDown(e: PointerEvent) {
 }
 .record-card.is-locked:active, .record-card.is-locked:active .record-card-open { cursor: not-allowed; }
 .record-card.is-dragging { opacity: 0.45; }
-.record-card-head { padding-right: 28px; }
+/* 右上角的「移到…」鈕是絕對定位：標題列要讓出它的寬，也至少要和它一樣高，只有一行標題的短卡片才包得住它 */
+.record-card-head { padding-right: 28px; min-height: 24px; }
+/* 觸控裝置的圓鈕放大到 44px（quasar-bridge.css） */
+@media (pointer: coarse) {
+  .record-card-head { padding-right: 44px; min-height: 40px; }
+}
 .record-card-open:focus-visible { outline: none; }
 .record-card-open::after { content: ''; position: absolute; inset: 0; }
 .record-card-title {
