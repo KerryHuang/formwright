@@ -119,13 +119,14 @@ public class DefaultChainFill(
                 onlyFieldIds: chainedRefs, parentValues: parentValues));
         return systemKeys;
 
-        // 條件（s3c K-08）：布林欄位沒有值當否；下拉欄位的值要在選項中；判斷不到（拿不到表頭）當不成立
+        // 條件（s3c K-08）：布林欄位要是明確的 true／false 才和 eq 比，沒有值、null、型別不符都不成立（eq:false 不把未填當否）；
+        // 下拉欄位的值要在選項中；判斷不到（拿不到表頭）當不成立
         bool WhenHolds(DefaultChainWhen when)
         {
             var source = when.Parent ? parentValues : MergedRow();
             if (source is null) return false;
             var value = source.GetValueOrDefault($"f_{when.FieldId}");
-            if (when.Eq is { } eq) return (value is { ValueKind: JsonValueKind.True }) == eq;
+            if (when.Eq is { } eq) return value is { ValueKind: JsonValueKind.True or JsonValueKind.False } b && (b.ValueKind == JsonValueKind.True) == eq;
             return value is { ValueKind: JsonValueKind.String } s && (when.OptionIds ?? []).Any(o => s.GetString() == $"opt_{o}");
         }
         bool OwnValueChanged(long fieldId) =>

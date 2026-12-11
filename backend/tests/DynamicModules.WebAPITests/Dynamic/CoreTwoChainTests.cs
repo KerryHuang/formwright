@@ -45,7 +45,8 @@ public class CoreTwoChainTests : IDisposable
                 Field("fixed", "boolean"),
                 Field("kind", "enum", "{}", """{ "code": "a", "label": { "zh-TW": "a" } }, { "code": "b", "label": { "zh-TW": "b" } }"""),
                 Field("rate", "decimal", """{ "scale": 4, "defaultChain": [ { "ref": "order", "field": "ord.rate", "when": { "field": "fixed", "eq": true } }, { "ref": "src", "field": "rates.rate" } ] }"""),
-                Field("kindRate", "decimal", """{ "scale": 4, "defaultChain": [ { "ref": "order", "field": "ord.rate", "when": { "field": "kind", "in": ["b"] } } ] }"""))}}
+                Field("kindRate", "decimal", """{ "scale": 4, "defaultChain": [ { "ref": "order", "field": "ord.rate", "when": { "field": "kind", "in": ["b"] } } ] }"""),
+                Field("notFixedRate", "decimal", """{ "scale": 4, "defaultChain": [ { "ref": "order", "field": "ord.rate", "when": { "field": "fixed", "eq": false } }, { "ref": "src", "field": "rates.rate" } ] }"""))}}
           ]
         }
         """;
@@ -112,6 +113,32 @@ public class CoreTwoChainTests : IDisposable
             .Single(f => (string?)f!["code"] == "rate")!["config"]!["defaultChain"]!.AsArray();
         ((string?)chain[0]!["when"]!["field"], chain[0]!["when"]!["eq"]!.GetValue<bool>()).Should().Be(("fixed", true));
         chain[1]!["when"].Should().BeNull();
+    }
+
+    /// <summary>
+    /// 修正輪必修 3：eq 只和明確的布林值比。條件欄位未填（缺值或 null）時 eq:false 也不成立，往下一層；明確填 false 才套用這一層。
+    /// </summary>
+    [Fact]
+    public async Task Chain_when_eq_false_does_not_hold_for_an_unfilled_boolean()
+    {
+        (await Import(Package())).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() })).StatusCode.Should().Be(HttpStatusCode.Created);
+        var order = (await Create("ord", new() { [await Key("ord", "no")] = "O1", [await Key("ord", "rate")] = 31.5m })).GetProperty("id").GetInt64();
+        var daily = (await Create("rates", new() { [await Key("rates", "code")] = "D", [await Key("rates", "rate")] = 32.1m })).GetProperty("id").GetInt64();
+        var notFixedRate = await Key("inv", "notFixedRate");
+        async Task<JsonElement> Invoice(Action<Dictionary<string, object?>> fixedValue)
+        {
+            var values = new Dictionary<string, object?> { [await Key("inv", "no")] = "I", [await Key("inv", "order")] = order, [await Key("inv", "src")] = daily };
+            fixedValue(values);
+            var res = await _admin.PostAsJsonAsync($"{Base}/modules/c2c-inv/records", new { values });
+            res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+            return await JsonOf(res);
+        }
+        var fixedKey = await Key("inv", "fixed");
+        Num(await Invoice(v => { }), notFixedRate).Should().Be(32.1m, "沒填固定匯率：eq:false 不成立，往下一層");
+        Num(await Invoice(v => v[fixedKey] = null), notFixedRate).Should().Be(32.1m, "明確送 null：同樣不成立");
+        Num(await Invoice(v => v[fixedKey] = false), notFixedRate).Should().Be(31.5m, "明確不勾：eq:false 成立");
+        Num(await Invoice(v => v[fixedKey] = true), notFixedRate).Should().Be(32.1m, "勾選：不成立，往下一層");
     }
 
     [Fact]
