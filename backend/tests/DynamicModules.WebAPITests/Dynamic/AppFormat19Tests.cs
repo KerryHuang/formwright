@@ -169,7 +169,8 @@ public class AppFormat19Tests : PartnerEventTestKit
         var p = L.Node(L.DocApp());
         p["seedRecords"] = JsonNode.Parse("""[ { "module": "doc", "values": { "no": "x" } } ]""");
         await L.ImportOkAsync(Admin, L.Master());
-        (await RejectedAsync(p.ToJsonString())).Should().Contain("只有主檔積木包可以帶出廠記錄");
+        // s3c1 K-12：應用程式積木包從格式 29 起才能帶，28 以下整份拒絕（格式閘先擋）
+        (await RejectedAsync(p.ToJsonString())).Should().Contain("formatVersion 29 才支援 應用程式積木包的 seedRecords");
     }
 
     [Fact]

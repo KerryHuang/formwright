@@ -430,6 +430,9 @@ public static class AppJson
         var errors = new List<string>();
         if (version >= AppPackageValidator.CoreOneFormatVersion) return errors;
         string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.CoreOneFormatVersion} 才支援 {key}";
+        // 應用程式積木包的出廠記錄（K-12）；主檔積木包從格式 19 就有
+        var isMaster = obj["manifest"] is JsonObject m && m["kind"] is JsonValue k && k.TryGetValue<string>(out var kind) && kind == "master";
+        if (!isMaster && obj.ContainsKey("seedRecords")) errors.Add(Need("seedRecords", "應用程式積木包的 seedRecords"));
         foreach (var (at, config) in FieldConfigs(obj))
         {
             if (config.ContainsKey("pattern")) errors.Add(Need(at, "config.pattern"));

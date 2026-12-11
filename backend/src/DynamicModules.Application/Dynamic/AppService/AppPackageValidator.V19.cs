@@ -32,13 +32,14 @@ public static partial class AppPackageValidator
     private static void SeedRecordShapes(AppPackageData p, List<string> errors)
     {
         if (p.SeedRecords is not { Count: > 0 } seeds) return;
-        if (!p.Manifest.IsMaster) { errors.Add("seedRecords: 只有主檔積木包可以帶出廠記錄"); return; }
+        // 應用程式積木包從格式 29 起也能帶（s3c1 K-12），同樣只能寫自己的模組；28 以下由 AppJson.Format29KeysInOlderFormat 整份拒絕
+        if (!p.Manifest.IsMaster && p.FormatVersion < CoreOneFormatVersion) { errors.Add("seedRecords: 只有主檔積木包可以帶出廠記錄"); return; }
         if (seeds.Count > MaxSeedRecords) { errors.Add($"seedRecords: 最多 {MaxSeedRecords} 筆"); return; }
         for (var i = 0; i < seeds.Count; i++)
         {
             var at = $"seedRecords[{i}]";
             var module = seeds[i] is { } s ? p.Modules.FirstOrDefault(m => m?.Code == s.Module) : null;
-            if (module is null || seeds[i].Values is null) { errors.Add($"{at}.module: 必須是本主檔的模組，並附 values"); continue; }
+            if (module is null || seeds[i].Values is null) { errors.Add($"{at}.module: 必須是本積木包自己的模組，並附 values"); continue; }
             var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f is not null).ToList();
             if (fields.Any(f => TemplateService.TemplateGraph.ConfigString(f.Config, "relation") == "detail"))
             {

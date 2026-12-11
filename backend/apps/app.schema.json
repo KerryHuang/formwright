@@ -48,6 +48,11 @@
       "then": { "not": { "required": ["seedRecords"] } }
     },
     {
+      "$comment": "格式 28 以下的應用程式積木包不收 seedRecords（s3c1 K-12，主檔積木包從格式 19 就收）",
+      "if": { "properties": { "formatVersion": { "maximum": 28 }, "manifest": { "not": { "properties": { "kind": { "const": "master" } }, "required": ["kind"] } } }, "required": ["formatVersion"] },
+      "then": { "not": { "required": ["seedRecords"] } }
+    },
+    {
       "$comment": "格式 18 以下的欄位設定不收格式 19 的鍵（s2g1），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 18 } }, "required": ["formatVersion"] },
       "then": { "properties": {
@@ -214,7 +219,7 @@
             "value": { "type": "string", "minLength": 1 }, "lookup": { "type": "string", "minLength": 1 }, "multiply": { "type": "string", "minLength": 1 } } } ] } },
         "base": { "type": "object", "additionalProperties": false, "required": ["flagged", "value"], "properties": {
           "flagged": { "type": "string", "minLength": 1 }, "value": { "type": "string", "minLength": 1 } } } } } },
-    "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起，只收在主檔積木包：主檔第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；升版不比對、不重建。",
+    "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起收在主檔積木包、格式 29 起也收在應用程式積木包（只能寫本積木包自己的模組）：第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；升版不比對、不重建。",
       "items": { "type": "object", "additionalProperties": false, "required": ["module", "values"], "properties": { "module": { "type": "string" }, "values": { "type": "object" } } } },
     "ledgers": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": {
       "balance": { "type": "object", "required": ["qty", "dims"], "additionalProperties": false,
