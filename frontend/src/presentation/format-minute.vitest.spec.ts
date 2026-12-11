@@ -17,9 +17,12 @@ describe('formatLocalMinute', () => {
     const original = process.env.TZ;
     process.env.TZ = 'America/New_York';
     try {
+      // 確認時區切換真的生效：經 Date 解析會落到 03:30
+      expect(new Date('2026-03-08T02:30:00').getHours()).toBe(3);
       expect(formatLocalMinute('2026-03-08T02:30:00')).toBe('2026-03-08 02:30');
     } finally {
-      process.env.TZ = original;
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
     }
   });
 
