@@ -231,8 +231,20 @@ public class ModuleSchemaBuilder(
                     if (lookup.Match.Any(m => m.EqSpecial is not null)) lookupSelf = await LookupSelfOfAsync(module, lookup, ct);
                     else if (parent is null) lookupParent = LookupParentOf(lookup, module, p, header);
                 }
+                // s3c K-07：多選與 match 的本單欄位（本模組或表頭）
+                LinePickInfo? pick = null;
+                if (linePick && (f.Config.LinePick!.Multiple || f.Config.LinePick.Match is { Count: > 0 }))
+                {
+                    var own = module.Blocks.SelectMany(b => b.Fields).ToList();
+                    var headerFields = header?.Module.Blocks.SelectMany(b => b.Fields).ToList() ?? [];
+                    var match = (f.Config.LinePick.Match ?? []).Select(m =>
+                        own.FirstOrDefault(x => x.Id == m.EqFieldId) is { } o ? new SchemaParent(o.Key, null, o.LabelI18n)
+                        : headerFields.FirstOrDefault(x => x.Id == m.EqFieldId) is { } h ? new SchemaParent(h.Key, "header", h.LabelI18n)
+                        : new SchemaParent($"f_{m.EqFieldId}", null, new I18nText())).ToList();
+                    pick = new LinePickInfo(f.Config.LinePick.Multiple, match);
+                }
                 result[f.Id] = new SchemaReference(target.Kind, target.Key, targetModule.NameI18n, lightUrl, pickUrl,
-                    parent ?? lookupParent, linePick ? true : null, lookupParent is null ? null : true, lookupSelf);
+                    parent ?? lookupParent, linePick ? true : null, lookupParent is null ? null : true, lookupSelf, pick);
             }
             else if (providers.Get(target.Key) is { } provider)
                 result[f.Id] = new SchemaReference(target.Kind, target.Key, provider.Name, $"/entities/{target.Key}/light");

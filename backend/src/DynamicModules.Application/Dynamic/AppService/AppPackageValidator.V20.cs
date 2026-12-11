@@ -75,8 +75,9 @@ public static partial class AppPackageValidator
     private static void ModuleLinePickShape(string at, JsonElement pick, List<string> errors)
     {
         if (pick.ValueKind != JsonValueKind.Object) { errors.Add($"{at}: config.linePick 必須是物件"); return; }
-        foreach (var inner in pick.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name)))
+        foreach (var inner in pick.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name) && !CoreTwoLinePickKeys.Contains(x.Name)))
             errors.Add($"{at}: config.linePick 不認得 \"{inner.Name}\"");
+        CoreTwoLinePickShape(at, pick, errors);
         var (guard, where) = LinePickParts($"{at}: config.linePick", pick, errors);
         if (guard is { } g && (ConfigString(g, "field") is not { } gf || !gf.Contains('.')))
             errors.Add($"{at}: config.linePick.headerGuard 要有 field（限定欄位名）與至少一個 in");

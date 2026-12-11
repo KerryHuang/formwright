@@ -117,6 +117,28 @@ public static partial class FieldRules
         if ((pick?.PickerFieldIds ?? []).Any(id => Active(line, id) is null))
             return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickPickerInvalid));
 
+        // s3c K-07：多選只在明細模組（每挑一列建一筆明細）；match 兩邊同型別（參照同目標）；defaults 同 derive 的型別規則、不寫推得目標與追溯欄位自己
+        var ownHeader = ModuleRelations.ParentKeyOf(module) is { } ownHeaderKey ? await modules.GetByKeyAsync(ownHeaderKey, includeChildren: true, ct) : null;
+        if (pick is { Multiple: true } && ownHeader is null)
+            return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickMultipleNotDetail));
+        static bool SameType(Field a, Field b) => a.Type == b.Type
+            && (a.Type != FieldType.Reference || a.Config.RefTarget?.Kind == b.Config.RefTarget?.Kind && a.Config.RefTarget?.Key == b.Config.RefTarget?.Key);
+        foreach (var m in pick?.Match ?? [])
+        {
+            var candidate = Active(line, m.FieldId) ?? Active(header, m.FieldId);
+            var mine = (m.EqFieldId == fieldId ? null : Active(module, m.EqFieldId)) ?? (ownHeader is null ? null : Active(ownHeader, m.EqFieldId));
+            if (candidate is null || mine is null || !SameType(candidate, mine))
+                return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickMatchInvalid));
+        }
+        var deriveTargets = (config.Derive ?? []).Select(d => d.To).ToHashSet();
+        foreach (var map in pick?.Defaults ?? [])
+        {
+            var from = Active(line, map.From);
+            var to = Active(module, map.To);
+            if (from is null || to is null || to.Id == fieldId || deriveTargets.Contains(to.Id) || map.Convert is not null || !SameType(from, to))
+                return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickDefaultsInvalid));
+        }
+
         foreach (var map in config.Derive ?? [])
         {
             var from = Active(line, map.From);

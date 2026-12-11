@@ -630,6 +630,9 @@ export const dynamicApi = {
   /** `lightUrl` comes from SchemaReference and is relative to the API base. */
   light: (lightUrl: string, { keyword, page, size }: { keyword?: string; page: number; size: number }) =>
     http.get<LightPage | LineOptionPage>(lightUrl, { params: { keyword, page, size } }).then(data).then(toLightPage),
+  /** 多選挑選器（s3c K-07）要原始的 line-options 列（含預設值與欄名）。 */
+  lineOptions: (url: string, { keyword, page, size }: { keyword?: string; page: number; size: number }) =>
+    http.get<LineOptionPage>(url, { params: { keyword, page, size } }).then(data),
   entities: () => http.get<EntitySummary[]>('/entities').then(data),
   related: (recordId: number) => http.get<RelatedTab[]>(`/records/${recordId}/related`).then(data),
   relatedPaged: (recordId: number, fieldId: number, page: number, size: number) =>

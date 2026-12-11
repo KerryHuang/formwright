@@ -266,6 +266,22 @@ export function parentPickerProps(f: SchemaField, parentValue: unknown, locale: 
   }
   return { lightUrl: withQuery(f.reference.pickUrl, `parentValue=${encodeURIComponent(String(parentValue))}`) };
 }
+/**
+ * 可手選追溯的挑選條件（s3c K-07）：把本單這邊（本列或表頭）的值以 `match.<欄位>=值` 帶給挑選清單；任一個還沒有值時不查、
+ * 提示先選該欄位（伺服器同樣把缺值當沒有候選）。沒有 match 時回空物件。
+ */
+export function linePickMatchProps(f: SchemaField, own: Record<string, unknown> | undefined, header: Record<string, unknown> | undefined,
+  locale: string, t: Translate): { lightUrl?: string; blocked?: string } {
+  const match = f.reference?.pick?.match ?? [];
+  if (!match.length || !f.reference?.pickUrl) return {};
+  let url = f.reference.pickUrl;
+  for (const m of match) {
+    const v = (m.scope === 'header' ? header : own)?.[m.field];
+    if (!hasValue(v)) return { blocked: t('dynamic.reference.chooseParent', { parent: resolveI18n(m.label, locale) }) };
+    url = withQuery(url, `match.${m.field}=${encodeURIComponent(String(v))}`);
+  }
+  return { lightUrl: url };
+}
 const referenceFilterInput: FieldTypeEntry['filterInput'] = (field, op) => {
   const need = operatorNeedsValue(op);
   if (need === 'none') return undefined;

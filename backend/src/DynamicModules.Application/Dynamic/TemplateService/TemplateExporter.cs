@@ -442,6 +442,22 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                     if (pickers.All(Exported.Contains)) converted["pickerFields"] = new JsonArray(pickers.Select(x => (JsonNode?)JsonValue.Create(Code(x))).ToArray());
                     else ok = false;
                 }
+                // s3c K-07：任一欄位解析不了整個 linePick 不匯出（同上）
+                if (pick.Multiple) converted["multiple"] = true;
+                if (pick.Match is { Count: > 0 } match)
+                {
+                    var pairs = match.Select(m => (Field: Symbol(m.FieldId), Eq: Symbol(m.EqFieldId))).ToList();
+                    if (pairs.All(x => x.Field is not null && x.Eq is not null))
+                        converted["match"] = new JsonArray(pairs.Select(x => (JsonNode?)new JsonObject { ["field"] = x.Field, ["eq"] = x.Eq }).ToArray());
+                    else ok = false;
+                }
+                if (pick.Defaults is { Count: > 0 } defaults)
+                {
+                    var pairs = defaults.Select(m => (From: Symbol(m.From), To: Symbol(m.To))).ToList();
+                    if (pairs.All(x => x.From is not null && x.To is not null))
+                        converted["defaults"] = new JsonArray(pairs.Select(x => (JsonNode?)new JsonObject { ["from"] = x.From, ["to"] = x.To }).ToArray());
+                    else ok = false;
+                }
                 if (ok) node["linePick"] = converted;
                 else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
             }

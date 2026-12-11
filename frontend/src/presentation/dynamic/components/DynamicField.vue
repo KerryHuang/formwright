@@ -3,7 +3,7 @@ import { useField } from 'vee-validate';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { FieldType, ReferenceInfo, SchemaField } from 'src/domain/dynamic/types';
-import { fieldTypeRegistry, parentPickerProps, type SelfRows } from 'src/presentation/dynamic/field-type-registry';
+import { fieldTypeRegistry, linePickMatchProps, parentPickerProps, type SelfRows } from 'src/presentation/dynamic/field-type-registry';
 
 // readonly / required / allowedOptions come from the rule state; without them the field's own config applies.
 const props = defineProps<{
@@ -25,7 +25,8 @@ const bound = computed(() => {
     ...base,
     ...(props.readonly !== undefined && { readonly: props.readonly }),
     ...(props.required !== undefined && { required: props.required }),
-    ...(props.field.type === 'reference' && { reference: props.reference, ...parentPickerProps(props.field, props.parentValue, locale.value, t, props.selfRows) }),
+    ...(props.field.type === 'reference' && { reference: props.reference, ...parentPickerProps(props.field, props.parentValue, locale.value, t, props.selfRows),
+      ...linePickMatchProps(props.field, props.selfRows?.own, undefined, locale.value, t) }),
     ...(COMPUTED_HINTS.has(props.field.type) && { hint: t(`dynamic.computedHint.${props.field.type}`) }),
     ...(options && props.allowedOptions && { options: options.filter((o) => props.allowedOptions!.has(o.value)) }),
   };

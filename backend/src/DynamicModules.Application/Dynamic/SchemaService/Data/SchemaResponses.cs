@@ -106,7 +106,13 @@ public record SchemaLock(string AppKey, I18nText AppName);
 /// </summary>
 public record SchemaReference(
     string Kind, string Key, I18nText Name, string LightUrl, string? PickUrl = null, SchemaParent? Parent = null, bool? LinePick = null,
-    bool? ParentOptional = null, LookupSelfInfo? LookupSelf = null);
+    bool? ParentOptional = null, LookupSelfInfo? LookupSelf = null, LinePickInfo? Pick = null);
+
+/// <summary>
+/// 可手選追溯的挑選設定（s3c K-07）：Multiple 一次挑多列；Match 是挑選時要帶的本單值（Field 是欄位鍵，Scope 為 header 時是表頭欄位，
+/// 否則是同一列），前端以 match.&lt;Field&gt;=值 帶給 PickUrl。
+/// </summary>
+public record LinePickInfo(bool Multiple, List<SchemaParent> Match);
 
 /// <summary>
 /// $self 查表（候選來自本筆自己的明細列）：前端用 DetailKey 明細各列的 CandidateField 值（加上本筆 BaselineField 的值）組挑選器的

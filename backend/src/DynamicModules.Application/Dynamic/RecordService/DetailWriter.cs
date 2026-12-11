@@ -278,7 +278,8 @@ public class DetailWriter(
         var hidden = CopiedHidden.Of(set.Child, set.Permissions, mirrors ? row.SystemKeys : null);
         // 可手選明細追溯（s2e §4.3）：明細列上的推得、鎖與凍結；錯誤掛在該列（明細列的凍結也以列錯誤回報）
         var picked = await linePick.ApplyAsync(set.Child, record?.Id, input, previous, row.SystemKeys, mirrors,
-            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct);
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct,
+            headerOf ?? (parentRecord is null ? null : () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(RecordValueProcessor.Parse(parentRecord.ValuesJson))));
         if (picked.Error is { } pickError)
         {
             errors[prefix + picked.ErrorKey] = [pickError.Resolve(messages, locale.Current)];

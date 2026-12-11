@@ -26,10 +26,15 @@ public class FieldsController(IMediator mediator) : ControllerBase
         .ToActionResult(this);
 
     /// <summary>可手選明細追溯的挑選清單（s2e 設計 §4.3）。</summary>
+    /// <remarks>s3c K-07：<c>match.&lt;欄位鍵&gt;=值</c> 帶本單這邊（linePick.match 的 eq 欄位）目前的值。</remarks>
     [HttpGet("fields/{id:long}/line-options")]
-    public async Task<IActionResult> LineOptions(long id, [FromQuery] string? keyword, [FromQuery] int page = 1, [FromQuery] int size = 0) =>
-        (await mediator.Send(new DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions.GetLineOptionsRequest(id, keyword, page, size)))
-        .ToActionResult(this);
+    public async Task<IActionResult> LineOptions(long id, [FromQuery] string? keyword, [FromQuery] int page = 1, [FromQuery] int size = 0)
+    {
+        var match = Request.Query.Where(q => q.Key.StartsWith("match.", StringComparison.Ordinal))
+            .ToDictionary(q => q.Key["match.".Length..], q => (string?)q.Value.ToString());
+        return (await mediator.Send(new DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions.GetLineOptionsRequest(id, keyword, page, size, match)))
+            .ToActionResult(this);
+    }
 
     [HttpPut("fields/{id:long}/status")]
     public async Task<IActionResult> SetStatus(long id, SetStatusBody body) =>

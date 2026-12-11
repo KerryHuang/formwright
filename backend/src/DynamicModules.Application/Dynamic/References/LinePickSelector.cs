@@ -46,16 +46,28 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         return new LinePickScope(field, line, header, parentField, headerPerms, linePerms);
     }
 
-    /// <summary>這一列能不能選（寫入驗證）。</summary>
-    public async Task<bool> IsSelectableAsync(Field field, long lineId, bool asSystem, CancellationToken ct) =>
-        await ScopeAsync(field, asSystem, ct) is { } scope && (await CandidatesAsync(scope, null, lineId, ct)).Count > 0;
+    /// <summary>這一列能不能選（寫入驗證）；<paramref name="mine"/> 是 match 本單這邊的值（EqFieldId → 比對鍵）。</summary>
+    public async Task<bool> IsSelectableAsync(Field field, long lineId, bool asSystem, CancellationToken ct, IReadOnlyDictionary<long, string?>? mine = null) =>
+        await ScopeAsync(field, asSystem, ct) is { } scope && (await CandidatesAsync(scope, null, lineId, ct, mine)).Count > 0;
 
-    /// <summary>候選列，依表頭標題、列次遞增；<paramref name="onlyLineId"/> 只判斷那一列。</summary>
-    public async Task<IReadOnlyList<LinePickCandidate>> CandidatesAsync(LinePickScope scope, string? keyword, long? onlyLineId, CancellationToken ct)
+    /// <summary>
+    /// 候選列，依表頭標題、列次遞增；<paramref name="onlyLineId"/> 只判斷那一列。有 match（s3c K-07）時 <paramref name="mine"/> 要帶齊本單這邊的值，
+    /// 缺值或空值沒有候選（fail closed）；候選這邊的欄位在追溯列或其表頭，值的比對鍵相同才算符合。
+    /// </summary>
+    public async Task<IReadOnlyList<LinePickCandidate>> CandidatesAsync(LinePickScope scope, string? keyword, long? onlyLineId, CancellationToken ct,
+        IReadOnlyDictionary<long, string?>? mine = null)
     {
         var pick = scope.Field.Config.LinePick!;
         var empty = Array.Empty<LinePickCandidate>();
         Field? Active(Module m, long id) => m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
+        var matches = new List<(Field Field, bool OnHeader, string Want)>();
+        foreach (var m in pick.Match ?? [])
+        {
+            if (mine?.GetValueOrDefault(m.EqFieldId) is not { Length: > 0 } want) return empty;
+            if (Active(scope.LineModule, m.FieldId) is { } onLine) matches.Add((onLine, false, want));
+            else if (Active(scope.HeaderModule, m.FieldId) is { } onHeader) matches.Add((onHeader, true, want));
+            else return empty;
+        }
 
         // 表頭：未刪除、在範圍內、符合 headerGuard（欄位停用＝判斷不到＝不符合）
         Field? guardField = null;
@@ -94,6 +106,11 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
             if (inScope is not null && !inScope.Contains(header.Id)) continue;
             if (guardField is not null && !InOptions(RecordValueProcessor.Parse(header.ValuesJson), guardField, pick.HeaderGuard!.OptionIds)) continue;
             if (pick.Where is { } where && !await filter.MatchesAsync(where, scope.LineModule, values, ct)) continue;
+            if (matches.Count > 0)
+            {
+                var headerValues = matches.Any(m => m.OnHeader) ? RecordValueProcessor.Parse(header.ValuesJson) : null;
+                if (matches.Any(m => MatchKey((m.OnHeader ? headerValues! : values).GetValueOrDefault(m.Field.Key)) != m.Want)) continue;
+            }
             var lineNo = scope.LinePerms is { } lp ? RecordAutoNumbers.LineNoOf(scope.LineModule, lp, line.Id, values) : line.Id.ToString(CultureInfo.InvariantCulture);
             var label = $"{header.Title} #{lineNo} · {line.Title}";
             if (keyword is not null && !header.Title.Contains(keyword, StringComparison.OrdinalIgnoreCase)
@@ -116,6 +133,21 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
             holder = target;
         }
         return holder.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == where.FieldId && f.Status == FieldStatus.Active);
+    }
+
+    /// <summary>match 的比對鍵：參照取目標鍵，數字取不帶尾零的數值，字串照原樣，布林 true／false；沒有值或空字串回 null。</summary>
+    public static string? MatchKey(JsonElement? value)
+    {
+        if (value is not { } v || v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
+        if (v.ValueKind == JsonValueKind.Object) return ReferenceHandler.KeyOf(v) is { Length: > 0 } k ? k : null;
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString() is { Length: > 0 } s ? s : null,
+            JsonValueKind.Number => v.GetDecimal().ToString("0.############################", CultureInfo.InvariantCulture),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            _ => v.GetRawText(),
+        };
     }
 
     private static long? HeaderOf(LinePickScope scope, IReadOnlyDictionary<string, JsonElement?> values) =>

@@ -197,7 +197,15 @@ public record LookupBaseline(long? RefFieldId, long FieldId, JsonElement? Value,
 /// <summary>隨追溯推得（s2g2）：TraceFieldId 是同模組可手選追溯欄位，FieldId 是追溯列模組的欄位。</summary>
 public record DerivedFromConfig(long TraceFieldId, long FieldId);
 
-public record LinePickConfig(RefGuardConfig? HeaderGuard, ConversionLineWhere? Where, List<long>? PickerFieldIds = null);
+/// <summary>
+/// 可手選明細追溯。s3c K-07 起：Multiple 一次挑多列（只用在明細模組，前端每列建一筆）；Match 挑選條件比對本單（候選列或其表頭的 FieldId
+/// 要等於本列或本單表頭的 EqFieldId，本單沒有值時沒有候選）；Defaults 選入時帶入本列欄位的預設值（From 是追溯列欄位，To 是本模組欄位，同型別、可改）。
+/// </summary>
+public record LinePickConfig(RefGuardConfig? HeaderGuard, ConversionLineWhere? Where, List<long>? PickerFieldIds = null,
+    bool Multiple = false, List<LinePickMatch>? Match = null, List<FillMapping>? Defaults = null);
+
+/// <summary>挑選條件（s3c K-07）：FieldId 在追溯列模組或其表頭；EqFieldId 在本模組或本模組的表頭。</summary>
+public record LinePickMatch(long FieldId, long EqFieldId);
 
 /// <summary>
 /// 履約欄位。Manual：baseline（沒有適用的 Active 來源時可人工記基準量）或 none；MaxFieldId／MinFieldId：同明細模組的數字欄位；

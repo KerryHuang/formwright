@@ -166,6 +166,8 @@ export interface SchemaReference {
   lookupSelf?: { detailKey: string; candidateField: string; baselineField?: string | null; activeField?: string | null; except: boolean } | null;
   /** Pickable line trace: `pickUrl` is `fields/{id}/line-options` (rows are id, label, pickerFields values). */
   linePick?: boolean | null;
+  /** 可手選追溯的多選與挑選條件（s3c K-07）：match 的值以 `match.<field>=值` 帶給 pickUrl（scope 為 header 時取表頭的值）。 */
+  pick?: { multiple: boolean; match: SchemaParent[] } | null;
 }
 
 export interface SchemaParent {
@@ -319,8 +321,8 @@ export interface ReferenceInfo {
 export interface LightItem { key: string; title: string; depth?: number }
 export interface LightPage { items: LightItem[]; total: number }
 /** A row of `fields/{id}/line-options`: `fields` holds the visible pickerFields' display texts. */
-export interface LineOptionItem { id: string; label: string; headerId: string; fields: Record<string, string> }
-export interface LineOptionPage { items: LineOptionItem[]; total: number }
+export interface LineOptionItem { id: string; label: string; headerId: string; fields: Record<string, string>; defaults?: Record<string, unknown> | null }
+export interface LineOptionPage { items: LineOptionItem[]; total: number; columns?: { key: string; label: I18nText }[] | null }
 
 export interface RelatedTab {
   fieldId: number;

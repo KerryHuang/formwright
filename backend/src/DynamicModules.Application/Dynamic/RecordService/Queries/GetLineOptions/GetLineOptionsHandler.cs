@@ -13,12 +13,20 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions;
 
-public record GetLineOptionsRequest(long FieldId, string? Keyword, int Page, int Size) : IRequest<ServiceResult>;
+/// <summary>Match 是 linePick.match 本單這邊的值（eq 欄位鍵 → 值，s3c K-07）；缺任一個沒有候選。</summary>
+public record GetLineOptionsRequest(long FieldId, string? Keyword, int Page, int Size, IReadOnlyDictionary<string, string?>? Match = null) : IRequest<ServiceResult>;
 
-/// <summary>挑選清單的一列：Fields 的鍵是 pickerFields 中呼叫者看得到的欄位代號，值是顯示文字（前端只顯示）。</summary>
-public record LineOptionItem(string Id, string Label, string HeaderId, IReadOnlyDictionary<string, string> Fields);
+/// <summary>
+/// 挑選清單的一列：Fields 的鍵是 pickerFields 中呼叫者看得到的欄位代號，值是顯示文字（前端只顯示）。
+/// Defaults（s3c K-07）是 linePick.defaults 的預設值：鍵是本模組目的欄位鍵、值是追溯列來源欄位的原始值，呼叫者看不到的來源欄位不給。
+/// </summary>
+public record LineOptionItem(string Id, string Label, string HeaderId, IReadOnlyDictionary<string, string> Fields,
+    IReadOnlyDictionary<string, JsonElement?>? Defaults = null);
 
-public record LineOptionPage(IReadOnlyList<LineOptionItem> Items, int Total);
+/// <summary>Columns（s3c K-07）：Fields 各鍵的欄名，依 pickerFields 順序，多選挑選器的表格標題用。</summary>
+public record LineOptionPage(IReadOnlyList<LineOptionItem> Items, int Total, IReadOnlyList<LineOptionColumn>? Columns = null);
+
+public record LineOptionColumn(string Key, Domain.ValueObjects.I18nText Label);
 
 /// <summary>
 /// 可手選明細追溯的挑選清單（s2e 設計 §4.3）：<c>GET fields/{fieldId}/line-options</c>。只接受宣告了 linePick 的啟用中欄位（其他 404）；
@@ -61,7 +69,10 @@ public class GetLineOptionsHandler(
         if (await selector.ScopeAsync(field, asSystem: false, ct) is not { } scope)
             return ServiceResult.Success(new LineOptionPage([], 0));
         var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
-        var all = await selector.CandidatesAsync(scope, keyword, null, ct);
+        var mine = field.Config.LinePick!.Match is { Count: > 0 } match
+            ? match.ToDictionary(m => m.EqFieldId, m => request.Match?.GetValueOrDefault($"f_{m.EqFieldId}") is { Length: > 0 } v ? v : null)
+            : null;
+        var all = await selector.CandidatesAsync(scope, keyword, null, ct, mine);
         var slice = all.Skip((page - 1) * size).Take(size).ToList();
 
         // pickerFields：依追溯列模組的欄位可見性逐欄決定，值與記錄列表同一套顯示格式（小數例外：去尾零）
@@ -77,11 +88,15 @@ public class GetLineOptionsHandler(
             : [];
         var refs = lineRows.Count > 0 ? await resolver.ResolveAsync(scope.LineModule, scope.LinePerms!, lineRows, ct) : null;
 
+        var defaults = (field.Config.LinePick!.Defaults ?? [])
+            .Select(d => (From: scope.LineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == d.From && f.Status == FieldStatus.Active), To: $"f_{d.To}"))
+            .Where(d => d.From is not null && scope.LinePerms!.CanSee(d.From)).ToList();
         var items = slice.Select(c => new LineOptionItem(c.Id.ToString(), c.Label, c.HeaderId.ToString(),
             shown.ToDictionary(f => f.Key, f => f.Type == FieldType.Decimal && c.Values.GetValueOrDefault(f.Key) is { ValueKind: JsonValueKind.Number } n
                 ? n.GetDecimal().ToString("0.############################", CultureInfo.InvariantCulture)   // 走查 W2：小數去尾零，和表單明細表格一致
                 : FieldDisplay.Format(f, c.Values.GetValueOrDefault(f.Key), display,
-                    refs?.GetValueOrDefault(c.Id)?.GetValueOrDefault(f.Key), userNames)))).ToList();
-        return ServiceResult.Success(new LineOptionPage(items, all.Count));
+                    refs?.GetValueOrDefault(c.Id)?.GetValueOrDefault(f.Key), userNames)),
+            defaults.Count == 0 ? null : defaults.ToDictionary(d => d.To, d => c.Values.GetValueOrDefault(d.From!.Key)))).ToList();
+        return ServiceResult.Success(new LineOptionPage(items, all.Count, shown.Select(f => new LineOptionColumn(f.Key, f.LabelI18n)).ToList()));
     }
 }

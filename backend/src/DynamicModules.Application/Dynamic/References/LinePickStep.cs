@@ -31,7 +31,8 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
 
     public async Task<Outcome> ApplyAsync(
         Module module, long? recordId, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
-        IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, CancellationToken ct)
+        IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, CancellationToken ct,
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null)
     {
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
         var picks = fields.Where(f => f.Type == FieldType.Reference && (f.Config.LinePick is not null || DeriveMaps(f, fields).Count > 0)).ToList();
@@ -76,8 +77,9 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             }
 
             var asSystem = requestSystemKeys?.Contains(field.Key) == true;
+            var mine = await MatchValuesAsync(field, fields, input, previous, headerOf);
             if (!long.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var lineId)
-                || !await selector.IsSelectableAsync(field, lineId, asSystem, ct))
+                || !await selector.IsSelectableAsync(field, lineId, asSystem, ct, mine))
                 return Fail(field.Key, MessageRef.Of(MessageText.LineTraceNotSelectable, field.LabelI18n));
 
             // 規則 1：系統讀取追溯列，覆蓋送來的 to；from 不是啟用中的欄位時 fail closed
@@ -129,6 +131,30 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         (trace.Config.Derive ?? [])
             .Concat(moduleFields.Where(f => f.Config.DerivedFrom is { } d && d.TraceFieldId == trace.Id).Select(f => new FillMapping(f.Config.DerivedFrom!.FieldId, f.Id)))
             .ToList();
+
+    /// <summary>
+    /// match（s3c K-07）本單這邊的值：本模組欄位取這次送來的值（沒送取保存值），其他是表頭欄位、取表頭這次的值；
+    /// 拿不到表頭時沒有值（不符合，fail closed）。
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<long, string?>?> MatchValuesAsync(Field field, List<Field> fields,
+        Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf)
+    {
+        if (field.Config.LinePick?.Match is not { Count: > 0 } match) return null;
+        IReadOnlyDictionary<string, JsonElement?>? header = null;
+        var result = new Dictionary<long, string?>();
+        foreach (var m in match)
+        {
+            if (fields.FirstOrDefault(f => f.Id == m.EqFieldId) is { } own)
+                result[m.EqFieldId] = LinePickSelector.MatchKey(input.TryGetValue(own.Key, out var sent) ? sent : previous?.GetValueOrDefault(own.Key));
+            else
+            {
+                header ??= headerOf is null ? new Dictionary<string, JsonElement?>() : await headerOf();
+                result[m.EqFieldId] = LinePickSelector.MatchKey(header.GetValueOrDefault($"f_{m.EqFieldId}"));
+            }
+        }
+        return result;
+    }
 
     private static Outcome Fail(string key, MessageRef error, bool conflict = false) => new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
 

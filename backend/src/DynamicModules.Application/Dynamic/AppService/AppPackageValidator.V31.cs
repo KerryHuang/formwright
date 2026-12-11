@@ -99,4 +99,23 @@ public static partial class AppPackageValidator
                     && !targeted.Contains(Qualify(m.Code, f.Code)))
                     errors.Add($"{m.Code}.{f.Code}.traceTotal: accepts 空白時，要有頂層 traceTotals 以它為 target");
     }
+
+    /// <summary>套件欄位 linePick 的 s3c K-07 鍵（integration 欄位不收）；欄位層級（存在、型別）在安裝時由建欄規則再驗。</summary>
+    private static readonly HashSet<string> CoreTwoLinePickKeys = new(StringComparer.Ordinal) { "multiple", "match", "defaults" };
+
+    private static void CoreTwoLinePickShape(string at, JsonElement pick, List<string> errors)
+    {
+        if (pick.TryGetProperty("multiple", out var multiple) && multiple.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            errors.Add($"{at}: config.linePick.multiple 要是布林值");
+        void Pairs(string key, string left, string right)
+        {
+            if (!pick.TryGetProperty(key, out var list)) return;
+            if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0
+                || list.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.Object || x.EnumerateObject().Any(p => p.Name != left && p.Name != right)
+                    || ConfigString(x, left) is not { } l || !l.Contains('.') || ConfigString(x, right) is not { } r || !r.Contains('.')))
+                errors.Add($"{at}: config.linePick.{key} 要是非空陣列，每項只有 {left} 與 {right}（限定欄位名 <模組>.<欄位>）");
+        }
+        Pairs("match", "field", "eq");
+        Pairs("defaults", "from", "to");
+    }
 }

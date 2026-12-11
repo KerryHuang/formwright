@@ -707,6 +707,12 @@ public sealed class TemplateInstantiator(
                 };
             }
             if (pick["pickerFields"] is JsonArray pickers) converted["pickerFieldIds"] = new JsonArray(pickers.Select(x => (JsonNode?)(Str(x) is { } c && Fields.TryGetValue(TemplateGraph.Qualify(lineModule, c), out var pid) ? pid : 0)).ToArray());
+            // s3c K-07：multiple、match（field／eq 是限定欄位名）、defaults（from／to 是限定欄位名）
+            if (pick["multiple"] is JsonValue multiple && multiple.TryGetValue<bool>(out var many) && many) converted["multiple"] = true;
+            if (pick["match"] is JsonArray match)
+                converted["match"] = new JsonArray(match.Select(m => (JsonNode?)new JsonObject { ["fieldId"] = At(m?["field"]), ["eqFieldId"] = At(m?["eq"]) }).ToArray());
+            if (pick["defaults"] is JsonArray defaults)
+                converted["defaults"] = new JsonArray(defaults.Select(m => (JsonNode?)new JsonObject { ["from"] = At(m?["from"]), ["to"] = At(m?["to"]) }).ToArray());
             return converted;
         }
 

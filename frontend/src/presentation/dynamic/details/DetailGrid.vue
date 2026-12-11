@@ -10,7 +10,7 @@ import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { sameValue } from 'src/domain/dynamic/same-value';
 import type { DynamicRecord, LightItem, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
-import { fieldTypeRegistry, parentPickerProps } from 'src/presentation/dynamic/field-type-registry';
+import { fieldTypeRegistry, linePickMatchProps, parentPickerProps } from 'src/presentation/dynamic/field-type-registry';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
 import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
 import { expiryChipOf } from 'src/presentation/dynamic/status-chip';
@@ -20,6 +20,8 @@ import { isWritable } from 'src/presentation/dynamic/rule-state';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { clearRowChildren, newRowState, notifyParentCleared, rowRuleState, type DetailRowState } from './detail-rows';
 import { applyPreview, useRowPreview } from './use-row-preview';
+import LineMultiPickDialog from './LineMultiPickDialog.vue';
+import type { LineOptionItem } from 'src/domain/dynamic/types';
 
 const props = defineProps<{
   detail: SchemaDetail;
@@ -135,6 +137,7 @@ function cellProps(f: SchemaField, r: DetailRowState) {
     ...(f.type === 'reference' && {
       reference: r.references?.[f.key], knownTitles: pickedTitles.value[f.key],
       ...parentPickerProps(f, parentValueOf(f, r), locale.value, t),
+      ...linePickMatchProps(f, r.values, props.headerValues, locale.value, t),
     }),
     ...(options && allowed && { options: options.filter((o) => allowed.has(o.value)) }),
     error: props.errors.get(r.uid)?.[f.key],
@@ -305,6 +308,43 @@ function refill(uid: string, key: string) {
 }
 defineExpose({ refill });
 
+/**
+ * 可手選追溯一次多選（s3c K-07）：明細上方一顆「從…帶入」，挑選器帶本單的 match 值；每挑一列建一筆明細，
+ * 追溯欄位填來源列、defaults 帶入可改的預設值，其餘照新增列（帶值鏈、試算）。
+ */
+const multiFields = computed(() => props.readonly || props.manualOnly ? [] : fields.value.filter((f) => f.reference?.pick?.multiple && f.reference.pickUrl));
+const multiOpen = ref(false);
+const multiField = ref<SchemaField | null>(null);
+const multiUrl = computed(() => {
+  const f = multiField.value;
+  return f ? linePickMatchProps(f, {}, props.headerValues, locale.value, t) : {};
+});
+const multiExcluded = computed(() => (multiField.value
+  ? visibleRows.value.map((r) => r.values[multiField.value!.key]).filter((v) => v !== null && v !== undefined && v !== '').map(String)
+  : []));
+function openMulti(f: SchemaField) {
+  multiField.value = f;
+  const blocked = linePickMatchProps(f, {}, props.headerValues, locale.value, t).blocked;
+  if (blocked) { $q.notify({ type: 'warning', message: blocked }); return; }
+  multiOpen.value = true;
+}
+function onMultiPick(items: LineOptionItem[]) {
+  const f = multiField.value;
+  if (!f || !items.length) return;
+  const added = items.map((item) => {
+    const row = newRowState(props.detail, props.headerValues, props.headerFields);
+    onPicked(f.key, { key: item.id, title: item.label });
+    const defaults = Object.fromEntries(Object.entries(item.defaults ?? {}).filter(([key]) => fields.value.some((x) => x.key === key)));
+    return { ...row, values: { ...row.values, ...defaults, [f.key]: Number(item.id) }, touched: [f.key, ...Object.keys(defaults)] };
+  });
+  emit('update:modelValue', [...props.modelValue, ...added]);
+  $q.notify({ type: 'positive', message: t('dynamic.linePick.added', { n: added.length }) });
+  for (const row of added) {
+    if (chainFields.value.length) void chainRow(row.uid);
+    if (previewTriggers.value.size) void previewLater(row.uid);
+  }
+}
+
 const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === undefined
   ? props.modelValue.filter((x) => x.uid !== r.uid)
   : props.modelValue.map((x) => (x.uid === r.uid ? { ...x, deleted: true } : x)));
@@ -313,6 +353,16 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
 <template>
   <div>
     <div class="text-subtitle1 q-mb-sm">{{ resolveI18n(detail.name, locale) }}</div>
+    <div v-if="multiFields.length" class="row q-gutter-sm q-mb-sm">
+      <q-btn
+        v-for="f in multiFields" :key="f.key" outline no-caps color="primary" icon="playlist_add"
+        :label="t('dynamic.linePick.open', { source: resolveI18n(f.label, locale) })" :data-testid="`line-pick-open-${f.key}`" @click="openMulti(f)"
+      />
+    </div>
+    <LineMultiPickDialog
+      v-if="multiField && multiUrl.lightUrl" v-model="multiOpen" :url="multiUrl.lightUrl" :source="resolveI18n(multiField.label, locale)"
+      :excluded="multiExcluded" @pick="onMultiPick"
+    />
     <div v-if="deletedLines.length" class="text-negative q-mb-sm" data-testid="detail-error">
       <div v-for="line in deletedLines" :key="line">{{ line }}</div>
     </div>
