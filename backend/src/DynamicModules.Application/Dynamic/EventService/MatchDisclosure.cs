@@ -40,7 +40,8 @@ public class MatchDisclosure(IPermissionRepository permissions, IProgramReposito
     /// </summary>
     public async Task<IReadOnlySet<long>?> HiddenFieldsAsync(Module module, CancellationToken ct)
     {
-        if (ModuleRelations.ParentKeyOf(module) is not { } parentKey) return await hiddenFields.ForUserAsync(module, user.UserId, ct);
+        if (!ModuleRelations.IsDetail(module)) return await hiddenFields.ForUserAsync(module, user.UserId, ct);
+        if (ModuleRelations.ParentKeyOf(module) is not { } parentKey) return null;
         if (await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is not { } parent || ModuleRelations.IsDetail(parent)) return null;
         return await hiddenFields.ForDetailUserAsync(parent, module, user.UserId, ct);
     }
