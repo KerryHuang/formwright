@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Data;
 using DynamicModules.TestSupport;
@@ -199,6 +200,40 @@ public class BoardApiTests(TestApp app) : IClassFixture<TestApp>
         var listed = (await JsonOf(await app.AsUser("sales01").GetAsync($"{Base}/modules/{r.Key}/views"))).EnumerateArray()
             .Single(v => v.GetProperty("id").GetInt64() == id);
         listed.GetProperty("config").GetProperty("cardFields").GetArrayLength().Should().Be(0);
+
+        // 業務就算有設計器的修改權，也不能存回這份共用看板（存回會連帶拿掉「機密」，影響所有人）
+        var control = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/views", new
+        {
+            name = Zh("對照看板"), shared = true, columns = Array.Empty<long>(), sort = Array.Empty<object>(), isDefault = false,
+            display = "board", config = new { version = 1, groupBy = r.Status.Id }
+        });
+        control.StatusCode.Should().Be(HttpStatusCode.Created, await control.Content.ReadAsStringAsync());
+        var controlId = (await JsonOf(control)).GetProperty("id").GetInt64();
+        object Edit(string name) => new
+        {
+            name = Zh(name), columns = Array.Empty<long>(), sort = Array.Empty<object>(), isDefault = false,
+            display = "board", config = new { version = 1, groupBy = r.Status.Id, cardFields = Array.Empty<long>() }
+        };
+        Db(db => db.Set<UserProgramPrivilege>().Add(new UserProgramPrivilege
+            { UserId = "sales01", ProgramCode = SystemProgramCodes.Designer, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true }));
+        try
+        {
+            var sales = app.AsUser("sales01");
+            // 對照：沒引用隱藏欄位的共用看板，業務照常能改（證明設計器權限有生效，下面的 403 是隱藏欄位擋的）
+            var ok = await sales.PutAsJsonAsync($"{Base}/views/{controlId}", Edit("對照改過"));
+            ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+            var put = await sales.PutAsJsonAsync($"{Base}/views/{id}", Edit("業務改過"));
+            put.StatusCode.Should().Be(HttpStatusCode.Forbidden, await put.Content.ReadAsStringAsync());
+        }
+        finally
+        {
+            Db(db => db.Set<UserProgramPrivilege>().RemoveRange(
+                db.Set<UserProgramPrivilege>().Where(x => x.UserId == "sales01" && x.ProgramCode == SystemProgramCodes.Designer)));
+        }
+        var stored = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{r.Key}/views"))).EnumerateArray()
+            .Single(v => v.GetProperty("id").GetInt64() == id);
+        stored.GetProperty("name").GetProperty("zh-TW").GetString().Should().Be("共用看板");
+        stored.GetProperty("config").GetProperty("cardFields").EnumerateArray().Select(x => x.GetInt64()).Should().Equal(r.Secret.Id);
     }
 
     // ---- 審查 r1 必修 2：可不可以拖和一般寫入用同一套「可寫」判斷 ----
