@@ -378,10 +378,12 @@ public partial class EffectApplier(
             JsonElement? value = null;
             if (set.Chain is { } chain)
             {
-                // 取值鏈（s3c K-02）：依序取第一個有值的來源；全部空白就留空，由目標欄位的必填檢查決定擋不擋
+                // 取值鏈（s3c K-02）：依序取第一個有值的來源；全部空白就留空，由目標欄位的必填檢查決定擋不擋。
+                // 鏈裡有以觸發者身分的查表時，整條鏈的 from.via 也照觸發者讀（I-09），否則鏈的結果會透露觸發者讀不到的記錄
+                var asUser = chain.Any(src => src.Lookup is { AsSystem: false });
                 foreach (var source in chain)
                 {
-                    var (v, err) = await SourceValueAsync(run, source.From, source.Formula, source.Const, source.Lookup, to, lineModule, lineValues, itemKey, ct);
+                    var (v, err) = await SourceValueAsync(run, source.From, source.Formula, source.Const, source.Lookup, to, lineModule, lineValues, itemKey, ct, asUser);
                     if (err is not null) return (values, err);
                     if (!IsBlank(v)) { value = v; break; }
                 }
@@ -404,10 +406,10 @@ public partial class EffectApplier(
     /// <summary>一個值來源（from、formula、const、lookup 擇一）的值。</summary>
     private async Task<(JsonElement? Value, MessageRef? Error)> SourceValueAsync(
         EffectRun run, EventFrom? from, EventFormula? formula, JsonElement? constant, EventLookup? lookup, Field to,
-        Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, long itemKey, CancellationToken ct)
+        Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, long itemKey, CancellationToken ct, bool asUser = false)
     {
         if (lookup is not null) return await LookupValueAsync(run, lookup, lineModule, lineValues, itemKey, ct);
-        if (from is not null) return (await FromValueAsync(run, from, lineModule, lineValues, itemKey, ct), null);
+        if (from is not null) return (await FromValueAsync(run, from, lineModule, lineValues, itemKey, ct, asUser), null);
         if (formula is not null)
         {
             var side = formula.Side == "line" ? lineModule : run.SourceModule;
@@ -421,9 +423,10 @@ public partial class EffectApplier(
             : constant, null);
     }
 
-    /// <summary>from 的值：命名結果、$row、經參照讀一層（表頭或明細側）、或來源欄位。</summary>
+    /// <summary>from 的值：命名結果、$row、經參照讀一層（表頭或明細側）、或來源欄位。asUser 時經參照讀一層照觸發者的權限（I-09）。</summary>
     private async Task<JsonElement?> FromValueAsync(
-        EffectRun run, EventFrom from, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, long itemKey, CancellationToken ct)
+        EffectRun run, EventFrom from, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, long itemKey, CancellationToken ct,
+        bool asUser = false)
     {
         JsonElement? value;
         if (from is { As: { } asRef })
@@ -431,10 +434,14 @@ public partial class EffectApplier(
                     ? JsonSerializer.SerializeToElement(asId) : null;   // 前面效果命名的結果（s2g5 C-08）
         else if (from is { Row: true })
             value = itemKey > 0 ? JsonSerializer.SerializeToElement(itemKey) : null;   // $row：目前列的 Id（s2e §4.10）
-        else if (from is { ViaFieldId: { } viaId })
+        else if (from is { ViaFieldId: { } viaId } && asUser)
+            value = from.Side == "line" && lineModule is not null && lineValues is not null
+                ? await ViaValueAsUserAsync(lineModule, lineValues, viaId, from.FieldId, ct)
+                : await ViaValueAsUserAsync(run.SourceModule, run.Source, viaId, from.FieldId, ct);
+        else if (from is { ViaFieldId: { } viaId2 })
             value = (from.Side == "line" && lineModule is not null && lineValues is not null   // s2g5：side line 經 each 列上的參照讀一層
-                ? await ViaValuesAsync(lineModule, lineValues, viaId, ct)
-                : await ViaValuesAsync(run.SourceModule, run.Source, viaId, ct))?.GetValueOrDefault($"f_{from.FieldId}");   // 經參照讀一層（s2e §4.11）
+                ? await ViaValuesAsync(lineModule, lineValues, viaId2, ct)
+                : await ViaValuesAsync(run.SourceModule, run.Source, viaId2, ct))?.GetValueOrDefault($"f_{from.FieldId}");   // 經參照讀一層（s2e §4.11）
         else
             value = (from.Side == "line" ? lineValues : run.Source)?.GetValueOrDefault($"f_{from.FieldId}");
         return value;
@@ -458,6 +465,25 @@ public partial class EffectApplier(
             result = RecordValueProcessor.Parse(row.ValuesJson);
         _viaTargets[(viaFieldId, id)] = result;
         return result;
+    }
+
+    /// <summary>
+    /// 以觸發者身分經參照讀一層（I-09，用在有 asSystem: false 查表的取值鏈）：被參照記錄要在觸發者的讀取權與資料範圍內、
+    /// 讀的欄位觸發者看得到，才回值；任一不成立當空值（fail closed）。不進系統讀取的快取。
+    /// </summary>
+    private async Task<JsonElement?> ViaValueAsUserAsync(
+        Module owner, IReadOnlyDictionary<string, JsonElement?> ownerValues, long viaFieldId, long fieldId, CancellationToken ct)
+    {
+        if (ReferenceId(ownerValues.GetValueOrDefault($"f_{viaFieldId}")) is not { } id) return null;
+        var via = owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaFieldId);
+        if (via?.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } rt
+            || await modules.GetByKeyAsync(rt.Key, includeChildren: true, ct) is not { } module
+            || await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id
+            || await Disclosure.ViewAsync(module, row, ct) is not { } view
+            || module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active) is not { } field
+            || !view.CanSee(field))
+            return null;
+        return RecordValueProcessor.Parse(row.ValuesJson).GetValueOrDefault($"f_{fieldId}");
     }
 
     /// <summary>參照欄位的值 → 記錄 Id；空白或格式不對回 null。</summary>

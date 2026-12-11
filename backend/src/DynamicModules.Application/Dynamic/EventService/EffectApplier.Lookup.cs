@@ -24,7 +24,8 @@ public partial class EffectApplier
         var conditions = new List<(long FieldId, string Value)>();
         foreach (var m in lookup.Match)
         {
-            var raw = m.From is { } from ? await FromValueAsync(run, from, lineModule, lineValues, itemKey, ct) : m.Const;
+            // 條件的 from 目前驗證時就不准經參照；萬一經參照，asSystem: false 時也照觸發者讀（I-09）
+            var raw = m.From is { } from ? await FromValueAsync(run, from, lineModule, lineValues, itemKey, ct, asUser: !lookup.AsSystem) : m.Const;
             if (LookupMatch.KeyOf(raw) is not { } key) return (null, null);
             conditions.Add((m.FieldId, key));
         }

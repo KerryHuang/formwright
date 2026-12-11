@@ -72,14 +72,14 @@ public class EventLookupChainTests : EffectsTestBase
         return (s, m);
     }
 
-    /// <summary>建單並送到「已完成」；給了 user 就以那個使用者送（標題欄位先以 admin 讀設計）。</summary>
-    private async Task<ServiceResult> CompleteDoc(Stock s, string? memo, string? user = null)
+    /// <summary>admin 建單（extra 是另外要填的欄位），再送到「已完成」；給了 user 就以那個使用者送。</summary>
+    private async Task<ServiceResult> CompleteDoc(Stock s, string? memo, string? user = null, Dictionary<string, JsonElement?>? extra = null)
     {
         var title = (await Detail(s.Doc)).TitleFieldId!.Value;
-        if (user is not null) As(user);
-        var values = new Dictionary<string, JsonElement?> { [K(title)] = J("\"d1\"") };
+        var values = new Dictionary<string, JsonElement?>(extra ?? []) { [K(title)] = J("\"d1\"") };
         if (memo is not null) values[K(s.DocMemo)] = J($"\"{memo}\"");
         var created = (DynamicRecordResponse)(await Send(new CreateRecordRequest(s.Doc, values))).Data!;
+        if (user is not null) As(user);
         var r = await Send(new UpdateRecordRequest(created.Id, new Dictionary<string, JsonElement?> { [K(s.DocStatus)] = J($"\"opt_{s.DocDone}\"") }, created.RowVersion));
         if (!r.IsSuccess) Db.Context.ChangeTracker.Clear();
         As("admin");
@@ -246,6 +246,62 @@ public class EventLookupChainTests : EffectsTestBase
         r.IsConflict.Should().BeTrue(r.Message);
         r.Message.Should().NotContain("別人的值");
         MoveItems(s).Should().BeEmpty("整筆回滾");
+    }
+
+    /// <summary>
+    /// 複審必修：取值鏈裡有以觸發者身分的查表時，同一條鏈的 from.via 也照觸發者讀被參照的記錄（讀取權、資料範圍、欄位可見性），
+    /// 讀不到當空值再往下取（I-09）。否則觸發者看得到的參照指向他讀不到的記錄時，寫入結果會透露那筆記錄的值。
+    /// </summary>
+    [Theory]
+    [InlineData("visible")]
+    [InlineData("scope")]
+    [InlineData("hidden")]
+    public async Task Chain_via_with_user_lookup_reads_the_referenced_record_as_the_trigger(string mode)
+    {
+        var p = $"klv{mode[0]}";
+        var s = await BuildStock(p);
+        var m = await BuildMap(p);
+        await NewModule($"{p}-src");
+        var srcCode = await MustAdd($"{p}-src", FieldType.Text, label: "代碼");
+        (await Send(new Application.Dynamic.ModuleService.Commands.ActivateModule.ActivateModuleRequest($"{p}-src"))).IsSuccess.Should().BeTrue();
+        var docRef = await MustAdd(s.Doc, FieldType.Reference, RefTo($"{p}-src"), "來源");
+        var item = Db.Context.Set<Field>().AsNoTracking().Single(f => f.Id == s.MoveItem);
+        (await Send(new Application.Dynamic.FieldService.Commands.UpdateField.UpdateFieldRequest(item.Id, item.Type, item.LabelI18n,
+            new FieldConfig { IsFilterable = true, Required = true }, item.BlockId))).IsSuccess.Should().BeTrue();
+        var saved = await Send(new CreateEventRequest(Event(s.Doc + "-post", s.Doc, OnTransition(s.DocDone),
+            Create("post", s.Move, null, Const(s.MoveTitle, "\"異動\""), Const(s.MoveQty, "1"),
+                new EventSet(s.MoveItem, null, null, null, false)
+                {
+                    Chain = [new EventSource(new EventFrom("header", srcCode.Id, ViaFieldId: docRef.Id), null, null, null),
+                             new EventSource(null, null, null, Lookup(m, "R1", asSystem: false))]
+                }))));
+        saved.IsCreated.Should().BeTrue(string.Join(";", saved.Errors.Select(e => e.Key + e.Value[0])));
+
+        var srcTitle = (await Detail($"{p}-src")).TitleFieldId!.Value;
+        var src = (DynamicRecordResponse)(await Send(new CreateRecordRequest($"{p}-src", new Dictionary<string, JsonElement?>
+        {
+            [K(srcTitle)] = J("\"s1\""), [K(srcCode.Id)] = J("\"別人記錄上的值\"")
+        }))).Data!;   // admin 建的
+        await GrantSales(s, m, hidden: null);
+        var sales = Db.Context.Set<PermissionGroup>().Single(g => g.Key == "sales").Id;
+        Db.Context.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = sales, ProgramCode = (await Detail($"{p}-src")).ProgramCode, CanRead = true });
+        var srcModuleId = Db.Context.Set<Module>().Single(x => x.Key == $"{p}-src").Id;
+        if (mode == "scope") Db.Context.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = srcModuleId, GroupId = sales, Scope = DataScope.Own });
+        if (mode == "hidden") Db.Context.Set<FieldPermission>().Add(new FieldPermission { FieldId = srcCode.Id, GroupId = sales, Access = FieldAccess.Hidden });
+        await Db.Context.SaveForTestsAsync();
+
+        var r = await CompleteDoc(s, memo: null, user: "sales01", extra: new() { [K(docRef.Id)] = J(src.Id.ToString()) });
+        if (mode == "visible")
+        {
+            r.IsSuccess.Should().BeTrue(r.Message);
+            MoveItems(s).Should().Equal("別人記錄上的值");
+        }
+        else
+        {
+            r.IsConflict.Should().BeTrue(r.Message);
+            r.Message.Should().NotContain("別人記錄上的值");
+            MoveItems(s).Should().BeEmpty("整筆回滾");
+        }
     }
 
     /// <summary>
