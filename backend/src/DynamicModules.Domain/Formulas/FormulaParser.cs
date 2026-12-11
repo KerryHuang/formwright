@@ -393,6 +393,7 @@ public static class FormulaParser
             ["WORKDAYS"] = (2, 3), ["WORKHOURS"] = (2, 3), ["ISWORKDAY"] = (1, 2), ["DAYKIND"] = (1, 2),
             ["SHIFTSTART"] = (1, 2), ["SHIFTEND"] = (1, 2), ["SHIFTHOURS"] = (0, 1),
             ["MINUTESBETWEEN"] = (2, 2), ["MONTHSBETWEEN"] = (2, 2), ["ADDMONTHS"] = (2, 2), ["ADDMINUTES"] = (2, 2),
+            ["EOMONTH"] = (2, 2),
             ["YEAR"] = (1, 1), ["MONTH"] = (1, 1), ["CEILING"] = (2, 2),
         };
 
@@ -407,8 +408,8 @@ public static class FormulaParser
                 var kind = (name, i) switch
                 {
                     ("WORKHOURS" or "MINUTESBETWEEN", _) or ("ADDMINUTES", 0) => FormulaValueType.DateTime,
-                    ("ADDMONTHS", 0) => FormulaValueType.Date,
-                    ("CEILING", _) or ("ADDMONTHS" or "ADDMINUTES", 1) => FormulaValueType.Number,
+                    ("ADDMONTHS" or "EOMONTH", 0) => FormulaValueType.Date,
+                    ("CEILING", _) or ("ADDMONTHS" or "ADDMINUTES" or "EOMONTH", 1) => FormulaValueType.Number,
                     _ => (FormulaValueType?)null,   // 日期或日期時間都收（取日期部分）
                 };
                 if (kind == FormulaValueType.DateTime) RequireDateTime(args[i], name);
@@ -422,7 +423,7 @@ public static class FormulaParser
                 "ISWORKDAY" => FormulaValueType.Boolean,
                 "DAYKIND" => FormulaValueType.Text,
                 "SHIFTSTART" or "SHIFTEND" or "ADDMINUTES" => FormulaValueType.DateTime,
-                "ADDMONTHS" => FormulaValueType.Date,
+                "ADDMONTHS" or "EOMONTH" => FormulaValueType.Date,
                 _ => FormulaValueType.Number,
             });
         }

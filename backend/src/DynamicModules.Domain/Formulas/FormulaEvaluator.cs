@@ -123,6 +123,11 @@ public static class FormulaEvaluator
                 case "ADDMONTHS":
                     if (Eval(a[0]) is not DateOnly ad || Eval(a[1]) is not decimal an || Math.Abs(an) > MaxDays) return null;
                     return ad.AddMonths((int)decimal.Truncate(an));
+                case "EOMONTH":
+                    // 月底（s3c K-09）：先加 n 個月（小數取整，同 ADDMONTHS），再落到那個月的最後一天
+                    if (Eval(a[0]) is not DateOnly ed || Eval(a[1]) is not decimal en || Math.Abs(en) > MaxDays) return null;
+                    var shifted = ed.AddMonths((int)decimal.Truncate(en));
+                    return new DateOnly(shifted.Year, shifted.Month, DateTime.DaysInMonth(shifted.Year, shifted.Month));
                 case "ADDMINUTES":
                     // 分鐘取整到整數（技術限制，bk 設計 TA-01）
                     if (Eval(a[0]) is not DateTime at || Eval(a[1]) is not decimal mn || Math.Abs(mn) > MaxDays * 1440) return null;
