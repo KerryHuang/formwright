@@ -112,6 +112,27 @@ public class CoreOnePackageTests : IDisposable
         KindRows().Should().Be(2, "關閉再開不重建出廠記錄");
     }
 
+    /// <summary>
+    /// 審查建議：第二筆出廠記錄不合法時，第一筆雖已在交易內寫入（下一筆的重複判斷要看得到），整個開啟回滾；
+    /// 重開不會卡在半套、也不會重建出一筆多的，同樣回 409。
+    /// </summary>
+    [Fact]
+    public async Task T_K7_Seed_failure_rolls_back_the_whole_open_and_retry_is_clean()
+    {
+        var imported = await Import(Package().Replace("""{ "code": "B", "name": "乙", "active": true }""", """{ "name": "乙", "active": true }"""));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() });
+            var body = await opened.Content.ReadAsStringAsync();
+            opened.StatusCode.Should().Be(HttpStatusCode.Conflict, $"第 {attempt} 次：{body}");
+            body.Should().Contain("出廠記錄「kind」第 2 筆");
+            Db(db => db.Set<App>().Any(a => a.Key == AppId)).Should().BeFalse("整個開啟回滾");
+            Db(db => db.Set<Module>().Any(m => m.Key == "c1-kind")).Should().BeFalse("第一筆出廠記錄與模組一起回滾");
+        }
+    }
+
     [Fact]
     public async Task T_K7_Seed_into_another_packages_module_is_rejected_at_validation()
     {
@@ -123,7 +144,7 @@ public class CoreOnePackageTests : IDisposable
     [Fact]
     public async Task App_seed_records_need_format_30()
     {
-        var res = await Import(Package(formatVersion: 28).Replace("{$parent.rate}", "1"));
+        var res = await Import(Package(formatVersion: 29).Replace("{$parent.rate}", "1"));
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync()).Should().Contain("formatVersion 30 才支援");
     }

@@ -207,8 +207,8 @@ public class EventLookupChainTests : EffectsTestBase
         MoveItems(s).Should().Equal("啟用的值");
     }
 
-    /// <summary>sales 群組：單據可讀、可新增、可修改，對照表只讀；hidden 給了就把那個對照表欄位設成隱藏。</summary>
-    private async Task GrantSales(Stock s, Map m, long? hidden)
+    /// <summary>sales 群組：單據可讀、可新增、可修改，對照表只讀；hidden 給了就把那個對照表欄位設成隱藏，scope 給了就設對照表的資料範圍。</summary>
+    private async Task GrantSales(Stock s, Map m, long? hidden, DataScope? scope = null)
     {
         var sales = Db.Context.Set<PermissionGroup>().Single(g => g.Key == "sales").Id;
         foreach (var (key, write) in new[] { (s.Doc, true), (m.Key, false) })
@@ -217,6 +217,8 @@ public class EventLookupChainTests : EffectsTestBase
                 GroupId = sales, ProgramCode = (await Detail(key)).ProgramCode, CanRead = true, CanAdd = write, CanEdit = write
             });
         if (hidden is { } id) Db.Context.Set<FieldPermission>().Add(new FieldPermission { FieldId = id, GroupId = sales, Access = FieldAccess.Hidden });
+        if (scope is { } sc)
+            Db.Context.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = Db.Context.Set<Module>().Single(x => x.Key == m.Key).Id, GroupId = sales, Scope = sc });
         await Db.Context.SaveForTestsAsync();
     }
 
@@ -230,6 +232,20 @@ public class EventLookupChainTests : EffectsTestBase
         var r = await CompleteDoc(s, memo: null, user: "sales01");
         r.IsSuccess.Should().BeTrue(r.Message);
         MoveItems(s).Should().Equal("查到的值");
+    }
+
+    /// <summary>審查建議：以觸發者身分查表照他的資料範圍；對照列不在範圍內（別人建的、只看自己的）就當查不到。</summary>
+    [Fact]
+    public async Task Lookup_as_user_outside_data_scope_is_not_found()
+    {
+        var (s, m) = await Build("kls", asSystem: false);
+        await AddMapRow(m, "R1", "別人的值", active: true);   // admin 建的
+        await GrantSales(s, m, hidden: null, scope: DataScope.Own);
+
+        var r = await CompleteDoc(s, memo: null, user: "sales01");
+        r.IsConflict.Should().BeTrue(r.Message);
+        r.Message.Should().NotContain("別人的值");
+        MoveItems(s).Should().BeEmpty("整筆回滾");
     }
 
     /// <summary>
