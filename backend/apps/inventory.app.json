@@ -3375,7 +3375,21 @@
                     "itemName",
                     "unit",
                     "qty",
+                    "returnedQty",
                     "price"
+                  ],
+                  "multiple": true,
+                  "match": [
+                    {
+                      "field": "shipment.customer",
+                      "eq": "sreturn.customer"
+                    }
+                  ],
+                  "defaults": [
+                    {
+                      "from": "shipment-line.qty",
+                      "to": "sreturn-line.qty"
+                    }
                   ]
                 },
                 "derive": [

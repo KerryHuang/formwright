@@ -302,7 +302,7 @@ public partial class BuiltinTraceTotalTests
             var picked = await ReturnByPickAsync(keeper, rig, "sreturn", "客戶", other, "入庫倉", s.Main, "原出貨明細", shipLine, 1);
             var body = await BodyOf(picked);
             picked.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-            body.Should().Contain("客戶必須和原單相同");
+            body.Should().Contain("不能選為原出貨明細", "s3c3 K-07：挑選條件比對本單客戶（linePick.match），先於表頭一致（header.same）擋下");
             // 同客戶手動挑選可以，並照 derive 帶入品項
             var ok = await R.OkAsync(await ReturnByPickAsync(keeper, rig, "sreturn", "客戶", s.Customer, "入庫倉", s.Main, "原出貨明細", shipLine, 1));
             Ref((await rig.GetAsync(Id(ok))).GetProperty("details").GetProperty(rig.Key("sreturn-line"))[0], (await rig.F("sreturn-line"))["品項"]).Should().Be(s.A100);
