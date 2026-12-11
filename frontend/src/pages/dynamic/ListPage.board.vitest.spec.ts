@@ -50,7 +50,7 @@ const col = (key: string, value: string, p: Partial<RecordBoardColumn> = {}): Re
 });
 const boardData = (): RecordBoard => ({
   groupBy: 2, groupByKey: 'stage', cardFields: [], truncated: false, pageSize: 20, canEdit: true,
-  columns: [col('opt_need', 'need', { cards: [card(1, 'need')], next: '1', total: 2 }), col('opt_proposal', 'proposal'), col('opt_lost', 'lost'), col('opt_nego', 'nego')],
+  columns: [col('opt_need', 'need', { cards: [card(1, 'need')], next: '2.3f9a1c0b7e2d4a65', total: 2 }), col('opt_proposal', 'proposal'), col('opt_lost', 'lost'), col('opt_nego', 'nego')],
   transitions: [
     { from: 'opt_need', to: 'opt_proposal', droppable: true }, { from: 'opt_need', to: 'opt_lost', droppable: true },
     { from: 'opt_need', to: 'opt_nego', droppable: false, reason: 'needsApproval', message: '議價要送簽核' },
@@ -224,7 +224,7 @@ describe('ListPage board', () => {
     await toBoard(w);
     w.findComponent(RecordBoardView).vm.$emit('loadMore', 'opt_need');
     await flushPromises();
-    expect(api.getRecordBoardPage).toHaveBeenCalledWith('deal', 'opt_need', expect.objectContaining({ after: '1' }));
+    expect(api.getRecordBoardPage).toHaveBeenCalledWith('deal', 'opt_need', expect.objectContaining({ after: '2.3f9a1c0b7e2d4a65' }));
     expect(w.findComponent(RecordBoardView).props('board').columns[0]!.cards.map((c) => c.record.id)).toEqual([1, 5]);
   });
 

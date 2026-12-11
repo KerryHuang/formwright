@@ -31,7 +31,7 @@ const col = (key: string, title: string, p: Partial<RecordBoardColumn> = {}): Re
 const board = (p: Partial<RecordBoard> = {}): RecordBoard => ({
   groupBy: 2, groupByKey: 'stage', cardFields: [3], colorBy: null, truncated: false, pageSize: 20, canEdit: true,
   columns: [
-    col('opt_a', '需求確認', { cards: [card(1, { stage: 'a', amount: 1200 })], next: '1', total: 21 }),
+    col('opt_a', '需求確認', { cards: [card(1, { stage: 'a', amount: 1200 })], next: '2.3f9a1c0b7e2d4a65', total: 21 }),
     col('opt_b', '提案'),
     col('opt_c', '議價'),
     col('other', '', { kind: 'other', droppable: false, blockedReason: 'readOnly' }),

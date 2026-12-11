@@ -64,7 +64,7 @@ describe('record-board', () => {
   });
 
   it('appendPage adds the next page without duplicating cards', () => {
-    const next = appendPage(col('a', { cards: [card(1), card(2)], total: 3, next: '1' }), { key: 'a', total: 4, cards: [card(2), card(3)] });
+    const next = appendPage(col('a', { cards: [card(1), card(2)], total: 3, next: '2.3f9a1c0b7e2d4a65' }), { key: 'a', total: 4, cards: [card(2), card(3)] });
     expect(next.cards.map((c) => c.record.id)).toEqual([1, 2, 3]);
     expect(next).toMatchObject({ total: 4, next: null });
   });
