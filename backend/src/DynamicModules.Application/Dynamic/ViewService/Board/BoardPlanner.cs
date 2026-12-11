@@ -173,8 +173,9 @@ public sealed class BoardPlanner(
     /// 某一欄第 <paramref name="page"/> 頁的卡片。Next 是下一頁的游標「頁碼.版本」，沒有下一頁為 null；
     /// 版本是這一欄目前資料的指紋（筆數、Id 總和、最後修改時間）。帶了 <paramref name="expectedVersion"/> 而欄裡的資料已經變了，
     /// 位移式的下一頁會漏卡或重複，改回這一欄的第一頁並標 Reset，由前端整欄換掉（審查 r1 必修 4）。
+    /// Total 是讀這一頁時這一欄的筆數（欄的總數在建 plan 時算，讀的期間可能已經變了）。
     /// </summary>
-    public async Task<(IReadOnlyList<BoardCard> Cards, string? Next, bool Reset)> CardsAsync(
+    public async Task<(IReadOnlyList<BoardCard> Cards, string? Next, bool Reset, int Total)> CardsAsync(
         Plan plan, Column column, int page, string? expectedVersion, CancellationToken ct)
     {
         var filter = plan.Query.Filter is null ? column.Condition : new ConditionGroup(true, [plan.Query.Filter, column.Condition]);
@@ -185,11 +186,23 @@ public sealed class BoardPlanner(
             version = await ColumnVersionAsync(plan, filter, ct);
             if (!string.Equals(version, expectedVersion, StringComparison.Ordinal)) (page, reset) = (1, true);
         }
-        if (column.Total == 0 || (page - 1) * plan.PageSize >= column.Total) return ([], null, reset);
+        if (column.Total == 0 || (page - 1) * plan.PageSize >= column.Total) return ([], null, reset, column.Total);
         // 版本在取卡片之前算：之後才發生的變動會讓下一頁的版本對不上而重載，不會漏
         if (page * plan.PageSize < column.Total) version ??= await ColumnVersionAsync(plan, filter, ct);
         var (items, total) = await records.QueryAsync(plan.Query with { Filter = filter, Page = page, Size = plan.PageSize }, ct);
-        var refs = await resolver.ResolveAsync(plan.Module, plan.Perms, items, ct);
+        // 讀完再確認一次版本（審查 r2 必修）：版本檢查之後、讀這一頁之前有人改了這一欄，位移式的這一頁會跳過卡片，
+        // 最後一頁又沒有下一頁可以發現，那張就永久漏掉。版本變了就丟掉這一頁、改讀第一頁並標 Reset。
+        // 第一頁不必：版本在讀之前算好，之後的變動會讓下一頁的版本對不上。兩種資料庫都適用，不依賴交易的快照等級。
+        if (page > 1)
+        {
+            var after = await ColumnVersionAsync(plan, filter, ct);
+            if (!string.Equals(after, version, StringComparison.Ordinal))
+            {
+                (page, reset, version) = (1, true, after);
+                (items, total) = await records.QueryAsync(plan.Query with { Filter = filter, Page = 1, Size = plan.PageSize }, ct);
+            }
+        }
+        var refs =await resolver.ResolveAsync(plan.Module, plan.Perms, items, ct);
         var userIds = await modules.ListUserIdsAsync(ct);
         var keep = new HashSet<string>(StringComparer.Ordinal) { plan.GroupBy.Key };
         var fields = plan.Module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
@@ -209,7 +222,7 @@ public sealed class BoardPlanner(
         }
         var next = page * plan.PageSize < total
             ? $"{(page + 1).ToString(CultureInfo.InvariantCulture)}.{version ?? await ColumnVersionAsync(plan, filter, ct)}" : null;
-        return (cards, next, reset);
+        return (cards, next, reset, total);
     }
 
     private async Task<string> ColumnVersionAsync(Plan plan, ConditionNode filter, CancellationToken ct)

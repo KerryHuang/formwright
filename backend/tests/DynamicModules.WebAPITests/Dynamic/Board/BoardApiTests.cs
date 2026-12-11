@@ -16,7 +16,7 @@ namespace DynamicModules.WebAPITests.Dynamic.Board;
 /// 以及拖拉時送的一般 PUT 照舊擋未定義與需簽核的轉移。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class BoardApiTests(TestApp app) : IClassFixture<TestApp>
+public class BoardApiTests(BoardTestApp app) : IClassFixture<BoardTestApp>
 {
     private readonly HttpClient _admin = app.AsUser();
     private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };
@@ -530,6 +530,39 @@ public class BoardApiTests(TestApp app) : IClassFixture<TestApp>
         var second = await JsonOf(next);
         second.GetProperty("reset").GetBoolean().Should().BeFalse();
         second.GetProperty("cards").EnumerateArray().First().GetProperty("record").GetProperty("title").GetString().Should().Be("卡21");
+    }
+
+    /// <summary>
+    /// 審查 r2 必修：第二頁（也是最後一頁）的版本檢查通過之後、讀卡片之前，別人把第一張移走。
+    /// 位移式讀取會跳過原第 21 張、回 reset=false 與 next=null，那張就永久漏掉；要丟掉這一頁、改回第一頁並標 reset。
+    /// </summary>
+    [Fact]
+    public async Task Paging_ColumnChangesBetweenVersionCheckAndRead_LastPage_ResetsTheColumn()
+    {
+        var r = await SetupAsync();
+        var created = new List<JsonElement>();
+        for (var i = 0; i < 40; i++) created.Add(await CreateAsync(_admin, r, new() { [r.Title] = $"卡{i:00}", [r.Note.Key] = $"{i:00}" }));
+        var body = new { config = new { version = 1, groupBy = r.Status.Id }, sort = new[] { new { field = r.Note.Id, order = "asc" } } };
+        var cursor = Column(await BoardOkAsync(_admin, r.Key, body), $"opt_{r.New}").GetProperty("next").GetString()!;
+
+        app.AfterVersion.Arm(async () => await MoveStatusAsync(app.AsUser(), r, created[0], r.Doing));
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_{r.New}/page", new { config = body.config, sort = body.sort, after = cursor });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var page = await JsonOf(res);
+        string?[] TitlesOf(JsonElement p) => p.GetProperty("cards").EnumerateArray().Select(c => c.GetProperty("record").GetProperty("title").GetString()).ToArray();
+
+        page.GetProperty("reset").GetBoolean().Should().BeTrue("讀這一頁的期間欄裡的資料變了");
+        page.GetProperty("total").GetInt32().Should().Be(39);
+        TitlesOf(page).Should().HaveCount(20).And.StartWith("卡01");
+        var next = page.GetProperty("next").GetString();
+        next.Should().StartWith("2.");
+
+        // 接著取下一頁：照常接上，原第 21 張（卡20）在，最後一頁沒有下一頁
+        var last = await JsonOf(await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_{r.New}/page",
+            new { config = body.config, sort = body.sort, after = next }));
+        last.GetProperty("reset").GetBoolean().Should().BeFalse();
+        TitlesOf(last).Should().Equal(Enumerable.Range(21, 19).Select(i => $"卡{i:00}"));
+        (!last.TryGetProperty("next", out var n) || n.ValueKind == JsonValueKind.Null).Should().BeTrue("最後一頁沒有下一頁（null 省略不回）");
     }
 
     // ---- T-V06 ----

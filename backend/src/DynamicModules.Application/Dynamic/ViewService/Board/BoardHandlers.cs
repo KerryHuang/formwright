@@ -28,7 +28,7 @@ public class GetBoardHandler(BoardPlanner planner, Common.Localization.IMessageC
         var columns = new List<BoardColumn>();
         foreach (var c in plan.Columns)
         {
-            var (cards, next, _) = await planner.CardsAsync(plan, c, 1, null, ct);
+            var (cards, next, _, _) = await planner.CardsAsync(plan, c, 1, null, ct);
             columns.Add(new BoardColumn(c.Key, c.Kind, c.Title, c.TitleState, c.Color, c.Value, c.Inactive, c.Total, cards, next,
                 c.Droppable, c.Reason, c.Message));
         }
@@ -53,7 +53,7 @@ public class GetBoardColumnPageHandler(BoardPlanner planner) : IRequestHandler<G
             new BoardSource(request.ModuleKey, request.ViewId, request.Config, request.Filter, request.Sort, request.Q), ct);
         if (plan is null) return failure!;
         if (plan.Columns.FirstOrDefault(c => c.Key == request.Column) is not { } column) return ServiceResult.NotFound(ColumnNotFound);
-        var (cards, next, reset) = await planner.CardsAsync(plan, column, cursor.Page, cursor.Version, ct);
-        return ServiceResult.Success(new BoardColumnPage(column.Key, column.Total, cards, next, reset));
+        var (cards, next, reset, total) = await planner.CardsAsync(plan, column, cursor.Page, cursor.Version, ct);
+        return ServiceResult.Success(new BoardColumnPage(column.Key, total, cards, next, reset));
     }
 }
