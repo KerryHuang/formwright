@@ -11,7 +11,8 @@ public partial class EffectApplier
 {
     /// <summary>
     /// 在查表模組找條件全部符合的一筆、取值欄位的值。任一條件的來源空白、0 筆 → 空值；超過 1 筆 → 錯誤（資料有重複，fail closed）。
-    /// 有啟用欄位時只比對啟用的記錄（沒有值視同停用）。AsSystem 以系統身分讀；否則照原操作者的讀取權與資料範圍，看不到就當查不到。
+    /// 有啟用欄位時只比對啟用的記錄（沒有值視同停用）。AsSystem 以系統身分讀；否則照原操作者的讀取權、資料範圍與欄位可見性
+    /// （取值、比對、啟用欄位都要看得到），看不到就當查不到。
     /// 錯誤訊息只帶查表模組名稱，不帶查到記錄的內容。
     /// </summary>
     private async Task<(JsonElement? Value, MessageRef? Error)> LookupValueAsync(
@@ -29,9 +30,12 @@ public partial class EffectApplier
         }
 
         var perms = lookup.AsSystem ? null : await Disclosure.ModuleViewAsync(source, ct);
-        var valueField = source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == lookup.ValueFieldId && f.Status == FieldStatus.Active);
-        if (valueField is null) return (null, $"查表模組「{lookup.ModuleKey}」的取值欄位 {lookup.ValueFieldId} 已不存在");
-        if (!lookup.AsSystem && (perms is null || !perms.CanSee(valueField))) return (null, null);
+        var fields = source.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        if (!fields.TryGetValue(lookup.ValueFieldId, out var valueField))
+            return (null, $"查表模組「{lookup.ModuleKey}」的取值欄位 {lookup.ValueFieldId} 已不存在");
+        // 取值、比對、啟用欄位任一看不到就當查不到（I-09）：只看得到取值欄位時，依隱藏欄位篩選的結果仍會透露隱藏的值
+        if (!lookup.AsSystem && (perms is null || UsedFieldIds(lookup).Any(id => !fields.TryGetValue(id, out var f) || !perms.CanSee(f))))
+            return (null, null);
 
         var rows = (await Lookups.RowsAsync(source, conditions, ct))
             .Where(r => perms is null || perms.InScope(r.Record.OwnerUserId))
@@ -44,4 +48,7 @@ public partial class EffectApplier
             _ => (null, MessageRef.Of(MessageText.EventLookupDuplicate, run.Event.NameI18n, source.NameI18n))
         };
     }
+
+    private static IEnumerable<long> UsedFieldIds(EventLookup lookup) =>
+        lookup.Match.Select(m => m.FieldId).Append(lookup.ValueFieldId).Concat(lookup.ActiveFieldId is { } a ? [a] : []);
 }

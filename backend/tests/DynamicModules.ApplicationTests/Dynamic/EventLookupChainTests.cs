@@ -7,6 +7,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -47,16 +48,16 @@ public class EventLookupChainTests : EffectsTestBase
         new(m.Key, [new EventLookupMatch(m.Code, null, JsonDocument.Parse($"\"{code}\"").RootElement.Clone())], m.Value, asSystem, m.Active);
 
     /// <summary>品項：單據備註 → 對照表 code 的值。</summary>
-    private async Task<ServiceResult> SaveEvent(Stock s, Map m, string code = "R1") =>
+    private async Task<ServiceResult> SaveEvent(Stock s, Map m, string code = "R1", bool asSystem = true) =>
         await Send(new CreateEventRequest(Event(s.Doc + "-post", s.Doc, OnTransition(s.DocDone),
             Create("post", s.Move, null,
                 Const(s.MoveTitle, "\"異動\""), Const(s.MoveQty, "1"),
                 new EventSet(s.MoveItem, null, null, null, false)
                 {
-                    Chain = [new EventSource(new EventFrom("header", s.DocMemo), null, null, null), new EventSource(null, null, null, Lookup(m, code))]
+                    Chain = [new EventSource(new EventFrom("header", s.DocMemo), null, null, null), new EventSource(null, null, null, Lookup(m, code, asSystem))]
                 }))));
 
-    private async Task<(Stock S, Map M)> Build(string p, bool itemRequired = true)
+    private async Task<(Stock S, Map M)> Build(string p, bool itemRequired = true, bool asSystem = true)
     {
         var s = await BuildStock(p);
         var m = await BuildMap(p);
@@ -66,19 +67,22 @@ public class EventLookupChainTests : EffectsTestBase
             (await Send(new Application.Dynamic.FieldService.Commands.UpdateField.UpdateFieldRequest(item.Id, item.Type, item.LabelI18n,
                 new FieldConfig { IsFilterable = true, Required = true }, item.BlockId))).IsSuccess.Should().BeTrue();
         }
-        var saved = await SaveEvent(s, m);
+        var saved = await SaveEvent(s, m, asSystem: asSystem);
         saved.IsCreated.Should().BeTrue(string.Join(";", saved.Errors.Select(e => e.Key + e.Value[0])));
         return (s, m);
     }
 
-    private async Task<ServiceResult> CompleteDoc(Stock s, string? memo)
+    /// <summary>建單並送到「已完成」；給了 user 就以那個使用者送（標題欄位先以 admin 讀設計）。</summary>
+    private async Task<ServiceResult> CompleteDoc(Stock s, string? memo, string? user = null)
     {
         var title = (await Detail(s.Doc)).TitleFieldId!.Value;
+        if (user is not null) As(user);
         var values = new Dictionary<string, JsonElement?> { [K(title)] = J("\"d1\"") };
         if (memo is not null) values[K(s.DocMemo)] = J($"\"{memo}\"");
         var created = (DynamicRecordResponse)(await Send(new CreateRecordRequest(s.Doc, values))).Data!;
         var r = await Send(new UpdateRecordRequest(created.Id, new Dictionary<string, JsonElement?> { [K(s.DocStatus)] = J($"\"opt_{s.DocDone}\"") }, created.RowVersion));
         if (!r.IsSuccess) Db.Context.ChangeTracker.Clear();
+        As("admin");
         return r;
     }
 
@@ -152,6 +156,59 @@ public class EventLookupChainTests : EffectsTestBase
 
         (await CompleteDoc(s, memo: null)).IsSuccess.Should().BeTrue();
         MoveItems(s).Should().Equal("啟用的值");
+    }
+
+    /// <summary>sales 群組：單據可讀、可新增、可修改，對照表只讀；hidden 給了就把那個對照表欄位設成隱藏。</summary>
+    private async Task GrantSales(Stock s, Map m, long? hidden)
+    {
+        var sales = Db.Context.Set<PermissionGroup>().Single(g => g.Key == "sales").Id;
+        foreach (var (key, write) in new[] { (s.Doc, true), (m.Key, false) })
+            Db.Context.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+            {
+                GroupId = sales, ProgramCode = (await Detail(key)).ProgramCode, CanRead = true, CanAdd = write, CanEdit = write
+            });
+        if (hidden is { } id) Db.Context.Set<FieldPermission>().Add(new FieldPermission { FieldId = id, GroupId = sales, Access = FieldAccess.Hidden });
+        await Db.Context.SaveForTestsAsync();
+    }
+
+    [Fact]
+    public async Task Lookup_as_user_reads_when_every_used_field_is_visible()
+    {
+        var (s, m) = await Build("klu", asSystem: false);
+        await AddMapRow(m, "R1", "查到的值", active: true);
+        await GrantSales(s, m, hidden: null);
+
+        var r = await CompleteDoc(s, memo: null, user: "sales01");
+        r.IsSuccess.Should().BeTrue(r.Message);
+        MoveItems(s).Should().Equal("查到的值");
+    }
+
+    /// <summary>
+    /// 審查必修：取值欄位看得到、比對欄位（或啟用欄位）看不到時，事件不能依隱藏的值篩選後寫回結果，否則能反推隱藏資料（I-09 當查不到）。
+    /// </summary>
+    [Theory]
+    [InlineData("match", true)]
+    [InlineData("match", false)]
+    [InlineData("active", true)]
+    public async Task Lookup_as_user_with_hidden_match_or_active_field_is_not_found(string hiddenField, bool itemRequired)
+    {
+        var p = $"klh{hiddenField[0]}{(itemRequired ? "r" : "o")}";
+        var (s, m) = await Build(p, itemRequired, asSystem: false);
+        await AddMapRow(m, "R1", "隱藏比對的值", active: true);
+        await GrantSales(s, m, hidden: hiddenField == "match" ? m.Code : m.Active);
+
+        var r = await CompleteDoc(s, memo: null, user: "sales01");
+        if (itemRequired)
+        {
+            r.IsConflict.Should().BeTrue(r.Message);
+            r.Message.Should().NotContain("隱藏比對的值");
+            MoveItems(s).Should().BeEmpty("整筆回滾");
+        }
+        else
+        {
+            r.IsSuccess.Should().BeTrue(r.Message);
+            MoveItems(s).Should().Equal([null]);
+        }
     }
 
     [Fact]
