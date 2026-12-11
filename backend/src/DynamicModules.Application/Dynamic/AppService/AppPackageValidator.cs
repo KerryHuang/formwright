@@ -48,7 +48,7 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup", "scaleFrom", "perUnitOf", "derive", "linePick", "fromUser"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup", "scaleFrom", "perUnitOf", "derive", "linePick", "fromUser", "pattern"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
@@ -330,6 +330,11 @@ public static partial class AppPackageValidator
             {
                 if (formatVersion < FromUserFormatVersion) { errors.Add($"{at}: formatVersion {FromUserFormatVersion} 才支援 config.{prop.Name}"); continue; }
                 FromUserShape(at, f, prop.Value, errors);
+            }
+            if (prop.Name == "pattern")
+            {
+                if (formatVersion < CoreOneFormatVersion) { errors.Add($"{at}: formatVersion {CoreOneFormatVersion} 才支援 config.{prop.Name}"); continue; }
+                PatternShape(at, f, prop.Value, errors);
             }
             if (prop.Name == "derive")
             {

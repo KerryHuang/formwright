@@ -118,6 +118,14 @@ public static partial class FieldRules
         if (config.Scale is { } scale && (!scaleAllowed || scale is < 0 or > MaxScale))
             ctx.AddFailure("Config.Scale", ScaleError);
 
+        // 格式樣式（s3c K-10）：只給文字欄位；NonBacktracking 編譯得過、長度在技術上限內（設計 §21 可寫死清單）
+        if (config.Pattern is not null)
+        {
+            if (type != FieldType.Text) ctx.AddFailure(Common.Behaviors.MessageRuleExtensions.TextFailure("Config.Pattern", MessageText.FieldPatternNotText));
+            else if (!Domain.Text.TextPattern.IsValid(config.Pattern))
+                ctx.AddFailure(Common.Behaviors.MessageRuleExtensions.TextFailure("Config.Pattern", MessageText.FieldPatternInvalid, Domain.Text.TextPattern.MaxLength));
+        }
+
         if (config.IsFilterable && !FieldTypeCapabilities.SupportsFilter(type))
             ctx.AddFailure("Config.IsFilterable", FilterError);
 

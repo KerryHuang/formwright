@@ -12,5 +12,6 @@ public static class FieldErrors
         MustBeBoolean = nameof(MustBeBoolean), DateFormat = nameof(DateFormat), DateTimeFormat = nameof(DateTimeFormat),
         TimeFormat = nameof(TimeFormat), EmailFormat = nameof(EmailFormat), PhoneFormat = nameof(PhoneFormat), UrlFormat = nameof(UrlFormat),
         OptionInvalid = nameof(OptionInvalid), RefNotFound = nameof(RefNotFound), RefStateMismatch = nameof(RefStateMismatch),
-        UserNotFound = nameof(UserNotFound), AttachmentNotList = nameof(AttachmentNotList), AttachmentForged = nameof(AttachmentForged);
+        UserNotFound = nameof(UserNotFound), AttachmentNotList = nameof(AttachmentNotList), AttachmentForged = nameof(AttachmentForged),
+        PatternMismatch = nameof(PatternMismatch);
 }

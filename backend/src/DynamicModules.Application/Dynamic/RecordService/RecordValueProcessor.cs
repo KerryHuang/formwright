@@ -36,6 +36,7 @@ public static class RecordValueProcessor
     /// <param name="frozenWritable">已記帳時仍可寫的表頭欄位：隨這次狀態變更才必填的欄位（<c>EventFactLock.RequiredByStatusChange</c>）。</param>
     /// <param name="keepComputed">簽核鎖定中的記錄要保留舊值的計算欄位 Id（公式、彙總，設計 §9.3）：這次存檔不重算、不套用 rollupValues，依賴它們的公式用保留的值。</param>
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（null 值表示移除），在公式之前寫入，公式與規則看得到新值；沒給的彙總欄位保留舊值。</param>
+    /// <param name="patternExempt">不檢查文字樣式（s3c K-10）的欄位鍵：沖銷照原分錄鏡像的值視同未變動。</param>
     /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵；呼叫端要分辨這類錯誤時用它，不比對訊息文字（必填訊息可自訂）。</param>
     public static (Dictionary<string, JsonElement?> values, Dictionary<string, string[]> errors) Process(
         Module module,
@@ -53,7 +54,8 @@ public static class RecordValueProcessor
         IReadOnlySet<long>? keepComputed = null,
         ISet<string>? requiredMissing = null,
         IReadOnlySet<string>? frozenWritable = null,
-        IReadOnlyDictionary<string, int>? scaleOverrides = null)
+        IReadOnlyDictionary<string, int>? scaleOverrides = null,
+        IReadOnlySet<string>? patternExempt = null)
     {
         var values = previous is null ? [] : new Dictionary<string, JsonElement?>(previous);
         var errors = new Dictionary<string, string[]>();
@@ -91,12 +93,13 @@ public static class RecordValueProcessor
                 field.Options.Where(o => o.Active && !permissions.UnselectableOptionIds.Contains(o.Id)).Select(o => o.Id).ToHashSet(),
                 field.Options.Select(o => o.Id).ToHashSet(),
                 field.Options.ToDictionary(o => o.Id, o => o.Sequence),
-                prev, userIds, validRefKeys?.GetValueOrDefault(field.Id));
+                prev, userIds, validRefKeys?.GetValueOrDefault(field.Id)) { CheckPattern = patternExempt?.Contains(field.Key) != true };
             var result = registry.Get(field.Type).Normalize(raw, field, ctx);
             if (!result.IsValid)
             {
-                // 預設值已不合法（如預設選項被停用）：視同沒有預設值，必填檢查照常
-                if (!fromDefault) errors[field.Key] = [rules.Messages.Get(rules.Locale, result.Error!, result.ErrorArgs ?? [])];
+                // 預設值已不合法（如預設選項被停用）：視同沒有預設值，必填檢查照常；多語參數（欄位標籤）依請求語系解析
+                if (!fromDefault) errors[field.Key] = [rules.Messages.Get(rules.Locale, result.Error!,
+                    (result.ErrorArgs ?? []).Select(a => a is I18nText t ? t.Resolve(rules.Locale.Locale, rules.Locale.Fallbacks) : a).ToArray())];
             }
             else if (result.Value is null) values.Remove(field.Key);
             else values[field.Key] = result.Value;

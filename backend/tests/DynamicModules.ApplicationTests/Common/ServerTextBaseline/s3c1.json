@@ -1,0 +1,20 @@
+{
+  "PatternMismatch": {
+    "zh-TW": "「{0}」格式不正確",
+    "en-US": "\"{0}\" is not in the required format",
+    "th": "รูปแบบของ「{0}」ไม่ถูกต้อง",
+    "vi": "\"{0}\" không đúng định dạng"
+  },
+  "FieldPatternNotText": {
+    "zh-TW": "格式樣式只能用在文字欄位",
+    "en-US": "A format pattern can only be set on a text field",
+    "th": "กำหนดรูปแบบได้เฉพาะฟิลด์ข้อความ",
+    "vi": "Mẫu định dạng chỉ dùng được cho trường văn bản"
+  },
+  "FieldPatternInvalid": {
+    "zh-TW": "格式樣式要是 {0} 字以內的有效規則運算式（不支援回溯參照與環視）",
+    "en-US": "The format pattern must be a valid regular expression of at most {0} characters (backreferences and lookarounds are not supported)",
+    "th": "รูปแบบต้องเป็นนิพจน์ปกติที่ถูกต้อง ยาวไม่เกิน {0} ตัวอักษร (ไม่รองรับการอ้างอิงย้อนกลับและ lookaround)",
+    "vi": "Mẫu định dạng phải là biểu thức chính quy hợp lệ, tối đa {0} ký tự (không hỗ trợ tham chiếu ngược và lookaround)"
+  }
+}

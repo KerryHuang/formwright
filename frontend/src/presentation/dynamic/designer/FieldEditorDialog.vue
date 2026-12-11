@@ -55,6 +55,7 @@ const form = reactive({
   isSortable: false,
   excludeFromAi: false,
   maxLength: null as number | string | null,
+  pattern: '',
   scale: null as number | string | null,
   formula: '',
   resultType: 'number' as NonNullable<FieldConfig['resultType']>,
@@ -117,6 +118,7 @@ watch(() => [props.modelValue, props.field?.id] as const, ([open]) => {
     isSortable: f?.config.isSortable ?? false,
     excludeFromAi: f?.excludeFromAi ?? false,
     maxLength: f?.config.maxLength ?? null,
+    pattern: f?.config.pattern ?? '',
     scale: f?.config.scale ?? null,
     formula: f?.config.formula ?? '',
     resultType: f?.config.resultType ?? 'number',
@@ -143,7 +145,7 @@ watch(() => [props.modelValue, props.field?.id] as const, ([open]) => {
 watch(() => form.type, () => {
   if (isEdit.value) return;
   // 新建多行文字預設佔滿整列
-  Object.assign(form, { fullWidth: form.type === 'textarea', isFilterable: false, isSortable: false, maxLength: null, scale: null, formula: '', resultType: 'number', format: '', defaultValue: null, defaultToday: false, parentDefault: null, refKind: 'module', refKey: null, onDelete: 'restrict',
+  Object.assign(form, { fullWidth: form.type === 'textarea', isFilterable: false, isSortable: false, maxLength: null, pattern: '', scale: null, formula: '', resultType: 'number', format: '', defaultValue: null, defaultToday: false, parentDefault: null, refKind: 'module', refKey: null, onDelete: 'restrict',
     relation: 'lookup', scopeParent: false, rollupSource: null, rollupFunction: 'sum', rollupAggregate: null, rollupCondition: undefined, fillMode: 'default', fillRows: [], parentSource: null, parentTarget: null });
 });
 watch(() => form.refKind, () => { if (!isEdit.value) { form.refKey = null; form.relation = 'lookup'; } });
@@ -358,6 +360,7 @@ function buildConfig(): FieldConfig {
     isFilterable: canFilter.value && form.isFilterable,
     isSortable: canSort.value && form.isSortable,
     ...(hasMaxLength.value && num(form.maxLength) !== undefined ? { maxLength: num(form.maxLength) } : {}),
+    ...(form.type === 'text' && form.pattern.trim() ? { pattern: form.pattern.trim() } : {}),
     ...(hasScale.value && num(form.scale) !== undefined ? { scale: num(form.scale) } : {}),
     ...(isFormula.value ? { formula: form.formula, resultType: form.resultType } : {}),
     ...(form.type === 'autonumber' ? { format: form.format } : {}),
@@ -605,6 +608,12 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
           <q-input
             v-model.number="form.maxLength" type="number" :label="t('designer.maxLength')" outlined dense
             :error="!!errorFor(error, 'Config.MaxLength')" :error-message="errorFor(error, 'Config.MaxLength')"
+          />
+        </div>
+        <div v-if="form.type === 'text'" data-testid="pattern-input">
+          <q-input
+            v-model="form.pattern" :label="t('designer.pattern')" :hint="t('designer.patternHint')" outlined dense
+            :error="!!errorFor(error, 'Config.Pattern')" :error-message="errorFor(error, 'Config.Pattern')"
           />
         </div>
         <div v-if="hasScale" data-testid="scale-input">

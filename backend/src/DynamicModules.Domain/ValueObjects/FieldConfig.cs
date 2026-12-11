@@ -100,6 +100,9 @@ public record FieldConfig
     /// snapshot 只在新增時帶、之後可改。只能由積木包宣告。
     /// </summary>
     public FromUserConfig? FromUser { get; init; }
+
+    /// <summary>text：格式樣式（s3c K-10，.NET Regex、整個值都要符合，見 <see cref="Text.TextPattern"/>）；新寫入或改過的值才檢查。</summary>
+    public string? Pattern { get; init; }
 }
 
 /// <summary><see cref="FieldConfig.FromUser"/>：FieldId 是同模組的使用者欄位；Mode 是 follow 或 snapshot。</summary>

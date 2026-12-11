@@ -13,6 +13,7 @@ import TimeInput from 'src/components/framework/TimeInput.vue';
 import ToggleInput from 'src/components/framework/ToggleInput.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { operatorNeedsValue } from 'src/domain/dynamic/condition';
+import { violatesPattern } from 'src/domain/dynamic/text-pattern';
 import type { FieldType, FilterOperator, SchemaField } from 'src/domain/dynamic/types';
 import { currentLocale, joinList, tFor, type Translate } from 'src/i18n/translate';
 import { useIdentityStore } from 'src/stores/use-identity-store';
@@ -52,9 +53,11 @@ function scaleCheck(v: unknown, f: SchemaField) {
   const decimals = (String(v).split('.')[1] ?? '').length;
   return decimals > scaleOf(f) ? msgOf(V + 'maxDecimals', { n: scaleOf(f) }) : null;
 }
-const textCheck = (fallback: number): Check => (v, f) => {
+const textCheck = (fallback: number): Check => (v, f, previous) => {
   const max = f.config.maxLength ?? fallback;
-  return typeof v === 'string' && v.length <= max ? null : msgOf(V + 'maxLength', { n: max });
+  if (typeof v !== 'string' || v.length > max) return msgOf(V + 'maxLength', { n: max });
+  // 格式樣式（s3c K-10）：只有確定不符合才先擋；沒改的舊值不擋（同後端）
+  return violatesPattern(f.config.pattern, v, previous) ? msgOf(V + 'pattern') : null;
 };
 const activeOrPrevious = (value: unknown, f: SchemaField, previous: unknown) =>
   typeof value === 'string' && ([previous].flat().includes(value) || f.options.some((o) => o.active && o.value === value));

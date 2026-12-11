@@ -86,6 +86,14 @@ describe('buildZodSchema', () => {
     expect(buildZodSchema(schema, 'create').safeParse({ e: 'opt_3' }).success).toBe(true);
   });
 
+  it('text pattern flags new or changed values only (s3c K-10)', () => {
+    const schema = schemaOf(field('c', 'text', { config: { pattern: String.raw`[A-Z]{2}\d{8}` } }));
+    expect(buildZodSchema(schema, 'create').safeParse({ c: 'AB12345678' }).success).toBe(true);
+    expect(msg(buildZodSchema(schema, 'create').safeParse({ c: 'ab12345678' }))).toBe('格式不正確');
+    expect(buildZodSchema(schema, 'edit', record({ c: 'legacy' })).safeParse({ c: 'legacy' }).success).toBe(true);
+    expect(msg(buildZodSchema(schema, 'edit', record({ c: 'legacy' })).safeParse({ c: 'legacy-2' }))).toBe('格式不正確');
+  });
+
   it('multienum dedups, orders by option order, and allows previously stored inactive values', () => {
     const schema = schemaOf(field('m', 'multienum', { options: opts }));
     expect(buildZodSchema(schema, 'create').safeParse({ m: ['opt_3', 'opt_1', 'opt_3'] })).toMatchObject({ data: { m: ['opt_1', 'opt_3'] } });

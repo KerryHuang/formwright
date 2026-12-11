@@ -316,7 +316,7 @@ public class DetailWriter(
                 keepComputed: keepComputedRows && previous is not null
                     ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()
                     : null,
-                scaleOverrides: scaleOverrides);
+                scaleOverrides: scaleOverrides, patternExempt: mirrors ? row.SystemKeys : null);
         var (values, rowErrors) = ProcessRow(null);
         // 子表（s2g5 審查 R10）：先準備子表取得最終彙總，有彙總就帶著它重跑明細的公式、規則與驗證（同表頭處理明細彙總的順序）
         var (subFailure, sub) = await PrepareSubAsync(set, row, record, previous, values, prefix, userIds, errors, action, keepComputedRows, ct, mirrors, headerOf);

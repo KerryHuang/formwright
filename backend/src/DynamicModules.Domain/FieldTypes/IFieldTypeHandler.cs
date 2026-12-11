@@ -34,4 +34,8 @@ public sealed record FieldTypeContext(
     JsonElement? PreviousValue,
     IReadOnlySet<string> UserIds,
     IReadOnlySet<string>? ValidRefKeys = null,
-    bool EnforceWriteLimits = true);
+    bool EnforceWriteLimits = true)
+{
+    /// <summary>文字樣式（s3c K-10）要不要檢查：沖銷鏡像過來的值視同未變動，不檢查。只在 <see cref="EnforceWriteLimits"/> 時有作用。</summary>
+    public bool CheckPattern { get; init; } = true;
+}

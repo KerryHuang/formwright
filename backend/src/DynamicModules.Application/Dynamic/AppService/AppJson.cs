@@ -102,6 +102,7 @@ public static class AppJson
         if (Format21KeysInOlderFormat(obj, version) is { Count: > 0 } allocations) return Fail(string.Join("；", allocations));
         if (Format22KeysInOlderFormat(obj, version) is { Count: > 0 } subLines) return Fail(string.Join("；", subLines));
         if (Format23KeysInOlderFormat(obj, version) is { Count: > 0 } taxCore) return Fail(string.Join("；", taxCore));
+        if (Format29KeysInOlderFormat(obj, version) is { Count: > 0 } coreOne) return Fail(string.Join("；", coreOne));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -417,6 +418,20 @@ public static class AppJson
             if (config["formula"] is JsonValue f && f.TryGetValue<string>(out var formula) && AppPackageValidator.UsesTaxRounding(formula))
                 errors.Add(Need(at, "公式的 ROUNDUP、ROUNDDOWN 或 ROUND 的欄位位數"));
         }
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 29 的新鍵（s3c1，s3c 設計 §11.1）在 28 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>（依原始鍵，值是 null 也算）：
+    /// 文字欄位的 config.pattern（K-10）。
+    /// </summary>
+    internal static List<string> Format29KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.CoreOneFormatVersion) return errors;
+        string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.CoreOneFormatVersion} 才支援 {key}";
+        foreach (var (at, config) in FieldConfigs(obj))
+            if (config.ContainsKey("pattern")) errors.Add(Need(at, "config.pattern"));
         return errors;
     }
 

@@ -1,0 +1,20 @@
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.TemplateService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.AppService;
+
+// 格式 29（s3c1，s3c 設計 §11.1）：文字欄位 config.pattern（K-10）。28 以下帶了新鍵整份拒絕（AppJson.Format29KeysInOlderFormat）。
+public static partial class AppPackageValidator
+{
+    public const int CoreOneFormatVersion = 29;
+
+    /// <summary>格式樣式：字串、只給文字欄位、NonBacktracking 編譯得過且不超過長度上限（技術限制，設計 §21）。</summary>
+    private static void PatternShape(string at, TemplateField f, JsonElement value, List<string> errors)
+    {
+        if (value.ValueKind != JsonValueKind.String) { errors.Add($"{at}: config.pattern 要寫字串"); return; }
+        if (f.Type != FieldType.Text) errors.Add($"{at}: config.pattern 只能用在文字欄位");
+        else if (!Domain.Text.TextPattern.IsValid(value.GetString()))
+            errors.Add($"{at}: config.pattern 要是 {Domain.Text.TextPattern.MaxLength} 字以內的有效規則運算式（不支援回溯參照與環視）");
+    }
+}

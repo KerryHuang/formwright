@@ -71,6 +71,8 @@ export interface FieldConfig {
   required: boolean;
   readOnly: boolean;
   maxLength?: number;
+  /** text：格式樣式（.NET 規則運算式，整個值都要符合；s3c K-10）。前端只做即時提示，後端必驗。 */
+  pattern?: string;
   precision?: number;
   scale?: number;
   /** formula: expression with `{<fieldId>}` references. */

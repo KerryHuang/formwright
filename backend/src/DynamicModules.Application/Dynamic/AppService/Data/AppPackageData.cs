@@ -60,6 +60,7 @@ public record AppPackageData(
     /// 27：s3b4 報表量值的 window（期間基準）與報表定義的 layout（列結構）；26 以下帶了整份拒絕。
     /// 28：hr1a 欄位 config.fromUser（帶入使用者的部門，HRM 設計 §7.2）；27 以下帶了整份拒絕。
     /// 29：v1 檢視的 display 與 board（記錄看板，階段 5 設計 §6.6）；28 以下帶了整份拒絕。
+    /// 29：s3c1 文字欄位 config.pattern（K-10）、事件 lines／chain／lookup（K-01、K-02）、明細公式 {$parent.x}（K-03）、應用程式積木包的 seedRecords（K-12）；28 以下帶了整份拒絕。
     /// </summary>
     public const int CurrentFormatVersion = 29;
     public const int MinFormatVersion = 2;
