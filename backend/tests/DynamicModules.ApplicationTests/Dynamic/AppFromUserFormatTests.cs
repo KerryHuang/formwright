@@ -46,6 +46,12 @@ public class AppFromUserFormatTests
     {
         var p = Maintenance();
         p["formatVersion"] = 27;
+        // 格式 29 的檢視鍵（display、board）在解析時就整份拒絕，先剝掉，只驗 fromUser
+        foreach (var view in p["modules"]!.AsArray().SelectMany(m => m!["views"]?.AsArray() ?? []).OfType<JsonObject>())
+        {
+            view.Remove("display");
+            view.Remove("board");
+        }
         var json = p.ToJsonString();
         Errors(json).Should().Contain(e => e.Contains("fromUser") && e.Contains("formatVersion 28 才支援"));
         Evaluator.Evaluate(JsonNode.Parse(json)).IsValid.Should().BeFalse();

@@ -78,14 +78,18 @@ public sealed class BoardPackageTests : IDisposable
         (await JsonOf(await _admin.GetAsync($"{Base}/modules/{ModuleKey}/views"))).EnumerateArray()
             .Where(v => v.GetProperty("display").GetString() == "board").Select(v => (JsonElement?)v).SingleOrDefault();
 
+    /// <summary>值是 null 也算出現（審查 r1 必修 5）：反序列化後 null 和沒寫分不出來，依原始鍵判斷，與 app.schema.json 一致。</summary>
     [Theory]
-    [InlineData("display")]
-    [InlineData("board")]
-    public async Task TV09_Format28WithBoardKeys_RejectedAsAWhole(string key)
+    [InlineData("display", false)]
+    [InlineData("board", false)]
+    [InlineData("display", true)]
+    [InlineData("board", true)]
+    public async Task TV09_Format28WithBoardKeys_RejectedAsAWhole(string key, bool asNull)
     {
         var p = Package(formatVersion: 28, board: null);
         var view = p["modules"]![0]!["views"]![0]!.AsObject();
-        if (key == "display") view["display"] = "list";
+        if (asNull) view[key] = null;
+        else if (key == "display") view["display"] = "list";
         else view["board"] = JsonNode.Parse("""{ "groupBy": "stage" }""");
         var res = await ImportAsync(p);
         await Expect(res, HttpStatusCode.BadRequest);

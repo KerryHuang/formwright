@@ -217,11 +217,7 @@ public static partial class AppPackageValidator
                 CheckConfigKeys(at, f, p.FormatVersion, errors);
                 CheckExcludeFromAi(f, $"{at}.{f.Code}", errors, p.FormatVersion);
             }
-            foreach (var v in mod.Views.Where(v => v is not null))
-            {
-                CheckText(v.Name, $"{at}.views", errors, p.FormatVersion);
-                BoardViewKeys(at, v, p.FormatVersion, errors);
-            }
+            foreach (var v in mod.Views.Where(v => v is not null)) CheckText(v.Name, $"{at}.views", errors, p.FormatVersion);
         }
         return errors;
     }
