@@ -107,6 +107,7 @@ public class AppSchemaTests
     /// </summary>
     private static void StripFormat23(JsonNode package)
     {
+        StripFormat31(package);
         package.AsObject().Remove("feeds");
         package.AsObject().Remove("periodLocks");   // 格式 25（s3b1）
         // 格式 30（s3c1）：應用程式積木包的 seedRecords（K-12）；效果的 lines（K-01）與 set 的 chain、lookup（K-02）整個效果拿掉
@@ -153,6 +154,36 @@ public class AppSchemaTests
             foreach (var map in (config["fill"]?["map"] as JsonArray ?? []).OfType<JsonObject>()) map.Remove("convert");
             if (config["formula"] is JsonValue v && v.TryGetValue<string>(out var formula))
                 config["formula"] = System.Text.RegularExpressions.Regex.Replace(formula, @",\s*\{[^{}]+\}\)", ", 2)");
+        }
+    }
+
+    /// <summary>
+    /// 格式 31（s3c3 核心二）才有的鍵拿掉（對照 AppJson.Format31KeysInOlderFormat）：頂層 traceTotals 與它計算的欄位（accepts 省略的履約欄位）、
+    /// 表頭追溯欄位、linePick 的 multiple／match／defaults、defaultChain 一層的 when、不寫 lines 的自動轉移、轉換明細的 anyOf 與 where.onEmpty。
+    /// </summary>
+    internal static void StripFormat31(JsonNode package)
+    {
+        package.AsObject().Remove("traceTotals");
+        foreach (var fields in (package["modules"]?.AsArray() ?? []).SelectMany(m => m!["blocks"]!.AsArray()).Select(b => b!["fields"]!.AsArray())
+                     .Concat((package["contributions"]?.AsArray() ?? []).Select(c => c!["fields"] as JsonArray).OfType<JsonArray>())
+                     .Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["fields"] as JsonArray).OfType<JsonArray>()))
+        {
+            foreach (var f in fields.Where(f => f!["config"] is JsonObject c
+                         && (c["traceTotal"] is JsonObject t && t["accepts"] is not JsonArray { Count: > 0 } || (string?)c["relation"] == "headerTrace")).ToList())
+                fields.Remove(f);
+            foreach (var config in fields.Select(f => f!["config"]).OfType<JsonObject>())
+            {
+                if (config["linePick"] is JsonObject pick) { pick.Remove("multiple"); pick.Remove("match"); pick.Remove("defaults"); }
+                foreach (var link in (config["defaultChain"] as JsonArray ?? []).OfType<JsonObject>()) link.Remove("when");
+            }
+        }
+        foreach (var t in (package["workflows"]?.AsArray() ?? []).SelectMany(w => w!["transitions"]?.AsArray() ?? []).OfType<JsonObject>())
+            if (t["auto"] is JsonObject auto && auto["lines"] is null) t.Remove("auto");
+        foreach (var lines in (package["conversions"]?.AsArray() ?? []).Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["conversions"]?.AsArray() ?? []))
+                     .Select(c => c!["lines"]).OfType<JsonObject>())
+        {
+            lines.Remove("anyOf");
+            (lines["where"] as JsonObject)?.Remove("onEmpty");
         }
     }
 
@@ -381,6 +412,7 @@ public class AppSchemaTests
         var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, file + ".app.json")))!;
         Evaluator.Evaluate(package).IsValid.Should().BeTrue("格式 27 合法");
         AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        StripFormat31(package);   // 庫存 4.3.0 起用格式 31 的鍵（s3c3）
         package["formatVersion"] = 26;
         Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收 " + key);
         AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains(key) && e.Contains("27"));

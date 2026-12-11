@@ -155,6 +155,9 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         }
         p["formatVersion"] = 23; // txh：同上
         p.AsObject().Remove("periodLocks"); // s3b2（4.1.0）才有的庫存月結，格式 25 起才收
+        p.AsObject().Remove("traceTotals"); // s3c3（4.3.0、格式 31）才有的出貨明細已退回量
+        foreach (var b in p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "shipment-line")!["blocks"]!.AsArray())
+            foreach (var f in b!["fields"]!.AsArray().Where(f => (string?)f!["code"] == "returnedQty").ToList()) b["fields"]!.AsArray().Remove(f);
         var invReports = p["reports"]!.AsArray(); // s3b4（4.2.0、格式 27）才有的庫存進出存
         foreach (var r in invReports.Where(r => (string?)r!["code"] == "invStockMovement").ToList()) invReports.Remove(r);
         p["manifest"]!["version"] = "2.1.0";
@@ -350,7 +353,8 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var inventory = await PreviewAsync(admin, "inventory");
         var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.2.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.3.0");
+        Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.IntegrationCode == "")).Should().Be(1, "4.3.0 的同積木包履約來源（出貨明細已退回量，s3c3 K-04）升級時建立");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
 

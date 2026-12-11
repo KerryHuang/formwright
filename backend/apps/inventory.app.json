@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 27,
+  "formatVersion": 31,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "4.2.0",
+    "version": "4.3.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -2328,6 +2328,24 @@
                     "unit"
                   ],
                   "field": "item/unit.decimals"
+                }
+              }
+            },
+            {
+              "code": "returnedQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已退回量",
+                "en-US": "Returned qty",
+                "th": "จำนวนที่รับคืนแล้ว",
+                "vi": "SL đã trả lại"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true,
+                "traceTotal": {
+                  "manual": "none"
                 }
               }
             },
@@ -14136,6 +14154,17 @@
           "severity": "warn"
         }
       }
+    }
+  ],
+  "traceTotals": [
+    {
+      "target": "shipment-line.returnedQty",
+      "module": "sreturn-line",
+      "trace": "sreturn-line.sourceLine",
+      "sum": "sreturn-line.qty",
+      "states": [
+        "posted"
+      ]
     }
   ],
   "periodLocks": [
