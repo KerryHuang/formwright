@@ -134,6 +134,55 @@ public class EventLookupChainTests : EffectsTestBase
         MoveItems(s).Should().Equal([null]);
     }
 
+    /// <summary>
+    /// 審查必修：update 效果的取值鏈全空、目的欄位必填時，和 create 一樣整筆 409「沒有可用的值」（設計 §10.2），不是 400。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Update_chain_empty_and_required_target_is_409_like_create(bool required)
+    {
+        var p = required ? "kur" : "kuo";
+        var s = await BuildStock(p);
+        var m = await BuildMap(p);
+        await NewModule($"{p}-tgt");
+        var item = await MustAdd($"{p}-tgt", FieldType.Text, new FieldConfig { Required = required }, "品項");
+        (await Send(new Application.Dynamic.ModuleService.Commands.ActivateModule.ActivateModuleRequest($"{p}-tgt"))).IsSuccess.Should().BeTrue();
+        var docRef = await MustAdd(s.Doc, FieldType.Reference, RefTo($"{p}-tgt"), "目標");
+        var tgtTitle = (await Detail($"{p}-tgt")).TitleFieldId!.Value;
+        var target = (DynamicRecordResponse)(await Send(new CreateRecordRequest($"{p}-tgt", new Dictionary<string, JsonElement?>
+        {
+            [K(tgtTitle)] = J("\"t1\""), [K(item.Id)] = J("\"原值\"")
+        }))).Data!;
+        (await Send(new CreateEventRequest(Event(s.Doc + "-sync", s.Doc, OnTransition(s.DocDone),
+            UpdateVia("sync", $"{p}-tgt", docRef.Id, new EventSet(item.Id, null, null, null, false)
+            {
+                Chain = [new EventSource(new EventFrom("header", s.DocMemo), null, null, null), new EventSource(null, null, null, Lookup(m, "R1"))]
+            }))))).IsCreated.Should().BeTrue();
+
+        var docTitle = (await Detail(s.Doc)).TitleFieldId!.Value;
+        var doc = (DynamicRecordResponse)(await Send(new CreateRecordRequest(s.Doc, new Dictionary<string, JsonElement?>
+        {
+            [K(docTitle)] = J("\"d1\""), [K(docRef.Id)] = J(target.Id.ToString())
+        }))).Data!;
+        var r = await Send(new UpdateRecordRequest(doc.Id, new Dictionary<string, JsonElement?> { [K(s.DocStatus)] = J($"\"opt_{s.DocDone}\"") }, doc.RowVersion));
+        if (!r.IsSuccess) Db.Context.ChangeTracker.Clear();
+
+        var stored = Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Single(x => x.Id == target.Id);
+        var after = RecordValueProcessor.Parse(stored.ValuesJson).GetValueOrDefault(K(item.Id));
+        if (required)
+        {
+            r.IsConflict.Should().BeTrue(r.Message + string.Join(";", r.Errors.Select(e => e.Key + e.Value[0])));
+            r.Message.Should().Contain(s.Doc + "-sync").And.Contain("品項");
+            after?.GetString().Should().Be("原值", "整筆回滾");
+        }
+        else
+        {
+            r.IsSuccess.Should().BeTrue(r.Message);
+            after?.GetString().Should().BeNull("選填照舊留空");
+        }
+    }
+
     [Fact]
     public async Task T_K3_Two_matches_is_409_duplicate_without_record_content()
     {

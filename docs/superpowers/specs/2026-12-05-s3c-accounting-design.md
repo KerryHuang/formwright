@@ -668,7 +668,7 @@ s3b 的列結構報表，一張報表對應 401 申報書的主要欄位（未�
 
 ### 10.2 K-02 取值鏈與查表
 
-- `chain: [來源, …]`，來源可為 `from`、`formula`、`const`、`lookup`；第一個非空的值就用；全部為空時，目標欄位必填就 409（訊息由目標欄位與事件名組成），不必填就留空。
+- `chain: [來源, …]`，來源可為 `from`、`formula`、`const`、`lookup`；第一個非空的值就用；全部為空時，目標欄位必填就 409（訊息由目標欄位與事件名組成；create 與 update 效果相同），不必填就留空。
 - `lookup`：`{ module, match: [{ field, const | from }], value, active, asSystem }`；比對結果 0 筆當空值、超過 1 筆 409（資料有重複，fail closed）；只比對啟用的記錄（`active` 寫查表模組的布林欄位時；s3c1 實作時定為明寫，不依欄位代號猜，I-04）。沿用 s2g C-01 的查表讀取（`LookupReader.RowsAsync`），只是位置從預設鏈延伸到事件。
 - 明細側 `from` 加 `via`：s3c1 實作時確認格式 22（s2g5）已有，不必新增（I-05）。
 

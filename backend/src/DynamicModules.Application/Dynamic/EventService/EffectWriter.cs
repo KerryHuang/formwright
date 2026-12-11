@@ -52,7 +52,8 @@ public class EffectWriter(
         return await create.Handle(new CreateRecordRequest(moduleKey, values, null, details, values.Keys.ToHashSet(), mirrors, requiredMissing), ct);
     }
 
-    public async Task<ServiceResult> UpdateAsync(long recordId, Dictionary<string, JsonElement?> values, CancellationToken ct)
+    /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵。</param>
+    public async Task<ServiceResult> UpdateAsync(long recordId, Dictionary<string, JsonElement?> values, CancellationToken ct, ISet<string>? requiredMissing = null)
     {
         if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value));
         var record = await records.GetAsync(recordId, ct);
@@ -62,7 +63,7 @@ public class EffectWriter(
             && wf.IsLocked(RecordService.RecordValueProcessor.Parse(record.ValuesJson)))
             return ServiceResult.Conflict("目標記錄處於唯讀狀態，無法更新");
         using var _ = system.Enter(null);
-        return await update.Handle(new UpdateRecordRequest(recordId, values, record.RowVersion, null, values.Keys.ToHashSet()), ct);
+        return await update.Handle(new UpdateRecordRequest(recordId, values, record.RowVersion, null, values.Keys.ToHashSet()) { RequiredMissing = requiredMissing }, ct);
     }
 
     /// <summary>刪除事件建立的記錄（s3c K-01 非流水帳沖銷）：走一般刪除流程（明細跟著表頭刪），以系統身分執行，占寫入額度。</summary>

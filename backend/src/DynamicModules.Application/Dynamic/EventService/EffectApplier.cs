@@ -293,11 +293,11 @@ public partial class EffectApplier(
             : ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
     }
 
-    /// <summary>經 via 讀一層、取值鏈或查表（s3c K-02：全部來源空白）結果是空值的目的欄位鍵。</summary>
-    private static HashSet<string> ViaEmptyKeys(IEnumerable<EventSet>? sets, Module target, IReadOnlyDictionary<string, JsonElement?> values)
+    /// <summary>經 via 讀一層（includeVia）、取值鏈或查表（s3c K-02：全部來源空白）結果是空值的目的欄位鍵。</summary>
+    private static HashSet<string> ViaEmptyKeys(IEnumerable<EventSet>? sets, Module target, IReadOnlyDictionary<string, JsonElement?> values, bool includeVia = true)
     {
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
-        return (sets ?? []).Where(s => (s.From?.ViaFieldId is not null || s.Chain is not null || s.Lookup is not null) && fields.ContainsKey(s.To))
+        return (sets ?? []).Where(s => ((includeVia && s.From?.ViaFieldId is not null) || s.Chain is not null || s.Lookup is not null) && fields.ContainsKey(s.To))
             .Select(s => fields[s.To].Key).Where(k => values.GetValueOrDefault(k) is null).ToHashSet();
     }
 
@@ -479,7 +479,15 @@ public partial class EffectApplier(
         if (target is null || !target.IsWritable()) return ServiceResult.Conflict($"目標模組「{fx.TargetModuleKey}」未啟用或已關閉", RuleErrorCodes.EffectTargetUnavailable);
         var (values, error) = await BuildValuesAsync(run, fx, target, null, null, ct);
         if (error is not null) return ServiceResult.Conflict(error);
-        return await writer.UpdateAsync(targetId, values, ct) is { IsSuccess: false } failed ? failed : null;
+        var requiredMissing = new HashSet<string>();
+        var updated = await writer.UpdateAsync(targetId, values, ct, requiredMissing);
+        if (updated.IsSuccess) return null;
+        // 取值鏈或查表全空被必填擋下：和 create 同一個 409（設計 §10.2）；經 via 讀空的 update 維持原行為
+        var chainEmpty = ViaEmptyKeys(fx.Set, target, values, includeVia: false);
+        return updated is { IsInvalid: true } && updated.Errors.Count > 0
+            && updated.Errors.Keys.All(k => chainEmpty.Contains(k) && requiredMissing.Contains(k))
+            ? EmptyRequired(run, fx.Set, target, updated)
+            : updated;
     }
 
     // ---- reverse ----

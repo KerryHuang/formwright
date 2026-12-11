@@ -121,7 +121,8 @@ public class UpdateRecordHandler(
                 frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus, scaleOverrides: scaleOverrides).values), keepDetailRows);
         if (plan.Failure is { } failure) return failure;
         var (values, errors) = RecordValueProcessor.Process(
-            module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, formulaEnv), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus, scaleOverrides: scaleOverrides);
+            module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, formulaEnv), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus, scaleOverrides: scaleOverrides,
+            requiredMissing: request.RequiredMissing);
         LinePickStep.CheckDerivedUnchanged(module, previous, values, request.SystemKeys, mirror: false,
             e => e.Resolve(messages, locale.Current), errors);
         await refs.AddParentErrorsAsync(module, values, previous, perms, null, errors, ct);

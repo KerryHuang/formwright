@@ -14,6 +14,10 @@ public record UpdateRecordRequest(
 {
     /// <summary>進入變更狀態的原因（s2f 設計 §4.2 第 3 條）；其他請求忽略。</summary>
     public string? AmendReason { get; init; }
+
+    /// <summary>有給時收集表頭「必填卻沒有值」的欄位鍵（事件效果分辨錯誤種類用，同 CreateRecordRequest.RequiredMissing）；只供內部程式使用。</summary>
+    [JsonIgnore]
+    public ISet<string>? RequiredMissing { get; init; }
 }
 
 /// <summary>明細列：沒有 Id 是新增；有 Id 而 Delete 為 false 是修改（Values 只帶改動的欄位）；有 Id 而 Delete 為 true 是軟刪除。</summary>
