@@ -84,7 +84,10 @@ public sealed class DemoStructure(
             (DemoCatalog.MaintenanceAppId, [("maint", "maint"), ("floor", "floor")]),
             (DemoCatalog.QualityAppId, [("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")]),
             (DemoCatalog.DesignCaseAppId, [("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")]),
-            (DemoCatalog.EventRegistrationAppId, [("events", "sales")])
+            (DemoCatalog.EventRegistrationAppId, [("events", "sales")]),
+            // 會計（s3c2）：示範公司沒有專職會計，採購人員兼記帳、營運主管當會計主管（也能勾對帳）、MIS 掛出納、業務主管看報表；
+            // 同一個 Demo 群組不能對到兩個套件群組，出納才另掛 MIS
+            (DemoCatalog.AccountingAppId, [("clerk", "purchasing"), ("cashier", "mis"), ("manager", "ops-manager"), ("viewer", "sales-manager")])
         })
         {
             var groupMap = map.ToDictionary(m => m.Code, m => new GroupMapEntry("map", groupIds[m.Group]));
@@ -144,6 +147,7 @@ public sealed class DemoStructure(
             Quality = new DemoContext(today, sender, opened[DemoCatalog.QualityAppId], groupIds),
             DesignCase = new DemoContext(today, sender, opened[DemoCatalog.DesignCaseAppId], groupIds),
             EventRegistration = new DemoContext(today, sender, opened[DemoCatalog.EventRegistrationAppId], groupIds),
+            Accounting = new DemoContext(today, sender, opened[DemoCatalog.AccountingAppId], groupIds),
             Masters = masters is null ? null : new DemoContext(today, sender, masters, groupIds)
         }, null);
     }

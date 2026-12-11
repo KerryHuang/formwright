@@ -89,7 +89,8 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         var db = fx.Host.Db.Context;
         var app = await db.Set<App>().AsNoTracking().SingleAsync(a => a.Key == DemoCatalog.EventRegistrationAppId);
         app.Kind.Should().Be(AppKind.Template);
-        DemoCatalog.AppIds.Last().Should().Be(DemoCatalog.EventRegistrationAppId, "排在設計案之後");
+        DemoCatalog.AppIds.Should().ContainInOrder(DemoCatalog.DesignCaseAppId, DemoCatalog.EventRegistrationAppId, DemoCatalog.AccountingAppId);
+        DemoCatalog.AppIds[^2].Should().Be(DemoCatalog.EventRegistrationAppId, "排在設計案之後、會計之前");
         var groups = await GroupIds();
         (await Permissions("ev-event")).Groups.Single(g => g.GroupId == groups["sales"]).Privileges.Add.Should().BeTrue("套件的 events 群組對應到 Demo 的 sales（明細沿用表頭權限）");
         (await db.Set<AppBaseline>().AsNoTracking().AnyAsync(x => x.AppId == app.Id)).Should().BeFalse("範本開啟後屬於客戶，不留升級基準");

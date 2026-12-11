@@ -14,6 +14,7 @@ public static class DemoCatalog
     public const string QualityAppId = "quality";
     public const string DesignCaseAppId = "design-case";
     public const string EventRegistrationAppId = "event-registration";
+    public const string AccountingAppId = "accounting";
 
     /// <summary>共用主檔「送貨地址」（pb3 D-09）：隨銷售或庫存自動開啟。</summary>
     public const string AddressMasterId = "address";
@@ -22,7 +23,7 @@ public static class DemoCatalog
     public const string EquipmentMasterId = "equipment";
 
     /// <summary>Demo 開啟的內建應用程式（固定順序）。</summary>
-    public static IReadOnlyList<string> AppIds { get; } = [CrmAppId, SalesAppId, ProductionAppId, PurchaseAppId, InventoryAppId, MaintenanceAppId, QualityAppId, DesignCaseAppId, EventRegistrationAppId];
+    public static IReadOnlyList<string> AppIds { get; } = [CrmAppId, SalesAppId, ProductionAppId, PurchaseAppId, InventoryAppId, MaintenanceAppId, QualityAppId, DesignCaseAppId, EventRegistrationAppId, AccountingAppId];
 
     /// <summary>
     /// 情境的規劃順序（也是同一時刻步驟的執行順序）。共用主檔排第一：其他情境引用它建的往來對象與聯絡人；
@@ -31,5 +32,5 @@ public static class DemoCatalog
     public static IReadOnlyList<IDemoScenario> ScenariosFor(IReadOnlyCollection<string> openApps) =>
         [new MasterScenario(openApps), new OrderScenario(), new EquipmentCareScenario(), new RepairScenario(), new CrmScenario(), new DesignCaseScenario(),
          new PurchaseScenario(), new InventoryScenario(), new QualityInspectionScenario(), new EventRegistrationScenario(), new MesProductionScenario(),
-         new QualityScenario(), new ShipmentScenario(), new StockDocScenario(), new TaskBoardScenario(), new TaskHistoryScenario(), new TaxCurrencyScenario(openApps)];
+         new QualityScenario(), new ShipmentScenario(), new StockDocScenario(), new TaskBoardScenario(), new TaskHistoryScenario(), new TaxCurrencyScenario(openApps), new AccountingScenario()];
 }

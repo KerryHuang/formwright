@@ -42,6 +42,9 @@ public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap id
     /// <summary>「活動報名」範本的對照（模組代號 event、registration）；沒有開啟時是 null。</summary>
     public DemoContext? EventRegistration { get; set; }
 
+    /// <summary>「會計」積木包的對照（科目 account、銀行帳戶 bank、手動傳票 journal、journal-line、銀行收支 bank-entry）；沒有開啟時是 null。</summary>
+    public DemoContext? Accounting { get; set; }
+
     /// <summary>限定名 &lt;模組代號&gt;.&lt;欄位代號&gt; → Field.Key。</summary>
     public string Key(string qualified) => Ids.FieldKeys[qualified];
 
