@@ -32,7 +32,7 @@ public static partial class AppPackageValidator
     private static void SeedRecordShapes(AppPackageData p, List<string> errors)
     {
         if (p.SeedRecords is not { Count: > 0 } seeds) return;
-        // 應用程式積木包從格式 29 起也能帶（s3c1 K-12），同樣只能寫自己的模組；28 以下由 AppJson.Format29KeysInOlderFormat 整份拒絕
+        // 應用程式積木包從格式 30 起也能帶（s3c1 K-12），同樣只能寫自己的模組；29 以下由 AppJson.Format30KeysInOlderFormat 整份拒絕
         if (!p.Manifest.IsMaster && p.FormatVersion < CoreOneFormatVersion) { errors.Add("seedRecords: 只有主檔積木包可以帶出廠記錄"); return; }
         if (seeds.Count > MaxSeedRecords) { errors.Add($"seedRecords: 最多 {MaxSeedRecords} 筆"); return; }
         for (var i = 0; i < seeds.Count; i++)

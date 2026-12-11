@@ -84,7 +84,7 @@ describe('event draft', () => {
     expect(buildEvent(draftFromEvent(packaged), 'ship')).toEqual(packaged);
   });
 
-  it('原樣送回格式 29 的取值鏈與查表（s3c K-02）；填了常數就改送常數', () => {
+  it('原樣送回格式 30 的取值鏈與查表（s3c K-02）；填了常數就改送常數', () => {
     const lookup = { moduleKey: 'map', match: [{ fieldId: 5, from: { side: 'header', fieldId: 21 } }], valueFieldId: 6, asSystem: true, activeFieldId: 7 };
     const packaged: ModuleEvent = {
       ...shipEvent,

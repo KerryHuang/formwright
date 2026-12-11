@@ -6,10 +6,10 @@ using Json.Schema;
 namespace DynamicModules.ApplicationTests.Dynamic;
 
 /// <summary>
-/// 套件格式 29（s3c1，s3c 設計 §11.1）：每個新鍵在 28 以下整份拒絕（伺服器與 schema 同案），29 收得進來。
+/// 套件格式 30（s3c1，s3c 設計 §11.1）：每個新鍵在 29 以下整份拒絕（伺服器與 schema 同案），30 收得進來。
 /// 以內建 maintenance 為基底，只在測試裡加新鍵（不改內建套件）。
 /// </summary>
-public class AppFormat29Tests
+public class AppFormat30Tests
 {
     private static readonly JsonSchema Evaluator = JsonSchema.FromText(File.ReadAllText(Path.Combine(FindApps(), "app.schema.json")));
 
@@ -27,7 +27,7 @@ public class AppFormat29Tests
         return AppPackageValidator.Validate(parsed.V2!).Errors.ToList();
     }
 
-    private static JsonNode Maintenance(int format = 29)
+    private static JsonNode Maintenance(int format = 30)
     {
         var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "maintenance.app.json")))!;
         p["formatVersion"] = format;
@@ -41,26 +41,26 @@ public class AppFormat29Tests
     private static void AssertGate(Action<JsonNode> addKey, string key, Func<int, JsonNode>? package = null)
     {
         package ??= Maintenance;
-        var ok = package(29);
+        var ok = package(30);
         addKey(ok);
         Errors(ok.ToJsonString()).Should().BeEmpty();
         Evaluator.Evaluate(JsonNode.Parse(ok.ToJsonString())).IsValid.Should().BeTrue();
 
-        var old = package(28);
+        var old = package(29);
         addKey(old);
-        Errors(old.ToJsonString()).Should().Contain(e => e.Contains(key) && e.Contains("formatVersion 29 才支援"));
+        Errors(old.ToJsonString()).Should().Contain(e => e.Contains(key) && e.Contains("formatVersion 30 才支援"));
         Evaluator.Evaluate(JsonNode.Parse(old.ToJsonString())).IsValid.Should().BeFalse();
     }
 
     [Fact]
-    public void Builtin_maintenance_still_passes_at_29()
+    public void Builtin_maintenance_still_passes_at_30()
     {
         Errors(Maintenance().ToJsonString()).Should().BeEmpty();
         Evaluator.Evaluate(Maintenance()).IsValid.Should().BeTrue();
     }
 
     [Fact]
-    public void Pattern_needs_format_29() =>
+    public void Pattern_needs_format_30() =>
         AssertGate(p => Field(p, "repair", "otherNote")["config"] = new JsonObject { ["pattern"] = "[A-Z]+" }, "config.pattern");
 
     [Theory]
@@ -73,7 +73,7 @@ public class AppFormat29Tests
         Errors(p.ToJsonString()).Should().Contain(e => e.Contains(expected));
     }
 
-    private static JsonNode Inventory(int format = 29)
+    private static JsonNode Inventory(int format = 30)
     {
         var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "inventory.app.json")))!;
         p["formatVersion"] = format;
@@ -92,16 +92,16 @@ public class AppFormat29Tests
     }
 
     [Fact]
-    public void Parent_formula_needs_format_29()
+    public void Parent_formula_needs_format_30()
     {
         var ok = Inventory();
         AddFormula(ok, "receipt-line", "{qty} * {$parent.exchangeRate}");
         Errors(ok.ToJsonString()).Should().BeEmpty();
         Evaluator.Evaluate(JsonNode.Parse(ok.ToJsonString())).IsValid.Should().BeTrue();
 
-        var old = Inventory(28);
+        var old = Inventory(29);
         AddFormula(old, "receipt-line", "{qty} * {$parent.exchangeRate}");
-        Errors(old.ToJsonString()).Should().Contain(e => e.Contains("$parent") && e.Contains("formatVersion 29 才支援"));
+        Errors(old.ToJsonString()).Should().Contain(e => e.Contains("$parent") && e.Contains("formatVersion 30 才支援"));
         Evaluator.Evaluate(JsonNode.Parse(old.ToJsonString())).IsValid.Should().BeFalse();
     }
 
@@ -128,7 +128,7 @@ public class AppFormat29Tests
     };
 
     [Fact]
-    public void Chain_needs_format_29() =>
+    public void Chain_needs_format_30() =>
         AssertGate(p =>
         {
             var set = WarehouseSet(p);
@@ -138,7 +138,7 @@ public class AppFormat29Tests
         }, "set[].chain", Inventory);
 
     [Fact]
-    public void Lookup_needs_format_29() =>
+    public void Lookup_needs_format_30() =>
         AssertGate(p =>
         {
             var set = WarehouseSet(p);
@@ -147,7 +147,7 @@ public class AppFormat29Tests
         }, "set[].lookup", Inventory);
 
     [Fact]
-    public void Lines_need_format_29() =>
+    public void Lines_need_format_30() =>
         AssertGate(p =>
         {
             var post = p["events"]!.AsArray().Single(e => (string?)e!["code"] == "inv-receipt-post")!["effects"]!.AsArray()

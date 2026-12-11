@@ -308,7 +308,7 @@ public class InventoryApprovalTests : IDisposable
         var res = await _admin.GetAsync($"{Apps}/purchase/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var exported = await JsonOf(res);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(29, "匯出一律寫目前格式（v1 升到 29）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(30, "匯出一律寫目前格式（s3c1 升到 30）");
 
         var flows = exported.GetProperty("approvalFlows").EnumerateArray().ToList();
         flows.Select(f => f.GetProperty("code").GetString()).Should().Equal("inv-po-large", "inv-po-medium");

@@ -690,7 +690,7 @@ s3b 的列結構報表，一張報表對應 401 申報書的主要欄位（未�
 
 ### 11.1 套件格式
 
-本段的新語法都在**格式 N＋1**（N 是 s3b 合併後的最新格式；實作時取下一號，現在 main 是 20）：事件 `lines`、`chain`、`lookup`、明細 `via`；公式 `{$parent.}`；頂層 `traceTotals`、`headerTrace`；自動轉移無 `lines`；報表 `bucket: age`；`linePick.multiple`、`match`、`defaults`；預設鏈 `when`；文字 `pattern`；轉換 `anyOf`、`onEmpty`；應用程式積木包的 `seedRecords`。舊格式帶了新語法整份拒絕（沿用各版 `AppPackageValidator.V*` 的寫法，新檔 `AppPackageValidator.V{N+1}.cs`）。`EOMONTH` 是公式函數，不綁格式。
+本段的新語法都在**格式 N＋1**（N 是 s3b 合併後的最新格式；實作時取下一號，現在 main 是 20；s3c1 實作時取 30，29 已由 v1 記錄看板佔用）：事件 `lines`、`chain`、`lookup`、明細 `via`；公式 `{$parent.}`；頂層 `traceTotals`、`headerTrace`；自動轉移無 `lines`；報表 `bucket: age`；`linePick.multiple`、`match`、`defaults`；預設鏈 `when`；文字 `pattern`；轉換 `anyOf`、`onEmpty`；應用程式積木包的 `seedRecords`。舊格式帶了新語法整份拒絕（沿用各版 `AppPackageValidator.V*` 的寫法，新檔 `AppPackageValidator.V{N+1}.cs`）。`EOMONTH` 是公式函數，不綁格式。
 
 ### 11.2 積木包
 

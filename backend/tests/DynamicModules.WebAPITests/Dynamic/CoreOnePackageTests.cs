@@ -39,7 +39,7 @@ public class CoreOnePackageTests : IDisposable
     /// 種類主檔（出廠兩筆）＋單據與明細（明細公式引用表頭匯率）＋記事（單據建立時由事件建一筆，
     /// 名稱用取值鏈：先依單據的種類代碼查種類主檔，查不到用常數）。
     /// </summary>
-    public static string Package(int formatVersion = 29, string seedModule = "kind") => $$"""
+    public static string Package(int formatVersion = 30, string seedModule = "kind") => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心一（測試）" } },
@@ -121,11 +121,11 @@ public class CoreOnePackageTests : IDisposable
     }
 
     [Fact]
-    public async Task App_seed_records_need_format_29()
+    public async Task App_seed_records_need_format_30()
     {
         var res = await Import(Package(formatVersion: 28).Replace("{$parent.rate}", "1"));
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await res.Content.ReadAsStringAsync()).Should().Contain("formatVersion 29 才支援");
+        (await res.Content.ReadAsStringAsync()).Should().Contain("formatVersion 30 才支援");
     }
 
     private List<string> NoteTitles() => Db(db =>

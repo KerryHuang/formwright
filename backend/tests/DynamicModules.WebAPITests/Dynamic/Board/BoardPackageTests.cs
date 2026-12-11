@@ -134,7 +134,7 @@ public sealed class BoardPackageTests : IDisposable
         config.GetProperty("colorBy").GetInt64().Should().Be(ids["類型"]);
 
         var exported = await JsonOf(await _admin.GetAsync($"{Apps}/{AppId}/export"));
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(29);
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(30);
         var views = exported.GetProperty("modules")[0].GetProperty("views").EnumerateArray().ToList();
         var list = views.Single(v => v.GetProperty("name").GetProperty("zh-TW").GetString() == "全部");
         (!list.TryGetProperty("display", out var listDisplay) || listDisplay.ValueKind == JsonValueKind.Null)
