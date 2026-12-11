@@ -16,6 +16,8 @@ const ALLOWED = [
   '../presentation/dynamic/approval/progress-graph.ts GRAPH_MAX_HEIGHT_RATIO',
   '../domain/dynamic/approval-notify.ts MAX_LONG',
   '../components/framework/InlineEditableDataTable.vue TABLET_MAX_COLUMNS',
+  // 瀏覽器回溯式規則運算式的即時比對工作量（防卡頓的技術限制，後端用 NonBacktracking、沒有對應上限；s3c1 K-10）
+  '../domain/dynamic/text-pattern.ts MAX_WORK',
 ];
 
 /** 票 #218：maxlength、max 不寫數字（單雙引號、綁定或靜態都算）。 */
