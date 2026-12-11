@@ -72,7 +72,7 @@ public static class MessageText
         ConversionBelowLimit = nameof(ConversionBelowLimit), ConversionOverSourceTolerance = nameof(ConversionOverSourceTolerance),
         ConversionOverLimit = nameof(ConversionOverLimit), ConversionToleranceOutOfRange = nameof(ConversionToleranceOutOfRange),
         // 明細條件（pb1 D-09、D-10）
-        ConversionLineNotMatched = nameof(ConversionLineNotMatched), ConversionWhereInvalid = nameof(ConversionWhereInvalid),
+        ConversionLineNotMatched = nameof(ConversionLineNotMatched), ConversionWhereInvalid = nameof(ConversionWhereInvalid), ConversionAnyOfEmpty = nameof(ConversionAnyOfEmpty),
         // 明細追溯欄位（pb1 D-17）
         FieldLineTraceDesignerLocked = nameof(FieldLineTraceDesignerLocked), FieldLineTraceReadOnly = nameof(FieldLineTraceReadOnly),
         FieldHeaderTraceDesignerLocked = nameof(FieldHeaderTraceDesignerLocked),
@@ -1174,6 +1174,10 @@ public static class MessageText
             "The line condition must use an active dropdown field on the source line (or on the module one of its reference fields points to), with at least one active option selected",
             "เงื่อนไขรายการต้องใช้ฟิลด์ดรอปดาวน์ที่ใช้งานอยู่ของรายการต้นทาง (หรือของโมดูลที่ฟิลด์อ้างอิงหนึ่งของรายการชี้ไป) และเลือกตัวเลือกที่ใช้งานอยู่อย่างน้อยหนึ่งรายการ",
             "Điều kiện dòng phải dùng một trường danh sách thả xuống đang hoạt động của dòng nguồn (hoặc của mô-đun mà một trường tham chiếu của dòng trỏ tới) và chọn ít nhất một tùy chọn đang hoạt động"),
+        [ConversionAnyOfEmpty] = ("「任一成立」的明細條件至少要有一條；不需要條件時整個拿掉",
+            "The \"any of\" line conditions need at least one condition; remove it entirely if no condition is needed",
+            "เงื่อนไขรายการแบบ \"ตรงข้อใดข้อหนึ่ง\" ต้องมีอย่างน้อยหนึ่งเงื่อนไข หากไม่ต้องการเงื่อนไขให้ลบออกทั้งหมด",
+            "Điều kiện dòng \"thỏa một trong\" phải có ít nhất một điều kiện; nếu không cần điều kiện thì bỏ hẳn"),
         [FieldLineTraceDesignerLocked] = ("明細追溯欄位只能由應用程式套件或整合宣告，設計器不能新增或改成明細追溯",
             "Line trace fields can only be declared by an app package or integration; the designer cannot add one or change a field into one",
             "ฟิลด์ติดตามรายการต้นทางกำหนดได้จากแพ็กเกจแอปหรือการเชื่อมต่อเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",

@@ -151,7 +151,8 @@ public static partial class AppPackageValidator
                         errors.Add($"{cat}.lines.subLines.quantity: 數量欄位必須分別是夥伴來源子表與目標子表模組的欄位");
                 }
             }
-            // s3c K-11：anyOf 的每一條和 where 同樣驗
+            // s3c K-11：anyOf 的每一條和 where 同樣驗；寫了 anyOf 就至少一條（空陣列不能當成未設定而放行所有列）
+            if (lines.AnyOf is { Count: 0 }) errors.Add($"{cat}.lines.anyOf: 至少要有一條條件；不需要條件時整個拿掉");
             foreach (var (where, wat) in (lines.AnyOf ?? []).Select((x, k) => (x, $"{cat}.lines.anyOf[{k}]")).Prepend((lines.Where!, $"{cat}.lines.where")).Where(x => x.Item1 is not null))
             {
                 if (where.Via is not null && !Of(where.Via, lines.SourceModule!))
@@ -194,6 +195,7 @@ public static partial class AppPackageValidator
             if (p.Conversions[i]?.Lines is not { SourceModule: { } sourceModule } cl) continue;
             // s3c K-11：anyOf 的每一條和 where 同樣驗
             if (cl.Where is { } w0) CheckWhere(w0, $"conversions[{i}].lines.where", sourceModule);
+            if (cl.AnyOf is { Count: 0 }) errors.Add($"conversions[{i}].lines.anyOf: 至少要有一條條件；不需要條件時整個拿掉");
             foreach (var (wk, k) in (cl.AnyOf ?? []).Select((x, k) => (x, k)))
                 if (wk is not null) CheckWhere(wk, $"conversions[{i}].lines.anyOf[{k}]", sourceModule);
         }

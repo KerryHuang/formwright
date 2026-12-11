@@ -28,5 +28,11 @@
     "en-US": "linePick.defaults from must be an active field of the trace line module, and to another field of the same type on this module that is not a derive target",
     "th": "linePick.defaults from ต้องเป็นฟิลด์ที่ใช้งานอยู่ของโมดูลรายการติดตาม และ to ต้องเป็นฟิลด์อื่นชนิดเดียวกันของโมดูลนี้ที่ไม่ใช่ปลายทาง derive",
     "vi": "linePick.defaults from phải là trường đang dùng của mô-đun dòng truy vết, to phải là trường khác cùng kiểu của mô-đun này và không phải đích derive"
+  },
+  "ConversionAnyOfEmpty": {
+    "zh-TW": "「任一成立」的明細條件至少要有一條；不需要條件時整個拿掉",
+    "en-US": "The \"any of\" line conditions need at least one condition; remove it entirely if no condition is needed",
+    "th": "เงื่อนไขรายการแบบ \"ตรงข้อใดข้อหนึ่ง\" ต้องมีอย่างน้อยหนึ่งเงื่อนไข หากไม่ต้องการเงื่อนไขให้ลบออกทั้งหมด",
+    "vi": "Điều kiện dòng \"thỏa một trong\" phải có ít nhất một điều kiện; nếu không cần điều kiện thì bỏ hẳn"
   }
 }

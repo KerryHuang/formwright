@@ -34,7 +34,12 @@ public class CoreTwoConversionTests : IDisposable
           "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [ {{string.Join(", ", fields)}} ] } ] }
         """;
 
-    public static string Package(int formatVersion = 31) => $$"""
+    private const string DefaultAnyOf = """
+        [ { "field": "soline.policy", "in": ["by_order"] },
+          { "via": "soline.item", "field": "item.kind", "in": ["service"], "onEmpty": "match" } ]
+        """;
+
+    public static string Package(int formatVersion = 31, string anyOf = DefaultAnyOf) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心二轉換（測試）" } },
@@ -60,9 +65,7 @@ public class CoreTwoConversionTests : IDisposable
               "header": { "sourceField": "bill.so", "copy": [] },
               "lines": { "sourceModule": "soline", "targetModule": "billine", "sourceLineField": "billine.src",
                 "quantity": { "from": "soline.qty", "to": "billine.qty" }, "copy": [ { "from": "soline.memo", "to": "billine.memo" } ],
-                "anyOf": [
-                  { "field": "soline.policy", "in": ["by_order"] },
-                  { "via": "soline.item", "field": "item.kind", "in": ["service"], "onEmpty": "match" } ] } }
+                "anyOf": {{anyOf}} } }
           ]
         }
         """;
@@ -145,6 +148,25 @@ public class CoreTwoConversionTests : IDisposable
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
         JsonNode.Parse((await JsonOf(await _admin.GetAsync($"{Base}/conversions/{Code}"))).GetRawText())!["definition"]!["lines"]!["anyOf"]!
             .ToJsonString().Should().Be(kept);
+    }
+
+    /// <summary>修正輪必修 2：明確送出的 anyOf 至少一條；空陣列不能被當成未設定而放行所有列。套件匯入與設計器存檔都拒絕。</summary>
+    [Fact]
+    public async Task Empty_anyOf_is_rejected_by_package_and_designer()
+    {
+        var rejected = await Import(Package(anyOf: "[]"));
+        rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await rejected.Content.ReadAsStringAsync()).Should().Contain("lines.anyOf");
+
+        (await Import(Package())).StatusCode.Should().Be(HttpStatusCode.Created);
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+        var saved = JsonNode.Parse((await JsonOf(await _admin.GetAsync($"{Base}/conversions/{Code}"))).GetRawText())!.AsObject();
+        saved.Remove("id");
+        saved["definition"]!["lines"]!["anyOf"] = new JsonArray();
+        var put = await _admin.PutAsJsonAsync($"{Base}/conversions/{Code}", saved);
+        put.StatusCode.Should().Be(HttpStatusCode.BadRequest, await put.Content.ReadAsStringAsync());
+        (await put.Content.ReadAsStringAsync()).Should().Contain("definition.lines.anyOf");
     }
 
     [Fact]

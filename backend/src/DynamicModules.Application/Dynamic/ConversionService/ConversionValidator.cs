@@ -136,7 +136,8 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         CheckCopy(lines.Copy, from, to, traceKeys, "definition.lines.copy", errors);
         if (lines.Where is { } where && !OptionsValid(where, await WhereFieldAsync(where, sourceLine, ct)))
             Err("definition.lines.where", ConversionMessages.WhereInvalid);
-        // s3c K-11：anyOf 每條同 where；onEmpty 只收 match、skip
+        // s3c K-11：anyOf 每條同 where；onEmpty 只收 match、skip。明確送出的 anyOf 至少一條（空陣列不能當成未設定而放行所有列）
+        if (lines.AnyOf is { Count: 0 }) Err("definition.lines.anyOf", MessageRef.Of(MessageText.ConversionAnyOfEmpty));
         foreach (var (w, i) in (lines.AnyOf ?? []).Select((w, i) => (w, i)))
             if (!OptionsValid(w, await WhereFieldAsync(w, sourceLine, ct)) || w.Is is not null)
                 Err($"definition.lines.anyOf[{i}]", ConversionMessages.WhereInvalid);
