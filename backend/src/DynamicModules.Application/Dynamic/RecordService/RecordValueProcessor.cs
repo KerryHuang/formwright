@@ -270,7 +270,10 @@ public static class RecordValueProcessor
             ? [id]
             : [];
 
-    /// <summary>依相依順序算出每個啟用中的公式欄位並寫回 values；結果為 null 就移除鍵。凍結的公式（skip）與簽核鎖定要保留的公式（keep）保持最後的值、不重算。</summary>
+    /// <summary>
+    /// 依相依順序算出每個啟用中的公式欄位並寫回 values；結果為 null 就移除鍵。凍結的公式（skip）與簽核鎖定要保留的公式（keep）保持最後的值、不重算。
+    /// 引用表頭（<c>{$parent.id}</c>，s3c K-03）的公式在 env 沒帶表頭時也保持原值：呼叫端手上沒有表頭，表頭也沒有在這次改。
+    /// </summary>
     /// <param name="issues">有給時收集結果空白的原因（欄位鍵 → <see cref="FormulaIssues"/>）。</param>
     public static void ApplyFormulas(Module module, Dictionary<string, JsonElement?> values, FormulaEnv env,
         IReadOnlyDictionary<long, FieldLock>? skip = null, IReadOnlySet<long>? keep = null,
@@ -279,7 +282,8 @@ public static class RecordValueProcessor
         foreach (var field in FormulaGraph.EvaluationOrder(module))
         {
             if (skip?.ContainsKey(field.Id) == true || keep?.Contains(field.Id) == true) continue;
-            var node = FormulaParser.Parse(field.Config.Formula, module).Node;
+            if (env.Parent is null && FormulaReferences.HasParent(field.Config.Formula)) continue;
+            var node = FormulaParser.Parse(field.Config.Formula, module, env.Parent?.Module).Node;
             var scale = field.Config.ResultType == "date" ? null
                 : scaleOverrides is not null && scaleOverrides.TryGetValue(field.Key, out var narrowed) ? narrowed : field.Config.Scale;
             var (result, issue) = node is null ? (null, null) : FormulaEvaluator.EvaluateWithIssue(node, module, values, env, scale);

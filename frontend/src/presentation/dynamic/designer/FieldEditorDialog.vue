@@ -196,6 +196,14 @@ const PARENT_DEFAULT_TYPES: FieldType[] = [
 ];
 const headerDetail = useModuleDetail(computed(() => moduleDetail.data.value?.detailOf ?? ''));
 const canParentDefault = computed(() => isDetailModule.value && PARENT_DEFAULT_TYPES.includes(form.type));
+// Detail formulas may reference header numbers and dates as {$parent.<id>} (s3c K-03); header rollups are rejected by the server.
+const PARENT_REFERABLE: FieldType[] = ['integer', 'decimal', 'currency', 'percent', 'date', 'formula'];
+const insertOptions = computed(() => [
+  ...referable.value,
+  ...(headerDetail.data.value?.blocks ?? []).flatMap((b) => b.fields)
+    .filter((f) => f.status === 'Active' && PARENT_REFERABLE.includes(f.type))
+    .map((f) => ({ value: `$parent.${f.id}`, label: t('designer.parentFilter.header', { name: resolveI18n(f.label, locale.value) }) })),
+]);
 const parentOptions = computed(() => (headerDetail.data.value?.blocks ?? []).flatMap((b) => b.fields)
   .filter((f) => f.status === 'Active' && f.type === form.type)
   .map((f) => ({ value: f.id, label: resolveI18n(f.label, locale.value) })));
@@ -298,7 +306,7 @@ const parentSourceSel = useSelectFilter(parentSourceOptions);
 const parentTargetSel = useSelectFilter(parentTargetOptions);
 const typeSel = useSelectFilter(typeOptions);
 const parentSel = useSelectFilter(parentOptions);
-const insertSel = useSelectFilter(referable);
+const insertSel = useSelectFilter(insertOptions);
 const insertSelEl = ref<QSelect | null>(null);
 const resultSel = useSelectFilter(resultTypeOptions);
 const sourceSel = useSelectFilter(rollupSourceOptions);
@@ -310,7 +318,7 @@ const relationSel = useSelectFilter(relationOptions);
 const onDeleteSel = useSelectFilter(onDeleteOptions);
 
 const formulaWrap = ref<HTMLElement | null>(null);
-async function insertField(id: number | null) {
+async function insertField(id: number | string | null) {
   if (id == null) return;
   insertSelEl.value?.updateInputValue('');
   const ta = formulaWrap.value?.querySelector('textarea');
@@ -476,6 +484,7 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
             />
             <div class="text-caption text-muted q-mt-xs">{{ t('designer.formula.hint') }}</div>
             <div class="text-caption text-muted q-mt-xs" data-testid="formula-calendar-hint">{{ t('designer.formula.calendarHint') }}</div>
+            <div v-if="isDetailModule" class="text-caption text-muted q-mt-xs" data-testid="formula-parent-hint">{{ t('designer.formula.parentHint') }}</div>
           </div>
           <q-select data-testid="insert-field" :model-value="null" :options="insertSel.filtered.value" :label="t('designer.formula.insertField')"
             emit-value map-options outlined dense @update:model-value="insertField" use-input input-debounce="0" @filter="insertSel.onFilter" @popup-hide="insertSel.reset" ref="insertSelEl">

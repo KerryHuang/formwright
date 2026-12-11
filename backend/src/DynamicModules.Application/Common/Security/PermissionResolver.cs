@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Formulas;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Common.Security;
@@ -20,9 +21,13 @@ public static class PermissionResolver
     /// 要執行的動作。模組有逐動作範圍列（共用主檔模組，設計 §6）時，資料範圍取「使用者所屬群組中授予這個動作者」的最寬範圍；
     /// 沒指定時用讀取的範圍。沒有逐動作範圍列的一般模組不看它，維持所有動作共用讀取範圍。
     /// </param>
+    /// <param name="parentHidden">
+    /// 明細模組的表頭欄位對這位使用者是否隱藏（<see cref="ResolveDetail"/> 給）：引用隱藏表頭欄位的明細公式（<c>{$parent.id}</c>，s3c K-03）一併隱藏。
+    /// 沒給時引用表頭的公式一律隱藏（不知道表頭看不看得到，fail closed）。
+    /// </param>
     public static EffectivePermissions Resolve(
         Module module, PermissionInputs inputs, Module? accessModule = null, RollupSourceMask? sources = null,
-        PermissionAction? forAction = null)
+        PermissionAction? forAction = null, Func<long, bool>? parentHidden = null)
     {
         var grantSource = accessModule ?? module;
         if (inputs.User.IsSystemAdmin)
@@ -30,7 +35,7 @@ public static class PermissionResolver
             if (!inputs.AiMasked) return ForSystemAdmin();
             // MCP 通道的系統管理員：動作與範圍照管理員，只遮「不提供給 AI」與依賴它的欄位（mcp1a 計畫判斷 10 第 3 點）
             var aiOnly = AiExcluded(module);
-            HideDependents(module, aiOnly, sources, pricing: true);
+            HideDependents(module, aiOnly, sources, pricing: true, parentHidden);
             return Build(new HashSet<PermissionAction>(AllActions), DataScope.All, null, aiOnly, [], []);
         }
 
@@ -72,7 +77,7 @@ public static class PermissionResolver
             hidden.UnionWith(module.Blocks.SelectMany(b => b.Fields)
                 .Where(f => f.Type == FieldType.Currency
                             || (f is { Type: FieldType.Rollup, Config.ResultType: "currency" })).Select(f => f.Id));
-        HideDependents(module, hidden, sources, pricing);
+        HideDependents(module, hidden, sources, pricing, parentHidden);
         var readOnly = access.Where(p => p.Access == FieldAccess.ReadOnly).Select(p => p.FieldId)
             .Where(id => !hidden.Contains(id)).ToHashSet();
 
@@ -91,7 +96,19 @@ public static class PermissionResolver
     public static EffectivePermissions ResolveDetail(
         Module parent, Module child, PermissionInputs parentInputs, PermissionInputs childInputs, PermissionAction? forAction = null,
         RollupSourceMask? sources = null) =>
-        Resolve(child, DetailInputs(parentInputs, childInputs), parent, sources, forAction);
+        Resolve(child, DetailInputs(parentInputs, childInputs), parent, sources, forAction, ParentHiddenOf(parent, child, parentInputs, forAction));
+
+    /// <summary>
+    /// 明細公式引用的表頭欄位是否隱藏（s3c K-03）：照使用者對表頭自己的權限算。parent 不是 child 的直接表頭（子表以最上層表頭授權）時，
+    /// 不知道直接上層的欄位可見性，引用一律當隱藏（fail closed）。
+    /// </summary>
+    private static Func<long, bool>? ParentHiddenOf(Module parent, Module child, PermissionInputs parentInputs, PermissionAction? forAction)
+    {
+        if (!child.Blocks.SelectMany(b => b.Fields).Any(f => f.Type == FieldType.Formula && FormulaReferences.HasParent(f.Config.Formula))) return null;
+        if (ModuleRelations.ParentKeyOf(child) != parent.Key) return _ => true;
+        var hidden = Resolve(parent, parentInputs, forAction: forAction).HiddenFieldIds;
+        return hidden.Contains;
+    }
 
     /// <summary>明細的權限輸入：動作軸、資料範圍、Pricing 取表頭，欄位例外、選項範圍、限定可見取明細。</summary>
     public static PermissionInputs DetailInputs(PermissionInputs parentInputs, PermissionInputs childInputs) => parentInputs with
@@ -107,7 +124,7 @@ public static class PermissionResolver
     /// （fail closed，mcp1a 第五輪審查必修 7、9）。公式引用任一隱藏欄位（含隱藏的公式）或金額結果但無 Pricing，就一併隱藏，
     /// 含停用但值仍讀得到的公式（必修 8）。畫面通道與 MCP 通道相同（#74、#75）。
     /// </summary>
-    private static void HideDependents(Module module, HashSet<long> hidden, RollupSourceMask? sources, bool pricing)
+    private static void HideDependents(Module module, HashSet<long> hidden, RollupSourceMask? sources, bool pricing, Func<long, bool>? parentHidden = null)
     {
         foreach (var f in module.Blocks.SelectMany(b => b.Fields))
         {
@@ -133,7 +150,8 @@ public static class PermissionResolver
             else if (!sources.ConditionRefs.TryGetValue(f.Id, out var refs) || refs is null || refs.Overlaps(sourceHidden))
                 hidden.Add(f.Id);
         }
-        bool Leaks(Field f) => FormulaGraph.RefsOf(f).Overlaps(hidden) || (f.Config.ResultType == "currency" && !pricing);
+        bool Leaks(Field f) => FormulaGraph.RefsOf(f).Overlaps(hidden) || (f.Config.ResultType == "currency" && !pricing)
+            || (FormulaReferences.HasParent(f.Config.Formula) && (parentHidden is null || FormulaGraph.ParentRefsOf(f).Any(parentHidden)));
         foreach (var f in FormulaGraph.EvaluationOrder(module))
             if (Leaks(f)) hidden.Add(f.Id);
         // 停用的公式不在計算順序裡，但存過的值仍會由記錄與歷程回傳：連同啟用的公式反覆掃到沒有新增為止（引用鏈可能經過停用的公式）

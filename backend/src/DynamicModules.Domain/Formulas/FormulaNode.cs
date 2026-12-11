@@ -12,6 +12,8 @@ public abstract record FormulaNode;
 public sealed record NumberNode(decimal Value) : FormulaNode;
 public sealed record TextNode(string Value) : FormulaNode;
 public sealed record FieldRefNode(long FieldId) : FormulaNode;
+/// <summary>明細公式引用的表頭欄位（<c>{$parent.id}</c>，s3c K-03）；值取自 <see cref="FormulaEnv.Parent"/>。</summary>
+public sealed record ParentRefNode(long FieldId) : FormulaNode;
 public sealed record NegateNode(FormulaNode Operand) : FormulaNode;
 public sealed record BinaryNode(char Op, FormulaNode Left, FormulaNode Right) : FormulaNode;
 public sealed record CompareNode(string Op, FormulaNode Left, FormulaNode Right) : FormulaNode;

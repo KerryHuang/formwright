@@ -7,6 +7,7 @@ using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Formulas;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
@@ -76,7 +77,9 @@ public class PreviewRowHandler(
 
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;
-        RecordValueProcessor.ApplyFormulas(module, merged, await envs.ForAsync(module, ct), perms.Frozen,
+        // 明細公式引用表頭（s3c K-03）：試算用畫面送來的表頭值；存檔時由伺服器用表頭這次存檔後的值重算
+        var formulaEnv = (await envs.ForAsync(module, ct)) with { Parent = headerValues is null ? null : new FormulaParent(directParent, headerValues) };
+        RecordValueProcessor.ApplyFormulas(module, merged, formulaEnv, perms.Frozen,
             scaleOverrides: await scales.FormulaOverridesAsync(module, merged, headerValues, ct));
 
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToList();

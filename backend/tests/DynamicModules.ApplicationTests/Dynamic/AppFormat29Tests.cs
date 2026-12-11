@@ -72,6 +72,49 @@ public class AppFormat29Tests
         Errors(p.ToJsonString()).Should().Contain(e => e.Contains(expected));
     }
 
+    private static JsonNode Inventory(int format = 29)
+    {
+        var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "inventory.app.json")))!;
+        p["formatVersion"] = format;
+        return p;
+    }
+
+    /// <summary>明細模組加一個公式欄位（K-03 的 {$parent.x} 用）。</summary>
+    private static void AddFormula(JsonNode package, string module, string formula)
+    {
+        var fields = package["modules"]!.AsArray().Single(m => (string?)m!["code"] == module)!["blocks"]![0]!["fields"]!.AsArray();
+        fields.Add(new JsonObject
+        {
+            ["code"] = "c1Formula", ["type"] = "formula", ["label"] = new JsonObject { ["zh-TW"] = "c1Formula" },
+            ["config"] = new JsonObject { ["formula"] = formula, ["resultType"] = "number" },
+        });
+    }
+
+    [Fact]
+    public void Parent_formula_needs_format_29()
+    {
+        var ok = Inventory();
+        AddFormula(ok, "receipt-line", "{qty} * {$parent.exchangeRate}");
+        Errors(ok.ToJsonString()).Should().BeEmpty();
+        Evaluator.Evaluate(JsonNode.Parse(ok.ToJsonString())).IsValid.Should().BeTrue();
+
+        var old = Inventory(28);
+        AddFormula(old, "receipt-line", "{qty} * {$parent.exchangeRate}");
+        Errors(old.ToJsonString()).Should().Contain(e => e.Contains("$parent") && e.Contains("formatVersion 29 才支援"));
+        Evaluator.Evaluate(JsonNode.Parse(old.ToJsonString())).IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("receipt", "{$parent.exchangeRate}", "只有明細模組")]
+    [InlineData("receipt-line", "{$parent.nope}", "不存在的表頭欄位 nope")]
+    [InlineData("receipt-line", "{$parent.lineTotal} * 2", "公式循環")]
+    public void Parent_formula_bad_use_is_rejected(string module, string formula, string expected)
+    {
+        var p = Inventory();
+        AddFormula(p, module, formula);
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains(expected));
+    }
+
     [Fact]
     public void Pattern_on_non_text_field_is_rejected()
     {

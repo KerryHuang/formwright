@@ -31,9 +31,19 @@ public static partial class AppPackageValidator
         // 貢獻欄位是限定可見的欄位，加上引用它們的公式（逐層），和執行期 EventValidator 的規則一致（審查待決 7）
         var restricted = p.Contributions.Where(c => c?.Master is not null && c.Module is not null)
             .SelectMany(c => c.Fields.Where(f => f is not null).Select(f => Qualify($"{c.Master}/{c.Module}", f.Code))).ToHashSet();
+        var detailParents = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var dm in p.Modules)
+            if (dm.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => ConfigString(f.Config, "relation") == "detail") is { } detailLink
+                && ConfigObject(detailLink.Config, "refTarget") is { } detailTarget && ConfigString(detailTarget, "key") is { } headerKey)
+                detailParents[dm.Code] = headerKey;
         var formulas = p.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).Select(f => (Scope: m.Code, Field: f)))
             .Concat(p.Contributions.Where(c => c?.Master is not null && c.Module is not null).SelectMany(c => c.Fields.Where(f => f is not null).Select(f => (Scope: $"{c.Master}/{c.Module}", Field: f))))
-            .Select(x => (Name: Qualify(x.Scope, x.Field.Code), Refs: FormulaOf(x.Field) is { } fx ? FormulaCodes(fx).Select(t => t.Contains('.') ? t : Qualify(x.Scope, t)).ToList() : []))
+            .Select(x => (Name: Qualify(x.Scope, x.Field.Code), Refs: FormulaOf(x.Field) is { } fx
+                ? FormulaCodes(fx).Select(t => t.Contains('.') ? t : Qualify(x.Scope, t))
+                    // 明細公式引用表頭（s3c K-03）：表頭欄位看不到，引用它的明細公式也看不到
+                    .Concat(detailParents.TryGetValue(x.Scope, out var headerCode) ? ParentFormulaCodes(fx).Select(t => Qualify(headerCode, t)) : [])
+                    .ToList()
+                : []))
             .Where(x => x.Refs.Count > 0).ToList();
         for (var grew = true; grew;)
         {

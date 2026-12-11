@@ -146,7 +146,7 @@
         "modules": { "items": { "properties": { "views": { "items": { "not": { "anyOf": [ { "required": ["display"] }, { "required": ["board"] } ] } } } } } } } }
     },
     {
-      "$comment": "格式 28 以下不收格式 29 的鍵（s3c1）：欄位設定 pattern（K-10），與伺服器驗證一致（整份拒絕）",
+      "$comment": "格式 28 以下不收格式 29 的鍵（s3c1）：欄位設定 pattern（K-10）、公式的 {$parent.欄位}（K-03），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 28 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore29" } } } } } } } },
@@ -474,7 +474,7 @@
       "then": { "required": ["board"], "properties": { "columns": { "maxItems": 0 } } },
       "else": { "not": { "required": ["board"] } }
     },
-    "fieldBefore29": { "properties": { "config": { "not": { "required": ["pattern"] } } } },
+    "fieldBefore29": { "properties": { "config": { "not": { "required": ["pattern"] }, "properties": { "formula": { "not": { "pattern": "\\{\\$parent\\." } } } } } },
     "fieldBefore28": { "properties": { "config": { "not": { "required": ["fromUser"] } } } },
     "fieldBefore24": { "properties": { "config": { "properties": { "lookup": { "required": ["module", "match"] } } } } },
     "fieldBefore23": { "properties": { "config": { "properties": {

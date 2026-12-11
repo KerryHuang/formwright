@@ -33,7 +33,10 @@ public static class FormulaEvaluator
         var fields = new Dictionary<long, Field>();
         foreach (var f in module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active))
             fields.TryAdd(f.Id, f);
-        var run = new Run(fields, values, env);
+        var parentFields = new Dictionary<long, Field>();
+        foreach (var f in env.Parent?.Module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active) ?? [])
+            parentFields.TryAdd(f.Id, f);
+        var run = new Run(fields, values, env, parentFields);
         object? result;
         try { result = run.Eval(node); }
         catch (OverflowException) { return (null, null); }
@@ -51,7 +54,8 @@ public static class FormulaEvaluator
     private static JsonElement ToJson(decimal d) =>
         JsonDocument.Parse(d.ToString("0.############################", CultureInfo.InvariantCulture)).RootElement.Clone();
 
-    private sealed class Run(Dictionary<long, Field> fields, IReadOnlyDictionary<string, JsonElement?> values, FormulaEnv env)
+    private sealed class Run(
+        Dictionary<long, Field> fields, IReadOnlyDictionary<string, JsonElement?> values, FormulaEnv env, Dictionary<long, Field> parentFields)
     {
         public string? Issue { get; private set; }
 
@@ -68,7 +72,11 @@ public static class FormulaEvaluator
                     if (rf.Type == FieldType.Boolean)
                         return values.TryGetValue(rf.Key, out var bv) && bv is { ValueKind: JsonValueKind.True };
                     // 履約欄位沒存過值視同 0（同履約回寫，s2g4 D-51）
-                    return ReadField(rf) ?? (rf.Config.TraceTotal is not null ? 0m : null);
+                    return ReadField(rf, values) ?? (rf.Config.TraceTotal is not null ? 0m : null);
+                case ParentRefNode pr:
+                    // 表頭欄位（s3c K-03）：沒有表頭在手、或欄位已停用是空白；解析時只收數字與日期
+                    if (env.Parent is not { } parent || !parentFields.TryGetValue(pr.FieldId, out var pf)) return null;
+                    return ReadField(pf, parent.Values) ?? (pf.Config.TraceTotal is not null ? 0m : null);
                 case NegateNode neg: return Eval(neg.Operand) is decimal v ? -v : null;
                 case BinaryNode b:
                     if (Eval(b.Left) is not decimal l || Eval(b.Right) is not decimal r2) return null;
@@ -209,7 +217,7 @@ public static class FormulaEvaluator
             return n;
         }
 
-        private object? ReadField(Field f)
+        private object? ReadField(Field f, IReadOnlyDictionary<string, JsonElement?> values)
         {
             if (!values.TryGetValue(f.Key, out var raw) || raw is not { } v
                 || v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;

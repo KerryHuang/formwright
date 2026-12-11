@@ -37,9 +37,29 @@ public static class FormulaReferences
 
     public static bool IsId(string token) => token.Length > 0 && token.All(char.IsAsciiDigit);
 
+    /// <summary>明細公式引用表頭欄位的前綴（<c>{$parent.x}</c>，s3c K-03）；x 在資料庫是欄位 Id，在套件與範本是欄位代號。</summary>
+    public const string ParentPrefix = "$parent.";
+
+    /// <summary>引用是否為 <c>$parent.x</c>（x 不空、不含點與空白）。</summary>
+    public static bool IsParent(string token) =>
+        token.StartsWith(ParentPrefix, StringComparison.Ordinal) && token.Length > ParentPrefix.Length
+        && !token.AsSpan(ParentPrefix.Length).ContainsAny(". \t");
+
+    /// <summary><c>$parent.&lt;Id&gt;</c> 的表頭欄位 Id；不是這種寫法回 null。</summary>
+    public static long? ParentIdOf(string token) =>
+        IsParent(token) && IsId(token[ParentPrefix.Length..])
+            ? long.Parse(token.AsSpan(ParentPrefix.Length), System.Globalization.CultureInfo.InvariantCulture) : null;
+
+    /// <summary>引號外以 <c>{$parent.&lt;Id&gt;}</c> 引用的表頭欄位 Id。</summary>
+    public static IEnumerable<long> ParentFieldIds(string? expr) =>
+        Tokens(expr).Select(ParentIdOf).OfType<long>();
+
+    /// <summary>公式是否引用表頭（任何 <c>$parent.</c> 寫法）。</summary>
+    public static bool HasParent(string? expr) => Tokens(expr).Any(IsParent);
+
     /// <summary>積木包的「模組.欄位」引用：剛好一個點、兩邊不空、沒有空白。</summary>
     public static bool IsQualified(string token) =>
-        token.Split('.') is [{ Length: > 0 } m, { Length: > 0 } f] && !m.Any(char.IsWhiteSpace) && !f.Any(char.IsWhiteSpace);
+        !IsParent(token) && token.Split('.') is [{ Length: > 0 } m, { Length: > 0 } f] && !m.Any(char.IsWhiteSpace) && !f.Any(char.IsWhiteSpace);
 
     /// <summary>引號外每個引用的（左大括號位置、右大括號位置）。</summary>
     private static IEnumerable<(int Start, int End)> Spans(string s)

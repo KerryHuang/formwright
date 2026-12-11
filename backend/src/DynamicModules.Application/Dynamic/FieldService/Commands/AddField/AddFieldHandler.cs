@@ -98,7 +98,7 @@ public class AddFieldHandler(
 
         if (request.Type == FieldType.Formula)
         {
-            var bad = FieldRules.CheckFormula(module, 0, config);
+            var bad = FieldRules.CheckFormula(module, 0, config, await FieldRules.FormulaParentAsync(module, modules, ct));
             if (bad is not null) return bad;
             if (await scheduleCheck.CheckAsync(config.Formula, ct) is { } unknownSchedule) return unknownSchedule;
         }
@@ -147,7 +147,7 @@ public class AddFieldHandler(
         field.Key = $"f_{field.Id}";
         int? preserved = null;
         if (request.Type == FieldType.Formula)
-            preserved = await FormulaRecalc.RecalculateAsync(module, records, registry, rollups, loader, time.Today, ct, locks);
+            preserved = await FormulaRecalc.RecalculateAsync(module, records, registry, rollups, loader, time.Today, ct, locks, modules);
         else if (request.Type == FieldType.Rollup)
             preserved = await rollups.RecalculateModuleAsync(module, time.Today, ct);
         module.TouchVersion(user.UserId, now);

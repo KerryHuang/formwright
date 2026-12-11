@@ -510,15 +510,32 @@ public static partial class FieldRules
         computed == FormulaValueType.Date ? resultType == "date" : resultType is "number" or "currency";
 
     /// <summary>公式欄位：解析、結果型別、循環引用依序檢查；module 需是已有 Id 的已存檔模組。</summary>
-    public static ServiceResult? CheckFormula(Module module, long fieldId, FieldConfig config)
+    /// <param name="parent">module 是明細模組時的表頭模組（<see cref="FormulaParentAsync"/>）；公式才能用 <c>{$parent.id}</c>（s3c K-03）。</param>
+    public static ServiceResult? CheckFormula(Module module, long fieldId, FieldConfig config, Module? parent = null)
     {
-        var parsed = FormulaParser.Parse(config.Formula, module);
+        var parsed = FormulaParser.Parse(config.Formula, module, parent);
         if (parsed.Error is not null) return Invalid("Config.Formula", $"公式不正確：{parsed.Error}");
         if (!ResultTypeMatches(parsed.Type, config.ResultType)) return Invalid("Config.ResultType", ResultTypeMismatchError);
         if (fieldId != 0 && FormulaGraph.HasCycle(module, fieldId, parsed.FieldRefs))
             return Invalid("Config.Formula", "公式有循環引用");
+        // 表頭的彙總在明細之後才算：明細公式引用它（或依賴它的表頭公式）會形成循環或讀到舊值，一律擋（s3c §10.3）
+        if (parent is not null && parent.Blocks.SelectMany(b => b.Fields)
+                .Any(f => parsed.ParentRefs.Contains(f.Id) && ModuleRelations.DependsOnRollup(parent, f)))
+            return InvalidRef("Config.Formula", MessageText.FormulaParentCycle);
         return null;
     }
+
+    /// <summary>明細模組的表頭模組（含欄位），給公式解析 <c>{$parent.id}</c>；不是明細模組回 null。</summary>
+    public static async Task<Module?> FormulaParentAsync(Module module, IModuleRepository modules, CancellationToken ct) =>
+        ModuleRelations.ParentKeyOf(module) is { } key ? await modules.GetByKeyAsync(key, includeChildren: true, ct) : null;
+
+    /// <summary>
+    /// 引用 field 的明細公式（<c>{$parent.id}</c>，s3c K-03）：表頭欄位停用或改成依賴彙總前要看。回第一個找到的公式欄位與所在模組。
+    /// </summary>
+    public static async Task<Field?> DetailFormulaUsingAsync(Module header, long fieldId, IModuleRepository modules, CancellationToken ct) =>
+        (await RecordService.DetailWriter.ReadableDetailModulesAsync(modules, header, ct))
+            .SelectMany(c => c.Blocks.SelectMany(b => b.Fields))
+            .FirstOrDefault(f => f is { Type: FieldType.Formula, Status: FieldStatus.Active } && FormulaGraph.ParentRefsOf(f).Contains(fieldId));
 
     public static ServiceResult Invalid(string key, MessageRef message) => ServiceResult.Invalid(key, message);
 

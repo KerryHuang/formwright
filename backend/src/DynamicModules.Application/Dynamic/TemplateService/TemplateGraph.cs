@@ -39,6 +39,7 @@ public sealed partial class TemplateGraph
     public static TemplateGraph Build(TemplatePackage package)
     {
         var fields = AllFields(package);
+        var parents = TemplateInstantiator.DetailParentsOf(package);
         var dependsOn = new Dictionary<string, List<string>>();
         var locked = new HashSet<string>();
 
@@ -57,7 +58,12 @@ public sealed partial class TemplateGraph
                 void Add(string q) { if (fields.ContainsKey(q) && !deps.Contains(q)) deps.Add(q); }
 
                 if (FormulaOf(field) is { } formula)
+                {
                     foreach (var code in FormulaCodes(formula)) Add(Qualify(module.Code, code));
+                    // 明細公式引用表頭（s3c K-03）：表頭欄位先建
+                    if (parents.TryGetValue(module.Code, out var parentCode))
+                        foreach (var code in ParentFormulaCodes(formula)) Add(Qualify(parentCode, code));
+                }
 
                 if (RollupOf(field) is { } rollup)
                 {
@@ -195,7 +201,14 @@ public sealed partial class TemplateGraph
     [GeneratedRegex(@"^opt_([a-z][a-z0-9_-]*)$")]
     internal static partial Regex OptionReference();
 
-    internal static IEnumerable<string> FormulaCodes(string formula) => Domain.Formulas.FormulaReferences.Tokens(formula);
+    /// <summary>公式引用的同模組欄位代號；<c>$parent.x</c>（表頭欄位，s3c K-03）另由 <see cref="ParentFormulaCodes"/> 取。</summary>
+    internal static IEnumerable<string> FormulaCodes(string formula) =>
+        Domain.Formulas.FormulaReferences.Tokens(formula).Where(t => !Domain.Formulas.FormulaReferences.IsParent(t));
+
+    /// <summary>公式以 <c>{$parent.x}</c> 引用的表頭欄位代號 x（s3c K-03）。</summary>
+    internal static IEnumerable<string> ParentFormulaCodes(string formula) =>
+        Domain.Formulas.FormulaReferences.Tokens(formula).Where(Domain.Formulas.FormulaReferences.IsParent)
+            .Select(t => t[Domain.Formulas.FormulaReferences.ParentPrefix.Length..]);
 
     /// <summary>只有公式欄位的 formula 是引用；其他型別帶 formula 由 TemplateValidator 擋下。</summary>
     internal static string? FormulaOf(TemplateField field) =>

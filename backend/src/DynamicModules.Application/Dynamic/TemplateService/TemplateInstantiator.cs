@@ -597,7 +597,12 @@ public sealed class TemplateInstantiator(
             // formula、rollup 只在公式、彙總欄位才是引用（TemplateGraph 的定義）
             if (TemplateGraph.FormulaOf(f) is not null && Str(node["formula"]) is { } formula)
                 node["formula"] = Domain.Formulas.FormulaReferences.Replace(formula,
-                    code => Fields[TemplateGraph.Qualify(m, code)].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    code => Domain.Formulas.FormulaReferences.IsParent(code)
+                        // 明細公式引用表頭（s3c K-03）：表頭欄位代號換成 Id
+                        ? Domain.Formulas.FormulaReferences.ParentPrefix + Fields[TemplateGraph.Qualify(
+                            DetailParentsOf(p).GetValueOrDefault(m) ?? DetailParents?.GetValueOrDefault(m),
+                            code[Domain.Formulas.FormulaReferences.ParentPrefix.Length..])].ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        : Fields[TemplateGraph.Qualify(m, code)].ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (node["defaultValue"] is { } dv && TemplateGraph.IsOptionField(f)) node["defaultValue"] = OptionValue(m, dv);
             if (node["refTarget"] is JsonObject target && Str(target["kind"]) == ReferenceTarget.ModuleKind
                 && Str(target["key"]) is { } targetKey)

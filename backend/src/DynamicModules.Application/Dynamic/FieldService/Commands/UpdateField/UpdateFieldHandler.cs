@@ -128,8 +128,12 @@ public class UpdateFieldHandler(
 
         if (field.Type == FieldType.Formula)
         {
-            var bad = FieldRules.CheckFormula(module, field.Id, config);
+            var bad = FieldRules.CheckFormula(module, field.Id, config, await FieldRules.FormulaParentAsync(module, modules, ct));
             if (bad is not null) return bad;
+            // 明細公式引用這個表頭公式（s3c K-03）：不能改成依賴彙總（彙總在明細之後才算）
+            if (ModuleRelations.DependsOnRollup(module, new Field { Id = field.Id, Type = field.Type, Config = config })
+                && await FieldRules.DetailFormulaUsingAsync(module, field.Id, modules, ct) is { } user)
+                return ServiceResult.Invalid("Config.Formula", MessageRef.Of(MessageText.FormulaParentDependsOnRollup, user.LabelI18n));
             if (await scheduleCheck.CheckAsync(config.Formula, ct) is { } unknownSchedule) return unknownSchedule;
             // 改公式後可能變成引用隱藏／限定可見欄位的衍生公式：新變成看不到的欄位若被事件複製且沒有 allowHiddenSource，拒絕這次修改（第三輪 4）
             if (field.Config.Formula != config.Formula)
@@ -225,7 +229,7 @@ public class UpdateFieldHandler(
         int? preserved = null;   // 只算被修改的模組本身；連帶重算的父模組不加
         if (field.Type == FieldType.Formula
             && (old.Formula != config.Formula || old.Scale != config.Scale || old.ResultType != config.ResultType))
-            preserved = await FormulaRecalc.RecalculateAsync(module, records, registry, rollups, loader, time.Today, ct, locks);
+            preserved = await FormulaRecalc.RecalculateAsync(module, records, registry, rollups, loader, time.Today, ct, locks, modules);
         else
         {
             if (field is { Type: FieldType.Rollup, Status: FieldStatus.Active } && RollupChanged(old.Rollup, config.Rollup))

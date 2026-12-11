@@ -431,7 +431,11 @@ public static class AppJson
         if (version >= AppPackageValidator.CoreOneFormatVersion) return errors;
         string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.CoreOneFormatVersion} 才支援 {key}";
         foreach (var (at, config) in FieldConfigs(obj))
+        {
             if (config.ContainsKey("pattern")) errors.Add(Need(at, "config.pattern"));
+            if (config["formula"] is JsonValue fx && fx.TryGetValue<string>(out var formula) && Domain.Formulas.FormulaReferences.HasParent(formula))
+                errors.Add(Need(at, "公式的 {$parent.欄位}"));
+        }
         return errors;
     }
 

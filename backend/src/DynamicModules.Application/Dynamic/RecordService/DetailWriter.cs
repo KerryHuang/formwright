@@ -9,6 +9,7 @@ using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Formulas;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -155,8 +156,25 @@ public class DetailWriter(
                     RefKey(scaleBefore.GetValueOrDefault($"f_{id}")) != RefKey(scaleAfter.GetValueOrDefault($"f_{id}"))));
             }
 
+            // 明細公式引用表頭（{$parent.id}，s3c K-03）：用表頭這次存檔後的值求值；引用的表頭欄位這次改了，沒送上來的既有列也重算
+            var formulaParentRefs = child.Blocks.SelectMany(b => b.Fields)
+                .Where(f => f is { Type: FieldType.Formula, Status: FieldStatus.Active }).SelectMany(FormulaGraph.ParentRefsOf).ToHashSet();
+            FormulaParent? formulaParent = null;
+            var formulaParentChanged = false;
+            if (formulaParentRefs.Count > 0 && headerValues is not null)
+            {
+                var headerAfter = await SavedHeaderAsync();
+                formulaParent = new FormulaParent(parent, headerAfter);
+                if (parentRecord is not null)
+                {
+                    var headerBefore = RecordValueProcessor.Parse(parentRecord.ValuesJson);
+                    formulaParentChanged = parent.Blocks.SelectMany(b => b.Fields).Where(f => formulaParentRefs.Contains(f.Id))
+                        .Any(f => RawOf(headerBefore.GetValueOrDefault(f.Key)) != RawOf(headerAfter.GetValueOrDefault(f.Key)));
+                }
+            }
+
             var rows = details?.GetValueOrDefault(child.Key) ?? [];
-            if (changedParentRefs.Count > 0)
+            if (changedParentRefs.Count > 0 || formulaParentChanged)
             {
                 var sentIds = rows.Where(r => r.Id is not null).Select(r => r.Id!.Value).ToHashSet();
                 rows = [.. rows, .. existing.Where(r => !sentIds.Contains(r.Id)).Select(r => new DetailRowInput(r.Id, [], r.RowVersion))];
@@ -171,7 +189,7 @@ public class DetailWriter(
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
                         needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows,
                         headerState, mirroredHeader is not null, chainHeader, changedParentRefs, scaleHeader, action,
-                        headerValues is null ? null : SavedHeaderAsync) is { } rowFailure)
+                        headerValues is null ? null : SavedHeaderAsync, formulaParent) is { } rowFailure)
                     return new DetailPlan { Failure = rowFailure };
 
             // 表頭的上層改了：這次沒送上來的既有列一樣要屬於新的上層
@@ -205,6 +223,9 @@ public class DetailWriter(
         return plan;
     }
 
+    /// <summary>值的原文（比較表頭欄位這次有沒有改）；沒有值與 null 視同相同。</summary>
+    private static string? RawOf(JsonElement? v) => v is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } e ? e.GetRawText() : null;
+
     /// <summary>以 parent 為表頭、可查閱（Active 或 Closed）的明細模組（含區塊、欄位、規則），依 Key 排序。</summary>
     internal static async Task<List<Module>> ReadableDetailModulesAsync(IModuleRepository modules, Module parent, CancellationToken ct)
     {
@@ -226,7 +247,7 @@ public class DetailWriter(
         bool keepComputedRows = false, HeaderState? header = null, bool mirrors = false,
         IReadOnlyDictionary<string, JsonElement?>? chainHeader = null, IReadOnlySet<long>? changedParentRefs = null,
         IReadOnlyDictionary<string, JsonElement?>? scaleHeader = null, PermissionAction action = PermissionAction.Edit,
-        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null)
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null, FormulaParent? formulaParent = null)
     {
         Record? record = null;
         Dictionary<string, JsonElement?>? previous = null;
@@ -301,7 +322,7 @@ public class DetailWriter(
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;
         var scaleOverrides = await scales.FormulaOverridesAsync(set.Child, merged, scaleHeader, ct);
-        var formulaEnv = await envs.ForAsync(set.Child, ct);
+        var formulaEnv = (await envs.ForAsync(set.Child, ct)) with { Parent = formulaParent };
         Dictionary<string, JsonElement?> CopyOfInput()
         {
             var copy = new Dictionary<string, JsonElement?>(input);

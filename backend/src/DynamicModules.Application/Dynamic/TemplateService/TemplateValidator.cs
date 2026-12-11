@@ -222,6 +222,21 @@ public static partial class TemplateValidator
         if (FormulaOf(f) is { } formula)
             foreach (var code in FormulaCodes(formula).Where(c => !fields.ContainsKey(c)).Distinct())
                 errors.Add($"{at}: 公式引用了不存在的欄位 {code}");
+        if (FormulaOf(f) is { } parentFormula && ParentFormulaCodes(parentFormula).Distinct().ToList() is { Count: > 0 } parentCodes)
+        {
+            // 明細公式引用表頭（s3c K-03）：只能在明細模組、表頭欄位要存在且不是彙總（彙總在明細之後才算，形成公式循環）
+            var headerCode = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => ConfigString(x.Config, "relation") == "detail") is { } link
+                && ConfigObject(link.Config, "refTarget") is { } rt ? ConfigString(rt, "key") : null;
+            if (headerCode is null || !modules.TryGetValue(headerCode, out var header))
+                errors.Add($"{at}: 只有明細模組的公式能引用表頭欄位（$parent）");
+            else
+                foreach (var code in parentCodes)
+                {
+                    var target = header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Code == code);
+                    if (target is null) errors.Add($"{at}: 公式引用了不存在的表頭欄位 {code}");
+                    else if (target.Type == FieldType.Rollup) errors.Add($"{at}: 公式循環：明細公式不能引用表頭的彙總欄位 {code}");
+                }
+        }
 
         if (f.Type == FieldType.Formula && !FieldRules.IsFormulaResultType(ConfigString(config, "resultType")))
             errors.Add($"{at}: {FieldRules.ResultTypeError}");

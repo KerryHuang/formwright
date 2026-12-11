@@ -290,7 +290,8 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                     : Text(Common.MessageText.ExportFieldRefOutsidePackages, Label(f));
             }
             if (f.Config.Formula is { } formula
-                && Domain.Formulas.FormulaReferences.FieldIds(formula).Any(id => !Exported.Contains(id)))
+                && Domain.Formulas.FormulaReferences.FieldIds(formula).Concat(Domain.Formulas.FormulaReferences.ParentFieldIds(formula))
+                    .Any(id => !Exported.Contains(id)))
                 return unresolved;
             if (f.Type == FieldType.Rollup && f.Config.Rollup is { } rollup)
             {
@@ -309,7 +310,9 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
             var node = JsonSerializer.SerializeToNode(f.Config, TemplateJson.Options)!.AsObject();
             if (f.Config.Formula is { } formula)
                 node["formula"] = Domain.Formulas.FormulaReferences.Replace(formula,
-                    t => Domain.Formulas.FormulaReferences.IsId(t) ? Code(long.Parse(t, System.Globalization.CultureInfo.InvariantCulture)) : null);
+                    t => Domain.Formulas.FormulaReferences.IsId(t) ? Code(long.Parse(t, System.Globalization.CultureInfo.InvariantCulture))
+                        : Domain.Formulas.FormulaReferences.ParentIdOf(t) is { } parentId ? Domain.Formulas.FormulaReferences.ParentPrefix + Code(parentId)
+                        : null);
             if (node["defaultValue"] is { } dv && IsOptionField(f))
             {
                 if (OptionValue(dv) is { } converted) node["defaultValue"] = converted;

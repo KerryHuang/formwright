@@ -63,6 +63,10 @@ public static partial class FormulaGraph
         module.Blocks.OrderBy(b => b.Sequence).SelectMany(b => b.Fields.OrderBy(f => f.Sequence))
             .Where(f => f.Type == FieldType.Formula && f.Status == FieldStatus.Active).ToList();
 
+    /// <summary>公式文字中以 {$parent.id} 引用的表頭欄位 Id（s3c K-03）。</summary>
+    public static HashSet<long> ParentRefsOf(Field f) =>
+        FormulaReferences.ParentFieldIds(f.Config.Formula).ToHashSet();
+
     /// <summary>公式文字中以 {id} 引用的欄位 Id。</summary>
     public static HashSet<long> RefsOf(Field f) =>
         FormulaReferences.FieldIds(f.Config.Formula).ToHashSet();

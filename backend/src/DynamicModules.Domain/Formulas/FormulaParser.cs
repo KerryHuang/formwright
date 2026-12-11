@@ -6,7 +6,11 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Domain.Formulas;
 
 public sealed record FormulaParseResult(
-    FormulaNode? Node, FormulaValueType Type, IReadOnlySet<long> FieldRefs, string? Error);
+    FormulaNode? Node, FormulaValueType Type, IReadOnlySet<long> FieldRefs, string? Error)
+{
+    /// <summary>以 <c>{$parent.id}</c> 引用的表頭欄位 Id（s3c K-03）；解析失敗或沒有引用時是空集合。</summary>
+    public IReadOnlySet<long> ParentRefs { get; init; } = new HashSet<long>();
+}
 
 /// <summary>公式遞迴下降 parser；純函式，只看啟用中的欄位。Error 不含前綴。</summary>
 public static class FormulaParser
@@ -16,20 +20,24 @@ public static class FormulaParser
 
     private sealed class ParseException(string message) : Exception(message);
 
-    private enum Tk { Number, Field, Ident, Op, LParen, RParen, Comma, String, End }
+    private enum Tk { Number, Field, ParentField, Ident, Op, LParen, RParen, Comma, String, End }
 
     private readonly record struct Token(Tk Kind, string Text);
 
-    public static FormulaParseResult Parse(string? expression, Module module)
+    /// <param name="parent">
+    /// module 是明細模組時的表頭模組：公式可以用 <c>{$parent.id}</c> 引用它的數字與日期欄位（s3c K-03）；null 時出現這種引用是錯誤。
+    /// </param>
+    public static FormulaParseResult Parse(string? expression, Module module, Module? parent = null)
     {
         var refs = new HashSet<long>();
+        var parentRefs = new HashSet<long>();
         try
         {
             if (string.IsNullOrWhiteSpace(expression)) throw new ParseException("運算式是空的");
             if (expression.Length > MaxLength) throw new ParseException("運算式太長");
-            var p = new Parser(Tokenize(expression), module, refs);
+            var p = new Parser(Tokenize(expression), module, refs, parent: parent, parentRefs: parentRefs);
             var (node, type) = p.ParseAll();
-            return new FormulaParseResult(node, type, refs, null);
+            return new FormulaParseResult(node, type, refs, null) { ParentRefs = parentRefs };
         }
         catch (ParseException e)
         {
@@ -129,6 +137,12 @@ public static class FormulaParser
                 var end = s.IndexOf('}', i);
                 if (end < 0) throw new ParseException("語法錯誤");
                 var inner = s[(i + 1)..end];
+                if (!lineCodes && FormulaReferences.ParentIdOf(inner) is { } parentId)
+                {
+                    tokens.Add(new Token(Tk.ParentField, parentId.ToString(CultureInfo.InvariantCulture)));
+                    i = end + 1;
+                    continue;
+                }
                 if (inner.Length == 0 || !inner.All(ch => lineCodes ? char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-' : char.IsAsciiDigit(ch)))
                     throw new ParseException("語法錯誤");
                 tokens.Add(new Token(Tk.Field, inner));
@@ -169,7 +183,9 @@ public static class FormulaParser
         return tokens;
     }
 
-    private sealed class Parser(List<Token> tokens, Module? module, HashSet<long> refs, IReadOnlyDictionary<string, long>? lines = null)
+    private sealed class Parser(
+        List<Token> tokens, Module? module, HashSet<long> refs, IReadOnlyDictionary<string, long>? lines = null,
+        Module? parent = null, HashSet<long>? parentRefs = null)
     {
         private static readonly HashSet<string> CompareOps = ["=", "<>", "<", "<=", ">", ">="];
 
@@ -292,6 +308,9 @@ public static class FormulaParser
                 case Tk.Field:
                     _pos++;
                     return FieldRef(t.Text);
+                case Tk.ParentField:
+                    _pos++;
+                    return ParentRef(t.Text);
                 case Tk.String:
                     _pos++;
                     return (new TextNode(t.Text), FormulaValueType.Text);
@@ -325,6 +344,22 @@ public static class FormulaParser
                 ?? throw new ParseException($"欄位 {id} 的型別不能用在公式");
             refs.Add(id);
             return (new FieldRefNode(id), type);
+        }
+
+        /// <summary>
+        /// 表頭欄位（s3c K-03）：只收數字與日期（含結果是數字或日期的公式與彙總），布林、日期時間、班別參照不收；
+        /// 是否形成循環由呼叫端（設計器）判斷。
+        /// </summary>
+        private (FormulaNode, FormulaValueType) ParentRef(string text)
+        {
+            if (parent is null || parentRefs is null) throw new ParseException("只有明細模組的公式能引用表頭欄位");
+            var id = long.Parse(text, CultureInfo.InvariantCulture);
+            var field = parent.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active)
+                ?? throw new ParseException($"表頭欄位 {id} 不存在或未啟用");
+            var type = FormulaFieldTypes.ValueTypeOf(field) is { } t && t is FormulaValueType.Number or FormulaValueType.Date
+                ? t : throw new ParseException($"表頭欄位 {id} 的型別不能用在明細公式");
+            parentRefs.Add(id);
+            return (new ParentRefNode(id), type);
         }
 
         private bool IsIntegerField(long id) =>

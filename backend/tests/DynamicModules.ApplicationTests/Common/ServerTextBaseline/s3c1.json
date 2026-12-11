@@ -16,5 +16,23 @@
     "en-US": "The format pattern must be a valid regular expression of at most {0} characters (backreferences and lookarounds are not supported)",
     "th": "รูปแบบต้องเป็นนิพจน์ปกติที่ถูกต้อง ยาวไม่เกิน {0} ตัวอักษร (ไม่รองรับการอ้างอิงย้อนกลับและ lookaround)",
     "vi": "Mẫu định dạng phải là biểu thức chính quy hợp lệ, tối đa {0} ký tự (không hỗ trợ tham chiếu ngược và lookaround)"
+  },
+  "FormulaParentCycle": {
+    "zh-TW": "公式循環：明細公式不能引用表頭的彙總，或依賴彙總的表頭公式",
+    "en-US": "Circular formula: a detail formula cannot reference a header rollup or a header formula that depends on a rollup",
+    "th": "สูตรวนซ้ำ: สูตรของรายการย่อยอ้างอิงฟิลด์สรุปของส่วนหัว หรือสูตรส่วนหัวที่ขึ้นกับฟิลด์สรุปไม่ได้",
+    "vi": "Công thức vòng: công thức chi tiết không được tham chiếu trường tổng hợp của phần đầu, hoặc công thức phần đầu phụ thuộc trường tổng hợp"
+  },
+  "FormulaParentDependsOnRollup": {
+    "zh-TW": "公式循環：明細公式「{0}」引用這個欄位，它不能改成依賴彙總",
+    "en-US": "Circular formula: the detail formula \"{0}\" references this field, so it cannot depend on a rollup",
+    "th": "สูตรวนซ้ำ: สูตรรายการย่อย「{0}」อ้างอิงฟิลด์นี้ จึงเปลี่ยนให้ขึ้นกับฟิลด์สรุปไม่ได้",
+    "vi": "Công thức vòng: công thức chi tiết \"{0}\" tham chiếu trường này nên không thể phụ thuộc trường tổng hợp"
+  },
+  "FieldUsedByDetailFormula": {
+    "zh-TW": "明細公式「{0}」引用這個欄位，不能停用",
+    "en-US": "The detail formula \"{0}\" references this field, so it cannot be disabled",
+    "th": "สูตรรายการย่อย「{0}」อ้างอิงฟิลด์นี้ จึงปิดใช้งานไม่ได้",
+    "vi": "Công thức chi tiết \"{0}\" tham chiếu trường này nên không thể vô hiệu hóa"
   }
 }
