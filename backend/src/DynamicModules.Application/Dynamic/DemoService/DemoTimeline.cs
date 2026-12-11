@@ -45,6 +45,7 @@ public sealed class DemoPlan(DateOnly today, Random random, IReadOnlyDictionary<
     /// <summary>
     /// 接手系統建立的記錄（例：訂單確認時由事件建出的工令）：find 找到並（可選）更新它，回應回填到回傳的 DemoRecord，
     /// 後面的步驟與其他情境照 Create 的記錄使用。
+    /// find 內經 <c>ctx.Sender</c> 連送多個請求時，每個請求前都會清掉每請求狀態（寫入日誌等），行為同各自一步（#257）。
     /// </summary>
     public DemoRecord Adopt(string moduleCode, DateTime at, string userId, string label, Func<DemoContext, CancellationToken, Task<ServiceResult>> find)
     {
@@ -82,7 +83,12 @@ public sealed class DemoPlan(DateOnly today, Random random, IReadOnlyDictionary<
     public void Refresh(DemoRecord r, DateTime at, string userId, string label) =>
         Add(at, userId, label, async (ctx, ct) => Fill(r, await ctx.Sender.Send(new GetRecordRequest(r.Id), ct)));
 
-    /// <summary>不回填記錄的一般步驟（例如在任務上留言）；run 回傳失敗時整個產生停下。</summary>
+    /// <summary>
+    /// 不回填記錄的一般步驟（例如在任務上留言）；run 回傳失敗時整個產生停下。
+    /// run 內經 <c>ctx.Sender</c> 連送多個請求時，每個請求前都會清掉每請求狀態（寫入日誌、事件額度、追蹤中的實體），
+    /// 行為同各自一步：同一個 run 內「建立」再「過帳」，過帳的 transition 事件照常觸發（#257）。
+    /// 注意不要在請求之間持有追蹤中的實體，下一個請求前會被放掉。
+    /// </summary>
     public void Run(DateTime at, string userId, string label, Func<DemoContext, CancellationToken, Task<ServiceResult>> run) =>
         Add(at, userId, label, run);
 

@@ -131,24 +131,27 @@ public sealed class DemoStructure(
         if (failed is not null) return (null, failed);
 
         var masters = await MastersAsync(ct);
-        return (new DemoContext(today, sender, ids, groupIds)
+        void BeginRequest()
         {
-            BeginStep = () =>
-            {
-                ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports);
-                // 每步各自存檔，上一步追蹤的實體用不到了；累積下來每次 SaveChanges 都要掃一遍，產生時間約三倍（#200）
-                uow.Discard();
-            },
-            Crm = new DemoContext(today, sender, opened[DemoCatalog.CrmAppId], groupIds),
-            Sales = new DemoContext(today, sender, opened[DemoCatalog.SalesAppId], groupIds),
-            Purchase = new DemoContext(today, sender, opened[DemoCatalog.PurchaseAppId], groupIds),
-            Inventory = new DemoContext(today, sender, opened[DemoCatalog.InventoryAppId], groupIds),
-            Maintenance = new DemoContext(today, sender, opened[DemoCatalog.MaintenanceAppId], groupIds),
-            Quality = new DemoContext(today, sender, opened[DemoCatalog.QualityAppId], groupIds),
-            DesignCase = new DemoContext(today, sender, opened[DemoCatalog.DesignCaseAppId], groupIds),
-            EventRegistration = new DemoContext(today, sender, opened[DemoCatalog.EventRegistrationAppId], groupIds),
-            Accounting = new DemoContext(today, sender, opened[DemoCatalog.AccountingAppId], groupIds),
-            Masters = masters is null ? null : new DemoContext(today, sender, masters, groupIds)
+            ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports);
+            // 每步各自存檔，上一步追蹤的實體用不到了；累積下來每次 SaveChanges 都要掃一遍，產生時間約三倍（#200）
+            uow.Discard();
+        }
+        // 步驟 lambda 內的每個請求送出前也歸零，同一步連送「建立」再「過帳」才不會被日誌合併（#257）
+        var demoSender = new DemoSender(sender, BeginRequest);
+        return (new DemoContext(today, demoSender, ids, groupIds)
+        {
+            BeginStep = BeginRequest,
+            Crm = new DemoContext(today, demoSender, opened[DemoCatalog.CrmAppId], groupIds),
+            Sales = new DemoContext(today, demoSender, opened[DemoCatalog.SalesAppId], groupIds),
+            Purchase = new DemoContext(today, demoSender, opened[DemoCatalog.PurchaseAppId], groupIds),
+            Inventory = new DemoContext(today, demoSender, opened[DemoCatalog.InventoryAppId], groupIds),
+            Maintenance = new DemoContext(today, demoSender, opened[DemoCatalog.MaintenanceAppId], groupIds),
+            Quality = new DemoContext(today, demoSender, opened[DemoCatalog.QualityAppId], groupIds),
+            DesignCase = new DemoContext(today, demoSender, opened[DemoCatalog.DesignCaseAppId], groupIds),
+            EventRegistration = new DemoContext(today, demoSender, opened[DemoCatalog.EventRegistrationAppId], groupIds),
+            Accounting = new DemoContext(today, demoSender, opened[DemoCatalog.AccountingAppId], groupIds),
+            Masters = masters is null ? null : new DemoContext(today, demoSender, masters, groupIds)
         }, null);
     }
 
