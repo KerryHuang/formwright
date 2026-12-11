@@ -64,8 +64,17 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         foreach (var m in pick.Match ?? [])
         {
             if (mine?.GetValueOrDefault(m.EqFieldId) is not { Length: > 0 } want) return empty;
-            if (Active(scope.LineModule, m.FieldId) is { } onLine) matches.Add((onLine, false, want));
-            else if (Active(scope.HeaderModule, m.FieldId) is { } onHeader) matches.Add((onHeader, true, want));
+            // 比對的來源欄位呼叫者看不到時沒有候選（fail closed）：否則可自己傳值逐值探測隱藏欄位（候選的 ID、標題會洩漏）
+            if (Active(scope.LineModule, m.FieldId) is { } onLine)
+            {
+                if (scope.LinePerms is { } lp && !lp.CanSee(onLine)) return empty;
+                matches.Add((onLine, false, want));
+            }
+            else if (Active(scope.HeaderModule, m.FieldId) is { } onHeader)
+            {
+                if (scope.HeaderPerms is { } hp && !hp.CanSee(onHeader)) return empty;
+                matches.Add((onHeader, true, want));
+            }
             else return empty;
         }
 

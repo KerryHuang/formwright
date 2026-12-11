@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -138,5 +141,50 @@ public class CoreTwoLinePickTests : IDisposable
         pick["multiple"]!.GetValue<bool>().Should().BeTrue();
         ((string?)pick["match"]![0]!["field"], (string?)pick["match"]![0]!["eq"]).Should().Be(("ship.cust", "bill.cust"));
         ((string?)pick["defaults"]![0]!["from"], (string?)pick["defaults"]![0]!["to"]).Should().Be(("sline.qty", "bline.qty"));
+    }
+
+    /// <summary>
+    /// §12 權限（修正輪必修 1）：match 比對的來源欄位呼叫者看不到時，不能拿自己傳的值逐值探測（候選 ID 與標題會洩漏隱藏值），
+    /// 挑選清單沒有候選、寫入時同一條判斷拒絕（fail closed）。
+    /// </summary>
+    [Fact]
+    public async Task Match_on_hidden_source_field_lists_nothing_and_write_400()
+    {
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package(), System.Text.Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+        foreach (var m in new[] { "ship", "sline", "bill", "bline" }) _app.GrantBusinessGroups($"c2p-{m}");
+
+        var ship = await CreateAsync("ship", new() { [await Key("ship", "no")] = "S1", [await Key("ship", "cust")] = "甲" }, "sline",
+            new Dictionary<string, object> { [await Key("sline", "memo")] = "a", [await Key("sline", "qty")] = 3 });
+        var line = (await ShipLinesAsync(ship)).Single();
+        var src = await Key("bline", "src");
+        var url = $"{Base}/fields/{src["f_".Length..]}/line-options?match.{await Key("bill", "cust")}={Uri.EscapeDataString("甲")}";
+        var sales = _app.AsUser("sales01");
+        (await JsonOf(await sales.GetAsync(url))).GetProperty("total").GetInt32().Should().Be(1, "看得到客戶欄位時照常列出");
+
+        var custId = long.Parse((await Key("ship", "cust"))["f_".Length..]);
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicModules.Domain.Data.DynamicDbContext>();
+            foreach (var group in db.Set<PermissionGroup>().Where(g => g.Key != "mis").ToList())
+                db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group.Id, FieldId = custId, Access = FieldAccess.Hidden });
+            db.SaveForTests();
+        }
+
+        var page = await JsonOf(await sales.GetAsync(url));
+        page.GetProperty("total").GetInt32().Should().Be(0, "客戶欄位看不到，不能用 match 探測它的值");
+        page.GetProperty("items").GetArrayLength().Should().Be(0);
+        var bad = await sales.PostAsJsonAsync($"{Base}/modules/c2p-bill/records", new
+        {
+            values = new Dictionary<string, object> { [await Key("bill", "no")] = "B1", [await Key("bill", "cust")] = "甲" },
+            details = new Dictionary<string, object[]>
+            {
+                ["c2p-bline"] = [new { values = new Dictionary<string, object> { [src] = line, [await Key("bline", "qty")] = 1 } }]
+            }
+        });
+        bad.StatusCode.Should().Be(HttpStatusCode.BadRequest, await bad.Content.ReadAsStringAsync());
+        (await JsonOf(await _admin.GetAsync(url))).GetProperty("total").GetInt32().Should().Be(1, "admin 看得到，照常列出");
     }
 }
