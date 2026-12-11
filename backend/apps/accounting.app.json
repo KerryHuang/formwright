@@ -950,7 +950,6 @@
                 "vi": "Số chứng từ nguồn"
               },
               "config": {
-                "showInList": true,
                 "isFilterable": true
               }
             },
@@ -1004,8 +1003,7 @@
                   "kind": "module",
                   "key": "voucher"
                 },
-                "readOnly": true,
-                "showInList": true
+                "readOnly": true
               }
             }
           ]
@@ -2344,7 +2342,6 @@
                 "vi": "Số chứng từ nguồn"
               },
               "config": {
-                "showInList": true,
                 "isFilterable": true
               }
             },
@@ -2387,7 +2384,6 @@
                 "vi": "Ngày đối chiếu"
               },
               "config": {
-                "showInList": true,
                 "isFilterable": true
               }
             },
