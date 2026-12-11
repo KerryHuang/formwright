@@ -533,11 +533,12 @@ public class BoardApiTests(BoardTestApp app) : IClassFixture<BoardTestApp>
     }
 
     /// <summary>
-    /// 審查 r2 必修：第二頁（也是最後一頁）的版本檢查通過之後、讀卡片之前，別人把第一張移走。
-    /// 位移式讀取會跳過原第 21 張、回 reset=false 與 next=null，那張就永久漏掉；要丟掉這一頁、改回第一頁並標 reset。
+    /// 審查 r2 必修：第二頁（也是最後一頁）讀欄版本之後、讀卡片之前，別人把第一張移走。
+    /// 版本、總數、卡片在同一個讀取快照裡讀：這一頁是讀取開始時的一致資料（原第 21～40 張），不會跳過原第 21 張；
+    /// 移走的那張由下一次載入反映。
     /// </summary>
     [Fact]
-    public async Task Paging_ColumnChangesBetweenVersionCheckAndRead_LastPage_ResetsTheColumn()
+    public async Task Paging_CardMovedOutDuringLastPageRead_PageIsConsistent()
     {
         var r = await SetupAsync();
         var created = new List<JsonElement>();
@@ -545,25 +546,140 @@ public class BoardApiTests(BoardTestApp app) : IClassFixture<BoardTestApp>
         var body = new { config = new { version = 1, groupBy = r.Status.Id }, sort = new[] { new { field = r.Note.Id, order = "asc" } } };
         var cursor = Column(await BoardOkAsync(_admin, r.Key, body), $"opt_{r.New}").GetProperty("next").GetString()!;
 
-        app.AfterVersion.Arm(async () => await MoveStatusAsync(app.AsUser(), r, created[0], r.Doing));
-        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_{r.New}/page", new { config = body.config, sort = body.sort, after = cursor });
-        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        var page = await JsonOf(res);
-        string?[] TitlesOf(JsonElement p) => p.GetProperty("cards").EnumerateArray().Select(c => c.GetProperty("record").GetProperty("title").GetString()).ToArray();
-
-        page.GetProperty("reset").GetBoolean().Should().BeTrue("讀這一頁的期間欄裡的資料變了");
-        page.GetProperty("total").GetInt32().Should().Be(39);
-        TitlesOf(page).Should().HaveCount(20).And.StartWith("卡01");
-        var next = page.GetProperty("next").GetString();
-        next.Should().StartWith("2.");
-
-        // 接著取下一頁：照常接上，原第 21 張（卡20）在，最後一頁沒有下一頁
-        var last = await JsonOf(await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/opt_{r.New}/page",
-            new { config = body.config, sort = body.sort, after = next }));
-        last.GetProperty("reset").GetBoolean().Should().BeFalse();
-        TitlesOf(last).Should().Equal(Enumerable.Range(21, 19).Select(i => $"卡{i:00}"));
-        (!last.TryGetProperty("next", out var n) || n.ValueKind == JsonValueKind.Null).Should().BeTrue("最後一頁沒有下一頁（null 省略不回）");
+        try
+        {
+            app.Hooks.AfterVersion(async () => await MoveStatusAsync(app.AsUser(), r, created[0], r.Doing));
+            var page = await ColumnPageAsync(r, $"opt_{r.New}", body.config, body.sort, cursor);
+            page.GetProperty("reset").GetBoolean().Should().BeFalse("游標的版本和快照裡的相同");
+            page.GetProperty("total").GetInt32().Should().Be(40, "總數和卡片同一個快照");
+            TitlesOf(page).Should().Equal(Enumerable.Range(20, 20).Select(i => $"卡{i:00}"));
+            HasNext(page).Should().BeFalse();
+        }
+        finally { app.Hooks.Clear(); }
     }
+
+    /// <summary>
+    /// 審查 r3 必修 1（ABA）：甲欄 01～40、前端已有 01～20。讀第二頁時，讀完版本後排在最前的卡 X 移入、讀完卡片後再移出，
+    /// 版本前後相同。分開讀會拿到 20～39 而漏掉 40；同一個快照裡要回 21～40、沒有下一頁。
+    /// </summary>
+    [Fact]
+    public async Task Paging_CardMovedInAndOutDuringRead_LastPageKeepsEveryCard()
+    {
+        var r = await SetupAsync();
+        var (x, _, body) = await CategoryBoardAsync(r, 40);
+        var col = Column(await BoardOkAsync(_admin, r.Key, body), $"opt_{r.CatA}");
+        TitlesOf(col).Should().Equal(Cards(1, 20));
+        var cursor = col.GetProperty("next").GetString()!;
+
+        try
+        {
+            app.Hooks.AfterVersion(() => SetCategoryAsync(app.AsUser(), r, x, r.CatA));
+            app.Hooks.AfterQuery(() => SetCategoryAsync(app.AsUser(), r, x, r.CatB));
+            var page = await ColumnPageAsync(r, $"opt_{r.CatA}", body.Config, body.Sort, cursor);
+            page.GetProperty("reset").GetBoolean().Should().BeFalse();
+            page.GetProperty("total").GetInt32().Should().Be(40);
+            TitlesOf(page).Should().Equal(Cards(21, 20), "卡40 不能被移入又移出的 X 擠掉");
+            HasNext(page).Should().BeFalse();
+        }
+        finally { app.Hooks.Clear(); }
+        await AssertCategoryAsync(r, x, r.CatB);
+    }
+
+    /// <summary>
+    /// 審查 r3 必修 2：甲欄 01～20，載第一屏時讀完版本後 X（排在最前）移入。分開計數與取卡會回 X、01～19 而總數 20、沒有下一頁，
+    /// 卡20 被擠掉；同一個快照裡要回完整的 01～20，總數也用快照裡的。
+    /// </summary>
+    [Fact]
+    public async Task FirstScreen_CardMovedInDuringRead_ColumnIsConsistent()
+    {
+        var r = await SetupAsync();
+        var (x, _, body) = await CategoryBoardAsync(r, 20);
+
+        JsonElement board;
+        try
+        {
+            app.Hooks.AfterVersion(() => SetCategoryAsync(app.AsUser(), r, x, r.CatA));
+            board = await BoardOkAsync(_admin, r.Key, body);
+        }
+        finally { app.Hooks.Clear(); }
+        await AssertCategoryAsync(r, x, r.CatA);
+        var col = Column(board, $"opt_{r.CatA}");
+        col.GetProperty("total").GetInt32().Should().Be(20);
+        TitlesOf(col).Should().Equal(Cards(1, 20));
+        HasNext(col).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// 審查 r3 必修 2（reset 重讀）：游標已過期（卡40 移走），改讀第一頁時讀完版本後 X 移入。
+    /// 重讀的第一頁和總數同一個快照：完整的 01～20、總數 39、有下一頁。
+    /// </summary>
+    [Fact]
+    public async Task Paging_ResetReread_CardMovedInDuringRead_FirstPageIsConsistent()
+    {
+        var r = await SetupAsync();
+        var (x, ids, body) = await CategoryBoardAsync(r, 40);
+        var cursor = Column(await BoardOkAsync(_admin, r.Key, body), $"opt_{r.CatA}").GetProperty("next").GetString()!;
+        await SetCategoryAsync(_admin, r, ids[^1], r.CatB);
+
+        JsonElement page;
+        try
+        {
+            app.Hooks.AfterVersion(() => SetCategoryAsync(app.AsUser(), r, x, r.CatA));
+            page = await ColumnPageAsync(r, $"opt_{r.CatA}", body.Config, body.Sort, cursor);
+        }
+        finally { app.Hooks.Clear(); }
+        await AssertCategoryAsync(r, x, r.CatA);
+        page.GetProperty("reset").GetBoolean().Should().BeTrue("游標過期");
+        page.GetProperty("total").GetInt32().Should().Be(39);
+        TitlesOf(page).Should().Equal(Cards(1, 20));
+        page.GetProperty("next").GetString().Should().StartWith("2.");
+    }
+
+    private sealed record BoardBody(object Config, object Sort);
+
+    private static string[] Cards(int from, int count) => Enumerable.Range(from, count).Select(i => $"卡{i:00}").ToArray();
+
+    private static string?[] TitlesOf(JsonElement page) =>
+        page.GetProperty("cards").EnumerateArray().Select(c => c.GetProperty("record").GetProperty("title").GetString()).ToArray();
+
+    /// <summary>沒有下一頁時 next 省略不回。</summary>
+    private static bool HasNext(JsonElement page) => page.TryGetProperty("next", out var n) && n.ValueKind != JsonValueKind.Null;
+
+    private async Task<JsonElement> ColumnPageAsync(Rig r, string column, object config, object sort, string after)
+    {
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/{column}/page", new { config, sort, after });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    /// <summary>甲欄建卡01～卡{count}（備註 01 起），乙欄一張 X（備註 00，依備註排序時在最前）；看板依類別分欄、隱藏空欄，甲是第一個讀的欄。</summary>
+    private async Task<(long X, List<long> Ids, BoardBody Body)> CategoryBoardAsync(Rig r, int count)
+    {
+        var ids = new List<long>();
+        for (var i = 1; i <= count; i++)
+            ids.Add((await CreateAsync(_admin, r, new() { [r.Title] = $"卡{i:00}", [r.Note.Key] = $"{i:00}", [r.Category.Key] = $"opt_{r.CatA}" }))
+                .GetProperty("id").GetInt64());
+        var x = (await CreateAsync(_admin, r, new() { [r.Title] = "X", [r.Note.Key] = "00", [r.Category.Key] = $"opt_{r.CatB}" }))
+            .GetProperty("id").GetInt64();
+        return (x, ids, new BoardBody(new { version = 1, groupBy = r.Category.Id, hideEmptyColumns = true }, new[] { new { field = r.Note.Id, order = "asc" } }));
+    }
+
+    /// <summary>一般 PUT 改類別（別的使用者在讀取期間移動卡片）。</summary>
+    private static async Task SetCategoryAsync(HttpClient c, Rig r, long id, long option)
+    {
+        var current = await JsonOf(await c.GetAsync($"{Base}/records/{id}"));
+        var res = await c.PutAsJsonAsync($"{Base}/records/{id}", new
+        {
+            values = new Dictionary<string, object> { [r.Category.Key] = $"opt_{option}" },
+            rowVersion = current.GetProperty("rowVersion").GetString()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>確認攔截的動作真的執行了（不是被略過才通過）。</summary>
+    private async Task AssertCategoryAsync(Rig r, long id, long option) =>
+        (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values").GetProperty(r.Category.Key).GetString()
+            .Should().Be($"opt_{option}");
 
     // ---- T-V06 ----
 

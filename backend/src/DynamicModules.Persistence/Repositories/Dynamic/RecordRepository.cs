@@ -124,8 +124,8 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         await db.Database.OpenConnectionAsync(ct);
         try
         {
-            var total = await connection.ExecuteScalarAsync<int>(new CommandDefinition(countSql, parameters, transaction, cancellationToken: ct));
-            var items = (await connection.QueryAsync<Record>(new CommandDefinition(pageSql, parameters, transaction, cancellationToken: ct))).ToList();
+            var total = await connection.ExecuteScalarAsync<int>(new CommandDefinition(countSql, parameters, transaction, db.Database.GetCommandTimeout(), cancellationToken: ct));
+            var items = (await connection.QueryAsync<Record>(new CommandDefinition(pageSql, parameters, transaction, db.Database.GetCommandTimeout(), cancellationToken: ct))).ToList();
             return (items, total);
         }
         finally
@@ -163,7 +163,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         await db.Database.OpenConnectionAsync(ct);
         try
         {
-            var row = await connection.QuerySingleAsync<VersionRow>(new CommandDefinition(sql, parameters, transaction, cancellationToken: ct));
+            var row = await connection.QuerySingleAsync<VersionRow>(new CommandDefinition(sql, parameters, transaction, db.Database.GetCommandTimeout(), cancellationToken: ct));
             return new RecordSetVersion(row.Count, row.IdSum, row.LastModified);
         }
         finally

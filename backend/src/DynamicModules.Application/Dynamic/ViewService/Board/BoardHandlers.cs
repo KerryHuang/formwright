@@ -28,8 +28,9 @@ public class GetBoardHandler(BoardPlanner planner, Common.Localization.IMessageC
         var columns = new List<BoardColumn>();
         foreach (var c in plan.Columns)
         {
-            var (cards, next, _, _) = await planner.CardsAsync(plan, c, 1, null, ct);
-            columns.Add(new BoardColumn(c.Key, c.Kind, c.Title, c.TitleState, c.Color, c.Value, c.Inactive, c.Total, cards, next,
+            // 欄的總數用讀卡片時同一個快照裡的筆數，和 next 一致（建 plan 時的計數可能已經過時）
+            var (cards, next, _, total) = await planner.CardsAsync(plan, c, 1, null, ct);
+            columns.Add(new BoardColumn(c.Key, c.Kind, c.Title, c.TitleState, c.Color, c.Value, c.Inactive, total, cards, next,
                 c.Droppable, c.Reason, c.Message));
         }
         var truncatedMessage = plan.Truncated ? messages.Get(locale.Current, MessageText.BoardColumnsTruncated, plan.MaxColumns) : null;
