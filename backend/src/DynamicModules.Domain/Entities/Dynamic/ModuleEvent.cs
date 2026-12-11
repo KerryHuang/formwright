@@ -113,7 +113,21 @@ public record EventEffect(
 
     /// <summary>命名結果（s2g5 C-08）：只用在 create。後面效果的 set[].from.As 引用這個名稱，值是新建或比對到的記錄 Id。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? As { get; init; }
+
+    /// <summary>
+    /// 建立含明細的記錄（s3c K-01）：只用在沒有 each 的 create。有序的樣板清單，每個樣板建目標明細模組的一列，
+    /// 或有 Each 時逐來源明細各建一列；表頭與明細在同一個請求寫入。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<EventLineTemplate>? Lines { get; init; }
 }
+
+/// <summary>
+/// K-01 的明細樣板：ModuleKey 是目標的明細模組；Each 是來源的明細模組（null＝一列，取表頭的值）；EachWhere 同效果的逐列條件；
+/// SkipIfZero 是目標明細欄位，全部是 0 或空白時這一列不建；Set 的 To 是目標明細欄位。
+/// </summary>
+public record EventLineTemplate(string ModuleKey, string? Each, List<EventSet> Set,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<EventEachWhere>? EachWhere = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<long>? SkipIfZero = null);
 
 /// <summary>新增依鍵比對（s2g5 C-08）：FieldIds 是目標模組的欄位；Mode 是 use（用現有的、不新建）或 reject（409 MatchExists）。</summary>
 public record EventMatch(List<long> FieldIds, string Mode)
@@ -141,8 +155,28 @@ public record EventEachWhere(long? ViaFieldId, long FieldId, List<long> OptionId
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Is { get; init; }
 }
 
-/// <summary>值來源三擇一：From（複製）、Formula（公式）、Const（常數）。AllowHiddenSource：明確允許複製被隱藏的來源欄位。</summary>
-public record EventSet(long To, EventFrom? From, EventFormula? Formula, JsonElement? Const, bool AllowHiddenSource);
+/// <summary>
+/// 值來源擇一：From（複製）、Formula（公式）、Const（常數）、Lookup（查表，s3c K-02）、Chain（取值鏈，s3c K-02：依序取第一個有值的來源）。
+/// AllowHiddenSource：明確允許複製被隱藏的來源欄位。
+/// </summary>
+public record EventSet(long To, EventFrom? From, EventFormula? Formula, JsonElement? Const, bool AllowHiddenSource)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public EventLookup? Lookup { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<EventSource>? Chain { get; init; }
+}
+
+/// <summary>取值鏈的一個來源（s3c K-02）：From、Formula、Const、Lookup 擇一。</summary>
+public record EventSource(EventFrom? From, EventFormula? Formula, JsonElement? Const, EventLookup? Lookup);
+
+/// <summary>
+/// 事件查表（s3c K-02）：在 ModuleKey 模組找 Match 全部符合的一筆，取 ValueFieldId 的值。0 筆當空值、超過 1 筆 409（fail closed）；
+/// ActiveFieldId（布林）有值時只比對啟用的記錄。AsSystem：以系統身分讀，不看操作者的讀取權。
+/// </summary>
+public record EventLookup(string ModuleKey, List<EventLookupMatch> Match, long ValueFieldId, bool AsSystem,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ActiveFieldId = null);
+
+/// <summary>查表條件：查表模組的 FieldId 要等於 From（來源的值）或 Const。</summary>
+public record EventLookupMatch(long FieldId, EventFrom? From, JsonElement? Const);
 
 /// <summary>
 /// Side：header 或 line（line 只能用在有 Each 的 create）。Row（s2e §4.10 的 $row）：值是目前列的記錄 Id，FieldId 為 0，

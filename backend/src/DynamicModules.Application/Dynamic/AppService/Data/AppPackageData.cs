@@ -415,7 +415,19 @@ public record AppEffect(string Code, string Kind, string? Target, string? Each, 
 
     /// <summary>格式 22（s2g5 C-08）命名結果，後面效果的 set[].from.as 引用。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? As { get; init; }
+
+    /// <summary>格式 29（s3c K-01）建立含明細的記錄：有序的明細樣板，只用在沒有 each 的 create。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppEventLine>? Lines { get; init; }
 }
+
+/// <summary>
+/// 明細樣板（格式 29，s3c K-01）：Module 是目標的明細模組代號；Each 是來源的明細模組代號（省略＝一列）；EachWhere 同效果；
+/// SkipIfZero 是目標明細的限定欄位名，全部是 0 或空白時這一列不建。
+/// </summary>
+public record AppEventLine(string Module, List<AppEventSet> Set,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Each = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<AppEachWhere>? EachWhere = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SkipIfZero = null);
 
 public record AppEffectMatch(List<string> Fields, string Mode)
 {
@@ -424,7 +436,33 @@ public record AppEffectMatch(List<string> Fields, string Mode)
 }
 
 /// <summary>To 是目標模組的限定欄位名；From／Formula／Const 三擇一。公式裡的 {欄位} 寫成 {&lt;模組代號&gt;.&lt;欄位代號&gt;}。</summary>
-public record AppEventSet(string To, AppEventFrom? From, AppEventFormula? Formula, JsonElement? Const, bool AllowHiddenSource = false);
+public record AppEventSet(string To, AppEventFrom? From, AppEventFormula? Formula, JsonElement? Const, bool AllowHiddenSource = false)
+{
+    /// <summary>格式 29（s3c K-02）：查表取值。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppEventLookup? Lookup { get; init; }
+
+    /// <summary>格式 29（s3c K-02）：取值鏈，依序取第一個有值的來源。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppEventSource>? Chain { get; init; }
+}
+
+/// <summary>取值鏈的一個來源（格式 29）：From、Formula、Const、Lookup 擇一。</summary>
+public record AppEventSource(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppEventFrom? From = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppEventFormula? Formula = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Const = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppEventLookup? Lookup = null);
+
+/// <summary>
+/// 事件查表（格式 29，s3c K-02）：Module 是查表模組代號；Match 的 Field、Value、Active 是查表模組的限定欄位名；
+/// 0 筆當空值、超過 1 筆 409；Active（布林欄位）有寫時只比對啟用的記錄。AsSystem：以系統身分讀。
+/// </summary>
+public record AppEventLookup(string Module, List<AppEventLookupMatch> Match, string Value, bool AsSystem = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Active = null);
+
+/// <summary>查表條件：Field 要等於 From（來源的值）或 Const（下拉欄位寫選項代號）。</summary>
+public record AppEventLookupMatch(string Field,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppEventFrom? From = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Const = null);
 
 /// <summary>
 /// Field 寫 <c>$row</c> 時值是目前列的記錄 Id（格式 17，s2e §4.10）。Via（格式 17，§4.11）：side header 時經來源上的參照欄位讀一層，

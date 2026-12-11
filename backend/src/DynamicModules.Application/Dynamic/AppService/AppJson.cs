@@ -439,6 +439,20 @@ public static class AppJson
             if (config["formula"] is JsonValue fx && fx.TryGetValue<string>(out var formula) && Domain.Formulas.FormulaReferences.HasParent(formula))
                 errors.Add(Need(at, "公式的 {$parent.欄位}"));
         }
+        // 事件 set 的取值鏈與查表（K-02）、效果的明細樣板 lines（K-01）
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        var events = Objects(obj["events"]).Select(e => (At: $"events[{Code(e, "code")}]", Event: e))
+            .Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["events"]).Select(e => (At: $"integrations[{Code(g, "code")}].events[{Code(e, "code")}]", Event: e))));
+        foreach (var (at, e) in events)
+        {
+            foreach (var fx in Objects(e["effects"]).Where(fx => fx.ContainsKey("lines"))) errors.Add(Need($"{at}.effects[{Code(fx, "code")}]", "lines"));
+            var sets = Objects(e["effects"]).Select(fx => (At: $"{at}.effects[{Code(fx, "code")}]", Sets: Objects(fx["set"])))
+                .Append(($"{at}.amend", e["amend"] is JsonObject am ? Objects(am["releaseSet"]) : []));
+            foreach (var (setAt, list) in sets)
+                foreach (var key in new[] { "chain", "lookup" }.Where(k => list.Any(s => s.ContainsKey(k))))
+                    errors.Add(Need(setAt, $"set[].{key}"));
+        }
         return errors;
     }
 

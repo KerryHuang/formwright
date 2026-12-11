@@ -38,9 +38,18 @@ public static class EventPackageKeys
             // 新增依鍵比對與命名結果（s2g5 C-08）：結構鍵，由積木包定義
             var match = KeepKey(fx.Match, old.Match, ref locked);
             var asName = KeepKey(fx.As, old.As, ref locked);
+            // 明細樣板（s3c K-01）：結構鍵，由積木包定義
+            var lines = KeepKey(fx.Lines, old.Lines, ref locked);
             var sets = fx.Set?.Select(s =>
             {
                 var prior = old.Set?.FirstOrDefault(x => x.To == s.To);
+                if (prior is { Chain: not null } or { Lookup: not null })
+                {
+                    // 取值鏈與查表（s3c K-02）：設計器只原樣帶回；沒帶來源視為沒帶，換回原值；帶了不同算改
+                    if (s.From is null && s.Formula is null && s.Const is null && s.Chain is null && s.Lookup is null) return prior;
+                    if (!Same(s, prior)) locked = true;
+                    return s;
+                }
                 if (prior is { From.As: not null } named)
                 {
                     // from.as（s2g5 C-08）：設計器不懂，沒帶來源視為沒帶，換回原值
@@ -61,10 +70,10 @@ public static class EventPackageKeys
                 if (!Same(s, special)) locked = true;
                 return s;
             }).ToList();
-            foreach (var special in old.Set?.Where(x => x.From is { Row: true } or { As: not null }) ?? [])
+            foreach (var special in old.Set?.Where(x => x.From is { Row: true } or { As: not null } || x.Chain is not null || x.Lookup is not null) ?? [])
                 if (fx.Set?.Any(s => s.To == special.To) != true) locked = true;   // 拿掉 $row 的對應也算改
             return fx with { EachWhere = eachWhere, Set = sets, OfRecordFieldId = ofRecord, KeyFieldId = keyField, KeyFrom = keyFrom, Amount = amount, AltRatio = altRatio,
-                Match = match, As = asName };
+                Match = match, As = asName, Lines = lines };
         }).ToList();
         // 既有佔用與釋放效果的身分（複審 R6，二次複審 F2 收窄）：代碼都要還在，改代碼等於刪掉舊的，不能靠換代碼繞過上面的結構鎖；
         // 另加獨立代碼的效果不算改

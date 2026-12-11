@@ -94,13 +94,24 @@ public static partial class AppPackageValidator
                 if (fx.AltRatio is { } ratio) allocUsed.Add(ratio.Field);
                 foreach (var name in allocUsed.Where(hidden.Contains).Distinct())
                     errors.Add($"{at}.effects[{fx.Code}]: 佔用的數量公式或換算率讀了欄位 {name}，它對某些群組設為隱藏或限定可見，結果會寫進看得到的佔用帳，不能使用");
-                foreach (var s in fx.Set)
+                // 明細樣板（s3c K-01）的 set、取值鏈（s3c K-02）的每個來源一併檢查
+                foreach (var s in fx.Set.Concat((fx.Lines ?? []).Where(l => l is not null).SelectMany(l => l.Set ?? [])))
                 {
                     if (s is null || s.AllowHiddenSource) continue;
                     var used = new List<string>();
-                    if (s.From is { } from) used.Add(from.Field);
-                    if (s.Formula is { } formula)
-                        used.AddRange(FormulaReferences.Tokens(formula.Expr).Where(FormulaReferences.IsQualified));
+                    foreach (var src in s.Chain ?? [new AppEventSource(s.From, s.Formula, s.Const, s.Lookup)])
+                    {
+                        if (src is null) continue;
+                        if (src.From is { } from) used.Add(from.Field);
+                        if (src.Formula is { } formula)
+                            used.AddRange(FormulaReferences.Tokens(formula.Expr).Where(FormulaReferences.IsQualified));
+                        // 查表：以系統身分讀的取值欄位會寫進目標；條件的來源欄位影響結果
+                        if (src.Lookup is { } lookup)
+                        {
+                            if (lookup.AsSystem && lookup.Value is { } value) used.Add(value);
+                            used.AddRange((lookup.Match ?? []).Where(m => m?.From is not null).Select(m => m.From!.Field));
+                        }
+                    }
                     foreach (var name in used.Where(hidden.Contains).Distinct())
                         errors.Add($"{at}.effects[{fx.Code}]: 來源欄位 {name} 對某些群組設為隱藏或限定可見，複製會把看不到的值帶到目標模組，必須在該對應明確允許（allowHiddenSource）");
                 }
@@ -152,7 +163,13 @@ public static partial class AppPackageValidator
             var writes = new List<EventGraph.Write>();
             foreach (var fx in e.Effects.Where(x => x.Target is not null))
             {
-                if (fx.Kind is "create" or "reverse") { writes.Add(new EventGraph.Write(fx.Target!, true, [], false)); continue; }
+                if (fx.Kind is "create" or "reverse")
+                {
+                    writes.Add(new EventGraph.Write(fx.Target!, true, [], false));
+                    // 明細樣板（s3c K-01）：建立的目標明細列也算建立
+                    foreach (var line in (fx.Lines ?? []).Where(l => l?.Module is not null)) writes.Add(new EventGraph.Write(line.Module, true, [], false));
+                    continue;
+                }
                 var set = fx.Set.Select(s => Id(s.To)).ToHashSet();
                 var touchesStatus = workflowOf.TryGetValue(fx.Target!, out var wf) && fx.Set.Any(s => s.To == Qualify(fx.Target!, wf.StatusField));
                 writes.Add(new EventGraph.Write(fx.Target!, false, set, touchesStatus));

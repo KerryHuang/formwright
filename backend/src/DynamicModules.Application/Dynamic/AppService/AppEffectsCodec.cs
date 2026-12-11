@@ -66,9 +66,7 @@ public static partial class AppEffectsCodec
         {
             if (fx.Kind == "custom") { errors.Add(MessageRef.Of(MessageText.ExportReasonCustomEffect, fx.Code)); continue; }
             var set = ExportSets(fx.Set, fx.Code);
-            var eachWhere = fx.EachWhere?.Select(w => new AppEachWhere(w.ViaFieldId is { } v ? Field(v) : null, Field(w.FieldId),
-                w.Is is not null ? null : w.OptionIds.Select(o => n.Option(w.FieldId, o) ?? Fail<string>(MessageRef.Of(MessageText.ExportReasonFieldUnavailable)) ?? "").ToList(),
-                w.OnEmpty) { Is = w.Is }).ToList();
+            var eachWhere = ExportEachWhere(fx.EachWhere);
             effects.Add(new AppEffect(fx.Code, fx.Kind, fx.TargetModuleKey is null ? null : Module(fx.TargetModuleKey),
                 string.IsNullOrEmpty(fx.Each) ? null : Module(fx.Each), fx.Via is { } via ? Field(via) : null, set, fx.OfEvent, fx.OfEffect,
                 eachWhere, fx.OfRecordFieldId is { } ofRecord ? Field(ofRecord) : null)
@@ -80,7 +78,9 @@ public static partial class AppEffectsCodec
                 OnShort = fx.OnShort,
                 Match = fx.Match is { } match ? new AppEffectMatch(match.FieldIds.Select(Field).ToList(), match.Mode)
                     { Message = match.Message is { } mm ? CheckMessageFields.Map(mm, t => long.TryParse(t, out var id) ? Field(id) : null) : null } : null,
-                As = fx.As
+                As = fx.As,
+                Lines = fx.Lines?.Select(l => new AppEventLine(Module(l.ModuleKey), ExportSets(l.Set, fx.Code),
+                    l.Each is { } le ? Module(le) : null, ExportEachWhere(l.EachWhere), l.SkipIfZero?.Select(Field).ToList())).ToList()
             });
         }
         var package = new AppEvent(e.Key, e.NameI18n, e.Active, Module(source.Key), trigger,
@@ -95,17 +95,33 @@ public static partial class AppEffectsCodec
             t => FormulaReferences.IsId(t) ? Field(long.Parse(t, CultureInfo.InvariantCulture)) : null);
         List<AppEventSet> ExportSets(List<EventSet>? sets, string code)
         {
+            static bool Concrete(JsonElement? c) => c is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
             foreach (var s in sets ?? [])
-                if (s.Const is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && n.IdentityTypeOf(s.To) is not null)
+                if ((Concrete(s.Const) || s.Chain?.Any(src => Concrete(src.Const)) == true) && n.IdentityTypeOf(s.To) is not null)
                     errors.Add(MessageRef.Of(MessageText.ExportReasonConstantRecord, code));
             return (sets ?? []).Select(s => new AppEventSet(
-                Field(s.To),
-                s.From is { As: { } asName } ? new AppEventFrom(null!, null!) { As = asName }
-                : s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null,
+                Field(s.To), ExportFrom(s.From),
                 s.Formula is { } fo ? new AppEventFormula(fo.Side, ExportFormula(fo.Expr)) : null,
                 s.Const is { } c ? AppReportCodec.ExportValue(c, s.To, n) : null,
-                s.AllowHiddenSource)).ToList();
+                s.AllowHiddenSource)
+            {
+                Lookup = s.Lookup is { } lk ? ExportLookup(lk) : null,
+                Chain = s.Chain?.Select(src => new AppEventSource(ExportFrom(src.From),
+                    src.Formula is { } sf ? new AppEventFormula(sf.Side, ExportFormula(sf.Expr)) : null,
+                    src.Const is { } sc ? AppReportCodec.ExportValue(sc, s.To, n) : null,
+                    src.Lookup is { } sl ? ExportLookup(sl) : null)).ToList()
+            }).ToList();
         }
+        AppEventFrom? ExportFrom(EventFrom? from) =>
+            from is { As: { } asName } ? new AppEventFrom(null!, null!) { As = asName }
+            : from is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null;
+        AppEventLookup ExportLookup(EventLookup lk) => new(Module(lk.ModuleKey),
+            lk.Match.Select(m => new AppEventLookupMatch(Field(m.FieldId), ExportFrom(m.From), m.Const is { } mc ? AppReportCodec.ExportValue(mc, m.FieldId, n) : null)).ToList(),
+            Field(lk.ValueFieldId), lk.AsSystem, lk.ActiveFieldId is { } act ? Field(act) : null);
+        List<AppEachWhere>? ExportEachWhere(List<EventEachWhere>? eachWhere) =>
+            eachWhere?.Select(w => new AppEachWhere(w.ViaFieldId is { } v ? Field(v) : null, Field(w.FieldId),
+                w.Is is not null ? null : w.OptionIds.Select(o => n.Option(w.FieldId, o) ?? Fail<string>(MessageRef.Of(MessageText.ExportReasonFieldUnavailable)) ?? "").ToList(),
+                w.OnEmpty) { Is = w.Is }).ToList();
 
         AppAmend? AmendToPackage(EventAmend am)
         {
@@ -274,21 +290,38 @@ public static partial class AppEffectsCodec
                     errors.Add($"{ConstantRecordMessage}（效果 {code}）");
                 if (OptionModule(s.To, l) is { } module) CheckOptions(constant, module, l, errors);
             }
-            return new EventSet(to,
-                s.From is { As: { } asName } ? new EventFrom("header", 0) { As = asName }
-                : s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
-                    : new EventFrom(f.Side, Field(f.Field), ViaFieldId: f.Via is null ? null : Field(f.Via)) : null,
+            foreach (var src in s.Chain ?? [])
+                if (src.Const is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && AppReportCodec.IsIdentityType(l.TypeOf(s.To)))
+                    errors.Add($"{ConstantRecordMessage}（效果 {code}）");
+            return new EventSet(to, ImportFrom(s.From),
                 s.Formula is { } fo ? new EventFormula(fo.Side, ImportFormula(fo.Expr)) : null,
                 s.Const is { } c ? AppReportCodec.ConvertValue(c, OptionModule(s.To, l), l.OptionId) : null,
-                s.AllowHiddenSource);
+                s.AllowHiddenSource)
+            {
+                Lookup = s.Lookup is { } lk ? ImportLookup(lk) : null,
+                Chain = s.Chain?.Select(src => new EventSource(ImportFrom(src.From),
+                    src.Formula is { } sf ? new EventFormula(sf.Side, ImportFormula(sf.Expr)) : null,
+                    src.Const is { } sc ? AppReportCodec.ConvertValue(sc, OptionModule(s.To, l), l.OptionId) : null,
+                    src.Lookup is { } sl ? ImportLookup(sl) : null)).ToList()
+            };
         }).ToList();
+        EventFrom? ImportFrom(AppEventFrom? from) =>
+            from is { As: { } asName } ? new EventFrom("header", 0) { As = asName }
+            : from is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
+                : new EventFrom(f.Side, Field(f.Field), ViaFieldId: f.Via is null ? null : Field(f.Via)) : null;
+        EventLookup ImportLookup(AppEventLookup lk) => new(Module(lk.Module) ?? "",
+            (lk.Match ?? []).Select(m => new EventLookupMatch(Field(m.Field), ImportFrom(m.From),
+                m.Const is { } mc ? AppReportCodec.ConvertValue(mc, OptionModule(m.Field, l), l.OptionId) : null)).ToList(),
+            Field(lk.Value), lk.AsSystem, lk.Active is null ? null : Field(lk.Active));
+        List<EventEachWhere>? ImportEachWhere(List<AppEachWhere>? eachWhere) =>
+            eachWhere?.Select(w => new EventEachWhere(w.Via is null ? null : Field(w.Via), Field(w.Field),
+                (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty) { Is = w.Is }).ToList();
         var effects = e.Effects.Select(fx => new EventEffect(
             fx.Code, fx.Kind, fx.Target is null ? null : Module(fx.Target), fx.Each is null ? null : Module(fx.Each),
             fx.Via is null ? null : Field(fx.Via),
             ImportSets(fx.Set, fx.Code),
             fx.OfEvent, fx.OfEffect, null, null,
-            fx.EachWhere?.Select(w => new EventEachWhere(w.Via is null ? null : Field(w.Via), Field(w.Field),
-                (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty) { Is = w.Is }).ToList(),
+            ImportEachWhere(fx.EachWhere),
             fx.OfRecord is null ? null : Field(fx.OfRecord))
         {
             KeyFieldId = fx.Key is null ? null : Field(fx.Key),
@@ -298,7 +331,9 @@ public static partial class AppEffectsCodec
             OnShort = fx.OnShort,
             Match = fx.Match is { } match ? new EventMatch((match.Fields ?? []).Select(Field).ToList(), match.Mode)
                 { Message = match.Message is { } mm ? CheckMessageFields.Map(mm, t => Field(t).ToString(CultureInfo.InvariantCulture)) : null } : null,
-            As = fx.As
+            As = fx.As,
+            Lines = fx.Lines?.Select(line => new EventLineTemplate(Module(line.Module) ?? "", line.Each is null ? null : Module(line.Each),
+                ImportSets(line.Set ?? [], fx.Code), ImportEachWhere(line.EachWhere), line.SkipIfZero?.Select(Field).ToList())).ToList()
         }).ToList();
         string ImportFormula(string? expr) => FormulaReferences.Replace(expr,
             t => FormulaReferences.IsQualified(t) ? Field(t).ToString(CultureInfo.InvariantCulture) : null);

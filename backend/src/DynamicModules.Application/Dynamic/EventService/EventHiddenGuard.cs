@@ -27,16 +27,20 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
                 if (source is null) break;
                 // 佔用的數量公式與換算率（審查 R2）：沒有允許旗標，引用到要隱藏的欄位一律擋
                 foreach (var set in AllocationSources(fx))
-                    foreach (var (usedModule, fieldId) in await UsedAsync(set, fx, source, ct))
+                    foreach (var (usedModule, fieldId) in await UsedAsync(set, fx.Each, source, ct))
                         if (usedModule.Id == module.Id && hiding.Contains(fieldId))
                         {
                             var name = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == fieldId).LabelI18n.Resolve(requestLocale.Current);
                             return $"自動動作「{e.Key}」的效果「{fx.Code}」用欄位「{name}」算佔用量或換算率，結果寫進看得到的佔用帳；請先移除這個引用";
                         }
-                foreach (var s in fx.Set ?? [])
+                // 效果本身的 set 讀 each 列；明細樣板（s3c K-01）的 set 讀樣板自己的 each 列
+                foreach (var (s, each) in (fx.Set ?? []).Select(s => (s, fx.Each))
+                             .Concat((fx.Lines ?? []).SelectMany(l => (l.Set ?? []).Select(s => (s, l.Each)))))
                 {
                     if (s.AllowHiddenSource) continue;
-                    var used = await UsedAsync(s, fx, source, ct);
+                    var used = new List<(Module Module, long FieldId)>();
+                    foreach (var src in EffectReferences.SourcesOf(s))
+                        used.AddRange(await UsedAsync(new EventSet(s.To, src.From, src.Formula, null, false) { Lookup = src.Lookup }, each, source, ct));
                     foreach (var (usedModule, fieldId) in used)
                         if (usedModule.Id == module.Id && hiding.Contains(fieldId))
                         {
@@ -76,12 +80,20 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
     }
 
     /// <summary>一個 set 對應引用的 (模組, 欄位 Id)；與 EventValidator 同一套解析（公式用 FormulaParser）。</summary>
-    public async Task<List<(Module Module, long FieldId)>> UsedAsync(EventSet s, EventEffect fx, Module source, CancellationToken ct)
+    public async Task<List<(Module Module, long FieldId)>> UsedAsync(EventSet s, string? each, Module source, CancellationToken ct)
     {
         var result = new List<(Module, long)>();
+        if (s.Lookup is { } lookup)
+        {
+            // 事件查表（s3c K-02）：取值欄位的值會寫進目標；比對條件的來源欄位也會影響結果，fail-closed 一併算引用
+            if (await modules.GetByKeyAsync(lookup.ModuleKey, includeChildren: true, ct) is { } lookupModule) result.Add((lookupModule, lookup.ValueFieldId));
+            foreach (var m in lookup.Match.Where(m => m.From is not null))
+                result.AddRange(await UsedAsync(new EventSet(s.To, m.From, null, null, false), each, source, ct));
+            return result;
+        }
         var side = s.From?.Side ?? s.Formula?.Side;
         if (side is null) return result;
-        var module = side == "line" && !string.IsNullOrEmpty(fx.Each) ? await modules.GetByKeyAsync(fx.Each, includeChildren: true, ct) : source;
+        var module = side == "line" && !string.IsNullOrEmpty(each) ? await modules.GetByKeyAsync(each, includeChildren: true, ct) : source;
         if (module is null) return result;
         if (s.From is { ViaFieldId: { } viaId } viaFrom)
         {

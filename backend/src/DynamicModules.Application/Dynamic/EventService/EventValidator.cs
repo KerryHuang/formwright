@@ -27,6 +27,11 @@ public class EventValidator(
 {
     /// <summary>每個效果的 set 對應數：技術限制（保護套件解析），維持寫死，見政策設計 §10。</summary>
     public const int MaxSets = 50;
+    /// <summary>取值鏈的來源數上限、查表條件數上限（技術限制，s3c K-02）。</summary>
+    public const int MaxChain = 10, MaxLookupMatch = 5;
+    /// <summary>一個效果的明細樣板數上限（技術限制，s3c K-01）；建立的列數另受明細列上限政策約束。</summary>
+    public const int MaxLines = 20;
+    private const string SourceOneOf = "每個對應必須且只能指定 from、formula、const、lookup、chain 其中之一";
     public const string BadKey = "自動動作代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭";
     private static readonly Regex CodePattern = new(CodeFormats.ItemCode);
 
@@ -107,7 +112,18 @@ public class EventValidator(
         {
             if (fx.Amount is { } amount) yield return ($"definition.effects[{i}].amount", amount.Expr);
             foreach (var (s, j) in (fx.Set ?? []).Select((s, j) => (s, j)))
-                if (s.Formula is { } f) yield return ($"definition.effects[{i}].set[{j}].formula", f.Expr);
+            {
+                if (s?.Formula is { } f) yield return ($"definition.effects[{i}].set[{j}].formula", f.Expr);
+                foreach (var (src, k) in (s?.Chain ?? []).Select((src, k) => (src, k)))
+                    if (src?.Formula is { } cf) yield return ($"definition.effects[{i}].set[{j}].chain[{k}].formula", cf.Expr);
+            }
+            foreach (var (line, l) in (fx.Lines ?? []).Select((line, l) => (line, l)))
+                foreach (var (s, j) in (line?.Set ?? []).Select((s, j) => (s, j)))
+                {
+                    if (s?.Formula is { } f) yield return ($"definition.effects[{i}].lines[{l}].set[{j}].formula", f.Expr);
+                    foreach (var (src, k) in (s?.Chain ?? []).Select((src, k) => (src, k)))
+                        if (src?.Formula is { } cf) yield return ($"definition.effects[{i}].lines[{l}].set[{j}].chain[{k}].formula", cf.Expr);
+                }
         }
         foreach (var (s, j) in (def.Amend?.ReleaseSet ?? []).Select((s, j) => (s, j)))
             if (s?.Formula is { } f) yield return ($"definition.amend.releaseSet[{j}].formula", f.Expr);
@@ -123,6 +139,8 @@ public class EventValidator(
             if (fx is null) return path;
             if (fx.Set?.FindIndex(s => s is null) is >= 0 and var s) return $"{path}.set[{s}]";
             if (fx.EachWhere?.FindIndex(w => w is null || w.OptionIds is null) is >= 0 and var w) return $"{path}.eachWhere[{w}]";
+            if (fx.Lines?.FindIndex(l => l is null || l.Set?.Any(s => s is null) == true || l.EachWhere?.Any(x => x is null || x.OptionIds is null) == true) is >= 0 and var l)
+                return $"{path}.lines[{l}]";
         }
         // amend.releaseSet（s2g4b 審查 B4）
         if (def.Amend?.ReleaseSet?.FindIndex(s => s is null) is >= 0 and var r) return $"definition.amend.releaseSet[{r}]";
@@ -278,7 +296,9 @@ public class EventValidator(
 
         if (fx.Kind == "reverse")
         {
-            if (await ledgers.GetByModuleAsync(target.Id, ct) is null) { Err($"{path}.targetModuleKey", "沖銷的目標必須是流水帳模組"); return; }
+            // 非流水帳的目標（s3c K-01）：只有沖「含明細樣板的新增效果」建的記錄，沖銷＝刪除表頭（明細跟著刪）
+            if (await ledgers.GetByModuleAsync(target.Id, ct) is null && (await ReversedEffectAsync(input, fx))?.Lines is not { Count: > 0 })
+            { Err($"{path}.targetModuleKey", "沖銷的目標必須是流水帳模組，或是含明細樣板（lines）的新增效果建立的記錄"); return; }
             await CheckReverseRefAsync(input, fx, target, path, errors, ct);
             if (fx.OfRecordFieldId is { } ofRecord) await CheckOfRecordAsync(input, source, fx, ofRecord, path, errors, ct);
             return;
@@ -316,6 +336,14 @@ public class EventValidator(
                         Err($"{path}.eachWhere[{k}]", "逐列條件要是明細上的下拉欄位，或明細的一般參照指向模組上的下拉欄位（只讀一層），選項至少一個且都屬於該欄位；onEmpty 只能是 skip 或 fail");
         }
         await CheckSetsAsync(source, eachModule, target, fx, path, errors, warnings, ct);
+        if (fx.Lines is { } lines)
+        {
+            // 明細樣板（s3c K-01）：不能和表頭 each（逐列建平面記錄）同時用
+            if (fx.Kind != "create" || eachModule is not null || !string.IsNullOrEmpty(fx.Each))
+                Err($"{path}.lines", "明細樣板只能用在沒有 each 的新增效果（不能和逐列建立同時用）");
+            else if (lines.Count is 0 or > MaxLines) Err($"{path}.lines", $"明細樣板要有 1 到 {MaxLines} 個");
+            else await CheckLinesAsync(source, target, fx, lines, path, errors, warnings, ct);
+        }
         if (fx.IsAllocationKind) await CheckAllocationAsync(source, eachModule, target, fx, path, errors, ct);
     }
 
@@ -428,12 +456,60 @@ public class EventValidator(
     private async Task CheckReverseRefAsync(EventInput input, EventEffect fx, Module target, string path, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
     {
         void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
-        EventDefinition? of = null;
-        if (fx.OfEvent == input.Key) of = input.Definition;
-        else if (!string.IsNullOrEmpty(fx.OfEvent) && await events.GetByKeyAsync(fx.OfEvent, ct) is { } e) of = e.Definition;
-        var ofEffect = of?.Effects.FirstOrDefault(x => x.Code == fx.OfEffect);
+        var ofEffect = await ReversedEffectAsync(input, fx);
         if (ofEffect is not { Kind: "create" } || ofEffect.TargetModuleKey != target.Key)
             Err($"{path}.ofEffect", "必須指向某個自動動作裡、目標相同的新增效果");
+    }
+
+    /// <summary>reverse 效果沖的那個效果（ofEvent 是本事件時看這次的輸入）；找不到回 null。</summary>
+    private async Task<EventEffect?> ReversedEffectAsync(EventInput input, EventEffect fx)
+    {
+        EventDefinition? of = null;
+        if (fx.OfEvent == input.Key) of = input.Definition;
+        else if (!string.IsNullOrEmpty(fx.OfEvent) && await events.GetByKeyAsync(fx.OfEvent, CancellationToken.None) is { } e) of = e.Definition;
+        return of?.Effects.FirstOrDefault(x => x?.Code == fx.OfEffect);
+    }
+
+    /// <summary>
+    /// 明細樣板（s3c K-01）：只用在沒有 each 的 create；每個樣板的 module 是目標的明細模組，each 是來源的明細模組（不收子表），
+    /// eachWhere 同效果的逐列條件，skipIfZero 是目標明細的數字欄位；set 照一般對應規則，目標是那個明細模組。
+    /// </summary>
+    private async Task CheckLinesAsync(Module source, Module target, EventEffect fx, List<EventLineTemplate> lines, string path,
+        Dictionary<string, MessageRef[]> errors, List<string> warnings, CancellationToken ct)
+    {
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
+        var targetDetails = await modules.ListDetailModulesAsync(target.Key, ct);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            var lp = $"{path}.lines[{i}]";
+            var child = targetDetails.FirstOrDefault(d => d.Child.Key == line.ModuleKey).Child;
+            if (child is null || await modules.GetByKeyAsync(child.Key, includeChildren: true, ct) is not { } lineTarget || !lineTarget.IsWritable())
+            { Err($"{lp}.moduleKey", "必須是目標模組底下啟用中的明細模組"); continue; }
+            Module? each = null;
+            if (!string.IsNullOrEmpty(line.Each))
+            {
+                each = await modules.GetByKeyAsync(line.Each, includeChildren: true, ct);
+                if (each is null || ModuleRelations.ParentKeyOf(each) != source.Key) { Err($"{lp}.each", "必須是來源模組的明細模組"); continue; }
+            }
+            if (line.EachWhere is { } eachWhere)
+            {
+                if (each is null) Err($"{lp}.eachWhere", "逐列條件只能用在有 each 的明細樣板");
+                else if (eachWhere.Count == 0) Err($"{lp}.eachWhere", "逐列條件至少要有一項");
+                else
+                    for (var k = 0; k < eachWhere.Count; k++)
+                        if (!await EachWhereValidAsync(eachWhere[k], each, ct))
+                            Err($"{lp}.eachWhere[{k}]", "逐列條件要是明細上的下拉欄位，或明細的一般參照指向模組上的下拉欄位（只讀一層），選項至少一個且都屬於該欄位；onEmpty 只能是 skip 或 fail");
+            }
+            var numeric = lineTarget.Blocks.SelectMany(b => b.Fields)
+                .Where(f => f.Status == FieldStatus.Active && f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent)
+                .Select(f => f.Id).ToHashSet();
+            var written = (line.Set ?? []).Where(s => s is not null).Select(s => s.To).ToHashSet();
+            if (line.SkipIfZero is { } skip && (skip.Count == 0 || skip.Any(id => !numeric.Contains(id) || !written.Contains(id))))
+                Err($"{lp}.skipIfZero", "跳過 0 的欄位要是目標明細模組的數字欄位（不含公式）、由這個樣板的 set 寫入，至少一個");
+            if (line.Set is not { Count: > 0 }) { Err($"{lp}.set", "明細樣板至少要有一個對應"); continue; }
+            await CheckSetsAsync(source, each, lineTarget, fx, lp, errors, warnings, ct, line.Set);
+        }
     }
 
     /// <summary>
@@ -450,12 +526,13 @@ public class EventValidator(
         if (!sameSource) errors.TryAdd($"{path}.ofEvent", ["有 ofRecord 時，ofEvent 必須是同一個來源模組上的自動動作"]);
     }
 
+    /// <param name="lineSets">明細樣板（s3c K-01）的 set；有值時 target 是目標明細模組、each 是樣板的 each，path 是樣板的路徑。</param>
     private async Task CheckSetsAsync(
         Module source, Module? each, Module target, EventEffect fx, string path,
-        Dictionary<string, MessageRef[]> errors, List<string> warnings, CancellationToken ct)
+        Dictionary<string, MessageRef[]> errors, List<string> warnings, CancellationToken ct, List<EventSet>? lineSets = null)
     {
         void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
-        var sets = fx.Set ?? [];
+        var sets = lineSets ?? fx.Set ?? [];
         if (sets.Count > MaxSets) { Err($"{path}.set", $"每個效果至多 {MaxSets} 個對應"); return; }
         var targetFields = target.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
         var sourceFields = source.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
@@ -478,15 +555,35 @@ public class EventValidator(
                 else if (dst is not { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } rowTarget }
                          || rowTarget.Key != each.Key)
                     Err($"{sp}.to", $"$row 只能寫到指向「{each.NameI18n.Resolve(requestLocale.Current)}」的明細追溯欄位");
-                if (s.Formula is not null || s.Const is not null) Err(sp, "每個對應必須且只能指定 from、formula、const 其中之一");
+                if (s.Formula is not null || s.Const is not null || s.Lookup is not null || s.Chain is not null) Err(sp, SourceOneOf);
                 continue;
             }
             if (FieldRules.IsComputed(dst.Type) || dst.Type == FieldType.Reference && dst.Config.Relation is ReferenceRelation.Detail or ReferenceRelation.LineTrace)
                 Err($"{sp}.to", "目的欄位不能是公式、彙總、自動編號、明細參照或明細追溯欄位");
 
-            var kinds = (s.From is not null ? 1 : 0) + (s.Formula is not null ? 1 : 0) + (s.Const is not null ? 1 : 0);
-            if (kinds != 1) { Err(sp, "每個對應必須且只能指定 from、formula、const 其中之一"); continue; }
+            var kinds = (s.From is not null ? 1 : 0) + (s.Formula is not null ? 1 : 0) + (s.Const is not null ? 1 : 0)
+                + (s.Lookup is not null ? 1 : 0) + (s.Chain is not null ? 1 : 0);
+            if (kinds != 1) { Err(sp, SourceOneOf); continue; }
+            if (s.Chain is { } chain)
+            {
+                // 取值鏈（s3c K-02）：每個來源各自照單一來源的規則檢查
+                if (chain.Count is 0 or > MaxChain) { Err($"{sp}.chain", $"取值鏈要有 1 到 {MaxChain} 個來源"); continue; }
+                for (var k = 0; k < chain.Count; k++)
+                {
+                    var src = chain[k];
+                    if (src is null || (src.From is not null ? 1 : 0) + (src.Formula is not null ? 1 : 0) + (src.Const is not null ? 1 : 0) + (src.Lookup is not null ? 1 : 0) != 1)
+                    { Err($"{sp}.chain[{k}]", "取值鏈的每個來源必須且只能指定 from、formula、const、lookup 其中之一"); continue; }
+                    if (src.From is { Row: true } or { As: not null }) { Err($"{sp}.chain[{k}].from", "取值鏈的來源不能用 $row 或 as"); continue; }
+                    await CheckOneAsync(new EventSet(s.To, src.From, src.Formula, src.Const, s.AllowHiddenSource) { Lookup = src.Lookup }, dst, $"{sp}.chain[{k}]");
+                }
+                continue;
+            }
+            await CheckOneAsync(s, dst, sp);
+        }
 
+        async Task CheckOneAsync(EventSet s, Field dst, string sp)
+        {
+            if (s.Lookup is { } lookup) { await CheckLookupAsync(lookup, s, dst, sp, fx, sourceFields, lineFields, errors, ct); return; }
             // from.as（s2g5 C-08）：前面效果命名的結果；目的是指向那個結果模組的一般參照；有 each 時要同一個 each（同一列的結果）或結果沒有 each
             if (s.From is { As: { } asRef })
             {
@@ -497,7 +594,7 @@ public class EventValidator(
                     Err($"{sp}.to", "引用結果的目的欄位要是指向該結果模組的一般參照");
                 else if (produced.Each is not null && produced.Each != fx.Each)
                     Err($"{sp}.from.as", "逐列建立的結果只能由同一個 each 的效果引用");
-                continue;
+                return;
             }
 
             if (s.From is { ViaFieldId: { } viaId } viaFrom)
@@ -511,10 +608,10 @@ public class EventValidator(
                     || await modules.GetByKeyAsync(viaTarget.Key, includeChildren: true, ct) is not { } viaModule)
                 {
                     Err($"{sp}.from.via", "via 必須是來源模組上、指向某個模組的一般參照欄位，side 為 header（或 each 模組上的參照，side 為 line）");
-                    continue;
+                    return;
                 }
                 var viaFields = viaModule.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
-                if (!viaFields.TryGetValue(viaFrom.FieldId, out var viaSrc)) { Err($"{sp}.from.fieldId", "來源欄位不屬於 via 指向的模組"); continue; }
+                if (!viaFields.TryGetValue(viaFrom.FieldId, out var viaSrc)) { Err($"{sp}.from.fieldId", "來源欄位不屬於 via 指向的模組"); return; }
                 if (!FieldRules.CopyCompatible(viaSrc, dst, allowReference: true)) Err($"{sp}.from", "來源與目的欄位型別不相容");
                 if ((await HiddenAsync(viaModule, ct)).Contains(viaSrc.Id) && !s.AllowHiddenSource) Err($"{sp}.allowHiddenSource", HiddenMessage(viaSrc));
                 if (ModuleRelations.DependsOnRollup(viaModule, viaSrc)) Err($"{sp}.from.fieldId", RollupMessage(viaSrc));
@@ -523,8 +620,8 @@ public class EventValidator(
             else if (s.From is { } from)
             {
                 var fields = SideFields(from.Side, fx, sourceFields, lineFields, out var hidden, hiddenSource, hiddenLine);
-                if (fields is null) { Err($"{sp}.from.side", "side 必須是 header，或有 each 的 line"); continue; }
-                if (!fields.TryGetValue(from.FieldId, out var src)) { Err($"{sp}.from.fieldId", "來源欄位不屬於該邊的模組"); continue; }
+                if (fields is null) { Err($"{sp}.from.side", "side 必須是 header，或有 each 的 line"); return; }
+                if (!fields.TryGetValue(from.FieldId, out var src)) { Err($"{sp}.from.fieldId", "來源欄位不屬於該邊的模組"); return; }
                 if (fx.Kind == "update" && from.Side != "header") Err($"{sp}.from.side", "update 效果只能用 header");
                 if (!FieldRules.CopyCompatible(src, dst, allowReference: true)) Err($"{sp}.from", "來源與目的欄位型別不相容");
                 if (hidden.Contains(src.Id) && !s.AllowHiddenSource) Err($"{sp}.allowHiddenSource", HiddenMessage(src));
@@ -535,9 +632,9 @@ public class EventValidator(
             {
                 var fields = SideFields(formula.Side, fx, sourceFields, lineFields, out var hidden, hiddenSource, hiddenLine);
                 var module = formula.Side == "line" ? each : source;
-                if (fields is null || module is null) { Err($"{sp}.formula.side", "side 必須是 header，或有 each 的 line"); continue; }
+                if (fields is null || module is null) { Err($"{sp}.formula.side", "side 必須是 header，或有 each 的 line"); return; }
                 var parsed = FormulaParser.Parse(formula.Expr, module);
-                if (parsed.Error is not null) { Err($"{sp}.formula", $"公式不正確：{parsed.Error}"); continue; }
+                if (parsed.Error is not null) { Err($"{sp}.formula", $"公式不正確：{parsed.Error}"); return; }
                 var numeric = dst.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent;
                 if (parsed.Type == FormulaValueType.Date ? dst.Type != FieldType.Date : !numeric)
                     Err($"{sp}.formula", "公式結果型別與目的欄位不相容");
@@ -555,6 +652,8 @@ public class EventValidator(
         if (Creates(fx.Kind))
         {
             var covered = sets.Select(s => s.To).ToHashSet();
+            // 明細樣板：指向表頭的明細參照由建立流程寫入
+            if (lineSets is not null && ModuleRelations.DetailFieldOf(target) is { } parentRef) covered.Add(parentRef.Id);
             // 佔用帳的鍵、數量、次數量由核心寫入
             if (fx.IsAllocationKind && (await ledgers.GetByModuleAsync(target.Id, ct))?.Definition.Allocation is { } a)
             {
@@ -565,6 +664,40 @@ public class EventValidator(
             }
             foreach (var f in targetFields.Values.Where(f => f.Config is { Required: true, DefaultValue: null, DefaultToday: false } && !FieldRules.IsComputed(f.Type) && !covered.Contains(f.Id)))
                 warnings.Add($"效果 {fx.Code}：目標模組的必填欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」沒有對應也沒有預設值");
+        }
+    }
+
+    /// <summary>
+    /// 事件查表（s3c K-02）：查表模組是啟用、非明細的模組；取值欄位與目的欄位型別相容；啟用欄位是布林；條件 1 到 5 個，
+    /// 每個是查表模組的欄位、值取自 from（表頭或 each 列的欄位，不經參照）或 const。以系統身分讀時，取值欄位對某些群組隱藏就要 allowHiddenSource。
+    /// </summary>
+    private async Task CheckLookupAsync(EventLookup lookup, EventSet s, Field dst, string sp, EventEffect fx,
+        Dictionary<long, Field> sourceFields, Dictionary<long, Field>? lineFields, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
+    {
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
+        var module = await modules.GetByKeyAsync(lookup.ModuleKey ?? "", includeChildren: true, ct);
+        if (module is null || !module.IsReadable() || ModuleRelations.IsDetail(module)) { Err($"{sp}.lookup.module", "查表模組必須是啟用中、不是明細的模組"); return; }
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        if (!fields.TryGetValue(lookup.ValueFieldId, out var value)) Err($"{sp}.lookup.value", "取值欄位必須是查表模組的啟用欄位");
+        else
+        {
+            if (!FieldRules.CopyCompatible(value, dst, allowReference: true)) Err($"{sp}.lookup.value", "取值欄位與目的欄位型別不相容");
+            if (lookup.AsSystem && !s.AllowHiddenSource && (await HiddenAsync(module, ct)).Contains(value.Id)) Err($"{sp}.allowHiddenSource", HiddenMessage(value));
+            if (ModuleRelations.DependsOnRollup(module, value)) Err($"{sp}.lookup.value", RollupMessage(value));
+        }
+        if (lookup.ActiveFieldId is { } active && fields.GetValueOrDefault(active) is not { Type: FieldType.Boolean })
+            Err($"{sp}.lookup.active", "啟用欄位必須是查表模組的布林欄位");
+        if (lookup.Match is not { Count: > 0 and <= MaxLookupMatch }) { Err($"{sp}.lookup.match", $"查表條件要有 1 到 {MaxLookupMatch} 個"); return; }
+        for (var k = 0; k < lookup.Match.Count; k++)
+        {
+            var m = lookup.Match[k];
+            var mp = $"{sp}.lookup.match[{k}]";
+            if (m is null || !fields.ContainsKey(m.FieldId)) { Err(mp, "查表條件的欄位必須是查表模組的啟用欄位"); continue; }
+            if ((m.From is not null) == (m.Const is not null)) { Err(mp, "查表條件必須且只能指定 from 或 const 其中之一"); continue; }
+            if (m.From is not { } from) continue;
+            var sideFields = SideFields(from.Side, fx, sourceFields, lineFields, out _, [], []);
+            if (from is { Row: true } or { As: not null } || from.ViaFieldId is not null || sideFields is null || !sideFields.ContainsKey(from.FieldId))
+                Err($"{mp}.from", "查表條件的 from 必須是表頭（或有 each 時明細列）上的欄位，不經參照");
         }
     }
 
@@ -690,7 +823,13 @@ public class EventValidator(
                 continue;
             }
             if (fx.TargetModuleKey is not { } targetKey) continue;
-            if (Creates(fx.Kind) || fx.Kind == "reverse") { writes.Add(new EventGraph.Write(targetKey, true, [], false)); continue; }
+            if (Creates(fx.Kind) || fx.Kind == "reverse")
+            {
+                writes.Add(new EventGraph.Write(targetKey, true, [], false));
+                // 明細樣板（s3c K-01）：同一請求建立的目標明細列也算建立
+                foreach (var line in fx.Lines ?? []) writes.Add(new EventGraph.Write(line.ModuleKey, true, [], false));
+                continue;
+            }
             var target = await modules.GetByKeyAsync(targetKey, includeChildren: true, ct);
             var set = (fx.Set ?? []).Select(s => s.To).ToHashSet();
             // 設了公式的輸入欄位，同一筆記錄的公式欄位跟著變，監看公式欄位的 update 事件也可能被觸發

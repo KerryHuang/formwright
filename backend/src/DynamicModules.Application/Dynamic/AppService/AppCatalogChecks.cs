@@ -104,12 +104,34 @@ public static class AppCatalogChecks
             foreach (var effect in e.Effects)
             {
                 if (effect.Target is not null) yield return effect.Target;
-                foreach (var set in effect.Set)
+                // 明細樣板（s3c K-01）
+                foreach (var line in (effect.Lines ?? []).Where(l => l is not null))
+                {
+                    if (line.Module is not null) yield return line.Module;
+                    if (line.Each is not null) yield return line.Each;
+                    foreach (var name in (line.SkipIfZero ?? []).Concat((line.EachWhere ?? []).Where(w => w is not null).SelectMany(w => new[] { w.Field, w.Via })).OfType<string>())
+                        yield return name;
+                }
+                foreach (var set in effect.Set.Concat((effect.Lines ?? []).Where(l => l is not null).SelectMany(l => l.Set ?? [])).Where(s => s is not null))
                 {
                     yield return set.To;
                     if (set.From is { } from) yield return from.Field;
+                    // 取值鏈與查表（s3c K-02）
+                    foreach (var src in set.Chain ?? [])
+                    {
+                        if (src?.From is { } chainFrom) yield return chainFrom.Field;
+                        if (src?.Lookup is { } chainLookup) foreach (var s in LookupSymbols(chainLookup)) yield return s;
+                    }
+                    if (set.Lookup is { } lookup) foreach (var s in LookupSymbols(lookup)) yield return s;
                 }
             }
+    }
+
+    private static IEnumerable<string> LookupSymbols(AppEventLookup lookup)
+    {
+        string?[] names = [lookup.Module, lookup.Value, lookup.Active,
+            .. (lookup.Match ?? []).Where(m => m is not null).SelectMany(m => new[] { m.Field, m.From?.Field })];
+        foreach (var name in names.OfType<string>()) yield return name;
     }
 
     private sealed record Node(string Key, string Source, string On, List<(string Module, bool Create, bool Update)> Writes);
@@ -123,7 +145,10 @@ public static class AppCatalogChecks
             string Module(string code) => code.Contains('/') ? code : $"{p.Manifest.Id}/{code}";
             foreach (var e in p.Events.Concat(p.Integrations.SelectMany(i => i.Events)))
                 nodes.Add(new Node($"{p.Manifest.Id}:{e.Code}", Module(e.Source), e.Trigger.On,
-                    [.. e.Effects.Where(x => x.Target is not null).Select(x => (Module(x.Target!), x.Kind is "create" or "reverse", x.Kind != "create"))]));
+                    [.. e.Effects.Where(x => x.Target is not null).Select(x => (Module(x.Target!), x.Kind is "create" or "reverse", x.Kind != "create")),
+                        // 明細樣板（s3c K-01）：建立的目標明細列也算建立
+                        .. e.Effects.Where(x => x.Kind == "create").SelectMany(x => x.Lines ?? []).Where(l => l?.Module is not null)
+                            .Select(l => (Module(l.Module), true, false))]));
         }
         bool Triggers((string Module, bool Create, bool Update) w, Node b) =>
             b.Source == w.Module && (b.On == "create" ? w.Create : w.Update);

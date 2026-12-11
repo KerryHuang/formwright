@@ -146,6 +146,10 @@ const setNumber = (v: string | number | null) => change({ value: v === '' || v =
       </div>
     </div>
 
+    <div v-if="row.packageSource && (row.value === null || row.value === '')" class="text-caption text-muted q-mt-xs" :data-testid="id('package-source')">
+      {{ t('events.packageSourceHint') }}
+    </div>
+
     <div v-if="row.source === 'formula'" class="q-mt-sm">
       <q-input
         :model-value="row.expr" :label="t('events.expr')" :hint="t('events.exprHint')" :disable="disabled" outlined dense

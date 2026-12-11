@@ -31,8 +31,13 @@ public partial class EffectApplier(
     LedgerReverser reverser, IEffectHandlerRegistry handlers, EffectWriter writer, IOperationContext operation,
     Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies,
     ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability, RequestLocale locale,
-    MatchDisclosure disclosure, WorkCalendarService.FormulaEnvSource envs)
+    MatchDisclosure disclosure, WorkCalendarService.FormulaEnvSource envs, References.LookupReader lookups, IEventRepository events)
 {
+    private IEventFactRepository Facts => facts;
+    // 給 EffectApplier.Lines.cs（s3c K-01、K-02）用
+    private References.LookupReader Lookups => lookups;
+    private MatchDisclosure Disclosure => disclosure;
+    private IPolicyReader Policies => policies;
     // 給 EffectApplier.Allocation.cs（s2g4 claim／release）用：主建構式參數只在宣告它的這一段可見
     private IRecordRepository Records => records;
     private IModuleRepository Modules => modules;
@@ -57,6 +62,8 @@ public partial class EffectApplier(
             };
             // 逐列條件判斷不到（s2e §4.10）：訊息本身已指出自動動作與列次，不再包一層
             if (failure is { Code: MessageText.EventEachValueMissing or MessageText.AllocationShort or MessageText.MatchExists }) return failure;
+            // 取值鏈與查表（s3c K-02）：訊息本身已指出自動動作與欄位或查表模組，不再包一層（保留多語）
+            if (failure?.MessageKey is MessageText.EventLookupDuplicate or MessageText.EventValueMissing) return failure;
             if (failure is not null) return Wrap(run, fx, failure);
         }
         return null;
@@ -243,16 +250,26 @@ public partial class EffectApplier(
                 continue;
             }
 
+            // 明細樣板（s3c K-01）：表頭與明細在同一個建立請求寫入
+            PlannedDetails? details = null;
+            if (fx.Lines is { Count: > 0 })
+            {
+                var (planned, detailFailure) = await PlanDetailsAsync(run, fx, target, ct);
+                if (detailFailure is not null) return detailFailure;
+                details = planned;
+            }
             var requiredMissing = new HashSet<string>();
-            var created = await writer.CreateAsync(run.OwnerUserId, target.Key, values, null, ct, requiredMissing: requiredMissing);
+            var created = await writer.CreateAsync(run.OwnerUserId, target.Key, values, details?.Rows is { Count: > 0 } rows ? rows : null, ct,
+                requiredMissing: requiredMissing);
+            if (DetailEmptyRequired(run, details, created) is { } emptyLine) return emptyLine;
             // 經 via 讀到空值被目標的必填擋下（s2e §4.11、§5.9）：是單據狀態不允許（主表沒填），整筆 409，不是使用者輸入錯誤的 400。
             // 只限每個錯誤欄位都是 via 讀空、且這次寫入必填（欄位定義或狀態必填，由建立流程收進 requiredMissing）；
             // 這種欄位上同時出現的其他錯誤（如 isNotEmpty 驗證）都源於同一個缺值，一併 409。
             // 選填欄位只有驗證失敗、或任一錯誤欄位不是 via 讀空，照舊 400
-            var viaEmpty = ViaEmptyKeys(fx, target, values);
+            var viaEmpty = ViaEmptyKeys(fx.Set, target, values);
             if (created is { IsSuccess: false, IsInvalid: true } && created.Errors.Count > 0
                 && created.Errors.Keys.All(k => viaEmpty.Contains(k) && requiredMissing.Contains(k)))
-                return ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
+                return EmptyRequired(run, fx.Set, target, created);
             if (!created.IsSuccess) return created;
             var createdId = ((RecordService.Data.DynamicRecordResponse)created.Data!).Id;
             if (fx.As is { } asName) _asResults[(asName, itemKey)] = createdId;
@@ -262,11 +279,25 @@ public partial class EffectApplier(
         return null;
     }
 
-    /// <summary>經 via 讀一層、結果是空值的目的欄位鍵。</summary>
-    private static HashSet<string> ViaEmptyKeys(EventEffect fx, Module target, IReadOnlyDictionary<string, JsonElement?> values)
+    /// <summary>
+    /// 讀空被必填擋下的 409：有取值鏈或查表（s3c K-02）的欄位用「自動動作的某欄位沒有可用的值」（訊息只帶事件與欄位名稱），
+    /// 其餘（經 via 讀空）照舊列出必填訊息。
+    /// </summary>
+    private static ServiceResult EmptyRequired(EffectRun run, IEnumerable<EventSet>? sets, Module target, ServiceResult created)
     {
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
-        return (fx.Set ?? []).Where(s => s.From?.ViaFieldId is not null && fields.ContainsKey(s.To))
+        var chained = (sets ?? []).Where(s => (s.Chain is not null || s.Lookup is not null) && fields.ContainsKey(s.To))
+            .Select(s => fields[s.To]).FirstOrDefault(f => created.Errors.ContainsKey(f.Key));
+        return chained is not null
+            ? ServiceResult.Conflict(MessageRef.Of(MessageText.EventValueMissing, run.Event.NameI18n, chained.LabelI18n))
+            : ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
+    }
+
+    /// <summary>經 via 讀一層、取值鏈或查表（s3c K-02：全部來源空白）結果是空值的目的欄位鍵。</summary>
+    private static HashSet<string> ViaEmptyKeys(IEnumerable<EventSet>? sets, Module target, IReadOnlyDictionary<string, JsonElement?> values)
+    {
+        var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        return (sets ?? []).Where(s => (s.From?.ViaFieldId is not null || s.Chain is not null || s.Lookup is not null) && fields.ContainsKey(s.To))
             .Select(s => fields[s.To].Key).Where(k => values.GetValueOrDefault(k) is null).ToHashSet();
     }
 
@@ -329,43 +360,84 @@ public partial class EffectApplier(
         return (values, error is null ? null : ServiceResult.Conflict(error));
     }
 
-    private async Task<(Dictionary<string, JsonElement?> Values, string? Error)> BuildValuesAsync(
+    private Task<(Dictionary<string, JsonElement?> Values, MessageRef? Error)> BuildValuesAsync(
         EffectRun run, EventEffect fx, Module target, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, CancellationToken ct,
+        long itemKey = 0) =>
+        BuildSetsAsync(run, fx.Set ?? [], target, lineModule, lineValues, ct, itemKey);
+
+    /// <summary>依 set 清單算目標的值（效果本身的 set，或 K-01 明細樣板的 set）。</summary>
+    private async Task<(Dictionary<string, JsonElement?> Values, MessageRef? Error)> BuildSetsAsync(
+        EffectRun run, IReadOnlyList<EventSet> sets, Module target, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, CancellationToken ct,
         long itemKey = 0)
     {
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var values = new Dictionary<string, JsonElement?>();
-        foreach (var set in fx.Set ?? [])
+        foreach (var set in sets)
         {
             if (!fields.TryGetValue(set.To, out var to)) return (values, $"目標欄位 {set.To} 已不存在");
-            JsonElement? value;
-            if (set.From is { As: { } asRef })
-                value = _asResults.TryGetValue((asRef, itemKey), out var asId) || _asResults.TryGetValue((asRef, 0), out asId)
-                    ? JsonSerializer.SerializeToElement(asId) : null;   // 前面效果命名的結果（s2g5 C-08）
-            else if (set.From is { Row: true })
-                value = itemKey > 0 ? JsonSerializer.SerializeToElement(itemKey) : null;   // $row：目前列的 Id（s2e §4.10）
-            else if (set.From is { ViaFieldId: { } viaId } viaFrom)
-                value = (viaFrom.Side == "line" && lineModule is not null && lineValues is not null   // s2g5：side line 經 each 列上的參照讀一層
-                    ? await ViaValuesAsync(lineModule, lineValues, viaId, ct)
-                    : await ViaValuesAsync(run.SourceModule, run.Source, viaId, ct))?.GetValueOrDefault($"f_{viaFrom.FieldId}");   // 經參照讀一層（s2e §4.11）
-            else if (set.From is { } from)
-                value = (from.Side == "line" ? lineValues : run.Source)?.GetValueOrDefault($"f_{from.FieldId}");
-            else if (set.Formula is { } formula)
+            JsonElement? value = null;
+            if (set.Chain is { } chain)
             {
-                var side = formula.Side == "line" ? lineModule : run.SourceModule;
-                var parsed = FormulaParser.Parse(formula.Expr, side ?? run.SourceModule);
-                if (parsed.Node is null) return (values, $"公式不正確：{parsed.Error}");
-                value = FormulaEvaluator.Evaluate(parsed.Node, side ?? run.SourceModule,
-                    (formula.Side == "line" ? lineValues : run.Source) ?? run.Source, await envs.ForExpressionAsync(formula.Expr, ct), to.Config.Scale);
+                // 取值鏈（s3c K-02）：依序取第一個有值的來源；全部空白就留空，由目標欄位的必填檢查決定擋不擋
+                foreach (var source in chain)
+                {
+                    var (v, err) = await SourceValueAsync(run, source.From, source.Formula, source.Const, source.Lookup, to, lineModule, lineValues, itemKey, ct);
+                    if (err is not null) return (values, err);
+                    if (!IsBlank(v)) { value = v; break; }
+                }
             }
             else
-                value = set.Const is { ValueKind: JsonValueKind.String } c && c.GetString() == "today" && to.Type == FieldType.Date
-                    ? JsonSerializer.SerializeToElement(time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
-                    : set.Const;
+            {
+                var (v, err) = await SourceValueAsync(run, set.From, set.Formula, set.Const, set.Lookup, to, lineModule, lineValues, itemKey, ct);
+                if (err is not null) return (values, err);
+                value = v;
+            }
             if (value is { ValueKind: JsonValueKind.Null }) value = null;
             values[to.Key] = value;
         }
         return (values, null);
+    }
+
+    private static bool IsBlank(JsonElement? v) =>
+        v is null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } || v is { ValueKind: JsonValueKind.String } s && string.IsNullOrEmpty(s.GetString());
+
+    /// <summary>一個值來源（from、formula、const、lookup 擇一）的值。</summary>
+    private async Task<(JsonElement? Value, MessageRef? Error)> SourceValueAsync(
+        EffectRun run, EventFrom? from, EventFormula? formula, JsonElement? constant, EventLookup? lookup, Field to,
+        Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, long itemKey, CancellationToken ct)
+    {
+        if (lookup is not null) return await LookupValueAsync(run, lookup, lineModule, lineValues, itemKey, ct);
+        if (from is not null) return (await FromValueAsync(run, from, lineModule, lineValues, itemKey, ct), null);
+        if (formula is not null)
+        {
+            var side = formula.Side == "line" ? lineModule : run.SourceModule;
+            var parsed = FormulaParser.Parse(formula.Expr, side ?? run.SourceModule);
+            if (parsed.Node is null) return (null, $"公式不正確：{parsed.Error}");
+            return (FormulaEvaluator.Evaluate(parsed.Node, side ?? run.SourceModule,
+                (formula.Side == "line" ? lineValues : run.Source) ?? run.Source, await envs.ForExpressionAsync(formula.Expr, ct), to.Config.Scale), null);
+        }
+        return (constant is { ValueKind: JsonValueKind.String } c && c.GetString() == "today" && to.Type == FieldType.Date
+            ? JsonSerializer.SerializeToElement(time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+            : constant, null);
+    }
+
+    /// <summary>from 的值：命名結果、$row、經參照讀一層（表頭或明細側）、或來源欄位。</summary>
+    private async Task<JsonElement?> FromValueAsync(
+        EffectRun run, EventFrom from, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, long itemKey, CancellationToken ct)
+    {
+        JsonElement? value;
+        if (from is { As: { } asRef })
+                value = _asResults.TryGetValue((asRef, itemKey), out var asId) || _asResults.TryGetValue((asRef, 0), out asId)
+                    ? JsonSerializer.SerializeToElement(asId) : null;   // 前面效果命名的結果（s2g5 C-08）
+        else if (from is { Row: true })
+            value = itemKey > 0 ? JsonSerializer.SerializeToElement(itemKey) : null;   // $row：目前列的 Id（s2e §4.10）
+        else if (from is { ViaFieldId: { } viaId })
+            value = (from.Side == "line" && lineModule is not null && lineValues is not null   // s2g5：side line 經 each 列上的參照讀一層
+                ? await ViaValuesAsync(lineModule, lineValues, viaId, ct)
+                : await ViaValuesAsync(run.SourceModule, run.Source, viaId, ct))?.GetValueOrDefault($"f_{from.FieldId}");   // 經參照讀一層（s2e §4.11）
+        else
+            value = (from.Side == "line" ? lineValues : run.Source)?.GetValueOrDefault($"f_{from.FieldId}");
+        return value;
     }
 
     private readonly Dictionary<(long Field, long Id), IReadOnlyDictionary<string, JsonElement?>?> _viaTargets = new();
@@ -417,7 +489,10 @@ public partial class EffectApplier(
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct);
         if (target is null || !target.IsWritable()) return ServiceResult.Conflict($"目標模組「{fx.TargetModuleKey}」未啟用或已關閉", RuleErrorCodes.EffectTargetUnavailable);
         var ledger = await ledgers.GetByModuleAsync(target.Id, ct);
-        if (ledger is null) return ServiceResult.Conflict($"模組「{target.Key}」不是流水帳，無法沖銷");
+        // 非流水帳（s3c K-01）：只收沖「含明細樣板的新增效果」，沖銷＝刪除表頭（明細跟著刪）；其餘仍拒絕（fail closed）
+        var linesReversal = ledger is null
+            && (await events.GetByKeyAsync(fx.OfEvent ?? "", ct))?.Definition.Effects.FirstOrDefault(x => x.Code == fx.OfEffect)?.Lines is { Count: > 0 };
+        if (ledger is null && !linesReversal) return ServiceResult.Conflict($"模組「{target.Key}」不是流水帳，無法沖銷");
 
         // ofRecord（s2e §4.6）：改查這筆記錄所沖銷的原記錄（R1）的事實；欄位空白就不沖、不報錯。新事實仍記在本記錄，ItemKey 是被沖的原目標
         var ofSource = run.SourceRecordId;
@@ -426,6 +501,7 @@ public partial class EffectApplier(
             if (ReferenceId(run.Source.GetValueOrDefault($"f_{ofRecordField}")) is not { } original) return null;
             ofSource = original;
         }
+        if (ledger is null) return await DeleteCreatedAsync(run, fx, ofSource, ct);
         var created = await facts.ListByEffectAsync(fx.OfEvent!, fx.OfEffect!, ofSource, ct);
         foreach (var fact in created)
         {

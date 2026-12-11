@@ -15,6 +15,8 @@ export interface SetDraft {
   allowHiddenSource: boolean;
   /** 積木包定義的 from 附加鍵（row、viaFieldId）：編輯器不改，送出時原樣帶回。 */
   fromExtra?: { row?: boolean; viaFieldId?: number; as?: string };
+  /** 積木包定義的查表或取值鏈（s3c K-02）：編輯器不改，沒填常數時送出原樣帶回。 */
+  packageSource?: Pick<EventSetItem, 'lookup' | 'chain'>;
 }
 
 export interface EffectDraft {
@@ -30,13 +32,13 @@ export interface EffectDraft {
   custom?: EventEffect;
   /** Came from the saved event: its code is fixed (effects can only be added or removed). */
   saved?: boolean;
-  /** 積木包定義的效果鍵（eachWhere、ofRecordFieldId、match／as，以及 claim／release 的 key 系列）：編輯器不改，送出時原樣帶回。 */
+  /** 積木包定義的效果鍵（eachWhere、ofRecordFieldId、match／as、明細樣板 lines，以及 claim／release 的 key 系列）：編輯器不改，送出時原樣帶回。 */
   packageKeys?: Pick<EventEffect, PackageKey>;
   /** claim：可用量不足時的處理（s2g4 C-06）。 */
   onShort?: OnShort;
 }
 
-const PACKAGE_KEYS = ['eachWhere', 'ofRecordFieldId', 'keyFieldId', 'keyFrom', 'amount', 'altRatio', 'match', 'as'] as const;
+const PACKAGE_KEYS = ['eachWhere', 'ofRecordFieldId', 'keyFieldId', 'keyFrom', 'amount', 'altRatio', 'match', 'as', 'lines'] as const;
 type PackageKey = typeof PACKAGE_KEYS[number];
 
 /** 佔用類效果（claim／release）：結構由積木包定義，編輯器只顯示、改 onShort。 */
@@ -97,6 +99,12 @@ function setDraft(s: EventSetItem): SetDraft {
     return { ...base, source: 'from', side: s.from.side, fieldId: s.from.fieldId, ...(Object.keys(extra).length && { fromExtra: extra }) };
   }
   if (s.formula) return { ...base, source: 'formula', side: s.formula.side, expr: s.formula.expr };
+  if (s.lookup || s.chain) {
+    const packageSource: Pick<EventSetItem, 'lookup' | 'chain'> = {};
+    if (s.lookup) packageSource.lookup = clone(s.lookup);
+    if (s.chain) packageSource.chain = clone(s.chain);
+    return { ...base, source: 'const', value: null, packageSource };
+  }
   return { ...base, source: 'const', value: s.const ?? null };
 }
 
@@ -131,7 +139,7 @@ export function setIsComplete(s: SetDraft): boolean {
   if (s.to == null) return false;
   if (s.source === 'from') return s.fieldId != null || !!s.fromExtra?.row;
   if (s.source === 'formula') return !!s.expr.trim();
-  return filled(s.value);
+  return filled(s.value) || !!s.packageSource;
 }
 
 function buildSet(s: SetDraft, header: boolean): EventSetItem {
@@ -141,6 +149,7 @@ function buildSet(s: SetDraft, header: boolean): EventSetItem {
     return { to: s.to!, from: { side, fieldId: s.fieldId ?? 0, ...s.fromExtra }, allowHiddenSource: s.allowHiddenSource };
   }
   if (s.source === 'formula') return { to: s.to!, formula: { side, expr: s.expr.trim() }, allowHiddenSource: s.allowHiddenSource };
+  if (s.packageSource && !filled(s.value)) return { to: s.to!, ...clone(s.packageSource), allowHiddenSource: s.allowHiddenSource };
   return { to: s.to!, const: s.value, allowHiddenSource: false };
 }
 

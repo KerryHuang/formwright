@@ -35,7 +35,10 @@ public class CoreOnePackageTests : IDisposable
           "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [ {{string.Join(", ", fields)}} ] } ] }
         """;
 
-    /// <summary>種類主檔（出廠兩筆）＋單據與明細（明細公式引用表頭匯率）。</summary>
+    /// <summary>
+    /// 種類主檔（出廠兩筆）＋單據與明細（明細公式引用表頭匯率）＋記事（單據建立時由事件建一筆，
+    /// 名稱用取值鏈：先依單據的種類代碼查種類主檔，查不到用常數）。
+    /// </summary>
     public static string Package(int formatVersion = 29, string seedModule = "kind") => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
@@ -43,11 +46,30 @@ public class CoreOnePackageTests : IDisposable
           "groups": [],
           "modules": [
             {{Module("kind", "name", Field("code", "text", """{ "required": true }"""), Field("name", "text"), Field("active", "boolean", """{ "defaultValue": true }"""))}},
-            {{Module("doc", "no", Field("no", "text"), Field("rate", "decimal", """{ "scale": 4 }"""),
+            {{Module("note", "title", Field("title", "text", """{ "required": true }"""))}},
+            {{Module("sum", "title", Field("title", "text"))}},
+            {{Module("sumline", "label", Field("sum", "reference", """{ "refTarget": { "kind": "module", "key": "sum" }, "relation": "detail" }"""),
+                Field("label", "text"), Field("value", "decimal"))}},
+            {{Module("doc", "no", Field("no", "text"), Field("rate", "decimal", """{ "scale": 4 }"""), Field("kindCode", "text"),
                 Field("total", "rollup", """{ "rollup": { "sourceField": "line.doc", "function": "sum", "aggregateField": "line.baseAmt" } }"""))}},
             {{Module("line", "note", Field("doc", "reference", """{ "refTarget": { "kind": "module", "key": "doc" }, "relation": "detail" }"""),
                 Field("amount", "decimal"), Field("baseAmt", "formula", """{ "formula": "{amount} * {$parent.rate}", "resultType": "number", "scale": 2 }"""),
                 Field("note", "text"))}}
+          ],
+          "events": [
+            { "code": "c1-doc-made", "name": { "zh-TW": "單據建立記事" }, "active": true, "source": "doc", "trigger": { "on": "create" },
+              "effects": [ { "code": "made", "kind": "create", "target": "note", "set": [
+                { "to": "note.title", "chain": [
+                  { "lookup": { "module": "kind", "match": [ { "field": "kind.code", "from": { "side": "header", "field": "doc.kindCode" } } ],
+                                "value": "kind.name", "active": "kind.active", "asSystem": true } },
+                  { "const": "未知種類" } ] } ] } ] },
+            { "code": "c1-doc-sum", "name": { "zh-TW": "單據彙整" }, "active": true, "source": "doc", "trigger": { "on": "create" },
+              "effects": [ { "code": "sum", "kind": "create", "target": "sum", "set": [ { "to": "sum.title", "const": "彙整" } ],
+                "lines": [
+                  { "module": "sumline", "skipIfZero": ["sumline.value"],
+                    "set": [ { "to": "sumline.label", "const": "匯率" }, { "to": "sumline.value", "from": { "side": "header", "field": "doc.rate" } } ] },
+                  { "module": "sumline", "each": "line",
+                    "set": [ { "to": "sumline.label", "from": { "side": "line", "field": "line.note" } }, { "to": "sumline.value", "from": { "side": "line", "field": "line.amount" } } ] } ] } ] }
           ],
           "seedRecords": [
             { "module": "{{seedModule}}", "values": { "code": "A", "name": "甲", "active": true } },
@@ -104,6 +126,86 @@ public class CoreOnePackageTests : IDisposable
         var res = await Import(Package(formatVersion: 28).Replace("{$parent.rate}", "1"));
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync()).Should().Contain("formatVersion 29 才支援");
+    }
+
+    private List<string> NoteTitles() => Db(db =>
+    {
+        var moduleId = db.Set<Module>().Single(m => m.Key == "c1-note").Id;
+        return db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag)
+            .OrderBy(r => r.Id).Select(r => r.Title).ToList();
+    });
+
+    private async Task CreateDoc(string? kindCode)
+    {
+        var (no, kind) = Db(db =>
+        {
+            var doc = db.Set<Module>().Single(m => m.Key == "c1-doc").Id;
+            var blocks = db.Set<Block>().Where(b => b.ModuleId == doc).Select(b => b.Id).ToList();
+            var fields = db.Set<Field>().AsNoTracking().Where(f => blocks.Contains(f.BlockId) && f.Type == FieldType.Text).OrderBy(f => f.Id).ToList();
+            return (fields[0].Key, fields[1].Key);
+        });
+        var values = new Dictionary<string, object?> { [no] = "D1" };
+        if (kindCode is not null) values[kind] = kindCode;
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/c1-doc/records", new { values });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task K02_Chain_with_lookup_runs_from_a_package_and_exports_back()
+    {
+        await ImportAndOpen();
+        await CreateDoc("B");
+        await CreateDoc("Z");
+        NoteTitles().Should().Equal("乙", "未知種類");
+
+        var res = await _admin.GetAsync($"{Apps}/{AppId}/export");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var set = JsonNode.Parse(await res.Content.ReadAsStringAsync())!["events"]!.AsArray().Single(e => (string?)e!["code"] == "c1-doc-made")!["effects"]![0]!["set"]![0]!;
+        set["chain"]![0]!["lookup"]!["match"]![0]!["from"]!["field"]!.GetValue<string>().Should().Be("doc.kindCode");
+        set["chain"]![0]!["lookup"]!["active"]!.GetValue<string>().Should().Be("kind.active");
+        set["chain"]![1]!["const"]!.GetValue<string>().Should().Be("未知種類");
+    }
+
+    [Fact]
+    public async Task K01_Lines_run_from_a_package_and_export_back()
+    {
+        await ImportAndOpen();
+        var (docKeys, lineKeys) = Db(db =>
+        {
+            List<Field> Fields(string module)
+            {
+                var id = db.Set<Module>().Single(m => m.Key == module).Id;
+                var blocks = db.Set<Block>().Where(b => b.ModuleId == id).Select(b => b.Id).ToList();
+                return db.Set<Field>().AsNoTracking().Where(f => blocks.Contains(f.BlockId)).OrderBy(f => f.Id).ToList();
+            }
+            return (Fields("c1-doc"), Fields("c1-line"));
+        });
+        string Key(List<Field> fields, FieldType type) => fields.First(f => f.Type == type).Key;
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/c1-doc/records", new
+        {
+            values = new Dictionary<string, object> { [Key(docKeys, FieldType.Text)] = "D1", [Key(docKeys, FieldType.Decimal)] = 0 },
+            details = new Dictionary<string, object[]>
+            {
+                ["c1-line"] = [new { values = new Dictionary<string, object> { [Key(lineKeys, FieldType.Decimal)] = 3, [Key(lineKeys, FieldType.Text)] = "甲" } },
+                               new { values = new Dictionary<string, object> { [Key(lineKeys, FieldType.Decimal)] = 4, [Key(lineKeys, FieldType.Text)] = "乙" } }]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var labels = Db(db =>
+        {
+            var sum = db.Set<Module>().Single(m => m.Key == "c1-sum").Id;
+            var line = db.Set<Module>().Single(m => m.Key == "c1-sumline").Id;
+            return (db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(r => r.ModuleId == sum && !r.DeleteFlag),
+                db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Where(r => r.ModuleId == line && !r.DeleteFlag).OrderBy(r => r.Id).Select(r => r.Title).ToList());
+        });
+        labels.Item1.Should().Be(1);
+        labels.Item2.Should().Equal("甲", "乙");   // 匯率 0 的固定列跳過
+
+        var exported = JsonNode.Parse(await (await _admin.GetAsync($"{Apps}/{AppId}/export")).Content.ReadAsStringAsync())!;
+        var lines = exported["events"]!.AsArray().Single(e => (string?)e!["code"] == "c1-doc-sum")!["effects"]![0]!["lines"]!.AsArray();
+        lines.Should().HaveCount(2);
+        lines[0]!["skipIfZero"]![0]!.GetValue<string>().Should().Be("sumline.value");
+        lines[1]!["each"]!.GetValue<string>().Should().Be("line");
     }
 
     [Fact]

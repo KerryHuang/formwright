@@ -32,6 +32,9 @@ export interface EventSetItem {
   formula?: { side: 'header' | 'line'; expr: string };
   /** A value, `opt_<id>` for a dropdown, or "today" for a date. */
   const?: unknown;
+  /** 查表與取值鏈（s3c K-02）：積木包定義，編輯器不提供設定，只原樣送回。 */
+  lookup?: unknown;
+  chain?: unknown[];
   allowHiddenSource: boolean;
 }
 
@@ -61,6 +64,8 @@ export interface EventEffect {
   /** create：依鍵比對（s2g5 C-08，含 reject 的 message）與命名結果（as），積木包定義，編輯器原樣送回。 */
   match?: unknown;
   as?: string;
+  /** create：建立含明細的記錄（s3c K-01）的明細樣板，積木包定義，編輯器原樣送回。 */
+  lines?: unknown[];
   /** custom (API only) */
   handler?: string;
   args?: unknown;

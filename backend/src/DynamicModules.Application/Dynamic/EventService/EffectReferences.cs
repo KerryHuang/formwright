@@ -47,21 +47,57 @@ public static partial class EffectReferences
                 if (w.ViaFieldId is { } wv) fields.Add(wv);
                 fields.Add(w.FieldId);
             }
-            foreach (var s in fx.Set ?? [])
+            // 明細樣板（s3c K-01）：目標明細模組、逐列來源、條件與跳過 0 的欄位
+            foreach (var line in fx.Lines ?? [])
+            {
+                keys.Add(line.ModuleKey);
+                if (!string.IsNullOrEmpty(line.Each)) keys.Add(line.Each);
+                foreach (var w in line.EachWhere ?? [])
+                {
+                    if (w.ViaFieldId is { } wv) fields.Add(wv);
+                    fields.Add(w.FieldId);
+                }
+                fields.UnionWith(line.SkipIfZero ?? []);
+            }
+            foreach (var s in SetsOf(fx))
             {
                 fields.Add(s.To);
-                if (s.From is { Row: true }) { }
-                else if (s.From is { } f)
+                foreach (var src in SourcesOf(s))
                 {
-                    fields.Add(f.FieldId);
-                    if (f.ViaFieldId is { } fv) fields.Add(fv);
+                    AddFrom(src.From, fields);
+                    if (src.Formula is { } fo)
+                        foreach (var id in Domain.Formulas.FormulaReferences.FieldIds(fo.Expr)) fields.Add(id);
+                    // 事件查表（s3c K-02）：查表模組與它的條件、取值、啟用欄位
+                    if (src.Lookup is { } lk)
+                    {
+                        keys.Add(lk.ModuleKey);
+                        fields.Add(lk.ValueFieldId);
+                        if (lk.ActiveFieldId is { } act) fields.Add(act);
+                        foreach (var m in lk.Match)
+                        {
+                            fields.Add(m.FieldId);
+                            AddFrom(m.From, fields);
+                        }
+                    }
                 }
-                if (s.Formula is { } fo)
-                    foreach (var id in Domain.Formulas.FormulaReferences.FieldIds(fo.Expr)) fields.Add(id);
             }
         }
         return new Refs(keys, fields);
     }
+
+    private static void AddFrom(EventFrom? from, HashSet<long> fields)
+    {
+        if (from is null or { Row: true } or { As: not null }) return;
+        fields.Add(from.FieldId);
+        if (from.ViaFieldId is { } fv) fields.Add(fv);
+    }
+
+    /// <summary>效果的全部 set：效果本身的，加上明細樣板（s3c K-01）的。</summary>
+    public static IEnumerable<EventSet> SetsOf(EventEffect fx) => (fx.Set ?? []).Concat((fx.Lines ?? []).SelectMany(l => l.Set ?? []));
+
+    /// <summary>一個 set 的值來源：本身的 from、formula、lookup，或取值鏈（s3c K-02）的每一個來源。</summary>
+    public static IEnumerable<EventSource> SourcesOf(EventSet s) =>
+        s.Chain ?? [new EventSource(s.From, s.Formula, s.Const, s.Lookup)];
 
     /// <summary>事件裡所有公式的運算式：效果的 set、佔用與釋放的 amount、變更調和的 releaseSet（刪班別前盤點引用）。</summary>
     public static IEnumerable<string> FormulasOf(ModuleEvent e)
@@ -69,7 +105,7 @@ public static partial class EffectReferences
         foreach (var fx in e.Definition.Effects)
         {
             if (fx.Amount is { } amount) yield return amount.Expr;
-            foreach (var s in fx.Set ?? []) if (s.Formula is { } f) yield return f.Expr;
+            foreach (var src in SetsOf(fx).SelectMany(SourcesOf)) if (src.Formula is { } f) yield return f.Expr;
         }
         foreach (var s in e.Definition.Amend?.ReleaseSet ?? []) if (s?.Formula is { } f) yield return f.Expr;
     }

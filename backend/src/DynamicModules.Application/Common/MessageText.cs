@@ -64,7 +64,7 @@ public static class MessageText
         IntegrationAutoTransitionConflict = nameof(IntegrationAutoTransitionConflict), EventTriggeredByAutoTransition = nameof(EventTriggeredByAutoTransition),
         WorkflowAutoTransitionShape = nameof(WorkflowAutoTransitionShape), OptionUsedByTraceTotal = nameof(OptionUsedByTraceTotal),
         // s2e-b2：夥伴觸發事件的逐列條件、補連動、整合卸除
-        EventEachValueMissing = nameof(EventEachValueMissing), EventEachValueField = nameof(EventEachValueField), CatchUpNotAllowed = nameof(CatchUpNotAllowed), CatchUpReasonInactive = nameof(CatchUpReasonInactive), CatchUpReasonDone = nameof(CatchUpReasonDone), CatchUpReasonState = nameof(CatchUpReasonState), CatchUpReasonReversed = nameof(CatchUpReasonReversed), CatchUpReasonWhen = nameof(CatchUpReasonWhen), CatchUpEventNotFound = nameof(CatchUpEventNotFound), IntegrationHistory = nameof(IntegrationHistory), IntegrationCorrupt = nameof(IntegrationCorrupt), IntegrationHistoryField = nameof(IntegrationHistoryField), IntegrationHistoryEvent = nameof(IntegrationHistoryEvent),
+        EventEachValueMissing = nameof(EventEachValueMissing), EventEachValueField = nameof(EventEachValueField), EventLookupDuplicate = nameof(EventLookupDuplicate), EventValueMissing = nameof(EventValueMissing), CatchUpNotAllowed = nameof(CatchUpNotAllowed), CatchUpReasonInactive = nameof(CatchUpReasonInactive), CatchUpReasonDone = nameof(CatchUpReasonDone), CatchUpReasonState = nameof(CatchUpReasonState), CatchUpReasonReversed = nameof(CatchUpReasonReversed), CatchUpReasonWhen = nameof(CatchUpReasonWhen), CatchUpEventNotFound = nameof(CatchUpEventNotFound), IntegrationHistory = nameof(IntegrationHistory), IntegrationCorrupt = nameof(IntegrationCorrupt), IntegrationHistoryField = nameof(IntegrationHistoryField), IntegrationHistoryEvent = nameof(IntegrationHistoryEvent),
         // 轉換數量上限重驗（pb1 D-02、D-08）
         ConversionBelowConverted = nameof(ConversionBelowConverted), ConversionOverSource = nameof(ConversionOverSource),
         ConversionOverSourceHidden = nameof(ConversionOverSourceHidden),
@@ -1075,6 +1075,10 @@ public static class MessageText
             "การทำงานอัตโนมัติ \"{0}\" ประเมิน {1} ไม่ได้: ยังไม่ได้ตั้งค่า{2} กรุณากรอกก่อน", "Tự động hóa \"{0}\" không thể đánh giá {1}: {2} chưa được thiết lập, hãy bổ sung trước"),
         [EventEachValueField] = ("{0}的「{1}」", "{0} \"{1}\"",
             "\"{1}\" ของ{0}", "\"{1}\" của {0}"),
+        [EventLookupDuplicate] = ("自動動作「{0}」查「{1}」比對到多筆記錄，資料有重複，請先整理成一筆", "Automation \"{0}\": the lookup in \"{1}\" matched more than one record; the data has duplicates, keep only one",
+            "การทำงานอัตโนมัติ \"{0}\": ค้นหาใน \"{1}\" พบระเบียนมากกว่าหนึ่งรายการ ข้อมูลซ้ำกัน กรุณาจัดให้เหลือรายการเดียว", "Tự động hóa \"{0}\": tra cứu trong \"{1}\" khớp nhiều hơn một bản ghi; dữ liệu bị trùng, hãy giữ lại một bản ghi"),
+        [EventValueMissing] = ("自動動作「{0}」的「{1}」沒有可用的值：取值來源都空白或查不到，請先補上資料", "Automation \"{0}\": \"{1}\" has no value; every source is blank or the lookup found nothing, fill in the data first",
+            "การทำงานอัตโนมัติ \"{0}\": \"{1}\" ไม่มีค่า แหล่งค่าทั้งหมดว่างหรือค้นหาไม่พบ กรุณากรอกข้อมูลก่อน", "Tự động hóa \"{0}\": \"{1}\" không có giá trị; mọi nguồn đều trống hoặc tra cứu không thấy, hãy bổ sung dữ liệu trước"),
         [CatchUpNotAllowed] = ("這筆記錄目前不能補連動：{0}", "This record cannot be caught up now: {0}",
             "ระเบียนนี้ยังเชื่อมโยงย้อนหลังไม่ได้ในขณะนี้: {0}", "Bản ghi này hiện không thể liên kết bổ sung: {0}"),
         [CatchUpReasonInactive] = ("整合沒有運作", "the integration is not running",

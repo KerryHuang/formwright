@@ -38,14 +38,15 @@ public class AppFormat29Tests
         package["modules"]!.AsArray().Single(m => (string?)m!["code"] == module)!["blocks"]!.AsArray()
             .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == code)!.AsObject();
 
-    private static void AssertGate(Action<JsonNode> addKey, string key)
+    private static void AssertGate(Action<JsonNode> addKey, string key, Func<int, JsonNode>? package = null)
     {
-        var ok = Maintenance();
+        package ??= Maintenance;
+        var ok = package(29);
         addKey(ok);
         Errors(ok.ToJsonString()).Should().BeEmpty();
         Evaluator.Evaluate(JsonNode.Parse(ok.ToJsonString())).IsValid.Should().BeTrue();
 
-        var old = Maintenance(28);
+        var old = package(28);
         addKey(old);
         Errors(old.ToJsonString()).Should().Contain(e => e.Contains(key) && e.Contains("formatVersion 29 才支援"));
         Evaluator.Evaluate(JsonNode.Parse(old.ToJsonString())).IsValid.Should().BeFalse();
@@ -113,6 +114,61 @@ public class AppFormat29Tests
         var p = Inventory();
         AddFormula(p, module, formula);
         Errors(p.ToJsonString()).Should().Contain(e => e.Contains(expected));
+    }
+
+    /// <summary>inv-receipt-post 的 post 效果裡寫 move.warehouse 的那個 set。</summary>
+    private static JsonObject WarehouseSet(JsonNode package) =>
+        package["events"]!.AsArray().Single(e => (string?)e!["code"] == "inv-receipt-post")!["effects"]!.AsArray()
+            .Single(fx => (string?)fx!["code"] == "post")!["set"]!.AsArray().Single(s => (string?)s!["to"] == "move.warehouse")!.AsObject();
+
+    private static JsonObject WarehouseLookup() => new()
+    {
+        ["module"] = "warehouse", ["match"] = new JsonArray(new JsonObject { ["field"] = "warehouse.code", ["const"] = "W1" }),
+        ["value"] = "warehouse.name", ["active"] = "warehouse.active", ["asSystem"] = true,
+    };
+
+    [Fact]
+    public void Chain_needs_format_29() =>
+        AssertGate(p =>
+        {
+            var set = WarehouseSet(p);
+            var from = set["from"]!.DeepClone();
+            set.Remove("from");
+            set["chain"] = new JsonArray(new JsonObject { ["from"] = from }, new JsonObject { ["lookup"] = WarehouseLookup() });
+        }, "set[].chain", Inventory);
+
+    [Fact]
+    public void Lookup_needs_format_29() =>
+        AssertGate(p =>
+        {
+            var set = WarehouseSet(p);
+            set.Remove("from");
+            set["lookup"] = WarehouseLookup();
+        }, "set[].lookup", Inventory);
+
+    [Fact]
+    public void Lines_need_format_29() =>
+        AssertGate(p =>
+        {
+            var post = p["events"]!.AsArray().Single(e => (string?)e!["code"] == "inv-receipt-post")!["effects"]!.AsArray()
+                .Single(fx => (string?)fx!["code"] == "post")!.AsObject();
+            post["lines"] = new JsonArray(new JsonObject
+            {
+                ["module"] = "receipt-line",
+                ["set"] = new JsonArray(new JsonObject { ["to"] = "receipt-line.qty", ["const"] = 1 }),
+            });
+        }, "lines", Inventory);
+
+    [Fact]
+    public void Lookup_referencing_unknown_field_is_rejected()
+    {
+        var p = Inventory();
+        var set = WarehouseSet(p);
+        set.Remove("from");
+        var lookup = WarehouseLookup();
+        lookup["value"] = "warehouse.nope";
+        set["lookup"] = lookup;
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("warehouse.nope"));
     }
 
     [Fact]

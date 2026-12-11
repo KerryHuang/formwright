@@ -84,6 +84,30 @@ describe('event draft', () => {
     expect(buildEvent(draftFromEvent(packaged), 'ship')).toEqual(packaged);
   });
 
+  it('原樣送回格式 29 的取值鏈與查表（s3c K-02）；填了常數就改送常數', () => {
+    const lookup = { moduleKey: 'map', match: [{ fieldId: 5, from: { side: 'header', fieldId: 21 } }], valueFieldId: 6, asSystem: true, activeFieldId: 7 };
+    const packaged: ModuleEvent = {
+      ...shipEvent,
+      definition: {
+        trigger: { on: 'transition', toState: 12 },
+        effects: [
+          { code: 'post', kind: 'create', targetModuleKey: 'move',
+            lines: [{ moduleKey: 'move-line', each: 'ship-line', skipIfZero: [91], set: [{ to: 91, from: { side: 'line', fieldId: 41 }, allowHiddenSource: false }] }],
+            set: [
+              { to: 81, chain: [{ from: { side: 'header', fieldId: 22 } }, { lookup }], allowHiddenSource: false },
+              { to: 82, lookup, allowHiddenSource: true },
+            ] },
+        ],
+      },
+    };
+    const draft = draftFromEvent(packaged);
+    expect(draft.effects[0].set.every(setIsComplete)).toBe(true);
+    expect(buildEvent(draft, 'ship')).toEqual(packaged);
+
+    draft.effects[0].set[1].value = 'x';
+    expect(buildEvent(draft, 'ship')!.definition.effects[0].set![1]).toEqual({ to: 82, const: 'x', allowHiddenSource: false });
+  });
+
   it('keeps a custom effect exactly as the API stored it', () => {
     const custom: ModuleEvent = {
       ...shipEvent, definition: { trigger: { on: 'create' }, effects: [{ code: 'x', kind: 'custom', handler: 'notify', args: { a: 1 } }] },

@@ -34,5 +34,17 @@
     "en-US": "The detail formula \"{0}\" references this field, so it cannot be disabled",
     "th": "สูตรรายการย่อย「{0}」อ้างอิงฟิลด์นี้ จึงปิดใช้งานไม่ได้",
     "vi": "Công thức chi tiết \"{0}\" tham chiếu trường này nên không thể vô hiệu hóa"
+  },
+  "EventLookupDuplicate": {
+    "zh-TW": "自動動作「{0}」查「{1}」比對到多筆記錄，資料有重複，請先整理成一筆",
+    "en-US": "Automation \"{0}\": the lookup in \"{1}\" matched more than one record; the data has duplicates, keep only one",
+    "th": "การทำงานอัตโนมัติ \"{0}\": ค้นหาใน \"{1}\" พบระเบียนมากกว่าหนึ่งรายการ ข้อมูลซ้ำกัน กรุณาจัดให้เหลือรายการเดียว",
+    "vi": "Tự động hóa \"{0}\": tra cứu trong \"{1}\" khớp nhiều hơn một bản ghi; dữ liệu bị trùng, hãy giữ lại một bản ghi"
+  },
+  "EventValueMissing": {
+    "zh-TW": "自動動作「{0}」的「{1}」沒有可用的值：取值來源都空白或查不到，請先補上資料",
+    "en-US": "Automation \"{0}\": \"{1}\" has no value; every source is blank or the lookup found nothing, fill in the data first",
+    "th": "การทำงานอัตโนมัติ \"{0}\": \"{1}\" ไม่มีค่า แหล่งค่าทั้งหมดว่างหรือค้นหาไม่พบ กรุณากรอกข้อมูลก่อน",
+    "vi": "Tự động hóa \"{0}\": \"{1}\" không có giá trị; mọi nguồn đều trống hoặc tra cứu không thấy, hãy bổ sung dữ liệu trước"
   }
 }

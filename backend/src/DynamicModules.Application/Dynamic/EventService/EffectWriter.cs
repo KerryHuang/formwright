@@ -38,7 +38,8 @@ public class EffectBudget(IPolicyReader policies)
 /// </summary>
 public class EffectWriter(
     IModuleRepository modules, IRecordRepository records, ISystemIdentity system, EffectBudget budget,
-    IRequestHandler<CreateRecordRequest, ServiceResult> create, IRequestHandler<UpdateRecordRequest, ServiceResult> update)
+    IRequestHandler<CreateRecordRequest, ServiceResult> create, IRequestHandler<UpdateRecordRequest, ServiceResult> update,
+    IRequestHandler<RecordService.Commands.DeleteRecord.DeleteRecordRequest, ServiceResult> delete)
 {
     /// <param name="mirrors">值是照原分錄鏡像的（沖銷效果），不重驗上層過濾。</param>
     /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵。</param>
@@ -62,6 +63,14 @@ public class EffectWriter(
             return ServiceResult.Conflict("目標記錄處於唯讀狀態，無法更新");
         using var _ = system.Enter(null);
         return await update.Handle(new UpdateRecordRequest(recordId, values, record.RowVersion, null, values.Keys.ToHashSet()), ct);
+    }
+
+    /// <summary>刪除事件建立的記錄（s3c K-01 非流水帳沖銷）：走一般刪除流程（明細跟著表頭刪），以系統身分執行，占寫入額度。</summary>
+    public async Task<ServiceResult> DeleteAsync(string ownerUserId, long recordId, string rowVersion, CancellationToken ct)
+    {
+        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value));
+        using var _ = system.Enter(ownerUserId);
+        return await delete.Handle(new RecordService.Commands.DeleteRecord.DeleteRecordRequest(recordId, rowVersion), ct);
     }
 
     /// <summary>給外掛的寫入器：只放行宣告過的（模組，新增或更新）。</summary>

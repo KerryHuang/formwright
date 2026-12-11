@@ -1,0 +1,173 @@
+using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.EventService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+using FluentAssertions;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace DynamicModules.ApplicationTests.Dynamic;
+
+/// <summary>
+/// 事件 set 的取值鏈與查表（s3c1 K-02，驗收 T-K3）：單據完成時建異動，品項先取單據備註、沒有再查對照表。
+/// 對照表（代碼、值、啟用）只是測試資料；沒有任何業務名詞寫在核心。
+/// </summary>
+public class EventLookupChainTests : EffectsTestBase
+{
+    protected override bool ScopePerRequest => true;
+
+    private sealed record Map(string Key, long Code, long Value, long Active);
+
+    private async Task<Map> BuildMap(string p)
+    {
+        await NewModule($"{p}-map");
+        var code = await MustAdd($"{p}-map", FieldType.Text, new FieldConfig { IsFilterable = true }, "代碼");
+        var value = await MustAdd($"{p}-map", FieldType.Text, label: "值");
+        var active = await MustAdd($"{p}-map", FieldType.Boolean, label: "啟用");
+        (await Send(new Application.Dynamic.ModuleService.Commands.ActivateModule.ActivateModuleRequest($"{p}-map"))).IsSuccess.Should().BeTrue();
+        return new Map($"{p}-map", code.Id, value.Id, active.Id);
+    }
+
+    private async Task AddMapRow(Map m, string code, string value, bool active)
+    {
+        var title = (await Detail(m.Key)).TitleFieldId!.Value;
+        var r = await Send(new CreateRecordRequest(m.Key, new Dictionary<string, JsonElement?>
+        {
+            [K(title)] = J($"\"{code}-{value}\""), [K(m.Code)] = J($"\"{code}\""), [K(m.Value)] = J($"\"{value}\""), [K(m.Active)] = J(active ? "true" : "false")
+        }));
+        r.IsCreated.Should().BeTrue(r.Message + string.Join(";", r.Errors.Select(e => e.Key + e.Value[0])));
+    }
+
+    private static EventLookup Lookup(Map m, string code, bool asSystem = true) =>
+        new(m.Key, [new EventLookupMatch(m.Code, null, JsonDocument.Parse($"\"{code}\"").RootElement.Clone())], m.Value, asSystem, m.Active);
+
+    /// <summary>品項：單據備註 → 對照表 code 的值。</summary>
+    private async Task<ServiceResult> SaveEvent(Stock s, Map m, string code = "R1") =>
+        await Send(new CreateEventRequest(Event(s.Doc + "-post", s.Doc, OnTransition(s.DocDone),
+            Create("post", s.Move, null,
+                Const(s.MoveTitle, "\"異動\""), Const(s.MoveQty, "1"),
+                new EventSet(s.MoveItem, null, null, null, false)
+                {
+                    Chain = [new EventSource(new EventFrom("header", s.DocMemo), null, null, null), new EventSource(null, null, null, Lookup(m, code))]
+                }))));
+
+    private async Task<(Stock S, Map M)> Build(string p, bool itemRequired = true)
+    {
+        var s = await BuildStock(p);
+        var m = await BuildMap(p);
+        if (itemRequired)
+        {
+            var item = Db.Context.Set<Field>().AsNoTracking().Single(f => f.Id == s.MoveItem);
+            (await Send(new Application.Dynamic.FieldService.Commands.UpdateField.UpdateFieldRequest(item.Id, item.Type, item.LabelI18n,
+                new FieldConfig { IsFilterable = true, Required = true }, item.BlockId))).IsSuccess.Should().BeTrue();
+        }
+        var saved = await SaveEvent(s, m);
+        saved.IsCreated.Should().BeTrue(string.Join(";", saved.Errors.Select(e => e.Key + e.Value[0])));
+        return (s, m);
+    }
+
+    private async Task<ServiceResult> CompleteDoc(Stock s, string? memo)
+    {
+        var title = (await Detail(s.Doc)).TitleFieldId!.Value;
+        var values = new Dictionary<string, JsonElement?> { [K(title)] = J("\"d1\"") };
+        if (memo is not null) values[K(s.DocMemo)] = J($"\"{memo}\"");
+        var created = (DynamicRecordResponse)(await Send(new CreateRecordRequest(s.Doc, values))).Data!;
+        var r = await Send(new UpdateRecordRequest(created.Id, new Dictionary<string, JsonElement?> { [K(s.DocStatus)] = J($"\"opt_{s.DocDone}\"") }, created.RowVersion));
+        if (!r.IsSuccess) Db.Context.ChangeTracker.Clear();
+        return r;
+    }
+
+    private List<string?> MoveItems(Stock s)
+    {
+        var moduleId = Db.Context.Set<Module>().Single(x => x.Key == s.Move).Id;
+        return Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag).AsEnumerable()
+            .Select(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault(K(s.MoveItem))?.GetString()).ToList();
+    }
+
+    [Fact]
+    public async Task T_K3_First_source_empty_falls_back_to_lookup()
+    {
+        var (s, m) = await Build("klc");
+        await AddMapRow(m, "R1", "查到的值", active: true);
+        await AddMapRow(m, "R2", "別的值", active: true);
+
+        (await CompleteDoc(s, memo: null)).IsSuccess.Should().BeTrue();
+        MoveItems(s).Should().Equal("查到的值");
+    }
+
+    [Fact]
+    public async Task T_K3_First_source_with_value_wins()
+    {
+        var (s, m) = await Build("klf");
+        await AddMapRow(m, "R1", "查到的值", active: true);
+
+        (await CompleteDoc(s, memo: "單據上的值")).IsSuccess.Should().BeTrue();
+        MoveItems(s).Should().Equal("單據上的值");
+    }
+
+    [Fact]
+    public async Task T_K3_No_match_and_required_target_is_409()
+    {
+        var (s, m) = await Build("kln");
+        await AddMapRow(m, "R9", "不相干", active: true);
+
+        var r = await CompleteDoc(s, memo: null);
+        r.IsConflict.Should().BeTrue(r.Message);
+        r.Message.Should().Contain(s.Doc + "-post").And.Contain("品項");
+        MoveItems(s).Should().BeEmpty("整筆回滾");
+    }
+
+    [Fact]
+    public async Task No_match_and_optional_target_leaves_it_blank()
+    {
+        var (s, _) = await Build("klo", itemRequired: false);
+        (await CompleteDoc(s, memo: null)).IsSuccess.Should().BeTrue();
+        MoveItems(s).Should().Equal([null]);
+    }
+
+    [Fact]
+    public async Task T_K3_Two_matches_is_409_duplicate_without_record_content()
+    {
+        var (s, m) = await Build("kld");
+        await AddMapRow(m, "R1", "甲值", active: true);
+        await AddMapRow(m, "R1", "乙值", active: true);
+
+        var r = await CompleteDoc(s, memo: null);
+        r.IsConflict.Should().BeTrue(r.Message);
+        r.Message.Should().Contain("重複").And.NotContain("甲值").And.NotContain("乙值");
+        MoveItems(s).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task T_K3_Inactive_records_are_not_matched()
+    {
+        var (s, m) = await Build("kli");
+        await AddMapRow(m, "R1", "停用的值", active: false);
+        await AddMapRow(m, "R1", "啟用的值", active: true);
+
+        (await CompleteDoc(s, memo: null)).IsSuccess.Should().BeTrue();
+        MoveItems(s).Should().Equal("啟用的值");
+    }
+
+    [Fact]
+    public async Task Lookup_definition_is_validated()
+    {
+        var s = await BuildStock("klv");
+        var m = await BuildMap("klv");
+        var bad = await Send(new CreateEventRequest(Event(s.Doc + "-bad", s.Doc, OnTransition(s.DocDone),
+            Create("post", s.Move, null, Const(s.MoveTitle, "\"異動\""),
+                new EventSet(s.MoveItem, null, null, null, false) { Lookup = new EventLookup(m.Key, [], m.Value, true, m.Code) }))));
+        bad.IsInvalid.Should().BeTrue();
+        bad.Errors.Keys.Should().Contain(k => k.EndsWith(".lookup.active")).And.Contain(k => k.EndsWith(".lookup.match"));
+
+        var both = await Send(new CreateEventRequest(Event(s.Doc + "-both", s.Doc, OnTransition(s.DocDone),
+            Create("post", s.Move, null, Const(s.MoveTitle, "\"異動\""),
+                new EventSet(s.MoveItem, new EventFrom("header", s.DocMemo), null, null, false) { Lookup = Lookup(m, "R1") }))));
+        both.IsInvalid.Should().BeTrue();
+    }
+}
