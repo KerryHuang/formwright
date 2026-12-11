@@ -1,0 +1,53 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import * as quasar from 'quasar';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createI18n } from 'vue-i18n';
+import type { LineOptionItem } from 'src/domain/dynamic/types';
+import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { dynamicApi } from 'src/services/api/dynamic-api';
+import LineMultiPickDialog from './LineMultiPickDialog.vue';
+
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { lineOptions: vi.fn() } }));
+const api = vi.mocked(dynamicApi);
+
+const item = (id: string): LineOptionItem => ({ id, label: `S #${id}`, headerId: '1', fields: {}, defaults: { f_2: Number(id) } });
+
+/** s3c3 K-07 修正輪建議 4：改搜尋字不清掉已選列，帶入涵蓋所有已選列，按鈕上的筆數與實際帶入一致。 */
+describe('LineMultiPickDialog', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.lineOptions.mockImplementation(async (_url, q) => {
+      const items = q?.keyword === 'x' ? [item('12'), item('13')] : [item('11'), item('12')];
+      return { items, total: items.length, columns: [] };
+    });
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('keeps earlier choices after the search changes and brings all of them', async () => {
+    const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+    const w = mount(LineMultiPickDialog, {
+      props: { modelValue: true, url: '/fields/1/line-options', source: '出貨明細', excluded: [] },
+      global: { plugins: [[quasar.Quasar, { components: quasar }], i18n] },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const click = async (id: string) => {
+      (document.querySelector(`[data-testid="line-pick-row-${id}"]`) as HTMLElement).click();
+      await flushPromises();
+    };
+    await click('11');
+
+    w.findComponent(quasar.QInput).vm.$emit('update:modelValue', 'x');
+    await new Promise((r) => setTimeout(r, 350));
+    await flushPromises();
+    expect(document.querySelector('[data-testid="line-pick-row-11"]')).toBeNull();
+    await click('13');
+
+    const bring = document.querySelector('[data-testid="line-pick-bring"]') as HTMLElement;
+    expect(bring.textContent).toContain('2');
+    bring.click();
+    await flushPromises();
+    expect((w.emitted('pick')?.[0]?.[0] as LineOptionItem[]).map((i) => i.id)).toEqual(['11', '13']);
+    w.unmount();
+  });
+});

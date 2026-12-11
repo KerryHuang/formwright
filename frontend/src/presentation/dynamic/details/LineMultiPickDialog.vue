@@ -9,6 +9,7 @@ import { dynamicApi } from 'src/services/api/dynamic-api';
 /**
  * 可手選追溯的多選挑選器（s3c K-07，設計 §14）：通用元件，不分模組。手機全螢幕、每列一張卡片附勾選框；
  * 平板表格顯示挑選欄位前 4 欄、桌機全部欄位；底部固定「帶入 N 筆」。已在明細裡的來源列不列出。開啟時讀完全部候選（逐頁）。
+ * 已選列連同資料一起保留：改搜尋字後看不到的已選列照樣帶入，按鈕上的筆數就是實際帶入的筆數。
  */
 const props = defineProps<{ modelValue: boolean; url: string; source: string; excluded: string[] }>();
 const emit = defineEmits<{ 'update:modelValue': [open: boolean]; pick: [items: LineOptionItem[]] }>();
@@ -21,7 +22,8 @@ const page = ref<LineOptionPage>({ items: [], total: 0, columns: [] });
 const loading = ref(false);
 const failed = ref(false);
 const keyword = ref('');
-const chosen = ref<string[]>([]);
+const chosen = ref<LineOptionItem[]>([]);
+const chosenIds = computed(() => chosen.value.map((c) => c.id));
 let seq = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -62,15 +64,18 @@ const columns = computed(() => {
   const all = page.value.columns ?? [];
   return $q.screen.lt.md ? all.slice(0, 4) : all;
 });
-const allChosen = computed(() => rows.value.length > 0 && rows.value.every((r) => chosen.value.includes(r.id)));
-function toggle(id: string) {
-  chosen.value = chosen.value.includes(id) ? chosen.value.filter((x) => x !== id) : [...chosen.value, id];
+const allChosen = computed(() => rows.value.length > 0 && rows.value.every((r) => chosenIds.value.includes(r.id)));
+function toggle(row: LineOptionItem) {
+  chosen.value = chosenIds.value.includes(row.id) ? chosen.value.filter((x) => x.id !== row.id) : [...chosen.value, row];
 }
+// 全選／全不選只動目前列出的列，搜尋前選的其他列不受影響
 function toggleAll() {
-  chosen.value = allChosen.value ? [] : rows.value.map((r) => r.id);
+  const shown = rows.value.map((r) => r.id);
+  const others = chosen.value.filter((c) => !shown.includes(c.id));
+  chosen.value = allChosen.value ? others : [...others, ...rows.value];
 }
 function bring() {
-  emit('pick', rows.value.filter((r) => chosen.value.includes(r.id)));
+  emit('pick', chosen.value.filter((c) => !props.excluded.includes(c.id)));
   emit('update:modelValue', false);
 }
 const columnLabel = (key: string) => resolveI18n(page.value.columns?.find((c) => c.key === key)?.label ?? {}, locale.value);
@@ -97,10 +102,10 @@ const columnLabel = (key: string) => resolveI18n(page.value.columns?.find((c) =>
           />
           <q-card
             v-for="r in rows" :key="r.id" flat bordered class="q-mb-sm cursor-pointer" :data-testid="`line-pick-card-${r.id}`"
-            @click="toggle(r.id)"
+            @click="toggle(r)"
           >
             <q-card-section class="row no-wrap items-start q-gutter-sm">
-              <q-checkbox :model-value="chosen.includes(r.id)" dense @update:model-value="toggle(r.id)" @click.stop />
+              <q-checkbox :model-value="chosenIds.includes(r.id)" dense @update:model-value="toggle(r)" @click.stop />
               <div class="col line-pick-text">
                 <div class="text-weight-medium">{{ r.label }}</div>
                 <div v-for="(value, key) in r.fields" :key="key" class="text-caption">
@@ -119,8 +124,8 @@ const columnLabel = (key: string) => resolveI18n(page.value.columns?.find((c) =>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in rows" :key="r.id" class="cursor-pointer" :data-testid="`line-pick-row-${r.id}`" @click="toggle(r.id)">
-              <td><q-checkbox :model-value="chosen.includes(r.id)" dense @update:model-value="toggle(r.id)" @click.stop /></td>
+            <tr v-for="r in rows" :key="r.id" class="cursor-pointer" :data-testid="`line-pick-row-${r.id}`" @click="toggle(r)">
+              <td><q-checkbox :model-value="chosenIds.includes(r.id)" dense @update:model-value="toggle(r)" @click.stop /></td>
               <td class="line-pick-text">{{ r.label }}</td>
               <td v-for="c in columns" :key="c.key" class="line-pick-text">{{ r.fields[c.key] }}</td>
             </tr>
