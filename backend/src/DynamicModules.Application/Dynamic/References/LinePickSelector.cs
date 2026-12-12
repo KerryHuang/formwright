@@ -72,7 +72,7 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
             }
             else if (Active(scope.HeaderModule, m.FieldId) is { } onHeader)
             {
-                if (scope.HeaderPerms is { } hp && !hp.CanSee(onHeader)) return empty;
+                if (scope.HeaderPerms is { } headerPerms && !headerPerms.CanSee(onHeader)) return empty;
                 matches.Add((onHeader, true, want));
             }
             else return empty;
