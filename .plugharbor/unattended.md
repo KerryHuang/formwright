@@ -49,7 +49,7 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 
 不用 merge commit、不 force push。
 
-收尾清理：分支改動確認已完整進 main（祖先關係，或 rebase 後比對 patch 相同）才算可刪；沒進 main 的保留（使用者 2026-11-18 裁決）。遠端分支不自己刪（auto mode 權限檢查會擋 `git push origin --delete`），在回來報告列一行 `git push origin --delete <分支…>` 給使用者自己跑（使用者 2026-11-19 裁決）。push 一律不會部署（見「部署」）。
+收尾清理：分支改動確認已完整進 main（祖先關係，或 rebase 後比對 patch 相同）才算可刪；沒進 main 的保留（使用者 2026-11-18 裁決）。遠端分支不用自己刪：推上 main 後 `.github/workflows/prune-branches.yml` 會刪掉內容已進 main 的遠端分支，連同 rebase 前的舊名字（`X`、`X-r2`…）（使用者 2026-12-12 裁決，取代 2026-11-19「列指令給使用者跑」）。push 一律不會部署（見「部署」）。
 
 ## 部署
 推上 main 不會部署：`.github/workflows/demo-refresh.yml` 每天台北 02:00 建映像，再同步部署 Render 與 Azure 備案。單元流程的「部署」與部署後的 Demo 冒煙都跳過，本機走查就是合併前的驗證；回來報告寫「Demo 隔天 02:00 更新」。真的要當天上，跑 `gh workflow run demo-refresh.yml`（建映像、部署，等新版 commit 上線最多 15 分鐘），再照實機驗證做冒煙。

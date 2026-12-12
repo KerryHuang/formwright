@@ -64,4 +64,4 @@ git fetch -q && git merge-base --is-ancestor origin/main HEAD && git push -q ori
 ## 5. 收尾
 
 - 進度記在票上：這次合併涵蓋的子票逐張關閉並留言 commit SHA；段票底下的子票全關了才關段票（都經 `tickets:ticket-ops`）。最後跑一次 `reconcile.py --board-only`，退出碼 0 才算收完。
-- 確認分支已是 origin/main 的祖先後，移除 worktree 與分支；推過的遠端功能分支也一起刪（`git push origin --delete <分支>`），不必再問（使用者 2026-11-27 裁決）。
+- 確認分支已是 origin/main 的祖先後，移除本機 worktree 與分支。遠端功能分支不用手動刪：推上 main 後 `.github/workflows/prune-branches.yml` 會刪掉內容已進 main 的遠端分支，連同 rebase 前的舊名字（使用者 2026-12-12 裁決）。

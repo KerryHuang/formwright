@@ -1,0 +1,32 @@
+name: prune-branches
+
+# 推上 main 後刪除內容已進 main 的遠端分支（判斷見 scripts/ci/prune-merged-branches.sh）。
+# 本專案用 fast-forward 推 main、不走 PR，GitHub 的「合併後自動刪分支」不會觸發；
+# 自動駕駛的 agent 又刪不了遠端分支（auto mode 會擋），所以改在伺服器端做。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prune-branches
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 刪除已進 main 的遠端分支
+        run: |
+          git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          bash scripts/ci/prune-merged-branches.sh origin > prune.txt
+          echo "可刪 $(wc -l < prune.txt) 條："
+          cat prune.txt
+          [ -s prune.txt ] || exit 0
+          xargs -n 50 git push origin --delete < prune.txt
