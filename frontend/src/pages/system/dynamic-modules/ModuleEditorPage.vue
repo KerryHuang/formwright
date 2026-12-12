@@ -17,6 +17,7 @@ import DeleteDialog from 'src/presentation/dynamic/designer/DeleteDialog.vue';
 import FieldEditorDialog from 'src/presentation/dynamic/designer/FieldEditorDialog.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import IconSelect, { MODULE_ICONS } from 'src/presentation/dynamic/designer/IconSelect.vue';
+import SubjectSettings from 'src/presentation/dynamic/designer/SubjectSettings.vue';
 import ShowCodesToggle from 'src/presentation/dynamic/designer/ShowCodesToggle.vue';
 import ChecksTab from 'src/presentation/dynamic/checks/ChecksTab.vue';
 import EventsTab from 'src/presentation/dynamic/events/EventsTab.vue';
@@ -521,6 +522,10 @@ function saveSection() {
               </q-select>
             </div>
           </div>
+          <SubjectSettings
+            v-if="!mod.detailOf" :module-key="mod.key" :blocks="mod.blocks" :person-field-id="mod.subjectPersonFieldId"
+            :department-field-id="mod.subjectDepartmentFieldId" :can-edit="!!useMeData?.permissionAdmin"
+          />
         </div>
       </q-expansion-item>
 

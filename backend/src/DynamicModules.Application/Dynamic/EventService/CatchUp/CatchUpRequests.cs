@@ -76,11 +76,12 @@ public class GetCatchUpCandidatesHandler(CatchUpPlanner planner, IRecordReposito
         {
             var batch = await records.ListBatchByModuleAsync(module.Id, after, Math.Min(100, MaxScan - scanned), ct);
             if (batch.Count == 0) { exhausted = true; break; }
+            var inScope = await records.ListVisibleIdsAsync(module.Id, batch.Select(r => r.Id).ToList(), read.Records, ct, includeDeleted: true);
             foreach (var record in batch)
             {
                 after = record.Id;
                 scanned++;
-                if (read.InScope(record.OwnerUserId)
+                if (inScope.Contains(record.Id)
                     && await planner.AuthorizedAsync(target, record, module, ct) && await planner.ReasonAsync(target, record, module, ct) is null)
                     items.Add(new CatchUpCandidate(record.Id, record.Title));
                 if (items.Count >= size || scanned >= MaxScan) break;

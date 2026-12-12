@@ -1,10 +1,11 @@
 {
   "format": "formwright-app",
-  "formatVersion": 7,
+  "formatVersion": 31,
+  "x-translation": "th、vi 的「我的客戶」為機器翻譯，待母語者校對",
   "manifest": {
     "id": "partner",
     "kind": "master",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "name": {
       "zh-TW": "往來對象",
       "en-US": "Business partners",
@@ -42,6 +43,9 @@
       },
       "kind": "standalone",
       "titleField": "name",
+      "subject": {
+        "person": "owner"
+      },
       "section": { "zh-TW": "主檔", "en-US": "Master data", "th": "ข้อมูลหลัก", "vi": "Dữ liệu chủ" },
       "icon": "handshake",
       "extensible": true,
@@ -268,6 +272,44 @@
             "value": [
               "opt_customer",
               "opt_both"
+            ]
+          },
+          "sort": [
+            {
+              "field": "no",
+              "order": "asc"
+            }
+          ],
+          "isDefault": false
+        },
+        {
+          "name": {
+            "zh-TW": "我的客戶",
+            "en-US": "My customers",
+            "th": "ลูกค้าของฉัน",
+            "vi": "Khách hàng của tôi"
+          },
+          "columns": [
+            "no",
+            "name",
+            "role",
+            "phone",
+            "owner"
+          ],
+          "filter": {
+            "all": [
+              {
+                "field": "role",
+                "op": "in",
+                "value": [
+                  "opt_customer",
+                  "opt_both"
+                ]
+              },
+              {
+                "field": "owner",
+                "op": "isMe"
+              }
             ]
           },
           "sort": [

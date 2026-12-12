@@ -53,7 +53,28 @@ internal sealed class SalesRig(TestApp app)
             "quality" => MapOf(("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")),
             _ => throw new ArgumentException(id)
         };
+        EnsureSalesDepartment();
         return await AppSnapshots.OpenPackageAsync(Admin, $"{Apps}/packages/{id}/open", body);
+    }
+
+    /// <summary>
+    /// hr1b（HRM 設計 §8）：測試種子沒有部門，銷售主管的「本部門含下級」會等同本人，看不到業務的單。
+    /// 建業務部：主管 manager01、成員 sales01～03；已存在就不動。
+    /// </summary>
+    public void EnsureSalesDepartment() => EnsureSalesDepartment(app);
+
+    public static void EnsureSalesDepartment(TestApp app)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        if (db.Set<Department>().Any(d => d.Code == "sales")) return;
+        var dept = new Department { Code = "sales", NameI18n = new DynamicModules.Domain.ValueObjects.I18nText(new Dictionary<string, string> { ["zh-TW"] = "業務部" }), ManagerUserId = "manager01", CreatedUserId = "admin" };
+        db.Set<Department>().Add(dept);
+        db.SaveForTests();
+        foreach (var user in new[] { "sales01", "sales02", "sales03" })
+            if (!db.Set<UserDepartment>().Any(m => m.UserId == user))
+                db.Set<UserDepartment>().Add(new UserDepartment { UserId = user, DepartmentId = dept.Id });
+        db.SaveForTests();
     }
 
     public async Task CloseAsync(string id) =>

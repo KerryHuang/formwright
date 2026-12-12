@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
@@ -17,7 +18,7 @@ public sealed class ApprovalReadGrant(
 {
     private static readonly IReadOnlySet<PermissionAction> GrantedActions = new HashSet<PermissionAction> { PermissionAction.Read, PermissionAction.Pricing };
 
-    /// <summary>是可動作者時回傳表頭的權限：自己的欄位例外＋Actions = {Read, Pricing}、Scope = All、OwnerUserIds = null；否則 null。</summary>
+    /// <summary>是可動作者時回傳表頭的權限：自己的欄位例外＋Actions = {Read, Pricing}、Scope = All、Records = RecordScope.All；否則 null。</summary>
     public async Task<EffectivePermissions?> ForRecordAsync(Module module, Record record, CancellationToken ct)
     {
         try
@@ -97,7 +98,7 @@ public sealed class ApprovalReadGrant(
                 }
             };
             var (ok, hiddenSource) = await hiddenFields.SourceAsync(target, readable, user.UserId, ct);
-            return ok ? PermissionResolver.Resolve(target, readable, null, hiddenSource, PermissionAction.Read) with { OwnerUserIds = null } : null;
+            return ok ? PermissionResolver.Resolve(target, readable, null, hiddenSource, PermissionAction.Read) with { Records = RecordScope.All } : null;
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -143,5 +144,5 @@ public sealed class ApprovalReadGrant(
     };
 
     internal static EffectivePermissions Grant(EffectivePermissions p) =>
-        p with { Actions = GrantedActions, Scope = DataScope.All, OwnerUserIds = null, Hash = p.Hash + "-ag" };
+        p with { Actions = GrantedActions, Scope = DataScope.All, Records = RecordScope.All, Hash = p.Hash + "-ag" };
 }

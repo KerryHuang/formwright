@@ -6,7 +6,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.ViewService.Board;
 
 /// <summary>看板第一屏：每欄第一頁（階段 5 設計 §6.5）。</summary>
-public record GetBoardRequest(string ModuleKey, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q)
+public record GetBoardRequest(string ModuleKey, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q, bool MineOnly = false)
     : IRequest<ServiceResult>;
 
 /// <summary>
@@ -14,7 +14,8 @@ public record GetBoardRequest(string ModuleKey, long? ViewId, JsonElement? Confi
 /// 欄裡的資料在上一頁之後變了就回這一欄的第一頁並標 Reset。
 /// </summary>
 public record GetBoardColumnPageRequest(
-    string ModuleKey, string Column, string? After, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q)
+    string ModuleKey, string Column, string? After, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q,
+    bool MineOnly = false)
     : IRequest<ServiceResult>;
 
 public class GetBoardHandler(BoardPlanner planner, Common.Localization.IMessageCatalog messages, RequestLocale locale)
@@ -23,7 +24,7 @@ public class GetBoardHandler(BoardPlanner planner, Common.Localization.IMessageC
     public async Task<ServiceResult> Handle(GetBoardRequest request, CancellationToken ct)
     {
         var (plan, failure) = await planner.PlanAsync(
-            new BoardSource(request.ModuleKey, request.ViewId, request.Config, request.Filter, request.Sort, request.Q), ct);
+            new BoardSource(request.ModuleKey, request.ViewId, request.Config, request.Filter, request.Sort, request.Q, request.MineOnly), ct);
         if (plan is null) return failure!;
         var columns = new List<BoardColumn>();
         foreach (var c in plan.Columns)
@@ -51,7 +52,7 @@ public class GetBoardColumnPageHandler(BoardPlanner planner) : IRequestHandler<G
     {
         if (BoardPlanner.ParseCursor(request.After) is not { } cursor) return ServiceResult.Invalid("after", CursorInvalid);
         var (plan, failure) = await planner.PlanAsync(
-            new BoardSource(request.ModuleKey, request.ViewId, request.Config, request.Filter, request.Sort, request.Q), ct);
+            new BoardSource(request.ModuleKey, request.ViewId, request.Config, request.Filter, request.Sort, request.Q, request.MineOnly), ct);
         if (plan is null) return failure!;
         if (plan.Columns.FirstOrDefault(c => c.Key == request.Column) is not { } column) return ServiceResult.NotFound(ColumnNotFound);
         var (cards, next, reset, total) = await planner.CardsAsync(plan, column, cursor.Page, cursor.Version, ct);

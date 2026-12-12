@@ -67,6 +67,8 @@ public class CreateRecordHandler(
             await details.ApplyAsync(plan, record, ct);
         }
         await rollups.AfterHeaderSaveAsync(module, record, null, values, plan, ct);
+        // 寫入範圍檢查（HRM 設計 §8.3）：表頭已落盤，用同一個範圍述詞查新的這筆，不在範圍內整筆回滾
+        if (await WriteScopeCheck.RejectAsync(records, module, perms, record, ct) is { } outOfScope) return outOfScope;
         var shown = await resolver.ResolveAsync(module, perms, [record], ct);
         return ServiceResult.Created(record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
             with { Details = await detailReader.ReadAsync(module, record, PermissionAction.Add, ct), Hints = await hints.ForAsync(module, values, perms, ct) });

@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Security.Cryptography;
 using System.Text;
 using DynamicModules.Application.Common;
@@ -311,7 +312,7 @@ public class ModuleSchemaBuilder(
     /// </summary>
     private async Task<bool> CanSuggestAsync(Module target, LedgerBalance balance, CancellationToken ct)
     {
-        if ((await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions is not { OwnerUserIds: null } p) return false;
+        if ((await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions is not { Records.IsAll: true } p) return false;
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         return balance.Dims.Append(balance.QtyFieldId).All(id => fields.TryGetValue(id, out var f) && p.CanSee(f));
     }

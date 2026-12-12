@@ -5,7 +5,8 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.AppService.SharedMasters;
 
 /// <summary>
-/// 主檔模組的權限是「來源記錄 → 重算有效值」（設計 §6）：動作取聯集，資料範圍依每一種動作分別取各來源中最寬的。
+/// 主檔模組的權限是「來源記錄 → 重算有效值」（設計 §6）：動作取聯集，資料範圍依每一種動作分別取各來源的聯集
+/// （留下極大元素：可比較的取最寬，不可比較的如同群組與本部門兩個都留，逐動作範圍各寫一列，hr1b 審查 r1 必修 4）。
 /// 關閉中的應用程式只計入讀取類動作（讀取、列印匯出、價格）；手動來源永遠計入。只看來源記錄，所以結果與開啟順序無關。
 /// </summary>
 public sealed class MasterGrants(
@@ -27,11 +28,11 @@ public sealed class MasterGrants(
     public static List<long> ContributionVisibleTo(IEnumerable<TemplateService.Data.TemplatePermission> permissions, Func<string, long?> groupOf) =>
         permissions.Select(p => groupOf(p.Group)).OfType<long>().Distinct().ToList();
 
-    /// <summary>有效值：（群組, 動作）→ 最寬的範圍。</summary>
-    public static Dictionary<(long Group, PermissionAction Action), DataScope> Effective(
+    /// <summary>有效值：（群組, 動作）→ 各來源範圍的極大元素（聯集，與來源順序無關）。</summary>
+    public static Dictionary<(long Group, PermissionAction Action), IReadOnlyList<DataScope>> Effective(
         IEnumerable<AppGrant> grants, IReadOnlyDictionary<long, AppStatus> appStatus) =>
         grants.Where(g => Counts(g, appStatus)).GroupBy(g => (g.GroupId, g.Action))
-            .ToDictionary(x => x.Key, x => x.Max(g => g.Scope));
+            .ToDictionary(x => x.Key, x => DataScopeOrder.Maximal(x.Select(g => g.Scope)));
 
     /// <summary>
     /// 把一個來源授予的權限記成來源記錄（每個群組、每個動作一列，已有的同鍵列就放寬範圍）。先依實際的群組 Id 合併：
@@ -44,7 +45,7 @@ public sealed class MasterGrants(
         var merged = new Dictionary<(long Group, PermissionAction Action), DataScope>();
         foreach (var (groupId, privileges, scope) in grants)
             foreach (var action in AllActions.Where(a => Has(privileges, a)))
-                merged[(groupId, action)] = merged.TryGetValue((groupId, action), out var had) && had > scope ? had : scope;
+                merged[(groupId, action)] = merged.TryGetValue((groupId, action), out var had) ? DataScopeOrder.Wider(had, scope) : scope;
         if (merged.Count == 0) return;
         var existing = await shared.ListGrantsAsync(moduleId, ct);
         foreach (var ((groupId, action), scope) in merged)
@@ -52,7 +53,7 @@ public sealed class MasterGrants(
             var row = existing.FirstOrDefault(g => g.SourceKind == kind && g.AppId == appId && g.GroupId == groupId && g.Action == action);
             if (row is null)
                 shared.AddGrant(new AppGrant { SourceKind = kind, AppId = appId, ModuleId = moduleId, GroupId = groupId, Action = action, Scope = scope });
-            else if (scope > row.Scope) row.Scope = scope;
+            else row.Scope = DataScopeOrder.Wider(row.Scope, scope);
         }
     }
 
@@ -109,29 +110,47 @@ public sealed class MasterGrants(
         var grants = await shared.ListGrantsAsync(module.Id, ct);
         var status = await AppStatusAsync(ct);
         var current = Effective(grants, status);
-        var wanted = new Dictionary<(long Group, PermissionAction Action), DataScope>();
+        // 同一個動作可以送多個範圍（不可比較的聯集，例如同群組＋本部門）；原封不動送回就和目前的有效值相同，不改任何來源
+        var wanted = new Dictionary<(long Group, PermissionAction Action), IReadOnlyList<DataScope>>();
         foreach (var g in groups)
             foreach (var action in AllActions.Where(a => Has(g.Privileges, a)))
-                wanted[(g.GroupId, action)] = g.ActionScopes?.FirstOrDefault(s => s.Action == action)?.Scope
-                                              ?? (current.TryGetValue((g.GroupId, action), out var now) ? now : g.Scope ?? DataScope.All);
+            {
+                var sent = g.ActionScopes?.Where(s => s.Action == action).Select(s => s.Scope).ToList();
+                wanted[(g.GroupId, action)] = sent is { Count: > 0 } ? DataScopeOrder.Maximal(sent)
+                    : current.TryGetValue((g.GroupId, action), out var now) ? now : [g.Scope ?? DataScope.All];
+            }
 
         foreach (var (key, have) in current)
         {
             var counted = grants.Where(x => x.GroupId == key.Group && x.Action == key.Action && Counts(x, status)).ToList();
             if (!wanted.TryGetValue(key, out var want))
                 foreach (var x in counted) { shared.RemoveGrant(x); grants.Remove(x); }
-            else if (want < have)
-                foreach (var x in counted.Where(x => x.Scope > want)) x.Scope = want;
+            else if (!DataScopeOrder.AllCovered(have, want))
+                // 收窄：沒被送來的範圍涵蓋的來源，壓到它涵蓋得到的送來範圍（取最寬的）；一個都涵蓋不到就移除（下一步再補手動來源）
+                foreach (var x in counted.Where(x => !want.Any(w => DataScopeOrder.Covers(w, x.Scope))).ToList())
+                    if (want.Where(w => DataScopeOrder.Covers(x.Scope, w)).ToList() is { Count: > 0 } inside
+                        && DataScopeOrder.Widest(inside, inside[0]) is var narrowed
+                        // 手動來源每個範圍一列：壓到的範圍已經有手動列時，這一列直接移除，不留重複
+                        && !(x.SourceKind == GrantSource.Manual && grants.Any(o => o != x && SameManual(o, key) && o.Scope == narrowed)))
+                        x.Scope = narrowed;
+                    else { shared.RemoveGrant(x); grants.Remove(x); }
         }
         foreach (var (key, want) in wanted)
         {
-            if (current.TryGetValue(key, out var have) && want <= have) continue;
-            var manual = grants.FirstOrDefault(x => x.SourceKind == GrantSource.Manual && x.GroupId == key.Group && x.Action == key.Action);
-            if (manual is null)
-                shared.AddGrant(new AppGrant { SourceKind = GrantSource.Manual, ModuleId = module.Id, GroupId = key.Group, Action = key.Action, Scope = want });
-            else manual.Scope = want;
+            var have = Effective(grants.Where(x => x.GroupId == key.Group && x.Action == key.Action), status)
+                .GetValueOrDefault(key) ?? [];
+            // 手動來源每個範圍一列（hr1b 審查 r2 必修 2）：送來的範圍沒被涵蓋的各補一列，既有的手動列不改，送來要保留的範圍不會被覆寫
+            foreach (var w in want.Where(w => !have.Any(h => DataScopeOrder.Covers(h, w))))
+            {
+                var manual = new AppGrant { SourceKind = GrantSource.Manual, ModuleId = module.Id, GroupId = key.Group, Action = key.Action, Scope = w };
+                shared.AddGrant(manual);
+                grants.Add(manual);
+            }
         }
     }
+
+    private static bool SameManual(AppGrant g, (long Group, PermissionAction Action) key) =>
+        g.SourceKind == GrantSource.Manual && g.GroupId == key.Group && g.Action == key.Action;
 
     /// <summary>限定可見欄位的可見群組與來源（GET 權限頁用）。</summary>
     public async Task<List<FieldVisibilityDto>> VisibilityAsync(Module module, CancellationToken ct)
@@ -195,11 +214,12 @@ public sealed class MasterGrants(
                 CanEdit = On(PermissionAction.Edit), CanDelete = On(PermissionAction.Delete), CanPrint = On(PermissionAction.PrintExport),
                 CanAmt = On(PermissionAction.Pricing), CanApprove = On(PermissionAction.Approve)
             });
+            // 資料範圍列只能存一個值（權限頁與一般模組用）；主檔的實際判斷看逐動作範圍列（可以多列）。不可比較時取列舉值最前的那個
             if (effective.TryGetValue((group, PermissionAction.Read), out var read))
-                scopes.Add(new ModuleDataScope { ModuleId = module.Id, GroupId = group, Scope = read });
+                scopes.Add(new ModuleDataScope { ModuleId = module.Id, GroupId = group, Scope = DataScopeOrder.Widest(read) ?? read[0] });
         }
-        var actionScopes = effective.Select(kv => new ModuleActionScope
-            { ModuleId = module.Id, GroupId = kv.Key.Group, Action = kv.Key.Action, Scope = kv.Value }).ToList();
+        var actionScopes = effective.SelectMany(kv => kv.Value.Select(scope => new ModuleActionScope
+            { ModuleId = module.Id, GroupId = kv.Key.Group, Action = kv.Key.Action, Scope = scope })).ToList();
         return (privileges, scopes, actionScopes);
     }
 }

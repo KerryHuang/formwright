@@ -48,9 +48,9 @@ public class PermissionResolverTests
         var edit = PermissionResolver.Resolve(module, inputs, forAction: PermissionAction.Edit);
 
         read.Scope.Should().Be(DataScope.All);
-        read.OwnerUserIds.Should().BeNull();
+        read.Owners().Should().BeNull();
         edit.Scope.Should().Be(DataScope.Own, "沒有任何來源授予過「編輯 all」");
-        edit.OwnerUserIds.Should().BeEquivalentTo(["me"]);
+        edit.Owners().Should().BeEquivalentTo(["me"]);
         edit.Actions.Should().BeEquivalentTo(read.Actions);
         PermissionResolver.Resolve(module, inputs).Scope.Should().Be(DataScope.All, "沒指定動作時用讀取的範圍");
     }
@@ -198,7 +198,7 @@ public class PermissionResolverTests
             scopes: [S(1, DataScope.Own), S(2, DataScope.All)]));
 
         r.Scope.Should().Be(DataScope.All);
-        r.OwnerUserIds.Should().BeNull();
+        r.Owners().Should().BeNull();
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public class PermissionResolverTests
             scopes: [S(1, DataScope.Own), S(2, DataScope.All)]));
 
         r.Scope.Should().Be(DataScope.Own);
-        r.OwnerUserIds.Should().BeEquivalentTo(["me"]);
+        r.Owners().Should().BeEquivalentTo(["me"]);
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public class PermissionResolverTests
         var r = PermissionResolver.Resolve(MakeModule(), Inputs([1], [G(1, p => p.CanRead = true)]));
 
         r.Scope.Should().Be(DataScope.All);
-        r.OwnerUserIds.Should().BeNull();
+        r.Owners().Should().BeNull();
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public class PermissionResolverTests
             new UserProgramPrivilege { UserId = "me", ProgramCode = Code, CanRead = true }));
 
         r.Scope.Should().Be(DataScope.Own);
-        r.OwnerUserIds.Should().BeEquivalentTo(["me"]);
+        r.Owners().Should().BeEquivalentTo(["me"]);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public class PermissionResolverTests
             scopes: [S(1, DataScope.Group)], mates: ["me", "u2"]));
 
         r.Scope.Should().Be(DataScope.Group);
-        r.OwnerUserIds.Should().BeEquivalentTo(["me", "u2"]);
+        r.Owners().Should().BeEquivalentTo(["me", "u2"]);
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public class PermissionResolverTests
 
         r.Actions.Should().HaveCount(7);
         r.Scope.Should().Be(DataScope.All);
-        r.OwnerUserIds.Should().BeNull();
+        r.Owners().Should().BeNull();
         r.HiddenFieldIds.Should().BeEmpty();
         r.ReadOnlyFieldIds.Should().BeEmpty();
         r.UnselectableOptionIds.Should().BeEmpty();

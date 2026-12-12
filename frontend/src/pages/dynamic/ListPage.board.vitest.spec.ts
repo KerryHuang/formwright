@@ -140,7 +140,7 @@ describe('ListPage board', () => {
     api.createView.mockResolvedValue(view({ id: 10, isDefault: false }));
     const saved = view({ display: 'board', config: { version: 1, groupBy: 2, cardFields: [4] } });
     const w = await mountPage([saved]);
-    expect(api.getRecordBoard).toHaveBeenCalledWith('deal', expect.objectContaining({ config: saved.config }));
+    expect(api.getRecordBoard).toHaveBeenCalledWith('deal', expect.objectContaining({ viewId: 9 }));
     expect(w.find('[data-testid="view-modified"]').exists()).toBe(false);
     // 改看板設定 → 檢視標為已修改；另存帶 display 與 config
     w.findComponent(RecordBoardSettingsDialog).vm.$emit('apply', { version: 1, groupBy: 2, cardFields: [3, 4] });
@@ -292,6 +292,41 @@ describe('ListPage board', () => {
     expect(column.cards.map((c) => c.record.id)).toEqual([7, 8]);
     expect(column.next).toBe('2.ab12');
     expect(column.total).toBe(3);
+  });
+
+  it('a saved mineOnly board view queries by viewId (no config/filter/sort); modifying it sends config+filter+mineOnly', async () => {
+    const saved = view({ display: 'board', mineOnly: true, config: { version: 1, groupBy: 2, cardFields: [] } });
+    const w = await mountPage([saved]);
+    const first = api.getRecordBoard.mock.calls[0]![1] as Record<string, unknown>;
+    expect(first.viewId).toBe(9);
+    expect(first).not.toHaveProperty('config');
+    expect(first).not.toHaveProperty('filter');
+    expect(first).not.toHaveProperty('sort');
+    api.getRecordBoard.mockClear();
+    w.findComponent(RecordBoardSettingsDialog).vm.$emit('apply', { version: 1, groupBy: 2, cardFields: [4] });
+    await flushPromises();
+    const next = api.getRecordBoard.mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect(next).not.toHaveProperty('viewId');
+    expect(next).toMatchObject({ config: { version: 1, groupBy: 2, cardFields: [4] }, filter: null, sort: [], mineOnly: true });
+  });
+
+  it('column paging of an unmodified saved board view also goes by viewId', async () => {
+    const saved = view({ display: 'board', mineOnly: true, config: { version: 1, groupBy: 2, cardFields: [] } });
+    api.getRecordBoardPage.mockResolvedValue({ key: 'opt_need', total: 2, cards: [card(2, 'need')], next: null });
+    const w = await mountPage([saved]);
+    w.findComponent(RecordBoardView).vm.$emit('loadMore', 'opt_need');
+    await flushPromises();
+    const body = api.getRecordBoardPage.mock.calls[0]![2] as Record<string, unknown>;
+    expect(body).toMatchObject({ viewId: 9, after: '2.3f9a1c0b7e2d4a65' });
+    expect(body).not.toHaveProperty('config');
+  });
+
+  it('board without a view does not send mineOnly or viewId', async () => {
+    const w = await mountPage();
+    await toBoard(w);
+    const body = api.getRecordBoard.mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect(body).not.toHaveProperty('viewId');
+    expect(body.mineOnly).toBeUndefined();
   });
 
   // ---- 審查 r1 必修 6：每條進看板的路都清掉簽核切換，匯出條件跟著 ----

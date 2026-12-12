@@ -36,10 +36,11 @@ public class IndexBackfillJob(
         return true;
     }
 
-    /// <summary>數值欄位（ScaledValue）與文字會被索引截斷的型別（TextTruncated）。</summary>
+    /// <summary>數值欄位（ScaledValue）與文字會被索引截斷的型別（TextTruncated）；版本 2 加上使用者欄位（hr1b 起一律建索引）。</summary>
     private static bool NeedsRefresh(Field f) =>
         RecordIndexer.ShouldIndex(f)
-        && (ScaledNumber.Applies(f) || f.Type is FieldType.Text or FieldType.Phone or FieldType.Email or FieldType.Url or FieldType.Time or FieldType.AutoNumber);
+        && (ScaledNumber.Applies(f) || f.Type is FieldType.Text or FieldType.Phone or FieldType.Email or FieldType.Url or FieldType.Time or FieldType.AutoNumber
+            or FieldType.User);
 
     private async Task RefreshAsync(Module module, IReadOnlyList<Field> fields, SortedSet<long> gaps, CancellationToken ct)
     {

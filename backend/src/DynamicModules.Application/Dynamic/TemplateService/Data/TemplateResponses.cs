@@ -37,7 +37,11 @@ public record AppInstantiation(
     IReadOnlyDictionary<string, long> GroupIds, IReadOnlyDictionary<string, string> ExternalModuleKeys,
     IReadOnlyList<AppFieldAccess> FieldAccess, IReadOnlyList<AppOptionScope> OptionScopes,
     InstantiationSeeds? Seeds = null, IReadOnlyList<ContributionInput>? Contributions = null,
-    IReadOnlyDictionary<string, string>? DetailParents = null);
+    IReadOnlyDictionary<string, string>? DetailParents = null)
+{
+    /// <summary>升級時由升級器在所有模組與欄位都到位後統一套資料範圍依據（經參照的要等目標先有依據），實例化不套。</summary>
+    public bool DeferSubjects { get; init; }
+}
 
 /// <summary>預先放進對照的符號；鍵的寫法同 <see cref="TemplateIdMap"/>，Modules 的值是（Module.Id, Module.Key）。</summary>
 public record InstantiationSeeds(

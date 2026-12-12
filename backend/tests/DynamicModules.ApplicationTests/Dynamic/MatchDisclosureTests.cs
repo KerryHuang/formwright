@@ -21,7 +21,7 @@ public class MatchDisclosureTests
             }] }]
         };
         // 這條路徑在查任何權限前就要回 null；相依都不該被用到
-        var disclosure = new MatchDisclosure(null!, null!, null!, null!, null!, null!);
+        var disclosure = new MatchDisclosure(null!, null!, null!, null!, null!, null!, null!);
 
         (await disclosure.HiddenFieldsAsync(line, CancellationToken.None)).Should().BeNull();
     }

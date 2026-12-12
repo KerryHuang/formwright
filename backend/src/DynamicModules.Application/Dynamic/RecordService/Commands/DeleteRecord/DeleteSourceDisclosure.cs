@@ -16,12 +16,12 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord
 /// </list>
 /// 同一個請求內依模組快取權限。
 /// </summary>
-public sealed class DeleteSourceDisclosure(IModuleRepository modules, IDynamicAccessGuard guard)
+public sealed class DeleteSourceDisclosure(IModuleRepository modules, IDynamicAccessGuard guard, IRecordRepository records)
 {
     private readonly Dictionary<long, EffectivePermissions?> _byModule = [];
 
     public async Task<bool> VisibleAsync(Record source, Field field, CancellationToken ct) =>
-        await PermissionsOfAsync(source.ModuleId, ct) is { } p && p.CanSee(field) && p.InScope(source.OwnerUserId);
+        await PermissionsOfAsync(source.ModuleId, ct) is { } p && p.CanSee(field) && await records.InScopeAsync(p, source, ct);
 
     public async Task<bool> AllVisibleAsync(IEnumerable<(Record Record, Field Field)> affected, CancellationToken ct)
     {

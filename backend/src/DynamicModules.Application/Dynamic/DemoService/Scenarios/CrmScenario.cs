@@ -226,7 +226,10 @@ public sealed class CrmScenario : IDemoScenario
             var n = i;
             var customer = customers[(i + 2) % customers.Count];
             var created = plan.At(today.AddDays(-34 + i * 2));
-            var rep = Rep(i);
+            // 由商機轉出的兩張，客戶是商機的客戶
+            DemoRecord? source = i is 3 or 4 ? opportunities[i == 3 ? 3 + leadOpportunities.Count : 6 + leadOpportunities.Count] : null;
+            // 業務的報價、訂單範圍是「本人」、依客戶負責人（hr1b，HRM 設計 §8.5）：由客戶的負責人經手
+            var rep = MasterScenario.OwnerOf(source is null ? customer : opportunityCustomers[source]);
             var lineQty = new[] { 10, 5, 4 };
             var picks = Enumerable.Range(0, quoteLineCounts[i]).Select(k => (i + k * 3) % QuotedItems.Length).ToArray();
 
@@ -235,12 +238,11 @@ public sealed class CrmScenario : IDemoScenario
             if (i is 3 or 4)
             {
                 // 兩張報價單由商機轉出（提案、議價階段），再補明細。每一步的時間都接在前一步之後
-                var source = opportunities[i == 3 ? 3 + leadOpportunities.Count : 6 + leadOpportunities.Count];
                 t = After(t, 0);
-                plan.Refresh(source, t, rep, $"商機重讀 {i}");
+                plan.Refresh(source!, t, rep, $"商機重讀 {i}");
                 t = After(t, 0);
                 quote = plan.Convert("sales-quote", t, rep, $"商機轉報價單 {i + 1}", ctx =>
-                    new ConvertRecordRequest(source.Id, "sales-opportunity-to-quote", null, null, null));
+                    new ConvertRecordRequest(source!.Id, "sales-opportunity-to-quote", null, null, null));
                 t = After(t, 0);
                 plan.Refresh(quote, t, rep, $"報價單 {i + 1} 重讀");
                 t = After(t, 0);

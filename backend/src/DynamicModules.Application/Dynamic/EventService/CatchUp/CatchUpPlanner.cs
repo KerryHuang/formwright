@@ -102,7 +102,7 @@ public class CatchUpPlanner(
     {
         var trigger = t.Event.Definition.Trigger;
         var action = trigger.On == "create" ? PermissionAction.Add : PermissionAction.Edit;
-        if ((await guard.AuthorizeAsync(module, action, ct)).Permissions is not { } perms || !perms.InScope(record.OwnerUserId)) return false;
+        if ((await guard.AuthorizeAsync(module, action, ct)).Permissions is not { } perms || !await records.InScopeAsync(perms, record, ct)) return false;
         if (trigger.On != "transition") return true;
         var permitted = await workflow.PermittedTransitionsAsync(module, perms, ct) ?? [];
         return permitted.Any(tr => tr.To == trigger.ToState && (trigger.FromStates is not { Count: > 0 } from || from.Contains(tr.From)));

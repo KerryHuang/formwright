@@ -126,7 +126,7 @@ public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRec
     private async Task<EffectivePermissions?> ViewAsync(Module module, Record record, CancellationToken ct)
     {
         if (!_views.TryGetValue(module.Id, out var view)) _views[module.Id] = view = await disclosure.ModuleViewAsync(module, ct);
-        return view is not null && !record.DeleteFlag && view.InScope(record.OwnerUserId) ? view : null;
+        return view is not null && !record.DeleteFlag && await records.InScopeAsync(view, record, ct) ? view : null;
     }
 
     private static long? RefId(IReadOnlyDictionary<string, JsonElement?> values, string key) =>

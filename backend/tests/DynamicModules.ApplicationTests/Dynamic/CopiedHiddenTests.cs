@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -14,7 +15,7 @@ public class CopiedHiddenTests
     };
 
     private static EffectivePermissions Perms(params long[] hidden) =>
-        new(new HashSet<PermissionAction>(), DataScope.All, null, hidden.ToHashSet(), new HashSet<long>(), new HashSet<long> { 10 }, "h");
+        new(new HashSet<PermissionAction>(), DataScope.All, RecordScope.All, hidden.ToHashSet(), new HashSet<long>(), new HashSet<long> { 10 }, "h");
 
     [Fact]
     public void VisibleFields_AreNotRelaxed()

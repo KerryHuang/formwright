@@ -739,4 +739,33 @@ describe('ListPage on a phone', () => {
     expect(card.attributes('role')).toBe('link');
     expect(card.attributes('aria-label')).toBe('列一');
   });
+  describe('view option 只看我負責的 (mineOnly)', () => {
+    it('applying a mineOnly default view sends mineOnly=true on the list query and the export menu', async () => {
+      const w = await mountPage([view({ isDefault: true, mineOnly: true })]);
+      expect(lastCall().mineOnly).toBe(true);
+      expect(w.findComponent(ExportMenu).props('query')).toMatchObject({ mineOnly: true });
+    });
+
+    it('a view without mineOnly sends no mineOnly parameter', async () => {
+      const w = await mountPage([view({ isDefault: true })]);
+      expect(lastCall().mineOnly).toBeUndefined();
+      expect(w.findComponent(ExportMenu).props('query').mineOnly).toBeUndefined();
+    });
+
+    it('switching to a view without mineOnly drops it again', async () => {
+      const w = await mountPage([view({ isDefault: true, mineOnly: true }), view({ id: 10, name: { 'zh-TW': '全部' } })]);
+      w.findComponent(ViewMenu).vm.$emit('select', 10);
+      await flushPromises();
+      expect(lastCall().mineOnly).toBeUndefined();
+    });
+
+    it('save-as posts the checkbox value as mineOnly', async () => {
+      const w = await mountPage();
+      api.createView.mockResolvedValueOnce(view({ id: 11, mineOnly: true }));
+      w.findComponent(ViewMenu).vm.$emit('saveAs', { name: { 'zh-TW': 'v' }, shared: false, isDefault: false, mineOnly: true });
+      await flushPromises();
+      expect(api.createView.mock.calls.at(-1)![1]).toMatchObject({ mineOnly: true });
+      expect(lastCall().mineOnly).toBe(true);
+    });
+  });
 });

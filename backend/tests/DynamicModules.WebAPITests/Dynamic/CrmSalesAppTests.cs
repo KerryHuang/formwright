@@ -131,6 +131,8 @@ public class CrmSalesAppTests : IDisposable
         var cu = await FieldKeys(_admin, Partner);
         var values = new Dictionary<string, object> { [cu["名稱"]] = name, [cu["角色"]] = await OptionValue(_admin, Partner, "角色", role) };
         if (phone is not null) values[cu["電話"]] = phone;
+        // hr1b（HRM 設計 §8）：銷售單據的資料範圍看客戶的負責人；客戶指給業務 sales01，業務才看得到以它開的單
+        if (role == "客戶" && cu.TryGetValue("負責人", out var owner)) values[owner] = "sales01";
         return await PostOk(_admin, $"{Base}/modules/{Partner}/records", new { values });
     }
 

@@ -297,7 +297,7 @@ public sealed partial class AppExporter(
         { SeedRecords = DeclaredSeeds(declared, moduleList), Feeds = DataFeedService.FeedDeclarations.Parse(app.FeedsJson) is { Count: > 0 } feeds ? feeds : null,
           PeriodLocks = lockList.Count > 0 ? lockList : null };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
-        return new Exported(package, warnings, approvalErrors) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
+        return new Exported(package, warnings, [.. exported.Errors, .. approvalErrors]) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
     }
 
     /// <summary>

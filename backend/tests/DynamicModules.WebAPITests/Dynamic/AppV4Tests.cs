@@ -131,7 +131,7 @@ public class AppV4Tests : IDisposable
     {
         await ImportAndOpen(_admin, AppTestPackagesV4.Flow(), "ledger-flow");
         var exported = await ExportOk("ledger-flow");
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(30, "匯出一律寫目前格式（s3c1 升到 30）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(31, "匯出一律寫目前格式（hr1b 升到 31）");
         exported.GetProperty("events").GetArrayLength().Should().Be(1);
         exported.GetProperty("checks").GetArrayLength().Should().Be(1);
         exported.GetProperty("ledgers").GetArrayLength().Should().Be(1);

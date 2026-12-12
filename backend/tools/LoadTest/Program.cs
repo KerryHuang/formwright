@@ -165,7 +165,7 @@ async Task<int> ExplainAsync()
         ? new[] { new DynamicModules.Domain.Reports.ReportSqlCondition(date with { Bucket = null }, DynamicModules.Domain.Reports.ReportSqlOp.Range, [seed.FirstDate.ToDateTime(TimeOnly.MinValue), seed.LastDate.AddDays(1).ToDateTime(TimeOnly.MinValue)]), draft }
         : [range];
     var query = new DynamicModules.Domain.Reports.ReportSqlQuery(
-        new DynamicModules.Domain.Reports.ReportSqlScope(moduleId.Id, null), [date],
+        new DynamicModules.Domain.Reports.ReportSqlScope(moduleId.Id, DynamicModules.Domain.Authorization.RecordScope.All), [date],
         [new("n", "countMain", null, null), new("d", "sum", debit, null)], filters, [], []);
     var connection = ctx.Database.GetDbConnection();
     await connection.OpenAsync();

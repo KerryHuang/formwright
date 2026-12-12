@@ -78,7 +78,7 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies, Domain.Re
             if (!long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var refId)) return false;
             var record = await records.GetAsync(refId, ct);
             var module = record is null || record.DeleteFlag ? null : await lookups.ModuleAsync(record.ModuleId, ct);
-            if (module is null || await lookups.ReadPermissionsAsync(module, ct) is not { } perms || !perms.InScope(record!.OwnerUserId)) return false;
+            if (module is null || await lookups.ReadPermissionsAsync(module, ct) is not { } perms || !await records.InScopeAsync(perms, module, record!, ct)) return false;
         }
         return true;
     }

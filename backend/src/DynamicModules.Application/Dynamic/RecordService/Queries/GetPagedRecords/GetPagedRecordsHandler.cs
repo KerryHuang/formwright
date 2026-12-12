@@ -13,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecor
 
 public class GetPagedRecordsHandler(
     IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time,
-    IDynamicAccessGuard guard, ReferenceResolver resolver, AllocationService.DueMarks dueMarks)
+    IDynamicAccessGuard guard, ReferenceResolver resolver, AllocationService.DueMarks dueMarks, ConditionViewerSource viewers)
     : IRequestHandler<GetPagedRecordsRequest, ServiceResult>
 {
     private const int DefaultPagesSize = 10;
@@ -31,7 +31,8 @@ public class GetPagedRecordsHandler(
         var size = request.PagesSize <= 0 ? DefaultPagesSize : Math.Min(request.PagesSize, PagedRequest.MaxPagesSize);
         var errors = new Dictionary<string, string[]>();
         var query = await RecordQueryBuilder.BuildAsync(modules, registry, module, perms, request.Filter, request.SortBy,
-            request.SortOrder, request.Q, request.Approval, time.Today, page, size, errors, ct, request.Origin);
+            request.SortOrder, request.Q, request.Approval, time.Today, page, size, errors, ct, request.Origin,
+            await viewers.GetAsync(ct), request.MineOnly);
         if (query is null) return ServiceResult.Invalid(errors);
 
         // 依來源篩選要先看得到來源記錄：讀不到和不存在回同一個空結果（不能忽略篩選回全部，也不能讓人藉此確認關聯）

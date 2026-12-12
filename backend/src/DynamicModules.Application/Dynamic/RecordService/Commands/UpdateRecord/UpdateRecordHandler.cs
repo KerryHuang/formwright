@@ -23,7 +23,7 @@ public class UpdateRecordHandler(
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
     IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
-    LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs)
+    LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -34,7 +34,7 @@ public class UpdateRecordHandler(
         var (record, module, access) = gate;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return blocked;
         if (access.Permissions is not { } perms) return access.Denied!;
-        if (!perms.InScope(record.OwnerUserId)) return RecordReadGate.NotFound();
+        if (!await records.InScopeAsync(perms, record, ct)) return RecordReadGate.NotFound();
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return ledgerLocked;
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
@@ -149,6 +149,12 @@ public class UpdateRecordHandler(
         await records.ReplaceIndexAsync(record, RecordIndexer.Build(module, values, registry), ct);
         await details.ApplyAsync(plan, record, ct);
         await rollups.AfterHeaderSaveAsync(module, record, previous, values, plan, ct);
+        // 寫入範圍檢查（HRM 設計 §8.3）：落盤後用同一個範圍述詞查改完的這筆，不在範圍內整筆回滾
+        if (WriteScopeCheck.Applies(module, perms))
+        {
+            await uow.CommitAsync(ct);
+            if (await WriteScopeCheck.RejectAsync(records, module, perms, record, ct) is { } outOfScope) return outOfScope;
+        }
         var shown = await resolver.ResolveAsync(module, perms, [record], ct);
         return ServiceResult.Success(record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
             with { Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct) });

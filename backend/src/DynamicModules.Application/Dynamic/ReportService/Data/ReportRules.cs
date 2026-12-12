@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DynamicModules.Application.Common;
+using DynamicModules.Domain.Conditions;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Modules;
@@ -390,6 +391,14 @@ public static class ReportRules
         {
             if (Resolve(f.Field) is not { } field) return null;
             var handler = registry.Get(field.Type);
+            // 是我、帳號啟用中（H-09）：存原始運算子，執行時依讀者改寫成 in（ReportRunner.ExpandRunTimeOperatorsAsync）
+            if (Operators.TryGetValue(f.Op, out var viewerOp) && ViewerOperators.Applies(field, viewerOp))
+            {
+                var flag = f.Value is { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } ? null : f.Value;
+                var ok = viewerOp == FilterOperator.IsMe ? flag is null : flag is { ValueKind: JsonValueKind.True or JsonValueKind.False };
+                if (!ok) { errors.Add($"欄位 {f.Field.FieldId} 的條件值格式錯誤"); return null; }
+                return f with { Value = flag };
+            }
             var inTree = f.Op == InTreeOp && IsDepartmentReference(field);
             var op = inTree ? FilterOperator.In : Operators.GetValueOrDefault(f.Op);
             if (!inTree && (!Operators.ContainsKey(f.Op) || !handler.OperatorsFor(field).Contains(op)))

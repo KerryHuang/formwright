@@ -47,6 +47,8 @@ public sealed partial class TemplateGraph
         {
             if (module.TitleField is not null) locked.Add(Qualify(module.Code, module.TitleField));
             foreach (var code in Domain.Modules.TitleTemplate.Tokens(module.TitleTemplate)) locked.Add(Qualify(module.Code, code));
+            // 資料範圍依據的欄位不能排除：排除了主體就落回建立者，範圍跟套件宣告的不同
+            foreach (var code in new[] { module.Subject?.Person, module.Subject?.Department }.OfType<string>()) locked.Add(Qualify(module.Code, code));
             foreach (var field in module.Blocks.SelectMany(b => b.Fields))
             {
                 var name = Qualify(module.Code, field.Code);

@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -25,7 +26,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         var (record, module) = loaded;
         var access = await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
         var p = access.Permissions;
-        var outOfScope = p?.OwnerUserIds is { } owners && !owners.Contains(record.OwnerUserId);
+        var outOfScope = p is not null && !await records.InScopeAsync(p, record, ct);
         var granted = false;
         // 可動作者經一般權限讀這張單時，彙總照臨時讀取的來源檢查（#171）；有放寬時前端要改拿指定記錄的表單結構
         var rollupsRelaxed = false;

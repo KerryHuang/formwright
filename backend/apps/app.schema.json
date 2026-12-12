@@ -158,11 +158,19 @@
         "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore30" } } } } },
         "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore30" } }, "events": { "items": { "$ref": "#/$defs/eventBefore30" } } } } },
         "events": { "items": { "$ref": "#/$defs/eventBefore30" } } } }
+    },
+    {
+      "$comment": "格式 30 以下不收格式 31 的模組 subject、權限 scope department／departmentTree、檢視 mineOnly（hr1b，HRM 設計 §8），與伺服器驗證一致（整份拒絕）；條件運算子 isMe／userActive 由伺服器拒絕",
+      "if": { "properties": { "formatVersion": { "maximum": 30 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "modules": { "items": { "not": { "required": ["subject"] }, "properties": {
+          "views": { "items": { "not": { "required": ["mineOnly"] } } },
+          "permissions": { "items": { "properties": { "scope": { "not": { "enum": ["department", "departmentTree"] } } } } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -170,7 +178,9 @@
       "properties": {
         "section": { "oneOf": [{ "type": "null" }, { "type": "string", "maxLength": 100 }, { "$ref": "#/$defs/sectionI18n" }] },
         "blocks": { "type": "array", "items": { "type": "object", "properties": { "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } } } } },
-        "views": { "type": "array", "items": { "$ref": "#/$defs/view" } }
+        "views": { "type": "array", "items": { "$ref": "#/$defs/view" } },
+        "subject": { "type": "object", "additionalProperties": false, "description": "資料範圍依據（格式 31，HRM 設計 §8.2）：person 是本模組的使用者欄位，或參照欄位（目標模組的主體人員是使用者欄位，只准一層）；department 是部門參照欄位。明細模組不能設。",
+          "properties": { "person": { "type": "string", "minLength": 1 }, "department": { "type": "string", "minLength": 1 } } }
       } } },
     "fieldAccess": { "type": "array", "maxItems": 2000 },
     "optionScopes": { "type": "array", "maxItems": 2000 },
@@ -501,6 +511,7 @@
       "type": "object",
       "properties": {
         "display": { "enum": ["list", "board"] },
+        "mineOnly": { "type": "boolean", "description": "只看我負責的（格式 31，HRM 設計 §8.5）：依本人範圍的主體判斷，不論群組範圍。" },
         "board": { "type": "object", "required": ["groupBy"], "additionalProperties": false, "properties": {
           "groupBy": { "type": "string", "minLength": 1 },
           "cardFields": { "type": "array", "maxItems": 6, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },

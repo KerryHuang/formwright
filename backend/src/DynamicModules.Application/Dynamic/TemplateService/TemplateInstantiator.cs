@@ -11,6 +11,7 @@ using DynamicModules.Application.Dynamic.FieldService.Commands.SetFieldStatus;
 using DynamicModules.Application.Dynamic.FieldService.Commands.UpdateBlock;
 using DynamicModules.Application.Dynamic.FieldService.Commands.UpdateField;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.CreateModule;
+using DynamicModules.Application.Dynamic.ModuleService.Commands.SetModuleSubject;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.UpdateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Commands.SaveModulePermissions;
@@ -264,13 +265,17 @@ public sealed class TemplateInstantiator(
         //     並一起帶入欄位例外與選項範圍；SaveModulePermissions 是整份取代，所以每個模組只呼叫一次
         // 從範本建立（不是開啟套件）而沒有權限設定：整步略過、加一則提示，新模組回到預設沒人有權限（權限軸設計 M3）。
         // 開啟套件不略過：照常送出，沒有權限設定就 403、整批回滾（fail closed）
-        if (app is null && p.Modules.Any(m => m.Permissions.Count > 0)
+        if (app is null && p.Modules.Any(m => m.Permissions.Count > 0 || m.Subject is not null)
             && await permissionAdmin.CheckAsync(ct) != Common.Security.PermissionAdminCheck.Allowed)
         {
             warnings.Add(Warning(MessageText.TemplatePermissionsSkipped));
             audit.Detail("permissionsSkipped", true);
         }
-        else if ((failed = await ApplyPermissionsAsync(p, app, map, warnings, ct)) is not null) return failed;
+        else
+        {
+            if ((failed = await ApplyPermissionsAsync(p, app, map, warnings, ct)) is not null) return failed;
+            if (app?.DeferSubjects != true && (failed = await ApplySubjectsAsync(p.Modules, map, ct)) is not null) return failed;
+        }
 
         // 11. 套件標「"active": false」的欄位（共用主檔 §4.1）：建好之後停用，跟客戶在設計器停用一樣
         var inactive = p.Modules.SelectMany(m => m.Blocks.SelectMany(b => kept[m.Code][b.Code])
@@ -286,6 +291,23 @@ public sealed class TemplateInstantiator(
         return ServiceResult.Created(new InstantiateTemplateResponse(
             p.Modules.Select(m => new InstantiatedModule(m.Code, map.Key(m.Code), map.Modules[m.Code].Id)).ToList(), warnings,
             new TemplateIdMap(map.Fields, map.FieldKeys, map.Options, map.Blocks, map.Modules.ToDictionary(x => x.Key, x => x.Value.Key))));
+    }
+
+    /// <summary>
+    /// 10b. 資料範圍依據（套件格式 31，HRM 設計 §8.2）：走設計器同一個指令（權限設定才能改、記稽核、ModuleSubjectRules 驗證）。
+    /// 主體人員是使用者欄位的先設，經參照的後設（參照目標要先有主體人員；目標在別的套件時要已開啟）。
+    /// </summary>
+    internal async Task<ServiceResult?> ApplySubjectsAsync(IEnumerable<TemplateModule> modules, IdMap map, CancellationToken ct)
+    {
+        long? Id(TemplateModule m, string? code) => code is null ? null : map.Fields[TemplateGraph.Qualify(m.Code, code)];
+        bool ViaReference(TemplateModule m) => m.Subject?.Person is { } person
+            && m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == person)?.Type == FieldType.Reference;
+        foreach (var m in modules.Where(m => m.Subject is not null).OrderBy(ViaReference))
+        {
+            var r = await sender.Send(new SetModuleSubjectRequest(map.Key(m.Code), Id(m, m.Subject!.Person), Id(m, m.Subject.Department)), ct);
+            if (Fail(r, m.Code, $"{m.Code}.subject.") is { } failed) return failed;
+        }
+        return null;
     }
 
     private async Task<ServiceResult?> ApplyPermissionsAsync(
@@ -346,7 +368,7 @@ public sealed class TemplateInstantiator(
         var request = new CreateViewRequest(map.Key(m.Code), v.Name, Shared: true,
             v.Columns.Where(Kept).Select(c => map.Fields[TemplateGraph.Qualify(m.Code, c)]).ToList(), filter,
             v.Sort.Where(s => Kept(s.Field)).Select(s => new ViewSort(map.Fields[TemplateGraph.Qualify(m.Code, s.Field)], s.Order)).ToList(),
-            v.IsDefault, v.Display, board);
+            v.IsDefault, v.Display, board, v.MineOnly ?? false);
 
         var shape = await new CreateViewValidator().ValidateAsync(request, ct);
         var errors = shape.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).Distinct().ToArray());
@@ -367,7 +389,7 @@ public sealed class TemplateInstantiator(
         {
             ModuleId = module.Id, OwnerUserId = null, NameI18n = request.Name, Columns = request.Columns,
             Filter = ViewRules.NormalizeFilter(request.Filter), Sort = request.Sort, IsDefault = request.IsDefault,
-            Display = BoardRules.Normalize(request.Display), ConfigJson = configJson
+            Display = BoardRules.Normalize(request.Display), ConfigJson = configJson, MineOnly = request.MineOnly
         };
         view.StampCreated(user.UserId, now);
         views.Add(view);

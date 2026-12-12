@@ -40,7 +40,7 @@ public static class RecordReadGate
         if (await LoadAsync(recordId, records, modules, ct) is not { } loaded) return null;
         var (record, module) = loaded;
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        return read is not null && read.InScope(record.OwnerUserId) ? new RecordRead(record, module, read) : null;
+        return read is not null && await records.InScopeAsync(read, record, ct) ? new RecordRead(record, module, read) : null;
     }
 
     /// <summary>
@@ -54,8 +54,8 @@ public static class RecordReadGate
         if (await LoadAsync(recordId, records, modules, ct) is not { } loaded) return null;
         var (record, module) = loaded;
         var acted = await guard.AuthorizeAsync(module, action, ct);
-        if (acted.Permissions is { } a && a.InScope(record.OwnerUserId)) return new RecordAction(record, module, acted);
+        if (acted.Permissions is { } a && await records.InScopeAsync(a, record, ct)) return new RecordAction(record, module, acted);
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        return read is not null && read.InScope(record.OwnerUserId) ? new RecordAction(record, module, acted) : null;
+        return read is not null && await records.InScopeAsync(read, record, ct) ? new RecordAction(record, module, acted) : null;
     }
 }

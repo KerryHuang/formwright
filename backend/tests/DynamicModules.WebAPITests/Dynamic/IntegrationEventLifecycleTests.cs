@@ -760,7 +760,7 @@ public class IntegrationEventLifecycleTests : IDisposable
     public async Task Export_KeepsTheIntegrationApart_NotMixedIntoTheOwnersModulesEventsOrChecks()
     {
         var package = await ExportedShipper();
-        package["formatVersion"]!.GetValue<int>().Should().Be(30, "匯出一律寫目前格式（s3c1 升到 30）");
+        package["formatVersion"]!.GetValue<int>().Should().Be(31, "匯出一律寫目前格式（hr1b 升到 31）");
         var integration = package["integrations"]!.AsArray().Single(i => i!["code"]!.GetValue<string>() == E.Integration)!;
         integration["with"]![0]!["id"]!.GetValue<string>().Should().Be(E.Stock);
         integration["fields"]!.AsArray().Select(f => f!["code"]!.GetValue<string>()).Should().BeEquivalentTo("stockBin");

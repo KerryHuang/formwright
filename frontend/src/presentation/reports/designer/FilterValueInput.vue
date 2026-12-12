@@ -19,6 +19,7 @@ const NUMBER_TYPES = ['integer', 'decimal', 'currency', 'percent'];
 const kind = computed<'reference' | 'option' | 'bool' | 'user' | 'number' | 'date' | 'datetime-local' | 'time' | 'text'>(() => {
   const f = props.field;
   if (need.value === 'days') return 'number';
+  if (props.op === 'userActive') return 'bool';
   if (f.type === 'reference' && f.refKey) return 'reference';
   if (f.type === 'enum' || f.type === 'multienum') return 'option';
   if (f.type === 'boolean') return 'bool';

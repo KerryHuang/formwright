@@ -1,3 +1,4 @@
+using DynamicModules.ApplicationTests.Common;
 using System.Text;
 using System.Text.Json;
 using DynamicModules.Application.Common;
@@ -149,7 +150,7 @@ public class McpAiExclusionTests : ApprovalTestBase
 
         // 獎金對 buyers 隱藏，但一般群組的欄位權限不套到管理員：只有 AI 排除欄位與依賴它的公式、彙總（判斷 10 第 3 點）
         mcp.HiddenFieldIds.Should().BeEquivalentTo(AiDependents);
-        (mcp.Actions, mcp.Scope, mcp.OwnerUserIds).Should().BeEquivalentTo((admin.Actions, admin.Scope, admin.OwnerUserIds));
+        (mcp.Actions, mcp.Scope, mcp.Owners()).Should().BeEquivalentTo((admin.Actions, admin.Scope, admin.Owners()));
         mcp.ReadOnlyFieldIds.Should().BeEmpty();
         ui.HiddenFieldIds.Should().BeEmpty();
     }

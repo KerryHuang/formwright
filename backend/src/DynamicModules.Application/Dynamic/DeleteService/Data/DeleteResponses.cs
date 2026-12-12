@@ -30,6 +30,8 @@ public static class DeleteBlockerKind
     public const string FieldActive = "fieldActive";
     public const string FieldData = "fieldData";
     public const string TitleField = "titleField";
+    /// <summary>模組的資料範圍依據（記錄主體）引用的欄位（HRM 設計 §8.4）。</summary>
+    public const string Subject = "subject";
     public const string LastBlock = "lastBlock";
     public const string ReferenceField = "referenceField";
     public const string Rollup = "rollup";

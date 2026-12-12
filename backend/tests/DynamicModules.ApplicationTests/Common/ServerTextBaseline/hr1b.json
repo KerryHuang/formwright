@@ -1,0 +1,32 @@
+{
+  "SubjectInvalidField": {
+    "zh-TW": "範圍依據欄位 {0} 必須是使用者欄位或指向有範圍依據的模組",
+    "en-US": "Scope basis field {0} must be a user field or reference a module that has a scope basis",
+    "th": "ฟิลด์เกณฑ์ขอบเขต {0} ต้องเป็นฟิลด์ผู้ใช้หรืออ้างอิงไปยังโมดูลที่มีเกณฑ์ขอบเขต",
+    "vi": "Trường căn cứ phạm vi {0} phải là trường người dùng hoặc tham chiếu đến mô-đun có căn cứ phạm vi"
+  },
+  "SubjectFieldInUse": {
+    "zh-TW": "此欄位是模組「{0}」的資料範圍依據，不能停用或刪除；請先修改資料範圍依據",
+    "en-US": "This field is the data scope basis of module \"{0}\"; it cannot be deactivated or deleted. Change the data scope basis first",
+    "th": "ฟิลด์นี้เป็นเกณฑ์ขอบเขตข้อมูลของโมดูล \"{0}\" จึงปิดใช้งานหรือลบไม่ได้ โปรดแก้ไขเกณฑ์ขอบเขตข้อมูลก่อน",
+    "vi": "Trường này là căn cứ phạm vi dữ liệu của mô-đun \"{0}\" nên không thể ngừng dùng hoặc xóa; hãy sửa căn cứ phạm vi dữ liệu trước"
+  },
+  "SubjectDetailModule": {
+    "zh-TW": "明細模組的資料範圍跟著表頭，不能另設範圍依據",
+    "en-US": "A detail module follows its header's data scope and cannot have its own scope basis",
+    "th": "โมดูลรายละเอียดใช้ขอบเขตข้อมูลตามส่วนหัว จึงตั้งเกณฑ์ขอบเขตแยกไม่ได้",
+    "vi": "Mô-đun chi tiết theo phạm vi dữ liệu của phần đầu nên không thể đặt căn cứ phạm vi riêng"
+  },
+  "ScopeOutOfScope": {
+    "zh-TW": "這筆資料不在你的資料範圍內：{0} 只能是你負責的對象",
+    "en-US": "This record is outside your data scope: {0} can only be someone you are responsible for",
+    "th": "ข้อมูลนี้อยู่นอกขอบเขตข้อมูลของคุณ: {0} ต้องเป็นผู้ที่คุณรับผิดชอบเท่านั้น",
+    "vi": "Bản ghi này nằm ngoài phạm vi dữ liệu của bạn: {0} chỉ có thể là đối tượng bạn phụ trách"
+  },
+  "ExportSubjectFieldNotExported": {
+    "zh-TW": "模組「{0}」的資料範圍依據「{1}」寫不進這份檔案（例如是其他積木包貢獻的欄位，或參照的目標不在檔案裡）；照樣匯出會讓資料範圍改用建立者判斷，所以不能匯出。請先調整資料範圍依據",
+    "en-US": "The data scope basis \"{1}\" of module \"{0}\" cannot be written to this file (for example, it is a field contributed by another block pack, or its reference target is not in the file). Exporting anyway would make data scope fall back to the creator, so the export was refused. Change the data scope basis first",
+    "th": "ไม่สามารถเขียนเกณฑ์ขอบเขตข้อมูล \"{1}\" ของโมดูล \"{0}\" ลงในไฟล์นี้ได้ (เช่น เป็นฟิลด์ที่ชุดบล็อกอื่นเพิ่มเข้ามา หรือเป้าหมายของการอ้างอิงไม่อยู่ในไฟล์) หากส่งออกต่อ ขอบเขตข้อมูลจะเปลี่ยนไปใช้ผู้สร้างแทน จึงไม่ส่งออก โปรดปรับเกณฑ์ขอบเขตข้อมูลก่อน",
+    "vi": "Không thể ghi căn cứ phạm vi dữ liệu \"{1}\" của mô-đun \"{0}\" vào tệp này (ví dụ: đó là trường do gói khối khác đóng góp, hoặc đích tham chiếu không có trong tệp). Nếu vẫn xuất, phạm vi dữ liệu sẽ chuyển sang dựa vào người tạo, nên việc xuất bị từ chối. Hãy điều chỉnh căn cứ phạm vi dữ liệu trước"
+  }
+}

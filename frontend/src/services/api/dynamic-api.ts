@@ -65,6 +65,8 @@ export interface ModuleSummary {
   kind?: 'standalone' | 'extension';
   hostEntityKey?: string;
   detailOf?: string;
+  subjectPersonFieldId?: number | null;
+  subjectDepartmentFieldId?: number | null;
   /** 所屬積木包名稱，只有清單帶；自己設計的模組沒有。 */
   appName?: I18nText;
 }
@@ -308,6 +310,8 @@ export interface PagedRecordsQuery {
   q?: string;
   /** System filter of the list (approval design §13.4.1): has an open approval instance / has none. Absent = no filter. */
   approval?: ApprovalListFilter;
+  /** 檢視選項「只看我負責的」：只看記錄主體（資料範圍依據）是自己的。 */
+  mineOnly?: boolean;
 }
 
 export interface ViewBody {
@@ -319,6 +323,8 @@ export interface ViewBody {
   /** 省略＝清單；看板時 columns 傳空陣列、config 必填（階段 5 設計 §6.5）。 */
   display?: ViewDisplay;
   config?: RecordBoardConfig | null;
+  /** 「只看我負責的」；PUT 不送＝維持原值。 */
+  mineOnly?: boolean;
 }
 
 export type ExportQuery = Omit<PagedRecordsQuery, 'currentPage' | 'pagesSize'>;
@@ -399,6 +405,9 @@ export const dynamicApi = {
   /** 模組設定部分更新（#162）。逾時只設在這支：請求掛住時放行後面排隊的存檔。 */
   patchModule: (key: string, patch: ModulePatch) =>
     http.patch<ModuleSummary>(`/modules/${key}`, patch, { timeout: MODULE_SAVE_TIMEOUT_MS }).then(data),
+  /** 設定資料範圍依據；只有「權限設定」持有者或系統管理員（否則 403）。 */
+  setModuleSubject: (key: string, body: { personFieldId: number | null; departmentFieldId: number | null }) =>
+    http.put<ModuleDetail>(`/modules/${key}/subject`, body).then(data),
   activateModule: (key: string) => http.post<void>(`/modules/${key}/activate`).then(data),
   deactivateModule: (key: string) => http.post<void>(`/modules/${key}/deactivate`).then(data),
 
@@ -566,10 +575,10 @@ export const dynamicApi = {
   saveMyTheme: (c: ThemeChoice) => http.put<MeTheme>('/me/theme', c).then(data),
   saveSiteTheme: (d: ThemeDefaults) => http.put<ThemeDefaults>('/system/theme', d).then(data),
 
-  getPagedRecords: (key: string, { currentPage, pagesSize, filter, sort, q, approval }: PagedRecordsQuery) =>
+  getPagedRecords: (key: string, { currentPage, pagesSize, filter, sort, q, approval, mineOnly }: PagedRecordsQuery) =>
     http.get<PagedResponse<DynamicRecord>>(`/modules/${key}/records/paged`, {
       params: {
-        currentPage, pagesSize, filter, q, approval,
+        currentPage, pagesSize, filter, q, approval, mineOnly: mineOnly || undefined,
         sortBy: sort?.length ? sort.map((s) => `f_${s.field}`) : undefined,
         sortOrder: sort?.length ? sort.map((s) => s.order) : undefined,
       },
@@ -636,10 +645,10 @@ export const dynamicApi = {
   deleteRecord: (id: number, rowVersion: string, idempotencyKey?: string) =>
     http.delete<void>(`/records/${id}`, { params: { rowVersion }, ...idem(idempotencyKey) }).then(data),
   /** Blob download through axios (session cookie, base URL); validateStatus bypasses the interceptor, so errors go through throwIfBlobError. */
-  exportRecords: async (key: string, format: 'csv' | 'xlsx', { filter, sort, q, approval }: ExportQuery, locale: string) => {
+  exportRecords: async (key: string, format: 'csv' | 'xlsx', { filter, sort, q, approval, mineOnly }: ExportQuery, locale: string) => {
     const r = await http.get<Blob>(`/modules/${key}/export`, {
       params: {
-        format, filter, q, locale, approval,
+        format, filter, q, locale, approval, mineOnly: mineOnly || undefined,
         sortBy: sort?.length ? sort.map((s) => `f_${s.field}`) : undefined,
         sortOrder: sort?.length ? sort.map((s) => s.order) : undefined,
       },

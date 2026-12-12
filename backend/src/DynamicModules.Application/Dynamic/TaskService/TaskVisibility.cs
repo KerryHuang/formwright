@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.OrganizationService;
 using DynamicModules.Application.Dynamic.PolicyService;
@@ -56,7 +57,7 @@ public sealed class TaskVisibilityService(ICurrentUser user, IPolicyReader polic
                 EffectivePermissions? read;
                 try { read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions; }
                 catch (Exception e) when (e is not OperationCanceledException) { read = null; }   // fail closed：這個模組不進條件
-                if (read is not null) scopes.Add(new ModuleReadScope(module.Id, read.OwnerUserIds));
+                if (read is not null) scopes.Add(new ModuleReadScope(module.Id, read.Records));
             }
         var result = new TaskVisibility(admin, me, admin ? new HashSet<string>() : await SubordinatesAsync(ct), scopes);
         _visibility[me] = result;

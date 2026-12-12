@@ -1,3 +1,4 @@
+using DynamicModules.ApplicationTests.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.ApplicationTests.Dynamic.Mcp;
 using DynamicModules.Application.Dynamic.ApprovalService;
@@ -411,7 +412,7 @@ public class ApprovalNotifyAudienceTests : ApprovalTestBase
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.AssigneeUserId, "emp2"));
         var a = await Access(po, "emp2", id);
         a.CanReadRecord.Should().BeTrue();
-        a.ReadPermissions!.OwnerUserIds.Should().BeNull();   // 臨時讀取權：範圍全部
+        a.ReadPermissions!.Owners().Should().BeNull();   // 臨時讀取權：範圍全部
     }
 
     [Fact]

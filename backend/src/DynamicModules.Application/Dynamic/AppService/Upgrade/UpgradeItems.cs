@@ -162,8 +162,9 @@ public static class UpgradeItems
         foreach (var m in p.Modules)
         {
             var moduleId = $"module:{m.Code}";
-            // 標題欄位與標題樣板裡的 {代號}：新版改成引用新欄位時，模組項目依賴那個欄位（審查 M2）
-            Add(new UpgradeItem(moduleId, "modules", m.Code, m.Name, Generic(m)) { Refs = RefsOf(m.TitleField, m.TitleTemplate) });
+            // 標題欄位與標題樣板裡的 {代號}、資料範圍依據的欄位：新版改成引用新欄位時，模組項目依賴那個欄位（審查 M2）
+            Add(new UpgradeItem(moduleId, "modules", m.Code, m.Name, Generic(m))
+                { Refs = RefsOf(m.TitleField, m.TitleTemplate, m.Subject?.Person, m.Subject?.Department) });
             AddBlocks(m.Code, m.Blocks, moduleId);
             if (m.Rules.Count > 0)
                 Add(new UpgradeItem($"rules:{m.Code}", "rules", m.Code, m.Name, Single("rules", m.Rules.Select(r => r with { Message = SaveRulesHandler.StoredMessage(r.Kind, r.Message) }).ToList())) { Parent = moduleId, Refs = RefsOf(m.Rules) });
@@ -383,7 +384,7 @@ public static class UpgradeItems
                 var privileges = g.Select(x => x.x.Privileges).Aggregate((a, b) => new PrivilegesDto(
                     a.Read || b.Read, a.Add || b.Add, a.Edit || b.Edit, a.Delete || b.Delete,
                     a.PrintExport || b.PrintExport, a.Pricing || b.Pricing, a.Approve || b.Approve));
-                var scope = g.Max(x => x.x.Scope ?? DataScope.All);
+                var scope = DataScopeOrder.Widest(g.Select(x => x.x.Scope ?? DataScope.All), DataScope.All);
                 Add(new UpgradeItem($"permission:{module}:{g.Key}", "permissions", module, null,
                     Merge(Single("privileges", privileges), Single("scope", scope))) { IsPermission = true, Owner = ownerId, GroupId = g.Key });
             }

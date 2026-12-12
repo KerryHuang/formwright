@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
@@ -35,7 +36,7 @@ public sealed class DeleteRecordChecks(
         var (record, module, access) = gate;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (null, blocked);
         if (access.Permissions is not { } perms) return (null, access.Denied!);
-        if (!perms.InScope(record.OwnerUserId)) return (null, RecordReadGate.NotFound());
+        if (!await records.InScopeAsync(perms, record, ct)) return (null, RecordReadGate.NotFound());
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return (null, ledgerLocked);
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), null, true, ct) is { } approvalBlocked)
             return (null, approvalBlocked);
@@ -124,7 +125,7 @@ public sealed class DeleteRecordChecks(
             foreach (var b in group)
             {
                 var rec = readable ? await records.GetAsync(b.RecordId, ct) : null;
-                var visible = rec is not null && (perms!.OwnerUserIds is null || perms.OwnerUserIds.Contains(rec.OwnerUserId));
+                var visible = rec is not null && await records.InScopeAsync(perms, rec, ct);
                 result.Add(b with { Title = visible ? rec!.Title : null });
             }
         }

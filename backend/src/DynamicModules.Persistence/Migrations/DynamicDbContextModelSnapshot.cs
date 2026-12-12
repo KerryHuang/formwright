@@ -374,13 +374,13 @@ namespace DynamicModules.Persistence.Migrations
 
                     b.HasIndex("GroupId");
 
-                    b.HasIndex("ModuleId", "GroupId", "Action")
-                        .IsUnique()
-                        .HasFilter("\"AppId\" IS NULL");
-
                     b.HasIndex("AppId", "ModuleId", "GroupId", "Action")
                         .IsUnique()
                         .HasFilter("\"AppId\" IS NOT NULL");
+
+                    b.HasIndex("ModuleId", "GroupId", "Action", "Scope")
+                        .IsUnique()
+                        .HasFilter("\"AppId\" IS NULL");
 
                     b.ToTable("Dynamic_AppGrant", null, t =>
                         {
@@ -2170,6 +2170,9 @@ namespace DynamicModules.Persistence.Migrations
                     b.Property<bool>("IsDefault")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("MineOnly")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("ModifiedTime")
                         .HasColumnType("TEXT");
 
@@ -2840,6 +2843,12 @@ namespace DynamicModules.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("SubjectDepartmentFieldId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("SubjectPersonFieldId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("TasksEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -2880,11 +2889,10 @@ namespace DynamicModules.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Scope")
-                        .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
-                    b.HasKey("ModuleId", "GroupId", "Action");
+                    b.HasKey("ModuleId", "GroupId", "Action", "Scope");
 
                     b.HasIndex("GroupId");
 

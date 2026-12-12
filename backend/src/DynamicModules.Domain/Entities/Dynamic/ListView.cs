@@ -19,6 +19,9 @@ public class ListView : AuditableEntity
     public bool IsDefault { get; set; }
     public string Display { get; set; } = ViewDisplay.List;
     public string? ConfigJson { get; set; }
+
+    /// <summary>「只看我負責的」（HRM 設計 §8.5，H-09）：再套一層本人範圍的主體判斷，不論群組範圍。</summary>
+    public bool MineOnly { get; set; }
 }
 
 /// <summary>檢視的顯示方式（階段 5 設計 §6.2）：值域一次定好，calendar 由 v2 實作。</summary>

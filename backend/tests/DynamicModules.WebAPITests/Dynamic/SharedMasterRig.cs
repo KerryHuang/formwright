@@ -119,6 +119,18 @@ internal sealed class SharedMasterRig : IDisposable
         db.SaveForTests();
     }
 
+    /// <summary>依來源記錄重算全部主檔模組的權限列並提交（模擬之後任何一次重算）。</summary>
+    public async Task RecalcAllAsync()
+    {
+        using var scope = App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        await TestPermits.RunForTestsAsync(async () =>
+        {
+            await scope.ServiceProvider.GetRequiredService<DynamicModules.Application.Dynamic.AppService.SharedMasters.MasterGrants>().RecalcAllAsync(CancellationToken.None);
+            await db.SaveChangesAsync();
+        });
+    }
+
     /// <summary>不變式（使用者閉包）與「權限列＝重算結果」都要成立。</summary>
     public async Task AssertIntegrityAsync()
     {

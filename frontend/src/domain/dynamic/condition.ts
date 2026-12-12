@@ -6,6 +6,7 @@ export function operatorNeedsValue(op: FilterOperator): OperatorValueKind {
   switch (op) {
     case 'isEmpty':
     case 'isNotEmpty':
+    case 'isMe':
     case 'beforeToday': return 'none';
     case 'between': return 'pair';
     case 'in':

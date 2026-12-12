@@ -1,7 +1,9 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
@@ -109,6 +111,30 @@ public class SharedMasterExportTests : IDisposable
         var code = Arr(crm, "groups").Select(g => Str(g, "code")).Should().ContainSingle().Subject;
         Arr(crm, "modules").SelectMany(m => Arr(m, "permissions")).Select(p => Str(p, "group")).Distinct().Should().Equal(code);
         Arr(Arr(crm, "contributions").Single(), "permissions").Select(p => Str(p, "group")).Should().Equal(code);
+    }
+
+    /// <summary>
+    /// hr1b 審查 r1 必修 1：主檔的資料範圍依據指向貢獻欄位時，主檔匯出寫不出這個欄位；不能悄悄輸出成「沒設定」
+    /// （重新開啟後改用建立者判斷範圍），要整份拒絕並說明原因。依據改回基本欄位後照常匯出。
+    /// </summary>
+    [Fact]
+    public async Task ExportingTheMaster_WithSubjectOnAContributedField_IsRefused_NotSilentlyDropped()
+    {
+        await OpenCrmAndStockAsync();
+        var rep = await _rig.AddDesignerFieldAsync(Partner, _rig.BlockId("crmx", "bp/partner.crm"), "user", "拜訪業務");
+        var put = await _rig.Admin.PutAsJsonAsync($"{Base}/modules/{Partner}/subject", new { personFieldId = rep, departmentFieldId = (long?)null });
+        put.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+
+        var res = await _rig.Admin.GetAsync($"{SharedMasterRig.Apps}/bp/export");
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict, body);
+        body.Should().Contain("拜訪業務").And.Contain("資料範圍依據");
+
+        // 依據清掉後照常匯出，檔案裡沒有 subject
+        put = await _rig.Admin.PutAsJsonAsync($"{Base}/modules/{Partner}/subject", new { personFieldId = (long?)null, departmentFieldId = (long?)null });
+        put.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        var (bp, _) = await _rig.ExportAsync("bp");
+        Arr(bp, "modules").Single().TryGetProperty("subject", out _).Should().BeFalse();
     }
 
     [Fact]

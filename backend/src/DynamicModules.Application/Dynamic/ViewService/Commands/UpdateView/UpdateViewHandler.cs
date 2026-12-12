@@ -52,6 +52,7 @@ public class UpdateViewHandler(
         view.IsDefault = request.IsDefault;
         view.Display = BoardRules.Normalize(request.Display);
         view.ConfigJson = configJson;
+        view.MineOnly = request.MineOnly ?? view.MineOnly;
         view.StampModified(user.UserId, time.Now);
         await uow.CommitAsync(ct);
         return ServiceResult.Success(view.ToResponse(module, user.UserId, p));

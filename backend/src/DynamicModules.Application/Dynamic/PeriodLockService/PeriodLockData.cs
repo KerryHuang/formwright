@@ -1,3 +1,5 @@
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -90,10 +92,10 @@ public sealed class PeriodLockCounter(
         // 未完成看狀態欄位：狀態欄位對他隱藏時不回未完成筆數（複審必修 1）。進行中簽核照記錄的簽核可見性
         // （GetRecordApprovalHandler：有讀取權且在資料範圍內就看得到全部實例），下面只數範圍內的記錄即符合
         var openShown = openStates.Count == 0 || module.Workflow is not { } wf || !view.HiddenFieldIds.Contains(wf.StatusFieldId);
-        if (view.OwnerUserIds is null)
+        if (view.Records.IsAll)
             return new(new PeriodLockCountRow(
                 module.Key, module.NameI18n, hits.Count, openShown ? open.Count : null, false, hasRecords, hasOpen), open.Count);
-        var visible = hits.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(module.Id, hits, view.OwnerUserIds, ct);
+        var visible = hits.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(module.Id, hits, view.RowsScope(module), ct);
         return new(new PeriodLockCountRow(
             module.Key, module.NameI18n, hits.Count(visible.Contains), openShown ? open.Count(visible.Contains) : null, true, hasRecords, hasOpen), open.Count);
     }

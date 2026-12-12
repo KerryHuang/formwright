@@ -20,4 +20,13 @@ describe('FilterValueInput', () => {
     });
     expect((w.find('input').element as HTMLInputElement).value).toBe('2026-11-11T09:00');
   });
+  it('userActive on a user field takes a yes/no choice; isMe takes no input', () => {
+    const field = { id: 1, type: 'user', options: [] } as unknown as CatalogField;
+    const opts = { global: { plugins: [[quasar.Quasar, { components: quasar }], i18n, createPinia(), [VueQueryPlugin, { queryClient: new QueryClient() }]] } } as never;
+    const active = mount(FilterValueInput, { props: { field, op: 'userActive', modelValue: true }, ...(opts as object) });
+    const choices = active.findComponent(quasar.QSelect).props('options') as { value: unknown }[];
+    expect(choices.map((c) => c.value)).toEqual([true, false]);
+    const me = mount(FilterValueInput, { props: { field, op: 'isMe', modelValue: undefined }, ...(opts as object) });
+    expect(me.find('[data-testid="filter-value"]').exists()).toBe(false);
+  });
 });

@@ -7,10 +7,11 @@ import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import type { I18nText, ListView } from 'src/domain/dynamic/types';
 import { requiredTextLocales } from 'src/i18n/locale-settings';
 
-const props = defineProps<{ views: ListView[]; current?: ListView; modified: boolean }>();
+/** mineOnly：目前清單是否套著「只看我負責的」，另存時當勾選的預設值。 */
+const props = defineProps<{ views: ListView[]; current?: ListView; modified: boolean; mineOnly?: boolean }>();
 const emit = defineEmits<{
   select: [id: number | null];
-  saveAs: [value: { name: I18nText; shared: boolean; isDefault: boolean }];
+  saveAs: [value: { name: I18nText; shared: boolean; isDefault: boolean; mineOnly: boolean }];
   update: [];
   remove: [];
   setDefault: [];
@@ -24,9 +25,9 @@ const iconOf = (v?: ListView) => (v?.display === 'board' ? 'view_kanban' : 'view
 const canEdit = computed(() => !!props.current && (props.current.isOwner || (props.current.shared && !!me.data.value?.designer.edit)));
 
 const saving = ref(false);
-const form = ref({ name: '', shared: false, isDefault: false });
+const form = ref({ name: '', shared: false, isDefault: false, mineOnly: false });
 function openSaveAs() {
-  form.value = { name: '', shared: false, isDefault: false };
+  form.value = { name: '', shared: false, isDefault: false, mineOnly: !!props.mineOnly };
   saving.value = true;
 }
 function submit() {
@@ -34,7 +35,7 @@ function submit() {
   if (!name) return;
   // 名稱寫進每個必填語系（政策 locale.requiredText），並保留在目前介面語系
   saving.value = false;
-  emit('saveAs', { name: { ...Object.fromEntries(requiredTextLocales().map((l) => [l, name])), [locale.value]: name }, shared: form.value.shared, isDefault: form.value.isDefault });
+  emit('saveAs', { name: { ...Object.fromEntries(requiredTextLocales().map((l) => [l, name])), [locale.value]: name }, shared: form.value.shared, isDefault: form.value.isDefault, mineOnly: form.value.mineOnly });
 }
 function confirmRemove() {
   Dialog.create({ message: t('dynamic.view.confirmDelete'), cancel: true, persistent: true }).onOk(() => emit('remove'));
@@ -80,6 +81,8 @@ function confirmRemove() {
           <q-input v-model="form.name" :label="t('dynamic.view.name')" outlined dense autofocus data-testid="view-name" @keyup.enter="submit" />
           <q-toggle v-if="me.data.value?.designer.edit" v-model="form.shared" :label="t('dynamic.view.shared')" />
           <q-toggle v-model="form.isDefault" :label="t('dynamic.view.makeDefault')" />
+          <q-checkbox v-model="form.mineOnly" :label="t('dynamic.view.mineOnly')" data-testid="view-mine-only" />
+          <div class="text-caption text-muted">{{ t('dynamic.view.mineOnlyHint') }}</div>
         </q-card-section>
         <q-card-actions align="right">
           <q-btn v-close-popup flat :label="t('dynamic.cancel')" />

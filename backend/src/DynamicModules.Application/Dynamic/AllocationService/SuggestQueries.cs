@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -31,7 +32,7 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
         var fields = balance.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var read = await guard.AuthorizeAsync(balance, PermissionAction.Read, ct);
         if (read.Denied is { } denied) return denied;
-        if (read.Permissions is not { OwnerUserIds: null } p
+        if (read.Permissions is not { Records.IsAll: true } p
             || def.Dims.Append(def.QtyFieldId).Any(id => !fields.TryGetValue(id, out var f) || !p.CanSee(f)))
             return ServiceResult.Forbidden(MessageRef.Of(MessageText.AvailabilityRestricted), MessageText.AvailabilityRestricted);
         if (request.Need <= 0 || request.Dims.Count != def.Dims.Count - 1 || request.Dims.Any(d => d is null))
@@ -73,7 +74,7 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
             || await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is not { } target)
             return true;
         var read = (await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions;
-        if (read is not { OwnerUserIds: null }) return true;
+        if (read is not { Records.IsAll: true }) return true;
         var targetFields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         return suggest.Order.Any(k => !targetFields.TryGetValue(k.FieldId, out var f) || !read.CanSee(f));
     }

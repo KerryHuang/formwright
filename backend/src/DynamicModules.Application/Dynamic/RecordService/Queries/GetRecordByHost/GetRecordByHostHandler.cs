@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -22,7 +23,7 @@ public class GetRecordByHostHandler(IModuleRepository modules, IRecordRepository
         if (access.Permissions is not { } p) return access.Denied!;
         var record = await records.GetByHostAsync(module.Id, request.HostKey, ct);
         // 範圍外與不存在同一個回應，不洩漏記錄存在
-        if (record is null || (p.OwnerUserIds is not null && !p.OwnerUserIds.Contains(record.OwnerUserId)))
+        if (record is null || !await records.InScopeAsync(p, record, ct))
             return ServiceResult.NotFound(RecordMapper.RecordNotFound);
         var refs = await resolver.ResolveAsync(module, p, [record], ct);
         return ServiceResult.Success(record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id)));

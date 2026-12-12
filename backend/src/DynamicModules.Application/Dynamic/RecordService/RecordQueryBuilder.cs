@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -17,9 +18,10 @@ public static class RecordQueryBuilder
     public static async Task<RecordQuery?> BuildAsync(
         IModuleRepository modules, FieldTypeRegistry registry, Module module, EffectivePermissions perms,
         string? filterText, IReadOnlyList<string> sortBy, IReadOnlyList<string> sortOrder, string? q, string? approval,
-        DateOnly today, int page, int size, Dictionary<string, string[]> errors, CancellationToken ct, string? origin = null)
+        DateOnly today, int page, int size, Dictionary<string, string[]> errors, CancellationToken ct, string? origin = null,
+        ConditionViewer? viewer = null, bool mineOnly = false)
     {
-        var filter = await ParseFilter(modules, registry, filterText, module, perms, errors, ct);
+        var filter = await ParseFilter(modules, registry, filterText, module, perms, errors, ct, viewer);
         var sorts = ParseSorts(sortBy, sortOrder, module, perms, errors);
         var keyword = string.IsNullOrEmpty(q) || !module.TitleVisibleTo(perms) ? null : q;
         if (keyword is { Length: > MaxKeywordLength }) errors["q"] = ["關鍵字最多 100 個字元"];
@@ -31,7 +33,9 @@ public static class RecordQueryBuilder
             else errors["origin"] = [MalformedFilter];
         }
         if (errors.Count > 0) return null;
-        return new RecordQuery(module.Id, filter, sorts, keyword, today, page, size, perms.OwnerUserIds, approvalFilter, originId);
+        // 只看我負責的（H-09）：群組範圍再和本人範圍的主體判斷取交集
+        var scope = mineOnly ? perms.RowsScope(module).And(perms.Mine) : perms.RowsScope(module);
+        return new RecordQuery(module.Id, filter, sorts, keyword, today, page, size, scope, approvalFilter, originId);
     }
 
     /// <summary>簽核系統篩選（簽核設計 §13.4.1）：空白＝不篩；其餘只認 pending、none。</summary>
@@ -50,7 +54,7 @@ public static class RecordQueryBuilder
 
     private static async Task<ConditionNode?> ParseFilter(
         IModuleRepository modules, FieldTypeRegistry registry, string? filter, Module module, EffectivePermissions perms,
-        Dictionary<string, string[]> errors, CancellationToken ct)
+        Dictionary<string, string[]> errors, CancellationToken ct, ConditionViewer? viewer)
     {
         if (string.IsNullOrWhiteSpace(filter)) return null;
         JsonElement json;
@@ -65,7 +69,7 @@ public static class RecordQueryBuilder
             return null;
         }
 
-        var result = ConditionParser.Parse(json, module, registry, ConditionUsage.ListFilter, await modules.ListUserIdsAsync(ct), perms.CanSee);
+        var result = ConditionParser.Parse(json, module, registry, ConditionUsage.ListFilter, await modules.ListUserIdsAsync(ct), perms.CanSee, viewer);
         if (result.Error is not null) errors["filter"] = [result.Error];
         return result.Node;
     }

@@ -220,6 +220,8 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => !scope.Exempt(f.Id)))
                 AddFieldSourceBlockers(m, f, contributed, blockers);
             if (m.TitleFieldIds().Any(contributed.Contains)) blockers.Add(new(DeleteBlockerKind.TitleField, m.Key, m.Id, Name(m.NameI18n, m.Key)));
+            if (m.SubjectPersonFieldId is { } sp && contributed.Contains(sp) || m.SubjectDepartmentFieldId is { } sd && contributed.Contains(sd))
+                blockers.Add(new(DeleteBlockerKind.Subject, m.Key, m.Id, Name(m.NameI18n, m.Key)));
             foreach (var r in m.Rules.Where(r => RuleReferences.FieldIdsOf(r).Overlaps(contributed)))
                 blockers.Add(new(DeleteBlockerKind.Rule, m.Key, r.Id, Name(r.MessageI18n, $"{r.Kind} #{r.Id}")));
             if (m.Workflow is { } w && contributed.Contains(w.StatusFieldId))
@@ -296,6 +298,8 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
                 blockers.Add(FieldBlocker(DeleteBlockerKind.FieldActive, module, f));
             if (module.TitleFieldIds().Contains(f.Id))
                 blockers.Add(FieldBlocker(DeleteBlockerKind.TitleField, module, f));
+            if (module.SubjectPersonFieldId == f.Id || module.SubjectDepartmentFieldId == f.Id)
+                blockers.Add(FieldBlocker(DeleteBlockerKind.Subject, module, f));
         }
 
         // 衍生欄位（公式、彙總）的值由其他欄位算出，不算資料；其餘看未軟刪除記錄是否有非空值

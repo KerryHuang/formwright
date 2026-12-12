@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import TextInput from 'src/components/framework/TextInput.vue';
+import ToggleInput from 'src/components/framework/ToggleInput.vue';
 import type { ConditionNode, SchemaField } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { TEST_LIMITS } from 'src/stores/test-limits';
@@ -15,9 +16,9 @@ const field = (id: number, type: SchemaField['type'], label: string): SchemaFiel
   id, key: `f_${id}`, type, label: { 'zh-TW': label }, options: [],
   config: { required: false, readOnly: false, showInList: true, isFilterable: false, isSortable: false },
 });
-const fields = [field(1, 'integer', '數量'), field(2, 'decimal', '上限'), field(3, 'text', '名稱'), field(4, 'textarea', '備註')];
+const fields = [field(1, 'integer', '數量'), field(2, 'decimal', '上限'), field(3, 'text', '名稱'), field(4, 'textarea', '備註'), field(5, 'user', '負責人')];
 
-function mountEditor(props: { modelValue?: ConditionNode; allowFieldRef?: boolean }) {
+function mountEditor(props: { modelValue?: ConditionNode; allowFieldRef?: boolean; allowViewerOps?: boolean }) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -116,5 +117,48 @@ describe('ConditionEditor', () => {
     await w.vm.$nextTick();
     expect(JSON.stringify(first)).toBe(snapshot);
     expect(last(w)).not.toBe(first);
+  });
+  describe('list-only user operators (isMe, userActive)', () => {
+    const opsOf = (w: ReturnType<typeof mountEditor>) => (w.findAllComponents(GenericSelect)[2]!.props('options') as { value: string }[]).map((o) => o.value);
+
+    it('allowViewerOps adds isMe and userActive to a user field', () => {
+      const w = mountEditor({ modelValue: { all: [{ field: 5, op: 'eq' }] }, allowViewerOps: true });
+      expect(opsOf(w)).toEqual(['eq', 'ne', 'in', 'notIn', 'isEmpty', 'isNotEmpty', 'isMe', 'userActive']);
+    });
+
+    it('without allowViewerOps (checks, events, rollup filters) they are absent', () => {
+      expect(opsOf(mountEditor({ modelValue: { all: [{ field: 5, op: 'eq' }] } }))).not.toContain('isMe');
+    });
+
+    it('rule mode (allowFieldRef) never offers them, even when allowViewerOps is also set', () => {
+      const ops = opsOf(mountEditor({ modelValue: { all: [{ field: 5, op: 'eq' }] }, allowFieldRef: true, allowViewerOps: true }));
+      expect(ops).not.toContain('isMe');
+      expect(ops).not.toContain('userActive');
+    });
+
+    it('other field types get nothing extra', () => {
+      const ops = opsOf(mountEditor({ modelValue: { all: [{ field: 3, op: 'eq' }] }, allowViewerOps: true }));
+      expect(ops).not.toContain('isMe');
+    });
+
+    it('isMe needs no value input and clears a previous value', async () => {
+      const w = mountEditor({ modelValue: { all: [{ field: 5, op: 'eq', value: 'u1' }] }, allowViewerOps: true });
+      w.findAllComponents(GenericSelect)[2]!.vm.$emit('update:modelValue', 'isMe');
+      await w.vm.$nextTick();
+      expect(last(w)).toEqual({ all: [{ field: 5, op: 'isMe' }] });
+      expect(w.findAllComponents(GenericSelect)).toHaveLength(3);
+    });
+
+    it('userActive defaults to true and takes a yes/no toggle', async () => {
+      const w = mountEditor({ modelValue: { all: [{ field: 5, op: 'eq', value: 'u1' }] }, allowViewerOps: true });
+      w.findAllComponents(GenericSelect)[2]!.vm.$emit('update:modelValue', 'userActive');
+      await w.vm.$nextTick();
+      expect(last(w)).toEqual({ all: [{ field: 5, op: 'userActive', value: true }] });
+      const toggle = w.findComponent(ToggleInput);
+      expect(toggle.props('label')).toBe('帳號啟用中');
+      toggle.vm.$emit('update:modelValue', false);
+      await w.vm.$nextTick();
+      expect(last(w)).toEqual({ all: [{ field: 5, op: 'userActive', value: false }] });
+    });
   });
 });

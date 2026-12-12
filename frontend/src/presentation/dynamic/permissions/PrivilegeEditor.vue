@@ -22,7 +22,7 @@ const { t, locale } = useI18n();
 const AXES = ['read', 'add', 'edit', 'delete', 'printExport', 'pricing', 'approve'] as const;
 const emptyPrivileges = (): Privileges => ({ read: false, add: false, edit: false, delete: false, printExport: false, pricing: false, approve: false });
 
-const scopeOptions = computed(() => (['all', 'group', 'own'] as DataScope[]).map((value) => ({
+const scopeOptions = computed(() => (['all', 'group', 'own', 'department', 'departmentTree'] as DataScope[]).map((value) => ({
   value, label: t(`designer.permissions.scope${value[0]!.toUpperCase()}${value.slice(1)}`),
 })));
 const scopeSel = useSelectFilter(scopeOptions);
@@ -152,6 +152,7 @@ function toggleUser(userId: string, axis: keyof Privileges, value: boolean) {
           </tr>
         </tbody>
       </q-markup-table>
+      <div class="text-muted text-caption q-mt-xs" data-testid="scope-basis-hint">{{ t('designer.permissions.scopeBasisHint') }}</div>
     </section>
 
     <section>

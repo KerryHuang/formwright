@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
@@ -184,7 +185,7 @@ public sealed class DataFeedRunner(
             if (FeedFieldRef.Parse(baseDecl.Flagged, app.Key) is not { } flaggedRef || await FieldOf(flaggedRef) is not { } flagged
                 || FeedFieldRef.Parse(baseDecl.Value, app.Key) is not { } valueRef || await FieldOf(valueRef) is not { } value)
                 return FeedMessage.Of(MessageText.DataFeedNotFound, declared.Key);
-            var baseRows = await records.ListWhereValuesInAsync(flagged.Module.Id, [new FieldValueIn(flagged.Field.Key, ["true", "1"])], null, ct);
+            var baseRows = await records.ListWhereValuesInAsync(flagged.Module.Id, [new FieldValueIn(flagged.Field.Key, ["true", "1"])], RecordScope.All, ct);
             var codes = baseRows.Select(r => Text(RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault(value.Field.Key))).Where(c => c is not null).ToList();
             if (codes.Count == 0) return FeedMessage.Of(MessageText.DataFeedBaseMissing, flagged.Module.NameI18n.Resolve(lc));
             if (codes.Any(c => !string.Equals(c, quote, StringComparison.OrdinalIgnoreCase)))
@@ -219,7 +220,7 @@ public sealed class DataFeedRunner(
             var wanted = rows.Select(r => r.GetValueOrDefault(m.Source)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
             var byCode = lookupRows.TryGetValue(lf.Id, out var existing) ? existing : lookupRows[lf.Id] = new Dictionary<string, Record>(StringComparer.Ordinal);
             if (wanted.Count == 0) continue;
-            foreach (var r in await records.ListWhereValuesInAsync(lm.Id, [new FieldValueIn(lf.Key, wanted)], null, ct))
+            foreach (var r in await records.ListWhereValuesInAsync(lm.Id, [new FieldValueIn(lf.Key, wanted)], RecordScope.All, ct))
                 if (Text(RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault(lf.Key)) is { } c) byCode.TryAdd(c, r);
         }
 
@@ -267,7 +268,7 @@ public sealed class DataFeedRunner(
             var keyMaps = maps.Where(m => keyCodes.Contains(m.Code)).ToList();
             var filters = keyMaps.Where(m => values[m.Field.Key] is { ValueKind: JsonValueKind.String })
                 .Select(m => new FieldValueIn(m.Field.Key, [values[m.Field.Key]!.Value.GetString()!])).ToList();
-            var existing = (await records.ListWhereValuesInAsync(target.Id, filters, null, ct))
+            var existing = (await records.ListWhereValuesInAsync(target.Id, filters, RecordScope.All, ct))
                 .FirstOrDefault(r => SameValues(RecordValueProcessor.Parse(r.ValuesJson), values, keyMaps));
             if (existing is not null)
             {

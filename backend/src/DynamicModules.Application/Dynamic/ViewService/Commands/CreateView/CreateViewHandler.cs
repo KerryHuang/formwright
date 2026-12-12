@@ -48,7 +48,8 @@ public class CreateViewHandler(
             Sort = request.Sort,
             IsDefault = request.IsDefault,
             Display = BoardRules.Normalize(request.Display),
-            ConfigJson = configJson
+            ConfigJson = configJson,
+            MineOnly = request.MineOnly
         };
         view.StampCreated(user.UserId, time.Now);
         views.Add(view);

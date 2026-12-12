@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
@@ -199,14 +200,14 @@ public class ReferenceValidator(
         if (!targetModule.IsWritable()
             || !long.TryParse(key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
             return new HashSet<string>();
-        IReadOnlySet<string>? owners = null;
+        var scope = RecordScope.All;
         if (asCaller)
         {
             var access = await guard.AuthorizeAsync(targetModule, PermissionAction.Read, ct);
             if (access.Permissions is not { } perms) return new HashSet<string>();
-            owners = perms.OwnerUserIds;
+            scope = perms.Records;
         }
-        var visible = await records.ListVisibleIdsAsync(targetModule.Id, [id], owners, ct);
+        var visible = await records.ListVisibleIdsAsync(targetModule.Id, [id], scope, ct);
         if (refGuard is { Count: > 0 } && visible.Count > 0 && !await InAllowedStateAsync(targetModule, refGuard, id, ct)) return ReferenceHandler.RejectedByGuard;
         return visible.Select(v => v.ToString()).ToHashSet();
     }

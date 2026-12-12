@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Domain.Modules;
@@ -211,7 +212,7 @@ public class DefaultChainFill(
                     var recordModule = record is null ? null : await lookups.ModuleAsync(record.ModuleId, ct);
                     var recordPerms = recordModule is null ? null : (await guard.AuthorizeAsync(recordModule, PermissionAction.Read, ct)).Permissions;
                     if (record is null || recordModule is null || recordModule.Key != matchField.Config.RefTarget?.Key
-                        || recordPerms is null || !recordPerms.InScope(record.OwnerUserId)) { masked = true; break; }
+                        || recordPerms is null || !await records.InScopeAsync(recordPerms, record, ct)) { masked = true; break; }
                     title = record.Title;
                 }
                 shown.Add(string.IsNullOrEmpty(title) ? value : title);
@@ -232,7 +233,7 @@ public class DefaultChainFill(
             if (targetModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == flaggedFieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Boolean)
                 is not { } flag) return null;
             // 布林欄位的 JSON 文字在 SQLite 是 1、PostgreSQL 是 true
-            var flagged = await records.ListWhereValuesInAsync(targetModule.Id, [new FieldValueIn(flag.Key, ["true", "1"])], null, ct);
+            var flagged = await records.ListWhereValuesInAsync(targetModule.Id, [new FieldValueIn(flag.Key, ["true", "1"])], RecordScope.All, ct);
             var passing = new List<long>();
             foreach (var row in flagged)
             {
@@ -270,7 +271,7 @@ public class DefaultChainFill(
             if (from is null || sourcePerms is not null && !sourcePerms.CanSee(from)) return null;
             var record = await records.GetAsync(id, ct);
             if (record is null || record.DeleteFlag || record.ModuleId != sourceModule.Id) return null;
-            if (sourcePerms is not null && !sourcePerms.InScope(record.OwnerUserId)) return null;   // 讀取範圍外（例：Own、他人擁有）當成空值
+            if (sourcePerms is not null && !await records.InScopeAsync(sourcePerms, sourceModule, record, ct)) return null;   // 讀取範圍外（例：Own、他人擁有）當成空值
             return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(from.Key);
         }
     }

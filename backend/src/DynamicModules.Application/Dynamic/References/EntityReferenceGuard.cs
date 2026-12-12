@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -45,7 +46,7 @@ public sealed class EntityReferenceGuard(IModuleRepository modules, IRecordRepos
         // 同一筆記錄經多個欄位命中只算一次；任一命中欄位看得到就算看得到這筆
         var hits = new Dictionary<long, (Domain.Entities.Dynamic.Module Module, bool Visible)>();
         foreach (var (source, field) in fields)
-            foreach (var record in await records.ListWhereValuesInAsync(source.Id, [new FieldValueIn(field.Key, [refKey])], null, ct))
+            foreach (var record in await records.ListWhereValuesInAsync(source.Id, [new FieldValueIn(field.Key, [refKey])], RecordScope.All, ct))
             {
                 var visible = await disclosure.VisibleAsync(record, field, ct);
                 hits[record.Id] = hits.TryGetValue(record.Id, out var known) ? (source, known.Visible || visible) : (source, visible);

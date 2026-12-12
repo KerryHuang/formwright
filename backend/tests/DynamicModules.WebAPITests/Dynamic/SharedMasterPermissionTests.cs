@@ -133,6 +133,43 @@ public class SharedMasterPermissionTests : IDisposable
         await _rig.AssertIntegrityAsync();
     }
 
+    /// <summary>
+    /// hr1b 審查 r2 必修 2：管理員手動存同一動作的多個不可比較範圍（同群組＋本部門），存檔、重讀、重算後兩個都在；
+    /// 已有手動「同群組」時加「本部門」不能把原來那列改掉，從零新增兩個也不能只留最後一個。
+    /// </summary>
+    [Theory]
+    [InlineData("edit", true)]
+    [InlineData("delete", false)]
+    public async Task ManualIncomparableScopes_AreAllKept_AfterSaveReloadAndRecalc(string action, bool existingManualGroup)
+    {
+        await OpenSalesTwiceAsync("crmx", "stk");
+        if (existingManualGroup) await SetActionScopeAsync("sales", action, "group");
+        var perms = await GetPermissionsAsync();
+        var sales = GroupNode(perms, "sales");
+        sales["privileges"]![action] = true;
+        var scopes = sales["actionScopes"]!.AsArray();
+        foreach (var old in scopes.Where(a => a!["action"]!.GetValue<string>() == action).ToList()) scopes.Remove(old);
+        scopes.Add(new JsonObject { ["action"] = action, ["scope"] = "group" });
+        scopes.Add(new JsonObject { ["action"] = action, ["scope"] = "department" });
+        await SavePermissionsAsync(perms);
+
+        string[] Of(JsonNode p) => [.. GroupNode(p, "sales")["actionScopes"]!.AsArray()
+            .Where(a => a!["action"]!.GetValue<string>() == action).Select(a => a!["scope"]!.GetValue<string>()).Order()];
+        Of(await GetPermissionsAsync()).Should().Equal("department", "group");
+        await _rig.AssertIntegrityAsync();
+        await _rig.RecalcAllAsync();
+        Of(await GetPermissionsAsync()).Should().Equal("department", "group");
+
+        // 兩列手動範圍一起收窄到「本人」：壓成同一個範圍時只留一列，不撞唯一索引
+        perms = await GetPermissionsAsync();
+        scopes = GroupNode(perms, "sales")["actionScopes"]!.AsArray();
+        foreach (var old in scopes.Where(a => a!["action"]!.GetValue<string>() == action).ToList()) scopes.Remove(old);
+        scopes.Add(new JsonObject { ["action"] = action, ["scope"] = "own" });
+        await SavePermissionsAsync(perms);
+        Of(await GetPermissionsAsync()).Should().Equal("own");
+        await _rig.AssertIntegrityAsync();
+    }
+
     [Fact]
     public async Task MergedScopes_ApplyPerAction_ReadAll_EditOnlyOwn()
     {

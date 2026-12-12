@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.ViewService.Data;
 /// <summary>Display 是顯示方式；Config 是看板設定（清單為 null），卡片與顏色欄位同 Columns 剔除失效與看不到的欄位。</summary>
 public record ViewResponse(
     long Id, I18nText Name, bool Shared, bool IsOwner, List<long> Columns, JsonElement? Filter, List<ViewSort> Sort,
-    bool IsDefault, List<long> StaleFieldIds, string Display = ViewDisplay.List, JsonElement? Config = null);
+    bool IsDefault, List<long> StaleFieldIds, string Display = ViewDisplay.List, JsonElement? Config = null, bool MineOnly = false);
 
 public static class ViewMapper
 {
@@ -72,7 +72,7 @@ public static class ViewMapper
 
         var isOwner = v.OwnerUserId is null ? v.CreatedUserId == userId : v.OwnerUserId == userId;
         return new(v.Id, v.NameI18n, v.OwnerUserId is null, isOwner, columns, filter, sort, v.IsDefault,
-            stale.Distinct().ToList(), v.Display, config);
+            stale.Distinct().ToList(), v.Display, config, v.MineOnly);
     }
 
     /// <summary>失效的條件整個移除，群組變空也移除；格式不認得的節點原樣保留（儲存時已驗過）。</summary>

@@ -114,4 +114,15 @@ describe('ViewMenu', () => {
     setLocaleSettings({ requiredText: ['zh-TW'] });
     w.unmount();
   });
+  it('save-as dialog has the 只看我負責的 checkbox, defaulting to the current list state, and emits it', async () => {
+    const w = await open(undefined);
+    await w.setProps({ mineOnly: true });
+    (item('view-save-as') as HTMLElement).click();
+    await nextTick();
+    await new Promise((r) => setTimeout(r, 50));
+    const box = document.body.querySelector('[data-testid="view-mine-only"]') as HTMLElement;
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    expect(document.body.textContent).toContain('只看我負責的');
+    w.unmount();
+  });
 });

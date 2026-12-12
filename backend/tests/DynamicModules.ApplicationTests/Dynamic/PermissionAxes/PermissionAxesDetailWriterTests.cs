@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
@@ -18,7 +19,7 @@ public sealed class PermissionAxesDetailWriterTests : DesignerTestBase
     private const string H = "pax-h", D = "pax-d";
 
     private static EffectivePermissions Header(params long[] hidden) => new(
-        Enum.GetValues<PermissionAction>().ToHashSet(), DataScope.All, null, hidden.ToHashSet(), new HashSet<long>(), new HashSet<long>(), "test");
+        Enum.GetValues<PermissionAction>().ToHashSet(), DataScope.All, RecordScope.All, hidden.ToHashSet(), new HashSet<long>(), new HashSet<long>(), "test");
 
     private async Task<(long Salary, long Price, long X, long Y, string LineTitle)> SetUpAsync()
     {

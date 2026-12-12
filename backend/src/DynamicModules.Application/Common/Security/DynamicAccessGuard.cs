@@ -11,7 +11,7 @@ public class DynamicAccessGuard(
 {
     /// <summary>事件效果的系統身分：所有動作、不限資料範圍、沒有隱藏或唯讀欄位（設計 §4.2）。</summary>
     private static readonly EffectivePermissions SystemPermissions = new(
-        Enum.GetValues<PermissionAction>().ToHashSet(), DataScope.All, null,
+        Enum.GetValues<PermissionAction>().ToHashSet(), DataScope.All, RecordScope.All,
         new HashSet<long>(), new HashSet<long>(), new HashSet<long>(), "system");
 
     public async Task<AccessResult> AuthorizeAsync(Module module, PermissionAction action, CancellationToken ct)

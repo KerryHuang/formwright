@@ -5,7 +5,7 @@ using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 銷售訂單 40 張（今天前 1–79 天，每兩天一張）：sales01、sales02 交替建立，manager01 確認、取消與完成；
+/// 銷售訂單 40 張（今天前 1–79 天，每兩天一張）：由客戶的負責人（sales01 或 sales02）建立，manager01 確認、取消與完成；
 /// 已出貨、已完成的訂單每一列都有實際的已出貨量（s2e-b1），「已出貨」由系統依出貨量自動切換。客戶沿用生產的八家客戶
 /// （工令與品質異常會引用這些訂單）。文中「第 n 張」從 1 起算，對應 i = n − 1。
 /// </summary>
@@ -57,9 +57,10 @@ public sealed class OrderScenario : IDemoScenario
         {
             var date = dates[i];
             var status = statuses[i];
-            var creator = i % 2 == 0 ? "sales01" : "sales02";
             var customer = customers[rnd.Next(1, 9) - 1];
             if (i == ShowcaseDraft) customer = customers.Single(c => (string)c.Facts["name"]! == MasterScenario.ShowcaseCompany);
+            // 業務的訂單範圍是「本人」、依客戶負責人（hr1b，HRM 設計 §8.5）：由客戶的負責人建立
+            var creator = MasterScenario.OwnerOf(customer);
             var due = overdue.Contains(i) ? date.AddDays(7) : date.AddDays(rnd.Next(7, 46));
             var lines = Enumerable.Range(0, rnd.Next(1, 7)).Select(_ =>
             {
@@ -85,6 +86,7 @@ public sealed class OrderScenario : IDemoScenario
                     return new DetailRowInput(null, values, null);
                 }).ToList() }));
             orders[i] = order;
+            order.Facts["creator"] = creator;
             order.Facts["status"] = status;
             order.Facts["dueDate"] = due;
             order.Facts["customer"] = customer;
@@ -163,7 +165,8 @@ public sealed class OrderScenario : IDemoScenario
     private static void PlanUnitOrder(DemoPlan plan, DemoRecord customer)
     {
         var date = plan.Today.AddDays(-2);
-        plan.Create(UnitOrderModule, date.ToDateTime(new TimeOnly(14, 0)), "sales01", "單位換算示範訂單 建立", ctx =>
+        var owner = MasterScenario.OwnerOf(customer);
+        plan.Create(UnitOrderModule, date.ToDateTime(new TimeOnly(14, 0)), owner, "單位換算示範訂單 建立", ctx =>
         {
             var water = MasterScenario.ItemByNo(plan, MasterScenario.WaterItemNo);
             RecordService.Commands.UpdateRecord.DetailRowInput Line(string? unit, int qty)
@@ -175,7 +178,7 @@ public sealed class OrderScenario : IDemoScenario
             }
             return new CreateRecordRequest(ctx.Sales!.Ids.ModuleKeys["order"],
                 ctx.Sales.Values("order", ("customer", customer.Id), ("orderDate", Iso(date)), ("dueDate", Iso(date.AddDays(14))),
-                    ("status", ctx.Sales.Opt("order", "draft")), ("owner", "sales01"), ("remark", UnitOrderRemark)),
+                    ("status", ctx.Sales.Opt("order", "draft")), ("owner", owner), ("remark", UnitOrderRemark)),
                 Details: new() { [ctx.Sales.Ids.ModuleKeys["order-line"]] = [Line(null, 5), Line("打", 3)] });
         });
     }
@@ -193,8 +196,8 @@ public sealed class OrderScenario : IDemoScenario
         var twiceAt = confirmed.SkipLast(1).LastOrDefault(i => orders[i].Facts.GetValueOrDefault("pickRows") is List<(int Row, string ItemNo, int Qty)> { Count: > 0 },
             confirmed[^2]);
         var (twice, open) = (orders[twiceAt], orders[confirmed[^1]]);
-        // 業務的訂單範圍是「本人」（pb2 D-19）：由建立者自己變更
-        string CreatorOf(int i) => i % 2 == 0 ? "sales01" : "sales02";
+        // 業務的訂單範圍是「本人」（依客戶負責人，hr1b）：由建立者（客戶負責人）自己變更
+        string CreatorOf(int i) => (string)orders[i].Facts["creator"]!;
         var (twiceBy, openBy) = (CreatorOf(twiceAt), CreatorOf(confirmed[^1]));
         twice.Facts["amendments"] = 2;
         // 第 2 次加量的列：生產開著時，MES 劇本在兩次變更之間發放這張單第一個有自動工令的列，執行時把列位置記在 releaseRow；

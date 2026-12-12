@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
@@ -36,7 +37,7 @@ public class RecordValueProcessorRuleTests
     };
 
     private static EffectivePermissions Perms(params long[] hidden) => new(
-        new HashSet<PermissionAction> { PermissionAction.Add, PermissionAction.Edit }, DataScope.All, null,
+        new HashSet<PermissionAction> { PermissionAction.Add, PermissionAction.Edit }, DataScope.All, RecordScope.All,
         hidden.ToHashSet(), new HashSet<long>(), new HashSet<long>(), "");
 
     private static Dictionary<string, JsonElement?> V(params (string Key, string Json)[] items) =>
@@ -116,7 +117,7 @@ public class RecordValueProcessorRuleTests
         none.Should().ContainKey("_record").WhoseValue.Should().Equal("旗標必須為是");
     }
     private static EffectivePermissions PermsReadOnly(params long[] readOnly) => new(
-        new HashSet<PermissionAction> { PermissionAction.Add, PermissionAction.Edit }, DataScope.All, null,
+        new HashSet<PermissionAction> { PermissionAction.Add, PermissionAction.Edit }, DataScope.All, RecordScope.All,
         new HashSet<long>(), readOnly.ToHashSet(), new HashSet<long>(), "");
 
     // 旗標為真時 tags 只能選 22；舊記錄旗標為假（範圍不限），存檔改成真 → 範圍改變，整個值重驗

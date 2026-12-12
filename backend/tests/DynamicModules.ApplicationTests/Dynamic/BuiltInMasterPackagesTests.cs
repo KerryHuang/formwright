@@ -41,11 +41,16 @@ public class BuiltInMasterPackagesTests
     public void Partner_HasCustomerAndSupplierViews_FilteredByRole()
     {
         var views = Package("partner").Modules.Single().Views;
-        views.Select(v => v.Name.Resolve("zh-TW")).Should().Equal("客戶", "供應商");
+        views.Select(v => v.Name.Resolve("zh-TW")).Should().Equal("客戶", "我的客戶", "供應商");
         static List<string> Roles(TemplateView v) =>
             v.Filter!.Value.GetProperty("value").EnumerateArray().Select(x => x.GetString()!).ToList();
         Roles(views[0]).Should().Equal("opt_customer", "opt_both");
-        Roles(views[1]).Should().Equal("opt_supplier", "opt_both");
+        Roles(views[2]).Should().Equal("opt_supplier", "opt_both");
+        // 我的客戶（hr1b，HRM 設計 §8.5）：客戶角色且負責人是我
+        var mine = views[1].Filter!.Value.GetProperty("all");
+        mine[0].GetProperty("value").EnumerateArray().Select(x => x.GetString()).Should().Equal("opt_customer", "opt_both");
+        (mine[1].GetProperty("field").GetString(), mine[1].GetProperty("op").GetString()).Should().Be(("owner", "isMe"));
+        Package("partner").Modules.Single().Subject.Should().Be(new TemplateSubject("owner"));
     }
 
     [Fact]
@@ -75,13 +80,13 @@ public class BuiltInMasterPackagesTests
     public void Masters_AreFormat7_WithTasksOff()
     {
         // 純主檔預設不用任務（任務設計 §4.4）；明細模組 employment 沒有開關，不寫
-        Package("partner").FormatVersion.Should().Be(7);
+        Package("partner").FormatVersion.Should().Be(31, "hr1b 加資料範圍依據與「我的客戶」（格式 31）");
         Package("partner").Modules.Single().TasksEnabled.Should().BeFalse();
         var contact = Package("contact");
         contact.FormatVersion.Should().Be(7);
         contact.Modules.Single(m => m.Code == "contact").TasksEnabled.Should().BeFalse();
         contact.Modules.Single(m => m.Code == "employment").TasksEnabled.Should().BeNull();
-        Package("partner").Manifest.Version.Should().Be("1.1.0", "格式 7 只改格式不升版；區塊預設 4 欄時升 1.0.1；只改描述不升版（#139）；網站升基本欄位升 1.1.0（#161）");
+        Package("partner").Manifest.Version.Should().Be("1.2.0", "格式 7 只改格式不升版；區塊預設 4 欄時升 1.0.1；只改描述不升版（#139）；網站升基本欄位升 1.1.0（#161）；hr1b 加資料範圍依據與「我的客戶」升 1.2.0（格式 31）");
         var item = Package("item");
         (item.FormatVersion, item.Manifest.Version).Should().Be((24, "2.2.1"));
         item.Modules.Should().OnlyContain(m => m.TasksEnabled == false);
@@ -199,8 +204,8 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("field").GetString().Should().Be("item/item.itemType");
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
-        Package("crm").Manifest.Version.Should().Be("2.2.0");   // v1 加「商機依階段」看板檢視（格式 29）
-        Package("sales").Manifest.Version.Should().Be("3.2.0");   // s3b4 加接單摘要（列結構，格式 27；3.1.0 是 s3b3 小計與前 N 名報表）
+        Package("crm").Manifest.Version.Should().Be("2.3.0");   // hr1b 加資料範圍依據（格式 31）；2.2.0 是 v1「商機依階段」看板檢視
+        Package("sales").Manifest.Version.Should().Be("3.3.0");   // hr1b 資料範圍依據、業務本人與主管本部門含下級、「我的報價單」「我的訂單」（格式 31）；3.2.0 是 s3b4 接單摘要
         Package("purchase").Manifest.Version.Should().Be("3.0.0");
         Package("inventory").Manifest.Version.Should().Be("4.2.0");   // s3b4 加庫存進出存（量值期間，格式 27；4.1.0 是 s3b2 庫存月結）
         Package("production").Manifest.Version.Should().Be("3.2.0");   // s3b4 加良率月報（列結構，格式 27）

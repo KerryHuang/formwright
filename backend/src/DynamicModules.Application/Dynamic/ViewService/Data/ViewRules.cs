@@ -45,7 +45,7 @@ public static class ViewRules
 
         if (filter is { ValueKind: not JsonValueKind.Null } json)
         {
-            var parsed = ConditionParser.Parse(json, module, registry, ConditionUsage.ListFilter, userIds, isVisible);
+            var parsed = ConditionParser.Parse(json, module, registry, ConditionUsage.ListFilter, userIds, isVisible, ConditionViewer.ForValidation);
             if (parsed.Error is not null) errors["Filter"] = [parsed.Error];
         }
 

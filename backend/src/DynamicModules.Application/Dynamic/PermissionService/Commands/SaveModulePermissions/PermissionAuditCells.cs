@@ -30,7 +30,10 @@ public static class PermissionAuditCells
         {
             Privileges(cells, $"group:{g.GroupId}", g.Privileges);
             if (g.Scope is { } scope) cells[$"group:{g.GroupId}.scope"] = CamelEnum.Text(scope);
-            foreach (var s in g.ActionScopes ?? []) cells[$"group:{g.GroupId}.scope.{CamelEnum.Text(s.Action)}"] = CamelEnum.Text(s.Scope);
+            // 共用主檔同一動作可有多個範圍：以去重、穩定排序後的完整集合比較，拿掉其中一個也記得到、只換順序不算變更
+            foreach (var action in (g.ActionScopes ?? []).GroupBy(s => s.Action))
+                cells[$"group:{g.GroupId}.scope.{CamelEnum.Text(action.Key)}"] =
+                    string.Join(",", action.Select(s => CamelEnum.Text(s.Scope)).Distinct().Order(StringComparer.Ordinal));
         }
         foreach (var u in r.Users) Privileges(cells, $"user:{u.UserId}", u.Privileges);
         foreach (var f in r.Fields) cells[$"field:{f.FieldId}/group:{f.GroupId}"] = CamelEnum.Text(f.Access);

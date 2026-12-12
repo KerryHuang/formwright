@@ -91,6 +91,15 @@ describe('designer-state', () => {
     expect(operatorsOf(F(1, 'a', { type: 'formula' }))).not.toContain('beforeToday');
   });
 
+  it('user fields add isMe and userActive in report filters only (operatorsOf stays the shared table)', () => {
+    const user = F(1, 'a', { type: 'user' });
+    expect(reportOperatorsOf(user)).toEqual([...operatorsOf(user), 'isMe', 'userActive']);
+    expect(operatorsOf(user)).not.toContain('isMe');
+    expect(reportOperatorsOf(F(1, 'a', { type: 'text' }))).not.toContain('isMe');
+    expect(reportNeedsValue('isMe')).toBe('none');
+    expect(reportNeedsValue('userActive')).toBe('single');
+  });
+
   it('department reference fields add the report-only "in, including sub-departments" operator after in', () => {
     const dept = F(1, 'a', { type: 'reference', refKind: 'entity', refKey: 'department' });
     const ops = reportOperatorsOf(dept);

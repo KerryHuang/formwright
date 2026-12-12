@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
@@ -97,9 +98,10 @@ public partial class ReportRunner
 
     private sealed record ViaLookup(
         IReadOnlyDictionary<long, (Record Record, Dictionary<string, JsonElement?> Values)> Records,
-        IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>> Refs);
+        IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>> Refs, IReadOnlySet<long> InScope);
 
-    private static readonly ViaLookup NoVia = new(new Dictionary<long, (Record, Dictionary<string, JsonElement?>)>(), new Dictionary<long, Dictionary<string, ReferenceInfo>>());
+    private static readonly ViaLookup NoVia = new(new Dictionary<long, (Record, Dictionary<string, JsonElement?>)>(), new Dictionary<long, Dictionary<string, ReferenceInfo>>(),
+        new HashSet<long>());
 
     private async Task<ViaLookup> LoadViaAsync(
         IReadOnlyList<Bound> group, IEnumerable<Dictionary<string, JsonElement?>> sourceValues, CancellationToken ct)
@@ -114,7 +116,9 @@ public partial class ReportRunner
         var refs = group.Any(b => b.Field.Type == FieldType.Reference)
             ? await resolver.ResolveAsync(target.Module, target.Perms, found, ct)
             : new Dictionary<long, Dictionary<string, ReferenceInfo>>();
-        return new ViaLookup(found.ToDictionary(r => r.Id, r => (r, RecordValueProcessor.Parse(r.ValuesJson))), refs);
+        // 範圍一律經 SQL 判斷（主控決定 T-02），一次查完這批
+        var inScope = await records.ListVisibleIdsAsync(target.Module.Id, found.Select(r => r.Id).ToList(), target.Perms.Records, ct);
+        return new ViaLookup(found.ToDictionary(r => r.Id, r => (r, RecordValueProcessor.Parse(r.ValuesJson))), refs, inScope);
     }
 
     /// <summary>目標模組不可讀或記錄不在範圍內是 restricted，已刪除是 missing；兩者都不帶目標的值。</summary>
@@ -123,7 +127,7 @@ public partial class ReportRunner
         if (refValue is not { } raw || ReferenceHandler.KeyOf(raw) is not { } key) return EmptyCell;
         if (b.Target!.Perms is not { } perms) return RestrictedCell;
         if (!long.TryParse(key, CultureInfo.InvariantCulture, out var id) || !lookup.Records.TryGetValue(id, out var target)) return MissingCell;
-        if (perms.OwnerUserIds is { } owners && !owners.Contains(target.Record.OwnerUserId)) return RestrictedCell;
+        if (!lookup.InScope.Contains(id)) return RestrictedCell;
         return ValueCell(b, b.Field, target.Values.GetValueOrDefault(b.Field.Key),
             lookup.Refs.GetValueOrDefault(id)?.GetValueOrDefault(b.Field.Key), ctx);
     }

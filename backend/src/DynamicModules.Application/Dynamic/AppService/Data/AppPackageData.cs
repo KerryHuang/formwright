@@ -61,8 +61,10 @@ public record AppPackageData(
     /// 28：hr1a 欄位 config.fromUser（帶入使用者的部門，HRM 設計 §7.2）；27 以下帶了整份拒絕。
     /// 29：v1 檢視的 display 與 board（記錄看板，階段 5 設計 §6.6）；28 以下帶了整份拒絕。
     /// 30：s3c1 文字欄位 config.pattern（K-10）、事件 lines／chain／lookup（K-01、K-02）、明細公式 {$parent.x}（K-03）、應用程式積木包的 seedRecords（K-12）；29 以下帶了整份拒絕。
+    /// 31：hr1b 模組的 subject（資料範圍依據）、權限 scope 的 department／departmentTree、檢視的 mineOnly、
+    ///     條件運算子 isMe／userActive（HRM 設計 §8）；30 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 30;
+    public const int CurrentFormatVersion = 31;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];

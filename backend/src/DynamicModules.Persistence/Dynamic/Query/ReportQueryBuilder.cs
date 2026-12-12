@@ -9,7 +9,7 @@ namespace DynamicModules.Persistence.Dynamic.Query;
 /// <summary>
 /// 把報表的 SQL 計畫轉成參數化 SQL（設計 §5）。SQL 只由常數與白名單片段組成；欄位 id、模組 id、值、範圍名單一律走參數。
 /// 每個 Dynamic_Record 別名都必須帶 ModuleId、DeleteFlag = false 與資料範圍（fail-closed）：範圍由 <see cref="ReportSqlScope"/> 強制傳入，
-/// OwnerUserIds 為 null 是「全部」的明確值。
+/// 不限範圍是 <c>RecordScope.All</c> 的明確值；範圍述詞和清單共用 <see cref="ScopeSql"/>。
 /// 識別字一律加雙引號、布林與索引提示走 <see cref="ISqlDialect"/>，SQLite 與 PostgreSQL 共用同一份 SQL（PostgreSQL provider 設計 §5.5、§5.9）。
 /// </summary>
 public static class ReportQueryBuilder
@@ -54,13 +54,8 @@ public static class ReportQueryBuilder
     private static void AppendScope(StringBuilder where, string alias, ReportSqlScope scope, Ctx ctx, ISqlDialect dialect)
     {
         where.Append($"{alias}.\"ModuleId\" = {ctx.Add(scope.ModuleId)} AND {alias}.\"DeleteFlag\" = {dialect.Bool(false)}");
-        if (scope.OwnerUserIds is null) return;
-        if (scope.OwnerUserIds.Count == 0)
-        {
-            where.Append(" AND 1 = 0");
-            return;
-        }
-        where.Append($" AND {alias}.\"OwnerUserId\" IN (").Append(string.Join(", ", scope.OwnerUserIds.Select(id => ctx.Add(id)))).Append(')');
+        var predicate = new ScopeSql(v => ctx.Add(v), dialect).Where(scope.Records, alias);
+        if (predicate is not null) where.Append(" AND ").Append(predicate);
     }
 
     /// <summary>索引列上的比較（不含 RecordId 與 FieldId）；空字串表示沒有比較（Empty、NotEmpty）。</summary>

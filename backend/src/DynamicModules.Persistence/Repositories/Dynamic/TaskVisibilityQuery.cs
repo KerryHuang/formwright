@@ -62,13 +62,16 @@ internal static class TaskVisibilityQuery
             inScope = inScope is null ? body : Expression.OrElse(inScope, body);
         }
 
-        var wholeModules = v.Modules.Where(m => m.OwnerUserIds is null).Select(m => m.ModuleId).ToArray();
+        var wholeModules = v.Modules.Where(m => m.Records.IsAll).Select(m => m.ModuleId).ToArray();
         if (wholeModules.Length > 0) Or(x => wholeModules.Contains(x.ModuleId));
-        foreach (var scope in v.Modules.Where(m => m.OwnerUserIds is not null))
+        foreach (var scope in v.Modules.Where(m => !m.Records.IsAll))
         {
             var moduleId = scope.ModuleId;
-            var owners = scope.OwnerUserIds!.ToArray();
-            Or(x => x.ModuleId == moduleId && owners.Contains(x.OwnerUserId));
+            var predicate = RecordScopeQuery.Predicate(db, scope.Records);
+            Expression<Func<Record, bool>> sameModule = x => x.ModuleId == moduleId;
+            var p = predicate.Parameters[0];
+            Or(Expression.Lambda<Func<Record, bool>>(
+                Expression.AndAlso(ReplacingExpressionVisitor.Replace(sameModule.Parameters[0], p, sameModule.Body), predicate.Body), p));
         }
         if (inScope is null) return null;
 

@@ -28,7 +28,8 @@ public class AppGrantConfiguration : IEntityTypeConfiguration<AppGrant>
         b.Property(x => x.Action).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Scope).HasConversion<string>().HasMaxLength(20);
         b.HasIndex(x => new { x.AppId, x.ModuleId, x.GroupId, x.Action }).IsUnique().HasFilter("\"AppId\" IS NOT NULL");
-        b.HasIndex(x => new { x.ModuleId, x.GroupId, x.Action }).IsUnique().HasFilter("\"AppId\" IS NULL");
+        // 手動來源同一群組、同一動作可以有多個不可比較的範圍（同群組＋本部門，hr1b 審查 r2 必修 2），每個範圍一列
+        b.HasIndex(x => new { x.ModuleId, x.GroupId, x.Action, x.Scope }).IsUnique().HasFilter("\"AppId\" IS NULL");
         b.HasOne<App>().WithMany().HasForeignKey(x => x.AppId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<Module>().WithMany().HasForeignKey(x => x.ModuleId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<PermissionGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
@@ -40,7 +41,8 @@ public class ModuleActionScopeConfiguration : IEntityTypeConfiguration<ModuleAct
     public void Configure(EntityTypeBuilder<ModuleActionScope> b)
     {
         b.ToTable("Dynamic_ModuleActionScope");
-        b.HasKey(x => new { x.ModuleId, x.GroupId, x.Action });
+        // 同一個（群組, 動作）可以有多個不可比較的範圍（同群組＋本部門），各一列（hr1b 審查 r1 必修 4）
+        b.HasKey(x => new { x.ModuleId, x.GroupId, x.Action, x.Scope });
         b.Property(x => x.Action).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Scope).HasConversion<string>().HasMaxLength(20);
         b.HasOne<Module>().WithMany().HasForeignKey(x => x.ModuleId).OnDelete(DeleteBehavior.Cascade);

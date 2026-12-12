@@ -15,7 +15,7 @@ const { t } = useI18n();
 const entry = computed(() => findEntry(props.entries, props.filter.field));
 function setOp(op: string) {
   props.filter.op = op;
-  props.filter.value = undefined;
+  props.filter.value = op === 'userActive' ? true : undefined;
 }
 </script>
 

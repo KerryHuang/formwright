@@ -37,6 +37,9 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
         if (request.Status == FieldStatus.Inactive
             && await periodLocks.DateFieldInUseAsync([request.FieldId], MessageText.PeriodLockFieldDisable, ct) is { } periodLockDate)
             return FieldRules.Invalid("Status", periodLockDate);
+        // 資料範圍依據（記錄主體）引用的欄位不能停用（HRM 設計 §8.4）；經參照的主體只看目標模組自己的主體欄位，所以只查宣告它的模組
+        if (request.Status == FieldStatus.Inactive && ModuleService.ModuleSubjectRules.UsedBy([module], request.FieldId) is { } subjectOwner)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.SubjectFieldInUse, subjectOwner.NameI18n), ModuleService.ModuleSubjectRules.FieldInUseCode);
         if (request.Status == FieldStatus.Inactive && module.Workflow?.StatusFieldId == request.FieldId)
             return FieldRules.Invalid("Status", "這是狀態流程的狀態欄位，請先移除狀態流程");
 

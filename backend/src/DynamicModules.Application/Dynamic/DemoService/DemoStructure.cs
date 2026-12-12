@@ -197,11 +197,9 @@ public sealed class DemoStructure(
     }
 
     /// <summary>
-    /// 銷售訂單開啟後以「客戶」身分改兩件事（明細跟隨表頭）：
-    /// <list type="bullet">
-    /// <item>品保、現場開品質異常要選訂單（品質管理對銷售的整合欄位，整合不代授權限），生管開工令要選來源訂單：替 Demo 的 qa、floor、planner 群組各補一列唯讀權限（不看價）；</item>
-    /// <item>業務群組的資料範圍改成「本人」（積木包預設是全部，pb2 設計 D-19）：示範同一張報表、儀表板依權限數字不同，也示範客戶自己改設定。D-19 若改成業務預設本人（D-03），這項覆寫就刪掉。</item>
-    /// </list>
+    /// 銷售訂單開啟後以「客戶」身分補權限（明細跟隨表頭）：品保、現場開品質異常要選訂單（品質管理對銷售的整合欄位，整合不代授權限），
+    /// 生管開工令要選來源訂單：替 Demo 的 qa、floor、planner 群組各補一列唯讀權限（不看價）。
+    /// 業務群組的「本人」範圍由積木包出廠（hr1b 起依客戶負責人，HRM 設計 §8.5），不再在這裡覆寫。
     /// 模組權限存檔是整份取代，先讀出現有的群組列、欄位權限與選項範圍再合併送出，不蓋掉開啟時建的業務、主管、查詢三列。
     /// qa、floor、planner 三個群組的列例外：整列換成唯讀列，不和原有的列合併（積木包目前沒有給這三組訂單權限；之後給了要改成合併）。
     /// </summary>
@@ -213,9 +211,7 @@ public sealed class DemoStructure(
         var current = (PermissionService.Data.ModulePermissionsResponse)read.Data!;
         var added = new[] { "qa", "floor", "planner" }.Select(g => groupIds[g]).ToHashSet();
         var readOnly = new PermissionService.Data.PrivilegesDto(true, false, false, false, false, false, false);
-        var salesGroup = groupIds["sales"];
         var groups = current.Groups.Where(g => !added.Contains(g.GroupId))
-            .Select(g => g.GroupId == salesGroup ? g with { Scope = Domain.Entities.Dynamic.DataScope.Own } : g)
             .Concat(added.Select(id => new PermissionService.Data.GroupPermissionDto(id, readOnly, Domain.Entities.Dynamic.DataScope.All))).ToList();
         var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
             new PermissionService.Data.ModulePermissionsDto(groups, current.Users, current.Fields, current.Options)), ct);

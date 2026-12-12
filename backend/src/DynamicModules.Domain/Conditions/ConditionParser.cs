@@ -33,11 +33,12 @@ public static class ConditionParser
 
     /// <param name="isVisible">呼叫端看不到的欄位視同不存在（在型別、運算子、可篩選檢查之前），不洩漏欄位存在；null 表示全部可見。</param>
     /// <param name="userIds">user 欄位的有效使用者 id；Domain 沒有 repository，由呼叫端（handler）提供。</param>
+    /// <param name="viewer">讀者；給了才收 <see cref="ViewerOperators"/>（只限清單篩選），並在解析時改寫成 in。</param>
     public static ConditionParseResult Parse(
         JsonElement json, Module module, FieldTypeRegistry registry, ConditionUsage usage,
-        IReadOnlySet<string> userIds, Func<Field, bool>? isVisible = null)
+        IReadOnlySet<string> userIds, Func<Field, bool>? isVisible = null, ConditionViewer? viewer = null)
     {
-        var ctx = new Context(module, registry, usage, userIds, isVisible);
+        var ctx = new Context(module, registry, usage, userIds, isVisible, viewer);
         try
         {
             var node = ParseNode(json, ctx, depth: 0);
@@ -49,8 +50,10 @@ public static class ConditionParser
         }
     }
 
-    private sealed class Context(Module module, FieldTypeRegistry registry, ConditionUsage usage, IReadOnlySet<string> userIds, Func<Field, bool>? isVisible)
+    private sealed class Context(
+        Module module, FieldTypeRegistry registry, ConditionUsage usage, IReadOnlySet<string> userIds, Func<Field, bool>? isVisible, ConditionViewer? viewer)
     {
+        public ConditionViewer? Viewer { get; } = viewer;
         public ConditionUsage Usage { get; } = usage;
         public Module Module { get; } = module;
         public Func<Field, bool>? IsVisible { get; } = isVisible;
@@ -101,6 +104,8 @@ public static class ConditionParser
             throw new ParseException(ConditionErrors.FieldNotFilterable, id);
 
         var opName = opEl.GetString()!;
+        if (OperatorsByName.TryGetValue(opName, out var viewerOp) && ViewerOperators.Applies(field, viewerOp))
+            return ParseViewerOperator(field, viewerOp, opName, hasValue ? value : null, ctx);
         var handler = ctx.Registry.Get(field.Type);
         var allowed = isRule && field.Type == FieldType.Textarea
             ? [FilterOperator.IsEmpty, FilterOperator.IsNotEmpty]
@@ -113,6 +118,21 @@ public static class ConditionParser
 
         var (values, days) = ParseValue(field, handler, op, hasValue ? value : null, ctx, bad);
         return new FieldCondition(field, op, values, days);
+    }
+
+    /// <summary>是我、帳號啟用中：只在有讀者的清單篩選，改寫成 in（<see cref="ViewerOperators"/>）。</summary>
+    private static FieldCondition ParseViewerOperator(Field field, FilterOperator op, string opName, JsonElement? value, Context ctx)
+    {
+        if (ctx.Usage != ConditionUsage.ListFilter || ctx.Viewer is not { } viewer)
+            throw new ParseException(ConditionErrors.OperatorUnsupported, field.Id, opName);
+        var active = false;
+        if (op == FilterOperator.IsMe)
+        {
+            if (value is not null) throw new ParseException(ConditionErrors.ValueInvalid, field.Id);
+        }
+        else if (value is { ValueKind: JsonValueKind.True or JsonValueKind.False } flag) active = flag.GetBoolean();
+        else throw new ParseException(ConditionErrors.ValueInvalid, field.Id);
+        return new FieldCondition(field, FilterOperator.In, ViewerOperators.Index(ViewerOperators.Keys(op, active, viewer, ctx.UserIds)), null);
     }
 
     private static Field? FindField(Context ctx, long id) =>

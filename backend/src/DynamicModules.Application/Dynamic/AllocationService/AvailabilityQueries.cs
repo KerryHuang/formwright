@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
@@ -53,7 +54,7 @@ public sealed record AvailabilityHint(string AllocationModuleKey, IReadOnlyList<
 /// D-61、複審 N1）都要能讀、資料範圍是全部、數量與維度欄位沒有被隱藏，否則 403（不給任何數字）。
 /// 維度指向的記錄另外逐筆看讀取權與資料範圍，看不到就不給標題；單位要看得到維度記錄上的單位欄位與單位記錄（複審 R1b）。
 /// </summary>
-public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard guard, AvailabilityCalculator calculator)
+public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard guard, AvailabilityCalculator calculator, IRecordRepository records)
 {
     private readonly Dictionary<long, EffectivePermissions?> _byModule = [];
 
@@ -76,7 +77,7 @@ public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard g
             if (access.Denied is { } denied && m.Id == setup.Allocation.Id) return (null, denied);
             if (access.Denied is not null)
                 return (null, ServiceResult.Forbidden(MessageRef.Of(MessageText.AvailabilityRestricted), MessageText.AvailabilityRestricted));
-            if (access.Permissions is not { OwnerUserIds: null } p || fields.Any(f => !p.CanSee(f)))
+            if (access.Permissions is not { Records.IsAll: true } p || fields.Any(f => !p.CanSee(f)))
                 return (null, ServiceResult.Forbidden(MessageRef.Of(MessageText.AvailabilityRestricted), MessageText.AvailabilityRestricted));
         }
         return (setup, null);
@@ -97,7 +98,7 @@ public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard g
 
     /// <summary>呼叫者看得到這筆記錄：模組可讀、記錄在資料範圍內；讀不到權限當看不到。</summary>
     public async Task<bool> CanSeeAsync(Record record, CancellationToken ct) =>
-        await ReadPermissionsAsync(record.ModuleId, ct) is { } p && !record.DeleteFlag && p.InScope(record.OwnerUserId);
+        await ReadPermissionsAsync(record.ModuleId, ct) is { } p && !record.DeleteFlag && await records.InScopeAsync(p, record, ct);
 
     /// <summary>呼叫者對模組的讀取權限；不能讀回 null。</summary>
     public async Task<EffectivePermissions?> ReadPermissionsAsync(long moduleId, CancellationToken ct)

@@ -98,10 +98,15 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     public async Task Orders_ScopeAndPricing()
     {
         Generated();
-        // Demo 把業務群組的銷售訂單範圍改成「本人」（積木包預設是全部，pb2 設計 D-19）：業務只看到自己建的 20 張
+        // 業務的銷售訂單範圍是「本人」、依客戶負責人（hr1b，HRM 設計 §8.5）：訂單由客戶負責人建立，業務只看到自己客戶的那些；
+        // 業務主管是業務部主管、範圍本部門含下級，看到全部 40 張
+        var all = await StandardOrders("manager01");
+        all.Should().HaveCount(40);
         var sales01 = await StandardOrders("sales01");
-        sales01.Should().HaveCount(20).And.OnlyContain(o => o.OwnerUserId == "sales01");
-        (await StandardOrders("manager01")).Should().HaveCount(40);
+        sales01.Should().NotBeEmpty().And.OnlyContain(o => o.OwnerUserId == "sales01");
+        sales01.Should().HaveCount(all.Count(o => o.OwnerUserId == "sales01"));
+        (await StandardOrders("sales02")).Should().HaveCount(all.Count(o => o.OwnerUserId == "sales02"))
+            .And.HaveCount(40 - sales01.Count, "每張訂單的客戶負責人都是 sales01 或 sales02");
 
         var schema = (ModuleSchemaResponse)(await fx.As("floor01", new GetModuleSchemaRequest("sales-order"))).Data!;
         var labels = schema.Blocks.SelectMany(b => b.Fields).Concat(schema.Details!.SelectMany(d => d.Fields))

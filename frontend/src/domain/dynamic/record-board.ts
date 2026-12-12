@@ -82,7 +82,11 @@ export interface RecordBoardPage {
 
 /** 看板 API 的本文：設定（未存或已存的檢視設定）加清單的篩選、排序、關鍵字；取下一頁時另帶 after。 */
 export interface RecordBoardQuery {
-  config: RecordBoardConfig;
+  /** 與 viewId 二擇一；用 viewId 時不能帶 config、filter、sort。 */
+  config?: RecordBoardConfig;
+  viewId?: number;
+  /** 兩種來源都可帶，只會再縮小範圍。 */
+  mineOnly?: boolean;
   filter?: ConditionNode | null;
   sort?: ViewSort[];
   q?: string;

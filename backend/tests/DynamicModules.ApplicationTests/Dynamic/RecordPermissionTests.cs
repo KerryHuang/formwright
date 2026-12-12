@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application;
 using DynamicModules.Application.Common;
@@ -190,7 +191,7 @@ public class RecordPermissionTests : IAsyncLifetime
     [Fact]
     public void ToResponse_ModuleWithoutLoadedFields_YieldsEmptyValues()
     {
-        var perms = new EffectivePermissions(new HashSet<PermissionAction>(), DataScope.All, null,
+        var perms = new EffectivePermissions(new HashSet<PermissionAction>(), DataScope.All, RecordScope.All,
             new HashSet<long>(), new HashSet<long>(), new HashSet<long>(), "h");
         var record = new DynamicModules.Domain.Entities.Dynamic.Record { Id = 1, ValuesJson = """{"f_1":"x"}""", OwnerUserId = "a", CreatedUserId = "a", RowVersion = "v" };
 

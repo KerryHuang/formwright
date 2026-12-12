@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
@@ -59,9 +60,12 @@ public class GetRecordConversionsHandler(
             var targetRead = await guard.AuthorizeAsync(target, PermissionAction.Read, ct);
             var targets = new List<ConvertedTarget>();
             if (targetRead.Permissions is { } tp)
-                foreach (var t in await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct))
-                    if (tp.OwnerUserIds is null || tp.OwnerUserIds.Contains(t.OwnerUserId))
-                        targets.Add(new ConvertedTarget(t.Id, target.TitleVisibleTo(tp) ? t.Title : "", target.Key));
+            {
+                var found = await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct);
+                var visible = await records.ListVisibleIdsAsync(target.Id, found.Select(t => t.Id).ToList(), tp.Records, ct, includeDeleted: true);
+                foreach (var t in found.Where(t => visible.Contains(t.Id)))
+                    targets.Add(new ConvertedTarget(t.Id, target.TitleVisibleTo(tp) ? t.Title : "", target.Key));
+            }
 
             result.Add(new ConversionAvailability(conversion.Key, conversion.NameI18n, target.Key, target.NameI18n,
                 reason is null, reason, lines, targets, def.Lines?.TolerancePercent ?? 0));

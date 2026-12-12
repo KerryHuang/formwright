@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
@@ -30,7 +31,7 @@ public class RecordValueProcessorFrozenTests
     };
 
     private static EffectivePermissions Perms() => new(
-        new HashSet<PermissionAction> { PermissionAction.Add, PermissionAction.Edit }, DataScope.All, null,
+        new HashSet<PermissionAction> { PermissionAction.Add, PermissionAction.Edit }, DataScope.All, RecordScope.All,
         new HashSet<long>(), new HashSet<long> { 2, 4 }, new HashSet<long>(), "")
     {
         Frozen = new Dictionary<long, FieldLock>

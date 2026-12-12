@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
@@ -70,7 +71,7 @@ public class LookupCandidates(
         if (await modules.GetByKeyAsync(target.Key, includeChildren: false, ct) is not { } listed
             || await reader.ModuleAsync(listed.Id, ct) is not { } module) return none;
         var key = LookupReader.KeyOfField(activeId);
-        return (await records.ListWhereValuesInAsync(module.Id, [], null, ct))
+        return (await records.ListWhereValuesInAsync(module.Id, [], RecordScope.All, ct))
             .Where(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault(key) is { ValueKind: JsonValueKind.False })
             .Select(r => r.Id).ToHashSet();
     }

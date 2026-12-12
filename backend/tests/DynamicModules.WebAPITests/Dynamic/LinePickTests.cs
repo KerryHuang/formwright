@@ -223,6 +223,49 @@ public class LinePickTests : IClassFixture<TestApp>
         (await OptionsAsync(r)).GetProperty("total").GetInt32().Should().Be(2);
     }
 
+    /// <summary>
+    /// hr1b 審查 r2 建議：來源單以人員欄位為資料範圍依據、本人範圍（兩張都由管理員建立），明細經表頭判斷：
+    /// 只列人員是自己的那張的明細，另一張的明細不出現、直接寫入也擋下。
+    /// </summary>
+    [Fact]
+    public async Task Options_SubjectPersonScope_ListsOnlyLinesOfHeadersInScope()
+    {
+        var r = await SetupAsync();
+        var person = await AddField(_admin, r.Src, "user");
+        (await _admin.PutAsJsonAsync($"{Base}/modules/{r.Src}/subject", new { personFieldId = person.Id })).EnsureSuccessStatusCode();
+        Db(db =>
+        {
+            foreach (var group in db.Set<PermissionGroup>().Where(g => g.Key != "mis").ToList())
+                foreach (var m in db.Set<Module>().Where(m => m.Key == r.Src || m.Key == r.SrcLine).ToList())
+                    db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = m.Id, GroupId = group.Id, Scope = DataScope.Own });
+        });
+        async Task<long> HeadAsync(string title, string owner)
+        {
+            var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Src}/records", new
+            {
+                values = new Dictionary<string, object> { [r.SrcTitle] = title, [r.SrcStatus] = $"opt_{r.Confirmed}", [person.Key] = owner },
+                details = new Dictionary<string, object[]>
+                {
+                    [r.SrcLine] = [new { values = new Dictionary<string, object> { [r.LineTitle] = "齒輪箱", [r.LineQty] = 2, [r.Kind] = $"opt_{r.Goods}" } }]
+                }
+            });
+            res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+            return (await JsonOf(res)).GetProperty("details").GetProperty(r.SrcLine)[0].GetProperty("id").GetInt64();
+        }
+        var visibleLine = await HeadAsync("SO-S1", "sales01");
+        var hiddenLine = await HeadAsync("SO-S2", "sales03");
+        var sales = _app.AsUser("sales01");
+
+        var page = await OptionsAsync(r, "", sales);
+        page.GetProperty("total").GetInt32().Should().Be(1);
+        page.GetProperty("items")[0].GetProperty("label").GetString().Should().StartWith("SO-S1");
+        page.GetRawText().Should().NotContain("SO-S2");
+        (await StatusAsync(await NewDstAsync(r, new() { [r.Pick] = hiddenLine }, sales), HttpStatusCode.BadRequest))
+            .Should().Contain("這一列不能選為");
+        await StatusAsync(await NewDstAsync(r, new() { [r.Pick] = visibleLine }, sales), HttpStatusCode.Created);
+        (await OptionsAsync(r)).GetProperty("total").GetInt32().Should().Be(2, "管理員兩張都看得到");
+    }
+
     [Fact]
     public async Task Options_Paging_SizeCappedAt50_DefaultIs20()
     {

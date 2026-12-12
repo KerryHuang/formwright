@@ -150,11 +150,11 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         ShouldListOnlyThePartnerLabel(preview);
 
         var sales = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.SalesAppId, new UpgradeBody(null, null)))).Data!;
-        sales.Items.Should().HaveCount(2, "示範之外不能有假差異（推導舊版也帶著稅別、幣別貢獻在往來對象上的欄位，不該列出）");
+        sales.Items.Should().HaveCount(1, "示範之外不能有假差異（推導舊版也帶著稅別、幣別貢獻在往來對象上的欄位，不該列出）");
         sales.Items.Should().ContainSingle(i => i.Id == $"printTemplate:{DemoOldCrm.ShortenedTemplate}").Which.Should()
             .Match<UpgradeItemResponse>(i => i.Category == "newOnly" && i.Applicable && i.DefaultSelected, "本文少一行，只有新版改（pkg1d1b）");
-        sales.Items.Should().ContainSingle(i => i.Id == "permission:order:2").Which.Should()
-            .Match<UpgradeItemResponse>(i => i.Category == "customerOnly" && !i.Applicable, "Demo 把業務的訂單範圍改成本人（D-19）：升級不會蓋掉客戶的設定");
+        // hr1b 起業務的「本人」範圍由積木包出廠（HRM 設計 §8.5），Demo 不再覆寫，權限沒有客戶自改的差異
+        sales.Items.Should().NotContain(i => i.Id.StartsWith("permission:", StringComparison.Ordinal));
         sales.Blockers.Should().BeEmpty();
         ShouldListOnlyThePartnerLabel(sales);
 
@@ -223,8 +223,8 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
             row.Privileges.Should().Be(new PrivilegesDto(true, false, false, false, false, false, false), key);
             row.Scope.Should().Be(DataScope.All, key);
         }
-        op.Groups.Single(g => g.GroupId == groups["sales"]).Scope.Should().Be(DataScope.Own, "Demo 改成本人（積木包預設全部，pb2 設計 D-19）");
-        op.Groups.Single(g => g.GroupId == groups["sales-manager"]).Scope.Should().Be(DataScope.All);
+        op.Groups.Single(g => g.GroupId == groups["sales"]).Scope.Should().Be(DataScope.Own, "積木包出廠本人、依客戶負責人（hr1b，HRM 設計 §8.5）");
+        op.Groups.Single(g => g.GroupId == groups["sales-manager"]).Scope.Should().Be(DataScope.DepartmentTree, "銷售主管出廠本部門含下級（hr1b）");
         op.Groups.Single(g => g.GroupId == groups["sales"]).Privileges.Pricing.Should().BeTrue();
         op.Groups.Single(g => g.GroupId == groups["sales-manager"]).Privileges.Delete.Should().BeTrue();
         op.Groups.Single(g => g.GroupId == groups["warehouse"]).Privileges.Should().Be(new PrivilegesDto(true, false, false, false, true, true, false),

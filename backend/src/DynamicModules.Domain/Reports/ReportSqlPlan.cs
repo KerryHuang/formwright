@@ -30,8 +30,8 @@ public sealed record ReportSqlMeasure(string Id, string Kind, ReportSqlField? Fi
     public bool HasWhere => Where is { Count: > 0 };
 }
 
-/// <summary>一個模組的範圍：OwnerUserIds 為 null 表示全部，空集合表示沒有任何記錄（與 ListForReportAsync 一致）。</summary>
-public sealed record ReportSqlScope(long ModuleId, IReadOnlyCollection<string>? OwnerUserIds);
+/// <summary>一個模組的範圍：Records 是範圍物件（與 ListForReportAsync 同一份語意；不限是 <see cref="Authorization.RecordScope.All"/>）。</summary>
+public sealed record ReportSqlScope(long ModuleId, Authorization.RecordScope Records);
 
 /// <summary>資料狀態探測：Number 找 ScaledValue 不可用的列，Text 找被截斷的列（設計 §8.3）。</summary>
 public enum ReportSqlCheckKind { Number, Text }

@@ -93,17 +93,20 @@ internal static class ApiTestKit
     /// 在內建共用主檔往來對象（模組鍵 master-partner）建一筆記錄，回傳 id。角色用畫面上的名稱（客戶、供應商、客戶與供應商）；
     /// 內建 MES、進銷存、CRM 的單據都用它當客戶或供應商。
     /// </summary>
-    public static async Task<long> PartnerAsync(HttpClient c, string name, string role = "客戶")
+    public static async Task<long> PartnerAsync(HttpClient c, string name, string role = "客戶", string? owner = null)
     {
         var module = await JsonOf(await c.GetAsync($"{Base}/modules/{BuiltInMasterTests.Partner}"));
         var fields = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
         JsonElement Field(string label) => fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label);
         var roleValue = Field("角色").GetProperty("options").EnumerateArray()
             .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == role).GetProperty("value").GetString()!;
-        var res = await c.PostAsJsonAsync($"{Base}/modules/{BuiltInMasterTests.Partner}/records", new
-        {
-            values = new Dictionary<string, object> { [Field("名稱").GetProperty("key").GetString()!] = name, [Field("角色").GetProperty("key").GetString()!] = roleValue }
-        });
+        var values = new Dictionary<string, object> { [Field("名稱").GetProperty("key").GetString()!] = name, [Field("角色").GetProperty("key").GetString()!] = roleValue };
+        // hr1b（HRM 設計 §8）：銷售單據的資料範圍看客戶的負責人，要業務、主管看得到單就得給客戶負責人
+        // 沒指定時預設 sales01（客戶才有負責業務；模組沒有負責人欄位就略過；沒種子人員的測試傳空字串表示不指定）
+        owner ??= role.Contains("客戶") ? "sales01" : null;
+        if (!string.IsNullOrEmpty(owner) && fields.Any(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "負責人"))
+            values[Field("負責人").GetProperty("key").GetString()!] = owner;
+        var res = await c.PostAsJsonAsync($"{Base}/modules/{BuiltInMasterTests.Partner}/records", new { values });
         if (!res.IsSuccessStatusCode)
             throw new HttpRequestException($"建立往來對象失敗 {(int)res.StatusCode}：{await res.Content.ReadAsStringAsync()}");
         return (await JsonOf(res)).GetProperty("id").GetInt64();

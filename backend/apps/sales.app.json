@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 27,
+  "formatVersion": 31,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "3.2.0",
+    "version": "3.3.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -105,6 +105,9 @@
       },
       "kind": "standalone",
       "titleField": "no",
+      "subject": {
+        "person": "customer"
+      },
       "blocks": [
         {
           "code": "main",
@@ -860,6 +863,30 @@
             }
           ],
           "isDefault": true
+        },
+        {
+          "name": {
+            "zh-TW": "我的報價單",
+            "en-US": "My quotes",
+            "th": "ใบเสนอราคาของฉัน",
+            "vi": "Báo giá của tôi"
+          },
+          "columns": [
+            "no",
+            "customer",
+            "quoteDate",
+            "status",
+            "total"
+          ],
+          "filter": null,
+          "sort": [
+            {
+              "field": "quoteDate",
+              "order": "desc"
+            }
+          ],
+          "isDefault": false,
+          "mineOnly": true
         }
       ],
       "rules": [
@@ -957,7 +984,7 @@
       "permissions": [
         {
           "group": "sales",
-          "scope": "all",
+          "scope": "own",
           "privileges": {
             "read": true,
             "add": true,
@@ -970,7 +997,7 @@
         },
         {
           "group": "manager",
-          "scope": "all",
+          "scope": "departmentTree",
           "privileges": {
             "read": true,
             "add": true,
@@ -1276,6 +1303,9 @@
       },
       "kind": "standalone",
       "titleField": "no",
+      "subject": {
+        "person": "customer"
+      },
       "blocks": [
         {
           "code": "main",
@@ -2101,6 +2131,31 @@
             }
           ],
           "isDefault": true
+        },
+        {
+          "name": {
+            "zh-TW": "我的訂單",
+            "en-US": "My orders",
+            "th": "ใบสั่งขายของฉัน",
+            "vi": "Đơn hàng của tôi"
+          },
+          "columns": [
+            "no",
+            "customer",
+            "orderDate",
+            "dueDate",
+            "status",
+            "total"
+          ],
+          "filter": null,
+          "sort": [
+            {
+              "field": "orderDate",
+              "order": "desc"
+            }
+          ],
+          "isDefault": false,
+          "mineOnly": true
         }
       ],
       "rules": [
@@ -2226,7 +2281,7 @@
       "permissions": [
         {
           "group": "sales",
-          "scope": "all",
+          "scope": "own",
           "privileges": {
             "read": true,
             "add": true,
@@ -2239,7 +2294,7 @@
         },
         {
           "group": "manager",
-          "scope": "all",
+          "scope": "departmentTree",
           "privileges": {
             "read": true,
             "add": true,

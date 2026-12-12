@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
@@ -190,7 +191,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
             module = parent;
         }
         if (!p.RootViews.TryGetValue(module.Id, out var view)) p.RootViews[module.Id] = view = await disclosure.ModuleViewAsync(module, ct);
-        return view is { OwnerUserIds: null };
+        return view is { Records.IsAll: true };
     }
 
     /// <summary>
@@ -272,7 +273,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         if (record is { DeleteFlag: false })
         {
             if (!p.RootViews.TryGetValue(module.Id, out var view)) p.RootViews[module.Id] = view = await disclosure.ModuleViewAsync(module, ct);
-            ok = view is not null && view.InScope(record.OwnerUserId);
+            ok = view is not null && await records.InScopeAsync(view, module, record, ct);
         }
         p.Readable[id] = ok;
         return ok;

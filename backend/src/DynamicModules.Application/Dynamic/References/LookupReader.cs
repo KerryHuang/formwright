@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
@@ -53,8 +54,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         var perms = lookup.AsSystem ? null : await ReadPermissionsAsync(source, ct);
         if (!lookup.AsSystem && (perms is null || Find(source, valueId) is not { } visible || !perms.CanSee(visible))) return null;
 
-        var rows = (await RowsAsync(source, conditions, ct))
-            .Where(r => perms is null || perms.InScope(r.Record.OwnerUserId))
+        var rows = (await RowsAsync(source, conditions, ct, perms?.RowsScope(source) ?? RecordScope.All))
             .Select(r => new LookupRow(r.Record.Id,
                 lookup.Date is { } d ? DateOf(r.Values.GetValueOrDefault(KeyOfField(d.FieldId))) : null,
                 r.Record.ModifiedTime ?? r.Record.CreatedTime, r.Values.GetValueOrDefault(KeyOfField(valueId))))
@@ -92,7 +92,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         if (record is null || record.DeleteFlag || await ModuleAsync(record.ModuleId, ct) is not { } target
             || Find(target, baseline.FieldId) is not { } field) return null;
         if (!lookup.AsSystem
-            && (await ReadPermissionsAsync(target, ct) is not { } perms || !perms.CanSee(field) || !perms.InScope(record.OwnerUserId)))
+            && (await ReadPermissionsAsync(target, ct) is not { } perms || !perms.CanSee(field) || !await records.InScopeAsync(perms, target, record, ct)))
             return null;
         return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(field.Key);
     }
@@ -104,13 +104,13 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         return module;
     }
 
-    /// <summary>符合全部條件的未刪除列。資料庫端只用參照欄位預篩（布林等型別在 JSON 裡的文字形式依資料庫不同），其餘在記憶體比。</summary>
+    /// <summary>符合全部條件的未刪除列（<paramref name="scope"/> 是讀取範圍，null＝不限，只給系統身分）。資料庫端只用參照欄位預篩（布林等型別在 JSON 裡的文字形式依資料庫不同），其餘在記憶體比。</summary>
     public async Task<List<(Record Record, Dictionary<string, JsonElement?> Values)>> RowsAsync(
-        Module source, IReadOnlyList<(long FieldId, string Value)> conditions, CancellationToken ct)
+        Module source, IReadOnlyList<(long FieldId, string Value)> conditions, CancellationToken ct, RecordScope? scope = null)
     {
         var filters = conditions.Where(c => Find(source, c.FieldId) is { Type: FieldType.Reference })
             .Select(c => new FieldValueIn(KeyOfField(c.FieldId), [c.Value])).ToList();
-        return (await records.ListWhereValuesInAsync(source.Id, filters, null, ct))
+        return (await records.ListWhereValuesInAsync(source.Id, filters, scope ?? RecordScope.All, ct))
             .Select(r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson)))
             .Where(r => conditions.All(c => LookupMatch.KeyOf(r.Values.GetValueOrDefault(KeyOfField(c.FieldId))) == c.Value))
             .ToList();
@@ -126,7 +126,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         return await records.GetAsync(id, ct) is { DeleteFlag: false } record
             && await ModuleAsync(record.ModuleId, ct) is { } target
             && await ReadPermissionsAsync(target, ct) is { } perms
-            && perms.InScope(record.OwnerUserId) && target.TitleVisibleTo(perms)
+            && await records.InScopeAsync(perms, target, record, ct) && target.TitleVisibleTo(perms)
                 ? record.Title
                 : null;
     }

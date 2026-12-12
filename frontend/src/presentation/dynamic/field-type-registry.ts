@@ -14,6 +14,7 @@ import ToggleInput from 'src/components/framework/ToggleInput.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { operatorNeedsValue } from 'src/domain/dynamic/condition';
 import { violatesPattern } from 'src/domain/dynamic/text-pattern';
+import { listOnlyOperators } from 'src/domain/dynamic/list-operators';
 import type { FieldType, FilterOperator, SchemaField } from 'src/domain/dynamic/types';
 import { currentLocale, joinList, tFor, type Translate } from 'src/i18n/translate';
 import { useIdentityStore } from 'src/stores/use-identity-store';
@@ -222,6 +223,11 @@ export function operatorsFor(field: SchemaField): FilterOperator[] {
   return (field.type === 'formula' || field.type === 'rollup') && field.config.resultType === 'date' ? FORMULA_DATE_OPERATORS : OPERATORS[field.type];
 }
 
+/** 清單、檢視篩選用：一般運算子加上只在這幾處可用的（使用者欄位的「是我」「帳號啟用中」）；規則、檢查、事件條件不用這支。 */
+export function listOperatorsFor(field: SchemaField): FilterOperator[] {
+  return [...operatorsFor(field), ...listOnlyOperators(field.type)];
+}
+
 const filterBase = { label: '' };
 const popupProps = (f: SchemaField) => ({
   lightUrl: f.reference?.lightUrl ?? '',
@@ -270,6 +276,7 @@ function filterInputFor(type: FieldType, component: Component) {
   return (field: SchemaField, op: FilterOperator) => {
     const need = operatorNeedsValue(op);
     if (need === 'none') return undefined;
+    if (op === 'userActive') return { component: ToggleInput, props: { ...filterBase } };
     if (need === 'days') return { component: MoneyNumberInput, props: { ...filterBase, scale: 0 } };
     if (type === 'enum' || type === 'multienum' || type === 'user') {
       const options = type === 'user'

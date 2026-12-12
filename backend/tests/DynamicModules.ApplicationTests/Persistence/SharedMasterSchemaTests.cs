@@ -21,7 +21,7 @@ public class SharedMasterSchemaTests
         {
             ["Dynamic_AppMasterUse"] = ["AppId", "MasterAppId"],
             ["Dynamic_AppGrant"] = ["Id"],
-            ["Dynamic_ModuleActionScope"] = ["ModuleId", "GroupId", "Action"],
+            ["Dynamic_ModuleActionScope"] = ["ModuleId", "GroupId", "Action", "Scope"], // 不可比較的範圍各一列（hr1b 審查 r1 必修 4）
             ["Dynamic_FieldGrant"] = ["Id"],
             ["Dynamic_AppOrphan"] = ["Id"],
         };

@@ -106,7 +106,7 @@ public class MesItemMasterTests : IDisposable
 
         // pb2 起報價、訂單在銷售積木包，明細的品項快照照舊
         await Open(_admin, "sales");
-        var customer = await PartnerAsync(_admin, "宏達科技");
+        var customer = await PartnerAsync(_admin, "宏達科技", owner: ""); // 本測試沒有種子人員
         var (line, l) = await HeaderWithLine("sales-order", customer, "sales-order-line", new() { ["品項"] = item, ["數量"] = 2 });
         Str(line, l["品號"]).Should().Be("A-100");
         Str(line, l["品名"]).Should().Be("示範品");

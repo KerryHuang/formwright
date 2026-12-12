@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Net;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
@@ -114,13 +115,13 @@ public class PrintRecordHandler(
     {
         // 沒有 Read 或範圍外：看不到這筆，和不存在相同（#15）；看得到但沒有列印權限才回 403
         var readPerms = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        if (readPerms is null || !readPerms.InScope(record.OwnerUserId)) return (null, RecordReadGate.NotFound());
+        if (readPerms is null || !await records.InScopeAsync(readPerms, record, ct)) return (null, RecordReadGate.NotFound());
         var printAccess = await guard.AuthorizeAsync(module, PermissionAction.PrintExport, ct);
         if (printAccess.Permissions is not { } printPerms) return (null, printAccess.Denied!);
         // 可動作者的彙總照臨時讀取的來源檢查（#171）；兩個動作各自放寬後再取交集，列印軸的金額權限照舊
         var perms = (await grant.WithRollupsAsync(module, record, readPerms, PermissionAction.Read, ct))
             .Within(await grant.WithRollupsAsync(module, record, printPerms, PermissionAction.PrintExport, ct));
-        return perms.OwnerUserIds is not null && !perms.OwnerUserIds.Contains(record.OwnerUserId)
+        return !await records.InScopeAsync(perms, record, ct)
             ? (null, ServiceResult.NotFound(RecordMapper.RecordNotFound))
             : (perms, null);
     }

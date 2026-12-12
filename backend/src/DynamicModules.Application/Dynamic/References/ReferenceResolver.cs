@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -115,12 +116,14 @@ public class ReferenceResolver(
             values.TryGetValue(parentField.Key, out var v) && v is { } h && ReferenceHandler.KeyOf(h) is { } k && long.TryParse(k, out var id) ? id : null;
         var headerIds = lines.Values.Select(l => HeaderOf(l.Values)).OfType<long>().Distinct().ToList();
         var headers = (await records.ListExistingAsync(headerModule.Id, headerIds, ct)).ToDictionary(r => r.Id);
+        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）
+        var inScope = await records.ListVisibleIdsAsync(headerModule.Id, headers.Keys.ToList(), headerPerms.Records.And(linePerms.Records), ct);
         return keys.ToDictionary(k => k, k =>
         {
             if (!long.TryParse(k, out var id) || !lines.TryGetValue(id, out var line)
                 || HeaderOf(line.Values) is not { } headerId || !headers.TryGetValue(headerId, out var header))
                 return new ReferenceInfo(k, null, ReferenceInfo.Missing);
-            if (!headerPerms.InScope(header.OwnerUserId) || !linePerms.InScope(header.OwnerUserId))
+            if (!inScope.Contains(header.Id))
                 return new ReferenceInfo(k, null, ReferenceInfo.Restricted);
             var lineNo = RecordAutoNumbers.LineNoOf(lineModule, linePerms, id, line.Values);
             return new ReferenceInfo(k, $"{header.Title} #{lineNo} · {line.Record.Title}", ReferenceInfo.Ok);
@@ -137,11 +140,12 @@ public class ReferenceResolver(
 
         var ids = keys.Select(k => long.TryParse(k, out var id) ? id : (long?)null).Where(i => i.HasValue).Select(i => i!.Value).ToList();
         var existing = (await records.ListExistingAsync(target.Id, ids, ct)).ToDictionary(r => r.Id);
+        var inScope = await records.ListVisibleIdsAsync(target.Id, existing.Keys.ToList(), perms.Records, ct);
         return keys.ToDictionary(k => k, k =>
         {
             if (!long.TryParse(k, out var id) || !existing.TryGetValue(id, out var rec))
                 return new ReferenceInfo(k, null, ReferenceInfo.Missing);
-            return perms.OwnerUserIds is not null && !perms.OwnerUserIds.Contains(rec.OwnerUserId)
+            return !inScope.Contains(rec.Id)
                 ? new ReferenceInfo(k, null, ReferenceInfo.Restricted)
                 : new ReferenceInfo(k, rec.Title, ReferenceInfo.Ok);
         });

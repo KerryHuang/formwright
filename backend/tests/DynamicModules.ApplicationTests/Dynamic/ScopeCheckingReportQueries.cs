@@ -1,3 +1,4 @@
+using DynamicModules.ApplicationTests.Common;
 using System.Text.RegularExpressions;
 using DynamicModules.Domain.Reports;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -79,15 +80,15 @@ public sealed class ScopeCheckingReportQueries(ReportQueryRepository inner, ISql
             scopes.Should().ContainKey(alias, $"每個 Dynamic_Record 別名都要有已知的範圍：{sql}");
             var scope = scopes[alias];
             // 範圍片段必須連續出現、名單參數個數與範圍相同；後面不能接任何放寬的條件
-            var owners = scope.OwnerUserIds switch
+            var owners = scope.Records.Owners() switch
             {
                 null => "",
-                { Count: 0 } => " AND 1 = 0",
-                { Count: var n } => $@" AND {alias}\.""OwnerUserId"" IN \(@p\d+{string.Concat(Enumerable.Repeat(@", @p\d+", n - 1))}\)",
+                { Count: 0 } => @" AND \(1 = 0\)",
+                { Count: var n } => $@" AND \({alias}\.""OwnerUserId"" IN \(@p\d+{string.Concat(Enumerable.Repeat(@", @p\d+", n - 1))}\)\)",
             };
             var notDeleted = Regex.Escape(dialect.Bool(false));
-            Regex.IsMatch(sql, $@"\b{alias}\.""ModuleId"" = @p\d+ AND {alias}\.""DeleteFlag"" = {notDeleted}{owners}(?! OR )").Should().BeTrue($"{alias} 的範圍不完整（owners {scope.OwnerUserIds?.Count.ToString() ?? "null"}）：{sql}");
-            if (scope.OwnerUserIds is null)
+            Regex.IsMatch(sql, $@"\b{alias}\.""ModuleId"" = @p\d+ AND {alias}\.""DeleteFlag"" = {notDeleted}{owners}(?! OR )").Should().BeTrue($"{alias} 的範圍不完整（owners {scope.Records.Owners()?.Count.ToString() ?? "null"}）：{sql}");
+            if (scope.Records.Owners() is null)
                 sql.Should().NotContain($"{alias}.\"OwnerUserId\"", "範圍為全部時不加擁有者條件：" + sql);
         }
         sql.Should().NotContain(" OR ", "產生器不用 OR，出現就可能放寬範圍：" + sql);

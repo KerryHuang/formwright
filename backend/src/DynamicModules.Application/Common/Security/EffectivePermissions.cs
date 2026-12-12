@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 
@@ -5,7 +6,7 @@ namespace DynamicModules.Application.Common.Security;
 
 public sealed record EffectivePermissions(
     IReadOnlySet<PermissionAction> Actions, DataScope Scope,
-    IReadOnlySet<string>? OwnerUserIds,          // null = 不限（All）
+    RecordScope Records,
     IReadOnlySet<long> HiddenFieldIds, IReadOnlySet<long> ReadOnlyFieldIds,
     IReadOnlySet<long> UnselectableOptionIds, string Hash)
 {
@@ -13,8 +14,17 @@ public sealed record EffectivePermissions(
     public bool CanSee(Field f) => !HiddenFieldIds.Contains(f.Id);
     public bool CanWrite(Field f) => CanSee(f) && !ReadOnlyFieldIds.Contains(f.Id);
 
-    /// <summary>這位擁有者的記錄在資料範圍內：只看解析後的擁有者集合，null 才是不限（All）；空集合一律拒絕。</summary>
-    public bool InScope(string ownerUserId) => OwnerUserIds is null || OwnerUserIds.Contains(ownerUserId);
+    /// <summary>
+    /// 資料範圍不限（全部）。範圍不是全部時，單筆是否在範圍內一律經 <c>RecordScopeCheck</c>（SQL，主控決定 T-02），
+    /// Scope 只是顯示用的標籤，不拿來判斷可見性（HRM 設計 §8.4）。
+    /// </summary>
+    public bool Unrestricted => Records.IsAll;
+
+    /// <summary>
+    /// 「只看我負責的」（HRM 設計 §8.5，H-09）：本人範圍的主體判斷，不論群組範圍；清單與檢視選了它時再和 <see cref="Records"/> 取交集。
+    /// 沒有算的（系統身分、明細）是 None：只看我負責的什麼都不列（fail closed）。
+    /// </summary>
+    public RecordScope Mine { get; init; } = RecordScope.None;
 
     /// <summary>
     /// 凍結的欄位：貢獻者應用程式不是 Open 的貢獻欄位（共用主檔設計 §7）。這不是權限而是狀態，系統管理員與系統寫入也一樣；
@@ -23,17 +33,16 @@ public sealed record EffectivePermissions(
     public IReadOnlyDictionary<long, FieldLock> Frozen { get; init; } = new Dictionary<long, FieldLock>();
 
     /// <summary>
-    /// 同時受另一個動作的有效權限限制：擁有者集合取交集、資料範圍取較窄，隱藏與唯讀欄位取聯集；動作與凍結照本身。
+    /// 同時受另一個動作的有效權限限制：範圍物件取交集、範圍標籤取較窄（不可比較取本人），隱藏與唯讀欄位取聯集；動作與凍結照本身。
     /// 共用主檔模組的範圍逐動作不同（設計 §6），列印與匯出要同時符合讀取與列印匯出的範圍（審查必修 2）；一般模組兩者相同，結果不變。
     /// </summary>
     public EffectivePermissions Within(EffectivePermissions other)
     {
-        var owners = OwnerUserIds is null ? other.OwnerUserIds
-            : other.OwnerUserIds is null ? OwnerUserIds
-            : OwnerUserIds.Intersect(other.OwnerUserIds).ToHashSet();
+        var label = DataScopeOrder.Covers(Scope, other.Scope) ? other.Scope
+            : DataScopeOrder.Covers(other.Scope, Scope) ? Scope : DataScope.Own;
         return this with
         {
-            Scope = Scope < other.Scope ? Scope : other.Scope, OwnerUserIds = owners,
+            Scope = label, Records = Records.And(other.Records),
             HiddenFieldIds = HiddenFieldIds.Union(other.HiddenFieldIds).ToHashSet(),
             ReadOnlyFieldIds = ReadOnlyFieldIds.Union(other.ReadOnlyFieldIds).ToHashSet(),
             Hash = Hash == other.Hash ? Hash : Hash + other.Hash

@@ -9,7 +9,8 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.ImportService.Commands.ImportRecords;
 
 /// <summary>確認匯入（決策 6）：不信任前一次預覽，重新驗證；任何一列有錯整批不寫。</summary>
-public class ImportRecordsHandler(ImportPlanner planner, RecordCreator creator, RollupRecalc rollups, IEventRepository events)
+public class ImportRecordsHandler(
+    ImportPlanner planner, RecordCreator creator, RollupRecalc rollups, IEventRepository events, IRecordRepository records, IUnitOfWork uow)
     : IRequestHandler<ImportRecordsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(ImportRecordsRequest request, CancellationToken ct)
@@ -24,7 +25,16 @@ public class ImportRecordsHandler(ImportPlanner planner, RecordCreator creator, 
             .ToDictionary(e => e.Key, e => e.Value);
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
-        foreach (var row in plan.Rows) await creator.InsertAsync(plan.Module, row.Values, null, null, ct);
+        var inserted = new List<(ImportRowPlan Row, Domain.Entities.Dynamic.Record Record)>();
+        foreach (var row in plan.Rows) inserted.Add((row, await creator.InsertAsync(plan.Module, row.Values, null, null, ct)));
+        // 寫入範圍檢查（HRM 設計 §8.3）：落盤後一次查全部新記錄，任何一列不在範圍內整批不寫（同其他列錯誤）
+        if (Common.Security.WriteScopeCheck.Applies(plan.Module, plan.Perms))
+        {
+            await uow.CommitAsync(ct);
+            var outside = await Common.Security.WriteScopeCheck.OutOfScopeAsync(records, plan.Module, plan.Perms, inserted.Select(x => x.Record.Id).ToList(), ct);
+            if (inserted.FirstOrDefault(x => outside.Contains(x.Record.Id)) is { Row: { } bad })
+                return Common.Security.WriteScopeCheck.Error(plan.Module, $"rows[{bad.Line}].");
+        }
         // 同 POST records：子記錄寫入後重算被參照的父記錄彙總（新記錄彼此不會互相參照，不需要跳過任何記錄）
         await rollups.AfterWriteAsync(plan.Module,
             plan.Rows.Select(r => ((IReadOnlyDictionary<string, JsonElement?>?)null, (IReadOnlyDictionary<string, JsonElement?>?)r.Values)),

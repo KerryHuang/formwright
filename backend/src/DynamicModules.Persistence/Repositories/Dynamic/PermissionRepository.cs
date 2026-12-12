@@ -1,3 +1,5 @@
+using DynamicModules.Domain.ValueObjects;
+using DynamicModules.Domain.Organization;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -29,7 +31,36 @@ public class PermissionRepository(DynamicDbContext db) : IPermissionRepository
             .Where(g => groupIds.Contains(g.GroupId) && fieldIds.Contains(g.FieldId)).ToListAsync(ct);
 
         return new PermissionInputs(user, groupIds, groupPrivileges, userPrivilege,
-            scopes, fieldPermissions, optionScopes, new HashSet<string>(mates) { userId }, actionScopes, fieldGrants);
+            scopes, fieldPermissions, optionScopes, new HashSet<string>(mates) { userId }, actionScopes, fieldGrants,
+            Org: await OrgIfNeededAsync(scopes, actionScopes, ct), SubjectVia: await SubjectViaAsync(module, ct));
+    }
+
+    /// <summary>範圍用到本部門系列才載入組織快照（HRM 設計 §8.1）；部門、使用者所屬部門、啟用中的使用者。</summary>
+    private async Task<OrgSnapshot?> OrgIfNeededAsync(IEnumerable<ModuleDataScope> scopes, IEnumerable<ModuleActionScope> actionScopes, CancellationToken ct)
+    {
+        static bool Dept(DataScope s) => s is DataScope.Department or DataScope.DepartmentTree;
+        if (!scopes.Any(s => Dept(s.Scope)) && !actionScopes.Any(s => Dept(s.Scope))) return null;
+        var departments = await db.Set<Department>().AsNoTracking()
+            .Select(d => new OrgDepartment(d.Id, d.ParentId, d.ManagerUserId, d.Active)).ToListAsync(ct);
+        var members = await db.Set<UserDepartment>().AsNoTracking().ToDictionaryAsync(m => m.UserId, m => m.DepartmentId, ct);
+        var active = await db.Set<AppUser>().AsNoTracking().Where(u => u.IsActive).Select(u => u.UserId).ToListAsync(ct);
+        return new OrgSnapshot(departments.ToDictionary(d => d.Id), members, active.ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// 模組主體人員是參照欄位時，目標模組的主體欄位（HRM 設計 §8.2）：目標本身宣告了使用者欄位當主體人員才成立（只准一層，T-04），
+    /// 否則 null（呼叫端經參照的主體條件不成立，fail closed）。
+    /// </summary>
+    private async Task<SubjectVia?> SubjectViaAsync(Module module, CancellationToken ct)
+    {
+        if (module.SubjectPersonFieldId is not { } personId) return null;
+        var person = await db.Set<Field>().AsNoTracking().FirstOrDefaultAsync(f => f.Id == personId, ct);
+        if (person is not { Type: FieldType.Reference } || person.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind, Key: { } targetKey })
+            return null;
+        var target = await db.Set<Module>().AsNoTracking().FirstOrDefaultAsync(m => m.Key == targetKey, ct);
+        if (target?.SubjectPersonFieldId is not { } targetPerson) return null;
+        var targetField = await db.Set<Field>().AsNoTracking().FirstOrDefaultAsync(f => f.Id == targetPerson && f.ModuleId == target.Id, ct);
+        return targetField is { Type: FieldType.User } ? new SubjectVia(target.Id, targetPerson, target.SubjectDepartmentFieldId) : null;
     }
 
     public async Task<IReadOnlyDictionary<string, PermissionInputs?>> LoadInputsBatchAsync(
@@ -54,6 +85,8 @@ public class PermissionRepository(DynamicDbContext db) : IPermissionRepository
         var groupMembers = await db.Set<UserGroupMapping>().AsNoTracking().Where(m => allGroups.Contains(m.GroupId)).Select(m => new { m.GroupId, m.UserId }).ToListAsync(ct);
         var actionScopes = await db.Set<ModuleActionScope>().AsNoTracking().Where(s => s.ModuleId == module.Id && allGroups.Contains(s.GroupId)).ToListAsync(ct);
         var fieldGrants = await db.Set<FieldGrant>().AsNoTracking().Where(g => allGroups.Contains(g.GroupId) && fieldIds.Contains(g.FieldId)).ToListAsync(ct);
+        var org = await OrgIfNeededAsync(scopes, actionScopes, ct);
+        var via = await SubjectViaAsync(module, ct);
 
         foreach (var id in ids)
         {
@@ -63,7 +96,8 @@ public class PermissionRepository(DynamicDbContext db) : IPermissionRepository
             var mates = new HashSet<string>(groupMembers.Where(m => mine.Contains(m.GroupId)).Select(m => m.UserId), StringComparer.Ordinal) { id };
             result[id] = new PermissionInputs(user, groupIds, privileges.Where(p => mine.Contains(p.GroupId)).ToList(), personals.GetValueOrDefault(id),
                 scopes.Where(s => mine.Contains(s.GroupId)).ToList(), fieldPermissions.Where(p => mine.Contains(p.GroupId)).ToList(), optionScopes, mates,
-                actionScopes.Where(s => mine.Contains(s.GroupId)).ToList(), fieldGrants.Where(g => mine.Contains(g.GroupId)).ToList());
+                actionScopes.Where(s => mine.Contains(s.GroupId)).ToList(), fieldGrants.Where(g => mine.Contains(g.GroupId)).ToList(),
+                Org: org, SubjectVia: via);
         }
         return result;
     }

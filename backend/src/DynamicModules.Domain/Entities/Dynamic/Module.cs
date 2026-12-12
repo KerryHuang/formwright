@@ -26,6 +26,13 @@ public class Module : AuditableEntity
     public int Version { get; set; }
     /// <summary>關閉時記錄頁不顯示任務、不能新增、規則不觸發；既有任務保留（任務設計 §4.4）。</summary>
     public bool TasksEnabled { get; set; } = true;
+    /// <summary>
+    /// 記錄主體的人員欄位（HRM 設計 §8.2，H-08）：本模組表頭的使用者欄位，或指向「本身主體人員是使用者欄位」的模組的參照欄位（只准一層，T-04）；
+    /// null＝建立者。只有權限設定持有者與系統管理員能改（U-14）。
+    /// </summary>
+    public long? SubjectPersonFieldId { get; set; }
+    /// <summary>記錄主體的部門欄位：本模組表頭指向核心部門的參照欄位；null＝主體人員現在的部門（經參照時看目標模組的主體部門）。</summary>
+    public long? SubjectDepartmentFieldId { get; set; }
     public List<Block> Blocks { get; set; } = [];
     public List<Rule> Rules { get; set; } = [];
     /// <summary>狀態機；沒有就是 null。includeChildren 時載入。</summary>

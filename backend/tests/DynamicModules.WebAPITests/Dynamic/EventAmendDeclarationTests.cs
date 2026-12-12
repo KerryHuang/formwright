@@ -48,7 +48,7 @@ public class EventAmendDeclarationTests : AmendTestKit
 
         var exported = JsonNode.Parse(await Admin.GetStringAsync($"{Apps}/{A.Id}/export"))!;
         var package = exported["package"] ?? exported;
-        package["formatVersion"]!.GetValue<int>().Should().Be(30);
+        package["formatVersion"]!.GetValue<int>().Should().Be(31);
         var ev = package["events"]!.AsArray().Single(e => e!["code"]!.GetValue<string>() == A.Event)!;
         var a = ev["amend"]!;
         a["updateWhen"]!["states"]!.AsArray().Select(s => s!.GetValue<string>()).Should().Equal("draft");

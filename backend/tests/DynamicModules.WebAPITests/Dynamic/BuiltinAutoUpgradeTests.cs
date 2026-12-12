@@ -82,9 +82,26 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         && ((string?)o["code"] is "unitRatio" or "stockQty" or "docUnit" or "docQty" || ((string?)(o["from"] as JsonValue))?.EndsWith(".unitRatio", StringComparison.Ordinal) == true
         || (string?)(o["to"] as JsonValue) is "move.docUnit" or "move.docQty" or "move.unitRatio");
 
+    /// <summary>格式 31（hr1b、sales 3.3.0）才有的鍵：模組 subject、檢視 mineOnly 與用了 isMe／userActive 的檢視、本部門範圍（舊版是全部）。</summary>
+    private static void StripSubjectKeys(JsonNode p)
+    {
+        foreach (var module in (p["modules"]?.AsArray() ?? []).OfType<JsonObject>())
+        {
+            module.Remove("subject");
+            if (module["views"] is JsonArray views)
+            {
+                foreach (var v in views.Where(v => v!["filter"]?.ToJsonString() is { } f && (f.Contains("\"isMe\"") || f.Contains("\"userActive\""))).ToList()) views.Remove(v);
+                foreach (var v in views.OfType<JsonObject>()) v.Remove("mineOnly");
+            }
+            foreach (var perm in (module["permissions"]?.AsArray() ?? []).OfType<JsonObject>())
+                if ((string?)perm["scope"] is "department" or "departmentTree") perm["scope"] = "all";
+        }
+    }
+
     internal static void OldSales(JsonNode p)
     {
         StripUnitKeys(p);
+        StripSubjectKeys(p);
         // s2g4（2.1.0）才有的「搭配庫存」整合（出貨倉、已預留、缺量）
         var integrations = p["integrations"]!.AsArray();
         integrations.Remove(integrations.Single(i => (string?)i!["code"] == "withInventory"));
@@ -327,7 +344,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.2.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.3.0");
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");

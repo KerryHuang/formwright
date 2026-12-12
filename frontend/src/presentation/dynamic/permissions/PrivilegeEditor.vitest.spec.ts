@@ -49,6 +49,16 @@ describe('PrivilegeEditor', () => {
     expect(last(w).groups[0]!.scope).toBeNull();
   });
 
+  it('scope list has the department scopes with a hint that they follow the module scope basis', async () => {
+    const w = mountEditor();
+    const opts = byId(w, quasar.QSelect, 'scope-1').props('options') as { value: string; label: string }[];
+    expect(opts.map((o) => o.value)).toEqual(['all', 'group', 'own', 'department', 'departmentTree']);
+    expect(opts.slice(3).map((o) => o.label)).toEqual(['本部門', '本部門含下級']);
+    byId(w, quasar.QSelect, 'scope-1').vm.$emit('update:modelValue', 'departmentTree');
+    expect(last(w).groups[0]!.scope).toBe('departmentTree');
+    expect(w.get('[data-testid="scope-basis-hint"]').text()).toContain('範圍依據');
+  });
+
   it('adds and removes a personal row', async () => {
     const w = mountEditor();
     byId(w, quasar.QSelect, 'user-add').vm.$emit('update:modelValue', 'u2');

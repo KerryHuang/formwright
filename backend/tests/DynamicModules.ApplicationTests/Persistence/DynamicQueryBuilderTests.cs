@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Data;
 using Dapper;
 using DynamicModules.Domain.Conditions;
@@ -21,7 +22,7 @@ public class DynamicQueryBuilderTests
     private static RecordQuery Q(
         ConditionNode? filter = null, IReadOnlyList<RecordSort>? sorts = null, string? keyword = null,
         IReadOnlySet<string>? owners = null) =>
-        new(1, filter, sorts ?? [], keyword, Today, 1, 10, owners);
+        new(1, filter, sorts ?? [], keyword, Today, 1, 10, owners is null ? null : RecordScope.Owners(owners));
 
     [Fact]
     public void Build_OwnerUserIds_AreParameters()
@@ -31,7 +32,7 @@ public class DynamicQueryBuilderTests
 
         foreach (var sql in new[] { countSql, pageSql })
         {
-            sql.Should().Contain("r.\"OwnerUserId\" IN (@o0, @o1)").And.NotContain("sales0");
+            sql.Should().Contain("(r.\"OwnerUserId\" IN (@o0, @o1))").And.NotContain("sales0");
         }
         parameters.Get<string>("o0").Should().Be("sales01");
         parameters.Get<string>("o1").Should().Be("sales02");

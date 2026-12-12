@@ -18,7 +18,8 @@ public sealed record NotifyAccess(bool CanReadRecord, bool ShowTitle, IReadOnlyS
 /// 讀不到權限輸入或彙總來源一律當沒有讀取權（fail closed）；資料庫例外照常往上拋（計畫 T5）。只讀權限、不寫任何授權資料（§12.3）。
 /// </summary>
 public sealed class ApprovalNotifyAudience(
-    IProgramRepository programs, IPermissionRepository permissions, RollupSourceMasks sources, IApprovalInstanceRepository repo)
+    IProgramRepository programs, IPermissionRepository permissions, RollupSourceMasks sources, IApprovalInstanceRepository repo,
+    IRecordRepository records)
 {
     // 通知逐人判斷會重複用到、且與收件人無關的資料：Prepare 一次載好（program 啟用、收件人的權限輸入、這筆記錄 open 任務的可動作者）。
     // 沒呼叫 Prepare 的路徑（單人判斷、被參照模組）照舊逐次查詢。
@@ -60,9 +61,9 @@ public sealed class ApprovalNotifyAudience(
         var loaded = await LoadAsync(module, userId, ct);
         if (loaded is not var (inputs, mask)) return Denied(module, participant);
 
-        // 一般讀取權＋資料範圍（EffectivePermissions.InScope）
+        // 一般讀取權＋資料範圍（範圍物件，經 SQL 判斷）
         var read = PermissionResolver.Resolve(module, inputs, null, mask, PermissionAction.Read);
-        if (read.Can(PermissionAction.Read) && read.InScope(record.OwnerUserId))
+        if (read.Can(PermissionAction.Read) && await records.InScopeAsync(read, record, ct))
         {
             // 可動作者的彙總照臨時讀取的來源檢查（#171，同 ApprovalReadGrant.WithRollupsAsync）
             if (ApprovalReadGrant.HidesRollups(module, read) && await IsOpenActorAsync(record.Id, userId, ct))
@@ -70,7 +71,7 @@ public sealed class ApprovalNotifyAudience(
                 var (ok, source) = await sources.LoadAsync(module, inputs, userId, ct, _rollupBatch, approvalGrant: true);
                 if (ok) read = ApprovalReadGrant.RelaxRollups(read, PermissionResolver.Resolve(module, inputs, null, source, PermissionAction.Read));
             }
-            return new NotifyAccess(true, participant || module.TitleVisibleTo(read) || IsManager(module, inputs, mask, record), read.HiddenFieldIds, read);
+            return new NotifyAccess(true, participant || module.TitleVisibleTo(read) || await IsManagerAsync(module, inputs, mask, record, ct), read.HiddenFieldIds, read);
         }
 
         // 簽核臨時讀取權（ApprovalReadGrant.ForRecordAsync）：這筆記錄 open 任務的可動作者，含代理任務的本人、轉交出去的不算
@@ -84,7 +85,7 @@ public sealed class ApprovalNotifyAudience(
                 return new NotifyAccess(true, true, granted.HiddenFieldIds, granted);
             }
         }
-        return Denied(module, participant || IsManager(module, inputs, mask, record));
+        return Denied(module, participant || await IsManagerAsync(module, inputs, mask, record, ct));
     }
 
     private async Task<bool> IsOpenActorAsync(long recordId, string userId, CancellationToken ct) =>
@@ -114,11 +115,11 @@ public sealed class ApprovalNotifyAudience(
     }
 
     /// <summary>簽核管理員（ApprovalReader.IsManagerAsync）：模組可讀、Approve 動作軸、記錄在 Approve 的資料範圍內。</summary>
-    private static bool IsManager(Module module, PermissionInputs inputs, RollupSourceMask? mask, Record record)
+    private async Task<bool> IsManagerAsync(Module module, PermissionInputs inputs, RollupSourceMask? mask, Record record, CancellationToken ct)
     {
         if (module.Status == ModuleStatus.Closed) return false;   // 已關閉的模組 guard 對 Approve 軸一律拒（ClosedBlocks）
         var approve = PermissionResolver.Resolve(module, inputs, null, mask, PermissionAction.Approve);
-        return approve.Can(PermissionAction.Approve) && approve.InScope(record.OwnerUserId);
+        return approve.Can(PermissionAction.Approve) && await records.InScopeAsync(approve, record, ct);
     }
 
     private static NotifyAccess Denied(Module module, bool showTitle) =>

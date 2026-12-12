@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Domain.Repositories.Dynamic;
@@ -20,22 +21,23 @@ public interface IRecordRepository
     /// <summary>擴充模組中、host 鍵為 hostKey 的未刪除記錄。</summary>
     Task<Record?> GetByHostAsync(long moduleId, string hostKey, CancellationToken ct);
     void Add(Record r);
-    /// <summary>報表用：未刪除、在 ownerUserIds 範圍內（null 不限）的記錄，依 Id 遞增、不追蹤、不分頁，最多 limit 筆。</summary>
-    Task<IReadOnlyList<Record>> ListForReportAsync(long moduleId, IReadOnlyCollection<string>? ownerUserIds, int limit, CancellationToken ct);
-    /// <summary>模組的未刪除記錄，依記錄 JSON 的欄位值過濾（全部條件都要符合；值清單空的回空），可再限擁有者。可手選明細追溯的表頭候選用。</summary>
-    Task<IReadOnlyList<Record>> ListWhereValuesInAsync(long moduleId, IReadOnlyList<FieldValueIn> filters, IReadOnlyCollection<string>? ownerUserIds, CancellationToken ct);
+    /// <summary>報表用：未刪除、在範圍物件內的記錄，依 Id 遞增、不追蹤、不分頁，最多 limit 筆。</summary>
+    Task<IReadOnlyList<Record>> ListForReportAsync(long moduleId, RecordScope scope, int limit, CancellationToken ct);
+    /// <summary>模組的未刪除記錄，依記錄 JSON 的欄位值過濾（全部條件都要符合；值清單空的回空），再套範圍物件。可手選明細追溯的表頭候選用。</summary>
+    Task<IReadOnlyList<Record>> ListWhereValuesInAsync(long moduleId, IReadOnlyList<FieldValueIn> filters, RecordScope scope, CancellationToken ct);
     /// <summary>ids 中屬於該模組且未刪除的記錄（不追蹤、不看資料範圍），供報表帶出參照目標的欄位。</summary>
     Task<IReadOnlyList<Record>> ListByIdsAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct);
-    /// <summary>ids 中屬於該模組、未刪除、且在 ownerUserIds 範圍內（null 不限）的記錄 Id。</summary>
-    Task<IReadOnlySet<long>> ListVisibleIdsAsync(long moduleId, IReadOnlyCollection<long> ids, IReadOnlyCollection<string>? ownerUserIds, CancellationToken ct);
+    /// <summary>ids 中屬於該模組、未刪除、且在範圍物件內的記錄 Id。</summary>
+    /// <remarks>單筆檢查一律走這裡（主控決定 T-02）；<paramref name="includeDeleted"/> 為 true 時已刪除的也算（只判斷範圍，刪除由呼叫端另判）。</remarks>
+    Task<IReadOnlySet<long>> ListVisibleIdsAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct, bool includeDeleted = false);
     /// <summary>ids 中屬於該模組且未刪除的記錄（不看資料範圍），供判斷參照是 missing 還是 restricted。</summary>
     Task<IReadOnlyList<RecordStub>> ListExistingAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct);
     /// <summary>
-    /// 未刪除、在 ownerUserIds 範圍內（null 不限）、Title 含 keyword（null 不限）的記錄，依 Title 排序分頁。
+    /// 未刪除、在範圍物件內、Title 含 keyword（null 不限）的記錄，依 Title 排序分頁。
     /// <paramref name="filters"/> 不是 null 時只列每個條件都符合的記錄（欄位鍵的值在清單內；任一條件的清單是空的就一筆都不列）。
     /// </summary>
     Task<(IReadOnlyList<RecordStub> items, int total)> QueryLightAsync(
-        long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct,
+        long moduleId, string? keyword, RecordScope scope, int page, int size, CancellationToken ct,
         IReadOnlyList<FieldValueIn>? filters = null, IReadOnlyCollection<long>? ids = null, IReadOnlyCollection<long>? excludeIds = null);
     /// <summary>依 RecordQuery 篩選、排序、分頁（不追蹤），排除已刪除的記錄；最後一律以 Id 遞減定序。</summary>
     Task<(List<Record> items, int total)> QueryAsync(RecordQuery q, CancellationToken ct);
@@ -49,9 +51,9 @@ public interface IRecordRepository
     /// 有卡片移進、移出、刪除或被改過時至少一項會變，分頁據此判斷位移式的下一頁還接不接得上。
     /// </summary>
     Task<RecordSetVersion> VersionAsync(RecordQuery q, CancellationToken ct);
-    /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除、在 ownerUserIds 範圍內（null 不限）的記錄，依 Id 遞減分頁（不追蹤）。</summary>
+    /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除、在範圍物件內的記錄，依 Id 遞減分頁（不追蹤）。</summary>
     Task<(IReadOnlyList<Record> Items, int Total)> QueryByRefAsync(
-        long fieldId, string refKey, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct);
+        long fieldId, string refKey, RecordScope scope, int page, int size, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除的記錄（追蹤中、不套資料範圍、不分頁），供刪除規劃。</summary>
     Task<IReadOnlyList<Record>> ListByRefAsync(long fieldId, string refKey, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值在 refKeys 之中、未刪除的記錄（追蹤中、不套資料範圍、依 Id 遞增），一次查多個鍵（轉換帳本的明細追溯）。</summary>

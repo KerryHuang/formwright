@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
@@ -101,7 +102,7 @@ public class GetRecordLedgerHandler(
         async Task<LedgerLink?> Link(long? id)
         {
             if (id is not { } rid || await records.GetAsync(rid, ct) is not { DeleteFlag: false } r) return null;
-            if (perms.OwnerUserIds is not null && !perms.OwnerUserIds.Contains(r.OwnerUserId)) return null;
+            if (!await records.InScopeAsync(perms, r, ct)) return null;
             return new LedgerLink(r.Id, titleVisible ? r.Title : "");
         }
 

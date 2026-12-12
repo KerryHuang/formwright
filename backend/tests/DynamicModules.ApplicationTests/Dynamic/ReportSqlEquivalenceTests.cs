@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.ReportService;
@@ -602,7 +603,7 @@ public class ReportSqlEquivalenceTests : ReportTestBase
         await Prepare();
         await Seed("order", "admin", (Amount, 1.23m));
         var query = new ReportSqlQuery(
-            new ReportSqlScope((await Db.Context.Set<Module>().SingleAsync(m => m.Key == "order")).Id, null),
+            new ReportSqlScope((await Db.Context.Set<Module>().SingleAsync(m => m.Key == "order")).Id, RecordScope.All),
             [], [new ReportSqlMeasure("n", "countMain", null, null)], [], [], [new ReportSqlConfigStamp(Amount.Id, "Decimal|Active|9|||||")]);
         var outcome = await Svc<IReportQueryRepository>().AggregateAsync(query, CancellationToken.None);
         outcome.FallbackReason.Should().Be($"configChanged:{Amount.Id}");
@@ -631,6 +632,38 @@ public class ReportSqlEquivalenceTests : ReportTestBase
         (await Svc<ISystemSettingRepository>().GetValueAsync(SystemSetting.IndexBackfillVersion, CancellationToken.None)).Should().Be(RecordIndexer.BackfillVersion);
         // 截斷的文字仍要退回記憶體，但原因已經不是「回填未完成」
         (await Run(def)).FallbackReasons.Should().Contain(r => r.StartsWith("textTruncated"));
+    }
+
+    /// <summary>
+    /// hr1b 審查 r1 必修 6：hr1b 起使用者欄位一律建索引；在那之前沒開篩選、排序的使用者欄位沒有索引列。
+    /// 回填版本 1（hr1b 以前）的資料庫要補建使用者欄位的索引，補完前報表走記憶體路徑，補完後 SQL 分組、篩選與記憶體一致。
+    /// </summary>
+    [Fact]
+    public async Task IndexBackfillJob_BuildsUserFieldIndexes_ForRecordsSavedBeforeHr1b()
+    {
+        await Prepare();
+        (await Update(Sales, Sales.Config with { IsFilterable = false, IsSortable = false })).IsSuccess.Should().BeTrue();
+        Sales = (await Detail("order")).Blocks.SelectMany(b => b.Fields).Single(f => f.Id == Sales.Id);
+        await Seed("order", "admin", (Amount, 10m), (Sales, "sales01"));
+        await Seed("order", "admin", (Amount, 20m), (Sales, "sales01"));
+        await Seed("order", "admin", (Amount, 30m), (Sales, "sales02"));
+        // hr1b 以前：沒開篩選的使用者欄位沒有索引列，回填做到版本 1
+        await Db.Context.Set<RecordIndex>().Where(i => i.FieldId == Sales.Id).ExecuteDeleteAsync();
+        await Svc<ISystemSettingRepository>().SetAsync(SystemSetting.IndexBackfillVersion, "1", CancellationToken.None);
+        await Db.Context.SaveChangesAsync();
+        Db.Context.ChangeTracker.Clear();
+
+        var grouped = Def(groups: [G(MainF(Sales))], measures: [M("s", "sum", MainF(Amount))]);
+        Svc<ReportOptions>().Engine = ReportEngineMode.Auto;
+        (await Run(grouped)).FallbackReasons.Should().Contain("indexBackfillPending", "版本 1 還沒補使用者欄位");
+
+        (await Svc<IndexBackfillJob>().RunAsync(CancellationToken.None)).Should().BeTrue();
+        (await Db.Context.Set<RecordIndex>().AsNoTracking().CountAsync(i => i.FieldId == Sales.Id)).Should().Be(3);
+        var (memory, sql) = await Both(grouped);
+        ShouldMatch(memory, sql, "group by user");
+        var filtered = Def(measures: [M("n", "countMain"), M("s", "sum", MainF(Amount))], filters: [F(MainF(Sales), "eq", "sales01")]);
+        (memory, sql) = await Both(filtered);
+        ShouldMatch(memory, sql, "filter by user");
     }
 
     /// <summary>升級前的狀態：索引表清空 TextTruncated、版本列刪除。</summary>
@@ -745,7 +778,7 @@ public class ReportSqlEquivalenceTests : ReportTestBase
         // 日期涵蓋全部、狀態只命中 3 筆：驅動必須是狀態
         var wideDate = new ReportSqlCondition(due, ReportSqlOp.Range, [new DateTime(2026, 1, 1), new DateTime(2027, 1, 1)]);
         var rareStatus = new ReportSqlCondition(status, ReportSqlOp.Eq, [OptOpen]);
-        var query = new ReportSqlQuery(new ReportSqlScope(module.Id, null), [], [new ReportSqlMeasure("n", "countMain", null, null)],
+        var query = new ReportSqlQuery(new ReportSqlScope(module.Id, RecordScope.All), [], [new ReportSqlMeasure("n", "countMain", null, null)],
             [wideDate, rareStatus], [], []);
 
         var connection = Db.Context.Database.GetDbConnection();
@@ -774,7 +807,7 @@ public class ReportSqlEquivalenceTests : ReportTestBase
     {
         await Prepare();
         var module = await Db.Context.Set<Module>().SingleAsync(m => m.Key == "order");
-        var probe = ReportQueryBuilder.Probe(new ReportSqlCheck(Amount.Id, kind), new ReportSqlScope(module.Id, null), Svc<ISqlDialect>());
+        var probe = ReportQueryBuilder.Probe(new ReportSqlCheck(Amount.Id, kind), new ReportSqlScope(module.Id, RecordScope.All), Svc<ISqlDialect>());
         var connection = Db.Context.Database.GetDbConnection();
         await Db.Context.Database.OpenConnectionAsync();
         var plan = (await connection.QueryAsync<(int id, int parent, int notused, string detail)>("EXPLAIN QUERY PLAN " + probe.Sql, probe.Parameters))

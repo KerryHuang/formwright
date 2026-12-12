@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -41,7 +42,7 @@ public class GetRecordEffectsHandler(
                 var m = (await modules.GetByIdAsync(target.ModuleId, includeChildren: true, ct))!;
                 access[target.ModuleId] = entry = (m, (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions);
             }
-            if (entry.Perms is not { } p || p.OwnerUserIds is not null && !p.OwnerUserIds.Contains(target.OwnerUserId))
+            if (entry.Perms is not { } p || !await records.InScopeAsync(p, target, ct))
             {
                 hidden++;
                 continue;

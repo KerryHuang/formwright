@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.CreateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.DeactivateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.PatchModule;
+using DynamicModules.Application.Dynamic.ModuleService.Commands.SetModuleSubject;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.UpdateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Queries.GetModule;
 using DynamicModules.Application.Dynamic.ModuleService.Queries.GetModules;
@@ -56,6 +57,11 @@ public class ModulesController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Patch(string key, [FromBody] JsonElement body) =>
         (await mediator.Send(new PatchModuleRequest(key, body))).ToActionResult(this);
 
+    /// <summary>設定資料範圍依據（記錄主體，HRM 設計 §8.4）：權限設定持有者與系統管理員才能改；null 清掉。</summary>
+    [HttpPut("modules/{key}/subject")]
+    public async Task<IActionResult> SetSubject(string key, [FromBody] ModuleSubjectBody body) =>
+        (await mediator.Send(new SetModuleSubjectRequest(key, body.PersonFieldId, body.DepartmentFieldId))).ToActionResult(this);
+
     [HttpGet("modules/{key}/rollup-sources")]
     public async Task<IActionResult> RollupSources(string key) =>
         (await mediator.Send(new GetRollupSourcesRequest(key))).ToActionResult(this);
@@ -81,3 +87,5 @@ public class ModulesController(IMediator mediator) : ControllerBase
         (await mediator.Send(new AddFieldRequest(key, body.BlockId, body.Type, body.Label, body.Config, Designer: true, ExcludeFromAi: body.ExcludeFromAi ?? false)))
         .ToActionResult(this);
 }
+
+public record ModuleSubjectBody(long? PersonFieldId, long? DepartmentFieldId);

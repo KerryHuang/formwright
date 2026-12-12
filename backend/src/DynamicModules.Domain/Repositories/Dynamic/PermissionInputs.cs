@@ -5,6 +5,8 @@ namespace DynamicModules.Domain.Repositories.Dynamic;
 /// <summary>
 /// PermissionResolver 的輸入，一次讀齊。OptionScopes 含該模組所有選項的範圍列（不限群組）。
 /// ActionScopes 是使用者所屬群組在這個模組的逐動作範圍（只有共用主檔模組有）；FieldGrants 是使用者所屬群組對限定可見欄位的可見列。
+/// Org：組織快照，只有範圍用到本部門系列時才載入（沒載入時本部門系列當「本人」，fail closed）；SubjectVia：模組主體人員經參照時目標模組的主體欄位，
+/// 讀不到時經參照的主體條件一律不成立（fail closed）。
 /// AiMasked：請求來自 MCP 通道，「不提供給 AI」的欄位當隱藏欄位（mcp1a 計畫判斷 10；由 Application 的通道裝飾器設定，repository 一律 false）。
 /// </summary>
 public sealed record PermissionInputs(
@@ -12,4 +14,8 @@ public sealed record PermissionInputs(
     IReadOnlyList<GroupProgramPrivilege> GroupPrivileges, UserProgramPrivilege? UserPrivilege,
     IReadOnlyList<ModuleDataScope> Scopes, IReadOnlyList<FieldPermission> FieldPermissions,
     IReadOnlyList<FieldOptionScope> OptionScopes, IReadOnlySet<string> GroupMateUserIds,
-    IReadOnlyList<ModuleActionScope>? ActionScopes = null, IReadOnlyList<FieldGrant>? FieldGrants = null, bool AiMasked = false);
+    IReadOnlyList<ModuleActionScope>? ActionScopes = null, IReadOnlyList<FieldGrant>? FieldGrants = null, bool AiMasked = false,
+    Organization.OrgSnapshot? Org = null, SubjectVia? SubjectVia = null);
+
+/// <summary>主體人員經參照時（HRM 設計 §8.2）：目標模組、目標的主體人員欄位（使用者欄位）、目標的主體部門欄位（沒有則 null）。</summary>
+public sealed record SubjectVia(long TargetModuleId, long TargetPersonFieldId, long? TargetDepartmentFieldId);

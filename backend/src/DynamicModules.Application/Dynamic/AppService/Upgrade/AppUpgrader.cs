@@ -206,6 +206,8 @@ public sealed class AppUpgrader(
         // 5. 既有的模組、區塊、欄位、選項：只寫「只有新版改」與勾選後的衝突屬性，客戶改的屬性保留（§6.3、§9.4）
         foreach (var item in chosen.Where(i => !IsNew(ctx, i)))
             if ((failed = await ApplyChangedItemAsync(app, item, n, ctx, state, map, ct)) is not null) return Stop(failed);
+        // 5b. 資料範圍依據：所有模組、欄位都到位後統一套（新模組與採用了 subject 的既有模組），不依模組代號順序（審查 r1 必修 3）
+        if ((failed = await ApplySubjectsAsync(chosen, newModules, n, ctx, map, state, ct)) is not null) return Stop(failed);
 
         // 6. 規則組（勾了就整組換成新版，Q7）、共用檢視
         if ((failed = await SaveRulesAndViewsAsync(chosen, newModules, n, ctx, state, map, ct)) is not null) return Stop(failed);
@@ -365,7 +367,7 @@ public sealed class AppUpgrader(
             m => new InstantiateModuleInput(m.Code, moduleKeys.GetValueOrDefault(m.Code) ?? m.Key, null));
         var instantiated = await instantiator.InstantiateAsync(AppPackageAdapter.ToTemplate(sub), overrides, new HashSet<string>(), ct,
             new AppInstantiation(groupIds, external, n.FieldAccess, n.OptionScopes, Seeds(state, masterSeeds), contributions,
-                TemplateInstantiator.DetailParentsOf(AppPackageAdapter.ToTemplate(n))));
+                TemplateInstantiator.DetailParentsOf(AppPackageAdapter.ToTemplate(n))) { DeferSubjects = true });
         if (!instantiated.IsSuccess) return instantiated;
         var result = (InstantiateTemplateResponse)instantiated.Data!;
         warnings.AddRange(result.Warnings);
@@ -455,8 +457,73 @@ public sealed class AppUpgrader(
                 .FirstOrDefault(code => !map.Fields.ContainsKey(TemplateGraph.Qualify(merged.Code, code))) ?? merged.TitleTemplate;
             return ServiceResult.Invalid(new Dictionary<string, string[]> { [$"{item.Id}.titleTemplate"] = [AppMessages.UpgradeTitleFieldMissing(absent)] });
         }
+        // 資料範圍依據（subject）不在這裡送：5b 統一套（ApplySubjectsAsync）
         return Fail(await sender.Send(new UpdateModuleRequest(state.Modules[merged.Code].Key, merged.Name, merged.Icon, merged.Section,
                 titleField, titleTemplate, merged.TasksEnabled), ct), item.Id);
+    }
+
+    /// <summary>
+    /// 5b. 資料範圍依據（格式 31）：新模組帶的、既有模組採用了 subject 的，走設計器同一個指令（權限設定才能改、記稽核、ModuleSubjectRules 驗證）。
+    /// 順序依新、舊主體依賴決定（hr1b 審查 r2 必修 1）：每一輪挑「現在送得過」的那個——經參照的要等目標的主體人員已是使用者欄位，
+    /// 主體人員不再是使用者欄位的（清掉、只剩部門、改經參照）要等別的模組都不再經參照依賴它；同樣就緒時照
+    /// 使用者欄位／只有部門 → 經參照 → 清掉的順序。都不就緒（最終定義本身不合法）就照順序送第一個，讓守衛回 400、外層交易整個回滾。
+    /// 欄位找不到回 400，不送 null 清掉客戶現有的設定。
+    /// </summary>
+    private async Task<ServiceResult?> ApplySubjectsAsync(
+        List<UpgradeItemResponse> chosen, HashSet<string> newModules, AppPackageData n, AppUpgradePreviewer.CompareContext ctx,
+        TemplateInstantiator.IdMap map, State state, CancellationToken ct)
+    {
+        var templates = new List<(string ItemId, TemplateModule Module)>();
+        foreach (var m in n.Modules.Where(m => newModules.Contains(m.Code) && m.Subject is not null)) templates.Add(($"module:{m.Code}", m));
+        foreach (var item in chosen.Where(i => i.Section == "modules" && !IsNew(ctx, i) && Applied(i).Contains("subject")))
+            templates.Add((item.Id, Merge(ctx.Current.Modules.First(m => m.Code == item.Module), n.Modules.First(m => m.Code == item.Module), Applied(item))));
+        if (templates.Count == 0) return null;
+
+        var pending = new List<(string ItemId, string Key, long? Person, long? Department)>();
+        foreach (var (itemId, m) in templates)
+        {
+            long? SubjectField(string? code, string key, out ServiceResult? error)
+            {
+                error = null;
+                if (code is null) return null;
+                if (map.Fields.TryGetValue(TemplateGraph.Qualify(m.Code, code), out var id)) return id;
+                error = ServiceResult.Invalid(new Dictionary<string, string[]> { [$"{itemId}.subject.{key}"] = [AppMessages.UpgradeSubjectFieldMissing(code)] });
+                return null;
+            }
+            var person = SubjectField(m.Subject?.Person, "person", out var personError);
+            if (personError is not null) return personError;
+            var department = SubjectField(m.Subject?.Department, "department", out var departmentError);
+            if (departmentError is not null) return departmentError;
+            pending.Add((itemId, state.Modules[m.Code].Key, person, department));
+        }
+
+        // 模擬每個模組目前的主體人員：是不是使用者欄位、經參照指到哪個模組
+        var all = await modules.ListWithFieldsAsync(ct);
+        var fields = all.SelectMany(ModuleService.ModuleSubjectRules.FieldsOf).ToDictionary(f => f.Id);
+        (bool User, string? Via) Kind(long? person) => person is { } id && fields.TryGetValue(id, out var f)
+            ? (f.Type == FieldType.User, f.Type == FieldType.Reference && f.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } t ? t.Key : null)
+            : (false, null);
+        var now = all.ToDictionary(m => m.Key, m => Kind(m.SubjectPersonFieldId));
+        int Rank((string, string, long? Person, long? Department) p) =>
+            Kind(p.Person) is { Via: not null } ? 1 : p.Person is null && p.Department is null ? 2 : 0;
+        bool Ready((string, string Key, long? Person, long?) p)
+        {
+            var kind = Kind(p.Person);
+            if (kind.Via is { } target && !(now.TryGetValue(target, out var t) && t.User)) return false;
+            return kind.User || !now.Any(o => o.Key != p.Key && o.Value.Via == p.Key);
+        }
+
+        var rest = pending.OrderBy(Rank).ToList();
+        while (rest.Count > 0)
+        {
+            var next = rest.FirstOrDefault(Ready);
+            if (next.ItemId is null) next = rest[0];
+            rest.Remove(next);
+            if (Fail(await sender.Send(new ModuleService.Commands.SetModuleSubject.SetModuleSubjectRequest(
+                    next.Key, next.Person, next.Department), ct), next.ItemId) is { } failed) return failed;
+            now[next.Key] = Kind(next.Person);
+        }
+        return null;
     }
 
     private async Task<ServiceResult?> UpdateBlockItemAsync(
@@ -885,9 +952,9 @@ public sealed class AppUpgrader(
         var tm = n.Modules.First(m => m.Code == module);
         JsonElement? board = v.Board is { } b ? TemplateInstantiator.BoardConfig(tm, b, _ => true, map) : null;
         if (current is null)
-            return Fail(await sender.Send(new CreateViewRequest(s.Modules[module].Key, v.Name, Shared: true, columns, filter, sort, v.IsDefault, v.Display, board), ct), item.Id);
+            return Fail(await sender.Send(new CreateViewRequest(s.Modules[module].Key, v.Name, Shared: true, columns, filter, sort, v.IsDefault, v.Display, board, v.MineOnly ?? false), ct), item.Id);
         var existing = (await views.ListByScopeAsync(s.Modules[module].Id, null, ct)).First(x => x.NameI18n.Resolve(I18nText.FallbackLocale) == name);
-        return Fail(await sender.Send(new UpdateViewRequest(existing.Id, v.Name, columns, filter, sort, v.IsDefault, v.Display, board), ct), item.Id);
+        return Fail(await sender.Send(new UpdateViewRequest(existing.Id, v.Name, columns, filter, sort, v.IsDefault, v.Display, board, v.MineOnly ?? false), ct), item.Id);
     }
 
     /// <summary>

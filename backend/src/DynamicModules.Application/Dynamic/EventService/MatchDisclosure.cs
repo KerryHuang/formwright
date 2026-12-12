@@ -12,14 +12,14 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// 才算看得到這筆；看得到時再依欄位可見性逐欄判斷。讀不到權限輸入一律當看不到（fail closed）。
 /// </summary>
 public class MatchDisclosure(IPermissionRepository permissions, IProgramRepository programs, RollupSourceMasks sources, ICurrentUser user,
-    ApprovalHiddenFields hiddenFields, IModuleRepository modules)
+    ApprovalHiddenFields hiddenFields, IModuleRepository modules, IRecordRepository records)
 {
     /// <summary>看得到這筆記錄時回它的有效權限（含隱藏欄位）；看不到回 null。</summary>
     public async Task<EffectivePermissions?> ViewAsync(Module module, Record record, CancellationToken ct) =>
-        record.DeleteFlag || await ModuleViewAsync(module, ct) is not { } view || !view.InScope(record.OwnerUserId) ? null : view;
+        record.DeleteFlag || await ModuleViewAsync(module, ct) is not { } view || !await records.InScopeAsync(view, record, ct) ? null : view;
 
     /// <summary>
-    /// 模組層級的讀取：模組可讀、不是明細、program 啟用、有讀取權時回有效權限（記錄範圍由呼叫端用 <see cref="EffectivePermissions.InScope"/> 判斷）；
+    /// 模組層級的讀取：模組可讀、不是明細、program 啟用、有讀取權時回有效權限（記錄範圍由呼叫端用 <see cref="RecordScopeCheck"/> 判斷）；
     /// 否則 null。給要對很多筆記錄判斷的路徑快取用（檢查試跑，fix2 N2）。
     /// </summary>
     public async Task<EffectivePermissions?> ModuleViewAsync(Module module, CancellationToken ct)

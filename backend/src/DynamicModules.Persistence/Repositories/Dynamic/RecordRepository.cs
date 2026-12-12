@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using Dapper;
 using DynamicModules.Application.Common;
 using DynamicModules.Domain.Data;
@@ -52,19 +53,19 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     public void Add(Record r) => db.Set<Record>().Add(r);
 
     public async Task<IReadOnlyList<Record>> ListForReportAsync(
-        long moduleId, IReadOnlyCollection<string>? ownerUserIds, int limit, CancellationToken ct)
+        long moduleId, RecordScope scope, int limit, CancellationToken ct)
     {
         var query = db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
-        if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
+        query = query.WhereInScope(db, scope);
         return await query.OrderBy(r => r.Id).Take(limit).ToListAsync(ct);
     }
 
     public async Task<IReadOnlyList<Record>> ListWhereValuesInAsync(
-        long moduleId, IReadOnlyList<FieldValueIn> filters, IReadOnlyCollection<string>? ownerUserIds, CancellationToken ct)
+        long moduleId, IReadOnlyList<FieldValueIn> filters, RecordScope scope, CancellationToken ct)
     {
         if (filters.Any(f => f.Values.Count == 0)) return [];
         var query = (filters.Count > 0 ? WhereValuesIn(filters) : db.Set<Record>()).AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
-        if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
+        query = query.WhereInScope(db, scope);
         return await query.OrderBy(r => r.Id).ToListAsync(ct);
     }
 
@@ -72,10 +73,11 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         await db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag && ids.Contains(r.Id)).ToListAsync(ct);
 
     public async Task<IReadOnlySet<long>> ListVisibleIdsAsync(
-        long moduleId, IReadOnlyCollection<long> ids, IReadOnlyCollection<string>? ownerUserIds, CancellationToken ct)
+        long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct, bool includeDeleted = false)
     {
-        var query = db.Set<Record>().Where(r => r.ModuleId == moduleId && !r.DeleteFlag && ids.Contains(r.Id));
-        if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
+        if (ids.Count == 0) return new HashSet<long>();
+        var query = db.Set<Record>().Where(r => r.ModuleId == moduleId && (includeDeleted || !r.DeleteFlag) && ids.Contains(r.Id));
+        query = query.WhereInScope(db, scope);
         return (await query.Select(r => r.Id).ToListAsync(ct)).ToHashSet();
     }
 
@@ -84,12 +86,12 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
             .Select(r => new RecordStub(r.Id, r.Title, r.OwnerUserId)).ToListAsync(ct);
 
     public async Task<(IReadOnlyList<RecordStub> items, int total)> QueryLightAsync(
-        long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct,
+        long moduleId, string? keyword, RecordScope scope, int page, int size, CancellationToken ct,
         IReadOnlyList<FieldValueIn>? filters = null, IReadOnlyCollection<long>? ids = null, IReadOnlyCollection<long>? excludeIds = null)
     {
         if (filters?.Any(f => f.Values.Count == 0) == true || ids is { Count: 0 }) return ([], 0);
         var query = (filters is { Count: > 0 } ? WhereValuesIn(filters) : db.Set<Record>()).Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
-        if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
+        query = query.WhereInScope(db, scope);
         if (keyword is not null) query = query.Where(r => r.Title.Contains(keyword));
         if (ids is not null) query = query.Where(r => ids.Contains(r.Id));
         if (excludeIds is { Count: > 0 }) query = query.Where(r => !excludeIds.Contains(r.Id));
@@ -134,7 +136,12 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         }
     }
 
-    private sealed record GroupCountRow(string? Key, long Count);
+    /// <summary>用屬性而不是建構子：查回 0 列時 SQLite 回報 COUNT 欄位是 BLOB，Dapper 依型別找不到建構子會拋錯（空看板變 500）。</summary>
+    private sealed class GroupCountRow
+    {
+        public string? Key { get; set; }
+        public long Count { get; set; }
+    }
 
     public async Task<IReadOnlyList<GroupCount>> GroupCountAsync(RecordQuery q, Field groupBy, CancellationToken ct)
     {
@@ -175,11 +182,11 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     private sealed record VersionRow(long Count, long IdSum, string? LastModified);
 
     public async Task<(IReadOnlyList<Record> Items, int Total)> QueryByRefAsync(
-        long fieldId, string refKey, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct)
+        long fieldId, string refKey, RecordScope scope, int page, int size, CancellationToken ct)
     {
         var query = db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
             && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey));
-        if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
+        query = query.WhereInScope(db, scope);
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(r => r.Id).Skip((page - 1) * size).Take(size).ToListAsync(ct);
         return (items, total);

@@ -191,9 +191,9 @@ public sealed class UpgradeCodedGuards(
         return n.Modules.FirstOrDefault(m => m.Code == name[..dot])?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == name[(dot + 1)..]);
     }
 
-    /// <summary>建立時就會有索引的欄位（同 RecordIndexer.ShouldIndex：可篩選、可排序、多選、參照）。</summary>
+    /// <summary>建立時就會有索引的欄位（同 RecordIndexer.ShouldIndex：可篩選、可排序、多選、參照、使用者）。</summary>
     private static bool Indexed(TemplateField f) =>
-        f.Type is FieldType.MultiEnum or FieldType.Reference
+        f.Type is FieldType.MultiEnum or FieldType.Reference or FieldType.User
         || f.Config.ValueKind == JsonValueKind.Object
             && (f.Config.TryGetProperty("isFilterable", out var a) && a.ValueKind == JsonValueKind.True
                 || f.Config.TryGetProperty("isSortable", out var b) && b.ValueKind == JsonValueKind.True);

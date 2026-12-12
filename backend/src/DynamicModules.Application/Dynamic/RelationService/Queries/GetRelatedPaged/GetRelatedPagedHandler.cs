@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -26,7 +27,7 @@ public class GetRelatedPagedHandler(
         var page = request.Page <= 0 ? 1 : request.Page;
         var size = request.Size <= 0 ? DefaultSize : Math.Min(request.Size, PagedRequest.MaxPagesSize);
         var (items, total) = await records.QueryByRefAsync(
-            request.FieldId, request.RecordId.ToString(), match.Permissions.OwnerUserIds, page, size, ct);
+            request.FieldId, request.RecordId.ToString(), match.Permissions.RowsScope(source), page, size, ct);
         var refs = await resolver.ResolveAsync(source, match.Permissions, items, ct);
         return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(
             items.Select(r => r.ToResponse(source.Key, match.Permissions, source, refs.GetValueOrDefault(r.Id))).ToList(), total, page, size));

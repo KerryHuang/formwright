@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
@@ -115,6 +116,9 @@ public static class AppJson
         // 格式 29（v1）：檢視的 display、board，28 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.BoardViewFormatVersion && Format29KeysInOlderFormat(obj) is { Count: > 0 } boardKeys)
             return Fail(string.Join("；", boardKeys));
+        // 格式 31（hr1b）：模組 subject、權限 scope 新值、檢視 mineOnly、運算子 isMe／userActive，30 以下出現就拒絕（值是 null 也算）
+        if (version < AppPackageValidator.SubjectFormatVersion && Format31KeysInOlderFormat(obj) is { Count: > 0 } subjectKeys)
+            return Fail(string.Join("；", subjectKeys));
         // 排除條件的 soonDays 明確寫 null 時拒絕（複審 G2）：反序列化後 null 和沒寫分不出來，依原始鍵判斷，與 app.schema.json 一致
         if (obj["ledgers"] is JsonArray soonLedgers
             && soonLedgers.OfType<JsonObject>().Where(l => l["balance"] is JsonObject b && b["exclude"] is JsonArray)
@@ -131,7 +135,14 @@ public static class AppJson
         try
         {
             var package = obj.Deserialize<AppPackageData>(StrictOptions);
-            return package is null ? Fail("積木包內容是空的") : new AppParseResult(version, package, null, []);
+            if (package is null) return Fail("積木包內容是空的");
+            // 反序列化後再依格式版本檢查新的範圍值（含貢獻的權限）：原始鍵的檢查只比對契約寫法，這裡不論寫法（hr1b 審查 r1 必修 5）
+            // null 項目先明確拒絕再列舉範圍（hr1b 審查 r2 必修 4）：不能拋例外變 500，也不能略過當成有效
+            if (version < AppPackageValidator.SubjectFormatVersion && NullScopeItems(package) is { Count: > 0 } nulls)
+                return Fail($"積木包格式錯誤：{string.Join("；", nulls)}");
+            if (version < AppPackageValidator.SubjectFormatVersion && Format31Scopes(package).ToList() is [var late, ..])
+                return Fail($"{late.Owner}.permissions: formatVersion {AppPackageValidator.SubjectFormatVersion} 才支援 scope {JsonNamingPolicy.CamelCase.ConvertName(late.Scope.ToString())}");
+            return new AppParseResult(version, package, null, []);
         }
         catch (JsonException e)
         {
@@ -145,6 +156,73 @@ public static class AppJson
     /// 格式 18 的新鍵（狀態 amending、事件 amend、欄位設定 toleranceField、defaultChain）在 17 以下出現就拒絕（s2f §9.1）：
     /// 依原始 JSON 的鍵存在性判斷，值是 null 也算，與 app.schema.json 一致（反序列化後 null 和沒寫分不出來）。
     /// </summary>
+    internal static List<string> Format31KeysInOlderFormat(JsonObject obj)
+    {
+        var errors = new List<string>();
+        var v = AppPackageValidator.SubjectFormatVersion;
+        if (obj["modules"] is JsonArray modules)
+            foreach (var module in modules.OfType<JsonObject>())
+            {
+                var code = module["code"] is JsonValue cv && cv.TryGetValue<string>(out var c) ? c : "?";
+                if (module.ContainsKey("subject")) errors.Add($"{code}: formatVersion {v} 才支援 subject");
+                if (module["permissions"] is JsonArray perms)
+                    foreach (var perm in perms.OfType<JsonObject>())
+                        if (perm["scope"] is JsonValue sv && sv.TryGetValue<string>(out var scope) && scope is "department" or "departmentTree")
+                            errors.Add($"{code}.permissions: formatVersion {v} 才支援 scope {scope}");
+                if (module["views"] is JsonArray views && views.OfType<JsonObject>().Any(x => x.ContainsKey("mineOnly")))
+                    errors.Add($"{code}.views: formatVersion {v} 才支援 mineOnly");
+            }
+        // 運算子出現在檢視、報表、規則、事件等任何條件裡都算
+        if (ViewerOps(obj).FirstOrDefault() is { } op) errors.Add($"formatVersion {v} 才支援運算子 {op}");
+        return errors;
+    }
+
+    /// <summary>範圍檢查會走到的清單裡的 null 項目（模組、模組權限、貢獻、貢獻權限）。</summary>
+    private static List<string> NullScopeItems(AppPackageData package)
+    {
+        var errors = new List<string>();
+        if (package.Modules is null) errors.Add("modules: 不能是 null");
+        else
+            for (var i = 0; i < package.Modules.Count; i++)
+            {
+                var m = package.Modules[i];
+                if (m is null) { errors.Add($"modules[{i}]: 不能是 null"); continue; }
+                if (m.Permissions is null) errors.Add($"{m.Code}.permissions: 不能是 null");
+                else if (m.Permissions.IndexOf(null!) is >= 0 and var at) errors.Add($"{m.Code}.permissions[{at}]: 不能是 null");
+            }
+        if (package.Contributions is null) errors.Add("contributions: 不能是 null");
+        else
+            for (var i = 0; i < package.Contributions.Count; i++)
+            {
+                var c = package.Contributions[i];
+                if (c is null) { errors.Add($"contributions[{i}]: 不能是 null"); continue; }
+                if (c.Permissions?.IndexOf(null!) is >= 0 and var at) errors.Add($"{c.Master}/{c.Module}.permissions[{at}]: 不能是 null");
+            }
+        return errors;
+    }
+
+    private static IEnumerable<(string Owner, DataScope Scope)> Format31Scopes(AppPackageData package) =>
+        package.Modules.SelectMany(m => m.Permissions.Select(p => (Owner: m.Code, p.Scope)))
+            .Concat(package.Contributions.SelectMany(c => (c.Permissions ?? []).Select(p => (Owner: $"{c.Master}/{c.Module}", p.Scope))))
+            .Where(x => x.Scope is DataScope.Department or DataScope.DepartmentTree)
+            .Select(x => (x.Owner, x.Scope!.Value));
+
+    private static IEnumerable<string> ViewerOps(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                if (o["op"] is JsonValue ov && ov.TryGetValue<string>(out var op) && op is "isMe" or "userActive") yield return op;
+                foreach (var (_, child) in o)
+                    foreach (var x in ViewerOps(child)) yield return x;
+                break;
+            case JsonArray a:
+                foreach (var child in a)
+                    foreach (var x in ViewerOps(child)) yield return x;
+                break;
+        }
+    }
+
     internal static List<string> Format29KeysInOlderFormat(JsonObject obj)
     {
         var errors = new List<string>();

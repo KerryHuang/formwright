@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.TaskService;
@@ -22,7 +23,7 @@ public sealed class TaskReportSource(ITaskRepository tasks, ITaskRuleRepository 
 {
     /// <summary>不帶隱藏欄位、動作含 Read 與 PrintExport、範圍 All：任務欄位沒有欄位權限，匯出看得到的任務不另查模組權限（U9）。</summary>
     public static EffectivePermissions Permissions { get; } = new(
-        new HashSet<PermissionAction> { PermissionAction.Read, PermissionAction.PrintExport }, DataScope.All, null,
+        new HashSet<PermissionAction> { PermissionAction.Read, PermissionAction.PrintExport }, DataScope.All, RecordScope.All,
         new HashSet<long>(), new HashSet<long>(), new HashSet<long>(), "tasks");
 
     private readonly Dictionary<(string UserId, string Dataset), Module> _catalogs = [];

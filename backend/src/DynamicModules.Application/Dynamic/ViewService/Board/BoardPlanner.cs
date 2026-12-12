@@ -25,7 +25,8 @@ using DynamicModules.Domain.Views;
 namespace DynamicModules.Application.Dynamic.ViewService.Board;
 
 /// <summary>看板的來源：存好的檢視（ViewId）或未存的臨時設定（Config＋Filter＋Sort），二擇一；Q 是關鍵字，兩種都可帶。</summary>
-public sealed record BoardSource(string ModuleKey, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q);
+/// <param name="MineOnly">「只看我負責的」：兩種來源都可帶，只會再縮小範圍；用存好的檢視時和檢視的設定取聯集（任一邊開就開）。</param>
+public sealed record BoardSource(string ModuleKey, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q, bool MineOnly = false);
 
 /// <summary>
 /// 記錄看板的共用規劃（階段 5 設計 §6.3～§6.5）：解析來源與權限、在資料庫端算每欄筆數、決定有哪些欄與能不能放下。
@@ -34,7 +35,7 @@ public sealed record BoardSource(string ModuleKey, long? ViewId, JsonElement? Co
 public sealed class BoardPlanner(
     IModuleRepository modules, IRecordRepository records, IRecordReadSnapshot snapshot, IListViewRepository views, FieldTypeRegistry registry, IBusinessTime time,
     IDynamicAccessGuard guard, ReferenceResolver resolver, IAccountRepository accounts, IPolicyReader policies, WorkflowEnforcer workflow,
-    ICurrentUser user, IMessageCatalog messages, RequestLocale locale)
+    ICurrentUser user, IMessageCatalog messages, RequestLocale locale, ConditionViewerSource viewers)
 {
     public const string NoneKey = "none", OtherKey = "other";
     public const string KindValue = "value", KindNone = "none", KindOther = "other";
@@ -66,6 +67,7 @@ public sealed class BoardPlanner(
 
         RecordBoardConfig config;
         string? filterText;
+        var mineOnly = source.MineOnly;
         List<ViewSort> sort;
         if (source.ViewId is { } viewId)
         {
@@ -82,6 +84,7 @@ public sealed class BoardPlanner(
             config = c;
             filterText = shown.Filter?.GetRawText();
             sort = shown.Sort;
+            mineOnly |= view.MineOnly;
         }
         else
         {
@@ -108,7 +111,8 @@ public sealed class BoardPlanner(
         var maxColumns = await policies.IntAsync(PolicyCatalog.ViewBoardMaxColumns, null, ct);
         var queryErrors = new Dictionary<string, string[]>();
         var query = await RecordQueryBuilder.BuildAsync(modules, registry, module, perms, filterText, sortKeys,
-            sort.Select(s => s.Order).ToList(), source.Q, null, time.Today, 1, pageSize, queryErrors, ct);
+            sort.Select(s => s.Order).ToList(), source.Q, null, time.Today, 1, pageSize, queryErrors, ct,
+            viewer: await viewers.GetAsync(ct), mineOnly: mineOnly);
         if (query is null) return (null, ServiceResult.Invalid(queryErrors));
 
         var edit = await guard.AuthorizeAsync(module, PermissionAction.Edit, ct);
@@ -197,6 +201,10 @@ public sealed class BoardPlanner(
         foreach (var id in plan.Config.Cards) if (fields.TryGetValue(id, out var f)) keep.Add(f.Key);
         if (plan.Config.ColorBy is { } color && fields.TryGetValue(color, out var cf)) keep.Add(cf.Key);
 
+        // 修改範圍一律經 SQL 判斷（主控決定 T-02），一次查完這頁
+        var editable = plan.EditPerms is { } editPerms
+            ? await records.ListVisibleIdsAsync(plan.Module.Id, items.Select(r => r.Id).ToList(), editPerms.Records, ct)
+            : new HashSet<long>();
         var cards = new List<BoardCard>();
         foreach (var r in items)
         {
@@ -206,7 +214,7 @@ public sealed class BoardPlanner(
                 Values = full.Values.Where(kv => keep.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value),
                 References = full.References.Where(kv => keep.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)
             };
-            cards.Add(new BoardCard(trimmed, CanMove(plan, column, r, userIds)));
+            cards.Add(new BoardCard(trimmed, CanMove(plan, column, r, userIds, editable)));
         }
         var next = page * plan.PageSize < total ? $"{(page + 1).ToString(CultureInfo.InvariantCulture)}.{version}" : null;
         return (cards, next, reset, total);
@@ -224,9 +232,9 @@ public sealed class BoardPlanner(
     /// 可寫判斷和一般修改共用 <see cref="RecordValueProcessor.WritablePredicate"/>（規則唯讀、欄位唯讀、狀態機唯讀狀態只能改狀態欄）。
     /// 後端寫入時仍照一般修改全部檢查。
     /// </summary>
-    private bool CanMove(Plan plan, Column column, Record r, IReadOnlySet<string> userIds)
+    private bool CanMove(Plan plan, Column column, Record r, IReadOnlySet<string> userIds, IReadOnlySet<long> editable)
     {
-        if (!plan.CanEdit || column.Kind == KindOther || plan.EditPerms is not { } ep || !ep.InScope(r.OwnerUserId)) return false;
+        if (!plan.CanEdit || column.Kind == KindOther || plan.EditPerms is not { } ep || !editable.Contains(r.Id)) return false;
         var values = RecordValueProcessor.Parse(r.ValuesJson);
         if (RuleEngine.Evaluate(plan.Module, values, values, registry, userIds, time.Today).ReadOnlyAll) return false;
         return RecordValueProcessor.WritablePredicate(plan.Module, values, ep, registry, userIds, time.Today)(plan.GroupBy);

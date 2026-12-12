@@ -24,7 +24,6 @@ public sealed class ShipmentScenario : IDemoScenario
     public string Key => "shipment";
     public int Seed => 20261130;
 
-    private const string Sales = "sales01";
     private const string Keeper = "keeper01";
     private const string Manager = "ops01";
     private const string Buyer = "buyer01";
@@ -56,10 +55,12 @@ public sealed class ShipmentScenario : IDemoScenario
         {
             var date = today.AddDays(-daysAgo);
             var at = plan.At(date);
-            var order = plan.Create("shipment-order", at, Sales, $"出貨示範訂單「{remark}」建立", ctx =>
+            // 業務的訂單範圍是「本人」、依客戶負責人（hr1b，HRM 設計 §8.5）：由客戶的負責人建立與確認
+            var rep = MasterScenario.OwnerOf(customers[customer]);
+            var order = plan.Create("shipment-order", at, rep, $"出貨示範訂單「{remark}」建立", ctx =>
             {
                 var values = ctx.Sales!.Values("order", ("customer", customers[customer].Id), ("orderDate", Iso(date)),
-                    ("dueDate", Iso(date.AddDays(14))), ("status", ctx.Sales.Opt("order", "draft")), ("owner", Sales), ("remark", remark));
+                    ("dueDate", Iso(date.AddDays(14))), ("status", ctx.Sales.Opt("order", "draft")), ("owner", rep), ("remark", remark));
                 if (address is not null) values[ctx.Sales.Key("order.shipAddress")] = System.Text.Json.JsonSerializer.SerializeToElement(address.Id);
                 if (shipFrom is not null) values[ctx.Sales.Key("order.shipWarehouse")] = System.Text.Json.JsonSerializer.SerializeToElement(shipFrom.Id);
                 return new CreateRecordRequest(ctx.Sales.Ids.ModuleKeys["order"], values, Details: new()
@@ -68,9 +69,10 @@ public sealed class ShipmentScenario : IDemoScenario
                         ctx.Sales.Values("order-line", ("item", MasterScenario.ItemByNo(plan, l.Item).Id), ("qty", (decimal)l.Qty)), null)).ToList()
                 });
             });
+            order.Facts["rep"] = rep;
             if (!confirm) return (order, at);
             at = After(at);
-            plan.Update(order, at, Sales, $"出貨示範訂單「{remark}」確認", OrderStatus("confirmed"));
+            plan.Update(order, at, rep, $"出貨示範訂單「{remark}」確認", OrderStatus("confirmed"));
             return (order, at);
         }
 
@@ -133,7 +135,7 @@ public sealed class ShipmentScenario : IDemoScenario
         var (service, serviceAt) = Order(19, "新航物流", "含安裝服務，實物出貨、服務手記", [("P-2002", 2), ("SV-001", 1)]);
         var (_, serviceShipped) = Ship(service, serviceAt, "只出實物", 2);
         // 服務列沒有適用的出貨來源（§4.12）：業務記 1 → 全部足量，訂單自動轉「已出貨」
-        OrderScenario.RecordDelivered(plan, service, After(serviceShipped), Sales, "安裝服務手記已出貨量", [(1, 1)]);
+        OrderScenario.RecordDelivered(plan, service, After(serviceShipped), (string)service.Facts["rep"]!, "安裝服務手記已出貨量", [(1, 1)]);
 
         // 短交結案（s2e-b1）：訂 10、出 6，客戶不要了，主管短交結案（已確認 → 已完成）
         var (shortClose, shortCloseAt) = Order(17, "綠野食品", "短交結案：訂 10、出 6", [("P-2004", 10)]);
@@ -167,8 +169,8 @@ public sealed class ShipmentScenario : IDemoScenario
         var (closed, closedAt) = Order(14, "綠野食品", ReturnClosedOrderRemark, [("P-2004", 5)]);
         var (closedShip, closedShipAt) = Ship(closed, closedAt, "已完成訂單出貨", 5);
         var completeAt = After(closedShipAt);
-        plan.Refresh(closed, completeAt, Sales, "已完成訂單 結案前重讀");
-        plan.Update(closed, completeAt, Sales, "已完成訂單 結案", OrderStatus("completed"));
+        plan.Refresh(closed, completeAt, (string)closed.Facts["rep"]!, "已完成訂單 結案前重讀");
+        plan.Update(closed, completeAt, (string)closed.Facts["rep"]!, "已完成訂單 結案", OrderStatus("completed"));
         Return(closedShip, completeAt, "已完成訂單", 2, "wrong", "銷退示範：訂單已完成，過帳前要先重開訂單");
 
         // ---- 預留與可用量（s2g4）----
@@ -226,7 +228,8 @@ public sealed class ShipmentScenario : IDemoScenario
         Order(10, "綠野食品", ShortReserveOrderRemark, [(MasterScenario.WaterItemNo, 10)], shipFrom: taichung);
 
         // ---- 走查用單據：上面的出貨都做完之後才建 ----
-        var (partly, partlyAt) = Order(6, "綠野食品", "A-100 先出 3 個", [(MasterScenario.ShowcaseItemNo, 5)]);
+        // 客戶要是 sales01 負責的（走查以 sales01 看這張單；業務的訂單範圍依客戶負責人，hr1b）
+        var (partly, partlyAt) = Order(6, "新航物流", "A-100 先出 3 個", [(MasterScenario.ShowcaseItemNo, 5)]);
         Ship(partly, partlyAt, "A-100 先出 3 個", 3);
 
         var (shortage, shortageAt) = Order(5, "遠見電子", "法蘭墊片庫存不足", [(MasterScenario.ShortageItemNo, 3)]);

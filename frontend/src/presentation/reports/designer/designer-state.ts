@@ -1,5 +1,6 @@
 import sharedOperators from '../../../../../shared/filter-operators.json';
 import { operatorNeedsValue } from 'src/domain/dynamic/condition';
+import { listOnlyOperators } from 'src/domain/dynamic/list-operators';
 import type {
   CatalogField, ModuleCatalog, ReportChild, ReportDataset, ReportDateRange, ReportDefinition, ReportFieldRef, ReportFilter, ReportGroup, ReportLayout, ReportMeasure, ReportSort, ReportTopN,
   ReportViz,
@@ -97,7 +98,7 @@ export const IN_TREE = 'inTree';
 export type ReportOperator = FilterOperator | typeof IN_TREE;
 
 export function reportOperatorsOf(f: Pick<CatalogField, 'type' | 'isDate' | 'refKind' | 'refKey'>): ReportOperator[] {
-  const ops: ReportOperator[] = operatorsOf(f);
+  const ops: ReportOperator[] = [...operatorsOf(f), ...listOnlyOperators(f.type)];
   if (f.type !== 'reference' || f.refKind !== 'entity' || f.refKey !== 'department') return ops;
   const at = ops.indexOf('in') + 1;
   return [...ops.slice(0, at), IN_TREE, ...ops.slice(at)];

@@ -3,8 +3,8 @@ using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Domain.Tasks;
 
-/// <summary>某模組的記錄讀取範圍；OwnerUserIds 為 null 代表全部記錄，否則只含這些擁有者的記錄。</summary>
-public sealed record ModuleReadScope(long ModuleId, IReadOnlySet<string>? OwnerUserIds);
+/// <summary>某模組的記錄讀取範圍（範圍物件；不限是 <see cref="Authorization.RecordScope.All"/>）。</summary>
+public sealed record ModuleReadScope(long ModuleId, Authorization.RecordScope Records);
 
 /// <summary>
 /// 一位使用者的任務可見條件（看板設計 §4.4）：管理員、自己、部屬名單、每個可讀（非明細）模組的資料範圍。

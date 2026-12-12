@@ -7,12 +7,16 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 /// <summary>把記錄值依欄位設定投影成 RecordIndex 列。</summary>
 public static class RecordIndexer
 {
-    /// <summary>索引回填版本（ScaledValue 精確換算、TextTruncated）；<c>SystemSetting.IndexBackfillVersion</c> 達到它之前，報表不走 SQL 聚合。</summary>
-    public const string BackfillVersion = "1";
+    /// <summary>
+    /// 索引回填版本；<c>SystemSetting.IndexBackfillVersion</c> 達到它之前，報表不走 SQL 聚合。
+    /// 1：ScaledValue 精確換算、TextTruncated。2（hr1b）：使用者欄位一律建索引，補上以前沒開篩選、排序的使用者欄位。
+    /// </summary>
+    public const string BackfillVersion = "2";
 
+    /// <summary>使用者欄位一律建索引（RefKey＝使用者代碼）：資料範圍依據與「是我」篩選用同一個索引判斷（HRM 設計 §8.4）。</summary>
     public static bool ShouldIndex(Field field) =>
         field.Status == FieldStatus.Active
-        && (field.Config.IsFilterable || field.Config.IsSortable || field.Type is FieldType.MultiEnum or FieldType.Reference);
+        && (field.Config.IsFilterable || field.Config.IsSortable || field.Type is FieldType.MultiEnum or FieldType.Reference or FieldType.User);
 
     public static List<RecordIndex> Build(
         Module module, IReadOnlyDictionary<string, JsonElement?> values, FieldTypeRegistry registry) =>

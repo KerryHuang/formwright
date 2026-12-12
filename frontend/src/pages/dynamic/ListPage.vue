@@ -58,6 +58,8 @@ const sort = ref<ViewSort[]>([]);
 const q = ref('');
 /** System filter (approval design §13.4.1); not part of a saved view. Undefined = all. */
 const approval = ref<ApprovalListFilter>();
+/** 檢視選項「只看我負責的」：跟著檢視走，套用檢視時帶進清單查詢與匯出。 */
+const mineOnly = ref(false);
 /** null = the schema's ShowInList fields. */
 const columnIds = ref<number[] | null>(null);
 const currentViewId = ref<number | null>(null);
@@ -77,12 +79,12 @@ const views = computed(() => viewsQuery.data.value ?? []);
 const currentView = computed(() => views.value.find((v) => v.id === currentViewId.value));
 
 const state = computed<RecordsState>(() => ({
-  page: page.value, size, filter: pruneCondition(filter.value), sort: sort.value, q: q.value.trim() || undefined, approval: approval.value,
+  page: page.value, size, filter: pruneCondition(filter.value), sort: sort.value, q: q.value.trim() || undefined, approval: approval.value, mineOnly: mineOnly.value || undefined,
 }));
 /** 空清單的原因分兩種：有篩選、關鍵字或簽核切換時是「沒有符合」，否則是還沒有資料。 */
-const filtered = computed(() => !!(state.value.filter || state.value.q || state.value.approval));
+const filtered = computed(() => !!(state.value.filter || state.value.q || state.value.approval || state.value.mineOnly));
 const exportQuery = computed(() => ({
-  filter: serializeFilter(filter.value), sort: sort.value, q: q.value.trim() || undefined, approval: approval.value,
+  filter: serializeFilter(filter.value), sort: sort.value, q: q.value.trim() || undefined, approval: approval.value, mineOnly: mineOnly.value || undefined,
 }));
 const importing = ref(false);
 // 擴充模組的記錄掛在既有實體上，後端不支援匯入（決策 6）
@@ -91,9 +93,14 @@ const canImport = computed(() => !!schema.value?.permissions.add && schema.value
 const canBoard = computed(() => !!schema.value && groupableFields(schema.value).length > 0);
 const isBoard = computed(() => display.value === 'board' && canBoard.value && !!boardConfig.value);
 const recordsQuery = usePagedRecords(moduleKey, state, computed(() => initialized.value && !isBoard.value));
-const boardBody = computed<RecordBoardQuery | undefined>(() => (initialized.value && isBoard.value ? {
-  config: boardConfig.value!, filter: pruneCondition(filter.value) ?? null, sort: sort.value, q: q.value.trim() || undefined,
-} : undefined));
+// 沒改過的已存看板檢視直接用 viewId（後端讀檢視自己的設定，含只看我負責的）；改過就送目前的設定
+const boardBody = computed<RecordBoardQuery | undefined>(() => {
+  if (!initialized.value || !isBoard.value) return undefined;
+  const v = currentView.value;
+  const qText = q.value.trim() || undefined;
+  if (v && v.display === 'board' && !modified.value) return { viewId: v.id, q: qText };
+  return { config: boardConfig.value!, filter: pruneCondition(filter.value) ?? null, sort: sort.value, q: qText, mineOnly: mineOnly.value || undefined };
+});
 const boardQuery = useRecordBoard(moduleKey, boardBody);
 
 const allFields = computed(() => schema.value?.blocks.flatMap((b) => b.fields) ?? []);
@@ -111,6 +118,7 @@ function applyView(v?: ListView) {
   columnIds.value = v && v.display !== 'board' ? v.columns : null;
   display.value = v?.display ?? 'list';
   boardConfig.value = v?.config ?? undefined;
+  mineOnly.value = !!v?.mineOnly;
   page.value = 1;
 }
 function setDisplay(v: ViewDisplay) {
@@ -139,13 +147,13 @@ watch([schema, fresh, moduleKey], () => {
   initializedFor.value = moduleKey.value;
 }, { immediate: true });
 
-const signature = (d: ViewDisplay, f: ConditionNode | undefined, s: ViewSort[], c: number[], cfg: RecordBoardConfig | null | undefined) =>
-  JSON.stringify([d, pruneCondition(f) ?? null, s, d === 'board' ? [] : c, d === 'board' ? configSignature(cfg) : '']);
+const signature = (d: ViewDisplay, f: ConditionNode | undefined, s: ViewSort[], c: number[], cfg: RecordBoardConfig | null | undefined, mine: boolean) =>
+  JSON.stringify([d, pruneCondition(f) ?? null, s, d === 'board' ? [] : c, d === 'board' ? configSignature(cfg) : '', mine]);
 const shownDisplay = computed<ViewDisplay>(() => (isBoard.value ? 'board' : 'list'));
 const modified = computed(() => {
   const v = currentView.value;
-  return !!v && signature(shownDisplay.value, filter.value, sort.value, effectiveColumns.value, boardConfig.value)
-    !== signature(v.display ?? 'list', v.filter, v.sort, v.columns, v.config);
+  return !!v && signature(shownDisplay.value, filter.value, sort.value, effectiveColumns.value, boardConfig.value, mineOnly.value)
+    !== signature(v.display ?? 'list', v.filter, v.sort, v.columns, v.config, !!v.mineOnly);
 });
 
 watch(() => recordsQuery.data.value, (d) => {
@@ -251,13 +259,13 @@ const updateView = useUpdateView();
 const deleteView = useDeleteView();
 /** 存檢視的本文：看板存 display、config，columns 傳空陣列（§6.5）；清單照舊不帶 display。 */
 const currentBody = (isDefault: boolean) => ({
-  filter: pruneCondition(filter.value) ?? null, sort: sort.value, isDefault,
+  filter: pruneCondition(filter.value) ?? null, sort: sort.value, isDefault, mineOnly: mineOnly.value,
   ...(isBoard.value ? { columns: [], display: 'board' as const, config: boardConfig.value } : { columns: effectiveColumns.value }),
 });
 
-function saveAs(v: { name: I18nText; shared: boolean; isDefault: boolean }) {
-  createView.mutate({ moduleKey: moduleKey.value, body: { ...v, ...currentBody(v.isDefault) } }, {
-    onSuccess: (created) => { currentViewId.value = created.id; },
+function saveAs(v: { name: I18nText; shared: boolean; isDefault: boolean; mineOnly: boolean }) {
+  createView.mutate({ moduleKey: moduleKey.value, body: { ...currentBody(v.isDefault), ...v } }, {
+    onSuccess: (created) => { currentViewId.value = created.id; mineOnly.value = !!created.mineOnly; },
     onError: notifyViewError,
   });
 }
@@ -269,7 +277,7 @@ function setDefault() {
   const v = currentView.value;
   if (!v) return;
   const body = {
-    name: v.name, columns: v.columns, filter: v.filter ?? null, sort: v.sort, isDefault: true,
+    name: v.name, columns: v.columns, filter: v.filter ?? null, sort: v.sort, isDefault: true, mineOnly: !!v.mineOnly,
     ...(v.display === 'board' ? { display: 'board' as const, config: v.config } : {}),
   };
   updateView.mutate({ moduleKey: moduleKey.value, id: v.id, body }, { onError: notifyViewError });
@@ -385,7 +393,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
           />
         </div>
         <ViewMenu
-          class="list-toolbar__view" :views="views" :current="currentView" :modified="modified"
+          class="list-toolbar__view" :views="views" :current="currentView" :modified="modified" :mine-only="mineOnly"
           @select="(id) => applyView(views.find((v) => v.id === id))"
           @save-as="saveAs" @update="updateCurrent" @remove="removeCurrent" @set-default="setDefault"
         />

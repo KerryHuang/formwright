@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
@@ -75,19 +76,22 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
             // headerGuard 放進查詢，不把所有表頭載入記憶體再篩（審查建議 6）；下面逐列判斷仍保留，onlyLineId 路徑靠它
             IReadOnlyList<FieldValueIn> guardFilter = guardField is null ? []
                 : [new FieldValueIn(guardField.Key, pick.HeaderGuard!.OptionIds.Select(o => $"opt_{o}").ToList())];
-            headers = (await records.ListWhereValuesInAsync(scope.HeaderModule.Id, guardFilter, scope.HeaderPerms?.OwnerUserIds, ct))
+            headers = (await records.ListWhereValuesInAsync(scope.HeaderModule.Id, guardFilter, scope.HeaderPerms?.Records ?? RecordScope.All, ct))
                 .ToDictionary(h => h.Id);
             lines = headers.Count == 0 ? [] : await records.ListByRefKeysAsync(scope.ParentField.Id,
                 headers.Keys.Select(k => k.ToString(CultureInfo.InvariantCulture)).ToList(), ct);
         }
 
+        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）
+        IReadOnlySet<long>? inScope = scope.HeaderPerms is { } hp
+            ? await records.ListVisibleIdsAsync(scope.HeaderModule.Id, headers.Keys.ToList(), hp.Records.And(scope.LinePerms!.Records), ct, includeDeleted: true)
+            : null;
         var result = new List<LinePickCandidate>();
         foreach (var line in lines)
         {
             var values = RecordValueProcessor.Parse(line.ValuesJson);
             if (HeaderOf(scope, values) is not { } headerId || !headers.TryGetValue(headerId, out var header)) continue;
-            if (scope.HeaderPerms is { } hp && (!hp.InScope(header.OwnerUserId)
-                || !scope.LinePerms!.InScope(header.OwnerUserId))) continue;
+            if (inScope is not null && !inScope.Contains(header.Id)) continue;
             if (guardField is not null && !InOptions(RecordValueProcessor.Parse(header.ValuesJson), guardField, pick.HeaderGuard!.OptionIds)) continue;
             if (pick.Where is { } where && !await filter.MatchesAsync(where, scope.LineModule, values, ct)) continue;
             var lineNo = scope.LinePerms is { } lp ? RecordAutoNumbers.LineNoOf(scope.LineModule, lp, line.Id, values) : line.Id.ToString(CultureInfo.InvariantCulture);

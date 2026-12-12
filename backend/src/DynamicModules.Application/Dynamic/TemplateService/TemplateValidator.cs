@@ -166,6 +166,7 @@ public static partial class TemplateValidator
         }
 
         var isDetail = m.Blocks.SelectMany(b => b.Fields).Any(IsDetailReference);
+        ValidateSubject(m, fields, isDetail, errors);
         if (isDetail && m.Permissions.Count > 0) errors.Add($"{mc}: 明細模組不能設定權限（沿用表頭）");
         foreach (var perm in m.Permissions)
         {

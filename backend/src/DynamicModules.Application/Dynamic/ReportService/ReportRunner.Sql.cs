@@ -1,3 +1,5 @@
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.ValueObjects;
 using System.Globalization;
 using System.Text.Json;
@@ -243,7 +245,7 @@ public partial class ReportRunner
             filters.Add(new(df, ReportSqlOp.Range, [w.From.ToDateTime(TimeOnly.MinValue), w.ToInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue)]));
 
         if (reasons.Count > 0) return new(null, reasons);
-        return new(new ReportSqlQuery(new ReportSqlScope(mainSide.Module.Id, mainSide.Perms!.OwnerUserIds), groups, measures, filters,
+        return new(new ReportSqlQuery(new ReportSqlScope(mainSide.Module.Id, mainSide.Perms!.RowsScope(mainSide.Module)), groups, measures, filters,
             [.. planner.Checks], [.. planner.Stamps], options.MaxRows), reasons);
     }
 
@@ -398,8 +400,8 @@ public partial class ReportRunner
             return null;
         }
         var result = await queries.ListNarrowedAsync(
-            new ReportSqlScope(mainSide.Module.Id, mainSide.Perms!.OwnerUserIds), narrowing,
-            childSide is null ? null : new ReportSqlScope(childSide.Module.Id, childSide.Perms!.OwnerUserIds), link?.Id ?? 0,
+            new ReportSqlScope(mainSide.Module.Id, mainSide.Perms!.RowsScope(mainSide.Module)), narrowing,
+            childSide is null ? null : new ReportSqlScope(childSide.Module.Id, childSide.Perms!.RowsScope(childSide.Module)), link?.Id ?? 0,
             options.MaxLoadRows + 1, ct);
         // 逾時照原樣交回，呼叫端回逾時錯誤；改成載入整個模組只會把負載放大
         if (result.FallbackReason == ReportSqlOutcome.TimeoutReason) return result;

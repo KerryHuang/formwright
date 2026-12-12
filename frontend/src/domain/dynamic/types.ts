@@ -761,12 +761,17 @@ export interface ModuleDetail {
   detailOf?: string;
   /** Absent means on. */
   tasksEnabled?: boolean;
+  /** 資料範圍依據（記錄主體）：本部門、本部門含下級、「是我」靠它判斷記錄屬於誰。 */
+  subjectPersonFieldId?: number | null;
+  subjectDepartmentFieldId?: number | null;
   blocks: DesignerBlock[];
 }
 
 export type FilterOperator =
   | 'eq' | 'ne' | 'in' | 'notIn' | 'gt' | 'gte' | 'lt' | 'lte' | 'between'
-  | 'contains' | 'startsWith' | 'withinNextDays' | 'withinLastDays' | 'beforeToday' | 'isEmpty' | 'isNotEmpty';
+  | 'contains' | 'startsWith' | 'withinNextDays' | 'withinLastDays' | 'beforeToday' | 'isEmpty' | 'isNotEmpty'
+  /** 只在清單、檢視、報表篩選的使用者欄位可用（shared/list-filter-operators.json）；規則、檢查、事件條件不可用。 */
+  | 'isMe' | 'userActive';
 
 /** `field` is Field.Id (0 or undefined while no field is picked in the editor). */
 export interface FieldCondition {
@@ -798,11 +803,13 @@ export interface ListView {
   staleFieldIds: number[];
   /** 顯示方式（階段 5 設計 §6.2）；舊回應沒有時當清單。 */
   display?: ViewDisplay;
+  /** 「只看我負責的」；舊回應沒有時當 false。 */
+  mineOnly?: boolean;
   /** 看板設定；清單檢視省略。看不到或已停用的卡片、顏色欄位已由後端剔除。 */
   config?: RecordBoardConfig | null;
 }
 
-export type DataScope = 'all' | 'group' | 'own';
+export type DataScope = 'all' | 'group' | 'own' | 'department' | 'departmentTree';
 
 export interface Privileges {
   read: boolean;
@@ -857,7 +864,7 @@ export type DeleteBlockerKind =
   | 'moduleActive' | 'liveRecords' | 'fieldActive' | 'fieldData' | 'titleField' | 'lastBlock' | 'referenceField'
   | 'rollup' | 'formula' | 'parentDefault' | 'fill' | 'parentFilter' | 'workflow' | 'conversion' | 'rule' | 'view' | 'report' | 'dashboard' | 'personalDashboard'
   | 'event' | 'check' | 'ledger' | 'approvalFlow' | 'taskRule' | 'appNotClosed' | 'appDependent' | 'masterInUse'
-  | 'traceTotalSource' | 'lineTraceDerive' | 'autoTransition' | 'toleranceField' | 'defaultChain' | 'integrationHistory';
+  | 'traceTotalSource' | 'lineTraceDerive' | 'autoTransition' | 'toleranceField' | 'defaultChain' | 'integrationHistory' | 'subject';
 
 /** 擋下刪除的原因或引用來源；count 只用於 liveRecords 與 fieldData。 */
 export interface DeleteBlocker {

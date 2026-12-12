@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 29,
+  "formatVersion": 31,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "crm",
-    "version": "2.2.0",
+    "version": "2.3.0",
     "name": {
       "zh-TW": "客戶開發",
       "en-US": "Customer Development",
@@ -67,6 +67,9 @@
       },
       "kind": "standalone",
       "titleField": "name",
+      "subject": {
+        "person": "owner"
+      },
       "blocks": [
         {
           "code": "main",
@@ -329,6 +332,9 @@
       },
       "kind": "standalone",
       "titleField": "name",
+      "subject": {
+        "person": "owner"
+      },
       "blocks": [
         {
           "code": "main",
@@ -627,6 +633,9 @@
       },
       "kind": "standalone",
       "titleField": "subject",
+      "subject": {
+        "person": "owner"
+      },
       "blocks": [
         {
           "code": "main",

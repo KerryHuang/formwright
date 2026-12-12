@@ -65,20 +65,15 @@ public static class DynamicQueryBuilder
         return (countSql, pageSql, ctx.Parameters);
     }
 
-    /// <summary>清單、看板共用的 WHERE：模組、未刪除、擁有者範圍、篩選、簽核、來源、關鍵字（全部參數化）。</summary>
+    /// <summary>清單、看板共用的 WHERE：模組、未刪除、資料範圍（範圍物件）、篩選、簽核、來源、關鍵字（全部參數化）。</summary>
     private static StringBuilder Where(RecordQuery q, Ctx ctx, ISqlDialect dialect)
     {
         var where = new StringBuilder($"r.\"ModuleId\" = @m AND r.\"DeleteFlag\" = {dialect.Bool(false)}");
         ctx.Parameters.Add("m", q.ModuleId);
-        if (q.OwnerUserIds is not null)
-        {
-            if (q.OwnerUserIds.Count == 0) where.Append(" AND 1 = 0");
-            else
-            {
-                var names = q.OwnerUserIds.Select((id, i) => { ctx.Parameters.Add($"o{i}", id); return $"@o{i}"; });
-                where.Append(" AND r.\"OwnerUserId\" IN (").Append(string.Join(", ", names)).Append(')');
-            }
-        }
+        var n = 0;
+        var scope = new ScopeSql(v => { var name = $"o{n++}"; ctx.Parameters.Add(name, v); return "@" + name; }, dialect)
+            .Where(q.Scope ?? Domain.Authorization.RecordScope.All, "r");
+        if (scope is not null) where.Append(" AND ").Append(scope);
         if (q.Filter is not null) where.Append(" AND ").Append(Node(q.Filter, ctx, q.Today));
         if (q.Approval is { } approval)
         {

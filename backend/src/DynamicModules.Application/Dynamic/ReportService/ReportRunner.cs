@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using System.Globalization;
@@ -29,7 +30,8 @@ public partial class ReportRunner(
     IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, IDynamicAccessGuard guard,
     ReferenceResolver resolver, FieldTypeRegistry registry, IBusinessTime time, ReportOptions options,
     AuthSettings auth, ISystemSettingRepository settings, IReportQueryRepository queries, IPolicyReader policies,
-    TaskReportSource taskReports, CachedSystemPolicy systemPolicy, RequestLocale requestLocale, IMessageCatalog messages)
+    TaskReportSource taskReports, CachedSystemPolicy systemPolicy, RequestLocale requestLocale, IMessageCatalog messages,
+    ConditionViewerSource viewers)
 {
     public const long EntityTitleFieldId = 0;
 
@@ -105,7 +107,7 @@ public partial class ReportRunner(
     {
         // 卡片自己的排序取代報表的；排序鍵也走 AllRefs，用到看不到的欄位照樣整張擋下
         if (o.SortKey is not null) d = d with { Sort = [new ReportSort(o.SortKey, o.SortDesc)] };
-        d = await ExpandDepartmentTreesAsync(d, ct);
+        d = await ExpandRunTimeOperatorsAsync(d, ct);
         var basis = await BasisDateAsync(ct);
         var frozen = basis != time.Today;
         // 沒指定語系用請求語系、指定了停用或不認得的用預設語系（D4）
@@ -258,13 +260,13 @@ public partial class ReportRunner(
             : await TryNarrowAsync(d, o, bound, mainSide, childSide, link, basis, offset, resolved, fallbackReasons, ct);
         if (narrowed?.FallbackReason == ReportSqlOutcome.TimeoutReason) return new SourceLoad(SqlTimeoutResult(lc, basis, frozen), null);
         IReadOnlyList<Record> mainRows = narrowed?.Main
-            ?? await records.ListForReportAsync(main.Id, mainSide.Perms!.OwnerUserIds, options.MaxLoadRows + 1, ct);
+            ?? await records.ListForReportAsync(main.Id, mainSide.Perms!.RowsScope(main), options.MaxLoadRows + 1, ct);
         if (mainRows.Count > options.MaxLoadRows) return tooManyToLoad();
         IReadOnlyList<Record> childRows = [];
         if (childSide is not null)
         {
             childRows = narrowed?.Child
-                ?? await records.ListForReportAsync(childSide.Module.Id, childSide.Perms!.OwnerUserIds, options.MaxLoadRows + 1, ct);
+                ?? await records.ListForReportAsync(childSide.Module.Id, childSide.Perms!.RowsScope(childSide.Module), options.MaxLoadRows + 1, ct);
             if (childRows.Count > options.MaxLoadRows) return tooManyToLoad();
         }
 

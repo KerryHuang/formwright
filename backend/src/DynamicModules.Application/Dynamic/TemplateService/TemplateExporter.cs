@@ -17,8 +17,8 @@ namespace DynamicModules.Application.Dynamic.TemplateService;
 /// </summary>
 public sealed partial class TemplateExporter(IModuleRepository modules, IPermissionRepository permissions, IListViewRepository views, Common.RequestLocale requestLocale, Common.Localization.IMessageCatalog messages)
 {
-    /// <summary>module 要含子層（GetByKeyAsync includeChildren）。</summary>
-    public async Task<TemplatePackage> ExportAsync(Module module, CancellationToken ct)
+    /// <summary>module 要含子層（GetByKeyAsync includeChildren）。Errors 不為空時整份不能匯出（呼叫端回 409）。</summary>
+    public async Task<(TemplatePackage Package, List<string> Errors)> ExportAsync(Module module, CancellationToken ct)
     {
         var members = new List<Module> { module };
         foreach (var (child, _) in await modules.ListDetailModulesAsync(module.Key, ct))
@@ -26,8 +26,8 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 members.Add(full);
 
         var exported = await ExportMembersAsync(members, m => m.Key, null, ct);
-        return new TemplatePackage(TemplatePackage.CurrentFormatVersion, module.Key, module.NameI18n, null, exported.Modules,
-            exported.Warnings.Count > 0 ? exported.Warnings : null);
+        return (new TemplatePackage(TemplatePackage.CurrentFormatVersion, module.Key, module.NameI18n, null, exported.Modules,
+            exported.Warnings.Count > 0 ? exported.Warnings : null), exported.Errors);
     }
 
     /// <summary>
@@ -46,6 +46,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         var groups = (await permissions.ListGroupsAsync(ct)).OrderBy(g => g.Id).ToList();
         var result = new List<TemplateModule>();
         var fieldIds = new Dictionary<TemplateField, long>(ReferenceEqualityComparer.Instance);
+        var errors = new List<string>();
         TemplateField Tracked(Field f, TemplateField exported)
         {
             fieldIds[exported] = f.Id;
@@ -64,11 +65,22 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
             // 標題樣板存欄位 Id，匯出換成代號；樣板用到的欄位不能停用，所以一定都有匯出
             var titleTemplate = m.TitleTemplate is null ? null : Domain.Modules.TitleTemplate.Map(m.TitleTemplate,
                 id => long.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var fid) && ctx.Exported.Contains(fid) ? ctx.FieldCode(ctx.Fields[fid]) : null);
+            // 資料範圍依據：寫不出來的（貢獻欄位、參照目標表達不了）不能當成沒設定——那會讓重新開啟後改用建立者判斷範圍，整份拒絕（hr1b 審查 r1 必修 1）
+            string? SubjectCode(long? id)
+            {
+                if (id is not { } f) return null;
+                if (ctx.Exported.Contains(f)) return ctx.FieldCode(ctx.Fields[f]);
+                var label = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == f)?.LabelI18n.Resolve(requestLocale.Current) ?? $"#{f}";
+                errors.Add(messages.Get(requestLocale.Current, Common.MessageText.ExportSubjectFieldNotExported, m.NameI18n.Resolve(requestLocale.Current), label));
+                return null;
+            }
+            var subject = m.SubjectPersonFieldId is null && m.SubjectDepartmentFieldId is null
+                ? null : new TemplateSubject(SubjectCode(m.SubjectPersonFieldId), SubjectCode(m.SubjectDepartmentFieldId));
             result.Add(new TemplateModule(codeOf(m), m.Key, m.NameI18n, m.Icon, m.SectionText(), m.Kind, m.HostEntityKey, title,
                 blocks, rules, shared, IsDetail(m) ? [] : await PermissionsAsync(m, groups, ct), TitleTemplate: titleTemplate,
-                TasksEnabled: m.TasksEnabled ? null : false));
+                TasksEnabled: m.TasksEnabled ? null : false, Subject: subject));
         }
-        return new ExportedModules(result, ctx.Warnings, ctx.Names()) { FieldIds = fieldIds };
+        return new ExportedModules(result, ctx.Warnings, ctx.Names()) { FieldIds = fieldIds, Errors = errors };
     }
 
     /// <summary>只有群組層的動作權限與資料範圍；個人、欄位層、選項範圍不匯出。</summary>
@@ -90,6 +102,9 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
 
         /// <summary>匯出的欄位定義（比物件參考，不比內容）→ 欄位 Id：代號可能重複時仍分得出是哪一個欄位。</summary>
         public Dictionary<TemplateField, long> FieldIds { get; init; } = [];
+
+        /// <summary>不為空時整份不能匯出：資料範圍依據寫不出來（hr1b 審查 r1 必修 1）。</summary>
+        public List<string> Errors { get; init; } = [];
     }
 
     private static bool IsDetail(Module m) =>
@@ -573,7 +588,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
             if (columns.Count < v.Columns.Count || sort.Count < v.Sort.Count || filterLost || boardLost)
                 Warnings.Add(Text(Common.MessageText.ExportViewSkipped, v.NameI18n.Resolve(_lc)));
             return new TemplateView(v.NameI18n, columns, filter is null ? null : JsonSerializer.SerializeToElement(filter), sort, v.IsDefault,
-                board is null ? null : ViewDisplay.Board, board);
+                board is null ? null : ViewDisplay.Board, board, v.MineOnly ? true : null);
         }
 
         /// <summary>條件的 field、fieldRef 換成欄位代號，下拉欄位的 opt_&lt;id&gt; 換成 opt_o_&lt;id&gt;；有解析不了的引用回 null。</summary>

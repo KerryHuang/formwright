@@ -17,7 +17,7 @@ namespace DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords
 public class ExportRecordsHandler(
     IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, FieldTypeRegistry registry,
     IBusinessTime time, IDynamicAccessGuard guard, ReferenceResolver resolver, ExportOptions options, PolicyService.CachedSystemPolicy policy,
-    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages)
+    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ConditionViewerSource viewers)
     : IRequestHandler<ExportRecordsRequest, ServiceResult>
 {
     private const string CsvType = "text/csv; charset=utf-8";
@@ -40,7 +40,7 @@ public class ExportRecordsHandler(
         var isCsv = request.Format == "csv";
         if (!isCsv && request.Format != "xlsx") errors["format"] = ["格式只能是 csv 或 xlsx"];
         var query = await RecordQueryBuilder.BuildAsync(modules, registry, module, perms, request.Filter, request.SortBy,
-            request.SortOrder, request.Q, request.Approval, time.Today, 1, 1, errors, ct);
+            request.SortOrder, request.Q, request.Approval, time.Today, 1, 1, errors, ct, viewer: await viewers.GetAsync(ct), mineOnly: request.MineOnly);
         if (query is null) return ServiceResult.Invalid(errors);
 
         // 先只查總數，超過上限就不載入資料列

@@ -36,7 +36,7 @@ public record TemplateModule(
     [property: JsonConverter(typeof(SectionTextJsonConverter))] I18nText? Section, ModuleKind Kind,
     string? HostEntityKey, string? TitleField, List<TemplateBlock> Blocks, List<TemplateRule> Rules,
     List<TemplateView> Views, List<TemplatePermission> Permissions, bool? Extensible = null, string? TitleTemplate = null,
-    bool? TasksEnabled = null)
+    bool? TasksEnabled = null, TemplateSubject? Subject = null)
 {
     public List<TemplateBlock> Blocks { get; init; } = Blocks ?? [];
     public List<TemplateRule> Rules { get; init; } = Rules ?? [];
@@ -76,13 +76,20 @@ public record TemplateRule(RuleKind Kind, List<string> Targets, JsonElement Cond
 
 /// <summary>
 /// Display 省略＝list；board 時 Board 必填、Columns 為空（套件格式 29 起，階段 5 設計 §6.6）。
+/// MineOnly：「只看我負責的」（套件格式 31 起，HRM 設計 §8.5）。
 /// </summary>
 public record TemplateView(I18nText Name, List<string> Columns, JsonElement? Filter, List<TemplateSort> Sort, bool IsDefault,
-    string? Display = null, TemplateBoard? Board = null)
+    string? Display = null, TemplateBoard? Board = null, bool? MineOnly = null)
 {
     public List<string> Columns { get; init; } = Columns ?? [];
     public List<TemplateSort> Sort { get; init; } = Sort ?? [];
 }
+
+/// <summary>
+/// 記錄主體（資料範圍依據，套件格式 31 起，HRM 設計 §8.2）：本模組表頭欄位代號。Person 是使用者欄位，或參照欄位（目標模組的主體人員是使用者欄位，只准一層）；
+/// Department 是部門參照欄位。兩者都省略等於沒宣告。
+/// </summary>
+public record TemplateSubject(string? Person = null, string? Department = null);
 
 /// <summary>看板設定，欄位用代號（同檢視的看板設定，§6.2）：分欄、卡片欄位（最多 6 個）、顏色、隱藏空欄、欄排序 count|title。</summary>
 public record TemplateBoard(string GroupBy, List<string>? CardFields = null, string? ColorBy = null, bool? HideEmptyColumns = null, string? ColumnOrder = null);

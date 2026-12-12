@@ -427,13 +427,13 @@ namespace DynamicModules.Persistence.Postgres.Migrations
 
                     b.HasIndex("GroupId");
 
-                    b.HasIndex("ModuleId", "GroupId", "Action")
-                        .IsUnique()
-                        .HasFilter("\"AppId\" IS NULL");
-
                     b.HasIndex("AppId", "ModuleId", "GroupId", "Action")
                         .IsUnique()
                         .HasFilter("\"AppId\" IS NOT NULL");
+
+                    b.HasIndex("ModuleId", "GroupId", "Action", "Scope")
+                        .IsUnique()
+                        .HasFilter("\"AppId\" IS NULL");
 
                     b.ToTable("Dynamic_AppGrant", null, t =>
                         {
@@ -2431,6 +2431,9 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                     b.Property<bool>("IsDefault")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("MineOnly")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("ModifiedTime")
                         .HasColumnType("timestamp without time zone");
 
@@ -3204,6 +3207,12 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .HasColumnType("text")
                         .UseCollation("C");
 
+                    b.Property<long?>("SubjectDepartmentFieldId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SubjectPersonFieldId")
+                        .HasColumnType("bigint");
+
                     b.Property<bool>("TasksEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -3246,12 +3255,11 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .UseCollation("C");
 
                     b.Property<string>("Scope")
-                        .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("text")
                         .UseCollation("C");
 
-                    b.HasKey("ModuleId", "GroupId", "Action");
+                    b.HasKey("ModuleId", "GroupId", "Action", "Scope");
 
                     b.HasIndex("GroupId");
 

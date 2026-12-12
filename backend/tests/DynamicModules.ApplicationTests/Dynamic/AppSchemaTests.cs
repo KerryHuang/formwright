@@ -119,6 +119,18 @@ public class AppSchemaTests
         // 格式 29（v1）：看板檢視整份拿掉（清單檢視沒有 display、board）
         foreach (var views in (package["modules"]?.AsArray() ?? []).Select(m => m!["views"]).OfType<JsonArray>())
             foreach (var v in views.Where(v => v!["display"] is not null || v["board"] is not null).ToList()) views.Remove(v);
+        // 格式 31（hr1b）：模組 subject、檢視 mineOnly 拿掉，用了 isMe／userActive 的檢視整份拿掉，本部門範圍改回全部
+        foreach (var module in (package["modules"]?.AsArray() ?? []).OfType<JsonObject>())
+        {
+            module.Remove("subject");
+            if (module["views"] is JsonArray mv)
+            {
+                foreach (var v in mv.Where(v => v!["filter"]?.ToJsonString() is { } f && (f.Contains("\"isMe\"") || f.Contains("\"userActive\""))).ToList()) mv.Remove(v);
+                foreach (var v in mv.OfType<JsonObject>()) v.Remove("mineOnly");
+            }
+            foreach (var perm in (module["permissions"]?.AsArray() ?? []).OfType<JsonObject>())
+                if ((string?)perm["scope"] is "department" or "departmentTree") perm["scope"] = "all";
+        }
         foreach (var definition in (package["reports"]?.AsArray() ?? []).Select(r => r!["definition"]).OfType<JsonObject>())
         {
             definition.Remove("subtotals");   // 格式 26（s3b3）

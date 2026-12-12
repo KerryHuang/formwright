@@ -62,6 +62,7 @@ public static class AuditActions
         new("group.systemPrivileges", Group, H),
         // 權限
         new("permission.update", Permission, H),
+        new("permission.subject", Permission, H),
         // 政策
         new("policy.set", Policy, W),
         new("policy.moduleSet", Policy, W),

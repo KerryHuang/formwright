@@ -8,7 +8,8 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { operatorsFor as ruleOperatorsFor, refComparable, refOperatorsFor } from 'src/domain/dynamic/rule-engine';
 import type { ConditionNode, FieldCondition, FilterOperator, SchemaField } from 'src/domain/dynamic/types';
 import { useIdentityStore } from 'src/stores/use-identity-store';
-import { fieldTypeRegistry, operatorsFor } from '../field-type-registry';
+import { isViewerOperator } from 'src/domain/dynamic/list-operators';
+import { fieldTypeRegistry, listOperatorsFor, operatorsFor } from '../field-type-registry';
 
 const TEXT_TYPES = ['text', 'email', 'phone', 'url', 'autonumber'];
 
@@ -17,9 +18,9 @@ interface Row { cond: FieldCondition; raw?: string }
 /**
  * Single-level all/any editor. It emits the unpruned condition on every change (rows still being filled stay in the editor);
  * the owner prunes when it applies or saves. `allowFieldRef` is the rule context: it adds "compare with another field"
- * and the rule operator table (textarea may use isEmpty/isNotEmpty); list filters leave it off. `disable` makes every control inert (read-only viewers; a fieldset cannot reach q-select).
+ * and the rule operator table (textarea may use isEmpty/isNotEmpty); list filters leave it off. `allowViewerOps` adds the list-only operators (isMe, userActive) for list and view filters; rules, checks and events never set it. `disable` makes every control inert (read-only viewers; a fieldset cannot reach q-select).
  */
-const props = defineProps<{ fields: SchemaField[]; modelValue?: ConditionNode; allowFieldRef?: boolean; disable?: boolean }>();
+const props = defineProps<{ fields: SchemaField[]; modelValue?: ConditionNode; allowFieldRef?: boolean; allowViewerOps?: boolean; disable?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: ConditionNode | undefined] }>();
 const { t, locale } = useI18n();
 const identity = useIdentityStore();
@@ -47,7 +48,7 @@ function publish() {
   emit('update:modelValue', JSON.parse(emitted) as ConditionNode);
 }
 
-const opsOf = (f: SchemaField) => (props.allowFieldRef ? ruleOperatorsFor(f) : operatorsFor(f));
+const opsOf = (f: SchemaField) => (props.allowFieldRef ? ruleOperatorsFor(f) : props.allowViewerOps ? listOperatorsFor(f) : operatorsFor(f));
 const fieldOptions = computed(() => props.fields.map((f) => ({ value: String(f.id), label: resolveI18n(f.label, locale.value) })));
 const modeOptions = computed(() => [
   { value: 'all', label: t('dynamic.filter.matchAll') },
@@ -65,11 +66,12 @@ function setField(row: Row, id: string | string[] | null) {
 }
 function setOp(row: Row, op: FilterOperator) {
   const f = fieldOf(row.cond.field);
-  if (operatorNeedsValue(op) !== operatorNeedsValue(row.cond.op) || (isRef(row.cond) && !(f && refOperatorsFor(f).includes(op)))) {
+  if (operatorNeedsValue(op) !== operatorNeedsValue(row.cond.op) || isViewerOperator(op) || isViewerOperator(row.cond.op) || (isRef(row.cond) && !(f && refOperatorsFor(f).includes(op)))) {
     row.cond.value = undefined;
     row.raw = undefined;
   }
   row.cond.op = op;
+  if (op === 'userActive') row.cond.value = true;
   publish();
 }
 function addRow() { rows.value.push({ cond: { field: 0, op: 'eq' } }); publish(); }
@@ -103,7 +105,7 @@ function setRef(row: Row, id: string | string[] | null) {
 function inputOf(f: SchemaField, op: FilterOperator) {
   const d = fieldTypeRegistry[f.type].filterInput(f, op);
   if (!d) return undefined;
-  const p: Record<string, unknown> = { ...d.props, label: resolveI18n(f.label, locale.value) };
+  const p: Record<string, unknown> = { ...d.props, label: op === 'userActive' ? t('dynamic.op.userActive') : resolveI18n(f.label, locale.value) };
   if (Array.isArray(p.options)) {
     p.options = (p.options as { value: string; label: string }[]).map((o) => {
       const opt = f.options.find((x) => x.value === o.value);

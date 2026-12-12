@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Common;
@@ -17,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.ApprovalService;
 
 /// <summary>記錄的簽核摘要與「現在能送簽的目標」；GET records/{id} 與 GET records/{id}/approval 共用。</summary>
 public sealed class ApprovalReader(IApprovalInstanceRepository repo, IDynamicAccessGuard guard, IPermissionRepository permissions, ICurrentUser user,
-    WorkflowService.TransitionAccess access)
+    WorkflowService.TransitionAccess access, IRecordRepository records)
 {
     public const string NoInstance = "none";
 
@@ -32,7 +33,7 @@ public sealed class ApprovalReader(IApprovalInstanceRepository repo, IDynamicAcc
         var candidates = wf.Transitions.Where(t => t.From == from && t.Approval is { Required: true }).ToList();
         if (candidates.Count == 0) return [];
         var edit = (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions;
-        if (edit is null || !edit.InScope(record.OwnerUserId)) return [];
+        if (edit is null || !await records.InScopeAsync(edit, record, ct)) return [];
         var targets = new List<long>();
         PermissionInputs? inputs = null;
         foreach (var t in candidates)
@@ -92,19 +93,19 @@ public sealed class ApprovalReader(IApprovalInstanceRepository repo, IDynamicAcc
     private async Task<bool> SeesWholeAsync(Module module, Record record, ApprovalInstance inst, CancellationToken ct)
     {
         if (inst.InitiatorUserId == user.UserId) return true;
-        if (module.IsReadable() && (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && read.InScope(record.OwnerUserId)) return true;
+        if (module.IsReadable() && (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && await records.InScopeAsync(read, record, ct)) return true;
         return await IsManagerAsync(module, record, ct);
     }
 
     /// <summary>模組可讀、Approve 動作軸、記錄在資料範圍內（簽核管理員，設計 §7.8）。</summary>
     public async Task<bool> IsManagerAsync(Module module, Record record, CancellationToken ct) =>
         module.IsReadable() && (await guard.AuthorizeAsync(module, PermissionAction.Approve, ct)).Permissions is { } approve
-        && approve.InScope(record.OwnerUserId);
+        && await records.InScopeAsync(approve, record, ct);
 
     /// <summary>動作前的管理員閘門：模組已關閉時 guard 擋 Approve 軸，改看 Read（含資料範圍），讓讀得到的人得到 409、其他人 403。</summary>
     public async Task<bool> ManagerGateAsync(Module module, Record record, CancellationToken ct) =>
         module.Status == ModuleStatus.Closed
-            ? (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && read.InScope(record.OwnerUserId)
+            ? (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && await records.InScopeAsync(read, record, ct)
             : await IsManagerAsync(module, record, ct);
 
     /// <summary>
@@ -161,7 +162,7 @@ public class GetRecordApprovalHandler(
 
         var me = user.UserId;
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        var canRead = read is not null && read.InScope(record.OwnerUserId);
+        var canRead = read is not null && await records.InScopeAsync(read, record, ct);
         // 可動作者的彙總照臨時讀取的來源檢查（#171），歷程遮蔽與記錄頁一致
         if (read is not null) read = await grant.WithRollupsAsync(module, record, read, PermissionAction.Read, ct);
         var manager = await reader.IsManagerAsync(module, record, ct);
@@ -281,8 +282,7 @@ public class GetApprovalTasksHandler(
                 foreach (var group in (await repo.ListByModulesAsync(scopes.Keys.ToList(), ct)).GroupBy(i => i.ModuleId))
                 {
                     // 不限範圍時也走 ListVisibleIdsAsync：排除已刪除的記錄，和限範圍一致
-                    var owners = scopes[group.Key].OwnerUserIds;
-                    var inScope = await records.ListVisibleIdsAsync(group.Key, group.Select(i => i.RecordId).Distinct().ToList(), owners, ct);
+                    var inScope = await records.ListVisibleIdsAsync(group.Key, group.Select(i => i.RecordId).Distinct().ToList(), scopes[group.Key].Records, ct);
                     instances.AddRange(group.Where(i => inScope.Contains(i.RecordId)));
                 }
                 break;
@@ -324,7 +324,7 @@ public class GetApprovalTasksHandler(
                 {
                     if (remaining.Count == 0) break;
                     if ((await guard.AuthorizeAsync(m, action, ct)).Permissions is not { } p) continue;
-                    var hit = await records.ListVisibleIdsAsync(m.Id, remaining, p.OwnerUserIds, ct);
+                    var hit = await records.ListVisibleIdsAsync(m.Id, remaining, p.Records, ct);
                     visible.UnionWith(hit);
                     remaining = remaining.Where(id => !hit.Contains(id)).ToList();
                 }

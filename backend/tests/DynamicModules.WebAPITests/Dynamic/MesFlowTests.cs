@@ -104,6 +104,7 @@ public class MesFlowTests : IDisposable
         };
         var res = await _admin.PostAsJsonAsync($"{Apps}/packages/sales/open", new { groupMap = map });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        SalesRig.EnsureSalesDepartment(_app);   // hr1b（HRM 設計 §8）：銷售主管看本部門含下級，客戶負責人 sales01 要在他的部門
         // pb4 D-12b：往來對象隨銷售開啟（生產不依賴它），客戶在這裡才建得了
         _customer = await PartnerAsync(_admin, "宏達科技");
         return await JsonOf(res);

@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
@@ -54,7 +55,7 @@ public sealed class AttachmentUploadGate(
         var (record, module, access) = gate;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (blocked, null);
         if (access.Permissions is not { } perms) return (access.Denied!, null);
-        if (!perms.InScope(record.OwnerUserId)) return (RecordReadGate.NotFound(), null);
+        if (!await records.InScopeAsync(perms, record, ct)) return (RecordReadGate.NotFound(), null);
 
         var field = module.Blocks.SelectMany(b => b.Fields)
             .FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Attachment);
@@ -174,7 +175,7 @@ public sealed class DownloadAttachmentHandler(
         if (!module.IsReadable() || ModuleRelations.IsDetail(module)) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
         var access = await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
         var perms = access.Permissions;
-        if (perms is null || (perms.OwnerUserIds is { } owners && !owners.Contains(record.OwnerUserId)))
+        if (perms is null || !await records.InScopeAsync(perms, record, ct))
         {
             // 簽核人的臨時讀取權（簽核設計 §10.1），規則同單筆讀取（含未參與者回與不存在相同的 404）
             if (await grant.ForRecordAsync(module, record, ct) is not { } g)

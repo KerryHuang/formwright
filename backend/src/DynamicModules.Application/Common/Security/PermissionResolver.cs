@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Formulas;
 using DynamicModules.Domain.Modules;
@@ -18,7 +19,7 @@ public static class PermissionResolver
     /// 沒給時，彙總一律隱藏，含無條件筆數（fail closed，#165）。
     /// </param>
     /// <param name="forAction">
-    /// 要執行的動作。模組有逐動作範圍列（共用主檔模組，設計 §6）時，資料範圍取「使用者所屬群組中授予這個動作者」的最寬範圍；
+    /// 要執行的動作。模組有逐動作範圍列（共用主檔模組，設計 §6）時，資料範圍取「使用者所屬群組中授予這個動作者」的範圍聯集；
     /// 沒指定時用讀取的範圍。沒有逐動作範圍列的一般模組不看它，維持所有動作共用讀取範圍。
     /// </param>
     /// <param name="parentHidden">
@@ -32,11 +33,12 @@ public static class PermissionResolver
         var grantSource = accessModule ?? module;
         if (inputs.User.IsSystemAdmin)
         {
-            if (!inputs.AiMasked) return ForSystemAdmin();
+            var mine = ScopeExpansion.Expand([DataScope.Own], grantSource, inputs);
+            if (!inputs.AiMasked) return ForSystemAdmin() with { Mine = mine };
             // MCP 通道的系統管理員：動作與範圍照管理員，只遮「不提供給 AI」與依賴它的欄位（mcp1a 計畫判斷 10 第 3 點）
             var aiOnly = AiExcluded(module);
             HideDependents(module, aiOnly, sources, pricing: true, parentHidden);
-            return Build(new HashSet<PermissionAction>(AllActions), DataScope.All, null, aiOnly, [], []);
+            return Build(new HashSet<PermissionAction>(AllActions), DataScope.All, RecordScope.All, aiOnly, [], []) with { Mine = mine };
         }
 
         var actions = Actions(grantSource.ProgramCode, inputs);
@@ -50,22 +52,20 @@ public static class PermissionResolver
                 .Select(p => inputs.Scopes.FirstOrDefault(s => s.ModuleId == grantSource.Id && s.GroupId == p.GroupId)?.Scope
                              ?? DataScope.All)
                 .ToList();
-        var scope = readScopes.Count > 0 ? readScopes.Max() : DataScope.Own;
-        var owners = scope switch
-        {
-            DataScope.All => null,
-            DataScope.Group => inputs.GroupMateUserIds,
-            _ => new HashSet<string> { inputs.User.UserId }
-        };
+        // 範圍是偏序（HRM 設計 §8.1）：各群組的範圍各自展開成條件項再聯集，不取 Max()；沒有任何範圍列＝本人
+        if (readScopes.Count == 0) readScopes = [DataScope.Own];
+        var scope = DataScopeOrder.Widest(readScopes) ?? DataScope.Own;
+        var records = ScopeExpansion.Expand(readScopes, grantSource, inputs);
 
-        // 金額遮罩是整個模組一起判斷、沒有逐筆遮罩：逐動作範圍下價格的範圍比這次動作的範圍窄（例如讀取 all、價格 own）時，
-        // 解開遮罩會讓範圍外的記錄也露出金額，所以視同沒有價格權限（fail closed，審查必修 3）。一般模組沒有逐動作範圍，不受影響
+        // 金額遮罩是整個模組一起判斷、沒有逐筆遮罩：逐動作範圍下價格的範圍沒有涵蓋這次動作的範圍（例如讀取 all、價格 own）時，
+        // 解開遮罩會讓範圍外的記錄也露出金額，所以視同沒有價格權限（fail closed，審查必修 3）。一般模組沒有逐動作範圍，不受影響。
+        // 「涵蓋」用偏序判斷：每個讀取範圍都要被某個價格範圍涵蓋，不可比較（例：價格本部門、讀取同群組）當不涵蓋（HRM 設計 §8.1）。
         // 個人 Pricing 沒有逐動作範圍，套用這位使用者的讀取範圍（模組層級的遮罩本來就只放行讀取範圍內的記錄），schema 回報與實際一致
         var personalPricing = inputs.UserPrivilege is { CanAmt: true } up && up.ProgramCode == grantSource.ProgramCode;
+        var pricingScopes = actionScopes.Where(s => s.Action == PermissionAction.Pricing).Select(s => s.Scope).ToList();
         var pricing = actions.Contains(PermissionAction.Pricing)
             && (actionScopes.Count == 0 || personalPricing
-                || actionScopes.Where(s => s.Action == PermissionAction.Pricing).Select(s => (DataScope?)s.Scope).Max() is { } pricingScope
-                   && pricingScope >= scope);
+                || pricingScopes.Count > 0 && DataScopeOrder.AllCovered(readScopes, pricingScopes));
 
         var access = inputs.FieldPermissions.Where(p => groups.Contains(p.GroupId)).ToList();
         var hidden = access.Where(p => p.Access == FieldAccess.Hidden).Select(p => p.FieldId).ToHashSet();
@@ -84,7 +84,8 @@ public static class PermissionResolver
         var unselectable = inputs.OptionScopes.GroupBy(s => s.OptionId)
             .Where(g => !g.Any(s => groups.Contains(s.GroupId))).Select(g => g.Key).ToHashSet();
 
-        return Build(actions, scope, owners, hidden, readOnly, unselectable);
+        return Build(actions, scope, records, hidden, readOnly, unselectable)
+            with { Mine = ScopeExpansion.Expand([DataScope.Own], grantSource, inputs) };
     }
 
     /// <summary>
@@ -167,7 +168,7 @@ public static class PermissionResolver
 
     /// <summary>系統管理員的有效權限：全部動作、資料範圍 All、沒有隱藏或唯讀欄位（設計器預覽也用它）。</summary>
     public static EffectivePermissions ForSystemAdmin() =>
-        Build(new HashSet<PermissionAction>(AllActions), DataScope.All, null, [], [], []);
+        Build(new HashSet<PermissionAction>(AllActions), DataScope.All, RecordScope.All, [], [], []);
 
     /// <summary>設計器（DYN00000）只需要動作軸。</summary>
     public static IReadOnlySet<PermissionAction> ResolveProgram(string programCode, PermissionInputs inputs) =>
@@ -192,13 +193,13 @@ public static class PermissionResolver
     };
 
     private static EffectivePermissions Build(
-        HashSet<PermissionAction> actions, DataScope scope, IReadOnlySet<string>? owners,
+        HashSet<PermissionAction> actions, DataScope scope, RecordScope records,
         HashSet<long> hidden, HashSet<long> readOnly, HashSet<long> unselectable)
     {
         static string J<T>(IEnumerable<T> xs) => string.Join(",", xs.Order());
-        var canonical = $"a:{J(actions.Select(a => (int)a))}|s:{(int)scope}|o:{(owners is null ? "*" : J(owners))}"
+        var canonical = $"a:{J(actions.Select(a => (int)a))}|s:{(int)scope}|o:{records.Canonical()}"
                         + $"|h:{J(hidden)}|r:{J(readOnly)}|u:{J(unselectable)}";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))[..8].ToLowerInvariant();
-        return new EffectivePermissions(actions, scope, owners, hidden, readOnly, unselectable, hash);
+        return new EffectivePermissions(actions, scope, records, hidden, readOnly, unselectable, hash);
     }
 }

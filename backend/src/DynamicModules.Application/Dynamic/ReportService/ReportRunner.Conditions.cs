@@ -7,6 +7,7 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Application.Dynamic.ReportService.Data;
+using DynamicModules.Domain.Conditions;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.FieldTypes.Handlers;
@@ -54,19 +55,30 @@ public partial class ReportRunner
     }
 
     /// <summary>
-    /// 「是其中之一（含下級）」（<see cref="ReportRules.InTreeOp"/>，HRM 設計 §7.1）：執行前把所選部門沿 DepartmentScope.Expand 展開成
-    /// 所選部門與所有下層部門（經過停用的照走），改寫成一般的 in；之後的 SQL 與記憶體路徑都只看到 in。篩選、量值條件、列結構報表的列條件都改寫。
-    /// 部門以執行當下的組織為準。原本的值照留（不是數字的值本來就對不到任何部門）。
+    /// 執行時才定案的運算子，執行前改寫成一般的 in；之後的 SQL 與記憶體路徑都只看到 in。篩選、量值條件、列結構報表的列條件都改寫。
+    /// <list type="bullet">
+    /// <item>「是其中之一（含下級）」（<see cref="ReportRules.InTreeOp"/>，HRM 設計 §7.1）：所選部門沿 DepartmentScope.Expand 展開成
+    /// 所選部門與所有下層部門（經過停用的照走）。部門以執行當下的組織為準。原本的值照留（不是數字的值本來就對不到任何部門）。</item>
+    /// <item>「是我」「帳號啟用中」（<see cref="ViewerOperators"/>，HRM 設計 §8.5）：依執行報表的讀者與當下帳號狀態。</item>
+    /// </list>
     /// </summary>
-    private async Task<ReportDefinition> ExpandDepartmentTreesAsync(ReportDefinition d, CancellationToken ct)
+    private async Task<ReportDefinition> ExpandRunTimeOperatorsAsync(ReportDefinition d, CancellationToken ct)
     {
-        static bool IsTree(ReportFilter? f) => f?.Op == ReportRules.InTreeOp;
-        if (!d.Filters.Any(IsTree) && !d.Measures.Any(m => IsTree(m.Condition))
-            && !(d.Layout?.Lines ?? []).Any(l => (l.Filters ?? []).Any(IsTree))) return d;
+        static bool IsViewerOp(ReportFilter f) => Operators.TryGetValue(f.Op, out var op) && ViewerOperators.ForUser.Contains(op);
+        static bool IsRunTime(ReportFilter? f) => f is not null && (f.Op == ReportRules.InTreeOp || IsViewerOp(f));
+        if (!d.Filters.Any(IsRunTime) && !d.Measures.Any(m => IsRunTime(m.Condition))
+            && !(d.Layout?.Lines ?? []).Any(l => (l.Filters ?? []).Any(IsRunTime))) return d;
 
         async Task<ReportFilter> Expand(ReportFilter f)
         {
-            if (!IsTree(f)) return f;
+            if (!IsRunTime(f)) return f;
+            if (IsViewerOp(f))
+            {
+                var op = Operators[f.Op];
+                var active = f.Value is { ValueKind: JsonValueKind.True };
+                var keys = ViewerOperators.Keys(op, active, await viewers.GetAsync(ct), await modules.ListUserIdsAsync(ct));
+                return f with { Op = "in", Value = JsonSerializer.SerializeToElement(keys) };
+            }
             var raw = f.Value is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().Select(Scalar).ToList() : [];
             var selected = raw.Select(x => long.TryParse(x, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : (long?)null)
                 .OfType<long>().ToList();

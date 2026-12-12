@@ -12,6 +12,8 @@ export interface RecordsState {
   sort: ViewSort[];
   q?: string;
   approval?: ApprovalListFilter;
+  /** 檢視選項「只看我負責的」。 */
+  mineOnly?: boolean;
 }
 
 /** The whole state object is part of the queryKey; `enabled` lets the page wait for the default view. */
@@ -21,7 +23,7 @@ export function usePagedRecords(key: Ref<string>, state: Ref<RecordsState>, enab
     queryFn: () => {
       const s = state.value;
       return dynamicApi.getPagedRecords(key.value, {
-        currentPage: s.page, pagesSize: s.size, filter: serializeFilter(s.filter), sort: s.sort, q: s.q, approval: s.approval,
+        currentPage: s.page, pagesSize: s.size, filter: serializeFilter(s.filter), sort: s.sort, q: s.q, approval: s.approval, mineOnly: s.mineOnly,
       });
     },
     // keep the previous rows while loading or after a 400, but never across modules

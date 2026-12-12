@@ -37,6 +37,30 @@ public class SalesIntegrationTests : IDisposable
     private async Task<HttpResponseMessage> DeleteAsync(long id) =>
         await Admin.DeleteAsync($"{Base}/records/{id}?rowVersion={(await _rig.GetAsync(id)).GetProperty("rowVersion").GetString()}");
 
+    /// <summary>
+    /// hr1b 寫入範圍（HRM 設計 §8.3，主控裁決）：手動轉換以操作者自己的權限建單，照樣檢查寫入範圍。
+    /// 商機的負責業務是 sales01，但客戶的負責人是 sales02：sales01 轉出的報價單不在自己的範圍內，回 400 指向客戶欄位、沒建單；
+    /// 業務部主管 manager01（本部門含下級）轉得過。
+    /// </summary>
+    [Fact]
+    public async Task ManualConversion_OutOfTheOperatorsScope_IsRejected_ManagerCanConvert()
+    {
+        await _rig.OpenAsync("crm");
+        await _rig.OpenAsync("sales");
+        var customer = await PartnerAsync(Admin, "遠見電子", owner: "sales02");
+        var opp = await _rig.OpportunityAsync("遠見電子 擴線", customer, "提案報價");
+        var customerKey = (await _rig.KeysAsync(R.Quote))["客戶"];
+        var quotes = _rig.Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count());
+
+        var res = await _app.AsUser("sales01").PostAsJsonAsync(R.ConvertUrl(opp, R.OppToQuote), new { });
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain(customerKey).And.Contain("dynamic.scope.outOfScope");
+        _rig.Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count()).Should().Be(quotes, "整筆回滾，沒有建出報價單");
+
+        await R.OkAsync(await _app.AsUser("manager01").PostAsJsonAsync(R.ConvertUrl(opp, R.OppToQuote), new { }));
+    }
+
     [Fact]
     public async Task DeleteUpstreamWithDownstream_ConflictListsDownstream_ThenAllowed()   // s2e T-S13
     {

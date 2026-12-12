@@ -8,7 +8,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.TemplateService;
 
-/// <summary>範本檔的讀寫設定：camelCase、省略 null、FieldType 小寫、其他列舉 camelCase 字串（同 Program.cs）。</summary>
+/// <summary>範本檔的讀寫設定：camelCase、省略 null、FieldType 小寫、其他列舉 camelCase 字串（只收原字，見 <see cref="StrictEnumConverter"/>）。</summary>
 public static class TemplateJson
 {
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
@@ -18,7 +18,8 @@ public static class TemplateJson
         // 匯出的檔案給人讀：中文不跳脫
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         // 須在 JsonStringEnumConverter 之前：先到先贏
-        Converters = { new LowercaseEnumConverter<FieldType>(), new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        // 其他列舉只收 camelCase 原字（不分大小寫、整數、數字字串都拒絕，hr1b 審查 r1 必修 5）
+        Converters = { new LowercaseEnumConverter<FieldType>(), new StrictEnumConverter() },
         // PrivilegesDto.IsEmpty 是計算屬性，範本檔不寫（API 回應照舊）
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
         {

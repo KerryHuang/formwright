@@ -30,6 +30,9 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     public const string ShowcaseMover = "王雅婷", ShowcaseColleague = "李家豪";
     public const string ShowcaseCompany = "晨曦機械", ShowcaseNewCompany = "遠見電子";
 
+    /// <summary>往來對象的負責人（建立時記在 Facts）：銷售的單據由負責人建立，業務的範圍是「本人」、依客戶負責人（hr1b）。</summary>
+    public static string OwnerOf(DemoRecord partner) => (string)partner.Facts["owner"]!;
+
     /// <summary>銷售走查指定的品項（示範單價 120、單位「盒」）。</summary>
     public const string ShowcaseItemNo = "A-100";
 

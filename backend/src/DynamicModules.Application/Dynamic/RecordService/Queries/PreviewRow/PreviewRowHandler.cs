@@ -112,7 +112,7 @@ public class PreviewRowHandler(
                     row = owner;
                 }
             }
-            return headerPerms.InScope(row.OwnerUserId);
+            return await records.InScopeAsync(headerPerms, row, ct);
         }
     }
 }

@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
@@ -19,7 +20,7 @@ namespace DynamicModules.Application.Dynamic.ImportService;
 /// <summary>一列的結果：Values 是 RecordCreator.ValidateAsync 處理後的值；Errors 的鍵是欄位 key 或 _record（還沒加 rows[] 前綴）。</summary>
 public sealed record ImportRowPlan(int Line, Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors);
 
-public sealed record ImportPlan(Module Module, List<ImportColumn> Columns, List<ImportRowPlan> Rows);
+public sealed record ImportPlan(Module Module, List<ImportColumn> Columns, List<ImportRowPlan> Rows, Common.Security.EffectivePermissions Perms);
 
 /// <summary>
 /// 預覽與確認共用（決策 6）：檔案檢查、欄位對應、預查使用者與參照標題、逐列解析並走 POST records 的同一套驗證。不寫入任何東西。
@@ -115,7 +116,7 @@ public class ImportPlanner(
                 errors.TryAdd(locked.Key, [locked.Message.Resolve(messages, requestLocale.Current)]);
             rows.Add(new ImportRowPlan(row.Line, values, errors));
         }
-        return (new ImportPlan(module, columns, rows), null);
+        return (new ImportPlan(module, columns, rows, perms), null);
     }
 
     private static (ImportPlan?, ServiceResult?) FileError(string message) =>
@@ -181,7 +182,7 @@ public class ImportPlanner(
             var keys = new List<string>();
             for (var page = 1; ; page++)
             {
-                var (items, total) = await records.QueryLightAsync(targetModule.Id, title, perms.OwnerUserIds, page, LookupPageSize, ct);
+                var (items, total) = await records.QueryLightAsync(targetModule.Id, title, perms.RowsScope(targetModule), page, LookupPageSize, ct);
                 keys.AddRange(items.Where(i => i.Title == title).Select(i => i.Id.ToString()));
                 if (items.Count == 0 || page * LookupPageSize >= total) break;
             }
