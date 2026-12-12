@@ -104,7 +104,7 @@ public static class AppJson
         if (Format22KeysInOlderFormat(obj, version) is { Count: > 0 } subLines) return Fail(string.Join("；", subLines));
         if (Format23KeysInOlderFormat(obj, version) is { Count: > 0 } taxCore) return Fail(string.Join("；", taxCore));
         if (Format30KeysInOlderFormat(obj, version) is { Count: > 0 } coreOne) return Fail(string.Join("；", coreOne));
-        if (Format31KeysInOlderFormat(obj, version) is { Count: > 0 } coreTwo) return Fail(string.Join("；", coreTwo));
+        if (Format32KeysInOlderFormat(obj, version) is { Count: > 0 } coreTwo) return Fail(string.Join("；", coreTwo));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -536,11 +536,11 @@ public static class AppJson
     }
 
     /// <summary>
-    /// 格式 31 的新鍵（s3c3，s3c 設計 §11.1）在 30 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>（依原始鍵，值是 null 也算）：
+    /// 格式 32 的新鍵（s3c3，s3c 設計 §11.1）在 31 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>（依原始鍵，值是 null 也算）：
     /// 頂層 traceTotals 與 relation headerTrace（K-04）、自動轉移不寫 lines（K-05）、linePick 的 multiple／match／defaults（K-07）、
     /// defaultChain 一層的 when（K-08）、轉換明細的 anyOf 與條件的 onEmpty（K-11）。
     /// </summary>
-    internal static List<string> Format31KeysInOlderFormat(JsonObject obj, int version)
+    internal static List<string> Format32KeysInOlderFormat(JsonObject obj, int version)
     {
         var errors = new List<string>();
         if (version >= AppPackageValidator.CoreTwoFormatVersion) return errors;

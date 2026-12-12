@@ -207,7 +207,7 @@ public class BuiltInMasterPackagesTests
         Package("crm").Manifest.Version.Should().Be("2.3.0");   // hr1b 加資料範圍依據（格式 31）；2.2.0 是 v1「商機依階段」看板檢視
         Package("sales").Manifest.Version.Should().Be("3.3.0");   // hr1b 資料範圍依據、業務本人與主管本部門含下級、「我的報價單」「我的訂單」（格式 31）；3.2.0 是 s3b4 接單摘要
         Package("purchase").Manifest.Version.Should().Be("3.0.0");
-        Package("inventory").Manifest.Version.Should().Be("4.3.0");   // s3c3 出貨明細加已退回量（同積木包履約來源，格式 31；4.2.0 是 s3b4 加庫存進出存（量值期間，格式 27；4.1.0 是 s3b2 庫存月結）
+        Package("inventory").Manifest.Version.Should().Be("4.3.0");   // s3c3 出貨明細加已退回量（同積木包履約來源，格式 32；4.2.0 是 s3b4 加庫存進出存（量值期間，格式 27；4.1.0 是 s3b2 庫存月結）
         Package("production").Manifest.Version.Should().Be("3.2.0");   // s3b4 加良率月報（列結構，格式 27）
 
         // 業務看不到進價

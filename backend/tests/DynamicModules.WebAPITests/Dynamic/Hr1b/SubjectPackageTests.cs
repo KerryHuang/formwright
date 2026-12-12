@@ -188,7 +188,7 @@ public sealed class SubjectPackageTests : IDisposable
         custView.GetProperty("mineOnly").GetBoolean().Should().BeFalse();
 
         var exported = await JsonOf(await _admin.GetAsync($"{Apps}/{AppId}/export"));
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(31);
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(32);
         var modules = exported.GetProperty("modules").EnumerateArray().ToDictionary(m => m.GetProperty("code").GetString()!);
         modules["cust"].GetProperty("subject").GetProperty("person").GetString().Should().Be("owner");
         modules["cust"].GetProperty("subject").GetProperty("department").GetString().Should().Be("dept");

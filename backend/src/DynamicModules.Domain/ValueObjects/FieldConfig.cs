@@ -129,7 +129,7 @@ public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, Looku
 }
 
 /// <summary>
-/// 帶值鏈一層的條件（s3c K-08，格式 31）：FieldId 是本模組（Parent 時是表頭）的布林欄位（Eq：值要是明確的 true／false 且等於它；沒有值、null 都不成立，eq:false 也一樣）
+/// 帶值鏈一層的條件（s3c K-08，格式 32）：FieldId 是本模組（Parent 時是表頭）的布林欄位（Eq：值要是明確的 true／false 且等於它；沒有值、null 都不成立，eq:false 也一樣）
 /// 或下拉欄位（OptionIds：值在其中）。不成立時這一層當成沒有值，往下一層。
 /// </summary>
 public record DefaultChainWhen(long FieldId, bool Parent, bool? Eq = null, List<long>? OptionIds = null);

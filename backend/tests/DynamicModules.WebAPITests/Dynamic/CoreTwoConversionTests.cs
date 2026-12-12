@@ -39,7 +39,7 @@ public class CoreTwoConversionTests : IDisposable
           { "via": "soline.item", "field": "item.kind", "in": ["service"], "onEmpty": "match" } ]
         """;
 
-    public static string Package(int formatVersion = 31, string anyOf = DefaultAnyOf) => $$"""
+    public static string Package(int formatVersion = 32, string anyOf = DefaultAnyOf) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心二轉換（測試）" } },
@@ -170,10 +170,10 @@ public class CoreTwoConversionTests : IDisposable
     }
 
     [Fact]
-    public async Task AnyOf_and_onEmpty_need_format_31()
+    public async Task AnyOf_and_onEmpty_need_format_32()
     {
-        var res = await Import(Package(formatVersion: 30));
+        var res = await Import(Package(formatVersion: 31));
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await res.Content.ReadAsStringAsync()).Should().Contain("31");
+        (await res.Content.ReadAsStringAsync()).Should().Contain("32");
     }
 }

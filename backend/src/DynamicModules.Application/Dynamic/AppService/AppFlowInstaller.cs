@@ -153,7 +153,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
     {
         if (a is null) return (null, null);
         long? linesId = null;
-        if (a.Lines is not null)   // 沒寫 lines 是表頭條件（格式 31，s3c K-05）
+        if (a.Lines is not null)   // 沒寫 lines 是表頭條件（格式 32，s3c K-05）
         {
             if (!ids.ModuleKeys.TryGetValue(a.Lines, out var linesKey) || await modules.GetByKeyAsync(linesKey, includeChildren: false, ct) is not { } lines)
                 return (null, a.Lines);

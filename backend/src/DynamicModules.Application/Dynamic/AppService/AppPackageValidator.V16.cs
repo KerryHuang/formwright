@@ -59,7 +59,7 @@ public static partial class AppPackageValidator
                 if (a.Op is not (AutoTransitionRule.Gte or AutoTransitionRule.Gt)) errors.Add($"{at}.op: 只能是 gte 或 gt");
                 if (a.Lines is null)
                 {
-                    // 表頭條件（格式 31，s3c K-05）：field、compareTo.field 是本模組自己的數字欄位；不收 match（#207：形狀限制只放寬條件來源）
+                    // 表頭條件（格式 32，s3c K-05）：field、compareTo.field 是本模組自己的數字欄位；不收 match（#207：形狀限制只放寬條件來源）
                     if (p.FormatVersion < CoreTwoFormatVersion) { errors.Add($"{at}.lines: formatVersion {CoreTwoFormatVersion} 才支援不寫 lines 的自動轉移（表頭條件）"); continue; }
                     if (a.Match is not null) errors.Add($"{at}.match: 表頭條件不收 match");
                     if (a.Field is null || !a.Field.StartsWith(w.Module + ".", StringComparison.Ordinal) || !fields.TryGetValue(a.Field, out var own) || !IsNumericField(own))

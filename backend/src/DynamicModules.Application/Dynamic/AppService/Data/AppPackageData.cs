@@ -30,7 +30,7 @@ public record AppPackageData(
     public List<AppPeriodLock>? PeriodLocks { get; init; }
 
     /// <summary>
-    /// 格式 31：同積木包的履約來源（s3c 設計 §10.4 K-04），形狀同整合的 traceTotals，但 target、module 都在本積木包；
+    /// 格式 32：同積木包的履約來源（s3c 設計 §10.4 K-04），形狀同整合的 traceTotals，但 target、module 都在本積木包；
     /// 開啟與升級時同步成來源列（應用程式開著就運作）。沒有時是 null。
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -70,10 +70,10 @@ public record AppPackageData(
     /// 30：s3c1 文字欄位 config.pattern（K-10）、事件 lines／chain／lookup（K-01、K-02）、明細公式 {$parent.x}（K-03）、應用程式積木包的 seedRecords（K-12）；29 以下帶了整份拒絕。
     /// 31：hr1b 模組的 subject（資料範圍依據）、權限 scope 的 department／departmentTree、檢視的 mineOnly、
     ///     條件運算子 isMe／userActive（HRM 設計 §8）；30 以下帶了整份拒絕。
-    ///     s3c3 頂層 traceTotals 與 relation headerTrace（K-04）、自動轉移不寫 lines（表頭條件，K-05）、linePick 的 multiple／match／defaults（K-07）、
-    ///     defaultChain 一層的 when（K-08）、轉換明細的 anyOf 與條件的 onEmpty（K-11）；30 以下帶了整份拒絕。
+    /// 32：s3c3 頂層 traceTotals 與 relation headerTrace（K-04）、自動轉移不寫 lines（表頭條件，K-05）、linePick 的 multiple／match／defaults（K-07）、
+    ///     defaultChain 一層的 when（K-08）、轉換明細的 anyOf 與條件的 onEmpty（K-11）；31 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 31;
+    public const int CurrentFormatVersion = 32;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -228,7 +228,7 @@ public record AppConversionLines(
     /// <summary>格式 22（s2g5 D-109）：轉換時一起複製子表。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppConversionSubLines? SubLines { get; init; }
 
-    /// <summary>格式 31（s3c K-11）：任一成立的明細條件。</summary>
+    /// <summary>格式 32（s3c K-11）：任一成立的明細條件。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppConversionWhere>? AnyOf { get; init; }
 }
 
@@ -250,7 +250,7 @@ public record AppConversionWhere(string? Via, string Field, List<string> In)
 {
     public List<string> In { get; init; } = In ?? [];
 
-    /// <summary>格式 31（s3c K-11，只用在轉換明細）：判斷不到時 match 當符合、skip（省略）當不符合。</summary>
+    /// <summary>格式 32（s3c K-11，只用在轉換明細）：判斷不到時 match 當符合、skip（省略）當不符合。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? OnEmpty { get; init; }
 }
 

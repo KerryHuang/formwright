@@ -112,7 +112,7 @@ public class AppTaskToggleTests : IDisposable
         await _rig.OpenOkAsync("tt");
 
         var (package, _) = await _rig.ExportAsync("tt");
-        package.GetProperty("formatVersion").GetInt32().Should().Be(31, "匯出一律寫目前格式（hr1b 升到 31）");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(32, "匯出一律寫目前格式（s3c3 升到 32）");
         ModuleOf(package, "off").GetProperty("tasksEnabled").GetBoolean().Should().BeFalse();
         ModuleOf(package, "on").TryGetProperty("tasksEnabled", out _).Should().BeFalse("開著的模組不寫，既有匯出不變");
     }

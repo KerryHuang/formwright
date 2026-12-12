@@ -38,7 +38,7 @@ public class CoreTwoLinePickTests : IDisposable
 
     private static string Package() => $$"""
         {
-          "format": "formwright-app", "formatVersion": 31,
+          "format": "formwright-app", "formatVersion": 32,
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心二挑選（測試）" } },
           "groups": [],
           "modules": [

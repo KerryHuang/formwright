@@ -655,7 +655,7 @@ public sealed class AppUpgrader(
         // 期間鎖定組（格式 25）：只建勾選的新鎖定組（連同成員與授權）、勾選的新成員；既有鎖定組的授權只列出不補（Q5），
         // 鎖定日、歷程與客戶的改動不動（s3b 設計 §4.8、s3b1 審查必修 2）
         await periodLocks.InstallAsync(app, n.PeriodLocks, groupIds, ct, selected);
-        // 同積木包的履約來源（格式 31，s3c K-04）：整份依新版宣告同步（是平台推導的設定，不是客戶資料）；沒勾選加入的欄位那條略過
+        // 同積木包的履約來源（格式 32，s3c K-04）：整份依新版宣告同步（是平台推導的設定，不是客戶資料）；沒勾選加入的欄位那條略過
         await integrations.SyncPackageTraceTotalsAsync(app, n.TraceTotals, ct);
         return new Outcome(null, chosen.Count, touched, skippedCount);
     }

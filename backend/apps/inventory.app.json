@@ -1,6 +1,6 @@
 {
   "format": "formwright-app",
-  "formatVersion": 31,
+  "formatVersion": 32,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",

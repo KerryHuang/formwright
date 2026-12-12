@@ -155,7 +155,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         }
         p["formatVersion"] = 23; // txh：同上
         p.AsObject().Remove("periodLocks"); // s3b2（4.1.0）才有的庫存月結，格式 25 起才收
-        p.AsObject().Remove("traceTotals"); // s3c3（4.3.0、格式 31）才有的出貨明細已退回量
+        p.AsObject().Remove("traceTotals"); // s3c3（4.3.0、格式 32）才有的出貨明細已退回量
         foreach (var b in p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "shipment-line")!["blocks"]!.AsArray())
             foreach (var f in b!["fields"]!.AsArray().Where(f => (string?)f!["code"] == "returnedQty").ToList()) b["fields"]!.AsArray().Remove(f);
         var invReports = p["reports"]!.AsArray(); // s3b4（4.2.0、格式 27）才有的庫存進出存

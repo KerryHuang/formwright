@@ -59,7 +59,7 @@ public class AppFormat10PackageTests
     [Fact]
     public void CurrentFormatVersion_Is27_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(31, "格式 31：s3c3 會計核心二與 hr1b 模組 subject、範圍 department／departmentTree、檢視 mineOnly、運算子 isMe／userActive（30 是 s3c1 會計核心一，29 是 v1 檢視 display、board，28 是 hr1a 欄位 fromUser，27 是 s3b4 報表量值期間與列結構，26 是 s3b3 報表小計與前 N 名，25 是 s3b1 期間鎖定組，24 是 #277 查表 activeField）");
+        AppPackageData.CurrentFormatVersion.Should().Be(32, "格式 32：s3c3 會計核心二（31 是 hr1b 模組 subject、範圍 department／departmentTree、檢視 mineOnly、運算子 isMe／userActive，30 是 s3c1 會計核心一，29 是 v1 檢視 display、board，28 是 hr1a 欄位 fromUser，27 是 s3b4 報表量值期間與列結構，26 是 s3b3 報表小計與前 N 名，25 是 s3b1 期間鎖定組，24 是 #277 查表 activeField）");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }
@@ -376,7 +376,7 @@ public class AppFormat10PackageTests
 
     [Theory]
     [InlineData("crm", 31)]
-    [InlineData("inventory", 31)]
+    [InlineData("inventory", 32)]
     [InlineData("production", 27)]
     public void BuiltIn_IsAtLeastFormat10_AndEveryReportNameHasFourLocales(string id, int formatVersion)
     {

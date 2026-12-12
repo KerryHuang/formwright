@@ -51,7 +51,7 @@ public record ConversionLines(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ConversionSubLines? SubLines { get; init; }
 
-    /// <summary>任一成立（s3c K-11，格式 31）：有值時來源明細列要符合其中至少一條（和 Where 同時存在時兩者都要成立）；null 是不限。</summary>
+    /// <summary>任一成立（s3c K-11，格式 32）：有值時來源明細列要符合其中至少一條（和 Where 同時存在時兩者都要成立）；null 是不限。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<ConversionLineWhere>? AnyOf { get; init; }
 }

@@ -31,7 +31,7 @@ public class CoreTwoChainTests : IDisposable
           "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [ {{string.Join(", ", fields)}} ] } ] }
         """;
 
-    public static string Package(int formatVersion = 31) => $$"""
+    public static string Package(int formatVersion = 32) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心二帶值（測試）" } },
@@ -142,11 +142,11 @@ public class CoreTwoChainTests : IDisposable
     }
 
     [Fact]
-    public async Task Chain_when_needs_format_31_and_a_boolean_or_dropdown_field()
+    public async Task Chain_when_needs_format_32_and_a_boolean_or_dropdown_field()
     {
-        var old = await Import(Package(formatVersion: 30));
+        var old = await Import(Package(formatVersion: 31));
         old.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await old.Content.ReadAsStringAsync()).Should().Contain("31");
+        (await old.Content.ReadAsStringAsync()).Should().Contain("32");
 
         var bad = await Import(Package().Replace("""{ "field": "fixed", "eq": true }""", """{ "field": "no", "eq": true }"""));
         if (bad.StatusCode == HttpStatusCode.Created)

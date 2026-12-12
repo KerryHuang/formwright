@@ -52,7 +52,7 @@ public sealed partial class AppExporter(
     }
 
     /// <summary>
-    /// 同積木包的履約來源（格式 31，s3c K-04）：本應用程式、整合代碼為空的來源列照原樣輸出；狀態全列時省略 states。
+    /// 同積木包的履約來源（格式 32，s3c K-04）：本應用程式、整合代碼為空的來源列照原樣輸出；狀態全列時省略 states。
     /// 引用的模組或欄位不在本積木包時省略該列。
     /// </summary>
     private async Task<List<AppTraceTotal>> ExportPackageTraceTotalsAsync(

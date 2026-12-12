@@ -76,7 +76,7 @@ public class AppFormat30Tests
     private static JsonNode Inventory(int format = 30)
     {
         var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "inventory.app.json")))!;
-        if (format < 31) AppSchemaTests.StripFormat31(p);   // 庫存 4.3.0 起用格式 31 的鍵（s3c3）
+        if (format < 32) AppSchemaTests.StripFormat32(p);   // 庫存 4.3.0 起用格式 32 的鍵（s3c3）
         p["formatVersion"] = format;
         return p;
     }

@@ -199,7 +199,7 @@ public class AppOpener(
         await uow.CommitAsync(ct);
         // 期間鎖定組（格式 25）：鎖定日空白，群組用上面解析好的 id
         await periodLocks.InstallAsync(app, package.PeriodLocks, groupIds, ct);
-        // 同積木包的履約來源（格式 31，s3c K-04）
+        // 同積木包的履約來源（格式 32，s3c K-04）
         if (package.TraceTotals is { Count: > 0 }) await integrations.SyncPackageTraceTotalsAsync(app, package.TraceTotals, ct);
 
         if (await RecordGrantsAsync(package, app, result, contributions, ids2, groupIds, ct) is { } grantFailure) return grantFailure;

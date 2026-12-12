@@ -168,19 +168,19 @@
           "permissions": { "items": { "properties": { "scope": { "not": { "enum": ["department", "departmentTree"] } } } } } } } } } }
     },
     {
-      "$comment": "格式 30 以下不收格式 31 的鍵（s3c3）：頂層 traceTotals 與 relation headerTrace（K-04）、不寫 lines 的自動轉移（K-05）、linePick 的 multiple／match／defaults（K-07）、defaultChain 一層的 when（K-08）、轉換明細的 anyOf 與 where.onEmpty（K-11），與伺服器驗證一致（整份拒絕）",
-      "if": { "properties": { "formatVersion": { "maximum": 30 } }, "required": ["formatVersion"] },
+      "$comment": "格式 31 以下不收格式 32 的鍵（s3c3）：頂層 traceTotals 與 relation headerTrace（K-04）、不寫 lines 的自動轉移（K-05）、linePick 的 multiple／match／defaults（K-07）、defaultChain 一層的 when（K-08）、轉換明細的 anyOf 與 where.onEmpty（K-11），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 31 } }, "required": ["formatVersion"] },
       "then": { "not": { "required": ["traceTotals"] }, "properties": {
-        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore31" } } } } } } } },
-        "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore31" } } } } },
-        "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore31" } }, "conversions": { "items": { "$ref": "#/$defs/conversionBefore31" } } } } },
-        "conversions": { "items": { "$ref": "#/$defs/conversionBefore31" } },
+        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore32" } } } } } } } },
+        "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore32" } } } } },
+        "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore32" } }, "conversions": { "items": { "$ref": "#/$defs/conversionBefore32" } } } } },
+        "conversions": { "items": { "$ref": "#/$defs/conversionBefore32" } },
         "workflows": { "items": { "properties": { "transitions": { "items": { "properties": { "auto": { "required": ["lines", "match"] } } } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -209,12 +209,12 @@
       "transitions": { "type": "array", "items": { "type": "object", "properties": {
         "auto": { "type": "object", "description": "格式 16 起：自動轉移（s2e §4.9）。lines 是本模組的明細模組；field 是該明細宣告了 traceTotal 的欄位（<明細>.<欄位>）；match 為 all（每一列）或 any（至少一列）；op 為 gte 或 gt；compareTo 是同一明細的數字欄位 { field } 或常數 { value }，二擇一。條件成立時 from → to、不再成立時退回 from；任何人都不能手動執行這一對。有 auto 的轉移不收 groups（或空陣列）與 approval。15 以下帶了整份拒絕。",
           "required": ["field", "op", "compareTo"], "additionalProperties": false,
-          "$comment": "格式 31 起（s3c3 K-05）可不寫 lines 與 match：條件看本模組（表頭）自己的數字欄位 field（<模組>.<欄位>），compareTo.field 也在本模組；30 以下 lines、match 必填。",
+          "$comment": "格式 32 起（s3c3 K-05）可不寫 lines 與 match：條件看本模組（表頭）自己的數字欄位 field（<模組>.<欄位>），compareTo.field 也在本模組；31 以下 lines、match 必填。",
           "properties": {
             "lines": { "type": "string" }, "match": { "enum": ["all", "any"] }, "field": { "type": "string" }, "op": { "enum": ["gte", "gt"] },
             "compareTo": { "type": "object", "additionalProperties": false, "properties": { "field": { "type": "string" }, "value": { "type": "number" } } } } } } } } } } },
     "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
-    "traceTotals": { "type": "array", "description": "格式 31 起（s3c3 K-04）：同積木包的履約來源。target 是本積木包宣告了 traceTotal 的欄位（<模組>.<欄位>，可以在表頭模組）；module 是本積木包的模組；trace 是 module 上指向 target 所在模組的 lineTrace 或 headerTrace（<模組>.<欄位>）；sum 是 module 的數字欄位；states 省略＝所有非取消類狀態。應用程式開著就運作；target 欄位的 accepts 可省略。不收 where。",
+    "traceTotals": { "type": "array", "description": "格式 32 起（s3c3 K-04）：同積木包的履約來源。target 是本積木包宣告了 traceTotal 的欄位（<模組>.<欄位>，可以在表頭模組）；module 是本積木包的模組；trace 是 module 上指向 target 所在模組的 lineTrace 或 headerTrace（<模組>.<欄位>）；sum 是 module 的數字欄位；states 省略＝所有非取消類狀態。應用程式開著就運作；target 欄位的 accepts 可省略。不收 where。",
       "items": { "type": "object", "required": ["target", "module", "trace", "sum"], "additionalProperties": false,
         "properties": {
           "target": { "type": "string" }, "module": { "type": "string" }, "trace": { "type": "string" }, "sum": { "type": "string" },
@@ -549,12 +549,12 @@
     "fieldBefore22": { "properties": { "config": { "properties": {
       "defaultChain": { "items": { "not": { "required": ["asSystem"] } } },
       "scaleFrom": { "properties": { "via": { "items": { "not": { "type": "string", "pattern": "^\\$parent\\." } } } } } } } } },
-    "fieldBefore31": { "properties": { "config": { "allOf": [
+    "fieldBefore32": { "properties": { "config": { "allOf": [
       { "properties": { "relation": { "not": { "const": "headerTrace" } } } },
       { "properties": { "linePick": { "not": { "anyOf": [ { "required": ["multiple"] }, { "required": ["match"] }, { "required": ["defaults"] } ] } } } },
       { "properties": { "defaultChain": { "items": { "not": { "required": ["when"] } } } } }
     ] } } },
-    "conversionBefore31": { "properties": { "lines": { "if": { "type": "object" }, "then": { "not": { "required": ["anyOf"] }, "properties": { "where": { "if": { "type": "object" }, "then": { "not": { "required": ["onEmpty"] } } } } } } } },
+    "conversionBefore32": { "properties": { "lines": { "if": { "type": "object" }, "then": { "not": { "required": ["anyOf"] }, "properties": { "where": { "if": { "type": "object" }, "then": { "not": { "required": ["onEmpty"] } } } } } } } },
     "fieldNoLinePick": { "properties": { "config": { "not": { "required": ["linePick"] } } } },
     "fieldBefore19": { "properties": { "config": { "allOf": [
       { "not": { "required": ["lockWhenReferenced"] } },

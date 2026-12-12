@@ -107,7 +107,7 @@ public class AppSchemaTests
     /// </summary>
     private static void StripFormat23(JsonNode package)
     {
-        StripFormat31(package);
+        StripFormat32(package);
         package.AsObject().Remove("feeds");
         package.AsObject().Remove("periodLocks");   // 格式 25（s3b1）
         // 格式 30（s3c1）：應用程式積木包的 seedRecords（K-12）；效果的 lines（K-01）與 set 的 chain、lookup（K-02）整個效果拿掉
@@ -158,10 +158,10 @@ public class AppSchemaTests
     }
 
     /// <summary>
-    /// 格式 31（s3c3 核心二）才有的鍵拿掉（對照 AppJson.Format31KeysInOlderFormat）：頂層 traceTotals 與它計算的欄位（accepts 省略的履約欄位）、
+    /// 格式 32（s3c3 核心二）才有的鍵拿掉（對照 AppJson.Format32KeysInOlderFormat）：頂層 traceTotals 與它計算的欄位（accepts 省略的履約欄位）、
     /// 表頭追溯欄位、linePick 的 multiple／match／defaults、defaultChain 一層的 when、不寫 lines 的自動轉移、轉換明細的 anyOf 與 where.onEmpty。
     /// </summary>
-    internal static void StripFormat31(JsonNode package)
+    internal static void StripFormat32(JsonNode package)
     {
         package.AsObject().Remove("traceTotals");
         foreach (var fields in (package["modules"]?.AsArray() ?? []).SelectMany(m => m!["blocks"]!.AsArray()).Select(b => b!["fields"]!.AsArray())
@@ -412,7 +412,7 @@ public class AppSchemaTests
         var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, file + ".app.json")))!;
         Evaluator.Evaluate(package).IsValid.Should().BeTrue("格式 27 合法");
         AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
-        StripFormat31(package);   // 庫存 4.3.0 起用格式 31 的鍵（s3c3）
+        StripFormat32(package);   // 庫存 4.3.0 起用格式 32 的鍵（s3c3）
         package["formatVersion"] = 26;
         Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收 " + key);
         AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains(key) && e.Contains("27"));
