@@ -113,7 +113,7 @@ public partial class EffectApplier(
         if (rows.Count > maxEachRows) return (planned, ServiceResult.Conflict(EventMessages.TooManyEachRows(maxEachRows), RuleErrorCodes.EffectTooManyRows));
 
         // $row 寫的追溯欄位：已有未刪除、不在取消類的目標指向這一列就略過（補連動前生管已手動挑列，T-31）
-        var rowField = (fx.Set ?? []).FirstOrDefault(x => x.From is { Row: true })?.To;
+        var rowField = (fx.Set ?? []).FirstOrDefault(x => x.From is { Row: true, Side: "line" })?.To;
         var missing = new List<(int Seq, EventEachWhere Where)>();
         for (var i = 0; i < rows.Count; i++)
         {
@@ -432,6 +432,8 @@ public partial class EffectApplier(
         if (from is { As: { } asRef })
                 value = _asResults.TryGetValue((asRef, itemKey), out var asId) || _asResults.TryGetValue((asRef, 0), out asId)
                     ? JsonSerializer.SerializeToElement(asId) : null;   // 前面效果命名的結果（s2g5 C-08）
+        else if (from is { Row: true, Side: "header" })
+            value = JsonSerializer.SerializeToElement(run.SourceRecordId);   // $self：來源記錄本身的 Id（s3c 設計 §6.5）
         else if (from is { Row: true })
             value = itemKey > 0 ? JsonSerializer.SerializeToElement(itemKey) : null;   // $row：目前列的 Id（s2e §4.10）
         else if (from is { ViaFieldId: { } viaId } && asUser)

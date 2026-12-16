@@ -168,7 +168,7 @@ public sealed class AppFormat10ApiTests : IDisposable
         await _rig.OpenOkAsync(AppId, Body);
 
         var (exported, _) = await _rig.ExportAsync(AppId);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(33, "匯出一律寫目前格式（#509 升到 33）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(34, "匯出一律寫目前格式（s3c4 升到 34）");
         exported.GetProperty("reports")[0].GetProperty("name").ValueKind.Should().Be(JsonValueKind.String, "只有繁中寫字串（P8）");
         var fields = exported.GetProperty("modules")[0].GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
         fields.Single(f => f.GetProperty("code").GetString() == "idNo").GetProperty("excludeFromAi").GetBoolean().Should().BeTrue();

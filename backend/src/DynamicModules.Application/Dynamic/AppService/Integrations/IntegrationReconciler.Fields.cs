@@ -192,6 +192,29 @@ public partial class IntegrationReconciler
                 }
                 converted["pickerFieldIds"] = ids;
             }
+            // 格式 34（s3c4）：K-07 多選、挑選條件（field 夥伴符號、eq 擁有者欄位）、選入預設值（from 夥伴符號、to 擁有者欄位）
+            if (pick["multiple"] is JsonValue multiple && multiple.TryGetValue<bool>(out var many) && many) converted["multiple"] = true;
+            if (pick["match"] is JsonArray match)
+            {
+                var items = new JsonArray();
+                foreach (var m in match)
+                {
+                    if (!Field(Str(m?["field"]), out var mid) || !Field(Str(m?["eq"]), out var eqId)) return false;
+                    items.Add(new JsonObject { ["fieldId"] = mid, ["eqFieldId"] = eqId });
+                }
+                converted["match"] = items;
+            }
+            if (pick["defaults"] is JsonArray defaults)
+            {
+                var items = new JsonArray();
+                foreach (var m in defaults)
+                {
+                    if (!Field(Str(m?["from"]), out var from) || Str(m?["to"]) is not { } to || !to.StartsWith(ownerModule + ".", StringComparison.Ordinal)
+                        || !Field(to, out var toId)) return false;
+                    items.Add(new JsonObject { ["from"] = from, ["to"] = toId });
+                }
+                converted["defaults"] = items;
+            }
             node["linePick"] = converted;
         }
         if (node["derive"] is JsonArray derive)

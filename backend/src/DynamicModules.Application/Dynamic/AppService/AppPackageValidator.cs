@@ -498,6 +498,7 @@ public static partial class AppPackageValidator
         PackageTraceTotals(p, fieldNames, errors, refs);
         Format16Structure(p, fieldNames, errors);
         Format17Structure(p, fieldNames, errors);
+        Format34Structure(p, errors);
         FulfillsReferences(p, fieldNames, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);

@@ -1,0 +1,146 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// s3c4 核心（套件格式 34）的第二用途，以測試套件證明、不動內建套件（鐵則 3；第一用途是會計的銷項發票分錄帶來源發票、表頭含稅合計）：
+/// 事件 set 的 <c>$self</c>（新記錄指回來源記錄本身）、事件來源可以是「本模組明細的彙總」（記帳後事實鎖凍結明細，不會漂移）。
+/// 情境：服務單建立時，產生一筆服務紀錄，指回服務單並帶工時合計。非明細的彙總（指向本模組的一般參照）仍不能當來源。
+/// </summary>
+public class SelfSourceCoreTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private const string AppId = "test-c4";
+
+    private readonly TestApp _app = new();
+    private readonly HttpClient _admin;
+
+    public SelfSourceCoreTests() => _admin = _app.AsUser();
+
+    public void Dispose() => _app.Dispose();
+
+    private static string Field(string code, string type, string config = "{}") =>
+        $$"""{ "code": "{{code}}", "type": "{{type}}", "label": { "zh-TW": "{{code}}" }, "config": {{config}} }""";
+
+    private static string Module(string code, string titleField, params string[] fields) => $$"""
+        { "code": "{{code}}", "key": "c4-{{code}}", "name": { "zh-TW": "{{code}}" }, "kind": "standalone", "titleField": "{{titleField}}",
+          "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [ {{string.Join(", ", fields)}} ] } ] }
+        """;
+
+    /// <param name="hoursFrom">服務紀錄的工時從服務單哪個欄位來（預設 hours：明細工時的彙總）。</param>
+    public static string Package(int formatVersion = 34, string hoursFrom = "job.hours") => $$"""
+        {
+          "format": "formwright-app", "formatVersion": {{formatVersion}},
+          "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心 s3c4（測試）" } },
+          "groups": [],
+          "modules": [
+            {{Module("job", "no", Field("no", "text", """{ "required": true }"""),
+                Field("hours", "rollup", """{ "rollup": { "sourceField": "task.job", "function": "sum", "aggregateField": "task.hours" } }"""),
+                Field("double", "formula", """{ "formula": "{hours} * 2", "resultType": "number", "scale": 2 }"""),
+                Field("notes", "rollup", """{ "rollup": { "sourceField": "remark.job", "function": "count" } }"""))}},
+            {{Module("task", "name", Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" }, "relation": "detail" }"""),
+                Field("name", "text"), Field("hours", "decimal", """{ "scale": 2 }"""))}},
+            {{Module("remark", "text", Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" } }"""), Field("text", "text"))}},
+            {{Module("log", "title", Field("title", "text"), Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" } }"""),
+                Field("hours", "decimal", """{ "scale": 2 }"""))}}
+          ],
+          "events": [
+            { "code": "c4-job-log", "name": { "zh-TW": "服務單建立紀錄" }, "active": true, "source": "job", "trigger": { "on": "create" },
+              "effects": [ { "code": "log", "kind": "create", "target": "log", "set": [
+                { "to": "log.title", "from": { "side": "header", "field": "job.no" } },
+                { "to": "log.job", "from": { "side": "header", "field": "$self" } },
+                { "to": "log.hours", "from": { "side": "header", "field": "{{hoursFrom}}" } } ] } ] }
+          ]
+        }
+        """;
+
+    private async Task<HttpResponseMessage> Import(string json) =>
+        await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+    private T Db<T>(Func<DynamicDbContext, T> read)
+    {
+        using var scope = _app.Services.CreateScope();
+        return read(scope.ServiceProvider.GetRequiredService<DynamicDbContext>());
+    }
+
+    private List<Field> Fields(string module) => Db(db =>
+    {
+        var id = db.Set<Module>().Single(m => m.Key == module).Id;
+        var blocks = db.Set<Block>().Where(b => b.ModuleId == id).Select(b => b.Id).ToList();
+        return db.Set<Field>().AsNoTracking().Where(f => blocks.Contains(f.BlockId)).OrderBy(f => f.Id).ToList();
+    });
+
+    [Fact]
+    public async Task Self_and_own_detail_rollup_run_from_a_package_and_export_back()
+    {
+        var imported = await Import(Package());
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+
+        var job = Fields("c4-job");
+        var task = Fields("c4-task");
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/c4-job/records", new
+        {
+            values = new Dictionary<string, object> { [job.First(f => f.Type == FieldType.Text).Key] = "J-1" },
+            details = new Dictionary<string, object[]>
+            {
+                ["c4-task"] = [new { values = new Dictionary<string, object> { [task.First(f => f.Type == FieldType.Text).Key] = "拆機", [task.First(f => f.Type == FieldType.Decimal).Key] = 1.5m } },
+                               new { values = new Dictionary<string, object> { [task.First(f => f.Type == FieldType.Text).Key] = "清潔", [task.First(f => f.Type == FieldType.Decimal).Key] = 2m } }]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var jobId = (await JsonOf(res)).GetProperty("id").GetInt64();
+
+        var log = Fields("c4-log");
+        var row = Db(db =>
+        {
+            var id = db.Set<Module>().Single(m => m.Key == "c4-log").Id;
+            return db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Single(r => r.ModuleId == id && !r.DeleteFlag);
+        });
+        var values = JsonNode.Parse(row.ValuesJson)!;
+        values[log.Single(f => f.Type == FieldType.Reference).Key]!.GetValue<long>().Should().Be(jobId, "$self：指回來源服務單");
+        values[log.Single(f => f.Type == FieldType.Decimal).Key]!.GetValue<decimal>().Should().Be(3.5m, "本模組明細的彙總可以當來源");
+
+        var exported = JsonNode.Parse(await (await _admin.GetAsync($"{Apps}/{AppId}/export")).Content.ReadAsStringAsync())!;
+        ((int)exported["formatVersion"]!).Should().Be(34);
+        var sets = exported["events"]!.AsArray().Single(e => (string?)e!["code"] == "c4-job-log")!["effects"]![0]!["set"]!.AsArray();
+        sets.Should().Contain(s => (string?)s!["from"]!["field"] == "$self" && (string?)s["from"]!["side"] == "header");
+    }
+
+    [Fact]
+    public async Task Formula_over_own_detail_rollup_is_a_valid_source_too()
+    {
+        var imported = await Import(Package(hoursFrom: "job.double"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Rollup_over_a_non_detail_reference_is_still_rejected()
+    {
+        var imported = await Import(Package(hoursFrom: "job.notes"));
+        var res = imported.IsSuccessStatusCode
+            ? await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() })
+            : imported;
+        res.IsSuccessStatusCode.Should().BeFalse();
+        (await res.Content.ReadAsStringAsync()).Should().Contain("是彙總欄位或依賴彙總的公式");
+    }
+
+    [Fact]
+    public async Task Self_needs_format_34()
+    {
+        var res = await Import(Package(formatVersion: 33));
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("formatVersion 34");
+    }
+}

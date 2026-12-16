@@ -38,8 +38,11 @@ public static partial class AppPackageValidator
         bool Partner(string? symbol) => SplitPartner(symbol) is { } s && partners.ContainsKey(s.App) && s.Remainder.Contains('.');
         if (pick is { } picked)
         {
-            foreach (var inner in picked.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name)))
+            // 格式 34（s3c4）：整合欄位也收 K-07 的 multiple、match（field 是夥伴符號、eq 是本模組或表頭的欄位）、defaults（from 夥伴符號、to 本模組欄位）
+            var coreTwo = formatVersion >= SelfAndPartnerDeriveFormatVersion;
+            foreach (var inner in picked.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name) && !(coreTwo && CoreTwoLinePickKeys.Contains(x.Name))))
                 errors.Add($"{at}.config.linePick: 不認得 \"{inner.Name}\"");
+            if (coreTwo) CoreTwoLinePickShape(at, picked, errors);
             var (guard, where) = LinePickParts($"{at}.config.linePick", picked, errors);
             if (guard is { } g && !Partner(ConfigString(g, "field")))
                 errors.Add($"{at}.config.linePick.headerGuard.field: 要寫夥伴符號 <積木包 id>/<模組>.<欄位>");

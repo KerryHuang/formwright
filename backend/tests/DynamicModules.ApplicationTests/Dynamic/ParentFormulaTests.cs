@@ -113,4 +113,24 @@ public class ParentFormulaTests : DesignerTestBase
         var stored = Application.Dynamic.RecordService.RecordValueProcessor.Parse((await Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().FindAsync(row.Id))!.ValuesJson);
         Num(stored, doubled).Should().Be(8m);
     }
+
+    /// <summary>
+    /// s3c4：ROUND 的位數可以取表頭的整數欄位（發票明細依表頭幣別的金額位數取位）；第二用途是這裡的工時明細依表頭的位數取位。
+    /// 表頭的非整數欄位仍不能當位數。
+    /// </summary>
+    [Fact]
+    public async Task Round_digits_can_come_from_an_integer_header_field()
+    {
+        var k = await Build();
+        var digits = await MustAdd("pf-h", FieldType.Integer, label: "位數");
+        var rounded = await MustAdd("pf-l", FieldType.Formula,
+            new FieldConfig { Formula = $"ROUND({{{k.Amount.Id}}} * {{$parent.{k.Rate.Id}}}, {{$parent.{digits.Id}}})", ResultType = "number", Scale = 6 }, "取位淨額");
+        Err(await AddField("pf-l", FieldType.Formula, new FieldConfig { Formula = $"ROUND({{{k.Amount.Id}}}, {{$parent.{k.Rate.Id}}})", ResultType = "number" }), "Config.Formula")
+            .Should().Contain("位數必須是 0 到 6 的整數或整數欄位");
+
+        var r = await Send(new CreateRecordRequest("pf-h", Vals((k.HeadTitle, "\"h\""), (k.Rate.Id, "1.234"), (digits.Id, "1")),
+            Details: new() { ["pf-l"] = [new DetailRowInput(null, Vals((k.LineTitle, "\"l\""), (k.Amount.Id, "10")), null)] }));
+        r.IsCreated.Should().BeTrue(Errors(r));
+        Num(((DynamicRecordResponse)r.Data!).Details!["pf-l"][0].Values, rounded).Should().Be(12.3m, "10 × 1.234 = 12.34，取表頭位數 1");
+    }
 }

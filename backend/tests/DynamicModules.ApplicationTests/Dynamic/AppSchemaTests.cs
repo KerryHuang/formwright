@@ -153,13 +153,46 @@ public class AppSchemaTests
             foreach (var link in (config["defaultChain"] as JsonArray ?? []).OfType<JsonObject>()) { link.Remove("flagged"); link.Remove("onCreateOnly"); }
             foreach (var map in (config["fill"]?["map"] as JsonArray ?? []).OfType<JsonObject>()) map.Remove("convert");
             if (config["formula"] is JsonValue v && v.TryGetValue<string>(out var formula))
-                config["formula"] = System.Text.RegularExpressions.Regex.Replace(formula, @",\s*\{[^{}]+\}\)", ", 2)");
+                config["formula"] = System.Text.RegularExpressions.Regex.Replace(
+                    // 格式 30：公式的 {$parent.欄位}（s3c4 發票明細的未稅金額）換成常數
+                    System.Text.RegularExpressions.Regex.Replace(formula, @"\{\$parent\.[^{}]+\}", "1"), @",\s*\{[^{}]+\}\)", ", 2)");
         }
+    }
+
+    /// <summary>
+    /// 格式 34（s3c4）才有的寫法拿掉（對照 AppJson.Format34KeysInOlderFormat）：事件 set 的 $self、整合欄位 linePick 的 multiple／match／defaults、
+    /// derivedFrom 讀夥伴欄位的整合欄位（連同引用它們的履約來源；整合只剩這些就整個拿掉）。
+    /// </summary>
+    internal static void StripFormat34(JsonNode package)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
+        var events = Objects(package["events"]).Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["events"])));
+        foreach (var fx in events.SelectMany(e => Objects(e["effects"])))
+            foreach (var sets in new[] { fx["set"] }.Concat(Objects(fx["lines"]).Select(l => l["set"])).OfType<JsonArray>())
+                foreach (var s in sets.OfType<JsonObject>().Where(s => s["from"]?["field"]?.GetValue<string>() == "$self").ToList()) sets.Remove(s);
+        foreach (var g in Objects(package["integrations"]))
+        {
+            var fields = g["fields"] as JsonArray;
+            foreach (var f in Objects(fields))
+                if (f["config"]?["linePick"] is JsonObject pick) { pick.Remove("multiple"); pick.Remove("match"); pick.Remove("defaults"); }
+            var partnerDerived = Objects(fields).Where(f => f["config"]?["derivedFrom"]?["field"]?.GetValue<string>().Contains('/') == true)
+                .Select(f => $"{f["module"]}.{f["code"]}").ToHashSet();
+            if (partnerDerived.Count == 0) continue;
+            // 推得自這些欄位的欄位、以它們追溯的履約來源一起拿掉
+            foreach (var f in Objects(fields).Where(f => f["config"]?["derivedFrom"]?["field"]?.GetValue<string>() is { } df && partnerDerived.Contains(df)))
+                partnerDerived.Add($"{f["module"]}.{f["code"]}");
+            foreach (var f in Objects(fields).Where(f => partnerDerived.Contains($"{f["module"]}.{f["code"]}"))) fields!.Remove(f);
+            if (g["traceTotals"] is JsonArray totals)
+                foreach (var t in Objects(totals).Where(t => partnerDerived.Contains(t["trace"]!.GetValue<string>()))) totals.Remove(t);
+        }
+        if (package["integrations"] is JsonArray integrations)
+            foreach (var g in Objects(integrations).Where(g => g["fields"] is JsonArray { Count: 0 } && (g["conversions"] as JsonArray)?.Count is null or 0)) integrations.Remove(g);
     }
 
     /// <summary>格式 33（#509）才有的寫法拿掉（對照 AppJson.Format33KeysInOlderFormat）：值寫成 {by, value} 的出廠記錄整筆拿掉。</summary>
     internal static void StripFormat33(JsonNode package)
     {
+        StripFormat34(package);
         if (package["seedRecords"] is not JsonArray seeds) return;
         foreach (var seed in seeds.Where(s => s?["values"] is JsonObject values && values.Any(v => v.Value is JsonObject)).ToList())
             seeds.Remove(seed);

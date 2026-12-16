@@ -365,6 +365,9 @@ public static class FormulaParser
         private bool IsIntegerField(long id) =>
             module?.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == id && f.Type == FieldType.Integer) == true;
 
+        private bool IsParentIntegerField(long id) =>
+            parent?.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == id && f.Type == FieldType.Integer) == true;
+
         private (FormulaNode, FormulaValueType) ParseCall(string name)
         {
             if (name is not ("ROUND" or "ROUNDUP" or "ROUNDDOWN" or "IF" or "DATEDIFF" or "DATEADD" or "TODAY")
@@ -400,6 +403,8 @@ public static class FormulaParser
                         NumberNode { Value: var d } when d == decimal.Truncate(d) && d >= 0 && d <= 6 => args[1].Node,
                         NumberNode => throw new ParseException($"{name} 的位數必須是 0 到 6 的整數"),
                         FieldRefNode r when IsIntegerField(r.FieldId) => args[1].Node,
+                        // 明細公式取到表頭的位數（s3c4：發票明細的未稅金額依表頭幣別位數取位）
+                        ParentRefNode p when IsParentIntegerField(p.FieldId) => args[1].Node,
                         _ => throw new ParseException($"{name} 的位數必須是 0 到 6 的整數或整數欄位"),
                     };
                     var mode = name switch { "ROUNDUP" => RoundMode.Up, "ROUNDDOWN" => RoundMode.Down, _ => RoundMode.Nearest };

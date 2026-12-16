@@ -548,6 +548,16 @@ public class EventValidator(
             if (!targetFields.TryGetValue(s.To, out var dst)) { Err($"{sp}.to", "目的欄位必須是目標模組的啟用欄位"); continue; }
             if (!seen.Add(s.To)) Err($"{sp}.to", "目的欄位不能重複");
             // $row（s2e §4.10）：目前列的 Id 寫進指向 each 模組的明細追溯欄位；寫入走系統鍵，挑選條件照系統身分驗證
+            // $self（s3c 設計 §6.5，格式 34）：來源記錄本身的 Id 寫進指向來源模組的一般參照（例：分錄記下它的來源單據）；新增效果才有
+            if (s.From is { Row: true, Side: "header" })
+            {
+                if (!Creates(fx.Kind)) Err($"{sp}.from", "$self 只能用在新增效果");
+                else if (dst is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } selfTarget }
+                         || dst.Config.Relation is ReferenceRelation.Detail or ReferenceRelation.LineTrace || selfTarget.Key != source.Key)
+                    Err($"{sp}.to", $"$self 只能寫到指向「{source.NameI18n.Resolve(requestLocale.Current)}」的一般參照欄位");
+                if (s.Formula is not null || s.Const is not null || s.Lookup is not null || s.Chain is not null) Err(sp, SourceOneOf);
+                continue;
+            }
             if (s.From is { Row: true } row)
             {
                 if (!Creates(fx.Kind) || each is null || row.Side != "line")
@@ -625,7 +635,7 @@ public class EventValidator(
                 if (fx.Kind == "update" && from.Side != "header") Err($"{sp}.from.side", "update 效果只能用 header");
                 if (!FieldRules.CopyCompatible(src, dst, allowReference: true)) Err($"{sp}.from", "來源與目的欄位型別不相容");
                 if (hidden.Contains(src.Id) && !s.AllowHiddenSource) Err($"{sp}.allowHiddenSource", HiddenMessage(src));
-                if (ModuleRelations.DependsOnRollup(from.Side == "line" ? each! : source, src)) Err($"{sp}.from.fieldId", RollupMessage(src));
+                if (await VolatileRollupAsync(from.Side == "line" ? each! : source, src, ct)) Err($"{sp}.from.fieldId", RollupMessage(src));
                 if (src.Config.TraceTotal is not null) Err($"{sp}.from.fieldId", TraceTotalMessage(src));
             }
             else if (s.Formula is { } formula)
@@ -640,8 +650,8 @@ public class EventValidator(
                     Err($"{sp}.formula", "公式結果型別與目的欄位不相容");
                 if (!s.AllowHiddenSource && parsed.FieldRefs.FirstOrDefault(hidden.Contains) is var h and not 0)
                     Err($"{sp}.allowHiddenSource", HiddenMessage(fields[h]));
-                if (parsed.FieldRefs.Where(fields.ContainsKey).Select(id => fields[id]).FirstOrDefault(f => ModuleRelations.DependsOnRollup(module, f)) is { } rolled)
-                    Err($"{sp}.formula", RollupMessage(rolled));
+                foreach (var rolled in parsed.FieldRefs.Where(fields.ContainsKey).Select(id => fields[id]))
+                    if (await VolatileRollupAsync(module, rolled, ct)) { Err($"{sp}.formula", RollupMessage(rolled)); break; }
                 if (parsed.FieldRefs.Where(fields.ContainsKey).Select(id => fields[id]).FirstOrDefault(f => f.Config.TraceTotal is not null) is { } total)
                     Err($"{sp}.formula", TraceTotalMessage(total));
             }
@@ -699,6 +709,34 @@ public class EventValidator(
             if (from is { Row: true } or { As: not null } || from.ViaFieldId is not null || sideFields is null || !sideFields.ContainsKey(from.FieldId))
                 Err($"{mp}.from", "查表條件的 from 必須是表頭（或有 each 時明細列）上的欄位，不經參照");
         }
+    }
+
+    /// <summary>
+    /// 事件來源會不會隨記帳後的子記錄漂移（事件設計 §4.7）：彙總欄位或依賴彙總的公式一律算會漂移，
+    /// 唯一例外是「本模組自己明細的彙總」且引用的明細欄位都不是履約欄位、履約衍生公式或彙總（s3c4：單據記帳時帶表頭合計）——
+    /// 來源一經記帳，事實鎖連明細一起凍結（EventFactLock 擋新增與修改明細列、FactBackstopStage 兜底），這種彙總不會再變。
+    /// 指向本模組的其他模組（非明細）的彙總、經參照讀一層的來源照舊擋。
+    /// </summary>
+    private async Task<bool> VolatileRollupAsync(Module m, Field f, CancellationToken ct, HashSet<long>? seen = null)
+    {
+        seen ??= [];
+        if (!seen.Add(f.Id)) return false;
+        if (f.Type == FieldType.Rollup)
+        {
+            if (f.Config.Rollup is not { } cfg || await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct) is not { } owner
+                || await modules.GetByIdAsync(owner.Id, includeChildren: true, ct) is not { } child
+                || ModuleRelations.DetailFieldOf(child) is not { } parentRef || parentRef.Id != cfg.SourceFieldId || parentRef.Config.RefTarget?.Key != m.Key)
+                return true;
+            var derived = FormulaGraph.TraceDerived(child);
+            var byId = child.Blocks.SelectMany(b => b.Fields).ToDictionary(x => x.Id);
+            return ModuleRelations.RollupDependenciesOf(child, f).Any(id => byId.TryGetValue(id, out var dep)
+                && (dep.Config.TraceTotal is not null || derived.Contains(id) || dep.Type == FieldType.Rollup));
+        }
+        if (f.Type != FieldType.Formula) return false;
+        var fields = m.Blocks.SelectMany(b => b.Fields).ToDictionary(x => x.Id);
+        foreach (var id in FormulaGraph.RefsOf(f))
+            if (fields.TryGetValue(id, out var dep) && await VolatileRollupAsync(m, dep, ct, seen)) return true;
+        return false;
     }
 
     /// <summary>履約欄位不能被事件讀取（s2e §4.4「其他」）：它隨來源單據重算，複製出去的事實會漂移。</summary>

@@ -114,7 +114,7 @@ public static partial class AppEffectsCodec
         }
         AppEventFrom? ExportFrom(EventFrom? from) =>
             from is { As: { } asName } ? new AppEventFrom(null!, null!) { As = asName }
-            : from is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null;
+            : from is { } f ? new AppEventFrom(f.Side, f.Row ? f.Side == "header" ? EventFrom.SelfSymbol : EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null;
         AppEventLookup ExportLookup(EventLookup lk) => new(Module(lk.ModuleKey),
             lk.Match.Select(m => new AppEventLookupMatch(Field(m.FieldId), ExportFrom(m.From), m.Const is { } mc ? AppReportCodec.ExportValue(mc, m.FieldId, n) : null)).ToList(),
             Field(lk.ValueFieldId), lk.AsSystem, lk.ActiveFieldId is { } act ? Field(act) : null);
@@ -308,6 +308,7 @@ public static partial class AppEffectsCodec
         EventFrom? ImportFrom(AppEventFrom? from) =>
             from is { As: { } asName } ? new EventFrom("header", 0) { As = asName }
             : from is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
+                : f.Field == EventFrom.SelfSymbol ? new EventFrom("header", 0, Row: true)
                 : new EventFrom(f.Side, Field(f.Field), ViaFieldId: f.Via is null ? null : Field(f.Via)) : null;
         EventLookup ImportLookup(AppEventLookup lk) => new(Module(lk.Module) ?? "",
             (lk.Match ?? []).Select(m => new EventLookupMatch(Field(m.Field), ImportFrom(m.From),

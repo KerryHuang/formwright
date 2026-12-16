@@ -25,20 +25,29 @@ public static partial class AppPackageValidator
         if (p.FormatVersion < ReturnFormatVersion) return;
         foreach (var g in p.Integrations.Where(g => g is not null))
             foreach (var f in g.Fields.Where(f => f is not null && f.Config.ValueKind == JsonValueKind.Object))
-                if (ConfigObject(f.Config, "derivedFrom") is { } from) DerivedFromRefs(p, $"integrations[{g.Code}].fields[{f.Module}.{f.Code}]", f, from, errors);
+                if (ConfigObject(f.Config, "derivedFrom") is { } from) DerivedFromRefs(p, g, $"integrations[{g.Code}].fields[{f.Module}.{f.Code}]", f, from, errors);
     }
 
     /// <summary>
     /// derivedFrom 的引用（s2g2 審查 M3）：trace 是同模組、啟用中、可手選（linePick）的明細追溯，且指向本積木包的模組；
     /// field 是該追溯列模組的參照欄位，參照目標和本欄位相同。不合法整份拒絕（否則安裝後推不出上游明細，履約回寫靜默少算）。
     /// </summary>
-    private static void DerivedFromRefs(AppPackageData p, string at, AppIntegrationField f, JsonElement from, List<string> errors)
+    private static void DerivedFromRefs(AppPackageData p, AppIntegrationDecl g, string at, AppIntegrationField f, JsonElement from, List<string> errors)
     {
         var trace = PackageField(p, ConfigString(from, "trace"));
         if (trace is not { } t || SplitQualified(ConfigString(from, "trace"))?.Module != f.Module || t.Active == false
             || t.Type != FieldType.Reference || RelationOf(t.Config) != ReferenceRelation.LineTrace || ConfigObject(t.Config, "linePick") is null)
         {
             errors.Add($"{at}.config.derivedFrom.trace: 要是 {f.Module} 啟用中、可手選（linePick）的明細追溯欄位");
+            return;
+        }
+        // 格式 34（s3c4）：追溯指向同一個整合的夥伴模組時，field 寫 <夥伴 id>/<模組>.<欄位>；夥伴欄位上傳時不一定在，安裝時解析（解析不到整合不啟用）
+        if (ConfigObject(t.Config, "refTarget") is { } partnerTarget && ConfigString(partnerTarget, "app") is { } partnerApp && partnerApp != p.Manifest.Id)
+        {
+            if (p.FormatVersion < SelfAndPartnerDeriveFormatVersion || g.With.All(w => w?.Id != partnerApp))
+                errors.Add($"{at}.config.derivedFrom.trace: 追溯要指向本積木包的模組（格式 {SelfAndPartnerDeriveFormatVersion} 起也可以是同一個整合的夥伴模組）");
+            else if (ConfigString(from, "field") is not { } partnerField || !partnerField.StartsWith($"{partnerApp}/{ConfigString(partnerTarget, "key")}.", StringComparison.Ordinal))
+                errors.Add($"{at}.config.derivedFrom.field: 追溯指向夥伴模組時要寫 {partnerApp}/{ConfigString(partnerTarget, "key")}.<欄位>");
             return;
         }
         var traceTarget = ConfigObject(t.Config, "refTarget") is { } tt && (ConfigString(tt, "app") is null || ConfigString(tt, "app") == p.Manifest.Id)
@@ -128,7 +137,7 @@ public static partial class AppPackageValidator
             errors.Add($"{at}.config.derivedFrom 不認得 \"{inner.Name}\"");
         if (ConfigString(from, "trace") is not { } trace || !trace.StartsWith(f.Module + ".", StringComparison.Ordinal) || trace.Contains('/'))
             errors.Add($"{at}.config.derivedFrom.trace: 要是 {f.Module} 的追溯欄位（{f.Module}.<欄位>）");
-        if (ConfigString(from, "field") is not { } field || !field.Contains('.') || field.Contains('/'))
+        if (ConfigString(from, "field") is not { } field || !field.Contains('.') || field.Contains('/') && formatVersion < SelfAndPartnerDeriveFormatVersion)
             errors.Add($"{at}.config.derivedFrom.field: 要是本積木包追溯列模組的欄位（<模組>.<欄位>）");
     }
 

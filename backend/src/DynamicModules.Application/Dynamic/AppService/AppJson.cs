@@ -106,6 +106,7 @@ public static class AppJson
         if (Format30KeysInOlderFormat(obj, version) is { Count: > 0 } coreOne) return Fail(string.Join("；", coreOne));
         if (Format32KeysInOlderFormat(obj, version) is { Count: > 0 } coreTwo) return Fail(string.Join("；", coreTwo));
         if (Format33KeysInOlderFormat(obj, version) is { Count: > 0 } seedRefs) return Fail(string.Join("；", seedRefs));
+        if (Format34KeysInOlderFormat(obj, version) is { Count: > 0 } selfRefs) return Fail(string.Join("；", selfRefs));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -579,6 +580,24 @@ public static class AppJson
     /// 格式 33（#509）在 32 以下出現就拒絕：出廠記錄的值寫成物件（參照欄位的 {by, value}）。依原始 JSON 判斷，
     /// 32 以下物件值本來就不合法，這裡只是讓錯誤訊息指出要升格式。
     /// </summary>
+    /// <summary>格式 34（s3c4）：事件 set[].from.field 寫 $self、整合欄位 derivedFrom.field 寫夥伴欄位（含 /）；33 以下帶了整份拒絕。</summary>
+    internal static List<string> Format34KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.SelfAndPartnerDeriveFormatVersion) return errors;
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        var events = Objects(obj["events"]).Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["events"])));
+        foreach (var fx in events.SelectMany(e => Objects(e["effects"])))
+            foreach (var set in Objects(fx["set"]).Concat(Objects(fx["lines"]).SelectMany(l => Objects(l["set"]))))
+                if (set["from"] is JsonObject from && Str(from["field"]) == EventFrom.SelfSymbol)
+                    errors.Add($"effects[{Str(fx["code"])}].set[{Str(set["to"])}]: formatVersion {AppPackageValidator.SelfAndPartnerDeriveFormatVersion} 才支援 $self");
+        foreach (var f in Objects(obj["integrations"]).SelectMany(g => Objects(g["fields"])))
+            if (f["config"] is JsonObject config && config["derivedFrom"] is JsonObject derived && Str(derived["field"]) is { } df && df.Contains('/'))
+                errors.Add($"{Str(f["module"])}.{Str(f["code"])}: formatVersion {AppPackageValidator.SelfAndPartnerDeriveFormatVersion} 才支援 derivedFrom 讀夥伴模組的欄位");
+        return errors;
+    }
+
     internal static List<string> Format33KeysInOlderFormat(JsonObject obj, int version)
     {
         var errors = new List<string>();

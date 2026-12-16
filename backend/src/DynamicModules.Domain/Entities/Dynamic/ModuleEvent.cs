@@ -180,7 +180,8 @@ public record EventLookupMatch(long FieldId, EventFrom? From, JsonElement? Const
 
 /// <summary>
 /// Side：header 或 line（line 只能用在有 Each 的 create）。Row（s2e §4.10 的 $row）：值是目前列的記錄 Id，FieldId 為 0，
-/// 只能寫到指向 Each 模組的明細追溯欄位。ViaFieldId（s2e §4.11）：side header 時經來源上的這個參照欄位讀一層（系統讀取），
+/// 只能寫到指向 Each 模組的明細追溯欄位；Side 為 header 時（套件寫 <c>$self</c>，s3c 設計 §6.5，格式 34）值是來源記錄本身的 Id，
+/// 只能用在新增效果（含明細樣板）、寫到指向來源模組的一般參照。ViaFieldId（s2e §4.11）：side header 時經來源上的這個參照欄位讀一層（系統讀取），
 /// FieldId 是參照目標模組的欄位；參照空白或目標已刪除時值為空。
 /// </summary>
 public record EventFrom(string Side, long FieldId,
@@ -188,6 +189,9 @@ public record EventFrom(string Side, long FieldId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ViaFieldId = null)
 {
     public const string RowSymbol = "$row";
+
+    /// <summary>來源記錄本身的 Id（格式 34）；內部表示為 Side header 的 Row。</summary>
+    public const string SelfSymbol = "$self";
 
     /// <summary>前面效果以 As 命名的結果記錄 Id（s2g5 C-08）；有值時 Side、FieldId 不用（有 each 時取同一列的結果）。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? As { get; init; }
