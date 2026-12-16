@@ -723,24 +723,41 @@ describe('ListPage on a phone', () => {
   });
 
   describe('overflow fallback to cards', () => {
-    const observers: (() => void)[] = [];
+    const callbacks: (() => void)[] = [];
+    const observed = new Set<Element>();
     const dims = { avail: 784, content: 784 };
     const desc = (n: 'clientWidth' | 'scrollWidth') => Object.getOwnPropertyDescriptor(HTMLElement.prototype, n);
     let saved: [PropertyDescriptor | undefined, PropertyDescriptor | undefined];
     beforeEach(() => {
-      observers.length = 0;
+      callbacks.length = 0; observed.clear();
       saved = [desc('clientWidth'), desc('scrollWidth')];
-      const isMiddle = (e: HTMLElement) => e.classList.contains('q-table__middle');
-      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return isMiddle(this) || this.classList.contains('q-table__container') ? dims.avail : 0; } });
-      Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return isMiddle(this) ? Math.max(dims.content, dims.avail) : 0; } });
-      vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { observers.push(cb); } observe() {} unobserve() {} disconnect() {} });
+      // 表格模式的容器左右各 1px 邊框（clientWidth 少 2），grid 沒有；兩種模式的尺寸分開模擬
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+        configurable: true,
+        get() {
+          if (this.classList.contains('q-table__container')) return this.classList.contains('q-table--grid') ? dims.avail : dims.avail - 2;
+          return this.classList.contains('q-table__middle') ? dims.avail - 2 : 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return this.classList.contains('q-table__middle') ? Math.max(dims.content, dims.avail - 2) : 0; } });
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(cb: () => void) { callbacks.push(cb); }
+        observe(e: Element) { observed.add(e); }
+        unobserve(e: Element) { observed.delete(e); }
+        disconnect() { observed.clear(); }
+      });
     });
     afterEach(() => {
       const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
       if (saved[0]) Object.defineProperty(HTMLElement.prototype, 'clientWidth', saved[0]); else delete proto.clientWidth;
       if (saved[1]) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', saved[1]); else delete proto.scrollWidth;
     });
-    const tick = async () => { observers.forEach((cb) => cb()); await flushPromises(); };
+    /** 只通知仍被觀察的元素，通知後等下一個 animation frame 的量測。 */
+    const tick = async () => {
+      if (observed.size) callbacks.forEach((cb) => cb());
+      await new Promise((r) => setTimeout(r, 60));
+      await flushPromises();
+    };
 
     it('switches to cards when the table content is wider than the visible width', async () => {
       Object.assign(dims, { avail: 784, content: 1016 });
@@ -759,10 +776,32 @@ describe('ListPage on a phone', () => {
       Object.assign(dims, { avail: 784, content: 1016 });
       const w = await mountWithRows(820, [row]);
       expect(w.find('table').exists()).toBe(false);
-      dims.avail = 1000; await tick();
+      dims.avail = 1017; await tick();
       expect(w.find('table').exists()).toBe(false);
-      dims.avail = 1016; await tick();
+      dims.avail = 1018; await tick();
       expect(w.find('table').exists()).toBe(true);
+    });
+
+    it('stops observing after unmount, and paging and sort survive the table/card switch', async () => {
+      Object.assign(dims, { avail: 784, content: 1016 });
+      const w = await mountWithRows(820, [row]);
+      expect(observed.size).toBe(1);
+      const sorted = { rowsPerPage: 20, sortBy: 'f_2', descending: true };
+      w.findComponent(quasar.QTable).vm.$emit('update:pagination', { page: 1, ...sorted });
+      await flushPromises();
+      w.findComponent(quasar.QTable).vm.$emit('update:pagination', { page: 2, ...sorted });
+      await flushPromises();
+      const before = lastCall();
+      expect(before.currentPage).toBe(2);
+      expect(before.sort).toHaveLength(1);
+      dims.avail = 1300; await tick();
+      expect(w.find('table').exists()).toBe(true);
+      dims.avail = 784; await tick();
+      expect(w.find('table').exists()).toBe(false);
+      expect(lastCall().currentPage).toBe(2);
+      expect(lastCall().sort).toEqual(before.sort);
+      w.unmount();
+      expect(observed.size).toBe(0);
     });
 
     it('stays a table after growing back if it really fits', async () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // POC uses a plain q-table; when merged into the main system, swap it for the framework's DataTable.
 import { Notify, useQuasar, type QTableColumn } from 'quasar';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { usePagedRecords, useSaveRecord, type RecordsState } from 'src/application/dynamic/queries/records-queries';
@@ -222,23 +222,27 @@ function measureOverflow() {
     return;
   }
   const middle = el.querySelector<HTMLElement>('.q-table__middle');
-  if (middle && middle.scrollWidth > middle.clientWidth) overflowNeed.value = middle.scrollWidth;
+  if (middle && middle.scrollWidth > middle.clientWidth) overflowNeed.value = middle.scrollWidth + TABLE_BORDER;
 }
-let tableObserver: ResizeObserver | undefined;
-let observed: HTMLElement | undefined;
-function watchTable() {
-  const el = tableRef.value?.$el;
-  if (el === observed) return;
-  tableObserver?.disconnect();
-  observed = el;
-  if (el) tableObserver?.observe(el);
-}
-onMounted(() => { tableObserver = new ResizeObserver(measureOverflow); watchTable(); });
-onBeforeUnmount(() => tableObserver?.disconnect());
+// 表格模式的容器左右各有 1px 邊框、grid 沒有：切回門檻要把邊框算進需要的寬
+const TABLE_BORDER = 2;
+let frame = 0;
+const scheduleMeasure = () => {
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(measureOverflow); // 版面改動排到下一個 frame，避免 ResizeObserver loop 錯誤
+};
+const tableObserver = new ResizeObserver(scheduleMeasure);
+// 表格元素的生命週期（清單 ⇄ 看板會卸載重建 q-table）：換元素就重新觀察並重量，不靠資料變更觸發
+watch(() => tableRef.value?.$el, (el) => {
+  tableObserver.disconnect();
+  overflowNeed.value = undefined;
+  if (el) { tableObserver.observe(el); measureOverflow(); }
+}, { flush: 'post' });
+onBeforeUnmount(() => { tableObserver.disconnect(); cancelAnimationFrame(frame); });
 // 欄位或資料變了，表格需要的寬也會變：丟掉記住的寬度，同一輪更新內重新量
 watch([pageData, () => columns.value, () => $q.screen.lt.sm], () => {
   overflowNeed.value = undefined;
-  void nextTick(() => { watchTable(); measureOverflow(); });
+  void nextTick(measureOverflow);
 });
 
 /** 網址欄的值顯示成連結（表格與手機卡片共用）；標題欄不算，它是開記錄用的。 */

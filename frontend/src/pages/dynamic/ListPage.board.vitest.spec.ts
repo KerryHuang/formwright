@@ -2,7 +2,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import * as quasar from 'quasar';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -346,5 +346,66 @@ describe('ListPage board', () => {
     await flushPromises();
     expect(w.findAllComponents(quasar.QBtnToggle).find((c) => c.attributes('data-testid') === 'approval-toggle')!.props('modelValue')).toBe('all');
     expect(w.findComponent(ExportMenu).props('query').approval).toBeUndefined();
+  });
+});
+
+describe('ListPage 清單 → 看板 → 清單 的寬度觀察', () => {
+  const dims = { avail: 784, content: 1016 };
+  const observed = new Set<Element>();
+  const callbacks: (() => void)[] = [];
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+  const saved = { c: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth'), s: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth') };
+  const isGrid = (e: HTMLElement) => e.classList.contains('q-table--grid');
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = '';
+    observed.clear(); callbacks.length = 0;
+    // 表格模式容器有左右各 1px 邊框（clientWidth 少 2），grid 沒有
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() {
+        if (this.classList.contains('q-table__container')) return isGrid(this) ? dims.avail : dims.avail - 2;
+        return this.classList.contains('q-table__middle') ? dims.avail - 2 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true, get() { return this.classList.contains('q-table__middle') ? Math.max(dims.content, dims.avail - 2) : 0; },
+    });
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { callbacks.push(cb); }
+      observe(e: Element) { observed.add(e); }
+      unobserve(e: Element) { observed.delete(e); }
+      disconnect() { observed.clear(); }
+    });
+  });
+  afterEach(() => {
+    if (saved.c) Object.defineProperty(HTMLElement.prototype, 'clientWidth', saved.c); else delete proto.clientWidth;
+    if (saved.s) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', saved.s); else delete proto.scrollWidth;
+  });
+  /** 只通知仍被觀察、且還在文件裡的元素（跟真的 ResizeObserver 一樣，卸載的元素不會再通知）。 */
+  const resizeTo = async (avail: number) => {
+    dims.avail = avail;
+    if ([...observed].some((e) => e.isConnected)) callbacks.forEach((cb) => cb());
+    await new Promise((r) => setTimeout(r, 60));
+    await flushPromises();
+  };
+  const settle = async () => { await new Promise((r) => setTimeout(r, 60)); await flushPromises(); };
+  const cards = (w: Wrapper) => w.find('.q-table--grid').exists();
+
+  it('資料沒變、清單 → 看板 → 清單後，縮放視窗仍會切卡片、放寬仍會切回表格', async () => {
+    Object.assign(dims, { avail: 1400, content: 1016 });
+    const w = await mountPage();
+    await settle();
+    expect(cards(w)).toBe(false);
+    await toBoard(w);
+    expect(observed.size).toBe(0); // 表格卸載後不再觀察
+    w.findAllComponents(quasar.QBtnToggle).find((c) => c.attributes('data-testid') === 'display-toggle')!.vm.$emit('update:modelValue', 'list');
+    await settle();
+    expect(w.find('.q-table').exists()).toBe(true);
+    expect([...observed].every((e) => e.isConnected) && observed.size === 1).toBe(true);
+    await resizeTo(784);
+    expect(cards(w)).toBe(true);
+    await resizeTo(1400);
+    expect(cards(w)).toBe(false);
   });
 });
