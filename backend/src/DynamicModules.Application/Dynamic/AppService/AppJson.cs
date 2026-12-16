@@ -105,6 +105,7 @@ public static class AppJson
         if (Format23KeysInOlderFormat(obj, version) is { Count: > 0 } taxCore) return Fail(string.Join("；", taxCore));
         if (Format30KeysInOlderFormat(obj, version) is { Count: > 0 } coreOne) return Fail(string.Join("；", coreOne));
         if (Format32KeysInOlderFormat(obj, version) is { Count: > 0 } coreTwo) return Fail(string.Join("；", coreTwo));
+        if (Format33KeysInOlderFormat(obj, version) is { Count: > 0 } seedRefs) return Fail(string.Join("；", seedRefs));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -571,6 +572,21 @@ public static class AppJson
             if (lines.ContainsKey("anyOf")) errors.Add(Need($"{at}.lines", "anyOf"));
             if (lines["where"] is JsonObject where && where.ContainsKey("onEmpty")) errors.Add(Need($"{at}.lines.where", "onEmpty"));
         }
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 33（#509）在 32 以下出現就拒絕：出廠記錄的值寫成物件（參照欄位的 {by, value}）。依原始 JSON 判斷，
+    /// 32 以下物件值本來就不合法，這裡只是讓錯誤訊息指出要升格式。
+    /// </summary>
+    internal static List<string> Format33KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.SeedReferenceFormatVersion || obj["seedRecords"] is not JsonArray seeds) return errors;
+        for (var i = 0; i < seeds.Count; i++)
+            if (seeds[i]?["values"] is JsonObject values)
+                foreach (var (code, value) in values.Where(v => v.Value is JsonObject))
+                    errors.Add($"seedRecords[{i}].values.{code}: formatVersion {AppPackageValidator.SeedReferenceFormatVersion} 才支援參照欄位的出廠值");
         return errors;
     }
 

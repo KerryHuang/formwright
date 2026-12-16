@@ -157,12 +157,21 @@ public class AppSchemaTests
         }
     }
 
+    /// <summary>格式 33（#509）才有的寫法拿掉（對照 AppJson.Format33KeysInOlderFormat）：值寫成 {by, value} 的出廠記錄整筆拿掉。</summary>
+    internal static void StripFormat33(JsonNode package)
+    {
+        if (package["seedRecords"] is not JsonArray seeds) return;
+        foreach (var seed in seeds.Where(s => s?["values"] is JsonObject values && values.Any(v => v.Value is JsonObject)).ToList())
+            seeds.Remove(seed);
+    }
+
     /// <summary>
     /// 格式 32（s3c3 核心二）才有的鍵拿掉（對照 AppJson.Format32KeysInOlderFormat）：頂層 traceTotals 與它計算的欄位（accepts 省略的履約欄位）、
     /// 表頭追溯欄位、linePick 的 multiple／match／defaults、defaultChain 一層的 when、不寫 lines 的自動轉移、轉換明細的 anyOf 與 where.onEmpty。
     /// </summary>
     internal static void StripFormat32(JsonNode package)
     {
+        StripFormat33(package);
         package.AsObject().Remove("traceTotals");
         foreach (var fields in (package["modules"]?.AsArray() ?? []).SelectMany(m => m!["blocks"]!.AsArray()).Select(b => b!["fields"]!.AsArray())
                      .Concat((package["contributions"]?.AsArray() ?? []).Select(c => c!["fields"] as JsonArray).OfType<JsonArray>())

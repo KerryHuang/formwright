@@ -1,0 +1,149 @@
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
+using FluentAssertions;
+using Json.Schema;
+
+namespace DynamicModules.ApplicationTests.Dynamic;
+
+/// <summary>
+/// 套件格式 33（#509，s3c 設計 §5.2、§18.4 I-13）：出廠記錄的參照欄位寫 {"by": 目標模組的唯一欄位, "value": 值}。
+/// 32 以下整份拒絕（伺服器與 schema 同案）；33 的安裝前驗證（400）：by 不是唯一欄位或不存在、目標模組不在本積木包、
+/// 被參照的出廠記錄排在後面或根本沒有。以內建 accounting 為基底，先拿掉它自己的過帳設定出廠記錄，再在測試裡加。
+/// 安裝時解析與找不到時回滾由 WebAPITests 的 SeedReferenceTests 證明。
+/// </summary>
+public class AppFormat33Tests
+{
+    private static readonly JsonSchema Evaluator = JsonSchema.FromText(File.ReadAllText(Path.Combine(FindApps(), "app.schema.json")));
+
+    private static string FindApps()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "apps", "app.schema.json"))) return Path.Combine(dir.FullName, "apps");
+        throw new FileNotFoundException("找不到 apps/app.schema.json");
+    }
+
+    private static List<string> Errors(string json)
+    {
+        var parsed = AppJson.Parse(json);
+        if (parsed.Errors.Count > 0) return parsed.Errors.ToList();
+        return AppPackageValidator.Validate(parsed.V2!).Errors.ToList();
+    }
+
+    /// <summary>內建 accounting，只留科目的出廠記錄（拿掉參照寫法的出廠記錄）。</summary>
+    private static JsonNode Accounting(int format = 33)
+    {
+        var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "accounting.app.json")))!;
+        AppSchemaTests.StripFormat33(p);
+        p["formatVersion"] = format;
+        return p;
+    }
+
+    private static JsonArray Seeds(JsonNode p) => p["seedRecords"]!.AsArray();
+
+    private static JsonObject Posting(string role, JsonNode account) => new()
+    {
+        ["module"] = "posting",
+        ["values"] = new JsonObject { ["role"] = role, ["name"] = role, ["account"] = account }
+    };
+
+    private static JsonObject By(string by, string value) => new() { ["by"] = by, ["value"] = value };
+
+    private const string Need33 = "formatVersion 33 才支援";
+
+    [Fact]
+    public void Reference_seed_value_needs_format_33()
+    {
+        var ok = Accounting();
+        Seeds(ok).Add(Posting("ar", By("code", "1141")));
+        Errors(ok.ToJsonString()).Should().BeEmpty();
+        Evaluator.Evaluate(JsonNode.Parse(ok.ToJsonString())).IsValid.Should().BeTrue();
+
+        var old = Accounting(32);
+        Seeds(old).Add(Posting("ar", By("code", "1141")));
+        Errors(old.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account") && e.Contains(Need33));
+        Evaluator.Evaluate(JsonNode.Parse(old.ToJsonString())).IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("name", "1141")]   // 欄位存在但沒有唯一檢查
+    [InlineData("nope", "1141")]   // 欄位不存在
+    [InlineData("postable", "true")]   // 不是文字欄位
+    public void By_must_be_a_unique_text_field_of_the_target(string by, string value)
+    {
+        var p = Accounting();
+        Seeds(p).Add(Posting("ar", By(by, value)));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account.by") && e.Contains("不是 account 的唯一欄位"));
+    }
+
+    [Fact]
+    public void Warn_or_conditional_count_check_does_not_make_a_field_unique()
+    {
+        var p = Accounting();
+        var check = p["checks"]!.AsArray().Single(c => (string?)c!["code"] == "acc-account-code-unique")!.AsObject();
+        check["severity"] = "warn";
+        Seeds(p).Add(Posting("ar", By("code", "1141")));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("不是 account 的唯一欄位"), "只提醒的檢查擋不住重複");
+    }
+
+    [Fact]
+    public void Target_module_must_be_in_this_package()
+    {
+        var p = Accounting();
+        Seeds(p).Add(new JsonObject
+        {
+            ["module"] = "bank",
+            ["values"] = new JsonObject { ["name"] = "測試銀行", ["currency"] = By("code", "TWD") }
+        });
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.currency") && e.Contains("目標模組必須在本積木包內"));
+    }
+
+    [Fact]
+    public void Referenced_seed_must_come_first()
+    {
+        var p = Accounting();
+        Seeds(p).Insert(0, Posting("ar", By("code", "1141")));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[0].values.account") && e.Contains("第 6 筆") && e.Contains("排在本筆（第 1 筆）之前"));
+    }
+
+    [Fact]
+    public void Self_reference_counts_as_out_of_order()
+    {
+        var p = Accounting();
+        Seeds(p).Add(new JsonObject
+        {
+            ["module"] = "account",
+            ["values"] = new JsonObject { ["code"] = "9001", ["name"] = "自己", ["category"] = "asset", ["parent"] = By("code", "9001") }
+        });
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.parent") && e.Contains("排在本筆（第 41 筆）之前"));
+    }
+
+    [Fact]
+    public void Value_without_a_matching_seed_is_rejected()
+    {
+        var p = Accounting();
+        Seeds(p).Add(Posting("ar", By("code", "9999")));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account") && e.Contains("沒有 account.code 為「9999」的出廠記錄"));
+    }
+
+    [Theory]
+    [InlineData("""{ "by": "code" }""")]
+    [InlineData("""{ "by": "code", "value": 1141 }""")]
+    [InlineData("""{ "by": "", "value": "1141" }""")]
+    [InlineData("""{ "by": "code", "value": "1141", "extra": 1 }""")]
+    [InlineData("\"1141\"")]
+    [InlineData("1141")]
+    public void Reference_seed_value_shape(string value)
+    {
+        var p = Accounting();
+        Seeds(p).Add(Posting("ar", JsonNode.Parse(value)!));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account") && e.Contains("參照欄位要寫"));
+    }
+
+    [Fact]
+    public void Object_value_on_a_non_reference_field_is_still_rejected()
+    {
+        var p = Accounting();
+        Seeds(p).Add(new JsonObject { ["module"] = "posting", ["values"] = new JsonObject { ["role"] = By("code", "1141") } });
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.role") && e.Contains("型別不支援"));
+    }
+}

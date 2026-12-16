@@ -1,0 +1,8 @@
+{
+  "AppSeedRecordRefMissing": {
+    "zh-TW": "出廠記錄「{0}」第 {1} 筆的 {2}：找不到 {3} 為「{4}」的記錄",
+    "en-US": "Starter record {1} of \"{0}\", field {2}: no record has {3} \"{4}\"",
+    "th": "ข้อมูลเริ่มต้นของ \"{0}\" รายการที่ {1} ช่อง {2}: ไม่พบระเบียนที่ {3} เป็น \"{4}\"",
+    "vi": "Bản ghi có sẵn thứ {1} của \"{0}\", trường {2}: không có bản ghi nào có {3} là \"{4}\""
+  }
+}

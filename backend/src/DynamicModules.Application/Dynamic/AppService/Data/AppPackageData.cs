@@ -72,8 +72,9 @@ public record AppPackageData(
     ///     條件運算子 isMe／userActive（HRM 設計 §8）；30 以下帶了整份拒絕。
     /// 32：s3c3 頂層 traceTotals 與 relation headerTrace（K-04）、自動轉移不寫 lines（表頭條件，K-05）、linePick 的 multiple／match／defaults（K-07）、
     ///     defaultChain 一層的 when（K-08）、轉換明細的 anyOf 與條件的 onEmpty（K-11）；31 以下帶了整份拒絕。
+    /// 33：#509 出廠記錄的參照欄位寫 {by, value}（依同積木包目標模組的唯一欄位找出廠記錄）；32 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 32;
+    public const int CurrentFormatVersion = 33;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -532,7 +533,7 @@ public record AppCheckAssert(string Op, AppCheckLimit Limit);
 
 public record AppCheckLimit(decimal? Const, string? Field, string? Via);
 
-/// <summary>主檔出廠記錄：Module 是本主檔的模組代號；Values 的鍵是欄位代號，下拉值寫選項代號。</summary>
+/// <summary>出廠記錄：Module 是本積木包的模組代號；Values 的鍵是欄位代號，下拉值寫選項代號，參照欄位（格式 33 起）寫 {by, value}。</summary>
 public record AppSeedRecord(string Module, System.Text.Json.Nodes.JsonObject Values);
 
 /// <summary>

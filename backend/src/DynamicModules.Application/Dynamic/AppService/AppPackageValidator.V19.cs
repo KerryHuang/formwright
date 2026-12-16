@@ -28,7 +28,10 @@ public static partial class AppPackageValidator
 
     public const int MaxSeedRecords = 100;
 
-    /// <summary>出廠記錄只收單一值的欄位型別；參照、明細、自動編號、計算欄位沒有「開啟前就能寫死」的值。</summary>
+    /// <summary>
+    /// 出廠記錄只收單一值的欄位型別；明細、自動編號、計算欄位沒有「開啟前就能寫死」的值。
+    /// 參照欄位格式 33 起可寫 {by, value}（V33 SeedReferenceValue），32 以下不收。
+    /// </summary>
     private static void SeedRecordShapes(AppPackageData p, List<string> errors)
     {
         if (p.SeedRecords is not { Count: > 0 } seeds) return;
@@ -49,6 +52,12 @@ public static partial class AppPackageValidator
             foreach (var (code, value) in seeds[i].Values)
             {
                 var field = fields.FirstOrDefault(f => f.Code == code);
+                // 參照欄位（格式 33，#509）：依同積木包目標模組的唯一欄位指到前面的出廠記錄；32 以下照舊拒絕
+                if (field?.Type == FieldType.Reference && (value is System.Text.Json.Nodes.JsonObject || p.FormatVersion >= SeedReferenceFormatVersion))
+                {
+                    SeedReferenceValue(p, i, field, value, errors);
+                    continue;
+                }
                 var kind = value?.GetValueKind();
                 var ok = field?.Type switch
                 {

@@ -176,11 +176,16 @@
         "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore32" } }, "conversions": { "items": { "$ref": "#/$defs/conversionBefore32" } } } } },
         "conversions": { "items": { "$ref": "#/$defs/conversionBefore32" } },
         "workflows": { "items": { "properties": { "transitions": { "items": { "properties": { "auto": { "required": ["lines", "match"] } } } } } } } } }
+    },
+    {
+      "$comment": "格式 32 以下的出廠記錄值不收物件（#509 參照欄位的 {by, value}），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 32 } }, "required": ["formatVersion"] },
+      "then": { "properties": { "seedRecords": { "items": { "properties": { "values": { "additionalProperties": { "not": { "type": "object" } } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -246,8 +251,9 @@
             "value": { "type": "string", "minLength": 1 }, "lookup": { "type": "string", "minLength": 1 }, "multiply": { "type": "string", "minLength": 1 } } } ] } },
         "base": { "type": "object", "additionalProperties": false, "required": ["flagged", "value"], "properties": {
           "flagged": { "type": "string", "minLength": 1 }, "value": { "type": "string", "minLength": 1 } } } } } },
-    "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起收在主檔積木包、格式 30 起也收在應用程式積木包（只能寫本積木包自己的模組）：第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；升版不比對、不重建。",
-      "items": { "type": "object", "additionalProperties": false, "required": ["module", "values"], "properties": { "module": { "type": "string" }, "values": { "type": "object" } } } },
+    "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起收在主檔積木包、格式 30 起也收在應用程式積木包（只能寫本積木包自己的模組）：第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；格式 33 起參照欄位寫 {by, value}：by 是目標模組（同積木包）的唯一欄位代號，依序指到前面已列的出廠記錄。升版不比對、不重建。",
+      "items": { "type": "object", "additionalProperties": false, "required": ["module", "values"], "properties": { "module": { "type": "string" }, "values": { "type": "object",
+        "additionalProperties": { "if": { "type": "object" }, "then": { "type": "object", "additionalProperties": false, "required": ["by", "value"], "properties": { "by": { "type": "string", "minLength": 1 }, "value": { "type": "string" } } } } } } } },
     "ledgers": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": {
       "balance": { "type": "object", "required": ["qty", "dims"], "additionalProperties": false,
         "description": "格式 21 起（s2g4 C-06）：這本分錄依 dims 加總 qty 就是餘額；unit 是第一個維度指向模組的單位欄位（顯示用）；exclude 是可由客戶開關的排除條件（via 維度指向模組的 field 等於 eq 的不算進可用量）",
