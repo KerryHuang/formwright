@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -81,15 +82,23 @@ public class TaskRuleConcurrencyTests : IDisposable
         var results = await Task.WhenAll(clients.Select(c => c.PutAsJsonAsync($"{Base}/records/{id}",
             new { values = new Dictionary<string, object> { [r.Flag.Key] = true }, rowVersion })));
 
-        results.Select(x => x.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        results.Select(x => x.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict], await Diagnose(results));
         (await RecordTasks(id)).GetArrayLength().Should().Be(2, "任務數等於範本數");
     }
 
-    private async Task<List<HttpStatusCode>> ApplyTwiceAtOnce(long recordId, string ruleKey)
+    /// <summary>並行斷言失敗時帶出每個回應本文與伺服器記下的錯誤例外（#501：負載下偶發 500，需看例外型別）。</summary>
+    private async Task<string> Diagnose(HttpResponseMessage[] results)
+    {
+        var bodies = await Task.WhenAll(results.Select(async x => $"{(int)x.StatusCode} {await x.Content.ReadAsStringAsync()}"));
+        var errors = _app.Logs.Records.Where(l => l.Level >= LogLevel.Error)
+            .Select(l => $"[{l.EventId.Id}] {l.Message} {l.Exception}");
+        return string.Join("\n", bodies.Concat(errors));
+    }
+
+    private async Task<HttpResponseMessage[]> ApplyTwiceAtOnce(long recordId, string ruleKey)
     {
         var clients = new[] { _app.AsUser("sales01"), _app.AsUser("sales02") };
-        var results = await Task.WhenAll(clients.Select(c => c.PostAsync($"{Base}/records/{recordId}/task-rules/{ruleKey}/apply", null)));
-        return results.Select(x => x.StatusCode).ToList();
+        return await Task.WhenAll(clients.Select(c => c.PostAsync($"{Base}/records/{recordId}/task-rules/{ruleKey}/apply", null)));
     }
 
     [Fact]
@@ -100,7 +109,8 @@ public class TaskRuleConcurrencyTests : IDisposable
             Step(r, "a", new() { ["zh-TW"] = "甲" }), Step(r, "b", new() { ["zh-TW"] = "乙" }));
         var id = (await NewRecord(r, _admin, flag: false)).GetProperty("id").GetInt64();
 
-        (await ApplyTwiceAtOnce(id, "conc-manual")).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var results = await ApplyTwiceAtOnce(id, "conc-manual");
+        results.Select(x => x.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict], await Diagnose(results));
         (await RecordTasks(id)).GetArrayLength().Should().Be(2);
     }
 
@@ -111,7 +121,8 @@ public class TaskRuleConcurrencyTests : IDisposable
         await CreateRule(r, "conc-every", new { on = "manual" }, null, "everyTime", Step(r, "a", new() { ["zh-TW"] = "甲" }));
         var id = (await NewRecord(r, _admin, flag: false)).GetProperty("id").GetInt64();
 
-        (await ApplyTwiceAtOnce(id, "conc-every")).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var results = await ApplyTwiceAtOnce(id, "conc-every");
+        results.Select(x => x.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict], await Diagnose(results));
         (await RecordTasks(id)).GetArrayLength().Should().Be(1);
     }
 
