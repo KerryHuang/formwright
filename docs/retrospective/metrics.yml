@@ -62,8 +62,12 @@ metrics:
     criterion: 2026-12-05 之後 7 天，自動駕駛主 session 的 compact_boundary（trigger auto）為 0，且帳本記的換手 context 都 ≤230K
     due: {date: "2026-12-12"}
     if_not: hook 改用 Stop 事件，每回合都檢查
-    status: open
-    checks: []
+    status: failed
+    checks:
+      - date: "2026-12-16"
+        verdict: failed
+        evidence: "帳本 12-08～12-11 記 autopilot hook「發生過自動壓縮」11 次（20261208-autopilot 2、20261210-autopilot 9）；換手 context 324K、231K、270K 超過 230K（另 227K、202K、200K）；4 次「換新：略過」都因實作 subagent 或 CI 還在跑，期間繼續壓縮。本機 transcript 在此期間沒有 compact_boundary 紀錄，與帳本矛盾，判 transcript 不完整、以帳本為準"
+        report: 20261216-autopilot-rotation/report.md
   - id: M-20261205-02
     source: 20261205-autopilot-plugharbor-2w/report.md
     layer: workspace:unattended（看門狗）
@@ -71,8 +75,12 @@ metrics:
     criterion: 2026-12-05 之後 7 天，帳本記載 ≥1 小時的停擺為 0，且使用者追問進度 ≤5 次（history.jsonl）
     due: {date: "2026-12-12"}
     if_not: 看門狗改由外部 cron 驅動
-    status: open
-    checks: []
+    status: failed
+    checks:
+      - date: "2026-12-16"
+        verdict: failed
+        evidence: "停擺 1 次約 24 小時：12-08 20:42 之後 txh 線換新，新 context 照「取最新帳本」接到 px1c 線的帳本，txh 線停到 12-09 使用者 20:56 問「進度？」才發現（20261208-autopilot/plan.md:101）。看門狗有喚醒（px1c 帳本 72～76 行），但對的是錯的那本帳本。「有多份就問使用者」的條文 11-12 就有了（plugharbor 66a0ea1），還是沒被遵守。使用者追問進度 2 次（history.jsonl，≤5 達標）"
+        report: 20261216-autopilot-rotation/report.md
   - id: M-20261205-03
     source: 20261205-autopilot-plugharbor-2w/report.md
     layer: toolkit:feedback-review／retrospective（轉交閉環）
@@ -80,8 +88,12 @@ metrics:
     criterion: 2026-12-05 之後，佇列 disposition 或回顧「轉交」段寫接手或轉交、卻沒有票號或 commit 的項目為 0
     due: {date: "2026-12-12"}
     if_not: 由 feedback_queue.py 在寫入時強制要求
-    status: open
-    checks: []
+    status: passed
+    checks:
+      - date: "2026-12-16"
+        verdict: passed
+        evidence: "12-05 之後歸檔 4 筆，都是雜訊，沒有轉交；沒有新的回顧報告。feedback_queue.py 的 _check_disposition 已強制檢查（if_not 已落實），12-16 實測「由 tickets plugin 接手」exit 1 拒收，「轉交 plugharbor #42」與「雜訊…」放行。樣本中沒有轉交事件，判定靠強制機制"
+        report: 20261216-autopilot-rotation/report.md
   - id: M-20261205-04
     source: 20261205-autopilot-plugharbor-2w/report.md
     layer: 專案層 .claude/rules（#246 自查表）
@@ -107,5 +119,32 @@ metrics:
     criterion: 新版上線後 14 天，同一 area 拆成兩個以上批次、且間隔內沒有送審的情況為 0；每張票的 gate 次數 ≤1.5（基準 2.35，以票計）
     due: {date: "2026-12-26"}
     if_not: 歸併改在開票時由腳本強制
+    status: open
+    checks: []
+  - id: M-20261216-01
+    source: 20261216-autopilot-rotation/report.md
+    layer: agent-ops:agent-dispatch／unattended（實作改派背景 worker）
+    metric: 實作不再擋換手
+    criterion: 2026-12-16 之後 14 天，帳本因 subagent 在跑而「換新：略過」為 0，且「發生過自動壓縮」≤2 次
+    due: {date: "2026-12-30"}
+    if_not: 改成主控只做排程、完全不在同 session 等
+    status: open
+    checks: []
+  - id: M-20261216-02
+    source: 20261216-autopilot-rotation/report.md
+    layer: agent-ops:unattended（接回帶帳本路徑、hook 擋多份）
+    metric: 接回不再接錯帳本
+    criterion: 2026-12-16 之後 14 天，帳本記的接錯帳本為 0，且 ≥1 小時停擺為 0
+    due: {date: "2026-12-30"}
+    if_not: 一個 repo 同時只准開一條自動駕駛線
+    status: open
+    checks: []
+  - id: M-20261216-03
+    source: 20261216-autopilot-rotation/report.md
+    layer: agent-ops:handoff（self-rotate 失敗判定）
+    metric: self-rotate 不再誤報
+    criterion: 2026-12-16 之後 14 天，帳本「換新：失敗」而 /clear 其實已生效的次數為 0
+    due: {date: "2026-12-30"}
+    if_not: 失敗判定改由 SessionStart hook 回報
     status: open
     checks: []
