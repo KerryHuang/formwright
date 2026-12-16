@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 30,
+  "formatVersion": 33,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對；科目、分錄與稅務做法未經會計師確認",
   "manifest": {
     "id": "accounting",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "name": {
       "zh-TW": "會計",
       "en-US": "Accounting",
@@ -5744,6 +5744,294 @@
         "needsPartner": false,
         "isBank": false,
         "active": true
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "ar",
+        "name": "銷項發票的應收帳款",
+        "account": {
+          "by": "code",
+          "value": "1141"
+        },
+        "remark": "銷項發票、折讓、收款的應收"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "sales-revenue",
+        "name": "銷貨收入",
+        "account": {
+          "by": "code",
+          "value": "4111"
+        },
+        "remark": "銷項發票明細（品項沒設收入科目時）"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "sales-rounding",
+        "name": "銷項尾差",
+        "account": {
+          "by": "code",
+          "value": "4111"
+        },
+        "remark": "銷項發票本位幣尾差"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "output-tax",
+        "name": "銷項稅額",
+        "account": {
+          "by": "code",
+          "value": "2161"
+        },
+        "remark": "銷項稅額（稅別沒設科目時）"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "sales-return",
+        "name": "銷貨退回",
+        "account": {
+          "by": "code",
+          "value": "4171"
+        },
+        "remark": "退貨折讓"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "sales-discount",
+        "name": "銷貨折讓",
+        "account": {
+          "by": "code",
+          "value": "4191"
+        },
+        "remark": "價格折讓"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "ap",
+        "name": "進項發票的應付帳款",
+        "account": {
+          "by": "code",
+          "value": "2141"
+        },
+        "remark": "進項發票、折讓、付款的應付"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "purchase",
+        "name": "進貨",
+        "account": {
+          "by": "code",
+          "value": "5121"
+        },
+        "remark": "進項發票明細（明細與品項都沒設科目時）"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "purchase-rounding",
+        "name": "進項尾差",
+        "account": {
+          "by": "code",
+          "value": "5121"
+        },
+        "remark": "進項發票本位幣尾差"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "input-tax",
+        "name": "進項稅額",
+        "account": {
+          "by": "code",
+          "value": "1281"
+        },
+        "remark": "可扣抵的進項稅額"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "input-tax-nondeductible",
+        "name": "不可扣抵的進項稅額",
+        "account": {
+          "by": "code",
+          "value": "6188"
+        },
+        "remark": "不可扣抵的進項稅額"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "purchase-return",
+        "name": "進貨退出",
+        "account": {
+          "by": "code",
+          "value": "5151"
+        },
+        "remark": "退出折讓"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "purchase-discount",
+        "name": "進貨折讓",
+        "account": {
+          "by": "code",
+          "value": "5161"
+        },
+        "remark": "價格折讓"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "bank-fee",
+        "name": "收付款手續費",
+        "account": {
+          "by": "code",
+          "value": "6131"
+        },
+        "remark": "收付款手續費"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "receipt-shortfall",
+        "name": "收款短收",
+        "account": {
+          "by": "code",
+          "value": "4191"
+        },
+        "remark": "收款短收"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "payment-shortfall",
+        "name": "付款少付",
+        "account": {
+          "by": "code",
+          "value": "5161"
+        },
+        "remark": "付款少付（供應商讓價）"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "fx-gain",
+        "name": "已實現兌換利益",
+        "account": {
+          "by": "code",
+          "value": "7131"
+        },
+        "remark": "已實現匯差"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "fx-loss",
+        "name": "已實現兌換損失",
+        "account": {
+          "by": "code",
+          "value": "7531"
+        },
+        "remark": "已實現匯差"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "fx-unrealized-gain",
+        "name": "未實現兌換利益",
+        "account": {
+          "by": "code",
+          "value": "7132"
+        },
+        "remark": "期末外幣重估的未實現匯差"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "fx-unrealized-loss",
+        "name": "未實現兌換損失",
+        "account": {
+          "by": "code",
+          "value": "7532"
+        },
+        "remark": "期末外幣重估的未實現匯差"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "advance-receipt",
+        "name": "預收貨款",
+        "account": {
+          "by": "code",
+          "value": "2311"
+        },
+        "remark": "預收"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "advance-payment",
+        "name": "預付貨款",
+        "account": {
+          "by": "code",
+          "value": "1261"
+        },
+        "remark": "預付"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "opening-balance",
+        "name": "期初開帳",
+        "account": {
+          "by": "code",
+          "value": "3999"
+        },
+        "remark": "期初發票的對方科目"
+      }
+    },
+    {
+      "module": "posting",
+      "values": {
+        "role": "employee-payable",
+        "name": "員工代墊應付",
+        "account": {
+          "by": "code",
+          "value": "2171"
+        },
+        "remark": "HRM 費用報支的員工代墊"
       }
     }
   ]

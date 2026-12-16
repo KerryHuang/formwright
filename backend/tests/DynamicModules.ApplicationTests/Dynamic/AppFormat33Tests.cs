@@ -51,6 +51,24 @@ public class AppFormat33Tests
     private const string Need33 = "formatVersion 33 才支援";
 
     [Fact]
+    public void Builtin_accounting_passes_at_its_format()
+    {
+        var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "accounting.app.json")))!;
+        ((int)p["formatVersion"]!).Should().Be(33, "過帳設定出廠記錄用參照寫法（#509）");
+        Errors(p.ToJsonString()).Should().BeEmpty();
+        Evaluator.Evaluate(p).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Builtin_accounting_reference_seeds_are_rejected_at_32()
+    {
+        var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "accounting.app.json")))!;
+        p["formatVersion"] = 32;
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[") && e.Contains(Need33));
+        Evaluator.Evaluate(p).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public void Reference_seed_value_needs_format_33()
     {
         var ok = Accounting();

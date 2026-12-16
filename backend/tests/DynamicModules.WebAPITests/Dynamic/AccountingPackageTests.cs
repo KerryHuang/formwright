@@ -50,7 +50,7 @@ public sealed class AccountingPackageTests : IDisposable
         var rig = await AccountingRig.OpenAsync(_admin, assignMembers: false);
 
         (await rig.ListAsync("account")).Should().HaveCount(40, "出廠科目表（K-12）");
-        (await rig.ListAsync("posting")).Should().BeEmpty("出廠記錄不收參照欄位，過帳設定由會計主管自建（交付說明）");
+        (await rig.ListAsync("posting")).Should().HaveCount(24, "出廠過帳設定（§5.2，#509 依科目代號指到出廠科目）");
         var groups = (await JsonOf(await _admin.GetAsync($"{Base}/period-locks"))).GetProperty("groups").EnumerateArray()
             .Single(g => g.GetProperty("code").GetString() == "acc-period");
         groups.GetProperty("name").GetProperty("zh-TW").GetString().Should().Be("會計期間");
@@ -283,13 +283,13 @@ public sealed class AccountingPackageTests : IDisposable
         {
             values = new Dictionary<string, object> { [f["角色代碼"]] = role, [f["名稱"]] = "銷項發票的應收帳款", [f["科目"]] = b.Ar }
         });
-        var first = await Post("ar");
-        first.StatusCode.Should().Be(HttpStatusCode.Created, await BodyOf(first));
         var duplicate = await Post("ar");
-        duplicate.StatusCode.Should().Be(HttpStatusCode.BadRequest, "過帳設定重複（平台檢查一律 400）");
+        duplicate.StatusCode.Should().Be(HttpStatusCode.BadRequest, "出廠已有 ar（#509），過帳設定重複（平台檢查一律 400）");
         (await BodyOf(duplicate)).Should().Contain("這個過帳角色已經設定過了");
+        var added = await Post("test-extra");
+        added.StatusCode.Should().Be(HttpStatusCode.Created, "會計主管可以自己加角色：" + await BodyOf(added));
 
-        var record = await rig.GetAsync(Id(await JsonOf(first)));
+        var record = (await rig.ListAsync("posting")).Single(r => Str(r, f["角色代碼"]) == "ar");
         var rowVersion = record.GetProperty("rowVersion").GetString();
         var rename = await As(Manager).PutAsJsonAsync($"{Base}/records/{Id(record)}", new { values = new Dictionary<string, object> { [f["角色代碼"]] = "ar2" }, rowVersion });
         rename.StatusCode.Should().Be(HttpStatusCode.OK, "唯讀規則成立的欄位送了也不寫入");
@@ -301,6 +301,29 @@ public sealed class AccountingPackageTests : IDisposable
             .StatusCode.Should().Be(HttpStatusCode.Forbidden, "過帳角色不能刪（事件依賴檢查前的替代做法）");
         (await As(Clerk).PostAsJsonAsync($"{Base}/modules/{rig.Key("posting")}/records", new { values = new Dictionary<string, object> { [f["角色代碼"]] = "x" } }))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden, "會計人員只能讀過帳設定");
+    }
+
+    /// <summary>
+    /// #509（I-13 已解）：出廠過帳設定依科目代號指到出廠科目，裝完不必先設定；
+    /// T-GL6 的手動傳票半段：用過帳設定 ar、sales-revenue 對應的科目記一張手動傳票，直接過帳成功。發票半段在 s3c4。
+    /// </summary>
+    [Fact]
+    public async Task T_GL6_FactoryPostingRoles_PointToFactoryAccounts_AndPostRightAway()
+    {
+        var b = await OpenAsync();
+        var rig = b.Rig;
+        var f = await rig.F("posting");
+        var roles = (await rig.ListAsync("posting")).ToDictionary(r => Str(r, f["角色代碼"])!, r => Num(r, f["科目"]) is { } n ? (long)n : -1);
+        roles.Keys.Should().Contain(["ar", "sales-revenue", "output-tax", "ap", "input-tax", "bank-fee", "fx-gain", "opening-balance", "employee-payable"]);
+        roles["ar"].Should().Be(b.Ar, "ar → 1141 應收帳款");
+        roles["sales-revenue"].Should().Be(b.Sales, "sales-revenue → 4111 銷貨收入");
+        roles["ap"].Should().Be(b.Ap, "ap → 2141 應付帳款");
+        roles["opening-balance"].Should().Be(await rig.AccountAsync("3999"));
+        roles.Values.Should().NotContain(-1, "每個出廠角色都有科目");
+
+        var voucher = await rig.PostedVoucherAsync(As(Clerk), "2026-12-05", "轉帳",
+            new Line(roles["ar"], 1050, 0, Partner: b.Customer), new Line(roles["sales-revenue"], 0, 1050));
+        rig.VoucherLines(voucher).Should().HaveCount(2);
     }
 
     // ---- 銀行（T-BK1～T-BK5） ----

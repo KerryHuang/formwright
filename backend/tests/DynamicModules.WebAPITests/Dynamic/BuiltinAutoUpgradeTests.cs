@@ -34,6 +34,14 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             File.Copy(file, Path.Combine(_oldDir, Path.GetFileName(file)));
         Rewrite("sales.app.json", OldSales);
         Rewrite("inventory.app.json", OldInventory);
+        // 會計 1.0.0（s3c2）：沒有出廠過帳設定（#509 的 {by, value} 是格式 33）
+        Rewrite("accounting.app.json", p =>
+        {
+            p["formatVersion"] = 30;
+            p["manifest"]!["version"] = "1.0.0";
+            var seeds = p["seedRecords"]!.AsArray();
+            foreach (var seed in seeds.Where(x => (string?)x!["module"] == "posting").ToList()) seeds.Remove(seed);
+        });
         // 新版生產的訂單工令整合讀訂單明細的換算率與庫存單位數量，舊版銷售沒有這兩欄；完工入庫整合引用批號模組（s2g5），舊版庫存沒有。
         // 本測試不開生產，拿掉兩個整合讓目錄載得進來
         Rewrite("production.app.json", p =>
@@ -310,6 +318,36 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
     }
 
     private const string Auto = "transition:order:confirmed>shipped", Reverse = "transition:order:shipped>confirmed";
+
+    /// <summary>
+    /// #509：會計 1.0.0 → 1.1.0 照「升版不比對、不重建」，不補建出廠過帳設定；客戶自己建的過帳設定與科目對應不被覆蓋。
+    /// </summary>
+    [Fact]
+    public async Task Accounting100To110_FactoryPostingRolesAreNotBackfilled_ExistingKept()
+    {
+        var rig = await AccountingRig.OpenAsync(_old.AsUser(), assignMembers: false);
+        Db(_old, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.0.0");
+        (await rig.ListAsync("posting")).Should().BeEmpty();
+        var f = await rig.F("posting");
+        var mine = await rig.AccountAsync("1131");
+        var created = await rig.Admin.PostAsJsonAsync($"{Base}/modules/{rig.Key("posting")}/records", new
+        {
+            values = new Dictionary<string, object> { [f["角色代碼"]] = "ar", [f["名稱"]] = "自訂應收", [f["科目"]] = mine }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+
+        var admin = NewAdmin();
+        var preview = await PreviewAsync(admin, "accounting");
+        var res = await ApplyDefaultsAsync(admin, "accounting", preview);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.1.0");
+
+        var after = (await JsonOf(await admin.GetAsync($"{Base}/modules/{rig.Key("posting")}/records/paged?currentPage=1&pagesSize=500")))
+            .GetProperty("items").EnumerateArray().ToList();
+        after.Should().ContainSingle("升版不補建出廠過帳設定");
+        AccountingRig.Str(after[0], f["名稱"]).Should().Be("自訂應收");
+        AccountingRig.Num(after[0], f["科目"]).Should().Be(mine, "客戶的科目對應不被覆蓋");
+    }
 
     [Fact]
     public async Task Sales140To150_Uncustomized_ReverseRemoved_CustomizationsKept_ExportReimports()
