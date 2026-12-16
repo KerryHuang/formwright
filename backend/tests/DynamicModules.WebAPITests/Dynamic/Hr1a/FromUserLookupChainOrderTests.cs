@@ -11,8 +11,8 @@ namespace DynamicModules.WebAPITests.Dynamic.Hr1a;
 /// <summary>
 /// fromUser 帶出部門後補跑查表的契約（HRM 設計 §7.4 第 17 條）：結果要和「使用者在原始請求裡直接填了這個部門」一模一樣。
 /// 每個案例都送兩次：(a) 省略部門、由 fromUser 帶出；(b) 請求直接填同一個部門。兩者存檔（或試算）後所有查表欄位相同。
-/// 查表欄位彼此相依（級距 → 費率）且下游排在上游之前時，查表只依欄位順序跑一趟、不依相依排序，下游讀到的是上游這次求值前的值——
-/// 這是平台既有限制（#502），使用者自己填部門也一樣；本類別只斷言 (a) 與 (b) 相同，不斷言修好 #502 之後才會成立的值。
+/// 查表欄位彼此相依（級距 → 費率）時，查表依相依排序跑一趟（#502），下游排在上游之前也讀到上游這次求值後的值；
+/// 本類別斷言 (a) 與 (b) 相同，順序本身由 LookupOrderTests 驗。
 /// </summary>
 public sealed class FromUserLookupChainOrderTests : IDisposable
 {
@@ -266,7 +266,7 @@ public sealed class FromUserLookupChainOrderTests : IDisposable
         SameLookups(first.GetProperty("values"), second.GetProperty("values"), k);
         first.GetProperty("values").GetProperty(k["級距"]).GetString().Should().Be("2");
 
-        // 改人員：部門 B，部門級距 B＋X＝1；費率排在級距之前，讀到的是這次求值前的級距（#502），兩邊一樣
+        // 改人員：部門 B，部門級距 B＋X＝1；費率排在級距之前，依相依排序後讀到新級距，兩邊一樣
         var byFromUser = await UpdateAsync(first, new() { [k["人員"]] = "sales02" });
         var byTyped = await UpdateAsync(second, new() { [k["人員"]] = "sales02", [k["部門"]] = _b.ToString() });
         SameLookups(byFromUser, byTyped, k);

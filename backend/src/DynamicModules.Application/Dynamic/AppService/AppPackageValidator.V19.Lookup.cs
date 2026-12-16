@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -76,6 +77,7 @@ public static partial class AppPackageValidator
         {
             var detail = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => ConfigString(f.Config, "relation") == "detail");
             var parent = TargetOf(detail, m.Code);
+            CheckLookupCycle(m);
             foreach (var f in m.Blocks.SelectMany(b => b.Fields))
             {
                 var tables = new List<JsonElement>();
@@ -99,6 +101,25 @@ public static partial class AppPackageValidator
                     errors.Add($"{m.Code}.{f.Code}.perUnitOf: {unit} 必須是同模組、以查表取值且設定基準欄位的數字欄位");
                 if (ConfigObject(f.Config, "scaleFrom") is { } scale) CheckScale($"{m.Code}.{f.Code}.scaleFrom", m.Code, parent, scale);
             }
+        }
+
+        // 取值查表的相依（本模組欄位）不能繞成循環（#502）：執行時依相依排序求值，規則同 FieldRules.CheckLookupCycle
+        void CheckLookupCycle(TemplateModule m)
+        {
+            var codes = m.Blocks.SelectMany(b => b.Fields)
+                .Where(f => ConfigObject(f.Config, "lookup") is { } l && ConfigString(l, "value") is not null).ToList();
+            var deps = codes.Select((f, i) =>
+            {
+                var l = ConfigObject(f.Config, "lookup")!.Value;
+                var reads = (ConfigArray(l, "match")?.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x => ConfigString(x, "eq")) ?? [])
+                    .Append(ConfigObject(l, "date") is { } d ? ConfigString(d, "onOrBefore") : null);
+                if (ConfigObject(l, "baseline") is { } b) reads = reads.Append(ConfigString(b, "on")).Append(ConfigString(b, "ref") ?? ConfigString(b, "field"));
+                return (IReadOnlyCollection<int>)reads
+                    .Where(r => r is not null && r != LookupMatchItem.Self && !r.StartsWith("$parent.", StringComparison.Ordinal))
+                    .Select(r => codes.FindIndex(c => c.Code == r)).Where(j => j >= 0 && j != i).Distinct().ToList();
+            }).ToList();
+            if (LookupOrder.SortByDeps(deps) is null)
+                errors.Add($"{m.Code}: 取值查表的欄位（{string.Join("、", codes.Select(c => c.Code))}）互相相依，形成循環，無法決定帶值順序");
         }
 
         // 每單位價格（C-03）的依據：查表取值而且有基準欄位

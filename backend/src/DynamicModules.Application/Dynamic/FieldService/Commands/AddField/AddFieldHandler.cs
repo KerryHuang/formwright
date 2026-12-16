@@ -65,6 +65,8 @@ public class AddFieldHandler(
 
         if (config.Lookup is { } lookup
             && await FieldRules.CheckLookupAsync(module, field, config, lookup, modules, requestLocale.Current, ct) is { } badLookup) return badLookup;
+        if (config.Lookup is { } cycleLookup
+            && FieldRules.CheckLookupCycle(module, field, request.Label.Resolve(requestLocale.Current), cycleLookup) is { } lookupCycle) return lookupCycle;
 
         if (await FieldRules.CheckScaleFromAsync(module, request.Type, config, modules, requestLocale.Current, ct) is { } badScale) return badScale;
 

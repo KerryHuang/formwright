@@ -102,6 +102,8 @@ public class UpdateFieldHandler(
             return badTolerance;
         if (config.Lookup is { } lookup && !FieldRules.SameLookup(lookup, field.Config.Lookup)
             && await FieldRules.CheckLookupAsync(module, field, config, lookup, modules, requestLocale.Current, ct) is { } badLookup) return badLookup;
+        if (config.Lookup is { } cycleLookup && !FieldRules.SameLookup(cycleLookup, field.Config.Lookup)
+            && FieldRules.CheckLookupCycle(module, field, request.Label.Resolve(requestLocale.Current), cycleLookup) is { } lookupCycle) return lookupCycle;
         if (!FieldRules.SameScaleFrom(config.ScaleFrom, field.Config.ScaleFrom)
             && await FieldRules.CheckScaleFromAsync(module, field.Type, config, modules, requestLocale.Current, ct) is { } badScale) return badScale;
         if (config.PerUnitOfFieldId != field.Config.PerUnitOfFieldId

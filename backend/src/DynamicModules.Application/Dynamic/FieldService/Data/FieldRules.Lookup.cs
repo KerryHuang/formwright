@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -66,6 +67,19 @@ public static partial class FieldRules
         if (lookup.Baseline is { } baseline && !await BaselineValidAsync(module, field, config, source, lookup, baseline, modules, ct))
             return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupBaselineInvalid, Number(baseline.FieldId)));
         return null;
+    }
+
+    /// <summary>
+    /// 取值查表的相依不能繞成循環（#502，執行時要依相依排序求值）。只擋這次存的欄位形成的循環，不因別的欄位的舊循環存不了。
+    /// 欄位引用自己不算（讀的是保存值）。<paramref name="field"/> 是新欄位時 Id 是 0。
+    /// </summary>
+    public static ServiceResult? CheckLookupCycle(Module module, Field field, string label, LookupConfig lookup)
+    {
+        if (lookup.ValueFieldId is null) return null;
+        var nodes = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f.Status == FieldStatus.Active && f.Id != field.Id && f.Config.Lookup?.ValueFieldId is not null)
+            .Select(f => (f.Id, f.Config.Lookup!)).Append((field.Id, lookup)).ToList();
+        return LookupOrder.InCycle(nodes, field.Id) ? Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCycle, label)) : null;
     }
 
     /// <summary>啟用欄位是本欄位參照目標模組上、仍啟用中的布林欄位。</summary>

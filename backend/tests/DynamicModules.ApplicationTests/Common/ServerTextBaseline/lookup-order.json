@@ -1,0 +1,8 @@
+{
+  "FieldLookupCycle": {
+    "zh-TW": "查表欄位「{0}」和其他查表欄位互相相依，形成循環，無法決定帶值順序",
+    "en-US": "Lookup field \"{0}\" and other lookup fields depend on each other in a cycle, so the fill order cannot be decided",
+    "th": "ฟิลด์ค้นหา \"{0}\" และฟิลด์ค้นหาอื่นพึ่งพากันเป็นวงจร จึงกำหนดลำดับการเติมค่าไม่ได้",
+    "vi": "Trường tra cứu \"{0}\" và các trường tra cứu khác phụ thuộc lẫn nhau tạo thành vòng, không thể xác định thứ tự điền giá trị"
+  }
+}
