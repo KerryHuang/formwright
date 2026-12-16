@@ -147,6 +147,17 @@ public class SeedReferenceTests : IDisposable
         (await res.Content.ReadAsStringAsync()).Should().Contain("seedRecords[0].values.parent").And.Contain("第 2 筆").And.Contain("排在本筆（第 1 筆）之前");
     }
 
+    /// <summary>審查必修：seedRecords 項目不是物件時回 400，不是 500（32 與 33 都一樣）。</summary>
+    [Theory]
+    [InlineData(32, "1")]
+    [InlineData(32, "[]")]
+    [InlineData(33, "\"x\"")]
+    public async Task Non_object_seed_item_is_a_400_not_a_500(int format, string item)
+    {
+        var res = await Import(Package(Seeds + ", " + item).Replace("\"formatVersion\": 33", $"\"formatVersion\": {format}"));
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task Reference_seed_needs_format_33()
     {

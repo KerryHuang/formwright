@@ -157,6 +157,23 @@ public class AppFormat33Tests
         Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account") && e.Contains("參照欄位要寫"));
     }
 
+    /// <summary>審查必修：seedRecords 的項目不是物件（數字、字串、陣列）時，格式閘不能拋例外（API 會變 500），要回格式錯誤。</summary>
+    [Theory]
+    [InlineData(32, "1")]
+    [InlineData(32, "\"x\"")]
+    [InlineData(32, "[]")]
+    [InlineData(33, "1")]
+    [InlineData(33, "\"x\"")]
+    [InlineData(33, "[]")]
+    public void Non_object_seed_items_are_rejected_not_thrown(int format, string item)
+    {
+        var p = Accounting(format);
+        Seeds(p).Add(JsonNode.Parse(item));
+        var json = p.ToJsonString();
+        var act = () => Errors(json);
+        act.Should().NotThrow().Which.Should().NotBeEmpty();
+    }
+
     [Fact]
     public void Object_value_on_a_non_reference_field_is_still_rejected()
     {

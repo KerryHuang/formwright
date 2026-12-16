@@ -584,7 +584,8 @@ public static class AppJson
         var errors = new List<string>();
         if (version >= AppPackageValidator.SeedReferenceFormatVersion || obj["seedRecords"] is not JsonArray seeds) return errors;
         for (var i = 0; i < seeds.Count; i++)
-            if (seeds[i]?["values"] is JsonObject values)
+            // 項目不是物件（數字、字串、陣列）不在這裡判斷，交給反序列化回格式錯誤（400）；直接用字串索引會拋例外變 500（#509 審查）
+            if (seeds[i] is JsonObject seed && seed["values"] is JsonObject values)
                 foreach (var (code, value) in values.Where(v => v.Value is JsonObject))
                     errors.Add($"seedRecords[{i}].values.{code}: formatVersion {AppPackageValidator.SeedReferenceFormatVersion} 才支援參照欄位的出廠值");
         return errors;
