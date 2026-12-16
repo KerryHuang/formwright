@@ -204,11 +204,13 @@ public sealed class AppUpgrader(
         if ((failed = await PlaceAddedFieldsAsync(addedFields, n, state, ct)) is not null) return Stop(failed);
         var map = TemplateInstantiator.MapFor(AppPackageAdapter.ToTemplate(n), external, Seeds(state, masterSeeds), state.Blocks);
 
+        var (snapshotFailed, lookupBefore) = SnapshotLookupCycles(chosen, ctx, state);
+        if (snapshotFailed is not null) return Stop(snapshotFailed);
         // 5. 既有的模組、區塊、欄位、選項：只寫「只有新版改」與勾選後的衝突屬性，客戶改的屬性保留（§6.3、§9.4）
         foreach (var item in chosen.Where(i => !IsNew(ctx, i)))
             if ((failed = await ApplyChangedItemAsync(app, item, n, ctx, state, map, ct)) is not null) return Stop(failed);
-        // 5a. 查表相依的最終設定驗一次（#502）：逐欄套用時中間狀態可能有新舊版交錯的暫時循環，不在每欄擋，全部套完才看有沒有真的循環
-        if ((failed = await CheckLookupCyclesAsync(chosen, state, lc, ct)) is not null) return Stop(failed);
+        // 5a. 查表相依的最終設定驗一次（#502）：逐欄套用時中間狀態可能有新舊版交錯的暫時循環，不在每欄擋，全部套完才看本次有沒有新增或擴大的循環
+        if ((failed = await CheckLookupCyclesAsync(lookupBefore, lc, ct)) is not null) return Stop(failed);
         // 5b. 資料範圍依據：所有模組、欄位都到位後統一套（新模組與採用了 subject 的既有模組），不依模組代號順序（審查 r1 必修 3）
         if ((failed = await ApplySubjectsAsync(chosen, newModules, n, ctx, map, state, ct)) is not null) return Stop(failed);
 
@@ -573,14 +575,33 @@ public sealed class AppUpgrader(
         return null;
     }
 
-    /// <summary>這次改到欄位的模組，最終的取值查表相依不能有循環。</summary>
-    private async Task<ServiceResult?> CheckLookupCyclesAsync(
-        List<UpgradeItemResponse> chosen, State state, LocaleContext lc, CancellationToken ct)
+    /// <summary>
+    /// 套用前：這次要改欄位的各模組（含貢獻目標的主檔），查表相依環上的欄位（module id → 欄位 id）。
+    /// 找不到欄位所屬模組就拒絕，不靜默略過。
+    /// </summary>
+    private static (ServiceResult? Failure, Dictionary<long, HashSet<long>> Before) SnapshotLookupCycles(
+        List<UpgradeItemResponse> chosen, AppUpgradePreviewer.CompareContext ctx, State state)
     {
-        var codes = chosen.Where(i => i.Section == "fields").Select(i => Split(i.Id["field:".Length..]).Module).Distinct();
-        foreach (var code in codes)
-            if (state.Modules.TryGetValue(code, out var info) && await modules.GetByKeyAsync(info.Key, includeChildren: true, ct) is { } module
-                && FieldRules.CheckModuleLookupCycles(module, lc) is { } cycle) return cycle;
+        var before = new Dictionary<long, HashSet<long>>();
+        foreach (var item in chosen.Where(i => i.Section == "fields" && !IsNew(ctx, i)))
+        {
+            if (!state.Fields.TryGetValue(item.Id["field:".Length..], out var fieldId)
+                || state.Loaded.Values.FirstOrDefault(m => m.Blocks.Any(b => b.Fields.Any(f => f.Id == fieldId))) is not { } module)
+                return (ServiceResult.Invalid(new Dictionary<string, string[]> { [item.Id] = [AppMessages.UpgradeItemNotApplicable] }), before);
+            before.TryAdd(module.Id, FieldRules.LookupCycleMembers(module));
+        }
+        return (null, before);
+    }
+
+    /// <summary>套用後：同一批模組的查表相依環不能比套用前多出欄位（本次新增或擴大的循環），舊循環放行。</summary>
+    private async Task<ServiceResult?> CheckLookupCyclesAsync(Dictionary<long, HashSet<long>> before, LocaleContext lc, CancellationToken ct)
+    {
+        foreach (var (moduleId, members) in before)
+        {
+            if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } module)
+                return ServiceResult.NotFound(AppMessages.UpgradeItemNotApplicable);
+            if (FieldRules.CheckLookupCycleGrowth(module, members, lc) is { } cycle) return cycle;
+        }
         return null;
     }
 

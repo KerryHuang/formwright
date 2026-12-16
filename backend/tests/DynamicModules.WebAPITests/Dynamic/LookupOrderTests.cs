@@ -20,6 +20,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public sealed class LookupOrderTests : IDisposable
 {
     private const string Apps = Base + "/apps", AppId = "t502-order";
+    private const string Legacy = "t502-legacy", Legacy1 = "t502-lt1", Legacy2 = "t502-lt2";
     private const string Tier = "t502-tier", Rate = "t502-ratet", Grade = "t502-grade", Chained = "t502-chained", Loop = "t502-loop", Free = "t502-free";
     private readonly TestApp _app = new();
     private readonly HttpClient _admin;
@@ -70,6 +71,29 @@ public sealed class LookupOrderTests : IDisposable
                   "config": { "lookup": { "module": "ratet", "match": [ { "field": "ratet.tier", "eq": "item" } ], "value": "ratet.amount" } } },
                 { "code": "tier", "type": "text", "label": { "zh-TW": "級距" },
                   "config": { "lookup": { "module": "tier", "match": [ { "field": "tier.item", "eq": "item" } ], "value": "tier.tier" } } }
+              ] } ], "permissions": [] },
+            { "code": "lt1", "key": "t502-lt1", "name": { "zh-TW": "舊循環表一" }, "kind": "standalone", "titleField": "title",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [
+                { "code": "title", "type": "text", "label": { "zh-TW": "標題" }, "config": { "required": true } },
+                { "code": "k1", "type": "text", "label": { "zh-TW": "甲" }, "config": {} },
+                { "code": "k2", "type": "text", "label": { "zh-TW": "乙" }, "config": {} },
+                { "code": "v", "type": "text", "label": { "zh-TW": "值" }, "config": {} }
+              ] } ], "permissions": [] },
+            { "code": "lt2", "key": "t502-lt2", "name": { "zh-TW": "舊循環表二" }, "kind": "standalone", "titleField": "title",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [
+                { "code": "title", "type": "text", "label": { "zh-TW": "標題" }, "config": { "required": true } },
+                { "code": "k1", "type": "text", "label": { "zh-TW": "甲" }, "config": {} },
+                { "code": "k2", "type": "text", "label": { "zh-TW": "乙" }, "config": {} },
+                { "code": "v", "type": "text", "label": { "zh-TW": "值" }, "config": {} }
+              ] } ], "permissions": [] },
+            { "code": "legacy", "key": "t502-legacy", "name": { "zh-TW": "舊循環" }, "kind": "standalone", "titleField": "title",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [
+                { "code": "title", "type": "text", "label": { "zh-TW": "標題" }, "config": { "required": true } },
+                { "code": "x", "type": "text", "label": { "zh-TW": "甲" },
+                  "config": { "lookup": { "module": "lt1", "match": [ { "field": "lt1.k1", "eq": "y" }, { "field": "lt1.k2", "eq": "z" } ], "value": "lt1.v" } } },
+                { "code": "y", "type": "text", "label": { "zh-TW": "乙" },
+                  "config": { "lookup": { "module": "lt2", "match": [ { "field": "lt2.k1", "eq": "z" }, { "field": "lt2.k2", "eq": "z" } ], "value": "lt2.v" } } },
+                { "code": "z", "type": "text", "label": { "zh-TW": "丙" }, "config": {} }
               ] } ], "permissions": [] },
             { "code": "loop", "key": "t502-loop", "name": { "zh-TW": "可被改成循環" }, "kind": "standalone", "titleField": "title",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [
@@ -163,29 +187,42 @@ public sealed class LookupOrderTests : IDisposable
         await Expect(await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package, Encoding.UTF8, "application/json")), HttpStatusCode.Created);
     }
 
-    /// <summary>舊資料裡已有的循環（現在存不出來）：執行時退回欄位原順序單趟，不卡住、不 500，記一則 Warning。</summary>
+    /// <summary>
+    /// 舊資料裡已有的循環（現在存不出來）：執行時退回欄位原順序、每欄只求值一次，不卡住、不 500，這次操作恰記一則 Warning。
+    /// 兩欄都會實際求值（改的是兩欄共同依據的 z），而且順序或重跑一趟結果就不同：
+    /// 原順序（x 先、y 後）：x 讀保存的 y0 → x1，y 讀剛求出的 x1 → y1；反過來或再跑一趟 x 會讀到別的列。
+    /// </summary>
     [Fact]
-    public async Task LegacyCycle_RunsOnceInOriginalOrder_LogsWarning()
+    public async Task LegacyCycle_BothEvaluateOnceInOriginalOrder_OneWarning()
     {
         await SetupAsync();
-        var grade = await FieldsByLabel(_admin, Grade);
-        await CreateAsync(Grade, new() { [grade["標題"]] = "一", [grade["級距"]] = "1", [grade["等第"]] = "低" });
+        var t1 = await FieldsByLabel(_admin, Legacy1);
+        var t2 = await FieldsByLabel(_admin, Legacy2);
+        foreach (var (k1, k2, v) in new[] { ("y0", "z1", "x1"), ("y1", "z1", "x2"), ("yBad", "z1", "xBad") })
+            await CreateAsync(Legacy1, new() { [t1["標題"]] = $"{k1}{k2}", [t1["甲"]] = k1, [t1["乙"]] = k2, [t1["值"]] = v });
+        foreach (var (k1, k2, v) in new[] { ("x1", "z1", "y1"), ("x0", "z1", "yBad") })
+            await CreateAsync(Legacy2, new() { [t2["標題"]] = $"{k1}{k2}", [t2["甲"]] = k1, [t2["乙"]] = k2, [t2["值"]] = v });
 
-        // 把級距的查表條件從品項改成等第（資料庫直接寫，模擬舊定義）：等第依級距、級距依等第
-        var loop = await FieldsByLabel(_admin, Loop);
-        var (tierId, gradeId) = (long.Parse(loop["級距"][2..]), long.Parse(loop["等第"][2..]));
+        // y 的查表條件從 z 改成 x（資料庫直接寫，模擬舊定義）：x 依 y、y 依 x
+        var k = await FieldsByLabel(_admin, Legacy);
+        long Id(string label) => long.Parse(k[label][2..]);
         using (var scope = _app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-            var tier = db.Set<Field>().Single(f => f.Id == tierId);
-            var lookup = tier.Config.Lookup!;
-            tier.Config = tier.Config with { Lookup = lookup with { Match = [lookup.Match[0] with { EqFieldId = gradeId }] } };
+            var (xId, yId) = (Id("甲"), Id("乙"));
+            var y = db.Set<Field>().Single(f => f.Id == yId);
+            var lookup = y.Config.Lookup!;
+            y.Config = y.Config with { Lookup = lookup with { Match = [lookup.Match[0] with { EqFieldId = xId }, lookup.Match[1]] } };
             db.SaveChanges();
         }
 
-        var values = (await CreateAsync(Loop, new() { [loop["標題"]] = "單", [loop["品項"]] = "舊", [loop["級距"]] = "1" })).GetProperty("values");
-        Show(values, loop["級距"]).Should().Be("1", "手填的級距保留");
-        Show(values, loop["等第"]).Should().Be("低", "原順序單趟：等第依手填的級距查到");
-        _app.Logs.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("形成循環"));
+        var created = await CreateAsync(Legacy, new() { [k["標題"]] = "單", [k["甲"]] = "x0", [k["乙"]] = "y0", [k["丙"]] = "z0" });
+        var warned = CycleWarnings();
+        var values = await UpdateAsync(created, new() { [k["丙"]] = "z1" });
+        Show(values, k["甲"]).Should().Be("x1", "x 先求值，讀保存的 y0");
+        Show(values, k["乙"]).Should().Be("y1", "y 後求值，讀 x 這次求出的 x1；各只求值一次");
+        CycleWarnings().Should().Be(warned + 1, "這次更新恰記一則循環 Warning");
     }
+
+    private int CycleWarnings() => _app.Logs.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("形成循環"));
 }

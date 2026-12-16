@@ -82,16 +82,25 @@ public static partial class FieldRules
         return LookupOrder.InCycle(nodes, field.Id) ? Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCycle, label)) : null;
     }
 
-    /// <summary>
-    /// 整個模組最終的取值查表相依有沒有循環（升級逐欄套用完之後驗一次，逐欄套用時不跑單欄守衛，避免新舊版交錯的暫時循環誤擋）。
-    /// </summary>
-    public static ServiceResult? CheckModuleLookupCycles(Module module, LocaleContext lc)
+    /// <summary>模組裡取值查表相依環上的欄位 Id（自我引用不算）。</summary>
+    public static HashSet<long> LookupCycleMembers(Module module)
     {
-        var fields = module.Blocks.SelectMany(b => b.Fields)
-            .Where(f => f.Status == FieldStatus.Active && f.Config.Lookup?.ValueFieldId is not null).ToList();
-        if (LookupOrder.Sort([.. fields.Select(f => (f.Id, f.Config.Lookup!))]) is not null) return null;
-        var inCycle = fields.First(f => LookupOrder.InCycle([.. fields.Select(x => (x.Id, x.Config.Lookup!))], f.Id));
-        return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCycle, inCycle.LabelI18n.Resolve(lc)));
+        var nodes = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f.Status == FieldStatus.Active && f.Config.Lookup?.ValueFieldId is not null)
+            .Select(f => (f.Id, f.Config.Lookup!)).ToList();
+        return [.. nodes.Where(n => LookupOrder.InCycle(nodes, n.Id)).Select(n => n.Id)];
+    }
+
+    /// <summary>
+    /// 升級逐欄套用完之後驗最終設定（套用時不跑單欄守衛，避免新舊版交錯的暫時循環誤擋）：
+    /// 只拒絕本次新增或擴大的循環（有欄位進到套用前不在環上的位置）；套用前就有、完全沒變的舊循環放行。
+    /// </summary>
+    public static ServiceResult? CheckLookupCycleGrowth(Module module, IReadOnlySet<long> before, LocaleContext lc)
+    {
+        var added = LookupCycleMembers(module).Where(id => !before.Contains(id)).ToList();
+        if (added.Count == 0) return null;
+        var field = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == added[0]);
+        return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCycle, field.LabelI18n.Resolve(lc)));
     }
 
     /// <summary>啟用欄位是本欄位參照目標模組上、仍啟用中的布林欄位。</summary>

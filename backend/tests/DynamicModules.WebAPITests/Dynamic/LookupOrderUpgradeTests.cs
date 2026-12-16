@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -21,7 +24,7 @@ public sealed class LookupOrderUpgradeTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private static string Package(string version, string aEq, string bEq) => $$"""
+    private static string Package(string version, string aEq, string bEq, string cLabel = "備註") => $$"""
         {
           "format": "formwright-app", "formatVersion": 28,
           "manifest": { "id": "t502-swap", "version": "{{version}}", "name": { "zh-TW": "查表升級" },
@@ -41,7 +44,8 @@ public sealed class LookupOrderUpgradeTests : IDisposable
                 { "code": "a", "type": "text", "label": { "zh-TW": "甲" },
                   "config": { "lookup": { "module": "src", "match": [ { "field": "src.key", "eq": "{{aEq}}" } ], "value": "src.val" } } },
                 { "code": "b", "type": "text", "label": { "zh-TW": "乙" },
-                  "config": { "lookup": { "module": "src", "match": [ { "field": "src.key", "eq": "{{bEq}}" } ], "value": "src.val" } } }
+                  "config": { "lookup": { "module": "src", "match": [ { "field": "src.key", "eq": "{{bEq}}" } ], "value": "src.val" } } },
+                { "code": "c", "type": "text", "label": { "zh-TW": "{{cLabel}}" }, "config": {} }
               ] } ], "permissions": [] }
           ]
         }
@@ -50,12 +54,20 @@ public sealed class LookupOrderUpgradeTests : IDisposable
     private Task<HttpResponseMessage> Import(string json) =>
         _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
 
-    private async Task<HttpResponseMessage> UpgradeAsync(params string[] items)
+    private async Task<HttpResponseMessage> UpgradeAsync(string[] items, string aEq = "b", string bEq = "item", string cLabel = "備註",
+        Action<DynamicDbContext>? afterOpen = null)
     {
         (await Import(Package("1.0.0", "item", "a"))).StatusCode.Should().Be(HttpStatusCode.Created);
         var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
-        var imported = await Import(Package("1.1.0", "b", "item"));
+        if (afterOpen is not null)
+        {
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            afterOpen(db);
+            db.SaveChanges();
+        }
+        var imported = await Import(Package("1.1.0", aEq, bEq, cLabel));
         imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync());
         var preview = await _admin.PostAsJsonAsync($"{Apps}/{AppId}/upgrade/preview", new { });
         preview.StatusCode.Should().Be(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync());
@@ -63,10 +75,12 @@ public sealed class LookupOrderUpgradeTests : IDisposable
         return await _admin.PostAsJsonAsync($"{Apps}/{AppId}/upgrade", new { token, items });
     }
 
+    private static string? Zh(Field f) => f.LabelI18n.Values.FirstOrDefault(v => v.Key == "zh-TW").Value;
+
     [Fact]
     public async Task Upgrade_DependencyDirectionSwaps_BothVersionsValid_Applies()
     {
-        var res = await UpgradeAsync("field:swap.a", "field:swap.b");
+        var res = await UpgradeAsync(["field:swap.a", "field:swap.b"]);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
@@ -74,8 +88,22 @@ public sealed class LookupOrderUpgradeTests : IDisposable
     public async Task Upgrade_FinalSettingHasCycle_Rejected()
     {
         // 只升甲：甲 依 乙、乙（舊版）依 甲 → 最終設定真有循環
-        var res = await UpgradeAsync("field:swap.a");
+        var res = await UpgradeAsync(["field:swap.a"]);
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
         System.Text.RegularExpressions.Regex.Unescape(await res.Content.ReadAsStringAsync()).Should().Contain("形成循環");
+    }
+
+    /// <summary>客戶已有 甲↔乙 的舊循環（資料庫直接寫），這次只升無關欄位的標籤：舊循環完全沒變，照常放行。</summary>
+    [Fact]
+    public async Task Upgrade_UnrelatedField_WithExistingLegacyCycle_Applies()
+    {
+        var res = await UpgradeAsync(["field:swap.c"], aEq: "item", bEq: "a", cLabel: "備註二", afterOpen: db =>
+        {
+            var fields = db.Set<Field>().ToList().Where(f => f.Config.Lookup != null).ToList();
+            var a = fields.Single(f => Zh(f) == "甲");
+            var b = fields.Single(f => Zh(f) == "乙");
+            a.Config = a.Config with { Lookup = a.Config.Lookup! with { Match = [a.Config.Lookup.Match[0] with { EqFieldId = b.Id }] } };
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 }
