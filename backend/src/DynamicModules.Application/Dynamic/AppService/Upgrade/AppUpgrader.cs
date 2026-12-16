@@ -17,6 +17,7 @@ using DynamicModules.Application.Dynamic.FieldService.Commands.SetFieldStatus;
 using DynamicModules.Application.Dynamic.FieldService.Commands.UpdateBlock;
 using DynamicModules.Application.Dynamic.FieldService.Commands.UpdateField;
 using DynamicModules.Application.Dynamic.FieldService.Commands.UpdateOption;
+using DynamicModules.Application.Dynamic.FieldService.Data;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.UpdateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
@@ -206,6 +207,8 @@ public sealed class AppUpgrader(
         // 5. 既有的模組、區塊、欄位、選項：只寫「只有新版改」與勾選後的衝突屬性，客戶改的屬性保留（§6.3、§9.4）
         foreach (var item in chosen.Where(i => !IsNew(ctx, i)))
             if ((failed = await ApplyChangedItemAsync(app, item, n, ctx, state, map, ct)) is not null) return Stop(failed);
+        // 5a. 查表相依的最終設定驗一次（#502）：逐欄套用時中間狀態可能有新舊版交錯的暫時循環，不在每欄擋，全部套完才看有沒有真的循環
+        if ((failed = await CheckLookupCyclesAsync(chosen, state, lc, ct)) is not null) return Stop(failed);
         // 5b. 資料範圍依據：所有模組、欄位都到位後統一套（新模組與採用了 subject 的既有模組），不依模組代號順序（審查 r1 必修 3）
         if ((failed = await ApplySubjectsAsync(chosen, newModules, n, ctx, map, state, ct)) is not null) return Stop(failed);
 
@@ -563,10 +566,21 @@ public sealed class AppUpgrader(
         var fieldId = state.Fields[name];
         if (props.Any(p => p != "active"))
             if ((failed = Fail(await sender.Send(new UpdateFieldRequest(fieldId, merged.Type, merged.Label,
-                    map.Config(fm, merged, withDefaults: true), state.FieldBlock[fieldId]), ct), item.Id)) is not null) return failed;
+                    map.Config(fm, merged, withDefaults: true), state.FieldBlock[fieldId], SkipLookupCycleCheck: true), ct), item.Id)) is not null) return failed;
         if (props.Contains("active"))
             if ((failed = Fail(await sender.Send(new SetFieldStatusRequest(fieldId,
                     merged.Active == false ? FieldStatus.Inactive : FieldStatus.Active), ct), item.Id)) is not null) return failed;
+        return null;
+    }
+
+    /// <summary>這次改到欄位的模組，最終的取值查表相依不能有循環。</summary>
+    private async Task<ServiceResult?> CheckLookupCyclesAsync(
+        List<UpgradeItemResponse> chosen, State state, LocaleContext lc, CancellationToken ct)
+    {
+        var codes = chosen.Where(i => i.Section == "fields").Select(i => Split(i.Id["field:".Length..]).Module).Distinct();
+        foreach (var code in codes)
+            if (state.Modules.TryGetValue(code, out var info) && await modules.GetByKeyAsync(info.Key, includeChildren: true, ct) is { } module
+                && FieldRules.CheckModuleLookupCycles(module, lc) is { } cycle) return cycle;
         return null;
     }
 

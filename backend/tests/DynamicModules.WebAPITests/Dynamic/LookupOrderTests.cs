@@ -4,7 +4,11 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -157,5 +161,31 @@ public sealed class LookupOrderTests : IDisposable
 
         // 原樣（有相依、沒有循環）照常通過
         await Expect(await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package, Encoding.UTF8, "application/json")), HttpStatusCode.Created);
+    }
+
+    /// <summary>舊資料裡已有的循環（現在存不出來）：執行時退回欄位原順序單趟，不卡住、不 500，記一則 Warning。</summary>
+    [Fact]
+    public async Task LegacyCycle_RunsOnceInOriginalOrder_LogsWarning()
+    {
+        await SetupAsync();
+        var grade = await FieldsByLabel(_admin, Grade);
+        await CreateAsync(Grade, new() { [grade["標題"]] = "一", [grade["級距"]] = "1", [grade["等第"]] = "低" });
+
+        // 把級距的查表條件從品項改成等第（資料庫直接寫，模擬舊定義）：等第依級距、級距依等第
+        var loop = await FieldsByLabel(_admin, Loop);
+        var (tierId, gradeId) = (long.Parse(loop["級距"][2..]), long.Parse(loop["等第"][2..]));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var tier = db.Set<Field>().Single(f => f.Id == tierId);
+            var lookup = tier.Config.Lookup!;
+            tier.Config = tier.Config with { Lookup = lookup with { Match = [lookup.Match[0] with { EqFieldId = gradeId }] } };
+            db.SaveChanges();
+        }
+
+        var values = (await CreateAsync(Loop, new() { [loop["標題"]] = "單", [loop["品項"]] = "舊", [loop["級距"]] = "1" })).GetProperty("values");
+        Show(values, loop["級距"]).Should().Be("1", "手填的級距保留");
+        Show(values, loop["等第"]).Should().Be("低", "原順序單趟：等第依手填的級距查到");
+        _app.Logs.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("形成循環"));
     }
 }

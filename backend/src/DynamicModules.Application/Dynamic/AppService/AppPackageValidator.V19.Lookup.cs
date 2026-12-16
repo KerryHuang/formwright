@@ -77,7 +77,7 @@ public static partial class AppPackageValidator
         {
             var detail = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => ConfigString(f.Config, "relation") == "detail");
             var parent = TargetOf(detail, m.Code);
-            CheckLookupCycle(m);
+            CheckLookupCycle(m.Code, m.Blocks.SelectMany(b => b.Fields));
             foreach (var f in m.Blocks.SelectMany(b => b.Fields))
             {
                 var tables = new List<JsonElement>();
@@ -103,10 +103,14 @@ public static partial class AppPackageValidator
             }
         }
 
+        // 貢獻到可擴充主檔的欄位（#502）：依目標主檔分組，同一個主檔上貢獻的取值查表欄位不能互相繞成循環
+        foreach (var group in p.Contributions.Where(c => c?.Master is not null && c.Module is not null).GroupBy(c => $"{c.Master}/{c.Module}"))
+            CheckLookupCycle(group.Key, group.SelectMany(c => c.Fields.Where(f => f is not null)));
+
         // 取值查表的相依（本模組欄位）不能繞成循環（#502）：執行時依相依排序求值，規則同 FieldRules.CheckLookupCycle
-        void CheckLookupCycle(TemplateModule m)
+        void CheckLookupCycle(string owner, IEnumerable<TemplateField> fieldsOfOwner)
         {
-            var codes = m.Blocks.SelectMany(b => b.Fields)
+            var codes = fieldsOfOwner
                 .Where(f => ConfigObject(f.Config, "lookup") is { } l && ConfigString(l, "value") is not null).ToList();
             var deps = codes.Select((f, i) =>
             {
@@ -119,7 +123,7 @@ public static partial class AppPackageValidator
                     .Select(r => codes.FindIndex(c => c.Code == r)).Where(j => j >= 0 && j != i).Distinct().ToList();
             }).ToList();
             if (LookupOrder.SortByDeps(deps) is null)
-                errors.Add($"{m.Code}: 取值查表的欄位（{string.Join("、", codes.Select(c => c.Code))}）互相相依，形成循環，無法決定帶值順序");
+                errors.Add($"{owner}: 取值查表的欄位（{string.Join("、", codes.Select(c => c.Code))}）互相相依，形成循環，無法決定帶值順序");
         }
 
         // 每單位價格（C-03）的依據：查表取值而且有基準欄位

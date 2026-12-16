@@ -82,6 +82,18 @@ public static partial class FieldRules
         return LookupOrder.InCycle(nodes, field.Id) ? Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCycle, label)) : null;
     }
 
+    /// <summary>
+    /// 整個模組最終的取值查表相依有沒有循環（升級逐欄套用完之後驗一次，逐欄套用時不跑單欄守衛，避免新舊版交錯的暫時循環誤擋）。
+    /// </summary>
+    public static ServiceResult? CheckModuleLookupCycles(Module module, LocaleContext lc)
+    {
+        var fields = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f.Status == FieldStatus.Active && f.Config.Lookup?.ValueFieldId is not null).ToList();
+        if (LookupOrder.Sort([.. fields.Select(f => (f.Id, f.Config.Lookup!))]) is not null) return null;
+        var inCycle = fields.First(f => LookupOrder.InCycle([.. fields.Select(x => (x.Id, x.Config.Lookup!))], f.Id));
+        return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCycle, inCycle.LabelI18n.Resolve(lc)));
+    }
+
     /// <summary>啟用欄位是本欄位參照目標模組上、仍啟用中的布林欄位。</summary>
     private static async Task<bool> ActiveFieldValidAsync(FieldConfig config, long fieldId, IModuleRepository modules, CancellationToken ct) =>
         config.RefTarget is { } target && await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is { } module
