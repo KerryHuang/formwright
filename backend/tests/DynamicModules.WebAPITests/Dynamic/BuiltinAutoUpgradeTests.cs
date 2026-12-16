@@ -34,13 +34,14 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             File.Copy(file, Path.Combine(_oldDir, Path.GetFileName(file)));
         Rewrite("sales.app.json", OldSales);
         Rewrite("inventory.app.json", OldInventory);
-        // 會計 1.0.0（s3c2）：沒有出廠過帳設定（#509 的 {by, value} 是格式 33）
+        // 會計 1.0.0（s3c2）：沒有出廠過帳設定（#509 的 {by, value} 是格式 33），也沒有 s3c4 的銷項發票、折讓、營業稅明細帳（格式 34）
         Rewrite("accounting.app.json", p =>
         {
             p["formatVersion"] = 30;
             p["manifest"]!["version"] = "1.0.0";
             var seeds = p["seedRecords"]!.AsArray();
             foreach (var seed in seeds.Where(x => (string?)x!["module"] == "posting").ToList()) seeds.Remove(seed);
+            StripSalesInvoicing(p);
         });
         // 新版生產的訂單工令整合讀訂單明細的換算率與庫存單位數量，舊版銷售沒有這兩欄；完工入庫整合引用批號模組（s2g5），舊版庫存沒有。
         // 本測試不開生產，拿掉兩個整合讓目錄載得進來
@@ -104,6 +105,28 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             foreach (var perm in (module["permissions"]?.AsArray() ?? []).OfType<JsonObject>())
                 if ((string?)perm["scope"] is "department" or "departmentTree") perm["scope"] = "all";
         }
+    }
+
+    /// <summary>拿掉 s3c4（會計 1.2.0）加的發票格式、銷項發票、折讓、營業稅明細帳與引用它們的一切（欄位、事件、整合、報表、出廠記錄）。</summary>
+    internal static void StripSalesInvoicing(JsonNode p)
+    {
+        string[] marks = ["\"invoice-format", "\"sinv", "\"sallow", "\"vat", "acc-sinv", "acc-sallow", "acc-vat", "acc-invoice-format", "accVatSummary"];
+        void Walk(JsonNode? node)
+        {
+            if (node is JsonObject o) foreach (var kv in o.ToList()) Walk(kv.Value);
+            if (node is not JsonArray a) return;
+            // 先往內剝（例：期間鎖的成員），剝完整個項目仍引用到才拿掉整項
+            foreach (var item in a.ToList())
+            {
+                Walk(item);
+                if (item is JsonObject && marks.Any(item.ToJsonString().Contains)) a.Remove(item);
+            }
+        }
+        p.AsObject().Remove("integrations");   // 整合（訂單、出貨開票）是 1.2.0 才有
+        Walk(p);
+        // 剝完變空的頂層宣告（例：只有發票、折讓用到的頂層 traceTotals，格式 32 才有）整個拿掉
+        foreach (var key in p.AsObject().Where(kv => kv.Value is JsonArray { Count: 0 } && kv.Key is "traceTotals" or "ledgers" or "integrations").Select(kv => kv.Key).ToList())
+            p.AsObject().Remove(key);
     }
 
     internal static void OldSales(JsonNode p)
@@ -320,7 +343,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
     private const string Auto = "transition:order:confirmed>shipped", Reverse = "transition:order:shipped>confirmed";
 
     /// <summary>
-    /// #509：會計 1.0.0 → 1.1.0 照「升版不比對、不重建」，不補建出廠過帳設定；客戶自己建的過帳設定與科目對應不被覆蓋。
+    /// #509：會計 1.0.0 → 1.2.0（s3c4 起；原本是 1.1.0）照「升版不比對、不重建」，不補建出廠過帳設定；客戶自己建的過帳設定與科目對應不被覆蓋。
     /// </summary>
     [Fact]
     public async Task Accounting100To110_FactoryPostingRolesAreNotBackfilled_ExistingKept()
@@ -340,7 +363,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var preview = await PreviewAsync(admin, "accounting");
         var res = await ApplyDefaultsAsync(admin, "accounting", preview);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.1.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.2.0");
 
         var after = (await JsonOf(await admin.GetAsync($"{Base}/modules/{rig.Key("posting")}/records/paged?currentPage=1&pagesSize=500")))
             .GetProperty("items").EnumerateArray().ToList();
@@ -385,13 +408,13 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.3.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.4.0");   // s3c4 加已開票量
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");
         var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.3.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.4.0");   // s3c4 加已開票量
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.IntegrationCode == "")).Should().Be(1, "4.3.0 的同積木包履約來源（出貨明細已退回量，s3c3 K-04）升級時建立");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);

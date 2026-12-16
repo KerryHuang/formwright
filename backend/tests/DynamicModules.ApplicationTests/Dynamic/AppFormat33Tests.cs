@@ -34,6 +34,8 @@ public class AppFormat33Tests
     {
         var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "accounting.app.json")))!;
         AppSchemaTests.StripFormat33(p);
+        // s3c4 起還有發票格式的出廠記錄；只留科目，測試以第 41 筆起算
+        foreach (var seed in Seeds(p).Where(s => (string?)s!["module"] != "account").ToList()) Seeds(p).Remove(seed);
         p["formatVersion"] = format;
         return p;
     }
@@ -54,7 +56,7 @@ public class AppFormat33Tests
     public void Builtin_accounting_passes_at_its_format()
     {
         var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "accounting.app.json")))!;
-        ((int)p["formatVersion"]!).Should().Be(33, "過帳設定出廠記錄用參照寫法（#509）");
+        ((int)p["formatVersion"]!).Should().BeGreaterThanOrEqualTo(33, "過帳設定出廠記錄用參照寫法（#509；s3c4 起是 34）");
         Errors(p.ToJsonString()).Should().BeEmpty();
         Evaluator.Evaluate(p).IsValid.Should().BeTrue();
     }

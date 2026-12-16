@@ -1,0 +1,166 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.AccountingRig;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using R = DynamicModules.WebAPITests.Dynamic.SalesRig;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>T-AL1～T-AL4：銷貨折讓（退貨折讓、價格折讓、守衛、外幣）。</summary>
+public sealed partial class AccountingSalesInvoiceTests
+{
+    /// <summary>折讓草稿：發票與明細（發票明細、類別、數量、價格折讓金額）。</summary>
+    private async Task<HttpResponseMessage> PostAllowanceAsync(World w, long invoice, params (JsonElement Line, string Kind, decimal Qty, decimal Discount)[] lines)
+    {
+        var h = await w.Acc.F("sallow");
+        var l = await w.Acc.F("sallow-line");
+        var rows = new List<object>();
+        foreach (var x in lines)
+            rows.Add(new
+            {
+                values = new Dictionary<string, object>
+                {
+                    [l["發票明細"]] = Id(x.Line), [l["折讓類別"]] = await w.Acc.Opt("sallow-line", "折讓類別", x.Kind),
+                    [l["退貨數量"]] = x.Qty, [l["價格折讓金額"]] = x.Discount
+                }
+            });
+        return await _admin.PostAsJsonAsync($"{Base}/modules/{w.Acc.Key("sallow")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["銷項發票"]] = invoice },
+            details = new Dictionary<string, object[]> { [w.Acc.Key("sallow-line")] = [.. rows] }
+        });
+    }
+
+    private async Task<long> AllowanceDraftAsync(World w, long invoice, params (JsonElement Line, string Kind, decimal Qty, decimal Discount)[] lines)
+    {
+        var res = await PostAllowanceAsync(w, invoice, lines);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await BodyOf(res));
+        return Id(await JsonOf(res));
+    }
+
+    [Fact]
+    public async Task T_AL1_ReturnAllowance_FromTheSalesReturn_ReducesInvoicedQty()
+    {
+        var w = await OpenAsync();
+        var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
+        var (shipment, shipLine) = await ShipAsync(w, order, lines[0], 10);
+        var sinv = await R.OkAsync(await ConvertAsync(_admin, shipment, ShipmentToInvoice, (shipLine, 10)));
+        var issued = await IssueOk(w, Id(sinv));
+
+        // 退回 2：庫存的銷貨退回單過帳後，訂單列已出貨量 8、已開票量 10 → 待開折讓 2
+        var ret = await R.OkAsync(await ConvertAsync(_admin, shipment, ShipToReturn, (shipLine, 2)));
+        await w.Inv!.TransitionOk(_admin, await w.Inv.GetAsync(Id(ret)), "sreturn", "已過帳");
+        (await OrderLineAsync(w, order, lines[0], "待開折讓")).Should().Be(2);
+
+        var returnLine = Id((await w.Inv.GetAsync(Id(ret))).GetProperty("details").GetProperty(w.Inv.Key("sreturn-line"))[0]);
+        var allowance = await R.OkAsync(await ConvertAsync(_admin, Id(ret), ReturnToAllowance, (returnLine, 2)));
+        // 退回單轉來的折讓：表頭挑原發票、明細挑原發票明細
+        var h = await w.Acc.F("sallow");
+        var l = await w.Acc.F("sallow-line");
+        var draft = await w.Acc.GetAsync(Id(allowance));
+        var row = Lines(w, draft, "sallow-line")[0];
+        Num(draft, h["來源銷貨退回單"]).Should().Be(Id(ret));
+        Num(row, l["銷貨退回明細"]).Should().Be(returnLine);
+        Num(row, l["退貨數量"]).Should().Be(2);
+        var put = await _admin.PutAsJsonAsync($"{Base}/records/{Id(allowance)}", new
+        {
+            values = new Dictionary<string, object> { [h["銷項發票"]] = Id(sinv) },
+            details = new Dictionary<string, object[]>
+            {
+                [w.Acc.Key("sallow-line")] = [new { id = Id(row), values = new Dictionary<string, object> { [l["發票明細"]] = Id(Lines(w, issued)[0]) }, rowVersion = row.GetProperty("rowVersion").GetString() }]
+            },
+            rowVersion = draft.GetProperty("rowVersion").GetString()
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(put));
+        await IssueOk(w, Id(allowance), null, "sallow");
+
+        (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(8, "訂單明細經 shipOrderLine 減回");
+        (await OrderLineAsync(w, order, lines[0], "待開折讓")).Should().Be(0);
+        (await ShipmentLineAsync(w, shipment, "已開票量")).Should().Be(8);
+        (await HeaderAsync(w, Id(sinv), "已折讓金額")).Should().Be(210, "200 外加 5%");
+        (await HeaderAsync(w, Id(sinv), "應收金額")).Should().Be(840);
+
+        var entries = await EntriesAsync(w, (await VouchersOfAsync(w, Id(allowance), "sallow")).Single());
+        entries.Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
+        {
+            (await w.Acc.AccountAsync("4171"), 200m, 0m),
+            (await w.Acc.AccountAsync("2161"), 10m, 0m),
+            (await w.Acc.AccountAsync("1141"), 0m, 210m),
+        });
+        Num(entries.Single(e => e.Credit == 210).Row, (await w.Acc.F("voucher-line"))["來源銷項發票"]).Should().Be(Id(sinv), "沖原發票的應收");
+        var t = await w.Acc.F("vat");
+        (await w.Acc.ListAsync("vat")).Should().Contain(r => Num(r, t["本位幣未稅金額"]) == -200 && Num(r, t["本位幣稅額"]) == -10);
+    }
+
+    [Fact]
+    public async Task T_AL2_PriceAllowance_LeavesCounts_AndIsCappedByTheLineAmount()
+    {
+        var w = await OpenAsync();
+        var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
+        var (shipment, shipLine) = await ShipAsync(w, order, lines[0], 10);
+        var sinv = await R.OkAsync(await ConvertAsync(_admin, shipment, ShipmentToInvoice, (shipLine, 10)));
+        var issued = await IssueOk(w, Id(sinv));
+        var line = Lines(w, issued)[0];
+
+        var allowance = await AllowanceDraftAsync(w, Id(sinv), (line, "價格折讓", 0, 500));
+        await IssueOk(w, allowance, null, "sallow");
+        (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(10, "價格折讓不動數量");
+        (await ShipmentLineAsync(w, shipment, "已開票量")).Should().Be(10);
+        Num(Lines(w, await w.Acc.GetAsync(Id(sinv)))[0], (await w.Acc.F("sinv-line"))["已折讓金額"]).Should().Be(500);
+        (await EntriesAsync(w, (await VouchersOfAsync(w, allowance, "sallow")).Single()))
+            .Should().Contain(e => e.Account == w.Acc.AccountAsync("4191").Result && e.Debit == 500, "價格折讓記 sales-discount");
+
+        var over = await AllowanceDraftAsync(w, Id(sinv), (line, "價格折讓", 0, 600));
+        var blocked = await IssueAsync(w, over, null, code: "sallow");
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, "折讓超過明細金額 1000：" + await BodyOf(blocked));
+
+        var mixed = await PostAllowanceAsync(w, Id(sinv), (line, "價格折讓", 1, 100));
+        mixed.StatusCode.Should().Be(HttpStatusCode.BadRequest, "價格折讓的數量要是 0");
+    }
+
+    [Fact]
+    public async Task T_AL3_AllowanceNeedsAnIssuedInvoice_AndBlocksVoidingIt()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var draft = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 1000));
+        var draftLine = Lines(w, await w.Acc.GetAsync(draft))[0];
+        (await PostAllowanceAsync(w, draft, (draftLine, "價格折讓", 0, 100))).StatusCode.Should().Be(HttpStatusCode.BadRequest, "草稿發票不能折讓");
+
+        var issued = await IssueOk(w, draft);
+        var allowance = await AllowanceDraftAsync(w, draft, (Lines(w, issued)[0], "價格折讓", 0, 100));
+        await IssueOk(w, allowance, null, "sallow");
+        var voidInvoice = await VoidAsync(w, draft);
+        voidInvoice.StatusCode.Should().Be(HttpStatusCode.Conflict, "有已開立的折讓，發票不能作廢：" + await BodyOf(voidInvoice));
+
+        (await VoidAsync(w, allowance, "sallow")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await HeaderAsync(w, draft, "已折讓金額")).Should().Be(0);
+        (await VoidAsync(w, draft)).StatusCode.Should().Be(HttpStatusCode.OK, "折讓作廢後發票可作廢");
+
+        var other = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 1000));
+        var otherIssued = await IssueOk(w, other);
+        (await PostAllowanceAsync(w, draft, (Lines(w, otherIssued)[0], "價格折讓", 0, 100))).StatusCode
+            .Should().Be(HttpStatusCode.BadRequest, "作廢的發票不能折讓");
+    }
+
+    [Fact]
+    public async Task T_AL4_ForeignAllowance_UsesTheInvoiceRate_NoExchangeLine()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var usd = await w.Acc.CurrencyAsync("USD");
+        var sinv = await InvoiceDraftAsync(w, new() { ["幣別"] = usd, ["匯率"] = 30.5m }, Line("A", 10, 100));
+        var issued = await IssueOk(w, sinv);
+        var allowance = await AllowanceDraftAsync(w, sinv, (Lines(w, issued)[0], "價格折讓", 0, 100));
+        var h = await w.Acc.F("sallow");
+        var record = await w.Acc.GetAsync(allowance);
+        Num(record, h["匯率"]).Should().Be(30.5m, "折讓沿用原發票匯率");
+        Num(record, h["幣別"]).Should().Be(usd);
+        await IssueOk(w, allowance, null, "sallow");
+        var entries = await EntriesAsync(w, (await VouchersOfAsync(w, allowance, "sallow")).Single());
+        var fx = new[] { await w.Acc.AccountAsync("7131"), await w.Acc.AccountAsync("7531") };
+        entries.Should().NotContain(e => fx.Contains(e.Account), "沒有匯差列");
+        entries.Select(e => (e.Debit, e.Credit)).Should().BeEquivalentTo(new[] { (3050m, 0m), (153m, 0m), (0m, 3203m) },
+            "100 × 30.5 = 3050；稅 5 × 30.5 = 152.5 → 總計 105 × 30.5 = 3202.5 → 3203、稅額 3203 − 3050 = 153");
+    }
+}

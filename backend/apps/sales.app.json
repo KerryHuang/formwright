@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "3.3.0",
+    "version": "3.4.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -2636,9 +2636,58 @@
                     {
                       "app": "inventory",
                       "integration": "fromSales"
+                    },
+                    {
+                      "app": "accounting",
+                      "integration": "fromSales"
                     }
                   ]
                 }
+              }
+            },
+            {
+              "code": "invoicedQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已開票量",
+                "en-US": "Invoiced quantity",
+                "th": "จำนวนที่ออกใบกำกับแล้ว",
+                "vi": "Số lượng đã xuất hóa đơn"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "traceTotal": {
+                  "manual": "none",
+                  "max": {
+                    "field": "qty"
+                  },
+                  "accepts": [
+                    {
+                      "app": "accounting",
+                      "integration": "fromSales"
+                    },
+                    {
+                      "app": "accounting",
+                      "integration": "fromSalesInventory"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "pendingAllowance",
+              "type": "formula",
+              "label": {
+                "zh-TW": "待開折讓",
+                "en-US": "Pending allowance",
+                "th": "รอออกใบลดหนี้",
+                "vi": "Chờ lập giảm giá"
+              },
+              "config": {
+                "formula": "IF({invoicedQty} - {deliveredQty} > 0, {invoicedQty} - {deliveredQty}, 0)",
+                "resultType": "number",
+                "scale": 3
               }
             },
             {

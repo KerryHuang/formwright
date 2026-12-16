@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 33,
+  "formatVersion": 34,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對；科目、分錄與稅務做法未經會計師確認",
   "manifest": {
     "id": "accounting",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "name": {
       "zh-TW": "會計",
       "en-US": "Accounting",
@@ -12,10 +12,10 @@
       "vi": "Kế toán"
     },
     "description": {
-      "zh-TW": "科目、手動傳票、傳票只能沖銷、銀行帳戶與對帳、試算表與財務報表",
-      "en-US": "Chart of accounts, manual journals, reverse-only vouchers, bank accounts and reconciliation, trial balance and financial statements",
-      "th": "ผังบัญชี ใบสำคัญทั่วไป ใบสำคัญที่กลับรายการได้เท่านั้น บัญชีธนาคารและการกระทบยอด งบทดลองและงบการเงิน",
-      "vi": "Hệ thống tài khoản, bút toán thủ công, chứng từ chỉ đảo được, tài khoản ngân hàng và đối chiếu, bảng cân đối thử và báo cáo tài chính"
+      "zh-TW": "科目、手動傳票、傳票只能沖銷、銀行帳戶與對帳、銷項發票與折讓、營業稅明細帳、試算表與財務報表",
+      "en-US": "Chart of accounts, manual journals, reverse-only vouchers, bank accounts and reconciliation, sales invoices and allowances, VAT register, trial balance and financial statements",
+      "th": "ผังบัญชี ใบสำคัญทั่วไป ใบสำคัญที่กลับรายการได้เท่านั้น บัญชีธนาคารและการกระทบยอด ใบกำกับภาษีขายและส่วนลด ทะเบียนภาษีมูลค่าเพิ่ม งบทดลองและงบการเงิน",
+      "vi": "Hệ thống tài khoản, bút toán thủ công, chứng từ chỉ đảo được, tài khoản ngân hàng và đối chiếu, hóa đơn bán hàng và giảm giá, sổ thuế GTGT, bảng cân đối thử và báo cáo tài chính"
     },
     "icon": "payments",
     "requires": {
@@ -29,7 +29,22 @@
         {
           "id": "currency",
           "modules": [
-            "currency"
+            "currency",
+            "rate-type",
+            "rate"
+          ]
+        },
+        {
+          "id": "item",
+          "modules": [
+            "item",
+            "unit"
+          ]
+        },
+        {
+          "id": "tax",
+          "modules": [
+            "tax"
           ]
         }
       ]
@@ -1362,6 +1377,23 @@
                   }
                 ]
               }
+            },
+            {
+              "code": "sinv",
+              "type": "reference",
+              "label": {
+                "zh-TW": "來源銷項發票",
+                "en-US": "Source sales invoice",
+                "th": "ใบกำกับภาษีขายต้นทาง",
+                "vi": "Hóa đơn bán gốc"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sinv"
+                },
+                "readOnly": true
+              }
             }
           ]
         }
@@ -2502,6 +2534,3243 @@
                 ]
               }
             ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "invoice-format",
+      "key": "acc-invoice-format",
+      "name": {
+        "zh-TW": "發票格式",
+        "en-US": "Invoice formats",
+        "th": "รูปแบบใบกำกับภาษี",
+        "vi": "Mẫu hóa đơn"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "code",
+              "type": "text",
+              "label": {
+                "zh-TW": "格式代號",
+                "en-US": "Format code",
+                "th": "รหัสรูปแบบ",
+                "vi": "Mã mẫu"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "direction",
+              "type": "enum",
+              "label": {
+                "zh-TW": "方向",
+                "en-US": "Direction",
+                "th": "ทิศทาง",
+                "vi": "Chiều"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "sales",
+                  "label": {
+                    "zh-TW": "銷項",
+                    "en-US": "Sales",
+                    "th": "ขาย",
+                    "vi": "Bán ra"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "purchase",
+                  "label": {
+                    "zh-TW": "進項",
+                    "en-US": "Purchase",
+                    "th": "ซื้อ",
+                    "vi": "Mua vào"
+                  },
+                  "color": "orange"
+                }
+              ]
+            },
+            {
+              "code": "needsTaxId",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "需填買受人統編",
+                "en-US": "Buyer tax ID required",
+                "th": "ต้องระบุเลขผู้เสียภาษีของผู้ซื้อ",
+                "vi": "Bắt buộc mã số thuế người mua"
+              },
+              "config": {
+                "defaultValue": false,
+                "showInList": true
+              }
+            },
+            {
+              "code": "noInvoiceNo",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "免填發票號碼",
+                "en-US": "No invoice number",
+                "th": "ไม่ต้องระบุเลขที่ใบกำกับ",
+                "vi": "Không cần số hóa đơn"
+              },
+              "config": {
+                "defaultValue": false,
+                "showInList": true
+              }
+            },
+            {
+              "code": "defaultSales",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "銷項預設",
+                "en-US": "Sales default",
+                "th": "ค่าเริ่มต้นฝั่งขาย",
+                "vi": "Mặc định bán ra"
+              },
+              "config": {
+                "defaultValue": false,
+                "showInList": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "receipt",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ]
+    },
+    {
+      "code": "sinv",
+      "key": "acc-sinv",
+      "name": {
+        "zh-TW": "銷項發票",
+        "en-US": "Sales invoices",
+        "th": "ใบกำกับภาษีขาย",
+        "vi": "Hóa đơn bán hàng"
+      },
+      "kind": "standalone",
+      "titleField": "no",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "內部單號",
+                "en-US": "Internal no.",
+                "th": "เลขที่ภายใน",
+                "vi": "Số nội bộ"
+              },
+              "config": {
+                "format": "SI-{yyyyMM}-{0000}",
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "invoiceNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "發票號碼",
+                "en-US": "Invoice number",
+                "th": "เลขที่ใบกำกับภาษี",
+                "vi": "Số hóa đơn"
+              },
+              "config": {
+                "pattern": "^[A-Z]{2}[0-9]{8}$",
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "format",
+              "type": "reference",
+              "label": {
+                "zh-TW": "發票格式",
+                "en-US": "Invoice format",
+                "th": "รูปแบบใบกำกับภาษี",
+                "vi": "Mẫu hóa đơn"
+              },
+              "config": {
+                "required": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "invoice-format"
+                },
+                "refGuard": [
+                  {
+                    "field": "invoice-format.direction",
+                    "in": [
+                      "sales"
+                    ]
+                  },
+                  {
+                    "field": "invoice-format.active",
+                    "eq": true
+                  }
+                ],
+                "lookup": {
+                  "activeField": "invoice-format.active"
+                },
+                "defaultChain": [
+                  {
+                    "flagged": "invoice-format.defaultSales"
+                  }
+                ],
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "invoice-format.needsTaxId",
+                      "to": "needsTaxId"
+                    },
+                    {
+                      "from": "invoice-format.noInvoiceNo",
+                      "to": "noInvoiceNo"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "invoiceDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "發票日期",
+                "en-US": "Invoice date",
+                "th": "วันที่ใบกำกับภาษี",
+                "vi": "Ngày hóa đơn"
+              },
+              "config": {
+                "required": true,
+                "defaultToday": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "customer",
+              "type": "reference",
+              "label": {
+                "zh-TW": "客戶",
+                "en-US": "Customer",
+                "th": "ลูกค้า",
+                "vi": "Khách hàng"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "refGuard": [
+                  {
+                    "field": "partner/partner.role",
+                    "in": [
+                      "customer",
+                      "both"
+                    ]
+                  },
+                  {
+                    "field": "partner/partner.active",
+                    "eq": true
+                  }
+                ],
+                "fill": {
+                  "mode": "default",
+                  "map": [
+                    {
+                      "from": "partner/partner.taxId",
+                      "to": "buyerTaxId"
+                    },
+                    {
+                      "from": "partner/partner.name",
+                      "to": "buyerName"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "buyerTaxId",
+              "type": "text",
+              "label": {
+                "zh-TW": "買受人統編",
+                "en-US": "Buyer tax ID",
+                "th": "เลขผู้เสียภาษีของผู้ซื้อ",
+                "vi": "Mã số thuế người mua"
+              },
+              "config": {
+                "pattern": "^[0-9]{8}$"
+              }
+            },
+            {
+              "code": "buyerName",
+              "type": "text",
+              "label": {
+                "zh-TW": "買受人名稱",
+                "en-US": "Buyer name",
+                "th": "ชื่อผู้ซื้อ",
+                "vi": "Tên người mua"
+              },
+              "config": {}
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_draft",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "draft",
+                  "label": {
+                    "zh-TW": "草稿",
+                    "en-US": "Draft",
+                    "th": "ฉบับร่าง",
+                    "vi": "Nháp"
+                  },
+                  "color": "grey"
+                },
+                {
+                  "code": "issued",
+                  "label": {
+                    "zh-TW": "已開立",
+                    "en-US": "Issued",
+                    "th": "ออกแล้ว",
+                    "vi": "Đã xuất"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "void",
+                  "label": {
+                    "zh-TW": "已作廢",
+                    "en-US": "Void",
+                    "th": "ยกเลิกแล้ว",
+                    "vi": "Đã hủy bỏ"
+                  },
+                  "color": "red"
+                },
+                {
+                  "code": "cancelled",
+                  "label": {
+                    "zh-TW": "已取消",
+                    "en-US": "Cancelled",
+                    "th": "ยกเลิก",
+                    "vi": "Đã hủy"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "isOpening",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "期初發票",
+                "en-US": "Opening invoice",
+                "th": "ใบกำกับยอดยกมา",
+                "vi": "Hóa đơn đầu kỳ"
+              },
+              "config": {
+                "defaultValue": false,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "lineTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "明細合計",
+                "en-US": "Line total",
+                "th": "รวมรายการ",
+                "vi": "Tổng các dòng"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "sinv-line.sinv",
+                  "function": "sum",
+                  "aggregateField": "sinv-line.amount"
+                },
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "subtotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未稅小計",
+                "en-US": "Subtotal",
+                "th": "ยอดก่อนภาษี",
+                "vi": "Tiền trước thuế"
+              },
+              "config": {
+                "formula": "IF({taxInclusive}, ROUND({lineTotal} / (1 + {taxRate}), {amountDecimals}), {lineTotal})",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "tax",
+              "type": "formula",
+              "label": {
+                "zh-TW": "稅額",
+                "en-US": "Tax",
+                "th": "ภาษี",
+                "vi": "Tiền thuế"
+              },
+              "config": {
+                "formula": "IF({taxInclusive}, {lineTotal} - {subtotal}, ROUND({subtotal} * {taxRate}, {amountDecimals}))",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "total",
+              "type": "formula",
+              "label": {
+                "zh-TW": "含稅總計",
+                "en-US": "Total",
+                "th": "ยอดรวมภาษี",
+                "vi": "Tổng cộng"
+              },
+              "config": {
+                "formula": "{subtotal} + {tax}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "baseSubtotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣未稅",
+                "en-US": "Base subtotal",
+                "th": "ยอดก่อนภาษีสกุลหลัก",
+                "vi": "Tiền trước thuế nội tệ"
+              },
+              "config": {
+                "formula": "ROUND({subtotal} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseTotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣含稅",
+                "en-US": "Base total",
+                "th": "ยอดรวมสกุลหลัก",
+                "vi": "Tổng cộng nội tệ"
+              },
+              "config": {
+                "formula": "ROUND({total} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseTax",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣稅額",
+                "en-US": "Base tax",
+                "th": "ภาษีสกุลหลัก",
+                "vi": "Tiền thuế nội tệ"
+              },
+              "config": {
+                "formula": "{baseTotal} - {baseSubtotal}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "allowanceTotal",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已折讓金額",
+                "en-US": "Allowance total",
+                "th": "ยอดส่วนลดแล้ว",
+                "vi": "Tổng giảm giá"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "traceTotal": {
+                  "manual": "none"
+                }
+              }
+            },
+            {
+              "code": "collectible",
+              "type": "formula",
+              "label": {
+                "zh-TW": "應收金額",
+                "en-US": "Collectible",
+                "th": "ยอดที่ต้องเก็บ",
+                "vi": "Số phải thu"
+              },
+              "config": {
+                "formula": "{total} - {allowanceTotal}",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "voidReason",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "作廢原因",
+                "en-US": "Void reason",
+                "th": "เหตุผลการยกเลิก",
+                "vi": "Lý do hủy bỏ"
+              },
+              "config": {}
+            },
+            {
+              "code": "remark",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remark",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        },
+        {
+          "code": "fx",
+          "label": {
+            "zh-TW": "幣別與稅別",
+            "en-US": "Currency and tax",
+            "th": "สกุลเงินและภาษี",
+            "vi": "Tiền tệ và thuế"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "taxCode",
+              "type": "reference",
+              "label": {
+                "zh-TW": "稅別",
+                "en-US": "Tax code",
+                "th": "รหัสภาษี",
+                "vi": "Mã thuế"
+              },
+              "config": {
+                "required": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "tax",
+                  "app": "tax"
+                },
+                "refGuard": [
+                  {
+                    "field": "tax/tax.direction",
+                    "in": [
+                      "sales",
+                      "both"
+                    ]
+                  },
+                  {
+                    "field": "tax/tax.active",
+                    "eq": true
+                  }
+                ],
+                "defaultChain": [
+                  {
+                    "flagged": "tax/tax.defaultSales"
+                  }
+                ],
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "tax/tax.rate",
+                      "to": "taxRate"
+                    },
+                    {
+                      "from": "tax/tax.inclusive",
+                      "to": "taxInclusive"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "taxRate",
+              "type": "percent",
+              "label": {
+                "zh-TW": "稅率",
+                "en-US": "Tax rate",
+                "th": "อัตราภาษี",
+                "vi": "Thuế suất"
+              },
+              "config": {
+                "scale": 2,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "taxInclusive",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "含稅價",
+                "en-US": "Prices include tax",
+                "th": "ราคารวมภาษี",
+                "vi": "Giá đã gồm thuế"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "currency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "幣別",
+                "en-US": "Currency",
+                "th": "สกุลเงิน",
+                "vi": "Tiền tệ"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                },
+                "refGuard": [
+                  {
+                    "field": "currency/currency.active",
+                    "eq": true
+                  }
+                ],
+                "defaultChain": [
+                  {
+                    "flagged": "currency/currency.isBase"
+                  }
+                ],
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "currency/currency.priceDecimals",
+                      "to": "priceDecimals"
+                    },
+                    {
+                      "from": "currency/currency.amountDecimals",
+                      "to": "amountDecimals"
+                    },
+                    {
+                      "from": "currency/currency.rateUnit",
+                      "to": "rateUnit"
+                    },
+                    {
+                      "from": "currency/currency.fixedRate",
+                      "to": "fixedRate"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "rateType",
+              "type": "reference",
+              "label": {
+                "zh-TW": "匯率種類",
+                "en-US": "Rate type",
+                "th": "ประเภทอัตราแลกเปลี่ยน",
+                "vi": "Loại tỷ giá"
+              },
+              "config": {
+                "required": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "rate-type",
+                  "app": "currency"
+                },
+                "refGuard": [
+                  {
+                    "field": "currency/rate-type.active",
+                    "eq": true
+                  }
+                ],
+                "defaultChain": [
+                  {
+                    "flagged": "currency/rate-type.defaultSales"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "exchangeRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "匯率",
+                "en-US": "Exchange rate",
+                "th": "อัตราแลกเปลี่ยน",
+                "vi": "Tỷ giá"
+              },
+              "config": {
+                "scale": 6,
+                "required": true,
+                "defaultChain": [
+                  {
+                    "ref": "currency",
+                    "field": "currency/currency.fixedRate"
+                  },
+                  {
+                    "lookup": {
+                      "module": "currency/rate",
+                      "match": [
+                        {
+                          "field": "currency/rate.currency",
+                          "eq": "currency"
+                        },
+                        {
+                          "field": "currency/rate.rateType",
+                          "eq": "rateType"
+                        }
+                      ],
+                      "date": {
+                        "field": "currency/rate.date",
+                        "onOrBefore": "invoiceDate"
+                      },
+                      "value": "currency/rate.rate",
+                      "asSystem": true
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "code": "baseCurrency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "本位幣",
+                "en-US": "Base currency",
+                "th": "สกุลเงินหลัก",
+                "vi": "Tiền tệ gốc"
+              },
+              "config": {
+                "readOnly": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                },
+                "defaultChain": [
+                  {
+                    "flagged": "currency/currency.isBase",
+                    "onCreateOnly": true
+                  }
+                ],
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "currency/currency.amountDecimals",
+                      "to": "baseAmountDecimals"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "code": "fxSnapshot",
+          "label": {
+            "zh-TW": "幣別快照",
+            "en-US": "Currency snapshot",
+            "th": "สแนปช็อตสกุลเงิน",
+            "vi": "Ảnh chụp tiền tệ"
+          },
+          "collapsed": true,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "priceDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "單價位數",
+                "en-US": "Unit price decimals",
+                "th": "ทศนิยมราคาต่อหน่วย",
+                "vi": "Số lẻ đơn giá"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "amountDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "金額位數",
+                "en-US": "Amount decimals",
+                "th": "ทศนิยมจำนวนเงิน",
+                "vi": "Số lẻ thành tiền"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "rateUnit",
+              "type": "integer",
+              "label": {
+                "zh-TW": "匯率單位",
+                "en-US": "Rate unit",
+                "th": "หน่วยอัตราแลกเปลี่ยน",
+                "vi": "Đơn vị tỷ giá"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "fixedRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "固定匯率",
+                "en-US": "Fixed rate",
+                "th": "อัตราแลกเปลี่ยนคงที่",
+                "vi": "Tỷ giá cố định"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "baseAmountDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "本位幣金額位數",
+                "en-US": "Base amount decimals",
+                "th": "ทศนิยมจำนวนเงินสกุลหลัก",
+                "vi": "Số lẻ thành tiền tiền tệ gốc"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "netDivisor",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未稅換算除數",
+                "en-US": "Net divisor",
+                "th": "ตัวหารยอดก่อนภาษี",
+                "vi": "Hệ số chia trước thuế"
+              },
+              "config": {
+                "formula": "IF({taxInclusive}, 1 + {taxRate}, 1)",
+                "resultType": "number",
+                "scale": 6
+              }
+            },
+            {
+              "code": "baseNetTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "明細本位幣淨額合計",
+                "en-US": "Total base net of lines",
+                "th": "รวมยอดสุทธิสกุลหลักของรายการ",
+                "vi": "Tổng tiền thuần nội tệ các dòng"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "sinv-line.sinv",
+                  "function": "sum",
+                  "aggregateField": "sinv-line.baseNet"
+                }
+              }
+            },
+            {
+              "code": "roundingDiff",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣尾差",
+                "en-US": "Base rounding difference",
+                "th": "ผลต่างปัดเศษสกุลหลัก",
+                "vi": "Chênh lệch làm tròn nội tệ"
+              },
+              "config": {
+                "formula": "{baseSubtotal} - {baseNetTotal}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "needsTaxId",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "需填買受人統編",
+                "en-US": "Buyer tax ID required",
+                "th": "ต้องระบุเลขผู้เสียภาษีของผู้ซื้อ",
+                "vi": "Bắt buộc mã số thuế người mua"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "noInvoiceNo",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "免填發票號碼",
+                "en-US": "No invoice number",
+                "th": "ไม่ต้องระบุเลขที่ใบกำกับ",
+                "vi": "Không cần số hóa đơn"
+              },
+              "config": {
+                "readOnly": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "request_quote",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "rules": [
+        {
+          "kind": "readOnly",
+          "targets": [
+            "field:currency"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "status",
+            "op": "ne",
+            "value": "opt_draft"
+          }
+        },
+        {
+          "kind": "readOnly",
+          "targets": [
+            "field:exchangeRate"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "fixedRate",
+            "op": "isNotEmpty"
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:exchangeRate"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "匯率要大於 0",
+            "en-US": "The exchange rate must be greater than 0",
+            "th": "อัตราแลกเปลี่ยนต้องมากกว่า 0",
+            "vi": "Tỷ giá phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "exchangeRate",
+            "op": "gt",
+            "value": 0
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:invoiceNo"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "開立前要填發票號碼",
+            "en-US": "Enter the invoice number before issuing",
+            "th": "ต้องกรอกเลขที่ใบกำกับก่อนออก",
+            "vi": "Phải nhập số hóa đơn trước khi xuất"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_issued"
+              },
+              {
+                "field": "isOpening",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "noInvoiceNo",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "invoiceNo",
+                "op": "isNotEmpty"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:buyerTaxId"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "這個發票格式要填買受人統編",
+            "en-US": "This invoice format needs the buyer tax ID",
+            "th": "รูปแบบใบกำกับนี้ต้องระบุเลขผู้เสียภาษีของผู้ซื้อ",
+            "vi": "Mẫu hóa đơn này cần mã số thuế người mua"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_issued"
+              },
+              {
+                "field": "needsTaxId",
+                "op": "eq",
+                "value": false
+              },
+              {
+                "field": "buyerTaxId",
+                "op": "isNotEmpty"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:total"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "發票金額要大於 0 才能開立",
+            "en-US": "The invoice total must be greater than 0 to issue",
+            "th": "ยอดใบกำกับต้องมากกว่า 0 จึงจะออกได้",
+            "vi": "Tổng hóa đơn phải lớn hơn 0 mới xuất được"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_issued"
+              },
+              {
+                "field": "total",
+                "op": "gt",
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "kind": "required",
+          "targets": [
+            "field:voidReason"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "status",
+            "op": "eq",
+            "value": "opt_void"
+          }
+        },
+        {
+          "kind": "visibility",
+          "targets": [
+            "field:voidReason"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "status",
+            "op": "eq",
+            "value": "opt_void"
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:voidReason"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "作廢要填作廢原因",
+            "en-US": "Enter a void reason to void",
+            "th": "ต้องระบุเหตุผลการยกเลิก",
+            "vi": "Phải nhập lý do hủy bỏ"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_void"
+              },
+              {
+                "field": "voidReason",
+                "op": "isNotEmpty"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "sinv-line",
+      "key": "acc-sinv-line",
+      "name": {
+        "zh-TW": "銷項發票明細",
+        "en-US": "Sales invoice lines",
+        "th": "รายการใบกำกับภาษีขาย",
+        "vi": "Dòng hóa đơn bán hàng"
+      },
+      "kind": "standalone",
+      "titleField": "itemName",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "明細",
+            "en-US": "Line",
+            "th": "รายการ",
+            "vi": "Dòng"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "sinv",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銷項發票",
+                "en-US": "Sales invoice",
+                "th": "ใบกำกับภาษีขาย",
+                "vi": "Hóa đơn bán hàng"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sinv"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "No.",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent",
+                "showInList": true
+              }
+            },
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item",
+                  "app": "item"
+                },
+                "fill": {
+                  "mode": "default",
+                  "map": [
+                    {
+                      "from": "item/item.name",
+                      "to": "itemName"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "itemName",
+              "type": "text",
+              "label": {
+                "zh-TW": "品名",
+                "en-US": "Description",
+                "th": "รายละเอียด",
+                "vi": "Diễn giải"
+              },
+              "config": {
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "unit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單位",
+                "en-US": "Unit",
+                "th": "หน่วย",
+                "vi": "Đơn vị"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                }
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量",
+                "en-US": "Quantity",
+                "th": "จำนวน",
+                "vi": "Số lượng"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "price",
+              "type": "currency",
+              "label": {
+                "zh-TW": "單價",
+                "en-US": "Unit price",
+                "th": "ราคาต่อหน่วย",
+                "vi": "Đơn giá"
+              },
+              "config": {
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.priceDecimals"
+                }
+              }
+            },
+            {
+              "code": "amount",
+              "type": "formula",
+              "label": {
+                "zh-TW": "金額",
+                "en-US": "Amount",
+                "th": "จำนวนเงิน",
+                "vi": "Thành tiền"
+              },
+              "config": {
+                "formula": "{qty} * {price}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "netFC",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未稅金額",
+                "en-US": "Net amount",
+                "th": "ยอดก่อนภาษี",
+                "vi": "Tiền trước thuế"
+              },
+              "config": {
+                "formula": "ROUND({amount} / {$parent.netDivisor}, {$parent.amountDecimals})",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseNet",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣淨額",
+                "en-US": "Base net",
+                "th": "ยอดสุทธิสกุลหลัก",
+                "vi": "Tiền thuần nội tệ"
+              },
+              "config": {
+                "formula": "ROUND({netFC} * {$parent.exchangeRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "account",
+              "type": "reference",
+              "label": {
+                "zh-TW": "收入科目",
+                "en-US": "Revenue account",
+                "th": "บัญชีรายได้",
+                "vi": "Tài khoản doanh thu"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "account"
+                },
+                "refGuard": [
+                  {
+                    "field": "account.postable",
+                    "eq": true
+                  },
+                  {
+                    "field": "account.active",
+                    "eq": true
+                  }
+                ],
+                "lookup": {
+                  "activeField": "account.active"
+                },
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.incomeAccount"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "allowancedAmount",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已折讓金額",
+                "en-US": "Allowance amount",
+                "th": "ยอดส่วนลดแล้ว",
+                "vi": "Đã giảm giá"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "traceTotal": {
+                  "manual": "none",
+                  "max": {
+                    "field": "amount"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "sallow",
+      "key": "acc-sallow",
+      "name": {
+        "zh-TW": "銷貨折讓",
+        "en-US": "Sales allowances",
+        "th": "ใบลดหนี้ขาย",
+        "vi": "Giảm giá hàng bán"
+      },
+      "kind": "standalone",
+      "titleField": "no",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "折讓單號",
+                "en-US": "Allowance no.",
+                "th": "เลขที่ใบลดหนี้",
+                "vi": "Số phiếu giảm giá"
+              },
+              "config": {
+                "format": "SA-{yyyyMM}-{0000}",
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "allowanceDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "折讓日期",
+                "en-US": "Allowance date",
+                "th": "วันที่ลดหนี้",
+                "vi": "Ngày giảm giá"
+              },
+              "config": {
+                "required": true,
+                "defaultToday": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "invoice",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銷項發票",
+                "en-US": "Sales invoice",
+                "th": "ใบกำกับภาษีขาย",
+                "vi": "Hóa đơn bán hàng"
+              },
+              "config": {
+                "relation": "headerTrace",
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sinv"
+                },
+                "refGuard": [
+                  {
+                    "field": "sinv.status",
+                    "in": [
+                      "issued"
+                    ]
+                  }
+                ],
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "sinv.taxRate",
+                      "to": "taxRate"
+                    },
+                    {
+                      "from": "sinv.taxInclusive",
+                      "to": "taxInclusive"
+                    },
+                    {
+                      "from": "sinv.exchangeRate",
+                      "to": "exchangeRate"
+                    },
+                    {
+                      "from": "sinv.priceDecimals",
+                      "to": "priceDecimals"
+                    },
+                    {
+                      "from": "sinv.amountDecimals",
+                      "to": "amountDecimals"
+                    },
+                    {
+                      "from": "sinv.rateUnit",
+                      "to": "rateUnit"
+                    },
+                    {
+                      "from": "sinv.fixedRate",
+                      "to": "fixedRate"
+                    },
+                    {
+                      "from": "sinv.baseAmountDecimals",
+                      "to": "baseAmountDecimals"
+                    },
+                    {
+                      "from": "sinv.invoiceNo",
+                      "to": "invoiceNo"
+                    },
+                    {
+                      "from": "sinv.buyerTaxId",
+                      "to": "buyerTaxId"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "customer",
+              "type": "reference",
+              "label": {
+                "zh-TW": "客戶",
+                "en-US": "Customer",
+                "th": "ลูกค้า",
+                "vi": "Khách hàng"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "defaultChain": [
+                  {
+                    "ref": "invoice",
+                    "field": "sinv.customer",
+                    "asSystem": true
+                  }
+                ]
+              }
+            },
+            {
+              "code": "certNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "折讓證明單號碼",
+                "en-US": "Allowance certificate no.",
+                "th": "เลขที่หนังสือรับรองการลดหนี้",
+                "vi": "Số chứng từ giảm giá"
+              },
+              "config": {}
+            },
+            {
+              "code": "certReturned",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "證明單已收回",
+                "en-US": "Certificate returned",
+                "th": "ได้รับหนังสือคืนแล้ว",
+                "vi": "Đã thu hồi chứng từ"
+              },
+              "config": {
+                "defaultValue": false,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_draft",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "draft",
+                  "label": {
+                    "zh-TW": "草稿",
+                    "en-US": "Draft",
+                    "th": "ฉบับร่าง",
+                    "vi": "Nháp"
+                  },
+                  "color": "grey"
+                },
+                {
+                  "code": "issued",
+                  "label": {
+                    "zh-TW": "已開立",
+                    "en-US": "Issued",
+                    "th": "ออกแล้ว",
+                    "vi": "Đã xuất"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "void",
+                  "label": {
+                    "zh-TW": "已作廢",
+                    "en-US": "Void",
+                    "th": "ยกเลิกแล้ว",
+                    "vi": "Đã hủy bỏ"
+                  },
+                  "color": "red"
+                },
+                {
+                  "code": "cancelled",
+                  "label": {
+                    "zh-TW": "已取消",
+                    "en-US": "Cancelled",
+                    "th": "ยกเลิก",
+                    "vi": "Đã hủy"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "lineTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "明細合計",
+                "en-US": "Line total",
+                "th": "รวมรายการ",
+                "vi": "Tổng các dòng"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "sallow-line.sallow",
+                  "function": "sum",
+                  "aggregateField": "sallow-line.amount"
+                },
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "subtotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未稅小計",
+                "en-US": "Subtotal",
+                "th": "ยอดก่อนภาษี",
+                "vi": "Tiền trước thuế"
+              },
+              "config": {
+                "formula": "IF({taxInclusive}, ROUND({lineTotal} / (1 + {taxRate}), {amountDecimals}), {lineTotal})",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "tax",
+              "type": "formula",
+              "label": {
+                "zh-TW": "稅額",
+                "en-US": "Tax",
+                "th": "ภาษี",
+                "vi": "Tiền thuế"
+              },
+              "config": {
+                "formula": "IF({taxInclusive}, {lineTotal} - {subtotal}, ROUND({subtotal} * {taxRate}, {amountDecimals}))",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "total",
+              "type": "formula",
+              "label": {
+                "zh-TW": "含稅總計",
+                "en-US": "Total",
+                "th": "ยอดรวมภาษี",
+                "vi": "Tổng cộng"
+              },
+              "config": {
+                "formula": "{subtotal} + {tax}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "baseSubtotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣未稅",
+                "en-US": "Base subtotal",
+                "th": "ยอดก่อนภาษีสกุลหลัก",
+                "vi": "Tiền trước thuế nội tệ"
+              },
+              "config": {
+                "formula": "ROUND({subtotal} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseTotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣含稅",
+                "en-US": "Base total",
+                "th": "ยอดรวมสกุลหลัก",
+                "vi": "Tổng cộng nội tệ"
+              },
+              "config": {
+                "formula": "ROUND({total} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseTax",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣稅額",
+                "en-US": "Base tax",
+                "th": "ภาษีสกุลหลัก",
+                "vi": "Tiền thuế nội tệ"
+              },
+              "config": {
+                "formula": "{baseTotal} - {baseSubtotal}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "voidReason",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "作廢原因",
+                "en-US": "Void reason",
+                "th": "เหตุผลการยกเลิก",
+                "vi": "Lý do hủy bỏ"
+              },
+              "config": {}
+            },
+            {
+              "code": "remark",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remark",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        },
+        {
+          "code": "fx",
+          "label": {
+            "zh-TW": "幣別與稅別",
+            "en-US": "Currency and tax",
+            "th": "สกุลเงินและภาษี",
+            "vi": "Tiền tệ và thuế"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "taxCode",
+              "type": "reference",
+              "label": {
+                "zh-TW": "稅別",
+                "en-US": "Tax code",
+                "th": "รหัสภาษี",
+                "vi": "Mã thuế"
+              },
+              "config": {
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "tax",
+                  "app": "tax"
+                },
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "invoice",
+                    "field": "sinv.taxCode",
+                    "asSystem": true
+                  }
+                ]
+              }
+            },
+            {
+              "code": "taxRate",
+              "type": "percent",
+              "label": {
+                "zh-TW": "稅率",
+                "en-US": "Tax rate",
+                "th": "อัตราภาษี",
+                "vi": "Thuế suất"
+              },
+              "config": {
+                "scale": 2,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "taxInclusive",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "含稅價",
+                "en-US": "Prices include tax",
+                "th": "ราคารวมภาษี",
+                "vi": "Giá đã gồm thuế"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "currency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "幣別",
+                "en-US": "Currency",
+                "th": "สกุลเงิน",
+                "vi": "Tiền tệ"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                },
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "invoice",
+                    "field": "sinv.currency",
+                    "asSystem": true
+                  }
+                ]
+              }
+            },
+            {
+              "code": "rateType",
+              "type": "reference",
+              "label": {
+                "zh-TW": "匯率種類",
+                "en-US": "Rate type",
+                "th": "ประเภทอัตราแลกเปลี่ยน",
+                "vi": "Loại tỷ giá"
+              },
+              "config": {
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "rate-type",
+                  "app": "currency"
+                },
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "invoice",
+                    "field": "sinv.rateType",
+                    "asSystem": true
+                  }
+                ]
+              }
+            },
+            {
+              "code": "exchangeRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "匯率",
+                "en-US": "Exchange rate",
+                "th": "อัตราแลกเปลี่ยน",
+                "vi": "Tỷ giá"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "baseCurrency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "本位幣",
+                "en-US": "Base currency",
+                "th": "สกุลเงินหลัก",
+                "vi": "Tiền tệ gốc"
+              },
+              "config": {
+                "readOnly": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                },
+                "defaultChain": [
+                  {
+                    "ref": "invoice",
+                    "field": "sinv.baseCurrency",
+                    "asSystem": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "code": "fxSnapshot",
+          "label": {
+            "zh-TW": "幣別快照",
+            "en-US": "Currency snapshot",
+            "th": "สแนปช็อตสกุลเงิน",
+            "vi": "Ảnh chụp tiền tệ"
+          },
+          "collapsed": true,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "priceDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "單價位數",
+                "en-US": "Unit price decimals",
+                "th": "ทศนิยมราคาต่อหน่วย",
+                "vi": "Số lẻ đơn giá"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "amountDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "金額位數",
+                "en-US": "Amount decimals",
+                "th": "ทศนิยมจำนวนเงิน",
+                "vi": "Số lẻ thành tiền"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "rateUnit",
+              "type": "integer",
+              "label": {
+                "zh-TW": "匯率單位",
+                "en-US": "Rate unit",
+                "th": "หน่วยอัตราแลกเปลี่ยน",
+                "vi": "Đơn vị tỷ giá"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "fixedRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "固定匯率",
+                "en-US": "Fixed rate",
+                "th": "อัตราแลกเปลี่ยนคงที่",
+                "vi": "Tỷ giá cố định"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "baseAmountDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "本位幣金額位數",
+                "en-US": "Base amount decimals",
+                "th": "ทศนิยมจำนวนเงินสกุลหลัก",
+                "vi": "Số lẻ thành tiền tiền tệ gốc"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "netDivisor",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未稅換算除數",
+                "en-US": "Net divisor",
+                "th": "ตัวหารยอดก่อนภาษี",
+                "vi": "Hệ số chia trước thuế"
+              },
+              "config": {
+                "formula": "IF({taxInclusive}, 1 + {taxRate}, 1)",
+                "resultType": "number",
+                "scale": 6
+              }
+            },
+            {
+              "code": "baseNetTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "明細本位幣淨額合計",
+                "en-US": "Total base net of lines",
+                "th": "รวมยอดสุทธิสกุลหลักของรายการ",
+                "vi": "Tổng tiền thuần nội tệ các dòng"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "sallow-line.sallow",
+                  "function": "sum",
+                  "aggregateField": "sallow-line.baseNet"
+                }
+              }
+            },
+            {
+              "code": "roundingDiff",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣尾差",
+                "en-US": "Base rounding difference",
+                "th": "ผลต่างปัดเศษสกุลหลัก",
+                "vi": "Chênh lệch làm tròn nội tệ"
+              },
+              "config": {
+                "formula": "{baseSubtotal} - {baseNetTotal}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "format",
+              "type": "reference",
+              "label": {
+                "zh-TW": "發票格式",
+                "en-US": "Invoice format",
+                "th": "รูปแบบใบกำกับภาษี",
+                "vi": "Mẫu hóa đơn"
+              },
+              "config": {
+                "readOnly": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "invoice-format"
+                },
+                "defaultChain": [
+                  {
+                    "ref": "invoice",
+                    "field": "sinv.format",
+                    "asSystem": true
+                  }
+                ]
+              }
+            },
+            {
+              "code": "invoiceNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "發票號碼",
+                "en-US": "Invoice number",
+                "th": "เลขที่ใบกำกับภาษี",
+                "vi": "Số hóa đơn"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "buyerTaxId",
+              "type": "text",
+              "label": {
+                "zh-TW": "買受人統編",
+                "en-US": "Buyer tax ID",
+                "th": "เลขผู้เสียภาษีของผู้ซื้อ",
+                "vi": "Mã số thuế người mua"
+              },
+              "config": {
+                "readOnly": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "assignment_return",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "rules": [
+        {
+          "kind": "required",
+          "targets": [
+            "field:invoice"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "status",
+            "op": "eq",
+            "value": "opt_issued"
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:total"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "折讓金額要大於 0 才能開立",
+            "en-US": "The allowance total must be greater than 0 to issue",
+            "th": "ยอดลดหนี้ต้องมากกว่า 0 จึงจะออกได้",
+            "vi": "Tổng giảm giá phải lớn hơn 0 mới xuất được"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_issued"
+              },
+              {
+                "field": "total",
+                "op": "gt",
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "kind": "required",
+          "targets": [
+            "field:voidReason"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "status",
+            "op": "eq",
+            "value": "opt_void"
+          }
+        },
+        {
+          "kind": "visibility",
+          "targets": [
+            "field:voidReason"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "status",
+            "op": "eq",
+            "value": "opt_void"
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:voidReason"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "作廢要填作廢原因",
+            "en-US": "Enter a void reason to void",
+            "th": "ต้องระบุเหตุผลการยกเลิก",
+            "vi": "Phải nhập lý do hủy bỏ"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_void"
+              },
+              {
+                "field": "voidReason",
+                "op": "isNotEmpty"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "sallow-line",
+      "key": "acc-sallow-line",
+      "name": {
+        "zh-TW": "銷貨折讓明細",
+        "en-US": "Sales allowance lines",
+        "th": "รายการใบลดหนี้ขาย",
+        "vi": "Dòng giảm giá hàng bán"
+      },
+      "kind": "standalone",
+      "titleField": "itemName",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "明細",
+            "en-US": "Line",
+            "th": "รายการ",
+            "vi": "Dòng"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "sallow",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銷貨折讓",
+                "en-US": "Sales allowance",
+                "th": "ใบลดหนี้ขาย",
+                "vi": "Giảm giá hàng bán"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sallow"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "No.",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent",
+                "showInList": true
+              }
+            },
+            {
+              "code": "sinvLine",
+              "type": "reference",
+              "label": {
+                "zh-TW": "發票明細",
+                "en-US": "Invoice line",
+                "th": "รายการใบกำกับ",
+                "vi": "Dòng hóa đơn"
+              },
+              "config": {
+                "relation": "lineTrace",
+                "showInList": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sinv-line"
+                },
+                "linePick": {
+                  "headerGuard": {
+                    "field": "sinv.status",
+                    "in": [
+                      "issued"
+                    ]
+                  },
+                  "pickerFields": [
+                    "seq",
+                    "itemName",
+                    "qty",
+                    "price",
+                    "amount",
+                    "allowancedAmount"
+                  ],
+                  "multiple": true,
+                  "match": [
+                    {
+                      "field": "sinv-line.sinv",
+                      "eq": "sallow.invoice"
+                    }
+                  ]
+                },
+                "derive": [
+                  {
+                    "from": "sinv-line.item",
+                    "to": "sallow-line.item"
+                  },
+                  {
+                    "from": "sinv-line.itemName",
+                    "to": "sallow-line.itemName"
+                  },
+                  {
+                    "from": "sinv-line.unit",
+                    "to": "sallow-line.unit"
+                  },
+                  {
+                    "from": "sinv-line.price",
+                    "to": "sallow-line.price"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "kind",
+              "type": "enum",
+              "label": {
+                "zh-TW": "折讓類別",
+                "en-US": "Allowance type",
+                "th": "ประเภทส่วนลด",
+                "vi": "Loại giảm giá"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_return",
+                "showInList": true
+              },
+              "options": [
+                {
+                  "code": "return",
+                  "label": {
+                    "zh-TW": "退貨折讓",
+                    "en-US": "Return",
+                    "th": "คืนสินค้า",
+                    "vi": "Trả hàng"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "price",
+                  "label": {
+                    "zh-TW": "價格折讓",
+                    "en-US": "Price",
+                    "th": "ลดราคา",
+                    "vi": "Giảm giá"
+                  },
+                  "color": "blue"
+                }
+              ]
+            },
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item",
+                  "app": "item"
+                },
+                "fill": {
+                  "mode": "default",
+                  "map": [
+                    {
+                      "from": "item/item.name",
+                      "to": "itemName"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "itemName",
+              "type": "text",
+              "label": {
+                "zh-TW": "品名",
+                "en-US": "Description",
+                "th": "รายละเอียด",
+                "vi": "Diễn giải"
+              },
+              "config": {
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "unit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單位",
+                "en-US": "Unit",
+                "th": "หน่วย",
+                "vi": "Đơn vị"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                }
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "退貨數量",
+                "en-US": "Returned quantity",
+                "th": "จำนวนคืน",
+                "vi": "Số lượng trả"
+              },
+              "config": {
+                "scale": 3,
+                "defaultValue": 0,
+                "showInList": true
+              }
+            },
+            {
+              "code": "negQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "退貨數量（負數）",
+                "en-US": "Returned quantity (negative)",
+                "th": "จำนวนคืน (ติดลบ)",
+                "vi": "Số lượng trả (âm)"
+              },
+              "config": {
+                "formula": "-{qty}",
+                "resultType": "number",
+                "scale": 3
+              }
+            },
+            {
+              "code": "discount",
+              "type": "currency",
+              "label": {
+                "zh-TW": "價格折讓金額",
+                "en-US": "Price allowance",
+                "th": "ยอดลดราคา",
+                "vi": "Số tiền giảm giá"
+              },
+              "config": {
+                "scale": 6,
+                "defaultValue": 0,
+                "scaleFrom": {
+                  "field": "$parent.amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "price",
+              "type": "currency",
+              "label": {
+                "zh-TW": "單價",
+                "en-US": "Unit price",
+                "th": "ราคาต่อหน่วย",
+                "vi": "Đơn giá"
+              },
+              "config": {
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.priceDecimals"
+                }
+              }
+            },
+            {
+              "code": "amount",
+              "type": "formula",
+              "label": {
+                "zh-TW": "金額",
+                "en-US": "Amount",
+                "th": "จำนวนเงิน",
+                "vi": "Thành tiền"
+              },
+              "config": {
+                "formula": "{qty} * {price} + {discount}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.amountDecimals"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "netFC",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未稅金額",
+                "en-US": "Net amount",
+                "th": "ยอดก่อนภาษี",
+                "vi": "Tiền trước thuế"
+              },
+              "config": {
+                "formula": "ROUND({amount} / {$parent.netDivisor}, {$parent.amountDecimals})",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseNet",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣淨額",
+                "en-US": "Base net",
+                "th": "ยอดสุทธิสกุลหลัก",
+                "vi": "Tiền thuần nội tệ"
+              },
+              "config": {
+                "formula": "ROUND({netFC} * {$parent.exchangeRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.baseAmountDecimals"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "退貨折讓的數量要大於 0、價格折讓金額填 0；價格折讓的數量填 0、金額大於 0",
+            "en-US": "A return allowance needs a quantity above 0 and no price allowance; a price allowance needs quantity 0 and an amount above 0",
+            "th": "ส่วนลดคืนสินค้าต้องมีจำนวนมากกว่า 0 และยอดลดราคาเป็น 0 ส่วนลดราคาต้องมีจำนวนเป็น 0 และยอดมากกว่า 0",
+            "vi": "Giảm giá trả hàng cần số lượng lớn hơn 0 và tiền giảm giá bằng 0; giảm giá cần số lượng 0 và số tiền lớn hơn 0"
+          },
+          "condition": {
+            "any": [
+              {
+                "all": [
+                  {
+                    "field": "kind",
+                    "op": "eq",
+                    "value": "opt_return"
+                  },
+                  {
+                    "field": "qty",
+                    "op": "gt",
+                    "value": 0
+                  },
+                  {
+                    "field": "discount",
+                    "op": "eq",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "field": "kind",
+                    "op": "eq",
+                    "value": "opt_price"
+                  },
+                  {
+                    "field": "qty",
+                    "op": "eq",
+                    "value": 0
+                  },
+                  {
+                    "field": "discount",
+                    "op": "gt",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "vat",
+      "key": "acc-vat",
+      "name": {
+        "zh-TW": "營業稅明細帳",
+        "en-US": "VAT register",
+        "th": "ทะเบียนภาษีมูลค่าเพิ่ม",
+        "vi": "Sổ chi tiết thuế GTGT"
+      },
+      "kind": "standalone",
+      "titleField": "invoiceNo",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "direction",
+              "type": "enum",
+              "label": {
+                "zh-TW": "方向",
+                "en-US": "Direction",
+                "th": "ทิศทาง",
+                "vi": "Chiều"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "sales",
+                  "label": {
+                    "zh-TW": "銷項",
+                    "en-US": "Sales",
+                    "th": "ขาย",
+                    "vi": "Bán ra"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "purchase",
+                  "label": {
+                    "zh-TW": "進項",
+                    "en-US": "Purchase",
+                    "th": "ซื้อ",
+                    "vi": "Mua vào"
+                  },
+                  "color": "orange"
+                }
+              ]
+            },
+            {
+              "code": "docKind",
+              "type": "enum",
+              "label": {
+                "zh-TW": "單據類別",
+                "en-US": "Document type",
+                "th": "ประเภทเอกสาร",
+                "vi": "Loại chứng từ"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "invoice",
+                  "label": {
+                    "zh-TW": "發票",
+                    "en-US": "Invoice",
+                    "th": "ใบกำกับ",
+                    "vi": "Hóa đơn"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "allowance",
+                  "label": {
+                    "zh-TW": "折讓",
+                    "en-US": "Allowance",
+                    "th": "ลดหนี้",
+                    "vi": "Giảm giá"
+                  },
+                  "color": "orange"
+                }
+              ]
+            },
+            {
+              "code": "filingDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "申報日期",
+                "en-US": "Filing date",
+                "th": "วันที่ยื่น",
+                "vi": "Ngày kê khai"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "format",
+              "type": "reference",
+              "label": {
+                "zh-TW": "發票格式",
+                "en-US": "Invoice format",
+                "th": "รูปแบบใบกำกับภาษี",
+                "vi": "Mẫu hóa đơn"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "invoice-format"
+                },
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "taxCode",
+              "type": "reference",
+              "label": {
+                "zh-TW": "稅別",
+                "en-US": "Tax code",
+                "th": "รหัสภาษี",
+                "vi": "Mã thuế"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "tax",
+                  "app": "tax"
+                },
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "partner",
+              "type": "reference",
+              "label": {
+                "zh-TW": "往來對象",
+                "en-US": "Business partner",
+                "th": "คู่ค้า",
+                "vi": "Đối tác"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "taxId",
+              "type": "text",
+              "label": {
+                "zh-TW": "統一編號",
+                "en-US": "Tax ID",
+                "th": "เลขผู้เสียภาษี",
+                "vi": "Mã số thuế"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "invoiceNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "發票號碼",
+                "en-US": "Invoice number",
+                "th": "เลขที่ใบกำกับภาษี",
+                "vi": "Số hóa đơn"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "netBase",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "本位幣未稅金額",
+                "en-US": "Base net amount",
+                "th": "ยอดก่อนภาษีสกุลหลัก",
+                "vi": "Tiền trước thuế nội tệ"
+              },
+              "config": {
+                "scale": 2,
+                "showInList": true
+              }
+            },
+            {
+              "code": "taxBase",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "本位幣稅額",
+                "en-US": "Base tax",
+                "th": "ภาษีสกุลหลัก",
+                "vi": "Tiền thuế nội tệ"
+              },
+              "config": {
+                "scale": 2,
+                "showInList": true
+              }
+            },
+            {
+              "code": "sinv",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銷項發票",
+                "en-US": "Sales invoice",
+                "th": "ใบกำกับภาษีขาย",
+                "vi": "Hóa đơn bán hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sinv"
+                }
+              }
+            },
+            {
+              "code": "sourceNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "來源單號",
+                "en-US": "Source no.",
+                "th": "เลขที่เอกสารต้นทาง",
+                "vi": "Số chứng từ gốc"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "reverses",
+              "type": "reference",
+              "label": {
+                "zh-TW": "沖銷的明細",
+                "en-US": "Reverses",
+                "th": "กลับรายการของ",
+                "vi": "Đảo của"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "vat"
+                },
+                "readOnly": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
+      "icon": "account_balance",
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
           }
         }
       ]
@@ -3809,6 +7078,147 @@
         "sort": [],
         "viz": "table"
       }
+    },
+    {
+      "code": "accVatSummary",
+      "name": {
+        "zh-TW": "進銷項彙總",
+        "en-US": "VAT summary",
+        "th": "สรุปภาษีซื้อขาย",
+        "vi": "Tổng hợp thuế đầu vào đầu ra"
+      },
+      "shareWith": [
+        "clerk",
+        "cashier",
+        "manager",
+        "viewer"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "vat",
+        "child": null,
+        "columns": [
+          {
+            "source": "main",
+            "field": "vat.filingDate",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "vat.invoiceNo",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "vat.partner",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "vat.taxId",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "vat.netBase",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "vat.taxBase",
+            "via": null
+          },
+          {
+            "source": "main",
+            "field": "vat.sourceNo",
+            "via": null
+          }
+        ],
+        "groups": [
+          {
+            "field": {
+              "source": "main",
+              "field": "vat.direction",
+              "via": null
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "vat.format",
+              "via": null
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "vat.taxCode",
+              "via": null
+            },
+            "bucket": null
+          }
+        ],
+        "measures": [
+          {
+            "id": "count",
+            "kind": "countMain",
+            "field": null,
+            "condition": null,
+            "label": {
+              "zh-TW": "筆數",
+              "en-US": "Count",
+              "th": "จำนวนรายการ",
+              "vi": "Số dòng"
+            }
+          },
+          {
+            "id": "net",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "vat.netBase",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "銷售額或進貨額",
+              "en-US": "Net amount",
+              "th": "มูลค่าก่อนภาษี",
+              "vi": "Doanh số hoặc giá mua"
+            }
+          },
+          {
+            "id": "tax",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "vat.taxBase",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "稅額",
+              "en-US": "Tax",
+              "th": "ภาษี",
+              "vi": "Tiền thuế"
+            }
+          }
+        ],
+        "filters": [],
+        "primaryDateField": {
+          "source": "main",
+          "field": "vat.filingDate",
+          "via": null
+        },
+        "dateRange": {
+          "kind": "thisMonth",
+          "n": null
+        },
+        "sort": [],
+        "viz": "table"
+      }
     }
   ],
   "dashboards": [],
@@ -3843,6 +7253,102 @@
         {
           "from": "posted",
           "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "draft",
+          "to": "cancelled",
+          "groups": [
+            "clerk",
+            "manager"
+          ]
+        }
+      ]
+    },
+    {
+      "module": "sinv",
+      "statusField": "status",
+      "initial": "draft",
+      "states": [
+        {
+          "option": "draft"
+        },
+        {
+          "option": "issued"
+        },
+        {
+          "option": "void",
+          "readOnly": true,
+          "cancelled": true
+        },
+        {
+          "option": "cancelled",
+          "readOnly": true,
+          "cancelled": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "draft",
+          "to": "issued",
+          "groups": [
+            "clerk",
+            "manager"
+          ]
+        },
+        {
+          "from": "issued",
+          "to": "void",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "draft",
+          "to": "cancelled",
+          "groups": [
+            "clerk",
+            "manager"
+          ]
+        }
+      ]
+    },
+    {
+      "module": "sallow",
+      "statusField": "status",
+      "initial": "draft",
+      "states": [
+        {
+          "option": "draft"
+        },
+        {
+          "option": "issued"
+        },
+        {
+          "option": "void",
+          "readOnly": true,
+          "cancelled": true
+        },
+        {
+          "option": "cancelled",
+          "readOnly": true,
+          "cancelled": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "draft",
+          "to": "issued",
+          "groups": [
+            "clerk",
+            "manager"
+          ]
+        },
+        {
+          "from": "issued",
+          "to": "void",
           "groups": [
             "manager"
           ]
@@ -4929,6 +8435,1153 @@
           ]
         }
       ]
+    },
+    {
+      "code": "acc-sinv-issue",
+      "name": {
+        "zh-TW": "銷項發票開立過帳",
+        "en-US": "Post sales invoice",
+        "th": "ลงบัญชีใบกำกับภาษีขาย",
+        "vi": "Ghi sổ hóa đơn bán hàng"
+      },
+      "active": true,
+      "source": "sinv",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "issued"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "sinv.isOpening",
+            "op": "eq",
+            "value": false
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "sinv.invoiceDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_transfer"
+            },
+            {
+              "to": "voucher.summary",
+              "chain": [
+                {
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.invoiceNo"
+                  }
+                },
+                {
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.no"
+                  }
+                }
+              ]
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "sinv.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "ar"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.baseTotal"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.customer"
+                  }
+                },
+                {
+                  "to": "voucher-line.sinv",
+                  "from": {
+                    "side": "header",
+                    "field": "$self"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.total"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "each": "sinv-line",
+              "skipIfZero": [
+                "voucher-line.credit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "line",
+                        "field": "sinv-line.account"
+                      }
+                    },
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "sales-revenue"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.description",
+                  "from": {
+                    "side": "line",
+                    "field": "sinv-line.itemName"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "line",
+                    "field": "sinv-line.baseNet"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "line",
+                    "expr": "0 - {sinv-line.netFC}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "skipIfZero": [
+                "voucher-line.credit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "header",
+                        "via": "sinv.taxCode",
+                        "field": "tax/tax.outputTaxAccount"
+                      }
+                    },
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "output-tax"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ],
+                  "allowHiddenSource": true
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.baseTax"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "header",
+                    "expr": "0 - {sinv.tax}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "skipIfZero": [
+                "voucher-line.credit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "sales-rounding"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "formula": {
+                    "side": "header",
+                    "expr": "IF({sinv.roundingDiff} > 0, {sinv.roundingDiff}, 0)"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "skipIfZero": [
+                "voucher-line.debit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "sales-rounding"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "formula": {
+                    "side": "header",
+                    "expr": "IF({sinv.roundingDiff} < 0, 0 - {sinv.roundingDiff}, 0)"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "vat",
+          "kind": "create",
+          "target": "vat",
+          "set": [
+            {
+              "to": "vat.direction",
+              "const": "opt_sales"
+            },
+            {
+              "to": "vat.docKind",
+              "const": "opt_invoice"
+            },
+            {
+              "to": "vat.filingDate",
+              "from": {
+                "side": "header",
+                "field": "sinv.invoiceDate"
+              }
+            },
+            {
+              "to": "vat.format",
+              "from": {
+                "side": "header",
+                "field": "sinv.format"
+              }
+            },
+            {
+              "to": "vat.taxCode",
+              "from": {
+                "side": "header",
+                "field": "sinv.taxCode"
+              }
+            },
+            {
+              "to": "vat.partner",
+              "from": {
+                "side": "header",
+                "field": "sinv.customer"
+              }
+            },
+            {
+              "to": "vat.taxId",
+              "from": {
+                "side": "header",
+                "field": "sinv.buyerTaxId"
+              }
+            },
+            {
+              "to": "vat.invoiceNo",
+              "from": {
+                "side": "header",
+                "field": "sinv.invoiceNo"
+              }
+            },
+            {
+              "to": "vat.netBase",
+              "from": {
+                "side": "header",
+                "field": "sinv.baseSubtotal"
+              }
+            },
+            {
+              "to": "vat.taxBase",
+              "from": {
+                "side": "header",
+                "field": "sinv.baseTax"
+              }
+            },
+            {
+              "to": "vat.sinv",
+              "from": {
+                "side": "header",
+                "field": "$self"
+              }
+            },
+            {
+              "to": "vat.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "sinv.no"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-sinv-issue-opening",
+      "name": {
+        "zh-TW": "期初發票開立過帳",
+        "en-US": "Post opening invoice",
+        "th": "ลงบัญชีใบกำกับยอดยกมา",
+        "vi": "Ghi sổ hóa đơn đầu kỳ"
+      },
+      "active": true,
+      "source": "sinv",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "issued"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "sinv.isOpening",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "sinv.invoiceDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_opening"
+            },
+            {
+              "to": "voucher.summary",
+              "chain": [
+                {
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.invoiceNo"
+                  }
+                },
+                {
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.no"
+                  }
+                }
+              ]
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "sinv.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "ar"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.baseTotal"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.customer"
+                  }
+                },
+                {
+                  "to": "voucher-line.sinv",
+                  "from": {
+                    "side": "header",
+                    "field": "$self"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.total"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "opening-balance"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "header",
+                    "field": "sinv.baseTotal"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-sinv-void",
+      "name": {
+        "zh-TW": "銷項發票作廢沖銷",
+        "en-US": "Reverse void sales invoice",
+        "th": "กลับรายการใบกำกับภาษีขายที่ยกเลิก",
+        "vi": "Đảo hóa đơn bán hàng bị hủy"
+      },
+      "active": true,
+      "source": "sinv",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "issued"
+        ],
+        "to": "void"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "undo-post",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-sinv-issue",
+          "ofEffect": "post"
+        },
+        {
+          "code": "undo-vat",
+          "kind": "reverse",
+          "target": "vat",
+          "ofEvent": "acc-sinv-issue",
+          "ofEffect": "vat"
+        },
+        {
+          "code": "undo-opening",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-sinv-issue-opening",
+          "ofEffect": "post"
+        }
+      ]
+    },
+    {
+      "code": "acc-sallow-issue",
+      "name": {
+        "zh-TW": "銷貨折讓開立過帳",
+        "en-US": "Post sales allowance",
+        "th": "ลงบัญชีใบลดหนี้ขาย",
+        "vi": "Ghi sổ giảm giá hàng bán"
+      },
+      "active": true,
+      "source": "sallow",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "issued"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "voucher",
+          "set": [
+            {
+              "to": "voucher.voucherDate",
+              "from": {
+                "side": "header",
+                "field": "sallow.allowanceDate"
+              }
+            },
+            {
+              "to": "voucher.kind",
+              "const": "opt_transfer"
+            },
+            {
+              "to": "voucher.summary",
+              "chain": [
+                {
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.certNo"
+                  }
+                },
+                {
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.no"
+                  }
+                }
+              ]
+            },
+            {
+              "to": "voucher.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "sallow.no"
+              }
+            }
+          ],
+          "lines": [
+            {
+              "module": "voucher-line",
+              "each": "sallow-line",
+              "eachWhere": [
+                {
+                  "field": "sallow-line.kind",
+                  "in": [
+                    "return"
+                  ]
+                }
+              ],
+              "skipIfZero": [
+                "voucher-line.debit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "sales-return"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.description",
+                  "from": {
+                    "side": "line",
+                    "field": "sallow-line.itemName"
+                  }
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "line",
+                    "field": "sallow-line.baseNet"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "line",
+                    "expr": "{sallow-line.netFC}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "each": "sallow-line",
+              "eachWhere": [
+                {
+                  "field": "sallow-line.kind",
+                  "in": [
+                    "price"
+                  ]
+                }
+              ],
+              "skipIfZero": [
+                "voucher-line.debit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "sales-discount"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.description",
+                  "from": {
+                    "side": "line",
+                    "field": "sallow-line.itemName"
+                  }
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "line",
+                    "field": "sallow-line.baseNet"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "line",
+                    "expr": "{sallow-line.netFC}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "skipIfZero": [
+                "voucher-line.debit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "header",
+                        "via": "sallow.taxCode",
+                        "field": "tax/tax.outputTaxAccount"
+                      }
+                    },
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "output-tax"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ],
+                  "allowHiddenSource": true
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.baseTax"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "header",
+                    "expr": "{sallow.tax}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "skipIfZero": [
+                "voucher-line.debit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "sales-rounding"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "formula": {
+                    "side": "header",
+                    "expr": "IF({sallow.roundingDiff} > 0, {sallow.roundingDiff}, 0)"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "skipIfZero": [
+                "voucher-line.credit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "sales-rounding"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "formula": {
+                    "side": "header",
+                    "expr": "IF({sallow.roundingDiff} < 0, 0 - {sallow.roundingDiff}, 0)"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "ar"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.baseTotal"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.customer"
+                  }
+                },
+                {
+                  "to": "voucher-line.sinv",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.invoice"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "header",
+                    "expr": "0 - {sallow.total}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "sallow.exchangeRate"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "vat",
+          "kind": "create",
+          "target": "vat",
+          "set": [
+            {
+              "to": "vat.direction",
+              "const": "opt_sales"
+            },
+            {
+              "to": "vat.docKind",
+              "const": "opt_allowance"
+            },
+            {
+              "to": "vat.filingDate",
+              "from": {
+                "side": "header",
+                "field": "sallow.allowanceDate"
+              }
+            },
+            {
+              "to": "vat.format",
+              "from": {
+                "side": "header",
+                "field": "sallow.format"
+              }
+            },
+            {
+              "to": "vat.taxCode",
+              "from": {
+                "side": "header",
+                "field": "sallow.taxCode"
+              }
+            },
+            {
+              "to": "vat.partner",
+              "from": {
+                "side": "header",
+                "field": "sallow.customer"
+              }
+            },
+            {
+              "to": "vat.taxId",
+              "from": {
+                "side": "header",
+                "field": "sallow.buyerTaxId"
+              }
+            },
+            {
+              "to": "vat.invoiceNo",
+              "from": {
+                "side": "header",
+                "field": "sallow.invoiceNo"
+              }
+            },
+            {
+              "to": "vat.netBase",
+              "formula": {
+                "side": "header",
+                "expr": "0 - {sallow.baseSubtotal}"
+              }
+            },
+            {
+              "to": "vat.taxBase",
+              "formula": {
+                "side": "header",
+                "expr": "0 - {sallow.baseTax}"
+              }
+            },
+            {
+              "to": "vat.sinv",
+              "from": {
+                "side": "header",
+                "field": "sallow.invoice"
+              }
+            },
+            {
+              "to": "vat.sourceNo",
+              "from": {
+                "side": "header",
+                "field": "sallow.no"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "acc-sallow-void",
+      "name": {
+        "zh-TW": "銷貨折讓作廢沖銷",
+        "en-US": "Reverse void sales allowance",
+        "th": "กลับรายการใบลดหนี้ที่ยกเลิก",
+        "vi": "Đảo giảm giá hàng bán bị hủy"
+      },
+      "active": true,
+      "source": "sallow",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "issued"
+        ],
+        "to": "void"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "undo-post",
+          "kind": "reverse",
+          "target": "voucher",
+          "ofEvent": "acc-sallow-issue",
+          "ofEffect": "post"
+        },
+        {
+          "code": "undo-vat",
+          "kind": "reverse",
+          "target": "vat",
+          "ofEvent": "acc-sallow-issue",
+          "ofEffect": "vat"
+        }
+      ]
     }
   ],
   "checks": [
@@ -5076,6 +9729,71 @@
         "th": "บัญชีแยกประเภทนี้ผูกกับบัญชีธนาคารอื่นแล้ว",
         "vi": "Tài khoản sổ cái này đã gắn với tài khoản ngân hàng khác"
       }
+    },
+    {
+      "code": "acc-sinv-no-unique",
+      "name": {
+        "zh-TW": "發票號碼不重複",
+        "en-US": "Invoice number is unique",
+        "th": "เลขที่ใบกำกับไม่ซ้ำ",
+        "vi": "Số hóa đơn không trùng"
+      },
+      "active": true,
+      "module": "sinv",
+      "groupBy": [
+        "sinv.invoiceNo"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "sinv.invoiceNo",
+            "op": "isNotEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "發票號碼已使用過（含作廢的發票）",
+        "en-US": "This invoice number has been used (including void invoices)",
+        "th": "เลขที่ใบกำกับนี้ถูกใช้แล้ว (รวมใบที่ยกเลิก)",
+        "vi": "Số hóa đơn đã được dùng (kể cả hóa đơn đã hủy)"
+      }
+    },
+    {
+      "code": "acc-invoice-format-code-unique",
+      "name": {
+        "zh-TW": "發票格式代號不重複",
+        "en-US": "Invoice format code is unique",
+        "th": "รหัสรูปแบบไม่ซ้ำ",
+        "vi": "Mã mẫu không trùng"
+      },
+      "active": true,
+      "module": "invoice-format",
+      "groupBy": [
+        "invoice-format.code"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "這個發票格式代號已經有了",
+        "en-US": "This format code already exists",
+        "th": "มีรหัสรูปแบบนี้แล้ว",
+        "vi": "Mã mẫu này đã tồn tại"
+      }
     }
   ],
   "ledgers": [
@@ -5090,6 +9808,14 @@
           "voucher-line.debit",
           "voucher-line.credit"
         ]
+      ]
+    },
+    {
+      "module": "vat",
+      "reversalField": "vat.reverses",
+      "negate": [
+        "vat.netBase",
+        "vat.taxBase"
       ]
     }
   ],
@@ -5110,6 +9836,20 @@
         {
           "module": "journal",
           "dateField": "journalDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "sinv",
+          "dateField": "invoiceDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "sallow",
+          "dateField": "allowanceDate",
           "openStates": [
             "draft"
           ]
@@ -5242,6 +9982,243 @@
             "read": true,
             "add": false,
             "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "item",
+      "module": "item",
+      "block": {
+        "code": "accounting",
+        "name": {
+          "zh-TW": "會計",
+          "en-US": "Accounting",
+          "th": "บัญชี",
+          "vi": "Kế toán"
+        }
+      },
+      "fields": [
+        {
+          "code": "invoicePolicy",
+          "type": "enum",
+          "label": {
+            "zh-TW": "銷售開票依據",
+            "en-US": "Invoicing policy",
+            "th": "เกณฑ์การออกใบกำกับ",
+            "vi": "Căn cứ xuất hóa đơn"
+          },
+          "options": [
+            {
+              "code": "delivered",
+              "label": {
+                "zh-TW": "依出貨量",
+                "en-US": "Delivered quantity",
+                "th": "ตามจำนวนที่ส่ง",
+                "vi": "Theo số lượng giao"
+              },
+              "color": "blue"
+            },
+            {
+              "code": "ordered",
+              "label": {
+                "zh-TW": "依訂購量",
+                "en-US": "Ordered quantity",
+                "th": "ตามจำนวนที่สั่ง",
+                "vi": "Theo số lượng đặt"
+              },
+              "color": "orange"
+            }
+          ],
+          "config": {
+            "defaultValue": "opt_delivered",
+            "showInList": false,
+            "isFilterable": true
+          }
+        },
+        {
+          "code": "incomeAccount",
+          "type": "reference",
+          "label": {
+            "zh-TW": "收入科目",
+            "en-US": "Revenue account",
+            "th": "บัญชีรายได้",
+            "vi": "Tài khoản doanh thu"
+          },
+          "config": {
+            "refTarget": {
+              "kind": "module",
+              "key": "account"
+            },
+            "refGuard": [
+              {
+                "field": "account.postable",
+                "eq": true
+              },
+              {
+                "field": "account.active",
+                "eq": true
+              }
+            ],
+            "lookup": {
+              "activeField": "account.active"
+            },
+            "onDelete": "setNull"
+          }
+        }
+      ],
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "tax",
+      "module": "tax",
+      "block": {
+        "code": "accounting",
+        "name": {
+          "zh-TW": "會計",
+          "en-US": "Accounting",
+          "th": "บัญชี",
+          "vi": "Kế toán"
+        }
+      },
+      "fields": [
+        {
+          "code": "outputTaxAccount",
+          "type": "reference",
+          "label": {
+            "zh-TW": "銷項稅額科目",
+            "en-US": "Output tax account",
+            "th": "บัญชีภาษีขาย",
+            "vi": "Tài khoản thuế đầu ra"
+          },
+          "config": {
+            "refTarget": {
+              "kind": "module",
+              "key": "account"
+            },
+            "refGuard": [
+              {
+                "field": "account.postable",
+                "eq": true
+              },
+              {
+                "field": "account.active",
+                "eq": true
+              }
+            ],
+            "lookup": {
+              "activeField": "account.active"
+            },
+            "onDelete": "setNull"
+          }
+        }
+      ],
+      "permissions": [
+        {
+          "group": "clerk",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "cashier",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": true,
             "delete": false,
             "printExport": true,
             "pricing": true,
@@ -6033,6 +11010,884 @@
         },
         "remark": "HRM 費用報支的員工代墊"
       }
+    },
+    {
+      "module": "invoice-format",
+      "values": {
+        "code": "31",
+        "name": "三聯式統一發票",
+        "direction": "sales",
+        "needsTaxId": true,
+        "noInvoiceNo": false,
+        "defaultSales": false,
+        "active": true
+      }
+    },
+    {
+      "module": "invoice-format",
+      "values": {
+        "code": "32",
+        "name": "二聯式統一發票",
+        "direction": "sales",
+        "needsTaxId": false,
+        "noInvoiceNo": false,
+        "defaultSales": false,
+        "active": true
+      }
+    },
+    {
+      "module": "invoice-format",
+      "values": {
+        "code": "35",
+        "name": "電子發票",
+        "direction": "sales",
+        "needsTaxId": false,
+        "noInvoiceNo": false,
+        "defaultSales": true,
+        "active": true
+      }
+    },
+    {
+      "module": "invoice-format",
+      "values": {
+        "code": "99",
+        "name": "免用統一發票收據",
+        "direction": "sales",
+        "needsTaxId": false,
+        "noInvoiceNo": true,
+        "defaultSales": false,
+        "active": true
+      }
+    },
+    {
+      "module": "invoice-format",
+      "values": {
+        "code": "21",
+        "name": "三聯式統一發票、電子發票（進項）",
+        "direction": "purchase",
+        "needsTaxId": true,
+        "noInvoiceNo": false,
+        "defaultSales": false,
+        "active": true
+      }
+    },
+    {
+      "module": "invoice-format",
+      "values": {
+        "code": "22",
+        "name": "二聯式收銀機發票、載有稅額的其他憑證",
+        "direction": "purchase",
+        "needsTaxId": false,
+        "noInvoiceNo": false,
+        "defaultSales": false,
+        "active": true
+      }
+    },
+    {
+      "module": "invoice-format",
+      "values": {
+        "code": "25",
+        "name": "三聯式收銀機發票",
+        "direction": "purchase",
+        "needsTaxId": true,
+        "noInvoiceNo": false,
+        "defaultSales": false,
+        "active": true
+      }
+    },
+    {
+      "module": "invoice-format",
+      "values": {
+        "code": "28",
+        "name": "海關代徵營業稅繳納證",
+        "direction": "purchase",
+        "needsTaxId": false,
+        "noInvoiceNo": false,
+        "defaultSales": false,
+        "active": true
+      }
+    }
+  ],
+  "traceTotals": [
+    {
+      "target": "sinv.allowanceTotal",
+      "module": "sallow",
+      "trace": "sallow.invoice",
+      "sum": "sallow.total",
+      "states": [
+        "issued"
+      ]
+    },
+    {
+      "target": "sinv-line.allowancedAmount",
+      "module": "sallow-line",
+      "trace": "sallow-line.sinvLine",
+      "sum": "sallow-line.amount",
+      "states": [
+        "issued"
+      ]
+    }
+  ],
+  "integrations": [
+    {
+      "code": "fromSales",
+      "name": {
+        "zh-TW": "訂單開立銷項發票",
+        "en-US": "Invoice sales orders",
+        "th": "ออกใบกำกับจากใบสั่งขาย",
+        "vi": "Xuất hóa đơn từ đơn hàng"
+      },
+      "with": [
+        {
+          "id": "sales",
+          "modules": [
+            "order",
+            "order-line"
+          ]
+        }
+      ],
+      "onPartnerClosed": "skip",
+      "fields": [
+        {
+          "module": "sinv",
+          "block": "main",
+          "code": "fromOrder",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源訂單",
+            "en-US": "Source order",
+            "th": "ใบสั่งขายต้นทาง",
+            "vi": "Đơn hàng gốc"
+          },
+          "config": {
+            "readOnly": true,
+            "showInList": false,
+            "isFilterable": true,
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order"
+            }
+          }
+        },
+        {
+          "module": "sinv-line",
+          "block": "main",
+          "code": "orderLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "訂單明細",
+            "en-US": "Order line",
+            "th": "รายการใบสั่งขาย",
+            "vi": "Dòng đơn hàng"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            }
+          }
+        },
+        {
+          "module": "sallow-line",
+          "block": "main",
+          "code": "orderLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "訂單明細",
+            "en-US": "Order line",
+            "th": "รายการใบสั่งขาย",
+            "vi": "Dòng đơn hàng"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            },
+            "derivedFrom": {
+              "trace": "sallow-line.sinvLine",
+              "field": "sinv-line.orderLine"
+            }
+          }
+        },
+        {
+          "module": "sinv-line",
+          "block": "main",
+          "code": "serviceLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "訂單服務明細",
+            "en-US": "Order service line",
+            "th": "รายการบริการในใบสั่งขาย",
+            "vi": "Dòng dịch vụ đơn hàng"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            }
+          }
+        },
+        {
+          "module": "sallow-line",
+          "block": "main",
+          "code": "serviceLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "訂單服務明細",
+            "en-US": "Order service line",
+            "th": "รายการบริการในใบสั่งขาย",
+            "vi": "Dòng dịch vụ đơn hàng"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            },
+            "derivedFrom": {
+              "trace": "sallow-line.sinvLine",
+              "field": "sinv-line.serviceLine"
+            }
+          }
+        }
+      ],
+      "conversions": [
+        {
+          "code": "acc-order-to-sinv",
+          "name": {
+            "zh-TW": "訂單轉銷項發票",
+            "en-US": "Order to sales invoice",
+            "th": "ใบสั่งขายเป็นใบกำกับภาษีขาย",
+            "vi": "Đơn hàng sang hóa đơn"
+          },
+          "active": true,
+          "source": "sales/order",
+          "target": "sinv",
+          "sourceStates": [
+            "confirmed",
+            "shipped"
+          ],
+          "header": {
+            "sourceField": "sinv.fromOrder",
+            "copy": [
+              {
+                "from": "sales/order.customer",
+                "to": "sinv.customer"
+              },
+              {
+                "from": "sales/order.currency",
+                "to": "sinv.currency"
+              },
+              {
+                "from": "sales/order.taxCode",
+                "to": "sinv.taxCode"
+              }
+            ],
+            "same": [
+              "sinv.customer",
+              "sinv.currency",
+              "sinv.taxCode"
+            ]
+          },
+          "lines": {
+            "sourceModule": "sales/order-line",
+            "targetModule": "sinv-line",
+            "sourceLineField": "sinv-line.orderLine",
+            "fulfills": "sales/order-line.invoicedQty",
+            "quantity": {
+              "from": "sales/order-line.qty",
+              "to": "sinv-line.qty"
+            },
+            "copy": [
+              {
+                "from": "sales/order-line.item",
+                "to": "sinv-line.item"
+              },
+              {
+                "from": "sales/order-line.itemName",
+                "to": "sinv-line.itemName"
+              },
+              {
+                "from": "sales/order-line.unit",
+                "to": "sinv-line.unit"
+              },
+              {
+                "from": "sales/order-line.price",
+                "to": "sinv-line.price"
+              }
+            ],
+            "where": {
+              "via": "sales/order-line.item",
+              "field": "item/item.itemType",
+              "in": [
+                "goods"
+              ]
+            },
+            "anyOf": [
+              {
+                "via": "sales/order-line.item",
+                "field": "item/item.invoicePolicy",
+                "in": [
+                  "ordered"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "code": "acc-order-service-to-sinv",
+          "name": {
+            "zh-TW": "訂單服務轉銷項發票",
+            "en-US": "Order services to sales invoice",
+            "th": "บริการในใบสั่งขายเป็นใบกำกับภาษีขาย",
+            "vi": "Dịch vụ đơn hàng sang hóa đơn"
+          },
+          "active": true,
+          "source": "sales/order",
+          "target": "sinv",
+          "sourceStates": [
+            "confirmed",
+            "shipped"
+          ],
+          "header": {
+            "sourceField": "sinv.fromOrder",
+            "copy": [
+              {
+                "from": "sales/order.customer",
+                "to": "sinv.customer"
+              },
+              {
+                "from": "sales/order.currency",
+                "to": "sinv.currency"
+              },
+              {
+                "from": "sales/order.taxCode",
+                "to": "sinv.taxCode"
+              }
+            ],
+            "same": [
+              "sinv.customer",
+              "sinv.currency",
+              "sinv.taxCode"
+            ]
+          },
+          "lines": {
+            "sourceModule": "sales/order-line",
+            "targetModule": "sinv-line",
+            "sourceLineField": "sinv-line.serviceLine",
+            "fulfills": "sales/order-line.invoicedQty",
+            "quantity": {
+              "from": "sales/order-line.qty",
+              "to": "sinv-line.qty"
+            },
+            "copy": [
+              {
+                "from": "sales/order-line.item",
+                "to": "sinv-line.item"
+              },
+              {
+                "from": "sales/order-line.itemName",
+                "to": "sinv-line.itemName"
+              },
+              {
+                "from": "sales/order-line.unit",
+                "to": "sinv-line.unit"
+              },
+              {
+                "from": "sales/order-line.price",
+                "to": "sinv-line.price"
+              }
+            ],
+            "where": {
+              "via": "sales/order-line.item",
+              "field": "item/item.itemType",
+              "in": [
+                "service"
+              ]
+            }
+          }
+        }
+      ],
+      "traceTotals": [
+        {
+          "target": "sales/order-line.invoicedQty",
+          "module": "sinv-line",
+          "trace": "sinv-line.orderLine",
+          "sum": "sinv-line.qty",
+          "states": [
+            "issued"
+          ]
+        },
+        {
+          "target": "sales/order-line.invoicedQty",
+          "module": "sallow-line",
+          "trace": "sallow-line.orderLine",
+          "sum": "sallow-line.negQty",
+          "states": [
+            "issued"
+          ]
+        },
+        {
+          "target": "sales/order-line.invoicedQty",
+          "module": "sinv-line",
+          "trace": "sinv-line.serviceLine",
+          "sum": "sinv-line.qty",
+          "states": [
+            "issued"
+          ]
+        },
+        {
+          "target": "sales/order-line.invoicedQty",
+          "module": "sallow-line",
+          "trace": "sallow-line.serviceLine",
+          "sum": "sallow-line.negQty",
+          "states": [
+            "issued"
+          ]
+        },
+        {
+          "target": "sales/order-line.deliveredQty",
+          "module": "sinv-line",
+          "trace": "sinv-line.serviceLine",
+          "sum": "sinv-line.qty",
+          "states": [
+            "issued"
+          ],
+          "where": {
+            "via": "sales/order-line.item",
+            "field": "item/item.itemType",
+            "in": [
+              "service"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "fromInventory",
+      "name": {
+        "zh-TW": "出貨開立銷項發票",
+        "en-US": "Invoice shipments",
+        "th": "ออกใบกำกับจากการส่งสินค้า",
+        "vi": "Xuất hóa đơn từ phiếu giao"
+      },
+      "with": [
+        {
+          "id": "inventory",
+          "modules": [
+            "shipment",
+            "shipment-line",
+            "sreturn",
+            "sreturn-line"
+          ]
+        }
+      ],
+      "onPartnerClosed": "skip",
+      "fields": [
+        {
+          "module": "sinv",
+          "block": "main",
+          "code": "fromShipment",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源出貨單",
+            "en-US": "Source shipment",
+            "th": "ใบส่งสินค้าต้นทาง",
+            "vi": "Phiếu giao gốc"
+          },
+          "config": {
+            "readOnly": true,
+            "isFilterable": true,
+            "refTarget": {
+              "kind": "module",
+              "app": "inventory",
+              "key": "shipment"
+            }
+          }
+        },
+        {
+          "module": "sinv-line",
+          "block": "main",
+          "code": "shipmentLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "出貨明細",
+            "en-US": "Shipment line",
+            "th": "รายการส่งสินค้า",
+            "vi": "Dòng phiếu giao"
+          },
+          "config": {
+            "relation": "lineTrace",
+            "showInList": true,
+            "refTarget": {
+              "kind": "module",
+              "app": "inventory",
+              "key": "shipment-line"
+            },
+            "linePick": {
+              "headerGuard": {
+                "field": "inventory/shipment.status",
+                "in": [
+                  "shipped"
+                ]
+              },
+              "pickerFields": [
+                "seq",
+                "itemName",
+                "qty",
+                "price",
+                "invoicedQty"
+              ],
+              "multiple": true,
+              "match": [
+                {
+                  "field": "inventory/shipment.customer",
+                  "eq": "sinv.customer"
+                },
+                {
+                  "field": "inventory/shipment.currency",
+                  "eq": "sinv.currency"
+                }
+              ],
+              "defaults": [
+                {
+                  "from": "inventory/shipment-line.qty",
+                  "to": "sinv-line.qty"
+                }
+              ]
+            },
+            "derive": [
+              {
+                "from": "inventory/shipment-line.item",
+                "to": "sinv-line.item"
+              },
+              {
+                "from": "inventory/shipment-line.itemName",
+                "to": "sinv-line.itemName"
+              },
+              {
+                "from": "inventory/shipment-line.unit",
+                "to": "sinv-line.unit"
+              },
+              {
+                "from": "inventory/shipment-line.price",
+                "to": "sinv-line.price"
+              }
+            ]
+          }
+        },
+        {
+          "module": "sallow",
+          "block": "main",
+          "code": "fromReturn",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源銷貨退回單",
+            "en-US": "Source sales return",
+            "th": "ใบรับคืนต้นทาง",
+            "vi": "Phiếu trả hàng gốc"
+          },
+          "config": {
+            "readOnly": true,
+            "isFilterable": true,
+            "refTarget": {
+              "kind": "module",
+              "app": "inventory",
+              "key": "sreturn"
+            }
+          }
+        },
+        {
+          "module": "sallow-line",
+          "block": "main",
+          "code": "sreturnLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "銷貨退回明細",
+            "en-US": "Sales return line",
+            "th": "รายการรับคืน",
+            "vi": "Dòng trả hàng"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "inventory",
+              "key": "sreturn-line"
+            }
+          }
+        },
+        {
+          "module": "sallow-line",
+          "block": "main",
+          "code": "shipmentLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "出貨明細",
+            "en-US": "Shipment line",
+            "th": "รายการส่งสินค้า",
+            "vi": "Dòng phiếu giao"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "inventory",
+              "key": "shipment-line"
+            },
+            "derivedFrom": {
+              "trace": "sallow-line.sinvLine",
+              "field": "sinv-line.shipmentLine"
+            }
+          }
+        }
+      ],
+      "conversions": [
+        {
+          "code": "acc-shipment-to-sinv",
+          "name": {
+            "zh-TW": "出貨單轉銷項發票",
+            "en-US": "Shipment to sales invoice",
+            "th": "ใบส่งสินค้าเป็นใบกำกับภาษีขาย",
+            "vi": "Phiếu giao sang hóa đơn"
+          },
+          "active": true,
+          "source": "inventory/shipment",
+          "target": "sinv",
+          "sourceStates": [
+            "shipped"
+          ],
+          "header": {
+            "sourceField": "sinv.fromShipment",
+            "copy": [
+              {
+                "from": "inventory/shipment.customer",
+                "to": "sinv.customer"
+              },
+              {
+                "from": "inventory/shipment.currency",
+                "to": "sinv.currency"
+              }
+            ],
+            "same": [
+              "sinv.customer",
+              "sinv.currency"
+            ]
+          },
+          "lines": {
+            "sourceModule": "inventory/shipment-line",
+            "targetModule": "sinv-line",
+            "sourceLineField": "sinv-line.shipmentLine",
+            "fulfills": "inventory/shipment-line.invoicedQty",
+            "quantity": {
+              "from": "inventory/shipment-line.qty",
+              "to": "sinv-line.qty"
+            },
+            "copy": [
+              {
+                "from": "inventory/shipment-line.item",
+                "to": "sinv-line.item"
+              },
+              {
+                "from": "inventory/shipment-line.itemName",
+                "to": "sinv-line.itemName"
+              },
+              {
+                "from": "inventory/shipment-line.unit",
+                "to": "sinv-line.unit"
+              },
+              {
+                "from": "inventory/shipment-line.price",
+                "to": "sinv-line.price"
+              }
+            ],
+            "where": {
+              "via": "inventory/shipment-line.item",
+              "field": "item/item.invoicePolicy",
+              "in": [
+                "delivered"
+              ],
+              "onEmpty": "match"
+            }
+          }
+        },
+        {
+          "code": "acc-sreturn-to-sallow",
+          "name": {
+            "zh-TW": "銷貨退回單轉折讓",
+            "en-US": "Sales return to allowance",
+            "th": "ใบรับคืนเป็นใบลดหนี้",
+            "vi": "Phiếu trả hàng sang giảm giá"
+          },
+          "active": true,
+          "source": "inventory/sreturn",
+          "target": "sallow",
+          "sourceStates": [
+            "posted"
+          ],
+          "header": {
+            "sourceField": "sallow.fromReturn",
+            "copy": []
+          },
+          "lines": {
+            "sourceModule": "inventory/sreturn-line",
+            "targetModule": "sallow-line",
+            "sourceLineField": "sallow-line.sreturnLine",
+            "quantity": {
+              "from": "inventory/sreturn-line.qty",
+              "to": "sallow-line.qty"
+            },
+            "copy": [
+              {
+                "from": "inventory/sreturn-line.item",
+                "to": "sallow-line.item"
+              },
+              {
+                "from": "inventory/sreturn-line.itemName",
+                "to": "sallow-line.itemName"
+              },
+              {
+                "from": "inventory/sreturn-line.unit",
+                "to": "sallow-line.unit"
+              },
+              {
+                "from": "inventory/sreturn-line.price",
+                "to": "sallow-line.price"
+              }
+            ]
+          }
+        }
+      ],
+      "traceTotals": [
+        {
+          "target": "inventory/shipment-line.invoicedQty",
+          "module": "sinv-line",
+          "trace": "sinv-line.shipmentLine",
+          "sum": "sinv-line.qty",
+          "states": [
+            "issued"
+          ]
+        },
+        {
+          "target": "inventory/shipment-line.invoicedQty",
+          "module": "sallow-line",
+          "trace": "sallow-line.shipmentLine",
+          "sum": "sallow-line.negQty",
+          "states": [
+            "issued"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "fromSalesInventory",
+      "name": {
+        "zh-TW": "出貨開票扣訂單已開票量",
+        "en-US": "Shipment invoices count against orders",
+        "th": "ใบกำกับจากการส่งหักยอดใบสั่งขาย",
+        "vi": "Hóa đơn từ phiếu giao trừ vào đơn hàng"
+      },
+      "with": [
+        {
+          "id": "sales",
+          "modules": [
+            "order-line"
+          ]
+        },
+        {
+          "id": "inventory",
+          "modules": [
+            "shipment-line"
+          ]
+        }
+      ],
+      "onPartnerClosed": "skip",
+      "fields": [
+        {
+          "module": "sinv-line",
+          "block": "main",
+          "code": "shipOrderLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "出貨的訂單明細",
+            "en-US": "Order line of shipment",
+            "th": "รายการใบสั่งขายของการส่ง",
+            "vi": "Dòng đơn hàng của phiếu giao"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            },
+            "derivedFrom": {
+              "trace": "sinv-line.shipmentLine",
+              "field": "inventory/shipment-line.sourceLine"
+            }
+          }
+        },
+        {
+          "module": "sallow-line",
+          "block": "main",
+          "code": "shipOrderLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "出貨的訂單明細",
+            "en-US": "Order line of shipment",
+            "th": "รายการใบสั่งขายของการส่ง",
+            "vi": "Dòng đơn hàng của phiếu giao"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            },
+            "derivedFrom": {
+              "trace": "sallow-line.sinvLine",
+              "field": "sinv-line.shipOrderLine"
+            }
+          }
+        }
+      ],
+      "traceTotals": [
+        {
+          "target": "sales/order-line.invoicedQty",
+          "module": "sinv-line",
+          "trace": "sinv-line.shipOrderLine",
+          "sum": "sinv-line.qty",
+          "states": [
+            "issued"
+          ]
+        },
+        {
+          "target": "sales/order-line.invoicedQty",
+          "module": "sallow-line",
+          "trace": "sallow-line.shipOrderLine",
+          "sum": "sallow-line.negQty",
+          "states": [
+            "issued"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -54,7 +54,7 @@ public sealed class AccountingPackageTests : IDisposable
         var groups = (await JsonOf(await _admin.GetAsync($"{Base}/period-locks"))).GetProperty("groups").EnumerateArray()
             .Single(g => g.GetProperty("code").GetString() == "acc-period");
         groups.GetProperty("name").GetProperty("zh-TW").GetString().Should().Be("會計期間");
-        groups.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("module").GetString()).Should().Equal("acc-voucher", "acc-journal");
+        groups.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("module").GetString()).Should().BeEquivalentTo(["acc-voucher", "acc-journal", "acc-sinv", "acc-sallow"], "s3c4 起發票、折讓也受期間鎖定");
     }
 
     // ---- 手動傳票與傳票（T-GL1～T-GL5） ----

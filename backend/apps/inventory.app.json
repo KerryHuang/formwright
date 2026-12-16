@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "4.3.0",
+    "version": "4.4.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -2346,6 +2346,32 @@
                 "showInList": true,
                 "traceTotal": {
                   "manual": "none"
+                }
+              }
+            },
+            {
+              "code": "invoicedQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已開票量",
+                "en-US": "Invoiced quantity",
+                "th": "จำนวนที่ออกใบกำกับแล้ว",
+                "vi": "Số lượng đã xuất hóa đơn"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "traceTotal": {
+                  "manual": "none",
+                  "max": {
+                    "field": "qty"
+                  },
+                  "accepts": [
+                    {
+                      "app": "accounting",
+                      "integration": "fromInventory"
+                    }
+                  ]
                 }
               }
             },
