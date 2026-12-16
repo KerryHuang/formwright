@@ -125,6 +125,27 @@ public class SeedReferenceTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// 安裝時比對到兩筆以上（出廠記錄自己重複了代號，唯一檢查要到全部建完才跑）：不猜哪一筆，整個開啟 409、回滾。
+    /// </summary>
+    [Fact]
+    public async Task Ambiguous_reference_at_open_fails_and_rolls_back_everything()
+    {
+        var imported = await Import(Package("""
+            { "module": "cat", "values": { "code": "A", "alias": "a1", "name": "根" } },
+            { "module": "cat", "values": { "code": "A", "alias": "a2", "name": "另一個根" } },
+            { "module": "cat", "values": { "code": "B", "alias": "b", "name": "子", "parent": { "by": "code", "value": "A" } } }
+            """));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+
+        var opened = await Open();
+        var body = await opened.Content.ReadAsStringAsync();
+        opened.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("出廠記錄「cat」第 3 筆的 parent").And.Contain("找不到 code 為「A」的記錄");
+        Db(db => db.Set<App>().Any(a => a.Key == AppId)).Should().BeFalse("整個開啟回滾");
+        Db(db => db.Set<Module>().Any(m => m.Key == "sr-cat")).Should().BeFalse("前兩筆出廠記錄與模組一起回滾");
+    }
+
     [Fact]
     public async Task Excluding_the_reference_field_itself_skips_it_like_other_fields()
     {

@@ -93,14 +93,25 @@ public class AppFormat33Tests
         Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account.by") && e.Contains("不是 account 的唯一欄位"));
     }
 
-    [Fact]
-    public void Warn_or_conditional_count_check_does_not_make_a_field_unique()
+    /// <summary>只提醒、有條件、只在進入某狀態時驗、停用的 count 檢查都擋不住所有重複，不算唯一欄位。</summary>
+    [Theory]
+    [InlineData("severity")]
+    [InlineData("where")]
+    [InlineData("onEnter")]
+    [InlineData("inactive")]
+    public void Weak_count_check_does_not_make_a_field_unique(string variant)
     {
         var p = Accounting();
         var check = p["checks"]!.AsArray().Single(c => (string?)c!["code"] == "acc-account-code-unique")!.AsObject();
-        check["severity"] = "warn";
+        switch (variant)
+        {
+            case "severity": check["severity"] = "warn"; break;
+            case "where": check["where"] = JsonNode.Parse("""{ "field": "account.active", "op": "eq", "value": true }"""); break;
+            case "onEnter": check["onEnter"] = JsonNode.Parse("""{ "status": "account.category", "states": ["asset"] }"""); break;
+            case "inactive": check["active"] = false; break;
+        }
         Seeds(p).Add(Posting("ar", By("code", "1141")));
-        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("不是 account 的唯一欄位"), "只提醒的檢查擋不住重複");
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account.by") && e.Contains("不是 account 的唯一欄位"), variant);
     }
 
     [Fact]
