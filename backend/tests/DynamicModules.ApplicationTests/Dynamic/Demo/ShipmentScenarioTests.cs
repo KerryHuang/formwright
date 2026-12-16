@@ -119,8 +119,8 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         partial.Status.Should().Be("已確認");
         (await Remaining(partial)).Should().ContainSingle().Which.Should().Match<ConversionLineStatus>(l => l.Converted > 0 && l.Remaining > 0);
 
-        var service = orders["含安裝服務，實物出貨、服務手記"];
-        service.Status.Should().Be("已出貨", "實物出貨＋服務列手記 1 → 全部足量自動轉已出貨（s2e-b1）");
+        var service = orders["含安裝服務，實物出貨、服務開票"];
+        service.Status.Should().Be("已出貨", "實物出貨＋服務列開票 1（s3c4）→ 全部足量自動轉已出貨（s2e-b1）");
         (await Lines(service, "sales-order-line")).Select(l => l.No).Should().Contain("SV-001").And.HaveCount(2);
         var shipped = (await ShipmentsOf(service)).Should().ContainSingle().Subject;
         shipped.Status.Should().Be("已出貨");

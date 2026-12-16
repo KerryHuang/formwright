@@ -7,6 +7,7 @@ using DynamicModules.Application.Dynamic.PeriodLockService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 using DynamicModules.Application.Dynamic.ReportService.Data;
 using DynamicModules.Application.Dynamic.ReportService.Queries.RunReport;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -18,6 +19,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 /// <summary>
 /// Demo 的會計帳務（s3c 會計設計 §15 的 s3c2 部分；今天 2026-11-05）：9 月 1 日期初開帳、9 月與 10 月的現銷、租金、薪資、轉帳與月底調整、
 /// 11 月 4 日一筆現銷與一張借貸不平衡的草稿；會計期間鎖到 9/30。數字回頭核對 T-RP1～T-RP3、T-BK4。
+/// s3c4 起 10 月另有一張月結發票、一張出貨轉的發票與它的退貨折讓、一張服務發票（都是本位幣、外加稅），金額以營業稅明細帳核對。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class AccountingScenarioTests(DemoGeneratedFixture fx)
@@ -42,15 +44,41 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         tb.Total["debit"].Should().Be(80_000, "11 月只有一筆過帳的現銷");
         (tb.Total["closing"] ?? 0).Should().Be(0);
 
+        // 10 月的銷項發票與折讓：收入（含銷貨退回）＝ 未稅合計，應收＝未稅加稅額（本位幣沒有匯差尾差）
+        var (net, tax) = await VatTotalsAsync();
+        net.Should().BeGreaterThan(0, "10 月有三張發票、一張折讓");
         var income = (await RunAsync("損益表")).Statement!.Lines.ToDictionary(l => l.Id);
         income["rev"].Values[0].Should().Be(80_000);
-        income["rev"].Values[1].Should().Be(335_000, "本年累計：9、10、11 月現銷");
-        income["net"].Values[1].Should().Be(335_000 - 90_000 - 60_000 - 120_000);
+        income["rev"].Values[1].Should().Be(335_000 + net, "本年累計：9、10、11 月現銷加 10 月發票減折讓");
+        income["net"].Values[1].Should().Be(335_000 + net - 90_000 - 60_000 - 120_000);
 
         var balance = (await RunAsync("資產負債表")).Statement!.Lines.ToDictionary(l => l.Id);
-        balance["assets"].Values[0].Should().Be(855_000 + 300_000 + 10_000 + 210_000);
-        balance["totalLe"].Values[0].Should().Be(1_375_000);
+        balance["assets"].Values[0].Should().Be(855_000 + 300_000 + 10_000 + 210_000 + net + tax, "應收帳款");
+        balance["totalLe"].Values[0].Should().Be(1_375_000 + net + tax, "銷項稅額與本期損益");
         balance["diff"].Values[0].Should().Be(0);
+    }
+
+    private async Task<(decimal Net, decimal Tax)> VatTotalsAsync()
+    {
+        var (netKey, taxKey) = (await fx.Key("acc-vat", "本位幣未稅金額"), await fx.Key("acc-vat", "本位幣稅額"));
+        var rows = await fx.Records("acc-vat");
+        return (rows.Sum(r => r.Values[netKey]!.Value.GetDecimal()), rows.Sum(r => r.Values[taxKey]!.Value.GetDecimal()));
+    }
+
+    [Fact]
+    public async Task SalesInvoices_MonthlyAndReturnAllowance_AreIssued()
+    {
+        fx.Generated();
+        var (no, status) = (await fx.Key("acc-sinv", "發票號碼"), await fx.Key("acc-sinv", "狀態"));
+        var issued = await fx.Opt("acc-sinv", "狀態", "已開立");
+        var invoices = await fx.Records("acc-sinv");
+        invoices.Select(r => DemoGeneratedFixture.Text(r, no)).Should().BeEquivalentTo([AccountingScenario.MonthlyInvoiceNo, AccountingScenario.ReturnInvoiceNo, AccountingScenario.ServiceInvoiceNo]);
+        invoices.Should().OnlyContain(r => DemoGeneratedFixture.Text(r, status) == issued);
+        var monthly = invoices.Single(r => DemoGeneratedFixture.Text(r, no) == AccountingScenario.MonthlyInvoiceNo);
+        var full = (DynamicRecordResponse)(await fx.As("admin", new GetRecordRequest(monthly.Id))).Data!;
+        full.Details!.Values.Single().Should().HaveCount(4, "月結發票一次挑兩張出貨單各兩列");
+        (await fx.Records("acc-sallow")).Should().ContainSingle("銷退示範轉一張退貨折讓");
+        (await fx.Records("acc-vat")).Should().HaveCount(4, "三張發票、一張折讓各記一筆營業稅明細");
     }
 
     [Fact]
@@ -113,7 +141,7 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
     public async Task VouchersAndBankEntries_AreSystemCreated_OneReconciled()
     {
         fx.Generated();
-        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1, "期初＋兩個月各五張＋本月一張；草稿不產生傳票");
+        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 4, "期初＋兩個月各五張＋本月一張＋10 月三張發票與一張折讓；草稿不產生傳票");
         var reconciled = await fx.Key("acc-bank-entry", "已對帳");
         var entries = await fx.Records("acc-bank-entry");
         entries.Where(e => e.Values.GetValueOrDefault(reconciled) is { ValueKind: JsonValueKind.True }).Should().ContainSingle();

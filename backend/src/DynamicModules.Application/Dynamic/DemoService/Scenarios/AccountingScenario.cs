@@ -1,4 +1,6 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
+using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -12,6 +14,8 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 上上個月與上個月各有現銷、租金、薪資、兩個銀行帳戶之間的轉帳、月底調整存貨與成本的手動傳票，昨天一筆現銷；
 /// 出納勾一筆上上個月的租金支出為已對帳；會計主管停用一個舊科目（挑選時看不到）；昨天留一張借貸不平衡的草稿（過帳被擋的示範）。
 /// 會計期間由 <see cref="DemoPeriodLocks"/> 在最後鎖到上上個月底。金額、銀行名稱全是虛構。
+/// 銷項（s3c4，§15 成功路徑 1 與退貨折讓）：出貨示範「分兩批出貨（第二單）」的兩張出貨單在第二批出貨兩天後由會計主管手開一張月結發票、一次挑兩張出貨單的 4 列並開立；
+/// 「銷退示範出貨」由出貨單轉發票開立，銷貨退回單過帳後轉銷貨折讓、挑原發票明細並開立。這兩張出貨單都已開票，走查按取消會被擋（要先作廢發票）。
 /// </summary>
 public sealed class AccountingScenario : IDemoScenario
 {
@@ -31,6 +35,22 @@ public sealed class AccountingScenario : IDemoScenario
     public const string ReconciledSummary = "上上月店面租金";
 
     private const string Admin = "admin";
+
+    /// <summary>月結發票與退貨折讓用的發票號碼（虛構）。</summary>
+    public const string MonthlyInvoiceNo = "QA10000001", ReturnInvoiceNo = "QA10000002", ServiceInvoiceNo = "QA10000003";
+
+    /// <summary>
+    /// 訂單第 <paramref name="row"/> 列（服務）轉銷項發票並開立（出貨劇本呼叫）。從訂單轉要看得到訂單（I-30），由管理者轉、會計主管開立。
+    /// </summary>
+    internal static void InvoiceServiceLine(DemoPlan plan, DemoRecord order, DateTime after, int row)
+    {
+        var date = DateOnly.FromDateTime(after);
+        var at = plan.At(date, after);
+        var invoice = plan.Convert("acc-sinv", at, Admin, "安裝服務 轉銷項發票", ctx => new ConvertRecordRequest(order.Id, "acc-order-service-to-sinv", null,
+            ctx.Accounting!.Values("sinv", ("invoiceDate", Iso(date))),
+            [new ConvertLineInput(order.DetailRows[ctx.Sales!.Ids.ModuleKeys["order-line"]][row].Id, 1)]));
+        Issue(plan, invoice, plan.At(date, at), "sinv", "安裝服務發票", ServiceInvoiceNo);
+    }
 
     private sealed record Row(DemoRecord Account, decimal Debit, decimal Credit, DemoRecord? Bank = null);
 
@@ -102,7 +122,72 @@ public sealed class AccountingScenario : IDemoScenario
             (ctx, ct) => FindAsync(ctx.Accounting!, "bank-entry", "summary", ReconciledSummary, ct));
         plan.Update(entry, plan.At(m2.AddDays(11), reconcileAt), Manager, "銀行收支 上上月租金 勾對", (ctx, r) => new UpdateRecordRequest(r.Id,
             ctx.Accounting!.Values("bank-entry", ("reconciled", true), ("reconciledDate", Iso(m2.AddDays(11))), ("statementRef", "對帳單第 1 頁")), r.RowVersion));
+
+        SalesInvoices(plan);
     }
+
+    /// <summary>銷項發票與折讓（s3c4）：庫存、銷售沒開、或出貨示範沒跑時不做。</summary>
+    private static void SalesInvoices(DemoPlan plan)
+    {
+        var shipments = plan.Records.GetValueOrDefault("inv-shipment", []);
+        DemoRecord? Shipment(string label) => shipments.FirstOrDefault(s => (string?)s.Facts.GetValueOrDefault("label") == label);
+        if (Shipment("分兩批出貨（第二單） 第一批") is not { } first || Shipment("分兩批出貨（第二單） 第二批") is not { } second
+            || Shipment("銷退示範出貨") is not { } returned
+            || plan.Records.GetValueOrDefault("inv-sreturn", []).FirstOrDefault(r => (string?)r.Facts.GetValueOrDefault("label") == "銷退示範") is not { } sreturn)
+            return;
+        var customers = MasterScenario.ForApp(plan, DemoCatalog.SalesAppId).ToDictionary(c => (string)c.Facts["name"]!);
+
+        // 月結：第二批出貨兩天後手開一張發票，一次挑兩張出貨單的 4 列（K-07）
+        var monthlyDate = second.Date.AddDays(2);
+        var at = plan.At(monthlyDate);
+        var monthly = plan.Create("acc-sinv", at, Manager, "月結銷項發票 建立", ctx =>
+        {
+            var a = ctx.Accounting!;
+            var shipLines = ctx.Inventory!.Ids.ModuleKeys["shipment-line"];
+            // 數量照出貨（出貨示範的第一批兩列各 12、第二批各 8；挑選時預填出貨量是畫面上的帶入，API 要自己填）
+            var lines = first.DetailRows[shipLines].Select(l => (l.Id, Qty: 12m)).Concat(second.DetailRows[shipLines].Select(l => (l.Id, Qty: 8m)))
+                .Select(l => new DetailRowInput(null, a.Values("sinv-line", ("shipmentLine", l.Id), ("qty", l.Qty)), null)).ToList();
+            return new CreateRecordRequest(a.Ids.ModuleKeys["sinv"],
+                a.Values("sinv", ("customer", customers["新航物流"].Id), ("invoiceDate", Iso(monthlyDate)), ("remark", "月結：兩張出貨單")),
+                Details: new Dictionary<string, List<DetailRowInput>> { [a.Ids.ModuleKeys["sinv-line"]] = lines });
+        });
+        Issue(plan, monthly, plan.At(monthlyDate, at), "sinv", "月結銷項發票", MonthlyInvoiceNo);
+
+        // 退貨折讓：出貨兩天後轉發票開立；銷貨退回單過帳後轉折讓、挑原發票明細、開立
+        var invoiceDate = returned.Date.AddDays(2);   // 出貨過帳可能挪到隔天，發票排在兩天後
+        var invoiceAt = plan.At(invoiceDate);
+        var invoice = plan.Convert("acc-sinv", invoiceAt, Manager, "銷退示範出貨 轉銷項發票", ctx => new ConvertRecordRequest(returned.Id, "acc-shipment-to-sinv", null,
+            ctx.Accounting!.Values("sinv", ("invoiceDate", Iso(invoiceDate))),
+            [new ConvertLineInput(returned.DetailRows[ctx.Inventory!.Ids.ModuleKeys["shipment-line"]][0].Id, 8)]));
+        Issue(plan, invoice, plan.At(invoiceDate, invoiceAt), "sinv", "銷退示範發票", ReturnInvoiceNo);
+        var allowanceDate = invoiceDate.AddDays(1) > sreturn.Date.AddDays(1) ? invoiceDate.AddDays(1) : sreturn.Date.AddDays(1);
+        var allowanceAt = plan.At(allowanceDate);
+        var allowance = plan.Convert("acc-sallow", allowanceAt, Manager, "銷退示範 轉銷貨折讓", ctx => new ConvertRecordRequest(sreturn.Id, "acc-sreturn-to-sallow", null,
+            ctx.Accounting!.Values("sallow", ("allowanceDate", Iso(allowanceDate))),
+            [new ConvertLineInput(sreturn.DetailRows[ctx.Inventory!.Ids.ModuleKeys["sreturn-line"]][0].Id, 3)]));
+        allowanceAt = plan.At(allowanceDate, allowanceAt);
+        plan.Update(allowance, allowanceAt, Manager, "銷退示範折讓 挑原發票明細", (ctx, r) =>
+        {
+            var a = ctx.Accounting!;
+            var row = r.DetailRows[a.Ids.ModuleKeys["sallow-line"]][0];
+            return new UpdateRecordRequest(r.Id, a.Values("sallow", ("invoice", invoice.Id), ("remark", "退貨 3：品質不良")), r.RowVersion,
+                Details: new Dictionary<string, List<DetailRowInput>>
+                {
+                    [a.Ids.ModuleKeys["sallow-line"]] = [new DetailRowInput(row.Id, a.Values("sallow-line", ("sinvLine", invoice.DetailRows[a.Ids.ModuleKeys["sinv-line"]][0].Id)), row.RowVersion)]
+                });
+        });
+        Issue(plan, allowance, plan.At(allowanceDate, allowanceAt), "sallow", "銷退示範折讓", null);
+    }
+
+    /// <summary>草稿轉「已開立」（同時填發票號碼；折讓不填）。</summary>
+    private static void Issue(DemoPlan plan, DemoRecord r, DateTime at, string module, string label, string? invoiceNo) =>
+        plan.Update(r, at, Manager, $"{label} 開立", (ctx, rec) =>
+        {
+            var a = ctx.Accounting!;
+            var values = a.Values(module, ("status", a.Opt(module, "issued")));
+            if (invoiceNo is not null) values[a.Key($"{module}.invoiceNo")] = System.Text.Json.JsonSerializer.SerializeToElement(invoiceNo);
+            return new UpdateRecordRequest(rec.Id, values, rec.RowVersion);
+        });
 
     /// <summary>會計人員建手動傳票（分錄摘要同表頭）；post 為 true 時同日稍晚過帳。</summary>
     private static void Journal(DemoPlan plan, DateOnly date, string kind, string summary, bool post, params Row[] rows)

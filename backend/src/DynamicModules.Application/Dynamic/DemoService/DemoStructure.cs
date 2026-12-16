@@ -119,6 +119,8 @@ public sealed class DemoStructure(
         opened[DemoCatalog.InventoryAppId] = await WithIntegrationFieldsAsync(DemoCatalog.InventoryAppId, opened[DemoCatalog.InventoryAppId], ct);
         // 銷售訂單的出貨倉（s2g4 預留示範指定台中倉）是銷售對庫存整合的欄位
         opened[DemoCatalog.SalesAppId] = await WithIntegrationFieldsAsync(DemoCatalog.SalesAppId, opened[DemoCatalog.SalesAppId], ct);
+        // 會計的銷項發票挑出貨明細、折讓挑發票明細是會計對銷售、庫存整合的欄位（s3c4）
+        opened[DemoCatalog.AccountingAppId] = await WithIntegrationFieldsAsync(DemoCatalog.AccountingAppId, opened[DemoCatalog.AccountingAppId], ct);
         stepDone?.Invoke();
         var ids = opened[DemoCatalog.ProductionAppId];
         var (reportIds, reportFailure) = await CreateReportsAsync(opened, groupIds, stepDone, ct);

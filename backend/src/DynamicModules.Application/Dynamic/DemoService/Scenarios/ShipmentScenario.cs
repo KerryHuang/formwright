@@ -14,7 +14,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// <summary>
 /// 訂單到出貨的虛構資料（pb3 設計 D-15），排在採購、庫存、生產之後：業務建立並確認銷售訂單，倉管以庫存對銷售的整合轉換轉出貨單（出庫倉選主倉）並過帳。
 /// 先替訂單劇本的已出貨、已完成訂單補實物列的出貨（s2e-b1：全部足量時訂單自動轉「已出貨」），再做 7 張出貨示範：兩張分兩批出完（自動轉已出貨）、
-/// 一張只出一部分、一張出貨後被主管取消（沖回庫存）再重轉、一張含服務列（實物出貨、服務手記）、一張送晨曦機械中部廠、一張短交結案（訂 10、出 6）；
+/// 一張只出一部分、一張出貨後被主管取消（沖回庫存）再重轉、一張含服務列（實物出貨、服務開票）、一張送晨曦機械中部廠、一張短交結案（訂 10、出 6）；
 /// 出完之後才建走查用的單據（草稿訂單、未轉出貨的訂單、只出一部分的訂單、庫存不足的草稿出貨單、已確認與草稿採購單各一張），走查看到的庫存只受走查自己影響。
 /// 超收示範（超轉容許設計 D-10）：管理者把「採購單轉進貨單」設成允許超轉 5%，另建一張已確認、尚未轉進貨、數量 100 的採購單（備註開頭「超收示範」）。
 /// 庫存由 <see cref="InventoryScenario"/> 的期初盤點先備好。訂單的備註各不相同，用來辨認每一張示範什麼。公司、地址全是虛構。
@@ -95,6 +95,7 @@ public sealed class ShipmentScenario : IDemoScenario
         (DemoRecord Shipment, DateTime At) Ship(DemoRecord order, DateTime after, string label, params int[] qtys)
         {
             var (shipment, at) = Convert(order, after, label, qtys);
+            shipment.Facts["label"] = label;   // 會計情境以它認出要開發票的出貨單（s3c4）
             at = After(at, 0);
             plan.Update(shipment, at, Keeper, $"{label} 出貨過帳", ShipmentStatus("shipped"));
             return (shipment, at);
@@ -135,10 +136,10 @@ public sealed class ShipmentScenario : IDemoScenario
         plan.Update(voided, cancelAt, Manager, "出貨取消（沖回庫存）", ShipmentStatus("cancelled"));
         Ship(redo, cancelAt, "重新出貨", 6);
 
-        var (service, serviceAt) = Order(19, "新航物流", "含安裝服務，實物出貨、服務手記", [("P-2002", 2), ("SV-001", 1)]);
+        var (service, serviceAt) = Order(19, "新航物流", "含安裝服務，實物出貨、服務開票", [("P-2002", 2), ("SV-001", 1)]);
         var (_, serviceShipped) = Ship(service, serviceAt, "只出實物", 2);
-        // 服務列沒有適用的出貨來源（§4.12）：業務記 1 → 全部足量，訂單自動轉「已出貨」
-        OrderScenario.RecordDelivered(plan, service, After(serviceShipped), (string)service.Facts["rep"]!, "安裝服務手記已出貨量", [(1, 1)]);
+        // 服務列的交付由開票計算（s3c4，會計開著時不能手記）：管理者從訂單轉服務發票、會計主管開立 → 全部足量，訂單自動轉「已出貨」
+        AccountingScenario.InvoiceServiceLine(plan, service, After(serviceShipped), 1);
 
         // 短交結案（s2e-b1）：訂 10、出 6，客戶不要了，主管短交結案（已確認 → 已完成）
         var (shortClose, shortCloseAt) = Order(17, "綠野食品", "短交結案：訂 10、出 6", [("P-2004", 10)]);
@@ -158,6 +159,7 @@ public sealed class ShipmentScenario : IDemoScenario
             var ret = plan.Convert("inv-sreturn", at, Keeper, $"{label} 轉銷貨退回單", ctx => new ConvertRecordRequest(shipment.Id, "inv-shipment-to-sreturn", null,
                 ctx.Inventory!.Values("sreturn", ("reason", ctx.Inventory.Opt("sreturn", reason)), ("returnDate", Iso(DateOnly.FromDateTime(at))), ("remark", remark)),
                 [new ConvertLineInput(shipment.DetailRows[ctx.Inventory.Ids.ModuleKeys["shipment-line"]][0].Id, qty)]));
+            ret.Facts["label"] = label;
             return (ret, at);
         }
 
