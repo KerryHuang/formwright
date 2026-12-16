@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Domain.Reports;
 using DynamicModules.Domain.ValueObjects;
 using MediatR;
 
@@ -18,6 +19,12 @@ public record GetBoardColumnPageRequest(
     bool MineOnly = false)
     : IRequest<ServiceResult>;
 
+/// <summary>讀取快照逾時（<see cref="RecordReadTimeoutException"/>）的使用者可處理錯誤：400 加 <c>sqlTimeout</c>，和報表快照逾時同一個代碼，提示加條件縮小範圍。</summary>
+internal static class BoardTimeout
+{
+    public static ServiceResult Failure() => ServiceResult.Invalid("filter", MessageRef.Of(MessageText.BoardReadTimeout), ReportSqlOutcome.TimeoutReason);
+}
+
 public class GetBoardHandler(BoardPlanner planner, Common.Localization.IMessageCatalog messages, RequestLocale locale)
     : IRequestHandler<GetBoardRequest, ServiceResult>
 {
@@ -30,7 +37,10 @@ public class GetBoardHandler(BoardPlanner planner, Common.Localization.IMessageC
         foreach (var c in plan.Columns)
         {
             // 欄的總數用讀卡片時同一個快照裡的筆數，和 next 一致（建 plan 時的計數可能已經過時）
-            var (cards, next, _, total) = await planner.CardsAsync(plan, c, 1, null, ct);
+            (IReadOnlyList<BoardCard> Cards, string? Next, bool Reset, int Total) page;
+            try { page = await planner.CardsAsync(plan, c, 1, null, ct); }
+            catch (RecordReadTimeoutException) { return BoardTimeout.Failure(); }
+            var (cards, next, _, total) = page;
             columns.Add(new BoardColumn(c.Key, c.Kind, c.Title, c.TitleState, c.Color, c.Value, c.Inactive, total, cards, next,
                 c.Droppable, c.Reason, c.Message));
         }
@@ -55,7 +65,10 @@ public class GetBoardColumnPageHandler(BoardPlanner planner) : IRequestHandler<G
             new BoardSource(request.ModuleKey, request.ViewId, request.Config, request.Filter, request.Sort, request.Q, request.MineOnly), ct);
         if (plan is null) return failure!;
         if (plan.Columns.FirstOrDefault(c => c.Key == request.Column) is not { } column) return ServiceResult.NotFound(ColumnNotFound);
-        var (cards, next, reset, total) = await planner.CardsAsync(plan, column, cursor.Page, cursor.Version, ct);
+        (IReadOnlyList<BoardCard> Cards, string? Next, bool Reset, int Total) page;
+        try { page = await planner.CardsAsync(plan, column, cursor.Page, cursor.Version, ct); }
+        catch (RecordReadTimeoutException) { return BoardTimeout.Failure(); }
+        var (cards, next, reset, total) = page;
         return ServiceResult.Success(new BoardColumnPage(column.Key, total, cards, next, reset));
     }
 }

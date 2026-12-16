@@ -1,4 +1,6 @@
 using Dapper;
+using DynamicModules.Application.Common;
+using DynamicModules.Persistence;
 using DynamicModules.Application.Dynamic.ReportService;
 using DynamicModules.Domain.Data;
 using DynamicModules.Persistence.Dynamic.Query;
@@ -37,7 +39,21 @@ public class RecordReadSnapshotTests : IAsyncLifetime
         : new SqliteReportSqlSnapshot(NullLogger<SqliteReportSqlSnapshot>.Instance);
 
     private RecordReadSnapshot NewSut(double timeoutSeconds = 30) =>
-        new(Db, NewSnapshot(), new ReportOptions { SqlTimeoutSeconds = timeoutSeconds });
+        new(Db, NewSnapshot(), new ReportOptions { SqlTimeoutSeconds = timeoutSeconds }, DatabaseErrors.Instance,
+            NullLogger<RecordReadSnapshot>.Instance);
+
+    /// <summary>
+    /// 在快照交易裡跑一條會跑很久的陳述式：SQLite 是遞迴 CTE（由 progress handler 中斷，不帶 token 才走 SQLITE_INTERRUPT 路徑），
+    /// PostgreSQL 是 pg_sleep（逾時由 statement_timeout 中斷、取消由 token 中斷）。
+    /// </summary>
+    private async Task<long> RunLongStatementAsync(CancellationToken statementToken)
+    {
+        var sql = TestDatabase.IsPostgres
+            ? "SELECT 1 FROM pg_sleep(60)"
+            : "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000000000) SELECT COUNT(*) FROM c";
+        return await Db.Database.GetDbConnection().ExecuteScalarAsync<long>(new CommandDefinition(
+            sql, transaction: Db.Database.CurrentTransaction!.GetDbTransaction(), cancellationToken: statementToken));
+    }
 
     /// <summary>快照結束後同一個 DbContext：沒有殘留交易、能查詢、能寫入（PostgreSQL 殘留 READ ONLY 交易時寫入會失敗）。</summary>
     private async Task AssertContextUsableAsync()
@@ -56,6 +72,29 @@ public class RecordReadSnapshotTests : IAsyncLifetime
                 transaction: Db.Database.CurrentTransaction!.GetDbTransaction()), CancellationToken.None);
 
         result.Should().Be(42);
+        await AssertContextUsableAsync();
+    }
+
+    [Fact]
+    public async Task Timeout_ThrowsRecordReadTimeout_NotARawDatabaseError_AndTheContextIsUsableAfterwards()
+    {
+        var act = () => NewSut(timeoutSeconds: 0.2).RunAsync(async () => await RunLongStatementAsync(CancellationToken.None), CancellationToken.None);
+
+        var thrown = (await act.Should().ThrowAsync<RecordReadTimeoutException>()).Which;
+        DatabaseErrors.Instance.IsQueryCanceled(thrown).Should().BeTrue("原始的中斷例外要留在 InnerException，供 log 與分類");
+        await AssertContextUsableAsync();
+    }
+
+    [Fact]
+    public async Task Cancellation_ThrowsOperationCanceled_NotARawDatabaseError_AndTheContextIsUsableAfterwards()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        // SQLite 不把 token 交給命令：由快照的 progress handler 看到取消後以 SQLITE_INTERRUPT 中斷，這條路徑才是要補的
+        var statementToken = TestDatabase.IsPostgres ? cts.Token : CancellationToken.None;
+
+        var act = () => NewSut().RunAsync(async () => await RunLongStatementAsync(statementToken), cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
         await AssertContextUsableAsync();
     }
 

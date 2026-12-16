@@ -1,0 +1,8 @@
+{
+  "BoardReadTimeout": {
+    "zh-TW": "看板讀取逾時，請加上條件縮小範圍",
+    "en-US": "The board took too long to load. Add conditions to narrow it down",
+    "th": "กระดานโหลดนานเกินไป โปรดเพิ่มเงื่อนไขเพื่อจำกัดขอบเขต",
+    "vi": "Bảng tải quá thời gian, vui lòng thêm điều kiện để thu hẹp phạm vi"
+  }
+}
