@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // POC uses a plain q-table; when merged into the main system, swap it for the framework's DataTable.
 import { Notify, useQuasar, type QTableColumn } from 'quasar';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { usePagedRecords, useSaveRecord, type RecordsState } from 'src/application/dynamic/queries/records-queries';
@@ -206,6 +206,39 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
       field: (r) => formatLocalMinute(r.modifiedTime),
     },
   ];
+});
+
+// 表格放不下（內容寬超過可見寬）就改用卡片；記住當時表格需要的寬，容器寬到了才切回表格，避免臨界寬度來回閃。
+const tableRef = ref<{ $el: HTMLElement } | null>(null);
+const overflowNeed = ref<number>();
+const asCards = computed(() => $q.screen.lt.sm || overflowNeed.value !== undefined);
+function measureOverflow() {
+  const el = tableRef.value?.$el;
+  if (!el || $q.screen.lt.sm) return;
+  if (overflowNeed.value !== undefined) {
+    if (el.clientWidth < overflowNeed.value) return;
+    overflowNeed.value = undefined; // 先切回表格，等畫面更新後再量一次
+    void nextTick(measureOverflow);
+    return;
+  }
+  const middle = el.querySelector<HTMLElement>('.q-table__middle');
+  if (middle && middle.scrollWidth > middle.clientWidth) overflowNeed.value = middle.scrollWidth;
+}
+let tableObserver: ResizeObserver | undefined;
+let observed: HTMLElement | undefined;
+function watchTable() {
+  const el = tableRef.value?.$el;
+  if (el === observed) return;
+  tableObserver?.disconnect();
+  observed = el;
+  if (el) tableObserver?.observe(el);
+}
+onMounted(() => { tableObserver = new ResizeObserver(measureOverflow); watchTable(); });
+onBeforeUnmount(() => tableObserver?.disconnect());
+// 欄位或資料變了，表格需要的寬也會變：丟掉記住的寬度，同一輪更新內重新量
+watch([pageData, () => columns.value, () => $q.screen.lt.sm], () => {
+  overflowNeed.value = undefined;
+  void nextTick(() => { watchTable(); measureOverflow(); });
 });
 
 /** 網址欄的值顯示成連結（表格與手機卡片共用）；標題欄不算，它是開記錄用的。 */
@@ -454,7 +487,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
         />
       </template>
       <q-table
-        v-else flat bordered row-key="id" :rows="pageData?.items ?? []" :columns="columns" :grid="$q.screen.lt.sm"
+        v-else ref="tableRef" flat bordered row-key="id" :rows="pageData?.items ?? []" :columns="columns" :grid="asCards"
         :loading="recordsQuery.isFetching.value" :pagination="pagination" :rows-per-page-options="[20]"
         :no-data-label="t('dynamic.noData')" :table-row-class-fn="rowClass"
         @request="(p) => onPagination(p.pagination)"

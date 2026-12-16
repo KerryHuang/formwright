@@ -722,6 +722,59 @@ describe('ListPage on a phone', () => {
     expect(w.find('[data-testid="record-card-1"]').exists()).toBe(false);
   });
 
+  describe('overflow fallback to cards', () => {
+    const observers: (() => void)[] = [];
+    const dims = { avail: 784, content: 784 };
+    const desc = (n: 'clientWidth' | 'scrollWidth') => Object.getOwnPropertyDescriptor(HTMLElement.prototype, n);
+    let saved: [PropertyDescriptor | undefined, PropertyDescriptor | undefined];
+    beforeEach(() => {
+      observers.length = 0;
+      saved = [desc('clientWidth'), desc('scrollWidth')];
+      const isMiddle = (e: HTMLElement) => e.classList.contains('q-table__middle');
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return isMiddle(this) || this.classList.contains('q-table__container') ? dims.avail : 0; } });
+      Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return isMiddle(this) ? Math.max(dims.content, dims.avail) : 0; } });
+      vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { observers.push(cb); } observe() {} unobserve() {} disconnect() {} });
+    });
+    afterEach(() => {
+      const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+      if (saved[0]) Object.defineProperty(HTMLElement.prototype, 'clientWidth', saved[0]); else delete proto.clientWidth;
+      if (saved[1]) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', saved[1]); else delete proto.scrollWidth;
+    });
+    const tick = async () => { observers.forEach((cb) => cb()); await flushPromises(); };
+
+    it('switches to cards when the table content is wider than the visible width', async () => {
+      Object.assign(dims, { avail: 784, content: 1016 });
+      const w = await mountWithRows(820, [row]);
+      expect(w.find('table').exists()).toBe(false);
+      expect(w.find('[data-testid="record-card-1"]').exists()).toBe(true);
+    });
+
+    it('keeps the table when the content fits', async () => {
+      Object.assign(dims, { avail: 784, content: 700 });
+      const w = await mountWithRows(820, [row]);
+      expect(w.find('table').exists()).toBe(true);
+    });
+
+    it('goes back to the table only when the width reaches what the table needed (no flicker)', async () => {
+      Object.assign(dims, { avail: 784, content: 1016 });
+      const w = await mountWithRows(820, [row]);
+      expect(w.find('table').exists()).toBe(false);
+      dims.avail = 1000; await tick();
+      expect(w.find('table').exists()).toBe(false);
+      dims.avail = 1016; await tick();
+      expect(w.find('table').exists()).toBe(true);
+    });
+
+    it('stays a table after growing back if it really fits', async () => {
+      Object.assign(dims, { avail: 784, content: 1016 });
+      const w = await mountWithRows(820, [row]);
+      Object.assign(dims, { avail: 1200, content: 1016 }); await tick();
+      expect(w.find('table').exists()).toBe(true);
+      dims.avail = 900; await tick();
+      expect(w.find('table').exists()).toBe(false);
+    });
+  });
+
   it('long status and title can wrap: the status is width-limited and shrinkable', async () => {
     withStatus();
     const w = await mountWithRows(390, [{ ...row, values: { f_4: 'draft' } }]);
