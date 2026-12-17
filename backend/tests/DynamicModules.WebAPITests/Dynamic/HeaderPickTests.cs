@@ -42,7 +42,8 @@ public class HeaderPickTests : IDisposable
           "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [ {{string.Join(", ", fields)}} ] } ] }
         """;
 
-    private static string Package(int formatVersion = 35) => $$"""
+    /// <param name="requiredCopy">I-55 必填（s3c5 第四輪複審必修 1）：wcopy 設為唯讀＋必填，另加獨立模組 ticket（單選挑設備、推得保固天數到唯讀必填的 ticket.wcopy，給匯入入口用）。</param>
+    private static string Package(int formatVersion = 35, bool requiredCopy = false) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "表頭挑選（測試）" } },
@@ -58,7 +59,7 @@ public class HeaderPickTests : IDisposable
             {{ModuleWith("job", "no", $"[ {Perm("tech", true)}, {Perm("temp", true)}, {Perm("viewer", true)}, {Perm("mine", true)} ]", Field("no", "text"), Field("cust", "text"))}},
             {{Module("jline", "memo", Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" }, "relation": "detail" }"""),
                 Field("memo", "text"), Field("days", "integer"), Field("model", "text", """{ "readOnly": true }"""),
-                Field("wcopy", "integer", """{ "readOnly": true }"""), Field("echo", "formula", """{ "formula": "{wcopy} + 0", "resultType": "number", "scale": 0 }"""),
+                Field("wcopy", "integer", requiredCopy ? """{ "readOnly": true, "required": true }""" : """{ "readOnly": true }"""), Field("echo", "formula", """{ "formula": "{wcopy} + 0", "resultType": "number", "scale": 0 }"""),
                 Field("equip2", "reference", """
                   { "refTarget": { "kind": "module", "key": "equip" }, "relation": "headerTrace",
                     "linePick": { "headerGuard": { "field": "equip.status", "in": ["active"] }, "pickerFields": ["serial"] },
@@ -70,7 +71,13 @@ public class HeaderPickTests : IDisposable
                       "match": [ { "field": "equip.cust", "eq": "job.cust" } ],
                       "defaults": [ { "from": "equip.warrantyDays", "to": "jline.days" } ] },
                     "derive": [ { "from": "equip.model", "to": "jline.model" } ] }
-                  """))}}
+                  """))}}{{(requiredCopy ? "," + ModuleWith("ticket", "no", $"[ {Perm("tech", true)} ]", Field("no", "text"),
+                Field("wcopy", "integer", """{ "readOnly": true, "required": true }"""),
+                Field("equip3", "reference", """
+                  { "refTarget": { "kind": "module", "key": "equip" }, "relation": "headerTrace",
+                    "linePick": { "headerGuard": { "field": "equip.status", "in": ["active"] }, "pickerFields": ["serial"] },
+                    "derive": [ { "from": "equip.warrantyDays", "to": "ticket.wcopy" } ] }
+                  """)) : "")}}
           ]
         }
         """;
@@ -78,9 +85,9 @@ public class HeaderPickTests : IDisposable
     private async Task<HttpResponseMessage> Import(string json) =>
         await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
 
-    private async Task ImportAndOpen()
+    private async Task ImportAndOpen(bool requiredCopy = false)
     {
-        var imported = await Import(Package());
+        var imported = await Import(Package(requiredCopy: requiredCopy));
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
         var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open",
             new { groupMap = new Dictionary<string, object> { ["tech"] = new { mode = "create" }, ["temp"] = new { mode = "create" }, ["viewer"] = new { mode = "create" }, ["mine"] = new { mode = "create" } } });
@@ -123,6 +130,9 @@ public class HeaderPickTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return (await JsonOf(res)).GetProperty("id").GetInt64();
     }
+
+    private static string RowValues(JsonElement record) =>
+        string.Join("\n", record.GetProperty("details").GetProperty("hp-jline").EnumerateArray().Select(r => r.GetProperty("values").GetRawText()));
 
     private async Task<HttpResponseMessage> Job(string cust, params long[] equips) => await JobAs(_admin, cust, equips);
 
@@ -236,21 +246,97 @@ public class HeaderPickTests : IDisposable
     }
 
     /// <summary>
-    /// s3c5 第三輪複審必修 1：同一列兩個追溯欄位，第一個推得成功（來源保固天數對技師隱藏、目的 wcopy 可見，值 731），第二個送不存在的設備使推得失敗；
-    /// 已寫進的 731 要整次回滾，不能經公式 echo 外露。
+    /// s3c5 第三輪複審必修 1：同一列兩個追溯欄位，第一個推得，第二個送不存在的設備使推得失敗；前面寫進的值要整次回滾，不能經公式 echo 外露。
+    /// 技師：保固天數對他隱藏（I-55 不推得）。助理：保固天數讀得到，第一個確實推得 731 → 回滾後 echo 是送來的原值 11（第四輪建議 1）；
+    /// 先清空唯讀目的（追溯清空連帶清 wcopy）、後失敗也要撤回清空，echo 仍是 11。
     /// </summary>
     [Fact]
     public async Task Row_preview_rolls_back_partial_derive_when_a_later_pick_fails()
     {
         await ImportAndOpen();
+        var e8 = await Equip("E-8", "甲", "M8", 11);
         var e9 = await Equip("E-9", "甲", "M9", 731);
-        var (equip, equip2, cust) = (await Key("jline", "equip"), await Key("jline", "equip2"), await Key("job", "cust"));
-        var res = await _app.AsUser(Tech).PostAsJsonAsync($"{Base}/modules/hp-jline/rows/preview", new
+        var (equip, equip2, wcopy, echo, cust) = (await Key("jline", "equip"), await Key("jline", "equip2"), await Key("jline", "wcopy"),
+            await Key("jline", "echo"), await Key("job", "cust"));
+        async Task<HttpResponseMessage> Preview(string user, Dictionary<string, object?> values, Dictionary<string, object>? previous = null) =>
+            await _app.AsUser(user).PostAsJsonAsync($"{Base}/modules/hp-jline/rows/preview", new
+            {
+                values, previous, headerValues = new Dictionary<string, object> { [cust] = "甲" }
+            });
+
+        var hidden = await Preview(Tech, new() { [equip2] = e9, [equip] = 987654321L });
+        hidden.StatusCode.Should().Be(HttpStatusCode.OK, await hidden.Content.ReadAsStringAsync());
+        (await hidden.Content.ReadAsStringAsync()).Should().NotContain("731", "推得失敗時前面寫進的秘密值與相依公式都不外露");
+
+        var derived = await Preview(Viewer, new() { [equip2] = e9, [equip] = 987654321L }, new() { [wcopy] = 11 });
+        derived.StatusCode.Should().Be(HttpStatusCode.OK, await derived.Content.ReadAsStringAsync());
+        (await JsonOf(derived)).GetProperty("patch").GetProperty(echo).GetDecimal().Should().Be(11m, "第一筆確實推得 731，第二筆失敗後恢復原值");
+        (await JsonOf(await Preview(Viewer, new() { [equip2] = e9 }, new() { [wcopy] = 11 }))).GetProperty("patch").GetProperty(echo).GetDecimal().Should().Be(731m, "對照：沒有失敗時助理確實推得");
+
+        var cleared = await Preview(Viewer, new() { [equip2] = null, [equip] = 987654321L }, new() { [equip2] = e8, [wcopy] = 11 });
+        cleared.StatusCode.Should().Be(HttpStatusCode.OK, await cleared.Content.ReadAsStringAsync());
+        (await JsonOf(cleared)).GetProperty("patch").GetProperty(echo).GetDecimal().Should().Be(11m, "先清空唯讀目的、後失敗：清空也撤回");
+    }
+
+    /// <summary>
+    /// s3c5 第四輪複審必修 1（I-55）：來源讀不到而略過推得的目的欄位，唯讀又必填時仍要檢查最終值（不套使用者可寫的豁免）：
+    /// 技師（保固天數隱藏、wcopy 可見）新增工單挑 E-9 → 400 掛在該列 wcopy；修改既有列改挑 E-9 → 400；匯入獨立模組 ticket（共用新增管線）→ 該列 400。
+    /// 對照：讀得到來源的管理者照常推得、存檔成功；沒挑選的唯讀必填欄位維持既有豁免。
+    /// </summary>
+    [Fact]
+    public async Task Skipped_derive_still_requires_readonly_required_target()
+    {
+        await ImportAndOpen(requiredCopy: true);
+        var e9 = await Equip("E-9", "甲", "M9", 731);
+        var (equip2, wcopy, memo, cust, no) = (await Key("jline", "equip2"), await Key("jline", "wcopy"), await Key("jline", "memo"),
+            await Key("job", "cust"), await Key("job", "no"));
+        var tech = _app.AsUser(Tech);
+        object JobBody(Dictionary<string, object> row) => new
         {
-            values = new Dictionary<string, object> { [equip2] = e9, [equip] = 987654321L }, headerValues = new Dictionary<string, object> { [cust] = "甲" }
+            values = new Dictionary<string, object> { [no] = "J1", [cust] = "甲" },
+            details = new Dictionary<string, object[]> { ["hp-jline"] = [new { values = row }] }
+        };
+        var rowKey = $"details.hp-jline[0].{wcopy}";
+
+        var created = await tech.PostAsJsonAsync($"{Base}/modules/hp-job/records", JobBody(new() { [equip2] = e9 }));
+        var body = await created.Content.ReadAsStringAsync();
+        created.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        var errors = JsonDocument.Parse(body).RootElement.GetProperty("errors");
+        errors.TryGetProperty(rowKey, out _).Should().BeTrue(body);
+        errors.GetRawText().Should().NotContain("731");
+
+        (await _admin.PostAsJsonAsync($"{Base}/modules/hp-job/records", JobBody(new() { [equip2] = e9 }))).StatusCode
+            .Should().Be(HttpStatusCode.Created, "讀得到來源的人照常推得");
+        var plain = await tech.PostAsJsonAsync($"{Base}/modules/hp-job/records", JobBody(new() { [memo] = "x" }));
+        plain.StatusCode.Should().Be(HttpStatusCode.Created, "沒挑選時唯讀必填欄位維持既有豁免：" + await plain.Content.ReadAsStringAsync());
+
+        var job = await JsonOf(await tech.GetAsync($"{Base}/records/{(await JsonOf(plain)).GetProperty("id").GetInt64()}"));
+        var row = job.GetProperty("details").GetProperty("hp-jline")[0];
+        var edit = await tech.PutAsJsonAsync($"{Base}/records/{job.GetProperty("id").GetInt64()}", new
+        {
+            values = new Dictionary<string, object>(), rowVersion = job.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                ["hp-jline"] = [new { id = row.GetProperty("id").GetInt64(), rowVersion = row.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object> { [equip2] = e9 } }]
+            }
         });
-        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        (await res.Content.ReadAsStringAsync()).Should().NotContain("731", "推得失敗時前面寫進的秘密值與相依公式都不外露");
+        body = await edit.Content.ReadAsStringAsync();
+        edit.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        JsonDocument.Parse(body).RootElement.GetProperty("errors").TryGetProperty(rowKey, out _).Should().BeTrue(body);
+
+        var (ticketNo, ticketEquip, ticketCopy) = (await Key("ticket", "no"), await Key("ticket", "equip3"), await Key("ticket", "wcopy"));
+        HttpContent Csv() => new MultipartFormDataContent
+        {
+            { new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes($"{ticketNo},{ticketEquip}\r\nT1,E-9\r\n")), "file", "import.csv" }
+        };
+        var imported = await tech.PostAsync($"{Base}/modules/hp-ticket/import?commit=true", Csv());
+        body = await imported.Content.ReadAsStringAsync();
+        imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        errors = JsonDocument.Parse(body).RootElement.GetProperty("errors");
+        errors.TryGetProperty($"rows[2].{ticketCopy}", out _).Should().BeTrue(body);
+        errors.GetRawText().Should().NotContain("731");
+        var byAdmin = await _admin.PostAsync($"{Base}/modules/hp-ticket/import?commit=true", Csv());
+        byAdmin.StatusCode.Should().Be(HttpStatusCode.OK, "讀得到來源的人匯入照常推得：" + await byAdmin.Content.ReadAsStringAsync());
     }
 
     /// <summary>
@@ -291,9 +377,10 @@ public class HeaderPickTests : IDisposable
             details = new Dictionary<string, object[]> { ["hp-jline"] = [new { values = new Dictionary<string, object> { [equip2] = e9 } }] }
         });
         secret.StatusCode.Should().Be(HttpStatusCode.Created, await secret.Content.ReadAsStringAsync());
-        (await secret.Content.ReadAsStringAsync()).Should().NotContain("731", "保固天數對技師隱藏，不推進他看得到的 wcopy 與公式");
-        (await (await tech.GetAsync($"{Base}/records/{(await JsonOf(secret)).GetProperty("id").GetInt64()}")).Content.ReadAsStringAsync())
-            .Should().NotContain("731");
+        // 只看明細列的值：整份回應含時間戳記，毫秒數字可能剛好含 731
+        var secretJob = await JsonOf(secret);
+        RowValues(secretJob).Should().NotContain("731", "保固天數對技師隱藏，不推進他看得到的 wcopy 與公式");
+        RowValues(await JsonOf(await tech.GetAsync($"{Base}/records/{secretJob.GetProperty("id").GetInt64()}"))).Should().NotContain("731");
     }
 
     /// <summary>

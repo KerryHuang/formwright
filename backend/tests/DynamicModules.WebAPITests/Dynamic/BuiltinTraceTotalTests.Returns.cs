@@ -332,7 +332,9 @@ public partial class BuiltinTraceTotalTests
             var conversion = await ToleranceKit.ConversionAsync(_admin, ShipToReturn);
             (await _admin.PutAsync($"{Base}/conversions/{ShipToReturn}", new StringContent(conversion.ToJsonString(), Encoding.UTF8, "application/json")))
                 .StatusCode.Should().Be(HttpStatusCode.OK);
-            (await ToleranceKit.ConversionAsync(_admin, ShipToReturn))["definition"]!["header"]!["same"]!.AsArray().Should().HaveCount(2, "設計器存檔保留 header.same（客戶與幣別）");
+            // 驗確切欄位集合（第四輪建議 2）：銷退客戶的 header.same 宣告仍在，不只筆數
+            (await ToleranceKit.ConversionAsync(_admin, ShipToReturn))["definition"]!["header"]!["same"]!.AsArray().Select(n => $"f_{(long)n!}")
+                .Should().BeEquivalentTo([h["客戶"], h["幣別"]], "設計器存檔保留 header.same（客戶與幣別）");
         }
 
         [Fact]
