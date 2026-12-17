@@ -745,6 +745,54 @@ public class BoardApiTests(BoardTestApp app) : IClassFixture<BoardTestApp>
         TitlesOf(swapped).Should().HaveCount(15).And.Contain("卡00");
     }
 
+    /// <summary>
+    /// #503 審查必修：游標的欄版本要綁定簽核條件。連續 48 個 Id、異動時間全相同；pending 是頭 12 加尾 12，none 是中間 24，
+    /// 兩組筆數相同、Id 總和相同、最後異動時間相同，只靠資料摘要的版本會一樣。拿 none 第二頁游標查 pending 必須回 reset，不能接錯頁。
+    /// </summary>
+    [Fact]
+    public async Task ApprovalFilter_CursorVersionIsBoundToTheFilter_EvenWhenDataDigestCollides()
+    {
+        var r = await SetupAsync();
+        var ids = new List<long>();
+        for (var i = 0; i < 48; i++)
+            ids.Add((await CreateAsync(_admin, r, new() { [r.Title] = $"卡{i:00}", [r.Note.Key] = $"{i:00}" })).GetProperty("id").GetInt64());
+        ids.Zip(ids.Skip(1), (a, b) => b - a).Should().OnlyContain(d => d == 1, "反例要 Id 連續");
+        var stamp = new DateTime(2026, 12, 1, 8, 0, 0);
+        Db(db => { foreach (var rec in db.Set<Domain.Entities.Dynamic.Record>().Where(x => x.ModuleId == r.ModuleId).ToList()) { rec.CreatedTime = stamp; rec.ModifiedTime = stamp; } });
+        SendForApproval(r, ids.Take(12).Concat(ids.Skip(36)));
+        var config = new { version = 1, groupBy = r.Status.Id };
+        var sort = new[] { new { field = r.Note.Id, order = "asc" } };
+        var col = $"opt_{r.New}";
+
+        var none = Column(await BoardOkAsync(_admin, r.Key, new { config, sort, approval = "none" }), col);
+        none.GetProperty("total").GetInt32().Should().Be(24);
+        var cursor = none.GetProperty("next").GetString()!;
+
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/{col}/page", new { config, sort, after = cursor, approval = "pending" });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var page = await JsonOf(res);
+        page.GetProperty("reset").GetBoolean().Should().BeTrue("換了篩選，游標版本必須不同");
+        page.GetProperty("total").GetInt32().Should().Be(24);
+        TitlesOf(page)[0].Should().Be("卡00", "回的是 pending 的第一頁");
+    }
+
+    /// <summary>#503 審查建議：欄分頁端點對不認得的 approval 也回 400，錯誤落在 approval（游標有效時）。</summary>
+    [Fact]
+    public async Task ApprovalFilter_ColumnPageRejectsUnknownValue()
+    {
+        var r = await SetupAsync();
+        for (var i = 0; i < 25; i++) await CreateAsync(_admin, r, new() { [r.Title] = $"卡{i:00}", [r.Note.Key] = $"{i:00}" });
+        var config = new { version = 1, groupBy = r.Status.Id };
+        var col = $"opt_{r.New}";
+        var cursor = Column(await BoardOkAsync(_admin, r.Key, new { config }), col).GetProperty("next").GetString()!;
+        foreach (var bad in new[] { "all", " ", "PENDING" })
+        {
+            var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/{col}/page", new { config, after = cursor, approval = bad });
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"approval=\"{bad}\"");
+            (await JsonOf(res)).GetProperty("errors").TryGetProperty("approval", out _).Should().BeTrue($"approval=\"{bad}\"");
+        }
+    }
+
     /// <summary>#503：存好的檢視（viewId）也能帶 approval；不認得的值回 400，和清單同一套驗證，不靜默當成不篩選。</summary>
     [Fact]
     public async Task ApprovalFilter_WithSavedView_AndUnknownValueIsRejected()

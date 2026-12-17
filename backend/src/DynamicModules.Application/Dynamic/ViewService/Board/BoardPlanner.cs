@@ -222,10 +222,11 @@ public sealed class BoardPlanner(
         return (cards, next, reset, total);
     }
 
+    /// <summary>欄版本 = 資料摘要加簽核條件：換了簽核篩選，即使筆數、Id 總和、最後異動時間剛好相同，版本也不同（#503 審查）。</summary>
     private async Task<string> ColumnVersionAsync(Plan plan, ConditionNode filter, CancellationToken ct)
     {
         var v = await records.VersionAsync(plan.Query with { Filter = filter }, ct);
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{v.Count}|{v.IdSum}|{v.LastModified}")));
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{v.Count}|{v.IdSum}|{v.LastModified}|{plan.Query.Approval}")));
         return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
     }
 
