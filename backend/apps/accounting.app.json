@@ -5987,7 +5987,12 @@
       },
       "kind": "standalone",
       "titleField": "no",
-      "section": "會計",
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
       "icon": "savings",
       "permissions": [
         {
@@ -6694,7 +6699,12 @@
       },
       "kind": "standalone",
       "titleField": "description",
-      "section": "會計",
+      "section": {
+        "zh-TW": "會計",
+        "en-US": "Accounting",
+        "th": "บัญชี",
+        "vi": "Kế toán"
+      },
       "blocks": [
         {
           "code": "main",
