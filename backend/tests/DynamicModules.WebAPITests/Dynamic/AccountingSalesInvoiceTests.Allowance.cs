@@ -421,4 +421,53 @@ public sealed partial class AccountingSalesInvoiceTests
         ((await HeaderAsync(w, b, "已折讓金額")) ?? 0).Should().Be(0);
         ((await HeaderAsync(w, b, "已折讓稅額")) ?? 0).Should().Be(0);
     }
+
+    /// <summary>新增三位小數的外幣（金額位數 3），回傳 Id。</summary>
+    private async Task<long> ThreeDecimalCurrencyAsync()
+    {
+        var f = await FieldsByLabel(_admin, "master-currency");
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/master-currency/records", new
+        {
+            values = new Dictionary<string, object>
+            {
+                [f["代碼"]] = "KWD", [f["名稱"]] = "科威特幣", [f["單價位數"]] = 3, [f["金額位數"]] = 3, [f["匯率單位"]] = 1, [f["本位幣"]] = false, [f["啟用"]] = true
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await BodyOf(res));
+        return Id(await JsonOf(res));
+    }
+
+    [Fact]
+    public async Task T_AL7_ThreeDecimalCurrency_AllowanceOf1001_IssuesAndVoids()
+    {
+        // 第六輪複審必修 1：表頭明細合計先按預設 2 位取位成 1.00，明細的已折讓金額是 1.001，被誤判成「不屬於表頭」
+        var w = await OpenAsync(sales: false, inventory: false);
+        var invoice = await InvoiceDraftAsync(w, new() { ["幣別"] = await ThreeDecimalCurrencyAsync(), ["匯率"] = 100m, ["稅別"] = await TaxAsync("零稅率") }, Line("A", 1, 100));
+        var line = Lines(w, await IssueOk(w, invoice))[0];
+        var allowance = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 1.001m));
+        (await HeaderAsync(w, allowance, "含稅總計", "sallow")).Should().Be(1.001m);
+        await IssueOk(w, allowance, null, "sallow");
+        (await HeaderAsync(w, invoice, "已折讓金額")).Should().Be(1.001m);
+        (await VoidAsync(w, allowance, "sallow")).StatusCode.Should().Be(HttpStatusCode.OK);
+        ((await HeaderAsync(w, invoice, "已折讓金額")) ?? 0).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task T_AL7_NegativeAllowanceLine_IsRejected()
+    {
+        // 第六輪複審必修 2：B 有金額 100 與 −0.01 兩列；同一張折讓放 B 正列的價格折讓 +0.01 與 B 負列的退貨折讓（單價 −0.01），
+        // 再把表頭換成 A、加 A 的價格折讓 10 開立：B 的兩條累計 0.01 − 0.01 = 0 相抵而放行。折讓明細的金額與退貨單價不能是負數
+        var w = await OpenAsync(sales: false, inventory: false);
+        var b = await InvoiceDraftAsync(w, new() { ["幣別"] = await w.Acc.CurrencyAsync("USD"), ["匯率"] = 30.5m, ["稅別"] = await TaxAsync("零稅率") },
+            Line("A", 1, 100), Line("B", 1, -0.01m));
+        var bLines = Lines(w, await IssueOk(w, b));
+        var negative = bLines.Single(l => l.GetProperty("values").EnumerateObject().Any(p => p.Value.ValueKind == JsonValueKind.Number && p.Value.GetDecimal() == -0.01m));
+        var positive = bLines.Single(l => Id(l) != Id(negative));
+
+        var res = await PostAllowanceAsync(w, b, (positive, "價格折讓", 0, 0.01m), (negative, "退貨折讓", 1, 0));
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, "退貨折讓的單價 −0.01、金額 −0.01：" + await BodyOf(res));
+        (await BodyOf(res)).Should().Contain("負數");
+        // 只有正列的價格折讓照常可以存
+        (await PostAllowanceAsync(w, b, (positive, "價格折讓", 0, 0.01m))).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
 }
