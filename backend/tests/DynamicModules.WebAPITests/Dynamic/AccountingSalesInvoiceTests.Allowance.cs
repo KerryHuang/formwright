@@ -163,4 +163,32 @@ public sealed partial class AccountingSalesInvoiceTests
         entries.Select(e => (e.Debit, e.Credit)).Should().BeEquivalentTo(new[] { (3050m, 0m), (153m, 0m), (0m, 3203m) },
             "100 × 30.5 = 3050；稅 5 × 30.5 = 152.5 → 總計 105 × 30.5 = 3202.5 → 3203、稅額 3203 − 3050 = 153");
     }
+
+    [Fact]
+    public async Task T_AL5_EveryLineNeedsAnInvoiceLine_ToIssue_DraftsMayWait()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var invoice = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 1000));
+        var issued = await IssueOk(w, invoice);
+        var h = await w.Acc.F("sallow");
+        var l = await w.Acc.F("sallow-line");
+        // 一列追溯發票明細、一列沒選：草稿存得進去（退回單轉來的列要等使用者再選），開立要擋，否則可繞過明細的已折讓上限
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{w.Acc.Key("sallow")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["銷項發票"]] = invoice },
+            details = new Dictionary<string, object[]>
+            {
+                [w.Acc.Key("sallow-line")] =
+                [
+                    new { values = new Dictionary<string, object> { [l["發票明細"]] = Id(Lines(w, issued)[0]), [l["折讓類別"]] = await w.Acc.Opt("sallow-line", "折讓類別", "價格折讓"), [l["退貨數量"]] = 0, [l["價格折讓金額"]] = 100 } },
+                    new { values = new Dictionary<string, object> { [l["品名"]] = "顧問費", [l["折讓類別"]] = await w.Acc.Opt("sallow-line", "折讓類別", "價格折讓"), [l["退貨數量"]] = 0, [l["價格折讓金額"]] = 5000 } },
+                ]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, "沒選發票明細的草稿可以存：" + await BodyOf(res));
+        var allowance = Id(await JsonOf(res));
+        var blocked = await IssueAsync(w, allowance, null, code: "sallow");
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, "有列沒選發票明細不能開立：" + await BodyOf(blocked));
+        ((await HeaderAsync(w, invoice, "已折讓金額")) ?? 0).Should().Be(0, "沒開立就不累計");
+    }
 }

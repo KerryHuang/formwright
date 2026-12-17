@@ -9729,6 +9729,48 @@
       }
     },
     {
+      "code": "acc-sallow-line-traced",
+      "name": {
+        "zh-TW": "折讓明細要選發票明細",
+        "en-US": "Allowance lines need an invoice line",
+        "th": "รายการลดหนี้ต้องเลือกรายการใบกำกับ",
+        "vi": "Dòng giảm giá phải chọn dòng hóa đơn"
+      },
+      "active": true,
+      "module": "sallow-line",
+      "groupBy": [
+        "sallow-line.sallow"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "sallow-line.sinvLine",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "每一列都要選發票明細才能開立",
+        "en-US": "Pick an invoice line on every line to issue",
+        "th": "ต้องเลือกรายการใบกำกับทุกรายการจึงจะออกได้",
+        "vi": "Phải chọn dòng hóa đơn cho mọi dòng mới xuất được"
+      },
+      "onEnter": {
+        "status": "sallow.status",
+        "states": [
+          "issued"
+        ]
+      }
+    },
+    {
       "code": "acc-sinv-no-unique",
       "name": {
         "zh-TW": "發票號碼不重複",
