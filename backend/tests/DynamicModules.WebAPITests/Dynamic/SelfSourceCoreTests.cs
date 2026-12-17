@@ -36,11 +36,17 @@ public class SelfSourceCoreTests : IDisposable
         """;
 
     /// <param name="hoursFrom">服務紀錄的工時從服務單哪個欄位來（預設 hours：明細工時的彙總）。</param>
-    public static string Package(int formatVersion = 34, string hoursFrom = "job.hours") => $$"""
+    private const string LeadGroup = """{ "code": "lead", "name": { "zh-TW": "測試主管" } }""";
+    private const string HideTaskHours = "\"fieldAccess\": [ { \"field\": \"task.hours\", \"group\": \"lead\", \"access\": \"hidden\" } ],";
+    private const string AllowHidden = """, "allowHiddenSource": true""";
+
+    /// <param name="hideTaskHours">明細工時對一個群組隱藏（s3c4 審查必修 1）。</param>
+    public static string Package(int formatVersion = 34, string hoursFrom = "job.hours", bool hideTaskHours = false, bool allowHidden = false) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心 s3c4（測試）" } },
-          "groups": [],
+          "groups": [{{(hideTaskHours ? LeadGroup : "")}}],
+          {{(hideTaskHours ? HideTaskHours : "")}}
           "modules": [
             {{Module("job", "no", Field("no", "text", """{ "required": true }"""),
                 Field("hours", "rollup", """{ "rollup": { "sourceField": "task.job", "function": "sum", "aggregateField": "task.hours" } }"""),
@@ -57,7 +63,7 @@ public class SelfSourceCoreTests : IDisposable
               "effects": [ { "code": "log", "kind": "create", "target": "log", "set": [
                 { "to": "log.title", "from": { "side": "header", "field": "job.no" } },
                 { "to": "log.job", "from": { "side": "header", "field": "$self" } },
-                { "to": "log.hours", "from": { "side": "header", "field": "{{hoursFrom}}" } } ] } ] }
+                { "to": "log.hours", "from": { "side": "header", "field": "{{hoursFrom}}" }{{(allowHidden ? AllowHidden : "")}} } ] } ] }
           ]
         }
         """;
@@ -134,6 +140,58 @@ public class SelfSourceCoreTests : IDisposable
             : imported;
         res.IsSuccessStatusCode.Should().BeFalse();
         (await res.Content.ReadAsStringAsync()).Should().Contain("是彙總欄位或依賴彙總的公式");
+    }
+
+    // ---- 審查必修 1：明細彙總當來源時，明細欄位的隱藏一樣受保護 ----
+
+    private async Task<HttpResponseMessage> ImportAndOpen(string json)
+    {
+        var imported = await Import(json);
+        if (!imported.IsSuccessStatusCode) return imported;
+        return await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() });
+    }
+
+    [Fact]
+    public async Task Rollup_of_a_hidden_detail_field_needs_allowHiddenSource()
+    {
+        var res = await ImportAndOpen(Package(hideTaskHours: true));
+        res.IsSuccessStatusCode.Should().BeFalse("工時合計加總的是被隱藏的明細工時");
+        (await res.Content.ReadAsStringAsync()).Should().Contain("allowHiddenSource");
+    }
+
+    [Fact]
+    public async Task Formula_over_a_rollup_of_a_hidden_detail_field_needs_allowHiddenSource_too()
+    {
+        var res = await ImportAndOpen(Package(hoursFrom: "job.double", hideTaskHours: true));
+        res.IsSuccessStatusCode.Should().BeFalse("公式間接引用隱藏明細欄位的彙總");
+        (await res.Content.ReadAsStringAsync()).Should().Contain("allowHiddenSource");
+    }
+
+    [Fact]
+    public async Task Rollup_of_a_hidden_detail_field_with_allowHiddenSource_is_accepted()
+    {
+        var res = await ImportAndOpen(Package(hideTaskHours: true, allowHidden: true));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Hiding_the_detail_field_afterwards_is_blocked_by_the_guard()
+    {
+        var res = await ImportAndOpen(Package());
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var group = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "工時檢視", locale = "zh-TW" });
+        group.StatusCode.Should().Be(HttpStatusCode.Created, await group.Content.ReadAsStringAsync());
+        var groupId = (await JsonOf(group)).GetProperty("id").GetInt64();
+        var hours = Fields("c4-task").Single(f => f.Type == FieldType.Decimal);
+        var put = await _admin.PutAsJsonAsync($"{Base}/modules/c4-task/permissions", new
+        {
+            groups = Array.Empty<object>(),   // 明細模組的權限沿用表頭，這裡只設欄位例外
+            users = Array.Empty<object>(),
+            fields = new[] { new { fieldId = hours.Id, groupId, access = "hidden" } },
+            options = Array.Empty<object>()
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.BadRequest, "服務單的工時合計是明細工時的彙總，事件把它複製到看得到的紀錄");
+        (await put.Content.ReadAsStringAsync()).Should().Contain("c4-job-log");
     }
 
     [Fact]

@@ -809,12 +809,29 @@ public class EventValidator(
     /// 對某些群組看不到的來源欄位：設為 Hidden 的欄位，加上限定可見的貢獻欄位（共用主檔 §6）與引用它們的公式（逐層，含停用中的公式），
     /// 後兩者和 PermissionResolver 算 hidden 的規則一致（審查必修 4）。
     /// </summary>
-    public async Task<HashSet<long>> HiddenAsync(Module m, CancellationToken ct)
+    public Task<HashSet<long>> HiddenAsync(Module m, CancellationToken ct) => HiddenAsync(m, ct, []);
+
+    private async Task<HashSet<long>> HiddenAsync(Module m, CancellationToken ct, HashSet<long> visiting)
     {
         // 被任一群組設成隱藏的欄位與限定可見的貢獻欄位合併後一起逐層做公式閉包（權限軸設計 M5 擴大）：
         // 引用它們的公式（含公式引用公式）都算隱藏來源，不能經公式繞過「允許複製被隱藏的值」
         var hidden = (await permissions.LoadModuleRowsAsync(m, ct)).FieldPermissions.Where(p => p.Access == FieldAccess.Hidden).Select(p => p.FieldId).ToHashSet();
         hidden.UnionWith(m.Blocks.SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id));
+        // 彙總（s3c4 審查必修 1，同 PermissionResolver 的彙總來源遮罩）：加總對象或條件（含來源模組的公式閉包）引用來源模組裡隱藏的欄位，
+        // 彙總本身算隱藏；來源解析不到也算（fail closed）。本模組明細的彙總可以當事件來源後，不能經彙總繞過隱藏
+        visiting.Add(m.Id);
+        foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Rollup))
+        {
+            if (f.Config.Rollup is not { } cfg || await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct) is not { } owner
+                || await modules.GetByIdAsync(owner.Id, includeChildren: true, ct) is not { } child)
+            {
+                hidden.Add(f.Id);
+                continue;
+            }
+            // 彙總自己模組（樹狀）看目前已知的隱藏欄位；模組間互相彙總成環時判斷不了，當隱藏
+            var childHidden = child.Id == m.Id ? hidden : visiting.Contains(child.Id) ? null : await HiddenAsync(child, ct, [.. visiting]);
+            if (childHidden is null || ModuleRelations.RollupDependenciesOf(child, f).Overlaps(childHidden)) hidden.Add(f.Id);
+        }
         if (hidden.Count == 0) return hidden;
         // 含停用中的公式（複審 R2）：停用期間改成引用隱藏欄位、再啟用，不能繞過；逐輪擴張到不再增加
         var formulas = m.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Formula).ToList();

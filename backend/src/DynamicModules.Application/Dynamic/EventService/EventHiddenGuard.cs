@@ -17,6 +17,7 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
     {
         if (hiding.Count == 0) return null;
         hiding = WithDependentFormulas(module, hiding);
+        var viaRollup = new Dictionary<long, HashSet<long>>();
         var all = await events.ListAsync(ct);
         foreach (var e in all)
         {
@@ -28,9 +29,9 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
                 // 佔用的數量公式與換算率（審查 R2）：沒有允許旗標，引用到要隱藏的欄位一律擋
                 foreach (var set in AllocationSources(fx))
                     foreach (var (usedModule, fieldId) in await UsedAsync(set, fx.Each, source, ct))
-                        if (usedModule.Id == module.Id && hiding.Contains(fieldId))
+                        if (await HidesAsync(usedModule, fieldId))
                         {
-                            var name = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == fieldId).LabelI18n.Resolve(requestLocale.Current);
+                            var name = NameOf(usedModule, fieldId);
                             return $"自動動作「{e.Key}」的效果「{fx.Code}」用欄位「{name}」算佔用量或換算率，結果寫進看得到的佔用帳；請先移除這個引用";
                         }
                 // 效果本身的 set 讀 each 列；明細樣板（s3c K-01）的 set 讀樣板自己的 each 列
@@ -42,15 +43,47 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
                     foreach (var src in EffectReferences.SourcesOf(s))
                         used.AddRange(await UsedAsync(new EventSet(s.To, src.From, src.Formula, null, false) { Lookup = src.Lookup }, each, source, ct));
                     foreach (var (usedModule, fieldId) in used)
-                        if (usedModule.Id == module.Id && hiding.Contains(fieldId))
+                        if (await HidesAsync(usedModule, fieldId))
                         {
-                            var name = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == fieldId).LabelI18n.Resolve(requestLocale.Current);
+                            var name = NameOf(usedModule, fieldId);
                             return $"自動動作「{e.Key}」的效果「{fx.Code}」複製了欄位「{name}」；請先到該自動動作的對應項明確允許複製被隱藏的值（allowHiddenSource），或移除這個引用";
                         }
                 }
             }
         }
         return null;
+
+        // 要隱藏的欄位本身，或別的模組以它為加總對象、條件（含公式閉包）的彙總與引用彙總的公式（s3c4 審查必修 1：明細彙總可當事件來源）
+        async Task<bool> HidesAsync(Module usedModule, long fieldId)
+        {
+            if (usedModule.Id == module.Id) return hiding.Contains(fieldId);
+            if (!viaRollup.TryGetValue(usedModule.Id, out var set))
+                viaRollup[usedModule.Id] = set = await RollupsOverAsync(usedModule, module, hiding, ct);
+            return set.Contains(fieldId);
+        }
+        string NameOf(Module m, long fieldId) =>
+            m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId)?.LabelI18n.Resolve(requestLocale.Current) ?? fieldId.ToString();
+    }
+
+    /// <summary>
+    /// <paramref name="holder"/> 上以 <paramref name="source"/> 為來源、加總對象或條件引用 <paramref name="hiding"/> 的彙總，加上引用它們的公式閉包。
+    /// 彙總來源解析不到時當成引用（fail closed）。
+    /// </summary>
+    private async Task<HashSet<long>> RollupsOverAsync(Module holder, Module source, IReadOnlySet<long> hiding, CancellationToken ct)
+    {
+        var hit = new HashSet<long>();
+        var sourceFields = source.Blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToHashSet();
+        foreach (var f in holder.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Rollup))
+        {
+            if (f.Config.Rollup is not { } cfg) { hit.Add(f.Id); continue; }
+            if (!sourceFields.Contains(cfg.SourceFieldId))
+            {
+                if (await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct) is null) hit.Add(f.Id);
+                continue;
+            }
+            if (Domain.Modules.ModuleRelations.RollupDependenciesOf(source, f).Overlaps(hiding)) hit.Add(f.Id);
+        }
+        return hit.Count == 0 ? hit : WithDependentFormulas(holder, hit);
     }
 
     /// <summary>

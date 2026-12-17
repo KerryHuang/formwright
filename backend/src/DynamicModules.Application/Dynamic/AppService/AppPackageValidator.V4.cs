@@ -45,6 +45,21 @@ public static partial class AppPackageValidator
                     .ToList()
                 : []))
             .Where(x => x.Refs.Count > 0).ToList();
+        // 彙總（s3c4 審查必修 1）：加總對象、來源參照與條件引用的來源模組欄位隱藏時，彙總也算隱藏（同執行期 EventValidator.HiddenAsync），
+        // 本模組明細的彙總可以當事件來源後，不能經彙總繞過隱藏
+        foreach (var m in p.Modules)
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields))
+                if (ConfigObject(f.Config, "rollup") is { } rollup)
+                {
+                    var refs = new List<string>();
+                    if (ConfigString(rollup, "sourceField") is { } sourceField) refs.Add(sourceField);
+                    if (ConfigString(rollup, "aggregateField") is { } aggregate) refs.Add(aggregate);
+                    if (rollup.TryGetProperty("condition", out var condition))
+                        refs.AddRange(ConditionFieldNames(condition).Select(c => c.Contains('.') || refs.Count == 0 || refs[0].LastIndexOf('.') <= 0 ? c : Qualify(refs[0][..refs[0].LastIndexOf('.')], c)));
+                    if (refs.Count > 0) formulas.Add((Qualify(m.Code, f.Code), refs));
+                }
+        // 隱藏欄位也要往上推到引用它的公式與彙總（同執行期 HiddenAsync 的公式閉包），不只限定可見的貢獻欄位
+        restricted.UnionWith(hidden);
         for (var grew = true; grew;)
         {
             grew = false;
@@ -179,5 +194,19 @@ public static partial class AppPackageValidator
         foreach (var n in nodes)
             if (EventGraph.FindCycleThrough(n.Key, nodes) is { } cycle) return cycle;
         return null;
+    }
+
+    /// <summary>彙總條件裡引用的欄位（任何層的 "field" 字串值，含限定名）；判斷寬一點不會放過隱藏欄位。</summary>
+    private static IEnumerable<string> ConditionFieldNames(System.Text.Json.JsonElement e)
+    {
+        if (e.ValueKind == System.Text.Json.JsonValueKind.Object)
+            foreach (var p in e.EnumerateObject())
+            {
+                if (p.Name == "field" && p.Value.ValueKind == System.Text.Json.JsonValueKind.String) yield return p.Value.GetString()!;
+                foreach (var inner in ConditionFieldNames(p.Value)) yield return inner;
+            }
+        else if (e.ValueKind == System.Text.Json.JsonValueKind.Array)
+            foreach (var x in e.EnumerateArray())
+                foreach (var inner in ConditionFieldNames(x)) yield return inner;
     }
 }
