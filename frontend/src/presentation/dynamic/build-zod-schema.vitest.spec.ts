@@ -152,6 +152,18 @@ describe('buildZodSchema', () => {
       expect(r2.error?.issues).toMatchObject([{ path: ['_record'], message: '不通過' }]);
     });
 
+    it('伺服器求值的欄位留空時不套它的值驗證，填了照常驗（s3c5 走查 r3：收款匯率由匯率表帶）', () => {
+      const rate = field('rate', 'decimal', { id: 2 });
+      const s = schemaOf(f1, rate);
+      s.rules = [{ kind: 'validation', condition: { field: 2, op: 'gt', value: 0 }, targets: ['field:2'], options: [], message: { 'zh-TW': '匯率要大於 0' } }];
+      const parse = (v: unknown) => buildZodSchema(s, 'create', undefined, stateOf(s, { a: null, rate: v }), { serverFilled: new Set(['rate']) })
+        .safeParse({ a: null, rate: v });
+      expect(parse(null).success).toBe(true);
+      expect(parse(0).error?.issues).toMatchObject([{ path: ['rate'], message: '匯率要大於 0' }]);
+      expect(buildZodSchema(s, 'create', undefined, stateOf(s, { a: null, rate: null })).safeParse({ a: null, rate: null }).success)
+        .toBe(false);
+    });
+
     describe('option range', () => {
       const opt = (id: number) => ({ value: `opt_${id}`, label: {}, active: true });
       const sel = (type: 'enum' | 'multienum', over = {}) => field('c', type, { id: 3, options: [opt(1), opt(2), opt(3)], ...over });

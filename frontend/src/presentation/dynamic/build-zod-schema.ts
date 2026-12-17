@@ -16,7 +16,10 @@ export interface RuleOptions {
   t?: Translate;
   /** Required-rule messages for a caller without a RuleState: only the wording changes, what is required stays config.required. */
   requiredMessages?: RuleState['requiredMessages'];
-  /** Keys the server fills on save (line-trace derive while the trace has a value): never required-checked here. */
+  /**
+   * Keys the server fills on save (line-trace derive, default chains): never required-checked here, and while empty
+   * a Validation whose condition reads them is left to the server (it validates after filling them).
+   */
   serverFilled?: ReadonlySet<string>;
 }
 
@@ -61,7 +64,14 @@ export function buildZodSchema(
 
     // Validation (M3): first target that is not rule-hidden (the schema holds only fields visible to the user), else _record.
     const keyOf = new Map(fields.map((f) => [f.id, f.key]));
+    const pending = (id: number) => {
+      const key = keyOf.get(id);
+      const value = key === undefined ? undefined : data[key];
+      return key !== undefined && !!serverFilled?.has(key)
+        && (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0));
+    };
     for (const failed of ruleState.failedValidations) {
+      if (failed.fields.some(pending)) continue;
       const target = failed.targets.find((id) => keyOf.has(id) && !ruleState.hidden.has(id));
       ctx.addIssue({
         code: 'custom', message: resolveI18n(failed.message, locale),

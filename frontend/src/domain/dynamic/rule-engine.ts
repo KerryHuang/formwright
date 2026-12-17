@@ -17,7 +17,8 @@ export interface RuleState {
   readOnlyAll: boolean;
   /** Field.Id -> opt_<id> values; a key with an empty set means the filters do not overlap. */
   allowedOptions: Map<number, Set<string>>;
-  failedValidations: { targets: number[]; message?: I18nText }[];
+  /** fields: Field.Ids the condition reads (left side and fieldRef operands). */
+  failedValidations: { targets: number[]; fields: number[]; message?: I18nText }[];
 }
 
 // Semantics mirror the backend ConditionEvaluator / RuleEngine; shared/rule-cases.json is the single truth.
@@ -87,6 +88,14 @@ function refFieldId(c: FieldCondition): number | undefined {
   return v !== null && typeof v === 'object' && !Array.isArray(v) && 'fieldRef' in v
     ? Number((v as { fieldRef: unknown }).fieldRef)
     : undefined;
+}
+
+/** Field.Ids a condition reads: each leaf's field and its fieldRef operand. */
+export function conditionFieldIds(node: ConditionNode | undefined): number[] {
+  if (!node) return [];
+  if (isGroup(node)) return childrenOf(node).flatMap(conditionFieldIds);
+  const ref = refFieldId(node);
+  return ref === undefined ? [node.field] : [node.field, ref];
 }
 
 /** False when a rule's condition could not have been parsed by the backend (unknown field, bad operator, bad fieldRef). */
@@ -301,7 +310,7 @@ export function evaluateRules(
         state.allowedOptions.set(id, new Set(prev ? ids.filter((o) => prev.has(o)) : ids));
       }
     } else if (rule.kind === 'validation' && !holds) {
-      state.failedValidations.push({ targets: targets(), message: rule.message });
+      state.failedValidations.push({ targets: targets(), fields: conditionFieldIds(rule.condition), message: rule.message });
     }
   }
 

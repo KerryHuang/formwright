@@ -98,6 +98,15 @@ describe('DynamicForm 表頭帶值鏈預覽', () => {
     expect((await submitted(w)).f_2 ?? null).toBeNull();
   });
 
+  it('鏈欄位留空時不在畫面套以它為條件的驗證規則（走查 r3：收款匯率要大於 0）', async () => {
+    vi.spyOn(dynamicApi, 'getRecord').mockImplementation(async (id: number) => bank(id, 3));
+    const schema = schemaOf([{ refFieldId: 1, parent: false, fieldId: 50, lookup: { moduleId: 7, match: [] } }]);
+    schema.rules = [{ kind: 'validation', condition: { field: 2, op: 'isNotEmpty' }, targets: ['field:2'], options: [], message: { 'zh-TW': '要有值' } }];
+    const w = mountForm(schema, { f_1: 9 });
+    await flushPromises();
+    expect((await submitted(w)).f_2 ?? null).toBeNull();
+  });
+
   it('查表的鏈不在畫面試算，交給伺服器', async () => {
     const get = vi.spyOn(dynamicApi, 'getRecord').mockImplementation(async (id: number) => bank(id, 3));
     const w = mountForm(schemaOf([{ refFieldId: 1, parent: false, fieldId: 50, lookup: { moduleId: 7, match: [] } }]), { f_1: 9 });
