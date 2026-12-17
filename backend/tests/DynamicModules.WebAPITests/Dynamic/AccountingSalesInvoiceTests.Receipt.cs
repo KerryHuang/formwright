@@ -335,4 +335,105 @@ public sealed partial class AccountingSalesInvoiceTests
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(res));
         (await BodyOf(res)).Should().Contain("收款匯率要大於 0");
     }
+
+    /// <summary>
+    /// 審查必修 2：外幣分次收款逐列取位會留本位幣尾差（反例：零稅率 USD 1、匯率 31.4，應收本位幣 31；兩次各收 0.50 各算 16，合計 32）。
+    /// 把原幣收足的那一列改沖發票剩餘本位幣，差額進匯差：分次收足、同一張收款沖多張發票、取消後重收，本位幣應收都回到 0。
+    /// </summary>
+    [Fact]
+    public async Task ForeignPartialReceipts_LastOneClearsTheBaseRemainder()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var usd = await w.Acc.CurrencyAsync("USD");
+        var bank = await UsdBankAsync(w);
+        var zero = await TaxAsync("零稅率");
+        async Task<long> Usd1() => await IssuedInvoiceAsync(w, 1, new() { ["幣別"] = usd, ["匯率"] = 31.4m, ["稅別"] = zero });
+        async Task<decimal> ArCreditAsync(long receipt)
+        {
+            var ar = await w.Acc.AccountAsync("1141");
+            return (await ReceiptEntriesAsync(w, receipt)).Where(e => e.Account == ar).Sum(e => e.Credit - e.Debit);
+        }
+
+        var sinv = await Usd1();
+        (await HeaderAsync(w, sinv, "未收本位幣")).Should().Be(31);
+        var first = await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, sinv));
+        (await ArCreditAsync(first)).Should().Be(16, "部分收款照發票匯率取位");
+        var second = await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, sinv));
+        (await ArCreditAsync(second)).Should().Be(15, "原幣收足的那一筆沖剩餘本位幣");
+        (await HeaderAsync(w, sinv, "未收金額")).Should().Be(0);
+        (await HeaderAsync(w, sinv, "未收本位幣")).Should().Be(0);
+        (await InvoiceStatusAsync(w, sinv)).Should().Be(await w.Acc.Opt("sinv", "狀態", "已結清"));
+
+        // 取消第二筆後重收：重新挑選時記下的剩餘本位幣是 15
+        (await MoveReceiptAsync(w, second, "已取消", Manager)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await HeaderAsync(w, sinv, "未收本位幣")).Should().Be(15);
+        var again = await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, sinv));
+        (await ArCreditAsync(again)).Should().Be(15);
+        (await HeaderAsync(w, sinv, "未收本位幣")).Should().Be(0);
+
+        // 同一張收款沖多張發票：每張各自收足
+        var (a, b) = (await Usd1(), await Usd1());
+        await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, a), new RLine("沖發票", 0.5m, b));
+        var both = await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, a), new RLine("沖發票", 0.5m, b));
+        (await ArCreditAsync(both)).Should().Be(30);
+        (await HeaderAsync(w, a, "未收本位幣")).Should().Be(0);
+        (await HeaderAsync(w, b, "未收本位幣")).Should().Be(0);
+
+        // 同一張發票在同一張收款分兩列收足：本位幣會留尾差，過帳擋下、請合併成一列
+        var c = await Usd1();
+        var split = await ReceiptDraftAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, c), new RLine("沖發票", 0.5m, c));
+        var blocked = await MoveReceiptAsync(w, split, "已過帳");
+        blocked.StatusCode.Should().NotBe(HttpStatusCode.OK);
+        (await BodyOf(blocked)).Should().Contain("合併成一列");
+        (await HeaderAsync(w, c, "未收本位幣")).Should().Be(31, "被擋下的過帳不留痕跡");
+    }
+
+    /// <summary>
+    /// 審查必修 3（#516）：草稿挑好甲客戶的發票後，只改表頭客戶成乙（不送明細）會讓收款沖掉甲的發票、記在乙名下；
+    /// 表頭的挑選依據欄位改了，後端要重驗已挑的明細，不符回 400。改回同客戶、或連明細一起刪掉才可以存。
+    /// </summary>
+    [Fact]
+    public async Task ChangingTheHeaderCustomer_AfterPicking_Rejected()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var bank = await TwdBankAsync(w);
+        var sinv = await IssuedInvoiceAsync(w, 1000);
+        var draft = await ReceiptDraftAsync(w, bank, 0, 0, null, new RLine("沖發票", 1050, sinv));
+        var other = await PartnerAsync(_admin, "遠見電子");
+        var h = await w.Acc.F("receipt");
+        var record = await w.Acc.GetAsync(draft);
+        var res = await As(Cashier).PutAsJsonAsync($"{Base}/records/{draft}", new
+        {
+            values = new Dictionary<string, object> { [h["客戶"]] = other }, rowVersion = record.GetProperty("rowVersion").GetString()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(res));
+        (await BodyOf(res)).Should().Contain("不再符合挑選條件");
+        Num(await w.Acc.GetAsync(draft), h["客戶"]).Should().Be(w.Customer);
+
+        // 備註之類與挑選無關的表頭欄位照常可改
+        var remark = await As(Cashier).PutAsJsonAsync($"{Base}/records/{draft}", new
+        {
+            values = new Dictionary<string, object> { [h["備註"]] = "改備註" }, rowVersion = record.GetProperty("rowVersion").GetString()
+        });
+        remark.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(remark));
+    }
+
+    /// <summary>s3c5 走查必修 B：收款明細挑了發票，試算就回發票幣別（推得），畫面的「幣別相同」檢查才不會誤擋。</summary>
+    [Fact]
+    public async Task ReceiptLinePreview_ReturnsTheInvoiceCurrency()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var sinv = await IssuedInvoiceAsync(w, 1000);
+        var (l, h) = (await w.Acc.F("receipt-line"), await w.Acc.F("receipt"));
+        var twd = await w.Acc.CurrencyAsync("TWD");
+        var res = await As(Cashier).PostAsJsonAsync($"{Base}/modules/{w.Acc.Key("receipt-line")}/rows/preview", new
+        {
+            values = new Dictionary<string, object> { [l["類別"]] = await w.Acc.Opt("receipt-line", "類別", "沖發票"), [l["銷項發票"]] = sinv, [l["金額"]] = 1050 },
+            headerValues = new Dictionary<string, object> { [h["客戶"]] = w.Customer, [h["幣別"]] = twd },
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(res));
+        var patch = (await JsonOf(res)).GetProperty("patch");
+        patch.GetProperty(l["發票幣別"]).GetInt64().Should().Be(twd);
+        patch.GetProperty(l["發票匯率"]).GetDecimal().Should().Be(1);
+    }
 }
