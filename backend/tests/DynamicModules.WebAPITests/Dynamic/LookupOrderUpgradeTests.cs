@@ -106,4 +106,82 @@ public sealed class LookupOrderUpgradeTests : IDisposable
         });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
+
+    // ---- 舊循環被部分升級重接（#502 第三輪）----
+
+    private static string FieldJson(string code, string label, string? eq) => eq is null
+        ? $$"""{ "code": "{{code}}", "type": "text", "label": { "zh-TW": "{{label}}" }, "config": {} }"""
+        : $$"""
+          { "code": "{{code}}", "type": "text", "label": { "zh-TW": "{{label}}" },
+            "config": { "lookup": { "module": "src", "match": [ { "field": "src.key", "eq": "{{eq}}" } ], "value": "src.val" } } }
+          """;
+
+    /// <summary>ring 模組四個查表欄位 a、b、c、d，各自讀 eq 指定的欄位（item 或另一個欄位）。</summary>
+    private static string Ring(string version, string a, string b, string c, string d) => $$"""
+        {
+          "format": "formwright-app", "formatVersion": 28,
+          "manifest": { "id": "t502-swap", "version": "{{version}}", "name": { "zh-TW": "查表升級" },
+            "requires": { "apps": [], "entities": [], "masters": [] } },
+          "groups": [],
+          "modules": [
+            { "code": "src", "key": "t502s-src", "name": { "zh-TW": "對照" }, "kind": "standalone", "titleField": "title",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [
+                { "code": "title", "type": "text", "label": { "zh-TW": "標題" }, "config": { "required": true } },
+                { "code": "key", "type": "text", "label": { "zh-TW": "鍵" }, "config": {} },
+                { "code": "val", "type": "text", "label": { "zh-TW": "值" }, "config": {} }
+              ] } ], "permissions": [] },
+            { "code": "ring", "key": "t502s-ring", "name": { "zh-TW": "四欄" }, "kind": "standalone", "titleField": "title",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [
+                { "code": "title", "type": "text", "label": { "zh-TW": "標題" }, "config": { "required": true } },
+                { "code": "item", "type": "text", "label": { "zh-TW": "品項" }, "config": {} },
+                {{FieldJson("a", "甲", a)}}, {{FieldJson("b", "乙", b)}}, {{FieldJson("c", "丙", c)}}, {{FieldJson("d", "丁", d)}}
+              ] } ], "permissions": [] }
+          ]
+        }
+        """;
+
+    /// <summary>
+    /// 1.0.0：甲、丙讀品項，乙讀甲、丁讀丙。客戶改成 甲↔乙、丙↔丁 兩個舊環（資料庫直接寫）。
+    /// 1.1.0：甲讀丁、丙讀乙，乙、丁讀品項（合法 DAG）。
+    /// </summary>
+    private async Task<HttpResponseMessage> UpgradeRingAsync(params string[] fields)
+    {
+        (await Import(Ring("1.0.0", "item", "a", "item", "c"))).StatusCode.Should().Be(HttpStatusCode.Created);
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var all = db.Set<Field>().ToList().Where(f => f.Config.Lookup != null).ToDictionary(f => Zh(f)!);
+            void Reads(string from, string to) =>
+                all[from].Config = all[from].Config with { Lookup = all[from].Config.Lookup! with { Match = [all[from].Config.Lookup!.Match[0] with { EqFieldId = all[to].Id }] } };
+            Reads("甲", "乙");
+            Reads("丙", "丁");
+            db.SaveChanges();
+        }
+        var imported = await Import(Ring("1.1.0", "d", "item", "b", "item"));
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync());
+        var preview = await _admin.PostAsJsonAsync($"{Apps}/{AppId}/upgrade/preview", new { });
+        preview.StatusCode.Should().Be(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync());
+        return await _admin.PostAsJsonAsync($"{Apps}/{AppId}/upgrade",
+            new { token = (await JsonOf(preview)).GetProperty("token").GetString(), items = fields.Select(f => $"field:ring.{f}").ToArray() });
+    }
+
+    /// <summary>只採甲→丁、丙→乙，保留舊的 乙→甲、丁→丙：兩個舊環被重接成 甲→丁→丙→乙→甲，成員同為四欄，必須拒絕。</summary>
+    [Fact]
+    public async Task Upgrade_PartialRewiresTwoLegacyCyclesIntoOne_Rejected()
+    {
+        var res = await UpgradeRingAsync("a", "c");
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        System.Text.RegularExpressions.Regex.Unescape(await res.Content.ReadAsStringAsync()).Should().Contain("形成循環");
+    }
+
+    [Fact]
+    public async Task Upgrade_AllFour_Applies() =>
+        (await UpgradeRingAsync("a", "b", "c", "d")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+    /// <summary>只採乙、丁（改讀品項）＝純粹移除相依：兩個舊環都拆掉，放行。</summary>
+    [Fact]
+    public async Task Upgrade_OnlyRemovesDependencies_Applies() =>
+        (await UpgradeRingAsync("b", "d")).StatusCode.Should().Be(HttpStatusCode.OK);
 }

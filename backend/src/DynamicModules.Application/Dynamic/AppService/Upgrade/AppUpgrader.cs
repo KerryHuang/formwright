@@ -576,25 +576,25 @@ public sealed class AppUpgrader(
     }
 
     /// <summary>
-    /// 套用前：這次要改欄位的各模組（含貢獻目標的主檔），查表相依環上的欄位（module id → 欄位 id）。
-    /// 找不到欄位所屬模組就拒絕，不靜默略過。
+    /// 套用前：這次要改欄位的各模組（含貢獻目標的主檔），查表相依環內的有向邊（module id → 邊）。
+    /// 先依 module id 收集去重，每個模組只算一次；找不到欄位所屬模組就拒絕，不靜默略過。
     /// </summary>
-    private static (ServiceResult? Failure, Dictionary<long, HashSet<long>> Before) SnapshotLookupCycles(
+    private static (ServiceResult? Failure, Dictionary<long, HashSet<(long From, long To)>> Before) SnapshotLookupCycles(
         List<UpgradeItemResponse> chosen, AppUpgradePreviewer.CompareContext ctx, State state)
     {
-        var before = new Dictionary<long, HashSet<long>>();
+        var owners = new Dictionary<long, Module>();
         foreach (var item in chosen.Where(i => i.Section == "fields" && !IsNew(ctx, i)))
         {
             if (!state.Fields.TryGetValue(item.Id["field:".Length..], out var fieldId)
                 || state.Loaded.Values.FirstOrDefault(m => m.Blocks.Any(b => b.Fields.Any(f => f.Id == fieldId))) is not { } module)
-                return (ServiceResult.Invalid(new Dictionary<string, string[]> { [item.Id] = [AppMessages.UpgradeItemNotApplicable] }), before);
-            before.TryAdd(module.Id, FieldRules.LookupCycleMembers(module));
+                return (ServiceResult.Invalid(new Dictionary<string, string[]> { [item.Id] = [AppMessages.UpgradeItemNotApplicable] }), []);
+            owners.TryAdd(module.Id, module);
         }
-        return (null, before);
+        return (null, owners.ToDictionary(o => o.Key, o => FieldRules.LookupCycleEdges(o.Value)));
     }
 
-    /// <summary>套用後：同一批模組的查表相依環不能比套用前多出欄位（本次新增或擴大的循環），舊循環放行。</summary>
-    private async Task<ServiceResult?> CheckLookupCyclesAsync(Dictionary<long, HashSet<long>> before, LocaleContext lc, CancellationToken ct)
+    /// <summary>套用後：同一批模組的查表相依環內不能比套用前多出邊（本次新增、擴大或重接的循環），舊循環放行。</summary>
+    private async Task<ServiceResult?> CheckLookupCyclesAsync(Dictionary<long, HashSet<(long From, long To)>> before, LocaleContext lc, CancellationToken ct)
     {
         foreach (var (moduleId, members) in before)
         {

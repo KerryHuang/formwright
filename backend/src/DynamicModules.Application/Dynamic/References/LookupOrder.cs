@@ -47,6 +47,33 @@ public static class LookupOrder
         return false;
     }
 
+    /// <summary>
+    /// 環內的有向邊（From 依賴 To，且 To 也能走回 From）。自我引用不算。升級用它比對套用前後：出現原本不存在的環內邊，
+    /// 就是新增、擴大或重接的循環（只比環上成員會放過 A↔B、C↔D 被重接成 A→D→C→B→A）；原封不動的舊環、純粹移除相依不會多出邊。
+    /// </summary>
+    public static HashSet<(long From, long To)> CycleEdges(IReadOnlyList<(long Id, LookupConfig Lookup)> nodes)
+    {
+        var deps = DepsOf(nodes);
+        var reach = new Dictionary<int, HashSet<int>>();
+        HashSet<int> ReachOf(int from)
+        {
+            if (reach.TryGetValue(from, out var known)) return known;
+            var seen = new HashSet<int>();
+            var stack = new Stack<int>(deps[from]);
+            while (stack.Count > 0)
+            {
+                var current = stack.Pop();
+                if (seen.Add(current)) foreach (var d in deps[current]) stack.Push(d);
+            }
+            return reach[from] = seen;
+        }
+        var edges = new HashSet<(long, long)>();
+        for (var i = 0; i < nodes.Count; i++)
+            foreach (var d in deps[i])
+                if (ReachOf(d).Contains(i)) edges.Add((nodes[i].Id, nodes[d].Id));
+        return edges;
+    }
+
     /// <summary>每個節點相依的節點索引（排除自己）。</summary>
     private static List<int>[] DepsOf(IReadOnlyList<(long Id, LookupConfig Lookup)> nodes)
     {

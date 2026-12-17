@@ -22,7 +22,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
 
     public static string KeyOfField(long fieldId) => $"f_{fieldId.ToString(CultureInfo.InvariantCulture)}";
 
-    public async Task<JsonElement?> ValueAsync(
+    public virtual async Task<JsonElement?> ValueAsync(
         Module module, Field field, LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row,
         IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, CancellationToken ct) =>
         (await HitAsync(module, field, lookup, row, header, selfId, ct))?.Value;

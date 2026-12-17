@@ -53,6 +53,27 @@ public class LookupOrderTests
         LookupOrder.InCycle(nodes, 4).Should().BeFalse();
     }
 
+    [Fact]
+    public void CycleEdges_OnlyEdgesInsideCycles_SelfReferenceExcluded()
+    {
+        // 1↔2 是環；3 讀 1（不在環內）；4 讀自己
+        var edges = LookupOrder.CycleEdges([Node(1, 2), Node(2, 1), Node(3, 1), Node(4, 4)]);
+        edges.Should().BeEquivalentTo(new HashSet<(long, long)> { (1, 2), (2, 1) });
+    }
+
+    [Fact]
+    public void CycleEdges_RewiringTwoCyclesIntoOne_HasNewEdgesEvenWithSameMembers()
+    {
+        // 舊：1↔2、3↔4；重接成 1→4→3→2→1：成員同為四欄，但 1→4、3→2 是新的環內邊
+        var before = LookupOrder.CycleEdges([Node(1, 2), Node(2, 1), Node(3, 4), Node(4, 3)]);
+        var after = LookupOrder.CycleEdges([Node(1, 4), Node(2, 1), Node(3, 2), Node(4, 3)]);
+        after.Except(before).Should().BeEquivalentTo(new HashSet<(long, long)> { (1, 4), (3, 2) });
+        // 純粹移除相依：2、4 改讀別的，環全拆，沒有新邊
+        LookupOrder.CycleEdges([Node(1, 2), Node(2, 9), Node(3, 4), Node(4, 9)]).Except(before).Should().BeEmpty();
+        // 原封不動
+        LookupOrder.CycleEdges([Node(1, 2), Node(2, 1), Node(3, 4), Node(4, 3)]).Except(before).Should().BeEmpty();
+    }
+
     private static Module ModuleOf(params (long Id, LookupConfig? Lookup)[] fields) => new()
     {
         Blocks = [new Block { Fields = [.. fields.Select(f => new Field

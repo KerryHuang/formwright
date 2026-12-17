@@ -4,7 +4,12 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.References;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +30,25 @@ public sealed class LookupOrderTests : IDisposable
     private readonly TestApp _app = new();
     private readonly HttpClient _admin;
 
-    public LookupOrderTests() => _admin = _app.AsUser();
+    public LookupOrderTests()
+    {
+        // 換成會記錄呼叫順序的 LookupReader（只觀測，查表照舊）
+        _app.ExtraServices = s => s.AddScoped<LookupReader>(sp => ActivatorUtilities.CreateInstance<RecordingLookupReader>(sp, ReaderCalls));
+        _admin = _app.AsUser();
+    }
+
+    private List<string> ReaderCalls { get; } = [];
+
+    private sealed class RecordingLookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ISystemIdentity system, List<string> calls)
+        : LookupReader(modules, records, guard, system)
+    {
+        public override Task<JsonElement?> ValueAsync(Module module, Field field, LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row,
+            IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, CancellationToken ct)
+        {
+            lock (calls) calls.Add(field.Key);
+            return base.ValueAsync(module, field, lookup, row, header, selfId, ct);
+        }
+    }
 
     public void Dispose() => _app.Dispose();
 
@@ -218,9 +241,11 @@ public sealed class LookupOrderTests : IDisposable
 
         var created = await CreateAsync(Legacy, new() { [k["標題"]] = "單", [k["甲"]] = "x0", [k["乙"]] = "y0", [k["丙"]] = "z0" });
         var warned = CycleWarnings();
+        ReaderCalls.Clear();
         var values = await UpdateAsync(created, new() { [k["丙"]] = "z1" });
         Show(values, k["甲"]).Should().Be("x1", "x 先求值，讀保存的 y0");
         Show(values, k["乙"]).Should().Be("y1", "y 後求值，讀 x 這次求出的 x1；各只求值一次");
+        ReaderCalls.Should().Equal([k["甲"], k["乙"]], "查表 reader 依原順序 x、y 各讀一次，沒有重跑");
         CycleWarnings().Should().Be(warned + 1, "這次更新恰記一則循環 Warning");
     }
 

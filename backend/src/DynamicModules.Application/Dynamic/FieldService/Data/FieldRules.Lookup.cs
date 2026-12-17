@@ -82,24 +82,21 @@ public static partial class FieldRules
         return LookupOrder.InCycle(nodes, field.Id) ? Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCycle, label)) : null;
     }
 
-    /// <summary>模組裡取值查表相依環上的欄位 Id（自我引用不算）。</summary>
-    public static HashSet<long> LookupCycleMembers(Module module)
-    {
-        var nodes = module.Blocks.SelectMany(b => b.Fields)
+    /// <summary>模組裡取值查表相依環內的有向邊（欄位 Id：From 依賴 To；自我引用不算）。</summary>
+    public static HashSet<(long From, long To)> LookupCycleEdges(Module module) =>
+        LookupOrder.CycleEdges([.. module.Blocks.SelectMany(b => b.Fields)
             .Where(f => f.Status == FieldStatus.Active && f.Config.Lookup?.ValueFieldId is not null)
-            .Select(f => (f.Id, f.Config.Lookup!)).ToList();
-        return [.. nodes.Where(n => LookupOrder.InCycle(nodes, n.Id)).Select(n => n.Id)];
-    }
+            .Select(f => (f.Id, f.Config.Lookup!))]);
 
     /// <summary>
     /// 升級逐欄套用完之後驗最終設定（套用時不跑單欄守衛，避免新舊版交錯的暫時循環誤擋）：
-    /// 只拒絕本次新增或擴大的循環（有欄位進到套用前不在環上的位置）；套用前就有、完全沒變的舊循環放行。
+    /// 環內出現套用前不存在的邊就拒絕（新增、擴大、重接的循環）；套用前就有、完全沒變的舊循環，與純粹移除相依都放行。
     /// </summary>
-    public static ServiceResult? CheckLookupCycleGrowth(Module module, IReadOnlySet<long> before, LocaleContext lc)
+    public static ServiceResult? CheckLookupCycleGrowth(Module module, IReadOnlySet<(long From, long To)> before, LocaleContext lc)
     {
-        var added = LookupCycleMembers(module).Where(id => !before.Contains(id)).ToList();
+        var added = LookupCycleEdges(module).Where(e => !before.Contains(e)).ToList();
         if (added.Count == 0) return null;
-        var field = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == added[0]);
+        var field = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == added[0].From);
         return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCycle, field.LabelI18n.Resolve(lc)));
     }
 
