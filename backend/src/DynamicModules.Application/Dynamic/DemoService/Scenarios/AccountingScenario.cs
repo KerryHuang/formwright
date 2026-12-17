@@ -5,6 +5,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 using static DynamicModules.Application.Dynamic.DemoService.DemoText;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
@@ -16,6 +17,9 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 會計期間由 <see cref="DemoPeriodLocks"/> 在最後鎖到上上個月底。金額、銀行名稱全是虛構。
 /// 銷項（s3c4，§15 成功路徑 1 與退貨折讓）：出貨示範「分兩批出貨（第二單）」的兩張出貨單在第二批出貨兩天後由會計主管手開一張月結發票、一次挑兩張出貨單的 4 列並開立；
 /// 「銷退示範出貨」由出貨單轉發票開立，銷貨退回單過帳後轉銷貨折讓、挑原發票明細並開立。這兩張出貨單都已開票，走查按取消會被擋（要先作廢發票）。
+/// 收款（s3c5，§15 成功路徑 2 與失敗分支）：月結發票開立 3 天後收第一筆 10,000（扣手續費 30），再 3 天收足未收金額，發票自動轉「已結清」，
+/// 出納勾對第一筆銀行收支；銷退示範發票收足後由會計主管取消收款（發票回到「已開立」），再留一張超收 1,000 的草稿（過帳會被擋）。
+/// 收款都進備用戶，不動主要銀行帳戶的對帳示範。外幣收款（成功路徑 3）需要外幣發票與匯率，Demo 沒有外幣交易，不示範。
 /// </summary>
 public sealed class AccountingScenario : IDemoScenario
 {
@@ -38,6 +42,11 @@ public sealed class AccountingScenario : IDemoScenario
 
     /// <summary>月結發票與退貨折讓用的發票號碼（虛構）。</summary>
     public const string MonthlyInvoiceNo = "QA10000001", ReturnInvoiceNo = "QA10000002", ServiceInvoiceNo = "QA10000003";
+
+    /// <summary>收款示範：第一筆收款金額與手續費、超收草稿多收的金額、各張收款單的備註（測試以備註認出它）。</summary>
+    public const decimal FirstReceipt = 10_000, ReceiptFee = 30, OverBy = 1_000;
+    public const string FirstReceiptRemark = "月結第一筆（部分收款）", SecondReceiptRemark = "月結尾款",
+        CancelledReceiptRemark = "銷退示範收款（入錯帳，已取消）", OverReceiptRemark = "超收（過帳被擋）";
 
     /// <summary>
     /// 訂單第 <paramref name="row"/> 列（服務）轉銷項發票並開立（出貨劇本呼叫）。從訂單轉要看得到訂單（I-30），由管理者轉、會計主管開立。
@@ -123,11 +132,11 @@ public sealed class AccountingScenario : IDemoScenario
         plan.Update(entry, plan.At(m2.AddDays(11), reconcileAt), Manager, "銀行收支 上上月租金 勾對", (ctx, r) => new UpdateRecordRequest(r.Id,
             ctx.Accounting!.Values("bank-entry", ("reconciled", true), ("reconciledDate", Iso(m2.AddDays(11))), ("statementRef", "對帳單第 1 頁")), r.RowVersion));
 
-        SalesInvoices(plan);
+        SalesInvoices(plan, reserve);
     }
 
     /// <summary>銷項發票與折讓（s3c4）：庫存、銷售沒開、或出貨示範沒跑時不做。</summary>
-    private static void SalesInvoices(DemoPlan plan)
+    private static void SalesInvoices(DemoPlan plan, DemoRecord bank)
     {
         var shipments = plan.Records.GetValueOrDefault("inv-shipment", []);
         DemoRecord? Shipment(string label) => shipments.FirstOrDefault(s => (string?)s.Facts.GetValueOrDefault("label") == label);
@@ -176,8 +185,68 @@ public sealed class AccountingScenario : IDemoScenario
                     [a.Ids.ModuleKeys["sallow-line"]] = [new DetailRowInput(row.Id, a.Values("sallow-line", ("sinvLine", invoice.DetailRows[a.Ids.ModuleKeys["sinv-line"]][0].Id)), row.RowVersion)]
                 });
         });
-        Issue(plan, allowance, plan.At(allowanceDate, allowanceAt), "sallow", "銷退示範折讓", null);
+        allowanceAt = plan.At(allowanceDate, allowanceAt);
+        Issue(plan, allowance, allowanceAt, "sallow", "銷退示範折讓", null);
+
+        Receipts(plan, bank, monthly, plan.At(monthlyDate, at), invoice, allowanceAt);
     }
+
+    /// <summary>收款（s3c5）：見類別說明。金額依發票當下的未收金額算（發票金額由出貨示範的價格決定）。</summary>
+    private static void Receipts(DemoPlan plan, DemoRecord bank, DemoRecord monthly, DateTime monthlyAt, DemoRecord returned, DateTime returnedAt)
+    {
+        // 部分收款（扣手續費）→ 收足 → 已結清；出納勾對第一筆
+        var firstDate = DateOnly.FromDateTime(monthlyAt).AddDays(3);
+        var firstAt = plan.At(firstDate);
+        var first = Receipt(plan, firstAt, firstDate, bank, monthly, ReceiptFee, FirstReceiptRemark, _ => FirstReceipt);
+        Post(plan, first, plan.At(firstDate, firstAt), FirstReceiptRemark);
+        var secondDate = firstDate.AddDays(3);
+        var secondAt = plan.At(secondDate);
+        var second = Receipt(plan, secondAt, secondDate, bank, monthly, 0, SecondReceiptRemark, open => open);
+        Post(plan, second, plan.At(secondDate, secondAt), SecondReceiptRemark);
+        var reconcileAt = plan.At(secondDate.AddDays(1));
+        var entry = plan.Adopt("acc-bank-entry", reconcileAt, Manager, "銀行收支 月結第一筆 接手",
+            async (ctx, ct) =>
+            {
+                // 銀行收支的摘要是傳票摘要，即收款單號
+                var got = await ctx.Sender.Send(new GetRecordRequest(first.Id), ct);
+                return got.IsSuccess
+                    ? await FindAsync(ctx.Accounting!, "bank-entry", "summary", ((DynamicRecordResponse)got.Data!).Values[ctx.Accounting!.Key("receipt.no")]!.Value.GetString()!, ct)
+                    : got;
+            });
+        plan.Update(entry, plan.At(secondDate.AddDays(1), reconcileAt), Manager, "銀行收支 月結第一筆 勾對", (ctx, r) => new UpdateRecordRequest(r.Id,
+            ctx.Accounting!.Values("bank-entry", ("reconciled", true), ("reconciledDate", Iso(secondDate.AddDays(1))), ("statementRef", "對帳單第 2 頁")), r.RowVersion));
+
+        // 銷退示範發票：收足後取消（回到已開立），再留一張超收的草稿
+        var date = DateOnly.FromDateTime(returnedAt).AddDays(2);
+        var wrongAt = plan.At(date);
+        var wrong = Receipt(plan, wrongAt, date, bank, returned, 0, CancelledReceiptRemark, open => open);
+        var postAt = plan.At(date, wrongAt);
+        Post(plan, wrong, postAt, CancelledReceiptRemark);
+        var cancelAt = plan.At(date, postAt);
+        plan.Update(wrong, cancelAt, Manager, $"收款 {CancelledReceiptRemark} 取消",
+            (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("receipt", ("status", ctx.Accounting.Opt("receipt", "cancelled"))), r.RowVersion));
+        Receipt(plan, plan.At(date, cancelAt), date, bank, returned, 0, OverReceiptRemark, open => open + OverBy);
+    }
+
+    /// <summary>會計主管（兼出納）建一張沖一張發票的收款單草稿；amount 由發票當下的未收金額算出。</summary>
+    private static DemoRecord Receipt(DemoPlan plan, DateTime at, DateOnly date, DemoRecord bank, DemoRecord invoice, decimal fee, string remark,
+        Func<decimal, decimal> amount) =>
+        plan.Adopt("acc-receipt", at, Manager, $"收款 {remark} 建立", async (ctx, ct) =>
+        {
+            var a = ctx.Accounting!;
+            var got = await ctx.Sender.Send(new GetRecordRequest(invoice.Id), ct);
+            if (!got.IsSuccess) return got;
+            var open = ((DynamicRecordResponse)got.Data!).Values[a.Key("sinv.openAmount")]!.Value.GetDecimal();
+            var customer = ((DynamicRecordResponse)got.Data!).Values[a.Key("sinv.customer")]!.Value.GetInt64();
+            var line = a.Values("receipt-line", ("kind", a.Opt("receipt-line", "invoice")), ("invoice", invoice.Id), ("amount", amount(open)));
+            return await ctx.Sender.Send(new CreateRecordRequest(a.Ids.ModuleKeys["receipt"],
+                a.Values("receipt", ("receiptDate", Iso(date)), ("customer", customer), ("bankAccount", bank.Id), ("fee", fee), ("remark", remark)),
+                Details: new Dictionary<string, List<DetailRowInput>> { [a.Ids.ModuleKeys["receipt-line"]] = [new DetailRowInput(null, line, null)] }), ct);
+        });
+
+    private static void Post(DemoPlan plan, DemoRecord receipt, DateTime at, string remark) =>
+        plan.Update(receipt, at, Manager, $"收款 {remark} 過帳",
+            (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("receipt", ("status", ctx.Accounting.Opt("receipt", "posted"))), r.RowVersion));
 
     /// <summary>草稿轉「已開立」（同時填發票號碼；折讓不填）。</summary>
     private static void Issue(DemoPlan plan, DemoRecord r, DateTime at, string module, string label, string? invoiceNo) =>

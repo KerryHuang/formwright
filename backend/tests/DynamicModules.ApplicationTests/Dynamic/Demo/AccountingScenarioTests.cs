@@ -20,6 +20,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 /// Demo 的會計帳務（s3c 會計設計 §15 的 s3c2 部分；今天 2026-11-05）：9 月 1 日期初開帳、9 月與 10 月的現銷、租金、薪資、轉帳與月底調整、
 /// 11 月 4 日一筆現銷與一張借貸不平衡的草稿；會計期間鎖到 9/30。數字回頭核對 T-RP1～T-RP3、T-BK4。
 /// s3c4 起 10 月另有一張月結發票、一張出貨轉的發票與它的退貨折讓、一張服務發票（都是本位幣、外加稅），金額以營業稅明細帳核對。
+/// s3c5 起月結發票分兩次收足（第一筆扣手續費 30）、銷退示範發票收足後取消收款、另有一張超收的草稿；收款都進備用戶。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class AccountingScenarioTests(DemoGeneratedFixture fx)
@@ -50,11 +51,11 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         var income = (await RunAsync("損益表")).Statement!.Lines.ToDictionary(l => l.Id);
         income["rev"].Values[0].Should().Be(80_000);
         income["rev"].Values[1].Should().Be(335_000 + net, "本年累計：9、10、11 月現銷加 10 月發票減折讓");
-        income["net"].Values[1].Should().Be(335_000 + net - 90_000 - 60_000 - 120_000);
+        income["net"].Values[1].Should().Be(335_000 + net - 90_000 - 60_000 - 120_000 - AccountingScenario.ReceiptFee, "收款手續費");
 
         var balance = (await RunAsync("資產負債表")).Statement!.Lines.ToDictionary(l => l.Id);
-        balance["assets"].Values[0].Should().Be(855_000 + 300_000 + 10_000 + 210_000 + net + tax, "應收帳款");
-        balance["totalLe"].Values[0].Should().Be(1_375_000 + net + tax, "銷項稅額與本期損益");
+        balance["assets"].Values[0].Should().Be(855_000 + 300_000 + 10_000 + 210_000 + net + tax - AccountingScenario.ReceiptFee, "應收帳款收成存款，扣手續費");
+        balance["totalLe"].Values[0].Should().Be(1_375_000 + net + tax - AccountingScenario.ReceiptFee, "銷項稅額與本期損益");
         balance["diff"].Values[0].Should().Be(0);
     }
 
@@ -73,7 +74,9 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         var issued = await fx.Opt("acc-sinv", "狀態", "已開立");
         var invoices = await fx.Records("acc-sinv");
         invoices.Select(r => DemoGeneratedFixture.Text(r, no)).Should().BeEquivalentTo([AccountingScenario.MonthlyInvoiceNo, AccountingScenario.ReturnInvoiceNo, AccountingScenario.ServiceInvoiceNo]);
-        invoices.Should().OnlyContain(r => DemoGeneratedFixture.Text(r, status) == issued);
+        var settled = await fx.Opt("acc-sinv", "狀態", "已結清");
+        invoices.Should().OnlyContain(r => DemoGeneratedFixture.Text(r, status) == (DemoGeneratedFixture.Text(r, no) == AccountingScenario.MonthlyInvoiceNo ? settled : issued),
+            "月結發票已收齊（s3c5），其他仍是已開立");
         var monthly = invoices.Single(r => DemoGeneratedFixture.Text(r, no) == AccountingScenario.MonthlyInvoiceNo);
         var full = (DynamicRecordResponse)(await fx.As("admin", new GetRecordRequest(monthly.Id))).Data!;
         full.Details!.Values.Single().Should().HaveCount(4, "月結發票一次挑兩張出貨單各兩列");
@@ -141,9 +144,40 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
     public async Task VouchersAndBankEntries_AreSystemCreated_OneReconciled()
     {
         fx.Generated();
-        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 4, "期初＋兩個月各五張＋本月一張＋10 月三張發票與一張折讓；草稿不產生傳票");
+        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 4 + 4,
+            "期初＋兩個月各五張＋本月一張＋10 月三張發票與一張折讓＋三張過帳的收款與一張取消的沖銷；草稿不產生傳票");
         var reconciled = await fx.Key("acc-bank-entry", "已對帳");
         var entries = await fx.Records("acc-bank-entry");
-        entries.Where(e => e.Values.GetValueOrDefault(reconciled) is { ValueKind: JsonValueKind.True }).Should().ContainSingle();
+        entries.Where(e => e.Values.GetValueOrDefault(reconciled) is { ValueKind: JsonValueKind.True }).Should().HaveCount(2, "上上月租金、月結第一筆收款");
+    }
+
+    /// <summary>§15 成功路徑 2 與失敗分支：月結發票收足後已結清；取消收款的發票回到已開立；超收的草稿過帳被擋（409）。</summary>
+    [Fact]
+    public async Task Receipts_SettleTheMonthlyInvoice_CancelReopens_OverReceiptIsBlocked()
+    {
+        fx.Generated();
+        const string Receipt = "acc-receipt";
+        var (no, status, open) = (await fx.Key("acc-sinv", "發票號碼"), await fx.Key("acc-sinv", "狀態"), await fx.Key("acc-sinv", "未收金額"));
+        var invoices = (await fx.Records("acc-sinv")).ToDictionary(r => DemoGeneratedFixture.Text(r, no)!);
+        DemoGeneratedFixture.Text(invoices[AccountingScenario.MonthlyInvoiceNo], status).Should().Be(await fx.Opt("acc-sinv", "狀態", "已結清"));
+        invoices[AccountingScenario.MonthlyInvoiceNo].Values[open]!.Value.GetDecimal().Should().Be(0);
+        DemoGeneratedFixture.Text(invoices[AccountingScenario.ReturnInvoiceNo], status).Should().Be(await fx.Opt("acc-sinv", "狀態", "已開立"), "收款取消後回到已開立");
+        invoices[AccountingScenario.ReturnInvoiceNo].Values[open]!.Value.GetDecimal().Should().BeGreaterThan(0);
+
+        var (remark, rStatus) = (await fx.Key(Receipt, "備註"), await fx.Key(Receipt, "狀態"));
+        var receipts = (await fx.Records(Receipt)).ToDictionary(r => DemoGeneratedFixture.Text(r, remark)!);
+        receipts.Keys.Should().BeEquivalentTo([AccountingScenario.FirstReceiptRemark, AccountingScenario.SecondReceiptRemark,
+            AccountingScenario.CancelledReceiptRemark, AccountingScenario.OverReceiptRemark]);
+        DemoGeneratedFixture.Text(receipts[AccountingScenario.CancelledReceiptRemark], rStatus).Should().Be(await fx.Opt(Receipt, "狀態", "已取消"));
+        var over = receipts[AccountingScenario.OverReceiptRemark];
+        DemoGeneratedFixture.Text(over, rStatus).Should().Be(await fx.Opt(Receipt, "狀態", "草稿"));
+
+        var posted = await fx.Opt(Receipt, "狀態", "已過帳");
+        await using var host = await DemoSnapshot.CreateHostAsync();
+        using var _ = ActingScope.Begin(AccountingScenario.Manager);
+        var post = await host.Send(new UpdateRecordRequest(over.Id, new() { [rStatus] = JsonSerializer.SerializeToElement(posted) }, over.RowVersion));
+        post.IsSuccess.Should().BeFalse("超過發票未收金額");
+        post.IsConflict.Should().BeTrue(post.Message);
+        post.Message.Should().Contain("上限");
     }
 }
