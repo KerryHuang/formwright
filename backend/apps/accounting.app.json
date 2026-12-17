@@ -3716,6 +3716,24 @@
               }
             },
             {
+              "code": "allowanceLinesByHeader",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "折讓明細合計（依表頭發票）",
+                "en-US": "Allowance lines by header invoice",
+                "th": "ยอดรายการลดหนี้ (ตามใบกำกับหัวเอกสาร)",
+                "vi": "Tổng dòng giảm giá (theo hóa đơn đầu phiếu)"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "defaultValue": 0,
+                "traceTotal": {
+                  "manual": "none"
+                }
+              }
+            },
+            {
               "code": "taxLeft",
               "type": "formula",
               "label": {
@@ -5119,6 +5137,24 @@
               },
               "config": {
                 "formula": "{tax}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "lineTotalValue",
+              "type": "formula",
+              "label": {
+                "zh-TW": "明細合計（累計用）",
+                "en-US": "Line total (for totals)",
+                "th": "รวมรายการ (สำหรับยอดสะสม)",
+                "vi": "Tổng các dòng (để cộng dồn)"
+              },
+              "config": {
+                "formula": "{lineTotal}",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -10210,6 +10246,43 @@
       }
     },
     {
+      "code": "acc-sinv-allowance-lines-belong",
+      "name": {
+        "zh-TW": "折讓明細屬於表頭的發票",
+        "en-US": "Allowance lines belong to the header invoice",
+        "th": "รายการลดหนี้ต้องเป็นของใบกำกับหัวเอกสาร",
+        "vi": "Dòng giảm giá phải thuộc hóa đơn đầu phiếu"
+      },
+      "active": true,
+      "module": "sinv-line",
+      "groupBy": [
+        "sinv-line.sinv"
+      ],
+      "function": "sum",
+      "field": "sinv-line.allowancedAmount",
+      "where": {
+        "all": [
+          {
+            "field": "sinv-line.allowancedAmount",
+            "op": "isNotEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "via": "sinv-line.sinv",
+          "field": "sinv.allowanceLinesByHeader"
+        }
+      },
+      "message": {
+        "zh-TW": "折讓明細挑的發票明細不屬於表頭選的銷項發票；請刪掉這些明細，從表頭的發票重新挑明細",
+        "en-US": "Some allowance lines were picked from a different invoice than the sales invoice on the header; delete those lines and pick lines from the header invoice again",
+        "th": "รายการลดหนี้บางรายการเลือกจากใบกำกับอื่นที่ไม่ใช่ใบกำกับขายบนหัวเอกสาร กรุณาลบรายการเหล่านั้นแล้วเลือกรายการจากใบกำกับบนหัวเอกสารใหม่",
+        "vi": "Một số dòng giảm giá được chọn từ hóa đơn khác với hóa đơn bán hàng ở đầu phiếu; hãy xóa các dòng đó và chọn lại dòng từ hóa đơn đầu phiếu"
+      }
+    },
+    {
       "code": "acc-sinv-allowance-tax-settled",
       "name": {
         "zh-TW": "全額折讓時稅額沖足",
@@ -11828,6 +11901,15 @@
       "module": "sallow",
       "trace": "sallow.invoice",
       "sum": "sallow.baseTotal",
+      "states": [
+        "issued"
+      ]
+    },
+    {
+      "target": "sinv.allowanceLinesByHeader",
+      "module": "sallow",
+      "trace": "sallow.invoice",
+      "sum": "sallow.lineTotalValue",
       "states": [
         "issued"
       ]
