@@ -125,7 +125,7 @@ const measureText = (i: number) => {
         <span>{{ findEntry(entries, g.field)!.label }}</span>
         <q-select
           v-if="findEntry(entries, g.field)!.field.isDate" dense outlined emit-value map-options style="min-width: 8rem" :model-value="g.bucket ?? ''"
-          :options="bucketOptions" :disable="!!g.dueSoonDays" :data-testid="`group-bucket-${i}`" @update:model-value="g.bucket = $event || null"
+          :options="bucketOptions" :disable="!!g.dueSoonDays" :data-testid="`group-bucket-${i}`" @update:model-value="g.bucket = $event || null; if (g.bucket !== 'age') delete g.ageBreaks"
         />
         <span v-if="g.dueSoonDays" class="text-caption text-muted" :data-testid="`group-bucket-due-${i}`">{{ t('reports.designer.bucketDueLocked') }}</span>
       </template>

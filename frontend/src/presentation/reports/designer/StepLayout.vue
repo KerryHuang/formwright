@@ -17,7 +17,8 @@ const columnChoices = computed(() => [{ value: '', label: t('reports.designer.la
 const valueChoices = computed(() => [{ value: '', label: t('reports.designer.layout.sameField') }, ...entries.value.filter((e) => e.field.canSum).map(choice)]);
 const expandChoices = computed(() => [{ value: '', label: t('reports.designer.layout.noExpand') }, ...entries.value.filter((e) => e.field.canGroup).map(choice)]);
 const conditionChoices = computed(() => entries.value.filter((e) => operatorsOf(e.field).length > 0).map(choice));
-const BUCKETS = ['day', 'week', 'month', 'quarter', 'year'];
+/** 欄分組多一種帳齡分段（依日期距今天數分段，界線由設計者填，s3c5 K-06）。 */
+const BUCKETS = ['day', 'week', 'month', 'quarter', 'year', 'age'];
 const bucketOptions = computed(() => [{ value: '', label: t('reports.designer.bucket.none') }, ...BUCKETS.map((b) => ({ value: b, label: t(`reports.designer.bucket.${b}`) }))]);
 const conflict = computed(() => layoutColumnConflict(s));
 const lines = computed(() => s.layout?.lines ?? []);
@@ -28,6 +29,17 @@ const colEntry = computed(() => findEntry(entries.value, s.layout?.columnGroup?.
 function setColumn(key: string) {
   const e = refOf(key);
   s.layout!.columnGroup = e ? { field: e.ref, bucket: e.field.isDate ? 'month' : null } : null;
+}
+function setBucket(bucket: string | null) {
+  const col = s.layout!.columnGroup!;
+  col.bucket = bucket || null;
+  // 界線只跟著帳齡分段：換成其他分桶時拿掉（後端不收）；選帳齡分段時由設計者填界線（不預設，空白時後端擋下並說明）
+  if (col.bucket === 'age') col.ageBreaks = col.ageBreaks ?? [];
+  else delete col.ageBreaks;
+}
+const ageBreaksText = computed(() => (s.layout?.columnGroup?.ageBreaks ?? []).join(','));
+function setAgeBreaks(v: string | number | null) {
+  s.layout!.columnGroup!.ageBreaks = String(v ?? '').split(/[,，\s]+/).filter((x) => x !== '').map(Number);
 }
 const idHint = (l: ReportLine) => t('reports.designer.layout.idHint', { id: l.id, ref: '{' + l.id + '}' });
 const labelText = (l: ReportLine) => resolveI18n(l.label, locale.value);
@@ -68,7 +80,11 @@ const decimalOptions = computed(() => [
       />
       <q-select
         v-if="s.layout!.columnGroup && colEntry?.field.isDate" dense outlined emit-value map-options class="col-12 col-sm-3" :label="t('reports.designer.layout.bucket')"
-        :options="bucketOptions" :model-value="s.layout!.columnGroup.bucket ?? ''" data-testid="layout-bucket" @update:model-value="s.layout!.columnGroup!.bucket = $event || null"
+        :options="bucketOptions" :model-value="s.layout!.columnGroup.bucket ?? ''" data-testid="layout-bucket" @update:model-value="setBucket"
+      />
+      <q-input
+        v-if="s.layout!.columnGroup?.bucket === 'age'" dense outlined class="col-12 col-sm-3" :label="t('reports.designer.layout.ageBreaks')"
+        :model-value="ageBreaksText" data-testid="layout-age-breaks" @update:model-value="setAgeBreaks"
       />
     </div>
     <div v-if="conflict" class="text-caption text-negative" data-testid="layout-conflict">{{ t(`reports.designer.layout.conflict.${conflict}`) }}</div>

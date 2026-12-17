@@ -86,7 +86,7 @@ export interface ReportFilter { field: ReportFieldRef; op: string; value?: unkno
  * 報表分組。blankLabel：空值的顯示字；dueSoonDays：日期分組的到期提醒天數欄位（s2g5 D-126，格式 22）。
  * 兩者由積木包宣告，設計器不編輯、只保留，另存與存回時不能丟。
  */
-export interface ReportGroup { field: ReportFieldRef; bucket?: string | null; blankLabel?: I18nText | null; dueSoonDays?: ReportFieldRef | null }
+export interface ReportGroup { field: ReportFieldRef; bucket?: string | null; blankLabel?: I18nText | null; dueSoonDays?: ReportFieldRef | null; ageBreaks?: number[] | null }
 
 /** decimals 只給 avg、median：顯示的小數位數（#153），沒設照預設顯示。 */
 export interface ReportMeasure { id: string; kind: string; field?: ReportFieldRef | null; condition?: ReportFilter | null; label?: I18nText; decimals?: number; window?: ReportWindow | null }
@@ -108,7 +108,8 @@ export interface ReportLine {
   expand?: { field: ReportFieldRef; hideZero: boolean } | null; expression?: string | null; negate: boolean; indent: number; bold: boolean;
   format: 'number' | 'percent'; decimals?: number | null;
 }
-export interface ReportLayout { kind: 'statement'; columnGroup?: { field: ReportFieldRef; bucket?: string | null } | null; lines: ReportLine[] }
+/** columnGroup.ageBreaks：bucket 是 age（帳齡分段，s3c5 K-06）時的分段界線天數，由小到大。 */
+export interface ReportLayout { kind: 'statement'; columnGroup?: { field: ReportFieldRef; bucket?: string | null; ageBreaks?: number[] | null } | null; lines: ReportLine[] }
 export interface ReportChild { moduleKey: string; linkFieldId: number }
 export interface ReportSort { key: string; desc: boolean }
 /** 前 N 名（s3b3 §6.1）：by 是量值 Id；scope：all 全部分組一起排，perParent 最後一層在各自的上層分組內排；others 其餘併成「其他」。 */
