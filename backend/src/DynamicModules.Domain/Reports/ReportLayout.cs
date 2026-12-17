@@ -15,8 +15,9 @@ public record ReportLayout(string Kind, ReportColumnGroup? ColumnGroup, List<Rep
     }
 }
 
-/// <summary>欄分組：依一個欄位（日期可分桶）分欄，另加「合計」欄。</summary>
-public record ReportColumnGroup(ReportFieldRef Field, string? Bucket);
+/// <summary>欄分組：依一個欄位（日期可分桶）分欄，另加「合計」欄。AgeBreaks 同 <see cref="ReportGroup.AgeBreaks"/>（帳齡分段，s3c K-06）。</summary>
+public record ReportColumnGroup(ReportFieldRef Field, string? Bucket,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] List<int>? AgeBreaks = null);
 
 /// <summary>
 /// 列結構的一列：Type 是 heading|data|formula（<see cref="ReportLine.Types"/>）。

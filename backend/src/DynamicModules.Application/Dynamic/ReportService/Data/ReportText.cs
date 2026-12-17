@@ -18,6 +18,7 @@ public static class ReportText
         CountIf = "report." + nameof(CountIf), CountIfEq = "report." + nameof(CountIfEq), Median = "report." + nameof(Median), Conditional = "report." + nameof(Conditional), ConditionalEq = "report." + nameof(ConditionalEq),
         Title = "report." + nameof(Title), FieldPath = "report." + nameof(FieldPath), Deleted = "report." + nameof(Deleted), NoPermission = "report." + nameof(NoPermission), Blank = "report." + nameof(Blank),
         Overdue = "report." + nameof(Overdue), DueSoon = "report." + nameof(DueSoon), DueMarked = "report." + nameof(DueMarked),
+        AgeNotDue = "report." + nameof(AgeNotDue), AgeRange = "report." + nameof(AgeRange), AgeOver = "report." + nameof(AgeOver),
         Yes = "report." + nameof(Yes), No = "report." + nameof(No),
         ExportTotal = "report." + nameof(ExportTotal), ExportRank = "report." + nameof(ExportRank), ExportSubtotal = "report." + nameof(ExportSubtotal),
         ExportOthers = "report." + nameof(ExportOthers), ExportTotalColumn = "report." + nameof(ExportTotalColumn), DedupedNote = "report." + nameof(DedupedNote), Unshared = "report." + nameof(Unshared), ReportGone = "report." + nameof(ReportGone);
@@ -65,6 +66,9 @@ public static class ReportText
         [Overdue] = ("已過期", "Overdue", "เลยกำหนด", "Quá hạn"),
         [DueSoon] = ("快到期", "Due soon", "ใกล้ถึงกำหนด", "Sắp đến hạn"),
         [DueMarked] = ("{0}（{1}）", "{0} ({1})", "{0} ({1})", "{0} ({1})"),
+        [AgeNotDue] = ("未到期", "Not due", "ยังไม่ถึงกำหนด", "Chưa đến hạn"),
+        [AgeRange] = ("{0}–{1} 天", "{0}–{1} days", "{0}–{1} วัน", "{0}–{1} ngày"),
+        [AgeOver] = ("超過 {0} 天", "Over {0} days", "เกิน {0} วัน", "Trên {0} ngày"),
         [ExportTotal] = ("總計", "Total", "รวม", "Tổng"),
         // s3b3 小計與前 N 名：匯出的名次欄名、小計列與其他列的名稱
         [ExportRank] = ("名次", "Rank", "อันดับ", "Hạng"),

@@ -45,7 +45,7 @@ public partial class ReportRunner
         IReadOnlyDictionary<int, ReportCalcResult> ByExpand, IReadOnlyDictionary<int, ReportCalcResult> ByColumnAndExpand);
 
     private static List<ReportGroup> ColumnGroupsOf(ReportLayout layout) =>
-        layout.ColumnGroup is { } colGroup ? [new ReportGroup(colGroup.Field, colGroup.Bucket)] : [];
+        layout.ColumnGroup is { } colGroup ? [new ReportGroup(colGroup.Field, colGroup.Bucket, AgeBreaks: colGroup.AgeBreaks)] : [];
 
     private async Task<ReportResult> RunStatementAsync(
         ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, CancellationToken ct)
@@ -209,7 +209,7 @@ public partial class ReportRunner
         var keys = new List<string>();
         if (layout.ColumnGroup is { } col && drill.ColumnKey is { } colKey && colKey != TotalColumnKey)
         {
-            groups.Add(new ReportGroup(col.Field, col.Bucket));
+            groups.Add(new ReportGroup(col.Field, col.Bucket, AgeBreaks: col.AgeBreaks));
             keys.Add(colKey);
         }
         if (line?.Expand is { } expand && drill.ExpandKey is { } expandKey)

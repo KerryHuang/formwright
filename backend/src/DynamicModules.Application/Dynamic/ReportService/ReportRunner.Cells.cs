@@ -61,10 +61,15 @@ public partial class ReportRunner
         return result;
     }
 
-    /// <summary>分桶鍵放 Text，Date 留著給區間與 min/max。</summary>
+    /// <summary>分桶鍵放 Text，Date 留著給區間與 min/max。帳齡分段（s3c K-06）依執行基準日算距今天數。</summary>
     private static ReportCell ApplyBucket(Bound b, ReportCell cell, RunContext ctx) =>
         ctx.Buckets.TryGetValue(b.Key, out var bucket) && cell is { State: Ok, Date: { } date }
-            ? cell with { Text = ReportDates.BucketKey(date, bucket) }
+            ? cell with
+            {
+                Text = ReportAging.TryDecode(bucket, out var breaks)
+                    ? ReportAging.Key(ReportAging.IndexOf(date, ctx.Basis, breaks))
+                    : ReportDates.BucketKey(date, bucket)
+            }
             : cell;
 
     /// <summary>到期標示的分組鍵後綴：「日期|overdue」「日期|soon」，沒到門檻的照日期本身。</summary>

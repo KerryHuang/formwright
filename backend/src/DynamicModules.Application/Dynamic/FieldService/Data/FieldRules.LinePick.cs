@@ -85,10 +85,15 @@ public static partial class FieldRules
         // 沒有 linePick 但有 derive（唯讀追溯只鎖不推得，s2g1 C-19）一樣驗 derive 的型別與參照目標
         if (pick is null && config.Derive is not { Count: > 0 }) return null;
         if (config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target
-            || await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is not { } line
-            || ModuleRelations.ParentKeyOf(line) is not { } headerKey
-            || await modules.GetByKeyAsync(headerKey, includeChildren: true, ct) is not { } header)
+            || await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is not { } line)
             return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickNeedsDetailTarget));
+        // 表頭追溯（s3c5 K-07 擴充）：目標不是明細模組，候選是目標記錄本身，headerGuard、match 都看目標自己的欄位
+        Module header;
+        if (ModuleRelations.ParentKeyOf(line) is null && config.Relation == ReferenceRelation.HeaderTrace) header = line;
+        else if (ModuleRelations.ParentKeyOf(line) is not { } headerKey
+                 || await modules.GetByKeyAsync(headerKey, includeChildren: true, ct) is not { } detailHeader)
+            return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickNeedsDetailTarget));
+        else header = detailHeader;
         static Field? Active(Module m, long id) =>
             m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
 
@@ -123,6 +128,9 @@ public static partial class FieldRules
             return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickMultipleNotDetail));
         static bool SameType(Field a, Field b) => a.Type == b.Type
             && (a.Type != FieldType.Reference || a.Config.RefTarget?.Kind == b.Config.RefTarget?.Kind && a.Config.RefTarget?.Key == b.Config.RefTarget?.Key);
+        // 預設值可以從數字公式帶到可輸入的數字欄位（例：發票的未收金額公式帶到收款金額，s3c5）
+        static bool NumberInto(Field from, Field to) => TraceService.TraceTotalCalculator.IsNumeric(from)
+            && to.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency;
         foreach (var m in pick?.Match ?? [])
         {
             var candidate = Active(line, m.FieldId) ?? Active(header, m.FieldId);
@@ -135,7 +143,7 @@ public static partial class FieldRules
         {
             var from = Active(line, map.From);
             var to = Active(module, map.To);
-            if (from is null || to is null || to.Id == fieldId || deriveTargets.Contains(to.Id) || map.Convert is not null || !SameType(from, to))
+            if (from is null || to is null || to.Id == fieldId || deriveTargets.Contains(to.Id) || map.Convert is not null || !(SameType(from, to) || NumberInto(from, to)))
                 return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickDefaultsInvalid));
         }
 

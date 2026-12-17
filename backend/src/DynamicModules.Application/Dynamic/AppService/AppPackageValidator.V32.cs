@@ -15,7 +15,8 @@ public static partial class AppPackageValidator
     public const int CoreTwoFormatVersion = 32;
 
     /// <summary>
-    /// 表頭追溯欄位（K-04）：參照欄位、目標是本積木包的非明細模組；不收 linePick、derive（值由一般參照的挑選寫入）；
+    /// 表頭追溯欄位（K-04）：參照欄位、目標是本積木包的非明細模組；格式 34 以下不收 linePick、derive（值由一般參照的挑選寫入），
+    /// 格式 35 起可以手選（K-07 的表頭模式，候選是目標記錄本身，見 LinePickSelector）；
     /// 貢獻欄位不能用（整合欄位的 relation 只收 lineTrace，見 IntegrationLineTrace）。
     /// </summary>
     private static void HeaderTraceReferences(AppPackageData p, List<string> errors)
@@ -27,8 +28,9 @@ public static partial class AppPackageValidator
                 var at = $"{m.Code}.{f.Code}.config";
                 if (p.FormatVersion < CoreTwoFormatVersion) { errors.Add($"{at}.relation: formatVersion {CoreTwoFormatVersion} 才支援 headerTrace"); continue; }
                 if (f.Type != FieldType.Reference) { errors.Add($"{at}.relation: 只有參照欄位可以設為 headerTrace"); continue; }
-                foreach (var key in new[] { "linePick", "derive" }.Where(k => f.Config.TryGetProperty(k, out _)))
-                    errors.Add($"{at}.{key}: headerTrace 欄位不能設定 {key}");
+                if (p.FormatVersion < HeaderPickFormatVersion)
+                    foreach (var key in new[] { "linePick", "derive" }.Where(k => f.Config.TryGetProperty(k, out _)))
+                        errors.Add($"{at}.{key}: formatVersion {HeaderPickFormatVersion} 起 headerTrace 欄位才能設定 {key}");
                 var target = ConfigObject(f.Config, "refTarget");
                 var ok = target is { } t && ConfigString(t, "kind") == ReferenceTarget.ModuleKind && ConfigString(t, "app") is null
                          && modules.TryGetValue(ConfigString(t, "key") ?? "", out var tm) && !FieldsOf(tm).Any(IsDetailReference);

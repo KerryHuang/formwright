@@ -5,7 +5,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Domain.Reports;
 
 /// <summary>
-/// 報表定義（存進 Report.DefinitionJson，camelCase）。Source 是 main|child；Bucket 是 day|week|month|quarter|year；
+/// 報表定義（存進 Report.DefinitionJson，camelCase）。Source 是 main|child；Bucket 是 day|week|month|quarter|year|age（age 見 ReportAging）；
 /// Kind 是 sum|avg|median|min|max|countMain|countChild|countIf|ratio；Viz 是 table|indicator|line|bar|donut。
 /// Filters 為 AND 清單，Op 沿用 FilterOperator 的 camelCase 名稱。
 /// Dataset 見 <see cref="ReportDatasets"/>：null 是模組報表，序列化時不輸出，舊定義的 JSON 逐字不變（看板設計 §7.1）。
@@ -40,10 +40,12 @@ public record ReportFieldRef(string Source, long FieldId, long? ViaFieldId);
 /// BlankLabel：這個分組空值的顯示字（例：批號空白顯示「期初未分批」），null 時照預設顯示「（空白）」。
 /// DueSoonDays：日期分組依執行基準日標示到期狀態——早於基準日標「已過期」，剩餘天數不超過這個數字欄位的值標「快到期」；
 /// 門檻逐列取值（例：品項的提醒天數），只在記憶體路徑計算。兩者 null 時不輸出，舊定義的 JSON 逐字不變（s2g5 §10.5）。
+/// AgeBreaks：Bucket 是 age（依日期距基準日分段，s3c K-06）時的分段界線天數，見 <see cref="ReportAging"/>；null 時不輸出。
 /// </summary>
 public record ReportGroup(ReportFieldRef Field, string? Bucket,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] I18nText? BlankLabel = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportFieldRef? DueSoonDays = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportFieldRef? DueSoonDays = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<int>? AgeBreaks = null);
 
 /// <summary>
 /// Label 是量值的自訂名稱（kr3，看板設計 §18 第 10 點）：有值時欄名依語系取它，否則用自動欄名；null 時不輸出，舊定義的 JSON 逐字不變。

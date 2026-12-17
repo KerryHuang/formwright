@@ -16,9 +16,16 @@ namespace DynamicModules.Application.Dynamic.References;
 /// <summary>可手選的一列：Label 是「表頭標題 #列次 · 列標題」。</summary>
 public sealed record LinePickCandidate(long Id, long HeaderId, string HeaderTitle, string LineNo, string Label, IReadOnlyDictionary<string, JsonElement?> Values);
 
-/// <summary>挑選的環境：追溯列模組、表頭模組與呼叫者的權限（系統身分時權限為 null）。</summary>
-public sealed record LinePickScope(Field Field, Module LineModule, Module HeaderModule, Field ParentField,
-    EffectivePermissions? HeaderPerms, EffectivePermissions? LinePerms);
+/// <summary>
+/// 挑選的環境：追溯列模組、表頭模組與呼叫者的權限（系統身分時權限為 null）。
+/// 表頭模式（ParentField 為 null，s3c5 K-07 擴充）：目標不是明細模組（表頭追溯，例：收款明細挑發票），候選是目標記錄本身，
+/// LineModule 與 HeaderModule 都是目標、兩份權限相同。
+/// </summary>
+public sealed record LinePickScope(Field Field, Module LineModule, Module HeaderModule, Field? ParentField,
+    EffectivePermissions? HeaderPerms, EffectivePermissions? LinePerms)
+{
+    public bool HeaderMode => ParentField is null;
+}
 
 /// <summary>
 /// 可手選明細追溯的候選判斷（s2e 設計 §4.3，T-25）：挑選端點與寫入驗證共用同一個判斷。候選＝追溯列模組中未刪除、表頭未刪除、
@@ -34,7 +41,14 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         if (field.Config is not { LinePick: not null, RefTarget: { Kind: ReferenceTarget.ModuleKind } target }) return null;
         var line = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
         // 追溯列所屬積木包關閉（模組唯讀）時不能再挑（同一般參照「目標模組唯讀不能選新值」）
-        if (!line.IsWritable() || ModuleRelations.DetailFieldOf(line!) is not { } parentField
+        if (!line.IsWritable()) return null;
+        if (ModuleRelations.DetailFieldOf(line!) is null && field.Config.Relation == ReferenceRelation.HeaderTrace)
+        {
+            if (asSystem) return new LinePickScope(field, line!, line!, null, null, null);
+            if ((await guard.AuthorizeAsync(line!, PermissionAction.Read, ct)).Permissions is not { } perms || !line!.TitleVisibleTo(perms)) return null;
+            return new LinePickScope(field, line, line, null, perms, perms);
+        }
+        if (ModuleRelations.DetailFieldOf(line!) is not { } parentField
             || ModuleRelations.ParentKeyOf(line!) is not { } headerKey) return null;
         var header = await modules.GetByKeyAsync(headerKey, includeChildren: true, ct);
         if (!header.IsWritable()) return null;
@@ -89,8 +103,8 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         if (onlyLineId is { } only)
         {
             lines = await records.ListByIdsAsync(scope.LineModule.Id, [only], ct);
-            var ids = lines.Select(l => HeaderOf(scope, RecordValueProcessor.Parse(l.ValuesJson))).OfType<long>().ToList();
-            headers = (await records.ListByIdsAsync(scope.HeaderModule.Id, ids, ct)).ToDictionary(h => h.Id);
+            var ids = lines.Select(l => HeaderOf(scope, l.Id, RecordValueProcessor.Parse(l.ValuesJson))).OfType<long>().ToList();
+            headers = scope.HeaderMode ? lines.ToDictionary(h => h.Id) : (await records.ListByIdsAsync(scope.HeaderModule.Id, ids, ct)).ToDictionary(h => h.Id);
         }
         else
         {
@@ -99,7 +113,7 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
                 : [new FieldValueIn(guardField.Key, pick.HeaderGuard!.OptionIds.Select(o => $"opt_{o}").ToList())];
             headers = (await records.ListWhereValuesInAsync(scope.HeaderModule.Id, guardFilter, scope.HeaderPerms?.Records ?? RecordScope.All, ct))
                 .ToDictionary(h => h.Id);
-            lines = headers.Count == 0 ? [] : await records.ListByRefKeysAsync(scope.ParentField.Id,
+            lines = headers.Count == 0 ? [] : scope.HeaderMode ? [.. headers.Values] : await records.ListByRefKeysAsync(scope.ParentField!.Id,
                 headers.Keys.Select(k => k.ToString(CultureInfo.InvariantCulture)).ToList(), ct);
         }
 
@@ -111,7 +125,7 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         foreach (var line in lines)
         {
             var values = RecordValueProcessor.Parse(line.ValuesJson);
-            if (HeaderOf(scope, values) is not { } headerId || !headers.TryGetValue(headerId, out var header)) continue;
+            if (HeaderOf(scope, line.Id, values) is not { } headerId || !headers.TryGetValue(headerId, out var header)) continue;
             if (inScope is not null && !inScope.Contains(header.Id)) continue;
             if (guardField is not null && !InOptions(RecordValueProcessor.Parse(header.ValuesJson), guardField, pick.HeaderGuard!.OptionIds)) continue;
             if (pick.Where is { } where && !await filter.MatchesAsync(where, scope.LineModule, values, ct)) continue;
@@ -120,8 +134,8 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
                 var headerValues = matches.Any(m => m.OnHeader) ? RecordValueProcessor.Parse(header.ValuesJson) : null;
                 if (matches.Any(m => MatchKey((m.OnHeader ? headerValues! : values).GetValueOrDefault(m.Field.Key)) != m.Want)) continue;
             }
-            var lineNo = scope.LinePerms is { } lp ? RecordAutoNumbers.LineNoOf(scope.LineModule, lp, line.Id, values) : line.Id.ToString(CultureInfo.InvariantCulture);
-            var label = $"{header.Title} #{lineNo} · {line.Title}";
+            var lineNo = scope.HeaderMode ? "" : scope.LinePerms is { } lp ? RecordAutoNumbers.LineNoOf(scope.LineModule, lp, line.Id, values) : line.Id.ToString(CultureInfo.InvariantCulture);
+            var label = scope.HeaderMode ? header.Title : $"{header.Title} #{lineNo} · {line.Title}";
             if (keyword is not null && !header.Title.Contains(keyword, StringComparison.OrdinalIgnoreCase)
                 && !line.Title.Contains(keyword, StringComparison.OrdinalIgnoreCase)) continue;
             result.Add(new LinePickCandidate(line.Id, headerId, header.Title, lineNo, label, values));
@@ -159,8 +173,9 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         };
     }
 
-    private static long? HeaderOf(LinePickScope scope, IReadOnlyDictionary<string, JsonElement?> values) =>
-        values.TryGetValue(scope.ParentField.Key, out var v) && v is { } h && ReferenceHandler.KeyOf(h) is { } k
+    private static long? HeaderOf(LinePickScope scope, long lineId, IReadOnlyDictionary<string, JsonElement?> values) =>
+        scope.ParentField is null ? lineId
+        : values.TryGetValue(scope.ParentField.Key, out var v) && v is { } h && ReferenceHandler.KeyOf(h) is { } k
             && long.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
 
     private static bool InOptions(IReadOnlyDictionary<string, JsonElement?> values, Field field, IReadOnlyCollection<long> optionIds) =>

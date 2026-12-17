@@ -55,6 +55,8 @@ public partial class ReportRunner
             var b = bound[ReportCalculator.KeyOf(r)];
             if (b.Via is not null) return Fail($"viaNotSupported:{b.Field.Id}");
             var f = b.Field;
+            // 帳齡分段依執行基準日逐筆計算，SQL 不分這種段（s3c K-06），退回記憶體路徑
+            if (bucket == ReportAging.Bucket) return Fail($"ageBucketNotPushable:{f.Id}");
             if (!RecordIndexer.ShouldIndex(f)) return Fail($"fieldNotIndexed:{f.Id}");
             if (KindOf(f) is not { } kind) return Fail($"typeNotSupported:{f.Id}");
             _used[f.Id] = f;

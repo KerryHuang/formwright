@@ -194,6 +194,8 @@ public partial class ReportRunner
         if (key.Length == 0) return ctx.BlankLabels.GetValueOrDefault(b.Key) ?? messages.Get(ctx.Lc, ReportText.Blank);
         if (b.MayBeUnavailable && key == ReportCalculator.MissingKey) return messages.Get(ctx.Lc, ReportText.Deleted);
         if (b.MayBeUnavailable && key == ReportCalculator.RestrictedKey) return messages.Get(ctx.Lc, ReportText.NoPermission);
+        if (ctx.Buckets.TryGetValue(b.Key, out var bucket) && ReportAging.TryDecode(bucket, out var breaks) && ReportAging.TryParseKey(key, out var index))
+            return AgeLabel(index, breaks, ctx);
         if (ReportRules.IsDateOnly(b.Field))
         {
             if (key.EndsWith(OverdueSuffix, StringComparison.Ordinal))
@@ -203,6 +205,14 @@ public partial class ReportRunner
         }
         return ValueLabel(b, key, ctx);
     }
+
+    /// <summary>帳齡分段的欄名（s3c K-06）：未到期、「1–30 天」、「超過 90 天」。</summary>
+    private string AgeLabel(int index, IReadOnlyList<int> breaks, RunContext ctx) => ReportAging.Range(index, breaks) switch
+    {
+        (null, _) => messages.Get(ctx.Lc, ReportText.AgeNotDue),
+        ({ } over, null) => messages.Get(ctx.Lc, ReportText.AgeOver, over),
+        ({ } from, { } to) => messages.Get(ctx.Lc, ReportText.AgeRange, from, to),
+    };
 
     /// <summary>Text 裡的鍵換成顯示文字：選項標籤、是否、使用者姓名、參照標題；其他型別鍵就是文字本身。</summary>
     private static string ValueLabel(Bound b, string key, RunContext ctx)

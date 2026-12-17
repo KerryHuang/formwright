@@ -162,7 +162,7 @@ public static class ReportRules
         }
 
         foreach (var g in d.Groups)
-            if (g.Bucket is not null && !Buckets.Contains(g.Bucket)) Add("分桶只能是 day、week、month、quarter、year");
+            if (CheckBucket(g.Bucket, g.AgeBreaks) is { } bucketError) Add(bucketError);
         // 分桶以欄位為單位記錄；同一欄位只要用過分桶就只能出現一次，否則兩個分組會互相覆蓋
         if (d.Groups.GroupBy(g => ReportCalculator.KeyOf(g.Field)).Any(g => g.Count() > 1 && g.Any(x => x.Bucket is not null)))
             Add("同一欄位不可用兩種分桶分組");
@@ -191,6 +191,16 @@ public static class ReportRules
         CheckWindows(d, task, errors);
         CheckLayout(d, task, maxLines, null, errors);
         return errors;
+    }
+
+    /// <summary>
+    /// 分桶：day、week、month、quarter、year，或 age（依日期距基準日分段，s3c K-06）；age 一定要帶合法的分段界線，其他分桶不能帶界線。
+    /// </summary>
+    private static string? CheckBucket(string? bucket, List<int>? ageBreaks)
+    {
+        if (bucket == ReportAging.Bucket) return ReportAging.Validate(ageBreaks);
+        if (ageBreaks is not null) return "只有帳齡分段（age）才能設定分段界線";
+        return bucket is not null && !Buckets.Contains(bucket) ? "分桶只能是 day、week、month、quarter、year、age" : null;
     }
 
     /// <summary>量值的期間基準（s3b4 設計 §7.1）：五種合法組合；非本期的量值需要主要日期欄位與日期區間。</summary>
@@ -228,7 +238,7 @@ public static class ReportRules
         if (layout.ColumnGroup is { } col)
         {
             if (col.Field is null) Add("欄分組必須指定欄位");
-            if (col.Bucket is not null && !Buckets.Contains(col.Bucket)) Add("分桶只能是 day、week、month、quarter、year");
+            if (CheckBucket(col.Bucket, col.AgeBreaks) is { } bucketError) Add(bucketError);
             if (d.Measures.Count != 1) Add("設了欄分組就只能有一個量值");
             if (d.Measures.Any(m => !ReportWindows.IsThisPeriod(m.Window))) Add("設了欄分組，量值的期間只能是本期");
         }

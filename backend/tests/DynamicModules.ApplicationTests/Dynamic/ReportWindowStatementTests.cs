@@ -505,6 +505,47 @@ public class ReportWindowStatementTests : ReportTestBase
         }
     }
 
+    /// <summary>
+    /// 帳齡分段（s3c K-06）：欄分組依日期距基準日（測試的營運今天 2026-11-04）分段，界線是定義資料；
+    /// 未到期、1–30、31–60、超過 90 各一欄（沒有資料的 61–90 不出欄），排序照段的順序，標籤由界線組成；SQL 不分這種段，自動走記憶體路徑。
+    /// </summary>
+    [Fact]
+    public async Task Statement_AgeColumnGroup_BucketsByDaysPastBasis_K06()
+    {
+        await Prepare();
+        await Seed("2026-11-10", "A1", 1, OptOpen);    // 未到期
+        await Seed("2026-11-04", "A1", 2, OptOpen);    // 當天到期：0 天，算未到期
+        await Seed("2026-10-20", "A1", 10, OptOpen);   // 15 天
+        await Seed("2026-10-05", "A2", 20, OptOpen);   // 30 天：落在 1–30
+        await Seed("2026-09-20", "A2", 100, OptOpen);  // 45 天
+        await Seed("2026-07-01", "A1", 1000, OptOpen); // 126 天
+        var lines = new List<ReportLine> { Data("ar", "應收", [F(MainF(Status), "eq", OptOpen)], new ReportExpand(MainF(Note), true)) };
+        var d = Def(measures: [M("s", "sum", MainF(Amount))]) with
+        {
+            Layout = new ReportLayout(ReportLayout.Kinds.Statement, new ReportColumnGroup(MainF(Due), ReportAging.Bucket, [30, 60, 90]), lines), Viz = "table",
+        };
+
+        foreach (var engine in new[] { ReportEngineMode.MemoryOnly, ReportEngineMode.Auto })
+        {
+            var r = await RunWith(d, engine, new ReportRunOptions(null, null));
+            r.Statement!.Columns.Select(c => c.Key).Should().Equal("age|00", "age|01", "age|02", "age|04", ReportRunner.TotalColumnKey);
+            r.Statement.Columns.Take(4).Select(c => c.Label).Should().Equal("未到期", "1–30 天", "31–60 天", "超過 90 天");
+            Line(r, "ar").Values.Should().Equal(new decimal?[] { 3, 30, 100, 1000, 1133 });
+            Line(r, "ar").Children!.Single(c => c.Label == "A2").Values.Should().Equal(new decimal?[] { null, 20, 100, null, 120 });
+        }
+    }
+
+    [Fact]
+    public async Task Group_AgeBucket_AlsoWorksAsRowGroup_K06()
+    {
+        await Prepare();
+        await Seed("2026-10-20", "A1", 10, OptOpen);
+        await Seed("2026-07-01", "A1", 1000, OptOpen);
+        var d = Def(measures: [M("s", "sum", MainF(Amount))], groups: [new ReportGroup(MainF(Due), ReportAging.Bucket, AgeBreaks: [30])]);
+        var r = await RunWith(d, ReportEngineMode.Auto, new ReportRunOptions(null, null));
+        r.Groups!.Select(x => (x.GroupLabels[0], x.Values["s"])).Should().Equal(("1–30 天", (decimal?)10), ("超過 30 天", (decimal?)1000));
+    }
+
     [Fact]
     public async Task Statement_Validation_Rules_T_ST4()
     {
@@ -539,6 +580,12 @@ public class ReportWindowStatementTests : ReportTestBase
         var windowed = Statement(IncomeLines(), new ReportColumnGroup(MainF(Due), "month"), Closing);
         (await Save(windowed)).Should().Contain("只能是本期");
         (await Save(Statement([Data("a", "甲", null), Data("a", "乙", null)]))).Should().Contain("重複");
+        // 帳齡分段一定要帶遞增的正整數界線；其他分桶不能帶界線（s3c K-06）
+        (await Save(Statement(IncomeLines(), new ReportColumnGroup(MainF(Due), ReportAging.Bucket)))).Should().Contain("帳齡分段要有 1 到");
+        (await Save(Statement(IncomeLines(), new ReportColumnGroup(MainF(Due), ReportAging.Bucket, [60, 30])))).Should().Contain("由小到大");
+        (await Save(Statement(IncomeLines(), new ReportColumnGroup(MainF(Due), "month", [30])))).Should().Contain("只有帳齡分段");
+        (await Save(Statement(IncomeLines(), new ReportColumnGroup(MainF(Note), ReportAging.Bucket, [30])))).Should().Contain("不是日期欄位");
+        (await Save(Statement(IncomeLines(), new ReportColumnGroup(MainF(Due), ReportAging.Bucket, [30, 60, 90])))).Should().BeEmpty();
     }
 
     [Fact]

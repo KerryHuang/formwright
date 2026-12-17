@@ -160,11 +160,32 @@ public class AppSchemaTests
     }
 
     /// <summary>
+    /// 格式 35（s3c5）才有的寫法拿掉（對照 AppJson.Format35KeysInOlderFormat）：用帳齡分段的報表整份拿掉（連同引用它的儀表板卡片不處理：內建套件沒有），
+    /// headerTrace 欄位的 linePick、derive 拿掉（值改由一般參照的挑選寫入）。
+    /// </summary>
+    internal static void StripFormat35(JsonNode package)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
+        static bool Aging(JsonObject g) => g.ContainsKey("ageBreaks") || g["bucket"]?.GetValue<string>() == "age";
+        if (package["reports"] is JsonArray reports)
+            foreach (var r in Objects(reports).Where(r => r["definition"] is JsonObject d
+                         && (Objects(d["groups"]).Any(Aging) || d["layout"]?["columnGroup"] is JsonObject c && Aging(c))))
+                reports.Remove(r);
+        foreach (var config in Objects(package["modules"]).SelectMany(m => Objects(m["blocks"])).SelectMany(b => Objects(b["fields"]))
+                     .Select(f => f["config"]).OfType<JsonObject>().Where(c => c["relation"]?.GetValue<string>() == "headerTrace"))
+        {
+            config.Remove("linePick");
+            config.Remove("derive");
+        }
+    }
+
+    /// <summary>
     /// 格式 34（s3c4）才有的寫法拿掉（對照 AppJson.Format34KeysInOlderFormat）：事件 set 的 $self、整合欄位 linePick 的 multiple／match／defaults、
     /// derivedFrom 讀夥伴欄位的整合欄位（連同引用它們的履約來源；整合只剩這些就整個拿掉）。
     /// </summary>
     internal static void StripFormat34(JsonNode package)
     {
+        StripFormat35(package);
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
         var events = Objects(package["events"]).Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["events"])));
         foreach (var fx in events.SelectMany(e => Objects(e["effects"])))

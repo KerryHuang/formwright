@@ -74,8 +74,9 @@ public record AppPackageData(
     ///     defaultChain 一層的 when（K-08）、轉換明細的 anyOf 與條件的 onEmpty（K-11）；31 以下帶了整份拒絕。
     /// 33：#509 出廠記錄的參照欄位寫 {by, value}（依同積木包目標模組的唯一欄位找出廠記錄）；32 以下帶了整份拒絕。
     /// 34：s3c4 事件 set[].from 的 $self（來源記錄本身的 Id）、整合欄位 derivedFrom 經手選追溯讀夥伴模組的欄位、整合欄位 linePick 的 multiple／match／defaults；33 以下帶了整份拒絕。
+    /// 35：s3c5 報表分組與欄分組的帳齡分段（bucket age、ageBreaks，K-06）、headerTrace 欄位的 linePick／derive（K-07 表頭模式）；34 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 34;
+    public const int CurrentFormatVersion = 35;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -300,9 +301,11 @@ public record AppReportChild(string Module, string LinkField);
 /// <summary>Field 是限定欄位名；沿參照帶出標題時為 null。Via 是來源模組上的參照欄位（限定名）。</summary>
 public record AppReportFieldRef(string Source, string? Field, string? Via);
 
+/// <summary>AgeBreaks：bucket 是 age 時的帳齡分段界線（格式 35，s3c K-06）。</summary>
 public record AppReportGroup(AppReportFieldRef Field, string? Bucket,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] I18nText? BlankLabel = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppReportFieldRef? DueSoonDays = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppReportFieldRef? DueSoonDays = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<int>? AgeBreaks = null);
 
 /// <summary>Label 是量值名稱（同 ReportMeasure.Label，格式 11 起）：字串（＝只有繁中）或多語物件；沒有就不寫。</summary>
 public record AppReportMeasure(
@@ -316,7 +319,8 @@ public record AppReportLayout(string Kind, AppReportColumnGroup? ColumnGroup, Li
     public List<AppReportLine> Lines { get; init; } = Lines ?? [];
 }
 
-public record AppReportColumnGroup(AppReportFieldRef Field, string? Bucket);
+public record AppReportColumnGroup(AppReportFieldRef Field, string? Bucket,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<int>? AgeBreaks = null);
 
 public record AppReportLine(
     string Id, string Type,

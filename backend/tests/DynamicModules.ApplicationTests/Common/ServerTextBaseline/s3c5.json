@@ -1,0 +1,20 @@
+{
+  "report.AgeNotDue": {
+    "zh-TW": "未到期",
+    "en-US": "Not due",
+    "th": "ยังไม่ถึงกำหนด",
+    "vi": "Chưa đến hạn"
+  },
+  "report.AgeRange": {
+    "zh-TW": "{0}–{1} 天",
+    "en-US": "{0}–{1} days",
+    "th": "{0}–{1} วัน",
+    "vi": "{0}–{1} ngày"
+  },
+  "report.AgeOver": {
+    "zh-TW": "超過 {0} 天",
+    "en-US": "Over {0} days",
+    "th": "เกิน {0} วัน",
+    "vi": "Trên {0} ngày"
+  }
+}

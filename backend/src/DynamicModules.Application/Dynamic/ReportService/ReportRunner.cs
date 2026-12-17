@@ -69,7 +69,8 @@ public partial class ReportRunner(
     /// </summary>
     private sealed record RunContext(
         LocaleContext Lc, IReadOnlyDictionary<string, string> UserNames, Dictionary<(string, string), string> Titles,
-        IReadOnlyDictionary<string, string> Buckets, IReadOnlyDictionary<string, string> BlankLabels, TimeSpan BusinessOffset, IMessageCatalog Messages)
+        IReadOnlyDictionary<string, string> Buckets, IReadOnlyDictionary<string, string> BlankLabels, TimeSpan BusinessOffset, IMessageCatalog Messages,
+        DateOnly Basis = default)
     {
         public string Locale => Lc.Locale;
         public FieldDisplayContext Display => new(Lc.Locale, BusinessOffset, Lc.Fallbacks, Messages);
@@ -239,7 +240,7 @@ public partial class ReportRunner(
 
         // 日期區間與執行上下文在載入前就定好：SQL 路徑與記憶體路徑共用
         var (_, resolved, applied) = await ResolveRangeAsync(d, o, basis, ct, windows);
-        var ctx = new RunContext(lc, await UserNamesAsync(bound.Values, ct), [], BucketsOf(d), BlankLabelsOf(d, lc), offset, messages);
+        var ctx = new RunContext(lc, await UserNamesAsync(bound.Values, ct), [], BucketsOf(d), BlankLabelsOf(d, lc), offset, messages, basis);
 
         // 5a. 能在資料庫端聚合就不載入記錄；不能（或證明不了與記憶體路徑相同）就帶著原因走記憶體路徑
         var fallbackReasons = new List<string>();
@@ -404,11 +405,15 @@ public partial class ReportRunner(
         return labels;
     }
 
-    /// <summary>日期分組的分桶（鍵是欄位鍵）；列結構報表的欄分組也算（它是唯一用分桶的分組）。</summary>
+    /// <summary>
+    /// 日期分組的分桶（鍵是欄位鍵）；列結構報表的欄分組也算（它是唯一用分桶的分組）。
+    /// 帳齡分段（s3c K-06）的值帶上界線（<see cref="ReportAging.Encode"/>），分桶與標籤都從這裡取。
+    /// </summary>
     private static Dictionary<string, string> BucketsOf(ReportDefinition d)
     {
-        var buckets = d.Groups.Where(g => g.Bucket is not null).ToDictionary(g => ReportCalculator.KeyOf(g.Field), g => g.Bucket!);
-        if (d.Layout?.ColumnGroup is { Bucket: not null } col) buckets.TryAdd(ReportCalculator.KeyOf(col.Field), col.Bucket);
+        static string Of(string bucket, List<int>? breaks) => bucket == ReportAging.Bucket ? ReportAging.Encode(breaks ?? []) : bucket;
+        var buckets = d.Groups.Where(g => g.Bucket is not null).ToDictionary(g => ReportCalculator.KeyOf(g.Field), g => Of(g.Bucket!, g.AgeBreaks));
+        if (d.Layout?.ColumnGroup is { Bucket: not null } col) buckets.TryAdd(ReportCalculator.KeyOf(col.Field), Of(col.Bucket, col.AgeBreaks));
         return buckets;
     }
 

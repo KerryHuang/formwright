@@ -99,7 +99,7 @@ public static partial class AppReportCodec
 
         ReportLayout? layout = null;
         if (d.Layout is { } l0)
-            layout = new ReportLayout(l0.Kind, l0.ColumnGroup is { } cg && Ref(cg.Field) is { } cgf ? new ReportColumnGroup(cgf, cg.Bucket) : null,
+            layout = new ReportLayout(l0.Kind, l0.ColumnGroup is { } cg && Ref(cg.Field) is { } cgf ? new ReportColumnGroup(cgf, cg.Bucket, cg.AgeBreaks) : null,
                 [.. l0.Lines.Select(line => new ReportLine(line.Id, line.Type, line.Label,
                     line.Filters?.Select(Filter).OfType<ReportFilter>().ToList(), Ref(line.ValueField),
                     line.Expand is { } ex && Ref(ex.Field) is { } exf ? new ReportExpand(exf, ex.HideZero) : null,
@@ -109,7 +109,7 @@ public static partial class AppReportCodec
         var def = new ReportDefinition(
             d.Version, main ?? "", child,
             d.Columns.Select(Ref).OfType<ReportFieldRef>().ToList(),
-            d.Groups.Select(g => Ref(g.Field) is { } r ? new ReportGroup(r, g.Bucket, g.BlankLabel, Ref(g.DueSoonDays)) : null).OfType<ReportGroup>().ToList(),
+            d.Groups.Select(g => Ref(g.Field) is { } r ? new ReportGroup(r, g.Bucket, g.BlankLabel, Ref(g.DueSoonDays), g.AgeBreaks) : null).OfType<ReportGroup>().ToList(),
             d.Measures.Select(m => new ReportMeasure(m.Id, m.Kind, Ref(m.Field), Filter(m.Condition), m.Label, Window: m.Window)).ToList(),
             d.Filters.Select(Filter).OfType<ReportFilter>().ToList(),
             Ref(d.PrimaryDateField), d.DateRange,
@@ -189,7 +189,7 @@ public static partial class AppReportCodec
 
         AppReportLayout? layout = null;
         if (d.Layout is { } l0)
-            layout = new AppReportLayout(l0.Kind, l0.ColumnGroup is { } cg && Ref(cg.Field) is { } cgf ? new AppReportColumnGroup(cgf, cg.Bucket) : null,
+            layout = new AppReportLayout(l0.Kind, l0.ColumnGroup is { } cg && Ref(cg.Field) is { } cgf ? new AppReportColumnGroup(cgf, cg.Bucket, cg.AgeBreaks) : null,
                 [.. (l0.Lines ?? []).Select(line => new AppReportLine(line.Id, line.Type, line.Label,
                     line.Filters?.Select(Filter).OfType<AppReportFilter>().ToList(), Ref(line.ValueField),
                     line.Expand is { } ex && Ref(ex.Field) is { } exf ? new AppReportExpand(exf, ex.HideZero) : null,
@@ -198,7 +198,7 @@ public static partial class AppReportCodec
             d.Version, Module(d.MainModuleKey),
             d.Child is { } c ? new AppReportChild(Module(c.ModuleKey), Field(c.LinkFieldId) ?? "") : null,
             (d.Columns ?? []).Select(Ref).OfType<AppReportFieldRef>().ToList(),
-            (d.Groups ?? []).Select(g => Ref(g.Field) is { } r ? new AppReportGroup(r, g.Bucket, g.BlankLabel, Ref(g.DueSoonDays)) : null).OfType<AppReportGroup>().ToList(),
+            (d.Groups ?? []).Select(g => Ref(g.Field) is { } r ? new AppReportGroup(r, g.Bucket, g.BlankLabel, Ref(g.DueSoonDays), g.AgeBreaks) : null).OfType<AppReportGroup>().ToList(),
             (d.Measures ?? []).Select(m => new AppReportMeasure(m.Id, m.Kind, Ref(m.Field), Filter(m.Condition), m.Label, m.Window)).ToList(),
             (d.Filters ?? []).Select(Filter).OfType<AppReportFilter>().ToList(),
             Ref(d.PrimaryDateField), d.DateRange,

@@ -181,11 +181,22 @@
       "$comment": "格式 32 以下的出廠記錄值不收物件（#509 參照欄位的 {by, value}），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 32 } }, "required": ["formatVersion"] },
       "then": { "properties": { "seedRecords": { "items": { "properties": { "values": { "additionalProperties": { "not": { "type": "object" } } } } } } } }
+    },
+    {
+      "$comment": "格式 34 以下不收格式 35 的鍵（s3c5）：報表分組與欄分組的帳齡分段（bucket age、ageBreaks，K-06）、headerTrace 欄位的 linePick 與 derive（K-07 表頭模式），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 34 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "properties": { "config": {
+          "if": { "properties": { "relation": { "const": "headerTrace" } }, "required": ["relation"] },
+          "then": { "not": { "anyOf": [ { "required": ["linePick"] }, { "required": ["derive"] } ] } } } } } } } } } } } },
+        "reports": { "items": { "properties": { "definition": { "properties": {
+          "groups": { "items": { "not": { "anyOf": [ { "required": ["ageBreaks"] }, { "properties": { "bucket": { "const": "age" } }, "required": ["bucket"] } ] } } },
+          "layout": { "properties": { "columnGroup": { "not": { "anyOf": [ { "required": ["ageBreaks"] }, { "properties": { "bucket": { "const": "age" } }, "required": ["bucket"] } ] } } } } } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -503,7 +514,9 @@
             "description": "格式 27 起（s3b4）：列結構（損益表式）。kind 目前只有 statement；groups 必須空，不收 subtotals、topN，viz 只能 table；columnGroup 設了就只能一個量值且只能本期。列數上限讀政策 report.maxStatementLines。公式列的運算式只收四則、括號、ROUND、IF，用 {列代號} 引用其他列的顯示值。",
             "properties": {
               "kind": { "const": "statement" },
-              "columnGroup": { "type": "object", "required": ["field"], "properties": { "field": { "type": "object" }, "bucket": { "enum": ["day", "week", "month", "quarter", "year", null] } } },
+              "columnGroup": { "type": "object", "required": ["field"], "properties": { "field": { "type": "object" }, "bucket": { "enum": ["day", "week", "month", "quarter", "year", "age", null] },
+                "ageBreaks": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "integer", "minimum": 1, "maximum": 3650 },
+                  "description": "格式 35 起（s3c5 K-06）：bucket 是 age 時的分段界線天數（由小到大），依日期距報表基準日分成未到期、1～第一個界線……、超過最後一個界線。" } } },
               "lines": { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": "object", "required": ["id", "type", "label"],
                 "properties": {
                   "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$" },

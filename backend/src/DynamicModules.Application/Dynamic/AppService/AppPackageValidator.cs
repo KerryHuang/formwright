@@ -339,10 +339,13 @@ public static partial class AppPackageValidator
             if (prop.Name == "derive")
             {
                 if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
-                // 唯讀追溯只鎖不推得（s2g1 C-19）；格式 20 起可手選的套件追溯（linePick）也可推得（s2g2 C-14）
-                if (RelationOf(f.Config) != ReferenceRelation.LineTrace
-                    || !(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == JsonValueKind.True || f.Config.TryGetProperty("linePick", out _)))
-                    errors.Add($"{at}: config.derive 只能設在唯讀或可手選的明細追溯欄位");
+                // 唯讀追溯只鎖不推得（s2g1 C-19）；格式 20 起可手選的套件追溯（linePick）也可推得（s2g2 C-14）；
+                // 格式 35 起可手選的表頭追溯也可推得（s3c5，格式由 HeaderTraceReferences 把關）
+                var pickable = f.Config.TryGetProperty("linePick", out _);
+                if (RelationOf(f.Config) == ReferenceRelation.HeaderTrace ? !pickable
+                    : RelationOf(f.Config) != ReferenceRelation.LineTrace
+                      || !(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == JsonValueKind.True || pickable))
+                    errors.Add($"{at}: config.derive 只能設在唯讀或可手選的明細追溯欄位，或可手選的表頭追溯欄位");
                 if (prop.Value.ValueKind != JsonValueKind.Array || prop.Value.EnumerateArray().Any(x =>
                         x.ValueKind != JsonValueKind.Object || ConfigString(x, "from") is null || ConfigString(x, "to") is null))
                     errors.Add($"{at}: config.derive 要寫 [{{ from, to }}]");
@@ -350,7 +353,8 @@ public static partial class AppPackageValidator
             if (prop.Name == "linePick")
             {
                 if (formatVersion < ReturnFormatVersion) { errors.Add($"{at}: formatVersion {ReturnFormatVersion} 才支援 config.{prop.Name}"); continue; }
-                if (RelationOf(f.Config) != ReferenceRelation.LineTrace) errors.Add($"{at}: config.linePick 只能設在明細追溯欄位");
+                if (RelationOf(f.Config) is not (ReferenceRelation.LineTrace or ReferenceRelation.HeaderTrace))
+                    errors.Add($"{at}: config.linePick 只能設在明細追溯或表頭追溯欄位");
                 ModuleLinePickShape(at, prop.Value, errors);
             }
             if (prop.Name == "parentFilter")
@@ -499,6 +503,7 @@ public static partial class AppPackageValidator
         Format16Structure(p, fieldNames, errors);
         Format17Structure(p, fieldNames, errors);
         Format34Structure(p, errors);
+        Format35Structure(p, errors);
         FulfillsReferences(p, fieldNames, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);
