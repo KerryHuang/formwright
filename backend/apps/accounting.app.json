@@ -4226,14 +4226,12 @@
                   "kind": "module",
                   "key": "sinv"
                 },
-                "refGuard": [
-                  {
-                    "field": "sinv.status",
-                    "in": [
-                      "issued"
-                    ]
-                  }
-                ],
+                "refGuard": {
+                  "field": "sinv.status",
+                  "in": [
+                    "issued"
+                  ]
+                },
                 "fill": {
                   "mode": "lock",
                   "map": [

@@ -95,7 +95,8 @@ public sealed partial class AppExporter(
     /// </summary>
     private sealed record MasterView(
         App Master, string MemberCode, Module Source, string Symbol, TemplateModule Module, AppReportCodec.Names Names,
-        Dictionary<long, string> OwnFields, Dictionary<long, string> OwnBlocks, Dictionary<TemplateField, long> FieldIds);
+        Dictionary<long, string> OwnFields, Dictionary<long, string> OwnBlocks, Dictionary<TemplateField, long> FieldIds,
+        ExportCodes Codes, bool Warnings);
 
     /// <param name="compare">
     /// 比對模式（套件更新設計 §6.1，T4）：升級預覽的現況 C。一般應用程式也帶停用欄位（停用是「啟用狀態」這個屬性，不是刪除）。
@@ -176,6 +177,16 @@ public sealed partial class AppExporter(
             templateOf: key => external.TryGetValue(key, out var e) && e.Kind == AppKind.Template ? e.App : null);
         warnings.AddRange(exported.Warnings);
         var names = masterNames is null ? exported.Names : AppReportCodec.Names.Or(exported.Names, masterNames);
+        // 貢獻欄位的設定也可能引用本應用程式自己的模組（s3c4：品項的收入科目守衛、啟用過濾引用會計科目的欄位），
+        // 主檔逐一匯出時還沒有本應用程式的符號而被略過；有略過的主檔模組帶全部符號再匯出一次，否則守衛在匯出檔與升級比對的現況裡消失
+        for (var i = 0; i < views.Count; i++)
+            if (views[i].Warnings)
+            {
+                var v = views[i];
+                var again = await templates.ExportMembersAsync([v.Source], _ => v.Symbol, key => Target(key, record: false), ct, v.Codes,
+                    includeInactive: true, external: names);
+                views[i] = v with { Module = again.Modules.Single(), Names = again.Names, FieldIds = again.FieldIds, Warnings = again.Warnings.Count > 0 };
+            }
 
         // 群組：Key 當代號（自動產生的 g-xxxx 含連字號，換成合法代號）；用到才輸出。模組權限、貢獻權限、欄位例外共用這一個（第二輪必修 2）
         var groupList = (await permissions.ListGroupsAsync(ct)).OrderBy(g => g.Id).ToList();
@@ -397,7 +408,7 @@ public sealed partial class AppExporter(
                 var exported = await templates.ExportMembersAsync([module], _ => symbol, target, ct, book.Codes, includeInactive: true);
                 if (exported.Warnings.Count > 0) retry.Add((views.Count, book.Codes));
                 views.Add(new MasterView(master, member.Code, module, symbol, exported.Modules.Single(), exported.Names, book.OwnFields, book.OwnBlocks,
-                    exported.FieldIds));
+                    exported.FieldIds, book.Codes, exported.Warnings.Count > 0));
             }
         }
         if (retry.Count == 0 || views.Count < 2) return views;
@@ -406,7 +417,7 @@ public sealed partial class AppExporter(
         {
             var v = views[index];
             var again = await templates.ExportMembersAsync([v.Source], _ => v.Symbol, target, ct, codes, includeInactive: true, external: all);
-            views[index] = v with { Module = again.Modules.Single(), Names = again.Names, FieldIds = again.FieldIds };
+            views[index] = v with { Module = again.Modules.Single(), Names = again.Names, FieldIds = again.FieldIds, Warnings = again.Warnings.Count > 0 };
         }
         return views;
     }
