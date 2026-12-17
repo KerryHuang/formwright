@@ -4,7 +4,7 @@ import { useQuasar } from 'quasar';
 import { useForm } from 'vee-validate';
 import { computed, onMounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { defaultChainPatch } from 'src/domain/dynamic/default-chain';
+import { defaultChainPatch, isAutoValue } from 'src/domain/dynamic/default-chain';
 import { derivedLocks, fillPatch, fillReferenceInfos, fromUserLocks, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { isInLockedPeriod } from 'src/domain/dynamic/period-lock-types';
@@ -171,11 +171,14 @@ const storedRuleState = computed(() => stored.value && ruleStateOf(props.schema,
 // (not required-checked here, 走查 W1); the server is the real guard. A follow fromUser field (hr1a) locks the same way.
 const derivedFrom = computed(() => new Map([...derivedLocks(fields.value, formValues.value), ...fromUserLocks(fields.value, formValues.value)]));
 
+const chainFilledKeys = computed(() => fields.value.filter((f) => f.config.defaultChain?.length).map((f) => f.key));
 const { handleSubmit, values, errors, setErrors, setFieldValue, resetForm } = useForm({
   // Identity `cast`: vee-validate would otherwise rewrite the model with zod-normalized values (e.g. trimmed text).
   validationSchema: computed(() => ({
     ...toTypedSchema(buildZodSchema(props.schema, props.mode, props.record, ruleState.value, {
-      storedRuleState: storedRuleState.value, locale: locale.value, t, serverFilled: new Set(derivedFrom.value.keys()),
+      storedRuleState: storedRuleState.value, locale: locale.value, t,
+      // 帶值鏈欄位由伺服器求值（s3c5 走查）：留空可送出，帶不到時由後端擋
+      serverFilled: new Set([...derivedFrom.value.keys(), ...chainFilledKeys.value]),
     })),
     cast: (v: unknown) => v,
   })),
@@ -230,11 +233,15 @@ watch(() => fillFields.value.map((f) => values[f.key] ?? null), syncFill);
 onMounted(syncFill); // a prefilled reference on create
 
 // 表頭帶值鏈預覽（s3c5 走查）：鏈上只有本表頭參照的欄位（例：幣別跟著收款帳戶），選了參照就讀來源帶入；
-// 查表、旗標、條件的鏈由伺服器求值。只是預覽，存檔以後端重算為準。
-const headerChainFields = computed(() => fields.value.filter((f) => f.config.defaultChain?.length
-  && f.config.defaultChain.every((l) => !l.parent && !l.lookup && !l.flaggedFieldId && !l.when)));
-const headerChainRefs = computed(() => [...new Set(headerChainFields.value.flatMap((f) => f.config.defaultChain!.map((l) => `f_${l.refFieldId}`)))]);
-const chainAuto: Record<string, unknown> = {};
+// 查表、旗標、條件的鏈由伺服器求值。只是預覽，存檔以後端重算為準。編輯時 onCreateOnly 的層不求值（同後端）。
+const chainLinks = (f: SchemaField) => (f.config.defaultChain ?? []).filter((l) => props.mode === 'create' || !l.onCreateOnly);
+const headerChainFields = computed(() => fields.value.filter((f) => chainLinks(f).length
+  && chainLinks(f).every((l) => !l.parent && !l.lookup && !l.flaggedFieldId && !l.when)));
+const headerChainRefs = computed(() => [...new Set(headerChainFields.value.flatMap((f) => chainLinks(f).map((l) => `f_${l.refFieldId}`)))]);
+/** 上次自動帶入的值：存檔時值還等於它就不送，交後端求值（s3c5 複審必修 4）。 */
+let chainAuto: Record<string, unknown> = {};
+/** 帶入的參照值的標題（照一般參照的顯示方式，s3c5 走查）。 */
+const chainReferences = ref<Record<string, ReferenceInfo>>({});
 async function syncHeaderChain() {
   if (!headerChainFields.value.length) return;
   const start = Object.fromEntries(headerChainRefs.value.map((k) => [k, values[k] ?? null]));
@@ -245,14 +252,20 @@ async function syncHeaderChain() {
     if (!cache.has(n)) cache.set(n, dynamicApi.getRecord(n).catch(() => undefined));
     return cache.get(n)!;
   };
-  const candidates = await Promise.all(headerChainFields.value.map((f) => Promise.all(f.config.defaultChain!.map(
-    async (l) => (await source(start[`f_${l.refFieldId}`]))?.values[`f_${l.fieldId}`] ?? null))));
+  const read = await Promise.all(headerChainFields.value.map((f) => Promise.all(chainLinks(f).map(async (l) => {
+    const record = await source(start[`f_${l.refFieldId}`]);
+    return { value: record?.values[`f_${l.fieldId}`] ?? null, info: record?.references?.[`f_${l.fieldId}`] };
+  }))));
   // 讀來源時使用者又改了參照：放棄這次結果（watch 會再算）
   if (headerChainRefs.value.some((k) => !sameValue(values[k], start[k]))) return;
   headerChainFields.value.forEach((f, i) => {
-    for (const [key, value] of Object.entries(defaultChainPatch(f.key, candidates[i]!, values as Record<string, unknown>,
+    const layers = read[i]!;
+    for (const [key, value] of Object.entries(defaultChainPatch(f.key, layers.map((l) => l.value), values as Record<string, unknown>,
       props.mode === 'edit' ? snapshot : undefined, chainAuto))) {
       chainAuto[key] = value;
+      const { [key]: _old, ...rest } = chainReferences.value;
+      const info = layers.find((l) => sameValue(l.value, value))?.info;
+      chainReferences.value = value !== null && info ? { ...rest, [key]: info } : rest;
       if (!sameValue(values[key], value)) setFieldValue(key, value);
     }
   });
@@ -364,9 +377,11 @@ const submitValid = handleSubmit((parsed) => {
   }
   uidAt.value = at;
   subUidAt.value = subAt;
-  if (props.mode === 'create') return emit('submit', parsed, details);
+  // 還等於自動帶入值的欄位不送，交後端照鏈求值（s3c5 複審必修 4）
+  const auto = (key: string) => isAutoValue(key, values as Record<string, unknown>, chainAuto);
+  if (props.mode === 'create') return emit('submit', Object.fromEntries(Object.entries(parsed).filter(([key]) => !auto(key))), details);
   // Compare the form model, not zod's normalized output (R23h).
-  const changed = fields.value.filter((f) => !sameValue(values[f.key], snapshot[f.key]));
+  const changed = fields.value.filter((f) => !sameValue(values[f.key], snapshot[f.key]) && !auto(f.key));
   emit('submit', Object.fromEntries(changed.map((f) => [f.key, parsed[f.key]])), details);
 });
 const onSubmit = (e?: Event) => {
@@ -388,6 +403,8 @@ watch(() => props.record, () => {
   const opening = openingValues();
   lastValues = { ...opening };
   for (const f of fillFields.value) appliedRef[f.key] = snapshot[f.key] ?? null; // a reload is not a user pick
+  chainAuto = {};
+  chainReferences.value = {};
   resetForm({ values: opening });
   detailRows.value = initialRows();
   uidAt.value = {};
@@ -428,7 +445,7 @@ watch(() => props.record, () => {
               <DynamicField
                 :field="f" :readonly="fieldReadonly(f)"
                 :required="(ruleState.required.has(f.id) || f.key === statusKey) && !fieldReadonly(f)" :allowed-options="allowedFor(f)"
-                :reference="fillReferences[f.key] ?? (record?.references ?? references)?.[f.key]"
+                :reference="fillReferences[f.key] ?? chainReferences[f.key] ?? (record?.references ?? references)?.[f.key]"
                 :parent-value="f.reference?.parent ? values[f.reference.parent.field] : undefined" :self-rows="selfRowsOf(f)"
               />
               <div v-if="periodLockHint(f)" class="text-caption text-warning q-mt-xs" :data-testid="`period-lock-hint-${f.key}`">{{ periodLockHint(f) }}</div>
