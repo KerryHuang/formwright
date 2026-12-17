@@ -191,4 +191,69 @@ public sealed class SafeDeleteMaskApiTests : IDisposable
         }
         Query(_app, db => db.Set<Field>().Any(x => x.Id == f.Id)).Should().BeTrue();
     }
+
+    /// <summary>
+    /// #506：一般設計者刪欄位、區塊、模組，被別人兩張沒分享的報表引用時，預檢與三個刪除命令被擋的 409 都只回一條
+    /// 「你看不到的引用來源 2 個」，不帶名稱與 id；自己的報表照常列出。
+    /// 筆數不符的 409 只在可以刪（沒有任何擋下項目）時才會出現，回應不帶引用來源。
+    /// </summary>
+    [Fact]
+    public async Task Designer_OthersUnsharedReports_MaskedOnEveryCheckAndBlockedDelete()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        var spare = await AddField(_admin, key, "text");
+        await Activate(_admin, key);
+        await Deactivate(f.Id);
+        await Deactivate(spare.Id);
+        EnsureUser(_app, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        EnsureUser(_app, "design07", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        var def = ReportDefinition.Serialize(new ReportDefinition(1, key, null, [new ReportFieldRef("main", f.Id, null)], [], [], [], null, null, [], "table"));
+        long ownReport = 0;
+        var secrets = new List<long>();
+        AuthDb(db =>
+        {
+            db.Set<UserProgramPrivilege>().Add(new UserProgramPrivilege
+                { UserId = "design07", ProgramCode = SystemProgramCodes.Designer, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true });
+            var own = new Report { OwnerUserId = "design07", NameI18n = TestI18n.ZhOnly("設計者自己的報表"), DefinitionJson = def, RowVersion = "x" };
+            var secret1 = new Report { OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的秘密報表一"), DefinitionJson = def, RowVersion = "x" };
+            var secret2 = new Report { OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的秘密報表二"), DefinitionJson = def, RowVersion = "x" };
+            db.AddRange(own, secret1, secret2);
+            db.SaveForTests();
+            (ownReport, secrets) = (own.Id, [secret1.Id, secret2.Id]);
+        });
+        var designer = _app.AsUser("design07");
+
+        var responses = new List<(string Label, HttpResponseMessage Res)>
+        {
+            ("欄位預檢", await designer.GetAsync($"{Base}/fields/{f.Id}/delete-check")),
+            ("刪欄位", await designer.DeleteAsync($"{Base}/fields/{f.Id}?purged=0")),
+            ("區塊預檢", await designer.GetAsync($"{Base}/blocks/{f.BlockId}/delete-check")),
+            ("刪區塊", await designer.DeleteAsync($"{Base}/blocks/{f.BlockId}?purged=0")),
+            ("模組預檢", await designer.GetAsync($"{Base}/modules/{key}/delete-check")),
+            ("刪模組", await designer.DeleteAsync($"{Base}/modules/{key}?purged=0")),
+        };
+        foreach (var (label, res) in responses)
+        {
+            res.StatusCode.Should().Be(label.StartsWith("刪") ? HttpStatusCode.Conflict : HttpStatusCode.OK, label);
+            var body = await JsonOf(res);
+            var raw = body.GetRawText();
+            body.GetProperty("canDelete").GetBoolean().Should().BeFalse(label);
+            raw.Should().NotContain("乙的秘密報表", label);
+            Ids(body).Should().NotContain(x => x.Kind == "report" && secrets.Contains(x.Id), label);
+            var reports = Blockers(body).Where(b => b.GetProperty("kind").GetString() == "report").ToList();
+            reports.Should().HaveCount(2, $"{label}：自己的一條加合併的一條 {raw}");
+            ShouldBeMasked(reports.Single(b => b.TryGetProperty("hidden", out _)), 2);
+            reports.Single(b => !b.TryGetProperty("hidden", out _)).GetProperty("id").GetInt64().Should().Be(ownReport, label);
+        }
+
+        // 筆數不符：沒人引用的欄位可以刪，送錯筆數回 409，但沒有擋下項目可洩漏
+        var mismatch = await designer.DeleteAsync($"{Base}/fields/{spare.Id}?purged=5");
+        mismatch.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var mismatchBody = await JsonOf(mismatch);
+        mismatchBody.GetProperty("canDelete").GetBoolean().Should().BeTrue();
+        Blockers(mismatchBody).Should().BeEmpty();
+
+        Query(_app, db => db.Set<Field>().Any(x => x.Id == f.Id)).Should().BeTrue();
+    }
 }
