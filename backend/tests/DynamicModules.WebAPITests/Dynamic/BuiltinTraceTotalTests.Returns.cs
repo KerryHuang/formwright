@@ -307,7 +307,9 @@ public partial class BuiltinTraceTotalTests
             var ok = await R.OkAsync(await ReturnByPickAsync(keeper, rig, "sreturn", "客戶", s.Customer, "入庫倉", s.Main, "原出貨明細", shipLine, 1));
             Ref((await rig.GetAsync(Id(ok))).GetProperty("details").GetProperty(rig.Key("sreturn-line"))[0], (await rig.F("sreturn-line"))["品項"]).Should().Be(s.A100);
 
-            // 2. 經轉換建立的退回單改客戶 → 400
+            // 2. 經轉換建立的退回單改客戶 → 400，錯誤掛在客戶欄位。客戶是退回明細挑選條件（linePick.match）的依據，#516 平台重驗先擋
+            //    （明細的原出貨明細不再符合）；套件 header.same 的「必須和原單相同」由 IntegrationConversionHeaderSameTests.HeaderSame_TargetMismatch400_*（平台）
+            //    與本檔 T-G18 第 4 步（採退手動挑別家供應商的進貨明細，沒有 match、由套件 header.same 擋）覆蓋
             var ret = await rig.GetAsync(Id(await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 2))));
             var edit = await keeper.PutAsJsonAsync($"{Base}/records/{Id(ret)}", new
             {
@@ -315,7 +317,8 @@ public partial class BuiltinTraceTotalTests
             });
             body = await BodyOf(edit);
             edit.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-            body.Should().Contain("客戶必須和原單相同");
+            (await JsonOf(edit)).GetProperty("errors").TryGetProperty(h["客戶"], out _).Should().BeTrue(body);
+            body.Should().Contain("不再符合挑選條件");
 
             // 3. 原單有未取消退回時改客戶：內建出貨單已出貨是唯讀，先被唯讀擋下（409 HeaderSameLocked 由 IntegrationConversionTests.HeaderSame_* 以可編輯原單驗）
             var sh = await rig.F("shipment");
