@@ -3604,6 +3604,41 @@
               "config": {
                 "readOnly": true
               }
+            },
+            {
+              "code": "allowanceTax",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已折讓稅額",
+                "en-US": "Allowance tax",
+                "th": "ภาษีที่ลดหนี้แล้ว",
+                "vi": "Thuế đã giảm"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "traceTotal": {
+                  "manual": "none"
+                }
+              }
+            },
+            {
+              "code": "taxLeft",
+              "type": "formula",
+              "label": {
+                "zh-TW": "剩餘可折讓稅額",
+                "en-US": "Tax left for allowances",
+                "th": "ภาษีที่ลดหนี้ได้คงเหลือ",
+                "vi": "Thuế còn có thể giảm"
+              },
+              "config": {
+                "formula": "{tax} - {allowanceTax}",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
             }
           ]
         }
@@ -4274,6 +4309,10 @@
                     {
                       "from": "sinv.buyerTaxId",
                       "to": "buyerTaxId"
+                    },
+                    {
+                      "from": "sinv.taxLeft",
+                      "to": "invoiceTaxLeft"
                     }
                   ]
                 }
@@ -4419,7 +4458,7 @@
                 "vi": "Tiền trước thuế"
               },
               "config": {
-                "formula": "IF({taxInclusive}, ROUND({lineTotal} / (1 + {taxRate}), {amountDecimals}), {lineTotal})",
+                "formula": "IF({taxInclusive}, {lineTotal} - {tax}, {lineTotal})",
                 "resultType": "currency",
                 "scale": 6,
                 "scaleFrom": {
@@ -4438,7 +4477,7 @@
                 "vi": "Tiền thuế"
               },
               "config": {
-                "formula": "IF({taxInclusive}, {lineTotal} - {subtotal}, ROUND({subtotal} * {taxRate}, {amountDecimals}))",
+                "formula": "IF(IF({taxInclusive}, {lineTotal} - ROUND({lineTotal} / (1 + {taxRate}), {amountDecimals}), ROUND({lineTotal} * {taxRate}, {amountDecimals})) > {invoiceTaxLeft}, {invoiceTaxLeft}, IF({taxInclusive}, {lineTotal} - ROUND({lineTotal} / (1 + {taxRate}), {amountDecimals}), ROUND({lineTotal} * {taxRate}, {amountDecimals})))",
                 "resultType": "currency",
                 "scale": 6,
                 "scaleFrom": {
@@ -4877,6 +4916,41 @@
               },
               "config": {
                 "readOnly": true
+              }
+            },
+            {
+              "code": "invoiceTaxLeft",
+              "type": "currency",
+              "label": {
+                "zh-TW": "原票剩餘稅額",
+                "en-US": "Invoice tax remaining",
+                "th": "ภาษีคงเหลือของใบกำกับ",
+                "vi": "Thuế còn lại của hóa đơn"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "taxValue",
+              "type": "formula",
+              "label": {
+                "zh-TW": "稅額（累計用）",
+                "en-US": "Tax (for totals)",
+                "th": "ภาษี (สำหรับยอดสะสม)",
+                "vi": "Thuế (để cộng dồn)"
+              },
+              "config": {
+                "formula": "{tax}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
               }
             }
           ]
@@ -9771,6 +9845,82 @@
       }
     },
     {
+      "code": "acc-sallow-tax-cap",
+      "name": {
+        "zh-TW": "折讓累計稅額不超過原票",
+        "en-US": "Allowance tax stays within the invoice",
+        "th": "ภาษีลดหนี้สะสมไม่เกินใบกำกับ",
+        "vi": "Thuế giảm lũy kế không vượt hóa đơn"
+      },
+      "active": true,
+      "module": "sallow",
+      "groupBy": [
+        "sallow.invoice"
+      ],
+      "function": "sum",
+      "field": "sallow.tax",
+      "where": {
+        "all": [
+          {
+            "field": "sallow.status",
+            "op": "eq",
+            "value": "opt_issued"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "via": "sallow.invoice",
+          "field": "sinv.tax"
+        }
+      },
+      "message": {
+        "zh-TW": "這張發票的折讓累計稅額超過原發票稅額",
+        "en-US": "Allowances on this invoice exceed its tax",
+        "th": "ภาษีลดหนี้สะสมเกินภาษีของใบกำกับ",
+        "vi": "Thuế giảm lũy kế vượt thuế của hóa đơn"
+      }
+    },
+    {
+      "code": "acc-sallow-total-cap",
+      "name": {
+        "zh-TW": "折讓累計含稅不超過原票",
+        "en-US": "Allowance total stays within the invoice",
+        "th": "ยอดลดหนี้สะสมไม่เกินใบกำกับ",
+        "vi": "Tổng giảm lũy kế không vượt hóa đơn"
+      },
+      "active": true,
+      "module": "sallow",
+      "groupBy": [
+        "sallow.invoice"
+      ],
+      "function": "sum",
+      "field": "sallow.total",
+      "where": {
+        "all": [
+          {
+            "field": "sallow.status",
+            "op": "eq",
+            "value": "opt_issued"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "via": "sallow.invoice",
+          "field": "sinv.total"
+        }
+      },
+      "message": {
+        "zh-TW": "這張發票的折讓累計含稅金額超過原發票總計",
+        "en-US": "Allowances on this invoice exceed its total",
+        "th": "ยอดลดหนี้สะสมเกินยอดรวมของใบกำกับ",
+        "vi": "Tổng giảm lũy kế vượt tổng hóa đơn"
+      }
+    },
+    {
       "code": "acc-sinv-no-unique",
       "name": {
         "zh-TW": "發票號碼不重複",
@@ -11154,6 +11304,15 @@
       "module": "sallow",
       "trace": "sallow.invoice",
       "sum": "sallow.total",
+      "states": [
+        "issued"
+      ]
+    },
+    {
+      "target": "sinv.allowanceTax",
+      "module": "sallow",
+      "trace": "sallow.invoice",
+      "sum": "sallow.taxValue",
       "states": [
         "issued"
       ]

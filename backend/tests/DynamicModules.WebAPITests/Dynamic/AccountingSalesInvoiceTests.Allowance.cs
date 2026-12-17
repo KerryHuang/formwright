@@ -191,4 +191,39 @@ public sealed partial class AccountingSalesInvoiceTests
         blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, "有列沒選發票明細不能開立：" + await BodyOf(blocked));
         ((await HeaderAsync(w, invoice, "已折讓金額")) ?? 0).Should().Be(0, "沒開立就不累計");
     }
+
+    [Fact]
+    public async Task T_AL6_SplitAllowances_TaxFollowsTheInvoiceRemainingTax_TotalsNeverExceedTheInvoice()
+    {
+        // 審查反例：位數 0、稅 5%，原票未稅 20、稅 1；兩次各折 10，各自取位會是稅 1、1，累計含稅 22 超過原票 21
+        var w = await OpenAsync(sales: false, inventory: false);
+        var invoice = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 20));
+        var issued = await IssueOk(w, invoice);
+        (await HeaderAsync(w, invoice, "稅額")).Should().Be(1);
+        var line = Lines(w, issued)[0];
+
+        var first = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 10));
+        await IssueOk(w, first, null, "sallow");
+        (await HeaderAsync(w, first, "稅額", "sallow")).Should().Be(1);
+        var second = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 10));
+        (await HeaderAsync(w, second, "稅額", "sallow")).Should().Be(0, "原票只剩稅額 0");
+        (await HeaderAsync(w, second, "含稅總計", "sallow")).Should().Be(10);
+        await IssueOk(w, second, null, "sallow");
+        (await HeaderAsync(w, invoice, "已折讓金額")).Should().Be(21, "累計含稅等於原票，不超過");
+    }
+
+    [Fact]
+    public async Task T_AL6_DraftsPickedBeforeEitherIssued_TheSecondIsBlockedByTheCumulativeCaps()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var invoice = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 20));
+        var line = Lines(w, await IssueOk(w, invoice))[0];
+        // 兩張草稿同時挑同一張發票：剩餘稅額都是 1，先開立的成立，後開立的累計稅額 2、含稅 22 超過原票，要擋
+        var first = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 10));
+        var second = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 10));
+        await IssueOk(w, first, null, "sallow");
+        var blocked = await IssueAsync(w, second, null, code: "sallow");
+        blocked.IsSuccessStatusCode.Should().BeFalse("累計稅額超過原票：" + await BodyOf(blocked));
+        (await HeaderAsync(w, invoice, "已折讓金額")).Should().Be(11);
+    }
 }
