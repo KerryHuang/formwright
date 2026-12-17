@@ -78,7 +78,8 @@ public class RecordCreator(
         WorkflowEnforcer.SeedInitial(module, filled, systemKeys);
         var result = RecordValueProcessor.Process(
             module, filled, null, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, await envs.ForAsync(module, ct)), validRefKeys, allRollups, systemKeys: systemKeys, requiredMissing: requiredMissing,
-            scaleOverrides: await scales.FormulaOverridesAsync(module, filled, null, ct), patternExempt: copiedAsIs);
+            scaleOverrides: await scales.FormulaOverridesAsync(module, filled, null, ct), patternExempt: copiedAsIs,
+            requiredAnyway: picked.SkippedKeys);
         await refs.AddParentErrorsAsync(module, result.values, null, perms, null, result.errors, ct, copiedAsIs);
         await lookupCandidates.AddErrorsAsync(module, result.values, null, null, null, detailSets, copiedAsIs, result.errors, ct);
         await scaleCheck.AddErrorsAsync(module, result.values, null, null, copiedAsIs, result.errors, ct);

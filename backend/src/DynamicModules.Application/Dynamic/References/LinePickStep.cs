@@ -26,6 +26,12 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         string? ErrorKey = null, MessageRef? Error = null, bool Conflict = false)
     {
         public ServiceResult? Result => Error is null ? null : Conflict ? ServiceResult.Conflict(Error) : ServiceResult.Invalid(ErrorKey!, Error);
+
+        /// <summary>
+        /// 因來源欄位操作者讀不到而沒有推得的目的欄位鍵（I-55）。必填照最終值檢查、不套使用者可寫的豁免（s3c5 第四輪複審必修 1）；
+        /// 不是系統鍵：請求送來的值照常因唯讀而忽略。
+        /// </summary>
+        public IReadOnlySet<string> SkippedKeys { get; init; } = new HashSet<string>();
     }
 
     private static readonly Outcome None = new(new HashSet<long>(), new HashSet<string>());
@@ -40,6 +46,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         if (picks.Count == 0 || mirror) return None;
         var derivedRefs = new HashSet<long>();
         var systemKeys = new HashSet<string>();
+        var skipped = new HashSet<string>();
         // 推得失敗時整次回滾（s3c5 第三輪複審必修 1）：前面欄位已寫進 input 的值不能留給後續步驟（試算的公式）讀到
         var snapshot = new Dictionary<string, JsonElement?>(input);
         Outcome Fail(string key, MessageRef error, bool conflict = false)
@@ -107,14 +114,18 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
                 if (!asSystem && !system.Active && canSee is not null && canSee(to!))
                 {
                     readerScope ??= await selector.ScopeAsync(field, asSystem: false, ct);
-                    if (!SourceReadable(readerScope, fromId)) continue;
+                    if (!SourceReadable(readerScope, fromId))
+                    {
+                        skipped.Add(to!.Key);
+                        continue;
+                    }
                 }
                 input[to!.Key] = values.TryGetValue(from.Key, out var v) ? v : null;
                 systemKeys.Add(to.Key);
                 if (to.Type == FieldType.Reference) derivedRefs.Add(to.Id);
             }
         }
-        return new Outcome(derivedRefs, systemKeys);
+        return new Outcome(derivedRefs, systemKeys) { SkippedKeys = skipped };
     }
 
     /// <summary>

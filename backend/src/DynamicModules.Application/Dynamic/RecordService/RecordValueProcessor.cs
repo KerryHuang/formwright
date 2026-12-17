@@ -38,6 +38,7 @@ public static class RecordValueProcessor
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（null 值表示移除），在公式之前寫入，公式與規則看得到新值；沒給的彙總欄位保留舊值。</param>
     /// <param name="patternExempt">不檢查文字樣式（s3c K-10）的欄位鍵：沖銷照原分錄鏡像的值視同未變動。</param>
     /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵；呼叫端要分辨這類錯誤時用它，不比對訊息文字（必填訊息可自訂）。</param>
+    /// <param name="requiredAnyway">必填照最終值檢查、不套「使用者不可寫就不檢查」豁免的欄位鍵：互動挑選因來源讀不到而沒推得的目的欄位（I-55）。</param>
     public static (Dictionary<string, JsonElement?> values, Dictionary<string, string[]> errors) Process(
         Module module,
         IReadOnlyDictionary<string, JsonElement?> input,
@@ -55,7 +56,8 @@ public static class RecordValueProcessor
         ISet<string>? requiredMissing = null,
         IReadOnlySet<string>? frozenWritable = null,
         IReadOnlyDictionary<string, int>? scaleOverrides = null,
-        IReadOnlySet<string>? patternExempt = null)
+        IReadOnlySet<string>? patternExempt = null,
+        IReadOnlySet<string>? requiredAnyway = null)
     {
         var values = previous is null ? [] : new Dictionary<string, JsonElement?>(previous);
         var errors = new Dictionary<string, string[]>();
@@ -123,7 +125,7 @@ public static class RecordValueProcessor
             }
         var outcome = RuleEngine.Evaluate(module, values, previous, registry, userIds, rules.Today);
 
-        foreach (var field in fields.Where(f => outcome.RequiredFieldIds.Contains(f.Id) && Writable(f)))
+        foreach (var field in fields.Where(f => outcome.RequiredFieldIds.Contains(f.Id) && (Writable(f) || requiredAnyway?.Contains(f.Key) == true)))
             if (!errors.ContainsKey(field.Key) && IsEmpty(values.GetValueOrDefault(field.Key)))
             {
                 // 預設鏈的查表項已求值但查不到：說明查不到的原因，取代一般的必填訊息（tx1a §8.5）
