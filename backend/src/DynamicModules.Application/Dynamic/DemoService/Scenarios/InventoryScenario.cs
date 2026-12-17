@@ -121,6 +121,7 @@ public sealed class InventoryScenario : IDemoScenario
                 Post(receipt);
                 firstReceipt ??= receipt;
             }
+            if (firstReceipt is not null) firstReceipt.Facts["label"] = $"{label} 第 1 批到貨";   // 會計情境以它認出要轉進項發票的進貨單（s3c6）
             if (spec.Voided is { } voided)
             {
                 var receipt = Receive(voided);

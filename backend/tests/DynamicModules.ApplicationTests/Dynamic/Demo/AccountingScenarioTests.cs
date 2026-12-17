@@ -21,6 +21,8 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 /// 11 月 4 日一筆現銷與一張借貸不平衡的草稿；會計期間鎖到 9/30。數字回頭核對 T-RP1～T-RP3、T-BK4。
 /// s3c4 起 10 月另有一張月結發票、一張出貨轉的發票與它的退貨折讓、一張服務發票（都是本位幣、外加稅），金額以營業稅明細帳核對。
 /// s3c5 起月結發票分兩次收足（第一筆扣手續費 30）、銷退示範發票收足後取消收款、另有一張超收的草稿；收款都進備用戶。
+/// s3c6 起 10 月另有一張到貨轉的進項發票、它的進貨折讓（讓價）與付清的付款單（少付 100，付款進備用戶），10/31 一張未付的房租進項發票，
+/// 一張超付的付款單草稿與一張同號碼示範的進項發票草稿。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class AccountingScenarioTests(DemoGeneratedFixture fx)
@@ -46,23 +48,32 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         (tb.Total["closing"] ?? 0).Should().Be(0);
 
         // 10 月的銷項發票與折讓：收入（含銷貨退回）＝ 未稅合計，應收＝未稅加稅額（本位幣沒有匯差尾差）
-        var (net, tax) = await VatTotalsAsync();
+        var (net, tax) = await VatTotalsAsync("銷項");
         net.Should().BeGreaterThan(0, "10 月有三張發票、一張折讓");
+        // 進項：費用（進貨、房租）＝ 未稅合計；進項稅額是資產；付清的到貨發票扣少付後從存款付出，房租 31,500 仍是應付
+        var (pNet, pTax) = await VatTotalsAsync("進項");
+        pNet.Should().BeGreaterThan(30_000, "到貨發票減讓價，加房租 30,000");
+        const decimal RentPayable = 31_500;
+        var paidOut = pNet + pTax - RentPayable - AccountingScenario.PaymentShortfall;
         var income = (await RunAsync("損益表")).Statement!.Lines.ToDictionary(l => l.Id);
         income["rev"].Values[0].Should().Be(80_000);
         income["rev"].Values[1].Should().Be(335_000 + net, "本年累計：9、10、11 月現銷加 10 月發票減折讓");
-        income["net"].Values[1].Should().Be(335_000 + net - 90_000 - 60_000 - 120_000 - AccountingScenario.ReceiptFee, "收款手續費");
+        income["net"].Values[1].Should().Be(335_000 + net - 90_000 - 60_000 - 120_000 - AccountingScenario.ReceiptFee - pNet + AccountingScenario.PaymentShortfall,
+            "收款手續費；進項費用；少付記進貨折讓");
 
         var balance = (await RunAsync("資產負債表")).Statement!.Lines.ToDictionary(l => l.Id);
-        balance["assets"].Values[0].Should().Be(855_000 + 300_000 + 10_000 + 210_000 + net + tax - AccountingScenario.ReceiptFee, "應收帳款收成存款，扣手續費");
-        balance["totalLe"].Values[0].Should().Be(1_375_000 + net + tax - AccountingScenario.ReceiptFee, "銷項稅額與本期損益");
+        balance["assets"].Values[0].Should().Be(855_000 + 300_000 + 10_000 + 210_000 + net + tax - AccountingScenario.ReceiptFee + pTax - paidOut,
+            "應收帳款收成存款，扣手續費；進項稅額，付款付出的存款");
+        balance["totalLe"].Values[0].Should().Be(1_375_000 + net + tax - AccountingScenario.ReceiptFee + RentPayable - pNet + AccountingScenario.PaymentShortfall,
+            "銷項稅額、應付房租與本期損益");
         balance["diff"].Values[0].Should().Be(0);
     }
 
-    private async Task<(decimal Net, decimal Tax)> VatTotalsAsync()
+    private async Task<(decimal Net, decimal Tax)> VatTotalsAsync(string direction)
     {
         var (netKey, taxKey) = (await fx.Key("acc-vat", "本位幣未稅金額"), await fx.Key("acc-vat", "本位幣稅額"));
-        var rows = await fx.Records("acc-vat");
+        var (dirKey, dir) = (await fx.Key("acc-vat", "方向"), await fx.Opt("acc-vat", "方向", direction));
+        var rows = (await fx.Records("acc-vat")).Where(r => DemoGeneratedFixture.Text(r, dirKey) == dir).ToList();
         return (rows.Sum(r => r.Values[netKey]!.Value.GetDecimal()), rows.Sum(r => r.Values[taxKey]!.Value.GetDecimal()));
     }
 
@@ -81,7 +92,7 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         var full = (DynamicRecordResponse)(await fx.As("admin", new GetRecordRequest(monthly.Id))).Data!;
         full.Details!.Values.Single().Should().HaveCount(4, "月結發票一次挑兩張出貨單各兩列");
         (await fx.Records("acc-sallow")).Should().ContainSingle("銷退示範轉一張退貨折讓");
-        (await fx.Records("acc-vat")).Should().HaveCount(4, "三張發票、一張折讓各記一筆營業稅明細");
+        (await fx.Records("acc-vat")).Should().HaveCount(4 + 3, "三張發票、一張折讓各記一筆營業稅明細；s3c6 起加兩張進項發票、一張進貨折讓");
     }
 
     [Fact]
@@ -144,8 +155,8 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
     public async Task VouchersAndBankEntries_AreSystemCreated_OneReconciled()
     {
         fx.Generated();
-        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 4 + 4,
-            "期初＋兩個月各五張＋本月一張＋10 月三張發票與一張折讓＋三張過帳的收款與一張取消的沖銷；草稿不產生傳票");
+        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 4 + 4 + 4,
+            "期初＋兩個月各五張＋本月一張＋10 月三張發票與一張折讓＋三張過帳的收款與一張取消的沖銷＋兩張進項發票、一張進貨折讓、一張付款；草稿不產生傳票");
         var reconciled = await fx.Key("acc-bank-entry", "已對帳");
         var entries = await fx.Records("acc-bank-entry");
         entries.Where(e => e.Values.GetValueOrDefault(reconciled) is { ValueKind: JsonValueKind.True }).Should().HaveCount(2, "上上月租金、月結第一筆收款");
@@ -179,5 +190,44 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         post.IsSuccess.Should().BeFalse("超過發票未收金額");
         post.IsConflict.Should().BeTrue(post.Message);
         post.Message.Should().Contain("上限");
+    }
+
+    /// <summary>§15 成功路徑 4 與失敗分支（s3c6）：到貨轉的進項發票付清後已結清；房租發票未付；超付、同號碼入帳都被擋。</summary>
+    [Fact]
+    public async Task PurchaseInvoices_PaidAndOpen_FailureBranchesAreBlocked()
+    {
+        fx.Generated();
+        const string Pinv = "acc-pinv", Payment = "acc-payment";
+        var (no, status, open, remark) = (await fx.Key(Pinv, "發票號碼"), await fx.Key(Pinv, "狀態"), await fx.Key(Pinv, "未付金額"), await fx.Key(Pinv, "備註"));
+        var invoices = await fx.Records(Pinv);
+        var byNo = invoices.Where(r => DemoGeneratedFixture.Text(r, no) is not null).ToDictionary(r => DemoGeneratedFixture.Text(r, no)!);
+        byNo.Keys.Should().BeEquivalentTo([AccountingScenario.ReceiptInvoiceNo, AccountingScenario.RentInvoiceNo]);
+        DemoGeneratedFixture.Text(byNo[AccountingScenario.ReceiptInvoiceNo], status).Should().Be(await fx.Opt(Pinv, "狀態", "已結清"), "付清（含少付）自動轉已結清");
+        DemoGeneratedFixture.Text(byNo[AccountingScenario.RentInvoiceNo], status).Should().Be(await fx.Opt(Pinv, "狀態", "已入帳"));
+        byNo[AccountingScenario.RentInvoiceNo].Values[open]!.Value.GetDecimal().Should().Be(31_500);
+        (await fx.Records("acc-pallow")).Should().ContainSingle("到貨發票的讓價折讓");
+
+        var (pRemark, pStatus) = (await fx.Key(Payment, "備註"), await fx.Key(Payment, "狀態"));
+        var payments = (await fx.Records(Payment)).ToDictionary(r => DemoGeneratedFixture.Text(r, pRemark)!);
+        payments.Keys.Should().BeEquivalentTo([AccountingScenario.PaidRemark, AccountingScenario.OverPaymentRemark]);
+        DemoGeneratedFixture.Text(payments[AccountingScenario.PaidRemark], pStatus).Should().Be(await fx.Opt(Payment, "狀態", "已付款"));
+
+        var (paid, postedInvoice) = (await fx.Opt(Payment, "狀態", "已付款"), await fx.Opt(Pinv, "狀態", "已入帳"));
+        await using var host = await DemoSnapshot.CreateHostAsync();
+        using var _ = ActingScope.Begin(AccountingScenario.Manager);
+        var over = payments[AccountingScenario.OverPaymentRemark];
+        var pay = await host.Send(new UpdateRecordRequest(over.Id, new() { [pStatus] = JsonSerializer.SerializeToElement(paid) }, over.RowVersion));
+        pay.IsConflict.Should().BeTrue("超過發票未付金額：" + pay.Message);
+        pay.Message.Should().Contain("上限");
+
+        var duplicate = invoices.Single(r => DemoGeneratedFixture.Text(r, remark) == AccountingScenario.DuplicateRemark);
+        await using var host2 = await DemoSnapshot.CreateHostAsync(); // 被擋的寫入會留下追蹤中的實體，下一筆另開一份
+        var post = await host2.Send(new UpdateRecordRequest(duplicate.Id, new()
+        {
+            [status] = JsonSerializer.SerializeToElement(postedInvoice),
+            [no] = JsonSerializer.SerializeToElement(AccountingScenario.RentInvoiceNo),
+        }, duplicate.RowVersion));
+        post.IsSuccess.Should().BeFalse("同供應商同號碼");
+        string.Join(";", post.Errors.SelectMany(e => e.Value)).Should().Contain("這個供應商的發票號碼已登錄過");
     }
 }

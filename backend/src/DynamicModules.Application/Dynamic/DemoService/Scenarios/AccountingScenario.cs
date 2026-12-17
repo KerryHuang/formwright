@@ -20,6 +20,9 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 收款（s3c5，§15 成功路徑 2 與失敗分支）：月結發票開立 3 天後收第一筆 10,000（扣手續費 30），再 3 天收足未收金額，發票自動轉「已結清」，
 /// 出納勾對第一筆銀行收支；銷退示範發票收足後由會計主管取消收款（發票回到「已開立」），再留一張超收 1,000 的草稿（過帳會被擋）。
 /// 收款都進備用戶，不動主要銀行帳戶的對帳示範。外幣收款（成功路徑 3）需要外幣發票與匯率，Demo 沒有外幣交易，不示範。
+/// 進項（s3c6，§15 成功路徑 4 與失敗分支）：第 4 張採購單的第 1 批到貨兩天後轉進項發票入帳（可扣抵），隔天供應商讓價開進貨折讓，
+/// 再兩天付清（少付 100 記進貨折讓），發票自動轉「已結清」；這張進貨單已開票，走查按取消會被擋。5 天前登錄一張店面房租進項發票（無品項、直接選租金支出），
+/// 留著未付（應付帳齡看得到）；另留一張超付 1,000 的付款單草稿（付款會被擋）與一張進項發票草稿（入帳時填房租發票的號碼會被擋：同供應商同號碼）。
 /// </summary>
 public sealed class AccountingScenario : IDemoScenario
 {
@@ -42,6 +45,12 @@ public sealed class AccountingScenario : IDemoScenario
 
     /// <summary>月結發票與退貨折讓用的發票號碼（虛構）。</summary>
     public const string MonthlyInvoiceNo = "QA10000001", ReturnInvoiceNo = "QA10000002", ServiceInvoiceNo = "QA10000003";
+
+    /// <summary>進項示範：到貨發票、房租發票的號碼（虛構），付款少付的金額，各張單據的備註（測試以備註認出它）。</summary>
+    public const string ReceiptInvoiceNo = "QB10000001", RentInvoiceNo = "QB10000002";
+    public const decimal PaymentShortfall = 100, PurchaseAllowance = 1_000;
+    public const string BilledReceiptLabel = "採購單第 4 張 第 1 批到貨", PaidRemark = "到貨發票付清（少付 100）", OverPaymentRemark = "超付示範（付款會被擋）",
+        RentRemark = "店面房租", DuplicateRemark = "同號碼示範：入帳時填房租發票的號碼會被擋";
 
     /// <summary>收款示範：第一筆收款金額與手續費、超收草稿多收的金額、各張收款單的備註（測試以備註認出它）。</summary>
     public const decimal FirstReceipt = 10_000, ReceiptFee = 30, OverBy = 1_000;
@@ -133,6 +142,7 @@ public sealed class AccountingScenario : IDemoScenario
             ctx.Accounting!.Values("bank-entry", ("reconciled", true), ("reconciledDate", Iso(m2.AddDays(11))), ("statementRef", "對帳單第 1 頁")), r.RowVersion));
 
         SalesInvoices(plan, reserve);
+        PurchaseInvoices(plan, reserve, rent);
     }
 
     /// <summary>銷項發票與折讓（s3c4）：庫存、銷售沒開、或出貨示範沒跑時不做。</summary>
@@ -227,6 +237,105 @@ public sealed class AccountingScenario : IDemoScenario
             (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("receipt", ("status", ctx.Accounting.Opt("receipt", "cancelled"))), r.RowVersion));
         Receipt(plan, plan.At(date, cancelAt), date, bank, returned, 0, OverReceiptRemark, open => open + OverBy);
     }
+
+    /// <summary>進項發票、進貨折讓、付款（s3c6）：見類別說明。庫存或採購沒開、或第 4 張採購單沒到貨時只做房租發票。</summary>
+    private static void PurchaseInvoices(DemoPlan plan, DemoRecord bank, DemoRecord rent)
+    {
+        var today = plan.Today;
+        var suppliers = MasterScenario.ForApp(plan, DemoCatalog.PurchaseAppId).Where(p => (string?)p.Facts["role"] == "supplier").ToList();
+        if (suppliers.Count == 0) return;
+
+        // 房租：5 天前登錄、直接選租金支出科目，留著未付（應付帳齡）；同號碼的草稿入帳會被擋
+        var rentDate = today.AddDays(-5);
+        var rentAt = plan.At(rentDate);
+        var landlord = suppliers[^1];
+        var rentInvoice = plan.Create("acc-pinv", rentAt, Manager, "房租進項發票 建立", ctx =>
+        {
+            var a = ctx.Accounting!;
+            return new CreateRecordRequest(a.Ids.ModuleKeys["pinv"],
+                a.Values("pinv", ("supplier", landlord.Id), ("invoiceDate", Iso(rentDate)), ("remark", RentRemark)),
+                Details: new Dictionary<string, List<DetailRowInput>>
+                {
+                    [a.Ids.ModuleKeys["pinv-line"]] = [new DetailRowInput(null, a.Values("pinv-line", ("itemName", "店面房租"), ("qty", 1m), ("price", 30_000m), ("account", rent.Id)), null)]
+                });
+        });
+        rentAt = plan.At(rentDate, rentAt);
+        PostPurchase(plan, rentInvoice, rentAt, "房租進項發票", RentInvoiceNo);
+        rentAt = plan.At(rentDate, rentAt);
+        plan.Create("acc-pinv", rentAt, Manager, "同號碼示範進項發票 建立", ctx =>
+        {
+            var a = ctx.Accounting!;
+            return new CreateRecordRequest(a.Ids.ModuleKeys["pinv"],
+                a.Values("pinv", ("supplier", landlord.Id), ("invoiceDate", Iso(rentDate)), ("remark", DuplicateRemark)),
+                Details: new Dictionary<string, List<DetailRowInput>>
+                {
+                    [a.Ids.ModuleKeys["pinv-line"]] = [new DetailRowInput(null, a.Values("pinv-line", ("itemName", "店面房租"), ("qty", 1m), ("price", 30_000m), ("account", rent.Id)), null)]
+                });
+        });
+        Payment(plan, plan.At(rentDate, rentAt), rentDate, bank, rentInvoice, 0, OverPaymentRemark, open => open + OverBy);
+
+        // 到貨轉進項發票 → 進貨折讓（讓價）→ 付清（少付）
+        if (plan.Records.GetValueOrDefault("inv-receipt", []).FirstOrDefault(r => (string?)r.Facts.GetValueOrDefault("label") == BilledReceiptLabel) is not { } receipt)
+            return;
+        var spec = PurchaseScenario.Pos[3];
+        var invoiceDate = receipt.Date.AddDays(2);
+        var at = plan.At(invoiceDate);
+        var invoice = plan.Convert("acc-pinv", at, Manager, "到貨 轉進項發票", ctx => new ConvertRecordRequest(receipt.Id, "acc-receipt-to-pinv", null,
+            ctx.Accounting!.Values("pinv", ("invoiceDate", Iso(invoiceDate)), ("remark", "第 4 張採購單第 1 批到貨")),
+            [.. receipt.DetailRows[ctx.Inventory!.Ids.ModuleKeys["receipt-line"]].Select((l, k) => new ConvertLineInput(l.Id, spec.Lines[k].Qty * spec.Receipts[0][k] / 100))]));
+        at = plan.At(invoiceDate, at);
+        PostPurchase(plan, invoice, at, "到貨進項發票", ReceiptInvoiceNo);
+
+        var allowanceDate = invoiceDate.AddDays(1);
+        var allowanceAt = plan.At(allowanceDate);
+        var allowance = plan.Create("acc-pallow", allowanceAt, Manager, "到貨讓價 進貨折讓 建立", ctx =>
+        {
+            var a = ctx.Accounting!;
+            var line = invoice.DetailRows[a.Ids.ModuleKeys["pinv-line"]][0].Id;
+            return new CreateRecordRequest(a.Ids.ModuleKeys["pallow"],
+                a.Values("pallow", ("invoice", invoice.Id), ("allowanceDate", Iso(allowanceDate)), ("remark", "供應商讓價")),
+                Details: new Dictionary<string, List<DetailRowInput>>
+                {
+                    [a.Ids.ModuleKeys["pallow-line"]] = [new DetailRowInput(null, a.Values("pallow-line", ("pinvLine", line), ("kind", a.Opt("pallow-line", "price")),
+                        ("qty", 0m), ("discount", PurchaseAllowance)), null)]
+                });
+        });
+        allowanceAt = plan.At(allowanceDate, allowanceAt);
+        plan.Update(allowance, allowanceAt, Manager, "到貨讓價 進貨折讓 開立",
+            (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("pallow", ("status", ctx.Accounting.Opt("pallow", "issued"))), r.RowVersion));
+
+        var payDate = allowanceDate.AddDays(2);
+        var payAt = plan.At(payDate);
+        var paid = Payment(plan, payAt, payDate, bank, invoice, PaymentShortfall, PaidRemark, open => open);
+        plan.Update(paid, plan.At(payDate, payAt), Manager, $"付款 {PaidRemark} 付款",
+            (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("payment", ("status", ctx.Accounting.Opt("payment", "paid"))), r.RowVersion));
+    }
+
+    /// <summary>會計主管（兼出納）建一張沖一張進項發票的付款單草稿；amount 由發票當下的未付金額算出。</summary>
+    private static DemoRecord Payment(DemoPlan plan, DateTime at, DateOnly date, DemoRecord bank, DemoRecord invoice, decimal shortfall, string remark,
+        Func<decimal, decimal> amount) =>
+        plan.Adopt("acc-payment", at, Manager, $"付款 {remark} 建立", async (ctx, ct) =>
+        {
+            var a = ctx.Accounting!;
+            var got = await ctx.Sender.Send(new GetRecordRequest(invoice.Id), ct);
+            if (!got.IsSuccess) return got;
+            var open = ((DynamicRecordResponse)got.Data!).Values[a.Key("pinv.openAmount")]!.Value.GetDecimal();
+            var supplier = ((DynamicRecordResponse)got.Data!).Values[a.Key("pinv.supplier")]!.Value.GetInt64();
+            var line = a.Values("payment-line", ("kind", a.Opt("payment-line", "invoice")), ("invoice", invoice.Id), ("amount", amount(open)));
+            return await ctx.Sender.Send(new CreateRecordRequest(a.Ids.ModuleKeys["payment"],
+                a.Values("payment", ("paymentDate", Iso(date)), ("supplier", supplier), ("bankAccount", bank.Id), ("shortfall", shortfall), ("remark", remark)),
+                Details: new Dictionary<string, List<DetailRowInput>> { [a.Ids.ModuleKeys["payment-line"]] = [new DetailRowInput(null, line, null)] }), ct);
+        });
+
+    /// <summary>進項發票草稿轉「已入帳」（同時填發票號碼）。</summary>
+    private static void PostPurchase(DemoPlan plan, DemoRecord r, DateTime at, string label, string invoiceNo) =>
+        plan.Update(r, at, Manager, $"{label} 入帳", (ctx, rec) =>
+        {
+            var a = ctx.Accounting!;
+            var values = a.Values("pinv", ("status", a.Opt("pinv", "posted")));
+            values[a.Key("pinv.invoiceNo")] = System.Text.Json.JsonSerializer.SerializeToElement(invoiceNo);
+            return new UpdateRecordRequest(rec.Id, values, rec.RowVersion);
+        });
 
     /// <summary>會計主管（兼出納）建一張沖一張發票的收款單草稿；amount 由發票當下的未收金額算出。</summary>
     private static DemoRecord Receipt(DemoPlan plan, DateTime at, DateOnly date, DemoRecord bank, DemoRecord invoice, decimal fee, string remark,
