@@ -264,4 +264,45 @@ public sealed partial class AccountingSalesInvoiceTests
         baseTotal.Should().Be(315, "本位幣累計含稅等於原票，全額折讓的最後一張吸收尾差");
         baseNet.Should().Be(300);
     }
+
+    [Fact]
+    public async Task T_AL6_StaleDraftSnapshot_FullAllowance_CannotLeaveBaseCurrencyUnreversed()
+    {
+        // 複審反例：稅率 0、匯率 1.5。原票 200／本位幣 300；甲折 100 開立後，乙草稿快照剩餘 100／150；作廢甲，剩餘回到 200／300，
+        // 乙的快照仍是 100／150。乙改成折 200 開立：原幣全額折完，本位幣只沖 150，留下 150。要擋下，請使用者重新選發票
+        var w = await OpenAsync(sales: false, inventory: false);
+        var invoice = await InvoiceDraftAsync(w, new() { ["幣別"] = await w.Acc.CurrencyAsync("JPY"), ["匯率"] = 1.5m, ["稅別"] = await TaxAsync("零稅率") }, Line("A", 1, 200));
+        var line = Lines(w, await IssueOk(w, invoice))[0];
+        (await HeaderAsync(w, invoice, "本位幣含稅")).Should().Be(300);
+
+        var first = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 100));
+        await IssueOk(w, first, null, "sallow");
+        var second = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 10));
+        (await VoidAsync(w, first, "sallow")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var l = await w.Acc.F("sallow-line");
+        var draft = await w.Acc.GetAsync(second);
+        var row = Lines(w, draft, "sallow-line")[0];
+        var put = await _admin.PutAsJsonAsync($"{Base}/records/{second}", new
+        {
+            values = new Dictionary<string, object>(),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Acc.Key("sallow-line")] = [new { id = Id(row), values = new Dictionary<string, object> { [l["價格折讓金額"]] = 200 }, rowVersion = row.GetProperty("rowVersion").GetString() }]
+            },
+            rowVersion = draft.GetProperty("rowVersion").GetString()
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(put));
+        (await HeaderAsync(w, second, "含稅總計", "sallow")).Should().Be(200);
+
+        var blocked = await IssueAsync(w, second, null, code: "sallow");
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, "快照過期：原幣折完但本位幣只沖 150：" + await BodyOf(blocked));
+        (await BodyOf(blocked)).Should().Contain("過期");
+        ((await HeaderAsync(w, invoice, "已折讓金額")) ?? 0).Should().Be(0);
+
+        // 重新開一張（快照是最新的）就能全額折讓，本位幣沖足 300
+        var fresh = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 200));
+        await IssueOk(w, fresh, null, "sallow");
+        (await HeaderAsync(w, fresh, "本位幣含稅", "sallow")).Should().Be(300);
+    }
 }
