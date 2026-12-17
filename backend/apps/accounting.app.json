@@ -5753,6 +5753,65 @@
               }
             ]
           }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:amount"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "折讓金額不能是負數",
+            "en-US": "The allowance amount cannot be negative",
+            "th": "ยอดลดหนี้ต้องไม่ติดลบ",
+            "vi": "Số tiền giảm giá không được âm"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "amount",
+                "op": "isEmpty"
+              },
+              {
+                "field": "amount",
+                "op": "gte",
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:price"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "退貨折讓的單價不能是負數",
+            "en-US": "The unit price of a return allowance cannot be negative",
+            "th": "ราคาต่อหน่วยของส่วนลดคืนสินค้าต้องไม่ติดลบ",
+            "vi": "Đơn giá của giảm giá trả hàng không được âm"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "kind",
+                "op": "ne",
+                "value": "opt_return"
+              },
+              {
+                "field": "price",
+                "op": "isEmpty"
+              },
+              {
+                "field": "price",
+                "op": "gte",
+                "value": 0
+              }
+            ]
+          }
         }
       ]
     },
