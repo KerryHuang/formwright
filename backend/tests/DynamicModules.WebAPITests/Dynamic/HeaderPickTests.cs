@@ -30,9 +30,11 @@ public class HeaderPickTests : IDisposable
 
     private static string Module(string code, string titleField, params string[] fields) => ModuleWith(code, titleField, "[]", fields);
 
-    /// <summary>群組 tech 可看設備（保固天數隱藏）、開工單；temp 只能開工單、看不到設備（負向測試用）。</summary>
-    private static string Perm(string group, bool add) =>
-        $$"""{ "group": "{{group}}", "scope": "all", "privileges": { "read": true, "add": {{(add ? "true" : "false")}}, "edit": {{(add ? "true" : "false")}}, "delete": false, "printExport": true, "pricing": true, "approve": false } }""";
+    /// <summary>
+    /// 群組 tech 可看設備（保固天數隱藏）、開工單；temp 只能開工單、看不到設備；viewer 看得到設備但型號隱藏；mine 只看得到自己建的設備（負向測試用）。
+    /// </summary>
+    private static string Perm(string group, bool add, string scope = "all") =>
+        $$"""{ "group": "{{group}}", "scope": "{{scope}}", "privileges": { "read": true, "add": {{(add ? "true" : "false")}}, "edit": {{(add ? "true" : "false")}}, "delete": false, "printExport": true, "pricing": true, "approve": false } }""";
 
     private static string ModuleWith(string code, string titleField, string permissions, params string[] fields) => $$"""
         { "code": "{{code}}", "key": "hp-{{code}}", "name": { "zh-TW": "{{code}}" }, "kind": "standalone", "titleField": "{{titleField}}",
@@ -44,15 +46,16 @@ public class HeaderPickTests : IDisposable
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "表頭挑選（測試）" } },
-          "groups": [ { "code": "tech", "name": { "zh-TW": "技師" } }, { "code": "temp", "name": { "zh-TW": "臨時工" } } ],
-          "fieldAccess": [ { "field": "equip.warrantyDays", "group": "tech", "access": "hidden" } ],
+          "groups": [ { "code": "tech", "name": { "zh-TW": "技師" } }, { "code": "temp", "name": { "zh-TW": "臨時工" } },
+            { "code": "viewer", "name": { "zh-TW": "助理" } }, { "code": "mine", "name": { "zh-TW": "外包" } } ],
+          "fieldAccess": [ { "field": "equip.warrantyDays", "group": "tech", "access": "hidden" }, { "field": "equip.model", "group": "viewer", "access": "hidden" } ],
           "traceTotals": [ { "target": "equip.usedDays", "module": "jline", "trace": "jline.equip", "sum": "jline.days" } ],
           "modules": [
-            {{ModuleWith("equip", "serial", $"[ {Perm("tech", false)} ]", Field("serial", "text"), Field("cust", "text"), Field("model", "text"), Field("warrantyDays", "integer"),
+            {{ModuleWith("equip", "serial", $"[ {Perm("tech", false)}, {Perm("viewer", false)}, {Perm("mine", false, "own")} ]", Field("serial", "text"), Field("cust", "text"), Field("model", "text"), Field("warrantyDays", "integer"),
                 Field("usedDays", "decimal", """{ "readOnly": true, "defaultValue": 0, "traceTotal": { "manual": "none", "max": { "field": "warrantyDays" } } }"""),
                 Field("status", "enum", """{ "required": true, "defaultValue": "opt_active" }""",
                     """{ "code": "active", "label": { "zh-TW": "active" } }, { "code": "retired", "label": { "zh-TW": "retired" } }"""))}},
-            {{ModuleWith("job", "no", $"[ {Perm("tech", true)}, {Perm("temp", true)} ]", Field("no", "text"), Field("cust", "text"))}},
+            {{ModuleWith("job", "no", $"[ {Perm("tech", true)}, {Perm("temp", true)}, {Perm("viewer", true)}, {Perm("mine", true)} ]", Field("no", "text"), Field("cust", "text"))}},
             {{Module("jline", "memo", Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" }, "relation": "detail" }"""),
                 Field("memo", "text"), Field("days", "integer"), Field("model", "text", """{ "readOnly": true }"""),
                 Field("equip", "reference", """
@@ -74,10 +77,10 @@ public class HeaderPickTests : IDisposable
         var imported = await Import(Package());
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
         var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open",
-            new { groupMap = new Dictionary<string, object> { ["tech"] = new { mode = "create" }, ["temp"] = new { mode = "create" } } });
+            new { groupMap = new Dictionary<string, object> { ["tech"] = new { mode = "create" }, ["temp"] = new { mode = "create" }, ["viewer"] = new { mode = "create" }, ["mine"] = new { mode = "create" } } });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
         var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
-        foreach (var (name, user) in new[] { ("技師", Tech), ("臨時工", Temp) })
+        foreach (var (name, user) in new[] { ("技師", Tech), ("臨時工", Temp), ("助理", Viewer), ("外包", Mine) })
         {
             var group = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == name);
             var put = await _admin.PutAsJsonAsync($"{Base}/admin/groups/{group.GetProperty("id").GetInt64()}/members", new { userIds = new[] { user } });
@@ -85,7 +88,7 @@ public class HeaderPickTests : IDisposable
         }
     }
 
-    private const string Tech = "keeper01", Temp = "buyer01";
+    private const string Tech = "keeper01", Temp = "buyer01", Viewer = "planner01", Mine = "ops01";
 
     private readonly Dictionary<string, JsonElement> _schemas = [];
 
@@ -199,6 +202,31 @@ public class HeaderPickTests : IDisposable
         }))).GetProperty("patch");
         (await Preview(a1)).GetProperty(model).GetString().Should().Be("M100");
         (await Preview(b1)).TryGetProperty(model, out _).Should().BeFalse("別的客戶的設備不推得");
+    }
+
+    /// <summary>
+    /// s3c5 複審必修 3：試算回推得值前看來源欄位的讀取權。型號（來源）對助理隱藏、工單明細的型號可見 → 試算不帶；
+    /// 看不到設備（臨時工）、設備不在資料範圍（外包只看自己建的）也不帶。看得到的人照常帶。
+    /// </summary>
+    [Fact]
+    public async Task Row_preview_does_not_leak_derived_values_from_unreadable_sources()
+    {
+        await ImportAndOpen();
+        var a1 = await Equip("E-1", "甲", "M100", 30);
+        var (equip, model, cust) = (await Key("jline", "equip"), await Key("jline", "model"), await Key("job", "cust"));
+        async Task<string> Preview(string user)
+        {
+            var res = await _app.AsUser(user).PostAsJsonAsync($"{Base}/modules/hp-jline/rows/preview", new
+            {
+                values = new Dictionary<string, object> { [equip] = a1 }, headerValues = new Dictionary<string, object> { [cust] = "甲" }
+            });
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            return await res.Content.ReadAsStringAsync();
+        }
+        (await Preview(Tech)).Should().Contain("M100", "看得到型號的人照常帶");
+        foreach (var user in new[] { Viewer, Temp, Mine })
+            (await Preview(user)).Should().NotContain("M100", $"{user} 讀不到來源的型號");
+
     }
 
     /// <summary>

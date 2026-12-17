@@ -55,7 +55,13 @@ public class PreviewRowHandler(
         // 可手選追溯的推得（s3c5 走查必修 B）：和存檔同一個步驟，畫面才拿得到推得的欄位跑驗證；挑選不符或凍結時試算不推得、不報錯（存檔時由後端擋）
         var picked = await linePick.ApplyAsync(module, request.RecordId, input, previous, null, mirror: false, writable, ct,
             headerValues is null ? null : () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(headerValues));
-        var derived = picked.Error is null ? picked.SystemKeys : new HashSet<string>();
+        var derived = picked.Error is null ? picked.SystemKeys.ToHashSet() : new HashSet<string>();
+        // 來源欄位操作者讀不到的推得值不回、不進公式（複審必修 3）：還原成送來前的狀態（保存值或沒有值）
+        foreach (var key in await linePick.UnreadableDerivedAsync(module, derived, ct))
+        {
+            derived.Remove(key);
+            input.Remove(key);
+        }
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.Error is null ? picked.DerivedReferenceIds : null);
         var manualKeys = RecordValueProcessor.ManualKeysOf(module, input, writable, request.ManualKeys);
 

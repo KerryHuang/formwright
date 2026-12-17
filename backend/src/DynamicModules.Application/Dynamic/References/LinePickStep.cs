@@ -101,6 +101,30 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
     }
 
     /// <summary>
+    /// 試算用（s3c5 複審必修 3）：這次推得寫入的鍵裡，來源欄位操作者讀不到的（追溯目標模組無 Read、標題看不到，或來源欄位隱藏）。
+    /// 試算回應不帶這些值，也不讓它們進公式；存檔仍以系統身分推得（既有語意）。資料範圍由挑選判斷（非系統身分）先擋。
+    /// </summary>
+    public async Task<IReadOnlySet<string>> UnreadableDerivedAsync(Module module, IReadOnlySet<string> derivedKeys, CancellationToken ct)
+    {
+        var hidden = new HashSet<string>();
+        if (derivedKeys.Count == 0) return hidden;
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
+        foreach (var field in fields.Where(f => f.Type == FieldType.Reference && f.Config.LinePick is not null))
+        {
+            var maps = DeriveMaps(field, fields).Select(m => (m.From, To: fields.FirstOrDefault(f => f.Id == m.To)))
+                .Where(m => m.To is not null && derivedKeys.Contains(m.To.Key)).ToList();
+            if (maps.Count == 0) continue;
+            var scope = await selector.ScopeAsync(field, asSystem: false, ct);
+            foreach (var (fromId, to) in maps)
+            {
+                var from = scope?.LineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fromId);
+                if (scope?.LinePerms is not { } perms || from is null || !perms.CanSee(from)) hidden.Add(to!.Key);
+            }
+        }
+        return hidden;
+    }
+
+    /// <summary>
     /// 規則 2 的第二道：<see cref="ApplyAsync"/> 只看得到請求送來的值，帶值鏈、查表之後還會改寫 to，所以全部算完後拿最終值和保存值再比一次。
     /// 系統寫入（轉換、沖銷鏡像）不擋；已有錯誤的欄位不覆蓋。
     /// </summary>
