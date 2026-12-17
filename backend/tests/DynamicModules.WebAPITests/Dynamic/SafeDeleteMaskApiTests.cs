@@ -256,4 +256,53 @@ public sealed class SafeDeleteMaskApiTests : IDisposable
 
         Query(_app, db => db.Set<Field>().Any(x => x.Id == f.Id)).Should().BeTrue();
     }
+
+    /// <summary>
+    /// #506 審查建議：唯一的擋刪原因是別人沒分享的報表時，照樣擋刪——遮罩只藏名稱與 id，不讓看不到的來源失去擋刪效力。
+    /// 沒有自己的報表、區塊不是最後一塊、模組已停用且沒有記錄，除了那張報表沒有其他擋刪原因。
+    /// </summary>
+    [Fact]
+    public async Task Designer_OnlyHiddenReportReference_StillBlocksEveryDelete()
+    {
+        var key = await CreateModule(_admin);
+        var blockRes = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/blocks", new { label = new Dictionary<string, string> { ["zh-TW"] = "第二區" } });
+        blockRes.StatusCode.Should().Be(HttpStatusCode.Created);
+        var blockId = (await JsonOf(blockRes)).GetProperty("id").GetInt64();
+        var fieldRes = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/fields",
+            new { blockId, type = "text", label = new Dictionary<string, string> { ["zh-TW"] = "欄位" }, config = new { } });
+        fieldRes.EnsureSuccessStatusCode();
+        var fieldId = (await JsonOf(fieldRes)).GetProperty("id").GetInt64();
+        await Activate(_admin, key);
+        await Deactivate(fieldId);
+        (await _admin.PostAsync($"{Base}/modules/{key}/deactivate", null)).EnsureSuccessStatusCode();
+        EnsureUser(_app, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        EnsureUser(_app, "design07", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        var def = ReportDefinition.Serialize(new ReportDefinition(1, key, null, [new ReportFieldRef("main", fieldId, null)], [], [], [], null, null, [], "table"));
+        AuthDb(db =>
+        {
+            db.Set<UserProgramPrivilege>().Add(new UserProgramPrivilege
+                { UserId = "design07", ProgramCode = SystemProgramCodes.Designer, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true });
+            db.Add(new Report { OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的秘密報表"), DefinitionJson = def, RowVersion = "x" });
+        });
+        var designer = _app.AsUser("design07");
+
+        var targets = new[] { ("欄位", $"fields/{fieldId}"), ("區塊", $"blocks/{blockId}"), ("模組", $"modules/{key}") };
+        foreach (var (label, path) in targets)
+        {
+            var check = await designer.GetAsync($"{Base}/{path}/delete-check");
+            check.StatusCode.Should().Be(HttpStatusCode.OK, label);
+            var delete = await designer.DeleteAsync($"{Base}/{path}?purged=0");
+            delete.StatusCode.Should().Be(HttpStatusCode.Conflict, label);
+            foreach (var body in new[] { await JsonOf(check), await JsonOf(delete) })
+            {
+                var raw = body.GetRawText();
+                body.GetProperty("canDelete").GetBoolean().Should().BeFalse($"{label}：{raw}");
+                raw.Should().NotContain("乙的秘密報表", label);
+                ShouldBeMasked(Blockers(body).Should().ContainSingle($"{label}：只剩遮罩列 {raw}").Which, 1);
+                Blockers(body).Single().GetProperty("kind").GetString().Should().Be("report", label);
+            }
+        }
+        Query(_app, db => db.Set<Field>().Any(x => x.Id == fieldId)).Should().BeTrue();
+        Query(_app, db => db.Set<Module>().Any(m => m.Key == key)).Should().BeTrue();
+    }
 }
