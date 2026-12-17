@@ -124,7 +124,7 @@ describe('ListPage board', () => {
     expect(w.get('[data-testid="display-toggle"]').text()).toContain('看板');
   });
 
-  it('switching to board queries the board with the status field, hides the table, columns and approval switch', async () => {
+  it('switching to board queries the board with the status field, hides the table and columns, keeps the approval switch', async () => {
     const w = await mountPage([], { ...schema, approvalEnabled: true });
     expect(w.find('[data-testid="approval-filter"]').exists()).toBe(true);
     await toBoard(w);
@@ -133,7 +133,7 @@ describe('ListPage board', () => {
     expect(w.find('.q-table').exists()).toBe(false);
     expect(w.find('[data-testid="toolbar-columns"]').exists()).toBe(false);
     expect(w.find('[data-testid="toolbar-board-settings"]').exists()).toBe(true);
-    expect(w.find('[data-testid="approval-filter"]').exists()).toBe(false);
+    expect(w.find('[data-testid="approval-filter"]').exists()).toBe(true);
   });
 
   it('a saved board view opens as a board; saving as a view sends display, config and no columns', async () => {
@@ -329,23 +329,47 @@ describe('ListPage board', () => {
     expect(body.mineOnly).toBeUndefined();
   });
 
-  // ---- 審查 r1 必修 6：每條進看板的路都清掉簽核切換，匯出條件跟著 ----
-  it('picking a board view from the view menu clears the approval switch, and export follows', async () => {
+  // ---- #503：簽核切換在看板照常可用，兩種來源（已存檢視、臨時設定）都帶進看板查詢 ----
+  const approvalToggle = (w: Awaited<ReturnType<typeof mountPage>>) =>
+    w.findAllComponents(quasar.QBtnToggle).find((c) => c.attributes('data-testid') === 'approval-toggle')!;
+
+  it('keeps the approval switch across list and board, sends it to the board query, and reloads when it changes', async () => {
     const list = view({ id: 8, name: { 'zh-TW': '全部' }, isDefault: true });
     const boardView = view({ id: 9, isDefault: false, display: 'board', config: { version: 1, groupBy: 2, cardFields: [] } });
     const w = await mountPage([list, boardView], { ...schema, approvalEnabled: true });
-    w.findAllComponents(quasar.QBtnToggle).find((c) => c.attributes('data-testid') === 'approval-toggle')!.vm.$emit('update:modelValue', 'pending');
+    approvalToggle(w).vm.$emit('update:modelValue', 'pending');
     await flushPromises();
     expect(w.findComponent(ExportMenu).props('query')).toMatchObject({ approval: 'pending' });
+    // 從檢視選單進已存的看板：切換不被清掉，viewId 查詢帶 approval
     w.findComponent(ViewMenu).vm.$emit('select', 9);
     await flushPromises();
     expect(w.find('[data-testid="record-board"]').exists()).toBe(true);
-    expect(w.findComponent(ExportMenu).props('query').approval).toBeUndefined();
-    // 回到清單時簽核切換是「全部」
+    expect(approvalToggle(w).props('modelValue')).toBe('pending');
+    expect(api.getRecordBoard).toHaveBeenLastCalledWith('deal', expect.objectContaining({ viewId: 9, approval: 'pending' }));
+    expect(w.findComponent(ExportMenu).props('query')).toMatchObject({ approval: 'pending' });
+    // 在看板改切換：重新載入看板
+    const before = api.getRecordBoard.mock.calls.length;
+    approvalToggle(w).vm.$emit('update:modelValue', 'none');
+    await flushPromises();
+    expect(api.getRecordBoard.mock.calls.length).toBeGreaterThan(before);
+    expect(api.getRecordBoard).toHaveBeenLastCalledWith('deal', expect.objectContaining({ viewId: 9, approval: 'none' }));
+    approvalToggle(w).vm.$emit('update:modelValue', 'all');
+    await flushPromises();
+    expect((api.getRecordBoard.mock.calls.at(-1)![1] as Record<string, unknown>).approval).toBeUndefined();
+    // 回到清單：切換仍是目前的值
+    approvalToggle(w).vm.$emit('update:modelValue', 'pending');
     w.findComponent(ViewMenu).vm.$emit('select', 8);
     await flushPromises();
-    expect(w.findAllComponents(quasar.QBtnToggle).find((c) => c.attributes('data-testid') === 'approval-toggle')!.props('modelValue')).toBe('all');
-    expect(w.findComponent(ExportMenu).props('query').approval).toBeUndefined();
+    expect(approvalToggle(w).props('modelValue')).toBe('pending');
+  });
+
+  it('a temporary (unsaved) board config also carries the approval switch', async () => {
+    const w = await mountPage([], { ...schema, approvalEnabled: true });
+    approvalToggle(w).vm.$emit('update:modelValue', 'pending');
+    await flushPromises();
+    await toBoard(w);
+    expect(api.getRecordBoard).toHaveBeenLastCalledWith('deal', expect.objectContaining({ config: expect.anything(), approval: 'pending' }));
+    expect(approvalToggle(w).props('modelValue')).toBe('pending');
   });
 });
 

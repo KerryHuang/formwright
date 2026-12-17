@@ -1,3 +1,4 @@
+import type { ApprovalListFilter } from './approval-types';
 import type { ConditionNode, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaField, ViewSort } from './types';
 
 /**
@@ -87,6 +88,8 @@ export interface RecordBoardQuery {
   viewId?: number;
   /** 兩種來源都可帶，只會再縮小範圍。 */
   mineOnly?: boolean;
+  /** 簽核系統篩選，語意同清單；不屬於檢視，兩種來源都可帶，只會再縮小範圍。 */
+  approval?: ApprovalListFilter;
   filter?: ConditionNode | null;
   sort?: ViewSort[];
   q?: string;

@@ -98,8 +98,9 @@ const boardBody = computed<RecordBoardQuery | undefined>(() => {
   if (!initialized.value || !isBoard.value) return undefined;
   const v = currentView.value;
   const qText = q.value.trim() || undefined;
-  if (v && v.display === 'board' && !modified.value) return { viewId: v.id, q: qText };
-  return { config: boardConfig.value!, filter: pruneCondition(filter.value) ?? null, sort: sort.value, q: qText, mineOnly: mineOnly.value || undefined };
+  // 簽核切換不屬於檢視，兩種來源都帶（#503）
+  if (v && v.display === 'board' && !modified.value) return { viewId: v.id, q: qText, approval: approval.value };
+  return { config: boardConfig.value!, filter: pruneCondition(filter.value) ?? null, sort: sort.value, q: qText, mineOnly: mineOnly.value || undefined, approval: approval.value };
 });
 const boardQuery = useRecordBoard(moduleKey, boardBody);
 
@@ -126,8 +127,6 @@ function setDisplay(v: ViewDisplay) {
   display.value = v;
   page.value = 1;
 }
-// 看板 API 不收簽核切換：不論從切換鈕、檢視選單或預設檢視進看板，都在這裡清掉，匯出才不會帶著看不到的條件（審查 r1 必修 6）
-watch(isBoard, (board) => { if (board) approval.value = undefined; });
 const displayOptions = computed(() => (['list', 'board'] as const).map((value) => ({
   value, icon: value === 'list' ? 'view_list' : 'view_kanban', label: t(`recordBoard.display.${value}`),
 })));
@@ -468,7 +467,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
       <div v-if="currentView?.staleFieldIds.length" class="text-warning q-mb-sm" data-testid="stale-notice">
         {{ t('dynamic.view.stale', { n: currentView.staleFieldIds.length }) }}
       </div>
-      <div v-if="schema.approvalEnabled && !isBoard" class="row items-center q-mb-sm" style="gap: 8px" data-testid="approval-filter">
+      <div v-if="schema.approvalEnabled" class="row items-center q-mb-sm" style="gap: 8px" data-testid="approval-filter">
         <span class="text-muted">{{ t('dynamic.approvalFilter.label') }}</span>
         <q-btn-toggle
           :model-value="approval ?? 'all'" :options="approvalOptions" :dense="!$q.screen.lt.sm" no-caps unelevated toggle-color="primary"
