@@ -2788,7 +2788,8 @@
               "config": {
                 "format": "SI-{yyyyMM}-{0000}",
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "isSortable": true
               }
             },
             {
