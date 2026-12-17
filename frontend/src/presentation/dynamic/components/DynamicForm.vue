@@ -4,6 +4,7 @@ import { useQuasar } from 'quasar';
 import { useForm } from 'vee-validate';
 import { computed, onMounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { defaultChainPatch } from 'src/domain/dynamic/default-chain';
 import { derivedLocks, fillPatch, fillReferenceInfos, fromUserLocks, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { isInLockedPeriod } from 'src/domain/dynamic/period-lock-types';
@@ -227,6 +228,37 @@ async function syncFill() {
 }
 watch(() => fillFields.value.map((f) => values[f.key] ?? null), syncFill);
 onMounted(syncFill); // a prefilled reference on create
+
+// 表頭帶值鏈預覽（s3c5 走查）：鏈上只有本表頭參照的欄位（例：幣別跟著收款帳戶），選了參照就讀來源帶入；
+// 查表、旗標、條件的鏈由伺服器求值。只是預覽，存檔以後端重算為準。
+const headerChainFields = computed(() => fields.value.filter((f) => f.config.defaultChain?.length
+  && f.config.defaultChain.every((l) => !l.parent && !l.lookup && !l.flaggedFieldId && !l.when)));
+const headerChainRefs = computed(() => [...new Set(headerChainFields.value.flatMap((f) => f.config.defaultChain!.map((l) => `f_${l.refFieldId}`)))]);
+const chainAuto: Record<string, unknown> = {};
+async function syncHeaderChain() {
+  if (!headerChainFields.value.length) return;
+  const start = Object.fromEntries(headerChainRefs.value.map((k) => [k, values[k] ?? null]));
+  const cache = new Map<number, Promise<DynamicRecord | undefined>>();
+  const source = (id: unknown) => {
+    const n = Number(id);
+    if (id === null || id === undefined || id === '' || !Number.isFinite(n)) return Promise.resolve(undefined);
+    if (!cache.has(n)) cache.set(n, dynamicApi.getRecord(n).catch(() => undefined));
+    return cache.get(n)!;
+  };
+  const candidates = await Promise.all(headerChainFields.value.map((f) => Promise.all(f.config.defaultChain!.map(
+    async (l) => (await source(start[`f_${l.refFieldId}`]))?.values[`f_${l.fieldId}`] ?? null))));
+  // 讀來源時使用者又改了參照：放棄這次結果（watch 會再算）
+  if (headerChainRefs.value.some((k) => !sameValue(values[k], start[k]))) return;
+  headerChainFields.value.forEach((f, i) => {
+    for (const [key, value] of Object.entries(defaultChainPatch(f.key, candidates[i]!, values as Record<string, unknown>,
+      props.mode === 'edit' ? snapshot : undefined, chainAuto))) {
+      chainAuto[key] = value;
+      if (!sameValue(values[key], value)) setFieldValue(key, value);
+    }
+  });
+}
+watch(() => headerChainRefs.value.map((k) => JSON.stringify(values[k] ?? null)), () => void syncHeaderChain());
+onMounted(() => { if (props.mode === 'create') void syncHeaderChain(); });
 
 const hiddenField = (f: SchemaField) => ruleState.value.hidden.has(f.id);
 // Parent filter: a new parent value empties the children (header chain, then every detail row). Only changes made in the form count;
