@@ -16,5 +16,11 @@
     "en-US": "Over {0} days",
     "th": "เกิน {0} วัน",
     "vi": "Trên {0} ngày"
+  },
+  "TraceTotalHeaderOverMax": {
+    "zh-TW": "超過上限：{0} 的{1}會是 {2}，上限 {3}",
+    "en-US": "Over the limit: {1} of {0} would be {2}; the limit is {3}",
+    "th": "เกินขีดจำกัด: {1} ของ {0} จะเป็น {2} ขีดจำกัดคือ {3}",
+    "vi": "Vượt giới hạn: {1} của {0} sẽ là {2}, giới hạn {3}"
   }
 }

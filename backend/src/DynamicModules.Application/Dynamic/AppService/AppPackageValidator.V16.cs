@@ -89,16 +89,19 @@ public static partial class AppPackageValidator
                 RulesThreeAndFour(t, at);
             }
 
-            // 第 3 條（本積木包內）：本模組不能是履約來源的狀態判斷模組；第 4 條：沒有事件以這一對的任一方向為觸發
+            // 第 3 條（本積木包內）：本模組不能是履約來源的狀態判斷模組——除非這個自動轉移的兩端對那個來源都算或都不算
+            // （切換不改變累計，不會形成迴圈；s3c5 發票已開立 ⇄ 已結清，兩個狀態都算已開票量）；第 4 條：沒有事件以這一對的任一方向為觸發
             void RulesThreeAndFour(AppWorkflowTransition t, string at)
             {
+                // states 省略表示非取消類都算；自動轉移的兩端不會是取消類（第 1 條），所以一律中立
+                bool Neutral(AppTraceTotal tt) => tt.States is not { } s || s.Contains(t.From) == s.Contains(t.To);
                 foreach (var g in p.Integrations.Where(g => g is not null))
                     foreach (var tt in g.TraceTotals ?? [])
-                        if (tt is not null && StateModuleOf(p, tt.Module) == w.Module)
-                            errors.Add($"{at}: {w.Module} 是整合 {g.Code} 履約來源的狀態判斷模組，不能宣告自動轉移");
+                        if (tt is not null && StateModuleOf(p, tt.Module) == w.Module && !Neutral(tt))
+                            errors.Add($"{at}: {w.Module} 是整合 {g.Code} 履約來源的狀態判斷模組，不能宣告改變累計的自動轉移");
                 foreach (var tt in p.TraceTotals ?? [])
-                    if (tt is not null && StateModuleOf(p, tt.Module) == w.Module)
-                        errors.Add($"{at}: {w.Module} 是頂層履約來源的狀態判斷模組，不能宣告自動轉移");
+                    if (tt is not null && StateModuleOf(p, tt.Module) == w.Module && !Neutral(tt))
+                        errors.Add($"{at}: {w.Module} 是頂層履約來源的狀態判斷模組，不能宣告改變累計的自動轉移");
                 // 第 4 條（本積木包內）：沒有事件以這一對的任一方向為觸發
                 foreach (var e in p.Events.Concat(p.Integrations.Where(g => g is not null).SelectMany(g => g.Events)).Where(e => e is not null))
                     if (e.Source == w.Module && e.Trigger is { On: "transition" } tr && AutoTransitionRules.TriggeredBy(t.From, t.To, tr.From, tr.To))

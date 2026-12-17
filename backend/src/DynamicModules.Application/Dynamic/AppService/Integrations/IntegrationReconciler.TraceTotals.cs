@@ -22,8 +22,10 @@ public partial class IntegrationReconciler
             if (world.Fields.GetValueOrDefault(source.TargetFieldId)?.Config.TraceTotal is not { } total
                 || !total.Accepts.Any(a => a.App == owner.Key && a.Integration == decl.Code))
                 return Why(MessageText.IntegrationTraceTotalNotAccepted, t.Target);
-            // 自動轉移驗證第 3 條（跨積木包）：履約來源的狀態判斷模組不能有自動轉移（否則來源狀態會被系統依數量切換，形成迴圈）
-            if ((await modules.GetByIdAsync(source.StateModuleId, true, ct)) is { Workflow: { } stateFlow } stateModule && stateFlow.AutoTransitions.Any())
+            // 自動轉移驗證第 3 條（跨積木包）：履約來源的狀態判斷模組不能有改變累計的自動轉移（否則來源狀態會被系統依數量切換，形成迴圈）；
+            // 兩端對這個來源都算或都不算的自動轉移不影響累計，可以有（s3c5）
+            if ((await modules.GetByIdAsync(source.StateModuleId, true, ct)) is { Workflow: { } stateFlow } stateModule
+                && stateFlow.AutoTransitions.Any(a => source.StatesMode == TraceTotalSource.Explicit && source.States.Contains(a.From) != source.States.Contains(a.To)))
                 return AutoConflict(t.Target, stateModule.Key);
             desired.Add(source);
             created.TraceTotals.Add(t.Target);

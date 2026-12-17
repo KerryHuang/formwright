@@ -25,6 +25,10 @@ public static class TraceTotalMessages
     public static MessageRef OverMax(string title, string lineNo, Field f, decimal value, decimal limit) =>
         MessageRef.Of(MessageText.TraceTotalOverMax, title, lineNo, f.LabelI18n, ConversionMessages.Number(value), ConversionMessages.Number(limit));
 
+    /// <summary>履約欄位在表頭（s3c K-04，例：發票的已收金額）：沒有列次。</summary>
+    public static MessageRef HeaderOverMax(string title, Field f, decimal value, decimal limit) =>
+        MessageRef.Of(MessageText.TraceTotalHeaderOverMax, title, f.LabelI18n, ConversionMessages.Number(value), ConversionMessages.Number(limit));
+
     public static MessageRef BelowMin(string title, string lineNo, Field f, decimal value, Field bound, decimal lower) =>
         MessageRef.Of(MessageText.TraceTotalBelowMin, title, lineNo, f.LabelI18n, ConversionMessages.Number(value), bound.LabelI18n, ConversionMessages.Number(lower));
 
