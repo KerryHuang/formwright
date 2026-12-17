@@ -35,8 +35,9 @@ public class EventDefinitionHardeningTests : EffectsTestBase
     public async Task A_set_cannot_copy_a_rollup_or_a_formula_that_depends_on_one()
     {
         var s = await BuildStock("rol");
+        // 經一般參照（異動的來源單據，非明細）的彙總：記帳後仍會隨子記錄變動，照舊不能當來源（s3c4 I-18 只放寬本模組明細的彙總）
         var total = await MustAdd(s.Doc, FieldType.Rollup,
-            new FieldConfig { Rollup = new RollupConfig(s.LineHead, RollupFunction.Sum, s.LineQty, null) }, "合計");
+            new FieldConfig { Rollup = new RollupConfig(s.MoveSource, RollupFunction.Sum, s.MoveQty, null) }, "合計");
         var doubled = await MustAdd(s.Doc, FieldType.Formula, new FieldConfig { Formula = $"{{{total.Id}}} * 2", ResultType = "number" }, "加倍");
 
         var fromRollup = await Send(new CreateEventRequest(Event("rol-a", s.Doc, OnTransition(s.DocDone),
@@ -51,6 +52,23 @@ public class EventDefinitionHardeningTests : EffectsTestBase
         var inFormula = await Send(new CreateEventRequest(Event("rol-c", s.Doc, OnTransition(s.DocDone),
             Create("x", s.Move, null, Formula(s.MoveQty, "header", $"{{{total.Id}}} + 1")))));
         inFormula.IsInvalid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_set_can_copy_a_rollup_of_its_own_detail_lines()
+    {
+        // s3c4 I-18：本模組明細的彙總，記帳後事實鎖連明細一起凍結，可以當來源（含依賴它的公式）
+        var s = await BuildStock("rod");
+        var total = await MustAdd(s.Doc, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(s.LineHead, RollupFunction.Sum, s.LineQty, null) }, "合計");
+        var doubled = await MustAdd(s.Doc, FieldType.Formula, new FieldConfig { Formula = $"{{{total.Id}}} * 2", ResultType = "number" }, "加倍");
+
+        var fromRollup = await Send(new CreateEventRequest(Event("rod-a", s.Doc, OnTransition(s.DocDone),
+            Create("x", s.Move, null, FromHeader(s.MoveQty, total.Id)))));
+        fromRollup.IsSuccess.Should().BeTrue(Messages(fromRollup));
+        var fromFormula = await Send(new CreateEventRequest(Event("rod-b", s.Doc, OnTransition(s.DocDone),
+            Create("x", s.Move, null, FromHeader(s.MoveQty, doubled.Id)))));
+        fromFormula.IsSuccess.Should().BeTrue(Messages(fromFormula));
     }
 
     [Fact]
