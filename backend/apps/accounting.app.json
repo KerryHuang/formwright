@@ -3695,6 +3695,27 @@
               }
             },
             {
+              "code": "voidedAllowances",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已作廢折讓張數",
+                "en-US": "Voided allowances",
+                "th": "จำนวนใบลดหนี้ที่ยกเลิก",
+                "vi": "Số phiếu giảm giá đã hủy"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "sallow.invoice",
+                  "function": "count",
+                  "condition": {
+                    "field": "status",
+                    "op": "eq",
+                    "value": "opt_void"
+                  }
+                }
+              }
+            },
+            {
               "code": "taxLeft",
               "type": "formula",
               "label": {
@@ -4397,6 +4418,10 @@
                     {
                       "from": "sinv.baseTotalLeft",
                       "to": "invoiceBaseTotalLeft"
+                    },
+                    {
+                      "from": "sinv.voidedAllowances",
+                      "to": "invoiceVoidedStamp"
                     }
                   ]
                 }
@@ -5071,6 +5096,19 @@
               }
             },
             {
+              "code": "invoiceVoidedStamp",
+              "type": "integer",
+              "label": {
+                "zh-TW": "選發票時的已作廢折讓張數",
+                "en-US": "Voided allowances when the invoice was picked",
+                "th": "จำนวนใบลดหนี้ที่ยกเลิกเมื่อเลือกใบกำกับ",
+                "vi": "Số phiếu giảm giá đã hủy khi chọn hóa đơn"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
               "code": "taxValue",
               "type": "formula",
               "label": {
@@ -5362,8 +5400,44 @@
                   {
                     "from": "sinv-line.price",
                     "to": "sallow-line.price"
+                  },
+                  {
+                    "from": "sinv-line.sinv",
+                    "to": "sallow-line.invoice"
                   }
                 ]
+              }
+            },
+            {
+              "code": "invoice",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銷項發票",
+                "en-US": "Sales invoice",
+                "th": "ใบกำกับภาษีขาย",
+                "vi": "Hóa đơn bán hàng"
+              },
+              "config": {
+                "readOnly": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sinv"
+                }
+              }
+            },
+            {
+              "code": "invoiceVoidedStamp",
+              "type": "formula",
+              "label": {
+                "zh-TW": "選發票時的已作廢折讓張數",
+                "en-US": "Voided allowances when the invoice was picked",
+                "th": "จำนวนใบลดหนี้ที่ยกเลิกเมื่อเลือกใบกำกับ",
+                "vi": "Số phiếu giảm giá đã hủy khi chọn hóa đơn"
+              },
+              "config": {
+                "formula": "{$parent.invoiceVoidedStamp}",
+                "resultType": "number",
+                "scale": 0
               }
             },
             {
@@ -10133,6 +10207,134 @@
         "en-US": "The remaining amounts recorded on this allowance are out of date (another allowance was issued or voided after the invoice was picked), so the base currency is not fully reversed; create a new allowance, or clear the sales invoice, save, and pick it again",
         "th": "ยอดคงเหลือของใบกำกับที่บันทึกไว้ในใบลดหนี้ล้าสมัย ทำให้กลับยอดสกุลหลักไม่ครบ กรุณาสร้างใบลดหนี้ใหม่ หรือล้างใบกำกับขาย บันทึก แล้วเลือกใหม่",
         "vi": "Số còn lại của hóa đơn ghi trên phiếu giảm giá đã cũ nên chưa hoàn đủ nội tệ; hãy tạo phiếu giảm giá mới, hoặc xóa hóa đơn bán hàng, lưu rồi chọn lại"
+      }
+    },
+    {
+      "code": "acc-sinv-allowance-tax-settled",
+      "name": {
+        "zh-TW": "全額折讓時稅額沖足",
+        "en-US": "Fully allowanced invoices reverse the whole tax",
+        "th": "ลดหนี้เต็มจำนวนต้องกลับภาษีครบ",
+        "vi": "Giảm toàn bộ phải hoàn đủ thuế"
+      },
+      "active": true,
+      "module": "sinv",
+      "groupBy": [
+        "sinv.no"
+      ],
+      "function": "sum",
+      "field": "sinv.taxLeft",
+      "where": {
+        "all": [
+          {
+            "field": "sinv.collectible",
+            "op": "eq",
+            "value": 0
+          },
+          {
+            "field": "sinv.allowanceTotal",
+            "op": "gt",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "原發票已全額折讓，但稅額沒有沖足；請檢查各張折讓的稅額",
+        "en-US": "The invoice is fully allowanced but its tax is not fully reversed; check the tax on each allowance",
+        "th": "ใบกำกับลดหนี้เต็มจำนวนแล้วแต่ภาษียังกลับไม่ครบ กรุณาตรวจสอบภาษีของแต่ละใบลดหนี้",
+        "vi": "Hóa đơn đã giảm toàn bộ nhưng thuế chưa hoàn đủ; hãy kiểm tra thuế của từng phiếu giảm giá"
+      }
+    },
+    {
+      "code": "acc-sinv-allowance-base-tax-full",
+      "name": {
+        "zh-TW": "全額折讓時本位幣稅額沖足",
+        "en-US": "Fully allowanced invoices reverse the whole base tax",
+        "th": "ลดหนี้เต็มจำนวนต้องกลับภาษีสกุลหลักครบ",
+        "vi": "Giảm toàn bộ phải hoàn đủ thuế nội tệ"
+      },
+      "active": true,
+      "module": "sinv",
+      "groupBy": [
+        "sinv.no"
+      ],
+      "function": "sum",
+      "field": "sinv.baseTaxLeft",
+      "where": {
+        "all": [
+          {
+            "field": "sinv.collectible",
+            "op": "eq",
+            "value": 0
+          },
+          {
+            "field": "sinv.allowanceTotal",
+            "op": "gt",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "原發票已全額折讓，但本位幣稅額沒有沖足；請檢查各張折讓的本位幣稅額",
+        "en-US": "The invoice is fully allowanced but its base tax is not fully reversed; check the base tax on each allowance",
+        "th": "ใบกำกับลดหนี้เต็มจำนวนแล้วแต่ภาษีสกุลหลักยังกลับไม่ครบ กรุณาตรวจสอบภาษีสกุลหลักของแต่ละใบลดหนี้",
+        "vi": "Hóa đơn đã giảm toàn bộ nhưng thuế nội tệ chưa hoàn đủ; hãy kiểm tra thuế nội tệ của từng phiếu giảm giá"
+      }
+    },
+    {
+      "code": "acc-sallow-snapshot-current",
+      "name": {
+        "zh-TW": "折讓記下的發票剩餘額是最新的",
+        "en-US": "Allowance snapshot is current",
+        "th": "ยอดคงเหลือที่บันทึกในใบลดหนี้เป็นปัจจุบัน",
+        "vi": "Số còn lại ghi trên phiếu giảm giá là mới nhất"
+      },
+      "active": true,
+      "module": "sallow-line",
+      "groupBy": [
+        "sallow-line.sallow",
+        "sallow-line.seq"
+      ],
+      "function": "sum",
+      "field": "sallow-line.invoiceVoidedStamp",
+      "where": {
+        "all": [
+          {
+            "field": "sallow-line.invoice",
+            "op": "isNotEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "via": "sallow-line.invoice",
+          "field": "sinv.voidedAllowances"
+        }
+      },
+      "message": {
+        "zh-TW": "選發票之後這張發票有別張折讓作廢，折讓單記下的剩餘金額已過期；請把「銷項發票」清空存檔後再選回，或重開一張折讓",
+        "en-US": "Another allowance on this invoice was voided after it was picked, so the remaining amounts on this allowance are out of date; clear the sales invoice, save, and pick it again, or create a new allowance",
+        "th": "มีใบลดหนี้อื่นของใบกำกับนี้ถูกยกเลิกหลังจากเลือก ยอดคงเหลือที่บันทึกไว้จึงล้าสมัย กรุณาล้างใบกำกับขาย บันทึก แล้วเลือกใหม่ หรือสร้างใบลดหนี้ใหม่",
+        "vi": "Sau khi chọn có phiếu giảm giá khác của hóa đơn này bị hủy nên số còn lại đã cũ; hãy xóa hóa đơn bán hàng, lưu rồi chọn lại, hoặc tạo phiếu giảm giá mới"
+      },
+      "onEnter": {
+        "status": "sallow.status",
+        "states": [
+          "issued"
+        ]
       }
     },
     {
