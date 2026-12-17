@@ -36,7 +36,7 @@ public class RecordCreator(
         // 可手選明細追溯（s2e §4.3）：鏡像沖銷（copiedAsIs）照抄、不重驗不重推
         var filled = new Dictionary<string, JsonElement?>(input);
         var picked = await linePick.ApplyAsync(module, null, filled, null, extraSystemKeys, mirror: copiedAsIs is not null,
-            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct);
+            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct, canSee: perms.CanSee);
         if (picked.Error is { } pickError)
             return (filled, new Dictionary<string, string[]> { [picked.ErrorKey!] = [pickError.Resolve(messages, locale.Current)] });
         var refHidden = new HashSet<long>(hidden.FieldIds);

@@ -18,7 +18,8 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 分錄沖銷的鏡像新增（mirror）照抄原分錄，不重驗、不重跑推得。
 /// 回傳推得寫入的參照欄位 Id（參照驗證以系統身分判斷它們，不看操作者的 Read）與寫進 input 的系統鍵。
 /// </summary>
-public class LinePickStep(LinePickSelector selector, IRecordRepository records, IModuleRepository modules, EventService.EventFactLock factLock)
+public class LinePickStep(LinePickSelector selector, IRecordRepository records, IModuleRepository modules, EventService.EventFactLock factLock,
+    Common.Security.ISystemIdentity system)
 {
     /// <summary>ErrorKey 是錯誤掛的欄位鍵；Conflict 時是 409（凍結），否則 400。</summary>
     public sealed record Outcome(IReadOnlySet<long> DerivedReferenceIds, IReadOnlySet<string> SystemKeys,
@@ -32,13 +33,21 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
     public async Task<Outcome> ApplyAsync(
         Module module, long? recordId, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
         IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, CancellationToken ct,
-        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null)
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null, Func<Field, bool>? canSee = null)
     {
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
         var picks = fields.Where(f => f.Type == FieldType.Reference && (f.Config.LinePick is not null || DeriveMaps(f, fields).Count > 0)).ToList();
         if (picks.Count == 0 || mirror) return None;
         var derivedRefs = new HashSet<long>();
         var systemKeys = new HashSet<string>();
+        // 推得失敗時整次回滾（s3c5 第三輪複審必修 1）：前面欄位已寫進 input 的值不能留給後續步驟（試算的公式）讀到
+        var snapshot = new Dictionary<string, JsonElement?>(input);
+        Outcome Fail(string key, MessageRef error, bool conflict = false)
+        {
+            input.Clear();
+            foreach (var (k, v) in snapshot) input[k] = v;
+            return new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
+        }
 
         foreach (var field in picks)
         {
@@ -86,12 +95,20 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             var lineModule = await modules.GetByKeyAsync(field.Config.RefTarget!.Key, includeChildren: true, ct);
             var line = lineModule is null ? null : (await records.ListByIdsAsync(lineModule.Id, [lineId], ct)).FirstOrDefault();
             var values = line is null ? null : RecordValueProcessor.Parse(line.ValuesJson);
+            LinePickScope? readerScope = null;
             foreach (var (fromId, to) in maps)
             {
                 var from = lineModule?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fromId);
                 if (from is not { Status: FieldStatus.Active } || values is null)
                     return Fail(field.Key, MessageRef.Of(MessageText.LineTraceDeriveBroken, field.LabelI18n,
                         (object?)from?.LabelI18n ?? fromId.ToString(CultureInfo.InvariantCulture)));
+                // 使用者互動的挑選（s3c5 第三輪複審必修 2、I-55）：來源欄位操作者讀不到、目的欄位他看得到的那一對不複製，和試算遮罩一致；
+                // 目的欄位他也看不到的照常推得（不外露，系統快照照樣可用）。系統寫入（requestSystemKeys 帶追溯欄位）不受影響
+                if (!asSystem && !system.Active && canSee is not null && canSee(to!))
+                {
+                    readerScope ??= await selector.ScopeAsync(field, asSystem: false, ct);
+                    if (!SourceReadable(readerScope, fromId)) continue;
+                }
                 input[to!.Key] = values.TryGetValue(from.Key, out var v) ? v : null;
                 systemKeys.Add(to.Key);
                 if (to.Type == FieldType.Reference) derivedRefs.Add(to.Id);
@@ -102,7 +119,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
 
     /// <summary>
     /// 試算用（s3c5 複審必修 3）：這次推得寫入的鍵裡，來源欄位操作者讀不到的（追溯目標模組無 Read、標題看不到，或來源欄位隱藏）。
-    /// 試算回應不帶這些值，也不讓它們進公式；存檔仍以系統身分推得（既有語意）。資料範圍由挑選判斷（非系統身分）先擋。
+    /// 試算回應不帶這些值，也不讓它們進公式。目的欄位操作者看得到的，<see cref="ApplyAsync"/> 帶 canSee 時已不推得（存檔與試算同一條，I-55）；這裡另外擋目的欄位隱藏的那些。資料範圍由挑選判斷（非系統身分）先擋。
     /// </summary>
     public async Task<IReadOnlySet<string>> UnreadableDerivedAsync(Module module, IReadOnlySet<string> derivedKeys, CancellationToken ct)
     {
@@ -116,13 +133,14 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             if (maps.Count == 0) continue;
             var scope = await selector.ScopeAsync(field, asSystem: false, ct);
             foreach (var (fromId, to) in maps)
-            {
-                var from = scope?.LineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fromId);
-                if (scope?.LinePerms is not { } perms || from is null || !perms.CanSee(from)) hidden.Add(to!.Key);
-            }
+                if (!SourceReadable(scope, fromId)) hidden.Add(to!.Key);
         }
         return hidden;
     }
+
+    /// <summary>操作者讀得到追溯來源的這個欄位：挑選範圍以非系統身分取得、有來源模組的權限且欄位可見；判斷不到一律讀不到（fail closed）。</summary>
+    private static bool SourceReadable(LinePickScope? scope, long fromId) =>
+        scope?.LinePerms is { } perms && scope.LineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fromId) is { } from && perms.CanSee(from);
 
     /// <summary>
     /// 規則 2 的第二道：<see cref="ApplyAsync"/> 只看得到請求送來的值，帶值鏈、查表之後還會改寫 to，所以全部算完後拿最終值和保存值再比一次。
@@ -213,8 +231,6 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             }
         }
     }
-
-    private static Outcome Fail(string key, MessageRef error, bool conflict = false) => new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
 
     /// <summary>凍結（T-13）：有事件事實，或有其他模組的未刪除記錄以一般參照或明細追溯指向本筆（明細關係不算）。</summary>
     private async Task<bool> FrozenAsync(Module module, long recordId, IReadOnlyDictionary<string, JsonElement?>? previous, CancellationToken ct)

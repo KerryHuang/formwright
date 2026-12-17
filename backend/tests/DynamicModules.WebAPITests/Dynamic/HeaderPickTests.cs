@@ -58,6 +58,12 @@ public class HeaderPickTests : IDisposable
             {{ModuleWith("job", "no", $"[ {Perm("tech", true)}, {Perm("temp", true)}, {Perm("viewer", true)}, {Perm("mine", true)} ]", Field("no", "text"), Field("cust", "text"))}},
             {{Module("jline", "memo", Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" }, "relation": "detail" }"""),
                 Field("memo", "text"), Field("days", "integer"), Field("model", "text", """{ "readOnly": true }"""),
+                Field("wcopy", "integer", """{ "readOnly": true }"""), Field("echo", "formula", """{ "formula": "{wcopy} + 0", "resultType": "number", "scale": 0 }"""),
+                Field("equip2", "reference", """
+                  { "refTarget": { "kind": "module", "key": "equip" }, "relation": "headerTrace",
+                    "linePick": { "headerGuard": { "field": "equip.status", "in": ["active"] }, "pickerFields": ["serial"] },
+                    "derive": [ { "from": "equip.warrantyDays", "to": "jline.wcopy" } ] }
+                  """),
                 Field("equip", "reference", """
                   { "refTarget": { "kind": "module", "key": "equip" }, "relation": "headerTrace",
                     "linePick": { "headerGuard": { "field": "equip.status", "in": ["active"] }, "pickerFields": ["serial", "model"], "multiple": true,
@@ -227,6 +233,67 @@ public class HeaderPickTests : IDisposable
         foreach (var user in new[] { Viewer, Temp, Mine })
             (await Preview(user)).Should().NotContain("M100", $"{user} 讀不到來源的型號");
 
+    }
+
+    /// <summary>
+    /// s3c5 第三輪複審必修 1：同一列兩個追溯欄位，第一個推得成功（來源保固天數對技師隱藏、目的 wcopy 可見，值 731），第二個送不存在的設備使推得失敗；
+    /// 已寫進的 731 要整次回滾，不能經公式 echo 外露。
+    /// </summary>
+    [Fact]
+    public async Task Row_preview_rolls_back_partial_derive_when_a_later_pick_fails()
+    {
+        await ImportAndOpen();
+        var e9 = await Equip("E-9", "甲", "M9", 731);
+        var (equip, equip2, cust) = (await Key("jline", "equip"), await Key("jline", "equip2"), await Key("job", "cust"));
+        var res = await _app.AsUser(Tech).PostAsJsonAsync($"{Base}/modules/hp-jline/rows/preview", new
+        {
+            values = new Dictionary<string, object> { [equip2] = e9, [equip] = 987654321L }, headerValues = new Dictionary<string, object> { [cust] = "甲" }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().NotContain("731", "推得失敗時前面寫進的秘密值與相依公式都不外露");
+    }
+
+    /// <summary>
+    /// s3c5 第三輪複審必修 2：互動挑選時，來源欄位操作者讀不到、目的欄位他看得到的那一對不推得。
+    /// 助理（型號隱藏）建工單挑 E-1：試算、存檔回應、重讀都看不到 M100；技師（看得到型號）照常推得；技師挑 E-9 時保固天數（對他隱藏）不推進可見的 wcopy。
+    /// </summary>
+    [Fact]
+    public async Task Interactive_pick_does_not_copy_unreadable_source_into_visible_target()
+    {
+        await ImportAndOpen();
+        var a1 = await Equip("E-1", "甲", "M100", 30);
+        var e9 = await Equip("E-9", "甲", "M9", 731);
+        var (equip, equip2, model, cust) = (await Key("jline", "equip"), await Key("jline", "equip2"), await Key("jline", "model"), await Key("job", "cust"));
+        var viewer = _app.AsUser(Viewer);
+
+        var preview = await viewer.PostAsJsonAsync($"{Base}/modules/hp-jline/rows/preview", new
+        {
+            values = new Dictionary<string, object> { [equip] = a1 }, headerValues = new Dictionary<string, object> { [cust] = "甲" }
+        });
+        (await preview.Content.ReadAsStringAsync()).Should().NotContain("M100", "試算");
+        var created = await JobAs(viewer, "甲", [a1]);
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        (await created.Content.ReadAsStringAsync()).Should().NotContain("M100", "存檔回應");
+        var id = (await JsonOf(created)).GetProperty("id").GetInt64();
+        (await (await viewer.GetAsync($"{Base}/records/{id}")).Content.ReadAsStringAsync()).Should().NotContain("M100", "重新讀取");
+        (await (await _admin.GetAsync($"{Base}/records/{id}")).Content.ReadAsStringAsync()).Should().NotContain("M100", "沒推得就沒有存下來源值");
+
+        var tech = _app.AsUser(Tech);
+        var byTech = await JobAs(tech, "甲", [a1]);
+        byTech.StatusCode.Should().Be(HttpStatusCode.Created, await byTech.Content.ReadAsStringAsync());
+        var techJob = await JsonOf(await tech.GetAsync($"{Base}/records/{(await JsonOf(byTech)).GetProperty("id").GetInt64()}"));
+        techJob.GetProperty("details").GetProperty("hp-jline").EnumerateArray().Single().GetProperty("values").GetProperty(model).GetString()
+            .Should().Be("M100", "讀得到來源的人照常推得");
+
+        var secret = await tech.PostAsJsonAsync($"{Base}/modules/hp-job/records", new
+        {
+            values = new Dictionary<string, object> { [await Key("job", "no")] = "J9", [cust] = "甲" },
+            details = new Dictionary<string, object[]> { ["hp-jline"] = [new { values = new Dictionary<string, object> { [equip2] = e9 } }] }
+        });
+        secret.StatusCode.Should().Be(HttpStatusCode.Created, await secret.Content.ReadAsStringAsync());
+        (await secret.Content.ReadAsStringAsync()).Should().NotContain("731", "保固天數對技師隱藏，不推進他看得到的 wcopy 與公式");
+        (await (await tech.GetAsync($"{Base}/records/{(await JsonOf(secret)).GetProperty("id").GetInt64()}")).Content.ReadAsStringAsync())
+            .Should().NotContain("731");
     }
 
     /// <summary>
