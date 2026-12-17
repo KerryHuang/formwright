@@ -45,10 +45,10 @@ public class AppFormat34Tests
             .Single(s => (string?)s["from"]?["field"] == "$self");
 
     [Fact]
-    public void Builtin_accounting_passes_at_34()
+    public void Builtin_accounting_passes_at_34_or_later()
     {
         var p = Accounting();
-        ((int)p["formatVersion"]!).Should().Be(34);
+        ((int)p["formatVersion"]!).Should().BeGreaterThanOrEqualTo(34, "s3c5 起會計用格式 35");
         Errors(p).Should().BeEmpty();
         Evaluator.Evaluate(p).IsValid.Should().BeTrue();
     }

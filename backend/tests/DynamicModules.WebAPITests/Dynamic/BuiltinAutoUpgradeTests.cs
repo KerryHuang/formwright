@@ -107,10 +107,12 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         }
     }
 
-    /// <summary>拿掉 s3c4（會計 1.2.0）加的發票格式、銷項發票、折讓、營業稅明細帳與引用它們的一切（欄位、事件、整合、報表、出廠記錄）。</summary>
+    /// <summary>拿掉 s3c4（會計 1.2.0）加的發票格式、銷項發票、折讓、營業稅明細帳，s3c5（1.3.0）加的收款單、應收帳齡、收款天數，與引用它們的一切（欄位、事件、整合、報表、出廠記錄）。</summary>
     internal static void StripSalesInvoicing(JsonNode p)
     {
-        string[] marks = ["\"invoice-format", "\"sinv", "\"sallow", "\"vat", "acc-sinv", "acc-sallow", "acc-vat", "acc-invoice-format", "accVatSummary"];
+        string[] marks = ["\"invoice-format", "\"sinv", "\"sallow", "\"vat", "acc-sinv", "acc-sallow", "acc-vat", "acc-invoice-format", "accVatSummary",
+            // 收款：傳票與手動傳票本來就有「收款」類別選項（receipt），比對要避開它
+            "acc-receipt", "\"receipt-line", "\"receipt.", "\"module\":\"receipt\"", "accArAging", "\"arTermDays", "\"arMonthEnd"];
         void Walk(JsonNode? node)
         {
             if (node is JsonObject o) foreach (var kv in o.ToList()) Walk(kv.Value);
@@ -343,7 +345,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
     private const string Auto = "transition:order:confirmed>shipped", Reverse = "transition:order:shipped>confirmed";
 
     /// <summary>
-    /// #509：會計 1.0.0 → 1.2.0（s3c4 起；原本是 1.1.0）照「升版不比對、不重建」，不補建出廠過帳設定；客戶自己建的過帳設定與科目對應不被覆蓋。
+    /// #509：會計 1.0.0 → 1.3.0（s3c5 起；原本是 1.1.0、1.2.0）照「升版不比對、不重建」，不補建出廠過帳設定；客戶自己建的過帳設定與科目對應不被覆蓋。
     /// </summary>
     [Fact]
     public async Task Accounting100To110_FactoryPostingRolesAreNotBackfilled_ExistingKept()
@@ -363,7 +365,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var preview = await PreviewAsync(admin, "accounting");
         var res = await ApplyDefaultsAsync(admin, "accounting", preview);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.2.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.3.0");
 
         var after = (await JsonOf(await admin.GetAsync($"{Base}/modules/{rig.Key("posting")}/records/paged?currentPage=1&pagesSize=500")))
             .GetProperty("items").EnumerateArray().ToList();
