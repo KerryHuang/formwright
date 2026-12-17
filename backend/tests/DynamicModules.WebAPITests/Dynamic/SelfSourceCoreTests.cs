@@ -41,24 +41,28 @@ public class SelfSourceCoreTests : IDisposable
     private const string AllowHidden = """, "allowHiddenSource": true""";
     private static readonly string[] ParentSecretHeader = [Field("secret", "decimal", """{ "scale": 2 }"""),
         Field("costs", "rollup", """{ "rollup": { "sourceField": "task.job", "function": "sum", "aggregateField": "task.cost" } }""")];
+    private const string HideTaskLimit = "\"fieldAccess\": [ { \"field\": \"task.limit\", \"group\": \"lead\", \"access\": \"hidden\" } ],";
+    private static readonly string[] ConditionRefHeader = [Field("capped", "rollup",
+        """{ "rollup": { "sourceField": "task.job", "function": "sum", "aggregateField": "task.hours", "condition": { "field": "hours", "op": "gt", "value": { "fieldRef": "limit" } } } }""")];
+    private static readonly string[] ConditionRefLine = [Field("limit", "decimal", """{ "scale": 2 }""")];
     private static readonly string[] ParentSecretLine = [Field("cost", "formula", """{ "formula": "{$parent.secret}", "resultType": "number", "scale": 2 }""")];
 
     /// <param name="hideTaskHours">明細工時對一個群組隱藏（s3c4 審查必修 1）。</param>
     /// <param name="parentSecret">表頭機密數、明細公式 cost＝{$parent.secret}、表頭彙總 costs＝sum(cost)（s3c4 複審必修 A：經 $parent 相依）。</param>
     public static string Package(int formatVersion = 34, string hoursFrom = "job.hours", bool hideTaskHours = false, bool allowHidden = false,
-        bool parentSecret = false) => $$"""
+        bool parentSecret = false, bool hiddenConditionRef = false) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心 s3c4（測試）" } },
-          "groups": [{{(hideTaskHours ? LeadGroup : "")}}],
-          {{(hideTaskHours ? HideTaskHours : "")}}
+          "groups": [{{(hideTaskHours || hiddenConditionRef ? LeadGroup : "")}}],
+          {{(hideTaskHours ? HideTaskHours : "")}}{{(hiddenConditionRef ? HideTaskLimit : "")}}
           "modules": [
             {{Module("job", "no", [Field("no", "text", """{ "required": true }"""),
                 Field("hours", "rollup", """{ "rollup": { "sourceField": "task.job", "function": "sum", "aggregateField": "task.hours" } }"""),
                 Field("double", "formula", """{ "formula": "{hours} * 2", "resultType": "number", "scale": 2 }"""),
-                Field("notes", "rollup", """{ "rollup": { "sourceField": "remark.job", "function": "count" } }"""), .. (parentSecret ? ParentSecretHeader : [])])}},
+                Field("notes", "rollup", """{ "rollup": { "sourceField": "remark.job", "function": "count" } }"""), .. (parentSecret ? ParentSecretHeader : []), .. (hiddenConditionRef ? ConditionRefHeader : [])])}},
             {{Module("task", "name", [Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" }, "relation": "detail" }"""),
-                Field("name", "text"), Field("hours", "decimal", """{ "scale": 2 }"""), .. (parentSecret ? ParentSecretLine : [])])}},
+                Field("name", "text"), Field("hours", "decimal", """{ "scale": 2 }"""), .. (parentSecret ? ParentSecretLine : []), .. (hiddenConditionRef ? ConditionRefLine : [])])}},
             {{Module("remark", "text", Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" } }"""), Field("text", "text"))}},
             {{Module("log", "title", Field("title", "text"), Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" } }"""),
                 Field("hours", "decimal", """{ "scale": 2 }"""))}}
@@ -248,4 +252,12 @@ public class SelfSourceCoreTests : IDisposable
         (await again.Content.ReadAsStringAsync()).Should().Contain("allowHiddenSource");
     }
 
+    [Fact]
+    public async Task Rollup_condition_comparing_with_a_hidden_field_is_caught_by_the_package_check()
+    {
+        // 條件右側（value.fieldRef）引用隱藏欄位：匯入的靜態檢查就要擋，和開啟、執行期一致（s3c4 複審建議 C）
+        var res = await Import(Package(hoursFrom: "job.capped", hiddenConditionRef: true));
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("allowHiddenSource");
+    }
 }

@@ -196,13 +196,13 @@ public static partial class AppPackageValidator
         return null;
     }
 
-    /// <summary>彙總條件裡引用的欄位（任何層的 "field" 字串值，含限定名）；判斷寬一點不會放過隱藏欄位。</summary>
+    /// <summary>彙總條件裡引用的欄位（任何層的 "field" 與右側 "fieldRef" 字串值，含限定名）；判斷寬一點不會放過隱藏欄位。</summary>
     private static IEnumerable<string> ConditionFieldNames(System.Text.Json.JsonElement e)
     {
         if (e.ValueKind == System.Text.Json.JsonValueKind.Object)
             foreach (var p in e.EnumerateObject())
             {
-                if (p.Name == "field" && p.Value.ValueKind == System.Text.Json.JsonValueKind.String) yield return p.Value.GetString()!;
+                if (p.Name is "field" or "fieldRef" && p.Value.ValueKind == System.Text.Json.JsonValueKind.String) yield return p.Value.GetString()!;
                 foreach (var inner in ConditionFieldNames(p.Value)) yield return inner;
             }
         else if (e.ValueKind == System.Text.Json.JsonValueKind.Array)
