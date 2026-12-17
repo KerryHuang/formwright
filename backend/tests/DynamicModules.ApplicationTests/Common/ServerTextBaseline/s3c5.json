@@ -22,5 +22,11 @@
     "en-US": "Over the limit: {1} of {0} would be {2}; the limit is {3}",
     "th": "เกินขีดจำกัด: {1} ของ {0} จะเป็น {2} ขีดจำกัดคือ {3}",
     "vi": "Vượt giới hạn: {1} của {0} sẽ là {2}, giới hạn {3}"
+  },
+  "LinePickHeaderMismatch": {
+    "zh-TW": "{0}改了以後，明細已挑的{1}不再符合挑選條件；請先刪掉這些明細或改回原值",
+    "en-US": "After changing {0}, the {1} already picked on the lines no longer matches; delete those lines first or change it back",
+    "th": "หลังเปลี่ยน {0} แล้ว {1} ที่เลือกไว้ในรายการไม่ตรงเงื่อนไขอีกต่อไป กรุณาลบรายการเหล่านั้นก่อนหรือเปลี่ยนกลับ",
+    "vi": "Sau khi đổi {0}, {1} đã chọn ở các dòng không còn phù hợp; hãy xóa các dòng đó trước hoặc đổi lại"
   }
 }

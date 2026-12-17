@@ -156,6 +156,40 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         return result;
     }
 
+    /// <summary>
+    /// #516：表頭的 match 依據欄位（linePick.match 的 eq 指向表頭）這次改成另一個值，存檔後的每一列已挑好的追溯都要仍然符合，
+    /// 否則錯誤掛在表頭那個欄位（400）。只改表頭、不送明細的請求一樣檢查（列取自存檔後的完整明細）。
+    /// </summary>
+    public async Task AddHeaderMatchErrorsAsync(Module header, IReadOnlyDictionary<string, JsonElement?> values,
+        IReadOnlyDictionary<string, JsonElement?> previous, IEnumerable<DetailSet> sets, Func<MessageRef, string> text,
+        Dictionary<string, string[]> errors, CancellationToken ct)
+    {
+        var headerFields = header.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        foreach (var set in sets)
+        {
+            var own = set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
+            foreach (var field in own.Where(f => f.Type == FieldType.Reference && f.Config.LinePick?.Match is { Count: > 0 }))
+            {
+                var match = field.Config.LinePick!.Match!;
+                // 清空不擋（例：清空來源單據存檔再選回，以更新記下的快照）：沒有值就挑不了新列，存檔後的其他檢查照常把關
+                var changed = match.Select(m => headerFields.GetValueOrDefault(m.EqFieldId)).OfType<Field>()
+                    .FirstOrDefault(h => LinePickSelector.MatchKey(values.GetValueOrDefault(h.Key)) is { } now
+                        && now != LinePickSelector.MatchKey(previous.GetValueOrDefault(h.Key)));
+                if (changed is null || errors.ContainsKey(changed.Key)) continue;
+                foreach (var row in set.FinalRows())
+                {
+                    if (KeyIn(row, field.Key) is not { } key || !long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var lineId)) continue;
+                    var mine = match.ToDictionary(m => m.EqFieldId, m => LinePickSelector.MatchKey(
+                        headerFields.TryGetValue(m.EqFieldId, out var h) ? values.GetValueOrDefault(h.Key)
+                        : own.FirstOrDefault(f => f.Id == m.EqFieldId) is { } o ? row.GetValueOrDefault(o.Key) : null));
+                    if (await selector.MatchesAsync(field, lineId, mine, ct)) continue;
+                    errors[changed.Key] = [text(MessageRef.Of(MessageText.LinePickHeaderMismatch, changed.LabelI18n, field.LabelI18n))];
+                    break;
+                }
+            }
+        }
+    }
+
     private static Outcome Fail(string key, MessageRef error, bool conflict = false) => new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
 
     /// <summary>凍結（T-13）：有事件事實，或有其他模組的未刪除記錄以一般參照或明細追溯指向本筆（明細關係不算）。</summary>

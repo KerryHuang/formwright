@@ -79,9 +79,11 @@ const lookupChainKeys = computed(() => fields.value.filter(hasLookupLink).flatMa
       lookup.baseline?.onFieldId,
     ]),
 ])).filter((id): id is number => !!id).map((id) => `f_${id}`));
-/** 查表帶值、候選條件或小數位會用到的欄位改了就試算：參照（品項、單位）與數量、單價這些依列而定的欄位。 */
+/** 查表帶值、候選條件、小數位或追溯推得會用到的欄位改了就試算：參照（品項、單位）與數量、單價這些依列而定的欄位。 */
 const previewTriggers = computed(() => {
   const keys = new Set(lookupChainKeys.value);
+  // 可手選的追溯欄位：試算回推得的欄位（s3c5 走查必修 B），畫面的驗證規則才拿得到它們的值
+  for (const f of fields.value) if (f.reference?.linePick) keys.add(f.key);
   if (!fields.value.some((f) => f.config.scaleFrom || f.config.lookup || f.config.perUnitOfFieldId)) return keys;
   for (const f of fields.value) if (f.type === 'reference' || f.config.scaleFrom || f.config.perUnitOfFieldId) keys.add(f.key);
   return keys;

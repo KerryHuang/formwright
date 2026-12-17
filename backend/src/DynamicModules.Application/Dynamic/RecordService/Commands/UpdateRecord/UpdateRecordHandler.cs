@@ -130,6 +130,7 @@ public class UpdateRecordHandler(
         await scaleCheck.AddErrorsAsync(module, values, previous, null, null, errors, ct);
         await scaleCheck.AddParentNarrowedErrorsAsync(module, values, previous,
             [.. plan.Sets.Select(s => (s.Child, (IReadOnlyList<IReadOnlyDictionary<string, JsonElement?>>)s.FinalRows()))], errors, ct);
+        await linePick.AddHeaderMatchErrorsAsync(module, values, previous, plan.Sets, e => e.Resolve(messages, locale.Current), errors, ct);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
         // 自動轉移的手動執行一律 409（s2e §4.9），不論其他欄位有沒有錯
         var flow = await workflow.CheckAsync(module, record.Id, previous, values, ct);

@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow;
 public class PreviewRowHandler(
     IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time, IDynamicAccessGuard guard,
     ReferenceValidator refs, ReferenceFill fill, DefaultChainFill chainFill, LookupFill lookupFill, FromUserFill fromUser, PerUnitPrice perUnit,
-    ScaleFromResolver scales, ReferenceResolver resolver, WorkCalendarService.FormulaEnvSource envs)
+    ScaleFromResolver scales, ReferenceResolver resolver, WorkCalendarService.FormulaEnvSource envs, LinePickStep linePick)
     : IRequestHandler<PreviewRowRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(PreviewRowRequest request, CancellationToken ct)
@@ -52,11 +52,16 @@ public class PreviewRowHandler(
         var userIds = await modules.ListUserIdsAsync(ct);
         var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today);
         RecordValueProcessor.DropUnwritable(module, input, perms, writable, new HashSet<string>(parentKey is null ? [] : [detailKey!]));
-        var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct);
+        // 可手選追溯的推得（s3c5 走查必修 B）：和存檔同一個步驟，畫面才拿得到推得的欄位跑驗證；挑選不符或凍結時試算不推得、不報錯（存檔時由後端擋）
+        var picked = await linePick.ApplyAsync(module, request.RecordId, input, previous, null, mirror: false, writable, ct,
+            headerValues is null ? null : () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(headerValues));
+        var derived = picked.Error is null ? picked.SystemKeys : new HashSet<string>();
+        var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.Error is null ? picked.DerivedReferenceIds : null);
         var manualKeys = RecordValueProcessor.ManualKeysOf(module, input, writable, request.ManualKeys);
 
-        var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct, manualKeys, parentValues: headerValues));
-        var refFilled = system.ToHashSet();
+        var system = new HashSet<string>(derived);
+        system.UnionWith(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct, manualKeys, parentValues: headerValues));
+        var refFilled = system.Except(derived).ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults, manualKeys));
         // 帶入使用者的部門：和存檔同一個時點（查表帶值之後，查表不寫 fromUser 欄位，HRM 設計 §7.4 第 17 條）。

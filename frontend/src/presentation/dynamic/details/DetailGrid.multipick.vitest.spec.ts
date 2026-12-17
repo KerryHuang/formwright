@@ -12,7 +12,7 @@ import type { DetailRowState } from './detail-rows';
 import DetailGrid from './DetailGrid.vue';
 import LineMultiPickDialog from './LineMultiPickDialog.vue';
 
-vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getRecord: vi.fn(), lineOptions: vi.fn() } }));
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getRecord: vi.fn(), lineOptions: vi.fn(), previewRow: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
 
 /** s3c3 K-07：明細的多選挑選器（通用元件）。 */
@@ -56,6 +56,7 @@ describe('line pick match', () => {
 describe('DetailGrid multi pick', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    api.previewRow.mockResolvedValue({ patch: {}, scales: {}, references: {} });
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
 
@@ -82,6 +83,20 @@ describe('DetailGrid multi pick', () => {
     const rows = rowsOf(w);
     expect(rows).toHaveLength(3);
     expect(rows.slice(1).map((r) => r.values)).toEqual([{ f_1: 11, f_2: 3 }, { f_1: 12, f_2: 4 }]);
+  });
+
+  it('試算回來的推得欄位（例：挑到的發票幣別）寫進新列，畫面的驗證才拿得到（s3c5 走查必修 B）', async () => {
+    api.lineOptions.mockResolvedValue({ total: 1, columns: [], items: [{ id: '11', label: 'S1 #1', headerId: '1', fields: {}, defaults: {} }] });
+    api.previewRow.mockResolvedValue({ patch: { f_2: 9 }, scales: {}, references: {} });
+    const w = mountGrid([], { f_8: 7 });
+    await w.get('[data-testid="line-pick-open-f_1"]').trigger('click');
+    await flushPromises();
+    w.findComponent(LineMultiPickDialog).vm.$emit('pick', [{ id: '11', label: 'S1 #1', headerId: '1', fields: {}, defaults: {} }]);
+    await flushPromises();
+    await vi.waitFor(() => expect(api.previewRow).toHaveBeenCalled());   // 試算有防抖
+    await flushPromises();
+    expect(api.previewRow).toHaveBeenCalledWith('line', expect.objectContaining({ values: expect.objectContaining({ f_1: 11 }), headerValues: { f_8: 7 } }));
+    expect(rowsOf(w)[0]!.values).toEqual({ f_1: 11, f_2: 9 });
   });
 
   it('does not open the picker before the header value is chosen', async () => {

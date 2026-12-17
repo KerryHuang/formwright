@@ -128,7 +128,7 @@ public static partial class FieldRules
             return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickMultipleNotDetail));
         static bool SameType(Field a, Field b) => a.Type == b.Type
             && (a.Type != FieldType.Reference || a.Config.RefTarget?.Kind == b.Config.RefTarget?.Kind && a.Config.RefTarget?.Key == b.Config.RefTarget?.Key);
-        // 預設值可以從數字公式帶到可輸入的數字欄位（例：發票的未收金額公式帶到收款金額，s3c5）
+        // 預設值與推得可以從數字公式帶到數字欄位（s3c5）
         static bool NumberInto(Field from, Field to) => TraceService.TraceTotalCalculator.IsNumeric(from)
             && to.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency;
         foreach (var m in pick?.Match ?? [])
@@ -153,7 +153,8 @@ public static partial class FieldRules
             var to = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == map.To);
             if (from is null) return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveFromInvalid));
             if (to is null || to.Id == fieldId) return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveToInvalid));
-            if (from.Type != to.Type) return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveTypeMismatch));
+            // 數字公式可以推得到數字欄位（s3c5：記下挑選當時目標的剩餘量）
+            if (from.Type != to.Type && !(from.Type == FieldType.Formula && NumberInto(from, to))) return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveTypeMismatch));
             if (from.Type == FieldType.Reference && from.Config.RefTarget?.Key != to.Config.RefTarget?.Key)
                 return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveRefMismatch));
         }

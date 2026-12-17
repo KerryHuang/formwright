@@ -65,6 +65,41 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         await ScopeAsync(field, asSystem, ct) is { } scope && (await CandidatesAsync(scope, null, lineId, ct, mine)).Count > 0;
 
     /// <summary>
+    /// 只比對 match（#516）：已挑好的列在本單這邊的值改了以後還符不符合。以系統身分讀追溯列與它的表頭，不看守衛、where 與讀取範圍
+    /// （挑選當時已驗過；之後目標狀態改變不影響已挑的列）。缺值、欄位停用或列已不在一律不符合（fail closed）。
+    /// </summary>
+    public async Task<bool> MatchesAsync(Field field, long lineId, IReadOnlyDictionary<long, string?> mine, CancellationToken ct)
+    {
+        if (field.Config.LinePick?.Match is not { Count: > 0 } match || await ScopeAsync(field, asSystem: true, ct) is not { } scope) return false;
+        if ((await records.ListByIdsAsync(scope.LineModule.Id, [lineId], ct)).FirstOrDefault() is not { } line) return false;
+        var values = RecordValueProcessor.Parse(line.ValuesJson);
+        IReadOnlyDictionary<string, JsonElement?>? headerValues = null;
+        Field? Active(Module m, long id) => m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
+        foreach (var m in match)
+        {
+            if (mine.GetValueOrDefault(m.EqFieldId) is not { Length: > 0 } want) return false;
+            if (Active(scope.LineModule, m.FieldId) is { } onLine)
+            {
+                if (MatchKey(values.GetValueOrDefault(onLine.Key)) != want) return false;
+            }
+            else if (Active(scope.HeaderModule, m.FieldId) is { } onHeader)
+            {
+                if (headerValues is null)
+                {
+                    if (scope.HeaderMode) headerValues = values;
+                    else if (HeaderOf(scope, line.Id, values) is { } hid
+                             && (await records.ListByIdsAsync(scope.HeaderModule.Id, [hid], ct)).FirstOrDefault() is { } header)
+                        headerValues = RecordValueProcessor.Parse(header.ValuesJson);
+                    else return false;
+                }
+                if (MatchKey(headerValues.GetValueOrDefault(onHeader.Key)) != want) return false;
+            }
+            else return false;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// 候選列，依表頭標題、列次遞增；<paramref name="onlyLineId"/> 只判斷那一列。有 match（s3c K-07）時 <paramref name="mine"/> 要帶齊本單這邊的值，
     /// 缺值或空值沒有候選（fail closed）；候選這邊的欄位在追溯列或其表頭，值的比對鍵相同才算符合。
     /// </summary>

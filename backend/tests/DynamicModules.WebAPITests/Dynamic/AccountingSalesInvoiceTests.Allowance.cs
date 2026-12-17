@@ -388,38 +388,23 @@ public sealed partial class AccountingSalesInvoiceTests
     }
 
     [Fact]
-    public async Task T_AL6_HeaderSwitchedToAnotherInvoice_KeepingLines_CannotIssue()
+    public async Task T_AL6_HeaderSwitchedToAnotherInvoice_KeepingLines_IsRejectedOnSave()
     {
-        // 第五輪複審反例：乙先選 A 與 A 的明細，再把表頭換成 B、保留明細（match 只在改挑明細時驗，明細的 invoice 仍是 A）；
-        // B 的甲作廢後乙折 126 開立，戳記比的是 A 的張數而放行，記入稅 4／本位幣 126／6（應為 6／189／9）
+        // 第五輪複審反例：乙先選 A 與 A 的明細，再把表頭換成 B、保留明細。s3c5 修正第一輪（#516）起換表頭存檔就被擋下（400），
+        // 不必等到開立時由「折讓明細要屬於表頭的發票」兜底
         var w = await OpenAsync(sales: false, inventory: false);
         var (a, aLine) = await InclusiveJpyInvoiceAsync(w);
-        var (b, bLine) = await InclusiveJpyInvoiceAsync(w);
-        var first = await AllowanceDraftAsync(w, b, (bLine, "價格折讓", 0, 126));
-        await IssueOk(w, first, null, "sallow");
+        var (b, _) = await InclusiveJpyInvoiceAsync(w);
         var draft = await AllowanceDraftAsync(w, a, (aLine, "價格折讓", 0, 10));
-        await SetAllowanceInvoiceAsync(w, draft, b);
-        (await VoidAsync(w, first, "sallow")).StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var l = await w.Acc.F("sallow-line");
+        var h = await w.Acc.F("sallow");
         var current = await w.Acc.GetAsync(draft);
-        var row = Lines(w, current, "sallow-line")[0];
-        var put = await _admin.PutAsJsonAsync($"{Base}/records/{draft}", new
+        var res = await _admin.PutAsJsonAsync($"{Base}/records/{draft}", new
         {
-            values = new Dictionary<string, object>(),
-            details = new Dictionary<string, object[]>
-            {
-                [w.Acc.Key("sallow-line")] = [new { id = Id(row), values = new Dictionary<string, object> { [l["價格折讓金額"]] = 126 }, rowVersion = row.GetProperty("rowVersion").GetString() }]
-            },
-            rowVersion = current.GetProperty("rowVersion").GetString()
+            values = new Dictionary<string, object?> { [h["銷項發票"]] = b }, rowVersion = current.GetProperty("rowVersion").GetString()
         });
-        put.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(put));
-
-        var blocked = await IssueAsync(w, draft, null, code: "sallow");
-        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, "明細挑的是 A 的列、表頭是 B：" + await BodyOf(blocked));
-        (await BodyOf(blocked)).Should().Contain("不屬於表頭");
-        ((await HeaderAsync(w, b, "已折讓金額")) ?? 0).Should().Be(0);
-        ((await HeaderAsync(w, b, "已折讓稅額")) ?? 0).Should().Be(0);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(res));
+        (await BodyOf(res)).Should().Contain("不再符合挑選條件");
+        Num(await w.Acc.GetAsync(draft), h["銷項發票"]).Should().Be(a);
     }
 
     /// <summary>新增三位小數的外幣（金額位數 3），回傳 Id。</summary>
