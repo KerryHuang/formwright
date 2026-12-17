@@ -237,4 +237,31 @@ public sealed partial class AccountingSalesInvoiceTests
         var issued = await IssueOk(w, invoice, "QA20261216");
         issued.GetProperty("title").GetString().Should().Be($"QA20261216 {draftTitle}", "挑發票時看得到發票號碼");
     }
+
+    [Fact]
+    public async Task T_AL6_TwentySmallForeignAllowances_BaseTaxAndBaseTotalNeverExceedTheInvoice()
+    {
+        // 複審反例：原幣、本位幣都取到整數，外加 5%、匯率 1.5。原票未稅 200、稅 10、含稅 210；本位幣未稅 300、稅 15、含稅 315。
+        // 二十張各折未稅 10，各張自己取位時本位幣累計稅 20、含稅 320，超過原票；要依原票剩餘本位幣額取小者，最後一張吸收尾差
+        var w = await OpenAsync(sales: false, inventory: false);
+        var jpy = await w.Acc.CurrencyAsync("JPY");
+        var invoice = await InvoiceDraftAsync(w, new() { ["幣別"] = jpy, ["匯率"] = 1.5m }, Line("A", 1, 200));
+        var issued = await IssueOk(w, invoice);
+        (await HeaderAsync(w, invoice, "本位幣稅額")).Should().Be(15);
+        (await HeaderAsync(w, invoice, "本位幣含稅")).Should().Be(315);
+        var line = Lines(w, issued)[0];
+        decimal baseTax = 0, baseTotal = 0, baseNet = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            var allowance = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 10));
+            await IssueOk(w, allowance, null, "sallow");
+            baseTax += (await HeaderAsync(w, allowance, "本位幣稅額", "sallow"))!.Value;
+            baseTotal += (await HeaderAsync(w, allowance, "本位幣含稅", "sallow"))!.Value;
+            baseNet += (await HeaderAsync(w, allowance, "本位幣未稅", "sallow"))!.Value;
+        }
+        (await HeaderAsync(w, invoice, "已折讓金額")).Should().Be(210, "原幣全額折讓");
+        baseTax.Should().Be(15, "本位幣累計稅額等於原票");
+        baseTotal.Should().Be(315, "本位幣累計含稅等於原票，全額折讓的最後一張吸收尾差");
+        baseNet.Should().Be(300);
+    }
 }

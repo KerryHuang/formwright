@@ -3625,6 +3625,76 @@
               }
             },
             {
+              "code": "allowanceBaseTax",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已折讓本位幣稅額",
+                "en-US": "Allowance base tax",
+                "th": "ภาษีสกุลหลักที่ลดหนี้แล้ว",
+                "vi": "Thuế nội tệ đã giảm"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "traceTotal": {
+                  "manual": "none"
+                }
+              }
+            },
+            {
+              "code": "allowanceBaseTotal",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已折讓本位幣含稅",
+                "en-US": "Allowance base total",
+                "th": "ยอดรวมสกุลหลักที่ลดหนี้แล้ว",
+                "vi": "Tổng nội tệ đã giảm"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "traceTotal": {
+                  "manual": "none"
+                }
+              }
+            },
+            {
+              "code": "baseTaxLeft",
+              "type": "formula",
+              "label": {
+                "zh-TW": "剩餘可折讓本位幣稅額",
+                "en-US": "Base tax left for allowances",
+                "th": "ภาษีสกุลหลักที่ลดหนี้ได้คงเหลือ",
+                "vi": "Thuế nội tệ còn có thể giảm"
+              },
+              "config": {
+                "formula": "{baseTax} - {allowanceBaseTax}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseTotalLeft",
+              "type": "formula",
+              "label": {
+                "zh-TW": "剩餘可折讓本位幣含稅",
+                "en-US": "Base total left for allowances",
+                "th": "ยอดรวมสกุลหลักที่ลดหนี้ได้คงเหลือ",
+                "vi": "Tổng nội tệ còn có thể giảm"
+              },
+              "config": {
+                "formula": "{baseTotal} - {allowanceBaseTotal}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
               "code": "taxLeft",
               "type": "formula",
               "label": {
@@ -4315,6 +4385,18 @@
                     {
                       "from": "sinv.taxLeft",
                       "to": "invoiceTaxLeft"
+                    },
+                    {
+                      "from": "sinv.collectible",
+                      "to": "invoiceTotalLeft"
+                    },
+                    {
+                      "from": "sinv.baseTaxLeft",
+                      "to": "invoiceBaseTaxLeft"
+                    },
+                    {
+                      "from": "sinv.baseTotalLeft",
+                      "to": "invoiceBaseTotalLeft"
                     }
                   ]
                 }
@@ -4517,7 +4599,7 @@
                 "vi": "Tiền trước thuế nội tệ"
               },
               "config": {
-                "formula": "ROUND({subtotal} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
+                "formula": "{baseTotal} - {baseTax}",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -4535,7 +4617,7 @@
                 "vi": "Tổng cộng nội tệ"
               },
               "config": {
-                "formula": "ROUND({total} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
+                "formula": "IF({total} >= {invoiceTotalLeft}, {invoiceBaseTotalLeft}, IF(ROUND({total} * {exchangeRate} / {rateUnit}, {baseAmountDecimals}) > {invoiceBaseTotalLeft}, {invoiceBaseTotalLeft}, ROUND({total} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})))",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -4553,7 +4635,7 @@
                 "vi": "Tiền thuế nội tệ"
               },
               "config": {
-                "formula": "{baseTotal} - {baseSubtotal}",
+                "formula": "IF({tax} >= {invoiceTaxLeft}, {invoiceBaseTaxLeft}, IF((ROUND({total} * {exchangeRate} / {rateUnit}, {baseAmountDecimals}) - ROUND({subtotal} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})) > {invoiceBaseTaxLeft}, {invoiceBaseTaxLeft}, (ROUND({total} * {exchangeRate} / {rateUnit}, {baseAmountDecimals}) - ROUND({subtotal} * {exchangeRate} / {rateUnit}, {baseAmountDecimals}))))",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -4934,6 +5016,57 @@
                 "readOnly": true,
                 "scaleFrom": {
                   "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "invoiceTotalLeft",
+              "type": "currency",
+              "label": {
+                "zh-TW": "原票剩餘含稅",
+                "en-US": "Invoice total remaining",
+                "th": "ยอดรวมคงเหลือของใบกำกับ",
+                "vi": "Tổng còn lại của hóa đơn"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "invoiceBaseTaxLeft",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "原票剩餘本位幣稅額",
+                "en-US": "Invoice base tax remaining",
+                "th": "ภาษีสกุลหลักคงเหลือของใบกำกับ",
+                "vi": "Thuế nội tệ còn lại của hóa đơn"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "invoiceBaseTotalLeft",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "原票剩餘本位幣含稅",
+                "en-US": "Invoice base total remaining",
+                "th": "ยอดรวมสกุลหลักคงเหลือของใบกำกับ",
+                "vi": "Tổng nội tệ còn lại của hóa đơn"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
                 }
               }
             },
@@ -9885,6 +10018,82 @@
       }
     },
     {
+      "code": "acc-sallow-base-tax-cap",
+      "name": {
+        "zh-TW": "折讓累計本位幣稅額不超過原票",
+        "en-US": "Allowance base tax stays within the invoice",
+        "th": "ภาษีสกุลหลักลดหนี้สะสมไม่เกินใบกำกับ",
+        "vi": "Thuế nội tệ giảm lũy kế không vượt hóa đơn"
+      },
+      "active": true,
+      "module": "sallow",
+      "groupBy": [
+        "sallow.invoice"
+      ],
+      "function": "sum",
+      "field": "sallow.baseTax",
+      "where": {
+        "all": [
+          {
+            "field": "sallow.status",
+            "op": "eq",
+            "value": "opt_issued"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "via": "sallow.invoice",
+          "field": "sinv.baseTax"
+        }
+      },
+      "message": {
+        "zh-TW": "這張發票的折讓累計本位幣稅額超過原發票",
+        "en-US": "Allowances on this invoice exceed its base tax",
+        "th": "ภาษีสกุลหลักลดหนี้สะสมเกินใบกำกับ",
+        "vi": "Thuế nội tệ giảm lũy kế vượt hóa đơn"
+      }
+    },
+    {
+      "code": "acc-sallow-base-total-cap",
+      "name": {
+        "zh-TW": "折讓累計本位幣含稅不超過原票",
+        "en-US": "Allowance base total stays within the invoice",
+        "th": "ยอดสกุลหลักลดหนี้สะสมไม่เกินใบกำกับ",
+        "vi": "Tổng nội tệ giảm lũy kế không vượt hóa đơn"
+      },
+      "active": true,
+      "module": "sallow",
+      "groupBy": [
+        "sallow.invoice"
+      ],
+      "function": "sum",
+      "field": "sallow.baseTotal",
+      "where": {
+        "all": [
+          {
+            "field": "sallow.status",
+            "op": "eq",
+            "value": "opt_issued"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "via": "sallow.invoice",
+          "field": "sinv.baseTotal"
+        }
+      },
+      "message": {
+        "zh-TW": "這張發票的折讓累計本位幣含稅超過原發票",
+        "en-US": "Allowances on this invoice exceed its base total",
+        "th": "ยอดสกุลหลักลดหนี้สะสมเกินใบกำกับ",
+        "vi": "Tổng nội tệ giảm lũy kế vượt hóa đơn"
+      }
+    },
+    {
       "code": "acc-sallow-total-cap",
       "name": {
         "zh-TW": "折讓累計含稅不超過原票",
@@ -11315,6 +11524,24 @@
       "module": "sallow",
       "trace": "sallow.invoice",
       "sum": "sallow.taxValue",
+      "states": [
+        "issued"
+      ]
+    },
+    {
+      "target": "sinv.allowanceBaseTax",
+      "module": "sallow",
+      "trace": "sallow.invoice",
+      "sum": "sallow.baseTax",
+      "states": [
+        "issued"
+      ]
+    },
+    {
+      "target": "sinv.allowanceBaseTotal",
+      "module": "sallow",
+      "trace": "sallow.invoice",
+      "sum": "sallow.baseTotal",
       "states": [
         "issued"
       ]
