@@ -38,7 +38,7 @@ public class InventoryPackageTests
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
-        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((23, "3.0.0"));
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((23, "3.1.0"));
         purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
         purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");

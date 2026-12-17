@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -1114,6 +1114,36 @@
                     {
                       "app": "inventory",
                       "integration": "fromPurchase"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "billedQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已開票量",
+                "en-US": "Billed quantity",
+                "th": "จำนวนที่รับใบกำกับแล้ว",
+                "vi": "Số lượng đã nhận hóa đơn"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "traceTotal": {
+                  "manual": "none",
+                  "max": {
+                    "field": "qty"
+                  },
+                  "accepts": [
+                    {
+                      "app": "accounting",
+                      "integration": "fromPurchase"
+                    },
+                    {
+                      "app": "accounting",
+                      "integration": "fromReceiptPurchase"
                     }
                   ]
                 }

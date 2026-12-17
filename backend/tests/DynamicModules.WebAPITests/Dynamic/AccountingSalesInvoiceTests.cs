@@ -243,7 +243,8 @@ public sealed partial class AccountingSalesInvoiceTests : IDisposable
     public async Task T_IN1_ByDeliveredQty_ShipmentToInvoice_CountsBothLines_AndCapsAtShipped()
     {
         var w = await OpenAsync();
-        IntegrationReport().Should().Be("fromInventory=Active;fromSales=Active;fromSalesInventory=Active", "三方整合要能解析會計對庫存整合加的出貨明細追溯");
+        IntegrationReport().Should().Be("fromInventory=Active;fromPurchase=Waiting（waiting: 等待 purchase）;fromReceipt=Active;fromReceiptPurchase=Waiting（waiting: 等待 purchase）;fromSales=Active;fromSalesInventory=Active",
+            "三方整合要能解析會計對庫存整合加的出貨明細追溯；沒開採購時進項的採購整合等待");
         var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
         var (shipment, shipLine) = await ShipAsync(w, order, lines[0], 6);
 

@@ -107,12 +107,15 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         }
     }
 
-    /// <summary>拿掉 s3c4（會計 1.2.0）加的發票格式、銷項發票、折讓、營業稅明細帳，s3c5（1.3.0）加的收款單、應收帳齡、收款天數，與引用它們的一切（欄位、事件、整合、報表、出廠記錄）。</summary>
+    /// <summary>拿掉 s3c4（會計 1.2.0）加的發票格式、銷項發票、折讓、營業稅明細帳，s3c5（1.3.0）加的收款單、應收帳齡、收款天數，s3c6（1.4.0）加的進項發票、進貨折讓、付款、應付帳齡、401 對照，與引用它們的一切（欄位、事件、整合、報表、出廠記錄）。</summary>
     internal static void StripSalesInvoicing(JsonNode p)
     {
         string[] marks = ["\"invoice-format", "\"sinv", "\"sallow", "\"vat", "acc-sinv", "acc-sallow", "acc-vat", "acc-invoice-format", "accVatSummary",
             // 收款：傳票與手動傳票本來就有「收款」類別選項（receipt），比對要避開它
-            "acc-receipt", "\"receipt-line", "\"receipt.", "\"module\":\"receipt\"", "accArAging", "\"arTermDays", "\"arMonthEnd"];
+            "acc-receipt", "\"receipt-line", "\"receipt.", "\"module\":\"receipt\"", "accArAging", "\"arTermDays", "\"arMonthEnd",
+            // s3c6（1.4.0）的進項發票、進貨折讓、付款、應付帳齡、401 對照與主檔貢獻；傳票類別也有「付款」選項（payment），同樣避開
+            "\"pinv", "\"pallow", "acc-pinv", "acc-pallow", "acc-payment", "\"payment-line", "\"payment.", "\"module\":\"payment\"", "accApAging", "acc401",
+            "\"apTermDays", "\"apMonthEnd", "\"billPolicy", "\"expenseAccount", "\"inputTaxAccount", "\"defaultPurchase"];
         void Walk(JsonNode? node)
         {
             if (node is JsonObject o) foreach (var kv in o.ToList()) Walk(kv.Value);
@@ -345,7 +348,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
     private const string Auto = "transition:order:confirmed>shipped", Reverse = "transition:order:shipped>confirmed";
 
     /// <summary>
-    /// #509：會計 1.0.0 → 1.3.0（s3c5 起；原本是 1.1.0、1.2.0）照「升版不比對、不重建」，不補建出廠過帳設定；客戶自己建的過帳設定與科目對應不被覆蓋。
+    /// #509：會計 1.0.0 → 1.4.0（s3c6 起；1.3.0 是 s3c5；原本是 1.1.0、1.2.0）照「升版不比對、不重建」，不補建出廠過帳設定；客戶自己建的過帳設定與科目對應不被覆蓋。
     /// </summary>
     [Fact]
     public async Task Accounting100To110_FactoryPostingRolesAreNotBackfilled_ExistingKept()
@@ -365,7 +368,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var preview = await PreviewAsync(admin, "accounting");
         var res = await ApplyDefaultsAsync(admin, "accounting", preview);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.3.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.4.0");
 
         var after = (await JsonOf(await admin.GetAsync($"{Base}/modules/{rig.Key("posting")}/records/paged?currentPage=1&pagesSize=500")))
             .GetProperty("items").EnumerateArray().ToList();
@@ -416,7 +419,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var inventory = await PreviewAsync(admin, "inventory");
         var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.4.0");   // s3c4 加已開票量
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.5.0");   // s3c6 進貨明細加已開票量（4.4.0 是 s3c4 出貨明細）
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.IntegrationCode == "")).Should().Be(1, "4.3.0 的同積木包履約來源（出貨明細已退回量，s3c3 K-04）升級時建立");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
