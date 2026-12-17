@@ -238,6 +238,8 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
 .report-table-scroll { overflow-x: auto; max-width: 100%; }
 .statement-sticky { position: sticky; left: 0; z-index: 1; background: var(--q-bg-surface, inherit); text-align: left; min-width: 9rem; }
 .statement-heading td { background: color-mix(in srgb, var(--t-text) 6%, var(--t-panel)); }
+/* 標題列沒有數值，長說明（例：報表最後一列的頁尾說明）換行，不把表格撐寬（s3c6 走查 390） */
+.statement-heading td.statement-sticky { white-space: normal; }
 .report-result--compact .report-cell-text { overflow-wrap: anywhere; }
 .report-result--compact .report-cell-value { white-space: nowrap; }
 </style>
