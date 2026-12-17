@@ -6661,6 +6661,25 @@
             "op": "gte",
             "value": 0
           }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:exchangeRate"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "收款匯率要大於 0",
+            "en-US": "The receipt rate must be greater than 0",
+            "th": "อัตรา ณ วันรับเงินต้องมากกว่า 0",
+            "vi": "Tỷ giá ngày thu phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "exchangeRate",
+            "op": "gt",
+            "value": 0
+          }
         }
       ]
     },

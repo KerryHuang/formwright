@@ -322,4 +322,17 @@ public sealed partial class AccountingSalesInvoiceTests
         cancelled.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(cancelled));
         (await InvoiceStatusAsync(w, sinv)).Should().Be(await w.Acc.Opt("sinv", "狀態", "已開立"));
     }
+
+    /// <summary>審查必修 1：收款匯率 0 或負數會讓銀行入帳變 0、整筆記兌換損失，後端要擋。</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-31)]
+    public async Task ReceiptRate_ZeroOrNegative_Rejected(decimal rate)
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var usdBank = await UsdBankAsync(w);
+        var res = await PostReceiptAsync(w, usdBank, 0, 0, rate, new RLine("其他", 100, Account: await w.Acc.AccountAsync("7131")));
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(res));
+        (await BodyOf(res)).Should().Contain("收款匯率要大於 0");
+    }
 }
