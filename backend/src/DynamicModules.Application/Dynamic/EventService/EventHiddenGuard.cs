@@ -16,8 +16,10 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
     public async Task<string?> FindViolationAsync(Module module, IReadOnlySet<long> hiding, CancellationToken ct)
     {
         if (hiding.Count == 0) return null;
-        hiding = WithDependentFormulas(module, hiding);
-        var viaRollup = new Dictionary<long, HashSet<long>>();
+        // 這次要隱藏的欄位經公式、明細的 $parent、彙總會連帶隱藏的欄位；和事件驗證共用同一個閉包（s3c4 複審必修 A）
+        var seed = hiding;
+        var closure = new HiddenClosure(modules, (x, _) => Task.FromResult(x.Id == module.Id ? new HashSet<long>(seed) : []));
+        var affected = new Dictionary<long, HashSet<long>>();
         var all = await events.ListAsync(ct);
         foreach (var e in all)
         {
@@ -53,55 +55,15 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
         }
         return null;
 
-        // 要隱藏的欄位本身，或別的模組以它為加總對象、條件（含公式閉包）的彙總與引用彙總的公式（s3c4 審查必修 1：明細彙總可當事件來源）
+        // 要隱藏的欄位本身，或經公式、表頭（$parent）、彙總連帶隱藏的欄位（s3c4 審查必修 1、複審必修 A）
         async Task<bool> HidesAsync(Module usedModule, long fieldId)
         {
-            if (usedModule.Id == module.Id) return hiding.Contains(fieldId);
-            if (!viaRollup.TryGetValue(usedModule.Id, out var set))
-                viaRollup[usedModule.Id] = set = await RollupsOverAsync(usedModule, module, hiding, ct);
+            if (!affected.TryGetValue(usedModule.Id, out var set))
+                affected[usedModule.Id] = set = await closure.OfAsync(usedModule, ct);
             return set.Contains(fieldId);
         }
         string NameOf(Module m, long fieldId) =>
             m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId)?.LabelI18n.Resolve(requestLocale.Current) ?? fieldId.ToString();
-    }
-
-    /// <summary>
-    /// <paramref name="holder"/> 上以 <paramref name="source"/> 為來源、加總對象或條件引用 <paramref name="hiding"/> 的彙總，加上引用它們的公式閉包。
-    /// 彙總來源解析不到時當成引用（fail closed）。
-    /// </summary>
-    private async Task<HashSet<long>> RollupsOverAsync(Module holder, Module source, IReadOnlySet<long> hiding, CancellationToken ct)
-    {
-        var hit = new HashSet<long>();
-        var sourceFields = source.Blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToHashSet();
-        foreach (var f in holder.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Rollup))
-        {
-            if (f.Config.Rollup is not { } cfg) { hit.Add(f.Id); continue; }
-            if (!sourceFields.Contains(cfg.SourceFieldId))
-            {
-                if (await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct) is null) hit.Add(f.Id);
-                continue;
-            }
-            if (Domain.Modules.ModuleRelations.RollupDependenciesOf(source, f).Overlaps(hiding)) hit.Add(f.Id);
-        }
-        return hit.Count == 0 ? hit : WithDependentFormulas(holder, hit);
-    }
-
-    /// <summary>
-    /// 權限隱藏一個欄位時，直接或間接引用它的公式也會跟著隱藏（PermissionResolver）：守衛用同一個閉包判斷。
-    /// 含停用的公式（存過的值仍會回傳，引用鏈也可能經過它）。
-    /// </summary>
-    private static HashSet<long> WithDependentFormulas(Module module, IReadOnlySet<long> hiding)
-    {
-        var result = new HashSet<long>(hiding);
-        var formulas = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Formula).ToList();
-        bool grew;
-        do
-        {
-            grew = false;
-            foreach (var f in formulas)
-                if (!result.Contains(f.Id) && FormulaGraph.RefsOf(f).Overlaps(result)) grew = result.Add(f.Id);
-        } while (grew);
-        return result;
     }
 
     /// <summary>佔用的 amount、altRatio 當成兩個不允許隱藏來源的對應，沿用 UsedAsync 的解析（含 each 的 line 邊）。</summary>

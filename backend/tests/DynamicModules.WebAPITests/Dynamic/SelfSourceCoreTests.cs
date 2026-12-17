@@ -39,21 +39,26 @@ public class SelfSourceCoreTests : IDisposable
     private const string LeadGroup = """{ "code": "lead", "name": { "zh-TW": "測試主管" } }""";
     private const string HideTaskHours = "\"fieldAccess\": [ { \"field\": \"task.hours\", \"group\": \"lead\", \"access\": \"hidden\" } ],";
     private const string AllowHidden = """, "allowHiddenSource": true""";
+    private static readonly string[] ParentSecretHeader = [Field("secret", "decimal", """{ "scale": 2 }"""),
+        Field("costs", "rollup", """{ "rollup": { "sourceField": "task.job", "function": "sum", "aggregateField": "task.cost" } }""")];
+    private static readonly string[] ParentSecretLine = [Field("cost", "formula", """{ "formula": "{$parent.secret}", "resultType": "number", "scale": 2 }""")];
 
     /// <param name="hideTaskHours">明細工時對一個群組隱藏（s3c4 審查必修 1）。</param>
-    public static string Package(int formatVersion = 34, string hoursFrom = "job.hours", bool hideTaskHours = false, bool allowHidden = false) => $$"""
+    /// <param name="parentSecret">表頭機密數、明細公式 cost＝{$parent.secret}、表頭彙總 costs＝sum(cost)（s3c4 複審必修 A：經 $parent 相依）。</param>
+    public static string Package(int formatVersion = 34, string hoursFrom = "job.hours", bool hideTaskHours = false, bool allowHidden = false,
+        bool parentSecret = false) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "核心 s3c4（測試）" } },
           "groups": [{{(hideTaskHours ? LeadGroup : "")}}],
           {{(hideTaskHours ? HideTaskHours : "")}}
           "modules": [
-            {{Module("job", "no", Field("no", "text", """{ "required": true }"""),
+            {{Module("job", "no", [Field("no", "text", """{ "required": true }"""),
                 Field("hours", "rollup", """{ "rollup": { "sourceField": "task.job", "function": "sum", "aggregateField": "task.hours" } }"""),
                 Field("double", "formula", """{ "formula": "{hours} * 2", "resultType": "number", "scale": 2 }"""),
-                Field("notes", "rollup", """{ "rollup": { "sourceField": "remark.job", "function": "count" } }"""))}},
-            {{Module("task", "name", Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" }, "relation": "detail" }"""),
-                Field("name", "text"), Field("hours", "decimal", """{ "scale": 2 }"""))}},
+                Field("notes", "rollup", """{ "rollup": { "sourceField": "remark.job", "function": "count" } }"""), .. (parentSecret ? ParentSecretHeader : [])])}},
+            {{Module("task", "name", [Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" }, "relation": "detail" }"""),
+                Field("name", "text"), Field("hours", "decimal", """{ "scale": 2 }"""), .. (parentSecret ? ParentSecretLine : [])])}},
             {{Module("remark", "text", Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" } }"""), Field("text", "text"))}},
             {{Module("log", "title", Field("title", "text"), Field("job", "reference", """{ "refTarget": { "kind": "module", "key": "job" } }"""),
                 Field("hours", "decimal", """{ "scale": 2 }"""))}}
@@ -201,4 +206,46 @@ public class SelfSourceCoreTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync()).Should().Contain("formatVersion 34");
     }
+
+    // ---- s3c4 複審必修 A：明細公式經 $parent 讀表頭隱藏欄位，表頭再彙總這個公式 ----
+
+    private async Task<HttpResponseMessage> HideJobSecretAsync()
+    {
+        var group = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "機密檢視", locale = "zh-TW" });
+        group.StatusCode.Should().Be(HttpStatusCode.Created, await group.Content.ReadAsStringAsync());
+        var groupId = (await JsonOf(group)).GetProperty("id").GetInt64();
+        var secret = Fields("c4-job").Single(f => f.Type == FieldType.Decimal);
+        return await _admin.PutAsJsonAsync($"{Base}/modules/c4-job/permissions", new
+        {
+            groups = new[] { new { groupId, privileges = new { read = true, add = false, edit = false, delete = false, printExport = false, pricing = false, approve = false }, scope = "all" } },
+            users = Array.Empty<object>(),
+            fields = new[] { new { fieldId = secret.Id, groupId, access = "hidden" } },
+            options = Array.Empty<object>()
+        });
+    }
+
+    [Fact]
+    public async Task Hiding_a_header_field_read_by_a_detail_formula_via_parent_is_blocked_by_the_guard()
+    {
+        var res = await ImportAndOpen(Package(hoursFrom: "job.costs", parentSecret: true));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var put = await HideJobSecretAsync();
+        put.StatusCode.Should().Be(HttpStatusCode.BadRequest, "costs 彙總明細的 cost，cost 讀表頭 secret，事件把 costs 複製到看得到的紀錄");
+        (await put.Content.ReadAsStringAsync()).Should().Contain("c4-job-log");
+    }
+
+    [Fact]
+    public async Task Event_source_reaching_a_hidden_header_field_via_parent_needs_allowHiddenSource()
+    {
+        var res = await ImportAndOpen(Package(hoursFrom: "job.costs", parentSecret: true));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var body = JsonNode.Parse(await (await _admin.GetAsync($"{Base}/events/c4-job-log")).Content.ReadAsStringAsync())!.AsObject();
+        (await _admin.DeleteAsync($"{Base}/events/c4-job-log")).IsSuccessStatusCode.Should().BeTrue();
+        var put = await HideJobSecretAsync();
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        var again = await _admin.PostAsJsonAsync($"{Base}/events", body);
+        again.StatusCode.Should().Be(HttpStatusCode.BadRequest, "costs 經明細 cost 的 $parent 讀到隱藏的 secret：" + await again.Content.ReadAsStringAsync());
+        (await again.Content.ReadAsStringAsync()).Should().Contain("allowHiddenSource");
+    }
+
 }
