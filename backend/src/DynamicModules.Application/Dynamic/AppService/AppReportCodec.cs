@@ -45,6 +45,9 @@ public static partial class AppReportCodec
 
     internal static bool IsOptionType(FieldType? type) => type is FieldType.Enum or FieldType.MultiEnum;
 
+    /// <summary>限定名指向別的應用程式的欄位（<c>app/module.field</c>）。</summary>
+    private static bool IsForeign(string? qualified) => qualified is not null && qualified.Contains('/');
+
     /// <summary>
     /// 指定哪一筆記錄或哪個帳號的條件（參照欄位 = / ≠ / 屬於 / 屬於（含下級）某個 Id，使用者欄位 = / ≠ / 屬於 某個帳號）：
     /// 換一個資料庫 Id 會指到別的記錄、帳號在另一個資料庫不存在（還會把真實帳號寫進公開的套件），套件不收。
@@ -93,7 +96,8 @@ public static partial class AppReportCodec
             if (f.Op == ReportService.Data.ReportRules.InTreeOp) { errors.Add(InTreeMessage); return null; }
             var type = f.Field.Field is { } name ? l.TypeOf(name) : null;
             if (IsIdentityType(type) && PicksConcreteRecord(f.Op, f.Value)) errors.Add($"{MessageFor(type)}（{f.Field.Field}）");
-            var module = IsOptionType(type) && f.Field.Field is { } q && TemplateQualified.ModuleOf(q) is { } m ? m : null;
+            // 別的應用程式（主檔）的欄位不在這個套件裡、查不到型別：選項代號在那個模組查得到才換（s3c6 I-56，例如 401 對照用稅別種類）
+            var module = (IsOptionType(type) || type is null && IsForeign(f.Field.Field)) && f.Field.Field is { } q && TemplateQualified.ModuleOf(q) is { } m ? m : null;
             return new ReportFilter(field, f.Op, f.Value is { } v ? ConvertValue(v, module, l.OptionId) : null);
         }
 
