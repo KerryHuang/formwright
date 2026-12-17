@@ -90,7 +90,7 @@ public static partial class AppPackageValidator
             }
 
             // 第 3 條（本積木包內）：本模組不能是履約來源的狀態判斷模組——除非這個自動轉移的兩端對那個來源都算或都不算
-            // （切換不改變累計，不會形成迴圈；s3c5 發票已開立 ⇄ 已結清，兩個狀態都算已開票量）；第 4 條：沒有事件以這一對的任一方向為觸發
+            // （切換不改變累計，不會形成迴圈，s3c5）；第 4 條：沒有事件以這一對的任一方向為觸發
             void RulesThreeAndFour(AppWorkflowTransition t, string at)
             {
                 // states 省略表示非取消類都算；自動轉移的兩端不會是取消類（第 1 條），所以一律中立

@@ -144,7 +144,7 @@ public sealed class TraceTotalStage(
     private async Task<MessageRef> MessageAsync(Record line, Module lineModule, TraceTotalRow row, Field bound, decimal boundValue, bool max, CancellationToken ct)
     {
         var values = RecordValueProcessor.Parse(line.ValuesJson);
-        // 履約欄位在表頭（K-04，例：發票的已收金額）：讀者讀得到這筆、看得到標題與兩個欄位時帶標題與數字；表頭下限還沒有用例，照舊走下面的判斷
+        // 履約欄位在表頭（K-04）：讀者讀得到這筆、看得到標題與兩個欄位時帶標題與數字；表頭下限還沒有用例，照舊走下面的判斷
         if (max && ModuleRelations.DetailFieldOf(lineModule) is null)
             return await RecordReadGate.ReadAsync(line.Id, records, modules, guard, ct) is { } own && own.Module.TitleVisibleTo(own.Read)
                    && own.Read.CanSee(row.Field) && own.Read.CanSee(bound)

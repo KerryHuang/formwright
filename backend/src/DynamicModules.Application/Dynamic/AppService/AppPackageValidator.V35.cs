@@ -5,7 +5,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 
 // 格式 35（s3c5，s3c 設計 §7.6、§9）：
 // - 報表分組與列結構欄分組的 bucket 可以是 age（依日期距基準日分段，K-06），帶 ageBreaks（遞增的正整數天數，分段界線是定義資料）。
-// - headerTrace 欄位可以設定 linePick、derive（K-07 的表頭模式：候選是目標記錄本身，例：收款明細依客戶、幣別挑已開立的發票）。
+// - headerTrace 欄位可以設定 linePick、derive（K-07 的表頭模式：候選是目標記錄本身）。
 // 34 以下帶了整份拒絕。
 public static partial class AppPackageValidator
 {
