@@ -21,15 +21,16 @@ public class ViewsController(IMediator mediator) : ControllerBase
         string? Display = null, JsonElement? Config = null, bool? MineOnly = null);
 
     /// <summary>看板來源：viewId 與 config 二擇一；config 時可帶 filter、sort；q 是關鍵字（階段 5 設計 §6.5）。</summary>
-    public record BoardBody(long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q, string? After = null, bool MineOnly = false);
+    public record BoardBody(long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q, string? After = null, bool MineOnly = false,
+        string? Approval = null);
 
     [HttpPost("modules/{key}/board")]
     public async Task<IActionResult> Board(string key, BoardBody body) =>
-        (await mediator.Send(new GetBoardRequest(key, body.ViewId, body.Config, body.Filter, body.Sort, body.Q, body.MineOnly))).ToActionResult(this);
+        (await mediator.Send(new GetBoardRequest(key, body.ViewId, body.Config, body.Filter, body.Sort, body.Q, body.MineOnly, body.Approval))).ToActionResult(this);
 
     [HttpPost("modules/{key}/board/columns/{column}/page")]
     public async Task<IActionResult> BoardColumnPage(string key, string column, BoardBody body) =>
-        (await mediator.Send(new GetBoardColumnPageRequest(key, column, body.After, body.ViewId, body.Config, body.Filter, body.Sort, body.Q, body.MineOnly)))
+        (await mediator.Send(new GetBoardColumnPageRequest(key, column, body.After, body.ViewId, body.Config, body.Filter, body.Sort, body.Q, body.MineOnly, body.Approval)))
         .ToActionResult(this);
 
     [HttpGet("modules/{key}/views")]

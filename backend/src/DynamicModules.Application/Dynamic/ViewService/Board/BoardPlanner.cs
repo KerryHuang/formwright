@@ -26,7 +26,9 @@ namespace DynamicModules.Application.Dynamic.ViewService.Board;
 
 /// <summary>看板的來源：存好的檢視（ViewId）或未存的臨時設定（Config＋Filter＋Sort），二擇一；Q 是關鍵字，兩種都可帶。</summary>
 /// <param name="MineOnly">「只看我負責的」：兩種來源都可帶，只會再縮小範圍；用存好的檢視時和檢視的設定取聯集（任一邊開就開）。</param>
-public sealed record BoardSource(string ModuleKey, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q, bool MineOnly = false);
+/// <param name="Approval">簽核系統篩選（pending／none），語意與驗證同清單（<see cref="RecordQueryBuilder"/>）；不屬於存好的檢視，兩種來源都可帶，只會再縮小範圍。</param>
+public sealed record BoardSource(
+    string ModuleKey, long? ViewId, JsonElement? Config, JsonElement? Filter, List<ViewSort>? Sort, string? Q, bool MineOnly = false, string? Approval = null);
 
 /// <summary>
 /// 記錄看板的共用規劃（階段 5 設計 §6.3～§6.5）：解析來源與權限、在資料庫端算每欄筆數、決定有哪些欄與能不能放下。
@@ -111,7 +113,7 @@ public sealed class BoardPlanner(
         var maxColumns = await policies.IntAsync(PolicyCatalog.ViewBoardMaxColumns, null, ct);
         var queryErrors = new Dictionary<string, string[]>();
         var query = await RecordQueryBuilder.BuildAsync(modules, registry, module, perms, filterText, sortKeys,
-            sort.Select(s => s.Order).ToList(), source.Q, null, time.Today, 1, pageSize, queryErrors, ct,
+            sort.Select(s => s.Order).ToList(), source.Q, source.Approval, time.Today, 1, pageSize, queryErrors, ct,
             viewer: await viewers.GetAsync(ct), mineOnly: mineOnly);
         if (query is null) return (null, ServiceResult.Invalid(queryErrors));
 

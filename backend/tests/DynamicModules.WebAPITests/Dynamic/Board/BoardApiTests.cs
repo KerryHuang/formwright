@@ -681,6 +681,128 @@ public class BoardApiTests(BoardTestApp app) : IClassFixture<BoardTestApp>
         (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values").GetProperty(r.Category.Key).GetString()
             .Should().Be($"opt_{option}");
 
+    // ---- #503 簽核篩選 ----
+
+    /// <summary>直接寫一筆進行中的簽核實例（等同這張單已送簽）。</summary>
+    private void SendForApproval(Rig r, IEnumerable<long> recordIds) => Db(db =>
+    {
+        foreach (var id in recordIds)
+            db.Set<ApprovalInstance>().Add(new ApprovalInstance
+            {
+                RecordId = id, ModuleId = r.ModuleId, FromOptionId = r.Doing, ToOptionId = r.Pending, InitiatorUserId = "admin",
+                SubmittedTime = DateTime.Now, RowVersion = Guid.NewGuid().ToString("N"), OperationId = Guid.NewGuid().ToString("N"),
+            });
+    });
+
+    /// <summary>
+    /// #503：看板帶 approval（pending／none，語意同清單）：欄總數、卡片、分頁都只算符合的記錄，游標的欄版本也跟著篩選條件算。
+    /// 45 張卡，每三張送簽（15 張進行中）：pending 一頁、none 30 張兩頁不漏不重。
+    /// </summary>
+    [Fact]
+    public async Task ApprovalFilter_ColumnTotalsCardsAndPaging_OnlyCountMatching()
+    {
+        var r = await SetupAsync();
+        var ids = new List<long>();
+        for (var i = 0; i < 45; i++)
+            ids.Add((await CreateAsync(_admin, r, new() { [r.Title] = $"卡{i:00}", [r.Note.Key] = $"{i:00}" })).GetProperty("id").GetInt64());
+        SendForApproval(r, ids.Where((_, i) => i % 3 == 0));
+        var config = new { version = 1, groupBy = r.Status.Id };
+        var sort = new[] { new { field = r.Note.Id, order = "asc" } };
+        var col = $"opt_{r.New}";
+
+        var all = Column(await BoardOkAsync(_admin, r.Key, new { config, sort }), col);
+        all.GetProperty("total").GetInt32().Should().Be(45, "不帶篩選照舊");
+
+        var pending = Column(await BoardOkAsync(_admin, r.Key, new { config, sort, approval = "pending" }), col);
+        pending.GetProperty("total").GetInt32().Should().Be(15);
+        TitlesOf(pending).Should().Equal(Enumerable.Range(0, 15).Select(i => $"卡{i * 3:00}"));
+        HasNext(pending).Should().BeFalse();
+
+        var none = Column(await BoardOkAsync(_admin, r.Key, new { config, sort, approval = "none" }), col);
+        none.GetProperty("total").GetInt32().Should().Be(30);
+        var first = TitlesOf(none);
+        first.Should().HaveCount(20).And.NotContain("卡00");
+        var cursor = none.GetProperty("next").GetString()!;
+
+        async Task<JsonElement> PageAsync(string after, string? approval)
+        {
+            var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/board/columns/{col}/page", new { config, sort, after, approval });
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            return await JsonOf(res);
+        }
+        var second = await PageAsync(cursor, "none");
+        second.GetProperty("reset").GetBoolean().Should().BeFalse();
+        second.GetProperty("total").GetInt32().Should().Be(30);
+        var rest = TitlesOf(second);
+        rest.Should().HaveCount(10);
+        HasNext(second).Should().BeFalse();
+        first.Concat(rest).Should().OnlyHaveUniqueItems().And.BeEquivalentTo(Enumerable.Range(0, 45).Where(i => i % 3 != 0).Select(i => $"卡{i:00}"));
+
+        // 換了篩選條件還拿舊游標：欄版本不同，回目前條件下的第一頁並標 reset，不會接錯頁
+        var swapped = await PageAsync(cursor, "pending");
+        swapped.GetProperty("reset").GetBoolean().Should().BeTrue();
+        swapped.GetProperty("total").GetInt32().Should().Be(15);
+        TitlesOf(swapped).Should().HaveCount(15).And.Contain("卡00");
+    }
+
+    /// <summary>#503：存好的檢視（viewId）也能帶 approval；不認得的值回 400，和清單同一套驗證，不靜默當成不篩選。</summary>
+    [Fact]
+    public async Task ApprovalFilter_WithSavedView_AndUnknownValueIsRejected()
+    {
+        var r = await SetupAsync();
+        var a = (await CreateAsync(_admin, r, new() { [r.Title] = "送簽中" })).GetProperty("id").GetInt64();
+        await CreateAsync(_admin, r, new() { [r.Title] = "沒送簽" });
+        SendForApproval(r, [a]);
+        var view = await JsonOf(await _admin.PostAsJsonAsync($"{Base}/modules/{r.Key}/views", new
+        {
+            name = Zh("看板"), shared = false, columns = Array.Empty<long>(), sort = Array.Empty<object>(), isDefault = false,
+            display = "board", config = new { version = 1, groupBy = r.Status.Id }
+        }));
+        var viewId = view.GetProperty("id").GetInt64();
+
+        var board = await BoardOkAsync(_admin, r.Key, new { viewId, approval = "pending" });
+        TitlesOf(Column(board, $"opt_{r.New}")).Should().Equal("送簽中");
+
+        foreach (var bad in new[] { "all", " ", "PENDING" })
+        {
+            var res = await BoardAsync(_admin, r.Key, new { viewId, approval = bad });
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"approval=\"{bad}\"");
+            Errors(await JsonOf(res)).Should().Contain("簽核篩選只能是 pending 或 none");
+        }
+        // 空字串等同不篩選（和清單一致）
+        TitlesOf(Column(await BoardOkAsync(_admin, r.Key, new { viewId, approval = "" }), $"opt_{r.New}")).Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// #503：簽核篩選只會縮小範圍。資料範圍只有本人的使用者，帶 pending 或 none 都只看得到自己的記錄，
+    /// 管理員那幾筆送簽中的單不會因為篩選而出現，欄總數也不會洩漏範圍外的筆數。
+    /// </summary>
+    [Fact]
+    public async Task ApprovalFilter_NeverWidensTheUsersDataScope()
+    {
+        var r = await SetupAsync();
+        var sales = app.AsUser("sales01");
+        var mineA = (await CreateAsync(sales, r, new() { [r.Title] = "我的送簽" })).GetProperty("id").GetInt64();
+        await CreateAsync(sales, r, new() { [r.Title] = "我的未送簽" });
+        var others = new List<long>();
+        for (var i = 0; i < 3; i++) others.Add((await CreateAsync(_admin, r, new() { [r.Title] = $"別人{i}" })).GetProperty("id").GetInt64());
+        SendForApproval(r, others.Append(mineA));
+        var group = await Group("sales");
+        // 權限存檔時已有 sales 群組的資料範圍列（scope = all），改成只有本人
+        Db(db => db.Set<ModuleDataScope>().Single(s => s.ModuleId == r.ModuleId && s.GroupId == group).Scope = DataScope.Own);
+        var config = new { version = 1, groupBy = r.Status.Id };
+        var col = $"opt_{r.New}";
+
+        var pending = Column(await BoardOkAsync(sales, r.Key, new { config, approval = "pending" }), col);
+        TitlesOf(pending).Should().Equal("我的送簽");
+        pending.GetProperty("total").GetInt32().Should().Be(1);
+        var none = Column(await BoardOkAsync(sales, r.Key, new { config, approval = "none" }), col);
+        TitlesOf(none).Should().Equal("我的未送簽");
+        none.GetProperty("total").GetInt32().Should().Be(1);
+        // 無讀取權的人帶篩選照樣被擋
+        (await BoardAsync(app.AsUser("floor01"), r.Key, new { config, approval = "pending" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     // ---- T-V06 ----
 
     [Fact]
