@@ -13001,10 +13001,10 @@
         }
       },
       "message": {
-        "zh-TW": "發票已收足但本位幣沒有沖足：同一張發票在同一張收款單請合併成一列；或收款單記下的發票剩餘金額已過期（挑選後有別張收款過帳或取消），請把「銷項發票」清空存檔後再選回",
-        "en-US": "The invoice is fully received but the base amount is not cleared: put the same invoice on one line of a receipt, or the remaining amounts recorded on the receipt are out of date (another receipt was posted or cancelled after picking); clear the sales invoice, save, and pick it again",
-        "th": "ใบกำกับรับครบแล้วแต่ยอดสกุลหลักยังไม่ครบ: ใบกำกับเดียวกันในใบรับเงินเดียวกันให้รวมเป็นรายการเดียว หรือยอดคงเหลือที่บันทึกไว้ล้าสมัย กรุณาล้างใบกำกับขาย บันทึก แล้วเลือกใหม่",
-        "vi": "Hóa đơn đã thu đủ nhưng nội tệ chưa xóa hết: cùng một hóa đơn trong một phiếu thu hãy gộp thành một dòng; hoặc số còn lại đã cũ, hãy xóa hóa đơn bán hàng, lưu rồi chọn lại"
+        "zh-TW": "發票已收足但本位幣沒有沖足：同一張發票在同一張收款單請合併成一列；或收款單記下的發票剩餘金額已過期（挑選後有別張收款、折讓過帳或取消），請在收款單刪掉這張發票的明細、重新挑選這張發票後存檔再過帳",
+        "en-US": "The invoice is fully received but the base amount is not cleared: put the same invoice on one line of a receipt, or the remaining amounts recorded on the receipt are out of date (another receipt or allowance was posted or cancelled after picking); delete the line of this invoice on the receipt, pick the invoice again, save, and post",
+        "th": "ใบกำกับรับครบแล้วแต่ยอดสกุลหลักยังไม่ครบ: ใบกำกับเดียวกันในใบรับเงินเดียวกันให้รวมเป็นรายการเดียว หรือยอดคงเหลือที่บันทึกไว้ล้าสมัย กรุณาลบรายการของใบกำกับนี้ในใบรับเงิน เลือกใบกำกับใหม่ บันทึก แล้วผ่านรายการ",
+        "vi": "Hóa đơn đã thu đủ nhưng nội tệ chưa xóa hết: cùng một hóa đơn trong một phiếu thu hãy gộp thành một dòng; hoặc số còn lại đã cũ, hãy xóa dòng của hóa đơn này trên phiếu thu, chọn lại hóa đơn, lưu rồi ghi sổ"
       }
     }
   ],

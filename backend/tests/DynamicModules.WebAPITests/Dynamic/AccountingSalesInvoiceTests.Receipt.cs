@@ -389,6 +389,115 @@ public sealed partial class AccountingSalesInvoiceTests
     }
 
     /// <summary>
+    /// 複審必修 2：挑選後發票被別張收款或折讓異動，收款單記下的剩餘額過期，過帳被擋；照訊息「刪掉這一列、重新挑選這張發票」就能過帳，
+    /// 原幣與本位幣都歸 0。USD 1、匯率 31.4、零稅率。
+    /// </summary>
+    [Fact]
+    public async Task StaleReceiptSnapshot_IsBlocked_ThenRepickingTheInvoiceRecovers()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var usd = await w.Acc.CurrencyAsync("USD");
+        var bank = await UsdBankAsync(w);
+        var zero = await TaxAsync("零稅率");
+        async Task<long> Usd1() => await IssuedInvoiceAsync(w, 1, new() { ["幣別"] = usd, ["匯率"] = 31.4m, ["稅別"] = zero });
+        async Task Cleared(long sinv)
+        {
+            (await HeaderAsync(w, sinv, "未收金額")).Should().Be(0);
+            (await HeaderAsync(w, sinv, "未收本位幣")).Should().Be(0);
+        }
+        async Task Blocked(long receipt)
+        {
+            var res = await MoveReceiptAsync(w, receipt, "已過帳");
+            res.StatusCode.Should().NotBe(HttpStatusCode.OK);
+            (await BodyOf(res)).Should().Contain("重新挑選這張發票");
+        }
+
+        // 兩張預建草稿交錯過帳：第二張記下的是收第一張之前的剩餘額
+        var sinv = await Usd1();
+        var d1 = await ReceiptDraftAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, sinv));
+        var d2 = await ReceiptDraftAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, sinv));
+        (await MoveReceiptAsync(w, d1, "已過帳")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await Blocked(d2);
+        (await HeaderAsync(w, sinv, "未收本位幣")).Should().Be(15, "被擋下的過帳不留痕跡");
+        await RepickAsync(w, d2, sinv, 0.5m);
+        (await MoveReceiptAsync(w, d2, "已過帳")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await Cleared(sinv);
+
+        // 0.30／0.30／0.40，取消中間一張後重收 0.30
+        var three = await Usd1();
+        await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.3m, three));
+        var middle = await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.3m, three));
+        await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.4m, three));
+        await Cleared(three);
+        (await MoveReceiptAsync(w, middle, "已取消", Manager)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.3m, three));
+        await Cleared(three);
+
+        // 收 0.50、折讓 0.25、再收 0.25：末張在折讓前就挑好
+        var allowed = await Usd1();
+        await PostedReceiptAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.5m, allowed));
+        var last = await ReceiptDraftAsync(w, bank, 0, 0, 31.4m, new RLine("沖發票", 0.25m, allowed));
+        var line = Lines(w, await w.Acc.GetAsync(allowed))[0];
+        var allowance = await AllowanceDraftAsync(w, allowed, (line, "價格折讓", 0, 0.25m));
+        await IssueOk(w, allowance, null, "sallow");
+        await Blocked(last);
+        await RepickAsync(w, last, allowed, 0.25m);
+        (await MoveReceiptAsync(w, last, "已過帳")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await Cleared(allowed);
+    }
+
+    /// <summary>
+    /// s3c5 走查：收款匯率是表頭帶值鏈（匯率表）由伺服器求值；畫面留空送出時後端帶出匯率，匯率表查不到時後端 400。
+    /// </summary>
+    [Fact]
+    public async Task ReceiptRate_LeftBlank_IsLookedUpByTheServer_AndRejectedWhenMissing()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var bank = await UsdBankAsync(w);
+        var other = await w.Acc.AccountAsync("7131");
+        var missing = await PostReceiptAsync(w, bank, 0, 0, null, new RLine("其他", 10, Account: other));
+        missing.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(missing));
+
+        var f = await FieldsByLabel(_admin, "master-rate");
+        var types = await FieldsByLabel(_admin, "master-rate-type");
+        var list = await JsonOf(await _admin.GetAsync($"{Base}/modules/master-rate-type/records/paged?currentPage=1&pagesSize=100"));
+        var spotBuy = list.GetProperty("items").EnumerateArray().Single(r => r.GetProperty("values").GetProperty(types["代碼"]).GetString() == "spot-buy");
+        var rate = await _admin.PostAsJsonAsync($"{Base}/modules/master-rate/records", new
+        {
+            values = new Dictionary<string, object>
+            {
+                [f["幣別"]] = await w.Acc.CurrencyAsync("USD"), [f["匯率種類"]] = Id(spotBuy), [f["日期"]] = "2020-01-01", [f["匯率"]] = 31.8m
+            }
+        });
+        rate.StatusCode.Should().Be(HttpStatusCode.Created, await BodyOf(rate));
+        var ok = await PostReceiptAsync(w, bank, 0, 0, null, new RLine("其他", 10, Account: other));
+        ok.StatusCode.Should().Be(HttpStatusCode.Created, await BodyOf(ok));
+        Num(await JsonOf(ok), (await w.Acc.F("receipt"))["收款匯率"]).Should().Be(31.8m);
+    }
+
+    /// <summary>照過期訊息復原：刪掉收款單上這張發票的明細，同一次存檔重新挑選它（新列重新記下剩餘額）。</summary>
+    private async Task RepickAsync(World w, long receipt, long sinv, decimal amount)
+    {
+        var l = await w.Acc.F("receipt-line");
+        var record = await w.Acc.GetAsync(receipt);
+        var old = Lines(w, record, "receipt-line").Single(r => Num(r, l["銷項發票"]) == sinv);
+        var res = await As(Cashier).PutAsJsonAsync($"{Base}/records/{receipt}", new
+        {
+            values = new Dictionary<string, object>(),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Acc.Key("receipt-line")] =
+                [
+                    new { id = Id(old), values = new Dictionary<string, object>(), rowVersion = old.GetProperty("rowVersion").GetString(), _delete = true },
+                    new { values = new Dictionary<string, object> { [l["類別"]] = await w.Acc.Opt("receipt-line", "類別", "沖發票"), [l["銷項發票"]] = sinv, [l["金額"]] = amount } },
+                ]
+            },
+            rowVersion = record.GetProperty("rowVersion").GetString()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(res));
+    }
+
+    /// <summary>
     /// 審查必修 3（#516）：草稿挑好甲客戶的發票後，只改表頭客戶成乙（不送明細）會讓收款沖掉甲的發票、記在乙名下；
     /// 表頭的挑選依據欄位改了，後端要重驗已挑的明細，不符回 400。改回同客戶、或連明細一起刪掉才可以存。
     /// </summary>
