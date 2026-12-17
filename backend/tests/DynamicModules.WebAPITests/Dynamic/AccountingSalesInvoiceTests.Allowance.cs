@@ -305,4 +305,77 @@ public sealed partial class AccountingSalesInvoiceTests
         await IssueOk(w, fresh, null, "sallow");
         (await HeaderAsync(w, fresh, "本位幣含稅", "sallow")).Should().Be(300);
     }
+
+    /// <summary>內含稅反例的前半：原票含稅 210（JPY、匯率 1.5）、甲折 126 開立、乙草稿記下快照、作廢甲、乙改折 126。回傳（發票, 發票明細, 乙）。</summary>
+    private async Task<(long Invoice, JsonElement Line, long Stale)> StaleInclusiveDraftAsync(World w)
+    {
+        var invoice = await InvoiceDraftAsync(w, new() { ["幣別"] = await w.Acc.CurrencyAsync("JPY"), ["匯率"] = 1.5m, ["稅別"] = await TaxAsync("應稅 5%（內含）") }, Line("A", 1, 210));
+        var line = Lines(w, await IssueOk(w, invoice))[0];
+        (await HeaderAsync(w, invoice, "稅額")).Should().Be(10);
+        (await HeaderAsync(w, invoice, "本位幣稅額")).Should().Be(15);
+        var first = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 126));
+        await IssueOk(w, first, null, "sallow");
+        var stale = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 10));
+        (await VoidAsync(w, first, "sallow")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var l = await w.Acc.F("sallow-line");
+        var draft = await w.Acc.GetAsync(stale);
+        var row = Lines(w, draft, "sallow-line")[0];
+        var put = await _admin.PutAsJsonAsync($"{Base}/records/{stale}", new
+        {
+            values = new Dictionary<string, object>(),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Acc.Key("sallow-line")] = [new { id = Id(row), values = new Dictionary<string, object> { [l["價格折讓金額"]] = 126 }, rowVersion = row.GetProperty("rowVersion").GetString() }]
+            },
+            rowVersion = draft.GetProperty("rowVersion").GetString()
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(put));
+        return (invoice, line, stale);
+    }
+
+    private async Task SetAllowanceInvoiceAsync(World w, long allowance, long? invoice)
+    {
+        var h = await w.Acc.F("sallow");
+        var current = await w.Acc.GetAsync(allowance);
+        var res = await _admin.PutAsJsonAsync($"{Base}/records/{allowance}", new
+        {
+            values = new Dictionary<string, object?> { [h["銷項發票"]] = invoice },
+            rowVersion = current.GetProperty("rowVersion").GetString()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(res));
+    }
+
+    [Fact]
+    public async Task T_AL6_StaleSnapshotAfterAVoid_InclusiveTax_IsBlockedAtIssue()
+    {
+        // 第四輪複審反例：乙的稅額被舊快照壓成 4、本位幣取 126／6；之後丙用新快照折剩下的 84，累計含稅 210 但稅額只有 8（本位幣 12）。
+        // 乙開立時就要認出快照過期（選發票後有別張折讓作廢）
+        var w = await OpenAsync(sales: false, inventory: false);
+        var (invoice, _, stale) = await StaleInclusiveDraftAsync(w);
+        var blocked = await IssueAsync(w, stale, null, code: "sallow");
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, "快照在作廢甲之後過期：" + await BodyOf(blocked));
+        (await BodyOf(blocked)).Should().Contain("過期");
+        ((await HeaderAsync(w, invoice, "已折讓金額")) ?? 0).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task T_AL6_StaleSnapshot_PickTheInvoiceAgain_ThenIssue_AmountsAreRight()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var (invoice, line, stale) = await StaleInclusiveDraftAsync(w);
+        // 清空發票存檔、再選回：快照更新成作廢甲之後的剩餘額
+        await SetAllowanceInvoiceAsync(w, stale, null);
+        await SetAllowanceInvoiceAsync(w, stale, invoice);
+        await IssueOk(w, stale, null, "sallow");
+        (await HeaderAsync(w, stale, "稅額", "sallow")).Should().Be(6, "126 內含 5%：未稅 120、稅 6");
+        (await HeaderAsync(w, stale, "本位幣含稅", "sallow")).Should().Be(189);
+        (await HeaderAsync(w, stale, "本位幣稅額", "sallow")).Should().Be(9);
+
+        var last = await AllowanceDraftAsync(w, invoice, (line, "價格折讓", 0, 84));
+        await IssueOk(w, last, null, "sallow");
+        (await HeaderAsync(w, last, "稅額", "sallow")).Should().Be(4);
+        (await HeaderAsync(w, last, "本位幣含稅", "sallow")).Should().Be(126);
+        (await HeaderAsync(w, last, "本位幣稅額", "sallow")).Should().Be(6, "全額折讓吸收本位幣稅額 15 − 9");
+        (await HeaderAsync(w, invoice, "已折讓金額")).Should().Be(210);
+    }
 }
