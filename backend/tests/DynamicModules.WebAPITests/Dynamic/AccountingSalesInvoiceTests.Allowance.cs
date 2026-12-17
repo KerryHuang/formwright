@@ -226,4 +226,15 @@ public sealed partial class AccountingSalesInvoiceTests
         blocked.IsSuccessStatusCode.Should().BeFalse("累計稅額超過原票：" + await BodyOf(blocked));
         (await HeaderAsync(w, invoice, "已折讓金額")).Should().Be(11);
     }
+
+    [Fact]
+    public async Task InvoiceTitle_IsTheInvoiceNumberThenTheInternalNo_SoAllowancePickersShowIt()
+    {
+        var w = await OpenAsync(sales: false, inventory: false);
+        var invoice = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 1000));
+        var draftTitle = (await w.Acc.GetAsync(invoice)).GetProperty("title").GetString();
+        draftTitle.Should().StartWith("SI-", "草稿還沒有發票號碼，只顯示內部單號");
+        var issued = await IssueOk(w, invoice, "QA20261216");
+        issued.GetProperty("title").GetString().Should().Be($"QA20261216 {draftTitle}", "挑發票時看得到發票號碼");
+    }
 }

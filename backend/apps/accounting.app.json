@@ -2763,6 +2763,7 @@
       },
       "kind": "standalone",
       "titleField": "no",
+      "titleTemplate": "{invoiceNo} {no}",
       "blocks": [
         {
           "code": "main",
