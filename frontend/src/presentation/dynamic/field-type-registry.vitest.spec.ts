@@ -167,6 +167,17 @@ describe('fieldTypeRegistry', () => {
     expect(fieldTypeRegistry.enum.format('opt_2', f('enum', undefined, opts), 'zh-TW')).toBe('乙');
   });
 
+  it('currency with a per-record scale source does not pad to the schema scale (s3c6 walkthrough)', () => {
+    // 位數來源（例：幣別的金額位數）決定每筆的實際位數，伺服器已取位；schema 的 scale 是上限 6，不能補成 31,500.000000
+    const withSource = (type: 'currency' | 'formula' | 'rollup'): SchemaField =>
+      ({ ...f(type, 6), config: { ...f(type, 6).config, resultType: 'currency', scaleFrom: { fieldId: 9 } } });
+    for (const t of ['currency', 'formula', 'rollup'] as const) {
+      expect(fieldTypeRegistry[t].format(31500, withSource(t), 'zh-TW'), t).toBe('31,500');
+      expect(fieldTypeRegistry[t].format(1234.5, withSource(t), 'zh-TW'), t).toBe('1,234.5');
+      expect(fieldTypeRegistry[t].format(0.123456, withSource(t), 'zh-TW'), t).toBe('0.123456');
+    }
+  });
+
   it('format renders currency with thousands separator', () => {
     expect(fieldTypeRegistry.currency.format(1234567.5, f('currency', 2), 'zh-TW')).toBe('1,234,567.50');
     expect(fieldTypeRegistry.currency.format(1234, f('currency'), 'zh-TW')).toBe('1,234.00');

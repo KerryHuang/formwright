@@ -188,8 +188,9 @@ const selectProps = (multiple: boolean) => (f: SchemaField, locale: string) => (
 });
 
 const asText = (v: unknown) => String(v);
+// 有位數來源（scaleFrom，例：依幣別的金額位數）時，schema 的 scale 只是上限、伺服器已依每筆的實際位數取位，不補零到上限（s3c6 走查：31,500.000000）
 const formatCurrency = (v: unknown, f: SchemaField, locale: string) =>
-  Number(v).toLocaleString(locale, { minimumFractionDigits: scaleOf(f), maximumFractionDigits: scaleOf(f) });
+  Number(v).toLocaleString(locale, { minimumFractionDigits: f.config.scaleFrom ? 0 : scaleOf(f), maximumFractionDigits: scaleOf(f) });
 const number = (scale: (f: SchemaField) => number) => ({
   ...plain(MoneyNumberInput, (f) => ({ scale: scale(f) })),
 });
