@@ -324,7 +324,10 @@ export interface LightItem { key: string; title: string; depth?: number }
 export interface LightPage { items: LightItem[]; total: number }
 /** A row of `fields/{id}/line-options`: `fields` holds the visible pickerFields' display texts. */
 export interface LineOptionItem { id: string; label: string; headerId: string; fields: Record<string, string>; defaults?: Record<string, unknown> | null }
-export interface LineOptionPage { items: LineOptionItem[]; total: number; columns?: { key: string; label: I18nText }[] | null }
+/** 金額與數字結果的計算欄位的格式設定（scaleFrom：位數依每筆來源決定，scale 只是上限）；挑選清單用它照記錄清單同一套顯示。 */
+export interface LineOptionFormat { type: FieldType; scale?: number | null; resultType?: string | null; scaleFrom: boolean }
+export interface LineOptionColumn { key: string; label: I18nText; format?: LineOptionFormat | null }
+export interface LineOptionPage { items: LineOptionItem[]; total: number; columns?: LineOptionColumn[] | null }
 
 export interface RelatedTab {
   fieldId: number;

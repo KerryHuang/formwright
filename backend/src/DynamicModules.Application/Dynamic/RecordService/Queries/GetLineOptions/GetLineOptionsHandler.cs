@@ -26,7 +26,11 @@ public record LineOptionItem(string Id, string Label, string HeaderId, IReadOnly
 /// <summary>Columns（s3c K-07）：Fields 各鍵的欄名，依 pickerFields 順序，多選挑選器的表格標題用。</summary>
 public record LineOptionPage(IReadOnlyList<LineOptionItem> Items, int Total, IReadOnlyList<LineOptionColumn>? Columns = null);
 
-public record LineOptionColumn(string Key, Domain.ValueObjects.I18nText Label);
+/// <summary>Format：金額與數字結果的計算欄位的型別與位數設定，前端用和記錄清單、詳情同一個格式化（千分位、有位數來源時不補零，s3c6 走查 r2、I-69）；其他欄位為 null、照 Fields 的文字顯示。</summary>
+public record LineOptionColumn(string Key, Domain.ValueObjects.I18nText Label, LineOptionFormat? Format = null);
+
+/// <summary>Type 是欄位型別（序列化同模組 schema）；ScaleFrom 表示位數依每筆的來源欄位決定，Scale 只是上限。</summary>
+public record LineOptionFormat(FieldType Type, int? Scale, string? ResultType, bool ScaleFrom);
 
 /// <summary>
 /// 可手選明細追溯的挑選清單（s2e 設計 §4.3）：<c>GET fields/{fieldId}/line-options</c>。只接受宣告了 linePick 的啟用中欄位（其他 404）；
@@ -97,6 +101,12 @@ public class GetLineOptionsHandler(
                 : FieldDisplay.Format(f, c.Values.GetValueOrDefault(f.Key), display,
                     refs?.GetValueOrDefault(c.Id)?.GetValueOrDefault(f.Key), userNames)),
             defaults.Count == 0 ? null : defaults.ToDictionary(d => d.To, d => c.Values.GetValueOrDefault(d.From!.Key)))).ToList();
-        return ServiceResult.Success(new LineOptionPage(items, all.Count, shown.Select(f => new LineOptionColumn(f.Key, f.LabelI18n)).ToList()));
+        return ServiceResult.Success(new LineOptionPage(items, all.Count, shown.Select(f => new LineOptionColumn(f.Key, f.LabelI18n, FormatOf(f))).ToList()));
     }
+
+    /// <summary>金額欄位與結果是數字或金額的公式、彙總帶格式設定（Fields 的文字是補到位數上限的數字，由前端重新格式化）；其他欄位 null。</summary>
+    private static LineOptionFormat? FormatOf(Field f) =>
+        f.Type == FieldType.Currency || (f.Type is FieldType.Formula or FieldType.Rollup && f.Config.ResultType is "number" or "currency")
+            ? new LineOptionFormat(f.Type, f.Config.Scale, f.Config.ResultType, f.Config.ScaleFrom is not null)
+            : null;
 }

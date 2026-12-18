@@ -50,4 +50,26 @@ describe('LineMultiPickDialog', () => {
     expect((w.emitted('pick')?.[0]?.[0] as LineOptionItem[]).map((i) => i.id)).toEqual(['11', '13']);
     w.unmount();
   });
+
+  /** s3c6 走查 r2：單價欄不顯示 85.000000，照記錄清單的金額格式（千分位、有位數來源時不補零）。 */
+  it('shows amount columns with the same formatting as the record list', async () => {
+    api.lineOptions.mockResolvedValue({
+      items: [{ id: '21', label: 'RC #21', headerId: '1', fields: { f_5: '25920.000000', f_6: 'B-200' } }],
+      total: 1,
+      columns: [
+        { key: 'f_5', label: { 'zh-TW': '單價' }, format: { type: 'currency', scale: 6, scaleFrom: true } },
+        { key: 'f_6', label: { 'zh-TW': '料號' } },
+      ],
+    });
+    const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+    const w = mount(LineMultiPickDialog, {
+      props: { modelValue: true, url: '/fields/1/line-options', source: '進貨明細', excluded: [] },
+      global: { plugins: [[quasar.Quasar, { components: quasar }], i18n] },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const cells = [...document.querySelectorAll('[data-testid="line-pick-row-21"] td')].map((td) => td.textContent?.trim());
+    expect(cells.slice(2)).toEqual(['25,920', 'B-200']);
+    w.unmount();
+  });
 });

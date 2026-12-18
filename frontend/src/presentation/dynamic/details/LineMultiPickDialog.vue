@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { LineOptionItem, LineOptionPage } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { lineOptionCell } from './line-option-cell';
 
 /**
  * 可手選追溯的多選挑選器（s3c K-07，設計 §14）：通用元件，不分模組。手機全螢幕、每列一張卡片附勾選框；
@@ -79,6 +80,11 @@ function bring() {
   emit('update:modelValue', false);
 }
 const columnLabel = (key: string) => resolveI18n(page.value.columns?.find((c) => c.key === key)?.label ?? {}, locale.value);
+// 金額欄照記錄清單同一個格式化（s3c6 走查 r2）；沒有欄資訊的鍵照伺服器文字
+const cellText = (row: LineOptionItem, key: string) => {
+  const column = page.value.columns?.find((c) => c.key === key);
+  return column ? lineOptionCell(row.fields[key], column, locale.value) : (row.fields[key] ?? '');
+};
 </script>
 
 <template>
@@ -108,8 +114,8 @@ const columnLabel = (key: string) => resolveI18n(page.value.columns?.find((c) =>
               <q-checkbox :model-value="chosenIds.includes(r.id)" dense @update:model-value="toggle(r)" @click.stop />
               <div class="col line-pick-text">
                 <div class="text-weight-medium">{{ r.label }}</div>
-                <div v-for="(value, key) in r.fields" :key="key" class="text-caption">
-                  <span class="text-muted">{{ columnLabel(String(key)) }}：</span>{{ value }}
+                <div v-for="(_, key) in r.fields" :key="key" class="text-caption">
+                  <span class="text-muted">{{ columnLabel(String(key)) }}：</span>{{ cellText(r, String(key)) }}
                 </div>
               </div>
             </q-card-section>
@@ -127,7 +133,7 @@ const columnLabel = (key: string) => resolveI18n(page.value.columns?.find((c) =>
             <tr v-for="r in rows" :key="r.id" class="cursor-pointer" :data-testid="`line-pick-row-${r.id}`" @click="toggle(r)">
               <td><q-checkbox :model-value="chosenIds.includes(r.id)" dense @update:model-value="toggle(r)" @click.stop /></td>
               <td class="line-pick-text">{{ r.label }}</td>
-              <td v-for="c in columns" :key="c.key" class="line-pick-text">{{ r.fields[c.key] }}</td>
+              <td v-for="c in columns" :key="c.key" class="line-pick-text">{{ lineOptionCell(r.fields[c.key], c, locale) }}</td>
             </tr>
           </tbody>
         </q-markup-table>
