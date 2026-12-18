@@ -162,6 +162,9 @@ public class PurchaseRequisitionTests : IClassFixture<TestApp>
         var pr = await PrAsync(w, _a, new PrLine(legs, 20, "2027-01-10"), new PrLine(paint, 1, "2027-01-08"), new PrLine(boards, 3, "2027-01-12"));
         await StatusAsync(w, _a, pr.GetProperty("id").GetInt64(), "已送出");
         var lines = Lines(w, pr);
+        // 轉換視窗要使用者補的欄位：供應商由分組值填入，不列（s4p1 修正第一輪必修 3）；依供應商帶的預設逐組評估，也不要求填
+        var inputs = await JsonOf(await _buyer.GetAsync($"{Base}/records/{pr.GetProperty("id").GetInt64()}/conversions/{Conversion}/inputs"));
+        inputs.EnumerateArray().Select(x => x.GetString()).Should().BeEmpty();
 
         var res = await ConvertAsync(_buyer, pr.GetProperty("id").GetInt64(), (lines[0].GetProperty("id").GetInt64(), 20), (lines[1].GetProperty("id").GetInt64(), 1), (lines[2].GetProperty("id").GetInt64(), 3));
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());

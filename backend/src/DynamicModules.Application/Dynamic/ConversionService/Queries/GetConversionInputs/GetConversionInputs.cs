@@ -16,10 +16,11 @@ public record GetConversionInputsRequest(long RecordId, string ConversionKey) : 
 /// <summary>
 /// 轉換時使用者得自己補的目標表頭欄位：用跟轉換相同的帶值規則組出表頭，對目標模組做一次不寫入的驗證，
 /// 只留下「必填卻沒有值」且使用者自己能寫的欄位（使用者寫不了的欄位不檢查必填，不會擋住轉換）。回欄位鍵清單，欄位定義前端從目標模組取。
+/// 依欄位分組（K-01）：分組值寫進的目標欄位是系統填入（同執行端），不列；依賴分組值的預設與必填逐組帶入該組的分組值再驗（s4p1 修正第一輪必修 3）。
 /// </summary>
 public class GetConversionInputsHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, RecordCreator creator,
-    IntegrationConversionGate integrationGate)
+    IntegrationConversionGate integrationGate, ConversionGrouper grouper, ConversionLineFilter filter)
     : IRequestHandler<GetConversionInputsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetConversionInputsRequest request, CancellationToken ct)
@@ -46,8 +47,46 @@ public class GetConversionInputsHandler(
         systemKeys.Add(traceKey);
 
         var missing = new HashSet<string>();
-        await creator.ValidateAsync(target, addPerms, values, null, ct, systemKeys, requiredMissing: missing);
+        var (groupKeys, groupSets) = await GroupValuesAsync(def.Lines, source, record, ct);
+        if (groupSets.Count == 0)
+            await creator.ValidateAsync(target, addPerms, values, null, ct, systemKeys.Union(groupKeys).ToHashSet(), requiredMissing: missing);
+        foreach (var set in groupSets)
+        {
+            var groupValues = new Dictionary<string, JsonElement?>(values);
+            foreach (var (k, v) in set) groupValues[k] = v;
+            await creator.ValidateAsync(target, addPerms, groupValues, null, ct, systemKeys.Union(groupKeys).ToHashSet(), requiredMissing: missing);
+        }
+        missing.ExceptWith(groupKeys);
         var keys = target.Blocks.SelectMany(b => b.Fields).Where(f => missing.Contains(f.Key)).Select(f => f.Key).ToList();
         return ServiceResult.Success(keys);
+    }
+
+    /// <summary>
+    /// 分組值寫進的目標表頭欄位鍵，與這張來源每一組的分組值（依讀者看得到的明細、只算符合明細條件且分組值不空白的列）。
+    /// 沒有分組或每列一張回空；讀者看不到分組欄位時只回欄位鍵（轉換本身會 403）。
+    /// </summary>
+    private async Task<(HashSet<string> Keys, List<Dictionary<string, JsonElement?>> Sets)> GroupValuesAsync(
+        ConversionLines? cfg, Module source, Record record, CancellationToken ct)
+    {
+        var none = (new HashSet<string>(), new List<Dictionary<string, JsonElement?>>());
+        if (cfg?.GroupBy is not { Count: > 0 } groupBy || groupBy is [{ Row: true }]) return none;
+        var keys = groupBy.Where(g => g.To is not null).Select(g => $"f_{g.To}").ToHashSet();
+        var sourceLine = await modules.GetByKeyAsync(cfg.SourceModuleKey, includeChildren: true, ct);
+        if (sourceLine is null || !sourceLine.IsReadable()
+            || (await guard.AuthorizeDetailAsync(source, sourceLine, PermissionAction.Read, ct)).Permissions is not { } linePerms
+            || await grouper.AccessAsync(cfg, sourceLine, linePerms, ct) is not { Row: false } access)
+            return (keys, []);
+        var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
+        var sets = new List<Dictionary<string, JsonElement?>>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in (await records.ListByRefAsync(parentField.Id, record.Id.ToString(), ct)).OrderBy(r => r.Id))
+        {
+            var lineValues = RecordValueProcessor.Parse(row.ValuesJson);
+            if (!await filter.LineMatchesAsync(cfg, sourceLine, lineValues, ct)) continue;
+            var g = await grouper.ValueAsync(access, row.Id, lineValues, ct);
+            if (g.Hidden || g.Key is null || !seen.Add(g.Key)) continue;
+            sets.Add(access.Parts.Select((p, i) => ($"f_{p.Key.To}", g.Values[i])).ToDictionary(x => x.Item1, x => x.Item2));
+        }
+        return (keys, sets);
     }
 }
