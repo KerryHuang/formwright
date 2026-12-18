@@ -1,6 +1,8 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
+using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionInputs;
+using DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions;
 using DynamicModules.Application.Dynamic.DemoService.Scenarios;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
@@ -11,6 +13,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 /// <summary>
 /// Demo 的請購（s4p1 §16）：成功路徑是生管開三列、兩家主要供應商，採購依供應商轉出兩張採購單、請購自動轉「已轉採購」；
 /// 失敗分支是一列拋光砂紙沒有主要供應商，轉採購整筆被擋；採購人員自己開的草稿，請購人員看不到（範圍本人）。
+/// 走查用：還有一張生管送出、還沒轉的三列兩家供應商請購，採購開轉換視窗預覽兩組（s4p1 修正第一輪 5）。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class RequisitionScenarioTests(DemoGeneratedFixture fx)
@@ -58,6 +61,27 @@ public class RequisitionScenarioTests(DemoGeneratedFixture fx)
             [.. lines.Select(l => new ConvertLineInput(l.Id, l.Values[qty]!.Value.GetDecimal()))]));
         result.IsSuccess.Should().BeFalse();
         result.Errors!["lines[1].sourceLineId"].Should().ContainSingle().Which.Should().Be("第 2 列的「供應商」沒有值，不能轉換");
+    }
+
+    [Fact]
+    public async Task Ready_requisition_previews_two_groups_for_the_buyer_but_the_requester_cannot_convert()
+    {
+        fx.Generated();
+        var pr = await Full((await PrByRemark(PurchaseScenario.PrReadyRemark)).Id);
+        DemoGeneratedFixture.Text(pr, await fx.Key(Pr, "狀態")).Should().Be(await fx.Opt(Pr, "狀態", "已送出"));
+        pr.CreatedUserId.Should().Be(PurchaseScenario.Requester);
+        var need = await fx.Key(PrLine, "需求日");
+        pr.Details![PrLine].Select(l => l.Values[need]!.Value.GetString()).Distinct().Should().HaveCount(3, "同一家的兩列需求日不同，才看得出取最早");
+
+        ConversionAvailability For(ServiceResult r) => ((IEnumerable<ConversionAvailability>)r.Data!).Single(c => c.Key == "pur-pr-to-po");
+        var buyer = For(await fx.As("buyer01", new GetRecordConversionsRequest(pr.Id)));
+        buyer.Allowed.Should().BeTrue(buyer.Reason);
+        buyer.Lines!.Select(l => l.Group!.Label).Should().Equal(MasterScenario.SteelSupplier, MasterScenario.HardwareSupplier, MasterScenario.SteelSupplier);
+        buyer.Lines!.Select(l => l.Group!.Key).Distinct().Should().HaveCount(2, "預覽：將產生 2 張採購單");
+        // 轉換視窗不要求採購先選供應商（修正第一輪必修 3）
+        ((IEnumerable<string>)(await fx.As("buyer01", new GetConversionInputsRequest(pr.Id, "pur-pr-to-po"))).Data!).Should().BeEmpty();
+
+        For(await fx.As(PurchaseScenario.Requester, new GetRecordConversionsRequest(pr.Id))).Allowed.Should().BeFalse("請購人員看得到自己的單，但不能轉採購");
     }
 
     [Fact]

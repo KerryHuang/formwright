@@ -174,13 +174,15 @@ public sealed class PurchaseScenario : IDemoScenario
 
     /// <summary>請購示範的備註，走查與測試用它找單。</summary>
     public const string PrConvertedRemark = "下月用料（依供應商轉兩張採購單）", PrBlockedRemark = "包材補貨（紙箱沒有主要供應商，轉採購會被擋）",
-        PrBuyerRemark = "採購自行請購（請購人員看不到）";
+        PrBuyerRemark = "採購自行請購（請購人員看不到）", PrReadyRemark = "下週加工用料（已送出，等採購轉採購單）";
 
     /// <summary>
     /// 請購（s4p1 §16，時刻固定在 2 天前，不動亂數序列）：
     /// 成功路徑：生管開三列（鋼材、合金鋼棒帶主要供應商昌盛鋼鐵；標準軸承帶宏達五金）送出 → 採購依供應商轉出兩張採購單 → 請購自動轉「已轉採購」。
     /// 失敗分支：第二張有一列拋光砂紙沒有主要供應商、供應商空白，送出後轉採購會被擋（ConversionGroupEmpty，走查時在轉換視窗看到該列標紅）。
     /// 另有一張採購人員自己開的草稿，請購人員看不到（範圍本人）。
+    /// 走查用（修正第一輪）：第 4 張是生管送出、還沒轉的三列兩家供應商（昌盛兩列需求日不同），採購開轉換視窗就能看到「將產生 2 張」、
+    /// 預定交期取同組最早需求日；生管自己開的這張他看得到、但不能轉換。
     /// </summary>
     private static void PlanRequisitions(DemoPlan plan)
     {
@@ -210,6 +212,7 @@ public sealed class PurchaseScenario : IDemoScenario
             converted.DetailRows[ctx.Purchase!.Ids.ModuleKeys["pr-line"]].Select((l, i) => new ConvertLineInput(l.Id, convertedLines[i].Qty)).ToList()));
         Requisition(Clock(11), Requester, "請購單第 2 張", PrBlockedRemark, [("PT-002", 30, 9), ("CS-002", 50, 9)], submit: true);
         Requisition(Clock(14), Buyer, "請購單第 3 張", PrBuyerRemark, [("PT-001", 20, 14)], submit: false);
+        Requisition(Clock(15), Requester, "請購單第 4 張", PrReadyRemark, [("RM-001", 60, 12), ("PT-002", 30, 9), ("RM-002", 40, 7)], submit: true);
     }
 
     /// <summary>以棧板採購的單位換算示範單在 <see cref="DemoPlan.Records"/> 的鍵；庫存劇本把它分兩次轉進貨。</summary>
