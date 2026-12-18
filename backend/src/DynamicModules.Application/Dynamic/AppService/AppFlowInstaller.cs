@@ -448,6 +448,9 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             names.AddRange(l.Copy.SelectMany(x => new[] { x.From, x.To }));
             foreach (var w in (l.AnyOf ?? []).Prepend(l.Where).OfType<AppConversionWhere>()) names.AddRange(w.Via is null ? [w.Field] : [w.Via, w.Field]);
             if (l.Fulfills is { } fu) names.Add(fu);
+            // 分組與表頭彙總（s4p1 K-01）：每列一組沒有欄位
+            foreach (var g in (l.GroupBy ?? []).Where(g => g is not null && g.Row != true)) names.AddRange(g.Via is null ? [g.Field, g.To] : [g.Via, g.Field, g.To]);
+            foreach (var a in l.HeaderFromLines ?? []) names.AddRange([a?.From, a?.To]);
             if (l.SubLines is { } subLines)
             {
                 names.AddRange(subLines.Copy.SelectMany(x => new[] { x.From, x.To }));
@@ -481,6 +484,9 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 ln.Fulfills is { } fulfills ? Id(fulfills) : null)
             {
                 AnyOf = ln.AnyOf is { Count: > 0 } anyOf ? anyOf.Select(LineWhere).ToList() : null,
+                GroupBy = ln.GroupBy?.Select(g => g.Row == true ? new ConversionGroupKey { Row = true }
+                    : new ConversionGroupKey(g.Via is null ? null : Id(g.Via), Id(g.Field!), Id(g.To!))).ToList(),
+                HeaderFromLines = ln.HeaderFromLines?.Select(a => new ConversionLineAggregate(a.Fn, Id(a.From), Id(a.To))).ToList(),
                 SubLines = ln.SubLines is { } sl ? new ConversionSubLines(ids.ModuleKeys[sl.SourceModule], ids.ModuleKeys[sl.TargetModule],
                     sl.Copy.Select(Map).ToList(), sl.SourceField is { } sf ? Id(sf) : null) { Quantity = sl.Quantity is { } sq ? Map(sq) : null } : null
             }

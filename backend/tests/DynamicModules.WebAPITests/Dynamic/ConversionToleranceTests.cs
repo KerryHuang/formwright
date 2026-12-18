@@ -568,7 +568,7 @@ public class ConversionTolerancePackageTests : IDisposable
         (await ToleranceKit.StoredAsync(_admin, key)).Should().Be(5m);
 
         var exported = await ExportAsync(app);
-        exported["formatVersion"]!.GetValue<int>().Should().Be(35, "匯出一律寫目前格式（s3c5 升到 35）");
+        exported["formatVersion"]!.GetValue<int>().Should().Be(36, "匯出一律寫目前格式（s4p1 升到 36）");
         ((decimal?)ExportedLines(exported, integration)["tolerancePercent"]).Should().Be(5m);
 
         await ToleranceKit.SetAsync(_admin, key, 0);

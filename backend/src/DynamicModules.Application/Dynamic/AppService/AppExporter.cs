@@ -811,6 +811,13 @@ public sealed partial class AppExporter(
                 var where = l.Where is { } lw ? WhereOf(lw) : null;
                 var anyOf = l.AnyOf?.Select(WhereOf).ToList();   // s3c K-11
                 var fulfills = l.FulfillsFieldId is { } fulfillsId ? names.Field(fulfillsId) : null;   // s2e D-F4：有值才寫出
+                // 分組與表頭彙總（s4p1 K-01）：欄位用限定名（主檔欄位是主檔符號），有值才寫出
+                var groupBy = l.GroupBy?.Select(g => g.Row == true ? new AppConversionGroup { Row = true }
+                    : (g.ViaFieldId is null || names.Field(g.ViaFieldId.Value) is not null) && g.FieldId is { } gf && names.Field(gf) is { } gfn
+                      && g.To is { } gt && names.Field(gt) is { } gtn
+                        ? new AppConversionGroup(gfn, gtn, g.ViaFieldId is { } gv ? names.Field(gv) : null) : null).ToList();
+                var fromLines = l.HeaderFromLines?.Select(a => names.Field(a.From) is { } af && names.Field(a.To) is { } at
+                    ? new AppConversionAggregate(a.Fn, af, at) : null).ToList();
                 // 子表複製（D-109）：子表模組、對應欄位、追溯欄位都要匯得出
                 AppConversionSubLines? subLines = null;
                 if (l.SubLines is { } sl && byKey.GetValueOrDefault(sl.SourceModuleKey) is { } ssm && byKey.GetValueOrDefault(sl.TargetModuleKey) is { } stm)
@@ -822,10 +829,13 @@ public sealed partial class AppExporter(
                         subLines = new AppConversionSubLines(codeOf[ssm.Id], codeOf[stm.Id], subCopies.OfType<AppCopy>().ToList(), subTrace) { Quantity = subQty };
                 }
                 if (sm is null || tm is null || trace is null || qty is null || copies.Any(x => x is null) || (l.Where is not null && where is null)
-                    || anyOf?.Any(x => x is null) == true
+                    || anyOf?.Any(x => x is null) == true || groupBy?.Any(x => x is null) == true || fromLines?.Any(x => x is null) == true
                     || (l.FulfillsFieldId is not null && fulfills is null) || (l.SubLines is not null && subLines is null)) ok = false;
                 else lines = new AppConversionLines(codeOf[sm.Id], codeOf[tm.Id], trace, qty, copies.OfType<AppCopy>().ToList(), where,
-                    l.TolerancePercent > 0 ? l.TolerancePercent : null, fulfills) { SubLines = subLines, AnyOf = anyOf?.OfType<AppConversionWhere>().ToList() };   // D-11：0 與沒設不寫出
+                    l.TolerancePercent > 0 ? l.TolerancePercent : null, fulfills) {
+                        SubLines = subLines, AnyOf = anyOf?.OfType<AppConversionWhere>().ToList(),
+                        GroupBy = groupBy?.OfType<AppConversionGroup>().ToList(), HeaderFromLines = fromLines?.OfType<AppConversionAggregate>().ToList()
+                    };   // D-11：0 與沒設不寫出
             }
             if (!ok)
             {

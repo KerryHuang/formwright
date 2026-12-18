@@ -1,0 +1,402 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using Record = DynamicModules.Domain.Entities.Dynamic.Record;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 依欄位分組拆單（s4p 設計 §4，K-01、K-08；驗收 T-P02～T-P06 的核心面、T-P40）。不開任何積木包，只用臨時模組：
+/// 來源（表頭＋明細，明細有文字「分組」、日期「需要日」、參照「對象」）→ 目標（表頭有分組、對象、日期三個欄位＋明細）。
+/// 內建請購轉採購單（供應商分組）的情境在 PurchaseRequisitionTests。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class ConversionGroupByTests : IClassFixture<TestApp>
+{
+    private const string KeeperUser = "keeper01", WarehouseGroup = "warehouse";
+    private readonly TestApp _app;
+    private readonly HttpClient _admin, _keeper;
+
+    public ConversionGroupByTests(TestApp app)
+    {
+        _app = app;
+        _admin = app.AsUser("admin");
+        _keeper = app.AsUser(KeeperUser);
+    }
+
+    private sealed record Rig(
+        string Party, string PartyTitle, string Src, string SrcTitle, string SrcLine, string LineTitle, long LineTitleId,
+        string LineGroup, long LineGroupId, string LineDate, long LineDateId, string LineParty, long LinePartyId, string LineQty, long LineQtyId,
+        string Dst, long DstTitleId, long DstFromId, string DstGroup, long DstGroupId, long DstDateId, string DstDate, long DstPartyId, string DstParty, long DstIntId,
+        string DstLine, long DstQtyId, long DstLineFromId, long DstLineTitleId, long SrcTitleId);
+
+    private static long Id(string key) => long.Parse(key[2..]);
+    private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };
+
+    private async Task<Rig> SetupAsync()
+    {
+        var party = await CreateModule(_admin);
+        var src = await CreateModule(_admin);
+        var srcLine = await CreateModule(_admin);
+        var dst = await CreateModule(_admin);
+        var dstLine = await CreateModule(_admin);
+        await AddField(_admin, srcLine, "reference", new { refTarget = new { kind = "module", key = src }, relation = "detail" });
+        var lineGroup = await AddField(_admin, srcLine, "text");
+        var lineDate = await AddField(_admin, srcLine, "date");
+        var lineParty = await AddField(_admin, srcLine, "reference", new { refTarget = new { kind = "module", key = party } });
+        var qty = await AddField(_admin, srcLine, "decimal", new { scale = 2 });
+        var dstFrom = await AddField(_admin, dst, "reference", new { refTarget = new { kind = "module", key = src }, readOnly = true });
+        var dstGroup = await AddField(_admin, dst, "text");
+        var dstDate = await AddField(_admin, dst, "date");
+        var dstParty = await AddField(_admin, dst, "reference", new { refTarget = new { kind = "module", key = party } });
+        var dstInt = await AddField(_admin, dst, "integer");
+        await AddField(_admin, dstLine, "reference", new { refTarget = new { kind = "module", key = dst }, relation = "detail" });
+        var dstQty = await AddField(_admin, dstLine, "decimal", new { scale = 2 });
+        var dstLineFrom = await AddField(_admin, dstLine, "integer", new { readOnly = true });
+        foreach (var m in new[] { party, src, srcLine, dst, dstLine }) await Activate(_admin, m);
+        foreach (var m in new[] { party, src, srcLine, dst, dstLine }) _app.GrantBusinessGroups(m);
+        var srcTitle = await TitleKey(_admin, src);
+        var lineTitle = await TitleKey(_admin, srcLine);
+        var dstTitle = await TitleKey(_admin, dst);
+        var dstLineTitle = await TitleKey(_admin, dstLine);
+        return new Rig(party, await TitleKey(_admin, party), src, srcTitle, srcLine, lineTitle, Id(lineTitle),
+            lineGroup.Key, lineGroup.Id, lineDate.Key, lineDate.Id, lineParty.Key, lineParty.Id, qty.Key, qty.Id,
+            dst, Id(dstTitle), dstFrom.Id, dstGroup.Key, dstGroup.Id, dstDate.Id, dstDate.Key, dstParty.Id, dstParty.Key, dstInt.Id,
+            dstLine, dstQty.Id, dstLineFrom.Id, Id(dstLineTitle), Id(srcTitle));
+    }
+
+    private static object Body(Rig r, string key, object? groupBy, object? headerFromLines = null, bool headerOnly = false) => new
+    {
+        key, name = Zh("分組轉換"), sourceModuleKey = r.Src, targetModuleKey = r.Dst, active = true,
+        definition = new
+        {
+            sourceStates = Array.Empty<long>(),
+            header = new { sourceFieldId = r.DstFromId, copy = new[] { new { from = r.SrcTitleId, to = r.DstTitleId } } },
+            lines = headerOnly ? null : new
+            {
+                sourceModuleKey = r.SrcLine, targetModuleKey = r.DstLine, sourceLineFieldId = r.DstLineFromId,
+                quantity = new { from = r.LineQtyId, to = r.DstQtyId },
+                copy = new[] { new { from = r.LineTitleId, to = r.DstLineTitleId } },
+                groupBy, headerFromLines
+            }
+        }
+    };
+
+    private object ByText(Rig r) => new[] { new { fieldId = r.LineGroupId, to = r.DstGroupId } };
+    private object MinDate(Rig r) => new[] { new { fn = "min", from = r.LineDateId, to = r.DstDateId } };
+
+    private async Task<string> DefineAsync(Rig r, object? groupBy, object? headerFromLines = null)
+    {
+        var key = "cg-" + Guid.NewGuid().ToString("N")[..8];
+        var res = await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, groupBy, headerFromLines));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return key;
+    }
+
+    private async Task<long> PartyAsync(Rig r, string name)
+    {
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Party}/records", new { values = new Dictionary<string, object> { [r.PartyTitle] = name } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    private sealed record Line(string Title, string? Group, string Date, decimal Qty, long? Party = null);
+
+    /// <summary>建來源單；回表頭 Id 與依建立順序的明細列 Id。</summary>
+    private async Task<(long Id, List<long> Lines)> SourceAsync(Rig r, params Line[] lines)
+    {
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Src}/records", new
+        {
+            values = new Dictionary<string, object> { [r.SrcTitle] = "SRC-" + Guid.NewGuid().ToString("N")[..6] },
+            details = new Dictionary<string, object[]>
+            {
+                [r.SrcLine] = lines.Select(l =>
+                {
+                    var v = new Dictionary<string, object?> { [r.LineTitle] = l.Title, [r.LineDate] = l.Date, [r.LineQty] = l.Qty };
+                    if (l.Group is not null) v[r.LineGroup] = l.Group;
+                    if (l.Party is not null) v[r.LineParty] = l.Party;
+                    return (object)new { values = v };
+                }).ToArray()
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var body = await JsonOf(res);
+        var ids = body.GetProperty("details").GetProperty(r.SrcLine).EnumerateArray().Select(x => x.GetProperty("id").GetInt64()).Order().ToList();
+        return (body.GetProperty("id").GetInt64(), ids);
+    }
+
+    private static Task<HttpResponseMessage> ConvertAsync(HttpClient c, long sourceId, string key, params (long Line, decimal Qty)[] lines) =>
+        c.PostAsJsonAsync($"{Base}/records/{sourceId}/conversions/{key}/convert",
+            new { lines = lines.Select(l => new { sourceLineId = l.Line, quantity = l.Qty }).ToArray() });
+
+    private List<(long Id, JsonElement Values)> Targets(Rig r)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var id = db.Set<Module>().Single(m => m.Key == r.Dst).Id;
+        return db.Set<Record>().Where(x => x.ModuleId == id && !x.DeleteFlag).OrderBy(x => x.Id).ToList()
+            .Select(x => (x.Id, JsonDocument.Parse(x.ValuesJson).RootElement.Clone())).ToList();
+    }
+
+    private int TargetLineCount(Rig r, long targetId)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var line = db.Set<Module>().Include(m => m.Blocks).ThenInclude(b => b.Fields).Single(m => m.Key == r.DstLine);
+        var parent = line.Blocks.SelectMany(b => b.Fields).Single(f => f.Config.Relation == ReferenceRelation.Detail);
+        return db.Set<Record>().Where(x => x.ModuleId == line.Id && !x.DeleteFlag).AsEnumerable()
+            .Count(x => JsonDocument.Parse(x.ValuesJson).RootElement.TryGetProperty(parent.Key, out var p) && p.GetInt64() == targetId);
+    }
+
+    private static string? Text(JsonElement values, string key) =>
+        values.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static async Task<JsonElement> ErrorsAsync(HttpResponseMessage res)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        return JsonDocument.Parse(body).RootElement.GetProperty("errors");
+    }
+
+    /// <summary>T-P01 的核心面：三列兩組 → 兩張，依第一次出現的順序；分組值寫進目標、表頭彙總取同組最早日期；回應 created[] 與舊欄位（第一張）。</summary>
+    [Fact]
+    public async Task GroupBy_creates_one_target_per_value_in_first_seen_order()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, ByText(r), MinDate(r));
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 20), new Line("塗料", "乙", "2027-01-08", 1), new Line("板材", "甲", "2027-01-12", 3));
+
+        var res = await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 20), (s.Lines[1], 1), (s.Lines[2], 3));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var body = await JsonOf(res);
+        var created = body.GetProperty("created").EnumerateArray().ToList();
+        created.Should().HaveCount(2);
+        created.Select(c => c.GetProperty("groups")[0].GetString()).Should().Equal("甲", "乙");
+        created.Select(c => c.GetProperty("lineCount").GetInt32()).Should().Equal(2, 1);
+        body.GetProperty("id").GetInt64().Should().Be(created[0].GetProperty("id").GetInt64(), "D-01：舊的單筆欄位是第一張");
+
+        var targets = Targets(r);
+        targets.Should().HaveCount(2);
+        Text(targets[0].Values, r.DstGroup).Should().Be("甲");
+        Text(targets[0].Values, r.DstDate).Should().Be("2027-01-10", "同組最早的需求日");
+        Text(targets[1].Values, r.DstGroup).Should().Be("乙");
+        Text(targets[1].Values, r.DstDate).Should().Be("2027-01-08");
+        TargetLineCount(r, targets[0].Id).Should().Be(2);
+        TargetLineCount(r, targets[1].Id).Should().Be(1);
+
+        // 剩餘量以來源列計，和分組無關：全轉完之後每列剩 0
+        var conv = (await JsonOf(await _admin.GetAsync($"{Base}/records/{s.Id}/conversions"))).EnumerateArray().Single(c => c.GetProperty("key").GetString() == key);
+        conv.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("remaining").GetDecimal()).Should().AllBeEquivalentTo(0m);
+    }
+
+    /// <summary>K-08 預覽：記錄頁的轉換狀況每列帶分組值（伺服器算），空白列標出；分組欄位名稱給訊息用。</summary>
+    [Fact]
+    public async Task RecordConversions_list_group_values_per_line()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, ByText(r));
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 20), new Line("紙箱", null, "2027-01-08", 5));
+
+        var conv = (await JsonOf(await _admin.GetAsync($"{Base}/records/{s.Id}/conversions"))).EnumerateArray().Single(c => c.GetProperty("key").GetString() == key);
+        conv.GetProperty("groupFields").GetString().Should().Be("欄位");
+        var lines = conv.GetProperty("lines").EnumerateArray().ToList();
+        lines[0].GetProperty("group").GetProperty("label").GetString().Should().Be("甲");
+        lines[0].GetProperty("group").GetProperty("key").GetString().Should().Be("甲");
+        lines[1].GetProperty("group").TryGetProperty("key", out _).Should().BeFalse("空白的列沒有鍵");
+    }
+
+    /// <summary>T-P02 的核心面：任一列分組值空白整筆 400，列出每一列（列次＋欄位名稱），什麼都不建。</summary>
+    [Fact]
+    public async Task Blank_group_value_rejects_the_whole_conversion()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, ByText(r));
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 20), new Line("紙箱", null, "2027-01-08", 5), new Line("膠帶", "  ", "2027-01-08", 1));
+        var before = Targets(r).Count;
+
+        var errors = await ErrorsAsync(await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 20), (s.Lines[1], 5), (s.Lines[2], 1)));
+        errors.TryGetProperty("lines[0].sourceLineId", out _).Should().BeFalse();
+        errors.GetProperty("lines[1].sourceLineId")[0].GetString().Should().Be($"第 {s.Lines[1]} 列的「欄位」沒有值，不能轉換");
+        errors.GetProperty("lines[2].sourceLineId")[0].GetString().Should().Contain("沒有值", "只有空白也算空白");
+        Targets(r).Count.Should().Be(before);
+    }
+
+    /// <summary>T-P03：每列一組（row）→ 一列一張；不需要 to。</summary>
+    [Fact]
+    public async Task Row_groups_one_target_per_line()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, new[] { new { row = true } });
+        var s = await SourceAsync(r, new Line("一", null, "2027-01-10", 1), new Line("二", null, "2027-01-10", 2), new Line("三", null, "2027-01-10", 3));
+
+        var res = await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 1), (s.Lines[1], 2), (s.Lines[2], 3));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        (await JsonOf(res)).GetProperty("created").EnumerateArray().Select(c => c.GetProperty("lineCount").GetInt32()).Should().Equal(1, 1, 1);
+        var targets = Targets(r);
+        targets.Should().HaveCount(3);
+        targets.Should().OnlyContain(t => TargetLineCount(r, t.Id) == 1);
+        // 追溯照常：再轉同一列超過剩餘量被擋
+        (await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 1))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>T-P04：第二組的目標表頭違反驗證規則 → 整筆失敗，第一組的目標也不存在，來源已轉量不變。</summary>
+    [Fact]
+    public async Task One_failing_target_rolls_back_all()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, ByText(r));
+        var put = await _admin.PutAsJsonAsync($"{Base}/modules/{r.Dst}/rules", new
+        {
+            rules = new object[]
+            {
+                new
+                {
+                    kind = "validation", targets = new[] { $"field:{r.DstGroupId}" }, active = true,
+                    message = Zh("不收乙"), condition = new { field = r.DstGroupId, op = "ne", value = "乙" }
+                }
+            }
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 20), new Line("塗料", "乙", "2027-01-08", 1));
+
+        var res = await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 20), (s.Lines[1], 1));
+        res.IsSuccessStatusCode.Should().BeFalse(await res.Content.ReadAsStringAsync());
+        Targets(r).Should().BeEmpty("第一組的目標也回滾");
+        var conv = (await JsonOf(await _admin.GetAsync($"{Base}/records/{s.Id}/conversions"))).EnumerateArray().Single(c => c.GetProperty("key").GetString() == key);
+        conv.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("converted").GetDecimal()).Should().AllBeEquivalentTo(0m);
+    }
+
+    /// <summary>上限 50 張（技術限制）：第 51 組整筆 400，訊息帶張數與上限。</summary>
+    [Fact]
+    public async Task More_than_fifty_targets_is_rejected()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, new[] { new { row = true } });
+        var s = await SourceAsync(r, Enumerable.Range(1, 51).Select(i => new Line($"L{i}", null, "2027-01-10", 1)).ToArray());
+
+        var errors = await ErrorsAsync(await ConvertAsync(_admin, s.Id, key, s.Lines.Select(l => (l, 1m)).ToArray()));
+        errors.GetProperty("lines")[0].GetString().Should().Be("這次轉換會產生 51 張，超過上限 50 張，請分批勾選");
+        Targets(r).Should().BeEmpty();
+    }
+
+    /// <summary>T-P05 的核心面（設計器存檔）：型別不同、每列一組和其他並用、彙總沒有分組、超過 3 項都 400。</summary>
+    [Fact]
+    public async Task Invalid_group_settings_are_rejected_on_save()
+    {
+        var r = await SetupAsync();
+        async Task<JsonElement> Save(object? groupBy, object? from = null) =>
+            await ErrorsAsync(await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, "cg-" + Guid.NewGuid().ToString("N")[..8], groupBy, from)));
+
+        (await Save(new[] { new { fieldId = r.LineGroupId, to = r.DstIntId } })).TryGetProperty("definition.lines.groupBy", out _).Should().BeTrue("文字分到整數欄位");
+        (await Save(new[] { new { fieldId = r.LinePartyId, to = r.DstGroupId } })).TryGetProperty("definition.lines.groupBy", out _).Should().BeTrue("參照分到文字欄位");
+        (await Save(new object[] { new { row = true }, new { fieldId = r.LineGroupId, to = r.DstGroupId } })).TryGetProperty("definition.lines.groupBy", out _).Should().BeTrue();
+        (await Save(new[] { new { fieldId = r.LineGroupId, to = r.DstFromId } })).TryGetProperty("definition.lines.groupBy", out _).Should().BeTrue("追溯欄位不能當目標");
+        (await Save(Array.Empty<object>())).TryGetProperty("definition.lines.groupBy", out _).Should().BeTrue();
+        (await Save(null, MinDate(r))).TryGetProperty("definition.lines.headerFromLines", out _).Should().BeTrue("表頭彙總要有分組");
+        (await Save(ByText(r), new[] { new { fn = "sum", from = r.LineDateId, to = r.DstDateId } })).TryGetProperty("definition.lines.headerFromLines", out _).Should().BeTrue();
+        // 參照分到同一個模組的參照欄位可以
+        var ok = await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, "cg-" + Guid.NewGuid().ToString("N")[..8], new[] { new { fieldId = r.LinePartyId, to = r.DstPartyId } }));
+        ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>設計器存檔：改分組時沒帶 headerFromLines 保留原值；清掉分組時一起拿掉。候選端點列出來源明細（含經參照一層）與目標表頭欄位。</summary>
+    [Fact]
+    public async Task Designer_keeps_header_from_lines_and_lists_candidates()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, ByText(r), MinDate(r));
+        (await _admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(r, key, ByText(r)))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = await JsonOf(await _admin.GetAsync($"{Base}/conversions/{key}"));
+        saved.GetProperty("definition").GetProperty("lines").GetProperty("headerFromLines").GetArrayLength().Should().Be(1);
+        (await _admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(r, key, null))).StatusCode.Should().Be(HttpStatusCode.OK);
+        saved = await JsonOf(await _admin.GetAsync($"{Base}/conversions/{key}"));
+        saved.GetProperty("definition").GetProperty("lines").TryGetProperty("headerFromLines", out _).Should().BeFalse();
+
+        var options = await JsonOf(await _admin.GetAsync($"{Base}/modules/{r.SrcLine}/conversion-group-options?targetModuleKey={r.Dst}"));
+        var sources = options.GetProperty("sources").EnumerateArray().ToList();
+        sources[0].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("fieldId").GetInt64()).Should().Contain([r.LineGroupId, r.LinePartyId]);
+        sources.Where(x => x.TryGetProperty("viaFieldId", out _)).Select(x => x.GetProperty("viaFieldId").GetInt64()).Should().Contain(r.LinePartyId);
+        options.GetProperty("maxKeys").GetInt32().Should().Be(3);
+        var targets = options.GetProperty("targets").EnumerateArray().ToList();
+        targets.Single(t => t.GetProperty("fieldId").GetInt64() == r.DstPartyId).GetProperty("kind").GetString()
+            .Should().Be(sources[0].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("fieldId").GetInt64() == r.LinePartyId).GetProperty("kind").GetString());
+        (await _keeper.GetAsync($"{Base}/modules/{r.SrcLine}/conversion-group-options?targetModuleKey={r.Dst}")).StatusCode.Should().Be(HttpStatusCode.Forbidden, "要設計器權限");
+    }
+
+    /// <summary>T-P06 的核心面：分組欄位對讀者隱藏 → 403，什麼都不建；記錄頁不列分組值並說明原因。</summary>
+    [Fact]
+    public async Task Hidden_group_field_is_forbidden()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, ByText(r));
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 20));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = db.Set<PermissionGroup>().Single(g => g.Key == WarehouseGroup).Id;
+            db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group, FieldId = r.LineGroupId, Access = FieldAccess.Hidden });
+            db.SaveForTests();
+        }
+
+        var res = await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 20));
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+        Targets(r).Should().BeEmpty();
+        var conv = (await JsonOf(await _keeper.GetAsync($"{Base}/records/{s.Id}/conversions"))).EnumerateArray().Single(c => c.GetProperty("key").GetString() == key);
+        conv.GetProperty("allowed").GetBoolean().Should().BeFalse();
+        conv.GetProperty("reason").GetString().Should().Be("沒有分組欄位的檢視權限");
+        conv.TryGetProperty("lines", out _).Should().BeFalse("看不到分組欄位時不列明細");
+        // 管理者照常
+        (await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 20))).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    /// <summary>經參照讀一層（via）：分組值是參照到的記錄的欄位；讀者對被參照模組沒有讀取權 → 403（不從看不到的記錄搬值）。</summary>
+    [Fact]
+    public async Task Via_group_reads_one_level_and_fails_closed_without_read()
+    {
+        var r = await SetupAsync();
+        // 分組：明細的「對象」指向的記錄的標題 → 目標的文字欄位
+        var key = await DefineAsync(r, new[] { new { viaFieldId = r.LinePartyId, fieldId = Id(r.PartyTitle), to = r.DstGroupId } });
+        var a = await PartyAsync(r, "甲木材行");
+        var b = await PartyAsync(r, "乙五金行");
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 2, a), new Line("塗料", null, "2027-01-08", 1, b), new Line("板材", null, "2027-01-12", 3, a));
+
+        var res = await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 2), (s.Lines[1], 1), (s.Lines[2], 3));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        Targets(r).Select(t => Text(t.Values, r.DstGroup)).Should().Equal("甲木材行", "乙五金行");
+
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = db.Set<PermissionGroup>().Single(g => g.Key == WarehouseGroup).Id;
+            var program = db.Set<Module>().Single(m => m.Key == r.Party).ProgramCode;
+            db.Set<GroupProgramPrivilege>().RemoveRange(db.Set<GroupProgramPrivilege>().Where(p => p.GroupId == group && p.ProgramCode == program));
+            db.SaveForTests();
+        }
+        var s2 = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 2, a));
+        (await ConvertAsync(_keeper, s2.Id, key, (s2.Lines[0], 2))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        Targets(r).Should().HaveCount(2);
+    }
+
+    /// <summary>分組值寫進目標算系統填入：轉換視窗送的覆寫值改不了它。</summary>
+    [Fact]
+    public async Task Override_cannot_change_the_group_value()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, ByText(r));
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 20));
+        var res = await _admin.PostAsJsonAsync($"{Base}/records/{s.Id}/conversions/{key}/convert", new
+        {
+            values = new Dictionary<string, object> { [r.DstGroup] = "丙" },
+            lines = new[] { new { sourceLineId = s.Lines[0], quantity = 20m } }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        Text(Targets(r).Single().Values, r.DstGroup).Should().Be("甲");
+    }
+}

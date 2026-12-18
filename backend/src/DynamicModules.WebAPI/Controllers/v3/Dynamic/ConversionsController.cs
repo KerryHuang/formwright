@@ -3,6 +3,7 @@ using DynamicModules.Application.Dynamic.ConversionService.Commands.DeleteConver
 using DynamicModules.Application.Dynamic.ConversionService.Commands.SaveConversion;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversions;
+using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionGroupOptions;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionInputs;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionWhereOptions;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions;
@@ -47,6 +48,11 @@ public class ConversionsController(IMediator mediator) : ControllerBase
     [HttpGet("modules/{moduleKey}/conversion-where-options")]
     public async Task<IActionResult> WhereOptions(string moduleKey) =>
         (await mediator.Send(new GetConversionWhereOptionsRequest(moduleKey))).ToActionResult(this);
+
+    /// <summary>設計器編輯「依欄位分組」時可選的來源明細欄位與目標表頭欄位（s4p1 K-01）。</summary>
+    [HttpGet("modules/{moduleKey}/conversion-group-options")]
+    public async Task<IActionResult> GroupOptions(string moduleKey, [FromQuery] string targetModuleKey) =>
+        (await mediator.Send(new GetConversionGroupOptionsRequest(moduleKey, targetModuleKey))).ToActionResult(this);
 
     [HttpGet("records/{id:long}/conversions")]
     public async Task<IActionResult> ForRecord(long id) =>

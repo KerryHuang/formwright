@@ -1,0 +1,38 @@
+{
+  "ConversionGroupEmpty": {
+    "zh-TW": "第 {0} 列的「{1}」沒有值，不能轉換",
+    "en-US": "Line {0} has no value in \"{1}\", so it cannot be converted",
+    "th": "รายการที่ {0} ไม่มีค่าใน \"{1}\" จึงแปลงไม่ได้",
+    "vi": "Dòng {0} chưa có giá trị \"{1}\" nên không thể chuyển"
+  },
+  "ConversionGroupLimit": {
+    "zh-TW": "這次轉換會產生 {0} 張，超過上限 {1} 張，請分批勾選",
+    "en-US": "This conversion would create {0} documents, more than the limit of {1}; select fewer lines at a time",
+    "th": "การแปลงครั้งนี้จะสร้าง {0} ฉบับ เกินขีดจำกัด {1} ฉบับ โปรดเลือกทีละส่วน",
+    "vi": "Lần chuyển này sẽ tạo {0} chứng từ, vượt giới hạn {1}; hãy chọn từng đợt"
+  },
+  "ConversionGroupNotAllowed": {
+    "zh-TW": "表頭轉換不能分組",
+    "en-US": "A header-only conversion cannot be grouped",
+    "th": "การแปลงเฉพาะส่วนหัวจัดกลุ่มไม่ได้",
+    "vi": "Chuyển đổi chỉ phần đầu không thể nhóm"
+  },
+  "ConversionGroupInvalid": {
+    "zh-TW": "分組欄位與目標欄位型別不同，或分組設定不合法：最多 {0} 項，欄位是來源明細（或它一個參照欄位指向的模組）上啟用中的文字、整數、日期、使用者或參照欄位，目標是目標表頭上同型別（參照要指同一個模組）、不重複、不是追溯或固定值的欄位；「每列一組」不能和其他分組並用",
+    "en-US": "The group field and target field types differ, or the grouping is invalid: at most {0} entries; each field must be an active text, integer, date, user or reference field on the source line (or on the module one of its reference fields points to), and each target a distinct target header field of the same type (references to the same module) that is not a trace or fixed-value field; \"one per line\" cannot be combined with other groups",
+    "th": "ประเภทของฟิลด์จัดกลุ่มกับฟิลด์ปลายทางไม่ตรงกัน หรือการจัดกลุ่มไม่ถูกต้อง: ไม่เกิน {0} รายการ ฟิลด์ต้องเป็นฟิลด์ข้อความ จำนวนเต็ม วันที่ ผู้ใช้ หรืออ้างอิงที่ใช้งานอยู่ของรายการต้นทาง (หรือของโมดูลที่ฟิลด์อ้างอิงหนึ่งของรายการชี้ไป) และปลายทางต้องเป็นฟิลด์ส่วนหัวปลายทางประเภทเดียวกัน (อ้างอิงต้องชี้โมดูลเดียวกัน) ไม่ซ้ำ และไม่ใช่ฟิลด์ติดตามหรือค่าคงที่ \"หนึ่งรายการต่อฉบับ\" ใช้ร่วมกับกลุ่มอื่นไม่ได้",
+    "vi": "Kiểu trường nhóm và trường đích khác nhau, hoặc thiết lập nhóm không hợp lệ: tối đa {0} mục; mỗi trường phải là trường văn bản, số nguyên, ngày, người dùng hoặc tham chiếu đang hoạt động của dòng nguồn (hoặc của mô-đun mà một trường tham chiếu của dòng trỏ tới), và đích là trường phần đầu đích cùng kiểu (tham chiếu cùng mô-đun), không trùng, không phải trường truy vết hay giá trị cố định; \"mỗi dòng một chứng từ\" không dùng chung với nhóm khác"
+  },
+  "ConversionHeaderFromLinesInvalid": {
+    "zh-TW": "表頭彙總只收 min、max；來源是來源明細的日期或數字欄位，目標是目標表頭上同型別、不重複、不是分組、追溯或固定值的欄位，而且要有分組",
+    "en-US": "Header-from-lines only takes min or max; the source must be a date or number field on the source line and the target a distinct target header field of the same type that is not a group, trace or fixed-value field, and grouping is required",
+    "th": "ค่าส่วนหัวจากรายการรับเฉพาะ min หรือ max ต้นทางต้องเป็นฟิลด์วันที่หรือตัวเลขของรายการต้นทาง ปลายทางเป็นฟิลด์ส่วนหัวปลายทางประเภทเดียวกัน ไม่ซ้ำ ไม่ใช่ฟิลด์จัดกลุ่ม ติดตาม หรือค่าคงที่ และต้องมีการจัดกลุ่ม",
+    "vi": "Giá trị phần đầu từ dòng chỉ nhận min hoặc max; nguồn là trường ngày hoặc số của dòng nguồn, đích là trường phần đầu đích cùng kiểu, không trùng, không phải trường nhóm, truy vết hay giá trị cố định, và phải có nhóm"
+  },
+  "ConversionGroupHidden": {
+    "zh-TW": "沒有分組欄位的檢視權限",
+    "en-US": "You cannot view the group fields",
+    "th": "คุณไม่มีสิทธิ์ดูฟิลด์จัดกลุ่ม",
+    "vi": "Bạn không có quyền xem các trường nhóm"
+  }
+}

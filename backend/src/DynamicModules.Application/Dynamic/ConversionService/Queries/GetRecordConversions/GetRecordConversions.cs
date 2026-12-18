@@ -17,7 +17,7 @@ public record GetRecordConversionsRequest(long RecordId) : IRequest<ServiceResul
 public class GetRecordConversionsHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ConversionLedger ledger,
     ConversionValidator validator, ConversionLineFilter filter, IntegrationConversionGate integrationGate,
-    TraceService.FulfillsOffset fulfills)
+    TraceService.FulfillsOffset fulfills, ConversionGrouper grouper, Common.Localization.IMessageCatalog messages, RequestLocale locale)
     : IRequestHandler<GetRecordConversionsRequest, ServiceResult>
 {
     public const string TargetAddDenied = "沒有目標模組的新增權限";
@@ -49,10 +49,13 @@ public class GetRecordConversionsHandler(
             if (reason is null && add.Permissions is null) reason = TargetAddDenied;
 
             List<ConversionLineStatus>? lines = null;
+            string? groupFields = null;
             if (def.Lines is { } cfg && valid)
             {
-                (lines, var hidden) = await LinesAsync(conversion, source, target, record, ct);
+                (lines, var hidden, groupFields, var groupHidden) = await LinesAsync(conversion, source, target, record, ct);
                 if (reason is null && hidden) reason = QuantityHidden;
+                // 分組欄位看不到（K-01）：轉換會 403，這裡先說明、不列分組值
+                if (reason is null && groupHidden) reason = messages.Get(locale.Current, MessageText.ConversionGroupHidden);
             }
             else if (def.Lines is null && reason is null && (await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct)).Count > 0)
                 reason = Commands.ConvertRecord.ConvertRecordHandler.AlreadyConverted;
@@ -68,28 +71,35 @@ public class GetRecordConversionsHandler(
             }
 
             result.Add(new ConversionAvailability(conversion.Key, conversion.NameI18n, target.Key, target.NameI18n,
-                reason is null, reason, lines, targets, def.Lines?.TolerancePercent ?? 0));
+                reason is null, reason, lines, targets, def.Lines?.TolerancePercent ?? 0) { GroupFields = groupFields });
         }
         return ServiceResult.Success(result);
     }
 
-    private async Task<(List<ConversionLineStatus>? Lines, bool Hidden)> LinesAsync(
+    private async Task<(List<ConversionLineStatus>? Lines, bool Hidden, string? GroupFields, bool GroupHidden)> LinesAsync(
         Conversion conversion, Module source, Module target, Record sourceRecord, CancellationToken ct)
     {
         var cfg = conversion.Definition.Lines!;
         var sourceLine = await modules.GetByKeyAsync(cfg.SourceModuleKey, includeChildren: true, ct);
         var targetLine = await modules.GetByKeyAsync(cfg.TargetModuleKey, includeChildren: true, ct);
-        if (!sourceLine.IsReadable() || !targetLine.IsReadable()) return (null, false);
+        if (!sourceLine.IsReadable() || !targetLine.IsReadable()) return (null, false, null, false);
         var access = await guard.AuthorizeDetailAsync(source, sourceLine, PermissionAction.Read, ct);
         var qtyField = sourceLine.Blocks.SelectMany(b => b.Fields).First(f => f.Id == cfg.Quantity.From);
-        if (access.Permissions is not { } p || !p.CanSee(qtyField)) return (null, true);
+        if (access.Permissions is not { } p || !p.CanSee(qtyField)) return (null, true, null, false);
+        // 分組（K-08）：讀者看得到分組欄位才算每列的分組值，前端只照這裡的結果預覽
+        ConversionGrouper.Access? group = null;
+        if (cfg.GroupBy is { Count: > 0 })
+        {
+            group = await grouper.AccessAsync(cfg, sourceLine, p, ct);
+            if (group is null) return (null, false, null, true);
+        }
 
         var converted = await ledger.ConvertedAsync(conversion, target, targetLine, sourceRecord.Id, ct);
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
         var rows = (await records.ListByRefAsync(parentField.Id, sourceRecord.Id.ToString(), ct)).OrderBy(r => r.Id);
         // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源；依賴失效時不列明細（fail closed，送出時回 409）
         var (offsets, broken) = await fulfills.CurrentAsync(conversion, rows.Select(r => r.Id).ToList(), ct);
-        if (broken is not null) return (null, true);
+        if (broken is not null) return (null, true, null, false);
         foreach (var (id, qty) in offsets ?? []) converted[id] = converted.GetValueOrDefault(id) + qty;
         var list = new List<ConversionLineStatus>();
         foreach (var row in rows)
@@ -101,8 +111,17 @@ public class GetRecordConversionsHandler(
             var done = converted.GetValueOrDefault(row.Id);
             var percent = TolerancePercent.Of(qtyField, values, cfg.TolerancePercent) ?? 0;
             var max = Math.Max(0, ConversionTolerance.Limit(qty, percent) - done);
-            list.Add(new ConversionLineStatus(row.Id, sourceLine.TitleVisibleTo(p) ? row.Title : "", qty, done, qty - done, max, percent));
+            var title = sourceLine.TitleVisibleTo(p) ? row.Title : "";
+            ConversionLineGroup? lineGroup = null;
+            if (group is not null)
+            {
+                var g = await grouper.ValueAsync(group, row.Id, values, ct);
+                lineGroup = g.Hidden ? new ConversionLineGroup(null, "", true)
+                    : g.Key is null ? new ConversionLineGroup(null, "")
+                    : new ConversionLineGroup(g.Key, group.Row ? title : await grouper.LabelAsync(group, g, ct));
+            }
+            list.Add(new ConversionLineStatus(row.Id, title, qty, done, qty - done, max, percent) { Group = lineGroup });
         }
-        return (list, false);
+        return (list, false, group is null ? null : grouper.FieldNames(group), false);
     }
 }

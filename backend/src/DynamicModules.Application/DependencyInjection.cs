@@ -105,6 +105,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.ConversionService.ConversionGuardFilter>();
         services.AddScoped<Dynamic.ConversionService.ConversionParentFilter>();
         services.AddScoped<Dynamic.ConversionService.ConversionLineFilter>();
+        services.AddScoped<Dynamic.ConversionService.ConversionGrouper>();
         services.AddScoped<Dynamic.ConversionService.IntegrationConversionGate>();
         services.AddScoped<Dynamic.ConversionService.ConversionValidator>();
         services.AddScoped<Dynamic.EventService.EventValidator>();

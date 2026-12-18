@@ -87,6 +87,9 @@ public class UpdateConversionHandler(
             // 任一成立的明細條件（s3c K-11）：設計器還沒有編輯畫面，存檔沒帶就保留原值（同 subLines 的省略規則）
             if (input.Definition.Lines is { AnyOf: null } anyIn && conversion.Definition.Lines?.AnyOf is { } keptAny)
                 input = input with { Definition = input.Definition with { Lines = anyIn with { AnyOf = keptAny } } };
+            // 表頭彙總（s4p1 K-01）：設計器只編分組欄位，沒帶就保留原值；分組清掉時一起拿掉（彙總要有分組才成立）
+            if (input.Definition.Lines is { HeaderFromLines: null, GroupBy: not null } fromIn && conversion.Definition.Lines?.HeaderFromLines is { } keptFrom)
+                input = input with { Definition = input.Definition with { Lines = fromIn with { HeaderFromLines = keptFrom } } };
         }
         if (await validator.ValidateAsync(input, ct, conversion.NameI18n) is { } invalid) return invalid;
 

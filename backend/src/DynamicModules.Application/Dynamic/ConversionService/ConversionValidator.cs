@@ -3,6 +3,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.FieldService.Data;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
+using DynamicModules.Domain.Conversions;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -80,14 +81,15 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
             && (same.Distinct().Count() != same.Count || same.Any(id => header.Copy?.All(m => m.To != id) != false)))
             Err("definition.header.same", MessageRef.Of(MessageText.ConversionSameInvalid));
 
-        if (def.Lines is { } lines) await CheckLinesAsync(lines, source, target, traceKeys, errors, ct);
+        if (def.Lines is { } lines) await CheckLinesAsync(lines, source, target, traceKeys, errors, ct, header, targetFields);
     }
 
     public async Task<(Module Source, Module Target)> ModulesOfAsync(ConversionInput input, CancellationToken ct) =>
         ((await modules.GetByKeyAsync(input.SourceModuleKey, includeChildren: false, ct))!,
          (await modules.GetByKeyAsync(input.TargetModuleKey, includeChildren: false, ct))!);
 
-    private async Task CheckLinesAsync(ConversionLines lines, Module source, Module target, HashSet<long> traceKeys, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
+    private async Task CheckLinesAsync(ConversionLines lines, Module source, Module target, HashSet<long> traceKeys, Dictionary<string, MessageRef[]> errors, CancellationToken ct,
+        ConversionHeader header, Dictionary<long, Field> targetHeaderFields)
     {
         void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         if (!ConversionTolerance.IsValid(lines.TolerancePercent))
@@ -145,6 +147,69 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
             .Any(w => w.OnEmpty is not (null or ConversionLineWhere.OnEmptyMatch or ConversionLineWhere.OnEmptySkip)))
             Err("definition.lines.where", ConversionMessages.WhereInvalid);
         if (lines.SubLines is { } sub) await CheckSubLinesAsync(sub, sourceLine, targetLine, errors, ct);
+        await CheckGroupAsync(lines, sourceLine, header, targetHeaderFields, errors, ct);
+    }
+
+    /// <summary>可以當分組值的欄位型別（K-01）：值可以直接比較、原樣寫進目標。下拉沒有跨模組共用的選項來源，不收。</summary>
+    internal static bool IsGroupType(FieldType t) => t is FieldType.Text or FieldType.Integer or FieldType.Date or FieldType.User or FieldType.Reference;
+
+    /// <summary>分組值寫得進目標欄位（D-03）：型別相同；參照要指同一個目標。</summary>
+    internal static bool GroupCompatible(Field from, Field to) =>
+        from.Type == to.Type && IsGroupType(from.Type) && !FieldRules.IsComputed(to.Type)
+        && (from.Type != FieldType.Reference || from.Config.RefTarget == to.Config.RefTarget && to.Config.Relation is null or ReferenceRelation.Lookup);
+
+    /// <summary>
+    /// 分組欄位（K-01）：有 via 時同明細條件（一般參照、指向獨立模組、只讀一層），回 via 目標模組的欄位；否則是來源明細自己的欄位。
+    /// 不合法（不存在、停用、型別不收）回 null。
+    /// </summary>
+    internal async Task<Field?> GroupFieldAsync(ConversionGroupKey key, Module sourceLine, CancellationToken ct)
+    {
+        var owner = sourceLine;
+        if (key.ViaFieldId is { } viaId)
+        {
+            if (ActiveFields(sourceLine).GetValueOrDefault(viaId) is not { } via || !IsWhereVia(via)
+                || await modules.GetByKeyAsync(via.Config.RefTarget!.Key, includeChildren: true, ct) is not { } target
+                || ModuleRelations.IsDetail(target)) return null;
+            owner = target;
+        }
+        return key.FieldId is { } id && ActiveFields(owner).GetValueOrDefault(id) is { } field && IsGroupType(field.Type) ? field : null;
+    }
+
+    /// <summary>
+    /// 分組（K-01、D-03）與表頭彙總（D-04）：分組 1～3 項，「每列一組」只能單獨一項；目標是目標表頭啟用中、同型別、不重複、
+    /// 不是追溯或固定值的欄位。表頭彙總要有分組，只收 min、max，來源是來源明細的日期或數字欄位，目標同型別、不和分組目標重複。
+    /// </summary>
+    private async Task CheckGroupAsync(
+        ConversionLines lines, Module sourceLine, ConversionHeader header, Dictionary<long, Field> targetFields, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
+    {
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
+        var invalid = MessageRef.Of(MessageText.ConversionGroupInvalid, ConversionGrouping.MaxKeys);
+        var reserved = (header.Set ?? []).Select(v => v.FieldId).Append(header.SourceFieldId).ToHashSet();
+        var used = new HashSet<long>();
+        if (lines.GroupBy is { } groupBy)
+        {
+            var rows = groupBy.Count(k => k?.Row == true);
+            if (groupBy.Count is 0 or > ConversionGrouping.MaxKeys || groupBy.Any(k => k is null) || (rows > 0 && groupBy.Count > 1))
+                Err("definition.lines.groupBy", invalid);
+            else foreach (var key in groupBy)
+            {
+                if (key.Row == true)
+                {
+                    if (key.ViaFieldId is not null || key.FieldId is not null || key.To is not null) Err("definition.lines.groupBy", invalid);
+                    continue;
+                }
+                if (key.Row is false || await GroupFieldAsync(key, sourceLine, ct) is not { } from || key.To is not { } toId
+                    || !targetFields.TryGetValue(toId, out var to) || reserved.Contains(toId) || !used.Add(toId) || !GroupCompatible(from, to))
+                    Err("definition.lines.groupBy", invalid);
+            }
+        }
+        if (lines.HeaderFromLines is not { } aggregates) return;
+        var lineFields = ActiveFields(sourceLine);
+        if (lines.GroupBy is null || aggregates.Count == 0 || aggregates.Any(a => a is null
+                || a.Fn is not (ConversionGrouping.Min or ConversionGrouping.Max)
+                || !lineFields.TryGetValue(a.From, out var from) || from.Type is not (FieldType.Date or FieldType.DateTime or FieldType.Integer or FieldType.Decimal)
+                || !targetFields.TryGetValue(a.To, out var to) || to.Type != from.Type || reserved.Contains(a.To) || !used.Add(a.To)))
+            Err("definition.lines.headerFromLines", MessageRef.Of(MessageText.ConversionHeaderFromLinesInvalid));
     }
 
     /// <summary>子表複製（D-109）：兩邊各是來源與目標明細的子表；追溯欄位是目標子表上唯讀的整數或指向來源子表的明細追溯，且不在複製目的裡。</summary>

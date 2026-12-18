@@ -52,6 +52,32 @@ public class NoBusinessWordsTests
         files.Count.Should().BeGreaterThan(20);
     }
 
+    /// <summary>
+    /// s4p T-P41：分組拆單（K-01、K-08）的核心程式不出現請購、物料表、BOM、MRP、工令、供應商這類詞（業務詞由模組名稱與欄位標籤提供）。
+    /// </summary>
+    [Fact]
+    public void Grouping_core_contains_no_planning_words()
+    {
+        string[] words = ["請購", "採購", "物料表", "工令", "供應商", "廠商", "BOM", "MRP", "supplier", "vendor", "requisition", "purchase"];
+        var src = Path.Combine(Root(), "src");
+        var service = Path.Combine(src, "DynamicModules.Application", "Dynamic", "ConversionService");
+        var files = new[]
+        {
+            Path.Combine(src, "DynamicModules.Domain", "Conversions", "ConversionGrouping.cs"),
+            Path.Combine(src, "DynamicModules.Domain", "Entities", "Dynamic", "Conversion.cs"),
+            Path.Combine(service, "ConversionGrouper.cs"),
+            Path.Combine(service, "ConversionValidator.cs"),
+            Path.Combine(service, "Commands", "ConvertRecord", "ConvertRecordHandler.cs"),
+            Path.Combine(service, "Queries", "GetConversionGroupOptions", "GetConversionGroupOptions.cs"),
+            Path.Combine(service, "Queries", "GetRecordConversions", "GetRecordConversions.cs"),
+            Path.Combine(src, "DynamicModules.Application", "Dynamic", "AppService", "AppPackageValidator.V36.cs"),
+        };
+        files.Should().OnlyContain(f => File.Exists(f));
+        var hits = files.SelectMany(f => words.Where(w => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), $@"(?<![A-Za-z]){w}(?![A-Za-z])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Select(w => $"{Path.GetFileName(f)}: {w}")).ToList();
+        hits.Should().BeEmpty();
+    }
+
     [Fact]
     public void NoBusinessWords_ApprovalServices()
     {

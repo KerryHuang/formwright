@@ -160,11 +160,26 @@ public class AppSchemaTests
     }
 
     /// <summary>
+    /// 格式 36（s4p1）才有的寫法拿掉（對照 AppJson.Format36KeysInOlderFormat）：轉換明細的 groupBy、headerFromLines（不分組就是一次一張）。
+    /// </summary>
+    internal static void StripFormat36(JsonNode package)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
+        foreach (var lines in Objects(package["conversions"]).Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["conversions"])))
+                     .Select(c => c["lines"]).OfType<JsonObject>())
+        {
+            lines.Remove("groupBy");
+            lines.Remove("headerFromLines");
+        }
+    }
+
+    /// <summary>
     /// 格式 35（s3c5）才有的寫法拿掉（對照 AppJson.Format35KeysInOlderFormat）：用帳齡分段的報表整份拿掉（連同引用它的儀表板卡片不處理：內建套件沒有），
     /// headerTrace 欄位的 linePick、derive 拿掉（值改由一般參照的挑選寫入）。
     /// </summary>
     internal static void StripFormat35(JsonNode package)
     {
+        StripFormat36(package);
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
         static bool Aging(JsonObject g) => g.ContainsKey("ageBreaks") || g["bucket"]?.GetValue<string>() == "age";
         if (package["reports"] is JsonArray reports)

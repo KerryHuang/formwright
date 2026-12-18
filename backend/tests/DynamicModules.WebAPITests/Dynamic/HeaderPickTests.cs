@@ -437,6 +437,6 @@ public class HeaderPickTests : IDisposable
         ((string?)config["linePick"]!["match"]![0]!["field"]).Should().Be("equip.cust");
         ((string?)config["linePick"]!["defaults"]![0]!["from"]).Should().Be("equip.warrantyDays");
         ((string?)config["derive"]![0]!["to"]).Should().Be("jline.model");
-        ((int)exported["formatVersion"]!).Should().Be(35);
+        ((int)exported["formatVersion"]!).Should().Be(36);
     }
 }

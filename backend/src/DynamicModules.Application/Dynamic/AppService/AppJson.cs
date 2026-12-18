@@ -108,6 +108,7 @@ public static class AppJson
         if (Format33KeysInOlderFormat(obj, version) is { Count: > 0 } seedRefs) return Fail(string.Join("；", seedRefs));
         if (Format34KeysInOlderFormat(obj, version) is { Count: > 0 } selfRefs) return Fail(string.Join("；", selfRefs));
         if (Format35KeysInOlderFormat(obj, version) is { Count: > 0 } aging) return Fail(string.Join("；", aging));
+        if (Format36KeysInOlderFormat(obj, version) is { Count: > 0 } grouping) return Fail(string.Join("；", grouping));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -601,6 +602,28 @@ public static class AppJson
             foreach (var f in Objects(m["blocks"]).SelectMany(b => Objects(b["fields"])))
                 if (f["config"] is JsonObject config && Str(config["relation"]) == "headerTrace" && (config.ContainsKey("linePick") || config.ContainsKey("derive")))
                     errors.Add($"{Str(m["code"])}.{Str(f["code"])}: formatVersion {AppPackageValidator.HeaderPickFormatVersion} 起 headerTrace 欄位才能設定 linePick、derive");
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 36（s4p1 K-01）：轉換明細的 groupBy、headerFromLines，35 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。
+    /// 不論格式，寫在轉換本身或 header（不在 lines 裡）一律拒絕：表頭轉換不能分組。
+    /// </summary>
+    internal static List<string> Format36KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        string[] keys = ["groupBy", "headerFromLines"];
+        var conversions = Objects(obj["conversions"]).Select(c => (At: $"conversions[{Code(c, "code")}]", Conversion: c))
+            .Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["conversions"]).Select(c => (At: $"integrations[{Code(g, "code")}].conversions[{Code(c, "code")}]", Conversion: c))));
+        foreach (var (at, c) in conversions)
+        {
+            if (keys.Any(c.ContainsKey) || c["header"] is JsonObject h && keys.Any(h.ContainsKey))
+                errors.Add($"{at}: 表頭轉換不能分組（groupBy、headerFromLines 只能寫在 lines 裡）");
+            if (version < AppPackageValidator.GroupByFormatVersion && c["lines"] is JsonObject lines && keys.Any(lines.ContainsKey))
+                errors.Add($"{at}.lines: formatVersion {AppPackageValidator.GroupByFormatVersion} 才支援 groupBy、headerFromLines");
+        }
         return errors;
     }
 

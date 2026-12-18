@@ -54,7 +54,31 @@ public record ConversionLines(
     /// <summary>任一成立（s3c K-11，格式 32）：有值時來源明細列要符合其中至少一條（和 Where 同時存在時兩者都要成立）；null 是不限。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<ConversionLineWhere>? AnyOf { get; init; }
+
+    /// <summary>
+    /// 依欄位分組拆單（s4p1 K-01，格式 36）：1～3 項，依分組值一次建多張目標，分組值寫進每張目標的 To 欄位（系統填入）；
+    /// 特例 <see cref="ConversionGroupKey.Row"/> 是每列一組。null 是不分組（一次一張）。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ConversionGroupKey>? GroupBy { get; init; }
+
+    /// <summary>同組各列取最小或最大值寫到該張目標表頭（K-01）；null 是不寫。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ConversionLineAggregate>? HeaderFromLines { get; init; }
 }
+
+/// <summary>
+/// 一個分組欄位（K-01）：ViaFieldId 為 null 時 FieldId 是來源明細自己的欄位；否則 ViaFieldId 是來源明細的參照欄位、FieldId 是它指向模組的欄位（只讀一層，同明細條件）。
+/// To 是目標表頭欄位。Row 為 true 是「每列一組」，這時其他三個都不寫、也不能和其他分組並用。
+/// </summary>
+public record ConversionGroupKey(long? ViaFieldId = null, long? FieldId = null, long? To = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Row { get; init; }
+}
+
+/// <summary>同組各列的 From（來源明細欄位）取 Fn（min／max）寫到目標表頭的 To（K-01）。</summary>
+public record ConversionLineAggregate(string Fn, long From, long To);
 
 /// <summary>
 /// SourceModuleKey：來源明細的子表；TargetModuleKey：目標明細的子表；Copy：來源子表欄位 → 目標子表欄位；

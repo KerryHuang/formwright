@@ -7,6 +7,7 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Conversions;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -24,7 +25,7 @@ public class ConvertRecordHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
     IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, ConversionGuardFilter guardFilter, ConversionParentFilter parentFilter,
     IRequestHandler<CreateRecordRequest, ServiceResult> create, ConversionLineFilter filter, IntegrationConversionGate integrationGate,
-    TraceService.FulfillsOffset fulfills)
+    TraceService.FulfillsOffset fulfills, ConversionGrouper grouper)
     : IRequestHandler<ConvertRecordRequest, ServiceResult>
 {
     public const string NotFound = "轉換定義不存在或已停用";
@@ -95,18 +96,81 @@ public class ConvertRecordHandler(
             headerCopied.Remove(key);
         }
 
-        Dictionary<string, List<DetailRowInput>>? details = null;
         if (def.Lines is null)
         {
             if ((await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct)).Count > 0) return ServiceResult.Conflict(AlreadyConverted);
-        }
-        else
-        {
-            var built = await BuildLinesAsync(conversion, source, target, record, request.Lines!, ct);
-            if (built.Failure is not null) return built.Failure;
-            details = new Dictionary<string, List<DetailRowInput>> { [def.Lines.TargetModuleKey] = built.Rows! };
+            var single = await CreateTargetAsync(conversion, target, addPerms, record.Id, headerValues, systemKeys, headerCopied, null, ct);
+            if (single.Failure is not null) return single.Failure;
+            var one = single.Response!;
+            return ServiceResult.Created(one with { Created = [new ConvertedTargetResult(one.Id, one.ModuleKey, one.Title, [], 0, one.Notices)] });
         }
 
+        var built = await BuildLinesAsync(conversion, source, target, record, request.Lines!, ct, addPerms);
+        if (built.Failure is not null) return built.Failure;
+        var lines = built.Lines!;
+        // 分組拆單（K-01）：依分組值第一次出現的順序每組建一張；沒有分組就是全部一組（一張）
+        IReadOnlyList<ConversionGroup<BuiltLine>> groups = built.Group is null
+            ? [new ConversionGroup<BuiltLine>("", lines)]
+            : ConversionGrouping.Group(lines, l => l.Group!.Key!);
+        if (groups.Count > ConversionGrouping.MaxTargets)
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]>
+            {
+                ["lines"] = [MessageRef.Of(MessageText.ConversionGroupLimit, groups.Count, ConversionGrouping.MaxTargets)]
+            });
+
+        var results = new List<ConvertedTargetResult>();
+        ConvertedRecordResponse? first = null;
+        foreach (var group in groups)
+        {
+            var values = new Dictionary<string, JsonElement?>(headerValues);
+            var keys = new HashSet<string>(systemKeys);
+            var fixedValues = new Dictionary<string, JsonElement?>();
+            // 分組值寫進目標表頭，算系統填入：放在使用者覆寫之後，轉換視窗不能改它（同追溯欄位）；不經參照守衛留白，守衛不符時由新增驗證擋下
+            if (built.Group is { Row: false } access)
+                for (var i = 0; i < access.Parts.Count; i++)
+                {
+                    var key = $"f_{access.Parts[i].Key.To}";
+                    values[key] = group.Rows[0].Group!.Values[i];
+                    fixedValues[key] = group.Rows[0].Group!.Values[i];
+                    keys.Add(key);
+                }
+            // 表頭彙總（D-04）：同組各列取最小或最大；使用者在轉換視窗填了就照使用者的
+            foreach (var a in def.Lines.HeaderFromLines ?? [])
+            {
+                var key = $"f_{a.To}";
+                if (overrides.ContainsKey(key) || !targetFields.TryGetValue(a.To, out var to) || !addPerms.CanWrite(to)) continue;
+                var fromKey = built.LineFields[a.From].Key;
+                if (ConversionGrouping.Aggregate(a.Fn, group.Rows.Select(r => r.Values.GetValueOrDefault(fromKey))) is not { } picked) continue;
+                values[key] = picked;
+                keys.Add(key);
+            }
+            var made = await CreateTargetAsync(conversion, target, addPerms, record.Id, values, keys, headerCopied.Except(fixedValues.Keys).ToHashSet(),
+                (def.Lines.TargetModuleKey, group.Rows.Select(r => r.Row).ToList(), fixedValues), ct);
+            if (made.Failure is not null) return made.Failure;
+            first ??= made.Response;
+            results.Add(new ConvertedTargetResult(made.Response!.Id, made.Response.ModuleKey, made.Response.Title,
+                built.Group is { Row: false } shown ? GroupLabels(shown, made.Response) : [], group.Rows.Count, made.Response.Notices));
+        }
+        return ServiceResult.Created(first! with { Created = results });
+    }
+
+    /// <summary>每張目標的分組值給讀者看的文字：取建立回應裡目標表頭欄位的值（已依讀者權限遮蔽），參照用回應帶的標題。</summary>
+    private static IReadOnlyList<string> GroupLabels(ConversionGrouper.Access access, DynamicRecordResponse created) =>
+        access.Parts.Select(p => $"f_{p.Key.To}").Select(key =>
+            created.References.TryGetValue(key, out var r) ? r.Title ?? ""
+            : created.Values.GetValueOrDefault(key) is { ValueKind: not JsonValueKind.Null } v ? (v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText())
+            : "").ToList();
+
+    /// <summary>
+    /// 建一張目標：參照守衛與上層過濾（留白並提示）、新增、讀回驗證。失敗時回 Failure，整筆交易由管線回滾（K-01：任一張失敗全部不留）。
+    /// </summary>
+    private async Task<(ServiceResult? Failure, ConvertedRecordResponse? Response)> CreateTargetAsync(
+        Conversion conversion, Module target, EffectivePermissions addPerms, long sourceId,
+        Dictionary<string, JsonElement?> headerValues, HashSet<string> systemKeys, HashSet<string> headerCopied,
+        (string Module, List<DetailRowInput> Rows, Dictionary<string, JsonElement?> Fixed)? lineInput, CancellationToken ct)
+    {
+        var def = conversion.Definition;
+        var details = lineInput is { } li ? new Dictionary<string, List<DetailRowInput>> { [li.Module] = li.Rows } : null;
         // 複製來的參照值守衛不符（#178）、或下層不屬於本單上層（pb2 D-15）：留白建立並提示。
         // 守衛的要先做完（表頭與明細）：它清掉的上層讓下層由上層過濾跟著處理
         var rowCopied = def.Lines?.Copy.Where(m => m.To != def.Lines.Quantity.To && m.To != def.Lines.SourceLineFieldId)
@@ -120,11 +184,11 @@ public class ConvertRecordHandler(
                 details![lineDef.TargetModuleKey], rowCopied!, ct));
 
         var created = await create.Handle(new CreateRecordRequest(target.Key, headerValues, null, details, systemKeys), ct);
-        if (!created.IsCreated) return created.WithExplanations(notices);
+        if (!created.IsCreated) return (created.WithExplanations(notices), null);
         var response = (DynamicRecordResponse)created.Data!;
-        return await VerifyStoredAsync(conversion, target, record.Id, response, details, ct)
-            ? ServiceResult.Created(new ConvertedRecordResponse(response, parentFilter.Texts(notices)))
-            : ServiceResult.Conflict(StoredMismatch);
+        return await VerifyStoredAsync(conversion, target, sourceId, response, details, lineInput?.Fixed, ct)
+            ? (null, new ConvertedRecordResponse(response, parentFilter.Texts(notices)))
+            : (ServiceResult.Conflict(StoredMismatch), null);
     }
 
     /// <summary>
@@ -133,7 +197,7 @@ public class ConvertRecordHandler(
     /// </summary>
     private async Task<bool> VerifyStoredAsync(
         Conversion conversion, Module target, long sourceId, DynamicRecordResponse created,
-        Dictionary<string, List<DetailRowInput>>? details, CancellationToken ct)
+        Dictionary<string, List<DetailRowInput>>? details, IReadOnlyDictionary<string, JsonElement?>? fixedValues, CancellationToken ct)
     {
         await uow.CommitAsync(ct);
         var def = conversion.Definition;
@@ -144,6 +208,9 @@ public class ConvertRecordHandler(
         foreach (var v in def.Header.Set ?? [])
             if (!headerValues.TryGetValue($"f_{v.FieldId}", out var fixedValue) || fixedValue is not { ValueKind: JsonValueKind.String } option
                 || option.GetString() != OptionValue(v.OptionId)) return false;
+        // 分組值（K-01）：存下的值要等於這組的分組值，被帶值或其他寫入改掉就取消
+        foreach (var (key, groupValue) in fixedValues ?? new Dictionary<string, JsonElement?>())
+            if (ConversionGrouping.ValueKey(headerValues.GetValueOrDefault(key)) != ConversionGrouping.ValueKey(groupValue)) return false;
         if (def.Lines is not { } lines) return true;
 
         var targetLine = await modules.GetByKeyAsync(lines.TargetModuleKey, includeChildren: true, ct);
@@ -156,34 +223,57 @@ public class ConvertRecordHandler(
         return expected.SequenceEqual(actual);
     }
 
-    private async Task<(ServiceResult? Failure, List<DetailRowInput>? Rows)> BuildLinesAsync(
-        Conversion conversion, Module source, Module target, Record sourceRecord, List<ConvertLineInput> requested, CancellationToken ct)
+    /// <summary>一列轉換結果：目標明細輸入、來源列的值（表頭彙總用）與分組值（沒有分組時 null）。</summary>
+    private sealed record BuiltLine(DetailRowInput Row, long LineId, IReadOnlyDictionary<string, JsonElement?> Values, LineGroupValue? Group);
+
+    private sealed record BuiltLines(
+        ServiceResult? Failure, List<BuiltLine>? Lines = null, ConversionGrouper.Access? Group = null, IReadOnlyDictionary<long, Field>? LineFieldsById = null)
+    {
+        public IReadOnlyDictionary<long, Field> LineFields => LineFieldsById!;
+    }
+
+    private async Task<BuiltLines> BuildLinesAsync(
+        Conversion conversion, Module source, Module target, Record sourceRecord, List<ConvertLineInput> requested, CancellationToken ct,
+        EffectivePermissions targetPerms)
     {
         var lines = conversion.Definition.Lines!;
         var sourceLineModule = await modules.GetByKeyAsync(lines.SourceModuleKey, includeChildren: true, ct);
         var targetLineModule = await modules.GetByKeyAsync(lines.TargetModuleKey, includeChildren: true, ct);
         if (!sourceLineModule.IsWritable() || !targetLineModule.IsWritable())
-            return (ServiceResult.NotFound(RecordMapper.ModuleNotFound), null);
+            return new BuiltLines(ServiceResult.NotFound(RecordMapper.ModuleNotFound));
         var lineAccess = await guard.AuthorizeDetailAsync(source, sourceLineModule, PermissionAction.Read, ct);
-        if (lineAccess.Permissions is not { } linePerms) return (lineAccess.Denied, null);
+        if (lineAccess.Permissions is not { } linePerms) return new BuiltLines(lineAccess.Denied);
         var targetLineAccess = await guard.AuthorizeDetailAsync(target, targetLineModule, PermissionAction.Add, ct);
-        if (targetLineAccess.Permissions is not { } targetLinePerms) return (targetLineAccess.Denied, null);
+        if (targetLineAccess.Permissions is not { } targetLinePerms) return new BuiltLines(targetLineAccess.Denied);
         var targetLineFields = targetLineModule.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
 
         var parentField = ModuleRelations.DetailFieldOf(sourceLineModule)!;
         var fields = sourceLineModule.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var qtyField = fields[lines.Quantity.From];
-        if (!linePerms.CanSee(qtyField)) return (ServiceResult.Forbidden(), null);
+        if (!linePerms.CanSee(qtyField)) return new BuiltLines(ServiceResult.Forbidden());
+        // 分組欄位讀者看不到（含經參照讀的欄位、參照目標沒有讀取權）：同數量欄位看不到，403（K-01）
+        ConversionGrouper.Access? groupAccess = null;
+        if (lines.GroupBy is { Count: > 0 })
+        {
+            if (await grouper.AccessAsync(lines, sourceLineModule, linePerms, ct) is not { } access)
+                return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionGroupHidden)));
+            groupAccess = access;
+            // 分組值寫進目標表頭的欄位：使用者自己寫不進去的不能靠轉換寫（權限照舊，同複製）
+            var targetHeaderFields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+            if (access.Parts.Any(p => !targetHeaderFields.TryGetValue(p.Key.To!.Value, out var to) || !targetPerms.CanWrite(to) && !targetPerms.Frozen.ContainsKey(to.Id)))
+                return new BuiltLines(ServiceResult.Forbidden());
+        }
 
         var subCopy = await SubLineCopyAsync(lines.SubLines, sourceLineModule, targetLineModule, ct);
         var converted = await ledger.ConvertedAsync(conversion, target, targetLineModule, sourceRecord.Id, ct);
         // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源
         var (offsets, broken) = await fulfills.CurrentAsync(conversion, requested.Select(x => x.SourceLineId).ToList(), ct);
-        if (broken is not null) return (TraceService.TraceTotalMessages.DependencyBroken(broken), null);
+        if (broken is not null) return new BuiltLines(TraceService.TraceTotalMessages.DependencyBroken(broken));
         foreach (var (id, qty) in offsets ?? []) converted[id] = converted.GetValueOrDefault(id) + qty;
         var takenInRequest = new Dictionary<long, decimal>();
         var errors = new Dictionary<string, MessageRef[]>();
-        var rows = new List<DetailRowInput>();
+        var rows = new List<BuiltLine>();
+        var blank = new List<(int Index, string LineNo)>();
         for (var i = 0; i < requested.Count; i++)
         {
             var (lineId, quantity) = (requested[i].SourceLineId, requested[i].Quantity);
@@ -219,9 +309,24 @@ public class ConvertRecordHandler(
             rowValues[traceKey] = JsonSerializer.SerializeToElement(lineId);
             keys.Add(qtyKey);
             keys.Add(traceKey);
-            rows.Add(new DetailRowInput(null, rowValues, null, false, keys, Details: subCopy is null ? null : await subCopy(lineId)));
+            LineGroupValue? group = null;
+            if (groupAccess is not null)
+            {
+                group = await grouper.ValueAsync(groupAccess, lineId, values!, ct);
+                // 經參照讀到的記錄讀者看不到：不從看不到的記錄搬值（fail closed，同分組欄位看不到）
+                if (group.Hidden) return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionGroupHidden)));
+                if (group.Key is null) blank.Add((i, RecordAutoNumbers.LineNoOf(sourceLineModule, linePerms, lineId, values!)));
+            }
+            rows.Add(new BuiltLine(new DetailRowInput(null, rowValues, null, false, keys, Details: subCopy is null ? null : await subCopy(lineId)), lineId, values!, group));
         }
-        return errors.Count > 0 ? (ServiceResult.Invalid(errors), null) : (null, rows);
+        // 分組值空白（K-01，fail closed）：整筆擋下，列出每一列
+        if (groupAccess is not null)
+        {
+            var names = grouper.FieldNames(groupAccess);
+            foreach (var (index, lineNo) in blank)
+                errors.TryAdd($"lines[{index}].sourceLineId", [MessageRef.Of(MessageText.ConversionGroupEmpty, lineNo, names)]);
+        }
+        return errors.Count > 0 ? new BuiltLines(ServiceResult.Invalid(errors)) : new BuiltLines(null, rows, groupAccess, fields);
     }
 
     /// <summary>

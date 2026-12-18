@@ -75,8 +75,9 @@ public record AppPackageData(
     /// 33：#509 出廠記錄的參照欄位寫 {by, value}（依同積木包目標模組的唯一欄位找出廠記錄）；32 以下帶了整份拒絕。
     /// 34：s3c4 事件 set[].from 的 $self（來源記錄本身的 Id）、整合欄位 derivedFrom 經手選追溯讀夥伴模組的欄位、整合欄位 linePick 的 multiple／match／defaults；33 以下帶了整份拒絕。
     /// 35：s3c5 報表分組與欄分組的帳齡分段（bucket age、ageBreaks，K-06）、headerTrace 欄位的 linePick／derive（K-07 表頭模式）；34 以下帶了整份拒絕。
+    /// 36：s4p1 轉換明細的 groupBy（依欄位分組拆單）與 headerFromLines（同組取最小或最大寫到表頭，K-01）；35 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 35;
+    public const int CurrentFormatVersion = 36;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -233,7 +234,25 @@ public record AppConversionLines(
 
     /// <summary>格式 32（s3c K-11）：任一成立的明細條件。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppConversionWhere>? AnyOf { get; init; }
+
+    /// <summary>格式 36（s4p1 K-01）：依欄位分組拆單，1～3 項。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppConversionGroup>? GroupBy { get; init; }
+
+    /// <summary>格式 36（s4p1 K-01）：同組各列取最小或最大值寫到目標表頭。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppConversionAggregate>? HeaderFromLines { get; init; }
 }
+
+/// <summary>
+/// 分組欄位（K-01）：Field 是來源明細的欄位（限定名），或寫了 Via（來源明細的參照欄位）時是它指向模組的欄位（主檔用主檔符號），同 lines.where；
+/// To 是目標表頭的欄位（限定名）。Row 為 true 是每列一組，這時其他鍵都不寫。
+/// </summary>
+public record AppConversionGroup(string? Field = null, string? To = null, string? Via = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Row { get; init; }
+}
+
+/// <summary>表頭彙總（K-01）：Fn 是 min 或 max，From 是來源明細欄位、To 是目標表頭欄位（限定名）。</summary>
+public record AppConversionAggregate(string Fn, string From, string To);
 
 /// <summary>
 /// SourceModule／TargetModule 是來源與目標明細的子表代號；Copy、SourceField 是限定欄位名。
