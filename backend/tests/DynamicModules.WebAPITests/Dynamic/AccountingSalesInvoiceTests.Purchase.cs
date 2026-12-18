@@ -550,6 +550,73 @@ public abstract partial class AccountingSalesInvoiceTests
             (await PinvStatusAsync(w, pinv)).Should().Be(await w.Acc.Opt("pinv", "狀態", "已入帳"), "取消付款後自動轉回已入帳");
         }
 
+        /// <summary>
+        /// 修正第二輪建議 2（I-55）：進項發票的未付金額（含本位幣）對出納隱藏時，付款挑選發票的清單、明細試算、存檔回應與重讀
+        /// 都不帶該值（挑選時發票未付、本位幣不推得）；應付金額照常可見。先付一部分，讓未付與應付不同數字。
+        /// </summary>
+        [Fact]
+        public async Task PaymentPick_InvoiceOpenAmountHidden_NotLeakedInOptionsPreviewSaveOrReread()
+        {
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            var bank = await w.Acc.BankAsync("一銀活存", await w.Acc.AccountAsync("1113"));
+            var pinv = await PostedPinvAsync(w, 12340);   // 含稅 12957
+            await PaidAsync(w, bank, 0, 0, null, new PayLine("沖發票", 1000, pinv));
+            (await PinvAsync(w, pinv, "未付金額")).Should().Be(11957);
+            const string open = "11957";
+
+            var cashier = GroupNamed("出納");
+            var hf = await w.Acc.F("pinv");
+            Db(db =>
+            {
+                foreach (var label in new[] { "未付金額", "未付本位幣" })
+                    db.Set<FieldPermission>().Add(new FieldPermission { GroupId = cashier, FieldId = long.Parse(hf[label]["f_".Length..]), Access = FieldAccess.Hidden });
+                return 0;
+            });
+            var asCashier = await As(Cashier).GetAsync($"{Base}/records/{pinv}");
+            asCashier.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await BodyOf(asCashier)).Should().NotContain(open, "前提：出納讀發票時看不到未付金額");
+
+            var (h, l) = (await w.Acc.F("payment"), await w.Acc.F("payment-line"));
+            var twd = await w.Acc.CurrencyAsync("TWD");
+            var options = await As(Cashier).GetAsync($"{Base}/fields/{l["進項發票"]["f_".Length..]}/line-options?match.{h["供應商"]}={w.Supplier}&match.{h["幣別"]}={twd}");
+            var optionsBody = await BodyOf(options);
+            options.StatusCode.Should().Be(HttpStatusCode.OK, optionsBody);
+            JsonDocument.Parse(optionsBody).RootElement.GetProperty("items").EnumerateArray().Select(i => long.Parse(i.GetProperty("id").GetString()!))
+                .Should().Equal([pinv], "讀得到發票就挑得到");
+            optionsBody.Should().NotContain(open, "挑選清單不帶隱藏的未付金額");
+            // 走查 r2 項 4：金額類的挑選欄位帶格式設定，前端照清單、詳情同一套顯示；文字欄位沒有
+            var columns = JsonDocument.Parse(optionsBody).RootElement.GetProperty("columns").EnumerateArray().ToList();
+            var collectible = columns.Single(c => c.GetProperty("key").GetString() == hf["應付金額"]).GetProperty("format");
+            (collectible.GetProperty("type").GetString(), collectible.GetProperty("resultType").GetString(), collectible.GetProperty("scaleFrom").GetBoolean())
+                .Should().Be(("formula", "currency", true));
+            columns.Single(c => c.GetProperty("key").GetString() == hf["發票號碼"]).TryGetProperty("format", out _).Should().BeFalse();
+
+            var kind = await w.Acc.Opt("payment-line", "類別", "沖發票");
+            var preview = await As(Cashier).PostAsJsonAsync($"{Base}/modules/{w.Acc.Key("payment-line")}/rows/preview", new
+            {
+                values = new Dictionary<string, object> { [l["類別"]] = kind, [l["進項發票"]] = pinv },
+                headerValues = new Dictionary<string, object> { [h["供應商"]] = w.Supplier, [h["付款帳戶"]] = bank },
+            });
+            var previewBody = await BodyOf(preview);
+            preview.StatusCode.Should().Be(HttpStatusCode.OK, previewBody);
+            previewBody.Should().NotContain(open, "試算不回推得的未付金額");
+            var patch = JsonDocument.Parse(previewBody).RootElement.GetProperty("patch");
+            patch.TryGetProperty(l["挑選時發票未付"], out _).Should().BeFalse("試算不推得隱藏的未付：" + patch);
+
+            var created = await PostPaymentAsync(w, bank, 0, 0, null, new PayLine("沖發票", 500, pinv));
+            var body = await BodyOf(created);
+            created.StatusCode.Should().Be(HttpStatusCode.Created, body);
+            body.Should().NotContain(open, "存檔回應不帶隱藏的未付金額");
+            var id = Id(JsonDocument.Parse(body).RootElement);
+            var reread = await As(Cashier).GetAsync($"{Base}/records/{id}");
+            var rereadBody = await BodyOf(reread);
+            reread.StatusCode.Should().Be(HttpStatusCode.OK, rereadBody);
+            rereadBody.Should().NotContain(open, "重讀不帶隱藏的未付金額");
+            var row = PLines(w, JsonDocument.Parse(rereadBody).RootElement, "payment-line").Single();
+            Num(row, l["挑選時發票未付"]).Should().BeNull("出納讀不到來源的未付，不推得");
+            Num(row, l["金額"]).Should().Be(500);
+        }
+
         [Fact]
         public async Task Payment_OverpayBlocked_AdvanceInBaseOnly_ForeignPaymentRealisesFx()
         {

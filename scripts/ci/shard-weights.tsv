@@ -317,7 +317,7 @@ WebAPITests.Dynamic.AccountingSalesInvoiceTests+AllowanceSplits	310
 WebAPITests.Dynamic.AccountingSalesInvoiceTests+Allowances	320
 WebAPITests.Dynamic.AccountingSalesInvoiceTests+Invoices	360
 WebAPITests.Dynamic.AccountingSalesInvoiceTests+Posting	320
-WebAPITests.Dynamic.AccountingSalesInvoiceTests+PurchasePayments	320
+WebAPITests.Dynamic.AccountingSalesInvoiceTests+PurchasePayments	350
 WebAPITests.Dynamic.AccountingSalesInvoiceTests+Purchases	420
 WebAPITests.Dynamic.AccountingSalesInvoiceTests+Receipts	460
 WebAPITests.Dynamic.AccountingUpgradeFrom130Tests	260
