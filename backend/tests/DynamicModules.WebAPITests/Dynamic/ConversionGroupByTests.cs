@@ -472,4 +472,60 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         (await ConvertAsync(_admin, s.Id, key, (s.Lines[1], 5))).StatusCode.Should().Be(HttpStatusCode.Created);
         Targets(r).Select(t => t.Values.TryGetProperty(dstCode.Key, out var v) ? v.GetInt64() : (long?)null).Should().Equal(1, 7);
     }
+
+    /// <summary>
+    /// 來源數量欄位對讀者隱藏時，inputs 不能依隱藏數量決定評估哪幾組（s4p1 修正第三輪 P1）：只改隱藏的甲組數量，
+    /// 讀者拿到的回應前後完全一致；看得到數量的管理者則會因甲組又有可轉量而多一個要補的欄位（證明情境本身會變）。
+    /// </summary>
+    [Fact]
+    public async Task Inputs_do_not_depend_on_a_hidden_quantity()
+    {
+        var r = await SetupAsync();
+        var partyCode = await AddField(_admin, r.Party, "integer");
+        var dstCode = await AddField(_admin, r.Dst, "integer", new
+        {
+            required = true, defaultChain = new[] { new { refFieldId = r.DstPartyId, parent = false, fieldId = partyCode.Id } }
+        });
+        var key = await DefineAsync(r, new[] { new { fieldId = r.LinePartyId, to = r.DstPartyId } });
+        var partyA = await PartyAsync(r, "甲木材行");
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Party}/records",
+            new { values = new Dictionary<string, object> { [r.PartyTitle] = "乙五金行", [partyCode.Key] = 7 } });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var partyB = (await JsonOf(created)).GetProperty("id").GetInt64();
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 5, partyA), new Line("塗料", null, "2027-01-08", 5, partyB));
+        (await _admin.PostAsJsonAsync($"{Base}/records/{s.Id}/conversions/{key}/convert", new
+        {
+            values = new Dictionary<string, object> { [dstCode.Key] = 1 },
+            lines = new[] { new { sourceLineId = s.Lines[0], quantity = 5m } }
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = db.Set<PermissionGroup>().Single(g => g.Key == WarehouseGroup).Id;
+            db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group, FieldId = r.LineQtyId, Access = FieldAccess.Hidden });
+            db.SaveForTests();
+        }
+        async Task<string> Inputs(HttpClient c)
+        {
+            var res = await c.GetAsync($"{Base}/records/{s.Id}/conversions/{key}/inputs");
+            return $"{(int)res.StatusCode} {await res.Content.ReadAsStringAsync()}";
+        }
+        var keeperBefore = await Inputs(_keeper);
+        var adminBefore = await Inputs(_admin);
+
+        // 只改隱藏的甲組數量：5 → 10，甲又有 5 可轉
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var line = db.Set<Record>().Single(x => x.Id == s.Lines[0]);
+            var values = System.Text.Json.Nodes.JsonNode.Parse(line.ValuesJson)!.AsObject();
+            values[r.LineQty] = 10m;
+            line.ValuesJson = values.ToJsonString();
+            db.SaveForTests();
+        }
+
+        adminBefore.Should().NotContain(dstCode.Key);
+        (await Inputs(_admin)).Should().Contain(dstCode.Key, "看得到數量的人：甲又有可轉量，甲組帶不出預設");
+        (await Inputs(_keeper)).Should().Be(keeperBefore, "數量隱藏時回應不能隨隱藏數量改變");
+    }
 }
