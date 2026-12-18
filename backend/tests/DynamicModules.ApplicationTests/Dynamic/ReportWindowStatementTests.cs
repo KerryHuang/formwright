@@ -357,6 +357,52 @@ public class ReportWindowStatementTests : ReportTestBase
             Line(r, "gp").Values.Should().Equal(new decimal?[] { null }, "平均沒有資料就沒有值，不當 0");
     }
 
+    /// <summary>
+    /// s3c I-59 修正：只有「該格零筆來源」的加總當 0；有來源記錄但數值全部未填（或不可計算）時是未知，引用它的公式維持空白，
+    /// 不把未知的成本當成零成本。量值自己的條件也算在來源內：記錄存在但不符合量值條件，仍是零筆來源。兩條路徑逐格相同。
+    /// </summary>
+    [Fact]
+    public async Task Statement_Formula_SourceExistsButValuesMissing_StaysBlank_OnlyEmptySourceCountsAsZero()
+    {
+        await Prepare();
+        await Seed("2026-09-05", "A1", 10, OptOpen);
+        await Seed("2026-10-05", "A1", 600, OptOpen);
+        await Seed("2026-10-06", "C1", 100, OptDone);   // 有成本記錄，牌價未填
+
+        // 欄分組：九月成本零筆來源 → 毛利 10；十月成本有記錄但牌價未填 → 毛利空白；合計欄同十月
+        var byMonth = new List<ReportLine>
+        {
+            Data("rev", "收入", [F(MainF(Status), "eq", OptOpen)]),
+            Data("cost", "成本（牌價）", [F(MainF(Status), "eq", OptDone)], valueField: MainF(Price)),
+            Formula("gp", "毛利", "{rev} - {cost}"),
+        };
+        var o = new ReportRunOptions(null, null, Window: (new DateOnly(2026, 9, 1), new DateOnly(2026, 10, 31)));
+        var (memory, sql) = await Both(Statement(byMonth, new ReportColumnGroup(MainF(Due), "month")), o);
+        foreach (var r in new[] { memory, sql })
+        {
+            Line(r, "cost").Values.Should().Equal(new decimal?[] { null, null, null });
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 10, null, null }, "十月與合計有成本記錄但數值未知，不當 0");
+        }
+        JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+
+        // 多量值：牌價欄（收入、成本都有記錄、全未填）→ 空白；大額欄（量值條件 > 1000，沒有記錄符合）→ 零筆來源當 0
+        var lines = new List<ReportLine>
+        {
+            Data("rev", "收入", [F(MainF(Status), "eq", OptOpen)]),
+            Data("cost", "成本", [F(MainF(Status), "eq", OptDone)]),
+            Formula("gp", "毛利", "{rev} - {cost}"),
+        };
+        var multi = MultiMeasureStatement(lines, measures: [M("s", "sum", MainF(Amount)), M("p", "sum", MainF(Price)), M("big", "sum", MainF(Amount), F(MainF(Amount), "gt", 1000))]);
+        var (multiMemory, multiSql) = await Both(multi);
+        foreach (var r in new[] { multiMemory, multiSql })
+        {
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 500, null, 0 });
+            Line(r, "cost").Values.Should().Equal(new decimal?[] { 100, null, null }, "資料列本身照常空白");
+        }
+        multiSql.FallbackReasons.Should().BeEmpty();
+        JsonSerializer.Serialize(multiSql.Statement).Should().Be(JsonSerializer.Serialize(multiMemory.Statement));
+    }
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);

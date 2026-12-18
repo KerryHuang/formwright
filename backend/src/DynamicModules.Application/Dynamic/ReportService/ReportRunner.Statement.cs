@@ -27,11 +27,34 @@ public partial class ReportRunner
         return d with { Layout = null, Groups = groups, Filters = filters, Measures = MeasuresOf(d.Measures, line), Sort = [], Subtotals = false, TopN = null, Viz = "table", Columns = [] };
     }
 
-    /// <summary>資料列改用另一個數值欄位時，加總、平均、中位數、最小、最大的量值換成它；其餘量值照舊。</summary>
-    private static List<ReportMeasure> MeasuresOf(IReadOnlyList<ReportMeasure> measures, ReportLine? line) =>
-        line?.ValueField is { } valueField
-            ? [.. measures.Select(m => m.Kind is "sum" or "avg" or "median" or "min" or "max" ? m with { Field = valueField } : m)]
-            : [.. measures];
+    /// <summary>資料列改用另一個數值欄位時，加總、平均、中位數、最小、最大的量值換成它；其餘量值照舊，伴隨的來源筆數跟著換過欄位的加總重算。</summary>
+    private static List<ReportMeasure> MeasuresOf(IReadOnlyList<ReportMeasure> measures, ReportLine? line)
+    {
+        if (line?.ValueField is not { } valueField) return [.. measures];
+        var swapped = measures.Select(m => m.Kind is "sum" or "avg" or "median" or "min" or "max" ? m with { Field = valueField } : m).ToList();
+        return [.. swapped.Select(m => IsSourceCount(m) ? SourceCountOf(swapped.First(s => SourceCountPrefix + s.Id == m.Id)) : m)];
+    }
+
+    /// <summary>加總量值伴隨的「來源筆數」量值的代號前綴（內部用，不出現在結果的欄裡）。</summary>
+    private const string SourceCountPrefix = "\u0000src:";
+
+    private static bool IsSourceCount(ReportMeasure m) => m.Id.StartsWith(SourceCountPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 每個加總量值加一個伴隨量值，數該格「與加總同一個範圍、量值條件、窗口」的來源記錄筆數，讓組裝分得出零筆來源（公式當 0）
+    /// 與有來源但數值全部缺漏（未知，公式空白）（s3c I-59）。沿用既有的筆數量值，兩條路徑都不用新的聚合種類。
+    /// </summary>
+    private static ReportDefinition WithSourceCounts(ReportDefinition d) =>
+        d with { Measures = [.. d.Measures, .. d.Measures.Where(m => m.Kind == "sum").Select(SourceCountOf)] };
+
+    /// <summary>
+    /// 一個加總量值的來源筆數：有量值條件就數符合條件的記錄（countIf），否則數主記錄或子記錄（看加總欄位的來源）。
+    /// 子模組欄位帶主模組條件時 countIf 數的是符合的主記錄；主記錄沒有子記錄時會多算來源，結果偏向空白、不會把缺值當 0。
+    /// </summary>
+    private static ReportMeasure SourceCountOf(ReportMeasure sum) =>
+        sum.Condition is { } cond
+            ? sum with { Id = SourceCountPrefix + sum.Id, Kind = "countIf", Field = null, Condition = cond }
+            : sum with { Id = SourceCountPrefix + sum.Id, Kind = sum.Field?.Source == "child" ? "countChild" : "countMain", Field = null, Condition = null };
 
     private static ReportRunOptions SubOptions(ReportRunOptions o) => o with { DrillGroupKeys = null, DrillLine = null, DrillMeasureId = null, SortKey = null };
 
@@ -55,6 +78,7 @@ public partial class ReportRunner
         if (layout.Kind != ReportLayout.Kinds.Statement || d.Measures.Count == 0 || d.Groups.Count > 0 || !ReportDatasets.IsModule(d.Dataset))
             return FailResult(FieldMissingState, messages.Get(lc, ReportText.FieldGone), basis, frozen);
 
+        d = WithSourceCounts(d);
         var sub = SubOptions(o);
         WindowPlan? windows = null;
         if (d.Measures.Any(m => !ReportWindows.IsThisPeriod(m.Window)))
@@ -111,6 +135,8 @@ public partial class ReportRunner
         ReportDefinition d, StatementCalc calc, IReadOnlyDictionary<string, Bound> bound, Side mainSide, Side? childSide, Module rowModule,
         RunContext ctx, DateOnly basis, bool frozen, ReportAppliedRange? applied, string engine, List<string> fallbackReasons, int rowCount)
     {
+        // 伴隨的來源筆數只用來判斷公式運算元，不成為欄
+        d = d with { Measures = [.. d.Measures.Where(m => !IsSourceCount(m))] };
         var layout = d.Layout!;
         var lc = ctx.Lc;
         var colGroup = layout.ColumnGroup;
@@ -136,6 +162,7 @@ public partial class ReportRunner
         decimal?[] Negated(decimal?[] v, bool negate) => negate ? [.. v.Select(x => x is { } n ? -n : (decimal?)null)] : v;
 
         var data = new decimal?[layout.Lines.Count][];
+        var dataSources = new decimal[layout.Lines.Count][];
         var expandChildren = new Dictionary<int, List<(string Key, string Label, decimal?[] Values)>>();
         for (var i = 0; i < layout.Lines.Count; i++)
         {
@@ -146,15 +173,26 @@ public partial class ReportRunner
             // 資料列本身：欄分組時依欄分組的各組加「合計」欄（Total），否則每個量值一欄（Total）
             var run = calc.Lines[i]!;
             decimal?[] values;
-            if (colGroup is null) values = [.. d.Measures.Select(m => run.Total.GetValueOrDefault(m.Id))];
+            var sources = new decimal[width];   // 加總欄的來源筆數；沒有這一組的欄是零筆
+            if (colGroup is null)
+            {
+                values = [.. d.Measures.Select(m => run.Total.GetValueOrDefault(m.Id))];
+                sources = [.. d.Measures.Select(m => run.Total.GetValueOrDefault(SourceCountPrefix + m.Id) ?? 0)];
+            }
             else
             {
                 values = Blank();
                 foreach (var g in run.Groups)
-                    if (colIndex.TryGetValue(g.GroupKeys[0], out var ci)) values[ci] = g.Values.GetValueOrDefault(columns[ci].MeasureId);
+                    if (colIndex.TryGetValue(g.GroupKeys[0], out var ci))
+                    {
+                        values[ci] = g.Values.GetValueOrDefault(columns[ci].MeasureId);
+                        sources[ci] = g.Values.GetValueOrDefault(SourceCountPrefix + columns[ci].MeasureId) ?? 0;
+                    }
                 values[width - 1] = run.Total.GetValueOrDefault(d.Measures[0].Id);
+                sources[width - 1] = run.Total.GetValueOrDefault(SourceCountPrefix + d.Measures[0].Id) ?? 0;
             }
             data[i] = Negated(values, negate);
+            dataSources[i] = sources;
 
             if (line.Expand is not { } expand) continue;
             var expandGroup = new ReportGroup(expand.Field, null);
@@ -181,10 +219,12 @@ public partial class ReportRunner
             expandChildren[i] = children;
         }
 
-        // 公式引用資料列時，加總量值沒有資料（空集合的和）當 0，公式照算（s3c I-59：某一列本期沒有資料，引用它的公式不跟著空白）；
-        // 資料列本身照常顯示空白。平均、中位數、最小、最大沒有資料就沒有值，仍是空白
+        // 公式引用資料列時，加總量值零筆來源（空集合的和）當 0，公式照算（s3c I-59：某一列本期沒有資料，引用它的公式不跟著空白）；
+        // 有來源記錄但數值全部未填或不可計算是未知，公式仍空白，不把未知當 0。資料列本身照常顯示空白。
+        // 平均、中位數、最小、最大沒有資料就沒有值，仍是空白
         var sumColumn = columns.Select(c => d.Measures.First(m => m.Id == c.MeasureId).Kind == "sum").ToArray();
-        var operands = data.Select(row => row is null ? null : row.Select((v, c) => v ?? (sumColumn[c] ? 0m : null)).ToArray()).ToArray();
+        var operands = data.Select((row, i) => row is null ? null
+            : row.Select((v, c) => v ?? (sumColumn[c] && dataSources[i]![c] == 0 ? 0m : null)).ToArray()).ToArray();
         var all = StatementFormulas.Evaluate(layout.Lines, operands, width);
         var lines = new List<StatementLine>();
         for (var i = 0; i < layout.Lines.Count; i++)
