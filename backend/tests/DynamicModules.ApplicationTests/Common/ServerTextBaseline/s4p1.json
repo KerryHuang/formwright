@@ -34,5 +34,11 @@
     "en-US": "You cannot view the group fields",
     "th": "คุณไม่มีสิทธิ์ดูฟิลด์จัดกลุ่ม",
     "vi": "Bạn không có quyền xem các trường nhóm"
+  },
+  "ConversionAggregateHidden": {
+    "zh-TW": "沒有表頭取自明細的來源欄位的檢視權限",
+    "en-US": "You cannot view the line fields the header takes values from",
+    "th": "คุณไม่มีสิทธิ์ดูฟิลด์รายการที่ส่วนหัวนำค่ามาใช้",
+    "vi": "Bạn không có quyền xem các trường dòng mà phần đầu lấy giá trị"
   }
 }

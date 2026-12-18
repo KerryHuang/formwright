@@ -263,6 +263,9 @@ public class ConvertRecordHandler(
             if (access.Parts.Any(p => !targetHeaderFields.TryGetValue(p.Key.To!.Value, out var to) || !targetPerms.CanWrite(to) && !targetPerms.Frozen.ContainsKey(to.Id)))
                 return new BuiltLines(ServiceResult.Forbidden());
         }
+        // 表頭取自明細（D-04）的來源欄位讀者看不到：不能用彙總把看不到的值寫進目標，整筆 403（同分組欄位看不到），建任何一張之前就擋
+        if ((lines.HeaderFromLines ?? []).Any(a => !fields.TryGetValue(a.From, out var from) || !linePerms.CanSee(from)))
+            return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionAggregateHidden)));
 
         var subCopy = await SubLineCopyAsync(lines.SubLines, sourceLineModule, targetLineModule, ct);
         var converted = await ledger.ConvertedAsync(conversion, target, targetLineModule, sourceRecord.Id, ct);

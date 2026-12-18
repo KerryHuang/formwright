@@ -356,6 +356,43 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         (await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 20))).StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
+    /// <summary>
+    /// 表頭取自明細（D-04）的來源欄位對讀者隱藏 → 403，不能用 min／max 把看不到的值寫進目標表頭：
+    /// 一張都不建、來源記錄沒被動到（RowVersion 不變）；記錄頁說明原因（s4p1 修正第一輪必修 1）。
+    /// </summary>
+    [Fact]
+    public async Task Hidden_header_from_lines_source_is_forbidden()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, ByText(r), MinDate(r));
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 20), new Line("桌面", "乙", "2027-01-05", 5));
+        string RowVersion()
+        {
+            using var scope = _app.Services.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<Record>().AsNoTracking().Single(x => x.Id == s.Id).RowVersion;
+        }
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = db.Set<PermissionGroup>().Single(g => g.Key == WarehouseGroup).Id;
+            db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group, FieldId = r.LineDateId, Access = FieldAccess.Hidden });
+            db.SaveForTests();
+        }
+        var before = RowVersion();
+
+        var res = await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 20), (s.Lines[1], 5));
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+        body.Should().NotContain("2027-01-05", "看不到的值不能出現在回應");
+        Targets(r).Should().BeEmpty();
+        RowVersion().Should().Be(before);
+        var conv = (await JsonOf(await _keeper.GetAsync($"{Base}/records/{s.Id}/conversions"))).EnumerateArray().Single(c => c.GetProperty("key").GetString() == key);
+        conv.GetProperty("allowed").GetBoolean().Should().BeFalse();
+        conv.GetProperty("reason").GetString().Should().Be("沒有表頭取自明細的來源欄位的檢視權限");
+        // 管理者照常
+        (await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 20), (s.Lines[1], 5))).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
     /// <summary>經參照讀一層（via）：分組值是參照到的記錄的欄位；讀者對被參照模組沒有讀取權 → 403（不從看不到的記錄搬值）。</summary>
     [Fact]
     public async Task Via_group_reads_one_level_and_fails_closed_without_read()

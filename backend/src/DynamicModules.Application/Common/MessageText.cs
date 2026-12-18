@@ -77,6 +77,7 @@ public static class MessageText
         ConversionGroupEmpty = nameof(ConversionGroupEmpty), ConversionGroupLimit = nameof(ConversionGroupLimit),
         ConversionGroupNotAllowed = nameof(ConversionGroupNotAllowed), ConversionGroupInvalid = nameof(ConversionGroupInvalid),
         ConversionHeaderFromLinesInvalid = nameof(ConversionHeaderFromLinesInvalid), ConversionGroupHidden = nameof(ConversionGroupHidden),
+        ConversionAggregateHidden = nameof(ConversionAggregateHidden),
         // 明細追溯欄位（pb1 D-17）
         FieldLineTraceDesignerLocked = nameof(FieldLineTraceDesignerLocked), FieldLineTraceReadOnly = nameof(FieldLineTraceReadOnly),
         FieldHeaderTraceDesignerLocked = nameof(FieldHeaderTraceDesignerLocked),
@@ -1205,6 +1206,8 @@ public static class MessageText
             "Giá trị phần đầu từ dòng chỉ nhận min hoặc max; nguồn là trường ngày hoặc số của dòng nguồn, đích là trường phần đầu đích cùng kiểu, không trùng, không phải trường nhóm, truy vết hay giá trị cố định, và phải có nhóm"),
         [ConversionGroupHidden] = ("沒有分組欄位的檢視權限", "You cannot view the group fields",
             "คุณไม่มีสิทธิ์ดูฟิลด์จัดกลุ่ม", "Bạn không có quyền xem các trường nhóm"),
+        [ConversionAggregateHidden] = ("沒有表頭取自明細的來源欄位的檢視權限", "You cannot view the line fields the header takes values from",
+            "คุณไม่มีสิทธิ์ดูฟิลด์รายการที่ส่วนหัวนำค่ามาใช้", "Bạn không có quyền xem các trường dòng mà phần đầu lấy giá trị"),
         [FieldLineTraceDesignerLocked] = ("明細追溯欄位只能由應用程式套件或整合宣告，設計器不能新增或改成明細追溯",
             "Line trace fields can only be declared by an app package or integration; the designer cannot add one or change a field into one",
             "ฟิลด์ติดตามรายการต้นทางกำหนดได้จากแพ็กเกจแอปหรือการเชื่อมต่อเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",

@@ -54,8 +54,8 @@ public class GetRecordConversionsHandler(
             {
                 (lines, var hidden, groupFields, var groupHidden) = await LinesAsync(conversion, source, target, record, ct);
                 if (reason is null && hidden) reason = QuantityHidden;
-                // 分組欄位看不到（K-01）：轉換會 403，這裡先說明、不列分組值
-                if (reason is null && groupHidden) reason = messages.Get(locale.Current, MessageText.ConversionGroupHidden);
+                // 分組欄位或表頭取自明細的來源欄位看不到（K-01）：轉換會 403，這裡先說明、不列分組值
+                if (reason is null && groupHidden is not null) reason = messages.Get(locale.Current, groupHidden);
             }
             else if (def.Lines is null && reason is null && (await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct)).Count > 0)
                 reason = Commands.ConvertRecord.ConvertRecordHandler.AlreadyConverted;
@@ -76,30 +76,33 @@ public class GetRecordConversionsHandler(
         return ServiceResult.Success(result);
     }
 
-    private async Task<(List<ConversionLineStatus>? Lines, bool Hidden, string? GroupFields, bool GroupHidden)> LinesAsync(
+    private async Task<(List<ConversionLineStatus>? Lines, bool Hidden, string? GroupFields, string? GroupHidden)> LinesAsync(
         Conversion conversion, Module source, Module target, Record sourceRecord, CancellationToken ct)
     {
         var cfg = conversion.Definition.Lines!;
         var sourceLine = await modules.GetByKeyAsync(cfg.SourceModuleKey, includeChildren: true, ct);
         var targetLine = await modules.GetByKeyAsync(cfg.TargetModuleKey, includeChildren: true, ct);
-        if (!sourceLine.IsReadable() || !targetLine.IsReadable()) return (null, false, null, false);
+        if (!sourceLine.IsReadable() || !targetLine.IsReadable()) return (null, false, null, null);
         var access = await guard.AuthorizeDetailAsync(source, sourceLine, PermissionAction.Read, ct);
         var qtyField = sourceLine.Blocks.SelectMany(b => b.Fields).First(f => f.Id == cfg.Quantity.From);
-        if (access.Permissions is not { } p || !p.CanSee(qtyField)) return (null, true, null, false);
+        if (access.Permissions is not { } p || !p.CanSee(qtyField)) return (null, true, null, null);
         // 分組（K-08）：讀者看得到分組欄位才算每列的分組值，前端只照這裡的結果預覽
         ConversionGrouper.Access? group = null;
         if (cfg.GroupBy is { Count: > 0 })
         {
             group = await grouper.AccessAsync(cfg, sourceLine, p, ct);
-            if (group is null) return (null, false, null, true);
+            if (group is null) return (null, false, null, MessageText.ConversionGroupHidden);
         }
+        var sourceFields = sourceLine.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        if ((cfg.HeaderFromLines ?? []).Any(a => !sourceFields.TryGetValue(a.From, out var from) || !p.CanSee(from)))
+            return (null, false, null, MessageText.ConversionAggregateHidden);
 
         var converted = await ledger.ConvertedAsync(conversion, target, targetLine, sourceRecord.Id, ct);
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
         var rows = (await records.ListByRefAsync(parentField.Id, sourceRecord.Id.ToString(), ct)).OrderBy(r => r.Id);
         // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源；依賴失效時不列明細（fail closed，送出時回 409）
         var (offsets, broken) = await fulfills.CurrentAsync(conversion, rows.Select(r => r.Id).ToList(), ct);
-        if (broken is not null) return (null, true, null, false);
+        if (broken is not null) return (null, true, null, null);
         foreach (var (id, qty) in offsets ?? []) converted[id] = converted.GetValueOrDefault(id) + qty;
         var list = new List<ConversionLineStatus>();
         foreach (var row in rows)
@@ -122,6 +125,6 @@ public class GetRecordConversionsHandler(
             }
             list.Add(new ConversionLineStatus(row.Id, title, qty, done, qty - done, max, percent) { Group = lineGroup });
         }
-        return (list, false, group is null ? null : grouper.FieldNames(group), false);
+        return (list, false, group is null ? null : grouper.FieldNames(group), null);
     }
 }
