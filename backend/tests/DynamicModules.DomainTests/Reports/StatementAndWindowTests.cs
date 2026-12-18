@@ -77,6 +77,28 @@ public class StatementAndWindowTests
         merged.Total.Should().Contain(new KeyValuePair<string, decimal?>("opening", 10)).And.Contain(new KeyValuePair<string, decimal?>("cnt", 2));
     }
 
+    /// <summary>#523：窗口合併時某分組在某窗口沒有資料，內部伴隨量值（來源筆數）補 0（零筆來源），不是空白（未知）。</summary>
+    [Fact]
+    public void Merge_GroupMissingInAWindow_SourceCountIsZeroNotBlank()
+    {
+        var opening = new ReportMeasure("opening", "sum", new ReportFieldRef("main", 1, null), null);
+        var openingCount = new ReportMeasure("__sourceCount:opening", ReportCalculator.SourceCountKind, new ReportFieldRef("main", 1, null), null);
+        var current = new ReportMeasure("in", "sum", new ReportFieldRef("main", 1, null), null);
+        var currentCount = new ReportMeasure("__sourceCount:in", ReportCalculator.SourceCountKind, new ReportFieldRef("main", 1, null), null);
+        var thisPeriod = new ReportCalcResult([new ReportGroupResult(["A"], ["A"], new Dictionary<string, decimal?> { ["in"] = 5, ["__sourceCount:in"] = 1 })],
+            new Dictionary<string, decimal?> { ["in"] = 5, ["__sourceCount:in"] = 1 }, false, 1);
+        var before = new ReportCalcResult([new ReportGroupResult(["B"], ["B"], new Dictionary<string, decimal?> { ["opening"] = 10, ["__sourceCount:opening"] = 2 })],
+            new Dictionary<string, decimal?> { ["opening"] = 10, ["__sourceCount:opening"] = 2 }, false, 2);
+
+        var merged = ReportCalculator.Merge([thisPeriod, before], [[current, currentCount], [opening, openingCount]], [current, currentCount, opening, openingCount], false, null);
+
+        merged.Groups[0].Values["opening"].Should().BeNull();
+        merged.Groups[0].Values["__sourceCount:opening"].Should().Be(0, "A 在期初窗口零筆來源");
+        merged.Groups[1].Values["in"].Should().BeNull();
+        merged.Groups[1].Values["__sourceCount:in"].Should().Be(0, "B 在本期窗口零筆來源");
+        merged.Groups[1].Values["__sourceCount:opening"].Should().Be(2);
+    }
+
     private static ReportLine Line(string id, string type, string? expr = null, bool negate = false) =>
         new(id, type, new I18nText(new Dictionary<string, string> { ["zh-TW"] = id }), null, null, null, expr, negate, 0, false, "number", null);
 

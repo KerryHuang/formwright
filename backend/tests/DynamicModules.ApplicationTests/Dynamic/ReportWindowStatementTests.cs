@@ -502,6 +502,133 @@ public class ReportWindowStatementTests : ReportTestBase
         JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
     }
 
+    private List<ReportLine> CostLines() =>
+    [
+        Data("rev", "收入", [F(MainF(Status), "eq", OptOpen)]),
+        Data("cost", "成本", [F(MainF(Status), "eq", OptDone)]),
+        Formula("gp", "毛利", "{rev} - {cost}"),
+    ];
+
+    /// <summary>#523：定義 JSON 帶 sourceCounts 鍵不生效：與公開量值 Id 同名的量值照常是欄、結果和不帶時完全相同。</summary>
+    [Fact]
+    public async Task Statement_JsonInjectedSourceCounts_HasNoEffect()
+    {
+        await Prepare();
+        await Seed("2026-10-05", "A1", 600, OptOpen);
+        var d = MultiMeasureStatement(CostLines(), measures: [M("s", "sum", MainF(Amount)), M("n", "countMain")]);
+        var node = System.Text.Json.Nodes.JsonNode.Parse(ReportDefinition.Serialize(d))!.AsObject();
+        node["sourceCounts"] = new System.Text.Json.Nodes.JsonObject { ["s"] = "n" };
+        var injected = ReportDefinition.Parse(node.ToJsonString());
+        injected.SourceCounts.Should().BeNull();
+
+        var (memory, sql) = await Both(d);
+        var (injectedMemory, injectedSql) = await Both(injected);
+
+        foreach (var r in new[] { memory, sql, injectedMemory, injectedSql })
+        {
+            r.Statement!.Columns.Select(c => c.MeasureId).Should().Equal("s", "n");
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 600, 1 });
+        }
+        JsonSerializer.Serialize(injectedMemory.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+        JsonSerializer.Serialize(injectedSql.Statement).Should().Be(JsonSerializer.Serialize(sql.Statement));
+    }
+
+    /// <summary>#523：公開量值種類 sourceCount 是內部伴隨量值專用，存檔驗證（ReportRules）拒絕。</summary>
+    [Fact]
+    public async Task Statement_PublicSourceCountKind_IsRejectedBySaveValidation()
+    {
+        await Prepare();
+        var d = MultiMeasureStatement(CostLines(), measures: [M("s", "sum", MainF(Amount)), M("c", ReportCalculator.SourceCountKind, MainF(Amount))]);
+
+        var created = await Send(new CreateReportRequest(T("報表"), d));
+
+        created.IsSuccess.Should().BeFalse();
+        JsonSerializer.Serialize(created.Errors, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+            .Should().Contain("量值 c 的種類不合法");
+        (await Send(new CreateReportRequest(T("報表"), MultiMeasureStatement(CostLines(), measures: [M("s", "sum", MainF(Amount))])))).IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>#523：同一份定義物件連跑兩次（含兩條路徑交錯）結果逐字相同，執行不改定義、對照表不殘留也不累加。</summary>
+    [Fact]
+    public async Task Statement_SameDefinitionRunTwice_SameResultAndDefinitionUntouched()
+    {
+        await Prepare();
+        await Seed("2026-10-05", "A1", 600, OptOpen);
+        await Seed("2026-10-06", "C1", 100, OptDone);
+        var d = MultiMeasureStatement(CostLines(), measures: [M("s", "sum", MainF(Amount)), M("p", "sum", MainF(Price))]);
+        var before = ReportDefinition.Serialize(d);
+
+        var first = await Both(d);
+        var second = await Both(d);
+
+        foreach (var r in new[] { first.Memory, first.Sql, second.Memory, second.Sql })
+        {
+            r.Statement!.Columns.Select(c => c.MeasureId).Should().Equal("s", "p");
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 500, null }, "金額有成本記錄；牌價有成本記錄但未填 → 空白");
+        }
+        JsonSerializer.Serialize(second.Memory.Statement).Should().Be(JsonSerializer.Serialize(first.Memory.Statement));
+        JsonSerializer.Serialize(second.Sql.Statement).Should().Be(JsonSerializer.Serialize(first.Sql.Statement));
+        d.SourceCounts.Should().BeNull();
+        d.Measures.Should().HaveCount(2);
+        ReportDefinition.Serialize(d).Should().Be(before);
+    }
+
+    /// <summary>
+    /// #523：有窗口時，某個資料列在某個窗口沒有資料，該窗口的來源筆數補 0（公式當 0）；兩條路徑逐格相同。
+    /// 收入只有期初窗口有記錄、成本只有本期有記錄：期初欄成本零筆來源 → 毛利 10；本期欄收入零筆來源 → 毛利 -100。
+    /// </summary>
+    [Fact]
+    public async Task Statement_WindowMissingGroup_SourceCountIsZero_BothEnginesIdentical()
+    {
+        await Prepare();
+        await Seed("2026-09-10", "A1", 10, OptOpen);
+        await Seed("2026-10-06", "C1", 100, OptDone);
+        var d = MultiMeasureStatement(CostLines(), measures: [W("open", "sum", MainF(Amount), Opening), W("in", "sum", MainF(Amount), null)]);
+        d = d with { PrimaryDateField = MainF(Due), DateRange = new ReportDateRange("thisMonth", null) };
+
+        var (memory, sql) = await Both(d);
+
+        foreach (var r in new[] { memory, sql })
+        {
+            Line(r, "rev").Values.Should().Equal(new decimal?[] { 10, null });
+            Line(r, "cost").Values.Should().Equal(new decimal?[] { null, 100 });
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 10, -100 });
+        }
+        sql.FallbackReasons.Should().BeEmpty();
+        JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+    }
+
+    /// <summary>
+    /// #523：伴隨量值讓 SQL 查詢跨過 statementTooWide 門檻（欄數上限 1500）時整張退回記憶體路徑，結果與記憶體路徑相同。
+    /// 20 列 × 15 個加總：公開量值 900 欄、含伴隨 1200 欄 → 走 SQL；20 × 20：公開 1200 欄（單看沒超過），含伴隨 1600 欄 → 退回。
+    /// </summary>
+    [Fact]
+    public async Task Statement_CompanionMeasuresPushQueryOverWidthLimit_FallsBackToMemory()
+    {
+        await Prepare();
+        await SeedIncome();
+        ReportDefinition Wide(int measures)
+        {
+            var lines = Enumerable.Range(0, 20).Select(i => Data($"l{i}", $"列{i}", [F(MainF(Status), "eq", i % 2 == 0 ? OptOpen : OptDone)])).ToList();
+            lines.Add(Formula("gp", "差額", "{l0} - {l1}"));
+            return MultiMeasureStatement(lines, measures: [.. Enumerable.Range(0, measures).Select(i => M($"m{i}", "sum", MainF(Amount)))]);
+        }
+
+        var fits = await RunWith(Wide(15), ReportEngineMode.Auto);
+        fits.Engine.Should().Be("sql");
+        fits.FallbackReasons.Should().BeEmpty();
+
+        var wide = Wide(20);
+        var auto = await RunWith(wide, ReportEngineMode.Auto);
+        var memory = await RunWith(wide, ReportEngineMode.MemoryOnly);
+
+        auto.Engine.Should().Be("memory");
+        auto.FallbackReasons.Should().Contain("statementTooWide");
+        auto.Statement!.Columns.Should().HaveCount(20, "伴隨量值不成為欄");
+        Line(auto, "gp").Values.Should().OnlyContain(v => v == 1600m);
+        JsonSerializer.Serialize(auto.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+    }
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);

@@ -60,6 +60,19 @@ public class ReportDefinitionTests
         ReportDefinition.Serialize(def).Should().Be(json).And.NotContain("dataset");
     }
 
+    /// <summary>#523：內部伴隨量值對照表（SourceCounts）只在執行時產生；JSON 帶 sourceCounts 鍵讀進來不生效，序列化也不輸出。</summary>
+    [Fact]
+    public void Parse_InjectedSourceCounts_IsIgnoredAndNeverSerialized()
+    {
+        const string json = """{"version":1,"mainModuleKey":"orders","child":null,"columns":[],"groups":[],"measures":[{"id":"s","kind":"sum","field":{"source":"main","fieldId":1,"viaFieldId":null},"condition":null},{"id":"n","kind":"countMain","field":null,"condition":null}],"filters":[],"primaryDateField":null,"dateRange":null,"sort":[],"viz":"table","sourceCounts":{"s":"n"}}""";
+
+        var def = ReportDefinition.Parse(json);
+
+        def.SourceCounts.Should().BeNull();
+        ReportDefinition.Serialize(def).Should().NotContain("sourceCounts");
+        ReportDefinition.Serialize(def with { SourceCounts = new Dictionary<string, string> { ["s"] = "n" } }).Should().NotContain("sourceCounts");
+    }
+
     [Fact]
     public void TaskDefinition_RoundTripsDataset()
     {
