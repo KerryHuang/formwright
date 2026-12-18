@@ -170,8 +170,12 @@ public partial class ReportRunner
             foreach (var f in line.Filters ?? [])
                 if (planner.Condition(f) is { } c) lineConditions.Add(c);
             if (!asWhere) filters.AddRange(lineConditions);
-            foreach (var m in MeasuresOf(measures, line))
+            foreach (var lineMeasure in MeasuresOf(measures, line))
             {
+                // 來源筆數：SQL 路徑只有主模組（合併報表整張退回），加總的範圍就是符合條件的主記錄，換成既有的筆數量值
+                var m = lineMeasure.Kind == ReportCalculator.SourceCountKind
+                    ? lineMeasure with { Kind = lineMeasure.Condition is null ? "countMain" : "countIf", Field = null }
+                    : lineMeasure;
                 // median 要排序全部值，不是 SQL 能精確聚合的形狀，退回記憶體路徑
                 if (m.Kind == "median") { reasons.Add("measureNotSupported:median"); continue; }
                 ReportSqlField? mf = null;

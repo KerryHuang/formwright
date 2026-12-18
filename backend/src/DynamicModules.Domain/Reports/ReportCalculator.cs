@@ -8,6 +8,12 @@ public static class ReportCalculator
     public const string MissingKey = "__missing";
     public const string RestrictedKey = "__restricted";
 
+    /// <summary>
+    /// 內部量值種類：加總量值的來源筆數（結構報表的公式分辨零筆來源與缺值，s3c I-59）。欄位與條件同它伴隨的加總，
+    /// 數的是加總實際會看的記錄（同一套範圍與條件規則）。不在報表定義接受的種類裡，只由執行期產生。
+    /// </summary>
+    public const string SourceCountKind = "sourceCount";
+
     public static string KeyOf(ReportFieldRef f) => $"{f.Source}:{f.FieldId}:{f.ViaFieldId?.ToString(CultureInfo.InvariantCulture)}";
 
     /// <param name="merged">報表是否合併了子模組；只影響 DedupedNote。</param>
@@ -60,7 +66,7 @@ public static class ReportCalculator
     {
         // 空集合的結果（不需要評估條件）：筆數類是 0，加總、平均、最小、最大、占比是空白
         var empties = partMeasures.Select(ms => (IReadOnlyDictionary<string, decimal?>)ms.ToDictionary(m => m.Id,
-            m => m.Kind is "countMain" or "countChild" or "countIf" ? (decimal?)0 : null)).ToList();
+            m => m.Kind is "countMain" or "countChild" or "countIf" or SourceCountKind ? (decimal?)0 : null)).ToList();
         var index = new Dictionary<List<string>, int>(KeySequenceComparer.Instance);
         var keys = new List<List<string>>();
         foreach (var part in parts)
@@ -173,9 +179,11 @@ public static class ReportCalculator
 
         var field = m.Field ?? throw new ArgumentException($"量值 {m.Id} 沒有欄位。");
         var scoped = Scope(rows, field.Source);
-        // 條件只對 sum、avg、median 生效；min、max 一律忽略（J19 舊定義），主模組欄位帶子模組條件也忽略（Y1，要挑哪一列沒有定義），SQL 路徑同
-        if (m.Condition is { } filter && m.Kind is "sum" or "avg" or "median" && !(field.Source == "main" && filter.Field.Source == "child"))
+        // 條件只對 sum、avg、median 生效；min、max 一律忽略（J19 舊定義），主模組欄位帶子模組條件也忽略（Y1，要挑哪一列沒有定義），SQL 路徑同。
+        // 來源筆數（內部）與加總同一套：數的就是加總會看的那些記錄
+        if (m.Condition is { } filter && m.Kind is "sum" or "avg" or "median" or SourceCountKind && !(field.Source == "main" && filter.Field.Source == "child"))
             scoped = scoped.Where(r => Hit(r, filter, matches!)).ToList();
+        if (m.Kind == SourceCountKind) return scoped.Count;
         var cells = scoped
             .Select(r => r.Cells.GetValueOrDefault(KeyOf(field)))
             .Where(c => c is { State: "ok" })

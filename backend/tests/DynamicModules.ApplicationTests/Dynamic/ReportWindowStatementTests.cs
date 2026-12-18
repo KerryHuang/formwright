@@ -58,6 +58,18 @@ public class ReportWindowStatementTests : ReportTestBase
         return id;
     }
 
+    /// <summary>出貨（order 的明細）：直接寫表不經新增流程，索引自己補，Auto 路徑的縮小載入才找得到這筆子記錄。</summary>
+    private async Task SeedShipment(long order, params (FieldResponse Field, object? Value)[] values)
+    {
+        var id = await Insert("shipment", "admin", [(LinkField, order), .. values]);
+        var m = (await Svc<IModuleRepository>().GetByKeyAsync("shipment", true, CancellationToken.None))!;
+        var record = await Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().SingleAsync(r => r.Id == id);
+        var rows = RecordIndexer.Build(m, RecordValueProcessor.Parse(record.ValuesJson), Svc<FieldTypeRegistry>());
+        foreach (var row in rows) row.RecordId = id;
+        Db.Context.AddRange(rows);
+        await Db.Context.SaveChangesAsync();
+    }
+
     private async Task<ReportResult> RunWith(ReportDefinition d, ReportEngineMode engine, ReportRunOptions? o = null)
     {
         Svc<ReportOptions>().Engine = engine;
@@ -401,6 +413,93 @@ public class ReportWindowStatementTests : ReportTestBase
         }
         multiSql.FallbackReasons.Should().BeEmpty();
         JsonSerializer.Serialize(multiSql.Statement).Should().Be(JsonSerializer.Serialize(multiMemory.Statement));
+    }
+
+    /// <summary>
+    /// s3c I-59 修正第三輪：來源筆數數的是加總實際看的記錄。合併子模組時，加總子模組欄位、條件用主模組欄位：
+    /// 符合條件的主記錄沒有任何子記錄 → 成本零筆來源，公式當 0；有子記錄但單價全未填 → 空白。
+    /// 合併報表 SQL 不支援，Auto 退回記憶體路徑，兩者逐格相同。
+    /// </summary>
+    [Fact]
+    public async Task Statement_MergedChildSum_SourcesAreTheChildRows()
+    {
+        await Prepare();
+        var order = await Seed("2026-10-05", "A1", 600, OptDone);
+        var lines = new List<ReportLine>
+        {
+            Data("rev", "收入", null, valueField: MainF(Amount)),
+            Data("cost", "成本", null),
+            Formula("gp", "毛利", "{rev} - {cost}"),
+        };
+        var d = Def(Shipments, primary: MainF(Due), range: new ReportDateRange("thisMonth", null),
+            measures: [W("s", "sum", ChildF(ShipPrice), null, F(MainF(Status), "eq", OptDone))]) with
+        { Layout = new ReportLayout(ReportLayout.Kinds.Statement, null, lines), Viz = "table" };
+
+        var memory = await RunWith(d, ReportEngineMode.MemoryOnly);
+        var auto = await RunWith(d, ReportEngineMode.Auto);
+        foreach (var r in new[] { memory, auto })
+        {
+            Line(r, "rev").Values.Should().Equal(new decimal?[] { 600 });
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 600 }, "主記錄沒有子記錄：成本零筆來源，當 0");
+        }
+        auto.FallbackReasons.Should().Contain("mergedNotSupported");
+        JsonSerializer.Serialize(auto.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+
+        await SeedShipment(order, (Qty, 1), (Warehouse, "X"));   // 子記錄存在、單價未填
+        foreach (var r in new[] { await RunWith(d, ReportEngineMode.MemoryOnly), await RunWith(d, ReportEngineMode.Auto) })
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { null }, "有子記錄但單價未知，不當 0");
+    }
+
+    /// <summary>
+    /// 資料列改用主模組欄位時，原本加總子模組欄位的子模組條件不適用（Y1），來源筆數也跟著不套：
+    /// 主記錄存在、牌價未填 → 未知，公式空白（不因子記錄不符合條件就當 0）。
+    /// </summary>
+    [Fact]
+    public async Task Statement_ValueFieldSwitchesToMain_SourcesFollowTheSwitchedSum()
+    {
+        await Prepare();
+        var order = await Seed("2026-10-05", "A1", 600, OptOpen);
+        await SeedShipment(order, (Qty, 1), (Warehouse, "Y"), (ShipPrice, 5));
+        var lines = new List<ReportLine>
+        {
+            Data("x", "X 倉出貨", null),
+            Data("price", "牌價", null, valueField: MainF(Price)),
+            Formula("f", "牌價減 X 倉", "{price} - {x}"),
+        };
+        var d = Def(Shipments, primary: MainF(Due), range: new ReportDateRange("thisMonth", null),
+            measures: [W("s", "sum", ChildF(ShipPrice), null, F(ChildF(Warehouse), "eq", "X"))]) with
+        { Layout = new ReportLayout(ReportLayout.Kinds.Statement, null, lines), Viz = "table" };
+
+        foreach (var r in new[] { await RunWith(d, ReportEngineMode.MemoryOnly), await RunWith(d, ReportEngineMode.Auto) })
+        {
+            Line(r, "price").Values.Should().Equal(new decimal?[] { null });
+            Line(r, "f").Values.Should().Equal(new decimal?[] { null }, "主記錄存在但牌價未知；X 倉零筆來源當 0 也不能讓結果變成 0");
+        }
+    }
+
+    /// <summary>修正第三輪必修 2：公開量值 Id 長得像內部伴隨量值也照常是欄，不被移除、不和伴隨量值撞鍵。</summary>
+    [Fact]
+    public async Task Statement_PublicMeasureIdsThatLookInternal_StayColumns()
+    {
+        await Prepare();
+        await Seed("2026-10-05", "A1", 600, OptOpen);
+        var lines = new List<ReportLine>
+        {
+            Data("rev", "收入", [F(MainF(Status), "eq", OptOpen)]),
+            Data("cost", "成本", [F(MainF(Status), "eq", OptDone)]),
+            Formula("gp", "毛利", "{rev} - {cost}"),
+        };
+        var ids = new[] { "s", "\u0000src:s", "__src_s", "\u0000src:custom" };
+        var d = MultiMeasureStatement(lines, measures: [.. ids.Select(id => M(id, "sum", MainF(Amount)))]);
+
+        var (memory, sql) = await Both(d);
+        foreach (var r in new[] { memory, sql })
+        {
+            r.Statement!.Columns.Select(c => c.MeasureId).Should().Equal(ids);
+            Line(r, "rev").Values.Should().Equal(new decimal?[] { 600, 600, 600, 600 });
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 600, 600, 600, 600 }, "每欄的成本都是零筆來源");
+        }
+        JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
     }
 
     protected override void ConfigureServices(IServiceCollection services)

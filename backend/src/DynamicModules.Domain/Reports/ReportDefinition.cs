@@ -24,6 +24,13 @@ public record ReportDefinition(
 {
     public const int CurrentVersion = 1;
 
+    /// <summary>
+    /// 結構報表執行時內部產生的伴隨量值：加總量值 Id → 它的來源筆數量值 Id（s3c I-59）。不序列化、API 帶不進來；
+    /// 產生時避開所有公開量值 Id，組裝時只移除這裡列的量值，所以公開 Id 長什麼樣都不會被當成內部量值。
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string>? SourceCounts { get; init; }
+
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     public static string Serialize(ReportDefinition definition) => JsonSerializer.Serialize(definition, Options);
