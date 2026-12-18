@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Reports;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -140,7 +141,8 @@ public sealed class AccountingUpgradeFrom130Tests : IDisposable
     /// <summary>
     /// 最終審查必修 1（I-59）：同一期升級前開銷項（稅額 5,000）、升級後入帳可扣抵進項（稅額 3,000），401 的本期應納是 2,000，
     /// 不是只算升級後資料的 −3,000；升級前開立的銷項發票升級後照常能作廢（作廢鏡像進營業稅明細帳）。
-    /// 另驗客製保留：改名的報表、取消分享的群組、群組多給的權限升級後都還在；採購、庫存升到 s3c6 版。
+    /// 另驗客製保留：改名的報表、取消分享的群組、群組多給的權限、報表上客戶加的跨應用程式文字條件（定義原樣、查詢語意不變）升級後都還在；
+    /// 採購、庫存升到 s3c6 版。
     /// </summary>
     [Fact]
     public async Task From130_SalesBeforeUpgrade_PurchaseAfter_PayableCountsBoth_CustomizationsKept()
@@ -165,6 +167,19 @@ public sealed class AccountingUpgradeFrom130Tests : IDisposable
             db.Set<ReportShare>().RemoveRange(db.Set<ReportShare>().Where(s => s.ReportId == report.Id && s.GroupId == viewer));
             db.Set<GroupProgramPrivilege>().Single(p => p.GroupId == viewer && p.ProgramCode == vatProgram).CanPrint = true;
             return 0;
+        });
+        // 客製條件（修正第二輪建議 1）：同一份報表加跨應用程式的文字條件「往來對象（夥伴主檔）的名稱＝晨曦機械」
+        var vatPartner = long.Parse((await acc.F("vat"))["往來對象"]["f_".Length..]);
+        var partnerName = long.Parse((await FieldsByLabel(oldAdmin, BuiltInMasterTests.Partner))["名稱"]["f_".Length..]);
+        var customDefinition = Db(_old, db =>
+        {
+            var report = VatSummary(db);
+            var definition = ReportDefinition.Parse(report.DefinitionJson);
+            report.DefinitionJson = ReportDefinition.Serialize(definition with
+            {
+                Filters = [.. definition.Filters, new ReportFilter(new ReportFieldRef("main", partnerName, vatPartner), "eq", JsonSerializer.SerializeToElement("晨曦機械"))]
+            });
+            return report.DefinitionJson;
         });
 
         var admin = NewAdmin();
@@ -214,5 +229,11 @@ public sealed class AccountingUpgradeFrom130Tests : IDisposable
         var after = await now.RunAsync("營業稅申報彙總（401 對照）");
         Value(after, "outTax").Should().Be(0);
         Value(after, "payable").Should().Be(-3000);
+
+        // 客製條件原樣保留、查詢語意不變：只剩晨曦機械（銷項與它的作廢鏡像），升級後入帳的青嵐五金進項不出現
+        renamed.DefinitionJson.Should().Be(customDefinition, "客戶加的跨應用程式文字條件升級後原樣保留，不被換成選項或洗掉");
+        var filtered = await now.RunAsync("我們的進銷項");
+        var directions = filtered.GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("groupLabels")[0].GetString()).Distinct().ToList();
+        directions.Should().Equal(["銷項"], "同期有青嵐五金的進項（401 的進項稅額 3,000），條件照舊把它排除");
     }
 }
