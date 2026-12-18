@@ -187,8 +187,8 @@ public sealed class AccountingUpgradeFrom130Tests : IDisposable
         await UpgradeAsync(admin, "inventory");
         await UpgradeAsync(admin, "accounting");
         VersionOf(_new!, "accounting").Should().Be("1.4.0");
-        VersionOf(_new!, "purchase").Should().Be("3.1.0");
-        VersionOf(_new!, "inventory").Should().Be("4.5.0");
+        VersionOf(_new!, "purchase").Should().Be("3.2.0");   // s4p1 請購單
+        VersionOf(_new!, "inventory").Should().Be("4.6.0");   // s4p1 拿掉安全庫存
 
         var renamed = Db(_new!, db => VatSummary(db));
         renamed.NameI18n.Resolve("zh-TW").Should().Be("我們的進銷項", "客戶改的報表名稱保留");

@@ -423,7 +423,7 @@ public abstract class AddressMasterTests : IDisposable
             var expected = new Dictionary<string, string[]>
             {
                 ["sales"] = ["銷售業務", "銷售主管", "銷售查詢"],
-                ["purchase"] = ["採購人員", "採購主管", "採購查詢"],
+                ["purchase"] = ["請購人員", "採購人員", "採購主管", "採購查詢"],   // s4p1 加請購人員
                 ["inventory"] = ["庫存採購", "庫存倉管", "庫存主管", "庫存查詢"]
             };
             foreach (var (id, names) in expected)
