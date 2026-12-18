@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.AccountingRig;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using R = DynamicModules.WebAPITests.Dynamic.SalesRig;
@@ -13,7 +17,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 進項發票（採購轉、進貨轉、手開）、進貨折讓、付款、營業稅明細帳進項與 401 對照。
 /// 業務單據（採購、進貨、退回）用管理者；發票入帳用會計人員 buyer01，付款用出納 keeper01，作廢與取消用會計主管 ops01。
 /// </summary>
-public sealed partial class AccountingSalesInvoiceTests
+public abstract partial class AccountingSalesInvoiceTests
 {
     private const string PoToReceipt = "inv-po-to-receipt", ReceiptToReturn = "inv-receipt-to-preturn";
     private const string ReceiptToPinv = "acc-receipt-to-pinv", PoToPinv = "acc-po-to-pinv", ReturnToPallow = "acc-preturn-to-pallow";
@@ -128,43 +132,6 @@ public sealed partial class AccountingSalesInvoiceTests
         return Num((await w.Inv.GetAsync(header)).GetProperty("details").GetProperty(w.Inv.Key(lineCode))[0], key) ?? 0m;
     }
 
-    // ---- T-PI1：採購 10 → 進貨 8 → 進貨轉進項發票；已開票進貨不能取消 ----
-
-    [Fact]
-    public async Task T_PI1_ReceiptToPurchaseInvoice_CountsReceiptAndPoLines_AndBlocksCancellingTheReceipt()
-    {
-        var w = await OpenPurchaseAsync();
-        IntegrationReport().Should().Be("fromInventory=Active;fromPurchase=Active;fromReceipt=Active;fromReceiptPurchase=Active;fromSales=Waiting（waiting: 等待 sales）;fromSalesInventory=Waiting（waiting: 等待 sales）",
-            "開採購與庫存時進項三個整合都要啟用");
-        var (po, poLine) = await ConfirmedPoAsync(w, 10);
-        var (receipt, receiptLine) = await ReceiveAsync(w, po, poLine, 8);
-
-        var draft = await R.OkAsync(await ConvertAsync(_admin, receipt, ReceiptToPinv, (receiptLine, 8)));
-        var l = await w.Acc.F("pinv-line");
-        var row = PLines(w, await w.Acc.GetAsync(Id(draft)), "pinv-line")[0];
-        Num(row, l["進貨明細"]).Should().Be(receiptLine);
-        Num(row, l["進貨的採購明細"]).Should().Be(poLine, "採購明細由進貨明細推得");
-        Num(row, l["單價"]).Should().Be(80);
-        Num(await w.Acc.GetAsync(Id(draft)), (await w.Acc.F("pinv"))["來源進貨單"]).Should().Be(receipt);
-        (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(0, "草稿不計");
-
-        var posted = await PinvPostOk(w, Id(draft));
-        (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(8);
-        (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(8, "依進貨開票同時扣推得的採購明細");
-
-        var over = await ConvertAsync(_admin, receipt, ReceiptToPinv, (receiptLine, 1));
-        over.StatusCode.Should().NotBe(HttpStatusCode.Created, "進貨明細已全數開票");
-
-        var cancel = await w.Inv!.TransitionAsync(_admin, await w.Inv.GetAsync(receipt), "receipt", "已取消");
-        cancel.StatusCode.Should().Be(HttpStatusCode.Conflict, await BodyOf(cancel));
-        (await BodyOf(cancel)).Should().Contain(Str(posted, (await w.Acc.F("pinv"))["內部單號"])!, "列出擋住的進項發票");
-
-        var voided = await VoidPinvAsync(w, Id(draft));
-        voided.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(voided));
-        (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(0, "作廢減回");
-        (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(0);
-    }
-
     private async Task<HttpResponseMessage> VoidPinvAsync(PWorld w, long id)
     {
         var f = await w.Acc.F("pinv");
@@ -176,98 +143,34 @@ public sealed partial class AccountingSalesInvoiceTests
         });
     }
 
-    [Fact]
-    public async Task PoToPurchaseInvoice_ForOrderedQtyItems_CountsThePoLine()
+    // ---- 最終審查建議 4：手開挑選的權限負向案例（I-55）、新報表無會計權限被擋 ----
+
+    private T Db<T>(Func<DynamicDbContext, T> body)
     {
-        var w = await OpenPurchaseAsync(inventory: false);
-        var service = await ItemAsync(_admin, "設備保養", no: "S-300", price: 2000, cost: 1500, type: "服務");
-        var (po, poLine) = await ConfirmedPoAsync(w, 2, service);
-        var draft = await R.OkAsync(await ConvertAsync(_admin, po, PoToPinv, (poLine, 2)));
-        await PinvPostOk(w, Id(draft));
-        (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(2, "服務列依採購量開票");
-        var goodsPo = await ConfirmedPoAsync(w, 3);
-        var notOrdered = await ConvertAsync(_admin, goodsPo.Po, PoToPinv, (goodsPo.Line, 3));
-        notOrdered.StatusCode.Should().NotBe(HttpStatusCode.Created, "依進貨量開票的實物品項不能從採購單轉");
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var result = body(db);
+        db.SaveForTests();
+        return result;
     }
 
-    // ---- 手開挑進貨明細 ----
+    private long GroupNamed(string zh) => Db(db => db.Set<PermissionGroup>().AsEnumerable().Single(g => g.NameI18n.Resolve("zh-TW") == zh).Id);
 
-    [Fact]
-    public async Task ManualPurchaseInvoice_PicksReceiptLines_OfTheSameSupplier()
+    /// <summary>會計人員可以讀進貨單（表頭與明細），但進貨明細的單價對他隱藏。</summary>
+    private void ClerkReadsReceiptsWithoutPrice(PWorld w, string priceKey)
     {
-        var w = await OpenPurchaseAsync();
-        var (po, poLine) = await ConfirmedPoAsync(w, 10);
-        var (receipt, receiptLine) = await ReceiveAsync(w, po, poLine, 5);
-        var pick = (await w.Acc.F("pinv-line"))["進貨明細"];
-        var h = await w.Acc.F("pinv");
-        var url = $"{Base}/fields/{pick["f_".Length..]}/line-options?match.{h["供應商"]}={w.Supplier}&match.{h["幣別"]}={await w.Acc.CurrencyAsync("TWD")}";
-        var options = await JsonOf(await _admin.GetAsync(url));   // 挑選看操作者對進貨單的讀權（I-55），會計人員沒有庫存權限
-        options.GetProperty("items").EnumerateArray().Select(i => long.Parse(i.GetProperty("id").GetString()!)).Should().Equal([receiptLine]);
-
-        var other = await PartnerAsync(_admin, "遠岫供應", "供應商");
-        var wrong = await PostPinvAsync(w, other, null, new Dictionary<string, object> { ["進貨明細"] = receiptLine, ["數量"] = 5 });
-        wrong.StatusCode.Should().Be(HttpStatusCode.BadRequest, "別家供應商的進貨明細不能挑：" + await BodyOf(wrong));
-
-        var pinv = await PinvDraftAsync(w, null, new Dictionary<string, object> { ["進貨明細"] = receiptLine, ["數量"] = 5 });
-        await PinvPostOk(w, pinv);
-        (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(5);
-        (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(5);
-    }
-
-    // ---- T-PI2：可扣抵與不可扣抵 ----
-
-    [Fact]
-    public async Task T_PI2_Deductible_DebitsInputTax_NonDeductible_DebitsTheNonDeductibleRole()
-    {
-        var w = await OpenPurchaseAsync(purchase: false, inventory: false);
-        (await w.Acc.F("pinv-line")).Keys.Should().NotContain(["進貨明細", "採購明細"], "T-SW2：只開會計時整合欄位不出現，手開照常入帳");
-        var deductible = await PinvDraftAsync(w, null, new Dictionary<string, object> { ["品項"] = w.Goods, ["品名"] = "不鏽鋼板", ["數量"] = 8, ["單價"] = 80 });
-        await PinvPostOk(w, deductible);
-        var entries = await PEntriesAsync(w, deductible);
-        entries.Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
+        var clerk = GroupNamed("會計人員");
+        Db(db =>
         {
-            (await w.Acc.AccountAsync("5121"), 640m, 0m),
-            (await w.Acc.AccountAsync("1281"), 32m, 0m),
-            (await w.Acc.AccountAsync("2141"), 0m, 672m),
+            foreach (var key in new[] { w.Inv!.Key("receipt"), w.Inv.Key("receipt-line") })
+            {
+                var program = db.Set<Module>().Single(m => m.Key == key).ProgramCode;
+                db.Set<GroupProgramPrivilege>().RemoveRange(db.Set<GroupProgramPrivilege>().Where(p => p.GroupId == clerk && p.ProgramCode == program));
+                db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = clerk, ProgramCode = program, CanRead = true });
+            }
+            db.Set<FieldPermission>().Add(new FieldPermission { GroupId = clerk, FieldId = long.Parse(priceKey["f_".Length..]), Access = FieldAccess.Hidden });
+            return 0;
         });
-        var l = await w.Acc.F("voucher-line");
-        var ap = entries.Single(e => e.Credit == 672).Row;
-        Num(ap, l["來源進項發票"]).Should().Be(deductible, "應付分錄帶來源發票，付款才沖得到");
-        Num(ap, l["往來對象"]).Should().Be(w.Supplier);
-
-        var non = await PinvDraftAsync(w, new() { ["可扣抵"] = false }, PLine("交際用禮品", 1, 1000));
-        await PinvPostOk(w, non);
-        (await PEntriesAsync(w, non)).Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
-        {
-            (await w.Acc.AccountAsync("5121"), 1000m, 0m),
-            (await w.Acc.AccountAsync("6188"), 50m, 0m),
-            (await w.Acc.AccountAsync("2141"), 0m, 1050m),
-        });
-    }
-
-    // ---- T-PI3：費用列無品項選科目；唯一依供應商＋號碼 ----
-
-    [Fact]
-    public async Task T_PI3_ExpenseLine_UsesTheChosenAccount_InvoiceNoUniquePerSupplier()
-    {
-        var w = await OpenPurchaseAsync(purchase: false, inventory: false);
-        var rent = await w.Acc.AccountAsync("6112");
-        var pinv = await PinvDraftAsync(w, null, new Dictionary<string, object> { ["品名"] = "12 月房租", ["數量"] = 1, ["單價"] = 20000, ["進貨或費用科目"] = rent });
-        await PinvPostOk(w, pinv, "QA12345678");
-        (await PEntriesAsync(w, pinv)).Should().Contain(e => e.Account == rent && e.Debit == 20000);
-
-        var again = await PinvDraftAsync(w, null, PLine("12 月房租", 1, 20000));
-        var duplicate = await PostPinvStateAsync(w, again, "QA12345678");
-        duplicate.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(duplicate));
-        (await BodyOf(duplicate)).Should().Contain("這個供應商的發票號碼已登錄過");
-
-        var other = await PartnerAsync(_admin, "遠岫供應", "供應商");
-        var res = await PostPinvAsync(w, other, null, PLine("零件", 1, 100));
-        var otherId = Id(await JsonOf(res));
-        (await PostPinvStateAsync(w, otherId, "QA12345678")).StatusCode.Should().Be(HttpStatusCode.OK, "不同供應商可以同號");
-
-        (await VoidPinvAsync(w, pinv)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await PostPinvStateAsync(w, again, "QA12345678")).StatusCode.Should().Be(HttpStatusCode.BadRequest, "作廢的號碼也不能再用");
     }
 
     // ---- 付款 ----
@@ -314,70 +217,6 @@ public sealed partial class AccountingSalesInvoiceTests
 
     private async Task<string?> PinvStatusAsync(PWorld w, long id) => Str(await w.Acc.GetAsync(id), (await w.Acc.F("pinv"))["狀態"]);
 
-    // ---- T-PI4：少付記進貨折讓、已結清自動轉移 ----
-
-    [Fact]
-    public async Task T_PI4_ShortPayment_CreditsPurchaseDiscount_AndSettlesTheInvoice()
-    {
-        var w = await OpenPurchaseAsync(purchase: false, inventory: false);
-        var bank = await w.Acc.BankAsync("一銀活存", await w.Acc.AccountAsync("1113"));
-        var pinv = await PostedPinvAsync(w, 10000);   // 含稅 10500
-        (await PinvAsync(w, pinv, "未付金額")).Should().Be(10500);
-
-        var payment = await PaidAsync(w, bank, 30, 100, null, new PayLine("沖發票", 10500, pinv));
-        (await PinvAsync(w, payment, "實付金額", "payment")).Should().Be(10430, "10500 + 手續費 30 − 少付 100");
-        var entries = await PEntriesAsync(w, payment, "payment", "付款單號");
-        entries.Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
-        {
-            (await w.Acc.AccountAsync("2141"), 10500m, 0m),
-            (await w.Acc.AccountAsync("6131"), 30m, 0m),
-            (await w.Acc.AccountAsync("1113"), 0m, 10430m),
-            (await w.Acc.AccountAsync("5161"), 0m, 100m),
-        });
-        var l = await w.Acc.F("voucher-line");
-        Num(entries.Single(e => e.Debit == 10500).Row, l["來源進項發票"]).Should().Be(pinv);
-        Num(entries.Single(e => e.Credit == 10430).Row, l["銀行帳戶"]).Should().Be(bank);
-        (await PinvStatusAsync(w, pinv)).Should().Be(await w.Acc.Opt("pinv", "狀態", "已結清"), "未付 0 自動轉已結清");
-
-        var allowance = await PostPallowAsync(w, pinv, (PLines(w, await w.Acc.GetAsync(pinv), "pinv-line")[0], "價格折讓", 0, 100));
-        allowance.StatusCode.Should().Be(HttpStatusCode.BadRequest, "已結清的發票不能再開折讓（I-44 對稱）：" + await BodyOf(allowance));
-
-        (await MovePaymentAsync(w, payment, "已取消")).StatusCode.Should().Be(HttpStatusCode.BadRequest, "出納不能取消已付款的付款單");
-        (await MovePaymentAsync(w, payment, "已取消", Manager)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await PinvStatusAsync(w, pinv)).Should().Be(await w.Acc.Opt("pinv", "狀態", "已入帳"), "取消付款後自動轉回已入帳");
-    }
-
-    [Fact]
-    public async Task Payment_OverpayBlocked_AdvanceInBaseOnly_ForeignPaymentRealisesFx()
-    {
-        var w = await OpenPurchaseAsync(purchase: false, inventory: false);
-        var bank = await w.Acc.BankAsync("一銀活存", await w.Acc.AccountAsync("1113"));
-        var pinv = await PostedPinvAsync(w, 10000);
-
-        var over = await PaymentDraftAsync(w, bank, 0, 0, null, new PayLine("沖發票", 11000, pinv));
-        var paid = await MovePaymentAsync(w, over, "已付款");
-        paid.StatusCode.Should().Be(HttpStatusCode.Conflict, "超付：" + await BodyOf(paid));
-        (await BodyOf(paid)).Should().Contain("上限 10500");
-
-        var split = await PaidAsync(w, bank, 0, 0, null, new PayLine("沖發票", 10500, pinv), new PayLine("預付", 500));
-        (await PEntriesAsync(w, split, "payment", "付款單號")).Should().Contain(e => e.Account == w.Acc.AccountAsync("1261").Result && e.Debit == 500, "多付的記預付貨款");
-
-        var usdRes = await w.Acc.PostBankAsync("一銀美金", await w.Acc.AccountAsync("1112"), currency: "USD");
-        var usdBank = Id(await JsonOf(usdRes));
-        var foreignAdvance = await PostPaymentAsync(w, usdBank, 0, 0, 31m, new PayLine("預付", 100));
-        foreignAdvance.StatusCode.Should().Be(HttpStatusCode.BadRequest, "外幣不收預付");
-
-        var usd = await w.Acc.CurrencyAsync("USD");
-        var usdInv = await PostedPinvAsync(w, 1000, new() { ["幣別"] = usd, ["匯率"] = 31.0m, ["稅別"] = await TaxAsync("零稅率") });
-        var fx = await PaidAsync(w, usdBank, 0, 0, 31.5m, new PayLine("沖發票", 1000, usdInv));
-        (await PEntriesAsync(w, fx, "payment", "付款單號")).Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
-        {
-            (await w.Acc.AccountAsync("2141"), 31000m, 0m),
-            (await w.Acc.AccountAsync("7531"), 500m, 0m),
-            (await w.Acc.AccountAsync("1112"), 0m, 31500m),
-        }, "付款時匯率上升，多付的本位幣是兌換損失");
-    }
-
     // ---- 進貨折讓 ----
 
     private async Task<HttpResponseMessage> PostPallowAsync(PWorld w, long invoice, params (JsonElement Line, string Kind, decimal Qty, decimal Discount)[] lines)
@@ -407,160 +246,499 @@ public sealed partial class AccountingSalesInvoiceTests
         res.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(res));
     }
 
-    // ---- T-PI5：採購退回 2 → 轉進貨折讓 → 已開票量減 2 ----
-
-    [Fact]
-    public async Task T_PI5_PurchaseReturn_ToAllowance_ReducesBilledQty_AndReversesInputTax()
+    /// <summary>某列第一欄的值：空白回 null；不是數字也不是空白就讓測試失敗，不當 0。</summary>
+    private static decimal? Value(List<JsonElement> lines, string id)
     {
-        var w = await OpenPurchaseAsync();
-        var (po, poLine) = await ConfirmedPoAsync(w, 10);
-        var (receipt, receiptLine) = await ReceiveAsync(w, po, poLine, 10);
-        var pinv = await R.OkAsync(await ConvertAsync(_admin, receipt, ReceiptToPinv, (receiptLine, 10)));
-        var posted = await PinvPostOk(w, Id(pinv));
-
-        var ret = await R.OkAsync(await ConvertAsync(_admin, receipt, ReceiptToReturn, (receiptLine, 2)));
-        await w.Inv!.TransitionOk(_admin, await w.Inv.GetAsync(Id(ret)), "preturn", "已過帳");
-        var returnLine = Id((await w.Inv.GetAsync(Id(ret))).GetProperty("details").GetProperty(w.Inv.Key("preturn-line"))[0]);
-
-        var allowance = await R.OkAsync(await ConvertAsync(_admin, Id(ret), ReturnToPallow, (returnLine, 2)));
-        var h = await w.Acc.F("pallow");
-        var l = await w.Acc.F("pallow-line");
-        var draft = await w.Acc.GetAsync(Id(allowance));
-        var row = PLines(w, draft, "pallow-line")[0];
-        Num(draft, h["來源採購退回單"]).Should().Be(Id(ret));
-        Num(row, l["採購退回明細"]).Should().Be(returnLine);
-        var put = await _admin.PutAsJsonAsync($"{Base}/records/{Id(allowance)}", new
+        var v = lines.Single(l => l.GetProperty("id").GetString() == id).GetProperty("values").EnumerateArray().First();
+        return v.ValueKind switch
         {
-            values = new Dictionary<string, object> { [h["進項發票"]] = Id(pinv) },
-            details = new Dictionary<string, object[]>
+            JsonValueKind.Number => v.GetDecimal(),
+            JsonValueKind.Null => null,
+            _ => throw new Xunit.Sdk.XunitException($"401 對照的 {id} 列不是數字：{v}"),
+        };
+    }
+
+    /// <summary>xUnit 同一類別內的測試依序跑；拆成巢狀類別才能和其他類別平行、分到不同 CI 分片（s3c6 CI 第 4 份逾時）。</summary>
+    public sealed class Purchases : AccountingSalesInvoiceTests
+    {
+        // ---- T-PI1：採購 10 → 進貨 8 → 進貨轉進項發票；已開票進貨不能取消 ----
+        [Fact]
+        public async Task T_PI1_ReceiptToPurchaseInvoice_CountsReceiptAndPoLines_AndBlocksCancellingTheReceipt()
+        {
+            var w = await OpenPurchaseAsync();
+            IntegrationReport().Should().Be("fromInventory=Active;fromPurchase=Active;fromReceipt=Active;fromReceiptPurchase=Active;fromSales=Waiting（waiting: 等待 sales）;fromSalesInventory=Waiting（waiting: 等待 sales）",
+                "開採購與庫存時進項三個整合都要啟用");
+            var (po, poLine) = await ConfirmedPoAsync(w, 10);
+            var (receipt, receiptLine) = await ReceiveAsync(w, po, poLine, 8);
+
+            var draft = await R.OkAsync(await ConvertAsync(_admin, receipt, ReceiptToPinv, (receiptLine, 8)));
+            var l = await w.Acc.F("pinv-line");
+            var row = PLines(w, await w.Acc.GetAsync(Id(draft)), "pinv-line")[0];
+            Num(row, l["進貨明細"]).Should().Be(receiptLine);
+            Num(row, l["進貨的採購明細"]).Should().Be(poLine, "採購明細由進貨明細推得");
+            Num(row, l["單價"]).Should().Be(80);
+            Num(await w.Acc.GetAsync(Id(draft)), (await w.Acc.F("pinv"))["來源進貨單"]).Should().Be(receipt);
+            (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(0, "草稿不計");
+
+            var posted = await PinvPostOk(w, Id(draft));
+            (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(8);
+            (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(8, "依進貨開票同時扣推得的採購明細");
+
+            var over = await ConvertAsync(_admin, receipt, ReceiptToPinv, (receiptLine, 1));
+            over.StatusCode.Should().NotBe(HttpStatusCode.Created, "進貨明細已全數開票");
+
+            var cancel = await w.Inv!.TransitionAsync(_admin, await w.Inv.GetAsync(receipt), "receipt", "已取消");
+            cancel.StatusCode.Should().Be(HttpStatusCode.Conflict, await BodyOf(cancel));
+            (await BodyOf(cancel)).Should().Contain(Str(posted, (await w.Acc.F("pinv"))["內部單號"])!, "列出擋住的進項發票");
+
+            var voided = await VoidPinvAsync(w, Id(draft));
+            voided.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(voided));
+            (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(0, "作廢減回");
+            (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(0);
+        }
+
+        [Fact]
+        public async Task PoToPurchaseInvoice_ForOrderedQtyItems_CountsThePoLine()
+        {
+            var w = await OpenPurchaseAsync(inventory: false);
+            var service = await ItemAsync(_admin, "設備保養", no: "S-300", price: 2000, cost: 1500, type: "服務");
+            var (po, poLine) = await ConfirmedPoAsync(w, 2, service);
+            var draft = await R.OkAsync(await ConvertAsync(_admin, po, PoToPinv, (poLine, 2)));
+            await PinvPostOk(w, Id(draft));
+            (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(2, "服務列依採購量開票");
+            var goodsPo = await ConfirmedPoAsync(w, 3);
+            var notOrdered = await ConvertAsync(_admin, goodsPo.Po, PoToPinv, (goodsPo.Line, 3));
+            notOrdered.StatusCode.Should().NotBe(HttpStatusCode.Created, "依進貨量開票的實物品項不能從採購單轉");
+        }
+
+        // ---- 手開挑進貨明細 ----
+        [Fact]
+        public async Task ManualPurchaseInvoice_PicksReceiptLines_OfTheSameSupplier()
+        {
+            var w = await OpenPurchaseAsync();
+            var (po, poLine) = await ConfirmedPoAsync(w, 10);
+            var (receipt, receiptLine) = await ReceiveAsync(w, po, poLine, 5);
+            var pick = (await w.Acc.F("pinv-line"))["進貨明細"];
+            var h = await w.Acc.F("pinv");
+            var url = $"{Base}/fields/{pick["f_".Length..]}/line-options?match.{h["供應商"]}={w.Supplier}&match.{h["幣別"]}={await w.Acc.CurrencyAsync("TWD")}";
+            var options = await JsonOf(await _admin.GetAsync(url));   // 挑選看操作者對進貨單的讀權（I-55），會計人員沒有庫存權限
+            options.GetProperty("items").EnumerateArray().Select(i => long.Parse(i.GetProperty("id").GetString()!)).Should().Equal([receiptLine]);
+
+            var other = await PartnerAsync(_admin, "遠岫供應", "供應商");
+            var wrong = await PostPinvAsync(w, other, null, new Dictionary<string, object> { ["進貨明細"] = receiptLine, ["數量"] = 5 });
+            wrong.StatusCode.Should().Be(HttpStatusCode.BadRequest, "別家供應商的進貨明細不能挑：" + await BodyOf(wrong));
+
+            var pinv = await PinvDraftAsync(w, null, new Dictionary<string, object> { ["進貨明細"] = receiptLine, ["數量"] = 5 });
+            await PinvPostOk(w, pinv);
+            (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(5);
+            (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(5);
+        }
+
+        /// <summary>
+        /// 進貨明細的單價對會計人員隱藏：挑選清單不帶單價；明細試算不回推得的單價；存檔不推得（用他自己填的 99），回應與重讀都不是 80。
+        /// </summary>
+        [Fact]
+        public async Task ManualPick_ReceiptPriceHidden_NotDerived_InOptionsPreviewSaveOrReread()
+        {
+            var w = await OpenPurchaseAsync();
+            var (po, poLine) = await ConfirmedPoAsync(w, 10);
+            var (_, receiptLine) = await ReceiveAsync(w, po, poLine, 5);
+            var sourcePrice = (await w.Inv!.F("receipt-line"))["單價"];
+            ClerkReadsReceiptsWithoutPrice(w, sourcePrice);
+            var (l, h) = (await w.Acc.F("pinv-line"), await w.Acc.F("pinv"));
+            var twd = await w.Acc.CurrencyAsync("TWD");
+
+            var url = $"{Base}/fields/{l["進貨明細"]["f_".Length..]}/line-options?match.{h["供應商"]}={w.Supplier}&match.{h["幣別"]}={twd}";
+            var options = await As(Clerk).GetAsync(url);
+            var optionsBody = await BodyOf(options);
+            options.StatusCode.Should().Be(HttpStatusCode.OK, optionsBody);
+            var items = JsonDocument.Parse(optionsBody).RootElement.GetProperty("items").EnumerateArray().ToList();
+            items.Select(i => long.Parse(i.GetProperty("id").GetString()!)).Should().Equal([receiptLine], "讀得到進貨單就挑得到");
+            optionsBody.Should().NotContain(sourcePrice, "挑選清單不帶隱藏的單價欄");
+
+            var preview = await As(Clerk).PostAsJsonAsync($"{Base}/modules/{w.Acc.Key("pinv-line")}/rows/preview", new
             {
-                [w.Acc.Key("pallow-line")] = [new { id = Id(row), values = new Dictionary<string, object> { [l["發票明細"]] = Id(PLines(w, posted, "pinv-line")[0]) }, rowVersion = row.GetProperty("rowVersion").GetString() }]
-            },
-            rowVersion = draft.GetProperty("rowVersion").GetString()
-        });
-        put.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(put));
-        await IssuePallowOk(w, Id(allowance));
+                values = new Dictionary<string, object> { [l["進貨明細"]] = receiptLine, [l["數量"]] = 5 },
+                headerValues = new Dictionary<string, object> { [h["供應商"]] = w.Supplier, [h["幣別"]] = twd },
+            });
+            preview.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(preview));
+            var patch = (await JsonOf(preview)).GetProperty("patch");
+            patch.TryGetProperty(l["單價"], out _).Should().BeFalse("試算不回推得的單價：" + patch);
+            patch.GetProperty(l["品名"]).GetString().Should().Be("不鏽鋼板", "讀得到的欄位照常推得");
 
-        (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(8, "退出折讓減回進貨明細的已開票量");
-        (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(8, "推得的採購明細也減回");
-        (await PinvAsync(w, Id(pinv), "已折讓金額")).Should().Be(168, "160 外加 5%");
-        (await PinvAsync(w, Id(pinv), "應付金額")).Should().Be(672);
+            var created = await As(Clerk).PostAsJsonAsync($"{Base}/modules/{w.Acc.Key("pinv")}/records", new
+            {
+                values = new Dictionary<string, object> { [h["供應商"]] = w.Supplier, [h["賣方統編"]] = SellerTaxId },
+                details = new Dictionary<string, object[]>
+                {
+                    [w.Acc.Key("pinv-line")] = [new { values = new Dictionary<string, object> { [l["進貨明細"]] = receiptLine, [l["數量"]] = 5, [l["單價"]] = 99 } }]
+                }
+            });
+            var body = await BodyOf(created);
+            created.StatusCode.Should().Be(HttpStatusCode.Created, body);
+            var record = JsonDocument.Parse(body).RootElement;
+            var saved = PLines(w, record, "pinv-line").Single();
+            Num(saved, l["單價"]).Should().Be(99, "來源單價隱藏，不推得、留操作者填的值");
+            var reread = PLines(w, await w.Acc.GetAsync(Id(record), As(Clerk)), "pinv-line").Single();
+            Num(reread, l["單價"]).Should().Be(99);
+            Str(reread, l["品名"]).Should().Be("不鏽鋼板");
+        }
 
-        var entries = await PEntriesAsync(w, Id(allowance), "pallow", "折讓單號");
-        entries.Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
+        /// <summary>會計人員完全讀不到進貨單：挑選清單被擋，存檔時不推得來源單價（I-55），之後由讀得到的同事挑選照常推得。</summary>
+        [Fact]
+        public async Task ManualPick_NoReadOnReceipts_OptionsDenied_NothingDerived()
         {
-            (await w.Acc.AccountAsync("2141"), 168m, 0m),
-            (await w.Acc.AccountAsync("5151"), 0m, 160m),
-            (await w.Acc.AccountAsync("1281"), 0m, 8m),
-        });
-        Num(entries.Single(e => e.Debit == 168).Row, (await w.Acc.F("voucher-line"))["來源進項發票"]).Should().Be(Id(pinv), "沖原發票的應付");
-        var t = await w.Acc.F("vat");
-        (await w.Acc.ListAsync("vat")).Should().Contain(r => Num(r, t["本位幣未稅金額"]) == -160 && Num(r, t["本位幣稅額"]) == -8
-            && Str(r, t["方向"]) == w.Acc.Opt("vat", "方向", "進項").Result);
-    }
+            var w = await OpenPurchaseAsync();
+            var (po, poLine) = await ConfirmedPoAsync(w, 10);
+            var (_, receiptLine) = await ReceiveAsync(w, po, poLine, 5);
+            var (l, h) = (await w.Acc.F("pinv-line"), await w.Acc.F("pinv"));
+            var twd = await w.Acc.CurrencyAsync("TWD");
 
-    // ---- T-VA1、T-VA3：進項的申報所屬日期 ----
+            var url = $"{Base}/fields/{l["進貨明細"]["f_".Length..]}/line-options?match.{h["供應商"]}={w.Supplier}&match.{h["幣別"]}={twd}";
+            var options = await As(Clerk).GetAsync(url);
+            var optionsBody = await BodyOf(options);
+            if (options.StatusCode == HttpStatusCode.OK)
+                JsonDocument.Parse(optionsBody).RootElement.GetProperty("items").EnumerateArray().Should().BeEmpty("讀不到進貨單就沒有可挑的明細：" + optionsBody);
+            else options.StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
 
-    [Fact]
-    public async Task T_VA1_PurchaseSide_FilingDateDefaultsToInvoiceDate_VoidMirrors()
-    {
-        var w = await OpenPurchaseAsync(purchase: false, inventory: false);
-        var pinv = await PostedPinvAsync(w, 2000, new() { ["發票日期"] = "2026-12-05" });
-        var t = await w.Acc.F("vat");
-        var row = (await w.Acc.ListAsync("vat")).Should().ContainSingle().Subject;
-        Str(row, t["方向"]).Should().Be(await w.Acc.Opt("vat", "方向", "進項"));
-        Str(row, t["申報日期"]).Should().Be("2026-12-05", "沒填申報所屬日期就用發票日期");
-        Str(row, t["統一編號"]).Should().Be(SellerTaxId);
-        Num(row, t["本位幣未稅金額"]).Should().Be(2000);
-        Num(row, t["本位幣稅額"]).Should().Be(100);
-        Num(row, t["進項發票"]).Should().Be(pinv);
-        (await VoidPinvAsync(w, pinv)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await w.Acc.ListAsync("vat")).Select(x => Num(x, t["本位幣未稅金額"])).Should().BeEquivalentTo(new decimal?[] { 2000, -2000 }, "作廢鏡像負數");
-    }
+            var created = await As(Clerk).PostAsJsonAsync($"{Base}/modules/{w.Acc.Key("pinv")}/records", new
+            {
+                values = new Dictionary<string, object> { [h["供應商"]] = w.Supplier, [h["賣方統編"]] = SellerTaxId },
+                details = new Dictionary<string, object[]>
+                {
+                    [w.Acc.Key("pinv-line")] = [new { values = new Dictionary<string, object> { [l["進貨明細"]] = receiptLine, [l["數量"]] = 5, [l["單價"]] = 99, [l["品名"]] = "自填品名" } }]
+                }
+            });
+            var body = await BodyOf(created);
+            if (created.StatusCode == HttpStatusCode.Created)
+            {
+                var row = PLines(w, await w.Acc.GetAsync(Id(JsonDocument.Parse(body).RootElement)), "pinv-line").Single();
+                Num(row, l["單價"]).Should().Be(99, "讀不到來源，不推得");
+                Str(row, l["品名"]).Should().Be("自填品名");
+            }
+            else created.StatusCode.Should().BeOneOf([HttpStatusCode.BadRequest, HttpStatusCode.Forbidden], body);
+            body.Should().NotContain("\"不鏽鋼板\"", "回應不帶讀不到的來源品名");
+        }
 
-    [Fact]
-    public async Task T_VA3_FilingDateInTheNextPeriod_OnlyCountsThere()
-    {
-        var w = await OpenPurchaseAsync(purchase: false, inventory: false);
-        var early = await PostPinvAsync(w, null, new() { ["發票日期"] = "2026-12-05", ["申報所屬日期"] = "2026-12-01" }, PLine("零件", 1, 100));
-        early.StatusCode.Should().Be(HttpStatusCode.BadRequest, "申報所屬日期不能早於發票日期");
-
-        await PostedPinvAsync(w, 60000, new() { ["發票日期"] = "2026-12-05", ["申報所屬日期"] = "2027-01-10" });
-        var t = await w.Acc.F("vat");
-        Str((await w.Acc.ListAsync("vat")).Single(), t["申報日期"]).Should().Be("2027-01-10");
-        var lines = (await w.Acc.RunAsync("營業稅申報彙總（401 對照）")).GetProperty("statement").GetProperty("lines").EnumerateArray().ToList();
-        Value(lines, "inGoodsTax").Should().Be(0, "申報所屬日期在下一期，本期不計");
-    }
-
-    private static decimal Value(List<JsonElement> lines, string id) =>
-        lines.Single(l => l.GetProperty("id").GetString() == id).GetProperty("values").EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? v.GetDecimal() : 0m).First();
-
-    // ---- T-VA2：401 對照 ----
-
-    [Fact]
-    public async Task T_VA2_Form401_Summary_PayableIs1900_AndCountsPendingCertificates()
-    {
-        var w = await OpenAsync(sales: false, inventory: false);
-        var taxable = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 100000));
-        var issued = await IssueOk(w, taxable);
-        await IssueOk(w, await InvoiceDraftAsync(w, new() { ["稅別"] = await TaxAsync("零稅率") }, Line("外銷", 1, 20000)));
-        var allowance = await AllowanceDraftAsync(w, taxable, (Lines(w, issued)[0], "價格折讓", 0, 2000));
-        await IssueOk(w, allowance, null, "sallow");
-
-        var pw = new PWorld(w.Acc, null, 0, w.Goods, await PartnerAsync(_admin, "青嵐五金", "供應商"));
-        await PostedPinvAsync(pw, 60000);
-
-        var report = await w.Acc.RunAsync("營業稅申報彙總（401 對照）");
-        var lines = report.GetProperty("statement").GetProperty("lines").EnumerateArray().ToList();
-        Value(lines, "outTaxable").Should().Be(98000, "應稅 100,000 − 折讓 2,000");
-        Value(lines, "outTax").Should().Be(4900);
-        Value(lines, "outZero").Should().Be(20000);
-        Value(lines, "outAllow").Should().Be(-2000);
-        Value(lines, "outAllowTax").Should().Be(-100);
-        Value(lines, "inGoods").Should().Be(60000);
-        Value(lines, "inGoodsTax").Should().Be(3000);
-        Value(lines, "payable").Should().Be(1900, "5,000 − 100 − 3,000");
-        Value(lines, "certPending").Should().Be(1, "折讓證明單還沒收回");
-        report.ToString().Should().Contain("上期累積留抵稅額請自行加計；本表僅供對照，申報以財政部系統為準");
-    }
-
-    // ---- 應付帳齡 ----
-
-    [Fact]
-    public async Task ApAging_BucketsOpenAmountByDueDate()
-    {
-        _app.Clock.Fixed = new DateTime(2026, 12, 31, 10, 0, 0);
-        var w = await OpenPurchaseAsync(purchase: false, inventory: false);
-        var bank = await w.Acc.BankAsync("一銀活存", await w.Acc.AccountAsync("1113"));
-        var late = await PostedPinvAsync(w, 1000, new() { ["發票日期"] = "2026-10-16", ["付款天數"] = 30 });
-        await PostedPinvAsync(w, 2000, new() { ["發票日期"] = "2026-12-20", ["付款天數"] = 30 });
-        var paid = await PostedPinvAsync(w, 4000, new() { ["發票日期"] = "2026-09-01" });
-        await PaidAsync(w, bank, 0, 0, null, new PayLine("沖發票", 4200, paid));
-        await PaidAsync(w, bank, 0, 0, null, new PayLine("沖發票", 50, late));
-
-        var statement = (await w.Acc.RunAsync("應付帳齡")).GetProperty("statement");
-        statement.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("label").GetString()).Should().Equal(["未到期", "31–60 天", "合計"]);
-        var ap = statement.GetProperty("lines").EnumerateArray().Single(l => l.GetProperty("id").GetString() == "ap");
-        ap.GetProperty("values").EnumerateArray().Select(v => v.GetDecimal()).Should().Equal([2100m, 1000m, 3100m]);
-    }
-
-    /// <summary>T-SW1：開採購、沒開會計時，採購明細的已開票量沒有來源，不能手填。</summary>
-    [Fact]
-    public async Task PurchaseWithoutAccounting_BilledQtyStaysZero_AndIsNotManual()
-    {
-        var rig = await InventoryRig.OpenAsync(_admin, inventory: false);
-        var supplier = await PartnerAsync(_admin, "青嵐五金", "供應商");
-        var item = await ItemAsync(_admin, "不鏽鋼板", no: "B-200", price: 120, cost: 80, unit: "片", supply: "外購");
-        var h = await rig.F("po");
-        var l = await rig.F("po-line");
-        var manual = await _admin.PostAsJsonAsync($"{Base}/modules/{rig.Key("po")}/records", new
+        /// <summary>沒有會計權限的人執行、匯出應付帳齡、401 對照、進銷項彙總都被擋，回應不帶任何數字。</summary>
+        [Fact]
+        public async Task NewReports_WithoutAccountingPermission_RunAndExportDenied()
         {
-            values = new Dictionary<string, object> { [h["供應商"]] = supplier },
-            details = new Dictionary<string, object[]> { [rig.Key("po-line")] = [new { values = new Dictionary<string, object> { [l["品項"]] = item, [l["數量"]] = 5, [l["已開票量"]] = 5 } }] }
-        });
-        manual.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await BodyOf(manual)).Should().Contain("已開票量由系統依下游單據計算，不能手動修改");
-        var po = await rig.PoDraftAsync(supplier, item, 5);
-        (Num(po.GetProperty("details").GetProperty(rig.Key("po-line"))[0], l["已開票量"]) ?? 0).Should().Be(0, "沒開會計就沒有開票來源");
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            await PostedPinvAsync(w, 60000);
+            foreach (var name in new[] { "應付帳齡", "營業稅申報彙總（401 對照）", "進銷項彙總" })
+            {
+                var id = await w.Acc.ReportIdAsync(name);
+                (await w.Acc.RunAsync(name, as_: As(Viewer))).GetProperty("state").GetString().Should().NotBeNullOrEmpty("會計查詢有分享，能看");
+                var run = await As("sales01").PostAsJsonAsync($"{Base}/reports/{id}/run", new { range = new { kind = "thisMonth", n = (int?)null } });
+                var runBody = await BodyOf(run);
+                run.StatusCode.Should().BeOneOf([HttpStatusCode.Forbidden, HttpStatusCode.NotFound], $"{name}：{runBody}");
+                runBody.Should().NotContain("60000").And.NotContain("3000");
+                var export = await As("sales01").GetAsync($"{Base}/reports/{id}/export");
+                export.StatusCode.Should().BeOneOf([HttpStatusCode.Forbidden, HttpStatusCode.NotFound], name);
+            }
+        }
+
+        /// <summary>
+        /// s3c6 走查 6：已全數開票的進貨明細仍出現在「從進貨明細帶入」的清單（同銷項 I-40：挑選條件沒有數量比較），
+        /// 但不會重複開票：再挑一次存檔就被來源明細的數量上限擋下（409），已開票量不變。
+        /// </summary>
+        [Fact]
+        public async Task ManualPick_FullyBilledReceiptLine_StillListed_ButSavingIsBlocked()
+        {
+            var w = await OpenPurchaseAsync();
+            var (po, poLine) = await ConfirmedPoAsync(w, 10);
+            var (receipt, receiptLine) = await ReceiveAsync(w, po, poLine, 5);
+            await PinvPostOk(w, Id(await R.OkAsync(await ConvertAsync(_admin, receipt, ReceiptToPinv, (receiptLine, 5)))));
+            (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(5);
+
+            var blocked = await PostPinvAsync(w, null, null, new Dictionary<string, object> { ["進貨明細"] = receiptLine, ["數量"] = 5 });
+            var blockedBody = await BodyOf(blocked);
+            blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, "已全數開票，連草稿都存不進去：" + blockedBody);
+            blockedBody.Should().Contain("超過來源明細的數量");
+            (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(5, "被擋下的存檔不計");
+        }
+
+        // ---- T-PI2：可扣抵與不可扣抵 ----
+        [Fact]
+        public async Task T_PI2_Deductible_DebitsInputTax_NonDeductible_DebitsTheNonDeductibleRole()
+        {
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            (await w.Acc.F("pinv-line")).Keys.Should().NotContain(["進貨明細", "採購明細"], "T-SW2：只開會計時整合欄位不出現，手開照常入帳");
+            var deductible = await PinvDraftAsync(w, null, new Dictionary<string, object> { ["品項"] = w.Goods, ["品名"] = "不鏽鋼板", ["數量"] = 8, ["單價"] = 80 });
+            await PinvPostOk(w, deductible);
+            var entries = await PEntriesAsync(w, deductible);
+            entries.Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
+            {
+                (await w.Acc.AccountAsync("5121"), 640m, 0m),
+                (await w.Acc.AccountAsync("1281"), 32m, 0m),
+                (await w.Acc.AccountAsync("2141"), 0m, 672m),
+            });
+            var l = await w.Acc.F("voucher-line");
+            var ap = entries.Single(e => e.Credit == 672).Row;
+            Num(ap, l["來源進項發票"]).Should().Be(deductible, "應付分錄帶來源發票，付款才沖得到");
+            Num(ap, l["往來對象"]).Should().Be(w.Supplier);
+
+            var non = await PinvDraftAsync(w, new() { ["可扣抵"] = false }, PLine("交際用禮品", 1, 1000));
+            await PinvPostOk(w, non);
+            (await PEntriesAsync(w, non)).Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
+            {
+                (await w.Acc.AccountAsync("5121"), 1000m, 0m),
+                (await w.Acc.AccountAsync("6188"), 50m, 0m),
+                (await w.Acc.AccountAsync("2141"), 0m, 1050m),
+            });
+        }
+
+        // ---- T-PI3：費用列無品項選科目；唯一依供應商＋號碼 ----
+        [Fact]
+        public async Task T_PI3_ExpenseLine_UsesTheChosenAccount_InvoiceNoUniquePerSupplier()
+        {
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            var rent = await w.Acc.AccountAsync("6112");
+            var pinv = await PinvDraftAsync(w, null, new Dictionary<string, object> { ["品名"] = "12 月房租", ["數量"] = 1, ["單價"] = 20000, ["進貨或費用科目"] = rent });
+            await PinvPostOk(w, pinv, "QA12345678");
+            (await PEntriesAsync(w, pinv)).Should().Contain(e => e.Account == rent && e.Debit == 20000);
+
+            var again = await PinvDraftAsync(w, null, PLine("12 月房租", 1, 20000));
+            var duplicate = await PostPinvStateAsync(w, again, "QA12345678");
+            duplicate.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(duplicate));
+            (await BodyOf(duplicate)).Should().Contain("這個供應商的發票號碼已登錄過");
+
+            var other = await PartnerAsync(_admin, "遠岫供應", "供應商");
+            var res = await PostPinvAsync(w, other, null, PLine("零件", 1, 100));
+            var otherId = Id(await JsonOf(res));
+            (await PostPinvStateAsync(w, otherId, "QA12345678")).StatusCode.Should().Be(HttpStatusCode.OK, "不同供應商可以同號");
+
+            (await VoidPinvAsync(w, pinv)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await PostPinvStateAsync(w, again, "QA12345678")).StatusCode.Should().Be(HttpStatusCode.BadRequest, "作廢的號碼也不能再用");
+        }
+    }
+
+
+    /// <summary>xUnit 同一類別內的測試依序跑；拆成巢狀類別才能和其他類別平行、分到不同 CI 分片（s3c6 CI 第 4 份逾時）。</summary>
+    public sealed class PurchasePayments : AccountingSalesInvoiceTests
+    {
+        // ---- T-PI4：少付記進貨折讓、已結清自動轉移 ----
+        [Fact]
+        public async Task T_PI4_ShortPayment_CreditsPurchaseDiscount_AndSettlesTheInvoice()
+        {
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            var bank = await w.Acc.BankAsync("一銀活存", await w.Acc.AccountAsync("1113"));
+            var pinv = await PostedPinvAsync(w, 10000);   // 含稅 10500
+            (await PinvAsync(w, pinv, "未付金額")).Should().Be(10500);
+
+            var payment = await PaidAsync(w, bank, 30, 100, null, new PayLine("沖發票", 10500, pinv));
+            (await PinvAsync(w, payment, "實付金額", "payment")).Should().Be(10430, "10500 + 手續費 30 − 少付 100");
+            var entries = await PEntriesAsync(w, payment, "payment", "付款單號");
+            entries.Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
+            {
+                (await w.Acc.AccountAsync("2141"), 10500m, 0m),
+                (await w.Acc.AccountAsync("6131"), 30m, 0m),
+                (await w.Acc.AccountAsync("1113"), 0m, 10430m),
+                (await w.Acc.AccountAsync("5161"), 0m, 100m),
+            });
+            var l = await w.Acc.F("voucher-line");
+            Num(entries.Single(e => e.Debit == 10500).Row, l["來源進項發票"]).Should().Be(pinv);
+            Num(entries.Single(e => e.Credit == 10430).Row, l["銀行帳戶"]).Should().Be(bank);
+            (await PinvStatusAsync(w, pinv)).Should().Be(await w.Acc.Opt("pinv", "狀態", "已結清"), "未付 0 自動轉已結清");
+
+            var allowance = await PostPallowAsync(w, pinv, (PLines(w, await w.Acc.GetAsync(pinv), "pinv-line")[0], "價格折讓", 0, 100));
+            allowance.StatusCode.Should().Be(HttpStatusCode.BadRequest, "已結清的發票不能再開折讓（I-44 對稱）：" + await BodyOf(allowance));
+
+            (await MovePaymentAsync(w, payment, "已取消")).StatusCode.Should().Be(HttpStatusCode.BadRequest, "出納不能取消已付款的付款單");
+            (await MovePaymentAsync(w, payment, "已取消", Manager)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await PinvStatusAsync(w, pinv)).Should().Be(await w.Acc.Opt("pinv", "狀態", "已入帳"), "取消付款後自動轉回已入帳");
+        }
+
+        [Fact]
+        public async Task Payment_OverpayBlocked_AdvanceInBaseOnly_ForeignPaymentRealisesFx()
+        {
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            var bank = await w.Acc.BankAsync("一銀活存", await w.Acc.AccountAsync("1113"));
+            var pinv = await PostedPinvAsync(w, 10000);
+
+            var over = await PaymentDraftAsync(w, bank, 0, 0, null, new PayLine("沖發票", 11000, pinv));
+            var paid = await MovePaymentAsync(w, over, "已付款");
+            paid.StatusCode.Should().Be(HttpStatusCode.Conflict, "超付：" + await BodyOf(paid));
+            (await BodyOf(paid)).Should().Contain("上限 10500");
+
+            var split = await PaidAsync(w, bank, 0, 0, null, new PayLine("沖發票", 10500, pinv), new PayLine("預付", 500));
+            (await PEntriesAsync(w, split, "payment", "付款單號")).Should().Contain(e => e.Account == w.Acc.AccountAsync("1261").Result && e.Debit == 500, "多付的記預付貨款");
+
+            var usdRes = await w.Acc.PostBankAsync("一銀美金", await w.Acc.AccountAsync("1112"), currency: "USD");
+            var usdBank = Id(await JsonOf(usdRes));
+            var foreignAdvance = await PostPaymentAsync(w, usdBank, 0, 0, 31m, new PayLine("預付", 100));
+            foreignAdvance.StatusCode.Should().Be(HttpStatusCode.BadRequest, "外幣不收預付");
+
+            var usd = await w.Acc.CurrencyAsync("USD");
+            var usdInv = await PostedPinvAsync(w, 1000, new() { ["幣別"] = usd, ["匯率"] = 31.0m, ["稅別"] = await TaxAsync("零稅率") });
+            var fx = await PaidAsync(w, usdBank, 0, 0, 31.5m, new PayLine("沖發票", 1000, usdInv));
+            (await PEntriesAsync(w, fx, "payment", "付款單號")).Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
+            {
+                (await w.Acc.AccountAsync("2141"), 31000m, 0m),
+                (await w.Acc.AccountAsync("7531"), 500m, 0m),
+                (await w.Acc.AccountAsync("1112"), 0m, 31500m),
+            }, "付款時匯率上升，多付的本位幣是兌換損失");
+        }
+
+        // ---- T-PI5：採購退回 2 → 轉進貨折讓 → 已開票量減 2 ----
+        [Fact]
+        public async Task T_PI5_PurchaseReturn_ToAllowance_ReducesBilledQty_AndReversesInputTax()
+        {
+            var w = await OpenPurchaseAsync();
+            var (po, poLine) = await ConfirmedPoAsync(w, 10);
+            var (receipt, receiptLine) = await ReceiveAsync(w, po, poLine, 10);
+            var pinv = await R.OkAsync(await ConvertAsync(_admin, receipt, ReceiptToPinv, (receiptLine, 10)));
+            var posted = await PinvPostOk(w, Id(pinv));
+
+            var ret = await R.OkAsync(await ConvertAsync(_admin, receipt, ReceiptToReturn, (receiptLine, 2)));
+            await w.Inv!.TransitionOk(_admin, await w.Inv.GetAsync(Id(ret)), "preturn", "已過帳");
+            var returnLine = Id((await w.Inv.GetAsync(Id(ret))).GetProperty("details").GetProperty(w.Inv.Key("preturn-line"))[0]);
+
+            var allowance = await R.OkAsync(await ConvertAsync(_admin, Id(ret), ReturnToPallow, (returnLine, 2)));
+            var h = await w.Acc.F("pallow");
+            var l = await w.Acc.F("pallow-line");
+            var draft = await w.Acc.GetAsync(Id(allowance));
+            var row = PLines(w, draft, "pallow-line")[0];
+            Num(draft, h["來源採購退回單"]).Should().Be(Id(ret));
+            Num(row, l["採購退回明細"]).Should().Be(returnLine);
+            var put = await _admin.PutAsJsonAsync($"{Base}/records/{Id(allowance)}", new
+            {
+                values = new Dictionary<string, object> { [h["進項發票"]] = Id(pinv) },
+                details = new Dictionary<string, object[]>
+                {
+                    [w.Acc.Key("pallow-line")] = [new { id = Id(row), values = new Dictionary<string, object> { [l["發票明細"]] = Id(PLines(w, posted, "pinv-line")[0]) }, rowVersion = row.GetProperty("rowVersion").GetString() }]
+                },
+                rowVersion = draft.GetProperty("rowVersion").GetString()
+            });
+            put.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(put));
+            await IssuePallowOk(w, Id(allowance));
+
+            (await InvLineAsync(w, receipt, "receipt-line", "已開票量")).Should().Be(8, "退出折讓減回進貨明細的已開票量");
+            (await InvLineAsync(w, po, "po-line", "已開票量")).Should().Be(8, "推得的採購明細也減回");
+            (await PinvAsync(w, Id(pinv), "已折讓金額")).Should().Be(168, "160 外加 5%");
+            (await PinvAsync(w, Id(pinv), "應付金額")).Should().Be(672);
+
+            var entries = await PEntriesAsync(w, Id(allowance), "pallow", "折讓單號");
+            entries.Select(e => (e.Account, e.Debit, e.Credit)).Should().BeEquivalentTo(new[]
+            {
+                (await w.Acc.AccountAsync("2141"), 168m, 0m),
+                (await w.Acc.AccountAsync("5151"), 0m, 160m),
+                (await w.Acc.AccountAsync("1281"), 0m, 8m),
+            });
+            Num(entries.Single(e => e.Debit == 168).Row, (await w.Acc.F("voucher-line"))["來源進項發票"]).Should().Be(Id(pinv), "沖原發票的應付");
+            var t = await w.Acc.F("vat");
+            (await w.Acc.ListAsync("vat")).Should().Contain(r => Num(r, t["本位幣未稅金額"]) == -160 && Num(r, t["本位幣稅額"]) == -8
+                && Str(r, t["方向"]) == w.Acc.Opt("vat", "方向", "進項").Result);
+        }
+
+        // ---- T-VA1、T-VA3：進項的申報所屬日期 ----
+        [Fact]
+        public async Task T_VA1_PurchaseSide_FilingDateDefaultsToInvoiceDate_VoidMirrors()
+        {
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            var pinv = await PostedPinvAsync(w, 2000, new() { ["發票日期"] = "2026-12-05" });
+            var t = await w.Acc.F("vat");
+            var row = (await w.Acc.ListAsync("vat")).Should().ContainSingle().Subject;
+            Str(row, t["方向"]).Should().Be(await w.Acc.Opt("vat", "方向", "進項"));
+            Str(row, t["申報日期"]).Should().Be("2026-12-05", "沒填申報所屬日期就用發票日期");
+            Str(row, t["統一編號"]).Should().Be(SellerTaxId);
+            Num(row, t["本位幣未稅金額"]).Should().Be(2000);
+            Num(row, t["本位幣稅額"]).Should().Be(100);
+            Num(row, t["進項發票"]).Should().Be(pinv);
+            (await VoidPinvAsync(w, pinv)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await w.Acc.ListAsync("vat")).Select(x => Num(x, t["本位幣未稅金額"])).Should().BeEquivalentTo(new decimal?[] { 2000, -2000 }, "作廢鏡像負數");
+        }
+
+        [Fact]
+        public async Task T_VA3_FilingDateInTheNextPeriod_OnlyCountsThere()
+        {
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            var early = await PostPinvAsync(w, null, new() { ["發票日期"] = "2026-12-05", ["申報所屬日期"] = "2026-12-01" }, PLine("零件", 1, 100));
+            early.StatusCode.Should().Be(HttpStatusCode.BadRequest, "申報所屬日期不能早於發票日期");
+
+            await PostedPinvAsync(w, 60000, new() { ["發票日期"] = "2026-12-05", ["申報所屬日期"] = "2027-01-10" });
+            var t = await w.Acc.F("vat");
+            Str((await w.Acc.ListAsync("vat")).Single(), t["申報日期"]).Should().Be("2027-01-10");
+            async Task<List<JsonElement>> Form401() =>
+                (await w.Acc.RunAsync("營業稅申報彙總（401 對照）")).GetProperty("statement").GetProperty("lines").EnumerateArray().ToList();
+            var december = await Form401();
+            Value(december, "inGoods").Should().BeNull("申報所屬日期在下一期，本期（12 月）沒有進項");
+            Value(december, "inGoodsTax").Should().BeNull();
+            Value(december, "payable").Should().Be(0);
+
+            _app.Clock.Fixed = new DateTime(2027, 1, 16, 10, 0, 0);   // 下一期（1 月）
+            var january = await Form401();
+            Value(january, "inGoods").Should().Be(60000, "下一期計入");
+            Value(january, "inGoodsTax").Should().Be(3000);
+            Value(january, "payable").Should().Be(-3000, "只有進項，留抵");
+        }
+
+        // ---- T-VA2：401 對照 ----
+        [Fact]
+        public async Task T_VA2_Form401_Summary_PayableIs1900_AndCountsPendingCertificates()
+        {
+            var w = await OpenAsync(sales: false, inventory: false);
+            var taxable = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 100000));
+            var issued = await IssueOk(w, taxable);
+            await IssueOk(w, await InvoiceDraftAsync(w, new() { ["稅別"] = await TaxAsync("零稅率") }, Line("外銷", 1, 20000)));
+            var allowance = await AllowanceDraftAsync(w, taxable, (Lines(w, issued)[0], "價格折讓", 0, 2000));
+            await IssueOk(w, allowance, null, "sallow");
+
+            var pw = new PWorld(w.Acc, null, 0, w.Goods, await PartnerAsync(_admin, "青嵐五金", "供應商"));
+            await PostedPinvAsync(pw, 60000);
+
+            var report = await w.Acc.RunAsync("營業稅申報彙總（401 對照）");
+            var lines = report.GetProperty("statement").GetProperty("lines").EnumerateArray().ToList();
+            Value(lines, "outTaxable").Should().Be(98000, "應稅 100,000 − 折讓 2,000");
+            Value(lines, "outTax").Should().Be(4900);
+            Value(lines, "outZero").Should().Be(20000);
+            Value(lines, "outAllow").Should().Be(-2000);
+            Value(lines, "outAllowTax").Should().Be(-100);
+            Value(lines, "inGoods").Should().Be(60000);
+            Value(lines, "inGoodsTax").Should().Be(3000);
+            Value(lines, "payable").Should().Be(1900, "5,000 − 100 − 3,000");
+            Value(lines, "certPending").Should().Be(1, "折讓證明單還沒收回");
+            report.ToString().Should().Contain("上期累積留抵稅額請自行加計；本表僅供對照，申報以財政部系統為準");
+        }
+
+        // ---- 應付帳齡 ----
+        [Fact]
+        public async Task ApAging_BucketsOpenAmountByDueDate()
+        {
+            _app.Clock.Fixed = new DateTime(2026, 12, 31, 10, 0, 0);
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            var bank = await w.Acc.BankAsync("一銀活存", await w.Acc.AccountAsync("1113"));
+            var late = await PostedPinvAsync(w, 1000, new() { ["發票日期"] = "2026-10-16", ["付款天數"] = 30 });
+            await PostedPinvAsync(w, 2000, new() { ["發票日期"] = "2026-12-20", ["付款天數"] = 30 });
+            var paid = await PostedPinvAsync(w, 4000, new() { ["發票日期"] = "2026-09-01" });
+            await PaidAsync(w, bank, 0, 0, null, new PayLine("沖發票", 4200, paid));
+            await PaidAsync(w, bank, 0, 0, null, new PayLine("沖發票", 50, late));
+
+            var statement = (await w.Acc.RunAsync("應付帳齡")).GetProperty("statement");
+            statement.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("label").GetString()).Should().Equal(["未到期", "31–60 天", "合計"]);
+            var ap = statement.GetProperty("lines").EnumerateArray().Single(l => l.GetProperty("id").GetString() == "ap");
+            ap.GetProperty("values").EnumerateArray().Select(v => v.GetDecimal()).Should().Equal([2100m, 1000m, 3100m]);
+        }
+
+        /// <summary>T-SW1：開採購、沒開會計時，採購明細的已開票量沒有來源，不能手填。</summary>
+        [Fact]
+        public async Task PurchaseWithoutAccounting_BilledQtyStaysZero_AndIsNotManual()
+        {
+            var rig = await InventoryRig.OpenAsync(_admin, inventory: false);
+            var supplier = await PartnerAsync(_admin, "青嵐五金", "供應商");
+            var item = await ItemAsync(_admin, "不鏽鋼板", no: "B-200", price: 120, cost: 80, unit: "片", supply: "外購");
+            var h = await rig.F("po");
+            var l = await rig.F("po-line");
+            var manual = await _admin.PostAsJsonAsync($"{Base}/modules/{rig.Key("po")}/records", new
+            {
+                values = new Dictionary<string, object> { [h["供應商"]] = supplier },
+                details = new Dictionary<string, object[]> { [rig.Key("po-line")] = [new { values = new Dictionary<string, object> { [l["品項"]] = item, [l["數量"]] = 5, [l["已開票量"]] = 5 } }] }
+            });
+            manual.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await BodyOf(manual)).Should().Contain("已開票量由系統依下游單據計算，不能手動修改");
+            var po = await rig.PoDraftAsync(supplier, item, 5);
+            (Num(po.GetProperty("details").GetProperty(rig.Key("po-line"))[0], l["已開票量"]) ?? 0).Should().Be(0, "沒開會計就沒有開票來源");
+        }
     }
 }

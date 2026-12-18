@@ -312,6 +312,15 @@ WebAPITests.DashboardReviewFixesApiTests	18
 WebAPITests.DashboardsApiTests	22
 WebAPITests.DatabaseProviderStartupTests	1
 WebAPITests.DemoLoginApiTests	7
+WebAPITests.Dynamic.AccountingPackageTests	700
+WebAPITests.Dynamic.AccountingSalesInvoiceTests+AllowanceSplits	310
+WebAPITests.Dynamic.AccountingSalesInvoiceTests+Allowances	320
+WebAPITests.Dynamic.AccountingSalesInvoiceTests+Invoices	360
+WebAPITests.Dynamic.AccountingSalesInvoiceTests+Posting	320
+WebAPITests.Dynamic.AccountingSalesInvoiceTests+PurchasePayments	320
+WebAPITests.Dynamic.AccountingSalesInvoiceTests+Purchases	420
+WebAPITests.Dynamic.AccountingSalesInvoiceTests+Receipts	460
+WebAPITests.Dynamic.AccountingUpgradeFrom130Tests	260
 WebAPITests.Dynamic.AddressMasterTests+Part1	170
 WebAPITests.Dynamic.AddressMasterTests+Part2	28
 WebAPITests.Dynamic.AddressMasterTests+Part3	98
@@ -358,7 +367,7 @@ WebAPITests.Dynamic.BuiltInAppsRuntimeTests	226
 WebAPITests.Dynamic.BuiltInMasterRoundTripTests	14
 WebAPITests.Dynamic.BuiltInMasterTests	23
 WebAPITests.Dynamic.BuiltinAmendToleranceTests	72
-WebAPITests.Dynamic.BuiltinAutoUpgradeTests	75
+WebAPITests.Dynamic.BuiltinAutoUpgradeTests	93
 WebAPITests.Dynamic.BuiltinReservationTests+Amend	410
 WebAPITests.Dynamic.BuiltinReservationTests+Fit	158
 WebAPITests.Dynamic.BuiltinReservationTests+Part1	178

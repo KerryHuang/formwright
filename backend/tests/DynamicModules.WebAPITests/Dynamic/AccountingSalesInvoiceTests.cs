@@ -14,7 +14,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 用真正的 apps/accounting.app.json、sales.app.json、inventory.app.json。今天固定為 2026-12-16。
 /// 業務操作一律用管理者（群組權限另由 AccountingPackageTests 證明），會計動作用會計人員 buyer01、作廢用會計主管 ops01。
 /// </summary>
-public sealed partial class AccountingSalesInvoiceTests : IDisposable
+public abstract partial class AccountingSalesInvoiceTests : IDisposable
 {
     private const string Today = "2026-12-16";
     private const string OrderToShipment = "inv-order-to-shipment", ShipToReturn = "inv-shipment-to-sreturn";
@@ -221,176 +221,178 @@ public sealed partial class AccountingSalesInvoiceTests : IDisposable
         put.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(put));
     }
 
-    // ---- 發票格式（§7.1） ----
-
-    [Fact]
-    public async Task InvoiceFormats_AreFactoryData_ElectronicIsTheSalesDefault()
+    /// <summary>xUnit 同一類別內的測試依序跑；拆成巢狀類別才能和其他類別平行、分到不同 CI 分片（s3c6 CI 第 4 份逾時）。</summary>
+    public sealed class Invoices : AccountingSalesInvoiceTests
     {
-        var w = await OpenAsync(sales: false, inventory: false);
-        var f = await w.Acc.F("invoice-format");
-        var formats = await w.Acc.ListAsync("invoice-format");
-        formats.Select(r => Str(r, f["格式代號"])).Should().BeEquivalentTo(["31", "32", "35", "99", "21", "22", "25", "28"]);
-        var draft = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 1000));
-        Num(await w.Acc.GetAsync(draft), (await w.Acc.F("sinv"))["發票格式"]).Should().Be(await FormatAsync(w, "35"), "銷項預設是電子發票");
-
-        var purchaseFormat = await PostInvoiceAsync(w, new() { ["發票格式"] = await FormatAsync(w, "21") }, Line("顧問費", 1, 1000));
-        purchaseFormat.StatusCode.Should().Be(HttpStatusCode.BadRequest, "銷項發票只能選銷項格式");
-    }
-
-    // ---- T-IN1～T-IN5：三條開票路徑與計數 ----
-
-    [Fact]
-    public async Task T_IN1_ByDeliveredQty_ShipmentToInvoice_CountsBothLines_AndCapsAtShipped()
-    {
-        var w = await OpenAsync();
-        IntegrationReport().Should().Be("fromInventory=Active;fromPurchase=Waiting（waiting: 等待 purchase）;fromReceipt=Active;fromReceiptPurchase=Waiting（waiting: 等待 purchase）;fromSales=Active;fromSalesInventory=Active",
-            "三方整合要能解析會計對庫存整合加的出貨明細追溯；沒開採購時進項的採購整合等待");
-        var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
-        var (shipment, shipLine) = await ShipAsync(w, order, lines[0], 6);
-
-        var draft = await R.OkAsync(await ConvertAsync(_admin, shipment, ShipmentToInvoice, (shipLine, 6)));
-        var sinvLine = Lines(w, await w.Acc.GetAsync(Id(draft)))[0];
-        var l = await w.Acc.F("sinv-line");
-        Num(sinvLine, l["出貨明細"]).Should().Be(shipLine);
-        Num(sinvLine, l["出貨的訂單明細"]).Should().Be(lines[0], "訂單明細由出貨明細推得（格式 34：derivedFrom 讀夥伴模組欄位）");
-        (await ShipmentLineAsync(w, shipment, "已開票量")).Should().Be(0, "草稿不計");
-
-        await IssueOk(w, Id(draft));
-        (await ShipmentLineAsync(w, shipment, "已開票量")).Should().Be(6);
-        (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(6, "依出貨開票同時扣推得的訂單明細（資料模型 §3.3 規則 3）");
-
-        var again = await ConvertAsync(_admin, shipment, ShipmentToInvoice, (shipLine, 1));
-        again.StatusCode.Should().Be(HttpStatusCode.BadRequest, "出貨明細已全數開票（轉換超過剩餘量，平台回 400）：" + await BodyOf(again));
-
-        // 手開一張再挑同一列：挑選的數量帳（含草稿）已滿，存草稿就被擋下
-        var over = await PostInvoiceAsync(w, null, new Dictionary<string, object> { ["出貨明細"] = shipLine, ["品名"] = "六角螺絲", ["數量"] = 1, ["單價"] = 100 });
-        over.StatusCode.Should().Be(HttpStatusCode.Conflict, "超過出貨明細的數量：" + await BodyOf(over));
-    }
-
-    [Fact]
-    public async Task T_IN2_ByOrderedQty_OrderToInvoice_BeforeShipping()
-    {
-        var w = await OpenAsync();
-        await SetItemPolicyAsync(w.Goods, "依訂購量");
-        var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
-
-        var draft = await R.OkAsync(await ConvertAsync(_admin, order, OrderToInvoice, (lines[0], 10)));
-        Num(await w.Acc.GetAsync(Id(draft)), (await w.Acc.F("sinv"))["來源訂單"]).Should().Be(order);
-        await IssueOk(w, Id(draft));
-        (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(10);
-        (await OrderLineAsync(w, order, lines[0], "已出貨量")).Should().Be(0, "實物依訂購量開票不算交付");
-
-        var again = await ConvertAsync(_admin, order, OrderToInvoice, (lines[0], 1));
-        again.IsSuccessStatusCode.Should().BeFalse("沒有可轉的列：" + await BodyOf(again));
-    }
-
-    [Fact]
-    public async Task T_IN2_DeliveredPolicyLines_AreNotOfferedByTheOrderConversion()
-    {
-        var w = await OpenAsync();
-        var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
-        var res = await ConvertAsync(_admin, order, OrderToInvoice, (lines[0], 10));
-        res.IsSuccessStatusCode.Should().BeFalse("依出貨量的實物列不能從訂單直接開票：" + await BodyOf(res));
-    }
-
-    [Fact]
-    public async Task T_IN3_MonthlyInvoice_PicksLinesOfTwoShipments()
-    {
-        var w = await OpenAsync();
-        var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
-        var (first, firstLine) = await ShipAsync(w, order, lines[0], 3);
-        var (second, secondLine) = await ShipAsync(w, order, lines[0], 4);
-
-        var sinv = await InvoiceDraftAsync(w, null,
-            new Dictionary<string, object> { ["出貨明細"] = firstLine, ["數量"] = 3 },
-            new Dictionary<string, object> { ["出貨明細"] = secondLine, ["數量"] = 4 });
-        var record = await w.Acc.GetAsync(sinv);
-        var l = await w.Acc.F("sinv-line");
-        Lines(w, record).Select(r => Str(r, l["品名"])).Should().Equal("六角螺絲", "六角螺絲");
-        Lines(w, record).Select(r => Num(r, l["單價"])).Should().Equal(100m, 100m);
-        await IssueOk(w, sinv);
-        (await ShipmentLineAsync(w, first, "已開票量")).Should().Be(3);
-        (await ShipmentLineAsync(w, second, "已開票量")).Should().Be(4);
-        (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(7);
-        (await HeaderAsync(w, sinv, "含稅總計")).Should().Be(735, "700 外加 5%");
-    }
-
-    [Fact]
-    public async Task T_IN4_InvoicedShipment_CannotBeCancelled_UntilTheInvoiceIsVoid()
-    {
-        var w = await OpenAsync();
-        var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
-        var (shipment, shipLine) = await ShipAsync(w, order, lines[0], 6);
-        var draft = await R.OkAsync(await ConvertAsync(_admin, shipment, ShipmentToInvoice, (shipLine, 6)));
-        var issued = await IssueOk(w, Id(draft));
-        var no = Str(issued, (await w.Acc.F("sinv"))["內部單號"]);
-
-        var cancel = await w.Inv!.TransitionAsync(_admin, await w.Inv.GetAsync(shipment), "shipment", "已取消");
-        cancel.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await BodyOf(cancel)).Should().Contain(no!, "列出擋住的發票");
-
-        (await VoidAsync(w, Id(draft))).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await ShipmentLineAsync(w, shipment, "已開票量")).Should().Be(0, "作廢減回");
-        var ok = await w.Inv.TransitionAsync(_admin, await w.Inv.GetAsync(shipment), "shipment", "已取消");
-        ok.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(ok));
-    }
-
-    [Fact]
-    public async Task T_IN5_ServiceLine_InvoiceIsTheDelivery()
-    {
-        var w = await OpenAsync();
-        var service = await ItemAsync(_admin, "安裝服務", no: "S-001", price: 3000, type: "服務");
-        var (order, lines) = await OrderAsync(w, (service, 1, 3000));
-
-        var draft = await R.OkAsync(await ConvertAsync(_admin, order, ServiceToInvoice, (lines[0], 1)));
-        await IssueOk(w, Id(draft));
-        (await OrderLineAsync(w, order, lines[0], "已出貨量")).Should().Be(1, "服務列的交付就是開票");
-        (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(1);
-        var status = (await w.Sales!.KeysAsync(R.Order))["狀態"];
-        Str(await w.Sales.GetAsync(order), status).Should().Be(await w.Sales.OptionAsync(R.Order, "狀態", "已出貨"), "全部列都交付，訂單自動轉已出貨（結案照銷售既有流程）");
-
-        var voided = await VoidAsync(w, Id(draft));
-        if (voided.IsSuccessStatusCode)
-            (await OrderLineAsync(w, order, lines[0], "已出貨量")).Should().Be(0, "作廢減回交付");
-        else
-            voided.StatusCode.Should().Be(HttpStatusCode.Conflict, "訂單已完成鎖住下游時，作廢要先重開訂單：" + await BodyOf(voided));
-    }
-
-    [Fact]
-    public async Task T_IN6_AccountingOnly_ManualInvoice_TouchesNoCounters()
-    {
-        var w = await OpenAsync(sales: false, inventory: false);
-        var sinv = await InvoiceDraftAsync(w, null, Line("顧問費", 2, 1500));
-        await IssueOk(w, sinv);
-        (await VouchersOfAsync(w, sinv)).Should().ContainSingle("只開會計也能開立入帳");
-        var f = await w.Acc.F("sinv-line");
-        f.Keys.Should().NotContain(["出貨明細", "訂單明細"], "夥伴沒開，整合欄位不出現");
-    }
-
-    [Fact]
-    public async Task T_IN6_SalesWithoutAccounting_InvoicedQtyStaysZero_AndIsNotManual()
-    {
-        var s = new R(_app);
-        await s.OpenAsync("sales");
-        var item = await ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, unit: "盒", supply: "外購");
-        var customer = await PartnerAsync(_admin, "晨曦機械");
-        var o = await s.KeysAsync(R.Order);
-        var ol = await s.KeysAsync(R.OrderLine);
-        async Task<HttpResponseMessage> Post(decimal? invoiced)
+        // ---- 發票格式（§7.1） ----
+        [Fact]
+        public async Task InvoiceFormats_AreFactoryData_ElectronicIsTheSalesDefault()
         {
-            var line = new Dictionary<string, object> { [ol["品項"]] = item, [ol["數量"]] = 5, [ol["單價"]] = 100 };
-            if (invoiced is { } q) line[ol["已開票量"]] = q;
-            return await _admin.PostAsJsonAsync($"{Base}/modules/{R.Order}/records", new
-            {
-                values = new Dictionary<string, object> { [o["客戶"]] = customer },
-                details = new Dictionary<string, object[]> { [R.OrderLine] = [new { values = line }] }
-            });
+            var w = await OpenAsync(sales: false, inventory: false);
+            var f = await w.Acc.F("invoice-format");
+            var formats = await w.Acc.ListAsync("invoice-format");
+            formats.Select(r => Str(r, f["格式代號"])).Should().BeEquivalentTo(["31", "32", "35", "99", "21", "22", "25", "28"]);
+            var draft = await InvoiceDraftAsync(w, null, Line("顧問費", 1, 1000));
+            Num(await w.Acc.GetAsync(draft), (await w.Acc.F("sinv"))["發票格式"]).Should().Be(await FormatAsync(w, "35"), "銷項預設是電子發票");
+
+            var purchaseFormat = await PostInvoiceAsync(w, new() { ["發票格式"] = await FormatAsync(w, "21") }, Line("顧問費", 1, 1000));
+            purchaseFormat.StatusCode.Should().Be(HttpStatusCode.BadRequest, "銷項發票只能選銷項格式");
         }
-        var manual = await Post(5);
-        manual.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await BodyOf(manual)).Should().Contain("已開票量由系統依下游單據計算，不能手動修改");
-        var created = await R.OkAsync(await Post(null));
-        var row = (await s.GetAsync(R.Id(created))).GetProperty("details").GetProperty(R.OrderLine)[0];
-        (Num(row, ol["已開票量"]) ?? 0).Should().Be(0, "沒開會計就沒有開票來源");
+
+        // ---- T-IN1～T-IN5：三條開票路徑與計數 ----
+        [Fact]
+        public async Task T_IN1_ByDeliveredQty_ShipmentToInvoice_CountsBothLines_AndCapsAtShipped()
+        {
+            var w = await OpenAsync();
+            IntegrationReport().Should().Be("fromInventory=Active;fromPurchase=Waiting（waiting: 等待 purchase）;fromReceipt=Active;fromReceiptPurchase=Waiting（waiting: 等待 purchase）;fromSales=Active;fromSalesInventory=Active",
+                "三方整合要能解析會計對庫存整合加的出貨明細追溯；沒開採購時進項的採購整合等待");
+            var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
+            var (shipment, shipLine) = await ShipAsync(w, order, lines[0], 6);
+
+            var draft = await R.OkAsync(await ConvertAsync(_admin, shipment, ShipmentToInvoice, (shipLine, 6)));
+            var sinvLine = Lines(w, await w.Acc.GetAsync(Id(draft)))[0];
+            var l = await w.Acc.F("sinv-line");
+            Num(sinvLine, l["出貨明細"]).Should().Be(shipLine);
+            Num(sinvLine, l["出貨的訂單明細"]).Should().Be(lines[0], "訂單明細由出貨明細推得（格式 34：derivedFrom 讀夥伴模組欄位）");
+            (await ShipmentLineAsync(w, shipment, "已開票量")).Should().Be(0, "草稿不計");
+
+            await IssueOk(w, Id(draft));
+            (await ShipmentLineAsync(w, shipment, "已開票量")).Should().Be(6);
+            (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(6, "依出貨開票同時扣推得的訂單明細（資料模型 §3.3 規則 3）");
+
+            var again = await ConvertAsync(_admin, shipment, ShipmentToInvoice, (shipLine, 1));
+            again.StatusCode.Should().Be(HttpStatusCode.BadRequest, "出貨明細已全數開票（轉換超過剩餘量，平台回 400）：" + await BodyOf(again));
+
+            // 手開一張再挑同一列：挑選的數量帳（含草稿）已滿，存草稿就被擋下
+            var over = await PostInvoiceAsync(w, null, new Dictionary<string, object> { ["出貨明細"] = shipLine, ["品名"] = "六角螺絲", ["數量"] = 1, ["單價"] = 100 });
+            over.StatusCode.Should().Be(HttpStatusCode.Conflict, "超過出貨明細的數量：" + await BodyOf(over));
+        }
+
+        [Fact]
+        public async Task T_IN2_ByOrderedQty_OrderToInvoice_BeforeShipping()
+        {
+            var w = await OpenAsync();
+            await SetItemPolicyAsync(w.Goods, "依訂購量");
+            var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
+
+            var draft = await R.OkAsync(await ConvertAsync(_admin, order, OrderToInvoice, (lines[0], 10)));
+            Num(await w.Acc.GetAsync(Id(draft)), (await w.Acc.F("sinv"))["來源訂單"]).Should().Be(order);
+            await IssueOk(w, Id(draft));
+            (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(10);
+            (await OrderLineAsync(w, order, lines[0], "已出貨量")).Should().Be(0, "實物依訂購量開票不算交付");
+
+            var again = await ConvertAsync(_admin, order, OrderToInvoice, (lines[0], 1));
+            again.IsSuccessStatusCode.Should().BeFalse("沒有可轉的列：" + await BodyOf(again));
+        }
+
+        [Fact]
+        public async Task T_IN2_DeliveredPolicyLines_AreNotOfferedByTheOrderConversion()
+        {
+            var w = await OpenAsync();
+            var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
+            var res = await ConvertAsync(_admin, order, OrderToInvoice, (lines[0], 10));
+            res.IsSuccessStatusCode.Should().BeFalse("依出貨量的實物列不能從訂單直接開票：" + await BodyOf(res));
+        }
+
+        [Fact]
+        public async Task T_IN3_MonthlyInvoice_PicksLinesOfTwoShipments()
+        {
+            var w = await OpenAsync();
+            var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
+            var (first, firstLine) = await ShipAsync(w, order, lines[0], 3);
+            var (second, secondLine) = await ShipAsync(w, order, lines[0], 4);
+
+            var sinv = await InvoiceDraftAsync(w, null,
+                new Dictionary<string, object> { ["出貨明細"] = firstLine, ["數量"] = 3 },
+                new Dictionary<string, object> { ["出貨明細"] = secondLine, ["數量"] = 4 });
+            var record = await w.Acc.GetAsync(sinv);
+            var l = await w.Acc.F("sinv-line");
+            Lines(w, record).Select(r => Str(r, l["品名"])).Should().Equal("六角螺絲", "六角螺絲");
+            Lines(w, record).Select(r => Num(r, l["單價"])).Should().Equal(100m, 100m);
+            await IssueOk(w, sinv);
+            (await ShipmentLineAsync(w, first, "已開票量")).Should().Be(3);
+            (await ShipmentLineAsync(w, second, "已開票量")).Should().Be(4);
+            (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(7);
+            (await HeaderAsync(w, sinv, "含稅總計")).Should().Be(735, "700 外加 5%");
+        }
+
+        [Fact]
+        public async Task T_IN4_InvoicedShipment_CannotBeCancelled_UntilTheInvoiceIsVoid()
+        {
+            var w = await OpenAsync();
+            var (order, lines) = await OrderAsync(w, (w.Goods, 10, 100));
+            var (shipment, shipLine) = await ShipAsync(w, order, lines[0], 6);
+            var draft = await R.OkAsync(await ConvertAsync(_admin, shipment, ShipmentToInvoice, (shipLine, 6)));
+            var issued = await IssueOk(w, Id(draft));
+            var no = Str(issued, (await w.Acc.F("sinv"))["內部單號"]);
+
+            var cancel = await w.Inv!.TransitionAsync(_admin, await w.Inv.GetAsync(shipment), "shipment", "已取消");
+            cancel.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await BodyOf(cancel)).Should().Contain(no!, "列出擋住的發票");
+
+            (await VoidAsync(w, Id(draft))).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await ShipmentLineAsync(w, shipment, "已開票量")).Should().Be(0, "作廢減回");
+            var ok = await w.Inv.TransitionAsync(_admin, await w.Inv.GetAsync(shipment), "shipment", "已取消");
+            ok.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(ok));
+        }
+
+        [Fact]
+        public async Task T_IN5_ServiceLine_InvoiceIsTheDelivery()
+        {
+            var w = await OpenAsync();
+            var service = await ItemAsync(_admin, "安裝服務", no: "S-001", price: 3000, type: "服務");
+            var (order, lines) = await OrderAsync(w, (service, 1, 3000));
+
+            var draft = await R.OkAsync(await ConvertAsync(_admin, order, ServiceToInvoice, (lines[0], 1)));
+            await IssueOk(w, Id(draft));
+            (await OrderLineAsync(w, order, lines[0], "已出貨量")).Should().Be(1, "服務列的交付就是開票");
+            (await OrderLineAsync(w, order, lines[0], "已開票量")).Should().Be(1);
+            var status = (await w.Sales!.KeysAsync(R.Order))["狀態"];
+            Str(await w.Sales.GetAsync(order), status).Should().Be(await w.Sales.OptionAsync(R.Order, "狀態", "已出貨"), "全部列都交付，訂單自動轉已出貨（結案照銷售既有流程）");
+
+            var voided = await VoidAsync(w, Id(draft));
+            if (voided.IsSuccessStatusCode)
+                (await OrderLineAsync(w, order, lines[0], "已出貨量")).Should().Be(0, "作廢減回交付");
+            else
+                voided.StatusCode.Should().Be(HttpStatusCode.Conflict, "訂單已完成鎖住下游時，作廢要先重開訂單：" + await BodyOf(voided));
+        }
+
+        [Fact]
+        public async Task T_IN6_AccountingOnly_ManualInvoice_TouchesNoCounters()
+        {
+            var w = await OpenAsync(sales: false, inventory: false);
+            var sinv = await InvoiceDraftAsync(w, null, Line("顧問費", 2, 1500));
+            await IssueOk(w, sinv);
+            (await VouchersOfAsync(w, sinv)).Should().ContainSingle("只開會計也能開立入帳");
+            var f = await w.Acc.F("sinv-line");
+            f.Keys.Should().NotContain(["出貨明細", "訂單明細"], "夥伴沒開，整合欄位不出現");
+        }
+
+        [Fact]
+        public async Task T_IN6_SalesWithoutAccounting_InvoicedQtyStaysZero_AndIsNotManual()
+        {
+            var s = new R(_app);
+            await s.OpenAsync("sales");
+            var item = await ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, unit: "盒", supply: "外購");
+            var customer = await PartnerAsync(_admin, "晨曦機械");
+            var o = await s.KeysAsync(R.Order);
+            var ol = await s.KeysAsync(R.OrderLine);
+            async Task<HttpResponseMessage> Post(decimal? invoiced)
+            {
+                var line = new Dictionary<string, object> { [ol["品項"]] = item, [ol["數量"]] = 5, [ol["單價"]] = 100 };
+                if (invoiced is { } q) line[ol["已開票量"]] = q;
+                return await _admin.PostAsJsonAsync($"{Base}/modules/{R.Order}/records", new
+                {
+                    values = new Dictionary<string, object> { [o["客戶"]] = customer },
+                    details = new Dictionary<string, object[]> { [R.OrderLine] = [new { values = line }] }
+                });
+            }
+            var manual = await Post(5);
+            manual.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await BodyOf(manual)).Should().Contain("已開票量由系統依下游單據計算，不能手動修改");
+            var created = await R.OkAsync(await Post(null));
+            var row = (await s.GetAsync(R.Id(created))).GetProperty("details").GetProperty(R.OrderLine)[0];
+            (Num(row, ol["已開票量"]) ?? 0).Should().Be(0, "沒開會計就沒有開票來源");
+        }
     }
 }
