@@ -181,12 +181,16 @@ public partial class ReportRunner
             expandChildren[i] = children;
         }
 
-        var all = StatementFormulas.Evaluate(layout.Lines, data, width);
+        // 公式引用資料列時，加總量值沒有資料（空集合的和）當 0，公式照算（s3c I-59：某一列本期沒有資料，引用它的公式不跟著空白）；
+        // 資料列本身照常顯示空白。平均、中位數、最小、最大沒有資料就沒有值，仍是空白
+        var sumColumn = columns.Select(c => d.Measures.First(m => m.Id == c.MeasureId).Kind == "sum").ToArray();
+        var operands = data.Select(row => row is null ? null : row.Select((v, c) => v ?? (sumColumn[c] ? 0m : null)).ToArray()).ToArray();
+        var all = StatementFormulas.Evaluate(layout.Lines, operands, width);
         var lines = new List<StatementLine>();
         for (var i = 0; i < layout.Lines.Count; i++)
         {
             var line = layout.Lines[i];
-            var values = line.Type == ReportLine.Types.Heading ? [] : (IReadOnlyList<decimal?>)all[i]!;
+            var values = line.Type == ReportLine.Types.Heading ? [] : (IReadOnlyList<decimal?>)(line.Type == ReportLine.Types.Data ? data[i] : all[i])!;
             var children = expandChildren.TryGetValue(i, out var c)
                 ? c.Select(x => new StatementLine(line.Id, ReportLine.Types.Data, x.Label, Math.Min(line.Indent + 1, ReportLine.MaxIndent), false,
                     line.Format ?? "number", line.Decimals, x.Values, x.Key)).ToList()

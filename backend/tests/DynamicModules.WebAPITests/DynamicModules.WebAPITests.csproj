@@ -35,6 +35,8 @@
   <ItemGroup>
     <!-- 範本機制的測試資料（tests/Fixtures/templates）複製到輸出目錄的 templates/；產品本身沒有內建範本 -->
     <None Include="..\Fixtures\templates\*.json" Link="templates\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 內建積木包的前一版（升級回歸用，取自出貨時的 commit）複製到輸出目錄的 apps-prev/ -->
+    <None Include="..\Fixtures\apps-prev\*.json" Link="apps-prev\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -12253,19 +12253,6 @@
               }
             },
             {
-              "code": "payableTax",
-              "type": "decimal",
-              "label": {
-                "zh-TW": "應納稅額影響",
-                "en-US": "Effect on tax payable",
-                "th": "ผลต่อภาษีที่ต้องชำระ",
-                "vi": "Ảnh hưởng thuế phải nộp"
-              },
-              "config": {
-                "scale": 6
-              }
-            },
-            {
               "code": "certPending",
               "type": "decimal",
               "label": {
@@ -14708,19 +14695,14 @@
             },
             {
               "id": "payable",
-              "type": "data",
+              "type": "formula",
               "label": {
                 "zh-TW": "本期應納（正）或留抵（負）",
                 "en-US": "Tax payable (positive) or credit (negative)",
                 "th": "ภาษีที่ต้องชำระ (บวก) หรือเครดิต (ลบ)",
                 "vi": "Thuế phải nộp (dương) hoặc được khấu trừ chuyển kỳ (âm)"
               },
-              "filters": [],
-              "valueField": {
-                "source": "main",
-                "field": "vat.payableTax",
-                "via": null
-              },
+              "expression": "{outTax} - {inGoodsTax} - {inAssetTax}",
               "negate": false,
               "indent": 0,
               "bold": true,
@@ -16622,13 +16604,6 @@
               }
             },
             {
-              "to": "vat.payableTax",
-              "formula": {
-                "side": "header",
-                "expr": "{sinv.baseTax}"
-              }
-            },
-            {
               "to": "vat.sourceNo",
               "from": {
                 "side": "header",
@@ -17326,13 +17301,6 @@
               "from": {
                 "side": "header",
                 "field": "sallow.certPending"
-              }
-            },
-            {
-              "to": "vat.payableTax",
-              "formula": {
-                "side": "header",
-                "expr": "0 - {sallow.baseTax}"
               }
             },
             {
@@ -18551,13 +18519,6 @@
               }
             },
             {
-              "to": "vat.payableTax",
-              "formula": {
-                "side": "header",
-                "expr": "0 - {pinv.baseTax} * {pinv.deductibleFlag}"
-              }
-            },
-            {
               "to": "vat.sourceNo",
               "from": {
                 "side": "header",
@@ -19316,13 +19277,6 @@
               "from": {
                 "side": "header",
                 "field": "pallow.invoice"
-              }
-            },
-            {
-              "to": "vat.payableTax",
-              "formula": {
-                "side": "header",
-                "expr": "{pallow.baseTax} * {pallow.deductibleFlag}"
               }
             },
             {
@@ -21294,8 +21248,7 @@
       "negate": [
         "vat.netBase",
         "vat.taxBase",
-        "vat.certPending",
-        "vat.payableTax"
+        "vat.certPending"
       ]
     }
   ],

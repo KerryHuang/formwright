@@ -313,12 +313,48 @@ public class ReportWindowStatementTests : ReportTestBase
             Line(r, "rev").Children!.Single(c => c.Label == "A1").Values.Should().Equal(new decimal?[] { 10, 20, 30, 60 });
             Line(r, "rev").Children!.Single(c => c.Label == "A2").Values.Should().Equal(new decimal?[] { null, null, 5, 5 });
             Line(r, "cogs").Values.Should().Equal(new decimal?[] { null, null, 9, 9 });
-            Line(r, "gp").Values.Should().Equal(new decimal?[] { null, null, 26, 56 }, "任一運算元空白則空白，合計欄獨立計算");
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 10, 20, 26, 56 }, "成本沒有資料的月份加總當 0（s3c I-59），合計欄獨立計算");
         }
         // 合計欄等於獨立重算的值
         var independent = await RunWith(Def(primary: MainF(Due), measures: [M("s", "sum", MainF(Amount))], filters: [F(MainF(Status), "eq", OptOpen)]), ReportEngineMode.SqlOnly, o);
         Line(sql, "rev").Values.Last().Should().Be(independent.Total!["s"]);
         JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+    }
+
+    /// <summary>
+    /// s3c I-59：公式引用的資料列沒有資料時，加總量值當 0（空集合的和），公式照算；資料列本身照常空白。
+    /// 平均之類的量值沒有資料就沒有值，公式仍是空白；除以 0 仍是空白。
+    /// </summary>
+    [Fact]
+    public async Task Statement_Formula_EmptySumLineCountsAsZero_LineItselfStaysBlank()
+    {
+        await Prepare();
+        await Seed("2026-10-05", "A1", 600, OptOpen);
+        var lines = new List<ReportLine>
+        {
+            Data("rev", "收入", [F(MainF(Status), "eq", OptOpen)]),
+            Data("cogs", "成本", [F(MainF(Status), "eq", OptDone)]),
+            Formula("gp", "毛利", "{rev} - {cogs}"),
+            Formula("ratio", "成本率", "{cogs} / {gp}", "percent"),
+            Formula("inverse", "收入對成本", "{rev} / {cogs}"),
+        };
+
+        var (memory, sql) = await Both(Statement(lines));
+
+        foreach (var r in new[] { memory, sql })
+        {
+            Line(r, "cogs").Values.Should().Equal(new decimal?[] { null }, "資料列本身照常空白");
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 600 });
+            Line(r, "ratio").Values.Should().Equal(new decimal?[] { 0 });
+            Line(r, "inverse").Values.Should().Equal(new decimal?[] { null }, "除以 0 仍是空白");
+        }
+        JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
+
+        var avg = Def(primary: MainF(Due), range: new ReportDateRange("thisMonth", null), measures: [W("a", "avg", MainF(Amount), null)]) with
+        { Layout = new ReportLayout(ReportLayout.Kinds.Statement, null, lines), Viz = "table" };
+        var (avgMemory, avgSql) = await Both(avg);
+        foreach (var r in new[] { avgMemory, avgSql })
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { null }, "平均沒有資料就沒有值，不當 0");
     }
 
     protected override void ConfigureServices(IServiceCollection services)

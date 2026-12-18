@@ -54,6 +54,10 @@ internal sealed class AccountingRig
         return new AccountingRig(admin, JsonSerializer.Deserialize<JsonElement>(text));
     }
 
+    /// <summary>已開啟（例：剛升級完）的會計：重新讀應用程式，模組清單以現況為準。</summary>
+    public static async Task<AccountingRig> AttachAsync(HttpClient admin) =>
+        new(admin, await JsonOf(await admin.GetAsync($"{Apps}/accounting")));
+
     private static async Task AssignAsync(HttpClient admin, string groupName, string userId)
     {
         var groups = await JsonOf(await admin.GetAsync($"{Base}/admin/groups"));
