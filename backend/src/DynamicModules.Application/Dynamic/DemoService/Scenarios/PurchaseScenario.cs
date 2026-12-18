@@ -1,6 +1,8 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ApprovalService;
+using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
+using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Domain.Approvals;
@@ -161,6 +163,53 @@ public sealed class PurchaseScenario : IDemoScenario
         PlanGraph(plan, suppliers[0]); // 放最後：不改動上面 9 張的隨機時間
         if (amendPo is not null) PlanPoAmend(plan, amendPo);
         PlanPalletPo(plan, suppliers[0]);
+        PlanRequisitions(plan);
+    }
+
+    /// <summary>請購單在 <see cref="DemoPlan.Records"/> 的鍵；依供應商轉出的採購單另放 <see cref="PrPoModule"/>（不混進到貨讀的 <see cref="PoModule"/>）。</summary>
+    public const string PrModule = "pur-pr", PrPoModule = "pur-pr-po";
+
+    /// <summary>請購人員（Demo 生管人員對到採購的「請購人員」群組，範圍本人：只看得到自己開的請購單）。</summary>
+    public const string Requester = "planner01";
+
+    /// <summary>請購示範的備註，走查與測試用它找單。</summary>
+    public const string PrConvertedRemark = "下月用料（依供應商轉兩張採購單）", PrBlockedRemark = "包材補貨（紙箱沒有主要供應商，轉採購會被擋）",
+        PrBuyerRemark = "採購自行請購（請購人員看不到）";
+
+    /// <summary>
+    /// 請購（s4p1 §16，時刻固定在 2 天前，不動亂數序列）：
+    /// 成功路徑：生管開三列（鋼材、合金鋼棒帶主要供應商昌盛鋼鐵；標準軸承帶宏達五金）送出 → 採購依供應商轉出兩張採購單 → 請購自動轉「已轉採購」。
+    /// 失敗分支：第二張有一列拋光砂紙沒有主要供應商、供應商空白，送出後轉採購會被擋（ConversionGroupEmpty，走查時在轉換視窗看到該列標紅）。
+    /// 另有一張採購人員自己開的草稿，請購人員看不到（範圍本人）。
+    /// </summary>
+    private static void PlanRequisitions(DemoPlan plan)
+    {
+        var day = plan.Today.AddDays(-2);
+        DateTime Clock(int hour, int minute = 0) => day.ToDateTime(new TimeOnly(hour, minute));
+        DemoRecord Requisition(DateTime at, string who, string label, string remark, (string Item, int Qty, int NeedIn)[] lines, bool submit)
+        {
+            var pr = plan.Create(PrModule, at, who, $"{label} 建立", ctx => new CreateRecordRequest(
+                ctx.Purchase!.Ids.ModuleKeys["pr"],
+                ctx.Purchase.Values("pr", ("needDate", Iso(day.AddDays(10))), ("remark", remark)),
+                Details: new()
+                {
+                    [ctx.Purchase.Ids.ModuleKeys["pr-line"]] = lines.Select(l => new DetailRowInput(null,
+                        ctx.Purchase.Values("pr-line", ("item", MasterScenario.ItemByNo(plan, l.Item).Id), ("qty", (decimal)l.Qty),
+                            ("needDate", Iso(day.AddDays(l.NeedIn)))), null)).ToList()
+                }));
+            if (submit)
+                plan.Update(pr, at.AddMinutes(10), who, $"{label} 送出", (ctx, r) =>
+                    new UpdateRecordRequest(r.Id, ctx.Purchase!.Values("pr", ("status", ctx.Purchase.Opt("pr", "submitted"))), r.RowVersion));
+            return pr;
+        }
+
+        (string Item, int Qty, int NeedIn)[] convertedLines = [("RM-001", 120, 10), ("RM-002", 80, 12), ("PT-001", 40, 8)];
+        var converted = Requisition(Clock(9), Requester, "請購單第 1 張", PrConvertedRemark, convertedLines, submit: true);
+        plan.Refresh(converted, Clock(10), Buyer, "請購單第 1 張 轉採購前重讀");
+        plan.Convert(PrPoModule, Clock(10, 5), Buyer, "請購單第 1 張 依供應商轉採購單", ctx => new ConvertRecordRequest(converted.Id, "pur-pr-to-po", null, null,
+            converted.DetailRows[ctx.Purchase!.Ids.ModuleKeys["pr-line"]].Select((l, i) => new ConvertLineInput(l.Id, convertedLines[i].Qty)).ToList()));
+        Requisition(Clock(11), Requester, "請購單第 2 張", PrBlockedRemark, [("PT-002", 30, 9), ("CS-002", 50, 9)], submit: true);
+        Requisition(Clock(14), Buyer, "請購單第 3 張", PrBuyerRemark, [("PT-001", 20, 14)], submit: false);
     }
 
     /// <summary>以棧板採購的單位換算示範單在 <see cref="DemoPlan.Records"/> 的鍵；庫存劇本把它分兩次轉進貨。</summary>

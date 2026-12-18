@@ -104,7 +104,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     private static readonly Dictionary<int, int[]> FormerCompanies = new() { [2] = [5], [4] = [8], [7] = [0, 3] };
 
     /// <summary>
-    /// 品項的建立者與建立日（距今天數），依這個順序取第一個開啟中且用到該品項的應用程式：庫存排最前，因為安全庫存是它貢獻的欄位；採購緊接在後（只開採購時由採購人員建立）。
+    /// 品項的建立者與建立日（距今天數），依這個順序取第一個開啟中且用到該品項的應用程式：庫存排最前；採購緊接在後（只開採購時由採購人員建立）。兩者的建立者（ops01、buyer01）都對到採購群組，寫得進採購貢獻的最低量與主要供應商。
     /// 建立日要早於最早引用品項的單據；款式比品項早一天。
     /// </summary>
     private static readonly (string App, string Creator, int FromDay)[] ItemCreators =
@@ -130,16 +130,22 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
 
     /// <summary>
     /// 品項：分類是成品的實物自製、其他實物外購、服務不設供應方式。<c>Price</c> 是參考售價、<c>Cost</c> 是進價（採購明細帶它）；
-    /// <c>Safety</c> 是安全庫存（庫存開啟時才寫）；<c>Classic</c> 表示屬於款式「經典款」。
+    /// <c>ReorderMin</c> 是最低量（採購貢獻，s4p D-06 取代原本的安全庫存；採購開啟時才寫）；<c>Classic</c> 表示屬於款式「經典款」。
+    /// <c>Supplier</c> 是主要供應商（採購貢獻，s4p §5.3；採購開啟時才寫），請購明細預設帶它。
     /// </summary>
     private sealed record ItemSpec(string No, string Name, string Category, string Unit, int Price, int Cost, string[] Apps,
-        int? Safety = null, bool Service = false, bool Classic = false);
+        int? ReorderMin = null, bool Service = false, bool Classic = false, string? Supplier = null);
+
+    /// <summary>主要供應商示範：請購轉採購依它拆成兩張（<see cref="PurchaseScenario"/>）。</summary>
+    public const string SteelSupplier = "昌盛鋼鐵", HardwareSupplier = "宏達五金";
 
     private static readonly ItemSpec[] Items =
     [
-        new("RM-001", "鋼材 S45C 板", "raw", "kg", 110, 85, Stock, 200), new("RM-002", "合金鋼棒", "raw", "kg", 156, 120, Stock, 150),
+        new("RM-001", "鋼材 S45C 板", "raw", "kg", 110, 85, Stock, 200, Supplier: SteelSupplier),
+        new("RM-002", "合金鋼棒", "raw", "kg", 156, 120, Stock, 150, Supplier: SteelSupplier),
         new("RM-003", "鋁錠", "raw", "kg", 140, 105, Made),
-        new("PT-001", "標準軸承", "part", "pcs", 234, 180, Stock, 50), new("PT-002", "標準襯套", "part", "pcs", 195, 150, Stock, 50),
+        new("PT-001", "標準軸承", "part", "pcs", 234, 180, Stock, 50, Supplier: HardwareSupplier),
+        new("PT-002", "標準襯套", "part", "pcs", 195, 150, Stock, 50, Supplier: HardwareSupplier),
         new("PT-003", "定位銷組", "part", "set", 830, 640, Stock, 20),
         new("CS-001", "潤滑油", "consumable", "L", 338, 260, Stock, 30), new("CS-002", "拋光砂紙", "consumable", "pack", 125, 95, Stock, 40),
         new("FG-001", "成品外殼", "finished", "pcs", 6800, 5200, SoldBought, 5),
@@ -243,7 +249,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         }
 
         if (apps.Contains(DemoCatalog.CrmAppId) && Needs[DemoCatalog.CrmAppId].Contacts) PlanCrmContacts(plan, partners);
-        PlanItems(plan, apps);
+        PlanItems(plan, apps, partners.Values);
         if (apps.Contains(DemoCatalog.SalesAppId)) PlanTolerances(plan, partners.Values);
         if (apps.Contains(DemoCatalog.SalesAppId)) PlanShowcaseContacts(plan, partners.Values);
         if (AddressCreators.FirstOrDefault(c => apps.Contains(c.App)).Creator is { } addressCreator)
@@ -420,7 +426,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         return found is null ? ServiceResult.NotFound(MessageRef.Literal($"找不到單位 {code}")) : ServiceResult.Success(found);
     }
 
-    private static void PlanItems(DemoPlan plan, IReadOnlyCollection<string> apps)
+    private static void PlanItems(DemoPlan plan, IReadOnlyCollection<string> apps, IEnumerable<DemoRecord> partners)
     {
         var today = plan.Today;
         var units = PlanUnits(plan, apps);
@@ -441,7 +447,9 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             }
             var type = spec.Service ? "service" : "goods";
             var style = spec.Classic ? classic : null;
-            var stocked = active.Contains(DemoCatalog.InventoryAppId);
+            var bought = active.Contains(DemoCatalog.PurchaseAppId);
+            var mainSupplier = spec.Supplier is { } supplierName
+                ? partners.FirstOrDefault(p => (string?)p.Facts["name"] == supplierName) : null;
             var record = plan.Create(ItemModule, plan.At(today.AddDays(fromDay)), creator, $"品項 {spec.No} 建立", ctx =>
             {
                 var m = ctx.Masters!;
@@ -453,9 +461,14 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
                     values[m.Key($"{ItemSymbol}.supplyType")] = m.Opt(ItemSymbol, spec.Category == "finished" ? "make" : "buy");
                 }
                 if (style is not null) values[m.Key($"{ItemSymbol}.style")] = System.Text.Json.JsonSerializer.SerializeToElement(style.Id);
-                // 安全庫存是庫存貢獻的欄位，在它的對照裡
-                if (stocked && spec.Safety is { } safety)
-                    values[ctx.Inventory!.Key($"{ItemSymbol}.safetyStock")] = System.Text.Json.JsonSerializer.SerializeToElement((decimal)safety);
+                // 最低量與主要供應商是採購貢獻的欄位，在它的對照裡
+                if (bought && ctx.Purchase is { } purchase)
+                {
+                    if (spec.ReorderMin is { } min)
+                        values[purchase.Key($"{ItemSymbol}.reorderMin")] = System.Text.Json.JsonSerializer.SerializeToElement((decimal)min);
+                    if (mainSupplier is not null)
+                        values[purchase.Key($"{ItemSymbol}.mainSupplier")] = System.Text.Json.JsonSerializer.SerializeToElement(mainSupplier.Id);
+                }
                 return new CreateRecordRequest(m.Ids.ModuleKeys[ItemSymbol], values);
             });
             record.Facts["no"] = spec.No;

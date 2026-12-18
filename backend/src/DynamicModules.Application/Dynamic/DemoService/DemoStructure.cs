@@ -79,7 +79,8 @@ public sealed class DemoStructure(
             // 生產查詢對到業務：訂單頁看工令進度；業務主管另由 AdjustProductionPermissionsAsync 補唯讀列（pb4 D-12a）
             (DemoCatalog.ProductionAppId, [("viewer", "sales"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")]),
             // 採購查詢對到倉管：倉管從採購單轉進貨要讀得到採購單（含單價）
-            (DemoCatalog.PurchaseAppId, [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "warehouse")]),
+            // 請購人員對到生管組（s4p1）：生管開請購單、範圍本人
+            (DemoCatalog.PurchaseAppId, [("requester", "planner"), ("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "warehouse")]),
             (DemoCatalog.InventoryAppId, [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")]),
             (DemoCatalog.MaintenanceAppId, [("maint", "maint"), ("floor", "floor")]),
             (DemoCatalog.QualityAppId, [("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")]),
