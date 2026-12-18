@@ -340,7 +340,16 @@ public class PurchaseRequisitionTests : IClassFixture<TestApp>
         put.StatusCode.Should().Be(HttpStatusCode.NotFound);
         // 採購人員看得到全部
         (await _buyer.GetAsync($"{Base}/records/{theirs.GetProperty("id").GetInt64()}")).StatusCode.Should().Be(HttpStatusCode.OK);
-        // 請購人員不能轉採購單（沒有採購單新增權）
-        (await ConvertAsync(_a, mine.GetProperty("id").GetInt64(), (Lines(w, mine)[0].GetProperty("id").GetInt64(), 1))).IsSuccessStatusCode.Should().BeFalse();
+        // 請購人員不能轉採購單（沒有採購單新增權）：自己已送出、供應商齊全的單，直接 POST convert 也被後端 403 擋下，不建單、請購狀態不變
+        var supplier = await PartnerAsync(_admin, "範圍測試供應商", "供應商");
+        var ready = await PrAsync(w, _a, new PrLine(await ItemWithSupplierAsync(w, "範圍測試品二", supplier), 3, "2027-01-10"));
+        var readyId = ready.GetProperty("id").GetInt64();
+        await StatusAsync(w, _a, readyId, "已送出");
+        var before = PoCount(w);
+        var denied = await ConvertAsync(_a, readyId, (Lines(w, ready)[0].GetProperty("id").GetInt64(), 3));
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden, await denied.Content.ReadAsStringAsync());
+        PoCount(w).Should().Be(before);
+        (await StatusOf(w, readyId)).Should().Be(w.Options["已送出"].GetString());
+        (await _a.GetAsync($"{Base}/records/{readyId}/conversions/{Conversion}/inputs")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }
