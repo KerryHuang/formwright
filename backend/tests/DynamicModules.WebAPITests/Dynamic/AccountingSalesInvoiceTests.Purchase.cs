@@ -590,6 +590,7 @@ public abstract partial class AccountingSalesInvoiceTests
             (collectible.GetProperty("type").GetString(), collectible.GetProperty("resultType").GetString(), collectible.GetProperty("scaleFrom").GetBoolean())
                 .Should().Be(("formula", "currency", true));
             columns.Single(c => c.GetProperty("key").GetString() == hf["發票號碼"]).TryGetProperty("format", out _).Should().BeFalse();
+            columns.Select(c => c.GetProperty("key").GetString()).Should().NotContain([hf["未付金額"], hf["未付本位幣"]], "隱藏欄位在欄資訊裡也缺席");
 
             var kind = await w.Acc.Opt("payment-line", "類別", "沖發票");
             var preview = await As(Cashier).PostAsJsonAsync($"{Base}/modules/{w.Acc.Key("payment-line")}/rows/preview", new
@@ -607,13 +608,19 @@ public abstract partial class AccountingSalesInvoiceTests
             var body = await BodyOf(created);
             created.StatusCode.Should().Be(HttpStatusCode.Created, body);
             body.Should().NotContain(open, "存檔回應不帶隱藏的未付金額");
+            // 目的欄位直接斷言缺席或 JSON null（修正第三輪建議 3），不只靠字串比對
+            static void AbsentOrNull(JsonElement row, string key, string where) =>
+                (!row.GetProperty("values").TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null).Should().BeTrue($"{where}：{row}");
+            foreach (var target in new[] { "挑選時發票未付", "挑選時發票未付本位幣" })
+                AbsentOrNull(PLines(w, JsonDocument.Parse(body).RootElement, "payment-line").Single(), l[target], "存檔回應");
             var id = Id(JsonDocument.Parse(body).RootElement);
             var reread = await As(Cashier).GetAsync($"{Base}/records/{id}");
             var rereadBody = await BodyOf(reread);
             reread.StatusCode.Should().Be(HttpStatusCode.OK, rereadBody);
             rereadBody.Should().NotContain(open, "重讀不帶隱藏的未付金額");
             var row = PLines(w, JsonDocument.Parse(rereadBody).RootElement, "payment-line").Single();
-            Num(row, l["挑選時發票未付"]).Should().BeNull("出納讀不到來源的未付，不推得");
+            foreach (var target in new[] { "挑選時發票未付", "挑選時發票未付本位幣" })
+                AbsentOrNull(row, l[target], "重讀（出納讀不到來源的未付，不推得）");
             Num(row, l["金額"]).Should().Be(500);
         }
 

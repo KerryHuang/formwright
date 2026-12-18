@@ -19,6 +19,8 @@ describe('lineOptionCell', () => {
     expect(lineOptionCell('1234.50', col({ type: 'currency', scale: 2, scaleFrom: false }), 'zh-TW')).toBe('1,234.50');
     expect(lineOptionCell('11957.000000', col({ type: 'formula', scale: 6, resultType: 'number', scaleFrom: true }), 'zh-TW')).toBe('11957');
     expect(lineOptionCell('AB-001', col(null), 'zh-TW')).toBe('AB-001');
+    // 有金額格式但文字不是數字（解析失敗）：照伺服器文字，不顯示 NaN 或空白
+    expect(lineOptionCell('AB-001', col({ type: 'currency', scale: 6, scaleFrom: true }), 'zh-TW')).toBe('AB-001');
     expect(lineOptionCell('', col({ type: 'currency', scale: 6, scaleFrom: true }), 'zh-TW')).toBe('');
     expect(lineOptionCell(undefined, col({ type: 'currency', scale: 6, scaleFrom: true }), 'zh-TW')).toBe('');
   });
