@@ -578,7 +578,7 @@ public class ReportWindowStatementTests : ReportTestBase
     /// 收入只有期初窗口有記錄、成本只有本期有記錄：期初欄成本零筆來源 → 毛利 10；本期欄收入零筆來源 → 毛利 -100。
     /// </summary>
     [Fact]
-    public async Task Statement_WindowMissingGroup_SourceCountIsZero_BothEnginesIdentical()
+    public async Task Statement_WindowWithoutSourceRows_FormulaTreatsSumAsZero_BothEnginesIdentical()
     {
         await Prepare();
         await Seed("2026-09-10", "A1", 10, OptOpen);
@@ -625,7 +625,7 @@ public class ReportWindowStatementTests : ReportTestBase
         auto.Engine.Should().Be("memory");
         auto.FallbackReasons.Should().Contain("statementTooWide");
         auto.Statement!.Columns.Should().HaveCount(20, "伴隨量值不成為欄");
-        Line(auto, "gp").Values.Should().OnlyContain(v => v == 1600m);
+        Line(auto, "gp").Values.Should().Equal(Enumerable.Repeat<decimal?>(1600m, 20));
         JsonSerializer.Serialize(auto.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
     }
 
