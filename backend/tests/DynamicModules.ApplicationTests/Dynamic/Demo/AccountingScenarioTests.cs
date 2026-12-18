@@ -1,6 +1,8 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Dynamic.ConversionService.Data;
+using DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions;
 using DynamicModules.Application.Dynamic.DemoService;
 using DynamicModules.Application.Dynamic.DemoService.Scenarios;
 using DynamicModules.Application.Dynamic.PeriodLockService;
@@ -229,5 +231,28 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         }, duplicate.RowVersion));
         post.IsSuccess.Should().BeFalse("同供應商同號碼");
         string.Join(";", post.Errors.SelectMany(e => e.Value)).Should().Contain("這個供應商的發票號碼已登錄過");
+    }
+
+    /// <summary>
+    /// s3c6 走查 9(b)：Demo 的到貨（已轉成進項發票）在會計主管與採購人員眼中仍有「進貨單轉進項發票」，
+    /// 已全數開票的列剩餘量 0，轉出的發票列在已轉出單據。
+    /// </summary>
+    [Fact]
+    public async Task ReceiptToPurchaseInvoice_ListedOnTheDemoReceipt()
+    {
+        fx.Generated();
+        var (no, from) = (await fx.Key("acc-pinv", "發票號碼"), await fx.Key("acc-pinv", "來源進貨單"));
+        var invoice = (await fx.Records("acc-pinv")).Single(r => DemoGeneratedFixture.Text(r, no) == AccountingScenario.ReceiptInvoiceNo);
+        var receiptId = invoice.Values[from]!.Value is { ValueKind: JsonValueKind.Number } n ? n.GetInt64() : long.Parse(invoice.Values[from]!.Value.GetString()!);
+        foreach (var user in new[] { AccountingScenario.Manager, AccountingScenario.Clerk })
+        {
+            var result = await fx.As(user, new GetRecordConversionsRequest(receiptId));
+            result.IsSuccess.Should().BeTrue(user + "：" + result.Message);
+            var c = ((List<ConversionAvailability>)result.Data!).SingleOrDefault(x => x.Key == "acc-receipt-to-pinv");
+            c.Should().NotBeNull(user);
+            c!.Targets.Select(t => t.Id).Should().Contain(invoice.Id, user);
+            c.Lines!.Should().OnlyContain(l => l.Remaining == 0, user + "：到貨全數開票");
+            c.Allowed.Should().BeTrue(user + "：" + c.Reason);
+        }
     }
 }
