@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildConversion, canConvert, convertLines, defaultQuantities, draftFromConversion, emptyConversionDraft, quantityError,
+  buildConversion, canConvert, convertLines, defaultQuantities, draftFromConversion, emptyConversionDraft, groupPreview, quantityError,
   quantityErrors, serverLineErrors,
 } from './conversion';
 import type { Conversion, ConversionLineStatus } from './types';
@@ -48,6 +48,25 @@ describe('quantities', () => {
   });
 });
 
+describe('group preview (s4p K-08)', () => {
+  const grouped = (lineId: number, key: string | undefined, label: string): ConversionLineStatus =>
+    ({ ...line(lineId, 10, 0), group: key === undefined ? { label } : { key, label } });
+  it('lists groups in first-seen order with line counts, only for lines converted this time', () => {
+    const ls = [grouped(1, '7', '甲木材行'), grouped(2, '8', '乙五金行'), grouped(3, '7', '甲木材行'), grouped(4, '9', '丙木業')];
+    expect(groupPreview(ls, { 1: 20, 2: 1, 3: 3, 4: 0 })).toEqual({
+      groups: [{ key: '7', label: '甲木材行', lines: 2 }, { key: '8', label: '乙五金行', lines: 1 }], blanks: [],
+    });
+  });
+  it('flags a blank group value as a line that cannot be converted', () => {
+    const ls = [grouped(1, '7', '甲木材行'), grouped(2, undefined, '')];
+    expect(groupPreview(ls, { 1: 20, 2: 5 })!.blanks).toEqual([2]);
+    expect(groupPreview(ls, { 1: 20, 2: 0 })!.blanks).toEqual([]);
+  });
+  it('is undefined when the conversion does not group', () => {
+    expect(groupPreview(lines, { 1: 6 })).toBeUndefined();
+  });
+});
+
 describe('conversion draft', () => {
   const conversion: Conversion = {
     key: 'quote-to-order', name: { 'zh-TW': 'A 轉 B' }, sourceModuleKey: 'quote', targetModuleKey: 'order', active: true,
@@ -81,6 +100,20 @@ describe('conversion draft', () => {
     const d = draftFromConversion(saved);
     d.tolerancePercent = 5;
     expect(buildConversion(d)!.definition.lines).not.toHaveProperty('subLines');
+  });
+  it('K-01: a loaded groupBy always goes back (leaving it out clears it); clearing sends null; headerFromLines is never sent', () => {
+    const groupBy = [{ fieldId: 33, to: 72 }];
+    const saved: Conversion = {
+      ...conversion,
+      definition: { ...conversion.definition, lines: { ...conversion.definition.lines!, groupBy, headerFromLines: [{ fn: 'min', from: 34, to: 73 }] } },
+    };
+    const out = buildConversion(draftFromConversion(saved))!;
+    expect(out.definition.lines!.groupBy).toEqual(groupBy);
+    expect(out.definition.lines).not.toHaveProperty('headerFromLines');
+    const d = draftFromConversion(saved);
+    d.groupBy = [];
+    expect(buildConversion(d)!.definition.lines!.groupBy).toBeNull();
+    expect(buildConversion(draftFromConversion(conversion))!.definition.lines).not.toHaveProperty('groupBy');
   });
   it('builds a header-only conversion without lines', () => {
     const header: Conversion = { ...conversion, definition: { sourceStates: [], header: conversion.definition.header } };

@@ -12,7 +12,7 @@ import ConversionEditorDialog from './ConversionEditorDialog.vue';
 vi.mock('src/services/api/dynamic-api', () => ({
   dynamicApi: {
     updateConversion: vi.fn(), createConversion: vi.fn(), getModules: vi.fn(), getModule: vi.fn(), getWorkflow: vi.fn(),
-    getConversionWhereOptions: vi.fn(),
+    getConversionWhereOptions: vi.fn(), getConversionGroupOptions: vi.fn(),
   },
 }));
 const api = vi.mocked(dynamicApi);
@@ -306,5 +306,67 @@ describe('ConversionEditorDialog 扣量履約欄位（s2e §5.6、D-F3）', () =
     await mountDialog(c);
     expect(q('conversion-same')?.textContent).toContain('來源採購');
     expect(q('conversion-same')?.querySelector('input, select')).toBeNull();
+  });
+});
+
+describe('ConversionEditorDialog 依欄位分組（s4p K-01、K-08）', () => {
+  const groupOptions = {
+    sources: [
+      { label: '採購明細', fields: [{ fieldId: 31, label: '品項', kind: 'reference:item' }, { fieldId: 32, label: '數量', kind: 'integer' }] },
+      { viaFieldId: 31, label: '品項', fields: [{ fieldId: 42, label: '主要供應商', kind: 'reference:partner' }] },
+    ],
+    targets: [{ fieldId: 72, label: '供應商', kind: 'reference:partner' }, { fieldId: 73, label: '批次', kind: 'integer' }],
+    maxKeys: 3,
+  };
+  const grouped = (groupBy: NonNullable<Conversion['definition']['lines']>['groupBy'], headerFromLines?: { fn: 'min' | 'max'; from: number; to: number }[]): Conversion => {
+    const c = conversion();
+    return { ...c, definition: { ...c.definition, lines: { ...c.definition.lines!, groupBy, ...(headerFromLines && { headerFromLines }) } } };
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    api.getModules.mockResolvedValue(Object.values(modules).map((m) => ({
+      id: m.id, key: m.key, programCode: 'P', name: m.name, status: 'Active', version: 1, kind: 'standalone', detailOf: m.detailOf,
+    })) as never);
+    api.getModule.mockImplementation(async (k) => modules[k]!);
+    api.getWorkflow.mockRejectedValue({ status: 404 });
+    api.getConversionWhereOptions.mockResolvedValue(whereOptions);
+    api.getConversionGroupOptions.mockResolvedValue(groupOptions);
+    api.updateConversion.mockImplementation(async (_k, c) => c);
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('keeps a loaded groupBy and never sends headerFromLines; shows how many header values come from the lines', async () => {
+    const c = grouped([{ viaFieldId: 31, fieldId: 42, to: 72 }], [{ fn: 'min', from: 32, to: 73 }]);
+    const w = await mountDialog(c);
+    expect(api.getConversionGroupOptions).toHaveBeenCalledWith('po-line', 'receipt');
+    expect(q('conversion-group-header-from-lines')!.textContent).toContain('1');
+    await save();
+    expect(sent().definition.lines!.groupBy).toEqual([{ viaFieldId: 31, fieldId: 42, to: 72 }]);
+    expect(sent().definition.lines).not.toHaveProperty('headerFromLines');
+    w.unmount();
+  });
+
+  it('offers only target fields of the same kind, then sends the pair', async () => {
+    const w = await mountDialog(conversion());
+    await click(q('conversion-group-add'));
+    expect(optionsOf(w, 'conversion-group-field-0').map((o) => o.label)).toEqual(['品項', '數量', '品項／主要供應商']);
+    await pick(w, 'conversion-group-field-0', '31:42');
+    expect(optionsOf(w, 'conversion-group-to-0').map((o) => o.label)).toEqual(['供應商']);
+    await pick(w, 'conversion-group-to-0', 72);
+    await save();
+    expect(sent().definition.lines!.groupBy).toEqual([{ viaFieldId: 31, fieldId: 42, to: 72 }]);
+    w.unmount();
+  });
+
+  it('one per line replaces the field pairs; clearing sends null', async () => {
+    const w = await mountDialog(grouped([{ fieldId: 32, to: 73 }]));
+    await click(q('conversion-group-row'));
+    await save();
+    expect(sent().definition.lines!.groupBy).toEqual([{ row: true }]);
+    await click(q('conversion-group-clear'));
+    await save();
+    expect(sent().definition.lines!.groupBy).toBeNull();
+    w.unmount();
   });
 });

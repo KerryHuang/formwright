@@ -8,9 +8,9 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useConversionInputs, useConvertRecord } from 'src/application/dynamic/queries/conversions-queries';
 import { fetchModuleSchema, useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
-import { canConvert, convertLines, defaultQuantities, lineErrorKey, quantityErrors, serverLineErrors } from 'src/domain/dynamic/conversion';
+import { canConvert, convertLines, defaultQuantities, groupPreview, lineErrorKey, quantityErrors, serverLineErrors } from 'src/domain/dynamic/conversion';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { ConvertBody, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
+import type { ConvertBody, ConvertedTargetResult, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
 import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
@@ -52,12 +52,15 @@ const inputsReady = computed(() => !loadFailed.value && !inputsQuery.isPending.v
 const requiredKeys = computed(() => new Set(inputsQuery.data.value ?? []));
 const inputsFilled = computed(() => inputFields.value.every((f) => !requiredKeys.value.has(f.key) || !isBlank(formValues[f.key])));
 const quantities = reactive<Record<number, number | null>>({});
+// 建出多張時留在視窗列出結果，逐張可點；只有一張照舊直接開啟
+const created = ref<ConvertedTargetResult[]>([]);
 const serverErrors = ref(new Map<number, string[]>());
 // New per opened dialog; a resend after a failure reuses it, a success or a 422 (same key, other content) replaces it.
 let idempotencyKey = newIdempotencyKey();
 watch(() => [props.modelValue, props.conversion] as const, ([open]) => {
   if (!open) return;
   idempotencyKey = newIdempotencyKey();
+  created.value = [];
   serverErrors.value = new Map();
   resetForm({ values: {} });
   extraKeys.value = [];
@@ -78,8 +81,13 @@ const errorText = (lineId: number) => {
   const server = serverErrors.value.get(lineId);
   return server ? joinList(server) : undefined;
 };
+// 分組拆單的預覽（K-08）：分組值由伺服器依讀者權限算好；空白的列標紅，有空白列時不能送出（伺服器也會整筆擋下）。
+const preview = computed(() => (lines.value ? groupPreview(lines.value, quantities) : undefined));
+const blankLines = computed(() => new Set(preview.value?.blanks ?? []));
+const targetName = computed(() => resolveI18n(props.conversion.targetName, locale.value));
+const groupSummary = computed(() => joinList((preview.value?.groups ?? []).map((g) => t('docflow.convert.group.item', { label: g.label, n: g.lines }))));
 // A header conversion has no lines to check; a line conversion needs at least one line above 0.
-const valid = computed(() => (lines.value ? canConvert(lines.value, quantities) : true) && inputsReady.value && inputsFilled.value);
+const valid = computed(() => (lines.value ? canConvert(lines.value, quantities) : true) && inputsReady.value && inputsFilled.value && !blankLines.value.size);
 
 const setQuantity = (lineId: number, v: string | number | null) => {
   serverErrors.value.delete(lineId);
@@ -131,10 +139,14 @@ async function submit() {
   try {
     const rec = await convert.mutateAsync({ id: props.recordId, key: props.conversion.key, body, idempotencyKey });
     idempotencyKey = newIdempotencyKey();
-    emit('update:modelValue', false);
     $q.notify({ type: 'positive', message: t('docflow.convert.done') });
     // Copied values the server left blank (not under this record's parent): one line each, kept until closed.
     rec.notices?.forEach((message) => $q.notify({ type: 'warning', message, timeout: 0, closeBtn: true }));
+    if ((rec.created?.length ?? 0) > 1) {
+      created.value = rec.created!;
+      return;
+    }
+    emit('update:modelValue', false);
     await router.push(`/dynamic/${rec.moduleKey}/${rec.id}`);
   } catch (e) {
     const err = e as ApiError;
@@ -160,7 +172,19 @@ async function submit() {
   <q-dialog :model-value="modelValue" persistent @update:model-value="(v) => emit('update:modelValue', v)">
     <q-card style="min-width: 640px; max-width: 95vw" data-testid="convert-dialog">
       <q-card-section class="text-h6">{{ t('docflow.convert.title', { name: resolveI18n(conversion.targetName, locale) }) }}</q-card-section>
-      <q-card-section v-if="loadFailed" class="text-negative" data-testid="convert-inputs-failed">{{ t('docflow.convert.inputsFailed') }}</q-card-section>
+      <q-card-section v-if="created.length" data-testid="convert-created">
+        <div class="q-mb-sm">{{ t('docflow.convert.group.created', { n: created.length, name: targetName }) }}</div>
+        <q-list bordered separator>
+          <q-item v-for="c in created" :key="c.id" clickable :to="`/dynamic/${c.moduleKey}/${c.id}`" :data-testid="`convert-created-${c.id}`">
+            <q-item-section>
+              <q-item-label>{{ c.title }}</q-item-label>
+              <q-item-label caption>{{ t('docflow.convert.group.item', { label: c.groups.join('／'), n: c.lineCount }) }}</q-item-label>
+            </q-item-section>
+            <q-item-section side><q-icon name="chevron_right" /></q-item-section>
+          </q-item>
+        </q-list>
+      </q-card-section>
+      <q-card-section v-else-if="loadFailed" class="text-negative" data-testid="convert-inputs-failed">{{ t('docflow.convert.inputsFailed') }}</q-card-section>
       <q-card-section v-else-if="!inputsReady" class="text-muted" data-testid="convert-inputs-loading">{{ t('docflow.convert.loadingInputs') }}</q-card-section>
       <q-card-section v-else-if="inputFields.length" data-testid="convert-inputs">
         <div class="q-mb-sm">{{ t('docflow.convert.fillRequired') }}</div>
@@ -170,7 +194,7 @@ async function submit() {
           </div>
         </div>
       </q-card-section>
-      <q-card-section v-if="lines">
+      <q-card-section v-if="lines && !created.length">
         <div v-if="!lines.length" class="text-muted">{{ t('docflow.convert.noLines') }}</div>
         <q-markup-table v-else flat bordered dense wrap-cells>
           <thead>
@@ -183,9 +207,12 @@ async function submit() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="l in lines" :key="l.lineId" :data-testid="`convert-line-${l.lineId}`">
+            <tr v-for="l in lines" :key="l.lineId" :class="{ 'text-negative': blankLines.has(l.lineId) }" :data-testid="`convert-line-${l.lineId}`">
               <td class="text-left">
                 {{ l.title }}
+                <div v-if="l.group" class="text-caption" :class="blankLines.has(l.lineId) ? 'text-negative' : 'text-muted'" :data-testid="`convert-line-group-${l.lineId}`">
+                  {{ l.group.key === undefined ? t('docflow.convert.group.blank', { field: conversion.groupFields ?? '' }) : `${conversion.groupFields}：${l.group.label}` }}
+                </div>
                 <div v-if="perLine && lineTolerance(l) > 0" class="text-caption text-muted" :data-testid="`convert-line-tolerance-${l.lineId}`">
                   {{ t('docflow.convert.lineTolerance', { p: lineTolerance(l) }) }}
                 </div>
@@ -206,10 +233,19 @@ async function submit() {
         <div v-if="lines.length && !perLine && conversion.tolerancePercent > 0" class="text-caption q-mt-sm" data-testid="convert-tolerance-hint">
           {{ t('docflow.convert.toleranceHint', { p: conversion.tolerancePercent }) }}
         </div>
+        <div v-if="preview && preview.groups.length" class="q-mt-sm" data-testid="convert-group-preview">
+          {{ t('docflow.convert.group.preview', { n: preview.groups.length, name: targetName, list: groupSummary }) }}
+        </div>
+        <div v-if="blankLines.size" class="text-negative q-mt-xs" data-testid="convert-group-blank">
+          {{ t('docflow.convert.group.blocked', { field: conversion.groupFields ?? '' }) }}
+        </div>
         <div class="text-caption text-muted q-mt-sm">{{ t('docflow.convert.hint') }}</div>
       </q-card-section>
-      <q-card-section v-else>{{ t('docflow.convert.headerOnly', { name: resolveI18n(conversion.targetName, locale) }) }}</q-card-section>
-      <q-card-actions align="right">
+      <q-card-section v-else-if="!created.length">{{ t('docflow.convert.headerOnly', { name: resolveI18n(conversion.targetName, locale) }) }}</q-card-section>
+      <q-card-actions v-if="created.length" align="right">
+        <q-btn flat :label="t('docflow.convert.group.close')" data-testid="convert-created-close" @click="emit('update:modelValue', false)" />
+      </q-card-actions>
+      <q-card-actions v-else align="right">
         <q-btn flat :label="t('dynamic.cancel')" data-testid="convert-cancel" @click="emit('update:modelValue', false)" />
         <q-btn color="primary" :label="t('docflow.convert.submit')" :disable="!valid" :loading="convert.isPending.value" data-testid="convert-submit" @click="submit" />
       </q-card-actions>

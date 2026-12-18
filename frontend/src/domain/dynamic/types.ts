@@ -938,6 +938,23 @@ export interface ConversionLines {
   } | null;
   /** 任一成立的明細條件（s3c K-11）：由積木包宣告，設計器只顯示提示；存檔不帶、後端保留原值。 */
   anyOf?: ConversionLineWhere[] | null;
+  /**
+   * 依欄位分組拆單（s4p K-01）：同一組的列建成一張目標，分組值寫進目標表頭的 `to`。`{ row: true }` 是每列一張（只能單獨一項）。
+   * 存檔不帶或帶 null 會清掉。
+   */
+  groupBy?: ConversionGroupKey[] | null;
+  /** 表頭取同組明細的最小／最大值（要有 groupBy）。由積木包宣告，設計器存檔不帶、後端保留原值；清掉分組時一起清掉。 */
+  headerFromLines?: { fn: 'min' | 'max'; from: number; to: number }[] | null;
+}
+
+export interface ConversionGroupKey { viaFieldId?: number | null; fieldId?: number | null; to?: number | null; row?: boolean | null }
+
+/** 設計器的分組候選（GET modules/{key}/conversion-group-options）：`kind` 相同的來源與目標才能配對（參照要指向同一個模組）。 */
+export interface ConversionGroupOptions {
+  sources: { viaFieldId?: number; label: string; fields: { fieldId: number; label: string; kind: string }[] }[];
+  targets: { fieldId: number; label: string; kind: string }[];
+  /** 分組最多幾項（伺服器的技術限制，前端不另寫）。 */
+  maxKeys: number;
 }
 
 /**
@@ -980,6 +997,8 @@ export interface ConversionLineStatus {
   maxQuantity: number;
   /** The line's effective tolerance percent (line value, else the conversion's; 0 when unset). */
   tolerancePercent?: number;
+  /** 分組拆單時這一列的分組值（伺服器依讀者權限算好）；沒有 `key` 表示空白（這列轉不了）。 */
+  group?: { key?: string; label: string; hidden?: boolean };
 }
 
 export interface ConvertedTarget { id: number; title: string; moduleKey: string }
@@ -996,11 +1015,18 @@ export interface RecordConversion {
   targets: ConvertedTarget[];
   /** The conversion's over-conversion tolerance; 0 when unset. */
   tolerancePercent: number;
+  /** 分組拆單時的分組欄位名稱（多個以「／」接）；沒分組時沒有。 */
+  groupFields?: string;
 }
+
+/** 一次轉換建出的一張目標（分組拆單時有多張）。 */
+export interface ConvertedTargetResult { id: number; moduleKey: string; title: string; groups: string[]; lineCount: number; notices?: string[] }
 
 /** The record a conversion created, plus one sentence per copied value that was not carried over. */
 export interface ConvertedRecord extends DynamicRecord {
   notices?: string[];
+  /** 這次建出的全部目標，依建立順序；第一張就是這筆記錄本身（舊欄位）。 */
+  created?: ConvertedTargetResult[];
 }
 
 export interface ConvertBody {

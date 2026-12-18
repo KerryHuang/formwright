@@ -1,5 +1,5 @@
 import { completeMap } from './fill';
-import type { Conversion, ConversionDefinition, ConversionLineStatus, ConversionLineWhere, ConvertBody, I18nText } from './types';
+import type { Conversion, ConversionDefinition, ConversionGroupKey, ConversionLineStatus, ConversionLineWhere, ConvertBody, I18nText } from './types';
 
 export type QuantityError = 'invalid' | 'negative' | 'exceeds';
 
@@ -62,6 +62,29 @@ export function serverLineErrors(
   return out;
 }
 
+/** 分組預覽的一組：分組值（伺服器給的顯示文字）與這次要轉的列數。 */
+export interface GroupPreviewItem { key: string; label: string; lines: number }
+
+/**
+ * 分組拆單的預覽（s4p K-08）：只看這次數量大於 0 的列，依第一次出現的順序列出各組；`blanks` 是分組值空白的列（轉不了，整筆會被擋）。
+ * 轉換沒有分組（列上沒有 group）時回 undefined。
+ */
+export function groupPreview(lines: ConversionLineStatus[], quantities: Record<number, unknown>):
+  { groups: GroupPreviewItem[]; blanks: number[] } | undefined {
+  if (!lines.some((l) => l.group)) return undefined;
+  const groups = new Map<string, GroupPreviewItem>();
+  const blanks: number[] = [];
+  for (const l of lines) {
+    if (!((quantities[l.lineId] as number) > 0)) continue;
+    const key = l.group?.key;
+    if (key === undefined) { blanks.push(l.lineId); continue; }
+    const g = groups.get(key);
+    if (g) g.lines += 1;
+    else groups.set(key, { key, label: l.group!.label, lines: 1 });
+  }
+  return { groups: [...groups.values()], blanks };
+}
+
 // ---- designer draft ----
 
 export interface MapRow { from: number | null; to: number | null }
@@ -85,6 +108,8 @@ export interface ConversionDraft {
   tolerancePercent: number | null;
   /** undefined: the conversion has no line condition; null: the user cleared it. */
   where?: WhereDraft | null;
+  /** 依欄位分組：undefined 是沒設定過；null 或空陣列是使用者清掉。未選完的項目 fieldId／to 是 null，送出時伺服器會指出缺什麼。 */
+  groupBy?: ConversionGroupKey[] | null;
 }
 
 /** A line condition being edited; `fieldId` is null until a dropdown is picked. */
@@ -106,6 +131,7 @@ export function draftFromConversion(c: Conversion): ConversionDraft {
     sourceLineFieldId: l?.sourceLineFieldId ?? null, quantityFrom: l?.quantity.from ?? null, quantityTo: l?.quantity.to ?? null,
     linesCopy: l ? l.copy.map((m) => ({ ...m })) : [], tolerancePercent: l?.tolerancePercent ?? null,
     ...(l?.where && { where: { ...l.where, optionIds: [...l.where.optionIds] } }),
+    ...(l?.groupBy && { groupBy: l.groupBy.map((g) => ({ ...g })) }),
   };
 }
 
@@ -123,6 +149,8 @@ export function buildConversion(d: ConversionDraft): Conversion | undefined {
       // Saving without the condition clears it, so a loaded one always goes back. A half-filled one is sent as is (field 0)
       // so the server says what is missing.
       ...(d.where !== undefined && { where: d.where && { ...d.where, fieldId: d.where.fieldId ?? 0 } }),
+      // 載入的分組一定要帶回去（不帶＝清掉）；清空時送 null。表頭彙總（headerFromLines）不帶，後端保留原值。
+      ...(d.groupBy !== undefined && { groupBy: d.groupBy?.length ? d.groupBy.map((g) => ({ ...g })) : null }),
     };
   }
   return {

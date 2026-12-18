@@ -153,6 +153,61 @@ describe('ConvertDialog', () => {
     w.unmount();
   });
 
+  describe('T-P07 分組拆單（s4p K-08）', () => {
+    const grouped = (lineId: number, key: string | undefined, label: string) =>
+      ({ ...line(lineId, 10, 0), title: `品項${lineId}`, group: key === undefined ? { label } : { key, label } });
+    const pr = (lines: ReturnType<typeof grouped>[]) => conversion({
+      key: 'pur-pr-to-po', targetName: { 'zh-TW': '採購單' }, groupFields: '供應商', lines,
+    });
+
+    it('previews how many targets and the lines per group, from the server-side group values', async () => {
+      const { w } = await mountDialog(pr([grouped(1, '7', '甲木材行'), grouped(2, '8', '乙五金行'), grouped(3, '7', '甲木材行')]));
+      expect(document.body.querySelector('[data-testid="convert-group-preview"]')!.textContent!.trim())
+        .toBe('將產生 2 張採購單：甲木材行 2 列、乙五金行 1 列');
+      expect(document.body.querySelector('[data-testid="convert-line-group-2"]')!.textContent).toContain('供應商：乙五金行');
+      // 本次數量改成 0 的列不算
+      await type(2, '0');
+      expect(document.body.querySelector('[data-testid="convert-group-preview"]')!.textContent).toContain('將產生 1 張採購單');
+      w.unmount();
+    });
+
+    it('marks a line without a group value in red and blocks convert until it is left out', async () => {
+      const { w } = await mountDialog(pr([grouped(1, '7', '甲木材行'), grouped(2, undefined, '')]));
+      const row = document.body.querySelector('[data-testid="convert-line-2"]')!;
+      expect(row.classList.contains('text-negative')).toBe(true);
+      expect(row.textContent).toContain('「供應商」沒有值');
+      expect(document.body.querySelector('[data-testid="convert-group-blank"]')).not.toBeNull();
+      expect(submitBtn().disabled).toBe(true);
+      await type(2, '0');
+      expect(document.body.querySelector('[data-testid="convert-group-blank"]')).toBeNull();
+      expect(submitBtn().disabled).toBe(false);
+      w.unmount();
+    });
+
+    it('after creating several targets, stays open and lists each one as a link instead of going to the first', async () => {
+      api.convertRecord.mockResolvedValue({
+        id: 31, moduleKey: 'pur-po',
+        created: [
+          { id: 31, moduleKey: 'pur-po', title: 'PO-0031', groups: ['甲木材行'], lineCount: 2 },
+          { id: 32, moduleKey: 'pur-po', title: 'PO-0032', groups: ['乙五金行'], lineCount: 1 },
+        ],
+      } as never);
+      const { w, push } = await mountDialog(pr([grouped(1, '7', '甲木材行'), grouped(2, '8', '乙五金行'), grouped(3, '7', '甲木材行')]));
+      submitBtn().click();
+      await flushPromises();
+      expect(push).not.toHaveBeenCalled();
+      expect(w.emitted('update:modelValue')).toBeUndefined();
+      const list = document.body.querySelector('[data-testid="convert-created"]')!;
+      expect(list.textContent).toContain('已建立 2 張採購單');
+      expect(list.textContent).toContain('PO-0031');
+      expect(list.textContent).toContain('乙五金行 1 列');
+      expect(document.body.querySelector('[data-testid="convert-created-32"]')!.getAttribute('href')).toContain('/dynamic/pur-po/32');
+      (document.body.querySelector('[data-testid="convert-created-close"]') as HTMLButtonElement).click();
+      expect(w.emitted('update:modelValue')).toEqual([[false]]);
+      w.unmount();
+    });
+  });
+
   it('lists every notice under the success message and keeps it until closed; the dialog still goes to the new document', async () => {
     const notices = ['聯絡人王雅婷已不屬於晨曦機械，沒有帶到訂單', '有一個欄位的值已不屬於本單的上層，沒有帶到訂單'];
     api.convertRecord.mockResolvedValue({ id: 99, moduleKey: 'order', notices } as never);

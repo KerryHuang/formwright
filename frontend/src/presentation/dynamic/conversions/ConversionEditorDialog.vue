@@ -16,6 +16,7 @@ import { copySource, copyTarget, fieldOptions, isIntegerField, isQuantityField }
 import FieldMapEditor from 'src/presentation/dynamic/designer/FieldMapEditor.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import type { ApiError } from 'src/services/api/http';
+import ConversionGroupSection from './ConversionGroupSection.vue';
 import ConversionWhereSection from './ConversionWhereSection.vue';
 
 const props = defineProps<{ modelValue: boolean; conversion?: Conversion }>();
@@ -36,7 +37,7 @@ watch(() => [props.modelValue, props.conversion?.key] as const, ([open]) => {
   error.value = null;
   originalName.value = props.conversion ? { ...props.conversion.name } : undefined;
   // `where` is absent from both sources when unset, so a value left from the previous opening is reset first.
-  Object.assign(form, { where: undefined }, props.conversion ? draftFromConversion(props.conversion) : emptyConversionDraft());
+  Object.assign(form, { where: undefined, groupBy: undefined }, props.conversion ? draftFromConversion(props.conversion) : emptyConversionDraft());
 }, { immediate: true });
 
 // ---- modules: header pairs must be active standalone modules; line modules are the details of each ----
@@ -103,14 +104,14 @@ function setSource(k: string | null) {
   if (form.withLines) syncLineModules();
 }
 function setTarget(k: string | null) {
-  Object.assign(form, { targetModuleKey: k, headerSourceFieldId: null, headerCopy: [], linesTargetModuleKey: null, sourceLineFieldId: null, quantityTo: null, linesCopy: [] });
+  Object.assign(form, { targetModuleKey: k, headerSourceFieldId: null, headerCopy: [], linesTargetModuleKey: null, sourceLineFieldId: null, quantityTo: null, linesCopy: [], groupBy: undefined });
   if (form.withLines) syncLineModules();
 }
 function clearLineFields() {
   // A lineTrace field belongs to the source line module it points at; target fields not loaded yet → clear to be safe.
   const target = lineTarget.data.value;
   const traced = !target || target.blocks.flatMap((b) => b.fields).find((f) => f.id === form.sourceLineFieldId)?.config.relation === 'lineTrace';
-  Object.assign(form, { quantityFrom: null, linesCopy: [], where: undefined, ...(traced && { sourceLineFieldId: null }) });
+  Object.assign(form, { quantityFrom: null, linesCopy: [], where: undefined, groupBy: undefined, ...(traced && { sourceLineFieldId: null }) });
 }
 // 扣量履約欄位只能由積木包宣告（s2e §5.6、D-F3）：唯讀顯示名稱，存檔不帶、後端保留原值
 const fulfillsLabel = computed(() => {
@@ -121,6 +122,8 @@ const fulfillsLabel = computed(() => {
 });
 // 任一成立的明細條件（s3c K-11）只能由積木包宣告：顯示條數提示，存檔不帶、後端保留原值
 const anyOfCount = computed(() => props.conversion?.definition.lines?.anyOf?.length ?? 0);
+// 表頭取自同組明細的值（K-01 headerFromLines）只能由積木包宣告：顯示條數，存檔不帶、後端保留原值（清掉分組時一起清掉）
+const headerFromLinesCount = computed(() => props.conversion?.definition.lines?.headerFromLines?.length ?? 0);
 // 表頭一致欄位只能由積木包宣告（s2g2 C-18）：唯讀顯示目標欄位名稱，存檔不帶、後端保留原值
 const sameLabels = computed(() => {
   const ids = props.conversion?.definition.header.same ?? [];
@@ -291,6 +294,10 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
                 :from-label="t('docflow.conversion.fromSource')" :to-label="t('docflow.conversion.toTarget')"
               />
               <ConversionWhereSection v-if="form.linesSourceModuleKey" v-model="form.where" :source-line-module-key="form.linesSourceModuleKey" />
+              <ConversionGroupSection
+                v-if="form.linesSourceModuleKey && form.targetModuleKey" v-model="form.groupBy" :source-line-module-key="form.linesSourceModuleKey"
+                :target-module-key="form.targetModuleKey" :header-from-lines-count="headerFromLinesCount"
+              />
             </template>
           </div>
         </template>

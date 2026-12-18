@@ -1,5 +1,5 @@
 import type {
-  AccountEmail, AccountSecurity, LoginResult, TwoFactorProof, TwoFactorSetup, AdminGroup, AdminUser, MailOutboxPage, AttachmentSettings, PrintTemplateDefinition, PrintTemplateOption, UploadedAttachment, DeleteCheck, DeleteTargetRef, AdminUserCreate, AdminUserUpdate, AuthOptions, AuthUser, ConditionNode, ConvertBody, ConvertedRecord, Conversion, ConversionWhereSource, DesignerField, DetailRowPayload, DynamicRecord, EntitySummary, FieldConfig, FieldType, Group, GroupImpact, I18nText, LightPage, LineOptionPage, ListView, Me, MenuItem, ModuleDetail, ModulePermissions, ModuleSchema, RecordConversion,
+  AccountEmail, AccountSecurity, LoginResult, TwoFactorProof, TwoFactorSetup, AdminGroup, AdminUser, MailOutboxPage, AttachmentSettings, PrintTemplateDefinition, PrintTemplateOption, UploadedAttachment, DeleteCheck, DeleteTargetRef, AdminUserCreate, AdminUserUpdate, AuthOptions, AuthUser, ConditionNode, ConvertBody, ConvertedRecord, Conversion, ConversionGroupOptions, ConversionWhereSource, DesignerField, DetailRowPayload, DynamicRecord, EntitySummary, FieldConfig, FieldType, Group, GroupImpact, I18nText, LightPage, LineOptionPage, ListView, Me, MenuItem, ModuleDetail, ModulePermissions, ModuleSchema, RecordConversion,
   ImportPreview, ImportResult, PagedResponse, RecordAmendment, RecordHistoryEntry, RelatedTab, Rule, RollupSource, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse, RowPreview, RowPreviewBody,
 } from 'src/domain/dynamic/types';
 import type {
@@ -499,6 +499,9 @@ export const dynamicApi = {
   /** Dropdown fields a conversion's line condition can use, for one source line module (designer). */
   getConversionWhereOptions: (sourceLineModuleKey: string) =>
     http.get<ConversionWhereSource[]>(`/modules/${encodeURIComponent(sourceLineModuleKey)}/conversion-where-options`).then(data),
+  /** 設計器「依欄位分組」的候選：來源明細（含經參照一層）與目標表頭欄位。 */
+  getConversionGroupOptions: (sourceLineModuleKey: string, targetModuleKey: string) =>
+    http.get<ConversionGroupOptions>(`/modules/${encodeURIComponent(sourceLineModuleKey)}/conversion-group-options`, { params: { targetModuleKey } }).then(data),
   getRecordConversions: (id: number) => http.get<RecordConversion[]>(`/records/${id}/conversions`).then(data),
   /** Keys of the target's required header fields that the conversion's copy cannot fill; the user fills them in the dialog. */
   getConversionInputs: (id: number, key: string) =>

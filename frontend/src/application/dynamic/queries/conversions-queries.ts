@@ -43,6 +43,17 @@ export function useConversionWhereOptions(sourceLineModuleKey: Ref<string>, loca
   });
 }
 
+/** 「依欄位分組」的候選；來源明細或目標換了就重問。 */
+export function useConversionGroupOptions(sourceLineModuleKey: Ref<string>, targetModuleKey: Ref<string>, locale: Ref<string>) {
+  return useQuery({
+    queryKey: ['conversion-group-options', sourceLineModuleKey, targetModuleKey, locale],
+    queryFn: () => dynamicApi.getConversionGroupOptions(sourceLineModuleKey.value, targetModuleKey.value),
+    enabled: computed(() => !!sourceLineModuleKey.value && !!targetModuleKey.value),
+    staleTime: 0,
+    retry: retryUnlessClientError,
+  });
+}
+
 /** What can be converted from one record, with remaining quantities; always fresh because converting elsewhere changes it. */
 export function useRecordConversions(id: Ref<number>, enabled: Ref<boolean> = computed(() => true)) {
   return useQuery({
