@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 23,
+  "formatVersion": 36,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "3.1.0",
+    "version": "3.2.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -12,10 +12,10 @@
       "vi": "Mua hàng"
     },
     "description": {
-      "zh-TW": "採購單、稅別與多幣別、金額門檻簽核、採購報表與列印",
-      "en-US": "Purchase orders, tax codes, multiple currencies, amount-based approvals, purchasing reports and printing",
-      "th": "ใบสั่งซื้อ รหัสภาษี หลายสกุลเงิน การอนุมัติตามเกณฑ์มูลค่า รายงานและการพิมพ์การจัดซื้อ",
-      "vi": "Đơn mua hàng, mã thuế, nhiều loại tiền tệ, phê duyệt theo ngưỡng giá trị, báo cáo và in ấn mua hàng"
+      "zh-TW": "請購單、採購單、依供應商拆單、稅別與多幣別、金額門檻簽核、採購報表與列印",
+      "en-US": "Purchase requisitions, purchase orders split by supplier, tax codes, multiple currencies, amount-based approvals, purchasing reports and printing",
+      "th": "ใบขอซื้อ ใบสั่งซื้อแยกตามผู้ขาย รหัสภาษี หลายสกุลเงิน การอนุมัติตามเกณฑ์มูลค่า รายงานและการพิมพ์การจัดซื้อ",
+      "vi": "Phiếu đề nghị mua, đơn mua hàng tách theo nhà cung cấp, mã thuế, nhiều loại tiền tệ, phê duyệt theo ngưỡng giá trị, báo cáo và in ấn mua hàng"
     },
     "icon": "shopping_cart",
     "requires": {
@@ -60,6 +60,15 @@
   },
   "groups": [
     {
+      "code": "requester",
+      "name": {
+        "zh-TW": "請購人員",
+        "en-US": "Requesters",
+        "th": "ผู้ขอซื้อ",
+        "vi": "Người đề nghị mua"
+      }
+    },
+    {
       "code": "buyer",
       "name": {
         "zh-TW": "採購人員",
@@ -88,6 +97,539 @@
     }
   ],
   "modules": [
+    {
+      "code": "pr",
+      "key": "pur-pr",
+      "name": {
+        "zh-TW": "請購單",
+        "en-US": "Purchase requisitions",
+        "th": "ใบขอซื้อ",
+        "vi": "Phiếu đề nghị mua"
+      },
+      "kind": "standalone",
+      "titleField": "no",
+      "icon": "assignment",
+      "section": { "zh-TW": "採購", "en-US": "Purchasing", "th": "จัดซื้อ", "vi": "Mua hàng" },
+      "permissions": [
+        {
+          "group": "requester",
+          "scope": "own",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "請購單號",
+                "en-US": "Requisition no.",
+                "th": "เลขที่ใบขอซื้อ",
+                "vi": "Số phiếu đề nghị"
+              },
+              "config": {
+                "format": "PR-{0000}",
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "requestDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "請購日",
+                "en-US": "Request date",
+                "th": "วันที่ขอซื้อ",
+                "vi": "Ngày đề nghị"
+              },
+              "config": {
+                "required": true,
+                "defaultToday": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "needDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "需求日",
+                "en-US": "Need-by date",
+                "th": "วันที่ต้องการ",
+                "vi": "Ngày cần"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_draft",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "draft",
+                  "label": {
+                    "zh-TW": "草稿",
+                    "en-US": "Draft",
+                    "th": "ฉบับร่าง",
+                    "vi": "Bản nháp"
+                  },
+                  "color": "grey"
+                },
+                {
+                  "code": "submitted",
+                  "label": {
+                    "zh-TW": "已送出",
+                    "en-US": "Submitted",
+                    "th": "ส่งแล้ว",
+                    "vi": "Đã gửi"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "ordered",
+                  "label": {
+                    "zh-TW": "已轉採購",
+                    "en-US": "Ordered",
+                    "th": "สั่งซื้อแล้ว",
+                    "vi": "Đã đặt mua"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "closed",
+                  "label": {
+                    "zh-TW": "已結案",
+                    "en-US": "Closed",
+                    "th": "ปิดแล้ว",
+                    "vi": "Đã đóng"
+                  },
+                  "color": "teal"
+                },
+                {
+                  "code": "cancelled",
+                  "label": {
+                    "zh-TW": "已取消",
+                    "en-US": "Cancelled",
+                    "th": "ยกเลิกแล้ว",
+                    "vi": "Đã hủy"
+                  },
+                  "color": "red"
+                }
+              ]
+            },
+            {
+              "code": "remark",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remarks",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "pr-line",
+      "key": "pur-pr-line",
+      "name": {
+        "zh-TW": "請購明細",
+        "en-US": "Purchase requisition lines",
+        "th": "รายการขอซื้อ",
+        "vi": "Chi tiết đề nghị mua"
+      },
+      "kind": "standalone",
+      "titleField": "itemName",
+      "section": { "zh-TW": "採購", "en-US": "Purchasing", "th": "จัดซื้อ", "vi": "Mua hàng" },
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "pr",
+              "type": "reference",
+              "label": {
+                "zh-TW": "請購單",
+                "en-US": "Purchase requisition",
+                "th": "ใบขอซื้อ",
+                "vi": "Phiếu đề nghị mua"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "pr"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item",
+                  "app": "item"
+                },
+                "required": true,
+                "showInList": true,
+                "fill": {
+                  "mode": "default",
+                  "map": [
+                    {
+                      "from": "item/item.name",
+                      "to": "itemName"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "itemName",
+              "type": "text",
+              "label": {
+                "zh-TW": "品名",
+                "en-US": "Item name",
+                "th": "ชื่อสินค้า",
+                "vi": "Tên hàng"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "unit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單位",
+                "en-US": "Unit",
+                "th": "หน่วย",
+                "vi": "Đơn vị"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                },
+                "required": true,
+                "showInList": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.purchaseUnit"
+                  },
+                  {
+                    "ref": "item",
+                    "field": "item/item.stockUnit"
+                  }
+                ],
+                "lookup": {
+                  "module": "item/item-uom",
+                  "match": [
+                    {
+                      "field": "item/item-uom.item",
+                      "eq": "item"
+                    },
+                    {
+                      "field": "item/item-uom.active",
+                      "const": true
+                    }
+                  ],
+                  "candidates": "item/item-uom.unit",
+                  "baseline": {
+                    "ref": "item",
+                    "field": "item/item.stockUnit"
+                  },
+                  "activeField": "item/unit.active"
+                }
+              }
+            },
+            {
+              "code": "unitRatio",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "換算率",
+                "en-US": "Conversion ratio",
+                "th": "อัตราแปลง",
+                "vi": "Tỷ lệ quy đổi"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "lookup": {
+                  "module": "item/item-uom",
+                  "match": [
+                    {
+                      "field": "item/item-uom.item",
+                      "eq": "item"
+                    },
+                    {
+                      "field": "item/item-uom.unit",
+                      "eq": "unit"
+                    }
+                  ],
+                  "value": "item/item-uom.ratio",
+                  "baseline": {
+                    "ref": "item",
+                    "field": "item/item.stockUnit",
+                    "value": 1,
+                    "on": "unit"
+                  }
+                }
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量",
+                "en-US": "Quantity",
+                "th": "จำนวน",
+                "vi": "Số lượng"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true,
+                "scaleFrom": {
+                  "via": [
+                    "unit"
+                  ],
+                  "field": "item/unit.decimals"
+                }
+              }
+            },
+            {
+              "code": "stockQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "庫存單位數量",
+                "en-US": "Quantity in stock unit",
+                "th": "จำนวนตามหน่วยสต็อก",
+                "vi": "Số lượng theo đơn vị tồn kho"
+              },
+              "config": {
+                "formula": "ROUND({qty} * {unitRatio}, 3)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false,
+                "scaleFrom": {
+                  "via": [
+                    "item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals",
+                  "reject": true
+                }
+              }
+            },
+            {
+              "code": "supplier",
+              "type": "reference",
+              "label": {
+                "zh-TW": "供應商",
+                "en-US": "Supplier",
+                "th": "ผู้ขาย",
+                "vi": "Nhà cung cấp"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "refGuard": [
+                  {
+                    "field": "partner/partner.role",
+                    "in": [
+                      "supplier",
+                      "both"
+                    ]
+                  },
+                  {
+                    "field": "partner/partner.active",
+                    "eq": true
+                  }
+                ],
+                "showInList": true,
+                "isFilterable": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.mainSupplier"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "needDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "需求日",
+                "en-US": "Need-by date",
+                "th": "วันที่ต้องการ",
+                "vi": "Ngày cần"
+              },
+              "config": {
+                "showInList": true,
+                "parentDefaultField": "pr.needDate"
+              }
+            },
+            {
+              "code": "orderedQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已轉採購量",
+                "en-US": "Ordered quantity",
+                "th": "จำนวนที่สั่งซื้อแล้ว",
+                "vi": "Số lượng đã đặt mua"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true,
+                "traceTotal": {
+                  "manual": "none"
+                }
+              }
+            },
+            {
+              "code": "openQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未轉量",
+                "en-US": "Open quantity",
+                "th": "จำนวนคงค้าง",
+                "vi": "Số lượng chưa đặt"
+              },
+              "config": {
+                "formula": "IF({qty} > {orderedQty}, {qty} - {orderedQty}, 0)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": true
+              }
+            },
+            {
+              "code": "note",
+              "type": "text",
+              "label": {
+                "zh-TW": "說明",
+                "en-US": "Note",
+                "th": "คำอธิบาย",
+                "vi": "Diễn giải"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ]
+    },
     {
       "code": "po",
       "key": "pur-po",
@@ -189,6 +731,24 @@
                 "showInList": true,
                 "isFilterable": true,
                 "isSortable": true
+              }
+            },
+            {
+              "code": "fromPr",
+              "type": "reference",
+              "label": {
+                "zh-TW": "來源請購單",
+                "en-US": "Source requisition",
+                "th": "ใบขอซื้อต้นทาง",
+                "vi": "Phiếu đề nghị nguồn"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "pr"
+                }
               }
             },
             {
@@ -940,6 +1500,34 @@
               }
             },
             {
+              "code": "prLine",
+              "type": "reference",
+              "label": {
+                "zh-TW": "來源請購明細",
+                "en-US": "Source requisition line",
+                "th": "รายการขอซื้อต้นทาง",
+                "vi": "Dòng đề nghị nguồn"
+              },
+              "config": {
+                "readOnly": true,
+                "relation": "lineTrace",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "pr-line"
+                },
+                "derive": [
+                  {
+                    "from": "pr-line.unit",
+                    "to": "po-line.unit"
+                  },
+                  {
+                    "from": "pr-line.unitRatio",
+                    "to": "po-line.unitRatio"
+                  }
+                ]
+              }
+            },
+            {
               "code": "item",
               "type": "reference",
               "label": {
@@ -1242,6 +1830,77 @@
   ],
   "workflows": [
     {
+      "module": "pr",
+      "statusField": "status",
+      "initial": "draft",
+      "states": [
+        {
+          "option": "draft"
+        },
+        {
+          "option": "submitted"
+        },
+        {
+          "option": "ordered"
+        },
+        {
+          "option": "closed",
+          "readOnly": true
+        },
+        {
+          "option": "cancelled",
+          "readOnly": true,
+          "cancelled": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "draft",
+          "to": "submitted",
+          "groups": [
+            "requester",
+            "buyer",
+            "manager"
+          ]
+        },
+        {
+          "from": "submitted",
+          "to": "ordered",
+          "groups": [],
+          "auto": {
+            "lines": "pr-line",
+            "match": "all",
+            "field": "pr-line.orderedQty",
+            "op": "gte",
+            "compareTo": {
+              "field": "pr-line.qty"
+            }
+          }
+        },
+        {
+          "from": "submitted",
+          "to": "closed",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "draft",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "submitted",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        }
+      ]
+    },
+    {
       "module": "po",
       "statusField": "status",
       "initial": "draft",
@@ -1333,6 +1992,75 @@
           ]
         }
       ]
+    }
+  ],
+  "conversions": [
+    {
+      "code": "pur-pr-to-po",
+      "name": {
+        "zh-TW": "請購單轉採購單",
+        "en-US": "Requisition to purchase order",
+        "th": "แปลงใบขอซื้อเป็นใบสั่งซื้อ",
+        "vi": "Chuyển phiếu đề nghị thành đơn mua"
+      },
+      "active": true,
+      "source": "pr",
+      "target": "po",
+      "sourceStates": [
+        "submitted"
+      ],
+      "header": {
+        "sourceField": "po.fromPr",
+        "copy": []
+      },
+      "lines": {
+        "sourceModule": "pr-line",
+        "targetModule": "po-line",
+        "sourceLineField": "po-line.prLine",
+        "quantity": {
+          "from": "pr-line.qty",
+          "to": "po-line.qty"
+        },
+        "copy": [
+          {
+            "from": "pr-line.item",
+            "to": "po-line.item"
+          },
+          {
+            "from": "pr-line.itemName",
+            "to": "po-line.itemName"
+          },
+          {
+            "from": "pr-line.unit",
+            "to": "po-line.unit"
+          },
+          {
+            "from": "pr-line.unitRatio",
+            "to": "po-line.unitRatio"
+          }
+        ],
+        "groupBy": [
+          {
+            "field": "pr-line.supplier",
+            "to": "po.supplier"
+          }
+        ],
+        "headerFromLines": [
+          {
+            "fn": "min",
+            "from": "pr-line.needDate",
+            "to": "po.expectedDate"
+          }
+        ]
+      }
+    }
+  ],
+  "traceTotals": [
+    {
+      "target": "pr-line.orderedQty",
+      "module": "po-line",
+      "trace": "po-line.prLine",
+      "sum": "po-line.qty"
     }
   ],
   "approvalFlows": [
@@ -1724,6 +2452,19 @@
             "pricing": false,
             "approve": false
           }
+        },
+        {
+          "group": "requester",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
         }
       ],
       "fieldAccess": []
@@ -1809,6 +2550,62 @@
           "config": {
             "scale": 2
           }
+        },
+        {
+          "code": "mainSupplier",
+          "type": "reference",
+          "label": {
+            "zh-TW": "主要供應商",
+            "en-US": "Main supplier",
+            "th": "ผู้ขายหลัก",
+            "vi": "Nhà cung cấp chính"
+          },
+          "config": {
+            "refTarget": {
+              "kind": "module",
+              "key": "partner",
+              "app": "partner"
+            },
+            "refGuard": [
+              {
+                "field": "partner/partner.role",
+                "in": [
+                  "supplier",
+                  "both"
+                ]
+              },
+              {
+                "field": "partner/partner.active",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "code": "reorderMin",
+          "type": "decimal",
+          "label": {
+            "zh-TW": "最低量",
+            "en-US": "Reorder point",
+            "th": "จุดสั่งซื้อขั้นต่ำ",
+            "vi": "Mức tồn tối thiểu"
+          },
+          "config": {
+            "scale": 3
+          }
+        },
+        {
+          "code": "reorderQty",
+          "type": "decimal",
+          "label": {
+            "zh-TW": "補貨量",
+            "en-US": "Reorder quantity",
+            "th": "จำนวนเติมสินค้า",
+            "vi": "Số lượng bổ sung"
+          },
+          "config": {
+            "scale": 3
+          }
         }
       ],
       "permissions": [
@@ -1848,6 +2645,19 @@
             "delete": false,
             "printExport": false,
             "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "requester",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
             "approve": false
           }
         }
@@ -1960,6 +2770,19 @@
             "delete": false,
             "printExport": false,
             "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "requester",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
             "approve": false
           }
         }

@@ -38,10 +38,10 @@ public class InventoryPackageTests
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
-        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((23, "3.1.0"));
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((36, "3.2.0"));   // s4p1 請購單、依供應商拆單（格式 36）
         purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
-        purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");
+        purchase.Modules.Select(m => m.Key).Should().Equal("pur-pr", "pur-pr-line", "pur-po", "pur-po-line");   // s4p1 加請購單
         purchase.Modules.Single(m => m.Code == "po").Blocks.SelectMany(b => b.Fields).Select(f => f.Code).Should().NotContain("warehouse", "D-04");
     }
 
@@ -108,9 +108,14 @@ public class InventoryPackageTests
         purchase.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "採購");
         // 超收容許 %（s2f §8.1）：往來對象與品項各加一個百分比欄位，其餘不加欄位
         purchase.Contributions.Select(c => $"{c.Module}:{string.Join(",", c.Fields.Select(f => f.Code))}")
-            .Should().Equal("partner:overReceiptPercent,purchaseTax,purchaseCurrency", "contact:", "item:overReceiptPercent", "style:", "unit:", "tax:", "currency:", "rate-type:", "rate:");
-        purchase.Contributions.Should().OnlyContain(c => c.Permissions.Select(x => x.Group).SequenceEqual(new[] { "buyer", "manager", "viewer" })
+            .Should().Equal("partner:overReceiptPercent,purchaseTax,purchaseCurrency", "contact:", "item:overReceiptPercent,mainSupplier,reorderMin,reorderQty", "style:", "unit:", "tax:", "currency:", "rate-type:", "rate:");
+        // 請購人員（s4p1 §13、U-13）：往來對象、品項、單位唯讀、不看價，才選得到品項與供應商；其他主檔不給
+        purchase.Contributions.Should().OnlyContain(c => c.Permissions.Select(x => x.Group)
+                .SequenceEqual(c.Module == "partner" || c.Module == "item" || c.Module == "unit"
+                    ? new[] { "buyer", "manager", "viewer", "requester" } : new[] { "buyer", "manager", "viewer" })
             && c.Permissions.All(x => !x.Privileges.Delete && !x.Privileges.Approve));
+        purchase.Contributions.SelectMany(c => c.Permissions.Where(x => x.Group == "requester")).Should().HaveCount(3)
+            .And.OnlyContain(x => x.Scope == DynamicModules.Domain.Entities.Dynamic.DataScope.All && x.Privileges.Read && !x.Privileges.Add && !x.Privileges.Edit && !x.Privileges.Pricing);
         foreach (var c in purchase.Contributions)
             c.Permissions.Single(x => x.Group == "viewer").Privileges.Should().Match<PrivilegesDto>(
                 x => x.Read && !x.Add && !x.Edit && x.Pricing == (c.Master == "item"), "採購查詢：品項唯讀含看價，往來對象、聯絡人唯讀（D-12）");

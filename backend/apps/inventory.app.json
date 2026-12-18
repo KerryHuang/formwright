@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "4.5.0",
+    "version": "4.6.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -14892,19 +14892,6 @@
         }
       },
       "fields": [
-        {
-          "code": "safetyStock",
-          "type": "decimal",
-          "label": {
-            "zh-TW": "安全庫存",
-            "en-US": "Safety stock",
-            "th": "สต็อกขั้นต่ำ",
-            "vi": "Tồn kho an toàn"
-          },
-          "config": {
-            "scale": 3
-          }
-        },
         {
           "code": "lotControlled",
           "type": "boolean",

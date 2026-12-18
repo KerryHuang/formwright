@@ -70,7 +70,7 @@ public class PurchasePackageTests : IDisposable
         menu["pur-po"].Should().Be("採購");
         foreach (var code in new[] { "warehouse", "receipt", "shipment", "adjust", "move" })
             menu[rig.Key(code)].Should().Be("庫存", code);
-        menu.Where(m => m.Value == "採購").Select(m => m.Key).Should().Equal("pur-po");
+        menu.Where(m => m.Value == "採購").Select(m => m.Key).Should().Equal("pur-po", "pur-pr");   // s4p1 加請購單
     }
 
     [Fact]
