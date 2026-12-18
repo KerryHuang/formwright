@@ -436,4 +436,40 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         Text(Targets(r).Single().Values, r.DstGroup).Should().Be("甲");
     }
+
+    /// <summary>
+    /// 轉換視窗要補的欄位（inputs）只評估還有可轉量的組（s4p1 修正第二輪）：目標必填欄位由分組的往來對象帶出預設，
+    /// 甲沒有預設值、乙有。甲的列還沒轉時要使用者補；甲轉完、只剩乙時不再要求（乙自己帶得出來），可轉量判定同執行端。
+    /// </summary>
+    [Fact]
+    public async Task Inputs_skip_groups_with_nothing_left_to_convert()
+    {
+        var r = await SetupAsync();
+        var partyCode = await AddField(_admin, r.Party, "integer");
+        var dstCode = await AddField(_admin, r.Dst, "integer", new
+        {
+            required = true, defaultChain = new[] { new { refFieldId = r.DstPartyId, parent = false, fieldId = partyCode.Id } }
+        });
+        var key = await DefineAsync(r, new[] { new { fieldId = r.LinePartyId, to = r.DstPartyId } });
+        var partyA = await PartyAsync(r, "甲木材行");
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Party}/records",
+            new { values = new Dictionary<string, object> { [r.PartyTitle] = "乙五金行", [partyCode.Key] = 7 } });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var partyB = (await JsonOf(created)).GetProperty("id").GetInt64();
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 5, partyA), new Line("塗料", null, "2027-01-08", 5, partyB));
+        async Task<List<string?>> Inputs() =>
+            (await JsonOf(await _admin.GetAsync($"{Base}/records/{s.Id}/conversions/{key}/inputs"))).EnumerateArray().Select(x => x.GetString()).ToList();
+
+        (await Inputs()).Should().Contain(dstCode.Key, "甲還有可轉量，甲組帶不出預設");
+        var first = await _admin.PostAsJsonAsync($"{Base}/records/{s.Id}/conversions/{key}/convert", new
+        {
+            values = new Dictionary<string, object> { [dstCode.Key] = 1 },
+            lines = new[] { new { sourceLineId = s.Lines[0], quantity = 5m } }
+        });
+        first.StatusCode.Should().Be(HttpStatusCode.Created, await first.Content.ReadAsStringAsync());
+
+        (await Inputs()).Should().NotContain(dstCode.Key, "甲已轉完不評估，乙組帶得出預設");
+        (await ConvertAsync(_admin, s.Id, key, (s.Lines[1], 5))).StatusCode.Should().Be(HttpStatusCode.Created);
+        Targets(r).Select(t => t.Values.TryGetProperty(dstCode.Key, out var v) ? v.GetInt64() : (long?)null).Should().Equal(1, 7);
+    }
 }

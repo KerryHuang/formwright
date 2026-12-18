@@ -20,7 +20,8 @@ public record GetConversionInputsRequest(long RecordId, string ConversionKey) : 
 /// </summary>
 public class GetConversionInputsHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, RecordCreator creator,
-    IntegrationConversionGate integrationGate, ConversionGrouper grouper, ConversionLineFilter filter)
+    IntegrationConversionGate integrationGate, ConversionGrouper grouper, ConversionLineFilter filter, ConversionLedger ledger,
+    TraceService.FulfillsOffset fulfills)
     : IRequestHandler<GetConversionInputsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetConversionInputsRequest request, CancellationToken ct)
@@ -47,7 +48,7 @@ public class GetConversionInputsHandler(
         systemKeys.Add(traceKey);
 
         var missing = new HashSet<string>();
-        var (groupKeys, groupSets) = await GroupValuesAsync(def.Lines, source, record, ct);
+        var (groupKeys, groupSets) = await GroupValuesAsync(conversion, def.Lines, source, target, record, ct);
         if (groupSets.Count == 0)
             await creator.ValidateAsync(target, addPerms, values, null, ct, systemKeys.Union(groupKeys).ToHashSet(), requiredMissing: missing);
         foreach (var set in groupSets)
@@ -62,11 +63,12 @@ public class GetConversionInputsHandler(
     }
 
     /// <summary>
-    /// 分組值寫進的目標表頭欄位鍵，與這張來源每一組的分組值（依讀者看得到的明細、只算符合明細條件且分組值不空白的列）。
-    /// 沒有分組或每列一張回空；讀者看不到分組欄位時只回欄位鍵（轉換本身會 403）。
+    /// 分組值寫進的目標表頭欄位鍵，與這張來源每一組的分組值（依讀者看得到的明細、只算符合明細條件、還有可轉量且分組值不空白的列；
+    /// 可轉量與執行端同一判定 <see cref="ConversionRemaining"/>：已轉、fulfills 佔量、允許超轉）。已轉完的組不評估，免得逼使用者補別組不缺的欄位。
+    /// 沒有分組或每列一張回空；讀者看不到分組欄位、fulfills 依賴失效時只回欄位鍵（轉換本身會 403／409）。
     /// </summary>
     private async Task<(HashSet<string> Keys, List<Dictionary<string, JsonElement?>> Sets)> GroupValuesAsync(
-        ConversionLines? cfg, Module source, Record record, CancellationToken ct)
+        Conversion conversion, ConversionLines? cfg, Module source, Module target, Record record, CancellationToken ct)
     {
         var none = (new HashSet<string>(), new List<Dictionary<string, JsonElement?>>());
         if (cfg?.GroupBy is not { Count: > 0 } groupBy || groupBy is [{ Row: true }]) return none;
@@ -76,13 +78,20 @@ public class GetConversionInputsHandler(
             || (await guard.AuthorizeDetailAsync(source, sourceLine, PermissionAction.Read, ct)).Permissions is not { } linePerms
             || await grouper.AccessAsync(cfg, sourceLine, linePerms, ct) is not { Row: false } access)
             return (keys, []);
+        var targetLine = await modules.GetByKeyAsync(cfg.TargetModuleKey, includeChildren: true, ct);
+        if (targetLine is null || !targetLine.IsReadable()) return (keys, []);
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
+        var qtyField = sourceLine.Blocks.SelectMany(b => b.Fields).First(f => f.Id == cfg.Quantity.From);
+        var rows = (await records.ListByRefAsync(parentField.Id, record.Id.ToString(), ct)).OrderBy(r => r.Id).ToList();
+        var (converted, broken) = await ConversionRemaining.ConvertedAsync(ledger, fulfills, conversion, target, targetLine, record.Id, rows.Select(r => r.Id).ToList(), ct);
+        if (broken is not null) return (keys, []);
         var sets = new List<Dictionary<string, JsonElement?>>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var row in (await records.ListByRefAsync(parentField.Id, record.Id.ToString(), ct)).OrderBy(r => r.Id))
+        foreach (var row in rows)
         {
             var lineValues = RecordValueProcessor.Parse(row.ValuesJson);
             if (!await filter.LineMatchesAsync(cfg, sourceLine, lineValues, ct)) continue;
+            if (ConversionRemaining.Limit(qtyField, lineValues, cfg) - converted.GetValueOrDefault(row.Id) <= 0) continue;
             var g = await grouper.ValueAsync(access, row.Id, lineValues, ct);
             if (g.Hidden || g.Key is null || !seen.Add(g.Key)) continue;
             sets.Add(access.Parts.Select((p, i) => ($"f_{p.Key.To}", g.Values[i])).ToDictionary(x => x.Item1, x => x.Item2));

@@ -97,13 +97,11 @@ public class GetRecordConversionsHandler(
         if ((cfg.HeaderFromLines ?? []).Any(a => !sourceFields.TryGetValue(a.From, out var from) || !p.CanSee(from)))
             return (null, false, null, MessageText.ConversionAggregateHidden);
 
-        var converted = await ledger.ConvertedAsync(conversion, target, targetLine, sourceRecord.Id, ct);
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
         var rows = (await records.ListByRefAsync(parentField.Id, sourceRecord.Id.ToString(), ct)).OrderBy(r => r.Id);
         // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源；依賴失效時不列明細（fail closed，送出時回 409）
-        var (offsets, broken) = await fulfills.CurrentAsync(conversion, rows.Select(r => r.Id).ToList(), ct);
+        var (converted, broken) = await ConversionRemaining.ConvertedAsync(ledger, fulfills, conversion, target, targetLine, sourceRecord.Id, rows.Select(r => r.Id).ToList(), ct);
         if (broken is not null) return (null, true, null, null);
-        foreach (var (id, qty) in offsets ?? []) converted[id] = converted.GetValueOrDefault(id) + qty;
         var list = new List<ConversionLineStatus>();
         foreach (var row in rows)
         {
@@ -113,7 +111,7 @@ public class GetRecordConversionsHandler(
             var qty = ConversionLedger.NumberOf(values, qtyField.Key) ?? 0;
             var done = converted.GetValueOrDefault(row.Id);
             var percent = TolerancePercent.Of(qtyField, values, cfg.TolerancePercent) ?? 0;
-            var max = Math.Max(0, ConversionTolerance.Limit(qty, percent) - done);
+            var max = Math.Max(0, ConversionRemaining.Limit(qtyField, values, cfg) - done);
             var title = sourceLine.TitleVisibleTo(p) ? row.Title : "";
             ConversionLineGroup? lineGroup = null;
             if (group is not null)

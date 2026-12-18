@@ -268,11 +268,10 @@ public class ConvertRecordHandler(
             return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionAggregateHidden)));
 
         var subCopy = await SubLineCopyAsync(lines.SubLines, sourceLineModule, targetLineModule, ct);
-        var converted = await ledger.ConvertedAsync(conversion, target, targetLineModule, sourceRecord.Id, ct);
         // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源
-        var (offsets, broken) = await fulfills.CurrentAsync(conversion, requested.Select(x => x.SourceLineId).ToList(), ct);
+        var (converted, broken) = await ConversionRemaining.ConvertedAsync(
+            ledger, fulfills, conversion, target, targetLineModule, sourceRecord.Id, requested.Select(x => x.SourceLineId).ToList(), ct);
         if (broken is not null) return new BuiltLines(TraceService.TraceTotalMessages.DependencyBroken(broken));
-        foreach (var (id, qty) in offsets ?? []) converted[id] = converted.GetValueOrDefault(id) + qty;
         var takenInRequest = new Dictionary<long, decimal>();
         var errors = new Dictionary<string, MessageRef[]>();
         var rows = new List<BuiltLine>();
@@ -296,7 +295,7 @@ public class ConvertRecordHandler(
             }
             // 可轉量 ＝ 上限（含允許超轉）− 已轉 − 本次已取（超轉容許設計 D-02）
             var percent = TolerancePercent.Of(qtyField, values!, lines.TolerancePercent);
-            var available = ConversionTolerance.Limit(ConversionLedger.NumberOf(values!, qtyField.Key) ?? 0, percent)
+            var available = ConversionRemaining.Limit(qtyField, values!, lines)
                             - converted.GetValueOrDefault(lineId) - takenInRequest.GetValueOrDefault(lineId);
             if (quantity <= 0 || quantity > available)
             {
