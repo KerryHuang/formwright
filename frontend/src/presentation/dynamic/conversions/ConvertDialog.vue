@@ -211,7 +211,8 @@ async function submit() {
               <td class="text-left">
                 {{ l.title }}
                 <div v-if="l.group" class="text-caption" :class="blankLines.has(l.lineId) ? 'text-negative' : 'text-muted'" :data-testid="`convert-line-group-${l.lineId}`">
-                  {{ l.group.key === undefined ? t('docflow.convert.group.blank', { field: conversion.groupFields ?? '' }) : `${conversion.groupFields}：${l.group.label}` }}
+                  {{ l.group.hidden ? t('docflow.convert.group.hidden', { field: conversion.groupFields ?? '' })
+                    : l.group.key === undefined ? t('docflow.convert.group.blank', { field: conversion.groupFields ?? '' }) : `${conversion.groupFields}：${l.group.label}` }}
                 </div>
                 <div v-if="perLine && lineTolerance(l) > 0" class="text-caption text-muted" :data-testid="`convert-line-tolerance-${l.lineId}`">
                   {{ t('docflow.convert.lineTolerance', { p: lineTolerance(l) }) }}

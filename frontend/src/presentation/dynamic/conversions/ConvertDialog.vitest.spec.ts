@@ -184,6 +184,14 @@ describe('ConvertDialog', () => {
       w.unmount();
     });
 
+    it('a line whose group value the reader cannot see says so (not "no value") and also blocks convert', async () => {
+      const hidden = { ...line(2, 10, 0), title: '品項2', group: { label: '', hidden: true } };
+      const { w } = await mountDialog(pr([grouped(1, '7', '甲木材行'), hidden]));
+      expect(document.body.querySelector('[data-testid="convert-line-group-2"]')!.textContent).toContain('看不到這一列的「供應商」');
+      expect(submitBtn().disabled).toBe(true);
+      w.unmount();
+    });
+
     it('after creating several targets, stays open and lists each one as a link instead of going to the first', async () => {
       api.convertRecord.mockResolvedValue({
         id: 31, moduleKey: 'pur-po',
