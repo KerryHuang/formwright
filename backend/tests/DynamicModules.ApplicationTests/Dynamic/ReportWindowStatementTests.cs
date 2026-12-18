@@ -489,15 +489,15 @@ public class ReportWindowStatementTests : ReportTestBase
             Data("cost", "成本", [F(MainF(Status), "eq", OptDone)]),
             Formula("gp", "毛利", "{rev} - {cost}"),
         };
-        var ids = new[] { "s", "\u0000src:s", "__src_s", "\u0000src:custom" };
+        var ids = new[] { "s", "\u0000src:s", "__src_s", "__sourceCount:s", "\u0000src:custom" };
         var d = MultiMeasureStatement(lines, measures: [.. ids.Select(id => M(id, "sum", MainF(Amount)))]);
 
         var (memory, sql) = await Both(d);
         foreach (var r in new[] { memory, sql })
         {
             r.Statement!.Columns.Select(c => c.MeasureId).Should().Equal(ids);
-            Line(r, "rev").Values.Should().Equal(new decimal?[] { 600, 600, 600, 600 });
-            Line(r, "gp").Values.Should().Equal(new decimal?[] { 600, 600, 600, 600 }, "每欄的成本都是零筆來源");
+            Line(r, "rev").Values.Should().Equal(new decimal?[] { 600, 600, 600, 600, 600 });
+            Line(r, "gp").Values.Should().Equal(new decimal?[] { 600, 600, 600, 600, 600 }, "每欄的成本都是零筆來源（含和產生的伴隨 Id 同名的公開量值）");
         }
         JsonSerializer.Serialize(sql.Statement).Should().Be(JsonSerializer.Serialize(memory.Statement));
     }
