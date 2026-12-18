@@ -10,7 +10,7 @@ import { useConversionInputs, useConvertRecord } from 'src/application/dynamic/q
 import { fetchModuleSchema, useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
 import { canConvert, convertLines, defaultQuantities, groupPreview, lineErrorKey, quantityErrors, serverLineErrors } from 'src/domain/dynamic/conversion';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { ConvertBody, ConvertedTargetResult, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
+import type { ConversionLineStatus, ConvertBody, ConvertedTargetResult, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
 import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
@@ -28,6 +28,8 @@ const qc = useQueryClient();
 const convert = useConvertRecord();
 
 const lines = computed(() => props.conversion.lines);
+// 手機寬度（< 600px，ux1）：明細改一列一張卡片、視窗全螢幕，不橫捲
+const phone = computed(() => $q.screen.lt.sm);
 
 // Required target header fields the copy cannot supply: the user fills them here (sent as `values`, under their own write permission).
 const inputsQuery = useConversionInputs(computed(() => props.recordId), computed(() => props.conversion.key), computed(() => props.modelValue));
@@ -84,6 +86,12 @@ const errorText = (lineId: number) => {
 // 分組拆單的預覽（K-08）：分組值由伺服器依讀者權限算好；空白的列標紅，有空白列時不能送出（伺服器也會整筆擋下）。
 const preview = computed(() => (lines.value ? groupPreview(lines.value, quantities) : undefined));
 const blankLines = computed(() => new Set(preview.value?.blanks ?? []));
+const groupText = (l: ConversionLineStatus) => {
+  const field = props.conversion.groupFields ?? '';
+  if (!l.group) return '';
+  if (l.group.hidden) return t('docflow.convert.group.hidden', { field });
+  return l.group.key === undefined ? t('docflow.convert.group.blank', { field }) : `${field}：${l.group.label}`;
+};
 const targetName = computed(() => resolveI18n(props.conversion.targetName, locale.value));
 const groupSummary = computed(() => joinList((preview.value?.groups ?? []).map((g) => t('docflow.convert.group.item', { label: g.label, n: g.lines }))));
 // A header conversion has no lines to check; a line conversion needs at least one line above 0.
@@ -169,8 +177,8 @@ async function submit() {
 </script>
 
 <template>
-  <q-dialog :model-value="modelValue" persistent @update:model-value="(v) => emit('update:modelValue', v)">
-    <q-card style="min-width: 640px; max-width: 95vw" data-testid="convert-dialog">
+  <q-dialog :model-value="modelValue" persistent :maximized="phone" @update:model-value="(v) => emit('update:modelValue', v)">
+    <q-card :style="phone ? undefined : 'min-width: 640px; max-width: 95vw'" data-testid="convert-dialog">
       <q-card-section class="text-h6">{{ t('docflow.convert.title', { name: resolveI18n(conversion.targetName, locale) }) }}</q-card-section>
       <q-card-section v-if="created.length" data-testid="convert-created">
         <div class="q-mb-sm">{{ t('docflow.convert.group.created', { n: created.length, name: targetName }) }}</div>
@@ -196,6 +204,32 @@ async function submit() {
       </q-card-section>
       <q-card-section v-if="lines && !created.length">
         <div v-if="!lines.length" class="text-muted">{{ t('docflow.convert.noLines') }}</div>
+        <div v-else-if="phone" class="column q-gutter-y-sm" data-testid="convert-line-cards">
+          <q-card
+            v-for="l in lines" :key="l.lineId" flat bordered :class="{ 'text-negative': blankLines.has(l.lineId) }" :data-testid="`convert-line-${l.lineId}`"
+          >
+            <q-card-section class="q-pa-sm">
+              <div class="text-weight-medium">{{ l.title }}</div>
+              <div v-if="l.group" class="text-caption" :class="blankLines.has(l.lineId) ? 'text-negative' : 'text-muted'" :data-testid="`convert-line-group-${l.lineId}`">
+                {{ groupText(l) }}
+              </div>
+              <div v-if="perLine && lineTolerance(l) > 0" class="text-caption text-muted" :data-testid="`convert-line-tolerance-${l.lineId}`">
+                {{ t('docflow.convert.lineTolerance', { p: lineTolerance(l) }) }}
+              </div>
+              <div class="row q-col-gutter-sm text-caption q-mt-xs">
+                <div class="col-4">{{ t('docflow.convert.quantity') }}<div class="text-body2">{{ l.quantity }}</div></div>
+                <div class="col-4">{{ t('docflow.convert.converted') }}<div class="text-body2">{{ l.converted }}</div></div>
+                <div class="col-4">{{ t('docflow.convert.remaining') }}<div class="text-body2" :class="{ 'text-negative': l.remaining < 0 }">{{ l.remaining }}</div></div>
+              </div>
+              <q-input
+                class="q-mt-sm" :label="t('docflow.convert.thisTime')"
+                :model-value="quantities[l.lineId]" type="number" min="0" :max="l.maxQuantity" step="any" dense outlined
+                :disable="l.maxQuantity <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)" hide-bottom-space
+                :data-testid="`convert-quantity-${l.lineId}`" @update:model-value="(v) => setQuantity(l.lineId, v)"
+              />
+            </q-card-section>
+          </q-card>
+        </div>
         <q-markup-table v-else flat bordered dense wrap-cells>
           <thead>
             <tr>
@@ -211,8 +245,7 @@ async function submit() {
               <td class="text-left">
                 {{ l.title }}
                 <div v-if="l.group" class="text-caption" :class="blankLines.has(l.lineId) ? 'text-negative' : 'text-muted'" :data-testid="`convert-line-group-${l.lineId}`">
-                  {{ l.group.hidden ? t('docflow.convert.group.hidden', { field: conversion.groupFields ?? '' })
-                    : l.group.key === undefined ? t('docflow.convert.group.blank', { field: conversion.groupFields ?? '' }) : `${conversion.groupFields}：${l.group.label}` }}
+                  {{ groupText(l) }}
                 </div>
                 <div v-if="perLine && lineTolerance(l) > 0" class="text-caption text-muted" :data-testid="`convert-line-tolerance-${l.lineId}`">
                   {{ t('docflow.convert.lineTolerance', { p: lineTolerance(l) }) }}

@@ -153,11 +153,51 @@ describe('ConvertDialog', () => {
     w.unmount();
   });
 
+  describe('phone width (ux1 cards)', () => {
+    // Quasar 第一次安裝時會依視窗寬度重設 Screen；先掛一次，之後的 lt.sm 才不會被蓋掉
+    beforeEach(async () => {
+      (await mountDialog(conversion())).w.unmount();
+      document.body.innerHTML = '';
+      quasar.Screen.lt.sm = true;
+    });
+    afterEach(() => { quasar.Screen.lt.sm = false; });
+
+    it('shows each line as a card with figures, group value and its own quantity input, and no table', async () => {
+      const grouped = { ...line(1, 10, 4), group: { key: '7', label: '甲木材行' } };
+      const { w } = await mountDialog(conversion({ groupFields: '供應商', lines: [grouped, line(2, 5, 5)] }));
+      expect(document.body.querySelector('[data-testid="convert-dialog"] table')).toBeNull();
+      expect(document.body.querySelector('[data-testid="convert-line-cards"]')).not.toBeNull();
+      const card = document.body.querySelector('[data-testid="convert-line-1"]')!.textContent!;
+      for (const part of ['品項1', '供應商：甲木材行', '10', '4', '6']) expect(card).toContain(part);
+      expect(input(1).value).toBe('6');
+      await type(1, '7');
+      expect(document.body.textContent).toContain(zhTW.docflow.convert.error.exceeds);
+      w.unmount();
+    });
+
+    it('keeps the table on wider screens', async () => {
+      quasar.Screen.lt.sm = false;
+      const { w } = await mountDialog(conversion());
+      expect(document.body.querySelector('[data-testid="convert-dialog"] table')).not.toBeNull();
+      expect(document.body.querySelector('[data-testid="convert-line-cards"]')).toBeNull();
+      w.unmount();
+    });
+  });
+
   describe('T-P07 分組拆單（s4p K-08）', () => {
     const grouped = (lineId: number, key: string | undefined, label: string) =>
       ({ ...line(lineId, 10, 0), title: `品項${lineId}`, group: key === undefined ? { label } : { key, label } });
     const pr = (lines: ReturnType<typeof grouped>[]) => conversion({
       key: 'pur-pr-to-po', targetName: { 'zh-TW': '採購單' }, groupFields: '供應商', lines,
+    });
+
+    it('does not ask for the group target field: the server leaves it out of inputs, so convert is ready without picking a supplier', async () => {
+      const { w } = await mountDialog(pr([grouped(1, '7', '甲木材行'), grouped(2, '8', '乙五金行')]));
+      expect(api.getConversionInputs).toHaveBeenCalled();
+      expect(document.body.querySelector('[data-testid="convert-inputs"]')).toBeNull();
+      expect(api.getModuleSchema).not.toHaveBeenCalled();
+      expect(submitBtn().disabled).toBe(false);
+      w.unmount();
     });
 
     it('previews how many targets and the lines per group, from the server-side group values', async () => {
