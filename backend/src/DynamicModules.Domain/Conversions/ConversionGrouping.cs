@@ -47,11 +47,15 @@ public static class ConversionGrouping
         _ => v.GetRawText(),
     };
 
-    /// <summary>多個分組值組成一個鍵；任一個空白回 null。</summary>
+    /// <summary>
+    /// 多個分組值組成一個鍵；任一個空白回 null。單一值就是值本身；多個值序列化成 JSON 陣列，
+    /// 值裡含任何字元（含分隔字元、引號）都不會讓不同的值組撞成同一個鍵。
+    /// </summary>
     public static string? CompositeKey(IEnumerable<string?> parts)
     {
         var list = parts.ToList();
-        return list.Any(p => p is null) ? null : string.Join('\u001f', list);
+        if (list.Any(p => p is null)) return null;
+        return list.Count == 1 ? list[0] : JsonSerializer.Serialize(list);
     }
 
     public const string Min = "min", Max = "max";
