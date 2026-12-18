@@ -390,6 +390,7 @@ WebAPITests.Dynamic.ClosedDefinitionTests	37
 WebAPITests.Dynamic.ClosedModuleTests	15
 WebAPITests.Dynamic.ConcurrentWriteApiTests	4
 WebAPITests.Dynamic.ConversionFixedValueTests	6
+WebAPITests.Dynamic.ConversionGroupByTests	12
 WebAPITests.Dynamic.ConversionQuantityStageTests	21
 WebAPITests.Dynamic.ConversionToleranceInventoryTests	31
 WebAPITests.Dynamic.ConversionTolerancePackageTests	17
@@ -484,6 +485,7 @@ WebAPITests.Dynamic.ProductionLotTests	256
 WebAPITests.Dynamic.ProductionPackageTests	29
 WebAPITests.Dynamic.ProductionReceiptTests	220
 WebAPITests.Dynamic.PurchasePackageTests	102
+WebAPITests.Dynamic.PurchaseRequisitionTests	25
 WebAPITests.Dynamic.PurchaseTaxCurrencyTests	32
 WebAPITests.Dynamic.QualityPackageTests	37
 WebAPITests.Dynamic.ReadOnlyTraceDeriveTests	25
