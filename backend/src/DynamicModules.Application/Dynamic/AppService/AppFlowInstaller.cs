@@ -224,13 +224,14 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
     internal async Task<ServiceResult?> InstallReportsAsync(
         AppPackageData p, TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds, List<string> warnings, List<AppReport> reports, CancellationToken ct)
     {
+        var foreign = await ForeignFieldsAsync(ids, ct);
         foreach (var r in p.Reports)
         {
             var lookups = new AppReportCodec.Lookups(
                 code => ids.ModuleKeys.GetValueOrDefault(code),
                 name => ids.FieldIds.TryGetValue(name, out var id) ? id : null,
                 name => ids.OptionIds.TryGetValue(name, out var id) ? id : null,
-                AppReportCodec.TypesOf(p.Modules));
+                AppReportCodec.TypesOf(p.Modules), FieldById: id => foreign.GetValueOrDefault(id));
             var (definition, errors) = AppReportCodec.ToDefinition(r.Definition, lookups);
             if (definition is null)
             {
@@ -250,6 +251,16 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             reports.Add(new AppReport { Code = r.Code, ReportId = reportId });
         }
         return null;
+    }
+
+    /// <summary>別的應用程式（主檔）的欄位（限定名 <c>app/module.field</c>）：欄位 Id → 資料庫裡的欄位，報表條件判斷型別與選項歸屬用（最終審查必修 2）。</summary>
+    private async Task<Dictionary<long, Field>> ForeignFieldsAsync(TemplateIdMap ids, CancellationToken ct)
+    {
+        var result = new Dictionary<long, Field>();
+        foreach (var symbol in ids.FieldIds.Keys.Where(n => n.Contains('/')).Select(TemplateQualified.ModuleOf).OfType<string>().Distinct(StringComparer.Ordinal))
+            if (ids.ModuleKeys.TryGetValue(symbol, out var key) && await modules.GetByKeyAsync(key, includeChildren: true, ct) is { } module)
+                foreach (var f in module.Blocks.SelectMany(b => b.Fields)) result.TryAdd(f.Id, f);
+        return result;
     }
 
     /// <summary>嚴格模式（升級）：引用找不到的項目回 400，鍵是項目識別（T45）。</summary>

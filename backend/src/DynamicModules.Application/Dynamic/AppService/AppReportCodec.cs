@@ -23,9 +23,11 @@ public static partial class AppReportCodec
     /// TypeOf：限定欄位名 → 欄位型別（只有選項型欄位才做 opt_ 對應；參照型與使用者型欄位的條件值是這個資料庫專屬的記錄 Id／帳號）。
     /// </summary>
     /// <param name="GroupId">套件群組代號 → 開啟時對應的群組 Id（事件 amend.notify 用，s2f §6.1）；null 或回 null 的代號略過（同轉移群組）。</param>
+    /// <param name="FieldById">欄位 Id → 資料庫裡的欄位（含選項）：報表條件落到別的應用程式（主檔）的欄位時，用它判斷型別、確認選項屬於該欄位。
+    /// 真正寫入的開啟與升級要給；只檢查格式的驗證不給（不碰資料庫，見 <see cref="ToDefinition"/>）。</param>
     public sealed record Lookups(
         Func<string, string?> ModuleKey, Func<string, long?> FieldId, Func<string, long?> OptionId, Func<string, FieldType?> TypeOf,
-        Func<string, long?>? GroupId = null);
+        Func<string, long?>? GroupId = null, Func<long, Field?>? FieldById = null);
 
     /// <summary>套件裡「模組代號.欄位代號」→ 欄位型別，給 <see cref="Lookups.TypeOf"/> 用。</summary>
     public static Func<string, FieldType?> TypesOf(IEnumerable<TemplateModule> modules)
@@ -94,11 +96,22 @@ public static partial class AppReportCodec
             if (field is null) return null;
             // 值裡的 opt_<選項代號> 換成 opt_<選項 Id>：只有選項型欄位才換（文字欄位剛好填了 opt_paid 就是字面值）；欄位來源模組由限定名決定
             if (f.Op == ReportService.Data.ReportRules.InTreeOp) { errors.Add(InTreeMessage); return null; }
-            var type = f.Field.Field is { } name ? l.TypeOf(name) : null;
-            if (IsIdentityType(type) && PicksConcreteRecord(f.Op, f.Value)) errors.Add($"{MessageFor(type)}（{f.Field.Field}）");
-            // 別的應用程式（主檔）的欄位不在這個套件裡、查不到型別：選項代號在那個模組查得到才換（s3c6 I-56，例如 401 對照用稅別種類）
-            var module = (IsOptionType(type) || type is null && IsForeign(f.Field.Field)) && f.Field.Field is { } q && TemplateQualified.ModuleOf(q) is { } m ? m : null;
-            return new ReportFilter(field, f.Op, f.Value is { } v ? ConvertValue(v, module, l.OptionId) : null);
+            var name = f.Field.Field;
+            var type = name is null ? null : l.TypeOf(name);
+            var optionId = l.OptionId;
+            // 別的應用程式（主檔）的欄位不在這個套件裡（s3c6 I-56，例如 401 對照用稅別種類）：型別與選項看資料庫的欄位，
+            // 只有選項型欄位才換，且選項要屬於這個欄位（最終審查必修 2：文字欄位的 "opt_service" 是字面值）
+            var foreign = IsForeign(name);
+            if (foreign && l.FieldById is { } byId)
+            {
+                var target = l.FieldId(name!) is { } fid ? byId(fid) : null;
+                type = target?.Type;
+                optionId = code => l.OptionId(code) is { } oid && target is not null && target.Options.Any(o => o.Id == oid) ? oid : null;
+            }
+            if (IsIdentityType(type) && PicksConcreteRecord(f.Op, f.Value)) errors.Add($"{MessageFor(type)}（{name}）");
+            // 只檢查格式、不碰資料庫的驗證沒有欄位可查：選項代號在那個模組查得到就換（換出的值只拿來判格式，不寫入）
+            var module = (IsOptionType(type) || foreign && type is null && l.FieldById is null) && name is { } q && TemplateQualified.ModuleOf(q) is { } m ? m : null;
+            return new ReportFilter(field, f.Op, f.Value is { } v ? ConvertValue(v, module, optionId) : null);
         }
 
         ReportLayout? layout = null;

@@ -1199,11 +1199,17 @@ public sealed class AppUpgrader(
         var seeds = Seeds(s, masterSeeds);
         var typeById = s.Loaded.Values.SelectMany(m => m.Blocks).SelectMany(b => b.Fields).GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First().Type);
         var packageTypes = AppReportCodec.TypesOf(n.Modules);
+        // 別的應用程式（主檔）的欄位：報表條件的型別與選項歸屬看資料庫（最終審查必修 2，同開啟）
+        var foreign = new Dictionary<long, Field>();
+        foreach (var symbol in seeds.Fields.Keys.Where(k => k.Contains('/')).Select(TemplateQualified.ModuleOf).OfType<string>().Distinct(StringComparer.Ordinal))
+            if (seeds.Modules.TryGetValue(symbol, out var fm) && await modules.GetByKeyAsync(fm.Key, includeChildren: true, ct) is { } foreignModule)
+                foreach (var f in foreignModule.Blocks.SelectMany(b => b.Fields)) foreign.TryAdd(f.Id, f);
         var lookups = new AppReportCodec.Lookups(
             code => seeds.Modules.TryGetValue(code, out var m) ? m.Key : null,
             name => seeds.Fields.TryGetValue(name, out var id) ? id : null,
             name => seeds.Options.TryGetValue(name, out var id) ? id : null,
-            name => packageTypes(name) ?? (seeds.Fields.TryGetValue(name, out var id) && typeById.TryGetValue(id, out var t) ? t : null));
+            name => packageTypes(name) ?? (seeds.Fields.TryGetValue(name, out var id) && typeById.TryGetValue(id, out var t) ? t : null),
+            FieldById: id => foreign.GetValueOrDefault(id));
         ServiceResult? failed;
         foreach (var item in items)
         {

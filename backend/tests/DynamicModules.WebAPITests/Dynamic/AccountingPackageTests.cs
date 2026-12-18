@@ -44,6 +44,24 @@ public sealed class AccountingPackageTests : IDisposable
 
     // ---- 開啟（T-SW2：只開會計） ----
 
+    /// <summary>
+    /// 最終審查必修 2（I-56）：401 對照經稅別落到稅別主檔的課稅類別（跨應用程式的選項欄位），開啟時換成選項 Id、匯出時換回代號，
+    /// 匯出再匯入不變；同一報表本包的選項（方向）照舊。
+    /// </summary>
+    [Fact]
+    public async Task Form401_ForeignOptionConditions_RoundTripThroughExport()
+    {
+        await AccountingRig.OpenAsync(_admin);
+        var exported = await JsonOf(await _admin.GetAsync($"{Apps}/accounting/export"));
+        var lines = exported.GetProperty("reports").EnumerateArray().Single(r => r.GetProperty("code").GetString() == "acc401")
+            .GetProperty("definition").GetProperty("layout").GetProperty("lines").EnumerateArray().ToList();
+        string[] Values(string id) => [.. lines.Single(l => l.GetProperty("id").GetString() == id).GetProperty("filters").EnumerateArray()
+            .Select(f => f.GetProperty("value").ToString())];
+        Values("outTaxable").Should().Equal("opt_sales", "opt_taxable");
+        Values("outZero").Should().Equal("opt_sales", "opt_zero_rated");
+        Values("outExempt").Should().Equal("opt_sales", "opt_exempt");
+    }
+
     [Fact]
     public async Task Open_AccountingOnly_SeedsChartOfAccounts_AndPeriodLockGroup()
     {
