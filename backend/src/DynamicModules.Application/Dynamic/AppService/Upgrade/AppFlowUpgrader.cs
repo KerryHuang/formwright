@@ -277,7 +277,8 @@ public sealed class AppFlowUpgrader(
                 var ns = nw.States.First(s => $"state:{code}.{s.Option}" == item.Id);
                 if (Option(ns.Option) is not { } oid) return Missing(item.Id, ns.Option);
                 var at = states.FindIndex(s => s.OptionId == oid);
-                if (at < 0) states.Add(new WorkflowState(oid, ns.ReadOnly, ns.Editable ?? false, ns.Cancelled ?? false, ns.LocksDownstream ?? false, ns.AmendingFlagOf().Flag));
+                if (at < 0) states.Add(new WorkflowState(oid, ns.ReadOnly, ns.Editable ?? false, ns.Cancelled ?? false, ns.LocksDownstream ?? false, ns.AmendingFlagOf().Flag,
+                    ns.EditGroupIdsOf(g => groupIds.TryGetValue(g, out var gid) ? gid : null)));
                 else states[at] = states[at] with
                 {
                     ReadOnly = Applied("readOnly") ? ns.ReadOnly : states[at].ReadOnly,

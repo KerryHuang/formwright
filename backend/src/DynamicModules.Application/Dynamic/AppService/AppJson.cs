@@ -110,6 +110,7 @@ public static class AppJson
         if (Format35KeysInOlderFormat(obj, version) is { Count: > 0 } aging) return Fail(string.Join("；", aging));
         if (Format36KeysInOlderFormat(obj, version) is { Count: > 0 } grouping) return Fail(string.Join("；", grouping));
         if (Format37KeysInOlderFormat(obj, version) is { Count: > 0 } structure) return Fail(string.Join("；", structure));
+        if (Format38KeysInOlderFormat(obj, version) is { Count: > 0 } editGroups) return Fail(string.Join("；", editGroups));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -675,6 +676,19 @@ public static class AppJson
                     errors.Add($"{at}.config.lookup.value: {need} \"{Domain.ValueObjects.LookupConfig.SelfValue}\"");
             }
         }
+    }
+
+    /// <summary>格式 38（gr1 K-01）：狀態的 editGroups（可修改的群組）；37 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。</summary>
+    internal static List<string> Format38KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.EditGroupsFormatVersion) return errors;
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        foreach (var w in Objects(obj["workflows"]))
+            foreach (var st in Objects(w["states"]).Where(st => st.ContainsKey("editGroups")))
+                errors.Add($"workflows[{Code(w, "module")}].states[{Code(st, "option")}].editGroups: formatVersion {AppPackageValidator.EditGroupsFormatVersion} 才支援 editGroups");
+        return errors;
     }
 
     /// <summary>格式 34（s3c4）：事件 set[].from.field 寫 $self、整合欄位 derivedFrom.field 寫夥伴欄位（含 /）；33 以下帶了整份拒絕。</summary>

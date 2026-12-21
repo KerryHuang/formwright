@@ -38,7 +38,7 @@ public class InventoryPackageTests
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
-        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((36, "3.2.0"));   // s4p1 請購單、依供應商拆單（格式 36）
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((38, "3.3.0"));   // gr1 請購單狀態的可修改群組（格式 38）；3.2.0 是 s4p1 請購單、依供應商拆單（格式 36）
         purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
         purchase.Modules.Select(m => m.Key).Should().Equal("pur-pr", "pur-pr-line", "pur-po", "pur-po-line");   // s4p1 加請購單

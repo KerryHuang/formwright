@@ -174,7 +174,8 @@ public sealed class PurchaseScenario : IDemoScenario
 
     /// <summary>請購示範的備註，走查與測試用它找單。</summary>
     public const string PrConvertedRemark = "下月用料（依供應商轉兩張採購單）", PrBlockedRemark = "包材補貨（紙箱沒有主要供應商，轉採購會被擋）",
-        PrBuyerRemark = "採購自行請購（請購人員看不到）", PrReadyRemark = "下週加工用料（已送出，等採購轉採購單）";
+        PrBuyerRemark = "採購自行請購（請購人員看不到）", PrReadyRemark = "下週加工用料（已送出，等採購轉採購單）",
+        PrDraftRemark = "下月刀具備品（草稿，請購人員自己還能改）";
 
     /// <summary>
     /// 請購（s4p1 §16，時刻固定在 2 天前，不動亂數序列）：
@@ -183,6 +184,7 @@ public sealed class PurchaseScenario : IDemoScenario
     /// 另有一張採購人員自己開的草稿，請購人員看不到（範圍本人）。
     /// 走查用（修正第一輪）：第 4 張是生管送出、還沒轉的三列兩家供應商（昌盛兩列需求日不同），採購開轉換視窗就能看到「將產生 2 張」、
     /// 預定交期取同組最早需求日；生管自己開的這張他看得到、但不能轉換。
+    /// 狀態的可修改群組（gr1 §11）：已送出、已轉採購只有採購人員與主管能改，生管打開第 4 張整張唯讀；第 5 張是生管自己的草稿，他還能改（成功路徑）。
     /// </summary>
     private static void PlanRequisitions(DemoPlan plan)
     {
@@ -213,6 +215,7 @@ public sealed class PurchaseScenario : IDemoScenario
         Requisition(Clock(11), Requester, "請購單第 2 張", PrBlockedRemark, [("PT-002", 30, 9), ("CS-002", 50, 9)], submit: true);
         Requisition(Clock(14), Buyer, "請購單第 3 張", PrBuyerRemark, [("PT-001", 20, 14)], submit: false);
         Requisition(Clock(15), Requester, "請購單第 4 張", PrReadyRemark, [("RM-001", 60, 12), ("PT-002", 30, 9), ("RM-002", 40, 7)], submit: true);
+        Requisition(Clock(16), Requester, "請購單第 5 張", PrDraftRemark, [("PT-001", 10, 20)], submit: false);
     }
 
     /// <summary>以棧板採購的單位換算示範單在 <see cref="DemoPlan.Records"/> 的鍵；庫存劇本把它分兩次轉進貨。</summary>

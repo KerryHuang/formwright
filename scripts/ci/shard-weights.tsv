@@ -10,6 +10,7 @@ ApplicationTests.Dynamic.AppApprovalFlowCodecDefinitionTests	2
 ApplicationTests.Dynamic.AppApprovalFlowCodecTests	0
 ApplicationTests.Dynamic.AppApprovalPackageTests	0
 ApplicationTests.Dynamic.AppFormat10PackageTests	1
+ApplicationTests.Dynamic.AppFormat38Tests	1
 ApplicationTests.Dynamic.AppSchemaTests	38
 ApplicationTests.Dynamic.AppTaskRuleCodecTests	0
 ApplicationTests.Dynamic.Approvals.ApprovalActionTests	27

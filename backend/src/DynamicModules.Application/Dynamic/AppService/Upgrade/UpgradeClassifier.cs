@@ -21,6 +21,8 @@ public static class UpgradeClassifier
         ReasonStatusFieldChanged = "statusFieldChanged", ReasonUnlocksRecords = "unlocksRecords", ReasonTransitionGroups = "transitionGroups",
         ReasonApprovalInFlight = "approvalInFlight", ReasonFlowInUse = "flowInUse", ReasonPriorityTaken = "priorityTaken",
         ReasonApproverGroups = "approverGroups", ReasonWorkflowInvalid = "workflowInvalid",
+        // gr1 §5.6：既有狀態的可修改群組是客戶的授權決定，只列出
+        ReasonStateEditGroups = "stateEditGroups",
         // 依賴的項目不能套用（審查 S7）；Detail 是那幾項的 id，以「、」分隔
         ReasonDependsOnBlocked = "dependsOnBlocked",
         // 第二批（§9.6.4，pkg1d1b）：轉換、事件、檢查、分錄

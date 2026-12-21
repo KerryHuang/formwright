@@ -121,7 +121,15 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 transitions.Add(new WorkflowTransition(Option(t.From), Option(t.To), mapped, null, auto));
                 approvals.Add(t.Approval);
             }
-            var states = w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false, s.AmendingFlagOf().Flag)).ToList();
+            var states = w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false, s.AmendingFlagOf().Flag,
+                s.EditGroupIdsOf(g => groupIds.TryGetValue(g, out var id) ? id : null))).ToList();
+            // 可修改的群組（gr1 §5.4）：全部略過存成空清單（只有系統管理員能改，不退回「全部人」）並警告；部分略過只留對應到的並警告
+            foreach (var s in w.States.Where(s => s.EditGroups is { Count: > 0 }))
+            {
+                var mapped = s.EditGroups!.Count(groupIds.ContainsKey);
+                if (mapped == 0) warnings.Add(Warning(MessageText.AppStateEditGroupsSkipped, w.Module, s.Option));
+                else if (mapped < s.EditGroups!.Distinct().Count()) warnings.Add(Warning(MessageText.AppStateEditGroupsPartial, w.Module, s.Option));
+            }
             // 重開轉移因群組都沒對應而略過時，鎖定下游旗標跟著不套用（否則旗標違反規則 1、整包裝不起來），並警告
             foreach (var bad in WorkflowService.StateLockRules.Invalid(WorkflowService.StateLockRules.Shapes(states), WorkflowService.StateLockRules.Pairs(transitions), false))
             {

@@ -120,6 +120,7 @@ public class NoBusinessWordsTests
             Path.Combine(app, "Dynamic", "WorkflowService", "StateEditGate.cs"),
             Path.Combine(app, "Dynamic", "WorkflowService", "WorkflowSaveValidator.cs"),
             Path.Combine(app, "Common", "Security", "DynamicAccessGuard.cs"),
+            Path.Combine(app, "Dynamic", "AppService", "AppPackageValidator.V38.cs"),
         };
         files.Should().OnlyContain(f => File.Exists(f));
         var hits = files.SelectMany(f => words.Where(w => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), $@"(?<![A-Za-z]){w}(?![A-Za-z])",

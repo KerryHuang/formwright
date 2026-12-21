@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 36,
+  "formatVersion": 38,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "3.2.0",
+    "version": "3.3.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -1838,10 +1838,18 @@
           "option": "draft"
         },
         {
-          "option": "submitted"
+          "option": "submitted",
+          "editGroups": [
+            "buyer",
+            "manager"
+          ]
         },
         {
-          "option": "ordered"
+          "option": "ordered",
+          "editGroups": [
+            "buyer",
+            "manager"
+          ]
         },
         {
           "option": "closed",

@@ -358,7 +358,7 @@ public class S4p2CoreTests : PartnerEventTestKit
         await OpenPackageAsync();
         var exported = await JsonOf(await Admin.GetAsync($"{Apps}/{S.Id}/export"));
         var text = exported.GetRawText();
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(37);
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(DynamicModules.Application.Dynamic.AppService.Data.AppPackageData.CurrentFormatVersion);   // 匯出一律寫目前格式（gr1 起 38）
         exported.GetProperty("structures")[0].GetProperty("code").GetString().Should().Be("plan");
         var plan = exported.GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("code").GetString() == "plan");
         plan.GetProperty("copy").GetProperty("reset").EnumerateArray().Select(x => x.GetString()).Should().Equal("from");

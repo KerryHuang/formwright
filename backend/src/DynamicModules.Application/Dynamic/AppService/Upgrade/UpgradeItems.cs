@@ -247,11 +247,17 @@ public static class UpgradeItems
                 keptTransitions, code.GetValueOrDefault(w.Initial, -1));
             // editable、cancelled 只有 true 有意義（匯出把 false 寫成省略）
             foreach (var s in w.States)
-                Add(new UpgradeItem($"state:{w.Module}.{s.Option}", "workflows", w.Module, FlowLabel(w.Module, s.Option),
-                        Generic(s with { Editable = s.Editable == true ? true : null, Cancelled = s.Cancelled == true ? true : null,
-                            LocksDownstream = s.LocksDownstream == true && !dropped.Contains(code[s.Option]) ? true : null,
-                            Amending = amendingDropped.Contains(code[s.Option]) ? null : AppWorkflowState.AmendingJson(s.AmendingFlagOf().Flag) }))
+            {
+                var props = Generic(s with { Editable = s.Editable == true ? true : null, Cancelled = s.Cancelled == true ? true : null,
+                    LocksDownstream = s.LocksDownstream == true && !dropped.Contains(code[s.Option]) ? true : null,
+                    Amending = amendingDropped.Contains(code[s.Option]) ? null : AppWorkflowState.AmendingJson(s.AmendingFlagOf().Flag), EditGroups = null });
+                // 可修改的群組（gr1 §5.6）換成客戶群組 id 比對（同轉移的 groups）；全部沒對應是空清單（只有系統管理員能改），和開啟的結果一致。
+                // 正規化會把空陣列當成沒寫（不限），所以空清單另記成 "none"，兩者才分得開
+                if (s.EditGroupIdsOf(groupOf) is { } editGroups)
+                    props["editGroups"] = editGroups.Count == 0 ? JsonValue.Create(EditGroupsNone) : Normalize(JsonSerializer.SerializeToNode(editGroups.Order().ToList()));
+                Add(new UpgradeItem($"state:{w.Module}.{s.Option}", "workflows", w.Module, FlowLabel(w.Module, s.Option), props)
                     { Parent = workflowId, Refs = RefsOf(w.Module, s.Option) });
+            }
             foreach (var t in w.Transitions)
             {
                 // 群組全部略過的轉移，開啟時不會建立（同 AppFlowInstaller），所以也不列
@@ -443,6 +449,9 @@ public static class UpgradeItems
         { "reports", "conversions", "events", "checks", "printTemplates", "taskRules", "approvalFlows" };
 
     private static string ModuleOf(string qualified) => qualified[..Math.Max(0, qualified.LastIndexOf('.'))];
+
+    /// <summary>狀態的可修改群組是空清單（只有系統管理員能改）時的比對值。</summary>
+    public const string EditGroupsNone = "none";
 
     private static List<long> GroupSet(IEnumerable<string> codes, Func<string, long?> groupOf) =>
         codes.Select(groupOf).Where(g => g is not null).Select(g => g!.Value).Distinct().Order().ToList();

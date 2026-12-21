@@ -190,6 +190,12 @@
         "integrations": { "items": { "properties": { "conversions": { "items": { "$ref": "#/$defs/conversionBefore36" } } } } } } }
     },
     {
+      "$comment": "格式 37 以下不收格式 38 的鍵（gr1）：狀態的 editGroups（可修改的群組，K-01），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 37 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "workflows": { "items": { "properties": { "states": { "items": { "not": { "required": ["editGroups"] } } } } } } } }
+    },
+    {
       "$comment": "格式 36 以下不收格式 37 的鍵（s4p2）：頂層 structures（K-02）、模組 copy（K-04）、lockWhenReferenced 物件形（transitions，K-03）、效果的 each 物件形、trace、sync（K-05）、查表的 date.orToday 與 value \"$id\"（C-01 擴充），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 36 } }, "required": ["formatVersion"] },
       "then": { "not": { "required": ["structures"] }, "properties": {
@@ -212,7 +218,7 @@
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -240,7 +246,9 @@
             { "type": "boolean" },
             { "type": "object", "additionalProperties": false, "properties": { "reasonRequired": { "type": "boolean" } } } ],
           "description": "格式 18 起：變更狀態（s2f §4.1）。true 等同 { reasonRequired: false }；reasonRequired 為 true 時進入要填變更原因。必須同時 editable，不能是起始、唯讀、取消類、鎖定下游，不能用在自動轉移，至少一條從一般狀態進入、一條回到一般狀態（伺服器檢查）。17 以下帶了整份拒絕。" },
-        "locksDownstream": { "type": "boolean", "description": "格式 15 起：鎖定下游（s2e §4.7）。處於這個狀態的上游擋下游取消、刪除、沖銷與改掛；只能標在唯讀、非取消類、至少有一條轉到可編輯狀態的重開轉移的狀態（伺服器檢查）。14 以下帶了整份拒絕。" } } } },
+        "locksDownstream": { "type": "boolean", "description": "格式 15 起：鎖定下游（s2e §4.7）。處於這個狀態的上游擋下游取消、刪除、沖銷與改掛；只能標在唯讀、非取消類、至少有一條轉到可編輯狀態的重開轉移的狀態（伺服器檢查）。14 以下帶了整份拒絕。" },
+        "editGroups": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 },
+          "description": "格式 38 起：可修改的群組（gr1 §5.3，K-01），groups[].code 清單。只有這些群組能修改、刪除處於這個狀態的記錄（逐群組配對該群組自己的資料範圍）；不寫＝有修改權限的人都能改。唯讀狀態不能寫；開啟時群組都沒對應會存成空清單（只有系統管理員能改）並警告。37 以下帶了整份拒絕。" } } } },
       "transitions": { "type": "array", "items": { "type": "object", "properties": {
         "auto": { "type": "object", "description": "格式 16 起：自動轉移（s2e §4.9）。lines 是本模組的明細模組；field 是該明細宣告了 traceTotal 的欄位（<明細>.<欄位>）；match 為 all（每一列）或 any（至少一列）；op 為 gte 或 gt；compareTo 是同一明細的數字欄位 { field } 或常數 { value }，二擇一。條件成立時 from → to、不再成立時退回 from；任何人都不能手動執行這一對。有 auto 的轉移不收 groups（或空陣列）與 approval。15 以下帶了整份拒絕。",
           "required": ["field", "op", "compareTo"], "additionalProperties": false,

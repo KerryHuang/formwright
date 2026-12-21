@@ -549,6 +549,9 @@ public sealed class AppUpgradePreviewer(
             // 既有轉移的群組、既有流程的簽核人是客戶的授權與內控決定，只列出（Q15、Q27）：會寫入的（不是只有客戶改）就擋，沒有基準也一樣（複核 N4）
             else if (r.Applicable && nv is not null && cv is not null && item.Id.StartsWith("transition:", StringComparison.Ordinal) && Writes(r, "groups"))
                 r = r with { Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonTransitionGroups };
+            // 既有狀態的可修改群組同理（gr1 §5.6、T-09）：新版改了會寫入就只列出，客戶自己到狀態機設定
+            else if (r.Applicable && nv is not null && cv is not null && item.Id.StartsWith("state:", StringComparison.Ordinal) && Writes(r, "editGroups"))
+                r = r with { Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonStateEditGroups };
             else if (r.Applicable && nv is not null && cv is not null && item.Section == "approvalFlows"
                      && (Writes(r, "approvers") || (Writes(r, "nodes") && !StageCodes(nv).SetEquals(StageCodes(cv)))))
                 r = r with { Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonApproverGroups };

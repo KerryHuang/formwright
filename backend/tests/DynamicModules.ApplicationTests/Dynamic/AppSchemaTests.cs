@@ -159,12 +159,20 @@ public class AppSchemaTests
         }
     }
 
+    /// <summary>格式 38（gr1）才有的寫法拿掉（對照 AppJson.Format38KeysInOlderFormat）：狀態的 editGroups（不寫＝有修改權限的人都能改）。</summary>
+    internal static void StripFormat38(JsonNode package)
+    {
+        foreach (var state in (package["workflows"] as JsonArray ?? []).OfType<JsonObject>().SelectMany(w => (w["states"] as JsonArray ?? []).OfType<JsonObject>()))
+            state.Remove("editGroups");
+    }
+
     /// <summary>
     /// 格式 37（s4p2）才有的寫法拿掉（對照 AppJson.Format37KeysInOlderFormat）：頂層 structures、模組 copy、
     /// lockWhenReferenced 物件形（換回 by）、each 物件形的效果（整個效果拿掉，事件只剩它就整個拿掉）、查表的 date.orToday 與 value "$id"（整個查表拿掉）。
     /// </summary>
     internal static void StripFormat37(JsonNode package)
     {
+        StripFormat38(package);
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
         if ((string?)package["manifest"]?["id"] == "production") StripProductionBom(package);
         package.AsObject().Remove("structures");

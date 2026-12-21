@@ -84,6 +84,28 @@ public class RequisitionScenarioTests(DemoGeneratedFixture fx)
         For(await fx.As(PurchaseScenario.Requester, new GetRecordConversionsRequest(pr.Id))).Allowed.Should().BeFalse("請購人員看得到自己的單，但不能轉採購");
     }
 
+    /// <summary>
+    /// 狀態的可修改群組（gr1 §11）：生管打開自己已送出的第 4 張是唯讀（stateEditLocked，改了會被 403 由 PurchaseRequisitionTests 證明）；採購打開同一張可以改；
+    /// 生管自己的草稿（第 5 張）可以改。
+    /// </summary>
+    [Fact]
+    public async Task Requester_cannot_edit_submitted_requisition_but_buyer_can_and_own_draft_stays_editable()
+    {
+        fx.Generated();
+        var ready = (await PrByRemark(PurchaseScenario.PrReadyRemark)).Id;
+        var draft = (await PrByRemark(PurchaseScenario.PrDraftRemark)).Id;
+        DynamicRecordResponse As(ServiceResult r) => (DynamicRecordResponse)r.Data!;
+
+        var mine = As(await fx.As(PurchaseScenario.Requester, new GetRecordRequest(ready)));
+        mine.StateEditLocked.Should().BeTrue("已送出只有採購人員與主管能改");
+        As(await fx.As("buyer01", new GetRecordRequest(ready))).StateEditLocked.Should().BeNull();
+
+        var own = As(await fx.As(PurchaseScenario.Requester, new GetRecordRequest(draft)));
+        own.CreatedUserId.Should().Be(PurchaseScenario.Requester);
+        DemoGeneratedFixture.Text(own, await fx.Key(Pr, "狀態")).Should().Be(await fx.Opt(Pr, "狀態", "草稿"));
+        own.StateEditLocked.Should().BeNull("草稿不限群組");
+    }
+
     [Fact]
     public async Task Requester_only_sees_own_requisitions()
     {

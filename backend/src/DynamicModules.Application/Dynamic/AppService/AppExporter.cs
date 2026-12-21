@@ -715,8 +715,12 @@ public sealed partial class AppExporter(
                 : r.LinesModuleId is { } linesId && !codeOf.ContainsKey(linesId) ? null
                 : new AppAutoTransition(r.LinesModuleId is { } lid ? codeOf[lid] : null, r.OnHeader ? null : r.Match, f, r.Op,
                     r.CompareFieldId is { } c ? new AppAutoCompare(names.Field(c)) : new AppAutoCompare(null, r.CompareValue));
+            // 可修改的群組（gr1 §5.3）轉回群組代號；空清單照實匯出並警告（套件不收空清單，開啟前要先指定群組，不退回「全部人」）
+            foreach (var s in w.States.Where(s => s.EditGroupIds is { Count: 0 }))
+                warnings.Add(Text(MessageText.ExportStateEditGroupsEmpty, module, Option(s.OptionId)!));
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,
-                w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null, s.LocksDownstream ? true : null, AppWorkflowState.AmendingJson(s.Amending))).ToList(),
+                w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null, s.LocksDownstream ? true : null, AppWorkflowState.AmendingJson(s.Amending),
+                    s.EditGroupIds?.Select(groupCode).ToList())).ToList(),
                 w.Transitions.Select(t => new AppWorkflowTransition(Option(t.From)!, Option(t.To)!, t.GroupIds.Select(groupCode).ToList(),
                     t.Approval is { Required: true } a ? new AppTransitionApproval(true, a.NoMatch == ApprovalNoMatch.Direct ? ApprovalNoMatch.Direct : null) : null,
                     AutoOf(t.Auto))).ToList()));

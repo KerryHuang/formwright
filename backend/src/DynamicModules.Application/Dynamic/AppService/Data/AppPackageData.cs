@@ -82,8 +82,9 @@ public record AppPackageData(
     /// 36：s4p1 轉換明細的 groupBy（依欄位分組拆單）與 headerFromLines（同組取最小或最大寫到表頭，K-01）；35 以下帶了整份拒絕。
     /// 37：s4p2 結構 structures（K-02）、lockWhenReferenced 的 transitions（K-03）、模組 copy（K-04）、事件效果 each 物件形、trace、sync（K-05）、
     /// 查表 date.orToday 與 value "$id"（C-01 擴充）；36 以下帶了整份拒絕。
+    /// 38：gr1 狀態的 editGroups（可修改的群組，K-01）；37 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 37;
+    public const int CurrentFormatVersion = 38;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -167,10 +168,19 @@ public record AppWorkflow(
 
 /// <summary>Editable 是格式 8 的可編輯狀態（簽核設計 §9.3）；沒標時保持 null，匯出格式 7 以前的狀態不多出 editable。
 /// Cancelled 是格式 13 的取消類狀態（pb1 D-04），同樣只有 true 有意義、false 匯出成省略。
-/// Amending 是格式 18 的變更狀態（s2f §4.1）：<c>true</c> 或 <c>{ "reasonRequired": bool }</c>；保留原始 JSON，形狀錯誤由驗證回報，不在反序列化就丟例外。</summary>
+/// Amending 是格式 18 的變更狀態（s2f §4.1）：<c>true</c> 或 <c>{ "reasonRequired": bool }</c>；保留原始 JSON，形狀錯誤由驗證回報，不在反序列化就丟例外。
+/// EditGroups 是格式 38 的可修改群組（gr1 §5.3）：groups[].code 清單；沒寫＝不限。開啟時換成群組 Id，全部沒對應時存成空清單（只有系統管理員能改）。</summary>
 public record AppWorkflowState(string Option, bool ReadOnly = false, bool? Editable = null, bool? Cancelled = null, bool? LocksDownstream = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Amending = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Amending = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? EditGroups = null)
 {
+    /// <summary>
+    /// 可修改群組換成客戶群組 Id（gr1 §5.4）：沒寫回 null；寫了就只留對應到的（去重），全部沒對應時是空清單（不是 null，null 會變成「全部人」）。
+    /// 開啟、升級新增狀態、升級預覽的候選共用這一份。
+    /// </summary>
+    public List<long>? EditGroupIdsOf(Func<string, long?> groupOf) =>
+        EditGroups?.Select(groupOf).OfType<long>().Distinct().ToList();
+
     /// <summary>解析 <see cref="Amending"/>；形狀不對回 (null, false)。null、false 是「不是變更狀態」（null, true）。</summary>
     public (AmendingFlag? Flag, bool Valid) AmendingFlagOf()
     {

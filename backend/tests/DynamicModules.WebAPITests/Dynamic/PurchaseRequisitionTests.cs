@@ -14,13 +14,14 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// 請購單與請購轉採購單（s4p 設計 §5、§13；驗收 T-P01、T-P02、T-P06、T-P08～T-P10）。只開採購（§5.5「只開採購」組合）。
-/// 群組：請購人員 sales02、sales03（範圍本人）；採購人員 sales01；採購主管 manager01。
+/// 群組：請購人員 sales02、sales03（範圍本人）；採購人員 sales01；採購主管 manager01；planner01 同時在請購人員與採購人員（gr1 T-GR06）。
+/// gr1（狀態的可修改群組）：已送出、已轉採購只有採購人員與採購主管能改（T-GR01、T-GR02、T-GR05～T-GR07、T-GR09、T-GR20；T-GR12 系統身分由 T-P09 的自動轉移與回寫證明）。
 /// </summary>
 [Trait("Category", "Postgres")]
 public class PurchaseRequisitionTests : IClassFixture<TestApp>
 {
     private const string Conversion = "pur-pr-to-po";
-    private const string RequesterA = "sales02", RequesterB = "sales03";
+    private const string RequesterA = "sales02", RequesterB = "sales03", Both = "planner01";
     private readonly TestApp _app;
     private readonly HttpClient _admin, _buyer, _manager, _a, _b;
 
@@ -56,8 +57,8 @@ public class PurchaseRequisitionTests : IClassFixture<TestApp>
             });
             var text = await opened.Content.ReadAsStringAsync();
             opened.StatusCode.Should().Be(HttpStatusCode.Created, text);
-            await AssignAsync("請購人員", RequesterA, RequesterB);
-            await AssignAsync("採購人員", Buyer);
+            await AssignAsync("請購人員", RequesterA, RequesterB, Both);
+            await AssignAsync("採購人員", Buyer, Both);
             await AssignAsync("採購主管", Manager);
             var modules = JsonDocument.Parse(text).RootElement.GetProperty("modules").EnumerateArray()
                 .ToDictionary(m => m.GetProperty("code").GetString()!, m => m.GetProperty("key").GetString()!);
@@ -351,5 +352,119 @@ public class PurchaseRequisitionTests : IClassFixture<TestApp>
         PoCount(w).Should().Be(before);
         (await StatusOf(w, readyId)).Should().Be(w.Options["已送出"].GetString());
         (await _a.GetAsync($"{Base}/records/{readyId}/conversions/{Conversion}/inputs")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    // ---- gr1：狀態的可修改群組 ----
+
+    private static Task<HttpResponseMessage> PutAsync(HttpClient c, JsonElement record, Dictionary<string, object> values, Dictionary<string, object[]>? details = null) =>
+        c.PutAsJsonAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}", new { values, details, rowVersion = record.GetProperty("rowVersion").GetString() });
+
+    private async Task<JsonElement> ReadAsync(HttpClient c, long id) => await JsonOf(await c.GetAsync($"{Base}/records/{id}"));
+
+    private static object LineEdit(JsonElement line, string key, object value) =>
+        new { id = line.GetProperty("id").GetInt64(), values = new Dictionary<string, object> { [key] = value }, rowVersion = line.GetProperty("rowVersion").GetString() };
+
+    private static async Task ShouldBeStateForbidden(HttpResponseMessage res, string state)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+        body.Should().Contain("StateEditForbidden").And.Contain(state);
+    }
+
+    private static bool Locked(JsonElement record) => record.TryGetProperty("stateEditLocked", out var v) && v.ValueKind == JsonValueKind.True;
+
+    /// <summary>T-GR01、T-GR02、T-GR20：請購人員改自己的草稿可以；送出後改表頭、改明細數量、新增一列都 403，內容與 RowVersion 不變；讀單筆只有被鎖的那張帶旗標。</summary>
+    [Fact]
+    public async Task Requester_edits_own_draft_but_not_after_submit()
+    {
+        var w = await WorldAsync();
+        var item = await ItemWithSupplierAsync(w, "可修改群組測試品", null);
+        var pr = await PrAsync(w, _a, new PrLine(item, 20, "2027-01-10"));
+        var id = pr.GetProperty("id").GetInt64();
+        Locked(await ReadAsync(_a, id)).Should().BeFalse("草稿不限群組（T-GR20）");
+        var edited = await PutAsync(_a, pr, [], new() { [w.Modules["pr-line"]] = [LineEdit(Lines(w, pr)[0], w.PrLine["數量"], 25)] });
+        edited.StatusCode.Should().Be(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());
+        Dec(Lines(w, await ReadAsync(_a, id))[0], w.PrLine["數量"]).Should().Be(25);
+
+        await StatusAsync(w, _a, id, "已送出");
+        var before = await ReadAsync(_a, id);
+        Locked(before).Should().BeTrue("T-GR20");
+        await ShouldBeStateForbidden(await PutAsync(_a, before, new() { [w.Pr["備註"]] = "送出後改備註" }), "已送出");
+        await ShouldBeStateForbidden(await PutAsync(_a, before, [], new() { [w.Modules["pr-line"]] = [LineEdit(Lines(w, before)[0], w.PrLine["數量"], 30)] }), "已送出");
+        await ShouldBeStateForbidden(await PutAsync(_a, before, [], new()
+        {
+            [w.Modules["pr-line"]] = [new { values = new Dictionary<string, object> { [w.PrLine["品項"]] = item, [w.PrLine["數量"]] = 1, [w.PrLine["需求日"]] = "2027-01-10" } }]
+        }), "已送出");
+
+        var after = await ReadAsync(_admin, id);
+        after.GetProperty("rowVersion").GetString().Should().Be(before.GetProperty("rowVersion").GetString());
+        Text(after, w.Pr["備註"]).Should().BeNull();
+        Lines(w, after).Select(l => Dec(l, w.PrLine["數量"])).Should().Equal(25m);
+        Locked(await ReadAsync(_buyer, id)).Should().BeFalse("採購人員在清單裡（T-GR20）");
+    }
+
+    /// <summary>T-GR05、T-GR07：採購人員改已送出、已轉採購的單可以；請購人員改自己已轉採購的單 403。</summary>
+    [Fact]
+    public async Task Buyer_edits_submitted_and_ordered_but_requester_cannot_edit_ordered()
+    {
+        var w = await WorldAsync();
+        var supplier = await PartnerAsync(_admin, "可修改群組供應商", "供應商");
+        var other = await PartnerAsync(_admin, "可修改群組供應商二", "供應商");
+        var item = await ItemWithSupplierAsync(w, "可修改群組測試品二", supplier);
+        var pr = await PrAsync(w, _a, new PrLine(item, 6, "2027-01-10"));
+        var id = pr.GetProperty("id").GetInt64();
+        await StatusAsync(w, _a, id, "已送出");
+
+        var submitted = await ReadAsync(_buyer, id);
+        var res = await PutAsync(_buyer, submitted, [], new() { [w.Modules["pr-line"]] = [LineEdit(Lines(w, submitted)[0], w.PrLine["供應商"], other)] });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        var line = Lines(w, await ReadAsync(_buyer, id))[0];
+        (await ConvertAsync(_buyer, id, (line.GetProperty("id").GetInt64(), 6))).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await StatusOf(w, id)).Should().Be(w.Options["已轉採購"].GetString(), "系統身分的自動轉移不受限（T-GR12）");
+        var ordered = await ReadAsync(_buyer, id);
+        res = await PutAsync(_buyer, ordered, new() { [w.Pr["備註"]] = "採購補充說明" });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        await ShouldBeStateForbidden(await PutAsync(_a, await ReadAsync(_a, id), new() { [w.Pr["備註"]] = "請購人員改已轉採購" }), "已轉採購");
+        Text(await ReadAsync(_admin, id), w.Pr["備註"]).Should().Be("採購補充說明");
+    }
+
+    /// <summary>T-GR06：同時在請購人員與採購人員，改自己已送出的單可以（採購人員在清單裡、範圍全部）。</summary>
+    [Fact]
+    public async Task Member_of_both_groups_edits_own_submitted_requisition()
+    {
+        var w = await WorldAsync();
+        var both = _app.AsUser(Both);
+        var item = await ItemWithSupplierAsync(w, "可修改群組測試品三", null);
+        var pr = await PrAsync(w, both, new PrLine(item, 2, "2027-01-10"));
+        var id = pr.GetProperty("id").GetInt64();
+        await StatusAsync(w, both, id, "已送出");
+        var current = await ReadAsync(both, id);
+        Locked(current).Should().BeFalse();
+        var res = await PutAsync(both, current, new() { [w.Pr["備註"]] = "兩個群組都在" });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>T-GR09、T-GR13（系統管理員）：直接對已送出請購單的明細記錄送更新被擋（明細不能單獨寫，比 403 更早回 404），明細不變；系統管理員可以改表頭。</summary>
+    [Fact]
+    public async Task Direct_line_update_is_rejected_and_admin_is_not_restricted()
+    {
+        var w = await WorldAsync();
+        var item = await ItemWithSupplierAsync(w, "可修改群組測試品四", null);
+        var pr = await PrAsync(w, _a, new PrLine(item, 9, "2027-01-10"));
+        var id = pr.GetProperty("id").GetInt64();
+        await StatusAsync(w, _a, id, "已送出");
+        var line = Lines(w, await ReadAsync(_a, id))[0];
+        var direct = await _a.PutAsJsonAsync($"{Base}/records/{line.GetProperty("id").GetInt64()}", new
+        {
+            values = new Dictionary<string, object> { [w.PrLine["數量"]] = 99 },
+            rowVersion = line.GetProperty("rowVersion").GetString()
+        });
+        ((int)direct.StatusCode).Should().BeOneOf([403, 404], await direct.Content.ReadAsStringAsync());
+        Dec(Lines(w, await ReadAsync(_admin, id))[0], w.PrLine["數量"]).Should().Be(9);
+
+        var res = await PutAsync(_admin, await ReadAsync(_admin, id), new() { [w.Pr["備註"]] = "系統管理員補充" });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 }

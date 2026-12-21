@@ -187,7 +187,7 @@ public sealed class AccountingUpgradeFrom130Tests : IDisposable
         await UpgradeAsync(admin, "inventory");
         await UpgradeAsync(admin, "accounting");
         VersionOf(_new!, "accounting").Should().Be("1.4.0");
-        VersionOf(_new!, "purchase").Should().Be("3.2.0");   // s4p1 請購單
+        VersionOf(_new!, "purchase").Should().Be("3.3.0");   // gr1 請購單狀態的可修改群組；3.2.0 是 s4p1 請購單
         VersionOf(_new!, "inventory").Should().Be("4.6.0");   // s4p1 拿掉安全庫存
 
         var renamed = Db(_new!, db => VatSummary(db));
