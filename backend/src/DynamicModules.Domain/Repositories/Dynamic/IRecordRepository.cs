@@ -28,7 +28,10 @@ public interface IRecordRepository
     /// <summary>ids 中屬於該模組且未刪除的記錄（不追蹤、不看資料範圍），供報表帶出參照目標的欄位。</summary>
     Task<IReadOnlyList<Record>> ListByIdsAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct);
     /// <summary>ids 中屬於該模組、未刪除、且在範圍物件內的記錄 Id。</summary>
-    /// <remarks>單筆檢查一律走這裡（主控決定 T-02）；<paramref name="includeDeleted"/> 為 true 時已刪除的也算（只判斷範圍，刪除由呼叫端另判）。</remarks>
+    /// <remarks>
+    /// 只判斷可見性的單筆檢查走這裡（主控決定 T-02）；<paramref name="includeDeleted"/> 為 true 時已刪除的也算（只判斷範圍，刪除由呼叫端另判）。
+    /// 判斷完還要用那筆記錄的值回應讀者時，不能再另外不帶範圍取值，改用 <see cref="ListInScopeAsync"/> 一次查（#525）。
+    /// </remarks>
     Task<IReadOnlySet<long>> ListVisibleIdsAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct, bool includeDeleted = false);
     /// <summary>
     /// ids 中屬於該模組、在範圍物件內的記錄（含已刪除，不追蹤）。範圍判斷與取值在同一次查詢：對讀者回應的判斷不可先查可見、

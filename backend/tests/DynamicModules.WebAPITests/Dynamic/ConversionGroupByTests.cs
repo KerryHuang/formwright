@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -18,13 +19,13 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 內建請購轉採購單（供應商分組）的情境在 PurchaseRequisitionTests。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class ConversionGroupByTests : IClassFixture<TestApp>
+public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
 {
     private const string KeeperUser = "keeper01", WarehouseGroup = "warehouse";
-    private readonly TestApp _app;
+    private readonly ScopeHookApp _app;
     private readonly HttpClient _admin, _keeper;
 
-    public ConversionGroupByTests(TestApp app)
+    public ConversionGroupByTests(ScopeHookApp app)
     {
         _app = app;
         _admin = app.AsUser("admin");
@@ -582,6 +583,8 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 10));
         HideField(r.LineTolId);
         var keeperBefore = await AvailabilityAsync(_keeper, s.Id, key);
+        // 修正第二輪建議 1：同一列同一數量 12（比例 0% 時超過上限 10、50% 時在上限 15 內），改比例前後各轉一次，完整回應一致
+        var convertBefore = await OutcomeAsync(await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 12)));
         keeperBefore.GetProperty("allowed").GetBoolean().Should().BeFalse();
         keeperBefore.GetProperty("reason").GetString().Should().Be(ToleranceHidden);
         keeperBefore.TryGetProperty("lines", out _).Should().BeFalse("看不到比例時不列明細（含上限與比例）");
@@ -593,6 +596,8 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         admin.GetProperty("maxQuantity").GetDecimal().Should().Be(15m);
         admin.GetProperty("tolerancePercent").GetDecimal().Should().Be(50m);
         (await AvailabilityAsync(_keeper, s.Id, key)).GetRawText().Should().Be(keeperBefore.GetRawText(), "比例隱藏時回應不能隨隱藏比例改變");
+        (await OutcomeAsync(await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 12)))).Should().Be(convertBefore, "執行端回應也不能隨隱藏比例改變");
+        convertBefore.Should().StartWith("403");
         foreach (var qty in new[] { 5m, 12m, 16m })
         {
             var res = await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], qty));
@@ -628,6 +633,66 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         (await InputsAsync(_keeper, s.Id, key)).Should().Equal(keeperBefore, "條件欄位隱藏時回應不能隨隱藏值改變");
         (await AvailabilityAsync(_keeper, s.Id, key)).GetProperty("reason").GetString().Should().Be("沒有明細條件欄位的檢視權限");
         (await ConvertAsync(_keeper, s.Id, key, (s.Lines[1], 5))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>
+    /// #525 修正第二輪必修：分組經參照讀一層時，範圍判斷與取值必須是同一次查詢。往來對象是管理者建的、不在倉管的資料範圍（只看自己的），
+    /// 第一次碰到它的查詢一完成就（模擬並行交易）把它改成倉管的、名稱改掉。讀者只能得到查詢當下的結果（看不到 → 分組值隱藏），
+    /// 不能拿到改主體之前、還在範圍外時讀到的舊名稱。
+    /// </summary>
+    [Fact]
+    public async Task Via_group_value_is_read_with_the_scope_check_in_one_query()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, new[] { new { viaFieldId = r.LinePartyId, fieldId = Id(r.PartyTitle), to = r.DstGroupId } });
+        var party = await PartyAsync(r, "甲木材行");
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 2, party));
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = db.Set<PermissionGroup>().Single(g => g.Key == WarehouseGroup).Id;
+            db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = db.Set<Module>().Single(m => m.Key == r.Party).Id, GroupId = group, Scope = DataScope.Own });
+            db.SaveForTests();
+        }
+
+        _app.HookMethods = [nameof(IRecordRepository.ListByIdsAsync), nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        _app.AfterScopeCheck = (party, () =>
+        {
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var row = db.Set<Record>().Single(x => x.Id == party);
+            var values = System.Text.Json.Nodes.JsonNode.Parse(row.ValuesJson)!.AsObject();
+            values[r.PartyTitle] = "乙五金行";
+            row.ValuesJson = values.ToJsonString();
+            row.OwnerUserId = KeeperUser;
+            db.SaveForTests();
+        });
+        try
+        {
+            var res = await _keeper.GetAsync($"{Base}/records/{s.Id}/conversions");
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            _app.AfterScopeCheck.Should().BeNull("掛鉤要真的在讀者路徑讀那筆往來對象時觸發");
+            body.Should().NotContain("甲木材行", "改主體前那筆還在範圍外，不能搬出它的舊名稱");
+            var line = JsonDocument.Parse(body).RootElement.EnumerateArray().Single(c => c.GetProperty("key").GetString() == key).GetProperty("lines")[0];
+            line.GetProperty("group").GetProperty("hidden").GetBoolean().Should().BeTrue("查詢當下不在範圍內，分組值隱藏");
+        }
+        finally
+        {
+            _app.AfterScopeCheck = null;
+            _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        }
+        // 改完之後那筆已在倉管的範圍內：照新名稱分組
+        (await AvailabilityAsync(_keeper, s.Id, key)).GetProperty("lines")[0].GetProperty("group").GetProperty("label").GetString().Should().Be("乙五金行");
+    }
+
+    /// <summary>回應的狀態碼與本文（拿掉每次不同的 traceId），比較前後是否一致用。</summary>
+    private static async Task<string> OutcomeAsync(HttpResponseMessage res)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        var node = string.IsNullOrEmpty(body) ? null : System.Text.Json.Nodes.JsonNode.Parse(body);
+        if (node is System.Text.Json.Nodes.JsonObject o) o.Remove("traceId");
+        return $"{(int)res.StatusCode} {node?.ToJsonString()}";
     }
 
     private const string ToleranceHidden = "沒有允許超轉比例欄位的檢視權限";

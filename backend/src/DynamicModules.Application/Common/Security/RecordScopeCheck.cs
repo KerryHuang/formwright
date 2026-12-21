@@ -6,7 +6,8 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Common.Security;
 
 /// <summary>
-/// 單筆是否在資料範圍內（HRM 設計 §8.4、主控決定 T-02）：一律經 <see cref="IRecordRepository.ListVisibleIdsAsync"/> 用同一個範圍述詞在資料庫判斷，
+/// 單筆是否在資料範圍內（HRM 設計 §8.4、主控決定 T-02）：只判斷可見性，經 <see cref="IRecordRepository.ListVisibleIdsAsync"/> 用同一個範圍述詞在資料庫判斷；
+/// 判斷完還要用那筆的值回應讀者的，不用這裡再另外取值，改用 <see cref="IRecordRepository.ListInScopeAsync"/> 一次查（#525）。
 /// 不在記憶體比建立者；範圍不限時不查。權限是 null（沒有權限）一律不在範圍內（fail closed）。
 /// 只判斷範圍、不看刪除旗標（和舊的記憶體判斷一致，刪除由呼叫端另判）。
 /// </summary>

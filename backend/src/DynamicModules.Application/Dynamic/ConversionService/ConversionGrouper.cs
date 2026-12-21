@@ -110,12 +110,20 @@ public class ConversionGrouper(
     public string FieldNames(Access access) =>
         string.Join("／", access.Parts.Select(p => p.Field.LabelI18n.Resolve(requestLocale.Current)));
 
+    /// <summary>
+    /// 參照到的記錄的值與讀者看不看得到（#525 修正第二輪）：範圍判斷與取值是同一次查詢（<see cref="IRecordRepository.ListInScopeAsync"/>），
+    /// 只用那次查到的值，不另外不帶範圍再讀，免得兩次查詢之間記錄改主體、改值時搬出範圍外的值。
+    /// 範圍內未刪除 → 值、看得到；範圍內已刪除、或範圍外但記錄不存在（含已刪除）→ 沒有值、看得到（當空白，同原本語意）；
+    /// 範圍外而且記錄存在 → 沒有值、看不到。第二次查詢只用來分辨「不存在」與「看不到」，不取值。
+    /// </summary>
     private async Task<(IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible)> OwnerValuesAsync(Part part, long id, CancellationToken ct)
     {
         if (_cache.TryGetValue((part.Owner.Id, id), out var cached)) return cached;
-        var row = (await records.ListByIdsAsync(part.Owner.Id, [id], ct)).FirstOrDefault();
-        var visible = row is not null && (await records.ListVisibleIdsAsync(part.Owner.Id, [id], part.OwnerPerms.Records, ct)).Contains(id);
-        var result = (row is null ? null : (IReadOnlyDictionary<string, JsonElement?>)RecordValueProcessor.Parse(row.ValuesJson), row is null || visible);
+        (IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible) result;
+        if ((await records.ListInScopeAsync(part.Owner.Id, [id], part.OwnerPerms.Records, ct)).FirstOrDefault() is { } row)
+            result = (row.DeleteFlag ? null : RecordValueProcessor.Parse(row.ValuesJson), true);
+        else
+            result = (null, (await records.ListExistingAsync(part.Owner.Id, [id], ct)).Count == 0);
         _cache[(part.Owner.Id, id)] = result;
         return result;
     }

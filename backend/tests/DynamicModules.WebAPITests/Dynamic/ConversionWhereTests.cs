@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
-using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,63 +18,16 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 來源明細參照品項，品項有「品項類型」（實物／服務）；轉換只轉品項類型是實物的列。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class ConversionWhereTests : IClassFixture<ConversionWhereTests.WhereApp>
+public class ConversionWhereTests : IClassFixture<ScopeHookApp>
 {
-    /// <summary>
-    /// 記錄 repository 包一層：<see cref="AfterScopeCheck"/> 設定時，讀者路徑對那筆記錄做範圍判斷（帶範圍的查詢）一完成就執行一次動作，
-    /// 模擬「範圍判斷之後、另外取值之前」別人改了記錄（#525 修正第一輪必修 1）。沒設定時原樣轉呼叫。
-    /// </summary>
-    public sealed class WhereApp : TestApp
-    {
-        public (long Id, Action Act)? AfterScopeCheck { get; set; }
-
-        public WhereApp()
-        {
-            ExtraServices = s =>
-            {
-                var original = s.Last(d => d.ServiceType == typeof(IRecordRepository));
-                s.Remove(original);
-                s.Add(new ServiceDescriptor(typeof(IRecordRepository), sp =>
-                {
-                    var inner = (IRecordRepository)(original.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!));
-                    var proxy = System.Reflection.DispatchProxy.Create<IRecordRepository, ScopeHookRecords>();
-                    var hook = (ScopeHookRecords)(object)proxy;
-                    (hook.Inner, hook.App) = (inner, this);
-                    return proxy;
-                }, original.Lifetime));
-            };
-        }
-    }
-
-    public class ScopeHookRecords : System.Reflection.DispatchProxy
-    {
-        public IRecordRepository Inner { get; set; } = null!;
-        public WhereApp App { get; set; } = null!;
-
-        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
-        {
-            object? result;
-            try { result = method!.Invoke(Inner, args); }
-            catch (System.Reflection.TargetInvocationException e) { throw e.InnerException!; }
-            if (method.Name is nameof(IRecordRepository.ListVisibleIdsAsync) or "ListInScopeAsync"
-                && App.AfterScopeCheck is { } hook && args![1] is IReadOnlyCollection<long> ids && ids.Contains(hook.Id))
-            {
-                ((Task)result!).GetAwaiter().GetResult();
-                App.AfterScopeCheck = null;
-                hook.Act();
-            }
-            return result;
-        }
-    }
-
     private const string NotMatched = "這一列不符合轉換條件";
     private const string WhereHidden = "沒有明細條件欄位的檢視權限";
     private const string WarehouseGroup = "warehouse", KeeperUser = "keeper01";
 
-    private readonly WhereApp _app;
+    private readonly ScopeHookApp _app;
     private readonly HttpClient _admin, _keeper, _sales;
 
-    public ConversionWhereTests(WhereApp app)
+    public ConversionWhereTests(ScopeHookApp app)
     {
         _app = app;
         _admin = app.AsUser("admin");
@@ -544,6 +496,32 @@ public class ConversionWhereTests : IClassFixture<ConversionWhereTests.WhereApp>
         (await ErrorsAsync(await ConvertAsync(_keeper, s.Id, key, s.Service, 1))).GetProperty("lines[0].sourceLineId")[0].GetString().Should().Be(NotMatched);
 
         MutateItem(service, (row, _) => row.OwnerUserId = "admin");
+        var res = await ConvertAsync(_keeper, s.Id, key, s.Service, 1);
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// #525 修正第二輪建議 2：條件設 onEmpty: match。範圍內但已刪除的參照 → 判斷不到 → 當符合（列出、可轉）；
+    /// 同一筆改成範圍外（仍是已刪除）→ 範圍判斷優先於 onEmpty：不列、轉換 403。
+    /// </summary>
+    [Fact]
+    public async Task Where_DeletedReference_InScopeWithOnEmptyMatch_Admits_OutOfScopeIsForbidden()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        ScopeToOwn(r.Item, WarehouseGroup);
+        var goods = await ItemAsync(r, "A-500", r.Goods, _keeper);
+        var other = await ItemAsync(r, "S-5", r.Service, _keeper);
+        var key = await DefineAsync(r, new { viaFieldId = r.LineItemId, fieldId = r.ItemType, optionIds = new[] { r.Goods }, onEmpty = "match" });
+        var s = await SourceAsync(r, "PO-0129", goods, other);
+        (await LinesAsync(_keeper, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
+        MutateItem(other, (row, _) => row.DeleteFlag = true);
+
+        (await LinesAsync(_keeper, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods, s.Service);
+        (await ConvertAsync(_keeper, s.Id, key, s.Service, 1)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        MutateItem(other, (row, _) => row.OwnerUserId = "admin");
+        (await LinesAsync(_keeper, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
         var res = await ConvertAsync(_keeper, s.Id, key, s.Service, 1);
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
     }

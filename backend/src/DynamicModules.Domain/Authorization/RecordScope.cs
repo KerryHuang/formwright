@@ -5,7 +5,8 @@ namespace DynamicModules.Domain.Authorization;
 /// 形狀是「子句的交集」：每個子句是一組條件項的聯集；沒有子句＝不限（全部）；有一個空子句＝一筆都沒有。
 /// 群組範圍各自展開成條件項後聯集成一個子句；兩個動作的範圍同時成立（例：讀取且列印匯出）就把子句接起來。
 /// 條件項型別刻意開放：對外存取的外部範圍、群組讀取條件由後續段新增型別，Persistence 的翻譯遇到不認得的型別一律拋錯（不放行）。
-/// 清單、報表組 SQL 述詞；單筆檢查一律經 <c>IRecordRepository.ListVisibleIdsAsync</c>（主控決定 T-02），不在記憶體判斷。
+/// 清單、報表組 SQL 述詞；單筆檢查一律在資料庫判斷、不在記憶體判斷（主控決定 T-02）：只判斷可見性經 <c>IRecordRepository.ListVisibleIdsAsync</c>，
+/// 要同時取那筆的值回應讀者時經 <c>IRecordRepository.ListInScopeAsync</c>（範圍與取值同一次查詢，#525）。
 /// </summary>
 public sealed class RecordScope
 {
