@@ -43,7 +43,7 @@ public class ConvertRecordHandler(
         // 整合轉換另要整合此刻在運作（TD-02），否則和不存在相同
         if (conversion is not { Active: true } || !await integrationGate.IsUsableAsync(conversion, ct)) return ServiceResult.NotFound(NotFound);
         // 看不到這筆、或它不屬於這個轉換的來源模組，一律和不存在相同（#15），不能拿轉換代碼探測 id 屬於哪個模組
-        if (await RecordReadGate.ReadAsync(request.SourceId, records, modules, guard, ct) is not { } seen
+        if (await RecordReadGate.ReadForWriteAsync(request.SourceId, records, modules, guard, ct) is not { } seen
             || seen.Record.ModuleId != conversion.SourceModuleId) return RecordReadGate.NotFound();
         var (record, source, perms) = seen;
         var target = await modules.GetByIdAsync(conversion.TargetModuleId, includeChildren: true, ct);

@@ -15,6 +15,15 @@ public sealed class ScopeHookApp : TestApp
     /// <summary>會觸發掛鉤的 repository 方法名稱；預設是兩種帶範圍的查詢。</summary>
     public HashSet<string> HookMethods { get; set; } = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
 
+    /// <summary>前幾次碰到那筆記錄時先不觸發（同一個請求裡較早的查詢也會碰到它，要掛在後面那一次，#538）。</summary>
+    public int SkipTouches { get; set; }
+
+    /// <summary>
+    /// 掛鉤執行時是觸發它的請求的 service provider：寫入請求在交易裡（SQLite 一開交易就持有寫入鎖），動作要在同一個連線、同一個交易裡改資料，
+    /// 模擬 PostgreSQL 讀已提交下另一筆交易在兩次查詢之間提交（#538）。只在掛鉤執行期間有值。
+    /// </summary>
+    public IServiceProvider? RequestServices { get; private set; }
+
     public ScopeHookApp()
     {
         ExtraServices = s =>
@@ -26,7 +35,7 @@ public sealed class ScopeHookApp : TestApp
                 var inner = (IRecordRepository)(original.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!));
                 var proxy = System.Reflection.DispatchProxy.Create<IRecordRepository, ScopeHookRecords>();
                 var hook = (ScopeHookRecords)(object)proxy;
-                (hook.Inner, hook.App) = (inner, this);
+                (hook.Inner, hook.App, hook.Services) = (inner, this, sp);
                 return proxy;
             }, original.Lifetime));
         };
@@ -36,20 +45,42 @@ public sealed class ScopeHookApp : TestApp
     {
         public IRecordRepository Inner { get; set; } = null!;
         public ScopeHookApp App { get; set; } = null!;
+        public IServiceProvider Services { get; set; } = null!;
 
         protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
         {
             object? result;
             try { result = method!.Invoke(Inner, args); }
             catch (System.Reflection.TargetInvocationException e) { throw e.InnerException!; }
-            if (App.HookMethods.Contains(method.Name) && App.AfterScopeCheck is { } hook
-                && args!.Length > 1 && args[1] is IReadOnlyCollection<long> ids && ids.Contains(hook.Id))
+            if (App.HookMethods.Contains(method.Name) && App.AfterScopeCheck is { } hook)
             {
                 ((Task)result!).GetAwaiter().GetResult();
-                App.AfterScopeCheck = null;
-                hook.Act();
+                if (Touches(args!, result, hook.Id))
+                {
+                    if (App.SkipTouches > 0) App.SkipTouches--;
+                    else
+                    {
+                        App.AfterScopeCheck = null;
+                        App.RequestServices = Services;
+                        try { hook.Act(); }
+                        finally { App.RequestServices = null; }
+                    }
+                }
             }
             return result;
+        }
+
+        /// <summary>查詢碰到那筆記錄：第二個參數的 Id 清單含它，或查詢結果含它（單筆讀取、依參照查的清單，#538）。</summary>
+        private static bool Touches(object?[] args, object? task, long id)
+        {
+            if (args.Length > 1 && args[1] is IReadOnlyCollection<long> ids && ids.Contains(id)) return true;
+            return task?.GetType().GetProperty("Result")?.GetValue(task) switch
+            {
+                Domain.Entities.Dynamic.Record r => r.Id == id,
+                IEnumerable<Domain.Entities.Dynamic.Record> rows => rows.Any(r => r.Id == id),
+                IEnumerable<RecordStub> stubs => stubs.Any(s => s.Id == id),
+                _ => false
+            };
         }
     }
 }

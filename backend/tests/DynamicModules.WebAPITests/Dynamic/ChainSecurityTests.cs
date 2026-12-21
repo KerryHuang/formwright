@@ -2,9 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using Record = DynamicModules.Domain.Entities.Dynamic.Record;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
@@ -17,7 +22,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public class ChainSecurityTests : IDisposable
 {
     private const string Apps = Base + "/apps";
-    private readonly TestApp _app = new();
+    private readonly ScopeHookApp _app = new();
     private readonly HttpClient _admin;
     private readonly HttpClient _sales;
 
@@ -183,6 +188,49 @@ public class ChainSecurityTests : IDisposable
         var body = await res.Content.ReadAsStringAsync();
         body.Should().NotContain("機密對象");
         body.Should().Contain("找不到符合條件的fx");
+    }
+
+    /// <summary>
+    /// #538：查不到的訊息裡參照的標題，範圍判斷與取值是同一次查詢。對象是管理員的（業務範圍外）；訊息第一次讀到它之後、
+    /// 判範圍之前被改成業務的並改名。訊息只能用帶範圍那次查詢讀到的標題，不能帶出它還在範圍外時的舊名稱。
+    /// </summary>
+    [Fact]
+    public async Task NotFoundMessage_ReferenceTitle_IsReadWithTheScopeCheckInOneQuery()
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true);
+        await Grant("cs-rate", "all", add: false);
+        await Grant("cs-partner", "own", add: false);
+        var pk = await Keys("cs-partner");
+        var partner = await Create(_admin, "cs-partner", new() { [pk["name"]] = "機密對象" });
+        var k = await Keys("cs-quote");
+        var quote = await Create(_admin, "cs-quote", new()
+        {
+            [k["ccy"]] = "USD", [k["supplier"]] = "S", [k["partner"]] = partner, [k["qday"]] = "2026-12-05", [k["fx"]] = 31.5m
+        });
+
+        var current = await JsonOf(await _sales.GetAsync($"{Base}/records/{quote}"));
+        _app.HookMethods = [nameof(IRecordRepository.GetAsync)];
+        _app.AfterScopeCheck = (partner, () =>
+        {
+            // 寫入請求在交易裡：用同一個請求的連線改（模擬讀已提交下另一筆交易在兩次查詢之間提交）
+            var db = (_app.RequestServices ?? throw new InvalidOperationException("掛鉤應在請求內觸發")).GetRequiredService<DynamicDbContext>();
+            var json = System.Text.Json.Nodes.JsonNode.Parse(db.Set<Record>().AsNoTracking().Where(x => x.Id == partner).Select(x => x.ValuesJson).Single())!.AsObject();
+            json[pk["name"]] = "公開對象";
+            var text = json.ToJsonString();
+            db.Set<Record>().Where(x => x.Id == partner).ExecuteUpdate(u => u
+                .SetProperty(x => x.ValuesJson, text).SetProperty(x => x.OwnerUserId, "sales01").SetProperty(x => x.Title, "公開對象"));
+        });
+        var res = await _sales.PutAsJsonAsync($"{Base}/records/{quote}", new
+        {
+            rowVersion = current.GetProperty("rowVersion").GetString(),
+            values = new Dictionary<string, object?> { [k["ccy"]] = "GBP", [k["fx"]] = null }
+        });
+        var body = await res.Content.ReadAsStringAsync();
+        _app.AfterScopeCheck.Should().BeNull("掛鉤要在查表訊息讀對象時觸發");
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().NotContain("機密對象", "改主體前那筆還在範圍外，不能帶出它的舊名稱");
+        body.Should().Contain("找不到");
     }
 
     // ---- s2ha 審查建議：查表提示同樣不從範圍外的參照反推 ----

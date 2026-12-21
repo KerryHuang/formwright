@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -28,6 +29,19 @@ public class ConversionLedger(IRecordRepository records, IModuleRepository modul
         var targets = await TargetsOfAsync(conversion, sourceId, ct);
         return targetModule.Workflow is not { } wf ? targets
             : targets.Where(r => !wf.IsCancelled(RecordValueProcessor.Parse(r.ValuesJson))).ToList();
+    }
+
+    /// <summary>
+    /// 讀者看得到的佔量目標表頭（#538）：候選取自 <see cref="TargetsOfAsync"/>，範圍判斷與取值同一次查詢（<see cref="IRecordRepository.ListInScopeAsync"/>），
+    /// 刪除與取消類狀態也依那次查到的值判斷；不用第一次不帶範圍讀到的值回應讀者。依 Id 遞增。
+    /// </summary>
+    public async Task<IReadOnlyList<Record>> VisibleActiveTargetsOfAsync(
+        Conversion conversion, Module targetModule, long sourceId, RecordScope scope, CancellationToken ct)
+    {
+        var ids = (await TargetsOfAsync(conversion, sourceId, ct)).Select(r => r.Id).ToList();
+        return (await records.ListInScopeAsync(targetModule.Id, ids, scope, ct))
+            .Where(r => !r.DeleteFlag && targetModule.Workflow?.IsCancelled(RecordValueProcessor.Parse(r.ValuesJson)) != true)
+            .OrderBy(r => r.Id).ToList();
     }
 
     /// <summary>目標明細的追溯欄位是明細追溯參照（lineTrace）時走參照索引（TD-05）；否則是整數追溯。</summary>

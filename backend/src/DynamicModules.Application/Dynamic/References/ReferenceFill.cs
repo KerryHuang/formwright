@@ -53,8 +53,10 @@ public class ReferenceFill(IModuleRepository modules, IRecordRepository records,
                 {
                     var access = await guard.AuthorizeAsync(sourceModule, PermissionAction.Read, ct);
                     sourcePerms = access.Permissions;
-                    var record = sourcePerms is null ? null : await records.GetAsync(sourceId, ct);
-                    if (record is not null && record.ModuleId == sourceModule.Id)
+                    // 範圍判斷與取值同一次查詢（#538）：驗證參照之後記錄才被改到範圍外時不帶值，不複製範圍外的值
+                    var record = sourcePerms is null ? null
+                        : (await records.ListInScopeAsync(sourceModule.Id, [sourceId], sourcePerms.Records, ct)).FirstOrDefault(r => !r.DeleteFlag);
+                    if (record is not null)
                     {
                         sourceValues = RecordValueProcessor.Parse(record.ValuesJson);
                         changed = true;

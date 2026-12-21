@@ -751,4 +751,120 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
         line.ValuesJson = values.ToJsonString();
         db.SaveForTests();
     }
+
+    /// <summary>倉管群組對這個模組只看自己擁有的記錄。</summary>
+    private void KeeperOwnOnly(string moduleKey)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var group = db.Set<PermissionGroup>().Single(g => g.Key == WarehouseGroup).Id;
+        db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = db.Set<Module>().Single(m => m.Key == moduleKey).Id, GroupId = group, Scope = DataScope.Own });
+        db.SaveForTests();
+    }
+
+    /// <summary>直接改庫：把記錄改成倉管的並改值（模擬並行交易改主體與值）。</summary>
+    private void GiveToKeeper(long id, Dictionary<string, string> values, string? title = null)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var row = db.Set<Record>().Single(x => x.Id == id);
+        var node = System.Text.Json.Nodes.JsonNode.Parse(row.ValuesJson)!.AsObject();
+        foreach (var (k, v) in values) node[k] = v;
+        row.ValuesJson = node.ToJsonString();
+        row.OwnerUserId = KeeperUser;
+        if (title is not null) row.Title = title;
+        db.SaveForTests();
+    }
+
+    /// <summary>
+    /// #538：已轉出單據清單的範圍判斷與取值是同一次查詢。目標單是管理者轉出的（倉管只看自己的），清單查到它之後、判範圍之前
+    /// 被改成倉管的並改了標題；讀者只能拿到帶範圍那次查詢的標題，不能拿到它還在範圍外時的舊標題。
+    /// </summary>
+    [Fact]
+    public async Task Converted_targets_are_read_with_the_scope_check_in_one_query()
+    {
+        var r = await SetupAsync();
+        var key = "cg-" + Guid.NewGuid().ToString("N")[..8];
+        (await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, null, headerOnly: true))).StatusCode.Should().Be(HttpStatusCode.Created);
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 2));
+        (await ConvertAsync(_admin, s.Id, key)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var target = Targets(r).Single().Id;
+        KeeperOwnOnly(r.Dst);
+
+        // 同一個請求裡「已轉過」的判斷先查過一次目標單，掛在後面列清單的那一次
+        _app.HookMethods = [nameof(IRecordRepository.ListByRefAsync)];
+        _app.SkipTouches = 1;
+        _app.AfterScopeCheck = (target, () => GiveToKeeper(target, new() { [$"f_{r.DstTitleId}"] = "TGT-NEW" }, "TGT-NEW"));
+        try
+        {
+            var res = await _keeper.GetAsync($"{Base}/records/{s.Id}/conversions");
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            _app.AfterScopeCheck.Should().BeNull("掛鉤要在列已轉出單據時觸發");
+            var targets = JsonDocument.Parse(body).RootElement.EnumerateArray().Single(c => c.GetProperty("key").GetString() == key).GetProperty("targets");
+            targets.EnumerateArray().Select(t => t.GetProperty("title").GetString()).Should().Equal(["TGT-NEW"], "只採帶範圍那次查詢的標題");
+        }
+        finally
+        {
+            _app.AfterScopeCheck = null;
+            _app.SkipTouches = 0;
+            _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        }
+    }
+
+    /// <summary>
+    /// #538：以記錄 id 為入口的讀取（RecordReadGate.ReadAsync）只交出帶範圍那次查詢的記錄。來源單是管理者的（倉管只看自己的），
+    /// 第一次讀到它之後、判範圍之前被改成倉管的、補上備註；轉換視窗要補的欄位（inputs）只能依範圍內的值判斷，不能依範圍外時的舊值。
+    /// </summary>
+    [Fact]
+    public async Task Record_read_gate_hands_out_the_record_read_with_the_scope_check()
+    {
+        var r = await SetupAsync();
+        var srcNote = await AddField(_admin, r.Src, "text");
+        var dstNote = await AddField(_admin, r.Dst, "text", new { required = true });
+        var key = "cg-" + Guid.NewGuid().ToString("N")[..8];
+        var res = await _admin.PostAsJsonAsync($"{Base}/conversions", new
+        {
+            key, name = Zh("備註轉換"), sourceModuleKey = r.Src, targetModuleKey = r.Dst, active = true,
+            definition = new
+            {
+                sourceStates = Array.Empty<long>(),
+                header = new
+                {
+                    sourceFieldId = r.DstFromId,
+                    copy = new[] { new { from = r.SrcTitleId, to = r.DstTitleId }, new { from = srcNote.Id, to = dstNote.Id } }
+                },
+                lines = (object?)null
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 2));
+        KeeperOwnOnly(r.Src);
+        GiveToKeeper(s.Id, []);
+        (await JsonOf(await _keeper.GetAsync($"{Base}/records/{s.Id}/conversions/{key}/inputs"))).EnumerateArray().Select(x => x.GetString())
+            .Should().Contain(dstNote.Key, "對照：備註空白時要補");
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<Record>().Single(x => x.Id == s.Id).OwnerUserId = "admin";
+            db.SaveForTests();
+        }
+
+        _app.HookMethods = [nameof(IRecordRepository.GetAsync)];
+        _app.AfterScopeCheck = (s.Id, () => GiveToKeeper(s.Id, new() { [srcNote.Key] = "已填" }));
+        try
+        {
+            var inputs = await _keeper.GetAsync($"{Base}/records/{s.Id}/conversions/{key}/inputs");
+            var body = await inputs.Content.ReadAsStringAsync();
+            inputs.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            _app.AfterScopeCheck.Should().BeNull("掛鉤要在讀來源單時觸發");
+            JsonDocument.Parse(body).RootElement.EnumerateArray().Select(x => x.GetString())
+                .Should().NotContain(dstNote.Key, "只採帶範圍那次查詢讀到的備註（已填），不用範圍外時的舊值");
+        }
+        finally
+        {
+            _app.AfterScopeCheck = null;
+            _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        }
+    }
 }

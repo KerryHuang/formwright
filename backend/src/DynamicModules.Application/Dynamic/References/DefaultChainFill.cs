@@ -221,12 +221,14 @@ public class DefaultChainFill(
                 if (matchField?.Type == FieldType.Reference && long.TryParse(value, out var id))
                 {
                     // 參照的標題：記錄在操作者的讀取範圍內、且確實是這個欄位指向的模組才顯示
+                    // 標題只採範圍判斷那一次查詢的值（#538）；第一次讀取只用來找記錄所屬的模組
                     var record = await records.GetAsync(id, ct);
                     var recordModule = record is null ? null : await lookups.ModuleAsync(record.ModuleId, ct);
                     var recordPerms = recordModule is null ? null : (await guard.AuthorizeAsync(recordModule, PermissionAction.Read, ct)).Permissions;
-                    if (record is null || recordModule is null || recordModule.Key != matchField.Config.RefTarget?.Key
-                        || recordPerms is null || !await records.InScopeAsync(recordPerms, record, ct)) { masked = true; break; }
-                    title = record.Title;
+                    var seen = recordModule is null || recordPerms is null || recordModule.Key != matchField.Config.RefTarget?.Key ? null
+                        : (await records.ListInScopeAsync(recordModule.Id, [id], recordPerms.Records, ct)).FirstOrDefault(r => !r.DeleteFlag);
+                    if (seen is null) { masked = true; break; }
+                    title = seen.Title;
                 }
                 shown.Add(string.IsNullOrEmpty(title) ? value : title);
             }
@@ -282,9 +284,10 @@ public class DefaultChainFill(
             var sourcePerms = source.Perms;
             var from = sourceModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == link.FieldId && f.Status == FieldStatus.Active);
             if (from is null || sourcePerms is not null && !sourcePerms.CanSee(from)) return null;
-            var record = await records.GetAsync(id, ct);
+            // 讀取範圍外（例：Own、他人擁有）當成空值；範圍判斷與取值同一次查詢（#538），不用不帶範圍先讀到的值
+            var record = sourcePerms is null ? await records.GetAsync(id, ct)
+                : (await records.ListInScopeAsync(sourceModule.Id, [id], sourcePerms.RowsScope(sourceModule), ct)).FirstOrDefault();
             if (record is null || record.DeleteFlag || record.ModuleId != sourceModule.Id) return null;
-            if (sourcePerms is not null && !await records.InScopeAsync(sourcePerms, sourceModule, record, ct)) return null;   // 讀取範圍外（例：Own、他人擁有）當成空值
             return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(from.Key);
         }
     }

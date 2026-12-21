@@ -33,8 +33,26 @@ public static class RecordReadGate
         return (record, module);
     }
 
-    /// <summary>看得到這筆（Read 且在範圍內）；否則 null（呼叫端回 <see cref="NotFound"/>）。</summary>
+    /// <summary>
+    /// 看得到這筆（Read 且在範圍內）；否則 null（呼叫端回 <see cref="NotFound"/>）。
+    /// 交出的記錄是範圍判斷那一次查詢讀到的（不追蹤，#538）：不交出第一次不帶範圍讀到的記錄，免得兩次查詢之間記錄改主體、改值時
+    /// 讀者拿到範圍外時的值。要改這筆記錄（追蹤中、比 RowVersion）的執行端用 <see cref="ReadForWriteAsync"/>。
+    /// </summary>
     public static async Task<RecordRead?> ReadAsync(
+        long recordId, IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard, CancellationToken ct)
+    {
+        if (await LoadAsync(recordId, records, modules, ct) is not { } loaded) return null;
+        var module = loaded.Module;
+        if ((await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is not { } read) return null;
+        return (await records.ListInScopeAsync(module.Id, [recordId], read.Records, ct)).FirstOrDefault() is { DeleteFlag: false } seen
+            ? new RecordRead(seen, module, read) : null;
+    }
+
+    /// <summary>
+    /// 同 <see cref="ReadAsync"/> 的判斷，但交出追蹤中的記錄，給要改這筆記錄的執行端（例：轉換以條件更新來源的 RowVersion 取得互斥權）。
+    /// 範圍判斷與取值分兩次查詢；兩次之間的變動由執行端的交易與 RowVersion 條件更新擋下（#538）。
+    /// </summary>
+    public static async Task<RecordRead?> ReadForWriteAsync(
         long recordId, IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard, CancellationToken ct)
     {
         if (await LoadAsync(recordId, records, modules, ct) is not { } loaded) return null;

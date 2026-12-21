@@ -64,9 +64,8 @@ public class GetRecordConversionsHandler(
             var targets = new List<ConvertedTarget>();
             if (targetRead.Permissions is { } tp)
             {
-                var found = await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct);
-                var visible = await records.ListVisibleIdsAsync(target.Id, found.Select(t => t.Id).ToList(), tp.Records, ct, includeDeleted: true);
-                foreach (var t in found.Where(t => visible.Contains(t.Id)))
+                // 範圍判斷與取值同一次查詢（#538）
+                foreach (var t in await ledger.VisibleActiveTargetsOfAsync(conversion, target, record.Id, tp.Records, ct))
                     targets.Add(new ConvertedTarget(t.Id, target.TitleVisibleTo(tp) ? t.Title : "", target.Key));
             }
 

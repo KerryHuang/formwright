@@ -115,16 +115,14 @@ public class ReferenceResolver(
         long? HeaderOf(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values) =>
             values.TryGetValue(parentField.Key, out var v) && v is { } h && ReferenceHandler.KeyOf(h) is { } k && long.TryParse(k, out var id) ? id : null;
         var headerIds = lines.Values.Select(l => HeaderOf(l.Values)).OfType<long>().Distinct().ToList();
-        var headers = (await records.ListExistingAsync(headerModule.Id, headerIds, ct)).ToDictionary(r => r.Id);
-        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）
-        var inScope = await records.ListVisibleIdsAsync(headerModule.Id, headers.Keys.ToList(), headerPerms.Records.And(linePerms.Records), ct);
+        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02），表頭標題只採帶範圍那次查詢的值（#538）
+        var (headers, outside) = await ReadInScopeAsync(headerModule.Id, headerIds, headerPerms.Records.And(linePerms.Records), ct);
         return keys.ToDictionary(k => k, k =>
         {
-            if (!long.TryParse(k, out var id) || !lines.TryGetValue(id, out var line)
-                || HeaderOf(line.Values) is not { } headerId || !headers.TryGetValue(headerId, out var header))
+            if (!long.TryParse(k, out var id) || !lines.TryGetValue(id, out var line) || HeaderOf(line.Values) is not { } headerId)
                 return new ReferenceInfo(k, null, ReferenceInfo.Missing);
-            if (!inScope.Contains(header.Id))
-                return new ReferenceInfo(k, null, ReferenceInfo.Restricted);
+            if (!headers.TryGetValue(headerId, out var header))
+                return new ReferenceInfo(k, null, outside.Contains(headerId) ? ReferenceInfo.Restricted : ReferenceInfo.Missing);
             var lineNo = RecordAutoNumbers.LineNoOf(lineModule, linePerms, id, line.Values);
             return new ReferenceInfo(k, $"{header.Title} #{lineNo} · {line.Record.Title}", ReferenceInfo.Ok);
         });
@@ -139,15 +137,28 @@ public class ReferenceResolver(
         if (await readAccess(target, ct) is not { } perms || !target.TitleVisibleTo(perms)) return restricted;
 
         var ids = keys.Select(k => long.TryParse(k, out var id) ? id : (long?)null).Where(i => i.HasValue).Select(i => i!.Value).ToList();
-        var existing = (await records.ListExistingAsync(target.Id, ids, ct)).ToDictionary(r => r.Id);
-        var inScope = await records.ListVisibleIdsAsync(target.Id, existing.Keys.ToList(), perms.Records, ct);
+        var (seen, outside) = await ReadInScopeAsync(target.Id, ids, perms.Records, ct);
         return keys.ToDictionary(k => k, k =>
         {
-            if (!long.TryParse(k, out var id) || !existing.TryGetValue(id, out var rec))
-                return new ReferenceInfo(k, null, ReferenceInfo.Missing);
-            return !inScope.Contains(rec.Id)
+            if (!long.TryParse(k, out var id)) return new ReferenceInfo(k, null, ReferenceInfo.Missing);
+            if (seen.TryGetValue(id, out var rec)) return new ReferenceInfo(k, rec.Title, ReferenceInfo.Ok);
+            return outside.Contains(id)
                 ? new ReferenceInfo(k, null, ReferenceInfo.Restricted)
-                : new ReferenceInfo(k, rec.Title, ReferenceInfo.Ok);
+                : new ReferenceInfo(k, null, ReferenceInfo.Missing);
         });
+    }
+
+    /// <summary>
+    /// 範圍判斷與取值同一次查詢（#538）：只用帶範圍那次查到、未刪除的記錄回應讀者；不另外不帶範圍取值，
+    /// 免得兩次查詢之間記錄改主體、改值時搬出範圍外的值。沒查到的再查存在性（不取值），分辨 restricted（存在但範圍外）與 missing（不存在或已刪除）。
+    /// </summary>
+    private async Task<(Dictionary<long, Record> Seen, HashSet<long> Outside)> ReadInScopeAsync(
+        long moduleId, List<long> ids, RecordScope scope, CancellationToken ct)
+    {
+        var hits = await records.ListInScopeAsync(moduleId, ids, scope, ct);
+        var seen = hits.Where(r => !r.DeleteFlag).ToDictionary(r => r.Id);
+        var misses = ids.Where(id => hits.All(r => r.Id != id)).Distinct().ToList();
+        var outside = misses.Count == 0 ? [] : (await records.ListExistingAsync(moduleId, misses, ct)).Select(r => r.Id).ToHashSet();
+        return (seen, outside);
     }
 }
