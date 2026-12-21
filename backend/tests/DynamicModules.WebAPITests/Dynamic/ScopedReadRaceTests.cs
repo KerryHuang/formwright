@@ -159,9 +159,40 @@ public class ScopedReadRaceTests : IDisposable
             new { values = new Dictionary<string, object?> { [o["no"]] = "S-1", [o["partner"]] = partner } });
         var body = await res.Content.ReadAsStringAsync();
         _app.AfterScopeCheck.Should().BeNull("掛鉤要在驗證參照的那次查詢觸發");
+        res.StatusCode.Should().Be(HttpStatusCode.Created, body);
         body.Should().NotContain("機密電話");
-        if (res.StatusCode == HttpStatusCode.Created)
-            Text(await ValuesAsync((await JsonOf(res)).GetProperty("id").GetInt64()), o["phone"]).Should().NotBe("機密電話", "範圍外的值不能經由帶值複製");
+        Text(await ValuesAsync((await JsonOf(res)).GetProperty("id").GetInt64()), o["phone"]).Should().BeNull("帶範圍重讀不到就不帶值，鎖定欄位存成空值");
+    }
+
+    /// <summary>
+    /// #538 修正第一輪必修 1：更新既有訂單，把對象從甲改成乙；乙在驗證後、帶值前被移出業務範圍。
+    /// 鎖定的電話不能留著甲的快照（變成「參照乙＋甲的電話」），要和參照一起換掉：重讀不到就存成空值（電話非必填）。
+    /// </summary>
+    [Fact]
+    public async Task Fill_on_update_does_not_keep_the_old_snapshot_when_the_new_reference_leaves_the_scope()
+    {
+        await OpenAsync();
+        var p = await KeysAsync("sr-partner");
+        var o = await KeysAsync("sr-order");
+        var first = await CreateAsync(_sales, "sr-partner", new() { [p["name"]] = "甲對象", [p["phone"]] = "甲電話" });
+        var second = await CreateAsync(_sales, "sr-partner", new() { [p["name"]] = "乙對象", [p["phone"]] = "乙電話" });
+        var order = await CreateAsync(_sales, "sr-order", new() { [o["no"]] = "S-3", [o["partner"]] = first });
+        Text(await ValuesAsync(order), o["phone"]).Should().Be("甲電話", "對照：建立時帶出甲的電話");
+
+        var current = await JsonOf(await _sales.GetAsync($"{Base}/records/{order}"));
+        _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync)];
+        _app.AfterScopeCheck = (second, () => Change(second, "admin", new() { [p["phone"]] = "機密電話" }));
+        var res = await _sales.PutAsJsonAsync($"{Base}/records/{order}", new
+        {
+            rowVersion = current.GetProperty("rowVersion").GetString(),
+            values = new Dictionary<string, object?> { [o["partner"]] = second }
+        });
+        var body = await res.Content.ReadAsStringAsync();
+        _app.AfterScopeCheck.Should().BeNull("掛鉤要在驗證新參照的那次查詢觸發");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var values = await ValuesAsync(order);
+        values.GetProperty(o["partner"]).GetInt64().Should().Be(second);
+        Text(values, o["phone"]).Should().BeNull("參照已換成乙，不能留著甲的快照，也不能複製範圍外的值");
     }
 
     /// <summary>

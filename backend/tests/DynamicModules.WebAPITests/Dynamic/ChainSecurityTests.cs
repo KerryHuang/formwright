@@ -230,7 +230,44 @@ public class ChainSecurityTests : IDisposable
         _app.AfterScopeCheck.Should().BeNull("掛鉤要在查表訊息讀對象時觸發");
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().NotContain("機密對象", "改主體前那筆還在範圍外，不能帶出它的舊名稱");
-        body.Should().Contain("找不到");
+        body.Should().Contain("公開對象", "查詢當下已在範圍內、標題看得到：訊息照常帶新標題");
+    }
+
+    /// <summary>
+    /// #538 修正第一輪必修 2：對象在業務範圍內、報價上的對象欄位也看得到，但對象的標題欄位對業務隱藏；
+    /// 查不到的訊息不能帶出對象的標題，改用不帶值的訊息。
+    /// </summary>
+    [Fact]
+    public async Task NotFoundMessage_ReferencedModuleTitleHidden_DoesNotLeakTheTitle()
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true);
+        await Grant("cs-rate", "all", add: false);
+        await Grant("cs-partner", "all", add: false);
+        var pk = await Keys("cs-partner");
+        var partner = await Create(_admin, "cs-partner", new() { [pk["name"]] = "隱藏名稱對象" });
+        // 權限設定畫面擋下把標題欄位設為隱藏，這裡直接寫入，代表任何「決定標題的欄位看不到」的狀態（TitleVisibleTo 為否）
+        var nameId = await FieldId("cs-partner", "name");
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var sales = db.Set<DynamicModules.Domain.Entities.Dynamic.PermissionGroup>().Single(g => g.Key == "sales").Id;
+            db.Set<DynamicModules.Domain.Entities.Dynamic.FieldPermission>().Add(new DynamicModules.Domain.Entities.Dynamic.FieldPermission
+            {
+                GroupId = sales, FieldId = nameId, Access = DynamicModules.Domain.Entities.Dynamic.FieldAccess.Hidden
+            });
+            db.SaveForTests();
+        }
+        var k = await Keys("cs-quote");
+        var quote = await Create(_admin, "cs-quote", new()
+        {
+            [k["ccy"]] = "USD", [k["supplier"]] = "S", [k["partner"]] = partner, [k["qday"]] = "2026-12-05", [k["fx"]] = 31.5m
+        });
+        var res = await EditAsGbp(quote, k);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await res.Content.ReadAsStringAsync();
+        body.Should().NotContain("隱藏名稱對象");
+        body.Should().Contain("找不到符合條件的fx");
     }
 
     // ---- s2ha 審查建議：查表提示同樣不從範圍外的參照反推 ----

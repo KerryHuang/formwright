@@ -150,15 +150,17 @@ public class ReferenceResolver(
 
     /// <summary>
     /// 範圍判斷與取值同一次查詢（#538）：只用帶範圍那次查到、未刪除的記錄回應讀者；不另外不帶範圍取值，
-    /// 免得兩次查詢之間記錄改主體、改值時搬出範圍外的值。沒查到的再查存在性（不取值），分辨 restricted（存在但範圍外）與 missing（不存在或已刪除）。
+    /// 免得兩次查詢之間記錄改主體、改值時搬出範圍外的值。沒查到的再查存在性（只取 Id、不取任何值），
+    /// 分辨 restricted（存在但範圍外）與 missing（不存在或已刪除）。
     /// </summary>
-    private async Task<(Dictionary<long, Record> Seen, HashSet<long> Outside)> ReadInScopeAsync(
+    private async Task<(Dictionary<long, Record> Seen, IReadOnlySet<long> Outside)> ReadInScopeAsync(
         long moduleId, List<long> ids, RecordScope scope, CancellationToken ct)
     {
         var hits = await records.ListInScopeAsync(moduleId, ids, scope, ct);
         var seen = hits.Where(r => !r.DeleteFlag).ToDictionary(r => r.Id);
-        var misses = ids.Where(id => hits.All(r => r.Id != id)).Distinct().ToList();
-        var outside = misses.Count == 0 ? [] : (await records.ListExistingAsync(moduleId, misses, ct)).Select(r => r.Id).ToHashSet();
+        var hitIds = hits.Select(r => r.Id).ToHashSet();
+        var misses = ids.Where(id => !hitIds.Contains(id)).Distinct().ToList();
+        var outside = misses.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(moduleId, misses, RecordScope.All, ct);
         return (seen, outside);
     }
 }

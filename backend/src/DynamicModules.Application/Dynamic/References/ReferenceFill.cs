@@ -62,6 +62,9 @@ public class ReferenceFill(IModuleRepository modules, IRecordRepository records,
                         changed = true;
                     }
                 }
+                // 參照已換成另一筆、帶範圍重讀卻沒讀到（驗證後被移出範圍、刪除或模組不可讀）：不帶值，
+                // lock 欄位和清空參照一樣寫成空值，不留舊參照的快照；必填驗證照常生效（#538 修正第一輪）
+                if (!changed) cleared = true;
             }
             else if (refWritable && input.TryGetValue(reference.Key, out var after) && IsEmpty(after)
                      && previous is not null && previous.TryGetValue(reference.Key, out var before) && !IsEmpty(before))

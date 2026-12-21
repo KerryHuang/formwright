@@ -225,7 +225,9 @@ public class DefaultChainFill(
                     var record = await records.GetAsync(id, ct);
                     var recordModule = record is null ? null : await lookups.ModuleAsync(record.ModuleId, ct);
                     var recordPerms = recordModule is null ? null : (await guard.AuthorizeAsync(recordModule, PermissionAction.Read, ct)).Permissions;
-                    var seen = recordModule is null || recordPerms is null || recordModule.Key != matchField.Config.RefTarget?.Key ? null
+                    // 決定被參照記錄標題的欄位看不到時也不帶標題（#538 修正第一輪）
+                    var seen = recordModule is null || recordPerms is null || recordModule.Key != matchField.Config.RefTarget?.Key
+                               || !recordModule.TitleVisibleTo(recordPerms) ? null
                         : (await records.ListInScopeAsync(recordModule.Id, [id], recordPerms.Records, ct)).FirstOrDefault(r => !r.DeleteFlag);
                     if (seen is null) { masked = true; break; }
                     title = seen.Title;
