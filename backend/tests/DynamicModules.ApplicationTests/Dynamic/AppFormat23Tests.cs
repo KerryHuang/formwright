@@ -23,6 +23,7 @@ public class AppFormat23Tests
     {
         var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "production.app.json")))!;
         package["formatVersion"] = format;
+        AppSchemaTests.StripProductionBom(package);   // 生產 3.3.0（s4p2）的物料表用到格式 30～37 的寫法
         // 格式 27（s3b4）才有的報表列結構與量值窗口：降到 22／23 當底時先拿掉帶這些鍵的報表，閘門本身不放寬
         if (package["reports"] is JsonArray reports)
             foreach (var report in reports.Where(r => r?["definition"] is JsonObject d &&

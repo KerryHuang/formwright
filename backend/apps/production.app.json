@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 27,
+ "formatVersion": 37,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "name": {
    "zh-TW": "生產",
    "en-US": "Production",
@@ -25,7 +25,8 @@
      "modules": [
       "item",
       "style",
-      "unit"
+      "unit",
+      "item-uom"
      ]
     }
    ]
@@ -147,6 +148,56 @@
           }
          ]
         }
+       }
+      },
+      {
+       "code": "bom",
+       "type": "reference",
+       "label": {
+        "zh-TW": "物料表",
+        "en-US": "Bill of materials",
+        "th": "สูตรการผลิต",
+        "vi": "Định mức vật tư"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "bom"
+        },
+        "showInList": false,
+        "parentFilter": {
+         "sourceField": "workorder.item",
+         "targetField": "bom.item"
+        },
+        "refGuard": {
+         "field": "bom.status",
+         "in": [
+          "active"
+         ]
+        },
+        "defaultChain": [
+         {
+          "lookup": {
+           "module": "bom",
+           "match": [
+            {
+             "field": "bom.item",
+             "eq": "item"
+            },
+            {
+             "field": "bom.status",
+             "const": "active"
+            }
+           ],
+           "date": {
+            "field": "bom.effectiveFrom",
+            "onOrBefore": "plannedStart",
+            "orToday": true
+           },
+           "value": "$id"
+          }
+         }
+        ]
        }
       },
       {
@@ -436,7 +487,14 @@
         "th": "ลำดับขั้นตอนที่นับเป็นเสร็จ",
         "vi": "STT công đoạn hoàn thành"
        },
-       "config": {}
+       "config": {
+        "defaultChain": [
+         {
+          "ref": "bom",
+          "field": "bom.lastSeq"
+         }
+        ]
+       }
       },
       {
        "code": "countAllReports",
@@ -681,7 +739,8 @@
      "kind": "readOnly",
      "targets": [
       "field:finalSeq",
-      "field:countAllReports"
+      "field:countAllReports",
+      "field:bom"
      ],
      "active": true,
      "options": [],
@@ -822,7 +881,7 @@
    "section": null,
    "kind": "standalone",
    "hostEntityKey": null,
-   "titleField": "seq",
+   "titleField": "workstation",
    "blocks": [
     {
      "code": "main",
@@ -853,7 +912,7 @@
       },
       {
        "code": "seq",
-       "type": "autonumber",
+       "type": "integer",
        "label": {
         "zh-TW": "工序序號",
         "en-US": "Operation no.",
@@ -861,8 +920,7 @@
         "vi": "Số thứ tự công đoạn"
        },
        "config": {
-        "format": "{0}",
-        "scope": "parent"
+        "showInList": true
        }
       },
       {
@@ -912,7 +970,7 @@
         "vi": "Giờ công dự kiến"
        },
        "config": {
-        "scale": 1
+        "scale": 2
        }
       },
       {
@@ -936,6 +994,24 @@
         "vi": "Hoàn thành dự kiến"
        },
        "config": {}
+      },
+      {
+       "code": "bomOp",
+       "type": "reference",
+       "label": {
+        "zh-TW": "來源物料表製程",
+        "en-US": "Source BOM operation",
+        "th": "ขั้นตอนต้นทางในสูตร",
+        "vi": "Công đoạn định mức nguồn"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "bom-op"
+        },
+        "relation": "lineTrace",
+        "readOnly": true
+       }
       }
      ]
     }
@@ -1579,6 +1655,777 @@
      }
     }
    ]
+  },
+  {
+   "code": "bom",
+   "key": "prod-bom",
+   "name": {
+    "zh-TW": "物料表",
+    "en-US": "Bills of materials",
+    "th": "สูตรการผลิต",
+    "vi": "Định mức vật tư"
+   },
+   "icon": "account_tree",
+   "section": {
+    "zh-TW": "生產",
+    "en-US": "Production",
+    "th": "การผลิต",
+    "vi": "Sản xuất"
+   },
+   "kind": "standalone",
+   "hostEntityKey": null,
+   "titleField": "version",
+   "copy": {
+    "enabled": true,
+    "reset": [
+     "effectiveFrom"
+    ]
+   },
+   "blocks": [
+    {
+     "code": "main",
+     "label": {
+      "zh-TW": "基本資料",
+      "en-US": "Basic information",
+      "th": "ข้อมูลพื้นฐาน",
+      "vi": "Thông tin cơ bản"
+     },
+     "collapsed": false,
+     "fields": [
+      {
+       "code": "no",
+       "type": "autonumber",
+       "label": {
+        "zh-TW": "單號",
+        "en-US": "No.",
+        "th": "เลขที่",
+        "vi": "Số"
+       },
+       "config": {
+        "format": "BOM-{0000}",
+        "showInList": true,
+        "isSortable": true
+       }
+      },
+      {
+       "code": "item",
+       "type": "reference",
+       "label": {
+        "zh-TW": "產出品項",
+        "en-US": "Output item",
+        "th": "สินค้าที่ผลิตได้",
+        "vi": "Mặt hàng đầu ra"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "item",
+         "app": "item"
+        },
+        "required": true,
+        "showInList": true,
+        "isFilterable": true,
+        "refGuard": {
+         "field": "item/item.itemType",
+         "in": [
+          "goods"
+         ]
+        }
+       }
+      },
+      {
+       "code": "version",
+       "type": "text",
+       "label": {
+        "zh-TW": "版本",
+        "en-US": "Version",
+        "th": "เวอร์ชัน",
+        "vi": "Phiên bản"
+       },
+       "config": {
+        "required": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "effectiveFrom",
+       "type": "date",
+       "label": {
+        "zh-TW": "生效日",
+        "en-US": "Effective from",
+        "th": "วันที่มีผล",
+        "vi": "Ngày hiệu lực"
+       },
+       "config": {
+        "showInList": true,
+        "isFilterable": true,
+        "isSortable": true
+       }
+      },
+      {
+       "code": "baseQty",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "產出量",
+        "en-US": "Output quantity",
+        "th": "จำนวนผลผลิต",
+        "vi": "Sản lượng đầu ra"
+       },
+       "config": {
+        "scale": 3,
+        "required": true,
+        "defaultValue": 1
+       }
+      },
+      {
+       "code": "unit",
+       "type": "reference",
+       "label": {
+        "zh-TW": "單位",
+        "en-US": "Unit",
+        "th": "หน่วย",
+        "vi": "Đơn vị"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "app": "item",
+         "key": "unit"
+        },
+        "readOnly": true,
+        "defaultChain": [
+         {
+          "ref": "item",
+          "field": "item/item.stockUnit"
+         }
+        ]
+       }
+      },
+      {
+       "code": "status",
+       "type": "enum",
+       "label": {
+        "zh-TW": "狀態",
+        "en-US": "Status",
+        "th": "สถานะ",
+        "vi": "Trạng thái"
+       },
+       "options": [
+        {
+         "code": "draft",
+         "label": {
+          "zh-TW": "草稿",
+          "en-US": "Draft",
+          "th": "ฉบับร่าง",
+          "vi": "Nháp"
+         },
+         "color": null
+        },
+        {
+         "code": "active",
+         "label": {
+          "zh-TW": "生效",
+          "en-US": "Active",
+          "th": "มีผลใช้",
+          "vi": "Hiệu lực"
+         },
+         "color": "green"
+        },
+        {
+         "code": "inactive",
+         "label": {
+          "zh-TW": "停用",
+          "en-US": "Inactive",
+          "th": "เลิกใช้",
+          "vi": "Ngừng dùng"
+         },
+         "color": "grey"
+        }
+       ],
+       "config": {
+        "defaultValue": "opt_draft",
+        "required": true,
+        "showInList": true,
+        "isFilterable": true,
+        "lockWhenReferenced": {
+         "by": [
+          "production/workorder.bom"
+         ],
+         "transitions": [
+          {
+           "from": "active",
+           "to": "draft"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "code": "lastSeq",
+       "type": "rollup",
+       "label": {
+        "zh-TW": "最後工序序號",
+        "en-US": "Last operation no.",
+        "th": "ลำดับขั้นตอนสุดท้าย",
+        "vi": "STT công đoạn cuối"
+       },
+       "config": {
+        "rollup": {
+         "sourceField": "bom-op.bom",
+         "function": "max",
+         "aggregateField": "bom-op.seq"
+        },
+        "resultType": "number"
+       }
+      },
+      {
+       "code": "note",
+       "type": "textarea",
+       "label": {
+        "zh-TW": "備註",
+        "en-US": "Remarks",
+        "th": "หมายเหตุ",
+        "vi": "Ghi chú"
+       },
+       "config": {}
+      }
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "kind": "validation",
+     "targets": [
+      "field:baseQty"
+     ],
+     "active": true,
+     "options": [],
+     "message": {
+      "zh-TW": "產出量要大於 0",
+      "en-US": "Output quantity must be greater than 0",
+      "th": "จำนวนผลผลิตต้องมากกว่า 0",
+      "vi": "Sản lượng đầu ra phải lớn hơn 0"
+     },
+     "condition": {
+      "field": "baseQty",
+      "op": "gt",
+      "value": 0
+     }
+    },
+    {
+     "kind": "required",
+     "targets": [
+      "field:effectiveFrom"
+     ],
+     "active": true,
+     "options": [],
+     "message": null,
+     "condition": {
+      "field": "status",
+      "op": "ne",
+      "value": "opt_draft"
+     }
+    }
+   ],
+   "views": [
+    {
+     "name": {
+      "zh-TW": "全部物料表",
+      "en-US": "All bills of materials",
+      "th": "สูตรการผลิตทั้งหมด",
+      "vi": "Tất cả định mức"
+     },
+     "columns": [
+      "no",
+      "item",
+      "version",
+      "effectiveFrom",
+      "status"
+     ],
+     "filter": null,
+     "sort": [
+      {
+       "field": "no",
+       "order": "asc"
+      }
+     ],
+     "isDefault": true
+    }
+   ],
+   "permissions": [
+    {
+     "group": "planner",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": true,
+      "edit": true,
+      "delete": true,
+      "printExport": true,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "floor",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "viewer",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "qa",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    }
+   ]
+  },
+  {
+   "code": "bom-line",
+   "key": "prod-bom-line",
+   "name": {
+    "zh-TW": "物料表明細",
+    "en-US": "BOM components",
+    "th": "ส่วนประกอบในสูตร",
+    "vi": "Thành phần định mức"
+   },
+   "icon": null,
+   "section": null,
+   "kind": "standalone",
+   "hostEntityKey": null,
+   "titleField": "itemName",
+   "blocks": [
+    {
+     "code": "main",
+     "label": {
+      "zh-TW": "基本資料",
+      "en-US": "Basic information",
+      "th": "ข้อมูลพื้นฐาน",
+      "vi": "Thông tin cơ bản"
+     },
+     "collapsed": false,
+     "fields": [
+      {
+       "code": "bom",
+       "type": "reference",
+       "label": {
+        "zh-TW": "物料表",
+        "en-US": "Bill of materials",
+        "th": "สูตรการผลิต",
+        "vi": "Định mức vật tư"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "bom"
+        },
+        "relation": "detail"
+       }
+      },
+      {
+       "code": "seq",
+       "type": "autonumber",
+       "label": {
+        "zh-TW": "項次",
+        "en-US": "Line",
+        "th": "ลำดับ",
+        "vi": "STT"
+       },
+       "config": {
+        "format": "{0}",
+        "scope": "parent"
+       }
+      },
+      {
+       "code": "item",
+       "type": "reference",
+       "label": {
+        "zh-TW": "元件品項",
+        "en-US": "Component",
+        "th": "ชิ้นส่วน",
+        "vi": "Linh kiện"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "item",
+         "app": "item"
+        },
+        "required": true,
+        "showInList": true,
+        "isFilterable": true,
+        "refGuard": {
+         "field": "item/item.itemType",
+         "in": [
+          "goods"
+         ]
+        },
+        "fill": {
+         "mode": "default",
+         "map": [
+          {
+           "from": "item/item.name",
+           "to": "itemName"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "code": "itemName",
+       "type": "text",
+       "label": {
+        "zh-TW": "品名",
+        "en-US": "Item name",
+        "th": "ชื่อสินค้า",
+        "vi": "Tên hàng"
+       },
+       "config": {
+        "showInList": true
+       }
+      },
+      {
+       "code": "unit",
+       "type": "reference",
+       "label": {
+        "zh-TW": "單位",
+        "en-US": "Unit",
+        "th": "หน่วย",
+        "vi": "Đơn vị"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "app": "item",
+         "key": "unit"
+        },
+        "required": true,
+        "showInList": true,
+        "defaultChain": [
+         {
+          "ref": "item",
+          "field": "item/item.stockUnit"
+         }
+        ],
+        "lookup": {
+         "module": "item/item-uom",
+         "match": [
+          {
+           "field": "item/item-uom.item",
+           "eq": "item"
+          },
+          {
+           "field": "item/item-uom.active",
+           "const": true
+          }
+         ],
+         "candidates": "item/item-uom.unit",
+         "baseline": {
+          "ref": "item",
+          "field": "item/item.stockUnit"
+         },
+         "activeField": "item/unit.active"
+        }
+       }
+      },
+      {
+       "code": "unitRatio",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "換算率",
+        "en-US": "Conversion ratio",
+        "th": "อัตราแปลง",
+        "vi": "Tỷ lệ quy đổi"
+       },
+       "config": {
+        "scale": 6,
+        "readOnly": true,
+        "lookup": {
+         "module": "item/item-uom",
+         "match": [
+          {
+           "field": "item/item-uom.item",
+           "eq": "item"
+          },
+          {
+           "field": "item/item-uom.unit",
+           "eq": "unit"
+          }
+         ],
+         "value": "item/item-uom.ratio",
+         "baseline": {
+          "ref": "item",
+          "field": "item/item.stockUnit",
+          "value": 1,
+          "on": "unit"
+         }
+        }
+       }
+      },
+      {
+       "code": "qty",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "用量",
+        "en-US": "Quantity",
+        "th": "ปริมาณที่ใช้",
+        "vi": "Định mức"
+       },
+       "config": {
+        "scale": 3,
+        "required": true,
+        "showInList": true,
+        "scaleFrom": {
+         "via": [
+          "unit"
+         ],
+         "field": "item/unit.decimals"
+        }
+       }
+      },
+      {
+       "code": "stockQty",
+       "type": "formula",
+       "label": {
+        "zh-TW": "庫存單位用量",
+        "en-US": "Quantity in stock unit",
+        "th": "ปริมาณตามหน่วยสต็อก",
+        "vi": "Định mức theo đơn vị tồn kho"
+       },
+       "config": {
+        "formula": "ROUND({qty} * {unitRatio}, 3)",
+        "resultType": "number",
+        "scale": 3,
+        "showInList": true,
+        "scaleFrom": {
+         "via": [
+          "item",
+          "item/item.stockUnit"
+         ],
+         "field": "item/unit.decimals",
+         "reject": true
+        }
+       }
+      },
+      {
+       "code": "scrapPct",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "損耗率 %",
+        "en-US": "Scrap %",
+        "th": "อัตราสูญเสีย %",
+        "vi": "Tỷ lệ hao hụt %"
+       },
+       "config": {
+        "scale": 2,
+        "defaultValue": 0,
+        "showInList": true
+       }
+      },
+      {
+       "code": "note",
+       "type": "text",
+       "label": {
+        "zh-TW": "說明",
+        "en-US": "Note",
+        "th": "คำอธิบาย",
+        "vi": "Diễn giải"
+       },
+       "config": {}
+      }
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "kind": "validation",
+     "targets": [
+      "field:scrapPct"
+     ],
+     "active": true,
+     "options": [],
+     "message": {
+      "zh-TW": "損耗率不能小於 0",
+      "en-US": "Scrap % cannot be negative",
+      "th": "อัตราสูญเสียต้องไม่ติดลบ",
+      "vi": "Tỷ lệ hao hụt không được âm"
+     },
+     "condition": {
+      "any": [
+       {
+        "field": "scrapPct",
+        "op": "isEmpty"
+       },
+       {
+        "field": "scrapPct",
+        "op": "gte",
+        "value": 0
+       }
+      ]
+     }
+    }
+   ],
+   "views": [],
+   "permissions": []
+  },
+  {
+   "code": "bom-op",
+   "key": "prod-bom-op",
+   "name": {
+    "zh-TW": "物料表製程",
+    "en-US": "BOM operations",
+    "th": "ขั้นตอนในสูตร",
+    "vi": "Công đoạn định mức"
+   },
+   "icon": null,
+   "section": null,
+   "kind": "standalone",
+   "hostEntityKey": null,
+   "titleField": "workstation",
+   "blocks": [
+    {
+     "code": "main",
+     "label": {
+      "zh-TW": "基本資料",
+      "en-US": "Basic information",
+      "th": "ข้อมูลพื้นฐาน",
+      "vi": "Thông tin cơ bản"
+     },
+     "collapsed": false,
+     "fields": [
+      {
+       "code": "bom",
+       "type": "reference",
+       "label": {
+        "zh-TW": "物料表",
+        "en-US": "Bill of materials",
+        "th": "สูตรการผลิต",
+        "vi": "Định mức vật tư"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "bom"
+        },
+        "relation": "detail"
+       }
+      },
+      {
+       "code": "seq",
+       "type": "integer",
+       "label": {
+        "zh-TW": "工序序號",
+        "en-US": "Operation no.",
+        "th": "ลำดับขั้นตอน",
+        "vi": "Số thứ tự công đoạn"
+       },
+       "config": {
+        "required": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "process",
+       "type": "reference",
+       "label": {
+        "zh-TW": "工序",
+        "en-US": "Process",
+        "th": "ขั้นตอน",
+        "vi": "Quy trình"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "process"
+        },
+        "required": true,
+        "showInList": true,
+        "fill": {
+         "mode": "default",
+         "map": [
+          {
+           "from": "process.standardHours",
+           "to": "hours"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "code": "workstation",
+       "type": "text",
+       "label": {
+        "zh-TW": "工作站",
+        "en-US": "Workstation",
+        "th": "สถานีงาน",
+        "vi": "Trạm làm việc"
+       },
+       "config": {
+        "showInList": true
+       }
+      },
+      {
+       "code": "hours",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "標準工時",
+        "en-US": "Standard hours",
+        "th": "ชั่วโมงมาตรฐาน",
+        "vi": "Giờ công chuẩn"
+       },
+       "config": {
+        "scale": 2,
+        "showInList": true
+       }
+      },
+      {
+       "code": "hoursPerUnit",
+       "type": "formula",
+       "label": {
+        "zh-TW": "每單位工時",
+        "en-US": "Hours per unit",
+        "th": "ชั่วโมงต่อหน่วย",
+        "vi": "Giờ công mỗi đơn vị"
+       },
+       "config": {
+        "formula": "IF({$parent.baseQty} > 0, {hours} / {$parent.baseQty}, 0)",
+        "resultType": "number",
+        "scale": 6
+       }
+      }
+     ]
+    }
+   ],
+   "rules": [],
+   "views": [],
+   "permissions": []
   }
  ],
  "fieldAccess": [],
@@ -1983,6 +2830,73 @@
      ]
     }
    }
+  },
+  {
+   "code": "prodBomWhereUsed",
+   "name": {
+    "zh-TW": "用在哪裡",
+    "en-US": "Where used",
+    "th": "ใช้ที่ไหนบ้าง",
+    "vi": "Dùng ở đâu"
+   },
+   "shareWith": [
+    "planner",
+    "floor",
+    "viewer",
+    "qa"
+   ],
+   "definition": {
+    "version": 1,
+    "mainModule": "bom",
+    "child": {
+     "module": "bom-line",
+     "linkField": "bom-line.bom"
+    },
+    "columns": [
+     {
+      "source": "child",
+      "field": "bom-line.item",
+      "via": null
+     },
+     {
+      "source": "main",
+      "field": "bom.no",
+      "via": null
+     },
+     {
+      "source": "main",
+      "field": "bom.item",
+      "via": null
+     },
+     {
+      "source": "main",
+      "field": "bom.version",
+      "via": null
+     },
+     {
+      "source": "main",
+      "field": "bom.effectiveFrom",
+      "via": null
+     },
+     {
+      "source": "main",
+      "field": "bom.status",
+      "via": null
+     },
+     {
+      "source": "child",
+      "field": "bom-line.stockQty",
+      "via": null
+     }
+    ],
+    "groups": [],
+    "measures": [],
+    "filters": [],
+    "primaryDateField": null,
+    "dateRange": null,
+    "sort": [],
+    "viz": "table"
+   }
   }
  ],
  "dashboards": [],
@@ -2086,6 +3000,54 @@
      ]
     }
    ]
+  },
+  {
+   "module": "bom",
+   "statusField": "status",
+   "initial": "draft",
+   "states": [
+    {
+     "option": "draft"
+    },
+    {
+     "option": "active",
+     "readOnly": true
+    },
+    {
+     "option": "inactive",
+     "readOnly": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "draft",
+     "to": "active",
+     "groups": [
+      "planner"
+     ]
+    },
+    {
+     "from": "active",
+     "to": "inactive",
+     "groups": [
+      "planner"
+     ]
+    },
+    {
+     "from": "inactive",
+     "to": "active",
+     "groups": [
+      "planner"
+     ]
+    },
+    {
+     "from": "active",
+     "to": "draft",
+     "groups": [
+      "planner"
+     ]
+    }
+   ]
   }
  ],
  "events": [
@@ -2117,6 +3079,142 @@
       {
        "to": "workorder.lastReportDate",
        "const": "today"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "prod-wo-ops-from-bom",
+   "name": {
+    "zh-TW": "新工令依物料表帶出製程",
+    "en-US": "New work order takes operations from the BOM",
+    "th": "ใบสั่งผลิตใหม่ดึงขั้นตอนจากสูตรการผลิต",
+    "vi": "Lệnh sản xuất mới lấy công đoạn từ định mức"
+   },
+   "active": true,
+   "source": "workorder",
+   "trigger": {
+    "on": "create"
+   },
+   "when": {
+    "all": [
+     {
+      "field": "workorder.status",
+      "op": "eq",
+      "value": "opt_draft"
+     }
+    ]
+   },
+   "effects": [
+    {
+     "code": "ops",
+     "kind": "create",
+     "target": "wo-op",
+     "each": {
+      "via": "workorder.bom",
+      "lines": "bom-op"
+     },
+     "trace": "wo-op.bomOp",
+     "sync": true,
+     "set": [
+      {
+       "to": "wo-op.seq",
+       "from": {
+        "side": "line",
+        "field": "bom-op.seq"
+       }
+      },
+      {
+       "to": "wo-op.process",
+       "from": {
+        "side": "line",
+        "field": "bom-op.process"
+       }
+      },
+      {
+       "to": "wo-op.workstation",
+       "from": {
+        "side": "line",
+        "field": "bom-op.workstation"
+       }
+      },
+      {
+       "to": "wo-op.plannedHours",
+       "formula": {
+        "side": "line",
+        "expr": "ROUND({bom-op.hoursPerUnit} * {$parent.qty}, 2)"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "prod-wo-ops-resync",
+   "name": {
+    "zh-TW": "改物料表或數量時重帶製程",
+    "en-US": "Re-sync operations when the BOM or quantity changes",
+    "th": "ดึงขั้นตอนใหม่เมื่อเปลี่ยนสูตรหรือจำนวน",
+    "vi": "Đồng bộ lại công đoạn khi đổi định mức hoặc số lượng"
+   },
+   "active": true,
+   "source": "workorder",
+   "trigger": {
+    "on": "update",
+    "watch": [
+     "workorder.bom",
+     "workorder.qty"
+    ]
+   },
+   "when": {
+    "all": [
+     {
+      "field": "workorder.status",
+      "op": "eq",
+      "value": "opt_draft"
+     }
+    ]
+   },
+   "effects": [
+    {
+     "code": "ops",
+     "kind": "create",
+     "target": "wo-op",
+     "each": {
+      "via": "workorder.bom",
+      "lines": "bom-op"
+     },
+     "trace": "wo-op.bomOp",
+     "sync": true,
+     "set": [
+      {
+       "to": "wo-op.seq",
+       "from": {
+        "side": "line",
+        "field": "bom-op.seq"
+       }
+      },
+      {
+       "to": "wo-op.process",
+       "from": {
+        "side": "line",
+        "field": "bom-op.process"
+       }
+      },
+      {
+       "to": "wo-op.workstation",
+       "from": {
+        "side": "line",
+        "field": "bom-op.workstation"
+       }
+      },
+      {
+       "to": "wo-op.plannedHours",
+       "formula": {
+        "side": "line",
+        "expr": "ROUND({bom-op.hoursPerUnit} * {$parent.qty}, 2)"
+       }
       }
      ]
     }
@@ -2154,6 +3252,64 @@
     "th": "ยอดสะสมของดีของขั้นตอนนี้เกินจำนวนสั่งผลิต",
     "vi": "Tổng số lượng đạt tích lũy của công đoạn này vượt quá số lượng lệnh sản xuất"
    }
+  },
+  {
+   "code": "prod-bom-unique-from",
+   "name": {
+    "zh-TW": "同品項同生效日只能一張生效",
+    "en-US": "One active BOM per item per effective date",
+    "th": "สินค้าเดียวกันมีสูตรที่มีผลได้หนึ่งฉบับต่อวันที่มีผล",
+    "vi": "Mỗi mặt hàng chỉ có một định mức hiệu lực cho mỗi ngày hiệu lực"
+   },
+   "active": true,
+   "module": "bom",
+   "groupBy": [
+    "bom.item",
+    "bom.effectiveFrom"
+   ],
+   "function": "count",
+   "field": null,
+   "where": {
+    "all": [
+     {
+      "field": "bom.status",
+      "op": "eq",
+      "value": "opt_active"
+     }
+    ]
+   },
+   "assert": {
+    "op": "lte",
+    "limit": {
+     "const": 1
+    }
+   },
+   "message": {
+    "zh-TW": "{f:item} 在 {f:effectiveFrom} 已有生效的物料表，「{f:version}」不能同一天生效",
+    "en-US": "{f:item} already has an active BOM effective on {f:effectiveFrom}; \"{f:version}\" cannot take effect on the same day",
+    "th": "{f:item} มีสูตรที่มีผลในวันที่ {f:effectiveFrom} แล้ว \"{f:version}\" จึงมีผลในวันเดียวกันไม่ได้",
+    "vi": "{f:item} đã có định mức hiệu lực vào {f:effectiveFrom}; \"{f:version}\" không thể hiệu lực cùng ngày"
+   }
+  }
+ ],
+ "structures": [
+  {
+   "code": "bom",
+   "module": "bom",
+   "output": "bom.item",
+   "base": "bom.baseQty",
+   "date": "bom.effectiveFrom",
+   "status": {
+    "field": "bom.status",
+    "active": [
+     "active"
+    ]
+   },
+   "label": "bom.version",
+   "lines": "bom-line",
+   "component": "bom-line.item",
+   "qty": "bom-line.stockQty",
+   "scrap": "bom-line.scrapPct"
   }
  ],
  "ledgers": [

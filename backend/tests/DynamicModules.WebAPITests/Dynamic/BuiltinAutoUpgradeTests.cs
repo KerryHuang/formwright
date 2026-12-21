@@ -141,6 +141,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         // s2g4（2.1.0）才有的「搭配庫存」整合（出貨倉、已預留、缺量）
         var integrations = p["integrations"]!.AsArray();
         integrations.Remove(integrations.Single(i => (string?)i!["code"] == "withInventory"));
+        foreach (var m in p["modules"]!.AsArray()) m!.AsObject().Remove("copy");   // s4p2（3.5.0、格式 37）才有的報價複製
         p["formatVersion"] = 23; // txh：舊版仍帶稅別、幣別（格式 23 才支援），格式不再倒回 15
         p["manifest"]!["version"] = "1.4.0";
         // s3b3（3.1.0、格式 26）才有的小計與前 3 大客戶報表；s3b4（3.2.0、格式 27）才有的接單摘要
@@ -413,7 +414,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.4.0");   // s3c4 加已開票量
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.5.0");   // s4p2 報價可複製；3.4.0 是 s3c4 加已開票量
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");

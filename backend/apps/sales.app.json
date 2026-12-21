@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 31,
+  "formatVersion": 37,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "3.4.0",
+    "version": "3.5.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -105,6 +105,13 @@
       },
       "kind": "standalone",
       "titleField": "no",
+      "copy": {
+        "enabled": true,
+        "reset": [
+          "quoteDate",
+          "validUntil"
+        ]
+      },
       "subject": {
         "person": "customer"
       },
