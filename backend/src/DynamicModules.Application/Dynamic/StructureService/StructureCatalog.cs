@@ -48,17 +48,20 @@ public sealed record ResolvedStructure(
 
 /// <summary>
 /// 已開啟的應用程式宣告的結構（代號經應用程式的代號對照解析；解析不到的整個略過——夥伴模組或欄位不在時不運作，不猜）。
-/// 每個請求一份快取。
+/// 應用程式清單取自 <see cref="AppService.Integrations.TemplatePartnerScan"/>，同一筆寫入內與事件、檢查階段共用；清單換了（下一筆寫入）就重新解析。
 /// </summary>
-public class StructureCatalog(IAppRepository apps, IModuleRepository modules)
+public class StructureCatalog(IAppRepository apps, IModuleRepository modules, AppService.Integrations.TemplatePartnerScan scan)
 {
     private List<ResolvedStructure>? _all;
+    private IReadOnlyList<App>? _source;
 
     public async Task<IReadOnlyList<ResolvedStructure>> ListAsync(CancellationToken ct)
     {
-        if (_all is not null) return _all;
+        var appList = await scan.AppsAsync(ct);
+        if (_all is not null && ReferenceEquals(_source, appList)) return _all;
+        _source = appList;
         var result = new List<ResolvedStructure>();
-        foreach (var app in (await apps.ListAsync(ct)).Where(a => !string.IsNullOrWhiteSpace(a.StructuresJson)).OrderBy(a => a.Key, StringComparer.Ordinal))
+        foreach (var app in appList.Where(a => !string.IsNullOrWhiteSpace(a.StructuresJson)).OrderBy(a => a.Key, StringComparer.Ordinal))
         {
             var bindings = await apps.GetBindingsAsync(app.Id, ct);
             foreach (var st in StructureDeclarations.Parse(app.StructuresJson))

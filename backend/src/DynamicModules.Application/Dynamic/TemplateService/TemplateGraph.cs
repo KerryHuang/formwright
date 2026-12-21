@@ -155,7 +155,9 @@ public sealed partial class TemplateGraph
     private static IEnumerable<string> LookupReferences(string module, System.Text.Json.JsonElement lookup)
     {
         string? Own(string? code) => code is null || code.StartsWith('$') ? null : Qualify(module, code);
-        var names = new List<string?> { ConfigString(lookup, "value"), ConfigString(lookup, "candidates"), ConfigString(lookup, "activeField") };
+        // value "$id"（s4p2 C-01）取查到的記錄本身，不是欄位引用
+        var value = ConfigString(lookup, "value");
+        var names = new List<string?> { value == Domain.ValueObjects.LookupConfig.SelfValue ? null : value, ConfigString(lookup, "candidates"), ConfigString(lookup, "activeField") };
         if (ConfigArray(lookup, "match") is { } match)
             foreach (var item in match.EnumerateArray().Where(i => i.ValueKind == System.Text.Json.JsonValueKind.Object))
                 names.AddRange([ConfigString(item, "field"), Own(ConfigString(item, "eq"))]);

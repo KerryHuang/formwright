@@ -838,8 +838,10 @@ public sealed class TemplateInstantiator(
             {
                 ["moduleId"] = Str(lookup["module"]) is { } module && Modules.TryGetValue(module, out var found) ? found.Id : 0,
                 ["match"] = match,
-                // value "$id"（格式 37）：取查到那一列本身，存成 0（LookupConfig.SelfValueFieldId）
-                ["valueFieldId"] = Str(lookup["value"]) == LookupConfig.SelfValue ? LookupConfig.SelfValueFieldId : Optional(lookup["value"]),
+                // value "$id"（格式 37）：取查到那一列本身，存成 0（LookupConfig.SelfValueFieldId）。其他代號解析不了給 -1，不能也落成 0 而被當成 "$id"，
+                // 由欄位建立時的驗證回錯（s4p2 修正第三輪）
+                ["valueFieldId"] = Str(lookup["value"]) is not { } valueName ? null
+                    : valueName == LookupConfig.SelfValue ? LookupConfig.SelfValueFieldId : At(valueName) is var valueId && valueId != 0 ? valueId : -1,
                 ["candidateFieldId"] = Optional(lookup["candidates"]),
                 ["activeFieldId"] = Optional(lookup["activeField"]),
                 ["except"] = lookup["except"]?.GetValue<bool>() ?? false,
