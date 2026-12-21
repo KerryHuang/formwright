@@ -396,14 +396,16 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     internal sealed record BomItemSpec(string No, string Name, string Category, string Unit, int Price, int Cost, bool Make);
 
     internal const string TableItemNo = "TB-01", TopItemNo = "TB-02", LegItemNo = "TB-03", StrongLegItemNo = "TB-04", BracketItemNo = "TB-05",
-        BoardItemNo = "TB-06", PaintItemNo = "TB-07";
+        BoardItemNo = "TB-06", PaintItemNo = "TB-07", DrawerItemNo = "TB-08", FrameItemNo = "TB-09";
 
     private static readonly BomItemSpec[] BomItems =
     [
         new(TableItemNo, "木作餐桌", "finished", "個", 12000, 7800, true), new(TopItemNo, "桌面板", "part", "片", 3000, 1900, true),
         new(LegItemNo, "桌腳", "part", "pcs", 400, 260, false), new(StrongLegItemNo, "加固桌腳", "part", "pcs", 520, 340, false),
-        new(BracketItemNo, "角鐵", "part", "pcs", 60, 35, false), new(BoardItemNo, "實木板材", "raw", "片", 1800, 1200, false),
-        new(PaintItemNo, "塗料", "consumable", "L", 450, 300, false)
+        new(BracketItemNo, "角鐵", "part", "pcs", 60, 35, false), new(BoardItemNo, "實木板材", "raw", "kg", 120, 80, false),
+        new(PaintItemNo, "塗料", "consumable", "L", 450, 300, false),
+        // 展開的失敗標記（修正第一輪）：抽屜只有草稿物料表（沒有生效版本）、桌框是自製卻沒有物料表
+        new(DrawerItemNo, "抽屜", "part", "個", 900, 600, true), new(FrameItemNo, "桌框", "part", "個", 1500, 1000, true)
     ];
 
     /// <summary>單位記錄：出廠的接手、其餘建立。時間固定（不抽亂數，後面劇本的日期不受影響），早於第一個品項。</summary>

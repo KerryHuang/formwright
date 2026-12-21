@@ -190,8 +190,8 @@ public sealed class MesProductionScenario : IDemoScenario
     }
 
     /// <summary>
-    /// 多層物料表與版本（s4p2，設計 §16）：桌面板 P1（實木板材 1、損耗 10%；塗料 0.2）、木作餐桌 V1（60 天前生效，桌面板＋桌腳兩道製程）、
-    /// V2（15 天前生效，加固桌腳＋角鐵、三道製程）。生管開兩張草稿工令：預計開工在 V2 生效前的那張帶 V1（V1 因此不能改回草稿，失敗分支），
+    /// 多層物料表與版本（s4p2，設計 §16）：桌面板 P1（實木板材 0.5 公斤、損耗 10%；塗料 0.2）、木作餐桌 V1（60 天前生效，桌面板＋桌腳兩道製程）、
+    /// V2（15 天前生效，加固桌腳＋角鐵＋抽屜＋桌框、三道製程）；抽屜只有草稿 D1、桌框沒有物料表，餐桌展開會標出這兩種失敗標記。生管開兩張草稿工令：預計開工在 V2 生效前的那張帶 V1（V1 因此不能改回草稿，失敗分支），
     /// 3 天後開工的帶 V2 與它的三道製程（成功路徑）。把餐桌放進桌面板的物料表再生效會被擋（循環）可在畫面上試。時刻固定，不動亂數序列。
     /// </summary>
     private static void PlanBoms(DemoPlan plan, List<DemoRecord> processes)
@@ -204,7 +204,7 @@ public sealed class MesProductionScenario : IDemoScenario
         var (cut, assemble, finish) = (processes[1], processes[6], processes[5]);
 
         DemoRecord Bom(int day, int minute, DemoRecord output, string version, int fromDay, (DemoRecord Item, decimal Qty, decimal Scrap)[] lines,
-            (int Seq, DemoRecord Process, string Station, decimal Hours)[] ops)
+            (int Seq, DemoRecord Process, string Station, decimal Hours)[] ops, bool activate = true)
         {
             var bom = plan.Create("prod-bom", At(day, minute), Planner, $"物料表 {output.Facts["name"]} {version} 建立", ctx =>
             {
@@ -219,15 +219,19 @@ public sealed class MesProductionScenario : IDemoScenario
                 return new CreateRecordRequest(ctx.Ids.ModuleKeys["bom"], ctx.Values("bom", ("item", output.Id), ("version", version),
                     ("effectiveFrom", Iso(today.AddDays(fromDay))), ("baseQty", 1m)), Details: details);
             });
-            plan.Update(bom, At(day, minute + 1), Planner, $"物料表 {output.Facts["name"]} {version} 生效", Status("bom", "active"));
+            if (activate) plan.Update(bom, At(day, minute + 1), Planner, $"物料表 {output.Facts["name"]} {version} 生效", Status("bom", "active"));
             return bom;
         }
 
         var top = Item(MasterScenario.TopItemNo);
-        Bom(-60, 0, top, "P1", -60, [(Item(MasterScenario.BoardItemNo), 1m, 10m), (Item(MasterScenario.PaintItemNo), 0.2m, 0m)], []);
+        Bom(-60, 0, top, "P1", -60, [(Item(MasterScenario.BoardItemNo), 0.5m, 10m), (Item(MasterScenario.PaintItemNo), 0.2m, 0m)], []);
         Bom(-60, 10, table, "V1", -60, [(top, 1m, 0m), (Item(MasterScenario.LegItemNo), 4m, 0m)],
             [(10, cut, "SAW-1", 0.4m), (20, assemble, "ASM-1", 1m)]);
-        Bom(-20, 0, table, "V2", -15, [(top, 1m, 0m), (Item(MasterScenario.StrongLegItemNo), 4m, 0m), (Item(MasterScenario.BracketItemNo), 4m, 0m)],
+        // 抽屜只有草稿（展開標「沒有生效版本」）、桌框沒有物料表（標「沒有物料表」）
+        var drawer = Item(MasterScenario.DrawerItemNo);
+        Bom(-25, 0, drawer, "D1", -25, [(Item(MasterScenario.BoardItemNo), 0.3m, 5m)], [], activate: false);
+        Bom(-20, 0, table, "V2", -15, [(top, 1m, 0m), (Item(MasterScenario.StrongLegItemNo), 4m, 0m), (Item(MasterScenario.BracketItemNo), 4m, 0m),
+                (drawer, 1m, 0m), (Item(MasterScenario.FrameItemNo), 1m, 0m)],
             [(10, cut, "SAW-1", 0.5m), (20, assemble, "ASM-1", 1m), (30, finish, "SUR-1", 0.2m)]);
 
         DemoRecord Workorder(int day, int startDay, decimal qty, string note) =>
