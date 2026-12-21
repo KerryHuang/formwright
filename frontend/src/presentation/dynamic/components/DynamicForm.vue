@@ -193,7 +193,9 @@ const statusAllowed = computed(() => selectableStates(workflow.value, props.mode
 // A read-only state locks everything but the status field (and it only matters when the user can still advance it).
 // A record an event has already posted is locked the same way: only the status may change (the cancel flow).
 const frozen = computed(() => props.mode === 'edit' && !!props.record?.frozenByEffects);
-const workflowLocked = computed(() => props.mode === 'edit' && (frozen.value || isReadOnlyState(workflow.value, storedStatus.value)));
+// 狀態設了可修改的群組、你的群組不在裡面（gr1 K-01，伺服器在單筆讀取帶 stateEditLocked）：同唯讀狀態，只能改狀態
+const stateEditLocked = computed(() => props.mode === 'edit' && !!props.record?.stateEditLocked);
+const workflowLocked = computed(() => props.mode === 'edit' && (frozen.value || stateEditLocked.value || isReadOnlyState(workflow.value, storedStatus.value)));
 // States reachable only through "submit approval": tell the user where to go instead of leaving them out of the list unexplained.
 const approvalHint = computed(() => {
   const status = fields.value.find((f) => f.key === statusKey.value);
@@ -423,7 +425,9 @@ watch(() => props.record, () => {
       {{ t(record.periodLock.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner', { name: resolveI18n(record.periodLock.name, locale), date: record.periodLock.lockedThrough }) }}
     </div>
     <div v-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t('ledger.frozen') }}</div>
-    <div v-else-if="workflowLocked" class="text-warning" data-testid="workflow-readonly">{{ t('docflow.readOnlyState') }}</div>
+    <div v-else-if="workflowLocked" class="text-warning" data-testid="workflow-readonly">
+      {{ stateEditLocked && !isReadOnlyState(workflow, storedStatus) ? t('docflow.stateLockedForYou') : t('docflow.readOnlyState') }}
+    </div>
     <div v-if="bannerLines.length" class="text-negative" data-testid="record-error">
       <div v-for="line in bannerLines" :key="line">{{ line }}</div>
     </div>

@@ -6,12 +6,13 @@ import { useApprovalFlows } from 'src/application/dynamic/queries/approval-flow-
 import { useGroups, useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useDeleteWorkflowMutation, useSaveWorkflowMutation, useWorkflowQuery } from 'src/application/dynamic/queries/workflow-queries';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
+import StateEditGroups from 'src/presentation/dynamic/workflow/StateEditGroups.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ModuleDetail } from 'src/domain/dynamic/types';
 import {
-  amendingOf, buildWorkflow, draftFromWorkflow, draftTargets, emptyWorkflowDraft, isDraftDirty, setInitialState, setStateAmending, setStateCancelled, setStateEditable, setStateLocksDownstream,
-  setStateIncluded, setStateReadOnly, setTransitionApproval, withStatusField, type WorkflowDraft,
+  amendingOf, buildWorkflow, draftFromWorkflow, draftTargets, emptyWorkflowDraft, isDraftDirty, setInitialState, setStateAmending, setStateCancelled, setStateEditable, setStateEditGroups,
+  setStateLocksDownstream, setStateIncluded, setStateReadOnly, setTransitionApproval, withStatusField, type WorkflowDraft,
 } from 'src/domain/dynamic/workflow';
 import { fieldOptions } from 'src/presentation/dynamic/designer/field-options';
 import type { ApiError } from 'src/services/api/http';
@@ -77,6 +78,8 @@ const groupSel = useSelectFilter<{ value: number; label: string }>([]);
 
 const isIncluded = (id: number) => draft.value!.states.some((s) => s.optionId === id);
 const isReadOnly = (id: number) => !!draft.value!.states.find((s) => s.optionId === id)?.readOnly;
+// 可修改的群組（gr1 K-01）：沒有鍵＝有修改權限的人
+const editGroupsOf = (id: number) => draft.value!.states.find((s) => s.optionId === id)?.editGroupIds;
 const patch = (p: Partial<WorkflowDraft>) => { draft.value = { ...draft.value!, ...p }; clearErrors(); };
 const edit = (next: WorkflowDraft) => { draft.value = next; clearErrors(); };
 
@@ -230,7 +233,8 @@ function removeWorkflow() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="o in stateOptions" :key="o.value" :data-testid="`state-row-${o.value}`">
+            <template v-for="o in stateOptions" :key="o.value">
+            <tr :data-testid="`state-row-${o.value}`">
               <td class="text-left">
                 {{ o.label }}
                 <q-badge v-if="isLocked(o.value)" color="warning" text-color="dark" class="q-ml-xs" :data-testid="`state-locked-${o.value}`">
@@ -294,6 +298,16 @@ function removeWorkflow() {
                 />
               </td>
             </tr>
+            <!-- 可修改的群組放在狀態列下一行（不再加寬八欄的表格，820 也不橫捲） -->
+            <tr v-if="isIncluded(o.value)" :data-testid="`state-edit-row-${o.value}`">
+              <td colspan="8">
+                <StateEditGroups
+                  :option-id="o.value" :model-value="editGroupsOf(o.value)" :group-options="groupOptions" :disable="readonly" :read-only-state="isReadOnly(o.value)"
+                  @update:model-value="(v: number[] | null) => edit(setStateEditGroups(draft!, o.value, v))"
+                />
+              </td>
+            </tr>
+            </template>
             <tr v-if="!stateOptions.length"><td colspan="8" class="text-muted">{{ t('docflow.workflow.noOptions') }}</td></tr>
           </tbody>
         </q-markup-table>
@@ -345,6 +359,10 @@ function removeWorkflow() {
                 @update:model-value="(v: boolean) => edit(setStateAmending(draft!, o.value, { reasonRequired: v }))"
               />
             </div>
+            <StateEditGroups
+              v-if="isIncluded(o.value)" class="q-mt-xs" :option-id="o.value" :model-value="editGroupsOf(o.value)" :group-options="groupOptions" :disable="readonly"
+              :read-only-state="isReadOnly(o.value)" @update:model-value="(v: number[] | null) => edit(setStateEditGroups(draft!, o.value, v))"
+            />
             <div v-if="isIncluded(o.value) && editableReason(o.value)" class="text-caption text-muted" :data-testid="`state-editable-reason-${o.value}`">{{ editableReason(o.value) }}</div>
             <div v-if="isIncluded(o.value) && cancelledReason(o.value)" class="text-caption text-muted" :data-testid="`state-cancelled-reason-${o.value}`">{{ cancelledReason(o.value) }}</div>
             <div v-if="isIncluded(o.value) && locksReason(o.value)" class="text-caption text-muted" :data-testid="`state-locks-reason-${o.value}`">{{ locksReason(o.value) }}</div>

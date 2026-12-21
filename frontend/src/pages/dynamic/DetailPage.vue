@@ -110,7 +110,8 @@ function retry() {
 const workflow = computed(() => schema.value?.workflow);
 const currentState = computed(() => (workflow.value ? recordQuery.data.value?.values[workflow.value.statusFieldKey] : undefined));
 const frozen = computed(() => !!recordQuery.data.value?.frozenByEffects);
-const stateLocked = computed(() => isReadOnlyState(workflow.value, currentState.value) || frozen.value);
+// 狀態設了可修改的群組、你的群組不在裡面（gr1 K-01）：同唯讀狀態，不能刪、只能改狀態
+const stateLocked = computed(() => isReadOnlyState(workflow.value, currentState.value) || frozen.value || !!recordQuery.data.value?.stateEditLocked);
 // While an approval is running the record is read-only (the server answers 409 to PUT and DELETE); withdraw first.
 const approval = computed(() => recordQuery.data.value?.approval ?? null);
 const approvalPending = computed(() => approval.value?.status === 'pending');

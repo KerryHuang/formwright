@@ -52,7 +52,7 @@ export function intersectAllowed(a: Set<string> | undefined, b: Set<string> | un
 export interface WorkflowDraft {
   statusFieldId: number | null;
   initialOptionId: number | null;
-  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean; amending?: AmendingFlag }[];
+  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean; amending?: AmendingFlag; editGroupIds?: number[] }[];
   transitions: { from: number | null; to: number | null; groupIds: number[]; approval?: Workflow['transitions'][number]['approval']; auto?: Workflow['transitions'][number]['auto'] }[];
 }
 
@@ -77,7 +77,20 @@ export function setStateIncluded(d: WorkflowDraft, optionId: number, included: b
 
 export function setStateReadOnly(d: WorkflowDraft, optionId: number, readOnly: boolean): WorkflowDraft {
   const next = { ...d, states: d.states.map((s) => (s.optionId === optionId ? { ...s, readOnly } : s)) };
-  return readOnly ? next : setStateLocksDownstream(setStateCancelled(next, optionId, false), optionId, false);
+  // 唯讀狀態不能再設可修改的群組（gr1 §5.2）：勾唯讀就清空
+  return readOnly ? setStateEditGroups(next, optionId, null) : setStateLocksDownstream(setStateCancelled(next, optionId, false), optionId, false);
+}
+
+/** 可修改的群組（gr1 K-01）：`null` 拿掉鍵（有修改權限的人都能改）；陣列＝只有這些群組（空陣列存檔時由後端擋下）。 */
+export function setStateEditGroups(d: WorkflowDraft, optionId: number, groupIds: number[] | null): WorkflowDraft {
+  return {
+    ...d,
+    states: d.states.map((s) => {
+      if (s.optionId !== optionId) return s;
+      const { editGroupIds: _drop, ...rest } = s;
+      return groupIds ? { ...rest, editGroupIds: [...groupIds] } : rest;
+    }),
+  };
 }
 
 /** Off removes the key. Only a read-only, non-cancelled state may lock downstream documents (s2e §4.7 rule 1; the server checks the reopen path). */
@@ -125,6 +138,7 @@ export function buildWorkflow(d: WorkflowDraft): Workflow | undefined {
       ...(s.editable !== undefined && { editable: s.editable }), ...(s.cancelled !== undefined && { cancelled: s.cancelled }),
       ...(s.locksDownstream !== undefined && { locksDownstream: s.locksDownstream }),
       ...(s.amending !== undefined && { amending: s.amending }),
+      ...(s.editGroupIds !== undefined && { editGroupIds: [...s.editGroupIds] }),
     })),
     transitions: d.transitions.flatMap((t) => (t.from == null || t.to == null ? []
       // auto 由積木包定義（s2e §4.9）：原樣帶回，後端比對沒變才放行

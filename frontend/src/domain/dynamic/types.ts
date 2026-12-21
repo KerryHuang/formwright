@@ -404,6 +404,8 @@ export interface DynamicRecord {
   lockedByReference?: string[] | null;
   /** Already posted by an event: only the status field may change, and it cannot be deleted. */
   frozenByEffects?: boolean;
+  /** 狀態設了可修改的群組、呼叫者的群組不在裡面（gr1 K-01）：只能檢視、改狀態，不能改內容、附件，也不能刪；沒有時省略。只有單筆讀取會帶。 */
+  stateEditLocked?: boolean;
   /** 目前未結束的變更（s2f §4.7）；不在變更狀態時沒有。 */
   amendment?: AmendmentSummary | null;
   /** 已結束的變更次數（s2f §4.7）。 */
@@ -908,8 +910,8 @@ export type AmendingFlag = true | { reasonRequired: boolean };
 export interface Workflow {
   statusFieldId: number;
   initialOptionId: number;
-  /** amending：變更狀態（s2f §4.1）；true 等同 { reasonRequired: false }。 */
-  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean; amending?: AmendingFlag }[];
+  /** amending：變更狀態（s2f §4.1）；true 等同 { reasonRequired: false }。editGroupIds：可修改的群組（gr1 K-01），沒有＝有修改權限的人都能改。 */
+  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean; amending?: AmendingFlag; editGroupIds?: number[] }[];
   /** auto：積木包宣告的自動轉移（s2e §4.9），設計器唯讀，存檔原樣帶回。 */
   transitions: { from: number; to: number; groupIds: number[]; approval?: { required: boolean; noMatch: 'block' | 'direct' } | null; auto?: AutoTransitionRule | null }[];
 }

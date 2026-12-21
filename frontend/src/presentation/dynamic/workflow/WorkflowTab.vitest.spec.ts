@@ -29,6 +29,10 @@ const saved: Workflow = {
   transitions: [{ from: 11, to: 12, groupIds: [3] }],
 };
 
+/** 依 data-testid 找下拉（狀態列也有下拉，依索引找會跟著版面位移）。 */
+const selectByTestid = (w: ReturnType<typeof mount>, testid: string) =>
+  w.findAllComponents({ name: 'QSelect' }).find((c) => (c.vm.$attrs as Record<string, unknown>)['data-testid'] === testid)!;
+
 const flowOn = (toOptionId: number, key = `f${toOptionId}`) => ({ key, toOptionId, version: 1 }) as never;
 /** A flow that was never published: the backend writes no `version` for it. */
 const draftOnlyOn = (toOptionId: number, key = `d${toOptionId}`) => ({ key, toOptionId }) as never;
@@ -107,7 +111,7 @@ describe('WorkflowTab', () => {
     expect(w.find('[data-testid="transition-approval-toggle-0"]').attributes('aria-checked')).toBe('true');
     expect(w.find('[data-testid="state-editable-11"]').text()).toBe('可編輯');
     expect(w.find('[data-testid="state-editable-12"]').exists()).toBe(false);
-    w.findAllComponents({ name: 'QSelect' })[3]!.vm.$emit('update:modelValue', []);
+    selectByTestid(w, 'transition-groups-0').vm.$emit('update:modelValue', []);
     await w.find('[data-testid="state-readonly-11"]').trigger('click');
     await flushPromises();
     await w.find('[data-testid="save-workflow"]').trigger('click');
@@ -195,7 +199,7 @@ describe('WorkflowTab', () => {
       const withApproval: Workflow = { ...saved, transitions: [{ from: 11, to: 12, groupIds: [3], approval: { required: true, noMatch: 'block' } }] };
       const w = await mountTab(mod(), withApproval, [flowOn(12)]);
       expect(w.find('[data-testid="transition-direct-warning-0"]').exists()).toBe(false);
-      w.findAllComponents({ name: 'QSelect' })[4]!.vm.$emit('update:modelValue', 'direct');
+      selectByTestid(w, 'transition-nomatch-0').vm.$emit('update:modelValue', 'direct');
       await flushPromises();
       expect(w.find('[data-testid="transition-direct-warning-0"]').text()).toBe('條件都不符合的單據會直接轉移，不經任何人同意');
     });
@@ -474,7 +478,7 @@ describe('WorkflowTab', () => {
     it('changing the target of an approval transition drops editable on the new target', async () => {
       api.putWorkflow.mockResolvedValue(three as never);
       const w = await mountTab(mod(), three, [flowOn(12), flowOn(13)]);
-      w.findAllComponents({ name: 'QSelect' })[2]!.vm.$emit('update:modelValue', 12);
+      selectByTestid(w, 'transition-to-0').vm.$emit('update:modelValue', 12);
       await flushPromises();
       expect(w.find('[data-testid="state-editable-toggle-12"]').attributes('aria-checked')).toBe('false');
       await w.find('[data-testid="save-workflow"]').trigger('click');
@@ -640,5 +644,65 @@ describe('WorkflowTab 鎖定下游（s2e §4.7）', () => {
     await click(w, 'state-readonly-12');
     await click(w, 'save-workflow');
     expect(sentStates()[1]).toEqual({ optionId: 12, readOnly: false });
+  });
+});
+
+describe('WorkflowTab 可修改的群組（gr1 K-01，T-GR22）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  const limited: Workflow = { ...saved, states: [{ optionId: 11, readOnly: false, editGroupIds: [3] }, { optionId: 12, readOnly: true }] };
+  const sentStates = () => (api.putWorkflow.mock.calls.at(-1)![1] as Workflow).states;
+  const saveNow = async (w: Awaited<ReturnType<typeof mountTab>>) => {
+    await w.find('[data-testid="save-workflow"]').trigger('click');
+    await flushPromises();
+  };
+
+  it('讀回的清單原樣存回', async () => {
+    api.putWorkflow.mockResolvedValue(limited);
+    const w = await mountTab(mod(), limited);
+    expect(selectByTestid(w, 'state-edit-mode-11').props('modelValue')).toBe('groups');
+    expect(selectByTestid(w, 'state-edit-group-ids-11').props('modelValue')).toEqual([3]);
+    await saveNow(w);
+    expect(api.putWorkflow).toHaveBeenCalledWith('doc', limited);
+  });
+
+  it('改成「有修改權限的人」拿掉清單，改回「只有這些群組」再選群組', async () => {
+    api.putWorkflow.mockResolvedValue(limited);
+    const w = await mountTab(mod(), limited);
+    selectByTestid(w, 'state-edit-mode-11').vm.$emit('update:modelValue', 'anyone');
+    await flushPromises();
+    expect(w.find('[data-testid="state-edit-group-ids-11"]').exists()).toBe(false);
+    await saveNow(w);
+    expect('editGroupIds' in sentStates()[0]!).toBe(false);
+
+    selectByTestid(w, 'state-edit-mode-11').vm.$emit('update:modelValue', 'groups');
+    await flushPromises();
+    selectByTestid(w, 'state-edit-group-ids-11').vm.$emit('update:modelValue', [3]);
+    await flushPromises();
+    await saveNow(w);
+    expect(sentStates()[0]).toEqual({ optionId: 11, readOnly: false, editGroupIds: [3] });
+  });
+
+  it('勾唯讀時停用並清空，顯示提示', async () => {
+    api.putWorkflow.mockResolvedValue(limited);
+    const w = await mountTab(mod(), limited);
+    expect(selectByTestid(w, 'state-edit-mode-12').props('disable')).toBe(true);
+    expect(w.find('[data-testid="state-edit-groups-readonly-12"]').text()).toBe('唯讀狀態誰都不能改內容，不用設可修改的群組');
+    await w.find('[data-testid="state-readonly-11"]').trigger('click');
+    await flushPromises();
+    expect(selectByTestid(w, 'state-edit-mode-11').props('disable')).toBe(true);
+    expect(selectByTestid(w, 'state-edit-mode-11').props('modelValue')).toBe('anyone');
+    await saveNow(w);
+    expect(sentStates()[0]).toEqual({ optionId: 11, readOnly: true });
+  });
+
+  it('沒勾的狀態不顯示設定', async () => {
+    const w = await mountTab(mod(), saved);
+    expect(w.find('[data-testid="state-edit-groups-11"]').exists()).toBe(true);
+    await w.find('[data-testid="state-included-12"]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-testid="state-edit-groups-12"]').exists()).toBe(false);
   });
 });
