@@ -524,13 +524,8 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
             db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group, FieldId = r.LineQtyId, Access = FieldAccess.Hidden });
             db.SaveForTests();
         }
-        async Task<string> Inputs(HttpClient c)
-        {
-            var res = await c.GetAsync($"{Base}/records/{s.Id}/conversions/{key}/inputs");
-            return $"{(int)res.StatusCode} {await res.Content.ReadAsStringAsync()}";
-        }
-        var keeperBefore = await Inputs(_keeper);
-        var adminBefore = await Inputs(_admin);
+        var keeperBefore = await InputsAsync(_keeper, s.Id, key);
+        var adminBefore = await InputsAsync(_admin, s.Id, key);
 
         // 只改隱藏的甲組數量：5 → 10，甲又有 5 可轉
         using (var scope = _app.Services.CreateScope())
@@ -544,8 +539,35 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         }
 
         adminBefore.Should().NotContain(dstCode.Key);
-        (await Inputs(_admin)).Should().Contain(dstCode.Key, "看得到數量的人：甲又有可轉量，甲組帶不出預設");
-        (await Inputs(_keeper)).Should().Be(keeperBefore, "數量隱藏時回應不能隨隱藏數量改變");
+        (await InputsAsync(_admin, s.Id, key)).Should().Contain(dstCode.Key, "看得到數量的人：甲又有可轉量，甲組帶不出預設");
+        (await InputsAsync(_keeper, s.Id, key)).Should().Equal(keeperBefore, "數量隱藏時回應不能隨隱藏數量改變");
+    }
+
+    /// <summary>
+    /// #526：數量看得到、明細的容許比例欄位對讀者隱藏時，inputs 同樣不能依隱藏比例決定評估哪幾組：甲組已轉完，
+    /// 只把甲組的比例改成 100%（甲又有 5 可轉），讀者回應前後一致；管理者因甲組重新有可轉量而多一個要補的欄位。
+    /// </summary>
+    [Fact]
+    public async Task Inputs_do_not_depend_on_a_hidden_tolerance()
+    {
+        var r = await SetupAsync(tolerance: true);
+        var (dstCode, partyA, partyB) = await GroupDefaultsAsync(r);
+        var key = await DefineAsync(r, new[] { new { fieldId = r.LinePartyId, to = r.DstPartyId } });
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 5, partyA), new Line("塗料", null, "2027-01-08", 5, partyB));
+        (await _admin.PostAsJsonAsync($"{Base}/records/{s.Id}/conversions/{key}/convert", new
+        {
+            values = new Dictionary<string, object> { [dstCode] = 1 },
+            lines = new[] { new { sourceLineId = s.Lines[0], quantity = 5m } }
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        HideField(r.LineTolId);
+        var keeperBefore = await InputsAsync(_keeper, s.Id, key);
+        var adminBefore = await InputsAsync(_admin, s.Id, key);
+
+        SetLineValue(s.Lines[0], r.LineTol!, 100m);
+
+        adminBefore.Should().NotContain(dstCode);
+        (await InputsAsync(_admin, s.Id, key)).Should().Contain(dstCode, "看得到比例的人：甲又有可轉量，甲組帶不出預設");
+        (await InputsAsync(_keeper, s.Id, key)).Should().Equal(keeperBefore, "比例隱藏時回應不能隨隱藏比例改變");
     }
 
     /// <summary>
