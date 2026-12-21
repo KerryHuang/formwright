@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
@@ -131,7 +132,7 @@ public class AppV4Tests : IDisposable
     {
         await ImportAndOpen(_admin, AppTestPackagesV4.Flow(), "ledger-flow");
         var exported = await ExportOk("ledger-flow");
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(36, "匯出一律寫目前格式（s4p1 升到 36）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         exported.GetProperty("events").GetArrayLength().Should().Be(1);
         exported.GetProperty("checks").GetArrayLength().Should().Be(1);
         exported.GetProperty("ledgers").GetArrayLength().Should().Be(1);

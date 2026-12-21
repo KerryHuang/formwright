@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -96,7 +97,7 @@ public class ParentFilterPackageTests : IDisposable
         var exported = await _rig.Admin.GetAsync($"{ParentFilterRig.Apps}/{ParentFilterRig.AppId}/export");
         exported.StatusCode.Should().Be(HttpStatusCode.OK, await exported.Content.ReadAsStringAsync());
         var package = await JsonOf(exported);
-        package.GetProperty("formatVersion").GetInt32().Should().Be(36);
+        package.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         JsonElement Filter(string module, string label) => package.GetProperty("modules").EnumerateArray()
             .Single(m => m.GetProperty("code").GetString() == module)
             .GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())

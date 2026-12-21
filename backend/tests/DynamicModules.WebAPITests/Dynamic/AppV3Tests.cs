@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynRecord = DynamicModules.Domain.Entities.Dynamic.Record;
@@ -167,7 +168,7 @@ public class AppV3Tests : IDisposable
     {
         await ImportAndOpen(_admin, AppTestPackagesV3.Sales(), "sales-flow");
         var exported = await ExportOk("sales-flow");
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(36, "匯出一律寫目前格式（s4p1 升到 36）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         exported.GetProperty("workflows").GetArrayLength().Should().Be(1);
         exported.GetProperty("conversions").GetArrayLength().Should().Be(1);
         exported.GetProperty("reports").GetArrayLength().Should().Be(1);

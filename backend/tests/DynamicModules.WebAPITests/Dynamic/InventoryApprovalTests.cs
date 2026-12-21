@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
@@ -308,7 +309,7 @@ public class InventoryApprovalTests : IDisposable
         var res = await _admin.GetAsync($"{Apps}/purchase/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var exported = await JsonOf(res);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(36, "匯出一律寫目前格式（s4p1 升到 36）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
 
         var flows = exported.GetProperty("approvalFlows").EnumerateArray().ToList();
         flows.Select(f => f.GetProperty("code").GetString()).Should().Equal("inv-po-large", "inv-po-medium");

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -568,7 +569,7 @@ public class ConversionTolerancePackageTests : IDisposable
         (await ToleranceKit.StoredAsync(_admin, key)).Should().Be(5m);
 
         var exported = await ExportAsync(app);
-        exported["formatVersion"]!.GetValue<int>().Should().Be(36, "匯出一律寫目前格式（s4p1 升到 36）");
+        exported["formatVersion"]!.GetValue<int>().Should().Be(AppPackageData.CurrentFormatVersion);
         ((decimal?)ExportedLines(exported, integration)["tolerancePercent"]).Should().Be(5m);
 
         await ToleranceKit.SetAsync(_admin, key, 0);

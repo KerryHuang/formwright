@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
@@ -88,7 +89,7 @@ public sealed class LookupActiveOnlyTests : PartnerEventTestKit
         var master = await ExportAsync(L.MasterId);
         var doc = await ExportAsync(L.DocId);
 
-        ((int)master["formatVersion"]!).Should().Be(36);
+        ((int)master["formatVersion"]!).Should().Be(AppPackageData.CurrentFormatVersion);
         L.FieldOf(master, "measure", "parentMeasure")["config"]!["lookup"]!.ToJsonString().Should().Be("""{"activeField":"measure.active"}""");
         L.FieldOf(doc, "log", "measure")["config"]!["lookup"]!.ToJsonString().Should().Be($$"""{"activeField":"{{L.MasterId}}/measure.active"}""");
 

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using FluentAssertions;
@@ -193,7 +194,7 @@ public class AppFormat7Tests : IDisposable
         await OpenCrm7Async();
         var (package, warnings) = await _rig.ExportAsync("crmx");
         warnings.Should().NotContain(w => w.Contains("任務規則"));
-        package.GetProperty("formatVersion").GetInt32().Should().Be(36, "匯出一律寫目前格式（s4p1 升到 36）");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var exported = package.GetProperty("taskRules").EnumerateArray().ToList();
         exported.Select(r => r.GetProperty("code").GetString()).Should().Equal(LeadRule, PartnerRule);
         var lead = exported[0];

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
@@ -112,7 +113,7 @@ public class AppTaskToggleTests : IDisposable
         await _rig.OpenOkAsync("tt");
 
         var (package, _) = await _rig.ExportAsync("tt");
-        package.GetProperty("formatVersion").GetInt32().Should().Be(36, "匯出一律寫目前格式（s4p1 升到 36）");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         ModuleOf(package, "off").GetProperty("tasksEnabled").GetBoolean().Should().BeFalse();
         ModuleOf(package, "on").TryGetProperty("tasksEnabled", out _).Should().BeFalse("開著的模組不寫，既有匯出不變");
     }

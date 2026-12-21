@@ -59,6 +59,7 @@ async function mountBar(instance: ApprovalInstanceView, o: { user?: string; widt
     attachTo: document.body,
     global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], i18n, [VueQueryPlugin, { queryClient: qc }]] },
   });
+  notices(w);
   window.dispatchEvent(new Event('resize'));
   await new Promise((r) => setTimeout(r, 150));
   await settle();
@@ -79,7 +80,7 @@ describe('ApprovalActionBar', () => {
     document.body.innerHTML = '';
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
-  afterEach(() => { document.body.innerHTML = ''; window.innerWidth = 1024; });
+  afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ''; window.innerWidth = 1024; });
 
   it('approve dialog offers the current stage editable fields', async () => {
     const w = await mountBar(inst({ stages: [stage({ editableFieldKeys: ['f_2'] })] }), { extra: { schema: editSchema, record: editRecord } });
@@ -176,6 +177,7 @@ describe('ApprovalActionBar', () => {
     await click('approve-send');
     const sent = posts('/approval-tasks/11/approve');
     expect(sent).toHaveLength(1);
+    expect(w.vm.$q.notify).toHaveBeenCalledTimes(1);
     expect(bodyOf(sent[0])).toEqual({ rowVersion: 'iv1' });
     expect(typeof keys['/approval-tasks/11/approve']![0]).toBe('string');
     w.unmount();

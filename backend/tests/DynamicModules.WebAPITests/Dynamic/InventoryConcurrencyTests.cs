@@ -7,9 +7,17 @@ using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
+/// <summary>避免其他測試搶占執行緒，保留各案例內部的並行請求與真實交易鎖（#515、#501）。</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ConcurrentRequestsCollection
+{
+    public const string Name = "ConcurrentRequests";
+}
+
 /// <summary>
 /// 庫存與採購的併發與重送（檔案型 SQLite：真正的 WriteGate 與 BEGIN IMMEDIATE）。全部透過內建套件的宣告達成，沒有專用程式。
 /// </summary>
+[Collection(ConcurrentRequestsCollection.Name)]
 [Trait("Category", "Postgres")]
 public class InventoryConcurrencyTests : IDisposable
 {

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -134,7 +135,7 @@ public sealed class BoardPackageTests : IDisposable
         config.GetProperty("colorBy").GetInt64().Should().Be(ids["類型"]);
 
         var exported = await JsonOf(await _admin.GetAsync($"{Apps}/{AppId}/export"));
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(36);
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var views = exported.GetProperty("modules")[0].GetProperty("views").EnumerateArray().ToList();
         var list = views.Single(v => v.GetProperty("name").GetProperty("zh-TW").GetString() == "全部");
         (!list.TryGetProperty("display", out var listDisplay) || listDisplay.ValueKind == JsonValueKind.Null)

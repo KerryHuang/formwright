@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -175,7 +176,7 @@ public class CoreTwoPackageTests : IDisposable
         var res = await _admin.GetAsync($"{Apps}/{AppId}/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var pkg = JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
-        pkg["formatVersion"]!.GetValue<int>().Should().Be(36);
+        pkg["formatVersion"]!.GetValue<int>().Should().Be(AppPackageData.CurrentFormatVersion);
         var tt = pkg["traceTotals"]!.AsArray().Single()!;
         ((string?)tt["target"], (string?)tt["module"], (string?)tt["trace"], (string?)tt["sum"]).Should().Be(("inv.paid", "rline", "rline.invoice", "rline.amount"));
         tt["states"]!.AsArray().Select(x => (string?)x).Should().Equal("posted");

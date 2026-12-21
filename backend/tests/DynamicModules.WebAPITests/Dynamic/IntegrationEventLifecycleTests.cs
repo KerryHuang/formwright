@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -760,7 +761,7 @@ public class IntegrationEventLifecycleTests : IDisposable
     public async Task Export_KeepsTheIntegrationApart_NotMixedIntoTheOwnersModulesEventsOrChecks()
     {
         var package = await ExportedShipper();
-        package["formatVersion"]!.GetValue<int>().Should().Be(36, "匯出一律寫目前格式（s4p1 升到 36）");
+        package["formatVersion"]!.GetValue<int>().Should().Be(AppPackageData.CurrentFormatVersion);
         var integration = package["integrations"]!.AsArray().Single(i => i!["code"]!.GetValue<string>() == E.Integration)!;
         integration["with"]![0]!["id"]!.GetValue<string>().Should().Be(E.Stock);
         integration["fields"]!.AsArray().Select(f => f!["code"]!.GetValue<string>()).Should().BeEquivalentTo("stockBin");

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -188,7 +189,7 @@ public sealed class SubjectPackageTests : IDisposable
         custView.GetProperty("mineOnly").GetBoolean().Should().BeFalse();
 
         var exported = await JsonOf(await _admin.GetAsync($"{Apps}/{AppId}/export"));
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(36);
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var modules = exported.GetProperty("modules").EnumerateArray().ToDictionary(m => m.GetProperty("code").GetString()!);
         modules["cust"].GetProperty("subject").GetProperty("person").GetString().Should().Be("owner");
         modules["cust"].GetProperty("subject").GetProperty("department").GetString().Should().Be("dept");

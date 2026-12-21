@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const read = (name) => readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -42,10 +42,10 @@ const promote = ({ tag, releases, latest }) => {
     const inspect = latest === null
       ? 'echo "ghcr.io/o/formwright:latest: not found" >&2; exit 1'
       : `echo '{"config":{"Labels":{"org.opencontainers.image.version":"${latest}"}}}'`;
-    stub('docker', `case "$3" in inspect) ${inspect} ;; create) echo "$*" >> "${dir}/created" ;; *) exit 9 ;; esac`);
-    const r = spawnSync('bash', ['-eo', 'pipefail', '-c', promoteScript()], {
+    stub('docker', `case "$3" in inspect) ${inspect} ;; create) echo "$*" >> "${dir.replaceAll('\\', '/')}/created" ;; *) exit 9 ;; esac`);
+    const r = spawnSync(process.platform === 'win32' ? join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe') : 'bash', ['-eo', 'pipefail', '-c', promoteScript()], {
       encoding: 'utf8',
-      env: { PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_REF_NAME: tag, GITHUB_REPOSITORY: 'o/formwright', GITHUB_REPOSITORY_OWNER: 'o', GH_TOKEN: 'stub' },
+      env: { PATH: `${dir}${delimiter}${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_REF_NAME: tag, GITHUB_REPOSITORY: 'o/formwright', GITHUB_REPOSITORY_OWNER: 'o', GH_TOKEN: 'stub' },
     });
     const log = join(dir, 'created');
     return { code: r.status, output: r.stdout + r.stderr, created: existsSync(log) ? readFileSync(log, 'utf8').trim() : '' };

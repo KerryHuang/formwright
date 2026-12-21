@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -48,7 +49,7 @@ public class EventAmendDeclarationTests : AmendTestKit
 
         var exported = JsonNode.Parse(await Admin.GetStringAsync($"{Apps}/{A.Id}/export"))!;
         var package = exported["package"] ?? exported;
-        package["formatVersion"]!.GetValue<int>().Should().Be(36);
+        package["formatVersion"]!.GetValue<int>().Should().Be(AppPackageData.CurrentFormatVersion);
         var ev = package["events"]!.AsArray().Single(e => e!["code"]!.GetValue<string>() == A.Event)!;
         var a = ev["amend"]!;
         a["updateWhen"]!["states"]!.AsArray().Select(s => s!.GetValue<string>()).Should().Equal("draft");

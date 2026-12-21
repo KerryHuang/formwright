@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.OpsService.Scheduling;
 using DynamicModules.TestSupport;
 using DynamicModules.WebAPI.DataFeeds;
@@ -539,7 +540,7 @@ public class DataFeedTests : IDisposable
     {
         await Open();
         var package = await JsonOf(await _admin.GetAsync($"{Apps}/{FeedTestPackages.AppId}/export"));
-        package.GetProperty("formatVersion").GetInt32().Should().Be(36);
+        package.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var feed = package.GetProperty("feeds").EnumerateArray().Single();
         feed.GetProperty("code").GetString().Should().Be(FeedTestPackages.FeedKey);
         feed.GetProperty("provider").GetString().Should().Be("bot-fx");

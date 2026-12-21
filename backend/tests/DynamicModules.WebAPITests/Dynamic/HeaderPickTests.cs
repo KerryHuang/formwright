@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -437,6 +438,6 @@ public class HeaderPickTests : IDisposable
         ((string?)config["linePick"]!["match"]![0]!["field"]).Should().Be("equip.cust");
         ((string?)config["linePick"]!["defaults"]![0]!["from"]).Should().Be("equip.warrantyDays");
         ((string?)config["derive"]![0]!["to"]).Should().Be("jline.model");
-        ((int)exported["formatVersion"]!).Should().Be(36);
+        ((int)exported["formatVersion"]!).Should().Be(AppPackageData.CurrentFormatVersion);
     }
 }

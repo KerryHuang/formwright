@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
@@ -126,7 +127,7 @@ public class SelfSourceCoreTests : IDisposable
         values[log.Single(f => f.Type == FieldType.Decimal).Key]!.GetValue<decimal>().Should().Be(3.5m, "本模組明細的彙總可以當來源");
 
         var exported = JsonNode.Parse(await (await _admin.GetAsync($"{Apps}/{AppId}/export")).Content.ReadAsStringAsync())!;
-        ((int)exported["formatVersion"]!).Should().Be(36);
+        ((int)exported["formatVersion"]!).Should().Be(AppPackageData.CurrentFormatVersion);
         var sets = exported["events"]!.AsArray().Single(e => (string?)e!["code"] == "c4-job-log")!["effects"]![0]!["set"]!.AsArray();
         sets.Should().Contain(s => (string?)s!["from"]!["field"] == "$self" && (string?)s["from"]!["side"] == "header");
     }

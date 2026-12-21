@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -73,7 +74,7 @@ public sealed class AppMeasureLabelPackageTests : IDisposable
         await LabelAsync(new() { ["zh-TW"] = "件數", ["en-US"] = "Count" });
 
         var (exported, _) = await _rig.ExportAsync(AppId);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(36);
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var label = exported.GetProperty("reports")[0].GetProperty("definition").GetProperty("measures")[0].GetProperty("label");
         label.GetProperty("en-US").GetString().Should().Be("Count");
 
