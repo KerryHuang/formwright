@@ -389,6 +389,23 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         new(CleanerItemNo, "清潔劑 4L", 520, 90, Traded, null, null, [("箱", 4)])
     ];
 
+    /// <summary>
+    /// 物料表示範的品項（s4p2，設計 §16）：只在生產開著時建。和 <see cref="Packs"/> 一樣 <c>apps</c> 事實留空，
+    /// 其他劇本照比例或亂數挑品項時挑不到它們（既有示範資料不變），生產劇本照品號取。Category 決定供應方式以外的分類；Make 是自製。
+    /// </summary>
+    internal sealed record BomItemSpec(string No, string Name, string Category, string Unit, int Price, int Cost, bool Make);
+
+    internal const string TableItemNo = "TB-01", TopItemNo = "TB-02", LegItemNo = "TB-03", StrongLegItemNo = "TB-04", BracketItemNo = "TB-05",
+        BoardItemNo = "TB-06", PaintItemNo = "TB-07";
+
+    private static readonly BomItemSpec[] BomItems =
+    [
+        new(TableItemNo, "木作餐桌", "finished", "個", 12000, 7800, true), new(TopItemNo, "桌面板", "part", "片", 3000, 1900, true),
+        new(LegItemNo, "桌腳", "part", "pcs", 400, 260, false), new(StrongLegItemNo, "加固桌腳", "part", "pcs", 520, 340, false),
+        new(BracketItemNo, "角鐵", "part", "pcs", 60, 35, false), new(BoardItemNo, "實木板材", "raw", "片", 1800, 1200, false),
+        new(PaintItemNo, "塗料", "consumable", "L", 450, 300, false)
+    ];
+
     /// <summary>單位記錄：出廠的接手、其餘建立。時間固定（不抽亂數，後面劇本的日期不受影響），早於第一個品項。</summary>
     private static Dictionary<string, DemoRecord> PlanUnits(DemoPlan plan, IReadOnlyCollection<string> apps)
     {
@@ -397,6 +414,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         var texts = Items.Where(i => i.Apps.Any(apps.Contains)).Select(i => i.Unit);
         texts = texts.Concat(Packs.Where(p => p.Apps.Any(apps.Contains)).SelectMany(p => p.Conversions.Select(c => c.Unit).Prepend("瓶")));
         if (apps.Contains(DemoCatalog.SalesAppId)) texts = texts.Concat(["pcs", "set", "kg"]);
+        if (apps.Contains(DemoCatalog.ProductionAppId)) texts = texts.Concat(BomItems.Select(i => i.Unit));
         var specs = texts.Select(t => Units[t]).Distinct().ToList();
         if (specs.Count == 0) return result;
         var creator = ItemCreators.First(c => apps.Contains(c.App)).Creator;
@@ -478,6 +496,32 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             record.Facts["category"] = spec.Category;
         }
         PlanPacks(plan, apps, units);
+        PlanBomItems(plan, apps, units);
+    }
+
+    /// <summary>物料表示範品項：時間固定、不抽亂數，生產開著才建。</summary>
+    private static void PlanBomItems(DemoPlan plan, IReadOnlyCollection<string> apps, Dictionary<string, DemoRecord> units)
+    {
+        if (!apps.Contains(DemoCatalog.ProductionAppId)) return;
+        var (_, creator, fromDay) = ItemCreators.First(c => c.App == DemoCatalog.ProductionAppId);
+        for (var i = 0; i < BomItems.Length; i++)
+        {
+            var spec = BomItems[i];
+            var at = plan.Today.AddDays(fromDay).ToDateTime(new TimeOnly(16, i));
+            var record = plan.Create(ItemModule, at, creator, $"品項 {spec.No} 建立", ctx =>
+            {
+                var m = ctx.Masters!;
+                var values = m.Values(ItemSymbol, ("no", spec.No), ("name", spec.Name), ("itemType", m.Opt(ItemSymbol, "goods")),
+                    ("category", m.Opt(ItemSymbol, spec.Category)), ("supplyType", m.Opt(ItemSymbol, spec.Make ? "make" : "buy")),
+                    ("stockUnit", units[Units[spec.Unit].Code].Id), ("price", (decimal)spec.Price), ("cost", (decimal)spec.Cost), ("active", true));
+                return new CreateRecordRequest(m.Ids.ModuleKeys[ItemSymbol], values);
+            });
+            record.Facts["no"] = spec.No;
+            record.Facts["name"] = spec.Name;
+            record.Facts["apps"] = Array.Empty<string>();
+            record.Facts["itemType"] = "goods";
+            record.Facts["category"] = spec.Category;
+        }
     }
 
     /// <summary>

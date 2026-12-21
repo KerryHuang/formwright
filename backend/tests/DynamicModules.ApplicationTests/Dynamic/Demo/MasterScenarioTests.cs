@@ -62,7 +62,7 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         static string[] Nos(DemoPlan plan) => [.. Of(plan, MasterScenario.ItemModule).Select(i => (string)i.Facts["no"]!)];
 
         var mes = PlanFor(DemoCatalog.ProductionAppId);
-        Nos(mes).Should().Contain(["SH-01", "BR-09", "RM-003"]).And.NotContain(["RM-001", "FG-101", "SV-001"], "沒開庫存與 CRM 就不建它們的原料、成品與服務");
+        Nos(mes).Should().Contain(["SH-01", "BR-09", "RM-003", "TB-01", "TB-07"]).And.NotContain(["RM-001", "FG-101", "SV-001"], "沒開庫存與 CRM 就不建它們的原料、成品與服務");
         Of(mes, MasterScenario.StyleModule).Should().BeEmpty("沒有任何品項屬於款式");
 
         var crm = PlanFor(DemoCatalog.CrmAppId);
@@ -70,7 +70,7 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         Of(crm, MasterScenario.StyleModule).Should().ContainSingle();
 
         var all = PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId);
-        Nos(all).Should().HaveCount(34, "含兩個有換算單位的品項（s2g1）").And.OnlyHaveUniqueItems();
+        Nos(all).Should().HaveCount(41, "含兩個有換算單位的品項（s2g1）與生產物料表示範的七個品項（s4p2）").And.OnlyHaveUniqueItems();
     }
 
     /// <summary>產生器用 <see cref="DemoCatalog.ScenariosFor"/> 組情境：主檔情境照傳入的已開啟應用程式決定角色，不看固定清單。</summary>

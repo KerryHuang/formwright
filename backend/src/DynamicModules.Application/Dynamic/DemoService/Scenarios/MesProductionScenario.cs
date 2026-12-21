@@ -91,7 +91,7 @@ public sealed class MesProductionScenario : IDemoScenario
             var due = end == End.Overdue ? today.AddDays(-4 - rnd.Next(10)) : DateOnly.FromDateTime(createdAt).AddDays(25 + rnd.Next(15));
             if (due <= start) due = start.AddDays(5);
             List<DetailRowInput> Ops(DemoContext ctx) => Enumerable.Range(0, opCount).Select(k => new DetailRowInput(null, ctx.Values("wo-op",
-                ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
+                ("seq", k + 1), ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
                 ("plannedStart", Iso(start.AddDays(k * 2))), ("plannedEnd", Iso(start.AddDays(k * 2 + 1)))), null)).ToList();
             // 有來源訂單：訂單確認時「訂單確認建工令」已建出草稿工令（s2e §4.10），生管接手它補工序與計畫後發放；備庫工令自己建
             var wo = order is null
@@ -186,6 +186,56 @@ public sealed class MesProductionScenario : IDemoScenario
                     : ctx.Values("workorder", ("status", ctx.Opt("workorder", "done"))), r.RowVersion));
         }
         PlanAmendRelease(plan, processes, receiptWarehouse);
+        PlanBoms(plan, processes);
+    }
+
+    /// <summary>
+    /// 多層物料表與版本（s4p2，設計 §16）：桌面板 P1（實木板材 1、損耗 10%；塗料 0.2）、木作餐桌 V1（60 天前生效，桌面板＋桌腳兩道製程）、
+    /// V2（15 天前生效，加固桌腳＋角鐵、三道製程）。生管開兩張草稿工令：預計開工在 V2 生效前的那張帶 V1（V1 因此不能改回草稿，失敗分支），
+    /// 3 天後開工的帶 V2 與它的三道製程（成功路徑）。把餐桌放進桌面板的物料表再生效會被擋（循環）可在畫面上試。時刻固定，不動亂數序列。
+    /// </summary>
+    private static void PlanBoms(DemoPlan plan, List<DemoRecord> processes)
+    {
+        if (!plan.Records.TryGetValue(MasterScenario.ItemModule, out var items)
+            || items.FirstOrDefault(i => (string?)i.Facts.GetValueOrDefault("no") == MasterScenario.TableItemNo) is not { } table) return;
+        DemoRecord Item(string no) => MasterScenario.ItemByNo(plan, no);
+        var today = plan.Today;
+        DateTime At(int day, int minute) => today.AddDays(day).ToDateTime(new TimeOnly(9, minute));
+        var (cut, assemble, finish) = (processes[1], processes[6], processes[5]);
+
+        DemoRecord Bom(int day, int minute, DemoRecord output, string version, int fromDay, (DemoRecord Item, decimal Qty, decimal Scrap)[] lines,
+            (int Seq, DemoRecord Process, string Station, decimal Hours)[] ops)
+        {
+            var bom = plan.Create("prod-bom", At(day, minute), Planner, $"物料表 {output.Facts["name"]} {version} 建立", ctx =>
+            {
+                var details = new Dictionary<string, List<DetailRowInput>>
+                {
+                    [ctx.Ids.ModuleKeys["bom-line"]] = lines.Select(l => new DetailRowInput(null,
+                        ctx.Values("bom-line", ("item", l.Item.Id), ("qty", l.Qty), ("scrapPct", l.Scrap)), null)).ToList()
+                };
+                if (ops.Length > 0)
+                    details[ctx.Ids.ModuleKeys["bom-op"]] = ops.Select(o => new DetailRowInput(null,
+                        ctx.Values("bom-op", ("seq", o.Seq), ("process", o.Process.Id), ("workstation", o.Station), ("hours", o.Hours)), null)).ToList();
+                return new CreateRecordRequest(ctx.Ids.ModuleKeys["bom"], ctx.Values("bom", ("item", output.Id), ("version", version),
+                    ("effectiveFrom", Iso(today.AddDays(fromDay))), ("baseQty", 1m)), Details: details);
+            });
+            plan.Update(bom, At(day, minute + 1), Planner, $"物料表 {output.Facts["name"]} {version} 生效", Status("bom", "active"));
+            return bom;
+        }
+
+        var top = Item(MasterScenario.TopItemNo);
+        Bom(-60, 0, top, "P1", -60, [(Item(MasterScenario.BoardItemNo), 1m, 10m), (Item(MasterScenario.PaintItemNo), 0.2m, 0m)], []);
+        Bom(-60, 10, table, "V1", -60, [(top, 1m, 0m), (Item(MasterScenario.LegItemNo), 4m, 0m)],
+            [(10, cut, "SAW-1", 0.4m), (20, assemble, "ASM-1", 1m)]);
+        Bom(-20, 0, table, "V2", -15, [(top, 1m, 0m), (Item(MasterScenario.StrongLegItemNo), 4m, 0m), (Item(MasterScenario.BracketItemNo), 4m, 0m)],
+            [(10, cut, "SAW-1", 0.5m), (20, assemble, "ASM-1", 1m), (30, finish, "SUR-1", 0.2m)]);
+
+        DemoRecord Workorder(int day, int startDay, decimal qty, string note) =>
+            plan.Create("prod-workorder", At(day, 30), Planner, $"木作餐桌工令（{note}）建立", ctx => new CreateRecordRequest(ctx.Ids.ModuleKeys["workorder"],
+                ctx.Values("workorder", ("item", table.Id), ("itemName", "木作餐桌"), ("qty", qty), ("plannedStart", Iso(today.AddDays(startDay))),
+                    ("dueDate", Iso(today.AddDays(startDay + 10))), ("priority", ctx.Opt("workorder", "normal")))));
+        Workorder(-18, -17, 5m, "帶 V1");
+        Workorder(-2, 3, 10m, "帶 V2");
     }
 
     /// <summary>
@@ -207,7 +257,7 @@ public sealed class MesProductionScenario : IDemoScenario
             if (found is null) return ServiceResult.Conflict(MessageRef.Literal($"訂單 {order.Id} 沒有自動建出的工令"));
             var values = ctx.Values("workorder", ("plannedStart", Iso(start)), ("priority", ctx.Opt("workorder", "normal")), ("finalSeq", opCount));
             var ops = Enumerable.Range(0, opCount).Select(k => new DetailRowInput(null, ctx.Values("wo-op",
-                ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
+                ("seq", k + 1), ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
                 ("plannedStart", Iso(start.AddDays(k * 2))), ("plannedEnd", Iso(start.AddDays(k * 2 + 1)))), null)).ToList();
             return await ctx.Sender.Send(new UpdateRecordRequest(found.Id, values, found.RowVersion, new() { [ctx.Ids.ModuleKeys["wo-op"]] = ops }), ct);
         });
