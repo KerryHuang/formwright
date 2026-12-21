@@ -13,6 +13,14 @@ public static class TolerancePercent
         qtyField.Config.ToleranceFieldId is { } id && ConversionLedger.NumberOf(lineValues, $"f_{id}") is { } percent ? percent : fallback;
 
     /// <summary>
+    /// 讀者看不看得到這個數量欄位的明細容許比例欄位（#525）：沒有宣告 toleranceField 算看得到；宣告了但欄位不在明細模組或讀者看不到時 false。
+    /// 看不到時上限與比例都是由隱藏值算出，轉換對讀者回應的地方（記錄頁、inputs、執行）同數量欄位看不到處理，不依它回上限。
+    /// </summary>
+    public static bool VisibleTo(Field qtyField, Module lineModule, Common.Security.EffectivePermissions perms) =>
+        qtyField.Config.ToleranceFieldId is not { } id
+        || lineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id) is { } field && perms.CanSee(field);
+
+    /// <summary>
     /// 明細容許比例空白時的退回值（前端預覽用）：以 qtyField 為來源數量的轉換、與 fulfills 指向「max 是 qtyField 的履約欄位」的轉換，
     /// 取最大的允許超轉比例；都沒有是 0。
     /// </summary>

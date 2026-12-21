@@ -251,6 +251,9 @@ public class ConvertRecordHandler(
         var fields = sourceLineModule.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var qtyField = fields[lines.Quantity.From];
         if (!linePerms.CanSee(qtyField)) return new BuiltLines(ServiceResult.Forbidden());
+        // 明細容許比例欄位看不到（#525）：上限由隱藏值算出，成敗會透露它，同數量欄位看不到，403
+        if (!TolerancePercent.VisibleTo(qtyField, sourceLineModule, linePerms))
+            return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionToleranceHidden)));
         // 分組欄位讀者看不到（含經參照讀的欄位、參照目標沒有讀取權）：同數量欄位看不到，403（K-01）
         ConversionGrouper.Access? groupAccess = null;
         if (lines.GroupBy is { Count: > 0 })
@@ -266,6 +269,9 @@ public class ConvertRecordHandler(
         // 表頭取自明細（D-04）的來源欄位讀者看不到：不能用彙總把看不到的值寫進目標，整筆 403（同分組欄位看不到），建任何一張之前就擋
         if ((lines.HeaderFromLines ?? []).Any(a => !fields.TryGetValue(a.From, out var from) || !linePerms.CanSee(from)))
             return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionAggregateHidden)));
+        // 明細條件依賴的欄位看不到（#525）：符不符合會透露隱藏值，同分組欄位看不到，建任何一張之前就 403
+        if (await filter.ReaderAccessAsync(lines, sourceLineModule, linePerms, ct) is not { } whereView)
+            return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionWhereHidden)));
 
         var subCopy = await SubLineCopyAsync(lines.SubLines, sourceLineModule, targetLineModule, ct);
         // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源
@@ -287,8 +293,11 @@ public class ConvertRecordHandler(
                 errors[$"lines[{i}].sourceLineId"] = [MessageRef.Literal(LineNotOfSource)];
                 continue;
             }
-            // 明細條件（D-09、D-10；s3c K-11 anyOf、onEmpty）：不符合（含判斷不到且沒設 onEmpty: match）的列不能轉
-            if (!await filter.LineMatchesAsync(lines, sourceLineModule, values!, ct))
+            // 明細條件（D-09、D-10；s3c K-11 anyOf、onEmpty）：不符合（含判斷不到且沒設 onEmpty: match）的列不能轉；
+            // via 指向的記錄不在讀者資料範圍時不論符不符合一律 403（#525，同分組值經參照讀到看不到的記錄）
+            var matched = await filter.ReaderMatchesAsync(lines, sourceLineModule, whereView, values!, ct);
+            if (matched is null) return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionWhereHidden)));
+            if (matched is false)
             {
                 errors[$"lines[{i}].sourceLineId"] = [MessageRef.Literal(ConversionMessages.LineNotMatched)];
                 continue;

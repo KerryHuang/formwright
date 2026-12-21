@@ -78,6 +78,8 @@ public static class MessageText
         ConversionGroupNotAllowed = nameof(ConversionGroupNotAllowed), ConversionGroupInvalid = nameof(ConversionGroupInvalid),
         ConversionHeaderFromLinesInvalid = nameof(ConversionHeaderFromLinesInvalid), ConversionGroupHidden = nameof(ConversionGroupHidden),
         ConversionAggregateHidden = nameof(ConversionAggregateHidden),
+        // 轉換條件依賴的欄位對讀者隱藏（#525）
+        ConversionWhereHidden = nameof(ConversionWhereHidden), ConversionToleranceHidden = nameof(ConversionToleranceHidden),
         // 結構、被引用後鎖轉移、複製記錄（s4p2 K-02～K-04）
         TransitionLockedByReference = nameof(TransitionLockedByReference),
         RecordCopyNotAllowed = nameof(RecordCopyNotAllowed), StructureCycle = nameof(StructureCycle), StructureTooDeep = nameof(StructureTooDeep),
@@ -1213,6 +1215,10 @@ public static class MessageText
             "คุณไม่มีสิทธิ์ดูฟิลด์จัดกลุ่ม", "Bạn không có quyền xem các trường nhóm"),
         [ConversionAggregateHidden] = ("沒有表頭取自明細的來源欄位的檢視權限", "You cannot view the line fields the header takes values from",
             "คุณไม่มีสิทธิ์ดูฟิลด์รายการที่ส่วนหัวนำค่ามาใช้", "Bạn không có quyền xem các trường dòng mà phần đầu lấy giá trị"),
+        [ConversionWhereHidden] = ("沒有明細條件欄位的檢視權限", "You cannot view the fields the line condition uses",
+            "คุณไม่มีสิทธิ์ดูฟิลด์ที่เงื่อนไขรายการใช้", "Bạn không có quyền xem các trường mà điều kiện dòng sử dụng"),
+        [ConversionToleranceHidden] = ("沒有允許超轉比例欄位的檢視權限", "You cannot view the over-conversion tolerance field",
+            "คุณไม่มีสิทธิ์ดูฟิลด์อัตราที่อนุญาตให้แปลงเกิน", "Bạn không có quyền xem trường tỷ lệ cho phép chuyển vượt"),
         [TransitionLockedByReference] = ("「{0}」已經被「{1}」使用，不能改成「{2}」", "\"{0}\" is already used by {1}, so it cannot be changed to \"{2}\"",
             "\"{0}\" ถูกใช้โดย {1} แล้ว จึงเปลี่ยนเป็น \"{2}\" ไม่ได้", "\"{0}\" đã được {1} sử dụng nên không thể chuyển sang \"{2}\""),
         [RecordCopyNotAllowed] = ("這個模組不能複製", "Records in this module cannot be copied", "คัดลอกระเบียนในโมดูลนี้ไม่ได้", "Không thể sao chép bản ghi của module này"),

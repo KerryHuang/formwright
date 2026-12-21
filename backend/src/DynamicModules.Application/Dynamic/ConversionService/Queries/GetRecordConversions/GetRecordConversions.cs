@@ -52,10 +52,10 @@ public class GetRecordConversionsHandler(
             string? groupFields = null;
             if (def.Lines is { } cfg && valid)
             {
-                (lines, var hidden, groupFields, var groupHidden) = await LinesAsync(conversion, source, target, record, ct);
+                (lines, var hidden, groupFields, var hiddenMessage) = await LinesAsync(conversion, source, target, record, ct);
                 if (reason is null && hidden) reason = QuantityHidden;
-                // 分組欄位或表頭取自明細的來源欄位看不到（K-01）：轉換會 403，這裡先說明、不列分組值
-                if (reason is null && groupHidden is not null) reason = messages.Get(locale.Current, groupHidden);
+                // 容許比例、分組欄位、表頭取自明細的來源欄位或明細條件欄位看不到（K-01、#525）：轉換會 403，這裡先說明、不列明細
+                if (reason is null && hiddenMessage is not null) reason = messages.Get(locale.Current, hiddenMessage);
             }
             else if (def.Lines is null && reason is null && (await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct)).Count > 0)
                 reason = Commands.ConvertRecord.ConvertRecordHandler.AlreadyConverted;
@@ -76,7 +76,7 @@ public class GetRecordConversionsHandler(
         return ServiceResult.Success(result);
     }
 
-    private async Task<(List<ConversionLineStatus>? Lines, bool Hidden, string? GroupFields, string? GroupHidden)> LinesAsync(
+    private async Task<(List<ConversionLineStatus>? Lines, bool Hidden, string? GroupFields, string? HiddenMessage)> LinesAsync(
         Conversion conversion, Module source, Module target, Record sourceRecord, CancellationToken ct)
     {
         var cfg = conversion.Definition.Lines!;
@@ -86,6 +86,8 @@ public class GetRecordConversionsHandler(
         var access = await guard.AuthorizeDetailAsync(source, sourceLine, PermissionAction.Read, ct);
         var qtyField = sourceLine.Blocks.SelectMany(b => b.Fields).First(f => f.Id == cfg.Quantity.From);
         if (access.Permissions is not { } p || !p.CanSee(qtyField)) return (null, true, null, null);
+        // 明細容許比例欄位看不到（#525）：逐列比例與上限都由它算出，同數量欄位看不到，不列明細
+        if (!TolerancePercent.VisibleTo(qtyField, sourceLine, p)) return (null, false, null, MessageText.ConversionToleranceHidden);
         // 分組（K-08）：讀者看得到分組欄位才算每列的分組值，前端只照這裡的結果預覽
         ConversionGrouper.Access? group = null;
         if (cfg.GroupBy is { Count: > 0 })
@@ -96,6 +98,8 @@ public class GetRecordConversionsHandler(
         var sourceFields = sourceLine.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         if ((cfg.HeaderFromLines ?? []).Any(a => !sourceFields.TryGetValue(a.From, out var from) || !p.CanSee(from)))
             return (null, false, null, MessageText.ConversionAggregateHidden);
+        // 明細條件依賴的欄位看不到（#525）：依它篩列會透露隱藏值，同分組欄位看不到
+        if (await filter.ReaderAccessAsync(cfg, sourceLine, p, ct) is not { } whereView) return (null, false, null, MessageText.ConversionWhereHidden);
 
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
         var rows = (await records.ListByRefAsync(parentField.Id, sourceRecord.Id.ToString(), ct)).OrderBy(r => r.Id);
@@ -107,7 +111,8 @@ public class GetRecordConversionsHandler(
         {
             var values = RecordValueProcessor.Parse(row.ValuesJson);
             // 明細條件（D-09～D-13）：不符合的列不列、不計未轉量；已轉過後來不符合的列照樣不列（已轉量照算在帳本裡）
-            if (!await filter.LineMatchesAsync(cfg, sourceLine, values, ct)) continue;   // s3c K-11：含 anyOf
+            // s3c K-11 含 anyOf；via 指向的記錄不在讀者資料範圍（null）也不列，不論符不符合（#525）
+            if (await filter.ReaderMatchesAsync(cfg, sourceLine, whereView, values, ct) is not true) continue;
             var qty = ConversionLedger.NumberOf(values, qtyField.Key) ?? 0;
             var done = converted.GetValueOrDefault(row.Id);
             var percent = TolerancePercent.Of(qtyField, values, cfg.TolerancePercent) ?? 0;

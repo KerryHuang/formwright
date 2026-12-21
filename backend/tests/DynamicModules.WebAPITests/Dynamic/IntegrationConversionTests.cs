@@ -578,7 +578,8 @@ public partial class IntegrationConversionTests : IDisposable
         var goodsLine = body.GetProperty("details").GetProperty(P.PDocLine).EnumerateArray()
             .Single(l => l.GetProperty("values").GetProperty(line["item"]).GetString() == "六角螺絲").GetProperty("id").GetInt64();
 
-        var available = (await AvailableAsync(_sales, new Source(body.GetProperty("id").GetInt64(), goodsLine)))!.Value;
+        // #525：讀者要讀得到品項主檔（條件欄位）才回明細清單；測試套件沒有給業務品項的讀取權，改用管理者看篩選結果
+        var available = (await AvailableAsync(_admin, new Source(body.GetProperty("id").GetInt64(), goodsLine)))!.Value;
         available.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("lineId").GetInt64()).Should().Equal(goodsLine);
         lines.Should().HaveCount(2);
     }

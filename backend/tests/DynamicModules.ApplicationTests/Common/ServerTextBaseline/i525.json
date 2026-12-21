@@ -1,0 +1,14 @@
+{
+  "ConversionWhereHidden": {
+    "zh-TW": "沒有明細條件欄位的檢視權限",
+    "en-US": "You cannot view the fields the line condition uses",
+    "th": "คุณไม่มีสิทธิ์ดูฟิลด์ที่เงื่อนไขรายการใช้",
+    "vi": "Bạn không có quyền xem các trường mà điều kiện dòng sử dụng"
+  },
+  "ConversionToleranceHidden": {
+    "zh-TW": "沒有允許超轉比例欄位的檢視權限",
+    "en-US": "You cannot view the over-conversion tolerance field",
+    "th": "คุณไม่มีสิทธิ์ดูฟิลด์อัตราที่อนุญาตให้แปลงเกิน",
+    "vi": "Bạn không có quyền xem trường tỷ lệ cho phép chuyển vượt"
+  }
+}

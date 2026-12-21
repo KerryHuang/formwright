@@ -21,6 +21,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public class ConversionWhereTests : IClassFixture<TestApp>
 {
     private const string NotMatched = "這一列不符合轉換條件";
+    private const string WhereHidden = "沒有明細條件欄位的檢視權限";
     private const string WarehouseGroup = "warehouse", KeeperUser = "keeper01";
 
     private readonly TestApp _app;
@@ -235,18 +236,166 @@ public class ConversionWhereTests : IClassFixture<TestApp>
         (await ErrorsAsync(await ConvertAsync(_admin, s.Id, key, s.Service, 1))).GetProperty("lines[0].sourceLineId")[0].GetString().Should().Be(NotMatched);
     }
 
+    /// <summary>
+    /// #525（取代 D-11 原本的「讀者沒有品項讀取權照樣過濾」）：倉管讀不到品項主檔，等於看不到條件欄位；
+    /// 依它篩列會讓「哪幾列出現」透露品項類型，所以同分組欄位看不到：記錄頁說明原因、不列明細，轉換 403、什麼都不建。
+    /// </summary>
     [Fact]
-    public async Task Where_ReaderWithoutItemRead_StillFilters()
+    public async Task Where_ReaderWithoutItemRead_IsForbidden()
     {
         var r = await SetupAsync();
         var key = await DefineAsync(r, Where(r, r.Goods));
         var s = await SourceAsync(r, "PO-0112");
+        var before = TargetCount(r);
 
-        // D-11：倉管讀不到品項主檔，條件照樣由系統判斷
         (await _keeper.GetAsync($"{Base}/modules/{r.Item}/records")).StatusCode.Should().NotBe(HttpStatusCode.OK);
-        (await LinesAsync(_keeper, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
-        (await ErrorsAsync(await ConvertAsync(_keeper, s.Id, key, s.Service, 1))).GetProperty("lines[0].sourceLineId")[0].GetString().Should().Be(NotMatched);
-        (await ConvertAsync(_keeper, s.Id, key, s.Goods, 2)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var conv = await AvailabilityAsync(_keeper, s.Id, key);
+        conv.GetProperty("allowed").GetBoolean().Should().BeFalse();
+        conv.GetProperty("reason").GetString().Should().Be(WhereHidden);
+        conv.TryGetProperty("lines", out _).Should().BeFalse("看不到條件欄位時不列明細");
+        foreach (var line in new[] { s.Goods, s.Service })
+        {
+            var res = await ConvertAsync(_keeper, s.Id, key, line, 1);
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+            body.Should().Contain(WhereHidden, "符合與不符合的列回應相同");
+        }
+        TargetCount(r).Should().Be(before);
+        // 管理者照常
+        (await ConvertAsync(_admin, s.Id, key, s.Goods, 2)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    /// <summary>
+    /// #525：讀者讀得到品項、但品項類型（經參照的條件欄位）對他隱藏。只改服務品項的類型（服務 → 實物）：
+    /// 讀者的記錄頁回應前後完全一致；看得到的管理者會多一列（證明情境本身會變）。
+    /// </summary>
+    [Fact]
+    public async Task Where_HiddenViaConditionField_ResponseDoesNotDependOnIt()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        HideField(r.ItemType, WarehouseGroup);
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0118");
+        var keeperBefore = (await AvailabilityAsync(_keeper, s.Id, key)).GetRawText();
+        (await LinesAsync(_admin, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
+
+        SetItemType(r, s.Service, r.Goods);
+
+        (await LinesAsync(_admin, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods, s.Service);
+        var keeperAfter = await AvailabilityAsync(_keeper, s.Id, key);
+        keeperAfter.GetRawText().Should().Be(keeperBefore, "條件欄位隱藏時回應不能隨隱藏值改變");
+        keeperAfter.GetProperty("reason").GetString().Should().Be(WhereHidden);
+        var res = await ConvertAsync(_keeper, s.Id, key, s.Goods, 1);
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>#525：沒有 via、條件欄位是明細自己的下拉欄位而且對讀者隱藏，同樣說明原因、不列明細、轉換 403。</summary>
+    [Fact]
+    public async Task Where_HiddenLineConditionField_IsForbidden()
+    {
+        var r = await SetupAsync();
+        HideField(r.LineKind, WarehouseGroup);
+        var key = await DefineAsync(r, new { viaFieldId = (long?)null, fieldId = r.LineKind, optionIds = new[] { r.KindA } });
+        var s = await SourceAsync(r, "PO-0119");
+        SetLineKind(s.Goods, r);
+
+        (await LinesAsync(_admin, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
+        var conv = await AvailabilityAsync(_keeper, s.Id, key);
+        conv.GetProperty("reason").GetString().Should().Be(WhereHidden);
+        conv.TryGetProperty("lines", out _).Should().BeFalse();
+        var res = await ConvertAsync(_keeper, s.Id, key, s.Goods, 1);
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// #525：讀者讀得到品項模組、看得到品項類型，但品項記錄不在他的資料範圍（只看自己的）：
+    /// 依那筆記錄判斷的列一律不列（不論符不符合），直接轉 403；只改那筆品項的類型，讀者回應前後一致。
+    /// </summary>
+    [Fact]
+    public async Task Where_ReferencedRecordOutsideScope_LineNotListedAndForbidden()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        ScopeToOwn(r.Item, WarehouseGroup);
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0120");
+        var keeperBefore = await AvailabilityAsync(_keeper, s.Id, key);
+        keeperBefore.GetProperty("lines").GetArrayLength().Should().Be(0, "品項都是管理者建的，不在倉管的資料範圍");
+
+        SetItemType(r, s.Service, r.Goods);
+
+        (await LinesAsync(_admin, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods, s.Service);
+        (await AvailabilityAsync(_keeper, s.Id, key)).GetRawText().Should().Be(keeperBefore.GetRawText());
+        var res = await ConvertAsync(_keeper, s.Id, key, s.Goods, 1);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+        body.Should().Contain(WhereHidden);
+    }
+
+    private void GrantGroup(string moduleKey, string groupKey)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var code = db.Set<Module>().Single(m => m.Key == moduleKey).ProgramCode;
+        var group = db.Set<PermissionGroup>().Single(g => g.Key == groupKey);
+        db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+        {
+            GroupId = group.Id, ProgramCode = code, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true, CanPrint = true, CanAmt = true
+        });
+        db.SaveForTests();
+    }
+
+    private void HideField(long fieldId, string groupKey)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var group = db.Set<PermissionGroup>().Single(g => g.Key == groupKey);
+        db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group.Id, FieldId = fieldId, Access = FieldAccess.Hidden });
+        db.SaveForTests();
+    }
+
+    private void ScopeToOwn(string moduleKey, string groupKey)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var group = db.Set<PermissionGroup>().Single(g => g.Key == groupKey);
+        var module = db.Set<Module>().Single(m => m.Key == moduleKey);
+        db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = module.Id, GroupId = group.Id, Scope = DataScope.Own });
+        db.SaveForTests();
+    }
+
+    /// <summary>直接改庫：把某一列明細參照的品項改成指定類型（不經權限與鎖定）。</summary>
+    private void SetItemType(Rig r, long lineId, long option)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var line = db.Set<Record>().Single(x => x.Id == lineId);
+        var itemId = long.Parse(JsonNode.Parse(line.ValuesJson)![r.LineItem]!.ToString());
+        var item = db.Set<Record>().Single(x => x.Id == itemId);
+        var values = JsonNode.Parse(item.ValuesJson)!.AsObject();
+        values[r.ItemTypeKey] = $"opt_{option}";
+        item.ValuesJson = values.ToJsonString();
+        db.SaveForTests();
+    }
+
+    /// <summary>直接改庫：把某一列明細自己的下拉欄位設成「甲」。</summary>
+    private void SetLineKind(long lineId, Rig r)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var line = db.Set<Record>().Single(x => x.Id == lineId);
+        var values = JsonNode.Parse(line.ValuesJson)!.AsObject();
+        values[$"f_{r.LineKind}"] = $"opt_{r.KindA}";
+        line.ValuesJson = values.ToJsonString();
+        db.SaveForTests();
+    }
+
+    private static async Task<JsonElement> AvailabilityAsync(HttpClient client, long sourceId, string key)
+    {
+        var res = await client.GetAsync($"{Base}/records/{sourceId}/conversions");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).EnumerateArray().Single(c => c.GetProperty("key").GetString() == key);
     }
 
     [Fact]

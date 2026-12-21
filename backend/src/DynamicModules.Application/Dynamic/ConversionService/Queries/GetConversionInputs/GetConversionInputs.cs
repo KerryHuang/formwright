@@ -65,7 +65,7 @@ public class GetConversionInputsHandler(
     /// <summary>
     /// 分組值寫進的目標表頭欄位鍵，與這張來源每一組的分組值（依讀者看得到的明細、只算符合明細條件、還有可轉量且分組值不空白的列；
     /// 可轉量與執行端同一判定 <see cref="ConversionRemaining"/>：已轉、fulfills 佔量、允許超轉）。已轉完的組不評估，免得逼使用者補別組不缺的欄位。
-    /// 沒有分組或每列一張回空；讀者看不到分組欄位或數量欄位、fulfills 依賴失效時只回欄位鍵（轉換本身會 403／409）。
+    /// 沒有分組或每列一張回空；讀者看不到分組欄位、數量欄位、明細容許比例欄位或明細條件依賴的欄位（#525）、fulfills 依賴失效時只回欄位鍵（轉換本身會 403／409）。
     /// </summary>
     private async Task<(HashSet<string> Keys, List<Dictionary<string, JsonElement?>> Sets)> GroupValuesAsync(
         Conversion conversion, ConversionLines? cfg, Module source, Module target, Record record, CancellationToken ct)
@@ -83,9 +83,9 @@ public class GetConversionInputsHandler(
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
         var qtyField = sourceLine.Blocks.SelectMany(b => b.Fields).First(f => f.Id == cfg.Quantity.From);
         // 數量欄位讀者看不到：不能依它的值決定評估哪幾組，否則回應的欄位清單會透露隱藏數量（轉換本身 403，同執行端）
-        // 明細容許比例欄位（算上限用）同理
-        if (!linePerms.CanSee(qtyField)
-            || qtyField.Config.ToleranceFieldId is { } tolId && sourceLine.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == tolId) is { } tol && !linePerms.CanSee(tol))
+        // 明細容許比例欄位（算上限用）、明細條件依賴的欄位（#525）同理
+        if (!linePerms.CanSee(qtyField) || !TolerancePercent.VisibleTo(qtyField, sourceLine, linePerms)
+            || await filter.ReaderAccessAsync(cfg, sourceLine, linePerms, ct) is not { } whereView)
             return (keys, []);
         var rows = (await records.ListByRefAsync(parentField.Id, record.Id.ToString(), ct)).OrderBy(r => r.Id).ToList();
         var (converted, broken) = await ConversionRemaining.ConvertedAsync(ledger, fulfills, conversion, target, targetLine, record.Id, rows.Select(r => r.Id).ToList(), ct);
@@ -95,7 +95,7 @@ public class GetConversionInputsHandler(
         foreach (var row in rows)
         {
             var lineValues = RecordValueProcessor.Parse(row.ValuesJson);
-            if (!await filter.LineMatchesAsync(cfg, sourceLine, lineValues, ct)) continue;
+            if (await filter.ReaderMatchesAsync(cfg, sourceLine, whereView, lineValues, ct) is not true) continue;   // null：via 記錄不在讀者範圍（#525）
             if (ConversionRemaining.Limit(qtyField, lineValues, cfg) - converted.GetValueOrDefault(row.Id) <= 0) continue;
             var g = await grouper.ValueAsync(access, row.Id, lineValues, ct);
             if (g.Hidden || g.Key is null || !seen.Add(g.Key)) continue;

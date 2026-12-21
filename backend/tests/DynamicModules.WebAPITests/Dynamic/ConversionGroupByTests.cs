@@ -35,12 +35,21 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         string Party, string PartyTitle, string Src, string SrcTitle, string SrcLine, string LineTitle, long LineTitleId,
         string LineGroup, long LineGroupId, string LineDate, long LineDateId, string LineParty, long LinePartyId, string LineQty, long LineQtyId,
         string Dst, long DstTitleId, long DstFromId, string DstGroup, long DstGroupId, long DstDateId, string DstDate, long DstPartyId, string DstParty, long DstIntId,
-        string DstLine, long DstQtyId, long DstLineFromId, long DstLineTitleId, long SrcTitleId);
+        string DstLine, long DstQtyId, long DstLineFromId, long DstLineTitleId, long SrcTitleId)
+    {
+        /// <summary>明細的容許比例欄位（SetupAsync(tolerance: true) 才有；數量欄位的 toleranceFieldId 指向它）。</summary>
+        public string? LineTol { get; init; }
+        public long LineTolId { get; init; }
+
+        /// <summary>明細自己的下拉欄位與它的選項「甲」（SetupAsync(kind: true) 才有，給明細條件用）。</summary>
+        public long LineKindId { get; init; }
+        public long KindA { get; init; }
+    }
 
     private static long Id(string key) => long.Parse(key[2..]);
     private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };
 
-    private async Task<Rig> SetupAsync()
+    private async Task<Rig> SetupAsync(bool tolerance = false, bool kind = false)
     {
         var party = await CreateModule(_admin);
         var src = await CreateModule(_admin);
@@ -51,7 +60,14 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         var lineGroup = await AddField(_admin, srcLine, "text");
         var lineDate = await AddField(_admin, srcLine, "date");
         var lineParty = await AddField(_admin, srcLine, "reference", new { refTarget = new { kind = "module", key = party } });
-        var qty = await AddField(_admin, srcLine, "decimal", new { scale = 2 });
+        (long Id, string Key, long BlockId)? lineTol = tolerance ? await AddField(_admin, srcLine, "percent") : null;
+        var qty = lineTol is { } tol
+            ? await AddField(_admin, srcLine, "decimal", new { scale = 2, toleranceFieldId = tol.Id })
+            : await AddField(_admin, srcLine, "decimal", new { scale = 2 });
+        (long Id, string Key, long BlockId)? lineKind = kind ? await AddField(_admin, srcLine, "enum") : null;
+        var kindA = lineKind is { } k
+            ? (await JsonOf(await _admin.PostAsJsonAsync($"{Base}/fields/{k.Id}/options", new { label = Zh("甲"), color = (string?)null }))).GetProperty("id").GetInt64()
+            : 0;
         var dstFrom = await AddField(_admin, dst, "reference", new { refTarget = new { kind = "module", key = src }, readOnly = true });
         var dstGroup = await AddField(_admin, dst, "text");
         var dstDate = await AddField(_admin, dst, "date");
@@ -69,10 +85,13 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         return new Rig(party, await TitleKey(_admin, party), src, srcTitle, srcLine, lineTitle, Id(lineTitle),
             lineGroup.Key, lineGroup.Id, lineDate.Key, lineDate.Id, lineParty.Key, lineParty.Id, qty.Key, qty.Id,
             dst, Id(dstTitle), dstFrom.Id, dstGroup.Key, dstGroup.Id, dstDate.Id, dstDate.Key, dstParty.Id, dstParty.Key, dstInt.Id,
-            dstLine, dstQty.Id, dstLineFrom.Id, Id(dstLineTitle), Id(srcTitle));
+            dstLine, dstQty.Id, dstLineFrom.Id, Id(dstLineTitle), Id(srcTitle))
+        {
+            LineTol = lineTol?.Key, LineTolId = lineTol?.Id ?? 0, LineKindId = lineKind?.Id ?? 0, KindA = kindA
+        };
     }
 
-    private static object Body(Rig r, string key, object? groupBy, object? headerFromLines = null, bool headerOnly = false) => new
+    private static object Body(Rig r, string key, object? groupBy, object? headerFromLines = null, bool headerOnly = false, object? where = null) => new
     {
         key, name = Zh("分組轉換"), sourceModuleKey = r.Src, targetModuleKey = r.Dst, active = true,
         definition = new
@@ -84,7 +103,7 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
                 sourceModuleKey = r.SrcLine, targetModuleKey = r.DstLine, sourceLineFieldId = r.DstLineFromId,
                 quantity = new { from = r.LineQtyId, to = r.DstQtyId },
                 copy = new[] { new { from = r.LineTitleId, to = r.DstLineTitleId } },
-                groupBy, headerFromLines
+                groupBy, headerFromLines, where
             }
         }
     };
@@ -92,10 +111,10 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
     private object ByText(Rig r) => new[] { new { fieldId = r.LineGroupId, to = r.DstGroupId } };
     private object MinDate(Rig r) => new[] { new { fn = "min", from = r.LineDateId, to = r.DstDateId } };
 
-    private async Task<string> DefineAsync(Rig r, object? groupBy, object? headerFromLines = null)
+    private async Task<string> DefineAsync(Rig r, object? groupBy, object? headerFromLines = null, object? where = null)
     {
         var key = "cg-" + Guid.NewGuid().ToString("N")[..8];
-        var res = await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, groupBy, headerFromLines));
+        var res = await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, groupBy, headerFromLines, where: where));
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return key;
     }
@@ -527,5 +546,122 @@ public class ConversionGroupByTests : IClassFixture<TestApp>
         adminBefore.Should().NotContain(dstCode.Key);
         (await Inputs(_admin)).Should().Contain(dstCode.Key, "看得到數量的人：甲又有可轉量，甲組帶不出預設");
         (await Inputs(_keeper)).Should().Be(keeperBefore, "數量隱藏時回應不能隨隱藏數量改變");
+    }
+
+    /// <summary>
+    /// #525：數量看得到、明細的容許比例欄位對讀者隱藏時，記錄頁不能回傳依隱藏比例算出的比例與上限：
+    /// 說明原因、不列明細，只改隱藏比例前後回應一致；轉換 403（不論數量在不在上限內，回應都不透露上限）。管理者看得到新的上限。
+    /// </summary>
+    [Fact]
+    public async Task RecordConversions_do_not_depend_on_a_hidden_tolerance()
+    {
+        var r = await SetupAsync(tolerance: true);
+        var key = await DefineAsync(r, null);
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 10));
+        HideField(r.LineTolId);
+        var keeperBefore = await AvailabilityAsync(_keeper, s.Id, key);
+        keeperBefore.GetProperty("allowed").GetBoolean().Should().BeFalse();
+        keeperBefore.GetProperty("reason").GetString().Should().Be(ToleranceHidden);
+        keeperBefore.TryGetProperty("lines", out _).Should().BeFalse("看不到比例時不列明細（含上限與比例）");
+        (await AvailabilityAsync(_admin, s.Id, key)).GetProperty("lines")[0].GetProperty("maxQuantity").GetDecimal().Should().Be(10m);
+
+        SetLineValue(s.Lines[0], r.LineTol!, 50m);
+
+        var admin = (await AvailabilityAsync(_admin, s.Id, key)).GetProperty("lines")[0];
+        admin.GetProperty("maxQuantity").GetDecimal().Should().Be(15m);
+        admin.GetProperty("tolerancePercent").GetDecimal().Should().Be(50m);
+        (await AvailabilityAsync(_keeper, s.Id, key)).GetRawText().Should().Be(keeperBefore.GetRawText(), "比例隱藏時回應不能隨隱藏比例改變");
+        foreach (var qty in new[] { 5m, 12m, 16m })
+        {
+            var res = await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], qty));
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+            body.Should().Contain(ToleranceHidden);
+        }
+        Targets(r).Should().BeEmpty();
+        (await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 15))).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    /// <summary>
+    /// #525：明細條件欄位對讀者隱藏時，inputs 不能依它決定評估哪幾組：甲組的列原本不符合條件，只把隱藏的條件值改成符合，
+    /// 讀者回應前後一致；管理者因甲組變成可轉而多一個要補的欄位。記錄頁說明原因、轉換 403。
+    /// </summary>
+    [Fact]
+    public async Task Inputs_do_not_depend_on_a_hidden_where_field()
+    {
+        var r = await SetupAsync(kind: true);
+        var (dstCode, partyA, partyB) = await GroupDefaultsAsync(r);
+        var key = await DefineAsync(r, new[] { new { fieldId = r.LinePartyId, to = r.DstPartyId } },
+            where: new { viaFieldId = (long?)null, fieldId = r.LineKindId, optionIds = new[] { r.KindA } });
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 5, partyA), new Line("塗料", null, "2027-01-08", 5, partyB));
+        SetLineValue(s.Lines[1], $"f_{r.LineKindId}", $"opt_{r.KindA}");
+        HideField(r.LineKindId);
+        var keeperBefore = await InputsAsync(_keeper, s.Id, key);
+        var adminBefore = await InputsAsync(_admin, s.Id, key);
+
+        SetLineValue(s.Lines[0], $"f_{r.LineKindId}", $"opt_{r.KindA}");
+
+        adminBefore.Should().NotContain(dstCode, "只有乙組符合條件，乙組帶得出預設");
+        (await InputsAsync(_admin, s.Id, key)).Should().Contain(dstCode, "甲組變成符合，甲組帶不出預設");
+        (await InputsAsync(_keeper, s.Id, key)).Should().Equal(keeperBefore, "條件欄位隱藏時回應不能隨隱藏值改變");
+        (await AvailabilityAsync(_keeper, s.Id, key)).GetProperty("reason").GetString().Should().Be("沒有明細條件欄位的檢視權限");
+        (await ConvertAsync(_keeper, s.Id, key, (s.Lines[1], 5))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private const string ToleranceHidden = "沒有允許超轉比例欄位的檢視權限";
+
+    /// <summary>
+    /// 依往來對象分組、目標必填欄位由往來對象帶出預設的情境：甲沒有預設值、乙有（7）。回目標必填欄位鍵與兩個往來對象。
+    /// </summary>
+    private async Task<(string DstCode, long PartyA, long PartyB)> GroupDefaultsAsync(Rig r)
+    {
+        var partyCode = await AddField(_admin, r.Party, "integer");
+        var dstCode = await AddField(_admin, r.Dst, "integer", new
+        {
+            required = true, defaultChain = new[] { new { refFieldId = r.DstPartyId, parent = false, fieldId = partyCode.Id } }
+        });
+        var partyA = await PartyAsync(r, "甲木材行");
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Party}/records",
+            new { values = new Dictionary<string, object> { [r.PartyTitle] = "乙五金行", [partyCode.Key] = 7 } });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        return (dstCode.Key, partyA, (await JsonOf(created)).GetProperty("id").GetInt64());
+    }
+
+    /// <summary>轉換視窗要補的欄位：先確認 200 再解析成欄位鍵清單（前後都是 403／500 時比較字串也會相等，不能當一致）。</summary>
+    private static async Task<List<string>> InputsAsync(HttpClient c, long sourceId, string key)
+    {
+        var res = await c.GetAsync($"{Base}/records/{sourceId}/conversions/{key}/inputs");
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return JsonDocument.Parse(body).RootElement.EnumerateArray().Select(x => x.GetString()!).ToList();
+    }
+
+    private static async Task<JsonElement> AvailabilityAsync(HttpClient c, long sourceId, string key)
+    {
+        var res = await c.GetAsync($"{Base}/records/{sourceId}/conversions");
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return JsonDocument.Parse(body).RootElement.EnumerateArray().Single(x => x.GetProperty("key").GetString() == key).Clone();
+    }
+
+    private void HideField(long fieldId)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var group = db.Set<PermissionGroup>().Single(g => g.Key == WarehouseGroup).Id;
+        db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group, FieldId = fieldId, Access = FieldAccess.Hidden });
+        db.SaveForTests();
+    }
+
+    /// <summary>直接改庫改一列明細的一個值（不經權限、不觸發重算），模擬只改隱藏欄位。</summary>
+    private void SetLineValue(long lineId, string fieldKey, System.Text.Json.Nodes.JsonNode value)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var line = db.Set<Record>().Single(x => x.Id == lineId);
+        var values = System.Text.Json.Nodes.JsonNode.Parse(line.ValuesJson)!.AsObject();
+        values[fieldKey] = value;
+        line.ValuesJson = values.ToJsonString();
+        db.SaveForTests();
     }
 }
