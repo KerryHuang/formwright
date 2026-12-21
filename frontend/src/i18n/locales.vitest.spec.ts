@@ -7,22 +7,26 @@ import zhTW from 'shared/i18n/zh-TW/ui.json';
 import cases from '../../../shared/i18n-message-cases.json';
 import { checkUiMessage } from './message-check';
 
-function leaves(o: unknown, path = ''): Record<string, string> {
-  if (typeof o === 'string') return { [path]: o };
-  return Object.entries(o as object).reduce((acc, [k, v]) => ({ ...acc, ...leaves(v, path ? `${path}.${k}` : k) }), {});
+function leaves(o: unknown, path = '', out: Record<string, string> = {}): Record<string, string> {
+  if (typeof o === 'string') out[path] = o;
+  else for (const [k, v] of Object.entries(o as object)) leaves(v, path ? `${path}.${k}` : k, out);
+  return out;
 }
 const base = leaves(zhTW);
 const en = leaves(enUS);
+const translated = [['th', leaves(th)], ['vi', leaves(vi)]] as const;
+const others = [['en-US', en], ...translated] as const;
+const all = [['zh-TW', base], ...others] as const;
 // {{欄位}}、{'{欄位編號}'} 是給使用者看的範本語法範例，各語言會連名稱一起翻，不算佔位符
 const placeholders = (s: string) => (s.replace(/\{\{.*?\}\}|\{'.*?'\}/g, '').match(/\{\w+\}/g) ?? []).sort();
 
 describe('四語系訊息檔', () => {
-  it.each([['en-US', enUS], ['th', th], ['vi', vi]])('%s 的鍵與 zh-TW 完全相同（沒有缺、沒有多）', (_name, msgs) => {
-    expect(Object.keys(leaves(msgs)).sort()).toEqual(Object.keys(base).sort());
+  it.each(others)('%s 的鍵與 zh-TW 完全相同（沒有缺、沒有多）', (_name, msgs) => {
+    expect(Object.keys(msgs).sort()).toEqual(Object.keys(base).sort());
   });
 
-  it.each([['en-US', enUS], ['th', th], ['vi', vi]])('%s 沒有空字串，佔位符與 en-US 一致', (_name, msgs) => {
-    for (const [k, v] of Object.entries(leaves(msgs))) {
+  it.each(others)('%s 沒有空字串，佔位符與 en-US 一致', (_name, msgs) => {
+    for (const [k, v] of Object.entries(msgs)) {
       expect(v.trim(), k).not.toBe('');
       expect(placeholders(v), k).toEqual(placeholders(en[k]));
     }
@@ -40,30 +44,29 @@ describe('四語系訊息檔', () => {
     'setup.database.postgres', // 產品名
     'periodLocks.member', 'periodLocks.historyRange', // 純佔位符加括號、箭頭
   ]);
-  it.each([['th', th], ['vi', vi]])('%s 的文案不得直接放英文（縮寫與格式名除外）', (_name, msgs) => {
-    const same = Object.entries(leaves(msgs)).filter(([k, v]) => v === en[k] && !UNTRANSLATED_OK.has(k)).map(([k]) => k);
+  it.each(translated)('%s 的文案不得直接放英文（縮寫與格式名除外）', (_name, msgs) => {
+    const same = Object.entries(msgs).filter(([k, v]) => v === en[k] && !UNTRANSLATED_OK.has(k)).map(([k]) => k);
     expect(same).toEqual([]);
   });
 
   // 正式版 vue-i18n 會編譯訊息：裸 @、| 等是語法字元，編譯失敗會讓整個元件渲染中斷（測試環境不會報錯）
-  it.each([['zh-TW', zhTW], ['en-US', enUS], ['th', th], ['vi', vi]])('%s 每句訊息都能被 vue-i18n 編譯', (_name, msgs) => {
+  it.each(all)('%s 每句訊息都能被 vue-i18n 編譯', (_name, msgs) => {
     const bad: string[] = [];
-    for (const [k, v] of Object.entries(leaves(msgs))) {
+    for (const [k, v] of Object.entries(msgs)) {
       baseCompile(v, { onError: (e) => bad.push(`${k}: ${e.message}`) });
     }
     expect(bad).toEqual([]);
   });
   // 語系包匯入用同一套規則擋句子：內建四語自己必須全部通過（佔位符名稱以該鍵四語聯集為準）
-  it('四份內建檔每句都通過匯入用的語法檢查', () => {
-    const all = [leaves(zhTW), en, leaves(th), leaves(vi)];
-    const names = (k: string) => new Set(all.flatMap((m) => (m[k] ? (placeholders(m[k]).map((p) => p.slice(1, -1))) : [])));
+  const names = new Map(Object.keys(base).map((k) => [
+    k, new Set(all.flatMap(([, msgs]) => placeholders(msgs[k] ?? '').map((p) => p.slice(1, -1)))),
+  ]));
+  it.each(all)('%s 每句都通過匯入用的語法檢查', (_name, msgs) => {
     const bad: string[] = [];
-    all.forEach((m, i) => {
-      for (const [k, v] of Object.entries(m)) {
-        const r = checkUiMessage(v, names(k), cases.maxTextLength);
-        if (r) bad.push(`${i}:${k}:${r}`);
-      }
-    });
+    for (const [k, v] of Object.entries(msgs)) {
+      const r = checkUiMessage(v, names.get(k)!, cases.maxTextLength);
+      if (r) bad.push(`${k}:${r}`);
+    }
     expect(bad).toEqual([]);
   });
 });

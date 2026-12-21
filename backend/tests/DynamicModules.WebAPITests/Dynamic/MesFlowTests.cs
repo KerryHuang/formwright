@@ -19,7 +19,12 @@ public class MesFlowTests : IDisposable
     private long _customer;
     private readonly Dictionary<string, (Dictionary<string, string> Keys, Dictionary<string, string> Options)> _layouts = new();
 
-    public MesFlowTests() => _admin = _app.AsUser();
+    public MesFlowTests()
+    {
+        // 訂單日期預設今天，固定在案例的訂單交期前、逾期工令的交期後。
+        _app.Clock.Fixed = new DateTime(2026, 12, 15, 9, 0, 0);
+        _admin = _app.AsUser();
+    }
 
     public void Dispose() => _app.Dispose();
 
@@ -142,8 +147,10 @@ public class MesFlowTests : IDisposable
         await OpenSales();
         var manager = _app.AsUser("manager01"); var planner = _app.AsUser("planner01");
         var o = await SalesOrderKeys(); var (w, _) = await Layout("workorder");
-        var order = await JsonOf(await manager.PostAsJsonAsync($"{Base}/modules/{SalesOrder}/records",
-            new { values = new Dictionary<string, object?> { [o["客戶"]] = _customer, [o["交期"]] = "2026-12-20" } }));
+        var response = await manager.PostAsJsonAsync($"{Base}/modules/{SalesOrder}/records",
+            new { values = new Dictionary<string, object?> { [o["客戶"]] = _customer, [o["交期"]] = "2026-12-20" } });
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var order = await JsonOf(response);
 
         var wo = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 5, [w["來源訂單"]] = Id(order) });
         // s2e-a：來源訂單改唯讀、由來源訂單明細推得（T-A4(5)），直接送的值被丟掉
