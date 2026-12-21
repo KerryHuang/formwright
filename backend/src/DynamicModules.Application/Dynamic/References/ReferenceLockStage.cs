@@ -15,7 +15,8 @@ namespace DynamicModules.Application.Dynamic.References;
 
 /// <summary>
 /// 被引用後鎖欄位（s2g1 C-04）。排在事件之後（Order 9）：事件效果直接呼叫 handler、不進寫入階段，放前面會看不到事件寫入與鏡像沖銷。
-/// 這是資料完整性守衛，系統寫入同樣受限。
+/// 這是資料完整性守衛，系統寫入同樣受限。自動轉移（Order 10 與管線外的整批重算）也不經過寫入階段，
+/// 由 <see cref="WorkflowService.Auto.AutoTransitionExecutor"/> 寫完後以同一份 <see cref="EvaluateAsync"/> 檢查（s4p2 修正第一輪）。
 /// </summary>
 public sealed class ReferenceLockStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard,
@@ -26,10 +27,13 @@ public sealed class ReferenceLockStage(
 
     public int Order => 9;
 
-    public async Task<ServiceResult?> RunAsync(CancellationToken ct)
+    public Task<ServiceResult?> RunAsync(CancellationToken ct) => EvaluateAsync(JournalView.Merge(journal.Entries), ct);
+
+    /// <summary>對指定的（已合併）日誌項目檢查；寫入階段與自動轉移共用。</summary>
+    public async Task<ServiceResult?> EvaluateAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
     {
         var loaded = new Dictionary<long, Module?>();
-        foreach (var e in JournalView.Merge(journal.Entries))
+        foreach (var e in merged)
         {
             if (e.Kind != JournalKind.Modified || e.BeforeValues is null) continue;
             if (!e.BeforeDeleted && await UsedLookupRowAsync(e, ct) is { } used) return used;

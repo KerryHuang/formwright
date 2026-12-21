@@ -81,7 +81,8 @@ public static class MessageText
         // 結構、被引用後鎖轉移、複製記錄（s4p2 K-02～K-04）
         TransitionLockedByReference = nameof(TransitionLockedByReference),
         RecordCopyNotAllowed = nameof(RecordCopyNotAllowed), StructureCycle = nameof(StructureCycle), StructureTooDeep = nameof(StructureTooDeep),
-        StructureNotFound = nameof(StructureNotFound),
+        StructureNotFound = nameof(StructureNotFound), StructureQtyNotPositive = nameof(StructureQtyNotPositive),
+        StructureExplodeTooLarge = nameof(StructureExplodeTooLarge),
         // 明細追溯欄位（pb1 D-17）
         FieldLineTraceDesignerLocked = nameof(FieldLineTraceDesignerLocked), FieldLineTraceReadOnly = nameof(FieldLineTraceReadOnly),
         FieldHeaderTraceDesignerLocked = nameof(FieldHeaderTraceDesignerLocked),
@@ -1218,6 +1219,10 @@ public static class MessageText
         [StructureCycle] = ("結構形成循環：{0}", "The structure forms a loop: {0}", "โครงสร้างวนซ้ำ: {0}", "Cấu trúc tạo thành vòng lặp: {0}"),
         [StructureTooDeep] = ("結構超過 {0} 層", "The structure is deeper than {0} levels", "โครงสร้างลึกเกิน {0} ชั้น", "Cấu trúc sâu quá {0} cấp"),
         [StructureNotFound] = ("找不到這個結構", "This structure was not found", "ไม่พบโครงสร้างนี้", "Không tìm thấy cấu trúc này"),
+        [StructureQtyNotPositive] = ("展開數量要大於 0", "The quantity to explode must be greater than 0",
+            "จำนวนที่จะแตกโครงสร้างต้องมากกว่า 0", "Số lượng triển khai phải lớn hơn 0"),
+        [StructureExplodeTooLarge] = ("展開結果超過 {0} 列，請從下層元件的版本分段展開", "The explosion has more than {0} rows; explode a lower-level component's version instead",
+            "ผลการแตกโครงสร้างเกิน {0} แถว โปรดแตกจากเวอร์ชันของส่วนประกอบระดับล่างทีละส่วน", "Kết quả triển khai vượt quá {0} dòng; hãy triển khai từ phiên bản của thành phần cấp dưới"),
         [FieldLineTraceDesignerLocked] = ("明細追溯欄位只能由應用程式套件或整合宣告，設計器不能新增或改成明細追溯",
             "Line trace fields can only be declared by an app package or integration; the designer cannot add one or change a field into one",
             "ฟิลด์ติดตามรายการต้นทางกำหนดได้จากแพ็กเกจแอปหรือการเชื่อมต่อเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",

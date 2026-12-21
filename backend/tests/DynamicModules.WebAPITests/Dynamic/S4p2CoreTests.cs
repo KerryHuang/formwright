@@ -330,4 +330,164 @@ public class S4p2CoreTests : PartnerEventTestKit
             .And.Contain("{$parent.qty}").And.Contain("\"sync\": true");
         text.Should().Contain("\"const\": \"active\"", "下拉常數換回選項代號");
     }
+
+    // ---- 修正第一輪（跨家族審查 r1） ----
+
+    private string Status(JsonElement record, string key) => record.GetProperty("values").GetProperty(key).GetString()!;
+
+    /// <summary>AutoWorkflow：草稿 → 停用（待生效），go = 1 時系統自動轉成生效。</summary>
+    private async Task AutoActivateAsync(long plan)
+    {
+        await Body(await SetStatusAsync(S.Plan, plan, "停用"), HttpStatusCode.OK);
+        await Body(await UpdateAsync(plan, new() { ["go"] = 1 }, S.Plan), HttpStatusCode.OK);
+    }
+
+    private async Task HideFromNonMisAsync(string moduleKey, string fieldCode)
+    {
+        var fieldId = long.Parse((await KeyOf(moduleKey, fieldCode))["f_".Length..]);
+        Db(db =>
+        {
+            foreach (var group in db.Set<PermissionGroup>().Where(g => g.Key != "mis").ToList())
+                db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group.Id, FieldId = fieldId, Access = FieldAccess.Hidden });
+            return 0;
+        });
+    }
+
+    [Theory]
+    [InlineData("\"titleField\": \"secret\"")]
+    [InlineData("\"titleField\": \"label\", \"titleTemplate\": \"{label} {secret}\"")]
+    public async Task Explode_TitleHiddenFromReader_NotLeaked(string title)
+    {
+        await OpenPackageAsync(S.Package(title: title));
+        var part = await PartAsync("甲");
+        var plan = await CreateAsync(S.Plan, new() { ["part"] = part, ["label"] = "V1", ["secret"] = "機密", ["from"] = "2026-01-01", ["baseQty"] = 1 });
+        GrantReadOnly(S.Plan);
+        GrantReadOnly(S.PlanPart);
+        GrantReadOnly(S.Part);
+        await HideFromNonMisAsync(S.Plan, "secret");
+
+        var admin = await GetOkAsync(App, Admin, $"{Base}/structures/plan/explode?record={plan}");
+        admin.GetProperty("title").GetString().Should().Contain("機密");
+        var sales = await GetOkAsync(App, App.AsUser("sales01"), $"{Base}/structures/plan/explode?record={plan}");
+        sales.GetProperty("title").GetString().Should().BeEmpty("標題欄位或標題樣板用到的欄位對讀者隱藏時不帶標題，同記錄回應");
+        sales.GetRawText().Should().NotContain("機密");
+    }
+
+    [Fact]
+    public async Task AutoTransition_IntoActive_StructureCycleBlocked()
+    {
+        await OpenPackageAsync(S.Package(workflow: S.AutoWorkflow));
+        var a = await PartAsync("甲");
+        var b = await PartAsync("乙");
+        await AutoActivateAsync(await PlanAsync(a, "A1", "2026-01-01", parts: [(b, 1, null)]));
+        var back = await PlanAsync(b, "B1", "2026-01-01", parts: [(a, 1, null)]);
+        await Body(await SetStatusAsync(S.Plan, back, "停用"), HttpStatusCode.OK);
+
+        var body = await Body(await UpdateAsync(back, new() { ["go"] = 1 }, S.Plan), HttpStatusCode.Conflict);
+        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be("StructureCycle");
+        Status(await RecordAsync(back), await KeyOf(S.Plan, "status")).Should().Be(await OptionAsync(S.Plan, "status", "停用"));
+    }
+
+    [Fact]
+    public async Task AutoTransition_Reverse_RespectsLockedTransition()
+    {
+        await OpenPackageAsync(S.Package(workflow: S.AutoWorkflow,
+            lockConfig: """{ "by": true, "transitions": [ { "from": "active", "to": "off" } ] }"""));
+        var part = await PartAsync("甲");
+        var plan = await PlanAsync(part, "V1", "2026-01-01");
+        await AutoActivateAsync(plan);
+        await CreateAsync(S.Job, new() { ["part"] = part, ["start"] = "2026-03-01", ["qty"] = 1 });
+
+        var body = await Body(await UpdateAsync(plan, new() { ["go"] = 0 }, S.Plan), HttpStatusCode.Conflict);
+        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be("TransitionLockedByReference");
+        Status(await RecordAsync(plan), await KeyOf(S.Plan, "status")).Should().Be(await OptionAsync(S.Plan, "status", "生效"));
+    }
+
+    [Fact]
+    public async Task ActiveHeader_OutputChangedIntoCycle_Blocked()
+    {
+        await OpenPackageAsync(S.Package(workflow: S.AutoWorkflow));
+        var a = await PartAsync("甲");
+        var b = await PartAsync("乙");
+        var plan = await PlanAsync(a, "A1", "2026-01-01", parts: [(b, 1, null)]);
+        await AutoActivateAsync(plan);
+
+        var body = await Body(await UpdateAsync(plan, new() { ["part"] = b }, S.Plan), HttpStatusCode.Conflict);
+        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be("StructureCycle");
+        await Body(await UpdateAsync(plan, new() { ["label"] = "A1-改" }, S.Plan), HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Explode_OverRowLimit_FailsWithoutPartialResult()
+    {
+        await OpenPackageAsync();
+        var (top, mid, leaf) = (await PartAsync("頂"), await PartAsync("中"), await PartAsync("底"));
+        var midPlan = await PlanAsync(mid, "M", "2026-01-01", parts: Enumerable.Range(0, 45).Select(_ => (leaf, 1m, (decimal?)null)).ToArray());
+        await ActivateAsync(midPlan);
+        var topPlan = await PlanAsync(top, "T", "2026-01-01", parts: Enumerable.Range(0, 45).Select(_ => (mid, 1m, (decimal?)null)).ToArray());
+        await ActivateAsync(topPlan);
+
+        var res = await Admin.GetAsync($"{Base}/structures/plan/explode?record={topPlan}");
+        var body = await Body(res, HttpStatusCode.Conflict);
+        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be("StructureExplodeTooLarge");
+        body.Should().Contain("2000").And.NotContain("\"rows\"");
+        // 2000 列以內照常
+        (await GetOkAsync(App, Admin, $"{Base}/structures/plan/explode?record={midPlan}")).GetProperty("rows").GetArrayLength().Should().Be(45);
+    }
+
+    [Fact]
+    public async Task Explode_SameCodeInTwoApps_ResolvedByRecordModule()
+    {
+        await OpenPackageAsync();
+        await ImportOkAsync(S.Package().Replace(S.Id, S.Id + "-b").Replace("\"s4-", "\"s4b-").Replace("\"job-steps-", "\"b-job-steps-"));
+        await OpenAsync(S.Id + "-b");
+        var mine = await CreateAsync("s4b-part", new() { ["name"] = "另一個" });
+        var plan = await CreateAsync("s4b-plan", new() { ["part"] = mine, ["label"] = "B", ["from"] = "2026-01-01", ["baseQty"] = 1 });
+        var other = await PlanAsync(await PartAsync("甲"), "A", "2026-01-01");
+
+        (await GetOkAsync(App, Admin, $"{Base}/structures/plan/explode?record={plan}")).GetProperty("outputTitle").GetString().Should().Be("另一個");
+        (await GetOkAsync(App, Admin, $"{Base}/structures/plan/explode?record={other}")).GetProperty("outputTitle").GetString().Should().Be("甲");
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    public async Task Explode_ExplicitQtyNotPositive_400(string qty)
+    {
+        await OpenPackageAsync();
+        var plan = await PlanAsync(await PartAsync("甲"), "V1", "2026-01-01", baseQty: 3);
+        var body = await Body(await Admin.GetAsync($"{Base}/structures/plan/explode?record={plan}&qty={qty}"), HttpStatusCode.BadRequest);
+        body.Should().Contain("大於 0");
+        (await GetOkAsync(App, Admin, $"{Base}/structures/plan/explode?record={plan}")).GetProperty("qty").GetDecimal().Should().Be(3m, "省略時用底數");
+    }
+
+    [Fact]
+    public async Task Export_TextLookupConstLikeOptionId_KeptAsIs_RoundTrips()
+    {
+        var json = S.Package().Replace("""{ "field": "plan.status", "const": "active" } ]""",
+            """{ "field": "plan.status", "const": "active" }, { "field": "plan.label", "const": "opt_123" } ]""");
+        await OpenPackageAsync(json);
+        var exported = await JsonOf(await Admin.GetAsync($"{Apps}/{S.Id}/export"));
+        var text = exported.GetRawText();
+        text.Should().Contain("\"const\": \"opt_123\"", "文字欄位的常數不是選項 Id，原樣匯出").And.Contain("\"const\": \"active\"");
+        await ImportOkAsync(text.Replace(S.Id, S.Id + "-c").Replace("\"s4-", "\"s4c-"));
+    }
+
+    [Fact]
+    public async Task LookupHints_SelfIdLookup_NoDateOrDeviationHints()
+    {
+        await OpenPackageAsync();
+        var part = await PartAsync("甲");
+        var v1 = await PlanAsync(part, "V1", "2026-01-01");
+        var v2 = await PlanAsync(part, "V2", "2026-02-01");
+        await ActivateAsync(v1);
+        await ActivateAsync(v2);
+        var job = await CreateAsync(S.Job, new() { ["part"] = part, ["start"] = "2026-03-01", ["qty"] = 1 });
+        await Body(await UpdateAsync(job, new() { ["plan"] = v1 }, S.Job), HttpStatusCode.OK);
+
+        var planKey = await KeyOf(S.Job, "plan");
+        var record = await RecordAsync(job);
+        var hints = record.TryGetProperty("hints", out var h) && h.ValueKind == JsonValueKind.Array ? h.EnumerateArray().ToList() : [];
+        hints.Should().NotContain(x => x.GetProperty("field").GetString() == planKey, "取記錄本身的查表（$id）比的是記錄 Id，不提示日期與偏離");
+    }
 }

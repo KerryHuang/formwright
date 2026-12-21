@@ -22,7 +22,8 @@ internal static class AppTestPackagesS4p2
     private static string Ref(string code, string target, string extra = "") =>
         $$"""{ "code": "{{code}}", "type": "reference", "label": { "zh-TW": "{{code}}" }, "config": { "refTarget": { "kind": "module", "key": "{{target}}" }{{(extra.Length > 0 ? ", " + extra : "")}} } }""";
 
-    public static string Package(int formatVersion = 37, string version = "1.0.0", string? lockConfig = null, string? copy = null, bool structures = true) => $$"""
+    public static string Package(int formatVersion = 37, string version = "1.0.0", string? lockConfig = null, string? copy = null, bool structures = true,
+        string title = "\"titleField\": \"label\"", string? workflow = null) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{Id}}", "version": "{{version}}", "name": { "zh-TW": "s4p2 核心（測試）" } },
@@ -30,12 +31,14 @@ internal static class AppTestPackagesS4p2
           "modules": [
             { "code": "part", "key": "{{Part}}", "name": { "zh-TW": "零件" }, "kind": "standalone", "titleField": "name",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [ {{Text("name", "\"required\": true")}} ] } ] },
-            { "code": "plan", "key": "{{Plan}}", "name": { "zh-TW": "配方" }, "kind": "standalone", "titleField": "label",
+            { "code": "plan", "key": "{{Plan}}", "name": { "zh-TW": "配方" }, "kind": "standalone", {{title}},
               "copy": {{copy ?? """{ "enabled": true, "reset": ["from"] }"""}},
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
                 { "code": "no", "type": "autonumber", "label": { "zh-TW": "no" }, "config": { "format": "P-{0000}" } },
                 {{Ref("part", "part", "\"required\": true")}},
                 {{Text("label", "\"required\": true")}},
+                {{Text("secret")}},
+                {{Num("go", "integer", "")}},
                 { "code": "from", "type": "date", "label": { "zh-TW": "from" }, "config": {} },
                 {{Num("baseQty", "decimal", "\"scale\": 3, \"defaultValue\": 1")}},
                 { "code": "status", "type": "enum", "label": { "zh-TW": "status" },
@@ -79,14 +82,29 @@ internal static class AppTestPackagesS4p2
                 {{Num("hours", "decimal", "\"scale\": 2")}},
                 {{Ref("src", "plan-step", "\"relation\": \"lineTrace\", \"readOnly\": true")}} ] } ] }
           ],
-          "workflows": [ { "module": "plan", "statusField": "status", "initial": "draft",
-            "states": [ { "option": "draft" }, { "option": "active", "readOnly": true }, { "option": "off", "readOnly": true } ],
-            "transitions": [ { "from": "draft", "to": "active", "groups": [] }, { "from": "active", "to": "draft", "groups": [] },
-                             { "from": "active", "to": "off", "groups": [] }, { "from": "off", "to": "active", "groups": [] } ] } ],
+          "workflows": [ {{workflow ?? DefaultWorkflow}} ],
           {{(structures ? StructuresPart : "")}}
           "events": [ {{SyncEvent("job-steps-new", """{ "on": "create" }""")}},
                       {{SyncEvent("job-steps-edit", """{ "on": "update", "watch": ["job.plan", "job.qty"] }""")}} ]
         }
+        """;
+
+    private const string DefaultWorkflow = """
+        { "module": "plan", "statusField": "status", "initial": "draft",
+          "states": [ { "option": "draft" }, { "option": "active", "readOnly": true }, { "option": "off", "readOnly": true } ],
+          "transitions": [ { "from": "draft", "to": "active", "groups": [] }, { "from": "active", "to": "draft", "groups": [] },
+                           { "from": "active", "to": "off", "groups": [] }, { "from": "off", "to": "active", "groups": [] } ] }
+        """;
+
+    /// <summary>
+    /// 生效可編輯、另有「待生效 → 生效」自動轉移（表頭 go ≥ 1）的狀態流程：自動轉移與生效中改值也要經過結構與被引用鎖的檢查（s4p2 修正第一輪）。
+    /// 選項只有 draft／active／off，待生效借用 off。
+    /// </summary>
+    public const string AutoWorkflow = """
+        { "module": "plan", "statusField": "status", "initial": "draft",
+          "states": [ { "option": "draft" }, { "option": "off" }, { "option": "active" } ],
+          "transitions": [ { "from": "draft", "to": "off", "groups": [] }, { "from": "active", "to": "draft", "groups": [] },
+                           { "from": "off", "to": "active", "groups": [], "auto": { "field": "plan.go", "op": "gte", "compareTo": { "value": 1 } } } ] }
         """;
 
     private const string StructuresPart = """

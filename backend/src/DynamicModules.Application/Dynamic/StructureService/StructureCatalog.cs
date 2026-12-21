@@ -67,8 +67,15 @@ public class StructureCatalog(IAppRepository apps, IModuleRepository modules)
         return _all = result;
     }
 
-    public async Task<ResolvedStructure?> FindAsync(string code, CancellationToken ct) =>
-        (await ListAsync(ct)).FirstOrDefault(s => s.Code == code);
+    /// <summary>
+    /// 代號對應的結構。代號只在應用程式內唯一，不同應用程式可能宣告同一個代號：有給表頭模組時取表頭是它的那一份，
+    /// 都不是就取第一份（依應用程式代號排序）。
+    /// </summary>
+    public async Task<ResolvedStructure?> FindAsync(string code, long? headerModuleId, CancellationToken ct)
+    {
+        var matches = (await ListAsync(ct)).Where(s => s.Code == code).ToList();
+        return matches.FirstOrDefault(s => s.Header.Id == headerModuleId) ?? matches.FirstOrDefault();
+    }
 
     private async Task<ResolvedStructure?> ResolveAsync(App app, AppBindings bindings, AppStructure st, CancellationToken ct)
     {

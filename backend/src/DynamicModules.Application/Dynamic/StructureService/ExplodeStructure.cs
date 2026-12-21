@@ -2,6 +2,7 @@ using System.Globalization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Lookups;
@@ -23,17 +24,26 @@ public sealed record ExplodeResponse(
 
 /// <summary>
 /// 權限：表頭模組 Read（含明細）、記錄在讀取範圍內；結構用到的欄位任一對讀者隱藏就 403（展開結果會透露它們的值）。
-/// 下層只用讀者範圍內的表頭（看不到的版本當成不存在）；元件與單位的標題只在讀者看得到時帶出，否則是 #Id。
+/// 下層只用讀者範圍內的表頭（看不到的版本當成不存在）；元件與單位的標題只在讀者看得到時帶出，否則是 #Id；
+/// 起點記錄的標題同記錄回應：標題欄位或標題樣板用到的欄位對讀者隱藏時是空字串。
+/// 同一個代號可能由不同應用程式宣告：依起點記錄的模組取那一份。明確給的數量要大於 0；結果超過 <see cref="MaxRows"/> 列整個 409，不回部分結果。
 /// </summary>
 public class ExplodeStructureHandler(
     StructureCatalog catalog, IDynamicAccessGuard guard, IRecordRepository records, References.LookupReader reader, Common.Time.IBusinessTime time)
     : IRequestHandler<ExplodeStructureRequest, ServiceResult>
 {
-    private const int MaxRows = 2000;
+    /// <summary>展開結果的列數上限（技術限制，防止一次回應過大）。</summary>
+    public const int MaxRows = 2000;
+
+    private sealed class TooManyRows : Exception;
 
     public async Task<ServiceResult> Handle(ExplodeStructureRequest request, CancellationToken ct)
     {
-        if (await catalog.FindAsync(request.Code, ct) is not { } st)
+        if (request.Qty is <= 0)
+            return ServiceResult.Invalid("qty", MessageRef.Of(MessageText.StructureQtyNotPositive));
+        var root = await records.GetAsync(request.Record, ct);
+        // 同代號的結構先依起點記錄的模組取；記錄不屬於任何一份時取第一份，交後面的範圍檢查回 404（不透露記錄是否存在）
+        if (await catalog.FindAsync(request.Code, root?.ModuleId, ct) is not { } st)
             return ServiceResult.NotFound(MessageRef.Of(MessageText.StructureNotFound), MessageText.StructureNotFound);
         var access = await guard.AuthorizeAsync(st.Header, PermissionAction.Read, ct);
         if (access.Denied is { } denied) return denied;
@@ -45,7 +55,6 @@ public class ExplodeStructureHandler(
         var lineFields = new[] { st.Component, st.Qty, st.Scrap, st.Unit }.OfType<Field>();
         if (headerFields.Any(f => !perms.CanSee(f)) || lineFields.Any(f => !linePerms.CanSee(f))) return ServiceResult.Forbidden();
 
-        var root = await records.GetAsync(request.Record, ct);
         if (root is null || root.DeleteFlag || root.ModuleId != st.Header.Id || !await records.InScopeAsync(perms, st.Header, root, ct))
             return ServiceResult.NotFound(MessageRef.Of(MessageText.ResourceNotFound));
         var date = request.Date ?? time.Today;
@@ -63,9 +72,17 @@ public class ExplodeStructureHandler(
 
         var rows = new List<ExplodeRow>();
         var titles = new Dictionary<long, string>();
-        await ExpandAsync(root.Id, qty, 1, [ResolvedStructure.RefId(rootValues.GetValueOrDefault(st.Output.Key)) ?? 0]);
+        try
+        {
+            await ExpandAsync(root.Id, qty, 1, [ResolvedStructure.RefId(rootValues.GetValueOrDefault(st.Output.Key)) ?? 0]);
+        }
+        catch (TooManyRows)
+        {
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.StructureExplodeTooLarge, MaxRows), MessageText.StructureExplodeTooLarge);
+        }
         var outputId = ResolvedStructure.RefId(rootValues.GetValueOrDefault(st.Output.Key));
-        return ServiceResult.Success(new ExplodeResponse(st.Code, root.Id, root.Title, LabelOf(rootValues), outputId,
+        var title = st.Header.TitleVisibleTo(perms) ? root.Title : "";
+        return ServiceResult.Success(new ExplodeResponse(st.Code, root.Id, title, LabelOf(rootValues), outputId,
             outputId is { } o ? await TitleAsync(o) : null, qty, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rows));
 
         string? LabelOf(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values) =>
@@ -80,7 +97,7 @@ public class ExplodeStructureHandler(
 
         async Task ExpandAsync(long headerId, decimal parentQty, int level, HashSet<long> path)
         {
-            if (level > StructureGraph.MaxDepth + 1 || rows.Count >= MaxRows) return;
+            if (level > StructureGraph.MaxDepth + 1) return;
             var values = valuesById[headerId];
             var baseQty = ResolvedStructure.Number(values.GetValueOrDefault(st.Base.Key)) ?? 0;
             var lines = (await records.ListByRefAsync(st.LinesParent.Id, headerId.ToString(CultureInfo.InvariantCulture), ct))
@@ -100,6 +117,7 @@ public class ExplodeStructureHandler(
                 var picked = StructureGraph.PickVersion(candidates.Where(c => st.IsActive(c.Values))
                     .Select(c => (c.Id, ResolvedStructure.DateOf(c.Values.GetValueOrDefault(st.Date.Key)))), date);
                 var status = picked is not null ? "ok" : candidates.Count > 0 ? "noActive" : "none";
+                if (rows.Count >= MaxRows) throw new TooManyRows();
                 rows.Add(new ExplodeRow(level, component, await TitleAsync(component), rounded, unit, picked,
                     picked is { } p ? LabelOf(valuesById[p]) : null, status));
                 if (picked is { } next && path.Add(component))

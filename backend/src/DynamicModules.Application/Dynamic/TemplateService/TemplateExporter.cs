@@ -228,10 +228,12 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         private JsonObject? Lookup(Field owner, LookupConfig lookup)
         {
             var ok = true;
-            // 下拉欄位的常數存 opt_<Id>，匯出換回選項代號（s4p2 C-01）；換不到就不匯出這個查表（不能變成比不到）
+            // 下拉欄位的常數存 opt_<Id>，匯出換回選項代號（s4p2 C-01）；換不到就不匯出這個查表（不能變成比不到）。
+            // 只有比對欄位是下拉時才換：文字等其他欄位的常數剛好長得像 opt_<數字> 也原樣匯出
             JsonNode? LookupConst(long fieldId, JsonElement c)
             {
-                if (c.ValueKind != JsonValueKind.String || c.GetString() is not { } text || !text.StartsWith("opt_", StringComparison.Ordinal)
+                var isEnum = Fields.TryGetValue(fieldId, out var matchField) ? matchField.Type == FieldType.Enum : _external?.IsOptionField(fieldId) == true;
+                if (!isEnum || c.ValueKind != JsonValueKind.String || c.GetString() is not { } text || !text.StartsWith("opt_", StringComparison.Ordinal)
                     || !long.TryParse(text.AsSpan(4), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var optionId))
                     return JsonNode.Parse(c.GetRawText());
                 if ((OptionCodeOrNull(optionId) ?? _external?.Option(fieldId, optionId)) is { } code) return code;

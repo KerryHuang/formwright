@@ -28,5 +28,17 @@
     "en-US": "This structure was not found",
     "th": "ไม่พบโครงสร้างนี้",
     "vi": "Không tìm thấy cấu trúc này"
+  },
+  "StructureQtyNotPositive": {
+    "zh-TW": "展開數量要大於 0",
+    "en-US": "The quantity to explode must be greater than 0",
+    "th": "จำนวนที่จะแตกโครงสร้างต้องมากกว่า 0",
+    "vi": "Số lượng triển khai phải lớn hơn 0"
+  },
+  "StructureExplodeTooLarge": {
+    "zh-TW": "展開結果超過 {0} 列，請從下層元件的版本分段展開",
+    "en-US": "The explosion has more than {0} rows; explode a lower-level component's version instead",
+    "th": "ผลการแตกโครงสร้างเกิน {0} แถว โปรดแตกจากเวอร์ชันของส่วนประกอบระดับล่างทีละส่วน",
+    "vi": "Kết quả triển khai vượt quá {0} dòng; hãy triển khai từ phiên bản của thành phần cấp dưới"
   }
 }

@@ -20,6 +20,7 @@ public sealed record RecordHint(string Field, string Kind, IReadOnlyDictionary<s
 /// 查表預設的提示：讀時以記錄目前的值重新查一次表（同預設鏈的查表項，照它的 asSystem 與讀者的權限），只提示、不擋存檔。
 /// 只看表頭（本模組）欄位；欄位本身、查表條件的來源欄位或日期欄位讀者看不到時不提示（不從提示反推看不到的值）。
 /// 門檻是模組層政策 lookup.deviationWarnPercent、lookup.staleWarnDays（0＝不提示）。
+/// 取記錄本身的查表（value "$id"，s4p2 C-01 擴充）不提示：值是記錄 Id，不能算偏離；查到的日期是版本的生效日，早於單據日期是常態、不算過期。
 /// </summary>
 public class LookupHints(LookupReader lookups, IPolicyReader policies, Domain.Repositories.Dynamic.IRecordRepository records)
 {
@@ -33,7 +34,7 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies, Domain.Re
         int? percent = null, days = null;
         foreach (var field in fields)
         {
-            if (field.Config.DefaultChain?.FirstOrDefault(l => l.Lookup is not null)?.Lookup is not { } lookup || !reader.CanSee(field)) continue;
+            if (field.Config.DefaultChain?.FirstOrDefault(l => l.Lookup is not null)?.Lookup is not { } lookup || lookup.ValueIsSelf || !reader.CanSee(field)) continue;
             if (!SourcesVisible(lookup, fields, reader) || !await ReferencesInScopeAsync(lookup, fields, values, ct)) continue;
             if (await lookups.HitAsync(module, field, lookup, values, null, null, ct) is not { Value: { ValueKind: JsonValueKind.Number } found } hit)
                 continue;

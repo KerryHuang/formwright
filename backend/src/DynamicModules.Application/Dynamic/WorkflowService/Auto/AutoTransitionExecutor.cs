@@ -30,7 +30,8 @@ public sealed record AutoTransitionWrite(long RecordId, long ModuleId, long From
 /// <summary>
 /// 共用的自動轉移執行器（s2e 設計 §4.9「寫入」，複審 R2）：<see cref="AutoTransitionStage"/> 與管線外的整批重算都呼叫這裡，不各寫一份。
 /// 評估一張表頭的自動轉移條件，狀態要改時以系統身分只寫狀態欄位；寫入前設定單筆授權（記錄＋方向）與歷程來由，離開即還原。
-/// 不跑檢查（管線內由 Order 11 的檢查、管線外由協調者在整批寫完後檢查）。失敗丟 <see cref="AutoTransitionFailedException"/>。
+/// 不跑檢查（管線內由 Order 11 的檢查、管線外由協調者在整批寫完後檢查）；但資料完整性守衛（被引用鎖、結構，Order 9）看不到這筆寫入，
+/// 寫完後在這裡以同一份判斷檢查，管線內外共用（s4p2 修正第一輪）。失敗丟 <see cref="AutoTransitionFailedException"/>。
 /// </summary>
 public sealed class AutoTransitionExecutor(
     IModuleRepository modules, IRecordRepository records, ISystemIdentity system, AutoTransitionGrant grant, HistoryCause cause,
@@ -74,6 +75,11 @@ public sealed class AutoTransitionExecutor(
         if (!result.IsSuccess)
             throw new AutoTransitionFailedException(result.IsConflict ? result : ServiceResult.Conflict(MessageRef.Literal(
                 result.Message ?? string.Join("；", result.Errors.Values.SelectMany(v => v)))));
+        var written = JournalView.Merge(journal.Entries.Where(e => e.Seq > before));
+        if (await services.GetRequiredService<References.ReferenceLockStage>().EvaluateAsync(written, ct) is { } locked)
+            throw new AutoTransitionFailedException(locked);
+        if (await services.GetRequiredService<StructureService.StructureStage>().EvaluateAsync(written, ct) is { } structure)
+            throw new AutoTransitionFailedException(structure);
         return new AutoTransitionWrite(headerId, module.Id, state, to);
     }
 
