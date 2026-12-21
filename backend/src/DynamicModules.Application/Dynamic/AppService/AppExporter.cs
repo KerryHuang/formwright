@@ -82,6 +82,11 @@ public sealed partial class AppExporter(
     public sealed record Exported(AppPackageData Package, List<string> Warnings, List<string>? Errors = null)
     {
         public List<string> Errors { get; init; } = Errors ?? [];
+        /// <summary>
+        /// 可修改群組是空清單的狀態（gr1 P2-02）：這樣的套件無法再開啟（套件不收空清單，也不能退回「全部人」），下載匯出要整份拒絕（400）並列出這些狀態。
+        /// Package 照實帶空清單，只供內部比對與合併路徑使用。
+        /// </summary>
+        public List<MessageRef> EmptyEditGroups { get; init; } = [];
         /// <summary>下載用套件補了繁中的名稱（<see cref="FillNames"/> 才有）。</summary>
         public IReadOnlyList<AppExportNameFill.Group> NameFills { get; init; } = [];
         /// <summary>匯出用的群組代號 → 群組 id；比對模式把現況的權限換回客戶群組（套件更新設計 §6.2.1）。</summary>
@@ -279,7 +284,8 @@ public sealed partial class AppExporter(
             }
 
         var masterTargets = views.ToDictionary(v => v.Source.Id, v => v.Symbol);
-        var workflows = ExportWorkflows(members, codeOfModule, names, GroupCode, warnings);
+        var emptyEditGroups = new List<MessageRef>();
+        var workflows = ExportWorkflows(members, codeOfModule, names, GroupCode, warnings, emptyEditGroups);
         var conversionList = ExportConversions(app, allConversions.Where(c => !integrationConversions.ContainsKey(c.Key)), members, codeOfModule, masterTargets, names, warnings);
         var reportList = await ExportReportsAsync(app, names, GroupCode, warnings, ct);
         var printList = await ExportPrintTemplatesAsync(members, codeOfModule, keyToCode, names, warnings, ct);
@@ -297,7 +303,7 @@ public sealed partial class AppExporter(
         {
             // 主檔套件不收流程（§4.1）：客戶在設計器加的就留在資料庫，不寫進檔案，否則匯出的檔案會被匯入驗證退回
             warnings.Add(Text(MessageText.ExportMasterFlowsOmitted));
-            workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = [];
+            workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = []; emptyEditGroups = [];
         }
         // 和基準比對時全部留著，否則客戶加的檢查會看不到
         if (!compare) checkList = carried;
@@ -331,7 +337,10 @@ public sealed partial class AppExporter(
           PeriodLocks = lockList.Count > 0 ? lockList : null, TraceTotals = traceTotalList.Count > 0 ? traceTotalList : null,
           Structures = StructureService.StructureDeclarations.Parse(app.StructuresJson) is { Count: > 0 } structures ? structures : null };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
-        return new Exported(package, warnings, [.. exported.Errors, .. approvalErrors]) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
+        return new Exported(package, warnings, [.. exported.Errors, .. approvalErrors])
+        {
+            GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key), EmptyEditGroups = emptyEditGroups,
+        };
     }
 
     /// <summary>
@@ -693,7 +702,8 @@ public sealed partial class AppExporter(
     }
 
     private List<AppWorkflow> ExportWorkflows(
-        List<Module> members, Dictionary<long, string> codeOf, AppReportCodec.Names names, Func<long, string> groupCode, List<string> warnings)
+        List<Module> members, Dictionary<long, string> codeOf, AppReportCodec.Names names, Func<long, string> groupCode, List<string> warnings,
+        List<MessageRef> emptyEditGroups)
     {
         var result = new List<AppWorkflow>();
         foreach (var m in members.Where(m => m.Workflow is not null))
@@ -715,9 +725,11 @@ public sealed partial class AppExporter(
                 : r.LinesModuleId is { } linesId && !codeOf.ContainsKey(linesId) ? null
                 : new AppAutoTransition(r.LinesModuleId is { } lid ? codeOf[lid] : null, r.OnHeader ? null : r.Match, f, r.Op,
                     r.CompareFieldId is { } c ? new AppAutoCompare(names.Field(c)) : new AppAutoCompare(null, r.CompareValue));
-            // 可修改的群組（gr1 §5.3）轉回群組代號；空清單照實匯出並警告（套件不收空清單，開啟前要先指定群組，不退回「全部人」）
+            // 可修改的群組（gr1 §5.3）轉回群組代號；空清單記下來由下載匯出整份拒絕（P2-02：套件不收空清單、也不能退回「全部人」）
+            var statusOptions = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == w.StatusFieldId)?.Options ?? [];
             foreach (var s in w.States.Where(s => s.EditGroupIds is { Count: 0 }))
-                warnings.Add(Text(MessageText.ExportStateEditGroupsEmpty, module, Option(s.OptionId)!));
+                emptyEditGroups.Add(MessageRef.Of(MessageText.ExportStateEditGroupsEmpty, m.NameI18n,
+                    (object?)statusOptions.FirstOrDefault(o => o.Id == s.OptionId)?.LabelI18n ?? Option(s.OptionId)!));
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,
                 w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null, s.LocksDownstream ? true : null, AppWorkflowState.AmendingJson(s.Amending),
                     s.EditGroupIds?.Select(groupCode).ToList())).ToList(),

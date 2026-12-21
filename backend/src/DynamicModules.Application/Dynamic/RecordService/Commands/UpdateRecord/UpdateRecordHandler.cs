@@ -142,6 +142,9 @@ public class UpdateRecordHandler(
         if (errors.Count == 0)
             foreach (var (key, messages) in flow.Errors) errors[key] = messages;
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
+        // 狀態的可修改群組第二道（gr1 P1-02）：實際要存的狀態沒變，「這次狀態變更才必填」的豁免就不成立
+        if (await stateEdit.RejectUnchangedStatusAsync(module, record, previous, request.Values, values, perms, ct) is { } statusUnchanged)
+            return statusUnchanged;
         // 期間鎖定第一道：把日期改進鎖定期間（400，鍵為依據欄位）
         if (await periodLock.RejectDateAsync(module, values, ct) is { } dateLocked) return dateLocked;
 

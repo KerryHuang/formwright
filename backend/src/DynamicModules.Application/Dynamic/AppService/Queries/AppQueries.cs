@@ -128,6 +128,9 @@ public class ExportAppHandler(IAppRepository apps, AppExporter exporter) : IRequ
         var app = await apps.GetByKeyAsync(request.Key, ct);
         if (app is null) return ServiceResult.NotFound(AppMessages.NotFound);
         var raw = await exporter.ExportAsync(app, ct);
+        // 有狀態的可修改群組是空清單：匯出的檔案無法再開啟，整份拒絕並列出要先重選群組的狀態（gr1 P2-02）
+        if (raw.EmptyEditGroups.Count > 0)
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["workflows"] = [.. raw.EmptyEditGroups] });
         var exported = exporter.FillNames(raw);
         if (exported.Errors.Count > 0) return ServiceResult.ConflictWith(exported.Errors[0], new { errors = exported.Errors });
         return ServiceResult.Success(new AppExportResult(new ExportFile(

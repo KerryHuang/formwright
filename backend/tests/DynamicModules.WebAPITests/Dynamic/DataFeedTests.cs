@@ -233,6 +233,66 @@ public class DataFeedTests : IDisposable
         run.GetProperty("skipReasons")[0].GetString().Should().StartWith("「USD／spot-buy／2026-12-04」寫入被擋：");
     }
 
+    // ---- gr1 P1-01：狀態的可修改群組也管自動更新 ----
+
+    /// <summary>
+    /// 匯率模組加上狀態流程，起始狀態「開放」只有 sales-manager 能改。自動更新的身分（feed:…）不是使用者、解析不到權限輸入，
+    /// 新增照常（新增不看狀態清單），之後的修改一律拒絕（fail closed），原因寫進執行結果的略過原因。
+    /// </summary>
+    private async Task LockRatesByState()
+    {
+        var status = await AddField(_admin, FeedTestPackages.Rate, "enum");
+        async Task<long> Option(string label) =>
+            (await JsonOf(await _admin.PostAsJsonAsync($"{Base}/fields/{status.Id}/options",
+                new { label = new Dictionary<string, string> { ["zh-TW"] = label }, color = (string?)null }))).GetProperty("id").GetInt64();
+        var open = await Option("開放");
+        var done = await Option("結束");
+        var manager = (await JsonOf(await _admin.GetAsync($"{Base}/groups"))).EnumerateArray()
+            .Single(g => g.GetProperty("key").GetString() == "sales-manager").GetProperty("id").GetInt64();
+        var saved = await _admin.PutAsJsonAsync($"{Base}/modules/{FeedTestPackages.Rate}/workflow", new
+        {
+            statusFieldId = status.Id, initialOptionId = open,
+            states = new object[] { new { optionId = open, editGroupIds = new[] { manager } }, new { optionId = done } },
+            transitions = new[] { new { from = open, to = done, groupIds = Array.Empty<long>() } }
+        });
+        saved.StatusCode.Should().Be(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+    }
+
+    private const string StateLockedReason = "「USD／spot-sell／2026-12-04」寫入被擋：這筆記錄目前的狀態只有指定的群組能修改，自動更新不會改它";
+
+    [Fact]
+    public async Task GR1_ManualRun_DoesNotUpdateRecordsInAStateWithEditGroups()
+    {
+        await Open();
+        await LockRatesByState();
+        (await RunNow()).GetProperty("written").GetInt32().Should().Be(3, "新增不受狀態清單限制");
+
+        _handler.Csv = Csv(("USD", 31.80m, 31.96m));
+        var run = await RunNow();
+        run.GetProperty("result").GetString().Should().Be("succeeded");
+        run.GetProperty("written").GetInt32().Should().Be(0);
+        run.GetProperty("skipReasons").EnumerateArray().Select(r => r.GetString()).Should().Contain(StateLockedReason);
+        (await Rates())[("USD", "spot-sell", "2026-12-04")].Rate.Should().Be(31.90m);
+    }
+
+    [Fact]
+    public async Task GR1_ScheduledRun_DoesNotUpdateRecordsInAStateWithEditGroups()
+    {
+        await Open();
+        await LockRatesByState();
+        (await RunNow()).GetProperty("written").GetInt32().Should().Be(3);
+
+        _handler.Csv = Csv(("USD", 31.80m, 31.96m));
+        await Policy("dataFeed.enabled", true);
+        await Policy("dataFeed.runHour", 10);
+        await Tick();
+        _handler.Urls.Should().HaveCount(2, "排程那一輪有跑");
+        var listed = await Listed();
+        listed.GetProperty("written").GetInt32().Should().Be(0);
+        listed.GetProperty("skipReasons").EnumerateArray().Select(r => r.GetString()).Should().Contain(StateLockedReason);
+        (await Rates())[("USD", "spot-sell", "2026-12-04")].Rate.Should().Be(31.90m);
+    }
+
     // ---- T-CY15 失敗與通知 ----
 
     [Fact]

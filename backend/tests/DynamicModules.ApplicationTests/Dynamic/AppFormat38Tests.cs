@@ -76,6 +76,21 @@ public class AppFormat38Tests
         Errors(p).Should().Contain(e => e.Contains($"workflows[pr].states[{option}].editGroups") && e.Contains(message));
     }
 
+    /// <summary>
+    /// P2-01：格式 38 明確寫 editGroups: null 在原始 JSON 層拒絕（反序列化後 null 和沒寫分不出來，會被當成不限）；
+    /// schema 同樣不收（type 只有 array），兩邊一致。
+    /// </summary>
+    [Fact]
+    public void Explicit_null_edit_groups_is_rejected_by_raw_json_and_schema()
+    {
+        var p = Purchase();
+        State(p, "pr", "submitted")["editGroups"] = null;
+        p.ToJsonString().Should().Contain("\"editGroups\":null");
+        AppJson.Parse(p.ToJsonString()).Errors.Should().ContainSingle()
+            .Which.Should().Contain("workflows[pr].states[submitted].editGroups: 不能是 null");
+        Evaluator.Evaluate(p).IsValid.Should().BeFalse();
+    }
+
     /// <summary>schema 也不收空清單與重複（唯讀與群組宣告由伺服器檢查）。</summary>
     [Theory]
     [InlineData("""[]""")]

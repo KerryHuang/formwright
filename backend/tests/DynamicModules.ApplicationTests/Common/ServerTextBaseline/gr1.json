@@ -36,9 +36,27 @@
     "vi": "Module \"{0}\": một số nhóm được sửa trạng thái {1} chưa được ánh xạ nên chỉ các nhóm đã ánh xạ sửa được"
   },
   "ExportStateEditGroupsEmpty": {
-    "zh-TW": "模組「{0}」狀態 {1} 的可修改群組是空的（只有系統管理員能改），匯出成空清單；開啟這份積木包前請先指定群組",
-    "en-US": "Module \"{0}\": status {1} has no groups that may edit it (only system administrators can), so it was exported as an empty list. Assign groups before opening this package",
-    "th": "โมดูล \"{0}\": สถานะ {1} ไม่มีกลุ่มที่แก้ไขได้ (มีเพียงผู้ดูแลระบบ) จึงส่งออกเป็นรายการว่าง โปรดกำหนดกลุ่มก่อนเปิดแพ็กเกจนี้",
-    "vi": "Module \"{0}\": trạng thái {1} không có nhóm được sửa (chỉ quản trị hệ thống sửa được) nên được xuất thành danh sách rỗng; hãy chỉ định nhóm trước khi mở gói này"
+    "zh-TW": "「{0}」的「{1}」狀態沒有可修改的群組，不能匯出；請先到狀態流程重新選擇群組",
+    "en-US": "Status \"{1}\" of \"{0}\" has no groups that may edit it, so the package cannot be exported. Choose the groups again in the status workflow first",
+    "th": "สถานะ \"{1}\" ของ \"{0}\" ไม่มีกลุ่มที่แก้ไขได้ จึงส่งออกไม่ได้ โปรดเลือกกลุ่มใหม่ในโฟลว์สถานะก่อน",
+    "vi": "Trạng thái \"{1}\" của \"{0}\" không có nhóm được sửa nên không thể xuất; hãy chọn lại nhóm trong luồng trạng thái trước"
+  },
+  "StateEditForbiddenGeneric": {
+    "zh-TW": "這筆單據目前的狀態，你所在的群組不能修改",
+    "en-US": "Your groups cannot change this document in its current status",
+    "th": "กลุ่มของคุณแก้ไขเอกสารนี้ในสถานะปัจจุบันไม่ได้",
+    "vi": "Nhóm của bạn không thể sửa chứng từ này ở trạng thái hiện tại"
+  },
+  "DeleteStateEditReferenced": {
+    "zh-TW": "會連帶刪除或清空的記錄裡，有你所在的群組目前不能修改的，不能刪除",
+    "en-US": "Some records that would be deleted or cleared along with this one cannot be changed by your groups right now, so it cannot be deleted",
+    "th": "มีระเบียนที่จะถูกลบหรือล้างค่าไปด้วยซึ่งกลุ่มของคุณแก้ไขไม่ได้ในตอนนี้ จึงลบไม่ได้",
+    "vi": "Có bản ghi sẽ bị xóa hoặc xóa trống theo mà nhóm của bạn hiện không thể sửa, nên không thể xóa"
+  },
+  "DataFeedStateEditLocked": {
+    "zh-TW": "這筆記錄目前的狀態只有指定的群組能修改，自動更新不會改它",
+    "en-US": "Only specific groups can change this record in its current status, so the automatic update leaves it unchanged",
+    "th": "ระเบียนนี้ในสถานะปัจจุบันแก้ไขได้เฉพาะกลุ่มที่กำหนด การอัปเดตอัตโนมัติจึงไม่แก้ไข",
+    "vi": "Ở trạng thái hiện tại, chỉ các nhóm được chỉ định mới sửa được bản ghi này nên cập nhật tự động sẽ không sửa"
   }
 }

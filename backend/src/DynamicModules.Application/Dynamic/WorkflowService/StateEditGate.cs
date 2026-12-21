@@ -33,9 +33,13 @@ public sealed class StateEditGate(
 
     /// <summary>
     /// 純函式：狀態的群組清單 <paramref name="editGroups"/> 對這位使用者的配對。<paramref name="grantModule"/> 是動作與範圍的來源模組（明細傳表頭）。
-    /// 群組要同時：使用者在裡面、在清單裡、對模組有修改權；範圍取該群組自己的（共用主檔模組取修改動作的範圍，沒有修改範圍列的群組不採計）。
+    /// 群組要同時：使用者在裡面、在清單裡、對模組有修改權；範圍取該群組自己的。
+    /// <paramref name="sharedMaster"/>（由應用程式種類判斷的共用主檔身分，不看權限輸入有沒有逐動作範圍）為 true 時一定要有該群組的修改動作範圍列，
+    /// 逐動作範圍整份缺失、空集合或只有其他動作都不採計（fail closed，P1-06）；一般模組有逐動作範圍時同樣取修改列。
+    /// 同群組範圍只算該授權群組自己的成員（<paramref name="groupMembers"/>），不用使用者所有群組的成員聯集；讀不到成員就不採計（P1-03）。
     /// </summary>
-    public static StateEditPlan Plan(IReadOnlyCollection<long> editGroups, PermissionInputs? inputs, Module grantModule)
+    public static StateEditPlan Plan(IReadOnlyCollection<long> editGroups, PermissionInputs? inputs, Module grantModule,
+        bool sharedMaster = false, IReadOnlyDictionary<long, IReadOnlySet<string>>? groupMembers = null)
     {
         if (inputs is null) return StateEditPlan.Denied;
         if (inputs.User.IsSystemAdmin) return new StateEditPlan(true, []);
@@ -45,16 +49,28 @@ public sealed class StateEditGate(
         {
             if (!inputs.GroupPrivileges.Any(p => p.GroupId == g && p.ProgramCode == grantModule.ProgramCode && p.CanEdit)) continue;
             List<DataScope> own;
-            if (actionScopes.Count > 0)
+            if (sharedMaster || actionScopes.Count > 0)
             {
                 own = actionScopes.Where(s => s.GroupId == g && s.Action == PermissionAction.Edit).Select(s => s.Scope).ToList();
                 if (own.Count == 0) continue;
             }
             else own = [inputs.Scopes.FirstOrDefault(s => s.ModuleId == grantModule.Id && s.GroupId == g)?.Scope ?? DataScope.All];
-            scopes.Add(ScopeExpansion.Expand(own, grantModule, inputs));
+            var expandWith = inputs;
+            if (own.Contains(DataScope.Group))
+            {
+                if (groupMembers?.GetValueOrDefault(g) is not { } members) continue;
+                expandWith = inputs with { GroupMateUserIds = members.Append(inputs.User.UserId).ToHashSet() };
+            }
+            scopes.Add(ScopeExpansion.Expand(own, grantModule, expandWith));
         }
         return new StateEditPlan(false, scopes);
     }
+
+    /// <summary>候選群組裡有同群組範圍時才需要逐群組成員（給 <see cref="Plan"/>）；判斷方式與 Plan 相同。</summary>
+    public static bool NeedsGroupMembers(IReadOnlyCollection<long> editGroups, PermissionInputs? inputs, Module grantModule) =>
+        inputs is { User.IsSystemAdmin: false }
+        && (inputs.Scopes.Any(s => s.ModuleId == grantModule.Id && editGroups.Contains(s.GroupId) && s.Scope == DataScope.Group)
+            || (inputs.ActionScopes ?? []).Any(s => s.ModuleId == grantModule.Id && editGroups.Contains(s.GroupId) && s.Scope == DataScope.Group));
 
     /// <summary>記錄（表頭）請求前的狀態；沒有狀態的既有記錄視為起始狀態（同 <see cref="WorkflowEnforcer"/>）。</summary>
     public static long StateOf(Workflow wf, IReadOnlyDictionary<string, JsonElement?> values) => wf.StateOf(values) ?? wf.InitialOptionId;
@@ -67,9 +83,25 @@ public sealed class StateEditGate(
     public async Task<bool> LockedAsync(Module header, Record record, CancellationToken ct) =>
         GroupsOf(header, RecordValueProcessor.Parse(record.ValuesJson)) is not null && !await guard.StateEditAllowedAsync(header, record, ct);
 
-    /// <summary>附件增減、刪除記錄：這些動作本身就是修改，被鎖就 403；不受限回 null。</summary>
+    /// <summary>附件增減、刪除記錄：這些動作本身就是修改，被鎖就 403；不受限回 null。狀態欄位看不到時用不帶狀態名稱的訊息。</summary>
     public async Task<ServiceResult?> RejectAsync(Module header, Record record, CancellationToken ct) =>
-        await LockedAsync(header, record, ct) ? Forbidden(header, RecordValueProcessor.Parse(record.ValuesJson)) : null;
+        await LockedAsync(header, record, ct)
+            ? Forbidden(header, RecordValueProcessor.Parse(record.ValuesJson), await StatusVisibleAsync(header, ct))
+            : null;
+
+    /// <summary>狀態欄位對目前使用者看得到（讀得到表頭模組、欄位沒被隱藏）；讀不到權限一律當成看不到。</summary>
+    private async Task<bool> StatusVisibleAsync(Module header, CancellationToken ct) =>
+        (await guard.AuthorizeAsync(header, PermissionAction.Read, ct)).Permissions is { } p && StatusVisible(header, p);
+
+    private static bool StatusVisible(Module header, EffectivePermissions perms) =>
+        header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == header.Workflow?.StatusFieldId) is { } status && perms.CanSee(status);
+
+    /// <summary>
+    /// 連帶刪除或清空參照會動到的記錄（明細傳表頭模組與表頭記錄）：目前使用者不能修改就回通用的 403（P1-04），
+    /// 訊息不帶記錄與狀態——那些記錄使用者不一定看得到。
+    /// </summary>
+    public async Task<ServiceResult?> RejectAffectedAsync(Module header, Record record, CancellationToken ct) =>
+        await LockedAsync(header, record, ct) ? ServiceResult.Forbidden(MessageRef.Of(MessageText.DeleteStateEditReferenced), Code) : null;
 
     /// <summary>
     /// 修改記錄（gr1 設計 §6）：請求「有修改」才判斷——表頭任一非狀態、非「這次狀態變更才必填」、非計算欄位的值和存著的不同
@@ -80,33 +112,61 @@ public sealed class StateEditGate(
         bool hasDetailRows, EffectivePermissions perms, CancellationToken ct)
     {
         if (GroupsOf(header, previous) is null) return null;
-        if (!hasDetailRows && !await HeaderEditedAsync(header, previous, values, perms, ct)) return null;
-        return await guard.StateEditAllowedAsync(header, record, ct) ? null : Forbidden(header, previous);
+        if (!hasDetailRows && !await HeaderEditedAsync(header, previous, values, perms, true, ct)) return null;
+        return await guard.StateEditAllowedAsync(header, record, ct) ? null : Forbidden(header, previous, StatusVisible(header, perms));
     }
 
+    /// <summary>
+    /// 寫入前的第二道（P1-02）：<see cref="RejectUpdateAsync"/> 只在狀態欄位可寫、請求真的換狀態時給「這次狀態變更才必填」豁免；
+    /// 處理完（丟掉不可寫的欄位、規則求值）實際要存的狀態若和原本相同，豁免就不成立，改用不豁免的判斷再擋一次。
+    /// </summary>
+    public async Task<ServiceResult?> RejectUnchangedStatusAsync(
+        Module header, Record record, IReadOnlyDictionary<string, JsonElement?> previous, IReadOnlyDictionary<string, JsonElement?> request,
+        IReadOnlyDictionary<string, JsonElement?> final, EffectivePermissions perms, CancellationToken ct)
+    {
+        if (GroupsOf(header, previous) is null || header.Workflow is not { } wf) return null;
+        if (StateOf(wf, final) != StateOf(wf, previous) || !await HeaderEditedAsync(header, previous, request, perms, false, ct)) return null;
+        return await guard.StateEditAllowedAsync(header, record, ct) ? null : Forbidden(header, previous, StatusVisible(header, perms));
+    }
+
+    /// <param name="statusExempt">
+    /// 是否考慮「這次狀態變更才必填」的豁免；考慮時也只在狀態欄位對使用者可寫（欄位權限、欄位設定、規則唯讀都算）、
+    /// 而且請求的狀態和存著的不同時才成立（P1-02）。
+    /// </param>
     private async Task<bool> HeaderEditedAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> previous, IReadOnlyDictionary<string, JsonElement?> values,
-        EffectivePermissions perms, CancellationToken ct)
+        EffectivePermissions perms, bool statusExempt, CancellationToken ct)
     {
         var wf = module.Workflow!;
         var userIds = await modules.ListUserIdsAsync(ct);
-        var withStatus = EventService.EventFactLock.RequiredByStatusChange(module, previous, values, registry, userIds, time.Today);
-        foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active))
+        var fields = module.Blocks.SelectMany(b => b.Fields).ToList();
+        IReadOnlySet<string> withStatus = new HashSet<string>();
+        if (statusExempt && fields.FirstOrDefault(f => f.Id == wf.StatusFieldId) is { } statusField
+            && values.TryGetValue(statusField.Key, out var nextStatus)
+            && RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today)(statusField)
+            && !SameValue(statusField, nextStatus, previous.GetValueOrDefault(statusField.Key), userIds))
+            withStatus = EventService.EventFactLock.RequiredByStatusChange(module, previous, values, registry, userIds, time.Today);
+        foreach (var field in fields.Where(f => f.Status == FieldStatus.Active))
         {
             if (field.Id == wf.StatusFieldId || withStatus.Contains(field.Key) || FieldRules.IsComputed(field.Type)
                 || !values.TryGetValue(field.Key, out var raw) || !perms.CanSee(field)) continue;
-            var prev = previous.GetValueOrDefault(field.Key);
-            if (Same(raw, prev)) continue;
-            var ctx = new FieldTypeContext(field.Options.Select(o => o.Id).ToHashSet(), field.Options.Select(o => o.Id).ToHashSet(),
-                field.Options.ToDictionary(o => o.Id, o => o.Sequence), prev, userIds, null);
-            var normalized = registry.Get(field.Type).Normalize(raw, field, ctx);
-            if (normalized.IsValid && Same(normalized.Value, prev)) continue;
+            if (SameValue(field, raw, previous.GetValueOrDefault(field.Key), userIds)) continue;
             return true;
         }
         return false;
     }
 
-    /// <summary>空值（沒有、null）視為相同；字串、數字依值比，其餘比原文。</summary>
+    /// <summary>請求的值和存著的值相同：先比原文，不同再照欄位型別正規化後比（正規化失敗算不同）。</summary>
+    private bool SameValue(Field field, JsonElement? raw, JsonElement? prev, IReadOnlySet<string> userIds)
+    {
+        if (Same(raw, prev)) return true;
+        var ctx = new FieldTypeContext(field.Options.Select(o => o.Id).ToHashSet(), field.Options.Select(o => o.Id).ToHashSet(),
+            field.Options.ToDictionary(o => o.Id, o => o.Sequence), prev, userIds, null);
+        var normalized = registry.Get(field.Type).Normalize(raw, field, ctx);
+        return normalized.IsValid && Same(normalized.Value, prev);
+    }
+
+    /// <summary>空值（沒有、null）視為相同；字串、數字依值比（超出 decimal 範圍比不了就算不同，P2-04），其餘比原文。</summary>
     private static bool Same(JsonElement? a, JsonElement? b)
     {
         var x = a is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ? a : null;
@@ -115,14 +175,16 @@ public sealed class StateEditGate(
         return (x.Value.ValueKind, y.Value.ValueKind) switch
         {
             (JsonValueKind.String, JsonValueKind.String) => x.Value.GetString() == y.Value.GetString(),
-            (JsonValueKind.Number, JsonValueKind.Number) => x.Value.GetDecimal() == y.Value.GetDecimal(),
+            (JsonValueKind.Number, JsonValueKind.Number) =>
+                x.Value.TryGetDecimal(out var dx) && y.Value.TryGetDecimal(out var dy) ? dx == dy : x.Value.GetRawText() == y.Value.GetRawText(),
             _ => x.Value.GetRawText() == y.Value.GetRawText(),
         };
     }
 
-    /// <summary>403：訊息帶狀態名稱（使用者本來就看得到狀態，不洩漏）。</summary>
-    private static ServiceResult Forbidden(Module header, IReadOnlyDictionary<string, JsonElement?> values)
+    /// <summary>403：狀態欄位看得到時訊息帶狀態名稱；看不到時用不帶狀態的通用訊息（P1-05，不洩漏隱藏的狀態）。</summary>
+    private static ServiceResult Forbidden(Module header, IReadOnlyDictionary<string, JsonElement?> values, bool statusVisible)
     {
+        if (!statusVisible) return ServiceResult.Forbidden(MessageRef.Of(MessageText.StateEditForbiddenGeneric), Code);
         var wf = header.Workflow!;
         var state = StateOf(wf, values);
         object label = (object?)header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId)?.Options

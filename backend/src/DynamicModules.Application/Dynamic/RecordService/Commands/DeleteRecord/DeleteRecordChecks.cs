@@ -64,8 +64,8 @@ public sealed class DeleteRecordChecks(
         if (requireDisclosable && !await disclosure.AllVisibleAsync((plan.DeletedVia ?? []).Concat(cleared), ct))
             return (null, ServiceResult.Forbidden(MessageRef.Of(MessageText.DeletePreviewRestricted)));
 
-        // 連帶刪除（Cascade）或清空參照（SetNull）的記錄也要守狀態機的唯讀：在任何寫入之前檢查，有一筆被鎖就整個不做
-        if (await TouchesLockedRecordAsync(plan, record, ct) is { } lockedMessage) return (null, ServiceResult.Conflict(lockedMessage));
+        // 連帶刪除（Cascade）或清空參照（SetNull）的記錄也要守狀態機的唯讀與狀態的可修改群組：在任何寫入之前檢查，有一筆被鎖就整個不做
+        if (await TouchesLockedRecordAsync(plan, record, ct) is { } locked) return (null, locked);
 
         // 清空參照也算寫入：要清空的是凍結的貢獻欄位（貢獻者已關閉）就整筆不刪（共用主檔設計 §7 凍結第 5 點）；
         // 來源使用者看不到時只回通用訊息，不帶欄位標籤與應用程式名稱（複審 N2），鎖本身照擋
@@ -75,12 +75,12 @@ public sealed class DeleteRecordChecks(
     }
 
     /// <summary>
-    /// 連帶刪除或清空的記錄（去重，清空的排除已在刪除清單的）裡，有沒有處於狀態機唯讀狀態、或已記帳（事實鎖，設計 §4.7）的；
-    /// 有就回拒絕訊息，沒有回 null。每個模組只載入一次。
+    /// 連帶刪除或清空的記錄（去重，清空的排除已在刪除清單的）裡，有沒有目前使用者因狀態的可修改群組不能改的（403，gr1 P1-04）、
+    /// 處於狀態機唯讀狀態、或已記帳（事實鎖，設計 §4.7）的（409）；有就回拒絕，沒有回 null。每個模組只載入一次。
     /// 明細列沒有自己的狀態機也沒有自己的事實，要看表頭單據：往上找到表頭記錄，用表頭模組的狀態機與表頭的事實判斷（核心只支援一層明細）。
     /// 表頭已在刪除清單或就是被刪的根記錄時不重複查（它們本來就會被檢查）；找不到或已刪除的表頭略過。
     /// </summary>
-    private async Task<MessageRef?> TouchesLockedRecordAsync(DeletePlan plan, Record root, CancellationToken ct)
+    private async Task<ServiceResult?> TouchesLockedRecordAsync(DeletePlan plan, Record root, CancellationToken ct)
     {
         var checkedIds = plan.ToDelete.Select(r => r.Id).Append(root.Id).ToHashSet();
         var affected = plan.ToDelete.Concat(plan.ToClear.Select(c => c.Record).Where(r => !checkedIds.Contains(r.Id))).DistinctBy(r => r.Id);
@@ -97,8 +97,9 @@ public sealed class DeleteRecordChecks(
             if (m is null) continue;
             if (!ModuleRelations.IsDetail(m))
             {
-                if (m.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(r.ValuesJson))) return MessageRef.Of(MessageText.DeleteLockedReferenced);
-                if (await factLock.IsFrozenAsync(r.Id, ct)) return MessageRef.Of(MessageText.DeleteBookedReferenced);
+                if (await stateEdit.RejectAffectedAsync(m, r, ct) is { } groupLocked) return groupLocked;
+                if (m.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(r.ValuesJson))) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteLockedReferenced));
+                if (await factLock.IsFrozenAsync(r.Id, ct)) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteBookedReferenced));
                 continue;
             }
             var parentField = ModuleRelations.DetailFieldOf(m);
@@ -107,8 +108,10 @@ public sealed class DeleteRecordChecks(
                 || checkedIds.Contains(headerId) || !seenHeaders.Add(headerId)) continue;
             var header = await records.GetAsync(headerId, ct);
             if (header is null || header.DeleteFlag) continue;
-            if ((await ModuleOf(header.ModuleId))?.Workflow is { } hwf && hwf.IsLocked(RecordValueProcessor.Parse(header.ValuesJson))) return MessageRef.Of(MessageText.DeleteLockedReferenced);
-            if (await factLock.IsFrozenAsync(header.Id, ct)) return MessageRef.Of(MessageText.DeleteBookedReferenced);
+            var headerModule = await ModuleOf(header.ModuleId);
+            if (headerModule is not null && await stateEdit.RejectAffectedAsync(headerModule, header, ct) is { } headerGroupLocked) return headerGroupLocked;
+            if (headerModule?.Workflow is { } hwf && hwf.IsLocked(RecordValueProcessor.Parse(header.ValuesJson))) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteLockedReferenced));
+            if (await factLock.IsFrozenAsync(header.Id, ct)) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteBookedReferenced));
         }
         return null;
     }

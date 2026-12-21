@@ -6,7 +6,7 @@ namespace DynamicModules.Application.Common.Security;
 
 public class DynamicAccessGuard(
     ICurrentUser user, IProgramRepository programs, IPermissionRepository permissions, ISystemIdentity system,
-    FieldLocks locks, RollupSourceMasks sources, IModuleRepository modules, IRecordRepository records)
+    FieldLocks locks, RollupSourceMasks sources, IModuleRepository modules, IRecordRepository records, IAppRepository apps)
     : IDynamicAccessGuard
 {
     /// <summary>事件效果的系統身分：所有動作、不限資料範圍、沒有隱藏或唯讀欄位（設計 §4.2）。</summary>
@@ -63,7 +63,14 @@ public class DynamicAccessGuard(
         var groups = Dynamic.WorkflowService.StateEditGate.GroupsOf(header, Dynamic.RecordService.RecordValueProcessor.Parse(record.ValuesJson));
         if (groups is null || system.Active) return true;
         if (record.ModuleId != header.Id) return false;
-        var plan = Dynamic.WorkflowService.StateEditGate.Plan(groups, await permissions.LoadInputsAsync(user.UserId, header, ct), header);
+        var inputs = await permissions.LoadInputsAsync(user.UserId, header, ct);
+        // 共用主檔身分以應用程式種類為準（同 MasterGrants.IsMasterModuleAsync），不從權限輸入有沒有逐動作範圍推斷
+        var sharedMaster = (await apps.ListAsync(ct)).Any(a => a.Kind == AppKind.Master && a.Modules.Any(m => m.ModuleId == header.Id));
+        IReadOnlyDictionary<long, IReadOnlySet<string>>? members = null;
+        if (Dynamic.WorkflowService.StateEditGate.NeedsGroupMembers(groups, inputs, header))
+            members = (await permissions.ListMembershipsAsync(ct)).Where(m => groups.Contains(m.GroupId)).GroupBy(m => m.GroupId)
+                .ToDictionary(g => g.Key, g => (IReadOnlySet<string>)g.Select(m => m.UserId).ToHashSet(StringComparer.Ordinal));
+        var plan = Dynamic.WorkflowService.StateEditGate.Plan(groups, inputs, header, sharedMaster, members);
         if (plan.Bypass) return true;
         foreach (var scope in plan.Scopes)
             if (await records.InScopeAsync(scope, header.Id, record.Id, ct)) return true;

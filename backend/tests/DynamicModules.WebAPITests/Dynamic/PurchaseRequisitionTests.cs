@@ -461,7 +461,7 @@ public class PurchaseRequisitionTests : IClassFixture<TestApp>
             values = new Dictionary<string, object> { [w.PrLine["數量"]] = 99 },
             rowVersion = line.GetProperty("rowVersion").GetString()
         });
-        ((int)direct.StatusCode).Should().BeOneOf([403, 404], await direct.Content.ReadAsStringAsync());
+        direct.StatusCode.Should().Be(HttpStatusCode.NotFound, "明細模組不能直接讀寫（RecordReadGate），與不存在相同；" + await direct.Content.ReadAsStringAsync());
         Dec(Lines(w, await ReadAsync(_admin, id))[0], w.PrLine["數量"]).Should().Be(9);
 
         var res = await PutAsync(_admin, await ReadAsync(_admin, id), new() { [w.Pr["備註"]] = "系統管理員補充" });

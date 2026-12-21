@@ -410,7 +410,7 @@ WebAPITests.Dynamic.ConversionWherePackageTests	4
 WebAPITests.Dynamic.CrmDesignCaseAppTests	17
 WebAPITests.Dynamic.CrmMasterTests	11
 WebAPITests.Dynamic.CrmSalesAppTests	172
-WebAPITests.Dynamic.DataFeedTests	33
+WebAPITests.Dynamic.DataFeedTests	38
 WebAPITests.Dynamic.DemoDataApiTests	2000
 WebAPITests.Dynamic.DemoSeedOnStartupApiTests	2000
 WebAPITests.Dynamic.DemoTemplatesTests	16
@@ -529,7 +529,7 @@ WebAPITests.Dynamic.SharedMasterImportTests	27
 WebAPITests.Dynamic.SharedMasterMergeTests	35
 WebAPITests.Dynamic.SharedMasterOpenTests	32
 WebAPITests.Dynamic.SharedMasterPermissionTests	46
-WebAPITests.Dynamic.StateEditGroupTests	6
+WebAPITests.Dynamic.StateEditGroupTests	16
 WebAPITests.Dynamic.SubLineConversionCoreTests	25
 WebAPITests.Dynamic.SubLineCoreTests	4
 WebAPITests.Dynamic.SubLineSchemaTests	104

@@ -53,9 +53,11 @@ public partial class AppUpgradeFlowTests
         warnings.Should().Contain(x => x.Contains("deal") && x.Contains("check") && !x.Contains("只有系統管理員能改"), string.Join("\n", warnings));
     }
 
-    /// <summary>T-GR16：匯出把群組 Id 轉回群組代號，整份仍是合法套件；空清單照實匯出並警告（套件不收空清單，開啟前要先指定）。</summary>
+    /// <summary>
+    /// T-GR16：匯出把群組 Id 轉回群組代號，整份仍是合法套件；刪掉應用程式後拿匯出檔重新匯入、開啟，清單照原樣回來（往返）。
+    /// </summary>
     [Fact]
-    public async Task EditGroups_Export_WritesGroupCodes_EmptyListWarns()
+    public async Task EditGroups_Export_WritesGroupCodes_AndRoundTrips()
     {
         await OpenAsync(EditGroups(("sent", ["lead"])));
         var res = await _rig.Admin.GetAsync($"{SharedMasterRig.Apps}/{Id}/export");
@@ -71,7 +73,33 @@ public partial class AppUpgradeFlowTests
         parsed.Errors.Should().BeEmpty();
         AppPackageValidator.Validate(parsed.V2!).Errors.Should().BeEmpty();
 
-        // 群組被刪光（同交易從清單移除）後是空清單：照實匯出、加警告
+        // 往返：刪掉應用程式，拿匯出檔重新匯入、開啟
+        await _rig.CloseOkAsync(Id);
+        await _rig.DeleteAppOkAsync(Id);
+        // 刪掉應用程式後套件檔仍在：同版號再匯入會 409，改成下一個版號當新版匯入
+        exported["manifest"]!["version"] = "1.0.1";
+        var reimported = await _rig.Admin.PostAsync($"{SharedMasterRig.Apps}/packages/import",
+            new StringContent(exported.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+        reimported.IsSuccessStatusCode.Should().BeTrue(await reimported.Content.ReadAsStringAsync());
+        var map = codes.ToDictionary(c => c, c => c switch
+        {
+            "lead" => (object)new { mode = "map", groupId = _rig.GroupId("ops-manager") },
+            "sales" => new { mode = "map", groupId = _rig.GroupId("sales-manager") },
+            "wh" => new { mode = "map", groupId = _rig.GroupId("warehouse") },
+            _ => new { mode = "map", groupId = _rig.GroupId(c.Replace('_', '-')) },   // 匯出的代號是群組 Key（連字號換成底線）
+        });
+        await _rig.OpenOkAsync(Id, new { groupMap = map });
+        WorkflowOf().EditGroupsOf(Option("sent")).Should().Equal(_rig.GroupId("ops-manager"));
+    }
+
+    /// <summary>
+    /// P2-02：群組被刪光（同交易從清單移除）後狀態的清單是空的，這樣的套件無法再開啟（套件不收空清單、也不能退回「全部人」），
+    /// 所以整份拒絕匯出（400），列出要先到狀態流程重選群組的狀態；警告端點同樣拒絕。
+    /// </summary>
+    [Fact]
+    public async Task EditGroups_Export_EmptyListIsRejected()
+    {
+        await OpenAsync(EditGroups(("sent", ["lead"])));
         var ops = _rig.GroupId("ops-manager");
         var wfId = WorkflowOf().Id;
         _rig.Db(db =>
@@ -79,7 +107,14 @@ public partial class AppUpgradeFlowTests
             var wf = db.Set<DynamicModules.Domain.Entities.Dynamic.Workflow>().Single(w => w.Id == wfId);
             wf.States = [.. wf.States.Select(s => s.EditGroupIds is { } ids ? s with { EditGroupIds = [.. ids.Where(g => g != ops)] } : s)];
         });
-        (await ExportWarningsAsync(_rig.Admin, Id)).Should().Contain(x => x.Contains("sent"));
+        foreach (var path in new[] { "export", "export/warnings" })
+        {
+            var res = await _rig.Admin.GetAsync($"{SharedMasterRig.Apps}/{Id}/{path}");
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+            body.Should().Contain("案件").And.Contain("已送出").And.Contain("狀態流程");
+            body.Should().NotContain("草稿", "只列空清單的狀態");
+        }
     }
 
     /// <summary>T-GR19：新版替既有狀態加可修改群組只列出（stateEditGroups，不可勾）；新版新增的狀態帶清單照常套用並對應群組。</summary>

@@ -678,16 +678,21 @@ public static class AppJson
         }
     }
 
-    /// <summary>格式 38（gr1 K-01）：狀態的 editGroups（可修改的群組）；37 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。</summary>
+    /// <summary>
+    /// 格式 38（gr1 K-01）：狀態的 editGroups（可修改的群組）；37 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。
+    /// 38 起明確寫 null 也拒絕（P2-01）：反序列化後 null 和沒寫分不出來，會被當成「有修改權限的人都能改」；與 app.schema.json（只收陣列）一致。
+    /// </summary>
     internal static List<string> Format38KeysInOlderFormat(JsonObject obj, int version)
     {
         var errors = new List<string>();
-        if (version >= AppPackageValidator.EditGroupsFormatVersion) return errors;
+        var newer = version >= AppPackageValidator.EditGroupsFormatVersion;
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
         static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
         foreach (var w in Objects(obj["workflows"]))
-            foreach (var st in Objects(w["states"]).Where(st => st.ContainsKey("editGroups")))
-                errors.Add($"workflows[{Code(w, "module")}].states[{Code(st, "option")}].editGroups: formatVersion {AppPackageValidator.EditGroupsFormatVersion} 才支援 editGroups");
+            foreach (var st in Objects(w["states"]).Where(st => st.ContainsKey("editGroups") && (!newer || st["editGroups"] is null)))
+                errors.Add($"workflows[{Code(w, "module")}].states[{Code(st, "option")}].editGroups: " + (newer
+                    ? "不能是 null，不限群組時省略"
+                    : $"formatVersion {AppPackageValidator.EditGroupsFormatVersion} 才支援 editGroups"));
         return errors;
     }
 

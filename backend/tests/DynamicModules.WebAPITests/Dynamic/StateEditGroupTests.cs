@@ -18,12 +18,18 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 驗收 T-GR04、T-GR08、T-GR10、T-GR13、T-GR15（設計器）、T-GR18、T-GR20。範圍查詢進 PostgreSQL 雙跑集。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class StateEditGroupTests(TestApp app) : IClassFixture<TestApp>
+public partial class StateEditGroupTests(TestApp app) : IClassFixture<TestApp>
 {
     private readonly HttpClient _admin = app.AsUser("admin");
 
     private sealed record Doc(string Key, string Title, string Note, string Status, long StatusId, long AttachmentId,
-        long Draft, long Submitted, long Review, long Closed, long Sales, long Manager, long Viewer);
+        long Draft, long Submitted, long Review, long Closed, long Sales, long Manager, long Viewer)
+    {
+        /// <summary>數字欄位（P2-04 超出範圍的比對）。</summary>
+        public string Num { get; init; } = "";
+        /// <summary>參照另一個模組的欄位（P1-04 連帶刪除、清空）；沒帶 refModule 時是空字串。</summary>
+        public string Ref { get; init; } = "";
+    }
 
     private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };
 
@@ -38,12 +44,18 @@ public class StateEditGroupTests(TestApp app) : IClassFixture<TestApp>
     private static object Priv(bool delete = false) =>
         new { read = true, add = true, edit = true, delete, printExport = false, pricing = false, approve = false };
 
-    private async Task<Doc> SetupAsync(bool salesDelete = false, object[]? users = null)
+    /// <param name="salesScope">sales 群組的資料範圍（P1-03 用 group）。</param>
+    /// <param name="fields">依狀態欄位 Id 給欄位權限（P1-02、P1-05 把狀態欄位設成唯讀或隱藏）。</param>
+    /// <param name="refModule">有值時加一個參照它的欄位，刪除行為照 <paramref name="onDelete"/>。</param>
+    private async Task<Doc> SetupAsync(bool salesDelete = false, object[]? users = null, string salesScope = "own",
+        Func<long, object[]>? fields = null, string? refModule = null, string onDelete = "cascade")
     {
         var key = await CreateModule(_admin);
         var status = await AddField(_admin, key, "enum");
         var note = await AddField(_admin, key, "text");
         var attachment = await AddField(_admin, key, "attachment");
+        var num = await AddField(_admin, key, "decimal");
+        var reference = refModule is null ? default : await AddField(_admin, key, "reference", new { refTarget = new { kind = "module", key = refModule }, onDelete });
         var draft = await OptionAsync(status.Id, "草稿");
         var submitted = await OptionAsync(status.Id, "已送出");
         var review = await OptionAsync(status.Id, "審查中");
@@ -54,11 +66,11 @@ public class StateEditGroupTests(TestApp app) : IClassFixture<TestApp>
         {
             groups = new[]
             {
-                new { groupId = sales, privileges = Priv(salesDelete), scope = "own" },
+                new { groupId = sales, privileges = Priv(salesDelete), scope = salesScope },
                 new { groupId = manager, privileges = Priv(true), scope = "all" },
                 new { groupId = viewer, privileges = Priv(), scope = "all" }
             },
-            users = users ?? [], fields = Array.Empty<object>(), options = Array.Empty<object>()
+            users = users ?? [], fields = fields?.Invoke(status.Id) ?? [], options = Array.Empty<object>()
         });
         perms.StatusCode.Should().Be(HttpStatusCode.OK, await perms.Content.ReadAsStringAsync());
         var saved = await _admin.PutAsJsonAsync($"{Base}/modules/{key}/workflow", new
@@ -76,7 +88,10 @@ public class StateEditGroupTests(TestApp app) : IClassFixture<TestApp>
             }
         });
         saved.StatusCode.Should().Be(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
-        return new Doc(key, await TitleKey(_admin, key), note.Key, status.Key, status.Id, attachment.Id, draft, submitted, review, closed, sales, manager, viewer);
+        return new Doc(key, await TitleKey(_admin, key), note.Key, status.Key, status.Id, attachment.Id, draft, submitted, review, closed, sales, manager, viewer)
+        {
+            Num = num.Key, Ref = reference.Key ?? "",
+        };
     }
 
     private static async Task<JsonElement> CreateAsync(HttpClient c, Doc d, string title)
