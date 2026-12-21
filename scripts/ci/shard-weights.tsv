@@ -89,6 +89,7 @@ ApplicationTests.Dynamic.DeactivatedUserTests	0
 ApplicationTests.Dynamic.Demo.AccountingScenarioTests	11	demo-a
 ApplicationTests.Dynamic.Demo.ApprovalReminderAndGraphDemoTests	1	demo-a
 ApplicationTests.Dynamic.Demo.BoardDemoSeedTests	1	demo-a
+ApplicationTests.Dynamic.Demo.BoardReadTimeoutTests	1.5	demo-a
 ApplicationTests.Dynamic.Demo.CampaignTaskScenarioTests	1	demo-a
 ApplicationTests.Dynamic.Demo.CrmScenarioTests	1	demo-a
 ApplicationTests.Dynamic.Demo.DemoDashboardsTests	2	demo-a
@@ -98,6 +99,7 @@ ApplicationTests.Dynamic.Demo.DemoGenerationSharedTests	403	demo-a
 ApplicationTests.Dynamic.Demo.DemoGenerationShiftedTodayTests	720	demo-b
 ApplicationTests.Dynamic.Demo.DemoGenerationStepScopeTests	293
 ApplicationTests.Dynamic.Demo.DemoGenerationTests	950
+ApplicationTests.Dynamic.Demo.DemoMcpConnectorTests	0.5	demo-a
 ApplicationTests.Dynamic.Demo.DemoOldCrmUpgradeTests	40	demo-a
 ApplicationTests.Dynamic.Demo.DemoOrganizationSetupTests	0
 ApplicationTests.Dynamic.Demo.DemoOrganizationTests	1	demo-a
@@ -108,6 +110,7 @@ ApplicationTests.Dynamic.Demo.DemoReportsTests	0	demo-a
 ApplicationTests.Dynamic.Demo.DemoStructureSharedMasterPreflightTests	40	demo-a
 ApplicationTests.Dynamic.Demo.DemoStructureTests	4	demo-a
 ApplicationTests.Dynamic.Demo.DemoTimelineTests	0
+ApplicationTests.Dynamic.Demo.DemoWorkCalendarTests	1.5	demo-a
 ApplicationTests.Dynamic.Demo.DesignCaseFlowTests	0	demo-b
 ApplicationTests.Dynamic.Demo.DesignCaseLiveApproveTests	40	demo-b
 ApplicationTests.Dynamic.Demo.DesignCaseLiveRejectTests	40	demo-b
@@ -117,19 +120,23 @@ ApplicationTests.Dynamic.Demo.EquipmentCareQualityScenarioTests	2	demo-b
 ApplicationTests.Dynamic.Demo.EventNoticeFlowScenarioTests	0	demo-a
 ApplicationTests.Dynamic.Demo.EventRegistrationScenarioTests	1	demo-a
 ApplicationTests.Dynamic.Demo.InventoryPoApprovalScenarioTests	1	demo-b
+ApplicationTests.Dynamic.Demo.LotScenarioTests	1.4	demo-a
 ApplicationTests.Dynamic.Demo.MasterScenarioTests	2	demo-a
 ApplicationTests.Dynamic.Demo.MesInventoryScenarioTests	6	demo-b
 ApplicationTests.Dynamic.Demo.OrderAmendScenarioTests	17	demo-b
 ApplicationTests.Dynamic.Demo.OrderRepairScenarioTests	4	demo-b
 ApplicationTests.Dynamic.Demo.Pb1DemoSeedTests	26	demo-a
 ApplicationTests.Dynamic.Demo.Pb2DemoSeedTests	1	demo-a
+ApplicationTests.Dynamic.Demo.PeriodCloseScenarioTests	3.3	demo-a
 ApplicationTests.Dynamic.Demo.QualityInspectionScenarioTests	1	demo-b
+ApplicationTests.Dynamic.Demo.RequisitionScenarioTests	1.9	demo-a
 ApplicationTests.Dynamic.Demo.ReservationScenarioTests	1	demo-b
 ApplicationTests.Dynamic.Demo.ReturnScenarioTests	4	demo-b
 ApplicationTests.Dynamic.Demo.ShipmentScenarioTests	92	demo-b
 ApplicationTests.Dynamic.Demo.ShowcaseDemoSeedTests	1	demo-b
 ApplicationTests.Dynamic.Demo.StockDocScenarioTests	3	demo-b
 ApplicationTests.Dynamic.Demo.TaskBoardScenarioTests	0	demo-b
+ApplicationTests.Dynamic.Demo.TaxCurrencyScenarioTests	1	demo-a
 ApplicationTests.Dynamic.Demo.UnitScenarioTests	5	demo-b
 ApplicationTests.Dynamic.DetailAccessTests	4
 ApplicationTests.Dynamic.DetailFieldRulesTests	3
@@ -420,7 +427,7 @@ WebAPITests.Dynamic.IntegrationConversionTests	94
 WebAPITests.Dynamic.IntegrationEventLifecycleTests	72
 WebAPITests.Dynamic.InventoryAppTests	200
 WebAPITests.Dynamic.InventoryApprovalTests	93
-WebAPITests.Dynamic.InventoryConcurrencyTests	230
+WebAPITests.Dynamic.InventoryConcurrencyTests	417
 WebAPITests.Dynamic.InventoryCurrencyTests	113
 WebAPITests.Dynamic.InventoryLotTests	223
 WebAPITests.Dynamic.ItemMasterTests+Part1	255
@@ -525,7 +532,7 @@ WebAPITests.Dynamic.SuggestCoreTests	15
 WebAPITests.Dynamic.TaskBoardApiTests	8
 WebAPITests.Dynamic.TaskCommentAttachmentsApiTests	12
 WebAPITests.Dynamic.TaskReportsApiTests	10
-WebAPITests.Dynamic.TaskRuleConcurrencyTests	11
+WebAPITests.Dynamic.TaskRuleConcurrencyTests	40
 WebAPITests.Dynamic.TasksApiTests	8
 WebAPITests.Dynamic.TemplateExportTests	13
 WebAPITests.Dynamic.TemplateImportTests	29
