@@ -296,14 +296,50 @@ public class S4p2CoreTests : PartnerEventTestKit
         whole.GetProperty("qty").GetDecimal().Should().Be(10m);
     }
 
+    /// <summary>根記錄讀不到（模組沒有讀取權、不在範圍、不存在）一律 404 且內容相同；讀得到根記錄後，結構欄位被隱藏才 403（修正第二輪）。</summary>
     [Fact]
-    public async Task Explode_NoRead_403_UnknownStructure_404()
+    public async Task Explode_NoRead_404SameAsMissing_HiddenStructureField403_UnknownStructure_404()
     {
         await OpenPackageAsync();
         var plan = await PlanAsync(await PartAsync("甲"), "V1", "2026-01-01");
-        (await App.AsUser("sales01").GetAsync($"{Base}/structures/plan/explode?record={plan}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var sales = App.AsUser("sales01");
+        var noRead = await Body(await sales.GetAsync($"{Base}/structures/plan/explode?record={plan}"), HttpStatusCode.NotFound);
+        var missing = await Body(await sales.GetAsync($"{Base}/structures/plan/explode?record=999999"), HttpStatusCode.NotFound);
+        Strip(noRead).Should().Be(Strip(missing), "讀不到與不存在的回應要一樣");
         (await Admin.GetAsync($"{Base}/structures/nope/explode?record={plan}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        GrantReadOnly(S.Plan);
+        GrantReadOnly(S.PlanPart);
+        GrantReadOnly(S.Part);
+        await GetOkAsync(App, sales, $"{Base}/structures/plan/explode?record={plan}");
+        await HideFromNonMisAsync(S.Plan, "baseQty");
+        await Body(await sales.GetAsync($"{Base}/structures/plan/explode?record={plan}"), HttpStatusCode.Forbidden);
     }
+
+    /// <summary>
+    /// 兩個應用程式宣告同一個代號：讀者只讀得到 A。對 B 的既有記錄與不存在的 Id 展開，回應要相同（404），
+    /// 不能用 403／404 分辨「讀不到的記錄」與「不存在的記錄」（修正第二輪 P1）。
+    /// </summary>
+    [Fact]
+    public async Task Explode_SameCodeTwoApps_UnreadableRecordLooksMissing()
+    {
+        await OpenPackageAsync();
+        await ImportOkAsync(S.Package().Replace(S.Id, S.Id + "-b").Replace("\"s4-", "\"s4b-").Replace("\"job-steps-", "\"b-job-steps-"));
+        await OpenAsync(S.Id + "-b");
+        var other = await CreateAsync("s4b-part", new() { ["name"] = "另一個" });
+        var hidden = await CreateAsync("s4b-plan", new() { ["part"] = other, ["label"] = "B", ["from"] = "2026-01-01", ["baseQty"] = 1 });
+        GrantReadOnly(S.Plan);
+        GrantReadOnly(S.PlanPart);
+        GrantReadOnly(S.Part);
+        var sales = App.AsUser("sales01");
+
+        var missing = await Body(await sales.GetAsync($"{Base}/structures/plan/explode?record=999999"), HttpStatusCode.NotFound);
+        var unreadable = await Body(await sales.GetAsync($"{Base}/structures/plan/explode?record={hidden}"), HttpStatusCode.NotFound);
+        Strip(unreadable).Should().Be(Strip(missing));
+    }
+
+    /// <summary>拿掉每次不同的追蹤碼，比回應內容。</summary>
+    private static string Strip(string body) => System.Text.RegularExpressions.Regex.Replace(body, "\"traceId\":\"[^\"]*\",?", "");
 
     [Fact]
     public async Task Schema_ExposesCopyAndStructures()

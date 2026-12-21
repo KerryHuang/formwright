@@ -23,10 +23,11 @@ public sealed record ExplodeResponse(
     string Structure, long RecordId, string Title, string? Label, long? OutputId, string? OutputTitle, decimal Qty, string Date, List<ExplodeRow> Rows);
 
 /// <summary>
-/// 權限：表頭模組 Read（含明細）、記錄在讀取範圍內；結構用到的欄位任一對讀者隱藏就 403（展開結果會透露它們的值）。
+/// 權限：根記錄讀不到（不存在、不屬於這個代號的任何結構、表頭模組沒有 Read、不在讀取範圍）一律 404 且回應相同，不透露記錄是否存在；
+/// 確認根記錄讀得到之後，明細沒有 Read 或結構用到的欄位任一對讀者隱藏才 403（展開結果會透露它們的值）。
 /// 下層只用讀者範圍內的表頭（看不到的版本當成不存在）；元件與單位的標題只在讀者看得到時帶出，否則是 #Id；
 /// 起點記錄的標題同記錄回應：標題欄位或標題樣板用到的欄位對讀者隱藏時是空字串。
-/// 同一個代號可能由不同應用程式宣告：依起點記錄的模組取那一份。明確給的數量要大於 0；結果超過 <see cref="MaxRows"/> 列整個 409，不回部分結果。
+/// 同一個代號可能由不同應用程式宣告：依起點記錄的模組取那一份，沒有對應就當讀不到。明確給的數量要大於 0；結果超過 <see cref="MaxRows"/> 列整個 409，不回部分結果。
 /// </summary>
 public class ExplodeStructureHandler(
     StructureCatalog catalog, IDynamicAccessGuard guard, IRecordRepository records, References.LookupReader reader, Common.Time.IBusinessTime time)
@@ -41,12 +42,14 @@ public class ExplodeStructureHandler(
     {
         if (request.Qty is <= 0)
             return ServiceResult.Invalid("qty", MessageRef.Of(MessageText.StructureQtyNotPositive));
-        var root = await records.GetAsync(request.Record, ct);
-        // 同代號的結構先依起點記錄的模組取；記錄不屬於任何一份時取第一份，交後面的範圍檢查回 404（不透露記錄是否存在）
-        if (await catalog.FindAsync(request.Code, root?.ModuleId, ct) is not { } st)
+        if (!await catalog.AnyAsync(request.Code, ct))
             return ServiceResult.NotFound(MessageRef.Of(MessageText.StructureNotFound), MessageText.StructureNotFound);
+        // 根記錄讀不到的各種情況回同一個 404：先確認記錄存在、屬於這個代號的結構、表頭模組可讀、在讀取範圍，才看結構欄位與明細權限
+        static ServiceResult Unreadable() => ServiceResult.NotFound(MessageRef.Of(MessageText.ResourceNotFound));
+        var root = await records.GetAsync(request.Record, ct);
+        if (root is null || root.DeleteFlag || await catalog.FindAsync(request.Code, root.ModuleId, ct) is not { } st) return Unreadable();
         var access = await guard.AuthorizeAsync(st.Header, PermissionAction.Read, ct);
-        if (access.Denied is { } denied) return denied;
+        if (access.Denied is not null || !await records.InScopeAsync(access.Permissions!, st.Header, root, ct)) return Unreadable();
         var lineAccess = await guard.AuthorizeDetailAsync(st.Header, st.Lines, PermissionAction.Read, ct);
         if (lineAccess.Denied is { } lineDenied) return lineDenied;
         var perms = access.Permissions!;
@@ -55,8 +58,6 @@ public class ExplodeStructureHandler(
         var lineFields = new[] { st.Component, st.Qty, st.Scrap, st.Unit }.OfType<Field>();
         if (headerFields.Any(f => !perms.CanSee(f)) || lineFields.Any(f => !linePerms.CanSee(f))) return ServiceResult.Forbidden();
 
-        if (root is null || root.DeleteFlag || root.ModuleId != st.Header.Id || !await records.InScopeAsync(perms, st.Header, root, ct))
-            return ServiceResult.NotFound(MessageRef.Of(MessageText.ResourceNotFound));
         var date = request.Date ?? time.Today;
         var rootValues = RecordValueProcessor.Parse(root.ValuesJson);
         var qty = request.Qty ?? ResolvedStructure.Number(rootValues.GetValueOrDefault(st.Base.Key)) ?? 0;
