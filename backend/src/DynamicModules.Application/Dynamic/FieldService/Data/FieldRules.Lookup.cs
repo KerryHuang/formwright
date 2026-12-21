@@ -43,7 +43,8 @@ public static partial class FieldRules
             {
                 { EqSpecial: LookupMatchItem.Self } => left is { Type: FieldType.Reference } && left.Config.RefTarget?.Key == module.Key,
                 { EqFieldId: not null } => right is not null && SameShape(left, right.Type, right.Config),
-                _ => match.Const is not null
+                // 下拉欄位的常數要是它的選項（opt_<Id>，s4p2：套件的選項代號在開啟時換成 Id）；否則永遠比不到，不能默默接受
+                _ => match.Const is not null && (left.Type != FieldType.Enum || IsOptionOf(left, match.Const.Value))
             };
             if (!ok) return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, left?.LabelI18n.Resolve(lc) ?? Number(match.FieldId)));
         }
@@ -58,7 +59,13 @@ public static partial class FieldRules
                 || !SameShape(candidateField, FieldType.Reference, config)))
             return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCandidatesInvalid,
                 Active(source, candidateFieldId)?.LabelI18n.Resolve(lc) ?? Number(candidateFieldId)));
-        if (lookup.ValueFieldId is { } valueId)
+        // 取記錄本身（s4p2 C-01 擴充）：本欄位要是指向查表模組的參照
+        if (lookup.ValueIsSelf)
+        {
+            if (field.Type != FieldType.Reference || config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } self || self.Key != source.Key)
+                return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupValueTypeMismatch, LookupConfig.SelfValue));
+        }
+        else if (lookup.ValueFieldId is { } valueId)
         {
             if (Active(source, valueId) is not { } value || !SameShape(value, field.Type, config))
                 return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupValueTypeMismatch,
@@ -122,6 +129,10 @@ public static partial class FieldRules
         return lookup.CandidateFieldId is not { } candidateId
             || Active(source, candidateId) is { } candidate && SameShape(candidate, baseField.Type, baseField.Config);
     }
+
+    private static bool IsOptionOf(Field field, JsonElement value) =>
+        value.ValueKind == JsonValueKind.String && value.GetString() is { } text && text.StartsWith("opt_", StringComparison.Ordinal)
+        && long.TryParse(text.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out var id) && field.Options.Any(o => o.Id == id);
 
     private static Field? Active(Module module, long fieldId) =>
         module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active);

@@ -328,7 +328,8 @@ public sealed partial class AppExporter(
             groups, moduleList, fieldAccess, optionScopes, reportList, null, workflows, conversionList, eventList, printList,
             checkList, ledgerList, ExportIntegrations(app, integrationConversions), contributions, taskRuleList, approvalList)
         { SeedRecords = DeclaredSeeds(declared, moduleList), Feeds = DataFeedService.FeedDeclarations.Parse(app.FeedsJson) is { Count: > 0 } feeds ? feeds : null,
-          PeriodLocks = lockList.Count > 0 ? lockList : null, TraceTotals = traceTotalList.Count > 0 ? traceTotalList : null };
+          PeriodLocks = lockList.Count > 0 ? lockList : null, TraceTotals = traceTotalList.Count > 0 ? traceTotalList : null,
+          Structures = StructureService.StructureDeclarations.Parse(app.StructuresJson) is { Count: > 0 } structures ? structures : null };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
         return new Exported(package, warnings, [.. exported.Errors, .. approvalErrors]) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
     }

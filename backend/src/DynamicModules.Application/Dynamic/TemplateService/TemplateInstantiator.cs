@@ -245,6 +245,13 @@ public sealed class TemplateInstantiator(
                 m.Icon, m.Section, m.TitleField is null ? null : map.Fields[TemplateGraph.Qualify(m.Code, m.TitleField)], titleTemplate,
                 m.TasksEnabled), ct);
             if ((failed = Fail(r, m.Code, $"{m.Code}.")) is not null) return failed;
+            // 複製記錄（s4p2 K-04）：只能由套件宣告，不走設計器指令；重設欄位代號換成 Id（套件驗證已確認都是本模組表頭欄位）
+            if (m.Copy is { } copy && await modules.GetByKeyAsync(map.Key(m.Code), includeChildren: false, ct) is { } copyTarget)
+            {
+                copyTarget.Copy = new ModuleCopy(copy.Enabled,
+                    (copy.Reset ?? []).Select(code => map.Fields.TryGetValue(TemplateGraph.Qualify(m.Code, code), out var id) ? id : 0).Where(id => id > 0).ToList());
+                await uow.CommitAsync(ct);
+            }
         }
 
         // 8. 規則（引用被排除欄位的整條不建）
@@ -475,7 +482,8 @@ public sealed class TemplateInstantiator(
             || TemplateGraph.ConfigObject(f.Config, "linePick") is not null
             || TemplateGraph.ConfigObject(f.Config, "lookup") is not null
             || TemplateGraph.ConfigObject(f.Config, "scaleFrom") is not null
-            || TemplateGraph.ConfigArray(f.Config, "defaultChain") is not null);
+            || TemplateGraph.ConfigArray(f.Config, "defaultChain") is not null
+            || TemplateGraph.ConfigObject(f.Config, "lockWhenReferenced") is not null);
 
     /// <summary>內層指令失敗：400 的鍵加前綴，404／409 的訊息前面加模組代號，其他原樣。</summary>
     private static ServiceResult? Fail(ServiceResult r, string moduleCode, string keyPrefix)
@@ -581,6 +589,8 @@ public sealed class TemplateInstantiator(
                 if (node.Remove("linePick")) node["readOnly"] = true;
                 node.Remove("lookup"); // 查表引用本模組、表頭與查表模組的欄位（s2g1 C-01）
                 node.Remove("scaleFrom"); // 位數來源引用本模組、表頭或參照目標的欄位（s2g1 C-02）
+                // 只鎖值轉移（s4p2 K-03）引用本欄位的選項，選項建好後第二輪才寫；第一輪不鎖（建立期間沒有引用者）
+                if (node["lockWhenReferenced"] is JsonObject) node.Remove("lockWhenReferenced");
             }
             else
             {
@@ -615,6 +625,13 @@ public sealed class TemplateInstantiator(
                 if (node["defaultChain"] is JsonArray chain) node["defaultChain"] = DefaultChain(m, chain);
                 if (node["lookup"] is JsonObject lookup) node["lookup"] = Lookup(m, lookup);
                 if (node["scaleFrom"] is JsonObject scale) node["scaleFrom"] = ScaleFrom(m, scale);
+                if (node["lockWhenReferenced"] is JsonObject lockConfig && lockConfig["transitions"] is JsonArray transitions)
+                {
+                    // 選項代號換成 Id；換不到給 0，轉移永遠不成立前先由套件驗證擋下（V37），這裡不默默拿掉
+                    long Option(JsonNode? code) => Str(code) is { } c && Options.TryGetValue($"{m}.{c}", out var id) ? id : 0;
+                    lockConfig["transitions"] = new JsonArray(transitions.Select(t =>
+                        (JsonNode?)new JsonObject { ["from"] = Option(t?["from"]), ["to"] = Option(t?["to"]) }).ToArray());
+                }
             }
             // formula、rollup 只在公式、彙總欄位才是引用（TemplateGraph 的定義）
             if (TemplateGraph.FormulaOf(f) is not null && Str(node["formula"]) is { } formula)
@@ -814,14 +831,15 @@ public sealed class TemplateInstantiator(
                     if (eq == LookupMatchItem.Self) converted["eqSpecial"] = eq;
                     else { converted["eqFieldId"] = Own(eq); converted["eqParent"] = OnParent(eq); }
                 }
-                else converted["const"] = item?["const"]?.DeepClone();
+                else converted["const"] = LookupConst(Str(item?["field"]), item?["const"]);
                 match.Add(converted);
             }
             var result = new JsonObject
             {
                 ["moduleId"] = Str(lookup["module"]) is { } module && Modules.TryGetValue(module, out var found) ? found.Id : 0,
                 ["match"] = match,
-                ["valueFieldId"] = Optional(lookup["value"]),
+                // value "$id"（格式 37）：取查到那一列本身，存成 0（LookupConfig.SelfValueFieldId）
+                ["valueFieldId"] = Str(lookup["value"]) == LookupConfig.SelfValue ? LookupConfig.SelfValueFieldId : Optional(lookup["value"]),
                 ["candidateFieldId"] = Optional(lookup["candidates"]),
                 ["activeFieldId"] = Optional(lookup["activeField"]),
                 ["except"] = lookup["except"]?.GetValue<bool>() ?? false,
@@ -830,7 +848,8 @@ public sealed class TemplateInstantiator(
             if (lookup["date"] is JsonObject date)
                 result["date"] = new JsonObject
                 {
-                    ["fieldId"] = At(Str(date["field"])), ["onOrBeforeFieldId"] = Own(Str(date["onOrBefore"])), ["parent"] = OnParent(Str(date["onOrBefore"]))
+                    ["fieldId"] = At(Str(date["field"])), ["onOrBeforeFieldId"] = Own(Str(date["onOrBefore"])), ["parent"] = OnParent(Str(date["onOrBefore"])),
+                    ["orToday"] = date["orToday"] is JsonValue today && today.TryGetValue<bool>(out var t) && t
                 };
             if (lookup["baseline"] is JsonObject baseline)
             {
@@ -947,6 +966,16 @@ public sealed class TemplateInstantiator(
             else if (obj["value"] is { } v && field is not null && _templateFields.TryGetValue(field, out var tf) && TemplateGraph.IsOptionField(tf))
                 leaf["value"] = OptionValue(m, v);
             return leaf;
+        }
+
+        /// <summary>
+        /// 查表比對的常數（s4p2 C-01）：比對欄位是下拉時，選項代號換成 opt_&lt;Id&gt;（同條件的寫法）；換不到原樣留著，由建欄驗證回錯（不默默變成比不到）。
+        /// </summary>
+        private JsonNode? LookupConst(string? field, JsonNode? value)
+        {
+            if (value is null || Str(value) is not { } code || TemplateGraph.SplitQualified(field) is not { } split) return value?.DeepClone();
+            if (_templateFields.TryGetValue(field!, out var tf) && !TemplateGraph.IsOptionField(tf)) return value.DeepClone();
+            return Options.TryGetValue($"{split.Module}.{code}", out var id) ? JsonValue.Create($"opt_{id}") : value.DeepClone();
         }
 
         private JsonNode? OptionValue(string m, JsonNode node) => node switch

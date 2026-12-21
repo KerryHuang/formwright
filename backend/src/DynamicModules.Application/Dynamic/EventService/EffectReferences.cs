@@ -31,6 +31,10 @@ public static partial class EffectReferences
             if (fx.TargetModuleKey is not null) keys.Add(fx.TargetModuleKey);
             if (!string.IsNullOrEmpty(fx.Each)) keys.Add(fx.Each);
             if (fx.Via is { } via) fields.Add(via);
+            // 逐參照記錄的明細同步（s4p2 K-05）
+            if (!string.IsNullOrEmpty(fx.EachViaLines)) keys.Add(fx.EachViaLines);
+            if (fx.EachViaFieldId is { } eachVia) fields.Add(eachVia);
+            if (fx.TraceFieldId is { } traceField) fields.Add(traceField);
             if (fx.OfRecordFieldId is { } of) fields.Add(of);
             // 佔用與釋放（審查 R3）：鍵、keyFrom、換算率、數量公式
             if (fx.KeyFieldId is { } k) fields.Add(k);

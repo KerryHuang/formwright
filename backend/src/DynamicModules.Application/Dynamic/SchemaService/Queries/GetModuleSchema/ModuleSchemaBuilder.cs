@@ -24,7 +24,7 @@ namespace DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSche
 public class ModuleSchemaBuilder(
     IModuleRepository modules, FieldTypeRegistry registry, ReferenceProviderRegistry providers, ILedgerRepository ledgers,
     IConversionRepository conversions, IEventRepository events, ICheckRepository checks, IDynamicAccessGuard guard, IAppRepository apps,
-    PeriodLockService.PeriodLockIndex periodLockIndex)
+    PeriodLockService.PeriodLockIndex periodLockIndex, StructureService.StructureCatalog structures)
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
@@ -74,6 +74,11 @@ public class ModuleSchemaBuilder(
         if (periodLocks.Count > 0)
             etagVersion += ".pl" + string.Join("-", periodLocks.Select(l => $"{l.Code}{l.LockedThrough:yyyyMMdd}"));
 
+        // 結構（s4p2 K-02）：以這個模組為表頭、讀者看得到表頭上結構欄位的才列（明細側欄位由展開 API 再檢查）
+        var structureCodes = (await structures.OfHeaderAsync(module.Id, ct))
+            .Where(st => new[] { st.Output, st.Base, st.Date, st.Status }.All(f => visible.Contains(f.Id))).Select(st => st.Code).ToList();
+        if (structureCodes.Count > 0) etagVersion += ".st" + string.Join("-", structureCodes);
+
         var closed = module.Status == ModuleStatus.Closed;
         var ledger = await ledgers.IsLedgerModuleAsync(module.Id, ct);
         var allocation = ledger && (await ledgers.GetByModuleAsync(module.Id, ct))?.Definition.Allocation is not null;
@@ -84,7 +89,9 @@ public class ModuleSchemaBuilder(
             details, workflow, closed, ledger, module.TitleTemplate is not null, module.TasksEnabled,
             module.Workflow?.Transitions.Any(t => t.Approval is { Required: true }) == true)
         {
-            PermHash = permHash, ETagVersion = etagVersion, Allocation = allocation, FeedTarget = feedTarget,
+            PermHash = permHash, ETagVersion = etagVersion + (module.Copy is { Enabled: true } ? ".cp" : ""), Allocation = allocation, FeedTarget = feedTarget,
+            CanCopy = module.Copy is { Enabled: true } && !closed && p.Can(PermissionAction.Read) && p.Can(PermissionAction.Add),
+            Structures = structureCodes.Count > 0 ? structureCodes : null,
             PeriodLocks = periodLocks.Count > 0 ? periodLocks : null,
         };
     }

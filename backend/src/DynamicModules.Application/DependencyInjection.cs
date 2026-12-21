@@ -144,6 +144,10 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.CheckService.CheckFieldGuard>();
         services.AddScoped<Dynamic.References.ReferenceLockStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.References.ReferenceLockStage>());
+        // 結構（s4p2 K-02）：宣告解析與生效檢查
+        services.AddScoped<Dynamic.StructureService.StructureCatalog>();
+        services.AddScoped<Dynamic.StructureService.StructureStage>();
+        services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.StructureService.StructureStage>());
         services.TryAddScoped<Common.WriteAcknowledgement>();   // WebAPI 先以標頭 X-Acknowledge 註冊（s2g4 C-07）
         services.AddScoped<Dynamic.CheckService.CheckStage>();
         // s2g4 佔用守衛（Order 12）：用掉別人的佔用量時警告或擋

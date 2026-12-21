@@ -34,6 +34,8 @@ public class App : AuditableEntity
     public string? IntegrationsJson { get; set; }
     /// <summary>開啟當時 feeds 的原文副本（JSON 陣列，tx1a §8.8）；外部資料來源的執行與匯出只看它。沒有時是 null。</summary>
     public string? FeedsJson { get; set; }
+    /// <summary>開啟當時 structures 的原文副本（JSON 陣列，s4p2 K-02）；結構的生效檢查與展開只看它，代號經應用程式的代號對照解析。沒有時是 null。</summary>
+    public string? StructuresJson { get; set; }
 
     public void TouchRowVersion() => RowVersion = Guid.NewGuid().ToString();
 }

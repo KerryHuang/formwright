@@ -286,6 +286,11 @@ public class EventValidator(
         }
         if (fx.Kind is not ("create" or "update" or "reverse" or EventEffect.ClaimKind or EventEffect.ReleaseKind))
         { Err($"{path}.kind", "效果種類必須是 create、update、reverse 或 custom"); return; }
+        if (fx.EachViaFieldId is not null || fx.TraceFieldId is not null || fx.Sync)
+        {
+            await CheckEachViaAsync(source, fx, path, errors, warnings, ct);
+            return;
+        }
 
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey ?? "", includeChildren: true, ct);
         if (target is null || !target.IsWritable() || target.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(target))
@@ -345,6 +350,36 @@ public class EventValidator(
             else await CheckLinesAsync(source, target, fx, lines, path, errors, warnings, ct);
         }
         if (fx.IsAllocationKind) await CheckAllocationAsync(source, eachModule, target, fx, path, errors, ct);
+    }
+
+    /// <summary>
+    /// 逐參照記錄的明細同步（s4p2 K-05）：只用在 create，each.via 是來源上指向模組 V 的一般參照，each.lines 是 V 的明細模組，
+    /// 目標是來源自己的明細模組，trace 是目標上指向 each.lines 的唯讀明細追溯欄位，而且要 sync（不寫事實，所以不同步會重複建列）；
+    /// 不能和 each、lines、match、as 同時用。set 的 line 側是 each.lines 的列，公式的 {$parent.x} 是來源表頭。
+    /// </summary>
+    private async Task CheckEachViaAsync(
+        Module source, EventEffect fx, string path, Dictionary<string, MessageRef[]> errors, List<string> warnings, CancellationToken ct)
+    {
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
+        const string Shape = "each.via 只能用在新增效果，要同時寫 trace 與 sync，不能和 each（字串）、lines、match、as 同時用";
+        if (fx.Kind != "create" || fx.EachViaFieldId is null || fx.TraceFieldId is null || !fx.Sync || !string.IsNullOrEmpty(fx.Each)
+            || fx.Lines is not null || fx.Match is not null || fx.As is not null || fx.EachWhere is not null)
+        { Err($"{path}.each", Shape); return; }
+        var target = await modules.GetByKeyAsync(fx.TargetModuleKey ?? "", includeChildren: true, ct);
+        if (target is null || !target.IsWritable() || ModuleRelations.ParentKeyOf(target) != source.Key)
+        { Err($"{path}.targetModuleKey", "目標必須是來源模組的明細模組"); return; }
+        var via = source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fx.EachViaFieldId && f.Status == FieldStatus.Active);
+        if (via is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } viaTarget }
+            || via.Config.Relation is ReferenceRelation.Detail or ReferenceRelation.LineTrace)
+        { Err($"{path}.each.via", "each.via 必須是來源模組上、指向某個模組的一般參照欄位"); return; }
+        var lines = await modules.GetByKeyAsync(fx.EachViaLines ?? "", includeChildren: true, ct);
+        if (lines is null || ModuleRelations.ParentKeyOf(lines) != viaTarget.Key)
+        { Err($"{path}.each.lines", "each.lines 必須是 each.via 指向的模組的明細模組"); return; }
+        var trace = target.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fx.TraceFieldId && f.Status == FieldStatus.Active);
+        if (trace is not { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace, Config.ReadOnly: true, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } traceTarget }
+            || traceTarget.Key != lines.Key || trace.Config.LinePick is not null)
+        { Err($"{path}.trace", "trace 必須是目標上指向 each.lines 的唯讀明細追溯欄位（不可手選）"); return; }
+        await CheckSetsAsync(source, lines, target, fx, path, errors, warnings, ct);
     }
 
     /// <summary>名稱 → （目標模組鍵、each）：前面效果以 as 命名的結果（s2g5 C-08）；每次驗證重建。</summary>
@@ -643,8 +678,11 @@ public class EventValidator(
                 var fields = SideFields(formula.Side, fx, sourceFields, lineFields, out var hidden, hiddenSource, hiddenLine);
                 var module = formula.Side == "line" ? each : source;
                 if (fields is null || module is null) { Err($"{sp}.formula.side", "side 必須是 header，或有 each 的 line"); return; }
-                var parsed = FormulaParser.Parse(formula.Expr, module);
+                // 明細側公式可用 {$parent.x} 讀來源表頭（s4p2 K-05）
+                var parsed = FormulaParser.Parse(formula.Expr, module, formula.Side == "line" ? source : null);
                 if (parsed.Error is not null) { Err($"{sp}.formula", $"公式不正確：{parsed.Error}"); return; }
+                if (!s.AllowHiddenSource && parsed.ParentRefs.FirstOrDefault(hiddenSource.Contains) is var hp and not 0)
+                    Err($"{sp}.allowHiddenSource", HiddenMessage(sourceFields[hp]));
                 var numeric = dst.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent;
                 if (parsed.Type == FormulaValueType.Date ? dst.Type != FieldType.Date : !numeric)
                     Err($"{sp}.formula", "公式結果型別與目的欄位不相容");
@@ -664,6 +702,9 @@ public class EventValidator(
             var covered = sets.Select(s => s.To).ToHashSet();
             // 明細樣板：指向表頭的明細參照由建立流程寫入
             if (lineSets is not null && ModuleRelations.DetailFieldOf(target) is { } parentRef) covered.Add(parentRef.Id);
+            // 逐參照記錄的明細同步（K-05）：表頭參照由修改流程寫入、追溯由效果寫入
+            if (fx.EachViaFieldId is not null && ModuleRelations.DetailFieldOf(target) is { } syncParent) covered.Add(syncParent.Id);
+            if (fx.TraceFieldId is { } traceField) covered.Add(traceField);
             // 佔用帳的鍵、數量、次數量由核心寫入
             if (fx.IsAllocationKind && (await ledgers.GetByModuleAsync(target.Id, ct))?.Definition.Allocation is { } a)
             {

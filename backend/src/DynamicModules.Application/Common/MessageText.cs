@@ -78,6 +78,10 @@ public static class MessageText
         ConversionGroupNotAllowed = nameof(ConversionGroupNotAllowed), ConversionGroupInvalid = nameof(ConversionGroupInvalid),
         ConversionHeaderFromLinesInvalid = nameof(ConversionHeaderFromLinesInvalid), ConversionGroupHidden = nameof(ConversionGroupHidden),
         ConversionAggregateHidden = nameof(ConversionAggregateHidden),
+        // 結構、被引用後鎖轉移、複製記錄（s4p2 K-02～K-04）
+        TransitionLockedByReference = nameof(TransitionLockedByReference),
+        RecordCopyNotAllowed = nameof(RecordCopyNotAllowed), StructureCycle = nameof(StructureCycle), StructureTooDeep = nameof(StructureTooDeep),
+        StructureNotFound = nameof(StructureNotFound),
         // 明細追溯欄位（pb1 D-17）
         FieldLineTraceDesignerLocked = nameof(FieldLineTraceDesignerLocked), FieldLineTraceReadOnly = nameof(FieldLineTraceReadOnly),
         FieldHeaderTraceDesignerLocked = nameof(FieldHeaderTraceDesignerLocked),
@@ -1208,6 +1212,12 @@ public static class MessageText
             "คุณไม่มีสิทธิ์ดูฟิลด์จัดกลุ่ม", "Bạn không có quyền xem các trường nhóm"),
         [ConversionAggregateHidden] = ("沒有表頭取自明細的來源欄位的檢視權限", "You cannot view the line fields the header takes values from",
             "คุณไม่มีสิทธิ์ดูฟิลด์รายการที่ส่วนหัวนำค่ามาใช้", "Bạn không có quyền xem các trường dòng mà phần đầu lấy giá trị"),
+        [TransitionLockedByReference] = ("「{0}」已經被「{1}」使用，不能改成「{2}」", "\"{0}\" is already used by {1}, so it cannot be changed to \"{2}\"",
+            "\"{0}\" ถูกใช้โดย {1} แล้ว จึงเปลี่ยนเป็น \"{2}\" ไม่ได้", "\"{0}\" đã được {1} sử dụng nên không thể chuyển sang \"{2}\""),
+        [RecordCopyNotAllowed] = ("這個模組不能複製", "Records in this module cannot be copied", "คัดลอกระเบียนในโมดูลนี้ไม่ได้", "Không thể sao chép bản ghi của module này"),
+        [StructureCycle] = ("結構形成循環：{0}", "The structure forms a loop: {0}", "โครงสร้างวนซ้ำ: {0}", "Cấu trúc tạo thành vòng lặp: {0}"),
+        [StructureTooDeep] = ("結構超過 {0} 層", "The structure is deeper than {0} levels", "โครงสร้างลึกเกิน {0} ชั้น", "Cấu trúc sâu quá {0} cấp"),
+        [StructureNotFound] = ("找不到這個結構", "This structure was not found", "ไม่พบโครงสร้างนี้", "Không tìm thấy cấu trúc này"),
         [FieldLineTraceDesignerLocked] = ("明細追溯欄位只能由應用程式套件或整合宣告，設計器不能新增或改成明細追溯",
             "Line trace fields can only be declared by an app package or integration; the designer cannot add one or change a field into one",
             "ฟิลด์ติดตามรายการต้นทางกำหนดได้จากแพ็กเกจแอปหรือการเชื่อมต่อเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",

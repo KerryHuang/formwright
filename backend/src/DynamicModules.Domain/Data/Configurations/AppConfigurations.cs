@@ -24,6 +24,7 @@ public class AppConfiguration : IEntityTypeConfiguration<App>
         b.HasMany(x => x.Reports).WithOne().HasForeignKey(x => x.AppId).OnDelete(DeleteBehavior.Cascade);
         b.Property(x => x.IntegrationsJson);
         b.Property(x => x.FeedsJson);
+        b.Property(x => x.StructuresJson);
         b.ConfigureAudit();
     }
 }

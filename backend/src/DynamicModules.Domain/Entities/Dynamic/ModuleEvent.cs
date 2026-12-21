@@ -119,6 +119,24 @@ public record EventEffect(
     /// 或有 Each 時逐來源明細各建一列；表頭與明細在同一個請求寫入。
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<EventLineTemplate>? Lines { get; init; }
+
+    /// <summary>
+    /// 逐參照記錄的明細（s4p2 K-05）：來源上的這個參照欄位指向的記錄，逐它的明細模組 <see cref="EachViaLines"/> 的列處理；
+    /// 目標（<see cref="EventEffect.TargetModuleKey"/>）是來源自己的明細模組。有它時 <see cref="EventEffect.Each"/> 是 null。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? EachViaFieldId { get; init; }
+
+    /// <summary>被參照記錄的明細模組鍵（K-05）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? EachViaLines { get; init; }
+
+    /// <summary>目標明細上的追溯欄位（lineTrace，指向 <see cref="EachViaLines"/>），由這個效果寫入（K-05）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? TraceFieldId { get; init; }
+
+    /// <summary>
+    /// 依追溯同步（K-05）：目標明細中追溯有值的列依追溯比對——還在的更新 set 的欄位、不在的刪除（有下游引用的保留）、新的新增；
+    /// 追溯空白的列（手加）不動。不寫事實。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Sync { get; init; }
 }
 
 /// <summary>

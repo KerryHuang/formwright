@@ -16,6 +16,7 @@ public class ModuleConfiguration : IEntityTypeConfiguration<Module>
         b.Property(x => x.Icon).HasMaxLength(100);
         b.Property(x => x.Section).HasMaxLength(100);
         b.Property(x => x.SectionI18n).HasJsonNullableConversion();
+        b.Property(x => x.Copy).HasJsonNullableConversion();
         // 樣板的上限不量欄位寫法（TitleTemplate.MaxLength），存的是欄位 Id：照最長的 Id 算才放得下任何合法樣板
         b.Property(x => x.TitleTemplate).HasMaxLength(Modules.TitleTemplate.MaxStoredLength);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);

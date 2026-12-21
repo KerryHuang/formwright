@@ -70,8 +70,10 @@ public static class AppCatalogChecks
             foreach (var module in owner.Modules)
                 foreach (var field in module.Blocks.SelectMany(b => b.Fields))
                 {
-                    if (field.Config.ValueKind != JsonValueKind.Object || !field.Config.TryGetProperty("lockWhenReferenced", out var list)
-                        || list.ValueKind != JsonValueKind.Array) continue;
+                    if (field.Config.ValueKind != JsonValueKind.Object || !field.Config.TryGetProperty("lockWhenReferenced", out var list)) continue;
+                    // 物件形（s4p2 K-03）：引用者清單在 by
+                    if (list.ValueKind == JsonValueKind.Object && list.TryGetProperty("by", out var by)) list = by;
+                    if (list.ValueKind != JsonValueKind.Array) continue;
                     foreach (var text in list.EnumerateArray().Select(x => x.GetString()))
                         if (LockReference.Parse(text) is not { } item || !PointsAt(item, owner.Manifest.Id, module.Code))
                             yield return $"{owner.Manifest.Id}/{module.Code}.{field.Code}.config.lockWhenReferenced: 找不到 {text}";

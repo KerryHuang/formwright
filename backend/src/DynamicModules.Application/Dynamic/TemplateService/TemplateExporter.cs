@@ -78,7 +78,12 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 ? null : new TemplateSubject(SubjectCode(m.SubjectPersonFieldId), SubjectCode(m.SubjectDepartmentFieldId));
             result.Add(new TemplateModule(codeOf(m), m.Key, m.NameI18n, m.Icon, m.SectionText(), m.Kind, m.HostEntityKey, title,
                 blocks, rules, shared, IsDetail(m) ? [] : await PermissionsAsync(m, groups, ct), TitleTemplate: titleTemplate,
-                TasksEnabled: m.TasksEnabled ? null : false, Subject: subject));
+                TasksEnabled: m.TasksEnabled ? null : false, Subject: subject)
+            {
+                // 複製記錄（s4p2 K-04）：重設欄位換回代號；沒匯出的欄位（貢獻等）略過——少重設一欄只會多帶值，不會放寬權限
+                Copy = m.Copy is { } copy ? new TemplateCopy(copy.Enabled,
+                    copy.ResetFieldIds.Where(ctx.Exported.Contains).Select(id => ctx.FieldCode(ctx.Fields[id])).ToList()) : null
+            });
         }
         return new ExportedModules(result, ctx.Warnings, ctx.Names()) { FieldIds = fieldIds, Errors = errors };
     }
@@ -223,6 +228,16 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         private JsonObject? Lookup(Field owner, LookupConfig lookup)
         {
             var ok = true;
+            // 下拉欄位的常數存 opt_<Id>，匯出換回選項代號（s4p2 C-01）；換不到就不匯出這個查表（不能變成比不到）
+            JsonNode? LookupConst(long fieldId, JsonElement c)
+            {
+                if (c.ValueKind != JsonValueKind.String || c.GetString() is not { } text || !text.StartsWith("opt_", StringComparison.Ordinal)
+                    || !long.TryParse(text.AsSpan(4), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var optionId))
+                    return JsonNode.Parse(c.GetRawText());
+                if ((OptionCodeOrNull(optionId) ?? _external?.Option(fieldId, optionId)) is { } code) return code;
+                ok = false;
+                return null;
+            }
             string External(long id) { if (Symbol(id) is { } s) return s; ok = false; return ""; }
             string Own(long id, bool parent)
             {
@@ -239,14 +254,19 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 var converted = new JsonObject { ["field"] = External(item.FieldId) };
                 if (item.EqSpecial is { } special) converted["eq"] = special;
                 else if (item.EqFieldId is { } eq) converted["eq"] = Own(eq, item.EqParent);
-                else converted["const"] = item.Const is { } c ? JsonNode.Parse(c.GetRawText()) : null;
+                else converted["const"] = item.Const is { } c ? LookupConst(item.FieldId, c) : null;
                 match.Add(converted);
             }
             var first = lookup.Match.Count > 0 ? Symbol(lookup.Match[0].FieldId) : null;
             if (first is null) return null;
             var result = new JsonObject { ["module"] = first[..first.LastIndexOf('.')], ["match"] = match };
-            if (lookup.Date is { } date) result["date"] = new JsonObject { ["field"] = External(date.FieldId), ["onOrBefore"] = Own(date.OnOrBeforeFieldId, date.Parent) };
-            if (lookup.ValueFieldId is { } value) result["value"] = External(value);
+            if (lookup.Date is { } date)
+            {
+                result["date"] = new JsonObject { ["field"] = External(date.FieldId), ["onOrBefore"] = Own(date.OnOrBeforeFieldId, date.Parent) };
+                if (date.OrToday) result["date"]!["orToday"] = true;
+            }
+            if (lookup.ValueIsSelf) result["value"] = LookupConfig.SelfValue;
+            else if (lookup.ValueFieldId is { } value) result["value"] = External(value);
             if (lookup.CandidateFieldId is { } candidates) result["candidates"] = External(candidates);
             if (lookup.Baseline is { } baseline)
             {
@@ -550,6 +570,18 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 node.Remove("scaleFrom");
                 if (ScaleFrom(f, scale) is { } converted) node["scaleFrom"] = converted;
                 else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
+            // 只鎖值轉移（s4p2 K-03）：選項 Id 換回代號；換不到（選項已刪）就不匯出這個鎖，不默默變成整欄鎖
+            if (f.Config.LockWhenReferenced is { Transitions: { } transitions } && node["lockWhenReferenced"] is JsonObject lockNode)
+            {
+                var pairs = transitions.Select(t => (From: OptionCodeOrNull(t.From), To: OptionCodeOrNull(t.To))).ToList();
+                if (pairs.Any(t => t.From is null || t.To is null))
+                {
+                    node.Remove("lockWhenReferenced");
+                    Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+                }
+                else
+                    lockNode["transitions"] = new JsonArray(pairs.Select(t => (JsonNode?)new JsonObject { ["from"] = t.From, ["to"] = t.To }).ToArray());
             }
             if (f.Config.ParentDefaultFieldId is { } parent)
             {

@@ -160,10 +160,44 @@ public class AppSchemaTests
     }
 
     /// <summary>
+    /// 格式 37（s4p2）才有的寫法拿掉（對照 AppJson.Format37KeysInOlderFormat）：頂層 structures、模組 copy、
+    /// lockWhenReferenced 物件形（換回 by）、each 物件形的效果（整個效果拿掉，事件只剩它就整個拿掉）、查表的 date.orToday 與 value "$id"（整個查表拿掉）。
+    /// </summary>
+    internal static void StripFormat37(JsonNode package)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
+        if ((string?)package["manifest"]?["id"] == "production") StripProductionBom(package);
+        package.AsObject().Remove("structures");
+        foreach (var m in Objects(package["modules"])) m.Remove("copy");
+        var fields = Objects(package["modules"]).SelectMany(m => Objects(m["blocks"])).SelectMany(b => Objects(b["fields"]))
+            .Concat(Objects(package["contributions"]).SelectMany(c => Objects(c["fields"])))
+            .Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["fields"])));
+        foreach (var config in fields.Select(f => f["config"]).OfType<JsonObject>())
+        {
+            if (config["lockWhenReferenced"] is JsonObject lockObj) config["lockWhenReferenced"] = lockObj["by"]!.DeepClone();
+            static bool Newer(JsonNode? t) => t is JsonObject o && (o["date"]?["orToday"] is not null || o["value"]?.GetValue<string>() == "$id");
+            if (Newer(config["lookup"])) config.Remove("lookup");
+            if (config["defaultChain"] is JsonArray chain)
+            {
+                foreach (var link in Objects(chain).Where(l => Newer(l["lookup"]))) chain.Remove(link);
+                if (chain.Count == 0) config.Remove("defaultChain");
+            }
+        }
+        foreach (var events in new[] { package["events"] }.Concat(Objects(package["integrations"]).Select(g => g["events"])).OfType<JsonArray>())
+            foreach (var e in Objects(events))
+            {
+                if (e["effects"] is not JsonArray effects) continue;
+                foreach (var fx in Objects(effects).Where(fx => fx["each"] is JsonObject || fx.ContainsKey("trace") || fx.ContainsKey("sync"))) effects.Remove(fx);
+                if (effects.Count == 0) events.Remove(e);
+            }
+    }
+
+    /// <summary>
     /// 格式 36（s4p1）才有的寫法拿掉（對照 AppJson.Format36KeysInOlderFormat）：轉換明細的 groupBy、headerFromLines（不分組就是一次一張）。
     /// </summary>
     internal static void StripFormat36(JsonNode package)
     {
+        StripFormat37(package);
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
         foreach (var lines in Objects(package["conversions"]).Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["conversions"])))
                      .Select(c => c["lines"]).OfType<JsonObject>())
@@ -915,7 +949,38 @@ public class AppSchemaTests
         var reports = p["reports"]!.AsArray();
         foreach (var r in reports.Where(r => r!["definition"]?["layout"] is not null).ToList()) reports.Remove(r);
         p["formatVersion"] = 22;
+        StripProductionBom(p);
         return p;
+    }
+
+    /// <summary>
+    /// 生產 3.3.0（s4p2）的物料表整組拿掉：物料表三個模組、工令 bom 與末道序號帶值、製程追溯、帶出製程事件、同日唯一檢查、流程、用在哪裡報表、結構。
+    /// 這些用到格式 30（公式 $parent）到 37 的寫法，舊格式的基底才合法。
+    /// </summary>
+    internal static void StripProductionBom(JsonNode p)
+    {
+        static void RemoveWhere(JsonNode? array, Func<JsonNode, bool> match)
+        {
+            if (array is not JsonArray a) return;
+            foreach (var n in a.Where(n => n is not null && match(n)).ToList()) a.Remove(n);
+        }
+        string[] bomModules = ["bom", "bom-line", "bom-op"];
+        RemoveWhere(p["modules"], m => bomModules.Contains((string?)m["code"]));
+        foreach (var m in p["modules"]!.AsArray())
+        {
+            foreach (var b in m!["blocks"]!.AsArray())
+            {
+                RemoveWhere(b!["fields"], f => (string?)m["code"] == "workorder" && (string?)f["code"] == "bom" || (string?)m["code"] == "wo-op" && (string?)f["code"] == "bomOp");
+                foreach (var f in b["fields"]!.AsArray().Where(f => (string?)m["code"] == "workorder" && (string?)f!["code"] == "finalSeq"))
+                    f!["config"]!.AsObject().Remove("defaultChain");
+            }
+            foreach (var r in m["rules"]?.AsArray() ?? []) RemoveWhere(r!["targets"], t => (string?)t == "field:bom");
+        }
+        RemoveWhere(p["events"], e => ((string?)e["code"])!.StartsWith("prod-wo-ops-", StringComparison.Ordinal));
+        RemoveWhere(p["checks"], c => (string?)c["code"] == "prod-bom-unique-from");
+        RemoveWhere(p["workflows"], w => (string?)w["module"] == "bom");
+        RemoveWhere(p["reports"], r => (string?)r["code"] == "prodBomWhereUsed");
+        p.AsObject().Remove("structures");
     }
 
     /// <summary>生產 toInventory 的完工批號（s2g5 T-G50，格式 21、22 的鍵）拿掉，基底才合舊格式。</summary>

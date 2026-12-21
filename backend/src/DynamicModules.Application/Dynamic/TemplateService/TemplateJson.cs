@@ -19,7 +19,7 @@ public static class TemplateJson
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         // 須在 JsonStringEnumConverter 之前：先到先贏
         // 其他列舉只收 camelCase 原字（不分大小寫、整數、數字字串都拒絕，hr1b 審查 r1 必修 5）
-        Converters = { new LowercaseEnumConverter<FieldType>(), new StrictEnumConverter() },
+        Converters = { new LowercaseEnumConverter<FieldType>(), new StrictEnumConverter(), new AppService.Data.AppEffectJsonConverter() },
         // PrivilegesDto.IsEmpty 是計算屬性，範本檔不寫（API 回應照舊）
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
         {

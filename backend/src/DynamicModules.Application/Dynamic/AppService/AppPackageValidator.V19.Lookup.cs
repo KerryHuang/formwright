@@ -224,6 +224,10 @@ public static partial class AppPackageValidator
                     LookupMatchItem.Self => def is null || TargetOf(def, source) == module,
                     _ => Own(eq) is { } right && Same(def, right)
                 };
+                // 格式 37：下拉常數寫選項代號，要是那個欄位的選項
+                if (matched && def is { Type: FieldType.Enum } && item.TryGetProperty("const", out var constant)
+                    && (constant.ValueKind != JsonValueKind.String || def.Options?.Any(o => o.Code == constant.GetString()) != true))
+                    matched = false;
                 if (!matched) BadMatch(name);
             }
             if (ConfigObject(lookup, "date") is { } date)
@@ -233,7 +237,13 @@ public static partial class AppPackageValidator
                     BadMatch(ConfigString(date, "field"));
             }
             if (ConfigString(lookup, "activeField") is { } active) CheckActive(active);
-            if (ConfigString(lookup, "value") is { } value)
+            if (ConfigString(lookup, "value") == LookupConfig.SelfValue)
+            {
+                // 格式 37（C-01 擴充）：取查到的那一筆本身，本欄位要是指向查表模組的參照
+                if (field.Type != FieldType.Reference || TargetOf(field, module) != source)
+                    errors.Add($"{at}: 查表取值欄位「{LookupConfig.SelfValue}」的型別和本欄位不同");
+            }
+            else if (ConfigString(lookup, "value") is { } value)
             {
                 var (ok, def) = At(value);
                 if (!ok || !Same(def, field)) errors.Add($"{at}: 查表取值欄位「{value}」的型別和本欄位不同");

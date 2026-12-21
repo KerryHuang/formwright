@@ -64,6 +64,11 @@ public class RecordsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> GetByHost(string key, string hostKey) =>
         (await mediator.Send(new GetRecordByHostRequest(key, hostKey))).ToActionResult(this);
 
+    /// <summary>複製記錄（s4p2 K-04）：以這筆的表頭與明細建一筆起始狀態的新記錄；權限＝來源 Read＋模組 Add。</summary>
+    [HttpPost("records/{id:long}/copy")]
+    public async Task<IActionResult> Copy(long id) =>
+        (await mediator.Send(new DynamicModules.Application.Dynamic.RecordService.Commands.CopyRecord.CopyRecordRequest(id))).ToActionResult(this);
+
     [HttpGet("records/{id:long}")]
     public async Task<IActionResult> Get(long id) =>
         (await mediator.Send(new GetRecordRequest(id))).ToActionResult(this);

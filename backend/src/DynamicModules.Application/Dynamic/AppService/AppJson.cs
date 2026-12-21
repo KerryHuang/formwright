@@ -109,6 +109,7 @@ public static class AppJson
         if (Format34KeysInOlderFormat(obj, version) is { Count: > 0 } selfRefs) return Fail(string.Join("；", selfRefs));
         if (Format35KeysInOlderFormat(obj, version) is { Count: > 0 } aging) return Fail(string.Join("；", aging));
         if (Format36KeysInOlderFormat(obj, version) is { Count: > 0 } grouping) return Fail(string.Join("；", grouping));
+        if (Format37KeysInOlderFormat(obj, version) is { Count: > 0 } structure) return Fail(string.Join("；", structure));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -625,6 +626,55 @@ public static class AppJson
                 errors.Add($"{at}.lines: formatVersion {AppPackageValidator.GroupByFormatVersion} 才支援 groupBy、headerFromLines");
         }
         return errors;
+    }
+
+    /// <summary>
+    /// 格式 37（s4p2）：頂層 structures（K-02）、模組 copy（K-04）、欄位 lockWhenReferenced 的物件形（transitions，K-03）、
+    /// 事件效果的 each 物件形、trace、sync（K-05）、查表的 date.orToday 與 value "$id"（C-01 擴充）；36 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。
+    /// </summary>
+    internal static List<string> Format37KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.StructureFormatVersion) return errors;
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        var need = $"formatVersion {AppPackageValidator.StructureFormatVersion} 才支援";
+        if (obj.ContainsKey("structures")) errors.Add($"structures: {need} structures");
+        foreach (var m in Objects(obj["modules"]))
+        {
+            if (m.ContainsKey("copy")) errors.Add($"modules[{Code(m, "code")}].copy: {need} copy");
+            foreach (var f in Objects(m["blocks"]).SelectMany(b => Objects(b["fields"]))) Field($"{Code(m, "code")}.{Code(f, "code")}", f);
+        }
+        foreach (var c in Objects(obj["contributions"]))
+            foreach (var f in Objects(c["fields"])) Field($"contributions[{Code(c, "master")}/{Code(c, "module")}].{Code(f, "code")}", f);
+        foreach (var g in Objects(obj["integrations"]))
+            foreach (var f in Objects(g["fields"])) Field($"integrations[{Code(g, "code")}].{Code(f, "module")}.{Code(f, "code")}", f);
+        var events = Objects(obj["events"]).Select(e => (At: $"events[{Code(e, "code")}]", Event: e))
+            .Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["events"]).Select(e => (At: $"integrations[{Code(g, "code")}].events[{Code(e, "code")}]", Event: e))));
+        foreach (var (at, e) in events)
+            foreach (var fx in Objects(e["effects"]))
+            {
+                var fat = $"{at}.effects[{Code(fx, "code")}]";
+                if (fx["each"] is JsonObject) errors.Add($"{fat}.each: {need} each 物件形（via、lines）");
+                if (fx.ContainsKey("trace")) errors.Add($"{fat}.trace: {need} trace");
+                if (fx.ContainsKey("sync")) errors.Add($"{fat}.sync: {need} sync");
+            }
+        return errors;
+
+        void Field(string at, JsonObject f)
+        {
+            if (f["config"] is not JsonObject config) return;
+            if (config["lockWhenReferenced"] is JsonObject) errors.Add($"{at}.config.lockWhenReferenced: {need} transitions");
+            var tables = new List<JsonObject>();
+            if (config["lookup"] is JsonObject own) tables.Add(own);
+            tables.AddRange(Objects(config["defaultChain"]).Select(l => l["lookup"]).OfType<JsonObject>());
+            foreach (var t in tables)
+            {
+                if (t["date"] is JsonObject date && date.ContainsKey("orToday")) errors.Add($"{at}.config.lookup.date.orToday: {need} orToday");
+                if (t["value"] is JsonValue v && v.TryGetValue<string>(out var s) && s == Domain.ValueObjects.LookupConfig.SelfValue)
+                    errors.Add($"{at}.config.lookup.value: {need} \"{Domain.ValueObjects.LookupConfig.SelfValue}\"");
+            }
+        }
     }
 
     /// <summary>格式 34（s3c4）：事件 set[].from.field 寫 $self、整合欄位 derivedFrom.field 寫夥伴欄位（含 /）；33 以下帶了整份拒絕。</summary>

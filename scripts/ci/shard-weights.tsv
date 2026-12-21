@@ -489,6 +489,7 @@ WebAPITests.Dynamic.PermissionAxes.SystemPrivilegesApiTests	3
 WebAPITests.Dynamic.PermissionsApiTests	1
 WebAPITests.Dynamic.PolicyApiTests	19
 WebAPITests.Dynamic.PrintApiTests	42
+WebAPITests.Dynamic.ProductionBomTests	150
 WebAPITests.Dynamic.ProductionLotTests	256
 WebAPITests.Dynamic.ProductionPackageTests	29
 WebAPITests.Dynamic.ProductionReceiptTests	220
@@ -504,6 +505,7 @@ WebAPITests.Dynamic.RefGuardConversionTests	8
 WebAPITests.Dynamic.RefGuardTests	20
 WebAPITests.Dynamic.RelationsApiTests	3
 WebAPITests.Dynamic.RowPreviewTests	20
+WebAPITests.Dynamic.S4p2CoreTests	60
 WebAPITests.Dynamic.SafeDeleteApiTests	5
 WebAPITests.Dynamic.SalesCurrencyTests	137
 WebAPITests.Dynamic.SalesIntegrationTests	39

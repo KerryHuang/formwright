@@ -156,6 +156,13 @@ public record LookupConfig(
     long ModuleId, List<LookupMatchItem> Match, LookupDate? Date, long? ValueFieldId, long? CandidateFieldId, LookupBaseline? Baseline,
     long? ActiveFieldId, bool Except, bool AsSystem)
 {
+    /// <summary>套件寫 value: "$id"（s4p2 C-01 擴充）：取查到那一列記錄本身的 Id，本欄位要是指向查表模組的參照；存成 ValueFieldId = 0。</summary>
+    public const string SelfValue = "$id";
+    public const long SelfValueFieldId = 0;
+
+    /// <summary>取值是查到那一列本身的 Id（<see cref="SelfValue"/>）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool ValueIsSelf => ValueFieldId == SelfValueFieldId;
+
     /// <summary>只做啟用過濾：沒有查表模組、條件、取值與候選，只有目標模組的啟用欄位。</summary>
     public bool OnlyActive() =>
         this is { ModuleId: 0, Match.Count: 0, Date: null, ValueFieldId: null, CandidateFieldId: null, Baseline: null,
@@ -192,7 +199,12 @@ public record LookupMatchItem(long FieldId, long? EqFieldId, string? EqSpecial, 
     public const string Self = "$self";
 }
 
-public record LookupDate(long FieldId, long OnOrBeforeFieldId, bool Parent);
+/// <summary>OrToday（s4p2 C-01 擴充）：OnOrBefore 欄位空白時以今天（營運時區）選，而不是查不到。</summary>
+public record LookupDate(long FieldId, long OnOrBeforeFieldId, bool Parent)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OrToday { get; init; }
+}
 
 /// <summary>RefFieldId 有值時 FieldId 是它指向模組的欄位，否則 FieldId 是本模組欄位；Value、OnFieldId 只給取值模式。</summary>
 public record LookupBaseline(long? RefFieldId, long FieldId, JsonElement? Value, long? OnFieldId);
@@ -300,15 +312,23 @@ public record ReferenceTarget(string Kind, string Key)
 
 /// <summary>
 /// 被引用後鎖欄位。Any：任何非明細關係的參照；Fields：只看列出的欄位（套件代號，執行時經應用程式的代號對照解析）。
-/// JSON 是 <c>true</c> 或 <c>["app/module.field", …]</c>。
+/// JSON 是 <c>true</c> 或 <c>["app/module.field", …]</c>；格式 37（s4p2 K-03）另可寫物件
+/// <c>{ "by": true 或 [...], "transitions": [{ "from", "to" }] }</c>：只鎖列出的值轉移（下拉欄位的選項，存的是選項 Id），其他改動照常。
 /// </summary>
 [System.Text.Json.Serialization.JsonConverter(typeof(LockWhenReferencedJsonConverter))]
 public record LockWhenReferencedConfig(bool Any, List<LockReference>? Fields)
 {
+    /// <summary>被引用後不能做的值轉移（選項 Id）；null 是整個欄位鎖住（s2g1 C-04 原語意）。</summary>
+    public List<LockTransition>? Transitions { get; init; }
+
     public virtual bool Equals(LockWhenReferencedConfig? other) =>
-        other is not null && Any == other.Any && (Fields ?? []).SequenceEqual(other.Fields ?? []);
-    public override int GetHashCode() => HashCode.Combine(Any, Fields?.Count ?? 0);
+        other is not null && Any == other.Any && (Fields ?? []).SequenceEqual(other.Fields ?? [])
+        && (Transitions is null) == (other.Transitions is null) && (Transitions ?? []).SequenceEqual(other.Transitions ?? []);
+    public override int GetHashCode() => HashCode.Combine(Any, Fields?.Count ?? 0, Transitions?.Count ?? -1);
 }
+
+/// <summary>被引用後鎖住的一個值轉移（s4p2 K-03）：From、To 是同一個下拉欄位的選項 Id。</summary>
+public record LockTransition(long From, long To);
 
 /// <summary>App 是應用程式 id，Field 是 <c>模組代號.欄位代號</c>。</summary>
 public record LockReference(string App, string Field)
@@ -327,9 +347,28 @@ public record LockReference(string App, string Field)
 
 public sealed class LockWhenReferencedJsonConverter : System.Text.Json.Serialization.JsonConverter<LockWhenReferencedConfig>
 {
-    private const string Shape = "lockWhenReferenced 要是 true 或 [\"app/module.field\"]";
+    private const string Shape = "lockWhenReferenced 要是 true、[\"app/module.field\"] 或 { by, transitions: [{ from, to }] }";
 
     public override LockWhenReferencedConfig? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject) return ReadBy(ref reader);
+        LockWhenReferencedConfig? by = null;
+        List<LockTransition>? transitions = null;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName) throw new JsonException(Shape);
+            var name = reader.GetString();
+            reader.Read();
+            if (name == "by") by = ReadBy(ref reader);
+            else if (name == "transitions") transitions = ReadTransitions(ref reader);
+            else throw new JsonException(Shape);
+        }
+        // 物件形一定要有 by 與至少一個轉移：缺一不能默默變成「整欄鎖」或「什麼都不鎖」
+        if (by is null || transitions is not { Count: > 0 }) throw new JsonException(Shape);
+        return by with { Transitions = transitions };
+    }
+
+    private static LockWhenReferencedConfig ReadBy(ref Utf8JsonReader reader)
     {
         if (reader.TokenType == JsonTokenType.True) return new LockWhenReferencedConfig(true, null);
         if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException(Shape);
@@ -339,11 +378,67 @@ public sealed class LockWhenReferencedJsonConverter : System.Text.Json.Serializa
         return fields.Count == 0 ? throw new JsonException(Shape) : new LockWhenReferencedConfig(false, fields);
     }
 
+    private static List<LockTransition> ReadTransitions(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException(Shape);
+        var list = new List<LockTransition>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException(Shape);
+            long? from = null, to = null;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                var name = reader.GetString();
+                reader.Read();
+                if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out var id)) throw new JsonException(Shape);
+                if (name == "from") from = id;
+                else if (name == "to") to = id;
+                else throw new JsonException(Shape);
+            }
+            list.Add(from is { } f && to is { } t ? new LockTransition(f, t) : throw new JsonException(Shape));
+        }
+        return list;
+    }
+
     public override void Write(Utf8JsonWriter writer, LockWhenReferencedConfig value, JsonSerializerOptions options)
+    {
+        if (value.Transitions is { } transitions)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("by");
+            WriteBy(writer, value);
+            writer.WriteStartArray("transitions");
+            foreach (var t in transitions)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("from", t.From);
+                writer.WriteNumber("to", t.To);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        WriteBy(writer, value);
+    }
+
+    private static void WriteBy(Utf8JsonWriter writer, LockWhenReferencedConfig value)
     {
         if (value.Any) { writer.WriteBooleanValue(true); return; }
         writer.WriteStartArray();
         foreach (var r in value.Fields ?? []) writer.WriteStringValue(r.ToString());
         writer.WriteEndArray();
     }
+}
+
+/// <summary>
+/// 模組的複製記錄設定（s4p2 K-04）：Enabled 開啟記錄頁「複製」；ResetFieldIds 是複製時清空的表頭欄位（自動編號、狀態、唯一、附件欄位本來就不複製）。
+/// </summary>
+public record ModuleCopy(bool Enabled, List<long>? ResetFieldIds)
+{
+    public List<long> ResetFieldIds { get; init; } = ResetFieldIds ?? [];
+
+    public virtual bool Equals(ModuleCopy? other) =>
+        other is not null && Enabled == other.Enabled && ResetFieldIds.SequenceEqual(other.ResetFieldIds);
+    public override int GetHashCode() => HashCode.Combine(Enabled, ResetFieldIds.Count);
 }

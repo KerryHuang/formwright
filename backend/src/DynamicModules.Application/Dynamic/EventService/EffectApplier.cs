@@ -225,6 +225,11 @@ public partial class EffectApplier(
     private async Task<ServiceResult?> CreateAsync(EffectRun run, EventEffect fx, CancellationToken ct)
     {
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct);
+        // 逐參照記錄的明細同步（s4p2 K-05）：目標是來源自己的明細模組
+        if (fx.EachViaFieldId is not null)
+            return target is null || !target.IsWritable()
+                ? ServiceResult.Conflict($"目標模組「{fx.TargetModuleKey}」未啟用或已關閉", RuleErrorCodes.EffectTargetUnavailable)
+                : await SyncViaAsync(run, fx, target, ct);
         if (target is null || !target.IsWritable()) return ServiceResult.Conflict($"目標模組「{fx.TargetModuleKey}」未啟用或已關閉", RuleErrorCodes.EffectTargetUnavailable);
 
         var (lines, failure) = await PlanCreateAsync(run, fx, target, ct);
@@ -413,10 +418,14 @@ public partial class EffectApplier(
         if (formula is not null)
         {
             var side = formula.Side == "line" ? lineModule : run.SourceModule;
-            var parsed = FormulaParser.Parse(formula.Expr, side ?? run.SourceModule);
+            // 明細側公式的 {$parent.x}（s4p2 K-05）：事件的來源表頭（逐來源明細時就是列的表頭；逐參照記錄的明細時是要寫入的那筆）
+            var lineSide = formula.Side == "line" && lineModule is not null;
+            var parsed = FormulaParser.Parse(formula.Expr, side ?? run.SourceModule, lineSide ? run.SourceModule : null);
             if (parsed.Node is null) return (null, $"公式不正確：{parsed.Error}");
+            var env = await envs.ForExpressionAsync(formula.Expr, ct);
+            if (lineSide) env = env with { Parent = new FormulaParent(run.SourceModule, run.Source) };
             return (FormulaEvaluator.Evaluate(parsed.Node, side ?? run.SourceModule,
-                (formula.Side == "line" ? lineValues : run.Source) ?? run.Source, await envs.ForExpressionAsync(formula.Expr, ct), to.Config.Scale), null);
+                (formula.Side == "line" ? lineValues : run.Source) ?? run.Source, env, to.Config.Scale), null);
         }
         return (constant is { ValueKind: JsonValueKind.String } c && c.GetString() == "today" && to.Type == FieldType.Date
             ? JsonSerializer.SerializeToElement(time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))

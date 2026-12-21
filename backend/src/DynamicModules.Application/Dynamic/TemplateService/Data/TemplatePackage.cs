@@ -42,6 +42,16 @@ public record TemplateModule(
     public List<TemplateRule> Rules { get; init; } = Rules ?? [];
     public List<TemplateView> Views { get; init; } = Views ?? [];
     public List<TemplatePermission> Permissions { get; init; } = Permissions ?? [];
+
+    /// <summary>格式 37（s4p2 K-04）：複製記錄。Reset 是本模組表頭欄位代號，複製時清空。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TemplateCopy? Copy { get; init; }
+}
+
+/// <summary>模組的複製記錄設定（格式 37，K-04）：Enabled 開啟記錄頁「複製」；Reset 是複製時清空的表頭欄位代號。</summary>
+public record TemplateCopy(bool Enabled, List<string>? Reset)
+{
+    public List<string>? Reset { get; init; } = Reset is { Count: > 0 } ? Reset : null;
 }
 
 /// <summary>Columns 在 JSON 缺漏時為 null：開啟時用新區塊的欄數（政策 form.defaultColumns）；超過 form.maxColumns 時夾到上限。</summary>

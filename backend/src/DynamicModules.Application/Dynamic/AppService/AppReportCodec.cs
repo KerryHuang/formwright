@@ -250,4 +250,5 @@ public static partial class AppReportCodec
 internal static class TemplateQualified
 {
     public static string? ModuleOf(string qualified) => TemplateService.TemplateGraph.SplitQualified(qualified)?.Module;
+    public static string FieldOf(string qualified) => TemplateService.TemplateGraph.SplitQualified(qualified)?.Field ?? qualified;
 }

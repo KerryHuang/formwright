@@ -463,8 +463,22 @@ public sealed class AppUpgrader(
             return ServiceResult.Invalid(new Dictionary<string, string[]> { [$"{item.Id}.titleTemplate"] = [AppMessages.UpgradeTitleFieldMissing(absent)] });
         }
         // 資料範圍依據（subject）不在這裡送：5b 統一套（ApplySubjectsAsync）
-        return Fail(await sender.Send(new UpdateModuleRequest(state.Modules[merged.Code].Key, merged.Name, merged.Icon, merged.Section,
-                titleField, titleTemplate, merged.TasksEnabled), ct), item.Id);
+        if (Fail(await sender.Send(new UpdateModuleRequest(state.Modules[merged.Code].Key, merged.Name, merged.Icon, merged.Section,
+                titleField, titleTemplate, merged.TasksEnabled), ct), item.Id) is { } failed) return failed;
+        // 複製記錄（s4p2 K-04）：只能由套件宣告，採用了 copy 就照新版整份取代（重設欄位找不到回 400，不默默少重設）
+        if (props.Contains("copy") && await modules.GetByKeyAsync(state.Modules[merged.Code].Key, includeChildren: false, ct) is { } target)
+        {
+            var reset = new List<long>();
+            foreach (var code in merged.Copy?.Reset ?? [])
+            {
+                if (!map.Fields.TryGetValue(TemplateGraph.Qualify(merged.Code, code), out var id))
+                    return ServiceResult.Invalid(new Dictionary<string, string[]> { [$"{item.Id}.copy"] = [AppMessages.UpgradeTitleFieldMissing(code)] });
+                reset.Add(id);
+            }
+            target.Copy = merged.Copy is { } copy ? new ModuleCopy(copy.Enabled, reset) : null;
+            await uow.CommitAsync(ct);
+        }
+        return null;
     }
 
     /// <summary>
@@ -674,6 +688,8 @@ public sealed class AppUpgrader(
         app.FormatVersion = n.FormatVersion;
         // 外部資料來源（tx1a §8.8）沒有逐項比對：升版整份換成新版的宣告，執行狀態（依來源代號）保留
         app.FeedsJson = DataFeedService.FeedDeclarations.ToJson(n.Feeds);
+        // 結構（s4p2 K-02）：整份依新版宣告同步（同 feeds；UpgradeItems 不逐項比）
+        app.StructuresJson = StructureService.StructureDeclarations.ToJson(n.Structures);
         app.Requires = AppOpenPlanner.RequiresOf(n);
         // 新版第一次用到的主檔（新貢獻、新的主檔符號）補記使用關係，同開啟（審查 M1）：主檔的開關、匯出、刪除與更新提示都靠它
         var used = (await shared.ListUsesAsync(ct)).Where(u => u.AppId == app.Id).Select(u => u.MasterAppId).ToHashSet();

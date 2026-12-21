@@ -66,6 +66,23 @@ public class EffectWriter(
         return await update.Handle(new UpdateRecordRequest(recordId, values, record.RowVersion, null, values.Keys.ToHashSet()) { RequiredMissing = requiredMissing }, ct);
     }
 
+    /// <summary>
+    /// 依追溯同步來源自己的明細（s4p2 K-05）：以系統身分修改來源記錄，只送明細的新增、修改、刪除；占一個寫入額度。
+    /// 來源在唯讀狀態時擋下（同 <see cref="UpdateAsync"/>）。
+    /// </summary>
+    public async Task<ServiceResult> SyncDetailsAsync(long recordId, string detailModuleKey, List<DetailRowInput> rows, CancellationToken ct)
+    {
+        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value));
+        var record = await records.GetAsync(recordId, ct);
+        if (record is null) return ServiceResult.Conflict("找不到要更新的目標記錄（可能已被刪除）");
+        var module = await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct);
+        if (module?.Workflow is { } wf && wf.IsLocked(RecordService.RecordValueProcessor.Parse(record.ValuesJson)))
+            return ServiceResult.Conflict("目標記錄處於唯讀狀態，無法更新");
+        using var _ = system.Enter(null);
+        return await update.Handle(new UpdateRecordRequest(recordId, new Dictionary<string, JsonElement?>(), record.RowVersion,
+            new Dictionary<string, List<DetailRowInput>> { [detailModuleKey] = rows }, new HashSet<string>()), ct);
+    }
+
     /// <summary>刪除事件建立的記錄（s3c K-01 非流水帳沖銷）：走一般刪除流程（明細跟著表頭刪），以系統身分執行，占寫入額度。</summary>
     public async Task<ServiceResult> DeleteAsync(string ownerUserId, long recordId, string rowVersion, CancellationToken ct)
     {

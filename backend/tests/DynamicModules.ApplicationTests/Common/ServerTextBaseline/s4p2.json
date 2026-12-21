@@ -1,0 +1,32 @@
+{
+  "TransitionLockedByReference": {
+    "zh-TW": "「{0}」已經被「{1}」使用，不能改成「{2}」",
+    "en-US": "\"{0}\" is already used by {1}, so it cannot be changed to \"{2}\"",
+    "th": "\"{0}\" ถูกใช้โดย {1} แล้ว จึงเปลี่ยนเป็น \"{2}\" ไม่ได้",
+    "vi": "\"{0}\" đã được {1} sử dụng nên không thể chuyển sang \"{2}\""
+  },
+  "RecordCopyNotAllowed": {
+    "zh-TW": "這個模組不能複製",
+    "en-US": "Records in this module cannot be copied",
+    "th": "คัดลอกระเบียนในโมดูลนี้ไม่ได้",
+    "vi": "Không thể sao chép bản ghi của module này"
+  },
+  "StructureCycle": {
+    "zh-TW": "結構形成循環：{0}",
+    "en-US": "The structure forms a loop: {0}",
+    "th": "โครงสร้างวนซ้ำ: {0}",
+    "vi": "Cấu trúc tạo thành vòng lặp: {0}"
+  },
+  "StructureTooDeep": {
+    "zh-TW": "結構超過 {0} 層",
+    "en-US": "The structure is deeper than {0} levels",
+    "th": "โครงสร้างลึกเกิน {0} ชั้น",
+    "vi": "Cấu trúc sâu quá {0} cấp"
+  },
+  "StructureNotFound": {
+    "zh-TW": "找不到這個結構",
+    "en-US": "This structure was not found",
+    "th": "ไม่พบโครงสร้างนี้",
+    "vi": "Không tìm thấy cấu trúc này"
+  }
+}

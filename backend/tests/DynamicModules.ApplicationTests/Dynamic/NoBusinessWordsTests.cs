@@ -78,6 +78,35 @@ public class NoBusinessWordsTests
         hits.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// s4p T-P41：s4p2 的核心能力（K-02 結構、K-03 被引用後鎖轉移、K-04 複製記錄、K-05 逐參照記錄的明細同步、C-01 查表擴充）不出現業務詞。
+    /// </summary>
+    [Fact]
+    public void Structure_copy_sync_core_contains_no_planning_words()
+    {
+        string[] words = ["請購", "採購", "物料表", "工令", "製程", "工序", "供應商", "廠商", "報價", "BOM", "MRP", "supplier", "vendor", "requisition", "purchase", "workorder", "quote"];
+        var src = Path.Combine(Root(), "src");
+        var app = Path.Combine(src, "DynamicModules.Application", "Dynamic");
+        var files = new[]
+        {
+            Path.Combine(src, "DynamicModules.Domain", "Structures", "StructureGraph.cs"),
+            Path.Combine(app, "StructureService", "StructureCatalog.cs"),
+            Path.Combine(app, "StructureService", "StructureStage.cs"),
+            Path.Combine(app, "StructureService", "ExplodeStructure.cs"),
+            Path.Combine(app, "References", "ReferenceLockStage.cs"),
+            Path.Combine(app, "References", "LookupReader.cs"),
+            Path.Combine(app, "RecordService", "Commands", "CopyRecord", "CopyRecordHandler.cs"),
+            Path.Combine(app, "EventService", "EffectApplier.Sync.cs"),
+            Path.Combine(app, "AppService", "AppPackageValidator.V37.cs"),
+            Path.Combine(app, "AppService", "Data", "AppEffectJsonConverter.cs"),
+            Path.Combine(src, "DynamicModules.WebAPI", "Controllers", "v3", "Dynamic", "StructuresController.cs"),
+        };
+        files.Should().OnlyContain(f => File.Exists(f));
+        var hits = files.SelectMany(f => words.Where(w => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), $@"(?<![A-Za-z]){w}(?![A-Za-z])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Select(w => $"{Path.GetFileName(f)}: {w}")).ToList();
+        hits.Should().BeEmpty();
+    }
+
     [Fact]
     public void NoBusinessWords_ApprovalServices()
     {

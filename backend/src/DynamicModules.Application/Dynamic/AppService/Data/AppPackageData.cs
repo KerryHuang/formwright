@@ -25,6 +25,10 @@ public record AppPackageData(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppFeed>? Feeds { get; init; }
 
+    /// <summary>格式 37：結構（s4p2 K-02），只收本套件自己的模組；沒有時是 null。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppStructure>? Structures { get; init; }
+
     /// <summary>格式 25：期間鎖定組（s3b 設計 §9.1），成員只收本套件的非明細模組；沒有時是 null。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppPeriodLock>? PeriodLocks { get; init; }
@@ -76,8 +80,10 @@ public record AppPackageData(
     /// 34：s3c4 事件 set[].from 的 $self（來源記錄本身的 Id）、整合欄位 derivedFrom 經手選追溯讀夥伴模組的欄位、整合欄位 linePick 的 multiple／match／defaults；33 以下帶了整份拒絕。
     /// 35：s3c5 報表分組與欄分組的帳齡分段（bucket age、ageBreaks，K-06）、headerTrace 欄位的 linePick／derive（K-07 表頭模式）；34 以下帶了整份拒絕。
     /// 36：s4p1 轉換明細的 groupBy（依欄位分組拆單）與 headerFromLines（同組取最小或最大寫到表頭，K-01）；35 以下帶了整份拒絕。
+    /// 37：s4p2 結構 structures（K-02）、lockWhenReferenced 的 transitions（K-03）、模組 copy（K-04）、事件效果 each 物件形、trace、sync（K-05）、
+    /// 查表 date.orToday 與 value "$id"（C-01 擴充）；36 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 36;
+    public const int CurrentFormatVersion = 37;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -460,7 +466,22 @@ public record AppEffect(string Code, string Kind, string? Target, string? Each, 
 
     /// <summary>格式 30（s3c K-01）建立含明細的記錄：有序的明細樣板，只用在沒有 each 的 create。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppEventLine>? Lines { get; init; }
+
+    /// <summary>
+    /// 格式 37（s4p2 K-05）：檔案寫 <c>each: { via, lines }</c>，讀進來放在這裡（<see cref="Each"/> 是 null）；
+    /// 轉換由 <see cref="AppEffectJsonConverter"/> 負責，檔案裡不能直接寫 eachVia。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppEachVia? EachVia { get; init; }
+
+    /// <summary>格式 37（K-05）：目標明細的追溯欄位（lineTrace，限定欄位名），由這個效果寫入。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Trace { get; init; }
+
+    /// <summary>格式 37（K-05）：依追溯同步目標明細（更新、刪除沒有下游的、新增；追溯空白的列不動）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Sync { get; init; }
 }
+
+/// <summary>逐參照記錄的明細（K-05）：Via 是來源上的參照欄位（限定欄位名），Lines 是被參照模組的明細模組代號。</summary>
+public record AppEachVia(string Via, string Lines);
 
 /// <summary>
 /// 明細樣板（格式 30，s3c K-01）：Module 是目標的明細模組代號；Each 是來源的明細模組代號（省略＝一列）；EachWhere 同效果；
@@ -783,3 +804,22 @@ public record AppNotifyRecipient(string Kind, List<string>? Groups = null, int? 
 
 /// <summary>通知範本；內文選填。</summary>
 public record AppNotifyTemplate(I18nText Title, I18nText? Body = null);
+
+/// <summary>
+/// 結構（格式 37，s4p2 K-02）：表頭模組 Module 的一筆是一個版本，產出 Output（參照）、底數 Base、生效日 Date、狀態 Status（Active 是生效狀態的選項代號）、
+/// 版本標籤 Label；明細模組 Lines 的每一列是一個元件 Component（參照，和 Output 指向同一個模組）、用量 Qty（每底數）、損耗率 Scrap（%，選填）、單位 Unit（選填，只顯示）。
+/// 欄位都寫限定欄位名（模組代號.欄位代號）。
+/// </summary>
+public record AppStructure(
+    string Code, string Module, string Output, string Base, string Date, AppStructureStatus Status, string Lines, string Component, string Qty)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Scrap { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Unit { get; init; }
+}
+
+/// <summary>結構的狀態：Field 是表頭的下拉欄位（限定欄位名），Active 是生效狀態的選項代號。</summary>
+public record AppStructureStatus(string Field, List<string> Active);

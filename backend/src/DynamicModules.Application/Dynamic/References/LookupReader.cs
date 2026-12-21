@@ -16,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 查表的讀取（s2g1 C-01）。本模組與表頭的值以 Field.Key 為鍵。一般情形照操作者對查表模組的讀取權、資料範圍與欄位可見度
 /// （看不到當成沒查到）；AsSystem 時只讀需要的那一個值，不看權限。
 /// </summary>
-public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ISystemIdentity system)
+public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ISystemIdentity system, Common.Time.IBusinessTime time)
 {
     private readonly Dictionary<long, Module?> _modules = new();
 
@@ -48,16 +48,24 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         if (lookup.Date is { } date)
         {
             onOrBefore = DateOf((date.Parent ? header : row)?.GetValueOrDefault(KeyOfField(date.OnOrBeforeFieldId)));
+            // 日期空白時退回今天（s4p2 C-01 擴充，宣告 orToday 的查表才這樣；否則查不到）
+            if (onOrBefore is null && date.OrToday) onOrBefore = time.Today;
             if (onOrBefore is null) return null;
         }
         if (await ModuleAsync(lookup.ModuleId, ct) is not { } source) return null;
         var perms = lookup.AsSystem ? null : await ReadPermissionsAsync(source, ct);
-        if (!lookup.AsSystem && (perms is null || Find(source, valueId) is not { } visible || !perms.CanSee(visible))) return null;
+        // 取記錄本身（$id）不讀任何欄位，只看讀取權與資料範圍；其餘取值欄位要看得到
+        if (!lookup.AsSystem && (perms is null || !lookup.ValueIsSelf && (Find(source, valueId) is not { } visible || !perms.CanSee(visible)))) return null;
+        // 比對與日期欄位也要看得到：只看得到取值時，依隱藏欄位挑出的結果仍會透露隱藏的值（同事件查表 I-09）
+        if (!lookup.AsSystem && lookup.ValueIsSelf
+            && lookup.Match.Select(m => m.FieldId).Concat(lookup.Date is { } dd ? [dd.FieldId] : []).Any(id => Find(source, id) is not { } f || !perms!.CanSee(f)))
+            return null;
 
         var rows = (await RowsAsync(source, conditions, ct, perms?.RowsScope(source) ?? RecordScope.All))
             .Select(r => new LookupRow(r.Record.Id,
                 lookup.Date is { } d ? DateOf(r.Values.GetValueOrDefault(KeyOfField(d.FieldId))) : null,
-                r.Record.ModifiedTime ?? r.Record.CreatedTime, r.Values.GetValueOrDefault(KeyOfField(valueId))))
+                r.Record.ModifiedTime ?? r.Record.CreatedTime,
+                lookup.ValueIsSelf ? JsonSerializer.SerializeToElement(r.Record.Id) : r.Values.GetValueOrDefault(KeyOfField(valueId))))
             .ToList();
         return LookupMatch.Pick(rows, onOrBefore).Row is { } hit ? new LookupHit(hit.Value, hit.Date) : null;
     }

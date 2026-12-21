@@ -37,7 +37,7 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
                             return $"自動動作「{e.Key}」的效果「{fx.Code}」用欄位「{name}」算佔用量或換算率，結果寫進看得到的佔用帳；請先移除這個引用";
                         }
                 // 效果本身的 set 讀 each 列；明細樣板（s3c K-01）的 set 讀樣板自己的 each 列
-                foreach (var (s, each) in (fx.Set ?? []).Select(s => (s, fx.Each))
+                foreach (var (s, each) in (fx.Set ?? []).Select(s => (s, fx.EachViaLines ?? fx.Each))
                              .Concat((fx.Lines ?? []).SelectMany(l => (l.Set ?? []).Select(s => (s, l.Each)))))
                 {
                     if (s.AllowHiddenSource) continue;
@@ -107,6 +107,8 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
             var ids = FormulaParser.Parse(formula.Expr, module).FieldRefs.Concat(
                 Domain.Formulas.FormulaReferences.FieldIds(formula.Expr)).Distinct();
             foreach (var id in ids) result.Add((module, id));
+            // 明細側公式的 {$parent.x}（s4p2 K-05）讀來源表頭
+            foreach (var pid in Domain.Formulas.FormulaReferences.ParentFieldIds(formula.Expr)) result.Add((source, pid));
         }
         return result;
     }

@@ -308,7 +308,7 @@ public static partial class AppPackageValidator
             if (prop.Name == "lockWhenReferenced")
             {
                 if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
-                LockWhenReferencedShape(at, prop.Value, errors);
+                LockWhenReferencedShape(at, prop.Value, formatVersion, errors);
             }
             if (prop.Name == "lookup")
             {
@@ -505,6 +505,7 @@ public static partial class AppPackageValidator
         Format34Structure(p, errors);
         Format35Structure(p, errors);
         Format36Structure(p, errors);
+        Format37Structure(p, fieldNames, errors);
         FulfillsReferences(p, fieldNames, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);

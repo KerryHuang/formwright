@@ -1,0 +1,113 @@
+using System.Globalization;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Authorization;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Lookups;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Structures;
+using MediatR;
+
+namespace DynamicModules.Application.Dynamic.StructureService;
+
+/// <summary>多層展開（s4p2 K-02）：從結構表頭的一筆記錄、數量與日期往下展開每一層元件。Qty、Date 省略＝底數、今天。</summary>
+public record ExplodeStructureRequest(string Code, long Record, decimal? Qty, DateOnly? Date) : IRequest<ServiceResult>;
+
+/// <summary>Status：ok（有日期當天的生效版本，或沒有下層）、none（元件沒有任何結構表頭）、noActive（有表頭但當天沒有生效版本）。</summary>
+public sealed record ExplodeRow(
+    int Level, long ComponentId, string ComponentTitle, decimal Qty, string? Unit, long? HeaderId, string? Label, string Status);
+
+public sealed record ExplodeResponse(
+    string Structure, long RecordId, string Title, string? Label, long? OutputId, string? OutputTitle, decimal Qty, string Date, List<ExplodeRow> Rows);
+
+/// <summary>
+/// 權限：表頭模組 Read（含明細）、記錄在讀取範圍內；結構用到的欄位任一對讀者隱藏就 403（展開結果會透露它們的值）。
+/// 下層只用讀者範圍內的表頭（看不到的版本當成不存在）；元件與單位的標題只在讀者看得到時帶出，否則是 #Id。
+/// </summary>
+public class ExplodeStructureHandler(
+    StructureCatalog catalog, IDynamicAccessGuard guard, IRecordRepository records, References.LookupReader reader, Common.Time.IBusinessTime time)
+    : IRequestHandler<ExplodeStructureRequest, ServiceResult>
+{
+    private const int MaxRows = 2000;
+
+    public async Task<ServiceResult> Handle(ExplodeStructureRequest request, CancellationToken ct)
+    {
+        if (await catalog.FindAsync(request.Code, ct) is not { } st)
+            return ServiceResult.NotFound(MessageRef.Of(MessageText.StructureNotFound), MessageText.StructureNotFound);
+        var access = await guard.AuthorizeAsync(st.Header, PermissionAction.Read, ct);
+        if (access.Denied is { } denied) return denied;
+        var lineAccess = await guard.AuthorizeDetailAsync(st.Header, st.Lines, PermissionAction.Read, ct);
+        if (lineAccess.Denied is { } lineDenied) return lineDenied;
+        var perms = access.Permissions!;
+        var linePerms = lineAccess.Permissions!;
+        var headerFields = new[] { st.Output, st.Base, st.Date, st.Status, st.Label }.OfType<Field>();
+        var lineFields = new[] { st.Component, st.Qty, st.Scrap, st.Unit }.OfType<Field>();
+        if (headerFields.Any(f => !perms.CanSee(f)) || lineFields.Any(f => !linePerms.CanSee(f))) return ServiceResult.Forbidden();
+
+        var root = await records.GetAsync(request.Record, ct);
+        if (root is null || root.DeleteFlag || root.ModuleId != st.Header.Id || !await records.InScopeAsync(perms, st.Header, root, ct))
+            return ServiceResult.NotFound(MessageRef.Of(MessageText.ResourceNotFound));
+        var date = request.Date ?? time.Today;
+        var rootValues = RecordValueProcessor.Parse(root.ValuesJson);
+        var qty = request.Qty ?? ResolvedStructure.Number(rootValues.GetValueOrDefault(st.Base.Key)) ?? 0;
+
+        // 讀者範圍內的全部表頭，依產出分組
+        var headers = (await records.ListWhereValuesInAsync(st.Header.Id, [], perms.RowsScope(st.Header), ct)).Where(r => !r.DeleteFlag)
+            .Select(r => (r.Id, Values: RecordValueProcessor.Parse(r.ValuesJson))).ToList();
+        var byOutput = headers.Where(h => ResolvedStructure.RefId(h.Values.GetValueOrDefault(st.Output.Key)) is not null)
+            .GroupBy(h => ResolvedStructure.RefId(h.Values.GetValueOrDefault(st.Output.Key))!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var valuesById = headers.ToDictionary(h => h.Id, h => h.Values);
+        valuesById[root.Id] = rootValues;
+
+        var rows = new List<ExplodeRow>();
+        var titles = new Dictionary<long, string>();
+        await ExpandAsync(root.Id, qty, 1, [ResolvedStructure.RefId(rootValues.GetValueOrDefault(st.Output.Key)) ?? 0]);
+        var outputId = ResolvedStructure.RefId(rootValues.GetValueOrDefault(st.Output.Key));
+        return ServiceResult.Success(new ExplodeResponse(st.Code, root.Id, root.Title, LabelOf(rootValues), outputId,
+            outputId is { } o ? await TitleAsync(o) : null, qty, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rows));
+
+        string? LabelOf(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values) =>
+            st.Label is { } l && values.GetValueOrDefault(l.Key) is { ValueKind: System.Text.Json.JsonValueKind.String } s ? s.GetString() : null;
+
+        async Task<string> TitleAsync(long id)
+        {
+            if (!titles.TryGetValue(id, out var title))
+                titles[id] = title = await reader.VisibleTitleAsync(id, ct) ?? $"#{id.ToString(CultureInfo.InvariantCulture)}";
+            return title;
+        }
+
+        async Task ExpandAsync(long headerId, decimal parentQty, int level, HashSet<long> path)
+        {
+            if (level > StructureGraph.MaxDepth + 1 || rows.Count >= MaxRows) return;
+            var values = valuesById[headerId];
+            var baseQty = ResolvedStructure.Number(values.GetValueOrDefault(st.Base.Key)) ?? 0;
+            var lines = (await records.ListByRefAsync(st.LinesParent.Id, headerId.ToString(CultureInfo.InvariantCulture), ct))
+                .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).Select(r => RecordValueProcessor.Parse(r.ValuesJson)).ToList();
+            foreach (var line in lines)
+            {
+                if (ResolvedStructure.RefId(line.GetValueOrDefault(st.Component.Key)) is not { } component) continue;
+                var need = StructureGraph.Requirement(parentQty, ResolvedStructure.Number(line.GetValueOrDefault(st.Qty.Key)) ?? 0, baseQty,
+                    st.Scrap is { } scrap ? ResolvedStructure.Number(line.GetValueOrDefault(scrap.Key)) : null);
+                var rounded = Math.Round(need ?? 0, 6, MidpointRounding.AwayFromZero) / 1.000000m;
+                string? unit = null;
+                if (st.Unit is { } u)
+                    unit = u.Type == FieldType.Reference
+                        ? ResolvedStructure.RefId(line.GetValueOrDefault(u.Key)) is { } unitId ? await TitleAsync(unitId) : null
+                        : LookupMatch.KeyOf(line.GetValueOrDefault(u.Key));
+                var candidates = byOutput.GetValueOrDefault(component) ?? [];
+                var picked = StructureGraph.PickVersion(candidates.Where(c => st.IsActive(c.Values))
+                    .Select(c => (c.Id, ResolvedStructure.DateOf(c.Values.GetValueOrDefault(st.Date.Key)))), date);
+                var status = picked is not null ? "ok" : candidates.Count > 0 ? "noActive" : "none";
+                rows.Add(new ExplodeRow(level, component, await TitleAsync(component), rounded, unit, picked,
+                    picked is { } p ? LabelOf(valuesById[p]) : null, status));
+                if (picked is { } next && path.Add(component))
+                {
+                    await ExpandAsync(next, rounded, level + 1, path);
+                    path.Remove(component);
+                }
+            }
+        }
+    }
+}

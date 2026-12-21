@@ -33,6 +33,8 @@ public class Module : AuditableEntity
     public long? SubjectPersonFieldId { get; set; }
     /// <summary>記錄主體的部門欄位：本模組表頭指向核心部門的參照欄位；null＝主體人員現在的部門（經參照時看目標模組的主體部門）。</summary>
     public long? SubjectDepartmentFieldId { get; set; }
+    /// <summary>複製記錄（s4p2 K-04）：null 或 Enabled 為 false 時記錄頁沒有「複製」。只能由套件宣告（設計器可看、不能改）。</summary>
+    public ModuleCopy? Copy { get; set; }
     public List<Block> Blocks { get; set; } = [];
     public List<Rule> Rules { get; set; } = [];
     /// <summary>狀態機；沒有就是 null。includeChildren 時載入。</summary>

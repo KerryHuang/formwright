@@ -190,6 +190,15 @@
         "integrations": { "items": { "properties": { "conversions": { "items": { "$ref": "#/$defs/conversionBefore36" } } } } } } }
     },
     {
+      "$comment": "格式 36 以下不收格式 37 的鍵（s4p2）：頂層 structures（K-02）、模組 copy（K-04）、lockWhenReferenced 物件形（transitions，K-03）、效果的 each 物件形、trace、sync（K-05）、查表的 date.orToday 與 value \"$id\"（C-01 擴充），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 36 } }, "required": ["formatVersion"] },
+      "then": { "not": { "required": ["structures"] }, "properties": {
+        "modules": { "items": { "not": { "required": ["copy"] }, "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore37" } } } } } } } },
+        "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore37" } } } } },
+        "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore37" } }, "events": { "items": { "$ref": "#/$defs/eventBefore37" } } } } },
+        "events": { "items": { "$ref": "#/$defs/eventBefore37" } } } }
+    },
+    {
       "$comment": "格式 34 以下不收格式 35 的鍵（s3c5）：報表分組與欄分組的帳齡分段（bucket age、ageBreaks，K-06）、headerTrace 欄位的 linePick 與 derive（K-07 表頭模式），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 34 } }, "required": ["formatVersion"] },
       "then": { "properties": {
@@ -203,7 +212,7 @@
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -212,6 +221,9 @@
         "section": { "oneOf": [{ "type": "null" }, { "type": "string", "maxLength": 100 }, { "$ref": "#/$defs/sectionI18n" }] },
         "blocks": { "type": "array", "items": { "type": "object", "properties": { "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } } } } },
         "views": { "type": "array", "items": { "$ref": "#/$defs/view" } },
+        "copy": { "type": "object", "required": ["enabled"], "additionalProperties": false,
+          "description": "格式 37 起（s4p2 K-04）：複製記錄。enabled 開啟記錄頁「複製」（權限＝模組新增＋來源讀取）；reset 是複製時清空的本模組欄位代號（自動編號、狀態、附件、唯讀、公式、彙總欄位本來就不帶）。明細模組不能設（跟著表頭複製）。",
+          "properties": { "enabled": { "type": "boolean" }, "reset": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } } } },
         "subject": { "type": "object", "additionalProperties": false, "description": "資料範圍依據（格式 31，HRM 設計 §8.2）：person 是本模組的使用者欄位，或參照欄位（目標模組的主體人員是使用者欄位，只准一層）；department 是部門參照欄位。明細模組不能設。",
           "properties": { "person": { "type": "string", "minLength": 1 }, "department": { "type": "string", "minLength": 1 } } }
       } } },
@@ -324,6 +336,8 @@
           "where": { "type": "object", "description": "格式 16 起：來源適用條件（s2e §4.12）。作用在目標列（被追溯的列）：via 是目標模組的參照欄位（夥伴符號，省略時直接讀目標列）、field 是下拉欄位、in 是它的選項代號。只決定基準量鎖不鎖，不改來源合計；判斷不到當不符合（可手記）。15 以下帶了整份拒絕。",
             "required": ["field", "in"], "additionalProperties": false,
             "properties": { "via": { "type": "string" }, "field": { "type": "string" }, "in": { "type": "array", "minItems": 1, "items": { "type": "string" } } } } } } } } } },
+    "structures": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/structure" },
+      "description": "格式 37 起（s4p2 K-02）：結構。表頭模組的一筆是一個版本、明細的每一列是一個元件；生效時擋循環與超過 20 層，依日期選生效版本，記錄頁提供多層展開。只收本積木包自己的模組。" },
     "contributions": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } } } } },
     "taskRules": { "type": "array" },
     "approvalFlows": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/approvalFlow" } }
@@ -365,6 +379,12 @@
             "in": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "選項代號" },
             "is": { "type": "boolean", "description": "格式 22 起（s2g5）：布林條件，欄位值等於它才符合；沒有值視同 false" },
             "onEmpty": { "enum": ["skip", "fail"], "description": "判斷不到（via 空白、值空白）時：skip（預設）略過這一列；fail 整筆 409" } } } },
+        "each": { "oneOf": [ { "type": "string", "minLength": 1 },
+            { "type": "object", "additionalProperties": false, "required": ["via", "lines"],
+              "properties": { "via": { "type": "string", "minLength": 1 }, "lines": { "type": "string", "minLength": 1 } } } ],
+          "description": "字串：來源的明細模組代號，逐列建立。格式 37 起（s4p2 K-05）可寫 { via, lines }：via 是來源上的一般參照（限定欄位名）、lines 是它指向的模組的明細模組代號；目標是來源自己的明細模組，要同時寫 trace 與 sync: true" },
+        "trace": { "type": "string", "minLength": 1, "description": "格式 37 起（K-05）：目標明細上指向 each.lines 的唯讀明細追溯欄位（限定欄位名），由效果寫入" },
+        "sync": { "const": true, "description": "格式 37 起（K-05）：依追溯同步——被參照記錄還有的列更新 set 的欄位、沒有的列刪除（有下游引用的保留）、新的列新增；追溯空白的列（手加）不動。明細側公式可用 {$parent.<欄位>} 讀來源表頭" },
         "key": { "type": "string", "minLength": 1, "description": "格式 21 起：claim／release 的鍵，佔用帳上指向來源列（有 each 時）或來源記錄的參照或明細追溯欄位（限定欄位名），核心自動寫入" },
         "keyFrom": { "type": "object", "additionalProperties": false, "required": ["side", "field"], "description": "格式 21 起：只用在 release，依來源列（或記錄）的這個欄位找要釋放的鍵",
           "properties": { "side": { "enum": ["header", "line"] }, "field": { "type": "string", "minLength": 1 } } },
@@ -581,6 +601,25 @@
     "fieldBefore22": { "properties": { "config": { "properties": {
       "defaultChain": { "items": { "not": { "required": ["asSystem"] } } },
       "scaleFrom": { "properties": { "via": { "items": { "not": { "type": "string", "pattern": "^\\$parent\\." } } } } } } } } },
+    "fieldBefore37": { "properties": { "config": { "allOf": [
+      { "properties": { "lockWhenReferenced": { "not": { "type": "object" } } } },
+      { "properties": { "lookup": { "$ref": "#/$defs/lookupBefore37" } } },
+      { "properties": { "defaultChain": { "items": { "properties": { "lookup": { "$ref": "#/$defs/lookupBefore37" } } } } } }
+    ] } } },
+    "lookupBefore37": { "properties": { "date": { "not": { "required": ["orToday"] } }, "value": { "not": { "const": "$id" } } } },
+    "eventBefore37": { "properties": { "effects": { "items": { "not": { "anyOf": [
+      { "required": ["trace"] }, { "required": ["sync"] }, { "properties": { "each": { "type": "object" } }, "required": ["each"] } ] } } } } },
+    "structure": { "type": "object", "additionalProperties": false,
+      "required": ["code", "module", "output", "base", "date", "status", "lines", "component", "qty"],
+      "description": "欄位都寫限定欄位名（<模組>.<欄位>）。module 是表頭模組、lines 是它的明細模組；output（表頭）與 component（明細）是指向同一個模組的一般參照；base 是底數、qty 是每底數用量、scrap 是損耗率 %（選填）；date 是生效日；status.field 是表頭下拉欄位、active 是生效狀態的選項代號；label 是版本標籤、unit 是元件單位（選填，只顯示）。元件需求＝上層數量 × qty ÷ base ×（1＋scrap ÷ 100）。",
+      "properties": {
+        "code": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" },
+        "module": { "type": "string", "minLength": 1 }, "output": { "type": "string", "minLength": 1 }, "base": { "type": "string", "minLength": 1 },
+        "date": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 },
+        "status": { "type": "object", "additionalProperties": false, "required": ["field", "active"],
+          "properties": { "field": { "type": "string", "minLength": 1 }, "active": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } } } },
+        "lines": { "type": "string", "minLength": 1 }, "component": { "type": "string", "minLength": 1 }, "qty": { "type": "string", "minLength": 1 },
+        "scrap": { "type": "string", "minLength": 1 }, "unit": { "type": "string", "minLength": 1 } } },
     "fieldBefore32": { "properties": { "config": { "allOf": [
       { "properties": { "relation": { "not": { "const": "headerTrace" } } } },
       { "properties": { "linePick": { "not": { "anyOf": [ { "required": ["multiple"] }, { "required": ["match"] }, { "required": ["defaults"] } ] } } } },

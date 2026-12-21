@@ -18,6 +18,14 @@ public record ModuleSchemaResponse(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Allocation { get; init; }
 
+    /// <summary>記錄頁顯示「複製」（s4p2 K-04）：模組開了 copy、讀者有讀取與新增權、模組沒有關閉。後端複製時另外強制。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanCopy { get; init; }
+
+    /// <summary>以這個模組為表頭的結構代號（s4p2 K-02）：記錄頁顯示「多層展開」分頁；讀者看不到結構用到的欄位時不列。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Structures { get; init; }
+
     /// <summary>有外部資料來源（feeds）寫入這個模組（txh）：清單頁固定多一個「修改者」欄，看得出哪些記錄是自動更新寫的。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FeedTarget { get; init; }

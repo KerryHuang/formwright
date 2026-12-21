@@ -171,7 +171,8 @@ public class AppOpener(
             Modules = result.Modules.Select(m => new AppModule { Code = m.Code, ModuleId = m.Id }).ToList(),
             Reports = installed.Reports,
             IntegrationsJson = package.Integrations.Count == 0 ? null : IntegrationDeclarations.ToJson(package.Integrations),
-            FeedsJson = DataFeedService.FeedDeclarations.ToJson(package.Feeds)
+            FeedsJson = DataFeedService.FeedDeclarations.ToJson(package.Feeds),
+            StructuresJson = StructureService.StructureDeclarations.ToJson(package.Structures)
         };
         app.TouchRowVersion();
         app.StampCreated(user.UserId, time.Now);

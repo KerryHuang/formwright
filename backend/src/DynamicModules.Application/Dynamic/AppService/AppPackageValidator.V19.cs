@@ -16,9 +16,29 @@ public static partial class AppPackageValidator
         SeedRecordShapes(p, errors);
     }
 
-    /// <summary>lockWhenReferenced 是 true 或至少一項的 "app/module.field" 清單。</summary>
-    private static void LockWhenReferencedShape(string at, System.Text.Json.JsonElement v, List<string> errors)
+    /// <summary>
+    /// lockWhenReferenced 是 true 或至少一項的 "app/module.field" 清單；格式 37（s4p2 K-03）起另可寫 { by, transitions }，
+    /// transitions 的選項代號與欄位型別在 <see cref="Format37LockTransitions"/> 檢查。
+    /// </summary>
+    private static void LockWhenReferencedShape(string at, System.Text.Json.JsonElement v, int formatVersion, List<string> errors)
     {
+        if (v.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            if (formatVersion < StructureFormatVersion) { errors.Add($"{at}: formatVersion {StructureFormatVersion} 才支援 config.lockWhenReferenced 的 transitions"); return; }
+            if (v.EnumerateObject().Any(x => x.Name is not ("by" or "transitions")) || !v.TryGetProperty("by", out var by))
+            {
+                errors.Add($"{at}: config.lockWhenReferenced 物件要寫 {{ by, transitions }}");
+                return;
+            }
+            LockWhenReferencedShape(at, by, formatVersion, errors);
+            if (!v.TryGetProperty("transitions", out var transitions) || transitions.ValueKind != System.Text.Json.JsonValueKind.Array
+                || transitions.GetArrayLength() == 0
+                || !transitions.EnumerateArray().All(t => t.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && t.EnumerateObject().All(x => x.Name is "from" or "to" && x.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+                    && t.TryGetProperty("from", out _) && t.TryGetProperty("to", out _)))
+                errors.Add($"{at}: config.lockWhenReferenced.transitions 至少一項，每項是 {{ from, to }}（選項代號）");
+            return;
+        }
         var ok = v.ValueKind == System.Text.Json.JsonValueKind.True
             || v.ValueKind == System.Text.Json.JsonValueKind.Array && v.GetArrayLength() > 0
             && v.EnumerateArray().All(x => x.ValueKind == System.Text.Json.JsonValueKind.String

@@ -9,6 +9,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Lookups;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.References;
 
@@ -41,6 +42,17 @@ public sealed class ReferenceLockStage(
             var after = RecordValueProcessor.Parse(e.AfterValues);
             foreach (var field in declared.Where(f => Raw(before, f.Key) != Raw(after, f.Key)))
             {
+                // 只鎖值轉移（s4p2 K-03）：這次改動是列出的轉移才檢查，其他改動照常
+                if (field.Config.LockWhenReferenced!.Transitions is { } transitions)
+                {
+                    if (LockedTransition(field, transitions, before, after) is not { } locked) continue;
+                    if (await ReferencingAsync(module!, field, e.RecordId, ct) is not { } hit) continue;
+                    var recordTitle = await TitleAsync(e.RecordId, ct);
+                    var toLabel = (object?)field.Options.FirstOrDefault(o => o.Id == locked.To)?.LabelI18n ?? locked.To.ToString(CultureInfo.InvariantCulture);
+                    return ServiceResult.Conflict(
+                        MessageRef.Of(MessageText.TransitionLockedByReference, recordTitle, await ReferencingLabelAsync(hit.Module, hit.RecordId, ct), toLabel),
+                        MessageText.TransitionLockedByReference);
+                }
                 if (await ReferencingModuleAsync(module!, field, e.RecordId, ct) is not { } referencing) continue;
                 var title = await TitleAsync(e.RecordId, ct);
                 return ServiceResult.Conflict(
@@ -113,13 +125,59 @@ public sealed class ReferenceLockStage(
         return false;
     }
 
-    /// <summary>這筆記錄目前不能改的欄位 Id（記錄頁的唯讀提示）。</summary>
+    /// <summary>這筆記錄目前不能改的欄位 Id（記錄頁的唯讀提示）。只鎖值轉移的欄位不算整欄唯讀（K-03）。</summary>
     public async Task<IReadOnlySet<long>> LockedFieldsAsync(Module module, long recordId, CancellationToken ct)
     {
         var locked = new HashSet<long>();
-        foreach (var field in DeclaredOf(module))
+        foreach (var field in DeclaredOf(module).Where(f => f.Config.LockWhenReferenced!.Transitions is null))
             if (await ReferencingModuleAsync(module, field, recordId, ct) is not null) locked.Add(field.Id);
         return locked;
+    }
+
+    /// <summary>這次改動符合的被鎖轉移（下拉欄位：前後兩個值都是單一選項）；不是列出的轉移回 null。</summary>
+    private static LockTransition? LockedTransition(
+        Field field, List<LockTransition> transitions, IReadOnlyDictionary<string, JsonElement?> before, IReadOnlyDictionary<string, JsonElement?> after)
+    {
+        static long? Option(IReadOnlyDictionary<string, JsonElement?> values, string key) =>
+            values.TryGetValue(key, out var v) && v is { ValueKind: JsonValueKind.String } s && s.GetString() is { } text
+            && text.StartsWith("opt_", StringComparison.Ordinal)
+            && long.TryParse(text.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+        var from = Option(before, field.Key);
+        var to = Option(after, field.Key);
+        return from is null || to is null ? null : transitions.FirstOrDefault(t => t.From == from && t.To == to);
+    }
+
+    /// <summary>引用這筆記錄的第一筆記錄（依 Id）與它的模組；同 <see cref="ReferencingModuleAsync"/> 的判定。</summary>
+    private async Task<(Module Module, long RecordId)?> ReferencingAsync(Module module, Field field, long recordId, CancellationToken ct)
+    {
+        var lockConfig = field.Config.LockWhenReferenced!;
+        var refKey = recordId.ToString(CultureInfo.InvariantCulture);
+        var candidates = new List<(long FieldId, Module Source)>();
+        if (lockConfig.Any)
+            candidates.AddRange((await modules.ListIncomingReferenceFieldsAsync(module.Key, ct))
+                .Where(x => x.Field.Config.Relation != ReferenceRelation.Detail).Select(x => (x.Field.Id, x.Source)));
+        else
+            foreach (var item in lockConfig.Fields ?? [])
+            {
+                if (await apps.GetByKeyAsync(item.App, ct) is not { } app) continue;
+                if (!(await apps.GetBindingsAsync(app.Id, ct)).Fields.TryGetValue(item.Field, out var fieldId)) continue;
+                if (await modules.GetByFieldIdAsync(fieldId, ct) is { } source) candidates.Add((fieldId, source));
+            }
+        foreach (var (fieldId, source) in candidates)
+        {
+            var first = (await records.ListByRefAsync(fieldId, refKey, ct))
+                .Where(r => !r.DeleteFlag && (source.Id != module.Id || r.Id != recordId)).OrderBy(r => r.Id).FirstOrDefault();
+            if (first is not null) return (source, first.Id);
+        }
+        return null;
+    }
+
+    /// <summary>引用者的說明：操作者讀得到那筆記錄時是「模組名稱 標題」，否則是不透露內容的「其他記錄」（#280）。</summary>
+    private async Task<object> ReferencingLabelAsync(Module referencing, long recordId, CancellationToken ct)
+    {
+        if (await ModuleLabelAsync(referencing, ct) is not I18nText name || await reader.VisibleTitleAsync(recordId, ct) is not { Length: > 0 } title)
+            return MessageRef.Of(MessageText.ReferenceOtherRecords);
+        return MessageRef.Of(MessageText.TraceListItemNoState, name, title);
     }
 
     private static List<Field> DeclaredOf(Module? module) =>

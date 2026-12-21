@@ -80,7 +80,10 @@ public static partial class AppEffectsCodec
                     { Message = match.Message is { } mm ? CheckMessageFields.Map(mm, t => long.TryParse(t, out var id) ? Field(id) : null) : null } : null,
                 As = fx.As,
                 Lines = fx.Lines?.Select(l => new AppEventLine(Module(l.ModuleKey), ExportSets(l.Set, fx.Code),
-                    l.Each is { } le ? Module(le) : null, ExportEachWhere(l.EachWhere), l.SkipIfZero?.Select(Field).ToList())).ToList()
+                    l.Each is { } le ? Module(le) : null, ExportEachWhere(l.EachWhere), l.SkipIfZero?.Select(Field).ToList())).ToList(),
+                EachVia = fx.EachViaFieldId is { } ev ? new AppEachVia(Field(ev), Module(fx.EachViaLines)) : null,
+                Trace = fx.TraceFieldId is { } tr ? Field(tr) : null,
+                Sync = fx.Sync ? true : null
             });
         }
         var package = new AppEvent(e.Key, e.NameI18n, e.Active, Module(source.Key), trigger,
@@ -91,8 +94,10 @@ public static partial class AppEffectsCodec
         };
         return (errors.Count == 0 ? package : null, errors);
 
+        // 明細側公式的 {$parent.<Id>}（s4p2 K-05）：來源表頭的欄位，匯出成 $parent.<欄位代號>
         string ExportFormula(string? expr) => FormulaReferences.Replace(expr,
-            t => FormulaReferences.IsId(t) ? Field(long.Parse(t, CultureInfo.InvariantCulture)) : null);
+            t => FormulaReferences.IsId(t) ? Field(long.Parse(t, CultureInfo.InvariantCulture))
+                : FormulaReferences.ParentIdOf(t) is { } pid ? FormulaReferences.ParentPrefix + TemplateQualified.FieldOf(Field(pid)) : null);
         List<AppEventSet> ExportSets(List<EventSet>? sets, string code)
         {
             static bool Concrete(JsonElement? c) => c is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
@@ -334,10 +339,18 @@ public static partial class AppEffectsCodec
                 { Message = match.Message is { } mm ? CheckMessageFields.Map(mm, t => Field(t).ToString(CultureInfo.InvariantCulture)) : null } : null,
             As = fx.As,
             Lines = fx.Lines?.Select(line => new EventLineTemplate(Module(line.Module) ?? "", line.Each is null ? null : Module(line.Each),
-                ImportSets(line.Set ?? [], fx.Code), ImportEachWhere(line.EachWhere), line.SkipIfZero?.Select(Field).ToList())).ToList()
+                ImportSets(line.Set ?? [], fx.Code), ImportEachWhere(line.EachWhere), line.SkipIfZero?.Select(Field).ToList())).ToList(),
+            EachViaFieldId = fx.EachVia is { } ev ? Field(ev.Via) : null,
+            EachViaLines = fx.EachVia is { } el ? Module(el.Lines) : null,
+            TraceFieldId = fx.Trace is null ? null : Field(fx.Trace),
+            Sync = fx.Sync == true
         }).ToList();
+        // 明細側公式的 {$parent.<欄位代號>}（s4p2 K-05）：來源表頭的欄位，換成 $parent.<Id>
         string ImportFormula(string? expr) => FormulaReferences.Replace(expr,
-            t => FormulaReferences.IsQualified(t) ? Field(t).ToString(CultureInfo.InvariantCulture) : null);
+            t => FormulaReferences.IsQualified(t) ? Field(t).ToString(CultureInfo.InvariantCulture)
+                : FormulaReferences.IsParent(t) && !FormulaReferences.IsId(t[FormulaReferences.ParentPrefix.Length..])
+                    ? FormulaReferences.ParentPrefix + Field($"{e.Source}.{t[FormulaReferences.ParentPrefix.Length..]}").ToString(CultureInfo.InvariantCulture)
+                    : null);
         var definition = new EventDefinition(trigger, e.When is { } w ? ImportCondition(w, l, errors) : null, effects)
         {
             CatchUp = e.CatchUp is { } cu ? new EventCatchUp(cu.States?.Select(s => State(s) ?? 0).ToList()) : null,
