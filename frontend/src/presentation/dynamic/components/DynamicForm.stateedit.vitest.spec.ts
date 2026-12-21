@@ -36,10 +36,10 @@ const record = (state: string, stateEditLocked?: boolean): DynamicRecord => ({
   modifiedUserId: 'a', modifiedTime: '', rowVersion: 'rv1', references: {}, hostKey: null, ...(stateEditLocked && { stateEditLocked }),
 });
 
-function mountForm(rec: DynamicRecord) {
+function mountForm(rec: DynamicRecord, s: ModuleSchema = schema) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   return mount(DynamicForm, {
-    props: { schema, mode: 'edit', record: rec },
+    props: { schema: s, mode: 'edit', record: rec },
     global: { plugins: [[quasar.Quasar, { components: quasar }], createPinia(), i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
   });
 }
@@ -72,6 +72,16 @@ describe('DynamicForm 狀態的可修改群組', () => {
     const w = mountForm(record('opt_13', true));
     await flushPromises();
     expect(w.find('[data-testid="workflow-readonly"]').text()).toBe('目前狀態為唯讀，只能變更狀態');
+  });
+
+  it('看不到狀態欄位（schema 不帶狀態機）時照樣唯讀，提示不帶狀態或原因（P1-05）', async () => {
+    const hidden: ModuleSchema = { ...schema, workflow: undefined, blocks: [{ ...schema.blocks[0]!, fields: schema.blocks[0]!.fields.filter((f) => f.key !== 'f_5') }] };
+    const rec = record('opt_12', true);
+    delete rec.values.f_5;
+    const w = mountForm(rec, hidden);
+    await flushPromises();
+    expect(readonlyOf(w, 'f_1')).toBe(true);
+    expect(w.find('[data-testid="workflow-readonly"]').text()).toBe('這筆單據你目前只能檢視');
   });
 
   it('被鎖時只改狀態送出的內容只有狀態、沒有明細', async () => {

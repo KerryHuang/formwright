@@ -82,6 +82,22 @@ describe('DetailPage document flow', () => {
     expect(movable.text()).toContain(zhTW.dynamic.edit);
   });
 
+  it('S-01：狀態的可修改群組鎖住時（stateEditLocked）收起刪除、顯示唯讀提示；狀態看不到時提示不帶原因', async () => {
+    const locked = await mountPage(schema({ workflow }), { ...record('opt_11'), stateEditLocked: true });
+    expect(textWithoutHistory(locked)).not.toContain(zhTW.dynamic.delete);
+    expect(locked.find('[data-testid="state-edit-locked-banner"]').text()).toContain('這個狀態的單據你只能檢視，要修改請洽有權限的同事');
+
+    const hiddenStatus = schema();
+    hiddenStatus.blocks[0]!.fields = hiddenStatus.blocks[0]!.fields.filter((f) => f.key !== 'f_5');
+    const generic = await mountPage(hiddenStatus, { ...record('opt_11'), values: { f_1: '記錄五' }, stateEditLocked: true });
+    expect(textWithoutHistory(generic)).not.toContain(zhTW.dynamic.delete);
+    expect(generic.find('[data-testid="state-edit-locked-banner"]').text()).toContain('這筆單據你目前只能檢視');
+    expect(generic.find('[data-testid="state-edit-locked-banner"]').text()).not.toContain('狀態');
+
+    const free = await mountPage(schema({ workflow }), record('opt_11'));
+    expect(free.find('[data-testid="state-edit-locked-banner"]').exists()).toBe(false);
+  });
+
   it('an editable state keeps both buttons', async () => {
     const w = await mountPage(schema({ workflow }), record('opt_11'));
     expect(w.text()).toContain(zhTW.dynamic.delete);

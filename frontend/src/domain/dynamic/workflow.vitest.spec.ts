@@ -3,7 +3,7 @@ import type { SchemaWorkflow } from './types';
 import {
   approvalTargets, buildWorkflow, canAdvance, draftFromWorkflow, emptyWorkflowDraft, intersectAllowed, isReadOnlyState, selectableStates,
   draftTargets, isDraftDirty, setStateEditable, setStateIncluded, setStateReadOnly, setTransitionApproval, withStatusField,
-  amendTargets, setStateAmending,
+  amendTargets, setStateAmending, setStateEditGroups,
 } from './workflow';
 
 const wf: SchemaWorkflow = {
@@ -157,6 +157,13 @@ describe('approval and editable edits', () => {
     expect(isDraftDirty(draftFromWorkflow(server), server)).toBe(false);
     const toggled = setStateEditable(setStateEditable(draft, 11, true), 11, false);
     expect(isDraftDirty(toggled, saved)).toBe(false);
+  });
+  it('isDraftDirty counts edit groups: null and empty differ, order does not matter (gr1 P2-03)', () => {
+    const limited = { ...saved, states: saved.states.map((s) => (s.optionId === 11 ? { ...s, editGroupIds: [3, 4] } : s)) };
+    expect(isDraftDirty(setStateEditGroups(draft, 11, [3]), saved)).toBe(true);
+    expect(isDraftDirty(setStateEditGroups(draft, 11, []), saved)).toBe(true);
+    expect(isDraftDirty(setStateEditGroups(draftFromWorkflow(limited), 11, [4, 3]), limited)).toBe(false);
+    expect(isDraftDirty(setStateEditGroups(draftFromWorkflow(limited), 11, [3]), limited)).toBe(true);
   });
   it('setStateEditable puts editable in the body and removes it when off', () => {
     const on = setStateEditable(draft, 12, true);

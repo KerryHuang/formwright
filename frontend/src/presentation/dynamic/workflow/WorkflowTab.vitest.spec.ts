@@ -698,6 +698,18 @@ describe('WorkflowTab 可修改的群組（gr1 K-01，T-GR22）', () => {
     expect(sentStates()[0]).toEqual({ optionId: 11, readOnly: true });
   });
 
+  it('只改可修改的群組也算未儲存：refetch 不蓋掉草稿（P2-03）', async () => {
+    const w = await mountTab(mod(), saved);
+    selectByTestid(w, 'state-edit-mode-11').vm.$emit('update:modelValue', 'groups');
+    await flushPromises();
+    selectByTestid(w, 'state-edit-group-ids-11').vm.$emit('update:modelValue', [3]);
+    await flushPromises();
+    w.qc.setQueryData(['workflow', 'doc'], { ...saved, lockedStates: [], editableStates: [], lockedFieldIds: [] } satisfies WorkflowResponse);
+    await flushPromises();
+    expect(selectByTestid(w, 'state-edit-mode-11').props('modelValue')).toBe('groups');
+    expect(selectByTestid(w, 'state-edit-group-ids-11').props('modelValue')).toEqual([3]);
+  });
+
   it('沒勾的狀態不顯示設定', async () => {
     const w = await mountTab(mod(), saved);
     expect(w.find('[data-testid="state-edit-groups-11"]').exists()).toBe(true);

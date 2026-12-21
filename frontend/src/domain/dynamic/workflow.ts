@@ -196,7 +196,9 @@ export const draftTargets = (d: WorkflowDraft): number[] =>
 
 const comparable = (d: WorkflowDraft) => JSON.stringify({
   s: d.statusFieldId, i: d.initialOptionId,
-  st: d.states.map((s) => [s.optionId, s.readOnly, !!s.editable, !!s.cancelled, !!s.locksDownstream, JSON.stringify(amendingOf(s))]),
+  // editGroupIds：沒有（不限）和空清單不同；群組順序不算差異（gr1 P2-03）
+  st: d.states.map((s) => [s.optionId, s.readOnly, !!s.editable, !!s.cancelled, !!s.locksDownstream, JSON.stringify(amendingOf(s)),
+    s.editGroupIds === undefined ? null : [...s.editGroupIds].sort((a, b) => a - b)]),
   tr: d.transitions.map((t) => [t.from, t.to, t.groupIds, t.approval?.required ? t.approval.noMatch : null]),
 });
 

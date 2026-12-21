@@ -426,7 +426,8 @@ watch(() => props.record, () => {
     </div>
     <div v-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t('ledger.frozen') }}</div>
     <div v-else-if="workflowLocked" class="text-warning" data-testid="workflow-readonly">
-      {{ stateEditLocked && !isReadOnlyState(workflow, storedStatus) ? t('docflow.stateLockedForYou') : t('docflow.readOnlyState') }}
+      <!-- 狀態欄位看不到時 schema 不帶狀態機：提示不帶狀態或原因（gr1 P1-05） -->
+      {{ stateEditLocked && !isReadOnlyState(workflow, storedStatus) ? t(workflow ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou') : t('docflow.readOnlyState') }}
     </div>
     <div v-if="bannerLines.length" class="text-negative" data-testid="record-error">
       <div v-for="line in bannerLines" :key="line">{{ line }}</div>

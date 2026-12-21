@@ -112,6 +112,9 @@ const currentState = computed(() => (workflow.value ? recordQuery.data.value?.va
 const frozen = computed(() => !!recordQuery.data.value?.frozenByEffects);
 // 狀態設了可修改的群組、你的群組不在裡面（gr1 K-01）：同唯讀狀態，不能刪、只能改狀態
 const stateLocked = computed(() => isReadOnlyState(workflow.value, currentState.value) || frozen.value || !!recordQuery.data.value?.stateEditLocked);
+// 從列表開單的頁也說明為什麼不能改（S-01）；唯讀狀態、已記帳有自己的說明。狀態欄位看不到時不帶原因（P1-05）
+const stateEditHint = computed(() => (!!recordQuery.data.value?.stateEditLocked && !frozen.value && !isReadOnlyState(workflow.value, currentState.value)
+  ? t(workflow.value ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou') : undefined));
 // While an approval is running the record is read-only (the server answers 409 to PUT and DELETE); withdraw first.
 const approval = computed(() => recordQuery.data.value?.approval ?? null);
 const approvalPending = computed(() => approval.value?.status === 'pending');
@@ -379,6 +382,10 @@ async function onDelete() {
       <div v-if="periodLock" class="row items-center no-wrap q-mb-sm text-muted" style="overflow-wrap: anywhere" data-testid="period-lock-banner">
         <q-icon name="event_busy" class="q-mr-sm" />
         <span>{{ t(periodLock.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner', { name: resolveI18n(periodLock.name, locale), date: periodLock.lockedThrough }) }}</span>
+      </div>
+      <div v-if="stateEditHint" class="row items-center no-wrap q-mb-sm text-muted" style="overflow-wrap: anywhere" data-testid="state-edit-locked-banner">
+        <q-icon name="lock" class="q-mr-sm" />
+        <span>{{ stateEditHint }}</span>
       </div>
       <div v-if="frozen" class="row items-center no-wrap q-mb-sm text-muted" data-testid="frozen-notice">
         <q-icon name="lock" class="q-mr-sm" />
