@@ -48,7 +48,8 @@ public sealed record ResolvedStructure(
 
 /// <summary>
 /// 已開啟的應用程式宣告的結構（代號經應用程式的代號對照解析；解析不到的整個略過——夥伴模組或欄位不在時不運作，不猜）。
-/// 應用程式清單取自 <see cref="AppService.Integrations.TemplatePartnerScan"/>，同一筆寫入內與事件、檢查階段共用；清單換了（下一筆寫入）就重新解析。
+/// 應用程式清單取自 <see cref="AppService.Integrations.TemplatePartnerScan"/>：寫入後階段內與事件、檢查階段共用同一份；
+/// 以外每次都是當下的清單（不同實例），所以會重新解析，看得到之後開啟的應用程式。
 /// </summary>
 public class StructureCatalog(IAppRepository apps, IModuleRepository modules, AppService.Integrations.TemplatePartnerScan scan)
 {

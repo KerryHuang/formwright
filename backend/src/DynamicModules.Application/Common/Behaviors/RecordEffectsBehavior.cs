@@ -23,7 +23,7 @@ public class RecordEffectsBehavior<TReq, TRes>(IEnumerable<IWriteStage> stages, 
         if (request is not IRecordWriteRequest || response is not ServiceResult { IsSuccess: true }) return response;
 
         journal.MarkInputEnd();   // handler 的寫入到此為止；之後日誌裡新增的是事件效果
-        templatePartners.Reset();  // 盤點結果只在這一筆寫入的各階段之間共用
+        using var _ = templatePartners.BeginWrite();  // 盤點結果與應用程式清單只在這一筆寫入的各階段之間共用，結束（含例外）就清掉
         foreach (var stage in stages.OrderBy(s => s.Order))
             if (await stage.RunAsync(ct) is { } failure)
                 return (TRes)(object)(request is IReversalRequest && stage is Dynamic.CheckService.CheckStage && failure.IsInvalid

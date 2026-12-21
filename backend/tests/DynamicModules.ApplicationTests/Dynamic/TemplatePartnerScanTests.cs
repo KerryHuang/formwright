@@ -135,4 +135,27 @@ public class TemplatePartnerScanTests : EffectsTestBase
 
         (await CreateNegativeMove(s)).Should().BeFalse("夥伴不再是範本，整合的檢查恢復生效");
     }
+
+    /// <summary>
+    /// 共用的應用程式清單只活在寫入後階段（s4p2 修正第四輪）：同一個 scope 寫入觸發盤點快取後，再開一個新的應用程式（不是記錄寫入，不會重設），
+    /// 之後的非寫入讀取（結構目錄、schema）要讀到當下的清單，不能沿用那筆寫入的舊清單。
+    /// </summary>
+    [Fact]
+    public async Task AfterWrite_NonWriteReaders_SeeAppsOpenedLater()
+    {
+        _scopePerRequest = false;
+        var s = await BuildLinked("tpl");
+        var journal = Services.GetRequiredService<IWriteJournal>();
+        journal.Clear();
+        (await CreateNegativeMove(s)).Should().BeTrue("寫入後階段載入了夥伴盤點與應用程式清單");
+
+        Db.Context.Set<App>().Add(NewApp("late", AppKind.App));
+        await Db.Context.SaveChangesAsync();
+
+        var scan = Services.GetRequiredService<TemplatePartnerScan>();
+        (await scan.AppsAsync(CancellationToken.None)).Select(a => a.Key).Should().Contain("late", "寫入後階段以外讀到當下的清單");
+        var before = _reads.GetValueOrDefault(nameof(IAppRepository.ListAsync));
+        await Services.GetRequiredService<DynamicModules.Application.Dynamic.StructureService.StructureCatalog>().ListAsync(CancellationToken.None);
+        _reads.GetValueOrDefault(nameof(IAppRepository.ListAsync)).Should().BeGreaterThan(before, "結構目錄在寫入後階段以外重讀應用程式清單");
+    }
 }
