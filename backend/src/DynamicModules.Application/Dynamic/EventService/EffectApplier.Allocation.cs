@@ -83,11 +83,8 @@ public partial class EffectApplier
             var dimIds = setup.AllocDims.Select(f => f.Id).ToList();
             var keyText = keyId.ToString(CultureInfo.InvariantCulture);
             var qtyGroups = await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, setup.AllocQty.Id, [keyField, .. dimIds], [keyText], []), ct);
-            var altGroups = setup.AllocAlt is { } altField
-                ? (await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, altField.Id, [keyField, .. dimIds], [keyText], []), ct))
-                    .ToDictionary(g => DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
-                : [];
             if (qtyGroups.Any(g => g.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+            var altGroups = await AltOutstandingAsync(setup, [keyField, .. dimIds], keyText, ct);
             foreach (var g in qtyGroups)
             {
                 var outstanding = AvailabilityCalculator.Scaled(g.ScaledSum, setup.AllocQty);
@@ -114,7 +111,10 @@ public partial class EffectApplier
     /// 同維度超過新目標量時釋放超出的部分。接著的 claim 把不足的補到目標量（不足依 onShort）。
     /// 釋放列沿用佔用效果的 set，再套 amend.releaseSet 的覆寫（例：類型＝釋放）。
     /// </summary>
-    public async Task<ServiceResult?> ResyncAsync(EffectRun run, AmendService.ClosedAmendment amendment, CancellationToken ct)
+    public Task<ServiceResult?> ResyncAsync(EffectRun run, AmendService.ClosedAmendment amendment, CancellationToken ct) =>
+        AllocationSafeAsync(() => ResyncCoreAsync(run, amendment, ct));   // 索引不完整回 409，不是未處理例外的 500（#535）
+
+    private async Task<ServiceResult?> ResyncCoreAsync(EffectRun run, AmendService.ClosedAmendment amendment, CancellationToken ct)
     {
         var releaseSet = run.Event.Definition.Amend?.ReleaseSet ?? [];
         foreach (var fx in run.Event.Definition.Effects.Where(x => x.Kind == EventEffect.ClaimKind))
@@ -154,10 +154,7 @@ public partial class EffectApplier
                 var dimIds = setup.AllocDims.Select(f => f.Id).ToList();
                 var groups = await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, setup.AllocQty.Id, [keyField, .. dimIds], [keyText], []), ct);
                 if (groups.Any(g => g.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
-                var altGroups = setup.AllocAlt is { } altField
-                    ? (await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, altField.Id, [keyField, .. dimIds], [keyText], []), ct))
-                        .ToDictionary(g => DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
-                    : [];
+                var altGroups = await AltOutstandingAsync(setup, [keyField, .. dimIds], keyText, ct);
                 // 佔用列的快照（換算率、set 從來源帶入的值，例：單據單位）變了：舊佔用以舊快照完整釋放，接著的 claim 依新快照重佔（審查 B1）
                 var resnap = current is not null && before is not null && SnapshotChanged(fx, before, current, amendment.Before.Header, run.Source);
                 if (resnap) wantDims = null;
@@ -250,6 +247,15 @@ public partial class EffectApplier
         AddFact(run, fx, id, id);
         await CommitFactsAsync(ct);
         return null;
+    }
+
+    /// <summary>鍵上依維度分組、未釋放的次數量（沒有次數量欄位時空字典）；索引不完整丟例外，不能把缺漏當 0 而讓次數量殘留（#535）。</summary>
+    private async Task<Dictionary<string, decimal>> AltOutstandingAsync(AllocationSetup setup, List<long> groupFieldIds, string keyText, CancellationToken ct)
+    {
+        if (setup.AllocAlt is not { } altField) return [];
+        var rows = await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, altField.Id, groupFieldIds, [keyText], []), ct);
+        if (rows.Any(g => g.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+        return rows.ToDictionary(g => DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField));
     }
 
     /// <summary>鍵上目前未釋放的佔用量。</summary>

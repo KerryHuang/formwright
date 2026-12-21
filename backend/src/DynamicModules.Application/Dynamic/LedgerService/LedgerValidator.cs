@@ -211,7 +211,8 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
     {
         if (a.Guard?.Severity is not (LedgerGuard.Warn or LedgerGuard.Block)) err("allocation.guard", Text(MessageText.LedgerGuardSeverity));
         if (!Quantity(own.GetValueOrDefault(a.QtyFieldId))) err("allocation.qty", Text(MessageText.LedgerQtyField));
-        if (a.AltFieldId is { } alt && own.GetValueOrDefault(alt) is not { Type: FieldType.Integer or FieldType.Decimal })
+        // 次數量與數量一樣靠索引加總（#535）：必須可篩選或可排序，否則釋放時會漏算
+        if (a.AltFieldId is { } alt && !Quantity(own.GetValueOrDefault(alt)))
             err("allocation.alt", Text(MessageText.LedgerAltField));
         var balanceModule = a.BalanceModuleKey == module.Key ? null : await modules.GetByKeyAsync(a.BalanceModuleKey ?? "", includeChildren: true, ct);
         var balance = balanceModule is null ? null : (await ledgers.GetByModuleAsync(balanceModule.Id, ct))?.Definition.Balance;

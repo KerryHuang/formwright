@@ -7,7 +7,7 @@ namespace DynamicModules.Application.Dynamic.AllocationService;
 
 /// <summary>
 /// 餘額與佔用定義的依賴守衛（審查 R3，設計 §15.3 D-58）：定義引用的欄位（數量、維度、單位、排除條件的維度與旗標、依序建議的排序鍵、自動分配、次數量）
-/// 不能停用；數量欄位另外不能取消可篩選與可排序（加總走索引）。刪除由 EffectReferences 擋。資料完整性守衛，寫死。
+/// 不能停用；數量與次數量欄位另外不能取消可篩選與可排序（加總走索引）。刪除由 EffectReferences 擋。資料完整性守衛，寫死。
 /// </summary>
 public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository modules, IEventRepository events)
 {
@@ -47,7 +47,7 @@ public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository m
         {
             yield return (a.QtyFieldId, true);
             foreach (var x in a.Dims) yield return (x, false);
-            if (a.AltFieldId is { } alt) yield return (alt, false);
+            if (a.AltFieldId is { } alt) yield return (alt, true);   // 釋放時靠索引加總次數量（#535）
         }
     }
 
