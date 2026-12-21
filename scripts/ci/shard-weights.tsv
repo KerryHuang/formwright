@@ -128,6 +128,7 @@ ApplicationTests.Dynamic.Demo.OrderRepairScenarioTests	4	demo-b
 ApplicationTests.Dynamic.Demo.Pb1DemoSeedTests	26	demo-a
 ApplicationTests.Dynamic.Demo.Pb2DemoSeedTests	1	demo-a
 ApplicationTests.Dynamic.Demo.PeriodCloseScenarioTests	3.3	demo-a
+ApplicationTests.Dynamic.Demo.ProductionBomDemoTests	1	demo-a
 ApplicationTests.Dynamic.Demo.QualityInspectionScenarioTests	1	demo-b
 ApplicationTests.Dynamic.Demo.RequisitionScenarioTests	1.9	demo-a
 ApplicationTests.Dynamic.Demo.ReservationScenarioTests	1	demo-b
