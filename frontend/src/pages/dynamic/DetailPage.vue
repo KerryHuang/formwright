@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useRecordApproval } from 'src/application/dynamic/queries/approval-queries';
 import { useRecordConversions } from 'src/application/dynamic/queries/conversions-queries';
 import { useCatchUpRecord, useRunRecordAction } from 'src/application/dynamic/queries/ledger-queries';
-import { useDeleteRecord, useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
+import { useCopyRecord, useDeleteRecord, useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
 import { useModuleSchema, useRecordScopedSchema } from 'src/application/dynamic/queries/schema-queries';
 import { recordRecentRecord } from 'src/application/dynamic/recent-records';
 import { hasApprovalActions } from 'src/presentation/dynamic/approval/approval-actions';
@@ -34,6 +34,7 @@ import { unavailableView, type UnavailableKind } from 'src/presentation/dynamic/
 import DeleteBlockedDialog from 'src/presentation/dynamic/related/DeleteBlockedDialog.vue';
 import RecordHistory from 'src/presentation/dynamic/history/RecordHistory.vue';
 import RecordOrigin from 'src/presentation/dynamic/origin/RecordOrigin.vue';
+import RecordStructures from 'src/presentation/dynamic/structures/RecordStructures.vue';
 import RecordTasks from 'src/presentation/dynamic/tasks/RecordTasks.vue';
 import RelatedTabs from 'src/presentation/dynamic/related/RelatedTabs.vue';
 import type { SubmitApprovalResult } from 'src/domain/dynamic/approval-types';
@@ -228,6 +229,23 @@ async function onAmend(reason: string) {
   }
 }
 
+// 複製（s4p2 K-04）：伺服器在 schema 標 canCopy（模組開了複製、有讀取與新增權）；建成新草稿後打開它。
+// 同一次複製沿用同一把 Idempotency-Key（網路失敗重送），成功或 422 才換
+const copy = useCopyRecord();
+let copyKey = newIdempotencyKey();
+async function onCopy() {
+  try {
+    const rec = await copy.mutateAsync({ id: recordId.value, idempotencyKey: copyKey });
+    copyKey = newIdempotencyKey();
+    $q.notify({ type: 'positive', message: t('dynamic.copy.done') });
+    await router.push(`/dynamic/${rec.moduleKey}/${rec.id}`);
+  } catch (e) {
+    const err = e as ApiError;
+    if (err.status === 422) copyKey = newIdempotencyKey();
+    $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+  }
+}
+
 const headerActions = computed<HeaderAction[]>(() => {
   const list: HeaderAction[] = submitTargets.value.map((to) => ({
     key: `submit-${to}`, label: t('approval.submitTo', { state: stateLabel(to) }), icon: 'rule', color: 'primary',
@@ -264,6 +282,12 @@ const headerActions = computed<HeaderAction[]>(() => {
         testid: `record-action-${c.event}`, run: () => void onRecordAction(c),
       });
     }
+  }
+  if (!grant.value && schema.value?.canCopy && !schema.value.readOnly) {
+    list.push({
+      key: 'copy', label: t('dynamic.copy.button'), icon: 'content_copy', outline: true, color: 'primary', loading: copy.isPending.value,
+      testid: 'record-copy', run: () => void onCopy(),
+    });
   }
   if (print.items.value.length) {
     list.push({
@@ -367,6 +391,7 @@ async function onDelete() {
       />
       <DynamicDetail :schema="schema" :record="recordQuery.data.value" />
       <DetailTables v-if="schema.details?.length" class="q-mt-md" :details="schema.details" :rows="recordQuery.data.value.details ?? {}" />
+      <RecordStructures v-if="schema.structures?.length && !grant" :record-id="recordId" :module-key="moduleKey" :structures="schema.structures" />
       <RecordTasks v-if="schema.tasksEnabled !== false && !grant" :record-id="recordId" :closed="!!schema.readOnly" />
       <template v-if="!grant">
         <RecordEffects :record-id="recordId" />

@@ -243,11 +243,16 @@ const packageSettings = computed(() => {
   const labelOf = (id: number) => resolveI18n(ownFields.find((x) => x.id === id)?.label, locale.value) || `#${id}`;
   const moduleName = (id: number) => resolveI18n(modulesQuery.data.value?.find((m) => m.id === id)?.name, locale.value) || `#${id}`;
   const line = (key: string, params: Record<string, string> = {}) => t(`designer.packageSettings.${key}`, params);
+  // s4p2 K-03：物件形只鎖指定的狀態轉移，列出「從 → 到」
+  const optionLabel = (id: number) => resolveI18n(props.field?.options?.find((o) => o.id === id)?.label, locale.value) || `#${id}`;
+  const lockLine = (lock: NonNullable<typeof config.lockWhenReferenced>) => (typeof lock === 'object' && !Array.isArray(lock)
+    ? line('lockTransitions', { transitions: joinList(lock.transitions.map((x) => `${optionLabel(x.from)} → ${optionLabel(x.to)}`), locale.value) })
+    : line('lockWhenReferenced'));
   return [
     ...(config.lookup ? [config.lookup.moduleId ? line('lookup', { module: moduleName(config.lookup.moduleId) }) : line('lookupActive')] : []),
     ...(config.scaleFrom ? [line('scaleFrom', { field: labelOf(config.scaleFrom.via?.[0] ?? config.scaleFrom.fieldId) })] : []),
     ...(config.perUnitOfFieldId ? [line('perUnitOf', { field: labelOf(config.perUnitOfFieldId) })] : []),
-    ...(config.lockWhenReferenced ? [line('lockWhenReferenced')] : []),
+    ...(config.lockWhenReferenced ? [lockLine(config.lockWhenReferenced)] : []),
     ...(config.fromUser ? [line(config.fromUser.mode === 'follow' ? 'fromUserFollow' : 'fromUserSnapshot', { field: labelOf(config.fromUser.fieldId) })] : []),
     ...(config.derive?.length ? [line('derive', { fields: joinList(config.derive.map((d) => labelOf(d.to)), locale.value) })] : []),
   ];

@@ -16,6 +16,8 @@ const ALLOWED = [
   '../presentation/dynamic/approval/progress-graph.ts GRAPH_MAX_HEIGHT_RATIO',
   '../domain/dynamic/approval-notify.ts MAX_LONG',
   '../components/framework/InlineEditableDataTable.vue TABLET_MAX_COLUMNS',
+  // 多層展開的縮排最多三階（s4p2 設計 §14 的版面規則，L 標記照樣寫出真正層次；不是和後端共有的上限）
+  '../domain/dynamic/structure.ts MAX_INDENT',
   // 瀏覽器回溯式規則運算式的即時比對工作量（防卡頓的技術限制，後端用 NonBacktracking、沒有對應上限；s3c1 K-10）
   '../domain/dynamic/text-pattern.ts MAX_WORK',
 ];

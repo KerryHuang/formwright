@@ -11,6 +11,7 @@ import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-q
 import { useEntities } from 'src/application/dynamic/queries/relation-queries';
 import { compactI18n, resolveI18n, sameI18n } from 'src/domain/dynamic/i18n-text';
 import { duplicateModuleName } from 'src/domain/dynamic/module-name';
+import { joinList } from 'src/i18n/translate';
 import type { DeleteTargetRef, DesignerBlock, DesignerField, I18nText, Locale, ModuleDetail } from 'src/domain/dynamic/types';
 import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import DeleteDialog from 'src/presentation/dynamic/designer/DeleteDialog.vue';
@@ -69,6 +70,14 @@ const tab = ref<'fields' | 'rules' | 'taskRules' | 'policies' | 'workflow' | 'ap
 const showEventsLedger = computed(() => !!useMeData.value?.designer.read);
 const query = useModuleDetail(moduleKey);
 const mod = computed(() => query.data.value);
+// 複製記錄（s4p2 K-04）是積木包設定：只唯讀顯示，要改照匯出改檔再匯入
+const copySettingText = computed(() => {
+  const copy = mod.value?.copy;
+  if (!copy?.enabled) return '';
+  const fields = mod.value?.blocks.flatMap((b) => b.fields) ?? [];
+  const names = copy.resetFieldIds.map((id) => resolveI18n(fields.find((f) => f.id === id)?.label, locale.value) || `#${id}`);
+  return names.length ? t('designer.packageSettings.copyReset', { fields: joinList(names, locale.value) }) : t('designer.packageSettings.copy');
+});
 // 流程圖設計頁的返回鈕帶 ?tab=approvalFlows&target=<狀態選項代號>：切到「簽核流程」分頁並聚焦那個目標狀態
 const flowsFocusFlow = computed(() => (route.query.tab === 'approvalFlows' && typeof route.query.flow === 'string' ? route.query.flow : null));
 watch([() => route.query.tab, () => route.query.target, hasApprovalFlows], ([q, target, ok]) => {
@@ -526,6 +535,9 @@ function saveSection() {
             v-if="!mod.detailOf" :module-key="mod.key" :blocks="mod.blocks" :person-field-id="mod.subjectPersonFieldId"
             :department-field-id="mod.subjectDepartmentFieldId" :can-edit="!!useMeData?.permissionAdmin"
           />
+          <div v-if="mod.copy?.enabled" class="q-mt-md text-caption text-muted" style="overflow-wrap: anywhere" data-testid="module-copy-setting">
+            <q-icon name="content_copy" class="q-mr-xs" />{{ copySettingText }}
+          </div>
         </div>
       </q-expansion-item>
 

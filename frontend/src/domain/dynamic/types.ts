@@ -67,7 +67,8 @@ export interface FieldConfig {
   /** 部門參照欄位帶入同模組使用者欄位的部門（hr1a）：follow 跟著異動、唯讀；snapshot 只在新增時帶一次。積木包宣告。 */
   fromUser?: FromUserConfig;
   /** 被其他記錄使用後不能修改：true 或指定的引用欄位清單。 */
-  lockWhenReferenced?: boolean | unknown[];
+  /** true、引用欄位清單，或（s4p2 K-03）{ by, transitions }：被引用後只鎖指定的狀態轉移。 */
+  lockWhenReferenced?: boolean | unknown[] | { by: boolean | unknown[]; transitions: { from: number; to: number }[] };
   required: boolean;
   readOnly: boolean;
   maxLength?: number;
@@ -308,6 +309,10 @@ export interface ModuleSchema {
   workflow?: SchemaWorkflow;
   /** 已鎖定的鎖定組（s3b §11）：表單依依據欄位即時提示；沒有時省略。 */
   periodLocks?: PeriodLockSchemaHint[];
+  /** 記錄頁提供「複製」（s4p2 K-04）：模組開了複製、讀者有讀取與新增權；沒有時省略。 */
+  canCopy?: boolean;
+  /** 以這個模組為表頭的結構代號（s4p2 K-02）：記錄頁提供多層展開；沒有時省略。 */
+  structures?: string[];
 }
 
 export interface ReferenceInfo {
@@ -772,6 +777,8 @@ export interface ModuleDetail {
   subjectPersonFieldId?: number | null;
   subjectDepartmentFieldId?: number | null;
   blocks: DesignerBlock[];
+  /** 複製記錄（s4p2 K-04）：積木包宣告，設計器只唯讀顯示；resetFieldIds 是複製時清空的欄位。沒開時省略。 */
+  copy?: { enabled: boolean; resetFieldIds: number[] } | null;
 }
 
 export type FilterOperator =

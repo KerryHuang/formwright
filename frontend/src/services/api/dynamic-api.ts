@@ -31,6 +31,7 @@ import type {
   McpCreateBody, McpInfo, McpOAuthApproveBody, McpOAuthInspect, McpOAuthRedirect, McpToken, McpTokenCall, McpTokenCreated, McpTokenKind,
 } from 'src/domain/mcp/mcp-types';
 import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
+import type { ExplodeResult } from 'src/domain/dynamic/structure';
 import type { RecordBoard, RecordBoardConfig, RecordBoardPage, RecordBoardQuery, ViewDisplay } from 'src/domain/dynamic/record-board';
 import type { PeriodLockDefinition, PeriodLockHistoryPage, PeriodLockList, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
 import type { CalendarDayKind, CalendarImportResult, WorkCalendar, WorkScheduleInput } from 'src/domain/dynamic/work-calendar-types';
@@ -648,6 +649,12 @@ export const dynamicApi = {
     }).then(data),
   recordAmendments: (id: number, locale: string) =>
     http.get<RecordAmendment[]>(`/records/${id}/amendments`, { params: { locale } }).then(data),
+  /** 複製記錄（s4p2 K-04）：建成新草稿，回傳新記錄。權限是模組新增＋來源讀取（伺服器判斷）。 */
+  copyRecord: (id: number, idempotencyKey?: string) =>
+    http.post<DynamicRecord>(`/records/${id}/copy`, undefined, idem(idempotencyKey)).then(data),
+  /** 結構多層展開（s4p2 K-02）；qty 空白用表頭底數、date 空白用今天。 */
+  explodeStructure: (code: string, record: number, qty?: number | null, date?: string | null) =>
+    http.get<ExplodeResult>(`/structures/${encodeURIComponent(code)}/explode`, { params: { record, qty: qty ?? undefined, date: date || undefined } }).then(data),
   deleteRecord: (id: number, rowVersion: string, idempotencyKey?: string) =>
     http.delete<void>(`/records/${id}`, { params: { rowVersion }, ...idem(idempotencyKey) }).then(data),
   /** Blob download through axios (session cookie, base URL); validateStatus bypasses the interceptor, so errors go through throwIfBlobError. */

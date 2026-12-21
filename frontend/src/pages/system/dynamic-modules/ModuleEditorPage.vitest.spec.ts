@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, watch } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import type { ModuleDetail } from 'src/domain/dynamic/types';
+import type { DesignerField, ModuleDetail } from 'src/domain/dynamic/types';
 import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import IconSelect from 'src/presentation/dynamic/designer/IconSelect.vue';
@@ -153,6 +153,16 @@ describe('ModuleEditorPage', () => {
     stop();
     expect(seen).toEqual([null, 12]);
     w.unmount();
+  });
+
+  it('shows the package copy setting read-only, naming the fields it clears (s4p2)', async () => {
+    const field: DesignerField = { id: 9, key: 'f_9', type: 'date', label: { 'zh-TW': '生效日' }, blockId: 1, sequence: 1, status: 'Active', options: [],
+      config: { required: false, readOnly: false, showInList: false, isFilterable: false, isSortable: false } };
+    const w = await mountPage({ ...detail, blocks: [{ id: 1, label: { 'zh-TW': 'b' }, sequence: 1, collapsed: false, columns: 2, fields: [field] }],
+      copy: { enabled: true, resetFieldIds: [9] } });
+    expect(w.get('[data-testid="module-copy-setting"]').text()).toContain('記錄頁可以「複製」，複製時清空：生效日（積木包設定）');
+    const plain = await mountPage();
+    expect(plain.find('[data-testid="module-copy-setting"]').exists()).toBe(false);
   });
 
   it('picking an icon saves only the icon', async () => {

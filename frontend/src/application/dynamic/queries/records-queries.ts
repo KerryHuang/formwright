@@ -100,3 +100,21 @@ export function useDeleteRecord() {
     ]),
   });
 }
+
+/** 複製記錄（s4p2 K-04）：成功後新記錄所在模組的清單重抓。 */
+export function useCopyRecord() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (i: { id: number; idempotencyKey?: string }) => dynamicApi.copyRecord(i.id, i.idempotencyKey),
+    onSuccess: (rec) => qc.invalidateQueries({ queryKey: ['records', rec.moduleKey] }),
+  });
+}
+
+/** 結構多層展開（s4p2 K-02）。 */
+export function useStructureExplode(code: Ref<string>, record: Ref<number>, qty: Ref<number | null>, date: Ref<string | null>, enabled: Ref<boolean>) {
+  return useQuery({
+    queryKey: ['structure-explode', code, record, qty, date],
+    queryFn: () => dynamicApi.explodeStructure(code.value, record.value, qty.value, date.value),
+    enabled: computed(() => enabled.value && Number.isFinite(record.value)),
+  });
+}

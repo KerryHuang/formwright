@@ -85,6 +85,17 @@ describe('FieldEditorDialog 積木包設定（唯讀）', () => {
     w.unmount();
   });
 
+  it('lists the status changes blocked once referenced (s4p2 object form)', async () => {
+    const status = {
+      ...mk(8, 'enum', '狀態', { lockWhenReferenced: { by: true, transitions: [{ from: 21, to: 20 }] } }),
+      options: [20, 21].map((id, i) => ({ id, value: `opt_${id}`, label: { 'zh-TW': id === 20 ? '草稿' : '生效' }, sequence: i, active: true })),
+    };
+    const w = await open(status);
+    expect(block()).toContain('被引用後不能做的狀態轉移：生效 → 草稿');
+    expect(block()).not.toContain('被引用後不能修改');
+    w.unmount();
+  });
+
   it('shows no block for a plain field', async () => {
     const w = await open(fields[1]!);
     expect(document.body.querySelector('[data-testid="package-settings"]')).toBeNull();
