@@ -46,7 +46,8 @@ public class ReferenceFill(IModuleRepository modules, IRecordRepository records,
             if (refWritable && validRefKeys.TryGetValue(reference.Id, out var valid)
                 && input.TryGetValue(reference.Key, out var raw) && raw is { } rawValue && ReferenceHandler.KeyOf(rawValue) is { } rawKey
                 && long.TryParse(rawKey, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var sourceId)
-                && valid.Contains(sourceId.ToString())) // "0042" 存成 42，鍵也要用整數的正規形式比對（第三輪 2）
+                && valid.Contains(sourceId.ToString()) // "0042" 存成 42，鍵也要用整數的正規形式比對（第三輪 2）
+                && sourceId != IdOf(previous, reference.Key)) // 正規化後還是同一筆（42 改送 "0042"）＝參照沒變，保留原快照（#538 修正第二輪）
             {
                 sourceModule = await modules.GetByKeyAsync(reference.Config.RefTarget!.Key, includeChildren: true, ct);
                 if (sourceModule is { Status: ModuleStatus.Active })
@@ -130,6 +131,11 @@ public class ReferenceFill(IModuleRepository modules, IRecordRepository records,
         var scale = (await scales.ResolveAsync(module, to, own, parentValues, ct))?.Scale ?? (to.Type == FieldType.Integer ? 0 : to.Config.Scale ?? 2);
         return ScaleFromResolver.Round(JsonSerializer.SerializeToElement(result), scale);
     }
+
+    /// <summary>既有值裡參照欄位的記錄 Id（正規化成整數）；沒有既有值、空值或不是整數鍵時 null。</summary>
+    private static long? IdOf(IReadOnlyDictionary<string, JsonElement?>? values, string key) =>
+        values is not null && values.TryGetValue(key, out var v) && v is { } value && ReferenceHandler.KeyOf(value) is { } k
+        && long.TryParse(k, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) ? id : null;
 
     private static bool IsEmpty(JsonElement? v) => v is null || v.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
         || (v.Value.ValueKind == JsonValueKind.String && string.IsNullOrEmpty(v.Value.GetString()));

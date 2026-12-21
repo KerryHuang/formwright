@@ -196,6 +196,36 @@ public class ScopedReadRaceTests : IDisposable
     }
 
     /// <summary>
+    /// #538 修正第二輪必修：更新時同一筆參照以前導零字串送出（"000" + id，驗證視為有變、存檔正規化成同一個 id），
+    /// 驗證後、帶值前對象被移出範圍。參照實際沒換，鎖定的電話要保留原快照，不能被清空，也不能換成範圍外的值。
+    /// </summary>
+    [Fact]
+    public async Task Fill_keeps_the_snapshot_when_the_same_reference_is_sent_with_leading_zeros()
+    {
+        await OpenAsync();
+        var p = await KeysAsync("sr-partner");
+        var o = await KeysAsync("sr-order");
+        var partner = await CreateAsync(_sales, "sr-partner", new() { [p["name"]] = "甲對象", [p["phone"]] = "甲電話" });
+        var order = await CreateAsync(_sales, "sr-order", new() { [o["no"]] = "S-4", [o["partner"]] = partner });
+        Text(await ValuesAsync(order), o["phone"]).Should().Be("甲電話", "對照：建立時帶出甲的電話");
+
+        var current = await JsonOf(await _sales.GetAsync($"{Base}/records/{order}"));
+        _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync)];
+        _app.AfterScopeCheck = (partner, () => Change(partner, "admin", new() { [p["phone"]] = "機密電話" }));
+        var res = await _sales.PutAsJsonAsync($"{Base}/records/{order}", new
+        {
+            rowVersion = current.GetProperty("rowVersion").GetString(),
+            values = new Dictionary<string, object?> { [o["partner"]] = "000" + partner }
+        });
+        var body = await res.Content.ReadAsStringAsync();
+        _app.AfterScopeCheck.Should().BeNull("掛鉤要在驗證參照的那次查詢觸發");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var values = await ValuesAsync(order);
+        values.GetProperty(o["partner"]).GetInt64().Should().Be(partner, "前導零正規化成同一筆");
+        Text(values, o["phone"]).Should().Be("甲電話", "參照沒換，鎖定快照維持原值");
+    }
+
+    /// <summary>
     /// 預設鏈經參照讀一層（DefaultChainFill）：驗證買方時在業務範圍內；驗證後被改成管理員的、電話改成機密值；
     /// 預設鏈第一次讀到它之後又被改回業務的。預設鏈只能採帶範圍那次查詢的結果，不能把範圍外時讀到的機密電話帶進訂單。
     /// </summary>
