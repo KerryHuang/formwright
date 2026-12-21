@@ -40,6 +40,10 @@ public class NoBusinessWordsTests
                      Path.Combine(app, "Common", "Security", "SystemIdentity.cs"), Path.Combine(app, "Dynamic", "Rollups", "FrozenRecords.cs"),
                      Path.Combine(app, "Dynamic", "AppService", "AppEffectsCodec.cs"), Path.Combine(app, "Dynamic", "AppService", "AppPackageValidator.V4.cs"),
                      Path.Combine(domain, "Entities", "Dynamic", "Approval.cs"), Path.Combine(domain, "Entities", "Dynamic", "Department.cs"),
+                     // fl1：入帳後仍可補的守衛與格式 39（EventFactLock、AnnotationEligibility 在 EventService，已涵蓋）
+                     Path.Combine(app, "Common", "Behaviors", "AnnotationGuardBehavior.cs"), Path.Combine(app, "Dynamic", "AppService", "AppPackageValidator.V39.cs"),
+                     Path.Combine(app, "Dynamic", "FieldService", "Queries", "GetAnnotationEligibility", "GetAnnotationEligibilityHandler.cs"),
+                     Path.Combine(app, "Dynamic", "PeriodLockService", "PeriodLockGuard.cs"), Path.Combine(app, "Dynamic", "PeriodLockService", "PeriodLockBackstopStage.cs"),
                  })
             yield return f;
     }

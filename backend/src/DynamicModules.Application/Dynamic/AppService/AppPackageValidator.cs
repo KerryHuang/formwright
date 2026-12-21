@@ -48,7 +48,7 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup", "scaleFrom", "perUnitOf", "derive", "linePick", "fromUser", "pattern"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup", "scaleFrom", "perUnitOf", "derive", "linePick", "fromUser", "pattern", "editableAfterBooking"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
@@ -336,6 +336,11 @@ public static partial class AppPackageValidator
                 if (formatVersion < CoreOneFormatVersion) { errors.Add($"{at}: formatVersion {CoreOneFormatVersion} 才支援 config.{prop.Name}"); continue; }
                 PatternShape(at, f, prop.Value, errors);
             }
+            if (prop.Name == "editableAfterBooking")
+            {
+                if (formatVersion < AnnotationFormatVersion) { errors.Add($"{at}: formatVersion {AnnotationFormatVersion} 才支援 config.{prop.Name}"); continue; }
+                EditableAfterBookingShape(at, f, prop.Value, errors);
+            }
             if (prop.Name == "derive")
             {
                 if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
@@ -507,6 +512,7 @@ public static partial class AppPackageValidator
         Format36Structure(p, errors);
         Format37Structure(p, fieldNames, errors);
         Format38Structure(p, groupCodes, errors);
+        Format39Structure(p, errors);
         FulfillsReferences(p, fieldNames, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);

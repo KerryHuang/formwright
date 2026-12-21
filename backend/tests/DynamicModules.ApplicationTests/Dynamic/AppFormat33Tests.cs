@@ -65,6 +65,7 @@ public class AppFormat33Tests
     public void Builtin_accounting_reference_seeds_are_rejected_at_32()
     {
         var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "accounting.app.json")))!;
+        AppSchemaTests.StripFormat39(p);   // 會計 1.5.0 起用格式 39（fl1），先拿掉 39 的鍵才看得到 33 的錯
         p["formatVersion"] = 32;
         Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[") && e.Contains(Need33));
         Evaluator.Evaluate(p).IsValid.Should().BeFalse();

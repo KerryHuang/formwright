@@ -18,7 +18,8 @@ public class AddFieldHandler(
     ReferenceProviderRegistry providers, RollupRecalc rollups, Rollups.FrozenRecordsLoader loader,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ApprovalService.PendingApprovalGuard pending, Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, Common.Security.FieldLocks locks,
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, Common.RequestLocale requestLocale, PermissionAdminGate gate, ILedgerRepository ledgers,
-    PeriodLockService.PeriodLockDesignGuard periodLocks, WorkCalendarService.FormulaScheduleCheck scheduleCheck)
+    PeriodLockService.PeriodLockDesignGuard periodLocks, WorkCalendarService.FormulaScheduleCheck scheduleCheck,
+    Common.Behaviors.AnnotationChangeContext annotations)
     : IRequestHandler<AddFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(AddFieldRequest request, CancellationToken ct)
@@ -157,6 +158,7 @@ public class AddFieldHandler(
             preserved = await rollups.RecalculateModuleAsync(module, time.Today, ct);
         module.TouchVersion(user.UserId, now);
         await uow.CommitAsync(ct);
+        if (field.Config.EditableAfterBooking) annotations.Flagged(field.Id);   // 資格由 AnnotationGuardBehavior 在存檔後判斷（fl1 §4.3）
         if (request.Designer) await masterDesigner.BindFieldAsync(module, field, ct);
         return ServiceResult.Created(field.ToResponse() with { PreservedRecordCount = preserved });
     }

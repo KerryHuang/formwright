@@ -190,6 +190,14 @@
         "integrations": { "items": { "properties": { "conversions": { "items": { "$ref": "#/$defs/conversionBefore36" } } } } } } }
     },
     {
+      "$comment": "格式 38 以下不收格式 39 的鍵（fl1）：欄位 config.editableAfterBooking（入帳後仍可補，F-01；布林，只收表頭模組、非計算與狀態欄位，不能被公式、事件、彙總、帶值引用——引用檢查在伺服器），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 38 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore39" } } } } } } } },
+        "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore39" } } } } },
+        "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore39" } } } } } } }
+    },
+    {
       "$comment": "格式 37 以下不收格式 38 的鍵（gr1）：狀態的 editGroups（可修改的群組，K-01），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 37 } }, "required": ["formatVersion"] },
       "then": { "properties": {
@@ -218,7 +226,7 @@
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -609,6 +617,7 @@
     "fieldBefore22": { "properties": { "config": { "properties": {
       "defaultChain": { "items": { "not": { "required": ["asSystem"] } } },
       "scaleFrom": { "properties": { "via": { "items": { "not": { "type": "string", "pattern": "^\\$parent\\." } } } } } } } } },
+    "fieldBefore39": { "properties": { "config": { "not": { "required": ["editableAfterBooking"] } } } },
     "fieldBefore37": { "properties": { "config": { "allOf": [
       { "properties": { "lockWhenReferenced": { "not": { "type": "object" } } } },
       { "properties": { "lookup": { "$ref": "#/$defs/lookupBefore37" } } },
@@ -653,7 +662,7 @@
         "code": { "$ref": "#/$defs/code" },
         "type": { "type": "string" },
         "label": { "$ref": "#/$defs/i18n" },
-        "config": { "type": "object" },
+        "config": { "type": "object", "properties": { "editableAfterBooking": { "type": "boolean", "description": "格式 39 起（fl1）：入帳後仍可補。只收表頭模組、非計算與狀態欄位；不能被公式、事件、彙總、帶值引用（伺服器檢查）。38 以下帶了整份拒絕。" } } },
         "options": { "type": "array", "items": { "type": "object" } },
         "active": { "type": "boolean" },
         "excludeFromAi": { "type": "boolean" }

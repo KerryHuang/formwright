@@ -33,7 +33,7 @@ public static class RecordValueProcessor
     /// <param name="parentValues">明細列新增時，表頭這次存檔後啟用中欄位的值（Field.Key → 值）；ParentDefaultFieldId 從這裡取。</param>
     /// <param name="systemKeys">值由系統填入（帶值、單據轉換）的欄位鍵：不受欄位唯讀、唯讀權限與規則唯讀限制，仍照型別正規化。</param>
     /// <param name="frozen">這筆記錄已有事件事實（已記帳，設計 §4.7）：除狀態欄位外不能寫，公式不重算、保留記帳當時的值。</param>
-    /// <param name="frozenWritable">已記帳時仍可寫的表頭欄位：隨這次狀態變更才必填的欄位（<c>EventFactLock.RequiredByStatusChange</c>）。</param>
+    /// <param name="frozenWritable">已記帳時仍可寫的表頭欄位：隨這次狀態變更才必填的欄位（<c>EventFactLock.RequiredByStatusChange</c>）與入帳後仍可補的註記欄位（<c>EventFactLock.AnnotationKeysOf</c>，fl1）。</param>
     /// <param name="keepComputed">簽核鎖定中的記錄要保留舊值的計算欄位 Id（公式、彙總，設計 §9.3）：這次存檔不重算、不套用 rollupValues，依賴它們的公式用保留的值。</param>
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（null 值表示移除），在公式之前寫入，公式與規則看得到新值；沒給的彙總欄位保留舊值。</param>
     /// <param name="patternExempt">不檢查文字樣式（s3c K-10）的欄位鍵：沖銷照原分錄鏡像的值視同未變動。</param>

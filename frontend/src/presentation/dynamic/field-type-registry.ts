@@ -206,7 +206,7 @@ const OPERATORS: Record<FieldType, FilterOperator[]> = {
   time: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'isEmpty', 'isNotEmpty'],
   date: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'withinNextDays', 'withinLastDays', 'beforeToday', 'isEmpty', 'isNotEmpty'],
   datetime: ['gt', 'gte', 'lt', 'lte', 'between', 'withinNextDays', 'withinLastDays', 'beforeToday', 'isEmpty', 'isNotEmpty'],
-  boolean: ['eq', 'isEmpty', 'isNotEmpty'],
+  boolean: ['eq', 'ne', 'isEmpty', 'isNotEmpty'],
   enum: ['eq', 'ne', 'in', 'notIn', 'isEmpty', 'isNotEmpty'],
   user: ['eq', 'ne', 'in', 'notIn', 'isEmpty', 'isNotEmpty'],
   multienum: ['in', 'notIn', 'isEmpty', 'isNotEmpty'],

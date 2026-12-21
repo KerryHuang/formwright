@@ -83,8 +83,9 @@ public record AppPackageData(
     /// 37：s4p2 結構 structures（K-02）、lockWhenReferenced 的 transitions（K-03）、模組 copy（K-04）、事件效果 each 物件形、trace、sync（K-05）、
     /// 查表 date.orToday 與 value "$id"（C-01 擴充）；36 以下帶了整份拒絕。
     /// 38：gr1 狀態的 editGroups（可修改的群組，K-01）；37 以下帶了整份拒絕。
+    /// 39：fl1 欄位 config.editableAfterBooking（入帳後仍可補，F-01）；38 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 38;
+    public const int CurrentFormatVersion = 39;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];

@@ -103,6 +103,13 @@ public record FieldConfig
 
     /// <summary>text：格式樣式（s3c K-10，.NET Regex、整個值都要符合，見 <see cref="Text.TextPattern"/>）；新寫入或改過的值才檢查。</summary>
     public string? Pattern { get; init; }
+
+    /// <summary>
+    /// 入帳後仍可補（fl1 F-01）：記錄已記帳（產生過連動記錄）後，這個表頭欄位照樣可以改，其他欄位照舊鎖住。
+    /// 資格（不是計算欄位、不是任何連動或計算的輸入）由 <c>AnnotationEligibility</c> 守。false 不寫出（舊格式套件與匯出不多出這個鍵）。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EditableAfterBooking { get; init; }
 }
 
 /// <summary><see cref="FieldConfig.FromUser"/>：FieldId 是同模組的使用者欄位；Mode 是 follow 或 snapshot。</summary>

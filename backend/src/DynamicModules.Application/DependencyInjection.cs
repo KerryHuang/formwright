@@ -24,6 +24,8 @@ public static class DependencyInjection
             cfg.AddOpenBehavior(typeof(RuleFailureBehavior<,>));
             cfg.AddOpenBehavior(typeof(ApprovalAlertBehavior<,>));
             cfg.AddOpenBehavior(typeof(TransactionBehavior<,>));
+            // 在交易之內、其他行為之外：設計請求存檔後跑入帳後仍可補的資格守衛（fl1 §4.3），不符整筆回滾
+            cfg.AddOpenBehavior(typeof(AnnotationGuardBehavior<,>));
             // 在交易之內、稽核之外：確認碼的已用標記、業務寫入與確認稽核同一交易（mcp1a 計畫判斷 18）
             cfg.AddOpenBehavior(typeof(Dynamic.McpService.Confirmations.McpConfirmationBehavior<,>));
             // 在交易之內、確認之後、稽核之外：MCP 寫入工具的稽核和業務寫入同交易（mcp2a 計畫判斷 3）
@@ -38,6 +40,8 @@ public static class DependencyInjection
         services.AddSingleton<Common.Security.LoginThrottle>();
         services.AddScoped<Common.IWriteJournal, Common.WriteJournal>();
         services.AddScoped<Common.AfterCommitActions>();
+        services.AddScoped<AnnotationChangeContext>();
+        services.AddScoped<Dynamic.EventService.AnnotationEligibility>();
         services.AddScoped<Common.IOperationContext, Common.OperationContext>();
         // 稽核寫入要時鐘與 log；WebAPI 另有註冊（後註冊者優先），自己組 DI 的測試沿用系統時鐘
         services.TryAddSingleton(TimeProvider.System);

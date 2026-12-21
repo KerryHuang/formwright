@@ -84,7 +84,7 @@ describe('designer-state', () => {
   });
 
   it('operators follow the shared table, date formulas use date operators', () => {
-    expect(operatorsOf(F(1, 'a', { type: 'boolean' }))).toEqual(['eq', 'isEmpty', 'isNotEmpty']);
+    expect(operatorsOf(F(1, 'a', { type: 'boolean' }))).toEqual(['eq', 'ne', 'isEmpty', 'isNotEmpty']);
     expect(operatorsOf(F(1, 'a', { type: 'formula', isDate: true }))).toContain('withinNextDays');
     expect(operatorsOf(F(1, 'a', { type: 'formula' }))).not.toContain('withinNextDays');
     expect(operatorsOf(F(1, 'a', { type: 'formula', isDate: true }))).toContain('beforeToday');

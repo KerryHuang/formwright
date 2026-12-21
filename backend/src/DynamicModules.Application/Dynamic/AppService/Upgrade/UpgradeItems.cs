@@ -510,7 +510,7 @@ public static class UpgradeItems
     /// 其他鍵的 false 照比（例如布林欄位的 defaultValue）；fullWidth 是 bool?，另外解析成有效值再比（審查 M1）。
     /// </summary>
     public static readonly IReadOnlySet<string> FalseIsDefault = new HashSet<string>(StringComparer.Ordinal)
-        { "required", "readOnly", "defaultToday", "showInList", "isFilterable", "isSortable" };
+        { "required", "readOnly", "defaultToday", "showInList", "isFilterable", "isSortable", "editableAfterBooking" };
 
     /// <summary>
     /// 欄位設定的每個鍵是一個屬性（§6.2「config 的每個鍵」），值正規化；缺漏與 null、空陣列視為相同。

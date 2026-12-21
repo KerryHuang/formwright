@@ -8,25 +8,41 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.EventService;
 
 /// <summary>
-/// 事件事實鎖（設計 §4.7）：一筆來源記錄只要產生過事實就是「已記帳」，除狀態欄位外不能修改、不能刪除。
+/// 事件事實鎖（設計 §4.7）：一筆來源記錄只要產生過事實就是「已記帳」，除狀態欄位與入帳後仍可補的註記欄位（fl1 F-01）外不能修改、不能刪除。
 /// 一律查事實表，不看模組現在有沒有事件定義：鎖的是資料（這筆已經產生連動記錄），不是定義。
 /// 列層級例外（s2e §4.13）：請求可以帶明細，但只能是對既有列的履約欄位人工輸入；其他欄位沒送或與保存值相同。
 /// </summary>
 public class EventFactLock(IEventFactRepository facts, IModuleRepository modules, IRecordRepository records)
 {
-    public const string EditMessage = "這筆記錄已經產生連動記錄（已記帳），只能變更狀態；要更正請走轉移狀態與沖銷";
+    public static MessageRef EditMessage => MessageRef.Of(MessageText.BookedEditLocked);
     public const string DeleteMessage = "這筆記錄已經產生連動記錄（已記帳），不能刪除；要作廢請轉移到作廢狀態";
 
     public Task<bool> IsFrozenAsync(long recordId, CancellationToken ct) => facts.AnyBySourceAsync(recordId, ct);
 
     /// <summary>
-    /// 已記帳的記錄，請求若碰到狀態欄位以外的值就回 409；否則 null。明細只看有沒有帶（刪除流程等沒有明細內容的呼叫端用）。
+    /// 已記帳時仍可寫的註記欄位鍵（fl1 D-10）：表頭模組啟用中、標了 <see cref="Domain.ValueObjects.FieldConfig.EditableAfterBooking"/> 的欄位。
+    /// 入口（<see cref="RejectEdit"/>、存檔的 frozenWritable）、後盾（<see cref="FactBackstopStage"/>）、期間鎖定的豁免共用這一份。
+    /// 明細模組一律空集合（第一版只收表頭，§1.3）；計算欄位、狀態欄位、履約欄位就算標了也不算（資格守衛之外再擋一次）。
+    /// </summary>
+    public static IReadOnlySet<string> AnnotationKeysOf(Module module)
+    {
+        if (Domain.Modules.ModuleRelations.IsDetail(module)) return new HashSet<string>();
+        return module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f.Status == FieldStatus.Active && f.Config.EditableAfterBooking && f.Id != module.Workflow?.StatusFieldId
+                && f.Type is not (FieldType.Formula or FieldType.Rollup or FieldType.AutoNumber or FieldType.Attachment) && f.Config.TraceTotal is null)
+            .Select(f => f.Key).ToHashSet();
+    }
+
+    /// <summary>
+    /// 已記帳的記錄，請求若碰到狀態欄位與註記欄位（<see cref="AnnotationKeysOf"/>）以外的值就回 409；否則 null。明細只看有沒有帶（刪除流程等沒有明細內容的呼叫端用）。
     /// <paramref name="withStatus"/>：隨這次狀態變更才必填的表頭欄位（例：取消原因），視同狀態變更的一部分，見 <see cref="RequiredByStatusChange"/>。
     /// </summary>
     public ServiceResult? RejectEdit(Module module, IEnumerable<string> touchedKeys, bool touchesDetails, IReadOnlySet<string>? withStatus = null)
     {
         var status = module.Workflow?.StatusFieldKey;
-        return touchesDetails || touchedKeys.Any(k => k != status && withStatus?.Contains(k) != true) ? ServiceResult.Conflict(EditMessage) : null;
+        var annotations = AnnotationKeysOf(module);
+        return touchesDetails || touchedKeys.Any(k => k != status && withStatus?.Contains(k) != true && !annotations.Contains(k))
+            ? ServiceResult.Conflict(EditMessage) : null;
     }
 
     /// <summary>

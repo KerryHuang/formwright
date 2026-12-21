@@ -54,6 +54,8 @@ public class FactBackstopStage(
                 .Where(f => f.Id == module.Workflow?.StatusFieldId || f.Type == FieldType.Rollup || f.Config.TraceTotal is not null || derived.Contains(f.Id))
                 .Select(f => f.Key).ToHashSet();
             var before = RecordValueProcessor.Parse(entry.BeforeValues!);
+            // 入帳後仍可補的註記欄位（fl1 D-10）：與入口同一份集合；寫入前在唯讀狀態的不豁免（D-05，唯讀狀態優先）
+            if (module.Workflow?.IsLocked(before) != true) skip.UnionWith(EventFactLock.AnnotationKeysOf(module));
             var after = RecordValueProcessor.Parse(entry.AfterValues);
             // 隨這次狀態變更才必填的欄位（例：取消原因）同屬狀態變更，與 EventFactLock 用同一個判斷
             if (module.Workflow?.StatusFieldKey is { } status && after.TryGetValue(status, out var nextStatus) && Raw(before, status) != Raw(after, status))

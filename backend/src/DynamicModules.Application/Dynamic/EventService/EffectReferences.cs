@@ -18,13 +18,22 @@ public static partial class EffectReferences
         foreach (Match m in ConditionField().Matches(json.Value.GetRawText())) ids.Add(long.Parse(m.Groups[1].Value));
     }
 
-    public static Refs Of(ModuleEvent e, string sourceModuleKey)
+    public static Refs Of(ModuleEvent e, string sourceModuleKey) => Of(e, sourceModuleKey, targets: true);
+
+    /// <summary>
+    /// 事件讀進來的欄位（入帳後仍可補的資格守衛，fl1 §4.3 第 3 條）：<see cref="Of(ModuleEvent, string)"/> 扣掉只被寫入的目的欄位（set 的 to、
+    /// 變更調和的 releaseSet.to）。別的事件寫進註記欄位不算引用。
+    /// </summary>
+    public static HashSet<long> InputsOf(ModuleEvent e) => Of(e, "", targets: false).FieldIds;
+
+    private static Refs Of(ModuleEvent e, string sourceModuleKey, bool targets)
     {
         var keys = new HashSet<string> { sourceModuleKey };
         var fields = new HashSet<long>();
         var d = e.Definition;
         foreach (var w in d.Trigger.Watch ?? []) fields.Add(w);
-        fields.UnionWith(SettingFieldsOf(e));
+        if (targets) fields.UnionWith(SettingFieldsOf(e));
+        else fields.UnionWith(e.Definition.Trigger.OrderBy ?? []);
         AddConditionFields(d.When, fields);
         foreach (var fx in d.Effects)
         {
@@ -65,7 +74,7 @@ public static partial class EffectReferences
             }
             foreach (var s in SetsOf(fx))
             {
-                fields.Add(s.To);
+                if (targets) fields.Add(s.To);
                 foreach (var src in SourcesOf(s))
                 {
                     AddFrom(src.From, fields);

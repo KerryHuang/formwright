@@ -67,9 +67,11 @@ public static partial class AppPackageValidator
         foreach (var mod in p.Modules.Where(x => x is not null))
         {
             if (mod.Extensible == true && !isMaster) errors.Add($"{mod.Code}.extensible: 只有主檔積木包的模組可以設 extensible");
+            // 格式 39 起（fl1）一般積木包也可以把自己的欄位標 active: false 退役：升版時停用（同設計器停用），新安裝建好後停用；只收 false
             if (!isMaster)
-                foreach (var f in FieldsOf(mod).Where(f => f.Active is not null))
-                    errors.Add($"{mod.Code}.{f.Code}.active: 只有主檔積木包的模組與 contributions 的欄位可以設 active");
+                foreach (var f in FieldsOf(mod).Where(f => f.Active is not null && !(f.Active == false && p.FormatVersion >= RetiredFieldFormatVersion)))
+                    errors.Add($"{mod.Code}.{f.Code}.active: 只有主檔積木包的模組與 contributions 的欄位可以設 active"
+                        + (p.FormatVersion >= RetiredFieldFormatVersion ? "（一般積木包的欄位只能設 false 退役）" : ""));
         }
 
         if (isMaster) MasterStructure(p, errors);

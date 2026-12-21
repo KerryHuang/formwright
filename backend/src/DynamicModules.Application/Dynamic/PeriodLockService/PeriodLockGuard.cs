@@ -28,6 +28,8 @@ public sealed class PeriodLockGuard(PeriodLockIndex index, ISystemIdentity syste
         var key = hit.DateField.Key;
         if (requested is not null && requested.TryGetValue(key, out var value) && Raw(value) != Raw(saved.GetValueOrDefault(key)))
             return ServiceResult.Invalid(key, message, Code);
+        // 入帳後仍可補的註記欄位月結後照樣能補（fl1 Q1）：請求改到的值全是註記欄位（依據日期欄位除外）就放行，後盾用同一份集合再判一次
+        if (requested is not null && AnnotationOnly(module, saved, requested, key)) return null;
         return ServiceResult.Conflict(message, Code);
     }
 
@@ -35,11 +37,29 @@ public sealed class PeriodLockGuard(PeriodLockIndex index, ISystemIdentity syste
     public async Task<ServiceResult?> RejectDateAsync(Module module, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct) =>
         await DateErrorAsync(module, values, ct) is { } e ? ServiceResult.Invalid(e.Key, e.Message, Code) : null;
 
+    /// <summary>
+    /// 修改用：同 <see cref="RejectDateAsync"/>，但依據日期沒動時不擋——記錄原本就在鎖定期間，第一道（<see cref="RejectLockedAsync"/>）已判過，
+    /// 走到這裡只會是只改入帳後仍可補的註記欄位（fl1 Q1）。
+    /// </summary>
+    public async Task<ServiceResult?> RejectDateChangeAsync(
+        Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?> previous, CancellationToken ct) =>
+        await DateErrorAsync(module, values, ct) is { } e && Raw(values.GetValueOrDefault(e.Key)) != Raw(previous.GetValueOrDefault(e.Key))
+            ? ServiceResult.Invalid(e.Key, e.Message, Code) : null;
+
     /// <summary>同 <see cref="RejectDateAsync"/>，給匯入的逐列錯誤用。</summary>
     public async Task<(string Key, MessageRef Message)?> DateErrorAsync(Module module, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct)
     {
         if (system.Active || await index.HitAsync(module, values, ct) is not { } hit) return null;
         return (hit.DateField.Key, PeriodLockMessages.DateLocked(hit.DateField, hit.Date, hit.Group));
+    }
+
+    /// <summary>請求和保存值不同的鍵全是本模組的註記欄位（<see cref="EventService.EventFactLock.AnnotationKeysOf"/>，扣掉依據日期欄位）。</summary>
+    private static bool AnnotationOnly(
+        Module module, IReadOnlyDictionary<string, JsonElement?> saved, IReadOnlyDictionary<string, JsonElement?> requested, string dateKey)
+    {
+        var annotations = EventService.EventFactLock.AnnotationKeysOf(module);
+        var changed = requested.Where(kv => Raw(kv.Value) != Raw(saved.GetValueOrDefault(kv.Key))).Select(kv => kv.Key).ToList();
+        return changed.Count > 0 && changed.All(k => k != dateKey && annotations.Contains(k));
     }
 
     private static string? Raw(JsonElement? v) => v is { ValueKind: not JsonValueKind.Null } e ? e.GetRawText() : null;

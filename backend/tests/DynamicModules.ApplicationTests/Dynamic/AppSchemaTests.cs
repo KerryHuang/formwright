@@ -159,9 +159,24 @@ public class AppSchemaTests
         }
     }
 
+    /// <summary>格式 39（fl1）才有的寫法拿掉（對照 AppJson.Format39KeysInOlderFormat）：欄位 config.editableAfterBooking（不寫＝入帳後照鎖）、一般積木包欄位的 active: false（退役）。</summary>
+    internal static void StripFormat39(JsonNode package)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
+        var fields = Objects(package["modules"]).SelectMany(m => Objects(m["blocks"])).SelectMany(b => Objects(b["fields"]))
+            .Concat(Objects(package["contributions"]).SelectMany(c => Objects(c["fields"])))
+            .Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["fields"])));
+        foreach (var config in fields.Select(f => f["config"]).OfType<JsonObject>()) config.Remove("editableAfterBooking");
+        // 一般積木包退役的欄位（active: false）在 38 以下寫不出來：拿掉旗標（欄位照舊啟用）
+        if ((string?)package["manifest"]?["kind"] != "master")
+            foreach (var f in Objects(package["modules"]).SelectMany(m => Objects(m["blocks"])).SelectMany(b => Objects(b["fields"])))
+                f.Remove("active");
+    }
+
     /// <summary>格式 38（gr1）才有的寫法拿掉（對照 AppJson.Format38KeysInOlderFormat）：狀態的 editGroups（不寫＝有修改權限的人都能改）。</summary>
     internal static void StripFormat38(JsonNode package)
     {
+        StripFormat39(package);
         foreach (var state in (package["workflows"] as JsonArray ?? []).OfType<JsonObject>().SelectMany(w => (w["states"] as JsonArray ?? []).OfType<JsonObject>()))
             state.Remove("editGroups");
     }

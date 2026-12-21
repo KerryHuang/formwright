@@ -111,6 +111,7 @@ public static class AppJson
         if (Format36KeysInOlderFormat(obj, version) is { Count: > 0 } grouping) return Fail(string.Join("；", grouping));
         if (Format37KeysInOlderFormat(obj, version) is { Count: > 0 } structure) return Fail(string.Join("；", structure));
         if (Format38KeysInOlderFormat(obj, version) is { Count: > 0 } editGroups) return Fail(string.Join("；", editGroups));
+        if (Format39KeysInOlderFormat(obj, version) is { Count: > 0 } annotations) return Fail(string.Join("；", annotations));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -676,6 +677,16 @@ public static class AppJson
                     errors.Add($"{at}.config.lookup.value: {need} \"{Domain.ValueObjects.LookupConfig.SelfValue}\"");
             }
         }
+    }
+
+    /// <summary>格式 39（fl1 F-01）：欄位 config.editableAfterBooking（入帳後仍可補）；38 以下帶了整份拒絕（依原始 JSON，值是 false、null 也算）。</summary>
+    internal static List<string> Format39KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.AnnotationFormatVersion) return errors;
+        foreach (var (at, _) in FieldConfigs(obj).Where(x => x.Config.ContainsKey("editableAfterBooking")))
+            errors.Add($"{at}: formatVersion {AppPackageValidator.AnnotationFormatVersion} 才支援 config.editableAfterBooking");
+        return errors;
     }
 
     /// <summary>

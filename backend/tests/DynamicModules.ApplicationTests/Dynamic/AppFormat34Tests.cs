@@ -57,6 +57,7 @@ public class AppFormat34Tests
     public void Self_needs_format_34()
     {
         var p = Accounting();
+        AppSchemaTests.StripFormat39(p);   // 會計 1.5.0 起用格式 39（fl1），先拿掉 39 的鍵才看得到 34 的錯
         p["formatVersion"] = 33;
         Errors(p).Should().Contain(e => e.Contains("$self") && e.Contains("formatVersion 34"));
     }
@@ -69,6 +70,7 @@ public class AppFormat34Tests
         // 拿掉 $self 的影響，只看 derivedFrom
         AppSchemaTests.StripFormat34(p);
         var again = Accounting();
+        AppSchemaTests.StripFormat39(again);
         again["formatVersion"] = 33;
         foreach (var s in again["events"]!.AsArray().OfType<JsonObject>().SelectMany(e => e["effects"]!.AsArray().OfType<JsonObject>())
                      .SelectMany(fx => new[] { fx["set"] }.Concat((fx["lines"] as JsonArray ?? []).Select(l => l!["set"])).OfType<JsonArray>()))

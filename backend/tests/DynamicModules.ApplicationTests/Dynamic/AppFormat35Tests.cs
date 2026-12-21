@@ -53,7 +53,7 @@ public class AppFormat35Tests
     public void Builtin_accounting_passes_at_35()
     {
         var p = Accounting();
-        ((int)p["formatVersion"]!).Should().Be(35);
+        ((int)p["formatVersion"]!).Should().Be(39);   // fl1 會計 1.5.0 升到 39；35 是 s3c5
         Errors(p).Should().BeEmpty();
         Evaluator.Evaluate(p).IsValid.Should().BeTrue();
     }
@@ -62,6 +62,7 @@ public class AppFormat35Tests
     public void Aging_and_header_pick_need_format_35()
     {
         var p = Accounting();
+        AppSchemaTests.StripFormat39(p);   // 會計 1.5.0 起用格式 39（fl1），先拿掉 39 的鍵才看得到 35 的錯
         p["formatVersion"] = 34;
         var errors = Errors(p);
         errors.Should().Contain(e => e.Contains("accArAging") && e.Contains("formatVersion 35"));

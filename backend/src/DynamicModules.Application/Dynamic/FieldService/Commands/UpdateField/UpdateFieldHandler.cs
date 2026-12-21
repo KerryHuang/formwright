@@ -23,7 +23,7 @@ public class UpdateFieldHandler(
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, RequiredTextGuard requiredText, Common.RequestLocale requestLocale,
     Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals, ILedgerRepository ledgers,
     AllocationService.AllocationFieldGuard allocationFields, PeriodLockService.PeriodLockDesignGuard periodLocks,
-    WorkCalendarService.FormulaScheduleCheck scheduleCheck)
+    WorkCalendarService.FormulaScheduleCheck scheduleCheck, Common.Behaviors.AnnotationChangeContext annotations)
     : IRequestHandler<UpdateFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateFieldRequest request, CancellationToken ct)
@@ -213,6 +213,7 @@ public class UpdateFieldHandler(
         var wasIndexed = RecordIndexer.ShouldIndex(field);
         var old = field.Config;
         field.Config = config;
+        if (config.EditableAfterBooking && !old.EditableAfterBooking) annotations.Flagged(field.Id);   // 資格由 AnnotationGuardBehavior 在存檔後判斷（fl1 §4.3）
         var isIndexed = RecordIndexer.ShouldIndex(field);
         // 小數位變了，索引的 ScaledValue 就是舊 Scale 換算的；同一個命令內重建，不留下「設定已改、索引未改」的狀態（報表 SQL 聚合只信索引）
         var scaleChanged = isIndexed && ScaledNumber.Applies(field) && ScaledNumber.ScaleOf(field.Type, old) != ScaledNumber.ScaleOf(field);

@@ -94,7 +94,7 @@ public sealed class PeriodLockBackstopStage(
                     var (b, a) = (before is null ? null : PeriodLockRules.DateOf(field, before, index.BusinessOffset),
                         PeriodLockRules.DateOf(field, after, index.BusinessOffset));
                     if (!PeriodLockRules.Touches(b, a, group.LockedThrough, e.Kind == JournalKind.Added)) continue;
-                    if (!Violates(e, module)) continue;
+                    if (!Violates(e, module, field.Key)) continue;
                     var date = PeriodLockRules.IsLocked(b, group.LockedThrough) ? b!.Value : a!.Value;
                     return Reject(e, group, module, e.Kind == JournalKind.Added
                         ? PeriodLockMessages.DateLocked(field, date, group) : PeriodLockMessages.RecordLocked(field, date, group));
@@ -108,7 +108,7 @@ public sealed class PeriodLockBackstopStage(
                 {
                     if (PeriodLockIndex.FieldOf(root, member.DateFieldId) is not { } field
                         || !PeriodLockRules.IsLocked(PeriodLockRules.DateOf(field, headerValues, index.BusinessOffset), group.LockedThrough)
-                        || !Violates(e, module)) continue;
+                        || !Violates(e, module, null)) continue;
                     return Reject(e, group, module, PeriodLockMessages.HeaderLocked(root.NameI18n, group));
                 }
         }
@@ -119,12 +119,16 @@ public sealed class PeriodLockBackstopStage(
     private ServiceResult Reject(JournalEntry e, PeriodLockGroup group, Module module, MessageRef direct) =>
         ServiceResult.Conflict(e.Seq > journal.InputSeqEnd ? PeriodLockMessages.EffectBlocked(group, module.NameI18n) : direct, PeriodLockGuard.Code);
 
-    /// <summary>新增、軟刪除，或逐筆看原始日誌：非靜默、非自動轉移狀態的項目改了計算欄位以外的值。</summary>
-    private bool Violates(JournalEntry merged, Module module)
+    /// <summary>
+    /// 新增、軟刪除，或逐筆看原始日誌：非靜默、非自動轉移狀態的項目改了計算欄位以外的值。
+    /// 入帳後仍可補的註記欄位（fl1 Q1）同計算欄位放行，但不含這個鎖定組的依據日期欄位 <paramref name="dateKey"/>（改日期會把單據移出鎖定期間）。
+    /// </summary>
+    private bool Violates(JournalEntry merged, Module module, string? dateKey)
     {
         if (merged.Kind == JournalKind.Added) return true;
         if (merged.AfterDeleted && !merged.BeforeDeleted) return true;
         var computed = module.Blocks.SelectMany(b => b.Fields).Where(IsComputed).Select(f => f.Key).ToHashSet();
+        computed.UnionWith(EventService.EventFactLock.AnnotationKeysOf(module).Where(k => k != dateKey));
         foreach (var raw in journal.Entries.Where(x => x.RecordId == merged.RecordId && x.Kind == JournalKind.Modified && x.BeforeValues is not null && !x.Silent))
         {
             if (raw.AfterDeleted != raw.BeforeDeleted) return true;

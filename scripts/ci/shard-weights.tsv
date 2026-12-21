@@ -6,11 +6,13 @@ ApplicationTests.Common.LocaleRegistryOverlayTests	1
 ApplicationTests.Common.LocaleRegistryUiTests	2
 ApplicationTests.Common.RuleFailureStageTests	2
 ApplicationTests.Common.TransactionBehaviorTests	0
+ApplicationTests.Dynamic.AnnotationFieldTests	30
 ApplicationTests.Dynamic.AppApprovalFlowCodecDefinitionTests	2
 ApplicationTests.Dynamic.AppApprovalFlowCodecTests	0
 ApplicationTests.Dynamic.AppApprovalPackageTests	0
 ApplicationTests.Dynamic.AppFormat10PackageTests	1
 ApplicationTests.Dynamic.AppFormat38Tests	1
+ApplicationTests.Dynamic.AppFormat39Tests	1
 ApplicationTests.Dynamic.AppSchemaTests	38
 ApplicationTests.Dynamic.AppTaskRuleCodecTests	0
 ApplicationTests.Dynamic.Approvals.ApprovalActionTests	27

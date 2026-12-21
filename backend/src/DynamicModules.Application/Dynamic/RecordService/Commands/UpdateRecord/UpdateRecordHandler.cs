@@ -52,13 +52,19 @@ public class UpdateRecordHandler(
         // 變更狀態中事實鎖不擋（s2f 設計 §4.3）：以請求開始前的狀態判定
         var amending = AmendService.AmendGate.IsAmending(module.Workflow, saved);
         var frozen = !amending && await factLock.IsFrozenAsync(record.Id, ct);
-        // 已記帳：表頭只改狀態（含隨狀態變更才必填的欄位，例如取消原因）；明細只放行既有列的履約欄位人工輸入（s2e §4.13）
+        // 已記帳：表頭只改狀態（含隨狀態變更才必填的欄位，例如取消原因）與入帳後仍可補的註記欄位（fl1）；明細只放行既有列的履約欄位人工輸入（s2e §4.13）
         IReadOnlySet<string>? withStatus = null;
         if (frozen)
         {
-            withStatus = Dynamic.EventService.EventFactLock.RequiredByStatusChange(module, RecordValueProcessor.Parse(record.ValuesJson), request.Values, registry,
+            var required = Dynamic.EventService.EventFactLock.RequiredByStatusChange(module, RecordValueProcessor.Parse(record.ValuesJson), request.Values, registry,
                 await modules.ListUserIdsAsync(ct), time.Today);
-            if (await factLock.RejectEditAsync(module, record.Id, request.Values.Keys, request.Details, ct, withStatus) is { } factLocked) return factLocked;
+            if (await factLock.RejectEditAsync(module, record.Id, request.Values.Keys, request.Details, ct, required) is { } factLocked) return factLocked;
+            // 唯讀狀態優先（fl1 D-05）：處於唯讀狀態的單據改註記欄位回 400，不靜默忽略
+            var annotations = Dynamic.EventService.EventFactLock.AnnotationKeysOf(module);
+            if (module.Workflow is { } lockedWf && lockedWf.IsLocked(saved)
+                && request.Values.Any(kv => annotations.Contains(kv.Key) && !SameRaw(kv.Value, saved.GetValueOrDefault(kv.Key))))
+                return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.BookedAnnotationStateLocked));
+            withStatus = new HashSet<string>([.. required, .. annotations]);
         }
         if (record.RowVersion != request.RowVersion) return ServiceResult.Stale();
 
@@ -146,7 +152,7 @@ public class UpdateRecordHandler(
         if (await stateEdit.RejectUnchangedStatusAsync(module, record, previous, request.Values, values, perms, ct) is { } statusUnchanged)
             return statusUnchanged;
         // 期間鎖定第一道：把日期改進鎖定期間（400，鍵為依據欄位）
-        if (await periodLock.RejectDateAsync(module, values, ct) is { } dateLocked) return dateLocked;
+        if (await periodLock.RejectDateChangeAsync(module, values, previous, ct) is { } dateLocked) return dateLocked;
 
         FieldLocks.Restore(module, perms.Frozen, previous, values);   // 生命週期鎖第二道：凍結欄位落地時蓋回舊值
         if (module.Kind != ModuleKind.Extension) record.Title = RecordValueProcessor.TitleOf(module, values, locale.SystemDefault);
@@ -170,6 +176,13 @@ public class UpdateRecordHandler(
                 Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),
                 StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null
             });
+    }
+
+    /// <summary>請求值與保存值相同：空與沒有相同，其他比原始文字（只用來判斷有沒有「改」註記欄位）。</summary>
+    private static bool SameRaw(JsonElement? a, JsonElement? b)
+    {
+        static bool Empty(JsonElement? x) => x is null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined };
+        return Empty(a) ? Empty(b) : !Empty(b) && a!.Value.GetRawText() == b!.Value.GetRawText();
     }
 
     /// <summary>目標狀態是另一個變更狀態，且請求同時改了狀態以外的表頭值（與保存值不同）或送了明細列。</summary>

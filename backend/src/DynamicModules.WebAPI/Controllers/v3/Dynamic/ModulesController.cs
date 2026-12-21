@@ -66,6 +66,12 @@ public class ModulesController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> RollupSources(string key) =>
         (await mediator.Send(new GetRollupSourcesRequest(key))).ToActionResult(this);
 
+    /// <summary>設計器：欄位能不能勾「入帳後仍可補」（fl1 D-11）。既有欄位帶 fieldId，新增中的欄位帶 type。</summary>
+    [HttpGet("modules/{key}/annotation-eligibility")]
+    public async Task<IActionResult> AnnotationEligibility(string key, [FromQuery] long? fieldId, [FromQuery] FieldType type) =>
+        (await mediator.Send(new DynamicModules.Application.Dynamic.FieldService.Queries.GetAnnotationEligibility.GetAnnotationEligibilityRequest(key, fieldId, type)))
+            .ToActionResult(this);
+
     [HttpPost("modules/{key}/activate")]
     public async Task<IActionResult> Activate(string key) =>
         (await mediator.Send(new ActivateModuleRequest(key))).ToActionResult(this);

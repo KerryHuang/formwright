@@ -86,7 +86,7 @@ internal static class HandlerHelpers
         FilterOperator.WithinNextDays, FilterOperator.WithinLastDays, FilterOperator.BeforeToday, .. Empties
     ];
 
-    public static readonly IReadOnlyList<FilterOperator> BooleanOperators = [FilterOperator.Eq, .. Empties];
+    public static readonly IReadOnlyList<FilterOperator> BooleanOperators = [FilterOperator.Eq, FilterOperator.Ne, .. Empties];
 
     public static readonly IReadOnlyList<FilterOperator> PickOperators =
     [
