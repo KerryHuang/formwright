@@ -42,6 +42,12 @@ public record DynamicRecordResponse(
     /// <summary>由哪筆記錄的事件建立（s2g1 C-13）；不是事件建立的是 null。只有單筆讀取會填。</summary>
     public RecordOriginResponse? Origin { get; init; }
 
+    /// <summary>
+    /// 狀態的可修改群組擋住讀者（gr1 設計 §7.1）：只有 true 時帶，其餘是 null（回應省略）。前端據此把整張單設成唯讀。
+    /// 只有單筆讀取與修改的回應會填。
+    /// </summary>
+    public bool? StateEditLocked { get; init; }
+
     /// <summary>可補連動而且讀者有權補的整合事件（s2e §4.14）；沒有時是 null。只有單筆讀取會填。</summary>
     public IReadOnlyList<EventService.CatchUp.CatchUpOption>? CatchUp { get; init; }
 

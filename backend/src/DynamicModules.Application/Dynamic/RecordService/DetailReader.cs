@@ -10,18 +10,22 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 /// <summary>表頭回應裡的明細（已定決策 3）：每個啟用中明細模組的未刪除列，依 Id 遞增，照明細模組的權限過濾欄位。</summary>
 public class DetailReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ITraceTotalRepository traceTotals, TraceService.TraceTotalActivity traceActivity,
-    Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time, AllocationService.DueMarks dueMarks)
+    Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time, AllocationService.DueMarks dueMarks,
+    WorkflowService.StateEditGate stateEdit)
 {
     /// <param name="permissionsOf">給了就用它算每個明細模組的權限，不經過 guard（簽核人的臨時讀取權，設計 §10.1）。</param>
     /// <param name="referenceAccess">給了就用它判斷被參照模組能不能顯示標題（簽核人的臨時讀取，設計 §10.1）。</param>
+    /// <param name="stateLocked">子表遞迴用：最上層表頭對讀者是否被狀態的可修改群組鎖住（gr1 設計 §6）；最上層呼叫不給，由這裡算一次。</param>
     /// <returns>表頭沒有啟用中的明細模組時回 null（回應省略 details）。</returns>
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<DynamicRecordResponse>>?> ReadAsync(
         Module parent, Record parentRecord, PermissionAction action, CancellationToken ct,
         Func<Module, Task<EffectivePermissions?>>? permissionsOf = null,
-        Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = null)
+        Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = null, bool? stateLocked = null)
     {
         var children = await DetailWriter.ReadableDetailModulesAsync(modules, parent, ct);
         if (children.Count == 0) return null;
+        // 明細模組沒有自己的狀態機：直接以明細當入口時看不到表頭，人工輸入一律關閉（fail closed）
+        var locked = stateLocked ?? (ModuleRelations.IsDetail(parent) || await stateEdit.LockedAsync(parent, parentRecord, ct));
         var result = new Dictionary<string, IReadOnlyList<DynamicRecordResponse>>();
         foreach (var child in children)
         {
@@ -32,7 +36,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             var refs = referenceAccess is null
                 ? await resolver.ResolveAsync(child, p, rows, ct)
                 : await resolver.ResolveAsync(child, p, rows, referenceAccess, ct);
-            var manual = await ManualTraceFieldsAsync(parent, parentRecord, child, p, rows, ct);
+            var manual = await ManualTraceFieldsAsync(parent, parentRecord, child, p, rows, locked, ct);
             var ruleReadOnly = manual is not null && manual.Values.Any(m => m.Count > 0) ? await RuleReadOnlyAsync(child, ct) : null;
             var due = await dueMarks.ForAsync(child, rows, p.HiddenFieldIds, ct);
             var responses = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
@@ -40,7 +44,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             // 子表（s2g5 C-05）：明細列帶回自己的子表列；授權同表頭（guard 往上找到最上層表頭），表頭本身是明細時不再往下
             if (!ModuleRelations.IsDetail(parent) && (await DetailWriter.ReadableDetailModulesAsync(modules, child, ct)).Count > 0)
                 for (var i = 0; i < rows.Count; i++)
-                    responses[i] = responses[i] with { Details = await ReadAsync(child, rows[i], action, ct, permissionsOf, referenceAccess) };
+                    responses[i] = responses[i] with { Details = await ReadAsync(child, rows[i], action, ct, permissionsOf, referenceAccess, locked) };
             result[child.Key] = responses;
         }
         return result;
@@ -61,14 +65,15 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
 
     /// <summary>
     /// 每一列目前可人工改的履約欄位代號（s2e §4.4「讀取」）：manual 是 baseline、沒有適用的 Active 來源（§4.12 逐列看 where）、讀者可寫（履約欄位本身是唯讀設定，不看它）、
-    /// 有編輯權、表頭不在唯讀狀態。沒有履約欄位時回 null（回應省略）。規則唯讀逐列另外排除（<see cref="RuleReadOnlyAsync"/>）。
+    /// 有編輯權、表頭不在唯讀狀態、表頭沒有被狀態的可修改群組鎖住（<paramref name="stateLocked"/>，gr1 設計 §6）。沒有履約欄位時回 null（回應省略）。
+    /// 規則唯讀逐列另外排除（<see cref="RuleReadOnlyAsync"/>）。
     /// </summary>
     private async Task<Dictionary<long, IReadOnlyList<string>>?> ManualTraceFieldsAsync(
-        Module parent, Record parentRecord, Module child, EffectivePermissions p, IReadOnlyList<Record> rows, CancellationToken ct)
+        Module parent, Record parentRecord, Module child, EffectivePermissions p, IReadOnlyList<Record> rows, bool stateLocked, CancellationToken ct)
     {
         var fields = TraceService.TraceTotalSnapshot.TraceFields(child);
         if (fields.Count == 0) return null;
-        if (!p.Can(PermissionAction.Edit) || parent.Workflow?.IsLocked(RecordValueProcessor.Parse(parentRecord.ValuesJson)) == true)
+        if (!p.Can(PermissionAction.Edit) || stateLocked || parent.Workflow?.IsLocked(RecordValueProcessor.Parse(parentRecord.ValuesJson)) == true)
             return rows.ToDictionary(r => r.Id, _ => (IReadOnlyList<string>)[]);
         var candidates = fields.Where(f => f.Config.TraceTotal!.AllowsBaseline && p.CanWrite(f)).ToList();
         var active = candidates.Count == 0 ? [] : await traceActivity.ActiveSourcesAsync(await traceTotals.ListSourcesAsync(ct), ct);

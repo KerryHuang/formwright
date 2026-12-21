@@ -45,7 +45,7 @@ public sealed record UploadTarget(
 public sealed class AttachmentUploadGate(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, FieldTypeRegistry registry,
     AttachmentSettings settings, IBusinessTime time, IApprovalInstanceRepository instances, ApprovalLockService approvalLock,
-    EventFactLock factLock, LedgerGate ledgerGate, PeriodLockService.PeriodLockGuard periodLock)
+    EventFactLock factLock, LedgerGate ledgerGate, PeriodLockService.PeriodLockGuard periodLock, WorkflowService.StateEditGate stateEdit)
 {
     public async Task<(ServiceResult? Rejected, UploadTarget? Target)> CheckAsync(long recordId, long fieldId, CancellationToken ct)
     {
@@ -56,6 +56,8 @@ public sealed class AttachmentUploadGate(
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (blocked, null);
         if (access.Permissions is not { } perms) return (access.Denied!, null);
         if (!await records.InScopeAsync(perms, record, ct)) return (RecordReadGate.NotFound(), null);
+        // 狀態的可修改群組（gr1 設計 §6）：附件增減就是修改，排在其他鎖之前
+        if (await stateEdit.RejectAsync(module, record, ct) is { } stateLocked) return (stateLocked, null);
 
         var field = module.Blocks.SelectMany(b => b.Fields)
             .FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Attachment);

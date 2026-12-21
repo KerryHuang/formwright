@@ -46,6 +46,13 @@ public class Workflow : AuditableEntity
     /// <summary>變更狀態（s2f 設計 §4.1）：進入時開變更紀錄、暫時解除事實鎖。null、不在狀態列都不算。</summary>
     public bool IsAmendingState(long? optionId) => AmendingOf(optionId) is not null;
 
+    /// <summary>
+    /// 狀態的可修改群組（gr1 設計 §4.1）：null＝不限（有修改權限、範圍涵蓋的人都能改）；清單＝只有這些群組能改處於這個狀態的記錄；
+    /// 空清單＝除系統管理員外沒有人能改。optionId 是 null 或不在狀態列時回 null。
+    /// </summary>
+    public IReadOnlyList<long>? EditGroupsOf(long? optionId) =>
+        optionId is { } id ? States.FirstOrDefault(s => s.OptionId == id)?.EditGroupIds : null;
+
     /// <summary>變更狀態的設定；不是變更狀態回 null。</summary>
     public AmendingFlag? AmendingOf(long? optionId) =>
         optionId is { } id ? States.FirstOrDefault(s => s.OptionId == id)?.Amending : null;
@@ -82,9 +89,11 @@ public class Workflow : AuditableEntity
 /// Cancelled 是取消類狀態：必須同時唯讀、不能是起始狀態，處於這裡的轉換目標不計已轉量（pb1 設計 D-04、D-07）。
 /// LocksDownstream 是鎖定下游的狀態：必須唯讀、非取消類，且至少有一條有效的重開轉移（s2e 設計 §4.7）。
 /// Amending 不為 null 時是變更狀態（s2f 設計 §4.1）：必須同時可編輯，不能是起始、唯讀、取消類、鎖定下游，也不能用在自動轉移。
+/// EditGroupIds 是可修改的群組（gr1 設計 §4.1、T-02）：null＝不限；清單＝只有這些群組能改；空清單＝只有系統管理員能改。唯讀狀態不能設。
 /// </summary>
 public record WorkflowState(long OptionId, bool ReadOnly = false, bool Editable = false, bool Cancelled = false, bool LocksDownstream = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AmendingFlag? Amending = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AmendingFlag? Amending = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<long>? EditGroupIds = null);
 
 /// <summary>
 /// 變更狀態的設定（s2f 設計 §4.1、§4.2）：ReasonRequired 為 true 時進入要填變更原因。

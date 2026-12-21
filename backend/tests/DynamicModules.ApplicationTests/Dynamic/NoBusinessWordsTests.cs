@@ -107,6 +107,26 @@ public class NoBusinessWordsTests
         hits.Should().BeEmpty();
     }
 
+    /// <summary>gr1：狀態的可修改群組（K-01）的核心程式不出現請購、採購這類詞（「哪個狀態、哪些群組」全是設計者設定的資料）。</summary>
+    [Fact]
+    public void State_edit_groups_core_contains_no_planning_words()
+    {
+        string[] words = ["請購", "採購", "報價", "報修", "供應商", "requisition", "purchase", "buyer", "requester", "quote"];
+        var src = Path.Combine(Root(), "src");
+        var app = Path.Combine(src, "DynamicModules.Application");
+        var files = new[]
+        {
+            Path.Combine(src, "DynamicModules.Domain", "Entities", "Dynamic", "Workflow.cs"),
+            Path.Combine(app, "Dynamic", "WorkflowService", "StateEditGate.cs"),
+            Path.Combine(app, "Dynamic", "WorkflowService", "WorkflowSaveValidator.cs"),
+            Path.Combine(app, "Common", "Security", "DynamicAccessGuard.cs"),
+        };
+        files.Should().OnlyContain(f => File.Exists(f));
+        var hits = files.SelectMany(f => words.Where(w => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), $@"(?<![A-Za-z]){w}(?![A-Za-z])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Select(w => $"{Path.GetFileName(f)}: {w}")).ToList();
+        hits.Should().BeEmpty();
+    }
+
     [Fact]
     public void NoBusinessWords_ApprovalServices()
     {

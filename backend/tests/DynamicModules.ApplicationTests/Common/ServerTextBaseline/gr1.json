@@ -1,0 +1,44 @@
+{
+  "StateEditForbidden": {
+    "zh-TW": "「{0}」狀態的單據，你所在的群組不能修改",
+    "en-US": "Your groups cannot change documents in the \"{0}\" status",
+    "th": "กลุ่มของคุณแก้ไขเอกสารในสถานะ \"{0}\" ไม่ได้",
+    "vi": "Nhóm của bạn không thể sửa chứng từ ở trạng thái \"{0}\""
+  },
+  "WorkflowEditGroupsReadOnly": {
+    "zh-TW": "唯讀狀態不能再設可修改的群組",
+    "en-US": "A read-only status cannot also have groups that may edit it",
+    "th": "สถานะอ่านอย่างเดียวกำหนดกลุ่มที่แก้ไขได้อีกไม่ได้",
+    "vi": "Trạng thái chỉ đọc không thể đặt thêm nhóm được sửa"
+  },
+  "WorkflowEditGroupsEmpty": {
+    "zh-TW": "可修改的群組至少選一個，或改回「有修改權限的人」",
+    "en-US": "Choose at least one group that may edit, or switch back to \"anyone with edit permission\"",
+    "th": "เลือกกลุ่มที่แก้ไขได้อย่างน้อยหนึ่งกลุ่ม หรือเปลี่ยนกลับเป็น \"ผู้ที่มีสิทธิ์แก้ไข\"",
+    "vi": "Chọn ít nhất một nhóm được sửa, hoặc chuyển lại thành \"người có quyền sửa\""
+  },
+  "WorkflowEditGroupsInvalid": {
+    "zh-TW": "可修改的群組必須存在、不能重複",
+    "en-US": "Groups that may edit must exist and must not repeat",
+    "th": "กลุ่มที่แก้ไขได้ต้องมีอยู่และต้องไม่ซ้ำ",
+    "vi": "Các nhóm được sửa phải tồn tại và không được trùng"
+  },
+  "AppStateEditGroupsSkipped": {
+    "zh-TW": "模組「{0}」狀態 {1} 的可修改群組都沒有對應，目前只有系統管理員能改，請到狀態機設定",
+    "en-US": "Module \"{0}\": none of the groups that may edit status {1} is mapped, so only system administrators can edit it for now. Set it in the status workflow",
+    "th": "โมดูล \"{0}\": ไม่มีกลุ่มที่แก้ไขสถานะ {1} ได้ที่จับคู่ได้ ตอนนี้จึงมีเพียงผู้ดูแลระบบที่แก้ไขได้ โปรดตั้งค่าในโฟลว์สถานะ",
+    "vi": "Module \"{0}\": không nhóm nào được sửa trạng thái {1} được ánh xạ nên hiện chỉ quản trị hệ thống sửa được, vui lòng thiết lập trong luồng trạng thái"
+  },
+  "AppStateEditGroupsPartial": {
+    "zh-TW": "模組「{0}」狀態 {1} 的可修改群組有些沒有對應，只有對應到的群組能改",
+    "en-US": "Module \"{0}\": some groups that may edit status {1} are not mapped, so only the mapped groups can edit it",
+    "th": "โมดูล \"{0}\": บางกลุ่มที่แก้ไขสถานะ {1} ได้ไม่ได้จับคู่ จึงแก้ไขได้เฉพาะกลุ่มที่จับคู่แล้ว",
+    "vi": "Module \"{0}\": một số nhóm được sửa trạng thái {1} chưa được ánh xạ nên chỉ các nhóm đã ánh xạ sửa được"
+  },
+  "ExportStateEditGroupsEmpty": {
+    "zh-TW": "模組「{0}」狀態 {1} 的可修改群組是空的（只有系統管理員能改），匯出成空清單；開啟這份積木包前請先指定群組",
+    "en-US": "Module \"{0}\": status {1} has no groups that may edit it (only system administrators can), so it was exported as an empty list. Assign groups before opening this package",
+    "th": "โมดูล \"{0}\": สถานะ {1} ไม่มีกลุ่มที่แก้ไขได้ (มีเพียงผู้ดูแลระบบ) จึงส่งออกเป็นรายการว่าง โปรดกำหนดกลุ่มก่อนเปิดแพ็กเกจนี้",
+    "vi": "Module \"{0}\": trạng thái {1} không có nhóm được sửa (chỉ quản trị hệ thống sửa được) nên được xuất thành danh sách rỗng; hãy chỉ định nhóm trước khi mở gói này"
+  }
+}

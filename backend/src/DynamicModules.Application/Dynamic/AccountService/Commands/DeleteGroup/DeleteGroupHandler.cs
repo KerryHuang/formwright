@@ -41,6 +41,11 @@ public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowReposi
         var holdersBefore = await holders.SnapshotAsync(ct);
         // 期間鎖定的授權跟著群組刪除：少一個人有權，不會被之後重用同一個 Id 的群組繼承（s3b 設計 §4.7）
         await periodLocks.RemoveGrantsOfUserGroupAsync(group.Id, ct);
+        // 狀態的可修改群組同理（gr1 設計 §5.5）：同一交易裡從清單移除，清單可能因此變空＝只有系統管理員能改；只會收緊，不擋刪除
+        foreach (var wf in await modules.ListWorkflowsTrackedAsync(ct))
+            if (wf.States.Any(s => s.EditGroupIds?.Contains(group.Id) == true))
+                wf.States = wf.States.Select(s => s.EditGroupIds?.Contains(group.Id) == true
+                    ? s with { EditGroupIds = s.EditGroupIds.Where(g => g != group.Id).ToList() } : s).ToList();
         await accounts.DeleteGroupAsync(group, ct);
         await uow.CommitAsync(ct);
         holders.Report(holdersBefore, await holders.SnapshotAsync(ct));

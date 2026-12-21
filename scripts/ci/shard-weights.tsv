@@ -230,6 +230,7 @@ ApplicationTests.Dynamic.RollupRecalcTests	6
 ApplicationTests.Dynamic.SafeDeleteTests	3
 ApplicationTests.Dynamic.SchemaServiceTests	1
 ApplicationTests.Dynamic.SharedMasterCatalogTests	0
+ApplicationTests.Dynamic.StateEditGateTests	1
 ApplicationTests.Dynamic.Tasks.BuiltInReportsTests	1
 ApplicationTests.Dynamic.Tasks.NotificationApiTests	1
 ApplicationTests.Dynamic.Tasks.NotificationReminderFailureTests	0
@@ -527,6 +528,7 @@ WebAPITests.Dynamic.SharedMasterImportTests	27
 WebAPITests.Dynamic.SharedMasterMergeTests	35
 WebAPITests.Dynamic.SharedMasterOpenTests	32
 WebAPITests.Dynamic.SharedMasterPermissionTests	46
+WebAPITests.Dynamic.StateEditGroupTests	6
 WebAPITests.Dynamic.SubLineConversionCoreTests	25
 WebAPITests.Dynamic.SubLineCoreTests	4
 WebAPITests.Dynamic.SubLineSchemaTests	104

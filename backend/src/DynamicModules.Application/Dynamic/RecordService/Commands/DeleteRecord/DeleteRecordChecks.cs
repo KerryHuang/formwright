@@ -22,7 +22,7 @@ public sealed class DeleteRecordChecks(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceDeletePlanner planner,
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, FieldLocks locks,
     Dynamic.ApprovalService.ApprovalGate approvalGate, DeleteSourceDisclosure disclosure,
-    Dynamic.TraceService.TraceGraph traceGraph, Dynamic.TraceService.TraceMessages traceMessages)
+    Dynamic.TraceService.TraceGraph traceGraph, Dynamic.TraceService.TraceMessages traceMessages, Dynamic.WorkflowService.StateEditGate stateEdit)
 {
     /// <param name="requireDisclosable">
     /// 預演（要把影響列給 AI）時為 true：連帶刪除或清空的來源有任一筆使用者看不到，就在其他會帶出來源資訊的檢查（凍結欄位）之前整次拒絕、請改用畫面（複審 N2）。
@@ -37,6 +37,8 @@ public sealed class DeleteRecordChecks(
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (null, blocked);
         if (access.Permissions is not { } perms) return (null, access.Denied!);
         if (!await records.InScopeAsync(perms, record, ct)) return (null, RecordReadGate.NotFound());
+        // 狀態的可修改群組也管刪除（gr1 設計 U-02）：不在清單就不能改也不能刪，排在所有 409 類的鎖之前
+        if (await stateEdit.RejectAsync(module, record, ct) is { } stateLocked) return (null, stateLocked);
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return (null, ledgerLocked);
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), null, true, ct) is { } approvalBlocked)
             return (null, approvalBlocked);

@@ -25,7 +25,7 @@ public class SaveWorkflowHandler(
         if (module is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.ModuleNotFound));
         var input = request.Workflow;
 
-        if (await validator.StructureErrorsAsync(module, input, null, ct) is { } invalid) return invalid;
+        if (await validator.StructureErrorsAsync(module, input, null, ct, request.FromPackage) is { } invalid) return invalid;
         var states = input.States ?? [];
         var transitions = input.Transitions ?? [];
         // 自動轉移只由積木包宣告：設計器沒帶保留、帶了不同 400（s2e §4.9）

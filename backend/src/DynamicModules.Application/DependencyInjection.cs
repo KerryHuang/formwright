@@ -175,6 +175,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.TraceService.TraceTotalDependencies>();
         services.AddScoped<Dynamic.TraceService.FulfillsOffset>();
         services.AddScoped<Dynamic.WorkflowService.StateLockGuard>();
+        services.AddScoped<Dynamic.WorkflowService.StateEditGate>();
         services.AddScoped<Dynamic.ApprovalService.LockedDataGuard>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalClosureRecheck>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalPolicies>();

@@ -23,7 +23,8 @@ public class UpdateRecordHandler(
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
     IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
-    LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow)
+    LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow,
+    StateEditGate stateEdit)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -35,6 +36,9 @@ public class UpdateRecordHandler(
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return blocked;
         if (access.Permissions is not { } perms) return access.Denied!;
         if (!await records.InScopeAsync(perms, record, ct)) return RecordReadGate.NotFound();
+        // 狀態的可修改群組（gr1 設計 §4.4、§6）：和修改權同屬「誰能改」，排在所有 409／400 類的鎖之前；以請求前的狀態判斷
+        if (await stateEdit.RejectUpdateAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values,
+                request.Details?.Values.Any(rows => rows.Count > 0) == true, perms, ct) is { } stateLocked) return stateLocked;
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return ledgerLocked;
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
@@ -158,7 +162,11 @@ public class UpdateRecordHandler(
         }
         var shown = await resolver.ResolveAsync(module, perms, [record], ct);
         return ServiceResult.Success(record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
-            with { Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct) });
+            with
+            {
+                Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),
+                StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null
+            });
     }
 
     /// <summary>目標狀態是另一個變更狀態，且請求同時改了狀態以外的表頭值（與保存值不同）或送了明細列。</summary>

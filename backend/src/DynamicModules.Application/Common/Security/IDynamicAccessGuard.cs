@@ -20,6 +20,13 @@ public interface IDynamicAccessGuard
     /// </summary>
     Task<AccessResult> AuthorizeDetailAsync(Module parent, Module child, PermissionAction action, CancellationToken ct);
 
+    /// <summary>
+    /// 狀態的可修改群組（gr1 設計 §4.1、§5.1）：<paramref name="header"/> 是表頭模組（明細由呼叫端換成表頭）、<paramref name="record"/> 是它的記錄。
+    /// 狀態沒設群組清單時不查、直接 true；系統身分、系統管理員 true；否則逐個「使用者在裡面、在清單裡、有修改權」的群組展開該群組自己的範圍，
+    /// 記錄落在任一個範圍內才 true。讀不到權限輸入回 false（fail closed）。只判斷可修改群組這一道，修改權與範圍由呼叫端照舊先判斷。
+    /// </summary>
+    Task<bool> StateEditAllowedAsync(Module header, Record record, CancellationToken ct);
+
     /// <summary>目前使用者在設計器（DYN00000）擁有的有效動作；使用者不存在或已停用（含停用的系統管理員）回空集合，有權限設定時含讀取。</summary>
     Task<IReadOnlySet<PermissionAction>> DesignerActionsAsync(CancellationToken ct);
 

@@ -6,7 +6,7 @@ namespace DynamicModules.Application.Common.Security;
 
 public class DynamicAccessGuard(
     ICurrentUser user, IProgramRepository programs, IPermissionRepository permissions, ISystemIdentity system,
-    FieldLocks locks, RollupSourceMasks sources, IModuleRepository modules)
+    FieldLocks locks, RollupSourceMasks sources, IModuleRepository modules, IRecordRepository records)
     : IDynamicAccessGuard
 {
     /// <summary>事件效果的系統身分：所有動作、不限資料範圍、沒有隱藏或唯讀欄位（設計 §4.2）。</summary>
@@ -56,6 +56,18 @@ public class DynamicAccessGuard(
         if (!ok) return Deny();
         var effective = PermissionResolver.ResolveDetail(parent, child, parentInputs, childInputs, action, mask);
         return effective.Can(action) ? new AccessResult(await locks.ApplyAsync(child, effective, ct), null) : Deny();
+    }
+
+    public async Task<bool> StateEditAllowedAsync(Module header, Record record, CancellationToken ct)
+    {
+        var groups = Dynamic.WorkflowService.StateEditGate.GroupsOf(header, Dynamic.RecordService.RecordValueProcessor.Parse(record.ValuesJson));
+        if (groups is null || system.Active) return true;
+        if (record.ModuleId != header.Id) return false;
+        var plan = Dynamic.WorkflowService.StateEditGate.Plan(groups, await permissions.LoadInputsAsync(user.UserId, header, ct), header);
+        if (plan.Bypass) return true;
+        foreach (var scope in plan.Scopes)
+            if (await records.InScopeAsync(scope, header.Id, record.Id, ct)) return true;
+        return false;
     }
 
     /// <summary>

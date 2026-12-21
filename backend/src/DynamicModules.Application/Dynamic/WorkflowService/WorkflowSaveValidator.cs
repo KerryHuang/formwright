@@ -57,6 +57,24 @@ public sealed class WorkflowSaveValidator(
     }
 
     /// <summary>
+    /// 可修改群組的結構規則（gr1 設計 §5.2）：唯讀狀態（含取消類、鎖定下游，它們必須唯讀）不能設；群組要存在、不重複；
+    /// 空清單只在 <paramref name="allowEmpty"/>（積木包開啟、升級時群組都沒對應）時可以。回傳違反的（訊息鍵, 狀態選項 Id）。
+    /// </summary>
+    public static List<(string MessageKey, long OptionId)> EditGroupErrors(IEnumerable<WorkflowState> states, IReadOnlySet<long> groupIds, bool allowEmpty)
+    {
+        var errors = new List<(string, long)>();
+        foreach (var s in states.Where(s => s.EditGroupIds is not null))
+        {
+            var groups = s.EditGroupIds!;
+            if (s.ReadOnly || s.Cancelled || s.LocksDownstream) errors.Add((MessageText.WorkflowEditGroupsReadOnly, s.OptionId));
+            else if (groups.Count == 0 && !allowEmpty) errors.Add((MessageText.WorkflowEditGroupsEmpty, s.OptionId));
+            else if (groups.Distinct().Count() != groups.Count || groups.Any(g => !groupIds.Contains(g)))
+                errors.Add((MessageText.WorkflowEditGroupsInvalid, s.OptionId));
+        }
+        return errors;
+    }
+
+    /// <summary>
     /// 開啟時變更旗標的有效值（s2f §4.1）：進出轉移因群組都沒對應而略過後，沒有入口或出口的變更狀態選項 Id。
     /// AppFlowInstaller 拿掉這些旗標、UpgradeItems 比對時照同一份算，平台自行拿掉的旗標不會被當成客戶修改。
     /// </summary>
@@ -84,7 +102,11 @@ public sealed class WorkflowSaveValidator(
     }
 
     /// <param name="pendingOptions">預覽用：還沒建立的新狀態選項（臨時負數 id，T58），當成狀態欄位啟用中的選項。</param>
-    public async Task<ServiceResult?> StructureErrorsAsync(Module module, WorkflowInput input, IReadOnlySet<long>? pendingOptions, CancellationToken ct)
+    /// <param name="fromPackage">
+    /// 積木包開啟與升級：可修改群組的空清單是群組都沒對應的結果（gr1 設計 §5.4），照存；設計器送空清單是 400（§5.2）。只供內部使用。
+    /// </param>
+    public async Task<ServiceResult?> StructureErrorsAsync(Module module, WorkflowInput input, IReadOnlySet<long>? pendingOptions, CancellationToken ct,
+        bool fromPackage = false)
     {
         var errors = new Dictionary<string, MessageRef[]>();
         void Err(string key, string message) => errors.TryAdd(key, [MessageRef.Literal(message)]);
@@ -119,6 +141,8 @@ public sealed class WorkflowSaveValidator(
             errors.TryAdd($"states[{id}]", [MessageRef.Of(key, (object?)status?.Options.FirstOrDefault(o => o.Id == id)?.LabelI18n ?? id.ToString())]);
 
         var groupIds = (await permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
+        foreach (var (key, id) in EditGroupErrors(states, groupIds, fromPackage))
+            errors.TryAdd($"states[{id}]", [MessageRef.Of(key)]);
         if (transitions.Count > maxTransitions && transitions.Count > oldTransitions)
             errors.TryAdd("transitions", [WorkflowMessages.TooManyTransitions(maxTransitions)]);
         else if (transitions.Any(t => t.From == t.To || !stateIds.Contains(t.From) || !stateIds.Contains(t.To))

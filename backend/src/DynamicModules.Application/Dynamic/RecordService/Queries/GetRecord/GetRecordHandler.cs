@@ -16,7 +16,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
     ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp, Dynamic.EventService.Manual.RecordActionPlanner actions,
     IRecordAmendmentRepository amendments, IPermissionRepository permissions,
     References.ReferenceLockStage referenceLocks, Dynamic.EventService.RecordOrigin origin, AllocationService.DueMarks dueMarks,
-    LookupHints hints, PeriodLockService.PeriodLockIndex periodLocks)
+    LookupHints hints, PeriodLockService.PeriodLockIndex periodLocks, WorkflowService.StateEditGate stateEdit)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -65,6 +65,8 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                     ? new PeriodLockService.PeriodLockRecordDto(locked.Hit.Group.Code, locked.Hit.Group.NameI18n, locked.Hit.Group.LockedThrough!.Value, locked.Header is not null)
                     : null,
                 Hints = await hints.ForAsync(module, RecordValueProcessor.Parse(record.ValuesJson), p, ct),
+                // 狀態的可修改群組（gr1 設計 §7.1）：後端算好，前端不自己推群組與範圍；只有有修改權、被鎖時才帶
+                StateEditLocked = !granted && p.Can(PermissionAction.Edit) && await stateEdit.LockedAsync(module, record, ct) ? true : null,
                 // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
                 CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null,
                 Actions = granted ? null : await actions.AvailableAsync(record, module, ct) is { Count: > 0 } runnable ? runnable : null

@@ -33,6 +33,8 @@ public interface IModuleRepository
     void Add(Module m);
     /// <summary>移除模組的狀態機。</summary>
     void RemoveWorkflow(Workflow w);
+    /// <summary>所有模組的狀態機（追蹤，呼叫端可修改後提交）；刪群組時清理狀態的可修改群組用（gr1 設計 §5.5）。</summary>
+    Task<List<Workflow>> ListWorkflowsTrackedAsync(CancellationToken ct);
     /// <summary>移除模組；區塊、欄位、選項、規則由級聯刪除，需先載入子層（includeChildren）。</summary>
     void Remove(Module m);
     Task<List<Module>> ListAsync(CancellationToken ct);

@@ -61,6 +61,8 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
 
     public void RemoveWorkflow(Workflow w) => db.Set<Workflow>().Remove(w);
 
+    public Task<List<Workflow>> ListWorkflowsTrackedAsync(CancellationToken ct) => db.Set<Workflow>().OrderBy(w => w.Id).ToListAsync(ct);
+
     public Task<Module?> GetByKeyAsync(string key, bool includeChildren, CancellationToken ct) => includeChildren
         ? FullAsync(m => m.Key == key, q => q.FirstOrDefaultAsync(m => m.Key == key, ct))
         : db.Set<Module>().FirstOrDefaultAsync(m => m.Key == key, ct);

@@ -121,7 +121,7 @@ public sealed class UpgradeFlowGuards(
         }
         var input = new WorkflowInput(candidate.StatusFieldId, candidate.InitialOptionId, candidate.States, candidate.Transitions);
         // 自動轉移的結構（s2e §4.9 第 1、2 條，審查 2）：與設計器、套用同一份
-        var invalid = await validator.StructureErrorsAsync(module, input, temp, ct)
+        var invalid = await validator.StructureErrorsAsync(module, input, temp, ct, fromPackage: true)
             ?? WorkflowService.Auto.AutoTransitionRules.CheckWorkflow(old, candidate, WorkflowService.Auto.AutoTransitionRules.OptionLabels(module, candidate.StatusFieldId))
             ?? await validator.ApprovalErrorsAsync(module, candidate, flowSet, ct);
         if (invalid is not null)
