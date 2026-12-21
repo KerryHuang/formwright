@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,16 +19,63 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 來源明細參照品項，品項有「品項類型」（實物／服務）；轉換只轉品項類型是實物的列。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class ConversionWhereTests : IClassFixture<TestApp>
+public class ConversionWhereTests : IClassFixture<ConversionWhereTests.WhereApp>
 {
+    /// <summary>
+    /// 記錄 repository 包一層：<see cref="AfterScopeCheck"/> 設定時，讀者路徑對那筆記錄做範圍判斷（帶範圍的查詢）一完成就執行一次動作，
+    /// 模擬「範圍判斷之後、另外取值之前」別人改了記錄（#525 修正第一輪必修 1）。沒設定時原樣轉呼叫。
+    /// </summary>
+    public sealed class WhereApp : TestApp
+    {
+        public (long Id, Action Act)? AfterScopeCheck { get; set; }
+
+        public WhereApp()
+        {
+            ExtraServices = s =>
+            {
+                var original = s.Last(d => d.ServiceType == typeof(IRecordRepository));
+                s.Remove(original);
+                s.Add(new ServiceDescriptor(typeof(IRecordRepository), sp =>
+                {
+                    var inner = (IRecordRepository)(original.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!));
+                    var proxy = System.Reflection.DispatchProxy.Create<IRecordRepository, ScopeHookRecords>();
+                    var hook = (ScopeHookRecords)(object)proxy;
+                    (hook.Inner, hook.App) = (inner, this);
+                    return proxy;
+                }, original.Lifetime));
+            };
+        }
+    }
+
+    public class ScopeHookRecords : System.Reflection.DispatchProxy
+    {
+        public IRecordRepository Inner { get; set; } = null!;
+        public WhereApp App { get; set; } = null!;
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            object? result;
+            try { result = method!.Invoke(Inner, args); }
+            catch (System.Reflection.TargetInvocationException e) { throw e.InnerException!; }
+            if (method.Name is nameof(IRecordRepository.ListVisibleIdsAsync) or "ListInScopeAsync"
+                && App.AfterScopeCheck is { } hook && args![1] is IReadOnlyCollection<long> ids && ids.Contains(hook.Id))
+            {
+                ((Task)result!).GetAwaiter().GetResult();
+                App.AfterScopeCheck = null;
+                hook.Act();
+            }
+            return result;
+        }
+    }
+
     private const string NotMatched = "這一列不符合轉換條件";
     private const string WhereHidden = "沒有明細條件欄位的檢視權限";
     private const string WarehouseGroup = "warehouse", KeeperUser = "keeper01";
 
-    private readonly TestApp _app;
+    private readonly WhereApp _app;
     private readonly HttpClient _admin, _keeper, _sales;
 
-    public ConversionWhereTests(TestApp app)
+    public ConversionWhereTests(WhereApp app)
     {
         _app = app;
         _admin = app.AsUser("admin");
@@ -99,7 +147,7 @@ public class ConversionWhereTests : IClassFixture<TestApp>
     private static object? Where(Rig r, params long[] options) =>
         options.Length == 0 ? null : new { viaFieldId = r.LineItemId, fieldId = r.ItemType, optionIds = options };
 
-    private static object Body(Rig r, string key, object? where) => new
+    private static object Body(Rig r, string key, object? where, object? anyOf = null) => new
     {
         key, name = Zh("轉進貨"), sourceModuleKey = r.Src, targetModuleKey = r.Dst, active = true,
         definition = new
@@ -111,15 +159,15 @@ public class ConversionWhereTests : IClassFixture<TestApp>
                 sourceModuleKey = r.SrcLine, targetModuleKey = r.DstLine, sourceLineFieldId = r.DstLineFromId,
                 quantity = new { from = r.LineQtyId, to = r.DstQtyId },
                 copy = new[] { new { from = r.LineTitleId, to = r.DstLineTitleId } },
-                where
+                where, anyOf
             }
         }
     };
 
-    private async Task<string> DefineAsync(Rig r, object? where)
+    private async Task<string> DefineAsync(Rig r, object? where, object? anyOf = null)
     {
         var key = "cw-" + Guid.NewGuid().ToString("N")[..8];
-        var res = await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, where));
+        var res = await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, where, anyOf));
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return key;
     }
@@ -127,20 +175,21 @@ public class ConversionWhereTests : IClassFixture<TestApp>
     private Task<HttpResponseMessage> SaveAsync(Rig r, string key, object? where) =>
         _admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(r, key, where));
 
-    private async Task<long> ItemAsync(Rig r, string no, long? type)
+    private async Task<long> ItemAsync(Rig r, string no, long? type, HttpClient? client = null)
     {
         var values = new Dictionary<string, object> { [r.ItemTitle] = no };
         if (type is { } t) values[r.ItemTypeKey] = $"opt_{t}";
-        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Item}/records", new { values });
+        var res = await (client ?? _admin).PostAsJsonAsync($"{Base}/modules/{r.Item}/records", new { values });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return (await JsonOf(res)).GetProperty("id").GetInt64();
     }
 
     /// <summary>PB1-09 的 PO-0106：第 1 列 A-100（實物）數量 5、第 2 列 S-1（服務）數量 1。</summary>
-    private async Task<Source> SourceAsync(Rig r, string no)
+    /// <remarks>goods／service 給了就用那兩筆品項（例如由倉管建立、在他的資料範圍內），否則由管理者新建。</remarks>
+    private async Task<Source> SourceAsync(Rig r, string no, long? goodsItem = null, long? serviceItem = null)
     {
-        var goods = await ItemAsync(r, "A-100", r.Goods);
-        var service = await ItemAsync(r, "S-1", r.Service);
+        var goods = goodsItem ?? await ItemAsync(r, "A-100", r.Goods);
+        var service = serviceItem ?? await ItemAsync(r, "S-1", r.Service);
         var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Src}/records", new
         {
             values = new Dictionary<string, object> { [r.SrcTitle] = no },
@@ -331,6 +380,199 @@ public class ConversionWhereTests : IClassFixture<TestApp>
         var body = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
         body.Should().Contain(WhereHidden);
+    }
+
+    /// <summary>
+    /// #525 修正第一輪必修 1：讀者路徑的範圍判斷與取值必須是同一次查詢。服務品項原本在倉管的資料範圍內（倉管建的）；
+    /// 範圍查詢一完成就（模擬並行的另一筆交易）把它改成別人的、類型改成實物。讀者的判斷只能用範圍查詢當下讀到的值（服務 → 不列），
+    /// 不能另外不帶範圍再讀一次而讀到改主體後的值（實物 → 多列一列）。
+    /// </summary>
+    [Fact]
+    public async Task Where_ScopeCheckAndValueAreOneRead_SubjectChangeInBetweenIsNotObserved()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        ScopeToOwn(r.Item, WarehouseGroup);
+        var goods = await ItemAsync(r, "A-200", r.Goods, _keeper);
+        var service = await ItemAsync(r, "S-2", r.Service, _keeper);
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0121", goods, service);
+
+        _app.AfterScopeCheck = (service, () => MutateItem(service, (row, values) =>
+        {
+            row.OwnerUserId = "admin";
+            values[r.ItemTypeKey] = $"opt_{r.Goods}";
+        }));
+        var lines = await LinesAsync(_keeper, s.Id, key);
+        _app.AfterScopeCheck.Should().BeNull("掛鉤要真的在讀者路徑的範圍查詢之後觸發");
+
+        lines.Select(l => l.Id).Should().Equal([s.Goods], "只能用範圍查詢當下讀到的值（服務），不能讀到改主體後的實物");
+        (await LinesAsync(_keeper, s.Id, key)).Select(l => l.Id).Should().Equal([s.Goods], "改完之後那筆品項已不在範圍，照樣不列");
+    }
+
+    /// <summary>#525 建議 1：明細的 via 參照欄位本身對讀者隱藏（品項模組與品項類型都看得到），同樣說明原因、不列明細、轉換 403。</summary>
+    [Fact]
+    public async Task Where_HiddenViaReferenceField_IsForbidden()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        HideField(r.LineItemId, WarehouseGroup);
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0122");
+
+        var conv = await AvailabilityAsync(_keeper, s.Id, key);
+        conv.GetProperty("reason").GetString().Should().Be(WhereHidden);
+        conv.TryGetProperty("lines", out _).Should().BeFalse();
+        var res = await ConvertAsync(_keeper, s.Id, key, s.Goods, 1);
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// #525 建議 1：anyOf 第一條看得到而且成立（明細自己的下拉是「甲」），第二條依賴隱藏的品項類型；
+    /// 不能因為第一條已成立就短路放行，依賴檢查要涵蓋全部條件：說明原因、轉換 403。管理者照常（第一條成立）。
+    /// </summary>
+    [Fact]
+    public async Task Where_AnyOfWithOneHiddenCondition_IsForbiddenEvenWhenAVisibleOneMatches()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        HideField(r.ItemType, WarehouseGroup);
+        var key = await DefineAsync(r, null, new object[]
+        {
+            new { viaFieldId = (long?)null, fieldId = r.LineKind, optionIds = new[] { r.KindA } },
+            new { viaFieldId = r.LineItemId, fieldId = r.ItemType, optionIds = new[] { r.Goods } }
+        });
+        var s = await SourceAsync(r, "PO-0123");
+        SetLineKind(s.Service, r);
+
+        (await LinesAsync(_admin, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods, s.Service);
+        (await AvailabilityAsync(_keeper, s.Id, key)).GetProperty("reason").GetString().Should().Be(WhereHidden);
+        var res = await ConvertAsync(_keeper, s.Id, key, s.Service, 1);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+        body.Should().Contain(WhereHidden);
+    }
+
+    /// <summary>#525 建議 1：條件設 onEmpty: match，via 指向的記錄不在讀者範圍：不能被當成「判斷不到 → 符合」放行，一律不列、403。</summary>
+    [Fact]
+    public async Task Where_OnEmptyMatch_DoesNotAdmitOutOfScopeRecord()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        ScopeToOwn(r.Item, WarehouseGroup);
+        var key = await DefineAsync(r, new { viaFieldId = r.LineItemId, fieldId = r.ItemType, optionIds = new[] { r.Goods }, onEmpty = "match" });
+        var s = await SourceAsync(r, "PO-0124");
+
+        (await LinesAsync(_admin, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
+        (await LinesAsync(_keeper, s.Id, key)).Should().BeEmpty();
+        foreach (var line in new[] { s.Goods, s.Service })
+        {
+            var res = await ConvertAsync(_keeper, s.Id, key, line, 1);
+            res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+        }
+    }
+
+    /// <summary>
+    /// #525 建議 1：同一次轉換混合範圍內的列（倉管建的品項）與範圍外的列（管理者建的品項）：整筆 403，
+    /// 一張目標都不建、來源記錄沒被動到（RowVersion 不變）。
+    /// </summary>
+    [Fact]
+    public async Task Where_MixedInScopeAndOutOfScopeLines_NothingCreated()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        ScopeToOwn(r.Item, WarehouseGroup);
+        var key = await DefineAsync(r, Where(r, r.Goods, r.Service));
+        var mine = await ItemAsync(r, "A-300", r.Goods, _keeper);
+        var s = await SourceAsync(r, "PO-0125", goodsItem: mine);
+        var before = (TargetCount(r), RowVersion(s.Id));
+
+        (await LinesAsync(_keeper, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
+        var res = await _keeper.PostAsJsonAsync($"{Base}/records/{s.Id}/conversions/{key}/convert",
+            new { lines = new[] { new { sourceLineId = s.Goods, quantity = 1m }, new { sourceLineId = s.Service, quantity = 1m } } });
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+        (TargetCount(r), RowVersion(s.Id)).Should().Be(before);
+        // 只送範圍內的列照常
+        (await ConvertAsync(_keeper, s.Id, key, s.Goods, 1)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    /// <summary>
+    /// #525 建議 2：執行端一致性。同一列、同一數量，只改隱藏值前後各轉一次，狀態碼、錯誤鍵與完整訊息都一樣：
+    /// 範圍外的服務品項由不符合改成符合；條件欄位隱藏時同一列由不符合改成符合。
+    /// </summary>
+    [Fact]
+    public async Task Convert_OutcomeDoesNotDependOnHiddenValue()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        ScopeToOwn(r.Item, WarehouseGroup);
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0126");
+        var before = await OutcomeAsync(await ConvertAsync(_keeper, s.Id, key, s.Service, 1));
+        SetItemType(r, s.Service, r.Goods);
+        (await OutcomeAsync(await ConvertAsync(_keeper, s.Id, key, s.Service, 1))).Should().Be(before, "範圍外記錄的值改變不影響回應");
+        before.Should().StartWith("403");
+
+        var r2 = await SetupAsync();
+        GrantGroup(r2.Item, WarehouseGroup);
+        HideField(r2.ItemType, WarehouseGroup);
+        var key2 = await DefineAsync(r2, Where(r2, r2.Goods));
+        var s2 = await SourceAsync(r2, "PO-0127");
+        var hiddenBefore = await OutcomeAsync(await ConvertAsync(_keeper, s2.Id, key2, s2.Service, 1));
+        SetItemType(r2, s2.Service, r2.Goods);
+        (await OutcomeAsync(await ConvertAsync(_keeper, s2.Id, key2, s2.Service, 1))).Should().Be(hiddenBefore, "隱藏條件欄位的值改變不影響回應");
+        hiddenBefore.Should().StartWith("403");
+    }
+
+    /// <summary>
+    /// #525 建議 3：已刪除的參照記錄。範圍內已刪除 → 判斷不到、照 onEmpty（預設不符合，400「這一列不符合轉換條件」）；
+    /// 範圍外（含已刪除）→ 403，範圍判斷優先於刪除與 onEmpty。
+    /// </summary>
+    [Fact]
+    public async Task Where_DeletedReference_InScopeFollowsOnEmpty_OutOfScopeIsForbidden()
+    {
+        var r = await SetupAsync();
+        GrantGroup(r.Item, WarehouseGroup);
+        ScopeToOwn(r.Item, WarehouseGroup);
+        var goods = await ItemAsync(r, "A-400", r.Goods, _keeper);
+        var service = await ItemAsync(r, "S-4", r.Goods, _keeper);
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0128", goods, service);
+        MutateItem(service, (row, _) => row.DeleteFlag = true);
+
+        (await LinesAsync(_keeper, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
+        (await ErrorsAsync(await ConvertAsync(_keeper, s.Id, key, s.Service, 1))).GetProperty("lines[0].sourceLineId")[0].GetString().Should().Be(NotMatched);
+
+        MutateItem(service, (row, _) => row.OwnerUserId = "admin");
+        var res = await ConvertAsync(_keeper, s.Id, key, s.Service, 1);
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>回應的狀態碼與本文（拿掉每次不同的 traceId），比較前後是否一致用。</summary>
+    private static async Task<string> OutcomeAsync(HttpResponseMessage res)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        var node = string.IsNullOrEmpty(body) ? null : JsonNode.Parse(body);
+        if (node is JsonObject o) o.Remove("traceId");
+        return $"{(int)res.StatusCode} {node?.ToJsonString()}";
+    }
+
+    private string RowVersion(long recordId)
+    {
+        using var scope = _app.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<Record>().Single(x => x.Id == recordId).RowVersion;
+    }
+
+    /// <summary>直接改庫改一筆品項（不經權限）：row 可改擁有者、刪除旗標，values 是它的欄位值。</summary>
+    private void MutateItem(long itemId, Action<Record, JsonObject> change)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var item = db.Set<Record>().Single(x => x.Id == itemId);
+        var values = JsonNode.Parse(item.ValuesJson)!.AsObject();
+        change(item, values);
+        item.ValuesJson = values.ToJsonString();
+        db.SaveForTests();
     }
 
     private void GrantGroup(string moduleKey, string groupKey)

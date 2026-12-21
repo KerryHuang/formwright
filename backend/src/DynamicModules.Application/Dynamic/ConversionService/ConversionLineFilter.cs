@@ -20,7 +20,10 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 public class ConversionLineFilter(IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard)
 {
     private readonly Dictionary<(string Module, long Id), IReadOnlyDictionary<string, JsonElement?>?> _targets = new();
-    private readonly Dictionary<(long Module, long Id), bool> _visible = new();
+    private readonly Dictionary<(long Module, long Id), (bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values)> _readerTargets = new();
+
+    /// <summary>via 指向的記錄值；null 是判斷不到（找不到、已刪除）。</summary>
+    private delegate Task<IReadOnlyDictionary<string, JsonElement?>?> TargetLoader(Field via, long id);
 
     /// <summary>讀者對轉換明細條件的視角（#525）：每個 via 欄位指向的模組與讀者對它的資料範圍。</summary>
     public sealed record ReaderView(IReadOnlyDictionary<long, (long ModuleId, RecordScope Scope)> Via);
@@ -54,38 +57,47 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
     }
 
     /// <summary>
-    /// 依讀者視角判斷一列（#525）：via 指向的記錄不在讀者的資料範圍時回 null（呼叫端當看不到：不列、不評估、轉換 403），
-    /// 不論那筆記錄的值符不符合；via 空白照 onEmpty 判斷（讀者看得到 via 欄位）。其餘同 <see cref="LineMatchesAsync"/>。
+    /// 依讀者視角判斷一列（#525）：先檢查這一列每個 via 指向的記錄（不論短路，全部條件都查），任一不在讀者的資料範圍時回 null
+    /// （呼叫端當看不到：不列、不評估、轉換 403），不論那筆記錄的值符不符合，也不論 onEmpty。範圍判斷與取值是同一次查詢
+    /// （<see cref="IRecordRepository.ListInScopeAsync"/>），條件只用那次查到的值判斷，不另外不帶範圍再讀（修正第一輪必修 1）。
+    /// 範圍內但已刪除的記錄算判斷不到、照 onEmpty；via 空白同樣照 onEmpty（讀者看得到 via 欄位）。其餘同 <see cref="LineMatchesAsync"/>。
     /// </summary>
     public async Task<bool?> ReaderMatchesAsync(
         ConversionLines lines, Module sourceLineModule, ReaderView view, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct)
     {
         foreach (var (viaId, (moduleId, scope)) in view.Via)
         {
-            if (scope.IsAll || ActiveField(sourceLineModule, viaId) is not { } via || RefId(lineValues, via.Key) is not { } id) continue;
-            if (!_visible.TryGetValue((moduleId, id), out var visible))
-                _visible[(moduleId, id)] = visible = (await records.ListVisibleIdsAsync(moduleId, [id], scope, ct, includeDeleted: true)).Contains(id);
-            if (!visible) return null;
+            if (ActiveField(sourceLineModule, viaId) is not { } via || RefId(lineValues, via.Key) is not { } id) continue;
+            if (!(await ReaderTargetAsync(moduleId, id, scope, ct)).InScope) return null;
         }
-        return await LineMatchesAsync(lines, sourceLineModule, lineValues, ct);
+        return await LineMatchesAsync(lines, sourceLineModule, lineValues, async (via, id) =>
+            view.Via.TryGetValue(via.Id, out var v) && await ReaderTargetAsync(v.ModuleId, id, v.Scope, ct) is { InScope: true } t ? t.Values : null);
     }
 
     /// <param name="sourceLineModule">來源明細模組（要已載入區塊與欄位）。</param>
     public async Task<bool> MatchesAsync(
         ConversionLineWhere where, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct) =>
-        await EvaluateAsync(where, sourceLineModule, lineValues, ct) ?? where.OnEmpty == ConversionLineWhere.OnEmptyMatch;
+        await MatchesAsync(where, sourceLineModule, lineValues, SystemLoader(ct));
+
+    private async Task<bool> MatchesAsync(
+        ConversionLineWhere where, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, TargetLoader load) =>
+        await EvaluateAsync(where, sourceLineModule, lineValues, load) ?? where.OnEmpty == ConversionLineWhere.OnEmptyMatch;
 
     /// <summary>
     /// 轉換明細的條件（s3c K-11）：where（有的話）要成立，anyOf（有的話）至少一條成立；每條判斷不到時依自己的 onEmpty
     /// （match 當符合，省略或 skip 當不符合）。anyOf 是空陣列時沒有一條成立＝不符合（fail closed；存檔與套件驗證都擋空陣列）。
     /// </summary>
-    public async Task<bool> LineMatchesAsync(
-        ConversionLines lines, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct)
+    public Task<bool> LineMatchesAsync(
+        ConversionLines lines, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct) =>
+        LineMatchesAsync(lines, sourceLineModule, lineValues, SystemLoader(ct));
+
+    private async Task<bool> LineMatchesAsync(
+        ConversionLines lines, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, TargetLoader load)
     {
-        if (lines.Where is { } where && !await MatchesAsync(where, sourceLineModule, lineValues, ct)) return false;
+        if (lines.Where is { } where && !await MatchesAsync(where, sourceLineModule, lineValues, load)) return false;
         if (lines.AnyOf is not { } anyOf) return true;
         foreach (var w in anyOf)
-            if (await MatchesAsync(w, sourceLineModule, lineValues, ct)) return true;
+            if (await MatchesAsync(w, sourceLineModule, lineValues, load)) return true;
         return false;
     }
 
@@ -93,16 +105,20 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
     /// 三態判斷（事件的 eachWhere 用，s2e §4.10）：true 符合、false 有值但不在選項裡、null 判斷不到（via 空白、指向的記錄已刪除、
     /// 條件欄位沒有值，或 via、條件欄位失效）。<see cref="MatchesAsync"/> 把 null 當不符合（D-10）。
     /// </summary>
-    public async Task<bool?> EvaluateAsync(
-        ConversionLineWhere where, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct)
+    public Task<bool?> EvaluateAsync(
+        ConversionLineWhere where, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct) =>
+        EvaluateAsync(where, sourceLineModule, lineValues, SystemLoader(ct));
+
+    private async Task<bool?> EvaluateAsync(
+        ConversionLineWhere where, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, TargetLoader load)
     {
         var values = lineValues;
         if (where.ViaFieldId is { } viaId)
         {
             var via = ActiveField(sourceLineModule, viaId);
-            if (via is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } target }
+            if (via is not { Type: FieldType.Reference, Config.RefTarget.Kind: ReferenceTarget.ModuleKind }
                 || RefId(lineValues, via.Key) is not { } id) return null;
-            if (await TargetValuesAsync(target.Key, id, ct) is not { } targetValues) return null;
+            if (await load(via, id) is not { } targetValues) return null;
             values = targetValues;
         }
         // 條件欄位所屬模組（明細本身或 via 目標）的欄位狀態由定義重驗負責（ConversionValidator）；這裡只看值
@@ -111,6 +127,23 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
         if (!values.TryGetValue($"f_{where.FieldId}", out var v) || v is not { ValueKind: JsonValueKind.String } option || string.IsNullOrEmpty(option.GetString()))
             return null;
         return where.OptionIds.Any(o => option.GetString() == $"opt_{o}");
+    }
+
+    /// <summary>系統讀取（D-11，事件、linePick、履約等不對讀者回應的用途）：不看資料範圍。</summary>
+    private TargetLoader SystemLoader(CancellationToken ct) => (via, id) => TargetValuesAsync(via.Config.RefTarget!.Key, id, ct);
+
+    /// <summary>
+    /// 讀者讀取（#525）：同一次查詢判斷範圍並取值；不在範圍（含範圍外已刪除）InScope 為 false；範圍內已刪除時 Values 為 null（判斷不到）。
+    /// </summary>
+    private async Task<(bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values)> ReaderTargetAsync(
+        long moduleId, long id, RecordScope scope, CancellationToken ct)
+    {
+        if (_readerTargets.TryGetValue((moduleId, id), out var cached)) return cached;
+        var result = (await records.ListInScopeAsync(moduleId, [id], scope, ct)) is [var row]
+            ? (true, row.DeleteFlag ? null : (IReadOnlyDictionary<string, JsonElement?>)RecordValueProcessor.Parse(row.ValuesJson))
+            : (false, null);
+        _readerTargets[(moduleId, id)] = result;
+        return result;
     }
 
     /// <summary>via 指向的記錄（未刪除、屬於目標模組）的值；找不到時 null。</summary>

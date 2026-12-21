@@ -30,6 +30,11 @@ public interface IRecordRepository
     /// <summary>ids 中屬於該模組、未刪除、且在範圍物件內的記錄 Id。</summary>
     /// <remarks>單筆檢查一律走這裡（主控決定 T-02）；<paramref name="includeDeleted"/> 為 true 時已刪除的也算（只判斷範圍，刪除由呼叫端另判）。</remarks>
     Task<IReadOnlySet<long>> ListVisibleIdsAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct, bool includeDeleted = false);
+    /// <summary>
+    /// ids 中屬於該模組、在範圍物件內的記錄（含已刪除，不追蹤）。範圍判斷與取值在同一次查詢：對讀者回應的判斷不可先查可見、
+    /// 再另外不帶範圍取值，否則兩次查詢之間記錄改主體就會讀到範圍外的值（#525 修正第一輪）。
+    /// </summary>
+    Task<IReadOnlyList<Record>> ListInScopeAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct);
     /// <summary>ids 中屬於該模組且未刪除的記錄（不看資料範圍），供判斷參照是 missing 還是 restricted。</summary>
     Task<IReadOnlyList<RecordStub>> ListExistingAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct);
     /// <summary>

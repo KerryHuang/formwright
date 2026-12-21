@@ -582,6 +582,11 @@ public partial class IntegrationConversionTests : IDisposable
         var available = (await AvailableAsync(_admin, new Source(body.GetProperty("id").GetInt64(), goodsLine)))!.Value;
         available.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("lineId").GetInt64()).Should().Equal(goodsLine);
         lines.Should().HaveCount(2);
+        // 一般使用者（業務）讀不到品項主檔：不列明細、說明原因（#525）
+        var denied = (await AvailableAsync(_sales, new Source(body.GetProperty("id").GetInt64(), goodsLine)))!.Value;
+        denied.GetProperty("allowed").GetBoolean().Should().BeFalse();
+        denied.GetProperty("reason").GetString().Should().Be("沒有明細條件欄位的檢視權限");
+        denied.TryGetProperty("lines", out _).Should().BeFalse();
     }
 
     // ---- 套件驗證（D-03、D-15、D-16、TD-01） ----

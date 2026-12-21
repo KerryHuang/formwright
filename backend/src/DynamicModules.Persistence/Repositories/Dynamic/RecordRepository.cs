@@ -81,6 +81,13 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         return (await query.Select(r => r.Id).ToListAsync(ct)).ToHashSet();
     }
 
+    public async Task<IReadOnlyList<Record>> ListInScopeAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        var query = db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && ids.Contains(r.Id));
+        return await query.WhereInScope(db, scope).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<RecordStub>> ListExistingAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct) =>
         await db.Set<Record>().Where(r => r.ModuleId == moduleId && !r.DeleteFlag && ids.Contains(r.Id))
             .Select(r => new RecordStub(r.Id, r.Title, r.OwnerUserId)).ToListAsync(ct);
