@@ -1,4 +1,5 @@
 using DynamicModules.Domain.Authorization;
+using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
@@ -77,8 +78,9 @@ public sealed class DeleteRecordChecks(
     /// <summary>
     /// 連帶刪除或清空的記錄（去重，清空的排除已在刪除清單的）裡，有沒有目前使用者因狀態的可修改群組不能改的（403，gr1 P1-04）、
     /// 處於狀態機唯讀狀態、或已記帳（事實鎖，設計 §4.7）的（409）；有就回拒絕，沒有回 null。每個模組只載入一次。
-    /// 明細列沒有自己的狀態機也沒有自己的事實，要看表頭單據：往上找到表頭記錄，用表頭模組的狀態機與表頭的事實判斷（核心只支援一層明細）。
-    /// 表頭已在刪除清單或就是被刪的根記錄時不重複查（它們本來就會被檢查）；找不到或已刪除的表頭略過。
+    /// 明細列與子表列沒有自己的狀態機也沒有自己的事實，要看單據：沿明細欄位一路往上找到最上層表頭（表頭 → 明細 → 子表，gr1 修正第二輪），
+    /// 用表頭模組的狀態機與表頭的事實判斷。表頭已在刪除清單或就是被刪的根記錄時不重複查（它們本來就會被檢查）；已刪除的表頭略過；
+    /// 明細欄位沒有值、表頭記錄不存在、或繞回自己（循環）時解析不出應有的表頭，一律拒絕（fail closed）。
     /// </summary>
     private async Task<ServiceResult?> TouchesLockedRecordAsync(DeletePlan plan, Record root, CancellationToken ct)
     {
@@ -90,27 +92,30 @@ public sealed class DeleteRecordChecks(
             if (!byModule.TryGetValue(id, out var m)) byModule[id] = m = await modules.GetByIdAsync(id, includeChildren: true, ct);
             return m;
         }
+        var unresolved = ServiceResult.Forbidden(MessageRef.Of(MessageText.DeleteStateEditReferenced), Dynamic.WorkflowService.StateEditGate.Code);
         var seenHeaders = new HashSet<long>();
         foreach (var r in affected)
         {
-            var m = await ModuleOf(r.ModuleId);
-            if (m is null) continue;
-            if (!ModuleRelations.IsDetail(m))
+            var (header, headerModule) = (r, await ModuleOf(r.ModuleId));
+            if (headerModule is null) continue;
+            var visited = new HashSet<long> { r.Id };
+            var skip = false;
+            while (ModuleRelations.IsDetail(headerModule))
             {
-                if (await stateEdit.RejectAffectedAsync(m, r, ct) is { } groupLocked) return groupLocked;
-                if (m.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(r.ValuesJson))) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteLockedReferenced));
-                if (await factLock.IsFrozenAsync(r.Id, ct)) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteBookedReferenced));
-                continue;
+                if (ModuleRelations.DetailFieldOf(headerModule) is not { } parentField
+                    || RecordValueProcessor.Parse(header.ValuesJson).GetValueOrDefault(parentField.Key) is not { ValueKind: JsonValueKind.Number or JsonValueKind.String } v
+                    || !long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(v), NumberStyles.None, CultureInfo.InvariantCulture, out var parentId)
+                    || !visited.Add(parentId))
+                    return unresolved;
+                // 上層已在刪除清單或就是根記錄：它本來就會被檢查
+                if (checkedIds.Contains(parentId)) { skip = true; break; }
+                if (await records.GetAsync(parentId, ct) is not { } parent || await ModuleOf(parent.ModuleId) is not { } parentModule) return unresolved;
+                if (parent.DeleteFlag) { skip = true; break; }
+                (header, headerModule) = (parent, parentModule);
             }
-            var parentField = ModuleRelations.DetailFieldOf(m);
-            if (parentField is null || !RecordValueProcessor.Parse(r.ValuesJson).TryGetValue(parentField.Key, out var raw)
-                || raw is not { ValueKind: JsonValueKind.Number } n || !n.TryGetInt64(out var headerId)
-                || checkedIds.Contains(headerId) || !seenHeaders.Add(headerId)) continue;
-            var header = await records.GetAsync(headerId, ct);
-            if (header is null || header.DeleteFlag) continue;
-            var headerModule = await ModuleOf(header.ModuleId);
-            if (headerModule is not null && await stateEdit.RejectAffectedAsync(headerModule, header, ct) is { } headerGroupLocked) return headerGroupLocked;
-            if (headerModule?.Workflow is { } hwf && hwf.IsLocked(RecordValueProcessor.Parse(header.ValuesJson))) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteLockedReferenced));
+            if (skip || (header.Id != r.Id && !seenHeaders.Add(header.Id))) continue;
+            if (await stateEdit.RejectAffectedAsync(headerModule, header, ct) is { } groupLocked) return groupLocked;
+            if (headerModule.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(header.ValuesJson))) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteLockedReferenced));
             if (await factLock.IsFrozenAsync(header.Id, ct)) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteBookedReferenced));
         }
         return null;

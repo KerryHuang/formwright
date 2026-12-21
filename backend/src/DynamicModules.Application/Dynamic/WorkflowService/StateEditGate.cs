@@ -27,7 +27,7 @@ public sealed record StateEditPlan(bool Bypass, IReadOnlyList<RecordScope> Scope
 /// 被擋回 403 <see cref="Code"/>（T-04）：這是「誰能改」的權限拒絕，不靜默忽略。
 /// </summary>
 public sealed class StateEditGate(
-    IDynamicAccessGuard guard, IModuleRepository modules, FieldTypeRegistry registry, IBusinessTime time)
+    IDynamicAccessGuard guard, IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time)
 {
     public const string Code = "StateEditForbidden";
 
@@ -86,15 +86,17 @@ public sealed class StateEditGate(
     /// <summary>附件增減、刪除記錄：這些動作本身就是修改，被鎖就 403；不受限回 null。狀態欄位看不到時用不帶狀態名稱的訊息。</summary>
     public async Task<ServiceResult?> RejectAsync(Module header, Record record, CancellationToken ct) =>
         await LockedAsync(header, record, ct)
-            ? Forbidden(header, RecordValueProcessor.Parse(record.ValuesJson), await StatusVisibleAsync(header, ct))
+            ? Forbidden(header, RecordValueProcessor.Parse(record.ValuesJson), await StatusVisibleAsync(header, record, ct))
             : null;
 
-    /// <summary>狀態欄位對目前使用者看得到（讀得到表頭模組、欄位沒被隱藏）；讀不到權限一律當成看不到。</summary>
-    private async Task<bool> StatusVisibleAsync(Module header, CancellationToken ct) =>
-        (await guard.AuthorizeAsync(header, PermissionAction.Read, ct)).Permissions is { } p && StatusVisible(header, p);
-
-    private static bool StatusVisible(Module header, EffectivePermissions perms) =>
-        header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == header.Workflow?.StatusFieldId) is { } status && perms.CanSee(status);
+    /// <summary>
+    /// 這筆記錄的狀態目前使用者看得到（gr1 修正第二輪 P1-05）：有表頭模組的讀取權、記錄在讀取範圍內、狀態欄位沒被隱藏，三者都成立才回狀態名稱。
+    /// 修改、附件、刪除用的是各自動作的權限，不能拿來判斷看不看得到；讀不到權限一律當成看不到。
+    /// </summary>
+    private async Task<bool> StatusVisibleAsync(Module header, Record record, CancellationToken ct) =>
+        (await guard.AuthorizeAsync(header, PermissionAction.Read, ct)).Permissions is { } p
+        && header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == header.Workflow?.StatusFieldId) is { } status && p.CanSee(status)
+        && await records.InScopeAsync(p, record, ct);
 
     /// <summary>
     /// 連帶刪除或清空參照會動到的記錄（明細傳表頭模組與表頭記錄）：目前使用者不能修改就回通用的 403（P1-04），
@@ -113,7 +115,7 @@ public sealed class StateEditGate(
     {
         if (GroupsOf(header, previous) is null) return null;
         if (!hasDetailRows && !await HeaderEditedAsync(header, previous, values, perms, true, ct)) return null;
-        return await guard.StateEditAllowedAsync(header, record, ct) ? null : Forbidden(header, previous, StatusVisible(header, perms));
+        return await guard.StateEditAllowedAsync(header, record, ct) ? null : Forbidden(header, previous, await StatusVisibleAsync(header, record, ct));
     }
 
     /// <summary>
@@ -126,7 +128,7 @@ public sealed class StateEditGate(
     {
         if (GroupsOf(header, previous) is null || header.Workflow is not { } wf) return null;
         if (StateOf(wf, final) != StateOf(wf, previous) || !await HeaderEditedAsync(header, previous, request, perms, false, ct)) return null;
-        return await guard.StateEditAllowedAsync(header, record, ct) ? null : Forbidden(header, previous, StatusVisible(header, perms));
+        return await guard.StateEditAllowedAsync(header, record, ct) ? null : Forbidden(header, previous, await StatusVisibleAsync(header, record, ct));
     }
 
     /// <param name="statusExempt">
@@ -175,13 +177,12 @@ public sealed class StateEditGate(
         return (x.Value.ValueKind, y.Value.ValueKind) switch
         {
             (JsonValueKind.String, JsonValueKind.String) => x.Value.GetString() == y.Value.GetString(),
-            (JsonValueKind.Number, JsonValueKind.Number) =>
-                x.Value.TryGetDecimal(out var dx) && y.Value.TryGetDecimal(out var dy) ? dx == dy : x.Value.GetRawText() == y.Value.GetRawText(),
+            (JsonValueKind.Number, JsonValueKind.Number) => x.Value.TryGetDecimal(out var dx) && y.Value.TryGetDecimal(out var dy) && dx == dy,
             _ => x.Value.GetRawText() == y.Value.GetRawText(),
         };
     }
 
-    /// <summary>403：狀態欄位看得到時訊息帶狀態名稱；看不到時用不帶狀態的通用訊息（P1-05，不洩漏隱藏的狀態）。</summary>
+    /// <summary>403：狀態看得到時訊息帶狀態名稱；看不到時用不帶任何原因的通用訊息（P1-05，不洩漏隱藏的狀態）。</summary>
     private static ServiceResult Forbidden(Module header, IReadOnlyDictionary<string, JsonElement?> values, bool statusVisible)
     {
         if (!statusVisible) return ServiceResult.Forbidden(MessageRef.Of(MessageText.StateEditForbiddenGeneric), Code);

@@ -529,7 +529,9 @@ WebAPITests.Dynamic.SharedMasterImportTests	27
 WebAPITests.Dynamic.SharedMasterMergeTests	35
 WebAPITests.Dynamic.SharedMasterOpenTests	32
 WebAPITests.Dynamic.SharedMasterPermissionTests	46
-WebAPITests.Dynamic.StateEditGroupTests	16
+WebAPITests.Dynamic.SharedMasterStateEditTests	4
+WebAPITests.Dynamic.StateEditGroupTests	18
+WebAPITests.Dynamic.StateEditSubLineTests	4
 WebAPITests.Dynamic.SubLineConversionCoreTests	25
 WebAPITests.Dynamic.SubLineCoreTests	4
 WebAPITests.Dynamic.SubLineSchemaTests	104

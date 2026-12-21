@@ -23,11 +23,18 @@ public partial class StateEditGroupTests
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
-    private static async Task ShouldBeGenericForbidden(HttpResponseMessage res, params string[] hidden)
+    /// <summary>不帶原因的通用 403（P1-05 第二輪）：繁中全文「你目前不能修改這筆單據」。</summary>
+    private const string NoReason = "你目前不能修改這筆單據";
+
+    private const string CascadeLocked = "會連帶刪除或清空的記錄裡，有你所在的群組目前不能修改的，不能刪除";
+
+    private static async Task ShouldBeGenericForbidden(HttpResponseMessage res, string message, params string[] hidden)
     {
         var body = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
-        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be("StateEditForbidden");
+        var json = JsonDocument.Parse(body).RootElement;
+        json.GetProperty("code").GetString().Should().Be("StateEditForbidden");
+        json.GetProperty("message").GetString().Should().Be(message);
         foreach (var h in hidden) body.Should().NotContain(h);
     }
 
@@ -124,7 +131,7 @@ public partial class StateEditGroupTests
         await MoveAsync(d, docId, d.Submitted);
 
         var version = (await GetAsync(_admin, parentId)).GetProperty("rowVersion").GetString();
-        await ShouldBeGenericForbidden(await sales03.DeleteAsync($"{Base}/records/{parentId}?rowVersion={version}"), "已送出", "引用上層的單");
+        await ShouldBeGenericForbidden(await sales03.DeleteAsync($"{Base}/records/{parentId}?rowVersion={version}"), CascadeLocked, "已送出", "引用上層的單");
         (await _admin.GetAsync($"{Base}/records/{parentId}")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await GetAsync(_admin, docId)).GetProperty("values").GetProperty(d.Ref).ValueKind.Should().NotBe(JsonValueKind.Null);
 
@@ -143,12 +150,41 @@ public partial class StateEditGroupTests
         var id = (await CreateAsync(sales03, d, "看不到狀態的單")).GetProperty("id").GetInt64();
         await MoveAsync(d, id, d.Submitted);
 
-        await ShouldBeGenericForbidden(await PutAsync(sales03, id, new() { [d.Note] = "改" }), "已送出");
+        await ShouldBeGenericForbidden(await PutAsync(sales03, id, new() { [d.Note] = "改" }), NoReason, "已送出");
         var version = (await GetAsync(_admin, id)).GetProperty("rowVersion").GetString();
-        await ShouldBeGenericForbidden(await sales03.DeleteAsync($"{Base}/records/{id}?rowVersion={version}"), "已送出");
+        await ShouldBeGenericForbidden(await sales03.DeleteAsync($"{Base}/records/{id}?rowVersion={version}"), NoReason, "已送出");
         var read = await GetAsync(sales03, id);
         read.GetProperty("stateEditLocked").GetBoolean().Should().BeTrue();
         read.GetRawText().Should().NotContain("已送出");
+    }
+
+    /// <summary>
+    /// P1-05 第二輪 A：只有修改權、沒有讀取權的人看不到狀態，被擋時同樣只拿到不帶原因的通用訊息。
+    /// inv-viewer 改成「新增＋修改、沒有讀取」：planner01 只在這個群組，讀取範圍退回本人，改的是自己建立的單。
+    /// </summary>
+    [Fact]
+    public async Task Edit_without_read_gets_the_generic_message()
+    {
+        var d = await SetupAsync();
+        var editOnly = new { read = false, add = true, edit = true, delete = true, printExport = false, pricing = false, approve = false };
+        var perms = await _admin.PutAsJsonAsync($"{Base}/modules/{d.Key}/permissions", new
+        {
+            groups = new[]
+            {
+                new { groupId = d.Sales, privileges = Priv(), scope = "own" },
+                new { groupId = d.Manager, privileges = Priv(true), scope = "all" },
+                new { groupId = d.Viewer, privileges = (object)editOnly, scope = "all" }
+            },
+            users = Array.Empty<object>(), fields = Array.Empty<object>(), options = Array.Empty<object>()
+        });
+        perms.StatusCode.Should().Be(HttpStatusCode.OK, await perms.Content.ReadAsStringAsync());
+        var planner = app.AsUser("planner01");
+        var id = (await CreateAsync(planner, d, "只能改不能讀")).GetProperty("id").GetInt64();
+        await MoveAsync(d, id, d.Submitted);
+
+        await ShouldBeGenericForbidden(await PutAsync(planner, id, new() { [d.Note] = "改" }), NoReason, "已送出");
+        var version = (await GetAsync(_admin, id)).GetProperty("rowVersion").GetString();
+        await ShouldBeGenericForbidden(await planner.DeleteAsync($"{Base}/records/{id}?rowVersion={version}"), NoReason, "已送出");
     }
 
     /// <summary>S-02：只有刪除權（沒有修改權）的人讀單筆也帶 stateEditLocked，畫面才會收起刪除。inv-viewer 改成只讀與刪除、範圍全部。</summary>

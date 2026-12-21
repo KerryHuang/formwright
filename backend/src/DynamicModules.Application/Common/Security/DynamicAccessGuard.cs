@@ -58,18 +58,26 @@ public class DynamicAccessGuard(
         return effective.Can(action) ? new AccessResult(await locks.ApplyAsync(child, effective, ct), null) : Deny();
     }
 
+    private HashSet<long>? _masterModuleIds;
+    private Dictionary<long, IReadOnlySet<string>>? _membersByGroup;
+
     public async Task<bool> StateEditAllowedAsync(Module header, Record record, CancellationToken ct)
     {
         var groups = Dynamic.WorkflowService.StateEditGate.GroupsOf(header, Dynamic.RecordService.RecordValueProcessor.Parse(record.ValuesJson));
         if (groups is null || system.Active) return true;
         if (record.ModuleId != header.Id) return false;
         var inputs = await permissions.LoadInputsAsync(user.UserId, header, ct);
-        // 共用主檔身分以應用程式種類為準（同 MasterGrants.IsMasterModuleAsync），不從權限輸入有沒有逐動作範圍推斷
-        var sharedMaster = (await apps.ListAsync(ct)).Any(a => a.Kind == AppKind.Master && a.Modules.Any(m => m.ModuleId == header.Id));
+        // 共用主檔身分以應用程式種類為準（同 MasterGrants.IsMasterModuleAsync），不從權限輸入有沒有逐動作範圍推斷；
+        // 守衛是每個請求一份，主檔名單與群組成員在同一請求內只查一次（連帶刪除多筆時不重複查，S-R1）
+        _masterModuleIds ??= (await apps.ListAsync(ct)).Where(a => a.Kind == AppKind.Master).SelectMany(a => a.Modules.Select(m => m.ModuleId)).ToHashSet();
+        var sharedMaster = _masterModuleIds.Contains(header.Id);
         IReadOnlyDictionary<long, IReadOnlySet<string>>? members = null;
         if (Dynamic.WorkflowService.StateEditGate.NeedsGroupMembers(groups, inputs, header))
-            members = (await permissions.ListMembershipsAsync(ct)).Where(m => groups.Contains(m.GroupId)).GroupBy(m => m.GroupId)
+        {
+            _membersByGroup ??= (await permissions.ListMembershipsAsync(ct)).GroupBy(m => m.GroupId)
                 .ToDictionary(g => g.Key, g => (IReadOnlySet<string>)g.Select(m => m.UserId).ToHashSet(StringComparer.Ordinal));
+            members = _membersByGroup;
+        }
         var plan = Dynamic.WorkflowService.StateEditGate.Plan(groups, inputs, header, sharedMaster, members);
         if (plan.Bypass) return true;
         foreach (var scope in plan.Scopes)

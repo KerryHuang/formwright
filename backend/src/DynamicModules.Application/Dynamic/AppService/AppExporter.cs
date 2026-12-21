@@ -84,7 +84,7 @@ public sealed partial class AppExporter(
         public List<string> Errors { get; init; } = Errors ?? [];
         /// <summary>
         /// 可修改群組是空清單的狀態（gr1 P2-02）：這樣的套件無法再開啟（套件不收空清單，也不能退回「全部人」），下載匯出要整份拒絕（400）並列出這些狀態。
-        /// Package 照實帶空清單，只供內部比對與合併路徑使用。
+        /// 以來源模組的狀態機為準：共用主檔省略流程、流程因選項對不上被略過時照樣列入。Package 照實帶空清單，只供內部比對與合併路徑使用。
         /// </summary>
         public List<MessageRef> EmptyEditGroups { get; init; } = [];
         /// <summary>下載用套件補了繁中的名稱（<see cref="FillNames"/> 才有）。</summary>
@@ -303,7 +303,7 @@ public sealed partial class AppExporter(
         {
             // 主檔套件不收流程（§4.1）：客戶在設計器加的就留在資料庫，不寫進檔案，否則匯出的檔案會被匯入驗證退回
             warnings.Add(Text(MessageText.ExportMasterFlowsOmitted));
-            workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = []; emptyEditGroups = [];
+            workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = [];
         }
         // 和基準比對時全部留著，否則客戶加的檢查會看不到
         if (!compare) checkList = carried;
@@ -712,6 +712,12 @@ public sealed partial class AppExporter(
             var module = codeOf[m.Id];
             var status = names.Field(w.StatusFieldId);
             string? Option(long id) => names.Option(w.StatusFieldId, id);
+            // 可修改群組是空清單的狀態（gr1 P2-02）：以來源模組實際的狀態機為準，在流程因任何原因被省略（含共用主檔不帶流程）之前記下，
+            // 由下載匯出整份拒絕（套件不收空清單、也不能退回「全部人」）
+            var statusOptions = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == w.StatusFieldId)?.Options ?? [];
+            foreach (var s in w.States.Where(s => s.EditGroupIds is { Count: 0 }))
+                emptyEditGroups.Add(MessageRef.Of(MessageText.ExportStateEditGroupsEmpty, m.NameI18n,
+                    (object?)statusOptions.FirstOrDefault(o => o.Id == s.OptionId)?.LabelI18n ?? s.OptionId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             if (status is null || Option(w.InitialOptionId) is not { } initial || w.States.Any(s => Option(s.OptionId) is null)
                 || w.Transitions.Any(t => Option(t.From) is null || Option(t.To) is null))
             {
@@ -725,11 +731,7 @@ public sealed partial class AppExporter(
                 : r.LinesModuleId is { } linesId && !codeOf.ContainsKey(linesId) ? null
                 : new AppAutoTransition(r.LinesModuleId is { } lid ? codeOf[lid] : null, r.OnHeader ? null : r.Match, f, r.Op,
                     r.CompareFieldId is { } c ? new AppAutoCompare(names.Field(c)) : new AppAutoCompare(null, r.CompareValue));
-            // 可修改的群組（gr1 §5.3）轉回群組代號；空清單記下來由下載匯出整份拒絕（P2-02：套件不收空清單、也不能退回「全部人」）
-            var statusOptions = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == w.StatusFieldId)?.Options ?? [];
-            foreach (var s in w.States.Where(s => s.EditGroupIds is { Count: 0 }))
-                emptyEditGroups.Add(MessageRef.Of(MessageText.ExportStateEditGroupsEmpty, m.NameI18n,
-                    (object?)statusOptions.FirstOrDefault(o => o.Id == s.OptionId)?.LabelI18n ?? Option(s.OptionId)!));
+            // 可修改的群組（gr1 §5.3）轉回群組代號；空清單已在上面記下
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,
                 w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null, s.LocksDownstream ? true : null, AppWorkflowState.AmendingJson(s.Amending),
                     s.EditGroupIds?.Select(groupCode).ToList())).ToList(),
