@@ -90,7 +90,8 @@ describe('DynamicForm 狀態的可修改群組', () => {
     w.findAllComponents(DynamicField).find((c) => c.props('field').key === 'f_5')!.findComponent({ name: 'QSelect' }).vm.$emit('update:modelValue', 'opt_13');
     await flushPromises();
     await w.find('form').trigger('submit');
-    await flushPromises();
+    // 送出前的驗證是非同步的，CI 較慢時一次 flushPromises 等不到（gr1 修正第二輪）；照其他表單測試等到真的送出
+    await vi.waitFor(() => expect(w.emitted('submit')).toBeTruthy());
     const [values, details] = w.emitted('submit')!.at(-1) as [Record<string, unknown>, Record<string, unknown[]>];
     expect(values).toEqual({ f_5: 'opt_13' });
     expect(details).toEqual({});
