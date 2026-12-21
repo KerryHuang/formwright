@@ -19,6 +19,15 @@ public class ConversionGroupingTests
     }
 
     [Fact]
+    public void Tuple_key_does_not_collide_on_separator_null_or_empty()
+    {
+        ConversionGrouping.TupleKey(["a\u001fb", "c"]).Should().NotBe(ConversionGrouping.TupleKey(["a", "b\u001fc"]));
+        ConversionGrouping.TupleKey(["1", null]).Should().NotBe(ConversionGrouping.TupleKey(["1", ""]), "空白（null）與空字串是不同的維度值");
+        ConversionGrouping.TupleKey(["1"]).Should().NotBe(ConversionGrouping.TupleKey(["1", null]), "長度不同不能撞");
+        ConversionGrouping.TupleKey(["1", "2"]).Should().Be(ConversionGrouping.TupleKey(["1", "2"]));
+    }
+
+    [Fact]
     public void Composite_key_is_stable_and_blank_part_gives_null()
     {
         ConversionGrouping.CompositeKey(["x", "1"]).Should().Be(ConversionGrouping.CompositeKey(["x", "1"]));

@@ -85,7 +85,7 @@ public partial class EffectApplier
             var qtyGroups = await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, setup.AllocQty.Id, [keyField, .. dimIds], [keyText], []), ct);
             var altGroups = setup.AllocAlt is { } altField
                 ? (await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, altField.Id, [keyField, .. dimIds], [keyText], []), ct))
-                    .ToDictionary(g => string.Join("\u001f", g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
+                    .ToDictionary(g => DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
                 : [];
             if (qtyGroups.Any(g => g.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
             foreach (var g in qtyGroups)
@@ -98,7 +98,7 @@ public partial class EffectApplier
                 for (var k = 0; k < setup.AllocDims.Count; k++)
                     row[setup.AllocDims[k].Key] = g.Keys[k + 1] is { } dk ? JsonSerializer.SerializeToElement(long.Parse(dk, CultureInfo.InvariantCulture)) : null;
                 decimal? alt = null;
-                if (setup.AllocAlt is { } af && altGroups.TryGetValue(string.Join("\u001f", g.Keys), out var altOutstanding))
+                if (setup.AllocAlt is { } af && altGroups.TryGetValue(DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(g.Keys), out var altOutstanding))
                     alt = -(take == outstanding ? altOutstanding : Round(altOutstanding * take / outstanding, af));
                 var created = await WriteAllocationAsync(run, fx, setup, row, keyId, -take, alt, ct);
                 if (created is not null) return created;
@@ -156,7 +156,7 @@ public partial class EffectApplier
                 if (groups.Any(g => g.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
                 var altGroups = setup.AllocAlt is { } altField
                     ? (await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, altField.Id, [keyField, .. dimIds], [keyText], []), ct))
-                        .ToDictionary(g => string.Join("\u001f", g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
+                        .ToDictionary(g => DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
                     : [];
                 // 佔用列的快照（換算率、set 從來源帶入的值，例：單據單位）變了：舊佔用以舊快照完整釋放，接著的 claim 依新快照重佔（審查 B1）
                 var resnap = current is not null && before is not null && SnapshotChanged(fx, before, current, amendment.Before.Header, run.Source);
@@ -194,7 +194,7 @@ public partial class EffectApplier
                     for (var k = 0; k < setup.AllocDims.Count; k++)
                         row[setup.AllocDims[k].Key] = groupDims[k] is { } dk ? JsonSerializer.SerializeToElement(long.Parse(dk, CultureInfo.InvariantCulture)) : null;
                     decimal? alt = null;
-                    if (setup.AllocAlt is { } af && altGroups.TryGetValue(string.Join("\u001f", g.Keys), out var altOutstanding))
+                    if (setup.AllocAlt is { } af && altGroups.TryGetValue(DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(g.Keys), out var altOutstanding))
                         alt = -(take == outstanding ? altOutstanding : Round(altOutstanding * take / outstanding, af));
                     if (await WriteAllocationAsync(run, fx, setup, row, lineGone ? null : key, -take, alt, ct) is { } failed) return failed;
                 }

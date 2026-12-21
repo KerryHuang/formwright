@@ -58,6 +58,12 @@ public static class ConversionGrouping
         return list.Count == 1 ? list[0] : JsonSerializer.Serialize(list);
     }
 
+    /// <summary>
+    /// 一串可含空白（null）的值組成一個鍵，永遠序列化成 JSON 陣列（單一值也是），空白與空字串、不同長度都不會撞。
+    /// 給佔用帳等以維度值為鍵的分組用；<see cref="CompositeKey"/> 遇空白回 null、單一值回值本身，不能直接拿來當分組鍵。
+    /// </summary>
+    public static string TupleKey(IEnumerable<string?> parts) => JsonSerializer.Serialize(parts.ToList());
+
     public const string Min = "min", Max = "max";
 
     /// <summary>

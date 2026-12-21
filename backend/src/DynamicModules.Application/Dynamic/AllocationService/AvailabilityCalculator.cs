@@ -106,7 +106,7 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
                 .Select(r => (r.Keys.Count < depth ? r with { Keys = [.. r.Keys, .. Enumerable.Repeat<string?>(null, depth - r.Keys.Count)] } : r, a.AllocQty)));
         if (onHand.Concat(all).Concat(allocated.Select(x => x.Row)).Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
         var rows = new Dictionary<string, (IReadOnlyList<string?> Keys, decimal OnHand, decimal All, decimal Allocated)>();
-        string Key(IReadOnlyList<string?> k) => string.Join("\u001f", k.Select(x => x ?? ""));
+        string Key(IReadOnlyList<string?> k) => DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(k);
         (IReadOnlyList<string?>, decimal, decimal, decimal) Row(IReadOnlyList<string?> keys) => rows.GetValueOrDefault(Key(keys), (keys, 0m, 0m, 0m));
         foreach (var r in onHand) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, Scaled(r.ScaledSum, s.BalanceQty), e.Item3, e.Item4); }
         foreach (var r in all) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, e.Item2, Scaled(r.ScaledSum, s.BalanceQty), e.Item4); }

@@ -49,7 +49,7 @@ public sealed class AllocationGuardStage(
                     if (delta >= 0) continue;
                     var source = after ?? before!;
                     var dims = setup.BalanceDims.Take(setup.AllocDims.Count).Select(f => EffectApplier.ReferenceId(source.GetValueOrDefault(f.Key))?.ToString(CultureInfo.InvariantCulture)).ToList();
-                    if (dims[0] is not null) groups.TryAdd(string.Join("\u001f", dims), dims);
+                    if (dims[0] is not null) groups.TryAdd(DynamicModules.Domain.Conversions.ConversionGrouping.TupleKey(dims), dims);
                 }
                 if (groups.Count == 0) continue;
                 if (!flushed) { await uow.CommitAsync(ct); flushed = true; }
