@@ -250,6 +250,25 @@ public class ProductionBomTests : IDisposable
         (await _app.AsUser("floor01").GetAsync($"{Base}/structures/bom/explode?record={t.V2}")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    /// <summary>U-17：報價複製把報價日期與有效期限清空；報價日期是「預設今天」的必填欄位，所以新報價帶今天，有效期限留白。</summary>
+    [Fact]
+    public async Task TP16_QuoteCopy_ValidUntilCleared_QuoteDateBackToToday()
+    {
+        await _rig.OpenAsync("sales");
+        var item = await ItemAsync(Admin, "餐桌");
+        var q = await _rig.KeysAsync(R.Quote);
+        var ql = await _rig.KeysAsync(R.QuoteLine);
+        var customer = await PartnerAsync(Admin, "晨曦機械");
+        var line = new Dictionary<string, object[]> { [R.QuoteLine] = [new { values = new Dictionary<string, object> { [ql["品項"]] = item, [ql["數量"]] = 2 } }] };
+        var old = await Create(R.Quote, new() { [q["客戶"]] = customer, [q["報價日期"]] = "2026-01-05", [q["有效期限"]] = "2026-02-05" }, line);
+        var fresh = await _rig.GetAsync(await Create(R.Quote, new() { [q["客戶"]] = customer }, line));
+
+        var copyId = JsonDocument.Parse(await Body(await Admin.PostAsync($"{Base}/records/{old}/copy", null), HttpStatusCode.Created)).RootElement.GetProperty("id").GetInt64();
+        var values = (await _rig.GetAsync(copyId)).GetProperty("values");
+        values.GetProperty(q["報價日期"]).GetString().Should().Be(fresh.GetProperty("values").GetProperty(q["報價日期"]).GetString(), "清空後依預設帶今天");
+        (values.TryGetProperty(q["有效期限"], out var until) ? until.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null, "有效期限清空");
+    }
+
     // ---- T-P18 ----
 
     [Fact]
@@ -260,7 +279,8 @@ public class ProductionBomTests : IDisposable
         var op = await _rig.KeysAsync(WoOp);
         var ops = await OpsAsync(wo);
         ops.Select(o => o.GetProperty("values").GetProperty(op["預計工時"]).GetDecimal()).Should().Equal(5m, 10m, 2m);
-        ops.Select(o => o.GetProperty("values").GetProperty(op["工序序號"]).GetInt32()).Should().Equal(10, 20, 30);
+        ops.Select(o => o.GetProperty("values").GetProperty(op["物料表工序序號"]).GetInt32()).Should().Equal(10, 20, 30);
+        ops.Select(o => o.GetProperty("values").GetProperty(op["工序序號"]).GetString()).Should().Equal(["1", "2", "3"], "工序序號維持 3.2.0 的自動編號");
         ops.Select(o => o.GetProperty("values").GetProperty(op["工作站"]).GetString()).Should().Equal("W1", "A1", "P1");
         var w = await _rig.KeysAsync(R.Workorder);
         (await _rig.GetAsync(wo)).GetProperty("values").GetProperty(w["完工工序序號"]).GetDecimal().Should().Be(30);
@@ -279,20 +299,20 @@ public class ProductionBomTests : IDisposable
         await Body(await Admin.PutAsJsonAsync($"{Base}/records/{wo}", new
         {
             values = new Dictionary<string, object>(), rowVersion = current.GetProperty("rowVersion").GetString(),
-            details = new Dictionary<string, object[]> { [WoOp] = [new { values = new Dictionary<string, object> { [op["工序序號"]] = 40, [op["工序"]] = inspect } }] }
+            details = new Dictionary<string, object[]> { [WoOp] = [new { values = new Dictionary<string, object> { [op["物料表工序序號"]] = 40, [op["工序"]] = inspect } }] }
         }), HttpStatusCode.OK);
         (await OpsAsync(wo)).Should().HaveCount(4);
 
         var w = await _rig.KeysAsync(R.Workorder);
         await Body(await _rig.PutAsync(Admin, wo, new() { [w["物料表"]] = t.V1 }), HttpStatusCode.OK);
         var ops = await OpsAsync(wo);
-        ops.Select(o => o.GetProperty("values").GetProperty(op["工序序號"]).GetInt32()).Should().BeEquivalentTo([10, 20, 40]);
-        ops.Single(o => o.GetProperty("values").GetProperty(op["工序序號"]).GetInt32() == 10).GetProperty("values").GetProperty(op["預計工時"]).GetDecimal()
+        ops.Select(o => o.GetProperty("values").GetProperty(op["物料表工序序號"]).GetInt32()).Should().BeEquivalentTo([10, 20, 40]);
+        ops.Single(o => o.GetProperty("values").GetProperty(op["物料表工序序號"]).GetInt32() == 10).GetProperty("values").GetProperty(op["預計工時"]).GetDecimal()
             .Should().Be(4m, "V1 裁切 0.4 × 10");
 
         // 數量改了只重算工時
         await Body(await _rig.PutAsync(Admin, wo, new() { [w["工令數量"]] = 5 }), HttpStatusCode.OK);
-        (await OpsAsync(wo)).Single(o => o.GetProperty("values").GetProperty(op["工序序號"]).GetInt32() == 20)
+        (await OpsAsync(wo)).Single(o => o.GetProperty("values").GetProperty(op["物料表工序序號"]).GetInt32() == 20)
             .GetProperty("values").GetProperty(op["預計工時"]).GetDecimal().Should().Be(5m);
     }
 

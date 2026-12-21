@@ -881,7 +881,7 @@
    "section": null,
    "kind": "standalone",
    "hostEntityKey": null,
-   "titleField": "workstation",
+   "titleField": "seq",
    "blocks": [
     {
      "code": "main",
@@ -912,12 +912,26 @@
       },
       {
        "code": "seq",
-       "type": "integer",
+       "type": "autonumber",
        "label": {
         "zh-TW": "工序序號",
         "en-US": "Operation no.",
         "th": "ลำดับขั้นตอน",
         "vi": "Số thứ tự công đoạn"
+       },
+       "config": {
+        "format": "{0}",
+        "scope": "parent"
+       }
+      },
+      {
+       "code": "bomSeq",
+       "type": "integer",
+       "label": {
+        "zh-TW": "物料表工序序號",
+        "en-US": "BOM operation no.",
+        "th": "ลำดับขั้นตอนตามสูตรการผลิต",
+        "vi": "STT công đoạn theo định mức"
        },
        "config": {
         "showInList": true
@@ -1666,12 +1680,7 @@
     "vi": "Định mức vật tư"
    },
    "icon": "account_tree",
-   "section": {
-    "zh-TW": "生產",
-    "en-US": "Production",
-    "th": "การผลิต",
-    "vi": "Sản xuất"
-   },
+   "section": { "zh-TW": "生產", "en-US": "Production", "th": "การผลิต", "vi": "Sản xuất" },
    "kind": "standalone",
    "hostEntityKey": null,
    "titleField": "version",
@@ -3119,7 +3128,7 @@
      "sync": true,
      "set": [
       {
-       "to": "wo-op.seq",
+       "to": "wo-op.bomSeq",
        "from": {
         "side": "line",
         "field": "bom-op.seq"
@@ -3189,7 +3198,7 @@
      "sync": true,
      "set": [
       {
-       "to": "wo-op.seq",
+       "to": "wo-op.bomSeq",
        "from": {
         "side": "line",
         "field": "bom-op.seq"
