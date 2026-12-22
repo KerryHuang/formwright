@@ -129,6 +129,47 @@ public class AppFormat39Tests
         Evaluator.Evaluate(old).IsValid.Should().BeFalse("schema 與伺服器同一份判斷（審查 P2-01）");
     }
 
+    /// <summary>
+    /// 審查 N8：一般積木包模組欄位的 active 六種寫法，schema 與伺服器判斷一致——格式 39 只收 JSON false（省略也行），
+    /// null、字串、數字、true 都拒絕；38 以下只有省略能過。null 以前被伺服器當成沒寫而收下，現在依原始 JSON 的鍵拒絕。
+    /// </summary>
+    [Theory]
+    [InlineData("null", 39, false)]
+    [InlineData("\"false\"", 39, false)]
+    [InlineData("0", 39, false)]
+    [InlineData("true", 39, false)]
+    [InlineData("false", 39, true)]
+    [InlineData(null, 39, true)]
+    [InlineData("null", 38, false)]
+    [InlineData("\"false\"", 38, false)]
+    [InlineData("0", 38, false)]
+    [InlineData("true", 38, false)]
+    [InlineData("false", 38, false)]
+    [InlineData(null, 38, true)]
+    public void Field_active_inputs_agree_between_schema_and_server(string? active, int format, bool accepted)
+    {
+        var p = Package(format);
+        if (format < 39) AppSchemaTests.StripFormat39(p);
+        if (active is not null) Field(p, "doc", "x2")["active"] = JsonNode.Parse(active);
+
+        var server = Errors(p);
+        var schema = Evaluator.Evaluate(p).IsValid;
+
+        (server.Count == 0).Should().Be(accepted, string.Join("；", server));
+        schema.Should().Be(accepted, "schema 與伺服器同一份判斷");
+        if (active == "null") server.Should().Contain(e => e.Contains("doc.x2.active"));
+    }
+
+    /// <summary>審查 N8：主檔積木包模組欄位的 active 契約不變（收 true／false，null 不另擋）。</summary>
+    [Fact]
+    public void Master_package_field_active_contract_is_unchanged()
+    {
+        var p = Package();
+        p["manifest"]!["kind"] = "master";
+        Field(p, "doc", "x2")["active"] = null;
+        Errors(p).Should().NotContain(e => e.Contains("doc.x2.active"));
+    }
+
     /// <summary>審查 P2-01：整合欄位不收 editableAfterBooking，schema 與伺服器同案拒絕。</summary>
     [Fact]
     public void Integration_fields_cannot_be_annotations_in_schema_or_server()

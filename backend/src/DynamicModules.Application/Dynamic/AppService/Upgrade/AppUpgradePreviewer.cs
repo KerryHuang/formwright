@@ -595,7 +595,7 @@ public sealed class AppUpgradePreviewer(
         var hidden = subsumedNew.Where(x => !promoted.Contains(x.Id)).Select(x => (Item: x, Top: ListedAncestor(x))).ToList();
         foreach (var (sub, top) in hidden)
             if (top is not null && listedIds.Contains(top)) missing.Add((sub, top));
-        var coupled = UpgradeItems.CoupledWriters(N, C, listedIds);
+        var coupled = UpgradeItems.CoupledWriters(N, C, listedIds, B, reportCodes);
         List<string> DependsOn(UpgradeItem item)
         {
             var sources = hidden.Where(h => h.Top == item.Id).Select(h => h.Item).Prepend(item).ToList();

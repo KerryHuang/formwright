@@ -614,19 +614,24 @@ public static class UpgradeItems
     /// 事件與報表的原子套用（fl1 審查 P1-05）：新舊兩版都有、這次都列出來的事件，若改了寫進某個欄位的方式（set 的 to 相同、內容不同或增減），
     /// 讀那個欄位、這次也列出來的報表與它互為相依——只套新事件留舊報表（或反過來）會讓報表照舊語意加總新語意的資料。
     /// 只看定義結構，不認任何模組或報表代號。回傳 項目 Id → 要一起套的項目 Id。
+    /// 報表現況匯出不了（<paramref name="installedReports"/> 有這個代號、現況 <paramref name="c"/> 沒有，預覽列為無法比對）時保守視為相依（審查 N4，fail closed）：
+    /// 引用以新版與基準版 <paramref name="baseline"/> 判斷；那份報表不能套，相依的事件跟著不能單獨套。
     /// </summary>
     public static Dictionary<string, List<string>> CoupledWriters(
-        IReadOnlyDictionary<string, UpgradeItem> n, IReadOnlyDictionary<string, UpgradeItem> c, IReadOnlySet<string> listed)
+        IReadOnlyDictionary<string, UpgradeItem> n, IReadOnlyDictionary<string, UpgradeItem> c, IReadOnlySet<string> listed,
+        IReadOnlyDictionary<string, UpgradeItem>? baseline = null, IReadOnlySet<string>? installedReports = null)
     {
         var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         bool Both(string id) => listed.Contains(id) && n.ContainsKey(id) && c.ContainsKey(id);
-        var reports = n.Values.Where(i => i.Section == "reports" && Both(i.Id)).ToList();
+        bool Unexportable(UpgradeItem r) => !c.ContainsKey(r.Id) && installedReports?.Contains(r.Id[(r.Id.IndexOf(':') + 1)..]) == true;
+        var reports = n.Values.Where(i => i.Section == "reports" && listed.Contains(i.Id) && (c.ContainsKey(i.Id) || Unexportable(i))).ToList();
         foreach (var e in n.Values.Where(i => i.Section == "events" && Both(i.Id)))
         {
             var (now, before) = (WritesOf(e), WritesOf(c[e.Id]));
             var changed = now.Keys.Union(before.Keys).Where(k => now.GetValueOrDefault(k) != before.GetValueOrDefault(k)).ToHashSet();
             if (changed.Count == 0) continue;
-            foreach (var r in reports.Where(r => r.Refs.Overlaps(changed) || c[r.Id].Refs.Overlaps(changed)))
+            foreach (var r in reports.Where(r => r.Refs.Overlaps(changed) || c.GetValueOrDefault(r.Id)?.Refs.Overlaps(changed) == true
+                         || Unexportable(r) && baseline?.GetValueOrDefault(r.Id)?.Refs.Overlaps(changed) != false))
             {
                 (result.TryGetValue(e.Id, out var a) ? a : result[e.Id] = []).Add(r.Id);
                 (result.TryGetValue(r.Id, out var b) ? b : result[r.Id] = []).Add(e.Id);

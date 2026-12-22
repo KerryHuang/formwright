@@ -144,6 +144,9 @@ public sealed class AppUpgrader(
             }
         }
         await batch.CompleteAsync(ct);
+        // 12. 這次退役的欄位（主檔與應用程式累積）不能仍被最終生效的事件、檢查、分錄讀取或寫入（審查 P1-06、N5、N6）：
+        // 所有套用、整合調和（含暫停後重新啟用的事件與檢查）、重算批次都做完、交易提交前判一次；不符回 400，整筆升版回滾
+        if (await retired.RejectAsync(ct) is { } retiredInUse) return retiredInUse;
         // 回滾會清掉 change tracker，回應用重新讀的應用程式
         if (touched.Count > 0) app = (await apps.GetByKeyAsync(app.Key, ct))!;
         return ServiceResult.Success(await builder.BuildAsync(app, withDependents: false, warnings, ct));
@@ -233,8 +236,7 @@ public sealed class AppUpgrader(
         if (Picked(chosen, "integrations", out var integrationItems))
             if ((failed = await ApplyIntegrationsAsync(app, integrationItems, n, touched, ct)) is not null) return Stop(failed);
 
-        // 9b. 這次退役的欄位不能仍被最終生效的事件、檢查、分錄讀取（審查 P1-06）：全部套完才判，先停用舊公式、再換事件是合法流程
-        if ((failed = await retired.RejectAsync(ct)) is not null) return Stop(failed);
+        // 退役欄位的檢查不在這裡：主檔、應用程式、整合調和全部做完才判一次（審查 N6，見 ApplyAsync 結尾）
 
         // 10. 版號、基準（§9.2）、稽核（§9.3）
         return await FinishAsync(app, n, ctx, mine, candidate, masters, selected, chosen, groupIds, grants, touched, masterApplied, skippedOnly, masterSkipped, ct);

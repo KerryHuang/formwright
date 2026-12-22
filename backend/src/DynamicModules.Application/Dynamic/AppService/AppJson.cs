@@ -112,6 +112,7 @@ public static class AppJson
         if (Format37KeysInOlderFormat(obj, version) is { Count: > 0 } structure) return Fail(string.Join("；", structure));
         if (Format38KeysInOlderFormat(obj, version) is { Count: > 0 } editGroups) return Fail(string.Join("；", editGroups));
         if (Format39KeysInOlderFormat(obj, version) is { Count: > 0 } annotations) return Fail(string.Join("；", annotations));
+        if (NullFieldActive(obj, version) is { Count: > 0 } nullActive) return Fail(string.Join("；", nullActive));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
             return Fail($"periodLocks: formatVersion {AppPackageValidator.PeriodLockFormatVersion} 才支援 periodLocks");
@@ -686,6 +687,25 @@ public static class AppJson
         if (version >= AppPackageValidator.AnnotationFormatVersion) return errors;
         foreach (var (at, _) in FieldConfigs(obj).Where(x => x.Config.ContainsKey("editableAfterBooking")))
             errors.Add($"{at}: formatVersion {AppPackageValidator.AnnotationFormatVersion} 才支援 config.editableAfterBooking");
+        return errors;
+    }
+
+    /// <summary>
+    /// 一般積木包（非主檔）模組欄位的 <c>active</c> 寫成 JSON null（fl1 審查 N8）：反序列化後 null 和沒寫分不出來，會被當成沒寫而收下，
+    /// 與 app.schema.json（格式 39 起只收 false、38 以下不收）不一致。依原始 JSON 的鍵存在性拒絕；其他型別與 true 由反序列化與
+    /// <see cref="AppPackageValidator"/> 照舊拒絕。主檔與 contributions 的欄位不在此列（它們的 active 收 true／false，契約不變）。
+    /// </summary>
+    internal static List<string> NullFieldActive(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (obj["manifest"] is JsonObject m && m["kind"] is JsonValue k && k.TryGetValue<string>(out var kind) && kind == AppManifest.MasterKindName) return errors;
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        foreach (var mod in Objects(obj["modules"]))
+            foreach (var f in Objects(mod["blocks"]).SelectMany(b => Objects(b["fields"])).Where(f => f.ContainsKey("active") && f["active"] is null))
+                errors.Add($"{Code(mod, "code")}.{Code(f, "code")}.active: " + (version >= AppPackageValidator.RetiredFieldFormatVersion
+                    ? "不能是 null，退役欄位寫 false，否則省略"
+                    : "只有主檔積木包的模組與 contributions 的欄位可以設 active"));
         return errors;
     }
 

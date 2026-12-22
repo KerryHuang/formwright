@@ -45,7 +45,8 @@ public class UpdateRecordHandler(
         // 依保存值比較差異的鎖只看使用者能看能寫的輸入（fl1 審查 P1-01）
         var permitted = RecordValueProcessor.PermittedInput(module, request.Values, perms, request.SystemKeys);
         // 期間鎖定第一道（s3b 設計 §4.5）：所屬期間已鎖定的記錄（明細看表頭）不能改；改依據欄位回 400、其餘 409
-        if (await periodLock.RejectLockedAsync(module, RecordValueProcessor.Parse(record.ValuesJson), permitted, ct) is { } periodLocked)
+        var touchesDetails = request.Details?.Values.Any(rows => rows.Count > 0) == true;
+        if (await periodLock.RejectLockedAsync(module, RecordValueProcessor.Parse(record.ValuesJson), permitted, ct, touchesDetails) is { } periodLocked)
             return periodLocked;
         amendContext.Reason = request.AmendReason;
         var saved = RecordValueProcessor.Parse(record.ValuesJson);
@@ -56,18 +57,29 @@ public class UpdateRecordHandler(
         var frozen = !amending && await factLock.IsFrozenAsync(record.Id, ct);
         // 已記帳：表頭只改狀態（含隨狀態變更才必填的欄位，例如取消原因）與入帳後仍可補的註記欄位（fl1）；明細只放行既有列的履約欄位人工輸入（s2e §4.13）
         IReadOnlySet<string>? withStatus = null;
+        var annotations = Dynamic.EventService.EventFactLock.AnnotationKeysOf(module);
+        var wfLocked = module.Workflow is { } lockWf && lockWf.IsLocked(saved);
+        var required = frozen || wfLocked
+            ? Dynamic.EventService.EventFactLock.RequiredByStatusChange(module, saved, request.Values, registry, await modules.ListUserIdsAsync(ct), time.Today)
+            : new HashSet<string>();
         if (frozen)
         {
-            var required = Dynamic.EventService.EventFactLock.RequiredByStatusChange(module, RecordValueProcessor.Parse(record.ValuesJson), request.Values, registry,
-                await modules.ListUserIdsAsync(ct), time.Today);
             if (await factLock.RejectEditAsync(module, record.Id, permitted.Keys, request.Details, ct, required) is { } factLocked) return factLocked;
-            // 取消類狀態優先（fl1 D-05 B'）：處於取消類狀態的單據改註記欄位回 400，不靜默忽略；唯讀但非取消類的狀態照樣可補
-            var annotations = Dynamic.EventService.EventFactLock.AnnotationKeysOf(module);
-            if (module.Workflow is { } lockedWf && lockedWf.IsCancelled(saved)
-                && permitted.Any(kv => annotations.Contains(kv.Key) && !SameRaw(kv.Value, saved.GetValueOrDefault(kv.Key))))
-                return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.BookedAnnotationStateLocked));
             withStatus = new HashSet<string>([.. required, .. annotations]);
         }
+        // 這次請求實際改到的表頭鍵（使用者能寫、與保存值不同；計算與系統欄位不算）：B' 的整筆判斷與「純補註記」都看它（fl1 審查 N1、N3）
+        var changed = ActuallyChanged(module, permitted, saved);
+        // 取消類狀態優先（fl1 D-05 B'）：不論有沒有事件事實，處於取消類狀態的單據改註記欄位回 400，不靜默忽略（審查 N1）
+        if (module.Workflow is { } cancelWf && cancelWf.IsCancelled(saved) && changed.Any(annotations.Contains))
+            return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.BookedAnnotationStateLocked));
+        // 唯讀但不是取消類的狀態（沒有事實鎖時；有事實鎖時 RejectEditAsync 已整筆判過）：註記與其他欄位混改整筆 409，不部分成功（審查 N1）。
+        // 只改其他欄位照舊由 Process 忽略（既有行為）
+        if (!frozen && wfLocked && changed.Any(annotations.Contains)
+            && changed.Any(k => k != module.Workflow!.StatusFieldKey && !required.Contains(k) && !annotations.Contains(k)))
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.ReadOnlyStateMixedEdit));
+        // 鎖住的單（已記帳、唯讀狀態、所屬期間已鎖定）這次只補註記：公式、彙總、帶值一律保留保存值，不順帶重算已固定的資料（審查 N3）
+        var annotationOnly = !touchesDetails && changed.Count > 0 && changed.All(annotations.Contains)
+            && (frozen || wfLocked || await periodLock.IsLockedAsync(module, saved, ct));
         if (record.RowVersion != request.RowVersion) return ServiceResult.Stale();
 
         var userIds = await modules.ListUserIdsAsync(ct);
@@ -135,6 +147,7 @@ public class UpdateRecordHandler(
         var (values, errors) = RecordValueProcessor.Process(
             module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, formulaEnv), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus, scaleOverrides: scaleOverrides,
             requiredMissing: request.RequiredMissing, requiredAnyway: picked.SkippedKeys);
+        if (annotationOnly) values = KeepAllButAnnotations(previous, values, annotations);
         LinePickStep.CheckDerivedUnchanged(module, previous, values, request.SystemKeys, mirror: false,
             e => e.Resolve(messages, locale.Current), errors);
         await refs.AddParentErrorsAsync(module, values, previous, perms, null, errors, ct);
@@ -176,15 +189,32 @@ public class UpdateRecordHandler(
             with
             {
                 Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),
-                StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null
+                StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null,
+                AnnotationsClosed = RecordValueProcessor.AnnotationsClosed(module, record) ? true : null
             });
     }
 
-    /// <summary>請求值與保存值相同：空與沒有相同，其他比原始文字（只用來判斷有沒有「改」註記欄位）。</summary>
-    private static bool SameRaw(JsonElement? a, JsonElement? b)
+    /// <summary>
+    /// 請求實際改到的表頭鍵：本模組啟用中、不是計算或系統欄位（公式、彙總、自動編號、附件、履約），且與保存值不同（同事實鎖的比較：數字比數值、空與沒有相同）。
+    /// <paramref name="permitted"/> 已濾掉使用者不能寫的欄位（P1-01）。
+    /// </summary>
+    private static List<string> ActuallyChanged(Module module, IReadOnlyDictionary<string, JsonElement?> permitted, IReadOnlyDictionary<string, JsonElement?> saved)
     {
-        static bool Empty(JsonElement? x) => x is null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined };
-        return Empty(a) ? Empty(b) : !Empty(b) && a!.Value.GetRawText() == b!.Value.GetRawText();
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active
+                && f.Type is not (FieldType.Formula or FieldType.Rollup or FieldType.AutoNumber or FieldType.Attachment) && f.Config.TraceTotal is null)
+            .Select(f => f.Key).ToHashSet();
+        return permitted.Where(kv => fields.Contains(kv.Key) && !Dynamic.EventService.EventFactLock.Same(kv.Value, saved.GetValueOrDefault(kv.Key)))
+            .Select(kv => kv.Key).ToList();
+    }
+
+    /// <summary>只補註記時要存的值：保存值，只換上註記欄位這次算出的值（其餘欄位含公式、彙總不重算）。</summary>
+    private static Dictionary<string, JsonElement?> KeepAllButAnnotations(
+        IReadOnlyDictionary<string, JsonElement?> previous, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlySet<string> annotations)
+    {
+        var kept = new Dictionary<string, JsonElement?>(previous);
+        foreach (var key in annotations)
+            if (values.TryGetValue(key, out var v)) kept[key] = v;
+        return kept;
     }
 
     /// <summary>目標狀態是另一個變更狀態，且請求同時改了狀態以外的表頭值（與保存值不同）或送了明細列。</summary>

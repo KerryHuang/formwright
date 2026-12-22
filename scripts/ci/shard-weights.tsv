@@ -227,6 +227,7 @@ ApplicationTests.Dynamic.ReportRollupMaskTests	1
 ApplicationTests.Dynamic.ReportRunnerSqlTests	85
 ApplicationTests.Dynamic.ReportRunnerTests	68
 ApplicationTests.Dynamic.ReportSqlEquivalenceTests	65
+ApplicationTests.Dynamic.RetiredFieldGuardTests	5
 ApplicationTests.Dynamic.RollupFieldRulesTests	3
 ApplicationTests.Dynamic.RollupFormulaMaskTests	20
 ApplicationTests.Dynamic.RollupRecalcTests	6
@@ -273,6 +274,7 @@ ApplicationTests.Dynamic.TemplateGraphTests	0
 ApplicationTests.Dynamic.TemplatePartnerScanTests	0
 ApplicationTests.Dynamic.TemplateValidatorTests	0
 ApplicationTests.Dynamic.ThreeLevelDocumentTests	1
+ApplicationTests.Dynamic.UpgradeCoupledWritersTests	1
 ApplicationTests.Dynamic.ViewServiceTests	2
 ApplicationTests.Dynamic.WorkflowReferenceDeleteTests	3
 ApplicationTests.Dynamic.WorkflowTests	6
@@ -360,7 +362,7 @@ WebAPITests.Dynamic.AppUpgradeApplyTests	58
 WebAPITests.Dynamic.AppUpgradeCodedTests	52
 WebAPITests.Dynamic.AppUpgradeCompareTests	202
 WebAPITests.Dynamic.AppUpgradeFlowTests	63
-WebAPITests.Dynamic.AppUpgradeIntegrationTests	42
+WebAPITests.Dynamic.AppUpgradeIntegrationTests	54
 WebAPITests.Dynamic.AppUpgradeLabelTests	10
 WebAPITests.Dynamic.AppUpgradeMasterTests	84
 WebAPITests.Dynamic.AppUpgradePreviewApiTests	64
@@ -491,6 +493,7 @@ WebAPITests.Dynamic.Pb1InventoryPackageTests	37
 WebAPITests.Dynamic.Pb4CatalogTests	36
 WebAPITests.Dynamic.PerUnitPriceTests	31
 WebAPITests.Dynamic.PeriodLocks.PeriodLockAnnotationTests	60
+WebAPITests.Dynamic.PeriodLocks.PeriodLockTraceAnnotationTests	8
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesEventTests	1
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesHeaderDefaultTests	1
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesUpgradeTests	16

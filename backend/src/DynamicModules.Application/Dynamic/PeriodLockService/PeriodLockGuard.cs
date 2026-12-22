@@ -16,10 +16,12 @@ public sealed class PeriodLockGuard(PeriodLockIndex index, ISystemIdentity syste
 
     /// <summary>
     /// 既有記錄（明細看最上層表頭）已鎖定：明細回 409「表頭已鎖定」；請求改了依據欄位回 400（鍵為依據欄位），其餘 409。
-    /// <paramref name="requested"/> 是請求要寫的值，刪除與附件傳 null。
+    /// <paramref name="requested"/> 是請求要寫的值，刪除與附件傳 null。<paramref name="touchesDetails"/>：請求帶了明細或子表的列——
+    /// 註記豁免只看整份請求，帶明細（含履約手記）就不適用（fl1 審查 N2）。
     /// </summary>
     public async Task<ServiceResult?> RejectLockedAsync(
-        Module module, IReadOnlyDictionary<string, JsonElement?> saved, IReadOnlyDictionary<string, JsonElement?>? requested, CancellationToken ct)
+        Module module, IReadOnlyDictionary<string, JsonElement?> saved, IReadOnlyDictionary<string, JsonElement?>? requested, CancellationToken ct,
+        bool touchesDetails = false)
     {
         if (system.Active || await index.RecordHitAsync(module, saved, ct) is not { } found) return null;
         var (hit, header) = found;
@@ -29,9 +31,13 @@ public sealed class PeriodLockGuard(PeriodLockIndex index, ISystemIdentity syste
         if (requested is not null && requested.TryGetValue(key, out var value) && Raw(value) != Raw(saved.GetValueOrDefault(key)))
             return ServiceResult.Invalid(key, message, Code);
         // 入帳後仍可補的註記欄位月結後照樣能補（fl1 Q1）：請求改到的值全是註記欄位（依據日期欄位除外）就放行，後盾用同一份集合再判一次
-        if (requested is not null && AnnotationOnly(module, saved, requested, key)) return null;
+        if (requested is not null && !touchesDetails && AnnotationOnly(module, saved, requested, key)) return null;
         return ServiceResult.Conflict(message, Code);
     }
+
+    /// <summary>既有記錄（明細看最上層表頭）所屬期間已鎖定（系統身分不算）。</summary>
+    public async Task<bool> IsLockedAsync(Module module, IReadOnlyDictionary<string, JsonElement?> saved, CancellationToken ct) =>
+        !system.Active && await index.RecordHitAsync(module, saved, ct) is not null;
 
     /// <summary>寫入後的值落在鎖定期間（新增，或把日期改進鎖定期間）：400，鍵為依據欄位。</summary>
     public async Task<ServiceResult?> RejectDateAsync(Module module, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct) =>

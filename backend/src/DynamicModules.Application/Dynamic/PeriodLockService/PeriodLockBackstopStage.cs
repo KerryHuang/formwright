@@ -42,12 +42,12 @@ public sealed class PeriodLockWriteContext(IWriteJournal journal)
 /// <summary>
 /// 期間鎖定的寫入後盾（s3b 設計 §4.5 第二道、D-02）：Order 11，事件、履約重算、自動轉移都在它之前。讀寫入日誌的合併結果，
 /// 動到鎖定期間的記錄（修改前或修改後任一邊、明細看最上層表頭）有新增、軟刪除，或計算欄位以外的值被改 → 409 整筆回滾。
-/// 放行（主控裁決 U-06）：公式、彙總、履約欄位；靜默項目；自動轉移寫的狀態。不依賴各 handler 記得檢查，之後新增的寫入路徑
+/// 放行（主控裁決 U-06）：公式、彙總、履約欄位（人工履約輸入除外，fl1 審查 N2）；靜默項目；自動轉移寫的狀態。不依賴各 handler 記得檢查，之後新增的寫入路徑
 /// 只要是 <c>IRecordWriteRequest</c> 就受保護。鎖定日在取得鎖定組的共享列鎖之後重新讀（D-06）；沒有任何成員模組被動到時不多查。
 /// </summary>
 public sealed class PeriodLockBackstopStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, PeriodLockIndex index, PeriodLockWriteContext context,
-    IPeriodLockRowLocks rowLocks) : IWriteStage
+    IPeriodLockRowLocks rowLocks, TraceService.TraceTotalSnapshot traces) : IWriteStage
 {
     public int Order => 11;
 
@@ -78,6 +78,8 @@ public sealed class PeriodLockBackstopStage(
         await index.ReloadAsync(ct);
 
         var latest = merged.ToDictionary(e => e.RecordId);
+        // 人工履約輸入（改了基準量）的列：履約欄位平常算計算欄位放行，但這是使用者這次的輸入，不是系統重算（fl1 審查 N2）
+        var manualTrace = (await traces.GetAsync(ct)).Rows.Where(r => r.HasInput && r.BaseAfter != r.BaseBefore).Select(r => r.RowId).ToHashSet();
         foreach (var e in merged)
         {
             if (e.Kind == JournalKind.Added && e.AfterDeleted) continue;   // 同一請求建了又刪，沒有留下任何東西
@@ -94,7 +96,7 @@ public sealed class PeriodLockBackstopStage(
                     var (b, a) = (before is null ? null : PeriodLockRules.DateOf(field, before, index.BusinessOffset),
                         PeriodLockRules.DateOf(field, after, index.BusinessOffset));
                     if (!PeriodLockRules.Touches(b, a, group.LockedThrough, e.Kind == JournalKind.Added)) continue;
-                    if (!Violates(e, module, field.Key)) continue;
+                    if (!Violates(e, module, field.Key, manualTrace)) continue;
                     var date = PeriodLockRules.IsLocked(b, group.LockedThrough) ? b!.Value : a!.Value;
                     return Reject(e, group, module, e.Kind == JournalKind.Added
                         ? PeriodLockMessages.DateLocked(field, date, group) : PeriodLockMessages.RecordLocked(field, date, group));
@@ -108,7 +110,7 @@ public sealed class PeriodLockBackstopStage(
                 {
                     if (PeriodLockIndex.FieldOf(root, member.DateFieldId) is not { } field
                         || !PeriodLockRules.IsLocked(PeriodLockRules.DateOf(field, headerValues, index.BusinessOffset), group.LockedThrough)
-                        || !Violates(e, module, null)) continue;
+                        || !Violates(e, module, null, manualTrace)) continue;
                     return Reject(e, group, module, PeriodLockMessages.HeaderLocked(root.NameI18n, group));
                 }
         }
@@ -123,9 +125,10 @@ public sealed class PeriodLockBackstopStage(
     /// 新增、軟刪除，或逐筆看原始日誌：非靜默、非自動轉移狀態的項目改了計算欄位以外的值。
     /// 入帳後仍可補的註記欄位（fl1 Q1）同計算欄位放行，但不含這個鎖定組的依據日期欄位 <paramref name="dateKey"/>（改日期會把單據移出鎖定期間）。
     /// </summary>
-    private bool Violates(JournalEntry merged, Module module, string? dateKey)
+    private bool Violates(JournalEntry merged, Module module, string? dateKey, IReadOnlySet<long> manualTrace)
     {
         if (merged.Kind == JournalKind.Added) return true;
+        if (manualTrace.Contains(merged.RecordId)) return true;
         if (merged.AfterDeleted && !merged.BeforeDeleted) return true;
         var computed = module.Blocks.SelectMany(b => b.Fields).Where(IsComputed).Select(f => f.Key).ToHashSet();
         computed.UnionWith(EventService.EventFactLock.AnnotationKeysOf(module).Where(k => k != dateKey));

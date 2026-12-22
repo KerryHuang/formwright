@@ -11,6 +11,12 @@
     "th": "เอกสารที่ยกเลิกแล้วเติมฟิลด์หมายเหตุไม่ได้",
     "vi": "Chứng từ đã hủy không thể bổ sung trường ghi chú"
   },
+  "ReadOnlyStateMixedEdit": {
+    "zh-TW": "目前狀態為唯讀，只能變更狀態或補註記欄位；同時改了其他欄位，整筆沒有存",
+    "en-US": "This status is read-only: only the status or annotation fields can change. Other fields were changed too, so nothing was saved",
+    "th": "สถานะนี้อ่านอย่างเดียว เปลี่ยนได้เฉพาะสถานะหรือฟิลด์หมายเหตุ มีการแก้ฟิลด์อื่นด้วย จึงไม่ได้บันทึกทั้งหมด",
+    "vi": "Trạng thái này chỉ đọc: chỉ có thể đổi trạng thái hoặc bổ sung trường ghi chú; vì đã sửa cả trường khác nên không lưu gì"
+  },
   "AnnotationHeaderOnly": {
     "zh-TW": "只有表頭模組的欄位能設為入帳後仍可補",
     "en-US": "Only fields of a header module can be editable after posting",
@@ -72,9 +78,9 @@
     "vi": "\"{0}\" mang giá trị sang các trường khác từ bản ghi được chọn nên không thể đặt là sửa được sau khi ghi sổ"
   },
   "PackageRetiredFieldInUse": {
-    "zh-TW": "套件停用了欄位「{0}」，但「{1}」仍讀取它；請一併更新引用它的事件、檢查或分錄設定",
-    "en-US": "The package retires field \"{0}\", but \"{1}\" still reads it; update the events, checks or ledger settings that use it as well",
-    "th": "แพ็กเกจปิดใช้ฟิลด์ \"{0}\" แต่ \"{1}\" ยังอ่านฟิลด์นี้อยู่ กรุณาอัปเดตเหตุการณ์ การตรวจสอบ หรือการตั้งค่าบัญชีที่ใช้ฟิลด์นี้ด้วย",
-    "vi": "Gói ngừng dùng trường \"{0}\" nhưng \"{1}\" vẫn đọc trường này; hãy cập nhật cả sự kiện, kiểm tra hoặc thiết lập sổ đang dùng nó"
+    "zh-TW": "套件停用了欄位「{0}」，但「{1}」仍讀取或寫入它；請一併更新引用它的事件、檢查或分錄設定",
+    "en-US": "The package retires field \"{0}\", but \"{1}\" still reads or writes it; update the events, checks or ledger settings that use it as well",
+    "th": "แพ็กเกจปิดใช้ฟิลด์ \"{0}\" แต่ \"{1}\" ยังอ่านหรือเขียนฟิลด์นี้อยู่ กรุณาอัปเดตเหตุการณ์ การตรวจสอบ หรือการตั้งค่าบัญชีที่ใช้ฟิลด์นี้ด้วย",
+    "vi": "Gói ngừng dùng trường \"{0}\" nhưng \"{1}\" vẫn đọc hoặc ghi trường này; hãy cập nhật cả sự kiện, kiểm tra hoặc thiết lập sổ đang dùng nó"
   }
 }

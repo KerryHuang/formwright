@@ -66,6 +66,37 @@ public class PeriodLockMcpTests : IAsyncLifetime
         row.Result.Should().NotBe(AuditResult.Success);
     }
 
+    /// <summary>
+    /// fl1 審查建議 5：MCP 實際補註記——期間鎖定後只補可補欄位照樣成功（同畫面，Q1），和一般欄位混改整筆擋、兩個都沒寫入。
+    /// </summary>
+    [Fact]
+    public async Task TAn9_McpFillsAnnotationInLockedPeriod_MixedEditRejected()
+    {
+        var d = await _rig.SetupAsync(allowOpen: true);
+        var filed = await AddField(_rig.Admin, d.Key, "boolean", new { editableAfterBooking = true });
+        var id = await _rig.DocAsync(d, "2020-10-15", d.Posted);
+        await _rig.LockAsync(d, "2020-10-31");
+
+        var mixed = await Mcp("update_record", new
+        {
+            recordId = id, rowVersion = PeriodLockRig.Rv(await _rig.GetAsync(id)),
+            values = new Dictionary<string, object?> { [filed.Key] = true, [d.Note] = "MCP" }, idempotencyKey = "k-" + Guid.NewGuid().ToString("N"),
+        });
+        mixed.TryGetProperty("error", out var error).Should().BeTrue(mixed.GetRawText());
+        error.GetProperty("message").GetString().Should().Contain("所屬期間已鎖定");
+        var values = (await _rig.GetAsync(id)).GetProperty("values");
+        values.TryGetProperty(filed.Key, out _).Should().BeFalse("整筆不寫");
+        values.TryGetProperty(d.Note, out _).Should().BeFalse();
+
+        var ok = await Mcp("update_record", new
+        {
+            recordId = id, rowVersion = PeriodLockRig.Rv(await _rig.GetAsync(id)),
+            values = new Dictionary<string, object?> { [filed.Key] = true }, idempotencyKey = "k-" + Guid.NewGuid().ToString("N"),
+        });
+        ok.TryGetProperty("error", out _).Should().BeFalse(ok.GetRawText());
+        (await _rig.GetAsync(id)).GetProperty("values").GetProperty(filed.Key).GetBoolean().Should().BeTrue();
+    }
+
     [Fact]
     public async Task DescribeModule_ShowsLockGroupAndDate_NoLockTool()
     {

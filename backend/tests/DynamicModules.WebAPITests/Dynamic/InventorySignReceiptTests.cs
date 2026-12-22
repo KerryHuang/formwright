@@ -54,7 +54,9 @@ public class InventorySignReceiptTests : IDisposable
         var cancelled = await rig.TransitionOk(_app.AsUser(Manager),
             await rig.TransitionOk(_admin, await rig.ShipmentDraftAsync(customer, wh, item, 2), "shipment", "已出貨"), "shipment", "已取消");
         var blocked = await PutAsync(_admin, rig, Id(cancelled), new() { [h["簽收單已回收"]] = true });
-        blocked.StatusCode.Should().NotBe(HttpStatusCode.OK, await blocked.Content.ReadAsStringAsync());
+        var blockedBody = await blocked.Content.ReadAsStringAsync();
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, blockedBody);
+        blockedBody.Should().Contain("已取消的單據不能補註記欄位");
         (await rig.GetAsync(Id(cancelled))).GetProperty("values").GetProperty(h["簽收單已回收"]).ValueKind.Should().NotBe(JsonValueKind.True);
     }
 

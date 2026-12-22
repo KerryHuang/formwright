@@ -246,7 +246,7 @@ public sealed class AccountingUpgradeFrom140Tests : IDisposable
 
         var retireOnly = await ApplyAsync(await PreviewAsync(), "field:sallow.certPending");
         retireOnly.StatusCode.Should().Be(HttpStatusCode.BadRequest, await retireOnly.Content.ReadAsStringAsync());
-        (await retireOnly.Content.ReadAsStringAsync()).Should().Contain("仍讀取它");
+        (await retireOnly.Content.ReadAsStringAsync()).Should().Contain("仍讀取或寫入它");
         VersionOf(_new!, "accounting").Should().Be("1.4.0", "整筆不套");
         var pendingKey = (await (await AccountingRig.AttachAsync(admin)).F("sallow"))["證明單未收回（筆）"];
         Db(_new!, db => db.Set<Field>().Single(f => f.Key == pendingKey).Status).Should().Be(FieldStatus.Active, "回滾，舊公式照舊啟用");

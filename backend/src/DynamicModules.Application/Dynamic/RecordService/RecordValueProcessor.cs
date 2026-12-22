@@ -248,11 +248,15 @@ public static class RecordValueProcessor
 
     /// <summary>
     /// 修改一筆處於狀態機唯讀狀態的記錄：除了狀態欄位以外都不能寫。
-    /// 例外是入帳後仍可補的註記欄位（fl1 D-05 B'，主控裁決待使用者確認，2026-12-22）：唯讀但不是取消類的狀態照樣可補；判準只看狀態旗標。
+    /// 例外是入帳後仍可補的註記欄位（fl1 D-05 B'，使用者裁決 2026-12-22）：唯讀但不是取消類的狀態照樣可補；判準只看狀態旗標。
     /// </summary>
     private static bool IsWorkflowLocked(Module module, IReadOnlyDictionary<string, JsonElement?>? previous, Field f, bool frozen = false) =>
         previous is not null && f.Id != module.Workflow?.StatusFieldId
         && (frozen || module.Workflow is { } wf && wf.IsLocked(previous) && !(!wf.IsCancelled(previous) && IsAnnotation(module, f)));
+
+    /// <summary>這筆的入帳後仍可補欄位照鎖（D-05 B'：取消類狀態），模組有註記欄位時才算；單筆讀取回應的 annotationsClosed 旗標（審查 N7）。</summary>
+    public static bool AnnotationsClosed(Module module, Record record) =>
+        module.Workflow is { } wf && wf.IsCancelled(Parse(record.ValuesJson)) && EventService.EventFactLock.AnnotationKeysOf(module).Count > 0;
 
     private static bool IsAnnotation(Module module, Field f) =>
         f.Config.EditableAfterBooking && EventService.EventFactLock.AnnotationKeysOf(module).Contains(f.Key);

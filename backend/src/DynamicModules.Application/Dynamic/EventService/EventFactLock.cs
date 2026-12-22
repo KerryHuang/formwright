@@ -108,7 +108,7 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
     }
 
     /// <summary>與保存值相同：數字比數值（同位數，10 與 10.000 相同），空與沒有相同，其他比原始文字。</summary>
-    private static bool Same(JsonElement? a, JsonElement? b)
+    internal static bool Same(JsonElement? a, JsonElement? b)
     {
         bool Empty(JsonElement? x) => x is null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } || x is { ValueKind: JsonValueKind.String } s && s.GetString() == "";
         if (Empty(a) || Empty(b)) return Empty(a) && Empty(b);

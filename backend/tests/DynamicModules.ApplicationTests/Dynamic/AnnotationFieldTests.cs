@@ -49,7 +49,7 @@ public class AnnotationFieldTests : EffectsTestBase
     private async Task<long> OptionAsync(long fieldId, string label) =>
         ((OptionResponse)(await Send(new AddOptionRequest(fieldId, Text(label), null))).Data!).Id;
 
-    private async Task<Rig> BuildAsync(string p)
+    private async Task<Rig> BuildAsync(string p, bool withEvent = true)
     {
         await NewModule($"{p}-doc");
         var amount = await MustAdd($"{p}-doc", FieldType.Decimal, label: "金額");
@@ -70,9 +70,12 @@ public class AnnotationFieldTests : EffectsTestBase
         var logAmount = await MustAdd($"{p}-log", FieldType.Decimal, label: "金額");
         (await Send(new ActivateModuleRequest($"{p}-log"))).IsSuccess.Should().BeTrue();
         var logTitle = (await Detail($"{p}-log")).TitleFieldId!.Value;
-        var made = await Send(new CreateEventRequest(Event($"{p}-post", $"{p}-doc", OnTransition(posted),
-            Create("post", $"{p}-log", null, Const(logTitle, "\"x\""), FromHeader(logAmount.Id, amount.Id)))));
-        made.IsCreated.Should().BeTrue(made.Message + string.Join(";", made.Errors.Select(e => e.Key + e.Value[0])));
+        if (withEvent)
+        {
+            var made = await Send(new CreateEventRequest(Event($"{p}-post", $"{p}-doc", OnTransition(posted),
+                Create("post", $"{p}-log", null, Const(logTitle, "\"x\""), FromHeader(logAmount.Id, amount.Id)))));
+            made.IsCreated.Should().BeTrue(made.Message + string.Join(";", made.Errors.Select(e => e.Key + e.Value[0])));
+        }
         return new Rig($"{p}-doc", $"{p}-log", (await Detail($"{p}-doc")).TitleFieldId!.Value, amount.Id, note.Id, filed.Id, x2.Id,
             status.Id, draft, posted, @void, logTitle, logAmount.Id, closed);
     }
@@ -197,7 +200,7 @@ public class AnnotationFieldTests : EffectsTestBase
         upload.MessageKey.Should().Be(MessageText.AttachmentPosted);
     }
 
-    /// <summary>B'（主控裁決待使用者確認，2026-12-22）：取消類狀態照擋可補欄位，回 400。</summary>
+    /// <summary>B'（使用者裁決 2026-12-22）：取消類狀態照擋可補欄位，回 400。</summary>
     [Fact]
     public async Task TAn6_cancelled_state_wins_over_annotation()
     {
@@ -231,6 +234,144 @@ public class AnnotationFieldTests : EffectsTestBase
         note.IsConflict.Should().BeTrue(Errors(note));
         Stored(doc.Id)[K(r.Note)]!.Value.GetString().Should().Be("原備註");
         (await Run(new DeleteRecordRequest(doc.Id, fresh.RowVersion))).IsConflict.Should().BeTrue();
+    }
+
+    /// <summary>沒有事件事實、走到指定狀態的單據（草稿 → 已過帳 → 目標狀態）：只有唯讀狀態、沒有事實鎖（審查 N1）。</summary>
+    private async Task<DynamicRecordResponse> UnbookedAsync(Rig r, long state)
+    {
+        var doc = (DynamicRecordResponse)(await Send(new CreateRecordRequest(r.Doc, Vals((r.Title, "\"D1\""), (r.Amount, "10"), (r.Note, "\"原備註\""))))).Data!;
+        (await Run(new UpdateRecordRequest(doc.Id, Vals((r.Status, $"\"{Opt(r.Posted)}\"")), doc.RowVersion))).IsSuccess.Should().BeTrue();
+        var posted = await Reload(doc.Id);
+        (await Run(new UpdateRecordRequest(doc.Id, Vals((r.Status, $"\"{Opt(state)}\"")), posted.RowVersion))).IsSuccess.Should().BeTrue();
+        var reloaded = await Reload(doc.Id);
+        reloaded.FrozenByEffects.Should().BeFalse("沒有事件事實");
+        return reloaded;
+    }
+
+    private string RowVersionOf(long id) =>
+        Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Single(r => r.Id == id).RowVersion;
+
+    /// <summary>直接改保存值，模擬「記帳當時算好、現在重算會不同」的已固定資料（跨日公式、規則改過的彙總）。</summary>
+    private async Task TamperAsync(long id, string key, string json)
+    {
+        var row = Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == id);
+        var values = RecordValueProcessor.Parse(row.ValuesJson).ToDictionary(kv => kv.Key, kv => kv.Value);
+        values[key] = J(json);
+        row.ValuesJson = JsonSerializer.Serialize(values);
+        await Db.Context.SaveChangesAsync();
+        Db.Context.ChangeTracker.Clear();
+    }
+
+    /// <summary>審查 N1：唯讀但非取消類的狀態、沒有事件事實，註記和一般欄位混改整筆 409，不部分成功；只補註記照樣可以（B'）。</summary>
+    [Fact]
+    public async Task N1_read_only_state_without_facts_rejects_mixed_edits_as_a_whole()
+    {
+        var r = await BuildAsync("n1r", withEvent: false);
+        var doc = await UnbookedAsync(r, r.Closed);
+        var version = RowVersionOf(doc.Id);
+
+        var mixed = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "true"), (r.Amount, "99")), doc.RowVersion));
+
+        mixed.IsConflict.Should().BeTrue(Errors(mixed));
+        mixed.MessageKey.Should().Be(MessageText.ReadOnlyStateMixedEdit);
+        mixed.Message.Should().Be("目前狀態為唯讀，只能變更狀態或補註記欄位；同時改了其他欄位，整筆沒有存");
+        (Stored(doc.Id).GetValueOrDefault(K(r.Filed)) is { ValueKind: JsonValueKind.True }).Should().BeFalse("整筆不寫");
+        Stored(doc.Id)[K(r.Amount)]!.Value.GetDecimal().Should().Be(10);
+        RowVersionOf(doc.Id).Should().Be(version);
+
+        var ok = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "true"), (r.Amount, "10")), doc.RowVersion));
+        ok.IsSuccess.Should().BeTrue(Errors(ok) + "：和保存值相同的欄位不算改");
+        Stored(doc.Id)[K(r.Filed)]!.Value.GetBoolean().Should().BeTrue();
+    }
+
+    /// <summary>審查 N1：取消類狀態、沒有事件事實，補註記回 400（不是回成功卻沒寫入），保存值與版本不變。</summary>
+    [Fact]
+    public async Task N1_cancelled_state_without_facts_rejects_annotations_with_400()
+    {
+        var r = await BuildAsync("n1c", withEvent: false);
+        var doc = await UnbookedAsync(r, r.Void);
+        var version = RowVersionOf(doc.Id);
+
+        var res = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "true")), doc.RowVersion));
+        var mixed = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "true"), (r.Note, "\"改\"")), doc.RowVersion));
+
+        res.IsInvalid.Should().BeTrue(Errors(res));
+        Err(res, RecordValueProcessor.RecordErrorKey).Should().Be("已取消的單據不能補註記欄位");
+        mixed.IsInvalid.Should().BeTrue(Errors(mixed));
+        (Stored(doc.Id).GetValueOrDefault(K(r.Filed)) is { ValueKind: JsonValueKind.True }).Should().BeFalse();
+        Stored(doc.Id)[K(r.Note)]!.Value.GetString().Should().Be("原備註");
+        RowVersionOf(doc.Id).Should().Be(version);
+    }
+
+    /// <summary>
+    /// 審查 N3：已記帳、只補註記，記帳當時固定的公式值（例：跨日公式）不重算，也不觸發沒指定監看的更新事件；
+    /// 混改一般欄位照舊整筆 409。
+    /// </summary>
+    [Fact]
+    public async Task N3_annotation_only_on_a_booked_record_keeps_computed_values_and_fires_no_update_event()
+    {
+        var r = await BuildAsync("n3f");
+        var doc = await PostedAsync(r);
+        (await Run(new CreateEventRequest(Event("n3f-any", r.Doc, new EventTrigger("update", null, null, null),
+            Create("any", r.Log, null, Const(r.LogTitle, "\"u\"")))))).IsCreated.Should().BeTrue();
+        await TamperAsync(doc.Id, K(r.X2), "999");
+        var before = CountOf(r.Log);
+        var fresh = await Reload(doc.Id);
+
+        var res = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "true")), fresh.RowVersion));
+
+        res.IsSuccess.Should().BeTrue(Errors(res));
+        Stored(doc.Id)[K(r.Filed)]!.Value.GetBoolean().Should().BeTrue();
+        Stored(doc.Id)[K(r.X2)]!.Value.GetDecimal().Should().Be(999, "記帳當時的公式值不重算");
+        CountOf(r.Log).Should().Be(before, "只補註記不觸發更新事件");
+
+        var again = await Reload(doc.Id);
+        var mixed = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "false"), (r.Note, "\"改\"")), again.RowVersion));
+        mixed.IsConflict.Should().BeTrue(Errors(mixed));
+        Stored(doc.Id)[K(r.Filed)]!.Value.GetBoolean().Should().BeTrue("整筆不寫");
+        CountOf(r.Log).Should().Be(before);
+    }
+
+    /// <summary>走查第 3 項：取消類狀態沒有轉出的轉移，後端照既有狀態機規則擋改狀態（畫面停用狀態下拉只是配合），保存值與版本不變。</summary>
+    [Fact]
+    public async Task Cancelled_state_cannot_move_out_without_a_transition()
+    {
+        var r = await BuildAsync("n7t");
+        var doc = await PostedAsync(r);
+        (await Run(new UpdateRecordRequest(doc.Id, Vals((r.Status, $"\"{Opt(r.Void)}\"")), doc.RowVersion))).IsSuccess.Should().BeTrue();
+        var voided = await Reload(doc.Id);
+
+        var res = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Status, $"\"{Opt(r.Draft)}\"")), voided.RowVersion));
+
+        res.IsSuccess.Should().BeFalse(Errors(res));
+        res.IsInvalid.Should().BeTrue(Errors(res));
+        Stored(doc.Id)[K(r.Status)]!.Value.GetString().Should().Be(Opt(r.Void));
+        RowVersionOf(doc.Id).Should().Be(voided.RowVersion);
+    }
+
+    /// <summary>審查 N3：唯讀狀態（沒有事件事實）只補註記，已固定的彙總值不重算。</summary>
+    [Fact]
+    public async Task N3_annotation_only_on_a_read_only_record_keeps_rollup_values()
+    {
+        var r = await BuildAsync("n3r", withEvent: false);
+        await NewModule("n3r-src");
+        var srcRef = await MustAdd("n3r-src", FieldType.Reference, RefTo(r.Doc), "單據");
+        var srcQty = await MustAdd("n3r-src", FieldType.Decimal, label: "數量");
+        (await Send(new ActivateModuleRequest("n3r-src"))).IsSuccess.Should().BeTrue();
+        var total = await MustAdd(r.Doc, FieldType.Rollup, new FieldConfig { Rollup = new RollupConfig(srcRef.Id, RollupFunction.Sum, srcQty.Id, null) }, "合計");
+        var doc = await UnbookedAsync(r, r.Closed);
+        var srcTitle = (await Detail("n3r-src")).TitleFieldId!.Value;
+        (await Send(new CreateRecordRequest("n3r-src", Vals((srcTitle, "\"s\""), (srcRef.Id, doc.Id.ToString()), (srcQty.Id, "4"))))).IsCreated.Should().BeTrue();
+        await TamperAsync(doc.Id, K(total.Id), "77");
+        await TamperAsync(doc.Id, K(r.X2), "999");
+        var fresh = await Reload(doc.Id);
+
+        var res = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "true")), fresh.RowVersion));
+
+        res.IsSuccess.Should().BeTrue(Errors(res));
+        Stored(doc.Id)[K(r.Filed)]!.Value.GetBoolean().Should().BeTrue();
+        Stored(doc.Id)[K(total.Id)]!.Value.GetDecimal().Should().Be(77, "已固定的彙總不重算");
+        Stored(doc.Id)[K(r.X2)]!.Value.GetDecimal().Should().Be(999);
     }
 
     private async Task<FieldResponse> FieldOf(string module, long id) =>
