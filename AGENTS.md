@@ -1,6 +1,6 @@
 # Formwright（表匠）— 給 AI agent 的專案規範
 
-所有 AI 工具（Claude Code、Codex、其他）共用這一份，指示內容只寫在這裡。Claude Code 透過根目錄 `CLAUDE.md` 的一行 `@AGENTS.md` 讀到它（上層目錄有 `CLAUDE.md` 時，Claude Code 不會自動載入 `AGENTS.md`）；`CLAUDE.md` 只放那一行，不放副本。
+Claude Code、Codex、agy 共用這一份。根目錄 `CLAUDE.md` 只放 `@AGENTS.md`。開發、取票與交付都能直接用專案命令，不要求安裝或更新 Plugharbor。
 
 ## 宗旨（設計與實作前先對照）
 
@@ -22,7 +22,7 @@ ERP 是產品目標，也是核心的壓力測試：做不出來的地方，就�
 5. **沿用核心反目標：** 不做執行期 DDL、權限不 fail-open、不替個別模組手寫頁面、驗證不只做在前端。
 6. **以 ERP 慣例設計：** 主檔全系統一份；設計新應用程式時盤點和既有應用程式重複的主檔與單據；每份應用程式或功能設計都要有「ERP 對照」一節，以 `docs/superpowers/specs/2026-11-10-erp-data-model-design.md` 為準。
 
-設計、計畫、審查時用 `formwright-purpose-check` skill 逐項檢查。
+設計、計畫、審查時逐項檢查上述鐵則，專案自帶的 `formwright-purpose-check` 可協助核對。
 
 ## 架構地圖
 
@@ -34,30 +34,25 @@ ERP 是產品目標，也是核心的壓力測試：做不出來的地方，就�
 - 前後端共用的判斷案例：`shared/`（規則語意以 `rule-cases.json` 為準，兩邊測試都跑）；內建語系的介面文字與語系資訊在 `shared/i18n/<code>/{ui,locale}.json`（後端內嵌、前端只打包繁中）。
 - 2026-11-16 起程式碼從 `poc/` 移到根目錄，舊計畫與設計文件中的 `poc/...` 即現在根目錄下的同名路徑。
 
-依路徑自動載入的細則在 `.claude/rules/`（後端、前端、套件、文件各一份）；改那些目錄前先讀對應的那份。
+改檔前按路徑讀 `.claude/rules/`。後端讀 `backend.md`，前端讀 `frontend.md`，應用程式套件或 Demo 種子另讀 `app-packages.md`，文件與 README 讀 `docs.md`。宿主已載入相同內容時不重讀。
 
 ## 工作方式
 
 - **先說驗收方式再動手**；修 bug 先寫重現的失敗測試。
 - **交回與審查前對照自查表**：`.claude/rules/review-checklist.md` 列出審查最常退回的八類必修。
 - **只跑相關測試**：`dotnet test <測試專案> --filter <類名>`；全套與 gate 一次只跑一個，不和其他吃 CPU 的測試並行；例外是窄範圍 vitest 加 `--maxWorkers=2` 可以同時跑（使用者裁決）。細節見 `docs/ai/testing.md`。
-- **上線流程**（gate → 本機走查 → 外洩掃描 → fast-forward 推 main；Demo 每天 02:00 排程部署，推完不等部署）用 `formwright-ship` skill；瀏覽器驗證用 `formwright-demo-verify` skill。
-- **流程主從**：自動駕駛（`agent-ops:unattended`）時照它的流程——設計夠細就不另寫實作計畫、不審計畫，整段交一個實作者；業務邊界複雜的設計題先由 `lifecycle:domain-advisor` 審。使用者在場手動開工才走 `lifecycle:implement`（使用者裁決）。
+- **上線流程**見 [CI 與交付](docs/ci.md)，外洩掃描、gate、本機走查和 fast-forward 的要求不因工具而變。專案自帶 `formwright-ship`、`formwright-demo-verify` 可輔助執行。
+- **流程主從**。手動開工先核對需求、設計及驗收方式，可選 `lifecycle:implement`。無人值守依 `.plugharbor/unattended.md`，可選 `agent-ops:unattended`。設計夠細就直接按段實作，不重跑規劃。業務邊界複雜時先審設計，可選 `lifecycle:domain-advisor`。
 - **能並行就並行、能合批就合批**（使用者 2026-12-22 裁決，求快）：彼此沒有共用檔（清單見 `.plugharbor/unattended.md`「不並行的工作」）的工作各開 worktree 同時做，交付線不設條數上限；同一 area、會改同一批檔、或規模小的票合成一批，一次實作、一次審查、一次 CI。CI 不為單一小項單獨跑：等同批或同線的修正、權重調整一起推再跑；修正輪也是累積成一個 commit 範圍再推。本機重測試照舊經測試鎖排隊。
 - **有畫面的改動**合併前要在本機（`scripts/unattended/local-demo.sh`）的 390、820、1366、1920 四種寬度驗過，不得橫向捲動。
 - **git**：逐檔 `git add`，不用 `-A`／`.`、不用 `--no-verify`、不 force push、不 merge commit。
 - **Demo 資料**：有使用者看得到的功能或行為的段，合併前 Demo 種子要能示範成功路徑與主要失敗分支（被擋、退回、停用、個人化）；純後端、維運段在交付說明寫「無可示範」。改種子前照 `.claude/rules/backend.md` 先 grep 既有斷言（使用者裁決）。
-- **票（tickets plugin 試用，2026-11-20 起）**：
-  - 新發現的待辦（審查建議、CI 偶發失敗、實測 bug）用 `tickets:triage` 或 `tickets:ticket-create` 開成 backlog 票；工作段順序只認 GitHub Project「Formwright 路線」（見 `.claude/rules/docs.md`）。
-  - 票隨工作改階段（升進「近期可開工」→ todo、開做 → in-progress）；合併後關票並留言 commit SHA。
-  - 用 tickets 遇到問題（卡住、做法不對、文件與行為不符），在 `KerryHuang/plugharbor` 開 issue，label `from:formwright`、`plugin:tickets`，內文寫重現步驟、tickets 版本、預期與實際（照外洩規則）；擋住產線的加 `blocker`，並用 ListAgents 找 plugharbor 的 tickets 回饋 worker，SendMessage 告訴它「有 blocker #N」。開完繼續做別的。
-  - 段開工前跑 `claude plugin marketplace update plugharbor && claude plugin update tickets@plugharbor --scope project`，再 `/reload-plugins`；失敗就照舊版跑，記進回來報告。
-  - 在 pi 跑時的對照：pi 直接讀 plugharbor 的工作目錄，更新是 `git -C <plugharbor 目錄> pull --ff-only` 再 `/reload`；ListAgents／SendMessage 換成 `subagents_list`／`subagent_send`（在 claude-bridge 下先用 tool_search 載入，或從 codemode 呼叫）。
+- **票務**。新待辦開 backlog 票，開工、關票與對帳依 [票務操作](docs/ai/board.md)。可選用 tickets。若試用時發生問題，附版本、重現步驟與預期結果，按外洩規則在對應的 Plugharbor 專案回報（標記 `from:formwright`、`plugin:tickets`，阻塞另加 `blocker` 並通知負責人）。
   - pi 的專案設定（`.pi/settings.json`、`.pi/mcp.json`）只放本機、不進 git；Claude 端專案 hooks 與 `.claude/rules` 由 `.claude/scripts/pi-hooks.ts` 接到 pi。
 
 ## 文件落點
 
-- 進度與規劃：GitHub Project「Formwright 路線」是唯一來源（段票、功能票、階段、順序、依賴），經 `tickets:ticket-ops` 操作；取下一段用它的 `next`，細節見 `.claude/rules/docs.md`。`docs/feature.md`、`docs/roadmap.md`、`docs/todo.md` 已凍結封存（`docs/archive/`），不再更新。
+- 進度與規劃：GitHub Project「Formwright 路線」是唯一來源（段票、功能票、階段、順序、依賴），取下一段用 `node scripts/ci/board.mjs next`，細節見 `.claude/rules/docs.md`。`docs/feature.md`、`docs/roadmap.md`、`docs/todo.md` 已凍結封存（`docs/archive/`），不再更新。
 - 裁決：寫回對應的設計文件；功能討論與規劃結果開成票（功能項掛到段底下、構想加 `idea`）。
 - 使用者看得到的行為改變：同步 `docs/manual.md`。
 - 官網內容跟著產品迭代更新（使用者 2026-11-21 裁決）：段上線時，若改到官網寫到的能力、應用程式狀態（規劃中 → 已完成）、部署方式或試用說明，同一段一起改官網；官網只寫已上線的事，規劃中的明標「規劃中」。官網原始檔在 `site/`（純靜態網頁），推上 main 改到 `site/**` 就由 `.github/workflows/site.yml` 部署到 GitHub Pages（`https://kerryhuang.github.io/formwright/`）；有畫面的改動同樣驗四種寬度與淺色、深色兩種主題。
@@ -72,4 +67,4 @@ ERP 是產品目標，也是核心的壓力測試：做不出來的地方，就�
 ## AI 設定的來源與副本
 
 - 來源只有 `.claude/`（skills、rules、hooks、scripts）。
-- `.agents/skills/`、`.agents/rules/` 是腳本產生的副本，給 Codex 等工具讀；**不要手改**，改 `.claude/` 後由 SessionStart hook 或 `node .claude/scripts/sync-codex-mirror.mjs` 重產並一起 commit。
+- `.agents/skills/`、`.agents/rules/` 是給其他宿主讀的副本，不手改。改 `.claude/` 的來源後在根目錄執行 `node .claude/scripts/sync-codex-mirror.mjs`，核對差異並一起 commit。刪除或改名時逐檔確認舊副本歸屬後再移除。

@@ -6,17 +6,6 @@
     "dotnet-test:code-testing-agent": "off"
   },
   "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/scripts/sync-codex-mirror.mjs\" --root \"$CLAUDE_PROJECT_DIR\"",
-            "timeout": 15
-          }
-        ]
-      }
-    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
@@ -29,17 +18,5 @@
         ]
       }
     ]
-  },
-  "enabledPlugins": {
-    "lifecycle@plugharbor": true,
-    "tickets@plugharbor": true
-  },
-  "extraKnownMarketplaces": {
-    "plugharbor": {
-      "source": {
-        "source": "git",
-        "url": "https://github.com/KerryHuang/plugharbor.git"
-      }
-    }
   }
 }

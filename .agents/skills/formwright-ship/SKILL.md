@@ -38,11 +38,13 @@ bash scripts/unattended/local-demo.sh <worktree 絕對路徑>
 
 ## 2. 外洩掃描
 
+先確認 `LEAK_DENYLIST` 指向 repo 外的私有清單。
+
 ```bash
-LEAK_DENYLIST=<repo 外的清單檔> bash scripts/unattended/leak-scan.sh origin/main
+bash scripts/unattended/leak-scan.sh origin/main
 ```
 
-三項筆數 `diff`、`log`、`names` 都要是 0。`exit 2` 代表清單檔沒設定、**沒掃描**，不算通過，停下來問。清單檔不進 repo；掃描只印筆數，不印字串。
+三項筆數 `diff`、`log`、`names` 都要是 0。`exit 2` 代表清單、範圍或比對有誤，掃描未完成，停在推送前。清單檔不進 repo，掃描只印筆數，不印字串。
 
 ## 3. 推上 main（只用 fast-forward）
 
@@ -63,5 +65,5 @@ git fetch -q && git merge-base --is-ancestor origin/main HEAD && git push -q ori
 
 ## 5. 收尾
 
-- 進度記在票上：這次合併涵蓋的子票逐張關閉並留言 commit SHA；段票底下的子票全關了才關段票（都經 `tickets:ticket-ops`）。最後跑一次 `reconcile.py --board-only`，退出碼 0 才算收完。
+- 進度記在票上：這次合併涵蓋的子票逐張關閉並留言 commit SHA；段票底下的子票全關了才關段票（見 `docs/ai/board.md`）。最後跑一次 `node scripts/ci/board.mjs reconcile`，退出碼 0 才算收完。
 - 確認分支已是 origin/main 的祖先後，移除本機 worktree 與分支。遠端功能分支不用手動刪：推上 main 後 `.github/workflows/prune-branches.yml` 會刪掉內容已進 main 的遠端分支，連同 rebase 前的舊名字（使用者 2026-12-12 裁決）。

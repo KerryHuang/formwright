@@ -1,9 +1,6 @@
 ---
-paths:
-  - "backend/apps/**"
-  - "backend/src/DynamicModules.Application/Dynamic/DemoService/**"
-  - "backend/src/DynamicModules.Persistence/Seed/**"
-trigger: always_on
+trigger: glob
+globs: "backend/apps/**, backend/src/DynamicModules.Application/Dynamic/DemoService/**, backend/src/DynamicModules.Persistence/Seed/**"
 ---
 
 # 應用程式套件與 Demo 種子

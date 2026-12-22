@@ -1,10 +1,6 @@
 ---
-paths:
-  - "backend/**"
-  - "frontend/**"
-  - "shared/**"
-  - "e2e/**"
-trigger: always_on
+trigger: glob
+globs: "backend/**, frontend/**, shared/**, e2e/**"
 ---
 
 # 審查必修類別自查表

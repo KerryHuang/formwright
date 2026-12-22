@@ -1,7 +1,6 @@
 ---
-paths:
-  - "frontend/**"
-trigger: always_on
+trigger: glob
+globs: "frontend/**"
 ---
 
 # 前端（Vue 3＋Quasar＋bun）

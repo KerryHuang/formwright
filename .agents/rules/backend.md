@@ -1,7 +1,6 @@
 ---
-paths:
-  - "backend/**"
-trigger: always_on
+trigger: glob
+globs: "backend/**"
 ---
 
 # 後端（.NET 8）

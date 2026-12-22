@@ -4,13 +4,12 @@
  * 依路徑載入 .claude/rules。這支把 Claude 端的專案設定接到 pi，判斷仍交給同一份來源檔：
  *
  *   Claude 端                                   pi 事件                      做法
- *   SessionStart  sync-codex-mirror.mjs          session_start（startup）     同一支腳本，fail-open
  *   PostToolUse   Edit|Write  hardcode-reminder  tool_result（edit、write）   轉成 Claude 的輸入格式交給同一支腳本，提醒附在工具結果後面
  *   .claude/rules、~/.claude/rules 的 paths:     tool_result（read、edit、write） 路徑第一次命中時，把規則全文附在工具結果後面（每 session 一次）
  *   ~/.claude/rules 沒有 paths: 的規則           before_agent_start           寫進 system prompt 區段（內容固定，不破壞 bridge 快取）
- *   專案條件式規則清單                           before_agent_start           同 codex-rules.mjs：列出「動到哪些路徑前必讀」
+ *   專案條件式規則清單                           before_agent_start           列出「動到哪些路徑前必讀」
  *
- * ~/.claude/CLAUDE.md 本體已由 plugharbor 產生的 ~/.pi/agent/APPEND_SYSTEM.md 載入，這裡不重複。
+ * 使用者的全域指示由 pi 自行管理。
  */
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -155,12 +154,7 @@ export default function (pi: ExtensionAPI) {
   const section = systemSection(projectRules, userRules);
   const injected = new Set<string>();
 
-  pi.on("session_start", async (event) => {
-    injected.clear();
-    if (event.reason !== "startup") return;
-    const r = await runNode([join(ROOT, ".claude", "scripts", "sync-codex-mirror.mjs"), "--root", ROOT], "", 15_000);
-    if (r.error || r.code !== 0) console.error(`[formwright] sync-codex-mirror 失敗：${r.error ?? `exit ${r.code}`}`);
-  });
+  pi.on("session_start", () => { injected.clear(); });
 
   pi.on("before_agent_start", async (event) => {
     event.systemPromptOptions.sections["formwright-claude-rules"] = section;

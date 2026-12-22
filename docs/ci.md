@@ -30,7 +30,7 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
    - 分支已經推過遠端時，rebase 後推到新分支名（例如 `feature/xxx-r2`），不對原分支 force push。
    - 不用 merge commit。
 
-有人在場時的完整上線步驟（含本機走查）見 `formwright-ship` skill；自動駕駛時的設定見 `.plugharbor/unattended.md`。
+有畫面或畫面讀取的 API 改動時，合併前另用 `bash scripts/unattended/local-demo.sh "$PWD"` 走查。印出 `READY` 後，在本機 9180 埠以 Demo 按鈕登入，驗證 390、820、1366、1920 四種寬度，確認無非預期橫捲。驗後只對這次啟動的 `backend/data/local-e2e.pid` 送 TERM，確認 5180、9180 已釋放。合併後按[票務操作](ai/board.md)關票與對帳。專案附 `formwright-ship` 供核對步驟，無人值守設定見 `.plugharbor/unattended.md`。
 
 ## gate 細節
 
