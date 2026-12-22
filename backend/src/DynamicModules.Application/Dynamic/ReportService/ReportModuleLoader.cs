@@ -60,7 +60,12 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
         async Task<ServiceResult?> AddTargetAsync(string key)
         {
             if (targets.ContainsKey(key) || await ActiveAsync(key, ct) is not { } module) return null;
-            var access = await guard.AuthorizeAsync(module, action, ct);
+            // 目標是明細模組（經明細追溯參照）時依所屬表頭授權（#539 修正第二輪，同 ReportRunner）：表頭要有權限，欄位遮罩用 AuthorizeDetailAsync 的結果；
+            // 表頭不存在或停用當成沒有權限
+            var access = ModuleRelations.ParentKeyOf(module) is not { } headerKey ? await guard.AuthorizeAsync(module, action, ct)
+                : await ActiveAsync(headerKey, ct) is not { } header ? new AccessResult(null, ServiceResult.Forbidden())
+                : await guard.AuthorizeAsync(header, action, ct) is { Permissions: null } headerDenied ? headerDenied
+                : await guard.AuthorizeDetailAsync(header, module, action, ct);
             if (access.Permissions is not null) targets[key] = new ReportSide(module, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct));
             return access.Permissions is null && !lenient ? access.Denied : null;
         }

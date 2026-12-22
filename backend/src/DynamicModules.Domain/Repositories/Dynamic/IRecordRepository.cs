@@ -38,6 +38,11 @@ public interface IRecordRepository
     /// 再另外不帶範圍取值，否則兩次查詢之間記錄改主體就會讀到範圍外的值（#525 修正第一輪）。
     /// </summary>
     Task<IReadOnlyList<Record>> ListInScopeAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct);
+    /// <summary>
+    /// 同 <see cref="ListInScopeAsync"/>（未刪除），並在同一次查詢帶出每筆有沒有進行中的簽核（#539 修正第二輪）：
+    /// 回給讀者的未完成筆數要讓值、範圍與簽核狀態來自同一個讀取時間點，不能用另一次查詢的簽核清單對照。
+    /// </summary>
+    Task<IReadOnlyList<RecordWithPending>> ListInScopeWithPendingAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct);
     /// <summary>ids 中屬於該模組且未刪除的記錄（不看資料範圍），供判斷參照是 missing 還是 restricted。</summary>
     Task<IReadOnlyList<RecordStub>> ListExistingAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct);
     /// <summary>
@@ -128,3 +133,6 @@ public sealed record RecordSetVersion(long Count, long IdSum, string? LastModifi
 
 /// <summary>記錄的 Id 與值（ValuesJson），不帶其他欄位。</summary>
 public record RecordValues(long Id, string ValuesJson);
+
+/// <summary>記錄的 Id、值，與同一次查詢讀到的「有沒有進行中的簽核」（見 <see cref="IRecordRepository.ListInScopeWithPendingAsync"/>）。</summary>
+public sealed record RecordWithPending(long Id, string ValuesJson, bool PendingApproval);

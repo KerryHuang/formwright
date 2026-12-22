@@ -98,14 +98,21 @@ public class CatchUpPlanner(
     /// 授權：呼叫者能做「觸發這個事件的那個操作」，而且記錄在那個權限的資料範圍內。transition → 模組 Edit 且能執行那條轉移（群組規則）；
     /// create → 模組 Add；update → 模組 Edit。讀不到權限輸入一律當沒有權限。
     /// </summary>
-    public async Task<bool> AuthorizedAsync(CatchUpTarget t, Record record, Module module, CancellationToken ct)
+    public async Task<bool> AuthorizedAsync(CatchUpTarget t, Record record, Module module, CancellationToken ct) =>
+        await ActionPermissionsAsync(t, module, ct) is { } perms && await records.InScopeAsync(perms, record, ct);
+
+    /// <summary>
+    /// <see cref="AuthorizedAsync"/> 不看記錄的部分：呼叫者觸發那個操作的權限（transition 另要能執行那條轉移），不成立回 null。
+    /// 候選清單用它的資料範圍和讀取範圍一起套在同一次查詢上（#539 修正第二輪），不逐筆另查。
+    /// </summary>
+    public async Task<EffectivePermissions?> ActionPermissionsAsync(CatchUpTarget t, Module module, CancellationToken ct)
     {
         var trigger = t.Event.Definition.Trigger;
         var action = trigger.On == "create" ? PermissionAction.Add : PermissionAction.Edit;
-        if ((await guard.AuthorizeAsync(module, action, ct)).Permissions is not { } perms || !await records.InScopeAsync(perms, record, ct)) return false;
-        if (trigger.On != "transition") return true;
+        if ((await guard.AuthorizeAsync(module, action, ct)).Permissions is not { } perms) return null;
+        if (trigger.On != "transition") return perms;
         var permitted = await workflow.PermittedTransitionsAsync(module, perms, ct) ?? [];
-        return permitted.Any(tr => tr.To == trigger.ToState && (trigger.FromStates is not { Count: > 0 } from || from.Contains(tr.From)));
+        return permitted.Any(tr => tr.To == trigger.ToState && (trigger.FromStates is not { Count: > 0 } from || from.Contains(tr.From))) ? perms : null;
     }
 
     /// <summary>記錄回應用：可補而且呼叫者有權補的事件（判斷失敗一律不列）。</summary>

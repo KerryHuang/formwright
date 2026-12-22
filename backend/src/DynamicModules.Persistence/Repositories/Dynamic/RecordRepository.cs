@@ -204,6 +204,18 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
                 && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey))
             .OrderBy(r => r.Id).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<RecordWithPending>> ListInScopeWithPendingAsync(
+        long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        var pending = ApprovalInstanceStatus.Pending;
+        return await db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag && ids.Contains(r.Id))
+            .WhereInScope(db, scope)
+            .Select(r => new RecordWithPending(r.Id, r.ValuesJson,
+                db.Set<ApprovalInstance>().Any(i => i.RecordId == r.Id && i.Status == pending)))
+            .ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<Record>> ListByRefInScopeAsync(long fieldId, string refKey, RecordScope scope, CancellationToken ct) =>
         await db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
                 && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey))

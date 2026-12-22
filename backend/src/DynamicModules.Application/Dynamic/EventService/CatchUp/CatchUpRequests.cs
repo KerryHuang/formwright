@@ -68,7 +68,10 @@ public class GetCatchUpCandidatesHandler(CatchUpPlanner planner, IRecordReposito
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
         var size = Math.Clamp(request.Size ?? DefaultSize, 1, MaxSize);
         var items = new List<CatchUpCandidate>();
-        if (read is null) return ServiceResult.Success(new CatchUpCandidatesResponse(items, false, null));
+        // 觸發操作的權限（含轉移群組限制）不看記錄，先判斷一次；沒有就沒有候選
+        var act = read is null ? null : await planner.ActionPermissionsAsync(target, module, ct);
+        if (read is null || act is null) return ServiceResult.Success(new CatchUpCandidatesResponse(items, false, null));
+        var scope = read.Records.And(act.Records);
 
         var titleVisible = module.TitleVisibleTo(read);
         var after = request.After ?? 0;
@@ -78,15 +81,15 @@ public class GetCatchUpCandidatesHandler(CatchUpPlanner planner, IRecordReposito
         {
             var batch = await records.ListBatchByModuleAsync(module.Id, after, Math.Min(100, MaxScan - scanned), ct);
             if (batch.Count == 0) { exhausted = true; break; }
-            // 批次掃描只提供 Id 與分頁游標；資格判斷、原因與標題都用帶範圍那次查詢讀到、未刪除的記錄（#539 修正第一輪）
-            var seen = (await records.ListInScopeAsync(module.Id, batch.Select(r => r.Id).ToList(), read.Records, ct))
+            // 批次掃描只提供 Id 與分頁游標；讀取範圍與觸發操作的範圍一起套在同一次查詢上，資格、原因與標題都用那次讀到、
+            // 未刪除的記錄（#539 修正第一、二輪），不再逐筆另查範圍
+            var seen = (await records.ListInScopeAsync(module.Id, batch.Select(r => r.Id).ToList(), scope, ct))
                 .Where(r => !r.DeleteFlag).ToDictionary(r => r.Id);
             foreach (var scannedRecord in batch)
             {
                 after = scannedRecord.Id;
                 scanned++;
-                if (seen.TryGetValue(scannedRecord.Id, out var record)
-                    && await planner.AuthorizedAsync(target, record, module, ct) && await planner.ReasonAsync(target, record, module, ct) is null)
+                if (seen.TryGetValue(scannedRecord.Id, out var record) && await planner.ReasonAsync(target, record, module, ct) is null)
                     items.Add(new CatchUpCandidate(record.Id, titleVisible ? record.Title : null));
                 if (items.Count >= size || scanned >= MaxScan) break;
             }

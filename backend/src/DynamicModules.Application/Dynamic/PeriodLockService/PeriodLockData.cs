@@ -68,7 +68,7 @@ public static class PeriodLockMapping
 /// <summary>
 /// 數一個成員落在 (from, to] 的記錄與其中未完成的筆數（§4.6 第 2 點）。讀模組內未刪除記錄的值（不追蹤），依據欄位在記憶體判斷；
 /// 小型企業每月單據量在千筆級，第一版不另建索引查詢。擋不擋以全部記錄判斷；回給呼叫者的筆數照他對模組的讀取權、資料範圍與
-/// 依據欄位可見性（<see cref="MatchDisclosure.ModuleViewAsync"/>，讀不到權限一律當看不到）；範圍受限時以帶範圍查詢讀到的值重算（#539 修正第一輪）。
+/// 依據欄位可見性（<see cref="MatchDisclosure.ModuleViewAsync"/>，讀不到權限一律當看不到），以一次帶範圍、同時帶出進行中簽核的查詢重算（#539 修正第一、二輪）。
 /// </summary>
 public sealed class PeriodLockCounter(
     IRecordRepository records, IApprovalInstanceRepository instances, PeriodLockIndex index, MatchDisclosure disclosure)
@@ -78,15 +78,16 @@ public sealed class PeriodLockCounter(
     {
         var pending = (await instances.ListPendingByModulesAsync([module.Id], ct)).Select(p => p.RecordId).ToHashSet();
         var (hits, open) = (new List<long>(), new List<long>());
-        void Tally(long id, string valuesJson, List<long> inPeriod, List<long> unfinished)
+        void Tally(long id, string valuesJson, bool pendingApproval, List<long> inPeriod, List<long> unfinished)
         {
             var values = RecordValueProcessor.Parse(valuesJson);
             if (PeriodLockRules.DateOf(dateField, values, index.BusinessOffset) is not { } date || date > to || (from is { } f && date <= f)) return;
             inPeriod.Add(id);
-            if (pending.Contains(id) || (module.Workflow?.StateOf(values) is { } state && openStates.Contains(state))) unfinished.Add(id);
+            if (pendingApproval || (module.Workflow?.StateOf(values) is { } state && openStates.Contains(state))) unfinished.Add(id);
         }
+        // 全量（鎖定守衛用，語意不變）：值與進行中簽核分兩次讀
         var live = await records.ListLiveValuesAsync(module.Id, ct);
-        foreach (var row in live) Tally(row.Id, row.ValuesJson, hits, open);
+        foreach (var row in live) Tally(row.Id, row.ValuesJson, pending.Contains(row.Id), hits, open);
         var (hasRecords, hasOpen) = (hits.Count > 0, open.Count > 0);
         var view = await disclosure.ModuleViewAsync(module, ct);
         if (view is null || !view.CanSee(dateField))
@@ -94,15 +95,13 @@ public sealed class PeriodLockCounter(
         // 未完成看狀態欄位：狀態欄位對他隱藏時不回未完成筆數（複審必修 1）。進行中簽核照記錄的簽核可見性
         // （GetRecordApprovalHandler：有讀取權且在資料範圍內就看得到全部實例），下面只數範圍內的記錄即符合
         var openShown = openStates.Count == 0 || module.Workflow is not { } wf || !view.HiddenFieldIds.Contains(wf.StatusFieldId);
-        if (view.Records.IsAll)
-            return new(new PeriodLockCountRow(
-                module.Key, module.NameI18n, hits.Count, openShown ? open.Count : null, false, hasRecords, hasOpen), open.Count);
-        // 回給呼叫者的筆數以帶範圍那次查詢讀到的值重算（#539 修正第一輪）：全量判斷的 Id 集合是範圍外時的舊值，只留給鎖定守衛
+        // 回給呼叫者的筆數另以一次查詢重算（#539 修正第一、二輪）：日期、工作流程狀態、進行中簽核與資料範圍都取自同一次查詢，
+        // 全量判斷的結果（值與簽核分兩次讀，範圍外時的舊值）只留給鎖定守衛
         var (shownHits, shownOpen) = (new List<long>(), new List<long>());
         if (live.Count > 0)
-            foreach (var row in await records.ListInScopeAsync(module.Id, live.Select(r => r.Id).ToList(), view.RowsScope(module), ct))
-                if (!row.DeleteFlag) Tally(row.Id, row.ValuesJson, shownHits, shownOpen);
+            foreach (var row in await records.ListInScopeWithPendingAsync(module.Id, live.Select(r => r.Id).ToList(), view.RowsScope(module), ct))
+                Tally(row.Id, row.ValuesJson, row.PendingApproval, shownHits, shownOpen);
         return new(new PeriodLockCountRow(
-            module.Key, module.NameI18n, shownHits.Count, openShown ? shownOpen.Count : null, true, hasRecords, hasOpen), open.Count);
+            module.Key, module.NameI18n, shownHits.Count, openShown ? shownOpen.Count : null, !view.Records.IsAll, hasRecords, hasOpen), open.Count);
     }
 }

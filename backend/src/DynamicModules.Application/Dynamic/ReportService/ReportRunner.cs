@@ -48,8 +48,11 @@ public partial class ReportRunner(
     /// <summary>日期時間欄位的格子：Date 是營運時區的牆上日期，At 留給條件比對到時分。</summary>
     private sealed record TimedCell(DateTime At) : ReportCell(Ok, null, null, DateOnly.FromDateTime(At), null);
 
-    /// <summary>一個模組與目前使用者對它的權限；Perms 為 null 表示參照目標模組不可讀。</summary>
-    private sealed record Side(Module Module, EffectivePermissions? Perms, IReadOnlySet<long>? DetailRollups = null)
+    /// <summary>
+    /// 一個模組與目前使用者對它的權限；Perms 為 null 表示參照目標模組不可讀。<see cref="Rows"/> 是帶出目標記錄取值時套的範圍
+    /// （null 用 Perms.Records）：目標是明細模組時經明細欄位回到所屬表頭判斷（#539 修正第二輪）。
+    /// </summary>
+    private sealed record Side(Module Module, EffectivePermissions? Perms, IReadOnlySet<long>? DetailRollups = null, RecordScope? Rows = null)
     {
         public IReadOnlyDictionary<long, Field> Fields { get; } = Module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         public IReadOnlySet<long> Excluded { get; } = ReportFieldEligibility.ExcludedFieldIds(Module, DetailRollups);
@@ -192,7 +195,23 @@ public partial class ReportRunner(
         }
         var targetSides = new Dictionary<string, Side>();
         foreach (var (key, module) in targets)
-            targetSides[key] = new Side(module, await ReadableAsync(module), await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct));
+        {
+            // 帶出的目標是明細模組（經明細追溯參照）：依所屬表頭授權（同 ReferenceResolver 的明細追溯，#539 修正第二輪）——
+            // 表頭與明細（取自表頭）都要可讀，欄位遮罩用明細的（AuthorizeDetailAsync），取值範圍是兩者交集、經明細欄位回到表頭；
+            // 匯出時兩邊都已含 PrintExport（ReadableAsync）。表頭不存在、停用或讀不到時整個目標當不可讀（restricted）
+            var rollupsOf = await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct);
+            if (ModuleRelations.DetailFieldOf(module) is not { } detailLink)
+            {
+                targetSides[key] = new Side(module, await ReadableAsync(module), rollupsOf);
+                continue;
+            }
+            var header = ModuleRelations.ParentKeyOf(module) is { } headerKey ? await ActiveModuleAsync(headerKey, ct) : null;
+            var headerPerms = header is null ? null : await ReadableAsync(header);
+            var linePerms = headerPerms is null ? null : await ReadableAsync(module, header);
+            targetSides[key] = linePerms is null
+                ? new Side(module, null, rollupsOf)
+                : new Side(module, linePerms, rollupsOf, headerPerms!.Records.And(linePerms.Records).UnderParent(detailLink.Id));
+        }
 
         // 3. 欄位存在且啟用
         var link = d.Child is null ? null : childSide!.Active(d.Child.LinkFieldId);

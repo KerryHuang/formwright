@@ -119,11 +119,13 @@ public partial class ReportRunner
             .Where(i => i is not null).Select(i => i!.Value).Distinct().ToList();
         // 範圍判斷與取值同一次查詢（#539 修正第一輪，同 ReferenceResolver）：值與參照只取帶範圍查到、未刪除的；
         // 沒查到的再查存在性（只取 Id），分辨 restricted（存在但範圍外）與 missing（不存在或已刪除）
-        var hits = await records.ListInScopeAsync(target.Module.Id, ids, target.Perms.Records, ct);
+        var hits = await records.ListInScopeAsync(target.Module.Id, ids, target.Rows ?? target.Perms.Records, ct);
         var found = hits.Where(r => !r.DeleteFlag).ToList();
         var hitIds = hits.Select(r => r.Id).ToHashSet();
         var misses = ids.Where(id => !hitIds.Contains(id)).ToList();
-        var outside = misses.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(target.Module.Id, misses, RecordScope.All, ct);
+        // 目標是明細模組時，表頭已刪除的列也算 missing（同明細追溯，#539 修正第二輪）
+        var exists = ModuleRelations.DetailFieldOf(target.Module) is { } detailLink ? RecordScope.All.UnderParent(detailLink.Id) : RecordScope.All;
+        var outside = misses.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(target.Module.Id, misses, exists, ct);
         var refs = group.Any(b => b.Field.Type == FieldType.Reference)
             ? await resolver.ResolveAsync(target.Module, target.Perms, found, ct)
             : new Dictionary<long, Dictionary<string, ReferenceInfo>>();
