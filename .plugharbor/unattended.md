@@ -10,7 +10,7 @@
 ## 閘門
 GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0），再 `git push -u origin <功能分支>`，然後 `bash scripts/unattended/ci-wait.sh <sha>` 用 run_in_background 跑、等通知。腳本一律用主 repo 或最新 main 的版本（舊 worktree 的舊版不認 `--reuse`）。
 
-- 範圍依改動決定：只改文件不跑；只改前端只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`，#4）；動到後端、`shared/`、Dockerfile 或 workflow 全跑（使用者 2026-11-13 裁決）。
+- 範圍依改動決定：只改文件不跑；只改前端只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`，#4）；只改後端跑後端與主線；動到 `shared/`、Dockerfile 或 workflow 全跑（使用者 2026-11-13 裁決）。
 - 推分支不跑 PostgreSQL（使用者 2026-12-22 裁決）。動到 `Persistence.Postgres`、migration、交易或鎖的段，合併前加跑 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，等綠燈。
 - 最後一行 `success` 才算通過；失敗的 job 會列 `FAILED`，用 `gh run view <id> --log-failed` 看原因。
 - 完整套件只在這一步跑，交給 CI；實作與修正輪的 subagent 本機只跑相關測試類別（`dotnet test --filter`、指定 vitest 檔）加 typecheck、build（使用者 2026-11-14 裁決）。

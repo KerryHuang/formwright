@@ -18,7 +18,7 @@ bash scripts/unattended/ci-wait.sh <sha>
 
 - `ci-wait.sh` 背景跑，最後一行 `success` 才算過；之前幾行是各 job 的結論與分鐘數，失敗的 job 另列 `FAILED`。
 - 綠燈代表 SQLite 全套、前端與 Playwright 主線通過，**不含 PostgreSQL**（改在每晚 00:00 的夜間全套跑）。動到 `backend/src/DynamicModules.Persistence.Postgres`、migration、交易或鎖的段，合併前加跑 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，用 `gh run watch <這次的 run id> --exit-status` 等綠燈（`ci-wait.sh` 只認 sha，可能抓到先前已綠的推送 run）。
-- 範圍依改動自動決定：只改文件不跑；只改 `frontend/` 只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`）；動到 `backend/`、`shared/`、Dockerfile 或 workflow 就全跑。
+- 範圍依改動自動決定：只改文件不跑；只改 `frontend/` 只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`）；只改 `backend/` 跑後端與主線；動到 `shared/`、Dockerfile 或 workflow 就全跑（維運中心另看 `ops-center/`）。
 - 失敗先看 log（`gh run view <id> --log-failed`）：真的壞就修、推上去重跑；逾時型、單獨重跑會過的照 `docs/ai/testing.md`「異常判讀」處理，重跑用 `gh run rerun <id> --failed`。
 - rebase 後先跑 `bash scripts/unattended/ci-wait.sh --reuse <已綠 sha> <新 sha>`：程式碼範圍（`backend frontend shared e2e scripts .github Dockerfile`）和已綠的 commit 相同就印「沿用」直接通過，不同就照常等新 CI。離線測試：`bash scripts/unattended/ci-wait.test.sh`。
 - `ci-wait.sh` 一律用主 repo 或最新 main 的版本跑：舊 worktree 裡的舊版不認 `--reuse`（現在的版本遇到不認得的旗標或不是 commit 的 sha 會 exit 2、sha 沒推上遠端會立刻 exit 1，不再卡住輪詢）。

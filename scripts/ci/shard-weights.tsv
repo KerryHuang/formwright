@@ -97,7 +97,7 @@ ApplicationTests.Dynamic.Demo.DemoDashboardsTests	2	demo-a
 ApplicationTests.Dynamic.Demo.DemoDrawingsTests	0
 ApplicationTests.Dynamic.Demo.DemoGenerationNewYearsTests	740
 ApplicationTests.Dynamic.Demo.DemoGenerationSharedTests	403	demo-a
-ApplicationTests.Dynamic.Demo.DemoGenerationShiftedTodayTests	720	demo-b
+ApplicationTests.Dynamic.Demo.DemoGenerationShiftedTodayTests	1400	demo-b
 ApplicationTests.Dynamic.Demo.DemoGenerationStepScopeTests	293
 ApplicationTests.Dynamic.Demo.DemoGenerationTests	950
 ApplicationTests.Dynamic.Demo.DemoMcpConnectorTests	0.5	demo-a

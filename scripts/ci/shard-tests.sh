@@ -8,6 +8,7 @@
 #   分組：shard-weights.tsv 第三欄有組名的類別，同組合成一個單位分到同一份。用在吃 Demo 快照（DemoSnapshot）的類別：
 #   快照每個測試行程產生一次（CI 上約 400 秒，#254 後），分散在幾份就產生幾次；分兩組（demo-a、demo-b）只產生兩次，產生量仍能分攤。
 #   快照成本各算一次在組裡的錨點類別（demo-a：DemoGenerationSharedTests；demo-b：DemoGenerationShiftedTodayTests）上；
+#   demo-b 是「產生快照再跑案例」的串行鏈，牆鐘不會因平行縮短；錨點權重刻意高於報表秒數，讓這份少分到別的類別（2026-12-22 實測 13～21 分、別份 5～12 分）。
 #   DemoGenerationTests 自己還要在新庫完整產生一次，不放進組（和組內的快照擠同一份會多一次產生的時間），權重含它自己那份的快照。
 #   測試裡才呼叫 DemoSnapshot.CreateHostAsync 的類別，報表秒數含「等快照」，權重填自身成本、不照報表覆蓋。
 #   新增吃快照的 Demo 類別要加進其中一組，否則它所在的那份會多產生一次快照（不影響正確性，只是變慢）。

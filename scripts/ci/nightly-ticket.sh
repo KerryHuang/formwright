@@ -13,7 +13,11 @@ body=$(mktemp); trap 'rm -f "$body"' EXIT
   echo "失敗的 job 與測試："
   echo
   echo '```text'
-  if [ -s "$list" ]; then cat "$list"; else echo "（沒有取到清單，看 run）"; fi
+  # GitHub 內文上限 65536 字元：明細太長就截斷，run 連結在前面不受影響
+  if [ -s "$list" ]; then
+    head -c 40000 "$list" | iconv -c -f UTF-8 -t UTF-8 || true
+    [ "$(wc -c < "$list")" -le 40000 ] || printf '\n（太長已截斷，其餘看 run）\n'
+  else echo "（沒有取到清單，看 run）"; fi
   echo '```'
 } > "$body"
 open=$(gh issue list --label nightly-fail --state open --json number --jq '.[0].number // empty') || exit 1

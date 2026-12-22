@@ -103,10 +103,10 @@
 - Modify: `docs/deploy.md`「Demo 每日部署」段
 
 **Interfaces：**
-- Produces: `bash scripts/ci/nightly-passed.sh <sha>`
-  - 用 `gh run list --workflow nightly.yml --commit <sha> --json conclusion,status --limit 20` 查詢。
-  - 有任何一次 `completed` 而且 `success`：exit 0。
-  - 有紀錄但沒有 success，或根本沒有紀錄：exit 1。
+- Produces: `bash scripts/ci/nightly-passed.sh <sha> [要排除的 run id]`
+  - 用 `gh run list --workflow nightly.yml --commit <sha> --json databaseId,createdAt,conclusion,status --limit 20` 查詢。
+  - 最近一次（依 `createdAt`，不算排除的 run）是 `completed` 而且 `success`：exit 0。較新的失敗不會被更早的成功蓋過（審查後修正）。
+  - 最近一次不是 success，或根本沒有紀錄：exit 1。
   - gh 失敗，或回傳不是 JSON：exit 3。
   - Task 4 的 `check` job 也用這支腳本。
 
@@ -115,7 +115,8 @@
   | 假 gh 回傳 | 期望 exit |
   |---|---|
   | success | 0 |
-  | [failure, success] | 0 |
+  | 先 failure、後 success | 0 |
+  | 先 success、後 failure 或還在跑 | 1 |
   | [failure] | 1 |
   | 空陣列（no-run） | 1 |
   | 只有 in_progress | 1 |

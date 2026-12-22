@@ -43,4 +43,6 @@ FAKE_OPEN=77 FAKE_FAIL=comment run
 [ $code = 1 ]; t "留言失敗：exit 1" $?
 : > "$tmp/empty"; run "$tmp/empty"
 [ $code = 0 ] && has "看 run" body; t "清單是空的也開票，請看 run" $?
+for i in $(seq 3000); do echo "  - 很長的測試名稱 $i"; done > "$tmp/long"; run "$tmp/long"
+[ $code = 0 ] && has "已截斷" body && has "$url" body && [ "$(wc -m < "$tmp/body")" -lt 65536 ]; t "清單太長：截斷、內文不超過上限" $?
 exit $fail

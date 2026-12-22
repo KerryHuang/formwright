@@ -1,6 +1,6 @@
 # 合併前總檢查（gate）。功能分支推上來就跑，依改動決定範圍：
 # 只改文件不跑；只改前端只跑前端與 e2e；動到後端、共用檔、Dockerfile 或本檔就全跑；改到維運中心（ops-center/）跑它自己的測試。
-# 推分支只跑 SQLite；PostgreSQL 雙跑集只在夜間全套（nightly.yml 以 workflow_call 呼叫本檔）或手動 full 跑。
+# 推分支只跑 SQLite；PostgreSQL 雙跑集只在夜間全套（nightly.yml 以 workflow_call 呼叫本檔）或手動觸發時 pg 為 true 才跑。
 # 結果看最後的 gate job：全部通過或略過才算過。
 name: gate
 
@@ -231,11 +231,12 @@ jobs:
     steps:
       - env:
           SCOPE: ${{ needs.scope.result }}
-          BE: ${{ needs.backend.result }}
-          FE: ${{ needs.frontend.result }}
-          E2E: ${{ needs.e2e.result }}
-          OC: ${{ needs.ops-center.result }}
+          # 「該不該跑」加「結果」：該跑的要 success，不該跑的要 skipped；scope 漏輸出也算失敗，不會把沒跑當通過
+          BE: ${{ needs.scope.outputs.backend }} ${{ needs.backend.result }}
+          FE: ${{ needs.scope.outputs.frontend }} ${{ needs.frontend.result }}
+          E2E: ${{ needs.scope.outputs.e2e }} ${{ needs.e2e.result }}
+          OC: ${{ needs.scope.outputs.opscenter }} ${{ needs.ops-center.result }}
         run: |
           echo "scope=$SCOPE backend=$BE frontend=$FE e2e=$E2E ops-center=$OC"
           [ "$SCOPE" = success ] || exit 1
-          for r in "$BE" "$FE" "$E2E" "$OC"; do case "$r" in success|skipped) ;; *) exit 1 ;; esac; done
+          for r in "$BE" "$FE" "$E2E" "$OC"; do case "$r" in "true success"|"false skipped") ;; *) exit 1 ;; esac; done

@@ -50,7 +50,7 @@ Formwright 用 GitHub Actions 跑四條主要 workflow，各管一件事：
 
 `e2e` job 另外判定：`backend/`、`frontend/`、`shared/`、`e2e/`、`.github/workflows/`、`Dockerfile*` 任一有改就跑。
 
-只改文件時，後端、前端與 e2e job 都略過，gate 照樣判通過。手動觸發（`workflow_dispatch`）預設 `full: true`、`pg: true`，不看改動、全部都跑，並加跑 PostgreSQL 雙跑集。同一分支同時只留一個 gate，手動觸發會取消還在跑的推送 run。
+只改文件時，後端、前端與 e2e job 都略過，gate 照樣判通過。手動觸發（`workflow_dispatch`）預設 `full: true`、`pg: true`，不看改動、全部都跑，並加跑 PostgreSQL 雙跑集。`full` 決定範圍，`pg` 決定後端要不要加跑 PostgreSQL，兩者各自獨立。同一分支同時只留一個 gate，手動觸發會取消還在跑的推送 run。
 
 推分支不跑 PostgreSQL。動到 `DynamicModules.Persistence.Postgres`、migration、交易或鎖的段，合併前跑一次 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，用 `gh run watch <這次的 run id> --exit-status` 等綠燈再合併（`ci-wait.sh` 只認 sha，可能抓到先前已綠的推送 run）。
 
@@ -61,8 +61,8 @@ Formwright 用 GitHub Actions 跑四條主要 workflow，各管一件事：
 | DomainTests | 整個專案一次跑 |
 | ApplicationTests 1/5–5/5 | 依測試類別切 5 份 |
 | WebAPITests 1/8–8/8 | 依測試類別切 8 份 |
-| ApplicationTests PostgreSQL | 夜間或手動 full：PostgreSQL 雙跑集，整個專案一次跑 |
-| WebAPITests PostgreSQL 1/3–3/3 | 夜間或手動 full：PostgreSQL 雙跑集，依測試類別切 3 份 |
+| ApplicationTests PostgreSQL | 夜間或手動 `pg=true`：PostgreSQL 雙跑集，整個專案一次跑 |
+| WebAPITests PostgreSQL 1/3–3/3 | 夜間或手動 `pg=true`：PostgreSQL 雙跑集，依測試類別切 3 份 |
 
 job 清單由 `scripts/ci/backend-matrix.sh` 產生，要改份數改這支（離線測試 `scripts/ci/backend-matrix.test.sh`）。
 
@@ -85,7 +85,7 @@ job 清單由 `scripts/ci/backend-matrix.sh` 產生，要改份數改這支（�
 
 ### 結論 job `gate`
 
-`gate` 在最後彙總：`scope` 要成功，後端、前端與 e2e 的結果要是 `success` 或 `skipped`。只要有一個 job 是 `failure` 或 `cancelled`，gate 就失敗。看 CI 結果時只看這個 job。
+`gate` 在最後彙總：`scope` 要成功，後端、前端、e2e 與維運中心逐項對照 `scope` 的判定：該跑的要 `success`，不該跑的要 `skipped`，其他情況（失敗、取消、該跑卻被略過）gate 都失敗。看 CI 結果時只看這個 job。
 
 ### 同一分支推新 commit
 
@@ -93,15 +93,15 @@ job 清單由 `scripts/ci/backend-matrix.sh` 產生，要改份數改這支（�
 
 ## 夜間全套（nightly）
 
-1. `check`：這個 commit 已經通過過夜間全套就略過。
+1. `check`：這個 commit 最近一次夜間全套（不算這次）已通過就略過。
 2. `suite`：以 `full: true, pg: true` 呼叫 `gate.yml`，測試定義只有一份。
-3. `ticket`：全套失敗才跑。`scripts/ci/nightly-failures.sh` 列出失敗的 job 與測試名，`scripts/ci/nightly-ticket.sh` 開一張 `bug`、`nightly-fail`、`stage:todo` 票；已有開著的 `nightly-fail` 票就在那張留言，不開第二張。
+3. `ticket`：全套沒有成功（失敗、逾時、被取消、`check` 出錯）就跑；開票本身失敗時這個 job 會紅。`scripts/ci/nightly-failures.sh` 列出失敗的 job 與測試名，`scripts/ci/nightly-ticket.sh` 開一張 `bug`、`nightly-fail`、`stage:todo` 票；已有開著的 `nightly-fail` 票就在那張留言，不開第二張。
 
 失敗的那個 commit 不會部署到 Demo。`nightly-fail` 票開著時，先修它再開新段；修好、合併後關票。三支腳本與 `nightly-passed.sh` 各有同名的 `.test.sh` 離線測試。
 
 ## Demo 每日部署（demo-refresh）
 
-0. `verify` job：用 `scripts/ci/nightly-passed.sh` 查這個 commit 的夜間全套。沒通過、還沒跑完、沒跑過（00:00 之後又推了 main）或查不到，都略過後面的 job，今晚不部署；workflow 本身不變紅，原因寫在 run 的 summary。
+0. `verify` job：用 `scripts/ci/nightly-passed.sh` 查這個 commit 最近一次夜間全套（較新的失敗不會被更早的成功蓋過）。沒通過、還沒跑完、沒跑過（00:00 之後又推了 main）或查不到，都略過後面的 job，今晚不部署；workflow 本身不變紅，原因寫在 run 的 summary。
 1. `image` job：用 `Dockerfile.demo` 建映像，推上 GHCR，標籤 `latest` 和 commit SHA。
 2. 映像推完後，兩個部署 job 平行跑：
    - `deploy`（Render）：呼叫 deploy hook（secret `DEMO_DEPLOY_HOOK`），再輪詢 Demo 的 `/api/version`，直到 commit 等於這次的 SHA，最多等 15 分鐘。部署期間舊實例會繼續服務，所以比對版本，不只看健康檢查。
@@ -121,7 +121,7 @@ GitHub 不能用時，跑 `bash scripts/unattended/gate.sh <worktree 絕對路�
 
 - **gate 失敗，但失敗的 job 都是 `cancelled`**：同一分支推了新 commit，舊 run 被取消了。看新 commit 的 run。
 - **只有某個分片失敗，單獨跑會過**：多半是並行或時間相依的不穩定測試。先查 backlog 有沒有對應的票，沒有就開一張。
-- **只有 PostgreSQL job 失敗**（夜間全套或手動 full 才會有）：常見原因是 raw SQL 識別字沒加雙引號，或並行測試沒標 `Category=Postgres`。見 [測試怎麼跑](ai/testing.md) 的「異常判讀」。
+- **只有 PostgreSQL job 失敗**（夜間全套或手動 `pg=true` 才會有）：常見原因是 raw SQL 識別字沒加雙引號，或並行測試沒標 `Category=Postgres`。見 [測試怎麼跑](ai/testing.md) 的「異常判讀」。
 - **權限盤點類測試失敗**（例如新增了請求型別）：新的寫入請求要列進盤點測試，屬預期內的更新。
 - **`pg_dump 主版本 … 小於測試容器的 16`**：runner 映像的 PostgreSQL 用戶端太舊。
 

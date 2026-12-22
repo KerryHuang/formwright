@@ -82,7 +82,7 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 ## 合併前：gate（GitHub Actions）
 
-功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案（只跑 SQLite，WebAPITests 切 8 份）、前端 test／typecheck／build 分開平行跑，另有 Playwright 主線；範圍依改動決定（只改文件不跑、只改前端只跑前端與主線、其他全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
+功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案（只跑 SQLite，WebAPITests 切 8 份）、前端 test／typecheck／build 分開平行跑，另有 Playwright 主線；範圍依改動決定（只改文件不跑、只改前端只跑前端與主線、只改 `backend/` 跑後端與主線、動到 `shared/`、Dockerfile 或 workflow 全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
 
 - 公開 repo：推分支前先跑外洩掃描。
 - PostgreSQL 雙跑集不在推分支時跑，改由夜間全套（`nightly.yml`，每天台北 00:00）對 main 跑。動到 `DynamicModules.Persistence.Postgres`、migration、交易或鎖的段，合併前手動跑一次含 PostgreSQL 的全套，等它綠燈：`gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`。

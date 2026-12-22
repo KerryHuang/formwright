@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 這個 commit 已經通過就不重跑；查不到（exit 3）照跑
+  # 這個 commit 最近一次（不算自己）已經通過就不重跑；查不到（exit 3）照跑
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -30,7 +30,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if bash scripts/ci/nightly-passed.sh "$GITHUB_SHA"; then
+          if bash scripts/ci/nightly-passed.sh "$GITHUB_SHA" "$GITHUB_RUN_ID"; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "$GITHUB_SHA 已通過夜間全套，略過。" >> "$GITHUB_STEP_SUMMARY"
           else
@@ -47,7 +47,8 @@ jobs:
 
   ticket:
     needs: [check, suite]
-    if: failure()
+    # 沒有略過、全套也沒成功就開票；用 always() 是因為整輪被取消或 check 失敗時 failure() 不一定成立
+    if: always() && needs.check.outputs.skip != 'true' && needs.suite.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -59,8 +60,11 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # 明寫 bash 才有 pipefail，不然開票失敗會被 tee 吞掉
+        shell: bash
         run: |
           list="$RUNNER_TEMP/failures.txt"
           # 清單取不到也要開票，票面會寫「看 run」
           bash scripts/ci/nightly-failures.sh "$GITHUB_RUN_ID" > "$list" || echo "::warning::取不到失敗清單"
-          bash scripts/ci/nightly-ticket.sh "$GITHUB_SHA" "$RUN_URL" "$list" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/ci/nightly-ticket.sh "$GITHUB_SHA" "$RUN_URL" "$list" | tee -a "$GITHUB_STEP_SUMMARY" \
+            || { echo "::error::夜間全套沒有通過，但開票失敗，請手動開 nightly-fail 票"; exit 1; }

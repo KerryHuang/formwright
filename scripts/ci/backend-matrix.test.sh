@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # backend-matrix.sh 的離線測試：bash scripts/ci/backend-matrix.test.sh
-set -u
+set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 fail=0
 ok() { # 說明 pg jq條件
@@ -14,6 +14,8 @@ ok "推分支：沒有 PostgreSQL" false '.include | all(has("pg") | not)'
 ok "名稱帶第幾份" false '[.include[].name] | index("WebAPITests 3/8") != null'
 ok "含 PostgreSQL：18 個 job" true '.include | length == 18'
 ok "含 PostgreSQL：4 筆的名稱與份數" true '[.include[] | select(.pg)] | (map(.name) == ["ApplicationTests PostgreSQL","WebAPITests PostgreSQL 1/3","WebAPITests PostgreSQL 2/3","WebAPITests PostgreSQL 3/3"]) and (map(.shards) == [1,3,3,3]) and (map(.shard) == [1,1,2,3])'
+ok "含 PostgreSQL：4 筆的專案" true '[.include[] | select(.pg) | .project] == ["ApplicationTests","WebAPITests","WebAPITests","WebAPITests"]'
+[ "$(bash "$here/backend-matrix.sh" true | jq -c '[.include[] | select(.pg | not)]')" = "$(bash "$here/backend-matrix.sh" false | jq -c .include)" ] && echo "ok   含 PostgreSQL 時 SQLite 的 job 不變" || { echo "FAIL 含 PostgreSQL 時 SQLite 的 job 不變"; fail=1; }
 ok "名稱不重複" true '[.include[].name] | length == (unique | length)'
 [ "$(bash "$here/backend-matrix.sh" true 2>/dev/null | wc -l | tr -d ' ')" = 1 ] && echo "ok   輸出單行" || { echo "FAIL 輸出單行"; fail=1; }
 for bad in maybe ""; do
