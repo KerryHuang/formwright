@@ -75,6 +75,15 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
     /// <summary>維度上限：技術限制（組鍵的 SQL 連結數），寫死。</summary>
     public const int MaxDims = 3;
 
+    /// <summary>
+    /// 設計器存檔沿用的既有佔用定義（設計器不送 allocation，結構沿用現值）：次數量欄位也要過同一條索引驗證（#535），
+    /// 既有未索引的舊定義在重新存檔時擋下；套件來源照宣告驗，不走這裡。
+    /// </summary>
+    public static ServiceResult? CheckRetainedAlt(Module module, LedgerAllocation? retained) =>
+        retained?.AltFieldId is { } alt && !Quantity(ActiveFields(module).GetValueOrDefault(alt))
+            ? ServiceResult.Invalid("allocation.alt", MessageRef.Of(MessageText.LedgerAltField))
+            : null;
+
     private static bool Quantity(Field? f) => f is { Type: FieldType.Integer or FieldType.Decimal } && Application.Dynamic.RecordService.RecordIndexer.ShouldIndex(f);
 
     private static bool Dimension(Field? f) =>

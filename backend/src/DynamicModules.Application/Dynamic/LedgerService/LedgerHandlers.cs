@@ -23,6 +23,7 @@ public class SaveLedgerHandler(
         // 依序建議（s2g5 審查 R15）：設計器不編輯結構——沒帶保留原值，帶了而且和現值不同就拒絕，不能成功回覆卻靜默忽略
         if (!request.FromPackage && input.Balance?.Suggest is { } wanted && !SameSuggest(wanted, existing?.Definition.Balance?.Suggest))
             return ServiceResult.Invalid("balance.suggest", MessageRef.Of(MessageText.LedgerSuggestLocked));
+        if (!request.FromPackage && LedgerValidator.CheckRetainedAlt(module, existing?.Definition.Allocation) is { } retainedInvalid) return retainedInvalid;
         // 餘額與佔用（s2g4 C-06）：積木包照宣告覆蓋；設計器不編輯結構，沿用現值（政策走 SaveLedgerPoliciesRequest）
         var definition = new LedgerDefinition(input.ReversalFieldId, input.Negate ?? [], input.Swap ?? [])
         {
