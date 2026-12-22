@@ -215,4 +215,40 @@ public sealed class AccountingUpgradeFrom140Tests : IDisposable
         (await SetAsync(now, _new!.AsUser(Clerk), fresh, new() { [(await now.F("sallow"))["證明單已收回"]] = true })).StatusCode.Should().Be(HttpStatusCode.OK);
         Value(await now.RunAsync("營業稅申報彙總（401 對照）"), "certPending").Should().Be(1, "升版後開立的走新做法");
     }
+
+    /// <summary>
+    /// 審查 P1-05、P1-06：開立事件改了 certPending 的寫法、401 改了讀法，兩者在預覽互為相依（只套一邊回 400）；
+    /// 只套「停用 sallow.certPending」而保留仍讀它的舊事件，套完檢查回 400，整筆不套。
+    /// </summary>
+    [Fact]
+    public async Task P1_05_06_PartialSelections_AreRejected_EventAndReportGoTogether()
+    {
+        var oldAdmin = _old.AsUser();
+        await AccountingRig.OpenAsync(oldAdmin);
+        var admin = NewAdmin();
+        async Task<JsonElement> PreviewAsync()
+        {
+            var res = await admin.PostAsJsonAsync($"{Apps}/accounting/upgrade/preview", new { });
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            return await JsonOf(res);
+        }
+        var preview = await PreviewAsync();
+        var items = preview.GetProperty("items").EnumerateArray().ToDictionary(i => i.GetProperty("id").GetString()!);
+        List<string> Deps(string id) => items[id].GetProperty("dependsOn").EnumerateArray().Select(d => d.GetString()!).ToList();
+        Deps("event:acc-sallow-issue").Should().Contain("report:acc401");
+        Deps("report:acc401").Should().Contain("event:acc-sallow-issue");
+
+        async Task<HttpResponseMessage> ApplyAsync(JsonElement p, params string[] chosen) =>
+            await admin.PostAsJsonAsync($"{Apps}/accounting/upgrade", new { token = p.GetProperty("token").GetString(), items = chosen });
+        var eventOnly = await ApplyAsync(preview, "event:acc-sallow-issue", "field:vat.sallow");
+        eventOnly.StatusCode.Should().Be(HttpStatusCode.BadRequest, await eventOnly.Content.ReadAsStringAsync());
+        (await eventOnly.Content.ReadAsStringAsync()).Should().Contain("report:acc401");
+
+        var retireOnly = await ApplyAsync(await PreviewAsync(), "field:sallow.certPending");
+        retireOnly.StatusCode.Should().Be(HttpStatusCode.BadRequest, await retireOnly.Content.ReadAsStringAsync());
+        (await retireOnly.Content.ReadAsStringAsync()).Should().Contain("仍讀取它");
+        VersionOf(_new!, "accounting").Should().Be("1.4.0", "整筆不套");
+        var pendingKey = (await (await AccountingRig.AttachAsync(admin)).F("sallow"))["證明單未收回（筆）"];
+        Db(_new!, db => db.Set<Field>().Single(f => f.Key == pendingKey).Status).Should().Be(FieldStatus.Active, "回滾，舊公式照舊啟用");
+    }
 }

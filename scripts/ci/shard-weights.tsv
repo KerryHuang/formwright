@@ -334,11 +334,13 @@ WebAPITests.Dynamic.AccountingSalesInvoiceTests+PurchasePayments	350
 WebAPITests.Dynamic.AccountingSalesInvoiceTests+Purchases	420
 WebAPITests.Dynamic.AccountingSalesInvoiceTests+Receipts	460
 WebAPITests.Dynamic.AccountingUpgradeFrom130Tests	260
+WebAPITests.Dynamic.AccountingUpgradeFrom140Tests	300
 WebAPITests.Dynamic.AddressMasterTests+Part1	170
 WebAPITests.Dynamic.AddressMasterTests+Part2	28
 WebAPITests.Dynamic.AddressMasterTests+Part3	98
 WebAPITests.Dynamic.AllocationCoreTests	99
 WebAPITests.Dynamic.AmendmentTests	68
+WebAPITests.Dynamic.AnnotationPackageGuardTests	30
 WebAPITests.Dynamic.AppBaselineTests	12
 WebAPITests.Dynamic.AppCombinationTests	217
 WebAPITests.Dynamic.AppFormat10ApiTests	10
@@ -435,6 +437,7 @@ WebAPITests.Dynamic.InventoryApprovalTests	93
 WebAPITests.Dynamic.InventoryConcurrencyTests	417
 WebAPITests.Dynamic.InventoryCurrencyTests	113
 WebAPITests.Dynamic.InventoryLotTests	223
+WebAPITests.Dynamic.InventorySignReceiptTests	60
 WebAPITests.Dynamic.ItemMasterTests+Part1	255
 WebAPITests.Dynamic.ItemMasterTests+Part2	123
 WebAPITests.Dynamic.ItemUnitPackageTests	158
@@ -487,6 +490,7 @@ WebAPITests.Dynamic.PartnerWebsiteTests	42
 WebAPITests.Dynamic.Pb1InventoryPackageTests	37
 WebAPITests.Dynamic.Pb4CatalogTests	36
 WebAPITests.Dynamic.PerUnitPriceTests	31
+WebAPITests.Dynamic.PeriodLocks.PeriodLockAnnotationTests	60
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesEventTests	1
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesHeaderDefaultTests	1
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesUpgradeTests	16

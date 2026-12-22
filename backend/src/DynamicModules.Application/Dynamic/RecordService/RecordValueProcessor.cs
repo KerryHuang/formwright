@@ -246,9 +246,28 @@ public static class RecordValueProcessor
     private static Func<Field, bool> BuildWritable(EffectivePermissions permissions, RuleOutcome? stored) =>
         f => permissions.CanWrite(f) && !f.Config.ReadOnly && stored?.ReadOnlyFieldIds.Contains(f.Id) != true;
 
-    /// <summary>修改一筆處於狀態機唯讀狀態的記錄：除了狀態欄位以外都不能寫。</summary>
+    /// <summary>
+    /// 修改一筆處於狀態機唯讀狀態的記錄：除了狀態欄位以外都不能寫。
+    /// 例外是入帳後仍可補的註記欄位（fl1 D-05 B'，主控裁決待使用者確認，2026-12-22）：唯讀但不是取消類的狀態照樣可補；判準只看狀態旗標。
+    /// </summary>
     private static bool IsWorkflowLocked(Module module, IReadOnlyDictionary<string, JsonElement?>? previous, Field f, bool frozen = false) =>
-        previous is not null && f.Id != module.Workflow?.StatusFieldId && (frozen || module.Workflow is { } wf && wf.IsLocked(previous));
+        previous is not null && f.Id != module.Workflow?.StatusFieldId
+        && (frozen || module.Workflow is { } wf && wf.IsLocked(previous) && !(!wf.IsCancelled(previous) && IsAnnotation(module, f)));
+
+    private static bool IsAnnotation(Module module, Field f) =>
+        f.Config.EditableAfterBooking && EventService.EventFactLock.AnnotationKeysOf(module).Contains(f.Key);
+
+    /// <summary>
+    /// 依保存值比較差異的鎖（期間鎖定、已記帳的註記判斷）只看使用者能看也能寫的欄位（fl1 審查 P1-01）：看不到、不能寫的輸入之後本來就會被
+    /// <see cref="DropUnwritable"/> 丟掉，留著比較會讓回應隨隱藏值不同而能反推它。不認得的鍵與系統填入的鍵照留，交給原本的檢查。
+    /// </summary>
+    public static IReadOnlyDictionary<string, JsonElement?> PermittedInput(
+        Module module, IReadOnlyDictionary<string, JsonElement?> input, EffectivePermissions permissions, IReadOnlySet<string>? systemKeys)
+    {
+        var fields = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Key);
+        return input.Where(kv => systemKeys?.Contains(kv.Key) == true || !fields.TryGetValue(kv.Key, out var f) || permissions.CanWrite(f))
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
+    }
 
     /// <summary>新增時沒提供值要帶的預設值：DefaultValue、DefaultToday、ParentDefaultFieldId 三者互斥；沒有（或表頭欄位無值）回 null。</summary>
     private static JsonElement? DynamicDefaultOf(Field field, DateOnly today, IReadOnlyDictionary<string, JsonElement?>? parentValues)

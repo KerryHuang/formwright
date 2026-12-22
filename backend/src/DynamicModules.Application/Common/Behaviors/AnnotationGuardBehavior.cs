@@ -16,8 +16,11 @@ public sealed class AnnotationChangeContext
     public bool WasFlagged(long fieldId) => _flagged.Contains(fieldId);
 
     /// <summary>
-    /// 開啟套件期間不在中途判定：Demo 產生器直接呼叫 <c>AppOpener</c>，沒有外層請求，裡面每個設計請求都是最外層；
-    /// 套件先勾欄位、後停用引用它的公式，中途判定會誤擋。開啟結束由開啟端自己判一次（<see cref="AnnotationGuard.RejectAsync"/>）。
+    /// 開啟套件期間不在中途判定，開啟結束由開啟端自己判一次（<see cref="AnnotationGuard.RejectAsync"/>）。
+    /// 經 OpenAppRequest 或 GenerateDemoDataRequest（兩者都是交易請求）時，裡面的設計請求交易深度大於 1，behavior 本來就不判，這裡只是多一道保險；
+    /// 真正需要的是沒有外層交易、直接呼叫 <c>AppOpener</c> 的情境（例如測試直接跑 <c>DemoStructure.BuildAsync</c>）：
+    /// 那時裡面每個設計請求都是最外層，套件先勾欄位、後停用引用它的公式，中途判定會誤擋（fl1 I-09，審查建議 3）。
+    /// 那種呼叫沒有外層交易可回滾，結尾判定失敗只回 400、不撤銷已存的部分；可回滾的路徑（開啟請求）見 AnnotationPackageGuardTests。
     /// </summary>
     public IDisposable Defer()
     {

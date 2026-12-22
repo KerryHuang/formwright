@@ -38,7 +38,7 @@ public sealed class TemplateInstantiator(
     ISender sender, IModuleRepository modules, IPermissionRepository permissions, IListViewRepository views,
     IUnitOfWork uow, FieldTypeRegistry registry, ICurrentUser user, IBusinessTime time,
     Common.Security.PermissionAdminGate permissionAdmin, Common.Audit.AuditContext audit, FieldService.BlockColumns blockColumns, DynamicModules.Application.Common.RequestLocale requestLocale,
-    Common.Localization.IMessageCatalog messages)
+    Common.Localization.IMessageCatalog messages, AppService.RetiredFieldGuard retired)
 {
     private const string ExcludeKey = "excludeFields";
 
@@ -293,6 +293,7 @@ public sealed class TemplateInstantiator(
         {
             var r = await sender.Send(new SetFieldStatusRequest(map.Fields[name], FieldStatus.Inactive), ct);
             if ((failed = Fail(r, name, $"{name}.")) is not null) return failed;
+            retired.Retired(map.Fields[name]);
         }
 
         return ServiceResult.Created(new InstantiateTemplateResponse(

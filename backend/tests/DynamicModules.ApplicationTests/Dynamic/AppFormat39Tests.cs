@@ -120,11 +120,30 @@ public class AppFormat39Tests
 
         Field(p, "doc", "x2")["active"] = true;
         Errors(p).Should().Contain(e => e.Contains("doc.x2.active") && e.Contains("只能設 false 退役"));
+        Evaluator.Evaluate(p).IsValid.Should().BeFalse("schema 與伺服器同一份判斷（審查 P2-01）");
 
         var old = Package(38);
         AppSchemaTests.StripFormat39(old);
         Field(old, "doc", "x2")["active"] = false;
         Errors(old).Should().Contain("doc.x2.active: 只有主檔積木包的模組與 contributions 的欄位可以設 active");
+        Evaluator.Evaluate(old).IsValid.Should().BeFalse("schema 與伺服器同一份判斷（審查 P2-01）");
+    }
+
+    /// <summary>審查 P2-01：整合欄位不收 editableAfterBooking，schema 與伺服器同案拒絕。</summary>
+    [Fact]
+    public void Integration_fields_cannot_be_annotations_in_schema_or_server()
+    {
+        var p = Package();
+        p["integrations"] = JsonNode.Parse("""
+            [ { "code": "i1", "name": { "zh-TW": "整合" }, "with": [ { "id": "fl1-other", "modules": ["x"] } ], "onPartnerClosed": "skip",
+                "fields": [ { "module": "doc", "block": "main", "code": "flag", "type": "boolean", "label": { "zh-TW": "旗標" }, "config": {} } ] } ]
+            """);
+        Evaluator.Evaluate(p).IsValid.Should().BeTrue("對照組：沒有新鍵時 schema 合法");
+        Errors(p).Should().NotContain(e => e.Contains("editableAfterBooking"));
+
+        p["integrations"]![0]!["fields"]![0]!["config"]!["editableAfterBooking"] = true;
+        Errors(p).Should().Contain(e => e.Contains("整合欄位的 config 不收 \"editableAfterBooking\""));
+        Evaluator.Evaluate(p).IsValid.Should().BeFalse();
     }
 
     /// <summary>升級比對涵蓋新屬性；false 與沒寫視同相同（不列差異）。</summary>

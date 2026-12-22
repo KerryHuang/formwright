@@ -42,8 +42,10 @@ public class UpdateRecordHandler(
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return ledgerLocked;
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
+        // 依保存值比較差異的鎖只看使用者能看能寫的輸入（fl1 審查 P1-01）
+        var permitted = RecordValueProcessor.PermittedInput(module, request.Values, perms, request.SystemKeys);
         // 期間鎖定第一道（s3b 設計 §4.5）：所屬期間已鎖定的記錄（明細看表頭）不能改；改依據欄位回 400、其餘 409
-        if (await periodLock.RejectLockedAsync(module, RecordValueProcessor.Parse(record.ValuesJson), request.Values, ct) is { } periodLocked)
+        if (await periodLock.RejectLockedAsync(module, RecordValueProcessor.Parse(record.ValuesJson), permitted, ct) is { } periodLocked)
             return periodLocked;
         amendContext.Reason = request.AmendReason;
         var saved = RecordValueProcessor.Parse(record.ValuesJson);
@@ -58,11 +60,11 @@ public class UpdateRecordHandler(
         {
             var required = Dynamic.EventService.EventFactLock.RequiredByStatusChange(module, RecordValueProcessor.Parse(record.ValuesJson), request.Values, registry,
                 await modules.ListUserIdsAsync(ct), time.Today);
-            if (await factLock.RejectEditAsync(module, record.Id, request.Values.Keys, request.Details, ct, required) is { } factLocked) return factLocked;
-            // 唯讀狀態優先（fl1 D-05）：處於唯讀狀態的單據改註記欄位回 400，不靜默忽略
+            if (await factLock.RejectEditAsync(module, record.Id, permitted.Keys, request.Details, ct, required) is { } factLocked) return factLocked;
+            // 取消類狀態優先（fl1 D-05 B'）：處於取消類狀態的單據改註記欄位回 400，不靜默忽略；唯讀但非取消類的狀態照樣可補
             var annotations = Dynamic.EventService.EventFactLock.AnnotationKeysOf(module);
-            if (module.Workflow is { } lockedWf && lockedWf.IsLocked(saved)
-                && request.Values.Any(kv => annotations.Contains(kv.Key) && !SameRaw(kv.Value, saved.GetValueOrDefault(kv.Key))))
+            if (module.Workflow is { } lockedWf && lockedWf.IsCancelled(saved)
+                && permitted.Any(kv => annotations.Contains(kv.Key) && !SameRaw(kv.Value, saved.GetValueOrDefault(kv.Key))))
                 return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.BookedAnnotationStateLocked));
             withStatus = new HashSet<string>([.. required, .. annotations]);
         }

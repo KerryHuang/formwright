@@ -59,4 +59,84 @@ public sealed class PeriodLockAnnotationTests(TestApp app) : IClassFixture<TestA
             .Should().Contain("所屬期間已鎖定", "混改一般欄位整筆擋");
         (await _rig.GetAsync(id)).GetProperty("values").GetProperty(filed.Key).GetBoolean().Should().BeTrue();
     }
+
+    /// <summary>sales01 只經這個群組能讀、能改這個模組，<paramref name="hidden"/> 對它隱藏。</summary>
+    private async Task<HttpClient> EditorHidingAsync(string module, long hidden)
+    {
+        var res = await Admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "補註記測試-" + Guid.NewGuid().ToString("N")[..6], locale = "zh-TW" });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var group = (await JsonOf(res)).GetProperty("id").GetInt64();
+        (await Admin.PutAsJsonAsync($"{Base}/admin/groups/{group}/members", new { userIds = new[] { "sales01" } })).EnsureSuccessStatusCode();
+        var grant = await Admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
+        {
+            groups = new[] { new { groupId = group, privileges = new { read = true, add = true, edit = true, delete = false, printExport = false, pricing = false, approve = false }, scope = "all" } },
+            users = Array.Empty<object>(),
+            fields = new[] { new { fieldId = hidden, groupId = group, access = "hidden" } },
+            options = Array.Empty<object>()
+        });
+        grant.StatusCode.Should().Be(HttpStatusCode.OK, await grant.Content.ReadAsStringAsync());
+        return _rig.App.AsUser("sales01");
+    }
+
+    /// <summary>
+    /// 審查 P1-01：請求帶了看不到的欄位，鎖的回答不能隨它的保存值不同（否則能反推隱藏值）。
+    /// 兩張單隱藏欄位分別存 true、false，同一個請求（補註記＋隱藏欄位 true）兩張的回應要一樣，隱藏欄位都不被改。
+    /// </summary>
+    [Fact]
+    public async Task P1_01_HiddenFieldInTheRequest_DoesNotChangeThePeriodLockAnswer()
+    {
+        var d = await _rig.SetupAsync(allowOpen: true);
+        var filed = await AddField(Admin, d.Key, "boolean", new { editableAfterBooking = true });
+        var secret = await AddField(Admin, d.Key, "boolean");
+        var a = await _rig.DocAsync(d, "2020-10-15", d.Posted);
+        var b = await _rig.DocAsync(d, "2020-10-15", d.Posted);
+        (await _rig.SetAsync(a, new() { [secret.Key] = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _rig.SetAsync(b, new() { [secret.Key] = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        await _rig.LockAsync(d, "2020-10-31");
+        var editor = await EditorHidingAsync(d.Key, secret.Id);
+
+        var ra = await _rig.SetAsync(a, new() { [filed.Key] = true, [secret.Key] = true }, editor);
+        var rb = await _rig.SetAsync(b, new() { [filed.Key] = true, [secret.Key] = true }, editor);
+
+        rb.StatusCode.Should().Be(ra.StatusCode, await rb.Content.ReadAsStringAsync());
+        ra.StatusCode.Should().Be(HttpStatusCode.OK, "看不到的欄位當作沒送，只剩補註記");
+        (await _rig.GetAsync(b)).GetProperty("values").GetProperty(secret.Key).GetBoolean().Should().BeFalse("隱藏欄位不被改");
+    }
+
+    /// <summary>審查 P1-01：已記帳且在取消類狀態，看不到的註記欄位不論保存值都不回「已取消的單據不能補註記欄位」。</summary>
+    [Fact]
+    public async Task P1_01_HiddenAnnotationInCancelledBookedDoc_SameAnswerForBothStoredValues()
+    {
+        var d = await _rig.SetupAsync(allowOpen: true);
+        var secret = await AddField(Admin, d.Key, "boolean", new { editableAfterBooking = true });
+        var log = await CreateModule(Admin);
+        await Activate(Admin, log);
+        var logTitleId = (await JsonOf(await Admin.GetAsync($"{Base}/modules/{log}"))).GetProperty("titleFieldId").GetInt64();
+        var ev = await Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "p101-" + Guid.NewGuid().ToString("N")[..6], name = new Dictionary<string, string> { ["zh-TW"] = "過帳" }, sourceModuleKey = d.Key, active = true,
+            definition = new
+            {
+                trigger = new { on = "transition", toState = d.Posted },
+                effects = new[] { new { code = "post", kind = "create", targetModuleKey = log, set = new[] { new { to = logTitleId, @const = "x" } } } },
+            },
+        });
+        ev.StatusCode.Should().Be(HttpStatusCode.Created, await ev.Content.ReadAsStringAsync());
+        var a = await _rig.DocAsync(d, "2020-12-15");
+        var b = await _rig.DocAsync(d, "2020-12-15");
+        (await _rig.SetAsync(a, new() { [secret.Key] = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        foreach (var id in new[] { a, b })
+        {
+            (await _rig.SetAsync(id, new() { [d.Status] = $"opt_{d.Posted}" })).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await _rig.SetAsync(id, new() { [d.Status] = $"opt_{d.Cancel}" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        var editor = await EditorHidingAsync(d.Key, secret.Id);
+
+        var ra = await _rig.SetAsync(a, new() { [secret.Key] = true }, editor);
+        var rb = await _rig.SetAsync(b, new() { [secret.Key] = true }, editor);
+
+        rb.StatusCode.Should().Be(ra.StatusCode, await rb.Content.ReadAsStringAsync());
+        (await rb.Content.ReadAsStringAsync()).Should().NotContain("不能補註記欄位");
+        (await _rig.GetAsync(b)).GetProperty("values").TryGetProperty(secret.Key, out _).Should().BeFalse("隱藏欄位不被改");
+    }
 }

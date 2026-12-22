@@ -19,11 +19,11 @@ public sealed record AnnotationViolation(Module Module, Field Field, MessageRef 
 /// </summary>
 public sealed class AnnotationEligibility(
     IModuleRepository modules, IEventRepository events, ICheckRepository checks, ILedgerRepository ledgers,
-    ApprovalService.ApprovalEditableFields nonEditable)
+    ApprovalService.ApprovalEditableFields nonEditable, TraceService.TraceTotalDependencies traces)
 {
     /// <summary>引用者：事件、檢查、分錄設定的輸入欄位；公式；彙總、查表、帶值設定。</summary>
     private sealed record World(
-        IReadOnlyList<Module> All, IReadOnlyList<(I18nText Name, HashSet<long> Inputs)> Effects);
+        IReadOnlyList<Module> All, IReadOnlyList<(I18nText Name, HashSet<long> Inputs)> Effects, HashSet<long> TraceInputs);
 
     /// <summary>全系統第一筆資格不符；沒有標記的欄位時只查一次模組清單。</summary>
     public async Task<AnnotationViolation?> FirstViolationAsync(CancellationToken ct)
@@ -60,7 +60,8 @@ public sealed class AnnotationEligibility(
         foreach (var c in await checks.ListAsync(ct)) effects.Add((c.NameI18n, EffectReferences.Of(c)));
         foreach (var l in await ledgers.ListAsync(ct))
             if (all.FirstOrDefault(m => m.Id == l.ModuleId) is { } owner) effects.Add((owner.NameI18n, EffectReferences.Of(l)));
-        return new World(all, effects);
+        // 履約計算的來源（追溯、加總、條件、目標上下限，審查 P1-03）：改它會重算履約並寫回別的記錄
+        return new World(all, effects, await traces.FieldIdsAsync(ct));
     }
 
     private async Task<AnnotationViolation?> ReasonAsync(World world, long moduleId, Field field, CancellationToken ct)
@@ -71,6 +72,14 @@ public sealed class AnnotationEligibility(
         if (Intrinsic(module, field) is { } shape) return new AnnotationViolation(module, field, shape, true);
         if ((await nonEditable.NonEditableAsync(module, module.Workflow, ct)).Contains(field.Id))
             return new AnnotationViolation(module, field, MessageRef.Of(MessageText.AnnotationNonEditable, field.LabelI18n), true);
+        // 帶值的參照欄位本身（審查 P1-04）：換了參照會帶出另一筆的值，已記帳時目的欄位又不跟著改，留下新參照配舊快照
+        if (field.Config.Fill is { Map.Count: > 0 })
+            return new AnnotationViolation(module, field, MessageRef.Of(MessageText.AnnotationDrivesFill, field.LabelI18n), false);
+        if (world.TraceInputs.Contains(field.Id))
+            return new AnnotationViolation(module, field, MessageRef.Of(MessageText.AnnotationUsedByTrace, field.LabelI18n), false);
+        // 表頭自動轉移的條件與比較欄位（審查 P1-03）：改它會推進或退回狀態
+        if (WorkflowService.Auto.AutoTransitionRules.HeaderFieldIds(module).Contains(field.Id))
+            return new AnnotationViolation(module, field, MessageRef.Of(MessageText.AnnotationUsedByAutoTransition, field.LabelI18n), false);
         foreach (var (name, inputs) in world.Effects)
             if (inputs.Contains(field.Id))
                 return new AnnotationViolation(module, field, MessageRef.Of(MessageText.AnnotationUsedByEffect, field.LabelI18n, name), false);

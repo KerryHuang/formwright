@@ -34,7 +34,7 @@ public class AnnotationFieldTests : EffectsTestBase
 
     private sealed record Rig(
         string Doc, string Log, long Title, long Amount, long Note, long Filed, long X2, long Status, long Draft, long Posted, long Void,
-        long LogTitle, long LogAmount);
+        long LogTitle, long LogAmount, long Closed);
 
     private static Dictionary<string, JsonElement?> Vals(params (long Field, string Json)[] v) =>
         v.ToDictionary(x => K(x.Field), x => (JsonElement?)J(x.Json));
@@ -60,10 +60,11 @@ public class AnnotationFieldTests : EffectsTestBase
         var draft = await OptionAsync(status.Id, "草稿");
         var posted = await OptionAsync(status.Id, "已過帳");
         var @void = await OptionAsync(status.Id, "作廢");
+        var closed = await OptionAsync(status.Id, "已結案");
         (await Send(new ActivateModuleRequest($"{p}-doc"))).IsSuccess.Should().BeTrue();
         (await Send(new SaveWorkflowRequest($"{p}-doc", new WorkflowInput(status.Id, draft,
-            [new WorkflowState(draft), new WorkflowState(posted), new WorkflowState(@void, true)],
-            [new WorkflowTransition(draft, posted, []), new WorkflowTransition(posted, @void, [])])))).IsSuccess.Should().BeTrue();
+            [new WorkflowState(draft), new WorkflowState(posted), new WorkflowState(@void, true, Cancelled: true), new WorkflowState(closed, true)],
+            [new WorkflowTransition(draft, posted, []), new WorkflowTransition(posted, @void, []), new WorkflowTransition(posted, closed, [])])))).IsSuccess.Should().BeTrue();
 
         await NewModule($"{p}-log");
         var logAmount = await MustAdd($"{p}-log", FieldType.Decimal, label: "金額");
@@ -73,7 +74,7 @@ public class AnnotationFieldTests : EffectsTestBase
             Create("post", $"{p}-log", null, Const(logTitle, "\"x\""), FromHeader(logAmount.Id, amount.Id)))));
         made.IsCreated.Should().BeTrue(made.Message + string.Join(";", made.Errors.Select(e => e.Key + e.Value[0])));
         return new Rig($"{p}-doc", $"{p}-log", (await Detail($"{p}-doc")).TitleFieldId!.Value, amount.Id, note.Id, filed.Id, x2.Id,
-            status.Id, draft, posted, @void, logTitle, logAmount.Id);
+            status.Id, draft, posted, @void, logTitle, logAmount.Id, closed);
     }
 
     private async Task<DynamicRecordResponse> Reload(long id) => (DynamicRecordResponse)(await Send(new GetRecordRequest(id))).Data!;
@@ -196,8 +197,9 @@ public class AnnotationFieldTests : EffectsTestBase
         upload.MessageKey.Should().Be(MessageText.AttachmentPosted);
     }
 
+    /// <summary>B'（主控裁決待使用者確認，2026-12-22）：取消類狀態照擋可補欄位，回 400。</summary>
     [Fact]
-    public async Task TAn6_read_only_state_wins_over_annotation()
+    public async Task TAn6_cancelled_state_wins_over_annotation()
     {
         var r = await BuildAsync("an6");
         var doc = await PostedAsync(r);
@@ -207,8 +209,28 @@ public class AnnotationFieldTests : EffectsTestBase
         var res = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "true")), voided.RowVersion));
 
         res.IsInvalid.Should().BeTrue(Errors(res));
-        Err(res, RecordValueProcessor.RecordErrorKey).Should().Be("此狀態的單據唯讀，不能補註記欄位");
+        Err(res, RecordValueProcessor.RecordErrorKey).Should().Be("已取消的單據不能補註記欄位");
         (Stored(doc.Id).GetValueOrDefault(K(r.Filed)) is { ValueKind: JsonValueKind.True }).Should().BeFalse();
+    }
+
+    /// <summary>B'：唯讀但不是取消類的狀態（例：已出貨、已結案）放行可補欄位；其他欄位、明細、刪除照擋。</summary>
+    [Fact]
+    public async Task TAn6_read_only_but_not_cancelled_state_lets_annotations_through()
+    {
+        var r = await BuildAsync("an6r");
+        var doc = await PostedAsync(r);
+        (await Run(new UpdateRecordRequest(doc.Id, Vals((r.Status, $"\"{Opt(r.Closed)}\"")), doc.RowVersion))).IsSuccess.Should().BeTrue();
+        var closed = await Reload(doc.Id);
+
+        var ok = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Filed, "true")), closed.RowVersion));
+        ok.IsSuccess.Should().BeTrue(Errors(ok));
+        Stored(doc.Id)[K(r.Filed)]!.Value.GetBoolean().Should().BeTrue();
+
+        var fresh = await Reload(doc.Id);
+        var note = await Run(new UpdateRecordRequest(doc.Id, Vals((r.Note, "\"改備註\"")), fresh.RowVersion));
+        note.IsConflict.Should().BeTrue(Errors(note));
+        Stored(doc.Id)[K(r.Note)]!.Value.GetString().Should().Be("原備註");
+        (await Run(new DeleteRecordRequest(doc.Id, fresh.RowVersion))).IsConflict.Should().BeTrue();
     }
 
     private async Task<FieldResponse> FieldOf(string module, long id) =>
@@ -328,5 +350,81 @@ public class AnnotationFieldTests : EffectsTestBase
         (await Run(new UpdateRecordRequest(ship.Id, Vals((pod.Id, "true")), ship.RowVersion))).IsSuccess.Should().BeTrue();
         var fresh = await Reload(ship.Id);
         (await Run(new UpdateRecordRequest(ship.Id, Vals((qty.Id, "5")), fresh.RowVersion))).IsConflict.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// 審查 P1-02：沒指定監看欄位的更新事件，「任何欄位變更」不含註記欄位——只補註記不觸發，混改一般欄位照常觸發；
+    /// 監看清單明列註記欄位的事件由反向守衛擋下（設計面）。
+    /// </summary>
+    [Fact]
+    public async Task P1_02_update_event_without_watch_ignores_pure_annotation_changes()
+    {
+        var r = await BuildAsync("p102");
+        var made = await Run(new CreateEventRequest(Event("p102-any", r.Doc, new EventTrigger("update", null, null, null),
+            Create("any", r.Log, null, Const(r.LogTitle, "\"u\"")))));
+        made.IsCreated.Should().BeTrue(Errors(made));
+        var created = (DynamicRecordResponse)(await Send(new CreateRecordRequest(r.Doc, Vals((r.Title, "\"D\""), (r.Amount, "10"))))).Data!;
+        var before = CountOf(r.Log);
+
+        (await Run(new UpdateRecordRequest(created.Id, Vals((r.Filed, "true")), created.RowVersion))).IsSuccess.Should().BeTrue();
+        CountOf(r.Log).Should().Be(before, "只補註記不觸發未指定監看的更新事件");
+
+        var fresh = await Reload(created.Id);
+        (await Run(new UpdateRecordRequest(created.Id, Vals((r.Filed, "false"), (r.Note, "\"一起改\"")), fresh.RowVersion))).IsSuccess.Should().BeTrue();
+        CountOf(r.Log).Should().Be(before + 1, "混改一般欄位照常觸發");
+
+        var watching = await Run(new CreateEventRequest(Event("p102-watch", r.Doc, new EventTrigger("update", null, null, [r.Filed]),
+            Create("w", r.Log, null, Const(r.LogTitle, "\"w\"")))));
+        watching.IsInvalid.Should().BeTrue(Errors(watching));
+        Err(watching, AnnotationGuard.ReverseKey).Should().Contain("已歸檔");
+    }
+
+    /// <summary>審查 P1-03：被履約來源引用的欄位（整合安裝寫入的來源列）不能標成註記。</summary>
+    [Fact]
+    public async Task P1_03_fulfillment_source_fields_are_not_eligible()
+    {
+        var r = await BuildAsync("p103t");
+        var billed = await MustAdd(r.Doc, FieldType.Decimal, label: "已開票數");
+        var module = Db.Context.Set<Module>().AsNoTracking().Single(m => m.Key == r.Doc);
+        Db.Context.Set<TraceTotalSource>().Add(new TraceTotalSource
+        {
+            TargetFieldId = r.Amount, TargetModuleId = module.Id, IntegrationCode = "t", SourceModuleId = module.Id,
+            TraceFieldId = r.Amount, SumFieldId = billed.Id, StateModuleId = module.Id,
+        });
+        await Db.Context.SaveChangesAsync();
+        Db.Context.ChangeTracker.Clear();
+
+        var flagged = await Flag(r.Doc, billed.Id);
+        flagged.IsInvalid.Should().BeTrue(Errors(flagged));
+        Err(flagged, AnnotationGuard.ConfigKey).Should().Be("「已開票數」被履約計算（追溯、加總或上下限）引用，不能設為入帳後仍可補");
+    }
+
+    /// <summary>
+    /// 審查 P1-04：帶值（lock、default 兩種模式）的參照欄位本身不能標成註記，否則已記帳後換參照會留下新參照配舊快照；
+    /// 反過來，已標註記的參照欄位也不能再加帶值。
+    /// </summary>
+    [Theory]
+    [InlineData(FillConfig.Lock)]
+    [InlineData(FillConfig.Default)]
+    public async Task P1_04_reference_fields_that_fill_other_fields_are_not_eligible(string mode)
+    {
+        var r = await BuildAsync("p104" + mode[0]);
+        await NewModule($"p104{mode[0]}-cust");
+        var taxId = await MustAdd($"p104{mode[0]}-cust", FieldType.Text, label: "統編");
+        (await Send(new ActivateModuleRequest($"p104{mode[0]}-cust"))).IsSuccess.Should().BeTrue();
+        var copy = await MustAdd(r.Doc, FieldType.Text, new FieldConfig { ReadOnly = mode == FillConfig.Lock }, "客戶統編");
+        var customer = await MustAdd(r.Doc, FieldType.Reference,
+            RefTo($"p104{mode[0]}-cust") with { Fill = new FillConfig(mode, [new FillMapping(taxId.Id, copy.Id)]) }, "客戶");
+
+        var flagged = await Flag(r.Doc, customer.Id);
+        flagged.IsInvalid.Should().BeTrue(Errors(flagged));
+        Err(flagged, AnnotationGuard.ConfigKey).Should().Be("「客戶」設了帶值，會帶出其他欄位的值，不能設為入帳後仍可補");
+
+        var plain = await MustAdd(r.Doc, FieldType.Reference, RefTo($"p104{mode[0]}-cust") with { EditableAfterBooking = true }, "經手客戶");
+        var f = await FieldOf(r.Doc, plain.Id);
+        var filling = await Run(new Application.Dynamic.FieldService.Commands.UpdateField.UpdateFieldRequest(
+            f.Id, f.Type, f.Label, f.Config with { Fill = new FillConfig(mode, [new FillMapping(taxId.Id, copy.Id)]) }, f.BlockId));
+        filling.IsInvalid.Should().BeTrue(Errors(filling));
+        (await FieldOf(r.Doc, plain.Id)).Config.Fill.Should().BeNull("整筆回滾");
     }
 }

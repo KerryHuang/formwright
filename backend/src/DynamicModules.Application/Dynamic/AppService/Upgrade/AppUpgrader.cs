@@ -52,7 +52,7 @@ public sealed class AppUpgrader(
     IReportRepository reports, ReportDefinitionValidator reportValidator, ICurrentUser user, AppFlowUpgrader flowUpgrader,
     MasterLifecycle lifecycle, MasterGrants masterGrants, IAppPackageRepository packageRows, ISharedMasterRepository shared,
     Integrations.IntegrationReconciler integrations, IWorkSavepoints savepoints, MasterFieldRestrictions restrictions,
-    AppPeriodLockInstaller periodLocks)
+    AppPeriodLockInstaller periodLocks, RetiredFieldGuard retired)
 {
     private static readonly IReadOnlyDictionary<string, long> None = new Dictionary<string, long>();
 
@@ -232,6 +232,9 @@ public sealed class AppUpgrader(
         var touched = new List<string>();
         if (Picked(chosen, "integrations", out var integrationItems))
             if ((failed = await ApplyIntegrationsAsync(app, integrationItems, n, touched, ct)) is not null) return Stop(failed);
+
+        // 9b. 這次退役的欄位不能仍被最終生效的事件、檢查、分錄讀取（審查 P1-06）：全部套完才判，先停用舊公式、再換事件是合法流程
+        if ((failed = await retired.RejectAsync(ct)) is not null) return Stop(failed);
 
         // 10. 版號、基準（§9.2）、稽核（§9.3）
         return await FinishAsync(app, n, ctx, mine, candidate, masters, selected, chosen, groupIds, grants, touched, masterApplied, skippedOnly, masterSkipped, ct);
@@ -584,8 +587,11 @@ public sealed class AppUpgrader(
             if ((failed = Fail(await sender.Send(new UpdateFieldRequest(fieldId, merged.Type, merged.Label,
                     map.Config(fm, merged, withDefaults: true), state.FieldBlock[fieldId], SkipLookupCycleCheck: true), ct), item.Id)) is not null) return failed;
         if (props.Contains("active"))
+        {
             if ((failed = Fail(await sender.Send(new SetFieldStatusRequest(fieldId,
                     merged.Active == false ? FieldStatus.Inactive : FieldStatus.Active), ct), item.Id)) is not null) return failed;
+            if (merged.Active == false) retired.Retired(fieldId);
+        }
         return null;
     }
 

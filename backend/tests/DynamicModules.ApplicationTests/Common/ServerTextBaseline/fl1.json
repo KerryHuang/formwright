@@ -6,10 +6,10 @@
     "vi": "Bản ghi này đã tạo bản ghi liên kết (đã ghi sổ), chỉ có thể đổi trạng thái hoặc bổ sung trường ghi chú; muốn chỉnh hãy chuyển trạng thái và đảo bút toán"
   },
   "BookedAnnotationStateLocked": {
-    "zh-TW": "此狀態的單據唯讀，不能補註記欄位",
-    "en-US": "Documents in this status are read-only, so annotation fields cannot be filled in",
-    "th": "เอกสารในสถานะนี้อ่านอย่างเดียว จึงเติมฟิลด์หมายเหตุไม่ได้",
-    "vi": "Chứng từ ở trạng thái này chỉ đọc nên không thể bổ sung trường ghi chú"
+    "zh-TW": "已取消的單據不能補註記欄位",
+    "en-US": "Cancelled documents cannot have annotation fields filled in",
+    "th": "เอกสารที่ยกเลิกแล้วเติมฟิลด์หมายเหตุไม่ได้",
+    "vi": "Chứng từ đã hủy không thể bổ sung trường ghi chú"
   },
   "AnnotationHeaderOnly": {
     "zh-TW": "只有表頭模組的欄位能設為入帳後仍可補",
@@ -52,5 +52,29 @@
     "en-US": "Field \"{0}\" is an annotation that stays editable after posting, so it cannot be an input to calculations or linked records. To use it, first turn off \"Editable after posting\"",
     "th": "ฟิลด์ \"{0}\" เป็นหมายเหตุที่แก้ไขได้หลังลงบัญชี จึงใช้เป็นข้อมูลนำเข้าของการคำนวณหรือรายการเชื่อมโยงไม่ได้ หากต้องการใช้ ให้ยกเลิก \"แก้ไขได้หลังลงบัญชี\" ก่อน",
     "vi": "Trường \"{0}\" là ghi chú vẫn sửa được sau khi ghi sổ nên không thể làm đầu vào cho tính toán hoặc bản ghi liên kết; muốn dùng hãy bỏ chọn \"Sửa được sau khi ghi sổ\" trước"
+  },
+  "AnnotationUsedByTrace": {
+    "zh-TW": "「{0}」被履約計算（追溯、加總或上下限）引用，不能設為入帳後仍可補",
+    "en-US": "\"{0}\" is used by a fulfillment calculation (trace, sum or limit), so it cannot be editable after posting",
+    "th": "\"{0}\" ถูกใช้โดยการคำนวณการปฏิบัติตาม (การติดตาม ผลรวม หรือขีดจำกัด) จึงตั้งให้แก้ไขได้หลังลงบัญชีไม่ได้",
+    "vi": "\"{0}\" được dùng bởi phép tính thực hiện (truy vết, tổng hoặc giới hạn) nên không thể đặt là sửa được sau khi ghi sổ"
+  },
+  "AnnotationUsedByAutoTransition": {
+    "zh-TW": "「{0}」被自動轉移的條件引用，不能設為入帳後仍可補",
+    "en-US": "\"{0}\" is used by an automatic transition condition, so it cannot be editable after posting",
+    "th": "\"{0}\" ถูกใช้ในเงื่อนไขการเปลี่ยนสถานะอัตโนมัติ จึงตั้งให้แก้ไขได้หลังลงบัญชีไม่ได้",
+    "vi": "\"{0}\" được dùng trong điều kiện chuyển trạng thái tự động nên không thể đặt là sửa được sau khi ghi sổ"
+  },
+  "AnnotationDrivesFill": {
+    "zh-TW": "「{0}」設了帶值，會帶出其他欄位的值，不能設為入帳後仍可補",
+    "en-US": "\"{0}\" fills other fields from the selected record, so it cannot be editable after posting",
+    "th": "\"{0}\" ดึงค่าไปใส่ฟิลด์อื่นจากระเบียนที่เลือก จึงตั้งให้แก้ไขได้หลังลงบัญชีไม่ได้",
+    "vi": "\"{0}\" mang giá trị sang các trường khác từ bản ghi được chọn nên không thể đặt là sửa được sau khi ghi sổ"
+  },
+  "PackageRetiredFieldInUse": {
+    "zh-TW": "套件停用了欄位「{0}」，但「{1}」仍讀取它；請一併更新引用它的事件、檢查或分錄設定",
+    "en-US": "The package retires field \"{0}\", but \"{1}\" still reads it; update the events, checks or ledger settings that use it as well",
+    "th": "แพ็กเกจปิดใช้ฟิลด์ \"{0}\" แต่ \"{1}\" ยังอ่านฟิลด์นี้อยู่ กรุณาอัปเดตเหตุการณ์ การตรวจสอบ หรือการตั้งค่าบัญชีที่ใช้ฟิลด์นี้ด้วย",
+    "vi": "Gói ngừng dùng trường \"{0}\" nhưng \"{1}\" vẫn đọc trường này; hãy cập nhật cả sự kiện, kiểm tra hoặc thiết lập sổ đang dùng nó"
   }
 }

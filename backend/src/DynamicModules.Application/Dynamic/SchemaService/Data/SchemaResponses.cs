@@ -47,7 +47,8 @@ public record ModuleSchemaResponse(
 public record SchemaWorkflow(string StatusFieldKey, string InitialState, List<SchemaWorkflowState> States, List<SchemaWorkflowTransition> Transitions);
 
 /// <summary>Amending：變更狀態（s2f §4.1），AmendReasonRequired：進入時要填變更原因。</summary>
-public record SchemaWorkflowState(string Value, bool ReadOnly, bool Amending = false, bool AmendReasonRequired = false);
+/// <summary>Cancelled：取消類狀態（fl1 I-07 B'）；唯讀但不是取消類的狀態仍可補入帳後仍可補的欄位，前端據此開「編輯」。</summary>
+public record SchemaWorkflowState(string Value, bool ReadOnly, bool Amending = false, bool AmendReasonRequired = false, bool Cancelled = false);
 
 /// <param name="Approval">這條轉移需要送出簽核（簽核設計 §15；ETag 納入）。</param>
 public record SchemaWorkflowTransition(string From, string To, bool Approval = false);

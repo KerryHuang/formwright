@@ -610,6 +610,55 @@ public static class UpgradeItems
     public static bool Same(JsonNode? a, JsonNode? b) => JsonNode.DeepEquals(a, b);
 
     /// <summary>相依（§6.5）：item 的內容有沒有引用 target。限定名（m.x）或同模組裡的裸代號都算。</summary>
+    /// <summary>
+    /// 事件與報表的原子套用（fl1 審查 P1-05）：新舊兩版都有、這次都列出來的事件，若改了寫進某個欄位的方式（set 的 to 相同、內容不同或增減），
+    /// 讀那個欄位、這次也列出來的報表與它互為相依——只套新事件留舊報表（或反過來）會讓報表照舊語意加總新語意的資料。
+    /// 只看定義結構，不認任何模組或報表代號。回傳 項目 Id → 要一起套的項目 Id。
+    /// </summary>
+    public static Dictionary<string, List<string>> CoupledWriters(
+        IReadOnlyDictionary<string, UpgradeItem> n, IReadOnlyDictionary<string, UpgradeItem> c, IReadOnlySet<string> listed)
+    {
+        var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        bool Both(string id) => listed.Contains(id) && n.ContainsKey(id) && c.ContainsKey(id);
+        var reports = n.Values.Where(i => i.Section == "reports" && Both(i.Id)).ToList();
+        foreach (var e in n.Values.Where(i => i.Section == "events" && Both(i.Id)))
+        {
+            var (now, before) = (WritesOf(e), WritesOf(c[e.Id]));
+            var changed = now.Keys.Union(before.Keys).Where(k => now.GetValueOrDefault(k) != before.GetValueOrDefault(k)).ToHashSet();
+            if (changed.Count == 0) continue;
+            foreach (var r in reports.Where(r => r.Refs.Overlaps(changed) || c[r.Id].Refs.Overlaps(changed)))
+            {
+                (result.TryGetValue(e.Id, out var a) ? a : result[e.Id] = []).Add(r.Id);
+                (result.TryGetValue(r.Id, out var b) ? b : result[r.Id] = []).Add(e.Id);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>事件各 set 項寫進的欄位（限定名）→ 該項定義原文；同一欄位多處寫入時串起來比。</summary>
+    private static Dictionary<string, string> WritesOf(UpgradeItem e)
+    {
+        var writes = new Dictionary<string, string>(StringComparer.Ordinal);
+        void Walk(JsonNode? node)
+        {
+            switch (node)
+            {
+                case JsonObject o:
+                    if (o["set"] is JsonArray set)
+                        foreach (var entry in set.OfType<JsonObject>())
+                            if (entry["to"] is JsonValue v && v.TryGetValue<string>(out var to) && to.Contains('.'))
+                                writes[to] = writes.TryGetValue(to, out var prior) ? prior + "|" + entry.ToJsonString() : entry.ToJsonString();
+                    foreach (var (_, child) in o) Walk(child);
+                    break;
+                case JsonArray a:
+                    foreach (var child in a) Walk(child);
+                    break;
+            }
+        }
+        foreach (var (_, value) in e.Props) Walk(value);
+        return writes;
+    }
+
     public static bool References(UpgradeItem item, UpgradeItem target)
     {
         var colon = target.Id.IndexOf(':');

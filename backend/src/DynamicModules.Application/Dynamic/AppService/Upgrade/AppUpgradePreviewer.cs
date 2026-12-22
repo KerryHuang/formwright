@@ -595,11 +595,15 @@ public sealed class AppUpgradePreviewer(
         var hidden = subsumedNew.Where(x => !promoted.Contains(x.Id)).Select(x => (Item: x, Top: ListedAncestor(x))).ToList();
         foreach (var (sub, top) in hidden)
             if (top is not null && listedIds.Contains(top)) missing.Add((sub, top));
+        var coupled = UpgradeItems.CoupledWriters(N, C, listedIds);
         List<string> DependsOn(UpgradeItem item)
         {
             var sources = hidden.Where(h => h.Top == item.Id).Select(h => h.Item).Prepend(item).ToList();
             var deps = missing.Where(m => m.Listed != item.Id && sources.Any(s => m.Target.Id != s.Id && UpgradeItems.References(s, m.Target)))
                 .Select(m => m.Listed).Distinct().ToList();
+            // 改了寫入方式的事件與讀那個欄位、這次也改了的報表互為相依，一起套或都不套（fl1 審查 P1-05）
+            foreach (var other in coupled.GetValueOrDefault(item.Id) ?? [])
+                if (!deps.Contains(other)) deps.Add(other);
             if (promoted.Contains(item.Id) && ListedAncestor(item) is { } block && !deps.Contains(block)) deps.Insert(0, block);
             // 這次才加上需簽核的轉移，依賴目標上的流程（T43 第 2 點）；現況目標上已經有流程時第一趟就能帶，不加
             foreach (var flow in sources.Where(x => x.Id.StartsWith("transition:", StringComparison.Ordinal)).SelectMany(ApprovalFlowsFor))

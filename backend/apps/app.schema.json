@@ -198,6 +198,22 @@
         "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore39" } } } } } } }
     },
     {
+      "$comment": "一般積木包（非主檔）的模組欄位：格式 38 以下不收 active；格式 39 起只收 false（退役，fl1 I-02）；與伺服器驗證一致",
+      "if": { "properties": { "formatVersion": { "maximum": 38 }, "manifest": { "not": { "properties": { "kind": { "const": "master" } }, "required": ["kind"] } } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "not": { "required": ["active"] } } } } } } } } } } }
+    },
+    {
+      "$comment": "一般積木包（非主檔）的模組欄位格式 39 起 active 只收 false（退役，fl1 I-02），與伺服器驗證一致",
+      "if": { "properties": { "formatVersion": { "minimum": 39 }, "manifest": { "not": { "properties": { "kind": { "const": "master" } }, "required": ["kind"] } } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "properties": { "active": { "const": false } } } } } } } } } } } }
+    },
+    {
+      "$comment": "整合欄位的 config 不收 editableAfterBooking（入帳後仍可補只收自己模組的表頭欄位），與伺服器驗證一致",
+      "properties": { "integrations": { "items": { "properties": { "fields": { "items": { "properties": { "config": { "not": { "required": ["editableAfterBooking"] } } } } } } } } }
+    },
+    {
       "$comment": "格式 37 以下不收格式 38 的鍵（gr1）：狀態的 editGroups（可修改的群組，K-01），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 37 } }, "required": ["formatVersion"] },
       "then": { "properties": {

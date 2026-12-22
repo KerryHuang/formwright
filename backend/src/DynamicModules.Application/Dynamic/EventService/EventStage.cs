@@ -119,9 +119,10 @@ public class EventStage(
             case "update":
                 if (kind != JournalKind.Modified || before is null) return false;
                 var watched = (t.Watch ?? []).Select(id => $"f_{id}").ToList();
-                return watched.Count == 0
-                    ? Keys(before, after).Any(k => Differs(before, after, k))
-                    : watched.Any(k => Differs(before, after, k));
+                if (watched.Count > 0) return watched.Any(k => Differs(before, after, k));
+                // 沒指定監看＝任何「適用」欄位變更（fl1 審查 P1-02）：入帳後仍可補的註記欄位不是計算或連動的輸入，只補註記不觸發，混改照常觸發
+                var annotations = EventFactLock.AnnotationKeysOf(module);
+                return Keys(before, after).Any(k => !annotations.Contains(k) && Differs(before, after, k));
             case "transition":
                 if (kind != JournalKind.Modified || before is null || module.Workflow is not { } wf) return false;
                 var from = wf.StateOf(before) ?? wf.InitialOptionId;
