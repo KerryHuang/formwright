@@ -31,7 +31,7 @@ public class PrintRecordHandler(
         if (await RecordReadGate.LoadAsync(request.RecordId, records, modules, ct) is not { } loaded) return RecordReadGate.NotFound();
         var (record, module) = loaded;
         // Read 與 PrintExport 缺一不可（被撤銷 Read 就不能靠列印取得資料）；兩者的資料範圍可能不同（共用主檔逐動作範圍），要同時符合
-        var (normal, seen, denied) = await NormalPathAsync(module!, record, ct);
+        var (normal, seen, relaxed, denied) = await NormalPathAsync(module!, record, ct);
         (EffectivePermissions? Permissions, ServiceResult? Denied) perms = (normal, denied);
         var granted = normal is null;
         if (granted)
@@ -88,7 +88,7 @@ public class PrintRecordHandler(
             Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested, RecordScope holderScope)
         {
             var link = ModuleRelations.DetailFieldOf(loop.Module)!.Id;
-            var rowsScope = holderScope.ThroughParent(link);
+            var rowsScope = holderScope.UnderParent(link);
             var rows = await records.ListByRefInScopeAsync(link, holderId.ToString(), rowsScope, ct);
             var rowRefs = await resolver.ResolveAsync(loop.Module, loop.Perms, rows, ct);
             var result = new List<PrintRow>();
@@ -116,24 +116,30 @@ public class PrintRecordHandler(
 
         // 以最終輸出為準：展開後再淨化一次（縱深防禦，即使展開拼出了奇怪的結構也只會輸出白名單內的東西）
         var html = PrintTemplateSanitizer.Sanitize(PrintTemplateEngine.RenderRows(body, Header, key => loops.GetValueOrDefault(key) ?? []));
+        // 明細迴圈都讀完之後再確認一次（#539 修正第二輪，同單筆讀取）：不成立就不輸出已組好的文件、當讀不到
+        if (granted ? await grant.ForRecordAsync(module, record, ct) is null : relaxed && !await grant.StillOpenActorAsync(record, ct))
+            return RecordReadGate.NotFound();
+        if (!await records.StillReadableAsync(record, effective.Records, granted || relaxed, ct)) return RecordReadGate.NotFound();
         var title = WebUtility.HtmlEncode(template.NameI18n.Resolve(lc));
         return ServiceResult.Success(new PrintedDocument(PrintDocument.Wrap(title, html, locale)));
     }
 
-    /// <summary>一般路徑：通過時回權限與範圍判斷那一次查詢讀到的記錄（#539）。</summary>
-    private async Task<(EffectivePermissions? Permissions, Record? Seen, ServiceResult? Denied)> NormalPathAsync(Module module, Record record, CancellationToken ct)
+    /// <summary>一般路徑：通過時回權限與範圍判斷那一次查詢讀到的記錄（#539），以及彙總有沒有因可動作者放寬（#171，輸出後要再確認依據）。</summary>
+    private async Task<(EffectivePermissions? Permissions, Record? Seen, bool Relaxed, ServiceResult? Denied)> NormalPathAsync(Module module, Record record, CancellationToken ct)
     {
         // 沒有 Read 或範圍外：看不到這筆，和不存在相同（#15）；看得到但沒有列印權限才回 403
         var readPerms = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        if (readPerms is null || !await records.InScopeAsync(readPerms, record, ct)) return (null, null, RecordReadGate.NotFound());
+        if (readPerms is null || !await records.InScopeAsync(readPerms, record, ct)) return (null, null, false, RecordReadGate.NotFound());
         var printAccess = await guard.AuthorizeAsync(module, PermissionAction.PrintExport, ct);
-        if (printAccess.Permissions is not { } printPerms) return (null, null, printAccess.Denied!);
+        if (printAccess.Permissions is not { } printPerms) return (null, null, false, printAccess.Denied!);
         // 可動作者的彙總照臨時讀取的來源檢查（#171）；兩個動作各自放寬後再取交集，列印軸的金額權限照舊
-        var perms = (await grant.WithRollupsAsync(module, record, readPerms, PermissionAction.Read, ct))
-            .Within(await grant.WithRollupsAsync(module, record, printPerms, PermissionAction.PrintExport, ct));
+        var (readWide, printWide) = (await grant.WithRollupsAsync(module, record, readPerms, PermissionAction.Read, ct),
+            await grant.WithRollupsAsync(module, record, printPerms, PermissionAction.PrintExport, ct));
+        var perms = readWide.Within(printWide);
+        var relaxed = !ReferenceEquals(readWide, readPerms) || !ReferenceEquals(printWide, printPerms);
         return await records.ReadInScopeAsync(perms, record, ct) is { } seen
-            ? (perms, seen, null)
-            : (null, null, ServiceResult.NotFound(RecordMapper.RecordNotFound));
+            ? (perms, seen, relaxed, null)
+            : (null, null, false, ServiceResult.NotFound(RecordMapper.RecordNotFound));
     }
 
     private static Dictionary<string, Field> VisibleFields(Module module, EffectivePermissions perms) =>

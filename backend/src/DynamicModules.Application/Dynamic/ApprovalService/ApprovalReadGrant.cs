@@ -62,6 +62,22 @@ public sealed class ApprovalReadGrant(
         }
     }
 
+    /// <summary>
+    /// 彙總放寬的依據仍成立：使用者還是這筆 open 任務的可動作者（#539 修正第二輪）。單筆讀取、列印組好回應之後再確認一次，
+    /// 放寬之後簽核結束就不回放寬後的內容。查詢失敗當不成立（fail closed）。
+    /// </summary>
+    public async Task<bool> StillOpenActorAsync(Record record, CancellationToken ct)
+    {
+        try
+        {
+            return await repo.IsOpenActorAsync(record.Id, user.UserId, ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     internal static bool HidesRollups(Module module, EffectivePermissions p) =>
         module.Blocks.SelectMany(b => b.Fields).Any(f => f.Type == FieldType.Rollup && p.HiddenFieldIds.Contains(f.Id));
 

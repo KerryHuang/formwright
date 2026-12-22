@@ -148,7 +148,7 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         async Task<IReadOnlyList<Record>> ScopedLinesAsync(IReadOnlyList<Record> found) =>
             both is null || found.Count == 0 ? found
                 : (await records.ListInScopeAsync(scope.LineModule.Id, found.Select(l => l.Id).ToList(),
-                    scope.HeaderMode ? both : both.ThroughParent(scope.ParentField!.Id), ct)).Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
+                    scope.HeaderMode ? both : both.UnderParent(scope.ParentField!.Id), ct)).Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
         if (onlyLineId is { } only)
         {
             lines = await ScopedLinesAsync(await records.ListByIdsAsync(scope.LineModule.Id, [only], ct));

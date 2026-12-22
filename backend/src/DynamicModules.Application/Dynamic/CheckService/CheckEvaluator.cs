@@ -278,7 +278,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         if (!p.RootViews.TryGetValue(root.Id, out var view)) p.RootViews[root.Id] = view = await disclosure.ModuleViewAsync(root, ct);
         if (view is null) return Done(null);
         var scope = view.Records;
-        for (var i = links.Count - 1; i >= 0; i--) scope = scope.ThroughParent(links[i]);
+        for (var i = links.Count - 1; i >= 0; i--) scope = scope.UnderParent(links[i]);
         return Done((await records.ListInScopeAsync(module.Id, [id], scope, ct)).FirstOrDefault(r => !r.DeleteFlag));
     }
 

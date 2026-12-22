@@ -72,8 +72,9 @@ public class ExplodeStructureHandler(
         var valuesById = headers.ToDictionary(h => h.Id, h => h.Values);
         valuesById[root.Id] = rootValues;
 
-        // 明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）：表頭判斷完範圍、再讀明細之間表頭移出範圍就不展開
-        var linesScope = perms.Records.And(linePerms.Records).ThroughParent(st.LinesParent.Id);
+        // 明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）；一律查表頭未刪除且在範圍內（修正第二輪）
+        var linesScope = perms.Records.And(linePerms.Records).UnderParent(st.LinesParent.Id);
+        var expanded = new HashSet<long>();
         var rows = new List<ExplodeRow>();
         var titles = new Dictionary<long, string>();
         try
@@ -84,6 +85,10 @@ public class ExplodeStructureHandler(
         {
             return ServiceResult.Conflict(MessageRef.Of(MessageText.StructureExplodeTooLarge, MaxRows), MessageText.StructureExplodeTooLarge);
         }
+        // 展開完再確認展開過的表頭都還讀得到（#539 修正第二輪）：中途有表頭移出範圍或被刪除時明細會少一段，不回內容不完整的結果，
+        // 與根記錄讀不到同一個 404
+        if ((await records.ListVisibleIdsAsync(st.Header.Id, expanded.ToList(), perms.Records.And(linePerms.Records), ct)).Count != expanded.Count)
+            return Unreadable();
         var outputId = ResolvedStructure.RefId(rootValues.GetValueOrDefault(st.Output.Key));
         var title = st.Header.TitleVisibleTo(perms) ? root.Title : "";
         return ServiceResult.Success(new ExplodeResponse(st.Code, root.Id, title, LabelOf(rootValues), outputId,
@@ -102,6 +107,7 @@ public class ExplodeStructureHandler(
         async Task ExpandAsync(long headerId, decimal parentQty, int level, HashSet<long> path)
         {
             if (level > StructureGraph.MaxDepth + 1) return;
+            expanded.Add(headerId);
             var values = valuesById[headerId];
             var baseQty = ResolvedStructure.Number(values.GetValueOrDefault(st.Base.Key)) ?? 0;
             var lines = (await records.ListByRefInScopeAsync(st.LinesParent.Id, headerId.ToString(CultureInfo.InvariantCulture), linesScope, ct))

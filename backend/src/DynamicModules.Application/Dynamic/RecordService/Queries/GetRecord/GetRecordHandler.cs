@@ -53,7 +53,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         var refs = referenceAccess is null
             ? await resolver.ResolveAsync(module, p, [record], ct)
             : await resolver.ResolveAsync(module, p, [record], referenceAccess, ct);
-        return ServiceResult.Success(record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id))
+        var response = record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id))
             with
             {
                 Details = await details.ReadAsync(module, record, PermissionAction.Read, ct,
@@ -75,7 +75,15 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
                 CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null,
                 Actions = granted ? null : await actions.AvailableAsync(record, module, ct) is { Count: > 0 } runnable ? runnable : null
-            });
+            };
+        // 組好整份回應（表頭、明細、子表）之後再確認一次（#539 修正第二輪），不成立就不回已組好的內容、當讀不到：
+        // 表頭仍在範圍內（組回應途中移出範圍時明細已經少了）；臨時讀取權仍成立、彙總放寬的依據（可動作者）仍成立，且版本和輸出的相同
+        var bound = granted || rollupsRelaxed;
+        if (granted ? await grant.ForRecordAsync(module, record, ct) is null : rollupsRelaxed && !await grant.StillOpenActorAsync(record, ct))
+            return ServiceResult.NotFound(RecordMapper.RecordNotFound);
+        if (!await records.StillReadableAsync(record, granted ? RecordScope.All : p.Records, bound, ct))
+            return ServiceResult.NotFound(RecordMapper.RecordNotFound);
+        return ServiceResult.Success(response);
     }
 
     private async Task<IReadOnlyList<string>?> LockedByReferenceAsync(Module module, Record record, EffectivePermissions p, CancellationToken ct)

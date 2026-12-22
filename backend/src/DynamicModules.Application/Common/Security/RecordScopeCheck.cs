@@ -69,4 +69,13 @@ public static class RecordScopeCheck
     public static async Task<Record?> SameVersionAsync(this IRecordRepository records, Record located, CancellationToken ct) =>
         (await records.ListInScopeAsync(located.ModuleId, [located.Id], RecordScope.All, ct))
             .FirstOrDefault(r => !r.DeleteFlag && r.RowVersion == located.RowVersion);
+
+    /// <summary>
+    /// 單筆讀取、列印把表頭、明細、子表都組好之後用（#539 修正第二輪）：這筆仍未刪除且在 <paramref name="scope"/> 內，
+    /// <paramref name="sameVersion"/> 時版本（RowVersion）還要和輸出的 <paramref name="output"/> 相同。不成立時呼叫端不回已組好的內容，當讀不到（404）：
+    /// 組回應途中表頭移出範圍時明細已經少了，臨時讀取權或彙總放寬的依據也只對授權當下的版本成立。
+    /// </summary>
+    public static async Task<bool> StillReadableAsync(this IRecordRepository records, Record output, RecordScope scope, bool sameVersion, CancellationToken ct) =>
+        (await records.ListInScopeAsync(output.ModuleId, [output.Id], scope, ct))
+            .Any(r => !r.DeleteFlag && (!sameVersion || r.RowVersion == output.RowVersion));
 }

@@ -39,7 +39,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             var p = permissionsOf is not null ? await permissionsOf(child) : (await guard.AuthorizeDetailAsync(parent, child, action, ct)).Permissions;
             if (p is null) continue;
             var parentField = ModuleRelations.DetailFieldOf(child)!;
-            var rowsScope = (parentScope ?? p.RowsScope(parent)).ThroughParent(parentField.Id);
+            var rowsScope = (parentScope ?? p.RowsScope(parent)).UnderParent(parentField.Id);
             var rows = action == PermissionAction.Read
                 ? await records.ListByRefInScopeAsync(parentField.Id, parentRecord.Id.ToString(), rowsScope, ct)
                 : await records.ListByRefAsync(parentField.Id, parentRecord.Id.ToString(), ct);

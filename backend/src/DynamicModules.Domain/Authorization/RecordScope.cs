@@ -88,4 +88,12 @@ public static class RecordScopes
     public static RecordScope ThroughParent(this RecordScope header, long linkFieldId) =>
         header.IsAll || header.Clauses.All(c => c.All(t => t is OwnerIn)) ? header
             : RecordScope.AnyOf([new ParentIn(linkFieldId, header)]);
+
+    /// <summary>
+    /// 同 <see cref="ThroughParent"/>，但一律經明細欄位回到上層記錄判斷（#539 修正第二輪）：範圍不限或只有建立者條件時也查上層記錄
+    /// 未刪除且在 <paramref name="header"/> 範圍內，建立者比對的是上層記錄的建立者。讀者要拿明細列的值回應、需要證明查詢當下上層記錄
+    /// 仍存在且讀得到時用；表頭已刪除、明細沒有上層參照、只改了表頭主體而明細建立者沒跟著改的列都不成立。多層子表把上一層的結果再傳進來。
+    /// </summary>
+    public static RecordScope UnderParent(this RecordScope header, long linkFieldId) =>
+        RecordScope.AnyOf([new ParentIn(linkFieldId, header)]);
 }

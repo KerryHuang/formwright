@@ -115,7 +115,7 @@ public class ReferenceResolver(
         // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）。列與表頭都只採帶範圍那次查詢的值（#538；
         // 列的部分 #539 修正第一輪）：列以「範圍經明細欄位回到表頭」一次查，表頭標題再以表頭範圍一次查
         var both = headerPerms.Records.And(linePerms.Records);
-        var lines = (await records.ListInScopeAsync(lineModule.Id, ids, both.ThroughParent(parentField.Id), ct)).Where(r => !r.DeleteFlag)
+        var lines = (await records.ListInScopeAsync(lineModule.Id, ids, both.UnderParent(parentField.Id), ct)).Where(r => !r.DeleteFlag)
             .ToDictionary(r => r.Id, r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson)));
         // 範圍外的列只用來分辨 restricted（表頭還在）與 missing（列或表頭已刪除），值不回給讀者
         var missed = ids.Where(id => !lines.ContainsKey(id)).Distinct().ToList();
