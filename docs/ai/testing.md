@@ -51,7 +51,7 @@ bunx playwright test tests/task.spec.ts   # 沒改產品程式時不必重建
 
 - 伺服器：Testcontainers 起 `postgres:16-alpine`（要 Docker Desktop、OrbStack 或 colima），一個測試行程一個容器，跑完自動清掉。設了 `FORMWRIGHT_TEST_PG`（可以 `CREATE DATABASE` 的連線字串，例如 Homebrew 裝的本機 PostgreSQL）就改用它、不起容器。
 - 資料隔離：第一次用到時建樣板資料庫並套 migration，之後每個 `TestDb`／`TestApp` 從樣板複製一個資料庫、結束時刪掉。
-- 分類（xUnit trait）：`Category=Postgres` 是雙跑集，gate 在 SQLite 全套之外另在 PostgreSQL 上跑這一組；`Category=SqliteOnly` 只在 SQLite 有意義（要寫原因）。只在 PostgreSQL 有意義的案例用 `[PostgresFact]`，SQLite 跑時略過。
+- 分類（xUnit trait）：`Category=Postgres` 是雙跑集，夜間全套在 SQLite 之外另在 PostgreSQL 上跑這一組；`Category=SqliteOnly` 只在 SQLite 有意義（要寫原因）。只在 PostgreSQL 有意義的案例用 `[PostgresFact]`，SQLite 跑時略過。
 - **規則**：新增或修改 repository、並行、raw SQL、migration 相關的測試，類別加 `[Trait("Category", "Postgres")]` 進雙跑集，並在 PostgreSQL 跑過一次。raw SQL 的識別字一律加雙引號。
 - 並行測試要證明「不靠序列化也正確」時，`TestApp` 設 `WithoutWriteSerialization = true`（無鎖模式：閘門與全庫鎖都不做事，只在 PostgreSQL 有作用），例如 `SchedulerNoLockTests`。
 - 自己組 DI 的 ApplicationTests 用 `TestDb.AddProviderServices(services)` 註冊方言與交易管理，不直接寫 `SqliteDialect`／`EfTransactionManager`。
@@ -61,7 +61,7 @@ bunx playwright test tests/task.spec.ts   # 沒改產品程式時不必重建
 cd backend
 # 窄範圍：一個類別在 PostgreSQL 上跑
 FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filter "FullyQualifiedName~Ops.SchedulerTests"
-# 雙跑集（gate 的 PostgreSQL 步驟）；命令列 filter 會蓋掉 csproj 的預設，要自己再排除 Benchmark
+# 雙跑集（夜間全套的 PostgreSQL 步驟）；命令列 filter 會蓋掉 csproj 的預設，要自己再排除 Benchmark
 FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.ApplicationTests --filter "Category=Postgres&Category!=SqliteOnly&Category!=Benchmark"
 FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filter "Category=Postgres&Category!=SqliteOnly&Category!=Benchmark"
 ```
@@ -82,14 +82,15 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 ## 合併前：gate（GitHub Actions）
 
-功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案、PostgreSQL 雙跑集（ApplicationTests 一個 job、WebAPITests 切 3 份）、前端 test／typecheck／build 分開平行跑，另有 Playwright 主線；範圍依改動決定（只改文件不跑、只改前端只跑前端與主線、其他全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
+功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案（只跑 SQLite，WebAPITests 切 8 份）、前端 test／typecheck／build 分開平行跑，另有 Playwright 主線；範圍依改動決定（只改文件不跑、只改前端只跑前端與主線、其他全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
 
 - 公開 repo：推分支前先跑外洩掃描。
+- PostgreSQL 雙跑集不在推分支時跑，改由夜間全套（`nightly.yml`，每天台北 00:00）對 main 跑。動到 `DynamicModules.Persistence.Postgres`、migration、交易或鎖的段，合併前手動跑一次含 PostgreSQL 的全套，等它綠燈：`gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`。
 - 本機完整 gate `bash scripts/unattended/gate.sh <worktree 絕對路徑>` 留作備援；跑的時候同一台機器不跑其他測試或 build。
 - 分片依 `scripts/ci/shard-weights.tsv` 的類別秒數分配。新增吃 Demo 快照（`DemoSnapshot`、`DemoGeneratedFixture`）的類別，要在表裡加一列並在第三欄填 `demo-a` 或 `demo-b`；沒加的話，它所在的那份會多產生一次快照（CI 上約 12 分鐘）。規則見 `scripts/ci/shard-tests.sh` 開頭。
 - 單一測試類別在 CI 上超過約 4 分鐘（看分片輸出的「最耗時的類別」）就拆成巢狀子類別，做法與驗證見 [CI 流程](../ci.md) 的「切份」。
 - 細節與失敗處理見 `formwright-ship` skill（`.claude/skills/formwright-ship/SKILL.md`）。
-- 三條 workflow（gate、Demo 每日部署、官網）的整體流程見 [CI 流程](../ci.md)。
+- 各 workflow（gate、夜間全套、Demo 每日部署、官網）的整體流程見 [CI 流程](../ci.md)。
 
 ## 異常判讀
 
