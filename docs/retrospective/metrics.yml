@@ -101,8 +101,12 @@ metrics:
     criterion: 2026-12-05 至 2026-12-19，程式碼或計畫審查 3 輪以上的段 ≤4（11-21～12-05 為 14 段）
     due: {date: "2026-12-19"}
     if_not: 自查改由 hook 在交回時檢查
-    status: open
-    checks: []
+    status: failed
+    checks:
+      - date: "2026-12-22"
+        verdict: failed
+        evidence: "12-05～12-19 ≥3 輪的段 9 個（s3c4 6、s3c5 5、s3c1 5、s3c6 4、s4p1 4、#502 4、tx1a、txh、s3b1 各 3；s2g4、s2g5 只有 commit 可查，算進去 11）。第 2 輪後必修 28 項：修正引入 12、只修一半 11、首輪漏抓 4、範圍改變 1。多輪的來源在修正端，不在起草端；if_not（hook 檢查起草自查）方向不對，不採"
+        report: 20261222-dev-slowness/report.md
   - id: M-20261205-05
     source: 20261205-autopilot-plugharbor-2w/report.md（追加：使用者 12-05 20:14 不閒置／併批要求）
     layer: workspace:unattended（Stop hook 擋閒置）
@@ -110,8 +114,12 @@ metrics:
     criterion: 新版上線後 7 天，主 session「結束回合後 ≥10 分鐘才被通知叫醒」的累計時數，換算成每 7 天 ≤27 小時（基準：11-21～12-05 為 107 小時，約 53.5 小時／7 天）
     due: {date: "2026-12-19"}
     if_not: Stop hook 放行條件太寬，檢查帳本格式比對
-    status: open
-    checks: []
+    status: passed
+    checks:
+      - date: "2026-12-22"
+        verdict: passed
+        evidence: "12-12～12-19 主 session 系統叫醒且間隔 ≥10 分的有 21 次，共 7.57 小時；延伸到 12-22 約 7.9 小時／7 天，最長一次 45 分。基準的量法沒有記載，口徑可能不同；12-18～12-21 的 58 小時是使用者指示暫停，不計"
+        report: 20261222-dev-slowness/report.md
   - id: M-20261205-06
     source: 20261205-autopilot-plugharbor-2w/report.md（追加）
     layer: workspace:unattended（area 標籤歸併）
@@ -146,5 +154,32 @@ metrics:
     criterion: 2026-12-16 之後 14 天，帳本「換新：失敗」而 /clear 其實已生效的次數為 0
     due: {date: "2026-12-30"}
     if_not: 失敗判定改由 SessionStart hook 回報
+    status: open
+    checks: []
+  - id: M-20261222-01
+    source: 20261222-dev-slowness/report.md
+    layer: agent-ops:unattended 修正派工＋專案 review-checklist（修正端要修整類）
+    metric: 修正品質
+    criterion: 2026-12-22 之後 14 天，第 2 輪後的審查必修中「修正引入」加「只修一半」的占比 ≤40%（基準 23/28＝82%），且審查 ≥3 輪的段 ≤2
+    due: {date: "2027-01-05"}
+    if_not: 修正改由原實作者在同一個 worker 接續，複審前先由腳本列出同類位置
+    status: open
+    checks: []
+  - id: M-20261222-02
+    source: 20261222-dev-slowness/report.md
+    layer: 專案核心（欄位可見性單一關卡）
+    metric: 隱藏欄位外洩類必修
+    criterion: 2027-01-05～2027-01-19 的審查必修中，隱藏欄位外洩類 ≤5 項（基準 12-08～12-22 為 22 項）
+    due: {date: "2027-01-19"}
+    if_not: 關卡沒有涵蓋到的讀取路徑列清單，補進架構測試
+    status: open
+    checks: []
+  - id: M-20261222-03
+    source: 20261222-dev-slowness/report.md
+    layer: 專案層（走查與修正並行、CI 分片）
+    metric: 大段開工到合併的耗時
+    criterion: 2026-12-22 之後 14 天合併的大段（有 ≥2 張子票的段），開工到合併的中位數 ≤6 小時（基準 s3c4～gr1 約 10.5 小時）
+    due: {date: "2027-01-05"}
+    if_not: 拆解每輪耗時，找出新的最大段
     status: open
     checks: []
