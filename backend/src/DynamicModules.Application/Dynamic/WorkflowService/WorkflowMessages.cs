@@ -16,6 +16,10 @@ public static class WorkflowMessages
     /// <summary>轉換的兩端、重複、群組錯誤；條數超過上限改用 <see cref="TooManyTransitions"/>。</summary>
     public const string Transitions = "轉移的兩端必須是不同的狀態、不重複，群組必須存在";
 
+    /// <summary>刪群組被擋：它是這些轉移唯一能推進的群組（#534）；每項是「模組：起 → 迄」。</summary>
+    public static string OnlyGroupOfTransitions(IEnumerable<string> transitions) =>
+        $"這個群組是下列狀態轉移唯一能推進的群組，刪除後有修改權限的人都能推進，請先到狀態流程改選群組：{string.Join("、", transitions)}";
+
     /// <summary>轉換條數超過上限（四語，使用者 2026-11-20 裁決另給帶上限的訊息）。</summary>
     public static MessageRef TooManyTransitions(int max) => MessageRef.Of(MessageText.WorkflowTooManyTransitions, max);
 
