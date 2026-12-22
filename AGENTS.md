@@ -43,6 +43,7 @@ ERP 是產品目標，也是核心的壓力測試：做不出來的地方，就�
 - **只跑相關測試**：`dotnet test <測試專案> --filter <類名>`；全套與 gate 一次只跑一個，不和其他吃 CPU 的測試並行；例外是窄範圍 vitest 加 `--maxWorkers=2` 可以同時跑（使用者裁決）。細節見 `docs/ai/testing.md`。
 - **上線流程**（gate → 本機走查 → 外洩掃描 → fast-forward 推 main；Demo 每天 02:00 排程部署，推完不等部署）用 `formwright-ship` skill；瀏覽器驗證用 `formwright-demo-verify` skill。
 - **流程主從**：自動駕駛（`agent-ops:unattended`）時照它的流程——設計夠細就不另寫實作計畫、不審計畫，整段交一個實作者；業務邊界複雜的設計題先由 `lifecycle:domain-advisor` 審。使用者在場手動開工才走 `lifecycle:implement`（使用者裁決）。
+- **能並行就並行、能合批就合批**（使用者 2026-12-22 裁決，求快）：彼此沒有共用檔（清單見 `.plugharbor/unattended.md`「不並行的工作」）的工作各開 worktree 同時做，交付線不設條數上限；同一 area、會改同一批檔、或規模小的票合成一批，一次實作、一次審查、一次 CI。CI 不為單一小項單獨跑：等同批或同線的修正、權重調整一起推再跑；修正輪也是累積成一個 commit 範圍再推。本機重測試照舊經測試鎖排隊。
 - **有畫面的改動**合併前要在本機（`scripts/unattended/local-demo.sh`）的 390、820、1366、1920 四種寬度驗過，不得橫向捲動。
 - **git**：逐檔 `git add`，不用 `-A`／`.`、不用 `--no-verify`、不 force push、不 merge commit。
 - **Demo 資料**：有使用者看得到的功能或行為的段，合併前 Demo 種子要能示範成功路徑與主要失敗分支（被擋、退回、停用、個人化）；純後端、維運段在交付說明寫「無可示範」。改種子前照 `.claude/rules/backend.md` 先 grep 既有斷言（使用者裁決）。
