@@ -21,7 +21,7 @@ public sealed record SuggestionResponse(string BalanceModuleKey, decimal Need, d
 /// 建議列的記錄看不到時只給 Id（標題 null）。沒宣告 suggest 回 404。
 /// </summary>
 public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository ledgers, IDynamicAccessGuard guard,
-    AvailabilityCalculator calculator, AvailabilityAccess access, IRecordRepository records, DueMarks dueMarks)
+    AvailabilityCalculator calculator, AvailabilityAccess access, DueMarks dueMarks)
     : IRequestHandler<GetSuggestionRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetSuggestionRequest request, CancellationToken ct)
@@ -38,7 +38,7 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
         if (request.Need <= 0 || request.Dims.Count != def.Dims.Count - 1 || request.Dims.Any(d => d is null))
             return ServiceResult.Invalid("dims", MessageRef.Of(MessageText.AvailabilityFilterInvalid));
         foreach (var id in request.Dims)
-            if (await records.GetAsync(id!.Value, ct) is not { } dimRecord || !await access.CanSeeAsync(dimRecord, ct)) return ServiceResult.Forbidden();
+            if (await access.VisibleAsync(id!.Value, ct) is null) return ServiceResult.Forbidden();
         // 審查 R2：排序用的是候選記錄（最後一個維度指向的模組）的欄位，順序本身就會透露它們的值；
         // 候選模組要能讀、資料範圍是全部、排序欄位都看得到，否則和可用量一樣回 AvailabilityRestricted（fail closed，不只遮標題）
         if (await CandidatesRestrictedAsync(fields, def, ct))
@@ -59,7 +59,7 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
             if (key is not null)
             {
                 var id = long.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
-                dim = new AvailabilityDim(id, await records.GetAsync(id, ct) is { } r && await access.CanSeeAsync(r, ct) ? r.Title : null)
+                dim = new AvailabilityDim(id, (await access.VisibleAsync(id, ct))?.Title)
                     { DueState = await dueMarks.OfAsync(id, ct) };
             }
             result.Add(new SuggestionRow(dim, qty, onHand));

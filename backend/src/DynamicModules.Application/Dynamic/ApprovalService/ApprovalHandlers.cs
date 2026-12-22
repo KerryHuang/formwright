@@ -215,9 +215,10 @@ internal static class DesignerPreviewInputs
         var values = new Dictionary<string, JsonElement?>();
         if (recordId is { } id)
         {
-            if (await records.GetAsync(id, ct) is not { } record || record.ModuleId != module.Id
+            // 值只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來確認記錄屬於這個模組
+            if (await records.GetAsync(id, ct) is not { } located || located.ModuleId != module.Id
                 || !module.IsReadable() || (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is not { } read
-                || !await records.InScopeAsync(read, record, ct))
+                || await records.ReadInScopeAsync(read, located, ct) is not { } record)
                 return (null, ServiceResult.NotFound(RecordMapper.RecordNotFound));
             values = RecordValueProcessor.Parse(record.ValuesJson);
         }

@@ -46,10 +46,11 @@ public class ExplodeStructureHandler(
             return ServiceResult.NotFound(MessageRef.Of(MessageText.StructureNotFound), MessageText.StructureNotFound);
         // 根記錄讀不到的各種情況回同一個 404：先確認記錄存在、屬於這個代號的結構、表頭模組可讀、在讀取範圍，才看結構欄位與明細權限
         static ServiceResult Unreadable() => ServiceResult.NotFound(MessageRef.Of(MessageText.ResourceNotFound));
-        var root = await records.GetAsync(request.Record, ct);
-        if (root is null || root.DeleteFlag || await catalog.FindAsync(request.Code, root.ModuleId, ct) is not { } st) return Unreadable();
+        var located = await records.GetAsync(request.Record, ct);
+        if (located is null || located.DeleteFlag || await catalog.FindAsync(request.Code, located.ModuleId, ct) is not { } st) return Unreadable();
         var access = await guard.AuthorizeAsync(st.Header, PermissionAction.Read, ct);
-        if (access.Denied is not null || !await records.InScopeAsync(access.Permissions!, st.Header, root, ct)) return Unreadable();
+        // 根記錄的值與標題只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來找結構
+        if (access.Denied is not null || await records.ReadInScopeAsync(access.Permissions!, st.Header, located, ct) is not { } root) return Unreadable();
         var lineAccess = await guard.AuthorizeDetailAsync(st.Header, st.Lines, PermissionAction.Read, ct);
         if (lineAccess.Denied is { } lineDenied) return lineDenied;
         var perms = access.Permissions!;

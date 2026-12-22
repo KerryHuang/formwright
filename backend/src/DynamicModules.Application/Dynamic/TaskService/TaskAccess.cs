@@ -76,12 +76,17 @@ public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules,
             var access = stub is null ? null : await ModuleAccessAsync(stub.ModuleId, byModule, ct);
             frozen = access is null || !access.Module.IsWritable();
             tasksEnabled = access?.Module.TasksEnabled == true;
-            recordVisible = stub is not null && access?.Read is { } read && await records.InScopeAsync(read.Records, stub.ModuleId, stub.Id, ct);
-            recordEditable = recordVisible && access?.Edit is { } edit && await records.InScopeAsync(edit.Records, stub!.ModuleId, stub.Id, ct);
+            // 標題與刪除狀態只採範圍判斷那一次查詢讀到的（#539），不用批次先讀到的摘要；範圍不限時沒有範圍可以在兩次查詢之間改變
+            var seen = stub is null || access?.Read is not { } read ? null
+                : read.Records.IsAll ? stub
+                : (await records.ListInScopeAsync(stub.ModuleId, [stub.Id], read.Records, ct)).FirstOrDefault() is { } r
+                    ? new TaskRecordStub(r.Id, r.ModuleId, r.OwnerUserId, r.Title, r.DeleteFlag) : null;
+            recordVisible = seen is not null;
+            recordEditable = recordVisible && access?.Edit is { } edit && await records.InScopeAsync(edit.Records, seen!.ModuleId, seen.Id, ct);
             recordRef = recordVisible
-                ? new TaskRecordRef(true, access!.Module.Key, stub!.Id,
-                    access.Module.TitleVisibleTo(access.Read!) ? (stub.Deleted ? task.RecordTitleSnapshot : stub.Title) : null,
-                    stub.Deleted)
+                ? new TaskRecordRef(true, access!.Module.Key, seen!.Id,
+                    access.Module.TitleVisibleTo(access.Read!) ? (seen.Deleted ? task.RecordTitleSnapshot : seen.Title) : null,
+                    seen.Deleted)
                 : Hidden;
         }
 
@@ -105,12 +110,13 @@ public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules,
     /// <summary>null 代表 404：記錄不存在、屬於明細模組、模組不可讀、沒有 Read、記錄在範圍外。</summary>
     public async Task<RecordTaskAccess?> ForRecordAsync(long recordId, CancellationToken ct)
     {
-        var record = await records.GetAsync(recordId, ct);
-        if (record is null) return null;
-        var module = await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct);
+        var located = await records.GetAsync(recordId, ct);
+        if (located is null) return null;
+        var module = await modules.GetByIdAsync(located.ModuleId, includeChildren: true, ct);
         if (!module.IsReadable() || ModuleRelations.IsDetail(module)) return null;
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        if (read is null || !await records.InScopeAsync(read, record, ct)) return null;
+        // 交出的記錄（標題快照、手動規則的條件）只採範圍判斷那一次查詢讀到的（#539）
+        if (read is null || await records.ReadInScopeAsync(read, located, ct) is not { } record) return null;
         var edit = (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions;
         var canEditTasks = edit is not null && await records.InScopeAsync(edit, record, ct);
         return new RecordTaskAccess(record, module, module.IsWritable(), canEditTasks, module.TitleVisibleTo(read));

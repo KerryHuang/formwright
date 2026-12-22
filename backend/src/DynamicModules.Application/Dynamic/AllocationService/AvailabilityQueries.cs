@@ -85,20 +85,26 @@ public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard g
 
     /// <summary>
     /// 維度記錄（例：品項）上單位欄位所指的單位名稱：維度記錄、它上面的單位欄位（沒被隱藏）、單位記錄都要看得到，否則 null（複審 R1b）。
+    /// <paramref name="seenDim"/> 要是 <see cref="VisibleAsync"/> 交出的（帶範圍那次查詢讀到的）記錄。
     /// </summary>
-    public async Task<string?> UnitTitleAsync(AllocationSetup s, Record dimRecord, IRecordRepository records, CancellationToken ct)
+    public async Task<string?> UnitTitleAsync(AllocationSetup s, Record seenDim, CancellationToken ct)
     {
-        if (s.BalanceDef.UnitFieldId is not { } uf || !await CanSeeAsync(dimRecord, ct)) return null;
-        var module = await modules.GetByIdAsync(dimRecord.ModuleId, includeChildren: true, ct);
+        if (s.BalanceDef.UnitFieldId is not { } uf) return null;
+        var module = await modules.GetByIdAsync(seenDim.ModuleId, includeChildren: true, ct);
         if (module?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == uf) is not { } unitField
-            || await ReadPermissionsAsync(dimRecord.ModuleId, ct) is not { } p || !p.CanSee(unitField)) return null;
-        return EventService.EffectApplier.ReferenceId(RecordService.RecordValueProcessor.Parse(dimRecord.ValuesJson).GetValueOrDefault(unitField.Key)) is { } unitId
-            && await records.GetAsync(unitId, ct) is { } u && await CanSeeAsync(u, ct) ? u.Title : null;
+            || await ReadPermissionsAsync(seenDim.ModuleId, ct) is not { } p || !p.CanSee(unitField)) return null;
+        return EventService.EffectApplier.ReferenceId(RecordService.RecordValueProcessor.Parse(seenDim.ValuesJson).GetValueOrDefault(unitField.Key)) is { } unitId
+            && await VisibleAsync(unitId, ct) is { } u ? u.Title : null;
     }
 
-    /// <summary>呼叫者看得到這筆記錄：模組可讀、記錄在資料範圍內；讀不到權限當看不到。</summary>
-    public async Task<bool> CanSeeAsync(Record record, CancellationToken ct) =>
-        await ReadPermissionsAsync(record.ModuleId, ct) is { } p && !record.DeleteFlag && await records.InScopeAsync(p, record, ct);
+    /// <summary>
+    /// 呼叫者看得到的那筆記錄：模組可讀、記錄未刪除且在資料範圍內；讀不到權限當看不到（null）。
+    /// 範圍判斷與取值同一次查詢，交出那次讀到的記錄（#539）；第一次讀取只用來定位所屬模組，它的值不回給呼叫者。
+    /// </summary>
+    public async Task<Record?> VisibleAsync(long id, CancellationToken ct) =>
+        await records.GetAsync(id, ct) is { } located && await ReadPermissionsAsync(located.ModuleId, ct) is { } p
+            ? await records.ReadInScopeAsync(p, located, ct)
+            : null;
 
     /// <summary>呼叫者對模組的讀取權限；不能讀回 null。</summary>
     public async Task<EffectivePermissions?> ReadPermissionsAsync(long moduleId, CancellationToken ct)
@@ -137,14 +143,14 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
             groupFields = main.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && f.Config.IsFilterable && mainPermissions.CanSee(f)
                 && (f.Type == FieldType.Enum || f is { Type: FieldType.Reference, Config.RefTarget.Kind: ReferenceTarget.ModuleKind } && f.Config.Relation is null or ReferenceRelation.Lookup)).ToList();
             foreach (var id in firstIds)
-                if (await records.GetAsync(id, ct) is { } r && await access.CanSeeAsync(r, ct)) values[id] = RecordService.RecordValueProcessor.Parse(r.ValuesJson);
+                if (await access.VisibleAsync(id, ct) is { } r) values[id] = RecordService.RecordValueProcessor.Parse(r.ValuesJson);
             foreach (var f in groupFields)
             {
                 var options = new Dictionary<string, string?>();
                 foreach (var v in values.Values.Select(x => ValueText(x.GetValueOrDefault(f.Key))).OfType<string>().Distinct())
                     options[v] = f.Type == FieldType.Enum
                         ? f.Options.FirstOrDefault(o => $"opt_{o.Id}" == v)?.LabelI18n.Resolve(requestLocale.Current)
-                        : await records.GetAsync(long.Parse(v, CultureInfo.InvariantCulture), ct) is { } target && await access.CanSeeAsync(target, ct) ? target.Title : null;
+                        : (await access.VisibleAsync(long.Parse(v, CultureInfo.InvariantCulture), ct))?.Title;
                 filters.Add(new AvailabilityFilter(f.Id.ToString(CultureInfo.InvariantCulture), f.LabelI18n,
                     options.Select(o => new AvailabilityFilterOption(o.Key, o.Value)).OrderBy(o => o.Title ?? "", StringComparer.Ordinal).ToList()));
             }
@@ -203,15 +209,17 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         if (cache.TryGetValue(id, out var hit)) return hit;
         var record = await records.GetAsync(id, ct);
         if (record is null) return cache[id] = (null, null, null);
+        // 看得到時標題、單位都取自帶範圍那次查詢讀到的（#539）；看不到時單位 Id 只在內部判斷合計，不回給呼叫者
+        var seen = await access.VisibleAsync(id, ct);
         var unitId = s.BalanceDef.UnitFieldId is { } uf
-            ? EventService.EffectApplier.ReferenceId(RecordService.RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault($"f_{uf}"))
+            ? EventService.EffectApplier.ReferenceId(RecordService.RecordValueProcessor.Parse((seen ?? record).ValuesJson).GetValueOrDefault($"f_{uf}"))
             : null;
-        if (!await access.CanSeeAsync(record, ct)) return cache[id] = (null, null, unitId);
-        return cache[id] = (record.Title, await access.UnitTitleAsync(s, record, records, ct), unitId);
+        if (seen is null) return cache[id] = (null, null, unitId);
+        return cache[id] = (seen.Title, await access.UnitTitleAsync(s, seen, ct), unitId);
     }
 }
 
-public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculator calculator, IRecordRepository records)
+public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculator calculator)
     : IRequestHandler<GetAvailableRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetAvailableRequest request, CancellationToken ct)
@@ -223,7 +231,7 @@ public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculat
         foreach (var dim in request.Dims)
         {
             if (dim is not { } id) { titled.Add(null); continue; }
-            if (await records.GetAsync(id, ct) is not { } dimRecord || !await access.CanSeeAsync(dimRecord, ct)) return ServiceResult.Forbidden();
+            if (await access.VisibleAsync(id, ct) is not { } dimRecord) return ServiceResult.Forbidden();
             titled.Add(new AvailabilityDim(id, dimRecord.Title));
         }
         var dims = request.Dims.Select(d => d?.ToString(CultureInfo.InvariantCulture)).ToList();
@@ -233,7 +241,7 @@ public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculat
         if (levels.Count == 0) return ServiceResult.Success(new AvailableResponse(null, null, null, null, titled));
         var tightest = levels.MinBy(l => l.Available)!;
         var deepest = levels[^1];
-        var unit = await records.GetAsync(request.Dims[0]!.Value, ct) is { } item ? await access.UnitTitleAsync(setup!, item, records, ct) : null;
+        var unit = await access.VisibleAsync(request.Dims[0]!.Value, ct) is { } item ? await access.UnitTitleAsync(setup!, item, ct) : null;
         return ServiceResult.Success(new AvailableResponse(tightest.Available, deepest.OnHand, deepest.Allocated, unit, titled));
     }
 }

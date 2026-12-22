@@ -162,7 +162,9 @@ public class GetRecordApprovalHandler(
 
         var me = user.UserId;
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        var canRead = read is not null && await records.InScopeAsync(read, record, ct);
+        // 送簽目標依記錄目前狀態判斷：只用範圍判斷那一次查詢讀到的值（#539），不用不帶範圍先讀到的
+        var seen = await records.ReadInScopeAsync(read, record, ct);
+        var canRead = seen is not null;
         // 可動作者的彙總照臨時讀取的來源檢查（#171），歷程遮蔽與記錄頁一致
         if (read is not null) read = await grant.WithRollupsAsync(module, record, read, PermissionAction.Read, ct);
         var manager = await reader.IsManagerAsync(module, record, ct);
@@ -210,7 +212,7 @@ public class GetRecordApprovalHandler(
         var views = visible.Select(i => ApprovalViews.Instance(i, runs, tasks, actions, names, me, writable, manager, hidden, unwritable, module.Workflow, ShowTitle(i), addSignLimit,
             allRuns, allActions, rejectedRunIds, ownStages.GetValueOrDefault(i.Id), fallbackStageName, layouts.GetValueOrDefault(i.Id))).ToList();
         var pending = instances.Any(i => i.Status == ApprovalInstanceStatus.Pending);
-        var targets = canRead ? await reader.SubmitTargetsAsync(module, record, pending, ct) : [];
+        var targets = seen is not null ? await reader.SubmitTargetsAsync(module, seen, pending, ct) : [];
         return ServiceResult.Success(new RecordApprovalResponse(
             views.FirstOrDefault(v => v.Status == ApprovalInstanceStatus.Pending), views.Where(v => v.Status != ApprovalInstanceStatus.Pending).ToList(), targets));
     }

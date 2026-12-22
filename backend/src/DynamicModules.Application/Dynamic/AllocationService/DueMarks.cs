@@ -84,11 +84,10 @@ public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRec
         if (_states.TryGetValue(record.Id, out var known)) return known;
         var (target, rule) = _byTarget![moduleId];
         string? state = null;
-        var view = await ViewAsync(target, record, ct);
-        if (view is not null && !view.HiddenFieldIds.Contains(rule.FieldId)
+        if (await SeenAsync(target, record, ct) is { } seen && seen.View is var view && !view.HiddenFieldIds.Contains(rule.FieldId)
             && (rule.OnlyIf is null || !view.HiddenFieldIds.Contains(rule.OnlyIf.RefFieldId)))
         {
-            var values = RecordValueProcessor.Parse(record.ValuesJson);
+            var values = RecordValueProcessor.Parse(seen.Record.ValuesJson);
             var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
             if (fields.TryGetValue(rule.FieldId, out var dateField) && DateOf(values.GetValueOrDefault(dateField.Key)) is { } date
                 && await OnlyIfHoldsAsync(rule.OnlyIf, fields, values, ct))
@@ -118,15 +117,19 @@ public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRec
         if (!fields.TryGetValue(refFieldId, out var refField) || RefId(values, refField.Key) is not { } id
             || await records.GetAsync(id, ct) is not { } next
             || await modules.GetByIdAsync(next.ModuleId, includeChildren: true, ct) is not { } nextModule
-            || await ViewAsync(nextModule, next, ct) is not { } view || view.HiddenFieldIds.Contains(fieldId)
+            || await SeenAsync(nextModule, next, ct) is not { } seen || seen.View.HiddenFieldIds.Contains(fieldId)
             || nextModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId) is not { } field) return null;
-        return RecordValueProcessor.Parse(next.ValuesJson).GetValueOrDefault(field.Key);
+        return RecordValueProcessor.Parse(seen.Record.ValuesJson).GetValueOrDefault(field.Key);
     }
 
-    private async Task<EffectivePermissions?> ViewAsync(Module module, Record record, CancellationToken ct)
+    /// <summary>
+    /// 讀者看得到這筆時回模組層級權限與範圍判斷那一次查詢讀到的記錄（#539）；標示只依回傳的記錄判斷，
+    /// 傳入的那筆（可能是不帶範圍讀到的）只用來定位。看不到回 null。
+    /// </summary>
+    private async Task<(EffectivePermissions View, Record Record)?> SeenAsync(Module module, Record record, CancellationToken ct)
     {
         if (!_views.TryGetValue(module.Id, out var view)) _views[module.Id] = view = await disclosure.ModuleViewAsync(module, ct);
-        return view is not null && !record.DeleteFlag && await records.InScopeAsync(view, record, ct) ? view : null;
+        return view is not null && !record.DeleteFlag && await records.ReadInScopeAsync(view, record, ct) is { } seen ? (view, seen) : null;
     }
 
     private static long? RefId(IReadOnlyDictionary<string, JsonElement?> values, string key) =>
