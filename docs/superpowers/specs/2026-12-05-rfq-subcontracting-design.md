@@ -297,6 +297,7 @@
 - `blockWhenSet` 加 `transfer.workOrder`（s2g C-22）：生產整合沒在運作時，填了工令的調撥單過帳 409。
 - 整合轉換 `inv-wo-to-transfer`「工令轉委外送料」：來源 `production/workorder`（已發放、生產中、暫停）→ 目標 `transfer`；表頭 `sourceField` `transfer.workOrder`；明細來源 `production/wo-material` → `transfer-line`，數量 `應領量 → qty`（代號以 s4p3 實作為準），複製品項、品名、單位（庫存單位）、換算率 1；追溯 `transfer-line.woMaterial`。調出倉、調入倉在轉換視窗選（調撥單兩個倉必填，同 pb3 D-04 轉進貨選入庫倉）。
 - 剩餘量＝應領量－已轉進未取消調撥單的量（一般已轉量帳，不設履約欄位，D-10）；超轉比例出廠 0，設計器可放寬（多送備品）。
+- 轉換設 `lines.limit: "onConvert"`（s4p K-09，2026-12-23 補）：只在轉換當下限制。不設的話，發放後重算用料讓應領量低於已送出量時，重算會被這條轉換 409 擋下。
 - 把剩料從代工倉調回本公司倉時手動開調撥單、不挑來源用料（不扣回剩餘量），手冊寫明。
 - 工令頁的反向關聯分頁「調撥單 · 工令」列出送料紀錄。
 
