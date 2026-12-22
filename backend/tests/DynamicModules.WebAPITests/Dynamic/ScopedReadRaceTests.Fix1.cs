@@ -302,16 +302,18 @@ public partial class ScopedReadRaceTests
         });
     }
 
-    /// <summary>必修 8：單筆讀取的明細列以「範圍經明細欄位回到表頭」一次查；表頭判斷完範圍之後才移出範圍、改的明細不能帶出。</summary>
+    /// <summary>
+    /// 必修 8：單筆讀取的明細列以「範圍經明細欄位回到表頭」一次查；表頭判斷完範圍之後才移出範圍、改的明細不能帶出。
+    /// 修正第二輪（主控裁決）：組好回應後表頭已不在範圍內，整份當讀不到（404），不回明細少一段的成功回應。
+    /// </summary>
     [Fact]
     public async Task Record_details_are_read_with_the_header_scope_in_one_query()
     {
-        var (_, line, lineTitle, id, lineId) = await SalesDocWithLineAsync();
+        var (_, _, lineTitle, id, lineId) = await SalesDocWithLineAsync();
         MoveOutAfterHeaderCheck(id, lineId, lineTitle);
-        var body = await Body(await _sales.GetAsync($"{Base}/records/{id}"), HttpStatusCode.OK);
+        var body = await Body(await _sales.GetAsync($"{Base}/records/{id}"), HttpStatusCode.NotFound);
         _app.AfterScopeCheck.Should().BeNull("掛鉤要在讀表頭時觸發");
         body.Should().NotContain("機密明細");
-        JsonDocument.Parse(body).RootElement.GetProperty("details").GetProperty(line).GetArrayLength().Should().Be(0, "讀明細時整張單已在範圍外");
     }
 
     /// <summary>必修 8：列印的明細迴圈同上（一般路徑是表頭的 Read∩PrintExport 範圍）。</summary>
@@ -324,7 +326,8 @@ public partial class ScopedReadRaceTests
             key = "race-lines", name = Zh("競態明細"), body = $"<p>{{{{#each {line}}}}}<span>{{{{{lineTitle}}}}}</span>{{{{/each}}}}</p>", active = true
         })).EnsureSuccessStatusCode();
         MoveOutAfterHeaderCheck(id, lineId, lineTitle);
-        var body = await Body(await _sales.GetAsync($"{Base}/records/{id}/print/race-lines"), HttpStatusCode.OK);
+        // 修正第二輪：明細迴圈讀完後表頭已不在範圍內，不輸出不完整的文件（404）
+        var body = await Body(await _sales.GetAsync($"{Base}/records/{id}/print/race-lines"), HttpStatusCode.NotFound);
         _app.AfterScopeCheck.Should().BeNull("掛鉤要在讀表頭時觸發");
         body.Should().NotContain("機密明細");
     }

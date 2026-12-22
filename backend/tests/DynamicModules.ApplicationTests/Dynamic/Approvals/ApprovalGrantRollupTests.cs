@@ -43,7 +43,15 @@ public class ApprovalGrantRollupTests : ApprovalTestBase
         base.ConfigureServices(services);
         services.AddSingleton<IRequestChannel>(_channel);
         services.AddChannelPermissionMasking();
+        // #539 修正第二輪：模擬放寬之後簽核結束（預設不啟用，原樣轉呼叫）
+        var approvals = services.Last(d => d.ServiceType == typeof(IApprovalInstanceRepository));
+        services.Remove(approvals);
+        services.Add(new ServiceDescriptor(typeof(IApprovalInstanceRepository), sp => EndingActor.Wrap(
+            (IApprovalInstanceRepository)(approvals.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, approvals.ImplementationType!)), _actor),
+            approvals.Lifetime));
     }
+
+    private readonly EndingActor.State _actor = new();
 
     private PurchaseRig _r = null!;
     private long _tax, _taxSum, _buyers, _extraRecord;
@@ -460,5 +468,74 @@ public class ApprovalGrantRollupTests : ApprovalTestBase
 
         if (headerActive) body.Values[$"f_{rollup}"]!.Value.GetDecimal().Should().Be(8);
         else body.Values.Should().NotContainKey($"f_{rollup}", "表頭的 program 停用照直接讀取的 guard 算讀不到");
+    }
+    // ───────── #539 修正第二輪：放寬依據在讀取途中不再成立 ─────────
+
+    /// <summary>IApprovalInstanceRepository 的替身：<see cref="State.Armed"/> 時 IsOpenActorAsync 第一次照常，之後一律回 false（模擬放寬之後簽核結束）。</summary>
+    public class EndingActor : System.Reflection.DispatchProxy
+    {
+        public sealed class State
+        {
+            public bool Armed;
+            public int Calls;
+        }
+
+        private IApprovalInstanceRepository _inner = null!;
+        private State _state = null!;
+
+        public static IApprovalInstanceRepository Wrap(IApprovalInstanceRepository inner, State state)
+        {
+            var proxy = Create<IApprovalInstanceRepository, EndingActor>();
+            var self = (EndingActor)(object)proxy;
+            (self._inner, self._state) = (inner, state);
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            if (_state.Armed && method!.Name == nameof(IApprovalInstanceRepository.IsOpenActorAsync) && ++_state.Calls > 1)
+                return Task.FromResult(false);
+            try { return method!.Invoke(_inner, args); }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 一般讀取權＋彙總放寬（#171）：放寬之後、輸出之前簽核結束（不再是可動作者），單筆讀取與列印都不能回放寬後的內容（當讀不到），
+    /// 依據不再成立時沒有授權輸出那些彙總。
+    /// </summary>
+    [Fact]
+    public async Task ActorWithModuleRead_ApprovalEndsDuringRead_RelaxedContentNotReturned()
+    {
+        await Rig();
+        await Permissions(_r.Module, Reader);
+        await AddSheet();
+        var (po, _) = await Pending();
+
+        _actor.Armed = true;
+        As("fin1");
+        var res = await Send(new GetRecordRequest(po));
+        _actor.Calls.Should().BeGreaterThan(1, "輸出前要再確認一次放寬依據");
+        res.IsNotFound.Should().BeTrue("放寬依據在輸出前已不成立：" + Dump(res));
+
+        (_actor.Armed, _actor.Calls) = (true, 0);
+        As("fin1");
+        var printed = await Send(new PrintRecordRequest(po, "po-sheet", "zh-TW"));
+        printed.IsNotFound.Should().BeTrue("列印同樣不輸出：" + Dump(printed));
+        _actor.Armed = false;
+    }
+
+    /// <summary>對照：放寬依據到輸出時都成立，照常輸出放寬後的彙總。</summary>
+    [Fact]
+    public async Task ActorWithModuleRead_ApprovalStillOpen_RelaxedContentReturned()
+    {
+        await Rig();
+        await Permissions(_r.Module, Reader);
+        var (po, _) = await Pending();
+        (await Get("fin1", po)).Values[$"f_{_r.Total}"]!.Value.GetDecimal().Should().Be(1100);
     }
 }

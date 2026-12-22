@@ -90,6 +90,7 @@ public sealed class ScopeHookApp : TestApp
                 IEnumerable<Domain.Entities.Dynamic.Record> rows => rows.Any(r => r.Id == id),
                 IEnumerable<RecordStub> stubs => stubs.Any(s => s.Id == id),
                 IEnumerable<RecordValues> values => values.Any(v => v.Id == id),   // 全量取值（期間鎖定筆數，#539 修正第一輪）
+                IEnumerable<RecordWithPending> pending => pending.Any(v => v.Id == id),   // 帶出進行中簽核的帶範圍查詢（#539 修正第二輪）
                 IReadOnlyDictionary<long, TaskRecordStub> taskStubs => taskStubs.ContainsKey(id),
                 _ => false
             };
