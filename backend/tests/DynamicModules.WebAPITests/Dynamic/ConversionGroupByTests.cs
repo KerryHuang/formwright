@@ -813,6 +813,81 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
     }
 
     /// <summary>
+    /// #538 審查建議（#539 補）：已轉出的目標單在候選查詢之後、帶範圍取值之前被刪除（同時改成倉管的）；
+    /// 刪除狀態也依帶範圍那次查詢判斷，清單不能列出它。
+    /// </summary>
+    [Fact]
+    public async Task Converted_target_deleted_after_the_candidate_query_is_not_listed()
+    {
+        var r = await SetupAsync();
+        var key = "cg-" + Guid.NewGuid().ToString("N")[..8];
+        (await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, null, headerOnly: true))).StatusCode.Should().Be(HttpStatusCode.Created);
+        var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 2));
+        (await ConvertAsync(_admin, s.Id, key)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var target = Targets(r).Single().Id;
+        KeeperOwnOnly(r.Dst);
+
+        _app.HookMethods = [nameof(IRecordRepository.ListByRefAsync)];
+        _app.SkipTouches = 1;
+        _app.AfterScopeCheck = (target, () =>
+        {
+            GiveToKeeper(target, []);
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<Record>().Single(x => x.Id == target).DeleteFlag = true;
+            db.SaveForTests();
+        });
+        try
+        {
+            var res = await _keeper.GetAsync($"{Base}/records/{s.Id}/conversions");
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            _app.AfterScopeCheck.Should().BeNull("掛鉤要在列已轉出單據時觸發");
+            JsonDocument.Parse(body).RootElement.EnumerateArray().Single(c => c.GetProperty("key").GetString() == key)
+                .GetProperty("targets").EnumerateArray().Should().BeEmpty("帶範圍那次查詢讀到的是已刪除");
+        }
+        finally
+        {
+            _app.AfterScopeCheck = null;
+            _app.SkipTouches = 0;
+            _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        }
+    }
+
+    /// <summary>
+    /// #538 審查建議（#539 補）：明細追溯參照的來源表頭，在讀者讀目標單的查詢之間被改成倉管的並改標題；
+    /// 顯示文字只能用帶範圍那次查詢讀到的表頭標題，不能帶出它還在範圍外時的舊標題。
+    /// </summary>
+    [Fact]
+    public async Task Line_trace_header_title_is_read_with_the_scope_check_in_one_query()
+    {
+        var rig = new ConversionQuantityRig(_app);
+        var c = await rig.SetupAsync(lineTrace: true);
+        var key = await rig.DefineAsync(c);
+        var s = await rig.NewSourceAsync(c, "PO-機密", 4);
+        var target = await rig.ConvertAsync(s, key, (s.LineId, 4));
+        KeeperOwnOnly(c.Src);
+
+        _app.HookMethods = [nameof(IRecordRepository.GetAsync), nameof(IRecordRepository.ListExistingAsync),
+            nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        _app.AfterScopeCheck = (s.Id, () => GiveToKeeper(s.Id, new() { [c.SrcTitle] = "PO-公開" }, "PO-公開"));
+        try
+        {
+            var res = await _keeper.GetAsync($"{Base}/records/{target}");
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            _app.AfterScopeCheck.Should().BeNull("掛鉤要在讀來源表頭時觸發");
+            // 目標單自己的標題與明細指回目標表頭的參照是轉換時複製的（讀者看得到目標單），只看明細追溯「來源表頭標題 #列次」那段
+            body.Should().NotContain("PO-機密 #", "改主體前那筆還在範圍外，不能帶出它的舊標題").And.Contain("PO-公開 #");
+        }
+        finally
+        {
+            _app.AfterScopeCheck = null;
+            _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        }
+    }
+
+    /// <summary>
     /// #538：以記錄 id 為入口的讀取（RecordReadGate.ReadAsync）只交出帶範圍那次查詢的記錄。來源單是管理者的（倉管只看自己的），
     /// 第一次讀到它之後、判範圍之前被改成倉管的、補上備註；轉換視窗要補的欄位（inputs）只能依範圍內的值判斷，不能依範圍外時的舊值。
     /// </summary>

@@ -19,7 +19,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 虛構情境：訂單參照往來對象，選了對象帶出電話（fill）、選了買方由預設鏈帶出買方電話。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class ScopedReadRaceTests : IDisposable
+public partial class ScopedReadRaceTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string Sales = "sales01";
@@ -73,13 +73,13 @@ public class ScopedReadRaceTests : IDisposable
             .SelectMany(b => b.GetProperty("fields").EnumerateArray())
             .ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("key").GetString()!);
 
-    private async Task GrantAsync(string module, string scope)
+    private async Task GrantAsync(string module, string scope, bool delete = false, bool printExport = false)
     {
         var salesId = (await JsonOf(await _admin.GetAsync($"{Base}/groups"))).EnumerateArray()
             .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
         var res = await _admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
         {
-            groups = new[] { new { groupId = salesId, privileges = new { read = true, add = true, edit = true, delete = false, printExport = false, pricing = false, approve = false }, scope } },
+            groups = new[] { new { groupId = salesId, privileges = new { read = true, add = true, edit = true, delete, printExport, pricing = false, approve = false }, scope } },
             users = Array.Empty<object>(), fields = Array.Empty<object>(), options = Array.Empty<object>()
         });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());

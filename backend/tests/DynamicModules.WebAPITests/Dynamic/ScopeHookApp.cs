@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 記錄 repository 包一層的測試主機（#525 修正第一、二輪）：<see cref="AfterScopeCheck"/> 設定時，<see cref="HookMethods"/> 裡的查詢
+/// 記錄 repository（#539 起含任務 repository 的記錄 stub）包一層的測試主機（#525 修正第一、二輪）：<see cref="AfterScopeCheck"/> 設定時，<see cref="HookMethods"/> 裡的查詢
 /// 一碰到那筆記錄、查詢完成後就執行一次動作，模擬「這次查詢之後、下一次查詢之前」另一筆交易改了記錄（改主體、改值）。
 /// 讀者路徑若把範圍判斷與取值拆成兩次查詢，就會讀到改動後或改動前不該看到的值。沒設定時原樣轉呼叫。
 /// </summary>
@@ -28,22 +28,32 @@ public sealed class ScopeHookApp : TestApp
     {
         ExtraServices = s =>
         {
-            var original = s.Last(d => d.ServiceType == typeof(IRecordRepository));
-            s.Remove(original);
-            s.Add(new ServiceDescriptor(typeof(IRecordRepository), sp =>
-            {
-                var inner = (IRecordRepository)(original.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!));
-                var proxy = System.Reflection.DispatchProxy.Create<IRecordRepository, ScopeHookRecords>();
-                var hook = (ScopeHookRecords)(object)proxy;
-                (hook.Inner, hook.App, hook.Services) = (inner, this, sp);
-                return proxy;
-            }, original.Lifetime));
+            Wrap<IRecordRepository, ScopeHookRecords>(s);
+            Wrap<ITaskRepository, ScopeHookTasks>(s);   // 任務列的記錄 stub（#539）
         };
     }
 
-    public class ScopeHookRecords : System.Reflection.DispatchProxy
+    private void Wrap<TService, TProxy>(IServiceCollection s) where TService : class where TProxy : ScopeHookProxy
     {
-        public IRecordRepository Inner { get; set; } = null!;
+        var original = s.Last(d => d.ServiceType == typeof(TService));
+        s.Remove(original);
+        s.Add(new ServiceDescriptor(typeof(TService), sp =>
+        {
+            var inner = original.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!);
+            var proxy = System.Reflection.DispatchProxy.Create<TService, TProxy>();
+            var hook = (ScopeHookProxy)(object)proxy;
+            (hook.Inner, hook.App, hook.Services) = (inner, this, sp);
+            return proxy;
+        }, original.Lifetime));
+    }
+
+    public class ScopeHookRecords : ScopeHookProxy;
+
+    public class ScopeHookTasks : ScopeHookProxy;
+
+    public class ScopeHookProxy : System.Reflection.DispatchProxy
+    {
+        public object Inner { get; set; } = null!;
         public ScopeHookApp App { get; set; } = null!;
         public IServiceProvider Services { get; set; } = null!;
 
@@ -79,6 +89,7 @@ public sealed class ScopeHookApp : TestApp
                 Domain.Entities.Dynamic.Record r => r.Id == id,
                 IEnumerable<Domain.Entities.Dynamic.Record> rows => rows.Any(r => r.Id == id),
                 IEnumerable<RecordStub> stubs => stubs.Any(s => s.Id == id),
+                IReadOnlyDictionary<long, TaskRecordStub> taskStubs => taskStubs.ContainsKey(id),
                 _ => false
             };
         }

@@ -17,7 +17,7 @@ public sealed partial class AllocationCoreTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string Thing = "tal-thing", Stock = "tal-stock", Hold = "tal-hold", Doc = "tal-doc", Hold2 = "tal-hold2";
-    private readonly TestApp _app = new();
+    private readonly ScopeHookApp _app = new();   // 沒設掛鉤時原樣轉呼叫；#539 的競態案例用它（AllocationCoreTests.ScopedRead.cs）
     private readonly HttpClient _admin;
 
     public AllocationCoreTests() => _admin = _app.AsUser();
