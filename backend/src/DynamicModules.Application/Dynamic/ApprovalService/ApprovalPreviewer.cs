@@ -24,7 +24,11 @@ public sealed class ApprovalSubmitEligibility(
     WorkflowService.TransitionAccess access)
 {
     /// <summary>記錄存在、是表頭、模組可寫、有 Edit 且在資料範圍內。</summary>
-    public async Task<(Record? Record, Module? Module, ServiceResult? Failure)> LoadAsync(long recordId, CancellationToken ct)
+    /// <param name="preview">
+    /// 送出前預覽（唯讀、沒有交易與 RowVersion 保護）：交出的記錄只採 Edit 範圍判斷那一次查詢讀到的（不追蹤，#539 修正第一輪），
+    /// 第一次讀取只用來定位。實際送出照舊交出追蹤中的記錄，由送出的交易與 RowVersion 保護。
+    /// </param>
+    public async Task<(Record? Record, Module? Module, ServiceResult? Failure)> LoadAsync(long recordId, CancellationToken ct, bool preview = false)
     {
         // 看不到這筆（也沒有修改權限）就和不存在相同（#15）；看得到之後才回 Closed 的 409、缺修改權限的 403
         if (await RecordReadGate.ForActionAsync(recordId, PermissionAction.Edit, records, modules, guard, ct) is not { } gate)
@@ -32,6 +36,8 @@ public sealed class ApprovalSubmitEligibility(
         var (record, module, access) = gate;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (null, null, blocked);
         if (access.Permissions is not { } perms) return (null, null, access.Denied!);
+        if (preview)
+            return await records.ReadInScopeAsync(perms, record, ct) is { } seen ? (seen, module, null) : (null, null, RecordReadGate.NotFound());
         if (!await records.InScopeAsync(perms, record, ct)) return (null, null, RecordReadGate.NotFound());
         return (record, module, null);
     }

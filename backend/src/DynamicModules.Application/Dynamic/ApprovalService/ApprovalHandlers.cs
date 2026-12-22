@@ -138,7 +138,7 @@ public class PreviewRecordApprovalHandler(ApprovalSubmitEligibility eligibility,
 {
     public async Task<ServiceResult> Handle(PreviewRecordApprovalRequest request, CancellationToken ct)
     {
-        var (record, module, denied) = await eligibility.LoadAsync(request.RecordId, ct);
+        var (record, module, denied) = await eligibility.LoadAsync(request.RecordId, ct, preview: true);
         if (record is null || module is null) return denied!;
         if (await instances.GetPendingByRecordAsync(record.Id, ct) is not null) return ServiceResult.Conflict(ApprovalMessages.AlreadyPending);
         var (target, invalid) = await eligibility.TransitionAsync(record, module, request.To, ct);

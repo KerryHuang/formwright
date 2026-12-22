@@ -136,13 +136,13 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
 
         var value = sumField is null ? agg.Count : agg.ScaledSum / ScaledNumber.Pow10(ScaledNumber.ScaleOf(sumField));
         var message = def.Message.Resolve(locale.Current);
-        var limit = await LimitAsync(def.Assert.Limit, group.Source, ct);
+        var (limit, limitTarget) = await LimitAsync(def.Assert.Limit, group.Source, ct);
         if (limit is null)
             return new GroupOutcome($"{NoLimit}（{message}）", null, value, null, p.MaskNumbers && (await HiddenSourcesAsync(p, message, ct)).Value);
         if (Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit);
         var (valueHidden, limitHidden) = await HiddenSourcesAsync(p, message, ct);
         // 上限的來源記錄逐組判斷（複審 G1）：欄位可見性之外，讀自本筆或經參照的那筆都要操作者讀得到（根表頭範圍），否則不揭露
-        if (!limitHidden && (p.MaskNumbers || message.Contains("{limit}")) && !await LimitSourceReadableAsync(p, group, ct)) limitHidden = true;
+        if (!limitHidden && (p.MaskNumbers || message.Contains("{limit}")) && !await LimitSourceReadableAsync(p, group, limitTarget, ct)) limitHidden = true;
         message = await WithFieldValuesAsync(p, message, group, ct);
         return new GroupOutcome(message.Replace("{value}", valueHidden ? McpAuditSummary.Elided : Format(value))
             .Replace("{limit}", limitHidden ? McpAuditSummary.Elided : Format(limit.Value)), null, value, limit, valueHidden, limitHidden);
@@ -254,6 +254,34 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     /// </summary>
     public Task<bool> ReadableAsync(Prepared p, long? recordId, CancellationToken ct) => ReadableAsync(p, p.Module, recordId, ct);
 
+    /// <summary>
+    /// 試跑用（#539 修正第一輪）：操作者讀得到時交出這筆來源記錄，值與範圍判斷同一次查詢（範圍取根表頭的讀取範圍、經明細欄位逐層回到根表頭）；
+    /// 讀不到回 null。結果同時記進 <see cref="ReadableAsync"/> 的快取，之後揭露 {f:} 時的判斷與這次一致。
+    /// </summary>
+    public Task<Record?> ReadSeenAsync(Prepared p, long recordId, CancellationToken ct) => SeenAsync(p, p.Module, recordId, ct);
+
+    private async Task<Record?> SeenAsync(Prepared p, Module module, long id, CancellationToken ct)
+    {
+        Record? Done(Record? r)
+        {
+            p.Readable[id] = r is not null;
+            return r;
+        }
+        var links = new List<long>();
+        var root = module;
+        while (ModuleRelations.DetailFieldOf(root) is { } parentField)
+        {
+            if (ModuleRelations.ParentKeyOf(root) is not { } pk || await modules.GetByKeyAsync(pk, includeChildren: true, ct) is not { } parent) return Done(null);
+            links.Add(parentField.Id);
+            root = parent;
+        }
+        if (!p.RootViews.TryGetValue(root.Id, out var view)) p.RootViews[root.Id] = view = await disclosure.ModuleViewAsync(root, ct);
+        if (view is null) return Done(null);
+        var scope = view.Records;
+        for (var i = links.Count - 1; i >= 0; i--) scope = scope.ThroughParent(links[i]);
+        return Done((await records.ListInScopeAsync(module.Id, [id], scope, ct)).FirstOrDefault(r => !r.DeleteFlag));
+    }
+
     /// <summary><paramref name="module"/> 是記錄所屬的模組（經參照讀上限時是被參照的模組）；快取以記錄 Id 為鍵。</summary>
     private async Task<bool> ReadableAsync(Prepared p, Module module, long? recordId, CancellationToken ct)
     {
@@ -282,29 +310,30 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     /// <summary>
     /// 上限的來源記錄操作者讀不讀得到（複審 G1）：常數上限不必判斷；讀自本筆時看本筆（同 {f:}）；經參照時本筆與被參照的那筆都要讀得到。
     /// 參照解析不出 Id、被參照的記錄不存在（上限可能已先讀到、之後才被並行刪除）或讀不到模組，一律當讀不到（fail closed，複審 H1）。
+    /// 經參照時上限照守衛語意以全量讀取計算（<paramref name="limitTarget"/>），揭露前以帶範圍的查詢再讀一次，
+    /// 版本（RowVersion）不同表示算上限的那個版本操作者不一定讀得到，一律不給（#539 修正第一輪）。
     /// </summary>
-    private async Task<bool> LimitSourceReadableAsync(Prepared p, CheckGroup group, CancellationToken ct)
+    private async Task<bool> LimitSourceReadableAsync(Prepared p, CheckGroup group, Record? limitTarget, CancellationToken ct)
     {
         var limit = p.Check.Definition.Assert.Limit;
         if (limit.Const is not null) return true;
         if (!await ReadableAsync(p, group.RecordId, ct)) return false;
-        if (limit.Via is not { } via) return true;
-        if (group.Source.GetValueOrDefault($"f_{via}") is not { ValueKind: JsonValueKind.Number or JsonValueKind.String } reference
-            || !long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(reference), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-            || await records.GetAsync(id, ct) is not { } target) return false;   // 找不到來源（含上限讀到後被並行刪除）一律不給（複審 H1）
-        return await modules.GetByIdAsync(target.ModuleId, includeChildren: true, ct) is { } targetModule
-            && await ReadableAsync(p, targetModule, id, ct);
+        if (limit.Via is null) return true;
+        if (limitTarget is null) return false;   // 找不到來源（含上限讀到後被並行刪除）一律不給（複審 H1）
+        return await modules.GetByIdAsync(limitTarget.ModuleId, includeChildren: true, ct) is { } targetModule
+            && await SeenAsync(p, targetModule, limitTarget.Id, ct) is { } seen && seen.RowVersion == limitTarget.RowVersion;
     }
 
-    private async Task<decimal?> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)
+    /// <summary>上限值；經參照時一併交出算上限用的被參照記錄（揭露前比對版本用）。</summary>
+    private async Task<(decimal? Value, Record? Target)> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)
     {
-        if (limit.Const is { } c) return c;
-        if (limit.Via is not { } via) return limit.Field is { } own ? NumberOf(source, own) : null;
-        if (!source.TryGetValue($"f_{via}", out var reference) || reference is not { ValueKind: not JsonValueKind.Null }) return null;
+        if (limit.Const is { } c) return (c, null);
+        if (limit.Via is not { } via) return (limit.Field is { } own ? NumberOf(source, own) : null, null);
+        if (!source.TryGetValue($"f_{via}", out var reference) || reference is not { ValueKind: not JsonValueKind.Null }) return (null, null);
         var idText = reference.Value.ValueKind == JsonValueKind.Number ? reference.Value.GetRawText() : reference.Value.GetString();
-        if (!long.TryParse(idText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) return null;
+        if (!long.TryParse(idText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) return (null, null);
         var target = await records.GetAsync(id, ct);
-        return target is null || limit.Field is not { } lf ? null : NumberOf(RecordValueProcessor.Parse(target.ValuesJson), lf);
+        return target is null || limit.Field is not { } lf ? (null, target) : (NumberOf(RecordValueProcessor.Parse(target.ValuesJson), lf), target);
     }
 
     private static decimal? NumberOf(IReadOnlyDictionary<string, JsonElement?> values, long fieldId) =>

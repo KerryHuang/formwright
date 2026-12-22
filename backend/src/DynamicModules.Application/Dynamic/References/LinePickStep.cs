@@ -95,13 +95,13 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             var asSystem = requestSystemKeys?.Contains(field.Key) == true;
             var mine = await MatchValuesAsync(field, fields, input, previous, headerOf);
             if (!long.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var lineId)
-                || !await selector.IsSelectableAsync(field, lineId, asSystem, ct, mine))
+                || await selector.SelectableAsync(field, lineId, asSystem, ct, mine) is not { } picked)
                 return Fail(field.Key, MessageRef.Of(MessageText.LineTraceNotSelectable, field.LabelI18n));
 
-            // 規則 1：系統讀取追溯列，覆蓋送來的 to；from 不是啟用中的欄位時 fail closed
+            // 規則 1：追溯列的值覆蓋送來的 to；from 不是啟用中的欄位時 fail closed。
+            // 值沿用挑選判斷那一次讀到的（#539 修正第一輪）：非系統身分時是帶範圍的查詢，判斷之後再讀會讀到移出範圍後的新值
             var lineModule = await modules.GetByKeyAsync(field.Config.RefTarget!.Key, includeChildren: true, ct);
-            var line = lineModule is null ? null : (await records.ListByIdsAsync(lineModule.Id, [lineId], ct)).FirstOrDefault();
-            var values = line is null ? null : RecordValueProcessor.Parse(line.ValuesJson);
+            var values = lineModule is null ? null : picked.Values;
             LinePickScope? readerScope = null;
             foreach (var (fromId, to) in maps)
             {

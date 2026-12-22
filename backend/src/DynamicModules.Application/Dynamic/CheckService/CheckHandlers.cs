@@ -146,9 +146,10 @@ public class ScanCheckHandler(
             if (batch.Count == 0) break;
             foreach (var record in batch)
             {
-                // 只掃操作者讀得到的記錄（fix2 N2）：模組可讀、讀取權、根表頭範圍
-                if (!await evaluator.ReadableAsync(prepared!, record.Id, ct)) continue;
-                if (evaluator.GroupOf(prepared!, RecordService.RecordValueProcessor.Parse(record.ValuesJson), record.Id) is not { } group || !seen.Add(group.Id)) continue;
+                // 只掃操作者讀得到的記錄（fix2 N2）：模組可讀、讀取權、根表頭範圍。分組與訊息的 {f:} 只用帶範圍那次查詢讀到的值（#539 修正第一輪），
+                // 批次讀取只提供 Id 與游標
+                if (await evaluator.ReadSeenAsync(prepared!, record.Id, ct) is not { } visible) continue;
+                if (evaluator.GroupOf(prepared!, RecordService.RecordValueProcessor.Parse(visible.ValuesJson), visible.Id) is not { } group || !seen.Add(group.Id)) continue;
                 var outcome = await evaluator.EvaluateAsync(prepared!, group, ct);
                 if (outcome.Failure is not null) return outcome.Failure;
                 if (outcome.Violation is not null) violations.Add(new CheckViolation(

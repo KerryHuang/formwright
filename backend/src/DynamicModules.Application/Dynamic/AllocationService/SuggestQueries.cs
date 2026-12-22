@@ -59,7 +59,7 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
             if (key is not null)
             {
                 var id = long.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
-                dim = new AvailabilityDim(id, (await access.VisibleAsync(id, ct))?.Title)
+                dim = new AvailabilityDim(id, await access.VisibleTitleAsync(id, ct))
                     { DueState = await dueMarks.OfAsync(id, ct) };
             }
             result.Add(new SuggestionRow(dim, qty, onHand));

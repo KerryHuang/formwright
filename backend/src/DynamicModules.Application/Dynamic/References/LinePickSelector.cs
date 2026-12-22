@@ -62,7 +62,14 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
 
     /// <summary>這一列能不能選（寫入驗證）；<paramref name="mine"/> 是 match 本單這邊的值（EqFieldId → 比對鍵）。</summary>
     public async Task<bool> IsSelectableAsync(Field field, long lineId, bool asSystem, CancellationToken ct, IReadOnlyDictionary<long, string?>? mine = null) =>
-        await ScopeAsync(field, asSystem, ct) is { } scope && (await CandidatesAsync(scope, null, lineId, ct, mine)).Count > 0;
+        await SelectableAsync(field, lineId, asSystem, ct, mine) is not null;
+
+    /// <summary>
+    /// 同 <see cref="IsSelectableAsync"/>，能選時交出那一列（<see cref="LinePickCandidate.Values"/> 是判斷時讀到的列值）；不能選回 null。
+    /// 推得要沿用這份值，不另外再讀（#539 修正第一輪）：非系統身分時列值與範圍判斷是同一次查詢。
+    /// </summary>
+    public async Task<LinePickCandidate?> SelectableAsync(Field field, long lineId, bool asSystem, CancellationToken ct, IReadOnlyDictionary<long, string?>? mine = null) =>
+        await ScopeAsync(field, asSystem, ct) is { } scope ? (await CandidatesAsync(scope, null, lineId, ct, mine)).FirstOrDefault() : null;
 
     /// <summary>
     /// 只比對 match（#516）：已挑好的列在本單這邊的值改了以後還符不符合。以系統身分讀追溯列與它的表頭，不看守衛、where 與讀取範圍
@@ -135,11 +142,20 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
 
         IReadOnlyList<Record> lines;
         Dictionary<long, Record> headers;
+        // 非系統身分時，列與表頭的值都只採帶範圍那次查詢讀到的（#539 修正第一輪）：列以「範圍經明細欄位回到表頭」查，
+        // 表頭以表頭範圍查；判斷之後推得、試算沿用這份值，不另外再讀
+        var both = scope.HeaderPerms is { } bp ? bp.Records.And(scope.LinePerms!.Records) : null;
+        async Task<IReadOnlyList<Record>> ScopedLinesAsync(IReadOnlyList<Record> found) =>
+            both is null || found.Count == 0 ? found
+                : (await records.ListInScopeAsync(scope.LineModule.Id, found.Select(l => l.Id).ToList(),
+                    scope.HeaderMode ? both : both.ThroughParent(scope.ParentField!.Id), ct)).Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
         if (onlyLineId is { } only)
         {
-            lines = await records.ListByIdsAsync(scope.LineModule.Id, [only], ct);
+            lines = await ScopedLinesAsync(await records.ListByIdsAsync(scope.LineModule.Id, [only], ct));
             var ids = lines.Select(l => HeaderOf(scope, l.Id, RecordValueProcessor.Parse(l.ValuesJson))).OfType<long>().ToList();
-            headers = scope.HeaderMode ? lines.ToDictionary(h => h.Id) : (await records.ListByIdsAsync(scope.HeaderModule.Id, ids, ct)).ToDictionary(h => h.Id);
+            headers = scope.HeaderMode ? lines.ToDictionary(h => h.Id)
+                : both is null ? (await records.ListByIdsAsync(scope.HeaderModule.Id, ids, ct)).ToDictionary(h => h.Id)
+                : (await records.ListInScopeAsync(scope.HeaderModule.Id, ids, both, ct)).Where(r => !r.DeleteFlag).ToDictionary(h => h.Id);
         }
         else
         {
@@ -148,20 +164,17 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
                 : [new FieldValueIn(guardField.Key, pick.HeaderGuard!.OptionIds.Select(o => $"opt_{o}").ToList())];
             headers = (await records.ListWhereValuesInAsync(scope.HeaderModule.Id, guardFilter, scope.HeaderPerms?.Records ?? RecordScope.All, ct))
                 .ToDictionary(h => h.Id);
-            lines = headers.Count == 0 ? [] : scope.HeaderMode ? [.. headers.Values] : await records.ListByRefKeysAsync(scope.ParentField!.Id,
-                headers.Keys.Select(k => k.ToString(CultureInfo.InvariantCulture)).ToList(), ct);
+            lines = headers.Count == 0 ? [] : scope.HeaderMode ? [.. headers.Values] : await ScopedLinesAsync(await records.ListByRefKeysAsync(scope.ParentField!.Id,
+                headers.Keys.Select(k => k.ToString(CultureInfo.InvariantCulture)).ToList(), ct));
         }
 
-        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）
-        IReadOnlySet<long>? inScope = scope.HeaderPerms is { } hp
-            ? await records.ListVisibleIdsAsync(scope.HeaderModule.Id, headers.Keys.ToList(), hp.Records.And(scope.LinePerms!.Records), ct, includeDeleted: true)
-            : null;
+        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）。上面讀列時已以兩者的交集經明細欄位回到表頭判斷
+        // （表頭模式直接判斷），列查到就表示當下成立，不再另外查一次（#539 修正第一輪：分開查會讓判斷與值來自不同時間點）
         var result = new List<LinePickCandidate>();
         foreach (var line in lines)
         {
             var values = RecordValueProcessor.Parse(line.ValuesJson);
             if (HeaderOf(scope, line.Id, values) is not { } headerId || !headers.TryGetValue(headerId, out var header)) continue;
-            if (inScope is not null && !inScope.Contains(header.Id)) continue;
             if (guardField is not null && !InOptions(RecordValueProcessor.Parse(header.ValuesJson), guardField, pick.HeaderGuard!.OptionIds)) continue;
             if (pick.Where is { } where && !await filter.MatchesAsync(where, scope.LineModule, values, ct)) continue;
             if (matches.Count > 0)

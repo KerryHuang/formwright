@@ -103,7 +103,7 @@ public partial class ReportRunner
 
     private sealed record ViaLookup(
         IReadOnlyDictionary<long, (Record Record, Dictionary<string, JsonElement?> Values)> Records,
-        IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>> Refs, IReadOnlySet<long> InScope);
+        IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>> Refs, IReadOnlySet<long> Outside);
 
     private static readonly ViaLookup NoVia = new(new Dictionary<long, (Record, Dictionary<string, JsonElement?>)>(), new Dictionary<long, Dictionary<string, ReferenceInfo>>(),
         new HashSet<long>());
@@ -117,13 +117,17 @@ public partial class ReportRunner
         var ids = sourceValues.Select(v => v.GetValueOrDefault(via.Key) is { } e && ReferenceHandler.KeyOf(e) is { } k
                 && long.TryParse(k, CultureInfo.InvariantCulture, out var id) ? id : (long?)null)
             .Where(i => i is not null).Select(i => i!.Value).Distinct().ToList();
-        var found = await records.ListByIdsAsync(target.Module.Id, ids, ct);
+        // 範圍判斷與取值同一次查詢（#539 修正第一輪，同 ReferenceResolver）：值與參照只取帶範圍查到、未刪除的；
+        // 沒查到的再查存在性（只取 Id），分辨 restricted（存在但範圍外）與 missing（不存在或已刪除）
+        var hits = await records.ListInScopeAsync(target.Module.Id, ids, target.Perms.Records, ct);
+        var found = hits.Where(r => !r.DeleteFlag).ToList();
+        var hitIds = hits.Select(r => r.Id).ToHashSet();
+        var misses = ids.Where(id => !hitIds.Contains(id)).ToList();
+        var outside = misses.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(target.Module.Id, misses, RecordScope.All, ct);
         var refs = group.Any(b => b.Field.Type == FieldType.Reference)
             ? await resolver.ResolveAsync(target.Module, target.Perms, found, ct)
             : new Dictionary<long, Dictionary<string, ReferenceInfo>>();
-        // 範圍一律經 SQL 判斷（主控決定 T-02），一次查完這批
-        var inScope = await records.ListVisibleIdsAsync(target.Module.Id, found.Select(r => r.Id).ToList(), target.Perms.Records, ct);
-        return new ViaLookup(found.ToDictionary(r => r.Id, r => (r, RecordValueProcessor.Parse(r.ValuesJson))), refs, inScope);
+        return new ViaLookup(found.ToDictionary(r => r.Id, r => (r, RecordValueProcessor.Parse(r.ValuesJson))), refs, outside);
     }
 
     /// <summary>目標模組不可讀或記錄不在範圍內是 restricted，已刪除是 missing；兩者都不帶目標的值。</summary>
@@ -131,8 +135,8 @@ public partial class ReportRunner
     {
         if (refValue is not { } raw || ReferenceHandler.KeyOf(raw) is not { } key) return EmptyCell;
         if (b.Target!.Perms is not { } perms) return RestrictedCell;
-        if (!long.TryParse(key, CultureInfo.InvariantCulture, out var id) || !lookup.Records.TryGetValue(id, out var target)) return MissingCell;
-        if (!lookup.InScope.Contains(id)) return RestrictedCell;
+        if (!long.TryParse(key, CultureInfo.InvariantCulture, out var id)) return MissingCell;
+        if (!lookup.Records.TryGetValue(id, out var target)) return lookup.Outside.Contains(id) ? RestrictedCell : MissingCell;
         return ValueCell(b, b.Field, target.Values.GetValueOrDefault(b.Field.Key),
             lookup.Refs.GetValueOrDefault(id)?.GetValueOrDefault(b.Field.Key), ctx);
     }

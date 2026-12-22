@@ -2,6 +2,7 @@ using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -84,18 +85,36 @@ public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard g
     }
 
     /// <summary>
-    /// 維度記錄（例：品項）上單位欄位所指的單位名稱：維度記錄、它上面的單位欄位（沒被隱藏）、單位記錄都要看得到，否則 null（複審 R1b）。
+    /// 維度記錄（例：品項）上單位欄位所指的單位名稱：維度記錄、它上面的單位欄位（沒被隱藏）、單位記錄與它的標題都要看得到，否則 null（複審 R1b）。
     /// <paramref name="seenDim"/> 要是 <see cref="VisibleAsync"/> 交出的（帶範圍那次查詢讀到的）記錄。
     /// </summary>
-    public async Task<string?> UnitTitleAsync(AllocationSetup s, Record seenDim, CancellationToken ct)
+    public async Task<string?> UnitTitleAsync(AllocationSetup s, Record seenDim, CancellationToken ct) => (await UnitOfAsync(s, seenDim, ct)).Name;
+
+    /// <summary>
+    /// 單位：Known 表示呼叫者能確認這筆維度記錄的單位（沒宣告單位欄位，或維度記錄看得到且單位欄位沒被隱藏）；
+    /// 確認不了時 Id、Name 都是 null，呼叫端一律當「無法證明同單位」（#539 修正第一輪：不解析看不到的記錄或欄位，
+    /// 免得從合計反推隱藏的單位欄位有沒有填）。<paramref name="seenDim"/> 是 null 表示維度記錄看不到。
+    /// </summary>
+    public async Task<(string? Name, long? Id, bool Known)> UnitOfAsync(AllocationSetup s, Record? seenDim, CancellationToken ct)
     {
-        if (s.BalanceDef.UnitFieldId is not { } uf) return null;
+        if (s.BalanceDef.UnitFieldId is not { } uf) return (null, null, true);
+        if (seenDim is null) return (null, null, false);
         var module = await modules.GetByIdAsync(seenDim.ModuleId, includeChildren: true, ct);
         if (module?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == uf) is not { } unitField
-            || await ReadPermissionsAsync(seenDim.ModuleId, ct) is not { } p || !p.CanSee(unitField)) return null;
-        return EventService.EffectApplier.ReferenceId(RecordService.RecordValueProcessor.Parse(seenDim.ValuesJson).GetValueOrDefault(unitField.Key)) is { } unitId
-            && await VisibleAsync(unitId, ct) is { } u ? u.Title : null;
+            || await ReadPermissionsAsync(seenDim.ModuleId, ct) is not { } p || !p.CanSee(unitField)) return (null, null, false);
+        if (EventService.EffectApplier.ReferenceId(RecordService.RecordValueProcessor.Parse(seenDim.ValuesJson).GetValueOrDefault(unitField.Key)) is not { } unitId)
+            return (null, null, true);
+        return (await VisibleTitleAsync(unitId, ct), unitId, true);
     }
+
+    /// <summary>呼叫者看得到的記錄標題：記錄看得到（<see cref="VisibleAsync"/>）而且標題欄位都看得到（TitleVisibleTo）才回，否則 null。</summary>
+    public async Task<string?> VisibleTitleAsync(long id, CancellationToken ct) =>
+        await VisibleAsync(id, ct) is { } seen ? await TitleOfAsync(seen, ct) : null;
+
+    /// <summary><paramref name="seen"/>（<see cref="VisibleAsync"/> 交出的記錄）的標題：標題欄位對呼叫者隱藏時 null（#539 修正第一輪）。</summary>
+    public async Task<string?> TitleOfAsync(Record seen, CancellationToken ct) =>
+        await modules.GetByIdAsync(seen.ModuleId, includeChildren: true, ct) is { } module
+        && await ReadPermissionsAsync(seen.ModuleId, ct) is { } p && module.TitleVisibleTo(p) ? seen.Title : null;
 
     /// <summary>
     /// 呼叫者看得到的那筆記錄：模組可讀、記錄未刪除且在資料範圍內；讀不到權限當看不到（null）。
@@ -116,7 +135,7 @@ public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard g
     }
 }
 
-public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalculator calculator, IRecordRepository records,
+public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalculator calculator,
     IModuleRepository modules, Common.RequestLocale requestLocale)
     : IRequestHandler<GetAvailabilityRequest, ServiceResult>
 {
@@ -127,7 +146,7 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         List<AvailabilityRow> rows;
         try { rows = await calculator.ListAsync(setup!, null, ct); }
         catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
-        var titles = new Dictionary<long, (string? Title, string? Unit, long? UnitId)>();
+        var titles = new Dictionary<long, (string? Title, string? Unit, long? UnitId, bool UnitKnown)>();
 
         // 篩選（審查 S2）：選項取自全部資料列；第一維度主檔上看得到的可篩選下拉與參照欄位
         var firstIds = rows.Select(r => long.Parse(r.Keys[0]!, CultureInfo.InvariantCulture)).Distinct().ToList();
@@ -150,7 +169,7 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
                 foreach (var v in values.Values.Select(x => ValueText(x.GetValueOrDefault(f.Key))).OfType<string>().Distinct())
                     options[v] = f.Type == FieldType.Enum
                         ? f.Options.FirstOrDefault(o => $"opt_{o.Id}" == v)?.LabelI18n.Resolve(requestLocale.Current)
-                        : (await access.VisibleAsync(long.Parse(v, CultureInfo.InvariantCulture), ct))?.Title;
+                        : await access.VisibleTitleAsync(long.Parse(v, CultureInfo.InvariantCulture), ct);
                 filters.Add(new AvailabilityFilter(f.Id.ToString(CultureInfo.InvariantCulture), f.LabelI18n,
                     options.Select(o => new AvailabilityFilterOption(o.Key, o.Value)).OrderBy(o => o.Title ?? "", StringComparer.Ordinal).ToList()));
             }
@@ -168,22 +187,23 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         rows = rows.Where(Keep).ToList();
 
         var result = new List<AvailabilityRowResponse>();
-        var rowUnits = new List<(string? Name, long? Id)>();
+        var rowUnits = new List<(string? Name, long? Id, bool Known)>();
         foreach (var r in rows)
         {
             var dims = new List<AvailabilityDim?>();
             foreach (var k in r.Keys)
                 dims.Add(k is null ? null : new AvailabilityDim(long.Parse(k, CultureInfo.InvariantCulture), (await TitleAsync(setup!, long.Parse(k, CultureInfo.InvariantCulture), titles, ct)).Title));
-            var (_, unit, unitId) = dims[0] is { } first ? await TitleAsync(setup!, first.Id, titles, ct) : (null, null, null);
-            rowUnits.Add((unit, unitId));
+            var (_, unit, unitId, known) = dims[0] is { } first ? await TitleAsync(setup!, first.Id, titles, ct) : (null, null, null, true);
+            rowUnits.Add((unit, unitId, known));
             result.Add(new AvailabilityRowResponse(dims, r.OnHand, r.Excluded, r.Allocated, r.Available, unit));
         }
         result = result.OrderBy(r => r.Dims[0]?.Title ?? "", StringComparer.Ordinal).ThenBy(r => r.Dims[0]?.Id)
             .ThenBy(r => r.Dims.Count > 1 ? r.Dims[1]?.Title ?? "" : "", StringComparer.Ordinal).ToList();
         // 合計是否同單位（二次複審 F3）：以單位記錄 Id 判斷，不看遮罩後的名稱；有單位卻看不到名稱就無法證明相同，不合計，
-        // 也不讓合計透露隱藏的單位是否相同。沒宣告單位欄位的帳照常合計、不帶單位。
+        // 也不讓合計透露隱藏的單位是否相同。確認不了單位的列（維度記錄或單位欄位看不到）同樣不合計，不管它實際有沒有填（#539 修正第一輪）。
+        // 沒宣告單位欄位的帳照常合計、不帶單位。
         var sameUnit = setup.BalanceDef.UnitFieldId is null
-                       || (rowUnits.All(u => u.Name is not null || u.Id is null) && rowUnits.Select(u => u.Id).Distinct().Count() <= 1);
+                       || (rowUnits.All(u => u.Known && (u.Name is not null || u.Id is null)) && rowUnits.Select(u => u.Id).Distinct().Count() <= 1);
         var totals = sameUnit
             ? new AvailabilityTotals(rows.Sum(r => r.OnHand), rows.Sum(r => r.Excluded), rows.Sum(r => r.Allocated), rows.Sum(r => r.OnHand) - rows.Sum(r => r.Allocated),
                 rowUnits.Select(u => u.Name).FirstOrDefault(), MixedUnits: false)
@@ -201,21 +221,17 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
     };
 
     /// <summary>
-    /// 標題與單位：看不到的記錄不給標題（審查 R1）；單位名稱見 <see cref="AvailabilityAccess.UnitTitleAsync"/>。
-    /// UnitId 是維度記錄上單位參照的原始記錄 Id，只在內部判斷合計是否同單位（二次複審 F3），不回給呼叫者。
+    /// 標題與單位：看不到的記錄不給標題（審查 R1），標題欄位看不到也不給；單位見 <see cref="AvailabilityAccess.UnitOfAsync"/>。
+    /// UnitId 是看得到的維度記錄上單位參照的記錄 Id，只在內部判斷合計是否同單位（二次複審 F3），不回給呼叫者；
+    /// 都只取自帶範圍那次查詢讀到的記錄（#539），看不到的記錄不解析它的值（#539 修正第一輪）。
     /// </summary>
-    private async Task<(string? Title, string? Unit, long? UnitId)> TitleAsync(AllocationSetup s, long id, Dictionary<long, (string?, string?, long?)> cache, CancellationToken ct)
+    private async Task<(string? Title, string? Unit, long? UnitId, bool UnitKnown)> TitleAsync(
+        AllocationSetup s, long id, Dictionary<long, (string?, string?, long?, bool)> cache, CancellationToken ct)
     {
         if (cache.TryGetValue(id, out var hit)) return hit;
-        var record = await records.GetAsync(id, ct);
-        if (record is null) return cache[id] = (null, null, null);
-        // 看得到時標題、單位都取自帶範圍那次查詢讀到的（#539）；看不到時單位 Id 只在內部判斷合計，不回給呼叫者
         var seen = await access.VisibleAsync(id, ct);
-        var unitId = s.BalanceDef.UnitFieldId is { } uf
-            ? EventService.EffectApplier.ReferenceId(RecordService.RecordValueProcessor.Parse((seen ?? record).ValuesJson).GetValueOrDefault($"f_{uf}"))
-            : null;
-        if (seen is null) return cache[id] = (null, null, unitId);
-        return cache[id] = (seen.Title, await access.UnitTitleAsync(s, seen, ct), unitId);
+        var (unit, unitId, known) = await access.UnitOfAsync(s, seen, ct);
+        return cache[id] = (seen is null ? null : await access.TitleOfAsync(seen, ct), unit, unitId, known);
     }
 }
 
@@ -232,7 +248,7 @@ public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculat
         {
             if (dim is not { } id) { titled.Add(null); continue; }
             if (await access.VisibleAsync(id, ct) is not { } dimRecord) return ServiceResult.Forbidden();
-            titled.Add(new AvailabilityDim(id, dimRecord.Title));
+            titled.Add(new AvailabilityDim(id, await access.TitleOfAsync(dimRecord, ct)));
         }
         var dims = request.Dims.Select(d => d?.ToString(CultureInfo.InvariantCulture)).ToList();
         List<AvailabilityLevel> levels;

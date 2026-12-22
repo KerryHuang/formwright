@@ -68,7 +68,7 @@ public static class PeriodLockMapping
 /// <summary>
 /// 數一個成員落在 (from, to] 的記錄與其中未完成的筆數（§4.6 第 2 點）。讀模組內未刪除記錄的值（不追蹤），依據欄位在記憶體判斷；
 /// 小型企業每月單據量在千筆級，第一版不另建索引查詢。擋不擋以全部記錄判斷；回給呼叫者的筆數照他對模組的讀取權、資料範圍與
-/// 依據欄位可見性（<see cref="MatchDisclosure.ModuleViewAsync"/>，讀不到權限一律當看不到）。
+/// 依據欄位可見性（<see cref="MatchDisclosure.ModuleViewAsync"/>，讀不到權限一律當看不到）；範圍受限時以帶範圍查詢讀到的值重算（#539 修正第一輪）。
 /// </summary>
 public sealed class PeriodLockCounter(
     IRecordRepository records, IApprovalInstanceRepository instances, PeriodLockIndex index, MatchDisclosure disclosure)
@@ -78,13 +78,15 @@ public sealed class PeriodLockCounter(
     {
         var pending = (await instances.ListPendingByModulesAsync([module.Id], ct)).Select(p => p.RecordId).ToHashSet();
         var (hits, open) = (new List<long>(), new List<long>());
-        foreach (var row in await records.ListLiveValuesAsync(module.Id, ct))
+        void Tally(long id, string valuesJson, List<long> inPeriod, List<long> unfinished)
         {
-            var values = RecordValueProcessor.Parse(row.ValuesJson);
-            if (PeriodLockRules.DateOf(dateField, values, index.BusinessOffset) is not { } date || date > to || (from is { } f && date <= f)) continue;
-            hits.Add(row.Id);
-            if (pending.Contains(row.Id) || (module.Workflow?.StateOf(values) is { } state && openStates.Contains(state))) open.Add(row.Id);
+            var values = RecordValueProcessor.Parse(valuesJson);
+            if (PeriodLockRules.DateOf(dateField, values, index.BusinessOffset) is not { } date || date > to || (from is { } f && date <= f)) return;
+            inPeriod.Add(id);
+            if (pending.Contains(id) || (module.Workflow?.StateOf(values) is { } state && openStates.Contains(state))) unfinished.Add(id);
         }
+        var live = await records.ListLiveValuesAsync(module.Id, ct);
+        foreach (var row in live) Tally(row.Id, row.ValuesJson, hits, open);
         var (hasRecords, hasOpen) = (hits.Count > 0, open.Count > 0);
         var view = await disclosure.ModuleViewAsync(module, ct);
         if (view is null || !view.CanSee(dateField))
@@ -95,8 +97,12 @@ public sealed class PeriodLockCounter(
         if (view.Records.IsAll)
             return new(new PeriodLockCountRow(
                 module.Key, module.NameI18n, hits.Count, openShown ? open.Count : null, false, hasRecords, hasOpen), open.Count);
-        var visible = hits.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(module.Id, hits, view.RowsScope(module), ct);
+        // 回給呼叫者的筆數以帶範圍那次查詢讀到的值重算（#539 修正第一輪）：全量判斷的 Id 集合是範圍外時的舊值，只留給鎖定守衛
+        var (shownHits, shownOpen) = (new List<long>(), new List<long>());
+        if (live.Count > 0)
+            foreach (var row in await records.ListInScopeAsync(module.Id, live.Select(r => r.Id).ToList(), view.RowsScope(module), ct))
+                if (!row.DeleteFlag) Tally(row.Id, row.ValuesJson, shownHits, shownOpen);
         return new(new PeriodLockCountRow(
-            module.Key, module.NameI18n, hits.Count(visible.Contains), openShown ? open.Count(visible.Contains) : null, true, hasRecords, hasOpen), open.Count);
+            module.Key, module.NameI18n, shownHits.Count, openShown ? shownOpen.Count : null, true, hasRecords, hasOpen), open.Count);
     }
 }
