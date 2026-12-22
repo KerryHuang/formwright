@@ -39,6 +39,7 @@ public static class RecordValueProcessor
     /// <param name="patternExempt">不檢查文字樣式（s3c K-10）的欄位鍵：沖銷照原分錄鏡像的值視同未變動。</param>
     /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵；呼叫端要分辨這類錯誤時用它，不比對訊息文字（必填訊息可自訂）。</param>
     /// <param name="requiredAnyway">必填照最終值檢查、不套「使用者不可寫就不檢查」豁免的欄位鍵：互動挑選因來源讀不到而沒推得的目的欄位（I-55）。</param>
+    /// <param name="alongStatus">隨這次合法的狀態轉移才必填的欄位（fl1 第三次複審 R3）：唯讀狀態、已記帳時照樣可寫，必填照常檢查；同一份要傳給 <see cref="WritablePredicate"/>。</param>
     public static (Dictionary<string, JsonElement?> values, Dictionary<string, string[]> errors) Process(
         Module module,
         IReadOnlyDictionary<string, JsonElement?> input,
@@ -57,7 +58,8 @@ public static class RecordValueProcessor
         IReadOnlySet<string>? frozenWritable = null,
         IReadOnlyDictionary<string, int>? scaleOverrides = null,
         IReadOnlySet<string>? patternExempt = null,
-        IReadOnlySet<string>? requiredAnyway = null)
+        IReadOnlySet<string>? requiredAnyway = null,
+        IReadOnlySet<string>? alongStatus = null)
     {
         var values = previous is null ? [] : new Dictionary<string, JsonElement?>(previous);
         var errors = new Dictionary<string, string[]>();
@@ -74,7 +76,7 @@ public static class RecordValueProcessor
 
         // 無權寫入（權限、Config.ReadOnly、規則唯讀、狀態機唯讀狀態）：忽略輸入、保留舊值、新增只套預設值、不檢查必填
         var userWritable = BuildWritable(permissions, stored);
-        bool Writable(Field f) => !FieldRules.IsComputed(f.Type) && !IsWorkflowLocked(module, previous, f, frozen && frozenWritable?.Contains(f.Key) != true) && !IsFrozen(f)
+        bool Writable(Field f) => !FieldRules.IsComputed(f.Type) && !IsWorkflowLocked(module, previous, f, frozen && frozenWritable?.Contains(f.Key) != true, alongStatus) && !IsFrozen(f)
             && (systemKeys?.Contains(f.Key) == true || userWritable(f));
 
         foreach (var field in fields.Where(f => !FieldRules.IsComputed(f.Type)))
@@ -233,14 +235,14 @@ public static class RecordValueProcessor
         IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlySet<long> dropped) =>
         validRefKeys.Where(kv => !dropped.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
 
-    /// <summary>使用者自己能寫的欄位（不含系統填入）：權限、Config.ReadOnly、規則唯讀、狀態機唯讀狀態。</summary>
+    /// <summary>使用者自己能寫的欄位（不含系統填入）：權限、Config.ReadOnly、規則唯讀、狀態機唯讀狀態（<paramref name="alongStatus"/> 見 <see cref="Process"/>）。</summary>
     public static Func<Field, bool> WritablePredicate(
         Module module, IReadOnlyDictionary<string, JsonElement?>? previous, EffectivePermissions permissions,
-        FieldTypeRegistry registry, IReadOnlySet<string> userIds, DateOnly today)
+        FieldTypeRegistry registry, IReadOnlySet<string> userIds, DateOnly today, IReadOnlySet<string>? alongStatus = null)
     {
         var stored = previous is null ? null : RuleEngine.Evaluate(module, previous, previous, registry, userIds, today);
         var writable = BuildWritable(permissions, stored);
-        return f => !FieldRules.IsComputed(f.Type) && !IsWorkflowLocked(module, previous, f) && writable(f);
+        return f => !FieldRules.IsComputed(f.Type) && !IsWorkflowLocked(module, previous, f, alongStatus: alongStatus) && writable(f);
     }
 
     private static Func<Field, bool> BuildWritable(EffectivePermissions permissions, RuleOutcome? stored) =>
@@ -249,14 +251,12 @@ public static class RecordValueProcessor
     /// <summary>
     /// 修改一筆處於狀態機唯讀狀態的記錄：除了狀態欄位以外都不能寫。
     /// 例外是入帳後仍可補的註記欄位（fl1 D-05 B'，使用者裁決 2026-12-22）：唯讀但不是取消類的狀態照樣可補；判準只看狀態旗標。
+    /// 隨這次合法狀態轉移才必填的欄位（<paramref name="alongStatus"/>，R3）視同狀態變更的一部分，也不鎖。
     /// </summary>
-    private static bool IsWorkflowLocked(Module module, IReadOnlyDictionary<string, JsonElement?>? previous, Field f, bool frozen = false) =>
-        previous is not null && f.Id != module.Workflow?.StatusFieldId
+    private static bool IsWorkflowLocked(Module module, IReadOnlyDictionary<string, JsonElement?>? previous, Field f, bool frozen = false,
+        IReadOnlySet<string>? alongStatus = null) =>
+        previous is not null && f.Id != module.Workflow?.StatusFieldId && alongStatus?.Contains(f.Key) != true
         && (frozen || module.Workflow is { } wf && wf.IsLocked(previous) && !(!wf.IsCancelled(previous) && IsAnnotation(module, f)));
-
-    /// <summary>這筆的入帳後仍可補欄位照鎖（D-05 B'：取消類狀態），模組有註記欄位時才算；單筆讀取回應的 annotationsClosed 旗標（審查 N7）。</summary>
-    public static bool AnnotationsClosed(Module module, Record record) =>
-        module.Workflow is { } wf && wf.IsCancelled(Parse(record.ValuesJson)) && EventService.EventFactLock.AnnotationKeysOf(module).Count > 0;
 
     private static bool IsAnnotation(Module module, Field f) =>
         f.Config.EditableAfterBooking && EventService.EventFactLock.AnnotationKeysOf(module).Contains(f.Key);

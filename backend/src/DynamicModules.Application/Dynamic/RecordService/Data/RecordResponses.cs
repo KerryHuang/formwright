@@ -49,10 +49,10 @@ public record DynamicRecordResponse(
     public bool? StateEditLocked { get; init; }
 
     /// <summary>
-    /// 入帳後仍可補的欄位這筆照鎖（fl1 D-05 B'：處於取消類狀態）：只有 true 時帶，其餘是 null（回應省略）。只是旗標、不帶狀態——
-    /// 狀態欄位看不到時 schema 不帶狀態機，前端靠它和後端同一份判斷決定開不開「編輯」（審查 N7）。只有單筆讀取與修改的回應會填。
+    /// 讀者對這筆能做的編輯（fl1 設計 I-17，<see cref="RecordEditAccess"/>）：<c>full</c> 一般可修改、<c>limited</c> 一般內容鎖住但還有能補的註記或能做的轉移、
+    /// <c>none</c> 沒有可執行的編輯。只給等級、不帶原因；沒有修改權或經簽核臨時讀取時是 null（回應省略）。只有單筆讀取與修改的回應會填。
     /// </summary>
-    public bool? AnnotationsClosed { get; init; }
+    public string? EditAccess { get; init; }
 
     /// <summary>可補連動而且讀者有權補的整合事件（s2e §4.14）；沒有時是 null。只有單筆讀取會填。</summary>
     public IReadOnlyList<EventService.CatchUp.CatchUpOption>? CatchUp { get; init; }

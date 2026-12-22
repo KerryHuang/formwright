@@ -113,6 +113,7 @@ public class ApprovalRecordViewTests : ApprovalTestBase
         var body = await Get("buyer2", po);
 
         body.ApprovalGrant.Should().BeTrue();
+        body.EditAccess.Should().BeNull("簽核臨時讀取不給編輯資訊（fl1 第三次複審 R5）");
     }
 
     [Fact]

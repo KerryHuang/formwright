@@ -16,7 +16,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
     ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp, Dynamic.EventService.Manual.RecordActionPlanner actions,
     IRecordAmendmentRepository amendments, IPermissionRepository permissions,
     References.ReferenceLockStage referenceLocks, Dynamic.EventService.RecordOrigin origin, AllocationService.DueMarks dueMarks,
-    LookupHints hints, PeriodLockService.PeriodLockIndex periodLocks, WorkflowService.StateEditGate stateEdit)
+    LookupHints hints, PeriodLockService.PeriodLockIndex periodLocks, WorkflowService.StateEditGate stateEdit, RecordEditAccess editAccess)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -50,6 +50,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         }
         // 臨時讀取時，參照欄位照樣顯示對方標題，簽核人才看得出在簽什麼（§10.1）
         Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = granted ? grant.ForReferenceTitleAsync : null;
+        var frozen = !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, ct);
         var refs = referenceAccess is null
             ? await resolver.ResolveAsync(module, p, [record], ct)
             : await resolver.ResolveAsync(module, p, [record], referenceAccess, ct);
@@ -58,7 +59,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
             with
             {
                 Details = await details.ReadAsync(module, record, PermissionAction.Read, ct,
-                    granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess, loss: loss), FrozenByEffects = !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, ct),
+                    granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess, loss: loss), FrozenByEffects = frozen,
                 Approval = await approvals.SummaryAsync(module, record, ct), ApprovalGrant = granted,
                 ApprovalRollups = rollupsRelaxed,
                 Amendment = await AmendmentOfAsync(record.Id, ct),
@@ -73,7 +74,8 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 Hints = await hints.ForAsync(module, RecordValueProcessor.Parse(record.ValuesJson), p, ct),
                 // 狀態的可修改群組（gr1 設計 §7.1）：後端算好，前端不自己推群組與範圍；有修改權或刪除權、被鎖時才帶（S-02），只是旗標、不帶狀態或原因（P1-05）
                 StateEditLocked = !granted && (p.Can(PermissionAction.Edit) || p.Can(PermissionAction.Delete)) && await stateEdit.LockedAsync(module, record, ct) ? true : null,
-                AnnotationsClosed = RecordValueProcessor.AnnotationsClosed(module, record) ? true : null,
+                // 編輯等級（fl1 I-17）：後端算好、只給等級不帶原因；沒有修改權、簽核臨時讀取不給（審查 R5、R6）
+                EditAccess = await editAccess.ForAsync(module, record, p, frozen, granted, ct),
                 // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
                 CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null,
                 Actions = granted ? null : await actions.AvailableAsync(record, module, ct) is { Count: > 0 } runnable ? runnable : null

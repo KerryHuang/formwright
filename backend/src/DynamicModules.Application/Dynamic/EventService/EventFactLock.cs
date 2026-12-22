@@ -107,6 +107,19 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
         return null;
     }
 
+    /// <summary>
+    /// 請求實際改到的表頭鍵：本模組啟用中、不是計算或系統欄位（公式、彙總、自動編號、附件、履約），且與保存值不同（<see cref="Same"/>：數字比數值、空與沒有相同）。
+    /// 期間鎖定入口的註記豁免與修改的「純補註記」「混改」判斷共用這一份（fl1 第三次複審 R4）；呼叫端先濾掉使用者不能寫的輸入（P1-01）。
+    /// </summary>
+    public static List<string> ChangedKeys(Module module, IReadOnlyDictionary<string, JsonElement?> requested, IReadOnlyDictionary<string, JsonElement?> saved)
+    {
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active
+                && f.Type is not (FieldType.Formula or FieldType.Rollup or FieldType.AutoNumber or FieldType.Attachment) && f.Config.TraceTotal is null)
+            .Select(f => f.Key).ToHashSet();
+        return requested.Where(kv => fields.Contains(kv.Key) && !Same(kv.Value, saved.GetValueOrDefault(kv.Key)))
+            .Select(kv => kv.Key).ToList();
+    }
+
     /// <summary>與保存值相同：數字比數值（同位數，10 與 10.000 相同），空與沒有相同，其他比原始文字。</summary>
     internal static bool Same(JsonElement? a, JsonElement? b)
     {

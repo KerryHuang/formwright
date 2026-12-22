@@ -160,6 +160,7 @@ public partial class StateEditGroupTests(TestApp app) : IClassFixture<TestApp>
 
         // 讀單筆旗標：被鎖的人帶 true，可改的人與系統管理員沒有這個鍵
         (await GetAsync(sales03, id)).GetProperty("stateEditLocked").GetBoolean().Should().BeTrue();
+        (await GetAsync(sales03, id)).GetProperty("editAccess").GetString().Should().Be("limited", "被鎖仍能改狀態（撤回），編輯等級不是 none（fl1 I-17）");
         (await GetAsync(manager, id)).TryGetProperty("stateEditLocked", out _).Should().BeFalse();
         (await GetAsync(_admin, id)).TryGetProperty("stateEditLocked", out _).Should().BeFalse();
 

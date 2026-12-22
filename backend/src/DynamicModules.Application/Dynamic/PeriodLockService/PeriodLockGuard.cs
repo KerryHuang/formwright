@@ -28,7 +28,7 @@ public sealed class PeriodLockGuard(PeriodLockIndex index, ISystemIdentity syste
         if (header is not null) return ServiceResult.Conflict(PeriodLockMessages.HeaderLocked(header.NameI18n, hit.Group), Code);
         var message = PeriodLockMessages.RecordLocked(hit.DateField, hit.Date, hit.Group);
         var key = hit.DateField.Key;
-        if (requested is not null && requested.TryGetValue(key, out var value) && Raw(value) != Raw(saved.GetValueOrDefault(key)))
+        if (requested is not null && requested.TryGetValue(key, out var value) && !EventService.EventFactLock.Same(value, saved.GetValueOrDefault(key)))
             return ServiceResult.Invalid(key, message, Code);
         // 入帳後仍可補的註記欄位月結後照樣能補（fl1 Q1）：請求改到的值全是註記欄位（依據日期欄位除外）就放行，後盾用同一份集合再判一次
         if (requested is not null && !touchesDetails && AnnotationOnly(module, saved, requested, key)) return null;
@@ -59,12 +59,15 @@ public sealed class PeriodLockGuard(PeriodLockIndex index, ISystemIdentity syste
         return (hit.DateField.Key, PeriodLockMessages.DateLocked(hit.DateField, hit.Date, hit.Group));
     }
 
-    /// <summary>請求和保存值不同的鍵全是本模組的註記欄位（<see cref="EventService.EventFactLock.AnnotationKeysOf"/>，扣掉依據日期欄位）。</summary>
+    /// <summary>
+    /// 請求和保存值不同的鍵全是本模組的註記欄位（<see cref="EventService.EventFactLock.AnnotationKeysOf"/>，扣掉依據日期欄位）。
+    /// 差異與修改的純補註記判斷共用 <see cref="EventService.EventFactLock.ChangedKeys"/>：10.000 對 10、空字串對沒有值不算改，等值重送照擋（fl1 第三次複審 R4）。
+    /// </summary>
     private static bool AnnotationOnly(
         Module module, IReadOnlyDictionary<string, JsonElement?> saved, IReadOnlyDictionary<string, JsonElement?> requested, string dateKey)
     {
         var annotations = EventService.EventFactLock.AnnotationKeysOf(module);
-        var changed = requested.Where(kv => Raw(kv.Value) != Raw(saved.GetValueOrDefault(kv.Key))).Select(kv => kv.Key).ToList();
+        var changed = EventService.EventFactLock.ChangedKeys(module, requested, saved);
         return changed.Count > 0 && changed.All(k => k != dateKey && annotations.Contains(k));
     }
 

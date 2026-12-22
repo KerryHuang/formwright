@@ -28,7 +28,7 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 /// 狀態 草稿 → 已過帳 → 作廢（唯讀）），過帳事件建一筆「分錄」；第二個不相干的「出貨」模組有自己的事件與可補欄位「簽回」。
 /// 被測程式碼不知道這些業務名詞；全程不開任何應用程式（空系統，鐵則 4）。
 /// </summary>
-public class AnnotationFieldTests : EffectsTestBase
+public partial class AnnotationFieldTests : EffectsTestBase
 {
     protected override bool ScopePerRequest => true;
 
