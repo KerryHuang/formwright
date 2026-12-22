@@ -104,8 +104,8 @@
 
 **Interfaces：**
 - Produces: `bash scripts/ci/nightly-passed.sh <sha> [要排除的 run id]`
-  - 用 `gh run list --workflow nightly.yml --commit <sha> --json databaseId,createdAt,conclusion,status --limit 20` 查詢。
-  - 最近一次（依 `createdAt`，不算排除的 run）是 `completed` 而且 `success`：exit 0。較新的失敗不會被更早的成功蓋過（審查後修正）。
+  - 用 `gh run list --workflow nightly.yml --commit <sha> --json databaseId,conclusion,status --limit 20` 查詢。
+  - 最近一次（`databaseId` 最大的，不算排除的 run）是 `completed` 而且 `success`：exit 0。較新的失敗不會被更早的成功蓋過（審查後修正）。
   - 最近一次不是 success，或根本沒有紀錄：exit 1。
   - gh 失敗，或回傳不是 JSON：exit 3。
   - Task 4 的 `check` job 也用這支腳本。
@@ -171,12 +171,12 @@
 - [ ] **Step 5：寫 `nightly.yml`**
   - 觸發：`schedule: '0 16 * * *'` 與 `workflow_dispatch`。
   - 權限：`permissions: {contents: read, actions: read, issues: write}`。
-  - job `check`：`nightly-passed.sh "$GITHUB_SHA"` exit 0 就輸出 `skip=true`；exit 1 或 3 都照跑。
+  - job `check`：`nightly-passed.sh "$GITHUB_SHA" "$GITHUB_RUN_ID"` exit 0 就輸出 `skip=true`；exit 1 或 3 都照跑。
   - job `suite`：
     - `if: needs.check.outputs.skip != 'true'`。
     - `uses: ./.github/workflows/gate.yml`，`with: {full: true, pg: true}`。
   - job `ticket`：
-    - `needs: suite`，`if: failure()`。
+    - `needs: [check, suite]`；全套成功，或 `check` 成功且輸出 `skip=true` 才不開票，其他（失敗、取消、`check` 失敗）都開（審查後修正）。
     - 用 `gh run view ${{ github.run_id }} --json jobs` 取出 conclusion 為 failure 的 job 名稱，寫進清單檔，再跑 `nightly-ticket.sh`。
     - `GH_TOKEN` 用 `github.token`。
 - [ ] **Step 6：** commit `ci: 夜間全套（含 PostgreSQL），失敗開 nightly-fail 票`

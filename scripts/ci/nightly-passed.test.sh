@@ -16,6 +16,11 @@ check "失敗後又跑一次通過" 0 "[$(run 2 completed success),$(run 1 compl
 check "通過後又跑一次失敗：以最近一次為準" 1 "[$(run 2 completed failure),$(run 1 completed success)]"
 check "回傳順序不影響判斷" 1 "[$(run 1 completed success),$(run 2 completed failure)]"
 check "通過後又有一次還在跑" 1 "[$(run 2 in_progress ''),$(run 1 completed success)]"
+same() { printf '{"databaseId":%s,"createdAt":"2026-12-21T16:00:00Z","status":"completed","conclusion":"%s"}' "$1" "$2"; }
+check "同一秒建立：編號大的失敗，先回傳" 1 "[$(same 102 failure),$(same 101 success)]"
+check "同一秒建立：編號大的失敗，後回傳" 1 "[$(same 101 success),$(same 102 failure)]"
+check "編號不是數字" 3 '[{"databaseId":"102","status":"completed","conclusion":"success"}]'
+check "狀態不是字串" 3 '[{"databaseId":102,"status":1,"conclusion":"success"}]'
 check "只有失敗" 1 "[$(run 1 completed failure)]"
 check "這個 sha 沒跑過（no-run）" 1 '[]'
 check "還在跑" 1 "[$(run 1 in_progress '')]"

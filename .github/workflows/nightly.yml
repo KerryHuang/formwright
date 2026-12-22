@@ -47,8 +47,8 @@ jobs:
 
   ticket:
     needs: [check, suite]
-    # 沒有略過、全套也沒成功就開票；用 always() 是因為整輪被取消或 check 失敗時 failure() 不一定成立
-    if: always() && needs.check.outputs.skip != 'true' && needs.suite.result != 'success'
+    # 只有兩種情況不開票：全套成功，或 check 成功且明確說略過（check 寫完 skip 才失敗也要開票）。用 always() 是因為整輪被取消時 failure() 不一定成立
+    if: always() && needs.suite.result != 'success' && !(needs.check.result == 'success' && needs.check.outputs.skip == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
