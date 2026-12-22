@@ -42,7 +42,7 @@ import type { DeleteBlocked, RecordConversion } from 'src/domain/dynamic/types';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { amendTargets, canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
-import { annotationOpen as annotationOpenFor, hasWritableAnnotation } from 'src/domain/dynamic/annotation';
+import { cancelledRecord, writableAnnotations } from 'src/presentation/dynamic/annotation-access';
 import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -120,13 +120,13 @@ const stateEditHint = computed(() => (!!recordQuery.data.value?.stateEditLocked 
 const approval = computed(() => recordQuery.data.value?.approval ?? null);
 const approvalPending = computed(() => approval.value?.status === 'pending');
 const grant = computed(() => !!recordQuery.data.value?.approvalGrant);
-// 所屬期間已鎖定（s3b §12.1）：只能檢視，編輯（含改狀態、附件）與刪除都不提供，橫幅說明原因；轉換照常
+// 所屬期間已鎖定（s3b §12.1）：改狀態、附件、刪除都不提供，橫幅說明原因；轉換照常。有你能寫的入帳後仍可補欄位時，「編輯」照開、只能補那些欄位（fl1 Q1）
 const periodLock = computed(() => recordQuery.data.value?.periodLock ?? null);
 // 所屬期間已鎖定時編輯、刪除照樣顯示但停用，說明鎖定原因（s3b §12.2）；其他原因不能做的照舊不顯示
-// 有你能寫的入帳後仍可補欄位（fl1 F-01）：已記帳、唯讀但不是取消類的狀態（I-07 B'）、所屬期間已鎖定時，沿用一般「編輯」補註記；
-// 取消類狀態與不在可修改群組時照鎖（D-05）。和表單同一份判斷（審查 P1-07）
-const annotationOpen = computed(() => annotationOpenFor({ workflow: workflow.value, state: currentState.value, stateEditLocked: !!recordQuery.data.value?.stateEditLocked })
-  && hasWritableAnnotation(schema.value?.blocks.flatMap((b) => b.fields) ?? [], workflow.value));
+// 有你實際能寫的入帳後仍可補欄位（fl1 F-01）：已記帳、唯讀但不是取消類的狀態（I-07 B'）、所屬期間已鎖定時，沿用一般「編輯」補註記；
+// 取消類狀態與不在可修改群組時照鎖（D-05）。和表單同一份判斷（annotation-access：權限、規則、參照鎖、簽核鎖、帶值與推得鎖，審查 P1-07、N7）
+const annotationOpen = computed(() => !!schema.value && writableAnnotations(schema.value, recordQuery.data.value).length > 0);
+const cancelled = computed(() => !!schema.value && cancelledRecord(schema.value, recordQuery.data.value));
 const editRight = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value) || annotationOpen.value));
 const deleteRight = computed(() => !grant.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
 const canEdit = computed(() => editRight.value && (!periodLock.value || annotationOpen.value));
@@ -398,7 +398,7 @@ async function onDelete() {
       </div>
       <div v-if="frozen" class="row items-center no-wrap q-mb-sm text-muted" data-testid="frozen-notice">
         <q-icon name="lock" class="q-mr-sm" />
-        <span>{{ t('ledger.frozen') }}</span>
+        <span>{{ t(cancelled ? 'docflow.cancelledReadOnly' : annotationOpen ? 'ledger.frozen' : 'ledger.frozenStatusOnly') }}</span>
       </div>
       <RecordLedger v-if="schema.ledger && !grant" :record-id="recordId" :module-key="moduleKey" :period-locked="!!periodLock" />
       <RecordConversions v-if="!grant" :record-id="recordId" :closed="schema.readOnly" />

@@ -11,7 +11,8 @@ import { isInLockedPeriod } from 'src/domain/dynamic/period-lock-types';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import { sameValue } from 'src/domain/dynamic/same-value';
 import { approvalTargets, canAdvance, intersectAllowed, isReadOnlyState, selectableStates } from 'src/domain/dynamic/workflow';
-import { annotationOpen as annotationOpenFor, hasWritableAnnotation, isAnnotationField } from 'src/domain/dynamic/annotation';
+import { isAnnotationField } from 'src/domain/dynamic/annotation';
+import { annotationsOpen, cancelledRecord, writableAnnotations } from '../annotation-access';
 import type { DetailRowPayload, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaBlock, SchemaField } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
@@ -333,11 +334,15 @@ const requiredByStatusIds = computed(() => {
 });
 const requiredByStatus = (f: SchemaField) => requiredByStatusIds.value.has(f.id);
 // 入帳後仍可補的註記欄位（fl1 F-01）：已記帳、唯讀但不是取消類的狀態（I-07 B'）、期間鎖定時照開；取消類狀態與不在可修改群組時照鎖（D-05）。
-// 和詳細頁同一份判斷（審查 P1-07），和後端 EventFactLock.AnnotationKeysOf 同一份規則
-const annotationOpen = computed(() => annotationOpenFor({ workflow: workflow.value, state: storedStatus.value, stateEditLocked: stateEditLocked.value }));
+// 和詳細頁同一份判斷（annotation-access，審查 P1-07、N7），和後端 EventFactLock.AnnotationKeysOf 同一份規則
+const annotationOpen = computed(() => props.mode === 'edit' && annotationsOpen(props.schema, props.record));
 const isAnnotation = (f: SchemaField) => isAnnotationField(f, workflow.value);
-const annotationsWritable = computed(() => annotationOpen.value && hasWritableAnnotation(fields.value.filter((f) => !hiddenField(f)), workflow.value));
+const annotationsWritable = computed(() => props.mode === 'edit' && writableAnnotations(props.schema, props.record, formValues.value, ruleState.value).length > 0);
 const annotationEditable = (f: SchemaField) => annotationOpen.value && isAnnotation(f);
+// 取消類狀態（狀態欄位看不到時看後端旗標）：註記也照鎖，提示改說取消（審查 N7 走查第 1 項）
+const cancelled = computed(() => props.mode === 'edit' && cancelledRecord(props.schema, props.record));
+// 這筆鎖住（已記帳、唯讀狀態、期間鎖定）時才標「可補」，而且只標實際能寫的（走查第 2 項）
+const annotationHinted = (f: SchemaField) => (frozen.value || workflowLocked.value || periodLocked.value) && isAnnotation(f) && !fieldReadonly(f);
 const referenceLocked = (f: SchemaField) => props.mode === 'edit' && !!props.record?.lockedByReference?.includes(f.key);
 /** 候選取自本筆明細列的挑選器（品項的庫存、採購、銷售單位）。 */
 const selfRowsOf = (f: SchemaField) => (f.reference?.lookupSelf ? {
@@ -345,6 +350,8 @@ const selfRowsOf = (f: SchemaField) => (f.reference?.lookupSelf ? {
   own: values as Record<string, unknown>,
 } : undefined);
 const fieldReadonly = (f: SchemaField) => referenceLocked(f) || !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f) && !annotationEditable(f))
+  // 鎖住又轉不出去的狀態（例：已取消）：狀態下拉也停用，不讓人選了才被後端擋（走查第 3 項）
+  || (workflowLocked.value && f.key === statusKey.value && !canAdvance(workflow.value, storedStatus.value))
   || (periodLocked.value && !annotationEditable(f));
 /** Names of the closed apps whose fields are shown in this block. */
 const blockLocks = (b: SchemaBlock) => [...new Set(b.fields.filter((f) => !hiddenField(f)).map(lockOf)
@@ -353,7 +360,8 @@ const visibleBlocks = computed(() => props.schema.blocks.filter((b) => b.fields.
 const readOnlyForm = computed(() => ruleState.value.readOnlyAll);
 /** 已記帳的單據仍可手記履約欄位的列（s2e §4.13）：明細只開這些格子，存檔鈕照常可按。 */
 // 已記帳的表頭只開可手記的履約格子（s2e §4.13）；唯讀狀態時既有守衛先擋，例外不適用（第 4 點）
-const manualTraceOpen = computed(() => frozen.value && !detailRowsLocked.value && !isReadOnlyState(workflow.value, storedStatus.value)
+// 所屬期間已鎖定時不開手記：期間鎖的豁免只給純補註記的請求（審查 N2）
+const manualTraceOpen = computed(() => frozen.value && !periodLocked.value && !detailRowsLocked.value && !isReadOnlyState(workflow.value, storedStatus.value)
   && Object.values(detailRows.value).some((rows) => rows.some((r) => !r.deleted && !!r.manualTraceFields?.length)));
 const canSave = computed(() => !readOnlyForm.value && (periodLocked.value ? annotationsWritable.value
   : !workflowLocked.value || canAdvance(workflow.value, storedStatus.value) || manualTraceOpen.value || annotationsWritable.value));
@@ -435,7 +443,8 @@ watch(() => props.record, () => {
     <div v-if="mode === 'edit' && record?.periodLock" class="text-warning" data-testid="period-lock-readonly">
       {{ t(`periodLocks.${record.periodLock.header ? 'headerBanner' : 'recordBanner'}${annotationsWritable ? 'Annotation' : ''}`, { name: resolveI18n(record.periodLock.name, locale), date: record.periodLock.lockedThrough }) }}
     </div>
-    <div v-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t('ledger.frozen') }}</div>
+    <div v-if="cancelled && (frozen || workflowLocked)" class="text-warning" data-testid="cancelled-readonly">{{ t('docflow.cancelledReadOnly') }}</div>
+    <div v-else-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t(annotationsWritable ? 'ledger.frozen' : 'ledger.frozenStatusOnly') }}</div>
     <div v-else-if="workflowLocked" class="text-warning" data-testid="workflow-readonly">
       <!-- 狀態欄位看不到時 schema 不帶狀態機：提示不帶狀態或原因（gr1 P1-05） -->
       {{ stateEditLocked && !isReadOnlyState(workflow, storedStatus) ? t(workflow ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou')
@@ -465,7 +474,7 @@ watch(() => props.record, () => {
                 :reference="fillReferences[f.key] ?? chainReferences[f.key] ?? (record?.references ?? references)?.[f.key]"
                 :parent-value="f.reference?.parent ? values[f.reference.parent.field] : undefined" :self-rows="selfRowsOf(f)"
               />
-              <div v-if="frozen && isAnnotation(f)" class="text-caption text-muted q-mt-xs" :data-testid="`annotation-hint-${f.key}`">{{ t('ledger.annotationHint') }}</div>
+              <div v-if="annotationHinted(f)" class="text-caption text-muted q-mt-xs" :data-testid="`annotation-hint-${f.key}`">{{ t('ledger.annotationHint') }}</div>
               <div v-if="periodLockHint(f)" class="text-caption text-warning q-mt-xs" :data-testid="`period-lock-hint-${f.key}`">{{ periodLockHint(f) }}</div>
               <div v-if="referenceLocked(f)" class="text-caption text-muted q-mt-xs" :data-testid="`reference-lock-${f.key}`">{{ t('dynamic.lockedByReference') }}</div>
               <div v-if="derivedFrom.get(f.key)" class="text-caption text-muted q-mt-xs" :data-testid="`derived-hint-${f.key}`">

@@ -1,0 +1,46 @@
+import { isAnnotationField, isCancelledState } from 'src/domain/dynamic/annotation';
+import { derivedLocks, fromUserLocks, lockedFillKeys } from 'src/domain/dynamic/fill';
+import type { RuleState } from 'src/domain/dynamic/rule-engine';
+import type { DynamicRecord, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
+import { isWritable, ruleStateOf } from './rule-state';
+
+/**
+ * 入帳後仍可補的註記欄位（fl1 F-01）能不能寫：詳細頁的「編輯」與表單共用這一份（審查 P1-07、N7）。
+ * 先看這筆開不開（不在可修改群組、取消類狀態照鎖，D-05、I-07 B'；狀態欄位看不到時靠後端的 annotationsClosed 旗標），
+ * 再逐欄看使用者實際能不能寫：看得到、權限與規則沒設唯讀、沒被關閉的應用程式凍結、沒被參照鎖、簽核鎖、帶值鎖、推得鎖住。
+ * 後端才是守門的，這裡只決定畫面上開不開。
+ */
+export function annotationsOpen(schema: ModuleSchema, record: DynamicRecord | undefined): boolean {
+  if (!record || record.stateEditLocked || record.annotationsClosed) return false;
+  const wf = schema.workflow;
+  return !isCancelledState(wf, wf ? record.values[wf.statusFieldKey] : undefined);
+}
+
+/** 單一註記欄位這次能不能寫；<paramref>values</paramref> 是表單目前的值（詳細頁用保存值），<paramref>state</paramref> 是同一份值算的規則狀態。 */
+export function annotationWritable(
+  f: SchemaField, schema: ModuleSchema, record: DynamicRecord | undefined, values: Record<string, unknown>, state: RuleState,
+): boolean {
+  if (!isAnnotationField(f, schema.workflow) || !annotationsOpen(schema, record)) return false;
+  const fields = schema.blocks.flatMap((b) => b.fields);
+  if (state.hidden.has(f.id) || !isWritable(f, state)) return false;
+  if (f.lockedBy || record?.lockedBy?.[f.key]) return false;
+  if (record?.lockedByReference?.includes(f.key) || record?.approvalLock?.fieldKeys?.includes(f.key)) return false;
+  if (lockedFillKeys(fields).has(f.key)) return false;
+  return !derivedLocks(fields, values).has(f.key) && !fromUserLocks(fields, values).has(f.key);
+}
+
+/** 使用者這次實際能寫的註記欄位；空的就不開「編輯」、不給存。 */
+export function writableAnnotations(
+  schema: ModuleSchema, record: DynamicRecord | undefined, values?: Record<string, unknown>, state?: RuleState,
+): SchemaField[] {
+  if (!record) return [];
+  const current = values ?? record.values;
+  const rules = state ?? ruleStateOf(schema, current, record.values, { skipComputed: true });
+  return schema.blocks.flatMap((b) => b.fields).filter((f) => annotationWritable(f, schema, record, current, rules));
+}
+
+/** 這筆處於取消類狀態（狀態欄位看不到時看後端旗標）。 */
+export function cancelledRecord(schema: ModuleSchema, record: DynamicRecord | undefined): boolean {
+  const wf = schema.workflow;
+  return !!record && (!!record.annotationsClosed || isCancelledState(wf, wf ? record.values[wf.statusFieldKey] : undefined));
+}

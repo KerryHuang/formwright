@@ -185,7 +185,7 @@ describe('DetailPage linked results', () => {
     const { w } = await mountPage(schema(), record({ frozenByEffects: true }));
     expect(textWithoutHistory(w)).not.toContain(zhTW.dynamic.delete);
     expect(w.text()).not.toContain(zhTW.dynamic.edit);
-    expect(w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.ledger.frozen);
+    expect(w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.ledger.frozenStatusOnly);   // 沒有可補欄位：不提補註記（審查 N7）
   });
 
   it('a posted record can still be edited while the status can move (the cancel flow)', async () => {
@@ -231,7 +231,7 @@ describe('DetailPage linked results', () => {
   });
 });
 
-// 審查 P1-07：詳細頁與表單共用可補資格判斷（domain/dynamic/annotation）；期間鎖定時只在你確實有可寫的註記欄位時開「編輯」
+// 審查 P1-07、N7：詳細頁與表單共用可補資格判斷（presentation/dynamic/annotation-access）；期間鎖定時只在你確實有可寫的註記欄位時開「編輯」
 describe('DetailPage annotation edit under locks', () => {
   beforeEach(() => { vi.clearAllMocks(); document.body.innerHTML = ''; });
   const lock = { code: 'close', name: { 'zh-TW': '庫存月結' }, lockedThrough: '2026-10-31', header: false };
@@ -272,5 +272,33 @@ describe('DetailPage annotation edit under locks', () => {
     expect(enabled(open.w)).toBe(true);
     const cancelled = await mountPage(annotated(), record({ frozenByEffects: true, values: { f_1: 'x', f_5: 'opt_14' } }));
     expect(cancelled.w.find('[data-testid="record-edit"]').exists()).toBe(false);
+  });
+
+  // 審查 N7：和表單同一份判斷——參照鎖、簽核鎖、規則唯讀的註記不算可寫，不開「編輯」
+  it.each([
+    ['locked by a reference', { lockedByReference: ['f_3'] }],
+    ['locked by an approval', { approvalLock: { fieldKeys: ['f_3'], detailRowsLocked: false } }],
+  ])('an annotation %s does not open edit', async (_, extra) => {
+    const { w } = await mountPage(annotated(), record({ frozenByEffects: true, values: { f_1: 'x', f_5: 'opt_13' }, ...(extra as Partial<DynamicRecord>) }));
+    expect(w.find('[data-testid="record-edit"]').exists()).toBe(false);
+    expect(w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.ledger.frozenStatusOnly);
+  });
+
+  it('an annotation made read-only by a rule does not open edit', async () => {
+    const s = annotated();
+    s.rules = [{ kind: 'readOnly', targets: ['field:3'], options: [], condition: { field: 1, op: 'eq', value: 'x' } }] as ModuleSchema['rules'];
+    const { w } = await mountPage(s, record({ frozenByEffects: true, values: { f_1: 'x', f_5: 'opt_13' } }));
+    expect(w.find('[data-testid="record-edit"]').exists()).toBe(false);
+  });
+
+  // 走查第 1 項：已取消的單說取消，不說「只能變更狀態或補註記欄位」；狀態欄位看不到時靠後端旗標
+  it('a cancelled posted record says it is cancelled, also when the status field is hidden', async () => {
+    const shown = await mountPage(annotated(), record({ frozenByEffects: true, values: { f_1: 'x', f_5: 'opt_14' } }));
+    expect(shown.w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.docflow.cancelledReadOnly);
+    const hidden = annotated();
+    delete hidden.workflow;
+    const flagged = await mountPage(hidden, record({ frozenByEffects: true, annotationsClosed: true, values: { f_1: 'x' } }));
+    expect(flagged.w.find('[data-testid="record-edit"]').exists()).toBe(false);
+    expect(flagged.w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.docflow.cancelledReadOnly);
   });
 });

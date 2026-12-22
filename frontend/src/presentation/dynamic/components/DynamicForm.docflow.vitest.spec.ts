@@ -11,6 +11,7 @@ import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import DynamicField from './DynamicField.vue';
 import DynamicForm from './DynamicForm.vue';
+import DetailGrid from 'src/presentation/dynamic/details/DetailGrid.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getRecord: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
@@ -100,7 +101,7 @@ describe('DynamicForm workflow', () => {
   it('a record an event already posted locks every field except the status, and says why', async () => {
     const w = mountForm({ schema: schema({ workflow }), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
     await flushPromises();
-    expect(w.find('[data-testid="frozen-readonly"]').text()).toBe(zhTW.ledger.frozen);
+    expect(w.find('[data-testid="frozen-readonly"]').text()).toBe(zhTW.ledger.frozenStatusOnly);   // 沒有可補欄位：不提補註記（審查 N7）
     expect(w.find('[data-testid="workflow-readonly"]').exists()).toBe(false);
     expect(fieldProps(w, 'f_1').readonly).toBe(true);
     expect(fieldProps(w, 'f_5').readonly).toBe(false);
@@ -157,6 +158,21 @@ describe('DynamicForm workflow', () => {
     // opt_13 唯讀、沒有轉出：表頭在唯讀狀態時例外不適用（§4.13 第 4 點）
     const locked = mountForm({ schema: schema({ workflow, details }), mode: 'edit', record: { ...record('opt_13'), frozenByEffects: true, details: lines } });
     await flushPromises();
+    expect((locked.vm as unknown as { canSave: boolean }).canSave).toBe(false);
+  });
+
+  // 審查 N2：所屬期間已鎖定時不開手記（期間鎖的豁免只給純補註記），沒鎖時照開
+  it('已記帳：期間鎖定時可手記的履約格子也不開', async () => {
+    const qty = text(21, '已出貨量');
+    const details = [{ moduleKey: 'm-line', name: { 'zh-TW': '明細' }, parentFieldId: 20, parentFieldKey: 'f_20', titleFieldKey: null, fields: [qty], rules: [] }];
+    const lines = { 'm-line': [{ ...record('opt_11'), id: 71, moduleKey: 'm-line', values: { f_21: '1' }, manualTraceFields: ['f_21'] }] };
+    const lock = { code: 'close', name: { 'zh-TW': '月結' }, lockedThrough: '2026-10-31', header: false };
+    const open = mountForm({ schema: schema({ workflow, details }), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true, details: lines } });
+    await flushPromises();
+    expect(open.findComponent(DetailGrid).props('manualOnly')).toBe(true);
+    const locked = mountForm({ schema: schema({ workflow, details }), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true, details: lines, periodLock: lock } });
+    await flushPromises();
+    expect(locked.findComponent(DetailGrid).props('manualOnly')).toBe(false);
     expect((locked.vm as unknown as { canSave: boolean }).canSave).toBe(false);
   });
 

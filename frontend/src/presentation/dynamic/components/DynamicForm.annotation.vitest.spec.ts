@@ -121,6 +121,59 @@ describe('DynamicForm annotation fields after booking', () => {
     expect(w.find('button[type="submit"]').exists()).toBe(true);
   });
 
+  // 審查 N7：可寫的註記欄位和詳細頁同一份判斷；參照鎖、簽核鎖、規則唯讀、帶值鎖住的註記不算，沒有可寫的就不給存、也不標「可補」
+  it.each([
+    ['locked by a reference', { lockedByReference: ['f_3'] }],
+    ['locked by an approval', { approvalLock: { fieldKeys: ['f_3'], detailRowsLocked: false } }],
+  ])('an annotation %s is not writable, has no mark, and cannot be saved', async (_, extra) => {
+    const s = schema();
+    s.workflow!.transitions = [];   // 狀態也轉不出去，唯一能存的理由只剩註記
+    const w = mountForm({ schema: s, record: record('opt_12', extra as Partial<DynamicRecord>) });
+    await flushPromises();
+    expect(readonlyOf(w, 'f_3')).toBe(true);
+    expect(w.find('[data-testid="annotation-hint-f_3"]').exists()).toBe(false);
+    expect(w.find('button[type="submit"]').exists()).toBe(false);
+    expect(w.find('[data-testid="frozen-readonly"]').text()).toBe(zhTW.ledger.frozenStatusOnly);
+  });
+
+  it('an annotation made read-only by a rule is not writable either', async () => {
+    const s = schema();
+    s.workflow!.transitions = [];
+    s.rules = [{ kind: 'readOnly', targets: ['field:3'], options: [], condition: { field: 1, op: 'eq', value: 'abc' } }] as ModuleSchema['rules'];
+    const w = mountForm({ schema: s, record: record('opt_12') });
+    await flushPromises();
+    expect(readonlyOf(w, 'f_3')).toBe(true);
+    expect(w.find('button[type="submit"]').exists()).toBe(false);
+  });
+
+  // 走查第 1～3 項：已取消（已記帳）的單顯示取消的唯讀提示，不標「可補」，狀態下拉停用
+  it('a cancelled posted record says it is cancelled, marks nothing and locks the status', async () => {
+    const w = mountForm({ record: record('opt_14') });
+    await flushPromises();
+    expect(w.find('[data-testid="cancelled-readonly"]').text()).toBe(zhTW.docflow.cancelledReadOnly);
+    expect(w.find('[data-testid="frozen-readonly"]').exists()).toBe(false);
+    expect(w.find('[data-testid="annotation-hint-f_3"]').exists()).toBe(false);
+    expect(readonlyOf(w, 'f_5')).toBe(true);
+  });
+
+  it('a cancelled record whose status field the user cannot see is closed by the server flag', async () => {
+    const w = mountForm({ schema: schema(false), record: record('opt_14', { annotationsClosed: true }) });
+    await flushPromises();
+    expect(readonlyOf(w, 'f_3')).toBe(true);
+    expect(w.find('[data-testid="cancelled-readonly"]').exists()).toBe(true);
+    expect(w.find('button[type="submit"]').exists()).toBe(false);
+  });
+
+  it('the annotation mark shows in a read-only state and a locked period too, only where the field is writable', async () => {
+    const ro = mountForm({ record: record('opt_13', { frozenByEffects: false }) });
+    await flushPromises();
+    expect(ro.find('[data-testid="annotation-hint-f_3"]').exists()).toBe(true);
+    const period = mountForm({ record: record('opt_11', { frozenByEffects: false, periodLock: lock }) });
+    await flushPromises();
+    expect(period.find('[data-testid="annotation-hint-f_3"]').exists()).toBe(true);
+    expect(period.find('[data-testid="annotation-hint-f_2"]').exists()).toBe(false);
+  });
+
   it('a record that is not posted shows no annotation mark', async () => {
     const w = mountForm({ record: record('opt_12', { frozenByEffects: false }) });
     await flushPromises();
