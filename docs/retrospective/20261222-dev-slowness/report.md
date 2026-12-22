@@ -67,7 +67,7 @@ app.json 和格式號是序列化點；拆檔或改成合併友善的結構後�
 | 根因 | 歸屬層 | 去向 | 狀態 |
 |---|---|---|---|
 | A（專案部分） | 專案 rules | feedback-review 佇列 | 20261222092100-c13a81 |
-| A（plugin 部分） | agent-ops:unattended | plugharbor | 無產物，待使用者裁決是否派 plugharbor 修 |
+| A（plugin 部分） | agent-ops:unattended | plugharbor | plugharbor 3b2d28d（PR #173，agent-ops 0.70.2） |
 | B | 專案核心架構 | 段票 | #540 段 vg1（使用者 12-22 裁決排在路線最前面；子票 #539、#536） |
 | C、D | 專案腳本與 CI | feedback-review 佇列 | 20261222092107-ae8cd1 |
 
