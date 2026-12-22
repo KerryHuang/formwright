@@ -53,7 +53,10 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
 
     private readonly VanishingRecords.State _vanish = new();
 
-    /// <summary>IRecordRepository 的替身：<see cref="State.Ids"/> 內的記錄，GetAsync 第一次照常、第二次起回 null；其餘方法原樣轉呼叫。</summary>
+    /// <summary>
+    /// IRecordRepository 的替身：<see cref="State.Ids"/> 內的記錄，GetAsync 與 ListInScopeAsync 第一次照常、第二次起讀不到
+    /// （#539 修正第一輪起來源判斷改以帶範圍的 ListInScopeAsync 重讀）；其餘方法原樣轉呼叫。
+    /// </summary>
     public class VanishingRecords : System.Reflection.DispatchProxy
     {
         public sealed class State
@@ -80,6 +83,15 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
             {
                 var n = _state.Reads[id] = _state.Reads.GetValueOrDefault(id) + 1;
                 if (n > 1) return Task.FromResult<DynamicModules.Domain.Entities.Dynamic.Record?>(null);
+            }
+            if (method.Name == nameof(IRecordRepository.ListInScopeAsync) && args is [_, IReadOnlyCollection<long> ids, _, _]
+                && ids.FirstOrDefault(_state.Ids.Contains) is var hit and > 0)
+            {
+                var n = _state.Reads[hit] = _state.Reads.GetValueOrDefault(hit) + 1;
+                if (n > 1)
+                    return ((Task<IReadOnlyList<DynamicModules.Domain.Entities.Dynamic.Record>>)method.Invoke(_inner, args)!)
+                        .ContinueWith(t => (IReadOnlyList<DynamicModules.Domain.Entities.Dynamic.Record>)t.Result.Where(r => !_state.Ids.Contains(r.Id)).ToList(),
+                            TaskScheduler.Default);
             }
             try { return method.Invoke(_inner, args); }
             catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)

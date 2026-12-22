@@ -17,14 +17,22 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public abstract class PartnerEventTestKit : IDisposable
 {
     protected const string Apps = Base + "/apps";
-    protected readonly TestApp App = new();
+    protected readonly TestApp App;
     protected readonly HttpClient Admin;
 
-    protected PartnerEventTestKit() => Admin = App.AsUser();
+    protected PartnerEventTestKit() : this(new TestApp()) { }
+
+    /// <summary>用指定的測試主機（例：<see cref="ScopeHookApp"/> 模擬查詢之間的並行交易，#539）。</summary>
+    protected PartnerEventTestKit(TestApp app)
+    {
+        App = app;
+        Admin = App.AsUser();
+    }
 
     /// <summary>主機啟動前先設定（例：加入 EF 攔截器注入失敗）。</summary>
     protected PartnerEventTestKit(Action<TestApp> configure)
     {
+        App = new TestApp();
         configure(App);
         Admin = App.AsUser();
     }

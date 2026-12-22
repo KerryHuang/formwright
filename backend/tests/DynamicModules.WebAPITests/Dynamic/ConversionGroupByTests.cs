@@ -855,6 +855,42 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
     }
 
     /// <summary>
+    /// #539 修正第一輪（必修 8）：明細追溯的來源列也只採帶範圍那次查詢讀到的值（範圍經明細欄位回到表頭）。來源單是管理者的（倉管範圍外），
+    /// 讀者第一次讀到來源列之後，整張來源單被改成倉管的、列改名；顯示文字不能用範圍外時讀到的舊列標題。
+    /// </summary>
+    [Fact]
+    public async Task Line_trace_line_title_is_read_with_the_header_scope_in_one_query()
+    {
+        var rig = new ConversionQuantityRig(_app);
+        var c = await rig.SetupAsync(lineTrace: true);
+        var key = await rig.DefineAsync(c);
+        var s = await rig.NewSourceAsync(c, "PO-範圍外", 4);
+        var target = await rig.ConvertAsync(s, key, (s.LineId, 4));
+        KeeperOwnOnly(c.Src);
+
+        _app.HookMethods = [nameof(IRecordRepository.ListByIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        _app.AfterScopeCheck = (s.LineId, () =>
+        {
+            GiveToKeeper(s.Id, new());
+            GiveToKeeper(s.LineId, new() { [c.LineTitle] = "公開列" }, "公開列");
+        });
+        try
+        {
+            var res = await _keeper.GetAsync($"{Base}/records/{target}");
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            _app.AfterScopeCheck.Should().BeNull("掛鉤要在讀來源列時觸發");
+            body.Should().NotContain("· 六角螺絲", "讀到來源列當下整張單還在範圍外");
+            (await (await _keeper.GetAsync($"{Base}/records/{target}")).Content.ReadAsStringAsync()).Should().Contain("· 公開列", "改完之後已在範圍內");
+        }
+        finally
+        {
+            _app.AfterScopeCheck = null;
+            _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        }
+    }
+
+    /// <summary>
     /// #538 審查建議（#539 補）：明細追溯參照的來源表頭，在讀者讀目標單的查詢之間被改成倉管的並改標題；
     /// 顯示文字只能用帶範圍那次查詢讀到的表頭標題，不能帶出它還在範圍外時的舊標題。
     /// </summary>
@@ -870,7 +906,13 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
 
         _app.HookMethods = [nameof(IRecordRepository.GetAsync), nameof(IRecordRepository.ListExistingAsync),
             nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
-        _app.AfterScopeCheck = (s.Id, () => GiveToKeeper(s.Id, new() { [c.SrcTitle] = "PO-公開" }, "PO-公開"));
+        // 明細列的建立者沿用表頭（DetailWriter），主體一起改：#539 修正第一輪起來源列以「經明細欄位回到表頭」的範圍讀取，
+        // 只有建立者條件時直接比對列自己的建立者
+        _app.AfterScopeCheck = (s.Id, () =>
+        {
+            GiveToKeeper(s.Id, new() { [c.SrcTitle] = "PO-公開" }, "PO-公開");
+            GiveToKeeper(s.LineId, new());
+        });
         try
         {
             var res = await _keeper.GetAsync($"{Base}/records/{target}");
@@ -915,7 +957,7 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 2));
         KeeperOwnOnly(r.Src);
-        GiveToKeeper(s.Id, []);
+        GiveToKeeper(s.Id, new());
         (await JsonOf(await _keeper.GetAsync($"{Base}/records/{s.Id}/conversions/{key}/inputs"))).EnumerateArray().Select(x => x.GetString())
             .Should().Contain(dstNote.Key, "對照：備註空白時要補");
         using (var scope = _app.Services.CreateScope())

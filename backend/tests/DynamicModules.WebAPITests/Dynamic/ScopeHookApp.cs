@@ -80,7 +80,7 @@ public sealed class ScopeHookApp : TestApp
             return result;
         }
 
-        /// <summary>查詢碰到那筆記錄：第二個參數的 Id 清單含它，或查詢結果含它（單筆讀取、依參照查的清單，#538）。</summary>
+        /// <summary>查詢碰到那筆記錄：第二個參數的 Id 清單含它，或查詢結果含它（單筆讀取、依參照查的清單、全量取值，#538、#539）。</summary>
         private static bool Touches(object?[] args, object? task, long id)
         {
             if (args.Length > 1 && args[1] is IReadOnlyCollection<long> ids && ids.Contains(id)) return true;
@@ -89,6 +89,7 @@ public sealed class ScopeHookApp : TestApp
                 Domain.Entities.Dynamic.Record r => r.Id == id,
                 IEnumerable<Domain.Entities.Dynamic.Record> rows => rows.Any(r => r.Id == id),
                 IEnumerable<RecordStub> stubs => stubs.Any(s => s.Id == id),
+                IEnumerable<RecordValues> values => values.Any(v => v.Id == id),   // 全量取值（期間鎖定筆數，#539 修正第一輪）
                 IReadOnlyDictionary<long, TaskRecordStub> taskStubs => taskStubs.ContainsKey(id),
                 _ => false
             };
