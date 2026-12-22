@@ -42,7 +42,8 @@ public class DefaultChainFill(
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
         // 新增時「預設今天」補值的條件同 RecordValueProcessor：沒提供值、且欄位沒凍結（明確送 null 就是空白，不補）
         var frozen = previous is null && fields.Any(f => f.Config.DefaultToday) ? await locks.FrozenAsync(module, ct) : null;
-        var sources = new Dictionary<long, (Module? Module, EffectivePermissions? Perms)>();
+        // 以（來源欄位, 是否系統身分）為鍵：同一次求值以不同身分讀同一個來源欄位時，各自的權限互不沿用（#539）
+        var sources = new Dictionary<(long FieldId, bool AsSystem), (Module? Module, EffectivePermissions? Perms)>();
         // 每單位價格要知道選擇欄位的預設值：使用者已填或沒有變動也要算出來
         var wanted = defaults is null ? null : PerUnitPrice.Selectors(module);
         foreach (var field in fields.Where(f => f.Config.DefaultChain is { Count: > 0 }))
@@ -274,12 +275,12 @@ public class DefaultChainFill(
         async Task<JsonElement?> SourceValueAsync(DefaultChainLink link, long? recordId)
         {
             if (recordId is not { } id) return null;
-            if (!sources.TryGetValue(link.FieldId, out var source))
+            if (!sources.TryGetValue((link.FieldId, link.AsSystem), out var source))
             {
                 var m = await modules.GetByFieldIdAsync(link.FieldId, ct);
                 if (m is not null) m = await modules.GetByIdAsync(m.Id, includeChildren: true, ct);
                 var read = m is { Status: ModuleStatus.Active } && !link.AsSystem ? (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions : null;
-                sources[link.FieldId] = source = (m, read);
+                sources[(link.FieldId, link.AsSystem)] = source = (m, read);
             }
             // asSystem（格式 22）：系統快照，不看操作者的讀取權（看不到品項旗標的人也要帶到正確的快照，否則檢查會 fail open）
             if (source.Module is not { Status: ModuleStatus.Active } sourceModule || !link.AsSystem && source.Perms is null) return null;
