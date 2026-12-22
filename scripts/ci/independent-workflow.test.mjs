@@ -11,7 +11,7 @@ const read = path => readFileSync(join(root, path), 'utf8')
 function sandbox(t) {
   const tmp = mkdtempSync(join(tmpdir(), 'formwright-check-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
-  const env = { PATH: tmp + ':' + process.env.PATH, HOME: tmp, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' }
+  const env = { PATH: process.env.PATH, HOME: tmp, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' }
   const run = (exe, args, status = 0) => {
     const result = spawnSync(exe, args, { cwd: tmp, env, encoding: 'utf8' })
     assert.equal(result.status, status, result.stderr || result.error?.message || args.join(' '))
@@ -76,11 +76,20 @@ test('讀 GitHub 看板順序與依賴、交付後對帳，缺頁或取票失敗
   const board = connection(items)
   const issuePage = { data: { repository: { issues } } }
   const projectPage = { data: { user: { projectV2: { items: board } } } }
-  writeFileSync(join(tmp, 'gh'), '#!/bin/sh\ncase "$*" in\n  *mutation*) exit 90;;\n  *projectV2*) cat project.json;;\n  *issues*) cat issues.json;;\n  *) exit 91;;\nesac\n', { mode: 0o755 })
+  // 預載時換掉子行程呼叫：Windows 不會執行沒有副檔名的假 gh，換掉函式也保證不會叫到真的 gh
+  const fakeGh = join(tmp, 'fake-gh.cjs')
+  writeFileSync(fakeGh, `const fs = require('node:fs')
+require('node:child_process').execFileSync = (exe, args) => {
+  const query = args.join(' ')
+  if (exe !== 'gh' || query.includes('mutation') || !/projectV2|issues/.test(query)) throw new Error('不該執行：' + exe)
+  return fs.readFileSync(query.includes('projectV2') ? 'project.json' : 'issues.json', 'utf8')
+}
+require('node:module').syncBuiltinESMExports()
+`)
   function check(action, status = 0) {
     writeFileSync(join(tmp, 'issues.json'), JSON.stringify([issuePage]))
     writeFileSync(join(tmp, 'project.json'), JSON.stringify([projectPage]))
-    return run(process.execPath, [join(root, 'scripts/ci/board.mjs'), action], status)
+    return run(process.execPath, ['--require', fakeGh, join(root, 'scripts/ci/board.mjs'), action], status)
   }
   assert.deepEqual(JSON.parse(check('next')).map(i => i.number), [4])
   check('reconcile')
