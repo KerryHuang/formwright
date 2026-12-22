@@ -31,14 +31,17 @@ public class PrintRecordHandler(
         if (await RecordReadGate.LoadAsync(request.RecordId, records, modules, ct) is not { } loaded) return RecordReadGate.NotFound();
         var (record, module) = loaded;
         // Read 與 PrintExport 缺一不可（被撤銷 Read 就不能靠列印取得資料）；兩者的資料範圍可能不同（共用主檔逐動作範圍），要同時符合
-        var perms = await NormalPathAsync(module!, record, ct);
-        var granted = perms.Permissions is null;
+        var (normal, seen, denied) = await NormalPathAsync(module!, record, ct);
+        (EffectivePermissions? Permissions, ServiceResult? Denied) perms = (normal, denied);
+        var granted = normal is null;
         if (granted)
         {
             // 簽核人的臨時讀取（簽核設計 §10.1）：這一筆 open 待簽的可動作者，以臨時讀取的權限輸出；都不成立回一般路徑的拒絕
             if (await grant.ForRecordAsync(module!, record, ct) is not { } g) return perms.Denied!;
             perms = (g, null);
         }
+        // 一般路徑輸出範圍判斷那一次查詢讀到的值（#539）；臨時讀取不看範圍，沿用上面讀到的
+        else record = seen!;
         var effective = perms.Permissions!;
 
         var template = await templates.GetAsync(module!.Id, request.TemplateKey, ct);
@@ -111,19 +114,20 @@ public class PrintRecordHandler(
         return ServiceResult.Success(new PrintedDocument(PrintDocument.Wrap(title, html, locale)));
     }
 
-    private async Task<(EffectivePermissions? Permissions, ServiceResult? Denied)> NormalPathAsync(Module module, Record record, CancellationToken ct)
+    /// <summary>一般路徑：通過時回權限與範圍判斷那一次查詢讀到的記錄（#539）。</summary>
+    private async Task<(EffectivePermissions? Permissions, Record? Seen, ServiceResult? Denied)> NormalPathAsync(Module module, Record record, CancellationToken ct)
     {
         // 沒有 Read 或範圍外：看不到這筆，和不存在相同（#15）；看得到但沒有列印權限才回 403
         var readPerms = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        if (readPerms is null || !await records.InScopeAsync(readPerms, record, ct)) return (null, RecordReadGate.NotFound());
+        if (readPerms is null || !await records.InScopeAsync(readPerms, record, ct)) return (null, null, RecordReadGate.NotFound());
         var printAccess = await guard.AuthorizeAsync(module, PermissionAction.PrintExport, ct);
-        if (printAccess.Permissions is not { } printPerms) return (null, printAccess.Denied!);
+        if (printAccess.Permissions is not { } printPerms) return (null, null, printAccess.Denied!);
         // 可動作者的彙總照臨時讀取的來源檢查（#171）；兩個動作各自放寬後再取交集，列印軸的金額權限照舊
         var perms = (await grant.WithRollupsAsync(module, record, readPerms, PermissionAction.Read, ct))
             .Within(await grant.WithRollupsAsync(module, record, printPerms, PermissionAction.PrintExport, ct));
-        return !await records.InScopeAsync(perms, record, ct)
-            ? (null, ServiceResult.NotFound(RecordMapper.RecordNotFound))
-            : (perms, null);
+        return await records.ReadInScopeAsync(perms, record, ct) is { } seen
+            ? (perms, seen, null)
+            : (null, null, ServiceResult.NotFound(RecordMapper.RecordNotFound));
     }
 
     private static Dictionary<string, Field> VisibleFields(Module module, EffectivePermissions perms) =>

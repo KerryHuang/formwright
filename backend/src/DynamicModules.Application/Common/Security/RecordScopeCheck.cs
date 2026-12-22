@@ -7,7 +7,7 @@ namespace DynamicModules.Application.Common.Security;
 
 /// <summary>
 /// 單筆是否在資料範圍內（HRM 設計 §8.4、主控決定 T-02）：只判斷可見性，經 <see cref="IRecordRepository.ListVisibleIdsAsync"/> 用同一個範圍述詞在資料庫判斷；
-/// 判斷完還要用那筆的值回應讀者的，不用這裡再另外取值，改用 <see cref="IRecordRepository.ListInScopeAsync"/> 一次查（#525）。
+/// 判斷完還要用那筆的值回應讀者的，不用這裡再另外取值，改用 <see cref="ReadInScopeAsync(IRecordRepository, RecordScope, Record, CancellationToken)"/> 或 <see cref="IRecordRepository.ListInScopeAsync"/> 一次查（#525、#539）。
 /// 不在記憶體比建立者；範圍不限時不查。權限是 null（沒有權限）一律不在範圍內（fail closed）。
 /// 只判斷範圍、不看刪除旗標（和舊的記憶體判斷一致，刪除由呼叫端另判）。
 /// </summary>
@@ -36,4 +36,24 @@ public static class RecordScopeCheck
         if (scope.IsAll) return true;
         return (await records.ListVisibleIdsAsync(moduleId, [recordId], scope, ct, includeDeleted: true)).Contains(recordId);
     }
+
+    /// <summary>
+    /// 讀者要拿這筆的值（標題、欄位值、由值推得的結果）回應時用（#539）：範圍判斷與取值同一次查詢，回那次查到、未刪除的記錄（不追蹤）；
+    /// 範圍外、已刪除或不屬於 <paramref name="located"/> 的模組回 null。<paramref name="located"/> 只用來定位（Id 與所屬模組），它的值不回給讀者。
+    /// 範圍不限時沒有範圍可以在兩次查詢之間改變，直接用手上那筆（未刪除才回）。權限是 null 一律 null（fail closed）。
+    /// </summary>
+    public static async Task<Record?> ReadInScopeAsync(this IRecordRepository records, RecordScope scope, Record located, CancellationToken ct)
+    {
+        if (scope.IsAll) return located.DeleteFlag ? null : located;
+        return (await records.ListInScopeAsync(located.ModuleId, [located.Id], scope, ct)).FirstOrDefault(r => !r.DeleteFlag);
+    }
+
+    /// <summary>同 <see cref="ReadInScopeAsync(IRecordRepository, RecordScope, Record, CancellationToken)"/>，範圍取自表頭（非明細）模組的權限。</summary>
+    public static Task<Record?> ReadInScopeAsync(this IRecordRepository records, EffectivePermissions? perms, Record located, CancellationToken ct) =>
+        perms is null ? Task.FromResult<Record?>(null) : records.ReadInScopeAsync(perms.Records, located, ct);
+
+    /// <summary>同上，範圍依 <paramref name="module"/> 取（明細經明細欄位回到表頭判斷）；記錄不屬於該模組回 null。</summary>
+    public static Task<Record?> ReadInScopeAsync(
+        this IRecordRepository records, EffectivePermissions? perms, Module module, Record located, CancellationToken ct) =>
+        perms is null || located.ModuleId != module.Id ? Task.FromResult<Record?>(null) : records.ReadInScopeAsync(perms.RowsScope(module), located, ct);
 }

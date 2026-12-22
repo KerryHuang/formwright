@@ -26,7 +26,10 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         var (record, module) = loaded;
         var access = await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
         var p = access.Permissions;
-        var outOfScope = p is not null && !await records.InScopeAsync(p, record, ct);
+        // 一般讀取權時，回應的值只採範圍判斷那一次查詢讀到的（#539）；臨時讀取權不看範圍，沿用上面讀到的
+        var seen = await records.ReadInScopeAsync(p, record, ct);
+        var outOfScope = p is not null && seen is null;
+        record = seen ?? record;
         var granted = false;
         // 可動作者經一般權限讀這張單時，彙總照臨時讀取的來源檢查（#171）；有放寬時前端要改拿指定記錄的表單結構
         var rollupsRelaxed = false;

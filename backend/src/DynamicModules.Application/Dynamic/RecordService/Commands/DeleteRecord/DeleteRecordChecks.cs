@@ -134,9 +134,9 @@ public sealed class DeleteRecordChecks(
             var readable = perms is not null && source!.TitleVisibleTo(perms);
             foreach (var b in group)
             {
-                var rec = readable ? await records.GetAsync(b.RecordId, ct) : null;
-                var visible = rec is not null && await records.InScopeAsync(perms, rec, ct);
-                result.Add(b with { Title = visible ? rec!.Title : null });
+                // 標題只採範圍判斷那一次查詢讀到的（#539）
+                var seen = readable && await records.GetAsync(b.RecordId, ct) is { } located ? await records.ReadInScopeAsync(perms, located, ct) : null;
+                result.Add(b with { Title = seen?.Title });
             }
         }
         return result;
