@@ -35,14 +35,15 @@ public class GetRecordEffectsHandler(
         var access = new Dictionary<long, (Module Module, EffectivePermissions? Perms)>();
         foreach (var fact in await facts.ListBySourceAsync(record.Id, ct))
         {
-            var target = await records.GetAsync(fact.TargetRecordId, ct);
-            if (target is null) continue;
-            if (!access.TryGetValue(target.ModuleId, out var entry))
+            // 第一次讀取只用來定位所屬模組；標題只採範圍判斷那一次查詢讀到的（#539）
+            var located = await records.GetAsync(fact.TargetRecordId, ct);
+            if (located is null) continue;
+            if (!access.TryGetValue(located.ModuleId, out var entry))
             {
-                var m = (await modules.GetByIdAsync(target.ModuleId, includeChildren: true, ct))!;
-                access[target.ModuleId] = entry = (m, (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions);
+                var m = (await modules.GetByIdAsync(located.ModuleId, includeChildren: true, ct))!;
+                access[located.ModuleId] = entry = (m, (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions);
             }
-            if (entry.Perms is not { } p || !await records.InScopeAsync(p, target, ct))
+            if (entry.Perms is not { } p || await records.ReadInScopeAsync(p, located, ct) is not { } target)
             {
                 hidden++;
                 continue;

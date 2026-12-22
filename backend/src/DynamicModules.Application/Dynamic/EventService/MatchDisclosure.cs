@@ -14,9 +14,13 @@ namespace DynamicModules.Application.Dynamic.EventService;
 public class MatchDisclosure(IPermissionRepository permissions, IProgramRepository programs, RollupSourceMasks sources, ICurrentUser user,
     ApprovalHiddenFields hiddenFields, IModuleRepository modules, IRecordRepository records)
 {
-    /// <summary>看得到這筆記錄時回它的有效權限（含隱藏欄位）；看不到回 null。</summary>
-    public async Task<EffectivePermissions?> ViewAsync(Module module, Record record, CancellationToken ct) =>
-        record.DeleteFlag || await ModuleViewAsync(module, ct) is not { } view || !await records.InScopeAsync(view, record, ct) ? null : view;
+    /// <summary>
+    /// 看得到這筆記錄時回它的有效權限（含隱藏欄位）與範圍判斷那一次查詢讀到的記錄；看不到回 null。
+    /// 呼叫端手上那筆（例：以系統身分比對到的）只用來定位，揭露的值要取自回傳的記錄（#539）。
+    /// </summary>
+    public async Task<(EffectivePermissions View, Record Seen)?> SeenAsync(Module module, Record record, CancellationToken ct) =>
+        record.DeleteFlag || await ModuleViewAsync(module, ct) is not { } view
+            || await records.ReadInScopeAsync(view, module, record, ct) is not { } seen ? null : (view, seen);
 
     /// <summary>
     /// 模組層級的讀取：模組可讀、不是明細、program 啟用、有讀取權時回有效權限（記錄範圍由呼叫端用 <see cref="RecordScopeCheck"/> 判斷）；
@@ -48,5 +52,5 @@ public class MatchDisclosure(IPermissionRepository permissions, IProgramReposito
 
     /// <summary>記錄的標題：看得到這筆、且組成標題的欄位都看得到才回標題；否則 null。</summary>
     public async Task<string?> TitleAsync(Module module, Record record, CancellationToken ct) =>
-        await ViewAsync(module, record, ct) is { } view && !module.TitleFieldIds().Any(view.HiddenFieldIds.Contains) ? record.Title : null;
+        await SeenAsync(module, record, ct) is { } s && !module.TitleFieldIds().Any(s.View.HiddenFieldIds.Contains) ? s.Seen.Title : null;
 }

@@ -99,9 +99,13 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         var record = await records.GetAsync(recordId, ct);
         if (record is null || record.DeleteFlag || await ModuleAsync(record.ModuleId, ct) is not { } target
             || Find(target, baseline.FieldId) is not { } field) return null;
-        if (!lookup.AsSystem
-            && (await ReadPermissionsAsync(target, ct) is not { } perms || !perms.CanSee(field) || !await records.InScopeAsync(perms, target, record, ct)))
-            return null;
+        if (!lookup.AsSystem)
+        {
+            // 照讀者權限時，值只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來定位所屬模組
+            if (await ReadPermissionsAsync(target, ct) is not { } perms || !perms.CanSee(field)
+                || await records.ReadInScopeAsync(perms, target, record, ct) is not { } seen) return null;
+            record = seen;
+        }
         return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(field.Key);
     }
 
@@ -131,11 +135,12 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
     public async Task<string?> VisibleTitleAsync(long id, CancellationToken ct)
     {
         using var asOperator = system.Suspend();
-        return await records.GetAsync(id, ct) is { DeleteFlag: false } record
-            && await ModuleAsync(record.ModuleId, ct) is { } target
-            && await ReadPermissionsAsync(target, ct) is { } perms
-            && await records.InScopeAsync(perms, target, record, ct) && target.TitleVisibleTo(perms)
-                ? record.Title
+        // 標題只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來定位所屬模組
+        return await records.GetAsync(id, ct) is { DeleteFlag: false } located
+            && await ModuleAsync(located.ModuleId, ct) is { } target
+            && await ReadPermissionsAsync(target, ct) is { } perms && target.TitleVisibleTo(perms)
+            && await records.ReadInScopeAsync(perms, target, located, ct) is { } seen
+                ? seen.Title
                 : null;
     }
 

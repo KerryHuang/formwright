@@ -192,13 +192,16 @@ public partial class EffectApplier(
     {
         var values = RecordValueProcessor.Parse(found.ValuesJson);
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
-        var view = await disclosure.ViewAsync(target, found, ct);
+        // 比對鍵以外的欄位只用範圍判斷那一次查詢讀到的值（#539），不用以系統身分比對到的那份
+        var seen = await disclosure.SeenAsync(target, found, ct);
+        var seenValues = seen is { } visibleRow ? RecordValueProcessor.Parse(visibleRow.Seen.ValuesJson) : null;
         var texts = new Dictionary<string, string>();
         foreach (var token in CheckService.CheckMessageFields.Tokens(message))
         {
             if (!long.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || !fields.TryGetValue(id, out var field)) { texts[token] = ""; continue; }
-            if (!match.FieldIds.Contains(id) && (view is null || view.HiddenFieldIds.Contains(id))) { texts[token] = McpService.McpAuditSummary.Elided; continue; }
-            var v = values.GetValueOrDefault(field.Key);
+            var own = match.FieldIds.Contains(id);
+            if (!own && (seen is not { } visible || visible.View.HiddenFieldIds.Contains(id))) { texts[token] = McpService.McpAuditSummary.Elided; continue; }
+            var v = (own ? values : seenValues!).GetValueOrDefault(field.Key);
             texts[token] = v switch
             {
                 { ValueKind: JsonValueKind.Number or JsonValueKind.String } when field.Type == FieldType.Reference
@@ -490,12 +493,13 @@ public partial class EffectApplier(
         if (via?.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } rt
             || await Disclosure.HiddenFieldsAsync(owner, ct) is not { } ownerHidden || ownerHidden.Contains(via.Id)
             || await modules.GetByKeyAsync(rt.Key, includeChildren: true, ct) is not { } module
-            || await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id
-            || await Disclosure.ViewAsync(module, row, ct) is not { } view
+            || await records.GetAsync(id, ct) is not { DeleteFlag: false } located || located.ModuleId != module.Id
+            // 值只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來定位
+            || await Disclosure.SeenAsync(module, located, ct) is not { } seen
             || module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active) is not { } field
-            || !view.CanSee(field))
+            || !seen.View.CanSee(field))
             return null;
-        return RecordValueProcessor.Parse(row.ValuesJson).GetValueOrDefault($"f_{fieldId}");
+        return RecordValueProcessor.Parse(seen.Seen.ValuesJson).GetValueOrDefault($"f_{fieldId}");
     }
 
     /// <summary>參照欄位的值 → 記錄 Id；空白或格式不對回 null。</summary>

@@ -101,8 +101,9 @@ public class GetRecordLedgerHandler(
         var titleVisible = module.Blocks.SelectMany(b => b.Fields).Where(f => titleIds.Contains(f.Id)).All(perms.CanSee);
         async Task<LedgerLink?> Link(long? id)
         {
-            if (id is not { } rid || await records.GetAsync(rid, ct) is not { DeleteFlag: false } r) return null;
-            if (!await records.InScopeAsync(perms, r, ct)) return null;
+            // 沖銷單與原單同模組；範圍判斷與取值同一次查詢（#539），標題不用不帶範圍先讀到的
+            if (id is not { } rid
+                || (await records.ListInScopeAsync(module.Id, [rid], perms.Records, ct)).FirstOrDefault() is not { DeleteFlag: false } r) return null;
             return new LedgerLink(r.Id, titleVisible ? r.Title : "");
         }
 
