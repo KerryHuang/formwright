@@ -122,7 +122,10 @@ const grant = computed(() => !!recordQuery.data.value?.approvalGrant);
 // 所屬期間已鎖定（s3b §12.1）：只能檢視，編輯（含改狀態、附件）與刪除都不提供，橫幅說明原因；轉換照常
 const periodLock = computed(() => recordQuery.data.value?.periodLock ?? null);
 // 所屬期間已鎖定時編輯、刪除照樣顯示但停用，說明鎖定原因（s3b §12.2）；其他原因不能做的照舊不顯示
-const editRight = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value)));
+// 已記帳但有入帳後仍可補的欄位（fl1 F-01，Q2）：沿用一般「編輯」補註記；唯讀狀態與不在可修改群組時照鎖（D-05）
+const annotationOpen = computed(() => frozen.value && !recordQuery.data.value?.stateEditLocked && !isReadOnlyState(workflow.value, currentState.value)
+  && !!schema.value?.blocks.some((b) => b.fields.some((f) => !!f.config.editableAfterBooking && f.key !== workflow.value?.statusFieldKey)));
+const editRight = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value) || annotationOpen.value));
 const deleteRight = computed(() => !grant.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
 const canEdit = computed(() => editRight.value && !periodLock.value);
 const canDelete = computed(() => deleteRight.value && !periodLock.value);

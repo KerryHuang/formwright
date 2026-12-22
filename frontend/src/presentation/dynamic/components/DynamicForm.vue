@@ -329,13 +329,17 @@ const requiredByStatusIds = computed(() => {
   return new Set(fields.value.filter((f) => now.has(f.id) && !before.has(f.id) && isEmptyValue(saved[f.key])).map((f) => f.id));
 });
 const requiredByStatus = (f: SchemaField) => requiredByStatusIds.value.has(f.id);
+// 入帳後仍可補的註記欄位（fl1 F-01）：已記帳時照開；唯讀狀態與不在可修改群組時照鎖（D-05），和後端 EventFactLock.AnnotationKeysOf 同一份判斷
+const annotationOpen = computed(() => frozen.value && !stateEditLocked.value && !isReadOnlyState(workflow.value, storedStatus.value));
+const isAnnotation = (f: SchemaField) => !!f.config.editableAfterBooking && f.key !== statusKey.value;
+const annotationEditable = (f: SchemaField) => annotationOpen.value && isAnnotation(f);
 const referenceLocked = (f: SchemaField) => props.mode === 'edit' && !!props.record?.lockedByReference?.includes(f.key);
 /** 候選取自本筆明細列的挑選器（品項的庫存、採購、銷售單位）。 */
 const selfRowsOf = (f: SchemaField) => (f.reference?.lookupSelf ? {
   details: Object.fromEntries(Object.entries(detailRows.value).map(([key, rows]) => [key, rows.filter((r) => !r.deleted).map((r) => r.values)])),
   own: values as Record<string, unknown>,
 } : undefined);
-const fieldReadonly = (f: SchemaField) => referenceLocked(f) || !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f));
+const fieldReadonly = (f: SchemaField) => referenceLocked(f) || !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f) && !annotationEditable(f));
 /** Names of the closed apps whose fields are shown in this block. */
 const blockLocks = (b: SchemaBlock) => [...new Set(b.fields.filter((f) => !hiddenField(f)).map(lockOf)
   .filter((l) => l !== null).map((l) => resolveI18n(l.appName, locale.value)))];
@@ -345,7 +349,8 @@ const readOnlyForm = computed(() => ruleState.value.readOnlyAll);
 // 已記帳的表頭只開可手記的履約格子（s2e §4.13）；唯讀狀態時既有守衛先擋，例外不適用（第 4 點）
 const manualTraceOpen = computed(() => frozen.value && !detailRowsLocked.value && !isReadOnlyState(workflow.value, storedStatus.value)
   && Object.values(detailRows.value).some((rows) => rows.some((r) => !r.deleted && !!r.manualTraceFields?.length)));
-const canSave = computed(() => !readOnlyForm.value && (!workflowLocked.value || canAdvance(workflow.value, storedStatus.value) || manualTraceOpen.value));
+const canSave = computed(() => !readOnlyForm.value && (!workflowLocked.value || canAdvance(workflow.value, storedStatus.value) || manualTraceOpen.value
+  || (annotationOpen.value && fields.value.some((f) => isAnnotation(f) && !hiddenField(f)))));
 defineExpose({ uidAt, canSave });
 // Server errors as last received. vee-validate rewrites its own error bag on every validation, so the ones that are
 // not shown inline (record-level, or keyed to a field that is not rendered) are kept here until the next submit.
@@ -453,6 +458,7 @@ watch(() => props.record, () => {
                 :reference="fillReferences[f.key] ?? chainReferences[f.key] ?? (record?.references ?? references)?.[f.key]"
                 :parent-value="f.reference?.parent ? values[f.reference.parent.field] : undefined" :self-rows="selfRowsOf(f)"
               />
+              <div v-if="frozen && isAnnotation(f)" class="text-caption text-muted q-mt-xs" :data-testid="`annotation-hint-${f.key}`">{{ t('ledger.annotationHint') }}</div>
               <div v-if="periodLockHint(f)" class="text-caption text-warning q-mt-xs" :data-testid="`period-lock-hint-${f.key}`">{{ periodLockHint(f) }}</div>
               <div v-if="referenceLocked(f)" class="text-caption text-muted q-mt-xs" :data-testid="`reference-lock-${f.key}`">{{ t('dynamic.lockedByReference') }}</div>
               <div v-if="derivedFrom.get(f.key)" class="text-caption text-muted q-mt-xs" :data-testid="`derived-hint-${f.key}`">

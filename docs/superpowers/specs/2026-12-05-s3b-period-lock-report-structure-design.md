@@ -167,6 +167,7 @@
 2. **自動轉移：** `AutoTransitionStage`（Order 10）依履約量推動的轉移放行。例：12 月收齊款項，11 月的發票自動轉「已收款」。自動轉移觸發的事件效果仍逐筆檢查（效果寫進鎖定期間照擋）。
 3. **靜默項目**（彙總重算、參照標題重算，`JournalEntry.Silent`）只改計算欄位，放行。
 4. 不屬於記錄值的協作資料：留言、任務、簽核意見、通知，不受鎖定。
+5. **入帳後仍可補的註記欄位（fl1 Q1 使用者裁決）：** 欄位標了 `editableAfterBooking` 時，一次修改只改這類欄位（不含依據日期欄位）就放行；同一次一起改其他欄位照擋。入口（`PeriodLockGuard`）與後盾（`PeriodLockBackstopStage`）用同一份欄位集合（`EventFactLock.AnnotationKeysOf`），見 [fl1 設計](2026-12-21-fl1-post-lock-annotation-fields-design.md) §4.5。
 
 ### 4.5 兩道檢查與併發
 

@@ -2,7 +2,7 @@
 import { useQuasar, type QSelect } from 'quasar';
 import { computed, nextTick, reactive, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useDesignerMutation, useModuleDetail, useModules, useRollupSources } from 'src/application/dynamic/queries/modules-queries';
+import { useAnnotationEligibility, useDesignerMutation, useModuleDetail, useModules, useRollupSources } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useEntities } from 'src/application/dynamic/queries/relation-queries';
 import { completeMap } from 'src/domain/dynamic/fill';
@@ -54,6 +54,7 @@ const form = reactive({
   isFilterable: false,
   isSortable: false,
   excludeFromAi: false,
+  editableAfterBooking: false,
   maxLength: null as number | string | null,
   pattern: '',
   scale: null as number | string | null,
@@ -117,6 +118,7 @@ watch(() => [props.modelValue, props.field?.id] as const, ([open]) => {
     isFilterable: f?.config.isFilterable ?? false,
     isSortable: f?.config.isSortable ?? false,
     excludeFromAi: f?.excludeFromAi ?? false,
+    editableAfterBooking: f?.config.editableAfterBooking ?? false,
     maxLength: f?.config.maxLength ?? null,
     pattern: f?.config.pattern ?? '',
     scale: f?.config.scale ?? null,
@@ -146,7 +148,7 @@ watch(() => form.type, () => {
   if (isEdit.value) return;
   // 新建多行文字預設佔滿整列
   Object.assign(form, { fullWidth: form.type === 'textarea', isFilterable: false, isSortable: false, maxLength: null, pattern: '', scale: null, formula: '', resultType: 'number', format: '', defaultValue: null, defaultToday: false, parentDefault: null, refKind: 'module', refKey: null, onDelete: 'restrict',
-    relation: 'lookup', scopeParent: false, rollupSource: null, rollupFunction: 'sum', rollupAggregate: null, rollupCondition: undefined, fillMode: 'default', fillRows: [], parentSource: null, parentTarget: null });
+    relation: 'lookup', scopeParent: false, rollupSource: null, rollupFunction: 'sum', rollupAggregate: null, rollupCondition: undefined, fillMode: 'default', fillRows: [], parentSource: null, parentTarget: null, editableAfterBooking: false });
 });
 watch(() => form.refKind, () => { if (!isEdit.value) { form.refKey = null; form.relation = 'lookup'; } });
 watch(() => form.refKey, () => { if (!isEdit.value) Object.assign(form, { fillRows: [], parentSource: null, parentTarget: null }); });
@@ -189,6 +191,10 @@ const referable = computed(() => (moduleDetail.data.value?.blocks ?? [])
   .map((f) => ({ value: f.id, label: resolveI18n(f.label, locale.value) })));
 
 const isDetailModule = computed(() => !!moduleDetail.data.value?.detailOf);
+// 入帳後仍可補（fl1 D-11）：資格全由後端判斷；不符資格時停用並顯示原因，已勾的仍可取消
+const eligibility = useAnnotationEligibility(toRef(props, 'moduleKey'), toRef(form, 'type'), computed(() => props.field?.id));
+const annotationReason = computed(() => (eligibility.data.value && !eligibility.data.value.eligible ? eligibility.data.value.reason : null));
+const annotationDisabled = computed(() => !form.editableAfterBooking && (!eligibility.data.value || !eligibility.data.value.eligible));
 
 // Parent default: active fields of the header module with the same type (the server limits which types qualify).
 const PARENT_DEFAULT_TYPES: FieldType[] = [
@@ -372,6 +378,7 @@ function buildConfig(): FieldConfig {
     fullWidth: form.fullWidth,
     isFilterable: canFilter.value && form.isFilterable,
     isSortable: canSort.value && form.isSortable,
+    ...(form.editableAfterBooking ? { editableAfterBooking: true } : {}),
     ...(hasMaxLength.value && num(form.maxLength) !== undefined ? { maxLength: num(form.maxLength) } : {}),
     ...(form.type === 'text' && form.pattern.trim() ? { pattern: form.pattern.trim() } : {}),
     ...(hasScale.value && num(form.scale) !== undefined ? { scale: num(form.scale) } : {}),
@@ -391,7 +398,7 @@ function buildConfig(): FieldConfig {
   };
 }
 
-const SHOWN = ['Label', 'Config.MaxLength', 'Config.Scale', 'Config.DefaultValue', 'Config.DefaultToday', 'Config.ParentDefaultFieldId', 'Config.Formula', 'Config.ResultType', 'Config.Format', 'Config.RefTarget', 'Config.OnDelete', 'Config.Rollup', 'Config.Relation', 'Config.Scope', 'Config.Fill', 'Config.ParentFilter'];
+const SHOWN = ['Label', 'Config.EditableAfterBooking', 'Config.MaxLength', 'Config.Scale', 'Config.DefaultValue', 'Config.DefaultToday', 'Config.ParentDefaultFieldId', 'Config.Formula', 'Config.ResultType', 'Config.Format', 'Config.RefTarget', 'Config.OnDelete', 'Config.Rollup', 'Config.Relation', 'Config.Scope', 'Config.Fill', 'Config.ParentFilter'];
 const onError = (e: unknown) => {
   const err = e as ApiError;
   error.value = err;
@@ -474,6 +481,13 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
             <q-toggle v-if="!isReference" v-model="form.isSortable" data-testid="sortable-toggle" :disable="!canSort" :label="t('designer.sortable')" />
             <div v-if="!canSort && !isReference" class="text-caption text-muted">{{ t('designer.sortUnsupported') }}</div>
           </div>
+        </div>
+
+        <div data-testid="editable-after-booking" style="overflow-wrap: anywhere">
+          <q-toggle v-model="form.editableAfterBooking" data-testid="editable-after-booking-toggle" :disable="annotationDisabled" :label="t('designer.editableAfterBooking')" />
+          <div class="text-caption text-muted">{{ t('designer.editableAfterBookingHint') }}</div>
+          <div v-if="annotationReason" class="text-caption text-warning" data-testid="editable-after-booking-reason">{{ annotationReason }}</div>
+          <div v-if="errorFor(error, 'Config.EditableAfterBooking')" class="text-caption text-negative" data-testid="editable-after-booking-error">{{ errorFor(error, 'Config.EditableAfterBooking') }}</div>
         </div>
 
         <div data-testid="exclude-ai">

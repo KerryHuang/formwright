@@ -74,6 +74,8 @@ export interface FieldConfig {
   maxLength?: number;
   /** text：格式樣式（.NET 規則運算式，整個值都要符合；s3c K-10）。前端只做即時提示，後端必驗。 */
   pattern?: string;
+  /** 入帳後仍可補（fl1 F-01）：已記帳的單據仍可修改這個表頭欄位；資格由後端判斷。 */
+  editableAfterBooking?: boolean;
   precision?: number;
   scale?: number;
   /** formula: expression with `{<fieldId>}` references. */
@@ -454,6 +456,9 @@ export interface DetailRowPayload {
   /** 這一列的子表列（s2g5 C-05，子表模組代號 → 列）；子表只經表頭存檔寫入。 */
   details?: Record<string, DetailRowPayload[]>;
 }
+
+/** GET modules/{key}/annotation-eligibility：reason 是後端依語系解析好的原因，可勾選時為 null。 */
+export interface AnnotationEligibility { eligible: boolean; reason: string | null }
 
 export interface RollupSource {
   fieldId: number;

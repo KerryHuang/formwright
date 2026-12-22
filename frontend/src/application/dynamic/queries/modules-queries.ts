@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
+import type { FieldType } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
@@ -22,6 +23,17 @@ export function useModuleDetail(key: Ref<string>) {
 }
 
 /** Reference fields that point at `key` (rollup source candidates); an empty key disables the query. */
+/** 設計器勾「入帳後仍可補」前問後端可否勾選與原因（fl1 D-11）；判斷全在後端，前端只顯示。 */
+export function useAnnotationEligibility(key: Ref<string>, type: Ref<FieldType | ''>, fieldId: Ref<number | undefined>) {
+  return useQuery({
+    queryKey: ['annotation-eligibility', key, type, fieldId],
+    queryFn: () => dynamicApi.annotationEligibility(key.value, type.value as FieldType, fieldId.value),
+    enabled: computed(() => !!key.value && !!type.value),
+    staleTime: 0,
+    retry: false,
+  });
+}
+
 export function useRollupSources(key: Ref<string>) {
   return useQuery({
     queryKey: ['rollup-sources', key],

@@ -1,6 +1,6 @@
 import type {
   AccountEmail, AccountSecurity, LoginResult, TwoFactorProof, TwoFactorSetup, AdminGroup, AdminUser, MailOutboxPage, AttachmentSettings, PrintTemplateDefinition, PrintTemplateOption, UploadedAttachment, DeleteCheck, DeleteTargetRef, AdminUserCreate, AdminUserUpdate, AuthOptions, AuthUser, ConditionNode, ConvertBody, ConvertedRecord, Conversion, ConversionGroupOptions, ConversionWhereSource, DesignerField, DetailRowPayload, DynamicRecord, EntitySummary, FieldConfig, FieldType, Group, GroupImpact, I18nText, LightPage, LineOptionPage, ListView, Me, MenuItem, ModuleDetail, ModulePermissions, ModuleSchema, RecordConversion,
-  ImportPreview, ImportResult, PagedResponse, RecordAmendment, RecordHistoryEntry, RelatedTab, Rule, RollupSource, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse, RowPreview, RowPreviewBody,
+  ImportPreview, ImportResult, PagedResponse, RecordAmendment, RecordHistoryEntry, RelatedTab, Rule, RollupSource, AnnotationEligibility, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse, RowPreview, RowPreviewBody,
 } from 'src/domain/dynamic/types';
 import type {
   AdminDashboardDetail, AdminDashboardItem, CardResult, DashboardCard, DashboardDetail, DashboardLayout, DashboardList,
@@ -429,6 +429,9 @@ export const dynamicApi = {
     http.put(`/options/${id}`, body).then(data),
 
   rollupSources: (key: string) => http.get<RollupSource[]>(`/modules/${key}/rollup-sources`).then(data),
+  /** 欄位能不能設為「入帳後仍可補」與不能的原因（fl1 D-11）；新欄位不帶 fieldId，只依型別與模組判斷。 */
+  annotationEligibility: (key: string, type: FieldType, fieldId?: number) =>
+    http.get<AnnotationEligibility>(`/modules/${key}/annotation-eligibility`, { params: { type, ...(fieldId ? { fieldId } : {}) } }).then(data),
   /** `recordId` asks for the temporary read path of an open approval task; the server only uses it when plain Read is missing. */
   getModuleSchema: (key: string, recordId?: number) =>
     http.get<ModuleSchema>(`/modules/${key}/schema`, recordId === undefined ? undefined : { params: { recordId } }).then(data),

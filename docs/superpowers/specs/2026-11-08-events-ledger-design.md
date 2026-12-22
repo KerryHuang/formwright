@@ -214,7 +214,7 @@ DesignerAccess → SystemAdmin → Validation → Transaction（WriteGate 排隊
 
 ### 4.7 事件事實鎖
 
-一筆來源記錄只要產生過 `create` 或 `reverse` 事實，就視為**已記帳**：之後除了狀態欄位（模組有狀態機時）外不能修改、不能刪除，行為同狀態機的唯讀狀態（單據能力設計 §3.3），回應帶 `frozenByEffects: true` 讓前端隱藏編輯鈕。理由：帳務已經依這筆單據的內容記下，單據事後被改，兩邊會對不上；要更正就走「轉移到取消狀態 → `reverse` 效果沖銷」。
+一筆來源記錄只要產生過 `create` 或 `reverse` 事實，就視為**已記帳**：之後除了狀態欄位（模組有狀態機時）與標成「入帳後仍可補」的表頭註記欄位（fl1，唯讀狀態優先，[fl1 設計](2026-12-21-fl1-post-lock-annotation-fields-design.md)）外不能修改、不能刪除，行為同狀態機的唯讀狀態（單據能力設計 §3.3），回應帶 `frozenByEffects: true` 讓前端隱藏編輯鈕。理由：帳務已經依這筆單據的內容記下，單據事後被改，兩邊會對不上；要更正就走「轉移到取消狀態 → `reverse` 效果沖銷」。
 
 實作：`Process` 增加一個參數表示該記錄被事實鎖住，與 `IsWorkflowLocked` 同一處判斷；`UpdateRecordHandler`、`DeleteRecordHandler`、明細寫入在這之前以索引查詢 `Dynamic_EventFact(SourceRecordId)` 取得。**一律查，不看模組目前有沒有事件定義**：事實鎖看的是資料（這筆記錄已經記過帳），不是定義；刪掉模組最後一個事件、或停用事件，已記帳的來源仍然鎖著。成本是每次修改或刪除多一次索引點查詢（`SourceRecordId` 有索引，一筆記錄一次），可忽略。
 
