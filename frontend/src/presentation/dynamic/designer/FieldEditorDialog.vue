@@ -483,7 +483,8 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
           </div>
         </div>
 
-        <div data-testid="editable-after-booking" style="overflow-wrap: anywhere">
+        <!-- 明細模組的欄位不能設入帳後仍可補（只收表頭模組，審查建議 4）：不顯示勾選 -->
+        <div v-if="!isDetailModule" data-testid="editable-after-booking" style="overflow-wrap: anywhere">
           <q-toggle v-model="form.editableAfterBooking" data-testid="editable-after-booking-toggle" :disable="annotationDisabled" :label="t('designer.editableAfterBooking')" />
           <div class="text-caption text-muted">{{ t('designer.editableAfterBookingHint') }}</div>
           <div v-if="annotationReason" class="text-caption text-warning" data-testid="editable-after-booking-reason">{{ annotationReason }}</div>

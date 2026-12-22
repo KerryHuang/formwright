@@ -272,7 +272,8 @@ export interface SchemaWorkflow {
   statusFieldKey: string;
   initialState: string;
   /** amending：變更狀態（s2f §4），進入時要走變更原因對話框；amendReasonRequired：原因必填。 */
-  states: { value: string; readOnly: boolean; amending?: boolean; amendReasonRequired?: boolean }[];
+  /** cancelled：取消類狀態（fl1 I-07 B'）；唯讀但不是取消類的狀態仍可補入帳後仍可補的欄位。 */
+  states: { value: string; readOnly: boolean; amending?: boolean; amendReasonRequired?: boolean; cancelled?: boolean }[];
   /** `approval`: the move needs a submitted approval, so the edit form must not offer it. */
   transitions: { from: string; to: string; approval?: boolean }[];
 }

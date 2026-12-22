@@ -11,6 +11,7 @@ import { isInLockedPeriod } from 'src/domain/dynamic/period-lock-types';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import { sameValue } from 'src/domain/dynamic/same-value';
 import { approvalTargets, canAdvance, intersectAllowed, isReadOnlyState, selectableStates } from 'src/domain/dynamic/workflow';
+import { annotationOpen as annotationOpenFor, hasWritableAnnotation, isAnnotationField } from 'src/domain/dynamic/annotation';
 import type { DetailRowPayload, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaBlock, SchemaField } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
@@ -196,6 +197,8 @@ const frozen = computed(() => props.mode === 'edit' && !!props.record?.frozenByE
 // 狀態設了可修改的群組、你的群組不在裡面（gr1 K-01，伺服器在單筆讀取帶 stateEditLocked）：同唯讀狀態，只能改狀態
 const stateEditLocked = computed(() => props.mode === 'edit' && !!props.record?.stateEditLocked);
 const workflowLocked = computed(() => props.mode === 'edit' && (frozen.value || stateEditLocked.value || isReadOnlyState(workflow.value, storedStatus.value)));
+// 所屬期間已鎖定（s3b §12.1）：只開入帳後仍可補的欄位（審查 P1-07）；其餘欄位、狀態、明細都鎖，伺服器同樣只放行註記
+const periodLocked = computed(() => props.mode === 'edit' && !!props.record?.periodLock);
 // States reachable only through "submit approval": tell the user where to go instead of leaving them out of the list unexplained.
 const approvalHint = computed(() => {
   const status = fields.value.find((f) => f.key === statusKey.value);
@@ -329,9 +332,11 @@ const requiredByStatusIds = computed(() => {
   return new Set(fields.value.filter((f) => now.has(f.id) && !before.has(f.id) && isEmptyValue(saved[f.key])).map((f) => f.id));
 });
 const requiredByStatus = (f: SchemaField) => requiredByStatusIds.value.has(f.id);
-// 入帳後仍可補的註記欄位（fl1 F-01）：已記帳時照開；唯讀狀態與不在可修改群組時照鎖（D-05），和後端 EventFactLock.AnnotationKeysOf 同一份判斷
-const annotationOpen = computed(() => frozen.value && !stateEditLocked.value && !isReadOnlyState(workflow.value, storedStatus.value));
-const isAnnotation = (f: SchemaField) => !!f.config.editableAfterBooking && f.key !== statusKey.value;
+// 入帳後仍可補的註記欄位（fl1 F-01）：已記帳、唯讀但不是取消類的狀態（I-07 B'）、期間鎖定時照開；取消類狀態與不在可修改群組時照鎖（D-05）。
+// 和詳細頁同一份判斷（審查 P1-07），和後端 EventFactLock.AnnotationKeysOf 同一份規則
+const annotationOpen = computed(() => annotationOpenFor({ workflow: workflow.value, state: storedStatus.value, stateEditLocked: stateEditLocked.value }));
+const isAnnotation = (f: SchemaField) => isAnnotationField(f, workflow.value);
+const annotationsWritable = computed(() => annotationOpen.value && hasWritableAnnotation(fields.value.filter((f) => !hiddenField(f)), workflow.value));
 const annotationEditable = (f: SchemaField) => annotationOpen.value && isAnnotation(f);
 const referenceLocked = (f: SchemaField) => props.mode === 'edit' && !!props.record?.lockedByReference?.includes(f.key);
 /** 候選取自本筆明細列的挑選器（品項的庫存、採購、銷售單位）。 */
@@ -339,7 +344,8 @@ const selfRowsOf = (f: SchemaField) => (f.reference?.lookupSelf ? {
   details: Object.fromEntries(Object.entries(detailRows.value).map(([key, rows]) => [key, rows.filter((r) => !r.deleted).map((r) => r.values)])),
   own: values as Record<string, unknown>,
 } : undefined);
-const fieldReadonly = (f: SchemaField) => referenceLocked(f) || !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f) && !annotationEditable(f));
+const fieldReadonly = (f: SchemaField) => referenceLocked(f) || !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f) && !annotationEditable(f))
+  || (periodLocked.value && !annotationEditable(f));
 /** Names of the closed apps whose fields are shown in this block. */
 const blockLocks = (b: SchemaBlock) => [...new Set(b.fields.filter((f) => !hiddenField(f)).map(lockOf)
   .filter((l) => l !== null).map((l) => resolveI18n(l.appName, locale.value)))];
@@ -349,8 +355,8 @@ const readOnlyForm = computed(() => ruleState.value.readOnlyAll);
 // 已記帳的表頭只開可手記的履約格子（s2e §4.13）；唯讀狀態時既有守衛先擋，例外不適用（第 4 點）
 const manualTraceOpen = computed(() => frozen.value && !detailRowsLocked.value && !isReadOnlyState(workflow.value, storedStatus.value)
   && Object.values(detailRows.value).some((rows) => rows.some((r) => !r.deleted && !!r.manualTraceFields?.length)));
-const canSave = computed(() => !readOnlyForm.value && (!workflowLocked.value || canAdvance(workflow.value, storedStatus.value) || manualTraceOpen.value
-  || (annotationOpen.value && fields.value.some((f) => isAnnotation(f) && !hiddenField(f)))));
+const canSave = computed(() => !readOnlyForm.value && (periodLocked.value ? annotationsWritable.value
+  : !workflowLocked.value || canAdvance(workflow.value, storedStatus.value) || manualTraceOpen.value || annotationsWritable.value));
 defineExpose({ uidAt, canSave });
 // Server errors as last received. vee-validate rewrites its own error bag on every validation, so the ones that are
 // not shown inline (record-level, or keyed to a field that is not rendered) are kept here until the next submit.
@@ -427,12 +433,13 @@ watch(() => props.record, () => {
   <form class="dynamic-form q-gutter-md" @submit.prevent="onSubmit">
     <div v-if="readOnlyForm" class="text-warning" data-testid="record-readonly">{{ t('dynamic.recordReadOnly') }}</div>
     <div v-if="mode === 'edit' && record?.periodLock" class="text-warning" data-testid="period-lock-readonly">
-      {{ t(record.periodLock.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner', { name: resolveI18n(record.periodLock.name, locale), date: record.periodLock.lockedThrough }) }}
+      {{ t(`periodLocks.${record.periodLock.header ? 'headerBanner' : 'recordBanner'}${annotationsWritable ? 'Annotation' : ''}`, { name: resolveI18n(record.periodLock.name, locale), date: record.periodLock.lockedThrough }) }}
     </div>
     <div v-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t('ledger.frozen') }}</div>
     <div v-else-if="workflowLocked" class="text-warning" data-testid="workflow-readonly">
       <!-- 狀態欄位看不到時 schema 不帶狀態機：提示不帶狀態或原因（gr1 P1-05） -->
-      {{ stateEditLocked && !isReadOnlyState(workflow, storedStatus) ? t(workflow ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou') : t('docflow.readOnlyState') }}
+      {{ stateEditLocked && !isReadOnlyState(workflow, storedStatus) ? t(workflow ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou')
+        : t(annotationsWritable ? 'docflow.readOnlyStateAnnotation' : 'docflow.readOnlyState') }}
     </div>
     <div v-if="bannerLines.length" class="text-negative" data-testid="record-error">
       <div v-for="line in bannerLines" :key="line">{{ line }}</div>
@@ -472,13 +479,13 @@ watch(() => props.record, () => {
     </q-expansion-item>
     <DetailGrid
       v-for="d in schema.details ?? []" :key="d.moduleKey" :detail="d" :model-value="detailRows[d.moduleKey] ?? []"
-      :readonly="readOnlyForm || workflowLocked || detailRowsLocked" :manual-only="!readOnlyForm && manualTraceOpen" :errors="gridErrors(d.moduleKey)" :header-values="formValues" :header-fields="fields" @update:model-value="(rows) => (detailRows[d.moduleKey] = rows)"
+      :readonly="readOnlyForm || workflowLocked || periodLocked || detailRowsLocked" :manual-only="!readOnlyForm && manualTraceOpen" :errors="gridErrors(d.moduleKey)" :header-values="formValues" :header-fields="fields" @update:model-value="(rows) => (detailRows[d.moduleKey] = rows)"
       @edit-cell="(uid, key) => clearServerCell(d.moduleKey, uid, key)" @scales="(s) => (detailScales[d.moduleKey] = s)"
       :sub-has-error="(uid: string) => subHasError(d.moduleKey, uid)" @open-sub="(uid, subKey) => (openSub = { detailKey: d.moduleKey, uid, subKey })"
     />
     <SubLineDrawer
       v-if="drawer && openSub" :model-value="true" :detail="drawer.detail" :row="drawer.row" :row-index="drawer.rowIndex" :sub="drawer.sub"
-      :readonly="readOnlyForm || workflowLocked || detailRowsLocked || rowRuleState(drawer.detail, drawer.row).readOnlyAll"
+      :readonly="readOnlyForm || workflowLocked || periodLocked || detailRowsLocked || rowRuleState(drawer.detail, drawer.row).readOnlyAll"
       :manual-only="!readOnlyForm && manualTraceOpen" :errors="subErrorsOf(openSub.detailKey, openSub.uid, openSub.subKey).rows"
       :whole-errors="subErrorsOf(openSub.detailKey, openSub.uid, openSub.subKey).whole" :header-values="formValues" :header-fields="fields"
       @update:model-value="(v) => { if (!v) openSub = null; }"

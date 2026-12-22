@@ -42,6 +42,7 @@ import type { DeleteBlocked, RecordConversion } from 'src/domain/dynamic/types';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { amendTargets, canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
+import { annotationOpen as annotationOpenFor, hasWritableAnnotation } from 'src/domain/dynamic/annotation';
 import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -122,16 +123,21 @@ const grant = computed(() => !!recordQuery.data.value?.approvalGrant);
 // 所屬期間已鎖定（s3b §12.1）：只能檢視，編輯（含改狀態、附件）與刪除都不提供，橫幅說明原因；轉換照常
 const periodLock = computed(() => recordQuery.data.value?.periodLock ?? null);
 // 所屬期間已鎖定時編輯、刪除照樣顯示但停用，說明鎖定原因（s3b §12.2）；其他原因不能做的照舊不顯示
-// 已記帳但有入帳後仍可補的欄位（fl1 F-01，Q2）：沿用一般「編輯」補註記；唯讀狀態與不在可修改群組時照鎖（D-05）
-const annotationOpen = computed(() => frozen.value && !recordQuery.data.value?.stateEditLocked && !isReadOnlyState(workflow.value, currentState.value)
-  && !!schema.value?.blocks.some((b) => b.fields.some((f) => !!f.config.editableAfterBooking && f.key !== workflow.value?.statusFieldKey)));
+// 有你能寫的入帳後仍可補欄位（fl1 F-01）：已記帳、唯讀但不是取消類的狀態（I-07 B'）、所屬期間已鎖定時，沿用一般「編輯」補註記；
+// 取消類狀態與不在可修改群組時照鎖（D-05）。和表單同一份判斷（審查 P1-07）
+const annotationOpen = computed(() => annotationOpenFor({ workflow: workflow.value, state: currentState.value, stateEditLocked: !!recordQuery.data.value?.stateEditLocked })
+  && hasWritableAnnotation(schema.value?.blocks.flatMap((b) => b.fields) ?? [], workflow.value));
 const editRight = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value) || annotationOpen.value));
 const deleteRight = computed(() => !grant.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
-const canEdit = computed(() => editRight.value && !periodLock.value);
+const canEdit = computed(() => editRight.value && (!periodLock.value || annotationOpen.value));
 const canDelete = computed(() => deleteRight.value && !periodLock.value);
-const periodLockHint = computed(() => periodLock.value
-  ? t(periodLock.value.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner', { name: resolveI18n(periodLock.value.name, locale.value), date: periodLock.value.lockedThrough })
+// 期間鎖定的說明：還能補註記時改說「只能補可補欄位」，不說「只能檢視」
+const periodLockText = computed(() => periodLock.value
+  ? t(`periodLocks.${periodLock.value.header ? 'headerBanner' : 'recordBanner'}${annotationOpen.value ? 'Annotation' : ''}`,
+    { name: resolveI18n(periodLock.value.name, locale.value), date: periodLock.value.lockedThrough })
   : undefined);
+const periodLockHint = computed(() => (periodLock.value ? t(periodLock.value.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner',
+  { name: resolveI18n(periodLock.value.name, locale.value), date: periodLock.value.lockedThrough }) : undefined));
 
 // No summary = the module has no approval for this record: no badge, no request.
 const canSubmit = computed(() => !grant.value && !!approval.value?.canSubmit && !schema.value?.readOnly);
@@ -307,7 +313,7 @@ const headerActions = computed<HeaderAction[]>(() => {
   if (editRight.value) {
     list.push({
       key: 'edit', label: t('dynamic.edit'), color: 'primary', to: `/dynamic/${moduleKey.value}/${recordId.value}/edit`, bottom: true,
-      disable: !canEdit.value, hint: periodLockHint.value, testid: 'record-edit',
+      disable: !canEdit.value, hint: canEdit.value ? undefined : periodLockHint.value, testid: 'record-edit',
     });
   }
   if (deleteRight.value) {
@@ -384,7 +390,7 @@ async function onDelete() {
       </div>
       <div v-if="periodLock" class="row items-center no-wrap q-mb-sm text-muted" style="overflow-wrap: anywhere" data-testid="period-lock-banner">
         <q-icon name="event_busy" class="q-mr-sm" />
-        <span>{{ t(periodLock.header ? 'periodLocks.headerBanner' : 'periodLocks.recordBanner', { name: resolveI18n(periodLock.name, locale), date: periodLock.lockedThrough }) }}</span>
+        <span>{{ periodLockText }}</span>
       </div>
       <div v-if="stateEditHint" class="row items-center no-wrap q-mb-sm text-muted" style="overflow-wrap: anywhere" data-testid="state-edit-locked-banner">
         <q-icon name="lock" class="q-mr-sm" />

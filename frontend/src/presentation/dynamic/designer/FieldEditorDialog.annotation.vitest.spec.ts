@@ -95,4 +95,12 @@ describe('FieldEditorDialog editableAfterBooking', () => {
     expect(spy.mock.calls[0]![1].config).not.toHaveProperty('editableAfterBooking');
     w.unmount();
   });
+
+  it('a field of a detail module does not offer the toggle (header modules only)', async () => {
+    vi.spyOn(dynamicApi, 'getModule').mockResolvedValue({ ...detail, detailOf: 'head' });
+    const w = mountDialog(filed);
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="editable-after-booking"]')).toBeNull();
+    w.unmount();
+  });
 });

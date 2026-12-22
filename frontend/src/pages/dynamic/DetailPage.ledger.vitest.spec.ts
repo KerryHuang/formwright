@@ -230,3 +230,47 @@ describe('DetailPage linked results', () => {
     expect(edit.attributes('title')).toBeUndefined();
   });
 });
+
+// 審查 P1-07：詳細頁與表單共用可補資格判斷（domain/dynamic/annotation）；期間鎖定時只在你確實有可寫的註記欄位時開「編輯」
+describe('DetailPage annotation edit under locks', () => {
+  beforeEach(() => { vi.clearAllMocks(); document.body.innerHTML = ''; });
+  const lock = { code: 'close', name: { 'zh-TW': '庫存月結' }, lockedThrough: '2026-10-31', header: false };
+  const annotated = (readOnly = false): ModuleSchema => schema({
+    workflow: { ...workflow, states: [...workflow.states, { value: 'opt_14', readOnly: true, cancelled: true }] },
+    blocks: [{ id: 1, label: { 'zh-TW': '區' }, collapsed: false, columns: 2, fields: [
+      { id: 1, key: 'f_1', type: 'text', label: { 'zh-TW': '標題' }, options: [], config: base },
+      { id: 3, key: 'f_3', type: 'boolean', label: { 'zh-TW': '已歸檔' }, options: [], config: { ...base, readOnly, editableAfterBooking: true } }, status,
+    ] }],
+  });
+  const enabled = (w: Awaited<ReturnType<typeof mountPage>>['w']) => {
+    const btn = w.find('[data-testid="record-edit"]');
+    return btn.exists() && btn.attributes('disabled') === undefined && !btn.classes().includes('disabled') && btn.attributes('aria-disabled') !== 'true';
+  };
+
+  it('posted and in a locked period: edit stays open for the annotation and the banner says so', async () => {
+    const { w } = await mountPage(annotated(), record({ frozenByEffects: true, periodLock: lock, values: { f_1: 'x', f_5: 'opt_13' } }));
+    expect(enabled(w)).toBe(true);
+    expect(w.find('[data-testid="period-lock-banner"]').text()).toContain(zhTW.periodLocks.recordBannerAnnotation.replace('{name}', '庫存月結').replace('{date}', '2026-10-31'));
+    expect(textWithoutHistory(w)).not.toContain(zhTW.dynamic.delete);
+  });
+
+  it('only the period is locked: edit stays open for the annotation, delete stays disabled', async () => {
+    const { w } = await mountPage(annotated(), record({ periodLock: lock }));
+    expect(enabled(w)).toBe(true);
+    const del = w.find('[data-testid="record-delete"]');
+    expect(del.attributes('disabled') !== undefined || del.classes().includes('disabled') || del.attributes('aria-disabled') === 'true').toBe(true);
+  });
+
+  it('no annotation the user can write: edit is disabled with the view-only reason', async () => {
+    const { w } = await mountPage(annotated(true), record({ periodLock: lock }));
+    expect(enabled(w)).toBe(false);
+    expect(w.find('[data-testid="record-edit"]').attributes('title')).toBe('所屬期間已鎖定（庫存月結，鎖定至 2026-10-31），只能檢視');
+  });
+
+  it("I-07 B': a read-only state that is not cancelled keeps edit for the annotation; a cancelled one hides it", async () => {
+    const open = await mountPage(annotated(), record({ frozenByEffects: true, values: { f_1: 'x', f_5: 'opt_13' } }));
+    expect(enabled(open.w)).toBe(true);
+    const cancelled = await mountPage(annotated(), record({ frozenByEffects: true, values: { f_1: 'x', f_5: 'opt_14' } }));
+    expect(cancelled.w.find('[data-testid="record-edit"]').exists()).toBe(false);
+  });
+});

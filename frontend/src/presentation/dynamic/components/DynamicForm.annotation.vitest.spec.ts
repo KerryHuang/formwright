@@ -11,17 +11,17 @@ import DynamicForm from './DynamicForm.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getRecord: vi.fn() } }));
 
-// T-AN17（fl1 F-01）：已記帳的單據只有可補欄位與狀態能改，可補欄位旁標「可補」；唯讀狀態與不在可修改群組時照鎖（D-05）
+// T-AN17（fl1 F-01）：已記帳的單據只有可補欄位與狀態能改，可補欄位旁標「可補」；取消類狀態與不在可修改群組時照鎖（D-05、I-07 B'）
 const base = { required: false, readOnly: false, showInList: false, isFilterable: false, isSortable: false };
 const text = (id: number, label: string, config: Partial<SchemaField['config']> = {}): SchemaField =>
   ({ id, key: `f_${id}`, type: 'text', label: { 'zh-TW': label }, options: [], config: { ...base, ...config } });
 const status: SchemaField = {
   id: 5, key: 'f_5', type: 'enum', label: { 'zh-TW': '狀態' }, config: base,
-  options: [11, 12, 13].map((n) => ({ value: `opt_${n}`, label: { 'zh-TW': `s${n}` }, active: true })),
+  options: [11, 12, 13, 14].map((n) => ({ value: `opt_${n}`, label: { 'zh-TW': `s${n}` }, active: true })),
 };
 const workflow: SchemaWorkflow = {
   statusFieldKey: 'f_5', initialState: 'opt_11',
-  states: [{ value: 'opt_11', readOnly: false }, { value: 'opt_12', readOnly: false }, { value: 'opt_13', readOnly: true }],
+  states: [{ value: 'opt_11', readOnly: false }, { value: 'opt_12', readOnly: false }, { value: 'opt_13', readOnly: true }, { value: 'opt_14', readOnly: true, cancelled: true }],
   transitions: [{ from: 'opt_11', to: 'opt_12' }, { from: 'opt_12', to: 'opt_13' }],
 };
 const schema = (withWorkflow = true): ModuleSchema => ({
@@ -61,10 +61,49 @@ describe('DynamicForm annotation fields after booking', () => {
     expect(w.find('[data-testid="annotation-hint-f_2"]').exists()).toBe(false);
   });
 
-  it('a read-only state wins over the annotation field', async () => {
-    const w = mountForm({ record: record('opt_13') });
+  it("I-07 B': a read-only state that is not cancelled still opens the annotation field and says so", async () => {
+    const w = mountForm({ record: record('opt_13', { frozenByEffects: false }) });
+    await flushPromises();
+    expect(readonlyOf(w, 'f_3')).toBe(false);
+    expect(readonlyOf(w, 'f_1')).toBe(true);
+    expect(w.find('[data-testid="workflow-readonly"]').text()).toBe(zhTW.docflow.readOnlyStateAnnotation);
+    expect(w.find('button[type="submit"]').exists()).toBe(true);
+  });
+
+  it('a cancelled state wins over the annotation field', async () => {
+    const w = mountForm({ record: record('opt_14') });
     await flushPromises();
     expect(readonlyOf(w, 'f_3')).toBe(true);
+    expect(w.find('button[type="submit"]').exists()).toBe(false);
+  });
+
+  // 審查 P1-07：期間鎖定時只開註記欄位，狀態也鎖；沒有可寫的註記就不給存
+  const lock = { code: 'close', name: { 'zh-TW': '庫存月結' }, lockedThrough: '2026-10-31', header: false };
+  it('posted and in a locked period: only the annotation field is open', async () => {
+    const w = mountForm({ record: record('opt_12', { periodLock: lock }) });
+    await flushPromises();
+    expect(readonlyOf(w, 'f_3')).toBe(false);
+    expect(readonlyOf(w, 'f_5')).toBe(true);
+    expect(readonlyOf(w, 'f_1')).toBe(true);
+    expect(w.find('[data-testid="period-lock-readonly"]').text()).toContain('只能補標示「可補」的欄位');
+    expect(w.find('button[type="submit"]').exists()).toBe(true);
+  });
+
+  it('only the period is locked: the annotation field is open, the rest is not', async () => {
+    const w = mountForm({ record: record('opt_11', { frozenByEffects: false, periodLock: lock }) });
+    await flushPromises();
+    expect(readonlyOf(w, 'f_3')).toBe(false);
+    expect(readonlyOf(w, 'f_2')).toBe(true);
+    expect(readonlyOf(w, 'f_5')).toBe(true);
+  });
+
+  it('a locked period without an annotation the user can write cannot be saved', async () => {
+    const s = schema();
+    s.blocks[0]!.fields[2] = text(3, '已歸檔', { editableAfterBooking: true, readOnly: true });
+    const w = mountForm({ schema: s, record: record('opt_11', { frozenByEffects: false, periodLock: lock }) });
+    await flushPromises();
+    expect(readonlyOf(w, 'f_3')).toBe(true);
+    expect(w.find('[data-testid="period-lock-readonly"]').text()).toContain('只能檢視');
     expect(w.find('button[type="submit"]').exists()).toBe(false);
   });
 
