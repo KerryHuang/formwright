@@ -26,7 +26,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         var (record, module) = loaded;
         var access = await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
         var p = access.Permissions;
-        // 一般讀取權時，回應的值只採範圍判斷那一次查詢讀到的（#539）；臨時讀取權不看範圍，沿用上面讀到的
+        // 一般讀取權時，回應的值只採範圍判斷那一次查詢讀到的（#539）；臨時讀取權不看範圍，改用授權後比對過版本的那次讀取
         var seen = await records.ReadInScopeAsync(p, record, ct);
         var outOfScope = p is not null && seen is null;
         record = seen ?? record;
@@ -44,7 +44,9 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
             // 前端靠它改顯示簽核歷程；其他人與範圍外一律回和不存在相同的 404，不洩漏存在性（a3d 審查修正）
             if (await grant.ForRecordAsync(module, record, ct) is not { } g)
                 return p is null && await approvals.ParticipatesAsync(module, record, ct) ? access.Denied! : ServiceResult.NotFound(RecordMapper.RecordNotFound);
-            (p, granted) = (g, true);
+            // 臨時讀取只輸出授權成立時的版本（#539 修正第一輪）：授權判斷之後版本變了就當讀不到
+            if (await records.SameVersionAsync(record, ct) is not { } current) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
+            (p, granted, record) = (g, true, current);
         }
         // 臨時讀取時，參照欄位照樣顯示對方標題，簽核人才看得出在簽什麼（§10.1）
         Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = granted ? grant.ForReferenceTitleAsync : null;

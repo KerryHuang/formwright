@@ -93,7 +93,7 @@ public class ReferenceResolver(
     /// <summary>
     /// 明細追溯（pb1 設計 D-17）：標題是「來源表頭標題 #列次 · 列標題」，列次見 <see cref="RecordAutoNumbers.LineNoOf"/>。
     /// 讀者對來源表頭模組沒有 Read（或標題看不到）、對來源明細沒有 Read（或標題看不到）、來源表頭在資料範圍外 → Restricted；
-    /// 列或它的表頭已刪除 → Missing。所有列的表頭一次批次讀。
+    /// 列或它的表頭已刪除 → Missing。列與所有列的表頭各一次批次讀。
     /// </summary>
     private async Task<Dictionary<string, ReferenceInfo>> ResolveLineTraceAsync(string lineModuleKey, List<string> keys,
         Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess,
@@ -110,17 +110,28 @@ public class ReferenceResolver(
         if (await detailAccess(headerModule, lineModule!, ct) is not { } linePerms || !lineModule!.TitleVisibleTo(linePerms)) return restricted;
 
         var ids = keys.Select(k => long.TryParse(k, out var id) ? id : (long?)null).OfType<long>().ToList();
-        var lines = (await records.ListByIdsAsync(lineModule.Id, ids, ct))
-            .ToDictionary(r => r.Id, r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson)));
         long? HeaderOf(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values) =>
             values.TryGetValue(parentField.Key, out var v) && v is { } h && ReferenceHandler.KeyOf(h) is { } k && long.TryParse(k, out var id) ? id : null;
+        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）。列與表頭都只採帶範圍那次查詢的值（#538；
+        // 列的部分 #539 修正第一輪）：列以「範圍經明細欄位回到表頭」一次查，表頭標題再以表頭範圍一次查
+        var both = headerPerms.Records.And(linePerms.Records);
+        var lines = (await records.ListInScopeAsync(lineModule.Id, ids, both.ThroughParent(parentField.Id), ct)).Where(r => !r.DeleteFlag)
+            .ToDictionary(r => r.Id, r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson)));
+        // 範圍外的列只用來分辨 restricted（表頭還在）與 missing（列或表頭已刪除），值不回給讀者
+        var missed = ids.Where(id => !lines.ContainsKey(id)).Distinct().ToList();
+        var missedHeaders = missed.Count == 0 ? new Dictionary<long, long>()
+            : (await records.ListByIdsAsync(lineModule.Id, missed, ct)).Select(r => (r.Id, Header: HeaderOf(RecordValueProcessor.Parse(r.ValuesJson))))
+                .Where(x => x.Header is not null).ToDictionary(x => x.Id, x => x.Header!.Value);
+        var liveHeaders = missedHeaders.Count == 0 ? new HashSet<long>()
+            : await records.ListVisibleIdsAsync(headerModule.Id, missedHeaders.Values.Distinct().ToList(), RecordScope.All, ct);
         var headerIds = lines.Values.Select(l => HeaderOf(l.Values)).OfType<long>().Distinct().ToList();
-        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02），表頭標題只採帶範圍那次查詢的值（#538）
-        var (headers, outside) = await ReadInScopeAsync(headerModule.Id, headerIds, headerPerms.Records.And(linePerms.Records), ct);
+        var (headers, outside) = await ReadInScopeAsync(headerModule.Id, headerIds, both, ct);
         return keys.ToDictionary(k => k, k =>
         {
-            if (!long.TryParse(k, out var id) || !lines.TryGetValue(id, out var line) || HeaderOf(line.Values) is not { } headerId)
-                return new ReferenceInfo(k, null, ReferenceInfo.Missing);
+            if (!long.TryParse(k, out var id)) return new ReferenceInfo(k, null, ReferenceInfo.Missing);
+            if (!lines.TryGetValue(id, out var line))
+                return new ReferenceInfo(k, null, missedHeaders.TryGetValue(id, out var h) && liveHeaders.Contains(h) ? ReferenceInfo.Restricted : ReferenceInfo.Missing);
+            if (HeaderOf(line.Values) is not { } headerId) return new ReferenceInfo(k, null, ReferenceInfo.Missing);
             if (!headers.TryGetValue(headerId, out var header))
                 return new ReferenceInfo(k, null, outside.Contains(headerId) ? ReferenceInfo.Restricted : ReferenceInfo.Missing);
             var lineNo = RecordAutoNumbers.LineNoOf(lineModule, linePerms, id, line.Values);

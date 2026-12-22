@@ -42,6 +42,10 @@ public static class RecordScopeCheck
     /// 範圍外、已刪除或不屬於 <paramref name="located"/> 的模組回 null。<paramref name="located"/> 只用來定位（Id 與所屬模組），它的值不回給讀者。
     /// 範圍不限時沒有範圍可以在兩次查詢之間改變，直接用手上那筆（未刪除才回）。權限是 null 一律 null（fail closed）。
     /// </summary>
+    /// <remarks>
+    /// 範圍不限的捷徑是例外：不另外查詢，回的就是 <paramref name="located"/> 本身（可能是追蹤中的物件），
+    /// 也不保證觀察得到定位之後才發生的刪除或改值；讀取時間點就是定位那一次（#539 修正第一輪）。
+    /// </remarks>
     public static async Task<Record?> ReadInScopeAsync(this IRecordRepository records, RecordScope scope, Record located, CancellationToken ct)
     {
         if (scope.IsAll) return located.DeleteFlag ? null : located;
@@ -56,4 +60,13 @@ public static class RecordScopeCheck
     public static Task<Record?> ReadInScopeAsync(
         this IRecordRepository records, EffectivePermissions? perms, Module module, Record located, CancellationToken ct) =>
         perms is null || located.ModuleId != module.Id ? Task.FromResult<Record?>(null) : records.ReadInScopeAsync(perms.RowsScope(module), located, ct);
+
+    /// <summary>
+    /// 臨時讀取權（簽核設計 §10.1）放行後用（#539 修正第一輪）：重新讀一次（不追蹤、不看範圍），版本（RowVersion）和
+    /// <paramref name="located"/> 相同才回那次讀到的記錄。授權判斷前後版本都沒變，表示這個版本在授權成立時就是目前版本；
+    /// 版本不同或已刪除回 null，呼叫端當讀不到（fail closed），不輸出授權之前的舊版本。
+    /// </summary>
+    public static async Task<Record?> SameVersionAsync(this IRecordRepository records, Record located, CancellationToken ct) =>
+        (await records.ListInScopeAsync(located.ModuleId, [located.Id], RecordScope.All, ct))
+            .FirstOrDefault(r => !r.DeleteFlag && r.RowVersion == located.RowVersion);
 }

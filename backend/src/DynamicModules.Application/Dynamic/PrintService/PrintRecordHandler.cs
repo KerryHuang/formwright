@@ -38,9 +38,11 @@ public class PrintRecordHandler(
         {
             // 簽核人的臨時讀取（簽核設計 §10.1）：這一筆 open 待簽的可動作者，以臨時讀取的權限輸出；都不成立回一般路徑的拒絕
             if (await grant.ForRecordAsync(module!, record, ct) is not { } g) return perms.Denied!;
-            perms = (g, null);
+            // 臨時讀取只輸出授權成立時的版本（#539 修正第一輪）：授權判斷之後版本變了就當讀不到
+            if (await records.SameVersionAsync(record, ct) is not { } current) return RecordReadGate.NotFound();
+            (perms, record) = ((g, null), current);
         }
-        // 一般路徑輸出範圍判斷那一次查詢讀到的值（#539）；臨時讀取不看範圍，沿用上面讀到的
+        // 一般路徑輸出範圍判斷那一次查詢讀到的值（#539）
         else record = seen!;
         var effective = perms.Permissions!;
 
@@ -80,10 +82,14 @@ public class PrintRecordHandler(
                 : (await guard.AuthorizeDetailAsync(holder, child, PermissionAction.Read, ct)).Permissions;
             return childPerms is null ? null : (child, childPerms, VisibleFields(child, childPerms));
         }
+        // 明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）：一般路徑是表頭的 Read∩PrintExport 範圍，
+        // 子表再經上一層明細列；臨時讀取的範圍是全部
         async Task<List<PrintRow>> RowsAsync((Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible) loop, long holderId,
-            Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested)
+            Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested, RecordScope holderScope)
         {
-            var rows = await records.ListByRefAsync(ModuleRelations.DetailFieldOf(loop.Module)!.Id, holderId.ToString(), ct);
+            var link = ModuleRelations.DetailFieldOf(loop.Module)!.Id;
+            var rowsScope = holderScope.ThroughParent(link);
+            var rows = await records.ListByRefInScopeAsync(link, holderId.ToString(), rowsScope, ct);
             var rowRefs = await resolver.ResolveAsync(loop.Module, loop.Perms, rows, ct);
             var result = new List<PrintRow>();
             foreach (var r in rows)
@@ -92,7 +98,7 @@ public class PrintRecordHandler(
                 var shown = rowRefs.GetValueOrDefault(r.Id);
                 var scales = await ScalesAsync(loop.Module, loop.Visible, values, headerValues, ct);
                 var children = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
-                foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, []);
+                foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, [], rowsScope);
                 result.Add(new PrintRow(key => ValueOf(loop.Visible, key, values, shown, display, userNames, scales), key => children.GetValueOrDefault(key) ?? []));
             }
             return result;
@@ -105,7 +111,7 @@ public class PrintRecordHandler(
             var nested = new Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)>(StringComparer.Ordinal);
             foreach (var subKey in placeholders.Parents.Where(x => x.Value == moduleKey).Select(x => x.Key))
                 if (await LoopModuleAsync(line.Module, subKey) is { } sub) nested[subKey] = sub;
-            loops[moduleKey] = await RowsAsync(line, record.Id, nested);
+            loops[moduleKey] = await RowsAsync(line, record.Id, nested, effective.Records);
         }
 
         // 以最終輸出為準：展開後再淨化一次（縱深防禦，即使展開拼出了奇怪的結構也只會輸出白名單內的東西）

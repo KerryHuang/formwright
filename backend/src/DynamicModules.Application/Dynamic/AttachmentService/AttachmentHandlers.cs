@@ -177,14 +177,16 @@ public sealed class DownloadAttachmentHandler(
         if (!module.IsReadable() || ModuleRelations.IsDetail(module)) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
         var access = await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
         var perms = access.Permissions;
-        // 一般讀取權時，檔案清單只採範圍判斷那一次查詢讀到的值（#539）；臨時讀取權不看範圍，沿用上面讀到的
+        // 一般讀取權時，檔案清單只採範圍判斷那一次查詢讀到的值（#539）；臨時讀取權不看範圍，改用授權後比對過版本的那次讀取
         if (perms is not null && await records.ReadInScopeAsync(perms, record, ct) is { } seen) record = seen;
         else
         {
             // 簽核人的臨時讀取權（簽核設計 §10.1），規則同單筆讀取（含未參與者回與不存在相同的 404）
             if (await grant.ForRecordAsync(module, record, ct) is not { } g)
                 return perms is null && await approvals.ParticipatesAsync(module, record, ct) ? access.Denied! : ServiceResult.NotFound(RecordMapper.RecordNotFound);
-            perms = g;
+            // 臨時讀取只輸出授權成立時的版本（#539 修正第一輪）：授權判斷之後版本變了就當讀不到
+            if (await records.SameVersionAsync(record, ct) is not { } current) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
+            (perms, record) = (g, current);
         }
 
         var field = module.Blocks.SelectMany(b => b.Fields)

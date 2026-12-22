@@ -72,6 +72,8 @@ public class ExplodeStructureHandler(
         var valuesById = headers.ToDictionary(h => h.Id, h => h.Values);
         valuesById[root.Id] = rootValues;
 
+        // 明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）：表頭判斷完範圍、再讀明細之間表頭移出範圍就不展開
+        var linesScope = perms.Records.And(linePerms.Records).ThroughParent(st.LinesParent.Id);
         var rows = new List<ExplodeRow>();
         var titles = new Dictionary<long, string>();
         try
@@ -102,8 +104,8 @@ public class ExplodeStructureHandler(
             if (level > StructureGraph.MaxDepth + 1) return;
             var values = valuesById[headerId];
             var baseQty = ResolvedStructure.Number(values.GetValueOrDefault(st.Base.Key)) ?? 0;
-            var lines = (await records.ListByRefAsync(st.LinesParent.Id, headerId.ToString(CultureInfo.InvariantCulture), ct))
-                .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).Select(r => RecordValueProcessor.Parse(r.ValuesJson)).ToList();
+            var lines = (await records.ListByRefInScopeAsync(st.LinesParent.Id, headerId.ToString(CultureInfo.InvariantCulture), linesScope, ct))
+                .Select(r => RecordValueProcessor.Parse(r.ValuesJson)).ToList();
             foreach (var line in lines)
             {
                 if (ResolvedStructure.RefId(line.GetValueOrDefault(st.Component.Key)) is not { } component) continue;

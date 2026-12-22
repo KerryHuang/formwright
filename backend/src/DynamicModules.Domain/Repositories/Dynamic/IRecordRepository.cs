@@ -64,6 +64,11 @@ public interface IRecordRepository
         long fieldId, string refKey, RecordScope scope, int page, int size, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除的記錄（追蹤中、不套資料範圍、不分頁），供刪除規劃。</summary>
     Task<IReadOnlyList<Record>> ListByRefAsync(long fieldId, string refKey, CancellationToken ct);
+    /// <summary>
+    /// 參照欄位 fieldId 的值等於 refKey、未刪除、在範圍物件內的記錄（不追蹤、依 Id 遞增）。讀者要拿表頭底下明細列的值回應時用（#539）：
+    /// 範圍（通常是經明細欄位回到表頭的範圍）與取值同一次查詢，免得表頭判斷完範圍、再讀明細之間表頭移出範圍。
+    /// </summary>
+    Task<IReadOnlyList<Record>> ListByRefInScopeAsync(long fieldId, string refKey, RecordScope scope, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值在 refKeys 之中、未刪除的記錄（追蹤中、不套資料範圍、依 Id 遞增），一次查多個鍵（轉換帳本的明細追溯）。</summary>
     Task<IReadOnlyList<Record>> ListByRefKeysAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct);
     /// <summary>模組裡參照欄位有值（有索引列）的未刪除記錄數。</summary>
