@@ -12,7 +12,7 @@ import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import { sameValue } from 'src/domain/dynamic/same-value';
 import { approvalTargets, canAdvance, intersectAllowed, isReadOnlyState, selectableStates } from 'src/domain/dynamic/workflow';
 import { isAnnotationField } from 'src/domain/dynamic/annotation';
-import { annotationsOpen, cancelledRecord, writableAnnotations } from '../annotation-access';
+import { accessLocked, annotationsOpen, cancelledRecord, writableAnnotations } from '../annotation-access';
 import type { DetailRowPayload, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaBlock, SchemaField } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
@@ -197,7 +197,9 @@ const statusAllowed = computed(() => selectableStates(workflow.value, props.mode
 const frozen = computed(() => props.mode === 'edit' && !!props.record?.frozenByEffects);
 // 狀態設了可修改的群組、你的群組不在裡面（gr1 K-01，伺服器在單筆讀取帶 stateEditLocked）：同唯讀狀態，只能改狀態
 const stateEditLocked = computed(() => props.mode === 'edit' && !!props.record?.stateEditLocked);
-const workflowLocked = computed(() => props.mode === 'edit' && (frozen.value || stateEditLocked.value || isReadOnlyState(workflow.value, storedStatus.value)));
+// 後端的編輯等級鎖住一般內容（fl1 I-17）：狀態欄位看不到時推不出唯讀狀態，靠它整單鎖住、只開能寫的註記（期間鎖定另有自己的判斷，審查 R6）
+const workflowLocked = computed(() => props.mode === 'edit' && (frozen.value || stateEditLocked.value || isReadOnlyState(workflow.value, storedStatus.value)
+  || (accessLocked(props.record) && !props.record?.periodLock)));
 // 所屬期間已鎖定（s3b §12.1）：只開入帳後仍可補的欄位（審查 P1-07）；其餘欄位、狀態、明細都鎖，伺服器同樣只放行註記
 const periodLocked = computed(() => props.mode === 'edit' && !!props.record?.periodLock);
 // States reachable only through "submit approval": tell the user where to go instead of leaving them out of the list unexplained.
@@ -318,14 +320,14 @@ function periodLockHint(f: SchemaField): string | undefined {
 }
 const approvalLockedKeys = computed(() => new Set(props.mode === 'edit' ? props.record?.approvalLock?.fieldKeys ?? [] : []));
 const detailRowsLocked = computed(() => props.mode === 'edit' && !!props.record?.approvalLock?.detailRowsLocked);
-// 已記帳記錄改狀態（s2e §4.13，代做 #8 主控裁決）：與後端 EventFactLock.RequiredByStatusChange 同一份判斷——
+// 已記帳或唯讀狀態的記錄改狀態（s2e §4.13，代做 #8 主控裁決；唯讀狀態見 fl1 第三次複審 R3）：與後端 EventFactLock.RequiredByStatusChange 同一份判斷——
 // 以「保存值＋新狀態」投影求值（不看表單即時值；保存值含伺服器算好的公式，所以不略過計算欄位條件），
 // 只放行因這次改狀態才變必填、且保存值為空的欄位
 const isEmptyValue = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 const requiredByStatusIds = computed(() => {
   const saved = stored.value;
   const key = statusKey.value;
-  if (!frozen.value || !saved || !key || isReadOnlyState(workflow.value, storedStatus.value)) return new Set<number>();
+  if (!workflowLocked.value || !saved || !key) return new Set<number>();
   const next = formValues.value[key];
   if (next === saved[key]) return new Set<number>();
   const now = ruleStateOf(props.schema, { ...saved, [key]: next }, saved).required;
@@ -339,7 +341,7 @@ const annotationOpen = computed(() => props.mode === 'edit' && annotationsOpen(p
 const isAnnotation = (f: SchemaField) => isAnnotationField(f, workflow.value);
 const annotationsWritable = computed(() => props.mode === 'edit' && writableAnnotations(props.schema, props.record, formValues.value, ruleState.value).length > 0);
 const annotationEditable = (f: SchemaField) => annotationOpen.value && isAnnotation(f);
-// 取消類狀態（狀態欄位看不到時看後端旗標）：註記也照鎖，提示改說取消（審查 N7 走查第 1 項）
+// 取消類狀態：註記也照鎖，提示改說取消（審查 N7 走查第 1 項）；狀態欄位看不到時不判斷，用一般唯讀提示（R5）
 const cancelled = computed(() => props.mode === 'edit' && cancelledRecord(props.schema, props.record));
 // 這筆鎖住（已記帳、唯讀狀態、期間鎖定）時才標「可補」，而且只標實際能寫的（走查第 2 項）
 const annotationHinted = (f: SchemaField) => (frozen.value || workflowLocked.value || periodLocked.value) && isAnnotation(f) && !fieldReadonly(f);
@@ -363,7 +365,7 @@ const readOnlyForm = computed(() => ruleState.value.readOnlyAll);
 // 所屬期間已鎖定時不開手記：期間鎖的豁免只給純補註記的請求（審查 N2）
 const manualTraceOpen = computed(() => frozen.value && !periodLocked.value && !detailRowsLocked.value && !isReadOnlyState(workflow.value, storedStatus.value)
   && Object.values(detailRows.value).some((rows) => rows.some((r) => !r.deleted && !!r.manualTraceFields?.length)));
-const canSave = computed(() => !readOnlyForm.value && (periodLocked.value ? annotationsWritable.value
+const canSave = computed(() => !readOnlyForm.value && props.record?.editAccess !== 'none' && (periodLocked.value ? annotationsWritable.value
   : !workflowLocked.value || canAdvance(workflow.value, storedStatus.value) || manualTraceOpen.value || annotationsWritable.value));
 defineExpose({ uidAt, canSave });
 // Server errors as last received. vee-validate rewrites its own error bag on every validation, so the ones that are
@@ -446,9 +448,10 @@ watch(() => props.record, () => {
     <div v-if="cancelled && (frozen || workflowLocked)" class="text-warning" data-testid="cancelled-readonly">{{ t('docflow.cancelledReadOnly') }}</div>
     <div v-else-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t(annotationsWritable ? 'ledger.frozen' : 'ledger.frozenStatusOnly') }}</div>
     <div v-else-if="workflowLocked" class="text-warning" data-testid="workflow-readonly">
-      <!-- 狀態欄位看不到時 schema 不帶狀態機：提示不帶狀態或原因（gr1 P1-05） -->
+      <!-- 狀態欄位看不到時 schema 不帶狀態機：提示不帶狀態或原因（gr1 P1-05、fl1 R5） -->
       {{ stateEditLocked && !isReadOnlyState(workflow, storedStatus) ? t(workflow ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou')
-        : t(annotationsWritable ? 'docflow.readOnlyStateAnnotation' : 'docflow.readOnlyState') }}
+        : !workflow ? t(annotationsWritable ? 'docflow.recordAnnotationOnly' : 'docflow.recordLockedForYou')
+          : t(annotationsWritable ? 'docflow.readOnlyStateAnnotation' : 'docflow.readOnlyState') }}
     </div>
     <div v-if="bannerLines.length" class="text-negative" data-testid="record-error">
       <div v-for="line in bannerLines" :key="line">{{ line }}</div>

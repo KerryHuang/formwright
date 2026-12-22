@@ -130,6 +130,18 @@ describe('DynamicForm workflow', () => {
     expect(fieldProps(w, 'f_10').readonly).toBe(true);
   });
 
+  // fl1 第三次複審 R3：唯讀狀態（沒有事實鎖）合法轉移時，隨狀態必填的欄位同樣跟著開放（與後端同一份豁免）
+  it('唯讀狀態：轉出時才變必填、保存值為空的欄位跟著狀態開放，其他欄位仍鎖住', async () => {
+    const toClose = { kind: 'required' as const, targets: ['field:4'], condition: { field: 5, op: 'eq' as const, value: 'opt_13' }, options: [] };
+    const w = mountForm({ schema: withReason([toClose]), mode: 'edit', record: record('opt_12') });
+    await flushPromises();
+    expect(fieldProps(w, 'f_4').readonly).toBe(true);
+    await pickStatus(w, 'opt_13');
+    expect(fieldProps(w, 'f_4').readonly).toBe(false);
+    expect(fieldProps(w, 'f_4').required).toBe(true);
+    expect(fieldProps(w, 'f_1').readonly).toBe(true);
+  });
+
   it('已記帳：改狀態才變必填但保存值已有值的欄位照鎖', async () => {
     const w = mountForm({ schema: withReason([toCancel(1)]), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
     await flushPromises();

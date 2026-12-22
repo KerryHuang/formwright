@@ -409,8 +409,11 @@ export interface DynamicRecord {
   frozenByEffects?: boolean;
   /** 狀態設了可修改的群組、呼叫者的群組不在裡面（gr1 K-01）：只能檢視、改狀態，不能改內容、附件，也不能刪；沒有時省略。只有單筆讀取會帶。 */
   stateEditLocked?: boolean;
-  /** 入帳後仍可補的欄位這筆照鎖（fl1 D-05 B'：取消類狀態），只是旗標、不帶狀態；狀態欄位看不到時前端靠它判斷（審查 N7）。只有單筆讀取與修改會帶。 */
-  annotationsClosed?: boolean;
+  /**
+   * 讀者對這筆能做的編輯（fl1 設計 I-17）：full 一般可修改、limited 一般內容鎖住但還有能補的註記或能做的轉移、none 沒有可執行的編輯。
+   * 後端依權限算好、只給等級不帶原因；沒有修改權或經簽核臨時讀取時省略。只有單筆讀取與修改會帶。
+   */
+  editAccess?: 'full' | 'limited' | 'none';
   /** 目前未結束的變更（s2f §4.7）；不在變更狀態時沒有。 */
   amendment?: AmendmentSummary | null;
   /** 已結束的變更次數（s2f §4.7）。 */

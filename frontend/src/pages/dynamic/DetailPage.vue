@@ -42,7 +42,7 @@ import type { DeleteBlocked, RecordConversion } from 'src/domain/dynamic/types';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { amendTargets, canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
-import { cancelledRecord, writableAnnotations } from 'src/presentation/dynamic/annotation-access';
+import { accessLocked, cancelledRecord, writableAnnotations } from 'src/presentation/dynamic/annotation-access';
 import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -111,11 +111,19 @@ function retry() {
 const workflow = computed(() => schema.value?.workflow);
 const currentState = computed(() => (workflow.value ? recordQuery.data.value?.values[workflow.value.statusFieldKey] : undefined));
 const frozen = computed(() => !!recordQuery.data.value?.frozenByEffects);
-// 狀態設了可修改的群組、你的群組不在裡面（gr1 K-01）：同唯讀狀態，不能刪、只能改狀態
-const stateLocked = computed(() => isReadOnlyState(workflow.value, currentState.value) || frozen.value || !!recordQuery.data.value?.stateEditLocked);
-// 從列表開單的頁也說明為什麼不能改（S-01）；唯讀狀態、已記帳有自己的說明。狀態欄位看不到時不帶原因（P1-05）
-const stateEditHint = computed(() => (!!recordQuery.data.value?.stateEditLocked && !frozen.value && !isReadOnlyState(workflow.value, currentState.value)
-  ? t(workflow.value ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou') : undefined));
+// 狀態設了可修改的群組、你的群組不在裡面（gr1 K-01）：同唯讀狀態，不能刪、只能改狀態。
+// 後端的編輯等級鎖住一般內容（fl1 I-17）也一樣：狀態欄位看不到時前端推不出唯讀狀態，靠它（期間鎖定另有自己的判斷，審查 R6）
+const stateLocked = computed(() => isReadOnlyState(workflow.value, currentState.value) || frozen.value || !!recordQuery.data.value?.stateEditLocked
+  || (accessLocked(recordQuery.data.value) && !periodLock.value));
+// 從列表開單的頁也說明為什麼不能改（S-01）；唯讀狀態、已記帳有自己的說明。狀態欄位看不到時不帶原因（P1-05）：
+// 編輯等級鎖住時只說「只能檢視」或「只能補可補欄位」，不說是唯讀狀態還是取消（R5、R6）
+const stateEditHint = computed(() => {
+  if (!!recordQuery.data.value?.stateEditLocked && !frozen.value && !isReadOnlyState(workflow.value, currentState.value))
+    return t(workflow.value ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou');
+  if (!workflow.value && accessLocked(recordQuery.data.value) && !frozen.value && !periodLock.value)
+    return t(annotationOpen.value ? 'docflow.recordAnnotationOnly' : 'docflow.recordLockedForYou');
+  return undefined;
+});
 // While an approval is running the record is read-only (the server answers 409 to PUT and DELETE); withdraw first.
 const approval = computed(() => recordQuery.data.value?.approval ?? null);
 const approvalPending = computed(() => approval.value?.status === 'pending');
@@ -127,7 +135,9 @@ const periodLock = computed(() => recordQuery.data.value?.periodLock ?? null);
 // 取消類狀態與不在可修改群組時照鎖（D-05）。和表單同一份判斷（annotation-access：權限、規則、參照鎖、簽核鎖、帶值與推得鎖，審查 P1-07、N7）
 const annotationOpen = computed(() => !!schema.value && writableAnnotations(schema.value, recordQuery.data.value).length > 0);
 const cancelled = computed(() => !!schema.value && cancelledRecord(schema.value, recordQuery.data.value));
-const editRight = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && (!stateLocked.value || canAdvance(workflow.value, currentState.value) || annotationOpen.value));
+// 後端的編輯等級是 none（沒有任何可執行的編輯）就不開「編輯」（I-17）
+const editRight = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && recordQuery.data.value?.editAccess !== 'none'
+  && (!stateLocked.value || canAdvance(workflow.value, currentState.value) || annotationOpen.value));
 const deleteRight = computed(() => !grant.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
 const canEdit = computed(() => editRight.value && (!periodLock.value || annotationOpen.value));
 const canDelete = computed(() => deleteRight.value && !periodLock.value);

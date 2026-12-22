@@ -156,12 +156,45 @@ describe('DynamicForm annotation fields after booking', () => {
     expect(readonlyOf(w, 'f_5')).toBe(true);
   });
 
-  it('a cancelled record whose status field the user cannot see is closed by the server flag', async () => {
-    const w = mountForm({ schema: schema(false), record: record('opt_14', { annotationsClosed: true }) });
+  // 第三次複審 R5、R6：狀態欄位看不到時 schema 不帶狀態機也不帶狀態欄位，前端只靠後端的編輯等級（I-17），提示不說取消或唯讀狀態
+  const hiddenStatus = (): ModuleSchema => {
+    const s = schema(false);
+    s.blocks[0]!.fields = s.blocks[0]!.fields.filter((f) => f.key !== 'f_5');
+    return s;
+  };
+  const hiddenRecord = (extra: Partial<DynamicRecord>) => record('opt_14', { frozenByEffects: false, values: { f_1: 'abc' }, ...extra });
+
+  it('hidden status, cancelled straight from draft, no facts: nothing is writable and the notice is the general one', async () => {
+    const w = mountForm({ schema: hiddenStatus(), record: hiddenRecord({ editAccess: 'none' }) });
     await flushPromises();
     expect(readonlyOf(w, 'f_3')).toBe(true);
-    expect(w.find('[data-testid="cancelled-readonly"]').exists()).toBe(true);
+    expect(readonlyOf(w, 'f_1')).toBe(true);
     expect(w.find('button[type="submit"]').exists()).toBe(false);
+    expect(w.find('[data-testid="workflow-readonly"]').text()).toBe(zhTW.docflow.recordLockedForYou);
+    expect(w.find('[data-testid="cancelled-readonly"]').exists()).toBe(false);
+    expect(w.find('[data-testid="annotation-hint-f_3"]').exists()).toBe(false);
+  });
+
+  it('hidden status, plain read-only state, no facts: only the annotation opens and the notice gives no reason', async () => {
+    const w = mountForm({ schema: hiddenStatus(), record: hiddenRecord({ editAccess: 'limited' }) });
+    await flushPromises();
+    expect(readonlyOf(w, 'f_3')).toBe(false);
+    expect(readonlyOf(w, 'f_1')).toBe(true);
+    expect(readonlyOf(w, 'f_2')).toBe(true);
+    expect(w.find('button[type="submit"]').exists()).toBe(true);
+    expect(w.find('[data-testid="workflow-readonly"]').text()).toBe(zhTW.docflow.recordAnnotationOnly);
+    expect(w.find('[data-testid="annotation-hint-f_3"]').exists()).toBe(true);
+  });
+
+  it('a full edit level keeps the usual form; a visible cancelled state still says it is cancelled', async () => {
+    const full = mountForm({ schema: hiddenStatus(), record: hiddenRecord({ editAccess: 'full' }) });
+    await flushPromises();
+    expect(readonlyOf(full, 'f_1')).toBe(false);
+    expect(full.find('[data-testid="workflow-readonly"]').exists()).toBe(false);
+    const shown = mountForm({ record: record('opt_14', { frozenByEffects: false, editAccess: 'none' }) });
+    await flushPromises();
+    expect(shown.find('[data-testid="cancelled-readonly"]').text()).toBe(zhTW.docflow.cancelledReadOnly);
+    expect(shown.find('button[type="submit"]').exists()).toBe(false);
   });
 
   it('the annotation mark shows in a read-only state and a locked period too, only where the field is writable', async () => {

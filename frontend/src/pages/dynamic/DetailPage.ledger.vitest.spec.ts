@@ -291,14 +291,52 @@ describe('DetailPage annotation edit under locks', () => {
     expect(w.find('[data-testid="record-edit"]').exists()).toBe(false);
   });
 
-  // 走查第 1 項：已取消的單說取消，不說「只能變更狀態或補註記欄位」；狀態欄位看不到時靠後端旗標
-  it('a cancelled posted record says it is cancelled, also when the status field is hidden', async () => {
-    const shown = await mountPage(annotated(), record({ frozenByEffects: true, values: { f_1: 'x', f_5: 'opt_14' } }));
+  // 走查第 1 項：已取消的單說取消，不說「只能變更狀態或補註記欄位」
+  it('a cancelled posted record says it is cancelled when the status is visible', async () => {
+    const shown = await mountPage(annotated(), record({ frozenByEffects: true, editAccess: 'none', values: { f_1: 'x', f_5: 'opt_14' } }));
     expect(shown.w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.docflow.cancelledReadOnly);
-    const hidden = annotated();
-    delete hidden.workflow;
-    const flagged = await mountPage(hidden, record({ frozenByEffects: true, annotationsClosed: true, values: { f_1: 'x' } }));
-    expect(flagged.w.find('[data-testid="record-edit"]').exists()).toBe(false);
-    expect(flagged.w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.docflow.cancelledReadOnly);
+  });
+
+  // 第三次複審 R5、R6：狀態欄位看不到時 schema 不帶狀態機與狀態欄位，畫面只靠後端的編輯等級（I-17），提示不帶取消或唯讀狀態的原因
+  const hiddenStatus = (withAnnotation = true): ModuleSchema => {
+    const s = annotated();
+    delete s.workflow;
+    s.blocks[0]!.fields = s.blocks[0]!.fields.filter((f) => f.key !== 'f_5' && (withAnnotation || f.key !== 'f_3'));
+    return s;
+  };
+
+  it('hidden status, posted and cancelled: edit is gone and the notice does not say cancelled', async () => {
+    const { w } = await mountPage(hiddenStatus(), record({ frozenByEffects: true, editAccess: 'none', values: { f_1: 'x' } }));
+    expect(w.find('[data-testid="record-edit"]').exists()).toBe(false);
+    expect(w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.ledger.frozenStatusOnly);
+    expect(textWithoutHistory(w)).not.toContain(zhTW.docflow.cancelledReadOnly);
+  });
+
+  it('hidden status, cancelled straight from draft, no facts: edit is gone with the general view-only notice', async () => {
+    const { w } = await mountPage(hiddenStatus(), record({ editAccess: 'none', values: { f_1: 'x' } }));
+    expect(w.find('[data-testid="record-edit"]').exists()).toBe(false);
+    expect(w.find('[data-testid="record-delete"]').exists()).toBe(false);
+    expect(w.find('[data-testid="state-edit-locked-banner"]').text()).toContain(zhTW.docflow.recordLockedForYou);
+    expect(textWithoutHistory(w)).not.toContain(zhTW.docflow.cancelledReadOnly);
+  });
+
+  it('hidden status, plain read-only state, no facts: edit stays open for the annotation without naming the reason', async () => {
+    const { w } = await mountPage(hiddenStatus(), record({ editAccess: 'limited', values: { f_1: 'x' } }));
+    expect(enabled(w)).toBe(true);
+    expect(w.find('[data-testid="record-delete"]').exists()).toBe(false);
+    expect(w.find('[data-testid="state-edit-locked-banner"]').text()).toContain(zhTW.docflow.recordAnnotationOnly);
+    const blind = await mountPage(hiddenStatus(false), record({ editAccess: 'none', values: { f_1: 'x' } }));
+    expect(blind.w.find('[data-testid="record-edit"]').exists()).toBe(false);
+    expect(blind.w.find('[data-testid="state-edit-locked-banner"]').text()).toContain(zhTW.docflow.recordLockedForYou);
+  });
+
+  it('a reader without edit and an approval grant reader get no annotation or edit-level notice', async () => {
+    const reader = await mountPage({ ...hiddenStatus(), permissions: { ...all, edit: false, delete: false } }, record({ values: { f_1: 'x' } }));
+    expect(reader.w.find('[data-testid="record-edit"]').exists()).toBe(false);
+    expect(reader.w.find('[data-testid="state-edit-locked-banner"]').exists()).toBe(false);
+    const granted = await mountPage(hiddenStatus(), record({ approvalGrant: true, values: { f_1: 'x' } }));
+    expect(granted.w.find('[data-testid="record-edit"]').exists()).toBe(false);
+    expect(granted.w.find('[data-testid="state-edit-locked-banner"]').exists()).toBe(false);
+    expect(textWithoutHistory(granted.w)).not.toContain(zhTW.ledger.annotationHint);
   });
 });

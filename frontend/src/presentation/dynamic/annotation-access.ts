@@ -6,12 +6,12 @@ import { isWritable, ruleStateOf } from './rule-state';
 
 /**
  * 入帳後仍可補的註記欄位（fl1 F-01）能不能寫：詳細頁的「編輯」與表單共用這一份（審查 P1-07、N7）。
- * 先看這筆開不開（不在可修改群組、取消類狀態照鎖，D-05、I-07 B'；狀態欄位看不到時靠後端的 annotationsClosed 旗標），
+ * 先看這筆開不開（不在可修改群組、取消類狀態照鎖，D-05、I-07 B'；後端的編輯等級是 none 時一律不開，I-17），
  * 再逐欄看使用者實際能不能寫：看得到、權限與規則沒設唯讀、沒被關閉的應用程式凍結、沒被參照鎖、簽核鎖、帶值鎖、推得鎖住。
  * 後端才是守門的，這裡只決定畫面上開不開。
  */
 export function annotationsOpen(schema: ModuleSchema, record: DynamicRecord | undefined): boolean {
-  if (!record || record.stateEditLocked || record.annotationsClosed) return false;
+  if (!record || record.stateEditLocked || record.editAccess === 'none') return false;
   const wf = schema.workflow;
   return !isCancelledState(wf, wf ? record.values[wf.statusFieldKey] : undefined);
 }
@@ -39,8 +39,16 @@ export function writableAnnotations(
   return schema.blocks.flatMap((b) => b.fields).filter((f) => annotationWritable(f, schema, record, current, rules));
 }
 
-/** 這筆處於取消類狀態（狀態欄位看不到時看後端旗標）。 */
+/** 這筆處於取消類狀態；只在狀態欄位看得到（schema 帶狀態機）時判斷，看不到時一律 false，不推原因（審查 R5）。 */
 export function cancelledRecord(schema: ModuleSchema, record: DynamicRecord | undefined): boolean {
   const wf = schema.workflow;
-  return !!record && (!!record.annotationsClosed || isCancelledState(wf, wf ? record.values[wf.statusFieldKey] : undefined));
+  return !!record && isCancelledState(wf, wf ? record.values[wf.statusFieldKey] : undefined);
+}
+
+/**
+ * 後端的編輯等級把一般內容鎖住（limited、none，fl1 I-17）：狀態欄位看不到時前端推不出唯讀狀態，詳細頁與表單靠它把整單當成鎖住，
+ * 只開實際能寫的註記（審查 R6）。
+ */
+export function accessLocked(record: DynamicRecord | undefined): boolean {
+  return record?.editAccess === 'limited' || record?.editAccess === 'none';
 }
