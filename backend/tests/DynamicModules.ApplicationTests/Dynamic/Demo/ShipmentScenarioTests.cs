@@ -118,6 +118,12 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         var partial = orders["部分出貨，餘量待出"];
         partial.Status.Should().Be("已確認");
         (await Remaining(partial)).Should().ContainSingle().Which.Should().Match<ConversionLineStatus>(l => l.Converted > 0 && l.Remaining > 0);
+        // fl1 T-AN19：部分出貨那張已出貨後補了簽收單與簽收日期；分兩批的出貨單留著未回
+        var returnedKey = await fx.Key("inv-shipment", "簽收單已回收");
+        var signedShip = (await ShipmentsOf(partial)).Should().ContainSingle().Subject;
+        signedShip.Record.Values[returnedKey]!.Value.ValueKind.Should().Be(JsonValueKind.True);
+        DemoGeneratedFixture.Text(signedShip.Record, await fx.Key("inv-shipment", "簽收日期")).Should().NotBeNullOrEmpty();
+        (await ShipmentsOf(orders["分兩批出貨（第一單）"])).Select(x => x.Record.Values.GetValueOrDefault(returnedKey)?.ValueKind).Should().NotContain(JsonValueKind.True);
 
         var service = orders["含安裝服務，實物出貨、服務開票"];
         service.Status.Should().Be("已出貨", "實物出貨＋服務列開票 1（s3c4）→ 全部足量自動轉已出貨（s2e-b1）");

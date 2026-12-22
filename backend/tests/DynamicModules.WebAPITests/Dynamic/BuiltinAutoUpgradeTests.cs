@@ -190,6 +190,11 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             if (set!["from"]?["field"] is JsonValue from) set["from"]!["field"] = from.GetValue<string>().Replace(".stockQty", ".qty");
             if (set["formula"]?["expr"] is JsonValue expr) set["formula"]!["expr"] = expr.GetValue<string>().Replace(".stockQty", ".qty");
         }
+        // fl1（4.7.0、格式 39）才有的出貨單簽收註記：兩個入帳後仍可補欄位與出廠檢視「簽收單未回收」
+        var shipment = modules.Single(m => (string?)m!["code"] == "shipment")!.AsObject();
+        shipment.Remove("views");
+        foreach (var b in shipment["blocks"]!.AsArray())
+            foreach (var f in b!["fields"]!.AsArray().Where(f => (string?)f!["code"] is "signReturned" or "signDate").ToList()) b["fields"]!.AsArray().Remove(f);
         p["formatVersion"] = 23; // txh：同上
         p.AsObject().Remove("periodLocks"); // s3b2（4.1.0）才有的庫存月結，格式 25 起才收
         p.AsObject().Remove("traceTotals"); // s3c3（4.3.0、格式 32）才有的出貨明細已退回量
@@ -420,7 +425,17 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var inventory = await PreviewAsync(admin, "inventory");
         var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.6.0");   // s4p1 拿掉安全庫存（4.5.0 是 s3c6 進貨明細加已開票量、4.4.0 是 s3c4 出貨明細）
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.7.0");   // fl1 出貨單簽收註記；4.6.0 是 s4p1 拿掉安全庫存（4.5.0 是 s3c6 進貨明細加已開票量、4.4.0 是 s3c4 出貨明細）
+        // fl1 T-AN19：出貨單補上兩個入帳後仍可補的欄位與出廠檢視「簽收單未回收」（格式 39 隨預設勾選一起套）
+        Db(_new!, db =>
+        {
+            var shipment = db.Set<Module>().Single(m => m.Key == "inv-shipment").Id;
+            var flagged = db.Set<Field>().Where(f => f.ModuleId == shipment && f.Status == FieldStatus.Active).AsEnumerable()
+                .Where(f => f.Config.EditableAfterBooking).Select(f => f.LabelI18n.Resolve("zh-TW")).ToList();
+            flagged.Should().BeEquivalentTo("簽收單已回收", "簽收日期");
+            db.Set<ListView>().Count(v => v.ModuleId == shipment && v.OwnerUserId == null).Should().Be(1, "出廠檢視「簽收單未回收」");
+            return 0;
+        });
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.IntegrationCode == "")).Should().Be(1, "4.3.0 的同積木包履約來源（出貨明細已退回量，s3c3 K-04）升級時建立");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);

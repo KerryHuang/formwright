@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 32,
+  "formatVersion": 39,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "4.6.0",
+    "version": "4.7.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -1787,6 +1787,18 @@
                 "vi": "Ghi chú"
               },
               "config": {}
+            },
+            {
+              "code": "signReturned",
+              "type": "boolean",
+              "label": { "zh-TW": "簽收單已回收", "en-US": "Signed receipt returned", "th": "ได้รับใบเซ็นรับคืนแล้ว", "vi": "Đã thu hồi phiếu ký nhận" },
+              "config": { "defaultValue": false, "showInList": true, "isFilterable": true, "editableAfterBooking": true }
+            },
+            {
+              "code": "signDate",
+              "type": "date",
+              "label": { "zh-TW": "簽收日期", "en-US": "Signed date", "th": "วันที่เซ็นรับ", "vi": "Ngày ký nhận" },
+              "config": { "isFilterable": true, "isSortable": true, "editableAfterBooking": true }
             }
           ]
         },
@@ -2041,6 +2053,15 @@
       ],
       "icon": "outbox",
       "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "views": [
+        {
+          "name": { "zh-TW": "簽收單未回收", "en-US": "Signed receipt not returned", "th": "ยังไม่ได้รับใบเซ็นรับคืน", "vi": "Chưa thu hồi phiếu ký nhận" },
+          "columns": ["no", "customer", "shipDate", "status", "signReturned", "signDate"],
+          "filter": { "all": [ { "field": "status", "op": "eq", "value": "opt_shipped" }, { "field": "signReturned", "op": "ne", "value": true } ] },
+          "sort": [{ "field": "shipDate", "order": "asc" }],
+          "isDefault": false
+        }
+      ],
       "permissions": [
         {
           "group": "viewer",

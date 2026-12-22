@@ -126,7 +126,13 @@ public sealed class ShipmentScenario : IDemoScenario
         }
 
         var (partial, partialAt) = Order(26, "綠野食品", "部分出貨，餘量待出", [("P-2004", 30)]);
-        Ship(partial, partialAt, "部分出貨", 10);
+        var (partialShip, partialShipAt) = Ship(partial, partialAt, "部分出貨", 10);
+        // 簽收單回收（fl1 T-AN19）：已出貨後隔兩天，倉管補勾「簽收單已回收」並填簽收日期（入帳後仍可補）；其他出貨單留著未回，
+        // 出廠檢視「簽收單未回收」列得出來。失敗分支（改出貨數量被擋、已取消的出貨單不能補）在走查時操作
+        var signAt = After(partialShipAt, 2);
+        plan.Refresh(partialShip, signAt, Keeper, "簽收單回收前重讀");
+        plan.Update(partialShip, After(signAt, 0), Keeper, "部分出貨 簽收單回收", (ctx, r) => new UpdateRecordRequest(r.Id,
+            ctx.Inventory!.Values("shipment", ("signReturned", true), ("signDate", Iso(DateOnly.FromDateTime(signAt)))), r.RowVersion));
 
         var (redo, redoAt) = Order(23, "遠見電子", "出貨後取消、重新出貨", [("P-2003", 6)]);
         var (voided, voidedAt) = Ship(redo, redoAt, "出貨後取消", 6);
