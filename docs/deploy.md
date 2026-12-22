@@ -13,7 +13,9 @@ Formwright 的 Demo 站與容器部署做法。本機開發與測試見 [CONTRIB
 ```mermaid
 flowchart TD
   T["每天 02:00（台北）<br/>或手動 gh workflow run"] --> W["GitHub Actions<br/>demo-refresh.yml"]
-  W --> I["job image<br/>用 Dockerfile.demo 建映像<br/>（建置時產生 Demo 資料）"]
+  W --> V{"job verify<br/>這個 commit 的<br/>夜間全套通過？"}
+  V -- 否 --> N["今晚不部署"]
+  V -- 是，或手動 force --> I["job image<br/>用 Dockerfile.demo 建映像<br/>（建置時產生 Demo 資料）"]
   I --> G[("GHCR<br/>formwright-demo:latest / :sha<br/>公開、免登入可拉")]
   G --> R1["job deploy<br/>POST DEMO_DEPLOY_HOOK"]
   G --> A1["job deploy-azure<br/>OIDC 登入 Azure<br/>containerapp update → :sha"]
@@ -51,7 +53,7 @@ flowchart TD
 
 ### Demo 每日部署
 
-推上 `main` 不會部署。`.github/workflows/demo-refresh.yml` 每天台北時間 02:00（UTC 18:00）跑一次，不判斷當天有沒有改動，順便讓 Demo 資料的日期每天更新：
+推上 `main` 不會部署。`.github/workflows/demo-refresh.yml` 每天台北時間 02:00（UTC 18:00）跑一次，不判斷當天有沒有改動，順便讓 Demo 資料的日期每天更新。只部署夜間全套（`nightly.yml`，台北 00:00）通過的 commit：沒通過、還沒跑完，或 00:00 之後 main 又有新 commit，當晚就不部署，Demo 維持前一版，原因寫在該次 run 的 summary（見 [CI 流程](ci.md)）。通過時：
 
 1. 用 `Dockerfile.demo` 建映像（build-arg `GIT_COMMIT` 是這次的 sha），推上 GHCR 的 `latest` 與 `<sha>`。
 2. 呼叫 `DEMO_DEPLOY_HOOK`，接著每 20 秒讀一次 `<DEMO_URL>/api/version`，`commit` 等於這次的 sha 才算成功，最多等 15 分鐘，逾時讓排程失敗。部署期間舊實例會繼續服務，只看健康檢查分不出新舊版，所以比對 commit。
@@ -63,7 +65,7 @@ flowchart TD
 
 GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；舊環境 `main - dynamic-modules-demo` 是舊服務的 Render 整合留下的歷史紀錄。Azure 備案刻意不寫入：它是不公開的內部備案，不放進公開的 Deployments（使用者 2026-11-20 裁決）。若日後要加，需先在 Azure 新增 subject 為 `repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:demo-azure` 的聯合憑證，否則 OIDC 登入會失敗（現有憑證只認 `ref:refs/heads/main`）。
 
-急著上線：`gh workflow run demo-refresh.yml`（或 GitHub → Actions → demo-refresh → Run workflow），不必等到隔天 02:00。
+急著上線：先跑 `gh workflow run nightly.yml` 等全套通過，再跑 `gh workflow run demo-refresh.yml`（或 GitHub → Actions → demo-refresh → Run workflow），不必等到隔天 02:00。緊急時用 `gh workflow run demo-refresh.yml -f force=true` 略過夜間全套的檢查。
 
 ### Azure Container Apps 備案
 

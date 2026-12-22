@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# 夜間全套失敗時開票：bash scripts/ci/nightly-ticket.sh <sha> <run 網址> <失敗清單檔>
+# 已有開著的 nightly-fail 票就留言，不開第二張。印 created #<n> 或 commented #<n>；gh 失敗 exit 1
+set -euo pipefail
+sha="${1:?sha}"; url="${2:?run 網址}"; list="${3:?失敗清單檔}"
+body=$(mktemp); trap 'rm -f "$body"' EXIT
+{
+  echo "main 的夜間全套沒有通過，當晚 Demo 未部署。修好、合併後關票。"
+  echo
+  echo "- commit：$sha"
+  echo "- run：$url"
+  echo
+  echo "失敗的 job 與測試："
+  echo
+  echo '```text'
+  if [ -s "$list" ]; then cat "$list"; else echo "（沒有取到清單，看 run）"; fi
+  echo '```'
+} > "$body"
+open=$(gh issue list --label nightly-fail --state open --json number --jq '.[0].number // empty') || exit 1
+if [ -n "$open" ]; then
+  gh issue comment "$open" --body-file "$body" >/dev/null || exit 1
+  echo "commented #$open"
+else
+  created=$(gh issue create --title "夜間全套失敗：${sha:0:9}" --label bug,nightly-fail,stage:todo --body-file "$body") || exit 1
+  echo "created #${created##*/}"
+fi

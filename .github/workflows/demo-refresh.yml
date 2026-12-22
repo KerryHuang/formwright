@@ -6,13 +6,48 @@ on:
   schedule:
     - cron: "0 18 * * *" # UTC 18:00＝台北 02:00
   workflow_dispatch:
+    inputs:
+      force:
+        description: 不看夜間全套的結果，直接部署（緊急用）
+        type: boolean
+        default: false
 
 concurrency:
   group: demo-refresh
   cancel-in-progress: false
 
 jobs:
+  # 只部署夜間全套（nightly.yml）通過的 commit（使用者 2026-12-22 裁決）。沒通過就略過後面的 job，本 workflow 不變紅，和真正的部署失敗分開
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      ok: ${{ steps.v.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force == true }}
+        run: |
+          if [ "$FORCE" = true ]; then
+            echo "手動指定 force，不檢查夜間全套。" >> "$GITHUB_STEP_SUMMARY"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          elif bash scripts/ci/nightly-passed.sh "$GITHUB_SHA"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            msg="$GITHUB_SHA 的夜間全套沒有通過（或還沒跑完、查不到），今晚不部署；見 nightly-fail 票"
+            echo "::warning::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
   image:
+    needs: verify
+    if: needs.verify.outputs.ok == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

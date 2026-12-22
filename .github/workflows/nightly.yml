@@ -1,0 +1,66 @@
+# 夜間全套（設計 docs/superpowers/specs/2026-12-22-ci-push-scope-nightly-design.md）：每晚對 main 跑完整 gate，含 PostgreSQL 雙跑。
+# 02:00 的 demo-refresh 只部署這裡通過的 commit；失敗就開（或續留言在）nightly-fail 票。
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 16 * * *" # UTC 16:00＝台北 00:00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 這個 commit 已經通過就不重跑；查不到（exit 3）照跑
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.c.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/nightly-passed.sh "$GITHUB_SHA"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$GITHUB_SHA 已通過夜間全套，略過。" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  suite:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
+    uses: ./.github/workflows/gate.yml
+    with:
+      full: true
+      pg: true
+
+  ticket:
+    needs: [check, suite]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          list="$RUNNER_TEMP/failures.txt"
+          # 清單取不到也要開票，票面會寫「看 run」
+          bash scripts/ci/nightly-failures.sh "$GITHUB_RUN_ID" > "$list" || echo "::warning::取不到失敗清單"
+          bash scripts/ci/nightly-ticket.sh "$GITHUB_SHA" "$RUN_URL" "$list" | tee -a "$GITHUB_STEP_SUMMARY"
