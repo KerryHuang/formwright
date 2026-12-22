@@ -17,6 +17,7 @@ bash scripts/unattended/ci-wait.sh <sha>
 ```
 
 - `ci-wait.sh` 背景跑，最後一行 `success` 才算過；之前幾行是各 job 的結論與分鐘數，失敗的 job 另列 `FAILED`。
+- 綠燈代表 SQLite 全套、前端與 Playwright 主線通過，**不含 PostgreSQL**（改在每晚 00:00 的夜間全套跑）。動到 `backend/src/DynamicModules.Persistence.Postgres`、migration、交易或鎖的段，合併前加跑 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，用 `gh run watch <這次的 run id> --exit-status` 等綠燈（`ci-wait.sh` 只認 sha，可能抓到先前已綠的推送 run）。
 - 範圍依改動自動決定：只改文件不跑；只改 `frontend/` 只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`）；動到 `backend/`、`shared/`、Dockerfile 或 workflow 就全跑。
 - 失敗先看 log（`gh run view <id> --log-failed`）：真的壞就修、推上去重跑；逾時型、單獨重跑會過的照 `docs/ai/testing.md`「異常判讀」處理，重跑用 `gh run rerun <id> --failed`。
 - rebase 後先跑 `bash scripts/unattended/ci-wait.sh --reuse <已綠 sha> <新 sha>`：程式碼範圍（`backend frontend shared e2e scripts .github Dockerfile`）和已綠的 commit 相同就印「沿用」直接通過，不同就照常等新 CI。離線測試：`bash scripts/unattended/ci-wait.test.sh`。
@@ -58,9 +59,9 @@ git fetch -q && git merge-base --is-ancestor origin/main HEAD && git push -q ori
 
 ## 4. 部署（不等）
 
-推上 `main` 不會部署；`.github/workflows/demo-refresh.yml` 每天台北 02:00 建映像，再同步部署 Render 與 Azure 備案。所以推完 main 這個流程就結束，不等部署、不在 Demo 上冒煙，本機走查（1.5 節）就是合併前的驗證。
+推上 `main` 不會部署；`.github/workflows/demo-refresh.yml` 每天台北 02:00 對夜間全套通過的 commit 建映像，再同步部署 Render 與 Azure 備案。所以推完 main 這個流程就結束，不等部署、不在 Demo 上冒煙，本機走查（1.5 節）就是合併前的驗證。
 
-- 急著讓 Demo 更新：`gh workflow run demo-refresh.yml`，它會建映像、部署，並等 `/api/version` 的 commit 變成新版，最多 15 分鐘；要冒煙再用 `formwright-demo-verify` 開一次動到的頁面。
+- 急著讓 Demo 更新：先跑 `gh workflow run nightly.yml` 等通過，再跑 `gh workflow run demo-refresh.yml`（緊急時加 `-f force=true` 略過夜間全套檢查），它會建映像、部署，並等 `/api/version` 的 commit 變成新版，最多 15 分鐘；要冒煙再用 `formwright-demo-verify` 開一次動到的頁面。
 - 隔天排程失敗（健康檢查逾時）時，到 Render 看 log；查明是哪個合併造成的才 `git revert` 該 commit 再推，不 reset。
 
 ## 5. 收尾

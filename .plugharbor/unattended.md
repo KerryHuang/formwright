@@ -11,6 +11,7 @@
 GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0），再 `git push -u origin <功能分支>`，然後 `bash scripts/unattended/ci-wait.sh <sha>` 用 run_in_background 跑、等通知。腳本一律用主 repo 或最新 main 的版本（舊 worktree 的舊版不認 `--reuse`）。
 
 - 範圍依改動決定：只改文件不跑；只改前端只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`，#4）；動到後端、`shared/`、Dockerfile 或 workflow 全跑（使用者 2026-11-13 裁決）。
+- 推分支不跑 PostgreSQL（使用者 2026-12-22 裁決）。動到 `Persistence.Postgres`、migration、交易或鎖的段，合併前加跑 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，等綠燈。
 - 最後一行 `success` 才算通過；失敗的 job 會列 `FAILED`，用 `gh run view <id> --log-failed` 看原因。
 - 完整套件只在這一步跑，交給 CI；實作與修正輪的 subagent 本機只跑相關測試類別（`dotnet test --filter`、指定 vitest 檔）加 typecheck、build（使用者 2026-11-14 裁決）。
 - 等 CI 時可以同時做本機走查；本機 `bash scripts/unattended/gate.sh <worktree>` 只在 GitHub 不能用時當備援。
@@ -53,7 +54,7 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 收尾清理：分支改動確認已完整進 main（祖先關係，或 rebase 後比對 patch 相同）才算可刪；沒進 main 的保留（使用者 2026-11-18 裁決）。遠端分支不用自己刪：推上 main 後 `.github/workflows/prune-branches.yml` 會刪掉內容已進 main 的遠端分支，連同 rebase 前的舊名字（`X`、`X-r2`…）（使用者 2026-12-12 裁決，取代 2026-11-19「列指令給使用者跑」）。push 一律不會部署（見「部署」）。
 
 ## 部署
-推上 main 不會部署：`.github/workflows/demo-refresh.yml` 每天台北 02:00 建映像，再同步部署 Render 與 Azure 備案。單元流程的「部署」與部署後的 Demo 冒煙都跳過，本機走查就是合併前的驗證；回來報告寫「Demo 隔天 02:00 更新」。真的要當天上，跑 `gh workflow run demo-refresh.yml`（建映像、部署，等新版 commit 上線最多 15 分鐘），再照實機驗證做冒煙。
+推上 main 不會部署：`.github/workflows/demo-refresh.yml` 每天台北 02:00 對夜間全套通過的 commit 建映像，再同步部署 Render 與 Azure 備案。單元流程的「部署」與部署後的 Demo 冒煙都跳過，本機走查就是合併前的驗證；回來報告寫「夜間全套通過的話，Demo 隔天 02:00 更新」。真的要當天上，先跑 `gh workflow run nightly.yml` 等通過，再跑 `gh workflow run demo-refresh.yml`（建映像、部署，等新版 commit 上線最多 15 分鐘），再照實機驗證做冒煙。
 
 ## 實機驗證
 - 時機：有畫面的改動在 gate 通過、推上 main 之前，先用 `bash scripts/unattended/local-demo.sh <worktree>` 在本機走查（使用者 2026-11-11 裁決）。Demo 改成每日排程部署，部署後的冒煙檢查不再是單元流程的一步。
@@ -70,6 +71,8 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 掛 `stage:todo` 的票（「近期可開工」）；做完一項就從 `stage:backlog` 的票挑一項改成 `stage:todo` 補上。
 
 ## 取段
+每段取段前先跑 `gh issue list -R KerryHuang/formwright --label nightly-fail --state open`（使用者 2026-12-22 裁決）：有開著的票就先照 bug 流程修，合併後關票；修好前不開新段，不相干的平行線修正可以照跑。查詢失敗不當成沒有票。
+
 自動駕駛取下一段用 `node scripts/ci/board.mjs next`（GitHub Project「Formwright 路線」的段順序），不讀 `docs/roadmap.md`（已凍結）。交付後執行 `node scripts/ci/board.mjs reconcile` 對帳。退出碼 3 就停下回報，不當成沒有下一段。
 
 ## 不並行的工作
