@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 35,
+  "formatVersion": 39,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對；科目、分錄與稅務做法未經會計師確認",
   "manifest": {
     "id": "accounting",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "name": {
       "zh-TW": "會計",
       "en-US": "Accounting",
@@ -4686,7 +4686,8 @@
               },
               "config": {
                 "defaultValue": false,
-                "isFilterable": true
+                "isFilterable": true,
+                "editableAfterBooking": true
               }
             },
             {
@@ -4702,7 +4703,8 @@
                 "formula": "IF({certReturned}, 0, 1)",
                 "resultType": "number",
                 "scale": 0
-              }
+              },
+              "active": false
             },
             {
               "code": "status",
@@ -12256,10 +12258,10 @@
               "code": "certPending",
               "type": "decimal",
               "label": {
-                "zh-TW": "未收回折讓證明單",
-                "en-US": "Allowance certificates not returned",
-                "th": "หนังสือลดหนี้ที่ยังไม่ได้คืน",
-                "vi": "Chứng từ giảm giá chưa thu hồi"
+                "zh-TW": "折讓證明單（筆）",
+                "en-US": "Allowance certificates (count)",
+                "th": "หนังสือลดหนี้ (ใบ)",
+                "vi": "Chứng từ giảm giá (phiếu)"
               },
               "config": {
                 "scale": 0
@@ -12294,6 +12296,22 @@
                 "refTarget": {
                   "kind": "module",
                   "key": "pinv"
+                }
+              }
+            },
+            {
+              "code": "sallow",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銷貨折讓",
+                "en-US": "Sales allowance",
+                "th": "ใบลดหนี้ขาย",
+                "vi": "Giảm giá hàng bán"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sallow"
                 }
               }
             },
@@ -14735,6 +14753,15 @@
                   },
                   "op": "eq",
                   "value": "opt_allowance"
+                },
+                {
+                  "field": {
+                    "source": "main",
+                    "field": "sallow.certReturned",
+                    "via": "vat.sallow"
+                  },
+                  "op": "ne",
+                  "value": true
                 }
               ],
               "valueField": {
@@ -17297,10 +17324,17 @@
               }
             },
             {
-              "to": "vat.certPending",
+              "to": "vat.sallow",
               "from": {
                 "side": "header",
-                "field": "sallow.certPending"
+                "field": "$self"
+              }
+            },
+            {
+              "to": "vat.certPending",
+              "formula": {
+                "side": "header",
+                "expr": "1"
               }
             },
             {

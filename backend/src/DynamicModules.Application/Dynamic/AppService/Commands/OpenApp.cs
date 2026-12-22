@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Audit;
+using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
@@ -9,6 +10,7 @@ using DynamicModules.Application.Dynamic.AccountService.Data;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Application.Dynamic.AppService.SharedMasters;
+using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Commands.InstantiateTemplate;
@@ -49,7 +51,8 @@ public class AppOpener(
     AppResponseBuilder builder, AppFlowInstaller flows, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
     IntegrationReconciler integrations, ISharedMasterRepository shared, IModuleRepository modules, IPermissionRepository permissions,
     MasterSymbols symbols, MasterSeedRecords seedRecords, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
-    AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages, AppPeriodLockInstaller periodLocks)
+    AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages, AppPeriodLockInstaller periodLocks,
+    AnnotationChangeContext annotationChanges, AnnotationEligibility annotationEligibility)
 {
     /// <param name="releaseOpenedMasters">
     /// 自動開啟的共用主檔存好檔後放掉追蹤中的實體（<see cref="IUnitOfWork.DiscardIfSaved"/>），之後開本套件時每次存檔要偵測的實體少很多（pf1 §8）。
@@ -58,7 +61,7 @@ public class AppOpener(
     public async Task<AppOpenOutcome> OpenAsync(string packageId, OpenAppBody body, CancellationToken ct, bool releaseOpenedMasters = false)
     {
         TemplateIdMap? ids = null;
-        var result = await OpenCoreAsync(packageId, body, asMaster: false, i => ids = i, ct, releaseOpenedMasters: releaseOpenedMasters);
+        var result = await GuardedAsync(() => OpenCoreAsync(packageId, body, asMaster: false, i => ids = i, ct, releaseOpenedMasters: releaseOpenedMasters), ct);
         return new AppOpenOutcome(result, result.IsSuccess ? ids : null);
     }
 
@@ -74,9 +77,21 @@ public class AppOpener(
         var (package, errors) = await packages.ReadAsync(packageJson, ct);
         if (package is null) return new AppOpenOutcome(ServiceResult.Invalid(new Dictionary<string, string[]> { ["package"] = [.. errors] }), null);
         TemplateIdMap? ids = null;
-        var result = await OpenCoreAsync(package.Manifest.Id, body, asMaster, i => ids = i, ct,
-            new SourcedPackage(package, AppPackageSource.BuiltIn, packageJson), releaseOpenedMasters);
+        var result = await GuardedAsync(() => OpenCoreAsync(package.Manifest.Id, body, asMaster, i => ids = i, ct,
+            new SourcedPackage(package, AppPackageSource.BuiltIn, packageJson), releaseOpenedMasters), ct);
         return new AppOpenOutcome(result, result.IsSuccess ? ids : null);
+    }
+
+    /// <summary>
+    /// 入帳後仍可補的資格守衛（fl1 §4.3）在開啟中途不判、開完判一次：套件先勾欄位、後停用引用它的公式（標 active: false），
+    /// Demo 產生器直接呼叫這裡、沒有外層請求時，中途的設計請求都是最外層。
+    /// </summary>
+    private async Task<ServiceResult> GuardedAsync(Func<Task<ServiceResult>> open, CancellationToken ct)
+    {
+        ServiceResult result;
+        using (annotationChanges.Defer()) result = await open();
+        if (!result.IsSuccess || annotationChanges.Deferred) return result;
+        return await AnnotationGuard.RejectAsync(uow, annotationEligibility, annotationChanges, ct) ?? result;
     }
 
     private async Task<ServiceResult> OpenCoreAsync(string packageId, OpenAppBody body, bool asMaster, Action<TemplateIdMap> onIds, CancellationToken ct,

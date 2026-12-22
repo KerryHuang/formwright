@@ -9,10 +9,56 @@ namespace DynamicModules.Application.Common.Behaviors;
 public sealed class AnnotationChangeContext
 {
     private readonly HashSet<long> _flagged = [];
+    private int _deferred;
 
     public void Flagged(long fieldId) => _flagged.Add(fieldId);
 
     public bool WasFlagged(long fieldId) => _flagged.Contains(fieldId);
+
+    /// <summary>
+    /// 開啟套件期間不在中途判定：Demo 產生器直接呼叫 <c>AppOpener</c>，沒有外層請求，裡面每個設計請求都是最外層；
+    /// 套件先勾欄位、後停用引用它的公式，中途判定會誤擋。開啟結束由開啟端自己判一次（<see cref="AnnotationGuard.RejectAsync"/>）。
+    /// </summary>
+    public IDisposable Defer()
+    {
+        _deferred++;
+        return new Release(this);
+    }
+
+    public bool Deferred => _deferred > 0;
+
+    private sealed class Release(AnnotationChangeContext owner) : IDisposable
+    {
+        private bool _done;
+
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            owner._deferred--;
+        }
+    }
+}
+
+/// <summary>資格判定與錯誤組法，給 <see cref="AnnotationGuardBehavior{TReq,TRes}"/> 與開啟套件的結尾共用。</summary>
+public static class AnnotationGuard
+{
+    /// <summary>勾了不符資格的欄位：錯誤鍵同欄位設定的其他錯誤。</summary>
+    public const string ConfigKey = "Config.EditableAfterBooking";
+
+    /// <summary>新的公式、事件、彙總等引用了註記欄位：錯誤掛在整份定義上。</summary>
+    public const string ReverseKey = "_definition";
+
+    /// <summary>先把這次的改動存進交易，再判全系統；有不符回 400，沒有回 null。</summary>
+    public static async Task<ServiceResult?> RejectAsync(
+        IUnitOfWork uow, AnnotationEligibility eligibility, AnnotationChangeContext changes, CancellationToken ct)
+    {
+        await uow.CommitAsync(ct);
+        if (await eligibility.FirstViolationAsync(ct) is not { } v) return null;
+        return v.Intrinsic || changes.WasFlagged(v.Field.Id)
+            ? ServiceResult.Invalid(ConfigKey, v.Reason)
+            : ServiceResult.Invalid(ReverseKey, MessageRef.Of(MessageText.AnnotationReverse, v.Field.LabelI18n));
+    }
 }
 
 /// <summary>
@@ -27,18 +73,8 @@ public class AnnotationGuardBehavior<TReq, TRes>(
     public async Task<TRes> Handle(TReq request, RequestHandlerDelegate<TRes> next, CancellationToken ct)
     {
         var response = await next();
-        if (request is not (ITransactionalRequest and IDesignerRequest) || transaction.TransactionDepth != 1
+        if (request is not (ITransactionalRequest and IDesignerRequest) || transaction.TransactionDepth != 1 || changes.Deferred
             || response is not ServiceResult { IsSuccess: true }) return response;
-        await uow.CommitAsync(ct);
-        if (await eligibility.FirstViolationAsync(ct) is not { } v) return response;
-        return (TRes)(object)(v.Intrinsic || changes.WasFlagged(v.Field.Id)
-            ? ServiceResult.Invalid(ConfigKey, v.Reason)
-            : ServiceResult.Invalid(ReverseKey, MessageRef.Of(MessageText.AnnotationReverse, v.Field.LabelI18n)));
+        return await AnnotationGuard.RejectAsync(uow, eligibility, changes, ct) is { } rejected ? (TRes)(object)rejected : response;
     }
-
-    /// <summary>勾了不符資格的欄位：錯誤鍵同欄位設定的其他錯誤。</summary>
-    public const string ConfigKey = "Config.EditableAfterBooking";
-
-    /// <summary>新的公式、事件、彙總等引用了註記欄位：錯誤掛在整份定義上。</summary>
-    public const string ReverseKey = "_definition";
 }

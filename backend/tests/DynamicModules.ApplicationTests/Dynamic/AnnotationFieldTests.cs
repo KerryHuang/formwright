@@ -237,19 +237,19 @@ public class AnnotationFieldTests : EffectsTestBase
 
         var formula = await Flag(r.Doc, r.X2);
         formula.IsInvalid.Should().BeTrue(Errors(formula));
-        Err(formula, AnnotationGuardBehavior<object, object>.ConfigKey).Should().Contain("計算或系統欄位");
+        Err(formula, AnnotationGuard.ConfigKey).Should().Contain("計算或系統欄位");
 
         var status = await Flag(r.Doc, r.Status);
-        Err(status, AnnotationGuardBehavior<object, object>.ConfigKey).Should().Contain("計算或系統欄位");
+        Err(status, AnnotationGuard.ConfigKey).Should().Contain("計算或系統欄位");
 
         var effect = await Flag(r.Doc, r.Amount);
-        Err(effect, AnnotationGuardBehavior<object, object>.ConfigKey).Should().Contain("事件、檢查或分錄設定").And.Contain("an7-post");
+        Err(effect, AnnotationGuard.ConfigKey).Should().Contain("事件、檢查或分錄設定").And.Contain("an7-post");
 
         var usedByFormula = await Flag(r.Doc, memo.Id);
-        Err(usedByFormula, AnnotationGuardBehavior<object, object>.ConfigKey).Should().Contain("被公式「張數加一」引用");
+        Err(usedByFormula, AnnotationGuard.ConfigKey).Should().Contain("被公式「張數加一」引用");
 
         var rollupSource = await Flag("an7-src", srcQty.Id);
-        Err(rollupSource, AnnotationGuardBehavior<object, object>.ConfigKey).Should().Contain("被彙總、查表或帶值設定「合計」引用");
+        Err(rollupSource, AnnotationGuard.ConfigKey).Should().Contain("被彙總、查表或帶值設定「合計」引用");
 
         (await FieldOf(r.Doc, r.Amount)).Config.EditableAfterBooking.Should().BeFalse("整筆回滾");
     }
@@ -264,7 +264,7 @@ public class AnnotationFieldTests : EffectsTestBase
         if (res.IsSuccess is false) Db.Context.ChangeTracker.Clear();
 
         res.IsInvalid.Should().BeTrue(Errors(res));
-        Err(res, AnnotationGuardBehavior<object, object>.ConfigKey).Should().Be("只有表頭模組的欄位能設為入帳後仍可補");
+        Err(res, AnnotationGuard.ConfigKey).Should().Be("只有表頭模組的欄位能設為入帳後仍可補");
     }
 
     [Fact]
@@ -275,14 +275,14 @@ public class AnnotationFieldTests : EffectsTestBase
         var formula = await AddField(r.Doc, FieldType.Formula, new FieldConfig { Formula = $"IF({{{r.Filed}}}, 1, 0)", ResultType = "number" }, "已歸檔數");
         if (!formula.IsSuccess) Db.Context.ChangeTracker.Clear();
         formula.IsInvalid.Should().BeTrue(Errors(formula));
-        Err(formula, AnnotationGuardBehavior<object, object>.ReverseKey).Should()
+        Err(formula, AnnotationGuard.ReverseKey).Should()
             .Be("欄位「已歸檔」是入帳後仍可補的註記，不能當計算或連動的輸入；要引用請先取消「入帳後仍可補」");
 
         var flagField = await MustAdd(r.Log, FieldType.Boolean, label: "歸檔");
         var mapped = await Run(new CreateEventRequest(Event("an8-copy", r.Doc, OnTransition(r.Posted),
             Create("copy", r.Log, null, Const(r.LogTitle, "\"y\""), FromHeader(flagField.Id, r.Filed)))));
         mapped.IsInvalid.Should().BeTrue(Errors(mapped));
-        Err(mapped, AnnotationGuardBehavior<object, object>.ReverseKey).Should().Contain("要引用請先取消「入帳後仍可補」");
+        Err(mapped, AnnotationGuard.ReverseKey).Should().Contain("要引用請先取消「入帳後仍可補」");
 
         // 取消勾選隨時可以；之後就能引用
         (await Run(new Application.Dynamic.FieldService.Commands.UpdateField.UpdateFieldRequest(

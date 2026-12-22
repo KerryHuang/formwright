@@ -369,7 +369,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var preview = await PreviewAsync(admin, "accounting");
         var res = await ApplyDefaultsAsync(admin, "accounting", preview);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.4.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.5.0");   // fl1 折讓證明單入帳後可補；1.4.0 是 s3c6
 
         var after = (await JsonOf(await admin.GetAsync($"{Base}/modules/{rig.Key("posting")}/records/paged?currentPage=1&pagesSize=500")))
             .GetProperty("items").EnumerateArray().ToList();

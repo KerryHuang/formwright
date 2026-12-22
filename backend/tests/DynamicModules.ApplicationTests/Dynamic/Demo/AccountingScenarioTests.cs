@@ -13,6 +13,7 @@ using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 using DynamicModules.Application.Dynamic.ReportService.Data;
 using DynamicModules.Application.Dynamic.ReportService.Queries.RunReport;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Reports;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 
@@ -93,8 +94,25 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         var monthly = invoices.Single(r => DemoGeneratedFixture.Text(r, no) == AccountingScenario.MonthlyInvoiceNo);
         var full = (DynamicRecordResponse)(await fx.As("admin", new GetRecordRequest(monthly.Id))).Data!;
         full.Details!.Values.Single().Should().HaveCount(4, "月結發票一次挑兩張出貨單各兩列");
-        (await fx.Records("acc-sallow")).Should().ContainSingle("銷退示範轉一張退貨折讓");
-        (await fx.Records("acc-vat")).Should().HaveCount(4 + 3, "三張發票、一張折讓各記一筆營業稅明細；s3c6 起加兩張進項發票、一張進貨折讓");
+        (await fx.Records("acc-sallow")).Should().HaveCount(2, "銷退示範轉一張退貨折讓，fl1 起同一張發票另開一張價格折讓");
+        (await fx.Records("acc-vat")).Should().HaveCount(5 + 3, "三張發票、兩張折讓各記一筆營業稅明細；s3c6 起加兩張進項發票、一張進貨折讓");
+    }
+
+    /// <summary>fl1：退貨折讓開立後由會計人員補勾證明單已收回（入帳後仍可補）；價格折讓的證明單沒寄回，401 顯示 1 筆未收回。</summary>
+    [Fact]
+    public async Task AllowanceCertificates_OneTickedAfterIssue_401CountsTheOther()
+    {
+        fx.Generated();
+        var (certNo, returned, remark) = (await fx.Key("acc-sallow", "折讓證明單號碼"), await fx.Key("acc-sallow", "證明單已收回"), await fx.Key("acc-sallow", "備註"));
+        var allowances = await fx.Records("acc-sallow");
+        var ticked = allowances.Single(r => DemoGeneratedFixture.Text(r, certNo) == AccountingScenario.ReturnAllowanceCertNo);
+        ticked.Values[returned]!.Value.GetBoolean().Should().BeTrue("開立後補勾");
+        var open = allowances.Single(r => DemoGeneratedFixture.Text(r, remark) == AccountingScenario.PriceAllowanceRemark);
+        (open.Values.GetValueOrDefault(returned) is { ValueKind: System.Text.Json.JsonValueKind.True }).Should().BeFalse();
+        var id = (await fx.Host.Db.Context.Set<Report>().AsNoTracking().ToListAsync()).Single(r => r.NameI18n.Resolve("zh-TW") == "營業稅申報彙總（401 對照）").Id;
+        var report = (ReportResult)(await fx.As("manager01", new RunReportRequest(id, new ReportDateRange("lastDays", 365), "zh-TW"))).Data!;
+        var pending = report.Statement!.Lines.Single(l => l.Id == "certPending");
+        pending.Values[0].Should().Be(1, "只有價格折讓的證明單未收回");
     }
 
     [Fact]
@@ -157,8 +175,8 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
     public async Task VouchersAndBankEntries_AreSystemCreated_OneReconciled()
     {
         fx.Generated();
-        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 4 + 4 + 4,
-            "期初＋兩個月各五張＋本月一張＋10 月三張發票與一張折讓＋三張過帳的收款與一張取消的沖銷＋兩張進項發票、一張進貨折讓、一張付款；草稿不產生傳票");
+        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 5 + 4 + 4,
+            "期初＋兩個月各五張＋本月一張＋10 月三張發票與兩張折讓（退貨、讓價）＋三張過帳的收款與一張取消的沖銷＋兩張進項發票、一張進貨折讓、一張付款；草稿不產生傳票");
         var reconciled = await fx.Key("acc-bank-entry", "已對帳");
         var entries = await fx.Records("acc-bank-entry");
         entries.Where(e => e.Values.GetValueOrDefault(reconciled) is { ValueKind: JsonValueKind.True }).Should().HaveCount(2, "上上月租金、月結第一筆收款");

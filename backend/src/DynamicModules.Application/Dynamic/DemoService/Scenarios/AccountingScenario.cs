@@ -17,6 +17,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 會計期間由 <see cref="DemoPeriodLocks"/> 在最後鎖到上上個月底。金額、銀行名稱全是虛構。
 /// 銷項（s3c4，§15 成功路徑 1 與退貨折讓）：出貨示範「分兩批出貨（第二單）」的兩張出貨單在第二批出貨兩天後由會計主管手開一張月結發票、一次挑兩張出貨單的 4 列並開立；
 /// 「銷退示範出貨」由出貨單轉發票開立，銷貨退回單過帳後轉銷貨折讓、挑原發票明細並開立。這兩張出貨單都已開票，走查按取消會被擋（要先作廢發票）。
+/// 折讓證明單（fl1）：退貨折讓開立時不勾已收回，幾天後會計人員補勾（入帳後仍可補）；同一張發票另開一張讓價 100 的價格折讓，證明單沒寄回，401 顯示 1 筆未收回。
 /// 收款（s3c5，§15 成功路徑 2 與失敗分支）：月結發票開立 3 天後收第一筆 10,000（扣手續費 30），再 3 天收足未收金額，發票自動轉「已結清」，
 /// 出納勾對第一筆銀行收支；銷退示範發票收足後由會計主管取消收款（發票回到「已開立」），再留一張超收 1,000 的草稿（過帳會被擋）。
 /// 收款都進備用戶，不動主要銀行帳戶的對帳示範。外幣收款（成功路徑 3）需要外幣發票與匯率，Demo 沒有外幣交易，不示範。
@@ -45,6 +46,9 @@ public sealed class AccountingScenario : IDemoScenario
 
     /// <summary>月結發票與退貨折讓用的發票號碼（虛構）。</summary>
     public const string MonthlyInvoiceNo = "QA10000001", ReturnInvoiceNo = "QA10000002", ServiceInvoiceNo = "QA10000003";
+
+    /// <summary>fl1 折讓證明單示範：退貨折讓（開立後補勾已收回）與價格折讓（未收回）的證明單號碼（虛構）、價格折讓的備註（測試以備註認出它）。</summary>
+    public const string ReturnAllowanceCertNo = "SA10000001", PriceAllowanceCertNo = "SA10000002", PriceAllowanceRemark = "讓價 100（證明單未寄回）";
 
     /// <summary>進項示範：到貨發票、房租發票的號碼（虛構），付款少付的金額，各張單據的備註（測試以備註認出它）。</summary>
     public const string ReceiptInvoiceNo = "QB10000001", RentInvoiceNo = "QB10000002";
@@ -189,7 +193,7 @@ public sealed class AccountingScenario : IDemoScenario
         {
             var a = ctx.Accounting!;
             var row = r.DetailRows[a.Ids.ModuleKeys["sallow-line"]][0];
-            return new UpdateRecordRequest(r.Id, a.Values("sallow", ("invoice", invoice.Id), ("remark", "退貨 3：品質不良")), r.RowVersion,
+            return new UpdateRecordRequest(r.Id, a.Values("sallow", ("invoice", invoice.Id), ("certNo", ReturnAllowanceCertNo), ("remark", "退貨 3：品質不良")), r.RowVersion,
                 Details: new Dictionary<string, List<DetailRowInput>>
                 {
                     [a.Ids.ModuleKeys["sallow-line"]] = [new DetailRowInput(row.Id, a.Values("sallow-line", ("sinvLine", invoice.DetailRows[a.Ids.ModuleKeys["sinv-line"]][0].Id)), row.RowVersion)]
@@ -197,6 +201,25 @@ public sealed class AccountingScenario : IDemoScenario
         });
         allowanceAt = plan.At(allowanceDate, allowanceAt);
         Issue(plan, allowance, allowanceAt, "sallow", "銷退示範折讓", null);
+
+        // fl1：同一張發票另開一張價格折讓，證明單沒寄回（401 顯示 1 筆未收回）；退貨折讓的證明單隔幾天寄回，由會計人員補勾（入帳後仍可補）
+        var priceAt = plan.At(allowanceDate, allowanceAt);
+        var price = plan.Create("acc-sallow", priceAt, Manager, "銷退示範 價格折讓 建立", ctx =>
+        {
+            var a = ctx.Accounting!;
+            return new CreateRecordRequest(a.Ids.ModuleKeys["sallow"],
+                a.Values("sallow", ("allowanceDate", Iso(allowanceDate)), ("invoice", invoice.Id), ("certNo", PriceAllowanceCertNo), ("remark", PriceAllowanceRemark)),
+                Details: new Dictionary<string, List<DetailRowInput>>
+                {
+                    [a.Ids.ModuleKeys["sallow-line"]] = [new DetailRowInput(null, a.Values("sallow-line",
+                        ("sinvLine", invoice.DetailRows[a.Ids.ModuleKeys["sinv-line"]][0].Id), ("kind", a.Opt("sallow-line", "price")), ("qty", 0), ("discount", 100)), null)]
+                });
+        });
+        priceAt = plan.At(allowanceDate, priceAt);
+        Issue(plan, price, priceAt, "sallow", "銷退示範價格折讓", null);
+        var returnedDate = allowanceDate.AddDays(3) < plan.Today ? allowanceDate.AddDays(3) : plan.Today.AddDays(-1);
+        plan.Update(allowance, plan.At(returnedDate, priceAt), Clerk, "銷退示範折讓 證明單寄回補勾", (ctx, r) =>
+            new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("sallow", ("certReturned", true)), r.RowVersion));
 
         Receipts(plan, bank, monthly, plan.At(monthlyDate, at), invoice, allowanceAt);
     }
