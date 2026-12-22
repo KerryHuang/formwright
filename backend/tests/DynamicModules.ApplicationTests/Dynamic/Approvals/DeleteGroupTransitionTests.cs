@@ -1,6 +1,7 @@
 using DynamicModules.Application.Dynamic.AccountService.Commands.DeleteGroup;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +16,7 @@ public class DeleteGroupTransitionTests : ApprovalTestBase
     private async Task<PurchaseRig> Rig(bool approval, params long[] groups)
     {
         var r = await BuildPurchase();
+        if (approval) await SeedFlow(r, "po-g", r.Confirmed, 1, Def(null, Stage("mgr", Manager(1))));
         var wf = await SaveWorkflow(r, [
             approval
                 ? new WorkflowTransition(r.Draft, r.Confirmed, [.. groups], new TransitionApproval(true, ApprovalNoMatch.Direct))
@@ -81,6 +83,45 @@ public class DeleteGroupTransitionTests : ApprovalTestBase
 
         (await Send(new DeleteGroupRequest(BoardGroup))).IsConflict.Should().BeTrue();
         (await Exists(BoardGroup)).Should().BeTrue();
+    }
+
+    /// <summary>移除時順便清掉舊 Id，不然下次存流程會被「群組必須存在」擋下。</summary>
+    [Fact]
+    public async Task Leftover_ids_are_cleaned_when_other_groups_remain()
+    {
+        var r = await Rig(false, BoardGroup, PurchaseLeadGroup);
+        var wf = await Db.Context.Set<Workflow>().SingleAsync(w => w.ModuleId == r.ModuleId);
+        wf.Transitions = wf.Transitions.Select(t => t.GroupIds.Count > 0 ? t with { GroupIds = [BoardGroup, PurchaseLeadGroup, 999999] } : t).ToList();
+        await Db.Context.SaveForTestsAsync();
+
+        (await Send(new DeleteGroupRequest(BoardGroup))).IsSuccess.Should().BeTrue();
+        Restricted(await Stored(r), r, false).GroupIds.Should().Equal(PurchaseLeadGroup);
+    }
+
+    /// <summary>同一流程混著可移除與會變空的轉移，另有狀態的可修改群組：整筆擋下，三處都不變，訊息只列會變空的那條。</summary>
+    [Fact]
+    public async Task Mixed_references_are_blocked_as_a_whole()
+    {
+        var r = await BuildPurchase();
+        var states = AllStates(r).Select(s => s.OptionId == r.Draft ? s with { EditGroupIds = [BoardGroup] } : s).ToList();
+        var saved = await SaveWorkflow(r, [
+            new WorkflowTransition(r.Draft, r.Confirmed, [BoardGroup, PurchaseLeadGroup]),
+            new WorkflowTransition(r.Confirmed, r.Partial, [BoardGroup]),
+            Plain(r.Partial, r.Received)
+        ], states: states);
+        saved.IsSuccess.Should().BeTrue(Dump(saved));
+        Db.Context.ChangeTracker.Clear();
+        var moduleName = (await Detail(r.Module)).Name.Resolve("zh-TW");
+
+        var res = await Send(new DeleteGroupRequest(BoardGroup));
+
+        res.IsConflict.Should().BeTrue(Dump(res));
+        res.Message.Should().Contain($"{moduleName}：已確認 → 部分進貨").And.NotContain("草稿 → 已確認");
+        Db.Context.ChangeTracker.HasChanges().Should().BeFalse("先檢查完所有轉移才寫入");
+        var wf = await Stored(r);
+        wf.Find(r.Draft, r.Confirmed)!.GroupIds.Should().Equal(BoardGroup, PurchaseLeadGroup);
+        wf.Find(r.Confirmed, r.Partial)!.GroupIds.Should().Equal(BoardGroup);
+        wf.EditGroupsOf(r.Draft).Should().Equal(BoardGroup);
     }
 
     [Fact]
