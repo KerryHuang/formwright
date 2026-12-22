@@ -124,12 +124,16 @@ public static class McpDefinitionArgs
     /// 工具執行時的完整參數解析：<see cref="Parse"/> 再加試算（審查 r2 M1）——實例化會丟掉的設定值（任何深度）一律拒收，
     /// 用實際轉換結果判斷，不靠逐鍵白名單（<see cref="McpDefinitionProbe"/>）。
     /// 試算的成本隨欄位數與設定葉值數成長（審查 r3 S2）：要讀設計上限政策，經 <see cref="McpDefinitionProbeRequest"/>（工具只能用 ISender）。
+    /// 沒試算成的（沒有設計器新增權，或其他失敗；#275）回 <see cref="McpParsedDefinition.Refused"/>、不給定義：
+    /// 沒試算過的定義不得往下送驗證或建立，呼叫端也不能靠再查一次權限來擋（兩次查詢之間權限可能變）。參數錯誤記在 <paramref name="a"/>，兩者都是 null。
     /// </summary>
-    public static async Task<TemplatePackage?> ParseAsync(McpArgs a, ISender sender, CancellationToken ct)
+    public static async Task<McpParsedDefinition> ParseAsync(McpArgs a, ISender sender, CancellationToken ct)
     {
-        if (Parse(a) is not { } package) return null;
-        foreach (var key in await sender.Send(new McpDefinitionProbeRequest(package), ct)) a.Fail(key);
-        return a.HasErrors ? null : package;
+        if (Parse(a) is not { } package) return new(null, null);
+        var probe = await sender.Send(new McpDefinitionProbeRequest(package), ct);
+        if (!probe.IsSuccess) return new(null, probe);
+        foreach (var key in (IReadOnlyList<string>)probe.Data!) a.Fail(key);
+        return new(a.HasErrors ? null : package, null);
     }
 
     /// <summary>
@@ -217,24 +221,32 @@ public static class McpDefinitionArgs
     }
 }
 
+/// <summary>含試算的解析結果：試算過的定義，或試算被拒的結果；都是 null 是參數錯誤。</summary>
+public sealed record McpParsedDefinition(TemplatePackage? Package, ServiceResult? Refused);
+
 /// <summary>
 /// 試算（審查 r2 M1、r3 S2）：回會被實例化丟掉的設定值的參數鍵（<c>modules[i].blocks[j].fields[k].config.&lt;路徑&gt;</c>）。
 /// 結構壞了（null、代號重複）或超過設計上限政策（模組、欄位、選項、規則、檢視數，和 <see cref="McpDefinitionCheck"/> 同一份）就不試算、回空，
 /// 交給驗證回報；試算中途可取消。唯讀、純記憶體運算。
+/// 要設計器新增權（同預覽與建立；由 <c>DesignerAccessBehavior</c> 判斷，#275），沒權限的權杖不花試算的成本。
 /// </summary>
-public sealed record McpDefinitionProbeRequest(TemplatePackage Package) : IRequest<IReadOnlyList<string>>;
-
-public sealed class McpDefinitionProbeHandler(PackageLimitReader limits) : IRequestHandler<McpDefinitionProbeRequest, IReadOnlyList<string>>
+public sealed record McpDefinitionProbeRequest(TemplatePackage Package) : IRequest<ServiceResult>, IDesignerRequest
 {
-    public async Task<IReadOnlyList<string>> Handle(McpDefinitionProbeRequest request, CancellationToken ct)
+    public PermissionAction RequiredDesignerAction => PermissionAction.Add;
+}
+
+public sealed class McpDefinitionProbeHandler(PackageLimitReader limits) : IRequestHandler<McpDefinitionProbeRequest, ServiceResult>
+{
+    public async Task<ServiceResult> Handle(McpDefinitionProbeRequest request, CancellationToken ct)
     {
         var p = request.Package;
-        if (TemplateValidator.Validate(p).Count > 0 || (await limits.ModuleErrorsAsync(p.Modules, ct)).Count > 0) return [];
-        return McpDefinitionProbe.IgnoredConfigPaths(p, ct).Select(x =>
+        if (TemplateValidator.Validate(p).Count > 0 || (await limits.ModuleErrorsAsync(p.Modules, ct)).Count > 0)
+            return ServiceResult.Success(Array.Empty<string>());
+        return ServiceResult.Success(McpDefinitionProbe.IgnoredConfigPaths(p, ct).Select(x =>
         {
             var at = $"{McpDefinitionArgs.Modules}[{x.Module}].blocks[{x.Block}].fields[{x.Field}].config";
             return x.Path.Length == 0 ? at : $"{at}.{x.Path}";
-        }).ToList();
+        }).ToList());
     }
 }
 

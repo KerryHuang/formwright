@@ -438,6 +438,62 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
         ModuleExists("ai-equip").Should().BeTrue();
     }
 
+    /// <summary>
+    /// C-17 的正面契約（#275 S2）：<c>ConditionParser</c> 收的寫法，形狀驗證都要放行，免得兩邊日後漂移。
+    /// 規則是巢狀 all／any、陣列值、數字、明確 null；檢視篩選與彙總條件各走自己的入口。
+    /// </summary>
+    [Theory]
+    [InlineData("nestedGroups")]
+    [InlineData("arrayValue")]
+    [InlineData("numberValue")]
+    [InlineData("explicitNull")]
+    [InlineData("viewFilter")]
+    [InlineData("rollupCondition")]
+    public async Task WellFormedConditions_PreviewValid_Created(string kind)
+    {
+        object condition = kind switch
+        {
+            "nestedGroups" => new
+            {
+                all = new object[]
+                {
+                    new { field = "name", op = "isNotEmpty" },
+                    new { any = new object[] { new { field = "qty", op = "gt", value = 1 }, new { all = new object[] { new { field = "location", op = "eq", value = "A" } } } } },
+                },
+            },
+            "arrayValue" or "viewFilter" => new { field = "grade", op = "in", value = new[] { "opt_a", "opt_b" } },
+            "numberValue" => new { field = "qty", op = "gte", value = 2.5 },
+            "explicitNull" => new Dictionary<string, object?> { ["field"] = "name", ["op"] = "isEmpty", ["value"] = null },
+            _ => new { any = new object[] { new { field = "kind", op = "in", value = new[] { "opt_repair" } }, new { field = "cycleDays", op = "gt", value = 30 } } },
+        };
+        var definition = kind == "rollupCondition"
+            ? Definition(Equipment("ai-cond", new
+            {
+                code = "repairs", type = "rollup", label = "維修次數",
+                config = new { rollup = new { sourceField = "care.equipment", function = "count", condition } },
+            }), Care("ai-care"))
+            : Definition(Conditional("ai-cond", condition, asViewFilter: kind == "viewFilter"));
+
+        var preview = Ok(await Preview(definition));
+        preview.GetProperty("valid").GetBoolean().Should().BeTrue(preview.GetRawText());
+        Ok(await Create(definition));
+        ModuleExists("ai-cond").Should().BeTrue();
+    }
+
+    private static object Conditional(string key, object condition, bool asViewFilter) => new
+    {
+        code = "cond", key, name = "條件", titleField = "name",
+        rules = asViewFilter ? [] : new object[] { new { kind = "required", targets = new[] { "field:location" }, active = true, condition } },
+        views = asViewFilter ? new object[] { new { name = "甲乙", columns = new[] { "name", "grade" }, filter = condition, isDefault = false } } : [],
+        blocks = new[] { new { code = "main", label = "條件", collapsed = false, fields = new object[]
+        {
+            new { code = "name", type = "text", label = "名稱" },
+            new { code = "location", type = "text", label = "地點" },
+            new { code = "qty", type = "decimal", label = "數量", config = new { scale = 2 } },
+            new { code = "grade", type = "enum", label = "等級", config = new { isFilterable = true }, options = new object[] { new { code = "a", label = "甲" }, new { code = "b", label = "乙" } } },
+        } } },
+    };
+
     /// <summary>審查 r2 M2：模組代號重複、模組是 null，範本驗證的錯誤照常回報（invalid 或 invalid_arguments），不是 internal_error。</summary>
     [Theory]
     [InlineData("duplicateCode")]
@@ -659,6 +715,44 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
         Code(await Call("preview_module_definition", new { definition = Definition(Equipment("ai-equip")) }, client)).Should().Be(McpErrorCodes.Forbidden);
         Code(await Create(Definition(Equipment("ai-equip")), client: client)).Should().Be(McpErrorCodes.Forbidden);
         ModuleExists("ai-equip").Should().BeFalse();
+
+        // #275 S1：沒有新增權就不試算——會被試算找到的鍵（有權限時是 invalid_arguments）也只回 forbidden
+        var ignored = Definition(Equipment("ai-equip"), Care("ai-care",
+            equipmentConfig: new { refTarget = new { kind = "module", key = "equip", filter = "x" }, required = true }));
+        Code(await Preview(ignored)).Should().Be(McpErrorCodes.InvalidArguments, "有新增權時這份定義由試算擋下");
+        Code(await Call("preview_module_definition", new { definition = ignored }, client)).Should().Be(McpErrorCodes.Forbidden);
+        Code(await Create(ignored, client: client)).Should().Be(McpErrorCodes.Forbidden);
+    }
+
+    /// <summary>
+    /// #275 審查 M2：新增權被收回後，試算被拒，但外殼的順序不變——同 key 同內容照樣回放（§7.6）、同 key 不同內容回 idempotency_key_reused，
+    /// 換新的 key 才是 forbidden；都不多出模組。
+    /// </summary>
+    [Fact]
+    public async Task AddPermissionRevoked_ReplayAndKeyReuse_BeforeForbidden()
+    {
+        void Grant(bool canAdd)
+        {
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var row = db.Set<UserProgramPrivilege>().SingleOrDefault(p => p.UserId == UserId && p.ProgramCode == SystemProgramCodes.Designer);
+            if (row is null) db.Set<UserProgramPrivilege>().Add(row = new UserProgramPrivilege { UserId = UserId, ProgramCode = SystemProgramCodes.Designer });
+            (row.CanRead, row.CanEdit, row.CanAdd) = (true, true, canAdd);
+            db.SaveForTests();
+        }
+
+        const string idem = "k-revoked-definition";
+        var definition = Definition(Equipment("ai-equip"));
+        Grant(canAdd: true);
+        await using var client = await ConnectAsync(_app, IssueToken(_app, UserId, McpScopes.Join([McpScopes.DesignRead, McpScopes.DesignWrite])).Raw);
+        var first = Ok(await Create(definition, idem, client));
+        Grant(canAdd: false);
+
+        Ok(await Create(definition, idem, client)).GetProperty("modules").GetRawText().Should().Be(first.GetProperty("modules").GetRawText());
+        Code(await Create(Definition(Equipment("ai-equip2")), idem, client)).Should().Be(McpErrorCodes.IdempotencyKeyReused);
+        Code(await Create(Definition(Equipment("ai-equip2")), client: client)).Should().Be(McpErrorCodes.Forbidden);
+        ModuleExists("ai-equip2").Should().BeFalse();
+        Query(_app, db => db.Set<Module>().Count(m => m.Key == "ai-equip")).Should().Be(1);
     }
 
     // ───────── AC-25 從零起草兩個模組（實機的模擬） ─────────

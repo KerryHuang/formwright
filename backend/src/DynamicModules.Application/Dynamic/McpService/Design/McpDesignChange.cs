@@ -14,7 +14,15 @@ namespace DynamicModules.Application.Dynamic.McpService.Design;
 /// </summary>
 /// <param name="Tool">工具名稱（<c>McpToolCatalog</c> 的 snake_case 名稱），決定交給哪個命令。</param>
 /// <param name="Arguments">工具參數原樣（已拆掉確認碼）；命令照 <see cref="McpDesignArgs"/> 解析。</param>
-public sealed record McpDesignChangeRequest(string Tool, JsonElement Arguments) : IRequest<ServiceResult>, IIdempotentRequest;
+public sealed record McpDesignChangeRequest(string Tool, JsonElement Arguments) : IRequest<ServiceResult>, IIdempotentRequest
+{
+    /// <summary>
+    /// 工具在執行前的檢查已經拒絕（整份定義沒有試算，#275）：不執行命令、直接回這個結果，不再查一次權限。
+    /// 冪等回放與確認碼在外層 behavior 先處理，順序不變。不進請求雜湊：同一份參數重送要能回放。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ServiceResult? Refused { get; init; }
+}
 
 /// <summary>一個設計寫入工具的命令（mcp3 設計 §7.1）：做 MCP 專屬的收緊（§7.3、§7.4）後，以 <c>ISender</c> 送既有設計器請求。</summary>
 public interface IMcpDesignCommand
@@ -29,6 +37,7 @@ public sealed class McpDesignChangeHandler(IRequestChannel channel, IEnumerable<
     public async Task<ServiceResult> Handle(McpDesignChangeRequest request, CancellationToken ct)
     {
         if (channel.Channel != RequestChannel.Mcp) return ServiceResult.Forbidden();
+        if (request.Refused is { } refused) return refused;
         // 不認得的工具：只有程式錯誤會走到這裡，fail closed
         var command = commands.FirstOrDefault(c => string.Equals(c.Tool, request.Tool, StringComparison.Ordinal));
         if (command is null) return ServiceResult.Forbidden();

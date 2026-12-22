@@ -9,7 +9,7 @@ namespace DynamicModules.Application.Dynamic.McpService.Design;
 /// 審查 r2 M1：找出實例化會忽略的欄位設定值（任何深度），不靠逐鍵白名單。
 /// <para>
 /// 做法：用實例化同一份轉換（<see cref="TemplateInstantiator.IdMap"/> 的 <c>Config</c>，所有代號配上假 id，照實例化的規則挑最後寫進欄位的那一輪）
-/// 算出每個欄位最後的 <c>FieldConfig</c>，再逐一改動輸入設定的每個葉值（字串加後綴、數字加一、布林反轉、null 與空物件換成字串）重算；
+/// 算出每個欄位最後的 <c>FieldConfig</c>，再逐一改動輸入設定的每個葉值（字串加後綴、數字換成 0 或 1、布林反轉、null 與空物件換成字串）重算；
 /// 結果完全沒變，代表這個值不會進到欄位設定，也就是會被靜默丟掉的鍵，回它的完整路徑。
 /// 改動後轉換拋例外也算「有作用」（值被讀了）。
 /// </para>
@@ -25,10 +25,11 @@ public static class McpDefinitionProbe
 
     /// <summary>
     /// 每個欄位（依模組、區塊、欄位的索引）會被忽略的設定路徑（相對 config）；基準轉換就失敗的欄位回 <c>""</c>（整個 config 有問題）。
-    /// 只在範本驗證與設計上限都通過後呼叫（<c>McpDefinitionArgs.ParseAsync</c>）；每試一個改動前檢查 <paramref name="ct"/>。
+    /// 只在範本驗證與設計上限都通過後呼叫（<c>McpDefinitionArgs.ParseAsync</c>）；每次轉換與複製設定之前檢查 <paramref name="ct"/>（#275）。
     /// </summary>
     public static IEnumerable<(int Module, int Block, int Field, string Path)> IgnoredConfigPaths(TemplatePackage p, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var map = FakeMap(p);
         for (var i = 0; i < p.Modules.Count; i++)
         {
@@ -38,13 +39,15 @@ public static class McpDefinitionProbe
                 {
                     var f = m.Blocks[j].Fields[k];
                     if (f.Config.ValueKind != JsonValueKind.Object) continue;
+                    ct.ThrowIfCancellationRequested();
                     if (Final(map, m.Code, f) is not { } baseline)
                     {
                         yield return (i, j, k, "");
                         continue;
                     }
+                    ct.ThrowIfCancellationRequested();
                     var root = JsonNode.Parse(f.Config.GetRawText())!;
-                    foreach (var (path, changed) in Perturbations(root, ""))
+                    foreach (var (path, changed) in Perturbations(root, "", ct))
                     {
                         ct.ThrowIfCancellationRequested();
                         if (Final(map, m.Code, f with { Config = JsonSerializer.SerializeToElement(changed) }) == baseline)
@@ -94,10 +97,11 @@ public static class McpDefinitionProbe
     }
 
     /// <summary>每個葉值各改一次，回（路徑, 改過的整份設定）。路徑用「a.b[0].c」。</summary>
-    private static IEnumerable<(string Path, JsonNode Changed)> Perturbations(JsonNode root, string prefix)
+    private static IEnumerable<(string Path, JsonNode Changed)> Perturbations(JsonNode root, string prefix, CancellationToken ct)
     {
         foreach (var path in Leaves(root, prefix))
         {
+            ct.ThrowIfCancellationRequested();
             var copy = root.DeepClone();
             Replace(copy, path.Steps, Changed(Get(root, path.Steps)));
             yield return (path.Text, copy);

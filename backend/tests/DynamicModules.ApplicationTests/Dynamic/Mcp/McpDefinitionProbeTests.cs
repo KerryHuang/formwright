@@ -65,4 +65,39 @@ public class McpDefinitionProbeTests
         var probe = () => McpDefinitionProbe.IgnoredConfigPaths(t, cts.Token).ToList();
         probe.Should().Throw<OperationCanceledException>();
     }
+
+    /// <summary>#275 審查 S2：試算途中才取消——已回第一個會被忽略的值之後取消，不再試下一個。</summary>
+    [Fact]
+    public void Cancelled_MidProbe_StopsBeforeNextChange()
+    {
+        var file = Directory.GetFiles(AppsDir(), "*.app.json").Order().First();
+        var t = AppPackageAdapter.ToTemplate(AppJson.Parse(File.ReadAllBytes(file)).V2!);
+        var m = t.Modules[0];
+        var ignored = m.Blocks[0].Fields[0] with { Config = JsonSerializer.SerializeToElement(new { probeUnknownA = 1, probeUnknownB = 2 }) };
+        t = t with { Modules = [m with { Blocks = [m.Blocks[0] with { Fields = [ignored] }] }] };
+        McpDefinitionProbe.IgnoredConfigPaths(t).Select(x => x.Path).Should().Equal("probeUnknownA", "probeUnknownB");
+
+        using var cts = new CancellationTokenSource();
+        using var paths = McpDefinitionProbe.IgnoredConfigPaths(t, cts.Token).GetEnumerator();
+        paths.MoveNext().Should().BeTrue();
+        cts.Cancel();
+        var next = () => paths.MoveNext();
+        next.Should().Throw<OperationCanceledException>();
+    }
+
+    /// <summary>#275 S1：取消在第一次基準轉換之前就生效；設定沒有葉值（不會進改動迴圈）的欄位也一樣。</summary>
+    [Fact]
+    public void Cancelled_BeforeFirstConversion()
+    {
+        var file = Directory.GetFiles(AppsDir(), "*.app.json").Order().First();
+        var t = AppPackageAdapter.ToTemplate(AppJson.Parse(File.ReadAllBytes(file)).V2!);
+        var m = t.Modules[0];
+        var empty = m.Blocks[0].Fields[0] with { Config = JsonSerializer.SerializeToElement(new { }) };
+        t = t with { Modules = [m with { Blocks = [m.Blocks[0] with { Fields = [empty] }] }] };
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var probe = () => McpDefinitionProbe.IgnoredConfigPaths(t, cts.Token).ToList();
+        probe.Should().Throw<OperationCanceledException>();
+    }
 }

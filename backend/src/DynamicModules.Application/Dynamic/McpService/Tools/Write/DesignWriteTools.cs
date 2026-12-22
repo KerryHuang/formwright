@@ -28,12 +28,15 @@ public abstract class DesignWriteTool(ISender sender, string name, string schema
         return Task.FromResult(new McpWriteTarget(version is null ? McpWriteTarget.None.Version : "request:" + version, kind, id));
     }
 
-    public override async Task<McpToolOutcome> RunAsync(McpToolCall call, CancellationToken ct)
+    public override Task<McpToolOutcome> RunAsync(McpToolCall call, CancellationToken ct) => SendAsync(call, null, ct);
+
+    /// <param name="refused">執行前的檢查已經拒絕的結果（<see cref="McpDesignChangeRequest.Refused"/>）；沒有就是 null。</param>
+    protected async Task<McpToolOutcome> SendAsync(McpToolCall call, ServiceResult? refused, CancellationToken ct)
     {
         var a = McpArgs.Of(call.Arguments);
         parse(a);
         if (a.HasErrors) return a.Invalid();
-        var r = await Sender.Send(new McpDesignChangeRequest(Descriptor.Name, call.Arguments), ct);
+        var r = await Sender.Send(new McpDesignChangeRequest(Descriptor.Name, call.Arguments) { Refused = refused }, ct);
         var (kind, id) = McpWriteTargets.Design(Descriptor.Name, call.Arguments, r.IsSuccess ? r.Data : null);
         if (r.IsSuccess) return McpToolOutcome.Ok(r.Data) with { TargetKind = kind, TargetId = id, ResultCount = 1 };
         // 影響既有資料（§7.3 (3)、§11）：fields 帶 code、kind、count，AI 據此停下來請使用者處理
@@ -109,11 +112,13 @@ public sealed class CreateModulesFromDefinitionTool(ISender sender)
     : DesignWriteTool(sender, "create_modules_from_definition", McpTexts.CreateModulesFromDefinitionSchema, McpTexts.CreateModulesFromDefinitionDescription,
         McpDefinitionArgs.Parse)
 {
-    /// <summary>執行前先跑含試算的完整解析（審查 r3 S2：試算在設計上限檢查之後）；通過才交給共用流程送出。</summary>
+    /// <summary>執行前先跑含試算的完整解析（審查 r3 S2：試算在設計上限檢查之後）；通過才交給共用流程送出。
+    /// 試算被拒（#275）仍送外殼、帶著拒絕結果：同 key 回放與確認碼照原本的順序先處理，輪到執行時直接回拒絕、不寫入。</summary>
     public override async Task<McpToolOutcome> RunAsync(McpToolCall call, CancellationToken ct)
     {
         var a = McpArgs.Of(call.Arguments);
-        return await McpDefinitionArgs.ParseAsync(a, Sender, ct) is null ? a.Invalid() : await base.RunAsync(call, ct);
+        var parsed = await McpDefinitionArgs.ParseAsync(a, Sender, ct);
+        return a.HasErrors ? a.Invalid() : await SendAsync(call, parsed.Refused, ct);
     }
 }
 
