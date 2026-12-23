@@ -13,6 +13,7 @@ ApplicationTests.Dynamic.AppApprovalPackageTests	0
 ApplicationTests.Dynamic.AppFormat10PackageTests	1
 ApplicationTests.Dynamic.AppFormat38Tests	1
 ApplicationTests.Dynamic.AppFormat39Tests	1
+ApplicationTests.Dynamic.AppFormat40Tests	6
 ApplicationTests.Dynamic.AppSchemaTests	38
 ApplicationTests.Dynamic.AppTaskRuleCodecTests	0
 ApplicationTests.Dynamic.Approvals.ApprovalActionTests	27
@@ -505,6 +506,7 @@ WebAPITests.Dynamic.PolicyApiTests	19
 WebAPITests.Dynamic.PrintApiTests	42
 WebAPITests.Dynamic.ProductionBomTests	150
 WebAPITests.Dynamic.ProductionLotTests	256
+WebAPITests.Dynamic.ProductionMaterialTests	330
 WebAPITests.Dynamic.ProductionPackageTests	29
 WebAPITests.Dynamic.ProductionReceiptTests	220
 WebAPITests.Dynamic.PurchasePackageTests	102

@@ -1,0 +1,158 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
+using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.AppService.Upgrade;
+using FluentAssertions;
+using Json.Schema;
+
+namespace DynamicModules.ApplicationTests.Dynamic;
+
+/// <summary>
+/// 套件格式 40（s4p3，設計 §12.1）：轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10）、整合欄位的彙總型別。
+/// 39 以下帶了整份拒絕（AppJson、schema 同案）；形狀由驗證器擋。用內建庫存與生產套件當樣本（驗收 T-P48 (c)(e)、T-P57 第 5 步）。
+/// </summary>
+public class AppFormat40Tests
+{
+    private static readonly JsonSchema Evaluator = JsonSchema.FromText(File.ReadAllText(Path.Combine(FindApps(), "app.schema.json")));
+
+    private static string FindApps()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "apps", "app.schema.json"))) return Path.Combine(dir.FullName, "apps");
+        throw new FileNotFoundException("找不到 apps/app.schema.json");
+    }
+
+    private static JsonNode Load(string id) => JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), $"{id}.app.json")))!;
+
+    private static List<string> Errors(JsonNode p)
+    {
+        var parsed = AppJson.Parse(p.ToJsonString());
+        if (parsed.Errors.Count > 0) return parsed.Errors.ToList();
+        return AppPackageValidator.Validate(parsed.V2!).Errors.ToList();
+    }
+
+    private static JsonObject FromProduction(JsonNode p) =>
+        p["integrations"]!.AsArray().OfType<JsonObject>().Single(g => (string?)g["code"] == "fromProduction");
+
+    private static JsonObject Effect(JsonNode events, string ev, string fx) =>
+        events.AsArray().OfType<JsonObject>().Single(e => (string?)e["code"] == ev)["effects"]!.AsArray().OfType<JsonObject>().Single(x => (string?)x["code"] == fx);
+
+    private static JsonObject Lines(JsonNode p) => (JsonObject)FromProduction(p)["conversions"]![0]!["lines"]!;
+
+    [Fact]
+    public void Current_format_is_40()
+    {
+        AppPackageData.CurrentFormatVersion.Should().Be(40);
+        AppPackageValidator.AllocationSourceFormatVersion.Should().Be(40);
+    }
+
+    [Theory]
+    [InlineData("inventory")]
+    [InlineData("production")]
+    public void Builtin_packages_are_valid_at_40(string id)
+    {
+        var p = Load(id);
+        Errors(p).Should().BeEmpty();
+        Evaluator.Evaluate(p).IsValid.Should().BeTrue();
+    }
+
+    /// <summary>T-P48 (c) 舊格式寫了 limit、T-P57 第 5 步舊格式寫 locksSource：整份拒絕（AppJson 與 schema）；剝掉格式 40 的內容後合法。</summary>
+    [Fact]
+    public void Format_39_rejects_limit_locks_source_and_in_use_hint()   // T-P48 (c)、T-P57 第 5 步
+    {
+        var p = Load("inventory");
+        p["formatVersion"] = 39;
+        var errors = Errors(p);
+        errors.Should().Contain(e => e.Contains("limit") && e.Contains("formatVersion 40"));
+        errors.Should().Contain(e => e.Contains("locksSource") && e.Contains("formatVersion 40"));
+        errors.Should().Contain(e => e.Contains("inUseHint") && e.Contains("formatVersion 40"));
+        Evaluator.Evaluate(p).IsValid.Should().BeFalse();
+
+        AppSchemaTests.StripFormat40(p);
+        Errors(p).Should().BeEmpty();
+        Evaluator.Evaluate(p).IsValid.Should().BeTrue();
+    }
+
+    /// <summary>T-P48 (c)：沒寫 limit 當 always（存檔時檢查）；未知值、數字整份拒絕。</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("\"always\"", true)]
+    [InlineData("\"onConvert\"", true)]
+    [InlineData("\"sometimes\"", false)]
+    [InlineData("5", false)]
+    public void Limit_values(string? limit, bool accepted)   // T-P48 (c)
+    {
+        var p = Load("inventory");
+        var lines = Lines(p);
+        lines.Remove("limit");
+        if (limit is not null) lines["limit"] = JsonNode.Parse(limit);
+        var errors = Errors(p);
+        (errors.Count == 0).Should().Be(accepted, string.Join("；", errors));
+        Evaluator.Evaluate(p).IsValid.Should().Be(accepted);
+        if (limit is null)
+            AppJson.Parse(p.ToJsonString()).V2!.Integrations.Single(g => g.Code == "fromProduction").Conversions!.Single().Lines!.Limit.Should().BeNull("沒寫就是預設 always");
+    }
+
+    /// <summary>T-P57 第 5 步：create 效果寫 locksSource 拒絕；inUseHint 只能在 claim、每個語系要有字。</summary>
+    [Fact]
+    public void Locks_source_only_on_claim_and_release_in_use_hint_only_on_claim()   // T-P57 第 5 步
+    {
+        var prod = Load("production");
+        Effect(prod["events"]!, "prod-wo-materials-from-bom", "materials")["locksSource"] = false;
+        Errors(prod).Should().Contain(e => e.Contains("effects[materials].locksSource") && e.Contains("只能用在 claim、release 效果"));
+
+        var inv = Load("inventory");
+        var events = FromProduction(inv)["events"]!;
+        Effect(events, "inv-wo-reserve", "release")["inUseHint"] = JsonNode.Parse("""{ "zh-TW": "先釋放" }""");
+        Errors(inv).Should().Contain(e => e.Contains("effects[release].inUseHint") && e.Contains("只能用在 claim 效果"));
+
+        inv = Load("inventory");
+        Effect(FromProduction(inv)["events"]!, "inv-wo-reserve", "reserve")["inUseHint"] = JsonNode.Parse("""{ "zh-TW": " " }""");
+        Errors(inv).Should().Contain(e => e.Contains("effects[reserve].inUseHint") && e.Contains("每個語系都要有文字"));
+
+        inv = Load("inventory");
+        Effect(FromProduction(inv)["events"]!, "inv-wo-reserve", "reserve")["locksSource"] = "no";
+        Errors(inv).Should().Contain(e => e.Contains("locksSource"));
+        Evaluator.Evaluate(inv).IsValid.Should().BeFalse();
+    }
+
+    /// <summary>整合欄位的彙總：39 以下型別拒絕（schema 同案）；40 起 function、sourceField、condition 的欄位解析不到都報錯。</summary>
+    [Fact]
+    public void Integration_rollup_needs_format_40_and_a_valid_shape()
+    {
+        var p = Load("inventory");
+        AppSchemaTests.StripFormat40(p);
+        p["formatVersion"] = 39;
+        FromProduction(p)["fields"]!.AsArray().Add(JsonNode.Parse("""
+            { "module": "issue", "block": "main", "code": "lineCount", "type": "rollup", "label": { "zh-TW": "列數" },
+              "config": { "rollup": { "sourceField": "issue-line.issue", "function": "count" } } }
+            """));
+        Errors(p).Should().Contain(e => e.Contains("issue.lineCount].type") && e.Contains("格式 40 起可為彙總"));
+        Evaluator.Evaluate(p).IsValid.Should().BeFalse();
+
+        var q = Load("inventory");
+        var materialLines = FromProduction(q)["fields"]!.AsArray().OfType<JsonObject>().Single(f => (string?)f["code"] == "materialLines");
+        var rollup = (JsonObject)materialLines["config"]!["rollup"]!;
+        rollup["function"] = "avg";
+        Errors(q).Should().Contain(e => e.Contains("issue.materialLines") && e.Contains("function 只能是 sum、count、min、max"));
+        rollup["function"] = "count";
+        rollup["sourceField"] = "issue-line.item";
+        Errors(q).Should().Contain(e => e.Contains("issue.materialLines") && e.Contains("sourceField 要是積木包內指向 issue 的明細參照"));
+        rollup["sourceField"] = "issue-line.issue";
+        rollup["condition"] = JsonNode.Parse("""{ "field": "issue-line.nope", "op": "isNotEmpty" }""");
+        Errors(q).Should().Contain(e => e.Contains("issue.materialLines") && e.Contains("issue-line.nope"));
+    }
+
+    /// <summary>T-P48 (e)：升級比較只改 limit 也列出差異。</summary>
+    [Fact]
+    public void Upgrade_items_list_a_limit_only_change()   // T-P48 (e)
+    {
+        static string Props(JsonNode p) => JsonSerializer.Serialize(
+            UpgradeItems.Extract(AppJson.Parse(p.ToJsonString()).V2!, _ => null, _ => true)["integration:fromProduction"].Props);
+        var before = Load("inventory");
+        var after = Load("inventory");
+        Lines(after)["limit"] = "always";
+        Props(after).Should().NotBe(Props(before));
+    }
+}
