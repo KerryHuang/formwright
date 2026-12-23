@@ -8,7 +8,8 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import { bodyOf, HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
+import { recentFailedRequestId } from 'src/services/ops/last-failure';
+import { bodyOf, HttpFail, HttpRaw, mockHttp, type Call } from 'src/test-utils/mock-http';
 import TaskDialog from './TaskDialog.vue';
 import { commentWire, taskDetailWire, USERS } from './task-fixtures';
 
@@ -26,9 +27,12 @@ interface Opts {
   patchReply?: unknown;
   onPatch?: (c: Call) => unknown;
   subtaskReply?: unknown;
+  download?: HttpRaw;
 }
 // The toast itself is covered in use-moved-out-notice.vitest.spec.ts; here only the hand-off matters.
 const showNotice = vi.hoisted(() => vi.fn());
+const saveBlob = vi.hoisted(() => vi.fn());
+vi.mock('src/services/file/save-blob', () => ({ saveBlob }));
 vi.mock('./use-moved-out-notice', () => ({ useMovedOutNotice: () => ({ show: showNotice }) }));
 
 let calls: Call[];
@@ -42,6 +46,7 @@ async function mountDialog(o: Opts = {}) {
     if (c.url === '/tasks/5' && c.method === 'get') return o.taskStatus ? new HttpFail(o.taskStatus, { message: '找不到' }) : taskDetailWire(o.task);
     if (c.url === '/tasks/5/comments' && c.method === 'get') return o.comments ?? [];
     if (c.url === '/tasks/5/comments' && c.method === 'post') return o.commentFail ?? commentWire();
+    if (/\/attachments\/\d+$/.test(c.url)) return o.download;
     if (/\/withdraw$/.test(c.url)) return o.withdrawFail ?? commentWire({ withdrawn: true });
     if (c.url === '/tasks/5/subtasks' && c.method === 'post') return o.subtaskReply ?? taskDetailWire({ id: 50 });
     if (c.url === '/tasks/5' && c.method === 'patch' && o.onPatch) return o.onPatch(c);
@@ -66,7 +71,7 @@ async function mountDialog(o: Opts = {}) {
 }
 
 describe('TaskDialog', () => {
-  beforeEach(() => { document.body.innerHTML = ''; });
+  beforeEach(() => { document.body.innerHTML = ''; saveBlob.mockClear(); });
   afterEach(() => { document.body.innerHTML = ''; });
 
   it('看不到記錄時顯示「相關記錄（無權限查看）」且沒有連結', async () => {
@@ -478,14 +483,30 @@ describe('TaskDialog', () => {
       w.unmount();
     });
 
-    it('時間軸在留言下方列附件，連結到下載路徑並顯示檔名與大小', async () => {
-      const w = await mountDialog({
-        comments: [commentWire({ id: 7, attachments: [{ id: 3, fileName: '報價.pdf', contentType: 'application/pdf', size: 2048 }] })],
-      });
-      const a = body().querySelector('[data-testid="comment-attachment-3"]')!;
-      expect(a.getAttribute('href')).toBe('/api/v3/dynamic/tasks/5/comments/7/attachments/3');
-      expect(a.textContent).toContain('報價.pdf');
-      expect(a.parentElement!.textContent).toContain('2 KB');
+    const withFile = () => [commentWire({ id: 7, attachments: [{ id: 3, fileName: '報價.pdf', contentType: 'application/pdf', size: 2048 }] })];
+
+    it('時間軸在留言下方列附件，點檔名經共用下載存成原檔名（#276）', async () => {
+      const w = await mountDialog({ comments: withFile(), download: new HttpRaw(200, new Blob(['x'])) });
+      const el = body().querySelector<HTMLElement>('[data-testid="comment-attachment-3"]')!;
+      expect(el.textContent).toContain('報價.pdf');
+      expect(el.parentElement!.textContent).toContain('2 KB');
+      expect(el.getAttribute('target')).toBeNull();
+      el.click();
+      await flushPromises();
+      expect(calls.map((c) => c.url)).toContain('/tasks/5/comments/7/attachments/3');
+      expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), '報價.pdf');
+      w.unmount();
+    });
+
+    it('附件下載 5xx 時提示帶錯誤代碼，不存檔（#276）', async () => {
+      const rid = '0123456789abcdef01234567fedcba98';
+      const w = await mountDialog({ comments: withFile(), download: new HttpRaw(500, new Blob([JSON.stringify({ message: 'x' })]), { 'x-request-id': rid }) });
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      body().querySelector<HTMLElement>('[data-testid="comment-attachment-3"]')!.click();
+      await vi.waitFor(() => expect(notify).toHaveBeenCalled());
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: expect.stringContaining('錯誤代碼：01234567') }));
+      expect(recentFailedRequestId()).toBe(rid);
+      expect(saveBlob).not.toHaveBeenCalled();
       w.unmount();
     });
 

@@ -963,6 +963,11 @@ export const dynamicApi = {
   },
   withdrawTaskComment: (id: number, commentId: number) =>
     http.post<TaskComment>(`/tasks/${id}/comments/${commentId}/withdraw`).then(data).then(normalizeTaskComment),
+  downloadTaskAttachment: async (id: number, commentId: number, attachmentId: number) => {
+    const r = await http.get<Blob>(`/tasks/${id}/comments/${commentId}/attachments/${attachmentId}`, { responseType: 'blob', validateStatus: () => true });
+    await throwIfBlobError(r);
+    return r.data;
+  },
   getMentionCandidates: (keyword: string) =>
     http.get<User[]>('/users/mention-candidates', { params: { keyword } }).then(data),
   getAttachmentSettings: () => http.get<AttachmentSettings>('/attachments/settings').then(data),
