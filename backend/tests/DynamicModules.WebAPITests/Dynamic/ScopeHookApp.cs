@@ -65,7 +65,7 @@ public sealed class ScopeHookApp : TestApp
             if (App.HookMethods.Contains(method.Name) && App.AfterScopeCheck is { } hook)
             {
                 ((Task)result!).GetAwaiter().GetResult();
-                if (Touches(args!, result, hook.Id))
+                if (Touches(method.Name, args!, result, hook.Id))
                 {
                     if (App.SkipTouches > 0) App.SkipTouches--;
                     else
@@ -80,10 +80,15 @@ public sealed class ScopeHookApp : TestApp
             return result;
         }
 
-        /// <summary>查詢碰到那筆記錄：第二個參數的 Id 清單含它，或查詢結果含它（單筆讀取、依參照查的清單、全量取值，#538、#539）。</summary>
-        private static bool Touches(object?[] args, object? task, long id)
+        /// <summary>
+        /// 查詢碰到那筆記錄：第二個參數的 Id 清單含它，或查詢結果含它（單筆讀取、依參照查的清單、全量取值，#538、#539）；
+        /// 帶範圍讀明細列時查的是指向它的列（第二個參數是它的 Id，#539 修正第三輪：列可能全被範圍排除，結果裡看不到它）。
+        /// </summary>
+        private static bool Touches(string method, object?[] args, object? task, long id)
         {
             if (args.Length > 1 && args[1] is IReadOnlyCollection<long> ids && ids.Contains(id)) return true;
+            if (method == nameof(IRecordRepository.ListByRefInScopeAsync) && args.Length > 1 && args[1] is string refKey
+                && refKey == id.ToString(System.Globalization.CultureInfo.InvariantCulture)) return true;
             return task?.GetType().GetProperty("Result")?.GetValue(task) switch
             {
                 Domain.Entities.Dynamic.Record r => r.Id == id,
