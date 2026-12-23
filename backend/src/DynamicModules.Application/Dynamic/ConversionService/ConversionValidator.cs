@@ -94,6 +94,8 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         if (!ConversionTolerance.IsValid(lines.TolerancePercent))
             Err("definition.lines.tolerancePercent", MessageRef.Of(MessageText.ConversionToleranceOutOfRange));
+        // 數量上限的時機（s4p3 K-09）：沒寫、always、onConvert；設計器可改
+        if (!ConversionLines.IsValidLimit(lines.Limit)) Err("definition.lines.limit", MessageRef.Of(MessageText.ConversionLimitInvalid));
         var sourceLine = await modules.GetByKeyAsync(lines.SourceModuleKey ?? "", includeChildren: true, ct);
         var targetLine = await modules.GetByKeyAsync(lines.TargetModuleKey ?? "", includeChildren: true, ct);
         // 扣量履約欄位（s2e §4.5）：要是來源明細上宣告了 traceTotal 的欄位

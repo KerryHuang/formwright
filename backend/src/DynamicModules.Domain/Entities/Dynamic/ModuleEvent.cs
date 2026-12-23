@@ -108,6 +108,18 @@ public record EventEffect(
 
     [JsonIgnore] public bool IsAllocationKind => Kind is ClaimKind or ReleaseKind;
 
+    /// <summary>
+    /// 佔用不鎖來源（s4p3 K-10）：只有 claim、release 能寫；null 與 true 是現行（事實讓來源變成已記帳）。
+    /// false 時事實照寫，但在事實上記下不鎖，之後的修改與重算照常（刪除照舊看全部事實）；配 AllocationSourceInUse 守衛。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? LocksSource { get; init; }
+
+    /// <summary>這個效果寫的事實要不要鎖來源（沒寫當 true）。</summary>
+    [JsonIgnore] public bool FactLocksSource => LocksSource != false;
+
+    /// <summary>佔用（K-10）：還有未釋放的佔用而擋下修改或刪列時，接在核心訊息後面的做法說明（套件提供，四語，不帶數量）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public I18nText? InUseHint { get; init; }
+
     /// <summary>新增依鍵比對（s2g5 C-08）：只用在 create。依目標欄位（值取自本效果的 set）找現有未刪除記錄。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public EventMatch? Match { get; init; }
 
@@ -228,4 +240,10 @@ public class EventFact
     public long TargetRecordId { get; set; }
     public string OperationId { get; set; } = "";
     public DateTime CreatedTime { get; set; }
+
+    /// <summary>
+    /// 這筆事實讓來源變成已記帳（s4p3 K-10）：寫入當時依效果的 locksSource 記下，之後改效果設定不影響既有事實。
+    /// 修改與重算只看 true 的事實；刪除照舊看全部事實。
+    /// </summary>
+    public bool LocksSource { get; set; } = true;
 }

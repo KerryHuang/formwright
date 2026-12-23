@@ -495,6 +495,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 GroupBy = ln.GroupBy?.Select(g => g.Row == true ? new ConversionGroupKey { Row = true }
                     : new ConversionGroupKey(g.Via is null ? null : Id(g.Via), Id(g.Field!), Id(g.To!))).ToList(),
                 HeaderFromLines = ln.HeaderFromLines?.Select(a => new ConversionLineAggregate(a.Fn, Id(a.From), Id(a.To))).ToList(),
+                Limit = ln.Limit,   // s4p3 K-09
                 SubLines = ln.SubLines is { } sl ? new ConversionSubLines(ids.ModuleKeys[sl.SourceModule], ids.ModuleKeys[sl.TargetModule],
                     sl.Copy.Select(Map).ToList(), sl.SourceField is { } sf ? Id(sf) : null) { Quantity = sl.Quantity is { } sq ? Map(sq) : null } : null
             }

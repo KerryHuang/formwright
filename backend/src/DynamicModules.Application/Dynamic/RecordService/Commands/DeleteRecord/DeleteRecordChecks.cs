@@ -43,7 +43,8 @@ public sealed class DeleteRecordChecks(
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return (null, ledgerLocked);
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), null, true, ct) is { } approvalBlocked)
             return (null, approvalBlocked);
-        if (await factLock.IsFrozenAsync(record.Id, ct)) return (null, ServiceResult.Conflict(Dynamic.EventService.EventFactLock.DeleteMessage));
+        // 刪除看全部事實（s4p3 K-10：不鎖來源的佔用事實也擋，否則佔用帳會指到不存在的記錄）
+        if (await factLock.HasFactsAsync(record.Id, ct)) return (null, ServiceResult.Conflict(Dynamic.EventService.EventFactLock.DeleteMessage));
         if (rowVersion is not null && record.RowVersion != rowVersion) return (null, ServiceResult.Stale());
 
         // 狀態看不到的人收到不帶原因的通用訊息（#546）
@@ -87,6 +88,7 @@ public sealed class DeleteRecordChecks(
     private async Task<ServiceResult?> TouchesLockedRecordAsync(DeletePlan plan, Record root, CancellationToken ct)
     {
         var checkedIds = plan.ToDelete.Select(r => r.Id).Append(root.Id).ToHashSet();
+        var deleting = plan.ToDelete.Select(r => r.Id).ToHashSet();
         var affected = plan.ToDelete.Concat(plan.ToClear.Select(c => c.Record).Where(r => !checkedIds.Contains(r.Id))).DistinctBy(r => r.Id);
         var byModule = new Dictionary<long, Module?>();
         async Task<Module?> ModuleOf(long id)
@@ -121,7 +123,8 @@ public sealed class DeleteRecordChecks(
             if (headerModule.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(header.ValuesJson)))
                 return ServiceResult.Conflict(MessageRef.Of(
                     await stateEdit.StatusVisibleAsync(headerModule, header, ct) ? MessageText.DeleteLockedReferenced : MessageText.RecordReadOnly));
-            if (await factLock.IsFrozenAsync(header.Id, ct))
+            // 連帶被刪的記錄本身看全部事實；只被清空參照、或明細被刪的表頭只看鎖來源的事實（K-10）
+            if (header.Id == r.Id && deleting.Contains(r.Id) ? await factLock.HasFactsAsync(header.Id, ct) : await factLock.IsFrozenAsync(header.Id, ct))
                 return ServiceResult.Conflict(MessageRef.Of(
                     await stateEdit.RecordVisibleAsync(headerModule, header, ct) ? MessageText.DeleteBookedReferenced : MessageText.RecordReadOnly));
         }

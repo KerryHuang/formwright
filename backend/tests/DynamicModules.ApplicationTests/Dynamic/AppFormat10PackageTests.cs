@@ -59,7 +59,7 @@ public class AppFormat10PackageTests
     [Fact]
     public void CurrentFormatVersion_Is27_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(39, "格式 39：fl1 欄位入帳後仍可補（38 是 gr1 狀態的可修改群組，37 是 s4p2 結構、被引用後鎖轉移、複製記錄、逐參照記錄的明細同步、查表擴充（36 是 s4p1 轉換依欄位分組拆單與表頭彙總，35 是 s3c5 報表帳齡分段與表頭追溯手選，34 是 s3c4 事件 $self 與整合欄位 derivedFrom 讀夥伴模組，33 是 #509 出廠記錄參照欄位依唯一欄位找記錄，32 是 s3c3 會計核心二，31 是 hr1b 模組 subject、範圍 department／departmentTree、檢視 mineOnly、運算子 isMe／userActive，30 是 s3c1 會計核心一，29 是 v1 檢視 display、board，28 是 hr1a 欄位 fromUser，27 是 s3b4 報表量值期間與列結構，26 是 s3b3 報表小計與前 N 名，25 是 s3b1 期間鎖定組，24 是 #277 查表 activeField）））");
+        AppPackageData.CurrentFormatVersion.Should().Be(40, "格式 40：s4p3 轉換上限時機 limit、佔用效果不鎖來源 locksSource 與 inUseHint（39 是 fl1 欄位入帳後仍可補，38 是 gr1 狀態的可修改群組，37 是 s4p2 結構、被引用後鎖轉移、複製記錄、逐參照記錄的明細同步、查表擴充（36 是 s4p1 轉換依欄位分組拆單與表頭彙總，35 是 s3c5 報表帳齡分段與表頭追溯手選，34 是 s3c4 事件 $self 與整合欄位 derivedFrom 讀夥伴模組，33 是 #509 出廠記錄參照欄位依唯一欄位找記錄，32 是 s3c3 會計核心二，31 是 hr1b 模組 subject、範圍 department／departmentTree、檢視 mineOnly、運算子 isMe／userActive，30 是 s3c1 會計核心一，29 是 v1 檢視 display、board，28 是 hr1a 欄位 fromUser，27 是 s3b4 報表量值期間與列結構，26 是 s3b3 報表小計與前 N 名，25 是 s3b1 期間鎖定組，24 是 #277 查表 activeField））））");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

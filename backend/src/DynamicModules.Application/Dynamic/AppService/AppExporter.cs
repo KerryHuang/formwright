@@ -863,7 +863,8 @@ public sealed partial class AppExporter(
                 else lines = new AppConversionLines(codeOf[sm.Id], codeOf[tm.Id], trace, qty, copies.OfType<AppCopy>().ToList(), where,
                     l.TolerancePercent > 0 ? l.TolerancePercent : null, fulfills) {
                         SubLines = subLines, AnyOf = anyOf?.OfType<AppConversionWhere>().ToList(),
-                        GroupBy = groupBy?.OfType<AppConversionGroup>().ToList(), HeaderFromLines = fromLines?.OfType<AppConversionAggregate>().ToList()
+                        GroupBy = groupBy?.OfType<AppConversionGroup>().ToList(), HeaderFromLines = fromLines?.OfType<AppConversionAggregate>().ToList(),
+                        Limit = l.Limit   // s4p3 K-09：有寫才匯出
                     };   // D-11：0 與沒設不寫出
             }
             if (!ok)

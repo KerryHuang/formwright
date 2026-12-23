@@ -23,6 +23,9 @@ public class EventFactRepository(DynamicDbContext db) : IEventFactRepository
     public Task<bool> AnyBySourceAsync(long sourceRecordId, CancellationToken ct) =>
         db.Set<EventFact>().AsNoTracking().AnyAsync(f => f.SourceRecordId == sourceRecordId, ct);
 
+    public Task<bool> AnyLockingBySourceAsync(long sourceRecordId, CancellationToken ct) =>
+        db.Set<EventFact>().AsNoTracking().AnyAsync(f => f.SourceRecordId == sourceRecordId && f.LocksSource, ct);
+
     public Task<bool> AnyByEffectAsync(string eventKey, string effectCode, CancellationToken ct) =>
         db.Set<EventFact>().AsNoTracking().AnyAsync(f => f.EventKey == eventKey && f.EffectCode == effectCode, ct);
 
@@ -33,7 +36,7 @@ public class EventFactRepository(DynamicDbContext db) : IEventFactRepository
     {
         var mine = _addedThisRequest.Where(f => f.Id != 0).Select(f => f.Id).ToList();   // 已儲存的才有 Id；沒儲存的也不在資料庫裡
         return (await db.Set<EventFact>().AsNoTracking()
-            .Where(f => sourceRecordIds.Contains(f.SourceRecordId) && !mine.Contains(f.Id))
+            .Where(f => sourceRecordIds.Contains(f.SourceRecordId) && f.LocksSource && !mine.Contains(f.Id))
             .Select(f => f.SourceRecordId).Distinct().ToListAsync(ct)).ToHashSet();
     }
 
@@ -44,12 +47,12 @@ public class EventFactRepository(DynamicDbContext db) : IEventFactRepository
         db.Set<EventFact>().AsNoTracking().Where(f => f.TargetRecordId == targetRecordId).OrderBy(f => f.Id).FirstOrDefaultAsync(ct);
 
     public async Task<HashSet<long>> ListSourceIdsInModuleAsync(long moduleId, CancellationToken ct) =>
-        (await db.Set<EventFact>().AsNoTracking()
+        (await db.Set<EventFact>().AsNoTracking().Where(f => f.LocksSource)
             .Join(db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId), f => f.SourceRecordId, r => r.Id, (f, _) => f.SourceRecordId)
             .Distinct().ToListAsync(ct)).ToHashSet();
 
     public async Task<HashSet<long>> ListSourceIdsInModuleKeyAsync(string moduleKey, CancellationToken ct) =>
-        (await db.Set<EventFact>().AsNoTracking()
+        (await db.Set<EventFact>().AsNoTracking().Where(f => f.LocksSource)
             .Join(db.Set<Record>().AsNoTracking().Where(r => db.Set<Module>().Any(m => m.Key == moduleKey && m.Id == r.ModuleId)),
                 f => f.SourceRecordId, r => r.Id, (f, _) => f.SourceRecordId)
             .Distinct().ToListAsync(ct)).ToHashSet();

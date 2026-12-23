@@ -17,7 +17,11 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
     public static MessageRef EditMessage => MessageRef.Of(MessageText.BookedEditLocked);
     public const string DeleteMessage = "這筆記錄已經產生連動記錄（已記帳），不能刪除；要作廢請轉移到作廢狀態";
 
-    public Task<bool> IsFrozenAsync(long recordId, CancellationToken ct) => facts.AnyBySourceAsync(recordId, ct);
+    /// <summary>已記帳：有鎖來源的事實（s4p3 K-10：佔用效果寫 locksSource: false 的事實不算）。修改、重算、附件、明細手選都看這個。</summary>
+    public Task<bool> IsFrozenAsync(long recordId, CancellationToken ct) => facts.AnyLockingBySourceAsync(recordId, ct);
+
+    /// <summary>刪除守衛：任何事實都算（K-10：不鎖來源的佔用事實也擋刪除，否則佔用帳會指到不存在的記錄）。</summary>
+    public Task<bool> HasFactsAsync(long recordId, CancellationToken ct) => facts.AnyBySourceAsync(recordId, ct);
 
     /// <summary>
     /// 已記帳時仍可寫的註記欄位鍵（fl1 D-10）：表頭模組啟用中、標了 <see cref="Domain.ValueObjects.FieldConfig.EditableAfterBooking"/> 的欄位。

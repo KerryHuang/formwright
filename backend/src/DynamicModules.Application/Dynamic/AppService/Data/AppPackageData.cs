@@ -84,8 +84,9 @@ public record AppPackageData(
     /// 查表 date.orToday 與 value "$id"（C-01 擴充）；36 以下帶了整份拒絕。
     /// 38：gr1 狀態的 editGroups（可修改的群組，K-01）；37 以下帶了整份拒絕。
     /// 39：fl1 欄位 config.editableAfterBooking（入帳後仍可補，F-01）；38 以下帶了整份拒絕。
+    /// 40：s4p3 轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10）；39 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 39;
+    public const int CurrentFormatVersion = 40;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -257,6 +258,9 @@ public record AppConversionLines(
 
     /// <summary>格式 36（s4p1 K-01）：同組各列取最小或最大值寫到目標表頭。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppConversionAggregate>? HeaderFromLines { get; init; }
+
+    /// <summary>格式 40（s4p3 K-09）：數量上限檢查的時機，always（沒寫時）或 onConvert；有寫才匯出。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Limit { get; init; }
 }
 
 /// <summary>
@@ -468,6 +472,12 @@ public record AppEffect(string Code, string Kind, string? Target, string? Each, 
 
     /// <summary>佔用：partial（預設）或 reject。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? OnShort { get; init; }
+
+    /// <summary>格式 40（s4p3 K-10）佔用、釋放：寫 false 時事實照記但不讓來源變成已記帳（修改與重算照常，刪除照舊擋）；省略＝true。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? LocksSource { get; init; }
+
+    /// <summary>格式 40（K-10）佔用：還有未釋放的佔用而擋下修改或刪列時，接在核心訊息後面的做法說明（多語，不帶數量）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public I18nText? InUseHint { get; init; }
 
     /// <summary>格式 22（s2g5 C-08）新增依鍵比對：Fields 是目標模組的限定欄位名，Mode 是 use 或 reject。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppEffectMatch? Match { get; init; }

@@ -35,6 +35,11 @@ public static class EventPackageKeys
             var keyFrom = KeepKey(fx.KeyFrom, old.KeyFrom, ref allocation);
             var amount = KeepKey(fx.Amount, old.Amount, ref allocation);
             var altRatio = KeepKey(fx.AltRatio, old.AltRatio, ref allocation);
+            // 佔用不鎖來源與提示（s4p3 K-10）：設計器只檢視、保存時保留，帶了不同算改
+            var locksSource = fx.LocksSource;
+            if (locksSource is null) locksSource = old.LocksSource;
+            else if (locksSource != old.LocksSource) allocation = true;
+            var inUseHint = KeepKey(fx.InUseHint, old.InUseHint, ref allocation);
             // 新增依鍵比對與命名結果（s2g5 C-08）：結構鍵，由積木包定義
             var match = KeepKey(fx.Match, old.Match, ref locked);
             var asName = KeepKey(fx.As, old.As, ref locked);
@@ -73,7 +78,7 @@ public static class EventPackageKeys
             foreach (var special in old.Set?.Where(x => x.From is { Row: true } or { As: not null } || x.Chain is not null || x.Lookup is not null) ?? [])
                 if (fx.Set?.Any(s => s.To == special.To) != true) locked = true;   // 拿掉 $row 的對應也算改
             return fx with { EachWhere = eachWhere, Set = sets, OfRecordFieldId = ofRecord, KeyFieldId = keyField, KeyFrom = keyFrom, Amount = amount, AltRatio = altRatio,
-                Match = match, As = asName, Lines = lines };
+                LocksSource = locksSource, InUseHint = inUseHint, Match = match, As = asName, Lines = lines };
         }).ToList();
         // 既有佔用與釋放效果的身分（複審 R6，二次複審 F2 收窄）：代碼都要還在，改代碼等於刪掉舊的，不能靠換代碼繞過上面的結構鎖；
         // 另加獨立代碼的效果不算改

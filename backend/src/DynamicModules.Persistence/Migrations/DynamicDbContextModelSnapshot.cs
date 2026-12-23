@@ -1694,6 +1694,10 @@ namespace DynamicModules.Persistence.Migrations
                     b.Property<long>("ItemKey")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("LocksSource")
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("OperationId")
                         .IsRequired()
                         .HasMaxLength(64)

@@ -312,6 +312,9 @@ public class EventValidator(
         CheckMatchAndAs(fx, target, path, errors);
         if (!fx.IsAllocationKind && (fx.KeyFieldId is not null || fx.KeyFrom is not null || fx.Amount is not null || fx.AltRatio is not null || fx.OnShort is not null))
             Err($"{path}.kind", MessageRef.Of(MessageText.EventAllocationTarget));
+        // 佔用不鎖來源（s4p3 K-10）：locksSource 只收 claim、release；inUseHint 只收 claim
+        if (fx.LocksSource is not null && !fx.IsAllocationKind) Err($"{path}.locksSource", "locksSource 只能用在 claim、release 效果");
+        if (fx.InUseHint is not null && fx.Kind != EventEffect.ClaimKind) Err($"{path}.inUseHint", "inUseHint 只能用在 claim 效果");
 
         Module? eachModule = null;
         if (Creates(fx.Kind) && !string.IsNullOrEmpty(fx.Each))

@@ -74,9 +74,9 @@ public partial class IntegrationReconciler
     private static bool DeclaredActive(AppIntegrationDecl decl, string conversionKey) =>
         (decl.Conversions ?? []).FirstOrDefault(x => x.Code == conversionKey)?.Active ?? false;
 
-    /// <summary>轉換的定義、來源與目標模組和宣告不同（名稱、開關、允許超轉比例不算：比例屬於客戶，超轉容許設計 D-08）。</summary>
+    /// <summary>轉換的定義、來源與目標模組和宣告不同（名稱、開關、允許超轉比例、數量上限時機不算：兩者都是設計器可改的客戶政策，超轉容許設計 D-08、s4p3 K-09）。</summary>
     private async Task<bool> ConversionConflictsAsync(Conversion existing, ConversionInput input, CancellationToken ct) =>
-        Serialize(NoEmptySet(existing.Definition).WithTolerance(null)) != Serialize(NoEmptySet(input.Definition).WithTolerance(null))
+        Serialize(NoEmptySet(existing.Definition).WithTolerance(null).WithLimit(null)) != Serialize(NoEmptySet(input.Definition).WithTolerance(null).WithLimit(null))
         || (await modules.GetByKeyAsync(input.SourceModuleKey, includeChildren: false, ct))?.Id != existing.SourceModuleId
         || (await modules.GetByKeyAsync(input.TargetModuleKey, includeChildren: false, ct))?.Id != existing.TargetModuleId;
 
@@ -84,9 +84,9 @@ public partial class IntegrationReconciler
     private static ConversionDefinition NoEmptySet(ConversionDefinition d) =>
         d with { Header = d.Header with { Set = d.Header.Set is { Count: 0 } ? null : d.Header.Set, Same = d.Header.Same is { Count: 0 } ? null : d.Header.Same } };
 
-    /// <summary>照宣告更新整合轉換時保留資料庫現有的允許超轉比例（超轉容許設計 D-08、TD-02）。</summary>
+    /// <summary>照宣告更新整合轉換時保留資料庫現有的允許超轉比例與數量上限時機（超轉容許設計 D-08、TD-02；s4p3 K-09）。</summary>
     private static ConversionInput KeepsTolerance(ConversionInput input, Conversion existing) =>
-        input with { Definition = input.Definition.WithTolerance(existing.Definition.Lines?.TolerancePercent) };
+        input with { Definition = input.Definition.WithTolerance(existing.Definition.Lines?.TolerancePercent).WithLimit(existing.Definition.Lines?.Limit) };
 
     /// <summary>
     /// 照宣告更新整合轉換：宣告沒有 set 時明確送空陣列。更新 handler 收到 null 會保留舊的固定值（設計器不編輯它），

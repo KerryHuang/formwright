@@ -25,6 +25,10 @@ public record ConversionDefinition(List<long> SourceStates, ConversionHeader Hea
     /// <summary>換掉明細轉換的允許超轉比例（比例屬於客戶，超轉容許設計 D-08）；表頭轉換原樣回傳。</summary>
     public ConversionDefinition WithTolerance(decimal? percent) =>
         Lines is { } l ? this with { Lines = l with { TolerancePercent = percent } } : this;
+
+    /// <summary>換掉明細轉換的數量上限時機（s4p3 K-09，設計器可改的政策）；表頭轉換原樣回傳。</summary>
+    public ConversionDefinition WithLimit(string? limit) =>
+        Lines is { } l ? this with { Lines = l with { Limit = limit } } : this;
 }
 
 /// <summary>
@@ -65,6 +69,21 @@ public record ConversionLines(
     /// <summary>同組各列取最小或最大值寫到該張目標表頭（K-01）；null 是不寫。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<ConversionLineAggregate>? HeaderFromLines { get; init; }
+
+    /// <summary>
+    /// 數量上限檢查的時機（s4p3 K-09，格式 40）：null 與 <see cref="LimitAlways"/> 是每次存檔都驗（現行）；
+    /// <see cref="LimitOnConvert"/> 是只在轉換當下限制，轉出後改量、來源量變少都不擋。只管這一條轉換，履約上下限與一般檢查照舊。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Limit { get; init; }
+
+    public const string LimitAlways = "always", LimitOnConvert = "onConvert";
+
+    /// <summary>合法值：沒寫、always、onConvert。</summary>
+    public static bool IsValidLimit(string? limit) => limit is null or LimitAlways or LimitOnConvert;
+
+    /// <summary>轉出後的存檔仍要驗上限（沒寫當 always）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool LimitsOnSave => Limit != LimitOnConvert;
 }
 
 /// <summary>

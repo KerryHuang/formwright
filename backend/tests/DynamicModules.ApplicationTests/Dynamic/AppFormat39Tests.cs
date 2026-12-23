@@ -61,7 +61,7 @@ public class AppFormat39Tests
     [Fact]
     public void Current_format_is_39()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(39);
+        AppPackageData.CurrentFormatVersion.Should().BeGreaterThanOrEqualTo(39);   // s4p3 升到 40，本意是 39 的鍵合法
         AppPackageValidator.AnnotationFormatVersion.Should().Be(39);
     }
 

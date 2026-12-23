@@ -157,6 +157,8 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.CheckService.CheckStage>();
         // s2g4 佔用守衛（Order 12）：用掉別人的佔用量時警告或擋
         services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.AllocationService.AllocationGuardStage>();
+        // s4p3 K-10：佔用不鎖來源時，還有佔用的來源列不能改佔用維度、不能刪（Order 9）
+        services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.AllocationService.AllocationSourceInUseStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.CheckService.CheckStage>());
         // s3b1 期間鎖定：入口檢查、後盾（Order 11，排在同序的跨記錄驗證之後）、自動轉移豁免、請求內對照
         services.AddScoped<Dynamic.PeriodLockService.PeriodLockIndex>();

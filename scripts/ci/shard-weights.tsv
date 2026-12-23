@@ -341,6 +341,7 @@ WebAPITests.Dynamic.AddressMasterTests+Part1	170
 WebAPITests.Dynamic.AddressMasterTests+Part2	28
 WebAPITests.Dynamic.AddressMasterTests+Part3	98
 WebAPITests.Dynamic.AllocationCoreTests	131
+WebAPITests.Dynamic.AllocationSourceTests	8
 WebAPITests.Dynamic.AmendmentTests	68
 WebAPITests.Dynamic.AnnotationPackageGuardTests	30
 WebAPITests.Dynamic.AppBaselineTests	12
@@ -408,6 +409,7 @@ WebAPITests.Dynamic.ClosedModuleTests	15
 WebAPITests.Dynamic.ConcurrentWriteApiTests	4
 WebAPITests.Dynamic.ConversionFixedValueTests	6
 WebAPITests.Dynamic.ConversionGroupByTests	12
+WebAPITests.Dynamic.ConversionLimitTests	5
 WebAPITests.Dynamic.ConversionQuantityStageTests	21
 WebAPITests.Dynamic.ConversionToleranceInventoryTests	31
 WebAPITests.Dynamic.ConversionTolerancePackageTests	17

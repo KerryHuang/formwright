@@ -1,0 +1,44 @@
+{
+  "ConversionLimitInvalid": {
+    "zh-TW": "上限檢查的時機只能是 always 或 onConvert",
+    "en-US": "The limit check timing must be always or onConvert",
+    "th": "ช่วงเวลาตรวจสอบขีดจำกัดต้องเป็น always หรือ onConvert",
+    "vi": "Thời điểm kiểm tra giới hạn chỉ có thể là always hoặc onConvert"
+  },
+  "AllocationSourceInUse": {
+    "zh-TW": "{0}還有佔用 {1}，不能改「{2}」",
+    "en-US": "{0} still has {1} allocated, so \"{2}\" cannot be changed",
+    "th": "{0} ยังมีการจัดสรรอยู่ {1} จึงเปลี่ยน \"{2}\" ไม่ได้",
+    "vi": "{0} vẫn còn phân bổ {1} nên không thể đổi \"{2}\""
+  },
+  "AllocationSourceInUseHidden": {
+    "zh-TW": "{0}還有佔用，不能改「{1}」",
+    "en-US": "{0} still has an allocation, so \"{1}\" cannot be changed",
+    "th": "{0} ยังมีการจัดสรรอยู่ จึงเปลี่ยน \"{1}\" ไม่ได้",
+    "vi": "{0} vẫn còn phân bổ nên không thể đổi \"{1}\""
+  },
+  "AllocationSourceInUseDelete": {
+    "zh-TW": "{0}還有佔用 {1}，不能刪除",
+    "en-US": "{0} still has {1} allocated, so it cannot be deleted",
+    "th": "{0} ยังมีการจัดสรรอยู่ {1} จึงลบไม่ได้",
+    "vi": "{0} vẫn còn phân bổ {1} nên không thể xóa"
+  },
+  "AllocationSourceInUseDeleteHidden": {
+    "zh-TW": "{0}還有佔用，不能刪除",
+    "en-US": "{0} still has an allocation, so it cannot be deleted",
+    "th": "{0} ยังมีการจัดสรรอยู่ จึงลบไม่ได้",
+    "vi": "{0} vẫn còn phân bổ nên không thể xóa"
+  },
+  "AllocationSourceRow": {
+    "zh-TW": "第 {0} 列",
+    "en-US": "Line {0}",
+    "th": "แถวที่ {0}",
+    "vi": "Dòng {0}"
+  },
+  "AllocationSourceHint": {
+    "zh-TW": "{0}。{1}",
+    "en-US": "{0}. {1}",
+    "th": "{0} {1}",
+    "vi": "{0}. {1}"
+  }
+}

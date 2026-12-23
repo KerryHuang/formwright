@@ -543,6 +543,7 @@ public static partial class AppPackageValidator
         Format37Structure(p, fieldNames, errors);
         Format38Structure(p, groupCodes, errors);
         Format39Structure(p, errors);
+        Format40Structure(p, errors);
         FulfillsReferences(p, fieldNames, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);

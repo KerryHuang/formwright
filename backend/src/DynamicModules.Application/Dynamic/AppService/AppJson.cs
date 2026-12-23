@@ -112,6 +112,7 @@ public static class AppJson
         if (Format37KeysInOlderFormat(obj, version) is { Count: > 0 } structure) return Fail(string.Join("；", structure));
         if (Format38KeysInOlderFormat(obj, version) is { Count: > 0 } editGroups) return Fail(string.Join("；", editGroups));
         if (Format39KeysInOlderFormat(obj, version) is { Count: > 0 } annotations) return Fail(string.Join("；", annotations));
+        if (Format40Keys(obj, version) is { Count: > 0 } allocationSource) return Fail(string.Join("；", allocationSource));
         if (NullFieldActive(obj, version) is { Count: > 0 } nullActive) return Fail(string.Join("；", nullActive));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
@@ -678,6 +679,47 @@ public static class AppJson
                     errors.Add($"{at}.config.lookup.value: {need} \"{Domain.ValueObjects.LookupConfig.SelfValue}\"");
             }
         }
+    }
+
+    /// <summary>
+    /// 格式 40（s4p3）：轉換明細的 limit（K-09）、佔用效果的 locksSource 與 inUseHint（K-10）；39 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。
+    /// 40 起也依原始 JSON 驗值：limit 只收字串 always、onConvert，locksSource 只收布林；寫 null 不當成沒寫（只有沒寫 limit 才當 always）。
+    /// </summary>
+    internal static List<string> Format40Keys(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        var need = $"formatVersion {AppPackageValidator.AllocationSourceFormatVersion} 才支援";
+        var older = version < AppPackageValidator.AllocationSourceFormatVersion;
+        var conversions = Objects(obj["conversions"]).Select(c => (At: $"conversions[{Code(c, "code")}]", Conversion: c))
+            .Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["conversions"]).Select(c => (At: $"integrations[{Code(g, "code")}].conversions[{Code(c, "code")}]", Conversion: c))));
+        foreach (var (at, c) in conversions)
+        {
+            if (c["lines"] is not JsonObject lines || !lines.ContainsKey("limit")) continue;
+            if (older) errors.Add($"{at}.lines.limit: {need} limit");
+            else if (lines["limit"] is not JsonValue v || !v.TryGetValue<string>(out var limit) || !Domain.Entities.Dynamic.ConversionLines.IsValidLimit(limit))
+                errors.Add($"{at}.lines.limit: 只能是 always 或 onConvert");
+        }
+        var events = Objects(obj["events"]).Select(e => (At: $"events[{Code(e, "code")}]", Event: e))
+            .Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["events"]).Select(e => (At: $"integrations[{Code(g, "code")}].events[{Code(e, "code")}]", Event: e))));
+        foreach (var (at, e) in events)
+            foreach (var fx in Objects(e["effects"]))
+            {
+                var fat = $"{at}.effects[{Code(fx, "code")}]";
+                if (fx.ContainsKey("locksSource"))
+                {
+                    if (older) errors.Add($"{fat}.locksSource: {need} locksSource");
+                    else if (fx["locksSource"] is not JsonValue b || b.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+                        errors.Add($"{fat}.locksSource: 要寫 true 或 false");
+                }
+                if (fx.ContainsKey("inUseHint"))
+                {
+                    if (older) errors.Add($"{fat}.inUseHint: {need} inUseHint");
+                    else if (fx["inUseHint"] is not JsonObject) errors.Add($"{fat}.inUseHint: 要寫多語文字物件");
+                }
+            }
+        return errors;
     }
 
     /// <summary>格式 39（fl1 F-01）：欄位 config.editableAfterBooking（入帳後仍可補）；38 以下帶了整份拒絕（依原始 JSON，值是 false、null 也算）。</summary>

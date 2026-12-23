@@ -48,6 +48,8 @@ public class ConversionQuantityStage(
         foreach (var conversion in all.OrderBy(c => c.Key, StringComparer.Ordinal))
         {
             var lines = conversion.Definition.Lines;
+            // K-09：只在轉換當下限制的轉換，存檔時不再驗這條轉換的明細數量（轉換執行端照舊扣剩餘量；履約上下限與檢查不受影響）
+            if (lines is { LimitsOnSave: false }) continue;
             var touched = touchedKeys.ContainsKey(conversion.TargetModuleId)
                           || (lines is not null && (keys.Contains(lines.TargetModuleKey) || keys.Contains(lines.SourceModuleKey)));
             // fulfills（s2e §4.5）：本次只寫了該履約欄位的其他來源（另一個積木包的來源記錄）時，轉換的模組都沒碰到，仍要檢查

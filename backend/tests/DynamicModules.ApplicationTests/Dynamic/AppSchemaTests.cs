@@ -159,9 +159,20 @@ public class AppSchemaTests
         }
     }
 
+    /// <summary>格式 40（s4p3）才有的寫法拿掉（對照 AppJson.Format40Keys）：轉換明細的 limit（不寫＝always）、效果的 locksSource 與 inUseHint（不寫＝鎖來源）。</summary>
+    internal static void StripFormat40(JsonNode package)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
+        var conversions = Objects(package["conversions"]).Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["conversions"])));
+        foreach (var lines in conversions.Select(c => c["lines"]).OfType<JsonObject>()) lines.Remove("limit");
+        var events = Objects(package["events"]).Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["events"])));
+        foreach (var fx in events.SelectMany(e => Objects(e["effects"]))) { fx.Remove("locksSource"); fx.Remove("inUseHint"); }
+    }
+
     /// <summary>格式 39（fl1）才有的寫法拿掉（對照 AppJson.Format39KeysInOlderFormat）：欄位 config.editableAfterBooking（不寫＝入帳後照鎖）、一般積木包欄位的 active: false（退役）。</summary>
     internal static void StripFormat39(JsonNode package)
     {
+        StripFormat40(package);
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
         var fields = Objects(package["modules"]).SelectMany(m => Objects(m["blocks"])).SelectMany(b => Objects(b["fields"]))
             .Concat(Objects(package["contributions"]).SelectMany(c => Objects(c["fields"])))

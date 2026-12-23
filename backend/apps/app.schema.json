@@ -198,6 +198,14 @@
         "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore39" } } } } } } }
     },
     {
+      "$comment": "格式 39 以下不收格式 40 的鍵（s4p3）：轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10），與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 39 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "conversions": { "items": { "$ref": "#/$defs/conversionBefore40" } },
+        "integrations": { "items": { "properties": { "conversions": { "items": { "$ref": "#/$defs/conversionBefore40" } }, "events": { "items": { "$ref": "#/$defs/eventBefore40" } } } } },
+        "events": { "items": { "$ref": "#/$defs/eventBefore40" } } } }
+    },
+    {
       "$comment": "一般積木包（非主檔）的模組欄位：格式 38 以下不收 active；格式 39 起只收 false（退役，fl1 I-02）；與伺服器驗證一致",
       "if": { "properties": { "formatVersion": { "maximum": 38 }, "manifest": { "not": { "properties": { "kind": { "const": "master" } }, "required": ["kind"] } } }, "required": ["formatVersion"] },
       "then": { "properties": {
@@ -242,7 +250,7 @@
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -424,6 +432,8 @@
           "properties": { "side": { "enum": ["header", "line"] }, "expr": { "type": "string", "minLength": 1 } } },
         "altRatio": { "type": "object", "additionalProperties": false, "required": ["side", "field"], "description": "格式 21 起：只用在 claim，次數量＝數量 ÷ 這個欄位",
           "properties": { "side": { "enum": ["header", "line"] }, "field": { "type": "string", "minLength": 1 } } },
+        "locksSource": { "type": "boolean", "description": "格式 40 起（s4p3 K-10）：只用在 claim、release。false 時這個效果的事實不凍結來源（來源記錄仍可改、可重跑同步）；改為守佔用帳上鍵為來源列的未釋放量：還有佔用時不能刪來源列、不能改寫入佔用維度的欄位（409 AllocationSourceInUse）。省略等於 true" },
+        "inUseHint": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 }, "description": "格式 40 起（K-10）：只用在 claim 且 locksSource 為 false。來源列還有佔用而被擋下時附在訊息後的多語提示（例如先釋放再改），不得含數量" },
         "onShort": { "enum": ["partial", "reject"], "description": "格式 21 起：只用在 claim。可用量不足時 partial（預設）佔用可用的部分；reject 整筆 409" },
         "match": { "type": "object", "required": ["fields", "mode"], "additionalProperties": false,
           "description": "格式 22 起（s2g5 C-08）：只用在 create。依 fields（目標模組欄位，值取自本效果的 set）找現有未刪除記錄：use 用現有的、不新建；reject 整筆 409 MatchExists",
@@ -517,6 +527,7 @@
               "oneOf": [ { "required": ["row"], "maxProperties": 1 }, { "required": ["field", "to"], "not": { "required": ["row"] } } ] } },
           "headerFromLines": { "type": "array", "minItems": 1, "description": "格式 36 起（s4p1 K-01）：同組各列的 from（來源明細的日期或數字欄位）取最小（min）或最大（max）寫到該張目標表頭的 to；要和 groupBy 一起用。",
             "items": { "type": "object", "required": ["fn", "from", "to"], "additionalProperties": false, "properties": { "fn": { "enum": ["min", "max"] }, "from": { "type": "string" }, "to": { "type": "string" } } } },
+          "limit": { "enum": ["always", "onConvert"], "description": "格式 40 起（s4p3 K-09）：剩餘量上限什麼時候檢查。always（預設、省略同義）建立轉換與之後每次存檔都檢查；onConvert 只在建立轉換時檢查，轉出後改數量（例如超領）不擋。設計器可修改" },
           "tolerancePercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），0～100、小數最多兩位（位數由伺服器檢查）；沒寫或 null 等於 0（不能超過來源數量）。只在建立轉換時套用。" },
           "fulfills": { "type": "string", "description": "格式 15 起：剩餘量扣基準量與其他來源（s2e §4.5）。一般轉換寫 <模組>.<欄位>、整合轉換寫夥伴符號 <積木包 id>/<模組>.<欄位>，模組要等於 lines.sourceModule，欄位要宣告 traceTotal。設計器不能修改。" },
           "subLines": { "type": "object", "required": ["sourceModule", "targetModule", "copy"], "additionalProperties": false,
@@ -658,6 +669,8 @@
       { "properties": { "linePick": { "not": { "anyOf": [ { "required": ["multiple"] }, { "required": ["match"] }, { "required": ["defaults"] } ] } } } },
       { "properties": { "defaultChain": { "items": { "not": { "required": ["when"] } } } } }
     ] } } },
+    "conversionBefore40": { "properties": { "lines": { "if": { "type": "object" }, "then": { "not": { "required": ["limit"] } } } } },
+    "eventBefore40": { "properties": { "effects": { "items": { "not": { "anyOf": [ { "required": ["locksSource"] }, { "required": ["inUseHint"] } ] } } } } },
     "conversionBefore36": { "properties": { "lines": { "if": { "type": "object" }, "then": { "not": { "anyOf": [ { "required": ["groupBy"] }, { "required": ["headerFromLines"] } ] } } } } },
     "conversionBefore32": { "properties": { "lines": { "if": { "type": "object" }, "then": { "not": { "required": ["anyOf"] }, "properties": { "where": { "if": { "type": "object" }, "then": { "not": { "required": ["onEmpty"] } } } } } } } },
     "fieldNoLinePick": { "properties": { "config": { "not": { "required": ["linePick"] } } } },

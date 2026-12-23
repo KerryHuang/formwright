@@ -589,7 +589,8 @@ public partial class EffectApplier(
         facts.Add(new EventFact
         {
             EventKey = run.Event.Key, EffectCode = fx.Code, SourceRecordId = run.SourceRecordId, ItemKey = itemKey,
-            TargetRecordId = targetRecordId, OperationId = operation.OperationId, CreatedTime = time.Now
+            TargetRecordId = targetRecordId, OperationId = operation.OperationId, CreatedTime = time.Now,
+            LocksSource = fx.FactLocksSource   // K-10：記下寫入當時的設定，之後改效果不影響這筆
         });
 
     private async Task CommitFactsAsync(CancellationToken ct)

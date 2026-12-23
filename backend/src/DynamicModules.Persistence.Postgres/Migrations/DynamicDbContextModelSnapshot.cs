@@ -1907,6 +1907,10 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                     b.Property<long>("ItemKey")
                         .HasColumnType("bigint");
 
+                    b.Property<bool>("LocksSource")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("OperationId")
                         .IsRequired()
                         .HasMaxLength(64)

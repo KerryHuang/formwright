@@ -29,6 +29,8 @@ public class EventFactConfiguration : IEntityTypeConfiguration<EventFact>
         b.Property(x => x.EventKey).HasMaxLength(40).IsRequired();
         b.Property(x => x.EffectCode).HasMaxLength(40).IsRequired();
         b.Property(x => x.OperationId).HasMaxLength(64).IsRequired();
+        // s4p3 K-10：既有事實一律鎖來源（欄位預設 true，行為不變）；新寫入一律送實際值（false 不能被當成「沒設」而套用預設）
+        b.Property(x => x.LocksSource).HasDefaultValue(true).ValueGeneratedNever();
         // 同一事件的同一效果對同一來源（與明細列）最多生效一次：重複記帳的最後防線
         b.HasIndex(x => new { x.EventKey, x.EffectCode, x.SourceRecordId, x.ItemKey }).IsUnique();
         b.HasIndex(x => x.SourceRecordId);

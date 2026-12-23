@@ -564,6 +564,37 @@ internal sealed class ConversionQuantityRig(TestApp app)
             Id(srcTitle), Id(lineTitle), qty.Id, Id(dstTitle), dstQty.Id, dstFrom.Id, dstLineFrom.Id, Id(dstLineTitle), draft, @void);
     }
 
+    /// <summary>同一個來源再建一組目標表頭與明細（s4p3 T-P48 (a)：同一來源列的兩條轉換到不同目標），回傳換成新目標的 Chain。</summary>
+    public async Task<Chain> SecondTargetAsync(Chain c)
+    {
+        var dst = await CreateModule(Admin);
+        var dstLine = await CreateModule(Admin);
+        var dstFrom = await AddField(Admin, dst, "reference", new { refTarget = new { kind = "module", key = c.Src }, readOnly = true });
+        var status = await AddField(Admin, dst, "enum");
+        var draft = await OptionAsync(status.Id, "草稿");
+        var @void = await OptionAsync(status.Id, "作廢");
+        await AddField(Admin, dstLine, "reference", new { refTarget = new { kind = "module", key = dst }, relation = "detail" });
+        var dstQty = await AddField(Admin, dstLine, "decimal", new { scale = 2 });
+        var dstLineFrom = await AddField(Admin, dstLine, "integer", new { readOnly = true });
+        foreach (var m in new[] { dst, dstLine }) await Activate(Admin, m);
+        foreach (var m in new[] { dst, dstLine }) app.GrantBusinessGroups(m);
+        var wf = await Admin.PutAsJsonAsync($"{Base}/modules/{dst}/workflow", new
+        {
+            statusFieldId = status.Id, initialOptionId = draft,
+            states = new object[] { new { optionId = draft }, new { optionId = @void, readOnly = true, cancelled = true } },
+            transitions = new[] { new { from = draft, to = @void, groupIds = Array.Empty<long>() } }
+        });
+        wf.StatusCode.Should().Be(HttpStatusCode.OK, await wf.Content.ReadAsStringAsync());
+        var dstTitle = await TitleKey(Admin, dst);
+        var dstLineTitle = await TitleKey(Admin, dstLine);
+        return c with
+        {
+            Dst = dst, DstLine = dstLine, DstTitle = dstTitle, DstQty = dstQty.Key, DstLineTitle = dstLineTitle, DstStatus = status.Key,
+            DstTitleId = Id(dstTitle), DstQtyId = dstQty.Id, DstFromId = dstFrom.Id, DstLineFromId = dstLineFrom.Id, DstLineTitleId = Id(dstLineTitle),
+            Draft = draft, Void = @void
+        };
+    }
+
     /// <summary>除了 mis 與 <paramref name="except"/> 之外的群組都給全部動作（同 <see cref="TestApp.GrantBusinessGroups"/>）。</summary>
     private void Grant(string moduleKey, string? except)
     {
@@ -631,10 +662,10 @@ internal sealed class ConversionQuantityRig(TestApp app)
         db.SaveForTests();
     }
 
-    public async Task<string> DefineAsync(Chain c, bool headerOnly = false, decimal? tolerance = null)
+    public async Task<string> DefineAsync(Chain c, bool headerOnly = false, decimal? tolerance = null, string? limit = null)
     {
         var key = "cv-" + Guid.NewGuid().ToString("N")[..8];
-        var res = await Admin.PostAsJsonAsync($"{Base}/conversions", Body(c, key, headerOnly, active: true, tolerance));
+        var res = await Admin.PostAsJsonAsync($"{Base}/conversions", Body(c, key, headerOnly, active: true, tolerance, limit: limit));
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return key;
     }
@@ -645,6 +676,10 @@ internal sealed class ConversionQuantityRig(TestApp app)
         var res = await Admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(c, key, headerOnly: false, active: false));
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
+
+    /// <summary>設計器改明細轉換的上限檢查時機（s4p3 K-09），回傳原始回應。</summary>
+    public Task<HttpResponseMessage> SetLimitAsync(Chain c, string key, string? limit) =>
+        Admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(c, key, headerOnly: false, active: true, limit: limit));
 
     /// <summary>設計器改明細轉換的允許超轉比例（超轉容許設計 D-01），回傳原始回應。</summary>
     public Task<HttpResponseMessage> SetToleranceAsync(Chain c, string key, decimal? tolerance) =>
@@ -711,7 +746,7 @@ internal sealed class ConversionQuantityRig(TestApp app)
         ? Admin.PostAsJsonAsync($"{Base}/conversions", Body(c, key, headerOnly: false, active: true, fulfills: c.LineQtyId))
         : Admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(c, key, headerOnly: false, active: true, fulfills: c.LineQtyId));
 
-    private static object Body(Chain c, string key, bool headerOnly, bool active, decimal? tolerance = null, long? fulfills = null)
+    private static object Body(Chain c, string key, bool headerOnly, bool active, decimal? tolerance = null, long? fulfills = null, string? limit = null)
     {
         object definition = headerOnly
             ? new
@@ -728,7 +763,7 @@ internal sealed class ConversionQuantityRig(TestApp app)
                     sourceModuleKey = c.SrcLine, targetModuleKey = c.DstLine, sourceLineFieldId = c.DstLineFromId,
                     quantity = new { from = c.LineQtyId, to = c.DstQtyId },
                     copy = new[] { new { from = c.LineTitleId, to = c.DstLineTitleId } },
-                    tolerancePercent = tolerance, fulfillsFieldId = fulfills
+                    tolerancePercent = tolerance, fulfillsFieldId = fulfills, limit
                 }
             };
         return new { key, name = Zh("轉換"), sourceModuleKey = c.Src, targetModuleKey = c.Dst, active, definition };

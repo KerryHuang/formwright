@@ -44,6 +44,8 @@ public class NoBusinessWordsTests
                      Path.Combine(app, "Common", "Behaviors", "AnnotationGuardBehavior.cs"), Path.Combine(app, "Dynamic", "AppService", "AppPackageValidator.V39.cs"),
                      Path.Combine(app, "Dynamic", "FieldService", "Queries", "GetAnnotationEligibility", "GetAnnotationEligibilityHandler.cs"),
                      Path.Combine(app, "Dynamic", "PeriodLockService", "PeriodLockGuard.cs"), Path.Combine(app, "Dynamic", "PeriodLockService", "PeriodLockBackstopStage.cs"),
+                     // s4p3：格式 40（AllocationSourceInUseStage 在 AllocationService，已涵蓋）
+                     Path.Combine(app, "Dynamic", "AppService", "AppPackageValidator.V40.cs"),
                  })
             yield return f;
     }
@@ -104,6 +106,31 @@ public class NoBusinessWordsTests
             Path.Combine(app, "AppService", "AppPackageValidator.V37.cs"),
             Path.Combine(app, "AppService", "Data", "AppEffectJsonConverter.cs"),
             Path.Combine(src, "DynamicModules.WebAPI", "Controllers", "v3", "Dynamic", "StructuresController.cs"),
+        };
+        files.Should().OnlyContain(f => File.Exists(f));
+        var hits = files.SelectMany(f => words.Where(w => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), $@"(?<![A-Za-z]){w}(?![A-Za-z])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Select(w => $"{Path.GetFileName(f)}: {w}")).ToList();
+        hits.Should().BeEmpty();
+    }
+
+    /// <summary>s4p3 T-P41：轉換上限時機（K-09）與佔用不鎖來源（K-10、AllocationSourceInUse）的核心程式不出現工令、物料表、領料、預留這類詞。</summary>
+    [Fact]
+    public void Limit_and_allocation_source_core_contains_no_planning_words()
+    {
+        string[] words = ["工令", "物料表", "領料", "退料", "用料", "預留", "超領", "BOM", "MRP", "workorder", "material", "reserve", "issue"];
+        var src = Path.Combine(Root(), "src");
+        var app = Path.Combine(src, "DynamicModules.Application", "Dynamic");
+        var files = new[]
+        {
+            Path.Combine(app, "AllocationService", "AllocationSourceInUseStage.cs"),
+            Path.Combine(app, "AppService", "AppPackageValidator.V40.cs"),
+            Path.Combine(app, "ConversionService", "ConversionQuantityStage.cs"),
+            Path.Combine(app, "EventService", "EventFactLock.cs"),
+            Path.Combine(app, "EventService", "EventPackageKeys.cs"),
+            Path.Combine(app, "Rollups", "RollupRecalc.cs"),
+            Path.Combine(app, "RecordService", "Commands", "DeleteRecord", "DeleteRecordChecks.cs"),
+            Path.Combine(src, "DynamicModules.Domain", "Entities", "Dynamic", "Conversion.cs"),
+            Path.Combine(src, "DynamicModules.Persistence", "Repositories", "Dynamic", "EffectsRepositories.cs"),
         };
         files.Should().OnlyContain(f => File.Exists(f));
         var hits = files.SelectMany(f => words.Where(w => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), $@"(?<![A-Za-z]){w}(?![A-Za-z])",
