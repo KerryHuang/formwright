@@ -55,30 +55,41 @@ export function enqueueStmts(db: Db, msg: Message, channels: readonly Channel[],
   );
 }
 
-/** 雲端事件推播的 dedupe_key（§6.5：實例:指紋:轉換:重開次數；升級另帶嚴重度，同一次重開可以升兩級）。 */
-export const incidentKey = (inst: string, fp: string, transition: string, reopen: number, extra?: string) =>
-  `inc:${inst}:${fp}:${transition}:${reopen}${extra ? `:${extra}` : ""}`;
+/**
+ * 雲端事件推播的 dedupe_key（§6.5：實例:指紋:轉換:重開次數:這次開啟的時間；升級另帶嚴重度，同一次開啟可以升兩級）。
+ * 重開次數由產品給，事件從快照消失後再出現時不一定會加；少了開啟時間，新提醒會撞到上一次開啟留下的列而寫不進去。
+ */
+export const incidentKey = (inst: string, fp: string, transition: string, reopen: number, openedUtc: string, extra?: string) =>
+  `inc:${inst}:${fp}:${transition}:${reopen}:${openedUtc}${extra ? `:${extra}` : ""}`;
 
-/** 和 incidentKey 成對：實例編號不含冒號、指紋是 16 位十六進位。 */
-const INCIDENT_KEY_RE = /^inc:([^:]+):([0-9a-f]{16}):([a-z]+):/;
+/** 和 incidentKey 成對：實例編號不含冒號、指紋是 16 位十六進位；最後一組是升級後的嚴重度。 */
+const INCIDENT_KEY_RE = /^inc:([^:]+):([0-9a-f]{16}):([a-z]+):.*?(?::(warning|critical))?$/;
+const SEVERITIES = ["info", "warning", "critical"];
 
 /**
  * 雲端事件的推播現在還該不該送（§6.5「送出前重查」）；null＝不是雲端事件的推播，照送。
  * 以排入時間對照事件現況：排入之後結案、消失、被廠商確認，或結案後又重開（opened_utc 重算）的提醒都過時。
- * 確認之後才升級的提醒排入時間較晚，照送。「已結案」則要事件現在仍是結案。
+ * 「已結案」則要事件現在仍是結案。
+ * 升級另看確認當下的嚴重度：排入時間是推送請求開始的時間，處理途中廠商確認的可能還是升級前的嚴重度，
+ * 那樣的確認不算看過這次升級，照送（事件之後又降級的除外）。
  * 不比對重開次數：產品在兩次推送之間結案又重開時，維運中心只更新次數、不另推，比對次數會讓這件事件一則都沒送到。
  */
 function stillDue(key: string, createdUtc: string): Guard | null {
   const m = INCIDENT_KEY_RE.exec(key);
   if (!m) return null;
-  const [, inst, fp, transition] = m as unknown as [string, string, string, string];
-  const base = `SELECT 1 FROM incident WHERE instance_id = ? AND fingerprint = ? AND opened_utc <= ?`;
-  return transition === "resolved"
-    ? { sql: `EXISTS (${base} AND status = 'resolved')`, params: [inst, fp, createdUtc] }
-    : {
-        sql: `EXISTS (${base} AND status != 'resolved' AND (vendor_ack_utc IS NULL OR vendor_ack_utc <= ?))`,
-        params: [inst, fp, createdUtc, createdUtc],
-      };
+  const [, inst, fp, transition, raisedTo] = m as unknown as [string, string, string, string, string | undefined];
+  const base = `SELECT 1 FROM incident i WHERE i.instance_id = ? AND i.fingerprint = ? AND i.opened_utc <= ?`;
+  if (transition === "resolved") return { sql: `EXISTS (${base} AND i.status = 'resolved')`, params: [inst, fp, createdUtc] };
+  const params: Param[] = [inst, fp, createdUtc, createdUtc];
+  let ackedLower = "";
+  if (transition === "escalated" && raisedTo) {
+    const levels = JSON.stringify(SEVERITIES.slice(SEVERITIES.indexOf(raisedTo)));
+    ackedLower = ` OR (i.severity IN (SELECT value FROM json_each(?)) AND NOT EXISTS (
+      SELECT 1 FROM incident_history h WHERE h.instance_id = i.instance_id AND h.fingerprint = i.fingerprint AND h.transition = 'vendorAck'
+         AND h.created_utc = i.vendor_ack_utc AND h.severity IN (SELECT value FROM json_each(?))))`;
+    params.push(levels, levels);
+  }
+  return { sql: `EXISTS (${base} AND i.status != 'resolved' AND (i.vendor_ack_utc IS NULL OR i.vendor_ack_utc <= ?${ackedLower}))`, params };
 }
 
 interface OutboxRow {

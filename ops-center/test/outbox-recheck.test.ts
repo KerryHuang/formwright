@@ -1,6 +1,7 @@
 // 提醒佇列送出前重查事件狀態（設計 §6.5「送出前重查」，#283）。
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ackIncident } from "../src/console/cloud";
 import { runDaily } from "../src/ingest/daily";
 import { runRenotify } from "../src/ingest/push";
 import { Db } from "../src/shared/db";
@@ -45,7 +46,14 @@ function recover(h: Harness): () => string[] {
   return () => h.net.telegram().slice(from).map((c) => (c.body as { text: string }).text);
 }
 const resolvedSnap = (t: number) => snapshot(t, [], { resolved: [{ fingerprint: FP, resolvedUtc: iso(t - 1000), reason: "manual" }] });
-const ack = (at: number) => db().run(`UPDATE incident SET vendor_ack_utc = ?`, iso(at));
+/** 走控制台真正的確認路徑（會記確認當下的嚴重度）。 */
+async function ack(at: number): Promise<void> {
+  const r = await ackIncident({ db: db(), rt: { now: () => at } } as never, { ref: "t" } as never, "c-001", FP);
+  expect(r.status).toBe(200);
+}
+const statesOf = async (suffix: string) =>
+  (await outbox()).filter((o) => o.dedupe_key === `inc:c-001:${FP}:${suffix}` && o.channel === "telegram").map((o) => o.state);
+const reopened = (o: Parameters<typeof item>[0] = {}) => item({ regression: true, ...o });
 
 describe("提醒送出前重查事件狀態（#283）", () => {
   it("正式結案：等重試的提醒不再送，只送「已結案」；沒有原訊息可回覆", async () => {
@@ -124,6 +132,107 @@ describe("提醒送出前重查事件狀態（#283）", () => {
     await flush(h);
     expect(await stateOf("opened:0")).toBe("sent");
     expect(sent()).toHaveLength(1);
+  });
+
+  it.each([["舊提醒已撤下", true], ["舊提醒還在等重試", false]])(
+    "消失後以相同的重開次數再出現：新的「回歸」要送到（%s）", async (_n, drain) => {
+      const h = await openWhileDown();
+      await h.push(snapshot(h.clock.t, []));
+      h.clock.advance(MINUTE);
+      await h.push(snapshot(h.clock.t, [reopened()])); // regressed:0 留在佇列
+      h.clock.advance(MINUTE);
+      await h.push(snapshot(h.clock.t, []));
+      if (drain) {
+        await flush(h);
+        expect(await statesOf("regressed:0")).toEqual(["canceled"]);
+      }
+      h.clock.advance(MINUTE);
+      await h.push(snapshot(h.clock.t, [reopened()]));
+      const sent = recover(h);
+      await flush(h);
+      expect(await statesOf("regressed:0")).toEqual(["canceled", "sent"]);
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]).toContain("回歸");
+    });
+
+  it("消失後以相同的重開次數再出現又升級：這一次開啟的「升級」要送到", async () => {
+    const h = await openWhileDown();
+    await h.push(snapshot(h.clock.t, [item({ severity: "critical" })]));
+    h.clock.advance(MINUTE);
+    await h.push(snapshot(h.clock.t, []));
+    h.clock.advance(MINUTE);
+    await h.push(snapshot(h.clock.t, [reopened({ severity: "info" })]));
+    h.clock.advance(MINUTE);
+    await h.push(snapshot(h.clock.t, [reopened({ severity: "critical" })]));
+    const sent = recover(h);
+    await flush(h);
+    expect(await statesOf("escalated:0:critical")).toEqual(["canceled", "sent"]);
+    expect(sent().filter((x) => x.includes("升級"))).toHaveLength(1);
+  });
+
+  it.each([["重開次數相同", 0], ["重開次數加一", 1]])("結案、回歸、再結案（%s）：只送最後一次的「已結案」", async (_n, reopenCount) => {
+    const h = await openWhileDown();
+    await h.push(resolvedSnap(h.clock.t));
+    h.clock.advance(MINUTE);
+    await h.push(snapshot(h.clock.t, [reopened({ reopenCount })]));
+    h.clock.advance(MINUTE);
+    await h.push(resolvedSnap(h.clock.t));
+    const sent = recover(h);
+    await flush(h);
+    expect((await outbox()).filter((o) => o.dedupe_key.includes(":resolved:")).map((o) => o.state)).toEqual(["canceled", "sent"]);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toContain("已結案");
+  });
+
+  it("推送處理中廠商確認了較低的嚴重度（確認時間晚於升級的排入時間）：升級照送", async () => {
+    const h = await openWhileDown();
+    await ack(h.clock.t + 100); // 推送的時間取自請求開始，寫入時確認已經在資料庫裡
+    await h.push(snapshot(h.clock.t, [item({ severity: "critical" })]));
+    const sent = recover(h);
+    await flush(h);
+    expect(await stateOf("escalated:0:critical")).toBe("sent");
+    expect(sent()).toHaveLength(1);
+  });
+
+  it.each([["同一毫秒確認", 0, "sent"], ["之後才確認", 1, "canceled"]])("升級已寫入、還在等重試：%s", async (_n, later, state) => {
+    const h = await openWhileDown();
+    await h.push(snapshot(h.clock.t, [item({ severity: "critical" })]));
+    await ack(h.clock.t + later);
+    recover(h);
+    await flush(h);
+    expect(await stateOf("escalated:0:critical")).toBe(state);
+    expect(await stateOf("opened:0")).toBe("canceled");
+  });
+
+  it("升級後又降級、再被確認：升級提醒已過時，不送", async () => {
+    const h = await openWhileDown();
+    await h.push(snapshot(h.clock.t, [item({ severity: "critical" })]));
+    h.clock.advance(MINUTE);
+    await h.push(snapshot(h.clock.t, [item()]));
+    await ack(h.clock.t + 1);
+    const sent = recover(h);
+    await flush(h);
+    expect(await stateOf("escalated:0:critical")).toBe("canceled");
+    expect(sent()).toEqual([]);
+  });
+
+  it("dedupe_key 帶這次開啟的時間", async () => {
+    const h = await openWhileDown();
+    await h.push(snapshot(h.clock.t, [item({ severity: "critical" })]));
+    const keys = await rows<{ dedupe_key: string }>(`SELECT dedupe_key FROM notify_outbox WHERE channel = 'telegram' ORDER BY id`);
+    expect(keys.map((k) => k.dedupe_key)).toEqual([
+      `inc:c-001:${FP}:opened:0:${iso(T0)}`, `inc:c-001:${FP}:escalated:0:${iso(T0)}:critical`,
+    ]);
+  });
+
+  it.each([["備援信排入之前", 3], ["備援信排入之後", 4]])("原提醒被廠商確認：備援信不寄（%s確認）", async (_n, rounds) => {
+    const h = await openWhileDown();
+    for (let i = 0; i < rounds; i++) await flush(h);
+    await ack(h.clock.t);
+    await flush(h);
+    await flush(h);
+    expect(h.net.emails()).toHaveLength(0);
+    expect((await outbox()).map((o) => o.state)).toEqual(rounds === 4 ? ["failed", "canceled"] : ["canceled"]);
   });
 
   it.each([

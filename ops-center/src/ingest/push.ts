@@ -345,7 +345,8 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
     if (transition === "opened" || transition === "regressed" || transition === "escalated") {
       const channels = incidentChannels(settings, it.category, severity, muted);
       if (channels.length > 0) {
-        const key = incidentKey(inst.id, it.fingerprint, transition, it.reopenCount, transition === "escalated" ? severity : undefined);
+        const key = incidentKey(inst.id, it.fingerprint, transition, it.reopenCount,
+          transition === "escalated" ? ex!.opened_utc : nowIso, transition === "escalated" ? severity : undefined);
         enqueue = enqueueStmts(db, incidentMessage(env, inst, row, transition, key), channels, now, guard);
         notifiedKey = key;
         lastNotified = nowIso;
@@ -404,7 +405,7 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
       };
       const head = `✅ [${inst.name}] ${CATEGORY_TEXT[ex.category] ?? ex.category}（已結案）`;
       stmts.push(...enqueueStmts(db, {
-        dedupeKey: incidentKey(inst.id, r.fingerprint, "resolved", ex.reopen_count),
+        dedupeKey: incidentKey(inst.id, r.fingerprint, "resolved", ex.reopen_count, ex.opened_utc),
         kind: "incident",
         subject: head,
         body: `${head}\n${titleText(ex.title_key, JSON.parse(ex.title_params) as Record<string, unknown>)}${link(env, inst.id, r.fingerprint)}`,
@@ -552,7 +553,7 @@ export async function runRenotify(c: CronContext): Promise<number> {
     if (channels.length === 0) continue;
     stmts.push(...enqueueStmts(c.db,
       incidentMessage(c.env, { id: r.instance_id, name: r.name }, r, "renotify",
-        incidentKey(r.instance_id, r.fingerprint, "renotify", r.reopen_count, r.last_notified_utc!), r.notified_key ?? undefined),
+        incidentKey(r.instance_id, r.fingerprint, "renotify", r.reopen_count, r.opened_utc, r.last_notified_utc!), r.notified_key ?? undefined),
       channels, now,
       { sql: `EXISTS (SELECT 1 FROM incident WHERE instance_id = ? AND fingerprint = ? AND last_notified_utc = ?)`, params: [r.instance_id, r.fingerprint, nowIso] },
     ));

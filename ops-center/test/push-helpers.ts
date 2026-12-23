@@ -111,7 +111,9 @@ export const historyRows = () =>
   new Db(env.DB).all<{ fingerprint: string; transition: string; severity: string; detail: string | null }>(
     `SELECT fingerprint, transition, severity, detail FROM incident_history ORDER BY id`,
   );
-export const outbox = () =>
-  new Db(env.DB).all<{ dedupe_key: string; channel: string; kind: string; body: string; reply_to_key: string | null; state: string }>(
+/** 去掉雲端事件 dedupe_key 裡的開啟時間，斷言才讀得懂；鍵的完整格式由 outbox-recheck.test.ts 另外驗。 */
+const shortKey = (k: string) => k.replace(/^(inc:[^:]+:[^:]+:[a-z]+:\d+):\d{4}-\d\d-\d\dT[\d:.]+Z/, "$1");
+export const outbox = async () =>
+  (await new Db(env.DB).all<{ dedupe_key: string; channel: string; kind: string; body: string; reply_to_key: string | null; state: string }>(
     `SELECT dedupe_key, channel, kind, body, reply_to_key, state FROM notify_outbox ORDER BY id`,
-  );
+  )).map((o) => ({ ...o, dedupe_key: shortKey(o.dedupe_key), reply_to_key: o.reply_to_key && shortKey(o.reply_to_key) }));
