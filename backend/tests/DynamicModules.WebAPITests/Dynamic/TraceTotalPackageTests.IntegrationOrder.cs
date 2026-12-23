@@ -24,9 +24,9 @@ public partial class TraceTotalPackageTests
         """);
 
     /// <summary>作業多一個整合 aBasis：task.basis 隨 fromPlan 加的 task.planLine 推得。</summary>
-    private static string BasisPartner()
+    private static string BasisPartner(string version = "1.0.0")
     {
-        var root = JsonNode.Parse(P.PartnerPackage(formatVersion: 34))!;
+        var root = JsonNode.Parse(P.PartnerPackage(version: version, formatVersion: 34))!;
         root["integrations"]!.AsArray().Add(JsonNode.Parse($$"""
             { "code": "{{EarlyCode}}", "name": { "zh-TW": "作業依據" },
               "with": [ { "id": "{{P.Owner}}", "modules": ["plan", "plan-line"] } ],
@@ -53,5 +53,57 @@ public partial class TraceTotalPackageTests
 
         var rows = Db(db => db.Set<AppIntegration>().AsNoTracking().OrderBy(x => x.Code).ToList());
         rows.Should().HaveCount(2).And.OnlyContain(r => r.Status == IntegrationStatus.Active, string.Join("；", rows.Select(r => $"{r.Code}={r.Status} {r.Reason}")));
+    }
+
+    /// <summary>舊版作業：兩個整合都在，但 fromPlan 還沒有作業的追溯、aBasis 還沒有依據欄位（只有一個備註），兩者之間沒有相依。</summary>
+    private static string BasisPartnerOld()
+    {
+        var root = JsonNode.Parse(P.PartnerPackage(formatVersion: 34, traceTotals: $$"""
+            [ { "target": "{{P.Owner}}/plan-line.got", "module": "hand-line", "trace": "hand-line.planLine", "sum": "hand-line.qty", "states": ["posted"] } ]
+            """))!;
+        var fields = root["integrations"]![0]!["fields"]!.AsArray();
+        foreach (var f in fields.Where(f => (string?)f!["module"] == "task").ToList()) fields.Remove(f);
+        root["integrations"]!.AsArray().Add(JsonNode.Parse($$"""
+            { "code": "{{EarlyCode}}", "name": { "zh-TW": "作業依據" },
+              "with": [ { "id": "{{P.Owner}}", "modules": ["plan", "plan-line"] } ],
+              "fields": [ { "module": "task", "block": "main", "code": "basisNote", "type": "text", "label": { "zh-TW": "basisNote" }, "config": {} } ] }
+            """));
+        return root.ToJsonString();
+    }
+
+    /// <summary>
+    /// 升級（#518）：新版的 aBasis 追溯新版 fromPlan 才加的欄位。
+    /// 已安裝（<paramref name="installed"/>）時欄位在套用整合項目那一步補上；啟用但還沒安裝時由最後的調和安裝。兩條路都要先做 fromPlan。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Upgrade_EarlierCodeTracesLaterIntegrationNewField_BothActive(bool installed)
+    {
+        await ImportOkAsync(BasisOwner());
+        await ImportOkAsync(BasisPartnerOld());
+        await OpenAsync(P.Owner);
+        await OpenAsync(P.Partner);
+        if (installed)
+            foreach (var code in new[] { EarlyCode, P.Integration })
+            {
+                var on = await _admin.PutAsJsonAsync($"{Apps}/{P.Partner}/integrations/{code}", new { enabled = true });
+                on.StatusCode.Should().Be(HttpStatusCode.OK, await on.Content.ReadAsStringAsync());
+            }
+        else
+            // 啟用端點會當場安裝；直接寫資料庫造出「已啟用、還沒安裝」（同內建套件升級新增的整合：預設啟用）
+            Db(db =>
+            {
+                foreach (var r in db.Set<AppIntegration>()) (r.Enabled, r.Status) = (true, IntegrationStatus.Waiting);
+                return db.SaveChanges();
+            });
+        Db(db => db.Set<AppIntegration>().AsNoTracking().ToList()).Should().HaveCount(2).And.OnlyContain(r => r.Enabled && r.Installed == installed);
+
+        var res = await UpgradePartnerRawAsync(BasisPartner("1.1.0"));
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        var rows = Db(db => db.Set<AppIntegration>().AsNoTracking().OrderBy(x => x.Code).ToList());
+        rows.Should().HaveCount(2).And.OnlyContain(r => r.Status == IntegrationStatus.Active, string.Join("；", rows.Select(r => $"{r.Code}={r.Status} {r.Reason}")));
+        rows.Single(r => r.Code == EarlyCode).ItemsJson.Should().Contain("\"basis\"");
     }
 }

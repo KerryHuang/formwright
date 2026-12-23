@@ -1189,10 +1189,14 @@ public sealed class AppUpgrader(
         var decls = Integrations.IntegrationDeclarations.Parse(app.IntegrationsJson);
         var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id).ToList();
         var appList = await apps.ListAsync(ct);
-        foreach (var item in items)
+        // 照新版宣告的相依順序套（#518）：已安裝的整合在這裡就補新欄位，追溯別的整合新欄位的要排在後面；touched 的順序也是最後調和的順序
+        var ordered = Integrations.IntegrationReconciler.Order(
+            items.Select(item => (Item: item, Decl: n.Integrations.FirstOrDefault(d => d.Code == item.Id["integration:".Length..]))),
+            x => new Integrations.IntegrationOrder.Node(app.Key, x.Decl));
+        foreach (var (item, declared) in ordered)
         {
-            var code = item.Id["integration:".Length..];
-            if (n.Integrations.FirstOrDefault(d => d.Code == code) is not { } decl) continue;
+            if (declared is not { } decl) continue;
+            var code = decl.Code;
             var row = rows.FirstOrDefault(r => r.Code == code);
             if (row is { Installed: true } && await integrations.UpgradeInstalledAsync(app, row, decl, appList, ct) is { } failure)
                 return ServiceResult.Invalid(new Dictionary<string, string[]> { [item.Id] = [failure] });

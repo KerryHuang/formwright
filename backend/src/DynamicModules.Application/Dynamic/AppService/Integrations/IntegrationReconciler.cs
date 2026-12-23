@@ -58,14 +58,18 @@ public partial class IntegrationReconciler(
     public static List<(long AppId, string Code)> Order(IReadOnlyList<App> appList, IReadOnlyList<(long AppId, string Code)> keys)
     {
         var byId = appList.ToDictionary(a => a.Id);
-        var sorted = keys.OrderBy(k => FieldsOnly(byId.GetValueOrDefault(k.AppId), k.Code) ? 0 : 1).ToList();
-        return IntegrationOrder.Sort(sorted.Select(k => new IntegrationOrder.Node(byId[k.AppId].Key,
-            IntegrationDeclarations.TryFind(byId[k.AppId], k.Code).Decl)).ToList())
-            .Select(i => sorted[i]).ToList();
+        return Order(keys, k => new IntegrationOrder.Node(byId[k.AppId].Key, IntegrationDeclarations.TryFind(byId[k.AppId], k.Code).Decl));
     }
 
-    private static bool FieldsOnly(App? app, string code) =>
-        app is not null && IntegrationDeclarations.Find(app, code) is { } d && d.Fields.Count > 0 && d.Events.Count == 0 && d.Checks.Count == 0
+    /// <summary>同一套順序，宣告由呼叫端給（升級套用整合項目時要看新版宣告，還沒寫進應用程式）。</summary>
+    public static List<T> Order<T>(IEnumerable<T> items, Func<T, IntegrationOrder.Node> nodeOf)
+    {
+        var sorted = items.Select(i => (Item: i, Node: nodeOf(i))).OrderBy(x => FieldsOnly(x.Node.Decl) ? 0 : 1).ToList();
+        return IntegrationOrder.Sort(sorted.Select(x => x.Node).ToList()).Select(i => sorted[i].Item).ToList();
+    }
+
+    private static bool FieldsOnly(AppIntegrationDecl? d) =>
+        d is not null && d.Fields.Count > 0 && d.Events.Count == 0 && d.Checks.Count == 0
         && (d.Conversions?.Count ?? 0) == 0 && (d.TraceTotals?.Count ?? 0) == 0;
 
     private async Task<string?> ReconcileOneAsync(long appId, string code, bool retry, CancellationToken ct)
