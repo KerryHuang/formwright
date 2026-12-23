@@ -79,7 +79,23 @@ public class ApprovalBackstopTests : ApprovalTestBase
 
         var edited = await Put(po.Id, new() { [Status] = O(_r.Returned), [$"f_{_r.Memo}"] = JsonDocument.Parse("\"急件\"").RootElement });
         edited.IsConflict.Should().BeTrue();
-        edited.Message.Should().Be("簽核中，不可修改");
+        edited.Message.Should().Be(ApprovalMessages.Pending.Resolve(null));
+    }
+
+    /// <summary>#556：數字以值比較（1 與 1.0 相同）；超出 decimal 範圍的輸入算有變更，仍回 409 不丟例外。</summary>
+    [Theory]
+    [InlineData("100.0", true)]
+    [InlineData("1e2", true)]
+    [InlineData("101", false)]
+    [InlineData("1e30", false)]
+    public async Task Put_Pending_StatusWithNumberField_ComparedByValue(string sent, bool withdrawFirst)
+    {
+        await Rig();
+        var po = await PendingPo(V((_r.Discount, 100)));
+
+        var res = await Put(po.Id, new() { [Status] = O(_r.Returned), [$"f_{_r.Discount}"] = JsonDocument.Parse(sent).RootElement });
+        res.IsConflict.Should().BeTrue();
+        res.Message.Should().Be((withdrawFirst ? ApprovalMessages.WithdrawFirst : ApprovalMessages.Pending).Resolve(null));
     }
 
     [Fact]

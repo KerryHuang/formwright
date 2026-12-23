@@ -35,7 +35,8 @@ public static class AmendGate
         return (x.Value.ValueKind, y.Value.ValueKind) switch
         {
             (JsonValueKind.String, JsonValueKind.String) => x.Value.GetString() == y.Value.GetString(),
-            (JsonValueKind.Number, JsonValueKind.Number) => x.Value.GetDecimal() == y.Value.GetDecimal(),
+            // 超出 decimal 範圍的輸入（如 1e30）比不了就算不同，不丟例外（保存值都過了數字驗證）
+            (JsonValueKind.Number, JsonValueKind.Number) => x.Value.TryGetDecimal(out var dx) && y.Value.TryGetDecimal(out var dy) && dx == dy,
             _ => x.Value.GetRawText() == y.Value.GetRawText(),
         };
     }
