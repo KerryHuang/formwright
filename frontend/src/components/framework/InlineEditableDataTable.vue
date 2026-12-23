@@ -36,8 +36,8 @@ const { t } = useI18n();
 const $q = useQuasar();
 /** 平板寬度放得下的欄數上限（版面技術限制）：超過就跟手機一樣改卡片，表格才不會橫捲。 */
 const TABLET_MAX_COLUMNS = 8;
-/** 容器變寬不到這個量（px）時不換版面：捲軸出現又消失時才不會來回切換。 */
-const GROW_STEP = 20;
+/** 容器變寬不到這個量（px）時不換版面：捲軸出現又消失時才不會來回切換；捲軸寬度在瀏覽器縮到 50% 時約 34px。 */
+const GROW_STEP = 40;
 const root = ref<HTMLElement | null>(null);
 const width = ref(0);
 function measure(w: number) {
@@ -54,7 +54,9 @@ const layout = computed(() => {
 const compact = computed(() => layout.value === 'compact');
 const tableColumns = computed(() => (compact.value ? props.columns.filter((c) => !c.secondary) : props.columns));
 const collapsedColumns = computed(() => (compact.value ? props.columns.filter((c) => c.secondary) : []));
-const collapsedLabels = computed(() => collapsedColumns.value.map((c) => c.label).join(' · '));
+/** 這一列展開區實際看得到的欄：規則隱藏的略過。 */
+const detailColumns = (row: T) => collapsedColumns.value.filter((c) => !props.isCellHidden?.(row, c.name));
+const collapsedLabels = (row: T) => detailColumns(row).map((c) => c.label).join(' · ');
 const uid = useId();
 const labelId = (row: T, name: string) => `${uid}-${props.rowKey(row)}-${name}`;
 
@@ -75,7 +77,7 @@ watch(
 
 /** 收起唯讀欄時，展開中的列（rowKey）；和卡片分開記，新增的列不自動展開。 */
 const detailOpened = ref(new Set<string>());
-const collapsedError = (row: T) => collapsedColumns.value.some((c) => props.hasCellError?.(row, c.name));
+const collapsedError = (row: T) => detailColumns(row).some((c) => props.hasCellError?.(row, c.name));
 const isDetailOpen = (row: T) => collapsedError(row) || detailOpened.value.has(props.rowKey(row));
 function toggleDetail(row: T) {
   if (collapsedError(row)) return;
@@ -148,7 +150,7 @@ watch(() => props.rows.map(props.rowKey), (keys, before) => {
             <td v-if="compact">
               <q-btn
                 flat dense no-caps size="sm" :label="`#${index + 1}`" :icon-right="isDetailOpen(row) ? 'expand_less' : 'expand_more'"
-                :aria-label="`#${index + 1} ${collapsedLabels}`" :title="collapsedLabels" :aria-expanded="isDetailOpen(row)"
+                :aria-label="`#${index + 1} ${collapsedLabels(row)}`" :title="collapsedLabels(row)" :aria-disabled="collapsedError(row) || undefined" :aria-expanded="isDetailOpen(row)"
                 :aria-controls="`${uid}-${rowKey(row)}-detail`" data-testid="row-detail-toggle" @click="toggleDetail(row)"
               />
             </td>
@@ -159,12 +161,10 @@ watch(() => props.rows.map(props.rowKey), (keys, before) => {
           <tr v-if="compact" v-show="isDetailOpen(row)" :id="`${uid}-${rowKey(row)}-detail`" data-testid="row-detail">
             <td :colspan="tableColumns.length + 2">
               <div class="row q-col-gutter-x-md">
-                <template v-for="c in collapsedColumns" :key="c.name">
-                  <div v-if="!isCellHidden?.(row, c.name)" class="col-3 col-lg-2 q-mb-sm" role="group" :aria-label="c.label">
-                    <div :id="labelId(row, c.name)" class="text-caption text-muted" data-cell-label>{{ c.label }}</div>
-                    <div style="overflow-wrap: anywhere"><slot :name="`cell-${c.name}`" :row="row" :index="index" :label-id="labelId(row, c.name)" /></div>
-                  </div>
-                </template>
+                <div v-for="c in detailColumns(row)" :key="c.name" class="col-3 col-lg-2 q-mb-sm" role="group" :aria-label="c.label">
+                  <div :id="labelId(row, c.name)" class="text-caption text-muted" data-cell-label>{{ c.label }}</div>
+                  <div style="overflow-wrap: anywhere"><slot :name="`cell-${c.name}`" :row="row" :index="index" :label-id="labelId(row, c.name)" /></div>
+                </div>
               </div>
             </td>
           </tr>

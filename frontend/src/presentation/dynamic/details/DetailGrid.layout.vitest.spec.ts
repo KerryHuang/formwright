@@ -51,6 +51,11 @@ describe('DetailGrid 放不下時收起唯讀欄（#278）', () => {
     expect(row.text()).toContain('超過訂單數量');
   });
 
+  it('有效期標籤的明細，操作欄算寬一點', async () => {
+    expect(heads(await mountGrid(560))).toHaveLength(5);
+    expect(heads(await mountGrid(560, {}, { dueState: 'expired' }))).toEqual(['品名', '數量']);
+  });
+
   it('記帳後開放手動登記的履約欄位留在表格', async () => {
     expect(heads(await mountGrid(520, { manualOnly: true }, { manualTraceFields: ['f_4'] }))).toEqual(['品名', '數量', '已出貨量']);
   });

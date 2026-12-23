@@ -188,9 +188,8 @@ const hasError = (r: DetailRowState) => Object.keys(props.errors.get(r.uid) ?? {
 
 /** 子表（s2g5 C-05）：每列一顆按鈕開抽屜；有分配描述時顯示「已分配 n／應分配」，不相等時標示。數字是畫面上的子表列合計，存檔時以伺服器彙總為準。 */
 const subs = computed(() => props.detail.details ?? []);
-/** 操作欄大約的寬度（px）：有子表按鈕時較寬，選版面用。 */
-const ACTIONS_WIDTH = 62;
-const SUB_ACTIONS_WIDTH = 120;
+/** 操作欄大約的寬度（px）：有子表按鈕或效期標籤時較寬，選版面用。 */
+const actionsWidth = computed(() => (subs.value.length || visibleRows.value.some((r) => r.dueState) ? 120 : 62));
 const hasCellError = (r: DetailRowState, key: string) => !!props.errors.get(r.uid)?.[key];
 function allocation(r: DetailRowState, sub: SchemaDetail) {
   const a = sub.allocation;
@@ -383,7 +382,7 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
     <InlineEditableDataTable
       :columns="columns" :rows="visibleRows" :row-key="(r) => r.uid" :readonly="readonly"
       :has-error="hasError" :is-cell-hidden="cellHidden" :container-width="containerWidth"
-      :has-cell-error="hasCellError" :actions-width="subs.length ? SUB_ACTIONS_WIDTH : ACTIONS_WIDTH" @add="addRow"
+      :has-cell-error="hasCellError" :actions-width="actionsWidth" @add="addRow"
     >
       <template #summary="{ row }">{{ summaryOf(row) }}</template>
       <template v-for="f in fields" :key="f.key" #[`cell-${f.key}`]="{ row, labelId }">

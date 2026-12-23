@@ -35,7 +35,14 @@ async function resizeTo(w: W, width: number) {
 }
 
 describe('InlineEditableDataTable 放不下時收起唯讀欄（#278）', () => {
-  afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ''; });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = '';
+    if (window.innerWidth === 1366) return;
+    window.innerWidth = 1366;
+    window.dispatchEvent(new Event('resize'));
+    await new Promise((r) => setTimeout(r, 150));
+  });
 
   it('放得下：原本的表格，一欄都不收，沒有展開鈕', async () => {
     const w = mountAt(960);
@@ -77,6 +84,7 @@ describe('InlineEditableDataTable 放不下時收起唯讀欄（#278）', () => 
     const w = mountAt(700, { hasCellError: (r: unknown, name: string) => (r as Row).id === 'b' ? name === 'amount' : name === 'qty' });
     await nextTick();
     expect(shown(w)).toEqual([false, true]);
+    expect(toggles(w).map((b) => b.attributes('aria-disabled'))).toEqual([undefined, 'true']);
     await toggles(w)[1]!.trigger('click');
     expect(shown(w)).toEqual([false, true]);
     await w.setProps({ hasCellError: () => false });
@@ -86,7 +94,16 @@ describe('InlineEditableDataTable 放不下時收起唯讀欄（#278）', () => 
   it('規則隱藏的欄在展開區連欄名一起略過', async () => {
     const w = mountAt(700, { isCellHidden: (_r: unknown, name: string) => name === 'amount' });
     await nextTick();
-    expect(w.findAll('[data-testid="row-detail"]')[0]!.text()).not.toContain('金額');
+    const detail = w.findAll('[data-testid="row-detail"]')[0]!;
+    expect(detail.text()).toContain('已出貨量');
+    expect(detail.text()).not.toContain('金額');
+    expect(toggles(w)[0]!.attributes('aria-label')).toBe('#1 已出貨量');
+  });
+
+  it('錯誤在規則隱藏的欄：展開區沒有東西可看，不強制展開', async () => {
+    const w = mountAt(700, { isCellHidden: (_r: unknown, name: string) => name === 'amount', hasCellError: (_r: unknown, name: string) => name === 'amount' });
+    await nextTick();
+    expect(shown(w)).toEqual([false, false]);
   });
 
   it('按「新增一列」加的列不自動展開', async () => {
@@ -97,11 +114,11 @@ describe('InlineEditableDataTable 放不下時收起唯讀欄（#278）', () => 
     expect(shown(w)).toEqual([false, false, false]);
   });
 
-  it('容器變寬不到 20px 不換版面（捲軸出現又消失），變窄立即換', async () => {
-    const w = mountAt(950);
+  it('容器變寬不到 40px 不換版面（捲軸出現又消失），變窄立即換', async () => {
+    const w = mountAt(935);
     await nextTick();
     expect(heads(w)).toHaveLength(2);
-    await resizeTo(w, 965);
+    await resizeTo(w, 970);
     expect(heads(w)).toHaveLength(2);
     await resizeTo(w, 975);
     expect(heads(w)).toHaveLength(4);
@@ -119,8 +136,5 @@ describe('InlineEditableDataTable 放不下時收起唯讀欄（#278）', () => 
     await nextTick();
     expect(heads(w)).toHaveLength(4);
     expect(w.html()).not.toContain('min-width');
-    window.innerWidth = 1366;
-    window.dispatchEvent(new Event('resize'));
-    await new Promise((r) => setTimeout(r, 150));
   });
 });
