@@ -183,13 +183,13 @@ describe("推播佇列（§6.5）", () => {
     let paused = false;
     // A 認領第一則之後暫停，讓 B 整輪跑完
     class PausingDb extends Db {
-      override async run(sql: string, ...params: (string | number | null)[]): Promise<number> {
-        const n = await super.run(sql, ...params);
-        if (!paused && n === 1 && /SET state = 'sending'/.test(sql)) {
+      override async all<T>(sql: string, ...params: (string | number | null)[]): Promise<T[]> {
+        const r = await super.all<T>(sql, ...params);
+        if (!paused && r.length === 1 && /SET state = 'sending'/.test(sql)) {
           paused = true;
           await processOutbox(b);
         }
-        return n;
+        return r;
       }
     }
     const a = { db: new PausingDb(env.DB), rt: runtime(clockA, net), env: CHANNEL_ENV, settings };

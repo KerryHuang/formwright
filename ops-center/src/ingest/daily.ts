@@ -159,7 +159,7 @@ export async function cleanup(db: Db, s: Settings, now: number, anon?: Db): Prom
     {
       name: "notify_outbox",
       sql: `DELETE FROM notify_outbox WHERE id IN
-              (SELECT id FROM notify_outbox WHERE state IN ('sent', 'failed', 'suppressed') AND created_utc < ? LIMIT ?)`,
+              (SELECT id FROM notify_outbox WHERE state IN ('sent', 'failed', 'suppressed', 'canceled') AND created_utc < ? LIMIT ?)`,
       params: [before(s.int("retention.notifyOutboxDays"))],
     },
     {

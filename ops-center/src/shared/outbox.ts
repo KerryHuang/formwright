@@ -1,7 +1,8 @@
 // 推播佇列（設計 §6.5）：先寫 notify_outbox，再送；失敗照 1、5、15、60 分鐘重試，最多 5 次；
 // 第 5 次失敗改走另一個通道（互為備援）；每小時上限超過的併進下一個整點的摘要。
+// 雲端事件的推播送出前重查事件狀態，過時的標 canceled 不送（#283）。
 
-import type { Db, Stmt } from "./db";
+import type { Db, Param, Stmt } from "./db";
 import { type Channel, sendEmail, sendTelegram, type SendResult } from "./channels";
 import type { ChannelEnv, Runtime } from "./runtime";
 import type { Settings } from "./settings";
@@ -54,6 +55,32 @@ export function enqueueStmts(db: Db, msg: Message, channels: readonly Channel[],
   );
 }
 
+/** 雲端事件推播的 dedupe_key（§6.5：實例:指紋:轉換:重開次數；升級另帶嚴重度，同一次重開可以升兩級）。 */
+export const incidentKey = (inst: string, fp: string, transition: string, reopen: number, extra?: string) =>
+  `inc:${inst}:${fp}:${transition}:${reopen}${extra ? `:${extra}` : ""}`;
+
+/** 和 incidentKey 成對：實例編號不含冒號、指紋是 16 位十六進位。 */
+const INCIDENT_KEY_RE = /^inc:([^:]+):([0-9a-f]{16}):([a-z]+):/;
+
+/**
+ * 雲端事件的推播現在還該不該送（§6.5「送出前重查」）；null＝不是雲端事件的推播，照送。
+ * 以排入時間對照事件現況：排入之後結案、消失、被廠商確認，或結案後又重開（opened_utc 重算）的提醒都過時。
+ * 確認之後才升級的提醒排入時間較晚，照送。「已結案」則要事件現在仍是結案。
+ * 不比對重開次數：產品在兩次推送之間結案又重開時，維運中心只更新次數、不另推，比對次數會讓這件事件一則都沒送到。
+ */
+function stillDue(key: string, createdUtc: string): Guard | null {
+  const m = INCIDENT_KEY_RE.exec(key);
+  if (!m) return null;
+  const [, inst, fp, transition] = m as unknown as [string, string, string, string];
+  const base = `SELECT 1 FROM incident WHERE instance_id = ? AND fingerprint = ? AND opened_utc <= ?`;
+  return transition === "resolved"
+    ? { sql: `EXISTS (${base} AND status = 'resolved')`, params: [inst, fp, createdUtc] }
+    : {
+        sql: `EXISTS (${base} AND status != 'resolved' AND (vendor_ack_utc IS NULL OR vendor_ack_utc <= ?))`,
+        params: [inst, fp, createdUtc, createdUtc],
+      };
+}
+
 interface OutboxRow {
   id: number;
   dedupe_key: string;
@@ -66,6 +93,9 @@ interface OutboxRow {
   state: string;
   attempts: number;
   next_attempt_utc: string;
+  /** 判斷過時用的 dedupe_key 與排入時間：備援訊息取原訊息的，其他取自己的。 */
+  origin_key: string;
+  origin_created_utc: string;
 }
 
 interface ChannelRow {
@@ -89,21 +119,26 @@ export async function processOutbox(c: OutboxContext): Promise<void> {
   await rollHour(c, now);
 
   const due = await c.db.all<OutboxRow>(
-    `SELECT id, dedupe_key, channel, kind, subject, body, silent, reply_to_key, state, attempts, next_attempt_utc
-       FROM notify_outbox
-      WHERE (state = 'pending' AND next_attempt_utc <= ?) OR (state = 'sending' AND next_attempt_utc <= ?)
-      ORDER BY id LIMIT ?`,
+    `SELECT o.id, o.dedupe_key, o.channel, o.kind, o.subject, o.body, o.silent, o.reply_to_key, o.state, o.attempts, o.next_attempt_utc,
+            COALESCE(src.dedupe_key, o.dedupe_key) AS origin_key, COALESCE(src.created_utc, o.created_utc) AS origin_created_utc
+       FROM notify_outbox o
+       LEFT JOIN notify_outbox src ON o.kind = 'failover' AND src.id = CAST(substr(o.dedupe_key, ${FAILOVER_PREFIX.length + 1}) AS INTEGER)
+      WHERE (o.state = 'pending' AND o.next_attempt_utc <= ?) OR (o.state = 'sending' AND o.next_attempt_utc <= ?)
+      ORDER BY o.id LIMIT ?`,
     iso(now), iso(now - STALE_SENDING_MS), SEND_PER_ROUND,
   );
 
   for (const row of due) {
-    // 認領：條件更新，影響 1 列才送（cron 重疊或並行呼叫時不重送）
-    const claimed = await c.db.run(
-      `UPDATE notify_outbox SET state = 'sending', next_attempt_utc = ?
-        WHERE id = ? AND state = ? AND next_attempt_utc = ?`,
-      iso(now), row.id, row.state, row.next_attempt_utc,
+    // 認領：條件更新，回傳 1 列才送（cron 重疊或並行呼叫時不重送）。過時的提醒在同一個陳述式改成 canceled：
+    // 重查與認領之間沒有空隙，也不多一次 D1 查詢（每次呼叫上限 50 次，§6.2）
+    const valid = stillDue(row.origin_key, row.origin_created_utc);
+    const params: Param[] = [...(valid?.params ?? []), iso(now), row.id, row.state, row.next_attempt_utc];
+    const claimed = await c.db.all<{ state: string }>(
+      `UPDATE notify_outbox SET state = ${valid ? `CASE WHEN ${valid.sql} THEN 'sending' ELSE 'canceled' END` : "'sending'"}, next_attempt_utc = ?
+        WHERE id = ? AND state = ? AND next_attempt_utc = ? RETURNING state`,
+      ...params,
     );
-    if (claimed !== 1) continue;
+    if (claimed[0]?.state !== "sending") continue;
 
     // 登入安全通知與摘要本身不受上限（§13.2.8 不能關；摘要就是上限的出口），送出後才計數
     const exempt = row.kind === "login" || row.kind === "digest";
@@ -185,10 +220,13 @@ function other(ch: Channel): Channel {
   return ch === "telegram" ? "email" : "telegram";
 }
 
+/** 備援訊息的 dedupe_key 是前綴＋原訊息的 id。 */
+const FAILOVER_PREFIX = "failover:";
+
 function failoverMessage(row: OutboxRow): Message {
   const name = row.channel === "telegram" ? "Telegram" : "Email";
   return {
-    dedupeKey: `failover:${row.id}`,
+    dedupeKey: `${FAILOVER_PREFIX}${row.id}`,
     kind: "failover",
     subject: `${name} 推播失敗：${row.subject}`,
     body: `${name} 推播連續 ${MAX_ATTEMPTS} 次送不出去，改由這個通道通知。原訊息：\n\n${row.body}`,

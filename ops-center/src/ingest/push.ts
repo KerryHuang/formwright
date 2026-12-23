@@ -5,7 +5,7 @@
 import type { Channel } from "../shared/channels";
 import type { Db, Stmt } from "../shared/db";
 import { CLOCK_SKEW_SECONDS, verifySigned } from "../shared/hmac";
-import { enqueueStmts, type Guard, type Message } from "../shared/outbox";
+import { enqueueStmts, type Guard, incidentKey, type Message } from "../shared/outbox";
 import type { ChannelEnv, Runtime } from "../shared/runtime";
 import limits from "../../../shared/ops-center/limits.json";
 import { parsePushBody, validatePush } from "../shared/push-contract";
@@ -224,10 +224,6 @@ export function incidentMessage(
     replyToKey,
   };
 }
-
-/** 一個轉換的推播 dedupe_key（§6.5：實例:指紋:轉換:重開次數；升級另帶嚴重度，同一次重開可以升兩級）。 */
-export const incidentKey = (inst: string, fp: string, transition: string, reopen: number, extra?: string) =>
-  `inc:${inst}:${fp}:${transition}:${reopen}${extra ? `:${extra}` : ""}`;
 
 async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, keyId: string, snap: Snapshot, now: number): Promise<Response> {
   const db = d.db;
