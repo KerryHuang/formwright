@@ -66,6 +66,22 @@ public class ApprovalBackstopTests : ApprovalTestBase
         other.Message.Should().Be(ApprovalMessages.WithdrawFirst.Resolve(null));
     }
 
+    /// <summary>#556：HTTP 送來的 JSON 不跳脫中文、保存值會跳脫；原封送回的欄位要以值比較，仍算「只改狀態」。</summary>
+    [Fact]
+    public async Task Put_Pending_StatusWithUnchangedNonAsciiField_StillWithdrawFirst()
+    {
+        await Rig();
+        var po = await PendingPo(V((_r.Memo, "急件，請優先")));
+
+        var same = await Put(po.Id, new() { [Status] = O(_r.Returned), [$"f_{_r.Memo}"] = JsonDocument.Parse("\"急件，請優先\"").RootElement });
+        same.IsConflict.Should().BeTrue();
+        same.Message.Should().Be(ApprovalMessages.WithdrawFirst.Resolve(null));
+
+        var edited = await Put(po.Id, new() { [Status] = O(_r.Returned), [$"f_{_r.Memo}"] = JsonDocument.Parse("\"急件\"").RootElement });
+        edited.IsConflict.Should().BeTrue();
+        edited.Message.Should().Be("簽核中，不可修改");
+    }
+
     [Fact]
     public async Task Put_StatusToApprovalTarget_AsAdmin_400()
     {

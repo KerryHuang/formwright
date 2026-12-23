@@ -26,7 +26,8 @@ public static class AmendGate
             .Any(k => !Same(before.GetValueOrDefault(k), after.GetValueOrDefault(k)));
     }
 
-    private static bool Same(JsonElement? a, JsonElement? b)
+    /// <summary>單一欄位值的比較（同 <see cref="HeaderEdited"/>）；簽核中撤回提示（ApprovalGate）也用它。</summary>
+    internal static bool Same(JsonElement? a, JsonElement? b)
     {
         var x = a is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ? a : null;
         var y = b is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ? b : null;

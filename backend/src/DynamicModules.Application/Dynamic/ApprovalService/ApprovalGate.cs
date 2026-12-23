@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.AmendService;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -25,11 +26,9 @@ public sealed class ApprovalGate(IApprovalInstanceRepository instances, ISystemI
 
         if (await instances.GetPendingByRecordAsync(record.Id, ct) is null) return null;
         if (isDelete) return ServiceResult.Conflict(ApprovalMessages.Pending);
-        var changed = (input ?? new Dictionary<string, JsonElement?>()).Where(kv => Raw(kv.Value) != Raw(previous.GetValueOrDefault(kv.Key)))
+        var changed = (input ?? new Dictionary<string, JsonElement?>()).Where(kv => !AmendGate.Same(kv.Value, previous.GetValueOrDefault(kv.Key)))
             .Select(kv => kv.Key).ToList();
         var onlyStatus = !detailsChanged && changed.Count > 0 && changed.All(k => k == key);
         return ServiceResult.Conflict(onlyStatus ? ApprovalMessages.WithdrawFirst : ApprovalMessages.Pending);
     }
-
-    private static string? Raw(JsonElement? v) => v is { ValueKind: not JsonValueKind.Null } e ? e.GetRawText() : null;
 }
