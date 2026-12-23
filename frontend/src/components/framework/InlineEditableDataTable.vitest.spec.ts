@@ -1,12 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import InlineEditableDataTable from './InlineEditableDataTable.vue';
 
 type Row = { id: string; name: string };
+vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 
 function mountTable(readonly = false, width = 1366, hasError?: (r: unknown) => boolean, extraColumns = 0, containerWidth?: number) {
   window.innerWidth = width;

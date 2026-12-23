@@ -9,7 +9,7 @@ export function todayBusiness(now = new Date()): string {
   return businessToday(now);
 }
 
-const COMPUTED = new Set(['formula', 'autonumber', 'rollup']);
+export const COMPUTED = new Set(['formula', 'autonumber', 'rollup']);
 
 function referencedIds(node: ConditionNode, out: number[] = []): number[] {
   if ('all' in node) node.all.forEach((c) => referencedIds(c, out));

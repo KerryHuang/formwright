@@ -18,6 +18,7 @@ import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import type { RuleState } from 'src/domain/dynamic/rule-engine';
 import { isWritable } from 'src/presentation/dynamic/rule-state';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { minWidthOf, secondaryKeys } from './detail-columns';
 import { clearRowChildren, newRowState, notifyParentCleared, rowRuleState, type DetailRowState } from './detail-rows';
 import { applyPreview, useRowPreview } from './use-row-preview';
 import LineMultiPickDialog from './LineMultiPickDialog.vue';
@@ -50,8 +51,12 @@ const { t, locale } = useI18n();
 const $q = useQuasar();
 
 const fields = computed(() => props.detail.fields.filter((f) => f.key !== props.detail.parentFieldKey));
+/** 任何一列有伺服器開放手動登記的履約欄位：要輸入，放不下時也留在表格。 */
+const manualKeys = computed(() => new Set(props.modelValue.flatMap((r) => r.manualTraceFields ?? [])));
+const secondary = computed(() => secondaryKeys(fields.value, manualKeys.value));
 const columns = computed(() => fields.value.map((f) => ({
   name: f.key, label: `${resolveI18n(f.label, locale.value)}${f.config.required ? ' *' : ''}`, ...(isNumericField(f) && { align: 'right' as const }),
+  minWidth: minWidthOf(f), secondary: secondary.value.has(f.key),
 })));
 const visibleRows = computed(() => props.modelValue.filter((r) => !r.deleted));
 const states = computed(() => new Map(visibleRows.value.map((r) => [r.uid, rowRuleState(props.detail, r)])));
@@ -183,6 +188,10 @@ const hasError = (r: DetailRowState) => Object.keys(props.errors.get(r.uid) ?? {
 
 /** 子表（s2g5 C-05）：每列一顆按鈕開抽屜；有分配描述時顯示「已分配 n／應分配」，不相等時標示。數字是畫面上的子表列合計，存檔時以伺服器彙總為準。 */
 const subs = computed(() => props.detail.details ?? []);
+/** 操作欄大約的寬度（px）：有子表按鈕時較寬，選版面用。 */
+const ACTIONS_WIDTH = 62;
+const SUB_ACTIONS_WIDTH = 120;
+const hasCellError = (r: DetailRowState, key: string) => !!props.errors.get(r.uid)?.[key];
 function allocation(r: DetailRowState, sub: SchemaDetail) {
   const a = sub.allocation;
   if (!a) return null;
@@ -373,7 +382,8 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
     </div>
     <InlineEditableDataTable
       :columns="columns" :rows="visibleRows" :row-key="(r) => r.uid" :readonly="readonly"
-      :has-error="hasError" :is-cell-hidden="cellHidden" :container-width="containerWidth" @add="addRow"
+      :has-error="hasError" :is-cell-hidden="cellHidden" :container-width="containerWidth"
+      :has-cell-error="hasCellError" :actions-width="subs.length ? SUB_ACTIONS_WIDTH : ACTIONS_WIDTH" @add="addRow"
     >
       <template #summary="{ row }">{{ summaryOf(row) }}</template>
       <template v-for="f in fields" :key="f.key" #[`cell-${f.key}`]="{ row, labelId }">
