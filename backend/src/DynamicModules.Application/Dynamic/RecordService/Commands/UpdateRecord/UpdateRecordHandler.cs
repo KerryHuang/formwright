@@ -50,8 +50,8 @@ public class UpdateRecordHandler(
                 && !await stateEdit.StatusVisibleAsync(module, record, ct)
             ? request.Values.Where(kv => kv.Key != inputWf.StatusFieldKey).ToDictionary(kv => kv.Key, kv => kv.Value)
             : request.Values;
-        // 簽核中「請先撤回／不可修改」的分辨只看寫得了的欄位：看不到、不能寫的輸入之後一定被丟掉，留著比較會讓回應隨隱藏值不同而能反推它（#555）。
-        // 狀態鍵照上面 effective 的判斷保留（看得到但不可寫照舊被需簽核轉移擋下）
+        // 簽核中「請先撤回／不可修改」與下面「進入變更狀態只能改狀態」的分辨，只看欄位權限可寫的欄位：欄位權限看不到或唯讀的輸入之後一定被丟掉，
+        // 留著比較會讓回應隨隱藏值不同而能反推它（#555）。狀態鍵照上面 effective 的判斷保留（看得到但不可寫照舊被需簽核轉移擋下）
         var writableKeys = RecordValueProcessor.PermittedInput(module, effective, perms, request.SystemKeys).Keys.ToHashSet();
         effective = effective.Where(kv => writableKeys.Contains(kv.Key) || kv.Key == module.Workflow?.StatusFieldKey)
             .ToDictionary(kv => kv.Key, kv => kv.Value);
