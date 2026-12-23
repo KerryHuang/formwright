@@ -38,7 +38,7 @@ public static partial class AppPackageUpgrader
         {
             if (m.Code is null) errors.Add($"modules[{index}].code: 缺少代號");
             for (var i = 0; i < m.Permissions.Count; i++)
-                if (m.Permissions[i].Group is null) errors.Add($"{m.Code}.permissions[{i}]: 缺少 group");
+                if (m.Permissions[i].Group is null) errors.Add($"{m.Code ?? $"modules[{index}]"}.permissions[{i}]: 缺少 group");
         }
         foreach (var g in t.Modules.SelectMany(m => m.Permissions).Select(p => p.Group).OfType<string>().Distinct())
         {
