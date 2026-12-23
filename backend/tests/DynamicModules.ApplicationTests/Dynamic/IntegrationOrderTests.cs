@@ -103,4 +103,18 @@ public class IntegrationOrderTests
     [Fact]
     public void MissingDeclaration_IsKept() =>
         IntegrationOrder.Sort([new("acc", null), Node("acc", "a1")]).Should().Equal(0, 1);
+
+    /// <summary>升級預覽用（#548）：引用到已經在的欄位不算相依，引用到這次才新增的才算。</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void Dependencies_IgnoreFieldsThatAlreadyExist(bool exists, int count)
+    {
+        var picked = Field("line", "pick");
+        IntegrationOrder.Node[] nodes = [Node("acc", "a1", Field("line", "y", """{ "derivedFrom": { "trace": "line.pick" } }""")), Node("acc", "b1", picked)];
+        var existing = exists ? new HashSet<string> { IntegrationOrder.SymbolOf("acc", picked) } : [];
+        var dependencies = IntegrationOrder.Dependencies(nodes, existing);
+        dependencies[0].Should().HaveCount(count);
+        dependencies[1].Should().BeEmpty();
+    }
 }

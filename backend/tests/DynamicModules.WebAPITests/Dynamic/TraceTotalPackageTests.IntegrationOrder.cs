@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -106,4 +107,49 @@ public partial class TraceTotalPackageTests
         rows.Should().HaveCount(2).And.OnlyContain(r => r.Status == IntegrationStatus.Active, string.Join("；", rows.Select(r => $"{r.Code}={r.Status} {r.Reason}")));
         rows.Single(r => r.Code == EarlyCode).ItemsJson.Should().Contain("\"basis\"");
     }
+
+    /// <summary>
+    /// 只勾引用的一方（#548）：預覽要列出被引用的整合要一起勾，單獨送出以缺少相依擋下，不是套用到一半才回欄位不存在；
+    /// 沒引用別人的那個整合可以單獨套用，套完後引用的一方不再有相依、可以單獨補上。
+    /// </summary>
+    [Fact]
+    public async Task Upgrade_IntegrationUsingAnothersNewField_ListsItAsDependency()
+    {
+        await ImportOkAsync(BasisOwner());
+        await ImportOkAsync(BasisPartnerOld());
+        await OpenAsync(P.Owner);
+        await OpenAsync(P.Partner);
+        foreach (var code in new[] { EarlyCode, P.Integration })
+        {
+            var on = await _admin.PutAsJsonAsync($"{Apps}/{P.Partner}/integrations/{code}", new { enabled = true });
+            on.StatusCode.Should().Be(HttpStatusCode.OK, await on.Content.ReadAsStringAsync());
+        }
+        await ImportOkAsync(BasisPartner("1.1.0"));
+
+        const string early = $"integration:{EarlyCode}", later = $"integration:{P.Integration}";
+        var preview = await PreviewPartnerAsync();
+        DependsOn(preview, early).Should().Equal(later);
+        DependsOn(preview, later).Should().BeEmpty();
+
+        var alone = await UpgradeOnlyAsync(preview, early);
+        alone.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await alone.Content.ReadAsStringAsync()).Should().Contain(later).And.NotContain("unbound");
+
+        var first = await UpgradeOnlyAsync(preview, later);
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        preview = await PreviewPartnerAsync();
+        DependsOn(preview, early).Should().BeEmpty("被引用的欄位已經在了");
+        var second = await UpgradeOnlyAsync(preview, early);
+        second.StatusCode.Should().Be(HttpStatusCode.OK, await second.Content.ReadAsStringAsync());
+    }
+
+    private async Task<JsonElement> PreviewPartnerAsync() =>
+        await JsonOf(await _admin.PostAsJsonAsync($"{Apps}/{P.Partner}/upgrade/preview", new { }));
+
+    private static List<string?> DependsOn(JsonElement preview, string id) =>
+        preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id)
+            .GetProperty("dependsOn").EnumerateArray().Select(d => d.GetString()).ToList();
+
+    private Task<HttpResponseMessage> UpgradeOnlyAsync(JsonElement preview, string id) =>
+        _admin.PostAsJsonAsync($"{Apps}/{P.Partner}/upgrade", new { token = preview.GetProperty("token").GetString(), items = new[] { id } });
 }

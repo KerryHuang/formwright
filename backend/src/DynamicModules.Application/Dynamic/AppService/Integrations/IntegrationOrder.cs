@@ -17,16 +17,7 @@ public static class IntegrationOrder
     /// <returns>傳入清單的索引，依調和順序排列。</returns>
     public static List<int> Sort(IReadOnlyList<Node> nodes)
     {
-        // 同一個欄位符號可能由多個整合宣告（套件檢查不擋跨整合重複），全部都算來源；自己也宣告時指的是自己的
-        var providers = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        for (var i = 0; i < nodes.Count; i++)
-            foreach (var f in nodes[i].Decl?.Fields ?? [])
-            {
-                var symbol = $"{nodes[i].AppKey}/{f.Module}.{f.Code}";
-                if (!providers.TryGetValue(symbol, out var list)) providers[symbol] = list = [];
-                list.Add(i);
-            }
-
+        var dependencies = Dependencies(nodes);
         var result = new List<int>(nodes.Count);
         var state = new int[nodes.Count];   // 0 未處理、1 處理中、2 完成
         for (var i = 0; i < nodes.Count; i++) Visit(i);
@@ -36,12 +27,33 @@ public static class IntegrationOrder
         {
             if (state[i] != 0) return;
             state[i] = 1;
-            foreach (var dependency in DependenciesOf(i)) Visit(dependency);
+            foreach (var dependency in dependencies[i]) Visit(dependency);
             state[i] = 2;
             result.Add(i);
         }
+    }
 
-        IEnumerable<int> DependenciesOf(int i)
+    /// <summary>欄位符號：&lt;積木包 id&gt;/&lt;模組&gt;.&lt;欄位&gt;。</summary>
+    public static string SymbolOf(string appKey, AppIntegrationField field) => $"{appKey}/{field.Module}.{field.Code}";
+
+    /// <summary>每個整合引用了哪些別的整合新增的欄位；和傳入清單同順序，內容是傳入清單的索引。</summary>
+    /// <param name="existing">已經在的欄位符號（<see cref="SymbolOf"/>），引用它們不算相依。</param>
+    public static List<SortedSet<int>> Dependencies(IReadOnlyList<Node> nodes, IReadOnlySet<string>? existing = null)
+    {
+        // 同一個欄位符號可能由多個整合宣告（套件檢查不擋跨整合重複），全部都算來源；自己也宣告時指的是自己的
+        var providers = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var i = 0; i < nodes.Count; i++)
+            foreach (var f in nodes[i].Decl?.Fields ?? [])
+            {
+                var symbol = SymbolOf(nodes[i].AppKey, f);
+                if (existing?.Contains(symbol) == true) continue;
+                if (!providers.TryGetValue(symbol, out var list)) providers[symbol] = list = [];
+                list.Add(i);
+            }
+
+        return [.. Enumerable.Range(0, nodes.Count).Select(DependenciesOf)];
+
+        SortedSet<int> DependenciesOf(int i)
         {
             if (nodes[i].Decl is not { } decl) return [];
             var found = new SortedSet<int>();
