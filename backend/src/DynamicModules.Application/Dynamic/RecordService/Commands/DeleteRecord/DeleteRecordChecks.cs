@@ -46,8 +46,10 @@ public sealed class DeleteRecordChecks(
         if (await factLock.IsFrozenAsync(record.Id, ct)) return (null, ServiceResult.Conflict(Dynamic.EventService.EventFactLock.DeleteMessage));
         if (rowVersion is not null && record.RowVersion != rowVersion) return (null, ServiceResult.Stale());
 
+        // 狀態看不到的人收到不帶原因的通用訊息（#546）
         if (module.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(record.ValuesJson)))
-            return (null, ServiceResult.Conflict(MessageRef.Of(MessageText.WorkflowLockedDelete)));
+            return (null, ServiceResult.Conflict(MessageRef.Of(
+                await stateEdit.StatusVisibleAsync(module, record, ct) ? MessageText.WorkflowLockedDelete : MessageText.RecordReadOnly)));
 
         // 追溯守衛（s2e §4.7）：有任何下游（含已取消的）就不能刪，排在一般參照限制之前，訊息才列得出下游單據
         if (await traceGraph.DownstreamAsync(record, module, ct) is { Count: > 0 } downstream)

@@ -101,9 +101,10 @@ public class UpdateRecordHandler(
         if (RuleEngine.Evaluate(module, previous, previous, registry, userIds, time.Today).ReadOnlyAll)
             return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.RecordReadOnly));
 
-        // 狀態機的唯讀狀態：除了狀態欄位，明細也不能動（表頭欄位由 Process 忽略）
+        // 狀態機的唯讀狀態：除了狀態欄位，明細也不能動（表頭欄位由 Process 忽略）；狀態看不到的人收到不帶原因的通用訊息（#546）
         if (module.Workflow is { } wf && wf.IsLocked(previous) && request.Details?.Values.Any(rows => rows.Count > 0) == true)
-            return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.WorkflowLockedDetails));
+            return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(
+                await stateEdit.StatusVisibleAsync(module, record, ct) ? MessageText.WorkflowLockedDetails : MessageText.RecordReadOnly));
 
         // 可手選明細追溯的推得、鎖與凍結（s2e §4.3）排在參照驗證與帶值之前：推得的參照以系統身分驗證，推得的品項仍觸發它自己的帶值
         var input = new Dictionary<string, JsonElement?>(request.Values);
