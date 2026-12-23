@@ -29,6 +29,8 @@ public static class UpgradeClassifier
         ReasonConversionInUse = "conversionInUse", ReasonFiredEffect = "firedEffect", ReasonBackfillLimit = "backfillLimit",
         ReasonLedgerLocked = "ledgerLocked", ReasonLedgerFreeze = "ledgerFreeze", ReasonCodeAmbiguous = "codeAmbiguous",
         ReasonIntegrationConflict = "integrationConflict", ReasonIntegrationUnbound = "integrationUnbound",
+        // #552：引用別的整合宣告的欄位，但那個整合沒安裝、或欄位已不在；Detail 是來源整合的名稱
+        ReasonIntegrationSourceMissing = "integrationSourceMissing",
         // pb1 D-05：狀態已有記錄時改 cancelled（取消類），AffectedRecords 是會改變取消類歸屬的記錄數
         ReasonCancelledInUse = "cancelledInUse",
         // s2e §4.7 規則 3：鎖定下游的狀態有受保護資料時改旗標或拆重開轉移

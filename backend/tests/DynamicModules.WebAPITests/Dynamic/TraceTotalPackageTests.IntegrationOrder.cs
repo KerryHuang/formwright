@@ -145,6 +145,158 @@ public partial class TraceTotalPackageTests
         second.StatusCode.Should().Be(HttpStatusCode.OK, await second.Content.ReadAsStringAsync());
     }
 
+    private const string EarlyId = $"integration:{EarlyCode}", LaterId = $"integration:{P.Integration}", SourceMissing = "integrationSourceMissing";
+
+    /// <summary>
+    /// 來源整合沒安裝（#552）：套用時它只換宣告、不建欄位，一起勾也會回 400，所以引用的一方先標不能勾、說明要先啟用哪個整合；
+    /// 啟用來源（裝的是舊版，還沒有那個欄位）之後就能一起套。
+    /// </summary>
+    [Fact]
+    public async Task Upgrade_SourceIntegrationNotInstalled_BlocksUntilEnabled()
+    {
+        await OpenBasisAsync(BasisPartnerOld(), EarlyCode);
+        await ImportNewerAsync(BasisPartner("1.1.0"));
+
+        var preview = await PreviewPartnerAsync();
+        ReasonOf(preview, EarlyId).Should().Be((false, SourceMissing, "委託單履約"));
+        ReasonOf(preview, LaterId).Applicable.Should().BeTrue();
+
+        await EnableAsync(P.Integration);
+        preview = await PreviewPartnerAsync();
+        ReasonOf(preview, EarlyId).Applicable.Should().BeTrue();
+        DependsOn(preview, EarlyId).Should().Equal(LaterId);
+        await UpgradeOkAsync(preview, EarlyId, LaterId);
+    }
+
+    /// <summary>兩個整合都宣告同一個欄位（#552）：只要一個補得上就能勾，相依只列補得上的那個。</summary>
+    [Fact]
+    public async Task Upgrade_SeveralSources_DependsOnlyOnTheUsableOne()
+    {
+        await OpenBasisAsync(BasisPartnerOld(), EarlyCode, P.Integration);
+        var root = JsonNode.Parse(BasisPartner("1.1.0"))!;
+        var other = root["integrations"]![0]!.DeepClone();
+        other["code"] = "aaOther";
+        other["traceTotals"] = new JsonArray();
+        foreach (var f in other["fields"]!.AsArray().Where(f => (string?)f!["module"] != "task").ToList()) other["fields"]!.AsArray().Remove(f);
+        root["integrations"]!.AsArray().Add(other);
+        await ImportNewerAsync(root.ToJsonString());
+
+        var preview = await PreviewPartnerAsync();
+        ReasonOf(preview, EarlyId).Applicable.Should().BeTrue();
+        DependsOn(preview, EarlyId).Should().Equal(LaterId);
+        await UpgradeOkAsync(preview, EarlyId, LaterId);
+    }
+
+    /// <summary>來源整合自己不能套用時，引用的一方跟著不能勾（#552）。</summary>
+    [Fact]
+    public async Task Upgrade_SourceIntegrationInConflict_BlocksTheBorrower()
+    {
+        await OpenBasisAsync(BasisPartnerOld(), EarlyCode, P.Integration);
+        await ImportNewerAsync(BasisPartner("1.1.0"));
+        var picked = RegisteredField(P.Integration, "hand-line", "planLine");
+        Db(db => db.Set<Field>().Single(f => f.Id == picked).Type = FieldType.Text);
+
+        var preview = await PreviewPartnerAsync();
+        ReasonOf(preview, LaterId).Reason.Should().Be("integrationConflict");
+        ReasonOf(preview, EarlyId).Should().Be((false, "dependsOnBlocked", LaterId));
+    }
+
+    /// <summary>來源整合這版沒改，但它的欄位已經被刪除（#552）：不能只看宣告就當成欄位還在。</summary>
+    [Fact]
+    public async Task Upgrade_SourceFieldDeleted_IsNotTreatedAsPresent()
+    {
+        var old = JsonNode.Parse(BasisPartner())!;
+        var early = old["integrations"]!.AsArray().Single(d => (string?)d!["code"] == EarlyCode)!;
+        early["fields"] = JsonNode.Parse("""[ { "module": "task", "block": "main", "code": "basisNote", "type": "text", "label": { "zh-TW": "basisNote" }, "config": {} } ]""");
+        await OpenBasisAsync(old.ToJsonString(), EarlyCode, P.Integration);
+        await ImportNewerAsync(BasisPartner("1.1.0"));
+        ReasonOf(await PreviewPartnerAsync(), EarlyId).Applicable.Should().BeTrue("欄位還在");
+
+        var picked = RegisteredField(P.Integration, "task", "planLine");
+        Db(db => db.Set<Field>().Remove(db.Set<Field>().Single(f => f.Id == picked)));
+        ReasonOf(await PreviewPartnerAsync(), EarlyId).Should().Be((false, SourceMissing, "委託單履約"));
+    }
+
+    /// <summary>上一版略過來源整合（#552）：宣告停在更早的版本，下一版照樣列出來源、一起勾就能套。</summary>
+    [Fact]
+    public async Task Upgrade_SourceSkippedLastTime_IsStillADependency()
+    {
+        await OpenBasisAsync(BasisPartnerOld(), EarlyCode, P.Integration);
+        var middle = JsonNode.Parse(BasisPartner("1.1.0"))!;
+        var oldEarly = JsonNode.Parse(BasisPartnerOld())!["integrations"]!.AsArray().Single(d => (string?)d!["code"] == EarlyCode)!.DeepClone();
+        oldEarly["name"]!["zh-TW"] = "作業依據二";
+        var list = middle["integrations"]!.AsArray();
+        list.Remove(list.Single(d => (string?)d!["code"] == EarlyCode));
+        list.Add(oldEarly);
+        await ImportNewerAsync(middle.ToJsonString());
+        await UpgradeOkAsync(await PreviewPartnerAsync(), EarlyId);
+
+        await ImportNewerAsync(BasisPartner("1.2.0"));
+        var preview = await PreviewPartnerAsync();
+        DependsOn(preview, EarlyId).Should().Equal(LaterId);
+        await UpgradeOkAsync(preview, EarlyId, LaterId);
+    }
+
+    /// <summary>兩個已安裝的整合這版互相引用對方的新欄位（#552）：套用時誰先都解析不到，預覽就要標不能勾。</summary>
+    [Fact]
+    public async Task Upgrade_IntegrationsBorrowingFromEachOther_AreBlocked()
+    {
+        await OpenBasisAsync(BasisPartnerOld(), EarlyCode, P.Integration);
+        var root = JsonNode.Parse(BasisPartner("1.1.0"))!;
+        var early = root["integrations"]!.AsArray().Single(d => (string?)d!["code"] == EarlyCode)!;
+        early["fields"]!.AsArray().Add(JsonNode.Parse($$"""
+            { "module": "task", "block": "main", "code": "pick2", "type": "reference", "label": { "zh-TW": "pick2" },
+              "config": { "relation": "lineTrace", "refTarget": { "kind": "module", "app": "{{P.Owner}}", "key": "plan-line" },
+                          "linePick": { "headerGuard": { "field": "{{P.Owner}}/plan.status", "in": ["open"] } } } }
+            """));
+        root["integrations"]![0]!["fields"]!.AsArray().Add(JsonNode.Parse($$"""
+            { "module": "task", "block": "main", "code": "basis2", "type": "reference", "label": { "zh-TW": "basis2" },
+              "config": { "readOnly": true, "relation": "lineTrace", "refTarget": { "kind": "module", "app": "{{P.Owner}}", "key": "plan-line" },
+                          "derivedFrom": { "trace": "task.pick2", "field": "{{P.Owner}}/plan-line.basis" } } }
+            """));
+        await ImportNewerAsync(root.ToJsonString());
+
+        var preview = await PreviewPartnerAsync();
+        var reasons = new[] { ReasonOf(preview, EarlyId), ReasonOf(preview, LaterId) };
+        reasons.Should().OnlyContain(r => !r.Applicable);
+        reasons.Select(r => r.Reason).Should().BeEquivalentTo([SourceMissing, "dependsOnBlocked"]);
+    }
+
+    /// <summary>開委託單與作業，啟用（當場安裝）指定的整合。</summary>
+    private async Task OpenBasisAsync(string partner, params string[] enabled)
+    {
+        await ImportOkAsync(BasisOwner());
+        await ImportOkAsync(partner);
+        await OpenAsync(P.Owner);
+        await OpenAsync(P.Partner);
+        foreach (var code in enabled) await EnableAsync(code);
+    }
+
+    private async Task EnableAsync(string code)
+    {
+        var on = await _admin.PutAsJsonAsync($"{Apps}/{P.Partner}/integrations/{code}", new { enabled = true });
+        on.StatusCode.Should().Be(HttpStatusCode.OK, await on.Content.ReadAsStringAsync());
+        Db(db => db.Set<AppIntegration>().AsNoTracking().Single(r => r.Code == code)).Status.Should().Be(IntegrationStatus.Active);
+    }
+
+    private long RegisteredField(string integration, string module, string code) =>
+        IntegrationItems.Parse(Db(db => db.Set<AppIntegration>().AsNoTracking().Single(r => r.Code == integration)).ItemsJson)
+            .Fields.Single(f => f.Module == module && f.Code == code).FieldId;
+
+    private static (bool Applicable, string? Reason, string? Detail) ReasonOf(JsonElement preview, string id)
+    {
+        var item = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id);
+        string? Text(string name) => item.TryGetProperty(name, out var v) ? v.GetString() : null;
+        return (item.GetProperty("applicable").GetBoolean(), Text("reason"), Text("detail"));
+    }
+
+    private async Task UpgradeOkAsync(JsonElement preview, params string[] ids)
+    {
+        var res = await _admin.PostAsJsonAsync($"{Apps}/{P.Partner}/upgrade", new { token = preview.GetProperty("token").GetString(), items = ids });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        Db(db => db.Set<AppIntegration>().AsNoTracking().ToList()).Where(r => r.Installed).Should().OnlyContain(r => r.Status == IntegrationStatus.Active);
+    }
+
     /// <summary>匯入已開啟應用程式的新版本：更新既有的積木包，回 200 不是 201。</summary>
     private async Task ImportNewerAsync(string json)
     {

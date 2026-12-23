@@ -584,6 +584,11 @@ pkg1c 實作補記（2026-11-22）：
   - **沒安裝過**（例如夥伴一直沒開）：只換宣告，之後安裝時照新宣告。
   - 調和不在這一步：§9.1 第 11 步在同一個交易、最後一次 `CommitAsync` 之後才跑（T52）。
 - 相依：擁有者自己的模組與欄位；夥伴的符號（`<應用程式 id>/…`）不在本應用程式的比對項目裡，由上面的 `integrationUnbound` 判斷。
+- **整合之間的欄位相依**（#548、#552）：整合引用同一個積木包的別的整合宣告的欄位時，以「套到這一項時欄位真的在」判斷，不看宣告：
+  - 欄位已登記在已安裝整合的 `ItemsJson`、而且還在模組上 → 沒有相依。
+  - 還沒有 → 要由這次一起套、已安裝、套用順序排在前面的整合補上；多個來源時挑一個能套用的列進 `dependsOn`，來源不能套用就照 `dependsOnBlocked` 連帶。
+  - 沒有來源補得上（來源沒安裝、這版沒列出它、欄位已被刪除、互相引用）→ 不能勾，`integrationSourceMissing`，`detail` 是來源整合的名稱。
+  - 引用的一方自己沒安裝過時只換宣告、套用不會失敗：照樣列相依讓兩個一起換，但不擋。
 
 #### 9.6.3 共用主檔一起更新（Q10、Q25）
 
@@ -602,7 +607,7 @@ pkg1c 實作補記（2026-11-22）：
 
 #### 9.6.4 預覽回應的增補
 
-- **新的原因代碼**（`reason`，不能勾）：`statusFieldChanged`、`unlocksRecords`（附 `affectedRecords`）、`transitionGroups`、`approvalInFlight`（附 `affectedRecords` 為簽核中張數）、`flowInUse`、`priorityTaken`、`approverGroups`（Q27）、`workflowInvalid`（附 `detail`，T47）、`conversionInUse`（附筆數）、`firedEffect`、`backfillLimit`、`ledgerLocked`、`ledgerFreeze`（附筆數）、`integrationConflict`、`integrationUnbound`（附 `detail`，T51）、`dependsOnBlocked`（依賴的項目不能套用，`detail` 是那幾項的 id，§9.6.8 審查修正）。`affectedRecords` 從「只在 `affectsData`」放寬成「這幾個代碼也帶」；項目加選填的 `detail`（字串或物件，給原因文字代入）。
+- **新的原因代碼**（`reason`，不能勾）：`statusFieldChanged`、`unlocksRecords`（附 `affectedRecords`）、`transitionGroups`、`approvalInFlight`（附 `affectedRecords` 為簽核中張數）、`flowInUse`、`priorityTaken`、`approverGroups`（Q27）、`workflowInvalid`（附 `detail`，T47）、`conversionInUse`（附筆數）、`firedEffect`、`backfillLimit`、`ledgerLocked`、`ledgerFreeze`（附筆數）、`integrationConflict`、`integrationUnbound`（附 `detail`，T51）、`integrationSourceMissing`（附 `detail`，#552）、`dependsOnBlocked`（依賴的項目不能套用，`detail` 是那幾項的 id，§9.6.8 審查修正）。`affectedRecords` 從「只在 `affectsData`」放寬成「這幾個代碼也帶」；項目加選填的 `detail`（字串或物件，給原因文字代入）。
 - **新的 `impacts`**（不擋、只說明，T34，主控已定，可推翻）：`[{ code, count?, detail? }]`，畫面在項目下方一行字。代碼：`recordsInState`（新版移除、改成唯讀、或加上需簽核而變成鎖定的狀態上有 N 筆記錄）、`inFlightApprovals`（套用會產生新版本，N 張簽核中的單照原版本走完）、`futureOnly`（事件、檢查、轉換、任務規則只影響之後）、`enablesTasks`（會自動啟用模組的任務）、`autoFilterable`（檢查會自動開欄位的可篩選）、`stateReferenceMoved`（這一項改看新狀態，`detail` 附舊、新狀態，Q26）、`retiredStateReachable`（新版移除的狀態仍可進入，Q26）、`integrationItemsRetired`（新宣告拿掉的事件與檢查，套用時停用，`detail` 是代碼，pkg1d2 審查 S7）。
 - §8.1 的 `blockers` 在 pkg1d2 合併後只剩 `closed`、`exportFailed`、`invalidPackage`、`requiresUpdate`、`requiresApp`、`hostTaken`。
 

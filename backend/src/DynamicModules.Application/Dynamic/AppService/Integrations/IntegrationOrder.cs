@@ -36,30 +36,33 @@ public static class IntegrationOrder
     /// <summary>欄位符號：&lt;積木包 id&gt;/&lt;模組&gt;.&lt;欄位&gt;。</summary>
     public static string SymbolOf(string appKey, AppIntegrationField field) => $"{appKey}/{field.Module}.{field.Code}";
 
-    /// <summary>每個整合引用了哪些別的整合新增的欄位；和傳入清單同順序，內容是傳入清單的索引。</summary>
-    /// <param name="existing">已經在的欄位符號（<see cref="SymbolOf"/>），引用它們不算相依。</param>
-    public static List<SortedSet<int>> Dependencies(IReadOnlyList<Node> nodes, IReadOnlySet<string>? existing = null)
+    /// <summary>每個整合引用了哪些別的整合宣告的欄位；和傳入清單同順序，內容是傳入清單的索引。</summary>
+    public static List<SortedSet<int>> Dependencies(IReadOnlyList<Node> nodes) =>
+        [.. BorrowedFields(nodes).Select(fields => new SortedSet<int>(fields.SelectMany(f => f.Providers)))];
+
+    /// <summary>
+    /// 每個整合引用的「別的整合宣告的欄位」與宣告它的整合（傳入清單的索引）；和傳入清單同順序。
+    /// 同一個欄位符號可能由多個整合宣告（套件檢查不擋跨整合重複），全部都算來源；自己也宣告時指的是自己的，不列。
+    /// </summary>
+    public static List<List<(string Symbol, IReadOnlyList<int> Providers)>> BorrowedFields(IReadOnlyList<Node> nodes)
     {
-        // 同一個欄位符號可能由多個整合宣告（套件檢查不擋跨整合重複），全部都算來源；自己也宣告時指的是自己的
         var providers = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         for (var i = 0; i < nodes.Count; i++)
             foreach (var f in nodes[i].Decl?.Fields ?? [])
             {
                 var symbol = SymbolOf(nodes[i].AppKey, f);
-                if (existing?.Contains(symbol) == true) continue;
                 if (!providers.TryGetValue(symbol, out var list)) providers[symbol] = list = [];
                 list.Add(i);
             }
 
-        return [.. Enumerable.Range(0, nodes.Count).Select(DependenciesOf)];
+        return [.. Enumerable.Range(0, nodes.Count).Select(BorrowedOf)];
 
-        SortedSet<int> DependenciesOf(int i)
+        List<(string, IReadOnlyList<int>)> BorrowedOf(int i)
         {
             if (nodes[i].Decl is not { } decl) return [];
-            var found = new SortedSet<int>();
-            foreach (var symbol in References(decl))
-                if (providers.TryGetValue(symbol.Contains('/') ? symbol : $"{nodes[i].AppKey}/{symbol}", out var list) && !list.Contains(i))
-                    found.UnionWith(list);
+            var found = new List<(string, IReadOnlyList<int>)>();
+            foreach (var symbol in References(decl).Select(s => s.Contains('/') ? s : $"{nodes[i].AppKey}/{s}").Distinct(StringComparer.Ordinal))
+                if (providers.TryGetValue(symbol, out var list) && !list.Contains(i)) found.Add((symbol, list));
             return found;
         }
     }

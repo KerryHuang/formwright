@@ -104,17 +104,18 @@ public class IntegrationOrderTests
     public void MissingDeclaration_IsKept() =>
         IntegrationOrder.Sort([new("acc", null), Node("acc", "a1")]).Should().Equal(0, 1);
 
-    /// <summary>升級預覽用（#548）：引用到已經在的欄位不算相依，引用到這次才新增的才算。</summary>
-    [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 0)]
-    public void Dependencies_IgnoreFieldsThatAlreadyExist(bool exists, int count)
+    /// <summary>升級預覽用（#552）：借用的欄位逐個列出全部來源；自己也宣告的不算借用。</summary>
+    [Fact]
+    public void BorrowedFields_ListEveryProviderPerField()
     {
         var picked = Field("line", "pick");
-        IntegrationOrder.Node[] nodes = [Node("acc", "a1", Field("line", "y", """{ "derivedFrom": { "trace": "line.pick" } }""")), Node("acc", "b1", picked)];
-        var existing = exists ? new HashSet<string> { IntegrationOrder.SymbolOf("acc", picked) } : [];
-        var dependencies = IntegrationOrder.Dependencies(nodes, existing);
-        dependencies[0].Should().HaveCount(count);
-        dependencies[1].Should().BeEmpty();
+        const string traces = """{ "derivedFrom": { "trace": "line.pick" } }""";
+        IntegrationOrder.Node[] nodes = [Node("acc", "a1", Field("line", "y", traces)), Node("acc", "b1", picked), Node("acc", "c1", picked, Field("line", "z", traces))];
+        var borrowed = IntegrationOrder.BorrowedFields(nodes);
+        borrowed[0].Should().ContainSingle();
+        borrowed[0][0].Symbol.Should().Be(IntegrationOrder.SymbolOf("acc", picked));
+        borrowed[0][0].Providers.Should().Equal(1, 2);
+        borrowed[1].Should().BeEmpty();
+        borrowed[2].Should().BeEmpty();
     }
 }
