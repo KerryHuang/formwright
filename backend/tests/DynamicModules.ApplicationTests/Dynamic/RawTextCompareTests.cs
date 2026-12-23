@@ -1,0 +1,89 @@
+using System.Text.Json;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.EventService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Authorization;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.ValueObjects;
+using FluentAssertions;
+
+namespace DynamicModules.ApplicationTests.Dynamic;
+
+/// <summary>
+/// #559：值比較不能退回 JSON 原文。保存值的 JSON 會跳脫非 ASCII（急），HTTP 請求的原文不跳脫；
+/// 不變式：請求原文與保存值「值相同」就判相同，值不同照舊判不同，比不了（超出 decimal 範圍）算不同、不丟例外。
+/// </summary>
+public class RawTextCompareTests
+{
+    private static readonly FieldTypeRegistry Registry = FieldTypeRegistry.CreateDefault();
+    private static readonly RuleContext Ctx = new(new DateOnly(2026, 11, 9), new LocaleContext("zh-TW", ["zh-TW"]), Application.Common.Localization.BuiltinMessageCatalog.Instance);
+
+    private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    /// <summary>保存值：和資料庫一樣，經 Serialize 再 Parse（非 ASCII 已跳脫）。</summary>
+    private static Dictionary<string, JsonElement?> Saved(string key, string json) =>
+        RecordValueProcessor.Parse(RecordValueProcessor.Serialize(new Dictionary<string, JsonElement?> { [key] = J(json) }));
+
+    private static Module Mod() => new()
+    {
+        Blocks = [new Block { Id = 1, Fields =
+        [
+            new Field { Id = 1, Key = "f_1", Type = FieldType.Text, Status = FieldStatus.Active, Config = new FieldConfig() },
+            new Field { Id = 3, Key = "f_3", Type = FieldType.Integer, Status = FieldStatus.Active, Config = new FieldConfig() }
+        ] }]
+    };
+
+    public static TheoryData<string, string, bool> TextCases => new()
+    {
+        { "\"急件\"", "\"急件\"", true },
+        { "\"急件\"", "\"緊急\"", false },
+        { "\"abc\"", "\"abc\"", true },
+        { "\"abc\"", "\"abd\"", false },
+        { "\"😀\"", "\"😀\"", true },
+    };
+
+    [Theory]
+    [MemberData(nameof(TextCases))]
+    public void EventFactLock_ChangedKeys_ComparesTextByValue(string requested, string saved, bool same)
+    {
+        var changed = EventFactLock.ChangedKeys(Mod(), new Dictionary<string, JsonElement?> { ["f_1"] = J(requested) }, Saved("f_1", saved));
+        changed.Should().Equal(same ? [] : ["f_1"]);
+    }
+
+    [Theory]
+    [InlineData("1", "1", true)]
+    [InlineData("1.0", "1", true)]
+    [InlineData("2", "1", false)]
+    [InlineData("1e30", "1", false)]
+    public void EventFactLock_ChangedKeys_ComparesNumbersByValue_AndNeverThrows(string requested, string saved, bool same)
+    {
+        var changed = EventFactLock.ChangedKeys(Mod(), new Dictionary<string, JsonElement?> { ["f_3"] = J(requested) }, Saved("f_3", saved));
+        changed.Should().Equal(same ? [] : ["f_3"]);
+    }
+
+    [Fact]
+    public void SavedJson_EscapesNonAscii_Premise()
+    {
+        // 保存值確實跳脫（前提驗證）：不跳脫就測不到原文比較的問題
+        RecordValueProcessor.Serialize(Saved("f_1", "\"急\"")).Should().Contain("\\u6025");
+    }
+
+    // 凍結欄位：f_1 凍結（Id 1）
+    private static EffectivePermissions Frozen() => new(
+        new HashSet<PermissionAction> { PermissionAction.Add, PermissionAction.Edit }, DataScope.All, RecordScope.All,
+        new HashSet<long>(), new HashSet<long> { 1 }, new HashSet<long>(), "")
+    {
+        Frozen = new Dictionary<long, FieldLock> { [1] = new("crm", new I18nText([new("zh-TW", "客戶關係")])) }
+    };
+
+    [Theory]
+    [MemberData(nameof(TextCases))]
+    public void FrozenField_ComparesTextByValue(string requested, string saved, bool same)
+    {
+        var act = () => RecordValueProcessor.Process(Mod(), new Dictionary<string, JsonElement?> { ["f_1"] = J(requested) }, Saved("f_1", saved),
+            new HashSet<string>(), Registry, Frozen(), Ctx);
+        if (same) act.Should().NotThrow();
+        else act.Should().Throw<FrozenFieldException>();
+    }
+}

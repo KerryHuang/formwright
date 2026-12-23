@@ -120,7 +120,7 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
             .Select(kv => kv.Key).ToList();
     }
 
-    /// <summary>與保存值相同：數字比數值（同位數，10 與 10.000 相同），空與沒有相同，其他比原始文字。</summary>
+    /// <summary>與保存值相同：數字比數值（同位數，10 與 10.000 相同），空與沒有相同，字串比內容，其他比原始文字。</summary>
     internal static bool Same(JsonElement? a, JsonElement? b)
     {
         bool Empty(JsonElement? x) => x is null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } || x is { ValueKind: JsonValueKind.String } s && s.GetString() == "";
@@ -130,6 +130,8 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
         if (a.Value.ValueKind == JsonValueKind.String && b!.Value.ValueKind == JsonValueKind.Number
             && decimal.TryParse(a.Value.GetString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var sx)
             && b.Value.TryGetDecimal(out var sy)) return sx == sy;
+        // 字串比內容：保存的 JSON 會跳脫非 ASCII（急），請求原文不跳脫，不能比原文
+        if (a.Value.ValueKind == JsonValueKind.String && b!.Value.ValueKind == JsonValueKind.String) return a.Value.GetString() == b.Value.GetString();
         return a.Value.GetRawText() == b!.Value.GetRawText();
     }
 }
