@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesTraceTotal;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -110,7 +111,7 @@ public partial class TraceTotalPackageTests
 
     /// <summary>
     /// 只勾引用的一方（#548）：預覽要列出被引用的整合要一起勾，單獨送出以缺少相依擋下，不是套用到一半才回欄位不存在；
-    /// 沒引用別人的那個整合可以單獨套用，套完後引用的一方不再有相依、可以單獨補上。
+    /// 沒引用別人的那個整合可以單獨套用，套完後要等下一版才會再列出略過的那一方（同版號不能再更新），那時已經沒有相依、可以單獨補上。
     /// </summary>
     [Fact]
     public async Task Upgrade_IntegrationUsingAnothersNewField_ListsItAsDependency()
@@ -137,6 +138,7 @@ public partial class TraceTotalPackageTests
 
         var first = await UpgradeOnlyAsync(preview, later);
         first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        await ImportOkAsync(BasisPartner("1.2.0"));
         preview = await PreviewPartnerAsync();
         DependsOn(preview, early).Should().BeEmpty("被引用的欄位已經在了");
         var second = await UpgradeOnlyAsync(preview, early);

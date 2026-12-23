@@ -600,15 +600,16 @@ public sealed class AppUpgradePreviewer(
         var integrationDeps = Integrations.IntegrationOrder.Dependencies(
             [.. n.Integrations.Select(d => new Integrations.IntegrationOrder.Node(app.Key, d))],
             exported.Package.Integrations.SelectMany(d => d.Fields).Select(f => Integrations.IntegrationOrder.SymbolOf(app.Key, f)).ToHashSet(StringComparer.Ordinal));
-        var dependsOnIntegrations = n.Integrations.Select((d, i) => (Id: $"integration:{d.Code}", Deps: integrationDeps[i].Select(k => $"integration:{n.Integrations[k].Code}")))
-            .ToDictionary(x => x.Id, x => x.Deps.Where(listedIds.Contains).ToList(), StringComparer.Ordinal);
+        // 用 ToLookup：這一步在套件驗證之前，代號重複的壞資料要留給驗證回報，不在這裡拋例外
+        var dependsOnIntegrations = n.Integrations.SelectMany((d, i) => integrationDeps[i].Select(k => (Id: $"integration:{d.Code}", Dep: $"integration:{n.Integrations[k].Code}")))
+            .Where(x => listedIds.Contains(x.Dep)).ToLookup(x => x.Id, x => x.Dep, StringComparer.Ordinal);
         List<string> DependsOn(UpgradeItem item)
         {
             var sources = hidden.Where(h => h.Top == item.Id).Select(h => h.Item).Prepend(item).ToList();
             var deps = missing.Where(m => m.Listed != item.Id && sources.Any(s => m.Target.Id != s.Id && UpgradeItems.References(s, m.Target)))
                 .Select(m => m.Listed).Distinct().ToList();
             // 改了寫入方式的事件與讀那個欄位、這次也改了的報表互為相依，一起套或都不套（fl1 審查 P1-05）
-            foreach (var other in (coupled.GetValueOrDefault(item.Id) ?? []).Concat(dependsOnIntegrations.GetValueOrDefault(item.Id) ?? []))
+            foreach (var other in (coupled.GetValueOrDefault(item.Id) ?? []).Concat(dependsOnIntegrations[item.Id]))
                 if (!deps.Contains(other)) deps.Add(other);
             if (promoted.Contains(item.Id) && ListedAncestor(item) is { } block && !deps.Contains(block)) deps.Insert(0, block);
             // 這次才加上需簽核的轉移，依賴目標上的流程（T43 第 2 點）；現況目標上已經有流程時第一趟就能帶，不加
