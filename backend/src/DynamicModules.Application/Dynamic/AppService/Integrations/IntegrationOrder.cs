@@ -18,16 +18,30 @@ public static class IntegrationOrder
     public static List<int> Sort(IReadOnlyList<Node> nodes)
     {
         var dependencies = Dependencies(nodes);
-        var result = new List<int>(nodes.Count);
-        var state = new int[nodes.Count];   // 0 未處理、1 處理中、2 完成
-        for (var i = 0; i < nodes.Count; i++) Visit(i);
+        return DependenciesFirst(nodes.Count, i => dependencies[i]);
+    }
+
+    /// <summary>
+    /// 依項目自己列的相依排（升級套用用預覽算好的 dependsOn，#552）：相依排前面、其餘維持傳入順序；不在清單裡的相依略過。
+    /// </summary>
+    public static List<T> Arrange<T>(IReadOnlyList<T> items, Func<T, string> idOf, Func<T, IEnumerable<string>> dependsOn)
+    {
+        var index = items.Select((item, i) => (Id: idOf(item), i)).ToDictionary(x => x.Id, x => x.i, StringComparer.Ordinal);
+        return [.. DependenciesFirst(items.Count, i => dependsOn(items[i]).Where(index.ContainsKey).Select(id => index[id])).Select(i => items[i])];
+    }
+
+    private static List<int> DependenciesFirst(int count, Func<int, IEnumerable<int>> dependencies)
+    {
+        var result = new List<int>(count);
+        var state = new int[count];   // 0 未處理、1 處理中、2 完成
+        for (var i = 0; i < count; i++) Visit(i);
         return result;
 
         void Visit(int i)
         {
             if (state[i] != 0) return;
             state[i] = 1;
-            foreach (var dependency in dependencies[i]) Visit(dependency);
+            foreach (var dependency in dependencies(i)) Visit(dependency);
             state[i] = 2;
             result.Add(i);
         }

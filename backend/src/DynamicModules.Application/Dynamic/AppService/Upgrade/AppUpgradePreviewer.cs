@@ -738,64 +738,90 @@ public sealed class AppUpgradePreviewer(
     }
 
     /// <summary>
-    /// 整合引用別的整合宣告的欄位（#548、#552）：以「套到這一項時欄位真的在」判斷。欄位已經裝好就沒有相依；
+    /// 整合引用別的整合宣告的欄位（#548、#552）：以「套到這一項時欄位真的在」判斷。欄位套用後仍登記著就沒有相依；
     /// 還沒有的，要由這次一起套、而且已安裝的整合補上（沒安裝過的只換宣告，不建欄位），有多個來源時挑一個能套用的列進相依。
     /// 沒有來源補得上 → integrationSourceMissing（detail 是來源整合的名稱）。
-    /// 引用的一方自己沒安裝過時也只換宣告、不會失敗，照舊列相依讓兩個一起換，安裝時才對得上。
+    /// 套用端照這裡列的相依排先後（<see cref="AppUpgrader"/>），這裡不假設順序：從不缺欄位的開始，補得齊的逐一放行，剩下的就是套不成的。
+    /// 引用的一方自己沒安裝過時也只換宣告、不會失敗：來源能套用就列相依讓兩個一起換，安裝時才對得上；來源不能套用時不列，免得被連帶擋下。
     /// </summary>
     private async Task<List<UpgradeItemResponse>> IntegrationSourcesAsync(App app, AppPackageData n, List<UpgradeItemResponse> source, CancellationToken ct)
     {
-        var nodes = n.Integrations.Select(d => new Integrations.IntegrationOrder.Node(app.Key, d)).ToList();
-        var borrowed = Integrations.IntegrationOrder.BorrowedFields(nodes);
+        var borrowed = Integrations.IntegrationOrder.BorrowedFields(n.Integrations.Select(d => new Integrations.IntegrationOrder.Node(app.Key, d)).ToList());
         if (borrowed.All(b => b.Count == 0) || !source.Any(i => i.Section == "integrations" && i.Applicable)) return source;
 
         var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id && r.Installed).ToList();
+        var existing = await RegisteredFieldsAsync(app, n, rows, source, ct);
+        var missing = borrowed.Select(b => b.Where(x => !existing.Contains(x.Symbol)).ToList()).ToList();
         var installed = rows.Select(r => r.Code).ToHashSet(StringComparer.Ordinal);
-        // 登記過、欄位也還在的才算在：宣告有寫但沒安裝、或欄位被刪掉的都不算
-        var existing = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var fields in rows.SelectMany(r => Integrations.IntegrationItems.TryParse(r.ItemsJson)?.Fields ?? []).GroupBy(f => f.Module, StringComparer.Ordinal))
+        var items = source.ToList();
+        var at = n.Integrations.Select(d => items.FindIndex(x => x.Id == $"integration:{d.Code}")).ToList();
+        var listed = Enumerable.Range(0, at.Count).Where(i => at[i] >= 0).ToList();
+        var upgrading = listed.Where(i => installed.Contains(n.Integrations[i].Code)).ToList();
+
+        var ready = new HashSet<int>();
+        var blocked = upgrading.Where(i => !items[at[i]].Applicable).ToHashSet();
+        var pending = upgrading.Where(i => items[at[i]].Applicable).ToList();
+        while (pending.Count > 0)
+        {
+            var k = pending.FindIndex(i => missing[i].All(b => b.Providers.Any(ready.Contains)));
+            var ok = k >= 0;
+            // 沒有補得齊的了：先處理確定等不到來源的，都沒有就是互相引用，誰先套都解析不到
+            if (!ok) k = pending.FindIndex(i => missing[i].Any(b => !b.Providers.Any(p => ready.Contains(p) || pending.Contains(p))));
+            var next = pending[Math.Max(k, 0)];
+            if (ok) ready.Add(next);
+            else
+            {
+                var unmet = missing[next].Where(b => !b.Providers.Any(ready.Contains)).ToList();
+                var never = unmet.Where(b => !b.Providers.Any(pending.Contains)).ToList();
+                // 來源列出來了、但自己不能套用的，由下面列的相依連帶擋下
+                var absent = (never.Count > 0 ? never : unmet).Where(b => !b.Providers.Any(blocked.Contains)).SelectMany(b => b.Providers).Distinct().Order().ToList();
+                if (absent.Count > 0)
+                    items[at[next]] = items[at[next]] with
+                    {
+                        Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonIntegrationSourceMissing,
+                        Detail = string.Join(messages.Get(requestLocale.Current, MessageText.ListSeparator),
+                            absent.Select(p => n.Integrations[p].Name.Resolve(requestLocale.Current)))
+                    };
+                blocked.Add(next);
+            }
+            pending.Remove(next);
+            Link(next, p => p != next && (ready.Contains(p) || blocked.Contains(p)));
+        }
+        foreach (var i in listed.Except(upgrading).Where(i => items[at[i]].Applicable))
+            Link(i, p => ready.Contains(p) || at[p] >= 0 && !blocked.Contains(p) && items[at[p]].Applicable);
+        return Propagate(items, [], []);
+
+        void Link(int i, Func<int, bool> usable)
+        {
+            var deps = new List<string>(items[at[i]].DependsOn);
+            foreach (var (_, providers) in missing[i])
+                if (providers.Where(usable).Select(p => items[at[p]]).OrderByDescending(x => x.Applicable).ThenByDescending(x => x.DefaultSelected).FirstOrDefault() is { } pick
+                    && !deps.Contains(pick.Id)) deps.Add(pick.Id);
+            items[at[i]] = items[at[i]] with { DependsOn = deps };
+        }
+    }
+
+    /// <summary>
+    /// 套用後仍登記在已安裝整合的欄位符號（宣告有寫但沒安裝、欄位已被刪掉的都不算）。
+    /// 這次能套用、而新宣告已經拿掉的也不算：套用時會取消登記，之後別的整合就解析不到它（欄位改由另一個整合宣告的情形，#552）。
+    /// </summary>
+    private async Task<HashSet<string>> RegisteredFieldsAsync(
+        App app, AppPackageData n, List<AppIntegration> installed, List<UpgradeItemResponse> items, CancellationToken ct)
+    {
+        var kept = installed.SelectMany(r =>
+        {
+            var fields = Integrations.IntegrationItems.TryParse(r.ItemsJson)?.Fields ?? [];
+            return n.Integrations.FirstOrDefault(d => d.Code == r.Code) is { } next && items.Any(i => i.Id == $"integration:{r.Code}" && i.Applicable)
+                ? fields.Where(f => next.Fields.Any(x => x.Module == f.Module && x.Code == f.Code)) : fields;
+        });
+        var symbols = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var fields in kept.GroupBy(f => f.Module, StringComparer.Ordinal))
             if (app.Modules.FirstOrDefault(m => m.Code == fields.Key) is { } member && await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct) is { } module)
             {
                 var ids = module.Blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToHashSet();
-                existing.UnionWith(fields.Where(f => ids.Contains(f.FieldId)).Select(f => $"{app.Key}/{f.Module}.{f.Code}"));
+                symbols.UnionWith(fields.Where(f => ids.Contains(f.FieldId)).Select(f => $"{app.Key}/{f.Module}.{f.Code}"));
             }
-
-        var items = source;
-        // 照套用的順序看：已安裝的一方只能用排在前面的整合補的欄位（互相引用時誰都等不到誰）
-        var earlier = new HashSet<int>();
-        foreach (var i in Integrations.IntegrationOrder.Sort(nodes))
-        {
-            var k = IndexOf(i);
-            if (k >= 0 && items[k].Applicable)
-            {
-                var needsInstalled = installed.Contains(n.Integrations[i].Code);
-                var deps = new List<string>(items[k].DependsOn);
-                var absent = new SortedSet<int>();
-                foreach (var (_, providers) in borrowed[i].Where(b => !existing.Contains(b.Symbol)))
-                {
-                    var usable = providers.Where(p => IndexOf(p) >= 0 && (!needsInstalled || installed.Contains(n.Integrations[p].Code) && earlier.Contains(p)))
-                        .Select(p => items[IndexOf(p)]).ToList();
-                    if (usable.Count > 0)
-                    {
-                        var pick = usable.OrderByDescending(x => x.Applicable).ThenByDescending(x => x.DefaultSelected).First().Id;
-                        if (!deps.Contains(pick)) deps.Add(pick);
-                    }
-                    else if (needsInstalled) absent.UnionWith(providers);
-                }
-                items = [.. items];
-                items[k] = absent.Count == 0 ? items[k] with { DependsOn = deps } : items[k] with
-                {
-                    DependsOn = deps, Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonIntegrationSourceMissing,
-                    Detail = string.Join(messages.Get(requestLocale.Current, MessageText.ListSeparator),
-                        absent.Select(p => n.Integrations[p].Name.Resolve(requestLocale.Current)))
-                };
-                items = Propagate(items, [], []);
-            }
-            earlier.Add(i);
-        }
-        return items;
-
-        int IndexOf(int node) => items.FindIndex(x => x.Id == $"integration:{n.Integrations[node].Code}");
+        return symbols;
     }
 
     /// <summary>整合升級試走的失敗原因若是「已轉出過單據的轉換改了追溯或數量欄位」，拆出轉換代碼與張數；其他回 null。</summary>

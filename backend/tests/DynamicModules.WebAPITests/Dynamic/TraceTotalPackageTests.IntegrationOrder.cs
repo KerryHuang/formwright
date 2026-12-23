@@ -242,6 +242,17 @@ public partial class TraceTotalPackageTests
     public async Task Upgrade_IntegrationsBorrowingFromEachOther_AreBlocked()
     {
         await OpenBasisAsync(BasisPartnerOld(), EarlyCode, P.Integration);
+        await ImportNewerAsync(MutualPartner());
+
+        var preview = await PreviewPartnerAsync();
+        var reasons = new[] { ReasonOf(preview, EarlyId), ReasonOf(preview, LaterId) };
+        reasons.Should().OnlyContain(r => !r.Applicable);
+        reasons.Select(r => r.Reason).Should().BeEquivalentTo([SourceMissing, "dependsOnBlocked"]);
+    }
+
+    /// <summary>兩個整合的宣告互相引用：aBasis 加 pick2、引用 fromPlan 的 planLine；fromPlan 加引用 pick2 的 basis2。</summary>
+    private static string MutualPartner(bool earlyFirst = false)
+    {
         var root = JsonNode.Parse(BasisPartner("1.1.0"))!;
         var early = root["integrations"]!.AsArray().Single(d => (string?)d!["code"] == EarlyCode)!;
         early["fields"]!.AsArray().Add(JsonNode.Parse($$"""
@@ -254,12 +265,100 @@ public partial class TraceTotalPackageTests
               "config": { "readOnly": true, "relation": "lineTrace", "refTarget": { "kind": "module", "app": "{{P.Owner}}", "key": "plan-line" },
                           "derivedFrom": { "trace": "task.pick2", "field": "{{P.Owner}}/plan-line.basis" } } }
             """));
-        await ImportNewerAsync(root.ToJsonString());
+        if (earlyFirst)
+        {
+            var list = root["integrations"]!.AsArray();
+            list.Remove(early);
+            list.Insert(0, early);
+        }
+        return root.ToJsonString();
+    }
+
+    /// <summary>
+    /// 宣告互相引用、但 aBasis 引用的 planLine 早就在了（#552 審查 B1）：真正的相依只有一邊，不論宣告順序都要能一起套，
+    /// 套用端照預覽的相依排，不能先套 fromPlan 而解析不到 pick2。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Upgrade_MutualDeclarationsWithOneFieldAlreadyThere_ApplyInPreviewOrder(bool earlyFirst)
+    {
+        await OpenBasisAsync(BasisPartner(), P.Integration, EarlyCode);
+        await ImportNewerAsync(MutualPartner(earlyFirst));
 
         var preview = await PreviewPartnerAsync();
-        var reasons = new[] { ReasonOf(preview, EarlyId), ReasonOf(preview, LaterId) };
-        reasons.Should().OnlyContain(r => !r.Applicable);
-        reasons.Select(r => r.Reason).Should().BeEquivalentTo([SourceMissing, "dependsOnBlocked"]);
+        ReasonOf(preview, EarlyId).Applicable.Should().BeTrue();
+        ReasonOf(preview, LaterId).Applicable.Should().BeTrue();
+        DependsOn(preview, EarlyId).Should().BeEmpty("planLine 已經在了");
+        DependsOn(preview, LaterId).Should().Equal(EarlyId);
+        await UpgradeOkAsync(preview, EarlyId, LaterId);
+    }
+
+    /// <summary>
+    /// 被引用的欄位改由另一個整合宣告（#552 審查 B2）：原本的整合套用時會取消登記，不能再當成欄位還在。
+    /// 新來源已安裝 → 列成相依、一起勾能套；沒安裝 → 先標不能勾。原本的整合不能套用時欄位不會被取消登記，照舊沒有相依。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Upgrade_FieldMovedToAnotherIntegration_NeedsTheNewSource(bool installed)
+    {
+        const string moved = "cSource", movedId = $"integration:{moved}";
+        static JsonObject Source(string field) => JsonNode.Parse($$"""
+            { "code": "cSource", "name": { "zh-TW": "新來源" }, "with": [ { "id": "{{P.Owner}}", "modules": ["plan", "plan-line"] } ], "fields": [ {{field}} ] }
+            """)!.AsObject();
+        var old = JsonNode.Parse(BasisPartner())!;
+        // 作業的追溯和它推得的表頭（task.plan）一起搬
+        var moving = string.Join(",", old["integrations"]![0]!["fields"]!.AsArray().Where(f => (string?)f!["module"] == "task").Select(f => f!.ToJsonString()));
+        if (installed)
+            old["integrations"]!.AsArray().Add(Source("""{ "module": "task", "block": "main", "code": "cNote", "type": "text", "label": { "zh-TW": "cNote" }, "config": {} }"""));
+        await OpenBasisAsync(old.ToJsonString(), installed ? [P.Integration, EarlyCode, moved] : [P.Integration, EarlyCode]);
+
+        // 新版：fromPlan 不再有作業的追溯（同舊版作業的寫法），改由 cSource 宣告；aBasis 只改名稱
+        var next = JsonNode.Parse(BasisPartnerOld())!;
+        next["manifest"]!["version"] = "1.1.0";
+        var list = next["integrations"]!.AsArray();
+        list.Remove(list.Single(d => (string?)d!["code"] == EarlyCode));
+        var early = JsonNode.Parse(BasisPartner())!["integrations"]!.AsArray().Single(d => (string?)d!["code"] == EarlyCode)!.DeepClone();
+        early["name"]!["zh-TW"] = "作業依據二";
+        list.Add(early);
+        list.Add(Source(moving));
+        await ImportNewerAsync(next.ToJsonString());
+
+        var preview = await PreviewPartnerAsync();
+        ReasonOf(preview, LaterId).Applicable.Should().BeTrue();
+        if (installed)
+        {
+            ReasonOf(preview, EarlyId).Applicable.Should().BeTrue();
+            DependsOn(preview, EarlyId).Should().Equal(movedId);
+            await UpgradeOkAsync(preview, EarlyId, LaterId, movedId);
+            return;
+        }
+        ReasonOf(preview, EarlyId).Should().Be((false, SourceMissing, "新來源"));
+
+        var picked = RegisteredField(P.Integration, "hand-line", "planLine");
+        Db(db => db.Set<Field>().Single(f => f.Id == picked).Type = FieldType.Text);
+        preview = await PreviewPartnerAsync();
+        ReasonOf(preview, LaterId).Reason.Should().Be("integrationConflict");
+        ReasonOf(preview, EarlyId).Applicable.Should().BeTrue("fromPlan 不套，欄位照舊登記著");
+    }
+
+    /// <summary>引用的一方沒安裝過、來源不能套用（#552 審查 B3）：它只換宣告、單獨套用會成功，不連帶擋下。</summary>
+    [Fact]
+    public async Task Upgrade_BorrowerNotInstalled_IsNotBlockedByAConflictedSource()
+    {
+        await OpenBasisAsync(BasisPartnerOld(), P.Integration);
+        await ImportNewerAsync(BasisPartner("1.1.0"));
+        DependsOn(await PreviewPartnerAsync(), EarlyId).Should().Equal([LaterId], "來源能套用時一起換");
+        var picked = RegisteredField(P.Integration, "hand-line", "planLine");
+        Db(db => db.Set<Field>().Single(f => f.Id == picked).Type = FieldType.Text);
+
+        var preview = await PreviewPartnerAsync();
+        ReasonOf(preview, LaterId).Reason.Should().Be("integrationConflict");
+        ReasonOf(preview, EarlyId).Applicable.Should().BeTrue();
+        DependsOn(preview, EarlyId).Should().BeEmpty();
+        var alone = await UpgradeOnlyAsync(preview, EarlyId);
+        alone.StatusCode.Should().Be(HttpStatusCode.OK, await alone.Content.ReadAsStringAsync());
     }
 
     /// <summary>開委託單與作業，啟用（當場安裝）指定的整合。</summary>

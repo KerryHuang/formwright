@@ -1193,6 +1193,8 @@ public sealed class AppUpgrader(
         var ordered = Integrations.IntegrationReconciler.Order(
             items.Select(item => (Item: item, Decl: n.Integrations.FirstOrDefault(d => d.Code == item.Id["integration:".Length..]))),
             x => new Integrations.IntegrationOrder.Node(app.Key, x.Decl));
+        // 宣告互相引用時上面排不出先後（引用已經在的欄位也算一條）：已安裝的以預覽列的相依為準，預覽說能一起勾的才一定套得成（#552）
+        ordered = Integrations.IntegrationOrder.Arrange(ordered, x => x.Item.Id, x => x.Item.DependsOn);
         foreach (var (item, declared) in ordered)
         {
             if (declared is not { } decl) continue;

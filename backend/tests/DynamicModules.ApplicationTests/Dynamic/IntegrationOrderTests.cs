@@ -104,6 +104,14 @@ public class IntegrationOrderTests
     public void MissingDeclaration_IsKept() =>
         IntegrationOrder.Sort([new("acc", null), Node("acc", "a1")]).Should().Equal(0, 1);
 
+    /// <summary>升級套用用（#552）：照項目自己列的相依排，其餘維持傳入順序；沒勾選的相依略過。</summary>
+    [Fact]
+    public void Arrange_PutsListedDependenciesFirst_AndIgnoresTheRest()
+    {
+        (string Id, string[] DependsOn)[] items = [("a", ["c", "field:x"]), ("b", []), ("c", ["d"]), ("d", [])];
+        IntegrationOrder.Arrange(items, x => x.Id, x => x.DependsOn).Select(x => x.Id).Should().Equal("d", "c", "a", "b");
+    }
+
     /// <summary>升級預覽用（#552）：借用的欄位逐個列出全部來源；自己也宣告的不算借用。</summary>
     [Fact]
     public void BorrowedFields_ListEveryProviderPerField()
