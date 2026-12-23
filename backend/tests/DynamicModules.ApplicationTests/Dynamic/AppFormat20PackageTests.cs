@@ -56,7 +56,7 @@ public class AppFormat20PackageTests
     private static JsonNode Production(JsonNode p) => p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromProduction")!;
 
     private static JsonNode WorkorderGuard(JsonNode p) =>
-        Production(p)["fields"]!.AsArray().Single(f => (string?)f!["module"] == "issue")!["config"]!["refGuard"]!;
+        Production(p)["fields"]!.AsArray().Single(f => (string?)f!["module"] == "issue" && (string?)f["code"] == "workOrder")!["config"]!["refGuard"]!;
 
     [Fact]
     public void IntegrationRefGuard_MustPointToTargetModule_WithOptions()

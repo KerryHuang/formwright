@@ -425,7 +425,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var inventory = await PreviewAsync(admin, "inventory");
         var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.7.0");   // fl1 出貨單簽收註記；4.6.0 是 s4p1 拿掉安全庫存（4.5.0 是 s3c6 進貨明細加已開票量、4.4.0 是 s3c4 出貨明細）
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.8.0");   // s4p3 工令轉領料單與用料預留；4.7.0 是 fl1 出貨單簽收註記；4.6.0 是 s4p1 拿掉安全庫存（4.5.0 是 s3c6 進貨明細加已開票量、4.4.0 是 s3c4 出貨明細）
         // fl1 T-AN19：出貨單補上兩個入帳後仍可補的欄位與出廠檢視「簽收單未回收」（格式 39 隨預設勾選一起套）
         Db(_new!, db =>
         {

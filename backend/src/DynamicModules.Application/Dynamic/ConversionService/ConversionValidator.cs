@@ -70,8 +70,9 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
             return;
         }
         var trace = targetFields.GetValueOrDefault(header.SourceFieldId);
+        // 明細是可手選的明細追溯（linePick）時，表頭追溯也可以手選（s4p3：手開的單據也要能選來源）：明細追溯的帳本不比對表頭（TD-05）
         if (trace is not { Type: FieldType.Reference } || trace.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } rt || rt.Key != source.Key
-            || trace.Config.Relation == ReferenceRelation.Detail || !trace.Config.ReadOnly)
+            || trace.Config.Relation == ReferenceRelation.Detail || !(trace.Config.ReadOnly || await HandPickedLinesAsync(def.Lines, source, ct)))
             Err("definition.header.sourceFieldId", "必須是目標表頭上、指向來源模組、設為唯讀的參照欄位");
         else traceKeys.Add(trace.Id); // 表頭追溯欄位是參照欄位，設計器本來就不允許它當帶值的目的欄位
         CheckCopy(header.Copy, sourceFields, targetFields, traceKeys, "definition.header.copy", errors);
@@ -82,6 +83,18 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
             Err("definition.header.same", MessageRef.Of(MessageText.ConversionSameInvalid));
 
         if (def.Lines is { } lines) await CheckLinesAsync(lines, source, target, traceKeys, errors, ct, header, targetFields);
+    }
+
+    /// <summary>明細的追溯欄位是指向來源明細、可手選（linePick）的明細追溯參照。</summary>
+    private async Task<bool> HandPickedLinesAsync(ConversionLines? lines, Module source, CancellationToken ct)
+    {
+        if (lines is null) return false;
+        var sourceLine = await modules.GetByKeyAsync(lines.SourceModuleKey ?? "", includeChildren: true, ct);
+        var targetLine = await modules.GetByKeyAsync(lines.TargetModuleKey ?? "", includeChildren: true, ct);
+        if (sourceLine is null || targetLine is null || ModuleRelations.ParentKeyOf(sourceLine) != source.Key) return false;
+        return ActiveFields(targetLine).GetValueOrDefault(lines.SourceLineFieldId) is
+            { Type: FieldType.Reference, Config: { Relation: ReferenceRelation.LineTrace, LinePick: not null, RefTarget: { Kind: ReferenceTarget.ModuleKind } rt } }
+            && rt.Key == sourceLine.Key;
     }
 
     public async Task<(Module Source, Module Target)> ModulesOfAsync(ConversionInput input, CancellationToken ct) =>

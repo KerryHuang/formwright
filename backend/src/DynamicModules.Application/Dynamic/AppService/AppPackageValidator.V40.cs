@@ -1,10 +1,13 @@
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
 // 格式 40（s4p3，設計 §12.1）：轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10）。
 // 39 以下帶了整份拒絕、40 起的值型別都在 AppJson.Format40Keys 依原始 JSON 檢查；這裡驗效果種類的搭配。
+// 格式 40 起整合欄位也可以是彙總（rollup）：檢查只能讀本模組欄位，表頭要數「有填某個整合追溯的明細列」時用它。
 public static partial class AppPackageValidator
 {
     public const int AllocationSourceFormatVersion = 40;
@@ -28,5 +31,51 @@ public static partial class AppPackageValidator
         foreach (var c in p.Conversions.Where(c => c is not null).Concat(p.Integrations.Where(g => g is not null).SelectMany(g => g.Conversions ?? []).Where(c => c is not null)))
             if (c.Lines is { Limit: { } limit } && !ConversionLines.IsValidLimit(limit))
                 errors.Add($"conversions[{c.Code}].lines.limit: 只能是 always 或 onConvert");
+    }
+
+    /// <summary>整合欄位的彙總（格式 40）：型別要是 rollup 才能設 config.rollup，40 以下由型別檢查擋下。</summary>
+    private static bool IntegrationRollupAllowed(AppIntegrationField f, int formatVersion) =>
+        f.Type == FieldType.Rollup && formatVersion >= AllocationSourceFormatVersion;
+
+    /// <summary>
+    /// 整合彙總欄位的形狀：sourceField 是積木包內指向擁有者模組的明細參照（限定欄位名）；aggregateField（count 可省略）與 condition 的欄位
+    /// 是來源明細模組的欄位，可以是本整合先宣告的欄位。解析不到一律報錯（不默默變成數全部）。
+    /// </summary>
+    private static void IntegrationRollup(string at, AppIntegrationField f, Dictionary<string, TemplateField> fields,
+        IReadOnlyDictionary<string, FieldType> ownFields, List<string> errors)
+    {
+        var has = f.Config.ValueKind == System.Text.Json.JsonValueKind.Object && f.Config.TryGetProperty("rollup", out _);
+        if (f.Type != FieldType.Rollup)
+        {
+            if (has) errors.Add($"{at}: 只有彙總欄位能設 config.rollup");
+            return;
+        }
+        if (ConfigObject(f.Config, "rollup") is not { } rollup) { errors.Add($"{at}: 彙總欄位要有 config.rollup 物件"); return; }
+        foreach (var inner in rollup.EnumerateObject().Where(x => !RollupKeys.Contains(x.Name)))
+            errors.Add($"{at}: config.rollup 不認得 \"{inner.Name}\"");
+        var source = ConfigString(rollup, "sourceField");
+        var sourceModule = source is null || source.LastIndexOf('.') <= 0 ? null : source[..source.LastIndexOf('.')];
+        if (source is null || sourceModule is null || !fields.TryGetValue(source, out var sourceField)
+            || RelationOf(sourceField.Config) != Domain.Entities.Dynamic.ReferenceRelation.Detail
+            || ConfigObject(sourceField.Config, "refTarget") is not { } target || ConfigString(target, "key") != f.Module || ConfigString(target, "app") is not null)
+        {
+            errors.Add($"{at}: config.rollup.sourceField 要是積木包內指向 {f.Module} 的明細參照（<模組>.<欄位>）");
+            return;
+        }
+        var function = ConfigString(rollup, "function");
+        if (function is not ("sum" or "count" or "min" or "max")) errors.Add($"{at}: config.rollup.function 只能是 sum、count、min、max");
+        bool Known(string name)
+        {
+            var q = name.Contains('.') ? name : Qualify(sourceModule, name);
+            return q.StartsWith(sourceModule + ".", StringComparison.Ordinal) && (fields.ContainsKey(q) || ownFields.ContainsKey(q));
+        }
+        if (ConfigString(rollup, "aggregateField") is { } aggregate) { if (!Known(aggregate)) errors.Add($"{at}: config.rollup.aggregateField {aggregate} 不是 {sourceModule} 的欄位"); }
+        else if (function != "count") errors.Add($"{at}: config.rollup 除了 count 都要有 aggregateField");
+        if (rollup.TryGetProperty("condition", out var condition))
+        {
+            if (condition.ValueKind != System.Text.Json.JsonValueKind.Object) errors.Add($"{at}: config.rollup.condition 要是條件物件");
+            else foreach (var name in ConditionFieldNames(condition).Where(n => !Known(n)))
+                errors.Add($"{at}: config.rollup.condition 的欄位 {name} 不是 {sourceModule} 的欄位");
+        }
     }
 }

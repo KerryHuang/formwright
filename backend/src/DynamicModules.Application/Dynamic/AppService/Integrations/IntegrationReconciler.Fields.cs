@@ -144,6 +144,25 @@ public partial class IntegrationReconciler
             });
             if (unresolved) return null;
         }
+        // 彙總（格式 40，s4p3）：來源明細參照、加總欄位與條件欄位換成 Id（含同一個整合先宣告的欄位）；解析不到回 null（整合 unbound，不默默數全部）
+        if (node["rollup"] is JsonObject rollup)
+        {
+            static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            if (Str(rollup["sourceField"]) is not { } source || source.LastIndexOf('.') <= 0 || !world.FieldIds.TryGetValue(source, out var sourceId)) return null;
+            var sourceModule = source[..source.LastIndexOf('.')];
+            var converted = new JsonObject { ["sourceFieldId"] = sourceId, ["function"] = rollup["function"]?.DeepClone() };
+            if (Str(rollup["aggregateField"]) is { } aggregate)
+            {
+                if (!world.FieldIds.TryGetValue(aggregate.Contains('.') ? aggregate : $"{sourceModule}.{aggregate}", out var aggregateId)) return null;
+                converted["aggregateFieldId"] = aggregateId;
+            }
+            if (rollup["condition"] is { } condition)
+            {
+                if (RollupCondition(condition, sourceModule, world) is not { } c) return null;
+                converted["condition"] = c;
+            }
+            node["rollup"] = converted;
+        }
         return node.Deserialize<FieldConfig>(TemplateJson.Options);
     }
 
@@ -229,5 +248,33 @@ public partial class IntegrationReconciler
             node["derive"] = maps;
         }
         return true;
+    }
+
+    /// <summary>彙總條件的欄位換成 Id、下拉選項代號換成 opt_&lt;Id&gt;（同範本安裝的寫法）；任一解析不到回 null。</summary>
+    private static JsonNode? RollupCondition(JsonNode node, string module, IntegrationWorld world)
+    {
+        if (node is not JsonObject obj) return null;
+        if (obj.Count == 1 && obj.First() is { Key: "all" or "any", Value: JsonArray children } group)
+        {
+            var converted = new JsonArray();
+            foreach (var child in children)
+            {
+                if (child is null || RollupCondition(child, module, world) is not { } c) return null;
+                converted.Add(c);
+            }
+            return new JsonObject { [group.Key] = converted };
+        }
+        var leaf = (JsonObject)obj.DeepClone();
+        if (obj["field"] is not JsonValue fv || !fv.TryGetValue<string>(out var code)) return null;
+        var symbol = code.Contains('.') ? code : $"{module}.{code}";
+        if (!world.FieldIds.TryGetValue(symbol, out var fieldId)) return null;
+        leaf["field"] = fieldId;
+        if (obj["value"] is JsonValue value && value.TryGetValue<string>(out var option) && world.FieldTypes.TryGetValue(symbol, out var type)
+            && type is FieldType.Enum or FieldType.MultiEnum)
+        {
+            if (!world.OptionIds.TryGetValue($"{symbol[..symbol.LastIndexOf('.')]}.{option}", out var optionId)) return null;
+            leaf["value"] = $"opt_{optionId}";
+        }
+        return leaf;
     }
 }

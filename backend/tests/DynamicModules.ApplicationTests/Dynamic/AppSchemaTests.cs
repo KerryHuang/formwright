@@ -167,6 +167,49 @@ public class AppSchemaTests
         foreach (var lines in conversions.Select(c => c["lines"]).OfType<JsonObject>()) lines.Remove("limit");
         var events = Objects(package["events"]).Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["events"])));
         foreach (var fx in events.SelectMany(e => Objects(e["effects"]))) { fx.Remove("locksSource"); fx.Remove("inUseHint"); }
+        // 工令用料、依物料表領料與用料預留整段在格式 40 上線（生產 3.4.0、庫存 4.8.0），降到舊格式時整段拿掉
+        switch ((string?)package["manifest"]?["id"])
+        {
+            case "production": StripProductionMaterials(package); break;
+            case "inventory": StripInventoryMaterials(package); break;
+        }
+    }
+
+    /// <summary>生產 3.4.0（s4p3）的工令用料：用料明細、物料表明細的三個運算元欄位、帶出與重算事件、已領量檢查、toInventory 的已預留與缺量。</summary>
+    internal static void StripProductionMaterials(JsonNode p)
+    {
+        static void RemoveWhere(JsonNode? array, Func<JsonNode, bool> match)
+        {
+            if (array is not JsonArray a) return;
+            foreach (var n in a.Where(n => n is not null && match(n)).ToList()) a.Remove(n);
+        }
+        RemoveWhere(p["modules"], m => (string?)m["code"] == "wo-material");
+        foreach (var m in (p["modules"] as JsonArray ?? []).Where(m => (string?)m!["code"] == "bom-line"))
+            foreach (var b in m!["blocks"]!.AsArray())
+                RemoveWhere(b!["fields"], f => (string?)f["code"] is "baseQty" or "stockUnit" or "stockDecimals");
+        RemoveWhere(p["events"], e => ((string?)e["code"])!.StartsWith("prod-wo-materials-", StringComparison.Ordinal));
+        RemoveWhere(p["checks"], c => (string?)c["code"] == "prod-wo-material-issued-not-negative");
+        foreach (var g in (p["integrations"] as JsonArray ?? []).OfType<JsonObject>()) RemoveWhere(g["fields"], f => (string?)f["module"] == "wo-material");
+    }
+
+    /// <summary>庫存 4.8.0（s4p3）的工令轉領料單與用料預留：fromProduction 新增的欄位、轉換、加總來源、事件與檢查，領料明細的退回量。</summary>
+    internal static void StripInventoryMaterials(JsonNode p)
+    {
+        static void RemoveWhere(JsonNode? array, Func<JsonNode, bool> match)
+        {
+            if (array is not JsonArray a) return;
+            foreach (var n in a.Where(n => n is not null && match(n)).ToList()) a.Remove(n);
+        }
+        foreach (var m in (p["modules"] as JsonArray ?? []).Where(m => (string?)m!["code"] == "issue-line"))
+            foreach (var b in m!["blocks"]!.AsArray()) RemoveWhere(b!["fields"], f => (string?)f["code"] == "returnQty");
+        if ((p["integrations"] as JsonArray ?? []).OfType<JsonObject>().FirstOrDefault(g => (string?)g["code"] == "fromProduction") is not { } g0) return;
+        g0["with"]![0]!["modules"] = new JsonArray("workorder");
+        RemoveWhere(g0["fields"], f => (string?)f["code"] is "woMaterial" or "returnMaterial" or "materialLines" or "returnLines");
+        g0.Remove("conversions");
+        g0.Remove("traceTotals");
+        RemoveWhere(g0["events"], e => ((string?)e["code"])!.StartsWith("inv-wo-", StringComparison.Ordinal));
+        RemoveWhere(g0["checks"], c => (string?)c["code"] is "inv-issue-line-stock-qty" or "inv-issue-line-one-trace" or "inv-issue-no-return-material"
+            or "inv-issue-return-no-source-material" or "inv-issue-material-needs-order");
     }
 
     /// <summary>格式 39（fl1）才有的寫法拿掉（對照 AppJson.Format39KeysInOlderFormat）：欄位 config.editableAfterBooking（不寫＝入帳後照鎖）、一般積木包欄位的 active: false（退役）。</summary>
@@ -1011,6 +1054,7 @@ public class AppSchemaTests
             foreach (var r in m["rules"]?.AsArray() ?? []) RemoveWhere(r!["targets"], t => (string?)t == "field:bom");
         }
         RemoveWhere(p["events"], e => ((string?)e["code"])!.StartsWith("prod-wo-ops-", StringComparison.Ordinal));
+        StripProductionMaterials(p);   // 工令用料（s4p3）的來源追溯指向物料表明細
         RemoveWhere(p["checks"], c => (string?)c["code"] == "prod-bom-unique-from");
         RemoveWhere(p["workflows"], w => (string?)w["module"] == "bom");
         RemoveWhere(p["reports"], r => (string?)r["code"] == "prodBomWhereUsed");

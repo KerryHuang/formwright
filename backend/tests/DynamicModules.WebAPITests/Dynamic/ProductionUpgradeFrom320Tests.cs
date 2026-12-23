@@ -37,6 +37,11 @@ public sealed class ProductionUpgradeFrom320Tests : IDisposable
         var node = JsonNode.Parse(File.ReadAllText(path))!;
         OldProduction(node);
         File.WriteAllText(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // 目前的庫存（4.8.0 起）整合工令用料，和倒推的 3.2.0 對不上；這個測試不開庫存，舊目錄的庫存拿掉整合工令用料的部分
+        var inventory = Path.Combine(_oldDir, "inventory.app.json");
+        var inv = JsonNode.Parse(File.ReadAllText(inventory))!;
+        OldInventory(inv);
+        File.WriteAllText(inventory, inv.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         var catalog = AppCatalog.Load(_oldDir);
         _old = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };
     }
@@ -50,6 +55,23 @@ public sealed class ProductionUpgradeFrom320Tests : IDisposable
 
     /// <summary>3.2.0：沒有物料表三個模組、結構、物料表的狀態流程／檢查／報表、帶出製程的事件；工令沒有物料表欄位、完工工序序號不帶預設；
     /// 工令製程沒有來源追溯與物料表工序序號，工序序號是自動編號，預計工時 1 位小數；不需要品項單位換算。</summary>
+    private static void OldInventory(JsonNode p)
+    {
+        var g = p["integrations"]!.AsArray().OfType<JsonObject>().Single(i => (string?)i["code"] == "fromProduction");
+        g["with"]![0]!["modules"] = new JsonArray("workorder");
+        static void RemoveWhere(JsonNode? array, Func<JsonNode, bool> match)
+        {
+            if (array is not JsonArray a) return;
+            foreach (var n in a.Where(n => n is not null && match(n)).ToList()) a.Remove(n);
+        }
+        RemoveWhere(g["fields"], f => (string?)f["code"] is "woMaterial" or "returnMaterial" or "materialLines" or "returnLines");
+        g.Remove("conversions");
+        g.Remove("traceTotals");
+        RemoveWhere(g["events"], e => ((string?)e["code"])!.StartsWith("inv-wo-", StringComparison.Ordinal));
+        RemoveWhere(g["checks"], c => (string?)c["code"] is "inv-issue-line-stock-qty" or "inv-issue-line-one-trace" or "inv-issue-no-return-material"
+            or "inv-issue-return-no-source-material" or "inv-issue-material-needs-order");
+    }
+
     private static void OldProduction(JsonNode p)
     {
         p["formatVersion"] = 36;
@@ -63,12 +85,13 @@ public sealed class ProductionUpgradeFrom320Tests : IDisposable
             if (array is null) return;
             foreach (var n in array.Where(match).ToList()) array.Remove(n);
         }
-        static bool IsBom(string? code) => code is "bom" or "bom-line" or "bom-op";
+        static bool IsBom(string? code) => code is "bom" or "bom-line" or "bom-op" or "wo-material";   // 工令用料是 s4p3（3.4.0）
         RemoveWhere(p["modules"]!.AsArray(), n => IsBom((string?)n!["code"]));
         RemoveWhere(p["workflows"]!.AsArray(), n => IsBom((string?)n!["module"]));
         RemoveWhere(p["checks"]!.AsArray(), n => IsBom((string?)n!["module"]));
         RemoveWhere(p["reports"]!.AsArray(), n => n!.ToJsonString().Contains("\"bom"));
-        RemoveWhere(p["events"]!.AsArray(), n => ((string?)n!["code"]) is "prod-wo-ops-from-bom" or "prod-wo-ops-resync");
+        RemoveWhere(p["events"]!.AsArray(), n => ((string?)n!["code"]) is "prod-wo-ops-from-bom" or "prod-wo-ops-resync" || ((string?)n!["code"])!.StartsWith("prod-wo-materials-"));
+        foreach (var g in p["integrations"]!.AsArray()) RemoveWhere(g!["fields"] as JsonArray, f => IsBom((string?)f!["module"]));
         JsonObject Module(string code) => p["modules"]!.AsArray().OfType<JsonObject>().Single(m => (string?)m["code"] == code);
         IEnumerable<JsonObject> Fields(JsonObject m) => m["blocks"]!.AsArray().SelectMany(b => b!["fields"]!.AsArray()).OfType<JsonObject>();
         var workorder = Module("workorder");
@@ -131,7 +154,7 @@ public sealed class ProductionUpgradeFrom320Tests : IDisposable
         var ids = items.Where(i => i.GetProperty("defaultSelected").GetBoolean()).Select(i => i.GetProperty("id").GetString()).ToArray();
         var applied = await upgrader.PostAsJsonAsync($"{Apps}/production/upgrade", new { token = preview.GetProperty("token").GetString(), items = ids });
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new, db => db.Set<App>().Single(a => a.Key == "production").PackageVersion).Should().Be("3.3.0");
+        Db(_new, db => db.Set<App>().Single(a => a.Key == "production").PackageVersion).Should().Be("3.4.0");   // s4p3 工令用料
 
         TypeOf(_new, WoOp, "工序序號").Should().Be(FieldType.AutoNumber, "不改既有欄位型別");
         TypeOf(_new, WoOp, "物料表工序序號").Should().Be(FieldType.Integer);

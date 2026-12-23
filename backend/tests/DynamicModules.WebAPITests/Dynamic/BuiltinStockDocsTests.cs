@@ -339,7 +339,7 @@ public class BuiltinStockDocsTests : IDisposable
         var package = JsonNode.Parse(File.ReadAllText(Path.Combine(AppCatalog.DefaultDirectory, "inventory.app.json")))!;
         package["manifest"]!["id"] = "inventory-copy";
         var guard = package["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromProduction")!["fields"]!.AsArray()
-            .Single(f => (string?)f!["module"] == "issue")!["config"]!["refGuard"]!;
+            .Single(f => (string?)f!["module"] == "issue" && (string?)f["code"] == "workOrder")!["config"]!["refGuard"]!;
         guard["field"] = field;
         guard["in"] = new JsonArray("released", option);
         var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(package.ToJsonString(), Encoding.UTF8, "application/json"));

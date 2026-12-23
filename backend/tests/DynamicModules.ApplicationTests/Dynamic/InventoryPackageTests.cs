@@ -30,7 +30,7 @@ public class InventoryPackageTests
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(39, "出貨單的簽收單已回收、簽收日期標入帳後仍可補要格式 39（fl1）；頂層 traceTotals（出貨明細已退回量）與 linePick 的 multiple、match、defaults（銷貨退回多選挑出貨明細）要格式 32（s3c3）；期間鎖定 periodLocks 要格式 25（s3b1，庫存月結 s3b2）；稅別與幣別、refGuard 陣列要格式 23（txh）；取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）；批號分配子表、依鍵比對與依序建議要格式 22（s2g5）");
+        p.FormatVersion.Should().Be(40, "工令用料的領料追溯、預留不鎖來源 locksSource、轉換 limit 與整合彙總欄位要格式 40（s4p3）；出貨單的簽收單已回收、簽收日期標入帳後仍可補要格式 39（fl1）；頂層 traceTotals（出貨明細已退回量）與 linePick 的 multiple、match、defaults（銷貨退回多選挑出貨明細）要格式 32（s3c3）；期間鎖定 periodLocks 要格式 25（s3b1，庫存月結 s3b2）；稅別與幣別、refGuard 陣列要格式 23（txh）；取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）；批號分配子表、依鍵比對與依序建議要格式 22（s2g5）");
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
@@ -138,8 +138,11 @@ public class InventoryPackageTests
         p.Conversions.Select(c => c.Code).Should().Equal("inv-shipment-to-sreturn", "inv-receipt-to-preturn");
         p.Integrations.Select(i => (i.Code, i.OnPartnerClosed)).Should().Equal(("fromPurchase", "skip"), ("fromSales", "skip"), ("fromProduction", "skip"));
         var fromProduction = p.Integrations.Single(i => i.Code == "fromProduction");
-        fromProduction.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("issue.workOrder", "issue-use.workOrder");
-        fromProduction.Checks.Select(c => c.Code).Should().Equal("inv-issue-return-within-issued");
+        fromProduction.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("issue.workOrder", "issue-use.workOrder",
+            "issue-line.woMaterial", "issue-line.returnMaterial", "issue.materialLines", "issue.returnLines", "reserve.woMaterial");
+        fromProduction.Checks.Select(c => c.Code).Should().Equal("inv-issue-return-within-issued", "inv-issue-line-stock-qty", "inv-issue-line-one-trace",
+            "inv-issue-no-return-material", "inv-issue-return-no-source-material", "inv-issue-material-needs-order");
+        fromProduction.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-wo-to-issue");
         var fromPurchase = p.Integrations.Single(i => i.Code == "fromPurchase");
         fromPurchase.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-po-to-receipt");
         fromPurchase.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("receipt.fromPo", "receipt-line.sourceLine", "preturn-line.poLine");

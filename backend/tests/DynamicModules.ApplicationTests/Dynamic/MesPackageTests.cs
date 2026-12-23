@@ -24,10 +24,10 @@ public class MesPackageTests
     public void Catalog_LoadsMes_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(37, "s4p2 物料表的結構、複製、鎖轉移與製程同步（格式 37）；s3b4 良率月報用報表列結構是 27；s2g5 完工批號的整合欄位帶值鏈與布林型別是 22，s2g1 工令單位改參照單位主檔時是 19");
+        p.FormatVersion.Should().Be(40, "s4p3 工令用料、依物料表展開與用料已領量（格式 40）；s4p2 物料表的結構、複製、鎖轉移與製程同步（格式 37）；s3b4 良率月報用報表列結構是 27；s2g5 完工批號的整合欄位帶值鏈與布林型別是 22，s2g1 工令單位改參照單位主檔時是 19");
         p.Manifest.Requires.Apps.Should().BeEmpty("三個應用程式彼此獨立");
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(7, "s4p2 加物料表、用料、物料表製程三個模組；客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存；pb4 設備、報修、保養、零件搬到設備保養，品質異常搬到品質管理");
+        p.Modules.Should().HaveCount(8, "s4p3 加工令用料；s4p2 加物料表、用料、物料表製程三個模組；客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存；pb4 設備、報修、保養、零件搬到設備保養，品質異常搬到品質管理");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("mes-") || m.Key.StartsWith("prod-"));
         p.Events.Should().OnlyContain(e => e.Code.StartsWith("mes-") || e.Code.StartsWith("prod-"), "s4p2 的物料表事件照設計命名 prod-");
         p.Checks.Should().OnlyContain(c => c.Code.StartsWith("mes-") || c.Code.StartsWith("prod-"), "s4p2 的物料表檢查照設計命名 prod-");

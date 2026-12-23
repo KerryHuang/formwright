@@ -23,7 +23,7 @@ public static partial class AppPackageValidator
     private static readonly HashSet<string> IntegrationConfigKeys = new(StringComparer.Ordinal)
     {
         "required", "readOnly", "maxLength", "precision", "scale", "fullWidth", "showInList", "isFilterable", "isSortable", "refTarget", "onDelete",
-        "relation", "linePick", "derive", "derivedFrom", "refGuard", "traceTotal", "formula", "resultType", "defaultChain"
+        "relation", "linePick", "derive", "derivedFrom", "refGuard", "traceTotal", "formula", "resultType", "defaultChain", "rollup"
     };
 
     /// <summary>夥伴符號 &lt;應用程式 id&gt;/&lt;模組代號&gt;[.&lt;欄位或選項代號&gt;] 拆成 (id, 其餘)；不是夥伴符號回 null。</summary>
@@ -89,9 +89,10 @@ public static partial class AppPackageValidator
                 else ownFields[Qualify(f.Module, f.Code)] = f.Type;
                 CheckText(f.Label, $"{fat}.label", errors, p.FormatVersion);
                 if (!IntegrationFieldTypes.Contains(f.Type) && !(f.Type == FieldType.Formula && p.FormatVersion >= AllocationFormatVersion)
-                    && !(f.Type == FieldType.Boolean && p.FormatVersion >= SubLineFormatVersion))
-                    errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照（格式 21 起可為公式、格式 22 起可為布林）");
+                    && !(f.Type == FieldType.Boolean && p.FormatVersion >= SubLineFormatVersion) && !IntegrationRollupAllowed(f, p.FormatVersion))
+                    errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照（格式 21 起可為公式、格式 22 起可為布林、格式 40 起可為彙總）");
                 IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion);
+                IntegrationRollup(fat, f, fields, ownFields, errors);
             }
             if (g.BlockWhenSet is { } guarded)
             {

@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 39,
+  "formatVersion": 40,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "4.7.0",
+    "version": "4.8.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -7535,6 +7535,22 @@
               }
             },
             {
+              "code": "returnQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "退回庫存單位數量（負數）",
+                "en-US": "Returned qty in stock unit (negative)",
+                "th": "จำนวนคืนตามหน่วยสต็อก (ติดลบ)",
+                "vi": "Số lượng trả theo đơn vị tồn kho (âm)"
+              },
+              "config": {
+                "formula": "-{stockQty}",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false
+              }
+            },
+            {
               "code": "note",
               "type": "text",
               "label": {
@@ -10046,7 +10062,8 @@
         {
           "id": "production",
           "modules": [
-            "workorder"
+            "workorder",
+            "wo-material"
           ]
         }
       ],
@@ -10105,6 +10122,287 @@
               "key": "workorder"
             }
           }
+        },
+        {
+          "module": "issue-line",
+          "block": "main",
+          "code": "woMaterial",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源用料",
+            "en-US": "Source material line",
+            "th": "วัตถุดิบต้นทาง",
+            "vi": "Dòng vật tư nguồn"
+          },
+          "config": {
+            "showInList": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "production",
+              "key": "wo-material"
+            },
+            "linePick": {
+              "headerGuard": {
+                "field": "production/workorder.status",
+                "in": [
+                  "released",
+                  "running",
+                  "hold"
+                ]
+              },
+              "pickerFields": [
+                "seq",
+                "item",
+                "itemName",
+                "unit",
+                "qty",
+                "issuedQty",
+                "openQty"
+              ],
+              "match": [
+                {
+                  "field": "production/wo-material.workorder",
+                  "eq": "issue.workOrder"
+                }
+              ],
+              "defaults": [
+                {
+                  "from": "production/wo-material.openQty",
+                  "to": "issue-line.qty"
+                }
+              ]
+            },
+            "derive": [
+              {
+                "from": "production/wo-material.item",
+                "to": "issue-line.item"
+              },
+              {
+                "from": "production/wo-material.itemName",
+                "to": "issue-line.itemName"
+              },
+              {
+                "from": "production/wo-material.unit",
+                "to": "issue-line.unit"
+              }
+            ]
+          }
+        },
+        {
+          "module": "issue-line",
+          "block": "main",
+          "code": "returnMaterial",
+          "type": "reference",
+          "label": {
+            "zh-TW": "退回的用料",
+            "en-US": "Returned material line",
+            "th": "วัตถุดิบที่คืน",
+            "vi": "Dòng vật tư được trả"
+          },
+          "config": {
+            "showInList": false,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "production",
+              "key": "wo-material"
+            },
+            "linePick": {
+              "headerGuard": {
+                "field": "production/workorder.status",
+                "in": [
+                  "released",
+                  "running",
+                  "hold",
+                  "done"
+                ]
+              },
+              "pickerFields": [
+                "seq",
+                "item",
+                "itemName",
+                "unit",
+                "qty",
+                "issuedQty"
+              ],
+              "match": [
+                {
+                  "field": "production/wo-material.workorder",
+                  "eq": "issue.workOrder"
+                }
+              ]
+            },
+            "derive": [
+              {
+                "from": "production/wo-material.item",
+                "to": "issue-line.item"
+              },
+              {
+                "from": "production/wo-material.itemName",
+                "to": "issue-line.itemName"
+              }
+            ]
+          }
+        },
+        {
+          "module": "issue",
+          "block": "main",
+          "code": "materialLines",
+          "type": "rollup",
+          "label": {
+            "zh-TW": "有來源用料的列數",
+            "en-US": "Lines with a source material",
+            "th": "จำนวนแถวที่มีวัตถุดิบต้นทาง",
+            "vi": "Số dòng có vật tư nguồn"
+          },
+          "config": {
+            "rollup": {
+              "sourceField": "issue-line.issue",
+              "function": "count",
+              "condition": {
+                "all": [
+                  {
+                    "field": "issue-line.woMaterial",
+                    "op": "isNotEmpty"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "module": "issue",
+          "block": "main",
+          "code": "returnLines",
+          "type": "rollup",
+          "label": {
+            "zh-TW": "有退回用料的列數",
+            "en-US": "Lines with a returned material",
+            "th": "จำนวนแถวที่มีวัตถุดิบที่คืน",
+            "vi": "Số dòng có vật tư được trả"
+          },
+          "config": {
+            "rollup": {
+              "sourceField": "issue-line.issue",
+              "function": "count",
+              "condition": {
+                "all": [
+                  {
+                    "field": "issue-line.returnMaterial",
+                    "op": "isNotEmpty"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "module": "reserve",
+          "block": "main",
+          "code": "woMaterial",
+          "type": "reference",
+          "label": {
+            "zh-TW": "工令用料",
+            "en-US": "Work order material",
+            "th": "วัตถุดิบของใบสั่งผลิต",
+            "vi": "Vật tư lệnh sản xuất"
+          },
+          "config": {
+            "readOnly": true,
+            "showInList": false,
+            "isFilterable": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "production",
+              "key": "wo-material"
+            }
+          }
+        }
+      ],
+      "conversions": [
+        {
+          "code": "inv-wo-to-issue",
+          "name": {
+            "zh-TW": "工令轉領料單",
+            "en-US": "Work order to material issue",
+            "th": "ใบสั่งผลิตเป็นใบเบิกวัสดุ",
+            "vi": "Lệnh sản xuất sang phiếu lĩnh vật tư"
+          },
+          "active": true,
+          "source": "production/workorder",
+          "target": "issue",
+          "sourceStates": [
+            "released",
+            "running",
+            "hold"
+          ],
+          "header": {
+            "sourceField": "issue.workOrder",
+            "copy": [],
+            "set": [
+              {
+                "to": "issue.type",
+                "option": "issue"
+              }
+            ]
+          },
+          "lines": {
+            "sourceModule": "production/wo-material",
+            "targetModule": "issue-line",
+            "sourceLineField": "issue-line.woMaterial",
+            "fulfills": "production/wo-material.issuedQty",
+            "limit": "onConvert",
+            "quantity": {
+              "from": "production/wo-material.qty",
+              "to": "issue-line.qty"
+            },
+            "copy": [
+              {
+                "from": "production/wo-material.item",
+                "to": "issue-line.item"
+              },
+              {
+                "from": "production/wo-material.itemName",
+                "to": "issue-line.itemName"
+              },
+              {
+                "from": "production/wo-material.unit",
+                "to": "issue-line.unit"
+              },
+              {
+                "from": "production/wo-material.unitRatio",
+                "to": "issue-line.unitRatio"
+              }
+            ]
+          }
+        }
+      ],
+      "traceTotals": [
+        {
+          "target": "production/wo-material.issuedQty",
+          "module": "issue-line",
+          "trace": "issue-line.woMaterial",
+          "sum": "issue-line.stockQty",
+          "states": [
+            "posted"
+          ]
+        },
+        {
+          "target": "production/wo-material.issuedQty",
+          "module": "issue-line",
+          "trace": "issue-line.returnMaterial",
+          "sum": "issue-line.returnQty",
+          "states": [
+            "posted"
+          ]
+        },
+        {
+          "target": "production/wo-material.reservedQty",
+          "module": "reserve",
+          "trace": "reserve.woMaterial",
+          "sum": "reserve.docQty"
         }
       ],
       "events": [
@@ -10280,6 +10578,501 @@
               "ofEffect": "post"
             }
           ]
+        },
+        {
+          "code": "inv-wo-reserve",
+          "name": {
+            "zh-TW": "工令發放預留用料",
+            "en-US": "Reserve materials when a work order is released",
+            "th": "จองวัตถุดิบเมื่อปล่อยใบสั่งผลิต",
+            "vi": "Giữ vật tư khi phát lệnh sản xuất"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "production/workorder",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "draft",
+              "hold"
+            ],
+            "to": "released"
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "production/wo-material",
+              "key": "reserve.woMaterial",
+              "locksSource": false,
+              "amount": {
+                "side": "line",
+                "expr": "{production/wo-material.reservedQty} - {production/wo-material.openQty}"
+              },
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "production/workorder.no"
+                  }
+                }
+              ]
+            },
+            {
+              "code": "reserve",
+              "kind": "claim",
+              "target": "reserve",
+              "each": "production/wo-material",
+              "key": "reserve.woMaterial",
+              "locksSource": false,
+              "inUseHint": {
+                "zh-TW": "要換料，請把這一列的應領量改成 0、存檔後按「重新預留」，再新增一列替代料",
+                "en-US": "To switch materials, set this line's required quantity to 0, save, click \"Re-reserve\", then add a new line for the substitute",
+                "th": "หากต้องการเปลี่ยนวัตถุดิบ ให้แก้ปริมาณที่ต้องเบิกของแถวนี้เป็น 0 บันทึก แล้วกด \"จองใหม่\" จากนั้นเพิ่มแถวใหม่สำหรับวัตถุดิบทดแทน",
+                "vi": "Để đổi vật tư, hãy sửa số lượng cần lĩnh của dòng này thành 0, lưu, bấm \"Giữ lại\", rồi thêm một dòng vật tư thay thế"
+              },
+              "amount": {
+                "side": "line",
+                "expr": "{production/wo-material.openQty}"
+              },
+              "altRatio": {
+                "side": "line",
+                "field": "production/wo-material.unitRatio"
+              },
+              "onShort": "partial",
+              "set": [
+                {
+                  "to": "reserve.item",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.item"
+                  }
+                },
+                {
+                  "to": "reserve.docUnit",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.unit"
+                  }
+                },
+                {
+                  "to": "reserve.unitRatio",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.unitRatio"
+                  }
+                },
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_reserve"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "production/workorder.no"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "inv-wo-reserve-reopen",
+          "name": {
+            "zh-TW": "工令重開預留用料",
+            "en-US": "Reserve materials when a work order is reopened",
+            "th": "จองวัตถุดิบเมื่อเปิดใบสั่งผลิตอีกครั้ง",
+            "vi": "Giữ vật tư khi mở lại lệnh sản xuất"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "production/workorder",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "done"
+            ],
+            "to": "running"
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "production/wo-material",
+              "key": "reserve.woMaterial",
+              "locksSource": false,
+              "amount": {
+                "side": "line",
+                "expr": "{production/wo-material.reservedQty} - {production/wo-material.openQty}"
+              },
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "production/workorder.no"
+                  }
+                }
+              ]
+            },
+            {
+              "code": "reserve",
+              "kind": "claim",
+              "target": "reserve",
+              "each": "production/wo-material",
+              "key": "reserve.woMaterial",
+              "locksSource": false,
+              "inUseHint": {
+                "zh-TW": "要換料，請把這一列的應領量改成 0、存檔後按「重新預留」，再新增一列替代料",
+                "en-US": "To switch materials, set this line's required quantity to 0, save, click \"Re-reserve\", then add a new line for the substitute",
+                "th": "หากต้องการเปลี่ยนวัตถุดิบ ให้แก้ปริมาณที่ต้องเบิกของแถวนี้เป็น 0 บันทึก แล้วกด \"จองใหม่\" จากนั้นเพิ่มแถวใหม่สำหรับวัตถุดิบทดแทน",
+                "vi": "Để đổi vật tư, hãy sửa số lượng cần lĩnh của dòng này thành 0, lưu, bấm \"Giữ lại\", rồi thêm một dòng vật tư thay thế"
+              },
+              "amount": {
+                "side": "line",
+                "expr": "{production/wo-material.openQty}"
+              },
+              "altRatio": {
+                "side": "line",
+                "field": "production/wo-material.unitRatio"
+              },
+              "onShort": "partial",
+              "set": [
+                {
+                  "to": "reserve.item",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.item"
+                  }
+                },
+                {
+                  "to": "reserve.docUnit",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.unit"
+                  }
+                },
+                {
+                  "to": "reserve.unitRatio",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.unitRatio"
+                  }
+                },
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_reserve"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "production/workorder.no"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "inv-wo-reserve-now",
+          "name": {
+            "zh-TW": "重新預留",
+            "en-US": "Re-reserve",
+            "th": "จองใหม่",
+            "vi": "Giữ lại"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "production/workorder",
+          "trigger": {
+            "on": "action",
+            "from": [
+              "released",
+              "running",
+              "hold"
+            ]
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "production/wo-material",
+              "key": "reserve.woMaterial",
+              "locksSource": false,
+              "amount": {
+                "side": "line",
+                "expr": "{production/wo-material.reservedQty} - {production/wo-material.openQty}"
+              },
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "production/workorder.no"
+                  }
+                }
+              ]
+            },
+            {
+              "code": "reserve",
+              "kind": "claim",
+              "target": "reserve",
+              "each": "production/wo-material",
+              "key": "reserve.woMaterial",
+              "locksSource": false,
+              "inUseHint": {
+                "zh-TW": "要換料，請把這一列的應領量改成 0、存檔後按「重新預留」，再新增一列替代料",
+                "en-US": "To switch materials, set this line's required quantity to 0, save, click \"Re-reserve\", then add a new line for the substitute",
+                "th": "หากต้องการเปลี่ยนวัตถุดิบ ให้แก้ปริมาณที่ต้องเบิกของแถวนี้เป็น 0 บันทึก แล้วกด \"จองใหม่\" จากนั้นเพิ่มแถวใหม่สำหรับวัตถุดิบทดแทน",
+                "vi": "Để đổi vật tư, hãy sửa số lượng cần lĩnh của dòng này thành 0, lưu, bấm \"Giữ lại\", rồi thêm một dòng vật tư thay thế"
+              },
+              "amount": {
+                "side": "line",
+                "expr": "{production/wo-material.openQty}"
+              },
+              "altRatio": {
+                "side": "line",
+                "field": "production/wo-material.unitRatio"
+              },
+              "onShort": "partial",
+              "set": [
+                {
+                  "to": "reserve.item",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.item"
+                  }
+                },
+                {
+                  "to": "reserve.docUnit",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.unit"
+                  }
+                },
+                {
+                  "to": "reserve.unitRatio",
+                  "from": {
+                    "side": "line",
+                    "field": "production/wo-material.unitRatio"
+                  }
+                },
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_reserve"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "production/workorder.no"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "inv-wo-close-release",
+          "name": {
+            "zh-TW": "工令完工釋放預留",
+            "en-US": "Release reservations when a work order is done",
+            "th": "ปล่อยการจองเมื่อใบสั่งผลิตเสร็จ",
+            "vi": "Giải phóng giữ hàng khi lệnh sản xuất hoàn thành"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "production/workorder",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "running"
+            ],
+            "to": "done"
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "production/wo-material",
+              "key": "reserve.woMaterial",
+              "locksSource": false,
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "production/workorder.no"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "inv-wo-release",
+          "name": {
+            "zh-TW": "工令取消釋放預留",
+            "en-US": "Release reservations when a work order is cancelled",
+            "th": "ปล่อยการจองเมื่อยกเลิกใบสั่งผลิต",
+            "vi": "Giải phóng giữ hàng khi hủy lệnh sản xuất"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "production/workorder",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "released",
+              "hold"
+            ],
+            "to": "cancelled"
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "production/wo-material",
+              "key": "reserve.woMaterial",
+              "locksSource": false,
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "production/workorder.no"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "inv-wo-issue-release",
+          "name": {
+            "zh-TW": "領料釋放用料預留",
+            "en-US": "Release material reservations on issue",
+            "th": "ปล่อยการจองวัตถุดิบเมื่อเบิก",
+            "vi": "Giải phóng giữ vật tư khi lĩnh"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "issue",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "draft"
+            ],
+            "to": "posted"
+          },
+          "when": {
+            "all": [
+              {
+                "field": "issue.type",
+                "op": "eq",
+                "value": "opt_issue"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "issue-line",
+              "key": "reserve.woMaterial",
+              "keyFrom": {
+                "side": "line",
+                "field": "issue-line.woMaterial"
+              },
+              "amount": {
+                "side": "line",
+                "expr": "{issue-line.stockQty}"
+              },
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "issue.no"
+                  }
+                }
+              ]
+            }
+          ]
         }
       ],
       "checks": [
@@ -10311,6 +11104,236 @@
             "en-US": "Returned quantity exceeds the quantity issued",
             "th": "จำนวนที่คืนเกินจำนวนที่เบิก",
             "vi": "Số lượng trả vượt số đã lĩnh"
+          }
+        },
+        {
+          "code": "inv-issue-line-stock-qty",
+          "name": {
+            "zh-TW": "有選用料的列要換算得出庫存單位數量",
+            "en-US": "Lines with a material need a stock-unit quantity",
+            "th": "แถวที่เลือกวัตถุดิบต้องแปลงเป็นจำนวนตามหน่วยสต็อกได้",
+            "vi": "Dòng có vật tư phải quy đổi được số lượng theo đơn vị tồn kho"
+          },
+          "active": true,
+          "module": "issue-line",
+          "groupBy": [
+            "issue-line.issue",
+            "issue-line.seq"
+          ],
+          "function": "count",
+          "field": null,
+          "where": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "field": "issue-line.woMaterial",
+                    "op": "isNotEmpty"
+                  },
+                  {
+                    "field": "issue-line.returnMaterial",
+                    "op": "isNotEmpty"
+                  }
+                ]
+              },
+              {
+                "field": "issue-line.stockQty",
+                "op": "isEmpty"
+              }
+            ]
+          },
+          "assert": {
+            "op": "lte",
+            "limit": {
+              "const": 0
+            }
+          },
+          "message": {
+            "zh-TW": "#{f:seq} 這一列換算不出庫存單位數量，請確認單位與換算率",
+            "en-US": "#{f:seq} This line cannot be converted to the stock unit. Check the unit and conversion ratio",
+            "th": "#{f:seq} แถวนี้แปลงเป็นจำนวนตามหน่วยสต็อกไม่ได้ โปรดตรวจสอบหน่วยและอัตราแปลง",
+            "vi": "#{f:seq} Dòng này không quy đổi được sang đơn vị tồn kho, hãy kiểm tra đơn vị và tỷ lệ quy đổi"
+          },
+          "onEnter": {
+            "status": "issue.status",
+            "states": [
+              "posted"
+            ]
+          }
+        },
+        {
+          "code": "inv-issue-line-one-trace",
+          "name": {
+            "zh-TW": "來源用料和退回的用料只填一個",
+            "en-US": "Only one of source and returned material",
+            "th": "เลือกวัตถุดิบต้นทางหรือวัตถุดิบที่คืนได้อย่างเดียว",
+            "vi": "Chỉ chọn một trong vật tư nguồn và vật tư được trả"
+          },
+          "active": true,
+          "module": "issue-line",
+          "groupBy": [
+            "issue-line.issue",
+            "issue-line.seq"
+          ],
+          "function": "count",
+          "field": null,
+          "where": {
+            "all": [
+              {
+                "field": "issue-line.woMaterial",
+                "op": "isNotEmpty"
+              },
+              {
+                "field": "issue-line.returnMaterial",
+                "op": "isNotEmpty"
+              }
+            ]
+          },
+          "assert": {
+            "op": "lte",
+            "limit": {
+              "const": 0
+            }
+          },
+          "message": {
+            "zh-TW": "#{f:seq} 來源用料和退回的用料只能填一個",
+            "en-US": "#{f:seq} Fill in either the source material or the returned material, not both",
+            "th": "#{f:seq} เลือกได้เพียงวัตถุดิบต้นทางหรือวัตถุดิบที่คืนอย่างใดอย่างหนึ่ง",
+            "vi": "#{f:seq} Chỉ được điền vật tư nguồn hoặc vật tư được trả"
+          }
+        },
+        {
+          "code": "inv-issue-no-return-material",
+          "name": {
+            "zh-TW": "領料單不填退回的用料",
+            "en-US": "Issues do not use returned material",
+            "th": "ใบเบิกไม่ใช้วัตถุดิบที่คืน",
+            "vi": "Phiếu lĩnh không dùng vật tư được trả"
+          },
+          "active": true,
+          "module": "issue",
+          "groupBy": [
+            "issue.no"
+          ],
+          "function": "count",
+          "field": null,
+          "where": {
+            "all": [
+              {
+                "field": "issue.type",
+                "op": "eq",
+                "value": "opt_issue"
+              },
+              {
+                "field": "issue.returnLines",
+                "op": "gt",
+                "value": 0
+              }
+            ]
+          },
+          "assert": {
+            "op": "lte",
+            "limit": {
+              "const": 0
+            }
+          },
+          "message": {
+            "zh-TW": "領料單不能填「退回的用料」",
+            "en-US": "A material issue cannot have \"Returned material line\"",
+            "th": "ใบเบิกวัสดุใส่ \"วัตถุดิบที่คืน\" ไม่ได้",
+            "vi": "Phiếu lĩnh vật tư không được có \"Dòng vật tư được trả\""
+          }
+        },
+        {
+          "code": "inv-issue-return-no-source-material",
+          "name": {
+            "zh-TW": "退料單不填來源用料",
+            "en-US": "Returns do not use source material",
+            "th": "ใบคืนไม่ใช้วัตถุดิบต้นทาง",
+            "vi": "Phiếu trả không dùng vật tư nguồn"
+          },
+          "active": true,
+          "module": "issue",
+          "groupBy": [
+            "issue.no"
+          ],
+          "function": "count",
+          "field": null,
+          "where": {
+            "all": [
+              {
+                "field": "issue.type",
+                "op": "eq",
+                "value": "opt_issue-return"
+              },
+              {
+                "field": "issue.materialLines",
+                "op": "gt",
+                "value": 0
+              }
+            ]
+          },
+          "assert": {
+            "op": "lte",
+            "limit": {
+              "const": 0
+            }
+          },
+          "message": {
+            "zh-TW": "退料單不能填「來源用料」",
+            "en-US": "A material return cannot have \"Source material line\"",
+            "th": "ใบคืนวัสดุใส่ \"วัตถุดิบต้นทาง\" ไม่ได้",
+            "vi": "Phiếu trả vật tư không được có \"Dòng vật tư nguồn\""
+          }
+        },
+        {
+          "code": "inv-issue-material-needs-order",
+          "name": {
+            "zh-TW": "有選用料的領退料單要填工令",
+            "en-US": "Issues with materials need a work order",
+            "th": "ใบเบิกคืนที่เลือกวัตถุดิบต้องระบุใบสั่งผลิต",
+            "vi": "Phiếu lĩnh/trả có vật tư phải có lệnh sản xuất"
+          },
+          "active": true,
+          "module": "issue",
+          "groupBy": [
+            "issue.no"
+          ],
+          "function": "count",
+          "field": null,
+          "where": {
+            "all": [
+              {
+                "field": "issue.workOrder",
+                "op": "isEmpty"
+              },
+              {
+                "any": [
+                  {
+                    "field": "issue.materialLines",
+                    "op": "gt",
+                    "value": 0
+                  },
+                  {
+                    "field": "issue.returnLines",
+                    "op": "gt",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "assert": {
+            "op": "lte",
+            "limit": {
+              "const": 0
+            }
+          },
+          "message": {
+            "zh-TW": "有選用料的領退料單要填工令",
+            "en-US": "A material issue or return with material lines needs a work order",
+            "th": "ใบเบิกคืนวัสดุที่เลือกวัตถุดิบต้องระบุใบสั่งผลิต",
+            "vi": "Phiếu lĩnh/trả vật tư có chọn vật tư phải có lệnh sản xuất"
           }
         }
       ]

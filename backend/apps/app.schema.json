@@ -198,11 +198,12 @@
         "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore39" } } } } } } }
     },
     {
-      "$comment": "格式 39 以下不收格式 40 的鍵（s4p3）：轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10），與伺服器驗證一致（整份拒絕）",
+      "$comment": "格式 39 以下不收格式 40 的鍵（s4p3）：轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10）、整合欄位的彙總型別，與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 39 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "conversions": { "items": { "$ref": "#/$defs/conversionBefore40" } },
-        "integrations": { "items": { "properties": { "conversions": { "items": { "$ref": "#/$defs/conversionBefore40" } }, "events": { "items": { "$ref": "#/$defs/eventBefore40" } } } } },
+        "integrations": { "items": { "properties": { "conversions": { "items": { "$ref": "#/$defs/conversionBefore40" } }, "events": { "items": { "$ref": "#/$defs/eventBefore40" } },
+          "fields": { "items": { "not": { "anyOf": [ { "required": ["type"], "properties": { "type": { "const": "rollup" } } }, { "required": ["config"], "properties": { "config": { "required": ["rollup"] } } } ] } } } } } },
         "events": { "items": { "$ref": "#/$defs/eventBefore40" } } } }
     },
     {

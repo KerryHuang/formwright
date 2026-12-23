@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 37,
+ "formatVersion": 40,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "name": {
    "zh-TW": "生產",
    "en-US": "Production",
@@ -1065,6 +1065,249 @@
      }
     }
    ],
+   "views": [],
+   "permissions": []
+  },
+  {
+   "code": "wo-material",
+   "key": "prod-wo-material",
+   "name": {
+    "zh-TW": "用料",
+    "en-US": "Materials",
+    "th": "วัตถุดิบ",
+    "vi": "Vật tư"
+   },
+   "icon": null,
+   "section": null,
+   "kind": "standalone",
+   "hostEntityKey": null,
+   "titleField": "itemName",
+   "blocks": [
+    {
+     "code": "main",
+     "label": {
+      "zh-TW": "基本資料",
+      "en-US": "Basic information",
+      "th": "ข้อมูลพื้นฐาน",
+      "vi": "Thông tin cơ bản"
+     },
+     "collapsed": false,
+     "fields": [
+      {
+       "code": "workorder",
+       "type": "reference",
+       "label": {
+        "zh-TW": "工令",
+        "en-US": "Work order",
+        "th": "ใบสั่งผลิต",
+        "vi": "Lệnh sản xuất"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "workorder"
+        },
+        "relation": "detail"
+       }
+      },
+      {
+       "code": "seq",
+       "type": "autonumber",
+       "label": {
+        "zh-TW": "項次",
+        "en-US": "Line",
+        "th": "ลำดับ",
+        "vi": "STT"
+       },
+       "config": {
+        "format": "{0}",
+        "scope": "parent"
+       }
+      },
+      {
+       "code": "item",
+       "type": "reference",
+       "label": {
+        "zh-TW": "品項",
+        "en-US": "Item",
+        "th": "สินค้า",
+        "vi": "Mặt hàng"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "item",
+         "app": "item"
+        },
+        "required": true,
+        "showInList": true,
+        "isFilterable": true,
+        "refGuard": {
+         "field": "item/item.itemType",
+         "in": [
+          "goods"
+         ]
+        },
+        "fill": {
+         "mode": "default",
+         "map": [
+          {
+           "from": "item/item.name",
+           "to": "itemName"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "code": "itemName",
+       "type": "text",
+       "label": {
+        "zh-TW": "品名",
+        "en-US": "Item name",
+        "th": "ชื่อสินค้า",
+        "vi": "Tên hàng"
+       },
+       "config": {
+        "showInList": true
+       }
+      },
+      {
+       "code": "unit",
+       "type": "reference",
+       "label": {
+        "zh-TW": "單位",
+        "en-US": "Unit",
+        "th": "หน่วย",
+        "vi": "Đơn vị"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "app": "item",
+         "key": "unit"
+        },
+        "required": true,
+        "readOnly": true,
+        "showInList": true,
+        "defaultChain": [
+         {
+          "ref": "item",
+          "field": "item/item.stockUnit"
+         }
+        ]
+       }
+      },
+      {
+       "code": "unitRatio",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "換算率",
+        "en-US": "Conversion ratio",
+        "th": "อัตราแปลง",
+        "vi": "Tỷ lệ quy đổi"
+       },
+       "config": {
+        "scale": 6,
+        "readOnly": true,
+        "defaultValue": 1
+       }
+      },
+      {
+       "code": "qty",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "應領量",
+        "en-US": "Required qty",
+        "th": "ปริมาณที่ต้องเบิก",
+        "vi": "Số lượng cần lĩnh"
+       },
+       "config": {
+        "scale": 3,
+        "required": true,
+        "showInList": true,
+        "scaleFrom": {
+         "via": [
+          "unit"
+         ],
+         "field": "item/unit.decimals"
+        }
+       }
+      },
+      {
+       "code": "issuedQty",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "已領量",
+        "en-US": "Issued qty",
+        "th": "ปริมาณที่เบิกแล้ว",
+        "vi": "Số lượng đã lĩnh"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true,
+        "traceTotal": {
+         "manual": "baseline",
+         "accepts": [
+          {
+           "app": "inventory",
+           "integration": "fromProduction"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "code": "openQty",
+       "type": "formula",
+       "label": {
+        "zh-TW": "未領量",
+        "en-US": "Open qty",
+        "th": "ปริมาณที่ยังไม่เบิก",
+        "vi": "Số lượng chưa lĩnh"
+       },
+       "config": {
+        "formula": "IF({qty} - {issuedQty} > 0, {qty} - {issuedQty}, 0)",
+        "resultType": "number",
+        "scale": 3,
+        "showInList": true,
+        "isFilterable": true
+       }
+      },
+      {
+       "code": "bomLine",
+       "type": "reference",
+       "label": {
+        "zh-TW": "來源物料表明細",
+        "en-US": "Source BOM component",
+        "th": "ส่วนประกอบต้นทางในสูตร",
+        "vi": "Thành phần định mức nguồn"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "bom-line"
+        },
+        "relation": "lineTrace",
+        "readOnly": true
+       }
+      },
+      {
+       "code": "note",
+       "type": "text",
+       "label": {
+        "zh-TW": "說明",
+        "en-US": "Note",
+        "th": "คำอธิบาย",
+        "vi": "Diễn giải"
+       },
+       "config": {}
+      }
+     ]
+    }
+   ],
+   "rules": [],
    "views": [],
    "permissions": []
   },
@@ -2244,6 +2487,67 @@
        }
       },
       {
+       "code": "baseQty",
+       "type": "formula",
+       "label": {
+        "zh-TW": "產出量",
+        "en-US": "Base quantity",
+        "th": "ปริมาณผลผลิตฐาน",
+        "vi": "Sản lượng cơ sở"
+       },
+       "config": {
+        "formula": "{$parent.baseQty}",
+        "resultType": "number",
+        "scale": 3
+       }
+      },
+      {
+       "code": "stockUnit",
+       "type": "reference",
+       "label": {
+        "zh-TW": "庫存單位",
+        "en-US": "Stock unit",
+        "th": "หน่วยสต็อก",
+        "vi": "Đơn vị tồn kho"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "app": "item",
+         "key": "unit"
+        },
+        "readOnly": true,
+        "defaultChain": [
+         {
+          "ref": "item",
+          "field": "item/item.stockUnit"
+         }
+        ],
+        "fill": {
+         "mode": "lock",
+         "map": [
+          {
+           "from": "item/unit.decimals",
+           "to": "stockDecimals"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "code": "stockDecimals",
+       "type": "integer",
+       "label": {
+        "zh-TW": "庫存單位小數位",
+        "en-US": "Stock unit decimals",
+        "th": "ทศนิยมของหน่วยสต็อก",
+        "vi": "Số lẻ của đơn vị tồn kho"
+       },
+       "config": {
+        "readOnly": true
+       }
+      },
+      {
        "code": "scrapPct",
        "type": "decimal",
        "label": {
@@ -2254,6 +2558,7 @@
        },
        "config": {
         "scale": 2,
+        "required": true,
         "defaultValue": 0,
         "showInList": true
        }
@@ -3228,6 +3533,205 @@
      ]
     }
    ]
+  },
+  {
+   "code": "prod-wo-materials-from-bom",
+   "name": {
+    "zh-TW": "新工令依物料表帶出用料",
+    "en-US": "New work order takes materials from the BOM",
+    "th": "ใบสั่งผลิตใหม่ดึงวัตถุดิบจากสูตรการผลิต",
+    "vi": "Lệnh sản xuất mới lấy vật tư từ định mức"
+   },
+   "active": true,
+   "source": "workorder",
+   "trigger": {
+    "on": "create"
+   },
+   "when": {
+    "all": [
+     {
+      "field": "workorder.status",
+      "op": "eq",
+      "value": "opt_draft"
+     }
+    ]
+   },
+   "effects": [
+    {
+     "code": "materials",
+     "kind": "create",
+     "target": "wo-material",
+     "each": {
+      "via": "workorder.bom",
+      "lines": "bom-line"
+     },
+     "trace": "wo-material.bomLine",
+     "sync": true,
+     "set": [
+      {
+       "to": "wo-material.item",
+       "from": {
+        "side": "line",
+        "field": "bom-line.item"
+       }
+      },
+      {
+       "to": "wo-material.itemName",
+       "from": {
+        "side": "line",
+        "field": "bom-line.itemName"
+       }
+      },
+      {
+       "to": "wo-material.unit",
+       "from": {
+        "side": "line",
+        "field": "bom-line.stockUnit"
+       }
+      },
+      {
+       "to": "wo-material.qty",
+       "formula": {
+        "side": "line",
+        "expr": "ROUNDUP({bom-line.stockQty} * {$parent.qty} * (1 + {bom-line.scrapPct} / 100) / {bom-line.baseQty}, {bom-line.stockDecimals})"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "prod-wo-materials-resync",
+   "name": {
+    "zh-TW": "改物料表或數量時重帶用料",
+    "en-US": "Re-sync materials when the BOM or quantity changes",
+    "th": "ดึงวัตถุดิบใหม่เมื่อเปลี่ยนสูตรหรือจำนวน",
+    "vi": "Đồng bộ lại vật tư khi đổi định mức hoặc số lượng"
+   },
+   "active": true,
+   "source": "workorder",
+   "trigger": {
+    "on": "update",
+    "watch": [
+     "workorder.bom",
+     "workorder.qty"
+    ]
+   },
+   "when": {
+    "all": [
+     {
+      "field": "workorder.status",
+      "op": "eq",
+      "value": "opt_draft"
+     }
+    ]
+   },
+   "effects": [
+    {
+     "code": "materials",
+     "kind": "create",
+     "target": "wo-material",
+     "each": {
+      "via": "workorder.bom",
+      "lines": "bom-line"
+     },
+     "trace": "wo-material.bomLine",
+     "sync": true,
+     "set": [
+      {
+       "to": "wo-material.item",
+       "from": {
+        "side": "line",
+        "field": "bom-line.item"
+       }
+      },
+      {
+       "to": "wo-material.itemName",
+       "from": {
+        "side": "line",
+        "field": "bom-line.itemName"
+       }
+      },
+      {
+       "to": "wo-material.unit",
+       "from": {
+        "side": "line",
+        "field": "bom-line.stockUnit"
+       }
+      },
+      {
+       "to": "wo-material.qty",
+       "formula": {
+        "side": "line",
+        "expr": "ROUNDUP({bom-line.stockQty} * {$parent.qty} * (1 + {bom-line.scrapPct} / 100) / {bom-line.baseQty}, {bom-line.stockDecimals})"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "prod-wo-materials-recalc",
+   "name": {
+    "zh-TW": "依物料表重算用料",
+    "en-US": "Recalculate materials from the BOM",
+    "th": "คำนวณวัตถุดิบใหม่ตามสูตรการผลิต",
+    "vi": "Tính lại vật tư theo định mức"
+   },
+   "active": true,
+   "source": "workorder",
+   "trigger": {
+    "on": "action",
+    "from": [
+     "released",
+     "running",
+     "hold"
+    ]
+   },
+   "when": null,
+   "effects": [
+    {
+     "code": "materials",
+     "kind": "create",
+     "target": "wo-material",
+     "each": {
+      "via": "workorder.bom",
+      "lines": "bom-line"
+     },
+     "trace": "wo-material.bomLine",
+     "sync": true,
+     "set": [
+      {
+       "to": "wo-material.item",
+       "from": {
+        "side": "line",
+        "field": "bom-line.item"
+       }
+      },
+      {
+       "to": "wo-material.itemName",
+       "from": {
+        "side": "line",
+        "field": "bom-line.itemName"
+       }
+      },
+      {
+       "to": "wo-material.unit",
+       "from": {
+        "side": "line",
+        "field": "bom-line.stockUnit"
+       }
+      },
+      {
+       "to": "wo-material.qty",
+       "formula": {
+        "side": "line",
+        "expr": "ROUNDUP({bom-line.stockQty} * {$parent.qty} * (1 + {bom-line.scrapPct} / 100) / {bom-line.baseQty}, {bom-line.stockDecimals})"
+       }
+      }
+     ]
+    }
+   ]
   }
  ],
  "checks": [
@@ -3298,6 +3802,36 @@
     "en-US": "{f:item} already has an active BOM effective on {f:effectiveFrom}; \"{f:version}\" cannot take effect on the same day",
     "th": "{f:item} มีสูตรที่มีผลในวันที่ {f:effectiveFrom} แล้ว \"{f:version}\" จึงมีผลในวันเดียวกันไม่ได้",
     "vi": "{f:item} đã có định mức hiệu lực vào {f:effectiveFrom}; \"{f:version}\" không thể hiệu lực cùng ngày"
+   }
+  },
+  {
+   "code": "prod-wo-material-issued-not-negative",
+   "name": {
+    "zh-TW": "每列用料的已領量不小於 0",
+    "en-US": "Issued qty per material line is not negative",
+    "th": "ปริมาณที่เบิกแล้วของวัตถุดิบแต่ละแถวต้องไม่ติดลบ",
+    "vi": "Số lượng đã lĩnh của mỗi dòng vật tư không âm"
+   },
+   "active": true,
+   "module": "wo-material",
+   "groupBy": [
+    "wo-material.workorder",
+    "wo-material.seq"
+   ],
+   "function": "sum",
+   "field": "wo-material.issuedQty",
+   "where": null,
+   "assert": {
+    "op": "gte",
+    "limit": {
+     "const": 0
+    }
+   },
+   "message": {
+    "zh-TW": "退料超過這一列的已領量",
+    "en-US": "The return exceeds the issued quantity of this line",
+    "th": "การคืนวัตถุดิบเกินปริมาณที่เบิกแล้วของแถวนี้",
+    "vi": "Số lượng trả vượt quá số lượng đã lĩnh của dòng này"
    }
   }
  ],
@@ -3772,6 +4306,50 @@
      "config": {
       "formula": "DATEADD({reportDate}, {shelfLifeDays})",
       "resultType": "date"
+     }
+    },
+    {
+     "module": "wo-material",
+     "block": "main",
+     "code": "reservedQty",
+     "type": "decimal",
+     "label": {
+      "zh-TW": "已預留",
+      "en-US": "Reserved",
+      "th": "จองแล้ว",
+      "vi": "Đã giữ"
+     },
+     "config": {
+      "scale": 3,
+      "readOnly": true,
+      "showInList": true,
+      "traceTotal": {
+       "manual": "none",
+       "accepts": [
+        {
+         "app": "inventory",
+         "integration": "fromProduction"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "module": "wo-material",
+     "block": "main",
+     "code": "shortQty",
+     "type": "formula",
+     "label": {
+      "zh-TW": "缺量",
+      "en-US": "Short",
+      "th": "ขาด",
+      "vi": "Thiếu"
+     },
+     "config": {
+      "formula": "IF({openQty} - {reservedQty} > 0, {openQty} - {reservedQty}, 0)",
+      "resultType": "number",
+      "scale": 3,
+      "showInList": true
      }
     }
    ],
