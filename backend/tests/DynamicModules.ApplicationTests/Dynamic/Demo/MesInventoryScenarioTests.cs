@@ -82,7 +82,7 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
             .Should().NotBeEmpty().And.OnlyContain(s => s == "已取消", "取消訂單前先取消它的工令");
         picked.Count(w => State(w) != "草稿" && orderState[lines[Ref(w, sourceLine)!.Value].Order] != "已取消")
             .Should().Be(9, "劇本接手 8 張自動建出的工令，加上訂單變更示範發放的 1 張（s2f 通知生管）");
-        (workOrders.Count - picked.Count).Should().BeInRange(3, 4, "另留一兩張備庫工令，加上物料表示範的兩張草稿工令（s4p2，帶 V1、V2）");
+        (workOrders.Count - picked.Count).Should().BeInRange(4, 5, "另留一兩張備庫工令，加上物料表示範的兩張草稿工令（s4p2，帶 V1、V2）與用料示範的一張（s4p3）");
         foreach (var w in picked)
         {
             var (order, line) = lines[Ref(w, sourceLine)!.Value];
