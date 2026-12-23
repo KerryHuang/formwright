@@ -86,11 +86,11 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
 
     /// <summary>次數量欄位不合格的原因；型別對、只差索引時另外說要開哪個設定（#545）。</summary>
     private static string? AltProblem(Field? f) =>
-        Quantity(f) ? null : Numeric(f) ? MessageText.LedgerAltIndex : MessageText.LedgerAltField;
+        Quantity(f) ? null : IntegerOrDecimal(f) ? MessageText.LedgerAltIndex : MessageText.LedgerAltField;
 
-    private static bool Numeric(Field? f) => f is { Type: FieldType.Integer or FieldType.Decimal };
+    private static bool IntegerOrDecimal(Field? f) => f is { Type: FieldType.Integer or FieldType.Decimal };
 
-    private static bool Quantity(Field? f) => Numeric(f) && Application.Dynamic.RecordService.RecordIndexer.ShouldIndex(f!);
+    private static bool Quantity(Field? f) => IntegerOrDecimal(f) && Application.Dynamic.RecordService.RecordIndexer.ShouldIndex(f!);
 
     private static bool Dimension(Field? f) =>
         f is { Type: FieldType.Reference, Config.RefTarget.Kind: ReferenceTarget.ModuleKind } && f.Config.Relation is null or ReferenceRelation.Lookup;

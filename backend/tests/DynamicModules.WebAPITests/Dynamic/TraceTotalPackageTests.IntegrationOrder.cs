@@ -125,7 +125,7 @@ public partial class TraceTotalPackageTests
             var on = await _admin.PutAsJsonAsync($"{Apps}/{P.Partner}/integrations/{code}", new { enabled = true });
             on.StatusCode.Should().Be(HttpStatusCode.OK, await on.Content.ReadAsStringAsync());
         }
-        await ImportOkAsync(BasisPartner("1.1.0"));
+        await ImportNewerAsync(BasisPartner("1.1.0"));
 
         const string early = $"integration:{EarlyCode}", later = $"integration:{P.Integration}";
         var preview = await PreviewPartnerAsync();
@@ -138,11 +138,18 @@ public partial class TraceTotalPackageTests
 
         var first = await UpgradeOnlyAsync(preview, later);
         first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
-        await ImportOkAsync(BasisPartner("1.2.0"));
+        await ImportNewerAsync(BasisPartner("1.2.0"));
         preview = await PreviewPartnerAsync();
         DependsOn(preview, early).Should().BeEmpty("被引用的欄位已經在了");
         var second = await UpgradeOnlyAsync(preview, early);
         second.StatusCode.Should().Be(HttpStatusCode.OK, await second.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>匯入已開啟應用程式的新版本：更新既有的積木包，回 200 不是 201。</summary>
+    private async Task ImportNewerAsync(string json)
+    {
+        var res = await ImportAsync(json);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
     private async Task<JsonElement> PreviewPartnerAsync() =>
