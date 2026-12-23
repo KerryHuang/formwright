@@ -95,6 +95,12 @@
     "th": "ระดับการป้องกันต้องเป็น warn หรือ block",
     "vi": "Mức bảo vệ phải là warn hoặc block"
   },
+  "LedgerAltIndex": {
+    "zh-TW": "次數量欄位必須開啟「可篩選」或「可排序」",
+    "en-US": "Turn on Filterable or Sortable for the secondary quantity field",
+    "th": "ฟิลด์จำนวนรองต้องเปิด \"กรองได้\" หรือ \"เรียงลำดับได้\"",
+    "vi": "Trường số lượng phụ phải bật \"Có thể lọc\" hoặc \"Có thể sắp xếp\""
+  },
   "LedgerAltField": {
     "zh-TW": "次數量欄位必須是本模組的整數或小數欄位",
     "en-US": "The secondary quantity field must be an integer or decimal field of this module",

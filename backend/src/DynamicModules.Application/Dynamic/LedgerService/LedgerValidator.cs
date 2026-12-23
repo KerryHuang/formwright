@@ -80,11 +80,17 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
     /// 既有未索引的舊定義在重新存檔時擋下；套件來源照宣告驗，不走這裡。
     /// </summary>
     public static ServiceResult? CheckRetainedAlt(Module module, LedgerAllocation? retained) =>
-        retained?.AltFieldId is { } alt && !Quantity(ActiveFields(module).GetValueOrDefault(alt))
-            ? ServiceResult.Invalid("allocation.alt", MessageRef.Of(MessageText.LedgerAltField))
+        retained?.AltFieldId is { } alt && AltProblem(ActiveFields(module).GetValueOrDefault(alt)) is { } problem
+            ? ServiceResult.Invalid("allocation.alt", MessageRef.Of(problem))
             : null;
 
-    private static bool Quantity(Field? f) => f is { Type: FieldType.Integer or FieldType.Decimal } && Application.Dynamic.RecordService.RecordIndexer.ShouldIndex(f);
+    /// <summary>次數量欄位不合格的原因；型別對、只差索引時另外說要開哪個設定（#545）。</summary>
+    private static string? AltProblem(Field? f) =>
+        Quantity(f) ? null : Numeric(f) ? MessageText.LedgerAltIndex : MessageText.LedgerAltField;
+
+    private static bool Numeric(Field? f) => f is { Type: FieldType.Integer or FieldType.Decimal };
+
+    private static bool Quantity(Field? f) => Numeric(f) && Application.Dynamic.RecordService.RecordIndexer.ShouldIndex(f!);
 
     private static bool Dimension(Field? f) =>
         f is { Type: FieldType.Reference, Config.RefTarget.Kind: ReferenceTarget.ModuleKind } && f.Config.Relation is null or ReferenceRelation.Lookup;
@@ -221,8 +227,8 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
         if (a.Guard?.Severity is not (LedgerGuard.Warn or LedgerGuard.Block)) err("allocation.guard", Text(MessageText.LedgerGuardSeverity));
         if (!Quantity(own.GetValueOrDefault(a.QtyFieldId))) err("allocation.qty", Text(MessageText.LedgerQtyField));
         // 次數量與數量一樣靠索引加總（#535）：必須可篩選或可排序，否則釋放時會漏算
-        if (a.AltFieldId is { } alt && !Quantity(own.GetValueOrDefault(alt)))
-            err("allocation.alt", Text(MessageText.LedgerAltField));
+        if (a.AltFieldId is { } alt && AltProblem(own.GetValueOrDefault(alt)) is { } problem)
+            err("allocation.alt", Text(problem));
         var balanceModule = a.BalanceModuleKey == module.Key ? null : await modules.GetByKeyAsync(a.BalanceModuleKey ?? "", includeChildren: true, ct);
         var balance = balanceModule is null ? null : (await ledgers.GetByModuleAsync(balanceModule.Id, ct))?.Definition.Balance;
         if (balanceModule is null || balance is null) { err("allocation.balanceModuleKey", Text(MessageText.LedgerBalanceMissing)); return; }

@@ -18,13 +18,13 @@
     "vi": "Thiết lập này do gói khai báo, không thể sửa trong trình thiết kế"
   },
   "AppSeedRecordInvalid": {
-    "zh-TW": "主檔出廠記錄「{0}」第 {1} 筆：{2}",
+    "zh-TW": "出廠記錄「{0}」第 {1} 筆：{2}",
     "en-US": "Starter record {1} of \"{0}\": {2}",
     "th": "ข้อมูลเริ่มต้นของ \"{0}\" รายการที่ {1}: {2}",
     "vi": "Bản ghi có sẵn thứ {1} của \"{0}\": {2}"
   },
   "AppSeedRecordCheckFailed": {
-    "zh-TW": "主檔出廠記錄沒有通過檢查：{0}",
+    "zh-TW": "出廠記錄沒有通過檢查：{0}",
     "en-US": "Starter records did not pass the checks: {0}",
     "th": "ข้อมูลเริ่มต้นไม่ผ่านการตรวจสอบ: {0}",
     "vi": "Bản ghi có sẵn không đạt kiểm tra: {0}"

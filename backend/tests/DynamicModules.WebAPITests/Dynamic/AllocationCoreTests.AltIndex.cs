@@ -217,6 +217,8 @@ public sealed partial class AllocationCoreTests
         await ConfirmedDocAsync(ResyncPackage(each: false));
         var current = JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{RHold}/ledger")).Content.ReadAsStringAsync())!.AsObject();
         var notIndexed = (await FieldAsync(RHold, "換算率")).GetProperty("id").GetInt64();
+        var wrongType = (await _admin.GetFromJsonAsync<JsonElement>($"{Base}/modules/{RHold}")).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("type").GetString() == "reference").GetProperty("id").GetInt64();
         var allocation = current["allocation"]!.DeepClone().AsObject();
         allocation["altFieldId"] = notIndexed;
         var body = new JsonObject
@@ -226,8 +228,18 @@ public sealed partial class AllocationCoreTests
         };
         var res = await _admin.PutAsJsonAsync($"{Base}/modules/{RHold}/ledger", body);
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await Body(res));
-        (await Body(res)).Should().Contain("allocation.alt");
+        (await Body(res)).Should().Contain("allocation.alt").And.Contain(AltIndexMessage);
+
+        // 型別不符是另一回事，訊息照舊（#545）
+        allocation["altFieldId"] = wrongType;
+        body["allocation"] = allocation.DeepClone();
+        res = await _admin.PutAsJsonAsync($"{Base}/modules/{RHold}/ledger", body);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await Body(res));
+        (await Body(res)).Should().Contain("次數量欄位必須是本模組的整數或小數欄位").And.NotContain(AltIndexMessage);
     }
+
+    /// <summary>擋下時要說怎麼改（#545）。</summary>
+    private const string AltIndexMessage = "次數量欄位必須開啟「可篩選」或「可排序」";
 
     /// <summary>
     /// 審查必修：設計器不送 allocation（結構沿用現值），既有未索引的次數量定義（舊套件、直接改庫）重新存檔時仍要擋；原設定不變。
@@ -255,7 +267,7 @@ public sealed partial class AllocationCoreTests
 
         var res = await _admin.PutAsJsonAsync(url, body);
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await Body(res));
-        (await Body(res)).Should().Contain("allocation.alt");
+        (await Body(res)).Should().Contain("allocation.alt").And.Contain(AltIndexMessage);
         var after = JsonNode.Parse(await (await _admin.GetAsync(url)).Content.ReadAsStringAsync())!.AsObject();
         after.ToJsonString().Should().Be(before.ToJsonString(), "被擋下的存檔不能改到原設定");
     }
