@@ -324,7 +324,7 @@
 ### 7.5 MRP 把代工倉算進供給
 
 - s4p §10.2 的 MRP 供給只算「計入可用量」的倉的現有量；代工倉通常不計入，料送出去後 MRP 會看到工令用料的未領量（需求）卻看不到那批料（供給），重複建議採購。
-- s4p5 的 MRP 計畫加一項供給「代管倉現有量」：庫存餘額 `onHand`，只算有代管往來對象的倉（U-11）。⚠️ 要 s2g C-06 的餘額宣告支援「每一項供給各自的倉庫條件」，實作前確認；做不到就在倉庫加「計入計畫供給」布林（出廠勾），MRP 供給改讀它。
+- 本段（sc1a）替 s4p5 的 MRP 計畫加一項供給「代管倉現有量」（s4p5 自己不含這一項，倉庫的代管往來對象是本段才有的欄位）：庫存餘額 `onHand`，只算有代管往來對象的倉（U-11）。⚠️ 要 s2g C-06 的餘額宣告支援「每一項供給各自的倉庫條件」，實作前確認；做不到就在倉庫加「計入計畫供給」布林（出廠勾），MRP 供給改讀它。
 - 這是近似：代工倉的料理論上只給那家加工廠的工令用，MRP 依品項彙總不分倉（s4p §1.3），可能拿去抵別張工令的需求，列已知限制。
 - 補貨（s4p4）讀可用量，不受影響。
 
@@ -384,7 +384,7 @@
 | `purchase` | sc1b | `fromProduction` 整合：`po.fromWo`、`po-line.woOp`、轉換 `pur-wo-to-po` |
 | `sales` | rq1b | `order-line.item` 宣告 `relatedTab`（品項頁「銷售紀錄」） |
 | `production` | sc1b | 工序主檔、物料表製程、工令製程的委外欄位與規則；`wo-op.qty`；工令 `subOpCount`；`prod-wo-ops-from-bom` 多帶三欄 |
-| `production` | sc1a | MRP 計畫加「代管倉現有量」供給（s4p5 尚未上線時併入 s4p5） |
+| `production` | sc1a | MRP 計畫加「代管倉現有量」供給（要 s4p5 先上線；s4p5 較晚時，由後上的那一段加） |
 | `inventory` | sc1a | 倉庫 `holder`；報表 `invHeldStock`；`fromProduction` 加 `transfer.workOrder`、`transfer-line.woMaterial`、`blockWhenSet`、轉換 `inv-wo-to-transfer`、調撥過帳的 `release`；雜項原因選項「委外耗用」 |
 | `item`、`partner` | — | 不變（新欄位都在使用它們的積木包） |
 
