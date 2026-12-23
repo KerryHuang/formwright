@@ -42,7 +42,7 @@ import type { DeleteBlocked, RecordConversion } from 'src/domain/dynamic/types';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { amendTargets, canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
-import { accessLocked, cancelledRecord, writableAnnotations } from 'src/presentation/dynamic/annotation-access';
+import { accessLocked, cancelledRecord, manualTraceRows, viewOnly, writableAnnotations } from 'src/presentation/dynamic/annotation-access';
 import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -135,9 +135,12 @@ const periodLock = computed(() => recordQuery.data.value?.periodLock ?? null);
 // 取消類狀態與不在可修改群組時照鎖（D-05）。和表單同一份判斷（annotation-access：權限、規則、參照鎖、簽核鎖、帶值與推得鎖，審查 P1-07、N7）
 const annotationOpen = computed(() => !!schema.value && writableAnnotations(schema.value, recordQuery.data.value).length > 0);
 const cancelled = computed(() => !!schema.value && cancelledRecord(schema.value, recordQuery.data.value));
+// 已記帳、狀態不唯讀時明細還有可手記的履約格子（s2e §4.13）：和表單的 manualTraceOpen 同一組條件，「編輯」照開（第四次複審 M6）
+const manualTraceOpen = computed(() => frozen.value && !periodLock.value && !isReadOnlyState(workflow.value, currentState.value)
+  && !recordQuery.data.value?.approvalLock?.detailRowsLocked && manualTraceRows(recordQuery.data.value));
 // 後端的編輯等級是 none（沒有任何可執行的編輯）就不開「編輯」（I-17）
 const editRight = computed(() => !grant.value && !!schema.value?.permissions.edit && !approvalPending.value && recordQuery.data.value?.editAccess !== 'none'
-  && (!stateLocked.value || canAdvance(workflow.value, currentState.value) || annotationOpen.value));
+  && (!stateLocked.value || canAdvance(workflow.value, currentState.value) || annotationOpen.value || manualTraceOpen.value));
 const deleteRight = computed(() => !grant.value && !!schema.value?.permissions.delete && !stateLocked.value && !approvalPending.value);
 const canEdit = computed(() => editRight.value && (!periodLock.value || annotationOpen.value));
 const canDelete = computed(() => deleteRight.value && !periodLock.value);
@@ -408,7 +411,8 @@ async function onDelete() {
       </div>
       <div v-if="frozen" class="row items-center no-wrap q-mb-sm text-muted" data-testid="frozen-notice">
         <q-icon name="lock" class="q-mr-sm" />
-        <span>{{ t(cancelled ? 'docflow.cancelledReadOnly' : annotationOpen ? 'ledger.frozen' : 'ledger.frozenStatusOnly') }}</span>
+        <!-- 編輯等級 none 時說「只能檢視」，不說「只能變更狀態」（第四次複審 M3） -->
+        <span>{{ t(cancelled ? 'docflow.cancelledReadOnly' : annotationOpen ? 'ledger.frozen' : viewOnly(recordQuery.data.value) ? 'docflow.recordLockedForYou' : 'ledger.frozenStatusOnly') }}</span>
       </div>
       <RecordLedger v-if="schema.ledger && !grant" :record-id="recordId" :module-key="moduleKey" :period-locked="!!periodLock" />
       <RecordConversions v-if="!grant" :record-id="recordId" :closed="schema.readOnly" />

@@ -305,11 +305,44 @@ describe('DetailPage annotation edit under locks', () => {
     return s;
   };
 
-  it('hidden status, posted and cancelled: edit is gone and the notice does not say cancelled', async () => {
+  // 第四次複審 M3：編輯等級 none 時提示「只能檢視」，不說「只能變更狀態」（其實狀態也改不了）
+  it('hidden status, posted and cancelled: edit is gone and the notice says view-only without saying cancelled', async () => {
     const { w } = await mountPage(hiddenStatus(), record({ frozenByEffects: true, editAccess: 'none', values: { f_1: 'x' } }));
     expect(w.find('[data-testid="record-edit"]').exists()).toBe(false);
-    expect(w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.ledger.frozenStatusOnly);
+    expect(w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.docflow.recordLockedForYou);
+    expect(textWithoutHistory(w)).not.toContain(zhTW.ledger.frozenStatusOnly);
     expect(textWithoutHistory(w)).not.toContain(zhTW.docflow.cancelledReadOnly);
+  });
+
+  it('hidden status, posted and in a locked period with none: both notices say view-only', async () => {
+    const { w } = await mountPage(hiddenStatus(), record({ frozenByEffects: true, editAccess: 'none', periodLock: lock, values: { f_1: 'x' } }));
+    expect(w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.docflow.recordLockedForYou);
+    expect(w.find('[data-testid="period-lock-banner"]').text()).toContain('只能檢視');
+    expect(textWithoutHistory(w)).not.toContain(zhTW.ledger.frozenStatusOnly);
+  });
+
+  // 第四次複審 M6：已記帳、沒有可補欄位也沒有轉移，只有明細的履約手記可改：後端給 limited，「編輯」照開；期間鎖定、唯讀狀態不開
+  const traced = (extra: Partial<DynamicRecord> = {}) => record({
+    frozenByEffects: true, editAccess: 'limited', values: { f_1: 'x', f_5: 'opt_12' },
+    details: { 'm-line': [record({ id: 71, moduleKey: 'm-line', values: { f_21: '1' }, manualTraceFields: ['f_21'] })] }, ...extra,
+  });
+  const noTransitions = (): ModuleSchema => {
+    const s = annotated(true);
+    s.workflow = { ...s.workflow!, transitions: [] };
+    return s;
+  };
+
+  it('posted with only manual trace cells open: edit stays open', async () => {
+    const { w } = await mountPage(noTransitions(), traced());
+    expect(enabled(w)).toBe(true);
+  });
+
+  it.each([
+    ['in a locked period', { periodLock: lock, editAccess: 'none' as const }],
+    ['in a read-only state', { values: { f_1: 'x', f_5: 'opt_13' }, editAccess: 'none' as const }],
+  ])('posted with manual trace cells but %s: edit is gone', async (_, extra) => {
+    const { w } = await mountPage(noTransitions(), traced(extra));
+    expect(enabled(w)).toBe(false);
   });
 
   it('hidden status, cancelled straight from draft, no facts: edit is gone with the general view-only notice', async () => {

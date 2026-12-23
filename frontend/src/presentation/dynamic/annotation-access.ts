@@ -52,3 +52,17 @@ export function cancelledRecord(schema: ModuleSchema, record: DynamicRecord | un
 export function accessLocked(record: DynamicRecord | undefined): boolean {
   return record?.editAccess === 'limited' || record?.editAccess === 'none';
 }
+
+/** 後端說這筆沒有任何可執行的編輯（I-17 none）：提示改說「只能檢視」，優先於「已記帳：只能變更狀態」（第四次複審 M3）。 */
+export function viewOnly(record: DynamicRecord | undefined): boolean {
+  return record?.editAccess === 'none';
+}
+
+/**
+ * 已記帳的單明細（含子表）還有可手記的履約格子（s2e §4.13）：後端把它算進 limited（第四次複審 M6），詳細頁的「編輯」照開；
+ * 期間鎖定、唯讀狀態、簽核鎖住明細時由呼叫端另外排除（同表單的 manualTraceOpen）。
+ */
+export function manualTraceRows(record: DynamicRecord | undefined): boolean {
+  const rows = Object.values(record?.details ?? {}).flat();
+  return rows.some((r) => !!r.manualTraceFields?.length || Object.values(r.details ?? {}).flat().some((s) => !!s.manualTraceFields?.length));
+}

@@ -188,6 +188,25 @@ describe('DynamicForm workflow', () => {
     expect((locked.vm as unknown as { canSave: boolean }).canSave).toBe(false);
   });
 
+  // fl1 第四次複審 M6、M3：真實 DTO 帶編輯等級。沒有轉移、沒有可補欄位、只有履約手記可改的已記帳單，後端回 limited 照樣能存；
+  // 回 none（手記也關了）時不能存，提示「只能檢視」而不是「只能變更狀態」
+  it('已記帳：只有履約手記可改時 limited 能存；none 不能存、提示只能檢視', async () => {
+    const qty = text(21, '已出貨量');
+    const details = [{ moduleKey: 'm-line', name: { 'zh-TW': '明細' }, parentFieldId: 20, parentFieldKey: 'f_20', titleFieldKey: null, fields: [qty], rules: [] }];
+    const stuck = { ...workflow, transitions: [] };
+    const row = (manual: string[]) => ({ 'm-line': [{ ...record('opt_11'), id: 71, moduleKey: 'm-line', values: { f_21: '1' }, manualTraceFields: manual }] });
+    const open = mountForm({ schema: schema({ workflow: stuck, details }), mode: 'edit',
+      record: { ...record('opt_11'), frozenByEffects: true, editAccess: 'limited', details: row(['f_21']) } });
+    await flushPromises();
+    expect((open.vm as unknown as { canSave: boolean }).canSave).toBe(true);
+    expect(open.findComponent(DetailGrid).props('manualOnly')).toBe(true);
+    const none = mountForm({ schema: schema({ workflow: stuck, details }), mode: 'edit',
+      record: { ...record('opt_11'), frozenByEffects: true, editAccess: 'none', details: row([]) } });
+    await flushPromises();
+    expect((none.vm as unknown as { canSave: boolean }).canSave).toBe(false);
+    expect(none.find('[data-testid="frozen-readonly"]').text()).toBe(zhTW.docflow.recordLockedForYou);
+  });
+
   it('a posted record without a state machine has nothing to save', async () => {
     const w = mountForm({ mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
     await flushPromises();
