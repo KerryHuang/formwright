@@ -35,6 +35,45 @@ public class IntegrationOrderTests
         Order(Node("acc", "a1", Field("line", "x", """{ "refGuard": { "field": "inv/ship.done" } }""")), Node("inv", "b1", Field("ship", "done")))
             .Should().Equal("b1", "a1");
 
+    /// <summary>引用嵌在公式的 {…} 裡也算（事件的 formula、amount，欄位的 formula）；同一模組可只寫欄位代號。文字常值裡的大括號不是引用。</summary>
+    [Theory]
+    [InlineData("""{ "formula": "{inv/ship.done} * 1" }""", true)]
+    [InlineData("""{ "chain": [ { "formula": { "side": "line", "expr": "IF({inv/ship.done} > 0, 1, 0)" } } ] }""", true)]
+    [InlineData("""{ "formula": "IF({line.x} = \"{inv/ship.done}\", 1, 0)" }""", false)]
+    public void FieldInsideFormula_ComesFirst(string config, bool depends) =>
+        Order(Node("acc", "a1", Field("line", "y", config)), Node("inv", "b1", Field("ship", "done")))
+            .Should().Equal(depends ? ["b1", "a1"] : ["a1", "b1"]);
+
+    [Fact]
+    public void BareCodeInFieldFormula_MeansSameModule() =>
+        Order(Node("acc", "a1", Field("line", "y", """{ "formula": "{got} * 1" }""")), Node("acc", "b1", Field("line", "got")), Node("acc", "c1", Field("other", "got")))
+            .Should().Equal("b1", "a1", "c1");
+
+    /// <summary>挑選清單的欄位只寫代號，指的是參照目標模組的欄位（目標可在本應用程式或夥伴）。</summary>
+    [Theory]
+    [InlineData("""{ "kind": "module", "app": "inv", "key": "ship" }""", "inv")]
+    [InlineData("""{ "kind": "module", "key": "ship" }""", "acc")]
+    public void PickerFieldOfTargetModule_ComesFirst(string target, string provider) =>
+        Order(Node("acc", "a1", Field("line", "x", $$"""{ "refTarget": {{target}}, "linePick": { "pickerFields": ["done"] } }""")), Node(provider, "b1", Field("ship", "done")))
+            .Should().Equal("b1", "a1");
+
+    /// <summary>自己有新增同代號的欄位時，引用指的是自己的，不連到別的整合（否則變成假循環、順序排錯）。</summary>
+    [Fact]
+    public void FieldAlsoAddedByItself_IsNotADependencyOnTheOther() =>
+        Order(Node("acc", "a1", Field("line", "x"), Field("line", "y", """{ "derivedFrom": { "trace": "line.x" } }""")),
+              Node("acc", "b1", Field("line", "x"), Field("line", "z", """{ "derivedFrom": { "trace": "line.y" } }""")))
+            .Should().Equal("a1", "b1");
+
+    /// <summary>「只新增欄位的先做」疊上相依：f1 要等 n，n 的公式要等 f2，三個都要排在自己引用的後面。</summary>
+    [Fact]
+    public void FieldsOnlyFirst_StillFollowsDependencies()
+    {
+        var n = new IntegrationOrder.Node("acc", new AppIntegrationDecl("n", Text("n"), [], null,
+            [Field("line", "mid", """{ "formula": "{inv/ship.done} * 1" }""")], null, null, null, [new AppTraceTotal("line.sum", "line", "line.t", "line.qty")]));
+        IntegrationOrder.Node[] nodes = [Node("acc", "f1", Field("line", "last", """{ "derivedFrom": { "trace": "line.mid" } }""")), n, Node("inv", "f2", Field("ship", "done"))];
+        IntegrationReconciler.Order(nodes, x => x).Select(x => x.Decl!.Code).Should().Equal("f2", "n", "f1");
+    }
+
     [Fact]
     public void SameSymbolOfAnotherApp_IsNotADependency() =>
         Order(Node("acc", "a1", Field("line", "x", """{ "derivedFrom": { "trace": "line.pick" } }""")), Node("inv", "b1", Field("line", "pick")))

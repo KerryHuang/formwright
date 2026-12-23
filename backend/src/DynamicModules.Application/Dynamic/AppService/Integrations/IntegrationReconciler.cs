@@ -39,12 +39,12 @@ public partial class IntegrationReconciler(
         if (keys.Count == 0) return warnings;
         var appList = await apps.ListAsync(ct);
         var appKeys = appList.ToDictionary(a => a.Id, a => a.Key);
+        if (only is { } o) keys = keys.Where(k => appKeys[k.AppId] == o.AppKey && k.Code == o.Code).ToList();
         keys = Order(appList, keys);
         // 各整合的重算與自動轉移寫完，才統一檢查一次（複審 R9）；呼叫端已開批次時併入它
         using var batch = BeginRecomputeBatch();
         foreach (var (appId, code) in keys)
         {
-            if (only is { } o && (appKeys[appId] != o.AppKey || code != o.Code)) continue;
             if (await ReconcileOneAsync(appId, code, retry, ct) is { } warning) warnings.Add(warning);
         }
         await batch.CompleteAsync(ct);
