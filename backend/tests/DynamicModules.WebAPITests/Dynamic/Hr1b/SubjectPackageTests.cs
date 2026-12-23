@@ -158,6 +158,46 @@ public sealed class SubjectPackageTests : IDisposable
         (await res.Content.ReadAsStringAsync()).Should().Contain("null", where);
     }
 
+    /// <summary>格式 30 以上不走舊格式的範圍檢查，null 項目同樣要回 400（#512）。</summary>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(31)]
+    public async Task CurrentFormat_NullPermission_RejectedAsFormatError(int formatVersion)
+    {
+        var p = Package(formatVersion: formatVersion, subject: false);
+        if (formatVersion < 31)
+        {
+            p["modules"]![0]!.AsObject()["views"] = new JsonArray();
+            p["modules"]![1]!["views"]![0]!.AsObject().Remove("mineOnly");
+        }
+        p["modules"]![0]!["permissions"]!.AsArray().Add(null);
+        var res = await ImportAsync(p);
+        await Expect(res, HttpStatusCode.BadRequest);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("null");
+    }
+
+    /// <summary>範本檔從積木包匯入時先轉換再驗證；null 項目要在轉換前擋下（#512）。</summary>
+    [Theory]
+    [InlineData(1, "module")]
+    [InlineData(1, "permission")]
+    [InlineData(2, "module")]
+    [InlineData(2, "permission")]
+    public async Task TemplateFile_NullItem_RejectedAsFormatError(int formatVersion, string where)
+    {
+        var t = JsonNode.Parse($$"""
+            { "formatVersion": {{formatVersion}}, "key": "tpl-null", "name": { "zh-TW": "範本" }, "modules": [
+              { "code": "emp", "key": "tpl-null-emp", "name": { "zh-TW": "員工" }, "kind": "standalone", "titleField": "title",
+                "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "fields": [
+                  { "code": "title", "type": "text", "label": { "zh-TW": "名稱" }, "config": { "required": true } } ] } ],
+                "rules": [], "views": [], "permissions": [] } ] }
+            """)!.AsObject();
+        if (where == "module") t["modules"]!.AsArray().Add(null);
+        else t["modules"]![0]!["permissions"]!.AsArray().Add(null);
+        var res = await ImportAsync(t);
+        await Expect(res, HttpStatusCode.BadRequest);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("null", where);
+    }
+
     [Theory]
     [InlineData("cust", """{ "person": "nope" }""", "subject.person 欄位 nope 不存在")]
     [InlineData("cust", """{ "person": "title" }""", "subject.person 欄位 title 必須是")]

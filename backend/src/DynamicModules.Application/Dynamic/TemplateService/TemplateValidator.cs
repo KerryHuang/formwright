@@ -34,7 +34,7 @@ public static partial class TemplateValidator
         var errors = new List<string>();
         if (HasNullEntries(p))
         {
-            errors.Add("範本格式錯誤：清單裡不能有 null");
+            errors.Add(NullEntriesError);
             return errors;
         }
 
@@ -397,7 +397,9 @@ public static partial class TemplateValidator
     private static bool HasZhTw(I18nText? text) =>
         !string.IsNullOrWhiteSpace(text?.Values.GetValueOrDefault(I18nText.FallbackLocale));
 
-    private static bool HasNullEntries(TemplatePackage p) =>
+    internal const string NullEntriesError = "範本格式錯誤：清單裡不能有 null";
+
+    internal static bool HasNullEntries(TemplatePackage p) =>
         p.Modules.Any(m => m is null
             || m.Blocks.Any(b => b is null || b.Fields.Any(f => f is null || f.Options.Any(o => o is null)))
             || m.Rules.Any(r => r is null || r.Targets.Any(t => t is null) || r.Options.Any(o => o is null))

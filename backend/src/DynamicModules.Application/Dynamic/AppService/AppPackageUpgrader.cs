@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Text;
@@ -25,6 +26,7 @@ public static partial class AppPackageUpgrader
     public static (AppPackageData? Package, IReadOnlyList<string> Errors) FromTemplate(
         TemplatePackage t, IReadOnlyList<KnownPackage> known)
     {
+        if (TemplateValidator.HasNullEntries(t)) return (null, [TemplateValidator.NullEntriesError]);
         var errors = new List<string>();
         var codes = t.Modules.Select(m => m.Code).ToHashSet();
         var apps = new Dictionary<string, List<string>>();
