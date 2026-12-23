@@ -79,7 +79,7 @@ public sealed class DeleteRecordChecks(
 
     /// <summary>
     /// 連帶刪除或清空的記錄（去重，清空的排除已在刪除清單的）裡，有沒有目前使用者因狀態的可修改群組不能改的（403，gr1 P1-04）、
-    /// 處於狀態機唯讀狀態、或已記帳（事實鎖，設計 §4.7）的（409）；有就回拒絕，沒有回 null。每個模組只載入一次。
+    /// 處於狀態機唯讀狀態、或已記帳（事實鎖，設計 §4.7）的（409；使用者看不到那張單據或它的狀態時用通用訊息，#549）；有就回拒絕，沒有回 null。每個模組只載入一次。
     /// 明細列與子表列沒有自己的狀態機也沒有自己的事實，要看單據：沿明細欄位一路往上找到最上層表頭（表頭 → 明細 → 子表，gr1 修正第二輪），
     /// 用表頭模組的狀態機與表頭的事實判斷。表頭已在刪除清單或就是被刪的根記錄時不重複查（它們本來就會被檢查）；已刪除的表頭略過；
     /// 明細欄位沒有值、表頭記錄不存在、或繞回自己（循環）時解析不出應有的表頭，一律拒絕（fail closed）。
@@ -117,8 +117,13 @@ public sealed class DeleteRecordChecks(
             }
             if (skip || (header.Id != r.Id && !seenHeaders.Add(header.Id))) continue;
             if (await stateEdit.RejectAffectedAsync(headerModule, header, ct) is { } groupLocked) return groupLocked;
-            if (headerModule.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(header.ValuesJson))) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteLockedReferenced));
-            if (await factLock.IsFrozenAsync(header.Id, ct)) return ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteBookedReferenced));
+            // 那張單據或它的狀態使用者看不到時只回通用訊息，不揭露它處於唯讀狀態或已記帳（#549）；擋下的條件與 409 不變
+            if (headerModule.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(header.ValuesJson)))
+                return ServiceResult.Conflict(MessageRef.Of(
+                    await stateEdit.StatusVisibleAsync(headerModule, header, ct) ? MessageText.DeleteLockedReferenced : MessageText.RecordReadOnly));
+            if (await factLock.IsFrozenAsync(header.Id, ct))
+                return ServiceResult.Conflict(MessageRef.Of(
+                    await stateEdit.RecordVisibleAsync(headerModule, header, ct) ? MessageText.DeleteBookedReferenced : MessageText.RecordReadOnly));
         }
         return null;
     }

@@ -27,7 +27,8 @@ public sealed record StateEditPlan(bool Bypass, IReadOnlyList<RecordScope> Scope
 /// 被擋回 403 <see cref="Code"/>（T-04）：這是「誰能改」的權限拒絕，不靜默忽略。
 /// </summary>
 public sealed class StateEditGate(
-    IDynamicAccessGuard guard, IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time)
+    IDynamicAccessGuard guard, IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time,
+    ISystemIdentity system, ICurrentUser user, IAccountRepository accounts)
 {
     public const string Code = "StateEditForbidden";
 
@@ -92,12 +93,33 @@ public sealed class StateEditGate(
     /// <summary>
     /// 這筆記錄的狀態目前使用者看得到（gr1 修正第二輪 P1-05）：有表頭模組的讀取權、記錄在讀取範圍內、狀態欄位沒被隱藏，三者都成立才回狀態名稱。
     /// 修改、附件、刪除用的是各自動作的權限，不能拿來判斷看不看得到；讀不到權限一律當成看不到。
-    /// 修改的拒絕訊息要不要帶狀態類別（取消類、唯讀，fl1 第四次複審 M3）也用這一份。
+    /// 修改的拒絕訊息要不要帶狀態類別（取消類、唯讀，fl1 第四次複審 M3）也用這一份。判斷的是訊息的讀者（見 <see cref="AsReaderAsync"/>）。
     /// </summary>
-    public async Task<bool> StatusVisibleAsync(Module header, Record record, CancellationToken ct) =>
-        (await guard.AuthorizeAsync(header, PermissionAction.Read, ct)).Permissions is { } p
-        && header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == header.Workflow?.StatusFieldId) is { } status && p.CanSee(status)
-        && await records.InScopeAsync(p, record, ct);
+    public Task<bool> StatusVisibleAsync(Module header, Record record, CancellationToken ct) =>
+        AsReaderAsync(async () =>
+            (await guard.AuthorizeAsync(header, PermissionAction.Read, ct)).Permissions is { } p
+            && header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == header.Workflow?.StatusFieldId) is { } status && p.CanSee(status)
+            && await records.InScopeAsync(p, record, ct), ct);
+
+    /// <summary>
+    /// 這筆記錄目前使用者看得到（#549）：有表頭模組的讀取權、記錄在讀取範圍內；不看狀態欄位。給「已記帳」這類不帶狀態、但揭露別張單據存在與處境的訊息用。
+    /// 讀不到權限一律當成看不到；判斷的是訊息的讀者（見 <see cref="AsReaderAsync"/>）。
+    /// </summary>
+    public Task<bool> RecordVisibleAsync(Module header, Record record, CancellationToken ct) =>
+        AsReaderAsync(async () =>
+            (await guard.AuthorizeAsync(header, PermissionAction.Read, ct)).Permissions is { } p && await records.InScopeAsync(p, record, ct), ct);
+
+    /// <summary>
+    /// 以訊息的讀者判斷（#550）：系統身分的寫入（事件效果、簽核轉移、自動轉移）被擋時，訊息回給發動的使用者，所以暫時離開系統身分、以原操作者判斷，
+    /// 不能因系統身分看得到一切就回帶狀態的訊息。沒有互動使用者（排程、背景工作；資料饋送的身分不是帳號）時訊息給系統管理員看，照舊回帶原因的訊息。
+    /// </summary>
+    private async Task<bool> AsReaderAsync(Func<Task<bool>> visible, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(user.UserId) || !await accounts.UserExistsAsync(user.UserId, ct)) return true;
+        if (!system.Active) return await visible();
+        using var asOperator = system.Suspend();
+        return await visible();
+    }
 
     /// <summary>
     /// 連帶刪除或清空參照會動到的記錄（明細傳表頭模組與表頭記錄）：目前使用者不能修改就回通用的 403（P1-04），

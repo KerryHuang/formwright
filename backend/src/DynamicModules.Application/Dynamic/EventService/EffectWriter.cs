@@ -39,7 +39,7 @@ public class EffectBudget(IPolicyReader policies)
 public class EffectWriter(
     IModuleRepository modules, IRecordRepository records, ISystemIdentity system, EffectBudget budget,
     IRequestHandler<CreateRecordRequest, ServiceResult> create, IRequestHandler<UpdateRecordRequest, ServiceResult> update,
-    IRequestHandler<RecordService.Commands.DeleteRecord.DeleteRecordRequest, ServiceResult> delete)
+    IRequestHandler<RecordService.Commands.DeleteRecord.DeleteRecordRequest, ServiceResult> delete, WorkflowService.StateEditGate stateEdit)
 {
     /// <param name="mirrors">值是照原分錄鏡像的（沖銷效果），不重驗上層過濾。</param>
     /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵。</param>
@@ -61,7 +61,7 @@ public class EffectWriter(
         var module = await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct);
         if (module?.Workflow is { } wf && values.Keys.Any(k => k != wf.StatusFieldKey)
             && wf.IsLocked(RecordService.RecordValueProcessor.Parse(record.ValuesJson)))
-            return ServiceResult.Conflict("目標記錄處於唯讀狀態，無法更新");
+            return await LockedTargetAsync(module, record, ct);
         using var _ = system.Enter(null);
         return await update.Handle(new UpdateRecordRequest(recordId, values, record.RowVersion, null, values.Keys.ToHashSet()) { RequiredMissing = requiredMissing }, ct);
     }
@@ -77,7 +77,7 @@ public class EffectWriter(
         if (record is null) return ServiceResult.Conflict("找不到要更新的目標記錄（可能已被刪除）");
         var module = await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct);
         if (module?.Workflow is { } wf && wf.IsLocked(RecordService.RecordValueProcessor.Parse(record.ValuesJson)))
-            return ServiceResult.Conflict("目標記錄處於唯讀狀態，無法更新");
+            return await LockedTargetAsync(module, record, ct);
         using var _ = system.Enter(null);
         return await update.Handle(new UpdateRecordRequest(recordId, new Dictionary<string, JsonElement?>(), record.RowVersion,
             new Dictionary<string, List<DetailRowInput>> { [detailModuleKey] = rows }, new HashSet<string>()), ct);
@@ -90,6 +90,15 @@ public class EffectWriter(
         using var _ = system.Enter(ownerUserId);
         return await delete.Handle(new RecordService.Commands.DeleteRecord.DeleteRecordRequest(recordId, rowVersion), ct);
     }
+
+    /// <summary>
+    /// 目標處於唯讀狀態：訊息回給觸發者，觸發者看不到目標單或它的狀態時只回通用訊息（#550，判斷在進入系統身分之前，且以原操作者為準）；
+    /// 排程、背景觸發沒有使用者時照舊。
+    /// </summary>
+    private async Task<ServiceResult> LockedTargetAsync(Module module, Record record, CancellationToken ct) =>
+        await stateEdit.StatusVisibleAsync(module, record, ct)
+            ? ServiceResult.Conflict("目標記錄處於唯讀狀態，無法更新")
+            : ServiceResult.Conflict(MessageRef.Of(MessageText.RecordReadOnly));
 
     /// <summary>給外掛的寫入器：只放行宣告過的（模組，新增或更新）。</summary>
     public IEffectWriter Restrict(IReadOnlyList<EffectWrite> declared, string ownerUserId) => new Restricted(this, declared, ownerUserId, records, modules);

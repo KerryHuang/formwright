@@ -11,6 +11,7 @@ using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using DynamicModules.TestSupport;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
@@ -108,4 +109,24 @@ public abstract class EffectsTestBase : DesignerTestBase
     protected static EventSet Const(long to, string json) => new(to, null, null, JsonDocument.Parse(json).RootElement.Clone(), false);
 
     protected long AnyGroupId() => Db.Context.Set<PermissionGroup>().AsNoTracking().OrderBy(g => g.Id).First().Id;
+
+    /// <summary>新群組（只有 <paramref name="user"/>）對 <paramref name="module"/> 的權限與資料範圍；<paramref name="hidden"/> 的欄位對它隱藏。保留模組既有的權限列。</summary>
+    protected async Task GrantModuleAsync(string module, string user, Application.Dynamic.PermissionService.Data.PrivilegesDto privileges,
+        DataScope scope, params long[] hidden)
+    {
+        var group = new PermissionGroup { Key = $"{module}-{user}", NameI18n = Text($"{module}-{user}") };
+        Db.Context.Add(group);
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.Add(new UserGroupMapping { GroupId = group.Id, UserId = user });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        var existing = (Application.Dynamic.PermissionService.Data.ModulePermissionsResponse)(await Send(
+            new Application.Dynamic.PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest(module))).Data!;
+        var saved = await Send(new Application.Dynamic.PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(module,
+            new Application.Dynamic.PermissionService.Data.ModulePermissionsDto(
+                [.. existing.Groups.Where(g => g.GroupId != group.Id), new Application.Dynamic.PermissionService.Data.GroupPermissionDto(group.Id, privileges, scope)], existing.Users,
+                [.. existing.Fields, .. hidden.Select(id => new Application.Dynamic.PermissionService.Data.FieldPermissionDto(id, group.Id, FieldAccess.Hidden))],
+                existing.Options)));
+        saved.IsSuccess.Should().BeTrue(saved.Message + string.Join(";", saved.Errors.Select(e => e.Key + ":" + e.Value[0])));
+    }
 }

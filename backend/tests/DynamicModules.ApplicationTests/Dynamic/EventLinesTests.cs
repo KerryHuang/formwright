@@ -25,7 +25,7 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 /// 事件建立含明細的記錄（s3c1 K-01，驗收 T-K1、T-K2 與沖銷、上限、循環判定）：單據完成時建一筆「彙整」，
 /// 一列固定（取表頭費用，0 就不建）＋逐單據明細各一列。彙整與它的明細只是測試資料。
 /// </summary>
-public class EventLinesTests : EffectsTestBase
+public partial class EventLinesTests : EffectsTestBase
 {
     protected override bool ScopePerRequest => true;
 

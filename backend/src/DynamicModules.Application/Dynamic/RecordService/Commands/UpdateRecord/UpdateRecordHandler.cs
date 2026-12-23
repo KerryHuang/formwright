@@ -40,14 +40,18 @@ public class UpdateRecordHandler(
         if (await stateEdit.RejectUpdateAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true, perms, ct) is { } stateLocked) return stateLocked;
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return ledgerLocked;
-        if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
-                request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
-        // 依保存值比較差異的鎖只看使用者能看能寫的輸入（fl1 審查 P1-01）
         var saved = RecordValueProcessor.Parse(record.ValuesJson);
-        var permitted = RecordValueProcessor.PermittedInput(module, request.Values, perms, request.SystemKeys);
         // 狀態欄位對使用者實際不可寫（欄位設定、規則唯讀、生命週期鎖；系統填入的另計）時，請求帶的狀態之後一定被丟掉，不算這次的變更（第四次複審 M2）：
         // 期間鎖定的註記豁免、純補註記、混改判斷、隨狀態必填都只看實際會生效的輸入
         var statusWritable = await StatusWritableAsync(module, saved, perms, request.SystemKeys, ct);
+        // 簽核入口與「進入變更狀態只能改狀態」也只看丟掉狀態後的輸入：看不到狀態的人送不同的候選狀態，回應要一樣，不能反推目前狀態（#550）
+        var effective = !statusWritable && module.Workflow is { } inputWf && request.Values.ContainsKey(inputWf.StatusFieldKey)
+            ? request.Values.Where(kv => kv.Key != inputWf.StatusFieldKey).ToDictionary(kv => kv.Key, kv => kv.Value)
+            : request.Values;
+        if (await approvalGate.RejectAsync(module, record, saved, effective, false, ct,
+                request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
+        // 依保存值比較差異的鎖只看使用者能看能寫的輸入（fl1 審查 P1-01）
+        var permitted = RecordValueProcessor.PermittedInput(module, request.Values, perms, request.SystemKeys);
         if (!statusWritable && module.Workflow is { } droppedWf && permitted.ContainsKey(droppedWf.StatusFieldKey))
             permitted = permitted.Where(kv => kv.Key != droppedWf.StatusFieldKey).ToDictionary(kv => kv.Key, kv => kv.Value);
         // 期間鎖定第一道（s3b 設計 §4.5）：所屬期間已鎖定的記錄（明細看表頭）不能改；改依據欄位回 400、其餘 409
@@ -56,7 +60,7 @@ public class UpdateRecordHandler(
             return periodLocked;
         amendContext.Reason = request.AmendReason;
         // 進入變更狀態的請求只能改狀態（s2f 設計 §4.2 第 4 條），排在事實鎖之前：有事實的單改了內容也回這句，不回事實鎖的 409
-        if (EntersAmendingWithEdits(module, saved, request)) return AmendService.AmendMessages.EditWithTransition();
+        if (EntersAmendingWithEdits(module, saved, effective, request.Details)) return AmendService.AmendMessages.EditWithTransition();
         // 變更狀態中事實鎖不擋（s2f 設計 §4.3）：以請求開始前的狀態判定
         var amending = AmendService.AmendGate.IsAmending(module.Workflow, saved);
         var frozen = !amending && await factLock.IsFrozenAsync(record.Id, ct);
@@ -285,15 +289,16 @@ public class UpdateRecordHandler(
     }
 
     /// <summary>目標狀態是另一個變更狀態，且請求同時改了狀態以外的表頭值（與保存值不同）或送了明細列。</summary>
-    private static bool EntersAmendingWithEdits(Module module, IReadOnlyDictionary<string, JsonElement?> saved, UpdateRecordRequest request)
+    private static bool EntersAmendingWithEdits(Module module, IReadOnlyDictionary<string, JsonElement?> saved,
+        IReadOnlyDictionary<string, JsonElement?> values, Dictionary<string, List<DetailRowInput>>? details)
     {
-        if (module.Workflow is not { } wf || !request.Values.ContainsKey(wf.StatusFieldKey)) return false;
-        var to = wf.StateOf(request.Values);
+        if (module.Workflow is not { } wf || !values.ContainsKey(wf.StatusFieldKey)) return false;
+        var to = wf.StateOf(values);
         if (to is null || to == wf.StateOf(saved) || !wf.IsAmendingState(to)) return false;
-        if (request.Details?.Values.Any(rows => rows.Count > 0) == true) return true;
+        if (details?.Values.Any(rows => rows.Count > 0) == true) return true;
         // 提早回錯（在事實鎖之前，訊息才精準）；整個請求的權威檢查在 AmendmentRecorder.OpenAsync，同一個判斷 AmendGate.HeaderEdited
         var after = new Dictionary<string, JsonElement?>(saved);
-        foreach (var (k, v) in request.Values) after[k] = v;
+        foreach (var (k, v) in values) after[k] = v;
         return AmendService.AmendGate.HeaderEdited(module, saved, after);
     }
 
