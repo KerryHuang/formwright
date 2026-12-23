@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import AttachmentLink from 'src/components/framework/AttachmentLink.vue';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useAttachmentSettings } from 'src/application/dynamic/queries/attachment-queries';
 import { formatBytes } from 'src/domain/format-bytes';
 import type { AttachmentFile } from 'src/domain/dynamic/types';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { saveBlob } from 'src/services/file/save-blob';
 
 // Removing a file only edits the form value (saved with the record); uploading is its own request and
 // needs a saved record, because the server records a file by adding it to the stored value.
@@ -37,16 +37,6 @@ const accept = computed(() => settings.data.value?.allowedExtensions.map((e) => 
 const reason = computed(() => settings.data.value?.disabledReason || t('attachment.uploadOffDefault'));
 const sizeText = (n: number) => formatBytes(n, locale.value);
 
-async function download(file: AttachmentFile) {
-  if (recordId.value === null) return;
-  try {
-    const blob = await dynamicApi.downloadAttachment(recordId.value, props.fieldId, file.id);
-    saveBlob(blob, file.name);
-  } catch (e) {
-    notifyError(e, t('attachment.failed'));
-  }
-}
-
 async function onPick(e: Event) {
   const input = e.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -75,7 +65,13 @@ const remove = (id: string) => emit('update:modelValue', files.value.filter((f) 
       <q-item v-for="f in files" :key="f.id" class="q-px-none">
         <q-item-section avatar><q-icon name="attach_file" /></q-item-section>
         <q-item-section>
-          <a href="#" class="text-primary" data-testid="attachment-download" @click.prevent="download(f)">{{ f.name }}</a>
+          <div>
+            <AttachmentLink
+              v-if="recordId !== null" :name="f.name" :load="() => dynamicApi.downloadAttachment(recordId!, fieldId, f.id)"
+              data-testid="attachment-download"
+            />
+            <span v-else data-testid="attachment-download">{{ f.name }}</span>
+          </div>
           <q-item-label caption>{{ sizeText(f.size) }}</q-item-label>
         </q-item-section>
         <q-item-section v-if="!readonly" side>

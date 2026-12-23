@@ -510,6 +510,16 @@ describe('TaskDialog', () => {
       w.unmount();
     });
 
+    it('附件下載 404 時顯示後端訊息，不存檔（#553）', async () => {
+      const w = await mountDialog({ comments: withFile(), download: new HttpRaw(404, new Blob([JSON.stringify({ message: '附件不存在' })])) });
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      body().querySelector<HTMLElement>('[data-testid="comment-attachment-3"]')!.click();
+      await vi.waitFor(() => expect(notify).toHaveBeenCalled());
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: expect.stringContaining('附件不存在') }));
+      expect(saveBlob).not.toHaveBeenCalled();
+      w.unmount();
+    });
+
     it('檔案超過大小上限時被擋下並提示，不進入待送清單', async () => {
       const w = await mountDialog();
       const qfile = w.findComponent(quasar.QFile);

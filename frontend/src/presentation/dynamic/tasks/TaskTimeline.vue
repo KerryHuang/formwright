@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AttachmentLink from 'src/components/framework/AttachmentLink.vue';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -6,10 +7,9 @@ import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import { useWithdrawTaskComment } from 'src/application/dynamic/queries/tasks-queries';
 import { formatBytes } from 'src/domain/format-bytes';
 import { mentionSegments } from 'src/domain/dynamic/task-mentions';
-import type { TaskAttachment, TaskComment } from 'src/domain/dynamic/task-types';
+import type { TaskComment } from 'src/domain/dynamic/task-types';
 import { formatLocalMinute } from 'src/presentation/format-minute';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { saveBlob } from 'src/services/file/save-blob';
 
 const props = defineProps<{ taskId: number; comments: TaskComment[]; readonly?: boolean }>();
 const { t, locale } = useI18n();
@@ -26,13 +26,6 @@ const names = computed(() => new Map((users.data.value ?? []).map((u) => [u.user
 const nameOf = (id: unknown) => (typeof id === 'string' && id ? (names.value.get(id) ?? id) : t('tasks.unassigned'));
 const timeText = (c: TaskComment) => formatLocalMinute(c.createdTime);
 const sizeText = (n: number) => formatBytes(n, locale.value);
-async function download(c: TaskComment, file: TaskAttachment) {
-  try {
-    saveBlob(await dynamicApi.downloadTaskAttachment(props.taskId, c.id, file.id), file.fileName);
-  } catch (e) {
-    notifyError(e, t('attachment.failed'));
-  }
-}
 
 /** System entries store codes; the text is composed here so every locale reads naturally. */
 function systemText(c: TaskComment) {
@@ -84,7 +77,7 @@ const segments = (c: TaskComment) => mentionSegments(c.body ?? '', c.mentions);
         </div>
         <div v-for="a in c.attachments" :key="a.id" class="row items-center no-wrap q-mt-xs">
           <q-icon name="attach_file" class="q-mr-xs" />
-          <a href="#" class="text-primary" style="overflow-wrap: anywhere" :data-testid="`comment-attachment-${a.id}`" @click.prevent="download(c, a)">{{ a.fileName }}</a>
+          <AttachmentLink :name="a.fileName" :load="() => dynamicApi.downloadTaskAttachment(taskId, c.id, a.id)" :data-testid="`comment-attachment-${a.id}`" />
           <span class="text-caption text-muted q-ml-sm">{{ sizeText(a.size) }}</span>
         </div>
       </template>
