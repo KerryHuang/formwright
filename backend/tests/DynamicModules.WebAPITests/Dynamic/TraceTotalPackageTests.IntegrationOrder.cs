@@ -299,13 +299,14 @@ public partial class TraceTotalPackageTests
     /// 新來源已安裝 → 列成相依、一起勾能套；沒安裝 → 先標不能勾。原本的整合不能套用時欄位不會被取消登記，照舊沒有相依。
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Upgrade_FieldMovedToAnotherIntegration_NeedsTheNewSource(bool installed)
+    [InlineData("cSource", true)]
+    [InlineData("zSource", true)]   // 代號排在原本的整合後面：引用的一方不能綁到原本登記的舊欄位
+    [InlineData("cSource", false)]
+    public async Task Upgrade_FieldMovedToAnotherIntegration_NeedsTheNewSource(string moved, bool installed)
     {
-        const string moved = "cSource", movedId = $"integration:{moved}";
-        static JsonObject Source(string field) => JsonNode.Parse($$"""
-            { "code": "cSource", "name": { "zh-TW": "新來源" }, "with": [ { "id": "{{P.Owner}}", "modules": ["plan", "plan-line"] } ], "fields": [ {{field}} ] }
+        var movedId = $"integration:{moved}";
+        JsonObject Source(string field) => JsonNode.Parse($$"""
+            { "code": "{{moved}}", "name": { "zh-TW": "新來源" }, "with": [ { "id": "{{P.Owner}}", "modules": ["plan", "plan-line"] } ], "fields": [ {{field}} ] }
             """)!.AsObject();
         var old = JsonNode.Parse(BasisPartner())!;
         // 作業的追溯和它推得的表頭（task.plan）一起搬
@@ -332,6 +333,9 @@ public partial class TraceTotalPackageTests
             ReasonOf(preview, EarlyId).Applicable.Should().BeTrue();
             DependsOn(preview, EarlyId).Should().Equal(movedId);
             await UpgradeOkAsync(preview, EarlyId, LaterId, movedId);
+            var basis = RegisteredField(EarlyCode, "task", "basis");
+            Db(db => db.Set<Field>().AsNoTracking().Single(f => f.Id == basis)).Config.DerivedFrom!.TraceFieldId
+                .Should().Be(RegisteredField(moved, "task", "planLine"), "要跟著新來源的欄位推得，不是取消登記的那個");
             return;
         }
         ReasonOf(preview, EarlyId).Should().Be((false, SourceMissing, "新來源"));

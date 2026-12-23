@@ -1195,6 +1195,14 @@ public sealed class AppUpgrader(
             x => new Integrations.IntegrationOrder.Node(app.Key, x.Decl));
         // 宣告互相引用時上面排不出先後（引用已經在的欄位也算一條）：已安裝的以預覽列的相依為準，預覽說能一起勾的才一定套得成（#552）
         ordered = Integrations.IntegrationOrder.Arrange(ordered, x => x.Item.Id, x => x.Item.DependsOn);
+        // 新宣告拿掉的欄位先全部取消登記，再逐一套用：欄位搬到另一個整合時新舊登記會並存，引用它的會依代號順序綁到舊欄位（#552 複審）
+        foreach (var (_, declared) in ordered)
+            if (declared is not null && rows.FirstOrDefault(r => r.Code == declared.Code && r.Installed) is { } row
+                && Integrations.IntegrationItems.Parse(row.ItemsJson) is var registered
+                && registered.Fields.Where(f => declared.Fields.Any(x => x.Module == f.Module && x.Code == f.Code)).ToList() is var kept
+                && kept.Count < registered.Fields.Count)
+                row.ItemsJson = (registered with { Fields = kept }).ToJson();
+        await uow.CommitAsync(ct);
         foreach (var (item, declared) in ordered)
         {
             if (declared is not { } decl) continue;

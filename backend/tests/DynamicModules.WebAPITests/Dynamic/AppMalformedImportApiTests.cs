@@ -25,7 +25,7 @@ public class AppMalformedImportApiTests : IDisposable
 
     [Theory]
     [InlineData("""{ "code": "shipAddress", "type": "text",""", """{ "type": "text",""", "contributions[")]
-    [InlineData("""{ "code": "phone", "type": "phone", "label": { "zh-TW": "電話" }, "config": {} }""", "null", "null")]
+    [InlineData("""{ "code": "phone", "type": "phone", "label": { "zh-TW": "電話" }, "config": {} }""", "null", "fields[2]")]
     [InlineData("\"field\": \"bp/partner.role\", ", "", "refGuard")]
     public async Task AMalformedPackage_IsA400WithThePosition(string from, string to, string position)
     {
