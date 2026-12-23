@@ -93,7 +93,7 @@ public class ReferenceResolver(
     /// <summary>
     /// 明細追溯（pb1 設計 D-17）：標題是「來源表頭標題 #列次 · 列標題」，列次見 <see cref="RecordAutoNumbers.LineNoOf"/>。
     /// 讀者對來源表頭模組沒有 Read（或標題看不到）、對來源明細沒有 Read（或標題看不到）、來源表頭在資料範圍外 → Restricted；
-    /// 列或它的表頭已刪除 → Missing。列與所有列的表頭各一次批次讀。
+    /// 列或它的表頭已刪除 → Missing。列與所有列的表頭各一次批次讀。來源是子表時表頭是上一層明細，授權與範圍取自根表頭（<see cref="DetailChain"/>）。
     /// </summary>
     private async Task<Dictionary<string, ReferenceInfo>> ResolveLineTraceAsync(string lineModuleKey, List<string> keys,
         Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess,
@@ -102,20 +102,23 @@ public class ReferenceResolver(
         var restricted = keys.ToDictionary(k => k, k => new ReferenceInfo(k, null, ReferenceInfo.Restricted));
         if (detailAccess is null) return restricted;
         var lineModule = await modules.GetByKeyAsync(lineModuleKey, includeChildren: true, ct);
-        if (!lineModule.IsReadable() || ModuleRelations.DetailFieldOf(lineModule!) is not { } parentField
-            || ModuleRelations.ParentKeyOf(lineModule!) is not { } headerKey) return restricted;
-        var headerModule = await modules.GetByKeyAsync(headerKey, includeChildren: true, ct);
-        if (!headerModule.IsReadable()) return restricted;
-        if (await readAccess(headerModule!, ct) is not { } headerPerms || !headerModule!.TitleVisibleTo(headerPerms)) return restricted;
-        if (await detailAccess(headerModule, lineModule!, ct) is not { } linePerms || !lineModule!.TitleVisibleTo(linePerms)) return restricted;
+        if (!lineModule.IsReadable() || ModuleRelations.DetailFieldOf(lineModule!) is not { } parentField) return restricted;
+        // 追溯列是子表時「表頭」是上一層明細，授權與範圍一律取自根表頭（#539 修正第三輪）：根表頭與其下每一層都要讀得到，
+        // 範圍以各層交集經每一層的明細欄位逐層回到根表頭；任一層不存在或不可讀一律 restricted
+        if (await DetailChain.OfAsync(lineModule!, async k => await modules.GetByKeyAsync(k, includeChildren: true, ct) is { } m && m.IsReadable() ? m : null)
+                is not { } chain
+            || await chain.AuthorizeAsync(m => readAccess(m, ct), (parent, m) => detailAccess!(parent, m, ct)) is not { } layers) return restricted;
+        var (headerModule, headerPerms, linePerms) = (chain.Layers[^2], layers[^2], layers[^1]);
+        if (!headerModule.TitleVisibleTo(headerPerms) || !lineModule!.TitleVisibleTo(linePerms)) return restricted;
+        var headerLayer = chain.Layers.Count - 2;
 
         var ids = keys.Select(k => long.TryParse(k, out var id) ? id : (long?)null).OfType<long>().ToList();
         long? HeaderOf(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values) =>
             values.TryGetValue(parentField.Key, out var v) && v is { } h && ReferenceHandler.KeyOf(h) is { } k && long.TryParse(k, out var id) ? id : null;
-        // 表頭的讀取範圍與明細的（取自表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）。列與表頭都只採帶範圍那次查詢的值（#538；
-        // 列的部分 #539 修正第一輪）：列以「範圍經明細欄位回到表頭」一次查，表頭標題再以表頭範圍一次查
-        var both = headerPerms.Records.And(linePerms.Records);
-        var lines = (await records.ListInScopeAsync(lineModule.Id, ids, both.UnderParent(parentField.Id), ct)).Where(r => !r.DeleteFlag)
+        // 各層的讀取範圍（都取自根表頭）都要成立；範圍一律經 SQL 判斷（主控決定 T-02）。列與表頭都只採帶範圍那次查詢的值（#538；
+        // 列的部分 #539 修正第一輪）：列以「範圍經各層明細欄位回到根表頭」一次查，表頭標題再以套到表頭那一層的範圍一次查
+        var both = DetailChain.Combined(layers);
+        var lines = (await records.ListInScopeAsync(lineModule.Id, ids, chain.OnTarget(both), ct)).Where(r => !r.DeleteFlag)
             .ToDictionary(r => r.Id, r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson)));
         // 範圍外的列只用來分辨 restricted（表頭還在）與 missing（列或表頭已刪除），值不回給讀者
         var missed = ids.Where(id => !lines.ContainsKey(id)).Distinct().ToList();
@@ -123,9 +126,9 @@ public class ReferenceResolver(
             : (await records.ListByIdsAsync(lineModule.Id, missed, ct)).Select(r => (r.Id, Header: HeaderOf(RecordValueProcessor.Parse(r.ValuesJson))))
                 .Where(x => x.Header is not null).ToDictionary(x => x.Id, x => x.Header!.Value);
         var liveHeaders = missedHeaders.Count == 0 ? new HashSet<long>()
-            : await records.ListVisibleIdsAsync(headerModule.Id, missedHeaders.Values.Distinct().ToList(), RecordScope.All, ct);
+            : await records.ListVisibleIdsAsync(headerModule.Id, missedHeaders.Values.Distinct().ToList(), chain.At(headerLayer, RecordScope.All), ct);
         var headerIds = lines.Values.Select(l => HeaderOf(l.Values)).OfType<long>().Distinct().ToList();
-        var (headers, outside) = await ReadInScopeAsync(headerModule.Id, headerIds, both, ct);
+        var (headers, outside) = await ReadInScopeAsync(headerModule.Id, headerIds, chain.At(headerLayer, both), ct, chain.At(headerLayer, RecordScope.All));
         return keys.ToDictionary(k => k, k =>
         {
             if (!long.TryParse(k, out var id)) return new ReferenceInfo(k, null, ReferenceInfo.Missing);
@@ -165,13 +168,13 @@ public class ReferenceResolver(
     /// 分辨 restricted（存在但範圍外）與 missing（不存在或已刪除）。
     /// </summary>
     private async Task<(Dictionary<long, Record> Seen, IReadOnlySet<long> Outside)> ReadInScopeAsync(
-        long moduleId, List<long> ids, RecordScope scope, CancellationToken ct)
+        long moduleId, List<long> ids, RecordScope scope, CancellationToken ct, RecordScope? exists = null)
     {
         var hits = await records.ListInScopeAsync(moduleId, ids, scope, ct);
         var seen = hits.Where(r => !r.DeleteFlag).ToDictionary(r => r.Id);
         var hitIds = hits.Select(r => r.Id).ToHashSet();
         var misses = ids.Where(id => !hitIds.Contains(id)).Distinct().ToList();
-        var outside = misses.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(moduleId, misses, RecordScope.All, ct);
+        var outside = misses.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(moduleId, misses, exists ?? RecordScope.All, ct);
         return (seen, outside);
     }
 }

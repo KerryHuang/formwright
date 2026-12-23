@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using DynamicModules.Domain.Authorization;
 using Dapper;
 using DynamicModules.Application.Common;
@@ -204,22 +205,37 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
                 && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey))
             .OrderBy(r => r.Id).ToListAsync(ct);
 
-    public async Task<IReadOnlyList<RecordWithPending>> ListInScopeWithPendingAsync(
-        long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct)
+    public async Task<IReadOnlyList<RecordWithPending>> ListInScopeWithPendingAsync(long moduleId, RecordScope scope, CancellationToken ct)
     {
-        if (ids.Count == 0) return [];
         var pending = ApprovalInstanceStatus.Pending;
-        return await db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag && ids.Contains(r.Id))
+        return await db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag)
             .WhereInScope(db, scope)
             .Select(r => new RecordWithPending(r.Id, r.ValuesJson,
                 db.Set<ApprovalInstance>().Any(i => i.RecordId == r.Id && i.Status == pending)))
             .ToListAsync(ct);
     }
 
-    public async Task<IReadOnlyList<Record>> ListByRefInScopeAsync(long fieldId, string refKey, RecordScope scope, CancellationToken ct) =>
-        await db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
-                && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey))
-            .WhereInScope(db, scope).OrderBy(r => r.Id).ToListAsync(ct);
+    public async Task<ScopedRows> ListByRefInScopeAsync(long fieldId, string refKey, RecordScope scope, CancellationToken ct)
+    {
+        var linked = db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
+            && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey));
+        if (scope.IsAll) return new ScopedRows(await linked.OrderBy(r => r.Id).ToListAsync(ct), false);
+        // 範圍述詞放進投影：同一次查詢讀出每列在不在範圍內，範圍外的列只拿來回報 AnyOutside（#539 修正第三輪）
+        var inScope = RecordScopeQuery.Predicate(db, scope);
+        var row = inScope.Parameters[0];
+        var flagged = Expression.Lambda<Func<Record, ScopedRow>>(
+            Expression.MemberInit(Expression.New(typeof(ScopedRow)),
+                Expression.Bind(typeof(ScopedRow).GetProperty(nameof(ScopedRow.Record))!, row),
+                Expression.Bind(typeof(ScopedRow).GetProperty(nameof(ScopedRow.InScope))!, inScope.Body)), row);
+        var rows = await linked.OrderBy(r => r.Id).Select(flagged).ToListAsync(ct);
+        return new ScopedRows(rows.Where(r => r.InScope).Select(r => r.Record).ToList(), rows.Any(r => !r.InScope));
+    }
+
+    private sealed class ScopedRow
+    {
+        public Record Record { get; init; } = null!;
+        public bool InScope { get; init; }
+    }
 
     public async Task<IReadOnlyList<Record>> ListByRefKeysAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct)
     {

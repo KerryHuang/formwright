@@ -267,12 +267,12 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
             p.Readable[id] = r is not null;
             return r;
         }
-        var links = new List<long>();
+        var links = new List<Field>();
         var root = module;
         while (ModuleRelations.DetailFieldOf(root) is { } parentField)
         {
             if (ModuleRelations.ParentKeyOf(root) is not { } pk || await modules.GetByKeyAsync(pk, includeChildren: true, ct) is not { } parent) return Done(null);
-            links.Add(parentField.Id);
+            links.Add(parentField);
             root = parent;
         }
         if (!p.RootViews.TryGetValue(root.Id, out var view)) p.RootViews[root.Id] = view = await disclosure.ModuleViewAsync(root, ct);

@@ -18,6 +18,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
     /// <param name="referenceAccess">給了就用它判斷被參照模組能不能顯示標題（簽核人的臨時讀取，設計 §10.1）。</param>
     /// <param name="stateLocked">子表遞迴用：最上層表頭對讀者是否被狀態的可修改群組鎖住（gr1 設計 §6）；最上層呼叫不給，由這裡算一次。</param>
     /// <param name="parentScope">子表遞迴用：上一層明細列讀取時套的範圍；最上層呼叫不給，由明細權限依表頭取。</param>
+    /// <param name="loss">讀取（Read）時給：明細或子表列因上層當下不在範圍內被排除就記在這裡，呼叫端據此不回不完整的內容（#539 修正第三輪）。</param>
     /// <returns>表頭沒有啟用中的明細模組時回 null（回應省略 details）。</returns>
     /// <remarks>
     /// 讀取（Read）時明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）：表頭判斷完範圍、再讀明細之間表頭移出範圍，
@@ -27,7 +28,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
         Module parent, Record parentRecord, PermissionAction action, CancellationToken ct,
         Func<Module, Task<EffectivePermissions?>>? permissionsOf = null,
         Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = null, bool? stateLocked = null,
-        RecordScope? parentScope = null)
+        RecordScope? parentScope = null, ScopeLoss? loss = null)
     {
         var children = await DetailWriter.ReadableDetailModulesAsync(modules, parent, ct);
         if (children.Count == 0) return null;
@@ -39,9 +40,9 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             var p = permissionsOf is not null ? await permissionsOf(child) : (await guard.AuthorizeDetailAsync(parent, child, action, ct)).Permissions;
             if (p is null) continue;
             var parentField = ModuleRelations.DetailFieldOf(child)!;
-            var rowsScope = (parentScope ?? p.RowsScope(parent)).UnderParent(parentField.Id);
+            var rowsScope = (parentScope ?? p.RowsScope(parent)).UnderParent(parentField);
             var rows = action == PermissionAction.Read
-                ? await records.ListByRefInScopeAsync(parentField.Id, parentRecord.Id.ToString(), rowsScope, ct)
+                ? (loss ?? new ScopeLoss()).Rows(await records.ListByRefInScopeAsync(parentField.Id, parentRecord.Id.ToString(), rowsScope, ct))
                 : await records.ListByRefAsync(parentField.Id, parentRecord.Id.ToString(), ct);
             var refs = referenceAccess is null
                 ? await resolver.ResolveAsync(child, p, rows, ct)
@@ -54,7 +55,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             // 子表（s2g5 C-05）：明細列帶回自己的子表列；授權同表頭（guard 往上找到最上層表頭），表頭本身是明細時不再往下
             if (!ModuleRelations.IsDetail(parent) && (await DetailWriter.ReadableDetailModulesAsync(modules, child, ct)).Count > 0)
                 for (var i = 0; i < rows.Count; i++)
-                    responses[i] = responses[i] with { Details = await ReadAsync(child, rows[i], action, ct, permissionsOf, referenceAccess, locked, rowsScope) };
+                    responses[i] = responses[i] with { Details = await ReadAsync(child, rows[i], action, ct, permissionsOf, referenceAccess, locked, rowsScope, loss) };
             result[child.Key] = responses;
         }
         return result;

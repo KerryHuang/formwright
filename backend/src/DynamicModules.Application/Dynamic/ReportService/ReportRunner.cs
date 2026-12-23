@@ -52,7 +52,9 @@ public partial class ReportRunner(
     /// 一個模組與目前使用者對它的權限；Perms 為 null 表示參照目標模組不可讀。<see cref="Rows"/> 是帶出目標記錄取值時套的範圍
     /// （null 用 Perms.Records）：目標是明細模組時經明細欄位回到所屬表頭判斷（#539 修正第二輪）。
     /// </summary>
-    private sealed record Side(Module Module, EffectivePermissions? Perms, IReadOnlySet<long>? DetailRollups = null, RecordScope? Rows = null)
+    /// <param name="Rows">目標是明細或子表時取值套的範圍（經各層明細欄位回到根表頭）；null 時用 <paramref name="Perms"/> 的範圍。</param>
+    /// <param name="Exists">同上，判斷 missing 時套的存在性範圍（各層上層記錄屬預期模組、未刪除）；null 時不限。</param>
+    private sealed record Side(Module Module, EffectivePermissions? Perms, IReadOnlySet<long>? DetailRollups = null, RecordScope? Rows = null, RecordScope? Exists = null)
     {
         public IReadOnlyDictionary<long, Field> Fields { get; } = Module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         public IReadOnlySet<long> Excluded { get; } = ReportFieldEligibility.ExcludedFieldIds(Module, DetailRollups);
@@ -196,21 +198,20 @@ public partial class ReportRunner(
         var targetSides = new Dictionary<string, Side>();
         foreach (var (key, module) in targets)
         {
-            // 帶出的目標是明細模組（經明細追溯參照）：依所屬表頭授權（同 ReferenceResolver 的明細追溯，#539 修正第二輪）——
-            // 表頭與明細（取自表頭）都要可讀，欄位遮罩用明細的（AuthorizeDetailAsync），取值範圍是兩者交集、經明細欄位回到表頭；
-            // 匯出時兩邊都已含 PrintExport（ReadableAsync）。表頭不存在、停用或讀不到時整個目標當不可讀（restricted）
+            // 帶出的目標是明細或子表（經明細追溯參照）：依根表頭授權（同 ReferenceResolver 的明細追溯，#539 修正第二、三輪）——
+            // 根表頭與其下每一層（取自根表頭）都要可讀，欄位遮罩用目標那一層的（AuthorizeDetailAsync），取值範圍是各層交集、
+            // 經每一層的明細欄位逐層回到根表頭；匯出時各層都已含 PrintExport（ReadableAsync）。任一層不存在、停用或讀不到時整個目標當不可讀（restricted）
             var rollupsOf = await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct);
-            if (ModuleRelations.DetailFieldOf(module) is not { } detailLink)
+            if (!ModuleRelations.IsDetail(module))
             {
                 targetSides[key] = new Side(module, await ReadableAsync(module), rollupsOf);
                 continue;
             }
-            var header = ModuleRelations.ParentKeyOf(module) is { } headerKey ? await ActiveModuleAsync(headerKey, ct) : null;
-            var headerPerms = header is null ? null : await ReadableAsync(header);
-            var linePerms = headerPerms is null ? null : await ReadableAsync(module, header);
-            targetSides[key] = linePerms is null
+            var chain = await DetailChain.OfAsync(module, k => ActiveModuleAsync(k, ct));
+            var layers = chain is null ? null : await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent));
+            targetSides[key] = layers is null
                 ? new Side(module, null, rollupsOf)
-                : new Side(module, linePerms, rollupsOf, headerPerms!.Records.And(linePerms.Records).UnderParent(detailLink.Id));
+                : new Side(module, layers[^1], rollupsOf, chain!.OnTarget(DetailChain.Combined(layers)), chain.OnTarget(RecordScope.All));
         }
 
         // 3. 欄位存在且啟用

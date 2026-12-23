@@ -73,8 +73,10 @@ public class ExplodeStructureHandler(
         valuesById[root.Id] = rootValues;
 
         // 明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）；一律查表頭未刪除且在範圍內（修正第二輪）
-        var linesScope = perms.Records.And(linePerms.Records).UnderParent(st.LinesParent.Id);
+        var linesScope = perms.Records.And(linePerms.Records).UnderParent(st.LinesParent);
         var expanded = new HashSet<long>();
+        // 明細列因表頭當下不在範圍內被排除時記在這裡（修正第三輪）：表頭中途移出又移回時，最後的確認會通過但明細已少一段
+        var loss = new ScopeLoss();
         var rows = new List<ExplodeRow>();
         var titles = new Dictionary<long, string>();
         try
@@ -87,7 +89,7 @@ public class ExplodeStructureHandler(
         }
         // 展開完再確認展開過的表頭都還讀得到（#539 修正第二輪）：中途有表頭移出範圍或被刪除時明細會少一段，不回內容不完整的結果，
         // 與根記錄讀不到同一個 404
-        if ((await records.ListVisibleIdsAsync(st.Header.Id, expanded.ToList(), perms.Records.And(linePerms.Records), ct)).Count != expanded.Count)
+        if (loss.Lost || (await records.ListVisibleIdsAsync(st.Header.Id, expanded.ToList(), perms.Records.And(linePerms.Records), ct)).Count != expanded.Count)
             return Unreadable();
         var outputId = ResolvedStructure.RefId(rootValues.GetValueOrDefault(st.Output.Key));
         var title = st.Header.TitleVisibleTo(perms) ? root.Title : "";
@@ -110,7 +112,7 @@ public class ExplodeStructureHandler(
             expanded.Add(headerId);
             var values = valuesById[headerId];
             var baseQty = ResolvedStructure.Number(values.GetValueOrDefault(st.Base.Key)) ?? 0;
-            var lines = (await records.ListByRefInScopeAsync(st.LinesParent.Id, headerId.ToString(CultureInfo.InvariantCulture), linesScope, ct))
+            var lines = loss.Rows(await records.ListByRefInScopeAsync(st.LinesParent.Id, headerId.ToString(CultureInfo.InvariantCulture), linesScope, ct))
                 .Select(r => RecordValueProcessor.Parse(r.ValuesJson)).ToList();
             foreach (var line in lines)
             {

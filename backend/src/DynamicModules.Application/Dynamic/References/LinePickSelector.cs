@@ -19,10 +19,11 @@ public sealed record LinePickCandidate(long Id, long HeaderId, string HeaderTitl
 /// <summary>
 /// 挑選的環境：追溯列模組、表頭模組與呼叫者的權限（系統身分時權限為 null）。
 /// 表頭模式（ParentField 為 null，s3c5 K-07 擴充）：目標不是明細模組（表頭追溯，例：收款明細挑發票），候選是目標記錄本身，
-/// LineModule 與 HeaderModule 都是目標、兩份權限相同。
+/// LineModule 與 HeaderModule 都是目標、兩份權限相同。追溯列是子表時 HeaderModule 是上一層明細（#539 修正第三輪）。
+/// <see cref="HeaderRows"/>、<see cref="LineRows"/> 是讀表頭、讀列時套的範圍：授權取自根表頭，各層範圍的交集經每一層明細欄位逐層回到根表頭；系統身分時 null（不限）。
 /// </summary>
 public sealed record LinePickScope(Field Field, Module LineModule, Module HeaderModule, Field? ParentField,
-    EffectivePermissions? HeaderPerms, EffectivePermissions? LinePerms)
+    EffectivePermissions? HeaderPerms, EffectivePermissions? LinePerms, RecordScope? HeaderRows = null, RecordScope? LineRows = null)
 {
     public bool HeaderMode => ParentField is null;
 }
@@ -46,18 +47,21 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         {
             if (asSystem) return new LinePickScope(field, line!, line!, null, null, null);
             if ((await guard.AuthorizeAsync(line!, PermissionAction.Read, ct)).Permissions is not { } perms || !line!.TitleVisibleTo(perms)) return null;
-            return new LinePickScope(field, line, line, null, perms, perms);
+            return new LinePickScope(field, line, line, null, perms, perms, perms.Records, perms.Records);
         }
-        if (ModuleRelations.DetailFieldOf(line!) is not { } parentField
-            || ModuleRelations.ParentKeyOf(line!) is not { } headerKey) return null;
-        var header = await modules.GetByKeyAsync(headerKey, includeChildren: true, ct);
-        if (!header.IsWritable()) return null;
-        if (asSystem) return new LinePickScope(field, line!, header!, parentField, null, null);
-        if ((await guard.AuthorizeAsync(header!, PermissionAction.Read, ct)).Permissions is not { } headerPerms
-            || !header!.TitleVisibleTo(headerPerms)) return null;
-        if ((await guard.AuthorizeDetailAsync(header, line!, PermissionAction.Read, ct)).Permissions is not { } linePerms
-            || !line!.TitleVisibleTo(linePerms)) return null;
-        return new LinePickScope(field, line, header, parentField, headerPerms, linePerms);
+        if (ModuleRelations.DetailFieldOf(line!) is not { } parentField) return null;
+        // 往上到根表頭（#539 修正第三輪）：追溯列是子表時，上一層明細與根表頭都要可寫（積木包開著）；任一層找不到就沒有候選
+        if (await DetailChain.OfAsync(line!, async k => await modules.GetByKeyAsync(k, includeChildren: true, ct) is { } m && m.IsWritable() ? m : null)
+            is not { } chain) return null;
+        var header = chain.Layers[^2];
+        if (asSystem) return new LinePickScope(field, line!, header, parentField, null, null);
+        if (await chain.AuthorizeAsync(
+                async m => (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions,
+                async (parent, m) => (await guard.AuthorizeDetailAsync(parent, m, PermissionAction.Read, ct)).Permissions) is not { } layers) return null;
+        var (headerPerms, linePerms) = (layers[^2], layers[^1]);
+        if (!header.TitleVisibleTo(headerPerms) || !line!.TitleVisibleTo(linePerms)) return null;
+        var both = DetailChain.Combined(layers);
+        return new LinePickScope(field, line, header, parentField, headerPerms, linePerms, chain.At(chain.Layers.Count - 2, both), chain.OnTarget(both));
     }
 
     /// <summary>這一列能不能選（寫入驗證）；<paramref name="mine"/> 是 match 本單這邊的值（EqFieldId → 比對鍵）。</summary>
@@ -142,27 +146,26 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
 
         IReadOnlyList<Record> lines;
         Dictionary<long, Record> headers;
-        // 非系統身分時，列與表頭的值都只採帶範圍那次查詢讀到的（#539 修正第一輪）：列以「範圍經明細欄位回到表頭」查，
-        // 表頭以表頭範圍查；判斷之後推得、試算沿用這份值，不另外再讀
-        var both = scope.HeaderPerms is { } bp ? bp.Records.And(scope.LinePerms!.Records) : null;
+        // 非系統身分時，列與表頭的值都只採帶範圍那次查詢讀到的（#539 修正第一輪）：列以「範圍經各層明細欄位回到根表頭」查（修正第三輪），
+        // 表頭以套到表頭那一層的範圍查；判斷之後推得、試算沿用這份值，不另外再讀
         async Task<IReadOnlyList<Record>> ScopedLinesAsync(IReadOnlyList<Record> found) =>
-            both is null || found.Count == 0 ? found
-                : (await records.ListInScopeAsync(scope.LineModule.Id, found.Select(l => l.Id).ToList(),
-                    scope.HeaderMode ? both : both.UnderParent(scope.ParentField!.Id), ct)).Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
+            scope.LineRows is not { } lineRows || found.Count == 0 ? found
+                : (await records.ListInScopeAsync(scope.LineModule.Id, found.Select(l => l.Id).ToList(), lineRows, ct))
+                    .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
         if (onlyLineId is { } only)
         {
             lines = await ScopedLinesAsync(await records.ListByIdsAsync(scope.LineModule.Id, [only], ct));
             var ids = lines.Select(l => HeaderOf(scope, l.Id, RecordValueProcessor.Parse(l.ValuesJson))).OfType<long>().ToList();
             headers = scope.HeaderMode ? lines.ToDictionary(h => h.Id)
-                : both is null ? (await records.ListByIdsAsync(scope.HeaderModule.Id, ids, ct)).ToDictionary(h => h.Id)
-                : (await records.ListInScopeAsync(scope.HeaderModule.Id, ids, both, ct)).Where(r => !r.DeleteFlag).ToDictionary(h => h.Id);
+                : scope.HeaderRows is not { } headerRows ? (await records.ListByIdsAsync(scope.HeaderModule.Id, ids, ct)).ToDictionary(h => h.Id)
+                : (await records.ListInScopeAsync(scope.HeaderModule.Id, ids, headerRows, ct)).Where(r => !r.DeleteFlag).ToDictionary(h => h.Id);
         }
         else
         {
             // headerGuard 放進查詢，不把所有表頭載入記憶體再篩（審查建議 6）；下面逐列判斷仍保留，onlyLineId 路徑靠它
             IReadOnlyList<FieldValueIn> guardFilter = guardField is null ? []
                 : [new FieldValueIn(guardField.Key, pick.HeaderGuard!.OptionIds.Select(o => $"opt_{o}").ToList())];
-            headers = (await records.ListWhereValuesInAsync(scope.HeaderModule.Id, guardFilter, scope.HeaderPerms?.Records ?? RecordScope.All, ct))
+            headers = (await records.ListWhereValuesInAsync(scope.HeaderModule.Id, guardFilter, scope.HeaderRows ?? RecordScope.All, ct))
                 .ToDictionary(h => h.Id);
             lines = headers.Count == 0 ? [] : scope.HeaderMode ? [.. headers.Values] : await ScopedLinesAsync(await records.ListByRefKeysAsync(scope.ParentField!.Id,
                 headers.Keys.Select(k => k.ToString(CultureInfo.InvariantCulture)).ToList(), ct));

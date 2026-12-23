@@ -47,10 +47,12 @@ internal sealed class ScopeSql(Func<object, string> add, ISqlDialect dialect)
             }
             case ParentIn p:
             {
-                var (i, h) = (Next(), Next());
+                // 上層記錄要屬於預期的表頭模組（#539 修正第三輪）：參照錯指別的模組的記錄時不成立
+                var (i, h, m) = (Next(), Next(), Next());
                 var inner = Where(p.Parent, h);
                 return $"EXISTS (SELECT 1 FROM \"Dynamic_RecordIndex\" {i} WHERE {i}.\"RecordId\" = {alias}.\"Id\" AND {i}.\"FieldId\" = {add(p.LinkFieldId)} "
-                       + $"AND {i}.\"RefKey\" IN (SELECT CAST({h}.\"Id\" AS TEXT) FROM \"Dynamic_Record\" {h} WHERE {h}.\"DeleteFlag\" = {dialect.Bool(false)}"
+                       + $"AND {i}.\"RefKey\" IN (SELECT CAST({h}.\"Id\" AS TEXT) FROM \"Dynamic_Record\" {h} WHERE {h}.\"DeleteFlag\" = {dialect.Bool(false)} "
+                       + $"AND {h}.\"ModuleId\" IN (SELECT {m}.\"Id\" FROM \"Dynamic_Module\" {m} WHERE {m}.\"Key\" = {add(p.ParentModuleKey)})"
                        + (inner is null ? "" : $" AND {inner}") + "))";
             }
             default:

@@ -39,10 +39,10 @@ public interface IRecordRepository
     /// </summary>
     Task<IReadOnlyList<Record>> ListInScopeAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct);
     /// <summary>
-    /// 同 <see cref="ListInScopeAsync"/>（未刪除），並在同一次查詢帶出每筆有沒有進行中的簽核（#539 修正第二輪）：
-    /// 回給讀者的未完成筆數要讓值、範圍與簽核狀態來自同一個讀取時間點，不能用另一次查詢的簽核清單對照。
+    /// 模組內未刪除、在範圍物件內的全部記錄（不追蹤），並在同一次查詢帶出每筆有沒有進行中的簽核（#539 修正第二、三輪）：
+    /// 回給讀者的筆數要讓集合、值、範圍與簽核狀態來自同一個讀取時間點，不能用另一次查詢的 Id 清單或簽核清單對照。
     /// </summary>
-    Task<IReadOnlyList<RecordWithPending>> ListInScopeWithPendingAsync(long moduleId, IReadOnlyCollection<long> ids, RecordScope scope, CancellationToken ct);
+    Task<IReadOnlyList<RecordWithPending>> ListInScopeWithPendingAsync(long moduleId, RecordScope scope, CancellationToken ct);
     /// <summary>ids 中屬於該模組且未刪除的記錄（不看資料範圍），供判斷參照是 missing 還是 restricted。</summary>
     Task<IReadOnlyList<RecordStub>> ListExistingAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct);
     /// <summary>
@@ -72,8 +72,10 @@ public interface IRecordRepository
     /// <summary>
     /// 參照欄位 fieldId 的值等於 refKey、未刪除、在範圍物件內的記錄（不追蹤、依 Id 遞增）。讀者要拿表頭底下明細列的值回應時用（#539）：
     /// 範圍（通常是經明細欄位回到表頭的範圍）與取值同一次查詢，免得表頭判斷完範圍、再讀明細之間表頭移出範圍。
+    /// 同一次查詢另回 <see cref="ScopedRows.AnyOutside"/>：有沒有連到 refKey、未刪除、但不在範圍內的列（#539 修正第三輪），
+    /// 呼叫端據此分辨「真的沒有明細」與「查明細當下表頭不在範圍內」；範圍外列的值不回給呼叫端。
     /// </summary>
-    Task<IReadOnlyList<Record>> ListByRefInScopeAsync(long fieldId, string refKey, RecordScope scope, CancellationToken ct);
+    Task<ScopedRows> ListByRefInScopeAsync(long fieldId, string refKey, RecordScope scope, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值在 refKeys 之中、未刪除的記錄（追蹤中、不套資料範圍、依 Id 遞增），一次查多個鍵（轉換帳本的明細追溯）。</summary>
     Task<IReadOnlyList<Record>> ListByRefKeysAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct);
     /// <summary>模組裡參照欄位有值（有索引列）的未刪除記錄數。</summary>
@@ -133,6 +135,9 @@ public sealed record RecordSetVersion(long Count, long IdSum, string? LastModifi
 
 /// <summary>記錄的 Id 與值（ValuesJson），不帶其他欄位。</summary>
 public record RecordValues(long Id, string ValuesJson);
+
+/// <summary>同一次查詢讀到的範圍內記錄，與有沒有被範圍排除的記錄（見 <see cref="IRecordRepository.ListByRefInScopeAsync"/>）。</summary>
+public sealed record ScopedRows(IReadOnlyList<Record> Rows, bool AnyOutside);
 
 /// <summary>記錄的 Id、值，與同一次查詢讀到的「有沒有進行中的簽核」（見 <see cref="IRecordRepository.ListInScopeWithPendingAsync"/>）。</summary>
 public sealed record RecordWithPending(long Id, string ValuesJson, bool PendingApproval);

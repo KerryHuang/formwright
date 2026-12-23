@@ -60,12 +60,9 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
         async Task<ServiceResult?> AddTargetAsync(string key)
         {
             if (targets.ContainsKey(key) || await ActiveAsync(key, ct) is not { } module) return null;
-            // 目標是明細模組（經明細追溯參照）時依所屬表頭授權（#539 修正第二輪，同 ReportRunner）：表頭要有權限，欄位遮罩用 AuthorizeDetailAsync 的結果；
-            // 表頭不存在或停用當成沒有權限
-            var access = ModuleRelations.ParentKeyOf(module) is not { } headerKey ? await guard.AuthorizeAsync(module, action, ct)
-                : await ActiveAsync(headerKey, ct) is not { } header ? new AccessResult(null, ServiceResult.Forbidden())
-                : await guard.AuthorizeAsync(header, action, ct) is { Permissions: null } headerDenied ? headerDenied
-                : await guard.AuthorizeDetailAsync(header, module, action, ct);
+            // 目標是明細或子表（經明細追溯參照）時依根表頭授權（#539 修正第二、三輪，同 ReportRunner）：根表頭與其下每一層都要有權限，
+            // 欄位遮罩用目標那一層 AuthorizeDetailAsync 的結果；任一層不存在或停用當成沒有權限
+            var access = await TargetAccessAsync(module, action, ct);
             if (access.Permissions is not null) targets[key] = new ReportSide(module, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct));
             return access.Permissions is null && !lenient ? access.Denied : null;
         }
@@ -87,6 +84,17 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
                 if (await AddTargetAsync(target.Key) is { } denied) return (null, denied);
             }
         return (new ReportModuleSet(mainSide, childSide, targets), null);
+    }
+
+    private async Task<AccessResult> TargetAccessAsync(Module module, PermissionAction action, CancellationToken ct)
+    {
+        if (!ModuleRelations.IsDetail(module)) return await guard.AuthorizeAsync(module, action, ct);
+        if (await DetailChain.OfAsync(module, k => ActiveAsync(k, ct)) is not { } chain) return new AccessResult(null, ServiceResult.Forbidden());
+        AccessResult? last = null;
+        var layers = await chain.AuthorizeAsync(
+            async root => (last = await guard.AuthorizeAsync(root, action, ct)).Permissions,
+            async (parent, layer) => (last = await guard.AuthorizeDetailAsync(parent, layer, action, ct)).Permissions);
+        return layers is null ? last! : new AccessResult(layers[^1], null);
     }
 
     private async Task<Module?> ActiveAsync(string key, CancellationToken ct) =>

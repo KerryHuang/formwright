@@ -53,11 +53,12 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         var refs = referenceAccess is null
             ? await resolver.ResolveAsync(module, p, [record], ct)
             : await resolver.ResolveAsync(module, p, [record], referenceAccess, ct);
+        var loss = new ScopeLoss();
         var response = record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id))
             with
             {
                 Details = await details.ReadAsync(module, record, PermissionAction.Read, ct,
-                    granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess), FrozenByEffects = !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, ct),
+                    granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess, loss: loss), FrozenByEffects = !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, ct),
                 Approval = await approvals.SummaryAsync(module, record, ct), ApprovalGrant = granted,
                 ApprovalRollups = rollupsRelaxed,
                 Amendment = await AmendmentOfAsync(record.Id, ct),
@@ -77,7 +78,9 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 Actions = granted ? null : await actions.AvailableAsync(record, module, ct) is { Count: > 0 } runnable ? runnable : null
             };
         // 組好整份回應（表頭、明細、子表）之後再確認一次（#539 修正第二輪），不成立就不回已組好的內容、當讀不到：
-        // 表頭仍在範圍內（組回應途中移出範圍時明細已經少了）；臨時讀取權仍成立、彙總放寬的依據（可動作者）仍成立，且版本和輸出的相同
+        // 表頭仍在範圍內（組回應途中移出範圍時明細已經少了）；臨時讀取權仍成立、彙總放寬的依據（可動作者）仍成立，且版本和輸出的相同。
+        // 組回應途中有明細列因表頭當下不在範圍內被排除，表頭之後移回範圍也一樣不回（修正第三輪）
+        if (loss.Lost) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
         var bound = granted || rollupsRelaxed;
         if (granted ? await grant.ForRecordAsync(module, record, ct) is null : rollupsRelaxed && !await grant.StillOpenActorAsync(record, ct))
             return ServiceResult.NotFound(RecordMapper.RecordNotFound);

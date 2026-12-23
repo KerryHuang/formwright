@@ -18,7 +18,7 @@ public static class RecordScopeCheck
     /// 子表的中間層沒有記錄主體，主體條件不成立（fail closed，hr1b 已知限制）。
     /// </summary>
     public static RecordScope RowsScope(this EffectivePermissions perms, Module module) =>
-        ModuleRelations.DetailFieldOf(module) is { } link ? perms.Records.ThroughParent(link.Id) : perms.Records;
+        ModuleRelations.DetailFieldOf(module) is { } link ? perms.Records.ThroughParent(link) : perms.Records;
 
     public static async Task<bool> InScopeAsync(
         this IRecordRepository records, EffectivePermissions? perms, Module module, Record record, CancellationToken ct)
@@ -78,4 +78,21 @@ public static class RecordScopeCheck
     public static async Task<bool> StillReadableAsync(this IRecordRepository records, Record output, RecordScope scope, bool sameVersion, CancellationToken ct) =>
         (await records.ListInScopeAsync(output.ModuleId, [output.Id], scope, ct))
             .Any(r => !r.DeleteFlag && (!sameVersion || r.RowVersion == output.RowVersion));
+}
+
+/// <summary>
+/// 組一份回應（單筆讀取、列印、結構展開）途中，有沒有明細列因上層記錄當下不在範圍內而被排除（#539 修正第三輪）。
+/// 明細查詢以 <see cref="IRecordRepository.ListByRefInScopeAsync"/> 在同一次查詢分辨「真的沒有明細」與「表頭當下不在範圍內」；
+/// 有排除就是組到一半表頭移出範圍（之後可能又移回），呼叫端不交出內容不完整的成功結果，當讀不到（404）。
+/// </summary>
+public sealed class ScopeLoss
+{
+    public bool Lost { get; private set; }
+
+    /// <summary>記下一次明細查詢的結果，回範圍內的列。</summary>
+    public IReadOnlyList<Record> Rows(ScopedRows scoped)
+    {
+        if (scoped.AnyOutside) Lost = true;
+        return scoped.Rows;
+    }
 }

@@ -123,8 +123,8 @@ public partial class ReportRunner
         var found = hits.Where(r => !r.DeleteFlag).ToList();
         var hitIds = hits.Select(r => r.Id).ToHashSet();
         var misses = ids.Where(id => !hitIds.Contains(id)).ToList();
-        // 目標是明細模組時，表頭已刪除的列也算 missing（同明細追溯，#539 修正第二輪）
-        var exists = ModuleRelations.DetailFieldOf(target.Module) is { } detailLink ? RecordScope.All.UnderParent(detailLink.Id) : RecordScope.All;
+        // 目標是明細或子表時，任一層上層已刪除（或錯指別的模組）的列也算 missing（同明細追溯，#539 修正第二、三輪）
+        var exists = target.Exists ?? RecordScope.All;
         var outside = misses.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(target.Module.Id, misses, exists, ct);
         var refs = group.Any(b => b.Field.Type == FieldType.Reference)
             ? await resolver.ResolveAsync(target.Module, target.Perms, found, ct)

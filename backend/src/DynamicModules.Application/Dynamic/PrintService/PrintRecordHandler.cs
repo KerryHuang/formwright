@@ -72,6 +72,8 @@ public class PrintRecordHandler(
             _ => ValueOf(visible, key, headerValues, refs.GetValueOrDefault(record.Id), display, userNames, headerScales),
         };
 
+        // 明細列因表頭當下不在範圍內被排除時記在這裡，表頭之後移回範圍也不輸出不完整的文件（#539 修正第三輪）
+        var loss = new ScopeLoss();
         // 明細與子表（s2g5 C-05）：子表的讀取權與欄位可見性取自最上層表頭（同 AuthorizeDetailAsync）；看不到的子表、讀不到權限的一律不輸出
         async Task<(Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)?> LoopModuleAsync(Module holder, string key)
         {
@@ -87,9 +89,9 @@ public class PrintRecordHandler(
         async Task<List<PrintRow>> RowsAsync((Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible) loop, long holderId,
             Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested, RecordScope holderScope)
         {
-            var link = ModuleRelations.DetailFieldOf(loop.Module)!.Id;
+            var link = ModuleRelations.DetailFieldOf(loop.Module)!;
             var rowsScope = holderScope.UnderParent(link);
-            var rows = await records.ListByRefInScopeAsync(link, holderId.ToString(), rowsScope, ct);
+            var rows = loss.Rows(await records.ListByRefInScopeAsync(link.Id, holderId.ToString(), rowsScope, ct));
             var rowRefs = await resolver.ResolveAsync(loop.Module, loop.Perms, rows, ct);
             var result = new List<PrintRow>();
             foreach (var r in rows)
@@ -119,7 +121,7 @@ public class PrintRecordHandler(
         // 明細迴圈都讀完之後再確認一次（#539 修正第二輪，同單筆讀取）：不成立就不輸出已組好的文件、當讀不到
         if (granted ? await grant.ForRecordAsync(module, record, ct) is null : relaxed && !await grant.StillOpenActorAsync(record, ct))
             return RecordReadGate.NotFound();
-        if (!await records.StillReadableAsync(record, effective.Records, granted || relaxed, ct)) return RecordReadGate.NotFound();
+        if (loss.Lost || !await records.StillReadableAsync(record, effective.Records, granted || relaxed, ct)) return RecordReadGate.NotFound();
         var title = WebUtility.HtmlEncode(template.NameI18n.Resolve(lc));
         return ServiceResult.Success(new PrintedDocument(PrintDocument.Wrap(title, html, locale)));
     }

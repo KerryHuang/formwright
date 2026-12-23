@@ -33,19 +33,23 @@ public sealed record PeriodLockCountRow(
 
 /// <summary>
 /// 鎖前檢查與改定義的影響。<see cref="From"/>（不含）到 <see cref="To"/>（含）；<see cref="Blocked"/> 為真表示有未完成的記錄、鎖定組又不允許
-/// （以全部記錄判斷）。<see cref="OpenTotal"/> 只在每個成員的筆數都是全部記錄時才有值，否則 null（不透露呼叫者看不到的筆數）。
+/// （以全部記錄判斷）。<see cref="OpenTotal"/> 只在每個成員的筆數都是全部記錄時才有值，否則 null（不透露呼叫者看不到的筆數）；
+/// 有值時是各成員 <see cref="PeriodLockCountRow.Open"/> 的合計，和成員筆數來自同一次查詢（#539 修正第三輪）。
 /// </summary>
 public sealed record PeriodLockPreviewResponse(
     DateOnly? From, DateOnly? To, IReadOnlyList<PeriodLockCountRow> Members, int? OpenTotal, bool HasOpen, bool Blocked)
 {
     public static PeriodLockPreviewResponse Empty(DateOnly? from, DateOnly? to) => new(from, to, [], 0, false, false);
 
-    /// <summary>組回應：擋不擋看全部未完成筆數，回給呼叫者的總數只在全部成員都是完整筆數時才給。</summary>
+    /// <summary>
+    /// 組回應：擋不擋看全部未完成筆數（鎖定守衛的全量判斷）；回給呼叫者的總數只在全部成員都是完整筆數時才給，
+    /// 且由公開的成員筆數合計，不用全量判斷的結果（兩者讀取時間點不同，混用會讓總數和成員筆數對不起來）。
+    /// </summary>
     public static PeriodLockPreviewResponse Of(DateOnly? from, DateOnly? to, IReadOnlyList<PeriodLockCount> counts, bool allowOpen)
     {
         var openAll = counts.Sum(c => c.OpenAll);
         var exact = counts.All(c => c.Row.Open is not null && !c.Row.Scoped);
-        return new(from, to, counts.Select(c => c.Row).ToList(), exact ? openAll : null, openAll > 0, openAll > 0 && !allowOpen);
+        return new(from, to, counts.Select(c => c.Row).ToList(), exact ? counts.Sum(c => c.Row.Open!.Value) : null, openAll > 0, openAll > 0 && !allowOpen);
     }
 }
 
@@ -95,12 +99,11 @@ public sealed class PeriodLockCounter(
         // 未完成看狀態欄位：狀態欄位對他隱藏時不回未完成筆數（複審必修 1）。進行中簽核照記錄的簽核可見性
         // （GetRecordApprovalHandler：有讀取權且在資料範圍內就看得到全部實例），下面只數範圍內的記錄即符合
         var openShown = openStates.Count == 0 || module.Workflow is not { } wf || !view.HiddenFieldIds.Contains(wf.StatusFieldId);
-        // 回給呼叫者的筆數另以一次查詢重算（#539 修正第一、二輪）：日期、工作流程狀態、進行中簽核與資料範圍都取自同一次查詢，
-        // 全量判斷的結果（值與簽核分兩次讀，範圍外時的舊值）只留給鎖定守衛
+        // 回給呼叫者的筆數另以一次查詢重算（#539 修正第一、二、三輪）：記錄集合、日期、工作流程狀態、進行中簽核與資料範圍都取自同一次查詢
+        // （不沿用全量那次的 Id 清單，免得漏掉兩次讀取之間新增或恢復的記錄）；全量判斷的結果只留給鎖定守衛
         var (shownHits, shownOpen) = (new List<long>(), new List<long>());
-        if (live.Count > 0)
-            foreach (var row in await records.ListInScopeWithPendingAsync(module.Id, live.Select(r => r.Id).ToList(), view.RowsScope(module), ct))
-                Tally(row.Id, row.ValuesJson, row.PendingApproval, shownHits, shownOpen);
+        foreach (var row in await records.ListInScopeWithPendingAsync(module.Id, view.RowsScope(module), ct))
+            Tally(row.Id, row.ValuesJson, row.PendingApproval, shownHits, shownOpen);
         return new(new PeriodLockCountRow(
             module.Key, module.NameI18n, shownHits.Count, openShown ? shownOpen.Count : null, !view.Records.IsAll, hasRecords, hasOpen), open.Count);
     }

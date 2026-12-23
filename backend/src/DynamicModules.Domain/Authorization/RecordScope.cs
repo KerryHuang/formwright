@@ -1,3 +1,6 @@
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
 namespace DynamicModules.Domain.Authorization;
 
 /// <summary>
@@ -71,29 +74,34 @@ public sealed record RefFieldIn(long FieldId, long TargetModuleId, long TargetFi
 }
 
 /// <summary>
-/// 明細列經表頭判斷：明細欄位 <paramref name="LinkFieldId"/> 指向的表頭記錄（未刪除）在 <paramref name="Parent"/> 範圍內。
+/// 明細列經表頭判斷：明細欄位 <paramref name="LinkFieldId"/> 指向的表頭記錄屬於 <paramref name="ParentModuleKey"/> 模組、未刪除、在 <paramref name="Parent"/> 範圍內。
 /// 明細的資料範圍取表頭（表頭宣告了記錄主體時，主體條件只在表頭記錄上成立），由 <see cref="RecordScopes.ThroughParent"/> 產生。
+/// 上層所屬模組一律在查詢裡確認（#539 修正第三輪）：參照錯指到別的模組的記錄時不成立，不因那筆剛好符合範圍就放行。
 /// </summary>
-public sealed record ParentIn(long LinkFieldId, RecordScope Parent) : ScopeTerm
+public sealed record ParentIn(long LinkFieldId, string ParentModuleKey, RecordScope Parent) : ScopeTerm
 {
-    public override string Canonical() => $"p{LinkFieldId}<{Parent.Canonical()}>";
+    public override string Canonical() => $"p{LinkFieldId}>{ParentModuleKey}<{Parent.Canonical()}>";
 }
 
 public static class RecordScopes
 {
     /// <summary>
     /// 把表頭的範圍改成套在明細列上的範圍。只有建立者條件時照用（明細列的建立者沿用表頭，DetailWriter），
-    /// 有其他條件項就經明細欄位回到表頭判斷。
+    /// 有其他條件項就經明細欄位 <paramref name="link"/> 回到表頭判斷（表頭模組取自 <paramref name="link"/> 的參照目標）。
     /// </summary>
-    public static RecordScope ThroughParent(this RecordScope header, long linkFieldId) =>
+    public static RecordScope ThroughParent(this RecordScope header, Field link) =>
         header.IsAll || header.Clauses.All(c => c.All(t => t is OwnerIn)) ? header
-            : RecordScope.AnyOf([new ParentIn(linkFieldId, header)]);
+            : RecordScope.AnyOf([Parent(link, header)]);
 
     /// <summary>
     /// 同 <see cref="ThroughParent"/>，但一律經明細欄位回到上層記錄判斷（#539 修正第二輪）：範圍不限或只有建立者條件時也查上層記錄
-    /// 未刪除且在 <paramref name="header"/> 範圍內，建立者比對的是上層記錄的建立者。讀者要拿明細列的值回應、需要證明查詢當下上層記錄
-    /// 仍存在且讀得到時用；表頭已刪除、明細沒有上層參照、只改了表頭主體而明細建立者沒跟著改的列都不成立。多層子表把上一層的結果再傳進來。
+    /// 屬於 <paramref name="link"/> 參照的模組、未刪除且在 <paramref name="header"/> 範圍內，建立者比對的是上層記錄的建立者。讀者要拿明細列的值回應、
+    /// 需要證明查詢當下上層記錄仍存在且讀得到時用；表頭已刪除、明細沒有上層參照、參照錯指別的模組、只改了表頭主體而明細建立者沒跟著改的列都不成立。
+    /// 多層子表把上一層的結果再傳進來（或用 <c>DetailChain</c> 從根表頭一路套下來）。
     /// </summary>
-    public static RecordScope UnderParent(this RecordScope header, long linkFieldId) =>
-        RecordScope.AnyOf([new ParentIn(linkFieldId, header)]);
+    public static RecordScope UnderParent(this RecordScope header, Field link) => RecordScope.AnyOf([Parent(link, header)]);
+
+    /// <summary>上層模組鍵取自明細欄位的參照目標；不是參照動態模組的欄位時鍵是空字串，查不到任何上層（fail closed）。</summary>
+    private static ParentIn Parent(Field link, RecordScope header) =>
+        new(link.Id, link.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } t ? t.Key : "", header);
 }
