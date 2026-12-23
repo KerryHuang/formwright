@@ -24,7 +24,7 @@ public class UpdateRecordHandler(
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
     IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
     LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow,
-    StateEditGate stateEdit, ISystemIdentity system, RecordEditAccess editAccess)
+    StateEditGate stateEdit, ISystemIdentity system, RecordEditAccess editAccess, Common.Behaviors.WriteResponseRefresh refreshResponse)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -43,13 +43,18 @@ public class UpdateRecordHandler(
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
         // 依保存值比較差異的鎖只看使用者能看能寫的輸入（fl1 審查 P1-01）
+        var saved = RecordValueProcessor.Parse(record.ValuesJson);
         var permitted = RecordValueProcessor.PermittedInput(module, request.Values, perms, request.SystemKeys);
+        // 狀態欄位對使用者實際不可寫（欄位設定、規則唯讀、生命週期鎖；系統填入的另計）時，請求帶的狀態之後一定被丟掉，不算這次的變更（第四次複審 M2）：
+        // 期間鎖定的註記豁免、純補註記、混改判斷、隨狀態必填都只看實際會生效的輸入
+        var statusWritable = await StatusWritableAsync(module, saved, perms, request.SystemKeys, ct);
+        if (!statusWritable && module.Workflow is { } droppedWf && permitted.ContainsKey(droppedWf.StatusFieldKey))
+            permitted = permitted.Where(kv => kv.Key != droppedWf.StatusFieldKey).ToDictionary(kv => kv.Key, kv => kv.Value);
         // 期間鎖定第一道（s3b 設計 §4.5）：所屬期間已鎖定的記錄（明細看表頭）不能改；改依據欄位回 400、其餘 409
         var touchesDetails = request.Details?.Values.Any(rows => rows.Count > 0) == true;
         if (await periodLock.RejectLockedAsync(module, RecordValueProcessor.Parse(record.ValuesJson), permitted, ct, touchesDetails) is { } periodLocked)
             return periodLocked;
         amendContext.Reason = request.AmendReason;
-        var saved = RecordValueProcessor.Parse(record.ValuesJson);
         // 進入變更狀態的請求只能改狀態（s2f 設計 §4.2 第 4 條），排在事實鎖之前：有事實的單改了內容也回這句，不回事實鎖的 409
         if (EntersAmendingWithEdits(module, saved, request)) return AmendService.AmendMessages.EditWithTransition();
         // 變更狀態中事實鎖不擋（s2f 設計 §4.3）：以請求開始前的狀態判定
@@ -59,24 +64,29 @@ public class UpdateRecordHandler(
         IReadOnlySet<string>? withStatus = null;
         var annotations = Dynamic.EventService.EventFactLock.AnnotationKeysOf(module);
         var wfLocked = module.Workflow is { } lockWf && lockWf.IsLocked(saved);
-        // 隨狀態必填的豁免只在狀態欄位實際可寫、而且是合法轉移時成立；混改判斷、丟棄不可寫輸入、Process、必填檢查共用這一份（fl1 第三次複審 R3）
-        var required = frozen || wfLocked ? await AlongStatusAsync(module, saved, permitted, perms, request.SystemKeys, ct) : new HashSet<string>();
+        // 隨狀態必填（required）只在狀態欄位實際可寫、而且是合法轉移時成立（fl1 第三次複審 R3）；豁免（along）只給其中使用者自己寫得進去的欄位（第四次複審 M1）。
+        // 混改判斷、丟棄不可寫輸入、Process 共用 along；required 另在最後檢查有沒有值
+        var (required, along) = frozen || wfLocked
+            ? await AlongStatusAsync(module, saved, permitted, perms, request.SystemKeys, statusWritable, ct)
+            : (new HashSet<string>(), new HashSet<string>());
         if (frozen)
         {
-            if (await factLock.RejectEditAsync(module, record.Id, permitted.Keys, request.Details, ct, required) is { } factLocked) return factLocked;
-            withStatus = new HashSet<string>([.. required, .. annotations]);
+            if (await factLock.RejectEditAsync(module, record.Id, permitted.Keys, request.Details, ct, along) is { } factLocked) return factLocked;
+            withStatus = new HashSet<string>([.. along, .. annotations]);
         }
         // 這次請求實際改到的表頭鍵（使用者能寫、與保存值不同；計算與系統欄位不算）：B' 的整筆判斷與「純補註記」都看它（fl1 審查 N1、N3），
         // 與期間鎖定入口的註記豁免同一套差異判斷（R4）
         var changed = Dynamic.EventService.EventFactLock.ChangedKeys(module, permitted, saved);
-        // 取消類狀態優先（fl1 D-05 B'）：不論有沒有事件事實，處於取消類狀態的單據改註記欄位回 400，不靜默忽略（審查 N1）
+        // 取消類狀態優先（fl1 D-05 B'）：不論有沒有事件事實，處於取消類狀態的單據改註記欄位回 400，不靜默忽略（審查 N1）；
+        // 狀態看不到的人收到不帶原因的通用訊息（第四次複審 M3，使用者裁決 2026-12-23）
         if (module.Workflow is { } cancelWf && cancelWf.IsCancelled(saved) && changed.Any(annotations.Contains))
-            return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.BookedAnnotationStateLocked));
+            return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(
+                await stateEdit.StatusVisibleAsync(module, record, ct) ? MessageText.BookedAnnotationStateLocked : MessageText.RecordReadOnly));
         // 唯讀但不是取消類的狀態（沒有事實鎖時；有事實鎖時 RejectEditAsync 已整筆判過）：註記與其他欄位混改整筆 409，不部分成功（審查 N1）。
         // 只改其他欄位照舊由 Process 忽略（既有行為）
         if (!frozen && wfLocked && changed.Any(annotations.Contains)
-            && changed.Any(k => k != module.Workflow!.StatusFieldKey && !required.Contains(k) && !annotations.Contains(k)))
-            return ServiceResult.Conflict(MessageRef.Of(MessageText.ReadOnlyStateMixedEdit));
+            && changed.Any(k => k != module.Workflow!.StatusFieldKey && !along.Contains(k) && !annotations.Contains(k)))
+            return await MixedEditAsync(module, record, ct);
         // 鎖住的單（已記帳、唯讀狀態、所屬期間已鎖定）這次只補註記：公式、彙總、帶值一律保留保存值，不順帶重算已固定的資料（審查 N3）；
         // 從表頭求值、明細準備起就用保存快照，明細不會因表頭重算而被改寫（R2）
         var annotationOnly = !touchesDetails && changed.Count > 0 && changed.All(annotations.Contains)
@@ -97,7 +107,7 @@ public class UpdateRecordHandler(
 
         // 可手選明細追溯的推得、鎖與凍結（s2e §4.3）排在參照驗證與帶值之前：推得的參照以系統身分驗證，推得的品項仍觸發它自己的帶值
         var input = new Dictionary<string, JsonElement?>(request.Values);
-        var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today, required);
+        var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today, along);
         var picked = await linePick.ApplyAsync(module, record.Id, input, previous, request.SystemKeys, mirror: false, writable, ct, canSee: perms.CanSee);
         if (picked.Result is { } pickFailed) return pickFailed;
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.DerivedReferenceIds);
@@ -141,16 +151,16 @@ public class UpdateRecordHandler(
         var plan = await details.PrepareAsync(module, record, PermissionAction.Edit, request.Details, perms, ct,
             () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(annotationOnly ? previous : RecordValueProcessor.Process(
                 module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, formulaEnv), validRefKeys, systemKeys: systemKeys,
-                frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus, scaleOverrides: scaleOverrides, alongStatus: required).values), keepDetailRows);
+                frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus, scaleOverrides: scaleOverrides, alongStatus: along).values), keepDetailRows);
         if (plan.Failure is { } failure) return failure;
         var (values, errors) = RecordValueProcessor.Process(
             module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, formulaEnv), validRefKeys,
             annotationOnly ? null : plan.RollupValues, systemKeys: systemKeys, frozen: headerFrozen, keepComputed: keepComputed, frozenWritable: headerWritable, scaleOverrides: scaleOverrides,
-            requiredMissing: request.RequiredMissing, requiredAnyway: picked.SkippedKeys, alongStatus: required);
+            requiredMissing: request.RequiredMissing, requiredAnyway: picked.SkippedKeys, alongStatus: along);
         if (annotationOnly)
         {
             // 寫入前再確認：純補註記不得產生任何明細變更（R2）
-            if (plan.Sets.Any(s => s.Changes.Count > 0)) return ServiceResult.Conflict(MessageRef.Of(MessageText.ReadOnlyStateMixedEdit));
+            if (plan.Sets.Any(s => s.Changes.Count > 0)) return await MixedEditAsync(module, record, ct);
             values = KeepAllButAnnotations(previous, values, annotations);
         }
         LinePickStep.CheckDerivedUnchanged(module, previous, values, request.SystemKeys, mirror: false,
@@ -162,6 +172,13 @@ public class UpdateRecordHandler(
             [.. plan.Sets.Select(s => (s.Child, (IReadOnlyList<IReadOnlyDictionary<string, JsonElement?>>)s.FinalRows()))], errors, ct);
         await linePick.AddHeaderMatchErrorsAsync(module, values, previous, plan.Sets, e => e.Resolve(messages, locale.Current), errors, ct);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
+        // 合法轉移真的成立時，隨狀態必填的欄位在最後要存的值上要有值（第四次複審 M1）：使用者寫不進去的（不在 along）Process 不查必填，這裡補查；
+        // 看不到的欄位不給鍵也不給名稱，掛在整筆
+        if (module.Workflow is { } doneWf && doneWf.StateOf(values) != doneWf.StateOf(previous))
+            foreach (var field in module.Blocks.SelectMany(b => b.Fields)
+                         .Where(f => required.Contains(f.Key) && !along.Contains(f.Key) && IsBlank(values.GetValueOrDefault(f.Key))))
+                if (perms.CanSee(field)) errors.TryAdd(field.Key, [messages.Get(locale.Current, MessageText.Required)]);
+                else errors.TryAdd(RecordValueProcessor.RecordErrorKey, [messages.Get(locale.Current, MessageText.RecordReadOnly)]);
         // 自動轉移的手動執行一律 409（s2e §4.9），不論其他欄位有沒有錯
         var flow = await workflow.CheckAsync(module, record.Id, previous, values, ct);
         if (flow.Conflict is { } autoManual) return autoManual;
@@ -172,9 +189,9 @@ public class UpdateRecordHandler(
         if (await stateEdit.RejectUnchangedStatusAsync(module, record, previous, request.Values, values, perms, ct) is { } statusUnchanged)
             return statusUnchanged;
         // 隨狀態必填的豁免同理（R3）：實際要存的狀態沒變，豁免不成立，改了這些欄位就整筆擋
-        if (required.Count > 0 && module.Workflow is { } finalWf && finalWf.StateOf(values) == finalWf.StateOf(previous)
-            && changed.Any(k => required.Contains(k) && !annotations.Contains(k)))
-            return frozen ? ServiceResult.Conflict(Dynamic.EventService.EventFactLock.EditMessage) : ServiceResult.Conflict(MessageRef.Of(MessageText.ReadOnlyStateMixedEdit));
+        if (along.Count > 0 && module.Workflow is { } finalWf && finalWf.StateOf(values) == finalWf.StateOf(previous)
+            && changed.Any(k => along.Contains(k) && !annotations.Contains(k)))
+            return frozen ? ServiceResult.Conflict(Dynamic.EventService.EventFactLock.EditMessage) : await MixedEditAsync(module, record, ct);
         // 期間鎖定第一道：把日期改進鎖定期間（400，鍵為依據欄位）
         if (await periodLock.RejectDateChangeAsync(module, values, previous, ct) is { } dateLocked) return dateLocked;
 
@@ -194,14 +211,39 @@ public class UpdateRecordHandler(
             if (await WriteScopeCheck.RejectAsync(records, module, perms, record, ct) is { } outOfScope) return outOfScope;
         }
         var shown = await resolver.ResolveAsync(module, perms, [record], ct);
+        // 編輯等級要等事件等寫入後階段跑完才算（第四次複審 M5）：這次修改才產生事件事實（首次過帳）時，handler 回傳當下還查不到事實
+        refreshResponse.After(request, async (done, after) => done.Data is DynamicRecordResponse response
+            ? ServiceResult.Success(response with
+            {
+                EditAccess = await editAccess.ForAsync(module, record, perms,
+                    !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, after),
+                    false, after)
+            })
+            : done);
         return ServiceResult.Success(record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
             with
             {
                 Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),
-                StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null,
-                EditAccess = await editAccess.ForAsync(module, record, perms,
-                    !AmendService.AmendGate.IsAmending(module.Workflow, values) && await factLock.IsFrozenAsync(record.Id, ct), false, ct)
+                StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null
             });
+    }
+
+    /// <summary>唯讀狀態混改的整筆 409：狀態看得到時說是唯讀狀態，看不到時不帶原因（第四次複審 M3）。</summary>
+    private async Task<ServiceResult> MixedEditAsync(Module module, Record record, CancellationToken ct) =>
+        ServiceResult.Conflict(MessageRef.Of(await stateEdit.StatusVisibleAsync(module, record, ct)
+            ? MessageText.ReadOnlyStateMixedEdit : MessageText.AnnotationOnlyMixedEdit));
+
+    private static bool IsBlank(JsonElement? v) =>
+        Dynamic.EventService.EventFactLock.Same(v, null) || v is { ValueKind: JsonValueKind.Array } a && a.GetArrayLength() == 0;
+
+    /// <summary>狀態欄位對使用者實際可寫：系統填入，或欄位權限、欄位設定、規則唯讀（以保存值求值）、生命週期鎖都不擋。沒有狀態機回 false。</summary>
+    private async Task<bool> StatusWritableAsync(Module module, IReadOnlyDictionary<string, JsonElement?> saved, EffectivePermissions perms,
+        IReadOnlySet<string>? systemKeys, CancellationToken ct)
+    {
+        if (module.Workflow is not { } wf || module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId) is not { } statusField) return false;
+        if (systemKeys?.Contains(statusField.Key) == true) return true;
+        return !perms.Frozen.ContainsKey(statusField.Id)
+            && RecordValueProcessor.WritablePredicate(module, saved, perms, registry, await modules.ListUserIdsAsync(ct), time.Today)(statusField);
     }
 
     /// <summary>只補註記時要存的值：保存值，只換上註記欄位這次算出的值、清空的就移除（其餘欄位含公式、彙總不重算）。</summary>
@@ -217,25 +259,28 @@ public class UpdateRecordHandler(
     }
 
     /// <summary>
-    /// 隨這次狀態變更才必填的欄位（<see cref="Dynamic.EventService.EventFactLock.RequiredByStatusChange"/>），只在狀態欄位對使用者實際可寫
-    /// （欄位權限、欄位設定、規則唯讀、生命週期鎖都算；系統填入的狀態另計）、請求真的換狀態、而且是使用者能做的轉移（不需簽核；系統身分只要是已定義的轉移）時成立，
-    /// 否則空集合（fl1 第三次複審 R3）。
+    /// 隨這次狀態變更才必填的欄位（<see cref="Dynamic.EventService.EventFactLock.RequiredByStatusChange"/>，Required），只在狀態欄位對使用者實際可寫
+    /// （<paramref name="statusWritable"/>）、請求真的換狀態、而且是使用者能做的轉移（不需簽核；系統身分只要是已定義的轉移）時成立，否則空集合（fl1 第三次複審 R3）。
+    /// Along 是其中使用者自己寫得進去的欄位（欄位權限、設定唯讀、規則唯讀、生命週期鎖都不擋；系統填入的另計）：只有它們取得唯讀狀態與已記帳的寫入豁免（第四次複審 M1）。
     /// </summary>
-    private async Task<IReadOnlySet<string>> AlongStatusAsync(Module module, IReadOnlyDictionary<string, JsonElement?> saved,
-        IReadOnlyDictionary<string, JsonElement?> permitted, EffectivePermissions perms, IReadOnlySet<string>? systemKeys, CancellationToken ct)
+    private async Task<(IReadOnlySet<string> Required, IReadOnlySet<string> Along)> AlongStatusAsync(Module module, IReadOnlyDictionary<string, JsonElement?> saved,
+        IReadOnlyDictionary<string, JsonElement?> permitted, EffectivePermissions perms, IReadOnlySet<string>? systemKeys, bool statusWritable, CancellationToken ct)
     {
-        var none = new HashSet<string>();
-        if (module.Workflow is not { } wf || !permitted.ContainsKey(wf.StatusFieldKey)
-            || module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId) is not { } statusField) return none;
-        var userIds = await modules.ListUserIdsAsync(ct);
-        var statusWritable = systemKeys?.Contains(statusField.Key) == true
-            || (!perms.Frozen.ContainsKey(statusField.Id) && RecordValueProcessor.WritablePredicate(module, saved, perms, registry, userIds, time.Today)(statusField));
+        (IReadOnlySet<string>, IReadOnlySet<string>) none = (new HashSet<string>(), new HashSet<string>());
+        if (module.Workflow is not { } wf || !statusWritable || !permitted.ContainsKey(wf.StatusFieldKey)) return none;
         var from = wf.StateOf(saved) ?? wf.InitialOptionId;
-        if (!statusWritable || wf.StateOf(permitted) is not { } to || to == from) return none;
+        if (wf.StateOf(permitted) is not { } to || to == from) return none;
         var legal = system.Active
             ? wf.Find(from, to) is not null
             : (await workflow.PermittedTransitionsAsync(module, perms, ct))?.Any(t => t.From == from && t.To == to && t.Approval is not { Required: true }) == true;
-        return legal ? Dynamic.EventService.EventFactLock.RequiredByStatusChange(module, saved, permitted, registry, userIds, time.Today) : none;
+        if (!legal) return none;
+        var userIds = await modules.ListUserIdsAsync(ct);
+        var required = Dynamic.EventService.EventFactLock.RequiredByStatusChange(module, saved, permitted, registry, userIds, time.Today);
+        var writable = RecordValueProcessor.WritablePredicate(module, saved, perms, registry, userIds, time.Today, required);
+        var along = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => required.Contains(f.Key) && (systemKeys?.Contains(f.Key) == true || (!perms.Frozen.ContainsKey(f.Id) && writable(f))))
+            .Select(f => f.Key).ToHashSet();
+        return (required, along);
     }
 
     /// <summary>目標狀態是另一個變更狀態，且請求同時改了狀態以外的表頭值（與保存值不同）或送了明細列。</summary>

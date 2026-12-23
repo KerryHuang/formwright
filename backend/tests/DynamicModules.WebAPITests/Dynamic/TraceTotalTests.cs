@@ -568,4 +568,53 @@ public class TraceTotalTests : IClassFixture<TestApp>
         await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 4));
         (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(4, "系統寫回不被事實後盾擋");
     }
+
+    /// <summary>
+    /// fl1 第四次複審 M6：已記帳的表頭沒有可補欄位、也沒有任何轉移，只剩明細的履約手記可改：編輯等級是 limited（前端照開編輯與儲存），手記照常存；
+    /// 同一張改成唯讀狀態、或唯一可手記的列被規則唯讀時是 none，手記也存不進去（狀態碼照既有行為：唯讀狀態 400、規則唯讀的格子忽略輸入）。
+    /// </summary>
+    [Theory]
+    [InlineData("open", "limited")]
+    [InlineData("readOnlyState", "none")]
+    [InlineData("ruleReadOnly", "none")]
+    public async Task EditAccess_PostedHeaderWithOnlyManualTrace_CountsTheTraceCells(string variant, string expected)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        var ev = await _rig.Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = Zh("表頭異動就建作業"), sourceModuleKey = r.Tgt, active = true,
+            definition = new
+            {
+                trigger = new { on = "update" },
+                effects = new[] { new { code = "mk", kind = "create", targetModuleKey = r.Job, set = new object[] { new { to = r.JobAmountId, @const = 1 }, new { to = long.Parse(r.JobTitle[2..]), @const = "J" } } } }
+            }
+        });
+        ev.StatusCode.Should().Be(HttpStatusCode.Created, await ev.Content.ReadAsStringAsync());
+        await OkAsync(await _rig.SetAsync(t.Id, V(r.TgtTitle, "T2")));
+        // 拿掉所有轉移；唯讀狀態的變體把目前的「開立」設成唯讀
+        await OkAsync(await _rig.Admin.PutAsJsonAsync($"{Base}/modules/{r.Tgt}/workflow", new
+        {
+            statusFieldId = long.Parse(r.TgtStatus[2..]), initialOptionId = r.Open,
+            states = new object[] { new { optionId = r.Open, readOnly = variant == "readOnlyState" }, new { optionId = r.Closed, readOnly = true } },
+            transitions = Array.Empty<object>()
+        }));
+        if (variant == "ruleReadOnly")
+            await OkAsync(await _rig.Admin.PutAsJsonAsync($"{Base}/modules/{r.TgtLine}/rules", new
+            {
+                rules = new object[] { new { kind = "readOnly", targets = new[] { $"field:{r.GotId}" }, active = true, condition = new { field = r.QtyId, op = "gt", value = 5 } } }
+            }));
+
+        var record = await _rig.GetAsync(t.Id);
+        record.GetProperty("frozenByEffects").GetBoolean().Should().BeTrue("前置：已記帳");
+        record.GetProperty("editAccess").GetString().Should().Be(expected);
+
+        var write = await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 2)));
+        if (expected == "limited")
+        {
+            await OkAsync(write);
+            _rig.Baseline(t.Lines[0], r.GotId).Should().Be(2);
+        }
+        else _rig.Baseline(t.Lines[0], r.GotId).Should().NotBe(2, "編輯等級 none 時手記也存不進去（唯讀狀態回 400，規則唯讀的格子照既有行為忽略輸入）");
+    }
 }

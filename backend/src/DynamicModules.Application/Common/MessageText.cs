@@ -59,7 +59,7 @@ public static class MessageText
         ExportStateEditGroupsEmpty = nameof(ExportStateEditGroupsEmpty), StateEditForbiddenGeneric = nameof(StateEditForbiddenGeneric),
         DeleteStateEditReferenced = nameof(DeleteStateEditReferenced), DataFeedStateEditLocked = nameof(DataFeedStateEditLocked),
         // fl1：入帳後仍可補的註記欄位
-        BookedEditLocked = nameof(BookedEditLocked), BookedAnnotationStateLocked = nameof(BookedAnnotationStateLocked), ReadOnlyStateMixedEdit = nameof(ReadOnlyStateMixedEdit),
+        BookedEditLocked = nameof(BookedEditLocked), BookedAnnotationStateLocked = nameof(BookedAnnotationStateLocked), ReadOnlyStateMixedEdit = nameof(ReadOnlyStateMixedEdit), AnnotationOnlyMixedEdit = nameof(AnnotationOnlyMixedEdit),
         AnnotationHeaderOnly = nameof(AnnotationHeaderOnly), AnnotationComputed = nameof(AnnotationComputed), AnnotationNonEditable = nameof(AnnotationNonEditable),
         AnnotationUsedByEffect = nameof(AnnotationUsedByEffect), AnnotationUsedByFormula = nameof(AnnotationUsedByFormula),
         AnnotationUsedByValue = nameof(AnnotationUsedByValue), AnnotationReverse = nameof(AnnotationReverse),
@@ -1704,6 +1704,11 @@ public static class MessageText
             "This status is read-only: only the status or annotation fields can change. Other fields were changed too, so nothing was saved",
             "สถานะนี้อ่านอย่างเดียว เปลี่ยนได้เฉพาะสถานะหรือฟิลด์หมายเหตุ มีการแก้ฟิลด์อื่นด้วย จึงไม่ได้บันทึกทั้งหมด",
             "Trạng thái này chỉ đọc: chỉ có thể đổi trạng thái hoặc bổ sung trường ghi chú; vì đã sửa cả trường khác nên không lưu gì"),
+        // 狀態看不到的人收到的混改拒絕（fl1 第四次複審 M3）：不說是唯讀狀態
+        [AnnotationOnlyMixedEdit] = ("這筆單據你目前只能補標示「可補」的欄位；同時改了其他欄位，整筆沒有存",
+            "You can only fill in the fields marked as fillable on this document right now. Other fields were changed too, so nothing was saved",
+            "ตอนนี้คุณเติมได้เฉพาะฟิลด์ที่ทำเครื่องหมายว่าเติมได้ในเอกสารนี้ มีการแก้ฟิลด์อื่นด้วย จึงไม่ได้บันทึกทั้งหมด",
+            "Hiện bạn chỉ có thể bổ sung các trường được đánh dấu là có thể bổ sung trên chứng từ này; vì đã sửa cả trường khác nên không lưu gì"),
         [AnnotationHeaderOnly] = ("只有表頭模組的欄位能設為入帳後仍可補", "Only fields of a header module can be editable after posting",
             "เฉพาะฟิลด์ของโมดูลส่วนหัวเท่านั้นที่ตั้งให้แก้ไขได้หลังลงบัญชี", "Chỉ trường của mô-đun đầu phiếu mới được đặt là sửa được sau khi ghi sổ"),
         [AnnotationComputed] = ("「{0}」是計算或系統欄位（公式、彙總、自動編號、狀態、履約、附件），不能設為入帳後仍可補",

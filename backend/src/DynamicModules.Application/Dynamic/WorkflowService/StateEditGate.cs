@@ -92,8 +92,9 @@ public sealed class StateEditGate(
     /// <summary>
     /// 這筆記錄的狀態目前使用者看得到（gr1 修正第二輪 P1-05）：有表頭模組的讀取權、記錄在讀取範圍內、狀態欄位沒被隱藏，三者都成立才回狀態名稱。
     /// 修改、附件、刪除用的是各自動作的權限，不能拿來判斷看不看得到；讀不到權限一律當成看不到。
+    /// 修改的拒絕訊息要不要帶狀態類別（取消類、唯讀，fl1 第四次複審 M3）也用這一份。
     /// </summary>
-    private async Task<bool> StatusVisibleAsync(Module header, Record record, CancellationToken ct) =>
+    public async Task<bool> StatusVisibleAsync(Module header, Record record, CancellationToken ct) =>
         (await guard.AuthorizeAsync(header, PermissionAction.Read, ct)).Permissions is { } p
         && header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == header.Workflow?.StatusFieldId) is { } status && p.CanSee(status)
         && await records.InScopeAsync(p, record, ct);

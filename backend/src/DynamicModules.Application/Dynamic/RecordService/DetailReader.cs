@@ -100,4 +100,27 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
         }
         return result;
     }
+
+    /// <summary>
+    /// 目前使用者以修改權看這筆表頭，明細（含子表）有沒有任何一格可人工改的履約欄位：和 <see cref="ReadAsync"/> 帶回的 manualTraceFields
+    /// 同一份判斷（逐列適用條件、規則唯讀），給編輯等級用（fl1 第四次複審 M6）。表頭唯讀狀態、不在可修改群組時一律 false。
+    /// </summary>
+    public async Task<bool> ManualTraceOpenAsync(Module parent, Record parentRecord, CancellationToken ct, bool? stateLocked = null)
+    {
+        var locked = stateLocked ?? (ModuleRelations.IsDetail(parent) || await stateEdit.LockedAsync(parent, parentRecord, ct));
+        foreach (var child in await DetailWriter.ReadableDetailModulesAsync(modules, parent, ct))
+        {
+            if ((await guard.AuthorizeDetailAsync(parent, child, PermissionAction.Edit, ct)).Permissions is not { } p) continue;
+            var rows = await records.ListByRefAsync(ModuleRelations.DetailFieldOf(child)!.Id, parentRecord.Id.ToString(), ct);
+            if (await ManualTraceFieldsAsync(parent, parentRecord, child, p, rows, locked, ct) is { } manual && manual.Values.Any(m => m.Count > 0))
+            {
+                var ruleReadOnly = await RuleReadOnlyAsync(child, ct);
+                if (rows.Any(r => ruleReadOnly(r, manual[r.Id]).Count > 0)) return true;
+            }
+            if (!ModuleRelations.IsDetail(parent) && (await DetailWriter.ReadableDetailModulesAsync(modules, child, ct)).Count > 0)
+                foreach (var row in rows)
+                    if (await ManualTraceOpenAsync(child, row, ct, locked)) return true;
+        }
+        return false;
+    }
 }

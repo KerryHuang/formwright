@@ -17,6 +17,12 @@
     "th": "สถานะนี้อ่านอย่างเดียว เปลี่ยนได้เฉพาะสถานะหรือฟิลด์หมายเหตุ มีการแก้ฟิลด์อื่นด้วย จึงไม่ได้บันทึกทั้งหมด",
     "vi": "Trạng thái này chỉ đọc: chỉ có thể đổi trạng thái hoặc bổ sung trường ghi chú; vì đã sửa cả trường khác nên không lưu gì"
   },
+  "AnnotationOnlyMixedEdit": {
+    "zh-TW": "這筆單據你目前只能補標示「可補」的欄位；同時改了其他欄位，整筆沒有存",
+    "en-US": "You can only fill in the fields marked as fillable on this document right now. Other fields were changed too, so nothing was saved",
+    "th": "ตอนนี้คุณเติมได้เฉพาะฟิลด์ที่ทำเครื่องหมายว่าเติมได้ในเอกสารนี้ มีการแก้ฟิลด์อื่นด้วย จึงไม่ได้บันทึกทั้งหมด",
+    "vi": "Hiện bạn chỉ có thể bổ sung các trường được đánh dấu là có thể bổ sung trên chứng từ này; vì đã sửa cả trường khác nên không lưu gì"
+  },
   "AnnotationHeaderOnly": {
     "zh-TW": "只有表頭模組的欄位能設為入帳後仍可補",
     "en-US": "Only fields of a header module can be editable after posting",

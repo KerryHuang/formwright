@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly);
         services.AddSingleton<Common.Security.LoginThrottle>();
         services.AddScoped<Common.IWriteJournal, Common.WriteJournal>();
+        services.AddScoped<Common.Behaviors.WriteResponseRefresh>();
         services.AddScoped<Common.AfterCommitActions>();
         services.AddScoped<AnnotationChangeContext>();
         services.AddScoped<Dynamic.EventService.AnnotationEligibility>();

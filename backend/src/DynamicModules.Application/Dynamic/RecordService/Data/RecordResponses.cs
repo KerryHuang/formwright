@@ -49,8 +49,9 @@ public record DynamicRecordResponse(
     public bool? StateEditLocked { get; init; }
 
     /// <summary>
-    /// 讀者對這筆能做的編輯（fl1 設計 I-17，<see cref="RecordEditAccess"/>）：<c>full</c> 一般可修改、<c>limited</c> 一般內容鎖住但還有能補的註記或能做的轉移、
-    /// <c>none</c> 沒有可執行的編輯。只給等級、不帶原因；沒有修改權或經簽核臨時讀取時是 null（回應省略）。只有單筆讀取與修改的回應會填。
+    /// 讀者對這筆能做的編輯（fl1 設計 I-17，<see cref="RecordEditAccess"/>）：<c>full</c> 沒有整筆限制、<c>limited</c> 一般內容鎖住但還有能補的註記、
+    /// 可手記的履約格子或能做的轉移、<c>none</c> 有模組修改權但這筆沒有可執行的編輯（含不在修改範圍）。只給等級、不帶原因，是畫面提示；
+    /// 沒有修改權或經簽核臨時讀取時是 null（回應省略）。只有單筆讀取與修改的回應會填（修改回應在寫入後階段跑完才算）。
     /// </summary>
     public string? EditAccess { get; init; }
 
