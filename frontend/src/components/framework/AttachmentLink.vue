@@ -28,5 +28,7 @@ async function download() {
 </template>
 
 <style scoped>
-.attachment-link { overflow-wrap: anywhere; text-align: left; max-width: 100%; min-width: 0; }
+.attachment-link { overflow-wrap: anywhere; max-width: 100%; min-width: 0; }
+/* Quasar centres the inner content; a wrapped file name must stay left aligned. */
+.attachment-link :deep(.q-btn__content) { text-align: left; }
 </style>
