@@ -59,9 +59,10 @@ public class AppNullItemTests
                 array.Insert(index, null);
                 try
                 {
-                    // 條件的比較值（鍵名 value）收 null，只要求不拋例外；其餘要指出是 null 造成的
+                    // 條件的比較值（鍵名 value）收 null，只要求不拋例外；其餘要指出是 null 造成的，
+                    // 數字清單在解析 JSON 時就擋下，訊息帶確切位置（Path: $…[索引]）
                     var errors = ErrorsOf(file, masters);
-                    if (!shape.EndsWith(".value") && !errors.Any(e => e.Contains("null"))) problems.Add($"{name}{shape}[{index}]: 沒有指出 null（{errors.FirstOrDefault()}）");
+                    if (!shape.EndsWith(".value") && !errors.Any(e => e.Contains("null") || (e.Contains("Path: $") && e.Contains($"[{index}]")))) problems.Add($"{name}{shape}[{index}]: 沒有指出 null（{errors.FirstOrDefault()}）");
                 }
                 catch (Exception e)
                 {

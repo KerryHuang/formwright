@@ -65,10 +65,14 @@ public static partial class AppPackageValidator
     {
         var warnings = new List<string>();
         var refs = new Dictionary<string, MessageRef>(StringComparer.Ordinal);
-        // 結構層會直接走訪模組、區塊、欄位，模組段要先掃；其餘清單的 null 由結構層逐段報，漏的在後面補
+        // 結構層會直接走訪模組、區塊、欄位，模組段要先掃；其餘清單的 null 由結構層逐段報
         var errors = NullsInLists(p.Modules, "modules");
-        if (errors.Count == 0) errors = Structure(p, refs);
-        if (errors.Count == 0) errors = NullsInLists(p, "");
+        if (errors.Count == 0)
+        {
+            errors = Structure(p, refs);
+            // 結構層沒提到 null 時補掃：它可能漏看，也可能報成別的原因（例：群組「」不存在），真正的原因放最前面
+            if (!errors.Any(e => e.Contains("null"))) errors.InsertRange(0, NullsInLists(p, ""));
+        }
         if (errors.Count > 0) return new AppValidation(errors, warnings) { ErrorRefs = RefsOf(errors, refs) };
         errors = References(p, warnings, masters, templateIds, refs);
         return new AppValidation(errors, warnings) { ErrorRefs = RefsOf(errors, refs) };
