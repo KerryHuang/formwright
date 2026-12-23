@@ -34,7 +34,13 @@ public static partial class AppPackageUpgrader
 
         // 群組：v1 的 permissions[].group 是群組 Key；Key 不合 v2 代號格式時把 '-' 換成 '_'
         var groupCodes = new Dictionary<string, string>();
-        foreach (var g in t.Modules.SelectMany(m => m.Permissions).Select(p => p.Group).Distinct())
+        foreach (var (m, index) in t.Modules.Select((m, index) => (m, index)))
+        {
+            if (m.Code is null) errors.Add($"modules[{index}].code: 缺少代號");
+            for (var i = 0; i < m.Permissions.Count; i++)
+                if (m.Permissions[i].Group is null) errors.Add($"{m.Code}.permissions[{i}]: 缺少 group");
+        }
+        foreach (var g in t.Modules.SelectMany(m => m.Permissions).Select(p => p.Group).OfType<string>().Distinct())
         {
             var code = g.Replace('-', '_');
             if (!GroupCode().IsMatch(code)) errors.Add($"群組代號 {g} 不能當 v2 的群組代號");
@@ -56,7 +62,7 @@ public static partial class AppPackageUpgrader
                 blocks.Add(b with { Fields = fields });
             }
             var permissions = m.Permissions
-                .Where(p => groupCodes.ContainsKey(p.Group))
+                .Where(p => p.Group is not null && groupCodes.ContainsKey(p.Group))
                 .Select(p => p with { Group = groupCodes[p.Group] }).ToList();
             modules.Add(m with { Blocks = blocks, Permissions = permissions });
         }
@@ -76,9 +82,10 @@ public static partial class AppPackageUpgrader
         Dictionary<string, List<string>> apps, List<string> entities, List<string> errors)
     {
         if (f.Config.ValueKind != JsonValueKind.Object || JsonNode.Parse(f.Config.GetRawText()) is not JsonObject config) return f;
-        if (config["refTarget"] is not JsonObject target || target["key"]?.GetValue<string>() is not { } key) return f;
+        // 不是文字的 kind、key 留給套件驗證報錯，這裡不轉換
+        if (config["refTarget"] is not JsonObject target || TextOf(target["key"]) is not { } key) return f;
 
-        switch (target["kind"]?.GetValue<string>())
+        switch (TextOf(target["kind"]))
         {
             case ReferenceTarget.EntityKind:
                 if (!entities.Contains(key)) entities.Add(key);
@@ -99,5 +106,7 @@ public static partial class AppPackageUpgrader
             default:
                 return f;
         }
+
+        static string? TextOf(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
     }
 }

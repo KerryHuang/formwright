@@ -37,6 +37,11 @@ public static partial class AppPackageValidator
         if (hasBaseline && (baseline.ValueKind != JsonValueKind.Object || ConfigString(baseline, "field") is null
                 || hasValue && (!baseline.TryGetProperty("value", out _) || ConfigString(baseline, "on") is null)))
             errors.Add($"{at}.baseline 要寫 {{ ref?, field }}，取值模式另要 value 與 on");
+        // 基準的取值會直接填進欄位：只收單一值，或多選欄位的文字清單
+        else if (hasBaseline && baseline.TryGetProperty("value", out var fallback)
+                 && (fallback.ValueKind == JsonValueKind.Object
+                     || fallback.ValueKind == JsonValueKind.Array && fallback.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String)))
+            errors.Add($"{at}.baseline.value 要是單一值或文字清單，清單裡不能有 null");
     }
 
     private static void ScaleFromShape(string at, FieldType type, JsonElement v, List<string> errors)

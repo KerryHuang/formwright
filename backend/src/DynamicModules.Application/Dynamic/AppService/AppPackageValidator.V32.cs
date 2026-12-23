@@ -53,7 +53,7 @@ public static partial class AppPackageValidator
         var list = p.TraceTotals ?? [];
         if (list.Count > 0 && p.FormatVersion < CoreTwoFormatVersion) { errors.Add($"traceTotals: formatVersion {CoreTwoFormatVersion} 才支援頂層 traceTotals"); return; }
         var modules = p.Modules.Where(m => m is not null).GroupBy(m => m.Code).ToDictionary(g => g.Key, g => g.First());
-        var workflowOf = p.Workflows.Where(w => w is not null).GroupBy(w => w.Module).ToDictionary(g => g.Key, g => g.First());
+        var workflowOf = p.Workflows.Where(w => w?.Module is not null).GroupBy(w => w.Module).ToDictionary(g => g.Key, g => g.First());
         var seen = new HashSet<string>();
         for (var i = 0; i < list.Count; i++)
         {

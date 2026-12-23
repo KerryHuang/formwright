@@ -334,6 +334,7 @@ public static partial class AppPackageValidator
         return new AppReportCodec.Lookups(
             code =>
             {
+                if (code is null) return null;   // 檔案漏寫：交給呼叫端報「沒有的模組」
                 if (!IsMaster(code)) return module(code);
                 var s = MasterScope.Parse(code)!.Value;
                 var error = s.Tail is not null ? $"{code} 不是主檔模組符號（<主檔 id>/<模組代號>）" : scope.ModuleError(s.App, s.Module);
@@ -342,6 +343,7 @@ public static partial class AppPackageValidator
             },
             name =>
             {
+                if (name is null) return null;
                 if (!IsMaster(name)) return field(name);
                 if (scope.Field(name).Error is { } error) { masterErrors.Add(error); return null; }
                 return 1;
@@ -352,7 +354,7 @@ public static partial class AppPackageValidator
                 if (scope.OptionError(name) is { } error) { masterErrors.Add(error); return null; }
                 return 1;
             },
-            name => IsMaster(name) ? scope.TypeOf(name) : typeOf(name));
+            name => name is null ? null : IsMaster(name) ? scope.TypeOf(name) : typeOf(name));
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(CodeFormats.OptionCode)]

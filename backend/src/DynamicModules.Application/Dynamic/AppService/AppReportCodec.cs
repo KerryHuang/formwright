@@ -34,7 +34,7 @@ public static partial class AppReportCodec
     {
         var types = modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).Select(f => ($"{m.Code}.{f.Code}", f.Type)))
             .ToDictionary(x => x.Item1, x => x.Type);
-        return name => types.TryGetValue(name, out var type) ? type : null;
+        return name => name is not null && types.TryGetValue(name, out var type) ? type : null;
     }
 
     /// <summary>安裝與升級共用的查表：套件代號 → 這次配發的 Id（兩邊必須一致）。<paramref name="groupIds"/> 為 null 時不解析群組。</summary>

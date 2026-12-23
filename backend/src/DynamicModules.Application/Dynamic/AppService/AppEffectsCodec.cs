@@ -336,7 +336,7 @@ public static partial class AppEffectsCodec
             AltRatio = fx.AltRatio is { } ar ? new EventFrom(ar.Side, Field(ar.Field)) : null,
             OnShort = fx.OnShort,
             Match = fx.Match is { } match ? new EventMatch((match.Fields ?? []).Select(Field).ToList(), match.Mode)
-                { Message = match.Message is { } mm ? CheckMessageFields.Map(mm, t => Field(t).ToString(CultureInfo.InvariantCulture)) : null } : null,
+                { Message = match.Message is { } mm && NoNullText(mm, errors) ? CheckMessageFields.Map(mm, t => Field(t).ToString(CultureInfo.InvariantCulture)) : null } : null,
             As = fx.As,
             Lines = fx.Lines?.Select(line => new EventLineTemplate(Module(line.Module) ?? "", line.Each is null ? null : Module(line.Each),
                 ImportSets(line.Set ?? [], fx.Code), ImportEachWhere(line.EachWhere), line.SkipIfZero?.Select(Field).ToList())).ToList(),
@@ -374,6 +374,7 @@ public static partial class AppEffectsCodec
         // 逐列條件的選項：<條件欄位所屬模組>.<選項代號>（夥伴、主檔符號含前綴，同轉換明細條件）
         long EachWhereOption(AppEachWhere w, string code)
         {
+            if (w.Field is null) return 0;   // 欄位漏寫已由 Field 報錯
             var name = $"{w.Field[..Math.Max(0, w.Field.LastIndexOf('.'))]}.{code}";
             var id = l.OptionId(name);
             if (id is null) errors.Add($"引用了積木包沒有的選項 {name}");
@@ -383,6 +384,14 @@ public static partial class AppEffectsCodec
         return errors.Count == 0 && sourceKey is not null
             ? (new EventInput(e.Code, e.Name, sourceKey, e.Active, definition), [])
             : (null, errors.Distinct().ToList());
+    }
+
+    /// <summary>訊息的語系值寫成 null 時記一筆錯誤並回 false；欄位佔位的對應不能碰 null 文字（#551）。</summary>
+    private static bool NoNullText(I18nText message, List<string> errors)
+    {
+        if (message.Values.FirstOrDefault(kv => kv.Value is null) is not { Key: { } locale }) return true;
+        errors.Add($"訊息：{I18nNameRules.NullValue(locale)}");
+        return false;
     }
 
     public static (CheckInput? Input, List<string> Errors) ToInput(AppCheck c, AppReportCodec.Lookups l)
@@ -407,7 +416,7 @@ public static partial class AppEffectsCodec
 
         I18nText ImportMessage(I18nText message)
         {
-            if (message is null) return message!;
+            if (message is null || !NoNullText(message, errors)) return message!;
             var mapped = CheckService.CheckMessageFields.Map(message, code => l.FieldId($"{c.Module}.{code}")?.ToString(CultureInfo.InvariantCulture));
             if (mapped is null) errors.Add("檢查訊息的欄位佔位引用了檢查模組沒有的欄位");
             return mapped ?? message;
@@ -436,21 +445,27 @@ public static partial class AppEffectsCodec
             if (id is null) errors.Add($"引用了積木包沒有的欄位 {name}");
             return id ?? 0;
         }
+        JsonElement Eq(JsonElement value, string? field)
+        {
+            if (value.ValueKind != JsonValueKind.Undefined) return AppReportCodec.ConvertValue(value, field is null ? null : OptionModule(field, l), l.OptionId);
+            errors.Add($"流水帳條件 {field} 缺少 eq");
+            return NoValue;
+        }
         LedgerOnlyIf? OnlyIfIn(AppLedgerOnlyIf? o) =>
-            o is null ? null : new LedgerOnlyIf(Field(o.Ref), Field(o.Field), AppReportCodec.ConvertValue(o.Eq, OptionModule(o.Field, l), l.OptionId));
+            o is null ? null : new LedgerOnlyIf(Field(o.Ref), Field(o.Field), Eq(o.Eq, o.Field));
         var input = new LedgerInput(Field(g.ReversalField), g.Negate.Select(Field).ToList(), g.Swap.Select(p => p.Select(Field).ToList()).ToList(), false)
         {
             Balance = g.Balance is { } b
                 ? new LedgerBalance(Field(b.Qty), b.Dims.Select(Field).ToList(),
                     b.Exclude.Where(x => x is not null).Select(x => new LedgerExclude(x.Code, x.Name, x.Active, Field(x.Via), Field(x.Field),
-                        x.Before is null ? AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId) : NoValue) { Before = x.Before, OnlyIf = OnlyIfIn(x.OnlyIf),
+                        x.Before is null ? Eq(x.Eq, x.Field) : NoValue) { Before = x.Before, OnlyIf = OnlyIfIn(x.OnlyIf),
                             SoonDays = x.SoonDays is { } sd ? new LedgerSoonDays(Field(sd.Ref), Field(sd.Field)) : null }).ToList(),
                     b.Unit is null ? null : Field(b.Unit))
                 {
                     Suggest = b.Suggest is { } sg ? new LedgerSuggest((sg.Order ?? []).Select(k => new LedgerSuggestKey(Field(k.Via), Field(k.Field), k.Desc) { OnlyIf = OnlyIfIn(k.OnlyIf) }).ToList())
                     {
                         Fill = sg.Fill?.Select(f => new LedgerFill(Field(f.Dim), Field(f.Qty), Field(f.Need), (f.Dims ?? []).Select(Field).ToList(),
-                            (f.When ?? []).Select(w => new LedgerFillWhen(Field(w.Field), AppReportCodec.ConvertValue(w.Eq, OptionModule(w.Field, l), l.OptionId))).ToList(),
+                            (f.When ?? []).Select(w => new LedgerFillWhen(Field(w.Field), Eq(w.Eq, w.Field))).ToList(),
                             f.Negate)).ToList()
                     } : null
                 }

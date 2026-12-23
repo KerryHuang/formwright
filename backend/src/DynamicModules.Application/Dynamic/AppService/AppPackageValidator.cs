@@ -67,6 +67,8 @@ public static partial class AppPackageValidator
         var refs = new Dictionary<string, MessageRef>(StringComparer.Ordinal);
         // 結構層會直接走訪模組、區塊、欄位，模組段要先掃；其餘清單的 null 由結構層逐段報
         var errors = NullsInLists(p.Modules, "modules");
+        // 模組與欄位代號是後面各層查表的鍵，缺了或重複時查不了表，先單獨報（#551）
+        if (errors.Count == 0) errors = CodeErrors(p);
         if (errors.Count == 0)
         {
             errors = Structure(p, refs);
@@ -76,6 +78,27 @@ public static partial class AppPackageValidator
         if (errors.Count > 0) return new AppValidation(errors, warnings) { ErrorRefs = RefsOf(errors, refs) };
         errors = References(p, warnings, masters, templateIds, refs);
         return new AppValidation(errors, warnings) { ErrorRefs = RefsOf(errors, refs) };
+    }
+
+    /// <summary>缺少或重複的模組代號、欄位代號，以及沒寫模組的流程；用詞和範本驗證相同。先報，後面的檢查才不會報成別的原因。</summary>
+    private static List<string> CodeErrors(AppPackageData p)
+    {
+        var modules = p.Modules;
+        var errors = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < modules.Count; i++)
+        {
+            var m = modules[i];
+            if (m.Code is null) errors.Add($"modules[{i}].code: 缺少代號");
+            else if (!seen.Add(m.Code)) errors.Add($"{m.Code}: 模組代號重複");
+            var fields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (f, at) in m.Blocks.SelectMany((b, j) => b.Fields.Select((f, k) => (f, $"blocks[{j}].fields[{k}]"))))
+                if (f.Code is null) errors.Add($"{m.Code ?? $"modules[{i}]"}.{at}.code: 缺少代號");
+                else if (!fields.Add(f.Code)) errors.Add($"{m.Code ?? $"modules[{i}]"}.{f.Code}: 欄位代號重複");
+        }
+        for (var i = 0; i < p.Workflows.Count; i++)
+            if (p.Workflows[i] is { Module: null }) errors.Add($"workflows[{i}].module: 缺少模組代號");
+        return errors;
     }
 
     /// <summary>有鍵的錯誤：<paramref name="errors"/> 放繁中（log、例外與既有斷言用），<paramref name="refs"/> 記同一句對應的鍵與參數。</summary>
