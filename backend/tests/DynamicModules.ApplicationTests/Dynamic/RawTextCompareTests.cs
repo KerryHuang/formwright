@@ -11,7 +11,7 @@ using FluentAssertions;
 namespace DynamicModules.ApplicationTests.Dynamic;
 
 /// <summary>
-/// #559：值比較不能退回 JSON 原文。保存值的 JSON 會跳脫非 ASCII（急），HTTP 請求的原文不跳脫；
+/// #559：值比較不能退回 JSON 原文。保存值的 JSON 會跳脫非 ASCII 與 HTML 敏感字元（急、&amp;），HTTP 請求的原文不跳脫；
 /// 不變式：請求原文與保存值「值相同」就判相同，值不同照舊判不同，比不了（超出 decimal 範圍）算不同、不丟例外。
 /// </summary>
 public class RawTextCompareTests
@@ -41,6 +41,10 @@ public class RawTextCompareTests
         { "\"abc\"", "\"abc\"", true },
         { "\"abc\"", "\"abd\"", false },
         { "\"😀\"", "\"😀\"", true },
+        { "\"A&B\"", "\"A&B\"", true },
+        // 不放寬：大小寫、Unicode 正規化（NFC 對 NFD）不同就是不同
+        { "\"ABC\"", "\"abc\"", false },
+        { "\"\u00e9\"", "\"e\u0301\"", false },
     };
 
     [Theory]
@@ -67,6 +71,7 @@ public class RawTextCompareTests
     {
         // 保存值確實跳脫（前提驗證）：不跳脫就測不到原文比較的問題
         RecordValueProcessor.Serialize(Saved("f_1", "\"急\"")).Should().Contain("\\u6025");
+        J("\"急\"").GetRawText().Should().Contain("急");
     }
 
     // 凍結欄位：f_1 凍結（Id 1）
@@ -85,5 +90,16 @@ public class RawTextCompareTests
             new HashSet<string>(), Registry, Frozen(), Ctx);
         if (same) act.Should().NotThrow();
         else act.Should().Throw<FrozenFieldException>();
+    }
+
+    [Fact]
+    public void FrozenField_UnchangedOldValue_PassesEvenWhenNoLongerValid()
+    {
+        // 上限調小後，舊的中文值原封送回：第一次比較就要判相同，不能落到 Normalize（超長）回「凍結欄位不能改」
+        var mod = new Module { Blocks = [new Block { Id = 1, Fields =
+            [new Field { Id = 1, Key = "f_1", Type = FieldType.Text, Status = FieldStatus.Active, Config = new FieldConfig { MaxLength = 2 } }] }] };
+        var act = () => RecordValueProcessor.Process(mod, new Dictionary<string, JsonElement?> { ["f_1"] = J("\"急件處理\"") }, Saved("f_1", "\"急件處理\""),
+            new HashSet<string>(), Registry, Frozen(), Ctx);
+        act.Should().NotThrow();
     }
 }

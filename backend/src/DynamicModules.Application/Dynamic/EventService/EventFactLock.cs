@@ -130,7 +130,7 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
         if (a.Value.ValueKind == JsonValueKind.String && b!.Value.ValueKind == JsonValueKind.Number
             && decimal.TryParse(a.Value.GetString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var sx)
             && b.Value.TryGetDecimal(out var sy)) return sx == sy;
-        // 字串比內容：保存的 JSON 會跳脫非 ASCII（急），請求原文不跳脫，不能比原文
+        // 字串比內容：保存的 JSON 會跳脫非 ASCII 與 HTML 敏感字元（急、&），請求原文不跳脫，不能比原文
         if (a.Value.ValueKind == JsonValueKind.String && b!.Value.ValueKind == JsonValueKind.String) return a.Value.GetString() == b.Value.GetString();
         return a.Value.GetRawText() == b!.Value.GetRawText();
     }

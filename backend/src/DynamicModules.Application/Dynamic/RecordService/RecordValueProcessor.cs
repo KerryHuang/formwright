@@ -201,7 +201,10 @@ public static class RecordValueProcessor
     private static bool Same(JsonElement? a, JsonElement? b)
     {
         static bool Empty(JsonElement? v) => v is null || v.Value.ValueKind == JsonValueKind.Null;
-        return Empty(a) ? Empty(b) : !Empty(b) && a!.Value.GetRawText() == b!.Value.GetRawText();
+        if (Empty(a) || Empty(b)) return Empty(a) && Empty(b);
+        // 字串比內容：保存的 JSON 會跳脫非 ASCII 與 HTML 敏感字元，請求原文不跳脫（#559）
+        if (a!.Value.ValueKind == JsonValueKind.String && b!.Value.ValueKind == JsonValueKind.String) return a.Value.GetString() == b.Value.GetString();
+        return a.Value.GetRawText() == b!.Value.GetRawText();
     }
 
     /// <summary>
