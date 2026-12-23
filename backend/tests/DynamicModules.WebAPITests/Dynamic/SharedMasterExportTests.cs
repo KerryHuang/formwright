@@ -197,6 +197,51 @@ public class SharedMasterExportTests : IDisposable
     }
 
     /// <summary>
+    /// #268：貢獻欄位有匯出、但設定寫不出來被拿掉時要列在警告；同一個主檔上別人的欄位（基本欄位、其他應用程式的貢獻）掉設定不列，
+    /// 基本欄位的由主檔自己的匯出回報。設計器擋得下的情形直接改資料庫模擬。
+    /// </summary>
+    [Fact]
+    public async Task ASettingDroppedFromAContributedField_IsWarned_ButNotOnesOfTheMasterOrOtherApps()
+    {
+        await OpenCrmAndStockAsync();
+        var (_, before) = await _rig.ExportAsync("crmx");
+        before.Should().BeEmpty();
+        var industry = _rig.FieldId("crmx", "bp/partner.industry");
+        var mainContact = _rig.FieldId("crmx", "bp/partner.mainContact");
+        var role = _rig.FieldId("bp", "partner.role");
+        var fromShip = _rig.FieldId("stk", "bp/partner.fromShip");
+        var shipAddress = _rig.FieldId("stk", "bp/partner.shipAddress");
+        _rig.Db(db =>
+        {
+            // 停用第二個選項：角色是「供應商」，訂單客戶的守衛沒有引用它
+            foreach (var id in new[] { industry, role })
+            {
+                var option = db.Set<FieldOption>().Where(o => o.FieldId == id).OrderBy(o => o.Id).Skip(1).First();
+                option.Active = false;
+                var field = db.Set<Field>().Single(f => f.Id == id);
+                field.Config = field.Config with { DefaultValue = JsonSerializer.SerializeToElement($"opt_{option.Id}") };
+            }
+            // crmx 看不到進銷存貢獻的欄位：守衛寫不出來；stk 看不到 crmx 的
+            foreach (var (id, guarded) in new[] { (mainContact, shipAddress), (fromShip, industry) })
+            {
+                var field = db.Set<Field>().Single(f => f.Id == id);
+                field.Config = field.Config with { RefGuard = [new RefGuardConfig(guarded, [], true)] };
+            }
+        });
+
+        var (crm, warnings) = await _rig.ExportAsync("crmx");
+        warnings.Should().HaveCount(2, string.Join("\n", warnings));
+        warnings.Should().ContainSingle(w => w.Contains("「產業」的預設值是停用的選項"));
+        warnings.Should().ContainSingle(w => w.Contains("「主要聯絡人」的目標狀態守衛"));
+        var fields = Arr(Arr(crm, "contributions").Single(), "fields").ToDictionary(f => Str(f, "code"));
+        fields["industry"].GetProperty("config").TryGetProperty("defaultValue", out _).Should().BeFalse();
+        fields["mainContact"].GetProperty("config").TryGetProperty("refGuard", out _).Should().BeFalse();
+
+        (await _rig.ExportAsync("stk")).Warnings.Should().ContainSingle().Which.Should().Contain("「來源出貨單」的目標狀態守衛");
+        (await _rig.ExportAsync("bp")).Warnings.Should().ContainSingle().Which.Should().Contain("「角色」的預設值是停用的選項");
+    }
+
+    /// <summary>
     /// 主檔匯出的選項範圍只帶 steward 群組；別的群組不會因此進 groups[]。只限定給別的群組的選項改成只限 steward，
     /// 不能整筆不帶，否則在另一個庫會變成所有人可見（只收緊、不放寬）。
     /// </summary>

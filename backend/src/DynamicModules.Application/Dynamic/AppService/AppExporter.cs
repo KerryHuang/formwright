@@ -101,7 +101,7 @@ public sealed partial class AppExporter(
     private sealed record MasterView(
         App Master, string MemberCode, Module Source, string Symbol, TemplateModule Module, AppReportCodec.Names Names,
         Dictionary<long, string> OwnFields, Dictionary<long, string> OwnBlocks, Dictionary<TemplateField, long> FieldIds,
-        ExportCodes Codes, bool Warnings);
+        ExportCodes Codes, bool Warnings, Dictionary<long, List<string>> FieldWarnings);
 
     /// <param name="compare">
     /// 比對模式（套件更新設計 §6.1，T4）：升級預覽的現況 C。一般應用程式也帶停用欄位（停用是「啟用狀態」這個屬性，不是刪除）。
@@ -190,7 +190,11 @@ public sealed partial class AppExporter(
                 var v = views[i];
                 var again = await templates.ExportMembersAsync([v.Source], _ => v.Symbol, key => Target(key, record: false), ct, v.Codes,
                     includeInactive: true, external: names);
-                views[i] = v with { Module = again.Modules.Single(), Names = again.Names, FieldIds = again.FieldIds, Warnings = again.Warnings.Count > 0 };
+                views[i] = v with
+                {
+                    Module = again.Modules.Single(), Names = again.Names, FieldIds = again.FieldIds,
+                    Warnings = again.Warnings.Count > 0, FieldWarnings = again.FieldWarnings
+                };
             }
 
         // 群組：Key 當代號（自動產生的 g-xxxx 含連字號，換成合法代號）；用到才輸出。模組權限、貢獻權限、欄位例外共用這一個（第二輪必修 2）
@@ -418,7 +422,7 @@ public sealed partial class AppExporter(
                 var exported = await templates.ExportMembersAsync([module], _ => symbol, target, ct, book.Codes, includeInactive: true);
                 if (exported.Warnings.Count > 0) retry.Add((views.Count, book.Codes));
                 views.Add(new MasterView(master, member.Code, module, symbol, exported.Modules.Single(), exported.Names, book.OwnFields, book.OwnBlocks,
-                    exported.FieldIds, book.Codes, exported.Warnings.Count > 0));
+                    exported.FieldIds, book.Codes, exported.Warnings.Count > 0, exported.FieldWarnings));
             }
         }
         if (retry.Count == 0 || views.Count < 2) return views;
@@ -427,7 +431,11 @@ public sealed partial class AppExporter(
         {
             var v = views[index];
             var again = await templates.ExportMembersAsync([v.Source], _ => v.Symbol, target, ct, codes, includeInactive: true, external: all);
-            views[index] = v with { Module = again.Modules.Single(), Names = again.Names, FieldIds = again.FieldIds, Warnings = again.Warnings.Count > 0 };
+            views[index] = v with
+            {
+                Module = again.Modules.Single(), Names = again.Names, FieldIds = again.FieldIds,
+                Warnings = again.Warnings.Count > 0, FieldWarnings = again.FieldWarnings
+            };
         }
         return views;
     }
@@ -508,6 +516,8 @@ public sealed partial class AppExporter(
         foreach (var f in view.Source.Blocks.SelectMany(b => b.Fields)
                      .Where(f => view.OwnFields.ContainsKey(f.Id) && !exportedIds.Contains(f.Id)))
             warnings.Add(Text(MessageText.ExportContributionFieldSkipped, f.LabelI18n.Resolve(requestLocale.Current)));
+        // 欄位有匯出、設定被拿掉的也要回報（#268）；主檔基本欄位的不列，那些屬於主檔自己的匯出
+        warnings.AddRange(fields.SelectMany(f => view.FieldWarnings.GetValueOrDefault(view.FieldIds[f]) ?? []));
         var (blockId, blockCode) = view.OwnBlocks.Count > 0 ? (view.OwnBlocks.First().Key, view.OwnBlocks.First().Value) : (0L, "main");
         var block = view.Source.Blocks.FirstOrDefault(b => b.Id == blockId);
         var groups = grants.Select(g => g.GroupId).ToHashSet();

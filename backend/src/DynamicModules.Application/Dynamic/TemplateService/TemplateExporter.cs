@@ -46,17 +46,25 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         var groups = (await permissions.ListGroupsAsync(ct)).OrderBy(g => g.Id).ToList();
         var result = new List<TemplateModule>();
         var fieldIds = new Dictionary<TemplateField, long>(ReferenceEqualityComparer.Instance);
+        var fieldWarnings = new Dictionary<long, List<string>>();
         var errors = new List<string>();
         TemplateField Tracked(Field f, TemplateField exported)
         {
             fieldIds[exported] = f.Id;
             return exported;
         }
+        JsonElement Config(Field f)
+        {
+            var before = ctx.Warnings.Count;
+            var config = ctx.Config(f);
+            if (ctx.Warnings.Count > before) fieldWarnings[f.Id] = ctx.Warnings[before..];
+            return config;
+        }
         foreach (var m in members)
         {
             var blocks = Blocks(m).Select(b => new TemplateBlock(ctx.BlockCode(b.Id), b.LabelI18n, b.Collapsed,
                 ctx.FieldsOf(b).Where(f => ctx.Exported.Contains(f.Id))
-                    .Select(f => Tracked(f, new TemplateField(ctx.FieldCode(f), f.Type, f.LabelI18n, ctx.Config(f), ActiveOptions(f)
+                    .Select(f => Tracked(f, new TemplateField(ctx.FieldCode(f), f.Type, f.LabelI18n, Config(f), ActiveOptions(f)
                         .Select(o => new TemplateOption(ctx.OptionCode(o.Id), o.LabelI18n, o.Color)).ToList(),
                         f.Status == FieldStatus.Active ? null : false, f.ExcludeFromAi ? true : null))).ToList(), b.Columns)).ToList();
             var rules = m.Rules.OrderBy(r => r.Sequence).Select((r, i) => ctx.Rule(m, r, i)).OfType<TemplateRule>().ToList();
@@ -85,7 +93,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                     copy.ResetFieldIds.Where(ctx.Exported.Contains).Select(id => ctx.FieldCode(ctx.Fields[id])).ToList()) : null
             });
         }
-        return new ExportedModules(result, ctx.Warnings, ctx.Names()) { FieldIds = fieldIds, Errors = errors };
+        return new ExportedModules(result, ctx.Warnings, ctx.Names()) { FieldIds = fieldIds, FieldWarnings = fieldWarnings, Errors = errors };
     }
 
     /// <summary>只有群組層的動作權限與資料範圍；個人、欄位層、選項範圍不匯出。</summary>
@@ -107,6 +115,9 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
 
         /// <summary>匯出的欄位定義（比物件參考，不比內容）→ 欄位 Id：代號可能重複時仍分得出是哪一個欄位。</summary>
         public Dictionary<TemplateField, long> FieldIds { get; init; } = [];
+
+        /// <summary>欄位 Id → 欄位有匯出、但某些設定表達不了而拿掉的警告（<see cref="Warnings"/> 的一部分）：只取一部分欄位的呼叫端用來挑出相關的。</summary>
+        public Dictionary<long, List<string>> FieldWarnings { get; init; } = [];
 
         /// <summary>不為空時整份不能匯出：資料範圍依據寫不出來（hr1b 審查 r1 必修 1）。</summary>
         public List<string> Errors { get; init; } = [];
