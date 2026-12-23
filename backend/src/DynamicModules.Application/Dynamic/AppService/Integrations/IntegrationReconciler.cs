@@ -41,6 +41,10 @@ public partial class IntegrationReconciler(
         var appKeys = appList.ToDictionary(a => a.Id, a => a.Key);
         // 只新增欄位的整合先調和（s2g4 D-49）：別的整合可能讀寫夥伴整合新增的欄位（IntegrationWorld），同一輪內要先建好；其餘照原順序
         keys = keys.OrderBy(k => FieldsOnly(appList.FirstOrDefault(a => a.Id == k.AppId), k.Code) ? 0 : 1).ToList();
+        // 引用別的整合新增的欄位時排在它後面，不靠代號字母順序（#518）
+        keys = IntegrationOrder.Sort(keys.Select(k => new IntegrationOrder.Node(appKeys[k.AppId],
+            appList.FirstOrDefault(a => a.Id == k.AppId) is { } app ? IntegrationDeclarations.TryFind(app, k.Code).Decl : null)).ToList())
+            .Select(i => keys[i]).ToList();
         // 各整合的重算與自動轉移寫完，才統一檢查一次（複審 R9）；呼叫端已開批次時併入它
         using var batch = BeginRecomputeBatch();
         foreach (var (appId, code) in keys)
