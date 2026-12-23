@@ -171,7 +171,7 @@
 欄位設定新增 `unique`：
 
 - API 與設計器：`unique: { within: [fieldId, …] }`，`within` 可空（整個模組不重複），最多 3 個範圍欄位（技術上限）。新增欄位與套件裡沒有 `unique` 就是可重複。
-- **公開契約**（API、設計器、MCP、套件）：`unique` 有三種寫法。**沒帶＝保留原設定**、**`"unique": false`＝關閉**、**物件（`{ "within": [...] }`）＝打開或改範圍**。`null` 視同沒帶（C# record 分不出兩者）；讀取時沒設定的欄位不輸出 `unique`。例：舊版前端或 MCP 只改標籤、沒送 `unique`，品號仍不可重複；設計器取消勾選要送 `false`（D-19）。
+- **公開契約**（API、設計器、MCP；套件的寫法見下一點）：`unique` 有三種寫法。**沒帶＝保留原設定**、**`"unique": false`＝關閉**、**物件（`{ "within": [...] }`）＝打開或改範圍**。`null` 視同沒帶（C# record 分不出兩者）；讀取時沒設定的欄位不輸出 `unique`。例：舊版前端或 MCP 只改標籤、沒送 `unique`，品號仍不可重複；設計器取消勾選要送 `false`（D-19）。
 - **保留語意只給設計器與 MCP**。以套件為準的三條路徑——積木包升級勾選項、範本套用、整合調和的升級——套件裡沒有 `unique` 就是可重複，組 `UpdateFieldRequest` 時一律**明確帶**物件或 `false`（§7.9）。
 - 套件：`"unique": true`（等同空的 `within`）或 `"unique": { "within": ["lot.item"] }`，引用規則同套件規格 §4.7（限定欄位名）。
 
@@ -255,7 +255,7 @@
 - **「本次輸入」的定義（D-27）**：使用者送進來的請求，其 `Values` 扣掉 `SystemKeys`；明細列扣掉各列的 `DetailRowInput.SystemKeys`。由寫入 handler（新增、修改、`DetailWriter` 的明細同步）記進一個每個請求一份的收集器。**沒有登記來源的值一律當系統帶入（不寫值）。**
   - 轉換、事件帶的值本來就在 `SystemKeys` 裡；使用者在轉換或沖銷畫面覆寫的值不在裡面，算輸入。
   - 沖銷的鏡像值是 `SystemKeys`。
-  - 伺服器自己組的內層寫入請求沒有標 `SystemKeys` 的（複製記錄），handler 要在收集器把整個內層請求標成系統來源。**不能為此借用 `SystemKeys`**：它同時放寬唯讀欄位限制。
+  - 伺服器自己組的內層寫入請求沒有標 `SystemKeys` 的（複製記錄），handler 要在收集器把整個內層請求標成系統來源；自動分配產生的子列（`SubLineAutoFill`，經 `DetailWriter` 寫入、同樣沒標 `SystemKeys`）也要標成系統來源。**不能為此借用 `SystemKeys`**：它同時放寬唯讀欄位限制。
   - 匯入：該列該欄的 CSV 儲存格才算輸入，預設值與帶值補上的不算。
   - 比對前雙方先做欄位型別的正規化（例如去頭尾空白）。表頭：同一欄位的輸入值等於最後要存的值。明細列（檢查階段對不回前端的列）：同一個明細模組、同一個欄位，請求裡有任一非系統的輸入值和它相等。
 - 「看不到」用既有欄位權限（`CanSee`）；MCP 通道另含「不提供給 AI」的欄位。
@@ -293,7 +293,7 @@
 |---|---|---|
 | `SetFieldStatusHandler`（設計器、MCP、升版退役欄位、範本套用停用欄位） | 設計者停用「品號」 | 刪鍵；啟用時重建 |
 | 刪除積木包把有值的貢獻欄位停用成孤兒（`DeleteApp.cs:194` 直接改狀態） | 刪掉銷售後，它掛在往來對象上的欄位停用 | 刪鍵 |
-| 重開積木包接回孤兒欄位（`TemplateInstantiator.cs:167` 直接改狀態） | 重開銷售 | 在套件設定套用之後（同一流程的重解析，且同批貢獻欄位都啟用後）以最後的設定重建 |
+| 重開積木包接回孤兒欄位（`TemplateInstantiator.cs:167` 直接改狀態） | 重開銷售 | 在套件設定套用之後（同一流程的重解析，且同批貢獻欄位都啟用後）以最後的設定重建；積木包升級與主檔合併共用這一段，規則相同 |
 
 重建遇到重複一律照上面擋下、帶清單，整個操作（啟用、重開）回滾、回 409。
 
@@ -332,7 +332,7 @@
   - 一般調和（開啟、重開、重試）：已登記的欄位只比型別與參照對象，其他屬性不比也不覆寫（`IntegrationReconciler.Fields.cs:26-33`、`:50-51`）→ 客戶的設定保留。
   - 積木包升級勾了該整合項目：標籤或設定和新宣告不同就整份換成新宣告（`IntegrationReconciler.Upgrade.cs:46-49`）→ 以套件為準，宣告沒有 `unique` 就關閉並清鍵。
 - **升級不會刪舊的 count 檢查**：新版拿掉的檢查分類為 `removedInNew`、不套用（`UpgradeClassifier`）。所以從舊版更新的系統兩者並存；要允許重複，欄位的「值不可重複」和舊檢查**兩個都要關**（U-21，寫進手冊）。不做「兩項綁定勾選」，也不開特例。
-- 模組範本格式（`TemplatePackage`）升一號（現為 2）以帶 `unique`。現在有多處用 `>=`、`<` 比 `TemplatePackage.CurrentFormatVersion` 代表「格式 2 以上」（`TemplateValidator`、`TemplateInstantiator`、`AppPackageAdapter`），直接改常數會讓格式 2 範本失去 `excludeFromAi` 與語系代碼；要改成**具名門檻常數**（語系代碼／`excludeFromAi` 自 2、`unique` 自 3），保留格式 1、2 的行為（D-20）。`AppPackageAdapter` 是雙向對應，三段對照如下（下表「fd2 號」＝fd2 取得的套件格式號）：
+- 模組範本格式（`TemplatePackage`）升一號（現為 2）以帶 `unique`。現在有多處用 `>=`、`<` 比 `TemplatePackage.CurrentFormatVersion` 代表「格式 2 以上」（`TemplateValidator`、`TemplateInstantiator`、`AppPackageAdapter`），直接改常數會讓格式 2 範本失去 `excludeFromAi` 與語系代碼；要改成**具名門檻常數**（語系代碼／`excludeFromAi` 自 2、`unique` 自 3），保留格式 1、2 的行為（D-20）。`AppPackageAdapter` 是雙向對應，三段對照如下（下表「fd2 號」＝fd2 取得的套件格式號）；範本轉套件時取該段的**最大**格式號（範本 1 → 語系代碼格式號 −1、範本 2 → fd2 號 −1、範本 3 → 目前格式），取最小會讓範本 2 用不到後來格式才開放的設定：
 
 | 範本格式 | 積木包套件格式 |
 |---|---|
@@ -660,7 +660,7 @@ s4p3 改套件格式、實體與事件效果，和 fd2 撞在 migration、版號
 | migration | SQLite 與 PostgreSQL 各一支，兩個 `DynamicDbContextModelSnapshot.cs` | 撞：等 s4p3 進 main 再產 |
 | 版號與套件 | `AppPackageData.cs`、`app.schema.json`、`AppJson.cs`、`AppExporter.cs`、升級（`Upgrade/`） | 撞 |
 | 寫入路徑 | `CheckStage.cs`、`LedgerReverser.cs`、`CopyRecordHandler.cs`、`ImportPlanner.cs`、`EffectApplier.cs`、新增與修改記錄的 handler、`DetailWriter.cs`（登記本次輸入）、`IDatabaseErrors.cs`、`DatabaseErrors.cs`（辨認鍵表索引） | `EffectApplier.cs` 撞 |
-| 設計器後端 | 欄位的新增、修改、啟停用 handler 與 `FieldRules`、`LedgerHandlers.cs`、`TemplatePackage.cs`、`TemplateValidator.cs`、`TemplateInstantiator.cs`、`AppPackageAdapter.cs`、`McpDefinition.cs`、`DeleteApp.cs`、`AppDeleteInspector.cs`、`DeletePlanner.cs`、`IntegrationReconciler.Upgrade.cs`、`AppUpgrader.cs` | 不撞（`AppUpgrader.cs` 屬升級，撞） |
+| 設計器後端 | 欄位的新增、修改、啟停用 handler 與 `FieldRules`、`LedgerHandlers.cs`、`TemplatePackage.cs`、`TemplateValidator.cs`、`TemplateInstantiator.cs`、`AppPackageAdapter.cs`、`McpDefinition.cs`、`DeleteApp.cs`、`AppDeleteInspector.cs`、`DeletePlanner.cs`、`IntegrationReconciler.Upgrade.cs`、`AppUpgrader.cs`；`unique.within` 是欄位引用，三處引用轉換要一起改：`TemplateInstantiator`（第一輪移除與 `HasDefaults`）、`IntegrationReconciler.Fields.cs`（`ConfigOf`）、`MasterMerger.cs`（`Renamed`，欄位避撞改名時現在只改公式引用） | 不撞（`AppUpgrader.cs` 屬升級，撞） |
 | 共用 | `DependencyInjection.cs`、`MessageText.cs`、四語 `shared/i18n/` | 可能撞 |
 | 其他 | `item`／`partner`／`equipment.app.json`、`FieldEditorDialog.vue`、`docs/manual.md`、`site/`、`scripts/ci/shard-weights*.tsv` | 手冊、語系可能撞 |
 
@@ -701,7 +701,7 @@ s4p3 改套件格式、實體與事件效果，和 fd2 撞在 migration、版號
 - **T-FD2-06** [api] 修改記錄自己的值（不變或只改大小寫）→ 200，不會撞到自己。
 - **T-FD2-07** [api] 設計器對有 3 組重複的欄位打開 `unique` → 409 帶 3 組清單，設定與鍵列都沒有寫入；清掉後再開 → 200 帶「已檢查 N 筆」。
 - **T-FD2-08** [api] `check.maxBackfillRecords` 調成 1000（政策下限）、模組造 1001 筆 → 打開 `unique` 409。
-- **T-FD2-09** [api][pg] 20 個請求併發新增同一品號 → 恰好 1 筆 201、19 筆 400；資料庫只有一筆。另測：繞過先查、直接併發插入鍵列 → 唯一索引違反回 400 `UniqueRejected`（掛 `_record`），不是 500。
+- **T-FD2-09** [api][pg] 20 個請求併發新增同一品號 → 恰好 1 筆 201、19 筆 400；資料庫只有一筆。另測：繞過先查、直接併發插入鍵列 → 唯一索引違反回 400 `UniqueRejected`（掛 `_record`），不是 500；同一次存檔撞到的是別的唯一索引時，不回 `UniqueRejected`、照原本的錯誤處理。
 - **T-FD2-10** [api] 不允許的型別（小數、公式、長文字）設 `unique` → 400；`within` 用清空型參照、超過 3 個、停用欄位 → 400；刪除或停用被當範圍的欄位 → 409。
 - **T-FD2-11** [api] 流水帳模組（表頭與明細各一）欄位同時必填與 `unique` → 400；模組 X 已有必填唯一欄位，新增「明細」參照掛到流水帳表頭 → 400；X 存分錄設定變成流水帳 → 400。
 - **T-FD2-12** [api] 新格式的 `unique` 往返（匯出再匯入相同）；較舊格式帶 `unique` 拒絕；升級預覽：新版打開 `unique` 而客戶有 2 組重複 → 該項不能勾、原因「有 2 組重複」；沒有重複 → 可勾。
@@ -732,7 +732,7 @@ s4p3 改套件格式、實體與事件效果，和 fd2 撞在 migration、版號
 - **T-FD2-37** [api] 出廠資料在唯一欄位上重複 → 開啟失敗、沒有任何模組留下。主檔重開、新版對既有欄位打開 `unique` 而已有重複 → 開啟失敗並帶清單。
 - **T-FD2-38** [api] 貢獻欄位唯一：R1＝「V」、R2＝「W」→ 刪除積木包（欄位成孤兒）鍵列 0 筆 → 刪掉 R1 → 重開積木包：鍵列只有「W」；新增「V」→ 201，新增「W」→ 400。停用期間資料有重複（直接改資料庫）→ 重開回 409 帶清單。
 - **T-FD2-39** [api] 客戶自建欄位「在同一個『貢獻欄位』內」不重複 → 刪除積木包預檢列出阻擋項（寫出那個欄位的不可重複在用它），刪除回 409、什麼都沒改；拿掉範圍後可刪。
-- **T-FD2-40** [unit] 模組範本與積木包套件格式對照三段雙向：範本 1、2、3 各轉一次再轉回，語系代碼、`excludeFromAi`、`unique` 照門檻保留。
+- **T-FD2-40** [unit]（另含：主檔合併時 `within` 指到的欄位避撞改名 → `within` 跟著改）模組範本與積木包套件格式對照三段雙向：範本 1、2、3 各轉一次再轉回，語系代碼、`excludeFromAi`、`unique` 照門檻保留。
 
 **fd3**
 
