@@ -241,6 +241,28 @@ public class SharedMasterExportTests : IDisposable
         (await _rig.ExportAsync("bp")).Warnings.Should().ContainSingle().Which.Should().Contain("「角色」的預設值是停用的選項");
     }
 
+    /// <summary>#268：第一次匯出寫不出來、補齊符號重匯後寫得出來的設定（引用另一個主檔的欄位、引用本應用程式自己的模組）不能留下警告。</summary>
+    [Fact]
+    public async Task ASettingResolvedOnTheSecondPass_LeavesNoWarning()
+    {
+        await OpenCrmAndStockAsync();
+        foreach (var (name, guarded) in new[] { ("bp/partner.score", _rig.FieldId("ct", "contact.name")), ("bp/partner.fromLead", _rig.FieldId("crmx", "lead.company")) })
+        {
+            var id = _rig.FieldId("crmx", name);
+            _rig.Db(db =>
+            {
+                var field = db.Set<Field>().Single(f => f.Id == id);
+                field.Config = field.Config with { RefGuard = [new RefGuardConfig(guarded, [], true)] };
+            });
+        }
+
+        var (crm, warnings) = await _rig.ExportAsync("crmx");
+        warnings.Should().BeEmpty();
+        var fields = Arr(Arr(crm, "contributions").Single(), "fields").ToDictionary(f => Str(f, "code"));
+        fields["score"].GetProperty("config").GetProperty("refGuard").ToString().Should().Contain("ct/contact.name");
+        fields["fromLead"].GetProperty("config").GetProperty("refGuard").ToString().Should().Contain("lead.company");
+    }
+
     /// <summary>
     /// 主檔匯出的選項範圍只帶 steward 群組；別的群組不會因此進 groups[]。只限定給別的群組的選項改成只限 steward，
     /// 不能整筆不帶，否則在另一個庫會變成所有人可見（只收緊、不放寬）。

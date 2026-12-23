@@ -517,7 +517,7 @@ public sealed partial class AppExporter(
                      .Where(f => view.OwnFields.ContainsKey(f.Id) && !exportedIds.Contains(f.Id)))
             warnings.Add(Text(MessageText.ExportContributionFieldSkipped, f.LabelI18n.Resolve(requestLocale.Current)));
         // 欄位有匯出、設定被拿掉的也要回報（#268）；主檔基本欄位的不列，那些屬於主檔自己的匯出
-        warnings.AddRange(fields.SelectMany(f => view.FieldWarnings.GetValueOrDefault(view.FieldIds[f]) ?? []));
+        warnings.AddRange(fields.SelectMany(f => (view.FieldWarnings.GetValueOrDefault(view.FieldIds[f]) ?? []).Distinct()));
         var (blockId, blockCode) = view.OwnBlocks.Count > 0 ? (view.OwnBlocks.First().Key, view.OwnBlocks.First().Value) : (0L, "main");
         var block = view.Source.Blocks.FirstOrDefault(b => b.Id == blockId);
         var groups = grants.Select(g => g.GroupId).ToHashSet();
