@@ -106,6 +106,8 @@ export interface ConversionDraft {
   quantityTo: number | null;
   linesCopy: MapRow[];
   tolerancePercent: number | null;
+  /** 轉出後改數量也要檢查上限（K-09）：true＝always（預設）；false＝onConvert。 */
+  limitOnSave: boolean;
   /** undefined: the conversion has no line condition; null: the user cleared it. */
   where?: WhereDraft | null;
   /** 依欄位分組：undefined 是沒設定過；null 或空陣列是使用者清掉。未選完的項目 fieldId／to 是 null，送出時伺服器會指出缺什麼。 */
@@ -118,7 +120,7 @@ export type WhereDraft = Omit<ConversionLineWhere, 'fieldId'> & { fieldId: numbe
 export const emptyConversionDraft = (): ConversionDraft => ({
   key: '', name: {}, sourceModuleKey: null, targetModuleKey: null, active: true, sourceStates: [],
   headerSourceFieldId: null, headerCopy: [], withLines: false, linesSourceModuleKey: null, linesTargetModuleKey: null,
-  sourceLineFieldId: null, quantityFrom: null, quantityTo: null, linesCopy: [], tolerancePercent: null,
+  sourceLineFieldId: null, quantityFrom: null, quantityTo: null, linesCopy: [], tolerancePercent: null, limitOnSave: true,
 });
 
 export function draftFromConversion(c: Conversion): ConversionDraft {
@@ -130,6 +132,7 @@ export function draftFromConversion(c: Conversion): ConversionDraft {
     withLines: !!l, linesSourceModuleKey: l?.sourceModuleKey ?? null, linesTargetModuleKey: l?.targetModuleKey ?? null,
     sourceLineFieldId: l?.sourceLineFieldId ?? null, quantityFrom: l?.quantity.from ?? null, quantityTo: l?.quantity.to ?? null,
     linesCopy: l ? l.copy.map((m) => ({ ...m })) : [], tolerancePercent: l?.tolerancePercent ?? null,
+    limitOnSave: l?.limit !== 'onConvert',
     ...(l?.where && { where: { ...l.where, optionIds: [...l.where.optionIds] } }),
     ...(l?.groupBy && { groupBy: l.groupBy.map((g) => ({ ...g })) }),
   };
@@ -146,6 +149,8 @@ export function buildConversion(d: ConversionDraft): Conversion | undefined {
       quantity: { from: d.quantityFrom, to: d.quantityTo }, copy: completeMap(d.linesCopy),
       // 0 and blank both mean no tolerance; anything else goes as typed and the server checks the range.
       tolerancePercent: d.tolerancePercent || null,
+      // 預設 always 不送（伺服器沒寫就當 always）；關掉檢查才送 onConvert
+      ...(!d.limitOnSave && { limit: 'onConvert' as const }),
       // Saving without the condition clears it, so a loaded one always goes back. A half-filled one is sent as is (field 0)
       // so the server says what is missing.
       ...(d.where !== undefined && { where: d.where && { ...d.where, fieldId: d.where.fieldId ?? 0 } }),

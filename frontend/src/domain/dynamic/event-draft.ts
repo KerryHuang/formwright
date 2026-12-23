@@ -38,7 +38,7 @@ export interface EffectDraft {
   onShort?: OnShort;
 }
 
-const PACKAGE_KEYS = ['eachWhere', 'ofRecordFieldId', 'keyFieldId', 'keyFrom', 'amount', 'altRatio', 'match', 'as', 'lines'] as const;
+const PACKAGE_KEYS = ['eachWhere', 'ofRecordFieldId', 'keyFieldId', 'keyFrom', 'amount', 'altRatio', 'match', 'as', 'lines', 'locksSource', 'inUseHint'] as const;
 type PackageKey = typeof PACKAGE_KEYS[number];
 
 /** 佔用類效果（claim／release）：結構由積木包定義，編輯器只顯示、改 onShort。 */

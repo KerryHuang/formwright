@@ -44,6 +44,17 @@ describe('event draft', () => {
     expect(buildEvent(draftFromEvent(shipEvent), 'ship')).toEqual(shipEvent);
   });
 
+  it('s4p3 K-10：佔用效果的 locksSource、inUseHint 是積木包定義的鍵，原樣送回（沒送回時後端會改回鎖來源）', () => {
+    const claim: ModuleEvent = { ...shipEvent, definition: { trigger: { on: 'action', fromStates: [12] }, effects: [
+      { code: 'reserve', kind: 'claim', targetModuleKey: 'reserve', each: 'ship-line', keyFieldId: 9, amount: { side: 'line', expr: '{41}' },
+        onShort: 'partial', locksSource: false, inUseHint: { 'zh-TW': '先把應領量改 0 再換料' }, set: [] },
+      { code: 'free', kind: 'release', targetModuleKey: 'reserve', each: 'ship-line', keyFieldId: 9, locksSource: false, set: [] },
+    ] } };
+    const effects = buildEvent(draftFromEvent(claim), 'ship')!.definition.effects;
+    expect(effects[0]).toMatchObject({ locksSource: false, inUseHint: { 'zh-TW': '先把應領量改 0 再換料' } });
+    expect(effects[1]).toMatchObject({ locksSource: false });
+  });
+
   it('原樣送回積木包定義的鍵：eachWhere、$row、from.via、ofRecord、catchUp（s2e T-42）', () => {
     const packaged: ModuleEvent = {
       ...shipEvent,

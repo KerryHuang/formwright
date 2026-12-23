@@ -89,6 +89,15 @@ describe('conversion draft', () => {
     // Out of range goes to the server as typed, which answers with the message.
     expect(buildConversion({ ...d, tolerancePercent: 101 })!.definition.lines!.tolerancePercent).toBe(101);
   });
+  it('s4p3 K-09：limit 預設 always 不送；關掉「轉出後改數量也要檢查上限」送 onConvert，載入 onConvert 時開關是關的', () => {
+    const d = draftFromConversion(conversion);
+    expect(d.limitOnSave).toBe(true);
+    expect(buildConversion(d)!.definition.lines).not.toHaveProperty('limit');
+    expect(buildConversion({ ...d, limitOnSave: false })!.definition.lines!.limit).toBe('onConvert');
+    const onConvert: Conversion = { ...conversion, definition: { ...conversion.definition, lines: { ...conversion.definition.lines!, limit: 'onConvert' } } };
+    expect(draftFromConversion(onConvert).limitOnSave).toBe(false);
+    expect(buildConversion(draftFromConversion(onConvert))).toEqual(onConvert);
+  });
   it('S2G5-N9: a pack-declared subLines (with quantity) is never sent back and never touched, so the server keeps it', () => {
     const subLines = { sourceModuleKey: 'a-lot', targetModuleKey: 'b-lot', sourceField: 9, copy: [{ from: 1, to: 2 }], quantity: { from: 3, to: 4, sourceField: 9 } };
     const saved: Conversion = { ...conversion, definition: { ...conversion.definition, lines: { ...conversion.definition.lines!, subLines } } };

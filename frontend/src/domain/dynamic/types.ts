@@ -947,6 +947,8 @@ export interface ConversionLines {
   where?: ConversionLineWhere | null;
   /** How far over the source quantity lines may be converted, in percent; unset or 0 means not at all. */
   tolerancePercent?: number | null;
+  /** 數量上限的檢查時機（s4p3 K-09）：沒有或 always＝每次存檔都驗；onConvert＝只在轉換當下限制，轉出後改量不擋。 */
+  limit?: 'always' | 'onConvert' | null;
   /** Fulfillment field on the source line whose recorded amount is deducted from the remaining quantity. Declared by block packs only; the designer shows it read-only and saving without it keeps it. */
   fulfillsFieldId?: number | null;
   /**

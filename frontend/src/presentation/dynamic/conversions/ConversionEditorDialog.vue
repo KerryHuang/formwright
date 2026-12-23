@@ -280,6 +280,10 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
                 type="number" min="0" max="100" step="0.01" outlined dense data-testid="conversion-tolerance"
                 @update:model-value="(v) => (form.tolerancePercent = v === '' || v === null ? null : Number(v))"
               />
+              <div>
+                <q-toggle v-model="form.limitOnSave" :label="t('docflow.conversion.limitOnSave')" data-testid="conversion-limit-on-save" />
+                <div class="text-caption text-muted">{{ t('docflow.conversion.limitOnSaveHint') }}</div>
+              </div>
               <div v-if="anyOfCount" class="text-body2" data-testid="conversion-any-of">
                 {{ t('docflow.conversion.anyOf', { n: anyOfCount }) }}
                 <div class="text-caption text-muted">{{ t('docflow.conversion.anyOfHint') }}</div>

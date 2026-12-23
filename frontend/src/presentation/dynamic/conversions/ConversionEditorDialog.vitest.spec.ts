@@ -255,6 +255,26 @@ describe('ConversionEditorDialog 允許超轉比例（#184）', () => {
     w.unmount();
   });
 
+  it('s4p3 K-09 [ui]：「轉出後改數量也要檢查上限」預設打開、不送 limit；關掉送 onConvert，重開讀回關閉', async () => {
+    const toggle = () => document.body.querySelector('[data-testid="conversion-limit-on-save"]') as HTMLElement;
+    const w = await mountDialog(conversion());
+    expect(toggle().textContent).toContain('轉出後改數量也要檢查上限');
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    await save();
+    expect(sent().definition.lines).not.toHaveProperty('limit');
+    toggle().click();
+    await flushPromises();
+    await save();
+    expect(sent().definition.lines!.limit).toBe('onConvert');
+    w.unmount();
+    document.body.innerHTML = '';
+    const c = conversion();
+    c.definition.lines!.limit = 'onConvert';
+    const again = await mountDialog(c);
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    again.unmount();
+  });
+
   it('TOL-01: 沒有轉換明細的轉換看不到比例欄位', async () => {
     const c = conversion();
     delete c.definition.lines;

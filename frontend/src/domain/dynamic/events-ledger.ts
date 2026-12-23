@@ -66,6 +66,9 @@ export interface EventEffect {
   as?: string;
   /** create：建立含明細的記錄（s3c K-01）的明細樣板，積木包定義，編輯器原樣送回。 */
   lines?: unknown[];
+  /** claim／release（s4p3 K-10）：false＝這筆佔用不鎖來源列；claim 的 inUseHint 是來源列被佔用、不能改時給的處理提示。積木包定義，編輯器原樣送回。 */
+  locksSource?: boolean;
+  inUseHint?: Record<string, string>;
   /** custom (API only) */
   handler?: string;
   args?: unknown;
