@@ -28,7 +28,7 @@ public sealed record StateEditPlan(bool Bypass, IReadOnlyList<RecordScope> Scope
 /// </summary>
 public sealed class StateEditGate(
     IDynamicAccessGuard guard, IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time,
-    ISystemIdentity system, ICurrentUser user, IAccountRepository accounts)
+    ISystemIdentity system, ICurrentUser user)
 {
     public const string Code = "StateEditForbidden";
 
@@ -111,11 +111,12 @@ public sealed class StateEditGate(
 
     /// <summary>
     /// 以訊息的讀者判斷（#550）：系統身分的寫入（事件效果、簽核轉移、自動轉移）被擋時，訊息回給發動的使用者，所以暫時離開系統身分、以原操作者判斷，
-    /// 不能因系統身分看得到一切就回帶狀態的訊息。沒有互動使用者（排程、背景工作；資料饋送的身分不是帳號）時訊息給系統管理員看，照舊回帶原因的訊息。
+    /// 不能因系統身分看得到一切就回帶狀態的訊息。只有沒有任何身分（排程）時照舊回帶原因的訊息；身分不是使用者（資料饋送「feed:…」這類）
+    /// 時查不到權限，一律不透露——那些訊息會存成略過原因，讀得到目標模組的人都看得到（比照 ReferenceLockStage 的 #280 做法）。
     /// </summary>
     private async Task<bool> AsReaderAsync(Func<Task<bool>> visible, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(user.UserId) || !await accounts.UserExistsAsync(user.UserId, ct)) return true;
+        if (string.IsNullOrEmpty(user.UserId)) return true;
         if (!system.Active) return await visible();
         using var asOperator = system.Suspend();
         return await visible();

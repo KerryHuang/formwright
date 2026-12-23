@@ -44,8 +44,10 @@ public class UpdateRecordHandler(
         // 狀態欄位對使用者實際不可寫（欄位設定、規則唯讀、生命週期鎖；系統填入的另計）時，請求帶的狀態之後一定被丟掉，不算這次的變更（第四次複審 M2）：
         // 期間鎖定的註記豁免、純補註記、混改判斷、隨狀態必填都只看實際會生效的輸入
         var statusWritable = await StatusWritableAsync(module, saved, perms, request.SystemKeys, ct);
-        // 簽核入口與「進入變更狀態只能改狀態」也只看丟掉狀態後的輸入：看不到狀態的人送不同的候選狀態，回應要一樣，不能反推目前狀態（#550）
+        // 狀態欄位看不到的人：簽核入口與「進入變更狀態只能改狀態」只看丟掉狀態後的輸入，送不同的候選狀態回應要一樣，不能反推目前狀態（#550）；
+        // 看得到但不可寫的人照舊被需簽核轉移擋下（400，整筆不存，簽核設計 §5.3）
         var effective = !statusWritable && module.Workflow is { } inputWf && request.Values.ContainsKey(inputWf.StatusFieldKey)
+                && !await stateEdit.StatusVisibleAsync(module, record, ct)
             ? request.Values.Where(kv => kv.Key != inputWf.StatusFieldKey).ToDictionary(kv => kv.Key, kv => kv.Value)
             : request.Values;
         if (await approvalGate.RejectAsync(module, record, saved, effective, false, ct,

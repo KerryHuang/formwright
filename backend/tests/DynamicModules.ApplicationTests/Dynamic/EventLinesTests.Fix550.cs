@@ -14,16 +14,17 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 
 /// <summary>
 /// #550：事件以系統身分刪除它建的記錄（非流水帳沖銷），目標處於唯讀狀態被擋時，訊息依觸發者判斷——
-/// 觸發者看得到目標的狀態才回「此狀態的單據不可刪除」，否則回通用的「此記錄目前不可修改」。整筆回滾。
+/// 觸發者看得到目標的狀態才回「此狀態的單據不可刪除」，否則（狀態隱藏、沒有讀取權、範圍外）回通用的「此記錄目前不可修改」。整筆回滾。
 /// </summary>
 public partial class EventLinesTests
 {
-    public enum SumViewer { Sees, StatusHidden, NoRead }
+    public enum SumViewer { Sees, StatusHidden, NoRead, OutOfScope }
 
     [Theory]
     [InlineData(SumViewer.Sees)]
     [InlineData(SumViewer.StatusHidden)]
     [InlineData(SumViewer.NoRead)]
+    [InlineData(SumViewer.OutOfScope)]
     public async Task F550_event_delete_blocked_by_a_read_only_target_names_the_state_only_to_triggers_who_see_it(SumViewer viewer)
     {
         var (s, t) = await Build($"f550d{(int)viewer}");
@@ -47,6 +48,7 @@ public partial class EventLinesTests
         await GrantModuleAsync(s.Doc, "sales01", editor, DataScope.All);
         if (viewer == SumViewer.Sees) await GrantModuleAsync(t.Key, "sales01", reader, DataScope.All);
         if (viewer == SumViewer.StatusHidden) await GrantModuleAsync(t.Key, "sales01", reader, DataScope.All, status.Id);
+        if (viewer == SumViewer.OutOfScope) await GrantModuleAsync(t.Key, "sales01", reader, DataScope.Own);   // 彙整由事件以單據擁有者 admin 建立
 
         As("sales01");
         Application.Common.ServiceResult res;

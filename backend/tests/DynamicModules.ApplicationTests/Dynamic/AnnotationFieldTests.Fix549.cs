@@ -10,6 +10,7 @@ using DynamicModules.Application.Dynamic.WorkflowService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
@@ -98,6 +99,52 @@ public partial class AnnotationFieldTests
         // 事件失敗的訊息包一層「自動動作「…」的效果「…」失敗：」，內層才是被擋的原因
         if (viewer == Viewer.Sees) res.Message.Should().EndWith("目標記錄處於唯讀狀態，無法更新");
         else res.Message.Should().EndWith("此記錄目前不可修改").And.NotContain("唯讀");
+        RowVersionOf(target.Id).Should().Be(target.RowVersion);
+    }
+
+    /// <summary>
+    /// #550 審查 S1、S3：事件寫入器直接改或同步明細到唯讀狀態的目標單，訊息依讀者分流。沒有任何身分（排程）照舊帶原因；
+    /// 身分不是使用者（資料饋送「feed:…」，在系統身分內）查不到權限，不透露；狀態隱藏的使用者不透露、看得到的使用者帶原因，
+    /// 外層已在系統身分內（例如簽核轉移再觸發事件）也照原操作者判斷。
+    /// </summary>
+    [Theory]
+    [InlineData("", false, true)]
+    [InlineData("feed:1.f550", true, false)]
+    [InlineData("sales01", false, false)]
+    [InlineData("sales01", true, false)]
+    [InlineData("sales02", false, true)]
+    [InlineData("sales02", true, true)]
+    public async Task F550_effect_writer_names_the_read_only_target_only_to_readers_who_see_its_state(string identity, bool underSystem, bool named)
+    {
+        var p = $"f550w{identity.Length}{(underSystem ? "s" : "u")}";
+        var r = await BuildAsync(p, withEvent: false);
+        var target = await UnbookedAsync(r, r.Closed);
+        await GrantModuleAsync(r.Doc, "sales01", Reader, DataScope.All, r.Status);
+        await GrantModuleAsync(r.Doc, "sales02", Reader, DataScope.All);
+
+        As(identity);
+        ServiceResult update, sync;
+        try
+        {
+            using var scope = NewScope();
+            var sp = scope.ServiceProvider;
+            var writer = sp.GetRequiredService<EffectWriter>();
+            using var outer = underSystem ? sp.GetRequiredService<Application.Common.Security.ISystemIdentity>().Enter(null) : null;
+            update = await writer.UpdateAsync(target.Id, Vals((r.Note, "\"事件改\"")), CancellationToken.None);
+            sync = await writer.SyncDetailsAsync(target.Id, $"{p}-line", [], CancellationToken.None);
+        }
+        finally { As("admin"); }
+
+        foreach (var res in new[] { update, sync })
+        {
+            res.IsConflict.Should().BeTrue(Errors(res));
+            if (named) res.Message.Should().Be("目標記錄處於唯讀狀態，無法更新");
+            else
+            {
+                res.MessageKey.Should().Be(MessageText.RecordReadOnly);
+                res.Message.Should().NotContain("唯讀");
+            }
+        }
         RowVersionOf(target.Id).Should().Be(target.RowVersion);
     }
 

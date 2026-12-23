@@ -9,9 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace DynamicModules.ApplicationTests.Dynamic.Approvals;
 
 /// <summary>
-/// #550：狀態欄位對使用者不可寫（含看不到）時，請求帶的狀態之後一定被丟掉；簽核入口（需簽核轉移 400、簽核中先撤回 409）與
+/// #550：狀態欄位對使用者看不到時，請求帶的狀態之後一定被丟掉；簽核入口（需簽核轉移 400、簽核中先撤回 409）與
 /// 「進入變更狀態只能改狀態」也只看丟掉狀態後的輸入，看不到狀態的人送不同的候選狀態，回應都一樣，無法反推目前狀態。
-/// 看得到、寫得了狀態的人照舊被擋。
+/// 看得到狀態的人（含看得到但不可寫）照舊被擋。
 /// </summary>
 public class ApprovalStatusProbeTests : ApprovalTestBase
 {
@@ -53,28 +53,30 @@ public class ApprovalStatusProbeTests : ApprovalTestBase
         finally { As("admin"); }
     }
 
-    [Theory]
-    [InlineData(FieldAccess.Hidden)]
-    [InlineData(FieldAccess.ReadOnly)]
-    public async Task Candidate_states_get_the_same_answer_when_the_status_is_not_writable(FieldAccess access)
+    /// <summary>看不到狀態的人：草稿單與已退回單（目前狀態不同、不是同一個起始狀態）各送四個候選狀態，八個回應全部一樣，狀態都沒變。</summary>
+    [Fact]
+    public async Task Candidate_states_get_the_same_answer_whatever_the_current_state_when_the_status_is_hidden()
     {
-        await Rig(access);
-        var po = await NewPo(_r);
+        await Rig(FieldAccess.Hidden);
+        var draft = await NewPo(_r);
+        var returned = await NewPo(_r, title: "已退回的單");
+        (await Put(returned.Id, new() { [$"f_{_r.Status}"] = O(_r.Returned) })).IsSuccess.Should().BeTrue();
 
         var answers = new List<string>();
-        foreach (var state in new[] { _r.Confirmed, _r.Returned, _r.Changing, _r.Draft })
-            answers.Add(await PutAs("emp1", po.Id, state));
+        foreach (var po in new[] { draft.Id, returned.Id })
+            foreach (var state in new[] { _r.Confirmed, _r.Returned, _r.Changing, _r.Draft })
+                answers.Add(await PutAs("emp1", po, state));
 
         answers.Distinct().Should().ContainSingle(string.Join(" / ", answers));
-        StateOf(_r, po.Id).Should().Be(_r.Draft);
+        StateOf(_r, draft.Id).Should().Be(_r.Draft);
+        StateOf(_r, returned.Id).Should().Be(_r.Returned);
     }
 
-    [Theory]
-    [InlineData(FieldAccess.Hidden)]
-    [InlineData(FieldAccess.ReadOnly)]
-    public async Task Pending_record_gives_the_same_answer_for_every_candidate_state(FieldAccess access)
+    /// <summary>看不到狀態的人對簽核中的單送任何候選狀態（含目前狀態本身），一律「簽核中，不可修改」，不分「請先撤回」。</summary>
+    [Fact]
+    public async Task Pending_record_gives_the_same_answer_for_every_candidate_state_when_the_status_is_hidden()
     {
-        await Rig(access);
+        await Rig(FieldAccess.Hidden);
         var po = await NewPo(_r);
         await SeedInstance(_r, _flow, recordId: po.Id);
 
@@ -93,6 +95,38 @@ public class ApprovalStatusProbeTests : ApprovalTestBase
 
         answers.Distinct().Should().ContainSingle(string.Join(" / ", answers));
         answers[0].Should().Contain(ApprovalMessages.Pending.Resolve(null));
+    }
+
+    /// <summary>
+    /// 看得到但不可寫狀態的人（欄位唯讀）照舊（簽核設計 §5.3，主控裁決 #550 M1）：送需簽核的目標狀態回 400、整筆不存；
+    /// 簽核中送非目前狀態回「請先撤回」。看得到狀態就沒有探測問題，不過濾。
+    /// </summary>
+    [Fact]
+    public async Task Visible_but_read_only_status_still_gets_the_approval_rejections()
+    {
+        await Rig(FieldAccess.ReadOnly);
+        var po = await NewPo(_r);
+
+        As("emp1");
+        try
+        {
+            var res = await Put(po.Id, new() { [$"f_{_r.Status}"] = O(_r.Confirmed), [$"f_{_r.Memo}"] = JsonSerializer.SerializeToElement("改備註") });
+            if (!res.IsSuccess) Db.Context.ChangeTracker.Clear();
+            res.Errors[$"f_{_r.Status}"].Should().Equal(ApprovalMessages.NeedsSubmit.Resolve(null));
+        }
+        finally { As("admin"); }
+        Rec(po.Id).Values.ContainsKey($"f_{_r.Memo}").Should().BeFalse("整筆不存");
+        StateOf(_r, po.Id).Should().Be(_r.Draft);
+
+        await SeedInstance(_r, _flow, recordId: po.Id);
+        As("emp1");
+        try
+        {
+            var res = await Put(po.Id, new() { [$"f_{_r.Status}"] = O(_r.Returned) });
+            if (!res.IsSuccess) Db.Context.ChangeTracker.Clear();
+            res.MessageKey.Should().Be(MessageText.ApprovalWithdrawFirst, Dump(res));
+        }
+        finally { As("admin"); }
     }
 
     /// <summary>看得到、寫得了狀態的人（系統管理員）照舊：需簽核轉移 400，進入變更狀態同時改內容回「只能改狀態」。</summary>
