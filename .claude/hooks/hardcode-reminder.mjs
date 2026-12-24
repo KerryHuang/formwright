@@ -7,7 +7,23 @@ process.stdin.on("data", (c) => (raw += c));
 process.stdin.on("end", () => {
   let input;
   try { input = JSON.parse(raw); } catch { return; }
-  const ti = input.tool_input ?? {};
+  const ti = input?.tool_input ?? {};
+  const edits = [];
+  if (input?.tool_name === "apply_patch") {
+    for (const line of String(ti.command ?? "").split(/\r?\n/)) {
+      const header = line.match(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/);
+      if (header) edits.push({ file_path: header[1], content: "" });
+      else if (line.startsWith("+") && edits.length) edits.at(-1).content += line.slice(1) + "\n";
+    }
+  } else edits.push(ti);
+
+  const messages = edits.map(reminder).filter(Boolean);
+  if (messages.length) process.stdout.write(
+    JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: messages.join("\n") } })
+  );
+});
+
+function reminder(ti) {
   const file = String(ti.file_path ?? "").replace(/\\/g, "/");
   if (!/(^|\/)(backend\/src|frontend\/src)\//.test(file)) return;
   if (/(\.spec\.|\.test\.|\.vitest\.|Tests?\.cs$|\/tests?\/|\/__tests__\/|\/i18n\/)/.test(file)) return;
@@ -30,11 +46,9 @@ process.stdin.on("end", () => {
   const hits = patterns.filter(([re]) => re.test(text)).map(([, label]) => label);
   if (hits.length === 0) return;
 
-  const msg =
+  return (
     `寫死規則提醒（${file.slice(file.search(/(backend|frontend)\/src\//))}）：${hits.join("、")}。` +
     "依 AGENTS.md 鐵則：業務政策（上限、預設值、天數、模組特例）要可設定、單一來源；" +
-    "若是完整性守衛、安全檢查或技術限制可以留下，但要列進設計文件的「可寫死清單」。";
-  process.stdout.write(
-    JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: msg } })
+    "若是完整性守衛、安全檢查或技術限制可以留下，但要列進設計文件的「可寫死清單」。"
   );
-});
+}
