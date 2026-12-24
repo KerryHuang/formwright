@@ -552,10 +552,10 @@ WebAPITests.Dynamic.PolicyApiTests	19
 WebAPITests.Dynamic.PrintApiTests	42
 WebAPITests.Dynamic.ProductionBomTests	116
 WebAPITests.Dynamic.ProductionLotTests	181
-WebAPITests.Dynamic.ProductionMaterialTests+Edges	155
-WebAPITests.Dynamic.ProductionMaterialTests+Materials	135
-WebAPITests.Dynamic.ProductionMaterialTests+Orders	175
-WebAPITests.Dynamic.ProductionMaterialTests+Reservation	155
+WebAPITests.Dynamic.ProductionMaterialTests+Edges	265
+WebAPITests.Dynamic.ProductionMaterialTests+Materials	230
+WebAPITests.Dynamic.ProductionMaterialTests+Orders	300
+WebAPITests.Dynamic.ProductionMaterialTests+Reservation	265
 WebAPITests.Dynamic.ProductionPackageTests	49
 WebAPITests.Dynamic.ProductionReceiptTests	144
 WebAPITests.Dynamic.ProductionUpgradeFrom320Tests	6
