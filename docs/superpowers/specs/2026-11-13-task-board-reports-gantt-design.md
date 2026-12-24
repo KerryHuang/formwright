@@ -680,7 +680,7 @@ st1 唯一看得到的變化：政策設定頁依 `PolicyCatalog.All` 多出 A35
 - **C28 取消直接改完成**：接 C26，把 P 從取消改成完成 → C2 仍取消、旗標清掉；再把 P 改回進行中，C2 不恢復。
 - **C29 規則取消與恢復**：規則任務 P 底下有人加的 C（進行中）。記錄改到條件不成立 → P `conditionUnmet` 取消、C 取消且 `CancelledByParent=true`；改回條件成立 → P 恢復待辦、C 恢復待辦。
 - **C30 手動取消規則任務後再恢復**：規則任務 P 由人手動取消（`CancelledByRule=false`），C 隨之取消；人把 P 改回待辦 → C 恢復待辦。
-- **C31 記錄刪除**：記錄上有 P（進行中）與 C（進行中）。刪除記錄 → 兩者都 `recordDeleted` 取消、C 的 `CancelledByParent=false`；記錄復原（若有）也不恢復 C。
+- **C31 記錄刪除**：記錄上有 P（進行中）與 C（進行中）。刪除記錄 → 兩者都 `recordDeleted` 取消、C 的 `CancelledByParent=false`。v3 上線後還原記錄，P、C 各自改回刪除前的狀態，不走父子連動（使用者 2026-12-24 裁決，[階段 5 設計](2026-12-05-stage5-views-wrapup-design.md) U-13，取代原本的「記錄復原也不恢復 C」）。
 - **C32 重開完成父任務的子任務**：P 完成（子任務全完成）。sales02 把 C1 改回待辦 → P 進行中、`modifiedBy` null、`bySubtask`。
 - **C33 父任務取消時重開子任務**：P 已取消、C 隨之取消。C 的負責人把 C 改回待辦 → 409「父任務已取消，請先恢復父任務」，C 不變（ST-Q3）。
 - **C34 交易回滾**：連動途中模擬失敗 → 父子都不變、沒有通知。
