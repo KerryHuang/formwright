@@ -7,6 +7,7 @@ WebAPITests.Account.TwoFactorPolicyTests	30
 WebAPITests.AuthApiTests	39
 WebAPITests.BuiltInReportsApiTests	28
 WebAPITests.Dynamic.AllocationCoreTests	178
+WebAPITests.Dynamic.AllocationSourceLineTests	110
 WebAPITests.Dynamic.AmendmentTests	228
 WebAPITests.Dynamic.AppBaselineTests	35
 WebAPITests.Dynamic.AppExportNameFillApiTests	13
@@ -92,6 +93,10 @@ WebAPITests.Dynamic.PartnerUninstallTests	74
 WebAPITests.Dynamic.PerUnitPriceTests	113
 WebAPITests.Dynamic.PermissionAxes.SystemPrivilegesApiTests	4
 WebAPITests.Dynamic.PolicyApiTests	9
+WebAPITests.Dynamic.ProductionMaterialTests+Edges	250
+WebAPITests.Dynamic.ProductionMaterialTests+Materials	215
+WebAPITests.Dynamic.ProductionMaterialTests+Orders	280
+WebAPITests.Dynamic.ProductionMaterialTests+Reservation	250
 WebAPITests.Dynamic.ReadOnlyTraceDeriveTests	70
 WebAPITests.Dynamic.RecordOriginTests	70
 WebAPITests.Dynamic.RecordsApiTests	8
