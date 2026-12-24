@@ -76,14 +76,17 @@ public abstract partial class ProductionMaterialTests : IDisposable
     }
 
     /// <summary>照工令狀態機走一步；庫存開著時帶入庫倉。</summary>
-    private async Task<HttpResponseMessage> MoveAsync(long wo, string label, HttpClient? c = null)
+    private async Task<HttpResponseMessage> MoveAsync(long wo, string label, HttpClient? c = null) =>
+        await _rig.PutAsync(c ?? Admin, wo, await MoveValuesAsync(label));
+
+    private async Task<Dictionary<string, object?>> MoveValuesAsync(string label)
     {
         var w = await _rig.KeysAsync(R.Workorder);
         var values = new Dictionary<string, object?> { [w["狀態"]] = await _rig.OptionAsync(R.Workorder, "狀態", label) };
         if (_inv is not null) values[w["入庫倉"]] = _warehouse;
         if (label == "完工") values[w["短交結案"]] = true;
         if (label == "暫停") values[w["暫停原因"]] = await _rig.OptionAsync(R.Workorder, "暫停原因", "缺料");
-        return await _rig.PutAsync(c ?? Admin, wo, values);
+        return values;
     }
 
     private async Task ReleaseAsync(long wo) => await OkAsync(await MoveAsync(wo, "已發放"));
@@ -116,7 +119,11 @@ public abstract partial class ProductionMaterialTests : IDisposable
     private async Task<Line> MaterialAsync(long wo, long item) => (await MaterialsAsync(wo)).Single(l => l.Item == item);
 
     /// <summary>改工令的用料列（表頭不改）：rows 是（列 Id 或 null 新增、標籤 → 值、刪除）。</summary>
-    private async Task<HttpResponseMessage> EditMaterialsAsync(long wo, params (long? Id, Dictionary<string, object?> Values, bool Delete)[] rows)
+    private Task<HttpResponseMessage> EditMaterialsAsync(long wo, params (long? Id, Dictionary<string, object?> Values, bool Delete)[] rows) =>
+        SaveAsync(wo, [], rows);
+
+    /// <summary>同一次存檔改表頭（欄位鍵 → 值）與用料列。</summary>
+    private async Task<HttpResponseMessage> SaveAsync(long wo, Dictionary<string, object?> header, params (long? Id, Dictionary<string, object?> Values, bool Delete)[] rows)
     {
         var m = await _rig.KeysAsync(Mat);
         var current = await _rig.GetAsync(wo);
@@ -125,7 +132,7 @@ public abstract partial class ProductionMaterialTests : IDisposable
             : [];
         return await Admin.PutAsJsonAsync($"{Base}/records/{wo}", new
         {
-            values = new Dictionary<string, object>(), rowVersion = current.GetProperty("rowVersion").GetString(),
+            values = header, rowVersion = current.GetProperty("rowVersion").GetString(),
             details = new Dictionary<string, object[]>
             {
                 [Mat] = rows.Select(r => (object)new
@@ -541,6 +548,51 @@ public abstract partial class ProductionMaterialTests : IDisposable
             var current = await _rig.GetAsync(wo);
             var deleted = await Admin.DeleteAsync($"{Base}/records/{wo}?rowVersion={Uri.EscapeDataString(current.GetProperty("rowVersion").GetString()!)}");
             deleted.StatusCode.Should().Be(HttpStatusCode.Conflict, await deleted.Content.ReadAsStringAsync());
+        }
+
+        /// <summary>
+        /// T-P58 第 8～10 步（第二輪審查 N2）：換料和發放同一次存檔。沒有舊預留就可過、預留落在新品項；有舊預留仍 409，整筆回滾。
+        /// </summary>
+        [Fact]
+        public async Task TP58_ItemChangeAndReleaseInOneSave()   // T-P58 8～10
+        {
+            var w = await SetupAsync(legStock: 100);
+            var substitute = await ItemAsync(Admin, "替代桌腳");
+            await Inv.OpeningAsync(_warehouse, substitute, 200);
+            var released = await MoveValuesAsync("已發放");
+
+            // 8. 草稿：桌腳換成替代桌腳並發放
+            var wo = await WorkorderAsync(w.Table, 12);
+            await OkAsync(await SaveAsync(wo, released, ((await MaterialAsync(wo, w.Leg)).Id, new() { ["品項"] = substitute }, false)));
+            (await MaterialAsync(wo, substitute)).N["已預留"].Should().Be(48m);
+            (await ReservedAsync(w.Leg), await ReservedAsync(substitute)).Should().Be((0m, 48m));
+
+            // 9. 暫停：沒有預留的膠水列換成替代桌腳並復工
+            var paused = await WorkorderAsync(w.Table, 12);
+            await ReleaseAsync(paused);
+            await OkAsync(await EditMaterialsAsync(paused, (null, new() { ["品項"] = w.Glue, ["應領量"] = 2 }, false)));
+            await OkAsync(await MoveAsync(paused, "暫停"));
+            await OkAsync(await SaveAsync(paused, released, ((await MaterialAsync(paused, w.Glue)).Id, new() { ["品項"] = substitute }, false)));
+            (await MaterialAsync(paused, substitute)).N["已預留"].Should().Be(2m);
+
+            // 10. 暫停：有預留 48 的桌腳列換料並復工，409、狀態與預留都不變
+            await OkAsync(await MoveAsync(paused, "暫停"));
+            var before = (await _rig.GetAsync(paused)).GetRawText();
+            var leg = await MaterialAsync(paused, w.Leg);
+            leg.N["已預留"].Should().Be(48m);
+            (await OkAsync(await SaveAsync(paused, released, (leg.Id, new() { ["品項"] = substitute, ["應領量"] = 60 }, false)), HttpStatusCode.Conflict))
+                .Should().Contain("AllocationSourceInUse").And.Contain("還有佔用 48");
+            (await _rig.GetAsync(paused)).GetRawText().Should().Be(before);
+            (await ReservedAsync(w.Leg), await ReservedAsync(substitute)).Should().Be((48m, 50m));
+        }
+
+        /// <summary>預留帳上某個品項的未釋放量。</summary>
+        private async Task<decimal> ReservedAsync(long item)
+        {
+            var k = await Inv.F("reserve");
+            var page = await JsonOf(await Admin.GetAsync($"{Base}/modules/{Inv.Key("reserve")}/records/paged?currentPage=1&pagesSize=100"));
+            return page.GetProperty("items").EnumerateArray().Select(r => r.GetProperty("values"))
+                .Where(v => v.GetProperty(k["品項"]).GetInt64() == item).Sum(v => v.GetProperty(k["數量（庫存單位，預留正、釋放負）"]).GetDecimal());
         }
 
         // ---- T-P57 ----

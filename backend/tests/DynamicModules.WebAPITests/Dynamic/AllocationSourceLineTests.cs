@@ -18,7 +18,8 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 臨時套件 test-alline：申請單 → 明細 → 子列，存量與保留各兩個維度（物件、地點）；地點取自哪裡由案例決定。全部虛構。
 /// 不變式：
 /// M1 佔用帳算不出來只擋真的需要它判斷的寫入（409），其他寫入照常；M2 訊息只有在讀者看得到這個量時才帶數量；
-/// M4 不鎖來源的佔用，每個維度都追得回一個來源欄位而且都守得住，追不回的在驗證時拒絕。
+/// M4 不鎖來源的佔用，每個維度都追得回一個來源欄位而且都守得住，追不回的在驗證時拒絕；
+/// N2 寫入後還有未釋放的量、而且維度和這一列現在的維度不同才擋（依維度分組，不正負相抵）；刪列時任何維度有量就擋。
 /// </summary>
 [Trait("Category", "Postgres")]
 public sealed class AllocationSourceLineTests : IDisposable
@@ -28,6 +29,8 @@ public sealed class AllocationSourceLineTests : IDisposable
     private const string Viewer = "sales01", InUse = "AllocationSourceInUse";
     private const string HeaderPlace = """{ "from": { "side": "header", "field": "b-doc.place" } }""";
     private const string LineThing = """{ "from": { "side": "line", "field": "b-line.thing" } }""";
+    private const string LinePlace = """{ "from": { "side": "line", "field": "b-line.place" } }""";
+    private const string ParentThing = """{ "from": { "side": "line", "via": "b-part.line", "field": "b-line.thing" } }""";
     private readonly TestApp _app = new();
     private readonly HttpClient _admin;
 
@@ -54,7 +57,10 @@ public sealed class AllocationSourceLineTests : IDisposable
         const string filter = ", \"isFilterable\": true";
         string To(string field, string source) => $$"""{ "to": "b-hold.{{field}}", {{source.Trim()[1..]}}""";
         var key = each == "b-line" ? "line" : "part";
-        var free = locks ? "" : "\"locksSource\": false, \"inUseHint\": { \"zh-TW\": \"請先按「放掉」\" }, ";
+        var claim = $$"""
+            { "code": "claim", "kind": "claim", "target": "b-hold", "each": "{{each}}", "key": "b-hold.{{key}}", {{(locks ? "" : "\"locksSource\": false, \"inUseHint\": { \"zh-TW\": \"請先按「放掉」\" }, ")}}
+                "amount": { "side": "line", "expr": "{{{each}}.qty}" }, "onShort": "partial", "set": [ {{To("thing", thing)}}, {{To("place", place)}} ] }
+            """;
         return $$"""
         {
           "format": "formwright-app", "formatVersion": 40,
@@ -70,7 +76,7 @@ public sealed class AllocationSourceLineTests : IDisposable
                 """{ "code": "no", "type": "autonumber", "label": { "zh-TW": "單號" }, "config": { "format": "AL-{0000}" } }""",
                 Ref("place", "地點", "b-place"), Ref("zone", "區域", "b-zone"), Text("note", "說明"),
                 """
-                { "code": "status", "type": "enum", "label": { "zh-TW": "狀態" }, "options": [ { "code": "draft", "label": { "zh-TW": "草稿" }, "color": null } ],
+                { "code": "status", "type": "enum", "label": { "zh-TW": "狀態" }, "options": [ { "code": "draft", "label": { "zh-TW": "草稿" }, "color": null }, { "code": "sent", "label": { "zh-TW": "送出" }, "color": null } ],
                   "config": { "defaultValue": "opt_draft", "required": true } }
                 """)}},
             {{Module("b-line", Line, "申請明細", "note", Ref("doc", "申請單", "b-doc", ", \"relation\": \"detail\""),
@@ -83,12 +89,14 @@ public sealed class AllocationSourceLineTests : IDisposable
                 Ref("part", "申請子列", "b-part", ", \"readOnly\": true, \"relation\": \"lineTrace\"" + filter),
                 Ref("reverses", "沖銷", "b-hold", ", \"readOnly\": true"))}}
           ],
-          "workflows": [ { "module": "b-doc", "statusField": "status", "initial": "draft", "states": [ { "option": "draft" } ], "transitions": [] } ],
+          "workflows": [ { "module": "b-doc", "statusField": "status", "initial": "draft", "states": [ { "option": "draft" }, { "option": "sent" } ],
+            "transitions": [ { "from": "draft", "to": "sent", "groups": [] } ] } ],
           "traceTotals": [ { "target": "b-line.held", "module": "b-hold", "trace": "b-hold.line", "sum": "b-hold.qty" } ],
           "events": [
             { "code": "tln-hold-now", "name": { "zh-TW": "先保留" }, "active": true, "source": "b-doc", "trigger": { "on": "action", "from": ["draft"] }, "when": null,
-              "effects": [ {{before}} { "code": "claim", "kind": "claim", "target": "b-hold", "each": "{{each}}", "key": "b-hold.{{key}}", {{free}}
-                "amount": { "side": "line", "expr": "{{{each}}.qty}" }, "onShort": "partial", "set": [ {{To("thing", thing)}}, {{To("place", place)}} ] } ] },
+              "effects": [ {{before}} {{claim}} ] },
+            { "code": "tln-hold-send", "name": { "zh-TW": "送出保留" }, "active": true, "source": "b-doc", "trigger": { "on": "transition", "from": ["draft"], "to": "sent" }, "when": null,
+              "effects": [ {{before}} {{claim}} ] },
             { "code": "tln-let-go", "name": { "zh-TW": "放掉" }, "active": true, "source": "b-doc", "trigger": { "on": "action", "from": ["draft"] }, "when": null,
               "effects": [ { "code": "release", "kind": "release", "target": "b-hold", "each": "{{each}}", "key": "b-hold.{{key}}", {{(locks ? "" : "\"locksSource\": false, ")}}
                 "set": [ { "to": "b-hold.note", "const": "釋放" } ] } ] } ],
@@ -118,7 +126,8 @@ public sealed class AllocationSourceLineTests : IDisposable
         var (thing, other) = (await CreateAsync(Thing, new() { ["名稱"] = "物件甲" }), await CreateAsync(Thing, new() { ["名稱"] = "物件乙" }));
         var (place, elsewhere) = (await CreateAsync(Place, new() { ["名稱"] = "地點甲" }), await CreateAsync(Place, new() { ["名稱"] = "地點乙" }));
         var (zone, otherZone) = (await CreateAsync(Zone, new() { ["名稱"] = "區域甲", ["地點"] = place }), await CreateAsync(Zone, new() { ["名稱"] = "區域乙", ["地點"] = elsewhere }));
-        await CreateAsync(Stock, new() { ["物件"] = thing, ["地點"] = place, ["數量"] = 100, ["說明"] = "期初" });
+        foreach (var (t, p) in new[] { (thing, place), (other, place), (thing, elsewhere), (other, elsewhere) })
+            await CreateAsync(Stock, new() { ["物件"] = t, ["地點"] = p, ["數量"] = 100, ["說明"] = "期初" });
         return new World(thing, other, place, elsewhere, zone, otherZone);
     }
 
@@ -305,17 +314,23 @@ public sealed class AllocationSourceLineTests : IDisposable
 
     // ---- M4：每個維度都守 ----
 
+    /// <summary>維度取自哪裡：逐明細或逐子列、地點與物件的來源、要改的來源欄位（所在:標籤）。</summary>
+    public static TheoryData<string, string, string, string> Sources => new()
+    {
+        { "b-line", HeaderPlace, LineThing, "表頭:地點" },
+        { "b-line", """{ "from": { "side": "header", "via": "b-doc.zone", "field": "b-zone.place" } }""", LineThing, "表頭:區域" },
+        { "b-line", LinePlace, LineThing, "明細:地點" },
+        { "b-line", """{ "from": { "side": "line", "via": "b-line.zone", "field": "b-zone.place" } }""", LineThing, "明細:區域" },
+        { "b-part", HeaderPlace, ParentThing, "表頭:地點" },
+        { "b-part", HeaderPlace, ParentThing, "明細:物件" }
+    };
+
     /// <summary>
     /// M4：地點取自表頭、表頭經參照、明細、明細經參照；逐子列佔用時物件取自所屬明細列（經明細參照讀一層）。改到來源欄位就 409，
     /// 不相干的欄位照常；全部釋放之後可改。
     /// </summary>
     [Theory]
-    [InlineData("b-line", HeaderPlace, LineThing, "表頭:地點")]
-    [InlineData("b-line", """{ "from": { "side": "header", "via": "b-doc.zone", "field": "b-zone.place" } }""", LineThing, "表頭:區域")]
-    [InlineData("b-line", """{ "from": { "side": "line", "field": "b-line.place" } }""", LineThing, "明細:地點")]
-    [InlineData("b-line", """{ "from": { "side": "line", "via": "b-line.zone", "field": "b-zone.place" } }""", LineThing, "明細:區域")]
-    [InlineData("b-part", HeaderPlace, """{ "from": { "side": "line", "via": "b-part.line", "field": "b-line.thing" } }""", "表頭:地點")]
-    [InlineData("b-part", HeaderPlace, """{ "from": { "side": "line", "via": "b-part.line", "field": "b-line.thing" } }""", "明細:物件")]
+    [MemberData(nameof(Sources))]
     public async Task M4_Dimension_source_is_guarded_wherever_it_comes_from(string each, string place, string thing, string guarded)
     {
         var w = await SetupAsync(Package(place, thing, each));
@@ -353,6 +368,160 @@ public sealed class AllocationSourceLineTests : IDisposable
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
         var opened = await admin.PostAsJsonAsync($"{Base}/apps/packages/test-alline/open", new { groupMap = new Dictionary<string, object>() });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+    }
+
+    // ---- N2：只有舊維度的量才擋 ----
+
+    /// <summary>同一次存檔改表頭與第 2 列（標籤 → 值）；<paramref name="send"/> 時一起送出（觸發佔用）。</summary>
+    private async Task<HttpResponseMessage> SaveAsync(long doc, long line, Dictionary<string, object?> header, Dictionary<string, object?> values, bool send)
+    {
+        var (d, l) = (await FieldsByLabel(_admin, Doc), await FieldsByLabel(_admin, Line));
+        var current = await JsonOf(await _admin.GetAsync($"{Base}/records/{doc}"));
+        var row = current.GetProperty("details").GetProperty(Line).EnumerateArray().Single(r => r.GetProperty("id").GetInt64() == line);
+        var head = header.ToDictionary(v => d[v.Key], v => v.Value);
+        if (send) head[d["狀態"]] = await StatusAsync("送出");
+        return await _admin.PutAsJsonAsync($"{Base}/records/{doc}", new
+        {
+            values = head, rowVersion = current.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]> { [Line] = [new { id = line, rowVersion = row.GetProperty("rowVersion").GetString(), values = values.ToDictionary(v => l[v.Key], v => v.Value) }] }
+        });
+    }
+
+    private async Task<string> StatusAsync(string label) =>
+        (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Doc}"))).GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "狀態").GetProperty("options").EnumerateArray()
+            .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("value").GetString()!;
+
+    /// <summary>保留帳依（物件、地點）加總，去掉 0。</summary>
+    private async Task<Dictionary<(long Thing, long Place), decimal>> HeldAsync() =>
+        (await HoldRowsAsync()).GroupBy(r => (r.Thing, r.Place)).Select(g => (g.Key, Qty: g.Sum(r => r.Qty))).Where(g => g.Qty != 0).ToDictionary(g => g.Key, g => g.Qty);
+
+    private async Task<List<(long Id, long Thing, long Place, decimal Qty)>> HoldRowsAsync()
+    {
+        var k = await FieldsByLabel(_admin, Hold);
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var module = await db.Set<Module>().AsNoTracking().SingleAsync(m => m.Key == Hold);
+        return (await db.Set<Domain.Entities.Dynamic.Record>().AsNoTracking().Where(r => r.ModuleId == module.Id && !r.DeleteFlag).OrderBy(r => r.Id).ToListAsync()).Select(r =>
+        {
+            var v = JsonDocument.Parse(r.ValuesJson).RootElement;
+            return (r.Id, v.GetProperty(k["物件"]).GetInt64(), v.GetProperty(k["地點"]).GetInt64(), v.GetProperty(k["數量"]).GetDecimal());
+        }).ToList();
+    }
+
+    /// <summary>
+    /// N2：同一次存檔改了維度的來源、又觸發佔用。原本沒有佔用時可過，量全部落在新維度；原本就有佔用時 409、只報舊維度的量，整筆回滾。
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Sources))]
+    public async Task N2_Changing_dimension_and_claiming_in_one_save(string each, string place, string thing, string changed)
+    {
+        var w = await SetupAsync(Package(place, thing, each));
+        var label = changed.Split(':')[1];
+        object value = label switch { "地點" => w.OtherPlace, "區域" => w.OtherZone, _ => w.OtherThing };
+        var target = label == "物件" ? (w.OtherThing, w.Place) : (w.Thing, w.OtherPlace);
+        Task<HttpResponseMessage> Send(long doc, long line, Dictionary<string, object?> more)
+        {
+            var edit = new Dictionary<string, object?> { [label] = value };
+            return changed.StartsWith("表頭", StringComparison.Ordinal) ? SaveAsync(doc, line, edit, more, send: true)
+                : SaveAsync(doc, line, [], more.Concat(edit).ToDictionary(x => x.Key, x => x.Value), send: true);
+        }
+
+        var (fresh, freshLine) = await DocAsync(w);
+        await OkAsync(await Send(fresh, freshLine, []), "沒有舊佔用：");
+        (await HeldAsync()).Should().Equal(new Dictionary<(long, long), decimal> { [target] = 37 });
+
+        var (doc, line) = await DocAsync(w);
+        await ActAsync(doc, "tln-hold-now");
+        var before = await _admin.GetStringAsync($"{Base}/records/{doc}");
+        var held = await HeldAsync();
+        held.Should().Contain((w.Thing, w.Place), 37);
+        // 數量一起加到 50：逐明細佔用時新維度會先補 13，訊息仍只報舊維度的 37
+        (await ConflictAsync(await Send(doc, line, new() { ["數量"] = 50 }), InUse)).Should().Contain("還有佔用 37").And.Contain($"不能改「{label}」");
+        (await HeldAsync()).Should().Equal(held);
+        (await _admin.GetStringAsync($"{Base}/records/{doc}")).Should().Be(before, "整筆回滾");
+    }
+
+    /// <summary>
+    /// N2：不同維度一正一負相抵成 0，舊維度仍有未釋放的量就擋（改維度、刪列都一樣），數量只算舊維度的正數。
+    /// 用畫面上的「沖銷」弄出來，或直接改帳（舊資料）；人工沖銷的列算下游，刪列會先被追溯守衛擋，所以刪列用後者驗。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task N2_Opposite_quantities_in_two_dimensions_do_not_cancel_out(bool byReversal)
+    {
+        var w = await SetupAsync(Package(LinePlace));
+        var (doc, line) = await DocAsync(w);
+        foreach (var place in new[] { w.Place, w.OtherPlace })
+        {
+            await OkAsync(await PutLineAsync(_admin, doc, line, "地點", place));
+            await ActAsync(doc, "tln-hold-now");
+            await ActAsync(doc, "tln-let-go");
+        }
+        // 依序是：甲 +37、甲 -37、乙 +37、乙 -37；沖銷「甲的釋放」與「乙的保留」後是甲 +37、乙 -37
+        var rows = await HoldRowsAsync();
+        rows.Select(r => (r.Place, r.Qty)).Should().Equal((w.Place, 37m), (w.Place, -37m), (w.OtherPlace, 37m), (w.OtherPlace, -37m));
+        foreach (var row in byReversal ? new[] { rows[1], rows[2] } : [])
+        {
+            var reversed = await _admin.PostAsJsonAsync($"{Base}/records/{row.Id}/reverse", new { });
+            reversed.StatusCode.Should().Be(HttpStatusCode.Created, await Body(reversed));
+        }
+        if (!byReversal)
+        {
+            // 甲的釋放改記到乙：甲 +37、乙 -37 +37 -37
+            var (field, key) = (await FieldIdAsync(Hold, "地點"), (await FieldsByLabel(_admin, Hold))["地點"]);
+            await DbAsync(async db =>
+            {
+                var release = await db.Set<Domain.Entities.Dynamic.Record>().SingleAsync(r => r.Id == rows[1].Id);
+                var values = JsonNode.Parse(release.ValuesJson)!;
+                values[key] = w.OtherPlace;
+                release.ValuesJson = values.ToJsonString();
+                (await db.Set<RecordIndex>().SingleAsync(i => i.RecordId == release.Id && i.FieldId == field)).RefKey = $"{w.OtherPlace}";
+            });
+        }
+        (await HeldAsync()).Should().BeEquivalentTo(new Dictionary<(long, long), decimal> { [(w.Thing, w.Place)] = 37, [(w.Thing, w.OtherPlace)] = -37 });
+
+        (await ConflictAsync(await PutLineAsync(_admin, doc, line, "物件", w.OtherThing), InUse)).Should().Contain("還有佔用 37");
+        if (byReversal) await ConflictAsync(await PutLineAsync(_admin, doc, line, null), "不能刪除");
+        else (await ConflictAsync(await PutLineAsync(_admin, doc, line, null), InUse)).Should().Contain("還有佔用 37");
+        await OkAsync(await PutLineAsync(_admin, doc, line, "地點", w.Place), "改回和未釋放的量同一個維度，就是正常的佔用：");
+    }
+
+    /// <summary>N2：經參照讀一層時比的是讀出來的維度；換成另一個指到同一地點的區域，佔用仍然對得上，不擋。</summary>
+    [Fact]
+    public async Task N2_Reference_change_that_keeps_the_same_dimension_is_allowed()
+    {
+        var w = await SetupAsync(Package("""{ "from": { "side": "header", "via": "b-doc.zone", "field": "b-zone.place" } }"""));
+        var (doc, _) = await DocAsync(w);
+        await ActAsync(doc, "tln-hold-now");
+        var twin = await CreateAsync(Zone, new() { ["名稱"] = "區域甲之二", ["地點"] = w.Place });
+        await OkAsync(await PutAsync(_admin, doc, Doc, "區域", twin));
+        await ConflictAsync(await PutAsync(_admin, doc, Doc, "區域", w.OtherZone), InUse);
+        await ConflictAsync(await PutAsync(_admin, doc, Doc, "區域", null), InUse);
+    }
+
+    /// <summary>N2、D-85：存著的宣告算不出現在的維度（舊資料）時 409，不當成對得上而放行；用不到它的寫入照常。</summary>
+    [Fact]
+    public async Task N2_Unreadable_current_dimension_is_conflict_not_pass()
+    {
+        var w = await SetupAsync();
+        var (doc, line) = await DocAsync(w);
+        await ActAsync(doc, "tln-hold-now");
+        var place = await FieldIdAsync(Hold, "地點");
+        await DbAsync(async db =>
+        {
+            foreach (var ev in (await db.Set<ModuleEvent>().ToListAsync()).Where(e => e.Key is "tln-hold-now" or "tln-hold-send"))
+                ev.Definition = ev.Definition with
+                {
+                    Effects = ev.Definition.Effects.Select(fx => fx with
+                    {
+                        Set = fx.Set!.Select(s => s.To == place ? s with { From = null, Formula = new EventFormula("header", "1") } : s).ToList()
+                    }).ToList()
+                };
+        });
+        await OkAsync(await PutLineAsync(_admin, doc, line, "說明", "改說明"));
+        await ConflictAsync(await PutLineAsync(_admin, doc, line, "物件", w.OtherThing), "AllocationDefinitionBroken");
     }
 
     // ---- 設計器：同一個 EventValidator ----

@@ -17,6 +17,8 @@ namespace DynamicModules.Application.Dynamic.AllocationService;
 /// 改了佔用維度或刪了列，佔用帳上的量會一直佔著沒人釋放（佔用帳不算下游，追溯守衛擋不到）。
 /// 所以本次寫入之後，來源列（有 each 時是明細列，否則是來源記錄）在佔用帳上還有未釋放的量時：
 /// 對應佔用維度的來源欄位不能改、列不能刪，整筆 409 <see cref="MessageText.AllocationSourceInUse"/>。數量、說明等其他欄位照常可改。
+/// 「還有未釋放的量」依維度分組看淨額（D-88）：改維度時只擋和這一列現在的維度不同的組——同一次存檔改了維度又觸發佔用，
+/// 事件先以新維度佔用（Order 8 在前），那是正常的佔用；刪列時任何一組有量就擋。不同維度的正負不相抵。
 /// 來源欄位在列的上層（表頭，或子表所屬的明細列）時，改那個欄位等於改了底下每一列的維度，任何一列還有未釋放的量就擋（D-84）。
 /// 每個維度都追得回一個來源欄位由 EventValidator 保證（追不回的宣告不能存）。
 /// 掛在寫入日誌上，所以一般 API、批次、匯入、MCP、事件效果、明細同步都經過這裡。
@@ -34,10 +36,10 @@ public class AllocationSourceInUseStage(
 
     /// <summary>
     /// 一組受守衛的佔用：來源列模組、來源表頭模組、佔用帳、佔用帳上指向來源列的鍵欄位、維度的來源欄位（依所在模組：來源列、所屬明細列或表頭）、
-    /// 來源列往上每一層的明細參照欄位（由近到遠）、套件提示。
+    /// 每個 claim 的寫入設定（算這一列現在的維度用）、來源列往上每一層的明細參照欄位（由近到遠）、套件提示。
     /// </summary>
     private sealed record Guarded(Module Line, Module Header, Module Allocation, long KeyFieldId, Dictionary<long, List<Field>> Sources,
-        IReadOnlyList<(long DetailFieldId, long ParentModuleId)> Parents, I18nText? Hint);
+        List<List<EventSet>> Claims, IReadOnlyList<(long DetailFieldId, long ParentModuleId)> Parents, I18nText? Hint);
 
     public async Task<ServiceResult?> RunAsync(CancellationToken ct)
     {
@@ -66,8 +68,14 @@ public class AllocationSourceInUseStage(
                     }
                     foreach (var rowId in await RowsOfAsync(g, entry, ct))
                     {
-                        var outstanding = await OutstandingAsync(g, setup, rowId, ct);
-                        if (outstanding <= 0) continue;
+                        var groups = await OutstandingAsync(g, setup, rowId, ct);
+                        if (groups.Count > 0 && !deleted)
+                        {
+                            var current = await CurrentDimensionsAsync(g, setup, rowId, ct);
+                            groups = groups.Where(x => !current.Any(c => c.SequenceEqual(x.Dims))).ToList();
+                        }
+                        if (groups.Count == 0) continue;
+                        var outstanding = groups.Sum(x => x.Qty);
                         var values = before;
                         if (rowId != entry.RecordId)
                         {
@@ -111,8 +119,9 @@ public class AllocationSourceInUseStage(
             }
 
             var g = guards.FirstOrDefault(x => x.Allocation.Id == target.Id && x.KeyFieldId == fx.KeyFieldId && x.Line.Id == line.Id && x.Header.Id == header.Id);
-            if (g is null) guards.Add(g = new Guarded(line, header, target, fx.KeyFieldId!.Value, [], parents, fx.InUseHint));
+            if (g is null) guards.Add(g = new Guarded(line, header, target, fx.KeyFieldId!.Value, [], [], parents, fx.InUseHint));
             else if (g.Hint is null && fx.InUseHint is not null) guards[guards.IndexOf(g)] = g = g with { Hint = fx.InUseHint };
+            g.Claims.Add(fx.Set ?? []);
             foreach (var from in (fx.Set ?? []).Where(s => allocation.Dims.Contains(s.To)).Select(s => s.From).OfType<EventFrom>().Where(f => f is { Row: false, As: null }))
                 if (SourceOf(from, from.Side == "header" ? header : line, levels) is var (moduleId, field))
                 {
@@ -153,13 +162,47 @@ public class AllocationSourceInUseStage(
         return level < 0 ? [] : ids;
     }
 
-    /// <summary>佔用帳上指向這一列的未釋放量；索引不完整丟例外（fail closed，不當成沒有佔用）。</summary>
-    private async Task<decimal> OutstandingAsync(Guarded g, AllocationSetup setup, long key, CancellationToken ct)
+    /// <summary>佔用帳上指向這一列、依維度分組還有未釋放量（淨額大於 0）的組；索引不完整丟例外（fail closed，不當成沒有佔用）。</summary>
+    private async Task<List<(IReadOnlyList<string?> Dims, decimal Qty)>> OutstandingAsync(Guarded g, AllocationSetup setup, long key, CancellationToken ct)
     {
-        var rows = await records.SumBalanceAsync(new BalanceSumQuery(g.Allocation.Id, setup.AllocQty.Id, [g.KeyFieldId],
+        var rows = await records.SumBalanceAsync(new BalanceSumQuery(g.Allocation.Id, setup.AllocQty.Id, [g.KeyFieldId, .. setup.AllocDims.Select(f => f.Id)],
             [key.ToString(CultureInfo.InvariantCulture)], []), ct);
         if (rows.Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
-        return rows.Sum(r => AvailabilityCalculator.Scaled(r.ScaledSum, setup.AllocQty));
+        return rows.Select(r => (Dims: (IReadOnlyList<string?>)r.Keys.Skip(1).ToList(), Qty: AvailabilityCalculator.Scaled(r.ScaledSum, setup.AllocQty)))
+            .Where(x => x.Qty > 0).ToList();
+    }
+
+    /// <summary>
+    /// 這一列現在（本次寫入之後）各個 claim 會佔的維度，取值和佔用效果一致（列、表頭、經參照讀一層、固定值；沒寫的維度是空白）。
+    /// 讀不到列或表頭、或存著的宣告不是這幾種來源時算不出來，丟例外走 409（D-85），不當成對得上。
+    /// </summary>
+    private async Task<List<List<string?>>> CurrentDimensionsAsync(Guarded g, AllocationSetup setup, long rowId, CancellationToken ct)
+    {
+        async Task<IReadOnlyDictionary<string, JsonElement?>> ValuesAsync(long id) =>
+            await records.GetAsync(id, ct) is { DeleteFlag: false } r ? RecordValueProcessor.Parse(r.ValuesJson) : throw AllocationIndexIncompleteException.Broken();
+        var line = await ValuesAsync(rowId);
+        var header = line;
+        if ((g.Parents.Count == 0 ? g.Line.Id : g.Parents[^1].ParentModuleId) != g.Header.Id) throw AllocationIndexIncompleteException.Broken();
+        foreach (var (detailFieldId, _) in g.Parents)
+            header = await ValuesAsync(EffectApplier.ReferenceId(header.GetValueOrDefault($"f_{detailFieldId}")) ?? throw AllocationIndexIncompleteException.Broken());
+
+        async Task<JsonElement?> ReadAsync(EventSet set)
+        {
+            if (set is { From: null, Formula: null, Lookup: null, Chain: null }) return set.Const;
+            if (set.From is not { Row: false, As: null } from) throw AllocationIndexIncompleteException.Broken();
+            var (module, values) = from.Side == "line" ? (g.Line, line) : (g.Header, header);
+            if (from.ViaFieldId is { } via) values = await EffectApplier.ReadViaAsync(modules, records, module, values, via, ct);
+            return values?.GetValueOrDefault($"f_{from.FieldId}");
+        }
+        var result = new List<List<string?>>();
+        foreach (var claim in g.Claims)
+        {
+            var dims = new List<string?>();
+            foreach (var dim in setup.AllocDims)
+                dims.Add(claim.LastOrDefault(s => s.To == dim.Id) is { } set ? EffectApplier.ReferenceId(await ReadAsync(set))?.ToString(CultureInfo.InvariantCulture) : null);
+            result.Add(dims);
+        }
+        return result;
     }
 
     private async Task<MessageRef> MessageAsync(

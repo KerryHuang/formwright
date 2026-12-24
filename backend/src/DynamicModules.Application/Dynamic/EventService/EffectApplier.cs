@@ -477,13 +477,18 @@ public partial class EffectApplier(
     {
         if (ReferenceId(ownerValues.GetValueOrDefault($"f_{viaFieldId}")) is not { } id) return null;
         if (_viaTargets.TryGetValue((viaFieldId, id), out var cached)) return cached;
-        IReadOnlyDictionary<string, JsonElement?>? result = null;
+        return _viaTargets[(viaFieldId, id)] = await ReadViaAsync(modules, records, owner, ownerValues, viaFieldId, ct);
+    }
+
+    /// <summary>經參照讀一層的那一筆的值；佔用來源守衛（AllocationSourceInUseStage）算「這一列現在的維度」也用這一段，兩邊取值才一致。</summary>
+    internal static async Task<IReadOnlyDictionary<string, JsonElement?>?> ReadViaAsync(IModuleRepository modules, IRecordRepository records,
+        Module owner, IReadOnlyDictionary<string, JsonElement?> ownerValues, long viaFieldId, CancellationToken ct)
+    {
+        if (ReferenceId(ownerValues.GetValueOrDefault($"f_{viaFieldId}")) is not { } id) return null;
         var via = owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaFieldId);
-        if (via?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } rt && await modules.GetByKeyAsync(rt.Key, includeChildren: false, ct) is { } module
-            && await records.GetAsync(id, ct) is { DeleteFlag: false } row && row.ModuleId == module.Id)
-            result = RecordValueProcessor.Parse(row.ValuesJson);
-        _viaTargets[(viaFieldId, id)] = result;
-        return result;
+        return via?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } rt && await modules.GetByKeyAsync(rt.Key, includeChildren: false, ct) is { } module
+               && await records.GetAsync(id, ct) is { DeleteFlag: false } row && row.ModuleId == module.Id
+            ? RecordValueProcessor.Parse(row.ValuesJson) : null;
     }
 
     /// <summary>
