@@ -20,8 +20,9 @@ public partial class IntegrationReconciler
         foreach (var f in decl.Fields)
         {
             var name = $"{f.Module}.{f.Code}";
-            var config = ConfigOf(f, world);
-            if (config is null) return $"unbound: 欄位 {name} 的夥伴模組 {ConfigString(f, "app")}/{ConfigString(f, "key")} 解析不到";
+            var problems = new List<string>();
+            var config = ConfigOf(f, world, problems);
+            if (config is null) return UnboundField(f, problems);
             var existing = old.Fields.FirstOrDefault(x => x.Module == f.Module && x.Code == f.Code);
             if (existing is not null && world.Fields.TryGetValue(existing.FieldId, out var field))
             {
@@ -54,8 +55,13 @@ public partial class IntegrationReconciler
         f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("refTarget", out var t) && t.ValueKind == JsonValueKind.Object
             && t.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    /// <summary>整合欄位的 config：refTarget.app 換成夥伴模組的實際鍵。夥伴模組解析不到回 null。</summary>
-    private static FieldConfig? ConfigOf(AppIntegrationField f, IntegrationWorld world)
+    /// <summary>欄位設定解析不到的原因：彙總指出是哪個欄位或選項，其餘是夥伴模組。</summary>
+    private static string UnboundField(AppIntegrationField f, List<string> problems) => problems.Count > 0
+        ? $"unbound: 欄位 {f.Module}.{f.Code} 的彙總：{string.Join("；", problems.Distinct())}"
+        : $"unbound: 欄位 {f.Module}.{f.Code} 的夥伴模組 {ConfigString(f, "app")}/{ConfigString(f, "key")} 解析不到";
+
+    /// <summary>整合欄位的 config：refTarget.app 換成夥伴模組的實際鍵。解析不到回 null；彙總解析不到的欄位或選項寫進 <paramref name="problems"/>。</summary>
+    private static FieldConfig? ConfigOf(AppIntegrationField f, IntegrationWorld world, List<string>? problems = null)
     {
         var node = f.Config.ValueKind == JsonValueKind.Object ? JsonNode.Parse(f.Config.GetRawText()) as JsonObject ?? new JsonObject() : new JsonObject();
         if (node["refTarget"] is JsonObject target && target["app"]?.GetValue<string>() is { } app)
@@ -148,18 +154,24 @@ public partial class IntegrationReconciler
         if (node["rollup"] is JsonObject rollup)
         {
             static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-            if (Str(rollup["sourceField"]) is not { } source || source.LastIndexOf('.') <= 0 || !world.FieldIds.TryGetValue(source, out var sourceId)) return null;
+            FieldConfig? Missing(string? what) { problems?.Add($"來源明細沒有欄位 {what}"); return null; }
+            if (Str(rollup["sourceField"]) is not { } source || source.LastIndexOf('.') <= 0 || !world.FieldIds.TryGetValue(source, out var sourceId))
+                return Missing(Str(rollup["sourceField"]));
             var sourceModule = source[..source.LastIndexOf('.')];
             var converted = new JsonObject { ["sourceFieldId"] = sourceId, ["function"] = rollup["function"]?.DeepClone() };
             if (Str(rollup["aggregateField"]) is { } aggregate)
             {
-                if (!world.FieldIds.TryGetValue(aggregate.Contains('.') ? aggregate : $"{sourceModule}.{aggregate}", out var aggregateId)) return null;
+                if (!world.FieldIds.TryGetValue(aggregate.Contains('.') ? aggregate : $"{sourceModule}.{aggregate}", out var aggregateId)) return Missing(aggregate);
                 converted["aggregateFieldId"] = aggregateId;
             }
             if (rollup["condition"] is { } condition)
             {
-                if (RollupCondition(condition, sourceModule, world) is not { } c) return null;
-                converted["condition"] = c;
+                // 選項值 opt_<代號>、fieldRef 與巢狀群組：和整合事件、檢查的條件同一段換算（D-87）
+                var errors = new List<string>();
+                var imported = AppEffectsCodec.ImportCondition(
+                    TemplateGraph.QualifyCondition(JsonSerializer.SerializeToElement(condition), sourceModule), world.Lookups([]), errors);
+                if (errors.Count > 0) { problems?.AddRange(errors.Select(e => e.StartsWith("條件", StringComparison.Ordinal) ? e : $"條件{e}")); return null; }
+                converted["condition"] = JsonNode.Parse(imported.GetRawText());
             }
             node["rollup"] = converted;
         }
@@ -248,33 +260,5 @@ public partial class IntegrationReconciler
             node["derive"] = maps;
         }
         return true;
-    }
-
-    /// <summary>彙總條件的欄位換成 Id、下拉選項代號換成 opt_&lt;Id&gt;（同範本安裝的寫法）；任一解析不到回 null。</summary>
-    private static JsonNode? RollupCondition(JsonNode node, string module, IntegrationWorld world)
-    {
-        if (node is not JsonObject obj) return null;
-        if (obj.Count == 1 && obj.First() is { Key: "all" or "any", Value: JsonArray children } group)
-        {
-            var converted = new JsonArray();
-            foreach (var child in children)
-            {
-                if (child is null || RollupCondition(child, module, world) is not { } c) return null;
-                converted.Add(c);
-            }
-            return new JsonObject { [group.Key] = converted };
-        }
-        var leaf = (JsonObject)obj.DeepClone();
-        if (obj["field"] is not JsonValue fv || !fv.TryGetValue<string>(out var code)) return null;
-        var symbol = code.Contains('.') ? code : $"{module}.{code}";
-        if (!world.FieldIds.TryGetValue(symbol, out var fieldId)) return null;
-        leaf["field"] = fieldId;
-        if (obj["value"] is JsonValue value && value.TryGetValue<string>(out var option) && world.FieldTypes.TryGetValue(symbol, out var type)
-            && type is FieldType.Enum or FieldType.MultiEnum)
-        {
-            if (!world.OptionIds.TryGetValue($"{symbol[..symbol.LastIndexOf('.')]}.{option}", out var optionId)) return null;
-            leaf["value"] = $"opt_{optionId}";
-        }
-        return leaf;
     }
 }

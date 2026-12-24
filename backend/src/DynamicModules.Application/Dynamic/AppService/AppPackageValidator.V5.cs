@@ -92,7 +92,7 @@ public static partial class AppPackageValidator
                     && !(f.Type == FieldType.Boolean && p.FormatVersion >= SubLineFormatVersion) && !IntegrationRollupAllowed(f, p.FormatVersion))
                     errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照（格式 21 起可為公式、格式 22 起可為布林、格式 40 起可為彙總）");
                 IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion);
-                IntegrationRollup(fat, f, fields, ownFields, errors);
+                IntegrationRollup(fat, f, fields, g.Fields.TakeWhile(x => !ReferenceEquals(x, f)), errors);
             }
             if (g.BlockWhenSet is { } guarded)
             {

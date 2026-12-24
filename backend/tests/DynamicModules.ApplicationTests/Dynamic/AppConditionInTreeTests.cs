@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -32,5 +33,29 @@ public class AppConditionInTreeTests
         var (_, errors) = AppEffectsCodec.ToInput(Event(field), Lookups);
         errors.Should().Contain(AppEffectsCodec.InTreeMessage);
         if (identity) errors.Should().Contain(AppEffectsCodec.ConcreteRecordMessage);
+    }
+
+    /// <summary>
+    /// 參照欄位和同一筆的另一個參照欄位比（fieldRef）沒有指定具體記錄，匯入、匯出都收，來回不變（s4p3 第二輪審查 N1）；寫死記錄 Id 照舊兩邊都拒絕。
+    /// </summary>
+    [Theory]
+    [InlineData("""{ "field": "m.dept", "op": "eq", "value": { "fieldRef": "m.other" } }""", """{ "field": 11, "op": "eq", "value": { "fieldRef": 13 } }""", true)]
+    [InlineData("""{ "field": "m.dept", "op": "eq", "value": 7 }""", """{ "field": 11, "op": "eq", "value": 7 }""", false)]
+    public void Reference_condition_accepts_field_ref_but_not_a_concrete_record(string packaged, string stored, bool accepted)
+    {
+        var lookups = new AppReportCodec.Lookups(_ => "mod-m", name => name == "m.dept" ? 11 : name == "m.other" ? 13 : null, _ => null, _ => FieldType.Reference);
+        var names = new AppReportCodec.Names(_ => "m", id => id == 11 ? "m.dept" : id == 13 ? "m.other" : null, (_, _) => null, _ => false, _ => FieldType.Reference);
+        var trigger = new AppEventTrigger("create", null, null, null);
+        var title = new I18nText([KeyValuePair.Create("zh-TW", "e1")]);
+        var (input, importErrors) = AppEffectsCodec.ToInput(new AppEvent("e1", title, true, "m", trigger, JsonDocument.Parse(packaged).RootElement, []), lookups);
+        var source = new Module { Id = 1, Key = "mod-m" };
+        var (exported, exportErrors) = AppEffectsCodec.ToPackage(new ModuleEvent
+        {
+            Key = "e1", NameI18n = title, SourceModuleId = 1, Definition = new EventDefinition(new EventTrigger("create", null, null, null), JsonDocument.Parse(stored).RootElement, [])
+        }, source, _ => "m", names);
+        (importErrors.Count == 0, exportErrors.Count == 0).Should().Be((accepted, accepted));
+        if (!accepted) return;
+        JsonNode.DeepEquals(JsonNode.Parse(input!.Definition.When!.Value.GetRawText()), JsonNode.Parse(stored)).Should().BeTrue();
+        JsonNode.DeepEquals(JsonNode.Parse(exported!.When!.Value.GetRawText()), JsonNode.Parse(packaged)).Should().BeTrue();
     }
 }

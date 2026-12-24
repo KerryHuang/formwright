@@ -156,6 +156,45 @@ public class AppFormat40Tests
         Errors(q).Should().Contain(e => e.Contains("issue.materialLines") && e.Contains("issue-line.nope"));
     }
 
+    /// <summary>
+    /// 整合彙總條件的寫法和一般模組同一套（s4p3 第二輪審查 N1）：選項值一律 opt_&lt;代號&gt;，單值、陣列、巢狀都一樣；
+    /// 沒有前綴、不存在的選項、不存在的 fieldRef、形狀不對，套件驗證就整份拒絕，不留到開啟時才失敗。
+    /// </summary>
+    [Theory]
+    [InlineData("""{ "field": "kind", "op": "eq", "value": "opt_draft" }""", null)]
+    [InlineData("""{ "field": "issue-line.kind", "op": "in", "value": ["opt_draft", "opt_done"] }""", null)]
+    [InlineData("""{ "field": "qty", "op": "gt", "value": { "fieldRef": "issue-line.stockQty" } }""", null)]
+    [InlineData("""{ "field": "woMaterial", "op": "eq", "value": { "fieldRef": "issue-line.returnMaterial" } }""", null)]
+    [InlineData("""{ "all": [ { "any": [ { "field": "kind", "op": "eq", "value": "opt_draft" } ] }, { "field": "qty", "op": "gt", "value": 0 } ] }""", null)]
+    [InlineData("""{ "field": "kind", "op": "eq", "value": "draft" }""", "draft")]
+    [InlineData("""{ "field": "kind", "op": "in", "value": ["opt_draft", "done"] }""", "done")]
+    [InlineData("""{ "field": "kind", "op": "eq", "value": 3 }""", "3")]
+    [InlineData("""{ "field": "kind", "op": "eq", "value": "opt_nope" }""", "opt_nope")]
+    [InlineData("""{ "field": "kind", "op": "in", "value": ["opt_draft", "opt_nope"] }""", "opt_nope")]
+    [InlineData("""{ "field": "qty", "op": "gt", "value": { "fieldRef": "nope" } }""", "issue-line.nope")]
+    [InlineData("""{ "field": "qty", "op": "gt", "value": { "fieldRef": "issue.no" } }""", "issue.no")]
+    [InlineData("""{ "field": "qty", "op": "gt", "value": { "fieldref": "stockQty" } }""", "fieldRef")]
+    [InlineData("""{ "field": "nope", "op": "isNotEmpty" }""", "issue-line.nope")]
+    [InlineData("""{ "all": [ { "any": [ { "field": "kind", "op": "eq", "value": "draft" } ] } ] }""", "draft")]
+    [InlineData("""{ "all": [ { "any": [ { "field": "qty", "op": "gt", "value": { "fieldRef": "nope" } } ] } ] }""", "issue-line.nope")]
+    [InlineData("""{ "all": { "field": "qty", "op": "gt", "value": 0 } }""", "格式錯誤")]
+    [InlineData("""{ "any": [ "kind" ] }""", "格式錯誤")]
+    [InlineData("""{ "op": "isNotEmpty" }""", "欄位")]
+    public void N1_Integration_rollup_condition_uses_the_module_condition_syntax(string condition, string? error)
+    {
+        var p = Load("inventory");
+        // 領退料明細多一個下拉欄位當樣本；woMaterial、returnMaterial 是同一個整合先宣告的欄位
+        p["modules"]!.AsArray().OfType<JsonObject>().Single(m => (string?)m["code"] == "issue-line")["blocks"]![0]!["fields"]!.AsArray().Add(JsonNode.Parse("""
+            { "code": "kind", "type": "enum", "label": { "zh-TW": "類別" }, "config": {},
+              "options": [ { "code": "draft", "label": { "zh-TW": "草稿" }, "color": null }, { "code": "done", "label": { "zh-TW": "完成" }, "color": null } ] }
+            """));
+        var materialLines = FromProduction(p)["fields"]!.AsArray().OfType<JsonObject>().Single(f => (string?)f["code"] == "materialLines");
+        materialLines["config"]!["rollup"]!["condition"] = JsonNode.Parse(condition);
+        var errors = Errors(p);
+        if (error is null) errors.Should().BeEmpty();
+        else errors.Should().Contain(e => e.Contains("issue.materialLines") && e.Contains("條件") && e.Contains(error));
+    }
+
     /// <summary>T-P48 (e)：升級比較只改 limit 也列出差異。</summary>
     [Fact]
     public void Upgrade_items_list_a_limit_only_change()   // T-P48 (e)

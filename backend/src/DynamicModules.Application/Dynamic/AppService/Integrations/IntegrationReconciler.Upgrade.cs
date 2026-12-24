@@ -37,9 +37,10 @@ public partial class IntegrationReconciler
         foreach (var f in decl.Fields)
         {
             var name = $"{f.Module}.{f.Code}";
-            var config = ConfigOf(f, world);
+            var problems = new List<string>();
+            var config = ConfigOf(f, world, problems);
             // 試走只判斷套用必定會擋的（已安裝項目的衝突、夥伴不存在）；解析不到的交給 UnboundPartnerAsync，這次才建的模組與區塊不算
-            if (config is null) { if (dryRun) continue; return $"unbound: 欄位 {name}"; }
+            if (config is null) { if (dryRun) continue; return UnboundField(f, problems); }
             if (old.Fields.FirstOrDefault(x => x.Module == f.Module && x.Code == f.Code) is { } item && world.Fields.TryGetValue(item.FieldId, out var field))
             {
                 if (FieldConflicts(field, f, config)) return Why(MessageText.IntegrationFieldConflict, name);

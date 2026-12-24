@@ -40,10 +40,11 @@ public static partial class AppPackageValidator
 
     /// <summary>
     /// 整合彙總欄位的形狀：sourceField 是積木包內指向擁有者模組的明細參照（限定欄位名）；aggregateField（count 可省略）與 condition 的欄位
-    /// 是來源明細模組的欄位，可以是本整合先宣告的欄位。解析不到一律報錯（不默默變成數全部）。
+    /// 是來源明細模組的欄位，可以是本整合先宣告的欄位（<paramref name="earlier"/>）。解析不到一律報錯（不默默變成數全部）。
+    /// 條件和一般模組的彙總同一套寫法與檢查（選項值 opt_&lt;代號&gt;，D-87），再用開啟時的同一段換算走一次：驗證過就換算得了。
     /// </summary>
     private static void IntegrationRollup(string at, AppIntegrationField f, Dictionary<string, TemplateField> fields,
-        IReadOnlyDictionary<string, FieldType> ownFields, List<string> errors)
+        IEnumerable<AppIntegrationField> earlier, List<string> errors)
     {
         var has = f.Config.ValueKind == System.Text.Json.JsonValueKind.Object && f.Config.TryGetProperty("rollup", out _);
         if (f.Type != FieldType.Rollup)
@@ -65,18 +66,22 @@ public static partial class AppPackageValidator
         }
         var function = ConfigString(rollup, "function");
         if (function is not ("sum" or "count" or "min" or "max")) errors.Add($"{at}: config.rollup.function 只能是 sum、count、min、max");
-        bool Known(string name)
-        {
-            var q = name.Contains('.') ? name : Qualify(sourceModule, name);
-            return q.StartsWith(sourceModule + ".", StringComparison.Ordinal) && (fields.ContainsKey(q) || ownFields.ContainsKey(q));
-        }
+        var columns = fields.Where(x => x.Key.StartsWith(sourceModule + ".", StringComparison.Ordinal)).ToDictionary(x => x.Key, x => x.Value);
+        foreach (var own in earlier.Where(x => x is not null && x.Module == sourceModule && x.Code is not null))
+            columns.TryAdd(Qualify(sourceModule, own.Code), new TemplateField(own.Code, own.Type, own.Label, own.Config, []));
+        bool Known(string name) => columns.ContainsKey(name.Contains('.') ? name : Qualify(sourceModule, name));
         if (ConfigString(rollup, "aggregateField") is { } aggregate) { if (!Known(aggregate)) errors.Add($"{at}: config.rollup.aggregateField {aggregate} 不是 {sourceModule} 的欄位"); }
         else if (function != "count") errors.Add($"{at}: config.rollup 除了 count 都要有 aggregateField");
         if (rollup.TryGetProperty("condition", out var condition))
         {
-            if (condition.ValueKind != System.Text.Json.JsonValueKind.Object) errors.Add($"{at}: config.rollup.condition 要是條件物件");
-            else foreach (var name in ConditionFieldNames(condition).Where(n => !Known(n)))
-                errors.Add($"{at}: config.rollup.condition 的欄位 {name} 不是 {sourceModule} 的欄位");
+            if (condition.ValueKind != System.Text.Json.JsonValueKind.Object) { errors.Add($"{at}: config.rollup.condition 要是條件物件"); return; }
+            var qualified = QualifyCondition(condition, sourceModule);
+            var problems = new List<string>();
+            TemplateService.TemplateValidator.ValidateCondition(qualified, columns, "config.rollup.condition 的條件", problems, strict: true);
+            if (problems.Count == 0)
+                AppEffectsCodec.ImportCondition(qualified, new AppReportCodec.Lookups(_ => null, name => columns.ContainsKey(name) ? 1 : null, _ => 1,
+                    name => columns.TryGetValue(name, out var c) ? c.Type : null), problems);
+            errors.AddRange(problems.Distinct().Select(x => $"{at}: {x}"));
         }
     }
 }

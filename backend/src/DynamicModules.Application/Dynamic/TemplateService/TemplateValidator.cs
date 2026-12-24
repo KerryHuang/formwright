@@ -303,13 +303,21 @@ public static partial class TemplateValidator
             ValidateCondition(rule.Condition, fields, $"{at}的條件", errors);
     }
 
-    /// <summary>條件裡的 field、fieldRef 是 fields 的代號；opt_ 值要屬於該條件欄位的選項。</summary>
-    private static void ValidateCondition(JsonElement condition, Dictionary<string, TemplateField> fields, string at, List<string> errors)
+    /// <summary>
+    /// 條件裡的 field、fieldRef 是 fields 的代號；opt_ 值要屬於該條件欄位的選項。
+    /// strict（整合彙總欄位的條件，套件格式 40）：形狀不對、下拉欄位的值不是 opt_&lt;代號&gt; 也報錯，不留到開啟時才失敗。
+    /// </summary>
+    internal static void ValidateCondition(JsonElement condition, Dictionary<string, TemplateField> fields, string at, List<string> errors, bool strict = false)
     {
         if (condition.ValueKind == JsonValueKind.Null) return;
         if (condition.ValueKind != JsonValueKind.Object)
         {
             errors.Add($"{at}格式錯誤");
+            return;
+        }
+        if (strict && !IsWellFormed(condition))
+        {
+            errors.Add($"{at}格式錯誤：all、any 要是條件物件的陣列，每個條件要有 op，右邊是物件時只能是 {{\"fieldRef\": \"<欄位>\"}}");
             return;
         }
         foreach (var leaf in ConditionLeaves(condition))
@@ -330,9 +338,27 @@ public static partial class TemplateValidator
                     errors.Add($"{at}的參照欄位比較不成立：{code} 與 {r} 要指向同一個模組，且只能用 eq、ne");
             }
             if (leaf.TryGetProperty("value", out var value))
+            {
                 foreach (var o in OptionRefs(field, value).Where(o => field.Options.All(x => x.Code != o)))
                     errors.Add($"{at}引用了欄位 {code} 不存在的選項 opt_{o}");
+                if (strict && IsOptionField(field) && LeafFieldRef(leaf) is null)
+                    foreach (var v in (value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().ToList() : [value])
+                                 .Where(v => v.ValueKind != JsonValueKind.Null && !(v.ValueKind == JsonValueKind.String && OptionReference().IsMatch(v.GetString()!))))
+                        errors.Add($"{at}的欄位 {code} 是下拉選項，值要寫成 opt_<選項代號>，不能是 {v.GetRawText()}");
+            }
         }
+    }
+
+    /// <summary>群組是條件物件的陣列；單一條件有 op，右邊是物件時只有一個字串 fieldRef。</summary>
+    private static bool IsWellFormed(JsonElement e)
+    {
+        if (e.ValueKind != JsonValueKind.Object) return false;
+        var props = e.EnumerateObject().ToList();
+        if (props.Count == 1 && props[0].Name is "all" or "any")
+            return props[0].Value.ValueKind == JsonValueKind.Array && props[0].Value.EnumerateArray().All(IsWellFormed);
+        return ConfigString(e, "op") is not null
+            && (ConfigArray(e, "value") is not { } list || list.EnumerateArray().All(x => x.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array)))
+            && (ConfigObject(e, "value") is not { } value || (LeafFieldRef(e) is not null && value.EnumerateObject().Count() == 1));
     }
 
     private static (string? App, string Key)? ModuleTargetOf(TemplateField f) =>

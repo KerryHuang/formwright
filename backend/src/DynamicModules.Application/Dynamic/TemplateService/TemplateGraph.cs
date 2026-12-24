@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -273,6 +274,20 @@ public sealed partial class TemplateGraph
     }
 
     internal static string? LeafField(JsonElement leaf) => ConfigString(leaf, "field");
+
+    /// <summary>條件裡沒有寫模組的 field、fieldRef 補成 <paramref name="module"/> 的限定名，其餘原樣；驗證與開啟時的換算共用。</summary>
+    internal static JsonElement QualifyCondition(JsonElement condition, string module)
+    {
+        JsonNode? Walk(JsonNode? node) => node switch
+        {
+            JsonArray array => new JsonArray(array.Select(Walk).ToArray()),
+            JsonObject obj => new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key,
+                p.Key is "field" or "fieldRef" && p.Value is JsonValue v && v.TryGetValue<string>(out var name) && !name.Contains('.')
+                    ? JsonValue.Create(Qualify(module, name)) : Walk(p.Value)))),
+            _ => node?.DeepClone()
+        };
+        return JsonSerializer.SerializeToElement(Walk(JsonNode.Parse(condition.GetRawText())));
+    }
 
     internal static string? LeafFieldRef(JsonElement leaf) =>
         ConfigObject(leaf, "value") is { } value ? ConfigString(value, "fieldRef") : null;
