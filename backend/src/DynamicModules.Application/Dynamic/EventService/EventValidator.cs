@@ -312,9 +312,10 @@ public class EventValidator(
         CheckMatchAndAs(fx, target, path, errors);
         if (!fx.IsAllocationKind && (fx.KeyFieldId is not null || fx.KeyFrom is not null || fx.Amount is not null || fx.AltRatio is not null || fx.OnShort is not null))
             Err($"{path}.kind", MessageRef.Of(MessageText.EventAllocationTarget));
-        // 佔用不鎖來源（s4p3 K-10）：locksSource 只收 claim、release；inUseHint 只收 claim
+        // 佔用不鎖來源（s4p3 K-10）：locksSource 只收 claim、release；inUseHint 只收不鎖來源的 claim（鎖來源的走事實鎖，提示永遠不會出現）
         if (fx.LocksSource is not null && !fx.IsAllocationKind) Err($"{path}.locksSource", "locksSource 只能用在 claim、release 效果");
         if (fx.InUseHint is not null && fx.Kind != EventEffect.ClaimKind) Err($"{path}.inUseHint", "inUseHint 只能用在 claim 效果");
+        else if (fx.InUseHint is not null && fx.FactLocksSource) Err($"{path}.inUseHint", MessageRef.Of(MessageText.EventInUseHintLocked));
 
         Module? eachModule = null;
         if (Creates(fx.Kind) && !string.IsNullOrEmpty(fx.Each))
@@ -423,6 +424,7 @@ public class EventValidator(
     /// 佔用與釋放（s2g4 C-06，設計 §15.3 D-43）：目標宣告了佔用；key 是目標上的參照或明細追溯欄位，佔用（與沒有 keyFrom 的釋放）指向 each 或來源，
     /// 有 keyFrom 的釋放指向 keyFrom 的目標；佔用必有數量公式，可以讀履約欄位（佔用量本來就要跟著履約現況算）；onShort、altRatio 只給佔用，keyFrom 只給釋放；
     /// 對應不能寫鍵、數量、次數量、沖銷欄位，釋放也不能寫維度；佔用要寫第一個維度。
+    /// 不鎖來源的佔用（s4p3 D-84）：每個維度都要追得回一個來源欄位（來源守衛才守得住），只收直接讀或經參照讀一層的欄位與固定值。
     /// </summary>
     private async Task CheckAllocationAsync(Module source, Module? each, Module target, EventEffect fx, string path,
         Dictionary<string, MessageRef[]> errors, CancellationToken ct)
@@ -471,6 +473,9 @@ public class EventValidator(
         if (!claim) reserved.AddRange(alloc.Dims.Select(d => (long?)d));
         if (reserved.Any(id => id is { } r && written.Contains(r))) Err($"{path}.set", MessageText.EventAllocationSet);
         if (claim && !written.Contains(alloc.Dims[0])) Err($"{path}.set", MessageText.EventAllocationDims);
+        if (claim && !fx.FactLocksSource && (fx.Set ?? []).Any(x => alloc.Dims.Contains(x.To)
+                && !(x.Formula is null && x.Lookup is null && x.Chain is null && (x.From is { Row: false, As: null } || x.From is null && x.Const is not null))))
+            Err($"{path}.set", MessageText.EventAllocationDimSource);
     }
 
     /// <summary>逐列條件（s2e §4.10）：同 pb1 D-09 的明細條件，via 是 each 模組的一般參照、field 是下拉欄位、in 是它的選項。</summary>

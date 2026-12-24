@@ -111,6 +111,18 @@ public class AppFormat40Tests
         Effect(FromProduction(inv)["events"]!, "inv-wo-reserve", "reserve")["inUseHint"] = JsonNode.Parse("""{ "zh-TW": " " }""");
         Errors(inv).Should().Contain(e => e.Contains("effects[reserve].inUseHint") && e.Contains("每個語系都要有文字"));
 
+        // 鎖來源（沒寫或 true）的佔用不會有「佔用中不能改」這個提示，寫了整份拒絕（s4p3 審查 S2）
+        foreach (var locks in new[] { null, "true" })
+        {
+            inv = Load("inventory");
+            var claim = Effect(FromProduction(inv)["events"]!, "inv-wo-reserve", "reserve");
+            claim.Remove("locksSource");
+            if (locks is not null) claim["locksSource"] = JsonNode.Parse(locks);
+            Errors(inv).Should().Contain(e => e.Contains("effects[reserve].inUseHint") && e.Contains("locksSource: false"));
+            claim.Remove("inUseHint");
+            Errors(inv).Should().BeEmpty("不寫提示就合法");
+        }
+
         inv = Load("inventory");
         Effect(FromProduction(inv)["events"]!, "inv-wo-reserve", "reserve")["locksSource"] = "no";
         Errors(inv).Should().Contain(e => e.Contains("locksSource"));

@@ -5,7 +5,7 @@ using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
-// 格式 40（s4p3，設計 §12.1）：轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10）。
+// 格式 40（s4p3，設計 §12.1）：轉換明細的 limit（K-09）、佔用效果的 locksSource 與 不鎖來源的 claim 的 inUseHint（K-10）。
 // 39 以下帶了整份拒絕、40 起的值型別都在 AppJson.Format40Keys 依原始 JSON 檢查；這裡驗效果種類的搭配。
 // 格式 40 起整合欄位也可以是彙總（rollup）：檢查只能讀本模組欄位，表頭要數「有填某個整合追溯的明細列」時用它。
 public static partial class AppPackageValidator
@@ -25,6 +25,7 @@ public static partial class AppPackageValidator
                 if (fx.InUseHint is { } hint)
                 {
                     if (fx.Kind != EventEffect.ClaimKind) errors.Add($"{fat}.inUseHint: 只能用在 claim 效果");
+                    else if (fx.LocksSource != false) errors.Add($"{fat}.inUseHint: 只能用在 locksSource: false 的 claim 效果");
                     else if (hint.Values.Count == 0 || hint.Values.Values.Any(string.IsNullOrWhiteSpace)) errors.Add($"{fat}.inUseHint: 每個語系都要有文字");
                 }
             }

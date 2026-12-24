@@ -40,5 +40,17 @@
     "en-US": "{0}. {1}",
     "th": "{0} {1}",
     "vi": "{0}. {1}"
+  },
+  "EventAllocationDimSource": {
+    "zh-TW": "佔用不鎖來源時，維度只能取自來源的欄位（可以經參照讀一層）或固定值；公式、查表、取值鏈和前面效果的結果追不回來源欄位",
+    "en-US": "When a claim does not lock its source, each dimension must come from a source field (optionally through one reference) or a constant; formulas, lookups, fallback chains and results of earlier effects cannot be traced back to a source field",
+    "th": "เมื่อการจัดสรรไม่ล็อกต้นทาง แต่ละมิติต้องมาจากฟิลด์ของต้นทาง (ผ่านการอ้างอิงได้หนึ่งชั้น) หรือค่าคงที่ ส่วนสูตร การค้นหา ลำดับค่าสำรอง และผลของเอฟเฟกต์ก่อนหน้า ย้อนกลับไปหาฟิลด์ต้นทางไม่ได้",
+    "vi": "Khi phân bổ không khóa nguồn, mỗi chiều phải lấy từ trường của nguồn (có thể qua một tham chiếu) hoặc hằng số; công thức, tra cứu, chuỗi giá trị và kết quả của hiệu ứng trước không truy được về trường nguồn"
+  },
+  "EventInUseHintLocked": {
+    "zh-TW": "inUseHint 只能用在 locksSource: false 的 claim 效果",
+    "en-US": "inUseHint is only allowed on claim effects with locksSource: false",
+    "th": "inUseHint ใช้ได้เฉพาะกับเอฟเฟกต์ claim ที่กำหนด locksSource: false",
+    "vi": "inUseHint chỉ dùng được cho hiệu ứng claim có locksSource: false"
   }
 }

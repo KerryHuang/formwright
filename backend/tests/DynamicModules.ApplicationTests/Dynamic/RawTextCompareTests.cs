@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.AllocationService;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Authorization;
@@ -101,5 +102,36 @@ public class RawTextCompareTests
         var act = () => RecordValueProcessor.Process(mod, new Dictionary<string, JsonElement?> { ["f_1"] = J("\"急件處理\"") }, Saved("f_1", "\"急件處理\""),
             new HashSet<string>(), Registry, Frozen(), Ctx);
         act.Should().NotThrow();
+    }
+
+    /// <summary>
+    /// 佔用來源守衛（s4p3 K-10，審查 M3）：維度來源欄位「值有沒有變」和事實鎖同一把尺。
+    /// 佔用維度目前只能是參照欄位，文字、日期、下拉、小數在這一層一起驗，將來開放別的型別時不會退回原文比較。
+    /// </summary>
+    [Theory]
+    [InlineData("\"急件\"", "\"\\u6025\\u4ef6\"", true)]
+    [InlineData("\"A&B\"", "\"A\\u0026B\"", true)]
+    [InlineData("\"急件\"", "\"緊急\"", false)]
+    [InlineData("10", "10.000", true)]
+    [InlineData("10", "10.001", false)]
+    [InlineData("\"opt_draft\"", "\"opt_draft\"", true)]
+    [InlineData("\"opt_draft\"", "\"opt_done\"", false)]
+    [InlineData("\"2026-12-05\"", "\"2026-12-05\"", true)]
+    [InlineData("\"2026-12-05\"", "\"2026-12-06\"", false)]
+    [InlineData("41", "41", true)]
+    [InlineData("41", "42", false)]
+    [InlineData("\"\"", null, true)]
+    [InlineData("null", null, true)]
+    [InlineData("null", "\"\"", true)]
+    [InlineData("41", null, false)]
+    [InlineData("null", "41", false)]
+    public void AllocationSource_ChangedDimension_ComparesByValue(string before, string? after, bool same)
+    {
+        var field = new Field { Id = 1, Key = "f_1", Type = FieldType.Reference, Status = FieldStatus.Active, Config = new FieldConfig() };
+        var saved = new Dictionary<string, JsonElement?> { ["f_1"] = J(before) };
+        var written = new Dictionary<string, JsonElement?>();
+        if (after is not null) written["f_1"] = J(after);
+        AllocationSourceInUseStage.ChangedDimension([field], saved, written).Should().Be(same ? null : field);
+        AllocationSourceInUseStage.ChangedDimension([field], written, saved).Should().Be(same ? null : field);
     }
 }
