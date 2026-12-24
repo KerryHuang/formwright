@@ -343,7 +343,7 @@ WebAPITests.Dynamic.AddressMasterTests+Part1	170
 WebAPITests.Dynamic.AddressMasterTests+Part2	140
 WebAPITests.Dynamic.AddressMasterTests+Part3	138
 WebAPITests.Dynamic.AllocationCoreTests	131
-WebAPITests.Dynamic.AllocationSourceLineTests	75
+WebAPITests.Dynamic.AllocationSourceLineTests	120
 WebAPITests.Dynamic.AllocationSourceTests	8
 WebAPITests.Dynamic.AmendmentTests	98
 WebAPITests.Dynamic.AnnotationPackageGuardTests	30
@@ -463,6 +463,7 @@ WebAPITests.Dynamic.InstalledLocalesUpgradeTests	5
 WebAPITests.Dynamic.IntegrationConversionTests	94
 WebAPITests.Dynamic.IntegrationEventLifecycleTests	72
 WebAPITests.Dynamic.IntegrationRefGuardListTests	10
+WebAPITests.Dynamic.IntegrationRollupConditionTests	20
 WebAPITests.Dynamic.InventoryAppTests	99
 WebAPITests.Dynamic.InventoryApprovalTests	44
 WebAPITests.Dynamic.InventoryConcurrencyTests	417
@@ -555,7 +556,7 @@ WebAPITests.Dynamic.ProductionLotTests	181
 WebAPITests.Dynamic.ProductionMaterialTests+Edges	265
 WebAPITests.Dynamic.ProductionMaterialTests+Materials	230
 WebAPITests.Dynamic.ProductionMaterialTests+Orders	300
-WebAPITests.Dynamic.ProductionMaterialTests+Reservation	265
+WebAPITests.Dynamic.ProductionMaterialTests+Reservation	290
 WebAPITests.Dynamic.ProductionPackageTests	49
 WebAPITests.Dynamic.ProductionReceiptTests	144
 WebAPITests.Dynamic.ProductionUpgradeFrom320Tests	6
