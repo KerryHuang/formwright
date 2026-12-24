@@ -64,14 +64,19 @@ public partial class EffectApplier(
             if (failure is { Code: MessageText.EventEachValueMissing or MessageText.AllocationShort or MessageText.MatchExists }) return failure;
             // 取值鏈與查表（s3c K-02）：訊息本身已指出自動動作與欄位或查表模組，不再包一層（保留多語）
             if (failure?.MessageKey is MessageText.EventLookupDuplicate or MessageText.EventValueMissing) return failure;
-            if (failure is not null) return Wrap(run, fx, failure);
+            if (failure is not null) return await WrapAsync(run, fx, failure, ct);
         }
         return null;
     }
 
-    private static ServiceResult Wrap(EffectRun run, EventEffect fx, ServiceResult inner)
+    private async Task<ServiceResult> WrapAsync(EffectRun run, EventEffect fx, ServiceResult inner, CancellationToken ct)
     {
-        var reason = inner.Message ?? string.Join("；", inner.Errors.SelectMany(e => e.Value));
+        // 欄位層的錯誤（鍵是目標欄位，明細同步時是「details.模組[列].欄位」）包成整筆訊息後看不出是哪一欄：把目標欄位的名稱放在前面（s4p3 T-P43 (f)）；原文已帶名稱就不重複
+        var target = inner.Message is null && fx.TargetModuleKey is { } key ? await modules.GetByKeyAsync(key, includeChildren: true, ct) : null;
+        var labels = target?.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Key, f => f.LabelI18n.Resolve(locale.Current)) ?? [];
+        string Named(string field, string text) =>
+            labels.TryGetValue(field[(field.LastIndexOf('.') + 1)..], out var label) && !text.Contains(label) ? $"「{label}」{text}" : text;
+        var reason = inner.Message ?? string.Join("；", inner.Errors.SelectMany(e => e.Value.Select(v => Named(e.Key, v))));
         var message = $"自動動作「{run.Event.Key}」的效果「{fx.Code}」失敗：{reason}";
         return inner.IsInvalid
             ? ServiceResult.Invalid(new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [message] })

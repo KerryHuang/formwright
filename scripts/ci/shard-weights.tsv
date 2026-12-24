@@ -506,7 +506,7 @@ WebAPITests.Dynamic.PolicyApiTests	19
 WebAPITests.Dynamic.PrintApiTests	42
 WebAPITests.Dynamic.ProductionBomTests	150
 WebAPITests.Dynamic.ProductionLotTests	256
-WebAPITests.Dynamic.ProductionMaterialTests	330
+WebAPITests.Dynamic.ProductionMaterialTests	620
 WebAPITests.Dynamic.ProductionPackageTests	29
 WebAPITests.Dynamic.ProductionReceiptTests	220
 WebAPITests.Dynamic.PurchasePackageTests	102

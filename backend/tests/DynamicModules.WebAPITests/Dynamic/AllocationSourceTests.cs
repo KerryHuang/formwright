@@ -164,6 +164,13 @@ public sealed class AllocationSourceTests : IDisposable
         var res = await PutDocAsync(_admin, locked, "數量", 1);
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, "預設 locksSource: true，照舊已記帳：" + await Text(res));
 
+        // T-P57 第 4 步：同一筆記錄先有不鎖的佔用、再有一個會鎖來源的動作，之後就照鎖
+        var both = await CreateAsync(Doc, ("物件", thing), ("數量", 1));
+        await ActAsync(both, "tas-hold-now");
+        (await PutDocAsync(_admin, both, "數量", 2)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await ActAsync(both, "tas-hold-lock");
+        (await PutDocAsync(_admin, both, "數量", 1)).StatusCode.Should().Be(HttpStatusCode.Conflict, "另有會鎖的事實就照樣鎖住");
+
         using var scope = _app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
         var facts = await db.Set<EventFact>().AsNoTracking().Where(f => f.SourceRecordId == free || f.SourceRecordId == locked).ToListAsync();
@@ -233,6 +240,23 @@ public sealed class AllocationSourceTests : IDisposable
         var fresh = await CreateAsync(Doc, ("物件", thing), ("數量", 2));
         await ActAsync(fresh, "tas-hold-now");
         (await PutDocAsync(_admin, fresh, "數量", 1)).StatusCode.Should().Be(HttpStatusCode.Conflict, "新事實照現在的定義鎖來源");
+    }
+
+    /// <summary>T-P48 (d) 的佔用部分：匯出再匯入另一個系統，locksSource 與 inUseHint 不變。</summary>
+    [Fact]
+    public async Task K10_Export_then_import_keeps_locks_source_and_hint()
+    {
+        await SetupAsync();
+        var exported = await (await _admin.GetAsync($"{Base}/apps/test-alsrc/export")).Content.ReadAsStringAsync();
+        using var other = new TestApp();
+        var admin = other.AsUser();
+        var imported = await admin.PostAsync($"{Base}/apps/packages/import", new StringContent(exported, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        var opened = await admin.PostAsJsonAsync($"{Base}/apps/packages/test-alsrc/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+        var claim = (await JsonOf(await admin.GetAsync($"{Base}/events/tas-hold-now"))).GetProperty("definition").GetProperty("effects")[0];
+        claim.GetProperty("locksSource").GetBoolean().Should().BeFalse();
+        claim.GetProperty("inUseHint").GetProperty("en-US").GetString().Should().Be("To switch, release it first");
     }
 
     private async Task GrantAsync(string module, long group, bool edit)

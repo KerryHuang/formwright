@@ -9,16 +9,16 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// s4p3 工令用料、依物料表領料、用料預留（設計 2026-12-05-s4p-production-purchase-planning-design.md §7、§12～§16；
-/// 驗收 T-P20～T-P24、T-P43～T-P47、T-P57、T-P58）。程式碼裡沒有工令或領料專用邏輯：用料展開、已領量、轉換、預留、檢查全是套件宣告。
+/// 驗收 T-P20～T-P24、T-P43～T-P48、T-P57、T-P58，其餘子項在 ProductionMaterialTests.Cases.cs）。程式碼裡沒有工令或領料專用邏輯：用料展開、已領量、轉換、預留、檢查全是套件宣告。
 /// 預留與已領量走佔用帳與履約加總，整個類別進 PostgreSQL 雙跑集。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class ProductionMaterialTests : IDisposable
+public partial class ProductionMaterialTests : IDisposable
 {
     private const string Mat = "prod-wo-material", Bom = "prod-bom", BomLine = "prod-bom-line", Conversion = "inv-wo-to-issue";
     private const string Recalc = "prod-wo-materials-recalc", ReserveNow = "inv-wo-reserve-now";
 
-    private readonly TestApp _app = new();
+    private readonly TestApp _app = Mcp.McpTestKit.NewApp();
     private readonly R _rig;
     private InventoryRig? _inv;
     private long _warehouse;
@@ -81,6 +81,7 @@ public class ProductionMaterialTests : IDisposable
         var values = new Dictionary<string, object?> { [w["狀態"]] = await _rig.OptionAsync(R.Workorder, "狀態", label) };
         if (_inv is not null) values[w["入庫倉"]] = _warehouse;
         if (label == "完工") values[w["短交結案"]] = true;
+        if (label == "暫停") values[w["暫停原因"]] = await _rig.OptionAsync(R.Workorder, "暫停原因", "缺料");
         return await _rig.PutAsync(c ?? Admin, wo, values);
     }
 
@@ -444,7 +445,7 @@ public class ProductionMaterialTests : IDisposable
 
         // T-P46 (c)：完工改回生產中重新預留
         await OkAsync(await MoveAsync(wo, "生產中"));
-        (await MaterialAsync(wo, w.Leg)).N["已預留"].Should().BeGreaterThan(0m);
+        (await MaterialAsync(wo, w.Leg)).N["已預留"].Should().Be(20m, "未領 38，另一張佔 20、庫存 40，只剩 20");
     }
 
     /// <summary>T-P23 (a)(b)：重算後應領 20，按兩次重新預留都只留 20；應領 0 再按就 0。</summary>
