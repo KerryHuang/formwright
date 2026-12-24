@@ -65,7 +65,8 @@ function syncLineModules() {
   form.linesSourceModuleKey = pick(form.linesSourceModuleKey, sourceLineModules.value);
   form.linesTargetModuleKey = pick(form.linesTargetModuleKey, targetLineModules.value);
 }
-watch([() => form.withLines, sourceLineModules, targetLineModules], () => { if (form.withLines) syncLineModules(); });
+// Until the module list has loaded every pick looks stale, and one of several candidates would not come back.
+watch([() => form.withLines, sourceLineModules, targetLineModules], () => { if (form.withLines && modules.data.value) syncLineModules(); });
 
 // ---- field options ----
 const workflow = useWorkflowQuery(computed(() => form.sourceModuleKey ?? ''));

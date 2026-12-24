@@ -53,10 +53,10 @@ const conversion = (where?: NonNullable<Conversion['definition']['lines']>['wher
   },
 });
 
-async function mountDialog(c: Conversion) {
+async function mountDialog(c: Conversion, open = true) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const w = mount(ConversionEditorDialog, {
-    props: { modelValue: true, conversion: c },
+    props: open ? { modelValue: true, conversion: c } : { modelValue: false },
     attachTo: document.body,
     global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], createPinia(), i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
   });
@@ -101,6 +101,21 @@ describe('ConversionEditorDialog 明細條件（pb1 D-12）', () => {
     api.getConversionWhereOptions.mockRejectedValue({ status: 500 });
     const c = conversion({ fieldId: 35, optionIds: [5] });
     const w = await mountDialog(c);
+    await save();
+    expect(sent()).toEqual(c);
+    w.unmount();
+  });
+
+  it('模組清單還沒載入就開啟編輯：來源有多個明細模組時，已存的明細模組不會被清掉', async () => {
+    const list = await api.getModules();
+    let loaded!: (v: typeof list) => void;
+    api.getModules.mockReturnValue(new Promise((r) => { loaded = r; }));
+    const c = conversion();
+    const w = await mountDialog(c, false);
+    await w.setProps({ modelValue: true, conversion: c });
+    await flushPromises();
+    loaded([...list, { ...list.find((m) => m.key === 'po-line')!, id: 99, key: 'po-op' }]);
+    await flushPromises();
     await save();
     expect(sent()).toEqual(c);
     w.unmount();
