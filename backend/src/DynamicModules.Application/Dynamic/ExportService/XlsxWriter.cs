@@ -5,7 +5,16 @@ namespace DynamicModules.Application.Dynamic.ExportService;
 /// <summary>百分比儲存格的值：0.125 顯示成 12.50%。</summary>
 public readonly record struct XlsxPercent(decimal Value);
 
-/// <summary>xlsx：一個工作表；Cell 為 decimal 的寫成數字儲存格，<see cref="XlsxPercent"/> 寫成百分比格式，其餘寫文字。</summary>
+/// <summary>金額儲存格（#532）：值仍是數值，格式補零到 <paramref name="Decimals"/> 位；超過的位數照顯示（最多到 <paramref name="MaxDecimals"/>），不捨掉。</summary>
+public readonly record struct XlsxAmount(decimal Value, int Decimals, int MaxDecimals)
+{
+    /// <summary>Excel 的格式碼；0 位又沒有小數的值不寫小數點（否則整數會顯示成「1,000.」）。</summary>
+    public string NumberFormat => Decimals == 0 && Value == decimal.Truncate(Value)
+        ? "#,##0"
+        : "#,##0." + new string('0', Decimals) + new string('#', Math.Max(0, MaxDecimals - Decimals));
+}
+
+/// <summary>xlsx：一個工作表；Cell 為 decimal 的寫成數字儲存格，<see cref="XlsxAmount"/>、<see cref="XlsxPercent"/> 寫成帶格式的數字儲存格，其餘寫文字。</summary>
 public static class XlsxWriter
 {
     /// <param name="boldRows">要粗體的資料列（從 0 起算，不含表頭）；報表的小計列用。</param>
@@ -25,6 +34,11 @@ public static class XlsxWriter
             {
                 var cell = ws.Cell(r, c + 1);
                 if (row[c] is decimal d) cell.Value = d;
+                else if (row[c] is XlsxAmount a)
+                {
+                    cell.Value = a.Value;
+                    cell.Style.NumberFormat.Format = a.NumberFormat;
+                }
                 else if (row[c] is XlsxPercent p)
                 {
                     cell.Value = p.Value;

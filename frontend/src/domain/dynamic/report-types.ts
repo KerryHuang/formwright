@@ -13,7 +13,8 @@ export interface ReportRunFilter { range: ReportDateRange | null; departmentIds:
 export const NO_RUN_FILTER: ReportRunFilter = { range: null, departmentIds: [], includeSubDepartments: true };
 
 /** Role: group|measure|field；ValueType: text|number|percent|date|dateTime|ratio|dayNumber（DayNumber 為 DateOnly.DayNumber）。 */
-export interface ReportColumn { key: string; label: string; role: 'group' | 'measure' | 'field'; valueType: string; decimals?: number | null }
+/** amountDecimals（#532）：金額加總欄補零的位數，位數來源全部相同才有；只補不捨，和固定位數的 decimals 不同。 */
+export interface ReportColumn { key: string; label: string; role: 'group' | 'measure' | 'field'; valueType: string; decimals?: number | null; amountDecimals?: number | null }
 /** rank：只有定義了前 N 名才有，競賽排名（並列同名次，s3b3 設計 §6.2）。 */
 export interface ReportGroupResult { groupKeys: string[]; groupLabels: string[]; values: Record<string, number | null>; rank?: number | null }
 /** 小計（s3b3 §5）：用前 level 個分組重算的量值，不是下層相加；keys、labels 是前 level 個分組。 */
@@ -34,6 +35,8 @@ export interface ReportResult {
   total?: Record<string, number | null> | null;
   /** 每列順序對齊 columns 中 role 為 field 的欄。 */
   detailRows?: (string | number | null)[][] | null;
+  /** 與 detailRows 逐列逐欄對齊的金額補零位數（#532）；null 的格子照原樣。 */
+  detailDecimals?: (number | null)[][] | null;
   /** 明細的總列數，含沒有回傳的列。 */
   detailTotal?: number | null;
   /** 明細超過畫面上限，detailRows 只有前面幾列；總計仍依全部列計算。下鑽另看 truncated。 */
@@ -53,7 +56,7 @@ export interface ReportResult {
   statement?: ReportStatement | null;
 }
 /** 列結構結果（s3b4 §8.4）：values 對齊 columns；標題列沒有數字；children 是展開的子列。百分比是小數（0.4＝40%）。 */
-export interface StatementColumn { key: string; label: string; measureId: string; valueType: string; decimals?: number | null }
+export interface StatementColumn { key: string; label: string; measureId: string; valueType: string; decimals?: number | null; amountDecimals?: number | null }
 export interface StatementLine {
   id: string; type: 'heading' | 'data' | 'formula'; label: string; indent: number; bold: boolean; format: 'number' | 'percent'; decimals?: number | null;
   values: (number | null)[]; expandKey?: string | null; children?: StatementLine[] | null;

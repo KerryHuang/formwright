@@ -19,7 +19,7 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
     /// <returns>要套用的位數、來源名稱與來源記錄（經參照取位數時；顯示名稱前要由呼叫端確認讀得到）；任一層參照或位數欄位空白回 null（不限制）。</returns>
     public async Task<(int Scale, string SourceTitle, long? SourceId)?> ResolveAsync(
         Module module, Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
-        CancellationToken ct)
+        CancellationToken ct, bool describe = true)
     {
         if (field.Config.ScaleFrom is not { } from) return null;
         var values = from.Parent ? header : row;
@@ -35,13 +35,41 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
             sourceId = record.Id;
         }
         if (values?.GetValueOrDefault(LookupReader.KeyOfField(from.FieldId)) is not { ValueKind: JsonValueKind.Number } n) return null;
-        if (from.Via is not { Count: > 0 })
+        if (describe && from.Via is not { Count: > 0 })
         {
             var holder = from.Parent ? await ParentOfAsync(module, ct) : module;
             title = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == from.FieldId)?.LabelI18n.Resolve(locale.Current) ?? "";
         }
         return (Clamp(field, n.GetDecimal()), title, sourceId);
     }
+
+    /// <summary>
+    /// 這筆各金額欄位的位數（#532，欄位鍵 → 位數）：只列 <paramref name="shownKeys"/> 裡有值、有位數來源且解析得到的；沒有時回 null。
+    /// <paramref name="row"/> 是保存值（位數來源欄位讀者看不到也照解，位數不是機密）；明細的表頭沒給時讀保存的表頭。
+    /// </summary>
+    public async Task<Dictionary<string, int>?> AmountScalesAsync(
+        Module module, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
+        IReadOnlyDictionary<string, JsonElement?> shownKeys, CancellationToken ct)
+    {
+        Dictionary<string, int>? result = null;
+        foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f =>
+                     f.Status == FieldStatus.Active && f.Config.ScaleFrom is not null && Display.FieldDisplay.IsAmount(f)))
+        {
+            if (shownKeys.GetValueOrDefault(field.Key) is not { ValueKind: JsonValueKind.Number }) continue;
+            if (header is null && field.Config.ScaleFrom!.Parent) header = await StoredHeaderAsync(module, row, ct);
+            if (await ResolveAsync(module, field, row, header, ct, describe: false) is { } resolved)
+                (result ??= [])[field.Key] = resolved.Scale;
+        }
+        return result;
+    }
+
+    /// <summary>記錄回應附上金額位數（#532）。</summary>
+    public async Task<RecordService.Data.DynamicRecordResponse> WithAmountScalesAsync(
+        Module module, Record record, RecordService.Data.DynamicRecordResponse response,
+        IReadOnlyDictionary<string, JsonElement?>? header, CancellationToken ct) =>
+        await AmountScalesAsync(module, RecordValueProcessor.Parse(record.ValuesJson), header, response.Values, ct) is { } scales
+            ? response with { AmountScales = scales }
+            : response;
 
     public static int Clamp(Field field, decimal scale) => (int)Math.Clamp(decimal.Truncate(scale), 0, field.Config.Scale ?? DefaultScale);
 

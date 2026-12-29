@@ -24,11 +24,25 @@ public sealed record FieldDisplayContext(
 /// <summary>欄位值的顯示文字（歷程與匯出共用），純函式。</summary>
 public static class FieldDisplay
 {
+    /// <summary>
+    /// 金額欄位：金額型別、結果型別為金額的公式與彙總，以及直接取位數（本筆或表頭的金額位數）的小數欄位、公式與彙總。
+    /// 經參照取位數的是依單位之類的數量，不算。
+    /// </summary>
+    public static bool IsAmount(Field field) => field.Type == FieldType.Currency
+        || field.Type is FieldType.Formula or FieldType.Rollup && field.Config.ResultType == "currency"
+        || field.Config.ScaleFrom is { Via: not { Count: > 0 } } && field.Type is FieldType.Decimal or FieldType.Formula or FieldType.Rollup;
+
+    /// <param name="amountDecimals">
+    /// 這筆的金額位數（位數來源解析結果，#532）：只對金額欄位有效，補零到這個位數；超過的位數照留（最多到欄位位數），不捨掉。
+    /// </param>
     public static string Format(
         Field field, JsonElement? value, FieldDisplayContext display, ReferenceInfo? reference,
-        IReadOnlyDictionary<string, string> userNames)
+        IReadOnlyDictionary<string, string> userNames, int? amountDecimals = null)
     {
         if (value is not { } v || v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return "";
+        if (amountDecimals is { } pad && v.ValueKind == JsonValueKind.Number && IsAmount(field))
+            return v.GetDecimal().ToString(
+                "0." + new string('0', pad) + new string('#', Math.Max(0, (field.Config.Scale ?? 2) - pad)), CultureInfo.InvariantCulture);
         return field.Type switch
         {
             FieldType.Integer => Number(v, 0),

@@ -17,7 +17,7 @@ namespace DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords
 public class ExportRecordsHandler(
     IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, FieldTypeRegistry registry,
     IBusinessTime time, IDynamicAccessGuard guard, ReferenceResolver resolver, ExportOptions options, PolicyService.CachedSystemPolicy policy,
-    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ConditionViewerSource viewers)
+    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ConditionViewerSource viewers, ScaleFromResolver scales)
     : IRequestHandler<ExportRecordsRequest, ServiceResult>
 {
     private const string CsvType = "text/csv; charset=utf-8";
@@ -62,12 +62,19 @@ public class ExportRecordsHandler(
         var header = fields.Select(f => f.LabelI18n.Resolve(lc)).ToList();
         var parsed = items.Select(r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson))).ToList();
         var stamp = time.Now.ToString("yyyyMMdd-HHmm");
+        // 有位數來源的金額照每筆的位數補零（#532）：CSV 只改小數位（不加千分位），xlsx 仍是數值、只設格式
+        var shownKeys = new HashSet<string>(fields.Select(f => f.Key));
+        var amountScales = new Dictionary<long, Dictionary<string, int>>();
+        foreach (var (record, values) in parsed)
+            if (await scales.AmountScalesAsync(module, values, null, values.Where(v => shownKeys.Contains(v.Key)).ToDictionary(), ct) is { } found)
+                amountScales[record.Id] = found;
+        int? ScaleOf(long recordId, Field f) => amountScales.GetValueOrDefault(recordId) is { } byKey && byKey.TryGetValue(f.Key, out var s) ? s : null;
 
         if (isCsv)
         {
             var rows = parsed.Select(p => (IReadOnlyList<string>)fields.Select(f =>
             {
-                var text = Text(f, p.Values, display, refs.GetValueOrDefault(p.Record.Id), userNames);
+                var text = Text(f, p.Values, display, refs.GetValueOrDefault(p.Record.Id), userNames, ScaleOf(p.Record.Id, f));
                 // 公式注入防護套用在數字以外的所有欄位：參照標題、選項標籤等也可能來自使用者輸入
                 return FieldDisplay.IsNumericCell(f) || f.Type == FieldType.Percent ? text : CsvWriter.EscapeFormula(text);
             }).ToList());
@@ -76,15 +83,17 @@ public class ExportRecordsHandler(
 
         var xRows = parsed.Select(p => (IReadOnlyList<object>)fields.Select(f =>
         {
-            var text = Text(f, p.Values, display, refs.GetValueOrDefault(p.Record.Id), userNames);
-            return FieldDisplay.IsNumericCell(f) && decimal.TryParse(text, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out var d) ? (object)d : text;
+            var scale = ScaleOf(p.Record.Id, f);
+            var text = Text(f, p.Values, display, refs.GetValueOrDefault(p.Record.Id), userNames, scale);
+            if (!FieldDisplay.IsNumericCell(f) || !decimal.TryParse(text, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var d)) return text;
+            return scale is { } pad ? new XlsxAmount(d, pad, f.Config.Scale ?? 2) : (object)d;
         }).ToList());
         return ServiceResult.Success(new ExportFile(
             $"{module.Key}-{stamp}.xlsx", XlsxType, XlsxWriter.Write(module.NameI18n.Resolve(lc), header, xRows)));
     }
 
     private static string Text(Field f, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values, FieldDisplayContext display,
-        IReadOnlyDictionary<string, ReferenceInfo>? refs, IReadOnlyDictionary<string, string> userNames) =>
-        FieldDisplay.Format(f, values.GetValueOrDefault(f.Key), display, refs?.GetValueOrDefault(f.Key), userNames);
+        IReadOnlyDictionary<string, ReferenceInfo>? refs, IReadOnlyDictionary<string, string> userNames, int? amountDecimals) =>
+        FieldDisplay.Format(f, values.GetValueOrDefault(f.Key), display, refs?.GetValueOrDefault(f.Key), userNames, amountDecimals);
 }

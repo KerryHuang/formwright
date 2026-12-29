@@ -12,7 +12,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 public class DetailReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ITraceTotalRepository traceTotals, TraceService.TraceTotalActivity traceActivity,
     Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time, AllocationService.DueMarks dueMarks,
-    WorkflowService.StateEditGate stateEdit)
+    WorkflowService.StateEditGate stateEdit, ScaleFromResolver scales)
 {
     /// <param name="permissionsOf">給了就用它算每個明細模組的權限，不經過 guard（簽核人的臨時讀取權，設計 §10.1）。</param>
     /// <param name="referenceAccess">給了就用它判斷被參照模組能不能顯示標題（簽核人的臨時讀取，設計 §10.1）。</param>
@@ -52,6 +52,9 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             var due = await dueMarks.ForAsync(child, rows, p.HiddenFieldIds, ct);
             var responses = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
                 with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r, manual[r.Id]), DueState = due.GetValueOrDefault(r.Id) }).ToList();
+            var headerValues = RecordValueProcessor.Parse(parentRecord.ValuesJson);
+            for (var i = 0; i < rows.Count; i++)
+                responses[i] = await scales.WithAmountScalesAsync(child, rows[i], responses[i], headerValues, ct);
             // 子表（s2g5 C-05）：明細列帶回自己的子表列；授權同表頭（guard 往上找到最上層表頭），表頭本身是明細時不再往下
             if (!ModuleRelations.IsDetail(parent) && (await DetailWriter.ReadableDetailModulesAsync(modules, child, ct)).Count > 0)
                 for (var i = 0; i < rows.Count; i++)

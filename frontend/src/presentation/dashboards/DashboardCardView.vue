@@ -36,10 +36,10 @@ const compareText = computed(() => {
   const c = result.value?.compare;
   const m = firstMeasure.value;
   if (!c || !m || !props.card.options.comparePeriods) return '';
-  if (c.deltaPercent == null) return t('dashboards.card.compareNoDelta', { n: props.card.options.comparePeriods, avg: formatValue(c.previousAverage ?? null, m.valueType, locale.value, m.decimals) });
+  if (c.deltaPercent == null) return t('dashboards.card.compareNoDelta', { n: props.card.options.comparePeriods, avg: formatValue(c.previousAverage ?? null, m.valueType, locale.value, m.decimals, m.amountDecimals) });
   const sign = c.deltaPercent > 0 ? '+' : '';
   return t('dashboards.card.compare', {
-    n: props.card.options.comparePeriods, avg: formatValue(c.previousAverage ?? null, m.valueType, locale.value, m.decimals),
+    n: props.card.options.comparePeriods, avg: formatValue(c.previousAverage ?? null, m.valueType, locale.value, m.decimals, m.amountDecimals),
     delta: `${sign}${c.deltaPercent.toLocaleString(locale.value, { maximumFractionDigits: 1 })}%`,
   });
 });

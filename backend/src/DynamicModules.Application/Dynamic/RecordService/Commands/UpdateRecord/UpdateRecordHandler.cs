@@ -232,12 +232,12 @@ public class UpdateRecordHandler(
                     false, after)
             })
             : done);
-        return ServiceResult.Success(record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
+        return ServiceResult.Success(await scales.WithAmountScalesAsync(module, record, record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
             with
             {
                 Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),
                 StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null
-            });
+            }, null, ct));
     }
 
     /// <summary>唯讀狀態混改的整筆 409：狀態看得到時說是唯讀狀態，看不到時不帶原因（第四次複審 M3）。</summary>

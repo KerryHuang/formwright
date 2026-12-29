@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { CardResult } from 'src/domain/dynamic/dashboard-types';
-import type { ReportColumn, ReportGroupResult, ReportOthers, ReportResult, ReportSubtotal, StatementDrill, StatementLine } from 'src/domain/dynamic/report-types';
+import type { ReportColumn, ReportGroupResult, ReportOthers, ReportResult, ReportSubtotal, StatementColumn, StatementDrill, StatementLine } from 'src/domain/dynamic/report-types';
 import ReportChart from './ReportChart.vue';
 import { formatValue } from './report-format';
 
@@ -30,9 +30,10 @@ type StatementRow = { line: StatementLine; parent: StatementLine | null };
 const statementRows = computed<StatementRow[]>(() =>
   (statement.value?.lines ?? []).flatMap((l) => [{ line: l, parent: null }, ...(l.children ?? []).map((c) => ({ line: c, parent: l }))]));
 const manyColumns = computed(() => (statement.value?.columns.length ?? 0) > 3);
-function statementText(v: number | null | undefined, l: StatementLine) {
+function statementText(v: number | null | undefined, l: StatementLine, c: StatementColumn) {
   if (v === null || v === undefined) return '';
-  return l.format === 'percent' ? formatValue(v * 100, 'percent', locale.value, l.decimals ?? 1) : formatValue(v, 'number', locale.value, l.decimals ?? undefined);
+  return l.format === 'percent' ? formatValue(v * 100, 'percent', locale.value, l.decimals ?? 1)
+    : formatValue(v, 'number', locale.value, l.decimals, c.amountDecimals);
 }
 function drillStatementCell(r: StatementRow, ci: number) {
   if (!props.drillable || r.line.type === 'heading' || r.line.type === 'formula') return;
@@ -97,7 +98,8 @@ const showGroupTable = computed(() => hasGroups.value && !showChart.value && !sh
 // 儀表板卡片（給了 chartHeight）很窄：表格可換行，只有文字欄能斷在任何位置，數字與日期不拆行（#183）
 const compact = computed(() => props.chartHeight !== undefined);
 const cellClass = (c: ReportColumn | undefined) => (!c || c.valueType === 'text' ? 'report-cell-text' : 'report-cell-value');
-const fmt = (v: string | number | null | undefined, c: ReportColumn) => formatValue(v, c.valueType, locale.value, c.decimals);
+const fmt = (v: string | number | null | undefined, c: ReportColumn, cellDecimals?: number | null) =>
+  formatValue(v, c.valueType, locale.value, c.decimals, cellDecimals ?? c.amountDecimals);
 const range = computed(() => props.result.appliedRange);
 // 儀表板卡片才有累計占比
 const cumulative = computed(() => (props.result as CardResult).cumulative ?? null);
@@ -137,7 +139,7 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
                     v-for="(c, ci) in statement.columns" :key="c.key" class="report-cell-value text-right"
                     :class="{ 'row-clickable': drillable && r.line.type === 'data' }" :data-testid="`statement-cell-${ri}-${ci}`"
                     @click="drillStatementCell(r, ci)"
-                  >{{ r.line.type === 'heading' ? '' : statementText(r.line.values[ci], r.line) }}</td>
+                  >{{ r.line.type === 'heading' ? '' : statementText(r.line.values[ci], r.line, c) }}</td>
                 </tr>
               </tbody>
             </q-markup-table>
@@ -214,7 +216,7 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
                 @click="taskIdAt(ri) !== null && emit('openTask', taskIdAt(ri)!)"
                 @keydown.enter.prevent="taskIdAt(ri) !== null && emit('openTask', taskIdAt(ri)!)"
               >
-                <td v-for="(c, ci) in fieldCols" :key="c.key" :class="cellClass(c)">{{ fmt(row[ci], c) }}</td>
+                <td v-for="(c, ci) in fieldCols" :key="c.key" :class="cellClass(c)">{{ fmt(row[ci], c, result.detailDecimals?.[ri]?.[ci]) }}</td>
                 <td v-if="hasTaskLinks" class="task-link-col text-right">
                   <q-icon v-if="taskIdAt(ri) !== null" name="chevron_right" color="muted" aria-hidden="true" data-testid="task-chevron" />
                 </td>

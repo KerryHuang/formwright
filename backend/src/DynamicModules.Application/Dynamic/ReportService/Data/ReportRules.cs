@@ -51,6 +51,7 @@ public static class ReportRules
     public static ReportResult TakeDetail(ReportResult r, int n) => r with
     {
         DetailRows = r.DetailRows is { } rows ? rows.Take(n).ToList() : null,
+        DetailDecimals = r.DetailDecimals?.Take(n).ToList(),
         TaskIds = r.TaskIds is { } ids ? ids.Take(n).ToList() : null,
     };
 

@@ -353,3 +353,41 @@ describe('ReportResultView 小計與前 N 名（s3b3）', () => {
   });
 });
 
+
+describe('ReportResultView 金額位數（#532）', () => {
+  const AMOUNT = { key: 'm1', label: '金額', role: 'measure' as const, valueType: 'number', amountDecimals: 2 };
+
+  it('#532 加總欄照 amountDecimals 補零（分組列與總計），不捨掉多的位數', () => {
+    const w = mountView({
+      ...OK, columns: [COLS[0]!, AMOUNT], total: { m1: 2234.5 },
+      groups: [{ groupKeys: ['a'], groupLabels: ['甲客戶'], values: { m1: 1000 } }, { groupKeys: ['b'], groupLabels: ['乙客戶'], values: { m1: 1234.567 } }],
+    });
+    expect(has(w, 'group-row-0').text()).toContain('1,000.00');
+    expect(has(w, 'group-row-1').text()).toContain('1,234.567');
+    expect(has(w, 'total-row').text()).toContain('2,234.50');
+  });
+
+  it('#532 明細逐格照 detailDecimals 補零，null 的格子維持原樣', () => {
+    const w = mountView({
+      ...OK, groups: null, total: null,
+      columns: [{ key: 'main:2:', label: '金額', role: 'field', valueType: 'number' }, { key: 'main:3:', label: '數量', role: 'field', valueType: 'number' }],
+      detailRows: [[1000, 5], [1000, 5]], detailDecimals: [[2, null], [0, null]],
+    });
+    expect(has(w, 'detail-row-0').findAll('td').map((td) => td.text())).toEqual(['1,000.00', '5']);
+    expect(has(w, 'detail-row-1').findAll('td').map((td) => td.text())).toEqual(['1,000', '5']);
+  });
+
+  it('#532 列結構報表的數字列照欄的 amountDecimals 補零；列設了固定位數以列為準', () => {
+    const w = mountView({
+      ...OK, columns: [], groups: null, total: null,
+      statement: {
+        columns: [{ key: '__total', label: '金額', measureId: 'm1', valueType: 'number', amountDecimals: 2 }],
+        lines: [
+          { id: 'l1', type: 'data', label: '收入', indent: 0, bold: false, format: 'number', values: [1000] },
+          { id: 'l2', type: 'data', label: '整數列', indent: 0, bold: false, format: 'number', decimals: 0, values: [1000] },
+        ],
+      },
+    });
+    expect([has(w, 'statement-cell-0-0').text(), has(w, 'statement-cell-1-0').text()]).toEqual(['1,000.00', '1,000']);
+  });
+});

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { AttachmentFile, DynamicRecord, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
 import AttachmentInput from 'src/components/framework/AttachmentInput.vue';
-import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
+import { atRecordScale, fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import { fieldColClass, isFullWidth } from 'src/presentation/dynamic/form-layout';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
 import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
@@ -68,7 +68,7 @@ const blockLocks = (fields: SchemaField[]) => [...new Set(fields.map((f) => f.lo
             <!-- The wrapper keeps the chip at its own width: the section is a column that would stretch it -->
             <div v-else-if="f.key === schema.workflow?.statusFieldKey && statusChip"><StatusChip v-bind="statusChip" /></div>
             <UrlValue v-else-if="f.type === 'url'" :value="record.values[f.key]" />
-            <template v-else>{{ fieldTypeRegistry[f.type].format(record.values[f.key], f, locale) }}</template>
+            <template v-else>{{ fieldTypeRegistry[f.type].format(record.values[f.key], atRecordScale(f, record), locale) }}</template>
             <div
               v-for="(h, i) in hintLines(record, f.key, t)" :key="i" class="text-caption" :class="h.warn ? 'text-warning' : 'text-muted'"
               :data-testid="`hint-${f.key}`"

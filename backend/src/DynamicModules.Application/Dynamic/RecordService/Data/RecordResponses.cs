@@ -30,6 +30,11 @@ public record DynamicRecordResponse(
     /// </summary>
     public bool ApprovalRollups { get; init; }
 
+    /// <summary>
+    /// 金額欄位這筆的位數（#532，欄位 key → 位數）：欄位有位數來源時前端照它補零；沒有時是 null（回應省略）。
+    /// </summary>
+    public IReadOnlyDictionary<string, int>? AmountScales { get; init; }
+
     /// <summary>明細列目前可人工改的履約欄位代號（s2e §4.4）；模組沒有履約欄位時是 null。</summary>
     public IReadOnlyList<string>? ManualTraceFields { get; init; }
 

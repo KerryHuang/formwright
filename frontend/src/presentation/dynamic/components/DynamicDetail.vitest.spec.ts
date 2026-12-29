@@ -32,3 +32,14 @@ describe('DynamicDetail 網址欄位', () => {
     expect(mountDetail({}).find('a').exists()).toBe(false);
   });
 });
+
+describe('DynamicDetail 金額位數（#532）', () => {
+  it('#532 記錄頁的金額照 amountScales 補零', () => {
+    const amount: SchemaField = { ...field(3, 'currency'), config: { ...field(3, 'currency').config, scale: 6, scaleFrom: { fieldId: 9 } } };
+    const w = mount(DynamicDetail, {
+      props: { schema: { ...schema, blocks: [{ ...schema.blocks[0]!, fields: [amount] }] }, record: { ...record({ f_3: 1234.5 }), amountScales: { f_3: 2 } } },
+      global: { plugins: [[quasar.Quasar, { components: quasar }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } })] },
+    });
+    expect(w.get('[data-testid="f_3"]').text()).toBe('1,234.50');
+  });
+});

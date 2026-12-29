@@ -75,7 +75,8 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
             if (line.Bold) bold.Add(rows.Count);
             indents[rows.Count] = line.Indent;
             object Cell(decimal? v) => v is not { } n ? "" : line.Format == "percent" ? new XlsxPercent(n) : n;
-            rows.Add([line.Label, .. s.Columns.Select((_, i) => line.Values.Count > i ? Cell(line.Values[i]) : "")]);
+            object Padded(object cell, StatementColumn c) => cell is decimal n && line.Decimals is null && c.AmountDecimals is { } pad ? Amount(n, pad) : cell;
+            rows.Add([line.Label, .. s.Columns.Select((c, i) => line.Values.Count > i ? Padded(Cell(line.Values[i]), c) : "")]);
             foreach (var child in line.Children ?? []) Add(child);
         }
         foreach (var line in s.Lines) Add(line);
@@ -85,8 +86,9 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
     private static (List<string>, List<IReadOnlyList<object>>) Detail(ReportResult r)
     {
         var columns = r.Columns.Where(c => c.Role == "field").ToList();
+        object Padded(object cell, int row, int i) => cell is decimal n && r.DetailDecimals?[row][i] is { } pad ? Amount(n, pad) : cell;
         return (columns.Select(c => c.Label).ToList(),
-            r.DetailRows!.Select(row => (IReadOnlyList<object>)row.Select((v, i) => Cell(columns[i], v)).ToList()).ToList());
+            r.DetailRows!.Select((row, at) => (IReadOnlyList<object>)row.Select((v, i) => Padded(Cell(columns[i], v), at, i)).ToList()).ToList());
     }
 
     /// <summary>
@@ -136,8 +138,11 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
     {
         null => "",
         { } n when c.ValueType == "dayNumber" => DateOnly.FromDayNumber((int)n).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        { } n => Number(c, n),
+        { } n => Number(c, n) is decimal amount && c.Decimals is null && c.AmountDecimals is { } pad ? Amount(amount, pad) : Number(c, n),
     };
+
+    /// <summary>金額儲存格：補零到位數來源的位數，多的位數最多照畫面顯示到 4 位。</summary>
+    private static XlsxAmount Amount(decimal value, int pad) => new(value, pad, Math.Max(4, pad));
 
     /// <summary>ratio 是 0 到 1；percent 欄位存 12.5 代表 12.5%，Excel 的百分比格式要 0.125。</summary>
     private static object Number(ReportColumn c, decimal n) => c.ValueType switch

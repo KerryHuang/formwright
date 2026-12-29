@@ -1,7 +1,7 @@
 import type { QTableColumn } from 'quasar';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord, FieldType, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
-import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
+import { atRecordScale, fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
 
@@ -14,7 +14,7 @@ export function fieldColumn(f: SchemaField, t: (key: string) => string, locale: 
   return {
     name: f.key, label: resolveI18n(f.label, locale), align: isNumericField(f) ? 'right' : 'left', sortable: f.config.isSortable,
     classes: cellClass(f.type),
-    field: (r) => (f.type === 'reference' && referenceView(r, f, t)?.text) || fieldTypeRegistry[f.type].format(r.values[f.key], f, locale),
+    field: (r) => (f.type === 'reference' && referenceView(r, f, t)?.text) || fieldTypeRegistry[f.type].format(r.values[f.key], atRecordScale(f, r), locale),
   };
 }
 

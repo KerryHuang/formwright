@@ -9,7 +9,7 @@ import th from 'shared/i18n/th/ui.json';
 import vi from 'shared/i18n/vi/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import type { FieldType, SchemaField, SchemaReference } from 'src/domain/dynamic/types';
-import { defaultValueOf, fieldTypeRegistry, normalizeForRules, operatorsFor, parentPickerProps } from './field-type-registry';
+import { atRecordScale, defaultValueOf, fieldTypeRegistry, normalizeForRules, operatorsFor, parentPickerProps } from './field-type-registry';
 
 const ALL: FieldType[] = ['text', 'textarea', 'integer', 'decimal', 'currency', 'percent', 'date', 'datetime', 'time', 'boolean', 'email', 'phone', 'url', 'enum', 'multienum', 'user', 'formula', 'autonumber', 'reference', 'rollup', 'attachment'];
 
@@ -324,5 +324,18 @@ describe('單位挑選器（s2g1）', () => {
   it('lookupSelfExcept_AppendsExcludeIds', () => {
     const f = field({ lookupSelf: { detailKey: 'uom', candidateField: 'f_20', except: true } });
     expect(parentPickerProps(f, undefined, 'zh-TW', t, self)).toEqual({ lightUrl: '/modules/unit/light?sourceField=f_9&excludeIds=3,4' });
+  });
+});
+
+describe('#532 直接取位數的小數欄位與數字公式也是金額', () => {
+  const of = (type: 'decimal' | 'formula', extra: Record<string, unknown>) => ({ type, config: { scale: 6, resultType: type === 'formula' ? 'number' : undefined, ...extra }, options: [] }) as unknown as SchemaField;
+
+  it('#532 帶了這筆的位數就照金額顯示（千分位＋補零）；沒帶維持原樣', () => {
+    const padded = atRecordScale({ ...of('decimal', {}), key: 'a' }, { amountScales: { a: 2 } });
+    expect(fieldTypeRegistry.decimal.format(2000, padded, 'zh-TW')).toBe('2,000.00');
+    expect(fieldTypeRegistry.decimal.format(2000, of('decimal', {}), 'zh-TW')).toBe('2000');
+    const sum = atRecordScale({ ...of('formula', {}), key: 'b' }, { amountScales: { b: 2 } });
+    expect(fieldTypeRegistry.formula.format(12345, sum, 'zh-TW')).toBe('12,345.00');
+    expect(fieldTypeRegistry.formula.format(12345, of('formula', {}), 'zh-TW')).toBe('12,345');
   });
 });

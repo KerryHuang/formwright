@@ -62,6 +62,8 @@ export interface FieldConfig {
   lookup?: LookupConfig;
   /** 小數位依另一筆記錄決定；自身錨點是 via 第一個，沒有 via 就是 fieldId。 */
   scaleFrom?: { fieldId: number; via?: number[]; [key: string]: unknown };
+  /** 只在前端顯示時帶上（#532，見 atRecordScale）：這一筆金額要補到的位數。 */
+  padScale?: number;
   /** 單價依這個換算率欄位的新舊比例換算。 */
   perUnitOfFieldId?: number;
   /** 部門參照欄位帶入同模組使用者欄位的部門（hr1a）：follow 跟著異動、唯讀；snapshot 只在新增時帶一次。積木包宣告。 */
@@ -389,6 +391,8 @@ export interface RowPreview {
 }
 
 export interface DynamicRecord {
+  /** 金額欄位這一筆的位數（欄位鍵 → 位數，#532）：依該筆的位數來源（例如幣別）解析；沒有可解析的欄位時省略。 */
+  amountScales?: Record<string, number> | null;
   id: number;
   moduleKey: string;
   title: string;

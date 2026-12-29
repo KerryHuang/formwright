@@ -31,7 +31,7 @@ public partial class ReportRunner(
     ReferenceResolver resolver, FieldTypeRegistry registry, IBusinessTime time, ReportOptions options,
     AuthSettings auth, ISystemSettingRepository settings, IReportQueryRepository queries, IPolicyReader policies,
     TaskReportSource taskReports, CachedSystemPolicy systemPolicy, RequestLocale requestLocale, IMessageCatalog messages,
-    ConditionViewerSource viewers)
+    ConditionViewerSource viewers, ScaleFromResolver scaleFrom)
 {
     public const long EntityTitleFieldId = 0;
 
@@ -91,6 +91,9 @@ public partial class ReportRunner(
     {
         /// <summary>列結構報表（s3b4 §8.3）用：同一份載入的資料快照，套「報表條件加這一列的條件」重新組列；其他報表為 null。</summary>
         public Func<IReadOnlyList<ReportFilter>, List<ReportRow>>? RowsFor { get; init; }
+
+        /// <summary>明細列的金額位數（#532）：(記錄 Id, 欄位鍵) → 位數；沒有可補的為 null。</summary>
+        public IReadOnlyDictionary<(long RecordId, string Key), int>? AmountDecimals { get; init; }
     }
 
     /// <summary>Done 不為 null 時直接回它（早退、SQL 路徑的結果）；否則 Rows 交給共用尾段。</summary>
@@ -109,7 +112,11 @@ public partial class ReportRunner(
         return time.Today;
     }
 
-    public async Task<ReportResult> RunAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct)
+    public async Task<ReportResult> RunAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct) =>
+        await WithAmountDecimalsAsync(d, o, await RunCoreAsync(d, o, ct), ct);
+
+    /// <summary>報表本體；<see cref="RunAsync"/> 之後再補金額位數。只要數字的內部重跑（比較期間、累計分母、位數探測）直接呼叫這支。</summary>
+    private async Task<ReportResult> RunCoreAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct)
     {
         // 卡片自己的排序取代報表的；排序鍵也走 AllRefs，用到看不到的欄位照樣整張擋下
         if (o.SortKey is not null) d = d with { Sort = [new ReportSort(o.SortKey, o.SortDesc)] };
@@ -332,6 +339,7 @@ public partial class ReportRunner(
         return new SourceLoad(null, new SourceRows(bound, rows, mainSide, childSide, childSide?.Module ?? main, ctx, applied, fallbackReasons, Windows: windows)
         {
             RowsFor = d.Layout is null ? null : BuildRows,
+            AmountDecimals = await DetailDecimalsAsync(d, o, bound, rows, mainSide, childSide, mainRows, childRows, ct),
         });
     }
 
@@ -380,9 +388,13 @@ public partial class ReportRunner(
         IReadOnlyList<ReportGroupResult>? groups = structured?.Groups;
         var (detail, ordered) = fieldColumns.Count == 0 ? (null, null) : DetailRows(rows, fieldColumns, d, bound, ctx);
         IReadOnlyList<long>? taskIds = taskIdOf is null || ordered is null ? null : ordered.Select(r => taskIdOf(r.MainId)).ToList();
+        IReadOnlyList<IReadOnlyList<int?>>? detailDecimals = source.AmountDecimals is not { } scales || ordered is null ? null
+            : [.. ordered.Select(r => (IReadOnlyList<int?>)[.. fieldColumns.Select(b =>
+                scales.TryGetValue((b.Source == childSide ? r.ChildId ?? 0 : r.MainId, b.Key), out var s) ? s : (int?)null)])];
         return new ReportResult(rows.Count == 0 ? Empty : Ok, null, T(ReportText.RowMeaning, rowModule.NameI18n.Resolve(lc)), columns,
             groups, calc.Total, detail, calc.DedupedNote, basis, applied, frozen, detail?.Count,
-            Engine: "memory", FallbackReasons: fallbackReasons, TaskIds: taskIds, Subtotals: structured?.Subtotals, Others: structured?.Others);
+            Engine: "memory", FallbackReasons: fallbackReasons, TaskIds: taskIds, Subtotals: structured?.Subtotals, Others: structured?.Others,
+            DetailDecimals: detailDecimals);
     }
 
     /// <summary>日期區間：沒有主要日期欄位就沒有；固定區間（Window）優先，否則依基準日換算，只有要換算時才讀一週起始日。</summary>

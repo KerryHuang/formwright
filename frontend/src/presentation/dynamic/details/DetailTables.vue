@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n';
 import InlineEditableDataTable from 'src/components/framework/InlineEditableDataTable.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord, SchemaDetail } from 'src/domain/dynamic/types';
-import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
+import { atRecordScale, fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
@@ -31,7 +31,7 @@ const columnsOf = (d: SchemaDetail) => fieldsOf(d).map((f) => ({
           </template>
           <span v-else-if="f.type === 'autonumber'" class="code">{{ fieldTypeRegistry[f.type].format(row.values[f.key], f, locale) }}</span>
           <UrlValue v-else-if="f.type === 'url'" :value="row.values[f.key]" />
-          <template v-else>{{ fieldTypeRegistry[f.type].format(row.values[f.key], f, locale) }}</template>
+          <template v-else>{{ fieldTypeRegistry[f.type].format(row.values[f.key], atRecordScale(f, row), locale) }}</template>
         </template>
       </InlineEditableDataTable>
     </div>

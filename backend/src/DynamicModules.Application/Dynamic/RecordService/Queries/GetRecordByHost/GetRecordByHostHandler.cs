@@ -11,7 +11,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordByHost;
 
 public class GetRecordByHostHandler(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
-    ReferenceResolver resolver)
+    ReferenceResolver resolver, ScaleFromResolver scales)
     : IRequestHandler<GetRecordByHostRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordByHostRequest request, CancellationToken ct)
@@ -26,6 +26,7 @@ public class GetRecordByHostHandler(IModuleRepository modules, IRecordRepository
             || await records.ReadInScopeAsync(p, located, ct) is not { } record)
             return ServiceResult.NotFound(RecordMapper.RecordNotFound);
         var refs = await resolver.ResolveAsync(module, p, [record], ct);
-        return ServiceResult.Success(record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id)));
+        return ServiceResult.Success(await scales.WithAmountScalesAsync(module, record,
+            record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id)), null, ct));
     }
 }

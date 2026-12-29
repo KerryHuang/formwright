@@ -15,7 +15,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { operatorNeedsValue } from 'src/domain/dynamic/condition';
 import { violatesPattern } from 'src/domain/dynamic/text-pattern';
 import { listOnlyOperators } from 'src/domain/dynamic/list-operators';
-import type { FieldType, FilterOperator, SchemaField } from 'src/domain/dynamic/types';
+import type { DynamicRecord, FieldType, FilterOperator, SchemaField } from 'src/domain/dynamic/types';
 import { currentLocale, joinList, tFor, type Translate } from 'src/i18n/translate';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
@@ -37,6 +37,12 @@ export interface FieldTypeEntry {
 const V = 'dynamic.validation.';
 const REQUIRED = V + 'required';
 const OPTION_GONE = V + 'optionGone';
+
+/** 顯示某一筆記錄的值用的欄位定義（#532）：金額照這筆的位數補零（只補不捨）；後端沒給位數就原樣。 */
+export function atRecordScale(f: SchemaField, record: Pick<DynamicRecord, 'amountScales'>): SchemaField {
+  const padScale = record.amountScales?.[f.key];
+  return padScale === undefined ? f : { ...f, config: { ...f.config, padScale } };
+}
 
 /** A message as i18n key plus params; the caller turns it into text with t(). */
 export interface CheckMessage { key: string; params?: Record<string, unknown> }
@@ -190,10 +196,10 @@ const selectProps = (multiple: boolean) => (f: SchemaField, locale: string) => (
 const asText = (v: unknown) => String(v);
 // 有位數來源（scaleFrom，例：依幣別的金額位數）時，schema 的 scale 只是上限、伺服器已依每筆的實際位數取位，不補零到上限（s3c6 走查：31,500.000000）
 const formatCurrency = (v: unknown, f: SchemaField, locale: string) =>
-  Number(v).toLocaleString(locale, { minimumFractionDigits: f.config.scaleFrom ? 0 : scaleOf(f), maximumFractionDigits: scaleOf(f) });
+  Number(v).toLocaleString(locale, { minimumFractionDigits: f.config.padScale ?? (f.config.scaleFrom ? 0 : scaleOf(f)), maximumFractionDigits: scaleOf(f) });
 // 公式、彙總依結果型別顯示：金額照金額欄；數字沿用金額欄的千分位、不補零（#531）；日期照原文
 const formatComputed = (v: unknown, f: SchemaField, locale: string) => {
-  if (f.config.resultType === 'currency') return formatCurrency(v, f, locale);
+  if (f.config.resultType === 'currency' || f.config.padScale !== undefined) return formatCurrency(v, f, locale);
   return f.config.resultType === 'number' ? Number(v).toLocaleString(locale, { maximumFractionDigits: scaleOf(f) }) : asText(v);
 };
 const number = (scale: (f: SchemaField) => number) => ({
@@ -336,7 +342,8 @@ export const fieldTypeRegistry: Record<FieldType, FieldTypeEntry> = {
   text: entry('text', plain(TextInput)),
   textarea: entry('textarea', plain(TextareaInput)),
   integer: entry('integer', number(() => 0)),
-  decimal: entry('decimal', number(scaleOf)),
+  // 直接取位數的小數欄位是金額（#532，例如已收金額）：後端給了這筆的位數才照金額顯示
+  decimal: entry('decimal', number(scaleOf), (v, f, l) => (f.config.padScale === undefined ? asText(v) : formatCurrency(v, f, l))),
   currency: entry('currency', number(scaleOf), formatCurrency),
   percent: entry('percent', number(scaleOf), (v) => `${v}%`),
   date: entry('date', plain(DateSelect)),

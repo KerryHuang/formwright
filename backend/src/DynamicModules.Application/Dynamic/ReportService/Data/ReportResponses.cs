@@ -37,6 +37,7 @@ public record StatementDrill(string LineId, string? ColumnKey, string? ExpandKey
 /// 截斷明細一律走 <see cref="ReportRules.TakeDetail"/>，兩者才會一起截。
 /// Subtotals 是各層小計（只有定義開了小計才有）、Others 是前 N 名併出的「其他」（只有開了才有），Groups 的 Rank 是前 N 名的名次；
 /// 三者都可省略，舊前端忽略即可（s3b3 設計 §11、D-12）。
+/// DetailDecimals 與 DetailRows 逐列逐欄對齊，是那一格金額補零的位數（#532，該筆記錄的位數來源）；沒有任何可補的時候不輸出。
 /// </summary>
 public record ReportResult(
     string State, string? Message, string RowMeaning, IReadOnlyList<ReportColumn> Columns,
@@ -48,13 +49,18 @@ public record ReportResult(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<long>? TaskIds = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReportSubtotal>? Subtotals = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReportOthers>? Others = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportStatement? Statement = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportStatement? Statement = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<IReadOnlyList<int?>>? DetailDecimals = null);
 
 /// <summary>列結構報表的結果（s3b4 設計 §8.4）：欄清單與列清單；有欄分組時最後一欄是「合計」。數字是顯示值（反號之後），百分比是小數（0.4＝40%）。</summary>
 public record ReportStatement(IReadOnlyList<StatementColumn> Columns, IReadOnlyList<StatementLine> Lines);
 
 /// <summary>Key：欄分組的鍵、量值 Id 或 <see cref="ReportRunner.TotalColumnKey"/>；MeasureId 是這一欄對應的量值（下鑽用）。</summary>
-public record StatementColumn(string Key, string Label, string MeasureId, string ValueType, int? Decimals = null);
+public record StatementColumn(string Key, string Label, string MeasureId, string ValueType, int? Decimals = null)
+{
+    /// <summary>整張金額的補零位數（#532），見 <see cref="ReportColumn.AmountDecimals"/>。</summary>
+    public int? AmountDecimals { get; init; }
+}
 
 /// <summary>Values 對齊 Columns；標題列沒有數字（空陣列）。Children 是展開的子列（ExpandKey 是它們的鍵，供下鑽）。</summary>
 public record StatementLine(
@@ -68,7 +74,11 @@ public record ReportCompare(decimal? PreviousAverage, decimal? DeltaPercent);
 /// Key：group、field 是 ReportCalculator.KeyOf，measure 是量值 Id；ReportSort.Key 用同一套鍵。Role 是 group|measure|field。
 /// ValueType 是 text|number|percent|date|dateTime|ratio|dayNumber；dayNumber 是日期型 min/max，值為 DateOnly.DayNumber。
 /// </summary>
-public record ReportColumn(string Key, string Label, string Role, string ValueType, int? Decimals = null);
+public record ReportColumn(string Key, string Label, string Role, string ValueType, int? Decimals = null)
+{
+    /// <summary>金額量值的補零位數（#532）：位數來源在報表範圍內全部相同才有；只補零、不捨掉多的位數，和固定位數的 Decimals 不同。</summary>
+    public int? AmountDecimals { get; init; }
+}
 
 /// <summary>實際套用的日期區間（含頭含尾）與它的來源設定。</summary>
 public record ReportAppliedRange(DateOnly From, DateOnly To, string Kind, int? N);

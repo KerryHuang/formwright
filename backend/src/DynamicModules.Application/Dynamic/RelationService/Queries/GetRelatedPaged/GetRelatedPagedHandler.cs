@@ -10,7 +10,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedPaged;
 
 public class GetRelatedPagedHandler(
-    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceResolver resolver)
+    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceResolver resolver, ScaleFromResolver scales)
     : IRequestHandler<GetRelatedPagedRequest, ServiceResult>
 {
     private const int DefaultSize = 20;
@@ -29,7 +29,10 @@ public class GetRelatedPagedHandler(
         var (items, total) = await records.QueryByRefAsync(
             request.FieldId, request.RecordId.ToString(), match.Permissions.RowsScope(source), page, size, ct);
         var refs = await resolver.ResolveAsync(source, match.Permissions, items, ct);
-        return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(
-            items.Select(r => r.ToResponse(source.Key, match.Permissions, source, refs.GetValueOrDefault(r.Id))).ToList(), total, page, size));
+        var rows = new List<DynamicRecordResponse>(items.Count);
+        foreach (var r in items)
+            rows.Add(await scales.WithAmountScalesAsync(source, r,
+                r.ToResponse(source.Key, match.Permissions, source, refs.GetValueOrDefault(r.Id)), null, ct));
+        return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(rows, total, page, size));
     }
 }

@@ -139,3 +139,17 @@ describe('DetailTables 網址欄（#161）', () => {
     expect(w.get('tbody a').attributes()).toMatchObject({ href: 'https://example.com', target: '_blank' });
   });
 });
+
+describe('DetailTables 金額位數（#532）', () => {
+  it('#532 金額照那一列記錄的位數補零，不捨掉多的位數；沒有位數來源的列維持原樣', async () => {
+    const d = detail('訂單明細');
+    d.fields = [d.fields[0]!, field(1, 'text', '品名'), field(2, 'currency', '金額', { config: { ...field(2, 'currency', '').config, scale: 6, scaleFrom: { fieldId: 7 } } })];
+    const w = await mountTables([d], { line: [
+      { ...row(1, { f_2: 1000 }), amountScales: { f_2: 0 } },
+      { ...row(2, { f_2: 1234.5 }), amountScales: { f_2: 2 } },
+      { ...row(3, { f_2: 1234.567 }), amountScales: { f_2: 2 } },
+      row(4, { f_2: 1234.5 }),
+    ] });
+    expect(w.findAll('tbody tr td:nth-child(2)').map((td) => td.text())).toEqual(['1,000', '1,234.50', '1,234.567', '1,234.5']);
+  });
+});
