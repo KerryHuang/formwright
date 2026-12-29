@@ -3,7 +3,6 @@ using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.AttachmentService;
 using DynamicModules.Application.Dynamic.BrandService;
 using DynamicModules.Domain.Branding;
-using DynamicModules.WebAPI.Errors;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -73,10 +72,7 @@ public sealed class BrandLogoUploadFilter(IMediator mediator, AuthSettings auth)
         }
         if (UploadGuard.ApplyBodyLimit(http, LogoImage.MaxBytes, files: 2) is not null || await UploadGuard.ChunkedBodyTooLargeAsync(http))
         {
-            context.Result = new ObjectResult(new { traceId = http.TraceIdentifier, message = RequestMessages.Text(http, BrandMessages.LogoTooLarge) })
-            {
-                StatusCode = StatusCodes.Status413PayloadTooLarge,
-            };
+            context.Result = UploadGuard.TooLarge(http, BrandMessages.LogoTooLarge);
             return;
         }
         await next();

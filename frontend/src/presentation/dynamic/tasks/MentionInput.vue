@@ -91,8 +91,8 @@ async function submit() {
     keyword.value = null;
   } catch (e) {
     const err = e as ApiError;
-    // Field errors come keyed `files` / `body`; a 413 has no JSON at all, so it falls back to a generic message.
-    if (err.status === 413) error.value = t('tasks.tooLarge');
+    // Field errors come keyed `files` / `body`; a 413 from the server says the limit, one from a proxy in front of it has no JSON.
+    if (err.status === 413) error.value = err.message || t('tasks.tooLarge');
     else error.value = (err.errors ? Object.values(err.errors).flat().join(t('common.listSeparator')) : err.message) || t('tasks.sendFailed');
   }
 }

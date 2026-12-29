@@ -1,8 +1,5 @@
-using DynamicModules.Application.Dynamic.ImportService;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Policies;
-using DynamicModules.WebAPI.Errors;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace DynamicModules.WebAPI.Controllers.v3.Dynamic;
@@ -18,17 +15,11 @@ public sealed class ImportBodyLimitFilter(IPolicyReader policies) : IAsyncResour
     {
         var http = context.HttpContext;
         var maxBytes = await policies.IntAsync(PolicyCatalog.ImportMaxFileBytes, null, http.RequestAborted);
-        if (UploadGuard.ApplyBodyLimit(http, maxBytes, files: 2) is not null || await UploadGuard.ChunkedBodyTooLargeAsync(http))
+        if (await UploadGuard.RejectTooLargeAsync(http, maxBytes, files: 2) is { } tooLarge)
         {
-            context.Result = TooLarge(http, maxBytes);
+            context.Result = tooLarge;
             return;
         }
         await next();
     }
-
-    private static ObjectResult TooLarge(HttpContext http, long maxBytes) =>
-        new(new { traceId = http.TraceIdentifier, message = RequestMessages.Text(http, ImportMessages.FileTooLarge(maxBytes)) })
-        {
-            StatusCode = StatusCodes.Status413PayloadTooLarge,
-        };
 }

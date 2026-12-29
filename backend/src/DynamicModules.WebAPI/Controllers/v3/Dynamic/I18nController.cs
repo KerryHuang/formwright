@@ -45,14 +45,22 @@ public class I18nController(IMediator mediator) : ControllerBase
     {
         var admin = await mediator.Send(new CheckSystemAdminRequest(), HttpContext.RequestAborted);
         if (!admin.IsSuccess) return admin.ToActionResult(this);
-        var limit = HttpContext.Items[LocalePackBodyLimitFilter.LimitItem] as long? ?? 0;
+        var limit = (LocalePackBodyLimit)HttpContext.Items[LocalePackBodyLimitFilter.LimitItem]!;
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
         int n;
-        while ((n = await Request.Body.ReadAsync(chunk, HttpContext.RequestAborted)) > 0)
+        try
         {
-            if (buffer.Length + n > limit) return StatusCode(StatusCodes.Status413PayloadTooLarge);
-            buffer.Write(chunk, 0, n);
+            while ((n = await Request.Body.ReadAsync(chunk, HttpContext.RequestAborted)) > 0)
+            {
+                if (buffer.Length + n > limit.BodyBytes) return UploadGuard.TooLarge(HttpContext, limit.FileBytes);
+                buffer.Write(chunk, 0, n);
+            }
+        }
+        catch (BadHttpRequestException e) when (UploadGuard.IsBodyLimit(e))
+        {
+            // Kestrel 的主體上限和這裡是同一個值，可能比上面的判斷先擋（#582）
+            return UploadGuard.TooLarge(HttpContext, limit.FileBytes);
         }
         var result = await mediator.Send(new PreviewLocalePackRequest(buffer.ToArray(), fileName), HttpContext.RequestAborted);
         return result.ToActionResult(this);

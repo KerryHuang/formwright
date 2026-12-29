@@ -540,6 +540,17 @@ describe('TaskDialog', () => {
       w.unmount();
     });
 
+    it('413 帶著說明時顯示後端那一句（含目前上限）（#582）', async () => {
+      const w = await mountDialog();
+      mockHttp((c) => (c.method === 'post' ? new HttpFail(413, { traceId: 't', message: '檔案不能超過 7 MB' }) : c.url === '/attachments/settings' ? { uploadEnabled: true, maxBytes: 1, allowedExtensions: [], maxFilesPerField: 1 } : []));
+      w.findComponent(quasar.QFile).vm.$emit('update:modelValue', [file('a.txt')]);
+      await flushPromises();
+      body().querySelector<HTMLElement>('[data-testid="comment-send"]')!.click();
+      await flushPromises();
+      expect(body().querySelector('[data-testid="comment-error"]')!.textContent).toBe('檔案不能超過 7 MB');
+      w.unmount();
+    });
+
     it('413 沒有 JSON 時顯示通用訊息，不會解析失敗', async () => {
       const w = await mountDialog();
       const original = calls;
