@@ -144,8 +144,8 @@ const { t, locale } = useI18n();
 const identity = useIdentityStore();
 const theme = useThemeStore();
 const themeOpen = ref(false);
-/** 有客戶 Logo 時頁首換成公司名稱，表匠退到登入頁小字（U-03）；沒有就維持表匠。 */
-const brandName = computed(() => (theme.showLogo && theme.siteName) || BRAND_NAME);
+/** 有客戶 Logo 時頁首換成公司名稱（沒填就是「公司 Logo」），表匠退到登入頁小字（U-03）；沒有就維持表匠。 */
+const brandName = computed(() => (theme.showLogo ? theme.siteName || t('auth.companyLogo') : BRAND_NAME));
 const $q = useQuasar();
 // 寬螢幕常駐（show-if-above 啟動時展開）；手機與平板是覆蓋式抽屜，預設收合
 const drawerOpen = ref(false);
@@ -237,13 +237,15 @@ function logout() {
   gap: 0.4em;
   max-width: 100%;
 }
+/* 剩餘寬度不夠時先縮公司名稱，再等比縮小 Logo，不裁掉 */
 .header-logo {
   height: 28px;
   max-width: 180px;
-  flex: none;
+  min-width: 0;
 }
 .company-name {
   min-width: 0;
+  flex-shrink: 1000;
 }
 @media (max-width: 599px) {
   .header-logo {

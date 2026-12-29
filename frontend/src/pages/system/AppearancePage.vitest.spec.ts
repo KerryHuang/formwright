@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { FACTORY_ME_THEME } from 'src/domain/theme/theme-fixtures';
-import type { MeTheme } from 'src/domain/theme/theme-model';
+import type { MeTheme, ThemeDefaults } from 'src/domain/theme/theme-model';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
+import { TEST_LIMITS } from 'src/stores/test-limits';
 import AppearancePage from './AppearancePage.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({
@@ -18,8 +20,9 @@ const api = vi.mocked(dynamicApi);
 
 const SITE: MeTheme = { ...FACTORY_ME_THEME, defaultMode: 'light', defaultStyle: 'enterprise' };
 let mounted: ReturnType<typeof mount> | undefined;
+let qc: QueryClient;
 
-async function mountPage(over: { isSystemAdmin?: boolean; theme?: Partial<MeTheme> } = {}) {
+async function mountPage(over: { isSystemAdmin?: boolean; theme?: Partial<MeTheme>; pinia?: ReturnType<typeof createPinia> } = {}) {
   api.getMe.mockResolvedValue({
     userId: 'admin', displayName: 'A', mustChangePassword: false, isSystemAdmin: over.isSystemAdmin ?? true, groups: [],
     designer: { read: true, add: true, edit: true, delete: true }, permissionAdmin: true, theme: { ...SITE, ...over.theme },
@@ -29,8 +32,8 @@ async function mountPage(over: { isSystemAdmin?: boolean; theme?: Partial<MeThem
   mounted = mount(Host, {
     attachTo: document.body,
     global: {
-      plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], i18n, createPinia(),
-        [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+      plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], i18n, over.pinia ?? createPinia(),
+        [VueQueryPlugin, { queryClient: qc }]],
     },
   });
   await flushPromises();
@@ -40,9 +43,16 @@ const q = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) a
 const checked = (id: string) => q(id)?.getAttribute('aria-checked');
 const modeButton = (label: string) => [...document.body.querySelectorAll('[data-testid="mode-toggle"] .q-btn')].find((b) => b.textContent?.includes(label)) as HTMLElement;
 
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
 describe('AppearancePage', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     api.getThemeDefaults.mockResolvedValue({ mode: 'light', style: 'enterprise' });
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
@@ -86,7 +96,7 @@ describe('AppearancePage', () => {
     expect(api.saveSiteTheme).not.toHaveBeenCalled();
     q('appearance-save')!.click();
     await flushPromises();
-    expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'dark', style: 'industrial', siteName: '', primaryColor: '' });
+    expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'dark', style: 'industrial' });
   });
 
   it('站台名稱：載入目前值、去頭尾空白後跟著儲存送出（帳號安全設計 §12）', async () => {
@@ -128,6 +138,7 @@ describe('AppearancePage', () => {
     await flushPromises();
     expect(checked('style-industrial')).toBe('true');
     expect(checked('style-airy')).toBe('false');
+    api.getMe.mockResolvedValue({ ...(await api.getMe()), theme: { ...SITE, defaultStyle: 'industrial' } }); // 存好之後 /me 給的就是新值
     finish({ mode: 'light', style: 'industrial' });
     await flushPromises();
     expect(checked('style-industrial')).toBe('true');
@@ -240,6 +251,130 @@ describe('AppearancePage', () => {
       api.getThemeDefaults.mockResolvedValue({ mode: 'light', style: 'enterprise', brand: { hasLogoLight: false, hasLogoDark: true, version: 'v' } });
       await mountPage();
       expect(q('brand-logo-need-light')!.textContent).toBe(zhTW.theme.logoNeedLight);
+    });
+
+    describe('只送改過的欄位（C3）', () => {
+      const site = (over: Partial<ThemeDefaults> = {}): ThemeDefaults => ({ mode: 'light', style: 'enterprise', siteName: '示範科技', brand: BRAND, ...over });
+      const value = (id: string) => (q(id) as HTMLInputElement).value;
+      const submit = async () => { q('appearance-save')!.click(); await flushPromises(); };
+
+      it('只改風格：不帶公司名稱與主色', async () => {
+        api.getThemeDefaults.mockResolvedValue(site());
+        api.saveSiteTheme.mockResolvedValue(site({ style: 'industrial' }));
+        await mountPage();
+        q('style-industrial')!.click();
+        await flushPromises();
+        await submit();
+        expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'light', style: 'industrial' });
+      });
+
+      it('改回原值（或只差空白與大小寫）算沒改；只改名稱就只帶名稱', async () => {
+        api.getThemeDefaults.mockResolvedValue(site());
+        api.saveSiteTheme.mockResolvedValue(site({ siteName: '新名稱' }));
+        await mountPage();
+        await type('appearance-site-name', '新名稱');
+        await type('brand-color', ' #0e7c66 ');
+        await submit();
+        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({ mode: 'light', style: 'enterprise', siteName: '新名稱' });
+        await submit(); // 已經存好，再按一次沒有改過的欄位
+        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({ mode: 'light', style: 'enterprise' });
+      });
+
+      it('離開再回來先吃舊快取：重抓後沒編輯的欄位換成新值，編輯中的保留，只送編輯過的', async () => {
+        api.getThemeDefaults.mockResolvedValue(site());
+        await mountPage();
+        mounted!.unmount();
+        document.body.innerHTML = '';
+        // 離開期間另一位管理員改了名稱、主色與風格
+        const fresh = deferred<ThemeDefaults>();
+        api.getThemeDefaults.mockReturnValue(fresh.promise);
+        await mountPage({ theme: { defaultStyle: 'airy' } });
+        expect(value('appearance-site-name')).toBe('示範科技'); // 舊快取
+        await type('appearance-site-name', '我改的名稱');
+        fresh.resolve(site({ siteName: '別人改的名稱', style: 'airy', brand: { ...BRAND, primaryColor: '#112233' } }));
+        await flushPromises();
+        expect(value('appearance-site-name')).toBe('我改的名稱');
+        expect(value('brand-color')).toBe('#112233');
+        expect(checked('style-airy')).toBe('true');
+        api.saveSiteTheme.mockResolvedValue(site({ siteName: '我改的名稱', style: 'airy' }));
+        await submit();
+        expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'light', style: 'airy', siteName: '我改的名稱' });
+      });
+    });
+
+    describe('儲存或上傳進行中（S2）', () => {
+      it('等儲存回來時打的字不被回應蓋掉，下一次儲存送得出去', async () => {
+        const first = deferred<ThemeDefaults>();
+        api.saveSiteTheme.mockReturnValueOnce(first.promise);
+        await mountPage();
+        await type('appearance-site-name', '第一版');
+        q('appearance-save')!.click();
+        await flushPromises();
+        await type('appearance-site-name', '第一版再加字');
+        first.resolve({ mode: 'light', style: 'enterprise', siteName: '第一版' });
+        await flushPromises();
+        expect((q('appearance-site-name') as HTMLInputElement).value).toBe('第一版再加字');
+        api.saveSiteTheme.mockResolvedValue({ mode: 'light', style: 'enterprise', siteName: '第一版再加字' });
+        q('appearance-save')!.click();
+        await flushPromises();
+        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({ mode: 'light', style: 'enterprise', siteName: '第一版再加字' });
+      });
+
+      it('上傳 Logo 的回應不蓋掉還沒存的名稱與主色', async () => {
+        const upload = deferred<ThemeDefaults>();
+        api.uploadBrandLogo.mockReturnValue(upload.promise);
+        await mountPage();
+        await choose('light', new File(['x'], 'a.png', { type: 'image/png' }));
+        await type('appearance-site-name', '還沒存');
+        await type('brand-color', '#112233');
+        upload.resolve({ mode: 'light', style: 'enterprise', brand: { hasLogoLight: true, hasLogoDark: false, version: 'v2' } });
+        await flushPromises();
+        expect(q('brand-logo-light')!.querySelector('img')).not.toBeNull();
+        expect((q('appearance-site-name') as HTMLInputElement).value).toBe('還沒存');
+        expect((q('brand-color') as HTMLInputElement).value).toBe('#112233');
+      });
+
+      it('上傳與儲存依序送，後送的等前一個回來，畫面停在最後一個回應', async () => {
+        const upload = deferred<ThemeDefaults>();
+        api.uploadBrandLogo.mockReturnValue(upload.promise);
+        api.saveSiteTheme.mockResolvedValue({ mode: 'light', style: 'enterprise', siteName: '新名稱', brand: { hasLogoLight: true, hasLogoDark: false, version: 'v2' } });
+        await mountPage();
+        await choose('light', new File(['x'], 'a.png', { type: 'image/png' }));
+        await type('appearance-site-name', '新名稱');
+        q('appearance-save')!.click();
+        await flushPromises();
+        expect(api.saveSiteTheme).not.toHaveBeenCalled();
+        upload.resolve({ mode: 'light', style: 'enterprise', brand: { hasLogoLight: true, hasLogoDark: false, version: 'v2' } });
+        await vi.waitFor(() => expect(api.saveSiteTheme).toHaveBeenCalledTimes(1));
+        await flushPromises();
+        expect((q('appearance-site-name') as HTMLInputElement).value).toBe('新名稱');
+      });
+    });
+
+    it('公司識別載入失敗：顯示錯誤與重試，風格照常能存且不帶識別欄位；重試成功就顯示（S1）', async () => {
+      api.getThemeDefaults.mockRejectedValue({ status: 500 });
+      api.saveSiteTheme.mockRejectedValue({ status: 500 });
+      await mountPage();
+      expect(q('brand-section')).toBeNull();
+      expect(q('brand-load-error')!.textContent).toContain(zhTW.theme.brandLoadFailed);
+      q('appearance-save')!.click();
+      await flushPromises();
+      expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'light', style: 'enterprise' });
+      api.getThemeDefaults.mockResolvedValue({ mode: 'light', style: 'enterprise', siteName: '示範科技' });
+      q('brand-load-retry')!.click();
+      await flushPromises();
+      expect(q('brand-load-error')).toBeNull();
+      expect((q('appearance-site-name') as HTMLInputElement).value).toBe('示範科技');
+    });
+
+    it('名稱上限照 API 給的顯示，不是寫死的數字（C6）', async () => {
+      const pinia = createPinia();
+      useIdentityStore(pinia).nameLimits = { ...TEST_LIMITS, siteName: 37 };
+      await mountPage({ pinia });
+      const text = q('brand-section')!.textContent!;
+      expect(text).toContain('37');
+      expect(text).not.toContain('100');
+      expect((q('appearance-site-name') as HTMLInputElement).maxLength).toBe(37);
     });
 
     it('Demo 站唯讀：看得到目前的 Logo 與主色，沒有上傳、移除，主色不能改', async () => {

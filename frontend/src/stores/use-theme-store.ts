@@ -3,6 +3,7 @@ import { Dark } from 'quasar';
 import { computed, ref } from 'vue';
 import { FACTORY_THEME, SIDEBAR_WIDTH, resolveTheme } from 'src/domain/theme/theme-model';
 import type { MeTheme, ResolvedMode, ThemeBrand, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
+import type { LogoVariant } from 'src/services/theme/brand-logo';
 import { applyBrandStyle, isTopbarDark } from 'src/services/theme/brand-style';
 import { readDemoChoice, readThemeCache, writeDemoChoice, writeThemeCache } from 'src/services/theme/theme-storage';
 
@@ -23,9 +24,12 @@ export const useThemeStore = defineStore('theme', () => {
   /** 客戶的 Logo、主色與公司名稱；沒設就是 null，畫面維持表匠自己的標誌與各風格的主色。 */
   const brand = ref<ThemeBrand | null>(null);
   const siteName = ref<string | null>(null);
-  /** 讀取失敗的 Logo 版本：同一版不再試，退回表匠標誌。 */
-  const failedLogo = ref<string | null>(null);
-  const showLogo = computed(() => !!brand.value?.hasLogoLight && failedLogo.value !== brand.value.version);
+  /** 讀取失敗的 Logo（版本加種類）：同一版的那一張不再試；深色圖失敗退回淺色圖，淺色圖失敗才退回表匠標誌。 */
+  const failedLogos = ref<string[]>([]);
+  const logoKey = (variant: LogoVariant) => `${brand.value?.version}:${variant}`;
+  const logoUsable = (variant: LogoVariant) =>
+    !!(variant === 'dark' ? brand.value?.hasLogoDark : brand.value?.hasLogoLight) && !failedLogos.value.includes(logoKey(variant));
+  const showLogo = computed(() => logoUsable('light'));
   const topbarDark = ref(false);
   /** 列印期間暫時強制淺色。 */
   const printing = ref(false);
@@ -60,8 +64,8 @@ export const useThemeStore = defineStore('theme', () => {
     siteName.value = d.siteName || null;
   }
 
-  function logoFailed() {
-    failedLogo.value = brand.value?.version ?? null;
+  function logoFailed(variant: LogoVariant) {
+    failedLogos.value.push(logoKey(variant));
   }
 
   let hydrated = false;
@@ -103,5 +107,5 @@ export const useThemeStore = defineStore('theme', () => {
     apply(true);
   }
 
-  return { choice, defaults, canSave, brand, siteName, showLogo, topbarDark, effective, resolvedMode, appliedKey, sidebarWidth, logoFailed, hydrate, applyMe, applyAnonymous, setChoice };
+  return { choice, defaults, canSave, brand, siteName, showLogo, topbarDark, effective, resolvedMode, appliedKey, sidebarWidth, logoUsable, logoFailed, hydrate, applyMe, applyAnonymous, setChoice };
 });

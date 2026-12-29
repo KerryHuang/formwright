@@ -90,8 +90,15 @@ export function useSelectTheme(): (choice: ThemeChoice, onError: () => void) => 
 const SITE_THEME = ['site-theme-defaults'];
 export const useSiteTheme = () => useQuery({ queryKey: SITE_THEME, queryFn: dynamicApi.getThemeDefaults });
 
-/** 先用回應更新已確認的值：之後重新取得 /me 即使失敗，畫面與失敗還原都不會停在舊設定。 */
-function applySaved(qc: QueryClient, res: ThemeDefaults) {
+/** 儲存與上傳、移除 Logo 改的是同一組設定，回應也都是整組：排成一列依序送，先送的回應才不會晚到蓋掉後送的。 */
+const SITE_THEME_SCOPE = { id: 'site-theme' };
+
+/**
+ * 先用回應更新已確認的值：之後重新取得 /me 即使失敗，畫面與失敗還原都不會停在舊設定。
+ * 儲存前就在路上的讀取要先取消，否則晚回來的舊值會蓋掉這裡寫的。
+ */
+async function applySaved(qc: QueryClient, res: ThemeDefaults) {
+  await Promise.all([qc.cancelQueries({ queryKey: SITE_THEME }), qc.cancelQueries({ queryKey: ['me'] })]);
   qc.setQueryData<ThemeDefaults>(SITE_THEME, res);
   qc.setQueriesData<Me>({ queryKey: ['me'] }, (old) => old && {
     ...old,
@@ -100,13 +107,14 @@ function applySaved(qc: QueryClient, res: ThemeDefaults) {
       effectiveMode: old.theme.mode ?? res.mode, effectiveStyle: old.theme.style ?? res.style,
     },
   });
-  return qc.invalidateQueries({ queryKey: ['me'] });
+  await qc.invalidateQueries({ queryKey: ['me'] });
 }
 
 /** 管理員存全站預設；其他已開著的畫面不推送，下次取得 /me 時生效。 */
 export function useSaveSiteTheme() {
   const qc = useQueryClient();
   return useMutation<ThemeDefaults, ApiError, SiteThemeInput>({
+    scope: SITE_THEME_SCOPE,
     mutationFn: (d) => dynamicApi.saveSiteTheme(d),
     onSuccess: (res) => applySaved(qc, res),
   });
@@ -116,6 +124,7 @@ export function useSaveSiteTheme() {
 export function useSaveBrandLogo() {
   const qc = useQueryClient();
   return useMutation<ThemeDefaults, ApiError, { variant: LogoVariant; file: File | null }>({
+    scope: SITE_THEME_SCOPE,
     mutationFn: ({ variant, file }) => (file ? dynamicApi.uploadBrandLogo(variant, file) : dynamicApi.removeBrandLogo(variant)),
     onSuccess: (res) => applySaved(qc, res),
   });

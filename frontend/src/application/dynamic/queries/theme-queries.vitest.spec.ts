@@ -10,7 +10,7 @@ import { dynamicApi } from 'src/services/api/dynamic-api';
 import { THEME_CACHE_KEY, THEME_DEMO_KEY } from 'src/services/theme/theme-storage';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useThemeStore } from 'src/stores/use-theme-store';
-import { useSaveSiteTheme, useSelectTheme, useThemeSync } from './theme-queries';
+import { useSaveBrandLogo, useSaveSiteTheme, useSelectTheme, useSiteTheme, useThemeSync } from './theme-queries';
 
 const route = reactive<{ meta: { public?: boolean } }>({ meta: {} });
 vi.mock('vue-router', () => ({ useRoute: () => route }));
@@ -214,6 +214,20 @@ describe('theme-queries', () => {
   });
 
   describe('useSaveSiteTheme', () => {
+    it.each(['儲存', '上傳 Logo'])('%s之前就在路上的讀取晚回來，不會用舊值蓋掉剛存的（S2）', async (kind) => {
+      const stale = deferred<{ mode: 'light'; style: 'workbench'; siteName: string }>();
+      vi.spyOn(dynamicApi, 'getThemeDefaults').mockReturnValue(stale.promise);
+      const res = { mode: 'light' as const, style: 'workbench' as const, siteName: '新的' };
+      vi.spyOn(dynamicApi, 'saveSiteTheme').mockResolvedValue(res);
+      vi.spyOn(dynamicApi, 'removeBrandLogo').mockResolvedValue(res);
+      const { site, save, logo } = mount(() => ({ site: useSiteTheme(), save: useSaveSiteTheme(), logo: useSaveBrandLogo() }));
+      if (kind === '儲存') await save.mutateAsync({ mode: 'light', style: 'workbench', siteName: '新的' });
+      else await logo.mutateAsync({ variant: 'light', file: null });
+      stale.resolve({ mode: 'light', style: 'workbench', siteName: '舊的' });
+      await flushPromises();
+      expect(site.data.value?.siteName).toBe('新的');
+    });
+
     it('管理員存全站預設後 /me 重新取得', async () => {
       vi.spyOn(dynamicApi, 'saveSiteTheme').mockResolvedValue({ mode: 'dark', style: 'airy' });
       const invalidate = vi.spyOn(qc, 'invalidateQueries');

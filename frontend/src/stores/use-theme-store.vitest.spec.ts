@@ -231,10 +231,21 @@ describe('theme store', () => {
       expect(s.topbarDark).toBe(true);
     });
 
+    it('深色圖載入失敗不連帶停用淺色圖（S3）', () => {
+      const s = useThemeStore();
+      s.applyMe(me({ brand: { ...BRAND, hasLogoDark: true } }));
+      expect(s.logoUsable('dark')).toBe(true);
+      s.logoFailed('dark');
+      expect(s.logoUsable('dark')).toBe(false);
+      expect(s.showLogo).toBe(true);
+      s.logoFailed('light');
+      expect(s.showLogo).toBe(false);
+    });
+
     it('Logo 載入失敗只影響這一版，換了新的會再顯示', () => {
       const s = useThemeStore();
       s.applyMe(me({ brand: BRAND }));
-      s.logoFailed();
+      s.logoFailed('light');
       expect(s.showLogo).toBe(false);
       s.applyMe(me({ brand: { ...BRAND, version: 'v2' } }));
       expect(s.showLogo).toBe(true);

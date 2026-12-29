@@ -2,8 +2,8 @@ import type { ResolvedMode, ThemeStyle } from './theme-model';
 
 /** 一種風格×模式的底色；darkBg 是該風格深色模式的底色，當主色按鈕上的深色字。 */
 export interface BrandSurfaces { panel: string; bg: string; darkBg: string }
-/** adjusted：原色過不了對比時往哪邊調；null＝主色與文字色都照原色。 */
-export interface BrandTokens { primary: string; onPrimary: string; primaryText: string; adjusted: 'lighter' | 'darker' | null }
+/** adjusted：原色過不了對比時往哪邊調；按鈕色與文字色方向不同是 both；null＝兩者都照原色。 */
+export interface BrandTokens { primary: string; onPrimary: string; primaryText: string; adjusted: 'lighter' | 'darker' | 'both' | null }
 
 const WHITE = '#ffffff';
 /** WCAG AA：文字 4.5、元件 3。 */
@@ -86,7 +86,7 @@ function atLightness(base: Oklab, l: number): string {
 }
 
 /** 原色過門檻就原樣；否則往兩邊找離原色明度最近、過門檻的那一個。判斷用四捨五入後的色碼，所以輸出的值一定過。 */
-function nearest(hex: string, ok: (candidate: string) => boolean): { hex: string; adjusted: BrandTokens['adjusted'] } {
+function nearest(hex: string, ok: (candidate: string) => boolean): { hex: string; adjusted: 'lighter' | 'darker' | null } {
   if (ok(hex)) return { hex, adjusted: null };
   const base = toOklab(hex);
   for (let d = STEP; d <= 1 + STEP; d += STEP) {
@@ -104,7 +104,8 @@ export function deriveBrandTokens(color: string, { panel, bg, darkBg }: BrandSur
   const onColor = (c: string) => (contrastRatio(WHITE, c) >= contrastRatio(darkBg, c) ? WHITE : darkBg);
   const primary = nearest(source, (c) => contrastRatio(c, panel) >= UI_CONTRAST && contrastRatio(onColor(c), c) >= TEXT_CONTRAST);
   const text = nearest(source, (c) => contrastRatio(c, panel) >= TEXT_CONTRAST && contrastRatio(c, bg) >= TEXT_CONTRAST);
-  return { primary: primary.hex, onPrimary: onColor(primary.hex), primaryText: text.hex, adjusted: primary.adjusted ?? text.adjusted };
+  const adjusted = primary.adjusted && text.adjusted && primary.adjusted !== text.adjusted ? 'both' : primary.adjusted ?? text.adjusted;
+  return { primary: primary.hex, onPrimary: onColor(primary.hex), primaryText: text.hex, adjusted };
 }
 
 export interface BrandCombination extends BrandTokens { style: ThemeStyle; mode: ResolvedMode }

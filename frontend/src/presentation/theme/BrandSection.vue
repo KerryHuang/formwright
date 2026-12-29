@@ -29,6 +29,10 @@ const logoHint = computed(() => {
   return l ? t('theme.logoHint', { size: `${l.brandLogoBytes / 1024} KB`, px: l.brandLogoEdge }) : '';
 });
 
+const siteNameHint = computed(() => (identity.nameLimits ? t('theme.siteNameHint', { max: identity.nameLimits.siteName }) : ''));
+
+const ADJUSTED = { lighter: 'theme.adjustedLighter', darker: 'theme.adjustedDarker', both: 'theme.adjustedBoth' };
+
 const picker = ref<HTMLInputElement | null>(null);
 const picking = ref<LogoVariant>('light');
 const logoError = ref<{ variant: LogoVariant; message: string } | null>(null);
@@ -62,8 +66,10 @@ const preview = computed(() => brandCombinations(primaryColor.value.trim()) ?? [
     <div class="text-subtitle2 q-mb-xs">{{ t('theme.brandTitle') }}</div>
     <q-input
       v-model="siteName" class="brand-field" dense outlined :maxlength="identity.nameLimits?.siteName" counter
-      :label="t('theme.siteName')" :hint="t('theme.siteNameHint')" :readonly="readonly" data-testid="appearance-site-name"
+      :label="t('theme.siteName')" :readonly="readonly" data-testid="appearance-site-name"
     />
+    <!-- 說明較長會折行：不用欄位的 hint（只留一行高，會蓋到下面） -->
+    <div class="brand-field text-caption text-muted">{{ siteNameHint }}</div>
 
     <div class="row q-col-gutter-md q-mt-md">
       <div v-for="l in LOGOS" :key="l.variant" class="col-12 col-sm-6 col-lg-4" :data-testid="`brand-logo-${l.variant}`">
@@ -106,7 +112,7 @@ const preview = computed(() => brandCombinations(primaryColor.value.trim()) ?? [
       <div v-for="c in preview" :key="`${c.style}-${c.mode}`" :data-testid="`brand-preview-${c.style}-${c.mode}`">
         <ThemeSample :sample-style="c.style" :mode="c.mode" :tokens="c" />
         <div class="text-caption">{{ t('theme.previewName', { style: t(`theme.styles.${c.style}.name`), mode: t(`theme.modes.${c.mode}`) }) }}</div>
-        <div v-if="c.adjusted" class="text-caption text-muted">{{ t(c.adjusted === 'lighter' ? 'theme.adjustedLighter' : 'theme.adjustedDarker') }}</div>
+        <div v-if="c.adjusted" class="text-caption text-muted">{{ t(ADJUSTED[c.adjusted]) }}</div>
       </div>
     </div>
   </section>

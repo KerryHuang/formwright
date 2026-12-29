@@ -349,6 +349,21 @@ describe('T-V40c 公司主色推導（階段 5 設計 §11.3）', () => {
     }
   });
 
+  it('按鈕色與文字色調整的方向不同時標「兩邊都有」，不只講一個方向（S6）', () => {
+    const luminance = (c: string) => contrastRatio(c, '#000000');
+    const seen = new Set<string | null>();
+    for (const [s, m] of resolved) {
+      for (const color of colors) {
+        const t = deriveBrandTokens(color, surfaces(s, m));
+        const source = luminance(color.toLowerCase());
+        const [up, down] = [[t.primary, t.primaryText].some((c) => luminance(c) > source), [t.primary, t.primaryText].some((c) => luminance(c) < source)];
+        expect(t.adjusted, `${color} ${s} ${m} → ${JSON.stringify(t)}`).toBe(up && down ? 'both' : up ? 'lighter' : down ? 'darker' : null);
+        seen.add(t.adjusted);
+      }
+    }
+    expect([...seen].sort()).toEqual(['both', 'darker', 'lighter', null].sort());
+  });
+
   it('與佈景測試用同一套對比算法', () => {
     for (const [a, b] of [['#ffffff', '#000000'], ['#0e7c66', '#fafafc'], ['#777777', '#ffffff']]) {
       expect(contrastRatio(a, b)).toBeCloseTo(contrast(a, b), 2);

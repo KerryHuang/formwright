@@ -425,8 +425,24 @@ describe('MainLayout menu', () => {
     expect(link().find('img').attributes('src')).toBe('/api/v3/dynamic/brand/logo?variant=light&v=v1');
     expect(link().find('svg').exists()).toBe(false);
 
+    // 沒填公司名稱：提示與報讀用「公司 Logo」，不唸成平台名稱
+    theme.applyAnonymous({ mode: 'light', style: 'airy', brand: { hasLogoLight: true, hasLogoDark: false, version: 'v1' } });
+    await flushPromises();
+    expect(link().attributes('aria-label')).toBe(zhTW.auth.companyLogo);
+    expect(link().attributes('title')).toBe(zhTW.auth.companyLogo);
+
+    // 深色頁首：深色圖壞了先退回淺色圖加底板，淺色圖也壞了才退回表匠（S3）
+    theme.applyAnonymous({ mode: 'dark', style: 'airy', siteName: '示範科技', brand: { hasLogoLight: true, hasLogoDark: true, version: 'v2' } });
+    theme.topbarDark = true;
+    await flushPromises();
+    const src = () => link().find('img').attributes('src');
+    expect(src()).toContain('variant=dark');
+    await link().find('img').trigger('error');
+    expect(src()).toContain('variant=light');
+    expect(link().find('img').classes()).toContain('company-logo-plate');
     await link().find('img').trigger('error');
     expect(link().text()).toBe('Formwright');
+    expect(link().attributes('aria-label')).toBe('Formwright');
     expect(link().find('svg').exists()).toBe(true);
   });
 
