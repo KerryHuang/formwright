@@ -62,7 +62,6 @@ public class EventValidator(
         if (errors.Count > 0 || source is null) return (ServiceResult.Invalid(errors), warnings);
         // 計畫的執行紀錄只由計畫寫入（s4p4，s4p 設計 §8.3）
         if (PlanService.PlanRunGuard.Restricted(source, MessageText.PlanSettingEvent, "sourceModuleKey") is { } planRun) return (planRun, warnings);
-        if (await planMasks.RejectAsync("definition", PlanService.PlanMaskGuard.RefsOf(input.Definition), ct) is { } planMasked) return (planMasked, warnings);
         foreach (var (key, i) in input.Definition.Effects.Select((fx, i) => (fx.TargetModuleKey, i)))
             if (key is not null && PlanService.PlanRunGuard.Restricted(await modules.GetByKeyAsync(key, includeChildren: false, ct), MessageText.PlanSettingEvent, $"definition.effects[{i}].targetModuleKey") is { } planTarget)
                 return (planTarget, warnings);
@@ -108,6 +107,8 @@ public class EventValidator(
         if (errors.Count == 0 && input.Active && await FindCycleAsync(input, source, ct) is { } cycle)
             Err("definition", $"自動動作形成循環：{string.Join(" → ", cycle)}");
         if (errors.Count == 0 && input.Active) await CheckApprovalPushAsync(input, errors, ct);
+        // 遮罩檢查只看結構已經驗過的定義：清單裡的 null、解析不了的條件都先在上面回 400
+        if (errors.Count == 0 && await planMasks.RejectAsync("definition", PlanService.PlanMaskGuard.RefsOf(def), ct) is { } planMasked) return (planMasked, warnings);
         if (errors.Count == 0) await WarnLockedChangesAsync(def, warnings, ct);
         return (errors.Count > 0 ? ServiceResult.Invalid(errors) : null, warnings);
     }

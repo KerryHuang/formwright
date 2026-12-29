@@ -34,11 +34,11 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         if (errors.Count > 0 || source is null || target is null) return ServiceResult.Invalid(errors);
         if ((PlanService.PlanRunGuard.Restricted(source, MessageText.PlanSettingConversion, "sourceModuleKey")
             ?? PlanService.PlanRunGuard.Restricted(target, MessageText.PlanSettingConversion, "targetModuleKey")) is { } planRun) return planRun;
-        // 分組值會寫進目標表頭，經參照取的也一樣
-        if (await planMasks.RejectAsync("definition.lines.groupBy", (input.Definition.Lines?.GroupBy ?? []).Select(k => k?.FieldId).OfType<long>(), ct) is { } planMasked) return planMasked;
 
         await CheckDefinitionAsync(source, target, input.Definition, errors, ct);
-        return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;
+        if (errors.Count > 0) return ServiceResult.Invalid(errors);
+        // 分組值會寫進目標表頭，經參照取的也一樣；只看結構已經驗過的定義
+        return await planMasks.RejectAsync("definition.lines.groupBy", (input.Definition.Lines?.GroupBy ?? []).Select(k => k.FieldId).OfType<long>(), ct);
     }
 
     /// <summary>

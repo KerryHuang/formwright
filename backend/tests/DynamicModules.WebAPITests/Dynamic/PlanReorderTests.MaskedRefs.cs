@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -111,7 +112,7 @@ public abstract partial class PlanReorderTests
             await RejectedAsync(await PostFieldAsync(ItemModule, "rollup", "條件", Rollup(l["品項"], "count", null, When(l["請購單號"], "contains", "PR-"))), HttpStatusCode.BadRequest, Masked);
             await RejectedAsync(await PostFieldAsync(ItemModule, "rollup", "條件", Rollup(l["品項"], "count", null, When(l["可用量"], "lt", 10))), HttpStatusCode.BadRequest, Masked);
 
-            var note = await FieldAsync(Pr, "text", "帶入", new { });
+            var note = await FieldAsync(Pr, "textarea", "帶入", new { });
             await RejectedAsync(await PostFieldAsync(Pr, "reference", "最近檢查",
                 new { refTarget = new { kind = "module", key = Run }, fill = new { mode = "default", map = new[] { new { from = h["請購單號"], to = note } } } }), HttpStatusCode.BadRequest, Masked);
 
@@ -147,10 +148,11 @@ public abstract partial class PlanReorderTests
                      })
                 await RejectedAsync(await Admin.PostAsJsonAsync($"{Base}/checks", body), HttpStatusCode.BadRequest, Masked);
 
+            var owner = await FieldAsync(Run, "user", "處理人", new { });
             await RejectedAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{Run}/task-rules", new
             {
                 key = "t-task", name = Text("派工"), active = true, repeat = "once", trigger = new { on = "manual" }, when = When(h["請購單號"], "isNotEmpty"),
-                tasks = new[] { new { code = "a", title = Text("處理"), assigneeFieldId = h["備註"], dueOffsetDays = 0 } },
+                tasks = new[] { new { code = "a", title = Text("處理"), assigneeFieldId = owner, dueOffsetDays = 0 } },
             }), HttpStatusCode.BadRequest, Masked);
 
             await RejectedAsync(await Admin.PutAsJsonAsync($"{Base}/modules/{RunLine}/rules", new
@@ -158,18 +160,136 @@ public abstract partial class PlanReorderTests
                 rules = new[] { new { kind = "visibility", condition = When(l["可用量"], "lt", 10), targets = new[] { $"field:{l["最低量"]}" }, active = true } },
             }), HttpStatusCode.BadRequest, Masked);
 
-            var keys = JsonNode.Parse((await JsonOf(await Admin.GetAsync($"{Base}/events"))).GetRawText())!.AsArray().Select(e => (string)e!["key"]!).ToList();
-            JsonObject? copy = null;
-            foreach (var key in keys)
+            await RejectedAsync(await PostEventAsync(await SetAsync(new { lookup = new { moduleKey = Run, match = new[] { new { fieldId = h["檢查單號"], @const = "RC-0001" } }, valueFieldId = h["請購單號"], asSystem = false } })),
+                HttpStatusCode.BadRequest, Masked);
+        }
+
+        private Task<HttpResponseMessage> PostEventAsync(object set, object? when = null) => Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "t-event", name = new Dictionary<string, string> { ["zh-TW"] = "自動動作" }, sourceModuleKey = Po, active = true,
+            definition = new { trigger = new { on = "create" }, when, effects = new[] { new { code = "a", kind = "create", targetModuleKey = Pr, set = new[] { set } } } },
+        });
+
+        /// <summary>寫到請購單「備註」的一個設定值，來源由 <paramref name="source"/> 給。</summary>
+        private async Task<JsonObject> SetAsync(object source)
+        {
+            var set = JsonSerializer.SerializeToNode(source)!.AsObject();
+            set["to"] = (await IdsAsync(Pr))["備註"];
+            return set;
+        }
+
+        /// <summary>設計器的其他引用：轉換依參照到的執行紀錄分組、查表、帶值鏈都回遮罩的 400；選取限制只收下拉與布林，遮罩欄位本來就選不進去。</summary>
+        [Fact]
+        public async Task Designer_RejectsGroupingLookupAndChainOnMaskedFields()
+        {
+            await OpenAsync();
+            var (h, l) = (await IdsAsync(Run), await IdsAsync(RunLine));
+            var toRun = new { refTarget = new { kind = "module", key = Run } };
+
+            var via = await FieldAsync(PrLine, "reference", "檢查", toRun);
+            var conversion = JsonNode.Parse((await JsonOf(await Admin.GetAsync($"{Base}/conversions/pur-pr-to-po"))).GetRawText())!.AsObject();
+            async Task<HttpResponseMessage> GroupByAsync(long field, long to)
             {
-                var e = JsonNode.Parse((await JsonOf(await Admin.GetAsync($"{Base}/events/{key}"))).GetRawText())!.AsObject();
-                if (e["definition"]!["effects"]!.AsArray().SelectMany(x => x!["set"]?.AsArray() ?? []).FirstOrDefault(s => s!["from"] is JsonObject) is not { } set) continue;
-                set["from"] = new JsonObject { ["side"] = "source", ["viaFieldId"] = l["品項"], ["fieldId"] = h["請購單號"] };
-                (copy = e)["key"] = "t-event";
-                break;
+                var body = conversion.DeepClone();
+                body["definition"]!["lines"]!["groupBy"] = JsonSerializer.SerializeToNode(new[] { new { viaFieldId = via, fieldId = field, to } });
+                return await Admin.PutAsJsonAsync($"{Base}/conversions/pur-pr-to-po", body);
             }
-            copy.Should().NotBeNull();
-            await RejectedAsync(await Admin.PostAsJsonAsync($"{Base}/events", copy), HttpStatusCode.BadRequest, Masked);
+            // 分組只收單行文字。採購的表頭單號是多行，別的積木包可以宣告成單行，這裡直接改成那種設定
+            var note = await FieldAsync(Po, "text", "檢查單號", new { });
+            Db(db =>
+            {
+                db.Set<Field>().Single(x => x.Id == h["請購單號"]).Type = FieldType.Text;
+                return db.SaveForTests();
+            });
+            await RejectedAsync(await GroupByAsync(h["請購單號"], note), HttpStatusCode.BadRequest, Masked);
+            Db(db =>
+            {
+                db.Set<Field>().Single(x => x.Id == h["請購單號"]).Type = FieldType.Textarea;
+                return db.SaveForTests();
+            });
+
+            var lines = (await JsonOf(await Admin.GetAsync($"{Base}/modules/{RunLine}"))).GetProperty("id").GetInt64();
+            // 欄位自己的查表只有積木包能宣告；設計器能設的是帶值鏈裡的查表
+            object Lookup(long value) => new { moduleId = lines, match = new[] { new { fieldId = l["品項"], eqSpecial = "$self" } }, valueFieldId = value };
+            (await PostFieldAsync(ItemModule, "decimal", "查表", new { lookup = Lookup(l["供給合計"]) })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            object Table(long value) => new { defaultChain = new[] { new { lookup = Lookup(value) } } };
+            await RejectedAsync(await PostFieldAsync(ItemModule, "decimal", "查合計", Table(l["供給合計"])), HttpStatusCode.BadRequest, Masked);
+            await FieldAsync(ItemModule, "decimal", "查建議量", Table(l["建議量（庫存單位）"]));
+
+            var last = await FieldAsync(Pr, "reference", "最近檢查", toRun);
+            object Chain(long field) => new { defaultChain = new[] { new { refFieldId = last, parent = false, fieldId = field } } };
+            await RejectedAsync(await PostFieldAsync(Pr, "textarea", "帶單號", Chain(h["請購單號"])), HttpStatusCode.BadRequest, Masked);
+            await FieldAsync(Pr, "textarea", "帶備註", Chain(h["備註"]));
+
+            (await PostFieldAsync(Pr, "reference", "限制", new { refTarget = new { kind = "module", key = Run }, refGuard = new[] { new { fieldId = h["請購單號"], optionIds = new[] { 1L } } } }))
+                .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        /// <summary>
+        /// 結構本來就壞掉的定義（清單裡有 null、少了必要的鍵、欄位 Id 大到放不下）照舊回 400：遮罩檢查只看結構已經驗過的定義，不能變成 500。
+        /// </summary>
+        [Fact]
+        public async Task Designer_MalformedDefinitions_BadRequest_NotServerError()
+        {
+            await OpenAsync();
+            var (h, l) = (await IdsAsync(Run), await IdsAsync(RunLine));
+            Dictionary<string, string> Text(string s) => new() { ["zh-TW"] = s };
+            var huge = JsonNode.Parse("""{ "field": 99999999999999999999, "op": "isEmpty" }""");
+            var owner = await FieldAsync(Run, "user", "處理人", new { });
+            object Rule(object? when) => new
+            {
+                key = "t-task", name = Text("派工"), active = true, repeat = "once", trigger = new { on = "manual" }, when,
+                tasks = new[] { new { code = "a", title = Text("處理"), assigneeFieldId = owner, dueOffsetDays = 0 } },
+            };
+            object Check(object? where) => new
+            {
+                key = "t-check", name = Text("檢查"), moduleKey = RunLine, active = true,
+                definition = new { groupBy = new[] { l["品項"] }, function = "count", where, assert = new { op = "gte", limit = new { @const = 0 } }, message = Text("不足") },
+            };
+            var cases = new Dictionary<string, HttpResponseMessage>
+            {
+                ["取值鏈有 null"] = await PostEventAsync(await SetAsync(new { chain = new object?[] { null } })),
+                ["查表沒有條件"] = await PostEventAsync(await SetAsync(new { lookup = new { moduleKey = Run, valueFieldId = h["備註"], asSystem = false } })),
+                ["查表條件有 null"] = await PostEventAsync(await SetAsync(new { lookup = new { moduleKey = Run, match = new object?[] { null }, valueFieldId = h["備註"], asSystem = false } })),
+                ["自動動作條件"] = await PostEventAsync(await SetAsync(new { @const = "x" }), huge),
+                ["檢查條件"] = await Admin.PostAsJsonAsync($"{Base}/checks", Check(huge)),
+                ["任務規則條件"] = await Admin.PostAsJsonAsync($"{Base}/modules/{Run}/task-rules", Rule(huge)),
+                ["表單規則條件"] = await Admin.PutAsJsonAsync($"{Base}/modules/{RunLine}/rules",
+                    new { rules = new[] { new { kind = "visibility", condition = huge, targets = new[] { $"field:{l["最低量"]}" }, active = true } } }),
+                ["彙總條件"] = await PostFieldAsync(ItemModule, "rollup", "筆數", Rollup(l["品項"], "count", null, huge)),
+            };
+            var conversion = JsonNode.Parse((await JsonOf(await Admin.GetAsync($"{Base}/conversions/pur-pr-to-po"))).GetRawText())!;
+            conversion["definition"]!["lines"]!["groupBy"] = new JsonArray((JsonNode?)null);
+            cases["分組有 null"] = await Admin.PutAsJsonAsync($"{Base}/conversions/pur-pr-to-po", conversion);
+            foreach (var (what, res) in cases) res.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{what}：{R.Text(await res.Content.ReadAsStringAsync())}");
+        }
+
+        /// <summary>執行紀錄的宣告對不到時（不知道哪些欄位該遮），有加總對象或條件的彙總一律隱藏，純筆數照常。</summary>
+        [Fact]
+        public async Task ExistingRollups_DeclarationLost_AllAggregatesHidden()
+        {
+            await OpenAsync();
+            var item = await ItemAsync("螺絲包", 200, 500);
+            var l = await IdsAsync(RunLine);
+            var count = await FieldAsync(ItemModule, "rollup", "檢查次數", Rollup(l["品項"], "count"));
+            var sum = await FieldAsync(ItemModule, "rollup", "建議量加總", Rollup(l["品項"], "sum", l["建議量（庫存單位）"]));
+            var some = await FieldAsync(ItemModule, "rollup", "有建議次數", Rollup(l["品項"], "count", null, When(l["建議量（庫存單位）"], "gt", 0)));
+            await RunAsync();
+            await MembersAsync("採購查詢", Reader);
+            await GrantAsync(ItemModule, await GroupAsync("看品項", Reader), ["read"]);
+            async Task<List<bool>> SeenAsync()
+            {
+                var values = (await R.OkAsync(await App.AsUser(Reader).GetAsync($"{Base}/records/{item}"), HttpStatusCode.OK)).GetProperty("values");
+                return [.. new[] { count, sum, some }.Select(id => values.TryGetProperty($"f_{id}", out var v) && v.ValueKind != JsonValueKind.Null)];
+            }
+            (await SeenAsync()).Should().Equal(true, true, true);
+            Db(db =>
+            {
+                var app = db.Set<App>().Single(a => a.Key == "purchase");
+                app.PlansJson = app.PlansJson!.Replace("reorder-line.total", "reorder-line.gone", StringComparison.Ordinal);
+                return db.SaveForTests();
+            });
+            (await SeenAsync()).Should().Equal(true, false, false);
         }
     }
 }

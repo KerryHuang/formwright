@@ -32,14 +32,13 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
         var max = await policies.IntAsync(PolicyCatalog.DesignMaxRulesPerModule, null, ct);
         if (input.Count > max && input.Count > module.Rules.Count) return FieldRules.Invalid("rules", RuleMessages.TooManyRules(max));
 
-        if (await planMasks.RejectAsync("rules", input.SelectMany(r => RuleReferences.ConditionFieldIdsOf(r.Condition)), ct) is { } planMasked) return planMasked;
-
         var userIds = await modules.ListUserIdsAsync(ct);
         var errors = new Dictionary<string, MessageRef[]>();
         // 規則整批替換、沒有穩定的識別：每則既有訊息最多配給一條訊息相同的規則當「舊值」，一則舊訊息不能讓多條新規則都算沒改（§3.5）
         var unclaimed = module.Rules.OrderBy(x => x.Sequence).Select(x => x.MessageI18n).Where(m => m is not null).Select(m => m!).ToList();
         for (var i = 0; i < input.Count; i++) Check(module, input[i], i, userIds, errors, unclaimed);
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
+        if (await planMasks.RejectAsync("rules", input.SelectMany(r => RuleReferences.ConditionFieldIdsOf(r.Condition)), ct) is { } planMasked) return planMasked;
 
         // s2e §4.7 規則 2、3：新規則讓鎖定下游的重開失效時擋下
         if (module.Workflow is { } wf)

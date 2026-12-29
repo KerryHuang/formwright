@@ -48,10 +48,6 @@ public sealed class TaskRuleValidator(
             || (input.Tasks.Count > maxTasks && input.Tasks.Count > (existing?.Tasks.Count ?? 0)))
             Err("tasks", TaskRuleMessages.TasksCount(maxTasks));
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
-        var refs = input.Tasks!.Select(t => t.When).Append(input.When).OfType<JsonElement>().SelectMany(RuleReferences.ConditionFieldIdsOf)
-            .Concat(input.Tasks!.Select(t => t.DueFieldId).Append(input.Trigger!.FieldId).OfType<long>());
-        if (await planMasks.RejectAsync("when", refs, ct) is { } planMasked) return planMasked;
-
         var fields = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var userIds = await modules.ListUserIdsAsync(ct);
         if (CheckWhen(module, input.When, userIds) is { } whenError) Err("when", whenError);
@@ -83,7 +79,11 @@ public sealed class TaskRuleValidator(
             var maxRules = await policies.IntAsync(PolicyCatalog.TaskMaxRulesPerModule, module.Id, ct);
             if ((await rules.ListByModuleAsync(module.Id, ct)).Count >= maxRules) Err("moduleKey", TaskRuleMessages.TooManyRules(maxRules));
         }
-        return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;
+        if (errors.Count > 0) return ServiceResult.Invalid(errors);
+        // 遮罩檢查只看結構已經驗過的定義
+        var refs = input.Tasks!.Select(t => t.When).Append(input.When).OfType<JsonElement>().SelectMany(RuleReferences.ConditionFieldIdsOf)
+            .Concat(input.Tasks!.Select(t => t.DueFieldId).Append(input.Trigger!.FieldId).OfType<long>());
+        return await planMasks.RejectAsync("when", refs, ct);
     }
 
     private string? CheckWhen(Module module, JsonElement? when, IReadOnlySet<string> userIds)

@@ -41,7 +41,6 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
             return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["moduleKey"] = ["模組必須是啟用中的模組（獨立或明細）"] });
 
         var def = input.Definition;
-        if (await planMasks.RejectAsync("definition", PlanService.PlanMaskGuard.RefsOf(def), ct) is { } planMasked) return planMasked;
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
         if (def.Severity is not (null or CheckDefinition.SeverityWarn or CheckDefinition.SeverityBlock))
             Err("definition.severity", MessageRef.Of(MessageText.CheckSeverityInvalid));
@@ -80,7 +79,8 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
         await CheckLimitAsync(def.Assert.Limit, fields, errors, ct);
 
         if (requiredText.CheckRef(def.Message, stored?.Message, MessageRef.Of(MessageText.SubjectMessage)) is { } messageError) Err("definition.message", messageError);
-        return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;
+        // 遮罩檢查只看結構已經驗過的定義
+        return errors.Count > 0 ? ServiceResult.Invalid(errors) : await planMasks.RejectAsync("definition", PlanService.PlanMaskGuard.RefsOf(def), ct);
     }
 
     /// <summary>最上層表頭（明細的表頭、子表的表頭的表頭）；不是明細、或關係斷掉回 null。</summary>

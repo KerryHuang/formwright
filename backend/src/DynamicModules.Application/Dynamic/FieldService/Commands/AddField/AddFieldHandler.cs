@@ -34,7 +34,6 @@ public class AddFieldHandler(
         if (request.Designer && await masterDesigner.RejectAddFieldAsync(module, block.Id, request.Type, request.Config, ct) is { } rejected) return rejected;
 
         if (PlanService.PlanRunGuard.RestrictedField(module, request.Type, request.Config) is { } planRun) return planRun;
-        if (await planMasks.RejectAsync("Config", PlanService.PlanMaskGuard.RefsOf(request.Type, request.Config), ct) is { } planMasked) return planMasked;
 
         // 新增公式或彙總欄位會替既有記錄算值並寫回；Closed 的資料唯讀
         if (request.Type == FieldType.Formula && !request.MasterBase
@@ -126,6 +125,8 @@ public class AddFieldHandler(
         }
 
         if (await closureRecheck.RejectLockFillIntoEditableAsync(module, config, ct) is { } fillEditable) return fillEditable;
+        // 計畫依讀者遮住的欄位不能被引用（s4p4）：排在設定都驗過之後，結構不對的先回 400
+        if (await planMasks.RejectAsync("Config", PlanService.PlanMaskGuard.RefsOf(request.Type, config), ct) is { } planMasked) return planMasked;
 
         var now = time.Now;
         field.LabelI18n = request.Label;
