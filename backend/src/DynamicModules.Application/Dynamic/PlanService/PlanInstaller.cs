@@ -20,12 +20,23 @@ public class PlanInstaller(
         foreach (var old in PlanDeclarations.Parse(app.PlansJson))
         {
             var log = old.RunLog;
-            if (next.Plans?.FirstOrDefault(p => p.Code == old.Code)?.RunLog is { } now && now.Module == log.Module && now.Lines == log.Lines && now.Note == log.Note
+            if (next.Plans?.FirstOrDefault(p => p.Code == old.Code) is { RunLog: { } now } plan && SameMask(old, plan) && now.Module == log.Module && now.Lines == log.Lines && now.Note == log.Note
                 && now.Header.Outputs == log.Header.Outputs && now.Columns.Output == log.Columns.Output) continue;
             if (app.Modules.FirstOrDefault(m => m.Code == log.Module) is { } member && await records.AnyByModuleAsync(member.ModuleId, ct)) return old;
         }
         return null;
     }
+
+    /// <summary>
+    /// 遮罩依目前的宣告決定（D-98）：舊的供給來源要都還在、對到同一欄、看的是同一份資料，合計也要同一欄，否則舊紀錄的那一欄就變成一般欄位。新增來源可以。
+    /// 計入的狀態可以增減；整組換掉就可能是另一個狀態欄位，視同換了來源。
+    /// </summary>
+    private static bool SameMask(AppPlan old, AppPlan now) =>
+        old.RunLog.Columns.Total == now.RunLog.Columns.Total
+        && old.Supply.All(s => now.Supply.FirstOrDefault(x => x.Code == s.Code) is { } same
+            && (s.Balance, s.Measure, s.Module, s.Subject, s.Qty) == (same.Balance, same.Measure, same.Module, same.Subject, same.Qty)
+            && (s.HeaderStates is not { Count: > 0 } states || states.Intersect(same.HeaderStates ?? [], StringComparer.Ordinal).Any())
+            && now.RunLog.Columns.Supply.GetValueOrDefault(s.Code) == old.RunLog.Columns.Supply.GetValueOrDefault(s.Code));
 
     private string? _previous;
 
@@ -55,8 +66,26 @@ public class PlanInstaller(
         foreach (var plan in package.Plans ?? [])
             if (await catalog.ResolveAsync(app, plan, all, ct) is { Plan: null } broken)
                 warnings.Add($"{plan.Name.Resolve(lc)}: {messages.Get(lc, MessageText.PlanUnavailable, (broken.Broken ?? app.NameI18n).Resolve(lc))}");
+        await RenewClosedAsync(app, before, ct);
         warnings.AddRange(await CloseChangedAsync(app, ct));
         return warnings;
+    }
+
+    /// <summary>排程關著（或從沒設定過）的計畫，範圍改了就換版本號（D-99）：升版前開著的設定頁不能直接開啟，要重新讀過。不通知，本來就沒在跑。</summary>
+    private async Task RenewClosedAsync(App app, string? before, CancellationToken ct)
+    {
+        var old = PlanDeclarations.Parse(before).ToDictionary(d => d.Code, PlanFingerprint.Of, StringComparer.Ordinal);
+        var renewed = false;
+        foreach (var decl in PlanDeclarations.Parse(app.PlansJson).Where(d => d.Schedule is not null && old.TryGetValue(d.Code, out var print) && print != PlanFingerprint.Of(d)))
+        {
+            var key = PlanDeclarations.KeyOf(app.Key, decl.Code);
+            var setting = await plans.GetSettingAsync(key, ct);
+            if (setting is { Active: true }) continue;
+            if (setting is null) plans.AddSetting(setting = new PlanSetting { PlanKey = key, AppId = app.Id });
+            setting.TouchRowVersion();
+            renewed = true;
+        }
+        if (renewed) await uow.CommitAsync(ct);
     }
 
     /// <summary>開著的排程，計畫範圍和開啟當時不同就關掉（保留時間與執行身分）並通知系統管理員；回給結果頁看的說明。</summary>
