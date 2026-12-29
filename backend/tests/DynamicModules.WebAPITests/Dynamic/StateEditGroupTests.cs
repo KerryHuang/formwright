@@ -240,6 +240,47 @@ public partial class StateEditGroupTests(TestApp app) : IClassFixture<TestApp>
             .StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
+    /// <summary>#561：值裡有重複的屬性名稱（<c>{"id":1,"id":1}</c>）是壞掉的輸入，要回格式錯誤或照鎖擋下，不能變成 500。</summary>
+    [Fact]
+    public async Task Duplicate_property_names_are_rejected_not_500_561()
+    {
+        var d = await SetupAsync();
+        var sales03 = app.AsUser("sales03");
+        var id = (await CreateAsync(sales03, d, "重複鍵")).GetProperty("id").GetInt64();
+        (await sales03.PostAsync($"{Base}/records/{id}/attachments/{d.AttachmentId}", Form())).StatusCode.Should().Be(HttpStatusCode.Created);
+        async Task<HttpResponseMessage> SendAsync(HttpClient c)
+        {
+            var version = (await GetAsync(_admin, id)).GetProperty("rowVersion").GetString();
+            return await c.PutAsync($"{Base}/records/{id}", new StringContent(
+                $$"""{ "values": { "f_{{d.AttachmentId}}": [ { "id": 1, "id": 1 } ] }, "rowVersion": "{{version}}" }""", System.Text.Encoding.UTF8, "application/json"));
+        }
+
+        (await SendAsync(sales03)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await MoveAsync(d, id, d.Submitted);
+        await ShouldBeStateForbidden(await SendAsync(sales03), "已送出");
+        (await SendAsync(app.AsUser("manager01"))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>#561：多選欄位在每次存檔都會比「有沒有改到」，同樣不能 500。</summary>
+    [Fact]
+    public async Task Duplicate_property_names_in_multi_choice_are_a_format_error_561()
+    {
+        var key = await CreateModule(_admin);
+        var multi = await AddField(_admin, key, "multiEnum");
+        var option = await OptionAsync(multi.Id, "甲");
+        await Activate(_admin, key);
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/records",
+            new { values = new Dictionary<string, object> { [await TitleKey(_admin, key)] = "t", [multi.Key] = new[] { $"opt_{option}" } } });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var record = await JsonOf(created);
+
+        var res = await _admin.PutAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}", new StringContent(
+            $$"""{ "values": { "{{multi.Key}}": [ { "id": 1, "id": 1 } ] }, "rowVersion": "{{record.GetProperty("rowVersion").GetString()}}" }""",
+            System.Text.Encoding.UTF8, "application/json"));
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+    }
+
     /// <summary>T-GR11 刪除一起管（U-02）：有刪除權的 sales03 刪自己的草稿 200；刪自己已送出的 403。</summary>
     [Fact]
     public async Task Delete_is_governed_by_the_same_list()

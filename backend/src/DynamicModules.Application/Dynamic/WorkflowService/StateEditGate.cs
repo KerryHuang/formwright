@@ -202,7 +202,7 @@ public sealed class StateEditGate(
         {
             (JsonValueKind.String, JsonValueKind.String) => x.Value.GetString() == y.Value.GetString(),
             (JsonValueKind.Number, JsonValueKind.Number) => x.Value.TryGetDecimal(out var dx) && y.Value.TryGetDecimal(out var dy) && dx == dy,
-            (JsonValueKind.Array, JsonValueKind.Array) => EventService.EventFactLock.SameArray(x.Value, y.Value),
+            (JsonValueKind.Array, JsonValueKind.Array) => Domain.FieldTypes.JsonContent.SameArray(x.Value, y.Value),
             _ => x.Value.GetRawText() == y.Value.GetRawText(),
         };
     }

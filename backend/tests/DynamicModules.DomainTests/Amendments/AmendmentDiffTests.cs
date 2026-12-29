@@ -61,6 +61,22 @@ public class AmendmentDiffTests
         diff.Details["line"].Modified.Should().BeEmpty();
     }
 
+    /// <summary>值比內容不比原文（#561）：快照一邊是保存的 JSON（跳脫非 ASCII），陣列不看多選的順序。</summary>
+    [Theory]
+    [InlineData("\"急件\"", "\"\\u6025\\u4ef6\"", true)]
+    [InlineData("\"A&B\"", "\"A\\u0026B\"", true)]
+    [InlineData("\"急件\"", "\"緊急\"", false)]
+    [InlineData("[\"急件\",\"緊急\"]", "[ \"\\u7dca\\u6025\", \"\\u6025\\u4ef6\" ]", true)]
+    [InlineData("[\"急件\"]", "[\"緊急\"]", false)]
+    [InlineData("[{\"id\":\"a\",\"name\":\"圖.pdf\"}]", "[{\"name\":\"\\u5716.pdf\",\"id\":\"a\"}]", true)]
+    [InlineData("[{\"id\":\"a\"},{\"id\":\"b\"}]", "[{\"id\":\"b\"},{\"id\":\"a\"}]", false)]
+    public void ValuesComparedByContent_561(string old, string now, bool same)
+    {
+        static JsonElement? P(string json) => JsonDocument.Parse(json).RootElement.Clone();
+        var diff = AmendmentDiff.Compute(Snap(new() { ["a"] = P(old) }), Snap(new() { ["a"] = P(now) }), NoIgnore, NoLineIgnore);
+        diff.Header.Should().HaveCount(same ? 0 : 1);
+    }
+
     [Fact]
     public void MissingKeyEqualsNull()
     {

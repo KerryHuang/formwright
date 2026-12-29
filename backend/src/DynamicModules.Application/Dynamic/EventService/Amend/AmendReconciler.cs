@@ -138,7 +138,7 @@ public sealed class AmendReconciler(
         : v is { ValueKind: JsonValueKind.String } s && decimal.TryParse(s.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d
         : null;
 
-    /// <summary>兩個值相同：數值欄位以 decimal 比（不看小數位數），字串照字串比（"001" 與 "1" 不同），其餘比原文；沒有值與 null 相同。</summary>
+    /// <summary>兩個值相同：數值欄位以 decimal 比（不看小數位數），字串與陣列比內容（"001" 與 "1" 不同），其餘比原文；沒有值與 null 相同。</summary>
     private static bool Same(Field field, JsonElement? a, JsonElement? b)
     {
         var x = a is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ? a : null;
@@ -146,6 +146,7 @@ public sealed class AmendReconciler(
         if (x is null || y is null) return x is null && y is null;
         if (TraceService.TraceTotalCalculator.IsNumeric(field) && Number(x) is { } dx && Number(y) is { } dy) return dx == dy;
         if (x.Value.ValueKind == JsonValueKind.String && y.Value.ValueKind == JsonValueKind.String) return x.Value.GetString() == y.Value.GetString();
+        if (x.Value.ValueKind == JsonValueKind.Array && y.Value.ValueKind == JsonValueKind.Array) return Domain.FieldTypes.JsonContent.SameArray(x.Value, y.Value);
         return x.Value.GetRawText() == y.Value.GetRawText();
     }
 

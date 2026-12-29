@@ -80,6 +80,9 @@ public static class AmendmentDiff
         if (a is null || b is null) return a is null && b is null;
         if (a.Value.ValueKind == JsonValueKind.Number && b.Value.ValueKind == JsonValueKind.Number
             && a.Value.TryGetDecimal(out var x) && b.Value.TryGetDecimal(out var y)) return x == y;
+        // 快照存的是跳脫過的 JSON，不能比原文（#561）
+        if (a.Value.ValueKind == JsonValueKind.String && b.Value.ValueKind == JsonValueKind.String) return a.Value.GetString() == b.Value.GetString();
+        if (a.Value.ValueKind == JsonValueKind.Array && b.Value.ValueKind == JsonValueKind.Array) return FieldTypes.JsonContent.SameArray(a.Value, b.Value);
         return a.Value.GetRawText() == b.Value.GetRawText();
     }
 }

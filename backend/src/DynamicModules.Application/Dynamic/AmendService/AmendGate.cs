@@ -37,7 +37,7 @@ public static class AmendGate
             (JsonValueKind.String, JsonValueKind.String) => x.Value.GetString() == y.Value.GetString(),
             // 超出 decimal 範圍的輸入（如 1e30）比不了就算不同，不丟例外（保存值都過了數字驗證）
             (JsonValueKind.Number, JsonValueKind.Number) => x.Value.TryGetDecimal(out var dx) && y.Value.TryGetDecimal(out var dy) && dx == dy,
-            (JsonValueKind.Array, JsonValueKind.Array) => EventService.EventFactLock.SameArray(x.Value, y.Value),
+            (JsonValueKind.Array, JsonValueKind.Array) => Domain.FieldTypes.JsonContent.SameArray(x.Value, y.Value),
             _ => x.Value.GetRawText() == y.Value.GetRawText(),
         };
     }

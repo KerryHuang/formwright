@@ -87,6 +87,13 @@ public class RawTextCompareTests
         { """[{"id":"a","name":"圖面.pdf"}]""", """[{"id":"a","name":"合約.pdf"}]""", false },
         { """[{"id":"a"},{"id":"b"}]""", """[{"id":"b"},{"id":"a"}]""", false },
         { """[{"id":"a"}]""", """[{"id":"a","size":1}]""", false },
+        { """[{"size":1.0,"ok":true}]""", """[{"size":1,"ok":true}]""", true },
+        { """[{"ok":true}]""", """[{"ok":false}]""", false },
+        { """[["a","b"],null]""", """[["a","b"],null]""", true },
+        // 重複的屬性名稱：不丟例外、一律算不同，交給後面的格式驗證
+        { """[{"id":1,"id":1}]""", """[{"id":1}]""", false },
+        { """[{"id":1,"id":1}]""", """[{"id":1,"id":1}]""", false },
+        { """[{"id":1}]""", """[{"id":1,"id":1}]""", false },
     };
 
     [Theory]
