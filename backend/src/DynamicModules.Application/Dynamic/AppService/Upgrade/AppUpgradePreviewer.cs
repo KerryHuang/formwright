@@ -963,7 +963,7 @@ public sealed class AppUpgradePreviewer(
     }
 
     /// <summary>
-    /// 新版裡「新物件」用到的群組代號（審查 S4、S5）：新模組的權限、沒有對照列的欄位例外與選項範圍、新報表的分享、新貢獻的權限。
+    /// 新版裡「新物件」用到的群組代號（審查 S4、S5）：新模組的權限、沒有對照列的欄位例外與選項範圍、新報表的分享、新貢獻的權限、整合事件新通知的群組。
     /// 略過的、失效的群組只在這些地方用得到時才列在群組段。
     /// </summary>
     private static HashSet<string> NewObjectGroups(AppPackageData n, App app, AppBindings bindings)
@@ -980,8 +980,15 @@ public sealed class AppUpgradePreviewer(
             used.UnionWith(c.Permissions.Select(p => p.Group));
             used.UnionWith(c.FieldAccess.Select(a => a.Group));
         }
+        // 整合事件新通知的群組（#385）：已套用的宣告裡沒有的才算，沒勾到的整合宣告不會前進，下次照樣列得出來
+        var applied = Integrations.IntegrationDeclarations.Parse(app.IntegrationsJson).ToDictionary(d => d.Code, NotifyGroups, StringComparer.Ordinal);
+        foreach (var d in n.Integrations) used.UnionWith(NotifyGroups(d).Except(applied.GetValueOrDefault(d.Code) ?? []));
         return used;
     }
+
+    /// <summary>整合的事件在不能自動調整時通知的群組代號。</summary>
+    internal static HashSet<string> NotifyGroups(AppIntegrationDecl decl) =>
+        decl.Events.SelectMany(e => e.Amend?.Notify?.Groups ?? []).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// 還沒建進來、之後可能再套的東西用到的群組代號（#95 S9：沒勾到而記成略過的群組要能再選）：

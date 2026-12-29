@@ -48,11 +48,11 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         }
         """;
 
-    private static string JobPackage(string version, string[] notify, string name = "確認建作業") => $$"""
+    private static string JobPackage(string version, string[] notify, string name = "確認建作業", string more = "") => $$"""
         {
           "format": "formwright-app", "formatVersion": 18,
           "manifest": { "id": "{{Job}}", "version": "{{version}}", "name": { "zh-TW": "通知測試" } },
-          "groups": [ { "code": "gx", "name": { "zh-TW": "甲組" } }, { "code": "gy", "name": { "zh-TW": "乙組" } }, { "code": "idle", "name": { "zh-TW": "還沒用到的組" } } ],
+          "groups": [ { "code": "gx", "name": { "zh-TW": "甲組" } }, { "code": "gy", "name": { "zh-TW": "乙組" } }, { "code": "idle", "name": { "zh-TW": "還沒用到的組" } }{{more}} ],
           "integrations": [ { "code": "fromSrc", "name": { "zh-TW": "來源單據" }, "onPartnerClosed": "skip",
             "with": [ { "id": "{{Src}}", "modules": ["doc", "line"] } ],
             "fields": [ { "module": "job", "block": "main", "code": "srcLine", "type": "reference", "label": { "zh-TW": "來源明細" },
@@ -259,6 +259,62 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         version.Should().Be("1.0.0");
     }
 
+    /// <summary>新版新增、只有整合通知用到的群組：勾了整合就要建出來，不能靜默變成不通知任何人。</summary>
+    [Fact]
+    public async Task ChangedCodes_ToAGroupAddedByTheNewVersion_CreatesIt()
+    {
+        await SetupAsync();
+        await ImportAsync(JobPackage("1.1.0", ["gx", "gnew"], more: """, { "code": "gnew", "name": { "zh-TW": "新版加的組" } }"""));
+
+        await UpgradeOkAsync();
+
+        var made = _rig.Db(db => db.Set<PermissionGroup>().AsNoTracking().ToList()).Single(g => g.NameI18n.Resolve("zh-TW") == "新版加的組").Id;
+        Notify().Should().BeEquivalentTo([X, made]);
+    }
+
+    /// <summary>對應的群組刪掉後，新版的整合改成通知它：群組段要列出來讓人重新對應，不能直接當沒有。</summary>
+    [Fact]
+    public async Task ChangedCodes_ToAGroupWhoseMappingWasDeleted_CanBeMappedAgain()
+    {
+        await SetupAsync();
+        await RemapAsync("idle", Other);
+        var y = Y;
+        await DeleteGroupAsync(Other);
+        await ImportAsync(JobPackage("1.1.0", ["idle"]));
+        var body = new Dictionary<string, object> { ["idle"] = new { mode = "map", groupId = y } };
+        var preview = await JsonOf(await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade/preview", new { groupMap = body }));
+        preview.GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("code").GetString()).Should().Contain("idle");
+
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade", new { token = preview.GetProperty("token").GetString(), items = new[] { ItemId }, groupMap = body });
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+        Notify().Should().Equal(y);
+    }
+
+    /// <summary>舊版刪群組留下的失效 Id、又沒有登記：不能當成客戶改過，新版改了通知對象照樣能套。</summary>
+    [Fact]
+    public async Task OldRowsWithoutTheRecord_LeftoverOfADeletedGroup_IsNotAChange()
+    {
+        await SetupAsync();
+        var (x, y) = (X, Y);
+        await DeleteGroupAsync(x);
+        SetNotify(x);
+        ForgetTheRecord();
+        await ImportAsync(JobPackage("1.1.0", ["gy"]));
+
+        await UpgradeOkAsync();
+
+        Notify().Should().Equal(y);
+    }
+
+    private void ForgetTheRecord() => _rig.Db(db =>
+    {
+        var row = db.Set<AppIntegration>().Single(i => i.Code == "fromSrc");
+        var items = JsonNode.Parse(row.ItemsJson!)!.AsObject();
+        items.Remove("notifyGroups");
+        row.ItemsJson = items.ToJsonString();
+    });
+
     /// <summary>登記是這次才加的：舊資料的 ItemsJson 沒有它，現值等於宣告的對應就當成沒改過。</summary>
     [Theory]
     [InlineData(true)]
@@ -266,13 +322,7 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
     public async Task OldRowsWithoutTheRecord_CompareWithTheDeclaration(bool untouched)
     {
         await SetupAsync();
-        _rig.Db(db =>
-        {
-            var row = db.Set<AppIntegration>().Single(i => i.Code == "fromSrc");
-            var items = JsonNode.Parse(row.ItemsJson!)!.AsObject();
-            items.Remove("notifyGroups");
-            row.ItemsJson = items.ToJsonString();
-        });
+        ForgetTheRecord();
         if (!untouched) SetNotify(Other);
         await ImportAsync(JobPackage("1.1.0", ["gy"]));
 

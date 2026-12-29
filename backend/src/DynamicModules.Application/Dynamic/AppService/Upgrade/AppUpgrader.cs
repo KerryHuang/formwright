@@ -876,6 +876,10 @@ public sealed class AppUpgrader(
             else if (isNew && ListedOwner(item) is { } owner && selected.Contains(owner) && !ctx.C.ContainsKey(owner))
                 Collect(item, null);
         }
+        // 整合項目存的是宣告原文（群組代號），GroupRefs 只認 id：另外換成 id 算進來，只有整合通知用到的新群組才建得出來（#385）
+        foreach (var d in ctx.New.Integrations.Where(d => selected.Contains($"integration:{d.Code}")))
+            foreach (var code in AppUpgradePreviewer.NotifyGroups(d))
+                if (ctx.PackageGroups.GetValueOrDefault(code) is { } id) used.Add(id);
         return used;
     }
 

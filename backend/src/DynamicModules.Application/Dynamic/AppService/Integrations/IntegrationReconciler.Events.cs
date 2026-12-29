@@ -42,9 +42,9 @@ public partial class IntegrationReconciler
                 if (!old.Events.Contains(e.Code)) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
                 if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId, old))
                     return Why(MessageText.IntegrationEventChanged, e.Code);
-                NoteNotify(created, e.Code, InstalledNotify(old, existing, NotifyOf(fitted)));
+                NoteNotify(created, e.Code, InstalledNotify(old, existing, NotifyOf(fitted), world.LiveGroups));
                 var kept = KeepNotifyGroups(KeepPolicies(input, existing), existing, world.LiveGroups);
-                var written = WrittenNotify(old, existing, kept, input);
+                var written = WrittenNotify(old, existing, kept, input, world.LiveGroups);
                 // 舊版刪群組時沒清的殘留（#544）：調和時順手清掉並登記，不等下次改寫事件
                 if (existing.Definition.Amend is { NotifyGroupIds: { } notify } amend && !notify.All(world.LiveGroups.Contains))
                 {
@@ -122,7 +122,7 @@ public partial class IntegrationReconciler
     }
 
     /// <summary>
-    /// 客戶的業務政策（s2g4，鐵則 2；同超轉容許 D-08）：佔用效果的 onShort、檢查的等級、排程觸發的時間、變更調和的通知群組在設計器可改，比對宣告時不算定義衝突，
+    /// 客戶的業務政策（s2g4，鐵則 2；同超轉容許 D-08）：佔用效果的 onShort、檢查的等級、排程觸發的時間在設計器可改，變更調和的通知群組會隨群組對應與刪群組改變，比對宣告時不算定義衝突，
     /// 照宣告覆寫時保留現值。
     /// </summary>
     private static EventDefinition WithoutPolicies(EventDefinition d) => d with
@@ -163,15 +163,15 @@ public partial class IntegrationReconciler
     }
 
     /// <summary>
-    /// 整合上次寫進這個事件的通知群組。沒有登記的舊資料：現值等於宣告（依目前的群組對應）才認定沒改過；認不出來回 null。
+    /// 整合上次寫進這個事件的通知群組。沒有登記的舊資料：現值扣掉已刪除的群組後等於宣告（依目前的群組對應）才認定沒改過；認不出來回 null。
     /// </summary>
-    private static List<long>? InstalledNotify(IntegrationItems items, ModuleEvent existing, List<long>? declared) =>
+    private static List<long>? InstalledNotify(IntegrationItems items, ModuleEvent existing, List<long>? declared, IReadOnlySet<long> living) =>
         items.NotifyGroups.TryGetValue(existing.Key, out var noted) ? noted
-            : SameGroups(existing.Definition.Amend?.NotifyGroupIds, declared) ? declared ?? [] : null;
+            : SameGroups(Living(existing.Definition.Amend?.NotifyGroupIds, living), declared) ? declared ?? [] : null;
 
     /// <summary>寫回事件之後要登記的群組：寫的是宣告的對應就登記它；保留客戶改過的值時登記不變。</summary>
-    private static List<long>? WrittenNotify(IntegrationItems items, ModuleEvent existing, EventInput written, EventInput declared) =>
-        SameGroups(NotifyOf(written), NotifyOf(declared)) ? NotifyOf(declared) : InstalledNotify(items, existing, NotifyOf(declared));
+    private static List<long>? WrittenNotify(IntegrationItems items, ModuleEvent existing, EventInput written, EventInput declared, IReadOnlySet<long> living) =>
+        SameGroups(NotifyOf(written), NotifyOf(declared)) ? NotifyOf(declared) : InstalledNotify(items, existing, NotifyOf(declared), living);
 
     /// <summary>
     /// 升級時的通知群組三方判斷（v4 修正輪主控裁決 5）：新舊宣告的代號沒變，保留現值；變了而客戶沒改過，用新宣告的；兩邊都改過是衝突（回 null）。
@@ -184,7 +184,7 @@ public partial class IntegrationReconciler
         static IReadOnlyCollection<string> Codes(AppEvent? e) => e?.Amend?.Notify?.Groups ?? [];
         if (Codes(declared).ToHashSet(StringComparer.Ordinal).SetEquals(Codes(previous))) return KeepNotify(input, existing, living);
         var before = Codes(previous).Where(mapped.ContainsKey).Select(c => mapped[c]).ToList();
-        return InstalledNotify(old, existing, before) is { } installed
+        return InstalledNotify(old, existing, before, living) is { } installed
             && SameGroups(Living(existing.Definition.Amend?.NotifyGroupIds, living), Living(installed, living)) ? input : null;
     }
 
