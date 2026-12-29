@@ -73,6 +73,8 @@ public class OpenAppBenchmarkTests(ITestOutputHelper output)
                 var integrations = p["integrations"]!.AsArray();
                 foreach (var g in integrations.Where(i => (string?)i!["code"] is "fromInventory" or "fromReceipt" or "fromSalesInventory" or "fromReceiptPurchase").ToList()) integrations.Remove(g);
             });
+            // 新版採購的整合與補貨計畫引用舊版庫存沒有的模組；同 BuiltinAutoUpgradeTests 換成先前上線的版本
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "purchase-3.3.0.json"), Path.Combine(oldDir, "purchase.app.json"), overwrite: true);
             var catalog = AppCatalog.Load(oldDir);
             using var old = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };
             await OpenAsync(old.AsUser(), "inventory");

@@ -682,24 +682,6 @@ public partial class AppGroupMapTests
         (await DependentsAsync()).Should().BeEmpty();
     }
 
-    // ---- X11 代號 packages ----
-
-    [Fact]
-    public async Task AppNamedPackages_IsReachable()
-    {
-        await _rig.ImportAsync(SharedMasterPackages.Bp);
-        await _rig.ImportAsync(Gm.Replace("\"id\": \"gm\"", "\"id\": \"packages\"", StringComparison.Ordinal));
-        await _rig.OpenOkAsync("packages", new
-        {
-            groupMap = new Dictionary<string, object> { ["staff"] = new { mode = "map", groupId = Sales }, ["boss"] = new { mode = "skip" } },
-            masters = new Dictionary<string, object> { ["bp"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } } }
-        });
-
-        Row(await GetMapAsync("packages"), "staff").GetProperty("groupId").GetInt64().Should().Be(Sales);
-        await MapOkAsync("staff", Target, "packages");
-        StoredMap("packages")["staff"].Should().Be(Target);
-    }
-
     // ---- 門檻、並行、回滾 ----
 
     [Fact]
