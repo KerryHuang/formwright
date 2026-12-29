@@ -79,7 +79,7 @@ public partial class IntegrationReconciler
         foreach (var e in decl.Events.Where(e => items.Events.Contains(e.Code)))
             if (await events.GetByKeyAsync(e.Code, ct) is { } existing && AppEffectsCodec.ToInput(e, world.Lookups([])).Input is { } declared
                 && (await FitFromStatesAsync(declared, e.Code, ct)).Input is { } input   // 和安裝、調和同一套正規化（D-52，審查 R9）
-                && world.ModuleIds.TryGetValue(e.Source, out var sourceId) && EventConflicts(existing, input, sourceId, items))
+                && world.ModuleIds.TryGetValue(e.Source, out var sourceId) && EventConflicts(existing, input, sourceId, items, world.LiveGroups))
                 return Why(MessageText.IntegrationEventConflict, e.Code);
         foreach (var c in decl.Checks.Where(c => items.Checks.Contains(c.Code)))
             if (await checks.GetByKeyAsync(c.Code, ct) is { } existing && AppEffectsCodec.ToInput(c, world.Lookups([])).Input is { } input && CheckConflicts(existing, input))

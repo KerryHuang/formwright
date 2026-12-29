@@ -22,5 +22,23 @@
     "en-US": "\"{0}\"",
     "th": "\"{0}\"",
     "vi": "\"{0}\""
+  },
+  "IntegrationRewireFailed": {
+    "zh-TW": "整合「{0}」引用的欄位換了來源，改接失敗，整合維持停用：{1}",
+    "en-US": "A field used by integration \"{0}\" now comes from another source; switching to it failed and the integration stays off: {1}",
+    "th": "ฟิลด์ที่การเชื่อมต่อ \"{0}\" ใช้เปลี่ยนแหล่งที่มาแล้ว แต่สลับไม่สำเร็จ การเชื่อมต่อยังคงปิดอยู่: {1}",
+    "vi": "Trường mà tích hợp \"{0}\" dùng đã đổi nguồn nhưng chuyển sang nguồn mới không thành công, tích hợp vẫn tắt: {1}"
+  },
+  "IntegrationRewireKept": {
+    "zh-TW": "整合「{0}」的欄位「{1}」設定被改過，沒有跟著換成新的來源欄位，請自行檢查",
+    "en-US": "Field \"{1}\" of integration \"{0}\" was customized, so it was not switched to the new source field; please check it",
+    "th": "ฟิลด์ \"{1}\" ของการเชื่อมต่อ \"{0}\" ถูกปรับแต่งไว้ จึงไม่ได้เปลี่ยนไปใช้ฟิลด์แหล่งที่มาใหม่ โปรดตรวจสอบเอง",
+    "vi": "Trường \"{1}\" của tích hợp \"{0}\" đã được tùy chỉnh nên không chuyển sang trường nguồn mới; hãy tự kiểm tra"
+  },
+  "IntegrationRewireUnreadable": {
+    "zh-TW": "整合「{0}」的登記讀不出來，引用的欄位換了來源但沒有跟著改接，請檢查這個整合",
+    "en-US": "The registration of integration \"{0}\" cannot be read, so it was not switched to the new source field; please check this integration",
+    "th": "อ่านข้อมูลการลงทะเบียนของการเชื่อมต่อ \"{0}\" ไม่ได้ จึงไม่ได้เปลี่ยนไปใช้ฟิลด์แหล่งที่มาใหม่ โปรดตรวจสอบการเชื่อมต่อนี้",
+    "vi": "Không đọc được đăng ký của tích hợp \"{0}\" nên không chuyển sang trường nguồn mới; hãy kiểm tra tích hợp này"
   }
 }

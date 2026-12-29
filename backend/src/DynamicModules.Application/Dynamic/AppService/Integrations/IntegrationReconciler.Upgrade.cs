@@ -82,7 +82,9 @@ public partial class IntegrationReconciler
             {
                 if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || existing.SourceModuleId != sourceId) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
                 // 沒衝突但來源狀態比宣告少（夥伴補回當初略過的狀態）也要更新帶回，否則略過登記會在這輪消失（複審 N2）
-                if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId, old) && Serialize(existing.NameI18n) == Serialize(input.Name)
+                // 通知對象同理：升級是客戶勾選套用的，和宣告不同（群組重新對應、失效的群組）就照宣告更新（#544）
+                if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId, old, world.LiveGroups)
+                               && Serialize(existing.Definition.Amend?.NotifyGroupIds) == Serialize(input.Definition.Amend?.NotifyGroupIds) && Serialize(existing.NameI18n) == Serialize(input.Name)
                                && Serialize(existing.Definition.Trigger.FromStates) == Serialize(input.Definition.Trigger.FromStates))) { next.Events.Add(e.Code); continue; }
                 r = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing) with { Active = existing.Active }, FromPackage: true), ct);
             }

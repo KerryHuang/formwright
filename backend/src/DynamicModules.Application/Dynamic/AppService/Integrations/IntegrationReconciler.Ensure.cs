@@ -29,12 +29,18 @@ public partial class IntegrationReconciler
         }
 
         await savepoint.RollbackAsync(ct);
+        await BlockAsync(ownerId, decl, failure, ct);
+        return $"整合「{decl.Name.Resolve(requestLocale.Current)}」無法啟用：{failure}";
+    }
+
+    /// <summary>標 Blocked、記原因並停用全部項目；在回滾之後呼叫，重新讀整合列。</summary>
+    private async Task BlockAsync(long ownerId, AppIntegrationDecl decl, string failure, CancellationToken ct)
+    {
         var fresh = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == ownerId && r.Code == decl.Code);
         fresh.Status = IntegrationStatus.Blocked;
         fresh.Reason = failure;
         await uow.CommitAsync(ct);
         await SetActiveAsync(IntegrationItems.Parse(fresh.ItemsJson), decl, false, ct);
-        return $"整合「{decl.Name.Resolve(requestLocale.Current)}」無法啟用：{failure}";
     }
 
     /// <summary>回 null 代表成功（已寫入 ItemsJson、Installed、Status），否則是失敗原因（呼叫端負責回滾）。</summary>

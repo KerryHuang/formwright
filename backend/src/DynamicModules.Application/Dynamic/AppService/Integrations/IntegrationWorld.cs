@@ -20,6 +20,8 @@ internal sealed class IntegrationWorld
     public Dictionary<long, Field> Fields { get; } = new();
     /// <summary>擁有者的套件群組代號 → 開啟時對應的群組 Id（升級基準的群組對應；略過的、之後刪掉的群組不列）。事件 amend.notify 用（s2f §6.1）。</summary>
     public Dictionary<string, long> GroupIds { get; } = new(StringComparer.Ordinal);
+    /// <summary>此刻還在的群組；事件現況裡不在這裡面的通知對象是失效的（#544，舊版刪群組時沒清）。</summary>
+    public IReadOnlySet<long> LiveGroups { get; private set; } = new HashSet<long>();
 
     public AppReportCodec.Lookups Lookups(HashSet<string> used) => new(
         code => ModuleKeys.GetValueOrDefault(code),
@@ -93,12 +95,12 @@ internal sealed class IntegrationWorld
         }
 
         if (await Add(owner, "", null) is { } ownerProblem) return (null, ownerProblem);
+        world.LiveGroups = (await permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
         if (await apps.GetBaselineAsync(owner.Id, ct) is { } baseline)
         {
             // 刪掉的群組已從安裝的事件移除（#544）：宣告解析出來也要拿掉，否則整合會被判成「定義被改過」
-            var groups = (await permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
             foreach (var (code, id) in System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long?>>(baseline.GroupMapJson) ?? [])
-                if (id is { } groupId && groups.Contains(groupId)) world.GroupIds[code] = groupId;
+                if (id is { } groupId && world.LiveGroups.Contains(groupId)) world.GroupIds[code] = groupId;
         }
         foreach (var w in decl.With)
         {

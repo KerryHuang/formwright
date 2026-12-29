@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Amendments;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
@@ -177,5 +178,94 @@ public sealed class NotifyGroupDeleteIntegrationTests : OrderWorkorderKit
         var after = TheEvent();
         after.Active.Should().BeTrue();
         after.Definition.Amend!.NotifyGroupIds.Should().NotBeNull().And.BeEmpty();
+    }
+
+    private const long Gone = 999999;
+
+    private List<long>? Notify() => TheEvent().Definition.Amend!.NotifyGroupIds;
+
+    /// <summary>直接造出資料庫的狀態：事件現在記的通知群組，與擁有者（production）升級基準把套件群組對應到的 Id。</summary>
+    private void Arrange(long[] current, long mapped) => _sales.Db(db =>
+    {
+        var e = db.Set<ModuleEvent>().Single(x => x.Key == Event);
+        e.Definition = e.Definition with { Amend = e.Definition.Amend! with { NotifyGroupIds = [.. current] } };
+        var owner = db.Set<App>().Single(a => a.Key == "production").Id;
+        var baseline = db.Set<AppBaseline>().Single(b => b.AppId == owner);
+        var map = JsonNode.Parse(baseline.GroupMapJson)!.AsObject();
+        foreach (var code in map.Where(x => x.Value is not null).Select(x => x.Key).ToList()) map[code] = mapped;
+        baseline.GroupMapJson = map.ToJsonString();
+        return db.SaveChanges();
+    });
+
+    private async Task<long> GroupAsync(string name) =>
+        (await JsonOf(await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name, locale = "zh-TW" }))).GetProperty("id").GetInt64();
+
+    private async Task ReopenPartnerAsync()
+    {
+        await _sales.CloseAsync("sales");
+        (await _admin.PostAsync($"{Base}/apps/sales/reopen", null)).EnsureSuccessStatusCode();
+    }
+
+    private (string Status, string? Reason) Row() => _sales.Db(db =>
+    {
+        var row = db.Set<AppIntegration>().AsNoTracking().ToList().Single(x => x.ItemsJson.Contains($"\"{Event}\""));
+        return (row.Status, (string?)row.Reason);
+    });
+
+    /// <summary>舊版刪群組時沒清事件：事件與升級基準都留著不存在的 Id，下一次調和要照常啟用並把失效的 Id 清掉。</summary>
+    [Fact]
+    public async Task StaleNotifyGroup_LeftByOlderVersion_StaysActive_AndIsCleaned_544()
+    {
+        await OpenAsync();
+        Arrange([Gone], Gone);
+
+        await ReopenPartnerAsync();
+
+        Row().Should().Be((IntegrationStatus.Active, (string?)null));
+        TheEvent().Active.Should().BeTrue();
+        Notify().Should().NotBeNull().And.BeEmpty();
+    }
+
+    /// <summary>升級時把套件群組重新對應到新群組，但事件還沒套用：宣告有新群組、現況是空的或只剩失效的，都不算客戶改過，也不替客戶加對象。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GroupRemapped_EventNotUpdatedYet_StaysActive_AndIsNotFilledIn_544(bool stale)
+    {
+        await OpenAsync();
+        Arrange(stale ? [Gone] : [], await GroupAsync("新通知群組"));
+
+        await ReopenPartnerAsync();
+
+        Row().Should().Be((IntegrationStatus.Active, (string?)null));
+        Notify().Should().NotBeNull().And.BeEmpty();
+    }
+
+    /// <summary>還有效的對象保留，只拿掉失效的。</summary>
+    [Fact]
+    public async Task StaleAndLiveNotifyGroups_KeepsLive_544()
+    {
+        await OpenAsync();
+        var live = Notify()!.Single();
+        Arrange([Gone, live], live);
+
+        await ReopenPartnerAsync();
+
+        Row().Should().Be((IntegrationStatus.Active, (string?)null));
+        Notify().Should().Equal(live);
+    }
+
+    /// <summary>不放寬：現況有宣告沒列的現存群組，照舊判定義被改過。</summary>
+    [Fact]
+    public async Task LiveGroupNotDeclared_StillConflicts_544()
+    {
+        await OpenAsync();
+        var live = Notify()!.Single();
+        Arrange([live, await GroupAsync("另加的群組")], live);
+
+        await ReopenPartnerAsync();
+
+        Row().Status.Should().Be(IntegrationStatus.Blocked);
+        Row().Reason.Should().Contain(Event);
     }
 }

@@ -417,42 +417,18 @@ public partial class TraceTotalPackageTests
     [Fact]
     public async Task Upgrade_FieldMoved_ReferrerInAnotherAppFollows_557()
     {
-        const string watch = "ttWatch", post = "tt-watch-post";
-        const string extra = """{ "module": "hand", "block": "main", "code": "extra", "type": "text", "label": { "zh-TW": "extra" }, "config": {} }""";
-        static string Note(string code) => $$"""{ "module": "task", "block": "main", "code": "{{code}}", "type": "text", "label": { "zh-TW": "{{code}}" }, "config": {} }""";
-        static string Partner(string version, string c, string d)
-        {
-            var root = JsonNode.Parse(BasisPartner(version))!;
-            root["integrations"]!.AsArray().Add(SourceOf("cSource", c));
-            root["integrations"]!.AsArray().Add(SourceOf("dSource", d));
-            return root.ToJsonString();
-        }
-        var owner = JsonNode.Parse(BasisOwner())!;
-        owner["integrations"] = JsonNode.Parse($$"""
-            [ { "code": "{{watch}}", "name": { "zh-TW": "交付後建委託" }, "with": [ { "id": "{{P.Partner}}", "modules": ["hand"] } ], "fields": [],
-                "events": [ { "code": "{{post}}", "name": { "zh-TW": "交付建委託" }, "active": true, "source": "{{P.Partner}}/hand",
-                  "trigger": { "on": "transition", "from": ["draft"], "to": "posted" }, "when": null,
-                  "effects": [ { "code": "make", "kind": "create", "target": "plan",
-                    "set": [ { "to": "plan.no", "from": { "side": "header", "field": "{{P.Partner}}/hand.extra" } } ] } ] } ] } ]
-            """);
-        await ImportOkAsync(owner.ToJsonString());
-        await ImportOkAsync(Partner("1.0.0", $"{extra}, {Note("cNote")}", Note("dNote")));
-        await OpenAsync(P.Owner);
-        await OpenAsync(P.Partner);
-        foreach (var code in new[] { "cSource", "dSource" }) await EnableAsync(code);
-        var on = await _admin.PutAsJsonAsync($"{Apps}/{P.Owner}/integrations/{watch}", new { enabled = true });
-        on.StatusCode.Should().Be(HttpStatusCode.OK, await on.Content.ReadAsStringAsync());
-        string Definition() => Db(db => JsonSerializer.Serialize(db.Set<ModuleEvent>().AsNoTracking().Single(e => e.Key == post).Definition));
+        await OpenWatchAsync();
+        string Definition() => JsonSerializer.Serialize(WatchEvent().Definition);
         var oldField = RegisteredField("cSource", "hand", "extra");
         Definition().Should().Contain($"\"FieldId\":{oldField}}}");
 
-        await ImportNewerAsync(Partner("1.1.0", Note("cNote"), $"{extra}, {Note("dNote")}"));
+        await ImportNewerAsync(WatchedPartner("1.1.0", moved: true));
         await UpgradeOkAsync(await PreviewPartnerAsync(), "integration:cSource", "integration:dSource");
 
         var newField = RegisteredField("dSource", "hand", "extra");
         newField.Should().NotBe(oldField);
         Definition().Should().Contain($"\"FieldId\":{newField}}}").And.NotContain($"\"FieldId\":{oldField}}}");
-        Db(db => db.Set<AppIntegration>().AsNoTracking().Single(r => r.Code == watch)).Status.Should().Be(IntegrationStatus.Active);
+        Db(db => db.Set<AppIntegration>().AsNoTracking().Single(r => r.Code == Watch)).Status.Should().Be(IntegrationStatus.Active);
     }
 
     private static JsonNode SourceOf(string code, string fields) => JsonNode.Parse($$"""

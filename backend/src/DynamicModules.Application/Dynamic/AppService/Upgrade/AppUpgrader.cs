@@ -110,11 +110,13 @@ public sealed class AppUpgrader(
             masterSkipped += done.Skipped;
         }
         IReadOnlyList<(string AppKey, string Code)> touched = [];
+        IReadOnlyList<Integrations.IntegrationReconciler.Borrower> borrowers = [];
         if (mine?.Context is not null)
         {
             var done = await ApplyOneAsync(app, mine, built.Candidate!, selected, body.ModuleKeys, warnings, ct, masterApplied, masterSkipped: masterSkipped);
             if (done.Failure is { } f) return f;
             touched = done.Integrations ?? [];
+            borrowers = done.Borrowers ?? [];
         }
         else
         {
@@ -128,12 +130,15 @@ public sealed class AppUpgrader(
         // 每次包一層 savepoint，失敗回滾到它再記警告：PostgreSQL 交易裡的資料庫錯誤會讓整個交易失效，不回滾就連前面的套用一起丟（審查 S4）
         // 整個升級請求是一個批次：各整合的來源同步、重算與自動轉移都做完，才統一檢查一次（s2e §4.9，複審 R9）
         using var batch = integrations.BeginRecomputeBatch();
-        foreach (var (appKey, code) in touched)
+        foreach (var (appKey, code) in touched) await GuardedAsync(code, () => integrations.ReconcileAsync(ct, (appKey, code)));
+        // 沒勾、但引用的欄位換了整合宣告的（#557）：等上面都裝好才改接——新來源可能到調和才安裝、建出欄位
+        foreach (var borrower in borrowers) await GuardedAsync(borrower.Code, () => integrations.FollowAsync(borrower, ct));
+        async Task GuardedAsync(string code, Func<Task<List<string>>> run)
         {
             var savepoint = await savepoints.CreateAsync(ct);
             try
             {
-                warnings.AddRange(await integrations.ReconcileAsync(ct, (appKey, code)));
+                warnings.AddRange(await run());
                 await savepoint.ReleaseAsync(ct);
             }
             // 自動轉移失敗不在這裡吞（s2e §4.9，T-B2(15)）：交最外層 TransactionBehavior 整筆回滾並回 409
@@ -148,11 +153,12 @@ public sealed class AppUpgrader(
         // 所有套用、整合調和（含暫停後重新啟用的事件與檢查）、重算批次都做完、交易提交前判一次；不符回 400，整筆升版回滾
         if (await retired.RejectAsync(ct) is { } retiredInUse) return retiredInUse;
         // 回滾會清掉 change tracker，回應用重新讀的應用程式
-        if (touched.Count > 0) app = (await apps.GetByKeyAsync(app.Key, ct))!;
+        if (touched.Count + borrowers.Count > 0) app = (await apps.GetByKeyAsync(app.Key, ct))!;
         return ServiceResult.Success(await builder.BuildAsync(app, withDependents: false, warnings, ct));
     }
 
-    private sealed record Outcome(ServiceResult? Failure, int Applied, IReadOnlyList<(string AppKey, string Code)>? Integrations = null, int Skipped = 0);
+    private sealed record Outcome(ServiceResult? Failure, int Applied, IReadOnlyList<(string AppKey, string Code)>? Integrations = null, int Skipped = 0,
+        IReadOnlyList<Integrations.IntegrationReconciler.Borrower>? Borrowers = null);
 
     /// <summary>
     /// 套一份（應用程式或一份共用主檔）的比對結果（T55：以 Comparison 為參數，應用程式與每份主檔各呼叫一次）。
@@ -233,13 +239,15 @@ public sealed class AppUpgrader(
 
         // 9. 整合：已安裝的改安裝項目並登記 ItemsJson、換宣告、補列；這一步不調和（T40、T52）
         var touched = new List<(string AppKey, string Code)>();
+        var borrowers = new List<Integrations.IntegrationReconciler.Borrower>();
         if (Picked(chosen, "integrations", out var integrationItems))
-            if ((failed = await ApplyIntegrationsAsync(app, integrationItems, n, touched, ct)) is not null) return Stop(failed);
+            if ((failed = await ApplyIntegrationsAsync(app, integrationItems, n, touched, borrowers, ct)) is not null) return Stop(failed);
 
         // 退役欄位的檢查不在這裡：主檔、應用程式、整合調和全部做完才判一次（審查 N6，見 ApplyAsync 結尾）
 
         // 10. 版號、基準（§9.2）、稽核（§9.3）
-        return await FinishAsync(app, n, ctx, mine, candidate, masters, selected, chosen, groupIds, grants, touched, masterApplied, skippedOnly, masterSkipped, ct);
+        return await FinishAsync(app, n, ctx, mine, candidate, masters, selected, chosen, groupIds, grants, touched, masterApplied, skippedOnly, masterSkipped, ct)
+            with { Borrowers = borrowers };
     }
 
     // ---- ApplyOneAsync 的各步驟（依套用順序）----
@@ -1185,7 +1193,8 @@ public sealed class AppUpgrader(
     /// 新整合補 AppIntegration 列（內建的預設啟用、匯入的要管理員逐一啟用，同開啟）。宣告從新版取整份。
     /// </summary>
     private async Task<ServiceResult?> ApplyIntegrationsAsync(
-        App app, List<UpgradeItemResponse> items, AppPackageData n, List<(string AppKey, string Code)> touched, CancellationToken ct)
+        App app, List<UpgradeItemResponse> items, AppPackageData n, List<(string AppKey, string Code)> touched,
+        List<Integrations.IntegrationReconciler.Borrower> borrowers, CancellationToken ct)
     {
         var decls = Integrations.IntegrationDeclarations.Parse(app.IntegrationsJson);
         var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id).ToList();
@@ -1197,7 +1206,7 @@ public sealed class AppUpgrader(
         // 宣告互相引用時上面排不出先後（引用已經在的欄位也算一條）：已安裝的以預覽列的相依為準，預覽說能一起勾的才一定套得成（#552）
         ordered = Integrations.IntegrationOrder.Arrange(ordered, x => x.Item.Id, x => x.Item.DependsOn);
         // 沒列出、但引用的欄位可能換了登記的整合（#557，含別的應用程式的）：套用前先記下它們現在接在哪裡
-        var borrowers = await BorrowersAsync(app, ordered.Select(x => x.Item.Id["integration:".Length..]).ToHashSet(StringComparer.Ordinal), appList, ct);
+        borrowers.AddRange(await BorrowersAsync(app, ordered.Select(x => x.Item.Id["integration:".Length..]).ToHashSet(StringComparer.Ordinal), appList, ct));
         // 新宣告拿掉的欄位先全部取消登記，再逐一套用：欄位搬到另一個整合時新舊登記會並存，引用它的會依代號順序綁到舊欄位（#552 複審）
         foreach (var (_, declared) in ordered)
             if (declared is not null && rows.FirstOrDefault(r => r.Code == declared.Code && r.Installed) is { } row
@@ -1229,13 +1238,6 @@ public sealed class AppUpgrader(
         }
         app.IntegrationsJson = decls.Count == 0 ? null : Integrations.IntegrationDeclarations.ToJson(decls);
         await uow.CommitAsync(ct);
-        foreach (var (owner, row, decl, before) in borrowers)
-        {
-            var (changed, failure) = await integrations.RewireAsync(owner, row, decl, before, appList, ct);
-            if (failure is not null) return ServiceResult.Invalid(new Dictionary<string, string[]> { [$"integration:{row.Code}"] = [failure] });
-            if (changed) touched.Add((owner.Key, row.Code));
-        }
-        await uow.CommitAsync(ct);
         return null;
     }
 
@@ -1243,7 +1245,7 @@ public sealed class AppUpgrader(
     /// 這次不套用、但引用別的整合宣告的欄位的已安裝整合（#557），連同它們套用前解析出來的結果。
     /// 擁有者沒開啟的不動：它的模組停用中。
     /// </summary>
-    private async Task<List<(App Owner, AppIntegration Row, AppIntegrationDecl Decl, Integrations.IntegrationReconciler.Wiring Before)>> BorrowersAsync(
+    private async Task<List<Integrations.IntegrationReconciler.Borrower>> BorrowersAsync(
         App app, HashSet<string> applying, List<App> appList, CancellationToken ct)
     {
         var all = await apps.ListIntegrationsAsync(ct);
@@ -1251,12 +1253,13 @@ public sealed class AppUpgrader(
         var declared = all.Select(r => Integrations.IntegrationDeclarations.TryFind(byId[r.AppId], r.Code).Decl).ToList();
         var borrowed = Integrations.IntegrationOrder.BorrowedFields(
             all.Select((r, i) => new Integrations.IntegrationOrder.Node(byId[r.AppId].Key, declared[i])).ToList());
-        var result = new List<(App, AppIntegration, AppIntegrationDecl, Integrations.IntegrationReconciler.Wiring)>();
+        var result = new List<Integrations.IntegrationReconciler.Borrower>();
         for (var i = 0; i < all.Count; i++)
             if (all[i] is { Installed: true } row && declared[i] is { } decl && borrowed[i].Count > 0
                 && byId[row.AppId] is { Status: AppStatus.Open } owner && !(row.AppId == app.Id && applying.Contains(row.Code))
-                && await integrations.WiringAsync(owner, row, decl, appList, ct) is { } before)
-                result.Add((owner, row, decl, before));
+                && borrowed[i].Select(b => b.Symbol).ToList() is var symbols
+                && await integrations.WiringAsync(owner, row, decl, symbols, appList, ct) is { } before)
+                result.Add(new(owner.Id, row.Code, symbols, before));
         return result;
     }
 

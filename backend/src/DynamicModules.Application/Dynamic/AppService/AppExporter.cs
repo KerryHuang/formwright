@@ -152,7 +152,11 @@ public sealed partial class AppExporter(
         var integrationItems = integrationRows.Select(r => IntegrationItems.Parse(r.ItemsJson)).ToList();
         var excludedFields = integrationItems.SelectMany(i => i.Fields.Select(f => f.FieldId)).ToHashSet();
         // 夥伴觸發事件（s2e §4.10、T-43）掛在夥伴的模組上：任何積木包的整合登記的事件都不屬於這份套件的 events
-        var excludedEvents = allIntegrationRows.SelectMany(r => IntegrationItems.Parse(r.ItemsJson).Events).ToHashSet();
+        // 別的積木包有一筆損壞的登記時不讓這份匯出（與升級比對）失敗（#557）：改用它宣告的事件代號排除，免得它的事件被當成這份套件的
+        IEnumerable<string> EventsOf(AppIntegration r) => r.AppId == app.Id ? IntegrationItems.Parse(r.ItemsJson).Events
+            : IntegrationItems.TryParse(r.ItemsJson)?.Events
+              ?? (allApps.FirstOrDefault(a => a.Id == r.AppId) is { } other ? IntegrationDeclarations.Find(other, r.Code)?.Events.Select(e => e.Code) : null) ?? [];
+        var excludedEvents = allIntegrationRows.SelectMany(EventsOf).ToHashSet();
         var excludedChecks = integrationItems.SelectMany(i => i.Checks).ToHashSet();
         // 轉換依 id 認擁有權（#198，同 #194／#196）：客戶刪掉整合轉換後同代號自建的不屬於整合
         // 匯出沒有交易：轉換只讀這一次，歸屬、一般轉換與整合比例都取自同一份快照，途中被刪掉重建也不會混用
