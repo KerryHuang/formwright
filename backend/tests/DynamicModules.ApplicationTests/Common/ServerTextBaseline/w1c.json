@@ -1,0 +1,14 @@
+{
+  "ExportTraceMaxSkipped": {
+    "zh-TW": "「{0}」的上限引用了停用或未匯出的欄位，未匯出這個設定，匯入後不再限制上限",
+    "en-US": "The upper limit of \"{0}\" refers to a field that is inactive or not exported. This setting was not exported, so there is no upper limit after import",
+    "th": "ขีดจำกัดบนของ \"{0}\" อ้างถึงฟิลด์ที่ปิดใช้งานหรือไม่ได้ส่งออก จึงไม่ได้ส่งออกการตั้งค่านี้ หลังนำเข้าจะไม่จำกัดค่าสูงสุดอีก",
+    "vi": "Giới hạn trên của \"{0}\" tham chiếu trường đã ngừng dùng hoặc không được xuất. Thiết lập này không được xuất nên sau khi nhập sẽ không còn giới hạn trên"
+  },
+  "ExportTraceMinSkipped": {
+    "zh-TW": "「{0}」的下限引用了停用或未匯出的欄位，未匯出這個設定，匯入後不再限制下限",
+    "en-US": "The lower limit of \"{0}\" refers to a field that is inactive or not exported. This setting was not exported, so there is no lower limit after import",
+    "th": "ขีดจำกัดล่างของ \"{0}\" อ้างถึงฟิลด์ที่ปิดใช้งานหรือไม่ได้ส่งออก จึงไม่ได้ส่งออกการตั้งค่านี้ หลังนำเข้าจะไม่จำกัดค่าต่ำสุดอีก",
+    "vi": "Giới hạn dưới của \"{0}\" tham chiếu trường đã ngừng dùng hoặc không được xuất. Thiết lập này không được xuất nên sau khi nhập sẽ không còn giới hạn dưới"
+  }
+}

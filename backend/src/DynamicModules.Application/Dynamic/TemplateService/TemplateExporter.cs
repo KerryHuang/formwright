@@ -508,8 +508,17 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 // 履約欄位（s2e §4.4、§5.1）：上下限換回同模組欄位代號，accepts 原樣
                 node.Remove("traceTotal");
                 var converted = new JsonObject { ["manual"] = total.Manual };
-                if (total.MaxFieldId is { } maxId && Exported.Contains(maxId)) converted["max"] = new JsonObject { ["field"] = Qualified(maxId).Split('.').Last() };
-                if (total.MinFieldId is { } minId && Exported.Contains(minId)) converted["min"] = new JsonObject { ["field"] = Qualified(minId).Split('.').Last() };
+                // 上下限引用的欄位沒匯出時限制會消失，要在匯出警告說清楚（#558）
+                if (total.MaxFieldId is { } maxId)
+                {
+                    if (Exported.Contains(maxId)) converted["max"] = new JsonObject { ["field"] = Qualified(maxId).Split('.').Last() };
+                    else Warnings.Add(Text(Common.MessageText.ExportTraceMaxSkipped, Label(f)));
+                }
+                if (total.MinFieldId is { } minId)
+                {
+                    if (Exported.Contains(minId)) converted["min"] = new JsonObject { ["field"] = Qualified(minId).Split('.').Last() };
+                    else Warnings.Add(Text(Common.MessageText.ExportTraceMinSkipped, Label(f)));
+                }
                 converted["accepts"] = new JsonArray(total.Accepts.Select(a => (JsonNode?)new JsonObject { ["app"] = a.App, ["integration"] = a.Integration }).ToArray());
                 node["traceTotal"] = converted;
             }
