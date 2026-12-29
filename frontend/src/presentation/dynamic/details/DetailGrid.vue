@@ -93,7 +93,7 @@ const previewTriggers = computed(() => {
   for (const f of fields.value) if (f.type === 'reference' || f.config.scaleFrom || f.config.perUnitOfFieldId) keys.add(f.key);
   return keys;
 });
-const { preview, scales } = useRowPreview(
+const { preview, scales, denied } = useRowPreview(
   computed(() => props.detail.moduleKey), computed(() => props.headerValues ?? {}),
   (uid, result) => {
     emit('scales', scales.value);
@@ -165,13 +165,15 @@ const labelOf = (key: string) => {
   const f = fields.value.find((x) => x.key === key);
   return f ? resolveI18n(f.label, locale.value) : key;
 };
-// Errors no cell shows: the row's own, and those on a rule-hidden cell.
+// Errors no cell shows: the row's own, those on a rule-hidden cell, and a refused preview.
 function rowLines(r: DetailRowState): string[] {
-  return Object.entries(props.errors.get(r.uid) ?? {}).flatMap(([key, msg]) => {
+  const refused = denied.value.get(r.uid);
+  const lines = Object.entries(props.errors.get(r.uid) ?? {}).flatMap(([key, msg]) => {
     if (key === '_record') return [msg];
     const f = fields.value.find((x) => x.key === key);
     return f && hiddenCell(f, r) ? [`${labelOf(key)}：${msg}`] : [];
   });
+  return refused && !lines.includes(refused) ? [...lines, refused] : lines;
 }
 /** Collapsed card on a phone: the first two non-empty values this row shows. */
 function summaryOf(r: DetailRowState) {
@@ -184,7 +186,7 @@ function summaryText(f: SchemaField, r: DetailRowState) {
   if (r.references?.[f.key]?.key === String(value)) return referenceView(r as unknown as DynamicRecord, f, t)!.text;
   return pickedTitles.value[f.key]?.[String(value)] ?? String(value);
 }
-const hasError = (r: DetailRowState) => Object.keys(props.errors.get(r.uid) ?? {}).length > 0 || !!props.subHasError?.(r.uid);
+const hasError = (r: DetailRowState) => Object.keys(props.errors.get(r.uid) ?? {}).length > 0 || denied.value.has(r.uid) || !!props.subHasError?.(r.uid);
 
 /** 子表（s2g5 C-05）：每列一顆按鈕開抽屜；有分配描述時顯示「已分配 n／應分配」，不相等時標示。數字是畫面上的子表列合計，存檔時以伺服器彙總為準。 */
 const subs = computed(() => props.detail.details ?? []);

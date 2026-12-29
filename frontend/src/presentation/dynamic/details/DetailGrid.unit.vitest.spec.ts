@@ -67,6 +67,17 @@ describe('DetailGrid 單位（s2g1）', () => {
     expect(w.findComponent(MoneyNumberInput).props('scale')).toBe(0);
   });
 
+  it('previewDenied_MessageOnThatRow_NoNotify', async () => {
+    api.previewRow.mockRejectedValue({ status: 403, message: '挑選條件看不到' });
+    const notify = vi.spyOn(quasar.Notify, 'create');
+    const w = mountGrid([row({ f_1: 7, f_2: 10, f_3: 1, f_4: null }), { ...row({ f_1: 7, f_2: 10, f_3: 1, f_4: null }), uid: 'u2' }]);
+    picker(w, 1).vm.$emit('update:modelValue', 11);
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    expect(w.findAll('[data-testid="row-error"]').map((x) => x.text())).toEqual(['挑選條件看不到']);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it('configReadOnly_NumberCell_Readonly', () => {
     const ratio: SchemaField = { id: 5, key: 'f_5', type: 'decimal', label: { 'zh-TW': '換算率' }, options: [], config: { ...base, scale: 6, readOnly: true } };
     const w = mountGrid([row({ f_1: 7, f_2: 10, f_3: 1, f_4: null, f_5: 24 })], { ...detail, fields: [...fields, ratio] });

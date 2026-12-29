@@ -35,6 +35,34 @@ describe('use-row-preview', () => {
     expect(applied).toEqual([40]);
   });
 
+  it('denied_ShowsServerMessageOnRow_ClearedByNextAnswer', async () => {
+    api.previewRow.mockRejectedValueOnce({ status: 403, message: '挑選條件看不到' }).mockResolvedValueOnce(answer({}));
+    const p = useRowPreview(ref('line'), ref({}), () => {});
+    p.preview(pick(saved(), 'f_1', 11));
+    await vi.advanceTimersByTimeAsync(300);
+    expect([...p.denied.value]).toEqual([['u1', '挑選條件看不到']]);
+    p.preview(pick(saved(), 'f_1', 12));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(p.denied.value.size).toBe(0);
+  });
+
+  it('denied_StaleOrOtherFailure_NotShown', async () => {
+    let reject!: (e: unknown) => void;
+    api.previewRow.mockImplementationOnce(() => new Promise((_, r) => { reject = r; })).mockResolvedValueOnce(answer({}))
+      .mockRejectedValueOnce({ status: 400, message: '格式不對' });
+    const p = useRowPreview(ref('line'), ref({}), () => {});
+    p.preview(pick(saved(), 'f_1', 11));
+    await vi.advanceTimersByTimeAsync(300);
+    p.preview(pick(saved(), 'f_1', 12));
+    await vi.advanceTimersByTimeAsync(300);
+    reject({ status: 403, message: '挑選條件看不到' });   // 已被後一次取代
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.denied.value.size).toBe(0);
+    p.preview(pick(saved(), 'f_1', 13));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(p.denied.value.size).toBe(0);
+  });
+
   it('patch_SkipsTouchedCells', () => {
     const row = applyPreview(pick(saved(), 'f_2', 250), answer({ f_2: 20, f_3: 12 }));
     expect(row.values).toMatchObject({ f_2: 250, f_3: 12 });

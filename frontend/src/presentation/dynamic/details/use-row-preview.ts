@@ -2,6 +2,7 @@ import { onScopeDispose, ref, type Ref } from 'vue';
 import { isAutoValue } from 'src/domain/dynamic/default-chain';
 import type { RowPreview, RowPreviewBody } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import type { ApiError } from 'src/services/api/http';
 import { buildDetailPayload, type DetailRowState } from './detail-rows';
 
 const DEBOUNCE_MS = 300;
@@ -22,14 +23,22 @@ export function applyPreview(row: DetailRowState, result: RowPreview): DetailRow
   };
 }
 
-/** 明細逐列試算：同一列 300ms 防抖、只套最後一次請求的回應；scales 是各列欄位的實際小數位。 */
+/** 明細逐列試算：同一列 300ms 防抖、只套最後一次請求的回應；scales 是各列欄位的實際小數位，denied 是各列最後一次試算被拒（403）的說明。 */
 export function useRowPreview(
   moduleKey: Ref<string>, headerValues: Ref<Record<string, unknown>>, apply: (uid: string, result: RowPreview) => void,
 ) {
   const scales = ref(new Map<string, Record<string, number>>());
+  const denied = ref(new Map<string, string>());
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const latest = new Map<string, number>();
   let seq = 0;
+  function deny(uid: string, message?: string) {
+    if (denied.value.get(uid) === message) return;
+    const next = new Map(denied.value);
+    if (message) next.set(uid, message);
+    else next.delete(uid);
+    denied.value = next;
+  }
   function preview(row: DetailRowState) {
     const { uid } = row;
     clearTimeout(timers.get(uid));
@@ -39,14 +48,18 @@ export function useRowPreview(
       let result: RowPreview;
       try {
         result = await dynamicApi.previewRow(moduleKey.value, previewBody(row, headerValues.value));
-      } catch {
-        return;   // 試算只是預覽，存檔時伺服器會重算並回錯誤
+      } catch (e) {
+        // 試算只是預覽，存檔時伺服器會重算並回錯誤；沒有權限要當下說明，否則只看到沒帶值、不知道原因
+        const err = e as Partial<ApiError> | null | undefined;
+        if (latest.get(uid) === mine) deny(uid, err?.status === 403 ? err.message : undefined);
+        return;
       }
       if (latest.get(uid) !== mine) return;
+      deny(uid);
       scales.value = new Map(scales.value).set(uid, result.scales);
       apply(uid, result);
     }, DEBOUNCE_MS));
   }
   onScopeDispose(() => timers.forEach(clearTimeout));
-  return { preview, scales };
+  return { preview, scales, denied };
 }
