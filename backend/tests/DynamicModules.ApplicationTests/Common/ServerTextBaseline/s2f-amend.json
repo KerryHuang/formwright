@@ -180,10 +180,10 @@
     "vi": "Trường này được cài đặt dung sai của \"{0}\" sử dụng nên không thể ngừng dùng hoặc xóa"
   },
   "TolerancePercentOutOfRange": {
-    "zh-TW": "{0}必須介於 0 到 100，小數最多兩位",
-    "en-US": "{0} must be between 0 and 100 with at most two decimal places",
-    "th": "{0} ต้องอยู่ระหว่าง 0 ถึง 100 และมีทศนิยมไม่เกินสองตำแหน่ง",
-    "vi": "{0} phải từ 0 đến 100, tối đa hai chữ số thập phân"
+    "zh-TW": "{0}必須介於 0 到 {1}，小數最多兩位",
+    "en-US": "{0} must be between 0 and {1} with at most two decimal places",
+    "th": "{0} ต้องอยู่ระหว่าง 0 ถึง {1} และมีทศนิยมไม่เกินสองตำแหน่ง",
+    "vi": "{0} phải từ 0 đến {1}, tối đa hai chữ số thập phân"
   },
   "AppAmendingSkipped": {
     "zh-TW": "模組「{0}」的狀態 {1} 沒有可用的進入或回復轉移，已略過它的「變更狀態」設定",

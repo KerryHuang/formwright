@@ -18,9 +18,9 @@
     "vi": "Số lượng chuyển vượt quá số còn lại cộng mức cho phép chuyển vượt"
   },
   "ConversionToleranceOutOfRange": {
-    "zh-TW": "允許超轉比例必須介於 0 到 100，小數最多兩位",
-    "en-US": "The over-conversion tolerance must be between 0 and 100, with at most two decimal places",
-    "th": "อัตราที่อนุญาตให้แปลงเกินต้องอยู่ระหว่าง 0 ถึง 100 และมีทศนิยมไม่เกินสองตำแหน่ง",
-    "vi": "Tỷ lệ cho phép chuyển vượt phải từ 0 đến 100, tối đa hai chữ số thập phân"
+    "zh-TW": "允許超轉比例必須介於 0 到 {0}，小數最多兩位",
+    "en-US": "The over-conversion tolerance must be between 0 and {0}, with at most two decimal places",
+    "th": "อัตราที่อนุญาตให้แปลงเกินต้องอยู่ระหว่าง 0 ถึง {0} และมีทศนิยมไม่เกินสองตำแหน่ง",
+    "vi": "Tỷ lệ cho phép chuyển vượt phải từ 0 đến {0}, tối đa hai chữ số thập phân"
   }
 }
