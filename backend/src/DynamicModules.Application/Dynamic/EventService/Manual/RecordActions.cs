@@ -1,11 +1,14 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Rules;
 using DynamicModules.Domain.ValueObjects;
 using MediatR;
+using System.Text.Json;
 
 namespace DynamicModules.Application.Dynamic.EventService.Manual;
 
@@ -55,23 +58,36 @@ public record RunRecordActionRequest(long Id, string Event) : IRequest<ServiceRe
 public record RecordActionResult(string Event);
 
 public class RunRecordActionHandler(
-    RecordActionPlanner planner, EffectApplier applier, IRecordRepository records, IModuleRepository modules, IUnitOfWork uow)
+    RecordActionPlanner planner, EffectApplier applier, IRecordRepository records, IModuleRepository modules, IUnitOfWork uow,
+    IDynamicAccessGuard guard, IRecordGate gate)
     : IRequestHandler<RunRecordActionRequest, ServiceResult>
 {
     public static readonly MessageRef NotFound = MessageRef.Of(MessageText.EventActionNotFound);
 
     public async Task<ServiceResult> Handle(RunRecordActionRequest request, CancellationToken ct)
     {
-        if (await RecordReadGate.LoadAsync(request.Id, records, modules, ct) is not { } loaded) return RecordReadGate.NotFound();
-        var (record, module) = loaded;
+        // 先判斷記錄再查事件（vg1 設計 §7.6）：看不到也不能改的人，事件代碼對不對都是同一個 404
+        if (await RecordReadGate.ForActionAsync(request.Id, PermissionAction.Edit, records, modules, guard, ct) is not { } found) return RecordReadGate.NotFound();
+        var (record, module, _) = found;
         if ((await planner.ForModuleAsync(module.Id, ct)).FirstOrDefault(e => e.Key == request.Event) is not { } ev || !module.IsWritable())
             return ServiceResult.NotFound(NotFound);
         if (!await planner.AuthorizedAsync(record, module, ct)) return ServiceResult.Forbidden();
         if (!await planner.AllowsAsync(ev, record, module, ct))
-            return ServiceResult.Conflict(MessageRef.Of(MessageText.EventActionNotAllowed, ev.NameI18n), MessageText.EventActionNotAllowed);
+            return await ReasonVisibleAsync(ev, record, module, ct)
+                ? ServiceResult.Conflict(MessageRef.Of(MessageText.EventActionNotAllowed, ev.NameI18n), MessageText.EventActionNotAllowed)
+                : ServiceResult.Conflict(MessageRef.Of(MessageText.EventActionUnavailable, ev.NameI18n));
         var run = new EffectRun(ev, module, record.Id, record.OwnerUserId, RecordValueProcessor.Parse(record.ValuesJson), 1);
         if (await applier.ApplyAsync(run, ct) is { } failure) return failure;
         await uow.CommitAsync(ct);
         return ServiceResult.Success(new RecordActionResult(ev.Key));
+    }
+
+    /// <summary>不能執行的原因是狀態或 when 條件：兩者用到的欄位操作者都看得到，才說是「目前的狀態」擋的。</summary>
+    private async Task<bool> ReasonVisibleAsync(ModuleEvent ev, Record record, Module module, CancellationToken ct)
+    {
+        if (await gate.SeeForMessageAsync(module, record, ct) is not { } seen || module.Workflow is not null && !seen.StatusVisible) return false;
+        if (ev.Definition.When is not { ValueKind: JsonValueKind.Object } when) return true;
+        var used = RuleReferences.ConditionFieldIdsOf(when);
+        return module.Blocks.SelectMany(b => b.Fields).Where(f => used.Contains(f.Id)).All(seen.CanSee);
     }
 }

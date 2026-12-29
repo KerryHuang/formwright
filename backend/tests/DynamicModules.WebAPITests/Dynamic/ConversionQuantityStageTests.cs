@@ -884,10 +884,10 @@ internal sealed class ConversionQuantityRig(TestApp app)
             new { values = new Dictionary<string, object> { [c.SrcTitle] = title }, rowVersion = Rv(record) });
     }
 
-    public async Task<HttpResponseMessage> SetStatusAsync(Chain c, long targetId, long optionId)
+    public async Task<HttpResponseMessage> SetStatusAsync(Chain c, long targetId, long optionId, HttpClient? client = null)
     {
         var record = await GetAsync(targetId);
-        return await Admin.PutAsJsonAsync($"{Base}/records/{targetId}",
+        return await (client ?? Admin).PutAsJsonAsync($"{Base}/records/{targetId}",
             new { values = new Dictionary<string, object> { [c.DstStatus] = $"opt_{optionId}" }, rowVersion = Rv(record) });
     }
 

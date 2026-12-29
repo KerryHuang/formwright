@@ -1,3 +1,5 @@
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Application.Dynamic.TraceService;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using DynamicModules.Application.Common.Visibility;
@@ -143,6 +145,20 @@ public class VisibilityArchitectureTests
         Assert.Equal(["Common/Visibility/ReaderContext.cs", "DependencyInjection.cs", "Dynamic/EventService/Manual/EventScheduleJob.cs"],
             Sources(AppDir).Where(s => s.Text.Contains(nameof(ScheduledRun))).Select(s => s.Path).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(Sources(WebDir), s => s.Text.Contains(nameof(ScheduledRun)));
+    }
+
+    /// <summary>由讀者可能看不到的欄位推得的數字，訊息工廠只收 <see cref="Disclosed"/>：傳裸數字編不過（設計第 8 節 U1）。</summary>
+    [Theory]
+    [InlineData(typeof(ConversionMessages), nameof(ConversionMessages.BelowConverted), "percent")]
+    [InlineData(typeof(ConversionMessages), nameof(ConversionMessages.OverSource), "percent")]
+    [InlineData(typeof(TraceTotalMessages), nameof(TraceTotalMessages.OverMax), "limit")]
+    [InlineData(typeof(TraceTotalMessages), nameof(TraceTotalMessages.HeaderOverMax), "limit")]
+    [InlineData(typeof(TraceTotalMessages), nameof(TraceTotalMessages.BelowSources), "sources")]
+    public void VGA4_訊息工廠的推得數字是可隱藏型別(Type messages, string factory, string parameter)
+    {
+        var overloads = messages.GetMethods().Where(m => m.Name == factory).ToList();
+        Assert.NotEmpty(overloads);
+        Assert.All(overloads, m => Assert.Equal(typeof(Disclosed), m.GetParameters().Single(p => p.Name == parameter).ParameterType));
     }
 
     private static IEnumerable<Type> Returned(MemberInfo m) => m switch

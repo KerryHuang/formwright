@@ -300,9 +300,9 @@ public class TraceGuardTests : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task LockedUpstream_UnreadableUpstream_HiddenMessageWithoutTransitionName()
+    public async Task LockedUpstream_UnreadableUpstream_GenericConflict()
     {
-        // T-A13 (7)：倉管沒有上游的 Read → 「上游單據已結案：另有 1 筆你無權檢視的上游單據……」，不列轉移名稱
+        // T-A13 (7)、vg1 VG-21：倉管沒有上游的 Read → 通用句，不提上游、狀態與筆數（「另有 1 筆」等於說它已結案）
         var c = await _rig.SetupAsync(sourceDeniedGroup: ConversionQuantityRig.WarehouseGroup, lineTrace: true);
         var key = await _rig.DefineAsync(c);
         var up = await UpstreamWorkflowAsync(c);
@@ -311,7 +311,114 @@ public class TraceGuardTests : IClassFixture<TestApp>
         await OkAsync(await SetUpStatusAsync(s.Id, up, up.Closed));
 
         var message = await ConflictAsync(await DeleteAsync(target, _rig.Keeper));
-        message.Should().Be("上游單據已結案：另有 1 筆你無權檢視的上游單據。請先將上游重開（退出唯讀狀態），再取消、刪除或改掛這筆");
+        message.Should().Be(NotEditable);
+    }
+
+    private const string NotEditable = "此記錄目前不可修改";
+    private const string Warehouse = ConversionQuantityRig.WarehouseGroup;
+
+    /// <summary>
+    /// VG-21（#554-1）：上游鎖定時取消、刪除、刪列。看得到時列出上游；狀態欄位隱藏或上游在範圍外時是通用 409——沒有代碼、筆數與上游字樣，
+    /// 而且和「上游是另一個鎖定狀態」的回應一致。
+    /// </summary>
+    [Theory]
+    [InlineData("status")]
+    [InlineData("scope")]
+    public async Task VG21_LockedUpstream_HiddenStateOrOutOfScope_GenericConflict(string hidden)
+    {
+        var (c, key) = await ChainAsync("lineTrace");
+        var up = await UpstreamWorkflowAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-2101", 10);
+        var target = await _rig.ConvertAsync(s, key, (s.LineId, 4));
+        await OkAsync(await SetUpStatusAsync(s.Id, up, up.Closed));
+
+        var seen = await VisibilityTestKit.OutcomeAsync(await _rig.SetStatusAsync(c, target, c.Void, _rig.Keeper));
+        seen.Should().StartWith("409").And.Contain("上游單據已結案：").And.Contain("PO-2101");
+
+        if (hidden == "status") HideField(up.StatusId, Warehouse);
+        else VisibilityTestKit.OwnOnly(_app, c.Src, Warehouse);
+        foreach (var act in new Func<Task<HttpResponseMessage>>[]
+                 {
+                     () => _rig.SetStatusAsync(c, target, c.Void, _rig.Keeper), () => DeleteAsync(target, _rig.Keeper), () => DeleteTargetRowAsync(c, target, _rig.Keeper)
+                 })
+        {
+            var outcome = await VisibilityTestKit.OutcomeAsync(await act());
+            outcome.Should().StartWith("409").And.Contain(NotEditable).And.NotContain("TraceUpstreamLocked").And.NotContain("上游").And.NotContain("PO-2101").And.NotContain("params");
+        }
+    }
+
+    /// <summary>VG-22（#554-1）：兩張上游都鎖定、只看得到一張時只列那一張，不提還有另一張。</summary>
+    [Fact]
+    public async Task VG22_TwoLockedUpstreams_OneOutOfScope_OnlyTheVisibleOneIsListed()
+    {
+        var (c, key) = await ChainAsync("lineTrace");
+        var up = await UpstreamWorkflowAsync(c);
+        var mine = await _rig.NewSourceAsync(c, "PO-2201", 10);
+        var other = await _rig.NewSourceAsync(c, "PO-2202", 10);
+        var target = await _rig.ConvertAsync(mine, key, (mine.LineId, 4));
+        MoveLines(c, await _rig.ConvertAsync(other, key, (other.LineId, 4)), target);
+        foreach (var s in new[] { mine, other }) await OkAsync(await SetUpStatusAsync(s.Id, up, up.Closed));
+        VisibilityTestKit.OwnOnly(_app, c.Src, Warehouse);
+        VisibilityTestKit.OwnedBy(_app, ConversionQuantityRig.KeeperUser, mine.Id, mine.LineId);
+
+        var message = await ConflictAsync(await _rig.SetStatusAsync(c, target, c.Void, _rig.Keeper));
+        message.Should().Contain("PO-2201").And.NotContain("PO-2202").And.NotContain("另有").And.NotContain("共 2 筆");
+    }
+
+    /// <summary>VG-22：看得到 20 張、看不到 1 張：先濾再算上限，沒有「…共 21 筆」。</summary>
+    [Fact]
+    public async Task VG22_TwentyVisibleAndOneHidden_NoMoreCount()
+    {
+        var (c, key) = await ChainAsync("lineTrace");
+        var up = await UpstreamWorkflowAsync(c);
+        var sources = new List<ConversionQuantityRig.Source>();
+        for (var i = 0; i < 21; i++) sources.Add(await _rig.NewSourceAsync(c, $"PO-23{i:00}", 10));
+        var target = await _rig.ConvertAsync(sources[0], key, (sources[0].LineId, 1));
+        foreach (var s in sources.Skip(1)) MoveLines(c, await _rig.ConvertAsync(s, key, (s.LineId, 1)), target);
+        foreach (var s in sources) await OkAsync(await SetUpStatusAsync(s.Id, up, up.Closed));
+        (await ConflictAsync(await _rig.SetStatusAsync(c, target, c.Void))).Should().Contain("共 21 筆", "對照：全部看得到");
+
+        VisibilityTestKit.OwnOnly(_app, c.Src, Warehouse);
+        VisibilityTestKit.OwnedBy(_app, ConversionQuantityRig.KeeperUser, sources.Take(20).SelectMany(s => new[] { s.Id, s.LineId }).ToArray());
+        var message = await ConflictAsync(await _rig.SetStatusAsync(c, target, c.Void, _rig.Keeper));
+        message.Should().Contain("PO-2300").And.Contain("PO-2319").And.NotContain("PO-2320").And.NotContain("21");
+    }
+
+    /// <summary>
+    /// VG-30：來源狀態不能轉換。看得到狀態維持 400 現行句子；看不到時記錄頁與轉換都是通用句、409 沒有代碼；
+    /// 沒有目標新增權時先回那個原因，不透露狀態。
+    /// </summary>
+    [Fact]
+    public async Task VG30_SourceStateNotConvertible_HiddenState_GenericConflict()
+    {
+        const string unavailable = "目前不能轉換這筆記錄";
+        var (c, key) = await ChainAsync("lineTrace");
+        var up = await UpstreamWorkflowAsync(c);
+        VisibilityTestKit.Db(_app, db =>
+        {
+            var cv = db.Set<Conversion>().Single(x => x.Key == key);
+            cv.Definition = cv.Definition with { SourceStates = [up.Open] };
+        });
+        var s = await _rig.NewSourceAsync(c, "PO-3001", 10);
+        await OkAsync(await SetUpStatusAsync(s.Id, up, up.Closed));
+        Task<HttpResponseMessage> Convert() => _rig.Keeper.PostAsJsonAsync($"{Base}/records/{s.Id}/conversions/{key}/convert",
+            new { lines = new[] { new { sourceLineId = s.LineId, quantity = 1 } } });
+        async Task<string?> ReasonAsync() => (await JsonOf(await _rig.Keeper.GetAsync($"{Base}/records/{s.Id}/conversions")))[0].GetProperty("reason").GetString();
+
+        (await VisibilityTestKit.OutcomeAsync(await Convert())).Should().StartWith("400").And.Contain("來源單據目前的狀態不能轉換");
+        (await ReasonAsync()).Should().Be("來源單據目前的狀態不能轉換");
+
+        HideField(up.StatusId, Warehouse);
+        var closed = await VisibilityTestKit.OutcomeAsync(await Convert());
+        closed.Should().StartWith("409").And.Contain(unavailable).And.NotContain("狀態").And.NotContain("\"code\"");
+        (await ReasonAsync()).Should().Be(unavailable);
+        await OkAsync(await SetUpStatusAsync(s.Id, up, up.Open));
+        await OkAsync(await SetUpStatusAsync(s.Id, up, up.Void));
+        (await VisibilityTestKit.OutcomeAsync(await Convert())).Should().Be(closed, "換成另一個不能轉換的狀態，回應一致");
+
+        RevokeRead(c.Dst, Warehouse);
+        (await VisibilityTestKit.OutcomeAsync(await Convert())).Should().StartWith("403").And.NotContain(unavailable);
+        (await ReasonAsync()).Should().NotBe(unavailable);
     }
 
     [Fact]
@@ -460,11 +567,11 @@ public class TraceGuardTests : IClassFixture<TestApp>
 
     // ---- 夾具 ----
 
-    private async Task<HttpResponseMessage> DeleteTargetRowAsync(ConversionQuantityRig.Chain c, long targetId)
+    private async Task<HttpResponseMessage> DeleteTargetRowAsync(ConversionQuantityRig.Chain c, long targetId, HttpClient? client = null)
     {
         var record = await _rig.GetAsync(targetId);
         var row = record.GetProperty("details").GetProperty(c.DstLine)[0];
-        return await Admin.PutAsJsonAsync($"{Base}/records/{targetId}", new
+        return await (client ?? Admin).PutAsJsonAsync($"{Base}/records/{targetId}", new
         {
             values = new { }, rowVersion = record.GetProperty("rowVersion").GetString(),
             details = new Dictionary<string, object[]>

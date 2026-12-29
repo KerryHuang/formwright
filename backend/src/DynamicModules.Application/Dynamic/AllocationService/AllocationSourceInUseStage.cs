@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
-using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -24,12 +24,13 @@ namespace DynamicModules.Application.Dynamic.AllocationService;
 /// 掛在寫入日誌上，所以一般 API、批次、匯入、MCP、事件效果、明細同步都經過這裡。
 /// 只看 locksSource: false 的 claim（含停用的事件，事實優先）；鎖來源的佔用由事實鎖與變更調和處理（D-72）。
 /// 佔用帳只在真的要判斷時才讀：定義失效或索引缺漏時，只有改維度、刪列的寫入 409，其他寫入照常（D-85）。
-/// 數量只給看得到這個量的人（D-86），見 <see cref="QtyVisibleAsync"/>；守衛照完整資料判斷，不因看不到就放行。
+/// 操作者看不到這一列、或看不到被改的來源欄位時回通用的 409（vg1 設計 §7.1）；看得到時數量仍只給看得到這個量的人（D-86），
+/// 見 <see cref="QtyVisibleAsync"/>。守衛照完整資料判斷，不因看不到就放行。
 /// 套件的 <see cref="EventEffect.InUseHint"/> 接在核心訊息後面（寫做得到的步驟）。只讀不寫。
 /// </summary>
 public class AllocationSourceInUseStage(
     IWriteJournal journal, IEventRepository events, IModuleRepository modules, IRecordRepository records, ITraceTotalRepository traceTotals,
-    ILedgerRepository ledgers, AvailabilityCalculator availability, IDynamicAccessGuard guard, IUnitOfWork uow)
+    ILedgerRepository ledgers, AvailabilityCalculator availability, IRecordGate gate, IUnitOfWork uow)
     : IWriteStage
 {
     public int Order => 9;
@@ -83,7 +84,7 @@ public class AllocationSourceInUseStage(
                         }
                         if (groups.Count == 0) continue;
                         var outstanding = groups.Sum(x => x.Qty);
-                        return ServiceResult.Conflict(await MessageAsync(g, setup, rowId, values, changed, outstanding, ct), MessageText.AllocationSourceInUse);
+                        return await ConflictAsync(g, setup, entry, rowId, values, changed, outstanding, ct);
                     }
                 }
             }
@@ -206,43 +207,46 @@ public class AllocationSourceInUseStage(
         return result;
     }
 
-    private async Task<MessageRef> MessageAsync(
-        Guarded g, AllocationSetup setup, long rowId, IReadOnlyDictionary<string, JsonElement?> values, Field? changed, decimal outstanding, CancellationToken ct)
+    private async Task<ServiceResult> ConflictAsync(Guarded g, AllocationSetup setup, JournalEntry entry, long rowId,
+        IReadOnlyDictionary<string, JsonElement?> values, Field? changed, decimal outstanding, CancellationToken ct)
     {
-        var detail = g.Line.Id != g.Header.Id;
-        var perms = detail
-            ? (await guard.AuthorizeDetailAsync(g.Header, g.Line, PermissionAction.Read, ct)).Permissions
-            : (await guard.AuthorizeAsync(g.Line, PermissionAction.Read, ct)).Permissions;
+        // 刪列時這一列剛軟刪；被改的欄位可能在列的上層，看那一層的欄位可見性
+        if (await gate.SeeForMessageAsync(g.Line, new Record { Id = rowId, ModuleId = g.Line.Id }, ct, includeDeleted: changed is null) is not { } row
+            || (changed is not null && !await SourceVisibleAsync(g, entry.ModuleId, changed, row, ct))) return HiddenReason.Conflict();
         // 列次：明細依表頭編號（看得到時），沒有或看不到時用列 Id；不是明細時不寫列次
-        MessageRef row = detail && perms is not null
-            ? MessageRef.Of(MessageText.AllocationSourceRow, RecordAutoNumbers.LineNoOf(g.Line, perms, rowId, values))
-            : detail ? MessageRef.Of(MessageText.AllocationSourceRow, rowId.ToString(CultureInfo.InvariantCulture)) : MessageRef.Literal("");
-        var qty = await QtyVisibleAsync(g, setup, perms, rowId, values, outstanding, ct) ? outstanding.ToString("0.############", CultureInfo.InvariantCulture) : null;
+        var line = g.Line.Id != g.Header.Id
+            ? MessageRef.Of(MessageText.AllocationSourceRow, RecordAutoNumbers.LineNoOf(g.Line, row)) : MessageRef.Literal("");
+        var qty = await QtyVisibleAsync(g, setup, row, values, outstanding, ct) ? outstanding.ToString("0.############", CultureInfo.InvariantCulture) : null;
         var core = (changed, qty) switch
         {
-            (null, null) => MessageRef.Of(MessageText.AllocationSourceInUseDeleteHidden, row),
-            (null, { } q) => MessageRef.Of(MessageText.AllocationSourceInUseDelete, row, q),
-            ({ } f, null) => MessageRef.Of(MessageText.AllocationSourceInUseHidden, row, f.LabelI18n),
-            ({ } f, { } q) => MessageRef.Of(MessageText.AllocationSourceInUse, row, q, f.LabelI18n),
+            (null, null) => MessageRef.Of(MessageText.AllocationSourceInUseDeleteHidden, line),
+            (null, { } q) => MessageRef.Of(MessageText.AllocationSourceInUseDelete, line, q),
+            ({ } f, null) => MessageRef.Of(MessageText.AllocationSourceInUseHidden, line, f.LabelI18n),
+            ({ } f, { } q) => MessageRef.Of(MessageText.AllocationSourceInUse, line, q, f.LabelI18n),
         };
-        return g.Hint is { } hint ? MessageRef.Of(MessageText.AllocationSourceHint, core, hint) : core;
+        return ServiceResult.Conflict(g.Hint is { } hint ? MessageRef.Of(MessageText.AllocationSourceHint, core, hint) : core, MessageText.AllocationSourceInUse);
     }
+
+    /// <summary>被改的來源欄位操作者看不看得到：在列上看這一列，在上層（表頭、所屬明細列）看那個模組。</summary>
+    private async Task<bool> SourceVisibleAsync(Guarded g, long moduleId, Field changed, VisibleRecord row, CancellationToken ct) =>
+        moduleId == g.Line.Id ? row.CanSee(changed)
+            : await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is { } upper
+              && await gate.OpenForMessageAsync(upper, ct) is { } view && view.CanSee(changed);
 
     /// <summary>
     /// 這個量讀者本來就看得到才寫進訊息，兩條路擇一：
     /// 自己加總得出來——佔用帳可讀、範圍全部，數量、維度與指向來源列的鍵都沒隱藏（和可用量查詢 AvailabilityQueries 同一判準）；
-    /// 或來源列在讀取範圍內，列上加總這本佔用帳的履約欄位看得到，而且現在就是這個數字（加總次數量、還有別的來源時可能不同）。
+    /// 或列上加總這本佔用帳的履約欄位看得到，而且現在就是這個數字（加總次數量、還有別的來源時可能不同）。
     /// </summary>
-    private async Task<bool> QtyVisibleAsync(Guarded g, AllocationSetup setup, EffectivePermissions? linePerms, long rowId,
+    private async Task<bool> QtyVisibleAsync(Guarded g, AllocationSetup setup, VisibleRecord row,
         IReadOnlyDictionary<string, JsonElement?> values, decimal outstanding, CancellationToken ct)
     {
         var key = g.Allocation.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == g.KeyFieldId);
-        if (key is not null && (await guard.AuthorizeAsync(g.Allocation, PermissionAction.Read, ct)).Permissions is { Records.IsAll: true } p
-            && setup.AllocDims.Append(setup.AllocQty).Append(key).All(p.CanSee)) return true;
-        if (linePerms is null || !await records.InScopeAsync(linePerms.RowsScope(g.Line), g.Line.Id, rowId, ct)) return false;
+        if (key is not null && await gate.OpenForMessageAsync(g.Allocation, ct) is { Unrestricted: true } ledger
+            && setup.AllocDims.Append(setup.AllocQty).Append(key).All(ledger.CanSee)) return true;
         var totals = (await traceTotals.ListSourcesAsync(ct))
             .Where(s => s.SourceModuleId == g.Allocation.Id && s.TargetModuleId == g.Line.Id && s.TraceFieldId == g.KeyFieldId).Select(s => s.TargetFieldId).ToHashSet();
-        return g.Line.Blocks.SelectMany(b => b.Fields).Any(f => totals.Contains(f.Id) && linePerms.CanSee(f)
+        return g.Line.Blocks.SelectMany(b => b.Fields).Any(f => totals.Contains(f.Id) && row.CanSee(f)
             && values.GetValueOrDefault(f.Key) is { ValueKind: JsonValueKind.Number } v && v.TryGetDecimal(out var shown) && shown == outstanding);
     }
 

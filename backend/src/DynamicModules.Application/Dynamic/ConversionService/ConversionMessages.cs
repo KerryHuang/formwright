@@ -1,5 +1,6 @@
 using System.Globalization;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.ConversionService;
@@ -9,20 +10,22 @@ public static class ConversionMessages
 {
     /// <summary>
     /// D-02：來源明細減量，使已轉量大於新數量的上限。允許超轉比例大於 0 時帶新數量與比例（超轉容許設計 D-07，只帶本列自己的數字）。
+    /// 比例看不到時固定用帶比例的那一句、比例遮蔽：句型不能透露比例是不是 0（vg1 設計 §7.1）。
     /// </summary>
-    public static MessageRef BelowConverted(decimal converted, decimal newQty, decimal? percent) =>
-        percent is { } p && p > 0
-            ? MessageRef.Of(MessageText.ConversionBelowLimit, Number(converted), Number(newQty), Number(p))
+    public static MessageRef BelowConverted(decimal converted, decimal newQty, Disclosed percent) =>
+        !percent.TryGet(out var p) || p > 0
+            ? MessageRef.Of(MessageText.ConversionBelowLimit, Number(converted), Number(newQty), percent.Text)
             : MessageRef.Of(MessageText.ConversionBelowConverted, Number(converted));
 
     /// <summary>
     /// D-08：讀者看得到來源表頭、來源明細與來源數量欄位時，帶來源標題、列次、來源數量與寫入後已轉量；
     /// 允許超轉比例大於 0 時再帶比例與上限（超轉容許設計 D-07）。
+    /// 比例看不到時固定用帶比例的那一句，比例與上限都遮蔽（vg1 設計 §7.1）。
     /// </summary>
-    public static MessageRef OverSource(string sourceTitle, string lineNo, decimal sourceQty, decimal converted, decimal? percent) =>
-        percent is { } p && p > 0
-            ? MessageRef.Of(MessageText.ConversionOverSourceTolerance, sourceTitle, lineNo, Number(sourceQty), Number(p),
-                Number(ConversionTolerance.Limit(sourceQty, p)), Number(converted))
+    public static MessageRef OverSource(string sourceTitle, string lineNo, decimal sourceQty, decimal converted, Disclosed percent) =>
+        !percent.TryGet(out var p) || p > 0
+            ? MessageRef.Of(MessageText.ConversionOverSourceTolerance, sourceTitle, lineNo, Number(sourceQty), percent.Text,
+                percent.IsHidden ? Disclosed.Mask : Number(ConversionTolerance.Limit(sourceQty, p)), Number(converted))
             : MessageRef.Of(MessageText.ConversionOverSource, sourceTitle, lineNo, Number(sourceQty), Number(converted));
 
     /// <summary>D-08：三者有一個看不到就用這句，不帶標題與數量。</summary>

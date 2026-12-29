@@ -1,7 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
-using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -22,7 +22,7 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// </summary>
 public class ConversionQuantityStage(
     IWriteJournal journal, IConversionRepository conversions, IModuleRepository modules, IRecordRepository records,
-    IDynamicAccessGuard guard, IUnitOfWork uow, ConversionLedger ledger, TraceService.FulfillsOffset fulfills)
+    IRecordGate gate, IUnitOfWork uow, ConversionLedger ledger, TraceService.FulfillsOffset fulfills)
     : IWriteStage
 {
     public int Order => 9;
@@ -180,9 +180,8 @@ public class ConversionQuantityStage(
             var limitBefore = ConversionTolerance.Limit(qtyBefore, TolerancePercent.Of(sourceQtyField, lineBefore, lines.TolerancePercent));
 
             if (ConversionTolerance.Allows(afterQty, beforeQty, limitAfter, limitBefore)) continue;
-            if (limitAfter < limitBefore)
-                return ServiceResult.Conflict(ConversionMessages.BelowConverted(afterQty, qtyAfter, pAfter));
-            return ServiceResult.Conflict(await OverSourceMessageAsync(sourceLine, lines, (long)sourceHeader, line, lineValues, qtyAfter, afterQty, pAfter, ct));
+            return ServiceResult.Conflict(await MessageAsync(
+                conversion, sourceLine, sourceQtyField, (long)sourceHeader, line, limitAfter < limitBefore, qtyAfter, afterQty, pAfter, ct));
 
             async Task<decimal> ContributionAsync(Snapshot? row, bool before)
             {
@@ -209,24 +208,22 @@ public class ConversionQuantityStage(
     }
 
     /// <summary>
-    /// D-08：讀者讀得到來源表頭（Read＋資料範圍）且看得到它的標題欄位（<see cref="RecordResponses.TitleVisibleTo"/>）、
-    /// 對來源明細有 Read、看得到來源數量欄位，都成立才帶標題、列次與數量，
-    /// 否則用無權版本（fail closed）。列次取明細依表頭編號的自動編號欄位（讀者看得到時），沒有時用列 Id。
+    /// D-08（vg1 設計 §7.1）：讀者讀得到來源表頭與這一列（都在資料範圍內）、看得到表頭標題與來源數量欄位，才帶標題、列次與數量，
+    /// 否則用無權版本（fail closed）；減量也一樣，已轉量是別的單據的事。比例看不到時比例與上限遮蔽。
+    /// 列次取明細依表頭編號的自動編號欄位（讀者看得到時），沒有時用列 Id。
     /// </summary>
-    private async Task<MessageRef> OverSourceMessageAsync(
-        Module sourceLine, ConversionLines lines, long sourceHeaderId, Record line, IReadOnlyDictionary<string, JsonElement?> lineValues,
-        decimal sourceQty, decimal converted, decimal? percent, CancellationToken ct)
+    private async Task<MessageRef> MessageAsync(
+        Conversion conversion, Module sourceLine, Field qtyField, long sourceHeaderId, Record line,
+        bool reduced, decimal sourceQty, decimal converted, decimal? percent, CancellationToken ct)
     {
-        if (await RecordReadGate.ReadAsync(sourceHeaderId, records, modules, guard, ct) is not { } seen
-            || !seen.Module.TitleVisibleTo(seen.Read))
+        if (await modules.GetByIdAsync(conversion.SourceModuleId, includeChildren: true, ct) is not { } source
+            || (await gate.SeeForMessageAsync(source, new Record { Id = sourceHeaderId, ModuleId = source.Id }, ct))?.Title is not { } title
+            || await gate.SeeForMessageAsync(sourceLine, line, ct) is not { } seen || !seen.CanSee(qtyField))
             return ConversionMessages.OverSourceHidden;
-        if ((await guard.AuthorizeDetailAsync(seen.Module, sourceLine, PermissionAction.Read, ct)).Permissions is not { } linePerms)
-            return ConversionMessages.OverSourceHidden;
-        var fields = sourceLine.Blocks.SelectMany(b => b.Fields).ToList();
-        if (fields.FirstOrDefault(f => f.Id == lines.Quantity.From) is not { } qtyField || !linePerms.CanSee(qtyField))
-            return ConversionMessages.OverSourceHidden;
-        var lineNo = RecordAutoNumbers.LineNoOf(sourceLine, linePerms, line.Id, lineValues);
-        return ConversionMessages.OverSource(seen.Record.Title, lineNo, sourceQty, converted, percent);
+        var shown = seen.Disclose(percent ?? 0, TolerancePercent.DependsOn(qtyField, sourceLine));
+        return reduced
+            ? ConversionMessages.BelowConverted(converted, sourceQty, shown)
+            : ConversionMessages.OverSource(title, RecordAutoNumbers.LineNoOf(sourceLine, seen), sourceQty, converted, shown);
     }
 
     /// <summary>佔量：未刪除、不在目標模組狀態機的取消類狀態。</summary>

@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -88,7 +89,7 @@ public sealed class TraceGuardStage(
         var live = (await graph.DownstreamAsync(record, module, ct)).Where(d => !d.Cancelled).ToList();
         if (live.Count > 0) return ServiceResult.Conflict(await messages.DownstreamExistsAsync(live, ct));
         var locked = (await graph.UpstreamAsync(module, after, record.Id, withRows: true, ct)).Where(Locked).ToList();
-        return locked.Count > 0 ? ServiceResult.Conflict(await messages.UpstreamLockedAsync(locked, ct)) : null;
+        return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
     }
 
     private async Task<ServiceResult?> DeletedAsync(JournalEntry e, Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> before, CancellationToken ct)
@@ -114,7 +115,7 @@ public sealed class TraceGuardStage(
         foreach (var (m, v) in holders)
             locked.AddRange((await graph.UpstreamAsync(m, v, null, withRows: false, ct)).Where(Locked));
         locked = locked.DistinctBy(d => d.Record.Id).ToList();
-        return locked.Count > 0 ? ServiceResult.Conflict(await messages.UpstreamLockedAsync(locked, ct)) : null;
+        return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
     }
 
     /// <summary>改掛：追溯欄位從指向鎖定上游的列改成別的值或清空。改成指向鎖定上游不擋。</summary>
@@ -134,7 +135,7 @@ public sealed class TraceGuardStage(
         foreach (var id in candidates.Where(held.Contains))
             locked.AddRange((await graph.UpstreamOfValueAsync(module, id, ConversionLedger.NumberOf(before, $"f_{id}")!.Value, ct)).Where(Locked));
         locked = locked.DistinctBy(d => d.Record.Id).ToList();
-        return locked.Count > 0 ? ServiceResult.Conflict(await messages.UpstreamLockedAsync(locked, ct)) : null;
+        return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
     }
 
     /// <summary>分錄沖銷：新增的沖銷記錄指向的原分錄 R1 追溯到鎖定上游 → 擋。</summary>
@@ -146,8 +147,12 @@ public sealed class TraceGuardStage(
             || await records.GetAsync((long)originalId, ct) is not { } original) return null;
         var locked = (await graph.UpstreamAsync(module, RecordValueProcessor.Parse(original.ValuesJson), original.Id, withRows: true, ct))
             .Where(Locked).ToList();
-        return locked.Count > 0 ? ServiceResult.Conflict(await messages.UpstreamLockedAsync(locked, ct)) : null;
+        return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
     }
+
+    /// <summary>上游鎖定的 409；操作者看不到任何一筆上游的狀態時是通用句（vg1 設計 §7.4）。</summary>
+    private async Task<ServiceResult> UpstreamConflictAsync(IReadOnlyList<TraceDoc> locked, CancellationToken ct) =>
+        await messages.UpstreamLockedAsync(locked, ct) is { } message ? ServiceResult.Conflict(message) : HiddenReason.Conflict();
 
     private static bool Locked(TraceDoc d) => d.Module.Workflow?.LocksDownstream(RecordValueProcessor.Parse(d.Record.ValuesJson)) == true;
 

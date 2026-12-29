@@ -385,6 +385,9 @@ public class ModuleSchemaBuilder(
         Collect(module);
         foreach (var d in details ?? [])
             if (await modules.GetByKeyAsync(d.ModuleKey, includeChildren: true, ct) is { } child) Collect(child);
+        // 只算讀者看得到的比例欄位：退回值與版本字串都不能隨看不到的比例改變（vg1 設計 §7.2）
+        var shown = blocks.SelectMany(b => b.Fields).Concat((details ?? []).SelectMany(d => d.Fields)).Select(f => f.Id).ToHashSet();
+        foreach (var id in targets.Keys.Where(id => !shown.Contains(id)).ToList()) targets.Remove(id);
         if (targets.Count == 0) return (blocks, details, "");
 
         var all = await conversions.ListAsync(ct);

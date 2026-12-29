@@ -176,6 +176,99 @@ public class ApprovalBackstopTests : ApprovalTestBase
         res!.Message.Should().Be(ApprovalMessages.EventBlocked(pending.Id).Resolve(null));
     }
 
+    private const string NotEditable = "此記錄目前不可修改";
+
+    /// <summary>不帶代碼、參數、欄位錯誤的通用 409；不含記錄 id 與簽核字樣。</summary>
+    private static void ShouldBeGeneric(ServiceResult? res)
+    {
+        res.Should().NotBeNull();
+        res!.IsConflict.Should().BeTrue();
+        res.Message.Should().Be(NotEditable);
+        res.Code.Should().BeNull();
+        res.Errors.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// VG-25（#554-3）：事件或系統寫入碰到簽核中的記錄、明細列（以根表頭判斷）。看得到狀態的人照舊；狀態隱藏、或讀不到那張單時是通用 409。
+    /// </summary>
+    [Theory]
+    [InlineData("status")]
+    [InlineData("read")]
+    public async Task VG25_EventBlocked_HiddenState_GenericConflict(string hidden)
+    {
+        await Rig();
+        await GrantEveryone(_r.Module);
+        var po = await PendingPo();
+        var line = LineOf(po.Id).Id;
+        As("emp1");
+        (await WriteLineDirect(line, (_r.LineQty, 99)))!.Message.Should().Be(ApprovalMessages.EventBlocked(po.Id).Resolve(null));
+
+        As("admin");
+        if (hidden == "status") await HideFor(_r.Module, _r.Status, Everyone());
+        else await RevokeAll(_r.Module);
+        As("emp1");
+        ShouldBeGeneric(await WriteLineDirect(line, (_r.LineQty, 98)));
+        ShouldBeGeneric(await WriteDirect(po.Id, (_r.Memo, "改")));
+    }
+
+    /// <summary>VG-25：刪除簽核中的記錄。看得到的人契約不變（記錄剛在這次寫入刪掉，仍然認得出來）；看不到狀態是通用 409。</summary>
+    [Fact]
+    public async Task VG25_EventBlocked_DeletedPendingRecord()
+    {
+        await Rig();
+        await GrantEveryone(_r.Module);
+        var po = await PendingPo();
+        As("emp1");
+        (await WriteDirect(po.Id, deleted: true))!.Message.Should().Be(ApprovalMessages.EventBlocked(po.Id).Resolve(null));
+
+        var other = await PendingPoAs("admin");
+        As("admin");
+        await HideFor(_r.Module, _r.Status, Everyone());
+        As("emp1");
+        ShouldBeGeneric(await WriteDirect(other, deleted: true));
+    }
+
+    /// <summary>VG-25：系統推動需要送簽的轉移。</summary>
+    [Fact]
+    public async Task VG25_TransitionBlocked_HiddenState_GenericConflict()
+    {
+        await Rig();
+        await GrantEveryone(_r.Module);
+        var first = await NewPo(_r);
+        var second = await NewPo(_r);
+        As("emp1");
+        (await SystemSteps(first.Id, _r.Confirmed))!.Message.Should().Be(ApprovalMessages.TransitionBlocked(first.Id).Resolve(null));
+        As("admin");
+        await HideFor(_r.Module, _r.Status, Everyone());
+        As("emp1");
+        ShouldBeGeneric(await SystemSteps(second.Id, _r.Confirmed));
+    }
+
+    private long Everyone() => Db.Context.Set<PermissionGroup>().AsNoTracking().Single(g => g.Key == "everyone").Id;
+
+    private async Task<long> PendingPoAs(string user)
+    {
+        As(user);
+        return (await PendingPo()).Id;
+    }
+
+    /// <summary>不經入口閘門的系統寫入：同一個 scope 改表頭的值或刪除，經 IUnitOfWork 寫進日誌再跑後盾。</summary>
+    private async Task<ServiceResult?> WriteDirect(long id, (long Field, object Value)? change = null, bool deleted = false)
+    {
+        using var scope = NewScope();
+        var sp = scope.ServiceProvider;
+        var row = (await sp.GetRequiredService<IRecordRepository>().GetAsync(id, CancellationToken.None))!;
+        if (change is var (field, value))
+        {
+            var values = RecordValueProcessor.Parse(row.ValuesJson);
+            values[$"f_{field}"] = JsonSerializer.SerializeToElement(value);
+            row.ValuesJson = JsonSerializer.Serialize(values);
+        }
+        row.DeleteFlag = deleted;
+        await sp.GetRequiredService<IUnitOfWork>().CommitAsync(CancellationToken.None);
+        return await sp.GetRequiredService<ApprovalBackstopStage>().RunAsync(CancellationToken.None);
+    }
+
     [Fact]
     public async Task EventUpdate_OnPendingRecord_Rollback409()
     {

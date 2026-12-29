@@ -31,7 +31,8 @@ public partial class EffectApplier(
     LedgerReverser reverser, IEffectHandlerRegistry handlers, EffectWriter writer, IOperationContext operation,
     Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies,
     ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability, RequestLocale locale,
-    MatchDisclosure disclosure, WorkCalendarService.FormulaEnvSource envs, References.LookupReader lookups, IEventRepository events)
+    MatchDisclosure disclosure, WorkCalendarService.FormulaEnvSource envs, References.LookupReader lookups, IEventRepository events,
+    Common.Visibility.IRecordGate gate)
 {
     private IEventFactRepository Facts => facts;
     // 給 EffectApplier.Lines.cs（s3c K-01、K-02）用
@@ -73,7 +74,9 @@ public partial class EffectApplier(
     {
         // 欄位層的錯誤（鍵是目標欄位，明細同步時是「details.模組[列].欄位」）包成整筆訊息後看不出是哪一欄：把目標欄位的名稱放在前面（s4p3 T-P43 (f)）；原文已帶名稱就不重複
         var target = inner.Message is null && fx.TargetModuleKey is { } key ? await modules.GetByKeyAsync(key, includeChildren: true, ct) : null;
-        var labels = target?.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Key, f => f.LabelI18n.Resolve(locale.Current)) ?? [];
+        // 欄位名稱只給看得到那個欄位的操作者
+        var view = target is null ? null : await gate.OpenForMessageAsync(target, ct);
+        var labels = view?.Module.Blocks.SelectMany(b => b.Fields).Where(view.CanSee).ToDictionary(f => f.Key, f => f.LabelI18n.Resolve(locale.Current)) ?? [];
         string Named(string field, string text) =>
             labels.TryGetValue(field[(field.LastIndexOf('.') + 1)..], out var label) && !text.Contains(label) ? $"「{label}」{text}" : text;
         var reason = inner.Message ?? string.Join("；", inner.Errors.SelectMany(e => e.Value.Select(v => Named(e.Key, v))));

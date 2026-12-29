@@ -183,7 +183,8 @@ public interface IRecordGate
     Task<IModuleView?> OpenForMessageAsync(Module module, CancellationToken ct);
 
     /// 組訊息用，以手上的記錄定位；範圍外、已刪除、看不到都回 null。明細列一樣適用。
-    Task<VisibleRecord?> SeeForMessageAsync(Module module, Record located, CancellationToken ct);
+    /// includeDeleted：這次寫入剛軟刪的那筆也算（簽核後盾、佔用守衛要說明的就是這筆刪除），其他地方不傳。
+    Task<VisibleRecord?> SeeForMessageAsync(Module module, Record located, CancellationToken ct, bool includeDeleted = false);
 }
 
 public interface IModuleView
@@ -372,7 +373,7 @@ VG-A1 的清單單位是入口型別，VG-A2 是檔案，兩份分開管。`exec
   4. 目前不允許 → 狀態與 `when` 用到的欄位都看得到時現行 409；否則 `EventActionUnavailable`「目前不能執行「{0}」」，不帶代碼。
 - **簽核守衛**：看不到時不帶記錄 id、欄位鍵與欄位名稱。明細列以根表頭判斷。`ApprovalFieldLocked` 另要被鎖的欄位（或明細模組）看得到；看不到時由 400 改成通用的 409。
 - **來源狀態不能轉換**：檢查移到目標新增權之後。狀態看不到時，記錄頁的原因也用同一句；轉換由 400 改成通用的 409。新增語系鍵 `ConversionUnavailable`「目前不能轉換這筆記錄」。
-- **轉換留白提示**：內部仍以守衛拒絕辨識要不要留白，和對外訊息分開；留白的結果不變。新增語系鍵 `ConvertReferenceDropped`「有參照資料沒有帶過去，請檢查後自行填寫」，不提狀態、單據與欄位。目標欄位必填時，整筆照舊是 400，錯誤內容用 `RefNotFound`。
+- **轉換留白提示**：內部仍以守衛拒絕辨識要不要留白，和對外訊息分開；留白的結果不變。新增語系鍵 `ConvertReferenceDropped`「有參照資料沒有帶過去，請檢查後自行填寫」，不提狀態、單據與欄位。目標欄位必填時，整筆照舊是 400，錯誤內容用 `RefNotFound`。操作者連那筆都看不到時不經過這裡，照現行由新增驗證以 `RefNotFound` 擋下。
 - **補連動**（U5 實作）：契約和手動動作相同。先判記錄（404）再判事件；狀態不適用、條件不符、已沖銷這三種原因，只在狀態與 `when` 的欄位都看得到時區分，否則一律回 409 `EventActionUnavailable`、沒有代碼；預覽端點同樣不列原因。會不會建立照真實值判斷。
 - **參照狀態限制**：`RefNotFound` 的文字「參照的資料不存在或無權選取」本來就涵蓋無權，沒有說謊。
 - 下游守衛的「另有 {0} 筆你無權檢視的下游單據」不變：它只說有下游，沒說狀態。
@@ -488,7 +489,7 @@ U5 開工時盤點歷程、帳本分錄、任務、簽核實例這些「不在�
 - **VG-24**（#554-2）Given 記錄在 W 的範圍外，When W 以存在與不存在的事件代碼呼叫手動動作，Then 都是 404，和不存在的 id 回應一致；只有修改權沒有讀取權的人仍能執行。
 - **VG-25**（#554-3）Given 事件改到另一筆簽核中、需要送簽才能轉移、或鎖定欄位的記錄，When W 觸發，Then 看不到狀態、或看不到被鎖的欄位時是 409 `RecordReadOnly`，不含記錄 id、欄位鍵與名稱。被改的是明細列時以根表頭判斷。
 - **VG-26**（#554-4）Given 參照欄位限定目標狀態，When 使用者直接送、或事件以系統身分帶入不符狀態的目標，Then 看得到時是 `RefStateMismatch`；看不到時是 `RefNotFound`，和目標已刪除的回應一致。守衛有多個條件（含布林）時，任一欄位看不到就算看不到，和哪一條先不成立無關。
-- **VG-27**（#554-4）Given 轉換因狀態限制留白一個欄位，When W 看不到那筆或它的狀態，Then 仍然留白，提示是 `ConvertReferenceDropped`，不提單據、狀態與欄位；目標欄位必填時整筆 400、內容是 `RefNotFound`。
+- **VG-27**（#554-4）Given 轉換因狀態限制留白一個欄位，When W 看得到那筆、看不到它的狀態，Then 仍然留白，提示是 `ConvertReferenceDropped`，不提單據、狀態與欄位；目標欄位必填時整筆 400、內容是 `RefNotFound`。W 連那筆都看不到時照現行不留白，由新增驗證以 `RefNotFound` 擋下，和目標已刪除相同。
 - **VG-30**（狀態類的其他入口）Given 來源狀態不能轉換、或自動轉移的上游正在簽核，When W 看不到狀態，Then 是通用的 409、沒有代碼；沒有目標新增權時先回那個原因。
 - **VG-48**（資料饋送與排程）Given 饋送寫入被 400、403、409 擋下，When 範圍受限或看不到對應欄位的人讀略過原因，Then 只有 `DataFeedSkipHidden`；看得到全部欄位的非管理員沒有內層文字；系統管理員看得到完整原因。舊資料一樣。Given 排程動作失敗，Then 執行紀錄有完整原因，含欄位錯誤。
 - **VG-49**（契約）Given VG-11、VG-15、VG-21 的情境，When 同一人走 HTTP 與 MCP，Then 兩邊都沒有隱藏內容；欄位只對 AI 遮蔽時，HTTP 看得到、MCP 看不到。

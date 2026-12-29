@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Domain.AutoNumbers;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -23,6 +24,16 @@ public static class RecordAutoNumbers
                && seq.ValueKind is System.Text.Json.JsonValueKind.String or System.Text.Json.JsonValueKind.Number
             ? (seq.ValueKind == System.Text.Json.JsonValueKind.String ? seq.GetString()! : seq.GetRawText())
             : lineId.ToString();
+    }
+
+    /// <summary>同上，讀者看得到什麼由關卡決定。</summary>
+    public static string LineNoOf(Module lineModule, VisibleRecord line)
+    {
+        var seqField = lineModule.Blocks.SelectMany(b => b.Fields)
+            .FirstOrDefault(f => f.Type == FieldType.AutoNumber && f.Config.Scope == ParentScope && line.CanSee(f));
+        return seqField is not null && line.Get(seqField).TryGet(out var v) && v is { ValueKind: JsonValueKind.String or JsonValueKind.Number } seq
+            ? (seq.ValueKind == JsonValueKind.String ? seq.GetString()! : seq.GetRawText())
+            : line.Id.ToString();
     }
 
     /// <param name="parentRecordId">明細列所屬表頭的 Id；Scope = parent 的欄位用它當期別（p + 表頭 Id），每張表頭從 1 起算。</param>

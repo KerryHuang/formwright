@@ -113,12 +113,6 @@
     "th": "เอกสารต้นทางปิดแล้ว: {0} โปรดเปิดเอกสารต้นทางใหม่ (ออกจากสถานะอ่านอย่างเดียว) ก่อนยกเลิก ลบ หรือเปลี่ยนการเชื่อมโยงรายการนี้",
     "vi": "Chứng từ trước đã kết thúc: {0}. Hãy mở lại chứng từ trước (thoát trạng thái chỉ đọc) rồi mới hủy, xóa hoặc đổi liên kết chứng từ này"
   },
-  "TraceUpstreamHidden": {
-    "zh-TW": "另有 {0} 筆你無權檢視的上游單據",
-    "en-US": "{0} more upstream documents that you do not have permission to view",
-    "th": "มีเอกสารต้นทางอีก {0} รายการที่คุณไม่มีสิทธิ์ดู",
-    "vi": "Còn {0} chứng từ trước mà bạn không có quyền xem"
-  },
   "TraceListMore": {
     "zh-TW": "…共 {0} 筆",
     "en-US": "… {0} in total",

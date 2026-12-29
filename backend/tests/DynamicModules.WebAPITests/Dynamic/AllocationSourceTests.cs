@@ -220,6 +220,130 @@ public sealed class AllocationSourceTests : IDisposable
         (await AvailableAsync(thing)).Should().Be(6m);
     }
 
+    private const string NotEditable = "此記錄目前不可修改";
+
+    /// <summary>檢視者群組：申請單的讀、改權可調，可隱藏一個申請單欄位、限定範圍。</summary>
+    private async Task ViewerAsync(bool read = true, bool edit = true, string scope = "all", string? hidden = null)
+    {
+        var groups = (await JsonOf(await _admin.GetAsync($"{Base}/groups"))).EnumerateArray().ToList();
+        var existing = groups.Where(g => g.GetProperty("key").GetString() == _viewerGroupKey).ToList();
+        long group;
+        if (existing.Count > 0) group = existing[0].GetProperty("id").GetInt64();
+        else
+        {
+            var res = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "可見性檢視者", locale = "zh-TW" });
+            res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+            var body = await JsonOf(res);
+            (group, _viewerGroupKey) = (body.GetProperty("id").GetInt64(), body.GetProperty("key").GetString());
+            (await _admin.PutAsJsonAsync($"{Base}/admin/groups/{group}/members", new { userIds = new[] { Viewer } })).EnsureSuccessStatusCode();
+            await GrantAsync(Thing, group, edit: false);
+        }
+        var saved = await _admin.PutAsJsonAsync($"{Base}/modules/{Doc}/permissions", new
+        {
+            groups = new[] { new { groupId = group, privileges = new { read, add = false, edit, delete = false, printExport = false, pricing = false, approve = false }, scope } },
+            users = Array.Empty<object>(), fields = Array.Empty<object>(), options = Array.Empty<object>()
+        });
+        saved.StatusCode.Should().Be(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        // 被事件複製的欄位不能從設計器隱藏，直接改庫（存量資料可能有這種設定）
+        if (hidden is not null) VisibilityTestKit.HideField(_app, long.Parse((await FieldsByLabel(_admin, Doc))[hidden][2..]), _viewerGroupKey!);
+    }
+
+    private string? _viewerGroupKey;
+
+    private void EventDb(string key, Func<EventDefinition, EventDefinition> change) => VisibilityTestKit.Db(_app, db =>
+    {
+        var ev = db.Set<ModuleEvent>().Single(e => e.Key == key);
+        ev.Definition = change(ev.Definition);
+    });
+
+    /// <summary>
+    /// VG-17（佔用守衛）：事件以系統身分改佔用維度時，遮蔽和本人直接改相同。申請單在範圍外、或被改的維度欄位看不到時是通用 409，
+    /// 沒有代碼、列 id 與欄位名稱；管理者觸發時確認擋下的真的是這道守衛。
+    /// </summary>
+    [Theory]
+    [InlineData("scope")]
+    [InlineData("field")]
+    public async Task VG17_AllocationSourceInUse_HiddenRowOrDimension_GenericConflict(string hidden)
+    {
+        var (thing, other) = await SetupAsync();
+        var doc = await CreateAsync(Doc, ("物件", thing), ("數量", 4));
+        await ActAsync(doc, "tas-hold-now");
+        var fire = await VisibilityTestKit.UpdateEventAsync(_app, _admin, Doc, long.Parse((await FieldsByLabel(_admin, Doc))["物件"][2..]), other);
+        await ConflictAsync(await fire(_admin, doc), "AllocationSourceInUse");
+
+        // 看得到時契約不變（檢視者看不到佔用帳，沒有數量）
+        await ViewerAsync();
+        (await ConflictAsync(await fire(_app.AsUser(Viewer), doc), "AllocationSourceInUse")).Should().Contain("還有佔用，不能改「物件」");
+
+        await ViewerAsync(scope: hidden == "scope" ? "own" : "all", hidden: hidden == "field" ? "物件" : null);
+        var body = await Text(await fire(_app.AsUser(Viewer), doc));
+        body.Should().Contain(NotEditable).And.NotContain("AllocationSourceInUse").And.NotContain("佔用").And.NotContain("物件").And.NotContain("放掉");
+        (await AvailableAsync(thing)).Should().Be(6m, "整筆回滾");
+    }
+
+    /// <summary>
+    /// VG-23（#554-2）：手動動作限定狀態或條件。狀態與條件欄位都看得到時是現行句子；任一看不到時是通用句、沒有代碼，
+    /// 而且不論是狀態不符還是條件不成立都一樣。
+    /// </summary>
+    [Theory]
+    [InlineData("狀態")]
+    [InlineData("說明")]
+    public async Task VG23_ManualActionNotAllowed_HiddenReason_Generic(string hidden)
+    {
+        var (thing, _) = await SetupAsync();
+        var note = long.Parse((await FieldsByLabel(_admin, Doc))["說明"][2..]);
+        var when = JsonSerializer.SerializeToElement(new { all = new object[] { new { field = note, op = "eq", value = "可" } } });
+        var doc = await CreateAsync(Doc, ("物件", thing), ("數量", 4), ("說明", "可"));
+        await ViewerAsync();
+        var viewer = _app.AsUser(Viewer);
+        async Task<string> ActAsViewer() => await VisibilityTestKit.OutcomeAsync(await viewer.PostAsync($"{Base}/records/{doc}/actions/tas-hold-now", null));
+
+        List<long> draft = [];
+        void State(bool matches) => EventDb("tas-hold-now", d => d with
+        {
+            When = when, Trigger = d.Trigger with { FromStates = matches ? draft : [999999999] }
+        });
+        EventDb("tas-hold-now", d => { draft = d.Trigger.FromStates!; return d; });
+        State(matches: false);
+        (await ActAsViewer()).Should().StartWith("409").And.Contain("EventActionNotAllowed");
+
+        await ViewerAsync(hidden: hidden);
+        var byState = await ActAsViewer();
+        byState.Should().StartWith("409").And.Contain("目前不能執行「先保留」").And.NotContain("EventActionNotAllowed").And.NotContain("狀態").And.NotContain("\"code\"");
+        State(matches: true);
+        (await PutDocAsync(_admin, doc, "說明", "不可")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ActAsViewer()).Should().Be(byState, "條件不成立時的回應相同");
+        (await AvailableAsync(thing)).Should().Be(10m);
+
+        (await PutDocAsync(_admin, doc, "說明", "可")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ActAsViewer()).Should().StartWith("200", "看不到原因不影響能不能執行");
+    }
+
+    /// <summary>VG-24（#554-2）：先判記錄再查事件。範圍外的記錄不論事件代碼存不存在，都和不存在的 id 相同；只有修改權的人仍能執行。</summary>
+    [Fact]
+    public async Task VG24_RecordOutOfScope_404_WhateverTheEventKey_EditOnlyStillRuns()
+    {
+        var (thing, _) = await SetupAsync();
+        var doc = await CreateAsync(Doc, ("物件", thing), ("數量", 4));
+        await ViewerAsync(scope: "own");
+        var viewer = _app.AsUser(Viewer);
+        async Task<string> Act(long id, string key) => await VisibilityTestKit.OutcomeAsync(await viewer.PostAsync($"{Base}/records/{id}/actions/{key}", null));
+
+        var missing = await Act(999999999, "tas-hold-now");
+        missing.Should().StartWith("404");
+        foreach (var key in new[] { "tas-hold-now", "no-such-action" }) (await Act(doc, key)).Should().Be(missing, key);
+        (await Act(999999999, "no-such-action")).Should().Be(missing);
+
+        await ViewerAsync(edit: false);
+        (await Act(doc, "no-such-action")).Should().StartWith("404");
+        (await Act(doc, "tas-hold-now")).Should().StartWith("403", "看得到但沒有修改權");
+
+        await ViewerAsync(read: false, edit: true);   // 沒有讀取權時範圍退回本人
+        VisibilityTestKit.OwnedBy(_app, Viewer, doc);
+        (await Act(doc, "tas-hold-now")).Should().StartWith("200", "只有修改權、沒有讀取權維持可以執行");
+        (await AvailableAsync(thing)).Should().Be(6m);
+    }
+
     /// <summary>T-P57 第 6 步的核心：判斷看事實當時記下的值。事件改成鎖來源後，舊記錄仍可改，之後佔用的新記錄才鎖。</summary>
     [Fact]
     public async Task K10_Fact_remembers_locks_source_at_write_time()

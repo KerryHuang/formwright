@@ -124,7 +124,6 @@ Dynamic/TaskService/TaskAccess.cs	pending	U4	任務的記錄標題
 Dynamic/TaskService/TaskRecordStage.cs	execute	-	記錄變動後同步任務
 Dynamic/TraceService/TraceGraph.cs	execute	-	追溯關係的走訪，只給守衛用
 Dynamic/TraceService/TraceGuardStage.cs	execute	-	追溯守衛，照真實狀態判斷；訊息經關卡（U1）
-Dynamic/TraceService/TraceMessages.cs	execute	-	追溯守衛的訊息；看得到什麼由關卡決定（U1）
 Dynamic/TraceService/TraceTotalCalculator.cs	execute	-	履約量計算，照真實值
 Dynamic/TraceService/TraceTotalRecompute.cs	execute	-	履約量整批重算
 Dynamic/TraceService/TraceTotalStage.cs	execute	-	履約守衛照真實值判斷；訊息經關卡（U1）

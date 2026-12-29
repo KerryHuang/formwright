@@ -21,7 +21,8 @@ public interface IRecordGate
     Task<IModuleView?> OpenForMessageAsync(Module module, CancellationToken ct);
 
     /// <summary>組訊息用：以手上的記錄定位，重新以讀者的範圍讀一次；範圍外、已刪除、讀不到都是 null。明細列一樣適用。</summary>
-    Task<VisibleRecord?> SeeForMessageAsync(Module module, Record located, CancellationToken ct);
+    /// <param name="includeDeleted">這次寫入剛軟刪的記錄也算看得到（後盾要說明的就是這筆刪除）；其他地方一律用預設值。</param>
+    Task<VisibleRecord?> SeeForMessageAsync(Module module, Record located, CancellationToken ct, bool includeDeleted = false);
 }
 
 /// <summary>讀者對一個模組的視圖：明細模組已逐層授權到根表頭，範圍取交集並逐層連回未刪除的根表頭。</summary>
@@ -63,9 +64,11 @@ public sealed class RecordGate(IModuleRepository modules, IRecordRepository reco
 
     public Task<IModuleView?> OpenForMessageAsync(Module module, CancellationToken ct) => OpenAsync(module, true, ct);
 
-    public async Task<VisibleRecord?> SeeForMessageAsync(Module module, Record located, CancellationToken ct) =>
-        located.ModuleId == module.Id && await OpenForMessageAsync(module, ct) is { } view
-            ? (await view.ByIdsAsync([located.Id], ct))[located.Id].Record : null;
+    public async Task<VisibleRecord?> SeeForMessageAsync(Module module, Record located, CancellationToken ct, bool includeDeleted = false)
+    {
+        if (located.ModuleId != module.Id || await OpenForMessageAsync(module, ct) is not ModuleView view) return null;
+        return await view.OneAsync(located.Id, includeDeleted, ct);
+    }
 
     private Task<IModuleView?> OpenAsync(Module module, bool forMessage, CancellationToken ct) =>
         reader.ReadAsync<IModuleView>(forMessage, async () =>
@@ -112,6 +115,10 @@ internal sealed class ModuleView : IModuleView
     public IReadOnlySet<string> VisibleKeys { get; }
 
     public bool CanSee(Field field) => _visible.Contains(field.Id);
+
+    internal async Task<VisibleRecord?> OneAsync(long id, bool includeDeleted, CancellationToken ct) =>
+        (await _records.ListInScopeAsync(Module.Id, [id], _scope, ct)).FirstOrDefault(r => r.Id == id) is { } row && (includeDeleted || !row.DeleteFlag)
+            ? new VisibleRecord(this, row) : null;
 
     public async Task<IReadOnlyDictionary<long, RecordLookup>> ByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct)
     {

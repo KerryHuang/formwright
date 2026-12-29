@@ -9,6 +9,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Conversions;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
@@ -56,13 +57,17 @@ public class ConvertRecordHandler(
 
         var def = conversion.Definition;
         var sourceValues = RecordValueProcessor.Parse(record.ValuesJson);
-        if (def.SourceStates.Count > 0 && (source.Workflow?.StateOf(sourceValues) is not { } state || !def.SourceStates.Contains(state)))
+        var stateAllows = SourceStateAllows(def, source, sourceValues);
+        if (!stateAllows && SourceStateVisible(source, perms))
             return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, SourceStateMessage);
         if (def.Lines is not null && request.Lines is not { Count: > 0 }) return ServiceResult.Invalid("lines", NeedLines);
 
         // 先確認使用者有目標模組的新增權限，免得白白搶鎖
         var addAccess = await guard.AuthorizeAsync(target, PermissionAction.Add, ct);
         if (addAccess.Permissions is not { } addPerms) return addAccess.Denied!;
+
+        // 看不到來源狀態的人（vg1 設計 §7.6）：先回目標新增權這種和狀態無關的原因，再回不提狀態的通用句
+        if (!stateAllows) return ServiceResult.Conflict(MessageRef.Of(MessageText.ConversionUnavailable));
 
         // 取互斥權之前重驗定義：設計器存檔後追溯欄位可能被停用、或被帶值設定佔用，那樣轉出去的單據會丟掉追溯值、已轉量算不到而反覆超轉
         if (!await validator.IsDefinitionValidAsync(source, target, def, ct)) return ServiceResult.Conflict(DefinitionInvalid);
@@ -154,6 +159,15 @@ public class ConvertRecordHandler(
         return ServiceResult.Created(first! with { Created = results });
     }
 
+    /// <summary>來源目前的狀態在可轉換的狀態裡（沒有限制時一律可以）。</summary>
+    internal static bool SourceStateAllows(ConversionDefinition def, Module source, IReadOnlyDictionary<string, JsonElement?> values) =>
+        def.SourceStates.Count == 0 || source.Workflow?.StateOf(values) is { } state && def.SourceStates.Contains(state);
+
+    /// <summary>讀者看得到來源的狀態欄位；來源沒有流程時沒有狀態可以透露。</summary>
+    internal static bool SourceStateVisible(Module source, EffectivePermissions read) =>
+        source.Workflow is not { } wf
+        || source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId) is { } status && read.CanSee(status);
+
     /// <summary>每張目標的分組值給讀者看的文字：取建立回應裡目標表頭欄位的值（已依讀者權限遮蔽），參照用回應帶的標題。</summary>
     private static IReadOnlyList<string> GroupLabels(ConversionGrouper.Access access, DynamicRecordResponse created) =>
         access.Parts.Select(p => $"f_{p.Key.To}").Select(key =>
@@ -184,7 +198,10 @@ public class ConvertRecordHandler(
                 details![lineDef.TargetModuleKey], rowCopied!, ct));
 
         var created = await create.Handle(new CreateRecordRequest(target.Key, headerValues, null, details, systemKeys), ct);
-        if (!created.IsCreated) return (created.WithExplanations(notices), null);
+        // 留白的原因看不到時，欄位錯誤用「不存在或無權選取」，和直接送看不到的目標同一句
+        if (!created.IsCreated)
+            return (created.WithExplanations(notices.Select(n => n.Message.Key == MessageText.ConvertReferenceDropped
+                ? (n.Key, MessageRef.Of(FieldErrors.RefNotFound)) : n)), null);
         var response = (DynamicRecordResponse)created.Data!;
         return await VerifyStoredAsync(conversion, target, sourceId, response, details, lineInput?.Fixed, ct)
             ? (null, new ConvertedRecordResponse(response, parentFilter.Texts(notices)))
@@ -251,9 +268,8 @@ public class ConvertRecordHandler(
         var fields = sourceLineModule.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var qtyField = fields[lines.Quantity.From];
         if (!linePerms.CanSee(qtyField)) return new BuiltLines(ServiceResult.Forbidden());
-        // 明細容許比例欄位看不到（#525）：上限由隱藏值算出，成敗會透露它，同數量欄位看不到，403
-        if (!TolerancePercent.VisibleTo(qtyField, sourceLineModule, linePerms))
-            return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionToleranceHidden)));
+        // 明細容許比例欄位看不到（vg1 V2）：可以轉，照真實上限檢查；超過時固定用同一句，不看比例是不是 0
+        var toleranceVisible = TolerancePercent.VisibleTo(qtyField, sourceLineModule, linePerms);
         // 分組欄位讀者看不到（含經參照讀的欄位、參照目標沒有讀取權）：同數量欄位看不到，403（K-01）
         ConversionGrouper.Access? groupAccess = null;
         if (lines.GroupBy is { Count: > 0 })
@@ -308,7 +324,7 @@ public class ConvertRecordHandler(
                             - converted.GetValueOrDefault(lineId) - takenInRequest.GetValueOrDefault(lineId);
             if (quantity <= 0 || quantity > available)
             {
-                errors[$"lines[{i}].quantity"] = [percent > 0 ? ConversionMessages.OverLimit : MessageRef.Literal(OverRemaining)];
+                errors[$"lines[{i}].quantity"] = [!toleranceVisible || percent > 0 ? ConversionMessages.OverLimit : MessageRef.Literal(OverRemaining)];
                 continue;
             }
             takenInRequest[lineId] = takenInRequest.GetValueOrDefault(lineId) + quantity;

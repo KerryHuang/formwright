@@ -125,6 +125,28 @@ public sealed partial class AllocationCoreTests
         (run.Processed, run.Failed).Should().Be((1, 0));
     }
 
+    /// <summary>VG-48（vg1 T-03）：排程的訊息只進執行紀錄，帶完整原因，欄位錯誤（400，Message 是 null）也要寫進去。</summary>
+    [Fact]
+    public async Task VG48_ScheduleFailure_RecordsTheFieldError()
+    {
+        var thing = await SetupAsync(ManualPackage());
+        var doc = await CreateAsync(Doc, ("物件", thing), ("數量", 2), ("允許處理", true));
+        VisibilityTestKit.Db(_app, db =>
+        {
+            var effect = db.Set<ModuleEvent>().Single(x => x.Key == "tal-hold-daily").Definition.Effects[0];
+            var hold = db.Set<Module>().Single(m => m.Key == effect.TargetModuleKey).Id;
+            var note = db.Set<Field>().Where(f => f.ModuleId == hold && f.Type == FieldType.Text).OrderBy(f => f.Id).First();
+            note.Config = note.Config with { Required = true };
+        });
+
+        await RunScheduleAsync();
+
+        using var scope = _app.Services.CreateScope();
+        var run = scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<EventScheduleRun>().AsNoTracking().Single(r => r.EventKey == "tal-hold-daily");
+        run.Failed.Should().Be(1);
+        run.LastError.Should().StartWith($"記錄 {doc}：").And.Contain("此欄位必填");
+    }
+
     [Fact]
     public async Task B2_WhenUnparsable_FailsClosed_ActionAndSchedule()
     {

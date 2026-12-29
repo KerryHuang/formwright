@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -21,7 +22,7 @@ public record GetConversionInputsRequest(long RecordId, string ConversionKey) : 
 public class GetConversionInputsHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, RecordCreator creator,
     IntegrationConversionGate integrationGate, ConversionGrouper grouper, ConversionLineFilter filter, ConversionLedger ledger,
-    TraceService.FulfillsOffset fulfills)
+    TraceService.FulfillsOffset fulfills, IRecordGate gate)
     : IRequestHandler<GetConversionInputsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetConversionInputsRequest request, CancellationToken ct)
@@ -48,7 +49,8 @@ public class GetConversionInputsHandler(
         systemKeys.Add(traceKey);
 
         var missing = new HashSet<string>();
-        var (groupKeys, groupSets) = await GroupValuesAsync(conversion, def.Lines, source, target, record, ct);
+        // 判斷完表頭之後單據被移出讀者的範圍：和看不到記錄相同（#547）
+        if (await GroupValuesAsync(conversion, def.Lines, source, target, record, ct) is not var (groupKeys, groupSets)) return RecordReadGate.NotFound();
         if (groupSets.Count == 0)
             await creator.ValidateAsync(target, addPerms, values, null, ct, systemKeys.Union(groupKeys).ToHashSet(), requiredMissing: missing);
         foreach (var set in groupSets)
@@ -65,9 +67,9 @@ public class GetConversionInputsHandler(
     /// <summary>
     /// 分組值寫進的目標表頭欄位鍵，與這張來源每一組的分組值（依讀者看得到的明細、只算符合明細條件、還有可轉量且分組值不空白的列；
     /// 可轉量與執行端同一判定 <see cref="ConversionRemaining"/>：已轉、fulfills 佔量、允許超轉）。已轉完的組不評估，免得逼使用者補別組不缺的欄位。
-    /// 沒有分組或每列一張回空；讀者看不到分組欄位、數量欄位、明細容許比例欄位或明細條件依賴的欄位（#525）、fulfills 依賴失效時只回欄位鍵（轉換本身會 403／409）。
+    /// 沒有分組或每列一張回空；讀者看不到分組欄位、數量欄位或明細條件依賴的欄位（#525）、fulfills 依賴失效時只回欄位鍵（轉換本身會 403／409）。
     /// </summary>
-    private async Task<(HashSet<string> Keys, List<Dictionary<string, JsonElement?>> Sets)> GroupValuesAsync(
+    private async Task<(HashSet<string> Keys, List<Dictionary<string, JsonElement?>> Sets)?> GroupValuesAsync(
         Conversion conversion, ConversionLines? cfg, Module source, Module target, Record record, CancellationToken ct)
     {
         var none = (new HashSet<string>(), new List<Dictionary<string, JsonElement?>>());
@@ -83,20 +85,23 @@ public class GetConversionInputsHandler(
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
         var qtyField = sourceLine.Blocks.SelectMany(b => b.Fields).First(f => f.Id == cfg.Quantity.From);
         // 數量欄位讀者看不到：不能依它的值決定評估哪幾組，否則回應的欄位清單會透露隱藏數量（轉換本身 403，同執行端）
-        // 明細容許比例欄位（算上限用）、明細條件依賴的欄位（#525）同理
-        if (!linePerms.CanSee(qtyField) || !TolerancePercent.VisibleTo(qtyField, sourceLine, linePerms)
-            || await filter.ReaderAccessAsync(cfg, sourceLine, linePerms, ct) is not { } whereView)
+        // 明細條件依賴的欄位（#525）同理
+        if (!linePerms.CanSee(qtyField) || await filter.ReaderAccessAsync(cfg, sourceLine, linePerms, ct) is not { } whereView)
             return (keys, []);
-        var rows = (await records.ListByRefAsync(parentField.Id, record.Id.ToString(), ct)).OrderBy(r => r.Id).ToList();
+        // 容許比例看不到（vg1 V2）：用「數量－已轉」判斷還有沒有剩，不用上限，欄位清單才不隨隱藏比例改變
+        var toleranceVisible = TolerancePercent.VisibleTo(qtyField, sourceLine, linePerms);
+        if (await gate.OpenAsync(sourceLine, ct) is not { } view || await view.ByRefAsync(parentField, record.Id, ct) is not { AnyOutside: false } inScope) return null;
+        var rows = inScope.Rows.OrderBy(r => r.Id).ToList();
         var (converted, broken) = await ConversionRemaining.ConvertedAsync(ledger, fulfills, conversion, target, targetLine, record.Id, rows.Select(r => r.Id).ToList(), ct);
         if (broken is not null) return (keys, []);
         var sets = new List<Dictionary<string, JsonElement?>>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            var lineValues = RecordValueProcessor.Parse(row.ValuesJson);
+            var lineValues = row.VisibleValues;
             if (await filter.ReaderMatchesAsync(cfg, sourceLine, whereView, lineValues, ct) is not true) continue;   // null：via 記錄不在讀者範圍（#525）
-            if (ConversionRemaining.Limit(qtyField, lineValues, cfg) - converted.GetValueOrDefault(row.Id) <= 0) continue;
+            var limit = toleranceVisible ? ConversionRemaining.Limit(qtyField, lineValues, cfg) : ConversionLedger.NumberOf(lineValues, qtyField.Key) ?? 0;
+            if (limit - converted.GetValueOrDefault(row.Id) <= 0) continue;
             var g = await grouper.ValueAsync(access, row.Id, lineValues, ct);
             if (g.Hidden || g.Key is null || !seen.Add(g.Key)) continue;
             sets.Add(access.Parts.Select((p, i) => ($"f_{p.Key.To}", g.Values[i])).ToDictionary(x => x.Item1, x => x.Item2));

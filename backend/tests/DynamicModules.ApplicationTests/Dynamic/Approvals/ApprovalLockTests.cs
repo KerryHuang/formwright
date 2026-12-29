@@ -68,6 +68,35 @@ public class ApprovalLockTests : ApprovalTestBase
         return po;
     }
 
+    /// <summary>
+    /// VG-25（#554-3）：事件改到鎖定欄位。看得到狀態與那個欄位的人維持 400 欄位錯誤；欄位或狀態看不到時是通用 409，不含欄位鍵與名稱。
+    /// 事件包一層說明，內層換成通用句。
+    /// </summary>
+    [Theory]
+    [InlineData("field")]
+    [InlineData("status")]
+    public async Task VG25_EventChangesLockedField_Hidden_GenericConflict(string hidden)
+    {
+        var po = await ApprovedPo();
+        await Send(new CreateEventRequest(Event("po-hit", _r.Extra, new EventTrigger("create", null, null, null),
+            UpdateVia("hit", _r.Module, _r.ExtraRef, Const(_r.Discount, "7")))));
+        As("emp1");
+        var seen = await NewExtra(po.Id, 1);
+        seen.IsInvalid.Should().BeTrue(Dump(seen));
+
+        Db.Context.ChangeTracker.Clear();   // 上一筆回滾後 Id 會重用
+        As("admin");
+        var everyone = Db.Context.Set<PermissionGroup>().AsNoTracking().Single(g => g.Key == "everyone").Id;
+        var name = (await Detail(_r.Module)).Blocks.SelectMany(b => b.Fields).Single(f => f.Id == _r.Discount).Label.Resolve("zh-TW");
+        await HideFor(_r.Module, hidden == "field" ? _r.Discount : _r.Status, everyone);
+        As("emp1");
+        var res = await NewExtra(po.Id, 1);
+        res.IsConflict.Should().BeTrue(Dump(res));
+        res.Message.Should().Contain("此記錄目前不可修改").And.NotContain(name).And.NotContain($"{_r.Discount}").And.NotContain($"{po.Id} ");
+        res.Code.Should().BeNull();
+        res.Errors.Should().BeEmpty();
+    }
+
     /// <summary>直接改資料庫的值，模擬「核准後改過公式」或其他讓儲存值與目前公式不同的情況。</summary>
     private async Task SetRaw(long recordId, long field, object value)
     {

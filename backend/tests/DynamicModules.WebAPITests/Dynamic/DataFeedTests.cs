@@ -233,6 +233,56 @@ public class DataFeedTests : IDisposable
         run.GetProperty("skipReasons")[0].GetString().Should().StartWith("「USD／spot-buy／2026-12-04」寫入被擋：");
     }
 
+    /// <summary>
+    /// VG-48（vg1 §5.1）：略過原因在讀取時依讀者分級。系統管理員看完整原因；全範圍而且看得到全部用到欄位的人只看到哪一列；
+    /// 有一個欄位看不到、讀不到查找的模組、或範圍受限時只有通用句。存著的原因不變，所以舊資料一樣。
+    /// </summary>
+    [Fact]
+    public async Task VG48_SkipReasons_AreGradedByTheReader()
+    {
+        const string generic = "有資料沒有寫入，你的權限看不到細節";
+        await Open();
+        _handler.Csv = Csv(("USD", 1234567890123456m, 31.9m));
+        await RunNow();
+        async Task<List<string>> ReasonsAsync(HttpClient? client) =>
+            (await Listed(client)).GetProperty("skipReasons").EnumerateArray().Select(r => r.GetString()!).ToList();
+        var full = await ReasonsAsync(null);
+        full.Should().NotBeEmpty();
+        full[0].Should().StartWith("「USD／spot-buy／2026-12-04」寫入被擋：");
+
+        await GrantSalesRead();
+        (await ReasonsAsync(_sales)).Should().Equal([generic], "讀不到查找的模組（幣別、匯率種類）");
+
+        foreach (var m in new[] { FeedTestPackages.Currency, FeedTestPackages.RateType }) await GrantSalesReadAsync(m);
+        var graded = await ReasonsAsync(_sales);
+        graded.Should().HaveCount(full.Count);
+        graded[0].Should().Be("「USD／spot-buy／2026-12-04」沒有寫入");
+        string.Concat(graded).Should().NotContain("寫入被擋");
+
+        var rate = long.Parse(_keys[FeedTestPackages.Rate]["rate"][2..]);
+        await GrantSalesReadAsync(FeedTestPackages.Rate, hidden: rate);
+        (await ReasonsAsync(_sales)).Should().Equal(generic);
+        await GrantSalesReadAsync(FeedTestPackages.Rate);
+        await GrantSalesReadAsync(FeedTestPackages.Currency, hidden: long.Parse(_keys[FeedTestPackages.Currency]["rateUnit"][2..]));
+        (await ReasonsAsync(_sales)).Should().Equal([generic], "換算用的欄位看不到");
+        await GrantSalesReadAsync(FeedTestPackages.Currency);
+        await GrantSalesReadAsync(FeedTestPackages.Rate, scope: "own");
+        (await ReasonsAsync(_sales)).Should().Equal([generic], "範圍受限");
+        (await ReasonsAsync(null)).Should().Equal(full, "系統管理員不受影響");
+    }
+
+    private async Task GrantSalesReadAsync(string module, string scope = "all", long? hidden = null)
+    {
+        var salesId = (await JsonOf(await _admin.GetAsync($"{Base}/groups"))).EnumerateArray()
+            .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
+        var res = await _admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
+        {
+            groups = new[] { new { groupId = salesId, privileges = new { read = true, add = false, edit = false, delete = false, printExport = false, pricing = false, approve = false }, scope } },
+            users = Array.Empty<object>(), fields = hidden is null ? Array.Empty<object>() : [new { fieldId = hidden, groupId = salesId, access = "hidden" }], options = Array.Empty<object>()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
     // ---- gr1 P1-01：狀態的可修改群組也管自動更新 ----
 
     /// <summary>

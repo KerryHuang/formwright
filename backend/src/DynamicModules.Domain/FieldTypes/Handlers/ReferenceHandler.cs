@@ -13,6 +13,12 @@ public sealed class ReferenceHandler : IFieldTypeHandler
     /// <summary>目標記錄可見但不在參照目標狀態守衛允許的狀態：合法鍵集合回這個（空的）實例，Normalize 據此回守衛訊息。</summary>
     public static readonly IReadOnlySet<string> RejectedByGuard = new HashSet<string>();
 
+    /// <summary>
+    /// 同樣是守衛不允許，但操作者看不到守衛看的欄位：對外和不存在相同（<see cref="Normalize"/> 回「不存在或無權選取」），
+    /// 內部仍分得出是守衛擋的（轉換要留白）。要是另一個實例，以參照比對。
+    /// </summary>
+    public static readonly IReadOnlySet<string> RejectedByHiddenGuard = new HashSet<string>();
+
     public FieldType Type => FieldType.Reference;
 
     public IReadOnlyList<FilterOperator> Operators => HandlerHelpers.PickOperators;

@@ -2,6 +2,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -20,11 +21,13 @@ namespace DynamicModules.Application.Dynamic.ApprovalService;
 /// 這次請求把記錄轉出鎖定狀態（解鎖）時，逐筆以 <c>max(InputSeqEnd, 第一個轉出鎖定狀態的項目 Seq)</c> 為界：界線（含）之前的變動
 /// （使用者輸入，或事件、整合在解鎖前或解鎖同一筆寫入裡做的）改鎖定欄位仍 400，界線之後由解鎖轉移觸發的事件效果放行；
 /// 表頭解鎖時明細的計算欄位照目前公式重算也放行；表頭本身被軟刪除時明細規則略過，跟著刪除規則走。
+/// 被擋的原因是那筆記錄的簽核狀態：操作者讀得到它（明細列看根表頭）、也看得到狀態欄位時才寫原因，鎖定欄位另要看得到那個欄位（或明細模組），
+/// 否則回通用的 409（vg1 設計 §7.6）；擋不擋和看不看得到無關。
 /// 都通過時，簽核中記錄被允許的路徑（彙總、公式）改了值 → 替進行中實例寫一筆 content-changed（設計 §8.5「靜默更新留歷程」，不發通知）。
 /// </summary>
 public class ApprovalBackstopStage(
     IWriteJournal journal, IApprovalInstanceRepository instances, IModuleRepository modules, ApprovalWriteContext context,
-    IBusinessTime time, IOperationContext op, IUnitOfWork uow, ApprovalLockService lockService, IRecordRepository records)
+    IBusinessTime time, IOperationContext op, IUnitOfWork uow, ApprovalLockService lockService, IRecordRepository records, IRecordGate gate)
     : IWriteStage
 {
     public int Order => 9;
@@ -75,15 +78,16 @@ public class ApprovalBackstopStage(
 
             if (headersOf.TryGetValue(e.RecordId, out var headers) && headers.FirstOrDefault(inApproval.Contains) is var header and > 0
                 && (deleted || changed.Count > 0 || e.Kind == JournalKind.Added))
-                return ServiceResult.Conflict(ApprovalMessages.EventBlocked(header));
+                return await BlockedAsync(ModuleRelations.DetailFieldOf(module)?.Config.RefTarget?.Key is { } hk
+                    && await modules.GetByKeyAsync(hk, includeChildren: true, ct) is { } headerModule ? headerModule : null, header, ct);
 
             if (inApproval.Contains(e.RecordId) && e.Kind == JournalKind.Modified)
             {
-                if (deleted) return ServiceResult.Conflict(ApprovalMessages.EventBlocked(e.RecordId));
+                if (deleted) return await BlockedAsync(module, e.RecordId, ct);
                 var computed = module.Blocks.SelectMany(b => b.Fields).Where(f => (f.Type is FieldType.Rollup or FieldType.Formula || f.Config.TraceTotal is not null))
                     .Select(f => f.Key).ToHashSet();
                 if (changed.Any(k => !computed.Contains(k) && !context.IsExempt(e.RecordId, k, Raw(after, k))))
-                    return ServiceResult.Conflict(ApprovalMessages.EventBlocked(e.RecordId));
+                    return await BlockedAsync(module, e.RecordId, ct);
             }
         }
 
@@ -92,19 +96,32 @@ public class ApprovalBackstopStage(
         // 轉移逐筆看原始日誌：合併後只剩第一個 before 與最後一個 after，中間經過的需簽核轉移會漏掉
         foreach (var e in journal.Entries.Where(x => x.Kind == JournalKind.Modified && x.BeforeValues is not null))
         {
-            if ((await ModuleOf(e.ModuleId))?.Workflow is not { } wf) continue;
+            if (await ModuleOf(e.ModuleId) is not { Workflow: { } wf } module) continue;
             var before = RecordValueProcessor.Parse(e.BeforeValues!);
             var after = RecordValueProcessor.Parse(e.AfterValues);
             var key = wf.StatusFieldKey;
             if (Raw(before, key) == Raw(after, key)
                 || (context.IsOwnEntry(e.RecordId, e.Seq) && context.IsExempt(e.RecordId, key, Raw(after, key)))) continue;
             if (wf.StateOf(after) is { } to && wf.RequiresApproval(wf.StateOf(before) ?? wf.InitialOptionId, to))
-                return ServiceResult.Conflict(ApprovalMessages.TransitionBlocked(e.RecordId));
+                return await SeenAsync(module, e.RecordId, ct) is not null
+                    ? ServiceResult.Conflict(ApprovalMessages.TransitionBlocked(e.RecordId)) : HiddenReason.Conflict();
         }
 
         await LogContentChangesAsync(pendingInDb, ModuleOf, ct);
         return null;
     }
+
+    /// <summary>操作者讀得到這筆而且看得到狀態欄位；否則 null。這次寫入可能剛把它軟刪，刪除本身就是要說明的事。</summary>
+    private async Task<VisibleRecord?> SeenAsync(Module? module, long recordId, CancellationToken ct) =>
+        module is not null && await gate.SeeForMessageAsync(module, new Record { Id = recordId, ModuleId = module.Id }, ct, includeDeleted: true)
+            is { StatusVisible: true } seen ? seen : null;
+
+    private async Task<ServiceResult> BlockedAsync(Module? module, long recordId, CancellationToken ct) =>
+        await SeenAsync(module, recordId, ct) is not null ? ServiceResult.Conflict(ApprovalMessages.EventBlocked(recordId)) : HiddenReason.Conflict();
+
+    private async Task<ServiceResult> FieldLockedAsync(Module module, long recordId, Field field, CancellationToken ct) =>
+        (await SeenAsync(module, recordId, ct))?.CanSee(field) == true
+            ? ServiceResult.Invalid(field.Key, ApprovalMessages.FieldLocked(field.LabelI18n)) : HiddenReason.Conflict();
 
     /// <summary>系統算出的欄位：公式、彙總、履約欄位（s2e §4.4）。</summary>
     private static bool IsComputed(Field f) => f.Type is FieldType.Formula or FieldType.Rollup || f.Config.TraceTotal is not null;
@@ -183,7 +200,7 @@ public class ApprovalBackstopStage(
                         var va = RecordValueProcessor.Parse(view.AfterValues);
                         foreach (var f in lockedFields.Where(f => !IsComputed(f)))
                             if (Raw(vb, f.Key) != Raw(va, f.Key))   // 簽核自己的豁免只發給進行中實例的記錄，那些在前面已跳過
-                                return ServiceResult.Invalid(f.Key, ApprovalMessages.FieldLocked(f.LabelI18n));
+                                return await FieldLockedAsync(module, e.RecordId, f, ct);
                     }
 
                     // 計算欄位：解鎖後照目前公式重算所以放行；其餘只放行靜默項目（彙總、參照重算，§8.5）
@@ -194,7 +211,7 @@ public class ApprovalBackstopStage(
                             var ra = RecordValueProcessor.Parse(entry.AfterValues);
                             foreach (var f in lockedFields.Where(IsComputed))
                                 if (Raw(rb, f.Key) != Raw(ra, f.Key))
-                                    return ServiceResult.Invalid(f.Key, ApprovalMessages.FieldLocked(f.LabelI18n));
+                                    return await FieldLockedAsync(module, e.RecordId, f, ct);
                         }
                 }
             }
@@ -212,7 +229,8 @@ public class ApprovalBackstopStage(
                 if (row is null || row.Silent) continue;
                 if (row.Kind == JournalKind.Added || (row.AfterDeleted && !row.BeforeDeleted)
                     || (row.BeforeValues is not null && DetailValuesChanged(module, row, skipComputed: boundary is not null)))
-                    return ServiceResult.Invalid($"details.{module.Key}", ApprovalMessages.FieldLocked(module.NameI18n));
+                    return await SeenAsync(p.Module, headerId, ct) is not null && await gate.OpenForMessageAsync(module, ct) is not null
+                        ? ServiceResult.Invalid($"details.{module.Key}", ApprovalMessages.FieldLocked(module.NameI18n)) : HiddenReason.Conflict();
             }
         }
         return null;

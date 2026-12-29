@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -165,6 +166,86 @@ public class RefGuardTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var body = await res.Content.ReadAsStringAsync();
         body.Should().Contain("目標記錄的狀態不符，不能選").And.NotContain("不存在或無權選取");
+    }
+
+    /// <summary>
+    /// VG-26（#554-4）：守衛整組條件的欄位都看得到才說「狀態不符」；任一欄位看不到（含布林條件，和哪一條先不成立無關）或記錄在範圍外時，
+    /// 回應和目標已刪除相同。直接送、事件以系統身分帶入都一樣。
+    /// </summary>
+    [Theory]
+    [InlineData("status")]
+    [InlineData("flag")]
+    [InlineData("scope")]
+    public async Task VG26_GuardExplainedOnlyWhenEveryGuardFieldIsVisible(string hidden)
+    {
+        await OpenPackage();
+        var flag = await AddField(_admin, "gate-task", "boolean");
+        var status = long.Parse((await TaskKeys()).Status[2..]);
+        VisibilityTestKit.Db(_app, db =>
+        {
+            var note = db.Set<Module>().Single(m => m.Key == "gate-note").Id;
+            var field = db.Set<Field>().AsEnumerable().Single(f => f.ModuleId == note && f.Config.RefGuard is { Count: > 0 });
+            field.Config = field.Config with { RefGuard = [.. field.Config.RefGuard!, new RefGuardConfig(flag.Id, []) { Eq = true }] };
+        });
+        var draft = await CreateTask("草稿工作", "草稿");          // 兩條都不成立
+        var ready = await CreateTask("就緒工作", "就緒");          // 只有布林那條不成立
+        var gone = await CreateTask("已刪工作", "就緒");
+        var rv = (await JsonOf(await _admin.GetAsync($"{Base}/records/{gone}"))).GetProperty("rowVersion").GetString()!;
+        (await _admin.DeleteAsync($"{Base}/records/{gone}?rowVersion={Uri.EscapeDataString(rv)}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var (text, task) = await NoteKeys();
+        var push = await PushEventAsync();
+        await GrantSalesRead("gate-note", add: true);
+        await GrantSalesRead("gate-task");
+        var sales = _app.AsUser("sales01");
+        Task<HttpResponseMessage> Direct(long id) =>
+            sales.PostAsJsonAsync($"{Base}/modules/gate-note/records", new { values = new Dictionary<string, object?> { [text] = "x", [task] = id } });
+
+        foreach (var send in new[] { Direct, id => push(sales, id) })
+        {
+            (await VisibilityTestKit.OutcomeAsync(await send(draft))).Should().Contain("目標記錄的狀態不符，不能選");
+            (await VisibilityTestKit.OutcomeAsync(await send(ready))).Should().Contain("目標記錄的狀態不符，不能選");
+        }
+
+        await GrantSalesRead("gate-task", hidden switch { "status" => status, "flag" => flag.Id, _ => null }, hidden == "scope" ? "own" : "all");
+        var deleted = await VisibilityTestKit.OutcomeAsync(await Direct(gone));
+        deleted.Should().StartWith("400").And.Contain("參照的資料不存在或無權選取");
+        foreach (var id in new[] { draft, ready }) (await VisibilityTestKit.OutcomeAsync(await Direct(id))).Should().Be(deleted);
+        var byEvent = await VisibilityTestKit.OutcomeAsync(await push(sales, draft));
+        byEvent.Should().StartWith("400").And.Contain("參照的資料不存在或無權選取").And.NotContain("狀態不符");
+        (await VisibilityTestKit.OutcomeAsync(await push(sales, ready))).Should().Be(byEvent);
+    }
+
+    /// <summary>另一個模組：修改時事件以系統身分建一筆紀錄，把來源的參照值帶進受守衛的欄位。</summary>
+    private async Task<Func<HttpClient, long, Task<HttpResponseMessage>>> PushEventAsync()
+    {
+        var (text, task) = await NoteKeys();
+        var module = await CreateModule(_admin);
+        var reference = await AddField(_admin, module, "reference", new { refTarget = new { kind = "module", key = "gate-task" } });
+        await Activate(_admin, module);
+        _app.GrantBusinessGroups(module);
+        var title = await TitleKey(_admin, module);
+        var ev = await _admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "gate-push", name = new Dictionary<string, string> { ["zh-TW"] = "帶入" }, sourceModuleKey = module, active = true,
+            definition = new
+            {
+                trigger = new { on = "update" },
+                effects = new[]
+                {
+                    new
+                    {
+                        code = "mk", kind = "create", targetModuleKey = "gate-note",
+                        set = new object[]
+                        {
+                            new { to = long.Parse(text[2..]), @const = "由事件" },
+                            new { to = long.Parse(task[2..]), from = new { side = "header", fieldId = reference.Id } }
+                        }
+                    }
+                }
+            }
+        });
+        ev.StatusCode.Should().Be(HttpStatusCode.Created, await ev.Content.ReadAsStringAsync());
+        return (client, id) => VisibilityTestKit.TouchAsync(_admin, client, module, title, reference.Key, id);
     }
 
     [Fact]

@@ -335,7 +335,7 @@ public class AutoTransitionTests(TestApp app) : IClassFixture<TestApp>
         using (cause.Enter(outer))
         {
             await FluentActions.Awaiting(() => executor.ApplyAsync(module, h.Id, full, info, CancellationToken.None))
-                .Should().ThrowAsync<AutoTransitionFailedException>().WithMessage("*簽核*");
+                .Should().ThrowAsync<AutoTransitionFailedException>().WithMessage("此記錄目前不可修改");   // 這個 scope 沒有使用者身分，看不到原因（vg1 M1）
             cause.Current.Should().Be(outer, "巢狀來由離開後還原外層");
         }
         cause.Current.Should().BeNull();

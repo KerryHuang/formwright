@@ -12,7 +12,7 @@ import { canConvert, convertLines, defaultQuantities, groupPreview, lineErrorKey
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ConversionLineStatus, ConvertBody, ConvertedTargetResult, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
-import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
+import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { joinList } from 'src/i18n/translate';
@@ -71,7 +71,7 @@ watch(() => [props.modelValue, props.conversion] as const, ([open]) => {
 }, { immediate: true });
 
 // 逐列的有效容許比例（s2f §8.3，伺服器算好）；舊伺服器沒給就用轉換設定的
-const lineTolerance = (l: { tolerancePercent?: number }) => l.tolerancePercent ?? props.conversion.tolerancePercent;
+const lineTolerance = (l: { tolerancePercent?: number }) => l.tolerancePercent ?? props.conversion.tolerancePercent ?? 0;
 const perLine = computed(() => (lines.value ?? []).some((l) => l.tolerancePercent !== undefined));
 const errors = computed(() => quantityErrors(lines.value ?? [], quantities));
 const errorText = (lineId: number) => {
@@ -166,7 +166,7 @@ async function submit() {
       const onLines = Object.keys(err.errors).filter((k) => (lineErrorKey(k)?.index ?? Infinity) < (sent?.length ?? 0));
       const rest = messagesOutside(err.errors, [...fieldKeys, ...onLines]);
       if (rest.length) $q.notify({ type: 'negative', message: joinList(rest) });
-    } else if (err.status === 409) {
+    } else if (isStale(err)) {
       $q.notify({
         type: 'warning', message: t('docflow.convert.stale'),
         actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => void reload() }],
@@ -224,7 +224,7 @@ async function submit() {
               <q-input
                 class="q-mt-sm" :label="t('docflow.convert.thisTime')"
                 :model-value="quantities[l.lineId]" type="number" min="0" :max="l.maxQuantity" step="any" dense outlined
-                :disable="l.maxQuantity <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)" hide-bottom-space
+                :disable="l.maxQuantity !== undefined && l.maxQuantity <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)" hide-bottom-space
                 :data-testid="`convert-quantity-${l.lineId}`" @update:model-value="(v) => setQuantity(l.lineId, v)"
               />
             </q-card-section>
@@ -257,14 +257,14 @@ async function submit() {
               <td class="text-right">
                 <q-input
                   :model-value="quantities[l.lineId]" type="number" min="0" :max="l.maxQuantity" step="any" dense outlined
-                  :disable="l.maxQuantity <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)" hide-bottom-space
+                  :disable="l.maxQuantity !== undefined && l.maxQuantity <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)" hide-bottom-space
                   :data-testid="`convert-quantity-${l.lineId}`" @update:model-value="(v) => setQuantity(l.lineId, v)"
                 />
               </td>
             </tr>
           </tbody>
         </q-markup-table>
-        <div v-if="lines.length && !perLine && conversion.tolerancePercent > 0" class="text-caption q-mt-sm" data-testid="convert-tolerance-hint">
+        <div v-if="lines.length && !perLine && (conversion.tolerancePercent ?? 0) > 0" class="text-caption q-mt-sm" data-testid="convert-tolerance-hint">
           {{ t('docflow.convert.toleranceHint', { p: conversion.tolerancePercent }) }}
         </div>
         <div v-if="preview && preview.groups.length" class="q-mt-sm" data-testid="convert-group-preview">

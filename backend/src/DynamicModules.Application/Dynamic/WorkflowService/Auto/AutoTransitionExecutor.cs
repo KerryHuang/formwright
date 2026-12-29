@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -35,7 +36,7 @@ public sealed record AutoTransitionWrite(long RecordId, long ModuleId, long From
 /// </summary>
 public sealed class AutoTransitionExecutor(
     IModuleRepository modules, IRecordRepository records, ISystemIdentity system, AutoTransitionGrant grant, HistoryCause cause,
-    IApprovalInstanceRepository instances, IDynamicAccessGuard guard, IServiceProvider services, IWriteJournal journal,
+    IApprovalInstanceRepository instances, IRecordGate gate, IServiceProvider services, IWriteJournal journal,
     PeriodLockService.PeriodLockWriteContext periodLocks)
 {
     /// <summary>從保存值取值（管線外：整批重算剛寫回，保存值就是重算結果）。</summary>
@@ -57,8 +58,7 @@ public sealed class AutoTransitionExecutor(
 
         // 簽核中的表頭：簽核後盾在 Order 9 看不到這筆寫入，由這裡自己擋（fail closed）
         if (await instances.GetPendingByRecordAsync(headerId, ct) is not null)
-            throw new AutoTransitionFailedException(ServiceResult.Conflict(
-                MessageRef.Of(MessageText.AutoTransitionApprovalPending, await TitleAsync(headerId, ct)), MessageText.AutoTransitionApprovalPending));
+            throw new AutoTransitionFailedException(await PendingAsync(module, record, ct));
 
         var handler = services.GetRequiredService<MediatR.IRequestHandler<UpdateRecordRequest, ServiceResult>>();
         var status = wf.StatusFieldKey;
@@ -123,9 +123,12 @@ public sealed class AutoTransitionExecutor(
         return rule.HoldsFor(rows);
     }
 
-    /// <summary>依讀者權限組成單據標題；讀不到時用「上游單據」。</summary>
-    private async Task<object> TitleAsync(long headerId, CancellationToken ct) =>
-        await RecordReadGate.ReadAsync(headerId, records, modules, guard, ct) is { } seen && seen.Module.TitleVisibleTo(seen.Read)
-            ? seen.Record.Title
-            : MessageRef.Of(MessageText.AutoTransitionRecordHidden);
+    /// <summary>
+    /// 上游正在簽核：操作者看得到它的狀態時寫原因（標題看不到時用「上游單據」），否則是通用的 409（vg1 設計 §7.6）。
+    /// </summary>
+    private async Task<ServiceResult> PendingAsync(Module module, Record header, CancellationToken ct) =>
+        await gate.SeeForMessageAsync(module, header, ct) is { StatusVisible: true } seen
+            ? ServiceResult.Conflict(MessageRef.Of(MessageText.AutoTransitionApprovalPending,
+                seen.Title is { } title ? title : MessageRef.Of(MessageText.AutoTransitionRecordHidden)), MessageText.AutoTransitionApprovalPending)
+            : HiddenReason.Conflict();
 }

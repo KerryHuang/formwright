@@ -3,6 +3,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes.Handlers;
@@ -29,7 +30,7 @@ public sealed record ParentMismatch(Field Child, Field? Source);
 /// </summary>
 public class ReferenceValidator(
     IModuleRepository modules, IRecordRepository records, ReferenceProviderRegistry providers, IDynamicAccessGuard guard,
-    IMessageCatalog messages, RequestLocale locale)
+    IMessageCatalog messages, RequestLocale locale, IRecordGate gate)
 {
     /// <summary>
     /// 上層過濾（config.parentFilter）：下層有值、而且這次下層或上層有變動時，目標記錄的比對欄位必須等於本次存檔後的上層值；
@@ -177,11 +178,24 @@ public class ReferenceValidator(
     /// <summary>
     /// 設了參照守衛的模組參照欄位：呼叫端看得到 <paramref name="key"/> 指的記錄、但守衛不符時回 true；
     /// 看不到、不存在、沒設守衛都回 false。判定和寫入管線同一份（#178：轉換用它決定要不要留白）。
+    /// Explainable：操作者看得到守衛看的全部欄位，可以說是狀態擋的（vg1 設計 §7.6）。
     /// </summary>
-    public async Task<bool> RejectedByGuardAsync(Field field, string key, CancellationToken ct) =>
-        field is { Type: FieldType.Reference, Status: FieldStatus.Active,
-            Config: { RefGuard: { } refGuard, RefTarget: { Kind: ReferenceTarget.ModuleKind } target } }
-        && ReferenceEquals(await ResolveAsync(target, refGuard, key, asCaller: true, ct), ReferenceHandler.RejectedByGuard);
+    public async Task<(bool Rejected, bool Explainable)> RejectedByGuardAsync(Field field, string key, CancellationToken ct)
+    {
+        if (field is not { Type: FieldType.Reference, Status: FieldStatus.Active,
+                Config: { RefGuard: { } refGuard, RefTarget: { Kind: ReferenceTarget.ModuleKind } target } }) return (false, false);
+        var keys = await ResolveAsync(target, refGuard, key, asCaller: true, ct);
+        var explainable = ReferenceEquals(keys, ReferenceHandler.RejectedByGuard);
+        return (explainable || ReferenceEquals(keys, ReferenceHandler.RejectedByHiddenGuard), explainable);
+    }
+
+    /// <summary>
+    /// 操作者讀得到那筆、也看得到整組守衛條件的欄位（不是第一個不成立的那條，短路順序也會透露值）。
+    /// 系統身分的寫入同樣看原操作者。已不存在或停用的守衛欄位一律不允許，和值無關，不影響能不能說明。
+    /// </summary>
+    private async Task<bool> GuardVisibleAsync(Module target, IReadOnlyList<RefGuardConfig> guards, long id, CancellationToken ct) =>
+        await gate.SeeForMessageAsync(target, new Record { Id = id, ModuleId = target.Id }, ct) is { } seen
+        && target.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && guards.Any(g => g.FieldId == f.Id)).All(seen.CanSee);
 
     private async Task<IReadOnlySet<string>> ResolveAsync(
         ReferenceTarget target, IReadOnlyList<RefGuardConfig>? refGuard, string key, bool asCaller, CancellationToken ct)
@@ -208,7 +222,8 @@ public class ReferenceValidator(
             scope = perms.Records;
         }
         var visible = await records.ListVisibleIdsAsync(targetModule.Id, [id], scope, ct);
-        if (refGuard is { Count: > 0 } && visible.Count > 0 && !await InAllowedStateAsync(targetModule, refGuard, id, ct)) return ReferenceHandler.RejectedByGuard;
+        if (refGuard is { Count: > 0 } && visible.Count > 0 && !await InAllowedStateAsync(targetModule, refGuard, id, ct))
+            return await GuardVisibleAsync(targetModule, refGuard, id, ct) ? ReferenceHandler.RejectedByGuard : ReferenceHandler.RejectedByHiddenGuard;
         return visible.Select(v => v.ToString()).ToHashSet();
     }
 

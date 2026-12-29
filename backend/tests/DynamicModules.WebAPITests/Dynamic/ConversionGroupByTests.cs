@@ -545,7 +545,7 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
     }
 
     /// <summary>
-    /// #526：數量看得到、明細的容許比例欄位對讀者隱藏時，inputs 同樣不能依隱藏比例決定評估哪幾組：甲組已轉完，
+    /// VG-20（#526）：數量看得到、明細的容許比例欄位對讀者隱藏時，inputs 同樣不能依隱藏比例決定評估哪幾組：甲組已轉完，
     /// 只把甲組的比例改成 100%（甲又有 5 可轉），讀者回應前後一致；管理者因甲組重新有可轉量而多一個要補的欄位。
     /// </summary>
     [Fact]
@@ -572,41 +572,152 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
     }
 
     /// <summary>
-    /// #525：數量看得到、明細的容許比例欄位對讀者隱藏時，記錄頁不能回傳依隱藏比例算出的比例與上限：
-    /// 說明原因、不列明細，只改隱藏比例前後回應一致；轉換 403（不論數量在不在上限內，回應都不透露上限）。管理者看得到新的上限。
+    /// VG-18（vg1 V2）：明細的容許比例欄位對讀者隱藏時照列明細、預填剩餘量，另外告知比例看不到；回應本文沒有比例也沒有上限，
+    /// 只改隱藏比例前後回應一致。管理者看得到新的上限，沒有 toleranceHidden。
     /// </summary>
     [Fact]
-    public async Task RecordConversions_do_not_depend_on_a_hidden_tolerance()
+    public async Task VG18_RecordConversions_list_lines_without_the_hidden_tolerance()
     {
         var r = await SetupAsync(tolerance: true);
         var key = await DefineAsync(r, null);
         var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 10));
         HideField(r.LineTolId);
         var keeperBefore = await AvailabilityAsync(_keeper, s.Id, key);
-        // 修正第二輪建議 1：同一列同一數量 12（比例 0% 時超過上限 10、50% 時在上限 15 內），改比例前後各轉一次，完整回應一致
-        var convertBefore = await OutcomeAsync(await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 12)));
-        keeperBefore.GetProperty("allowed").GetBoolean().Should().BeFalse();
-        keeperBefore.GetProperty("reason").GetString().Should().Be(ToleranceHidden);
-        keeperBefore.TryGetProperty("lines", out _).Should().BeFalse("看不到比例時不列明細（含上限與比例）");
-        (await AvailabilityAsync(_admin, s.Id, key)).GetProperty("lines")[0].GetProperty("maxQuantity").GetDecimal().Should().Be(10m);
+        keeperBefore.GetProperty("allowed").GetBoolean().Should().BeTrue(keeperBefore.GetRawText());
+        keeperBefore.GetProperty("toleranceHidden").GetBoolean().Should().BeTrue();
+        keeperBefore.TryGetProperty("tolerancePercent", out _).Should().BeFalse();
+        var line = keeperBefore.GetProperty("lines")[0];
+        line.GetProperty("remaining").GetDecimal().Should().Be(10m);
+        line.TryGetProperty("maxQuantity", out _).Should().BeFalse("上限由比例算出");
+        line.TryGetProperty("tolerancePercent", out _).Should().BeFalse();
 
         SetLineValue(s.Lines[0], r.LineTol!, 50m);
 
-        var admin = (await AvailabilityAsync(_admin, s.Id, key)).GetProperty("lines")[0];
-        admin.GetProperty("maxQuantity").GetDecimal().Should().Be(15m);
-        admin.GetProperty("tolerancePercent").GetDecimal().Should().Be(50m);
+        var admin = await AvailabilityAsync(_admin, s.Id, key);
+        admin.TryGetProperty("toleranceHidden", out _).Should().BeFalse("看得到的人契約不變");
+        admin.GetProperty("lines")[0].GetProperty("maxQuantity").GetDecimal().Should().Be(15m);
+        admin.GetProperty("lines")[0].GetProperty("tolerancePercent").GetDecimal().Should().Be(50m);
         (await AvailabilityAsync(_keeper, s.Id, key)).GetRawText().Should().Be(keeperBefore.GetRawText(), "比例隱藏時回應不能隨隱藏比例改變");
-        (await OutcomeAsync(await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 12)))).Should().Be(convertBefore, "執行端回應也不能隨隱藏比例改變");
-        convertBefore.Should().StartWith("403");
-        foreach (var qty in new[] { 5m, 12m, 16m })
+    }
+
+    /// <summary>VG-19（vg1 V2）：看不到比例可以轉單，照真實上限；超過才擋，錯誤不寫比例與上限、不加代碼，比例是 0 時同一句。</summary>
+    [Fact]
+    public async Task VG19_Convert_uses_the_real_limit_without_disclosing_it()
+    {
+        var r = await SetupAsync(tolerance: true);
+        var key = await DefineAsync(r, null);
+        HideField(r.LineTolId);
+        async Task<(long Id, List<long> Lines)> FullyConvertedAsync(decimal tolerance)
         {
-            var res = await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], qty));
-            var body = await res.Content.ReadAsStringAsync();
-            res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
-            body.Should().Contain(ToleranceHidden);
+            var s = await SourceAsync(r, new Line("桌腳", null, "2027-01-10", 100));
+            SetLineValue(s.Lines[0], r.LineTol!, tolerance);
+            (await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 100))).StatusCode.Should().Be(HttpStatusCode.Created);
+            return s;
         }
+        var inside = await FullyConvertedAsync(5);
+        (await AvailabilityAsync(_keeper, inside.Id, key)).GetProperty("lines")[0].GetProperty("remaining").GetDecimal().Should().Be(0m);
+        var ok = await ConvertAsync(_keeper, inside.Id, key, (inside.Lines[0], 5));
+        ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
+
+        var over = await FullyConvertedAsync(5);
+        var res = await ConvertAsync(_keeper, over.Id, key, (over.Lines[0], 6));
+        var body = await JsonOf(res);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        body.GetProperty("errors").GetProperty("lines[0].quantity").EnumerateArray().Select(x => x.GetString()).Should().Equal("轉換數量超過剩餘量加允許超轉的上限");
+        body.TryGetProperty("code", out _).Should().BeFalse();
+        var hidden = await OutcomeAsync(res);
+
+        var zero = await FullyConvertedAsync(0);
+        (await OutcomeAsync(await ConvertAsync(_keeper, zero.Id, key, (zero.Lines[0], 6)))).Should().Be(hidden, "比例是 0 時也是同一句");
+        (await ErrorsAsync(await ConvertAsync(_admin, zero.Id, key, (zero.Lines[0], 6)))).GetProperty("lines[0].quantity")[0].GetString()
+            .Should().Be("轉換數量超過剩餘量", "看得到比例的人維持現行句子");
+    }
+
+    /// <summary>VG-28：只拿掉容許比例這一道；另有一項看不到（數量、分組、表頭彙總、明細條件）時照舊 403，什麼都不建。</summary>
+    [Theory]
+    [InlineData("quantity")]
+    [InlineData("group")]
+    [InlineData("aggregate")]
+    [InlineData("where")]
+    [InlineData("via")]
+    public async Task VG28_Other_hidden_fields_still_reject(string what)
+    {
+        var r = await SetupAsync(tolerance: true, kind: true);
+        var party = await PartyAsync(r, "甲木材行");
+        object? groupBy = what == "via" ? new[] { new { viaFieldId = r.LinePartyId, fieldId = Id(r.PartyTitle), to = r.DstGroupId } } : ByText(r);
+        var key = await DefineAsync(r, groupBy, MinDate(r), where: new { viaFieldId = (long?)null, fieldId = r.LineKindId, optionIds = new[] { r.KindA } });
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 10, party));
+        SetLineValue(s.Lines[0], $"f_{r.LineKindId}", $"opt_{r.KindA}");
+        HideField(r.LineTolId);
+        if (what == "via") KeeperOwnOnly(r.Party);
+        else HideField(what switch { "quantity" => r.LineQtyId, "group" => r.LineGroupId, "aggregate" => r.LineDateId, _ => r.LineKindId });
+
+        var res = await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 5));
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
         Targets(r).Should().BeEmpty();
-        (await ConvertAsync(_admin, s.Id, key, (s.Lines[0], 15))).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    /// <summary>VG-28：同一列在一次請求出現兩次、合計超過真實上限，或分組中一組失敗，整筆不建立任何目標。</summary>
+    [Fact]
+    public async Task VG28_Over_in_total_or_one_failing_group_creates_nothing()
+    {
+        var r = await SetupAsync(tolerance: true);
+        var key = await DefineAsync(r, ByText(r));
+        HideField(r.LineTolId);
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 100), new Line("塗料", "乙", "2027-01-08", 10));
+        SetLineValue(s.Lines[0], r.LineTol!, 5m);
+
+        (await ErrorsAsync(await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 60), (s.Lines[0], 46)))).TryGetProperty("lines[1].quantity", out _).Should().BeTrue();
+        Targets(r).Should().BeEmpty();
+        (await ErrorsAsync(await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 105), (s.Lines[1], 11)))).TryGetProperty("lines[1].quantity", out _).Should().BeTrue();
+        Targets(r).Should().BeEmpty();
+        var ok = await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 60), (s.Lines[0], 45), (s.Lines[1], 10));
+        ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
+        Targets(r).Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// VG-44（#547-1）：判斷完表頭之後，單據被移出讀者的範圍，取明細那次查詢要自己帶範圍：回 404、不回任何明細值。
+    /// 比例看不到的人也走到同一段。
+    /// </summary>
+    [Theory]
+    [InlineData("conversions", false)]
+    [InlineData("conversions", true)]
+    [InlineData("inputs", false)]
+    [InlineData("inputs", true)]
+    public async Task VG44_Lines_are_read_with_the_scope_check(string what, bool toleranceHidden)
+    {
+        var r = await SetupAsync(tolerance: true);
+        await GroupDefaultsAsync(r);
+        var key = await DefineAsync(r, new[] { new { fieldId = r.LinePartyId, to = r.DstPartyId } });
+        var s = await SourceAsync(r, new Line("機密桌腳", null, "2027-01-10", 10, await PartyAsync(r, "丙木材行")));
+        if (toleranceHidden) HideField(r.LineTolId);
+        KeeperOwnOnly(r.Src);
+        GiveToKeeper(s.Id, new());
+        var url = what == "inputs" ? $"{Base}/records/{s.Id}/conversions/{key}/inputs" : $"{Base}/records/{s.Id}/conversions";
+        (await _keeper.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.OK, "對照：還在範圍內");
+
+        _app.HookMethods = [nameof(IRecordRepository.ListInScopeAsync)];
+        _app.AfterScopeCheck = (s.Id, () =>
+        {
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<Record>().Single(x => x.Id == s.Id).OwnerUserId = "admin";
+            db.SaveForTests();
+        });
+        try
+        {
+            var res = await _keeper.GetAsync(url);
+            var body = await res.Content.ReadAsStringAsync();
+            _app.AfterScopeCheck.Should().BeNull("掛鉤要在判斷表頭時觸發");
+            res.StatusCode.Should().Be(HttpStatusCode.NotFound, body);
+            body.Should().NotContain("機密桌腳");
+        }
+        finally
+        {
+            _app.AfterScopeCheck = null;
+            _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
+        }
     }
 
     /// <summary>
@@ -694,8 +805,6 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
         if (node is System.Text.Json.Nodes.JsonObject o) o.Remove("traceId");
         return $"{(int)res.StatusCode} {node?.ToJsonString()}";
     }
-
-    private const string ToleranceHidden = "沒有允許超轉比例欄位的檢視權限";
 
     /// <summary>
     /// 依往來對象分組、目標必填欄位由往來對象帶出預設的情境：甲沒有預設值、乙有（7）。回目標必填欄位鍵與兩個往來對象。

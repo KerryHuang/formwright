@@ -2,6 +2,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -22,7 +23,7 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// </summary>
 public sealed class TraceTotalStage(
     TraceTotalSnapshot snapshot, IRecordRepository records, IModuleRepository modules, IConversionRepository conversions,
-    ITraceTotalRepository repo, IWriteJournal journal, IUnitOfWork uow, FieldTypeRegistry registry, IDynamicAccessGuard guard,
+    ITraceTotalRepository repo, IWriteJournal journal, IUnitOfWork uow, FieldTypeRegistry registry, IRecordGate gate,
     ICurrentUser user, TraceGraph graph, TraceMessages messages, WorkCalendarService.FormulaEnvSource envs)
     : IWriteStage
 {
@@ -82,7 +83,10 @@ public sealed class TraceTotalStage(
         return null;
     }
 
-    /// <summary>來源合計變小的列，所屬單據鎖定下游時回 409（看表頭寫入前的值；第 5 種上游唯讀守衛）。</summary>
+    /// <summary>
+    /// 來源合計變小的列，所屬單據鎖定下游時回 409（看表頭寫入前的值；第 5 種上游唯讀守衛）。
+    /// 讀者看得到履約欄位與上游的狀態時才寫原因與錯誤代碼，否則是通用 409（vg1 設計 §7.4）。
+    /// </summary>
     private async Task<ServiceResult?> UpstreamLockedAsync(Record row, Module module, IEnumerable<TraceTotalRow> rows, CancellationToken ct)
     {
         if (rows.FirstOrDefault(r => r.SumsAfter.Values.Sum() < r.SumsBefore.Values.Sum()) is not { } reduced) return null;
@@ -91,7 +95,10 @@ public sealed class TraceTotalStage(
         var values = RecordValueProcessor.Parse(first is null ? doc.Record.ValuesJson : first.BeforeValues ?? first.AfterValues);
         if (!wf.LocksDownstream(values)) return null;
         var trace = new TraceDoc(doc.Record, doc.Module, wf.IsCancelled(values));
-        return ServiceResult.Conflict(await messages.UpstreamReducedAsync([trace], reduced.Field.LabelI18n, ct), MessageText.TraceUpstreamLocked);
+        return (await gate.SeeForMessageAsync(module, row, ct))?.CanSee(reduced.Field) == true
+               && await messages.UpstreamReducedAsync([trace], reduced.Field.LabelI18n, ct) is { } message
+            ? ServiceResult.Conflict(message, MessageText.TraceUpstreamLocked)
+            : HiddenReason.Conflict();
     }
 
     /// <summary>寫回基準量與欄位值（靜默）。整批重算（<see cref="TraceTotalRecompute"/>）也用這裡。</summary>
@@ -139,27 +146,24 @@ public sealed class TraceTotalStage(
         byField.TryGetValue(f.Id, out var r) ? (after ? r.After : r.Before) : ConversionLedger.NumberOf(values, f.Key) ?? 0;
 
     /// <summary>
-    /// 讀者讀得到表頭（Read＋範圍）、看得到標題、對明細有 Read 且看得到兩個欄位時帶標題、列次與數字，否則用無權版本（同 pb1 D-08）。
+    /// 讀者讀得到表頭與這一列（都在資料範圍內）、看得到標題與兩個欄位時帶標題、列次與數字，否則用無權版本（同 pb1 D-08）。
+    /// 上限另依容許比例欄位的可見性遮蔽。
     /// </summary>
     private async Task<MessageRef> MessageAsync(Record line, Module lineModule, TraceTotalRow row, Field bound, decimal boundValue, bool max, CancellationToken ct)
     {
-        var values = RecordValueProcessor.Parse(line.ValuesJson);
-        // 履約欄位在表頭（K-04）：讀者讀得到這筆、看得到標題與兩個欄位時帶標題與數字；表頭下限還沒有用例，照舊走下面的判斷
-        if (max && ModuleRelations.DetailFieldOf(lineModule) is null)
-            return await RecordReadGate.ReadAsync(line.Id, records, modules, guard, ct) is { } own && own.Module.TitleVisibleTo(own.Read)
-                   && own.Read.CanSee(row.Field) && own.Read.CanSee(bound)
-                ? TraceTotalMessages.HeaderOverMax(own.Record.Title, row.Field, row.After, boundValue)
-                : TraceTotalMessages.BoundHidden;
-        if (ModuleRelations.DetailFieldOf(lineModule) is not { } parent
-            || ConversionLedger.NumberOf(values, parent.Key) is not { } headerId
-            || await RecordReadGate.ReadAsync((long)headerId, records, modules, guard, ct) is not { } seen
-            || !seen.Module.TitleVisibleTo(seen.Read)
-            || (await guard.AuthorizeDetailAsync(seen.Module, lineModule, PermissionAction.Read, ct)).Permissions is not { } perms
-            || !perms.CanSee(row.Field) || !perms.CanSee(bound))
+        if (await gate.SeeForMessageAsync(lineModule, line, ct) is not { } seen || !seen.CanSee(row.Field) || !seen.CanSee(bound))
             return TraceTotalMessages.BoundHidden;
-        var lineNo = RecordAutoNumbers.LineNoOf(lineModule, perms, line.Id, values);
+        var limit = seen.Disclose(boundValue, TolerancePercent.DependsOn(bound, lineModule));
+        if (ModuleRelations.DetailFieldOf(lineModule) is not { } parent)
+            // 履約欄位在表頭（K-04）；表頭下限還沒有用例，用無權版本
+            return max && seen.Title is { } own ? TraceTotalMessages.HeaderOverMax(own, row.Field, row.After, limit) : TraceTotalMessages.BoundHidden;
+        if (ConversionLedger.NumberOf(RecordValueProcessor.Parse(line.ValuesJson), parent.Key) is not { } headerId
+            || parent.Config.RefTarget is not { } target || await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is not { } header
+            || (await gate.SeeForMessageAsync(header, new Record { Id = (long)headerId, ModuleId = header.Id }, ct))?.Title is not { } title)
+            return TraceTotalMessages.BoundHidden;
+        var lineNo = RecordAutoNumbers.LineNoOf(lineModule, seen);
         return max
-            ? TraceTotalMessages.OverMax(seen.Record.Title, lineNo, row.Field, row.After, boundValue)
-            : TraceTotalMessages.BelowMin(seen.Record.Title, lineNo, row.Field, row.After, bound, boundValue);
+            ? TraceTotalMessages.OverMax(title, lineNo, row.Field, row.After, limit)
+            : TraceTotalMessages.BelowMin(title, lineNo, row.Field, row.After, bound, boundValue);
     }
 }

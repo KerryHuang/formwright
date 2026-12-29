@@ -8,11 +8,14 @@ export function defaultQuantities(lines: ConversionLineStatus[]): Record<number,
   return Object.fromEntries(lines.map((l) => [l.lineId, Math.max(0, l.remaining)]));
 }
 
-/** null means fine; 0 is fine (the line is not converted). A blank or NaN input is invalid. */
-export function quantityError(quantity: unknown, maxQuantity: number): QuantityError | null {
+/**
+ * null means fine; 0 is fine (the line is not converted). A blank or NaN input is invalid.
+ * No maximum means the reader may not see the tolerance: the server checks the real limit.
+ */
+export function quantityError(quantity: unknown, maxQuantity: number | undefined): QuantityError | null {
   if (typeof quantity !== 'number' || !Number.isFinite(quantity)) return 'invalid';
   if (quantity < 0) return 'negative';
-  return quantity > Math.max(0, maxQuantity) ? 'exceeds' : null;
+  return maxQuantity !== undefined && quantity > Math.max(0, maxQuantity) ? 'exceeds' : null;
 }
 
 export function quantityErrors(lines: ConversionLineStatus[], quantities: Record<number, unknown>): Map<number, QuantityError> {

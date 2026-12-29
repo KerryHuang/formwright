@@ -23,6 +23,14 @@ describe('quantities', () => {
     expect(quantityError('3', 6)).toBe('invalid');
     expect(quantityError(1, 0)).toBe('exceeds');
   });
+  it('VG-18: without a maximum (tolerance hidden) only blank and negative are refused', () => {
+    expect(quantityError(999, undefined)).toBeNull();
+    expect(quantityError(-1, undefined)).toBe('negative');
+    expect(quantityError(null, undefined)).toBe('invalid');
+    const hidden = [{ lineId: 1, title: 'L1', quantity: 100, converted: 105, remaining: -5 }];
+    expect(defaultQuantities(hidden)).toEqual({ 1: 0 });
+    expect(canConvert(hidden, { 1: 3 })).toBe(true);
+  });
   it('maps errors per line', () => {
     expect([...quantityErrors(lines, { 1: 7, 2: 0, 3: 0 })]).toEqual([[1, 'exceeds']]);
   });

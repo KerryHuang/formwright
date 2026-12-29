@@ -1031,8 +1031,8 @@ export interface ConversionLineStatus {
   quantity: number;
   converted: number;
   remaining: number;
-  /** The most this line can still take, tolerance included (computed by the server). */
-  maxQuantity: number;
+  /** The most this line can still take, tolerance included (computed by the server); absent when the reader may not see the tolerance. */
+  maxQuantity?: number;
   /** The line's effective tolerance percent (line value, else the conversion's; 0 when unset). */
   tolerancePercent?: number;
   /** 分組拆單時這一列的分組值（伺服器依讀者權限算好）；沒有 `key` 表示空白（這列轉不了）。 */
@@ -1051,8 +1051,10 @@ export interface RecordConversion {
   reason?: string;
   lines?: ConversionLineStatus[];
   targets: ConvertedTarget[];
-  /** The conversion's over-conversion tolerance; 0 when unset. */
-  tolerancePercent: number;
+  /** The conversion's over-conversion tolerance; 0 when unset, absent with `toleranceHidden`. */
+  tolerancePercent?: number;
+  /** 讀者看不到容許比例：可以轉，畫面不擋上限、不提比例，超過時由伺服器回錯。 */
+  toleranceHidden?: boolean;
   /** 分組拆單時的分組欄位名稱（多個以「／」接）；沒分組時沒有。 */
   groupFields?: string;
 }

@@ -88,7 +88,7 @@ public class HeaderSameStage(
             var live = await DownstreamHeadersAsync(c, e.RecordId, target, targetLine, targetParent, sourceParent, ct);
             if (live.Count == 0) continue;
             return ServiceResult.Conflict(MessageRef.Of(MessageText.HeaderSameLocked,
-                await messages.ListAsync(MessageText.TraceDownstreamHidden, live, ct), changed.LabelI18n), MessageText.HeaderSameLocked);
+                await messages.ListDownstreamAsync(live, ct), changed.LabelI18n), MessageText.HeaderSameLocked);
         }
         return null;
     }

@@ -142,6 +142,48 @@ describe('ConvertDialog', () => {
     w.unmount();
   });
 
+  describe('VG-18 容許比例看不到（vg1 V2）', () => {
+    const hidden = (lineId: number, quantity: number, converted: number) => ({ lineId, title: `品項${lineId}`, quantity, converted, remaining: quantity - converted });
+    const masked = (...rows: ReturnType<typeof hidden>[]): RecordConversion => {
+      const c = conversion({ toleranceHidden: true, lines: rows });
+      delete c.tolerancePercent;
+      return c;
+    };
+
+    it('prefills what is left, keeps a finished line open, says nothing about the tolerance and lets the server judge the limit', async () => {
+      api.convertRecord.mockRejectedValue({ status: 400, errors: { 'lines[0].quantity': ['轉換數量超過剩餘量加允許超轉的上限'] } });
+      const { w } = await mountDialog(masked(hidden(1, 100, 100), hidden(2, 10, 4)));
+      expect([input(1).value, input(2).value]).toEqual(['0', '6']);
+      expect(input(1).disabled).toBe(false);
+      expect(input(1).hasAttribute('max')).toBe(false);
+      expect(document.body.querySelector('[data-testid="convert-tolerance-hint"]')).toBeNull();
+      expect(document.body.querySelector('[data-testid="convert-line-tolerance-1"]')).toBeNull();
+      await type(1, '6');
+      expect(document.body.textContent).not.toContain(zhTW.docflow.convert.error.exceeds);
+      expect(submitBtn().disabled).toBe(false);
+      submitBtn().click();
+      await flushPromises();
+      expect(document.body.querySelector('[data-testid="convert-line-1"]')!.textContent).toContain('轉換數量超過剩餘量加允許超轉的上限');
+      await type(1, '-1');
+      expect(submitBtn().disabled).toBe(true);
+      w.unmount();
+    });
+  });
+
+  it('VG-30: only a stale 409 says the record changed; any other 409 shows what the server said', async () => {
+    api.convertRecord.mockRejectedValueOnce({ status: 409, message: '目前不能轉換這筆記錄' });
+    const { w } = await mountDialog(conversion());
+    submitBtn().click();
+    await flushPromises();
+    expect(JSON.stringify(notified.mock.calls)).toContain('目前不能轉換這筆記錄');
+    expect(JSON.stringify(notified.mock.calls)).not.toContain(zhTW.docflow.convert.stale);
+    api.convertRecord.mockRejectedValueOnce({ status: 409, code: 'stale', message: 'x' });
+    submitBtn().click();
+    await flushPromises();
+    expect(JSON.stringify(notified.mock.calls)).toContain(zhTW.docflow.convert.stale);
+    w.unmount();
+  });
+
   it('sends the chosen lines with the source row version and goes to the new document', async () => {
     api.convertRecord.mockResolvedValue({ id: 99, moduleKey: 'order' } as never);
     const { w, push } = await mountDialog(conversion());

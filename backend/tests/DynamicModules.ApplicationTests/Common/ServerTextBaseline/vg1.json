@@ -1,0 +1,32 @@
+{
+  "ConversionUnavailable": {
+    "zh-TW": "目前不能轉換這筆記錄",
+    "en-US": "This record cannot be converted right now",
+    "th": "ขณะนี้แปลงระเบียนนี้ไม่ได้",
+    "vi": "Hiện không thể chuyển đổi bản ghi này"
+  },
+  "ConvertReferenceDropped": {
+    "zh-TW": "有參照資料沒有帶過去，請檢查後自行填寫",
+    "en-US": "Some referenced data was not carried over. Please check and fill it in yourself",
+    "th": "มีข้อมูลอ้างอิงที่ไม่ได้ถูกนำไป โปรดตรวจสอบและกรอกเอง",
+    "vi": "Có dữ liệu tham chiếu không được chuyển sang. Vui lòng kiểm tra và tự điền"
+  },
+  "EventActionUnavailable": {
+    "zh-TW": "目前不能執行「{0}」",
+    "en-US": "\"{0}\" cannot be run right now",
+    "th": "ขณะนี้เรียกใช้ \"{0}\" ไม่ได้",
+    "vi": "Hiện không thể chạy \"{0}\""
+  },
+  "DataFeedSkipHidden": {
+    "zh-TW": "有資料沒有寫入，你的權限看不到細節",
+    "en-US": "Some data was not written; you do not have permission to view the details",
+    "th": "มีข้อมูลบางส่วนไม่ได้ถูกบันทึก คุณไม่มีสิทธิ์ดูรายละเอียด",
+    "vi": "Có dữ liệu không được ghi; bạn không có quyền xem chi tiết"
+  },
+  "DataFeedRowSkipped": {
+    "zh-TW": "「{0}」沒有寫入",
+    "en-US": "\"{0}\" was not written",
+    "th": "\"{0}\" ไม่ได้ถูกบันทึก",
+    "vi": "\"{0}\" không được ghi"
+  }
+}

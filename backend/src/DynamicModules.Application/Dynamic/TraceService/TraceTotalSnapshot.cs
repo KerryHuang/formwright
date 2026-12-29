@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -27,7 +28,7 @@ public sealed record TraceTotalView(IReadOnlyList<TraceTotalRow> Rows, IReadOnly
 /// </summary>
 public sealed class TraceTotalSnapshot(
     IWriteJournal journal, IUnitOfWork uow, ITraceTotalRepository repo, IModuleRepository modules,
-    TraceTotalCalculator calculator, TraceTotalInputs inputs, TraceTotalActivity activity)
+    TraceTotalCalculator calculator, TraceTotalInputs inputs, TraceTotalActivity activity, IRecordGate gate)
 {
     private TraceTotalView? _view;
     private int _generation = -1;
@@ -124,7 +125,10 @@ public sealed class TraceTotalSnapshot(
                         var sourcesAfter = sumsAfter.Values.Sum();
                         baseAfter = input.Value - sourcesAfter;
                         if (baseAfter < 0)
-                            return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.BelowSources(field, sourcesAfter)));
+                        {
+                            var shown = (await gate.SeeForMessageAsync(module, input.Record!, ct))?.Disclose(sourcesAfter, field) ?? default;
+                            return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.BelowSources(field, shown)));
+                        }
                     }
                     rows.Add(new TraceTotalRow(id, module, field, baseBefore, baseAfter, sumsBefore, sumsAfter, hasInput));
                 }

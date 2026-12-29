@@ -118,6 +118,45 @@ public class RefGuardConversionTests : IDisposable
         Notices(body).Should().Equal("有一個欄位的值目前的狀態不能選，沒有帶到提貨單");
     }
 
+    /// <summary>
+    /// VG-27（#554-4）：讀者看不到那筆的狀態時仍然留白，提示不提單據、狀態與欄位；標題也看不到時相同。
+    /// 目標欄位必填時整筆 400、內容是「不存在或無權選取」。讀者看不到那一筆時照舊由新增驗證擋下，回應也是同一句。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VG27_HiddenState_StillBlanked_WithAGenericNotice(bool required)
+    {
+        await Seed(Receiver(required), lines: true);
+        var (order, lines) = await OrderWithTwoRows();
+        await _rig.Disable("pick-person", _a2);
+        foreach (var m in new[] { "pick-order", "pick-pickup", "pick-firm" }) await _rig.GrantSales(m);
+        var state = (await _rig.Module("pick-person")).GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("type").GetString() == "enum").GetProperty("label").GetProperty("zh-TW").GetString()!;
+        await _rig.GrantSales("pick-person", state);
+        var sales = _rig.App.AsUser("sales01");
+
+        var res = await sales.PostAsJsonAsync($"{Base}/records/{order}/conversions/pick-order-to-pickup/convert", new { lines });
+
+        var body = await res.Content.ReadAsStringAsync();
+        if (required)
+        {
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+            var error = JsonDocument.Parse(body).RootElement.GetProperty("errors").EnumerateObject().Should().ContainSingle().Subject;
+            error.Name.Should().Be($"details.pick-pickrow[1].{await _rig.Key("pick-pickrow", "提貨收件人")}");
+            error.Value.EnumerateArray().Select(e => e.GetString()).Should().Equal("參照的資料不存在或無權選取", "此欄位必填");
+            (await PickupCount()).Should().Be(0);
+            return;
+        }
+        res.StatusCode.Should().Be(HttpStatusCode.Created, body);
+        var created = JsonDocument.Parse(body).RootElement;
+        Notices(created).Should().Equal("有參照資料沒有帶過去，請檢查後自行填寫");
+        body.Should().NotContain("狀態不能選");
+        var target = await _rig.Key("pick-pickrow", "提貨收件人");
+        created.GetProperty("details").GetProperty("pick-pickrow").EnumerateArray()
+            .Select(r => Ref(r.GetProperty("values"), target)).Should().BeEquivalentTo(new long?[] { _a1, null });
+    }
+
     /// <summary>姓名是必填，畫面存不出空標題，直接改資料庫模擬既有資料。</summary>
     private async Task ClearTitle(long id, string nameKey)
     {

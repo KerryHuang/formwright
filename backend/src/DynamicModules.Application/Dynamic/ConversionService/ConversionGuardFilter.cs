@@ -56,7 +56,7 @@ public class ConversionGuardFilter(
     }
 
     /// <summary>
-    /// 守衛不符的複製欄位與提示。操作者解析得到那筆記錄的標題（含看得到欄位）才點名，否則用不帶欄位與記錄名稱的句子；
+    /// 守衛不符的複製欄位與提示。操作者看不到守衛看的欄位時，提示不提狀態、單據與欄位（vg1 設計 §7.6）。看得到時，操作者解析得到那筆記錄的標題（含看得到欄位）才點名，否則用不帶欄位與記錄名稱的句子；
     /// 句子不帶目標記錄的實際狀態值。
     /// </summary>
     private async Task<List<(Field Field, MessageRef Message)>> RejectedAsync(
@@ -68,7 +68,12 @@ public class ConversionGuardFilter(
                      .Where(f => copied.Contains(f.Key) && !perms.Frozen.ContainsKey(f.Id)))
         {
             if (values.GetValueOrDefault(field.Key) is not { ValueKind: not JsonValueKind.Null } value
-                || ReferenceHandler.KeyOf(value) is not { } key || !await refs.RejectedByGuardAsync(field, key, ct)) continue;
+                || ReferenceHandler.KeyOf(value) is not { } key || await refs.RejectedByGuardAsync(field, key, ct) is not { Rejected: true } rejection) continue;
+            if (!rejection.Explainable)
+            {
+                result.Add((field, MessageRef.Of(MessageText.ConvertReferenceDropped)));
+                continue;
+            }
             var title = await ConversionParentFilter.TitleAsync(resolver, module, perms, values, field, ct);
             result.Add((field, title is not null
                 ? MessageRef.Of(MessageText.ConvertGuardDropped, field.LabelI18n, title, target.NameI18n)
