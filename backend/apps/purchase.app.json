@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 38,
+  "formatVersion": 41,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "3.3.0",
+    "version": "3.4.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -12,10 +12,10 @@
       "vi": "Mua hàng"
     },
     "description": {
-      "zh-TW": "請購單、採購單、依供應商拆單、稅別與多幣別、金額門檻簽核、採購報表與列印",
-      "en-US": "Purchase requisitions, purchase orders split by supplier, tax codes, multiple currencies, amount-based approvals, purchasing reports and printing",
-      "th": "ใบขอซื้อ ใบสั่งซื้อแยกตามผู้ขาย รหัสภาษี หลายสกุลเงิน การอนุมัติตามเกณฑ์มูลค่า รายงานและการพิมพ์การจัดซื้อ",
-      "vi": "Phiếu đề nghị mua, đơn mua hàng tách theo nhà cung cấp, mã thuế, nhiều loại tiền tệ, phê duyệt theo ngưỡng giá trị, báo cáo và in ấn mua hàng"
+      "zh-TW": "請購單、採購單、依供應商拆單、安全庫存補貨、稅別與多幣別、金額門檻簽核、採購報表與列印",
+      "en-US": "Purchase requisitions, purchase orders split by supplier, safety stock replenishment, tax codes, multiple currencies, amount-based approvals, purchasing reports and printing",
+      "th": "ใบขอซื้อ ใบสั่งซื้อแยกตามผู้ขาย การเติมสต็อกขั้นต่ำ รหัสภาษี หลายสกุลเงิน การอนุมัติตามเกณฑ์มูลค่า รายงานและการพิมพ์การจัดซื้อ",
+      "vi": "Phiếu đề nghị mua, đơn mua hàng tách theo nhà cung cấp, bổ sung tồn kho an toàn, mã thuế, nhiều loại tiền tệ, phê duyệt theo ngưỡng giá trị, báo cáo và in ấn mua hàng"
     },
     "icon": "shopping_cart",
     "requires": {
@@ -613,6 +613,24 @@
                 "resultType": "number",
                 "scale": 3,
                 "showInList": true
+              }
+            },
+            {
+              "code": "openStockQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未轉庫存單位量",
+                "en-US": "Open quantity in stock unit",
+                "th": "จำนวนคงค้างตามหน่วยสต็อก",
+                "vi": "Số lượng chưa đặt theo đơn vị tồn kho"
+              },
+              "config": {
+                "formula": "IF({qty} > {orderedQty}, ROUND(({qty} - {orderedQty}) * {unitRatio}, 3), 0)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false,
+                "isFilterable": true,
+                "isSortable": true
               }
             },
             {
@@ -1738,6 +1756,24 @@
               }
             },
             {
+              "code": "openStockQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未進庫存單位量",
+                "en-US": "Outstanding quantity in stock unit",
+                "th": "จำนวนที่ยังไม่รับตามหน่วยสต็อก",
+                "vi": "Số lượng chưa nhận theo đơn vị tồn kho"
+              },
+              "config": {
+                "formula": "IF({qty} > {receivedQty}, ROUND(({qty} - {receivedQty}) * {unitRatio}, 3), 0)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
               "code": "stockQty",
               "type": "formula",
               "label": {
@@ -1826,6 +1862,644 @@
         }
       ],
       "section": { "zh-TW": "採購", "en-US": "Purchasing", "th": "จัดซื้อ", "vi": "Mua hàng" }
+    },
+    {
+      "code": "reorder-run",
+      "key": "pur-reorder-run",
+      "name": {
+        "zh-TW": "補貨檢查",
+        "en-US": "Replenishment checks",
+        "th": "การตรวจสอบการเติมสต็อก",
+        "vi": "Kiểm tra bổ sung hàng"
+      },
+      "kind": "standalone",
+      "titleField": "no",
+      "icon": "fact_check",
+      "section": {
+        "zh-TW": "採購",
+        "en-US": "Purchasing",
+        "th": "จัดซื้อ",
+        "vi": "Mua hàng"
+      },
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
+            "approve": false
+          }
+        }
+      ],
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "檢查單號",
+                "en-US": "Check no.",
+                "th": "เลขที่การตรวจสอบ",
+                "vi": "Số phiếu kiểm tra"
+              },
+              "config": {
+                "format": "RC-{0000}",
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "runDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "執行日",
+                "en-US": "Run date",
+                "th": "วันที่ดำเนินการ",
+                "vi": "Ngày chạy"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "options": [
+                {
+                  "code": "succeeded",
+                  "label": {
+                    "zh-TW": "成功",
+                    "en-US": "Succeeded",
+                    "th": "สำเร็จ",
+                    "vi": "Thành công"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "failed",
+                  "label": {
+                    "zh-TW": "失敗",
+                    "en-US": "Failed",
+                    "th": "ล้มเหลว",
+                    "vi": "Thất bại"
+                  },
+                  "color": "red"
+                }
+              ],
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "trigger",
+              "type": "enum",
+              "label": {
+                "zh-TW": "觸發方式",
+                "en-US": "Triggered by",
+                "th": "วิธีเริ่มทำงาน",
+                "vi": "Cách kích hoạt"
+              },
+              "options": [
+                {
+                  "code": "manual",
+                  "label": {
+                    "zh-TW": "手動",
+                    "en-US": "Manual",
+                    "th": "ด้วยตนเอง",
+                    "vi": "Thủ công"
+                  },
+                  "color": null
+                },
+                {
+                  "code": "scheduled",
+                  "label": {
+                    "zh-TW": "排程",
+                    "en-US": "Schedule",
+                    "th": "ตามกำหนดเวลา",
+                    "vi": "Lịch chạy"
+                  },
+                  "color": null
+                }
+              ],
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "checked",
+              "type": "integer",
+              "label": {
+                "zh-TW": "檢查項數",
+                "en-US": "Items checked",
+                "th": "จำนวนรายการที่ตรวจ",
+                "vi": "Số mặt hàng đã kiểm tra"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "below",
+              "type": "integer",
+              "label": {
+                "zh-TW": "低於最低量項數",
+                "en-US": "Items below minimum",
+                "th": "จำนวนรายการต่ำกว่าขั้นต่ำ",
+                "vi": "Số mặt hàng dưới mức tối thiểu"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "suggested",
+              "type": "integer",
+              "label": {
+                "zh-TW": "建議項數",
+                "en-US": "Items suggested",
+                "th": "จำนวนรายการที่แนะนำ",
+                "vi": "Số mặt hàng đề xuất"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "prCount",
+              "type": "integer",
+              "label": {
+                "zh-TW": "產生請購張數",
+                "en-US": "Requisitions created",
+                "th": "จำนวนใบขอซื้อที่สร้าง",
+                "vi": "Số phiếu đề nghị đã tạo"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "prNos",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "請購單號",
+                "en-US": "Requisition nos.",
+                "th": "เลขที่ใบขอซื้อ",
+                "vi": "Số phiếu đề nghị"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "reason",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "失敗原因",
+                "en-US": "Failure reason",
+                "th": "สาเหตุที่ล้มเหลว",
+                "vi": "Lý do thất bại"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "startedAt",
+              "type": "datetime",
+              "label": {
+                "zh-TW": "開始時間",
+                "en-US": "Started at",
+                "th": "เวลาเริ่ม",
+                "vi": "Bắt đầu lúc"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "finishedAt",
+              "type": "datetime",
+              "label": {
+                "zh-TW": "結束時間",
+                "en-US": "Finished at",
+                "th": "เวลาสิ้นสุด",
+                "vi": "Kết thúc lúc"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "note",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remarks",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "reorder-line",
+      "key": "pur-reorder-line",
+      "name": {
+        "zh-TW": "補貨檢查結果",
+        "en-US": "Replenishment check results",
+        "th": "ผลการตรวจสอบการเติมสต็อก",
+        "vi": "Kết quả kiểm tra bổ sung"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "section": {
+        "zh-TW": "採購",
+        "en-US": "Purchasing",
+        "th": "จัดซื้อ",
+        "vi": "Mua hàng"
+      },
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 3,
+          "fields": [
+            {
+              "code": "run",
+              "type": "reference",
+              "label": {
+                "zh-TW": "補貨檢查",
+                "en-US": "Replenishment check",
+                "th": "การตรวจสอบการเติมสต็อก",
+                "vi": "Kiểm tra bổ sung hàng"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "reorder-run"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item",
+                  "app": "item"
+                },
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "min",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "最低量",
+                "en-US": "Reorder point",
+                "th": "จุดสั่งซื้อขั้นต่ำ",
+                "vi": "Mức tồn tối thiểu"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "lot",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "補貨量",
+                "en-US": "Reorder quantity",
+                "th": "จำนวนเติมสินค้า",
+                "vi": "Số lượng bổ sung"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "available",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "可用量",
+                "en-US": "Available",
+                "th": "ยอดที่ใช้ได้",
+                "vi": "Khả dụng"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "openPo",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "未進貨採購量",
+                "en-US": "On order",
+                "th": "จำนวนที่สั่งซื้อยังไม่รับ",
+                "vi": "Đang đặt chưa nhận"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "openPr",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "未轉請購量",
+                "en-US": "Requisitioned, not ordered",
+                "th": "จำนวนขอซื้อยังไม่สั่ง",
+                "vi": "Đã đề nghị chưa đặt"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "total",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "供給合計",
+                "en-US": "Total supply",
+                "th": "อุปทานรวม",
+                "vi": "Tổng nguồn cung"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "建議量（庫存單位）",
+                "en-US": "Suggested quantity (stock unit)",
+                "th": "จำนวนที่แนะนำ (หน่วยสต็อก)",
+                "vi": "Số lượng đề xuất (đơn vị tồn kho)"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "unit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "建議單位",
+                "en-US": "Suggested unit",
+                "th": "หน่วยที่แนะนำ",
+                "vi": "Đơn vị đề xuất"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                },
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "unitQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "建議數量",
+                "en-US": "Suggested quantity",
+                "th": "จำนวนที่แนะนำ",
+                "vi": "Số lượng đề xuất"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "result",
+              "type": "enum",
+              "label": {
+                "zh-TW": "處理結果",
+                "en-US": "Result",
+                "th": "ผลลัพธ์",
+                "vi": "Kết quả"
+              },
+              "options": [
+                {
+                  "code": "suggested",
+                  "label": {
+                    "zh-TW": "已建議",
+                    "en-US": "Suggested",
+                    "th": "แนะนำแล้ว",
+                    "vi": "Đã đề xuất"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "not-needed",
+                  "label": {
+                    "zh-TW": "不需補",
+                    "en-US": "No replenishment needed",
+                    "th": "ไม่ต้องเติม",
+                    "vi": "Không cần bổ sung"
+                  },
+                  "color": "grey"
+                },
+                {
+                  "code": "self-made",
+                  "label": {
+                    "zh-TW": "自製品，這版不產生建議",
+                    "en-US": "Made in-house; no suggestion in this version",
+                    "th": "สินค้าผลิตเอง เวอร์ชันนี้ไม่สร้างคำแนะนำ",
+                    "vi": "Hàng tự sản xuất, phiên bản này không đề xuất"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "incomplete",
+                  "label": {
+                    "zh-TW": "有單據算不出庫存數量，未建議",
+                    "en-US": "A document has no computable stock quantity; no suggestion",
+                    "th": "มีเอกสารที่คำนวณจำนวนสต็อกไม่ได้ จึงไม่แนะนำ",
+                    "vi": "Có chứng từ không tính được số lượng tồn kho, không đề xuất"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "no-unit",
+                  "label": {
+                    "zh-TW": "單位已停用未建議",
+                    "en-US": "Unit is inactive; no suggestion",
+                    "th": "หน่วยถูกปิดใช้งาน จึงไม่แนะนำ",
+                    "vi": "Đơn vị đã ngừng dùng, không đề xuất"
+                  },
+                  "color": "orange"
+                }
+              ],
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "notes",
+              "type": "multienum",
+              "label": {
+                "zh-TW": "說明",
+                "en-US": "Notes",
+                "th": "คำอธิบาย",
+                "vi": "Diễn giải"
+              },
+              "options": [
+                {
+                  "code": "unit-inactive",
+                  "label": {
+                    "zh-TW": "預設採購單位已停用，改用庫存單位",
+                    "en-US": "The default purchasing unit is inactive; the stock unit was used",
+                    "th": "หน่วยซื้อเริ่มต้นถูกปิดใช้งาน จึงใช้หน่วยสต็อก",
+                    "vi": "Đơn vị mua mặc định đã ngừng dùng, chuyển sang đơn vị tồn kho"
+                  },
+                  "color": null
+                },
+                {
+                  "code": "unit-scale",
+                  "label": {
+                    "zh-TW": "換算後不合庫存單位的小數位，改用庫存單位",
+                    "en-US": "The converted quantity does not fit the stock unit's decimals; the stock unit was used",
+                    "th": "จำนวนที่แปลงไม่ตรงกับทศนิยมของหน่วยสต็อก จึงใช้หน่วยสต็อก",
+                    "vi": "Số lượng quy đổi không hợp số lẻ của đơn vị tồn kho, chuyển sang đơn vị tồn kho"
+                  },
+                  "color": null
+                }
+              ],
+              "config": {
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "prNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "請購單號",
+                "en-US": "Requisition no.",
+                "th": "เลขที่ใบขอซื้อ",
+                "vi": "Số phiếu đề nghị"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "workflows": [
@@ -2069,6 +2743,302 @@
       "module": "po-line",
       "trace": "po-line.prLine",
       "sum": "po-line.qty"
+    }
+  ],
+  "checks": [
+    {
+      "code": "pur-item-reorder-min",
+      "name": {
+        "zh-TW": "最低量不為負",
+        "en-US": "Reorder point is not negative",
+        "th": "จุดสั่งซื้อขั้นต่ำต้องไม่ติดลบ",
+        "vi": "Mức tồn tối thiểu không âm"
+      },
+      "active": true,
+      "module": "item/item",
+      "groupBy": [
+        "item/item.no"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "item/item.reorderMin",
+            "op": "lt",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "「最低量」不能是負數；0 或空白表示不補貨",
+        "en-US": "The reorder point cannot be negative; 0 or blank means no replenishment",
+        "th": "จุดสั่งซื้อขั้นต่ำต้องไม่ติดลบ 0 หรือเว้นว่างหมายถึงไม่เติมสต็อก",
+        "vi": "Mức tồn tối thiểu không được âm; 0 hoặc để trống nghĩa là không bổ sung"
+      }
+    },
+    {
+      "code": "pur-item-reorder-qty",
+      "name": {
+        "zh-TW": "補貨量大於 0",
+        "en-US": "Reorder quantity is greater than 0",
+        "th": "จำนวนเติมสินค้าต้องมากกว่า 0",
+        "vi": "Số lượng bổ sung lớn hơn 0"
+      },
+      "active": true,
+      "module": "item/item",
+      "groupBy": [
+        "item/item.no"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "item/item.reorderQty",
+            "op": "lte",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "「補貨量」要大於 0；不指定時請留空",
+        "en-US": "The reorder quantity must be greater than 0; leave it blank if not specified",
+        "th": "จำนวนเติมสินค้าต้องมากกว่า 0 หากไม่ระบุให้เว้นว่าง",
+        "vi": "Số lượng bổ sung phải lớn hơn 0; để trống nếu không chỉ định"
+      }
+    }
+  ],
+  "integrations": [
+    {
+      "code": "fromInventory",
+      "name": {
+        "zh-TW": "補貨讀取庫存可用量",
+        "en-US": "Available stock from Inventory for replenishment",
+        "th": "ยอดสต็อกที่ใช้ได้จากคลังสินค้าสำหรับการเติมสต็อก",
+        "vi": "Tồn kho khả dụng từ Kho hàng để bổ sung hàng"
+      },
+      "with": [
+        {
+          "id": "inventory",
+          "modules": [
+            "move",
+            "reserve"
+          ]
+        }
+      ],
+      "onPartnerClosed": "skip"
+    }
+  ],
+  "plans": [
+    {
+      "code": "pur-reorder",
+      "name": {
+        "zh-TW": "安全庫存補貨",
+        "en-US": "Safety stock replenishment",
+        "th": "การเติมสต็อกขั้นต่ำ",
+        "vi": "Bổ sung tồn kho an toàn"
+      },
+      "kind": "reorder",
+      "subject": {
+        "module": "item/item",
+        "where": {
+          "all": [
+            {
+              "field": "item/item.reorderMin",
+              "op": "gt",
+              "value": 0
+            },
+            {
+              "field": "item/item.itemType",
+              "op": "eq",
+              "value": "opt_goods"
+            },
+            {
+              "field": "item/item.active",
+              "op": "eq",
+              "value": true
+            }
+          ]
+        }
+      },
+      "threshold": "item/item.reorderMin",
+      "lot": "item/item.reorderQty",
+      "supply": [
+        {
+          "code": "available",
+          "balance": "inventory/move",
+          "measure": "available",
+          "integration": "fromInventory",
+          "required": true
+        },
+        {
+          "code": "open-po",
+          "module": "po-line",
+          "subject": "po-line.item",
+          "qty": "po-line.openStockQty",
+          "headerStates": [
+            "draft",
+            "confirmed",
+            "changing"
+          ]
+        },
+        {
+          "code": "open-pr",
+          "module": "pr-line",
+          "subject": "pr-line.item",
+          "qty": "pr-line.openStockQty",
+          "headerStates": [
+            "draft",
+            "submitted"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "code": "requisition",
+          "when": {
+            "any": [
+              {
+                "field": "item/item.supplyType",
+                "op": "isEmpty"
+              },
+              {
+                "field": "item/item.supplyType",
+                "op": "ne",
+                "value": "opt_make"
+              }
+            ]
+          },
+          "target": "pr",
+          "lines": "pr-line",
+          "per": "run",
+          "overflow": "split",
+          "orderBy": "item/item.mainSupplier",
+          "set": [
+            {
+              "to": "pr.needDate",
+              "from": "$date"
+            }
+          ],
+          "lineSet": [
+            {
+              "to": "pr-line.item",
+              "from": "$subject"
+            },
+            {
+              "to": "pr-line.unit",
+              "from": "$unit"
+            },
+            {
+              "to": "pr-line.qty",
+              "from": "$qty"
+            },
+            {
+              "to": "pr-line.supplier",
+              "from": "item/item.mainSupplier"
+            },
+            {
+              "to": "pr-line.needDate",
+              "from": "$date"
+            }
+          ],
+          "unit": {
+            "field": "item/item.purchaseUnit",
+            "fallback": "item/item.stockUnit",
+            "decimals": "item/unit.decimals",
+            "active": "item/unit.active",
+            "ratio": {
+              "module": "item/item-uom",
+              "match": [
+                {
+                  "field": "item/item-uom.item",
+                  "eq": "$subject"
+                },
+                {
+                  "field": "item/item-uom.unit",
+                  "eq": "$unit"
+                }
+              ],
+              "value": "item/item-uom.ratio",
+              "active": "item/item-uom.active"
+            }
+          }
+        }
+      ],
+      "otherwise": [
+        {
+          "result": "selfMade"
+        }
+      ],
+      "runLog": {
+        "module": "reorder-run",
+        "lines": "reorder-line",
+        "note": "reorder-run.note",
+        "rows": "belowMin",
+        "header": {
+          "status": {
+            "field": "reorder-run.status",
+            "succeeded": "succeeded",
+            "failed": "failed"
+          },
+          "reason": "reorder-run.reason",
+          "trigger": {
+            "field": "reorder-run.trigger",
+            "manual": "manual",
+            "scheduled": "scheduled"
+          },
+          "date": "reorder-run.runDate",
+          "startedAt": "reorder-run.startedAt",
+          "finishedAt": "reorder-run.finishedAt",
+          "checked": "reorder-run.checked",
+          "below": "reorder-run.below",
+          "suggested": "reorder-run.suggested",
+          "outputCount": "reorder-run.prCount",
+          "outputs": "reorder-run.prNos"
+        },
+        "columns": {
+          "subject": "reorder-line.item",
+          "threshold": "reorder-line.min",
+          "lot": "reorder-line.lot",
+          "supply": {
+            "available": "reorder-line.available",
+            "open-po": "reorder-line.openPo",
+            "open-pr": "reorder-line.openPr"
+          },
+          "total": "reorder-line.total",
+          "qty": "reorder-line.qty",
+          "unit": "reorder-line.unit",
+          "unitQty": "reorder-line.unitQty",
+          "result": "reorder-line.result",
+          "notes": "reorder-line.notes",
+          "output": "reorder-line.prNo"
+        },
+        "results": {
+          "suggested": "suggested",
+          "notNeeded": "not-needed",
+          "incomplete": "incomplete",
+          "noUnit": "no-unit",
+          "selfMade": "self-made",
+          "unitInactive": "unit-inactive",
+          "unitScale": "unit-scale"
+        }
+      },
+      "schedule": {
+        "time": "06:00"
+      }
     }
   ],
   "approvalFlows": [
