@@ -10,10 +10,11 @@
 ## 閘門
 GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0），再 `git push -u origin <功能分支>`，然後 `bash scripts/unattended/ci-wait.sh <sha>` 用 run_in_background 跑、等通知。腳本一律用主 repo 或最新 main 的版本（舊 worktree 的舊版不認 `--reuse`）。
 
-- 範圍依改動決定：只改文件不跑；只改前端只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`，#4）；只改後端跑後端與主線；動到 `shared/`、Dockerfile 或 workflow 全跑（使用者 2026-11-13 裁決）。
-- 推分支不跑 PostgreSQL（使用者 2026-12-22 裁決）。動到 `Persistence.Postgres`、migration、交易或鎖的段，合併前加跑 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，等綠燈。
+- 一般分支跑輕量範圍：DomainTests、ApplicationTests（不含 Demo 產生）、編譯 WebAPITests，改到前端再加前端三項。碰到高風險路徑（權限、migration、PostgreSQL、CI 本身）自動跑全套；只改文件不跑。清單見 `docs/ci.md`「範圍」（使用者 2026-12-29 裁決）。
+- WebAPITests、Demo 產生、Playwright 主線與 PostgreSQL 平時只在每日整測跑。其他動到交易或鎖、但不在高風險清單裡的段，以及修 `nightly-fail` 票的分支，合併前加跑 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，等綠燈。
 - 最後一行 `success` 才算通過；失敗的 job 會列 `FAILED`，用 `gh run view <id> --log-failed` 看原因。
-- 完整套件只在這一步跑，交給 CI；實作與修正輪的 subagent 本機只跑相關測試類別（`dotnet test --filter`、指定 vitest 檔）加 typecheck、build（使用者 2026-11-14 裁決）。
+- 審查與修正期間不推分支：必修與走查發現整批修完才推一次（使用者 2026-12-29 裁決）。
+- 完整套件交給每日整測；改到 API 或 Demo 產生的段，推之前本機要跑過對應的 WebAPITests 或 Demo 測試類別。實作與修正輪的 subagent 本機只跑相關測試類別（`dotnet test --filter`、指定 vitest 檔）加 typecheck、build（使用者 2026-11-14 裁決）。
 - 等 CI 時可以同時做本機走查；本機 `bash scripts/unattended/gate.sh <worktree>` 只在 GitHub 不能用時當備援。
 - 背景指令不要在結尾加 `echo "exit=$?"`，那會讓背景工作永遠回 0。
 
@@ -57,7 +58,7 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 推上 main 不會部署：`.github/workflows/demo-refresh.yml` 每天台北 02:00 對夜間全套通過的 commit 建映像，再同步部署 Render 與 Azure 備案。單元流程的「部署」與部署後的 Demo 冒煙都跳過，本機走查就是合併前的驗證；回來報告寫「夜間全套通過的話，Demo 隔天 02:00 更新」。真的要當天上，先跑 `gh workflow run nightly.yml` 等通過，再跑 `gh workflow run demo-refresh.yml`（建映像、部署，等新版 commit 上線最多 15 分鐘），再照實機驗證做冒煙。
 
 ## 實機驗證
-- 時機：有畫面的改動在 gate 通過、推上 main 之前，先用 `bash scripts/unattended/local-demo.sh <worktree>` 在本機走查（使用者 2026-11-11 裁決）。Demo 改成每日排程部署，部署後的冒煙檢查不再是單元流程的一步。
+- 時機（使用者 2026-12-29 裁決）：文字、欄位與小修正可以先合併，票上掛 `ui-check`，每天開第一個新段前對 main 一次走查；新頁面、新對話框、版面結構改動，或分不清的，在推上 main 之前先用 `bash scripts/unattended/local-demo.sh <worktree>` 在本機走查（使用者 2026-11-11 裁決）。Demo 改成每日排程部署，部署後的冒煙檢查不再是單元流程的一步。
 - 登入：**只用登入頁的「Demo 帳號（點一下直接登入）」按鈕**，絕不在任何欄位輸入帳號密碼。
 - 登入後整頁重新載入再看畫面，不在同一段腳本裡 pushState 換頁，否則會讀到舊 schema。
 - 版型：用 `scripts/unattended/rwd-check.js` 檢查這次動到的頁面，寬度 390、820、1366、1920 四種。
@@ -72,6 +73,8 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 
 ## 取段
 每段取段前先跑 `gh issue list -R KerryHuang/formwright --label nightly-fail --state open`（使用者 2026-12-22 裁決）：有開著的票就先照 bug 流程修，合併後關票；修好前不開新段，不相干的平行線修正可以照跑。查詢失敗不當成沒有票。
+
+接著每天第一次取段前，查 `gh issue list -R KerryHuang/formwright --label ui-check --state all --limit 100`：有票就先對 main 走查完再開新段，通過就拿掉標籤，沒過就開 bug 票先修。查詢失敗不當成沒有票。
 
 自動駕駛取下一段用 `node scripts/ci/board.mjs next`（GitHub Project「Formwright 路線」的段順序），不讀 `docs/roadmap.md`（已凍結）。交付後執行 `node scripts/ci/board.mjs reconcile` 對帳。退出碼 3 就停下回報，不當成沒有下一段。
 

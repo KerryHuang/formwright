@@ -39,6 +39,13 @@ gh project item-edit 5 --owner KerryHuang --url "https://github.com/$repo/issues
 node scripts/ci/board.mjs reconcile
 ```
 
+有畫面的小改動（文字、欄位、小修正）合併時，在關掉的票上加 `ui-check`，代表四種寬度還沒驗。每天開第一個新段前先查，對 main 一次走查完；通過就拿掉標籤，沒過就開 bug 票先修。查詢失敗不當成沒有票。
+
+```bash
+gh issue list -R "$repo" --label ui-check --state all --limit 100
+gh issue edit "$issue" -R "$repo" --remove-label ui-check
+```
+
 若目前的 [gh project item-edit](https://cli.github.com/manual/gh_project_item-edit) 不支援 `--url` 或 `--field`，在專案網頁同步指定票的 Status 後照常對帳。發現差異先以票上的狀態為準，不以看板反寫整批票。
 
 ## 離線演練

@@ -1,6 +1,6 @@
 # 測試怎麼跑（給 AI agent）
 
-完整 gate 約 30 分鐘、很吃 CPU。開發時只跑窄範圍，合併前才跑完整 gate。
+全套約 30 分鐘、很吃 CPU。開發時只跑窄範圍；合併前由 CI 跑輕量 gate，全套每天對 main 跑一次。
 
 ## 測試專案
 
@@ -82,10 +82,11 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 ## 合併前：gate（GitHub Actions）
 
-功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案（只跑 SQLite，WebAPITests 切 8 份）、前端 test／typecheck／build 分開平行跑，另有 Playwright 主線；範圍依改動決定（只改文件不跑、只改前端只跑前端與主線、只改 `backend/` 跑後端與主線、動到 `shared/`、Dockerfile 或 workflow 全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
+功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`。一般分支只跑輕量範圍：DomainTests、ApplicationTests（不含 `Dynamic.Demo`）、編譯 WebAPITests，改到前端再加 test／typecheck／build。碰到高風險路徑（權限、migration、PostgreSQL、CI 本身）自動跑全套；清單見 [CI 流程](../ci.md) 的「範圍」。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
 
 - 公開 repo：推分支前先跑外洩掃描。
-- PostgreSQL 雙跑集不在推分支時跑，改由夜間全套（`nightly.yml`，每天台北 00:00）對 main 跑。動到 `DynamicModules.Persistence.Postgres`、migration、交易或鎖的段，合併前手動跑一次含 PostgreSQL 的全套，等它綠燈：`gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`。
+- **輕量 gate 不跑 WebAPITests 與 Demo 產生測試**，錯了要到每日整測才紅。改到 API 就在本機跑對應的 WebAPITests 類別，改到 Demo 產生就跑對應的 `Dynamic.Demo` 類別，再推分支。
+- 其他動到交易或鎖、但不在高風險清單裡的段，合併前手動跑一次全套，等它綠燈：`gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`。
 - 本機完整 gate `bash scripts/unattended/gate.sh <worktree 絕對路徑>` 留作備援；跑的時候同一台機器不跑其他測試或 build。
 - 分片依 `scripts/ci/shard-weights.tsv` 的類別秒數分配。新增吃 Demo 快照（`DemoSnapshot`、`DemoGeneratedFixture`）的類別，要在表裡加一列並在第三欄填 `demo-a` 或 `demo-b`；沒加的話，它所在的那份會多產生一次快照（CI 上約 12 分鐘）。規則見 `scripts/ci/shard-tests.sh` 開頭。
 - 單一測試類別在 CI 上超過約 4 分鐘（看分片輸出的「最耗時的類別」）就拆成巢狀子類別，做法與驗證見 [CI 流程](../ci.md) 的「切份」。

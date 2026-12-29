@@ -43,8 +43,9 @@ ERP 是產品目標，也是核心的壓力測試：做不出來的地方，就�
 - **只跑相關測試**：`dotnet test <測試專案> --filter <類名>`；全套與 gate 一次只跑一個，不和其他吃 CPU 的測試並行；例外是窄範圍 vitest 加 `--maxWorkers=2` 可以同時跑（使用者裁決）。細節見 `docs/ai/testing.md`。
 - **上線流程**見 [CI 與交付](docs/ci.md)，外洩掃描、gate、本機走查和 fast-forward 的要求不因工具而變。專案自帶 `formwright-ship`、`formwright-demo-verify` 可輔助執行。
 - **流程主從**。手動開工先核對需求、設計及驗收方式，可選 `lifecycle:implement`。無人值守依 `.plugharbor/unattended.md`，可選 `agent-ops:unattended`。設計夠細就直接按段實作，不重跑規劃。業務邊界複雜時先審設計，可選 `lifecycle:domain-advisor`。
-- **能並行就並行、能合批就合批**（使用者 2026-12-22 裁決，求快）：彼此沒有共用檔（清單見 `.plugharbor/unattended.md`「不並行的工作」）的工作各開 worktree 同時做，交付線不設條數上限；同一 area、會改同一批檔、或規模小的票合成一批，一次實作、一次審查、一次 CI。CI 不為單一小項單獨跑：等同批或同線的修正、權重調整一起推再跑；修正輪也是累積成一個 commit 範圍再推。本機重測試照舊經測試鎖排隊。
-- **有畫面的改動**合併前要在本機（`scripts/unattended/local-demo.sh`）的 390、820、1366、1920 四種寬度驗過，不得橫向捲動。
+- **能並行就並行、能合批就合批**（使用者 2026-12-22 裁決，求快）：彼此沒有共用檔（清單見 `.plugharbor/unattended.md`「不並行的工作」）的工作各開 worktree 同時做，交付線不設條數上限；同一 area、會改同一批檔、或規模小的票合成一批，一次實作、一次審查、一次 CI。CI 不為單一小項單獨跑：審查與修正期間只跑本機相關測試，必修與走查發現整批修完才推分支（使用者 2026-12-29 裁決）。本機重測試照舊經測試鎖排隊。
+- **CI 分兩級**（使用者 2026-12-29 裁決）：一般分支只跑輕量 gate，WebAPITests、Demo 產生、瀏覽器主線與 PostgreSQL 留給每日整測；碰到高風險路徑自動跑全套。清單見 [CI 流程](docs/ci.md) 的「範圍」。改到 API 或 Demo 產生的段，推之前本機要跑過對應的測試類別。
+- **有畫面的改動**都要在本機（`scripts/unattended/local-demo.sh`）的 390、820、1366、1920 四種寬度驗過，不得橫向捲動。新頁面、新對話框、版面結構改動在合併前驗；文字、欄位與小修正可以先合併、票上掛 `ui-check`，每天開第一個新段前對 main 一次驗完。分不清就當大改動（使用者 2026-12-29 裁決）。
 - **git**：逐檔 `git add`，不用 `-A`／`.`、不用 `--no-verify`、不 force push、不 merge commit。
 - **Demo 資料**：有使用者看得到的功能或行為的段，合併前 Demo 種子要能示範成功路徑與主要失敗分支（被擋、退回、停用、個人化）；純後端、維運段在交付說明寫「無可示範」。改種子前照 `.claude/rules/backend.md` 先 grep 既有斷言（使用者裁決）。
 - **票務**。新待辦開 backlog 票，開工、關票與對帳依 [票務操作](docs/ai/board.md)。可選用 tickets。若試用時發生問題，附版本、重現步驟與預期結果，按外洩規則在對應的 Plugharbor 專案回報（標記 `from:formwright`、`plugin:tickets`，阻塞另加 `blocker` 並通知負責人）。

@@ -7,7 +7,7 @@ description: Use when checking a Formwright change in a browser — on a local D
 
 兩個場地，步驟相同：
 
-- **本機**：`http://127.0.0.1:9180`，用 `scripts/unattended/local-demo.sh` 啟動。在合併前做，是主要驗證。
+- **本機**：`http://127.0.0.1:9180`，用 `scripts/unattended/local-demo.sh` 啟動。大的畫面改動在合併前做；小改動合併後掛 `ui-check`，每天對 main 一次驗完、通過就拿掉標籤。這是主要驗證。
 - **線上**：`https://formwright-demo.onrender.com`。每天台北 02:00 排程部署夜間全套通過的 commit（推 main 不會部署）；要當天冒煙，先跑 `gh workflow run nightly.yml` 等通過，再跑 `gh workflow run demo-refresh.yml`。
 
 ## 規則

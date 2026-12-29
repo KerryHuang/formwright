@@ -17,7 +17,7 @@ sha=abcdef1234567890; url=https://example.invalid/runs/1
 printf 'suite / backend (DomainTests)\n  - Foo.BarTests.Baz\nsuite / frontend (test)\n' > "$tmp/jobs.txt"
 fail=0
 t() { [ "$2" = 0 ] && echo "ok   $1" || { echo "FAIL $1：$out"; fail=1; }; }
-run() { : > "$tmp/gh.log"; : > "$tmp/body"; out=$(PATH="$tmp/bin:$PATH" bash "$here/nightly-ticket.sh" "$sha" "$url" "${1:-$tmp/jobs.txt}" 2>&1); code=$?; }
+run() { : > "$tmp/gh.log"; : > "$tmp/body"; out=$(PATH="$tmp/bin:$PATH" bash "$here/nightly-ticket.sh" "$sha" "$url" "${1:-$tmp/jobs.txt}" ${2:+"$2"} 2>&1); code=$?; }
 has() { grep -qF -- "$1" "$tmp/$2"; }
 
 run
@@ -45,4 +45,10 @@ FAKE_OPEN=77 FAKE_FAIL=comment run
 [ $code = 0 ] && has "看 run" body; t "清單是空的也開票，請看 run" $?
 for i in $(seq 3000); do echo "  - 很長的測試名稱 $i"; done > "$tmp/long"; run "$tmp/long"
 [ $code = 0 ] && has "已截斷" body && has "$url" body && [ "$(wc -m < "$tmp/body")" -lt 65536 ]; t "清單太長：截斷、內文不超過上限" $?
+printf 'aaa1111 fix: 甲\nbbb2222 feat: 乙\n' > "$tmp/commits"; run "$tmp/jobs.txt" "$tmp/commits"
+[ $code = 0 ] && has "上次通過之後" body && has "aaa1111 fix: 甲" body && has "bbb2222 feat: 乙" body; t "列出上次通過之後的 commit" $?
+run "$tmp/jobs.txt" "$tmp/empty"
+[ $code = 0 ] && has "沒有取到 commit 清單" body; t "commit 清單是空的也開票並註明" $?
+run "$tmp/long" "$tmp/long"
+[ $code = 0 ] && [ "$(wc -m < "$tmp/body")" -lt 65536 ]; t "兩份清單都太長：內文仍不超過上限" $?
 exit $fail

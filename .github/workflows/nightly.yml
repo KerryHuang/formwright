@@ -57,6 +57,8 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 要列上次通過之後的 commit
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -66,5 +68,7 @@ jobs:
           list="$RUNNER_TEMP/failures.txt"
           # 清單取不到也要開票，票面會寫「看 run」
           bash scripts/ci/nightly-failures.sh "$GITHUB_RUN_ID" > "$list" || echo "::warning::取不到失敗清單"
-          bash scripts/ci/nightly-ticket.sh "$GITHUB_SHA" "$RUN_URL" "$list" | tee -a "$GITHUB_STEP_SUMMARY" \
+          commits="$RUNNER_TEMP/commits.txt"
+          bash scripts/ci/nightly-commits.sh "$GITHUB_SHA" > "$commits" || echo "::warning::取不到上次通過之後的 commit"
+          bash scripts/ci/nightly-ticket.sh "$GITHUB_SHA" "$RUN_URL" "$list" "$commits" | tee -a "$GITHUB_STEP_SUMMARY" \
             || { echo "::error::夜間全套沒有通過，但開票失敗，請手動開 nightly-fail 票"; exit 1; }
