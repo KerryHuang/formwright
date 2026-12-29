@@ -14,6 +14,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// #544（使用者裁決 2026-12-24）：刪除群組時一併從事件的「不能自動調整時通知的群組」移除。被刪的是某通知唯一的對象時，
 /// 刪除前的影響清單列出那個通知；清單清空後留空清單（不是 null），事件照常再存檔。
 /// </summary>
+[Trait("Category", "Postgres")]
 public sealed class NotifyGroupDeleteTests : AmendTestKit
 {
     private const long Stale = 999999;
@@ -142,6 +143,7 @@ public sealed class NotifyGroupDeleteTests : AmendTestKit
 }
 
 /// <summary>#544 的整合事件：刪掉通知群組後，整合不能被判成「定義被改過」，關閉再重開夥伴應用程式仍是已安裝。</summary>
+[Trait("Category", "Postgres")]
 public sealed class NotifyGroupDeleteIntegrationTests : OrderWorkorderKit
 {
     private ModuleEvent TheEvent() => _sales.Db(db => db.Set<ModuleEvent>().AsNoTracking().Single(e => e.Key == Event));
