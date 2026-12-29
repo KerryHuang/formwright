@@ -39,6 +39,7 @@ internal sealed class RecordReach(IEnumerable<Assembly> assemblies)
         ["DataFeedRunner"] = "執行資料饋送的寫入；讀取端只用它判斷有沒有在跑",
         ["RequestBackupHandler"] = "依設定挑備份儲存實作並排入備份",
         ["GetBackupsHandler"] = "依設定挑備份儲存實作，回備份檔資訊",
+        ["SweepAttachmentsHandler"] = "清掃孤兒附件前取得和備份互斥的鎖，鎖自己開 scope 續住；讀記錄走建構子注入，另列在待遷移清單",
         ["AutoTransitionExecutor"] = "延後取得寫入 handler，避免循環相依；只在寫入路徑執行",
     };
 
@@ -48,9 +49,14 @@ internal sealed class RecordReach(IEnumerable<Assembly> assemblies)
             && !typeof(ITransactionalRequest).IsAssignableFrom(i.GetGenericArguments()[0]))
         || typeof(IMcpTool).IsAssignableFrom(t));
 
-    /// <summary>從 <paramref name="entry"/> 走到記錄 repository（或清單外的服務定位器）的路徑；走不到回 null。</summary>
-    public string? PathFrom(Type entry)
+    /// <summary>
+    /// 從 <paramref name="entry"/> 走完整張圖的結果。兩種分開收集：Repository 是走到記錄 repository 的第一條路徑（走不到是 null），
+    /// Locators 是每一個清單外的服務定位器。待遷移清單只豁免前者，免得已在清單上的入口多注入一個定位器時看不出來。
+    /// </summary>
+    public (string? Repository, IReadOnlyList<string> Locators) From(Type entry)
     {
+        string? repository = null;
+        var locators = new List<string>();
         var seen = new HashSet<Type> { entry };
         var queue = new Queue<(Type Type, string Path)>();
         queue.Enqueue((entry, entry.Name));
@@ -59,15 +65,19 @@ internal sealed class RecordReach(IEnumerable<Assembly> assemblies)
             {
                 var type = Unwrap(p.ParameterType);
                 if (Boundaries.ContainsKey(type)) continue;
-                if (type == typeof(IRecordRepository)) return $"{at.Path} → IRecordRepository";
+                if (type == typeof(IRecordRepository))
+                {
+                    repository ??= $"{at.Path} → IRecordRepository";
+                    continue;
+                }
                 if (type == typeof(IServiceProvider) || type.Name == "IServiceScopeFactory")
                 {
-                    if (ServiceLocators.ContainsKey(at.Type.Name)) continue;
-                    return $"{at.Path} → {type.Name}";
+                    if (!ServiceLocators.ContainsKey(at.Type.Name)) locators.Add($"{at.Path} → {type.Name}");
+                    continue;
                 }
                 foreach (var next in Implementations(type).Where(seen.Add)) queue.Enqueue((next, $"{at.Path} → {next.Name}"));
             }
-        return null;
+        return (repository, locators);
     }
 
     private static Type Unwrap(Type t) =>

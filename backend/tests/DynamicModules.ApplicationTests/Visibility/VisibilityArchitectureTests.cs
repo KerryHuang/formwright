@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using Microsoft.Extensions.DependencyInjection;
 using Record = DynamicModules.Domain.Entities.Dynamic.Record;
 
 namespace DynamicModules.ApplicationTests.Visibility;
@@ -41,10 +42,19 @@ public class VisibilityArchitectureTests
         var reach = new RecordReach([App]);
         var entries = reach.Entries().ToList();
         Assert.True(entries.Count > 50, $"只找到 {entries.Count} 個讀取入口，掃描壞了");
-        var found = entries.Select(t => (t.FullName, Path: reach.PathFrom(t))).Where(x => x.Path is not null).ToList();
+        var found = entries.Select(t => (t.FullName, Path: reach.From(t).Repository)).Where(x => x.Path is not null).ToList();
         var diff = Diff(found.Select(x => x.FullName!), VisibilityLists.Readers().Select(r => r.Type));
         Assert.True(diff.Count == 0, "讀取入口清單不一致（新的入口請改用 IRecordGate）：\n" + string.Join('\n',
             diff.Select(d => d + "\t" + found.FirstOrDefault(f => d.EndsWith("：" + f.FullName)).Path)));
+    }
+
+    /// <summary>和待遷移清單分開檢查：入口在清單上也不能多拿一個清單外的服務定位器。</summary>
+    [Fact]
+    public void VG01_讀取入口走不到清單外的服務定位器()
+    {
+        var reach = new RecordReach([App]);
+        var found = reach.Entries().SelectMany(t => reach.From(t).Locators).Distinct().ToList();
+        Assert.True(found.Count == 0, "清單外的服務定位器：\n" + string.Join('\n', found));
     }
 
     [Fact]
@@ -53,21 +63,49 @@ public class VisibilityArchitectureTests
         string[] allowed = ["IMediator", "ISender", "ClientIpResolver", "AttachmentUploadTracker", "ISecondStepTicketCodec", "IConfiguration", "AuthSettings"];
         var sources = Sources(WebDir).ToList();
         Assert.Empty(sources.Where(s => s.Text.Contains(nameof(IRecordRepository))).Select(s => s.Path));
-        var controllers = sources.Where(s => s.Path.StartsWith("Controllers/"))
-            .SelectMany(s => Regex.Matches(s.Text, @"class (\w+Controller)\s*\(([^)]*)\)").Select(m => (Name: m.Groups[1].Value, Args: m.Groups[2].Value))).ToList();
-        Assert.True(controllers.Count > 20, $"只找到 {controllers.Count} 個 Controller，掃描壞了");
-        Assert.Empty(controllers.SelectMany(c => c.Args.Split(',').Select(a => a.Trim().Split(' ')[0].Split('.')[^1])
-            .Where(t => !allowed.Contains(t)).Select(t => $"{c.Name} 注入 {t}")));
+        var injected = sources.Where(s => s.Path.StartsWith("Controllers/")).SelectMany(s => ControllerInjections.Of(s.Text)).ToList();
+        Assert.True(injected.Select(x => x.Controller).Distinct().Count() > 20, $"只找到 {injected.Count} 個 Controller 注入，掃描壞了");
+        Assert.Empty(injected.Where(x => !allowed.Contains(x.Type)).Select(x => $"{x.Controller} 注入 {x.Type}"));
+    }
+
+    [Fact]
+    public void VG01_Controller掃描涵蓋主要建構子_一般建構子與動作參數注入()
+    {
+        const string source = """
+            public class PrimaryController(IMediator mediator, Dictionary<string, IServiceProvider> map) : ControllerBase { }
+            [Route("x")]
+            public partial class PlainController : ControllerBase
+            {
+                private readonly IRecordStore _store;
+                public PlainController(
+                    [FromKeyedServices("a")] Some.Space.IRecordStore store, ISender? sender = null)
+                {
+                    _store = store;
+                }
+                public IActionResult Get([FromServices] IClock clock, long id) => new PlainController(null!, null).Ok();
+                public object Locate() => HttpContext.RequestServices.GetService(typeof(object));
+            }
+            """;
+        Assert.Equal(
+        [
+            ("PrimaryController", "IMediator"), ("PrimaryController", "Dictionary"),
+            ("PlainController", "IRecordStore"), ("PlainController", "ISender"), ("PlainController", "IClock"), ("PlainController", "RequestServices"),
+        ], ControllerInjections.Of(source));
     }
 
     [Fact]
     public void VG01_展開工具抓得到直接注入_間接注入與服務定位器()
     {
         var reach = new RecordReach([App, typeof(VisibilityArchitectureTests).Assembly]);
-        Assert.NotNull(reach.PathFrom(typeof(DirectReader)));
-        Assert.NotNull(reach.PathFrom(typeof(IndirectReader)));
-        Assert.NotNull(reach.PathFrom(typeof(LocatorReader)));
-        Assert.Null(reach.PathFrom(typeof(GatedReader)));
+        Assert.NotNull(reach.From(typeof(DirectReader)).Repository);
+        Assert.NotNull(reach.From(typeof(IndirectReader)).Repository);
+        Assert.Single(reach.From(typeof(LocatorReader)).Locators);
+        // 已經走得到 repository 的入口（在待遷移清單上）再注入定位器，兩種都要收到，不因參數順序或深度漏掉
+        var (repository, locators) = reach.From(typeof(ListedReaderWithLocators));
+        Assert.NotNull(repository);
+        Assert.Equal(["ListedReaderWithLocators → IServiceScopeFactory", "ListedReaderWithLocators → LocatorReader → IServiceProvider"], locators);
+        Assert.Null(reach.From(typeof(GatedReader)).Repository);
+        Assert.Empty(reach.From(typeof(GatedReader)).Locators);
     }
 
     private sealed class DirectReader(IRecordRepository records) { public object Used => records; }
@@ -75,6 +113,7 @@ public class VisibilityArchitectureTests
     private sealed class Step(IRecordRepository records) : IStep { public object Used => records; }
     private sealed class IndirectReader(IEnumerable<IStep> steps) { public object Used => steps; }
     private sealed class LocatorReader(IServiceProvider services) { public object Used => services; }
+    private sealed class ListedReaderWithLocators(IRecordRepository records, IServiceScopeFactory scopes, LocatorReader locator) { public object Used => (records, scopes, locator); }
     private sealed class GatedReader(IRecordGate gate) { public object Used => gate; }
 
     [Fact]
