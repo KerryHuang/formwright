@@ -64,8 +64,9 @@ internal static class LogoBytes
         return s.ToArray();
     }
 
+    /// <summary>關鍵影格、第一分割區 2 個位元組（標頭後面那兩個）。</summary>
     private static byte[] Vp8Data(int width, int height) =>
-        [0x10, 0, 0, 0x9D, 0x01, 0x2A, (byte)width, (byte)(width >> 8), (byte)height, (byte)(height >> 8), 0, 0];
+        [0x50, 0, 0, 0x9D, 0x01, 0x2A, (byte)width, (byte)(width >> 8), (byte)height, (byte)(height >> 8), 0, 0];
 
     private static byte[] U24(int v) => [(byte)v, (byte)(v >> 8), (byte)(v >> 16)];
 
@@ -83,6 +84,19 @@ internal static class LogoBytes
     /// <summary>延伸格式：畫布尺寸與裡面影像的尺寸可以分開給（謊報畫布的檔）。</summary>
     public static byte[] WebpExtended(int canvasWidth, int canvasHeight, int imageWidth, int imageHeight) =>
         Riff(("VP8X", [0, 0, 0, 0, .. U24(canvasWidth - 1), .. U24(canvasHeight - 1)]), ("VP8 ", Vp8Data(imageWidth, imageHeight)));
+
+    /// <summary>動畫格式的一個影格：影格宣告的尺寸與裡面影像的尺寸分開給；<paramref name="image"/> 為 false 時影格裡沒有影像。</summary>
+    public static byte[] WebpAnimated(int frameWidth, int frameHeight, int imageWidth, int imageHeight, bool image = true)
+    {
+        byte[] vp8 = image ? WebpLossy(imageWidth, imageHeight)[12..] : [];
+        return Riff(("VP8X", [2, 0, 0, 0, .. U24(frameWidth - 1), .. U24(frameHeight - 1)]), ("ANIM", new byte[6]),
+            ("ANMF", [.. new byte[6], .. U24(frameWidth - 1), .. U24(frameHeight - 1), .. new byte[4], .. vp8]));
+    }
+
+    /// <summary>VP8 區段只有尺寸標頭，後面沒有影像資料。</summary>
+    public static byte[] WebpHeaderOnly() => Riff(("VP8 ", Vp8Data(40, 20)[..10]));
+
+    public static byte[] WebpLosslessHeaderOnly() => Riff(("VP8L", [0x2F, 39, 0, 0, 0]));
 
     public static byte[] WebpCanvasOnly() => Riff(("VP8X", [0, 0, 0, 0, .. U24(9), .. U24(9)]));
 

@@ -89,6 +89,20 @@ public class BrandApiTests : IDisposable
         await ShouldReject(await Upload(_app.AsUser(), "light", LogoBytes.WebpExtended(10, 10, 9000, 10)), TooLargeMessage);
     }
 
+    /// <summary>標頭完整、沒有影像資料的檔：拒絕，原本的 Logo 還在（瀏覽器畫不出來的檔不能換掉好的）。</summary>
+    [Fact]
+    public async Task TV40a_HeaderOnlyImages_Rejected_OldLogoKept()
+    {
+        var admin = _app.AsUser();
+        var good = LogoBytes.Png(50, 20);
+        (await Upload(admin, "light", good)).EnsureSuccessStatusCode();
+        foreach (var bad in new[] { LogoBytes.Jpeg()[..^4], LogoBytes.Jpeg()[..^2], LogoBytes.WebpHeaderOnly(), LogoBytes.WebpAnimated(10, 10, 10, 10, image: false) })
+            await ShouldReject(await Upload(admin, "light", bad), TypeMessage);
+        await ShouldReject(await Upload(admin, "light", LogoBytes.WebpAnimated(10, 10, 2001, 10)), TooLargeMessage);
+        (await (await _app.AsUser(null).GetAsync($"{PublicLogo}?variant=light")).Content.ReadAsByteArrayAsync()).Should().Equal(good);
+        DiskFiles().Should().ContainSingle();
+    }
+
     /// <summary>附件白名單（政策 A20）拿掉 png 就不收 PNG（取交集）；其他格式照收。</summary>
     [Fact]
     public async Task A20Whitelist_Intersects()
@@ -110,6 +124,67 @@ public class BrandApiTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
         (await JsonOf(res)).GetProperty("message").GetString().Should().Be(TooLargeMessage);
         _app.BodyBytesRead.Should().BeLessThan(1024);
+    }
+
+    /// <summary>沒有 Content-Length（chunked）的超大主體：讀到上限就停，狀態碼與訊息和有標頭時一樣。</summary>
+    [Theory]
+    [InlineData("zh-TW", TooLargeMessage)]
+    [InlineData("en-US", "The logo can be at most 512 KB")]
+    public async Task HugeChunkedBody_Returns413_StopsAtTheLimit(string locale, string expected)
+    {
+        var admin = _app.AsUser();
+        (await admin.GetAsync($"{Base}/me")).EnsureSuccessStatusCode();
+        _app.ResetBodyCount();
+        var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/system/brand/logo?variant=light")
+        {
+            Content = new MultipartFormDataContent { { new ChunkedContent(new byte[5 * 1024 * 1024]), "file", "logo.png" } },
+        };
+        req.Headers.TransferEncodingChunked = true;
+        req.Headers.Add("X-Locale", locale);
+        req.Content.Headers.ContentLength.Should().BeNull("要測的是沒有 Content-Length 的請求");
+        var res = await admin.SendAsync(req);
+        res.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, await res.Content.ReadAsStringAsync());
+        (await JsonOf(res)).GetProperty("message").GetString().Should().StartWith(expected);
+        _app.BodyBytesRead.Should().BeLessThan(2 * 1024 * 1024);
+        DiskFiles().Should().BeEmpty();
+    }
+
+    /// <summary>不回報長度的內容，HttpClient 會以 chunked 送出。</summary>
+    private sealed class ChunkedContent(byte[] bytes) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => stream.WriteAsync(bytes).AsTask();
+        protected override bool TryComputeLength(out long length) { length = 0; return false; }
+    }
+
+    /// <summary>檔案寫好、設定存檔時失敗：舊 Logo 照常讀得到，新檔不留在磁碟。</summary>
+    [Fact]
+    public async Task SaveFails_OldLogoStillReadable_NewFileRemoved()
+    {
+        var fail = new FailBrandSave();
+        using var app = new TestApp();
+        app.Interceptors.Add(fail);
+        var old = LogoBytes.Png(50, 20);
+        (await Upload(app.AsUser(), "light", old)).EnsureSuccessStatusCode();
+        fail.On = true;
+        (await Upload(app.AsUser(), "light", LogoBytes.Png(60, 20))).StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        fail.On = false;
+        fail.Hits.Should().Be(1, "要真的走到存檔才失敗");
+        (await (await app.AsUser(null).GetAsync($"{PublicLogo}?variant=light")).Content.ReadAsByteArrayAsync()).Should().Equal(old);
+        Directory.GetFiles(app.AttachmentRoot, "*", SearchOption.AllDirectories).Should().ContainSingle();
+    }
+
+    private sealed class FailBrandSave : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public bool On { get; set; }
+        public int Hits { get; private set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData e, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (!On || !e.Context!.ChangeTracker.Entries<SystemSetting>().Any(x => x.Entity.Key == SystemSetting.BrandLogoLight)) return ValueTask.FromResult(result);
+            Hits++;
+            throw new InvalidOperationException("測試：設定存檔失敗");
+        }
     }
 
     // ---- 權限 ----

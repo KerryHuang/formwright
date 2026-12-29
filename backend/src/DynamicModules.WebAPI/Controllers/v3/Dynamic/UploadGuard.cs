@@ -75,4 +75,24 @@ public static class UploadGuard
         http.Features.Set<IFormFeature>(new FormFeature(http.Request, new FormOptions { MultipartBodyLengthLimit = limit }));
         return null;
     }
+
+    /// <summary>
+    /// 沒有 Content-Length（chunked）的主體不能靠標頭擋：在 <see cref="ApplyBodyLimit"/> 之後先讀表單，讀到上限就停、回 true，由呼叫端回 413。
+    /// 其他讀取失敗（格式壞掉、連線中斷）回 false，照舊交給 model binding 回 400。
+    /// </summary>
+    public static async Task<bool> ChunkedBodyTooLargeAsync(HttpContext http)
+    {
+        if (http.Request.ContentLength is not null || !http.Request.HasFormContentType) return false;
+        try
+        {
+            await http.Request.ReadFormAsync(http.RequestAborted);
+            return false;
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException)
+        {
+            // Kestrel 的主體上限丟 413 的 BadHttpRequestException；表單讀取器的 multipart 長度上限丟 InvalidDataException
+            return e is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge }
+                || e is InvalidDataException && e.Message.StartsWith("Multipart body length limit", StringComparison.Ordinal);
+        }
+    }
 }

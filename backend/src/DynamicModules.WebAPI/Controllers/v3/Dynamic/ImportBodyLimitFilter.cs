@@ -18,34 +18,13 @@ public sealed class ImportBodyLimitFilter(IPolicyReader policies) : IAsyncResour
     {
         var http = context.HttpContext;
         var maxBytes = await policies.IntAsync(PolicyCatalog.ImportMaxFileBytes, null, http.RequestAborted);
-        if (UploadGuard.ApplyBodyLimit(http, maxBytes, files: 2) is not null)
+        if (UploadGuard.ApplyBodyLimit(http, maxBytes, files: 2) is not null || await UploadGuard.ChunkedBodyTooLargeAsync(http))
         {
             context.Result = TooLarge(http, maxBytes);
             return;
         }
-        if (http.Request.ContentLength is null && http.Request.HasFormContentType)
-        {
-            try
-            {
-                await http.Request.ReadFormAsync(http.RequestAborted);
-            }
-            catch (Exception e) when (IsOverLimit(e))
-            {
-                context.Result = TooLarge(http, maxBytes);
-                return;
-            }
-            catch (Exception e) when (e is InvalidDataException or IOException)
-            {
-                // 其他讀取失敗（格式壞掉、連線中斷）照舊交給 model binding 回 400
-            }
-        }
         await next();
     }
-
-    /// <summary>Kestrel 的主體上限丟 413 的 BadHttpRequestException；表單讀取器的 multipart 長度上限丟 InvalidDataException。</summary>
-    private static bool IsOverLimit(Exception e) =>
-        e is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge }
-        || e is InvalidDataException && e.Message.StartsWith("Multipart body length limit", StringComparison.Ordinal);
 
     private static ObjectResult TooLarge(HttpContext http, long maxBytes) =>
         new(new { traceId = http.TraceIdentifier, message = RequestMessages.Text(http, ImportMessages.FileTooLarge(maxBytes)) })

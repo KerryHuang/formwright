@@ -71,7 +71,7 @@ public sealed class BrandLogoUploadFilter(IMediator mediator, AuthSettings auth)
             context.Result = allowed.ToActionResult(new Responder { ControllerContext = new ControllerContext(context) });
             return;
         }
-        if (UploadGuard.ApplyBodyLimit(http, LogoImage.MaxBytes, files: 2) is not null)
+        if (UploadGuard.ApplyBodyLimit(http, LogoImage.MaxBytes, files: 2) is not null || await UploadGuard.ChunkedBodyTooLargeAsync(http))
         {
             context.Result = new ObjectResult(new { traceId = http.TraceIdentifier, message = RequestMessages.Text(http, BrandMessages.LogoTooLarge) })
             {
