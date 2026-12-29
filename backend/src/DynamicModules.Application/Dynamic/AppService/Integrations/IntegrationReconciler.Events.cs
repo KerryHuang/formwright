@@ -43,7 +43,7 @@ public partial class IntegrationReconciler
                 if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId, old))
                     return Why(MessageText.IntegrationEventChanged, e.Code);
                 NoteNotify(created, e.Code, InstalledNotify(old, existing, NotifyOf(fitted)));
-                var kept = KeepNotify(KeepPolicies(input, existing), existing, world.LiveGroups);
+                var kept = KeepNotifyGroups(KeepPolicies(input, existing), existing, world.LiveGroups);
                 var written = WrittenNotify(old, existing, kept, input);
                 // 舊版刪群組時沒清的殘留（#544）：調和時順手清掉並登記，不等下次改寫事件
                 if (existing.Definition.Amend is { NotifyGroupIds: { } notify } amend && !notify.All(world.LiveGroups.Contains))
@@ -110,11 +110,9 @@ public partial class IntegrationReconciler
         return Serialize(WithoutPolicies(have)) != Serialize(WithoutPolicies(input.Definition));
     }
 
-    /// <summary>改接用：通知對象保留現況、只拿掉已不存在的群組（#544），不改登記；現況沒有這個清單就照宣告。</summary>
+    /// <summary>調和與改接用：通知對象保留現況、只拿掉已不存在的群組，拿完是空的也不替客戶補（#544，使用者裁決）；升級套用才照宣告補，見 <see cref="KeepNotify"/>。</summary>
     private static EventInput KeepNotifyGroups(EventInput input, ModuleEvent existing, IReadOnlySet<long> liveGroups) =>
-        input.Definition.Amend is { } amend && existing.Definition.Amend?.NotifyGroupIds is { } current
-            ? input with { Definition = input.Definition with { Amend = amend with { NotifyGroupIds = current.Where(liveGroups.Contains).ToList() } } }
-            : input;
+        WithNotify(input, Living(existing.Definition.Amend?.NotifyGroupIds, liveGroups));
 
     /// <summary>正規化時從宣告的 fromStates 略過的狀態（複審 N2），記進整合登記。</summary>
     private static void NoteSkipped(IntegrationItems items, string code, EventInput declared, EventInput fitted)
@@ -149,7 +147,8 @@ public partial class IntegrationReconciler
     private static List<long>? Living(List<long>? groups, IReadOnlySet<long> living) => groups?.Where(living.Contains).ToList();
 
     /// <summary>
-    /// 覆寫定義時保留事件現在的通知群組，包含管理員清空的；已刪除的群組拿掉，拿完一個都不剩才改用宣告目前對應的群組。
+    /// 升級套用時保留事件現在的通知群組，包含管理員清空的；已刪除的群組拿掉。
+    /// 現值只剩已刪除的群組（舊版刪群組沒清的殘留）才改用宣告目前對應的群組；現在刪群組會先確認並清成空的，空的就維持不通知。
     /// </summary>
     private static EventInput KeepNotify(EventInput input, ModuleEvent existing, IReadOnlySet<long> living)
     {
@@ -176,7 +175,7 @@ public partial class IntegrationReconciler
 
     /// <summary>
     /// 升級時的通知群組三方判斷（v4 修正輪主控裁決 5）：新舊宣告的代號沒變，保留現值；變了而客戶沒改過，用新宣告的；兩邊都改過是衝突（回 null）。
-    /// 只比代號與登記的群組，不看新代號對到誰，試走與套用的結果才會一樣。
+    /// 只比代號與登記的群組，不看新代號對到誰，試走與套用的結果才會一樣。兩邊都先扣掉已刪除的群組：刪群組會順手從事件拿掉（#544），不算客戶改過。
     /// </summary>
     /// <param name="mapped">升級前的群組對應。</param>
     private static EventInput? UpgradeNotify(EventInput input, AppEvent declared, AppEvent? previous, ModuleEvent existing, IntegrationItems old,
@@ -185,7 +184,8 @@ public partial class IntegrationReconciler
         static IReadOnlyCollection<string> Codes(AppEvent? e) => e?.Amend?.Notify?.Groups ?? [];
         if (Codes(declared).ToHashSet(StringComparer.Ordinal).SetEquals(Codes(previous))) return KeepNotify(input, existing, living);
         var before = Codes(previous).Where(mapped.ContainsKey).Select(c => mapped[c]).ToList();
-        return InstalledNotify(old, existing, before) is { } installed && SameGroups(existing.Definition.Amend?.NotifyGroupIds, installed) ? input : null;
+        return InstalledNotify(old, existing, before) is { } installed
+            && SameGroups(Living(existing.Definition.Amend?.NotifyGroupIds, living), Living(installed, living)) ? input : null;
     }
 
     internal static EventInput KeepPolicies(EventInput input, ModuleEvent existing) => input with

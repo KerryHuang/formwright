@@ -185,23 +185,41 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         _rig.Db(db => db.Set<ModuleEvent>().AsNoTracking().Single(e => e.Key == Event)).NameI18n.Resolve("zh-TW").Should().Be("確認時建作業", "其他部分照新版");
     }
 
-    /// <summary>已刪除的群組不能讓升級失敗：拿掉它；一個都不剩才用宣告現在的對應。</summary>
+    /// <summary>已刪除的群組不能讓升級失敗。刪群組時管理員確認過會沒有人收到通知（#544），清成空的就維持；舊版沒清、只剩失效的才用宣告現在的對應。</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DeletedGroups_AreDropped(bool anotherRemains)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task DeletedGroups_AreDropped(bool anotherRemains, bool leftByOlderVersion)
     {
         await SetupAsync();
         if (anotherRemains) SetNotify(X, Other);
         var y = Y;
+        var x = X;
         await RemapAsync("gx", y);
-        await DeleteGroupAsync(X);
+        await DeleteGroupAsync(x);
+        if (leftByOlderVersion) SetNotify(x);
         await ImportAsync(JobPackage("1.1.0", ["gx"], name: "確認時建作業"));
         var other = Other;
 
         await UpgradeOkAsync();
 
-        Notify().Should().Equal(anotherRemains ? other : y);
+        Notify().Should().Equal(anotherRemains ? [other] : leftByOlderVersion ? [y] : Array.Empty<long>());
+    }
+
+    /// <summary>刪群組順手清掉通知對象不算客戶改過：新版改了通知對象照樣能套。</summary>
+    [Fact]
+    public async Task ChangedCodes_AfterTheOnlyGroupWasDeleted_TheNewOnesApply()
+    {
+        await SetupAsync();
+        var y = Y;
+        await DeleteGroupAsync(X);
+        Notify().Should().BeEmpty();
+        await ImportAsync(JobPackage("1.1.0", ["gy"]));
+
+        await UpgradeOkAsync();
+
+        Notify().Should().Equal(y);
     }
 
     // ---- 宣告變了 ----

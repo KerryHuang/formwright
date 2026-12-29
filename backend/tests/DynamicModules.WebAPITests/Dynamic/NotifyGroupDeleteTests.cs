@@ -255,17 +255,18 @@ public sealed class NotifyGroupDeleteIntegrationTests : OrderWorkorderKit
         Notify().Should().Equal(live);
     }
 
-    /// <summary>不放寬：現況有宣告沒列的現存群組，照舊判定義被改過。</summary>
+    /// <summary>通知對象是客戶可改的設定（#385）：現況有宣告沒列的現存群組，不算定義被改過，原樣保留。</summary>
     [Fact]
-    public async Task LiveGroupNotDeclared_StillConflicts_544()
+    public async Task LiveGroupNotDeclared_IsKept_544()
     {
         await OpenAsync();
         var live = Notify()!.Single();
-        Arrange([live, await GroupAsync("另加的群組")], live);
+        var added = await GroupAsync("另加的群組");
+        Arrange([live, added], live);
 
         await ReopenPartnerAsync();
 
-        Row().Status.Should().Be(IntegrationStatus.Blocked);
-        Row().Reason.Should().Contain(Event);
+        Row().Should().Be((IntegrationStatus.Active, (string?)null));
+        Notify().Should().Equal(live, added);
     }
 }
