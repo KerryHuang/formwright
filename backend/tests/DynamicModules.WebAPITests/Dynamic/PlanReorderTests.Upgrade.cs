@@ -233,6 +233,60 @@ public abstract partial class PlanReorderTests
             await OkAsync(await PutAsync(await VersionAsync()));
         }
 
+        /// <summary>
+        /// D-99 跨兩次升版：計畫先拿掉、再以同代碼加回來（紀錄換了模組），拿掉之前開著的設定頁不能直接開啟新的排程；設定過（關著）與從沒設定過都一樣。
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task TP51_PlanRemovedThenAddedBack_StalePageRejected(bool configured)
+        {
+            await OpenAsync(inventory: false);
+            Task<HttpResponseMessage> PutAsync(string? version) => Admin.PutAsJsonAsync($"{Base}/plans/settings/{PlanKey}", new { active = true, time = "07:30", runAsUserId = Buyer, rowVersion = version });
+            async Task<string?> VersionAsync() => (await SettingAsync()).TryGetProperty("rowVersion", out var v) ? v.GetString() : null;
+            if (configured) await ScheduleAsync(Buyer, "07:30", active: false);
+            var old = await VersionAsync();
+            old.Should().Be(configured ? old : null);
+
+            Restart("3.4.1", p => p.AsObject().Remove("plans"));
+            await UpgradeAsync();
+            (await PutAsync(old)).IsSuccessStatusCode.Should().BeFalse("計畫不在了");
+            Restart("3.4.2", p =>
+            {
+                static JsonNode Renamed(JsonNode n) => JsonNode.Parse(n.ToJsonString().Replace("reorder-run", "reorder-run2", StringComparison.Ordinal).Replace("reorder-line", "reorder-line2", StringComparison.Ordinal))!;
+                foreach (var m in p["modules"]!.AsArray().Where(m => (string?)m!["code"] is "reorder-run" or "reorder-line").ToList()) p["modules"]!.AsArray().Add(Renamed(m!));
+                p["plans"] = Renamed(p["plans"]!);
+            });
+            await UpgradeAsync();
+            (await PutAsync(old)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await SettingAsync()).GetProperty("active").GetBoolean().Should().BeFalse();
+            await OkAsync(await PutAsync(await VersionAsync()));
+        }
+
+        /// <summary>執行紀錄上客戶已經用得到的一般欄位，升版不能變成依讀者遮住的欄位（客戶可能已經拿去加總或帶值）；同一版新加的欄位可以。</summary>
+        [Fact]
+        public async Task TP51_ExistingLogField_CannotBecomeMasked()
+        {
+            await OpenAsync(inventory: false);
+            void Column(JsonNode p) => FieldsOf(p, "reorder-line").Add(NewField("spare", "decimal", "備用量", "{ \"scale\": 0, \"readOnly\": true }"));
+            void Source(JsonNode p)
+            {
+                var plan = p["plans"]![0]!;
+                var extra = plan["supply"]![2]!.DeepClone();
+                (extra["code"], extra["headerStates"]) = ("open-pr2", new JsonArray("draft"));
+                plan["supply"]!.AsArray().Add(extra);
+                plan["runLog"]!["columns"]!["supply"]!["open-pr2"] = "reorder-line.spare";
+            }
+            Restart("3.4.1", Column);
+            await UpgradeAsync();
+            Restart("3.4.2", p => { Column(p); Source(p); });
+            var preview = await PreviewAsync();
+            var blocker = preview.GetProperty("blockers").EnumerateArray().Should().ContainSingle(b => b.GetProperty("code").GetString() == "planMaskField").Subject;
+            blocker.GetProperty("detail").GetString().Should().Contain("備用量");
+            var forced = await Admin.PostAsJsonAsync($"{Base}/apps/purchase/upgrade", new { token = preview.GetProperty("token").GetString(), items = Array.Empty<string>() });
+            forced.IsSuccessStatusCode.Should().BeFalse("不看預覽直接套用也要擋");
+        }
+
         /// <summary>T-P59 第 3 步：匯出的採購套件再裝到另一套系統，補貨結果和 T-P27 相同。</summary>
         [Fact]
         public async Task TP59_3_ExportedPackage_SameResult()

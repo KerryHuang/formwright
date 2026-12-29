@@ -31,10 +31,7 @@ internal static class HandlerHelpers
         var bits = decimal.GetBits(d);
         var actualScale = (bits[3] >> 16) & 0xFF;
         if (actualScale > scale) return FieldValueResult.Fail(FieldErrors.ScaleExceeded, scale);
-        var mantissa = ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
-        // 尾端的零不是有效數字（1e15 只有一位）；只改計數，存的值與小數位數不變
-        while (mantissa != 0 && mantissa % 10 == 0) mantissa /= 10;
-        return enforceWriteLimits && mantissa.ToString().Length > MaxSignificantDigits
+        return enforceWriteLimits && !IsExact(d)
             ? FieldValueResult.Fail(FieldErrors.DigitsExceeded, MaxSignificantDigits)
             : FieldValueResult.Ok(ToElement(d));
     }
@@ -44,6 +41,15 @@ internal static class HandlerHelpers
     /// 所以記錄寫入時就擋在這個範圍內（<see cref="FieldTypeContext.EnforceWriteLimits"/>；報表與篩選的條件值不套用）。
     /// </summary>
     public const int MaxSignificantDigits = 15;
+
+    /// <summary>有效數字在上限內。尾端的零不是有效數字（1e15 只有一位）；只看位數，不改值。</summary>
+    public static bool IsExact(decimal d)
+    {
+        var bits = decimal.GetBits(d);
+        var mantissa = ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
+        while (mantissa != 0 && mantissa % 10 == 0) mantissa /= 10;
+        return mantissa.ToString().Length <= MaxSignificantDigits;
+    }
 
     /// <summary>整數的上限：2^53 − 1，double 能精確表示的最大連續整數。</summary>
     public const long MaxExactInteger = 9_007_199_254_740_991;

@@ -2,6 +2,8 @@ using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.PlanService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 using Json.Schema;
 
@@ -108,6 +110,7 @@ public class AppFormat41Tests
         { "kind-net", "kind", false },
         { "supply-column-missing", "runLog.columns.supply", true },
         { "duplicate-code", "重複", true },
+        { "supply-not-indexed", "isFilterable", true },
     };
 
     [Theory]
@@ -138,6 +141,7 @@ public class AppFormat41Tests
             case "balance-no-integration": plan["supply"]![0]!.AsObject().Remove("integration"); break;
             case "unknown-state": plan["supply"]![1]!["headerStates"] = new JsonArray("draft", "nope"); break;
             case "qty-not-number": plan["supply"]![1]!["qty"] = "po-line.itemName"; break;
+            case "supply-not-indexed": var qty = Field(p, "po-line", "openStockQty")["config"]!; (qty["isFilterable"], qty["isSortable"]) = (false, false); break;
             case "where-foreign-field": plan["subject"]!["where"] = JsonNode.Parse("""{ "all": [ { "field": "pr.no", "op": "isEmpty" } ] }"""); break;
             case "log-formula": Fields(p, "reorder-line").Add(JsonNode.Parse("""{ "code": "x", "type": "formula", "label": { "zh-TW": "x" }, "config": { "formula": "{qty} * 2", "resultType": "number" } }""")); break;
             case "log-workflow":
@@ -159,6 +163,41 @@ public class AppFormat41Tests
         Schema(p).Should().Be(schemaAccepts);
     }
 
+    /// <summary>選填鍵寫 null 不等於省略（schema 本來就不收）：條件寫 null 若當成沒寫，會變成無條件成立。整份拒絕、指出位置。</summary>
+    [Theory]
+    [InlineData("subject.where")]
+    [InlineData("outputs.0.when")]
+    [InlineData("outputs.0.unit")]
+    [InlineData("outputs.0.set")]
+    [InlineData("outputs.0.lineSet.0")]
+    [InlineData("otherwise.0.when")]
+    [InlineData("otherwise")]
+    [InlineData("lot")]
+    [InlineData("supply.0.integration")]
+    [InlineData("schedule")]
+    [InlineData("runLog.columns.lot")]
+    [InlineData("")]
+    public void Null_is_not_omission(string path)
+    {
+        var p = Load();
+        JsonNode at = p;
+        string[] steps = path.Length == 0 ? ["plans"] : ["plans", "0", .. path.Split('.')];
+        foreach (var step in steps[..^1]) at = (int.TryParse(step, out var i) ? at[i] : at[step])!;
+        if (int.TryParse(steps[^1], out var last)) at[last] = null;
+        else at[steps[^1]] = null;
+        Schema(p).Should().BeFalse();
+        Errors(p).Should().Contain(e => e.StartsWith("plans", StringComparison.Ordinal) && e.Contains("null"));
+    }
+
+    /// <summary>條件裡的 value 可以是 null（和條件解析器一致），不算上面那種。</summary>
+    [Fact]
+    public void Null_inside_condition_is_left_to_condition_rules()
+    {
+        var p = Load();
+        Plan(p)["subject"]!["where"]!["all"]!.AsArray().Add(JsonNode.Parse("""{ "field": "item/item.reorderQty", "op": "isEmpty", "value": null }"""));
+        Errors(p).Should().NotContain(e => e.Contains("不能是 null"));
+    }
+
     /// <summary>D-97：執行紀錄依讀者遮住的欄位（供給、合計、單號）不能被套件的其他定義引用；拿掉那個引用就通過。</summary>
     [Theory]
     [InlineData("rollup-total")]
@@ -170,7 +209,10 @@ public class AppFormat41Tests
     [InlineData("task-when")]
     [InlineData("rule-condition")]
     [InlineData("event-lookup")]
+    [InlineData("field-lookup")]
     [InlineData("integration-prefixed")]
+    [InlineData("line-pick-fields")]
+    [InlineData("child-formula-parent")]
     public void Masked_log_fields_cannot_be_referenced(string how)
     {
         var p = Load();
@@ -200,9 +242,37 @@ public class AppFormat41Tests
                         "set": [ { "to": "pr.note", "lookup": { "module": "reorder-line", "match": [ { "field": "reorder-line.item", "from": { "side": "source", "field": "po.no" } } ], "value": "reorder-line.openPr" } } ] } ] } ]
                     """);
                 break;
+            case "field-lookup":
+                Add("pr-line", "decimal", """{ "lookup": { "module": "reorder-line", "match": [ { "field": "reorder-line.item", "eq": "item" } ], "value": "reorder-line.available" } }""");
+                break;
+            case "line-pick-fields":
+                Add("pr-line", "reference", """{ "refTarget": { "kind": "module", "key": "reorder-line" }, "relation": "lineTrace", "linePick": { "pickerFields": ["min", "available"] } }""");
+                break;
+            case "child-formula-parent":
+                var child = Module(p, "pr-line").DeepClone();
+                (child["code"], child["key"], child["titleField"], child["titleTemplate"]) = ("reorder-sub", "pur-reorder-sub", "name", null);
+                child["blocks"]![0]!["fields"] = JsonNode.Parse("""
+                    [ { "code": "line", "type": "reference", "label": { "zh-TW": "x" }, "config": { "relation": "detail", "refTarget": { "kind": "module", "key": "reorder-line" } } },
+                      { "code": "name", "type": "text", "label": { "zh-TW": "x" }, "config": {} },
+                      { "code": "x", "type": "formula", "label": { "zh-TW": "x" }, "config": { "formula": "{$parent.available} * 2", "resultType": "number" } } ]
+                    """);
+                p["modules"]!.AsArray().Add(child);
+                break;
             case "integration-prefixed": Add("pr", "formula", """{ "formula": "{purchase/reorder-line.available} * 2", "resultType": "number" }"""); break;
         }
         Errors(p).Should().Contain(e => e.Contains("依讀者的權限隱藏"), how);
+    }
+
+    /// <summary>設計端守衛讀得到欄位設定的每一種引用：選取限制、上層過濾、手選明細的狀態、條件、比對、顯示欄位與預設值。</summary>
+    [Fact]
+    public void Guard_reads_every_reference_of_a_field()
+    {
+        var guard = new RefGuardConfig(11, [1]);
+        var where = new ConversionLineWhere(null, 13, [1]);
+        PlanMaskGuard.RefsOf(FieldType.Reference, new FieldConfig { RefGuard = [guard] }).Should().Contain(11);
+        PlanMaskGuard.RefsOf(FieldType.Reference, new FieldConfig { ParentFilter = new ParentFilterConfig(21, 22) }).Should().Contain([21, 22]);
+        PlanMaskGuard.RefsOf(FieldType.Reference, new FieldConfig { LinePick = new LinePickConfig(new RefGuardConfig(12, [1]), where, [14, 15], true, [new LinePickMatch(16, 99)], [new FillMapping(17, 98)]) })
+            .Should().Contain([12, 13, 14, 15, 16, 17]).And.NotContain([98, 99], "寫入的目的與本單的欄位不算讀取");
     }
 
     /// <summary>純筆數、加總不受遮罩的欄位照常可用。</summary>

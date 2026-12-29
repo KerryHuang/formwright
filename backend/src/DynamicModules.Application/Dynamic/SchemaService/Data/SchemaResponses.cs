@@ -50,7 +50,13 @@ public record ModuleSchemaResponse(
 /// <param name="NoteFieldKey">唯一可以手改的欄位；宣告失效時 null（什麼都不能填）。</param>
 /// <param name="Action">手動執行的按鈕文字；<paramref name="Hint"/> 是執行前的說明。套件沒寫就省略，前端用通用文字。</param>
 /// <param name="PrimaryKeys">畫面窄時結果明細要留著的欄位，其餘收進展開區。</param>
-public record SchemaPlanRun(string? NoteFieldKey, I18nText? Action, I18nText? Hint, List<string> PrimaryKeys);
+public record SchemaPlanRun(string? NoteFieldKey, I18nText? Action, I18nText? Hint, List<string> PrimaryKeys)
+{
+    public const string On = "on", Off = "off", Changed = "changed";
+
+    /// <summary>排程狀態：開、關、因內容變更被關掉；沒宣告排程時省略。只給狀態，執行身分與時間只在系統管理員的設定頁。</summary>
+    public string? Schedule { get; init; }
+}
 
 /// <summary>狀態機：狀態值是 opt_&lt;id&gt;；Transitions 只列目前使用者能做的轉移（預覽為全部）。前端只用來縮小選項，後端另外強制。</summary>
 public record SchemaWorkflow(string StatusFieldKey, string InitialState, List<SchemaWorkflowState> States, List<SchemaWorkflowTransition> Transitions);

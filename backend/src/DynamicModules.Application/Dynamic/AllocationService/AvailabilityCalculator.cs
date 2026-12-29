@@ -203,7 +203,7 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
     };
 
     /// <summary>啟用中的排除條件 → 餘額的排除值（維度指向的記錄裡欄位等於比較值的那些）。</summary>
-    public async Task<List<BalanceExclusion>> ExclusionsAsync(AllocationSetup s, CancellationToken ct)
+    public async Task<List<BalanceExclusion>> ExclusionsAsync(AllocationSetup s, CancellationToken ct, DateOnly? on = null)
     {
         var balance = new List<BalanceExclusion>();
         foreach (var x in s.BalanceDef.Exclude.Where(x => x.Active))
@@ -214,7 +214,7 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
                 || await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is not { } target
                 || !target.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == x.FieldId && f.Status == FieldStatus.Active)) throw AllocationIndexIncompleteException.Broken();
             // s2g5：before today（日期早於營運時區今天，例：過期）在查詢時計算；其餘比較值相等
-            var today = time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var today = (on ?? time.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var eq = x.Before is null ? x.EqualsValue.GetRawText() : null;
             bool Hit(JsonElement v) => x.Before is null ? v.GetRawText() == eq
                 : v.ValueKind == JsonValueKind.String && v.GetString() is { Length: >= 10 } d && string.CompareOrdinal(d[..10], today) < 0;

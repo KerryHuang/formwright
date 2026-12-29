@@ -116,6 +116,9 @@ public static class AppJson
         // 格式 41（s4p4）：頂層 plans，40 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PlanFormatVersion && obj.ContainsKey("plans"))
             return Fail($"plans: formatVersion {AppPackageValidator.PlanFormatVersion} 才支援 plans");
+        // 計畫的選填鍵寫 null 和沒寫不同（條件會變成無條件成立）：依原始鍵拒絕，與 app.schema.json 一致
+        if (obj.ContainsKey("plans") && NullPaths(obj["plans"], "plans").ToList() is { Count: > 0 } nullPlans)
+            return Fail(string.Join("；", nullPlans.Select(at => $"{at}: 不能是 null，不用時省略")));
         if (NullFieldActive(obj, version) is { Count: > 0 } nullActive) return Fail(string.Join("；", nullActive));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
@@ -734,6 +737,15 @@ public static class AppJson
             errors.Add($"{at}: formatVersion {AppPackageValidator.AnnotationFormatVersion} 才支援 config.editableAfterBooking");
         return errors;
     }
+
+    /// <summary>計畫宣告裡值是 null 的位置；條件（when、where）的內容由條件解析判斷，不往下看。</summary>
+    private static IEnumerable<string> NullPaths(JsonNode? node, string path) => node switch
+    {
+        null => [path],
+        JsonArray list => list.SelectMany((x, i) => NullPaths(x, $"{path}[{i}]")),
+        JsonObject o => o.SelectMany(x => x is { Key: "when" or "where", Value: not null } ? [] : NullPaths(x.Value, $"{path}.{x.Key}")),
+        _ => [],
+    };
 
     /// <summary>
     /// 一般積木包（非主檔）模組欄位的 <c>active</c> 寫成 JSON null（fl1 審查 N8）：反序列化後 null 和沒寫分不出來，會被當成沒寫而收下，

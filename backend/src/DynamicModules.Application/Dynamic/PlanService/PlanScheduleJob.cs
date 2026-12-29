@@ -67,14 +67,24 @@ public sealed class PlanScheduleJob(IServiceScopeFactory scopes, IDatabaseErrors
             reason = MessageRef.Of(errors.IsBusyOrConflict(e) ? MessageText.PlanBusy : MessageText.PlanUnexpected);
         }
         // 紀錄模組自己寫不進去時（例：管理員加了必填欄位），至少記下今天跑過並通知，不然每個週期都會重跑
-        var recorded = await SendAsync(new RecordPlanFailureRequest(run, name, reason, WriteRecord: true, context.Fence()), ct);
-        if (!recorded.IsSuccess)
-        {
-            logger.LogError("排程計畫 {PlanKey} 的失敗紀錄寫不進去：{Code}", run.PlanKey, recorded.Code);
-            var noted = await SendAsync(new RecordPlanFailureRequest(run, name, reason, WriteRecord: false, context.Fence()), ct);
-            if (!noted.IsSuccess) logger.LogError("排程計畫 {PlanKey} 的失敗通知寫不進去：{Code}", run.PlanKey, noted.Code);
-        }
+        if (!await RecordFailureAsync(true)) await RecordFailureAsync(false);
         return false;
+
+        // 記失敗也可能拋例外（例：資料庫暫時不能用）：不能讓它中斷後面的計畫；租約失效與取消照樣往外丟
+        async Task<bool> RecordFailureAsync(bool writeRecord)
+        {
+            try
+            {
+                var recorded = await SendAsync(new RecordPlanFailureRequest(run, name, reason, writeRecord, context.Fence()), ct);
+                if (!recorded.IsSuccess) logger.LogError("排程計畫 {PlanKey} 的失敗{What}寫不進去：{Code}", run.PlanKey, writeRecord ? "紀錄" : "通知", recorded.Code);
+                return recorded.IsSuccess;
+            }
+            catch (Exception e) when (e is not JobLeaseLostException && !ct.IsCancellationRequested)
+            {
+                logger.LogError(e, "排程計畫 {PlanKey} 的失敗{What}寫不進去", run.PlanKey, writeRecord ? "紀錄" : "通知");
+                return false;
+            }
+        }
     }
 
     private async Task<ServiceResult> SendAsync(IRequest<ServiceResult> request, CancellationToken ct)
@@ -100,7 +110,7 @@ public static class PlanFailureReason
 {
     private static readonly HashSet<string> Allowed =
     [
-        MessageText.PlanForbidden, MessageText.PlanUnavailable, MessageText.PlanIndexIncomplete, MessageText.PlanSourceOutdated,
+        MessageText.PlanForbidden, MessageText.PlanUnavailable, MessageText.PlanIndexIncomplete, MessageText.PlanAmountOverflow, MessageText.PlanSourceOutdated,
         MessageText.PlanRunAsInactive, MessageText.PlanTooManyWrites,
     ];
 

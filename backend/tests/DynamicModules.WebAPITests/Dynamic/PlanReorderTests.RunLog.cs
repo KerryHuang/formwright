@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Domain.Mcp;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -108,9 +109,10 @@ public abstract partial class PlanReorderTests
                 ["recordId"] = run, ["rowVersion"] = version, ["idempotencyKey"] = "k-" + Guid.NewGuid().ToString("N"),
                 ["values"] = new Dictionary<string, object?> { [h["備註"]] = "經 AI 改的", [h["檢查項數"]] = 99 },
             })).StructuredContent!.Value;
-            // 工具只會存得進備註；其他欄位不是被略過就是整筆擋下，值都不變
-            (await ReadRunAsync(run)).Header["檢查項數"].GetInt32().Should().Be(1, updated.GetRawText());
-            (await StoredAsync(run)).Replace("經 AI 改的", "", StringComparison.Ordinal).Split('\n').Skip(1).Should().Equal(before.Split('\n').Skip(1), "明細不變");
+            updated.TryGetProperty("error", out _).Should().BeTrue(updated.GetRawText());
+            updated.GetRawText().Should().Contain(Immutable);
+            (await StoredAsync(run)).Should().Be(before, "整份表頭與明細都不變，備註也沒存進去");
+            (await Rig.GetAsync(run)).GetProperty("rowVersion").GetString().Should().Be(version);
         }
 
         /// <summary>
@@ -151,6 +153,40 @@ public abstract partial class PlanReorderTests
                 .SelectMany(e => (e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? []).Where(m => m != "GET").Select(m => $"{m} {e.RoutePattern.RawText!.Split("dynamic/")[^1]}"))
                 .Where(r => (r.Contains("records", StringComparison.Ordinal) || r.StartsWith("POST modules/", StringComparison.Ordinal) && r.EndsWith("/import", StringComparison.Ordinal)) && !r.Contains("records/{", StringComparison.Ordinal))
                 .Distinct().Order().Should().Equal(["POST modules/{key}/import", "POST modules/{key}/records"], "不是針對單一筆的寫入入口只有新增與匯入");
+        }
+
+        /// <summary>
+        /// U-35：補貨檢查頁看得到排程開著、關著，還是因為內容變更被關掉；只給狀態，不露出執行身分。沒有宣告排程的不給。狀態變了，畫面快取的結構也要跟著失效（ETag）。
+        /// </summary>
+        [Fact]
+        public async Task ScheduleState_ShownToReaders_WithoutRunAs()
+        {
+            await OpenAsync();
+            var tags = new List<string>();
+            async Task<string?> StateAsync(string? expected)
+            {
+                var res = await App.AsUser(OnlyPurchase).GetAsync($"{Base}/modules/{Run}/schema");
+                var body = await OkAsync(res);
+                body.Should().NotContain(Buyer).And.NotContain("runAs");
+                tags.Add(res.Headers.ETag!.Tag);
+                var state = (await JsonOf(await App.AsUser(OnlyPurchase).GetAsync($"{Base}/modules/{Run}/schema"))).GetProperty("plan").TryGetProperty("schedule", out var v) ? v.GetString() : null;
+                state.Should().Be(expected);
+                return state;
+            }
+            await StateAsync("off");
+            await ScheduleAsync(Buyer);
+            await StateAsync("on");
+            Db(db =>
+            {
+                var s = db.Set<DynamicModules.Domain.Entities.Dynamic.PlanSetting>().Single();
+                (s.Active, s.ClosedByChange) = (false, true);
+                return db.SaveForTests();
+            });
+            await StateAsync("changed");
+            tags.Should().OnlyHaveUniqueItems();
+
+            await RefillPackage.OpenAsync(Admin, p => p["plans"]![0]!.AsObject().Remove("schedule"));
+            (await JsonOf(await Admin.GetAsync($"{Base}/modules/{RefillPackage.Run}/schema"))).GetProperty("plan").TryGetProperty("schedule", out _).Should().BeFalse("沒有宣告排程");
         }
 
         /// <summary>T-P30：設計器不能把執行紀錄設成別的機制寫入的目標、不能加算出來的欄位；有紀錄後不能刪有值的欄位、改位數、刪模組。</summary>

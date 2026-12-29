@@ -251,5 +251,25 @@ public abstract partial class PlanReorderTests : IDisposable
         return [.. (await ListAsync(Po)).Select(R.Id).Where(id => !before.Contains(id)).Order()];
     }
 
+    /// <summary>進貨過帳一個批號（品項要先開批號與效期控管）。</summary>
+    private protected async Task LotAsync(long supplier, long warehouse, long item, string no, DateOnly expiry, decimal qty)
+    {
+        var (h, l, s) = (await Inv.F("receipt"), await Inv.F("receipt-line"), await Inv.F("receipt-lot"));
+        var receipt = await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{Inv.Key("receipt")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["供應商"]] = supplier, [h["入庫倉"]] = warehouse },
+            details = new Dictionary<string, object[]>
+            {
+                [Inv.Key("receipt-line")] = [new
+                {
+                    values = new Dictionary<string, object> { [l["品項"]] = item, [l["數量"]] = qty },
+                    details = new Dictionary<string, object[]> { [Inv.Key("receipt-lot")] = [new { values = new Dictionary<string, object>
+                        { [s["批號"]] = no, [s["效期"]] = expiry.ToString("yyyy-MM-dd"), [s["數量（庫存單位）"]] = qty } }] }
+                }]
+            }
+        }));
+        await Inv.TransitionOk(Admin, receipt, "receipt", "已過帳");
+    }
+
     private protected T Db<T>(Func<DynamicModules.Domain.Data.DynamicDbContext, T> body) => Rig.Db(body);
 }

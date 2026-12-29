@@ -3,6 +3,7 @@ using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.PlanService;
 
@@ -38,15 +39,30 @@ public class PlanInstaller(
             && (s.HeaderStates is not { Count: > 0 } states || states.Intersect(same.HeaderStates ?? [], StringComparer.Ordinal).Any())
             && now.RunLog.Columns.Supply.GetValueOrDefault(s.Code) == old.RunLog.Columns.Supply.GetValueOrDefault(s.Code));
 
+    /// <summary>
+    /// 新版要依讀者遮住、但舊版已經當一般欄位用的欄位（s4p 設計 D-97）；沒有回 null。客戶可能已經拿它加總、帶值或寫進條件，不逐一查引用，一律擋。
+    /// </summary>
+    public async Task<I18nText?> NewlyMaskedAsync(App app, AppPackageData next, CancellationToken ct)
+    {
+        var known = PlanDeclarations.Parse(app.PlansJson).SelectMany(p => PlanCatalog.MaskedSymbols(p.RunLog)).ToHashSet(StringComparer.Ordinal);
+        var bound = (await apps.GetBindingsAsync(app.Id, ct)).Fields;
+        foreach (var symbol in (next.Plans ?? []).SelectMany(p => PlanCatalog.MaskedSymbols(p.RunLog)).Where(s => !known.Contains(s)))
+            if (bound.TryGetValue(symbol, out var id))
+                return (await modules.GetByFieldIdAsync(id, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id)?.LabelI18n ?? app.NameI18n;
+        return null;
+    }
+
+    /// <summary>升版前的宣告；舊版沒有計畫時是 null，所以另外記是不是升版。</summary>
     private string? _previous;
+    private bool _upgrading;
 
     /// <summary>升版套用之前先換成新版的宣告：引用保護要看新版，不然舊版用到、新版不用的欄位停用不了。之後照常呼叫 <see cref="SyncAsync"/>。</summary>
-    public void Prepare(App app, AppPackageData package) => (_previous, app.PlansJson) = (app.PlansJson, PlanDeclarations.ToJson(package.Plans));
+    public void Prepare(App app, AppPackageData package) => (_upgrading, _previous, app.PlansJson) = (true, app.PlansJson, PlanDeclarations.ToJson(package.Plans));
 
     /// <summary>寫入宣告與模組的計畫鍵、存檔，再試著解析；解析不了的（例：開啟時排除了用到的欄位）回一句說明，計畫不能執行但不擋開啟。</summary>
     public async Task<List<string>> SyncAsync(App app, AppPackageData package, CancellationToken ct)
     {
-        var before = _previous ?? app.PlansJson;
+        var before = _upgrading ? _previous : app.PlansJson;
         app.PlansJson = PlanDeclarations.ToJson(package.Plans);
         if (before is null && app.PlansJson is null) return [];
         var keys = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -71,12 +87,16 @@ public class PlanInstaller(
         return warnings;
     }
 
-    /// <summary>排程關著（或從沒設定過）的計畫，範圍改了就換版本號（D-99）：升版前開著的設定頁不能直接開啟，要重新讀過。不通知，本來就沒在跑。</summary>
+    /// <summary>
+    /// 排程關著（或從沒設定過）的計畫，範圍改了、或舊版沒有這個計畫（可能更早的版本有過，那時開著的設定頁還在），就換版本號（D-99）：
+    /// 升版前開著的設定頁不能直接開啟，要重新讀過。不通知，本來就沒在跑。
+    /// </summary>
     private async Task RenewClosedAsync(App app, string? before, CancellationToken ct)
     {
         var old = PlanDeclarations.Parse(before).ToDictionary(d => d.Code, PlanFingerprint.Of, StringComparer.Ordinal);
         var renewed = false;
-        foreach (var decl in PlanDeclarations.Parse(app.PlansJson).Where(d => d.Schedule is not null && old.TryGetValue(d.Code, out var print) && print != PlanFingerprint.Of(d)))
+        foreach (var decl in PlanDeclarations.Parse(app.PlansJson).Where(d => d.Schedule is not null
+            && (old.TryGetValue(d.Code, out var print) ? print != PlanFingerprint.Of(d) : _upgrading)))
         {
             var key = PlanDeclarations.KeyOf(app.Key, decl.Code);
             var setting = await plans.GetSettingAsync(key, ct);

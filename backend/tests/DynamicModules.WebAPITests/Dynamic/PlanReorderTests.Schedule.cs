@@ -199,6 +199,112 @@ public abstract partial class PlanReorderTests
             (await ListAsync(Pr)).Should().ContainSingle();
         }
 
+        /// <summary>T-P28 第 6 步：跨過午夜才開始算，效期排除與條件裡的「今天」都用判定到期的那天。</summary>
+        [Fact]
+        public async Task TP28_6_Midnight_ExpiryAndConditionsUseDueDate()
+        {
+            await OpenAsync();
+            At(4, "10:00");
+            var supplier = await Inv.SupplierAsync("森和材料");
+            var item = await ItemAsync("凝膠墊", 100);
+            await SetAsync(ItemModule, item, ("批號控管", true), ("效期控管", true));
+            await LotAsync(supplier, Warehouse, item, "L-TODAY", new DateOnly(2027, 1, 4), 40);
+            await LotAsync(supplier, Warehouse, item, "L-LATER", new DateOnly(2027, 6, 30), 60);
+            await RefillPackage.OpenAsync(Admin, RefillPackage.WithDateCondition);
+            async Task<long> ThingAsync(string name, string until) => await CreateAsync(RefillPackage.Thing, await ByLabelAsync(RefillPackage.Thing, ("名稱", name), ("下限", 10), ("到期日", until)));
+            await ThingAsync("今天到期", "2027-01-04");
+            var overdue = await ThingAsync("昨天到期", "2027-01-03");
+            await ScheduleAsync(Buyer, "23:59");
+            await ScheduleAsync("admin", "23:59", key: RefillPackage.PlanKey);
+
+            At(4, "23:59");
+            await TickAsync(n => { if (n == 1) At(5, "00:01"); });
+            var run = (await RunsAsync()).Should().ContainSingle().Subject;
+            (StatusOf(run), run.Rows.Count).Should().Be(("成功", 0), "1/4 當天可用量還是 100，沒有低於最低量");
+            (await ListAsync(Pr)).Should().BeEmpty();
+            var ask = R.Id((await ListAsync(RefillPackage.Ask)).Should().ContainSingle().Subject);
+            (await LinesOfAsync(ask, RefillPackage.AskLine)).Select(x => x["耗材"].GetInt64()).Should().Equal(overdue);
+
+            At(5, "10:00");
+            (await RunAsync()).Rows[item].Should().BeEquivalentTo(new { Available = 60m, Qty = 40m }, "手動執行照當天");
+        }
+
+        private int Outputs() => Db(db => db.Set<PlanOutput>().Count());
+
+        /// <summary>手動與排程同時執行：都成功、各一筆紀錄，請購只有一張、來源表只有那一列，排程日期記在當天。</summary>
+        [Fact]
+        public async Task ManualAndScheduledAtOnce_OneRequisition()
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            await ScheduleAsync(Buyer);
+            At(4, "06:10");
+            var manual = PostRunAsync(App.AsUser(Manager));
+            await Task.WhenAll(manual, TickAsync());
+            await R.OkAsync(await manual);
+            var runs = await RunsAsync();
+            runs.Select(StatusOf).Should().Equal("成功", "成功");
+            runs.Select(r => OptionLabel(r.Header["觸發方式"])).Should().BeEquivalentTo(["手動", "排程"]);
+            runs.Select(r => r.Header["建議項數"].GetInt32()).Should().BeEquivalentTo([0, 1]);
+            (await ListAsync(Pr)).Should().ContainSingle();
+            Outputs().Should().Be(1);
+            var s = await SettingAsync();
+            (s.GetProperty("lastRunDate").GetString(), s.GetProperty("lastResult").GetString()).Should().Be(("2027-01-04", "succeeded"));
+        }
+
+        /// <summary>第一張請購建好之後第二張被驗證擋下：第一張也不留。手動什麼都沒有；排程只有失敗紀錄與日期。</summary>
+        [Fact]
+        public async Task SecondRequisitionRejected_FirstRolledBack()
+        {
+            await OpenAsync();
+            var (a, b) = (await Inv.SupplierAsync("甲五金"), await Inv.SupplierAsync("乙五金"));
+            await ItemAsync("螺絲包", 200, 300, supplier: a);
+            await ItemAsync("墊圈包", 200, 500, supplier: b);
+            await PolicyAsync("record.maxDetailRows", "1");
+            var qty = (await Rig.FieldsAsync(PrLine)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "數量").GetProperty("id").GetInt64();
+            var rules = System.Text.Json.Nodes.JsonNode.Parse((await JsonOf(await Admin.GetAsync($"{Base}/modules/{PrLine}/rules"))).GetRawText())!.AsArray().Select(r => r!.DeepClone()).ToList();
+            rules.Add(JsonSerializer.SerializeToNode(new
+            {
+                kind = "validation", targets = new[] { $"field:{qty}" }, active = true,
+                message = new Dictionary<string, string> { ["zh-TW"] = "一次不能超過 499" }, condition = new { field = qty, op = "lt", value = 499 },
+            })!);
+            await OkAsync(await Admin.PutAsJsonAsync($"{Base}/modules/{PrLine}/rules", new { rules }));
+
+            await RejectedAsync(await PostRunAsync(App.AsUser(Buyer)), HttpStatusCode.Conflict, "PlanOutputRejected");
+            await NothingHappenedAsync();
+            Outputs().Should().Be(0);
+
+            await ScheduleAsync(Buyer);
+            At(4, "06:10");
+            await TickAsync();
+            StatusOf((await RunsAsync()).Should().ContainSingle().Subject).Should().Be("失敗");
+            (await ListAsync(Pr)).Should().BeEmpty();
+            Outputs().Should().Be(0);
+            var s = await SettingAsync();
+            (s.GetProperty("lastRunDate").GetString(), s.GetProperty("lastResult").GetString()).Should().Be(("2027-01-04", "failed"));
+        }
+
+        /// <summary>寫失敗紀錄時拋例外（不是回失敗結果）：照樣記下今天跑過、通知，後面的計畫照跑，下一輪不重跑。</summary>
+        [Fact]
+        public async Task FailureRecordThrows_DateAndNoticeKept_NextPlanRuns()
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            await RefillPackage.OpenAsync(Admin);
+            await CreateAsync(RefillPackage.Thing, await ByLabelAsync(RefillPackage.Thing, ("名稱", "試紙"), ("下限", 10)));
+            await ScheduleAsync(Buyer);
+            await ScheduleAsync("admin", key: RefillPackage.PlanKey);
+            At(4, "06:10");
+            await TickAsync(n => { if (n <= 2) throw new InvalidOperationException("資料庫暫時不能用（測試）"); });
+            var s = await SettingAsync();
+            (s.GetProperty("lastRunDate").GetString(), s.GetProperty("lastResult").GetString()).Should().Be(("2027-01-04", "failed"));
+            Notices("planRunFailed").Select(n => n.UserId).Should().BeEquivalentTo(["admin", Buyer]);
+            await NothingHappenedAsync();
+            (await ListAsync(RefillPackage.Ask)).Should().ContainSingle("前一個計畫失敗不影響後面的");
+            await TickAsync();
+            (await ListAsync(Run)).Should().BeEmpty("今天跑過了");
+        }
+
         /// <summary>T-P28 第 8 步：原交易失敗回滾後租約被別的實例接手，原持有者不寫失敗紀錄、不通知。</summary>
         [Fact]
         public async Task TP28_8_LeaseTakenOver_NoFailureRecord()

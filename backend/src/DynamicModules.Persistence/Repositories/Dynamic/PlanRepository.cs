@@ -1,4 +1,5 @@
 using Dapper;
+using DynamicModules.Application.Common;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DynamicModules.Persistence.Repositories.Dynamic;
 
-public class PlanRepository(DynamicDbContext db, ISqlDialect dialect) : IPlanRepository
+public class PlanRepository(DynamicDbContext db, ISqlDialect dialect, IDatabaseErrors errors) : IPlanRepository
 {
     private const int BatchSize = 500;
 
@@ -151,6 +152,10 @@ public class PlanRepository(DynamicDbContext db, ISqlDialect dialect) : IPlanRep
         {
             return (await db.Database.GetDbConnection().QueryAsync<T>(
                 new CommandDefinition(sql, parameters, db.Database.CurrentTransaction?.GetDbTransaction(), cancellationToken: ct))).AsList();
+        }
+        catch (System.Data.Common.DbException e) when (errors.IsNumericOverflow(e))
+        {
+            throw new AggregateOverflowException(e);
         }
         finally
         {

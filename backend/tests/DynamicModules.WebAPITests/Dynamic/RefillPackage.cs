@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -13,6 +14,7 @@ internal static class RefillPackage
 {
     public const string Id = "test-refill", PlanKey = "test-refill.top-up";
     public const string Thing = "trf-thing", Move = "trf-move", Ask = "trf-ask", AskLine = "trf-ask-line", Run = "trf-run", RunLine = "trf-run-line";
+    public const string Coming = "trf-coming", Unit = "trf-unit", Pack = "trf-pack";
     public static readonly string[] Headers = [Thing, Move, Ask, Run];
 
     private static string L(string zh) => $$"""{ "zh-TW": "{{zh}}", "en-US": "{{zh}}", "th": "{{zh}}", "vi": "{{zh}}" }""";
@@ -60,9 +62,65 @@ internal static class RefillPackage
     }
     """;
 
-    public static async Task OpenAsync(HttpClient admin)
+    private static JsonArray FieldsOf(JsonNode p, string module) =>
+        p["modules"]!.AsArray().Single(m => (string?)m!["code"] == module)!["blocks"]![0]!["fields"]!.AsArray();
+
+    /// <summary>多一個單據來源：在途單（一般下拉欄位當狀態，沒有狀態流程、沒有明細），「未到」計入。</summary>
+    public static void WithDocuments(JsonNode p)
     {
-        var res = await admin.PostAsync($"{ApiTestKit.Base}/apps/packages/import", new StringContent(Json(), Encoding.UTF8, "application/json"));
+        p["modules"]!.AsArray().Add(JsonNode.Parse(Module("coming", Coming, "在途單", "note", Field("thing", "reference", "耗材", To("thing", ", \"required\": true, \"isFilterable\": true")),
+            Field("qty", "decimal", "數量", "{ \"scale\": 3, \"required\": true, \"isFilterable\": true }"),
+            Field("state", "enum", "到貨狀態", "{ \"required\": true }", Option("open", "未到") + "," + Option("done", "已到") + "," + Option("void", "作廢")), Field("note", "text", "說明"))));
+        FieldsOf(p, "run-line").Add(JsonNode.Parse(Field("coming", "decimal", "在途量", Dec)));
+        var plan = p["plans"]![0]!;
+        plan["supply"]!.AsArray().Add(JsonNode.Parse("""{ "code": "coming", "module": "coming", "subject": "coming.thing", "qty": "coming.qty", "headerStates": ["open"] }"""));
+        plan["runLog"]!["columns"]!["supply"]!["coming"] = "run-line.coming";
+    }
+
+    /// <summary>兩種產出各用自己的換算欄位（同一份換算表）：甲類看「甲換算」、乙類看「乙換算」。</summary>
+    public static void WithTwoRatios(JsonNode p)
+    {
+        var modules = p["modules"]!.AsArray();
+        modules.Add(JsonNode.Parse(Module("unit", Unit, "單位", "name", Field("name", "text", "名稱", "{ \"required\": true }"), Field("dec", "integer", "小數位"), Field("active", "boolean", "啟用"))));
+        modules.Add(JsonNode.Parse(Module("pack", Pack, "換算", "note", Field("thing", "reference", "耗材", To("thing")), Field("unit", "reference", "單位", To("unit")),
+            Field("ratioA", "decimal", "甲換算", "{ \"scale\": 3 }"), Field("ratioB", "decimal", "乙換算", "{ \"scale\": 3 }"), Field("active", "boolean", "啟用"), Field("note", "text", "說明"))));
+        foreach (var f in new[] { Field("kind", "enum", "類別", "{}", Option("a", "甲") + "," + Option("b", "乙")), Field("base", "reference", "基準單位", To("unit")), Field("buy", "reference", "申請單位", To("unit")) })
+            FieldsOf(p, "thing").Add(JsonNode.Parse(f));
+        FieldsOf(p, "ask-line").Add(JsonNode.Parse(Field("unit", "reference", "單位", To("unit"))));
+        FieldsOf(p, "run-line").Add(JsonNode.Parse(Field("unit", "reference", "單位", To("unit", ", \"readOnly\": true"))));
+        FieldsOf(p, "run-line").Add(JsonNode.Parse(Field("unitQty", "decimal", "申請數量", Dec)));
+        FieldsOf(p, "run-line").Single(f => (string?)f!["code"] == "result")!["options"]!.AsArray().Add(JsonNode.Parse(Option("other", "不處理")));
+        var plan = p["plans"]![0]!;
+        var log = plan["runLog"]!;
+        (log["columns"]!["unit"], log["columns"]!["unitQty"], log["results"]!["other"]) = ("run-line.unit", "run-line.unitQty", "other");
+        plan["otherwise"] = JsonNode.Parse("""[ { "result": "other" } ]""");
+        var first = plan["outputs"]![0]!;
+        first["lineSet"]!.AsArray().Add(JsonNode.Parse("""{ "to": "ask-line.unit", "from": "$unit" }"""));
+        var second = first.DeepClone();
+        foreach (var (output, code, kind, ratio) in new[] { (first, "ask", "a", "ratioA"), (second, "ask-b", "b", "ratioB") })
+        {
+            output["code"] = code;
+            output["when"] = JsonNode.Parse($$"""{ "field": "thing.kind", "op": "eq", "value": "opt_{{kind}}" }""");
+            output["unit"] = JsonNode.Parse($$"""
+                { "field": "thing.buy", "fallback": "thing.base", "decimals": "unit.dec", "active": "unit.active",
+                  "ratio": { "module": "pack", "match": [ { "field": "pack.thing", "eq": "$subject" }, { "field": "pack.unit", "eq": "$unit" } ], "value": "pack.{{ratio}}", "active": "pack.active" } }
+                """);
+        }
+        plan["outputs"]!.AsArray().Add(second);
+    }
+
+    /// <summary>只看「到期日」已經過去的耗材（條件用到今天）。</summary>
+    public static void WithDateCondition(JsonNode p)
+    {
+        FieldsOf(p, "thing").Add(JsonNode.Parse(Field("until", "date", "到期日")));
+        p["plans"]![0]!["subject"]!["where"] = JsonNode.Parse("""{ "field": "thing.until", "op": "beforeToday" }""");
+    }
+
+    public static async Task OpenAsync(HttpClient admin, Action<JsonNode>? change = null)
+    {
+        var package = JsonNode.Parse(Json())!;
+        change?.Invoke(package);
+        var res = await admin.PostAsync($"{ApiTestKit.Base}/apps/packages/import", new StringContent(package.ToJsonString(), Encoding.UTF8, "application/json"));
         res.StatusCode.Should().Be(HttpStatusCode.Created, SalesRig.Text(await res.Content.ReadAsStringAsync()));
         var opened = await admin.PostAsJsonAsync($"{ApiTestKit.Base}/apps/packages/{Id}/open", new { groupMap = new Dictionary<string, object>() });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, SalesRig.Text(await opened.Content.ReadAsStringAsync()));

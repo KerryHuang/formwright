@@ -52,7 +52,7 @@ public sealed record PlanResolution(ResolvedPlan? Plan, Domain.ValueObjects.I18n
 /// 已開啟的應用程式宣告的計畫：代號經應用程式自己的代號對照解析，主檔與夥伴的符號（app/模組.欄位）經對方的對照解析。
 /// 必要的東西解析不到就整個計畫不能執行（fail closed，不猜）；只有夥伴的餘額帳可以不在，由可用性檢查決定略過或擋下。
 /// </summary>
-public class PlanCatalog(IAppRepository apps, IModuleRepository modules)
+public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRepository plans)
 {
     /// <summary>全部已開啟應用程式的宣告（不解析）。</summary>
     public async Task<List<(string Key, App App, AppPlan Decl)>> DeclaredAsync(CancellationToken ct) =>
@@ -86,8 +86,21 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules)
         var fields = (await apps.GetBindingsAsync(app.Id, ct)).Fields;
         var c = found.Decl.RunLog.Columns;
         return new SchemaPlanRun(await NoteKeyAsync(planKey, ct), found.Decl.Action, found.Decl.Hint,
-            new[] { c.Subject, c.Total, c.UnitQty ?? c.Qty, c.Unit, c.Result }.OfType<string>().Where(fields.ContainsKey).Select(s => $"f_{fields[s]}").ToList());
+            new[] { c.Subject, c.Total, c.UnitQty ?? c.Qty, c.Unit, c.Result }.OfType<string>().Where(fields.ContainsKey).Select(s => $"f_{fields[s]}").ToList())
+        { Schedule = await ScheduleStateAsync(app, found.Decl, ct) };
     }
+
+    /// <summary>排程狀態（U-35）；沒宣告排程回 null。應用程式關著時不會跑，算關閉。</summary>
+    private async Task<string?> ScheduleStateAsync(App app, AppPlan decl, CancellationToken ct)
+    {
+        if (decl.Schedule is null) return null;
+        var setting = (await plans.ListSettingsAsync(ct)).FirstOrDefault(s => s.PlanKey == PlanDeclarations.KeyOf(app.Key, decl.Code));
+        return app.Status != AppStatus.Open || setting is null ? SchemaPlanRun.Off
+            : setting.Active ? SchemaPlanRun.On : setting.ClosedByChange ? SchemaPlanRun.Changed : SchemaPlanRun.Off;
+    }
+
+    /// <summary>宣告裡依讀者遮住的欄位代號：產出單號（表頭與明細）、供給合計、各來源的供給。</summary>
+    public static IEnumerable<string> MaskedSymbols(AppPlanRunLog log) => [log.Header.Outputs, log.Columns.Output, log.Columns.Total, .. log.Columns.Supply.Values];
 
     /// <summary>執行紀錄裡要依讀者遮住的欄位；宣告或任何一欄對不到回 null（呼叫端全部遮住）。不解析整個計畫：計畫失效時舊紀錄照樣要遮。</summary>
     public async Task<PlanLogFields?> LogFieldsAsync(string planKey, CancellationToken ct)
@@ -108,12 +121,11 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules)
     public async Task<IReadOnlySet<long>> MaskedFieldIdsAsync(CancellationToken ct)
     {
         var ids = new HashSet<long>();
-        foreach (var plans in (await DeclaredAsync(ct)).GroupBy(p => p.App.Id))
+        foreach (var declared in (await DeclaredAsync(ct)).GroupBy(p => p.App.Id))
         {
-            var fields = (await apps.GetBindingsAsync(plans.Key, ct)).Fields;
-            foreach (var log in plans.Select(p => p.Decl.RunLog))
-                foreach (var symbol in new[] { log.Header.Outputs, log.Columns.Output, log.Columns.Total }.Concat(log.Columns.Supply.Values))
-                    if (fields.TryGetValue(symbol, out var id)) ids.Add(id);
+            var fields = (await apps.GetBindingsAsync(declared.Key, ct)).Fields;
+            foreach (var symbol in declared.SelectMany(p => MaskedSymbols(p.Decl.RunLog)))
+                if (fields.TryGetValue(symbol, out var id)) ids.Add(id);
         }
         return ids;
     }

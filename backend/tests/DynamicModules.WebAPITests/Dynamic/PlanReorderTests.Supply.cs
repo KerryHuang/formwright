@@ -193,27 +193,9 @@ public abstract partial class PlanReorderTests
             var supplier = await Inv.SupplierAsync("森和材料");
             var aside = await Inv.WarehouseAsync("WH-X", "待驗倉");
             await OkAsync(await Rig.PutAsync(Admin, aside, new() { [(await Inv.F("warehouse"))["計入可用量"]] = false }));
-            async Task LotAsync(long warehouse, string no, int days, decimal qty)
-            {
-                var (h, l, s) = (await Inv.F("receipt"), await Inv.F("receipt-line"), await Inv.F("receipt-lot"));
-                var receipt = await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{Inv.Key("receipt")}/records", new
-                {
-                    values = new Dictionary<string, object> { [h["供應商"]] = supplier, [h["入庫倉"]] = warehouse },
-                    details = new Dictionary<string, object[]>
-                    {
-                        [Inv.Key("receipt-line")] = [new
-                        {
-                            values = new Dictionary<string, object> { [l["品項"]] = item, [l["數量"]] = qty },
-                            details = new Dictionary<string, object[]> { [Inv.Key("receipt-lot")] = [new { values = new Dictionary<string, object>
-                                { [s["批號"]] = no, [s["效期"]] = DateTime.Today.AddDays(days).ToString("yyyy-MM-dd"), [s["數量（庫存單位）"]] = qty } }] }
-                        }]
-                    }
-                }));
-                await Inv.TransitionOk(Admin, receipt, "receipt", "已過帳");
-            }
-            await LotAsync(Warehouse, "L-OLD", -2, 20);
-            await LotAsync(Warehouse, "L-NEW", 90, 80);
-            await LotAsync(aside, "L-X", 90, 50);
+            await LotAsync(supplier, Warehouse, item, "L-OLD", DateOnly.FromDateTime(DateTime.Today.AddDays(-2)), 20);
+            await LotAsync(supplier, Warehouse, item, "L-NEW", DateOnly.FromDateTime(DateTime.Today.AddDays(90)), 80);
+            await LotAsync(supplier, aside, item, "L-X", DateOnly.FromDateTime(DateTime.Today.AddDays(90)), 50);
             var (o, ol) = (await KeysAsync(R.Order), await KeysAsync(R.OrderLine));
             var order = R.Id(await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{R.Order}/records", new
             {

@@ -3,6 +3,7 @@ using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 
@@ -16,7 +17,7 @@ public sealed record PlanReference(
 /// 計畫引用的保護（s4p 設計 §12、T-P51）：引用的欄位不能停用、刪除，靠索引加總的不能取消索引，設計器不能改位數。
 /// 依宣告的代號對照，不要求計畫解析得出來；應用程式關閉後照樣保護。資料完整性守衛，寫死。
 /// </summary>
-public class PlanFieldGuard(IAppRepository apps)
+public class PlanFieldGuard(IAppRepository apps, IModuleRepository modules)
 {
     public async Task<List<PlanReference>> ListAsync(CancellationToken ct)
     {
@@ -42,13 +43,36 @@ public class PlanFieldGuard(IAppRepository apps)
                 var (fields, options) = SymbolsOf(plan);
                 var log = plan.RunLog;
                 long? Module(string? code) => app.Modules.FirstOrDefault(m => m.Code == code)?.ModuleId;
-                result.Add(new PlanReference(PlanDeclarations.KeyOf(app.Key, plan.Code), plan.Name, await Ids(fields, b => b.Fields),
-                    await Ids(plan.Supply.SelectMany(s => new[] { s.Subject, s.Qty }).OfType<string>(), b => b.Fields), await Ids(options, b => b.Options),
+                var (stateFields, states) = await StatesAsync(app, plan, (await Of(app)).Options, ct);
+                result.Add(new PlanReference(PlanDeclarations.KeyOf(app.Key, plan.Code), plan.Name, (await Ids(fields, b => b.Fields)).Concat(stateFields).ToHashSet(),
+                    await Ids(plan.Supply.SelectMany(s => new[] { s.Subject, s.Qty }).OfType<string>(), b => b.Fields), (await Ids(options, b => b.Options)).Concat(states).ToHashSet(),
                     new[] { log.Module, log.Lines }.Concat(plan.Supply.Select(s => s.Module)).Concat(plan.Outputs.SelectMany(o => new[] { o.Target, o.Lines })).Select(Module).OfType<long>().ToHashSet(),
                     await Ids([log.Note, log.Header.Outputs, log.Columns.Output, log.Columns.Total, .. log.Columns.Supply.Values], b => b.Fields), Module(log.Module)));
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// 單據來源計入的狀態：選項，和它們所在的下拉欄位（來源自己的，或明細的表頭上的）。那個欄位不一定有狀態流程保護，停用了整個計畫就不能執行。
+    /// </summary>
+    private async Task<(HashSet<long> Fields, HashSet<long> Options)> StatesAsync(App app, AppPlan plan, IReadOnlyDictionary<string, long> bound, CancellationToken ct)
+    {
+        var (fields, options) = (new HashSet<long>(), new HashSet<long>());
+        foreach (var s in plan.Supply.Where(s => s.HeaderStates is { Count: > 0 }))
+        {
+            if (app.Modules.FirstOrDefault(m => m.Code == s.Module) is not { } member || await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct) is not { } holder) continue;
+            if (ModuleRelations.ParentKeyOf(holder) is { } parent)
+            {
+                if (await modules.GetByKeyAsync(parent, includeChildren: true, ct) is not { } header) continue;
+                holder = header;
+            }
+            var code = app.Modules.FirstOrDefault(m => m.ModuleId == holder.Id)?.Code;
+            var ids = s.HeaderStates!.Where(x => bound.ContainsKey($"{code}.{x}")).Select(x => bound[$"{code}.{x}"]).ToHashSet();
+            options.UnionWith(ids);
+            fields.UnionWith(holder.Blocks.SelectMany(b => b.Fields).Where(f => f.Options.Any(o => ids.Contains(o.Id))).Select(f => f.Id));
+        }
+        return (fields, options);
     }
 
     /// <summary>停用。</summary>
@@ -63,7 +87,7 @@ public class PlanFieldGuard(IAppRepository apps)
         return InUse(field, (await ListAsync(ct)).FirstOrDefault(r => unindexed && r.Indexed.Contains(field.Id) || rescaled && r.FieldIds.Contains(field.Id)));
     }
 
-    /// <summary>停用選項：條件用到的，以及執行紀錄要寫的狀態、觸發方式、處理結果。</summary>
+    /// <summary>停用選項：條件用到的、來源計入的狀態，以及執行紀錄要寫的狀態、觸發方式、處理結果。</summary>
     public async Task<ServiceResult?> RejectOptionAsync(Field field, long optionId, CancellationToken ct) =>
         InUse(field, (await ListAsync(ct)).FirstOrDefault(r => r.OptionIds.Contains(optionId)));
 

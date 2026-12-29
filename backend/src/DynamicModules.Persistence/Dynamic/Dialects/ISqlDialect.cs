@@ -55,7 +55,7 @@ public interface ISqlDialect
     string JsonKeyText(string column, string param);
 
     /// <summary>
-    /// 「記錄 JSON 欄（文字）裡這個頂層鍵的數字 × 10^<paramref name="scale"/>」四捨五入成整數的運算式；缺鍵或值不是數字是 NULL。
+    /// 「記錄 JSON 欄（文字）裡這個頂層鍵的數字 × 10^<paramref name="scale"/>」四捨五入成整數的運算式；缺鍵或值不是數字是 NULL。平台收得下的數字（15 位有效數字、位數不超過 scale）要逐位精確。
     /// 用來和索引的 ScaledValue 逐列比對（s4p4 計畫）。
     /// </summary>
     string JsonKeyScaled(string column, string param, int scale);

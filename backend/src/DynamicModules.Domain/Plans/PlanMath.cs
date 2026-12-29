@@ -18,6 +18,9 @@ public sealed record PlanQuantity(decimal Quantity, bool UseBase, string? Note);
 /// <summary>計畫執行的計算（s4p 設計 §8.1、§8.4、§9.2），純函式。</summary>
 public static class PlanMath
 {
+    /// <summary>數字欄位能精確存下來（有效數字在平台上限內）；加總過的數量可能超過。</summary>
+    public static bool IsStorable(decimal value) => FieldTypes.Handlers.HandlerHelpers.IsExact(value);
+
     /// <summary>基準單位的建議量：有批量（大於 0）時是批量的最小整數倍，使供給加上它不低於門檻；沒有批量就補到剛好。供給已達門檻回 0。</summary>
     public static decimal Suggest(decimal threshold, decimal? lot, decimal supply)
     {

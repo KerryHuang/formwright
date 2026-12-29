@@ -49,11 +49,15 @@ public sealed class SqliteDialect : ISqlDialect
             + $"OR ({type} = 'array' AND json_array_length({column}, {path}) = 0))";
     }
 
-    // json_extract 對數字回 REAL 或 INTEGER；ROUND 收掉浮點尾差（索引本身由 decimal 精確算出）
+    // 直接搬 JSON 原文的數字：json_extract 會把帶小數的值變成 REAL，乘上 10 的次方後超過 15 位就不準（索引由 decimal 精確算出）。
+    // 只有科學記號、或小數位比 scale 多（要四捨五入）的才退回浮點數算
     public string JsonKeyScaled(string column, string param, int scale)
     {
         var path = $"('$.\"' || {param} || '\"')";
-        return $"(CASE WHEN json_type({column}, {path}) IN ('integer', 'real') THEN CAST(ROUND(json_extract({column}, {path}) * {Pow10(scale)}) AS INTEGER) END)";
+        return $"(SELECT CASE WHEN json_type({column}, {path}) NOT IN ('integer', 'real') THEN NULL "
+            + $"WHEN n GLOB '*[eE]*' OR length(rtrim(substr(n, d + 1), '0')) > {scale} THEN CAST(ROUND(json_extract({column}, {path}) * {Pow10(scale)}) AS INTEGER) "
+            + $"ELSE CAST(substr(n, 1, d - 1) || substr(substr(n, d + 1) || '{new string('0', scale)}', 1, {scale}) AS INTEGER) END "
+            + $"FROM (SELECT n, instr(n || '.', '.') AS d FROM (SELECT {column} -> {path} AS n)))";
     }
 
     public string TextToId(string expression) =>

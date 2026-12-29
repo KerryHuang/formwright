@@ -17,6 +17,7 @@ using DynamicModules.Domain.Plans;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.Rules;
+using DynamicModules.Domain.ValueObjects;
 using MediatR;
 
 namespace DynamicModules.Application.Dynamic.PlanService;
@@ -33,6 +34,12 @@ public class PlanRunner(
 {
     /// <summary>條件引用的欄位或選項已失效。</summary>
     private sealed class BrokenConditionException : Exception;
+
+    /// <summary>加總超出數字欄位能精確存的範圍：記不進執行紀錄。</summary>
+    private sealed class AmountOverflowException(I18nText module) : Exception
+    {
+        public I18nText Module { get; } = module;
+    }
 
     /// <summary>一個對象的計算結果；列進紀錄的才會有。</summary>
     private sealed class Line
@@ -70,9 +77,9 @@ public class PlanRunner(
             if (missing.Count > 0) return (null, PlanMessages.Forbidden(missing));
             var needs = await availability.TraceNeedsAsync(supply, ct);
             if (await availability.CheckAsync(plan, supply, needs, ct) is { } unavailable) return (null, unavailable);
-            var (amounts, failure) = await reader.ReadAsync(plan, supply, needs, ct);
+            var (amounts, failure) = await reader.ReadAsync(plan, supply, needs, date, ct);
             if (failure is not null) return (null, failure);
-            var (lines, checkedCount, below) = await ComputeAsync(plan, amounts!, ct);
+            var (lines, checkedCount, below) = await ComputeAsync(plan, amounts!, date, ct);
 
             var outputs = new List<(PlanOutputDef Def, long Id, string Title, List<Line> Lines)>();
             var chunks = await SplitAsync(plan, lines, ct);
@@ -90,6 +97,10 @@ public class PlanRunner(
         {
             return (null, PlanMessages.IndexIncomplete(supply.First(s => s.IsBalance).Module?.NameI18n ?? plan.App.NameI18n));
         }
+        catch (AmountOverflowException e)
+        {
+            return (null, PlanMessages.AmountOverflow(e.Module));
+        }
         catch (BrokenConditionException)
         {
             return (null, PlanMessages.Unavailable(plan.Subject.NameI18n));
@@ -98,7 +109,7 @@ public class PlanRunner(
 
     // ---- 計算 ----
 
-    private async Task<(List<Line> Lines, int Checked, int Below)> ComputeAsync(ResolvedPlan plan, List<PlanSupply> supply, CancellationToken ct)
+    private async Task<(List<Line> Lines, int Checked, int Below)> ComputeAsync(ResolvedPlan plan, List<PlanSupply> supply, DateOnly date, CancellationToken ct)
     {
         var userIds = await modules.ListUserIdsAsync(ct);
         Func<IReadOnlyDictionary<string, JsonElement?>, bool> Condition(JsonElement? when)
@@ -107,12 +118,14 @@ public class PlanRunner(
             var parsed = ConditionParser.Parse(json, plan.Subject, registry, ConditionUsage.Rule, userIds);
             // 條件引用的欄位或選項失效：不能當成立也不能當不成立（會少列或多買），整次不執行
             if (parsed.Node is not { } node) throw new BrokenConditionException();
-            return values => ConditionEvaluator.Evaluate(node, values, registry, time.Today);
+            return values => ConditionEvaluator.Evaluate(node, values, registry, date);
         }
         var where = Condition(plan.Where);
         var outputs = plan.Outputs.Select(o => (Def: o, When: Condition(o.When))).ToList();
         var otherwise = plan.Otherwise.Select(o => (When: Condition(o.When), o.Result)).ToList();
-        var units = await UnitTable.LoadAsync(plan, records, ct);
+        // 每個產出用自己宣告的單位與換算欄位：讀同一個模組、不同欄位時不能互相代用
+        var units = new Dictionary<PlanUnit, UnitTable>(ReferenceEqualityComparer.Instance);
+        foreach (var unit in plan.Outputs.Select(o => o.Unit).OfType<PlanUnit>()) units[unit] = await UnitTable.LoadAsync(unit, records, ct);
 
         var subjects = (await records.ListLiveValuesAsync(plan.Subject.Id, ct)).Select(r => (r.Id, Values: RecordValueProcessor.Parse(r.ValuesJson)))
             .Where(r => where(r.Values)).ToList();
@@ -130,11 +143,13 @@ public class PlanRunner(
             if (!isBelow && !incomplete) continue;   // 結果明細只列低於門檻的（runLog.rows＝belowMin）；算不出數量的一定要列，否則看不到原因
 
             var total = supply.Sum(s => s.Amounts.GetValueOrDefault(id));
+            if (!PlanMath.IsStorable(total) || supply.Any(s => !PlanMath.IsStorable(s.Amounts.GetValueOrDefault(id))))
+                throw new AmountOverflowException(supply.MaxBy(s => Math.Abs(s.Amounts.GetValueOrDefault(id)))!.Source.Module!.NameI18n);
             var needed = total < threshold;
             var output = needed && !incomplete ? outputs.FirstOrDefault(o => o.When(values)).Def : null;
             var otherResult = needed && !incomplete && output is null ? otherwise.FirstOrDefault(o => o.When(values)).Result : null;
             var baseUnit = output?.Unit is { } u ? PlanJson.RefId(values.GetValueOrDefault(u.Fallback.Key)) : null;
-            var baseUsable = output?.Unit is null || baseUnit is { } b && units.IsActive(b);
+            var baseUsable = output?.Unit is null || baseUnit is { } b && units[output.Unit].IsActive(b);
             var result = PlanMath.Decide(incomplete, needed, output is not null, otherResult, baseUsable);
             var line = new Line
             {
@@ -142,13 +157,13 @@ public class PlanRunner(
                 Supply = supply.ToDictionary(s => s.Source.Code, s => s.Incomplete.Contains(id) ? null : (decimal?)s.Amounts.GetValueOrDefault(id)),
                 Total = incomplete ? null : total, Output = result == PlanResults.Suggested ? output : null,
             };
-            if (line.Output is { } o) Quantify(line, o, PlanMath.Suggest(threshold, lot, total), baseUnit, units);
+            if (line.Output is { } o) Quantify(line, o, PlanMath.Suggest(threshold, lot, total), baseUnit, o.Unit is null ? null : units[o.Unit]);
             lines.Add(line);
         }
         return (lines, subjects.Count, below);
     }
 
-    private static void Quantify(Line line, PlanOutputDef output, decimal suggested, long? baseUnit, UnitTable units)
+    private static void Quantify(Line line, PlanOutputDef output, decimal suggested, long? baseUnit, UnitTable? units)
     {
         if (output.Unit is not { } unit)
         {
@@ -156,7 +171,7 @@ public class PlanRunner(
             return;
         }
         var baseId = baseUnit!.Value;
-        var baseDecimals = units.Decimals(baseId);
+        var baseDecimals = units!.Decimals(baseId);
         line.Qty = PlanMath.RoundUp(suggested, baseDecimals);
         // 沒指定產出單位、或就是基準單位：直接用基準單位，不算「改用」
         if (PlanJson.RefId(line.Values.GetValueOrDefault(unit.Field.Key)) is not { } wanted || wanted == baseId)
@@ -169,7 +184,7 @@ public class PlanRunner(
         if (quantity.Note is { } note) line.Notes.Add(note);
     }
 
-    /// <summary>單位主檔與換算明細（小型主檔，一次載入）。看的是候選：停用的單位、停用的換算都不能用，不管查不查得到比率。</summary>
+    /// <summary>一個產出的單位主檔與換算明細（小型主檔，一次載入）。看的是候選：停用的單位、停用的換算都不能用，不管查不查得到比率。</summary>
     private sealed class UnitTable
     {
         private readonly Dictionary<long, (int Decimals, bool Active)> _units = [];
@@ -179,23 +194,20 @@ public class PlanRunner(
         public int Decimals(long id) => _units.TryGetValue(id, out var u) ? u.Decimals : 0;
         public decimal? Ratio(long subject, long unit) => _ratios.TryGetValue((subject, unit), out var r) ? r : null;
 
-        public static async Task<UnitTable> LoadAsync(ResolvedPlan plan, IRecordRepository records, CancellationToken ct)
+        public static async Task<UnitTable> LoadAsync(PlanUnit def, IRecordRepository records, CancellationToken ct)
         {
             var table = new UnitTable();
-            foreach (var def in plan.Outputs.Select(o => o.Unit).OfType<PlanUnit>().DistinctBy(u => (u.Units.Id, u.Ratios.Id)))
+            foreach (var r in await records.ListLiveValuesAsync(def.Units.Id, ct))
             {
-                foreach (var r in await records.ListLiveValuesAsync(def.Units.Id, ct))
-                {
-                    var v = RecordValueProcessor.Parse(r.ValuesJson);
-                    table._units[r.Id] = (Math.Clamp((int)(PlanJson.Number(v.GetValueOrDefault(def.Decimals.Key)) ?? 0), 0, 6), PlanJson.IsTrue(v.GetValueOrDefault(def.Active.Key)));
-                }
-                foreach (var r in await records.ListLiveValuesAsync(def.Ratios.Id, ct))
-                {
-                    var v = RecordValueProcessor.Parse(r.ValuesJson);
-                    if (PlanJson.IsTrue(v.GetValueOrDefault(def.RatioActive.Key)) && PlanJson.RefId(v.GetValueOrDefault(def.RatioSubject.Key)) is { } subject
-                        && PlanJson.RefId(v.GetValueOrDefault(def.RatioUnit.Key)) is { } unit && PlanJson.Number(v.GetValueOrDefault(def.Ratio.Key)) is { } ratio and > 0)
-                        table._ratios[(subject, unit)] = ratio;
-                }
+                var v = RecordValueProcessor.Parse(r.ValuesJson);
+                table._units[r.Id] = (Math.Clamp((int)(PlanJson.Number(v.GetValueOrDefault(def.Decimals.Key)) ?? 0), 0, 6), PlanJson.IsTrue(v.GetValueOrDefault(def.Active.Key)));
+            }
+            foreach (var r in await records.ListLiveValuesAsync(def.Ratios.Id, ct))
+            {
+                var v = RecordValueProcessor.Parse(r.ValuesJson);
+                if (PlanJson.IsTrue(v.GetValueOrDefault(def.RatioActive.Key)) && PlanJson.RefId(v.GetValueOrDefault(def.RatioSubject.Key)) is { } subject
+                    && PlanJson.RefId(v.GetValueOrDefault(def.RatioUnit.Key)) is { } unit && PlanJson.Number(v.GetValueOrDefault(def.Ratio.Key)) is { } ratio and > 0)
+                    table._ratios[(subject, unit)] = ratio;
             }
             return table;
         }

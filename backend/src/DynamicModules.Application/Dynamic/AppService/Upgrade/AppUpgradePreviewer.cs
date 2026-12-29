@@ -103,6 +103,7 @@ public sealed class AppUpgradePreviewer(
             blockers.AddRange(await PrecheckAsync(candidate!.Package, ct, StatementLinesOf(mine.Context?.Current)));
             // 已有執行紀錄的計畫，新版拿掉或改了它的紀錄模組、備註、單號欄位（s4p 設計 §8.3）：歷史會變成可改或不再遮住
             if (await plans.LostRunLogAsync(app, candidate.Package, ct) is { } lost) blockers.Add(new UpgradeBlocker("planRunLog", lost.Name.Resolve(requestLocale.Current)));
+            if (await plans.NewlyMaskedAsync(app, candidate.Package, ct) is { } exposed) blockers.Add(new UpgradeBlocker("planMaskField", exposed.Resolve(requestLocale.Current)));
             if (!string.IsNullOrEmpty(candidate.Package.Manifest.Vendor)
                 && (await BaselinePackageAsync(app, ct))?.Manifest.Vendor is { } oldVendor && oldVendor != candidate.Package.Manifest.Vendor)
                 warnings.Add($"vendor: {oldVendor} → {candidate.Package.Manifest.Vendor}");

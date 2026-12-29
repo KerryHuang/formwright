@@ -14,7 +14,7 @@ public sealed record PlanSupply(PlanSource Source, IReadOnlyDictionary<long, dec
 
 /// <summary>
 /// 讀各來源的量（s4p 設計 §8.2 第 5 點）：在資料庫端依對象分組加總索引的精確整數，先核對索引與記錄值，再核對履約數量與來源單據；
-/// 任何一項對不上就整次不執行，不用不完整的數字算。
+/// 任何一項對不上就整次不執行，不用不完整的數字算。效期排除用執行日期，不重讀今天。
 /// </summary>
 public class PlanSupplyReader(
     IPlanRepository plans, IRecordRepository records, ILedgerRepository ledgers, AvailabilityCalculator calculator,
@@ -23,14 +23,22 @@ public class PlanSupplyReader(
     private const int Batch = 500;
 
     public async Task<(List<PlanSupply>? Supply, ServiceResult? Failure)> ReadAsync(
-        ResolvedPlan plan, IReadOnlyList<PlanSource> sources, IReadOnlyList<PlanTraceNeed> needs, CancellationToken ct)
+        ResolvedPlan plan, IReadOnlyList<PlanSource> sources, IReadOnlyList<PlanTraceNeed> needs, DateOnly date, CancellationToken ct)
     {
         var result = new List<PlanSupply>();
         foreach (var s in sources)
         {
-            var (supply, failure) = s.IsBalance ? await BalanceAsync(plan, s, ct) : await DocumentsAsync(s, ct);
-            if (failure is not null) return (null, failure);
-            result.Add(supply!);
+            try
+            {
+                var (supply, failure) = s.IsBalance ? await BalanceAsync(plan, s, date, ct) : await DocumentsAsync(s, ct);
+                if (failure is not null) return (null, failure);
+                result.Add(supply!);
+            }
+            catch (AggregateOverflowException)
+            {
+                // 立刻結束：PostgreSQL 的交易已經失效，不能再查，外層會整筆回滾
+                return (null, PlanMessages.AmountOverflow(s.Module!.NameI18n));
+            }
         }
         foreach (var need in needs)
             if (await OutdatedAsync(need, ct) is { } outdated) return (null, outdated);
@@ -59,7 +67,7 @@ public class PlanSupplyReader(
         return (new PlanSupply(s, amounts, incomplete), null);
     }
 
-    private async Task<(PlanSupply?, ServiceResult?)> BalanceAsync(ResolvedPlan plan, PlanSource s, CancellationToken ct)
+    private async Task<(PlanSupply?, ServiceResult?)> BalanceAsync(ResolvedPlan plan, PlanSource s, DateOnly date, CancellationToken ct)
     {
         var module = s.Module!;
         try
@@ -73,7 +81,7 @@ public class PlanSupplyReader(
             if (await plans.CountIndexGapsAsync(module.Id, def.Dims, qty.Id, ScaledNumber.ScaleOf(qty), ct) > 0) return (null, PlanMessages.IndexIncomplete(module.NameI18n));
             var available = s.Decl.Measure == PlanMeasures.Available;
             var exclude = available
-                ? await calculator.ExclusionsAsync(new AllocationSetup(module, null!, qty, [], null, module, def, qty, dims), ct) : [];
+                ? await calculator.ExclusionsAsync(new AllocationSetup(module, null!, qty, [], null, module, def, qty, dims), ct, date) : [];
             var amounts = new Dictionary<long, decimal>();
             if (await AddAsync(module, qty, dims[at], exclude, 1) is { } broken) return (null, broken);
             if (available)

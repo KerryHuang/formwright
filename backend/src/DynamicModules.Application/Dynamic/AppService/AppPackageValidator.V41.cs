@@ -144,6 +144,9 @@ public static partial class AppPackageValidator
             errors.Add($"{at}.{key}: 要是數字欄位或結果是數字的公式");
         }
 
+        private static bool Flag(TemplateField f, string key) =>
+            f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
+
         private static string? TargetOf(TemplateField f) =>
             f.Type == FieldType.Reference && ConfigObject(f.Config, "refTarget") is { } t && ConfigString(t, "kind") == ReferenceTarget.ModuleKind
                 ? ConfigString(t, "app") is { } app ? $"{app}/{ConfigString(t, "key")}" : ConfigString(t, "key") : null;
@@ -203,7 +206,9 @@ public static partial class AppPackageValidator
                 if (s.Measure is not null) errors.Add($"{at}.{key}.measure: 只能和 balance 一起寫");
                 if (s.Module is null || !own.Contains(s.Module)) { errors.Add($"{at}.{key}.module: 要是本積木包的模組"); continue; }
                 RefersTo(On(s.Subject, s.Module, $"{key}.subject"), Subject, $"{key}.subject");
-                Numeric(On(s.Qty, s.Module, $"{key}.qty"), $"{key}.qty");
+                var qty = On(s.Qty, s.Module, $"{key}.qty");
+                Numeric(qty, $"{key}.qty");
+                if (qty is not null && !Flag(qty, "isFilterable") && !Flag(qty, "isSortable")) errors.Add($"{at}.{key}.qty: 靠索引加總，isFilterable 或 isSortable 至少要開一個");
                 if (s.HeaderStates is not { Count: > 0 } states) { errors.Add($"{at}.{key}.headerStates: 至少一個狀態"); continue; }
                 var header = parents.GetValueOrDefault(s.Module, s.Module);
                 var holders = p.Modules.First(m => m.Code == header).Blocks.SelectMany(b => b.Fields)
@@ -423,8 +428,14 @@ public static partial class AppPackageValidator
     /// 執行紀錄依讀者遮住的欄位不能被套件的其他定義引用（s4p 設計 D-97）。整份掃描，之後新增的宣告預設也擋；只放掉由讀者自己的權限決定看不看得到的部分
     /// （報表、儀表板、列印、檢視、權限設定）與計畫本身。設計器端的同一組限制是 PlanService 的 PlanMaskGuard。
     /// </summary>
-    private static class PlanMaskRules
+    private static partial class PlanMaskRules
     {
+        [GeneratedRegex(@"\.linePick\.pickerFields\[\d+\]$")]
+        private static partial Regex PickerField();
+
+        [GeneratedRegex(@"\$parent\.([\w-]+)")]
+        private static partial Regex ParentToken();
+
         public static IEnumerable<string> Violations(AppPackageData p, IReadOnlySet<string> masked, string[] log)
         {
             var rest = p with
@@ -434,30 +445,41 @@ public static partial class AppPackageValidator
             };
             var symbols = string.Join("|", masked.Where(s => !string.IsNullOrEmpty(s)).Select(Regex.Escape));
             var pattern = new Regex($@"(?<![\w/-])(?:{Regex.Escape(p.Manifest.Id)}/)?(?<symbol>{symbols})(?![\w-])", RegexOptions.CultureInvariant);
-            return symbols.Length == 0 ? [] : Walk(JsonSerializer.SerializeToNode(rest, AppJson.StrictOptions), "", null).Distinct(StringComparer.Ordinal);
+            return symbols.Length == 0 ? [] : Walk(JsonSerializer.SerializeToNode(rest, AppJson.StrictOptions), "", null, null).Distinct(StringComparer.Ordinal);
 
             // scope 是裸代號所屬的執行紀錄模組：模組自己的規則、檢查與任務規則的條件，以及彙總的條件（來源模組的欄位）
-            IEnumerable<string> Walk(JsonNode? node, string path, string? scope)
+            // （手選明細的欄位設定則是目標模組）。parent 是執行紀錄，表示目前在它底下的子表裡，$parent.<代號> 指的是它的欄位
+            IEnumerable<string> Walk(JsonNode? node, string path, string? scope, string? parent)
             {
                 if (node is JsonArray list)
-                    return list.SelectMany((x, i) => Walk(x, $"{path}[{i}]", scope));
+                    return list.SelectMany((x, i) => Walk(x, $"{path}[{i}]", scope, parent));
                 if (node is JsonObject o)
                 {
-                    var owner = path.StartsWith("modules[", StringComparison.Ordinal) && path.EndsWith(']') && !path.Contains('.') ? Text(o["code"])
+                    var module = path.StartsWith("modules[", StringComparison.Ordinal) && path.EndsWith(']') && !path.Contains('.');
+                    var above = module ? LogParent(Text(o["code"])) : parent;
+                    var owner = module ? Text(o["code"])
                         : Text(o["module"]) ?? (Text(o["sourceField"]) is { } source ? TemplateQualified.ModuleOf(source) : null);
                     var inner = owner is null ? scope : log.Contains(owner) ? owner : null;
-                    return o.SelectMany(x => Walk(x.Value, path.Length == 0 ? x.Key : $"{path}.{x.Key}", inner));
+                    return o.SelectMany(x => Walk(x.Value, path.Length == 0 ? x.Key : $"{path}.{x.Key}",
+                        x.Key == "linePick" && Text((o["refTarget"] as JsonObject)?["key"]) is { } target && log.Contains(target) ? target : inner, above));
                 }
                 if (Text(node) is not { } text) return [];
                 var hits = pattern.Matches(text).Select(m => m.Groups["symbol"].Value);
                 if (scope is not null)
                 {
-                    var bare = path.EndsWith(".field", StringComparison.Ordinal) || path.EndsWith(".fieldRef", StringComparison.Ordinal) ? [text]
+                    var bare = path.EndsWith(".field", StringComparison.Ordinal) || path.EndsWith(".fieldRef", StringComparison.Ordinal)
+                        || PickerField().IsMatch(path) ? [text]
                         : CheckService.CheckMessageFields.Token().Matches(text).Select(m => m.Groups[1].Value);
                     hits = hits.Concat(bare.Select(c => $"{scope}.{c}").Where(masked.Contains));
                 }
+                if (parent is not null) hits = hits.Concat(ParentToken().Matches(text).Select(m => $"{parent}.{m.Groups[1].Value}").Where(masked.Contains));
                 return hits.Select(symbol => $"{path}: {symbol} 依讀者的權限隱藏，不能被引用");
             }
+
+            // 明細參照指向執行紀錄的模組就是它的子表
+            string? LogParent(string? code) => p.Modules.FirstOrDefault(m => m.Code == code)?.Blocks.SelectMany(b => b.Fields)
+                .Where(f => f.Type == FieldType.Reference && RelationOf(f.Config) == ReferenceRelation.Detail)
+                .Select(f => ConfigObject(f.Config, "refTarget") is { } t ? ConfigString(t, "key") : null).FirstOrDefault(k => k is not null && log.Contains(k));
         }
 
         private static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
