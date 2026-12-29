@@ -61,14 +61,20 @@ public record SetAppGroupMapRequest(string Key, string GroupCode, GroupMapApplyB
 public class GroupMapHandlers(
     IAppRepository apps, IPermissionRepository permissions, ISharedMasterRepository shared, IAccountRepository accounts, IUnitOfWork uow,
     GroupMapPlanner planner, MasterGrants grants, MasterFieldRestrictions restrictions, ISender sender, RequestLocale requestLocale,
-    ICurrentUser user, IBusinessTime time, AuditContext audit)
+    ICurrentUser user, IBusinessTime time, AuditContext audit, IRecordReadSnapshot snapshot)
     : IRequestHandler<PreviewGroupMapRequest, ServiceResult>, IRequestHandler<SetAppGroupMapRequest, ServiceResult>
 {
     public const string StaleCode = "groupMapStale";
 
     private sealed record Resolved(GroupMapSource Source, AppGroup Group, long Target, I18nText Name, List<PermissionGroup> Groups);
 
-    public async Task<ServiceResult> Handle(PreviewGroupMapRequest request, CancellationToken ct)
+    /// <summary>
+    /// 整份預覽在同一個唯讀快照裡算（不取寫入鎖）：讀到的授權是同一個時間點的；模組定義的快取也只在交易裡有效，
+    /// 沒有它，隱藏欄位的檢查會為每個自動動作重查一次模組（Demo 資料要十幾秒）。
+    /// </summary>
+    public Task<ServiceResult> Handle(PreviewGroupMapRequest request, CancellationToken ct) => snapshot.RunAsync(() => PreviewAsync(request, ct), ct);
+
+    private async Task<ServiceResult> PreviewAsync(PreviewGroupMapRequest request, CancellationToken ct)
     {
         var (resolved, failure) = await ResolveAsync(request.Key, request.Body.Group, new GroupMapChoice(request.Body.Mode, request.Body.GroupId, request.Body.Name), ct);
         return resolved is null ? failure! : ServiceResult.Success((await PlanAsync(resolved, ct)).Preview);
