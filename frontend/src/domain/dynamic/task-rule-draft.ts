@@ -54,7 +54,8 @@ export interface TaskRule extends TaskRuleInput {
 /** Editing copy: conditions may still hold half-filled rows, descriptions may be empty. */
 export type TaskRuleDraft = TaskRuleInput;
 
-const CODE_PATTERN = /^[a-z][a-zA-Z0-9_]{0,39}$/;
+/** 只管字元；字數上限取自 GET /me 的 limits.taskCode。 */
+const CODE_PATTERN = /^[a-z][a-zA-Z0-9_]*$/;
 
 export const blankTaskRuleDraft = (): TaskRuleDraft => ({
   key: '', name: {}, active: true, repeat: 'once', trigger: { on: 'onCreate' }, tasks: [blankTask(1)],
@@ -144,7 +145,7 @@ export function validateDraft(
   const codes = new Set<string>();
   for (const task of draft.tasks) {
     const code = task.code.trim();
-    if (!CODE_PATTERN.test(code)) err('taskCodeBad');
+    if (!CODE_PATTERN.test(code) || code.length > (server?.taskCode ?? Infinity)) err('taskCodeBad');
     else if (codes.has(code)) err('taskCodeDup');
     codes.add(code);
     if (missingRequired(task.title, original?.titles?.[code]).length) err('titleRequired');

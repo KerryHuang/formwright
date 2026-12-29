@@ -762,6 +762,10 @@ export interface NameLimits {
   decimalScale: number;
   /** 轉換允許超轉比例的上限（%）。 */
   tolerancePercent: number;
+  /** 部門代號的字數上限。 */
+  departmentCode: number;
+  /** 任務規則裡任務代碼的字數上限。 */
+  taskCode: number;
   /** 客戶 Logo 的檔案大小（位元組）與長邊像素（階段 5 設計 §11.1）。 */
   brandLogoBytes: number;
   brandLogoEdge: number;

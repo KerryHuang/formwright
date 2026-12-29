@@ -232,6 +232,14 @@ public class NameI18nApiTests : IDisposable
         limits.GetProperty("recordSearch").GetInt32().Should().Be(100);
         limits.GetProperty("printTemplateKey").GetInt32().Should().Be(40);
         limits.GetProperty("siteName").GetInt32().Should().Be(100);
+        // #583：代碼提示與檢查的字數上限；數字要和後端真的在用的格式一致
+        foreach (var (name, format) in new[] { ("departmentCode", Domain.Text.CodeFormats.ItemCode), ("taskCode", Domain.Text.CodeFormats.MemberCode) })
+        {
+            var codeMax = limits.GetProperty(name).GetInt32();
+            codeMax.Should().Be(40);
+            System.Text.RegularExpressions.Regex.IsMatch(new string('a', codeMax), format).Should().BeTrue(name);
+            System.Text.RegularExpressions.Regex.IsMatch(new string('a', codeMax + 1), format).Should().BeFalse(name);
+        }
         // 列印範本鍵 2 到 max 字
         DynamicModules.Application.Dynamic.PrintService.PrintTemplateRules.KeyPattern().IsMatch("a").Should().BeFalse();
         DynamicModules.Application.Dynamic.PrintService.PrintTemplateRules.KeyPattern().IsMatch("ab").Should().BeTrue();

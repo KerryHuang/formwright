@@ -54,6 +54,11 @@ describe('ModulePoliciesTab', () => {
     (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   });
 
+  it('說明裡的技術上限來自政策定義的 max（#583）', async () => {
+    await mountTab({ policies: [policy({ code: 'approval.maxManagerLevel', category: 'approval', max: 13 })] });
+    expect(q('policy-row-approval.maxManagerLevel')!.textContent).toContain('技術上限 13 層');
+  });
+
   it('沒有覆寫時選沿用全系統並顯示全系統值', async () => {
     await mountTab();
     expect(radioChecked(`policy-inherit-${CODE}`)).toBe('true');

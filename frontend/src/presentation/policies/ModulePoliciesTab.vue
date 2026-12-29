@@ -4,7 +4,7 @@ import { computed, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useModulePolicies, useSaveModulePolicy } from 'src/application/dynamic/queries/policies-queries';
-import { groupByCategory, policyRangeText, policyValueText, samePolicyValue, type ModulePolicy, type PolicyValue } from 'src/domain/dynamic/policy-types';
+import { groupByCategory, policyHelpText, policyRangeText, policyValueText, samePolicyValue, type ModulePolicy, type PolicyValue } from 'src/domain/dynamic/policy-types';
 import type { ModuleDetail } from 'src/domain/dynamic/types';
 import PolicyValueEditor from './PolicyValueEditor.vue';
 import { useRecipientNames } from './useRecipientNames';
@@ -59,7 +59,7 @@ function submit(p: ModulePolicy) {
         <q-card-section class="row q-col-gutter-md">
           <div class="col-12 col-md-5">
             <div class="text-weight-medium">{{ t(nameKey(p.code)) }}</div>
-            <div class="text-muted text-caption">{{ t(`policies.items.${p.code}.help`) }}</div>
+            <div class="text-muted text-caption">{{ policyHelpText(p, t) }}</div>
             <div class="text-caption q-mt-sm">
               {{ t('policies.systemValue') }}：{{ policyValueText(p, p.systemValue, t, locale, names) }}
               <template v-if="policyRangeText(p, t)">／{{ t('policies.range') }}：{{ policyRangeText(p, t) }}</template>

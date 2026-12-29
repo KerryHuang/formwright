@@ -11,12 +11,14 @@ import type { I18nText } from 'src/domain/dynamic/types';
 import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import type { ApiError } from 'src/services/api/http';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /** Detail and edit form of one department; `department` null means a new one under `newParentId`. */
 const props = defineProps<{ department: Department | null; newParentId: number | null; departments: Department[]; users: OrganizationPerson[] }>();
 const emit = defineEmits<{ saved: [id: number]; deleted: []; addChild: [parentId: number] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
+const identity = useIdentityStore();
 
 const FIELDS = ['code', 'name', 'parentId', 'managerUserId'];
 const form = ref({ code: '', name: {} as I18nText, managerUserId: null as string | null, sortOrder: 0, active: true });
@@ -118,7 +120,7 @@ function runDelete() {
     <div class="row q-col-gutter-md">
       <div class="col-12 col-sm-6">
         <q-input
-          v-model="form.code" :label="`${t('organization.code')} *`" :hint="t('organization.codeHint')" dense outlined
+          v-model="form.code" :label="`${t('organization.code')} *`" :hint="identity.nameLimits ? t('organization.codeHint', { max: identity.nameLimits.departmentCode }) : undefined" dense outlined
           :error="!!errorFor(apiError, 'code')" :error-message="errorFor(apiError, 'code')" data-testid="dept-code"
         />
       </div>

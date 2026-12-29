@@ -8,7 +8,7 @@ import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useSaveSystemPolicy, useSystemPolicies } from 'src/application/dynamic/queries/policies-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { setBusinessOffset } from 'src/domain/dynamic/business-time';
-import { groupByCategory, policyRangeText, policyValueText, samePolicyValue, type PolicyValue, type SystemPolicy } from 'src/domain/dynamic/policy-types';
+import { groupByCategory, policyHelpText, policyRangeText, policyValueText, samePolicyValue, type PolicyValue, type SystemPolicy } from 'src/domain/dynamic/policy-types';
 import { TWO_FACTOR_MODE, TWO_FACTOR_REQUIRE_ADMINS, adminsFixed, operatorMustEnrollAfterSave } from 'src/domain/dynamic/two-factor-policy';
 import PolicyValueEditor from 'src/presentation/policies/PolicyValueEditor.vue';
 import { useRecipientNames } from 'src/presentation/policies/useRecipientNames';
@@ -43,7 +43,6 @@ watch(() => policies.data.value, (list) => {
 }, { immediate: true });
 
 const nameKey = (code: string) => `policies.items.${code}.name`;
-const helpKey = (code: string) => `policies.items.${code}.help`;
 const locked = (p: SystemPolicy) => readonlyRow(p) || fixedAdmins(p);
 /** 有還沒儲存的改動（含清空到不能送出的欄位）：切分類前要確認。 */
 const changed = (p: SystemPolicy) => !locked(p) && (!!resets[p.code] || !!invalid[p.code] || !samePolicyValue(drafts[p.code], p.effective));
@@ -168,7 +167,7 @@ async function saveCategory(items: SystemPolicy[]) {
                   {{ t(nameKey(p.code)) }}
                   <q-badge v-if="p.scope === 'module'" outline color="primary" class="q-ml-sm">{{ t('policies.moduleOverridable') }}</q-badge>
                 </div>
-                <div class="text-muted text-caption">{{ t(helpKey(p.code)) }}</div>
+                <div class="text-muted text-caption">{{ policyHelpText(p, t) }}</div>
                 <div class="text-caption q-mt-sm" style="overflow-wrap: anywhere">
                   {{ t('policies.current') }}：{{ policyValueText(p, p.effective, t, locale, names) }}／{{ t('policies.factory') }}：{{ policyValueText(p, p.factory, t, locale, names) }}<template v-if="policyRangeText(p, t)">／{{ t('policies.range') }}：{{ policyRangeText(p, t) }}</template>
                 </div>

@@ -104,6 +104,10 @@ export function policyRangeText(meta: PolicyMeta, t: Translate): string | null {
   return null;
 }
 
+/** 說明文字：裡面的技術上限用 `{max}`（位元組換算成 MB 的用 `{maxMb}`），數字取自政策定義，不寫在文案裡（#583）。 */
+export const policyHelpText = (meta: PolicyMeta, t: Translate): string =>
+  t(`policies.items.${meta.code}.help`, { max: meta.max, maxMb: meta.max === undefined ? undefined : meta.max / 1048576 });
+
 export function groupByCategory<T extends PolicyMeta>(items: T[]): { category: string; items: T[] }[] {
   const groups: { category: string; items: T[] }[] = [];
   for (const it of items) {

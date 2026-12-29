@@ -118,6 +118,22 @@ describe('PoliciesPage', () => {
     expect(q('policy-row-task.maxRulesPerPackage')!.textContent).not.toContain('各模組可另設');
   });
 
+  it('說明裡的技術上限來自政策定義的 max，不是寫死的數字（#583）', async () => {
+    const approval = (name: string, max: number): SystemPolicy => ({ code: `approval.${name}`, category: 'approval', kind: 'integer', scope: 'module', unit: 'count', min: 1, max, factory: 5, effective: 5 });
+    await mountPage({ policies: [approval('maxApprovers', 61), approval('maxCommentLength', 1234), approval('maxManagerLevel', 13), approval('maxAddSignUsers', 23), approval('maxAddSignStages', 27)] });
+    const text = (name: string) => q(`policy-row-approval.${name}`)!.textContent!;
+    expect(text('maxApprovers')).toContain('技術上限 61 人');
+    expect(text('maxCommentLength')).toContain('最多 1234 字');
+    expect(text('maxManagerLevel')).toContain('技術上限 13 層');
+    expect(text('maxAddSignUsers')).toContain('最多 23 位');
+    expect(text('maxAddSignStages')).toContain('最多 27 個');
+  });
+
+  it('語系包大小的技術上限以 MB 顯示（#583）', async () => {
+    await mountPage({ policies: [{ code: 'locale.packMaxBytes', category: 'locale', kind: 'integer', scope: 'system', unit: 'bytes', min: 1024, max: 7 * 1048576, factory: 1048576, effective: 1048576 }] });
+    expect(q('policy-row-locale.packMaxBytes')!.textContent).toContain('技術上限 7 MB');
+  });
+
   describe('依分類分頁（ux1 #140）', () => {
     it('一次只顯示一個分類，預設第一個；點分頁換分類並寫進網址', async () => {
       await mountPage({ policies: [RULES, TIME_ZONE] });

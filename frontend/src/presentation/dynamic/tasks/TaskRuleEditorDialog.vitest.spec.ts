@@ -17,7 +17,7 @@ const owner: SchemaField = {
 };
 const rule: TaskRule = {
   key: 'follow-up', moduleKey: 'm', name: { 'zh-TW': '跟進事項的規則名稱' }, active: true, repeat: 'once', trigger: { on: 'manual' }, warnings: [],
-  tasks: [{ code: 'call', title: { 'zh-TW': '回電給客戶確認' }, description: { 'zh-TW': '說明文字比上限長' }, assigneeFieldId: 1, dueOffsetDays: 100 }],
+  tasks: [{ code: 'callback', title: { 'zh-TW': '回電給客戶確認' }, description: { 'zh-TW': '說明文字比上限長' }, assigneeFieldId: 1, dueOffsetDays: 100 }],
 };
 
 describe('TaskRuleEditorDialog 上限訊息（#239）', () => {
@@ -27,7 +27,7 @@ describe('TaskRuleEditorDialog 上限訊息（#239）', () => {
   it('#239 送出前檢查的訊息帶 limits 的數字', async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    useIdentityStore().setNameLimits({ ...TEST_LIMITS, taskOffsetDays: 10, taskRuleName: 5, taskTitle: 4, taskDescription: 3 });
+    useIdentityStore().setNameLimits({ ...TEST_LIMITS, taskOffsetDays: 10, taskRuleName: 5, taskTitle: 4, taskDescription: 3, taskCode: 7 });
     mount(TaskRuleEditorDialog, {
       props: { modelValue: true, moduleKey: 'm', fields: [owner], rule, maxTasks: 20 },
       attachTo: document.body,
@@ -42,5 +42,6 @@ describe('TaskRuleEditorDialog 上限訊息（#239）', () => {
     expect(errors).toContain('規則名稱每個語系不能超過 5 字');
     expect(errors).toContain('任務標題每個語系不能超過 4 字');
     expect(errors).toContain('任務說明每個語系不能超過 3 字');
+    expect(errors).toContain('至多 7 字');
   });
 });

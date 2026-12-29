@@ -71,6 +71,14 @@ describe('task-rule-draft', () => {
     expect(validateDraft(d, fields, LIMITS, TEST_LIMITS)).toContain('taskRules.errors.descriptionTooLong');
   });
 
+  it('任務代碼的長度上限取自 limits.taskCode；還沒拿到時由後端擋（#583）', () => {
+    const d = valid();
+    d.tasks = [{ code: 'abcde', title: { 'zh-TW': 'a' }, assigneeFieldId: 1, dueOffsetDays: 0 }];
+    expect(validateDraft(d, fields, LIMITS, { ...TEST_LIMITS, taskCode: 4 })).toContain('taskRules.errors.taskCodeBad');
+    expect(validateDraft(d, fields, LIMITS, { ...TEST_LIMITS, taskCode: 5 })).not.toContain('taskRules.errors.taskCodeBad');
+    expect(validateDraft(d, fields, LIMITS, undefined)).not.toContain('taskRules.errors.taskCodeBad');
+  });
+
   it('規則代碼、名稱、任務代碼、偏移天數與觸發欄位', () => {
     const d = valid();
     d.key = 'A';

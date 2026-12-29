@@ -89,7 +89,7 @@ function submit() {
   const limits = identity.nameLimits;
   errors.value = problems.map((k) => t(k, {
     max: props.maxTasks, locales: requiredTextLocales().join(', '),
-    nameMax: limits?.taskRuleName, titleMax: limits?.taskTitle, descriptionMax: limits?.taskDescription, offsetMax: limits?.taskOffsetDays,
+    nameMax: limits?.taskRuleName, titleMax: limits?.taskTitle, descriptionMax: limits?.taskDescription, offsetMax: limits?.taskOffsetDays, codeMax: limits?.taskCode,
   }));
   if (problems.length) return;
   save.mutate({ ruleKey: props.rule?.key, body: toTaskRuleBody(draft.value) }, {
