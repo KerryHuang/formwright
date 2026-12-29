@@ -6,6 +6,7 @@ using ClosedXML.Excel;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -116,6 +117,43 @@ public class AmountDecimalsApiTests : IDisposable
         var record = await GetAsync($"{Base}/records/{w.TwoPlaces}");
         ScalesOf(record).Should().BeEquivalentTo(new Dictionary<string, int> { [w.Amount.Key] = 2, [w.Total.Key] = 2 });
         ScalesOf(record.GetProperty("details").GetProperty(w.Line)[0]).Should().BeEquivalentTo(new Dictionary<string, int> { [w.Price.Key] = 2 });
+    }
+
+    private void Hide(params long[] fieldIds)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        foreach (var group in db.Set<PermissionGroup>().Where(g => g.Key != "mis").ToList())
+            foreach (var id in fieldIds) db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group.Id, FieldId = id, Access = FieldAccess.Hidden });
+        db.SaveForTests();
+    }
+
+    /// <summary>#532 的位數只跟著看得到的金額走：位數來源欄看不到時，記錄照補（位數不是機密）、報表加總不補（位數探測走同一套授權）；隱藏的金額欄不列。</summary>
+    [Fact]
+    public async Task HiddenFields_AreNotListed_AndAHiddenSourceLeavesReportTotalsUnpadded()
+    {
+        var w = await MakeWorldAsync();
+        var viewer = _app.AsUser("sales01");
+        async Task<JsonElement> RecordAsync()
+        {
+            var res = await viewer.GetAsync($"{Base}/records/{w.TwoPlaces}");
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            return await JsonOf(res);
+        }
+
+        Hide(w.Places.Id);
+        ScalesOf(await RecordAsync()).Should().ContainKey(w.Amount.Key);
+        var preview = await viewer.PostAsJsonAsync($"{Base}/reports/preview", Definition(w, [Sum(w.Amount.Id)]));
+        var body = await preview.Content.ReadAsStringAsync();
+        preview.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var result = await JsonOf(preview);
+        result.GetProperty("state").GetString().Should().Be("ok", body);
+        AmountDecimalsOf(result.GetProperty("columns")[0]).Should().BeNull();
+
+        Hide(w.Amount.Id);
+        var masked = await RecordAsync();
+        masked.GetProperty("values").TryGetProperty(w.Amount.Key, out _).Should().BeFalse();
+        ScalesOf(masked).Keys.Should().NotContain(w.Amount.Key);
     }
 
     [Fact]
