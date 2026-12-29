@@ -108,8 +108,9 @@ public class PrintRecordHandler(
                 var shown = rowRefs.GetValueOrDefault(r.Id);
                 var scales = await ScalesAsync(loop.Module, loop.Visible, values, headerValues, ct);
                 var children = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
+                // 公司名稱與 Logo 是全站的值，放在迴圈裡每一列都一樣
                 foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, [], rowsScope);
-                result.Add(new PrintRow(key => ValueOf(loop.Visible, key, values, shown, display, userNames, scales), key => children.GetValueOrDefault(key) ?? []));
+                result.Add(new PrintRow(key => key is "_logo" or "_siteName" ? Header(key) : ValueOf(loop.Visible, key, values, shown, display, userNames, scales), key => children.GetValueOrDefault(key) ?? []));
             }
             return result;
         }
@@ -126,13 +127,15 @@ public class PrintRecordHandler(
 
         // 以最終輸出為準：展開後再淨化一次（縱深防禦，即使展開拼出了奇怪的結構也只會輸出白名單內的東西）
         var html = PrintTemplateSanitizer.Sanitize(PrintTemplateEngine.RenderRows(body, Header, key => loops.GetValueOrDefault(key) ?? []));
-        if (brand is { HasLogoLight: true }) html = PrintTemplateEngine.PlaceTrusted(html, logoMarker, PrintDocument.LogoImage(brand.Version, siteName));
+        var logo = brand is { HasLogoLight: true } ? PrintDocument.LogoImage(brand.Version, siteName) : null;
+        if (logo is not null) html = PrintTemplateEngine.PlaceTrusted(html, logoMarker, logo);
+        var hasLogo = logo is not null && html.Contains(logo, StringComparison.Ordinal);
         // 明細迴圈都讀完之後再確認一次（#539 修正第二輪，同單筆讀取）：不成立就不輸出已組好的文件、當讀不到
         if (granted ? await grant.ForRecordAsync(module, record, ct) is null : relaxed && !await grant.StillOpenActorAsync(record, ct))
             return RecordReadGate.NotFound();
         if (loss.Lost || !await records.StillReadableAsync(record, effective.Records, granted || relaxed, ct)) return RecordReadGate.NotFound();
         var title = WebUtility.HtmlEncode(template.NameI18n.Resolve(lc));
-        return ServiceResult.Success(new PrintedDocument(PrintDocument.Wrap(title, html, locale)));
+        return ServiceResult.Success(new PrintedDocument(PrintDocument.Wrap(title, html, locale, hasLogo), PrintDocument.HeaderCsp(hasLogo)));
     }
 
     /// <summary>一般路徑：通過時回權限與範圍判斷那一次查詢讀到的記錄（#539），以及彙總有沒有因可動作者放寬（#171，輸出後要再確認依據）。</summary>
@@ -176,19 +179,26 @@ public class PrintRecordHandler(
             : null;
 }
 
-/// <summary>列印用的外殼文件：只有內嵌樣式，沒有腳本，圖片只准同站（客戶 Logo）；用 srcdoc 顯示時不承接 API 的 CSP，所以文件自帶一份。</summary>
+/// <summary>列印用的外殼文件：只有內嵌樣式，沒有腳本；用 srcdoc 顯示時不承接 API 的 CSP，所以文件自帶一份。</summary>
 internal static class PrintDocument
 {
+    /// <summary>印得出客戶 Logo 的文件：標頭與文件用同一份，只多放行同站的圖。直接開啟時兩份同時生效，任一份擋了圖就出不來。</summary>
+    private const string LogoCsp = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'";
+
+    public static string HeaderCsp(bool hasLogo) => hasLogo ? LogoCsp : "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+
+    private static string MetaCsp(bool hasLogo) => hasLogo ? LogoCsp : "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+
     /// <summary>紙是白的，一律用淺色背景那張；網址是公開的 Logo 端點，高度上限 48px。</summary>
     public static string LogoImage(string version, string? siteName) =>
         $"<img src=\"/api/v3/dynamic/brand/logo?variant={BrandService.BrandSettings.Light}&amp;v={version}\" alt=\"{WebUtility.HtmlEncode(siteName ?? "")}\" style=\"max-height:48px;max-width:100%\">";
 
-    public static string Wrap(string encodedTitle, string body, string locale) => $$"""
+    public static string Wrap(string encodedTitle, string body, string locale, bool hasLogo) => $$"""
         <!doctype html>
         <html lang="{{WebUtility.HtmlEncode(locale)}}">
         <head>
         <meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: 'self'">
+        <meta http-equiv="Content-Security-Policy" content="{{MetaCsp(hasLogo)}}">
         <title>{{encodedTitle}}</title>
         <style>
         @page { size: A4; margin: 12mm; }

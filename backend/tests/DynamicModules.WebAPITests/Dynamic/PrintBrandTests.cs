@@ -129,13 +129,55 @@ public class PrintBrandTests : IDisposable
         logo.Should().MatchRegex($"^<div>{Image}</div>$").And.NotContain("<script");
     }
 
-    /// <summary>預覽是 srcdoc 頁框，文件自己的 CSP 要放行同站的圖，外部圖照擋。</summary>
+    /// <summary>
+    /// 直接開這個網址時標頭與文件自己的 CSP 同時生效，預覽（srcdoc）只有後者：有 Logo 時兩處是同一份政策，只多放行同站的圖。
+    /// 沒有輸出 Logo（範本沒用到，或沒設）時兩處都和沒有這個功能時一樣。
+    /// </summary>
     [Fact]
-    public async Task DocumentCsp_AllowsSelfImagesOnly()
+    public async Task Csp_HeaderAndDocumentAgree_SelfImagesOnlyWhenTheLogoIsPrinted()
     {
         var w = await MakeWorld();
-        (await _admin.PostAsJsonAsync($"{Base}/modules/{w.Module}/print-templates", new { key = "csp", name = Name, body = "<p>x</p>", active = true })).EnsureSuccessStatusCode();
-        var html = await (await _admin.GetAsync($"{Base}/records/{w.RecordId}/print/csp")).Content.ReadAsStringAsync();
-        html.Should().Contain("img-src data: 'self'\">");
+        foreach (var (key, body) in new[] { ("plain-doc", "<p>x</p>"), ("logo-doc", "<p>{{_logo}}</p>") })
+            (await _admin.PostAsJsonAsync($"{Base}/modules/{w.Module}/print-templates", new { key, name = Name, body, active = true })).EnsureSuccessStatusCode();
+        async Task<(string Header, string Meta)> Csp(string key)
+        {
+            var res = await _admin.GetAsync($"{Base}/records/{w.RecordId}/print/{key}");
+            var html = await res.Content.ReadAsStringAsync();
+            return (res.Headers.GetValues("Content-Security-Policy").Single(), Regex.Match(html, "http-equiv=\"Content-Security-Policy\" content=\"([^\"]*)\"").Groups[1].Value);
+        }
+        var before = ("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'", "default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+        (await Csp("plain-doc")).Should().Be(before);
+        (await Csp("logo-doc")).Should().Be(before, "沒設 Logo，不必放行");
+
+        await SetBrand();
+        (await Csp("plain-doc")).Should().Be(before);
+        var (header, meta) = await Csp("logo-doc");
+        header.Should().Be("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'");
+        meta.Should().Be(header);
+    }
+
+    /// <summary>公司名稱與 Logo 是全站的值，放在明細迴圈裡每一列都印得出來；其他系統值照舊只看所在的列。</summary>
+    [Fact]
+    public async Task BrandValues_WorkInsideDetailLoops()
+    {
+        await SetBrand();
+        var parent = await CreateModule(_admin);
+        await Activate(_admin, parent);
+        var child = await CreateModule(_admin);
+        await AddField(_admin, child, "reference", new { refTarget = new { kind = "module", key = parent }, relation = "detail" });
+        await Activate(_admin, child);
+        var (parentTitle, childTitle) = (await TitleKey(_admin, parent), await TitleKey(_admin, child));
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{parent}/records", new
+        {
+            values = new Dictionary<string, object> { [parentTitle] = "H" },
+            details = new Dictionary<string, object[]>
+            {
+                [child] = [new { values = new Dictionary<string, object> { [childTitle] = "a" } }, new { values = new Dictionary<string, object> { [childTitle] = "b" } }],
+            },
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await JsonOf(created)).GetProperty("id").GetInt64();
+        var html = await PrintBody(parent, id, $"{{{{#each {child}}}}}<div>{{{{_index}}}} {{{{{childTitle}}}}} {{{{_siteName}}}} {{{{_logo}}}}</div>{{{{/each}}}}");
+        html.Should().MatchRegex($"^<div>1 a 示範科技 {Image}</div><div>2 b 示範科技 {Image}</div>$");
     }
 }

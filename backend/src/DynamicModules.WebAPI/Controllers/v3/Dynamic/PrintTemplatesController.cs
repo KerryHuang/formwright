@@ -37,7 +37,7 @@ public class PrintTemplatesController(IMediator mediator) : ControllerBase
         var result = await mediator.Send(new PrintRecordRequest(id, templateKey, locale));
         if (result.Data is not PrintedDocument document) return result.ToActionResult(this);
         Response.Headers["X-Content-Type-Options"] = "nosniff";
-        Response.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+        Response.Headers["Content-Security-Policy"] = document.Csp;
         Response.Headers.CacheControl = "private, no-store";
         return Content(document.Html, "text/html; charset=utf-8");
     }

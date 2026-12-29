@@ -12,7 +12,8 @@ public record PrintTemplateResponse(string Key, I18nText Name, string Body, bool
 /// <summary>一般使用者看到的清單項目：只有鍵與名稱，不含範本內文。</summary>
 public record PrintTemplateOption(string Key, I18nText Name);
 
-public record PrintedDocument(string Html);
+/// <summary>Csp：直接開啟這份文件時回應標頭要帶的政策；和文件自己帶的那份由同一處決定。</summary>
+public record PrintedDocument(string Html, string Csp);
 
 public static class PrintTemplateRules
 {
