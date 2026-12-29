@@ -445,4 +445,101 @@ public sealed class VisibilityPickTests(TestApp app) : IClassFixture<TestApp>
         stored.GetProperty(reference.Key).GetInt64().Should().Be(r.KindA);
         (stored.TryGetProperty(copy.Key, out var v) && v.ValueKind == JsonValueKind.String).Should().BeFalse("看不到的來源值不帶入");
     }
+
+    /// <summary>
+    /// VG-79：沒有開放手選的明細追溯只收系統寫的值。簽核人送清空、送原值都和送別的值一樣回 400，保存值與簽核進度不變。
+    /// </summary>
+    [Fact]
+    public async Task VG79_ApproverCannotClearOrResendATraceOnlyTheSystemWrites()
+    {
+        var r = await SetupAsync("guard", hide: false);
+        var trace = await AddField(_admin, r.Dst, "reference", new { refTarget = new { kind = "module", key = r.Src }, readOnly = true });
+        Db(db =>
+        {
+            var t = db.Set<Field>().Single(x => x.Id == trace.Id);
+            t.Config = t.Config with { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, r.Line), Relation = ReferenceRelation.LineTrace };
+        });
+        var submit = await VisibilityTestKit.ApprovalAsync(_admin, r.Dst, KeeperUser, trace.Id);
+        var id = (await NewAsync(r.Dst, new() { [r.DstTitle] = "送簽單" })).GetProperty("id").GetInt64();
+        VisibilityTestKit.SetValue(app, id, trace.Key, JsonValue.Create(r.LineId));
+        var approve = await submit(id);
+        async Task<string> Progress() => (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}/approval"))).GetProperty("current").GetProperty("stages").GetRawText();
+        async Task<string> Values() => (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values").GetRawText();
+        var (progress, values) = (await Progress(), await Values());
+        values.Should().Contain($"\"{trace.Key}\":{r.LineId}");
+
+        var other = await VisibilityTestKit.OutcomeAsync(await approve(_keeper, new() { [trace.Key] = 99_999_999 }, false));
+        other.Should().StartWith("400").And.Contain(trace.Key);
+        foreach (var addSign in new[] { false, true })
+            foreach (var value in new object?[] { null, r.LineId })
+            {
+                (await VisibilityTestKit.OutcomeAsync(await approve(_keeper, new() { [trace.Key] = value }, addSign))).Should().Be(other, $"送 {value ?? "清空"}");
+                (await Values()).Should().Be(values);
+                (await Progress()).Should().Be(progress);
+            }
+        (await approve(_keeper, [], false)).StatusCode.Should().Be(HttpStatusCode.OK, "不帶值照常同意");
+        (await Values()).Should().Contain($"\"{trace.Key}\":{r.LineId}");
+    }
+
+    /// <summary>
+    /// VG-80：來源明細的欄位簽核人看不到、所以不帶入時，他自己一起送的唯讀目的欄位值也不留下（和一般存檔相同）。
+    /// </summary>
+    [Fact]
+    public async Task VG80_ApproverSendsThePickAndItsReadOnlyTarget_TargetIsDropped_AsInAnOrdinarySave()
+    {
+        var r = await SetupAsync("guard", hide: false);
+        var secret = await AddField(_admin, r.Line, "text");
+        var copy = await AddField(_admin, r.Dst, "text", new { readOnly = true });
+        Db(db =>
+        {
+            var pick = db.Set<Field>().Single(f => f.Id == r.PickId);
+            pick.Config = pick.Config with { Derive = [new FillMapping(secret.Id, copy.Id)] };
+        });
+        VisibilityTestKit.SetValue(app, r.LineId, secret.Key, JsonValue.Create("機密"));
+        VisibilityTestKit.HideField(app, secret.Id, Warehouse);
+        async Task<string?> Copied(long id) => (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values")
+            .TryGetProperty(copy.Key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+        var saved = await _keeper.PostAsJsonAsync($"{Base}/modules/{r.Dst}/records",
+            new { values = new Dictionary<string, object?> { [r.DstTitle] = "一般存檔", [r.Pick] = r.LineId, [copy.Key] = "自己填" } });
+        saved.StatusCode.Should().Be(HttpStatusCode.Created, await saved.Content.ReadAsStringAsync());
+        (await Copied((await JsonOf(saved)).GetProperty("id").GetInt64())).Should().BeNull("對照：一般存檔丟掉唯讀欄位的值");
+
+        var submit = await VisibilityTestKit.ApprovalAsync(_admin, r.Dst, KeeperUser, r.PickId, copy.Id);
+        var id = (await NewAsync(r.Dst, new() { [r.DstTitle] = "送簽單" })).GetProperty("id").GetInt64();
+        var res = await (await submit(id))(_keeper, new() { [r.Pick] = r.LineId, [copy.Key] = "自己填" }, false);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await SavedPickAsync(r, id))!.Value.GetInt64().Should().Be(r.LineId);
+        (await Copied(id)).Should().BeNull();
+    }
+
+    /// <summary>VG-81：代理人代簽時照實際按下的人的可見性判斷，不看原簽核人的。</summary>
+    [Theory]
+    [InlineData("sales01", KeeperUser)]
+    [InlineData(KeeperUser, "sales01")]
+    public async Task VG81_DelegatedApproval_IsJudgedByWhoeverPresses(string holder, string delegated)
+    {
+        var r = await SetupAsync("guard");
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        (await app.AsUser(holder).PutAsJsonAsync($"{Base}/me/approval-delegate",
+            new { delegateUserId = delegated, startDate = today, endDate = today.AddDays(1) })).StatusCode.Should().Be(HttpStatusCode.OK);
+        try
+        {
+            var submit = await VisibilityTestKit.ApprovalAsync(_admin, r.Dst, holder, r.PickId);
+            var id = (await NewAsync(r.Dst, new() { [r.DstTitle] = "送簽單" })).GetProperty("id").GetInt64();
+            var approve = await submit(id);
+            var task = (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}/approval"))).GetProperty("current").GetProperty("stages")[0].GetProperty("tasks")[0];
+            (task.GetProperty("originalUserId").GetString(), task.GetProperty("assigneeUserId").GetString()).Should().Be((holder, delegated));
+
+            (await VisibilityTestKit.OutcomeAsync(await approve(_keeper, new() { [r.Pick] = r.LineId }, false))).Should().StartWith("403").And.Contain(Reason);
+            (await SavedPickAsync(r, id)).Should().BeNull();
+            var ok = await approve(app.AsUser("sales01"), new() { [r.Pick] = r.LineId }, false);
+            ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+            (await SavedPickAsync(r, id))!.Value.GetInt64().Should().Be(r.LineId);
+        }
+        finally
+        {
+            await app.AsUser(holder).DeleteAsync($"{Base}/me/approval-delegate");
+        }
+    }
 }

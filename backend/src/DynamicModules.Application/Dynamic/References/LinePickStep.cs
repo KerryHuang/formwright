@@ -120,6 +120,8 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
                     if (!SourceReadable(readerScope, fromId))
                     {
                         skipped.Add(to!.Key);
+                        // 人自己送的唯讀目的欄位值也不留（和一般存檔相同）：它在可略過唯讀的鍵裡，後面的唯讀檢查不會丟掉
+                        if (operatorKeys?.Contains(to.Key) == true && !writable(to)) input.Remove(to.Key);
                         continue;
                     }
                 }

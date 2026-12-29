@@ -228,6 +228,10 @@ public class UpdateRecordHandler(
         Dictionary<string, JsonElement?> previous, EffectivePermissions perms, IReadOnlySet<string> userIds, IReadOnlySet<string> along, CancellationToken ct)
     {
         var byOperator = request.ByOperator;
+        // 沒有開放手選的明細追溯只收系統寫的值：人送來的一律擋，清空與送原值也算，所以排在略過空值、相同值的檢查之前
+        if (byOperator is not null && module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active
+                && f.Config is { Relation: ReferenceRelation.LineTrace, LinePick: null } && byOperator.Keys.Contains(f.Key)).Select(f => f.Key).ToList() is { Count: > 0 } traces)
+            return Filled.Fail(ServiceResult.Invalid(traces.ToDictionary(k => k, _ => new[] { MessageRef.Of(FieldErrors.RefNotFound) })));
         using var asOperator = byOperator is null ? null : system.Suspend();
         // 可手選明細追溯的推得、鎖與凍結（s2e §4.3）排在參照驗證與帶值之前：推得的參照以系統身分驗證，推得的品項仍觸發它自己的帶值
         var input = new Dictionary<string, JsonElement?>(request.Values);
@@ -235,7 +239,7 @@ public class UpdateRecordHandler(
         var picked = await linePick.ApplyAsync(module, record.Id, input, previous, request.SystemKeys, mirror: false, writable, ct,
             canSee: f => perms.CanSee(f) && byOperator?.HiddenFieldIds.Contains(f.Id) != true, operatorKeys: byOperator?.Keys);
         if (picked.Result is { } pickFailed) return Filled.Fail(pickFailed);
-        var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.DerivedReferenceIds, byOperator?.Keys);
+        var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.DerivedReferenceIds);
         RecordValueProcessor.RejectFrozenInput(module, request.Values, previous, userIds, registry, perms, validRefKeys, request.SystemKeys, locale.SystemDefault);
         var dropped = RecordValueProcessor.DropUnwritable(module, input, perms, writable,
             new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]));

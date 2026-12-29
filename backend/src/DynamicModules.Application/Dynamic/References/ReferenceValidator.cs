@@ -133,11 +133,9 @@ public class ReferenceValidator(
     /// 照原分錄鏡像、而呼叫端看不到的欄位（<see cref="CopiedHidden"/>）：值不是呼叫端挑的，不看他對目標模組的讀取權與資料範圍；
     /// 目標仍須存在，並符合目標狀態守衛。
     /// </param>
-    /// <param name="operatorKeys">以系統身分寫入、但值是人送的欄位鍵（簽核人改可編輯欄位）：不可手選的明細追溯只收系統寫的值，人送的沒有合法鍵。</param>
     public async Task<IReadOnlyDictionary<long, IReadOnlySet<string>>> ValidKeysAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> input,
-        IReadOnlyDictionary<string, JsonElement?>? previous, CancellationToken ct, IReadOnlySet<long>? copiedHidden = null,
-        IReadOnlySet<string>? operatorKeys = null)
+        IReadOnlyDictionary<string, JsonElement?>? previous, CancellationToken ct, IReadOnlySet<long>? copiedHidden = null)
     {
         var result = new Dictionary<long, IReadOnlySet<string>>();
         var fields = module.Blocks.SelectMany(b => b.Fields)
@@ -149,7 +147,7 @@ public class ReferenceValidator(
             if (key is null) continue; // 型別不對，由 ReferenceHandler 回錯
             if (previous is not null && previous.TryGetValue(field.Key, out var prev) && prev is { } p && ReferenceHandler.KeyOf(p) == key) continue;
             result[field.Id] = field.Config.Relation == ReferenceRelation.LineTrace
-                ? field.Config.LinePick is null && operatorKeys?.Contains(field.Key) == true ? new HashSet<string>() : await LineTraceKeysAsync(field, key, ct)
+                ? await LineTraceKeysAsync(field, key, ct)
                 : await ResolveAsync(field.Config.RefTarget!, field.Config.RefGuard, key, copiedHidden?.Contains(field.Id) != true, ct);
         }
         return result;
