@@ -78,9 +78,10 @@ public sealed record RefFieldIn(long FieldId, long TargetModuleId, long TargetFi
 /// 明細的資料範圍取表頭（表頭宣告了記錄主體時，主體條件只在表頭記錄上成立），由 <see cref="RecordScopes.ThroughParent"/> 產生。
 /// 上層所屬模組一律在查詢裡確認（#539 修正第三輪）：參照錯指到別的模組的記錄時不成立，不因那筆剛好符合範圍就放行。
 /// </summary>
-public sealed record ParentIn(long LinkFieldId, string ParentModuleKey, RecordScope Parent) : ScopeTerm
+/// <param name="AllowDeletedParent">上層已刪除也算（只略過刪除判斷，範圍照查）；只給說明「這次剛刪的列」用，清單與報表不接受。</param>
+public sealed record ParentIn(long LinkFieldId, string ParentModuleKey, RecordScope Parent, bool AllowDeletedParent = false) : ScopeTerm
 {
-    public override string Canonical() => $"p{LinkFieldId}>{ParentModuleKey}<{Parent.Canonical()}>";
+    public override string Canonical() => $"p{LinkFieldId}{(AllowDeletedParent ? "!" : "")}>{ParentModuleKey}<{Parent.Canonical()}>";
 }
 
 public static class RecordScopes
@@ -99,7 +100,8 @@ public static class RecordScopes
     /// 需要證明查詢當下上層記錄仍存在且讀得到時用；表頭已刪除、明細沒有上層參照、參照錯指別的模組、只改了表頭主體而明細建立者沒跟著改的列都不成立。
     /// 多層子表把上一層的結果再傳進來（或用 <c>DetailChain</c> 從根表頭一路套下來）。
     /// </summary>
-    public static RecordScope UnderParent(this RecordScope header, Field link) => RecordScope.AnyOf([Parent(link, header)]);
+    public static RecordScope UnderParent(this RecordScope header, Field link, bool allowDeletedParent = false) =>
+        RecordScope.AnyOf([Parent(link, header) with { AllowDeletedParent = allowDeletedParent }]);
 
     /// <summary>上層模組鍵取自明細欄位的參照目標；不是參照動態模組的欄位時鍵是空字串，查不到任何上層（fail closed）。</summary>
     private static ParentIn Parent(Field link, RecordScope header) =>

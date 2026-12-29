@@ -21,7 +21,7 @@ public interface IRecordGate
     Task<IModuleView?> OpenForMessageAsync(Module module, CancellationToken ct);
 
     /// <summary>組訊息用：以手上的記錄定位，重新以讀者的範圍讀一次；範圍外、已刪除、讀不到都是 null。明細列一樣適用。</summary>
-    /// <param name="includeDeleted">這次寫入剛軟刪的記錄也算看得到（後盾要說明的就是這筆刪除）；其他地方一律用預設值。</param>
+    /// <param name="includeDeleted">這次寫入剛軟刪的記錄也算看得到（後盾要說明的就是這筆刪除），上層同時已刪除也算，範圍照查；分不出是不是這次刪的，id 必須來自本次寫入日誌。其他地方一律用預設值。</param>
     Task<VisibleRecord?> SeeForMessageAsync(Module module, Record located, CancellationToken ct, bool includeDeleted = false);
 }
 
@@ -89,6 +89,7 @@ internal sealed class ModuleView : IModuleView
 {
     private readonly IRecordRepository _records;
     private readonly RecordScope _scope;
+    private readonly RecordScope _scopeWithDeletedParents;
     private readonly HashSet<long> _visible;
     private readonly long? _parentLinkId;
 
@@ -98,6 +99,7 @@ internal sealed class ModuleView : IModuleView
         Module = chain.Target;
         var combined = DetailChain.Combined(layers);
         _scope = chain.OnTarget(combined);
+        _scopeWithDeletedParents = chain.OnTarget(combined, allowDeletedParent: true);
         Unrestricted = combined.IsAll;
         var visible = Module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && layers[^1].CanSee(f)).ToList();
         _visible = visible.Select(f => f.Id).ToHashSet();
@@ -116,9 +118,15 @@ internal sealed class ModuleView : IModuleView
 
     public bool CanSee(Field field) => _visible.Contains(field.Id);
 
-    internal async Task<VisibleRecord?> OneAsync(long id, bool includeDeleted, CancellationToken ct) =>
-        (await _records.ListInScopeAsync(Module.Id, [id], _scope, ct)).FirstOrDefault(r => r.Id == id) is { } row && (includeDeleted || !row.DeleteFlag)
-            ? new VisibleRecord(this, row) : null;
+    internal async Task<VisibleRecord?> OneAsync(long id, bool includeDeleted, CancellationToken ct)
+    {
+        var row = await FindAsync(_scope);
+        // 上層同一次一起刪（刪明細列連帶刪子表列）時照樣說明；只限這筆本身也已刪除，資料範圍照查
+        if (row is null && includeDeleted) row = await FindAsync(_scopeWithDeletedParents) is { DeleteFlag: true } gone ? gone : null;
+        return row is not null && (includeDeleted || !row.DeleteFlag) ? new VisibleRecord(this, row) : null;
+
+        async Task<Record?> FindAsync(RecordScope scope) => (await _records.ListInScopeAsync(Module.Id, [id], scope, ct)).FirstOrDefault(r => r.Id == id);
+    }
 
     public async Task<IReadOnlyDictionary<long, RecordLookup>> ByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct)
     {

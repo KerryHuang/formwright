@@ -45,6 +45,8 @@ internal sealed class ScopeSql(Func<object, string> add, ISqlDialect dialect)
                        + $"AND {t}.\"DeleteFlag\" = {dialect.Bool(false)} AND EXISTS (SELECT 1 FROM \"Dynamic_RecordIndex\" {j} WHERE {j}.\"RecordId\" = {t}.\"Id\" "
                        + $"AND {j}.\"FieldId\" = {add(r.TargetFieldId)} AND {j}.\"RefKey\" IN ({List(r.Keys)}))))";
             }
+            case ParentIn { AllowDeletedParent: true }:
+                throw new NotSupportedException("清單與報表的範圍不接受已刪除的上層");
             case ParentIn p:
             {
                 // 上層記錄要屬於預期的表頭模組（#539 修正第三輪）：參照錯指別的模組的記錄時不成立

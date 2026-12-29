@@ -58,10 +58,10 @@ internal static class RecordScopeQuery
             }
             case ParentIn p:
             {
-                var (link, parentKey) = (p.LinkFieldId, p.ParentModuleKey);
+                var (link, parentKey, allowDeleted) = (p.LinkFieldId, p.ParentModuleKey, p.AllowDeletedParent);
                 // 上層記錄要屬於預期的表頭模組（#539 修正第三輪）：參照錯指別的模組的記錄時不成立
                 var parentModules = db.Set<Module>().Where(m => m.Key == parentKey).Select(m => m.Id);
-                var parents = db.Set<Record>().Where(h => !h.DeleteFlag && parentModules.Contains(h.ModuleId))
+                var parents = db.Set<Record>().Where(h => (allowDeleted || !h.DeleteFlag) && parentModules.Contains(h.ModuleId))
                     .WhereInScope(db, p.Parent).Select(h => h.Id.ToString());
                 return r => index.Any(i => i.RecordId == r.Id && i.FieldId == link && parents.Contains(i.RefKey!));
             }

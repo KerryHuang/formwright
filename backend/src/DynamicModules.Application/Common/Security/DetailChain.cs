@@ -40,15 +40,15 @@ public sealed class DetailChain
     }
 
     /// <summary>以根表頭表達的範圍套到第 <paramref name="layer"/> 層（0 是根表頭）：逐層經明細欄位回到上一層。</summary>
-    public RecordScope At(int layer, RecordScope root)
+    public RecordScope At(int layer, RecordScope root, bool allowDeletedParent = false)
     {
         var scope = root;
-        for (var i = 1; i <= layer; i++) scope = scope.UnderParent(ModuleRelations.DetailFieldOf(Layers[i])!);
+        for (var i = 1; i <= layer; i++) scope = scope.UnderParent(ModuleRelations.DetailFieldOf(Layers[i])!, allowDeletedParent);
         return scope;
     }
 
     /// <summary>同 <see cref="At"/>，套到目標那一層。</summary>
-    public RecordScope OnTarget(RecordScope root) => At(Layers.Count - 1, root);
+    public RecordScope OnTarget(RecordScope root, bool allowDeletedParent = false) => At(Layers.Count - 1, root, allowDeletedParent);
 
     /// <summary>
     /// 逐層授權：根表頭用 <paramref name="rootAccess"/>，其下每一層用 <paramref name="detailAccess"/>（上一層, 這一層）；任一層讀不到回 null。

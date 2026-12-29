@@ -220,6 +220,28 @@ public class RecordGateTests : DesignerTestBase
         }
     }
 
+    /// <summary>說明「這次剛刪的列」：上層一起刪掉也算看得到，但只限這列本身已刪除、根表頭仍在讀者範圍內。</summary>
+    [Theory]
+    [Trait("Category", "Postgres")]
+    [InlineData("line,sub", true, true, true)]
+    [InlineData("root,line,sub", true, true, true)]
+    [InlineData("line,sub", false, true, false)]
+    [InlineData("line", true, true, false)]
+    [InlineData("line,sub", true, false, false)]
+    public async Task VG07b_剛刪的子表列_上層同時刪除時只在範圍內看得到(string deleted, bool includeDeleted, bool inScope, bool seen)
+    {
+        var r = await RigAsync();
+        foreach (var (name, id) in new[] { ("root", r.Mine), ("line", r.MyLine), ("sub", r.MySub) })
+            if (deleted.Split(',').Contains(name)) Db.Context.Set<Record>().Single(x => x.Id == id).DeleteFlag = true;
+        if (!inScope) Db.Context.Set<Record>().Single(x => x.Id == r.Mine).OwnerUserId = "admin";
+        await Db.Context.SaveChangesAsync();
+        As(Reader);
+
+        var got = await Gate.SeeForMessageAsync(r.Sub, await RowAsync(r.MySub), default, includeDeleted);
+        (got is not null).Should().Be(seen);
+        if (seen) got!.Get(r.Amount).IsHidden.Should().BeTrue("欄位遮罩照舊");
+    }
+
     [Fact]
     public async Task VG08_判斷途中丟例外_系統身分還原到進入前的層數_換讀者不沿用()
     {
