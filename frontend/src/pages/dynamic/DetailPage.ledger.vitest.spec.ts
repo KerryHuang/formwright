@@ -345,6 +345,27 @@ describe('DetailPage annotation edit under locks', () => {
     expect(enabled(w)).toBe(false);
   });
 
+  // #564：只剩履約手記可改時，橫幅寫實；狀態看得到才換句（I-15、I-17）
+  it('#564 posted with only manual trace cells: the banner says so, not "status only"', async () => {
+    const { w } = await mountPage(noTransitions(), traced());
+    const text = w.find('[data-testid="frozen-notice"]').text();
+    expect(text).toContain(zhTW.ledger.frozenTraceOnly);
+    expect(text).not.toContain(zhTW.ledger.frozenStatusOnly);
+  });
+
+  it('#564 posted with a transition left and manual trace cells: the banner names both', async () => {
+    const { w } = await mountPage(annotated(true), traced({ values: { f_1: 'x', f_5: 'opt_11' } }));
+    expect(w.find('[data-testid="frozen-notice"]').text()).toContain(zhTW.ledger.frozenStatusOrTrace);
+  });
+
+  it('#564 hidden status with only manual trace cells keeps the general notice', async () => {
+    const { w } = await mountPage(hiddenStatus(false), traced({ values: { f_1: 'x' } }));
+    const text = w.find('[data-testid="frozen-notice"]').text();
+    expect(text).toContain(zhTW.ledger.frozenStatusOnly);
+    expect(textWithoutHistory(w)).not.toContain(zhTW.ledger.frozenTraceOnly);
+    expect(textWithoutHistory(w)).not.toContain(zhTW.ledger.frozenStatusOrTrace);
+  });
+
   it('hidden status, cancelled straight from draft, no facts: edit is gone with the general view-only notice', async () => {
     const { w } = await mountPage(hiddenStatus(), record({ editAccess: 'none', values: { f_1: 'x' } }));
     expect(w.find('[data-testid="record-edit"]').exists()).toBe(false);

@@ -12,7 +12,7 @@ import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import { sameValue } from 'src/domain/dynamic/same-value';
 import { approvalTargets, canAdvance, intersectAllowed, isReadOnlyState, selectableStates } from 'src/domain/dynamic/workflow';
 import { isAnnotationField } from 'src/domain/dynamic/annotation';
-import { accessLocked, annotationsOpen, cancelledRecord, viewOnly, writableAnnotations } from '../annotation-access';
+import { accessLocked, annotationsOpen, cancelledRecord, postedNoticeKey, viewOnly, writableAnnotations } from '../annotation-access';
 import type { DetailRowPayload, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaBlock, SchemaField } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
@@ -447,7 +447,7 @@ watch(() => props.record, () => {
     </div>
     <div v-if="cancelled && (frozen || workflowLocked)" class="text-warning" data-testid="cancelled-readonly">{{ t('docflow.cancelledReadOnly') }}</div>
     <!-- 編輯等級 none 時說「只能檢視」，不說「只能變更狀態」（第四次複審 M3） -->
-    <div v-else-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t(annotationsWritable ? 'ledger.frozen' : viewOnly(record) ? 'docflow.recordLockedForYou' : 'ledger.frozenStatusOnly') }}</div>
+    <div v-else-if="frozen" class="text-warning" data-testid="frozen-readonly">{{ t(annotationsWritable ? 'ledger.frozen' : viewOnly(record) ? 'docflow.recordLockedForYou' : postedNoticeKey(schema, storedStatus, manualTraceOpen)) }}</div>
     <div v-else-if="workflowLocked" class="text-warning" data-testid="workflow-readonly">
       <!-- 狀態欄位看不到時 schema 不帶狀態機：提示不帶狀態或原因（gr1 P1-05、fl1 R5） -->
       {{ stateEditLocked && !isReadOnlyState(workflow, storedStatus) ? t(workflow ? 'docflow.stateLockedForYou' : 'docflow.recordLockedForYou')

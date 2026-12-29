@@ -42,7 +42,7 @@ import type { DeleteBlocked, RecordConversion } from 'src/domain/dynamic/types';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { amendTargets, canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
-import { accessLocked, cancelledRecord, manualTraceRows, viewOnly, writableAnnotations } from 'src/presentation/dynamic/annotation-access';
+import { accessLocked, cancelledRecord, manualTraceRows, postedNoticeKey, viewOnly, writableAnnotations } from 'src/presentation/dynamic/annotation-access';
 import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -412,7 +412,7 @@ async function onDelete() {
       <div v-if="frozen" class="row items-center no-wrap q-mb-sm text-muted" data-testid="frozen-notice">
         <q-icon name="lock" class="q-mr-sm" />
         <!-- 編輯等級 none 時說「只能檢視」，不說「只能變更狀態」（第四次複審 M3） -->
-        <span>{{ t(cancelled ? 'docflow.cancelledReadOnly' : annotationOpen ? 'ledger.frozen' : viewOnly(recordQuery.data.value) ? 'docflow.recordLockedForYou' : 'ledger.frozenStatusOnly') }}</span>
+        <span>{{ t(cancelled ? 'docflow.cancelledReadOnly' : annotationOpen ? 'ledger.frozen' : viewOnly(recordQuery.data.value) ? 'docflow.recordLockedForYou' : postedNoticeKey(schema, currentState, manualTraceOpen)) }}</span>
       </div>
       <RecordLedger v-if="schema.ledger && !grant" :record-id="recordId" :module-key="moduleKey" :period-locked="!!periodLock" />
       <RecordConversions v-if="!grant" :record-id="recordId" :closed="schema.readOnly" />

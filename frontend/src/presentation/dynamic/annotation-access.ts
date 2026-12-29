@@ -1,5 +1,6 @@
 import { isAnnotationField, isCancelledState } from 'src/domain/dynamic/annotation';
 import { derivedLocks, fromUserLocks, lockedFillKeys } from 'src/domain/dynamic/fill';
+import { canAdvance } from 'src/domain/dynamic/workflow';
 import type { RuleState } from 'src/domain/dynamic/rule-engine';
 import type { DynamicRecord, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
 import { isWritable, ruleStateOf } from './rule-state';
@@ -56,6 +57,15 @@ export function accessLocked(record: DynamicRecord | undefined): boolean {
 /** 後端說這筆沒有任何可執行的編輯（I-17 none）：提示改說「只能檢視」，優先於「已記帳：只能變更狀態」（第四次複審 M3）。 */
 export function viewOnly(record: DynamicRecord | undefined): boolean {
   return record?.editAccess === 'none';
+}
+
+/**
+ * 已記帳、沒有可補欄位的橫幅（#564）：明細還有履約手記可改（<paramref>manualTraceOpen</paramref>）時寫實，不說「只能變更狀態」。
+ * 看不到狀態欄位（schema 不帶狀態機）時照舊用一般提示（fl1 I-15、I-17）。
+ */
+export function postedNoticeKey(schema: ModuleSchema, state: unknown, manualTraceOpen: boolean): string {
+  if (!schema.workflow || !manualTraceOpen) return 'ledger.frozenStatusOnly';
+  return canAdvance(schema.workflow, state) ? 'ledger.frozenStatusOrTrace' : 'ledger.frozenTraceOnly';
 }
 
 /**

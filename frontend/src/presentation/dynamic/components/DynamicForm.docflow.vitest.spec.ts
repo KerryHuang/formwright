@@ -207,6 +207,21 @@ describe('DynamicForm workflow', () => {
     expect(none.find('[data-testid="frozen-readonly"]').text()).toBe(zhTW.docflow.recordLockedForYou);
   });
 
+  it('#564 表單橫幅：只剩履約手記可改時寫實；還能轉狀態時兩者都寫', async () => {
+    const qty = text(21, '已出貨量');
+    const details = [{ moduleKey: 'm-line', name: { 'zh-TW': '明細' }, parentFieldId: 20, parentFieldKey: 'f_20', titleFieldKey: null, fields: [qty], rules: [] }];
+    const lines = { 'm-line': [{ ...record('opt_11'), id: 71, moduleKey: 'm-line', values: { f_21: '1' }, manualTraceFields: ['f_21'] }] };
+    const posted = { ...record('opt_11'), frozenByEffects: true, editAccess: 'limited' as const, details: lines };
+    const banner = async (s: ModuleSchema) => {
+      const w = mountForm({ schema: s, mode: 'edit', record: posted });
+      await flushPromises();
+      return w.find('[data-testid="frozen-readonly"]').text();
+    };
+    expect(await banner(schema({ workflow: { ...workflow, transitions: [] }, details }))).toBe(zhTW.ledger.frozenTraceOnly);
+    expect(await banner(schema({ workflow, details }))).toBe(zhTW.ledger.frozenStatusOrTrace);
+    expect(await banner(schema({ details }))).toBe(zhTW.ledger.frozenStatusOnly);
+  });
+
   it('a posted record without a state machine has nothing to save', async () => {
     const w = mountForm({ mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
     await flushPromises();
