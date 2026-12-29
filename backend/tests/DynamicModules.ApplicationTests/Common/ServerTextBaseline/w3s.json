@@ -1,0 +1,8 @@
+{
+  "TaskCommentTotalTooLarge": {
+    "zh-TW": "一次上傳的附件合計不能超過 {0} MB（最多 {1} 個檔，每個 {2} MB）",
+    "en-US": "Attachments sent at once cannot exceed {0} MB in total (up to {1} files, {2} MB each)",
+    "th": "ไฟล์แนบที่ส่งในครั้งเดียวรวมกันต้องไม่เกิน {0} MB (สูงสุด {1} ไฟล์ ไฟล์ละ {2} MB)",
+    "vi": "Tệp đính kèm gửi một lần không được vượt quá {0} MB tổng cộng (tối đa {1} tệp, mỗi tệp {2} MB)"
+  }
+}

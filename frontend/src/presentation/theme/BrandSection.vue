@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useFileTooBig } from 'src/components/framework/useFileTooBig';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSaveBrandLogo } from 'src/application/dynamic/queries/theme-queries';
@@ -24,6 +25,7 @@ const LOGOS: { variant: LogoVariant; label: string }[] = [
   { variant: 'dark', label: 'theme.logoDark' },
 ];
 const hasLogo = (v: LogoVariant) => (v === 'light' ? props.brand?.hasLogoLight : props.brand?.hasLogoDark) === true;
+const fileTooBig = useFileTooBig();
 const logoHint = computed(() => {
   const l = identity.nameLimits;
   return l ? t('theme.logoHint', { size: `${l.brandLogoBytes / 1024} KB`, px: l.brandLogoEdge }) : '';
@@ -45,7 +47,10 @@ function onPick(e: Event) {
   const input = e.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = ''; // 同一個檔再選一次也要觸發
-  if (file) run(picking.value, file);
+  if (!file) return;
+  const tooBig = fileTooBig(file, identity.nameLimits?.brandLogoBytes);
+  if (tooBig) logoError.value = { variant: picking.value, message: tooBig };
+  else run(picking.value, file);
 }
 function run(variant: LogoVariant, file: File | null) {
   logoError.value = null;

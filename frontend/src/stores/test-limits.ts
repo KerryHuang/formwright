@@ -7,4 +7,5 @@ export const TEST_LIMITS: NameLimits = {
   taskTitle: 200, taskDescription: 4000, taskRuleName: 200, commentBody: 4000, recordSearch: 100, printTemplateKey: 40, siteName: 100, boardCardFields: 6, comparePeriods: 12, decimalScale: 6, tolerancePercent: 100,
   departmentCode: 40, taskCode: 40,
   brandLogoBytes: 524288, brandLogoEdge: 2000,
+  appPackageBytes: 1048576, templateBytes: 1048576,
 };

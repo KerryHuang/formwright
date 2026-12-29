@@ -10,6 +10,8 @@ import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type OpenPreview } from 'src/services/api/dynamic-api';
 import AppsPage from './AppsPage.vue';
+import { useIdentityStore } from 'src/stores/use-identity-store';
+import { TEST_LIMITS } from 'src/stores/test-limits';
 
 vi.mock('src/services/api/dynamic-api', () => ({
   dynamicApi: {
@@ -519,5 +521,26 @@ describe('AppsPage', () => {
     expect(row.querySelector('[data-testid="app-status"]')!.textContent).toContain(zhTW.apps.status.none);
     expect(row.querySelector('[data-testid="app-open"]')).not.toBeNull();
     expect(row.querySelector('[data-testid="app-delete"]')).toBeNull();
+  });
+});
+
+// #592 驗收 4
+describe('AppsPage 匯入大小上限', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => { mounted?.unmount(); document.body.innerHTML = ''; });
+
+  it('超過上限的積木包不讀不送，直接說明上限', async () => {
+    await mountPage([], []);
+    useIdentityStore(mounted!.vm.$.appContext.config.globalProperties.$pinia).nameLimits = { ...TEST_LIMITS, appPackageBytes: 1024 };
+    const notify = vi.spyOn(mounted!.findComponent(AppsPage).vm.$q, 'notify');
+    const input = q('apps-file') as unknown as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File(['x'.repeat(1025)], 'big.app.json')] });
+    input.dispatchEvent(new Event('change'));
+    await flushPromises();
+    expect(api.importAppPackage).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: '「big.app.json」超過大小上限（1 KB）' }));
   });
 });

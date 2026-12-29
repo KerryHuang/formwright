@@ -1,5 +1,6 @@
 using System.Globalization;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Commands.ImportTemplate;
 using DynamicModules.Application.Dynamic.TemplateService.Commands.InstantiateTemplate;
 using DynamicModules.Application.Dynamic.TemplateService.Queries.ExportTemplate;
@@ -25,7 +26,7 @@ public class TemplatesController(IMediator mediator) : ControllerBase
         .ToActionResult(this);
 
     [HttpPost("templates/import")]
-    [RequestSizeLimit(1024 * 1024)]
+    [TypeFilter(typeof(RawBodyLimitFilter), Arguments = [TemplateJson.MaxBytes])]
     public async Task<IActionResult> Import()
     {
         using var reader = new StreamReader(Request.Body);

@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
 import { useImportWorkCalendar } from 'src/application/dynamic/queries/work-calendar-queries';
+import { useFileTooBig } from 'src/components/framework/useFileTooBig';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import type { CalendarImportResult } from 'src/domain/dynamic/work-calendar-types';
 import type { ApiError } from 'src/services/api/http';
@@ -15,6 +17,9 @@ const { t } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
 const run = useImportWorkCalendar();
+const policies = useEffectivePolicies(() => null);
+const fileTooBig = useFileTooBig();
+const tooBig = ref<string>();
 
 const file = ref<File | null>(null);
 const current = ref<{ file: File; result: CalendarImportResult } | null>(null);
@@ -32,8 +37,9 @@ async function loadPreview(f: File | null): Promise<boolean> {
   const id = ++seq;
   file.value = f;
   current.value = null;
-  previewing.value = !!f;
-  if (!f) return false;
+  tooBig.value = f ? fileTooBig(f, policies.data.value?.values?.['import.maxFileBytes'] as number | undefined) : undefined;
+  previewing.value = !!f && !tooBig.value;
+  if (!f || tooBig.value) return false;
   try {
     const result = await run.mutateAsync({ file: f });
     if (id !== seq) return false;
@@ -86,6 +92,7 @@ async function commit() {
         >
           <template #prepend><q-icon name="upload_file" /></template>
         </q-file>
+        <div v-if="tooBig" class="text-negative wrap-anywhere" role="alert" data-testid="calendar-import-too-big">{{ tooBig }}</div>
         <q-banner v-if="stale" dense rounded class="bg-warning-soft" role="status" data-testid="calendar-import-stale">
           {{ t('workCalendar.importStale') }}
         </q-banner>

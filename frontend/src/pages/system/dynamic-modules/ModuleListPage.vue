@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useFileTooBig } from 'src/components/framework/useFileTooBig';
 import { Notify, useQuasar, type QTableColumn } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -73,10 +74,17 @@ const templateDialog = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 const importErrors = ref<string[]>([]);
 const importTemplate = useImportTemplate();
+const fileTooBig = useFileTooBig();
 async function onFile(ev: Event) {
   const input = ev.target as HTMLInputElement;
   const file = input.files?.[0];
   if (!file) return;
+  const tooBig = fileTooBig(file, identity.nameLimits?.templateBytes);
+  if (tooBig) {
+    input.value = '';
+    Notify.create({ type: 'negative', message: tooBig });
+    return;
+  }
   const text = await file.text();
   input.value = '';
   importTemplate.mutate(text, {

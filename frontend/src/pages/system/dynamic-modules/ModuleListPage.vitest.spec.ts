@@ -355,6 +355,17 @@ describe('ModuleListPage templates', () => {
     w.unmount();
   });
 
+  // #592 驗收 4
+  it('超過上限的範本不讀不送，直接說明上限', async () => {
+    const w = await mountPage();
+    useIdentityStore(w.vm.$.appContext.config.globalProperties.$pinia).setNameLimits({ ...TEST_LIMITS, templateBytes: 1024 });
+    const notify = vi.spyOn(quasar.Notify, 'create');
+    await pickFile('x'.repeat(1025));
+    expect(api.importTemplate).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: '「t.json」超過大小上限（1 KB）' }));
+    w.unmount();
+  });
+
   it('lists the template validation messages on 400', async () => {
     const w = await mountPage();
     api.importTemplate.mockRejectedValue({ status: 400, errors: { template: ['缺少 key', '模組重複'] } });

@@ -239,6 +239,16 @@ describe('AppearancePage', () => {
       expect(q('brand-logo-light')!.querySelector('img')).toBeNull();
     });
 
+    // #592 驗收 4
+    it('Logo 超過上限時不上傳，在那一張下面說明上限', async () => {
+      const pinia = createPinia();
+      useIdentityStore(pinia).nameLimits = { ...TEST_LIMITS, brandLogoBytes: 1024 };
+      await mountPage({ pinia });
+      await choose('light', new File(['x'.repeat(1025)], 'big.png', { type: 'image/png' }));
+      expect(api.uploadBrandLogo).not.toHaveBeenCalled();
+      expect(q('brand-logo-light')!.querySelector('[data-testid="brand-logo-error"]')!.textContent).toBe('「big.png」超過大小上限（1 KB）');
+    });
+
     it('上傳被擋：顯示後端訊息在那一張下面，原本的設定不變', async () => {
       api.uploadBrandLogo.mockRejectedValue({ status: 400, errors: { file: ['Logo 只接受 PNG、JPEG、WebP'] } });
       await mountPage();

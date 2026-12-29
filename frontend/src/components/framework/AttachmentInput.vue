@@ -2,8 +2,10 @@
 import { computed, inject, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AttachmentLink from 'src/components/framework/AttachmentLink.vue';
+import { useFileTooBig } from 'src/components/framework/useFileTooBig';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useAttachmentSettings } from 'src/application/dynamic/queries/attachment-queries';
+import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
 import { formatBytes } from 'src/domain/format-bytes';
 import type { AttachmentFile } from 'src/domain/dynamic/types';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
@@ -26,6 +28,10 @@ const { t, locale } = useI18n();
 const notifyError = useNotifyError();
 const context = inject(attachmentContextKey, undefined);
 const settings = useAttachmentSettings();
+// 上限可逐模組設定，取該模組的生效值（settings.maxBytes 只是全系統值）
+const policies = useEffectivePolicies(() => context?.moduleKey ?? null);
+const fileTooBig = useFileTooBig();
+const tooBig = ref<string>();
 const busy = ref(false);
 const picker = ref<HTMLInputElement>();
 
@@ -42,6 +48,8 @@ async function onPick(e: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file || recordId.value === null) return;
+  tooBig.value = fileTooBig(file, policies.data.value?.values?.['attachment.maxFileBytes'] as number | undefined);
+  if (tooBig.value) return;
   busy.value = true;
   try {
     const { rowVersion, ...uploaded } = await dynamicApi.uploadAttachment(recordId.value, props.fieldId, file);
@@ -87,6 +95,7 @@ const remove = (id: string) => emit('update:modelValue', files.value.filter((f) 
       <div v-else-if="canUpload && uploadOff" class="text-caption text-warning" data-testid="attachment-upload-off">{{ reason }}</div>
       <div v-else-if="!context || recordId === null" class="text-caption text-muted">{{ t('attachment.saveFirst') }}</div>
     </template>
+    <div v-if="tooBig" class="text-negative text-caption" role="alert" data-testid="attachment-too-big">{{ tooBig }}</div>
     <div v-if="error" class="text-negative text-caption">{{ error }}</div>
   </div>
 </template>

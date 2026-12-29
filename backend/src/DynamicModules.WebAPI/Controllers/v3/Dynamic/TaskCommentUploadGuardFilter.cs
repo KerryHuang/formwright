@@ -10,7 +10,7 @@ namespace DynamicModules.WebAPI.Controllers.v3.Dynamic;
 /// <summary>
 /// 帶附件的留言（multipart）的 resource filter，在 model binding 收進檔案之前執行：上傳關閉回 409；
 /// 先驗任務存取（看不到或不存在 404、凍結 409）並取得任務所屬模組的上限；
-/// 主體超過「單檔上限 × 留言附件數上限 ＋ multipart 開銷」回 413 與「檔案不能超過 N MB」（chunked 讀到上限就停），比照記錄附件的 <see cref="UploadGuardFilter"/>。檔案個數、檔名與大小由處理器檢查。
+/// 主體超過「單檔上限 × 留言附件數上限 ＋ multipart 開銷」回 413 與合計上限的說明（chunked 讀到上限就停），比照記錄附件的 <see cref="UploadGuardFilter"/>。檔案個數、檔名與大小由處理器檢查。
 /// </summary>
 public sealed class TaskCommentUploadGuardFilter(AttachmentSettings settings, IMediator mediator) : IAsyncResourceFilter
 {
@@ -34,9 +34,11 @@ public sealed class TaskCommentUploadGuardFilter(AttachmentSettings settings, IM
             }
             if (check.Data is UploadBodyLimit fromCheck) limit = fromCheck;
         }
-        if (await UploadGuard.RejectTooLargeAsync(context.HttpContext, limit.MaxBytes, limit.Files) is { } tooLarge)
+        // 超過的是整個請求（合計），不是單一檔案，說明要講總量（#592）；單一檔案超過由處理器回欄位錯誤
+        var http = context.HttpContext;
+        if (UploadGuard.ApplyBodyLimit(http, limit.MaxBytes, limit.Files) is not null || await UploadGuard.ChunkedBodyTooLargeAsync(http))
         {
-            context.Result = tooLarge;
+            context.Result = UploadGuard.TooLarge(http, TaskMessages.AttachmentsTotalTooLarge(limit.MaxBytes, limit.Files));
             return;
         }
         await next();

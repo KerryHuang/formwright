@@ -2,7 +2,9 @@
 import { Notify, type QTableColumn } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
 import { useCommitImport } from 'src/application/dynamic/queries/records-queries';
+import { useFileTooBig } from 'src/components/framework/useFileTooBig';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ImportPreview, ImportRowError, ModuleSchema } from 'src/domain/dynamic/types';
 import { errorFor } from 'src/presentation/dynamic/designer/api-error';
@@ -15,6 +17,9 @@ const props = defineProps<{ schema: ModuleSchema; modelValue: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>();
 const { t, locale } = useI18n();
 const commit = useCommitImport();
+// 匯入上限是全系統政策（伺服器的匯入端點不看模組）
+const policies = useEffectivePolicies(() => null);
+const fileTooBig = useFileTooBig();
 
 const file = ref<File | null>(null);
 const preview = ref<ImportPreview>();
@@ -44,6 +49,8 @@ async function onFile(f: File | null) {
   reset();
   file.value = f;
   if (!f) return;
+  fileError.value = fileTooBig(f, policies.data.value?.values?.['import.maxFileBytes'] as number | undefined);
+  if (fileError.value) return;
   idempotencyKey = newIdempotencyKey();
   const mine = seq;
   loading.value = true;

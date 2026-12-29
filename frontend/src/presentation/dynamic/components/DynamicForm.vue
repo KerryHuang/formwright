@@ -54,6 +54,7 @@ const emit = defineEmits<{
 // Attachments can only be uploaded to a saved record, so the context exists only in edit mode.
 provide(attachmentContextKey, {
   get recordId() { return props.mode === 'edit' ? (props.record?.id ?? null) : null; },
+  get moduleKey() { return props.schema.key; },
   onUploaded: (rowVersion) => emit('rowVersion', rowVersion),
 });
 const { t, locale } = useI18n();

@@ -810,7 +810,9 @@ public static class MessageText
         ConditionFieldNotFilterable = nameof(ConditionFieldNotFilterable),
         ConditionOperatorUnsupported = nameof(ConditionOperatorUnsupported),
         ConditionValueInvalid = nameof(ConditionValueInvalid),
-        ConditionFieldRefTypeMismatch = nameof(ConditionFieldRefTypeMismatch);
+        ConditionFieldRefTypeMismatch = nameof(ConditionFieldRefTypeMismatch),
+        // w3s 上傳超限說明（#592）
+        TaskCommentTotalTooLarge = nameof(TaskCommentTotalTooLarge);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -3722,6 +3724,11 @@ public static class MessageText
         [PlanSettingTitle] = ("用這個欄位當標題", "this field as the title", "ฟิลด์นี้เป็นชื่อเรื่อง", "trường này làm tiêu đề"),
         [PlanOutputRestricted] = ("（無權限）", "(no access)", "(ไม่มีสิทธิ์)", "(không có quyền)"),
         [PlanOutputPartial] = ("{0}，另有 {1} 張無權限", "{0}, and {1} more without access", "{0} และอีก {1} ใบไม่มีสิทธิ์", "{0}, và {1} chứng từ khác không có quyền"),
+        // w3s 上傳超限說明（#592）；th、vi 為機器翻譯，待母語者校對
+        [TaskCommentTotalTooLarge] = ("一次上傳的附件合計不能超過 {0} MB（最多 {1} 個檔，每個 {2} MB）",
+            "Attachments sent at once cannot exceed {0} MB in total (up to {1} files, {2} MB each)",
+            "ไฟล์แนบที่ส่งในครั้งเดียวรวมกันต้องไม่เกิน {0} MB (สูงสุด {1} ไฟล์ ไฟล์ละ {2} MB)",
+            "Tệp đính kèm gửi một lần không được vượt quá {0} MB tổng cộng (tối đa {1} tệp, mỗi tệp {2} MB)"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

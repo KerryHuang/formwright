@@ -11,6 +11,9 @@ namespace DynamicModules.Application.Dynamic.TemplateService;
 /// <summary>範本檔的讀寫設定：camelCase、省略 null、FieldType 小寫、其他列舉 camelCase 字串（只收原字，見 <see cref="StrictEnumConverter"/>）。</summary>
 public static class TemplateJson
 {
+    /// <summary>範本匯入的請求上限（技術限制）；<c>GET /me</c> 帶給前端選檔時檢查（#592）。</summary>
+    public const int MaxBytes = 1024 * 1024;
+
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,

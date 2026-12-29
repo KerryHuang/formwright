@@ -1,3 +1,6 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.ImportService;
+
 namespace DynamicModules.Application.Dynamic.TaskService;
 
 public static class TaskMessages
@@ -15,6 +18,9 @@ public static class TaskMessages
     public const string CommentNotFound = "找不到留言";
     public const string SystemEntryNoWithdraw = "系統記錄不能撤回";
     public static string TooManyFiles(int max) => $"一則留言最多 {max} 個附件";
+    /// <summary>一次帶的附件合計超過請求上限（#592）：寫出總量、檔數與單檔上限。</summary>
+    public static MessageRef AttachmentsTotalTooLarge(long maxBytesPerFile, int files) => MessageRef.Of(MessageText.TaskCommentTotalTooLarge,
+        ImportMessages.Megabytes(maxBytesPerFile * files), files, ImportMessages.Megabytes(maxBytesPerFile));
     public const string AttachmentNotFound = "找不到附件";
     public const string Stale = "任務已被別人修改，已重新整理";
     public const string ExpectedVersionRequired = "缺少任務版本";

@@ -8,7 +8,7 @@ import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import ImportDialog from './ImportDialog.vue';
 
-vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { previewImport: vi.fn(), commitImport: vi.fn() } }));
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { previewImport: vi.fn(), commitImport: vi.fn(), getEffectivePolicies: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
 
 const schema = {
@@ -146,6 +146,26 @@ describe('ImportDialog', () => {
     const w = await open();
     await pickFile(w);
     expect($('import-file-error')!.textContent).toContain('請把檔案存成 UTF-8 的 CSV');
+    expect(confirmBtn().disabled).toBe(true);
+  });
+});
+
+// #592 驗收 4：CSV 超過匯入上限時，選檔就說明、不送出
+describe('ImportDialog 大小上限', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    for (const w of mounted.splice(0)) w.unmount();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    api.getEffectivePolicies.mockResolvedValue({ moduleKey: null, values: { 'import.maxFileBytes': 1024 }, locales: [] } as never);
+  });
+
+  it('超過上限的檔不送預覽，畫面寫出上限', async () => {
+    const w = await open();
+    const big = file('big.csv');
+    Object.defineProperty(big, 'size', { value: 1025 });
+    await pickFile(w, big);
+    expect(api.previewImport).not.toHaveBeenCalled();
+    expect($('import-file-error')!.textContent).toBe('「big.csv」超過大小上限（1 KB）');
     expect(confirmBtn().disabled).toBe(true);
   });
 });

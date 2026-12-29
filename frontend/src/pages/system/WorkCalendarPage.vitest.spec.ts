@@ -31,7 +31,7 @@ const preview: CalendarImportResult = {
   errors: [{ line: 5, message: '第 5 列：日期格式不對' }], unchanged: 1, skipped: 3, fingerprint: 'fp1',
 };
 
-async function mountPage(data: WorkCalendar, admin = true, importReply: (c: Call) => unknown = () => preview) {
+async function mountPage(data: WorkCalendar, admin = true, importReply: (c: Call) => unknown = () => preview, maxImportBytes = 1048576) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useIdentityStore().setSession(admin ? 'admin' : 'sales01');
@@ -39,6 +39,7 @@ async function mountPage(data: WorkCalendar, admin = true, importReply: (c: Call
     if (c.url === '/me') return { userId: 'x', isSystemAdmin: admin, designer: { read: false } };
     if (c.url === '/work-calendar' && c.method === 'get') return data;
     if (c.url === '/work-calendar/import') return importReply(c);
+    if (c.url === '/policies/effective') return { moduleKey: null, values: { 'import.maxFileBytes': maxImportBytes }, locales: [] };
     return {};
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -256,5 +257,20 @@ describe('WorkCalendarPage', () => {
     expect(q('work-calendar-day-2025-12-29')).toBeNull();
     expect(q('work-calendar-day-2026-01-01')?.textContent).toContain('元旦');
     w.unmount();
+  });
+});
+
+// #592 驗收 4
+describe('行事曆匯入大小上限', () => {
+  it('超過上限的檔不送預覽，畫面寫出上限', async () => {
+    const w = await mountPage(calendar(), true, () => preview, 1024);
+    q('work-calendar-import')!.click();
+    await flushPromises();
+    w.findComponent(quasar.QFile).vm.$emit('update:modelValue', new File(['x'.repeat(1025)], 'cal.csv', { type: 'text/csv' }));
+    await flushPromises();
+    expect(calls.some((c) => c.url === '/work-calendar/import')).toBe(false);
+    expect(q('calendar-import-too-big')?.textContent).toContain('「cal.csv」超過大小上限（1 KB）');
+    w.unmount();
+    document.body.innerHTML = '';
   });
 });

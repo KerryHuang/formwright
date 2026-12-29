@@ -22,9 +22,9 @@ public class AppsController(IMediator mediator) : ControllerBase
     [HttpGet("apps/packages")]
     public async Task<IActionResult> Packages() => (await mediator.Send(new GetAppPackagesRequest())).ToActionResult(this);
 
-    /// <summary>1 MiB 以上在讀取本文前就回 413（RequestSizeLimit）。</summary>
+    /// <summary>1 MiB 以上回 413 與說明（<see cref="RawBodyLimitFilter"/>），不進處理器。</summary>
     [HttpPost("apps/packages/import")]
-    [RequestSizeLimit(AppJson.MaxBytes)]
+    [TypeFilter(typeof(RawBodyLimitFilter), Arguments = [AppJson.MaxBytes])]
     public async Task<IActionResult> Import()
     {
         using var buffer = new MemoryStream();

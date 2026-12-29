@@ -67,7 +67,7 @@ public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int Tas
     int ReportRangeN, int TaskAssignees, int TaskKeyword, int TaskOffsetDays, int ConditionListItems, int SortFields,
     int TaskTitle, int TaskDescription, int TaskRuleName, int CommentBody, int RecordSearch, int PrintTemplateKey, int SiteName,
     int BoardCardFields, int ComparePeriods, int DecimalScale, int TolerancePercent, int BrandLogoBytes, int BrandLogoEdge,
-    int DepartmentCode, int TaskCode)
+    int DepartmentCode, int TaskCode, int AppPackageBytes, int TemplateBytes)
 {
     public static NameLimitsResponse Current { get; } = new(ReportService.Data.ReportRules.MaxNameLength,
         DashboardService.Data.DashboardRules.MaxTitleLength, TaskViewService.TaskViewRules.MaxName,
@@ -92,7 +92,9 @@ public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int Tas
         DynamicModules.Domain.Branding.LogoImage.MaxBytes,
         DynamicModules.Domain.Branding.LogoImage.MaxEdge,
         DynamicModules.Domain.Text.CodeFormats.ItemCodeMax,
-        DynamicModules.Domain.Text.CodeFormats.MemberCodeMax);
+        DynamicModules.Domain.Text.CodeFormats.MemberCodeMax,
+        AppService.AppJson.MaxBytes,
+        TemplateService.TemplateJson.MaxBytes);
 }
 
 /// <summary>

@@ -768,6 +768,8 @@ export interface NameLimits {
   taskCode: number;
   /** 客戶 Logo 的檔案大小（位元組）與長邊像素（階段 5 設計 §11.1）。 */
   brandLogoBytes: number;
+  appPackageBytes: number;
+  templateBytes: number;
   brandLogoEdge: number;
 }
 

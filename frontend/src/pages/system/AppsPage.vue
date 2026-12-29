@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useFileTooBig } from 'src/components/framework/useFileTooBig';
 import { useQuasar } from 'quasar';
 import { useQuery } from '@tanstack/vue-query';
 import { computed, ref } from 'vue';
@@ -41,11 +43,18 @@ const statusColor = (s: AppPackageSummary['status']) => (s === 'Open' ? 'positiv
 
 // ── 匯入 ──
 const fileInput = ref<HTMLInputElement | null>(null);
+const identity = useIdentityStore();
+const fileTooBig = useFileTooBig();
 async function onFile(ev: Event) {
   const input = ev.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
+  const tooBig = fileTooBig(file, identity.nameLimits?.appPackageBytes);
+  if (tooBig) {
+    $q.notify({ type: 'negative', message: tooBig });
+    return;
+  }
   importPackage.mutate(await file.text(), {
     onSuccess: (r) => {
       $q.notify({ type: 'positive', message: t(r.merged ? 'apps.merged' : 'apps.imported') });

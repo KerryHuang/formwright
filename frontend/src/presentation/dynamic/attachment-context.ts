@@ -6,6 +6,8 @@ import type { InjectionKey } from 'vue';
  */
 export interface AttachmentContext {
   recordId: number | null;
+  /** 記錄所屬模組：附件大小上限可逐模組設定（#592）。 */
+  moduleKey?: string;
   onUploaded(rowVersion: string): void;
 }
 

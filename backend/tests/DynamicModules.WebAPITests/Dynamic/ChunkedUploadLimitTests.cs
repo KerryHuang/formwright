@@ -28,7 +28,12 @@ public sealed class ChunkedUploadLimitTests : IDisposable
     public static TheoryData<string, bool, bool, string, string> Entries()
     {
         var data = new TheoryData<string, bool, bool, string, string>();
-        foreach (var entry in new[] { "record", "comment", "pack" })
+        // #592 驗收 1：留言超過的是「合計」，不是單檔，要有自己的說明
+        data.Add("comment", false, false, "zh-TW", "一次上傳的附件合計不能超過 5 MB（最多 5 個檔，每個 1 MB）");
+        data.Add("comment", true, false, "zh-TW", "一次上傳的附件合計不能超過 5 MB（最多 5 個檔，每個 1 MB）");
+        data.Add("comment", true, true, "zh-TW", "一次上傳的附件合計不能超過 5 MB（最多 5 個檔，每個 1 MB）");
+        data.Add("comment", true, false, "en-US", "Attachments sent at once cannot exceed 5 MB in total (up to 5 files, 1 MB each)");
+        foreach (var entry in new[] { "record", "pack" })
         {
             data.Add(entry, false, false, "zh-TW", "檔案不能超過 1 MB");
             data.Add(entry, true, false, "zh-TW", "檔案不能超過 1 MB");
@@ -60,6 +65,52 @@ public sealed class ChunkedUploadLimitTests : IDisposable
         (await JsonOf(res)).GetProperty("message").GetString().Should().Be(expected);
         _app.BodyBytesRead.Should().BeLessThan(Huge / 2);
         DiskFiles().Should().BeEmpty();
+    }
+
+    /// <summary>#592 驗收 2：積木包與範本匯入超限回 413 與共用的說明，有 Content-Length、chunked 都一樣。</summary>
+    [Theory]
+    [InlineData("apps/packages/import", false, "zh-TW", "檔案不能超過 1 MB")]
+    [InlineData("apps/packages/import", true, "en-US", "The file cannot be larger than 1 MB")]
+    [InlineData("templates/import", false, "zh-TW", "檔案不能超過 1 MB")]
+    [InlineData("templates/import", true, "zh-TW", "檔案不能超過 1 MB")]
+    public async Task HugeJsonImport_413WithMessage(string path, bool chunked, string locale, string expected)
+    {
+        var admin = _app.AsUser();
+        _app.ResetBodyCount();
+        var res = await admin.SendAsync(JsonImport(path, Huge, chunked, locale));
+
+        res.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, await res.Content.ReadAsStringAsync());
+        (await JsonOf(res)).GetProperty("message").GetString().Should().Be(expected);
+        _app.BodyBytesRead.Should().BeLessThan(Huge / 2);
+    }
+
+    /// <summary>上限內的 chunked 匯入照舊交給處理器（內容不是合法檔案：400）。</summary>
+    [Theory]
+    [InlineData("apps/packages/import")]
+    [InlineData("templates/import")]
+    public async Task ChunkedJsonImport_WithinTheLimit_ReachesTheHandler(string path)
+    {
+        var res = await _app.AsUser().SendAsync(JsonImport(path, 1000, chunked: true, "zh-TW"));
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>#592 驗收 4：前端選檔時的上限由 GET /me 帶出。</summary>
+    [Fact]
+    public async Task Me_Limits_CarryJsonImportLimits()
+    {
+        var limits = (await JsonOf(await _app.AsUser().GetAsync($"{Base}/me"))).GetProperty("limits");
+        limits.GetProperty("appPackageBytes").GetInt32().Should().Be(Mb);
+        limits.GetProperty("templateBytes").GetInt32().Should().Be(Mb);
+    }
+
+    private static HttpRequestMessage JsonImport(string path, int size, bool chunked, string locale)
+    {
+        HttpContent body = chunked ? new ChunkedContent(size) : new ByteArrayContent(new byte[size]);
+        body.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/{path}") { Content = body };
+        req.Headers.TransferEncodingChunked = chunked;
+        req.Headers.Add("X-Locale", locale);
+        return req;
     }
 
     [Theory]

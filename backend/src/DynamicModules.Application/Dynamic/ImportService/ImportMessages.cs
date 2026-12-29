@@ -9,6 +9,8 @@ public static class ImportMessages
     public static string TooManyRows(int max) => $"一次最多匯入 {max} 筆";
 
     /// <summary>以 MB 顯示（1048576 → 1 MB、524288 → 0.5 MB）；上限小到兩位小數會變成 0 時多顯示幾位（2048 → 0.001953 MB）。</summary>
-    public static MessageRef FileTooLarge(long maxBytes) =>
-        MessageRef.Of(MessageText.ImportFileTooLarge, (maxBytes / 1048576m).ToString(maxBytes < 10486 ? "0.######" : "0.##", CultureInfo.InvariantCulture));
+    public static MessageRef FileTooLarge(long maxBytes) => MessageRef.Of(MessageText.ImportFileTooLarge, Megabytes(maxBytes));
+
+    public static string Megabytes(long bytes) =>
+        (bytes / 1048576m).ToString(bytes < 10486 ? "0.######" : "0.##", CultureInfo.InvariantCulture);
 }
