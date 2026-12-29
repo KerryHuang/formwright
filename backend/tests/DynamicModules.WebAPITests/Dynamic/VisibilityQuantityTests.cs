@@ -376,4 +376,54 @@ internal static class VisibilityTestKit
         return await client.PutAsJsonAsync($"{Base}/records/{row.GetProperty("id").GetInt64()}",
             new { values = new Dictionary<string, object?> { [title] = "連鎖（改）" }, rowVersion = row.GetProperty("rowVersion").GetString() });
     }
+
+    /// <summary>
+    /// 幫模組加狀態欄位（草稿→已核准要簽核），一關由 <paramref name="approver"/> 簽、可改 <paramref name="editable"/> 欄位。
+    /// 回傳「管理者送簽某一筆」：得到以那一關任務帶值同意（或同意並加簽給 sales01）的函式。
+    /// </summary>
+    public static async Task<Func<long, Task<Func<HttpClient, Dictionary<string, object?>, bool, Task<HttpResponseMessage>>>>> ApprovalAsync(
+        HttpClient admin, string module, string approver, params long[] editable)
+    {
+        static Dictionary<string, string> Zh(string text) => new() { ["zh-TW"] = text };
+        async Task Ok(Task<HttpResponseMessage> sent)
+        {
+            var res = await sent;
+            res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync());
+        }
+        var status = await AddField(admin, module, "enum");
+        async Task<long> Option(string label) => (await JsonOf(await admin.PostAsJsonAsync($"{Base}/fields/{status.Id}/options",
+            new { label = Zh(label), color = (string?)null }))).GetProperty("id").GetInt64();
+        var (draft, done) = (await Option("草稿"), await Option("已核准"));
+        object Workflow(bool approval) => new
+        {
+            statusFieldId = status.Id, initialOptionId = draft,
+            states = new object[] { new { optionId = draft }, new { optionId = done } },
+            transitions = new[] { new { from = draft, to = done, groupIds = Array.Empty<long>(), approval = approval ? new { required = true, noMatch = "block" } : null } }
+        };
+        await Ok(admin.PutAsJsonAsync($"{Base}/modules/{module}/workflow", Workflow(false)));
+        await Ok(admin.PostAsJsonAsync($"{Base}/approval-flows?module={module}", new
+        {
+            key = "f-" + Guid.NewGuid().ToString("N")[..8], name = Zh("流程"), toOptionId = done, priority = 1, active = true,
+            definition = new
+            {
+                shape = "sequence",
+                stages = new[] { new { code = "lead", name = Zh("主管"), approvers = new { source = "users", userIds = new[] { approver } }, mode = "any", editableFields = editable, onEmpty = "fallback" } }
+            }
+        }));
+        await Ok(admin.PutAsJsonAsync($"{Base}/modules/{module}/workflow", Workflow(true)));
+        return async id =>
+        {
+            var saved = await JsonOf(await admin.GetAsync($"{Base}/records/{id}"));
+            await Ok(admin.PostAsJsonAsync($"{Base}/records/{id}/approval/submit", new { to = done, recordRowVersion = saved.GetProperty("rowVersion").GetString() }));
+            return async (client, values, addSign) =>
+            {
+                var current = (await JsonOf(await admin.GetAsync($"{Base}/records/{id}/approval"))).GetProperty("current");
+                var task = current.GetProperty("stages")[0].GetProperty("tasks")[0].GetProperty("id").GetInt64();
+                var rowVersion = current.GetProperty("rowVersion").GetString();
+                return addSign
+                    ? await client.PostAsJsonAsync($"{Base}/approval-tasks/{task}/add-sign", new { rowVersion, values, userIds = new[] { "sales01" }, mode = "any" })
+                    : await client.PostAsJsonAsync($"{Base}/approval-tasks/{task}/approve", new { rowVersion, values });
+            };
+        };
+    }
 }

@@ -40,7 +40,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
     public async Task<Outcome> ApplyAsync(
         Module module, long? recordId, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
         IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, CancellationToken ct,
-        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null, Func<Field, bool>? canSee = null)
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null, Func<Field, bool>? canSee = null, IReadOnlySet<string>? operatorKeys = null)
     {
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
         var picks = fields.Where(f => f.Type == FieldType.Reference && (f.Config.LinePick is not null || DeriveMaps(f, fields).Count > 0)).ToList();
@@ -93,7 +93,8 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
                 continue;
             }
 
-            var asSystem = requestSystemKeys?.Contains(field.Key) == true;
+            // 略過唯讀的鍵不等於系統產生的值：人送來的（簽核人改可編輯欄位）照送的人判斷（vg1 設計 §7.3）
+            var asSystem = requestSystemKeys?.Contains(field.Key) == true && operatorKeys?.Contains(field.Key) != true;
             var mine = await MatchValuesAsync(field, fields, input, previous, headerOf);
             var (picked, denied) = long.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var lineId)
                 ? await selector.SelectableAsync(field, lineId, asSystem, ct, mine) : (null, false);

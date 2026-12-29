@@ -186,14 +186,18 @@ public sealed class ApprovalApprover(
         var editable = (stageDef?.EditableFields ?? []).Select(id => $"f_{id}").ToHashSet();
         var outside = values.Keys.Where(k => !editable.Contains(k)).ToList();
         if (outside.Count > 0) return ServiceResult.Invalid(outside.ToDictionary(k => k, _ => new[] { ApprovalMessages.NotEditableField }));
-        if (values.Count > 0 && await BlockedKeysAsync(module, inst.RecordId, values.Keys, ct) is { Count: > 0 } blocked)
-            return ServiceResult.Invalid(blocked.ToDictionary(b => b.Key, b => new[] { b.Value }));
+        IReadOnlySet<long>? hidden = null;
+        if (values.Count > 0)
+        {
+            (var blocked, hidden) = await BlockedKeysAsync(module, inst.RecordId, values.Keys, ct);
+            if (blocked.Count > 0) return ServiceResult.Invalid(blocked.ToDictionary(b => b.Key, b => new[] { b.Value }));
+        }
 
         // 可編輯欄位的豁免：送出時的狀態是簽核鎖定狀態就不放行（設計 §8.5）
         if (values.Count > 0 && (module.Workflow is { } wf ? ApprovalRuntimeCheck.VerifyEditable(wf, inst.FromOptionId) : ApprovalMessages.NoWorkflowReason) is { } locked)
             return engine.RuntimeInvalid(inst, locked);
         // 先寫可編輯欄位，再用當下的記錄值重新比對路線（設計 §5.5 第 1 點、§8.2 第 1、2 步）
-        if (values.Count > 0 && await runner.RunAsync(inst, null, values, ct) is { IsSuccess: false } written) return written;
+        if (values.Count > 0 && await runner.RunAsync(inst, null, new ApproverValues(values, hidden!), ct) is { IsSuccess: false } written) return written;
         var current = await support.ValuesAsync(inst.RecordId, ct);
         var check = ApprovalRouter.Recheck(inst, runs, module, current, registry, time.Today, await modules.ListUserIdsAsync(ct), loaded!.Runtime);
         if (check.Undecidable is { } undecidable) return ServiceResult.Conflict(ApprovalMessages.FlowConditionUndecidable(undecidable.Name));
@@ -294,9 +298,9 @@ public sealed class ApprovalApprover(
     /// 這位簽核人不能寫的鍵（設計 §9.2「欄位對該簽核人隱藏時，不能編輯」；裁決 22 執行期；a4b4 審查 U3 加上唯讀）：隱藏回隱藏的訊息，
     /// 欄位例外唯讀或應用程式關閉而凍結回唯讀的訊息。與簽核檢視共用同一個來源（有 Read 用 Read、沒有用臨時讀取權、再沒有用自己的欄位例外；
     /// 見 ApprovalReadGrant.HiddenFieldIdsAsync／UnwritableFieldIdsAsync），所以畫面上列為可編輯的欄位，同意時一定能改；
-    /// 讀不到權限輸入時全部當成隱藏（fail closed）。
+    /// 讀不到權限輸入時全部當成隱藏（fail closed）。一併交出看不到的欄位，寫入時以他的可見性判斷；沒有被擋的鍵時一定有值。
     /// </summary>
-    private async Task<Dictionary<string, MessageRef>> BlockedKeysAsync(Module module, long recordId, IEnumerable<string> keys, CancellationToken ct)
+    private async Task<(Dictionary<string, MessageRef> Blocked, IReadOnlySet<long>? Hidden)> BlockedKeysAsync(Module module, long recordId, IEnumerable<string> keys, CancellationToken ct)
     {
         var record = await records.GetAsync(recordId, ct);
         var read = module.IsReadable() ? (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions : null;
@@ -310,7 +314,7 @@ public sealed class ApprovalApprover(
             if (hidden is null || id is null || hidden.Contains(id.Value)) blocked[k] = ApprovalMessages.FieldHiddenForApprover;
             else if (unwritable is null || unwritable.Contains(id.Value)) blocked[k] = ApprovalMessages.FieldReadOnlyForApprover;
         }
-        return blocked;
+        return (blocked, hidden);
     }
 }
 

@@ -319,4 +319,130 @@ public sealed class VisibilityPickTests(TestApp app) : IClassFixture<TestApp>
             (await Write(user)).IsInvalid.Should().BeTrue(user);
         }
     }
+
+    private async Task<JsonElement?> SavedPickAsync(Rig r, long id) =>
+        (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values").TryGetProperty(r.Pick, out var v) && v.ValueKind != JsonValueKind.Null ? v : null;
+
+    /// <summary>VG-75：簽核人在可編輯欄位送的值是人送的，和一般存檔同一個判斷；同意、同意並加簽都一樣。</summary>
+    [Theory]
+    [MemberData(nameof(Conditions))]
+    public async Task VG75_ApproverPick_HiddenCondition_403_WhetherOrNotItMatches(string kase)
+    {
+        var r = await SetupAsync(kase);
+        var submit = await VisibilityTestKit.ApprovalAsync(_admin, r.Dst, KeeperUser, r.PickId);
+        var id = (await NewAsync(r.Dst, new() { [r.DstTitle] = "送簽單" })).GetProperty("id").GetInt64();
+        var approve = await submit(id);
+        foreach (var addSign in new[] { false, true })
+        {
+            Match(r, true);
+            var matching = await VisibilityTestKit.OutcomeAsync(await approve(_keeper, new() { [r.Pick] = r.LineId }, addSign));
+            Match(r, false);
+            var failing = await VisibilityTestKit.OutcomeAsync(await approve(_keeper, new() { [r.Pick] = r.LineId }, addSign));
+            matching.Should().StartWith("403").And.Contain(Reason);
+            failing.Should().Be(matching, "不論那一列符不符合都是同一個回應");
+        }
+        (await SavedPickAsync(r, id)).Should().BeNull();
+        (await approve(_keeper, [], false)).StatusCode.Should().Be(HttpStatusCode.OK, "不帶值照常同意");
+    }
+
+    [Fact]
+    public async Task VG75_ApproverPick_ViaRecordOutOfScope_403_AndInScopeIsSaved()
+    {
+        var r = await SetupAsync("both", hide: false);
+        VisibilityTestKit.OwnOnly(app, r.Kind, Warehouse);
+        var submit = await VisibilityTestKit.ApprovalAsync(_admin, r.Dst, KeeperUser, r.PickId);
+        var id = (await NewAsync(r.Dst, new() { [r.DstTitle] = "送簽單" })).GetProperty("id").GetInt64();
+        var approve = await submit(id);
+        (await VisibilityTestKit.OutcomeAsync(await approve(_keeper, new() { [r.Pick] = r.LineId }, false))).Should().StartWith("403").And.Contain(Reason);
+
+        VisibilityTestKit.OwnedBy(app, KeeperUser, r.KindA);
+        Match(r, false);
+        VisibilityTestKit.SetValue(app, r.KindA, r.Flag, JsonValue.Create($"opt_{r.FlagB}"));
+        (await approve(_keeper, new() { [r.Pick] = r.LineId }, false)).StatusCode.Should().Be(HttpStatusCode.BadRequest, "看得到條件、不符合：和一般存檔相同");
+        VisibilityTestKit.SetValue(app, r.KindA, r.Flag, JsonValue.Create($"opt_{r.FlagA}"));
+        (await approve(_keeper, new() { [r.Pick] = r.LineId }, false)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SavedPickAsync(r, id))!.Value.GetInt64().Should().Be(r.LineId);
+    }
+
+    /// <summary>
+    /// VG-76：來源明細的欄位簽核人看不到、目的欄位看得到時不帶入（同一般存檔）。帶得出來的值會改到簽核人沒送的欄位，由簽核後盾擋成 409，不在這裡驗。
+    /// </summary>
+    [Fact]
+    public async Task VG76_ApproverPick_DoesNotCopyValuesTheApproverCannotRead()
+    {
+        var r = await SetupAsync("guard", hide: false);
+        var secret = await AddField(_admin, r.Line, "text");
+        var copy = await AddField(_admin, r.Dst, "text");
+        Db(db =>
+        {
+            var pick = db.Set<Field>().Single(f => f.Id == r.PickId);
+            pick.Config = pick.Config with { Derive = [new FillMapping(secret.Id, copy.Id)] };
+        });
+        VisibilityTestKit.SetValue(app, r.LineId, secret.Key, JsonValue.Create("機密"));
+        VisibilityTestKit.HideField(app, secret.Id, Warehouse);
+        var submit = await VisibilityTestKit.ApprovalAsync(_admin, r.Dst, KeeperUser, r.PickId);
+        var id = (await NewAsync(r.Dst, new() { [r.DstTitle] = "送簽單" })).GetProperty("id").GetInt64();
+        (await (await submit(id))(_keeper, new() { [r.Pick] = r.LineId }, false)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var stored = (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values");
+        var copied = stored.TryGetProperty(copy.Key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        copied.Should().BeNull();
+    }
+
+    /// <summary>VG-76：一般參照（含唯讀的）也一樣——範圍外的記錄和不存在同一個回應；唯讀追溯不收人送的值。</summary>
+    [Fact]
+    public async Task VG76_ApproverReference_IsJudgedByTheApprover()
+    {
+        var r = await SetupAsync("guard", hide: false);
+        var reference = await AddField(_admin, r.Dst, "reference", new { refTarget = new { kind = "module", key = r.Kind } });
+        var locked = await AddField(_admin, r.Dst, "reference", new { refTarget = new { kind = "module", key = r.Kind }, readOnly = true });
+        var trace = await AddField(_admin, r.Dst, "reference", new { refTarget = new { kind = "module", key = r.Src }, readOnly = true });
+        Db(db =>
+        {
+            var t = db.Set<Field>().Single(x => x.Id == trace.Id);
+            t.Config = t.Config with { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, r.Line), Relation = ReferenceRelation.LineTrace };
+        });
+        VisibilityTestKit.OwnOnly(app, r.Kind, Warehouse);
+        VisibilityTestKit.OwnedBy(app, KeeperUser, r.KindA);
+        var submit = await VisibilityTestKit.ApprovalAsync(_admin, r.Dst, KeeperUser, reference.Id, locked.Id, trace.Id);
+        var id = (await NewAsync(r.Dst, new() { [r.DstTitle] = "送簽單" })).GetProperty("id").GetInt64();
+        var approve = await submit(id);
+
+        async Task<string> Send(string key, long value) => await VisibilityTestKit.OutcomeAsync(await approve(_keeper, new() { [key] = value }, false));
+        foreach (var key in new[] { reference.Key, locked.Key })
+        {
+            var outside = await Send(key, r.KindB);
+            outside.Should().StartWith("400");
+            outside.Should().Be(await Send(key, 99_999_999), "範圍外和不存在分不出來");
+        }
+        var line = await Send(trace.Key, r.LineId);
+        line.Should().StartWith("400");
+        line.Should().Be(await Send(trace.Key, 99_999_999), "唯讀追溯只由系統寫入，不能拿來探測明細 id");
+
+        var ok = await approve(_keeper, new() { [reference.Key] = r.KindA, [locked.Key] = r.KindA }, false);
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        var stored = (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values");
+        stored.GetProperty(reference.Key).GetInt64().Should().Be(r.KindA);
+        stored.GetProperty(locked.Key).GetInt64().Should().Be(r.KindA, "唯讀欄位照樣略過唯讀");
+    }
+
+    [Fact]
+    public async Task VG76_ApproverReference_DoesNotFillValuesTheApproverCannotRead()
+    {
+        var r = await SetupAsync("guard", hide: false);
+        var (secret, copy) = (await AddField(_admin, r.Kind, "text"), await AddField(_admin, r.Dst, "text"));
+        var reference = await AddField(_admin, r.Dst, "reference", new { refTarget = new { kind = "module", key = r.Kind } });
+        Db(db =>
+        {
+            var f = db.Set<Field>().Single(x => x.Id == reference.Id);
+            f.Config = f.Config with { Fill = new FillConfig(FillConfig.Lock, [new FillMapping(secret.Id, copy.Id)]) };
+        });
+        VisibilityTestKit.SetValue(app, r.KindA, secret.Key, JsonValue.Create("機密"));
+        VisibilityTestKit.HideField(app, secret.Id, Warehouse);
+        var submit = await VisibilityTestKit.ApprovalAsync(_admin, r.Dst, KeeperUser, reference.Id);
+        var id = (await NewAsync(r.Dst, new() { [r.DstTitle] = "送簽單" })).GetProperty("id").GetInt64();
+        (await (await submit(id))(_keeper, new() { [reference.Key] = r.KindA }, false)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var stored = (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values");
+        stored.GetProperty(reference.Key).GetInt64().Should().Be(r.KindA);
+        (stored.TryGetProperty(copy.Key, out var v) && v.ValueKind == JsonValueKind.String).Should().BeFalse("看不到的來源值不帶入");
+    }
 }

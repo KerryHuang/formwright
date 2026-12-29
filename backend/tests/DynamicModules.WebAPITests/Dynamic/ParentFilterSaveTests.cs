@@ -342,9 +342,12 @@ public class ParentFilterSaveTests : IDisposable
         var task = current.GetProperty("stages")[0].GetProperty("tasks")[0].GetProperty("id").GetInt64();
         var customer = await _rig.Key("pick-order", "客戶");
 
-        var blocked = await _rig.App.AsUser("sales01").PostAsJsonAsync($"{Base}/approval-tasks/{task}/approve",
+        Task<HttpResponseMessage> Approve() => _rig.App.AsUser("sales01").PostAsJsonAsync($"{Base}/approval-tasks/{task}/approve",
             new { rowVersion = current.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object?> { [customer] = _beta } });
-        (await Errors(blocked)).Values.SelectMany(x => x).Should().Contain(Mismatch);
+        // 簽核人讀不到客戶所在的模組：和他自己存檔一樣不能選（vg1 設計 §7.3）；讀得到之後才輪到上層過濾
+        (await Errors(await Approve())).Values.SelectMany(x => x).Should().Equal("參照的資料不存在或無權選取");
+        await _rig.GrantSales("pick-firm");
+        (await Errors(await Approve())).Values.SelectMany(x => x).Should().Contain(Mismatch);
         (await Current()).GetProperty("status").GetString().Should().Be("pending");
         (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{order}"))).GetProperty("values").GetProperty(customer).GetInt64().Should().Be(_alpha);
     }
