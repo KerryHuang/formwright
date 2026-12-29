@@ -1,0 +1,80 @@
+using System.Reflection;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
+using DynamicModules.Application.Dynamic.McpService.Tools;
+using DynamicModules.Domain.Repositories.Dynamic;
+using MediatR;
+
+namespace DynamicModules.ApplicationTests.Visibility;
+
+/// <summary>
+/// 讀取入口沿建構子展開，走不走得到記錄 repository（vg1 設計 §6 VG-A1）。介面取組件內的全部實作；
+/// 到關卡、安全邊界、MediatR 轉送就停（被送的請求自己也是入口）。
+/// </summary>
+internal sealed class RecordReach(IEnumerable<Assembly> assemblies)
+{
+    private readonly List<Type> _types = assemblies.SelectMany(a => a.GetTypes())
+        .Where(t => t is { IsClass: true, IsAbstract: false } && !typeof(Delegate).IsAssignableFrom(t)).ToList();
+
+    /// <summary>走到就停的型別 → 理由。安全邊界另由測試檢查公開成員不回傳記錄。</summary>
+    public static readonly IReadOnlyDictionary<Type, string> Boundaries = new Dictionary<Type, string>
+    {
+        [typeof(IRecordGate)] = "讀者關卡本身",
+        [typeof(IDynamicAccessGuard)] = "權限守衛：內部查記錄在不在範圍內，對外只回權限與能不能改",
+        [typeof(ISender)] = "轉送的請求自己也是入口",
+        [typeof(IMediator)] = "轉送的請求自己也是入口",
+    };
+
+    /// <summary>可以持有服務定位器的型別 → 理由；不在這裡的，讀取入口走到就失敗。</summary>
+    public static readonly IReadOnlyDictionary<string, string> ServiceLocators = new Dictionary<string, string>
+    {
+        ["IntegrationReconciler"] = "依宣告找整合的探測器，只判斷整合有沒有在運作",
+        ["BackupLocator"] = "依設定挑備份位置的儲存實作，不碰記錄",
+        ["LocaleRegistry"] = "語系定義的快取，開自己的 scope 讀語系表",
+        ["CachedSystemPolicy"] = "系統政策的快取，開自己的 scope 讀設定表",
+        ["AuditLog"] = "失敗時另開 scope 寫稽核列",
+        ["HealthCheckEngine"] = "執行系統健康檢查，只回檢查結果",
+        ["DirectAlertQueue"] = "系統告警信的寄送佇列",
+        ["DataFeedRunner"] = "執行資料饋送的寫入；讀取端只用它判斷有沒有在跑",
+        ["RequestBackupHandler"] = "依設定挑備份儲存實作並排入備份",
+        ["GetBackupsHandler"] = "依設定挑備份儲存實作，回備份檔資訊",
+        ["AutoTransitionExecutor"] = "延後取得寫入 handler，避免循環相依；只在寫入路徑執行",
+    };
+
+    /// <summary>讀取入口：請求不是交易型的 handler、MCP 工具。Controller 在另一個組件，由原始碼檢查（只注入轉送器）。</summary>
+    public IEnumerable<Type> Entries() => _types.Where(t =>
+        t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>)
+            && !typeof(ITransactionalRequest).IsAssignableFrom(i.GetGenericArguments()[0]))
+        || typeof(IMcpTool).IsAssignableFrom(t));
+
+    /// <summary>從 <paramref name="entry"/> 走到記錄 repository（或清單外的服務定位器）的路徑；走不到回 null。</summary>
+    public string? PathFrom(Type entry)
+    {
+        var seen = new HashSet<Type> { entry };
+        var queue = new Queue<(Type Type, string Path)>();
+        queue.Enqueue((entry, entry.Name));
+        while (queue.TryDequeue(out var at))
+            foreach (var p in at.Type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).SelectMany(c => c.GetParameters()))
+            {
+                var type = Unwrap(p.ParameterType);
+                if (Boundaries.ContainsKey(type)) continue;
+                if (type == typeof(IRecordRepository)) return $"{at.Path} → IRecordRepository";
+                if (type == typeof(IServiceProvider) || type.Name == "IServiceScopeFactory")
+                {
+                    if (ServiceLocators.ContainsKey(at.Type.Name)) continue;
+                    return $"{at.Path} → {type.Name}";
+                }
+                foreach (var next in Implementations(type).Where(seen.Add)) queue.Enqueue((next, $"{at.Path} → {next.Name}"));
+            }
+        return null;
+    }
+
+    private static Type Unwrap(Type t) =>
+        t.IsGenericType && t.GetGenericTypeDefinition() is var g && (g == typeof(IEnumerable<>) || g == typeof(Lazy<>) || g == typeof(Func<>))
+            ? Unwrap(t.GetGenericArguments()[0]) : t;
+
+    private IEnumerable<Type> Implementations(Type t) =>
+        t is { IsInterface: true } or { IsAbstract: true } ? _types.Where(x => !x.IsGenericTypeDefinition && t.IsAssignableFrom(x))
+        : _types.Contains(t) ? [t] : [];
+}

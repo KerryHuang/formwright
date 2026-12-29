@@ -1,0 +1,158 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
+using DynamicModules.Application.Common.Visibility;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+using Record = DynamicModules.Domain.Entities.Dynamic.Record;
+
+namespace DynamicModules.ApplicationTests.Visibility;
+
+/// <summary>
+/// 記錄讀取的架構規則（vg1 設計 §6）。新增讀取入口或新增直接用 <see cref="IRecordRepository"/> 的檔案時，
+/// 要改走 <see cref="IRecordGate"/>；確定是執行端才加進清單並寫理由。待遷移的清單只能變短。
+/// </summary>
+public class VisibilityArchitectureTests
+{
+    private static readonly Assembly App = typeof(IRecordGate).Assembly;
+    private static readonly string AppDir = Path.Combine(VisibilityLists.Backend, "src", "DynamicModules.Application");
+    private static readonly string WebDir = Path.Combine(VisibilityLists.Backend, "src", "DynamicModules.WebAPI");
+
+    private static IEnumerable<(string Path, string Text)> Sources(string dir) =>
+        Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
+            .Select(f => (Path.GetRelativePath(dir, f).Replace('\\', '/'), f))
+            .Where(f => !f.Item1.StartsWith("bin/") && !f.Item1.StartsWith("obj/"))
+            .Select(f => (f.Item1, File.ReadAllText(f.f)));
+
+    /// <summary>兩邊的差異：漏列與多列各自列出，都空才算一致。</summary>
+    internal static List<string> Diff(IEnumerable<string> actual, IEnumerable<string> listed)
+    {
+        var (a, l) = (actual.ToList(), listed.ToList());
+        return [.. a.Except(l).Select(x => "沒列：" + x), .. l.Except(a).Select(x => "多列：" + x),
+            .. l.GroupBy(x => x).Where(g => g.Count() > 1).Select(g => "重複：" + g.Key)];
+    }
+
+    // ── VG-01（VG-A1）讀取入口 ──
+
+    [Fact]
+    public void VG01_讀取入口走得到記錄repository就要在待遷移清單()
+    {
+        var reach = new RecordReach([App]);
+        var entries = reach.Entries().ToList();
+        Assert.True(entries.Count > 50, $"只找到 {entries.Count} 個讀取入口，掃描壞了");
+        var found = entries.Select(t => (t.FullName, Path: reach.PathFrom(t))).Where(x => x.Path is not null).ToList();
+        var diff = Diff(found.Select(x => x.FullName!), VisibilityLists.Readers().Select(r => r.Type));
+        Assert.True(diff.Count == 0, "讀取入口清單不一致（新的入口請改用 IRecordGate）：\n" + string.Join('\n',
+            diff.Select(d => d + "\t" + found.FirstOrDefault(f => d.EndsWith("：" + f.FullName)).Path)));
+    }
+
+    [Fact]
+    public void VG01_Controller只轉送請求_整個WebAPI不碰記錄repository()
+    {
+        string[] allowed = ["IMediator", "ISender", "ClientIpResolver", "AttachmentUploadTracker", "ISecondStepTicketCodec", "IConfiguration", "AuthSettings"];
+        var sources = Sources(WebDir).ToList();
+        Assert.Empty(sources.Where(s => s.Text.Contains(nameof(IRecordRepository))).Select(s => s.Path));
+        var controllers = sources.Where(s => s.Path.StartsWith("Controllers/"))
+            .SelectMany(s => Regex.Matches(s.Text, @"class (\w+Controller)\s*\(([^)]*)\)").Select(m => (Name: m.Groups[1].Value, Args: m.Groups[2].Value))).ToList();
+        Assert.True(controllers.Count > 20, $"只找到 {controllers.Count} 個 Controller，掃描壞了");
+        Assert.Empty(controllers.SelectMany(c => c.Args.Split(',').Select(a => a.Trim().Split(' ')[0].Split('.')[^1])
+            .Where(t => !allowed.Contains(t)).Select(t => $"{c.Name} 注入 {t}")));
+    }
+
+    [Fact]
+    public void VG01_展開工具抓得到直接注入_間接注入與服務定位器()
+    {
+        var reach = new RecordReach([App, typeof(VisibilityArchitectureTests).Assembly]);
+        Assert.NotNull(reach.PathFrom(typeof(DirectReader)));
+        Assert.NotNull(reach.PathFrom(typeof(IndirectReader)));
+        Assert.NotNull(reach.PathFrom(typeof(LocatorReader)));
+        Assert.Null(reach.PathFrom(typeof(GatedReader)));
+    }
+
+    private sealed class DirectReader(IRecordRepository records) { public object Used => records; }
+    private interface IStep;
+    private sealed class Step(IRecordRepository records) : IStep { public object Used => records; }
+    private sealed class IndirectReader(IEnumerable<IStep> steps) { public object Used => steps; }
+    private sealed class LocatorReader(IServiceProvider services) { public object Used => services; }
+    private sealed class GatedReader(IRecordGate gate) { public object Used => gate; }
+
+    [Fact]
+    public void VG01_邊界型別的公開成員不回傳記錄_服務定位器清單沒有多列()
+    {
+        foreach (var t in RecordReach.Boundaries.Keys.Where(t => t.Assembly == App))
+            Assert.Empty(t.GetMembers().SelectMany(Returned).Where(LeaksRecord).Select(r => $"{t.Name} 回傳 {r}"));
+        Assert.All(RecordReach.Boundaries.Values.Concat(RecordReach.ServiceLocators.Values), r => Assert.False(string.IsNullOrWhiteSpace(r)));
+        var holders = App.GetTypes().Where(t => t.GetConstructors().SelectMany(c => c.GetParameters())
+            .Any(p => p.ParameterType == typeof(IServiceProvider) || p.ParameterType.Name == "IServiceScopeFactory")).Select(t => t.Name).ToHashSet();
+        Assert.DoesNotContain(RecordReach.ServiceLocators.Keys, k => !holders.Contains(k));
+    }
+
+    // ── VG-02（VG-A2、VG-A3）原始碼清單與凍結基準 ──
+
+    [Fact]
+    public void VG02_直接使用記錄repository的檔案都已分類()
+    {
+        var files = VisibilityLists.Files();
+        var diff = Diff(Sources(AppDir).Where(s => s.Text.Contains(nameof(IRecordRepository))).Select(s => s.Path), files.Select(f => f.Path));
+        Assert.True(diff.Count == 0, "檔案清單不一致：\n" + string.Join('\n', diff));
+        Assert.All(files, f => Assert.True(f.Kind switch
+        {
+            "gate" or "execute" => f.Unit == "-",
+            "pending" => Regex.IsMatch(f.Unit, "^U[1-6]$"),
+            _ => false,
+        }, $"{f.Path} 的分類或單元不對：{f.Kind}、{f.Unit}"));
+        Assert.All(VisibilityLists.Readers(), r => Assert.Matches("^U[1-6]$", r.Unit));
+    }
+
+    [Fact]
+    public void VG02_待遷移只減不增()
+    {
+        var pending = VisibilityLists.Readers().Select(r => "reader:" + r.Type)
+            .Concat(VisibilityLists.Files().Where(f => f.Kind == "pending").Select(f => "file:" + f.Path));
+        Assert.Empty(pending.Except(VisibilityLists.Baseline()));
+    }
+
+    [Fact]
+    public void VG02_刪一筆加一筆_漏列與多列都抓得到()
+    {
+        Assert.Equal(["沒列：c", "多列：a"], Diff(["b", "c"], ["a", "b"]));
+        Assert.Equal(["重複：a"], Diff(["a"], ["a", "a"]));
+        Assert.Empty(Diff(["a"], ["a"]));
+    }
+
+    // ── VG-A4 型別 ──
+
+    [Fact]
+    public void VGA4_看得到的記錄拿不到原始內容_也不能自己建()
+    {
+        Type[] types = [typeof(VisibleRecord), typeof(IModuleView), typeof(IRecordGate), typeof(RecordLookup), typeof(VisibleRows), typeof(FieldValue), typeof(Disclosed)];
+        Assert.Empty(typeof(VisibleRecord).GetConstructors());
+        Assert.All(new[] { typeof(FieldValue), typeof(Disclosed) }, t => Assert.Empty(t.GetConstructors()));
+        Assert.DoesNotContain(types.SelectMany(t => t.GetMembers()).SelectMany(Returned), LeaksRecord);
+        Assert.DoesNotContain(types.SelectMany(t => t.GetMembers()), m => m.Name.Contains(nameof(Record.ValuesJson)));
+        Assert.True(default(Disclosed).IsHidden);
+        Assert.True(default(FieldValue).IsHidden);
+    }
+
+    [Fact]
+    public void VGA4_只有事件排程進入內部執行()
+    {
+        Assert.DoesNotContain(typeof(ScheduledRun).GetMethods(), m => m.Name == "Enter");
+        Assert.Equal(["Dynamic/EventService/Manual/EventScheduleJob.cs"], Sources(AppDir)
+            .Where(s => Regex.IsMatch(s.Text, @"ScheduledRun>\(\)\s*\.Enter\(")).Select(s => s.Path));
+        // 能碰到它的檔案只有這三個：定義、註冊、入口
+        Assert.Equal(["Common/Visibility/ReaderContext.cs", "DependencyInjection.cs", "Dynamic/EventService/Manual/EventScheduleJob.cs"],
+            Sources(AppDir).Where(s => s.Text.Contains(nameof(ScheduledRun))).Select(s => s.Path).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(Sources(WebDir), s => s.Text.Contains(nameof(ScheduledRun)));
+    }
+
+    private static IEnumerable<Type> Returned(MemberInfo m) => m switch
+    {
+        MethodInfo x => [x.ReturnType],
+        PropertyInfo x => [x.PropertyType],
+        FieldInfo x => [x.FieldType],
+        _ => [],
+    };
+
+    private static bool LeaksRecord(Type t) =>
+        t == typeof(Record) || (t.HasElementType && LeaksRecord(t.GetElementType()!)) || t.GetGenericArguments().Any(LeaksRecord);
+}

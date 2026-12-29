@@ -1,0 +1,75 @@
+# vg1 設計 §6 VG-A1：還走得到 IRecordRepository 的讀取入口。欄位以 Tab 分隔：型別、處理單元、走到哪裡與內容。
+DynamicModules.Application.Dynamic.AllocationService.GetAvailabilityHandler	U5	AvailabilityAccess：可用量查詢
+DynamicModules.Application.Dynamic.AllocationService.GetAvailabilityHintsHandler	U5	AvailabilityCalculator：可用量計算，只回數字給呼叫端；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.AllocationService.GetAvailableHandler	U5	AvailabilityAccess：可用量查詢
+DynamicModules.Application.Dynamic.AllocationService.GetSuggestionHandler	U5	AvailabilityCalculator：可用量計算，只回數字給呼叫端；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.AmendService.Queries.GetRecordAmendments.GetRecordAmendmentsHandler	U5	變更紀錄
+DynamicModules.Application.Dynamic.AppService.Queries.GetAppDeleteCheckHandler	U4	AppDeleteInspector → DeleteSourceMask → ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.AppService.Queries.GetAppHandler	U5	AppUpgradePreviewer → DesignChangeImpact：設計變更的影響估算，只回筆數；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.AppService.Queries.GetAppPackagesHandler	U5	AppUpgradePreviewer → DesignChangeImpact：設計變更的影響估算，只回筆數；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.AppService.Queries.PreviewAppUpgradeHandler	U5	AppUpgradePreviewer → DesignChangeImpact：設計變更的影響估算，只回筆數；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.ApprovalService.GetApprovalTasksHandler	U5	簽核清單與內容
+DynamicModules.Application.Dynamic.ApprovalService.GetRecordApprovalHandler	U5	簽核清單與內容
+DynamicModules.Application.Dynamic.ApprovalService.PreviewApprovalActionHandler	U5	簽核動作預覽
+DynamicModules.Application.Dynamic.ApprovalService.PreviewApprovalDraftHandler	U5	簽核送出與預覽的回應
+DynamicModules.Application.Dynamic.ApprovalService.PreviewApprovalFlowHandler	U5	簽核送出與預覽的回應
+DynamicModules.Application.Dynamic.ApprovalService.PreviewRecordApprovalHandler	U5	ApprovalSubmitEligibility：簽核流程預覽
+DynamicModules.Application.Dynamic.AttachmentService.CheckAttachmentUploadHandler	U5	AttachmentUploadGate：附件清單與下載
+DynamicModules.Application.Dynamic.AttachmentService.DownloadAttachmentHandler	U5	附件清單與下載
+DynamicModules.Application.Dynamic.AttachmentService.SweepAttachmentsHandler	U5	附件清單與下載
+DynamicModules.Application.Dynamic.CheckService.ScanCheckHandler	U5	檢查試跑結果
+DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionInputs.GetConversionInputsHandler	U3	轉換缺欄位；明細已走關卡（U1），表頭守門隨 RecordReadGate 搬
+DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions.GetRecordConversionsHandler	U3	轉換狀況；明細已走關卡（U1），表頭守門隨 RecordReadGate 搬
+DynamicModules.Application.Dynamic.DashboardService.Queries.AdminPreviewCard.AdminPreviewCardHandler	U5	DashboardCardRunner → ReportRunner：報表逐筆取值
+DynamicModules.Application.Dynamic.DashboardService.Queries.DrillCard.DrillCardHandler	U5	DashboardCardRunner → ReportRunner：報表逐筆取值
+DynamicModules.Application.Dynamic.DashboardService.Queries.GetDashboard.GetDashboardHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.DashboardService.Queries.GetDashboards.GetDashboardsHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.DashboardService.Queries.RunCard.RunCardHandler	U5	DashboardCardRunner → ReportRunner：報表逐筆取值
+DynamicModules.Application.Dynamic.DataFeedService.DataFeedHandlers	U5	DataFeedRunner：外部資料來源的批次寫入，找既有記錄；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.DeleteService.Queries.CheckDelete.CheckDeleteHandler	U4	DeleteSourceMask → ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.DemoService.Commands.StartDemoData.StartDemoDataHandler	U5	DemoPreflight：產生 Demo 前檢查有沒有資料，只回筆數；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.DemoService.Queries.GetDemoDataStatus.GetDemoDataStatusHandler	U5	DemoPreflight：產生 Demo 前檢查有沒有資料，只回筆數；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.EventService.CatchUp.GetCatchUpCandidatesHandler	U5	補連動的原因與回應
+DynamicModules.Application.Dynamic.EventService.GetRecordEffectsHandler	U4	自動動作結果
+DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords.ExportRecordsHandler	U3	匯出
+DynamicModules.Application.Dynamic.ImportService.Commands.ImportRecords.PreviewImportHandler	U4	ImportPlanner：匯入預覽
+DynamicModules.Application.Dynamic.LedgerService.GetLedgerHandler	U5	流水帳查詢
+DynamicModules.Application.Dynamic.LedgerService.GetRecordLedgerHandler	U4	沖銷連結
+DynamicModules.Application.Dynamic.McpService.Design.GetDesignReportHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.PeriodLockService.GetPeriodLockHistoryHandler	U5	PeriodLockLookup → PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.PeriodLockService.ListPeriodLocksHandler	U5	PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.PeriodLockService.PreviewPeriodLockDefinitionHandler	U5	PeriodLockDefinitionWriter → PeriodLockCounter：期間鎖定的未過帳清單
+DynamicModules.Application.Dynamic.PeriodLockService.PreviewPeriodLockHandler	U5	PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.PrintService.GetPrintTemplatesHandler	U3	列印範本預覽
+DynamicModules.Application.Dynamic.PrintService.PrintRecordHandler	U3	列印
+DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord.PreviewDeleteRecordHandler	U4	DeleteRecordChecks：刪除阻擋訊息
+DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecords.GetLightRecordsHandler	U4	參照下拉
+DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions.GetLineOptionsHandler	U4	手選清單
+DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords.GetPagedRecordsHandler	U3	記錄清單
+DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord.GetRecordHandler	U3	單筆讀取
+DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordByHost.GetRecordByHostHandler	U3	擴充模組單筆讀取
+DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordHistory.GetRecordHistoryHandler	U5	歷程
+DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow.PreviewRowHandler	U4	試算
+DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedPaged.GetRelatedPagedHandler	U3	關聯清單
+DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedTabs.GetRelatedTabsHandler	U3	關聯頁籤筆數
+DynamicModules.Application.Dynamic.ReportService.Queries.DrillReport.DrillReportHandler	U5	ReportRunner：報表逐筆取值
+DynamicModules.Application.Dynamic.ReportService.Queries.ExportReport.ExportReportHandler	U5	ReportRunner：報表逐筆取值
+DynamicModules.Application.Dynamic.ReportService.Queries.GetReport.GetReportHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.ReportService.Queries.GetReportCatalog.GetReportDatasetCatalogHandler	U4	TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.ReportService.Queries.GetReports.GetReportsHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.ReportService.Queries.PreviewReport.PreviewReportHandler	U5	ReportRunner：報表逐筆取值
+DynamicModules.Application.Dynamic.ReportService.Queries.RunReport.RunReportHandler	U5	ReportRunner：報表逐筆取值
+DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSchema.GetModuleSchemaHandler	U5	簽核臨時讀取的 schema
+DynamicModules.Application.Dynamic.SchemaService.Queries.GetPreviewSchema.GetPreviewSchemaHandler	U5	ModuleSchemaBuilder → PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
+DynamicModules.Application.Dynamic.StructureService.ExplodeStructureHandler	U5	結構展開
+DynamicModules.Application.Dynamic.TaskService.CheckTaskCommentUploadHandler	U4	TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.TaskService.DownloadTaskAttachmentHandler	U4	TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.TaskService.GetMyTasksHandler	U4	TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.TaskService.GetRecordTasksHandler	U4	TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.TaskService.GetTaskBoardColumnPageHandler	U4	TaskBoardService → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.TaskService.GetTaskBoardColumnsHandler	U4	TaskBoardService → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.TaskService.GetTaskCommentsHandler	U4	TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.TaskService.GetTaskGanttHandler	U4	TaskBoardService → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.TaskService.GetTaskHandler	U4	TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.ViewService.Board.GetBoardColumnPageHandler	U3	BoardPlanner：看板
+DynamicModules.Application.Dynamic.ViewService.Board.GetBoardHandler	U3	BoardPlanner：看板

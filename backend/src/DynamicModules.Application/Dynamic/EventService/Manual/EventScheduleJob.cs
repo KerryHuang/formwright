@@ -66,12 +66,16 @@ public sealed class EventScheduleJob(IServiceScopeFactory scopes, ILogger<EventS
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
+                // 訊息只進執行紀錄：這個 scope 宣告成排程的內部執行，被擋時帶完整原因（vg1 T-03）
+                using var internalRun = scope.ServiceProvider.GetRequiredService<Common.Visibility.ScheduledRun>().Enter();
                 var result = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RunScheduledEventRequest(id, ev.Key, context.Fence()), ct);
                 if (result.IsSuccess) continue;
                 if (result is { IsConflict: true, Code: JobLeaseFence.LostCode }) throw new JobLeaseLostException(Key);
                 failed++;
-                error ??= $"記錄 {id}：{result.Message}";
-                logger.LogWarning("排程自動動作 {EventKey} 對記錄 {RecordId} 失敗：{Message}", ev.Key, id, result.Message);
+                // 400 的原因在欄位錯誤裡、Message 是 null，兩邊都要記
+                var reason = result.Message ?? string.Join("；", result.Errors.SelectMany(e => e.Value));
+                error ??= $"記錄 {id}：{reason}";
+                logger.LogWarning("排程自動動作 {EventKey} 對記錄 {RecordId} 失敗：{Message}", ev.Key, id, reason);
             }
             catch (Exception e) when (e is not JobLeaseLostException && !ct.IsCancellationRequested)
             {
