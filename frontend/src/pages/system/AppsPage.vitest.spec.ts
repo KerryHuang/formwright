@@ -93,6 +93,11 @@ describe('AppsPage', () => {
       .toEqual([null, '/system/apps/b', '/system/apps/c']);
   });
 
+  it('names the packages a package requires (the API sends them as id)', async () => {
+    await mountPage([pkg('b', null, { requires: { apps: [{ id: 'sales', modules: ['order'] }] } })], []);
+    expect(q('app-row')!.textContent).toContain('需要 sales');
+  });
+
   it('shows the empty hint with no packages', async () => {
     await mountPage([], []);
     expect(q('apps-empty')).not.toBeNull();
