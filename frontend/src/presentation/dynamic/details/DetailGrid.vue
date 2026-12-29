@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuasar } from 'quasar';
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import InlineEditableDataTable from 'src/components/framework/InlineEditableDataTable.vue';
 import { useAvailabilityHints, useAvailableLookup } from 'src/application/dynamic/queries/availability-queries';
@@ -39,6 +39,8 @@ const props = defineProps<{
   subHasError?: (uid: string) => boolean;
   /** 放在對話框裡時的容器寬度（px），表格據此決定是否改卡片。 */
   containerWidth?: number;
+  /** 上次掛著時試算被拒的列（uid → 說明），子表抽屜關掉再開時接著顯示。 */
+  initialDenied?: Map<string, string>;
 }>();
 const emit = defineEmits<{
   'update:modelValue': [rows: DetailRowState[]]; 'edit-cell': [uid: string, fieldKey: string];
@@ -46,6 +48,8 @@ const emit = defineEmits<{
   'open-sub': [uid: string, subKey: string];
   /** 列預覽回的逐列小數位：表單送出前的檢查要用同一份。 */
   scales: [scales: Map<string, Record<string, number>>];
+  /** 試算被拒的列變了。 */
+  denied: [denied: Map<string, string>];
 }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
@@ -102,7 +106,9 @@ const { preview, scales, denied } = useRowPreview(
     const next = applyPreview(row, result);
     if (next !== row) emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? next : x)));
   },
+  props.initialDenied,
 );
+watch(denied, (d) => emit('denied', d));
 async function previewLater(uid: string) {
   await nextTick();   // 等 v-model 回到 props
   const row = props.modelValue.find((x) => x.uid === uid);

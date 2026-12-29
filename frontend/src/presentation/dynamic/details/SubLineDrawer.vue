@@ -31,11 +31,14 @@ const props = defineProps<{
   /** 最上層表頭目前的值（建議的表頭維度用）。 */
   headerValues?: Record<string, unknown>;
   headerFields?: SchemaField[];
+  /** 這張子表上次開著時試算被拒的列，見 DetailGrid。 */
+  initialDenied?: Map<string, string>;
 }>();
 const emit = defineEmits<{
   'update:modelValue': [open: boolean]; 'update:rows': [rows: DetailRowState[]]; 'edit-cell': [uid: string, fieldKey: string];
   /** 子表列預覽回的逐列小數位，轉給表單做用戶端驗證。 */
   scales: [scales: Map<string, Record<string, number>>];
+  denied: [denied: Map<string, string>];
 }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
@@ -142,7 +145,7 @@ async function suggest() {
           ref="grid" :detail="sub" :model-value="rows" :readonly="readonly" :manual-only="manualOnly" :errors="errors"
           :header-values="row.values" :header-fields="detail.fields" :container-width="width || undefined"
           @update:model-value="(r) => emit('update:rows', r)" @edit-cell="(uid, key) => emit('edit-cell', uid, key)"
-          @scales="(sc) => emit('scales', sc)"
+          :initial-denied="initialDenied" @scales="(sc) => emit('scales', sc)" @denied="(d) => emit('denied', d)"
         />
       </q-card-section>
       <q-card-actions align="right">

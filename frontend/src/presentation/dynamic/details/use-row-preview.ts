@@ -23,12 +23,16 @@ export function applyPreview(row: DetailRowState, result: RowPreview): DetailRow
   };
 }
 
-/** 明細逐列試算：同一列 300ms 防抖、只套最後一次請求的回應；scales 是各列欄位的實際小數位，denied 是各列最後一次試算被拒（403）的說明。 */
+/**
+ * 明細逐列試算：同一列 300ms 防抖、只套最後一次請求的回應；scales 是各列欄位的實際小數位，denied 是各列最後一次試算被拒（403）的說明，
+ * 重新掛上時從 initialDenied 接著（子表抽屜關掉就卸載）。
+ */
 export function useRowPreview(
   moduleKey: Ref<string>, headerValues: Ref<Record<string, unknown>>, apply: (uid: string, result: RowPreview) => void,
+  initialDenied?: Map<string, string>,
 ) {
   const scales = ref(new Map<string, Record<string, number>>());
-  const denied = ref(new Map<string, string>());
+  const denied = ref(new Map<string, string>(initialDenied));
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const latest = new Map<string, number>();
   let seq = 0;

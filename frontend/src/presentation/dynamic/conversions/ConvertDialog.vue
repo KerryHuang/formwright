@@ -160,7 +160,10 @@ async function submit() {
     const err = e as ApiError;
     if (err.status === 422) idempotencyKey = newIdempotencyKey();
     if (err.status === 400 && err.errors) {
-      serverErrors.value = await lineMessages(err.errors, sent ?? []);
+      const messages = await lineMessages(err.errors, sent ?? []);
+      // The quantities stay editable while the request runs: an answer about a quantity changed since is no longer about that line.
+      for (const s of sent ?? []) if (quantities[s.sourceLineId] !== s.quantity) messages.delete(s.sourceLineId);
+      serverErrors.value = messages;
       await showServerFieldErrors(err.errors);
       const fieldKeys = inputFields.value.map((f) => f.key);
       const onLines = Object.keys(err.errors).filter((k) => (lineErrorKey(k)?.index ?? Infinity) < (sent?.length ?? 0));

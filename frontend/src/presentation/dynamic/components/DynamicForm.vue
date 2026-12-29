@@ -118,6 +118,8 @@ function gridErrors(childKey: string) {
 const subUidAt = ref<Record<string, Record<string, Record<string, string[]>>>>({});
 /** 抽屜裡列預覽回的逐列小數位；鍵同 clientSubErrors。 */
 const subScales = ref<Record<string, Map<string, Record<string, number>>>>({});
+/** 抽屜裡試算被拒的列與說明；抽屜關掉就卸載，重開時交回去接著顯示。鍵同 clientSubErrors。 */
+const subDenied = ref<Record<string, Map<string, string>>>({});
 /** 用戶端驗證：每一列明細底下的子表列，送出過一次之後才顯示。鍵是「明細|列 uid|子表」。 */
 const clientSubErrors = computed(() => {
   const out = new Map<string, Map<string, Record<string, string>>>();
@@ -433,6 +435,7 @@ watch(() => props.record, () => {
   uidAt.value = {};
   subUidAt.value = {};
   subScales.value = {};
+  subDenied.value = {};
   openSub.value = null;
   serverRowErrors.value = {};
   rowsTried.value = false;
@@ -505,6 +508,8 @@ watch(() => props.record, () => {
       @update:rows="(rows) => setSubRows(openSub!.detailKey, openSub!.uid, openSub!.subKey, rows)"
       @edit-cell="(subUid, key) => clearServerSubCell(openSub!.detailKey, openSub!.uid, openSub!.subKey, subUid, key)"
       @scales="(sc) => (subScales[`${openSub!.detailKey}|${openSub!.uid}|${openSub!.subKey}`] = sc)"
+      :initial-denied="subDenied[`${openSub.detailKey}|${openSub.uid}|${openSub.subKey}`]"
+      @denied="(d) => (subDenied[`${openSub!.detailKey}|${openSub!.uid}|${openSub!.subKey}`] = d)"
     />
     <q-btn v-if="canSave && !hideSubmit" type="submit" color="primary" :label="t('dynamic.save')" :loading="saving" />
   </form>

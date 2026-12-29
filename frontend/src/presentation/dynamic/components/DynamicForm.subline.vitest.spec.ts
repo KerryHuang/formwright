@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { DetailRowPayload, DynamicRecord, ModuleSchema, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import SubLineDrawer from 'src/presentation/dynamic/details/SubLineDrawer.vue';
 import type { DetailRowState } from 'src/presentation/dynamic/details/detail-rows';
+import { dynamicApi } from 'src/services/api/dynamic-api';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import DynamicForm from './DynamicForm.vue';
 
@@ -100,6 +101,39 @@ describe('DynamicForm 子表', () => {
     await flushPromises();
     await w.get('form').trigger('submit');
     await vi.waitFor(() => expect(w.emitted('submit')).toBeTruthy());
+  });
+
+  it('VG-90：試算被拒的說明在抽屜關掉再開後還在，下一次試算成功才消失', async () => {
+    const preview = vi.spyOn(dynamicApi, 'previewRow').mockRejectedValueOnce({ status: 403, message: '挑選條件看不到' })
+      .mockResolvedValue({ patch: {}, scales: {}, references: {} } as never);
+    const scaled = { ...field(23, 'decimal', '數量'), config: { ...field(23, 'decimal', '').config, scaleFrom: { fieldId: 22 } } } as unknown as SchemaField;
+    const w = mountForm({ schema: schema({ details: [{ ...line, details: [{ ...sub, fields: [field(21, 'reference', '明細'), field(22, 'text', '代號'), scaled] }] }] }) });
+    await flushPromises();
+    const drawer = () => w.findComponent(SubLineDrawer);
+    const toggle = async (open: boolean) => {
+      if (open) await w.get('[data-testid="open-sub-alloc"]').trigger('click');
+      else drawer().vm.$emit('update:modelValue', false);
+      await flushPromises();
+    };
+    const typeQty = async (v: string) => {
+      const cell = [...document.body.querySelectorAll<HTMLInputElement>('[data-testid="sub-line-drawer"] input')].at(-1)!;
+      cell.value = v;
+      cell.dispatchEvent(new Event('input'));
+      await flushPromises();
+    };
+    await toggle(true);
+    await typeQty('5');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('挑選條件看不到'));
+    await toggle(false);
+    expect(drawer().exists()).toBe(false);
+    await toggle(true);
+    expect(document.body.textContent).toContain('挑選條件看不到');
+    await typeQty('6');
+    await vi.waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(document.body.textContent).not.toContain('挑選條件看不到'));
+    await toggle(false);
+    await toggle(true);
+    expect(document.body.textContent).not.toContain('挑選條件看不到');
   });
 
   it('表頭在唯讀狀態時抽屜唯讀', async () => {

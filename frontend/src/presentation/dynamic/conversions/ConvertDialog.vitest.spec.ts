@@ -184,6 +184,32 @@ describe('ConvertDialog', () => {
     w.unmount();
   });
 
+  it('VG-89: an answer about a quantity the user has since changed is not shown on that line', async () => {
+    let refuse!: (e: unknown) => void;
+    api.convertRecord.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    const { w } = await mountDialog(conversion({ lines: [line(1, 10, 4), line(2, 10, 4)] }));
+    submitBtn().click();
+    await flushPromises();
+    await type(1, '2');
+    refuse({ status: 400, errors: { 'lines[0].quantity': ['第一列太多'], 'lines[1].quantity': ['第二列太多'] } });
+    await flushPromises();
+    expect(input(1).value).toBe('2');
+    expect(document.body.querySelector('[data-testid="convert-line-1"]')!.textContent).not.toContain('第一列太多');
+    expect(document.body.querySelector('[data-testid="convert-line-2"]')!.textContent).toContain('第二列太多');
+    w.unmount();
+  });
+
+  it('VG-86: a detail error lands on the line that was sent at that position; lines left at 0 are not sent', async () => {
+    api.convertRecord.mockRejectedValue({ status: 400, errors: { 'details.order-line[1].f_9': ['不收壞料'] } });
+    api.getModuleSchema.mockResolvedValue({ blocks: [], details: [] } as never);
+    const { w } = await mountDialog(conversion({ lines: [line(1, 10, 4), line(2, 5, 5), line(3, 10, 4)] }));
+    submitBtn().click();
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="convert-line-3"]')!.textContent).toContain('不收壞料');
+    for (const id of [1, 2]) expect(document.body.querySelector(`[data-testid="convert-line-${id}"]`)!.textContent).not.toContain('不收壞料');
+    w.unmount();
+  });
+
   it('sends the chosen lines with the source row version and goes to the new document', async () => {
     api.convertRecord.mockResolvedValue({ id: 99, moduleKey: 'order' } as never);
     const { w, push } = await mountDialog(conversion());
