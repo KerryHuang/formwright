@@ -78,6 +78,11 @@ Dynamic/ModuleService/TitleRewriteGuard.cs	execute	-	重寫標題前的守衛，
 Dynamic/PeriodLockService/PeriodLockBackstopStage.cs	execute	-	期間鎖定後盾，照真實日期判斷
 Dynamic/PeriodLockService/PeriodLockData.cs	pending	U5	期間鎖定的未過帳清單
 Dynamic/PeriodLockService/PeriodLockIndex.cs	execute	-	期間鎖定的歸屬判斷，只回鎖定設定
+Dynamic/PlanService/PlanInstaller.cs	execute	-	升級套件前確認執行紀錄模組有沒有資料，只回有或沒有
+Dynamic/PlanService/PlanOutputText.cs	gate	-	判斷產生的單據在不在讀者的範圍內，只交出看得到的單號與張數
+Dynamic/PlanService/PlanRunGuard.cs	execute	-	執行紀錄的寫入守衛與保存產出對照
+Dynamic/PlanService/PlanRunner.cs	execute	-	執行計畫：照執行者的授權計算、建單、重讀驗證與寫入紀錄
+Dynamic/PlanService/PlanSupplyReader.cs	execute	-	計算可用量與在途量，只回數字給計畫執行
 Dynamic/PrintService/PrintRecordHandler.cs	pending	U3	列印
 Dynamic/PrintService/PrintTemplateHandlers.cs	pending	U3	列印範本預覽
 Dynamic/RecordService/Commands/CreateRecord/CreateRecordHandler.cs	pending	U3	新增的回應

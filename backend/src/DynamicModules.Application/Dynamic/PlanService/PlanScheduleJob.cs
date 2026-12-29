@@ -40,7 +40,9 @@ public sealed class PlanScheduleJob(IServiceScopeFactory scopes, IDatabaseErrors
             if (!due.IsDue(setting, plan.Decl)) continue;
             if (PlanFingerprint.Of(plan.Decl) != setting.Fingerprint)
             {
-                await SendAsync(new ClosePlanScheduleRequest(plan.App.Id, context.Fence()), ct);
+                // 關不掉就下一輪再關：不能中斷後面的計畫；租約失效與取消照樣往外丟
+                try { await SendAsync(new ClosePlanScheduleRequest(plan.App.Id, context.Fence()), ct); }
+                catch (Exception e) when (e is not JobLeaseLostException && !ct.IsCancellationRequested) { logger.LogError(e, "計畫 {PlanKey} 範圍已改變，排程關不掉", setting.PlanKey); }
                 continue;
             }
             ran++;
