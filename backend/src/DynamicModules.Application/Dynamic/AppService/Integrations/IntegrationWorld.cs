@@ -80,11 +80,14 @@ internal sealed class IntegrationWorld
             // 夥伴自己的整合新增在它模組上的欄位（s2g4 ⚠️2，設計 §15.3 D-49）：例如銷售對庫存的整合加在訂單上的出貨倉、訂單明細的已預留量，
             // 庫存的整合要讀寫它們。只認已安裝的整合登記的欄位（含 FieldId），套件宣告本身不算數。
             // 擁有者自己其他整合加的欄位同樣放進來（s3c4：三方整合的 derivedFrom 追溯會計對庫存整合加的出貨明細追溯）
-            foreach (var row in (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id && r.Installed))
-                foreach (var item in IntegrationItems.TryParse(row.ItemsJson)?.Fields ?? [])
-                    if (Mine(item.Module + ".") && world.FieldIds.TryAdd($"{prefix}{item.Module}.{item.Code}", item.FieldId)
-                        && world.Fields.TryGetValue(item.FieldId, out var added))
-                        world.FieldTypes[$"{prefix}{item.Module}.{item.Code}"] = added.Type;
+            // 同一個欄位有多筆登記（欄位改由另一個整合宣告、原本的整合這次沒一起升級，#557）時用最後建立、還在的那個，不看整合代號順序
+            var registered = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id && r.Installed)
+                .SelectMany(r => IntegrationItems.TryParse(r.ItemsJson)?.Fields ?? [])
+                .OrderByDescending(x => world.Fields.ContainsKey(x.FieldId)).ThenByDescending(x => x.FieldId);
+            foreach (var item in registered)
+                if (Mine(item.Module + ".") && world.FieldIds.TryAdd($"{prefix}{item.Module}.{item.Code}", item.FieldId)
+                    && world.Fields.TryGetValue(item.FieldId, out var added))
+                    world.FieldTypes[$"{prefix}{item.Module}.{item.Code}"] = added.Type;
             if (prefix == "") foreach (var (name, id) in bindings.Blocks) world.OwnerBlocks[name] = id;
             return null;
         }

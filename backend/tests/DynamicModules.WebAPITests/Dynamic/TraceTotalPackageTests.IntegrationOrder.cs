@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -363,6 +364,123 @@ public partial class TraceTotalPackageTests
         DependsOn(preview, EarlyId).Should().BeEmpty();
         var alone = await UpgradeOnlyAsync(preview, EarlyId);
         alone.StatusCode.Should().Be(HttpStatusCode.OK, await alone.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// #557：欄位改由另一個整合宣告、引用它的整合這版沒改（不列進升級項目）。套用後引用的一方要跟著接到新欄位，
+    /// 不能停在取消登記的舊欄位；客戶在自己欄位上改的標籤不能被蓋掉。新來源的代號排在原整合前、後各一例。
+    /// </summary>
+    [Theory]
+    [InlineData("cSource")]
+    [InlineData("zSource")]
+    public async Task Upgrade_FieldMoved_UnchangedReferrerFollowsTheNewField_557(string moved)
+    {
+        await OpenMovableAsync(moved);
+        var basis = RegisteredField(EarlyCode, "task", "basis");
+        Db(db => db.Set<Field>().Single(f => f.Id == basis).LabelI18n = new I18nText([KeyValuePair.Create("zh-TW", "客戶改的依據")]));
+        await ImportNewerAsync(MovedPartner(moved, renameReferrer: false));
+
+        var preview = await PreviewPartnerAsync();
+        preview.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().NotContain(EarlyId);
+        await UpgradeOkAsync(preview, LaterId, $"integration:{moved}");
+
+        var field = Db(db => db.Set<Field>().AsNoTracking().Single(f => f.Id == basis));
+        field.Config.DerivedFrom!.TraceFieldId.Should().Be(RegisteredField(moved, "task", "planLine"));
+        field.LabelI18n.Resolve("zh-TW").Should().Be("客戶改的依據");
+    }
+
+    /// <summary>
+    /// #557 第二種情況：只勾新來源和引用的一方、不勾原本的整合，舊欄位沒取消登記、新舊登記並存。
+    /// 引用的一方要接到預覽列為相依的新來源，不看整合代號排序。
+    /// </summary>
+    [Theory]
+    [InlineData("cSource")]
+    [InlineData("zSource")]
+    public async Task Upgrade_FieldMoved_OriginalNotSelected_ReferrerUsesTheNewSource_557(string moved)
+    {
+        await OpenMovableAsync(moved);
+        await ImportNewerAsync(MovedPartner(moved, renameReferrer: true));
+
+        var preview = await PreviewPartnerAsync();
+        DependsOn(preview, EarlyId).Should().Equal($"integration:{moved}");
+        await UpgradeOkAsync(preview, EarlyId, $"integration:{moved}");
+
+        var basis = RegisteredField(EarlyCode, "task", "basis");
+        Db(db => db.Set<Field>().AsNoTracking().Single(f => f.Id == basis)).Config.DerivedFrom!.TraceFieldId
+            .Should().Be(RegisteredField(moved, "task", "planLine"));
+    }
+
+    /// <summary>
+    /// #557：引用的一方是另一個積木包的整合（它的自動事件讀夥伴整合加的欄位）。欄位換整合宣告後，
+    /// 事件要跟著改讀新欄位、整合維持運作，不能停在舊欄位而在調和時判定定義不同。
+    /// </summary>
+    [Fact]
+    public async Task Upgrade_FieldMoved_ReferrerInAnotherAppFollows_557()
+    {
+        const string watch = "ttWatch", post = "tt-watch-post";
+        const string extra = """{ "module": "hand", "block": "main", "code": "extra", "type": "text", "label": { "zh-TW": "extra" }, "config": {} }""";
+        static string Note(string code) => $$"""{ "module": "task", "block": "main", "code": "{{code}}", "type": "text", "label": { "zh-TW": "{{code}}" }, "config": {} }""";
+        static string Partner(string version, string c, string d)
+        {
+            var root = JsonNode.Parse(BasisPartner(version))!;
+            root["integrations"]!.AsArray().Add(SourceOf("cSource", c));
+            root["integrations"]!.AsArray().Add(SourceOf("dSource", d));
+            return root.ToJsonString();
+        }
+        var owner = JsonNode.Parse(BasisOwner())!;
+        owner["integrations"] = JsonNode.Parse($$"""
+            [ { "code": "{{watch}}", "name": { "zh-TW": "交付後建委託" }, "with": [ { "id": "{{P.Partner}}", "modules": ["hand"] } ], "fields": [],
+                "events": [ { "code": "{{post}}", "name": { "zh-TW": "交付建委託" }, "active": true, "source": "{{P.Partner}}/hand",
+                  "trigger": { "on": "transition", "from": ["draft"], "to": "posted" }, "when": null,
+                  "effects": [ { "code": "make", "kind": "create", "target": "plan",
+                    "set": [ { "to": "plan.no", "from": { "side": "header", "field": "{{P.Partner}}/hand.extra" } } ] } ] } ] } ]
+            """);
+        await ImportOkAsync(owner.ToJsonString());
+        await ImportOkAsync(Partner("1.0.0", $"{extra}, {Note("cNote")}", Note("dNote")));
+        await OpenAsync(P.Owner);
+        await OpenAsync(P.Partner);
+        foreach (var code in new[] { "cSource", "dSource" }) await EnableAsync(code);
+        var on = await _admin.PutAsJsonAsync($"{Apps}/{P.Owner}/integrations/{watch}", new { enabled = true });
+        on.StatusCode.Should().Be(HttpStatusCode.OK, await on.Content.ReadAsStringAsync());
+        string Definition() => Db(db => JsonSerializer.Serialize(db.Set<ModuleEvent>().AsNoTracking().Single(e => e.Key == post).Definition));
+        var oldField = RegisteredField("cSource", "hand", "extra");
+        Definition().Should().Contain($"\"FieldId\":{oldField}}}");
+
+        await ImportNewerAsync(Partner("1.1.0", Note("cNote"), $"{extra}, {Note("dNote")}"));
+        await UpgradeOkAsync(await PreviewPartnerAsync(), "integration:cSource", "integration:dSource");
+
+        var newField = RegisteredField("dSource", "hand", "extra");
+        newField.Should().NotBe(oldField);
+        Definition().Should().Contain($"\"FieldId\":{newField}}}").And.NotContain($"\"FieldId\":{oldField}}}");
+        Db(db => db.Set<AppIntegration>().AsNoTracking().Single(r => r.Code == watch)).Status.Should().Be(IntegrationStatus.Active);
+    }
+
+    private static JsonNode SourceOf(string code, string fields) => JsonNode.Parse($$"""
+        { "code": "{{code}}", "name": { "zh-TW": "新來源" }, "with": [ { "id": "{{P.Owner}}", "modules": ["plan", "plan-line"] } ], "fields": [ {{fields}} ] }
+        """)!;
+
+    /// <summary>作業追溯由 fromPlan 宣告、aBasis 引用；<paramref name="moved"/> 是一起裝好、只有備註欄位的第三個整合。</summary>
+    private async Task OpenMovableAsync(string moved)
+    {
+        var old = JsonNode.Parse(BasisPartner())!;
+        old["integrations"]!.AsArray().Add(SourceOf(moved, """{ "module": "task", "block": "main", "code": "cNote", "type": "text", "label": { "zh-TW": "cNote" }, "config": {} }"""));
+        await OpenBasisAsync(old.ToJsonString(), P.Integration, EarlyCode, moved);
+    }
+
+    /// <summary>新版：作業的追溯改由 <paramref name="moved"/> 宣告；aBasis 宣告照舊，<paramref name="renameReferrer"/> 時只改名稱讓它列出來。</summary>
+    private static string MovedPartner(string moved, bool renameReferrer)
+    {
+        var moving = string.Join(",", JsonNode.Parse(BasisPartner())!["integrations"]![0]!["fields"]!.AsArray()
+            .Where(f => (string?)f!["module"] == "task").Select(f => f!.ToJsonString()));
+        var next = JsonNode.Parse(BasisPartnerOld())!;
+        next["manifest"]!["version"] = "1.1.0";
+        var list = next["integrations"]!.AsArray();
+        list.Remove(list.Single(d => (string?)d!["code"] == EarlyCode));
+        var early = JsonNode.Parse(BasisPartner())!["integrations"]!.AsArray().Single(d => (string?)d!["code"] == EarlyCode)!.DeepClone();
+        if (renameReferrer) early["name"]!["zh-TW"] = "作業依據二";
+        list.Add(early);
+        list.Add(SourceOf(moved, moving));
+        return next.ToJsonString();
     }
 
     /// <summary>開委託單與作業，啟用（當場安裝）指定的整合。</summary>
