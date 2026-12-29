@@ -37,7 +37,7 @@ public sealed record BoardSource(
 public sealed class BoardPlanner(
     IModuleRepository modules, IRecordRepository records, IRecordReadSnapshot snapshot, IListViewRepository views, FieldTypeRegistry registry, IBusinessTime time,
     IDynamicAccessGuard guard, ReferenceResolver resolver, IAccountRepository accounts, IPolicyReader policies, WorkflowEnforcer workflow,
-    ICurrentUser user, IMessageCatalog messages, RequestLocale locale, ConditionViewerSource viewers)
+    ICurrentUser user, IMessageCatalog messages, RequestLocale locale, ConditionViewerSource viewers, ScaleFromResolver scales)
 {
     public const string NoneKey = "none", OtherKey = "other";
     public const string KindValue = "value", KindNone = "none", KindOther = "other";
@@ -218,6 +218,11 @@ public sealed class BoardPlanner(
             };
             cards.Add(new BoardCard(trimmed, CanMove(plan, column, r, userIds, editable)));
         }
+        // 金額位數（#532）只列卡片留下的欄位，整欄一批解
+        var amounts = await scales.AmountScalesAsync(plan.Module, [.. items.Select((r, i) =>
+            new ScaleFromResolver.AmountRow(RecordValueProcessor.Parse(r.ValuesJson), null, cards[i].Record.Values))], ct);
+        for (var i = 0; i < cards.Count; i++)
+            if (amounts[i] is { } found) cards[i] = cards[i] with { Record = cards[i].Record with { AmountScales = found } };
         var next = page * plan.PageSize < total ? $"{(page + 1).ToString(CultureInfo.InvariantCulture)}.{version}" : null;
         return (cards, next, reset, total);
     }
