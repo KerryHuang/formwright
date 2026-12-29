@@ -72,16 +72,53 @@ public static partial class AppPackageValidator
         bool Known(string name) => columns.ContainsKey(name.Contains('.') ? name : Qualify(sourceModule, name));
         if (ConfigString(rollup, "aggregateField") is { } aggregate) { if (!Known(aggregate)) errors.Add($"{at}: config.rollup.aggregateField {aggregate} 不是 {sourceModule} 的欄位"); }
         else if (function != "count") errors.Add($"{at}: config.rollup 除了 count 都要有 aggregateField");
+        if (function == "count" && rollup.TryGetProperty("aggregateField", out _)) errors.Add($"{at}: config.rollup.function 是 count 時不能寫 aggregateField");
         if (rollup.TryGetProperty("condition", out var condition))
         {
             if (condition.ValueKind != System.Text.Json.JsonValueKind.Object) { errors.Add($"{at}: config.rollup.condition 要是條件物件"); return; }
             var qualified = QualifyCondition(condition, sourceModule);
             var problems = new List<string>();
             TemplateService.TemplateValidator.ValidateCondition(qualified, columns, "config.rollup.condition 的條件", problems, strict: true);
-            if (problems.Count == 0)
-                AppEffectsCodec.ImportCondition(qualified, new AppReportCodec.Lookups(_ => null, name => columns.ContainsKey(name) ? 1 : null, _ => 1,
-                    name => columns.TryGetValue(name, out var c) ? c.Type : null), problems);
+            if (problems.Count == 0) ParseRollupCondition(qualified, columns, problems);
             errors.AddRange(problems.Distinct().Select(x => $"{at}: {x}"));
         }
+    }
+
+    /// <summary>
+    /// 換算後交給開啟時用的同一個條件解析器（#565）：運算子、值的形狀、層數與個數上限都以解析器為準，不另寫一份。
+    /// 來源明細欄位換成暫時的模組（同 <see cref="TemplateService.TemplateValidator.FormulaResultTypeMismatch"/> 的做法），選項一律換成同一個暫時 Id。
+    /// </summary>
+    private static void ParseRollupCondition(System.Text.Json.JsonElement qualified, Dictionary<string, TemplateField> columns, List<string> problems)
+    {
+        var ids = new Dictionary<string, long>(StringComparer.Ordinal);
+        var block = new Domain.Entities.Dynamic.Block();
+        foreach (var (name, c) in columns)
+        {
+            var id = ids[name] = ids.Count + 1L;
+            var target = ConfigObject(c.Config, "refTarget");
+            var key = target is { } t ? ConfigString(t, "key") : null;
+            var app = target is { } a ? ConfigString(a, "app") : null;
+            var field = new Domain.Entities.Dynamic.Field
+            {
+                Id = id, Type = c.Type, Status = c.Active == false ? Domain.Entities.Dynamic.FieldStatus.Inactive : Domain.Entities.Dynamic.FieldStatus.Active,
+                Config = new Domain.ValueObjects.FieldConfig
+                {
+                    ResultType = c.Config.ValueKind == System.Text.Json.JsonValueKind.Object ? ConfigString(c.Config, "resultType") : null,
+                    RefTarget = key is null ? null : new Domain.ValueObjects.ReferenceTarget(ConfigString(target!.Value, "kind") ?? "", app is null ? key : $"{app}/{key}")
+                }
+            };
+            field.Options.Add(new Domain.Entities.Dynamic.FieldOption { Id = 1, Sequence = 1 });
+            block.Fields.Add(field);
+        }
+        var converted = AppEffectsCodec.ImportCondition(qualified, new AppReportCodec.Lookups(_ => null,
+            name => ids.TryGetValue(name, out var id) ? id : null, _ => 1, name => columns.TryGetValue(name, out var c) ? c.Type : null), problems);
+        if (problems.Count > 0) return;
+        var parsed = Domain.Conditions.ConditionParser.Parse(converted, new Domain.Entities.Dynamic.Module { Blocks = [block] },
+            Domain.FieldTypes.FieldTypeRegistry.CreateDefault(), Domain.Conditions.ConditionUsage.Rule, new HashSet<string>());
+        if (parsed.Error is not { } error) return;
+        // 解析器訊息裡的「欄位 {Id}」換回限定名
+        var names = ids.ToDictionary(x => x.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), x => x.Key);
+        problems.Add("config.rollup.condition 的條件不正確：" + System.Text.RegularExpressions.Regex.Replace(error, @"(?<=^欄位 )\d+",
+            m => names.GetValueOrDefault(m.Value, m.Value)));
     }
 }

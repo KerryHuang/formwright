@@ -245,7 +245,7 @@ public static partial class AppEffectsCodec
                     if (fieldId != 0 && copy["value"] is { } raw)
                     {
                         var op = obj["op"]?.GetValue<string>() ?? "";
-                        if (n.IdentityTypeOf(fieldId) is not null && AppReportCodec.PicksConcreteRecord(op, JsonSerializer.SerializeToElement(raw)))
+                        if (n.IdentityTypeOf(fieldId) is not null && AppReportCodec.PicksConcreteRecord(op, JsonSerializer.SerializeToElement(raw), allowFieldRef: true))
                             errors.Add(MessageRef.Of(MessageText.ExportReasonConcreteRecord));
                         copy["value"] = JsonNode.Parse(AppReportCodec.ExportValue(JsonSerializer.SerializeToElement(raw), fieldId, n).GetRawText());
                     }
@@ -533,7 +533,7 @@ public static partial class AppEffectsCodec
                     {
                         var value = JsonSerializer.SerializeToElement(raw);
                         // 指定哪筆記錄或哪個帳號的條件：換資料庫會指到別人，匯出時就不收；匯入時也要擋，不然開了之後再匯出整條檢查消失
-                        if (AppReportCodec.IsIdentityType(l.TypeOf(fieldName)) && AppReportCodec.PicksConcreteRecord(obj["op"]?.GetValue<string>() ?? "", value))
+                        if (AppReportCodec.IsIdentityType(l.TypeOf(fieldName)) && AppReportCodec.PicksConcreteRecord(obj["op"]?.GetValue<string>() ?? "", value, allowFieldRef: true))
                             errors.Add(ConcreteRecordMessage);
                         var optionModule = OptionModule(fieldName, l);
                         if (optionModule is not null) CheckOptions(value, optionModule, l, errors);

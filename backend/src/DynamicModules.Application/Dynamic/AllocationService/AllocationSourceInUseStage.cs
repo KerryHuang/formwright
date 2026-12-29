@@ -68,6 +68,13 @@ public class AllocationSourceInUseStage(
                     }
                     foreach (var rowId in await RowsOfAsync(g, entry, ct))
                     {
+                        var values = before;
+                        if (rowId != entry.RecordId)
+                        {
+                            // 已刪除的列不擋上層（#565）：同一次一起刪的列有自己的刪除紀錄，由那一筆判斷並回「還有佔用」
+                            if (await records.GetAsync(rowId, ct) is not { DeleteFlag: false } row) continue;
+                            values = RecordValueProcessor.Parse(row.ValuesJson);
+                        }
                         var groups = await OutstandingAsync(g, setup, rowId, ct);
                         if (groups.Count > 0 && !deleted)
                         {
@@ -76,12 +83,6 @@ public class AllocationSourceInUseStage(
                         }
                         if (groups.Count == 0) continue;
                         var outstanding = groups.Sum(x => x.Qty);
-                        var values = before;
-                        if (rowId != entry.RecordId)
-                        {
-                            if (await records.GetAsync(rowId, ct) is not { } row) continue;   // 已刪除的列不擋上層
-                            values = RecordValueProcessor.Parse(row.ValuesJson);
-                        }
                         return ServiceResult.Conflict(await MessageAsync(g, setup, rowId, values, changed, outstanding, ct), MessageText.AllocationSourceInUse);
                     }
                 }

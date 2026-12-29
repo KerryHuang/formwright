@@ -195,6 +195,59 @@ public class AppFormat40Tests
         else errors.Should().Contain(e => e.Contains("issue.materialLines") && e.Contains("條件") && e.Contains(error));
     }
 
+    /// <summary>
+    /// #565：整合彙總條件的寫法錯誤（不認得的運算子、少值或值的形狀不對、不認得的鍵、超過層數或個數上限）套件驗證就拒絕，
+    /// 上限與條件解析器同一個來源，不留到開啟時才失敗。
+    /// </summary>
+    [Theory]
+    [InlineData("""{ "field": "qty", "op": "equals", "value": 1 }""")]
+    [InlineData("""{ "field": "qty", "op": "contains", "value": "1" }""")]
+    [InlineData("""{ "field": "qty", "op": "eq" }""")]
+    [InlineData("""{ "field": "qty", "op": "eq", "value": null }""")]
+    [InlineData("""{ "field": "qty", "op": "eq", "value": [1, 2] }""")]
+    [InlineData("""{ "field": "qty", "op": "between", "value": [1] }""")]
+    [InlineData("""{ "field": "qty", "op": "isEmpty", "value": 1 }""")]
+    [InlineData("""{ "field": "qty", "op": "eq", "value": "abc" }""")]
+    [InlineData("""{ "field": "qty", "op": "eq", "value": 1, "extra": 1 }""")]
+    [InlineData("""{ "all": [ { "all": [ { "all": [ { "all": [ { "field": "qty", "op": "gt", "value": 0 } ] } ] } ] } ] }""")]
+    [InlineData("tooMany")]
+    public void Integration_rollup_condition_mistakes_are_rejected_565(string condition)
+    {
+        if (condition == "tooMany")
+            condition = $$"""{ "all": [ {{string.Join(", ", Enumerable.Repeat("""{ "field": "qty", "op": "gt", "value": 0 }""", 21))}} ] }""";
+        var p = Load("inventory");
+        var materialLines = FromProduction(p)["fields"]!.AsArray().OfType<JsonObject>().Single(f => (string?)f["code"] == "materialLines");
+        materialLines["config"]!["rollup"]!["condition"] = JsonNode.Parse(condition);
+
+        Errors(p).Should().Contain(e => e.Contains("issue.materialLines") && e.Contains("條件"));
+    }
+
+    /// <summary>#565：count 帶 aggregateField，套件驗證就拒絕（開啟時 FieldRules 不收）。</summary>
+    [Fact]
+    public void Integration_rollup_count_with_aggregate_field_is_rejected_565()
+    {
+        var p = Load("inventory");
+        var materialLines = FromProduction(p)["fields"]!.AsArray().OfType<JsonObject>().Single(f => (string?)f["code"] == "materialLines");
+        materialLines["config"]!["rollup"]!["aggregateField"] = "issue-line.qty";
+
+        Errors(p).Should().Contain(e => e.Contains("issue.materialLines") && e.Contains("count"));
+    }
+
+    /// <summary>#565：報表條件對參照欄位寫 fieldRef，套件驗證就拒絕（事件與檢查的條件才收同一筆的另一個參照欄位）。</summary>
+    [Theory]
+    [InlineData("filters")]
+    [InlineData("measure")]
+    public void Report_condition_with_reference_field_ref_is_rejected_565(string where)
+    {
+        var p = Load("inventory");
+        var definition = p["reports"]!.AsArray().OfType<JsonObject>().Single(r => (string?)r["code"] == "invStockBalance")["definition"]!;
+        var filter = JsonNode.Parse("""{ "field": { "source": "main", "field": "move.warehouse", "via": null }, "op": "eq", "value": { "fieldRef": "move.lot" } }""");
+        if (where == "filters") definition["filters"]!.AsArray().Add(filter);
+        else definition["measures"]![0]!["condition"] = filter;
+
+        Errors(p).Should().Contain(e => e.Contains("具體記錄") && e.Contains("move.warehouse"));
+    }
+
     /// <summary>T-P48 (e)：升級比較只改 limit 也列出差異。</summary>
     [Fact]
     public void Upgrade_items_list_a_limit_only_change()   // T-P48 (e)

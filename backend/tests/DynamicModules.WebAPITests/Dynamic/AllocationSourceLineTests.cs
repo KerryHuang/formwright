@@ -370,6 +370,30 @@ public sealed class AllocationSourceLineTests : IDisposable
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
     }
 
+    /// <summary>#565：同一次存檔改表頭維度又刪掉還有佔用的明細列：刪列由那一列自己判斷，回佔用中，不是佔用設定失效。</summary>
+    [Theory]
+    [InlineData("b-line", LineThing)]
+    [InlineData("b-part", ParentThing)]
+    public async Task M5_Header_dimension_change_with_line_delete_reports_in_use_565(string each, string thing)
+    {
+        var w = await SetupAsync(Package(HeaderPlace, thing, each));
+        var (doc, line) = await DocAsync(w);
+        await ActAsync(doc, "tln-hold-now");
+        var d = await FieldsByLabel(_admin, Doc);
+        var current = await JsonOf(await _admin.GetAsync($"{Base}/records/{doc}"));
+        var row = current.GetProperty("details").GetProperty(Line).EnumerateArray().Single(r => r.GetProperty("id").GetInt64() == line);
+        var before = await _admin.GetStringAsync($"{Base}/records/{doc}");
+
+        var res = await _admin.PutAsJsonAsync($"{Base}/records/{doc}", new
+        {
+            values = new Dictionary<string, object?> { [d["地點"]] = w.OtherPlace }, rowVersion = current.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]> { [Line] = [new { id = line, rowVersion = row.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object?>(), _delete = true }] }
+        });
+
+        (await ConflictAsync(res, InUse)).Should().Contain("還有佔用 37").And.Contain("不能刪除");
+        (await _admin.GetStringAsync($"{Base}/records/{doc}")).Should().Be(before, "整筆回滾");
+    }
+
     // ---- N2：只有舊維度的量才擋 ----
 
     /// <summary>同一次存檔改表頭與第 2 列（標籤 → 值）；<paramref name="send"/> 時一起送出（觸發佔用）。</summary>
