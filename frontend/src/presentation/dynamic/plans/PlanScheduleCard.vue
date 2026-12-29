@@ -44,7 +44,7 @@ async function onSave() {
     await save.mutateAsync({
       key: props.plan.key, body: { active: active.value, time: time.value, runAsUserId: runAs.value, rowVersion: props.plan.rowVersion ?? null },
     });
-    $q.notify({ type: 'positive', message: t('designer.saved') });
+    $q.notify({ type: 'positive', message: t('plans.saved') });
   } catch (e) {
     const err = e as ApiError;
     if (err.status === 400 && err.errors) errors.value = err.errors;

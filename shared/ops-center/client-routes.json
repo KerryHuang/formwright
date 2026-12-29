@@ -44,6 +44,7 @@
     "/system/ops",
     "/system/organization",
     "/system/period-locks",
+    "/system/plans",
     "/system/policies",
     "/system/users",
     "/system/work-calendar",
