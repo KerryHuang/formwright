@@ -3,6 +3,7 @@ using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.WorkflowService.Auto;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 
@@ -22,7 +23,7 @@ public partial class IntegrationReconciler
             var (fitted, unfit) = await FitFromStatesAsync(input, e.Code, ct);
             if (fitted is null) return unfit;
             NoteSkipped(created, e.Code, input, fitted);
-            input = fitted;
+            input = WithNotify(fitted, Living(NotifyOf(fitted), world.LiveGroups));
             // 自動轉移驗證第 4 條（跨積木包，s2e §4.9）：事件以自動轉移的任一方向為觸發 → Blocked
             if (input.Definition.Trigger is { On: "transition" } tr
                 && (await modules.GetByKeyAsync(input.SourceModuleKey, true, ct))?.Workflow is { } triggerFlow
@@ -34,25 +35,30 @@ public partial class IntegrationReconciler
                 if (old.Events.Contains(e.Code) && !allowCreate) return Why(MessageText.IntegrationEventMissingRetry, e.Code);
                 var made = await sender.Send(new CreateEventRequest(input), ct);
                 if (!made.IsSuccess) return $"事件 {e.Code}：{Describe(made)}";
+                NoteNotify(created, e.Code, NotifyOf(input));
             }
             else
             {
                 if (!old.Events.Contains(e.Code)) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
-                if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId, old, world.LiveGroups))
+                if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId, old))
                     return Why(MessageText.IntegrationEventChanged, e.Code);
-                // 通知對象照現況（#544）：只清掉已不存在的群組，宣告多出來的（升級時重新對應）不在調和裡替客戶加上
-                input = KeepNotifyGroups(input, existing, world.LiveGroups);
-                if (existing.Definition.Amend?.NotifyGroupIds is { } notify && !notify.All(world.LiveGroups.Contains))
+                NoteNotify(created, e.Code, InstalledNotify(old, existing, NotifyOf(fitted)));
+                var kept = KeepNotify(KeepPolicies(input, existing), existing, world.LiveGroups);
+                var written = WrittenNotify(old, existing, kept, input);
+                // 舊版刪群組時沒清的殘留（#544）：調和時順手清掉並登記，不等下次改寫事件
+                if (existing.Definition.Amend is { NotifyGroupIds: { } notify } amend && !notify.All(world.LiveGroups.Contains))
                 {
-                    existing.Definition = existing.Definition with { Amend = existing.Definition.Amend with { NotifyGroupIds = input.Definition.Amend!.NotifyGroupIds } };
+                    existing.Definition = existing.Definition with { Amend = amend with { NotifyGroupIds = NotifyOf(kept) } };
                     existing.StampModified(user.UserId, time.Now);
                     await uow.CommitAsync(ct);
+                    NoteNotify(created, e.Code, written);
                 }
                 // 夥伴補回當初略過的來源狀態（D-52，審查 R9）：帶回事件，啟用開關照舊
                 if (Serialize(existing.Definition.Trigger.FromStates) != Serialize(input.Definition.Trigger.FromStates))
                 {
-                    var widened = await sender.Send(new UpdateEventRequest(e.Code, KeepNotify(KeepPolicies(input, existing), existing) with { Active = existing.Active }, FromPackage: true), ct);
+                    var widened = await sender.Send(new UpdateEventRequest(e.Code, kept with { Active = existing.Active }, FromPackage: true), ct);
                     if (!widened.IsSuccess) return $"事件 {e.Code}：{Describe(widened)}";
+                    NoteNotify(created, e.Code, written);
                 }
                 if (!existing.Active && input.Active)
                 {
@@ -61,8 +67,9 @@ public partial class IntegrationReconciler
                     if (e.ActiveIsPolicy == true && !restoring) { created.Events.Add(e.Code); continue; }
                     // 只還原整合自己停用的；客戶停用的（不在 suspendedActive）要管理員 retry
                     if (!allowCreate && !restoring) return Why(MessageText.IntegrationEventDisabled, e.Code);
-                    var enabled = await sender.Send(new UpdateEventRequest(e.Code, KeepNotify(KeepPolicies(input, existing), existing), FromPackage: true), ct);
+                    var enabled = await sender.Send(new UpdateEventRequest(e.Code, kept, FromPackage: true), ct);
                     if (!enabled.IsSuccess) return $"事件 {e.Code}：{Describe(enabled)}";
+                    NoteNotify(created, e.Code, written);
                 }
             }
             created.Events.Add(e.Code);
@@ -90,9 +97,9 @@ public partial class IntegrationReconciler
     /// <summary>
     /// 定義不同就是衝突；例外是來源狀態（D-52，審查 R9；複審 N2 收窄）：現有事件的 fromStates 正好是宣告（已正規化）扣掉登記裡當初略過的狀態、
     /// 其餘相同，才算夥伴當時沒有那些狀態，不算客戶改過（調和會帶回）。客戶手動縮小的照樣是衝突。
-    /// 通知對象（#544）：現況扣掉已不存在的群組後都在宣告裡，就不是客戶改過——少掉的只會是刪群組造成的（設計器不能改這個清單）；多出來的照樣是衝突。
+    /// 通知對象不算在內（見 <see cref="WithoutPolicies"/>）。
     /// </summary>
-    private static bool EventConflicts(ModuleEvent existing, EventInput input, long sourceModuleId, IntegrationItems items, IReadOnlySet<long> liveGroups)
+    private static bool EventConflicts(ModuleEvent existing, EventInput input, long sourceModuleId, IntegrationItems items)
     {
         if (existing.SourceModuleId != sourceModuleId) return true;
         var have = existing.Definition;
@@ -100,13 +107,10 @@ public partial class IntegrationReconciler
             && have.Trigger.FromStates is { } narrowed && input.Definition.Trigger.FromStates is { } declared
             && narrowed.ToHashSet().SetEquals(declared.Where(s => !skipped.Contains(s))))
             have = have with { Trigger = have.Trigger with { FromStates = declared } };
-        var notify = input.Definition.Amend?.NotifyGroupIds;
-        if (have.Amend is { NotifyGroupIds: { } current } amend && current.Where(liveGroups.Contains).All(id => notify?.Contains(id) == true))
-            have = have with { Amend = amend with { NotifyGroupIds = notify } };
         return Serialize(WithoutPolicies(have)) != Serialize(WithoutPolicies(input.Definition));
     }
 
-    /// <summary>通知對象保留現況、只拿掉已不存在的群組（#544）；現況沒有這個清單就照宣告。</summary>
+    /// <summary>改接用：通知對象保留現況、只拿掉已不存在的群組（#544），不改登記；現況沒有這個清單就照宣告。</summary>
     private static EventInput KeepNotifyGroups(EventInput input, ModuleEvent existing, IReadOnlySet<long> liveGroups) =>
         input.Definition.Amend is { } amend && existing.Definition.Amend?.NotifyGroupIds is { } current
             ? input with { Definition = input.Definition with { Amend = amend with { NotifyGroupIds = current.Where(liveGroups.Contains).ToList() } } }
@@ -131,10 +135,58 @@ public partial class IntegrationReconciler
         Amend = d.Amend is { } amend ? amend with { NotifyGroupIds = null } : null
     };
 
-    /// <summary>調和覆寫定義時保留事件現在的通知群組（v4，#385）；升級照原本的比對與勾選，不走這裡。</summary>
-    private static EventInput KeepNotify(EventInput input, ModuleEvent existing) =>
-        input.Definition.Amend is { } amend && existing.Definition.Amend?.NotifyGroupIds is { } mine
-            ? input with { Definition = input.Definition with { Amend = amend with { NotifyGroupIds = mine } } } : input;
+    // ---- 變更調和的通知群組（v4，#385）：null（沒宣告通知）與空的同樣是「不通知任何人」----
+
+    private static List<long>? NotifyOf(EventInput input) => input.Definition.Amend?.NotifyGroupIds;
+
+    private static bool SameGroups(IReadOnlyCollection<long>? a, IReadOnlyCollection<long>? b) => (a ?? []).ToHashSet().SetEquals(b ?? []);
+
+    /// <summary>有調和模式（amend.Mode）的宣告不能帶通知群組，不寫。</summary>
+    private static EventInput WithNotify(EventInput input, List<long>? groups) =>
+        input.Definition.Amend is { Mode: null } amend ? input with { Definition = input.Definition with { Amend = amend with { NotifyGroupIds = groups } } } : input;
+
+    /// <summary>濾掉已刪除的群組：存檔會擋不存在的群組，不能讓它卡住調和與升級。</summary>
+    private static List<long>? Living(List<long>? groups, IReadOnlySet<long> living) => groups?.Where(living.Contains).ToList();
+
+    /// <summary>
+    /// 覆寫定義時保留事件現在的通知群組，包含管理員清空的；已刪除的群組拿掉，拿完一個都不剩才改用宣告目前對應的群組。
+    /// </summary>
+    private static EventInput KeepNotify(EventInput input, ModuleEvent existing, IReadOnlySet<long> living)
+    {
+        var mine = existing.Definition.Amend?.NotifyGroupIds;
+        var kept = Living(mine, living);
+        return mine is { Count: > 0 } && kept is { Count: 0 } ? input : WithNotify(input, kept);
+    }
+
+    private static void NoteNotify(IntegrationItems items, string code, List<long>? groups)
+    {
+        if (groups is not null) items.NotifyGroups[code] = groups;
+    }
+
+    /// <summary>
+    /// 整合上次寫進這個事件的通知群組。沒有登記的舊資料：現值等於宣告（依目前的群組對應）才認定沒改過；認不出來回 null。
+    /// </summary>
+    private static List<long>? InstalledNotify(IntegrationItems items, ModuleEvent existing, List<long>? declared) =>
+        items.NotifyGroups.TryGetValue(existing.Key, out var noted) ? noted
+            : SameGroups(existing.Definition.Amend?.NotifyGroupIds, declared) ? declared ?? [] : null;
+
+    /// <summary>寫回事件之後要登記的群組：寫的是宣告的對應就登記它；保留客戶改過的值時登記不變。</summary>
+    private static List<long>? WrittenNotify(IntegrationItems items, ModuleEvent existing, EventInput written, EventInput declared) =>
+        SameGroups(NotifyOf(written), NotifyOf(declared)) ? NotifyOf(declared) : InstalledNotify(items, existing, NotifyOf(declared));
+
+    /// <summary>
+    /// 升級時的通知群組三方判斷（v4 修正輪主控裁決 5）：新舊宣告的代號沒變，保留現值；變了而客戶沒改過，用新宣告的；兩邊都改過是衝突（回 null）。
+    /// 只比代號與登記的群組，不看新代號對到誰，試走與套用的結果才會一樣。
+    /// </summary>
+    /// <param name="mapped">升級前的群組對應。</param>
+    private static EventInput? UpgradeNotify(EventInput input, AppEvent declared, AppEvent? previous, ModuleEvent existing, IntegrationItems old,
+        IReadOnlyDictionary<string, long> mapped, IReadOnlySet<long> living)
+    {
+        static IReadOnlyCollection<string> Codes(AppEvent? e) => e?.Amend?.Notify?.Groups ?? [];
+        if (Codes(declared).ToHashSet(StringComparer.Ordinal).SetEquals(Codes(previous))) return KeepNotify(input, existing, living);
+        var before = Codes(previous).Where(mapped.ContainsKey).Select(c => mapped[c]).ToList();
+        return InstalledNotify(old, existing, before) is { } installed && SameGroups(existing.Definition.Amend?.NotifyGroupIds, installed) ? input : null;
+    }
 
     internal static EventInput KeepPolicies(EventInput input, ModuleEvent existing) => input with
     {

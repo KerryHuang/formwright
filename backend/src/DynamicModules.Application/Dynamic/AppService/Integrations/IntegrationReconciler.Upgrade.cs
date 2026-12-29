@@ -22,10 +22,15 @@ public partial class IntegrationReconciler
     /// 宣告拿掉、原本登記的事件與檢查取消登記時一併停用（不刪），新舊事件才不會一起觸發（審查 S7，主控裁決待使用者確認）。
     /// dryRun：升級預覽用同一份判斷先走一遍，不建、不改、不寫（審查 S5）。
     /// </summary>
-    public async Task<string?> UpgradeInstalledAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct, bool dryRun = false)
+    /// <param name="groups">這次升級的群組對應（含新建的）：基準在整合之後才寫回，新版才有的代號要從這裡解析。</param>
+    public async Task<string?> UpgradeInstalledAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct,
+        bool dryRun = false, IReadOnlyDictionary<string, long>? groups = null)
     {
         var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
+        var previous = IntegrationDeclarations.Find(owner, decl.Code);
+        var mapped = new Dictionary<string, long>(world.GroupIds, StringComparer.Ordinal);
+        foreach (var (code, id) in groups ?? new Dictionary<string, long>()) world.GroupIds.TryAdd(code, id);
         var old = IntegrationItems.Parse(row.ItemsJson);
         var running = row.Status is IntegrationStatus.Active or IntegrationStatus.Held;
         // 夥伴不在（暫停中）：新事件、新檢查的目標可能是停用的夥伴模組，建不起來；不建、不登記，恢復時調和照新宣告補建
@@ -75,17 +80,20 @@ public partial class IntegrationReconciler
             var (fitted, unfit) = await FitFromStatesAsync(input, e.Code, ct);
             if (fitted is null) { if (dryRun) continue; return unfit; }
             NoteSkipped(next, e.Code, input, fitted);
-            input = fitted;
+            input = WithNotify(fitted, Living(NotifyOf(fitted), world.LiveGroups));
             var existing = await events.GetByKeyAsync(e.Code, ct);
             ServiceResult r;
             if (existing is not null && old.Events.Contains(e.Code))
             {
                 if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || existing.SourceModuleId != sourceId) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
+                if (UpgradeNotify(input, e, previous?.Events.FirstOrDefault(x => x.Code == e.Code), existing, old, mapped, world.LiveGroups) is not { } decided)
+                    return Why(MessageText.IntegrationEventConflict, e.Code);
+                NoteNotify(next, e.Code, WrittenNotify(old, existing, decided, input));
+                input = decided;
                 // 沒衝突但來源狀態比宣告少（夥伴補回當初略過的狀態）也要更新帶回，否則略過登記會在這輪消失（複審 N2）
-                // 通知對象同理：升級是客戶勾選套用的，和宣告不同（群組重新對應、失效的群組）就照宣告更新（#544）
-                if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId, old, world.LiveGroups)
-                               && Serialize(existing.Definition.Amend?.NotifyGroupIds) == Serialize(input.Definition.Amend?.NotifyGroupIds) && Serialize(existing.NameI18n) == Serialize(input.Name)
-                               && Serialize(existing.Definition.Trigger.FromStates) == Serialize(input.Definition.Trigger.FromStates))) { next.Events.Add(e.Code); continue; }
+                if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId, old) && Serialize(existing.NameI18n) == Serialize(input.Name)
+                               && Serialize(existing.Definition.Trigger.FromStates) == Serialize(input.Definition.Trigger.FromStates)
+                               && SameGroups(existing.Definition.Amend?.NotifyGroupIds, NotifyOf(input)))) { next.Events.Add(e.Code); continue; }
                 r = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing) with { Active = existing.Active }, FromPackage: true), ct);
             }
             else if (existing is not null) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
@@ -94,6 +102,7 @@ public partial class IntegrationReconciler
             {
                 r = await sender.Send(new CreateEventRequest(input with { Active = running && input.Active }), ct);
                 if (!running && input.Active) suspended.Events.Add(e.Code);
+                NoteNotify(next, e.Code, NotifyOf(input));
             }
             if (!r.IsSuccess) return $"事件 {e.Code}：{Describe(r)}";
             next.Events.Add(e.Code);

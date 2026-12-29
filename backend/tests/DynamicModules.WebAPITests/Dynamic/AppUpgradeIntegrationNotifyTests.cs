@@ -1,0 +1,332 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 整合事件通知群組的升級三方判斷（v4 修正輪主控裁決 5，X8）：宣告的代號沒變就保留現值（含清空）；變了而客戶沒改就套新的；兩邊都改是衝突。
+/// 「客戶沒改」以安裝時登記的群組為準，之後調整群組對應不算客戶改過。其他定義的改動照舊擋下。
+/// 虛構套件：nt-src 有單據與明細；nt-job 的整合在單據確認時對每列建作業，不能自動調整時通知 gx。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class AppUpgradeIntegrationNotifyTests : IDisposable
+{
+    private const string Src = "nt-src", Job = "nt-job", Event = "nt-make", ItemId = "integration:fromSrc";
+    private readonly SharedMasterRig _rig = new();
+
+    public void Dispose() => _rig.Dispose();
+
+    private static readonly string SrcPackage = $$"""
+        {
+          "format": "formwright-app", "formatVersion": 18,
+          "manifest": { "id": "{{Src}}", "version": "1.0.0", "name": { "zh-TW": "通知測試來源" } }, "groups": [],
+          "modules": [
+            { "code": "doc", "key": "nt-doc", "name": { "zh-TW": "單據" }, "kind": "standalone", "titleField": "no",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "no", "type": "text", "label": { "zh-TW": "單號" }, "config": { "required": true } },
+                { "code": "status", "type": "enum", "label": { "zh-TW": "狀態" },
+                  "options": [ { "code": "draft", "label": { "zh-TW": "草稿" } }, { "code": "confirmed", "label": { "zh-TW": "已確認" } } ],
+                  "config": { "defaultValue": "opt_draft", "required": true } } ] } ], "permissions": [] },
+            { "code": "line", "key": "nt-line", "name": { "zh-TW": "明細" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "doc", "type": "reference", "label": { "zh-TW": "單據" }, "config": { "refTarget": { "kind": "module", "key": "doc" }, "relation": "detail" } },
+                { "code": "name", "type": "text", "label": { "zh-TW": "名稱" }, "config": {} },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 0 } } ] } ], "permissions": [] } ],
+          "workflows": [ { "module": "doc", "statusField": "status", "initial": "draft",
+            "states": [ { "option": "draft" }, { "option": "confirmed" } ],
+            "transitions": [ { "from": "draft", "to": "confirmed", "groups": [] }, { "from": "confirmed", "to": "draft", "groups": [] } ] } ]
+        }
+        """;
+
+    private static string JobPackage(string version, string[] notify, string name = "確認建作業") => $$"""
+        {
+          "format": "formwright-app", "formatVersion": 18,
+          "manifest": { "id": "{{Job}}", "version": "{{version}}", "name": { "zh-TW": "通知測試" } },
+          "groups": [ { "code": "gx", "name": { "zh-TW": "甲組" } }, { "code": "gy", "name": { "zh-TW": "乙組" } } ],
+          "integrations": [ { "code": "fromSrc", "name": { "zh-TW": "來源單據" }, "onPartnerClosed": "skip",
+            "with": [ { "id": "{{Src}}", "modules": ["doc", "line"] } ],
+            "fields": [ { "module": "job", "block": "main", "code": "srcLine", "type": "reference", "label": { "zh-TW": "來源明細" },
+              "config": { "relation": "lineTrace", "readOnly": true, "refTarget": { "kind": "module", "app": "{{Src}}", "key": "line" } } } ],
+            "events": [ { "code": "{{Event}}", "name": { "zh-TW": "{{name}}" }, "active": true, "source": "{{Src}}/doc",
+              "trigger": { "on": "transition", "from": ["draft"], "to": "confirmed" }, "when": null,
+              "effects": [ { "code": "create", "kind": "create", "target": "job", "each": "{{Src}}/line",
+                "set": [ { "to": "job.srcLine", "from": { "side": "line", "field": "$row" } },
+                         { "to": "job.name", "from": { "side": "line", "field": "{{Src}}/line.name" } },
+                         { "to": "job.qty", "from": { "side": "line", "field": "{{Src}}/line.qty" } },
+                         { "to": "job.status", "const": "opt_draft" } ] } ],
+              "amend": { "updateWhen": { "states": ["draft"] }, "set": ["job.qty"],
+                "cancelWhenZero": { "field": "{{Src}}/line.qty", "to": "cancelled" }, "notify": { "groups": {{JsonSerializer.Serialize(notify)}} } } } ],
+            "checks": [] } ],
+          "modules": [
+            { "code": "job", "key": "nt-job-doc", "name": { "zh-TW": "作業" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "名稱" }, "config": {} },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 0 } },
+                { "code": "status", "type": "enum", "label": { "zh-TW": "狀態" },
+                  "options": [ { "code": "draft", "label": { "zh-TW": "草稿" } }, { "code": "cancelled", "label": { "zh-TW": "已取消" } } ],
+                  "config": { "defaultValue": "opt_draft", "required": true } } ] } ],
+              "permissions": [ { "group": "gx", "scope": "all", "privileges": {{Read}} }, { "group": "gy", "scope": "all", "privileges": {{Read}} } ] } ],
+          "workflows": [ { "module": "job", "statusField": "status", "initial": "draft",
+            "states": [ { "option": "draft" }, { "option": "cancelled", "readOnly": true, "cancelled": true } ],
+            "transitions": [ { "from": "draft", "to": "cancelled", "groups": [] } ] } ]
+        }
+        """;
+
+    private const string Read = """{ "read": true, "add": false, "edit": false, "delete": false, "printExport": false, "pricing": false, "approve": false }""";
+
+    private long X => _rig.GroupId("planner");
+    private long Y => _rig.GroupId("qa");
+    private long Other => _rig.GroupId("floor");
+
+    private async Task ImportAsync(string json)
+    {
+        var res = await _rig.Admin.PostAsync($"{SharedMasterRig.Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+        res.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.Created], await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>開兩個套件、啟用整合（自製套件預設停用）；事件通知 gx 對應的群組。</summary>
+    private async Task SetupAsync(params string[] notify)
+    {
+        await ImportAsync(SrcPackage);
+        await ImportAsync(JobPackage("1.0.0", notify.Length == 0 ? ["gx"] : notify));
+        await _rig.OpenOkAsync(Src, new { groupMap = new Dictionary<string, object>() });
+        await _rig.OpenOkAsync(Job, new { groupMap = new Dictionary<string, object> { ["gx"] = new { mode = "map", groupId = X }, ["gy"] = new { mode = "map", groupId = Y } } });
+        (await _rig.Admin.PutAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/integrations/fromSrc", new { enabled = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        Row().Status.Should().Be(IntegrationStatus.Active, Row().Reason);
+    }
+
+    private AppIntegration Row() => _rig.Db(db => db.Set<AppIntegration>().AsNoTracking().Single(i => i.Code == "fromSrc"));
+
+    private List<long>? Notify() => _rig.Db(db => db.Set<ModuleEvent>().AsNoTracking().Single(e => e.Key == Event)).Definition.Amend!.NotifyGroupIds;
+
+    private void Edit(Func<EventDefinition, EventDefinition> change) => _rig.Db(db =>
+    {
+        var e = db.Set<ModuleEvent>().Single(x => x.Key == Event);
+        e.Definition = change(e.Definition);
+    });
+
+    private void SetNotify(params long[]? groups) => Edit(d => d with { Amend = d.Amend! with { NotifyGroupIds = groups?.ToList() } });
+
+    private async Task RemapAsync(string code, long group, string app = Job)
+    {
+        var url = $"{Base}/app-group-maps/{app}";
+        var preview = await _rig.Admin.PostAsJsonAsync($"{url}/preview", new { group = code, mode = "map", groupId = group });
+        preview.StatusCode.Should().Be(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync());
+        var token = (await JsonOf(preview)).GetProperty("token").GetString();
+        var res = await _rig.Admin.PutAsJsonAsync($"{url}/{code}", new { mode = "map", groupId = group, token });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task DeleteGroupAsync(long id) =>
+        (await _rig.Admin.DeleteAsync($"{Base}/admin/groups/{id}")).IsSuccessStatusCode.Should().BeTrue();
+
+    private async Task<(JsonElement Preview, JsonElement Item)> PreviewAsync()
+    {
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade/preview", new { });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+        var preview = await JsonOf(res);
+        return (preview, preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == ItemId));
+    }
+
+    private async Task UpgradeOkAsync()
+    {
+        var (preview, item) = await PreviewAsync();
+        item.GetProperty("applicable").GetBoolean().Should().BeTrue(item.ToString());
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade", new { token = preview.GetProperty("token").GetString(), items = new[] { ItemId } });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+        Row().Status.Should().Be(IntegrationStatus.Active, Row().Reason);
+    }
+
+    private async Task ConflictAsync()
+    {
+        var (_, item) = await PreviewAsync();
+        item.GetProperty("applicable").GetBoolean().Should().BeFalse(item.ToString());
+        item.GetProperty("reason").GetString().Should().Be("integrationConflict");
+        item.GetProperty("detail").GetString().Should().Contain(Event);
+    }
+
+    // ---- 宣告的代號沒變：現值原樣保留 ----
+
+    public enum Now { Installed, Cleared, Empty, Changed, Remapped }
+
+    [Theory]
+    [InlineData(Now.Installed)]
+    [InlineData(Now.Cleared)]
+    [InlineData(Now.Empty)]
+    [InlineData(Now.Changed)]
+    [InlineData(Now.Remapped)]
+    public async Task SameCodes_KeepTheCurrentValue(Now now)
+    {
+        await SetupAsync();
+        switch (now)
+        {
+            case Now.Cleared: SetNotify(null); break;
+            case Now.Empty: SetNotify([]); break;
+            case Now.Changed: SetNotify(Other, Y); break;
+            case Now.Remapped: await RemapAsync("gx", Other); break;
+        }
+        var before = Notify();
+        await ImportAsync(JobPackage("1.1.0", ["gx"], name: "確認時建作業"));
+
+        await UpgradeOkAsync();
+
+        if (before is null) Notify().Should().BeNull();
+        else Notify().Should().Equal(before);
+        _rig.Db(db => db.Set<ModuleEvent>().AsNoTracking().Single(e => e.Key == Event)).NameI18n.Resolve("zh-TW").Should().Be("確認時建作業", "其他部分照新版");
+    }
+
+    /// <summary>已刪除的群組不能讓升級失敗：拿掉它；一個都不剩才用宣告現在的對應。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletedGroups_AreDropped(bool anotherRemains)
+    {
+        await SetupAsync();
+        if (anotherRemains) SetNotify(X, Other);
+        var y = Y;
+        await RemapAsync("gx", y);
+        await DeleteGroupAsync(X);
+        await ImportAsync(JobPackage("1.1.0", ["gx"], name: "確認時建作業"));
+        var other = Other;
+
+        await UpgradeOkAsync();
+
+        Notify().Should().Equal(anotherRemains ? other : y);
+    }
+
+    // ---- 宣告變了 ----
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangedCodes_CustomerDidNotChange_TheNewOnesApply(bool remapped)
+    {
+        await SetupAsync();
+        // 開啟後調整過對應：事件還是通知原來的群組，不算客戶改過
+        if (remapped) await RemapAsync("gx", Other);
+        await ImportAsync(JobPackage("1.1.0", ["gy"]));
+
+        await UpgradeOkAsync();
+
+        Notify().Should().Equal(Y);
+        // 登記跟著換：再升一版仍認得出客戶沒改
+        await ImportAsync(JobPackage("1.2.0", ["gy", "gx"]));
+        await UpgradeOkAsync();
+        Notify().Should().BeEquivalentTo([Y, remapped ? Other : X]);
+    }
+
+    [Theory]
+    [InlineData(Now.Cleared)]
+    [InlineData(Now.Changed)]
+    public async Task ChangedCodes_CustomerChangedToo_IsAConflict(Now now)
+    {
+        await SetupAsync();
+        if (now == Now.Cleared) SetNotify(null);
+        else SetNotify(Other);
+        await ImportAsync(JobPackage("1.1.0", ["gy"]));
+
+        await ConflictAsync();
+
+        var version = _rig.Db(db => db.Set<App>().AsNoTracking().Single(a => a.Key == Job).PackageVersion);
+        version.Should().Be("1.0.0");
+    }
+
+    /// <summary>登記是這次才加的：舊資料的 ItemsJson 沒有它，現值等於宣告的對應就當成沒改過。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OldRowsWithoutTheRecord_CompareWithTheDeclaration(bool untouched)
+    {
+        await SetupAsync();
+        _rig.Db(db =>
+        {
+            var row = db.Set<AppIntegration>().Single(i => i.Code == "fromSrc");
+            var items = JsonNode.Parse(row.ItemsJson!)!.AsObject();
+            items.Remove("notifyGroups");
+            row.ItemsJson = items.ToJsonString();
+        });
+        if (!untouched) SetNotify(Other);
+        await ImportAsync(JobPackage("1.1.0", ["gy"]));
+
+        if (!untouched) { await ConflictAsync(); return; }
+        await UpgradeOkAsync();
+        Notify().Should().Equal(Y);
+    }
+
+    // ---- 通知群組以外的改動照舊擋下 ----
+
+    public enum Change { When, EffectKind, Target, Mapping, AmendStates, AmendSet, AmendCancel }
+
+    [Theory]
+    [InlineData(Change.When)]
+    [InlineData(Change.EffectKind)]
+    [InlineData(Change.Target)]
+    [InlineData(Change.Mapping)]
+    [InlineData(Change.AmendStates)]
+    [InlineData(Change.AmendSet)]
+    [InlineData(Change.AmendCancel)]
+    public async Task OtherDefinitionChanges_StillBlock_UpgradeAndRetry(Change change)
+    {
+        await SetupAsync();
+        Edit(d => change switch
+        {
+            Change.When => d with { When = JsonSerializer.SerializeToElement(new { all = Array.Empty<object>() }) },
+            Change.EffectKind => d with { Effects = [d.Effects[0] with { Kind = "update" }] },
+            Change.Target => d with { Effects = [d.Effects[0] with { TargetModuleKey = "nt-doc" }] },
+            Change.Mapping => d with { Effects = [d.Effects[0] with { Set = d.Effects[0].Set!.Skip(1).ToList() }] },
+            Change.AmendStates => d with { Amend = d.Amend! with { UpdateWhenStates = [] } },
+            Change.AmendSet => d with { Amend = d.Amend! with { SetFieldIds = [] } },
+            _ => d with { Amend = d.Amend! with { CancelWhenZero = null } }
+        });
+        await ImportAsync(JobPackage("1.1.0", ["gx"], name: "確認時建作業"));
+
+        await ConflictAsync();
+        await _rig.Admin.PostAsync($"{SharedMasterRig.Apps}/{Job}/integrations/fromSrc/retry", null);
+
+        Row().Status.Should().Be(IntegrationStatus.Blocked);
+        Row().Reason.Should().Contain("itemConflict").And.Contain(Event);
+    }
+
+    // ---- X6 升級預覽的 token 含群組對應 ----
+
+    [Fact]
+    public async Task UpgradePreview_IsStale_AfterTheGroupMapChanged()
+    {
+        await SetupAsync();
+        await ImportAsync(JobPackage("1.1.0", ["gy"]));
+        var (preview, _) = await PreviewAsync();
+        await RemapAsync("gy", Other);
+
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade", new { token = preview.GetProperty("token").GetString(), items = new[] { ItemId } });
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        Notify().Should().Equal(X);
+    }
+
+    /// <summary>一起升級的共用主檔也一樣：主檔的對應在預覽後變了，整份預覽失效。</summary>
+    [Fact]
+    public async Task UpgradePreview_IsStale_AfterTheMastersGroupMapChanged()
+    {
+        // 內建的往來對象退成舊版，crm 的升級預覽就會帶它一起升（同 AppUpgradeMasterTests）
+        await _rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
+        _rig.Db(db => { db.Set<App>().Single(a => a.Key == "partner").PackageVersion = "1.0.0"; });
+        async Task<string?> TokenAsync() => (await JsonOf(await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade/preview", new { }))).GetProperty("token").GetString();
+        var token = await TokenAsync();
+        (await TokenAsync()).Should().NotBeNull().And.Be(token, "沒有改動時 token 穩定");
+
+        await RemapAsync("steward", Y, "partner");
+
+        (await TokenAsync()).Should().NotBe(token);
+        (await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade", new { token, items = Array.Empty<string>() })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+}

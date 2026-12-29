@@ -673,7 +673,8 @@ public sealed class AppUpgradePreviewer(
         items = Propagate(items, [], []);
         items = await IntegrationSourcesAsync(app, n, items, ct);
 
-        var tokenPart = string.Join("\n", baselineRow?.PackageJson ?? "", candidate.Original ?? JsonSerializer.Serialize(n, TemplateJson.Options),
+        // 群組對應也是輸入：開啟後可以調整（v4，#385），調整後權限與通知對象會解析成別的群組
+        var tokenPart = string.Join("\n", baselineRow?.PackageJson ?? "", baselineRow?.GroupMapJson ?? "", candidate.Original ?? JsonSerializer.Serialize(n, TemplateJson.Options),
             JsonSerializer.Serialize(C.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new { x.Key, x.Value.Props })));
         var addedModules = results.Where(x => x.Item.Section == "modules" && !C.ContainsKey(x.Item.Id)).Select(x => x.Item.Module!).ToHashSet();
         return new Comparison(hasBaseline, items, counts, groups, exported.Errors, exported.Warnings, tokenPart, addedModules)

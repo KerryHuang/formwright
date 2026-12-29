@@ -119,7 +119,7 @@ public partial class IntegrationReconciler
             if (!before.Events.TryGetValue(code, out var was) || !after.Events.TryGetValue(code, out var now)
                 || Serialize(was.Definition) == Serialize(now.Definition)) continue;
             if (await events.GetByKeyAsync(code, ct) is not { } existing
-                || EventConflicts(existing, was, existing.SourceModuleId, items, after.LiveGroups)) continue;
+                || EventConflicts(existing, was, existing.SourceModuleId, items)) continue;
             var input = KeepNotifyGroups(KeepPolicies(now, existing), existing, after.LiveGroups);
             var updated = await sender.Send(
                 new UpdateEventRequest(code, input with { Name = existing.NameI18n, Active = existing.Active }, FromPackage: true), ct);

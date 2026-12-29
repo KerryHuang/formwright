@@ -241,7 +241,7 @@ public sealed class AppUpgrader(
         var touched = new List<(string AppKey, string Code)>();
         var borrowers = new List<Integrations.IntegrationReconciler.Borrower>();
         if (Picked(chosen, "integrations", out var integrationItems))
-            if ((failed = await ApplyIntegrationsAsync(app, integrationItems, n, touched, borrowers, ct)) is not null) return Stop(failed);
+            if ((failed = await ApplyIntegrationsAsync(app, integrationItems, n, groupIds, touched, borrowers, ct)) is not null) return Stop(failed);
 
         // 退役欄位的檢查不在這裡：主檔、應用程式、整合調和全部做完才判一次（審查 N6，見 ApplyAsync 結尾）
 
@@ -1193,7 +1193,7 @@ public sealed class AppUpgrader(
     /// 新整合補 AppIntegration 列（內建的預設啟用、匯入的要管理員逐一啟用，同開啟）。宣告從新版取整份。
     /// </summary>
     private async Task<ServiceResult?> ApplyIntegrationsAsync(
-        App app, List<UpgradeItemResponse> items, AppPackageData n, List<(string AppKey, string Code)> touched,
+        App app, List<UpgradeItemResponse> items, AppPackageData n, IReadOnlyDictionary<string, long> groupIds, List<(string AppKey, string Code)> touched,
         List<Integrations.IntegrationReconciler.Borrower> borrowers, CancellationToken ct)
     {
         var decls = Integrations.IntegrationDeclarations.Parse(app.IntegrationsJson);
@@ -1220,7 +1220,7 @@ public sealed class AppUpgrader(
             if (declared is not { } decl) continue;
             var code = decl.Code;
             var row = rows.FirstOrDefault(r => r.Code == code);
-            if (row is { Installed: true } && await integrations.UpgradeInstalledAsync(app, row, decl, appList, ct) is { } failure)
+            if (row is { Installed: true } && await integrations.UpgradeInstalledAsync(app, row, decl, appList, ct, groups: groupIds) is { } failure)
                 return ServiceResult.Invalid(new Dictionary<string, string[]> { [item.Id] = [failure] });
             var index = decls.FindIndex(d => d.Code == code);
             if (index >= 0) decls[index] = decl;

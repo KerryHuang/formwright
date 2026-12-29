@@ -53,6 +53,12 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
     /// </summary>
     public Dictionary<string, List<long>> SkippedFromStates { get; init; } = [];
 
+    /// <summary>
+    /// 整合寫進事件的變更通知群組（事件代碼 → 群組 id，v4 #385）。升級靠它分辨現值是客戶改的還是當初裝的：之後調整積木包的群組對應，
+    /// 宣告的代號會解析成別的群組，不能拿現在的對應回推。沒有這個鍵的舊資料，現值等於宣告時由下一次調和補記。
+    /// </summary>
+    public Dictionary<string, List<long>> NotifyGroups { get; init; } = [];
+
     public static IntegrationItems Empty => new([], [], []);
 
     public static IntegrationItems Parse(string? json) =>
