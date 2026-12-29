@@ -17,7 +17,7 @@ bash scripts/unattended/ci-wait.sh <sha>
 ```
 
 - `ci-wait.sh` 背景跑，最後一行 `success` 才算過；之前幾行是各 job 的結論與分鐘數，失敗的 job 另列 `FAILED`。
-- 一般分支的綠燈只代表輕量範圍通過：DomainTests、ApplicationTests（不含 Demo 產生）、WebAPITests 編譯，改到前端再加前端三項。**WebAPITests、Demo 產生、Playwright 主線與 PostgreSQL 都沒跑**，留給每晚 00:00 的整測。所以改到 API 或 Demo 產生的段，推之前本機要跑過對應的測試類別。
+- 一般分支的綠燈只代表輕量範圍通過：改到後端時跑 DomainTests、ApplicationTests（不含 Demo 產生）並編譯 WebAPITests，改到前端時跑前端三項。**WebAPITests、Demo 產生、Playwright 主線與 PostgreSQL 都沒跑**，留給每晚 00:00 的整測。所以改到 API 或 Demo 產生的段，推之前本機要跑過對應的測試類別。
 - 碰到高風險路徑（權限、migration、PostgreSQL、CI 本身）自動跑全套；清單見 `docs/ci.md`「範圍」。其他動到交易或鎖的段，以及修 `nightly-fail` 票的分支，合併前手動跑 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，用 `gh run watch <這次的 run id> --exit-status` 等綠燈（`ci-wait.sh` 只認 sha，可能抓到先前已綠的推送 run）。只改文件不跑。
 - 審查與修正期間不推分支，必修與走查發現整批修完才推一次。
 - 失敗先看 log（`gh run view <id> --log-failed`）：真的壞就修、推上去重跑；逾時型、單獨重跑會過的照 `docs/ai/testing.md`「異常判讀」處理，重跑用 `gh run rerun <id> --failed`。
@@ -35,7 +35,7 @@ bash scripts/unattended/local-demo.sh <worktree 絕對路徑>
 
 - 背景跑，等到印出 `READY`。它會用全新 Demo 資料啟動，不碰 `poc.db`；port 5180、9180 被占用時會拒絕啟動，這時不要去停別人的程序，先問。
 - 用 `formwright-demo-verify` skill 在 `http://127.0.0.1:9180` 驗這次的改動與四種寬度。
-- 走查可以跟 CI 同時進行。發現問題就修、重跑相關測試，再推上分支讓 CI 重跑。
+- 要在合併前做的走查，在第一次推分支之前做完，發現的問題併進同一批修正；不要先推再邊等 CI 邊走查，那會多跑一輪。等 CI 時只做額外複驗。
 - 驗完用 `kill -TERM "$(cat <worktree>/backend/data/local-e2e.pid)"` 停掉，再確認 5180、9180 沒人在聽。不要強制停背景工作或 `kill -9`：腳本的清理收不到，後端與前端會殘留占埠。
 
 ## 2. 外洩掃描
@@ -56,11 +56,11 @@ git fetch -q && git merge-base --is-ancestor origin/main HEAD && git push -q ori
 
 - 不成立就 rebase 到 origin/main；rebase 後 `backend/`、`frontend/`、`shared/` 有變，推上分支讓 CI 重跑，只有文件衝突就不重跑。已推過遠端的分支 rebase 後推到新分支名（例 `feature/<段>-r2`），不 force push。
 - 不用 merge commit、不 force push。推完 `git rev-parse origin/main` 確認等於 HEAD。
-- 推進 main 的 commit 必須就是 CI 通過的那個 sha（fast-forward 保證這點）。沒動到 `backend/`、`frontend/`、`shared/`、Dockerfile 或 workflow 的變更 CI 會略過測試，外洩掃描照跑。
+- 推進 main 的 commit 必須就是 CI 通過的那個 sha（fast-forward 保證這點）。只改文件時 CI 會略過測試（範圍見 `docs/ci.md`），外洩掃描照跑。
 
 ## 4. 部署（不等）
 
-推上 `main` 不會部署；`.github/workflows/demo-refresh.yml` 每天台北 02:00 對夜間全套通過的 commit 建映像，再同步部署 Render 與 Azure 備案。所以推完 main 這個流程就結束，不等部署、不在 Demo 上冒煙，本機走查（1.5 節）就是合併前的驗證。
+推上 `main` 不會部署；`.github/workflows/demo-refresh.yml` 每天台北 02:00 對夜間全套通過的 commit 建映像，再同步部署 Render 與 Azure 備案。所以推完 main 這個流程就結束，不等部署、不在 Demo 上冒煙，畫面由本機走查（1.5 節）驗證。
 
 - 急著讓 Demo 更新：先跑 `gh workflow run nightly.yml` 等通過，再跑 `gh workflow run demo-refresh.yml`（緊急時加 `-f force=true` 略過夜間全套檢查），它會建映像、部署，並等 `/api/version` 的 commit 變成新版，最多 15 分鐘；要冒煙再用 `formwright-demo-verify` 開一次動到的頁面。
 - 隔天排程失敗（健康檢查逾時）時，到 Render 看 log；查明是哪個合併造成的才 `git revert` 該 commit 再推，不 reset。

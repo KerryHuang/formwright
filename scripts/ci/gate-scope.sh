@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # gate.yml 的範圍判斷：改到的檔案從 stdin 一行一個，印 GITHUB_OUTPUT 格式的 key=value
-#   git diff --name-only --no-renames <base> HEAD | FULL=false PG=false bash scripts/ci/gate-scope.sh
+#   bash scripts/ci/gate-files.sh <base> | FULL=false PG=false bash scripts/ci/gate-scope.sh
 # PG=true：不看改動，全套含 PostgreSQL；只有 FULL=true：不看改動全部跑，不含 PostgreSQL（碰到高風險路徑仍跑全套）。
 # mode：light 輕量｜sqlite 三個測試專案全跑｜full 再加 PostgreSQL（見 backend-matrix.sh）
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 files=$(cat)
-hit() { grep -qE "$1" <<< "$files"; }
+# grep 0 命中、1 沒命中；其他是出錯（例如 regex 打錯），整支失敗，不可當成沒命中
+hit() {
+  local c=0
+  grep -qE "$1" <<< "$files" || c=$?
+  [ "$c" -le 1 ] || { echo "grep 出錯（exit $c）：$1" >&2; exit 1; }
+  return "$c"
+}
 
 # 高風險路徑：錯了代價最高，合併前就跑全套（設計 2026-12-29-light-gate-daily-suite）
 risky='^backend/src/DynamicModules\.(Persistence/Migrations|Persistence\.Postgres|Domain/Authorization|WebAPI/Security|Application/(Common/(Security|Behaviors)|Dynamic/(PermissionService|McpService/(Auth|OAuth))))/'

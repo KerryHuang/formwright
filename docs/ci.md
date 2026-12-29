@@ -32,13 +32,13 @@ Formwright 用 GitHub Actions 跑四條主要 workflow，各管一件事：
    - 分支已經推過遠端時，rebase 後推到新分支名（例如 `feature/xxx-r2`），不對原分支 force push。
    - 不用 merge commit。
 
-有畫面或畫面讀取的 API 改動時，另用 `bash scripts/unattended/local-demo.sh "$PWD"` 走查。新頁面、新對話框、版面結構改動在合併前做；文字、欄位與小修正合併後在票上掛 `ui-check`，每天開第一個新段前對 main 一次走查（見[票務操作](ai/board.md)）。分不清就在合併前做。印出 `READY` 後，在本機 9180 埠以 Demo 按鈕登入，驗證 390、820、1366、1920 四種寬度，確認無非預期橫捲。驗後只對這次啟動的 `backend/data/local-e2e.pid` 送 TERM，確認 5180、9180 已釋放。合併後按[票務操作](ai/board.md)關票與對帳。專案附 `formwright-ship` 供核對步驟，無人值守設定見 `.plugharbor/unattended.md`。
+有畫面或畫面讀取的 API 改動時，另用 `bash scripts/unattended/local-demo.sh "$PWD"` 走查。新頁面、新對話框、版面結構改動在第一次推分支之前做，發現的問題併進同一批修正；文字、欄位與小修正合併後在票上掛 `ui-check`，每天開第一個新段前對 main 一次走查（見[票務操作](ai/board.md)）。分不清就當大改動。印出 `READY` 後，在本機 9180 埠以 Demo 按鈕登入，驗證 390、820、1366、1920 四種寬度，確認無非預期橫捲。驗後只對這次啟動的 `backend/data/local-e2e.pid` 送 TERM，確認 5180、9180 已釋放。合併後按[票務操作](ai/board.md)關票與對帳。專案附 `formwright-ship` 供核對步驟，無人值守設定見 `.plugharbor/unattended.md`。
 
 ## gate 細節
 
 ### 範圍：依改動決定跑什麼
 
-第一個 job `scope` 比對分支和 `origin/main` 的分歧點，用 `scripts/ci/gate-scope.sh` 決定後面跑哪些（離線測試 `scripts/ci/gate-scope.test.sh`；設計見[輕量 gate＋每日整測](superpowers/specs/2026-12-29-light-gate-daily-suite-design.md)）：
+第一個 job `scope` 比對分支和 `origin/main` 的分歧點，用 `scripts/ci/gate-files.sh` 列出改到的檔案、`scripts/ci/gate-scope.sh` 決定後面跑哪些（離線測試 `scripts/ci/gate-scope.test.sh`；設計見[輕量 gate＋每日整測](superpowers/specs/2026-12-29-light-gate-daily-suite-design.md)）：
 
 | 改到的路徑 | 後端 | 前端 | e2e |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Formwright 用 GitHub Actions 跑四條主要 workflow，各管一件事：
 
 其他動到交易或鎖、但不在清單裡的段，合併前手動跑一次全套：`gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，用 `gh run watch <這次的 run id> --exit-status` 等綠燈再合併（`ci-wait.sh` 只認 sha，可能抓到先前已綠的推送 run）。修 `nightly-fail` 票的分支也要手動跑全套，不然輕量範圍可能沒跑到當初失敗的測試。
 
-只改文件時，後端、前端與 e2e job 都略過，gate 照樣判通過。手動觸發預設 `full: true`、`pg: true`，不看改動、全部都跑；`pg: false` 只拿掉 PostgreSQL。同一分支同時只留一個 gate，手動觸發會取消還在跑的推送 run。
+只改文件時，後端、前端與 e2e job 都略過，gate 照樣判通過。手動觸發預設 `full: true`、`pg: true`，不看改動、全部都跑。`full: true` 加 `pg: false` 會拿掉 PostgreSQL，但碰到高風險路徑仍跑全套；`pg: true` 一律是全套。同一分支同時只留一個 gate，手動觸發會取消還在跑的推送 run。
 
 ### 後端：輕量 5 個平行 job，全套 19 個
 
@@ -82,7 +82,7 @@ job 清單由 `scripts/ci/backend-matrix.sh` 產生，要改份數改這支（�
 一個 job，跑 `e2e/` 的 Playwright 案例（[設計](superpowers/specs/2026-12-01-playwright-e2e-design.md)）：登入與登出、建記錄、缺必填被擋、送簽到同意、退回、任務留言。
 
 1. `e2e/build.sh` 照 `Dockerfile.demo` 的組法建站台：前端正式建置放進後端發佈目錄的 `wwwroot`。
-2. `e2e/serve.sh`（Playwright 的 `webServer` 啟動）產生全新 Demo 資料，再以單一後端行程在 `127.0.0.1:5181` 提供。整個 job 約 4 分 40 秒（2026-12-01 實測 run 46656479164：建置與安裝 83 秒、產生資料約 2 分 40 秒、案例本身不到 30 秒），目標 5 分鐘以內（#200）；和後端分片平行，只改前端時它是最久的 job。安裝瀏覽器和建置平行跑，只另裝中文字型（不用 `--with-deps`：Chromium 要的函式庫 runner 映像已有，它多裝的各國字型在 apt 鏡像慢時要兩分多鐘）；runner 映像日後缺函式庫時，瀏覽器會啟動失敗，屆時在安裝步驟補上缺的套件。
+2. `e2e/serve.sh`（Playwright 的 `webServer` 啟動）產生全新 Demo 資料，再以單一後端行程在 `127.0.0.1:5181` 提供。整個 job 約 4 分 40 秒（2026-12-01 實測 run 46656479164：建置與安裝 83 秒、產生資料約 2 分 40 秒、案例本身不到 30 秒），目標 5 分鐘以內（#200）；和後端分片平行。安裝瀏覽器和建置平行跑，只另裝中文字型（不用 `--with-deps`：Chromium 要的函式庫 runner 映像已有，它多裝的各國字型在 apt 鏡像慢時要兩分多鐘）；runner 映像日後缺函式庫時，瀏覽器會啟動失敗，屆時在安裝步驟補上缺的套件。
 3. 只用 Chromium、單一 worker、**不自動重試**（案例會改資料）。失敗時上傳 `e2e-report` artifact（HTML 報告、trace、截圖），下載後用 `bunx playwright show-trace <trace.zip>` 看。
 
 ### 結論 job `gate`

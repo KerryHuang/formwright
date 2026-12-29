@@ -14,7 +14,7 @@ on:
         type: boolean
         default: true
       pg:
-        description: 後端加跑 PostgreSQL 雙跑集
+        description: 全部都跑，含 PostgreSQL 雙跑集
         type: boolean
         default: true
   workflow_call:
@@ -54,8 +54,7 @@ jobs:
           PG: ${{ inputs.pg == true }}
         run: |
           base=$(git merge-base origin/main HEAD)
-          # --no-renames：檔案搬出高風險目錄時，舊路徑也要列出來
-          git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/files.txt"
+          bash scripts/ci/gate-files.sh "$base" > "$RUNNER_TEMP/files.txt"
           cat "$RUNNER_TEMP/files.txt"
           bash scripts/ci/gate-scope.sh < "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/scope.txt"
           cat "$RUNNER_TEMP/scope.txt"

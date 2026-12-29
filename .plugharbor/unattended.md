@@ -10,18 +10,18 @@
 ## 閘門
 GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0），再 `git push -u origin <功能分支>`，然後 `bash scripts/unattended/ci-wait.sh <sha>` 用 run_in_background 跑、等通知。腳本一律用主 repo 或最新 main 的版本（舊 worktree 的舊版不認 `--reuse`）。
 
-- 一般分支跑輕量範圍：DomainTests、ApplicationTests（不含 Demo 產生）、編譯 WebAPITests，改到前端再加前端三項。碰到高風險路徑（權限、migration、PostgreSQL、CI 本身）自動跑全套；只改文件不跑。清單見 `docs/ci.md`「範圍」（使用者 2026-12-29 裁決）。
+- 一般分支跑輕量範圍：改到後端時跑 DomainTests、ApplicationTests（不含 Demo 產生）並編譯 WebAPITests，改到前端時跑前端三項。碰到高風險路徑（權限、migration、PostgreSQL、CI 本身）自動跑全套；只改文件不跑。清單見 `docs/ci.md`「範圍」（使用者 2026-12-29 裁決）。
 - WebAPITests、Demo 產生、Playwright 主線與 PostgreSQL 平時只在每日整測跑。其他動到交易或鎖、但不在高風險清單裡的段，以及修 `nightly-fail` 票的分支，合併前加跑 `gh workflow run gate.yml --ref <分支> -f full=true -f pg=true`，等綠燈。
 - 最後一行 `success` 才算通過；失敗的 job 會列 `FAILED`，用 `gh run view <id> --log-failed` 看原因。
 - 審查與修正期間不推分支：必修與走查發現整批修完才推一次（使用者 2026-12-29 裁決）。
 - 完整套件交給每日整測；改到 API 或 Demo 產生的段，推之前本機要跑過對應的 WebAPITests 或 Demo 測試類別。實作與修正輪的 subagent 本機只跑相關測試類別（`dotnet test --filter`、指定 vitest 檔）加 typecheck、build（使用者 2026-11-14 裁決）。
-- 等 CI 時可以同時做本機走查；本機 `bash scripts/unattended/gate.sh <worktree>` 只在 GitHub 不能用時當備援。
+- 要在合併前做的走查，在第一次推分支之前做完；等 CI 時只做額外複驗。本機 `bash scripts/unattended/gate.sh <worktree>` 只在 GitHub 不能用時當備援。
 - 背景指令不要在結尾加 `echo "exit=$?"`，那會讓背景工作永遠回 0。
 
 ## 單元流程（使用者 2026-11-17 裁決，加速）
 - 設計夠細（寫到欄位、算法、測試重點）的段：不另寫實作計畫、不審計畫；整段派一個實作 subagent 讀設計、在分支上列簡短待辦後直接做到底。設計不夠細才照舊寫計畫。
 - 每段只做一次程式碼審查（整段完成後讀整份 diff）、修一輪、跑一次 CI 就合併；權限或安全類的段審出 🔴 時，修完再審一次。
-- 走查與修正不互等：審查必修一出來就先派修正；走查在另一個 worktree 對固定 commit 跑，發現併進同一輪修正，再一起推 CI。修正動到的畫面，合併前在最終 commit 補走查。
+- 走查與修正不互等：審查必修一出來就先派修正；走查在另一個 worktree 對固定 commit 跑，發現併進同一輪修正。修正動到的畫面在最終 commit 補走查，之後才第一次推分支。
 - 審查者從 diff 出發，可讀必要的上下文（呼叫端、權限守衛、既有測試），不跑測試；測試交給 CI。
 - 實作與審查 prompt 都附上 `.claude/rules/review-checklist.md`（審查必修類別自查表）：實作者交回前逐類自查、在回報列出結果；審查者照它找必修（#246，2026-12-06）。
 - 審查結論的必修門檻：安全、權限、資料錯誤與公開契約（API、DTO、設定鍵、migration）的問題一律列必修；其餘列建議。
@@ -74,7 +74,7 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 ## 取段
 每段取段前先跑 `gh issue list -R KerryHuang/formwright --label nightly-fail --state open`（使用者 2026-12-22 裁決）：有開著的票就先照 bug 流程修，合併後關票；修好前不開新段，不相干的平行線修正可以照跑。查詢失敗不當成沒有票。
 
-接著每天第一次取段前，查 `gh issue list -R KerryHuang/formwright --label ui-check --state all --limit 100`：有票就先對 main 走查完再開新段，通過就拿掉標籤，沒過就開 bug 票先修。查詢失敗不當成沒有票。
+接著每天第一次取段前，查 `gh issue list -R KerryHuang/formwright --label ui-check --state all --limit 1000`：有票就先對 main 走查完再開新段，通過就拿掉標籤，沒過就開 bug 票先修。查詢失敗不當成沒有票。
 
 自動駕駛取下一段用 `node scripts/ci/board.mjs next`（GitHub Project「Formwright 路線」的段順序），不讀 `docs/roadmap.md`（已凍結）。交付後執行 `node scripts/ci/board.mjs reconcile` 對帳。退出碼 3 就停下回報，不當成沒有下一段。
 

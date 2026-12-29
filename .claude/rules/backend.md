@@ -13,7 +13,7 @@ paths:
 - **業務政策不寫死**（AGENTS.md 鐵則 2）：後端的寫法是把上限、預設值、天數、通知對象放進可設定的資料，handler 讀設定；不寫成 `const`／`static readonly`。可寫死的寫了要在交付說明列出。
 - **使用者看得到的訊息**：集中在同功能的 `*Messages.cs`（例：`TaskService/TaskMessages.cs`），不散寫在 handler。WebAPI 依 `X-Locale` 回傳語系；後端訊息經 `IMessageCatalog`（`Application/Common/Localization/`）沿退回鏈解析，內建層是 `MessageText`、`ReportText`（鍵 `report.`）、`AlertMailText`（鍵 `alert.`）的 C# 四語表，鍵是語系包契約、改名要留別名；新程式不直接呼叫靜態 `Get`。字面值是表內某句的繁中原文才會被翻譯，其餘照中文回傳（還沒搬完）。
 - **改種子或共用 fixture 前**，先 grep 既有測試對那筆資料的斷言（例：新增 Demo 使用者會改變群組成員與提及候選的筆數）。
-- **測試**：xUnit，`tests/DynamicModules.{Domain,Application,WebAPI}Tests`；開發中只跑 `--filter` 窄範圍，WebAPI 全套留給 gate。測試資料全部虛構。
+- **測試**：xUnit，`tests/DynamicModules.{Domain,Application,WebAPI}Tests`；開發中只跑 `--filter` 窄範圍，WebAPI 全套留給每日整測，輕量 gate 只編譯；改到 API 就在本機跑對應類別。測試資料全部虛構。
 - **上限與政策的通則**（使用者 2026-11-20 裁決，從個案提升為規範）：
   - 政策調嚴不溯及既有資料：上限只在新增、或重新存檔時檢查；既有超標的資料照常能讀、能執行，不會突然存不了。
   - 超過上限的錯誤訊息要帶出上限數字（例「每個流程最多 {max} 條轉換」），不和其他錯誤共用一句籠統的訊息。

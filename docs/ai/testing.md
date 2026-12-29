@@ -82,7 +82,7 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 ## 合併前：gate（GitHub Actions）
 
-功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`。一般分支只跑輕量範圍：DomainTests、ApplicationTests（不含 `Dynamic.Demo`）、編譯 WebAPITests，改到前端再加 test／typecheck／build。碰到高風險路徑（權限、migration、PostgreSQL、CI 本身）自動跑全套；清單見 [CI 流程](../ci.md) 的「範圍」。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
+功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`。一般分支只跑輕量範圍：改到後端時跑 DomainTests、ApplicationTests（不含 `Dynamic.Demo`）並編譯 WebAPITests，改到前端時跑 test／typecheck／build。碰到高風險路徑（權限、migration、PostgreSQL、CI 本身）自動跑全套；清單見 [CI 流程](../ci.md) 的「範圍」。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
 
 - 公開 repo：推分支前先跑外洩掃描。
 - **輕量 gate 不跑 WebAPITests 與 Demo 產生測試**，錯了要到每日整測才紅。改到 API 就在本機跑對應的 WebAPITests 類別，改到 Demo 產生就跑對應的 `Dynamic.Demo` 類別，再推分支。
