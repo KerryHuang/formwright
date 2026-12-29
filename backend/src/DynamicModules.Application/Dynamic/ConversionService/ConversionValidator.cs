@@ -12,7 +12,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.ConversionService;
 
 /// <summary>轉換定義的結構驗證（設計器儲存時）；錯誤鍵用 definition.* 路徑。</summary>
-public class ConversionValidator(IModuleRepository modules, RequiredTextGuard requiredText)
+public class ConversionValidator(IModuleRepository modules, RequiredTextGuard requiredText, PlanService.PlanMaskGuard planMasks)
 {
     public const string BadKey = "轉換代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭";
 
@@ -34,6 +34,8 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         if (errors.Count > 0 || source is null || target is null) return ServiceResult.Invalid(errors);
         if ((PlanService.PlanRunGuard.Restricted(source, MessageText.PlanSettingConversion, "sourceModuleKey")
             ?? PlanService.PlanRunGuard.Restricted(target, MessageText.PlanSettingConversion, "targetModuleKey")) is { } planRun) return planRun;
+        // 分組值會寫進目標表頭，經參照取的也一樣
+        if (await planMasks.RejectAsync("definition.lines.groupBy", (input.Definition.Lines?.GroupBy ?? []).Select(k => k?.FieldId).OfType<long>(), ct) is { } planMasked) return planMasked;
 
         await CheckDefinitionAsync(source, target, input.Definition, errors, ct);
         return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;

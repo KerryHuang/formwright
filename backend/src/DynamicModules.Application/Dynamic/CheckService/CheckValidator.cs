@@ -12,7 +12,8 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.CheckService;
 
 /// <summary>跨記錄驗證定義的結構驗證（設計 §5.1）；錯誤鍵用 definition.* 路徑。</summary>
-public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registry, RequiredTextGuard requiredText)
+public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registry, RequiredTextGuard requiredText,
+    PlanService.PlanMaskGuard planMasks)
 {
     public const string BadKey = "檢查代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭";
 
@@ -40,6 +41,7 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
             return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["moduleKey"] = ["模組必須是啟用中的模組（獨立或明細）"] });
 
         var def = input.Definition;
+        if (await planMasks.RejectAsync("definition", PlanService.PlanMaskGuard.RefsOf(def), ct) is { } planMasked) return planMasked;
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
         if (def.Severity is not (null or CheckDefinition.SeverityWarn or CheckDefinition.SeverityBlock))
             Err("definition.severity", MessageRef.Of(MessageText.CheckSeverityInvalid));

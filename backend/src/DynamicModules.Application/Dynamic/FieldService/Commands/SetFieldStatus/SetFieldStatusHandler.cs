@@ -21,7 +21,8 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
     ITaskRuleRepository taskRules, Dynamic.ApprovalService.PendingApprovalGuard pending,
     Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, TraceService.TraceTotalDependencies traceTotals,
     AllocationService.AllocationFieldGuard allocationFields, EventService.EventValidator eventValidator, EventService.EventHiddenGuard hiddenGuard,
-    ICheckRepository checks, PlanService.PlanFieldGuard planFields, PeriodLockService.PeriodLockDesignGuard periodLocks, WorkCalendarService.FormulaScheduleCheck scheduleCheck)
+    ICheckRepository checks, PlanService.PlanFieldGuard planFields, PeriodLockService.PeriodLockDesignGuard periodLocks, WorkCalendarService.FormulaScheduleCheck scheduleCheck,
+    PlanService.PlanMaskGuard planMasks)
     : IRequestHandler<SetFieldStatusRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SetFieldStatusRequest request, CancellationToken ct)
@@ -98,6 +99,9 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
             && (await checks.ListAsync(ct)).FirstOrDefault(c => EventService.EffectReferences.OnEnterFieldIds(c).Contains(request.FieldId)) is { } entering)
             return ServiceResult.Conflict(MessageRef.Of(MessageText.FieldUsedByCheckOnEnter, entering.Key));
 
+        // 停用期間來源可能成了計畫的執行紀錄（s4p 設計 D-97）
+        if (request.Status == FieldStatus.Active && field.Status == FieldStatus.Inactive
+            && await planMasks.RejectAsync("Status", PlanService.PlanMaskGuard.RefsOf(field.Type, field.Config), ct) is { } planMasked) return planMasked;
         if (request.Status == FieldStatus.Active && field.Status == FieldStatus.Inactive && field.Type == FieldType.Rollup)
         {
             // 停用期間來源、對象或條件欄位可能已被停用或改型別，重新啟用前重驗設定並寫回重推的 ResultType、Scale

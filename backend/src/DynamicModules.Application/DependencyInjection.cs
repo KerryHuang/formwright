@@ -164,6 +164,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.PlanService.PlanRunner>();
         services.AddScoped<Dynamic.PlanService.PlanRunGuard>();
         services.AddScoped<Dynamic.PlanService.PlanReadMask>();
+        services.AddScoped<Dynamic.PlanService.PlanMaskGuard>();
         services.AddScoped<Dynamic.PlanService.PlanOutputText>();
         services.AddScoped<Dynamic.PlanService.PlanFieldGuard>();
         services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.PlanService.PlanRunBackstopStage>();

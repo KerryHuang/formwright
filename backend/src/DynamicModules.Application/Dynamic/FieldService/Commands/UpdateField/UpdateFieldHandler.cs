@@ -23,7 +23,7 @@ public class UpdateFieldHandler(
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, RequiredTextGuard requiredText, Common.RequestLocale requestLocale,
     Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals, ILedgerRepository ledgers,
     AllocationService.AllocationFieldGuard allocationFields, PlanService.PlanFieldGuard planFields, PeriodLockService.PeriodLockDesignGuard periodLocks,
-    WorkCalendarService.FormulaScheduleCheck scheduleCheck, Common.Behaviors.AnnotationChangeContext annotations)
+    WorkCalendarService.FormulaScheduleCheck scheduleCheck, Common.Behaviors.AnnotationChangeContext annotations, PlanService.PlanMaskGuard planMasks)
     : IRequestHandler<UpdateFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateFieldRequest request, CancellationToken ct)
@@ -202,6 +202,7 @@ public class UpdateFieldHandler(
         // 計畫引用的欄位與執行紀錄（s4p4，s4p 設計 §8.3、T-P51）
         if (await planFields.RejectConfigAsync(field, config, request.Designer, ct) is { } planLocked) return planLocked;
         if (PlanService.PlanRunGuard.RestrictedField(module, field.Type, config, field.Config) is { } planRun) return planRun;
+        if (await planMasks.RejectAsync("Config", PlanService.PlanMaskGuard.RefsOf(field.Type, config), ct) is { } planMasked) return planMasked;
         if (numberScaleChanged && PlanService.PlanRunGuard.IsRunLog(module) && await immutable.RejectAsync(module, ct) is { } planFrozen) return planFrozen;
 
         var now = time.Now;

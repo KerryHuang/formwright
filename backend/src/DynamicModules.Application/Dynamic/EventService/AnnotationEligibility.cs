@@ -104,11 +104,11 @@ public sealed class AnnotationEligibility(
     }
 
     /// <summary>公式引用的欄位（含明細公式以 $parent 引用的表頭欄位）。</summary>
-    private static HashSet<long> FormulaInputs(Field f) =>
+    internal static HashSet<long> FormulaInputs(Field f) =>
         [.. FormulaReferences.FieldIds(f.Config.Formula), .. FormulaReferences.ParentFieldIds(f.Config.Formula)];
 
     /// <summary>彙總、帶值、查表、帶值鏈、位數來源、每單位價格、帶入使用者部門、容許比例、追溯推得、表頭預設：拿來算出或帶出別的值的來源欄位。</summary>
-    private static HashSet<long> ValueInputs(Field f)
+    internal static HashSet<long> ValueInputs(Field f)
     {
         var ids = new HashSet<long>();
         var c = f.Config;

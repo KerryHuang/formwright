@@ -10,6 +10,7 @@ using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Rules;
 using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 
@@ -20,7 +21,8 @@ namespace DynamicModules.Application.Dynamic.TaskRuleService;
 /// 每模組規則數、每條任務數讀模組生效政策（A1）；上限調低後只擋「這次增加數量」（政策設計 §3.5）。
 /// </summary>
 public sealed class TaskRuleValidator(
-    IModuleRepository modules, ITaskRuleRepository rules, FieldTypeRegistry registry, IPolicyReader policies, RequiredTextGuard requiredText)
+    IModuleRepository modules, ITaskRuleRepository rules, FieldTypeRegistry registry, IPolicyReader policies, RequiredTextGuard requiredText,
+    PlanService.PlanMaskGuard planMasks)
 {
     public const int MaxOffsetDays = 3650;
     private static readonly string[] TriggerKinds = ["onCreate", "onUpdateMatch", "onFieldBecomes", "manual"];
@@ -46,6 +48,9 @@ public sealed class TaskRuleValidator(
             || (input.Tasks.Count > maxTasks && input.Tasks.Count > (existing?.Tasks.Count ?? 0)))
             Err("tasks", TaskRuleMessages.TasksCount(maxTasks));
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
+        var refs = input.Tasks!.Select(t => t.When).Append(input.When).OfType<JsonElement>().SelectMany(RuleReferences.ConditionFieldIdsOf)
+            .Concat(input.Tasks!.Select(t => t.DueFieldId).Append(input.Trigger!.FieldId).OfType<long>());
+        if (await planMasks.RejectAsync("when", refs, ct) is { } planMasked) return planMasked;
 
         var fields = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var userIds = await modules.ListUserIdsAsync(ct);

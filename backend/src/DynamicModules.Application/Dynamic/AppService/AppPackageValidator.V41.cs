@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.PlanService;
 using DynamicModules.Application.Dynamic.TemplateService;
@@ -370,7 +372,7 @@ public static partial class AppPackageValidator
                 var holder = PlanResults.Notes.Contains(code) ? notes : result;
                 if (holder is not null && holder.Options.All(o => o.Code != option)) errors.Add($"{at}.runLog.results.{code}: {option} 不是 {holder.Code} 的選項代號");
             }
-            foreach (var problem in PlanRunLogRules.Violations(p, Log.Module, Log.Lines)) errors.Add($"{at}.runLog: {problem}");
+            foreach (var problem in PlanRunLogRules.Violations(p, Log.Module, Log.Lines).Concat(PlanMaskRules.Violations(p, masked, [Log.Module, Log.Lines]))) errors.Add($"{at}.runLog: {problem}");
         }
 
         private void Options(TemplateField? f, string key, params string?[] codes)
@@ -415,5 +417,49 @@ public static partial class AppPackageValidator
             if ((p.TraceTotals ?? []).Concat(p.Integrations.SelectMany(g => g.TraceTotals ?? [])).Any(t => Hit(t.Module))) yield return "不能是履約來源";
             if (p.Integrations.SelectMany(g => g.Fields).Any(f => Hit(f.Module))) yield return "整合不能新增欄位到執行紀錄";
         }
+    }
+
+    /// <summary>
+    /// 執行紀錄依讀者遮住的欄位不能被套件的其他定義引用（s4p 設計 D-97）。整份掃描，之後新增的宣告預設也擋；只放掉由讀者自己的權限決定看不看得到的部分
+    /// （報表、儀表板、列印、檢視、權限設定）與計畫本身。設計器端的同一組限制是 PlanService 的 PlanMaskGuard。
+    /// </summary>
+    private static class PlanMaskRules
+    {
+        public static IEnumerable<string> Violations(AppPackageData p, IReadOnlySet<string> masked, string[] log)
+        {
+            var rest = p with
+            {
+                Plans = null, Reports = [], Dashboards = [], PrintTemplates = [], FieldAccess = [], OptionScopes = [], SeedRecords = null,
+                Modules = p.Modules.Select(m => m with { Views = [], Permissions = [] }).ToList(),
+            };
+            var symbols = string.Join("|", masked.Where(s => !string.IsNullOrEmpty(s)).Select(Regex.Escape));
+            var pattern = new Regex($@"(?<![\w/-])(?:{Regex.Escape(p.Manifest.Id)}/)?(?<symbol>{symbols})(?![\w-])", RegexOptions.CultureInvariant);
+            return symbols.Length == 0 ? [] : Walk(JsonSerializer.SerializeToNode(rest, AppJson.StrictOptions), "", null).Distinct(StringComparer.Ordinal);
+
+            // scope 是裸代號所屬的執行紀錄模組：模組自己的規則、檢查與任務規則的條件，以及彙總的條件（來源模組的欄位）
+            IEnumerable<string> Walk(JsonNode? node, string path, string? scope)
+            {
+                if (node is JsonArray list)
+                    return list.SelectMany((x, i) => Walk(x, $"{path}[{i}]", scope));
+                if (node is JsonObject o)
+                {
+                    var owner = path.StartsWith("modules[", StringComparison.Ordinal) && path.EndsWith(']') && !path.Contains('.') ? Text(o["code"])
+                        : Text(o["module"]) ?? (Text(o["sourceField"]) is { } source ? TemplateQualified.ModuleOf(source) : null);
+                    var inner = owner is null ? scope : log.Contains(owner) ? owner : null;
+                    return o.SelectMany(x => Walk(x.Value, path.Length == 0 ? x.Key : $"{path}.{x.Key}", inner));
+                }
+                if (Text(node) is not { } text) return [];
+                var hits = pattern.Matches(text).Select(m => m.Groups["symbol"].Value);
+                if (scope is not null)
+                {
+                    var bare = path.EndsWith(".field", StringComparison.Ordinal) || path.EndsWith(".fieldRef", StringComparison.Ordinal) ? [text]
+                        : CheckService.CheckMessageFields.Token().Matches(text).Select(m => m.Groups[1].Value);
+                    hits = hits.Concat(bare.Select(c => $"{scope}.{c}").Where(masked.Contains));
+                }
+                return hits.Select(symbol => $"{path}: {symbol} 依讀者的權限隱藏，不能被引用");
+            }
+        }
+
+        private static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     }
 }

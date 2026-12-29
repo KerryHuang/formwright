@@ -16,7 +16,8 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.RuleService.Commands.SaveRules;
 
 public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldTypeRegistry registry,
-    ICurrentUser user, IBusinessTime time, IPolicyReader policies, RequiredTextGuard requiredText, WorkflowService.StateLockGuard stateLocks)
+    ICurrentUser user, IBusinessTime time, IPolicyReader policies, RequiredTextGuard requiredText, WorkflowService.StateLockGuard stateLocks,
+    PlanService.PlanMaskGuard planMasks)
     : IRequestHandler<SaveRulesRequest, ServiceResult>
 {
     private const string BadTargets = "規則目標不正確";
@@ -30,6 +31,8 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
         // 數量上限（A16）：調低後既有規則照常可改，只有這次比原本多才擋（政策設計 §3.5）
         var max = await policies.IntAsync(PolicyCatalog.DesignMaxRulesPerModule, null, ct);
         if (input.Count > max && input.Count > module.Rules.Count) return FieldRules.Invalid("rules", RuleMessages.TooManyRules(max));
+
+        if (await planMasks.RejectAsync("rules", input.SelectMany(r => RuleReferences.ConditionFieldIdsOf(r.Condition)), ct) is { } planMasked) return planMasked;
 
         var userIds = await modules.ListUserIdsAsync(ct);
         var errors = new Dictionary<string, MessageRef[]>();

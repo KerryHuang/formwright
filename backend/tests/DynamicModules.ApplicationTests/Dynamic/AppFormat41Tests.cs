@@ -159,6 +159,61 @@ public class AppFormat41Tests
         Schema(p).Should().Be(schemaAccepts);
     }
 
+    /// <summary>D-97：執行紀錄依讀者遮住的欄位（供給、合計、單號）不能被套件的其他定義引用；拿掉那個引用就通過。</summary>
+    [Theory]
+    [InlineData("rollup-total")]
+    [InlineData("rollup-condition")]
+    [InlineData("fill")]
+    [InlineData("formula-parent")]
+    [InlineData("check-sum")]
+    [InlineData("check-message")]
+    [InlineData("task-when")]
+    [InlineData("rule-condition")]
+    [InlineData("event-lookup")]
+    [InlineData("integration-prefixed")]
+    public void Masked_log_fields_cannot_be_referenced(string how)
+    {
+        var p = Load();
+        void Add(string module, string type, string config) => Fields(p, module).Add(JsonNode.Parse(
+            $$"""{ "code": "x", "type": "{{type}}", "label": { "zh-TW": "x", "en-US": "x", "th": "x", "vi": "x" }, "config": {{config}} }"""));
+        JsonObject Check(string message) => JsonNode.Parse($$"""
+            { "code": "t-check", "name": { "zh-TW": "x" }, "active": true, "module": "reorder-line", "groupBy": ["reorder-line.item"], "function": "sum", "field": "reorder-line.qty",
+              "where": null, "assert": { "op": "gte", "limit": { "const": 0 } }, "message": { "zh-TW": "{{message}}" } }
+            """)!.AsObject();
+        switch (how)
+        {
+            case "rollup-total": Add("pr", "rollup", """{ "rollup": { "sourceField": "reorder-line.item", "function": "sum", "aggregateField": "reorder-line.total" } }"""); break;
+            case "rollup-condition": Add("pr", "rollup", """{ "rollup": { "sourceField": "reorder-line.item", "function": "count", "condition": { "all": [ { "field": "prNo", "op": "contains", "value": "PR" } ] } } }"""); break;
+            case "fill": Add("pr", "reference", """{ "refTarget": { "kind": "module", "key": "reorder-run" }, "fill": { "mode": "default", "map": [ { "from": "reorder-run.prNos", "to": "pr.note" } ] } }"""); break;
+            case "formula-parent": Add("pr", "formula", """{ "formula": "{reorder-line.available} * 2", "resultType": "number" }"""); break;
+            case "check-sum": var sum = Check("x"); sum["field"] = "reorder-line.openPo"; p["checks"]!.AsArray().Add(sum); break;
+            case "check-message": p["checks"]!.AsArray().Add(Check("{f:total}")); break;
+            case "task-when":
+                p["taskRules"] = JsonNode.Parse("""[ { "code": "t-task", "name": { "zh-TW": "x" }, "active": true, "module": "reorder-run", "repeat": "once", "trigger": { "on": "onCreate" }, "when": { "all": [ { "field": "reorder-run.prNos", "op": "isNotEmpty" } ] }, "tasks": [ { "code": "a", "title": { "zh-TW": "x" }, "assignee": "reorder-run.note" } ] } ]""");
+                break;
+            case "rule-condition":
+                Module(p, "reorder-line")["rules"] = JsonNode.Parse("""[ { "kind": "visibility", "targets": ["field:min"], "active": true, "options": [], "condition": { "field": "available", "op": "lt", "value": 1 } } ]""");
+                break;
+            case "event-lookup":
+                p["events"] = JsonNode.Parse("""
+                    [ { "code": "t-event", "name": { "zh-TW": "x" }, "active": true, "source": "po", "trigger": { "on": "create" }, "effects": [ { "code": "a", "kind": "create", "target": "pr",
+                        "set": [ { "to": "pr.note", "lookup": { "module": "reorder-line", "match": [ { "field": "reorder-line.item", "from": { "side": "source", "field": "po.no" } } ], "value": "reorder-line.openPr" } } ] } ] } ]
+                    """);
+                break;
+            case "integration-prefixed": Add("pr", "formula", """{ "formula": "{purchase/reorder-line.available} * 2", "resultType": "number" }"""); break;
+        }
+        Errors(p).Should().Contain(e => e.Contains("依讀者的權限隱藏"), how);
+    }
+
+    /// <summary>純筆數、加總不受遮罩的欄位照常可用。</summary>
+    [Fact]
+    public void Unmasked_log_fields_can_be_rolled_up()
+    {
+        var p = Load();
+        Fields(p, "pr").Add(JsonNode.Parse("""{ "code": "x", "type": "rollup", "label": { "zh-TW": "x" }, "config": { "rollup": { "sourceField": "reorder-line.item", "function": "sum", "aggregateField": "reorder-line.qty", "condition": { "all": [ { "field": "min", "op": "gt", "value": 0 } ] } } } }"""));
+        Errors(p).Should().NotContain(e => e.Contains("依讀者的權限隱藏"));
+    }
+
     /// <summary>U-35：只改名稱、結果文字、備註欄位或出廠時間，指紋不變；對象、來源、門檻、批量、產出、紀錄模組任一改變就不同。</summary>
     [Fact]
     public void Fingerprint_changes_with_scope_only()

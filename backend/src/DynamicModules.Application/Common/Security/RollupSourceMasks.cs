@@ -48,11 +48,13 @@ public sealed class RollupSourceBatch
 /// 重複算同一模組不再重查（#83）；有 <see cref="RollupSourceBatch"/> 預載的照舊優先用預載。
 /// </remarks>
 public sealed class RollupSourceMasks(
-    IPermissionRepository permissions, IModuleRepository modules, IProgramRepository programs, FieldTypeRegistry registry)
+    IPermissionRepository permissions, IModuleRepository modules, IProgramRepository programs, FieldTypeRegistry registry,
+    Dynamic.PlanService.PlanCatalog plans)
 {
     private readonly Dictionary<long, Module?> _sources = [];
     private readonly Dictionary<string, Module?> _parents = [];
     private readonly Dictionary<string, bool> _programs = [];
+    private readonly Dictionary<string, Dynamic.PlanService.PlanLogFields?> _planLogs = [];
     private readonly Dictionary<(long ModuleId, string UserId), PermissionInputs?> _inputs = [];
     private HashSet<string>? _userIds;
 
@@ -156,6 +158,18 @@ public sealed class RollupSourceMasks(
                 }
                 else readable = await ProgramActiveAsync(source.ProgramCode, batch, ct) && resolved.Can(PermissionAction.Read);
                 if (!readable) unreadable.Add((source.Id, detail));
+            }
+
+            // 來源是計畫的執行紀錄：供給、合計、產出單號依讀者遮住，數值或筆數會透露它們，既存的定義一律隱藏（s4p 設計 D-97；設計端由 PlanMaskGuard 拒絕）。
+            // 不知道哪些欄位該遮時，有加總對象或條件的都隱藏
+            if (source.PlanKey is { } planKey)
+            {
+                if (!_planLogs.TryGetValue(planKey, out var log)) _planLogs[planKey] = log = await plans.LogFieldsAsync(planKey, ct);
+                if (log is null ? cfg.AggregateFieldId is not null || cfg.Condition is not null : ModuleRelations.RollupDependenciesOf(source, f).Any(log.Contains))
+                {
+                    conditionRefs[f.Id] = null;
+                    continue;
+                }
             }
 
             // 加總對象或條件是來源模組的彙總（或引用它的公式）：設計器不允許（FieldRules.CheckRollupAsync），既存定義一律隱藏，

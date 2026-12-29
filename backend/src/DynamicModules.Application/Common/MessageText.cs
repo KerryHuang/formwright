@@ -752,7 +752,7 @@ public static class MessageText
         PlanFieldInUse = nameof(PlanFieldInUse), PlanSettingFormula = nameof(PlanSettingFormula), PlanSettingEvent = nameof(PlanSettingEvent),
         PlanSettingConversion = nameof(PlanSettingConversion), PlanSettingWorkflow = nameof(PlanSettingWorkflow), PlanSettingApproval = nameof(PlanSettingApproval), PlanSettingLedger = nameof(PlanSettingLedger),
         PlanSettingPeriodLock = nameof(PlanSettingPeriodLock), PlanSettingOnDelete = nameof(PlanSettingOnDelete), PlanSettingTitle = nameof(PlanSettingTitle),
-        PlanOutputRestricted = nameof(PlanOutputRestricted), PlanOutputPartial = nameof(PlanOutputPartial),
+        PlanOutputRestricted = nameof(PlanOutputRestricted), PlanOutputPartial = nameof(PlanOutputPartial), PlanMaskedField = nameof(PlanMaskedField),
         EventAllocationEffectLocked = nameof(EventAllocationEffectLocked),
         // s2g5：明細子表（C-05）、事件新增依鍵比對（C-08）
         SubLineDepthExceeded = nameof(SubLineDepthExceeded),
@@ -3693,6 +3693,7 @@ public static class MessageText
         [PlanIndexIncomplete] = ("「{0}」的索引不完整，沒有執行；請系統管理員重建索引", "The index of \"{0}\" is incomplete. Nothing was run; ask a system administrator to rebuild it", "ดัชนีของ \"{0}\" ไม่สมบูรณ์ จึงไม่ได้ดำเนินการ โปรดให้ผู้ดูแลระบบสร้างดัชนีใหม่", "Chỉ mục của \"{0}\" không đầy đủ nên không chạy; hãy nhờ quản trị viên hệ thống tạo lại chỉ mục"),
         [PlanSourceOutdated] = ("「{0}」的累計數量和來源單據對不上，沒有執行；請系統管理員停用再啟用「{1}」，讓它重新計算", "The accumulated quantities in \"{0}\" do not match their source documents. Nothing was run; ask a system administrator to turn \"{1}\" off and on again to recalculate them", "ปริมาณสะสมใน \"{0}\" ไม่ตรงกับเอกสารต้นทาง จึงไม่ได้ดำเนินการ โปรดให้ผู้ดูแลระบบปิดแล้วเปิด \"{1}\" ใหม่เพื่อคำนวณอีกครั้ง", "Số lượng lũy kế trong \"{0}\" không khớp với chứng từ nguồn nên không chạy; hãy nhờ quản trị viên hệ thống tắt rồi bật lại \"{1}\" để tính lại"),
         [PlanRunLogRestricted] = ("「{0}」是計畫的執行紀錄，不能設定「{1}」", "\"{0}\" holds plan run records and cannot be used for \"{1}\"", "\"{0}\" เป็นบันทึกการเรียกใช้แผน ตั้งค่า \"{1}\" ไม่ได้", "\"{0}\" là nhật ký chạy kế hoạch, không thể đặt \"{1}\""),
+        [PlanMaskedField] = ("「{0}」依讀者的權限隱藏，不能被其他欄位、檢查、規則或自動動作引用", "\"{0}\" is hidden depending on the reader's permissions and cannot be used by other fields, checks, rules, or automatic actions", "\"{0}\" ถูกซ่อนตามสิทธิ์ของผู้อ่าน จึงให้ฟิลด์อื่น การตรวจสอบ กฎ หรือการทำงานอัตโนมัติอ้างอิงไม่ได้", "\"{0}\" được ẩn theo quyền của người đọc nên trường khác, kiểm tra, quy tắc hoặc hành động tự động không thể tham chiếu"),
         [PlanOutputRejected] = ("「{0}」存不進去", "\"{0}\" could not be saved", "บันทึก \"{0}\" ไม่ได้", "Không lưu được \"{0}\""),
         [PlanOutputRejectedWhy] = ("「{0}」存不進去：{1}", "\"{0}\" could not be saved: {1}", "บันทึก \"{0}\" ไม่ได้: {1}", "Không lưu được \"{0}\": {1}"),
         [PlanBusy] = ("資料庫忙碌，計畫沒有執行", "The database is busy; the plan was not run", "ฐานข้อมูลไม่ว่าง แผนไม่ได้ดำเนินการ", "Cơ sở dữ liệu đang bận, kế hoạch chưa chạy"),

@@ -19,7 +19,7 @@ public class AddFieldHandler(
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ApprovalService.PendingApprovalGuard pending, Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, Common.Security.FieldLocks locks,
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, Common.RequestLocale requestLocale, PermissionAdminGate gate, ILedgerRepository ledgers,
     PeriodLockService.PeriodLockDesignGuard periodLocks, WorkCalendarService.FormulaScheduleCheck scheduleCheck,
-    Common.Behaviors.AnnotationChangeContext annotations)
+    Common.Behaviors.AnnotationChangeContext annotations, PlanService.PlanMaskGuard planMasks)
     : IRequestHandler<AddFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(AddFieldRequest request, CancellationToken ct)
@@ -34,6 +34,7 @@ public class AddFieldHandler(
         if (request.Designer && await masterDesigner.RejectAddFieldAsync(module, block.Id, request.Type, request.Config, ct) is { } rejected) return rejected;
 
         if (PlanService.PlanRunGuard.RestrictedField(module, request.Type, request.Config) is { } planRun) return planRun;
+        if (await planMasks.RejectAsync("Config", PlanService.PlanMaskGuard.RefsOf(request.Type, request.Config), ct) is { } planMasked) return planMasked;
 
         // 新增公式或彙總欄位會替既有記錄算值並寫回；Closed 的資料唯讀
         if (request.Type == FieldType.Formula && !request.MasterBase

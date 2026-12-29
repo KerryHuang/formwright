@@ -23,7 +23,8 @@ namespace DynamicModules.Application.Dynamic.EventService;
 public class EventValidator(
     IModuleRepository modules, IEventRepository events, ILedgerRepository ledgers, IPermissionRepository permissions,
     IEffectHandlerRegistry handlers, FieldTypeRegistry registry, IPolicyReader policies, RequiredTextGuard requiredText,
-    RequestLocale requestLocale, ApprovalLockService locks, IMessageCatalog messages, WorkCalendarService.FormulaScheduleCheck scheduleCheck)
+    RequestLocale requestLocale, ApprovalLockService locks, IMessageCatalog messages, WorkCalendarService.FormulaScheduleCheck scheduleCheck,
+    PlanService.PlanMaskGuard planMasks)
 {
     /// <summary>每個效果的 set 對應數：技術限制（保護套件解析），維持寫死，見政策設計 §10。</summary>
     public const int MaxSets = 50;
@@ -61,6 +62,7 @@ public class EventValidator(
         if (errors.Count > 0 || source is null) return (ServiceResult.Invalid(errors), warnings);
         // 計畫的執行紀錄只由計畫寫入（s4p4，s4p 設計 §8.3）
         if (PlanService.PlanRunGuard.Restricted(source, MessageText.PlanSettingEvent, "sourceModuleKey") is { } planRun) return (planRun, warnings);
+        if (await planMasks.RejectAsync("definition", PlanService.PlanMaskGuard.RefsOf(input.Definition), ct) is { } planMasked) return (planMasked, warnings);
         foreach (var (key, i) in input.Definition.Effects.Select((fx, i) => (fx.TargetModuleKey, i)))
             if (key is not null && PlanService.PlanRunGuard.Restricted(await modules.GetByKeyAsync(key, includeChildren: false, ct), MessageText.PlanSettingEvent, $"definition.effects[{i}].targetModuleKey") is { } planTarget)
                 return (planTarget, warnings);

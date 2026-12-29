@@ -40,7 +40,10 @@ public sealed record ResolvedPlan(
     IReadOnlyList<PlanSource> Supply, IReadOnlyList<PlanOutputDef> Outputs, IReadOnlyList<(JsonElement? When, string Result)> Otherwise, PlanRunLog Log);
 
 /// <summary>執行紀錄裡依讀者遮住的欄位 Id：各來源的供給、供給合計、產出單號（表頭與明細）。</summary>
-public sealed record PlanLogFields(IReadOnlyDictionary<string, long> Supply, long Total, IReadOnlySet<long> Outputs);
+public sealed record PlanLogFields(IReadOnlyDictionary<string, long> Supply, long Total, IReadOnlySet<long> Outputs)
+{
+    public bool Contains(long fieldId) => fieldId == Total || Outputs.Contains(fieldId) || Supply.Values.Contains(fieldId);
+}
 
 /// <summary>Plan 是 null 時 Broken 是失效的東西所屬模組（或應用程式）的名稱，給「需要先開啟」的訊息用。</summary>
 public sealed record PlanResolution(ResolvedPlan? Plan, Domain.ValueObjects.I18nText? Broken);
@@ -99,6 +102,20 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules)
             else return null;
         return fields.TryGetValue(log.Columns.Total, out var total) && fields.TryGetValue(log.Columns.Output, out var output) && fields.TryGetValue(log.Header.Outputs, out var outputs)
             ? new PlanLogFields(supply, total, new HashSet<long> { output, outputs }) : null;
+    }
+
+    /// <summary>全部計畫的執行紀錄裡依讀者遮住的欄位（同 <see cref="PlanLogFields"/>），給設計端擋引用。對不到的代號略過：升版途中新欄位可能還沒建立，套件自己的引用由套件驗證擋。</summary>
+    public async Task<IReadOnlySet<long>> MaskedFieldIdsAsync(CancellationToken ct)
+    {
+        var ids = new HashSet<long>();
+        foreach (var plans in (await DeclaredAsync(ct)).GroupBy(p => p.App.Id))
+        {
+            var fields = (await apps.GetBindingsAsync(plans.Key, ct)).Fields;
+            foreach (var log in plans.Select(p => p.Decl.RunLog))
+                foreach (var symbol in new[] { log.Header.Outputs, log.Columns.Output, log.Columns.Total }.Concat(log.Columns.Supply.Values))
+                    if (fields.TryGetValue(symbol, out var id)) ids.Add(id);
+        }
+        return ids;
     }
 
     public async Task<PlanResolution> ResolveAsync(App app, AppPlan decl, IReadOnlyList<App> appList, CancellationToken ct)
