@@ -201,4 +201,45 @@ public sealed class VisibilityConditionTests : PartnerEventTestKit
         var req = await ReqAsync("R-40", (await KindAsync("甲", null), 1));
         (await VisibilityTestKit.OutcomeAsync(await SetStatusAsync(P.Req, req.Id, "已核准", Keeper))).Should().Contain(MissingHidden).And.NotContain("R-40");
     }
+
+    /// <summary>
+    /// VG-84：一次手填好幾列，只要有一列操作者判斷不了條件，不論列的順序、也不論另一列有什麼錯，都是同一個通用 409；
+    /// 看得到那一列的錯誤（含合計）不會先冒出來。
+    /// </summary>
+    [Theory]
+    [InlineData(true, "甲", 2)]
+    [InlineData(false, "甲", 2)]
+    [InlineData(true, "乙", -1)]
+    [InlineData(false, "乙", -1)]
+    public async Task VG84_OneRowCannotBeJudged_IsGeneric_WhateverTheOtherRowIs(bool visibleFirst, string visibleType, decimal typed)
+    {
+        await SetupAsync(withZ: false);
+        var (mine, other) = (await KindAsync(visibleType, "建"), await KindAsync("乙", "建"));
+        VisibilityTestKit.OwnedBy(App, KeeperUser, mine);
+        await HideAsync("scope");
+        var got = await KeyAsync(P.ReqLine, "got");
+        var req = await ReqAsync("R-84", visibleFirst ? [(mine, 5), (other, 5)] : [(other, 5), (mine, 5)]);
+        var (visible, hidden) = visibleFirst ? (req.Lines[0], req.Lines[1]) : (req.Lines[1], req.Lines[0]);
+        async Task<string> Type(params (long Line, decimal Value)[] rows)
+        {
+            var rec = await RecordAsync(req.Id);
+            var versions = rec.GetProperty("details").GetProperty(P.ReqLine).EnumerateArray()
+                .ToDictionary(x => x.GetProperty("id").GetInt64(), x => x.GetProperty("rowVersion").GetString());
+            return await VisibilityTestKit.OutcomeAsync(await Keeper.PutAsJsonAsync($"{Base}/records/{req.Id}", new
+            {
+                values = new { }, rowVersion = rec.GetProperty("rowVersion").GetString(),
+                details = new Dictionary<string, object[]>
+                {
+                    [P.ReqLine] = [.. rows.Select(x => (object)new { id = x.Line, rowVersion = versions[x.Line], values = new Dictionary<string, object?> { [got] = x.Value } })]
+                }
+            }));
+        }
+        (await Type((visible, typed))).Should().StartWith("400", "對照：看得到的那一列單獨送有自己的錯誤");
+        var generic = await Type((hidden, 1));
+        generic.Should().StartWith("409").And.Contain(Generic);
+        (await Type((visible, typed), (hidden, 1))).Should().Be(generic);
+        (await Type((hidden, 1), (visible, typed))).Should().Be(generic);
+        Baseline(visible).Should().BeNull();
+        Baseline(hidden).Should().BeNull();
+    }
 }

@@ -30,6 +30,12 @@ public interface IWriteJournal
     /// <summary>每次 <see cref="Clear"/> 加一：請求範圍的快取（履約快照、人工輸入）據此判斷是不是同一個請求。</summary>
     int Generation { get; }
 
+    /// <summary>
+    /// 資料版本：每次寫入、savepoint 回滾、<see cref="Clear"/> 都加一，不會回到用過的值。請求範圍內快取記錄的值時據此判斷還能不能用；
+    /// 只和「是不是同一個請求」有關的快取看 <see cref="Generation"/>。
+    /// </summary>
+    int DataVersion { get; }
+
     /// <summary>由 UnitOfWork 呼叫。</summary>
     void Add(Func<int, JournalEntry> create);
 
@@ -68,7 +74,13 @@ public sealed class WriteJournal : IWriteJournal
 
     public int Generation { get; private set; }
 
-    public void Add(Func<int, JournalEntry> create) => _entries.Add(create(_entries.Count + 1));
+    public int DataVersion { get; private set; }
+
+    public void Add(Func<int, JournalEntry> create)
+    {
+        _entries.Add(create(_entries.Count + 1));
+        DataVersion++;
+    }
 
     public void MarkSilent(object trackedRecord) => _silent.Add(trackedRecord);
 
@@ -83,6 +95,7 @@ public sealed class WriteJournal : IWriteJournal
         if (checkpoint < 0 || checkpoint > _entries.Count) throw new ArgumentOutOfRangeException(nameof(checkpoint));
         _entries.RemoveRange(checkpoint, _entries.Count - checkpoint);
         InputSeqEnd = Math.Min(InputSeqEnd, checkpoint);
+        DataVersion++;
     }
 
     public void Clear()
@@ -91,6 +104,7 @@ public sealed class WriteJournal : IWriteJournal
         _silent.Clear();
         InputSeqEnd = 0;
         Generation++;
+        DataVersion++;
     }
 }
 

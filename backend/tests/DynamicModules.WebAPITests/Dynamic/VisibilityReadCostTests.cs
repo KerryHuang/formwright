@@ -1,8 +1,14 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.TraceService;
+using DynamicModules.Domain.Authorization;
+using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -42,6 +48,10 @@ public sealed class VisibilityReadCostTests : PartnerEventTestKit
     private sealed class Counter : DbCommandInterceptor
     {
         private int _auth;
+
+        /// <summary>最後一次讀取的參數個數。</summary>
+        public int Parameters { get; private set; }
+
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> _sql = new();
 
         public (List<string> Sql, int Auth) Take()
@@ -57,6 +67,7 @@ public sealed class VisibilityReadCostTests : PartnerEventTestKit
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
         {
             _sql.Enqueue(command.CommandText);
+            Parameters = command.Parameters.Count;
             return base.ReaderExecutingAsync(command, eventData, result, ct);
         }
     }
@@ -193,5 +204,207 @@ public sealed class VisibilityReadCostTests : PartnerEventTestKit
             (await Sees()).Should().BeFalse("離開系統身分後不沿用系統的授權");
         }
         (await SeesAs("admin")).Should().BeTrue("看不到的結果也不外溢");
+    }
+
+    /// <summary>同一個 scope 裡直接用條件判斷：申請明細的類型參照指向的類型主檔，條件是「類型＝甲」。</summary>
+    private sealed class Judge(IServiceProvider sp, Module line, Field via, ConversionLineWhere where)
+    {
+        public IServiceProvider Services => sp;
+        public ConversionLineFilter Filter { get; } = sp.GetRequiredService<ConversionLineFilter>();
+        public Module Line => line;
+
+        public Dictionary<string, JsonElement?> Row(long? kind) => new() { [via.Key] = kind is { } id ? JsonSerializer.SerializeToElement(id) : null };
+
+        /// <summary>讀者的判斷；看不到條件或 via 在範圍外是 null。</summary>
+        public async Task<bool?> ReaderAsync(long kind) =>
+            await ViewAsync() is { } view && await Filter.ViaInScopeAsync(line, view, Row(kind), default)
+                ? await Filter.ReaderMatchesAsync(where, line, view, Row(kind), default) : null;
+
+        public Task<ConversionLineFilter.ReaderView?> ViewAsync() => Filter.ReaderAccessAsync([where], line, _ => true, default);
+
+        public Task<bool> SystemAsync(long kind) => Filter.MatchesAsync(where, line, Row(kind), default);
+
+        /// <summary>和正式寫入同一條路：改追蹤中的記錄再由 UnitOfWork 存檔。</summary>
+        public async Task WriteAsync(long id, Action<Record> change)
+        {
+            change(await sp.GetRequiredService<DynamicDbContext>().Set<Record>().SingleAsync(x => x.Id == id));
+            await sp.GetRequiredService<IUnitOfWork>().CommitAsync(default);
+        }
+    }
+
+    private async Task<(Judge Judge, string Type, string A, string B)> JudgeAsync(IServiceProvider sp)
+    {
+        var (type, a, b) = (await KeyAsync(P.Kind, "類型"), await OptionAsync(P.Kind, "類型", "甲"), await OptionAsync(P.Kind, "類型", "乙"));
+        var line = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(P.ReqLine, true, default))!;
+        var via = line.Blocks.SelectMany(x => x.Fields).Single(f => f.Type == FieldType.Reference && f.Config.RefTarget?.Key == P.Kind);
+        return (new Judge(sp, line, via, new ConversionLineWhere(via.Id, long.Parse(type[2..]), [long.Parse(a[4..])])), type, a, b);
+    }
+
+    private static Action<Record> Set(string key, string value) => row =>
+    {
+        var values = JsonNode.Parse(row.ValuesJson)!.AsObject();
+        values[key] = value;
+        row.ValuesJson = values.ToJsonString();
+    };
+
+    /// <summary>VG-82：同一個請求裡寫入 via 指向的記錄（值或主體）後，再判斷要用新的；寫入回滾後用回滾後的。授權沒變，不重算。</summary>
+    [Theory]
+    [InlineData("value")]
+    [InlineData("owner")]
+    public async Task VG82_AWriteOrItsRollback_InTheSameRequest_IsSeenByTheNextJudgement(string what)
+    {
+        await SetupAsync(withZ: false);
+        var kind = await KindAsync("甲", "建");
+        VisibilityTestKit.OwnedBy(App, KeeperUser, kind);
+        Scope("own");
+        using var acting = ActingScope.Begin(KeeperUser);
+        using var scope = App.Services.CreateScope();
+        var (judge, type, _, b) = await JudgeAsync(scope.ServiceProvider);
+        async Task Expect(bool? reader, bool system, string because)
+        {
+            (await judge.ReaderAsync(kind)).Should().Be(reader, because);
+            (await judge.SystemAsync(kind)).Should().Be(system, because);
+        }
+        var changed = what == "value" ? ((bool?)false, false) : (null, true);
+        Task Write() => judge.WriteAsync(kind, what == "value" ? Set(type, b) : row => row.OwnerUserId = "admin");
+
+        await using var tx = await scope.ServiceProvider.GetRequiredService<ITransactionManager>().BeginAsync(default);
+        await Expect(true, true, "寫入前");
+        _count.Take();
+        var savepoint = await scope.ServiceProvider.GetRequiredService<IWorkSavepoints>().CreateAsync(default);
+        await Write();
+        await Expect(changed.Item1, changed.Item2, "寫入後");
+        await savepoint.RollbackAsync(default);
+        await Expect(true, true, "回滾後");
+        await Write();
+        await Expect(changed.Item1, changed.Item2, "再寫一次");
+        _count.Take().Auth.Should().Be(0, "寫入記錄不影響授權，沿用同一次");
+        await tx.RollbackAsync(default);
+    }
+
+    /// <summary>VG-82：存檔回應的編輯等級在事件跑完後才算，事件改了 via 指向的記錄就要照新的條件。</summary>
+    [Fact]
+    public async Task VG82_EditAccess_AfterAWriteInTheSameRequest_UsesTheNewCondition()
+    {
+        await SetupAsync(withZ: false);
+        var id = await BookedAsync("E-1", 2);
+        // 狀態看不到就沒有能做的轉移：編輯等級只剩「有沒有可手填的履約」
+        VisibilityTestKit.HideField(App, long.Parse((await KeyAsync(P.Req, "status"))[2..]), Warehouse);
+        var kindKey = await KeyAsync(P.ReqLine, "kind");
+        var manual = (await RecordAsync(id)).GetProperty("details").GetProperty(P.ReqLine).EnumerateArray()
+            .Single(x => x.GetProperty("manualTraceFields").GetArrayLength() > 0).GetProperty("values").GetProperty(kindKey).GetInt64();
+
+        using var acting = ActingScope.Begin(KeeperUser);
+        using var scope = App.Services.CreateScope();
+        var (judge, type, a, _) = await JudgeAsync(scope.ServiceProvider);
+        var sp = scope.ServiceProvider;
+        var record = (await sp.GetRequiredService<IRecordRepository>().GetAsync(id, default))!;
+        var module = (await sp.GetRequiredService<IModuleRepository>().GetByIdAsync(record.ModuleId, true, default))!;
+        var perms = (await sp.GetRequiredService<IDynamicAccessGuard>().AuthorizeAsync(module, PermissionAction.Edit, default)).Permissions!;
+        Task<string?> Level() => sp.GetRequiredService<RecordEditAccess>().ForAsync(module, record, perms, frozen: true, granted: false, default);
+
+        (await Level()).Should().Be(RecordEditAccess.Limited, "類型乙那一列可以手填");
+        await judge.WriteAsync(manual, Set(type, a));
+        (await Level()).Should().Be(RecordEditAccess.None, "改成甲之後由系統計算，沒有能改的了");
+    }
+
+    /// <summary>
+    /// VG-78：同一位讀者只授權一次；同一個 scope 進到下一個請求（日誌清空）時，授權與 via 指向的值都重新讀。
+    /// </summary>
+    [Fact]
+    public async Task VG78_OneAuthorizationPerRequest_AndTheNextRequestStartsOver()
+    {
+        await SetupAsync(withZ: false);
+        var (kind, other) = (await KindAsync("甲", "建"), await KindAsync("甲", "建", "另一個"));
+        using var acting = ActingScope.Begin(KeeperUser);
+        using var scope = App.Services.CreateScope();
+        var (judge, type, _, b) = await JudgeAsync(scope.ServiceProvider);
+        var journal = scope.ServiceProvider.GetRequiredService<IWriteJournal>();
+        _count.Take();
+        for (var i = 0; i < 3; i++) foreach (var id in new[] { kind, other }) (await judge.ReaderAsync(id)).Should().BeTrue();
+        _count.Take().Auth.Should().Be(1);
+
+        VisibilityTestKit.SetValue(App, kind, type, JsonValue.Create(b));
+        journal.Clear();
+        (await judge.ReaderAsync(kind)).Should().BeFalse("值重新讀");
+        (await judge.SystemAsync(kind)).Should().BeFalse("值重新讀");
+        (await judge.ReaderAsync(other)).Should().BeTrue();
+        _count.Take().Auth.Should().Be(1, "新的請求重新授權，也只一次");
+
+        VisibilityTestKit.HideField(App, long.Parse(type[2..]), Warehouse);
+        journal.Clear();
+        (await judge.ReaderAsync(other)).Should().BeNull("條件欄位看不到了");
+        (await judge.ReaderAsync(kind)).Should().BeNull();
+        _count.Take().Auth.Should().Be(1);
+    }
+
+    /// <summary>
+    /// VG-83：同一張單的各列分別指向範圍內、範圍外、已刪除、不存在的類型與空白時，一次讀完再判斷和逐列判斷的結果相同。
+    /// </summary>
+    [Fact]
+    public async Task VG83_MixedRows_ReadAtOnce_AgreeWithRowByRow()
+    {
+        await SetupAsync(withZ: false);
+        long[] kinds = [await KindAsync("甲", "建", "1"), await KindAsync("乙", "建", "2"), await KindAsync("乙", "建", "3"),
+            await KindAsync("乙", "建", "4"), await KindAsync("乙", "建", "5")];
+        VisibilityTestKit.OwnedBy(App, KeeperUser, kinds[0], kinds[1], kinds[3]);
+        VisibilityTestKit.Db(App, db => { foreach (var x in db.Set<Record>().Where(x => x.Id == kinds[3] || x.Id == kinds[4])) x.DeleteFlag = true; });
+        Scope("own");
+        long?[] vias = [kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], 99_999_999, null];
+        using var acting = ActingScope.Begin(KeeperUser);
+
+        async Task<List<bool>> OpenAsync(bool atOnce)
+        {
+            using var scope = App.Services.CreateScope();
+            var (judge, _, _, _) = await JudgeAsync(scope.ServiceProvider);
+            var activity = scope.ServiceProvider.GetRequiredService<TraceTotalActivity>();
+            var active = await activity.ActiveSourcesAsync(await scope.ServiceProvider.GetRequiredService<ITraceTotalRepository>().ListSourcesAsync(default), default);
+            var got = TraceTotalSnapshot.TraceFields(judge.Line).Single();
+            var rows = vias.Select(judge.Row).ToList();
+            if (atOnce) return (await activity.OpenFieldsAsync(judge.Line, [got], active, _ => true, rows, default)).Select(x => x.Count > 0).ToList();
+            var open = new List<bool>();
+            foreach (var row in rows)
+                open.Add(await activity.CanJudgeAsync(judge.Line, got, active, _ => true, row, default)
+                    && await activity.LockedAsync(judge.Line, got, active, row, default) == false);
+            return open;
+        }
+
+        // 甲：系統計算；乙：可手填；範圍外、範圍外已刪除、不存在：判斷不了；範圍內已刪除、空白：沒有適用的來源
+        (await OpenAsync(atOnce: true)).Should().Equal(false, true, false, true, false, false, true);
+        (await OpenAsync(atOnce: false)).Should().Equal(await OpenAsync(atOnce: true));
+    }
+
+    /// <summary>VG-88：幾千個不同的 via 一次查得出來，回傳的集合正確，查一次之後逐列判斷不再查。</summary>
+    [Fact]
+    public async Task VG88_ThousandsOfDistinctVias_AreReadInOneQuery()
+    {
+        await SetupAsync(withZ: false);
+        const int count = 2_000;
+        using var acting = ActingScope.Begin(KeeperUser);
+        using var scope = App.Services.CreateScope();
+        var (judge, type, a, b) = await JudgeAsync(scope.ServiceProvider);
+        var rows = Enumerable.Range(0, count).Select(i => new Record
+        {
+            OwnerUserId = i % 2 == 0 ? KeeperUser : "admin", RowVersion = Guid.NewGuid().ToString(), Title = $"K{i}",
+            ValuesJson = new JsonObject { [type] = i % 4 == 0 ? a : b }.ToJsonString()
+        }).ToList();
+        VisibilityTestKit.Db(App, db =>
+        {
+            var module = db.Set<Module>().Single(m => m.Key == P.Kind).Id;
+            foreach (var x in rows) x.ModuleId = module;
+            db.Set<Record>().AddRange(rows);
+        });
+        Scope("own");
+
+        var view = (await judge.ViewAsync())!;
+        _count.Take();
+        await judge.Filter.PreloadAsync(judge.Line, view, rows.Select(x => judge.Row(x.Id)), default);
+        var sql = _count.Take().Sql;
+        output.WriteLine($"{count} 個 via：SQL {sql.Count} 次、參數 {_count.Parameters} 個");
+        sql.Should().ContainSingle();
+        var results = new List<bool?>();
+        foreach (var x in rows) results.Add(await judge.ReaderAsync(x.Id));
+        results.Should().Equal(Enumerable.Range(0, count).Select(i => i % 2 != 0 ? (bool?)null : i % 4 == 0));
+        _count.Take().Sql.Should().BeEmpty("已經讀過");
     }
 }

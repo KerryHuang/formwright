@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
@@ -47,6 +48,20 @@ public sealed class TraceTotalSnapshot(
         var typed = inputs.Items.Where(i => i.Record.Id != 0).ToList();
         var all = await repo.ListSourcesAsync(ct);
         if (merged.Count == 0 && typed.Count == 0) return TraceTotalView.Empty;
+        // 適用條件看這一列寫入後的值（s2e §4.12）
+        IReadOnlyDictionary<string, JsonElement?> RowValues(Record record) =>
+            merged.TryGetValue(record.Id, out var entry) ? TraceTotalCalculator.AfterOf(entry).Values : RecordValueProcessor.Parse(record.ValuesJson);
+        List<TraceTotalSource>? active = null;
+        // 人工輸入而操作者判斷不了條件（vg1 設計 §7.4）：不論條件成不成立都擋。全部輸入先看完才開始算，
+        // 免得看得到的那一列先回出合計或鎖定的錯誤，結果隨列的順序改變
+        foreach (var input in typed.Where(i => !i.BySystem))
+        {
+            if (await modules.GetByIdAsync(input.Record.ModuleId, includeChildren: true, ct) is not { } module
+                || TraceFields(module).FirstOrDefault(f => f.Id == input.FieldId) is not { Config.TraceTotal.AllowsBaseline: true } field) continue;
+            active ??= await activity.ActiveSourcesAsync(all, ct);
+            if (!await activity.CanJudgeAsync(module, field, active, input.CanSee, RowValues(input.Record), ct))
+                return new TraceTotalView([], [], HiddenReason.Conflict());
+        }
 
         // 候選模組：來源、狀態或目標模組被本次寫入碰到的目標模組、有人工輸入的模組、本次寫入碰到而且有履約欄位的模組
         // （都沒碰到的目標模組不會重算到，不解析它的來源：§4.4「沒碰到只多一次查詢」，審查建議 3）
@@ -60,7 +75,6 @@ public sealed class TraceTotalSnapshot(
 
         var rows = new List<TraceTotalRow>();
         var used = new List<TraceSource>();
-        List<TraceTotalSource>? active = null;
         foreach (var moduleId in moduleIds.Order())
         {
             if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } module) continue;
@@ -114,13 +128,8 @@ public sealed class TraceTotalSnapshot(
                         if (!field.Config.TraceTotal!.AllowsBaseline)
                             return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.NotManual(field)));
                         active ??= await activity.ActiveSourcesAsync(all, ct);
-                        // 適用條件看這一列寫入後的值（s2e §4.12）；判斷用的欄位失效 → 409（不當不符合：那是放寬）
-                        var rowValues = merged.TryGetValue(id, out var entry)
-                            ? TraceTotalCalculator.AfterOf(entry).Values : RecordValueProcessor.Parse(input.Record.ValuesJson);
-                        // 人工輸入而操作者判斷不了條件（vg1 設計 §7.4）：不論條件成不成立都擋，在看條件與合計之前
-                        if (!input.BySystem && !await activity.CanJudgeAsync(module, field, active, input.CanSee, rowValues, ct))
-                            return new TraceTotalView([], [], HiddenReason.Conflict());
-                        switch (await activity.LockedAsync(module, field, active, rowValues, ct))
+                        // 判斷用的欄位失效 → 409（不當不符合：那是放寬）
+                        switch (await activity.LockedAsync(module, field, active, RowValues(input.Record), ct))
                         {
                             case null: return new TraceTotalView([], [], TraceTotalMessages.DependencyBroken(TraceTotalMessages.BrokenMissing));
                             case true: return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.Locked(field)));
