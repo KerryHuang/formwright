@@ -20,6 +20,9 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     public Task<List<Record>> ListAllByModuleAsync(long moduleId, CancellationToken ct) =>
         db.Set<Record>().Where(r => r.ModuleId == moduleId).ToListAsync(ct);
 
+    public IAsyncEnumerable<string> StreamAllValuesAsync(long moduleId, CancellationToken ct) =>
+        db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId).Select(r => r.ValuesJson).AsAsyncEnumerable();
+
     public async Task<IReadOnlyList<RecordValues>> ListLiveValuesAsync(long moduleId, CancellationToken ct) =>
         await db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag).OrderBy(r => r.Id)
             .Select(r => new RecordValues(r.Id, r.ValuesJson)).ToListAsync(ct);

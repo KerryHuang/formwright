@@ -9,6 +9,8 @@ public interface IRecordRepository
     Task<Record?> GetAsync(long id, CancellationToken ct);
     /// <summary>模組全部記錄（含已刪除、追蹤中），供重算 Title；POC 量小全載，上線時要分批。</summary>
     Task<List<Record>> ListAllByModuleAsync(long moduleId, CancellationToken ct);
+    /// <summary>模組全部記錄（含已刪除）的 ValuesJson，逐筆串流、不追蹤、只取這一欄；列舉完之前不可在同一個 scope 再發查詢。</summary>
+    IAsyncEnumerable<string> StreamAllValuesAsync(long moduleId, CancellationToken ct);
     /// <summary>模組是否有任何記錄，含已刪除的。</summary>
     Task<bool> AnyByModuleAsync(long moduleId, CancellationToken ct);
     /// <summary>模組內未刪除記錄的 Id 與 ValuesJson（不追蹤、只取這兩欄），依 Id 遞增；供守衛逐筆判斷狀態與欄位值。</summary>

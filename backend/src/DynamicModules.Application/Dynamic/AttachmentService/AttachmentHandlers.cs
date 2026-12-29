@@ -202,11 +202,18 @@ public sealed class DownloadAttachmentHandler(
     }
 }
 
+/// <summary>
+/// 清孤兒附件：先在鎖外找候選，再分批、每批各自取寫入鎖重讀引用後才刪（#580）。
+/// 一次占鎖＝重讀一遍引用＋最多刪 <see cref="BatchSize"/> 個檔；批次之間放開鎖，排隊的存檔可以先做。
+/// </summary>
 public sealed class SweepAttachmentsHandler(
     IModuleRepository modules, IRecordRepository records, ITaskRepository tasks, IAttachmentStore store, IPolicyReader policies,
     ISystemSettingRepository settings, ITransactionManager transactions, IUnitOfWork uow, IServiceScopeFactory scopes, TimeProvider time, ILogger<SweepAttachmentsHandler> logger)
     : IRequestHandler<SweepAttachmentsRequest, ServiceResult>
 {
+    /// <summary>一次占鎖最多刪幾個檔（技術限制，不是業務政策）。</summary>
+    public const int BatchSize = 200;
+
     public async Task<ServiceResult> Handle(SweepAttachmentsRequest request, CancellationToken ct)
     {
         // 和備份互斥（備份設計 §5.5、T30）：備份持有 attachments 鎖時回 409，不清；清的過程中鎖由自己的計時續住
@@ -224,19 +231,30 @@ public sealed class SweepAttachmentsHandler(
         var files = store.List();
         // 寬限時間內的不動：上傳先寫檔、後寫記錄，剛寫的檔案還沒被參照不算孤兒
         var candidates = files.Where(f => !referenced.Contains(f.Id) && f.LastWriteUtc <= cutoff).ToList();
-        var deleted = 0;
-        if (candidates.Count > 0)
+        var (deleted, kept, failed) = (0, files.Count - candidates.Count, 0);
+        uow.Discard();
+        foreach (var batch in candidates.Chunk(BatchSize))
         {
             // 讀引用到列舉檔案之間可能有人上傳（寬限 0 時沒有緩衝）：三種上傳都在同一個交易裡寫檔與存引用，
             // 所以在寫入鎖內重讀一次引用，就不會有「檔案在、引用還沒看到」的時候。沒有候選時不占鎖
-            uow.Discard();
             await using var tx = await transactions.BeginAsync(ct);
             referenced = await ReferencedAsync(ct);
-            foreach (var file in candidates.Where(f => !referenced.Contains(f.Id)))
-                if (store.Delete(file.Id)) deleted++;
+            foreach (var file in batch)
+            {
+                if (referenced.Contains(file.Id)) { kept++; continue; }
+                try
+                {
+                    if (store.Delete(file.Id)) deleted++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    failed++;
+                    logger.LogWarning(ex, "Orphan attachment {FileId} could not be deleted; left for the next sweep", file.Id);
+                }
+            }
             await tx.CommitAsync(ct);
         }
-        return ServiceResult.Success(new SweepAttachmentsResult(deleted, files.Count - candidates.Count + candidates.Count(f => referenced.Contains(f.Id))));
+        return ServiceResult.Success(new SweepAttachmentsResult(deleted, kept, failed));
     }
 
     private async Task<HashSet<string>> ReferencedAsync(CancellationToken ct)
@@ -245,16 +263,17 @@ public sealed class SweepAttachmentsHandler(
         // 永久清除的記錄、撤回的留言、刪掉的任務不在名單內，它們的檔案就成了孤兒。
         var referenced = await tasks.ListLiveAttachmentKeysAsync(ct);
         referenced.UnionWith(await BrandService.BrandSettings.LogoFileIdsAsync(settings, ct));
-        foreach (var listed in await modules.ListAsync(ct))
+        // 這段在寫入鎖內也會跑：模組一次查完、記錄只串流值欄位，都不追蹤
+        foreach (var module in await modules.ListWithFieldsAsync(ct))
         {
-            var module = await modules.GetByIdAsync(listed.Id, includeChildren: true, ct);
-            var keys = module?.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Attachment).Select(f => f.Key).ToList();
-            if (keys is not { Count: > 0 }) continue;
-            foreach (var record in await records.ListAllByModuleAsync(listed.Id, ct))
+            var keys = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Attachment).Select(f => f.Key).ToList();
+            if (keys.Count == 0) continue;
+            await foreach (var json in records.StreamAllValuesAsync(module.Id, ct))
             {
-                var values = RecordValueProcessor.Parse(record.ValuesJson);
+                using var values = JsonDocument.Parse(json);
                 foreach (var key in keys)
-                    foreach (var f in AttachmentValue.Parse(values.GetValueOrDefault(key))) referenced.Add(f.Id);
+                    if (values.RootElement.TryGetProperty(key, out var value))
+                        foreach (var f in AttachmentValue.Parse(value)) referenced.Add(f.Id);
             }
         }
         return referenced;

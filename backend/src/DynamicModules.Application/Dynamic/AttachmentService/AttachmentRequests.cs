@@ -29,6 +29,7 @@ public sealed record AttachmentDownload(Stream Content, string Name, long Size);
 /// <summary>清掉沒有任何記錄（含軟刪除）參照、且超過寬限時間的檔案。系統管理員專用。寬限為 null 時用政策 A27。</summary>
 public sealed record SweepAttachmentsRequest(TimeSpan? Grace) : IRequest<ServiceResult>, ISystemAdminRequest;
 
-public sealed record SweepAttachmentsResult(int Deleted, int Kept);
+/// <param name="Failed">確認是孤兒、但檔案刪不掉（例如正被下載或防毒占住）的數量；留著下次再清。</param>
+public sealed record SweepAttachmentsResult(int Deleted, int Kept, int Failed);
 
 public sealed record GetAttachmentSettingsRequest : IRequest<ServiceResult>;

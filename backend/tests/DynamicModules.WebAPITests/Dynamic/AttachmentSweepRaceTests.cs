@@ -43,6 +43,8 @@ public sealed class AttachmentSweepRaceTests : IDisposable
         public TimeSpan ClockBehind;
         /// <summary>檔案寫好、交易還沒提交時執行。</summary>
         public Func<Task>? AfterSave;
+        /// <summary>刪檔前執行；丟例外就是刪不掉。</summary>
+        public Action<string>? BeforeDelete;
     }
 
     private sealed class HookedStore(IAttachmentStore inner, Hooks hooks) : IAttachmentStore
@@ -55,7 +57,11 @@ public sealed class AttachmentSweepRaceTests : IDisposable
         }
 
         public Stream? OpenRead(string id) => inner.OpenRead(id);
-        public bool Delete(string id) => inner.Delete(id);
+        public bool Delete(string id)
+        {
+            hooks.BeforeDelete?.Invoke(id);
+            return inner.Delete(id);
+        }
         public StoredAttachment? Stat(string id) => inner.Stat(id);
 
         public IReadOnlyList<StoredAttachment> List()
@@ -65,7 +71,7 @@ public sealed class AttachmentSweepRaceTests : IDisposable
         }
     }
 
-    /// <summary>只在 <see cref="IModuleRepository.ListAsync"/> 前插一個動作，其餘照轉。</summary>
+    /// <summary>只在 <see cref="IModuleRepository.ListWithFieldsAsync"/> 前插一個動作，其餘照轉。</summary>
     public class ModulesProxy : DispatchProxy
     {
         private IModuleRepository _inner = null!;
@@ -81,7 +87,7 @@ public sealed class AttachmentSweepRaceTests : IDisposable
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (method!.Name == nameof(IModuleRepository.ListAsync) && Interlocked.Exchange(ref _hooks.BeforeModules, null) is { } hook)
+            if (method!.Name == nameof(IModuleRepository.ListWithFieldsAsync) && Interlocked.Exchange(ref _hooks.BeforeModules, null) is { } hook)
                 Task.Run(hook).GetAwaiter().GetResult();
             return method.Invoke(_inner, args);
         }
@@ -193,5 +199,72 @@ public sealed class AttachmentSweepRaceTests : IDisposable
 
         swept.GetProperty("deleted").GetInt32().Should().Be(0);
         Directory.GetFiles(_app.AttachmentRoot, "*", SearchOption.AllDirectories).Should().ContainSingle();
+    }
+
+    private string[] Files() => Directory.GetFiles(_app.AttachmentRoot, "*", SearchOption.AllDirectories);
+
+    /// <summary>直接放進儲存、沒有任何引用的檔。</summary>
+    private async Task AddOrphans(int count)
+    {
+        var store = _app.Services.GetRequiredService<IAttachmentStore>();
+        for (var i = 0; i < count; i++) await store.SaveAsync(Guid.NewGuid().ToString("N"), new MemoryStream([1]), 10, default);
+    }
+
+    /// <summary>#580：一個檔刪不掉（Windows 上正被下載、防毒占住，或唯讀）時，其他孤兒照樣清掉，回應列出沒刪成的數量，放開後下一次清得掉。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndeletableFile_DoesNotStopTheSweep(bool readOnly)
+    {
+        var admin = _app.AsUser();
+        await AddOrphans(5);
+        _hooks.ClockBehind = TimeSpan.FromMinutes(1);
+        string? stuck = null;
+        _hooks.BeforeDelete = id =>
+        {
+            stuck ??= id;
+            if (id == stuck) throw readOnly ? new UnauthorizedAccessException("唯讀") : new IOException("檔案使用中");
+        };
+
+        var res = await admin.PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null);
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var swept = await JsonOf(res);
+        (swept.GetProperty("deleted").GetInt32(), swept.GetProperty("kept").GetInt32(), swept.GetProperty("failed").GetInt32()).Should().Be((4, 0, 1));
+        Path.GetFileName(Files().Should().ContainSingle().Subject).Should().Be(stuck);
+
+        _hooks.BeforeDelete = null;
+        swept = await JsonOf(await admin.PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null));
+        (swept.GetProperty("deleted").GetInt32(), swept.GetProperty("failed").GetInt32()).Should().Be((1, 0));
+    }
+
+    /// <summary>#580：候選超過一批時中途放開寫入鎖，排隊的寫入先做；它讓後面批次的檔變成被引用，那一批在自己的鎖內重讀就會留下來。</summary>
+    [Fact]
+    public async Task BetweenBatches_WaitingWriteGoesFirst_AndItsReferenceIsSeen()
+    {
+        await AddOrphans(SweepAttachmentsHandler.BatchSize + 20);
+        _hooks.ClockBehind = TimeSpan.FromMinutes(1);
+        Task<string>? writer = null;
+        _hooks.BeforeDelete = _ =>
+        {
+            if (writer is not null) return;
+            writer = Task.Run(async () =>
+            {
+                using var scope = _app.Services.CreateScope();
+                await using var tx = await scope.ServiceProvider.GetRequiredService<DynamicModules.Application.Common.ITransactionManager>().BeginAsync(default);
+                var next = Path.GetFileName(Files()[0]);
+                await scope.ServiceProvider.GetRequiredService<ISystemSettingRepository>().SetAsync(DynamicModules.Domain.Entities.Dynamic.SystemSetting.BrandLogoLight, next, default);
+                await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(default);
+                await tx.CommitAsync(default);
+                return next;
+            });
+            Thread.Sleep(500); // 等它排進寫入閘門（先進先出）
+        };
+
+        var swept = await JsonOf(await _app.AsUser().PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null));
+
+        var referenced = await writer!;
+        (swept.GetProperty("deleted").GetInt32(), swept.GetProperty("kept").GetInt32()).Should().Be((SweepAttachmentsHandler.BatchSize + 19, 1));
+        Files().Select(Path.GetFileName).Should().Equal(referenced);
     }
 }
