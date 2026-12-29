@@ -42,6 +42,40 @@ public class AppTemplateKindTests : IDisposable
             .EnumerateArray().Select(e => e.GetString()!).ToList();
     }
 
+    /// <summary>#571：代號和固定路由相撞的積木包，匯入時就拒絕並說明原因，一般與範本都一樣，不留下任何資料。</summary>
+    [Theory]
+    [InlineData("zh-TW", "積木包代號 packages 是系統保留的，和系統的網址相撞，請改用別的代號")]
+    [InlineData("en-US", "The block pack code packages is reserved because it conflicts with a system URL. Use a different code")]
+    [InlineData("th", "รหัสชุดบล็อก packages สงวนไว้สำหรับระบบเพราะชนกับ URL ของระบบ โปรดใช้รหัสอื่น")]
+    [InlineData("vi", "Mã gói khối packages được hệ thống dành riêng vì trùng với URL của hệ thống. Hãy dùng mã khác")]
+    public async Task ReservedId_IsRejectedWithTheReason(string locale, string expected)
+    {
+        foreach (var json in new[] { AppTestPackagesTemplate.App("packages"), AppTestPackagesTemplate.Template("packages") })
+            (await ErrorsOf(await ImportAsync(json, locale))).Should().Equal(expected);
+        using var scope = _app.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<AppPackage>().Count().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task IdStartingWithAReservedWord_IsAccepted() =>
+        (await ImportAsync(AppTestPackagesTemplate.App("packages-2"))).StatusCode.Should().Be(HttpStatusCode.Created);
+
+    /// <summary>#571：規則上線前就匯入的不受影響，照常列得出來、開得起來。</summary>
+    [Fact]
+    public async Task ReservedId_AlreadyImported_StillOpens()
+    {
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<AppPackage>().Add(new AppPackage { Key = "packages", Version = "1.0.0", Json = AppTestPackagesTemplate.App("packages") });
+            db.SaveChanges();
+        }
+        var list = await JsonOf(await _admin.GetAsync($"{Base}/apps/packages"));
+        list.EnumerateArray().Select(p => p.GetProperty("id").GetString()).Should().Contain("packages");
+        var opened = await _admin.PostAsJsonAsync($"{Base}/apps/packages/packages/open", new { });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task RequiringATemplate_IsRejected_TP05()
     {

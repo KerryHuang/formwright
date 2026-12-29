@@ -45,6 +45,8 @@ public class ImportAppPackageHandler(
         var validation = AppPackageValidator.Validate(package, masters, await packages.TemplateIdsAsync(ct));
         if (validation.Errors.Count > 0)
             return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["package"] = [.. validation.ErrorRefs] });
+        if (ReservedPackageIds.All.Contains(package.Manifest.Id))
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["package"] = [MessageRef.Of(MessageText.AppImportReservedId, package.Manifest.Id)] });
         // 驗證過才補稽核目標：缺名稱的本文（例如 v1 的 {"formatVersion":1}）要回 400，不能在這裡遇到 null
         audit.Target(package.Manifest.Id, package.Manifest.Name.Resolve(requestLocale.SystemDefault));
         var limitErrors = await limits.ErrorsAsync(package, ct);

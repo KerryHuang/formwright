@@ -37,4 +37,21 @@ public class EndpointRoutesTests
                           && !SeparatelyGuardedRoutes.Contains(r.TrimEnd('/'), StringComparer.OrdinalIgnoreCase))
             .Should().BeEmpty("所有端點都要在 SessionMiddleware 的保護範圍內");
     }
+
+    /// <summary>#571：<c>apps/{key}</c> 同一層的固定字會蓋掉同名的積木包，全部要列進保留代號；新增這種路由時這裡會紅。</summary>
+    [Fact]
+    public void FixedSegmentsBesideAppKey_AreReservedPackageIds()
+    {
+        const string prefix = "api/v3/dynamic/apps/";
+        using var app = new TestApp();
+        var literals = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Select(e => e.RoutePattern.RawText!.TrimStart('/'))
+            .Where(r => r.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r[prefix.Length..].Split('/')[0])
+            .Where(s => !s.StartsWith('{'))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        literals.Should().BeEquivalentTo(DynamicModules.Application.Dynamic.AppService.ReservedPackageIds.All);
+    }
 }

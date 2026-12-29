@@ -1,0 +1,8 @@
+{
+  "AppImportReservedId": {
+    "zh-TW": "積木包代號 {0} 是系統保留的，和系統的網址相撞，請改用別的代號",
+    "en-US": "The block pack code {0} is reserved because it conflicts with a system URL. Use a different code",
+    "th": "รหัสชุดบล็อก {0} สงวนไว้สำหรับระบบเพราะชนกับ URL ของระบบ โปรดใช้รหัสอื่น",
+    "vi": "Mã gói khối {0} được hệ thống dành riêng vì trùng với URL của hệ thống. Hãy dùng mã khác"
+  }
+}
