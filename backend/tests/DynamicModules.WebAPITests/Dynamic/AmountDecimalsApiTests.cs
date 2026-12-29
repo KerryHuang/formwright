@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -8,6 +10,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -21,8 +24,13 @@ public class AmountDecimalsApiTests : IDisposable
 {
     private readonly TestApp _app = new();
     private readonly HttpClient _admin;
+    private readonly CommandLog _log = new();
 
-    public AmountDecimalsApiTests() => _admin = _app.AsUser();
+    public AmountDecimalsApiTests()
+    {
+        _app.Interceptors.Add(_log);
+        _admin = _app.AsUser();
+    }
 
     public void Dispose()
     {
@@ -340,5 +348,332 @@ public class AmountDecimalsApiTests : IDisposable
 
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         (await res.Content.ReadAsStringAsync()).Should().Contain("<p>[12,345]</p>").And.Contain("<p>[1,234.50]</p>");
+    }
+
+    // ---- 審查後的修正（#532 修正輪） ----
+
+    /// <summary>記 EF 送出的讀取指令：用來看查詢數是否隨列數成長、有沒有載入記錄（只有載記錄的查詢會取 ValuesJson）。</summary>
+    private sealed class CommandLog : DbCommandInterceptor
+    {
+        private readonly ConcurrentQueue<string> _commands = new();
+
+        public int Count => _commands.Count;
+
+        public int RecordReads => _commands.Count(c => c.Contains("ValuesJson", StringComparison.Ordinal));
+
+        public void Reset() => _commands.Clear();
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            _commands.Enqueue(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            _commands.Enqueue(command.CommandText);
+            return result;
+        }
+    }
+
+    private async Task<long> NewRecord(string module, Dictionary<string, object?> values, Dictionary<string, object[]>? details = null)
+    {
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{module}/records", new { values, details });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    /// <summary>品項當主模組、訂單明細當子模組：表頭（訂單）不是主模組。回傳 (品項模組, 明細模組, 明細的品項欄, 單價欄, 加一張訂單)。</summary>
+    private async Task<(string Item, string Line, long ItemRef, Money Price, long ItemId, Func<int, Task> AddOrder)> MakeItemLinesAsync()
+    {
+        var item = await CreateModule(_admin);
+        await Activate(_admin, item);
+        var order = await CreateModule(_admin);
+        var places = await AddField(_admin, order, "integer", new { });
+        var line = await CreateModule(_admin);
+        await AddField(_admin, line, "reference", new { refTarget = new { kind = "module", key = order }, relation = "detail" });
+        var itemRef = await AddField(_admin, line, "reference", new { refTarget = new { kind = "module", key = item } });
+        var price = await AddField(_admin, line, "currency", new { scale = 6 });
+        await Activate(_admin, order);
+        await Activate(_admin, line);
+        SetScaleFrom(price.Id, places.Id, parent: true);
+        foreach (var m in new[] { item, order, line }) _app.GrantBusinessGroups(m);
+        var itemTitle = await TitleKey(_admin, item);
+        var orderTitle = await TitleKey(_admin, order);
+        var lineTitle = await TitleKey(_admin, line);
+        var itemId = await NewRecord(item, new() { [itemTitle] = "螺絲" });
+        var n = 0;
+        async Task AddOrder(int decimals)
+        {
+            n++;
+            await NewRecord(order, new() { [orderTitle] = $"單{n}", [places.Key] = decimals }, new()
+            {
+                [line] = [new { values = new Dictionary<string, object> { [lineTitle] = $"列{n}", [itemRef.Key] = itemId, [price.Key] = n } }],
+            });
+        }
+        return (item, line, itemRef.Id, new Money(price.Id, price.Key), itemId, AddOrder);
+    }
+
+    private static object LineReport(string main, string child, long link, long column) => new Dictionary<string, object?>
+    {
+        ["version"] = 1, ["mainModuleKey"] = main, ["child"] = new { moduleKey = child, linkFieldId = link },
+        ["columns"] = new[] { new { source = "child", fieldId = column, viaFieldId = (long?)null } },
+        ["groups"] = Array.Empty<object>(), ["measures"] = Array.Empty<object>(), ["filters"] = Array.Empty<object>(),
+        ["primaryDateField"] = null, ["dateRange"] = null, ["sort"] = Array.Empty<object>(), ["viz"] = "table",
+    };
+
+    private static List<(decimal Value, int? Scale)> DetailAmounts(JsonElement result)
+    {
+        var rows = result.GetProperty("detailRows").EnumerateArray().ToList();
+        var scales = result.GetProperty("detailDecimals").EnumerateArray().ToList();
+        scales.Should().HaveCount(rows.Count);
+        return rows.Select((r, i) => (r[0].GetDecimal(), scales[i][0].ValueKind == JsonValueKind.Number ? scales[i][0].GetInt32() : (int?)null))
+            .OrderBy(x => x.Item1).ToList();
+    }
+
+    [Fact]
+    public async Task Report_ChildRowsWhoseHeaderIsNotTheMainModule_PadPerRow_WithoutAQueryPerRow()
+    {
+        var w = await MakeItemLinesAsync();
+        await w.AddOrder(2);
+        await w.AddOrder(0);
+        var definition = LineReport(w.Item, w.Line, w.ItemRef, w.Price.Id);
+        async Task<(int Queries, List<(decimal, int?)> Rows)> Run()
+        {
+            _log.Reset();
+            var result = await PreviewAsync(definition);
+            return (_log.Count, DetailAmounts(result));
+        }
+
+        var few = await Run();
+        few.Rows.Should().Equal((1m, 2), (2m, 0));
+        for (var i = 0; i < 5; i++) await w.AddOrder(1);
+        var many = await Run();
+
+        many.Rows.Should().HaveCount(7).And.ContainInOrder((1m, 2), (2m, 0), (3m, 1));
+        many.Queries.Should().Be(few.Queries, "表頭要一次查回，不是一列查一次");
+    }
+
+    /// <summary>同一個金額欄在明細放兩次（驗證器允許）：兩欄都補，不丟例外。</summary>
+    [Fact]
+    public async Task Report_SameAmountColumnTwice_PadsBoth()
+    {
+        var m = await MakeSmallAsync();
+        await NewSmall(m, 2, 1.5m);
+        var column = new { source = "main", fieldId = m.Amount.Id, viaFieldId = (long?)null };
+
+        var result = await PreviewAsync(new Dictionary<string, object?>
+        {
+            ["version"] = 1, ["mainModuleKey"] = m.Module, ["child"] = null, ["columns"] = new[] { column, column },
+            ["groups"] = Array.Empty<object>(), ["measures"] = Array.Empty<object>(), ["filters"] = Array.Empty<object>(),
+            ["primaryDateField"] = null, ["dateRange"] = null, ["sort"] = Array.Empty<object>(), ["viz"] = "table",
+        });
+
+        result.GetProperty("detailDecimals")[0].EnumerateArray().Select(x => x.GetInt32()).Should().Equal(2, 2);
+    }
+
+    private sealed record Small(string Module, string Title, Money Places, Money Amount);
+
+    private async Task<Small> MakeSmallAsync(bool amountIndexed = false, bool placesIndexed = false)
+    {
+        var module = await CreateModule(_admin);
+        var places = await AddField(_admin, module, "integer", new { isFilterable = placesIndexed });
+        var amount = await AddField(_admin, module, "currency", new { scale = 2, isFilterable = amountIndexed });
+        await Activate(_admin, module);
+        SetScaleFrom(amount.Id, places.Id);
+        _app.GrantBusinessGroups(module);
+        return new Small(module, await TitleKey(_admin, module), new(places.Id, places.Key), new(amount.Id, amount.Key));
+    }
+
+    private static object SumReport(Small m, object[]? filters = null) => new Dictionary<string, object?>
+    {
+        ["version"] = 1, ["mainModuleKey"] = m.Module, ["child"] = null, ["columns"] = Array.Empty<object>(),
+        ["groups"] = Array.Empty<object>(), ["measures"] = new[] { Sum(m.Amount.Id) }, ["filters"] = filters ?? [],
+        ["primaryDateField"] = null, ["dateRange"] = null, ["sort"] = Array.Empty<object>(), ["viz"] = "table",
+    };
+
+    private static object Where(long field, string op, object value) =>
+        new { field = new { source = "main", fieldId = field, viaFieldId = (long?)null }, op, value };
+
+    private Task<long> NewSmall(Small m, long? places, decimal amount)
+    {
+        var values = new Dictionary<string, object?> { [m.Title] = $"{places}/{amount}", [m.Amount.Key] = amount };
+        if (places is not null) values[m.Places.Key] = places;
+        return NewRecord(m.Module, values);
+    }
+
+    private async Task<int?> TotalDecimals(object definition) =>
+        AmountDecimalsOf((await PreviewAsync(definition)).GetProperty("columns")[0]);
+
+    /// <summary>加總的位數和清單一樣夾在 0 到欄位位數之間：大於欄位位數、負數、超大值。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Report_TotalDecimals_AreClampedToTheFieldScale(bool indexed)
+    {
+        var m = await MakeSmallAsync(indexed, indexed);
+        // 金額用整數：位數是負數的那筆輸入驗證只收整數
+        await NewSmall(m, 4, 1);
+        await NewSmall(m, -1, 2);
+        await NewSmall(m, 3_000_000_000, 3);
+        object Of(decimal amount) => SumReport(m, [Where(m.Amount.Id, "eq", amount)]);
+
+        (await TotalDecimals(Of(1))).Should().Be(2);
+        (await TotalDecimals(Of(2))).Should().Be(0);
+        (await TotalDecimals(Of(3))).Should().Be(2);
+    }
+
+    /// <summary>範圍內有任何一筆位數空白就不補（手冊「全部相同才補」）。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Report_Totals_AreNotPadded_WhenAnyRecordHasNoDecimals(bool indexed)
+    {
+        var m = await MakeSmallAsync(indexed, indexed);
+        await NewSmall(m, 2, 1.5m);
+        (await TotalDecimals(SumReport(m))).Should().Be(2);
+
+        await NewSmall(m, null, 2.5m);
+
+        (await TotalDecimals(SumReport(m))).Should().BeNull();
+    }
+
+    /// <summary>位數探測不為了補零另外載記錄：SQL 路徑只用 SQL 探測（位數欄沒索引就不補），記憶體路徑用已載入的列。</summary>
+    [Theory]
+    [InlineData(true, false, "sql", null, 0)]
+    [InlineData(true, true, "sql", 2, 0)]
+    [InlineData(false, false, "memory", 2, 1)]
+    public async Task Report_DecimalsProbe_NeverAddsARecordLoad(bool amountIndexed, bool placesIndexed, string engine, int? decimals, int loads)
+    {
+        var m = await MakeSmallAsync(amountIndexed, placesIndexed);
+        await NewSmall(m, 2, 1.5m);
+        _log.Reset();
+
+        var result = await PreviewAsync(SumReport(m));
+
+        result.GetProperty("engine").GetString().Should().Be(engine);
+        AmountDecimalsOf(result.GetProperty("columns")[0]).Should().Be(decimals);
+        _log.RecordReads.Should().Be(loads);
+    }
+
+    [Fact]
+    public async Task Report_Statement_PadsOnlyWhenAllRecordsShareDecimals()
+    {
+        var m = await MakeSmallAsync();
+        await NewSmall(m, 2, 1.5m);
+        object Statement() => new Dictionary<string, object?>
+        {
+            ["version"] = 1, ["mainModuleKey"] = m.Module, ["child"] = null, ["columns"] = Array.Empty<object>(),
+            ["groups"] = Array.Empty<object>(), ["measures"] = new[] { Sum(m.Amount.Id) }, ["filters"] = Array.Empty<object>(),
+            ["primaryDateField"] = null, ["dateRange"] = null, ["sort"] = Array.Empty<object>(), ["viz"] = "table",
+            ["layout"] = new
+            {
+                kind = "statement", columnGroup = (object?)null,
+                lines = new[]
+                {
+                    new
+                    {
+                        id = "a", type = "data", label = new Dictionary<string, string> { ["zh-TW"] = "合計" }, filters = Array.Empty<object>(),
+                        valueField = (object?)null, expand = (object?)null, expression = (string?)null, negate = false, indent = 0, bold = false,
+                        format = "number", decimals = (int?)null,
+                    },
+                },
+            },
+        };
+        async Task<int?> Decimals() => AmountDecimalsOf((await PreviewAsync(Statement())).GetProperty("statement").GetProperty("columns")[0]);
+
+        (await Decimals()).Should().Be(2);
+        await NewSmall(m, null, 2.5m);
+        (await Decimals()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Report_ChildRows_PadByTheMainRecordsDecimals()
+    {
+        var w = await MakeWorldAsync();
+        var link = (await GetAsync($"{Base}/modules/{w.Line}")).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("type").GetString() == "reference").GetProperty("id").GetInt64();
+
+        var result = await PreviewAsync(LineReport(w.Module, w.Line, link, w.Price.Id));
+
+        result.GetProperty("detailDecimals").EnumerateArray()
+            .Select(r => r[0].ValueKind == JsonValueKind.Number ? r[0].GetInt32() : (int?)null)
+            .Should().BeEquivalentTo(new int?[] { 2, 0, null });
+    }
+
+    [Fact]
+    public async Task Board_Cards_CarryAmountDecimals_OnlyForCardFields_WithoutAQueryPerCard()
+    {
+        var module = await CreateModule(_admin);
+        var status = await AddField(_admin, module, "enum", new { isFilterable = true });
+        (await _admin.PostAsJsonAsync($"{Base}/fields/{status.Id}/options", new { label = new Dictionary<string, string> { ["zh-TW"] = "新" }, color = "blue" }))
+            .EnsureSuccessStatusCode();
+        var places = await AddField(_admin, module, "integer", new { });
+        var amount = await AddField(_admin, module, "currency", new { scale = 6 });
+        var offCard = await AddField(_admin, module, "currency", new { scale = 6 });
+        await Activate(_admin, module);
+        SetScaleFrom(amount.Id, places.Id);
+        SetScaleFrom(offCard.Id, places.Id);
+        _app.GrantBusinessGroups(module);
+        var title = await TitleKey(_admin, module);
+        Task<long> Card() => NewRecord(module, new() { [title] = "卡", [places.Key] = 2, [amount.Key] = 5, [offCard.Key] = 6 });
+        // 用存好的檢視：卡片欄位對某人隱藏時照常回看板（臨時設定帶隱藏欄位會直接被擋）
+        var saved = await _admin.PostAsJsonAsync($"{Base}/modules/{module}/views", new
+        {
+            name = new Dictionary<string, string> { ["zh-TW"] = "看板" }, shared = true, columns = Array.Empty<long>(),
+            sort = Array.Empty<object>(), isDefault = false, display = "board",
+            config = new { version = 1, groupBy = status.Id, cardFields = new[] { amount.Id } },
+        });
+        saved.StatusCode.Should().Be(HttpStatusCode.Created, await saved.Content.ReadAsStringAsync());
+        var view = (await JsonOf(saved)).GetProperty("id").GetInt64();
+        async Task<(int Queries, List<Dictionary<string, int>> Cards)> Run(HttpClient client)
+        {
+            _log.Reset();
+            var res = await client.PostAsJsonAsync($"{Base}/modules/{module}/board", new { viewId = view });
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            var queries = _log.Count;
+            return (queries, (await JsonOf(res)).GetProperty("columns").EnumerateArray()
+                .SelectMany(c => c.GetProperty("cards").EnumerateArray()).Select(c => ScalesOf(c.GetProperty("record"))).ToList());
+        }
+
+        await Card();
+        await Card();
+        var few = await Run(_admin);
+        few.Cards.Should().HaveCount(2).And.OnlyContain(s => s.Count == 1 && s[amount.Key] == 2);
+        for (var i = 0; i < 4; i++) await Card();
+        var many = await Run(_admin);
+        many.Cards.Should().HaveCount(6).And.OnlyContain(s => s.Count == 1 && s[amount.Key] == 2);
+        many.Queries.Should().Be(few.Queries);
+
+        Hide(amount.Id);
+        (await Run(_app.AsUser("sales01"))).Cards.Should().HaveCount(6).And.OnlyContain(s => s.Count == 0);
+    }
+
+    /// <summary>位數來源事後宣告時，既有資料可能比位數多：列印照手冊保留多的位數，金額欄位也一樣。</summary>
+    [Fact]
+    public async Task Print_KeepsDigitsBeyondTheRecordsDecimals()
+    {
+        var module = await CreateModule(_admin);
+        var places = await AddField(_admin, module, "integer", new { });
+        var amount = await AddField(_admin, module, "currency", new { scale = 6 });
+        var total = await AddField(_admin, module, "formula", new { formula = $"{{{amount.Id}}} * 1", resultType = "currency", scale = 6 });
+        await Activate(_admin, module);
+        _app.GrantBusinessGroups(module);
+        var id = await NewRecord(module, new() { [await TitleKey(_admin, module)] = "多位", [places.Key] = 2, [amount.Key] = 1234.5678m });
+        SetScaleFrom(amount.Id, places.Id);
+        SetScaleFrom(total.Id, places.Id);
+        var template = await _admin.PostAsJsonAsync($"{Base}/modules/{module}/print-templates", new
+        {
+            key = "amounts", name = new Dictionary<string, string> { ["zh-TW"] = "範本" }, active = true,
+            body = $"<p>[{{{{{amount.Key}}}}}]</p><p>[{{{{{total.Key}}}}}]</p>",
+        });
+        template.StatusCode.Should().Be(HttpStatusCode.Created, await template.Content.ReadAsStringAsync());
+
+        var res = await _admin.GetAsync($"{Base}/records/{id}/print/amounts");
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("<p>[1,234.5678]</p><p>[1,234.5678]</p>");
     }
 }
