@@ -33,6 +33,7 @@ public class AuthorizationWriteInventoryTests
         "DeleteGroupRequest",                    // 刪群組：成員與五種授權列
         "UpdateGroupSystemPrivilegesRequest", "UpdateUserSystemPrivilegesRequest",   // 系統權限代碼列
         "ApplyAppUpgradeRequest",                // 套用升級：新模組、新欄位附帶的群組權限、欄位例外、選項範圍（套件更新設計 §12）
+        "PreviewGroupMapRequest", "SetAppGroupMapRequest", // 調整積木包群組對應：預覽會列出目標群組現有的授權，套用寫群組權限、欄位例外、選項範圍（階段 5 設計 §9.3）
         "CreatePeriodLockRequest", "UpdatePeriodLockRequest", "DeletePeriodLockRequest", // 期間鎖定組定義：寫鎖定、解鎖授權（PeriodLockGrant，s3b 設計 §4.7）
         "SetModuleSubjectRequest",               // 資料範圍依據：改了立即改變所有人看得到什麼（HRM 設計 §8.4，U-14）
     ];
@@ -303,7 +304,7 @@ public class AuthorizationWriteInventoryTests
         var declared = assemblies.SelectMany(a => a.GetTypes())
             .Where(t => !t.IsInterface && typeof(IPermissionAdminRequest).IsAssignableFrom(t)).Select(t => t.Name).ToList();
         declared.Should().BeEquivalentTo(PermissionAdminRequests);
-        PermissionAdminRequests.Should().HaveCount(18);
+        PermissionAdminRequests.Should().HaveCount(20);
 
         // WebAPI 組件不在測試專案的參照內，改看原始碼：除了 Application 之外沒有人宣告它
         Sources().Where(s => !s.Path.StartsWith(App, StringComparison.Ordinal) && AuthorizationWriteScanner.CodeOf(s.Text).Contains("IPermissionAdminRequest"))

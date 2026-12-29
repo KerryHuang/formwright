@@ -1,0 +1,38 @@
+{
+  "AppGroupMapUnavailable": {
+    "zh-TW": "這個積木包沒有開啟時的內容可以對照（範本，或更新功能上線前開啟的），不能調整群組對應；請到權限頁直接設定",
+    "en-US": "This block pack has no record of its original content (it is a template, or was opened before updates were supported), so its group mapping can't be changed. Set permissions on the permissions page instead",
+    "th": "ชุดบล็อกนี้ไม่มีเนื้อหาตอนเปิดให้เทียบ (เป็นแม่แบบ หรือเปิดก่อนมีฟังก์ชันอัปเดต) จึงปรับการจับคู่กลุ่มไม่ได้ โปรดตั้งค่าที่หน้าสิทธิ์โดยตรง",
+    "vi": "Gói khối này không có nội dung lúc mở để đối chiếu (là gói mẫu, hoặc được mở trước khi có chức năng cập nhật) nên không thể chỉnh ánh xạ nhóm. Hãy thiết lập trực tiếp ở trang quyền"
+  },
+  "AppGroupMapUnknownGroup": {
+    "zh-TW": "積木包沒有群組「{0}」",
+    "en-US": "The block pack has no group \"{0}\"",
+    "th": "ชุดบล็อกไม่มีกลุ่ม \"{0}\"",
+    "vi": "Gói khối không có nhóm \"{0}\""
+  },
+  "AppGroupMapTargetMissing": {
+    "zh-TW": "對應的群組不存在，請重新選擇",
+    "en-US": "The selected group does not exist. Choose another one",
+    "th": "ไม่มีกลุ่มที่เลือก โปรดเลือกใหม่",
+    "vi": "Nhóm được chọn không tồn tại, hãy chọn lại"
+  },
+  "AppGroupMapNameInvalid": {
+    "zh-TW": "請輸入群組名稱，最多 {0} 字",
+    "en-US": "Enter a group name of at most {0} characters",
+    "th": "โปรดระบุชื่อกลุ่ม ไม่เกิน {0} ตัวอักษร",
+    "vi": "Hãy nhập tên nhóm, tối đa {0} ký tự"
+  },
+  "AppGroupMapModeInvalid": {
+    "zh-TW": "請選擇對應現有群組或建立新群組（mode 用 map 或 create）",
+    "en-US": "Choose an existing group or create a new one (mode must be map or create)",
+    "th": "โปรดเลือกจับคู่กับกลุ่มที่มีอยู่หรือสร้างกลุ่มใหม่ (mode ต้องเป็น map หรือ create)",
+    "vi": "Hãy chọn nhóm hiện có hoặc tạo nhóm mới (mode phải là map hoặc create)"
+  },
+  "AppGroupMapStale": {
+    "zh-TW": "權限或群組對應已經變更，請重新預覽後再套用",
+    "en-US": "Permissions or the group mapping have changed. Preview again before applying",
+    "th": "สิทธิ์หรือการจับคู่กลุ่มมีการเปลี่ยนแปลง โปรดดูตัวอย่างใหม่ก่อนนำไปใช้",
+    "vi": "Quyền hoặc ánh xạ nhóm đã thay đổi, hãy xem trước lại rồi mới áp dụng"
+  }
+}

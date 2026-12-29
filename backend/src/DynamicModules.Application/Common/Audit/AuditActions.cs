@@ -153,6 +153,7 @@ public static class AuditActions
         new("app.integrationEnable", App, W),
         new("app.integrationDisable", App, W),
         new("app.integrationRetry", App, W),
+        new("app.groupMap", App, H),
         // 維運
         new("ops.retention.purge", Ops, W),
         new("healthCheck.update", Ops, W),

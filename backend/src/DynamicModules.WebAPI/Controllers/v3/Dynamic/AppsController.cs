@@ -3,6 +3,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Commands;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.AppService.GroupMap;
 using DynamicModules.Application.Dynamic.AppService.Queries;
 using DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords;
 using MediatR;
@@ -76,6 +77,20 @@ public class AppsController(IMediator mediator) : ControllerBase
     [HttpPut("apps/{key}/integrations/{code}")]
     public async Task<IActionResult> SetIntegrationEnabled(string key, string code, IntegrationEnabledBody body) =>
         (await mediator.Send(new SetIntegrationEnabledRequest(key, code, body.Enabled))).ToActionResult(this);
+
+    /// <summary>積木包群組目前對應到哪個權限群組（階段 5 設計 §9.3）。</summary>
+    [HttpGet("apps/{key}/group-map")]
+    public async Task<IActionResult> GroupMap(string key) => (await mediator.Send(new GetAppGroupMapRequest(key))).ToActionResult(this);
+
+    /// <summary>調整對應的預覽：會加到目標群組的權限；套用要帶回 token。</summary>
+    [HttpPost("apps/{key}/group-map/preview")]
+    public async Task<IActionResult> GroupMapPreview(string key, GroupMapPreviewBody body) =>
+        (await mediator.Send(new PreviewGroupMapRequest(key, body))).ToActionResult(this);
+
+    /// <summary>套用對應：只新增或放寬；token 和現在重算的不同回 409（groupMapStale）。</summary>
+    [HttpPut("apps/{key}/group-map/{groupCode}")]
+    public async Task<IActionResult> SetGroupMap(string key, string groupCode, GroupMapApplyBody body) =>
+        (await mediator.Send(new SetAppGroupMapRequest(key, groupCode, body))).ToActionResult(this);
 
     /// <summary>刪除前的唯讀預檢：能刪、不能刪都回 200 與 DeleteAppCheck（判斷同 DELETE）。</summary>
     [HttpGet("apps/{key}/delete-check")]

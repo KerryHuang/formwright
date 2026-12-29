@@ -51,7 +51,7 @@ public partial class IntegrationReconciler
                 // 夥伴補回當初略過的來源狀態（D-52，審查 R9）：帶回事件，啟用開關照舊
                 if (Serialize(existing.Definition.Trigger.FromStates) != Serialize(input.Definition.Trigger.FromStates))
                 {
-                    var widened = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing) with { Active = existing.Active }, FromPackage: true), ct);
+                    var widened = await sender.Send(new UpdateEventRequest(e.Code, KeepNotify(KeepPolicies(input, existing), existing) with { Active = existing.Active }, FromPackage: true), ct);
                     if (!widened.IsSuccess) return $"事件 {e.Code}：{Describe(widened)}";
                 }
                 if (!existing.Active && input.Active)
@@ -61,7 +61,7 @@ public partial class IntegrationReconciler
                     if (e.ActiveIsPolicy == true && !restoring) { created.Events.Add(e.Code); continue; }
                     // 只還原整合自己停用的；客戶停用的（不在 suspendedActive）要管理員 retry
                     if (!allowCreate && !restoring) return Why(MessageText.IntegrationEventDisabled, e.Code);
-                    var enabled = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing), FromPackage: true), ct);
+                    var enabled = await sender.Send(new UpdateEventRequest(e.Code, KeepNotify(KeepPolicies(input, existing), existing), FromPackage: true), ct);
                     if (!enabled.IsSuccess) return $"事件 {e.Code}：{Describe(enabled)}";
                 }
             }
@@ -120,14 +120,21 @@ public partial class IntegrationReconciler
     }
 
     /// <summary>
-    /// 客戶的業務政策（s2g4，鐵則 2；同超轉容許 D-08）：佔用效果的 onShort、檢查的等級、排程觸發的時間在設計器可改，比對宣告時不算定義衝突，
+    /// 客戶的業務政策（s2g4，鐵則 2；同超轉容許 D-08）：佔用效果的 onShort、檢查的等級、排程觸發的時間、變更調和的通知群組在設計器可改，比對宣告時不算定義衝突，
     /// 照宣告覆寫時保留現值。
     /// </summary>
     private static EventDefinition WithoutPolicies(EventDefinition d) => d with
     {
         Trigger = d.Trigger with { At = null },
-        Effects = d.Effects.Select(fx => fx with { OnShort = null }).ToList()
+        Effects = d.Effects.Select(fx => fx with { OnShort = null }).ToList(),
+        // 通知群組是通知對象（鐵則 2）；調整積木包的群組對應後，宣告解析出來的群組也會和安裝時不同（v4，#385）
+        Amend = d.Amend is { } amend ? amend with { NotifyGroupIds = null } : null
     };
+
+    /// <summary>調和覆寫定義時保留事件現在的通知群組（v4，#385）；升級照原本的比對與勾選，不走這裡。</summary>
+    private static EventInput KeepNotify(EventInput input, ModuleEvent existing) =>
+        input.Definition.Amend is { } amend && existing.Definition.Amend?.NotifyGroupIds is { } mine
+            ? input with { Definition = input.Definition with { Amend = amend with { NotifyGroupIds = mine } } } : input;
 
     internal static EventInput KeepPolicies(EventInput input, ModuleEvent existing) => input with
     {

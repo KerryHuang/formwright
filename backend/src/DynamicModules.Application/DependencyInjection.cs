@@ -235,6 +235,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterGrants>();
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterSeedRecords>();
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterFieldRestrictions>();
+        services.AddScoped<Dynamic.AppService.GroupMap.GroupMapPlanner>();
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterLifecycle>();
         services.AddScoped<Dynamic.AppService.SharedMasters.ContributionOrphans>();
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterDesigner>();
