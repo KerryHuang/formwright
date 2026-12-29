@@ -39,6 +39,13 @@ public sealed class ChunkedUploadLimitTests : IDisposable
     }
 
     [Theory]
+    [InlineData(1048576, "1")]
+    [InlineData(524288, "0.5")]
+    [InlineData(2048, "0.001953")]
+    public void Limit_IsNeverShownAsZero(long bytes, string shown) =>
+        Application.Dynamic.ImportService.ImportMessages.FileTooLarge(bytes).Args.Should().Equal(shown);
+
+    [Theory]
     [MemberData(nameof(Entries))]
     public async Task HugeBody_413WithTheSameMessage_StopsAtTheLimit(string entry, bool chunked, bool kestrel, string locale, string expected)
     {

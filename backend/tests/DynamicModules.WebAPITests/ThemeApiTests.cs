@@ -241,6 +241,9 @@ public class ThemeApiTests
         var before = Audits();
         (await admin.PutAsJsonAsync($"{Base}/system/theme", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
         Audits().Should().Be(before);
+        // 整包送、值都和現在一樣（舊用戶端）也不算改
+        (await admin.PutAsJsonAsync($"{Base}/system/theme", new { mode = "dark", style = "airy", siteName = "新名稱" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        Audits().Should().Be(before);
         (await admin.PutAsJsonAsync($"{Base}/system/theme", new { mode = "light" })).StatusCode.Should().Be(HttpStatusCode.OK);
         Audits().Should().Be(before + 1);
     }

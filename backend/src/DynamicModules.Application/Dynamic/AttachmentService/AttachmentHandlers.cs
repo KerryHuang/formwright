@@ -219,10 +219,10 @@ public sealed class SweepAttachmentsHandler(
         // 和備份互斥（備份設計 §5.5、T30）：備份持有 attachments 鎖時回 409，不清；清的過程中鎖由自己的計時續住
         await using var lease = await OpsLockLease.TryAcquireAsync(scopes, OpsLock.Attachments, $"sweep-{Guid.NewGuid():N}", time, BackupLimits.Default, logger, ct);
         if (lease is null) return ServiceResult.Conflict(MessageRef.Of(MessageText.BackupInProgress), "backupInProgress");
-        return await SweepAsync(request, ct);
+        return await SweepAsync(request, lease.Lost, ct);
     }
 
-    private async Task<ServiceResult> SweepAsync(SweepAttachmentsRequest request, CancellationToken ct)
+    private async Task<ServiceResult> SweepAsync(SweepAttachmentsRequest request, CancellationToken lost, CancellationToken ct)
     {
         // 沒帶寬限時用政策 A27；明確傳值（含 0）照參數
         var grace = request.Grace ?? TimeSpan.FromMinutes(await policies.IntAsync(PolicyCatalog.MaintenanceOrphanSweepGraceMinutes, null, ct));
@@ -239,6 +239,8 @@ public sealed class SweepAttachmentsHandler(
             // 所以在寫入鎖內重讀一次引用，就不會有「檔案在、引用還沒看到」的時候。沒有候選時不占鎖
             await using var tx = await transactions.BeginAsync(ct);
             referenced = await ReferencedAsync(ct);
+            // 互斥鎖過期被備份接手：不能和它同時動附件，剩下的留給下次
+            if (lost.IsCancellationRequested) return ServiceResult.Conflict(MessageRef.Of(MessageText.BackupInProgress), "backupInProgress");
             foreach (var file in batch)
             {
                 if (referenced.Contains(file.Id)) { kept++; continue; }

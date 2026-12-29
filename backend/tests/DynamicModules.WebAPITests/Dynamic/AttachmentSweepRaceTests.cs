@@ -4,9 +4,13 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.AttachmentService;
+using DynamicModules.Application.Dynamic.OpsService.Backup;
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Data;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -236,6 +240,33 @@ public sealed class AttachmentSweepRaceTests : IDisposable
         _hooks.BeforeDelete = null;
         swept = await JsonOf(await admin.PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null));
         (swept.GetProperty("deleted").GetInt32(), swept.GetProperty("failed").GetInt32()).Should().Be((1, 0));
+    }
+
+    /// <summary>附件互斥鎖過期被備份接手（續鎖落空）：停手回 409，不和備份同時動附件，孤兒留給下一次。</summary>
+    [Fact]
+    public async Task LockTakenOverByBackup_StopsWithoutDeleting()
+    {
+        var clock = new Ops.ManualClock(DateTimeOffset.UtcNow);
+        var hooked = _app.ExtraServices!;
+        _app.ExtraServices = s => { hooked(s); s.AddSingleton<TimeProvider>(clock); };
+        await AddOrphans(3);
+        _hooks.ClockBehind = TimeSpan.FromMinutes(1);
+        _hooks.BeforeList = async () =>
+        {
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var row = await db.Set<OpsLock>().SingleAsync(l => l.Key == OpsLock.Attachments);
+            row.Owner = "backup-other";
+            await db.SaveChangesAsync();
+            clock.Advance(BackupLimits.Default.LockRenew);
+            await Task.Delay(TimeSpan.FromSeconds(1)); // 續鎖在背景跑，等它發現不是持有者
+        };
+
+        var res = await _app.AsUser().PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null);
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("backupInProgress");
+        Files().Should().HaveCount(3);
     }
 
     /// <summary>#580：候選超過一批時中途放開寫入鎖，排隊的寫入先做；它讓後面批次的檔變成被引用，那一批在自己的鎖內重讀就會留下來。</summary>
