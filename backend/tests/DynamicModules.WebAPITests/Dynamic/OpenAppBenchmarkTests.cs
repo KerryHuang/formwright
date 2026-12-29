@@ -67,6 +67,12 @@ public class OpenAppBenchmarkTests(ITestOutputHelper output)
                 var integrations = p["integrations"]!.AsArray();
                 foreach (var g in integrations.Where(i => (string?)i!["code"] is "fromSales" or "toInventory").ToList()) integrations.Remove(g);
             });
+            // 會計的庫存傳票與進貨整合引用退貨模組，舊版庫存沒有；另兩個整合又接在它們的欄位上。本測試不開會計，同樣拿掉
+            Rewrite(oldDir, "accounting.app.json", p =>
+            {
+                var integrations = p["integrations"]!.AsArray();
+                foreach (var g in integrations.Where(i => (string?)i!["code"] is "fromInventory" or "fromReceipt" or "fromSalesInventory" or "fromReceiptPurchase").ToList()) integrations.Remove(g);
+            });
             var catalog = AppCatalog.Load(oldDir);
             using var old = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };
             await OpenAsync(old.AsUser(), "inventory");
