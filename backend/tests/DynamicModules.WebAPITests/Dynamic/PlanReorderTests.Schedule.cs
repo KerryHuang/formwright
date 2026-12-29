@@ -305,6 +305,28 @@ public abstract partial class PlanReorderTests
             (await ListAsync(Run)).Should().BeEmpty("今天跑過了");
         }
 
+        /// <summary>範圍改變過的計畫關排程時拋例外：不跑它、後面的計畫照跑，下一輪再關。</summary>
+        [Fact]
+        public async Task CloseThrows_NextPlanRuns_ClosedNextTime()
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            await RefillPackage.OpenAsync(Admin);
+            await CreateAsync(RefillPackage.Thing, await ByLabelAsync(RefillPackage.Thing, ("名稱", "試紙"), ("下限", 10)));
+            await ScheduleAsync(Buyer);
+            await ScheduleAsync("admin", key: RefillPackage.PlanKey);
+            PlanSetting Changed(DbContext db) => db.Set<PlanSetting>().Single(x => x.RunAsUserId == Buyer);
+            Db(db => { Changed(db).Fingerprint = "changed"; return db.SaveForTests(); });
+            At(4, "06:10");
+            await TickAsync(n => { if (n == 1) throw new InvalidOperationException("資料庫暫時不能用（測試）"); });
+            await NothingHappenedAsync();
+            Db(db => Changed(db).Active).Should().BeTrue("這一輪沒關成");
+            (await ListAsync(RefillPackage.Ask)).Should().ContainSingle("關不掉不影響後面的");
+            await TickAsync();
+            Db(db => db.Set<PlanSetting>().Single(x => x.PlanKey != RefillPackage.PlanKey).Active).Should().BeFalse("下一輪關掉");
+            await NothingHappenedAsync();
+        }
+
         /// <summary>T-P28 第 8 步：原交易失敗回滾後租約被別的實例接手，原持有者不寫失敗紀錄、不通知。</summary>
         [Fact]
         public async Task TP28_8_LeaseTakenOver_NoFailureRecord()

@@ -40,15 +40,29 @@ public sealed class PlanScheduleJob(IServiceScopeFactory scopes, IDatabaseErrors
             if (!due.IsDue(setting, plan.Decl)) continue;
             if (PlanFingerprint.Of(plan.Decl) != setting.Fingerprint)
             {
-                // 關不掉就下一輪再關：不能中斷後面的計畫；租約失效與取消照樣往外丟
-                try { await SendAsync(new ClosePlanScheduleRequest(plan.App.Id, context.Fence()), ct); }
-                catch (Exception e) when (e is not JobLeaseLostException && !ct.IsCancellationRequested) { logger.LogError(e, "計畫 {PlanKey} 範圍已改變，排程關不掉", setting.PlanKey); }
+                if (!await CloseAsync(context, setting.PlanKey, plan.App.Id, ct)) { ran++; failed++; }
                 continue;
             }
             ran++;
             if (!await RunPlanAsync(context, new PlanDueRun(setting.PlanKey, runAs, setting.Fingerprint!, due), plan.Decl.Name, ct)) failed++;
         }
         return failed == 0 ? new JobOutcome(ScheduledJobStatus.Succeeded) : new JobOutcome(ScheduledJobStatus.PartiallyFailed, $"{failed}/{ran} 個排程計畫失敗");
+    }
+
+    /// <summary>範圍改變過的計畫不跑、關掉排程。關不掉算失敗、下一輪再關，不能中斷後面的計畫；租約失效與取消照樣往外丟。</summary>
+    private async Task<bool> CloseAsync(JobRunContext context, string planKey, long appId, CancellationToken ct)
+    {
+        try
+        {
+            var closed = await SendAsync(new ClosePlanScheduleRequest(appId, context.Fence()), ct);
+            if (!closed.IsSuccess) logger.LogError("計畫 {PlanKey} 範圍已改變，排程關不掉：{Code}", planKey, closed.Code);
+            return closed.IsSuccess;
+        }
+        catch (Exception e) when (e is not JobLeaseLostException && !ct.IsCancellationRequested)
+        {
+            logger.LogError(e, "計畫 {PlanKey} 範圍已改變，排程關不掉", planKey);
+            return false;
+        }
     }
 
     private async Task<bool> RunPlanAsync(JobRunContext context, PlanDueRun run, I18nText name, CancellationToken ct)
