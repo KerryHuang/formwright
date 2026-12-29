@@ -52,7 +52,7 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         {
           "format": "formwright-app", "formatVersion": 18,
           "manifest": { "id": "{{Job}}", "version": "{{version}}", "name": { "zh-TW": "通知測試" } },
-          "groups": [ { "code": "gx", "name": { "zh-TW": "甲組" } }, { "code": "gy", "name": { "zh-TW": "乙組" } } ],
+          "groups": [ { "code": "gx", "name": { "zh-TW": "甲組" } }, { "code": "gy", "name": { "zh-TW": "乙組" } }, { "code": "idle", "name": { "zh-TW": "還沒用到的組" } } ],
           "integrations": [ { "code": "fromSrc", "name": { "zh-TW": "來源單據" }, "onPartnerClosed": "skip",
             "with": [ { "id": "{{Src}}", "modules": ["doc", "line"] } ],
             "fields": [ { "module": "job", "block": "main", "code": "srcLine", "type": "reference", "label": { "zh-TW": "來源明細" },
@@ -100,7 +100,7 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         await ImportAsync(SrcPackage);
         await ImportAsync(JobPackage("1.0.0", notify.Length == 0 ? ["gx"] : notify));
         await _rig.OpenOkAsync(Src, new { groupMap = new Dictionary<string, object>() });
-        await _rig.OpenOkAsync(Job, new { groupMap = new Dictionary<string, object> { ["gx"] = new { mode = "map", groupId = X }, ["gy"] = new { mode = "map", groupId = Y } } });
+        await _rig.OpenOkAsync(Job, new { groupMap = new Dictionary<string, object> { ["gx"] = new { mode = "map", groupId = X }, ["gy"] = new { mode = "map", groupId = Y }, ["idle"] = new { mode = "map", groupId = Y } } });
         (await _rig.Admin.PutAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/integrations/fromSrc", new { enabled = true })).StatusCode.Should().Be(HttpStatusCode.OK);
         Row().Status.Should().Be(IntegrationStatus.Active, Row().Reason);
     }
@@ -306,6 +306,24 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         await ImportAsync(JobPackage("1.1.0", ["gy"]));
         var (preview, _) = await PreviewAsync();
         await RemapAsync("gy", Other);
+
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade", new { token = preview.GetProperty("token").GetString(), items = new[] { ItemId } });
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        Notify().Should().Equal(X);
+    }
+
+    /// <summary>
+    /// 現在的內容一模一樣、只有對應變了：idle 在舊版沒有權限也沒有引用，改對應不動任何授權；新版的通知對象卻會解析成另一個群組。
+    /// 上一案的群組有權限，現況跟著變，證明不了對應本身有進 token。
+    /// </summary>
+    [Fact]
+    public async Task UpgradePreview_IsStale_WhenOnlyTheMapChanged()
+    {
+        await SetupAsync();
+        await ImportAsync(JobPackage("1.1.0", ["idle"]));
+        var (preview, _) = await PreviewAsync();
+        await RemapAsync("idle", Other);
 
         var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade", new { token = preview.GetProperty("token").GetString(), items = new[] { ItemId } });
 
