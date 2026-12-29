@@ -91,7 +91,7 @@ public class AppFormat41Tests
         { "note-is-line-field", "runLog.note", true },            // T-P51
         { "note-read-only", "runLog.note", true },
         { "bare-option-code", "supplyType", true },               // T-P51
-        { "result-locale-missing", "缺少語系", true },
+        { "name-locale-missing", "缺少語系", true },
         { "rows", "runLog.rows", false },
         { "balance-not-declared", "with", true },
         { "balance-no-integration", "integration", true },
@@ -132,7 +132,7 @@ public class AppFormat41Tests
             case "note-is-line-field": log["note"] = "reorder-line.prNo"; break;
             case "note-read-only": Field(p, "reorder-run", "note")["config"] = new JsonObject { ["readOnly"] = true }; break;
             case "bare-option-code": plan["outputs"]![0]!["when"]!["any"]![1]!["value"] = "make"; break;
-            case "result-locale-missing": Field(p, "reorder-line", "result")["options"]![0]!["label"]!.AsObject().Remove("vi"); break;
+            case "name-locale-missing": plan["name"]!.AsObject().Remove("vi"); break;
             case "rows": log["rows"] = "all"; break;
             case "balance-not-declared": plan["supply"]![0]!["balance"] = "inventory/stocktake"; break;
             case "balance-no-integration": plan["supply"]![0]!.AsObject().Remove("integration"); break;

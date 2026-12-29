@@ -26,7 +26,7 @@ public class AppExportNameFillTests
 
     private static AppExportNameFill.Result Fill(AppPackageData p) => AppExportNameFill.Apply(p, Vi, BuiltinMessageCatalog.Instance);
 
-    /// <summary>整份套件的繁中改成只有越南文；整合宣告是匯入時驗過的原文照抄，匯出不改它，這裡也不動。</summary>
+    /// <summary>整份套件的繁中改成只有越南文；整合與計畫宣告是匯入時驗過的原文照抄，匯出不改它，這裡也不動。</summary>
     private static AppPackageData ViOnly(AppPackageData p)
     {
         var root = JsonSerializer.SerializeToNode(p, TemplateJson.Options)!.AsObject();
@@ -49,7 +49,7 @@ public class AppExportNameFillTests
                     o["vi"] = text;
                     break;
                 case JsonObject o:
-                    foreach (var (key, child) in o.ToList()) if (key != "integrations") Walk(child);
+                    foreach (var (key, child) in o.ToList()) if (key is not ("integrations" or "plans")) Walk(child);
                     break;
                 case JsonArray a:
                     foreach (var child in a) Walk(child);

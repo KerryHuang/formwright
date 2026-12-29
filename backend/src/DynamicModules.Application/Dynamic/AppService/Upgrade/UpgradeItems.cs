@@ -73,7 +73,7 @@ public static class UpgradeItems
             [nameof(AppFeedBase)] = Reasons(("Flagged", "整份換成新版宣告，不逐項比對（s2ha）"), ("Value", "整份換成新版宣告，不逐項比對（s2ha）")),
             [nameof(AppStructure)] = Reasons(("Code", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Module", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Output", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Base", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Date", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Status", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Lines", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Component", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Qty", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Label", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Scrap", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Unit", "整份依新版宣告同步，不逐項比對（s4p2 K-02）")),
             [nameof(AppStructureStatus)] = Reasons(("Field", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Active", "整份依新版宣告同步，不逐項比對（s4p2 K-02）")),
-            [nameof(AppPlan)] = Plan("Code", "Name", "Kind", "Subject", "Threshold", "Supply", "Outputs", "RunLog", "Lot", "Otherwise", "Schedule"),
+            [nameof(AppPlan)] = Plan("Code", "Name", "Action", "Hint", "Kind", "Subject", "Threshold", "Supply", "Outputs", "RunLog", "Lot", "Otherwise", "Schedule"),
             [nameof(AppPlanSubject)] = Plan("Module", "Where"),
             [nameof(AppPlanSource)] = Plan("Code", "Module", "Subject", "Qty", "HeaderStates", "Balance", "Measure", "Integration", "Required"),
             [nameof(AppPlanRunLog)] = Plan("Module", "Lines", "Note", "Rows", "Header", "Columns", "Results"),

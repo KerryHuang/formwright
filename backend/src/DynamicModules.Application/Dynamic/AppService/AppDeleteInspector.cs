@@ -16,6 +16,9 @@ public sealed record AppDeleteInventory(
     /// <summary>它的整合建立的轉換 id（#179）：刪除時一起移除。</summary>
     internal IReadOnlySet<long> OwnedConversionIds { get; init; } = new HashSet<long>();
 
+    /// <summary>它裝在共用主檔模組上的檢查代號：刪除時一起移除（主檔留著，不會隨模組清掉）。</summary>
+    internal IReadOnlyList<string> OwnedMasterChecks { get; init; } = [];
+
     /// <summary>一起卸除的整合（s2e §4.15）；只有 Check.CanDelete 時才會執行。</summary>
     internal IReadOnlyList<IntegrationUninstallSet> Uninstall { get; init; } = [];
 }
@@ -34,7 +37,8 @@ internal sealed record AppDeleteContribution(Module Module, Field Field, string 
 public sealed class AppDeleteInspector(
     IAppRepository apps, IModuleRepository modules, DeletePlanner planner, AppDependencyChecker dependencies,
     IReportRepository reports, IDashboardRepository dashboards, ISharedMasterRepository shared, IDeletionRepository deletion,
-    DynamicModules.Application.Common.RequestLocale requestLocale, IntegrationUninstallPlanner uninstaller, DeleteSourceMask mask)
+    DynamicModules.Application.Common.RequestLocale requestLocale, IntegrationUninstallPlanner uninstaller, DeleteSourceMask mask,
+    MasterCheckOwnership masterChecks)
 {
     public async Task<AppDeleteInventory> InspectAsync(App app, CancellationToken ct)
     {
@@ -66,13 +70,15 @@ public sealed class AppDeleteInspector(
         // 卸除集合（s2e §4.15）：沒有歷史資料的整合一起卸除，有的列成 IntegrationHistory 阻擋
         var (uninstall, historyBlockers, linkedFields) = await uninstaller.PlanAsync(app, ct);
         blockers.AddRange(historyBlockers);
+        // 它自己裝在主檔上的檢查跟著刪，不算外部引用
+        var ownedChecks = await masterChecks.OwnedAsync(app.Id, masterModules.Select(m => m.Id), ct);
         var uninstallFieldIds = uninstall.SelectMany(u => u.Fields).Select(x => x.Field.Id).ToHashSet();
         var scope = new AppDeleteScope(masterModules.Select(m => m.Key).ToHashSet(), contributions.Select(c => c.Field.Id).ToHashSet())
         {
             OwnedConversionIds = owned.Concat(uninstall.SelectMany(u => u.ConversionIds)).ToHashSet(),
             UninstallFieldIds = uninstallFieldIds,
             UninstallEventIds = uninstall.SelectMany(u => u.Events).Select(e => e.Id).ToHashSet(),
-            UninstallCheckIds = uninstall.SelectMany(u => u.Checks).Select(c => c.Id).ToHashSet(),
+            UninstallCheckIds = uninstall.SelectMany(u => u.Checks).Concat(ownedChecks).Select(c => c.Id).ToHashSet(),
             UninstallSourceIds = uninstall.SelectMany(u => u.Sources).Select(s => s.Id).ToHashSet()
         };
 
@@ -126,7 +132,8 @@ public sealed class AppDeleteInspector(
             List(contributions.Where(c => c.Fate == ContributionFate.Orphan)), ownReports);
         return new AppDeleteInventory(check, members, bindings, masterModules, uses)
         {
-            Contributions = contributions, OwnedConversionIds = owned, Uninstall = uninstall
+            Contributions = contributions, OwnedConversionIds = owned, Uninstall = uninstall,
+            OwnedMasterChecks = ownedChecks.Select(c => c.Key).ToList()
         };
     }
 

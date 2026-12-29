@@ -50,6 +50,8 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             var integrations = p["integrations"]!.AsArray();
             foreach (var g in integrations.Where(i => (string?)i!["code"] is "fromSales" or "toInventory").ToList()) integrations.Remove(g);
         });
+        // 新版採購的補貨讀庫存的餘額與預留（s4p4），舊版庫存沒有；本測試不開採購，換成沒有補貨的 3.3.0
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "purchase-3.3.0.json"), Path.Combine(_oldDir, "purchase.app.json"), overwrite: true);
         var catalog = AppCatalog.Load(_oldDir);
         _old = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };
     }

@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 /// </summary>
 public static class AppCatalogChecks
 {
-    public static List<string> Run(IReadOnlyList<AppPackageData> packages) => [.. PartnerSymbols(packages), .. EventCycles(packages), .. LockReferences(packages), .. PlanBalances(packages)];
+    public static List<string> Run(IReadOnlyList<AppPackageData> packages) => [.. PartnerSymbols(packages), .. EventCycles(packages), .. LockReferences(packages), .. PlanBalances(packages), .. PlanResultLabels(packages)];
 
     /// <summary>
     /// 整合引用的夥伴東西要在夥伴套件裡找得到：with[].modules、欄位 refTarget.key 指向的模組、事件寫入或讀取的欄位（&lt;appId&gt;/模組.欄位），
@@ -69,6 +69,20 @@ public static class AppCatalogChecks
                     if (AppPackageValidator.SplitPartner(balance) is { } split && byId.TryGetValue(split.App, out var partner)
                         && partner.Ledgers.FirstOrDefault(l => l.Module == split.Remainder)?.Balance is null)
                         yield return $"{owner.Manifest.Id} 的計畫 {plan.Code} 引用了 {split.App} 沒有餘額的模組：{balance}";
+    }
+
+    /// <summary>
+    /// 計畫的結果與說明只靠選項文字表達：內建套件四語都要有，缺一種就會退回別的語言。
+    /// 只查內建：客戶可以改選項文字，匯出再匯入不能因此被拒。
+    /// </summary>
+    private static IEnumerable<string> PlanResultLabels(IReadOnlyList<AppPackageData> packages)
+    {
+        foreach (var owner in packages)
+            foreach (var plan in owner.Plans ?? [])
+                foreach (var name in new[] { plan.RunLog.Columns.Result, plan.RunLog.Columns.Notes })
+                    foreach (var o in owner.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).Where(f => $"{m.Code}.{f.Code}" == name)).SelectMany(f => f.Options))
+                        if (AppPackageValidator.MissingLocales(o.Label) is { Count: > 0 } missing)
+                            yield return $"{owner.Manifest.Id} 的計畫 {plan.Code} 的結果文字 {name}.{o.Code} 缺少語系 {string.Join("、", missing)}";
     }
 
     /// <summary>

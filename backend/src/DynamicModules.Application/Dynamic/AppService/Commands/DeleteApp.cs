@@ -75,6 +75,10 @@ public class DeleteAppHandler(
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["purged"] = [DeleteMessages.PurgedRequired] });
         if (request.Purged != check.PurgedTotal) return ServiceResult.ConflictWith(DeleteMessages.PurgedMismatch, check);
 
+        // 它裝在共用主檔上的檢查：主檔留著，要在清除它引用的欄位之前移除，否則之後存檔會因為檢查引用的欄位不見而被擋
+        foreach (var checkKey in inventory.OwnedMasterChecks)
+            if (await checks.GetByKeyAsync(checkKey, ct) is { } owned) checks.Remove(owned);
+
         // 孤兒與清除要在應用程式的對照列被 cascade 刪掉之前做（設計 §15.1 實作注意）
         await SettleContributionsAsync(app, bindings, contributions, ct);
         // 別人掛在它身上的整合一起卸除、它自己的夥伴觸發事件一起刪（s2e §4.15）：用盤點時同一份卸除集合，同一交易

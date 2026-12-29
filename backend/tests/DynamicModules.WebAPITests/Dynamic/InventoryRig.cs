@@ -59,17 +59,17 @@ internal sealed class InventoryRig
     /// <paramref name="purchase"/>、<paramref name="inventory"/> 為 false 時不開那一個（至少開一個）。
     /// </summary>
     public static async Task<InventoryRig> OpenAsync(HttpClient admin, bool assignMembers = true, string packageId = "inventory",
-        object? groupMap = null, bool purchase = true, bool inventory = true)
+        object? groupMap = null, bool purchase = true, bool inventory = true, object? purchaseGroupMap = null)
     {
         if (!purchase && !inventory) throw new ArgumentException("至少開一個積木包");
         // 整串（開採購、開庫存、放人員）當一步做快照；沒登記主機的 client（非 AsUser 的 admin）一律真的開
-        var key = "InventoryRig " + System.Text.Json.JsonSerializer.Serialize(new { assignMembers, packageId, groupMap, purchase, inventory });
+        var key = "InventoryRig " + System.Text.Json.JsonSerializer.Serialize(new { assignMembers, packageId, groupMap, purchase, inventory, purchaseGroupMap });
         var json = await AppSnapshots.StepAsync(admin, key, async client =>
         {
             var texts = new List<string>();
             if (purchase)
             {
-                var p = await client.PostAsJsonAsync($"{Apps}/packages/purchase/open", PurchaseGroupMap);
+                var p = await client.PostAsJsonAsync($"{Apps}/packages/purchase/open", purchaseGroupMap ?? PurchaseGroupMap);
                 var text = await p.Content.ReadAsStringAsync();
                 p.StatusCode.Should().Be(HttpStatusCode.Created, text);
                 texts.Add(text);

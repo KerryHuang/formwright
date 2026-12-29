@@ -1,0 +1,269 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using R = DynamicModules.WebAPITests.Dynamic.SalesRig;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+public abstract partial class PlanReorderTests
+{
+    // ---- 內建目錄的變體 ----
+
+    /// <summary>複製一份內建目錄，換掉採購套件，載入後刪掉暫存夾。</summary>
+    private static AppCatalog CatalogWith(Func<string, string> purchase)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"dm-plan-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json")) File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
+            var path = Path.Combine(dir, "purchase.app.json");
+            File.WriteAllText(path, purchase(File.ReadAllText(path)));
+            return AppCatalog.Load(dir);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private protected static Action<IServiceCollection> Use(AppCatalog catalog) => s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); };
+
+    private static AppCatalog Next(string version, Action<JsonNode> change) => CatalogWith(text =>
+    {
+        var p = JsonNode.Parse(text)!;
+        p["manifest"]!["version"] = version;
+        change(p);
+        return p.ToJsonString();
+    });
+
+    private static JsonArray FieldsOf(JsonNode p, string module) =>
+        p["modules"]!.AsArray().Single(m => (string?)m!["code"] == module)!["blocks"]![0]!["fields"]!.AsArray();
+
+    private static JsonNode NewField(string code, string type, string label, string config = "{}") => JsonNode.Parse(
+        $$"""{ "code": "{{code}}", "type": "{{type}}", "label": { "zh-TW": "{{label}}", "en-US": "{{label}}", "th": "{{label}}", "vi": "{{label}}" }, "config": {{config}} }""")!;
+
+    /// <summary>重新啟動成新版目錄（接同一個資料庫）。</summary>
+    private protected void Restart(string version, Action<JsonNode> change) =>
+        SwitchTo(new TestApp(seedDemoPeople: false, sharedConnectionString: App.ConnectionString) { ExtraServices = Use(Next(version, change)) });
+
+    private protected async Task<JsonElement> PreviewAsync() =>
+        await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/apps/purchase/upgrade/preview", new { }), HttpStatusCode.OK);
+
+    private protected async Task<string> UpgradeAsync()
+    {
+        var preview = await PreviewAsync();
+        var items = preview.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("applicable").GetBoolean() && i.GetProperty("defaultSelected").GetBoolean())
+            .Select(i => i.GetProperty("id").GetString()).ToArray();
+        return await OkAsync(await Admin.PostAsJsonAsync($"{Base}/apps/purchase/upgrade", new { token = preview.GetProperty("token").GetString(), items }));
+    }
+
+    /// <summary>計畫引用的保護、升版、匯出與不相干的應用程式。</summary>
+    [Trait("Category", "Postgres")]
+    public sealed class Upgrade : PlanReorderTests
+    {
+        /// <summary>T-P51 前段：計畫用到的欄位不能停用、刪除、取消索引、改小數位；不影響計畫的改動照常。</summary>
+        [Fact]
+        public async Task TP51_ReferencedFields_Protected()
+        {
+            await OpenAsync();
+            var field = (await Rig.FieldsAsync(PoLine)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "未進庫存單位量");
+            var id = field.GetProperty("id").GetInt64();
+            async Task<HttpResponseMessage> PutAsync(Action<JsonObject> change)
+            {
+                var config = JsonNode.Parse(field.GetProperty("config").GetRawText())!.AsObject();
+                change(config);
+                return await Admin.PutAsJsonAsync($"{Base}/fields/{id}", new { type = "formula", label = field.GetProperty("label"), config, blockId = field.GetProperty("blockId").GetInt64() });
+            }
+            var responses = new Dictionary<string, HttpResponseMessage>
+            {
+                ["停用"] = await Admin.PutAsJsonAsync($"{Base}/fields/{id}/status", new { status = "inactive" }),
+                ["取消索引"] = await PutAsync(c => (c["isFilterable"], c["isSortable"]) = (false, false)),
+                ["改小數位"] = await PutAsync(c => c["scale"] = 1),
+            };
+            foreach (var (what, res) in responses)
+            {
+                var text = R.Text(await res.Content.ReadAsStringAsync());
+                res.StatusCode.Should().Be(HttpStatusCode.Conflict, what + "：" + text);
+                text.Should().Contain("計畫「安全庫存補貨」用到「未進庫存單位量」", what);
+            }
+            var check = await R.OkAsync(await Admin.GetAsync($"{Base}/fields/{id}/delete-check"), HttpStatusCode.OK);
+            check.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("kind").GetString()).Should().Contain("plan");
+            (await Rig.FieldsAsync(PoLine)).Should().Contain(f => f.GetProperty("id").GetInt64() == id && f.GetProperty("config").GetProperty("isFilterable").GetBoolean());
+        }
+
+        /// <summary>
+        /// T-P51 後段、T-P60 第 6 步：只改名稱的升版保留啟用、時間、執行身分；匯出不帶客戶設定；產出多帶一個欄位就關閉排程並通知，重新開啟後照跑；
+        /// 已有執行紀錄時，備註與產出單號不能改指、紀錄不能拿掉。
+        /// </summary>
+        [Fact]
+        public async Task TP51_TP60_6_Upgrade_KeepsOrClosesSchedule()
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            await ScheduleAsync(Buyer, "07:30");
+            At(4, "07:40");
+            await TickAsync();
+            (await ListAsync(Run)).Should().ContainSingle();
+
+            Restart("3.4.1", p => p["plans"]![0]!["name"]!["zh-TW"] = "低庫存補貨");
+            await UpgradeAsync();
+            var s = await SettingAsync();
+            (s.GetProperty("name").GetString(), s.GetProperty("active").GetBoolean(), s.GetProperty("time").GetString(), s.GetProperty("runAsUserId").GetString(), s.GetProperty("closedByChange").GetBoolean())
+                .Should().Be(("低庫存補貨", true, "07:30", Buyer, false));
+
+            var plan = (await JsonOf(await Admin.GetAsync($"{Base}/apps/purchase/export"))).GetProperty("plans")[0];
+            plan.GetProperty("schedule").EnumerateObject().Where(x => x.Value.ValueKind != JsonValueKind.Null).Select(x => x.Name).Should().Equal("time");
+            plan.GetProperty("schedule").GetProperty("time").GetString().Should().Be("06:00", "客戶改的時間是設定，不是套件內容");
+            plan.GetProperty("runLog").GetProperty("results").EnumerateObject().Should().HaveCount(7);
+            (plan.GetProperty("runLog").GetProperty("rows").GetString(), plan.GetProperty("runLog").GetProperty("note").GetString(), plan.GetProperty("otherwise").GetArrayLength())
+                .Should().Be(("belowMin", "reorder-run.note", 1));
+
+            void MoreOutput(JsonNode p) => p["plans"]![0]!["outputs"]![0]!["lineSet"]!.AsArray().Add(JsonNode.Parse("""{ "to": "pr-line.note", "from": "item/item.name" }"""));
+            Restart("3.4.2", MoreOutput);
+            await UpgradeAsync();
+            s = await SettingAsync();
+            (s.GetProperty("active").GetBoolean(), s.GetProperty("time").GetString(), s.GetProperty("runAsUserId").GetString(), s.GetProperty("closedByChange").GetBoolean())
+                .Should().Be((false, "07:30", Buyer, true));
+            Notices("planChanged").Should().OnlyContain(n => n.UserId == "admin" && n.TitleSnapshot.Contains("安全庫存補貨") && n.Link == "/system/plans").And.ContainSingle();
+            At(5, "07:40");
+            await TickAsync();
+            (await ListAsync(Run)).Should().ContainSingle("關閉後到時間不跑");
+            await ScheduleAsync(Buyer, "07:30");
+            (await SettingAsync()).GetProperty("closedByChange").GetBoolean().Should().BeFalse();
+            await TickAsync();
+            (await ListAsync(Run)).Should().HaveCount(2, "看過再開之後照跑");
+
+            // 已有紀錄：改指備註、改指產出單號、拿掉計畫都擋下
+            foreach (var (version, change) in new (string, Action<JsonNode>)[]
+                     {
+                         ("3.4.3", p => { MoreOutput(p); FieldsOf(p, "reorder-run").Add(NewField("note2", "textarea", "新備註")); p["plans"]![0]!["runLog"]!["note"] = "reorder-run.note2"; }),
+                         ("3.4.4", p => { MoreOutput(p); FieldsOf(p, "reorder-run").Add(NewField("nos2", "textarea", "新單號", "{ \"readOnly\": true }")); p["plans"]![0]!["runLog"]!["header"]!["outputs"] = "reorder-run.nos2"; }),
+                         ("3.4.5", p => p.AsObject().Remove("plans")),
+                     })
+            {
+                Restart(version, change);
+                var preview = await PreviewAsync();
+                preview.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("code").GetString()).Should().Contain("planRunLog", version);
+                var forced = await Admin.PostAsJsonAsync($"{Base}/apps/purchase/upgrade", new { token = preview.GetProperty("token").GetString(), items = Array.Empty<string>() });
+                forced.IsSuccessStatusCode.Should().BeFalse(version + "：不看預覽直接套用也要擋");
+                (await SettingAsync()).GetProperty("active").GetBoolean().Should().BeTrue();
+            }
+        }
+
+        /// <summary>T-P59 第 3 步：匯出的採購套件再裝到另一套系統，補貨結果和 T-P27 相同。</summary>
+        [Fact]
+        public async Task TP59_3_ExportedPackage_SameResult()
+        {
+            await OpenAsync();
+            var exported = await OkAsync(await Admin.GetAsync($"{Base}/apps/purchase/export"));
+            var text = await (await Admin.GetAsync($"{Base}/apps/purchase/export")).Content.ReadAsStringAsync();
+            exported.Should().NotBeEmpty();
+            SwitchTo(Mcp.McpTestKit.NewApp(services: Use(CatalogWith(_ => text))));
+            // 匯出的套件用來源系統的群組代碼，開啟時照它自己的群組對照
+            var groups = JsonNode.Parse(text)!["groups"]!.AsArray().ToDictionary(g => (string)g!["code"]!, _ => new { mode = "create" });
+            await OpenAsync(purchaseGroupMap: new { groupMap = groups });
+            var top = await ItemAsync("桌面板", 10, supply: "自製");
+            var unset = await ItemAsync("供應方式未填", 10, supply: null);
+            var coming = await ItemAsync("自製在途已足", 10, supply: "自製");
+            await PrAsync(coming, 10);
+            (await RunAsync()).Rows.ToDictionary(r => r.Key, r => r.Value.Outcome).Should().BeEquivalentTo(new Dictionary<long, string>
+                { [top] = "自製品，這版不產生建議", [unset] = "已建議", [coming] = "不需補" });
+        }
+
+        /// <summary>
+        /// 採購掛在共用主檔「品項」上的兩條檢查屬於採購：匯出帶得走、升版不列成新增；關閉採購後品項照常存檔；
+        /// 刪除採購時一起刪，客戶自己在品項上建、引用採購欄位的檢查仍會擋下。
+        /// </summary>
+        [Fact]
+        public async Task TP59_ItemChecks_BelongToPurchase()
+        {
+            string[] own = ["pur-item-reorder-min", "pur-item-reorder-qty"];
+            async Task<string[]> OnItemAsync() => (await JsonOf(await Admin.GetAsync($"{Base}/checks"))).EnumerateArray()
+                .Where(c => c.GetProperty("moduleKey").GetString() == ItemModule).Select(c => c.GetProperty("key").GetString()!).Order().ToArray();
+            await OpenAsync(inventory: false);
+            // 銷售也用品項：採購關閉、刪除後品項仍可編輯，才看得到留下的檢查會不會擋存檔
+            var create = new { mode = "create" };
+            await OkAsync(await Admin.PostAsJsonAsync($"{Base}/apps/packages/sales/open", new { groupMap = new { sales = create, manager = create, viewer = create } }), HttpStatusCode.Created);
+            var item = await ItemAsync("螺絲包", 10);
+            (await OnItemAsync()).Should().Contain(own);
+
+            var exported = await JsonOf(await Admin.GetAsync($"{Base}/apps/purchase/export"));
+            exported.GetProperty("checks").EnumerateArray().Select(c => (c.GetProperty("code").GetString(), c.GetProperty("module").GetString()))
+                .Should().BeEquivalentTo([(own[0], "item/item"), (own[1], "item/item")]);
+            (await (await Admin.GetAsync($"{Base}/apps/item/export")).Content.ReadAsStringAsync()).Should().NotContain("pur-item-reorder", "別人掛上來的檢查不屬於主檔，也不必警告");
+
+            Restart("3.4.1", p => p["plans"]![0]!["name"]!["zh-TW"] = "低庫存補貨");
+            (await PreviewAsync()).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().NotContain(id => id!.StartsWith("check:"));
+
+            // 客戶自己的檢查，引用採購貢獻的欄位
+            var mine = await JsonOf(await Admin.GetAsync($"{Base}/checks/{own[0]}"));
+            var body = JsonNode.Parse(mine.GetRawText())!.AsObject();
+            body["key"] = "my-item-check";
+            await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/checks", body));
+
+            await OkAsync(await Admin.PostAsJsonAsync($"{Base}/apps/purchase/close", new { cascade = false }));
+            await SetAsync(ItemModule, item, ("名稱", "螺絲包（改名）"));
+
+            async Task<JsonElement> CheckAsync() => await JsonOf(await Admin.GetAsync($"{Base}/apps/purchase/delete-check"));
+            (await CheckAsync()).GetProperty("blockers").EnumerateArray().Where(b => b.GetProperty("kind").GetString() == "check").Select(b => b.GetProperty("name").GetString())
+                .Should().ContainSingle("只有客戶自己建的那條算外部引用");
+            await OkAsync(await Admin.DeleteAsync($"{Base}/checks/my-item-check"));
+            var ready = await CheckAsync();
+            ready.GetProperty("canDelete").GetBoolean().Should().BeTrue(ready.GetRawText());
+            await OkAsync(await Admin.DeleteAsync($"{Base}/apps/purchase?purged={ready.GetProperty("purgedTotal").GetInt32()}"));
+            (await OnItemAsync()).Should().NotContain(own);
+            await SetAsync(ItemModule, item, ("名稱", "螺絲包"));
+        }
+
+        /// <summary>T-P40、鐵則 3 與 4：不開任何內建應用程式，和採購無關的套件照樣能用計畫（自己的帳、沒有批量與單位）。</summary>
+        [Fact]
+        public async Task TP40_UnrelatedPackage_OwnLedger()
+        {
+            await RefillPackage.OpenAsync(Admin);
+            async Task<long> ThingAsync(string name, decimal min, decimal stock)
+            {
+                var id = await CreateAsync(RefillPackage.Thing, await ByLabelAsync(RefillPackage.Thing, ("名稱", name), ("下限", min)));
+                if (stock != 0) await CreateAsync(RefillPackage.Move, await ByLabelAsync(RefillPackage.Move, ("耗材", id), ("數量", stock)));
+                return id;
+            }
+            var paper = await ThingAsync("試紙", 10, 4);
+            await ThingAsync("燒杯", 5, 8);
+            await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{RefillPackage.Run}/records", new { values = new { } }));
+            var ask = R.Id((await ListAsync(RefillPackage.Ask)).Should().ContainSingle().Subject);
+            var line = (await LinesOfAsync(ask, RefillPackage.AskLine)).Should().ContainSingle().Subject;
+            (line["耗材"].GetInt64(), line["數量"].GetDecimal()).Should().Be((paper, 6m));
+            (await SettingAsync(RefillPackage.PlanKey)).GetProperty("schedulable").GetBoolean().Should().BeTrue();
+        }
+    }
+
+    /// <summary>升版前就有的單據（D-60）：主機先用採購 3.3.0 的目錄。</summary>
+    [Trait("Category", "Postgres")]
+    public sealed class UpgradeFrom330 : PlanReorderTests
+    {
+        public UpgradeFrom330() : base(Use(CatalogWith(_ => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "apps-prev", "purchase-3.3.0.json"))))) { }
+
+        /// <summary>T-P52 第 5 步：已確認、已進貨 40 的舊採購單，升版加上未進量後已補算，補貨照常計入。</summary>
+        [Fact]
+        public async Task TP52_5_OldConfirmedOrder_Backfilled()
+        {
+            await OpenAsync();
+            var supplier = await Inv.SupplierAsync("大同五金");
+            var item = await ItemAsync("螺絲包", 100);
+            var po = await ConfirmedPoAsync(supplier, item, 100);
+            await ReceiveAsync(po, 40);
+            await ConsumeAsync(item, 40);
+            var closed = await ConfirmedPoAsync(supplier, item, 30);
+            await MovePoAsync(closed, "已結案");
+            (await Rig.KeysAsync(PoLine)).Should().NotContainKey("未進庫存單位量");
+
+            SwitchTo(new TestApp(seedDemoPeople: false, sharedConnectionString: App.ConnectionString));
+            await UpgradeAsync();
+            (await LinesOfAsync(po, PoLine)).Single()["未進庫存單位量"].GetDecimal().Should().Be(60m);
+            (await RunAsync()).Rows[item].Should().BeEquivalentTo(new { Available = 0m, OpenPo = 60m, Qty = 40m, Outcome = "已建議" });
+        }
+    }
+}

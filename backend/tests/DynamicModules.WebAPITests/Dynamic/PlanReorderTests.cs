@@ -54,9 +54,9 @@ public abstract partial class PlanReorderTests : IDisposable
     // ---- 準備 ----
 
     /// <summary>開採購（與庫存）；sales01 在「採購人員」與「庫存採購」，sales02 只在「採購人員」，manager01 是兩邊主管。</summary>
-    private protected async Task OpenAsync(bool inventory = true)
+    private protected async Task OpenAsync(bool inventory = true, object? purchaseGroupMap = null)
     {
-        _inv = await InventoryRig.OpenAsync(Admin, inventory: inventory);
+        _inv = await InventoryRig.OpenAsync(Admin, inventory: inventory, purchaseGroupMap: purchaseGroupMap);
         await MembersAsync("採購人員", Buyer, OnlyPurchase);
         Piece = await UnitIdAsync(Admin, "PC");
         if (inventory) Warehouse = await Inv.WarehouseAsync("WH-A", "主倉");
@@ -192,8 +192,11 @@ public abstract partial class PlanReorderTests : IDisposable
         return id;
     }
 
-    /// <summary>群組在模組上的授權整列換掉（actions 空的就是拿掉），並設定這個群組看不到／唯讀的欄位。</summary>
-    private protected async Task GrantAsync(string module, long group, string[] actions, string scope = "all", string[]? hidden = null, string[]? readOnly = null)
+    /// <summary>
+    /// 群組在模組上的授權整列換掉（actions 空的就是拿掉），並設定這個群組看不到／唯讀的欄位。
+    /// 別的積木包貢獻到主檔的欄位預設限定可見，自訂群組要用 <paramref name="visible"/> 另外給；不給時不動既有的可見授予。
+    /// </summary>
+    private protected async Task GrantAsync(string module, long group, string[] actions, string scope = "all", string[]? hidden = null, string[]? readOnly = null, string[]? visible = null)
     {
         var url = $"{Base}/modules/{module}/permissions";
         var current = System.Text.Json.Nodes.JsonNode.Parse((await JsonOf(await Admin.GetAsync(url))).GetRawText())!.AsObject();
@@ -212,6 +215,7 @@ public abstract partial class PlanReorderTests : IDisposable
         var ids = (await Rig.FieldsAsync(module)).ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("id").GetInt64());
         foreach (var (label, access) in (hidden ?? []).Select(l => (l, "hidden")).Concat((readOnly ?? []).Select(l => (l, "readOnly"))))
             body["fields"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { fieldId = ids[label], groupId = group, access }));
+        if (visible is not null) body["fieldGrants"] = JsonSerializer.SerializeToNode(visible.Select(l => new { fieldId = ids[l], groupIds = new[] { group } }));
         await OkAsync(await Admin.PutAsJsonAsync(url, body));
     }
 

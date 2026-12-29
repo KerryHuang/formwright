@@ -47,6 +47,35 @@ public class AppCatalogChecksTests : IDisposable
         }
         """;
 
+    /// <summary>s4p D-56：計畫引用夥伴沒有餘額的模組，啟動時就要擋（單一套件的驗證看不到夥伴的帳）。</summary>
+    [Fact]
+    public void PlanReadingPartnerModuleWithoutBalance_RefusesStartup_D56()
+    {
+        foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json")) File.Copy(file, Path.Combine(_dir, Path.GetFileName(file)));
+        AppCatalog.Load(_dir);
+        var path = Path.Combine(_dir, "purchase.app.json");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("inventory/move", "inventory/reserve"));
+
+        LoadError().Should().Contain("purchase 的計畫 pur-reorder 引用了 inventory 沒有餘額的模組：inventory/reserve");
+    }
+
+    /// <summary>計畫的處理結果只靠選項文字說明：內建套件缺一種語系就不能啟動（匯入的只要繁中，客戶改過選項文字的匯出檔才匯得回去）。</summary>
+    [Fact]
+    public void PlanResultLabelMissingALocale_RefusesStartup()
+    {
+        foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json")) File.Copy(file, Path.Combine(_dir, Path.GetFileName(file)));
+        var path = Path.Combine(_dir, "purchase.app.json");
+        var p = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        var option = p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "reorder-line")!["blocks"]!.AsArray().SelectMany(x => x!["fields"]!.AsArray())
+            .Single(f => (string?)f!["code"] == "result")!["options"]![0]!;
+        option["label"]!.AsObject().Remove("vi");
+        File.WriteAllText(path, p.ToJsonString());
+
+        LoadError().Should().Contain($"purchase 的計畫 pur-reorder 的結果文字 reorder-line.result.{option["code"]} 缺少語系 vi");
+        AppPackageValidator.Validate(System.Text.Json.JsonSerializer.Deserialize<DynamicModules.Application.Dynamic.AppService.Data.AppPackageData>(p.ToJsonString(), DynamicModules.Application.Dynamic.TemplateService.TemplateJson.Options)!)
+            .Errors.Should().BeEmpty();
+    }
+
     [Fact]
     public void BuiltInRequiringATemplate_RefusesStartup_TP10()
     {

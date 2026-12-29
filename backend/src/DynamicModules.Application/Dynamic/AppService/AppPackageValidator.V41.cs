@@ -54,11 +54,14 @@ public static partial class AppPackageValidator
         }
     }
 
-    /// <summary>名稱與選項文字四語都要有（計畫的結果文字是使用者看得到的唯一說明，缺一種語系就會退回別的語言）。</summary>
+    /// <summary>還沒有文字的格式語系。</summary>
+    internal static List<string> MissingLocales(I18nText text) => FormatLocales.Where(l => !text.HasText(l)).ToList();
+
+    /// <summary>計畫自己的文字四語都要有。結果與說明的選項是客戶能在設計器改的，匯入照一般選項只要繁中；內建套件由 <see cref="AppCatalogChecks"/> 要求四語。</summary>
     private static void CheckAllLocales(I18nText? text, string at, List<string> errors, int version)
     {
         CheckText(text, at, errors, version);
-        if (text is not null && FormatLocales.Where(l => !text.HasText(l)).ToList() is { Count: > 0 } missing)
+        if (text is not null && MissingLocales(text) is { Count: > 0 } missing)
             errors.Add($"{at}: 缺少語系 {string.Join("、", missing)}");
     }
 
@@ -367,8 +370,6 @@ public static partial class AppPackageValidator
                 var holder = PlanResults.Notes.Contains(code) ? notes : result;
                 if (holder is not null && holder.Options.All(o => o.Code != option)) errors.Add($"{at}.runLog.results.{code}: {option} 不是 {holder.Code} 的選項代號");
             }
-            foreach (var f in new[] { result, notes }.OfType<TemplateField>())
-                foreach (var o in f.Options) CheckAllLocales(o.Label, $"{Log.Lines}.{f.Code}.options.{o.Code}", errors, p.FormatVersion);
             foreach (var problem in PlanRunLogRules.Violations(p, Log.Module, Log.Lines)) errors.Add($"{at}.runLog: {problem}");
         }
 

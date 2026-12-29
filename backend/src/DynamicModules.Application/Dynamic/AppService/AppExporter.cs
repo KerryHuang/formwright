@@ -21,7 +21,8 @@ public sealed partial class AppExporter(
     IConversionRepository conversions, IReportRepository reports, IPrintTemplateRepository printTemplates,
     IEventRepository events, ICheckRepository checks, ILedgerRepository ledgers, ISharedMasterRepository shared,
     AppPackageSource packages, ITaskRuleRepository taskRules, IApprovalFlowRepository approvalFlows, DynamicModules.Application.Common.RequestLocale requestLocale,
-    DynamicModules.Application.Common.Localization.IMessageCatalog messages, IPeriodLockRepository periodLocks, ITraceTotalRepository traceTotals)
+    DynamicModules.Application.Common.Localization.IMessageCatalog messages, IPeriodLockRepository periodLocks, ITraceTotalRepository traceTotals,
+    MasterCheckOwnership masterChecks)
 {
     [GeneratedRegex("[^a-zA-Z0-9_]")]
     private static partial Regex NotCode();
@@ -299,7 +300,10 @@ public sealed partial class AppExporter(
         var printList = await ExportPrintTemplatesAsync(members, codeOfModule, keyToCode, names, warnings, ct);
         var ledgerList = await ExportLedgersAsync(members, codeOfModule, names, warnings, ct);
         var eventList = await ExportEventsAsync(members, keyToCode, names, id => groupList.Any(g => g.Id == id) ? GroupCode(id) : null, warnings, excludedEvents, ct);
-        var checkList = await ExportChecksAsync(members, codeOfModule, names, warnings, excludedChecks, ct);
+        // 使用者應用程式掛在主檔上的檢查跟著擁有者走，不屬於主檔
+        if (isMaster) excludedChecks.UnionWith(await masterChecks.ForeignKeysAsync(app.Id, members.Select(m => m.Id), ct));
+        var ownedOnMasters = isMaster ? [] : (await masterChecks.OwnedAsync(app.Id, masterTargets.Keys, ct)).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+        var checkList = await ExportChecksAsync(members, codeOfModule, masterTargets, ownedOnMasters, names, warnings, excludedChecks, ct);
         var taskRuleList = await ExportTaskRulesAsync(app, isMaster, members, codeOfModule, masterTargets, names, warnings, ct);
         // 主檔不帶狀態機，流程也不匯出（主檔模組本來就沒有套件帶來的狀態機，沿用下面的警告）
         var (approvalList, approvalErrors) = isMaster ? (new List<AppApprovalFlow>(), new List<string>()) : await ExportApprovalFlowsAsync(members, codeOfModule, names,
@@ -643,16 +647,19 @@ public sealed partial class AppExporter(
         return result;
     }
 
+    /// <summary>成員模組上的檢查，加上這個應用程式裝在共用主檔上的（用主檔符號）；手動建在主檔上的、別的應用程式裝的不匯出。</summary>
     private async Task<List<AppCheck>> ExportChecksAsync(
-        List<Module> members, Dictionary<long, string> codeOf, AppReportCodec.Names names, List<string> warnings,
+        List<Module> members, Dictionary<long, string> codeOf, IReadOnlyDictionary<long, string> masterTargets, IReadOnlySet<string> ownedOnMasters,
+        AppReportCodec.Names names, List<string> warnings,
         HashSet<string> excluded, CancellationToken ct)
     {
         var result = new List<AppCheck>();
         foreach (var c in (await checks.ListAsync(ct)).OrderBy(c => c.Key, StringComparer.Ordinal))
         {
             if (excluded.Contains(c.Key)) continue;
-            if (members.FirstOrDefault(m => m.Id == c.ModuleId) is not { } module) continue;
-            var (package, errors) = AppEffectsCodec.ToPackage(c, codeOf[module.Id], names);
+            var code = members.Any(m => m.Id == c.ModuleId) ? codeOf[c.ModuleId] : ownedOnMasters.Contains(c.Key) ? masterTargets.GetValueOrDefault(c.ModuleId) : null;
+            if (code is null) continue;
+            var (package, errors) = AppEffectsCodec.ToPackage(c, code, names);
             if (package is null) warnings.Add(Text(MessageText.ExportCheckSkipped, c.Key, Reasons(errors)));
             else result.Add(package);
         }

@@ -251,7 +251,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             if (EffectReferences.Of(e, source ?? "").FieldIds.Overlaps(contributed))
                 blockers.Add(new(DeleteBlockerKind.Event, source, e.Id, Name(e.NameI18n, e.Key)));
         }
-        // 檢查所屬的模組也在刪除集合內：它隨模組一起移除，不算外部引用（審查必修 9）；主檔模組上的檢查照樣阻擋
+        // 檢查所屬的模組也在刪除集合內：它隨模組一起移除，不算外部引用（審查必修 9）；主檔模組上的檢查照樣阻擋，它自己裝的除外（在 UninstallCheckIds 裡）
         foreach (var c in (await data.ListChecksAsync(ct))
                      .Where(c => !scope.UninstallCheckIds.Contains(c.Id) && !(KeyOf(c.ModuleId) is { } ck && alsoDeleting.Contains(ck)) && EffectReferences.Of(c).Overlaps(contributed)))
             blockers.Add(new(DeleteBlockerKind.Check, KeyOf(c.ModuleId), c.Id, Name(c.NameI18n, c.Key)));
