@@ -35,7 +35,7 @@ describe('四語系訊息檔', () => {
   // th／vi 補完前有近 400 句直接放英文。縮寫、格式名、識別字、純佔位符本來就不翻，列在這裡；其他不得與 en-US 相同
   const UNTRANSLATED_OK = new Set([
     'dynamic.export.csv', 'dynamic.export.excel', 'designer.types.email', 'designer.types.url', 'designer.programCode',
-    'designer.locales.en-US', 'groups.blockingItem', 'reports.designer.rangeN', 'common.listSeparator', 'policies.recipients.userLabel',
+    'groups.blockingItem', 'reports.designer.rangeN', 'common.listSeparator', 'policies.recipients.userLabel',
     'tasks.colon', 'tasks.none', 'approval.panel.targets', 'approval.graph.detailTitle', 'notifications.notify.empty', 'apps.delete.blocker.integrationHistory', // punctuation, placeholders only, same as English by design
     'ops.stage.tls', 'ops.titles.routeSuffix', 'ops.unit.count', 'audit.channel.mcp', 'audit.groups.mcp', // 協定名、純佔位符
     'apps.upgrade.masterVersion', 'apps.upgrade.masterName', // 引號加佔位符
@@ -68,5 +68,19 @@ describe('四語系訊息檔', () => {
       if (r) bad.push(`${k}:${r}`);
     }
     expect(bad).toEqual([]);
+  });
+});
+
+/** 票 #223：沒有引用而刪掉的鍵。舊語系包帶到它們時，匯入只列為「多鍵」略過（後端 LocalePackAnalyzerTests）。 */
+const REMOVED = [
+  'dynamic.recordNotFound', 'dynamic.filter.value', 'dynamic.columns.title', 'dynamic.view.title', 'dynamic.reference.pick',
+  'designer.title', 'designer.add', 'designer.saved', 'designer.locales.zh-TW', 'designer.locales.en-US', 'designer.locales.th', 'designer.locales.vi',
+  'reports.designer.mainModule', 'reports.builtIn.badge', 'checks.on', 'checks.summary', 'checks.incomplete',
+  'events.on', 'events.effectsColumn', 'events.maxEffects', 'events.eachNone', 'tasks.createdTime', 'tasks.overdue',
+];
+
+describe('#223 沒有引用的鍵已刪除', () => {
+  it.each(all)('%s', (_, msgs) => {
+    expect(REMOVED.filter((k) => k in msgs)).toEqual([]);
   });
 });
