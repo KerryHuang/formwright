@@ -27,6 +27,7 @@
     "/system/ai-access",
     "/system/appearance",
     "/system/apps",
+    "/system/apps/:key",
     "/system/apps/:key/upgrade",
     "/system/audit",
     "/system/conversions",

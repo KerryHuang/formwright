@@ -9,7 +9,8 @@ namespace DynamicModules.Application.Dynamic.AppService;
 
 /// <summary>組應用程式與套件的回應；成員模組的現況（key、名稱、狀態）取自目前的 Module，不是套件原文。</summary>
 public sealed class AppResponseBuilder(
-    IModuleRepository modules, AppDependencyChecker dependencies, IAppRepository apps, IMessageCatalog messages, RequestLocale requestLocale)
+    IModuleRepository modules, AppDependencyChecker dependencies, IAppRepository apps, IMessageCatalog messages, RequestLocale requestLocale,
+    IEventRepository events)
 {
     public async Task<AppResponse> BuildAsync(App app, bool withDependents, IEnumerable<string>? warnings, CancellationToken ct)
     {
@@ -40,7 +41,8 @@ public sealed class AppResponseBuilder(
                     && Integrations.IntegrationReconciler.TemplatePartner(d, appList ??= await apps.ListAsync(ct)) is { } template)
                     reason = Integrations.IntegrationReconciler.TemplatePartnerReason(messages, template, requestLocale.Current);
                 integrations.Add(new IntegrationResponse(d.Code, d.Name, row.Enabled, row.Installed, row.Status, reason,
-                    d.OnPartnerClosed ?? "skip", d.With.Select(w => new AppRequirementData(w.Id, w.Modules)).ToList()));
+                    d.OnPartnerClosed ?? "skip", d.With.Select(w => new AppRequirementData(w.Id, w.Modules)).ToList())
+                    { CatchUp = withDependents && row.Installed ? await CatchUpAsync(row, ct) : [] });
             }
         }
         return new AppResponse(app.Key, app.NameI18n, app.Icon, app.PackageVersion, app.FormatVersion, app.Source,
@@ -48,6 +50,15 @@ public sealed class AppResponseBuilder(
         {
             Kind = AppManifest.KindNameOf(app.Kind)
         };
+    }
+
+    private async Task<List<EventService.CatchUp.CatchUpOption>> CatchUpAsync(AppIntegration row, CancellationToken ct)
+    {
+        var options = new List<EventService.CatchUp.CatchUpOption>();
+        foreach (var key in Integrations.IntegrationItems.Parse(row.ItemsJson).Events)
+            if (await events.GetByKeyAsync(key, ct) is { Definition.CatchUp: not null } ev)
+                options.Add(new EventService.CatchUp.CatchUpOption(ev.Key, ev.NameI18n));
+        return options;
     }
 
     public static AppPackageSummary Summarize(SourcedPackage source, string? status)

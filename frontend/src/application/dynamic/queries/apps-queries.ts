@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
-import { dynamicApi, type OpenAppBody, type UpgradeApplyBody, type UpgradeBody } from 'src/services/api/dynamic-api';
+import { dynamicApi, type GroupMapTarget, type OpenAppBody, type UpgradeApplyBody, type UpgradeBody } from 'src/services/api/dynamic-api';
 
 /** Opening/closing changes module statuses, so menu, module list and every cached schema (readOnly) go stale. */
 const invalidateAll = (qc: QueryClient) => Promise.all(
@@ -31,6 +31,42 @@ export function useApplyAppUpgrade(key: string) {
 
 export function useApps() {
   return useQuery({ queryKey: ['apps'], queryFn: dynamicApi.getApps });
+}
+
+/** One app for its detail page; a 404 is final. Key sits under 'apps' so opening/closing refreshes it too. */
+export function useApp(key: Ref<string>) {
+  return useQuery({ queryKey: computed(() => ['apps', key.value]), queryFn: () => dynamicApi.getApp(key.value), retry: false });
+}
+
+/** 啟停或重試整合：會停用或恢復事件、欄位，所以同開關積木包一樣全部重抓。 */
+export function useSetIntegration(key: Ref<string>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { code: string; enabled: boolean }) => dynamicApi.setAppIntegration(key.value, v.code, v.enabled),
+    onSuccess: () => invalidateAll(qc),
+  });
+}
+
+export function useRetryIntegration(key: Ref<string>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => dynamicApi.retryAppIntegration(key.value, code),
+    onSuccess: () => invalidateAll(qc),
+  });
+}
+
+export function useAppGroupMap(key: Ref<string>) {
+  return useQuery({ queryKey: computed(() => ['app-group-map', key.value]), queryFn: () => dynamicApi.getAppGroupMap(key.value) });
+}
+
+export function useSetAppGroupMap(key: Ref<string>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { group: string; body: GroupMapTarget & { token: string } }) => dynamicApi.setAppGroupMap(key.value, v.group, v.body),
+    // 可能建了新群組，也改了模組權限
+    onSuccess: () => Promise.all(['app-group-map', 'admin-groups', 'groups', 'module-permissions', 'me']
+      .map((k) => qc.invalidateQueries({ queryKey: [k] }))),
+  });
 }
 
 export function useImportAppPackage() {

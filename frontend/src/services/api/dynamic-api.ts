@@ -1,4 +1,4 @@
-import type {
+import type { DataScope, Privileges,
   AccountEmail, AccountSecurity, LoginResult, TwoFactorProof, TwoFactorSetup, AdminGroup, AdminUser, MailOutboxPage, AttachmentSettings, PrintTemplateDefinition, PrintTemplateOption, UploadedAttachment, DeleteCheck, DeleteTargetRef, AdminUserCreate, AdminUserUpdate, AuthOptions, AuthUser, ConditionNode, ConvertBody, ConvertedRecord, Conversion, ConversionGroupOptions, ConversionWhereSource, DesignerField, DetailRowPayload, DynamicRecord, EntitySummary, FieldConfig, FieldType, Group, GroupImpact, I18nText, LightPage, LineOptionPage, ListView, Me, MenuItem, ModuleDetail, ModulePermissions, ModuleSchema, RecordConversion,
   ImportPreview, ImportResult, PagedResponse, RecordAmendment, RecordHistoryEntry, RelatedTab, Rule, RollupSource, AnnotationEligibility, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse, RowPreview, RowPreviewBody,
 } from 'src/domain/dynamic/types';
@@ -95,7 +95,7 @@ export interface TemplateSummary {
   source: 'builtIn' | 'imported';
   modules: TemplateModuleSummary[];
 }
-export interface AppRequirement { app: string; modules: string[]; entities: string[] }
+export interface AppRequirement { id: string; modules: string[] }
 export interface AppPackageSummary {
   id: string;
   version: string;
@@ -228,6 +228,61 @@ export interface AppInfo {
   warnings: string[];
   /** Open response only: approval sources replaced because their group was skipped (not repeated in warnings). */
   approvalSubstitutions?: ApprovalSubstitution[];
+}
+export interface AppIntegrationInfo {
+  code: string;
+  name: I18nText;
+  enabled: boolean;
+  installed: boolean;
+  status: 'Disabled' | 'Waiting' | 'Active' | 'Suspended' | 'Held' | 'Blocked';
+  /** Human-readable reason, prefixed with a machine code ("waiting: …"). */
+  reason?: string | null;
+  onPartnerClosed: 'skip' | 'block';
+  partners: AppRequirement[];
+  /** Events whose missed records can be caught up (GET apps/{key} only). */
+  catchUp: { event: string; name: I18nText }[];
+}
+/** GET apps/{key}（積木包詳細頁，階段 5 設計 §9）。 */
+export interface AppDetail extends AppInfo {
+  formatVersion: number;
+  source: 'builtIn' | 'imported';
+  requires: { apps: AppRequirement[]; entities: string[]; masters: AppRequirement[] };
+  integrations: AppIntegrationInfo[];
+  upgrade?: AppUpgradeHint | null;
+}
+export interface CatchUpCandidates { items: { id: number; title?: string | null }[]; hasMore: boolean; next?: number | null }
+
+/** GET apps/{key}/group-map；available 為 false 代表沒有套件內容可以算（範本、更新功能上線前開啟的）。 */
+export interface AppGroupMap { available: boolean; groups: AppGroupMapRow[] }
+export interface AppGroupMapRow {
+  code: string;
+  name: I18nText;
+  status: 'mapped' | 'unmapped' | 'missing';
+  groupId?: number | null;
+  groupName?: I18nText | null;
+  /** Approval sources covered by fallback approvers because the group was skipped on open. */
+  substitutions: ApprovalSubstitution[];
+}
+export interface GroupMapTarget { mode: 'map' | 'create'; groupId?: number; name?: string }
+type FieldGrant = 'visible' | 'hidden' | 'readOnly';
+/** 調整對應的預覽與套用結果：只列會新增或放寬的項目，由伺服器計算。 */
+export interface GroupMapPreview {
+  token: string;
+  group: string;
+  groupName: I18nText;
+  currentGroupId?: number | null;
+  currentGroupName?: I18nText | null;
+  targetGroupId?: number | null;
+  targetGroupName: I18nText;
+  modules: { moduleKey: string; moduleName: I18nText; changes: { added: boolean; actions: (keyof Privileges)[]; before: DataScope[]; after: DataScope[] }[] }[];
+  fields: { moduleKey: string; moduleName: I18nText; fieldId: number; fieldName: I18nText; before?: FieldGrant | null; after: FieldGrant }[];
+  options: { moduleKey: string; moduleName: I18nText; optionId: number; fieldName: I18nText; optionName: I18nText }[];
+  notApplied: {
+    kind: 'scope' | 'field' | 'option'; moduleKey: string; moduleName: I18nText; name?: I18nText | null; wanted?: string | null;
+    reason: 'wouldTighten' | 'notComparable' | 'protected';
+  }[];
+  skipped: { kind: 'module' | 'field' | 'option'; code: string; name?: I18nText | null }[];
+  substitutions: ApprovalSubstitution[];
 }
 /** A skipped group in an approval flow, now covered by the flow's fallback approvers or the policy default. */
 export interface ApprovalSubstitution {
@@ -743,6 +798,19 @@ export const dynamicApi = {
   openApp: (id: string, body: OpenAppBody) =>
     http.post<AppInfo>(`/apps/packages/${encodeURIComponent(id)}/open`, body).then(data),
   getApps: () => http.get<AppInfo[]>('/apps').then(data),
+  getApp: (key: string) => http.get<AppDetail>(`/apps/${encodeURIComponent(key)}`).then(data),
+  setAppIntegration: (key: string, code: string, enabled: boolean) =>
+    http.put<unknown>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}`, { enabled }).then(data),
+  retryAppIntegration: (key: string, code: string) =>
+    http.post<unknown>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/retry`).then(data),
+  /** 整合可以補連動的記錄（只含呼叫者有權限的）；after 是上一頁的 next。 */
+  getCatchUpCandidates: (key: string, code: string, event: string, after?: number) =>
+    http.get<CatchUpCandidates>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/catch-up-candidates`, { params: { event, after } }).then(data),
+  getAppGroupMap: (key: string) => http.get<AppGroupMap>(`/apps/${encodeURIComponent(key)}/group-map`).then(data),
+  previewAppGroupMap: (key: string, body: GroupMapTarget & { group: string }) =>
+    http.post<GroupMapPreview>(`/apps/${encodeURIComponent(key)}/group-map/preview`, body).then(data),
+  setAppGroupMap: (key: string, group: string, body: GroupMapTarget & { token: string }) =>
+    http.put<GroupMapPreview>(`/apps/${encodeURIComponent(key)}/group-map/${encodeURIComponent(group)}`, body).then(data),
   previewAppUpgrade: (key: string, body: UpgradeBody = {}) =>
     http.post<UpgradePreview>(`/apps/${encodeURIComponent(key)}/upgrade/preview`, body).then(data),
   applyAppUpgrade: (key: string, body: UpgradeApplyBody) =>

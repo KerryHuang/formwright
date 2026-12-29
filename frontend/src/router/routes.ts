@@ -63,6 +63,7 @@ export const routes: RouteRecordRaw[] = [
       { path: 'system/period-locks', component: () => import('src/pages/system/PeriodLocksPage.vue') },
       { path: 'system/work-calendar', component: () => import('src/pages/system/WorkCalendarPage.vue') },
       { path: 'system/apps', component: () => import('src/pages/system/AppsPage.vue') },
+      { path: 'system/apps/:key', component: () => import('src/pages/system/AppDetailPage.vue') },
       { path: 'system/apps/:key/upgrade', component: () => import('src/pages/system/AppUpgradePage.vue') },
       { path: 'system/demo-data', component: () => import('src/pages/system/DemoDataPage.vue') },
     ],

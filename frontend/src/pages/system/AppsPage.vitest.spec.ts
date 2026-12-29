@@ -87,6 +87,12 @@ describe('AppsPage', () => {
     expect(q('app-upgrade')).toBeNull();
   });
 
+  it('the name links to the detail page only for apps opened or closed, not for unopened packages', async () => {
+    await mountPage([pkg('a', null), pkg('b', 'Open'), pkg('c', 'Closed')], [app('b', 'Open'), app('c', 'Closed')]);
+    expect(all('app-row').map((r) => r.querySelector('[data-testid="app-link"]')?.getAttribute('href') ?? null))
+      .toEqual([null, '/system/apps/b', '/system/apps/c']);
+  });
+
   it('shows the empty hint with no packages', async () => {
     await mountPage([], []);
     expect(q('apps-empty')).not.toBeNull();

@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useAppUpgradePreview, useApplyAppUpgrade, useApps } from 'src/application/dynamic/queries/apps-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFillDialog.vue';
+import { useAppExport } from 'src/presentation/dynamic/upgrade/use-app-export';
 import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { MODULE_KEY_RE } from 'src/domain/dynamic/module-key';
@@ -16,9 +17,8 @@ import {
   localItemId, moduleNames, NOT_APPLICABLE, reconcileSelection, selectableItems, splitSelection, toggleItem,
 } from 'src/presentation/dynamic/upgrade/upgrade-view';
 import type { I18nText } from 'src/domain/dynamic/types';
-import { dynamicApi, type ExportNameFillGroup, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
+import { dynamicApi, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
-import { saveBlob } from 'src/services/file/save-blob';
 
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
 const { t, te, locale } = useI18n();
@@ -217,34 +217,7 @@ async function apply() {
   }
 }
 
-const downloading = ref(false);
-const nameFills = ref<ExportNameFillGroup[]>([]);
-const otherWarnings = ref<string[]>([]);
-function closeExportWarnings() {
-  nameFills.value = [];
-  otherWarnings.value = [];
-}
-async function download() {
-  downloading.value = true;
-  try {
-    const { blob, fileName, warningCount } = await dynamicApi.exportApp(key);
-    saveBlob(blob, fileName);
-    if (warningCount > 0) await showExportWarnings();
-  } catch (e) {
-    notifyError(e);
-  } finally {
-    downloading.value = false;
-  }
-}
-
-// 檔案已經下載：清單取不到只提示，不當成匯出失敗
-async function showExportWarnings() {
-  try {
-    ({ nameFills: nameFills.value, otherWarnings: otherWarnings.value } = await dynamicApi.getAppExportWarnings(key));
-  } catch (e) {
-    $q.notify({ type: 'warning', message: t('apps.exportFill.loadFailed', { message: (e as ApiError).message }) });
-  }
-}
+const { downloading, nameFills, otherWarnings, download, closeExportWarnings } = useAppExport(() => key);
 
 const expanded = ref<Record<string, boolean>>({});
 const viewing = ref<{ title: string; value: string } | null>(null);

@@ -44,7 +44,11 @@ public record AppResponse(
 /// Partners 是夥伴應用程式 id 與用到的模組。
 /// </summary>
 public record IntegrationResponse(
-    string Code, I18nText Name, bool Enabled, bool Installed, string Status, string? Reason, string OnPartnerClosed, List<AppRequirementData> Partners);
+    string Code, I18nText Name, bool Enabled, bool Installed, string Status, string? Reason, string OnPartnerClosed, List<AppRequirementData> Partners)
+{
+    /// <summary>只在 GET apps/{key} 有：這個整合可以補連動的事件（候選記錄用 catch-up-candidates 查）。</summary>
+    public IReadOnlyList<EventService.CatchUp.CatchUpOption> CatchUp { get; init; } = [];
+}
 
 /// <summary>關閉的結果：Closed 是這次實際關閉的應用程式（含連帶關閉的依賴者，依賴者在前）。</summary>
 public record CloseAppResponse(AppResponse App, List<string> Closed, List<string> Warnings);

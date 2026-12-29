@@ -273,6 +273,23 @@ public class CatchUpTests : PartnerEventTestKit
     }
 
     [Fact]
+    public async Task AppDetail_ListsCatchUpEventsPerIntegration_ListDoesNot()   // v4 詳細頁（#386）：單一積木包才帶可以補連動的事件
+    {
+        await SetupAsync();
+
+        static List<string> Events(JsonElement app, string code) => app.GetProperty("integrations").EnumerateArray()
+            .Single(i => i.GetProperty("code").GetString() == code).GetProperty("catchUp").EnumerateArray()
+            .Select(e => e.GetProperty("event").GetString()!).ToList();
+
+        var detail = await JsonOf(await Admin.GetAsync($"{Apps}/{P.X}"));
+        Events(detail, P.ToZ).Should().Equal(P.Post);
+        Events(detail, P.FromY).Should().NotBeEmpty().And.NotContain(P.Post);
+
+        var listed = (await JsonOf(await Admin.GetAsync(Apps))).EnumerateArray().Single(a => a.GetProperty("key").GetString() == P.X);
+        Events(listed, P.ToZ).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task NoteVisible_ToReaderWhoCannotSeeStatus()   // T-B7(7)
     {
         await SetupAsync(withZ: false);

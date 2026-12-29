@@ -4,36 +4,29 @@ import { useQuery } from '@tanstack/vue-query';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
-  useAppPackages, useApps, useCloseApp, useImportAppPackage, useOpenApp, usePreviewOpenApp, useReopenApp,
+  useAppPackages, useApps, useImportAppPackage, useOpenApp, usePreviewOpenApp,
 } from 'src/application/dynamic/queries/apps-queries';
-import { useMe } from 'src/application/dynamic/queries/permissions-queries';
+import AppCloseDialog from 'src/presentation/dynamic/apps/AppCloseDialog.vue';
 import AppDeleteDialog from 'src/presentation/dynamic/apps/AppDeleteDialog.vue';
 import AppSubstitutionList from 'src/presentation/dynamic/apps/AppSubstitutionList.vue';
 import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
+import { useAppActions } from 'src/presentation/dynamic/apps/use-app-actions';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import { notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type GroupMap, type GroupSuggestion, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import { isForbidden } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
 
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
-const me = useMe();
+const { canWrite, canDeleteApp, canUpgrade, fail, reopen } = useAppActions();
 const packages = useAppPackages();
 const apps = useApps();
 const importPackage = useImportAppPackage();
 const preview = usePreviewOpenApp();
 const openApp = useOpenApp();
-const closeApp = useCloseApp();
-const reopenApp = useReopenApp();
 
 const forbidden = computed(() => isForbidden(packages.error.value) || isForbidden(apps.error.value));
-const canWrite = computed(() => !!me.data.value?.designer.add && !!me.data.value?.designer.edit);
-// 預覽與套用要系統管理員（後端 ISystemAdminRequest），按鈕同樣要求，免得點了才 403（套件更新設計 §11.2）
-// 刪除要的是後端 DeleteAppRequest 檢查的那組（系統管理員＋設計器 Delete＋權限設定），不是 canWrite
-const canDeleteApp = computed(() => me.data.value?.isSystemAdmin === true && !!me.data.value?.designer.delete && !!me.data.value?.permissionAdmin);
-const canUpgrade = computed(() => canWrite.value && me.data.value?.isSystemAdmin === true);
 // 分區只讀 API 的 kind（範本列沒有更新鈕是 upgrade = null 的結果，不另判斷）
 const sections = computed(() => {
   const list = packages.data.value ?? [];
@@ -45,7 +38,6 @@ const sections = computed(() => {
 const appByKey = computed(() => new Map((apps.data.value ?? []).map((a) => [a.key, a])));
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
 const statusColor = (s: AppPackageSummary['status']) => (s === 'Open' ? 'positive' : 'secondary');
-const fail = (e: unknown, fallback: string) => notifyApiError((o) => $q.notify(o), e as ApiError, [], fallback);
 
 // ── 匯入 ──
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -150,25 +142,9 @@ function confirmOpen() {
   });
 }
 
-// ── 關閉／重新開啟 ──
+// ── 關閉、刪除 ──
 const closing = ref<AppInfo | null>(null);
-function doClose(cascade: boolean) {
-  const a = closing.value;
-  if (!a) return;
-  closeApp.mutate({ key: a.key, cascade }, {
-    onSuccess: (r) => {
-      closing.value = null;
-      $q.notify({ type: 'positive', message: t('apps.closed', { n: r.closed.length }) });
-      r.warnings.forEach((w) => $q.notify({ type: 'warning', message: w }));
-    },
-    onError: (e) => fail(e, t('apps.closeFailed')),
-  });
-}
 const deleting = ref<AppInfo | null>(null);
-const reopen = (key: string) => reopenApp.mutate(key, {
-  onSuccess: () => $q.notify({ type: 'positive', message: t('apps.reopened') }),
-  onError: (e) => fail(e, t('apps.reopenFailed')),
-});
 </script>
 
 <template>
@@ -192,7 +168,10 @@ const reopen = (key: string) => reopenApp.mutate(key, {
           <q-item-section avatar><q-icon :name="p.icon || 'inventory_2'" /></q-item-section>
           <q-item-section>
             <q-item-label>
-              {{ name(p.name) }} <span class="text-caption text-muted" data-testid="app-version">v{{ appByKey.get(p.id)?.packageVersion ?? p.version }}</span>
+              <!-- 開過的（使用中或已關閉）才有詳細頁 -->
+              <router-link v-if="p.status" :to="`/system/apps/${encodeURIComponent(p.id)}`" class="text-primary" data-testid="app-link">{{ name(p.name) }}</router-link>
+              <template v-else>{{ name(p.name) }}</template>
+              <span class="text-caption text-muted" data-testid="app-version">v{{ appByKey.get(p.id)?.packageVersion ?? p.version }}</span>
               <q-badge v-if="p.upgrade" color="warning" class="q-ml-xs" data-testid="app-upgrade-badge">
                 {{ p.upgrade.toVersion ? t('apps.upgrade.badge', { version: p.upgrade.toVersion }) : t('apps.upgrade.masterBadge') }}
                 <q-tooltip v-if="p.status === 'Closed'">{{ t('apps.upgrade.reopenFirst') }}</q-tooltip>
@@ -201,7 +180,7 @@ const reopen = (key: string) => reopenApp.mutate(key, {
             <q-item-label v-if="p.description" caption>{{ name(p.description) }}</q-item-label>
             <q-item-label caption>
               {{ t('apps.modules', { n: p.modules.length }) }}
-              <template v-if="p.requires.apps.length">・{{ t('apps.requires', { apps: joinList(p.requires.apps.map((r) => r.app)) }) }}</template>
+              <template v-if="p.requires.apps.length">・{{ t('apps.requires', { apps: joinList(p.requires.apps.map((r) => r.id)) }) }}</template>
             </q-item-label>
             <q-item-label v-if="p.status && appByKey.get(p.id)?.dependents.length" caption>
               {{ t('apps.dependents', { apps: joinList(appByKey.get(p.id)!.dependents) }) }}
@@ -285,26 +264,7 @@ const reopen = (key: string) => reopenApp.mutate(key, {
         </q-card>
       </q-dialog>
 
-      <q-dialog :model-value="!!closing" @update:model-value="closing = null">
-        <q-card class="dialog-card" data-testid="close-dialog">
-          <q-card-section class="text-subtitle1">{{ t('apps.closeTitle', { name: closing ? name(closing.name) : '' }) }}</q-card-section>
-          <q-card-section>
-            <p>{{ t('apps.closeHint') }}</p>
-            <div v-if="closing?.dependents.length" class="text-warning" data-testid="close-dependents">
-              {{ t('apps.closeDependents', { apps: joinList(closing.dependents) }) }}
-            </div>
-            <div v-if="closing?.unaffiliatedReferrers.length" class="text-muted" data-testid="close-referrers">
-              {{ t('apps.closeReferrers', { modules: joinList(closing.unaffiliatedReferrers) }) }}
-            </div>
-          </q-card-section>
-          <q-card-actions align="right">
-            <q-btn flat no-caps :label="t('dynamic.cancel')" @click="closing = null" />
-            <q-btn v-if="closing?.dependents.length" color="negative" no-caps :label="t('apps.closeCascade')" :loading="closeApp.isPending.value" data-testid="close-cascade" @click="doClose(true)" />
-            <q-btn v-else color="negative" no-caps :label="t('apps.close')" :loading="closeApp.isPending.value" data-testid="close-confirm" @click="doClose(false)" />
-          </q-card-actions>
-        </q-card>
-      </q-dialog>
-
+      <AppCloseDialog :app="closing" @close="closing = null" />
       <AppDeleteDialog :model-value="!!deleting" :app="deleting" @update:model-value="deleting = null" />
     </template>
   </q-page>
