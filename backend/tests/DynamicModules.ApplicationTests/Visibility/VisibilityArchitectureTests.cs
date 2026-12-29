@@ -94,7 +94,8 @@ public class VisibilityArchitectureTests
     public void VG02_直接使用記錄repository的檔案都已分類()
     {
         var files = VisibilityLists.Files();
-        var diff = Diff(Sources(AppDir).Where(s => s.Text.Contains(nameof(IRecordRepository))).Select(s => s.Path), files.Select(f => f.Path));
+        var diff = Diff(Sources(AppDir).Where(s => s.Text.Contains(nameof(IRecordRepository)) || s.Text.Contains(nameof(IDeletionRepository.ListRecordsWithKeysAsync)))
+            .Select(s => s.Path), files.Select(f => f.Path));
         Assert.True(diff.Count == 0, "檔案清單不一致：\n" + string.Join('\n', diff));
         Assert.All(files, f => Assert.True(f.Kind switch
         {
@@ -103,6 +104,30 @@ public class VisibilityArchitectureTests
             _ => false,
         }, $"{f.Path} 的分類或單元不對：{f.Kind}、{f.Unit}"));
         Assert.All(VisibilityLists.Readers(), r => Assert.Matches("^U[1-6]$", r.Unit));
+    }
+
+    /// <summary>
+    /// 記錄 repository 以外還有哪些 repository 方法交得出記錄（含包在結果型別裡的）：新增一個就要決定它的呼叫檔案歸誰管。
+    /// </summary>
+    [Fact]
+    public void VG02_其他交得出記錄的repository方法都已列管()
+    {
+        var domain = typeof(IRecordRepository).Assembly;
+        var interfaces = domain.GetTypes().Where(t => t.IsInterface && t.Name.EndsWith("Repository")).ToList();
+        Assert.True(interfaces.Count > 10, $"只找到 {interfaces.Count} 個 repository 介面，掃描壞了");
+        bool Carries(Type t) => LeaksRecord(t) || t.GetGenericArguments().Any(Carries)
+            // 結果型別包著記錄；實體的導覽屬性（RecordHistory.Record）不算，歷程查詢不載入它
+            || t.Namespace == typeof(IRecordRepository).Namespace && t.GetProperties().Any(p => LeaksRecord(p.PropertyType));
+        var found = interfaces.Where(t => t != typeof(IRecordRepository))
+            .SelectMany(t => t.GetMethods().Where(m => Carries(m.ReturnType)).Select(m => $"{t.Name}.{m.Name}")).Distinct();
+        Assert.Equal([
+            // 呼叫的檔案在 record-repository-files.txt
+            $"{nameof(IDeletionRepository)}.{nameof(IDeletionRepository.ListRecordsWithKeysAsync)}",
+            // 只有報表執行用（下一條斷言），隨 ReportRunner.cs 在 U5 遷移
+            $"{nameof(IReportQueryRepository)}.{nameof(IReportQueryRepository.ListNarrowedAsync)}",
+        ], found.Order(StringComparer.Ordinal));
+        Assert.Equal(["Dynamic/ReportService/ReportRunner.Sql.cs"],
+            Sources(AppDir).Where(s => s.Text.Contains(nameof(IReportQueryRepository.ListNarrowedAsync))).Select(s => s.Path));
     }
 
     [Fact]

@@ -1,4 +1,7 @@
 # vg1 設計 §6 VG-A1：還走得到 IRecordRepository 的讀取入口。欄位以 Tab 分隔：型別、處理單元、走到哪裡與內容。
+# 起點只有「請求不是 ITransactionalRequest」的 handler 與 MCP 工具：標成交易的請求（新增、修改、轉換、簽核動作等）不是起點，
+# 它們回應裡讀到的記錄不在這份清單，要看 record-repository-files.txt 的分類與審查。
+# 只追 IRecordRepository；其他交得出記錄的 repository 方法由 VG-02 以呼叫的檔案列管。
 DynamicModules.Application.Dynamic.AllocationService.GetAvailabilityHandler	U5	AvailabilityAccess：可用量查詢
 DynamicModules.Application.Dynamic.AllocationService.GetAvailabilityHintsHandler	U5	AvailabilityCalculator：可用量計算，只回數字給呼叫端；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.AllocationService.GetAvailableHandler	U5	AvailabilityAccess：可用量查詢

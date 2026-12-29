@@ -1,4 +1,6 @@
-# vg1 設計 §6 VG-A2：每個提到 IRecordRepository 的檔案。欄位以 Tab 分隔：路徑、分類（gate／execute／pending）、處理單元、理由。
+# vg1 設計 §6 VG-A2：每個提到 IRecordRepository，或呼叫 IDeletionRepository.ListRecordsWithKeysAsync（同樣交出整筆記錄）的檔案。
+# 欄位以 Tab 分隔：路徑、分類（gate／execute／pending）、處理單元、理由。
+# pending 的限制：單位是檔案，不是呼叫點。已經是 pending 的檔案再多加一處不經關卡的讀取，測試抓不到，要靠審查；該檔遷移完改掉分類才擋得住。
 Common/Security/DynamicAccessGuard.cs	gate	-	安全邊界：狀態的可修改群組要查記錄在不在範圍內，只回能不能改
 Common/Security/RecordScopeCheck.cs	gate	-	範圍判斷的共用查詢，關卡與執行端都用
 Common/Security/WriteScopeCheck.cs	gate	-	寫入後確認記錄還在範圍內，只回拒絕與否
@@ -10,6 +12,8 @@ Dynamic/AllocationService/AvailabilityQueries.cs	pending	U5	可用量查詢
 Dynamic/AllocationService/DueMarks.cs	pending	U5	到期標示
 Dynamic/AmendService/AmendmentRecorder.cs	execute	-	寫入變更紀錄
 Dynamic/AmendService/Queries/GetRecordAmendments/GetRecordAmendmentsHandler.cs	pending	U5	變更紀錄
+Dynamic/AppService/AppDeleteInspector.cs	execute	-	刪除應用程式前的檢查，只算有值的筆數
+Dynamic/AppService/IntegrationUninstall.cs	execute	-	移除整合前的檢查，只算有值的筆數
 Dynamic/AppService/SharedMasters/MasterSeedRecords.cs	execute	-	安裝套件時建立共用主檔的預設資料
 Dynamic/AppService/Upgrade/AppUpgrader.cs	execute	-	套件升級改寫既有資料
 Dynamic/AppService/Upgrade/UpgradeCodedGuards.cs	execute	-	升級前的守衛，只算筆數
@@ -38,6 +42,8 @@ Dynamic/ConversionService/Queries/GetConversionInputs/GetConversionInputs.cs	pen
 Dynamic/ConversionService/Queries/GetRecordConversions/GetRecordConversions.cs	pending	U3	轉換狀況；明細已走關卡（U1），表頭守門隨 RecordReadGate 搬
 Dynamic/DataFeedService/ApplyFeedRowRequest.cs	execute	-	外部資料寫入一列
 Dynamic/DataFeedService/DataFeedRunner.cs	execute	-	外部資料來源的批次寫入，找既有記錄
+Dynamic/DeleteService/DeletePlanner.cs	execute	-	刪除規劃，只算已刪除記錄裡有值的筆數
+Dynamic/DeleteService/FieldPurge.cs	execute	-	刪除欄位時從記錄拿掉它的值
 Dynamic/DeleteService/ModuleRemover.cs	execute	-	清除模組的資料
 Dynamic/DemoService/DemoPreflight.cs	execute	-	產生 Demo 前檢查有沒有資料，只回筆數
 Dynamic/EventService/Amend/AmendReconciler.cs	pending	U5	變更再確認的訊息
