@@ -64,6 +64,9 @@ const collapsedColumns = computed(() => (compact.value || collapsedCards.value ?
 /** 這一列展開區實際看得到的欄：規則隱藏的略過。 */
 const detailColumns = (row: T) => collapsedColumns.value.filter((c) => !props.isCellHidden?.(row, c.name));
 const collapsedLabels = (row: T) => detailColumns(row).map((c) => c.label).join(' · ');
+/** 只讀又指定欄寬的表格：數字不從中間斷行，其他文字放不下就換行，才不會把表格撐出畫面。 */
+const cellStyle = (c: (typeof props.columns)[number]) => (props.readonly && desktop.value && c.minWidth
+  ? (c.align === 'right' ? { whiteSpace: 'nowrap' as const } : { overflowWrap: 'anywhere' as const }) : undefined);
 const uid = useId();
 const labelId = (row: T, name: string) => `${uid}-${props.rowKey(row)}-${name}`;
 
@@ -173,7 +176,7 @@ watch(() => props.rows.map(props.rowKey), (keys, before) => {
                 :aria-controls="`${uid}-${rowKey(row)}-detail`" data-testid="row-detail-toggle" @click="toggleDetail(row)"
               />
             </td>
-            <td v-for="c in tableColumns" :key="c.name" :class="{ 'text-right': c.align === 'right' }"><slot :name="`cell-${c.name}`" :row="row" :index="index" /></td>
+            <td v-for="c in tableColumns" :key="c.name" :class="{ 'text-right': c.align === 'right' }" :style="cellStyle(c)"><slot :name="`cell-${c.name}`" :row="row" :index="index" /></td>
             <td v-if="$slots['row-actions']"><slot name="row-actions" :row="row" :index="index" /></td>
           </tr>
           <!-- v-show：收合時保留編輯元件的狀態，同卡片 -->

@@ -95,6 +95,8 @@ const newButton = computed(() => {
   const plan = schema.value?.plan;
   return plan ? { icon: 'play_arrow', label: resolveI18n(plan.action ?? undefined, locale.value) || t('plans.run') } : { icon: 'add', label: t('dynamic.new') };
 });
+/** 計畫的排程狀態（s4p4）：開、關、因內容變更被關掉。 */
+const SCHEDULE_COLOR = { on: 'positive', off: 'muted', changed: 'warning' };
 /** 有可分欄的欄位（參照，或開了篩選或排序的單選、使用者欄）才給切換看板。 */
 const canBoard = computed(() => !!schema.value && groupableFields(schema.value).length > 0);
 const isBoard = computed(() => display.value === 'board' && canBoard.value && !!boardConfig.value);
@@ -429,6 +431,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
       <div class="row items-center q-mb-sm list-toolbar" data-testid="list-toolbar">
         <div class="row items-center no-wrap list-toolbar__title">
           <div class="text-h6 ellipsis">{{ resolveI18n(schema.name, locale) }}</div>
+          <q-badge v-if="schema.plan?.schedule" class="q-ml-sm" :color="SCHEDULE_COLOR[schema.plan.schedule]" data-testid="plan-schedule">{{ t(`plans.${schema.plan.schedule}`) }}</q-badge>
           <q-btn-toggle
             v-if="canBoard" :model-value="shownDisplay" :options="displayOptions" dense no-caps unelevated toggle-color="primary" class="q-ml-sm"
             :aria-label="t('recordBoard.display.label')" role="group" data-testid="display-toggle" @update:model-value="setDisplay"

@@ -331,6 +331,8 @@ export interface SchemaPlanRun {
   hint?: I18nText | null;
   /** 畫面窄時結果明細留著的欄位，其餘收進展開區。 */
   primaryKeys: string[];
+  /** 排程現在的狀態：開、關、因內容變更被關掉；計畫沒宣告排程時沒有值。 */
+  schedule?: 'on' | 'off' | 'changed' | null;
 }
 
 export interface ReferenceInfo {

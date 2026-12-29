@@ -11,6 +11,8 @@ export function useSavePlanSchedule() {
     mutationFn: ({ key, body }: { key: string; body: PlanScheduleInput }) => dynamicApi.savePlanSchedule(key, body),
     onSuccess: (plan) => {
       qc.setQueryData<PlanSettings>(['plan-settings'], (d) => d && { ...d, plans: d.plans.map((p) => (p.key === plan.key ? plan : p)) });
+      // 執行紀錄的清單頁也顯示排程狀態，資料在模組結構裡
+      return qc.invalidateQueries({ queryKey: ['schema'] });
     },
   });
 }

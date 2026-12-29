@@ -82,6 +82,25 @@ describe('PlansPage（s4p4 §8.5）', () => {
     expect(w.find(id('plan-last')).text()).toBe('上次排程：2027-01-04（失敗）');
   });
 
+  it.each([
+    ['排程關著', { active: false }],
+    ['內容變更而關閉', { active: false, closedByChange: true }],
+    ['應用程式關著', { active: true, appOpen: false }],
+  ] as [string, Partial<PlanSetting>][])('%s：只說今天執行過，不說下次是明天', async (_name, o) => {
+    const w = await mountPage([plan({ time: '07:30', runAsUserId: 'u1', ranToday: true, lastRunDate: '2027-01-04', lastResult: 'succeeded', rowVersion: 'v', ...o })]);
+    expect(w.find(id('plan-ran')).text()).toBe(zh.ranTodayOff);
+  });
+
+  it('820 的設定是單欄：時間與執行身分到 1024 以上才並排', async () => {
+    const w = await mountPage([plan()]);
+    for (const part of ['plan-time', 'plan-user']) {
+      const classes = w.find(id(part)).classes();
+      expect(classes).toContain('col-12');
+      expect(classes.filter((c) => c.startsWith('col-sm'))).toEqual([]);
+      expect(classes.some((c) => c.startsWith('col-md'))).toBe(true);
+    }
+  });
+
   it('T-P51 內容變更而關閉：說明原因，沒改任何值也能重新儲存', async () => {
     const w = await mountPage([plan({ closedByChange: true, time: '07:30', runAsUserId: 'u1', runAsName: '王小明', rowVersion: 'v' })]);
     expect(w.find(id('plan-changed')).text()).toBe(zh.closedByChange);

@@ -78,11 +78,11 @@ async function onSave() {
         <q-banner v-if="plan.closedByChange" dense class="bg-warning-soft" :data-testid="`plan-changed-${plan.key}`">{{ t('plans.closedByChange') }}</q-banner>
         <q-toggle v-model="active" :label="t('plans.active')" :data-testid="`plan-toggle-${plan.key}`" />
         <div class="row q-col-gutter-md">
-          <div class="col-12 col-sm-5" :data-testid="`plan-time-${plan.key}`">
+          <div class="col-12 col-md-5" :data-testid="`plan-time-${plan.key}`">
             <TimeInput v-model="time" :label="t('plans.time')" :error="errors.time?.[0]" />
             <div class="text-caption text-muted">{{ t('plans.timeHint', { time: plan.defaultTime ?? '' }) }}</div>
           </div>
-          <div class="col-12 col-sm-7" :data-testid="`plan-user-${plan.key}`">
+          <div class="col-12 col-md-7" :data-testid="`plan-user-${plan.key}`">
             <GenericSelect
               :model-value="runAs" :options="userOptions" :label="t('plans.runAs')" :error="errors.runAsUserId?.[0]"
               @update:model-value="(v) => (runAs = (v as string | null) || null)"
@@ -94,7 +94,7 @@ async function onSave() {
           </div>
         </div>
         <div class="text-caption text-muted">{{ t('plans.lateHint') }}</div>
-        <div v-if="plan.ranToday" :data-testid="`plan-ran-${plan.key}`">{{ t('plans.ranToday', { time: effectiveTime, action }) }}</div>
+        <div v-if="plan.ranToday" :data-testid="`plan-ran-${plan.key}`">{{ plan.active && plan.appOpen ? t('plans.ranToday', { time: effectiveTime, action }) : t('plans.ranTodayOff') }}</div>
         <div class="text-caption text-muted" :data-testid="`plan-last-${plan.key}`">
           {{ plan.lastRunDate ? t('plans.last', { date: plan.lastRunDate, result: t(`plans.result.${plan.lastResult ?? 'succeeded'}`) }) : t('plans.never') }}
         </div>

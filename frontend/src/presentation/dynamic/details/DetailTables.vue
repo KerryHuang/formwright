@@ -5,7 +5,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord, SchemaDetail } from 'src/domain/dynamic/types';
 import { atRecordScale, fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
-import { minWidthOf } from 'src/presentation/dynamic/details/detail-columns';
+import { readonlyMinWidthOf } from 'src/presentation/dynamic/details/detail-columns';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
 
@@ -19,7 +19,7 @@ const { locale, t } = useI18n();
 const fieldsOf = (d: SchemaDetail) => d.fields.filter((f) => f.key !== d.parentFieldKey);
 const columnsOf = (d: SchemaDetail) => fieldsOf(d).map((f) => ({
   name: f.key, label: resolveI18n(f.label, locale.value), ...(isNumericField(f) && { align: 'right' as const }),
-  ...(props.primaryKeys?.length && { minWidth: minWidthOf(f), secondary: !props.primaryKeys.includes(f.key) }),
+  ...(props.primaryKeys?.length && { minWidth: readonlyMinWidthOf(f), secondary: !props.primaryKeys.includes(f.key) }),
 }));
 </script>
 

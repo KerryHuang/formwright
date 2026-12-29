@@ -117,6 +117,18 @@ describe('ListPage', () => {
     expect((await mountPage()).find('[data-testid="import-btn"]').exists()).toBe(true);
   });
 
+  it.each([['on', zhTW.plans.on], ['off', zhTW.plans.off], ['changed', zhTW.plans.changed]] as const)('計畫的排程狀態 %s：清單上看得到', async (schedule, text) => {
+    schemaPatch = { plan: { primaryKeys: [], schedule } };
+    expect((await mountEmpty()).get('[data-testid="plan-schedule"]').text()).toBe(text);
+  });
+
+  it('計畫沒有宣告排程、或不是計畫的執行紀錄：不顯示排程狀態', async () => {
+    schemaPatch = { plan: { primaryKeys: [] } };
+    expect((await mountEmpty()).find('[data-testid="plan-schedule"]').exists()).toBe(false);
+    schemaPatch = {};
+    expect((await mountPage()).find('[data-testid="plan-schedule"]').exists()).toBe(false);
+  });
+
   it('empty without add permission: no button', async () => {
     schemaPatch = { permissions: { ...schema.permissions, add: false } };
     const w = await mountEmpty();
