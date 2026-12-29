@@ -103,7 +103,7 @@ function notAppliedLine(n: GroupMapPreview['notApplied'][number]) {
   const reason = t(`apps.detail.groupMap.reason.${n.reason}`);
   if (n.kind === 'access') {
     return t('apps.detail.groupMap.refusedAccess',
-      { module: name(n.moduleName), actions: joinList((n.actions ?? []).map(grant)), scope: n.wanted ? scopeName(n.wanted) : '', reason });
+      { module: name(n.moduleName), actions: joinList((n.actions ?? []).map(grant)), scope: n.wanted ? scopeName(n.wanted) : scopes(n.scopes ?? []), reason });
   }
   const field = path(n.moduleName, n.name);
   return t('apps.detail.groupMap.refusedItem', { item: n.wanted ? t('apps.detail.groupMap.fieldSet', { field, after: grant(n.wanted) }) : field, reason });

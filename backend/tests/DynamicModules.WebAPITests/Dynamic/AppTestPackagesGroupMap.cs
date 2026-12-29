@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
@@ -38,8 +40,8 @@ internal static class AppTestPackagesGroupMap
     {
         get
         {
-            var p = System.Text.Json.Nodes.JsonNode.Parse(SharedMasterPackages.Bp)!;
-            p["modules"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""
+            var p = JsonNode.Parse(SharedMasterPackages.Bp)!;
+            p["modules"]!.AsArray().Add(JsonNode.Parse("""
                 { "code": "site", "key": "master-bp-site", "name": { "zh-TW": "據點" }, "kind": "standalone", "titleField": "name", "extensible": true,
                   "blocks": [ { "code": "main", "label": { "zh-TW": "據點" }, "fields": [
                     { "code": "partner", "type": "reference", "label": { "zh-TW": "往來對象" },
@@ -53,28 +55,114 @@ internal static class AppTestPackagesGroupMap
     /// <summary>gm 改成把欄位貢獻到主檔的明細（據點），權限（讀、改）也宣告在那個明細上；沒有貢獻表頭。</summary>
     public static string GmOnDetail(string scope)
     {
-        var p = System.Text.Json.Nodes.JsonNode.Parse(Gm)!;
-        p["manifest"]!["requires"]!["masters"]![0]!["modules"] = new System.Text.Json.Nodes.JsonArray("partner", "site");
+        var p = JsonNode.Parse(Gm)!;
+        p["manifest"]!["requires"]!["masters"]![0]!["modules"] = new JsonArray("partner", "site");
         var c = p["contributions"]![0]!;
         c["module"] = "site";
         c["permissions"]![0]!["scope"] = scope;
-        c["fieldAccess"] = new System.Text.Json.Nodes.JsonArray();
+        c["fieldAccess"] = new JsonArray();
         return p.ToJsonString();
     }
 
-    /// <summary>gm-extra 對 staff 宣告兩列、範圍不同：讀取只到本人，修改是全部。同一群組兩列在匯入時不擋，開啟時略過 staff 就不會走到權限存檔的重複檢查。</summary>
-    public static string GmTwoRows
+    /// <summary>
+    /// gm-extra 對 staff 宣告多列，每列一個動作與自己的範圍（<c>read:own,edit:all</c>；範圍寫 <c>-</c> 是不指定）。
+    /// 同一群組多列在匯入時不擋，開啟時略過 staff 就不會走到權限存檔的重複檢查。
+    /// </summary>
+    public static string GmRows(string rows)
     {
-        get
-        {
-            var p = System.Text.Json.Nodes.JsonNode.Parse(Gm)!;
-            p["modules"]![1]!["permissions"] = System.Text.Json.Nodes.JsonNode.Parse($$"""
-                [ { "group": "staff", "scope": "own", "privileges": {{Row("read")}} }, { "group": "staff", "scope": "all", "privileges": {{Row("edit")}} } ]
-                """);
-            return p.ToJsonString();
-            static string Row(string on) => "{ " + string.Join(", ", new[] { "read", "add", "edit", "delete", "printExport", "pricing", "approve" }
-                .Select(a => $"\"{a}\": {(a == on ? "true" : "false")}")) + " }";
-        }
+        var p = JsonNode.Parse(GmGraph)!;
+        p["formatVersion"] = 31;
+        p["modules"]![1]!["permissions"] = PermissionRows(rows);
+        return p.ToJsonString();
+    }
+
+    /// <summary>gm 對主檔往來對象的貢獻改成這幾列權限（格式同 <see cref="GmRows"/>，同一列可以有多個動作：<c>read+add:all</c>）。</summary>
+    public static string GmContributing(string rows)
+    {
+        var p = JsonNode.Parse(Gm)!;
+        p["contributions"]![0]!["permissions"] = PermissionRows(rows);
+        return p.ToJsonString();
+    }
+
+    private static JsonArray PermissionRows(string rows) => new([.. rows.Split(',').Select(r => r.Split(':')).Select(r =>
+    {
+        var on = r[0].Split('+');
+        var privileges = new JsonObject();
+        foreach (var a in new[] { "read", "add", "edit", "delete", "printExport", "pricing", "approve" }) privileges[a] = on.Contains(a);
+        var row = new JsonObject { ["group"] = "staff", ["privileges"] = privileges };
+        if (r[1] != "-") row["scope"] = r[1];
+        return (JsonNode)row;
+    })]);
+
+    /// <summary>
+    /// 設定成唯讀、一般表單不能填，但別的路徑寫得進去的欄位：單據轉換的目標（表頭複製 stamp、分組 batch、取自明細 due、明細複製 line.remark、子表 line-sub 的複製、追溯與數量）、
+    /// 履約欄位手記（line.got）、簽核關卡的可編輯欄位（sign；另有一般欄位 memo）。套件只對 staff 限制 <paramref name="field"/>（唯讀）。
+    /// </summary>
+    public static string GmPaths(string field)
+    {
+        var p = JsonNode.Parse(GmGraph)!;
+        p["formatVersion"] = 40;
+        p["fieldAccess"] = new JsonArray(new JsonObject { ["field"] = field, ["group"] = "staff", ["access"] = "readOnly" });
+        var flow = p["approvalFlows"]![0]!;
+        flow["nodes"] = JsonNode.Parse("""
+            [ { "id": "start", "kind": "start" },
+              { "id": "lead", "kind": "approval", "name": { "zh-TW": "主管" }, "approvers": { "source": "group", "groups": ["boss"] }, "mode": "any", "editableFields": ["doc.sign", "doc.memo"] },
+              { "id": "end", "kind": "end" } ]
+            """);
+        flow["edges"] = JsonNode.Parse("""[ { "id": "e1", "from": "start", "to": "lead" }, { "id": "e2", "from": "lead", "to": "end" } ]""");
+        var modules = p["modules"]!.AsArray();
+        var doc = modules[0]!["blocks"]![0]!["fields"]!.AsArray();
+        foreach (var f in JsonNode.Parse("""
+            [ { "code": "stamp", "type": "text", "label": { "zh-TW": "來源註記" }, "config": { "readOnly": true } },
+              { "code": "batch", "type": "text", "label": { "zh-TW": "批次" }, "config": { "readOnly": true } },
+              { "code": "due", "type": "date", "label": { "zh-TW": "最早日期" }, "config": { "readOnly": true } },
+              { "code": "sign", "type": "text", "label": { "zh-TW": "簽核補充" }, "config": { "readOnly": true } },
+              { "code": "fromSrc", "type": "reference", "label": { "zh-TW": "來源單" }, "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "src" } } } ]
+            """)!.AsArray()) doc.Add(f!.DeepClone());
+        foreach (var m in JsonNode.Parse($$"""
+            [ { "code": "src", "key": "gm-src", "name": { "zh-TW": "來源" }, "kind": "standalone", "titleField": "title",
+                "blocks": [ { "code": "main", "label": { "zh-TW": "表頭" }, "fields": [
+                  { "code": "title", "type": "text", "label": { "zh-TW": "單號" }, "config": { "required": true } } ] } ],
+                "permissions": [ { "group": "staff", "scope": "all", "privileges": {{ReadEdit}} } ] },
+              { "code": "src-line", "key": "gm-src-line", "name": { "zh-TW": "來源明細" }, "kind": "standalone", "titleField": "name",
+                "blocks": [ { "code": "main", "label": { "zh-TW": "明細" }, "fields": [
+                  { "code": "src", "type": "reference", "label": { "zh-TW": "來源" }, "config": { "refTarget": { "kind": "module", "key": "src" }, "relation": "detail" } },
+                  { "code": "name", "type": "text", "label": { "zh-TW": "品名" }, "config": { "required": true } },
+                  { "code": "batch", "type": "text", "label": { "zh-TW": "批次" }, "config": {} },
+                  { "code": "day", "type": "date", "label": { "zh-TW": "日期" }, "config": {} },
+                  { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 0 } } ] } ] },
+              { "code": "src-sub", "key": "gm-src-sub", "name": { "zh-TW": "來源批號" }, "kind": "standalone", "titleField": "name",
+                "blocks": [ { "code": "main", "label": { "zh-TW": "子表" }, "fields": [
+                  { "code": "line", "type": "reference", "label": { "zh-TW": "來源明細" }, "config": { "refTarget": { "kind": "module", "key": "src-line" }, "relation": "detail" } },
+                  { "code": "name", "type": "text", "label": { "zh-TW": "批號" }, "config": { "required": true } },
+                  { "code": "qty", "type": "decimal", "label": { "zh-TW": "批量" }, "config": { "scale": 0 } } ] } ] },
+              { "code": "line", "key": "gm-line", "name": { "zh-TW": "單據明細" }, "kind": "standalone", "titleField": "name",
+                "blocks": [ { "code": "main", "label": { "zh-TW": "明細" }, "fields": [
+                  { "code": "doc", "type": "reference", "label": { "zh-TW": "單據" }, "config": { "refTarget": { "kind": "module", "key": "doc" }, "relation": "detail" } },
+                  { "code": "name", "type": "text", "label": { "zh-TW": "品名" }, "config": { "required": true } },
+                  { "code": "remark", "type": "text", "label": { "zh-TW": "來源品名" }, "config": { "readOnly": true } },
+                  { "code": "srcLine", "type": "integer", "label": { "zh-TW": "來源列" }, "config": { "readOnly": true } },
+                  { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 0 } },
+                  { "code": "got", "type": "decimal", "label": { "zh-TW": "已交" }, "config": { "scale": 0, "readOnly": true,
+                    "traceTotal": { "manual": "baseline", "max": { "field": "qty" }, "accepts": [ { "app": "test-tt-partner", "integration": "fromPlan" } ] } } } ] } ] },
+              { "code": "line-sub", "key": "gm-line-sub", "name": { "zh-TW": "單據批號" }, "kind": "standalone", "titleField": "name",
+                "blocks": [ { "code": "main", "label": { "zh-TW": "子表" }, "fields": [
+                  { "code": "line", "type": "reference", "label": { "zh-TW": "單據明細" }, "config": { "refTarget": { "kind": "module", "key": "line" }, "relation": "detail" } },
+                  { "code": "name", "type": "text", "label": { "zh-TW": "批號" }, "config": {} },
+                  { "code": "remark", "type": "text", "label": { "zh-TW": "來源批號" }, "config": { "readOnly": true } },
+                  { "code": "from", "type": "reference", "label": { "zh-TW": "來源子列" }, "config": { "readOnly": true, "relation": "lineTrace", "refTarget": { "kind": "module", "key": "src-sub" } } },
+                  { "code": "qty", "type": "decimal", "label": { "zh-TW": "批量" }, "config": { "scale": 0, "readOnly": true } } ] } ] } ]
+            """)!.AsArray()) modules.Add(m!.DeepClone());
+        p["conversions"] = JsonNode.Parse("""
+            [ { "code": "gm-src-doc", "name": { "zh-TW": "來源轉單據" }, "active": true, "source": "src", "target": "doc", "sourceStates": [],
+                "header": { "sourceField": "doc.fromSrc", "copy": [ { "from": "src.title", "to": "doc.title" }, { "from": "src.title", "to": "doc.stamp" } ] },
+                "lines": { "sourceModule": "src-line", "targetModule": "line", "sourceLineField": "line.srcLine", "quantity": { "from": "src-line.qty", "to": "line.qty" },
+                  "copy": [ { "from": "src-line.name", "to": "line.name" }, { "from": "src-line.name", "to": "line.remark" } ],
+                  "subLines": { "sourceModule": "src-sub", "targetModule": "line-sub", "sourceField": "line-sub.from", "quantity": { "from": "src-sub.qty", "to": "line-sub.qty" },
+                    "copy": [ { "from": "src-sub.name", "to": "line-sub.name" }, { "from": "src-sub.name", "to": "line-sub.remark" } ] },
+                  "groupBy": [ { "field": "src-line.batch", "to": "doc.batch" } ], "headerFromLines": [ { "fn": "min", "from": "src-line.day", "to": "doc.due" } ] } } ]
+            """);
+        return p.ToJsonString();
     }
 
     /// <summary>gm 的簽核改成流程圖：boss 是主管關卡的簽核人，也是指定關卡的候選、備援與知會對象，四種頂替都有。</summary>
@@ -82,9 +170,9 @@ internal static class AppTestPackagesGroupMap
     {
         get
         {
-            var p = System.Text.Json.Nodes.JsonNode.Parse(Gm)!;
+            var p = JsonNode.Parse(Gm)!;
             p["formatVersion"] = 9;
-            p["approvalFlows"] = System.Text.Json.Nodes.JsonNode.Parse("""
+            p["approvalFlows"] = JsonNode.Parse("""
                 [ { "code": "gm-doc-ok", "name": { "zh-TW": "單據核准" }, "active": true, "module": "doc", "to": "done", "priority": 1, "shape": "graph",
                     "fallbackApprovers": { "source": "group", "groups": ["boss"] },
                     "nodes": [

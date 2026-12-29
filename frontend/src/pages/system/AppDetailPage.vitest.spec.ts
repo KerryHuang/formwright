@@ -351,7 +351,9 @@ describe('AppDetailPage', () => {
         notApplied: [
           { kind: 'access', ...base, wanted: 'all', actions: ['read', 'add'], reason: 'wouldExceed' },
           { kind: 'access', ...base, wanted: 'group', actions: ['read'], reason: 'fieldExposed' },
+          { kind: 'access', ...base, wanted: null, scopes: ['group', 'department'], actions: ['edit'], reason: 'notComparable' },
           { kind: 'field', ...base, name: zh('成本'), wanted: 'hidden', reason: 'managed' },
+          { kind: 'field', ...base, name: zh('評等'), wanted: 'visible', reason: 'wouldExceed' },
           { kind: 'option', ...base, name: zh('重要'), reason: 'wouldTighten' },
         ],
       });
@@ -362,6 +364,7 @@ describe('AppDetailPage', () => {
       const r = D.groupMap.reason;
       for (const s of [
         `庫存單：可讀、可新增（全部）整組不給，${r.wouldExceed}`, `庫存單：可讀（同群組）整組不給，${r.fieldExposed}`,
+        `庫存單：可編輯（同群組、本部門）整組不給，${r.notComparable}`, `庫存單・評等：可看見（${r.wouldExceed}）`,
         `庫存單・成本：隱藏（${r.managed}）`, `庫存單・重要（${r.wouldTighten}）`, '新增：可編輯（全部），重新開啟積木包後才生效',
       ]) expect(text).toContain(s);
       expect(text).not.toContain('可讀（全部），重新開啟');

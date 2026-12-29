@@ -43,7 +43,8 @@ public record GroupMapField(string ModuleKey, I18nText ModuleName, long FieldId,
 public record GroupMapOption(string ModuleKey, I18nText ModuleName, long OptionId, I18nText FieldName, I18nText OptionName);
 
 /// <summary>
-/// 套件有定義、但不套用的項目。Kind：access（這個模組的動作與範圍，整組不給；Actions 是套件給的動作、Wanted 是範圍）、field、option；Wanted 是套件的值。
+/// 套件有定義、但不套用的項目。Kind：access（這個模組的動作與範圍，整組不給；Actions 是套件給的動作、Wanted 是範圍；
+/// 宣告了幾種彼此無法比較的範圍時 Wanted 是 null，改列在 Scopes）、field、option；Wanted 是套件的值。
 /// Reason：wouldTighten（有人會失去現在的權限）、wouldExceed（有人會得到套件沒給的權限）、notComparable（資料範圍無法比較）、
 /// fieldExposed（欄位限制套不上，給了動作會露出或開放套件要限制的欄位）、protected（標題欄位或自動動作用到，不能隱藏）、
 /// managed（限制是別的積木包或管理員在共用主檔設的）。
@@ -51,6 +52,7 @@ public record GroupMapOption(string ModuleKey, I18nText ModuleName, long OptionI
 public record GroupMapNotApplied(string Kind, string ModuleKey, I18nText ModuleName, I18nText? Name, string? Wanted, string Reason)
 {
     public List<PermissionAction>? Actions { get; init; }
+    public IReadOnlyList<DataScope>? Scopes { get; init; }
 }
 
 /// <summary>套件有定義、但現在的模組裡找不到的項目（刪掉了，或更新時沒有套用）。Kind：module、field、option；Code 是套件代號。</summary>

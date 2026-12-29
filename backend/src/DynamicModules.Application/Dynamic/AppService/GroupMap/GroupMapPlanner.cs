@@ -43,7 +43,7 @@ public sealed record GroupMapPlan(GroupMapPreview Preview, List<GroupMapWrite> W
 /// </summary>
 public sealed class GroupMapPlanner(
     IAppRepository apps, IModuleRepository modules, IPermissionRepository permissions, ISharedMasterRepository shared,
-    IApprovalFlowRepository flows, AppPackageSource packages, MasterSymbols symbols, MasterGrants grants, MasterFieldRestrictions restrictions)
+    IApprovalFlowRepository flows, IConversionRepository conversions, AppPackageSource packages, MasterSymbols symbols, MasterGrants grants, MasterFieldRestrictions restrictions)
 {
     private static readonly PermissionAction[] AllActions = Enum.GetValues<PermissionAction>();
     /// <summary>建立新群組的預覽還沒有群組 id；資料庫的 id 從 1 開始。</summary>
@@ -235,7 +235,7 @@ public sealed class GroupMapPlanner(
         var status = new Dictionary<long, AppStatus>(await grants.AppStatusAsync(ct)) { [b.App.Id] = AppStatus.Open };
         var start = await CurrentAsync(b, unit, family, sources, status, ct);
         var impact = new GroupMapImpact(family, b.Target, await PeopleAsync(b, family, ct), start, Declared(b, unit, family, unit.Declared),
-            unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(b, unit, family, d.Rows)));
+            unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(b, unit, family, d.Rows)), await PathsAsync(b, unit.Header, ct));
 
         var write = b.WriteOf(unit.Header);
         var header = start[unit.Header.Id];
@@ -258,8 +258,7 @@ public sealed class GroupMapPlanner(
         }
         if (problem is not null)
         {
-            b.NotApplied.Add(new GroupMapNotApplied("access", unit.Header.Key, unit.Header.NameI18n, null,
-                CamelEnum.Text(ScopeOf(unit)), problem) { Actions = AllActions.Where(a => Gives(unit, a)).ToList() });
+            Refuse(b, unit, problem, start);
             (next, chosen) = (start, []);
             if (problem != FieldExposed) refused = [];
         }
@@ -328,9 +327,34 @@ public sealed class GroupMapPlanner(
     private static IReadOnlyDictionary<long, TargetGrants> With(IReadOnlyDictionary<long, TargetGrants> grants, long moduleId, TargetGrants value) =>
         new Dictionary<long, TargetGrants>(grants) { [moduleId] = value };
 
-    private static DataScope ScopeOf(Unit unit) => DataScopeOrder.Widest(unit.AllDeclared.Select(p => p.Scope ?? DataScope.All), DataScope.All);
+    /// <summary>宣告在表頭的範圍裡最寬的（沒寫範圍是全部）；超過一個代表彼此無法比較。不依宣告順序。</summary>
+    private static IReadOnlyList<DataScope> ScopesOf(Unit unit) => DataScopeOrder.Maximal(unit.Declared.Select(p => p.Scope ?? DataScope.All));
 
-    private static bool Gives(Unit unit, PermissionAction action) => unit.AllDeclared.Any(p => MasterGrants.Has(p.Privileges, action));
+    private static bool Gives(Unit unit, PermissionAction action) => unit.Declared.Any(p => MasterGrants.Has(p.Privileges, action));
+
+    /// <summary>整組不給：表頭的宣告列動作與範圍；宣告在明細上的不是表頭的權限，列那個明細裡看不到的貢獻欄位。</summary>
+    private static void Refuse(Build b, Unit unit, string problem, IReadOnlyDictionary<long, TargetGrants> start)
+    {
+        if (unit.Declared.Count > 0)
+        {
+            var scopes = ScopesOf(unit);
+            b.NotApplied.Add(new GroupMapNotApplied("access", unit.Header.Key, unit.Header.NameI18n, null, scopes.Count == 1 ? CamelEnum.Text(scopes[0]) : null, problem)
+                { Actions = AllActions.Where(a => Gives(unit, a)).ToList(), Scopes = scopes.Count == 1 ? null : scopes });
+        }
+        foreach (var module in unit.OnDetails.Select(d => d.Write.Module))
+            b.NotApplied.AddRange(module.Blocks.SelectMany(x => x.Fields).Where(f => unit.Contributed.Contains(f.Id) && !start[module.Id].Visible.Contains(f.Id))
+                .OrderBy(f => f.Id).Select(f => new GroupMapNotApplied("field", module.Key, module.NameI18n, f.LabelI18n, "visible", problem)));
+    }
+
+    /// <summary>設定成唯讀仍寫得進去的欄位：由轉換與簽核流程的定義決定，一起進 token，預覽後改了就要重新預覽。</summary>
+    private async Task<FieldWritePaths> PathsAsync(Build b, Module header, CancellationToken ct)
+    {
+        var paths = FieldWritePaths.Of(header.Id, await conversions.ListTouchingAsync(header.Id, ct),
+            (await flows.ListDefinitionsInUseAsync(header.Id, ct)).Select(f => f.Definition));
+        b.Inputs.Add($"converted:{header.Id}:{string.Join(",", paths.Converted.Order())}");
+        b.Inputs.Add($"signable:{header.Id}:{string.Join(",", paths.Signable.Order())}");
+        return paths;
+    }
 
     /// <summary>目標群組現在的授權（依模組），並把讀到的授權記進 token 的輸入。</summary>
     private async Task<IReadOnlyDictionary<long, TargetGrants>> CurrentAsync(Build b, Unit unit, List<Module> family, List<AppGrant> sources,
@@ -362,7 +386,7 @@ public sealed class GroupMapPlanner(
     private static void Note(Build b, Module module, ModulePermissionRows rows, List<FieldGrant> visible)
     {
         static string P(ProgramPrivilege p) => string.Join("", AllActions.Where(a => Has(p, a)).Select(a => (int)a));
-        b.Inputs.Add($"module:{module.Id}:{module.Key}:{string.Join(",", module.Blocks.SelectMany(x => x.Fields).OrderBy(f => f.Id).Select(f => $"{f.Id}/{f.Type}/{f.VisibilityRestricted}"))}");
+        b.Inputs.Add($"module:{module.Id}:{module.Key}:{string.Join(",", module.Blocks.SelectMany(x => x.Fields).OrderBy(f => f.Id).Select(f => $"{f.Id}/{f.Type}/{f.VisibilityRestricted}/{f.Config.ReadOnly}/{f.Config.TraceTotal?.AllowsBaseline}"))}");
         b.Inputs.AddRange(rows.GroupPrivileges.Where(p => b.Groups.Contains(p.GroupId)).Select(p => $"group:{module.Id}:{p.GroupId}:{P(p)}"));
         b.Inputs.AddRange(rows.UserPrivileges.Where(p => b.Members.Contains(p.UserId)).Select(p => $"user:{module.Id}:{p.UserId}:{P(p)}"));
         b.Inputs.AddRange(rows.Scopes.Where(s => b.Groups.Contains(s.GroupId)).Select(s => $"range:{module.Id}:{s.GroupId}:{s.Scope}"));
@@ -396,8 +420,8 @@ public sealed class GroupMapPlanner(
             var access = fields.GetValueOrDefault(m.Id) ?? TargetGrants.None.Fields;
             if (m.Id != unit.Header.Id) return TargetGrants.None with { Fields = access, Visible = unit.Contributed };
             var all = FromSources(m, b.Target, scopes, access, unit.Contributed);
-            return unit.Source is null && rows.Select(p => p.Scope ?? DataScope.All).Distinct().Count() <= 1
-                ? all with { Scope = ScopeOf(unit), ActionScopes = [] } : all;
+            return unit.Source is null && rows.Select(p => p.Scope ?? DataScope.All).Distinct().ToList() is { Count: <= 1 } same
+                ? all with { Scope = same.FirstOrDefault(DataScope.All), ActionScopes = [] } : all;
         });
     }
 
@@ -414,17 +438,19 @@ public sealed class GroupMapPlanner(
     }
 
     /// <summary>
-    /// 一般模組：動作取聯集，資料範圍整個模組共用一個值，可比較時取較寬，不可比較就寫不出來。沒有要改的回 null。
+    /// 一般模組：動作取聯集，資料範圍整個模組共用一個值，可比較時取較寬；套件宣告的多列之間，或和現在的範圍不可比較就寫不出來。沒有要改的回 null。
     /// 讀不到的群組沒有自己的範圍，已有的動作只及於本人（PermissionResolver）；給了讀取，這些動作的範圍也跟著變，一起列出。
     /// </summary>
     private static Proposal? Own(Build b, Unit unit, TargetGrants now)
     {
         var had = AllActions.Where(a => now.Privilege is { } row && Has(row, a)).ToList();
         var added = AllActions.Where(a => Gives(unit, a)).Except(had).ToList();
-        var scope = ScopeOf(unit);
+        var wanted = ScopesOf(unit);
         DataScope? current = had.Contains(PermissionAction.Read) ? now.Scope ?? DataScope.All : null;
-        if (current is { } mine && !DataScopeOrder.Covers(mine, scope) && !DataScopeOrder.Covers(scope, mine)) return new Proposal(now, [], NotComparable);
-        var after = current is { } had2 ? DataScopeOrder.Wider(had2, scope) : scope;
+        DataScope after;
+        if (current is { } mine && DataScopeOrder.AllCovered(wanted, [mine])) after = mine;
+        else if (wanted is [var only] && (current is null || DataScopeOrder.Covers(only, current.Value))) after = only;
+        else return new Proposal(now, [], NotComparable);
         var before = current ?? DataScope.Own;
         var reads = current is not null || added.Contains(PermissionAction.Read);
         var changes = new List<GroupMapChange>();

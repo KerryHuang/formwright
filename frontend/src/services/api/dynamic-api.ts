@@ -284,6 +284,8 @@ export interface GroupMapPreview {
     /** access：這個模組的動作與範圍整組不給，actions 是積木包給的動作、wanted 是範圍。 */
     kind: 'access' | 'field' | 'option'; moduleKey: string; moduleName: I18nText; name?: I18nText | null; wanted?: string | null;
     actions?: (keyof Privileges)[] | null;
+    /** access：積木包給了幾種彼此無法比較的範圍時逐一列出，這時 wanted 是 null。 */
+    scopes?: DataScope[] | null;
     reason: 'wouldTighten' | 'wouldExceed' | 'notComparable' | 'fieldExposed' | 'protected' | 'managed';
   }[];
   skipped: { kind: 'module' | 'field' | 'option'; code: string; name?: I18nText | null }[];

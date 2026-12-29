@@ -249,9 +249,9 @@ public partial class AppGroupMapTests
         (await WrittenAsync("m01", doc)).Should().BeEquivalentTo(["add:title", "edit:0:title"]);
     }
 
-    /// <summary>自動編號、公式與設定成唯讀的欄位本來就沒有人能寫：套件把它們設成唯讀不算收緊，也不能因此整組不給。</summary>
+    /// <summary>自動編號、公式，以及設定成唯讀、又沒有任何別的寫入路徑（轉換、履約手記、簽核可編輯）的欄位沒有人能寫：套件把它們設成唯讀不算收緊，也不能因此整組不給。</summary>
     [Fact]
-    public async Task FieldsNobodyCanWrite_AreNotComparedAsWritable()
+    public async Task ComputedFields_AndReadOnlyFieldsWithoutAnotherWritePath_AreNotComparedAsWritable()
     {
         await OpenAsync(package: GmComputed);
         await SavePermissionsAsync("gm-doc", b =>
@@ -396,7 +396,11 @@ public partial class AppGroupMapTests
         var preview = await PreviewOkAsync("staff", Target);
         await MapOkAsync("staff", Target);
 
-        AccessRefused(preview, Partner).Select(n => n.GetProperty("reason").GetString()).Should().Equal(refused is null ? [] : [refused]);
+        // 不給的時候列明細模組與欄位：表頭的動作套件沒有宣告，不能寫成表頭不給
+        AccessRefused(preview, Partner).Should().BeEmpty();
+        preview.GetProperty("notApplied").EnumerateArray().Where(n => n.GetProperty("moduleKey").GetString() == "master-bp-site")
+            .Select(n => $"{n.GetProperty("kind")}:{n.GetProperty("name").GetProperty("zh-TW")}:{n.GetProperty("wanted")}:{n.GetProperty("reason")}")
+            .Should().Equal(refused is null ? [] : [$"field:評等:visible:{refused}"]);
         preview.GetProperty("modules").EnumerateArray().Should().NotContain(m => m.GetProperty("moduleKey").GetString() == Partner);
         preview.GetProperty("fields").EnumerateArray().Where(f => f.GetProperty("moduleKey").GetString() == "master-bp-site")
             .Select(f => f.GetProperty("fieldId").GetInt64()).Should().Equal(refused is null ? [grade] : []);
@@ -410,7 +414,7 @@ public partial class AppGroupMapTests
     [Fact]
     public async Task TwoRowsWithDifferentScopes_AreNotMergedIntoTheWidest()
     {
-        await OpenAsync(staff: "skip", package: GmTwoRows);
+        await OpenAsync(staff: "skip", package: GmRows("read:own,edit:all"));
         AddUser("m01", Target);
         var foreign = (await _rig.CreateRecordAsync(_rig.Admin, "gm-extra", new Dictionary<string, object> { [$"f_{FieldId("extra.title")}"] = "別人的" })).GetProperty("id").GetInt64();
 
