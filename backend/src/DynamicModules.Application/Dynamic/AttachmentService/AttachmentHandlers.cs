@@ -203,7 +203,7 @@ public sealed class DownloadAttachmentHandler(
 
 public sealed class SweepAttachmentsHandler(
     IModuleRepository modules, IRecordRepository records, ITaskRepository tasks, IAttachmentStore store, IPolicyReader policies,
-    ISystemSettingRepository settings, IServiceScopeFactory scopes, TimeProvider time, ILogger<SweepAttachmentsHandler> logger)
+    ISystemSettingRepository settings, ITransactionManager transactions, IUnitOfWork uow, IServiceScopeFactory scopes, TimeProvider time, ILogger<SweepAttachmentsHandler> logger)
     : IRequestHandler<SweepAttachmentsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SweepAttachmentsRequest request, CancellationToken ct)
@@ -215,6 +215,30 @@ public sealed class SweepAttachmentsHandler(
     }
 
     private async Task<ServiceResult> SweepAsync(SweepAttachmentsRequest request, CancellationToken ct)
+    {
+        // 沒帶寬限時用政策 A27；明確傳值（含 0）照參數
+        var grace = request.Grace ?? TimeSpan.FromMinutes(await policies.IntAsync(PolicyCatalog.MaintenanceOrphanSweepGraceMinutes, null, ct));
+        var cutoff = DateTime.UtcNow - grace;
+        var referenced = await ReferencedAsync(ct);
+        var files = store.List();
+        // 寬限時間內的不動：上傳先寫檔、後寫記錄，剛寫的檔案還沒被參照不算孤兒
+        var candidates = files.Where(f => !referenced.Contains(f.Id) && f.LastWriteUtc <= cutoff).ToList();
+        var deleted = 0;
+        if (candidates.Count > 0)
+        {
+            // 讀引用到列舉檔案之間可能有人上傳（寬限 0 時沒有緩衝）：三種上傳都在同一個交易裡寫檔與存引用，
+            // 所以在寫入鎖內重讀一次引用，就不會有「檔案在、引用還沒看到」的時候。沒有候選時不占鎖
+            uow.Discard();
+            await using var tx = await transactions.BeginAsync(ct);
+            referenced = await ReferencedAsync(ct);
+            foreach (var file in candidates.Where(f => !referenced.Contains(f.Id)))
+                if (store.Delete(file.Id)) deleted++;
+            await tx.CommitAsync(ct);
+        }
+        return ServiceResult.Success(new SweepAttachmentsResult(deleted, files.Count - candidates.Count + candidates.Count(f => referenced.Contains(f.Id))));
+    }
+
+    private async Task<HashSet<string>> ReferencedAsync(CancellationToken ct)
     {
         // 被參照＝任何記錄（含軟刪除，還原後要用）目前的值裡列出，或是未撤回的任務留言的附件，或是客戶 Logo（記在系統設定）。
         // 永久清除的記錄、撤回的留言、刪掉的任務不在名單內，它們的檔案就成了孤兒。
@@ -232,17 +256,6 @@ public sealed class SweepAttachmentsHandler(
                     foreach (var f in AttachmentValue.Parse(values.GetValueOrDefault(key))) referenced.Add(f.Id);
             }
         }
-
-        // 沒帶寬限時用政策 A27；明確傳值（含 0）照參數
-        var grace = request.Grace ?? TimeSpan.FromMinutes(await policies.IntAsync(PolicyCatalog.MaintenanceOrphanSweepGraceMinutes, null, ct));
-        var cutoff = DateTime.UtcNow - grace;
-        int deleted = 0, kept = 0;
-        foreach (var file in store.List())
-        {
-            // 寬限時間內的不動：上傳先寫檔、後寫記錄，剛寫的檔案還沒被參照不算孤兒
-            if (referenced.Contains(file.Id) || file.LastWriteUtc > cutoff) { kept++; continue; }
-            if (store.Delete(file.Id)) deleted++;
-        }
-        return ServiceResult.Success(new SweepAttachmentsResult(deleted, kept));
+        return referenced;
     }
 }
