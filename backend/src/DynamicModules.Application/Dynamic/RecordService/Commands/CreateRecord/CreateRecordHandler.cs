@@ -95,7 +95,15 @@ public class CreateRecordHandler(
         var (run, failure) = await services.GetRequiredService<PlanService.PlanRunner>().RunAsync(module.PlanKey!, note, ct);
         if (failure is not null) return failure;
         var access = await guard.AuthorizeAsync(module, PermissionAction.Add, ct);
-        return access.Permissions is { } perms ? await RespondAsync(module, run!, RecordValueProcessor.Parse(run!.ValuesJson), perms, ct) : access.Denied!;
+        if (access.Permissions is not { } perms) return access.Denied!;
+        // 產出在寫入後的階段才存好（PlanBaselineStage），單號與連結要等全部階段跑完再組，內容和讀單筆一致
+        services.GetRequiredService<Common.Behaviors.WriteResponseRefresh>().After(request, async (_, after) =>
+        {
+            var outputs = services.GetRequiredService<PlanService.PlanOutputText>();
+            var response = (DynamicRecordResponse)(await RespondAsync(module, run!, RecordValueProcessor.Parse(run!.ValuesJson), perms, after)).Data!;
+            return ServiceResult.Created((await outputs.ApplyAsync(module, perms, [run], [response], after))[0] with { PlanOutputs = await outputs.LinksAsync(module, perms, run.Id, after) });
+        });
+        return ServiceResult.Created(run!.ToResponse(module.Key, perms, module));
     }
 
     private static readonly ServiceResult HostConflict = ServiceResult.Conflict("這筆既有資料已經有擴充資料");

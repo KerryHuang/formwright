@@ -113,6 +113,46 @@ public abstract partial class PlanReorderTests
             (await StoredAsync(run)).Replace("經 AI 改的", "", StringComparison.Ordinal).Split('\n').Skip(1).Should().Equal(before.Split('\n').Skip(1), "明細不變");
         }
 
+        /// <summary>
+        /// T-P30：一次送很多列（系統沒有跨單據的批次修改 API，改多列就是同一個請求）、MCP 自帶結果的新增與刪除，都擋下、什麼都不留。
+        /// 不針對單一筆的寫入路由固定成清單：之後加了批次入口，這裡會先失敗，提醒把它納入。
+        /// </summary>
+        [Fact]
+        public async Task TP30_ManyRowsAndMcpCreateDelete_Rejected()
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            await ItemAsync("墊片", 100, 300);
+            var (h, l) = (await KeysAsync(Run), await KeysAsync(RunLine));
+            var run = (await RunAsync()).Id;
+            var before = await StoredAsync(run);
+            var record = await Rig.GetAsync(run);
+            var rows = record.GetProperty("details").GetProperty(RunLine).EnumerateArray()
+                .Select(r => new { id = R.Id(r), rowVersion = r.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object> { [l["建議數量"]] = 1 } }).ToArray();
+            rows.Should().HaveCount(2);
+            await RejectedAsync(await Admin.PutAsJsonAsync($"{Base}/records/{run}", new { values = new { }, rowVersion = record.GetProperty("rowVersion").GetString(), details = new Dictionary<string, object> { [RunLine] = rows } }),
+                HttpStatusCode.Conflict, Immutable);
+
+            Mcp.McpTestKit.EnableMcp(App);
+            await using var mcp = await Mcp.McpTestKit.ConnectAsync(App, Mcp.McpTestKit.IssueToken(App, "admin", McpScopes.Join([McpScopes.BusinessRead, McpScopes.BusinessWrite])).Raw);
+            async Task DeniedAsync(string tool, Dictionary<string, object?> args)
+            {
+                args["idempotencyKey"] = "k-" + Guid.NewGuid().ToString("N");
+                var answer = (await mcp.CallToolAsync(tool, args)).StructuredContent!.Value;
+                answer.TryGetProperty("error", out _).Should().BeTrue(tool + "：" + answer.GetRawText());
+                R.Text(answer.GetRawText()).Should().Contain(Immutable, tool);
+            }
+            await DeniedAsync("create_record", new() { ["moduleKey"] = Run, ["values"] = new Dictionary<string, object?> { [h["檢查項數"]] = 5 } });
+            await DeniedAsync("delete_record", new() { ["recordId"] = run, ["rowVersion"] = record.GetProperty("rowVersion").GetString() });
+            (await StoredAsync(run)).Should().Be(before);
+            (await ListAsync(Run)).Should().ContainSingle();
+
+            App.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+                .SelectMany(e => (e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? []).Where(m => m != "GET").Select(m => $"{m} {e.RoutePattern.RawText!.Split("dynamic/")[^1]}"))
+                .Where(r => (r.Contains("records", StringComparison.Ordinal) || r.StartsWith("POST modules/", StringComparison.Ordinal) && r.EndsWith("/import", StringComparison.Ordinal)) && !r.Contains("records/{", StringComparison.Ordinal))
+                .Distinct().Order().Should().Equal(["POST modules/{key}/import", "POST modules/{key}/records"], "不是針對單一筆的寫入入口只有新增與匯入");
+        }
+
         /// <summary>T-P30：設計器不能把執行紀錄設成別的機制寫入的目標、不能加算出來的欄位；有紀錄後不能刪有值的欄位、改位數、刪模組。</summary>
         [Fact]
         public async Task TP30_DesignerSettings_Restricted_HistoryUnchanged()

@@ -51,6 +51,26 @@ public abstract partial class PlanReorderTests
         private async Task<string> FilterOfAsync(string module, string label, string op, object value) => Uri.EscapeDataString(JsonSerializer.Serialize(
             new { field = (await Rig.FieldsAsync(module)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("id").GetInt64(), op, value }));
 
+        /// <summary>T-P60：執行的人自己新增時，回應就要看得到自己產生的單號與連結；和之後讀單筆的內容一致。</summary>
+        [Fact]
+        public async Task TP60_CreateResponse_ShowsOwnOutputs()
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            var c = App.AsUser(Buyer);
+            var created = await R.OkAsync(await PostRunAsync(c));
+            var read = await JsonOf(await c.GetAsync($"{Base}/records/{R.Id(created)}"));
+            var number = created.GetProperty("planOutputs").EnumerateArray().Single().GetProperty("title").GetString()!;
+            number.Should().StartWith("PR-");
+            var (h, l) = (await KeysAsync(Run), await KeysAsync(RunLine));
+            foreach (var record in new[] { created, read })
+            {
+                record.GetProperty("values").GetProperty(h["請購單號"]).GetString().Should().Be(number);
+                record.GetProperty("details").GetProperty(RunLine)[0].GetProperty("values").GetProperty(l["請購單號"]).GetString().Should().Be(number);
+            }
+            created.GetProperty("rowVersion").GetString().Should().Be(read.GetProperty("rowVersion").GetString());
+        }
+
         /// <summary>
         /// T-P60 第 1、3 步：讀得到執行紀錄、讀不到請購的人，所有出口都只看到「（無權限）」；原本看得到、權限被撤掉的人重看也一樣。
         /// 連結清單不列、篩選與排序不能用；看得到的人照顯示單號。
