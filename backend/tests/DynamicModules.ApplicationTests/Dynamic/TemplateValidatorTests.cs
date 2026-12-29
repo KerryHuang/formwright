@@ -23,7 +23,7 @@ public class TemplateValidatorTests
                 { "code": "no", "type": "autonumber", "label": { "zh-TW": "編號" }, "config": { "format": "M-{0000}" } },
                 { "code": "status", "type": "enum", "label": { "zh-TW": "狀態" },
                   "options": [ { "code": "draft", "label": { "zh-TW": "草稿" } }, { "code": "done", "label": { "zh-TW": "完成" } } ],
-                  "config": { "defaultValue": "opt_draft" } },
+                  "config": { "defaultValue": "opt_draft", "isFilterable": true } },
                 { "code": "qty", "type": "integer", "label": { "zh-TW": "數量" } },
                 { "code": "price", "type": "currency", "label": { "zh-TW": "單價" } },
                 { "code": "amount", "type": "formula", "label": { "zh-TW": "金額" },
@@ -262,6 +262,41 @@ public class TemplateValidatorTests
         m.Permissions.Should().BeEmpty();
         m.Blocks[0].Fields[0].Options.Should().BeEmpty();
         TemplateValidator.Validate(package).Should().BeEmpty();
+    }
+
+    // ───── #566：檢視篩選的可篩選檢查移到定義預覽（和建立時 ViewRules 同一條件） ─────
+
+    private static JsonNode WithViewFilter(JsonNode p, string filter)
+    {
+        Head(p)["views"]![0]!["filter"] = JsonNode.Parse(filter);
+        return p;
+    }
+
+    [Theory]
+    [InlineData("""{ "field": "qty", "op": "gt", "value": 1 }""", "qty")]
+    [InlineData("""{ "any": [ { "field": "status", "op": "eq", "value": "opt_done" }, { "all": [ { "field": "due", "op": "isEmpty" } ] } ] }""", "due")]
+    public void ViewFilter_FieldNotFilterable_ErrorNamesViewAndField_566(string filter, string code) =>
+        Validate(WithViewFilter(Base(), filter)).Should().ContainSingle()
+            .Which.Should().Be($"head: 檢視「全部」的篩選引用的欄位 {code} 沒有開啟可篩選");
+
+    [Theory]
+    [InlineData("textarea")]
+    [InlineData("attachment")]
+    public void ViewFilter_TypeWithoutFilterSupport_Error_566(string type)
+    {
+        var p = Base();
+        HeadFields(p).Add(JsonNode.Parse($$"""{ "code": "memo", "type": "{{type}}", "label": { "zh-TW": "備註" }, "config": { "isFilterable": true } }"""));
+        Validate(WithViewFilter(p, """{ "field": "memo", "op": "isEmpty" }""")).Should().ContainSingle()
+            .Which.Should().Be("head: 檢視「全部」的篩選引用的欄位 memo 型別不支援篩選");
+    }
+
+    /// <summary>反例：規則條件與彙總條件不看可篩選（Minimal 的規則引用 qty、price，彙總條件引用 kind，都沒開）。</summary>
+    [Fact]
+    public void RuleAndRollupConditions_UnfilterableFields_StillValid_566()
+    {
+        var p = Base();
+        foreach (var f in new[] { "qty", "price" }) HeadField(p, f).AsObject().ContainsKey("config").Should().BeFalse();
+        Validate(p).Should().BeEmpty();
     }
 
     [Fact]

@@ -1,7 +1,9 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Views;
+using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
 namespace DynamicModules.Application.Dynamic.TemplateService;
 
@@ -32,6 +34,22 @@ public static partial class TemplateValidator
             errors.Add($"{at}的顏色欄位 {color} 要是單選欄位");
         if (b.ColumnOrder is { } order && !RecordBoardConfig.ColumnOrders.Contains(order))
             errors.Add($"{at}的 columnOrder 只能是 count 或 title");
+    }
+
+    /// <summary>
+    /// 檢視篩選建立時用清單篩選解析（<c>ViewRules</c>，<c>ConditionUsage.ListFilter</c>）：欄位要開可篩選、型別要支援篩選（#566）。
+    /// 規則與彙總條件用 <c>ConditionUsage.Rule</c>，不看這兩項，所以只有這裡檢查。欄位不存在的由 <see cref="ValidateCondition"/> 報。
+    /// </summary>
+    private static void ValidateViewFilterFields(
+        JsonElement filter, Dictionary<string, TemplateField> fields, string at, List<string> errors)
+    {
+        if (filter.ValueKind != JsonValueKind.Object) return;
+        foreach (var code in ConditionLeaves(filter).Select(LeafField).Distinct())
+        {
+            if (code is null || !fields.TryGetValue(code, out var f)) continue;
+            if (!FieldTypeCapabilities.SupportsFilter(f.Type)) errors.Add($"{at}引用的欄位 {code} 型別不支援篩選");
+            else if (!Flag(f.Config, "isFilterable")) errors.Add($"{at}引用的欄位 {code} 沒有開啟可篩選");
+        }
     }
 
     /// <summary>同 BoardRules.CanGroupBy：分欄靠索引，單選、使用者要開篩選或排序，參照欄一律有索引。</summary>

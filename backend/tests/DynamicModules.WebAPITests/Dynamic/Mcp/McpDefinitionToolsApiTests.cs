@@ -480,6 +480,19 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
         ModuleExists("ai-cond").Should().BeTrue();
     }
 
+    /// <summary>#566：檢視篩選引用沒開可篩選的欄位，預覽就回 valid false（訊息帶模組、檢視名稱與欄位代號），不是等建立才擋。</summary>
+    [Fact]
+    public async Task Preview_ViewFilterOnUnfilterableField_Invalid_566()
+    {
+        var definition = Definition(Conditional("ai-cond", new { field = "name", op = "isNotEmpty" }, asViewFilter: true));
+
+        var preview = Ok(await Preview(definition));
+        preview.GetProperty("valid").GetBoolean().Should().BeFalse(preview.GetRawText());
+        preview.GetProperty("errors").GetProperty("cond")[0].GetString().Should().Contain("甲乙").And.Contain("name").And.Contain("可篩選");
+        (await Create(definition)).GetProperty("error").GetProperty("code").GetString().Should().Be(McpErrorCodes.Invalid);
+        ModuleExists("ai-cond").Should().BeFalse();
+    }
+
     private static object Conditional(string key, object condition, bool asViewFilter) => new
     {
         code = "cond", key, name = "條件", titleField = "name",

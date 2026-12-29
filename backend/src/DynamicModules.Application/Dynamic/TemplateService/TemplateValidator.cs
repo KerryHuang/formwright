@@ -161,7 +161,11 @@ public static partial class TemplateValidator
                 if (s.Field is null || !fields.ContainsKey(s.Field)) errors.Add($"{at}的排序欄位 {s.Field} 不存在");
                 if (s.Order is not ("asc" or "desc")) errors.Add($"{at}的排序方向必須是 asc 或 desc");
             }
-            if (v.Filter is { } filter) ValidateCondition(filter, fields, $"{at}的篩選", errors);
+            if (v.Filter is { } filter)
+            {
+                ValidateCondition(filter, fields, $"{at}的篩選", errors);
+                ValidateViewFilterFields(filter, fields, $"{at}的篩選", errors);
+            }
             ValidateViewDisplay(v, at, fields, errors);
         }
 
