@@ -47,13 +47,13 @@ public static class DemoBrand
         return DemoDrawings.Encode(px, Size, Size);
     }
 
-    /// <summary>公司名稱、Logo 與主色，還沒設的才寫。</summary>
+    /// <summary>公司名稱、Logo 與主色，還沒設的才寫；兩張 Logo 算一組，任一張設過就都不寫，免得兩種主題顯示不同公司的圖（#581）。</summary>
     public static async Task<ServiceResult?> SetIdentityAsync(BrandLogoWriter logos, ISystemSettingRepository settings, IUnitOfWork uow, CancellationToken ct)
     {
         // 直接用寫入器與設定，不走上傳指令：Demo 站的那支指令是唯讀的；檔案檢查和真的上傳是同一套
-        foreach (var variant in new[] { BrandSettings.Light, BrandSettings.Dark })
+        string[] variants = (await BrandSettings.LogoFileIdsAsync(settings, ct)).Count > 0 ? [] : [BrandSettings.Light, BrandSettings.Dark];
+        foreach (var variant in variants)
         {
-            if (await settings.GetValueAsync(BrandSettings.LogoKey(variant)!, ct) is not null) continue;
             await using var png = new MemoryStream(Logo(variant == BrandSettings.Dark));
             if ((await logos.WriteAsync(variant, png, ct)).Rejected is { } rejected) return Failed(rejected);
         }

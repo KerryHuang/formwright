@@ -12,8 +12,8 @@ export interface ThemeChoice { mode: ThemeMode | null; style: ThemeStyle | null 
 export interface ThemeBrand { hasLogoLight: boolean; hasLogoDark: boolean; primaryColor?: string | null; version: string }
 /** siteName：公司名稱（登入頁、頁首、寄信、列印）；GET /theme 沒設時省略。 */
 export interface ThemeDefaults { mode: ThemeMode; style: ThemeStyle; siteName?: string | null; brand?: ThemeBrand | null }
-/** PUT /system/theme：siteName、primaryColor 省略＝不變、""＝清除。 */
-export interface SiteThemeInput { mode: ThemeMode; style: ThemeStyle; siteName?: string; primaryColor?: string }
+/** PUT /system/theme：省略＝不變；siteName、primaryColor 的 ""＝清除。 */
+export interface SiteThemeInput { mode?: ThemeMode; style?: ThemeStyle; siteName?: string; primaryColor?: string }
 export interface MeTheme extends ThemeChoice {
   effectiveMode: ThemeMode; effectiveStyle: ThemeStyle;
   defaultMode: ThemeMode; defaultStyle: ThemeStyle; canSave: boolean;

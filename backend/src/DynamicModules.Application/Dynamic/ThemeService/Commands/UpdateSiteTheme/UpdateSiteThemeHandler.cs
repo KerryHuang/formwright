@@ -20,8 +20,8 @@ public class UpdateSiteThemeHandler(ISystemSettingRepository settings, IUnitOfWo
         var mode = ThemeOptions.NormalizeMode(request.Mode);
         var style = ThemeOptions.NormalizeStyle(request.Style);
         var errors = new Dictionary<string, string[]>();
-        if (mode is null) errors["mode"] = ["不是允許的模式"];
-        if (style is null) errors["style"] = ["不是允許的風格"];
+        if (request.Mode is not null && mode is null) errors["mode"] = ["不是允許的模式"];
+        if (request.Style is not null && style is null) errors["style"] = ["不是允許的風格"];
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
         var siteName = request.SiteName?.Trim();
         switch (MailService.SiteName.Problem(siteName))
@@ -51,9 +51,11 @@ public class UpdateSiteThemeHandler(ISystemSettingRepository settings, IUnitOfWo
             (before["primaryColor"], after["primaryColor"]) = (oldColor, color);
         }
         if (after.Count > 0) audit.Describe(before, after);
+        else if (mode is null && style is null) audit.Skip(); // 沒有改到任何設定
 
-        await settings.SetAsync(SystemSetting.ThemeDefaultMode, mode!, ct);
-        await settings.SetAsync(SystemSetting.ThemeDefaultStyle, style!, ct);
+        // 沒送的不寫：兩位管理員先後改不同項目時，不會把對方剛改的蓋回舊值（#581）
+        if (mode is not null) await settings.SetAsync(SystemSetting.ThemeDefaultMode, mode, ct);
+        if (style is not null) await settings.SetAsync(SystemSetting.ThemeDefaultStyle, style, ct);
         await uow.CommitAsync(ct);
         return ServiceResult.Success(await ThemeResolver.ReadDefaultsAsync(settings, ct));
     }

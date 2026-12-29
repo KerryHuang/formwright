@@ -216,11 +216,41 @@ public class ThemeApiTests
         other.GetProperty("effectiveStyle").GetString().Should().Be("enterprise");
     }
 
+    /// <summary>#581：null 代表不變；兩位管理員先後各改一項，彼此的值都留著，沒設過的也不會被寫成目前的出廠值。</summary>
+    [Fact]
+    public async Task PutSystem_NullKeepsTheCurrentValue()
+    {
+        using var app = new TestApp();
+        var admin = app.AsUser("admin");
+
+        (await admin.PutAsJsonAsync($"{Base}/system/theme", new { siteName = "示範科技" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        Site(app, "theme.defaultMode").Should().BeNull();
+        Site(app, "theme.defaultStyle").Should().BeNull();
+
+        (await admin.PutAsJsonAsync($"{Base}/system/theme", new { mode = "dark" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await admin.PutAsJsonAsync($"{Base}/system/theme", new { style = "airy" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await admin.PutAsJsonAsync($"{Base}/system/theme", new { siteName = "新名稱" });
+
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("mode").GetString().Should().Be("dark");
+        body.GetProperty("style").GetString().Should().Be("airy");
+        body.GetProperty("siteName").GetString().Should().Be("新名稱");
+
+        // 什麼都沒改就按儲存：成功、不多記一筆稽核
+        int Audits() { var n = 0; Db(app, db => n = db.Set<AuditLogEntry>().Count()); return n; }
+        var before = Audits();
+        (await admin.PutAsJsonAsync($"{Base}/system/theme", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+        Audits().Should().Be(before);
+        (await admin.PutAsJsonAsync($"{Base}/system/theme", new { mode = "light" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        Audits().Should().Be(before + 1);
+    }
+
     [Theory]
-    [InlineData(null, "airy")]
-    [InlineData("dark", null)]
+    [InlineData("", "airy")]
+    [InlineData("neon", null)]
+    [InlineData(null, "neon")]
     [InlineData("dark", "neon")]
-    public async Task PutSystem_NullOrInvalid_Returns400(string? mode, string? style)
+    public async Task PutSystem_Invalid_Returns400(string? mode, string? style)
     {
         using var app = new TestApp();
 

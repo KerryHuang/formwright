@@ -265,7 +265,28 @@ describe('AppearancePage', () => {
         q('style-industrial')!.click();
         await flushPromises();
         await submit();
-        expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'light', style: 'industrial' });
+        expect(api.saveSiteTheme).toHaveBeenCalledWith({ style: 'industrial' });
+      });
+
+      it('只改公司名稱：不帶模式與風格，別人剛改的全站預設不會被蓋回去（#581）', async () => {
+        api.getThemeDefaults.mockResolvedValue(site());
+        api.saveSiteTheme.mockResolvedValue(site({ siteName: '新名稱', mode: 'dark' }));
+        await mountPage();
+        await type('appearance-site-name', '新名稱');
+        await submit();
+        expect(api.saveSiteTheme).toHaveBeenCalledWith({ siteName: '新名稱' });
+      });
+
+      it('改了模式又改回來算沒改', async () => {
+        api.getThemeDefaults.mockResolvedValue(site());
+        api.saveSiteTheme.mockResolvedValue(site());
+        await mountPage();
+        modeButton('深色').click();
+        await flushPromises();
+        modeButton('淺色').click();
+        await flushPromises();
+        await submit();
+        expect(api.saveSiteTheme).toHaveBeenCalledWith({});
       });
 
       it('改回原值（或只差空白與大小寫）算沒改；只改名稱就只帶名稱', async () => {
@@ -275,9 +296,9 @@ describe('AppearancePage', () => {
         await type('appearance-site-name', '新名稱');
         await type('brand-color', ' #0e7c66 ');
         await submit();
-        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({ mode: 'light', style: 'enterprise', siteName: '新名稱' });
+        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({ siteName: '新名稱' });
         await submit(); // 已經存好，再按一次沒有改過的欄位
-        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({ mode: 'light', style: 'enterprise' });
+        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({});
       });
 
       it('離開再回來先吃舊快取：重抓後沒編輯的欄位換成新值，編輯中的保留，只送編輯過的', async () => {
@@ -298,7 +319,7 @@ describe('AppearancePage', () => {
         expect(checked('style-airy')).toBe('true');
         api.saveSiteTheme.mockResolvedValue(site({ siteName: '我改的名稱', style: 'airy' }));
         await submit();
-        expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'light', style: 'airy', siteName: '我改的名稱' });
+        expect(api.saveSiteTheme).toHaveBeenCalledWith({ siteName: '我改的名稱' });
       });
     });
 
@@ -317,7 +338,7 @@ describe('AppearancePage', () => {
         api.saveSiteTheme.mockResolvedValue({ mode: 'light', style: 'enterprise', siteName: '第一版再加字' });
         q('appearance-save')!.click();
         await flushPromises();
-        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({ mode: 'light', style: 'enterprise', siteName: '第一版再加字' });
+        expect(api.saveSiteTheme).toHaveBeenLastCalledWith({ siteName: '第一版再加字' });
       });
 
       it('上傳 Logo 的回應不蓋掉還沒存的名稱與主色', async () => {
@@ -357,9 +378,11 @@ describe('AppearancePage', () => {
       await mountPage();
       expect(q('brand-section')).toBeNull();
       expect(q('brand-load-error')!.textContent).toContain(zhTW.theme.brandLoadFailed);
+      q('style-industrial')!.click();
+      await flushPromises();
       q('appearance-save')!.click();
       await flushPromises();
-      expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'light', style: 'enterprise' });
+      expect(api.saveSiteTheme).toHaveBeenCalledWith({ style: 'industrial' });
       api.getThemeDefaults.mockResolvedValue({ mode: 'light', style: 'enterprise', siteName: '示範科技' });
       q('brand-load-retry')!.click();
       await flushPromises();

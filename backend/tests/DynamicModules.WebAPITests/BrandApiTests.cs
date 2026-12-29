@@ -384,6 +384,26 @@ public class BrandApiTests : IDisposable
         limits.GetProperty("brandLogoEdge").GetInt32().Should().Be(2000);
     }
 
+    /// <summary>#581：只設了一張 Logo 的站跑初始化指令，不補另一張示範 Logo（兩種主題會變成不同公司的圖）；其餘沒設的照常填。</summary>
+    [Theory]
+    [InlineData("light", "brand.logoDark")]
+    [InlineData("dark", "brand.logoLight")]
+    public async Task DemoIdentity_OneLogoSet_DoesNotAddTheOther(string variant, string otherKey)
+    {
+        (await Upload(_app.AsUser(), variant, LogoBytes.Png())).EnsureSuccessStatusCode();
+        using (var scope = _app.Services.CreateScope())
+        {
+            var sp = scope.ServiceProvider;
+            (await DynamicModules.Application.Dynamic.DemoService.DemoBrand.SetIdentityAsync(
+                sp.GetRequiredService<DynamicModules.Application.Dynamic.BrandService.BrandLogoWriter>(),
+                sp.GetRequiredService<DynamicModules.Domain.Repositories.Dynamic.ISystemSettingRepository>(),
+                sp.GetRequiredService<DynamicModules.Domain.Repositories.Dynamic.IUnitOfWork>(), default)).Should().BeNull();
+        }
+        Setting(otherKey).Should().BeNull();
+        Setting("brand.primaryColor").Should().Be("#0E7C66");
+        DiskFiles().Should().ContainSingle();
+    }
+
     // ---- R-05：Logo 不是孤兒 ----
 
     [Fact]

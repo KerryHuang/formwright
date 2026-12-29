@@ -44,7 +44,7 @@ function useDraft<T extends Record<string, string>>(server: () => T | null, clea
 }
 
 const error = ref('');
-const { saved, draft } = useDraft<{ mode: ThemeMode; style: ThemeStyle }>(() => {
+const { saved, draft, changes } = useDraft<{ mode: ThemeMode; style: ThemeStyle }>(() => {
   const th = me.data.value?.theme;
   return th ? { mode: th.defaultMode, style: th.defaultStyle } : null;
 });
@@ -63,7 +63,7 @@ function submit() {
   const company = identityChanges();
   if (company.primaryColor && !isHexColor(company.primaryColor)) return; // 欄位下方已經顯示格式錯誤
   error.value = '';
-  save.mutate({ mode: draft.value.mode, style: draft.value.style, ...company }, {
+  save.mutate({ ...changes(), ...company }, {
     onSuccess: () => {
       Notify.create({ type: 'positive', message: t('theme.adminSaved') });
     },
