@@ -19,14 +19,34 @@ public abstract partial class PlanReorderTests : IDisposable
     protected const string Run = "pur-reorder-run", RunLine = "pur-reorder-line", Pr = "pur-pr", PrLine = "pur-pr-line", Po = "pur-po", PoLine = "pur-po-line";
     protected const string Buyer = InventoryRig.Buyer, Manager = InventoryRig.Manager, OnlyPurchase = "sales02";
 
-    private protected readonly TestApp App = Mcp.McpTestKit.NewApp();
-    private protected readonly R Rig;
+    private protected TestApp App { get; private set; }
+    private readonly List<IDisposable> _hosts = [];
+    private protected R Rig { get; private set; }
     private InventoryRig? _inv;
     protected long Warehouse, Piece;
 
-    protected PlanReorderTests() => Rig = new R(App);
+    protected PlanReorderTests(Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? services = null)
+    {
+        App = Mcp.McpTestKit.NewApp(services: services);
+        Rig = new R(App);
+    }
 
-    public void Dispose() => App.Dispose();
+    /// <summary>換成接同一個資料庫的另一個主機（內建目錄不同，像更新程式後重新啟動）；舊主機留到測試結束才關（資料庫是它建的）。</summary>
+    private protected void SwitchTo(TestApp host)
+    {
+        _hosts.Add(App);
+        host.Clock.Fixed = App.Clock.Fixed;
+        App = host;
+        Rig = new R(host);
+        _keys.Clear();
+        _options = null;
+    }
+
+    public virtual void Dispose()
+    {
+        App.Dispose();
+        foreach (var h in Enumerable.Reverse(_hosts)) h.Dispose();
+    }
 
     private protected HttpClient Admin => Rig.Admin;
     private protected InventoryRig Inv => _inv!;
@@ -179,6 +199,8 @@ public abstract partial class PlanReorderTests : IDisposable
         var current = System.Text.Json.Nodes.JsonNode.Parse((await JsonOf(await Admin.GetAsync(url))).GetRawText())!.AsObject();
         var body = new System.Text.Json.Nodes.JsonObject();
         foreach (var name in new[] { "groups", "users", "fields", "options" }) body[name] = current[name]!.DeepClone();
+        // 明細模組的動作權限沿用表頭，只能存欄位權限
+        if (module is RunLine or PrLine or PoLine or "master-item-uom") (body["groups"], body["users"]) = (new System.Text.Json.Nodes.JsonArray(), new System.Text.Json.Nodes.JsonArray());
         foreach (var list in new[] { body["groups"]!.AsArray(), body["fields"]!.AsArray() })
             foreach (var row in list.Where(x => x!["groupId"]?.GetValue<long>() == group).ToList()) list.Remove(row);
         if (actions.Length > 0)
