@@ -25,7 +25,7 @@ public class UpdateRecordHandler(
     IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
     LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow,
     StateEditGate stateEdit, ISystemIdentity system, RecordEditAccess editAccess, Common.Behaviors.WriteResponseRefresh refreshResponse,
-    PlanService.PlanRunGuard planRuns)
+    PlanService.PlanRunGuard planRuns, PlanService.PlanOutputText planOutputs)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -207,7 +207,7 @@ public class UpdateRecordHandler(
                     false, after)
             })
             : done);
-        return ServiceResult.Success(await scales.WithAmountScalesAsync(module, record, record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
+        return ServiceResult.Success(await scales.WithAmountScalesAsync(module, record, (await planOutputs.ApplyAsync(module, perms, [record], [record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))], ct))[0]
             with
             {
                 Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),

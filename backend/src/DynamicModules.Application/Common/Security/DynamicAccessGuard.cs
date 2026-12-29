@@ -6,7 +6,8 @@ namespace DynamicModules.Application.Common.Security;
 
 public class DynamicAccessGuard(
     ICurrentUser user, IProgramRepository programs, IPermissionRepository permissions, ISystemIdentity system,
-    FieldLocks locks, RollupSourceMasks sources, IModuleRepository modules, IRecordRepository records, IAppRepository apps)
+    FieldLocks locks, RollupSourceMasks sources, IModuleRepository modules, IRecordRepository records, IAppRepository apps,
+    Dynamic.PlanService.PlanReadMask planMask)
     : IDynamicAccessGuard
 {
     /// <summary>事件效果的系統身分：所有動作、不限資料範圍、沒有隱藏或唯讀欄位（設計 §4.2）。</summary>
@@ -28,7 +29,7 @@ public class DynamicAccessGuard(
         var (ok, mask) = await sources.LoadAsync(module, inputs, user.UserId, ct);
         if (!ok) return Deny();
         var effective = PermissionResolver.Resolve(module, inputs, null, mask, action);
-        return effective.Can(action) ? new AccessResult(await locks.ApplyAsync(module, effective, ct), null) : Deny();
+        return effective.Can(action) ? new AccessResult(await planMask.ApplyAsync(module, await locks.ApplyAsync(module, effective, ct), this, ct), null) : Deny();
     }
 
     public async Task<AccessResult> AuthorizeDetailAsync(Module parent, Module child, PermissionAction action, CancellationToken ct)
@@ -55,7 +56,7 @@ public class DynamicAccessGuard(
         var (ok, mask) = await sources.LoadAsync(child, PermissionResolver.DetailInputs(parentInputs, childInputs), user.UserId, ct, root: parent);
         if (!ok) return Deny();
         var effective = PermissionResolver.ResolveDetail(parent, child, parentInputs, childInputs, action, mask);
-        return effective.Can(action) ? new AccessResult(await locks.ApplyAsync(child, effective, ct), null) : Deny();
+        return effective.Can(action) ? new AccessResult(await planMask.ApplyAsync(child, await locks.ApplyAsync(child, effective, ct), this, ct), null) : Deny();
     }
 
     private HashSet<long>? _masterModuleIds;

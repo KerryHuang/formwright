@@ -16,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.PlanService;
 /// <see cref="ClosedByChange"/> 表示因為計畫內容變更而自動關閉；<see cref="RanToday"/> 是今天的排程已經跑過（成功或失敗都算，手動執行不算）。
 /// </summary>
 public sealed record PlanSettingResponse(
-    string Key, string AppName, string Name, bool AppOpen, string? ModuleKey, string? ModuleName, bool Schedulable, bool Active, string? Time, string? DefaultTime,
+    string Key, string AppName, string Name, string? Action, bool AppOpen, string? ModuleKey, string? ModuleName, bool Schedulable, bool Active, string? Time, string? DefaultTime,
     string? RunAsUserId, string? RunAsName, bool RunAsInactive, bool ClosedByChange, DateOnly? LastRunDate, string? LastResult, bool RanToday, string? RowVersion);
 
 /// <summary>全部已安裝的計畫與排程設定，附可以指定成執行身分的使用者（啟用中的）。</summary>
@@ -100,7 +100,7 @@ public sealed class PlanSettingHandlers(
             var s = settings.GetValueOrDefault(key);
             var log = app.Modules.FirstOrDefault(m => m.Code == decl.RunLog.Module) is { } member ? await modules.GetByIdAsync(member.ModuleId, includeChildren: false, ct) : null;
             var runAs = s?.RunAsUserId is { } id ? users.GetValueOrDefault(id) : null;
-            result.Add(new PlanSettingResponse(key, app.NameI18n.Resolve(lc), decl.Name.Resolve(lc), app.Status == AppStatus.Open, log?.Key, log?.NameI18n.Resolve(lc),
+            result.Add(new PlanSettingResponse(key, app.NameI18n.Resolve(lc), decl.Name.Resolve(lc), decl.Action?.Resolve(lc), app.Status == AppStatus.Open, log?.Key, log?.NameI18n.Resolve(lc),
                 decl.Schedule is not null, s?.Active ?? false, s?.Time, decl.Schedule?.Time, s?.RunAsUserId, runAs?.DisplayName ?? s?.RunAsUserId,
                 s?.RunAsUserId is not null && runAs is not { IsActive: true }, s?.ClosedByChange ?? false, s?.LastRunDate, s?.LastResult, s?.LastRunDate >= time.Today, s?.RowVersion));
         }

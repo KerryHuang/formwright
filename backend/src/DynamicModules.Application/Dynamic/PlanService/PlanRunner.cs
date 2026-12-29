@@ -31,6 +31,9 @@ public class PlanRunner(
     IRequestHandler<CreateRecordRequest, ServiceResult> create, ReferenceValidator references, ICurrentUser user, ISystemIdentity system,
     IUnitOfWork uow, IMessageCatalog messages, RequestLocale locale, CachedSystemPolicy systemPolicy)
 {
+    /// <summary>條件引用的欄位或選項已失效。</summary>
+    private sealed class BrokenConditionException : Exception;
+
     /// <summary>一個對象的計算結果；列進紀錄的才會有。</summary>
     private sealed class Line
     {
@@ -87,6 +90,10 @@ public class PlanRunner(
         {
             return (null, PlanMessages.IndexIncomplete(supply.First(s => s.IsBalance).Module?.NameI18n ?? plan.App.NameI18n));
         }
+        catch (BrokenConditionException)
+        {
+            return (null, PlanMessages.Unavailable(plan.Subject.NameI18n));
+        }
     }
 
     // ---- 計算 ----
@@ -99,7 +106,7 @@ public class PlanRunner(
             if (when is not { } json) return _ => true;
             var parsed = ConditionParser.Parse(json, plan.Subject, registry, ConditionUsage.Rule, userIds);
             // 條件引用的欄位或選項失效：不能當成立也不能當不成立（會少列或多買），整次不執行
-            if (parsed.Node is not { } node) throw new InvalidOperationException($"計畫 {plan.Key} 的條件無法解析");
+            if (parsed.Node is not { } node) throw new BrokenConditionException();
             return values => ConditionEvaluator.Evaluate(node, values, registry, time.Today);
         }
         var where = Condition(plan.Where);
@@ -257,7 +264,7 @@ public class PlanRunner(
     /// <summary>帶參照值：對方已不符合目標欄位的守衛（例：已停用）就留空，由人補，不讓整次執行失敗。</summary>
     private async Task<JsonElement?> CarriedAsync(PlanSetField set, JsonElement? value, CancellationToken ct) =>
         set.To.Type == FieldType.Reference && PlanJson.RefId(value) is { } id
-        && await references.RejectedByGuardAsync(set.To, id.ToString(CultureInfo.InvariantCulture), ct) ? null : value;
+        && (await references.RejectedByGuardAsync(set.To, id.ToString(CultureInfo.InvariantCulture), ct)).Rejected ? null : value;
 
     /// <summary>
     /// 產出存不進去：一律 409、代碼 PlanOutputRejected。原因是執行者自己權限內的驗證訊息，手動執行時附上；

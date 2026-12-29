@@ -17,7 +17,8 @@ namespace DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords
 public class ExportRecordsHandler(
     IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, FieldTypeRegistry registry,
     IBusinessTime time, IDynamicAccessGuard guard, ReferenceResolver resolver, ExportOptions options, PolicyService.CachedSystemPolicy policy,
-    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ConditionViewerSource viewers, ScaleFromResolver scales)
+    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ConditionViewerSource viewers,
+    ScaleFromResolver scales, PlanService.PlanOutputText planOutputs)
     : IRequestHandler<ExportRecordsRequest, ServiceResult>
 {
     private const string CsvType = "text/csv; charset=utf-8";
@@ -55,12 +56,13 @@ public class ExportRecordsHandler(
         var display = policy.Display(locale, messages);
         var fields = module.Blocks.OrderBy(b => b.Sequence).ThenBy(b => b.Id)
             .SelectMany(b => b.Fields.OrderBy(f => f.Sequence).ThenBy(f => f.Id))
-            .Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToList();
+            .Where(f => f.Status == FieldStatus.Active && perms.CanShow(f)).ToList();
         var userNames = (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, u => u.DisplayName);
         var refs = await resolver.ResolveAsync(module, perms, items, ct);
 
         var header = fields.Select(f => f.LabelI18n.Resolve(lc)).ToList();
-        var parsed = items.Select(r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson))).ToList();
+        var composed = await planOutputs.ForAsync(module, perms, items, ct, lc);
+        var parsed = items.Select(r => (Record: r, Values: PlanService.PlanOutputText.Visible(RecordValueProcessor.Parse(r.ValuesJson), module, perms, composed.GetValueOrDefault(r.Id)))).ToList();
         var stamp = time.Now.ToString("yyyyMMdd-HHmm");
         // 有位數來源的金額照每筆的位數補零（#532）：CSV 只改小數位（不加千分位），xlsx 仍是數值、只設格式
         var shownKeys = new HashSet<string>(fields.Select(f => f.Key));

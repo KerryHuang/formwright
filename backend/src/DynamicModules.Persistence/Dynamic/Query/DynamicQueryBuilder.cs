@@ -84,7 +84,8 @@ public static class DynamicQueryBuilder
         }
         if (q.OriginRecordId is { } origin)
         {
-            where.Append(" AND EXISTS (SELECT 1 FROM \"Dynamic_EventFact\" f WHERE f.\"TargetRecordId\" = r.\"Id\" AND f.\"SourceRecordId\" = @origin)");
+            where.Append(" AND (EXISTS (SELECT 1 FROM \"Dynamic_EventFact\" f WHERE f.\"TargetRecordId\" = r.\"Id\" AND f.\"SourceRecordId\" = @origin)"
+                + " OR EXISTS (SELECT 1 FROM \"Dynamic_PlanOutput\" po WHERE po.\"OutputRecordId\" = r.\"Id\" AND po.\"RunRecordId\" = @origin))");
             ctx.Parameters.Add("origin", origin);
         }
         if (q.Keyword is not null)

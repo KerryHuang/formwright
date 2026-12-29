@@ -155,7 +155,7 @@ public class AddFieldHandler(
         field.Key = $"f_{field.Id}";
         int? preserved = null;
         if (request.Type == FieldType.Formula)
-            preserved = await FormulaRecalc.RecalculateAsync(module, records, registry, rollups, loader, time.Today, ct, locks, modules);
+            preserved = await FormulaRecalc.RecalculateAsync(module, records, registry, rollups, loader, time.Today, ct, locks, modules, field);
         else if (request.Type == FieldType.Rollup)
             preserved = await rollups.RecalculateModuleAsync(module, time.Today, ct);
         module.TouchVersion(user.UserId, now);

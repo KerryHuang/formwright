@@ -34,6 +34,10 @@ public record ModuleSchemaResponse(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<PeriodLockService.PeriodLockSchemaDto>? PeriodLocks { get; init; }
 
+    /// <summary>計畫的執行紀錄（s4p4 K-06）：新增＝執行，只有備註可以填；明細與其他欄位由計畫寫入。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SchemaPlanRun? Plan { get; init; }
+
     /// <summary>ETag 用的版本：表頭 Version 接上每個明細模組的 Version（依 Key 排序），以 . 串接；不序列化。</summary>
     [JsonIgnore]
     public string ETagVersion { get; init; } = Version.ToString();
@@ -42,6 +46,11 @@ public record ModuleSchemaResponse(
     [JsonIgnore]
     public string PermHash { get; init; } = "";
 }
+
+/// <param name="NoteFieldKey">唯一可以手改的欄位；宣告失效時 null（什麼都不能填）。</param>
+/// <param name="Action">手動執行的按鈕文字；<paramref name="Hint"/> 是執行前的說明。套件沒寫就省略，前端用通用文字。</param>
+/// <param name="PrimaryKeys">畫面窄時結果明細要留著的欄位，其餘收進展開區。</param>
+public record SchemaPlanRun(string? NoteFieldKey, I18nText? Action, I18nText? Hint, List<string> PrimaryKeys);
 
 /// <summary>狀態機：狀態值是 opt_&lt;id&gt;；Transitions 只列目前使用者能做的轉移（預覽為全部）。前端只用來縮小選項，後端另外強制。</summary>
 public record SchemaWorkflow(string StatusFieldKey, string InitialState, List<SchemaWorkflowState> States, List<SchemaWorkflowTransition> Transitions);

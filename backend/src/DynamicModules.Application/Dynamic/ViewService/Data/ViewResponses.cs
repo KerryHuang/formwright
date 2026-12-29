@@ -50,7 +50,9 @@ public static class ViewMapper
             return kept;
         }
 
-        var columns = Keep(v.Columns, id => id, Active);
+        // 只顯示組好文字的欄位（計畫執行紀錄的產出單號）可以當欄位，不能篩選與排序
+        bool Shown(long id) => fields.TryGetValue(id, out var f) && f.Status == FieldStatus.Active && p.CanShow(f);
+        var columns = Keep(v.Columns, id => id, Shown);
         var sort = Keep(v.Sort, s => s.Field, Sortable);
         JsonElement? filter = null;
         if (v.Filter is { } raw)

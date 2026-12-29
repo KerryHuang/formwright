@@ -132,7 +132,7 @@ public class PlanAccess(IDynamicAccessGuard guard, PlanDependencies dependencies
         foreach (var read in reads)
         {
             if (read.Header is { } h && !await usable(h) || !await usable(read.Module)) continue;
-            if (await UnreadableAsync(read, ct) is { } denied) Need(denied, MessageText.PlanActionRead);
+            if (await UnreadableAsync(guard, read, ct) is { } denied) Need(denied, MessageText.PlanActionRead);
         }
         foreach (var o in plan.Outputs)
         {
@@ -149,7 +149,7 @@ public class PlanAccess(IDynamicAccessGuard guard, PlanDependencies dependencies
     private static bool Writable(EffectivePermissions p, Field f) => p.CanWrite(f) || p.CanSee(f) && p.Frozen.ContainsKey(f.Id);
 
     /// <summary>讀不完整時回要指名的模組：沒有讀取權、資料範圍不是全部、或用到的欄位有隱藏的。表頭被拒就不再列明細。</summary>
-    public async Task<Module?> UnreadableAsync(PlanRead read, CancellationToken ct)
+    public static async Task<Module?> UnreadableAsync(IDynamicAccessGuard guard, PlanRead read, CancellationToken ct)
     {
         var root = read.Header ?? read.Module;
         if ((await guard.AuthorizeAsync(root, PermissionAction.Read, ct)).Permissions is not { Records.IsAll: true } header) return root;

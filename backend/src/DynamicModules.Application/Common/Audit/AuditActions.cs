@@ -154,6 +154,8 @@ public static class AuditActions
         new("app.integrationDisable", App, W),
         new("app.integrationRetry", App, W),
         new("app.groupMap", App, H),
+        // 計畫排程（s4p4 K-07）：開關、時間與執行身分
+        new("plan.schedule", App, W),
         // 維運
         new("ops.retention.purge", Ops, W),
         new("healthCheck.update", Ops, W),

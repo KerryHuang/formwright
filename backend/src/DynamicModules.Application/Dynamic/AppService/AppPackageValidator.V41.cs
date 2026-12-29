@@ -39,6 +39,8 @@ public static partial class AppPackageValidator
             if (!CodePattern().IsMatch(plan.Code ?? "")) errors.Add($"{at}.code: 代號格式不對");
             else if (!codes.Add(plan.Code!)) errors.Add($"{at}.code: 重複");
             CheckAllLocales(plan.Name, $"{at}.name", errors, p.FormatVersion);
+            if (plan.Action is not null) CheckAllLocales(plan.Action, $"{at}.action", errors, p.FormatVersion);
+            if (plan.Hint is not null) CheckAllLocales(plan.Hint, $"{at}.hint", errors, p.FormatVersion);
             if (plan.Kind != PlanKinds.Reorder) errors.Add($"{at}.kind: 只能是 {PlanKinds.Reorder}");
             if (plan.Subject?.Module is null || plan.RunLog?.Header is null || plan.RunLog.Columns is null || plan.RunLog.Results is null
                 || plan.RunLog.Module is null || plan.RunLog.Lines is null || plan.RunLog.Columns.Supply is null)

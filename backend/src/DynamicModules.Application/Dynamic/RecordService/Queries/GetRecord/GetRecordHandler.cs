@@ -17,7 +17,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
     IRecordAmendmentRepository amendments, IPermissionRepository permissions,
     References.ReferenceLockStage referenceLocks, Dynamic.EventService.RecordOrigin origin, AllocationService.DueMarks dueMarks,
     LookupHints hints, PeriodLockService.PeriodLockIndex periodLocks, WorkflowService.StateEditGate stateEdit, RecordEditAccess editAccess,
-    ScaleFromResolver scales)
+    ScaleFromResolver scales, PlanService.PlanOutputText planOutputs)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -56,7 +56,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
             ? await resolver.ResolveAsync(module, p, [record], ct)
             : await resolver.ResolveAsync(module, p, [record], referenceAccess, ct);
         var loss = new ScopeLoss();
-        var response = record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id))
+        var response = (await planOutputs.ApplyAsync(module, p, [record], [record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id))], ct))[0]
             with
             {
                 Details = await details.ReadAsync(module, record, PermissionAction.Read, ct,
@@ -73,6 +73,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                     ? new PeriodLockService.PeriodLockRecordDto(locked.Hit.Group.Code, locked.Hit.Group.NameI18n, locked.Hit.Group.LockedThrough!.Value, locked.Header is not null)
                     : null,
                 Hints = await hints.ForAsync(module, RecordValueProcessor.Parse(record.ValuesJson), p, ct),
+                PlanOutputs = await planOutputs.LinksAsync(module, p, record.Id, ct),
                 // 狀態的可修改群組（gr1 設計 §7.1）：後端算好，前端不自己推群組與範圍；有修改權或刪除權、被鎖時才帶（S-02），只是旗標、不帶狀態或原因（P1-05）
                 StateEditLocked = !granted && (p.Can(PermissionAction.Edit) || p.Can(PermissionAction.Delete)) && await stateEdit.LockedAsync(module, record, ct) ? true : null,
                 // 編輯等級（fl1 I-17）：後端算好、只給等級不帶原因；沒有修改權、簽核臨時讀取不給（審查 R5、R6）

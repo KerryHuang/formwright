@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 /// </summary>
 public static class AppCatalogChecks
 {
-    public static List<string> Run(IReadOnlyList<AppPackageData> packages) => [.. PartnerSymbols(packages), .. EventCycles(packages), .. LockReferences(packages)];
+    public static List<string> Run(IReadOnlyList<AppPackageData> packages) => [.. PartnerSymbols(packages), .. EventCycles(packages), .. LockReferences(packages), .. PlanBalances(packages)];
 
     /// <summary>
     /// 整合引用的夥伴東西要在夥伴套件裡找得到：with[].modules、欄位 refTarget.key 指向的模組、事件寫入或讀取的欄位（&lt;appId&gt;/模組.欄位），
@@ -57,6 +57,18 @@ public static class AppCatalogChecks
                         yield return $"{owner.Manifest.Id} 的整合 {integration.Code} 引用了 {split.App} 沒有的欄位：{symbol}";
                 }
             }
+    }
+
+    /// <summary>計畫引用夥伴的餘額（s4p D-56）：夥伴在目錄裡時，那個模組要真的是有餘額的帳；執行時才發現的話，補貨會整次不能執行。</summary>
+    private static IEnumerable<string> PlanBalances(IReadOnlyList<AppPackageData> packages)
+    {
+        var byId = packages.ToDictionary(p => p.Manifest.Id);
+        foreach (var owner in packages)
+            foreach (var plan in owner.Plans ?? [])
+                foreach (var balance in plan.Supply.Select(s => s.Balance).OfType<string>())
+                    if (AppPackageValidator.SplitPartner(balance) is { } split && byId.TryGetValue(split.App, out var partner)
+                        && partner.Ledgers.FirstOrDefault(l => l.Module == split.Remainder)?.Balance is null)
+                        yield return $"{owner.Manifest.Id} 的計畫 {plan.Code} 引用了 {split.App} 沒有餘額的模組：{balance}";
     }
 
     /// <summary>

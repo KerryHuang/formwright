@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.SchemaService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
@@ -38,6 +39,9 @@ public sealed record ResolvedPlan(
     string Key, App App, AppPlan Decl, Module Subject, JsonElement? Where, Field Threshold, Field? Lot,
     IReadOnlyList<PlanSource> Supply, IReadOnlyList<PlanOutputDef> Outputs, IReadOnlyList<(JsonElement? When, string Result)> Otherwise, PlanRunLog Log);
 
+/// <summary>執行紀錄裡依讀者遮住的欄位 Id：各來源的供給、供給合計、產出單號（表頭與明細）。</summary>
+public sealed record PlanLogFields(IReadOnlyDictionary<string, long> Supply, long Total, IReadOnlySet<long> Outputs);
+
 /// <summary>Plan 是 null 時 Broken 是失效的東西所屬模組（或應用程式）的名稱，給「需要先開啟」的訊息用。</summary>
 public sealed record PlanResolution(ResolvedPlan? Plan, Domain.ValueObjects.I18nText? Broken);
 
@@ -70,6 +74,32 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules)
     }
 
     private readonly Dictionary<string, string?> _notes = [];
+
+    /// <summary>執行紀錄頁要的資訊；宣告不在了照樣回（不能填任何欄位），畫面才不會退回一般的新增表單。</summary>
+    public async Task<SchemaPlanRun> RunInfoAsync(string planKey, CancellationToken ct)
+    {
+        var found = (await DeclaredAsync(ct)).FirstOrDefault(p => p.Key == planKey);
+        if (found.App is not { } app) return new SchemaPlanRun(null, null, null, []);
+        var fields = (await apps.GetBindingsAsync(app.Id, ct)).Fields;
+        var c = found.Decl.RunLog.Columns;
+        return new SchemaPlanRun(await NoteKeyAsync(planKey, ct), found.Decl.Action, found.Decl.Hint,
+            new[] { c.Subject, c.Total, c.UnitQty ?? c.Qty, c.Unit, c.Result }.OfType<string>().Where(fields.ContainsKey).Select(s => $"f_{fields[s]}").ToList());
+    }
+
+    /// <summary>執行紀錄裡要依讀者遮住的欄位；宣告或任何一欄對不到回 null（呼叫端全部遮住）。不解析整個計畫：計畫失效時舊紀錄照樣要遮。</summary>
+    public async Task<PlanLogFields?> LogFieldsAsync(string planKey, CancellationToken ct)
+    {
+        var found = (await DeclaredAsync(ct)).FirstOrDefault(p => p.Key == planKey);
+        if (found.App is not { } app) return null;
+        var fields = (await apps.GetBindingsAsync(app.Id, ct)).Fields;
+        var log = found.Decl.RunLog;
+        var supply = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var (code, symbol) in log.Columns.Supply)
+            if (fields.TryGetValue(symbol, out var id)) supply[code] = id;
+            else return null;
+        return fields.TryGetValue(log.Columns.Total, out var total) && fields.TryGetValue(log.Columns.Output, out var output) && fields.TryGetValue(log.Header.Outputs, out var outputs)
+            ? new PlanLogFields(supply, total, new HashSet<long> { output, outputs }) : null;
+    }
 
     public async Task<PlanResolution> ResolveAsync(App app, AppPlan decl, IReadOnlyList<App> appList, CancellationToken ct)
     {

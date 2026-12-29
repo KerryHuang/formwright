@@ -24,7 +24,7 @@ public class PrintRecordHandler(
     IModuleRepository modules, IRecordRepository records, IPrintTemplateRepository templates, IDynamicAccessGuard guard,
     ReferenceResolver resolver, IPermissionRepository permissions, IBusinessTime time, ApprovalService.ApprovalReadGrant grant,
     PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ScaleFromResolver scaleFrom,
-    ISystemSettingRepository settings)
+    ISystemSettingRepository settings, PlanService.PlanOutputText planOutputs)
     : IRequestHandler<PrintRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(PrintRecordRequest request, CancellationToken ct)
@@ -61,7 +61,8 @@ public class PrintRecordHandler(
         var userNames = (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, u => u.DisplayName);
 
         var refs = await resolver.ResolveAsync(module, effective, [record], ct);
-        var headerValues = RecordValueProcessor.Parse(record.ValuesJson);
+        var headerValues = PlanService.PlanOutputText.Visible(RecordValueProcessor.Parse(record.ValuesJson), module, effective,
+            (await planOutputs.ForAsync(module, effective, [record], ct, lc)).GetValueOrDefault(record.Id));
         var visible = VisibleFields(module, effective);
         var headerScales = await ScalesAsync(module, visible, headerValues, null, ct);
         var titleVisible = module.TitleFieldId is not null && module.TitleFieldIds().All(id => visible.Values.Any(f => f.Id == id));
@@ -101,10 +102,11 @@ public class PrintRecordHandler(
             var rowsScope = holderScope.UnderParent(link);
             var rows = loss.Rows(await records.ListByRefInScopeAsync(link.Id, holderId.ToString(), rowsScope, ct));
             var rowRefs = await resolver.ResolveAsync(loop.Module, loop.Perms, rows, ct);
+            var composed = await planOutputs.ForAsync(loop.Module, loop.Perms, rows, ct, lc);
             var result = new List<PrintRow>();
             foreach (var r in rows)
             {
-                var values = RecordValueProcessor.Parse(r.ValuesJson);
+                var values = PlanService.PlanOutputText.Visible(RecordValueProcessor.Parse(r.ValuesJson), loop.Module, loop.Perms, composed.GetValueOrDefault(r.Id));
                 var shown = rowRefs.GetValueOrDefault(r.Id);
                 var scales = await ScalesAsync(loop.Module, loop.Visible, values, headerValues, ct);
                 var children = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
@@ -157,7 +159,7 @@ public class PrintRecordHandler(
     }
 
     private static Dictionary<string, Field> VisibleFields(Module module, EffectivePermissions perms) =>
-        module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToDictionary(f => f.Key);
+        module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && perms.CanShow(f)).ToDictionary(f => f.Key);
 
     /// <summary>金額欄位的位數來源（ScaleFrom，例如單據幣別的金額位數）：解析不到的欄位沿用欄位自己的位數。</summary>
     private async Task<Dictionary<string, int>?> ScalesAsync(

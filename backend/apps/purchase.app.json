@@ -2851,6 +2851,18 @@
         "th": "การเติมสต็อกขั้นต่ำ",
         "vi": "Bổ sung tồn kho an toàn"
       },
+      "action": {
+        "zh-TW": "立即檢查",
+        "en-US": "Check now",
+        "th": "ตรวจสอบทันที",
+        "vi": "Kiểm tra ngay"
+      },
+      "hint": {
+        "zh-TW": "執行的人除了「採購人員」或「採購主管」，還要在「庫存採購」群組。有需要補的品項才會產生請購單草稿。",
+        "en-US": "Whoever runs this needs the “Inventory buyer” group as well as “Purchasing staff” or “Purchasing manager”. A draft purchase requisition is created only when something needs replenishing.",
+        "th": "ผู้ดำเนินการต้องอยู่ในกลุ่ม “ฝ่ายจัดซื้อคลังสินค้า” นอกเหนือจาก “พนักงานการจัดซื้อ” หรือ “ผู้จัดการการจัดซื้อ” ระบบจะสร้างใบขอซื้อฉบับร่างเฉพาะเมื่อมีรายการที่ต้องเติม",
+        "vi": "Người thực hiện phải thuộc nhóm “Mua hàng Kho hàng”, ngoài “Nhân viên Mua hàng” hoặc “Quản lý Mua hàng”. Chỉ tạo phiếu đề nghị mua nháp khi có mặt hàng cần bổ sung."
+      },
       "kind": "reorder",
       "subject": {
         "module": "item/item",

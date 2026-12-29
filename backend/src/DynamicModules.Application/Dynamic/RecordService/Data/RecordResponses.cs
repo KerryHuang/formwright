@@ -60,6 +60,10 @@ public record DynamicRecordResponse(
     /// </summary>
     public string? EditAccess { get; init; }
 
+    /// <summary>計畫執行產生、還在而且讀者看得到的單據（s4p4 §8.3）；不是計畫的執行紀錄時省略。只有單筆讀取會填。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PlanService.PlanOutputLink>? PlanOutputs { get; init; }
+
     /// <summary>可補連動而且讀者有權補的整合事件（s2e §4.14）；沒有時是 null。只有單筆讀取會填。</summary>
     public IReadOnlyList<EventService.CatchUp.CatchUpOption>? CatchUp { get; init; }
 

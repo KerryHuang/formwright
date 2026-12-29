@@ -33,6 +33,13 @@ public sealed record EffectivePermissions(
     public IReadOnlyDictionary<long, FieldLock> Frozen { get; init; } = new Dictionary<long, FieldLock>();
 
     /// <summary>
+    /// 原值對讀者隱藏、但可以顯示依讀者組好的文字的欄位（計畫執行紀錄的產出單號，s4p 設計 U-47）：同時在 <see cref="HiddenFieldIds"/> 裡，
+    /// 所以沒特別處理的出口一律當看不到；列出欄位的地方用 <see cref="CanShow"/>，值由 <c>PlanOutputText</c> 給。
+    /// </summary>
+    public IReadOnlySet<long> ComposedFieldIds { get; init; } = new HashSet<long>();
+    public bool CanShow(Field f) => CanSee(f) || ComposedFieldIds.Contains(f.Id);
+
+    /// <summary>
     /// 同時受另一個動作的有效權限限制：範圍物件取交集、範圍標籤取較窄（不可比較取本人），隱藏與唯讀欄位取聯集；動作與凍結照本身。
     /// 共用主檔模組的範圍逐動作不同（設計 §6），列印與匯出要同時符合讀取與列印匯出的範圍（審查必修 2）；一般模組兩者相同，結果不變。
     /// </summary>
@@ -45,6 +52,7 @@ public sealed record EffectivePermissions(
             Scope = label, Records = Records.And(other.Records),
             HiddenFieldIds = HiddenFieldIds.Union(other.HiddenFieldIds).ToHashSet(),
             ReadOnlyFieldIds = ReadOnlyFieldIds.Union(other.ReadOnlyFieldIds).ToHashSet(),
+            ComposedFieldIds = ComposedFieldIds.Intersect(other.ComposedFieldIds).ToHashSet(),
             Hash = Hash == other.Hash ? Hash : Hash + other.Hash
         };
     }

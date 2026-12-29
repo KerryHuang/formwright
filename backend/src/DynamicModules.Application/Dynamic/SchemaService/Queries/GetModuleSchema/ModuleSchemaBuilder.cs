@@ -1,6 +1,7 @@
 using DynamicModules.Domain.Authorization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -24,7 +25,7 @@ namespace DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSche
 public class ModuleSchemaBuilder(
     IModuleRepository modules, FieldTypeRegistry registry, ReferenceProviderRegistry providers, ILedgerRepository ledgers,
     IConversionRepository conversions, IEventRepository events, ICheckRepository checks, IDynamicAccessGuard guard, IAppRepository apps,
-    PeriodLockService.PeriodLockIndex periodLockIndex, StructureService.StructureCatalog structures)
+    PeriodLockService.PeriodLockIndex periodLockIndex, StructureService.StructureCatalog structures, PlanService.PlanCatalog plans)
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
@@ -79,19 +80,25 @@ public class ModuleSchemaBuilder(
             .Where(st => new[] { st.Output, st.Base, st.Date, st.Status }.All(f => visible.Contains(f.Id))).Select(st => st.Code).ToList();
         if (structureCodes.Count > 0) etagVersion += ".st" + string.Join("-", structureCodes);
 
+        // 計畫的執行紀錄（s4p4 K-06）：宣告在應用程式上，升版改按鈕文字或說明不會升模組版本，內容併進版本字串
+        var plan = module.PlanKey is { } planKey && !ModuleRelations.IsDetail(module) ? await plans.RunInfoAsync(planKey, ct) : null;
+        if (plan is not null)
+            etagVersion += ".run" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(plan)))[..8].ToLowerInvariant();
+
         var closed = module.Status == ModuleStatus.Closed;
         var ledger = await ledgers.IsLedgerModuleAsync(module.Id, ct);
         var allocation = ledger && (await ledgers.GetByModuleAsync(module.Id, ct))?.Definition.Allocation is not null;
         return new ModuleSchemaResponse(
             module.Key, module.ProgramCode, module.NameI18n, module.Icon, titleKey, module.Version, blocks,
             new SchemaPermissions(p.Can(PermissionAction.Read), !closed && p.Can(PermissionAction.Add), !closed && !ledger && p.Can(PermissionAction.Edit),
-                !closed && !ledger && p.Can(PermissionAction.Delete), p.Can(PermissionAction.PrintExport), p.Can(PermissionAction.Pricing)), rules, module.Kind, module.HostEntityKey,
+                !closed && !ledger && module.PlanKey is null && p.Can(PermissionAction.Delete), p.Can(PermissionAction.PrintExport), p.Can(PermissionAction.Pricing)), rules, module.Kind, module.HostEntityKey,
             details, workflow, closed, ledger, module.TitleTemplate is not null, module.TasksEnabled,
             module.Workflow?.Transitions.Any(t => t.Approval is { Required: true }) == true)
         {
             PermHash = permHash, ETagVersion = etagVersion + (module.Copy is { Enabled: true } ? ".cp" : ""), Allocation = allocation, FeedTarget = feedTarget,
             CanCopy = module.Copy is { Enabled: true } && !closed && p.Can(PermissionAction.Read) && p.Can(PermissionAction.Add),
             Structures = structureCodes.Count > 0 ? structureCodes : null,
+            Plan = plan,
             PeriodLocks = periodLocks.Count > 0 ? periodLocks : null,
         };
     }
@@ -119,7 +126,7 @@ public class ModuleSchemaBuilder(
         var blocks = module.Blocks
             .OrderBy(b => b.Sequence).ThenBy(b => b.Id)
             .Select(b => new SchemaBlock(b.Id, b.LabelI18n, b.Collapsed, b.Columns,
-                b.Fields.Where(f => f.Status == FieldStatus.Active && f.Id != excludeFieldId && p.CanSee(f))
+                b.Fields.Where(f => f.Status == FieldStatus.Active && f.Id != excludeFieldId && p.CanShow(f))
                     .OrderBy(f => f.Sequence).ThenBy(f => f.Id)
                     .Select(f => ToSchemaField(f, p, references.GetValueOrDefault(f.Id))).ToList()))
             .Where(b => b.Fields.Count > 0)
@@ -400,7 +407,9 @@ public class ModuleSchemaBuilder(
 
     private static SchemaField ToSchemaField(Field f, EffectivePermissions p, SchemaReference? reference) =>
         new(f.Id, f.Key, f.Type, f.LabelI18n,
-            p.CanWrite(f) || f.Config.ReadOnly ? f.Config : f.Config with { ReadOnly = true },
+            // 只顯示組好文字的欄位沒有原值可查：不能篩選與排序
+            !p.CanSee(f) ? f.Config with { ReadOnly = true, IsFilterable = false, IsSortable = false }
+                : p.CanWrite(f) || f.Config.ReadOnly ? f.Config : f.Config with { ReadOnly = true },
             f.Options.OrderBy(o => o.Sequence).ThenBy(o => o.Id)
                 .Select(o => new SchemaOption($"opt_{o.Id}", o.LabelI18n, o.Color,
                     o.Active && !p.UnselectableOptionIds.Contains(o.Id))).ToList(),

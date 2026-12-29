@@ -162,7 +162,43 @@ public abstract partial class PlanReorderTests : IDisposable
         return R.Text(text);
     }
 
+    // ---- 權限 ----
+
+    /// <summary>建一個只有 <paramref name="users"/> 的群組。</summary>
+    private protected async Task<long> GroupAsync(string name, params string[] users)
+    {
+        var id = R.Id(await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/admin/groups", new { name, locale = "zh-TW" })));
+        await OkAsync(await Admin.PutAsJsonAsync($"{Base}/admin/groups/{id}/members", new { userIds = users }));
+        return id;
+    }
+
+    /// <summary>群組在模組上的授權整列換掉（actions 空的就是拿掉），並設定這個群組看不到／唯讀的欄位。</summary>
+    private protected async Task GrantAsync(string module, long group, string[] actions, string scope = "all", string[]? hidden = null, string[]? readOnly = null)
+    {
+        var url = $"{Base}/modules/{module}/permissions";
+        var current = System.Text.Json.Nodes.JsonNode.Parse((await JsonOf(await Admin.GetAsync(url))).GetRawText())!.AsObject();
+        var body = new System.Text.Json.Nodes.JsonObject();
+        foreach (var name in new[] { "groups", "users", "fields", "options" }) body[name] = current[name]!.DeepClone();
+        foreach (var list in new[] { body["groups"]!.AsArray(), body["fields"]!.AsArray() })
+            foreach (var row in list.Where(x => x!["groupId"]?.GetValue<long>() == group).ToList()) list.Remove(row);
+        if (actions.Length > 0)
+            body["groups"]!.AsArray().Add(JsonSerializer.SerializeToNode(new
+            {
+                groupId = group, scope,
+                privileges = new[] { "read", "add", "edit", "delete", "printExport", "pricing", "approve" }.ToDictionary(a => a, actions.Contains),
+            }));
+        var ids = (await Rig.FieldsAsync(module)).ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("id").GetInt64());
+        foreach (var (label, access) in (hidden ?? []).Select(l => (l, "hidden")).Concat((readOnly ?? []).Select(l => (l, "readOnly"))))
+            body["fields"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { fieldId = ids[label], groupId = group, access }));
+        await OkAsync(await Admin.PutAsJsonAsync(url, body));
+    }
+
     // ---- 單據 ----
+
+    private protected async Task<HttpResponseMessage> TryDeleteAsync(long id) =>
+        await Admin.DeleteAsync($"{Base}/records/{id}?rowVersion={(await Rig.GetAsync(id)).GetProperty("rowVersion").GetString()}");
+
+    private protected async Task DeleteRecordAsync(long id) => await OkAsync(await TryDeleteAsync(id));
 
     /// <summary>已確認的採購單，一列一個品項。</summary>
     private protected async Task<long> ConfirmedPoAsync(long supplier, long item, decimal qty)

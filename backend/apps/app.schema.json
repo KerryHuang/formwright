@@ -667,6 +667,8 @@
       "properties": {
         "code": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" },
         "name": { "$ref": "#/$defs/i18n" },
+        "action": { "$ref": "#/$defs/i18n", "description": "手動執行的按鈕文字；沒寫就用平台的通用文字。" },
+        "hint": { "$ref": "#/$defs/i18n", "description": "手動執行前顯示的說明。" },
         "kind": { "const": "reorder" },
         "subject": { "type": "object", "additionalProperties": false, "required": ["module"], "properties": { "module": { "type": "string", "minLength": 1 }, "where": { "type": "object" } } },
         "threshold": { "type": "string", "minLength": 1 },

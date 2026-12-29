@@ -861,6 +861,11 @@ public record AppPlan(
     public List<AppPlanSource> Supply { get; init; } = Supply ?? [];
     public List<AppPlanOutput> Outputs { get; init; } = Outputs ?? [];
 
+    /// <summary>手動執行的按鈕文字與執行前的說明（四語）；沒寫就用平台的通用文字。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public I18nText? Action { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public I18nText? Hint { get; init; }
     /// <summary>批量欄位：填了大於 0 的值時，建議量是它的最小整數倍；沒宣告或空白就補到剛好。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Lot { get; init; }
