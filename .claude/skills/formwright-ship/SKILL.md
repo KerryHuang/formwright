@@ -5,7 +5,7 @@ description: Use when a Formwright feature branch or worktree is implemented and
 
 # Formwright 上線流程
 
-前提：實作完成、審查過（變更超過 300 行或碰權限、資料、公開介面要跨家族審查）。每一步都看結果再往下，失敗就停在那一步。
+前提：實作完成、審查過（變更超過 300 行或碰權限、資料、公開介面要跨家族審查）。每一步都看結果再往下，失敗就停在那一步。同時有多條線時，先照 `.plugharbor/unattended.md`「波次」接成一條整合分支，下面的步驟整波只做一次。
 
 ## 1. Gate（GitHub Actions）
 
