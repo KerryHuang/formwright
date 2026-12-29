@@ -91,19 +91,10 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             return rows.ToDictionary(r => r.Id, _ => (IReadOnlyList<string>)[]);
         var candidates = fields.Where(f => f.Config.TraceTotal!.AllowsBaseline && p.CanWrite(f)).ToList();
         var active = candidates.Count == 0 ? [] : await traceActivity.ActiveSourcesAsync(await traceTotals.ListSourcesAsync(ct), ct);
-        var result = new Dictionary<long, IReadOnlyList<string>>();
-        foreach (var row in rows)
-        {
-            var values = RecordValueProcessor.Parse(row.ValuesJson);
-            var open = new List<string>();
-            // 逐列看適用條件（s2e §4.12）；判斷用的欄位失效（null）不列入（讀取不回 409，fail closed）
-            // 讀者判斷不了條件時也不列入（vg1 設計 §7.4）：清單不隨看不到的條件值改變
-            foreach (var f in candidates)
-                if (await traceActivity.CanJudgeAsync(child, f, active, p.CanSee, values, ct)
-                    && await traceActivity.LockedAsync(child, f, active, values, ct) == false) open.Add(f.Key);
-            result[row.Id] = open;
-        }
-        return result;
+        // 逐列看適用條件（s2e §4.12）；判斷用的欄位失效不列入（讀取不回 409，fail closed）
+        // 讀者判斷不了條件時也不列入（vg1 設計 §7.4）：清單不隨看不到的條件值改變
+        var open = await traceActivity.OpenFieldsAsync(child, candidates, active, p.CanSee, rows.Select(r => RecordValueProcessor.Parse(r.ValuesJson)).ToList(), ct);
+        return rows.Select((r, i) => (r.Id, Keys: (IReadOnlyList<string>)open[i].Select(f => f.Key).ToList())).ToDictionary(x => x.Id, x => x.Keys);
     }
 
     /// <summary>

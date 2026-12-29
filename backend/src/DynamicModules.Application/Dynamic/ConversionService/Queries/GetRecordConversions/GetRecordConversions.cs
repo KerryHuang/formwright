@@ -123,6 +123,7 @@ public class GetRecordConversionsHandler(
         var (converted, broken) = await ConversionRemaining.ConvertedAsync(ledger, fulfills, conversion, target, targetLine, sourceRecord.Id, rows.Select(r => r.Id).ToList(), ct);
         if (broken is not null) return new SourceLines(null, Hidden: true);
         var list = new List<ConversionLineStatus>();
+        await filter.PreloadAsync(sourceLine, whereView, rows.Select(r => r.VisibleValues), ct);
         foreach (var row in rows)
         {
             var values = row.VisibleValues;   // 上面各關都過了，用到的欄位都看得到；比例看不到時不用它算

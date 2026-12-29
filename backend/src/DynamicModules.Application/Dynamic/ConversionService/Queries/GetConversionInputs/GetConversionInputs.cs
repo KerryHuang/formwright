@@ -96,6 +96,7 @@ public class GetConversionInputsHandler(
         if (broken is not null) return (keys, []);
         var sets = new List<Dictionary<string, JsonElement?>>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        await filter.PreloadAsync(sourceLine, whereView, rows.Select(r => r.VisibleValues), ct);
         foreach (var row in rows)
         {
             var lineValues = row.VisibleValues;

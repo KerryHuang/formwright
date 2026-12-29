@@ -206,9 +206,10 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         // （表頭模式直接判斷），列查到就表示當下成立，不再另外查一次（#539 修正第一輪：分開查會讓判斷與值來自不同時間點）
         var result = new List<LinePickCandidate>();
         var anyOutside = false;
-        foreach (var line in lines)
+        var parsed = lines.Select(l => (Line: l, Values: RecordValueProcessor.Parse(l.ValuesJson))).ToList();
+        if (scope.Reader is { } preload) await filter.PreloadAsync(scope.LineModule, preload, parsed.Select(x => x.Values), ct);
+        foreach (var (line, values) in parsed)
         {
-            var values = RecordValueProcessor.Parse(line.ValuesJson);
             if (HeaderOf(scope, line.Id, values) is not { } headerId || !headers.TryGetValue(headerId, out var header)) continue;
             if (scope.Reader is { } view && !await filter.ViaInScopeAsync(scope.LineModule, view, values, ct))
             {

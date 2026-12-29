@@ -385,6 +385,7 @@ public partial class EffectApplier(
             || await gate.OpenForMessageAsync(lineModule, ct) is not { } lines) return null;
         if ((await lines.ByIdsAsync(missing.Select(m => m.RowId).ToList(), ct)).Values.Any(r => r.State != Common.Visibility.LookupState.Visible)) return null;
         if (await lineFilter.OperatorAccessAsync(eachWhere.Select(ConditionOf).ToList(), lineModule, lines.CanSee, forMessage: true, ct) is not { } view) return null;
+        await lineFilter.PreloadAsync(lineModule, view, missing.Select(m => m.Values), ct);
         foreach (var m in missing)
             if (!await lineFilter.ViaInScopeAsync(lineModule, view, m.Values, ct)) return null;
         return title;

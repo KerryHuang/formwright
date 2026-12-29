@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
@@ -16,10 +17,14 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// 讀者對它沒有 Read 也照樣過濾；過濾只會讓可轉的列變少，不放寬權限。轉換對讀者回應的三處（記錄頁、inputs、執行）
 /// 另外先經 <see cref="ReaderAccessAsync"/>／<see cref="ReaderMatchesAsync"/> 確認讀者看得到條件依賴的欄位與記錄（#525）。
 /// 判斷不到一律不符合（D-10）：via 或條件欄位不存在、停用、型別不對，via 空白、指向的記錄已刪除，條件欄位沒有值、不在選項裡。
-/// 每個請求一份（scoped），同一請求多列指向同一筆記錄時只讀一次。
+/// 每個請求一份（scoped），同一請求多列指向同一筆記錄時只讀一次，同一位讀者對同一個 via 模組只授權一次（vg1 設計 §10）；
+/// 同一個 scope 換到下一個請求（日誌的 Generation 變了）全部重來。
 /// </summary>
-public class ConversionLineFilter(IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard, ReaderContext reader)
+public class ConversionLineFilter(IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard, ReaderContext reader,
+    ICurrentUser user, ISystemIdentity system, IWriteJournal journal)
 {
+    private int _generation = -1;
+    private readonly Dictionary<(string? User, bool System, string Module), (Module Owner, EffectivePermissions Permissions)?> _owners = new();
     private readonly Dictionary<(string Module, long Id), IReadOnlyDictionary<string, JsonElement?>?> _targets = new();
     private readonly Dictionary<(long Module, long Id, RecordScope Scope), (bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values)> _readerTargets = new();
 
@@ -56,14 +61,59 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
             }
             if (ActiveField(sourceLineModule, viaId) is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } target } viaField
                 || !canSee(viaField)) return null;
-            var owner = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
-            if (!owner.IsReadable()
-                || (await guard.AuthorizeAsync(owner, PermissionAction.Read, ct)).Permissions is not { } ownerPerms
+            if (await OwnerAsync(target.Key, ct) is not var (owner, ownerPerms)
                 || ActiveField(owner, where.FieldId) is not { } field || !ownerPerms.CanSee(field)) return null;
             via[viaId] = (owner.Id, ownerPerms.Records);
         }
         return new ReaderView(via);
     }
+
+    /// <summary>
+    /// via 指向的模組與目前讀者對它的讀取權；讀不到回 null。結果依「使用者、是不是系統身分」分開記，不跨讀者也不跨系統身分沿用。
+    /// </summary>
+    private async Task<(Module Owner, EffectivePermissions Permissions)?> OwnerAsync(string moduleKey, CancellationToken ct)
+    {
+        Sync();
+        var key = (user.UserId, system.Active, moduleKey);
+        if (_owners.TryGetValue(key, out var cached)) return cached;
+        var owner = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct);
+        (Module, EffectivePermissions)? result = owner.IsReadable()
+            && (await guard.AuthorizeAsync(owner, PermissionAction.Read, ct)).Permissions is { } permissions ? (owner, permissions) : null;
+        _owners[key] = result;
+        return result;
+    }
+
+    private void Sync()
+    {
+        if (_generation == journal.Generation) return;
+        _owners.Clear();
+        _targets.Clear();
+        _readerTargets.Clear();
+        _generation = journal.Generation;
+    }
+
+    /// <summary>
+    /// 要逐列判斷很多列之前先呼叫：把各列 via 指向的記錄以讀者的範圍一次讀進來，之後逐列的 <see cref="ViaInScopeAsync"/>、
+    /// <c>ReaderMatchesAsync</c> 不再各查一次。結果和逐列查相同。
+    /// </summary>
+    public async Task PreloadAsync(
+        Module sourceLineModule, ReaderView view, IEnumerable<IReadOnlyDictionary<string, JsonElement?>> lines, CancellationToken ct)
+    {
+        if (view.Via.Count == 0) return;
+        Sync();
+        var rows = lines as IReadOnlyCollection<IReadOnlyDictionary<string, JsonElement?>> ?? lines.ToList();
+        foreach (var (viaId, (moduleId, scope)) in view.Via)
+        {
+            if (ActiveField(sourceLineModule, viaId) is not { } via) continue;
+            var ids = rows.Select(r => RefId(r, via.Key)).OfType<long>().Distinct().Where(id => !_readerTargets.ContainsKey((moduleId, id, scope))).ToList();
+            if (ids.Count == 0) continue;
+            var found = (await records.ListInScopeAsync(moduleId, ids, scope, ct)).ToDictionary(r => r.Id);
+            foreach (var id in ids) _readerTargets[(moduleId, id, scope)] = ReaderTarget(found.GetValueOrDefault(id));
+        }
+    }
+
+    private static (bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values) ReaderTarget(Record? row) =>
+        row is null ? (false, null) : (true, row.DeleteFlag ? null : RecordValueProcessor.Parse(row.ValuesJson));
 
     /// <summary>
     /// 同 <see cref="ReaderAccessAsync(IReadOnlyList{ConversionLineWhere}, Module, Func{Field, bool}, CancellationToken)"/>，但讀者是原操作者
@@ -170,10 +220,9 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
     private async Task<(bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values)> ReaderTargetAsync(
         long moduleId, long id, RecordScope scope, CancellationToken ct)
     {
+        Sync();
         if (_readerTargets.TryGetValue((moduleId, id, scope), out var cached)) return cached;
-        var result = (await records.ListInScopeAsync(moduleId, [id], scope, ct)) is [var row]
-            ? (true, row.DeleteFlag ? null : (IReadOnlyDictionary<string, JsonElement?>)RecordValueProcessor.Parse(row.ValuesJson))
-            : (false, null);
+        var result = ReaderTarget((await records.ListInScopeAsync(moduleId, [id], scope, ct)).FirstOrDefault());
         _readerTargets[(moduleId, id, scope)] = result;
         return result;
     }
@@ -181,6 +230,7 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
     /// <summary>via 指向的記錄（未刪除、屬於目標模組）的值；找不到時 null。</summary>
     private async Task<IReadOnlyDictionary<string, JsonElement?>?> TargetValuesAsync(string moduleKey, long id, CancellationToken ct)
     {
+        Sync();
         if (_targets.TryGetValue((moduleKey, id), out var cached)) return cached;
         IReadOnlyDictionary<string, JsonElement?>? result = null;
         if (await modules.GetByKeyAsync(moduleKey, includeChildren: false, ct) is { } module

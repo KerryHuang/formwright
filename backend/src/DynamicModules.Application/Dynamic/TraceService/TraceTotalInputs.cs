@@ -93,6 +93,38 @@ public sealed class TraceTotalActivity(IAppRepository apps, IntegrationReconcile
         return true;
     }
 
+    /// <summary>
+    /// 每一列有哪些 <paramref name="fields"/> 可以人工改（讀取用，順序同 <paramref name="rows"/>）：沒有適用的運作中來源，而且操作者能判斷。
+    /// 結果和逐列問 <see cref="CanJudgeAsync"/> 且 <see cref="LockedAsync"/> 為 false 相同，但定義與授權每個欄位只看一次、
+    /// 各列指向的記錄一次讀完（vg1 設計 §10）。
+    /// </summary>
+    public async Task<IReadOnlyList<IReadOnlyList<Field>>> OpenFieldsAsync(Module target, IReadOnlyList<Field> fields, IReadOnlyList<TraceTotalSource> active,
+        Func<Field, bool> canSee, IReadOnlyList<IReadOnlyDictionary<string, System.Text.Json.JsonElement?>> rows, CancellationToken ct)
+    {
+        var open = rows.Select(_ => new List<Field>()).ToList();
+        foreach (var field in fields)
+        {
+            var mine = active.Where(s => s.TargetFieldId == field.Id).ToList();
+            if (mine.Any(s => s.Where is null)) continue;
+            var broken = false;
+            foreach (var s in mine) broken |= await TraceTotalCalculator.WhereBrokenAsync(target, s.Where!, modules, ct) is not null;
+            if (broken) continue;
+            var conditions = mine.Select(s => ConditionOf(s.Where!)).ToList();
+            var view = conditions.Count == 0 ? ConversionService.ConversionLineFilter.ReaderView.NoCondition
+                : await filter.OperatorAccessAsync(conditions, target, canSee, forMessage: false, ct);
+            if (view is null) continue;
+            await filter.PreloadAsync(target, view, rows, ct);
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (!await filter.ViaInScopeAsync(target, view, rows[i], ct)) continue;
+                var locked = false;
+                foreach (var c in conditions) locked = locked || await filter.ReaderMatchesAsync(c, target, view, rows[i], ct);
+                if (!locked) open[i].Add(field);
+            }
+        }
+        return open;
+    }
+
     private static ConversionLineWhere ConditionOf(TraceTotalWhere w) => new(w.ViaFieldId, w.FieldId, w.In);
 
     /// <summary>
