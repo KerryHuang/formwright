@@ -196,6 +196,8 @@ describe('ConvertDialog', () => {
     expect(input(1).value).toBe('2');
     expect(document.body.querySelector('[data-testid="convert-line-1"]')!.textContent).not.toContain('第一列太多');
     expect(document.body.querySelector('[data-testid="convert-line-2"]')!.textContent).toContain('第二列太多');
+    expect(notified).toHaveBeenCalledTimes(1);
+    expect((notified.mock.calls[0]![0] as { message: string }).message).toContain('第一列太多');
     w.unmount();
   });
 

@@ -161,12 +161,17 @@ async function submit() {
     if (err.status === 422) idempotencyKey = newIdempotencyKey();
     if (err.status === 400 && err.errors) {
       const messages = await lineMessages(err.errors, sent ?? []);
-      // The quantities stay editable while the request runs: an answer about a quantity changed since is no longer about that line.
-      for (const s of sent ?? []) if (quantities[s.sourceLineId] !== s.quantity) messages.delete(s.sourceLineId);
+      // The quantities stay editable while the request runs: an answer about a quantity changed since is no longer
+      // about that line, so it is told in a notice instead. Without it a refused submit would look like nothing happened.
+      const changed = new Set((sent ?? []).flatMap((s, i) => (quantities[s.sourceLineId] !== s.quantity ? [i] : [])));
+      for (const i of changed) messages.delete(sent![i]!.sourceLineId);
       serverErrors.value = messages;
       await showServerFieldErrors(err.errors);
       const fieldKeys = inputFields.value.map((f) => f.key);
-      const onLines = Object.keys(err.errors).filter((k) => (lineErrorKey(k)?.index ?? Infinity) < (sent?.length ?? 0));
+      const onLines = Object.keys(err.errors).filter((k) => {
+        const index = lineErrorKey(k)?.index ?? Infinity;
+        return index < (sent?.length ?? 0) && !changed.has(index);
+      });
       const rest = messagesOutside(err.errors, [...fieldKeys, ...onLines]);
       if (rest.length) $q.notify({ type: 'negative', message: joinList(rest) });
     } else if (isStale(err)) {
