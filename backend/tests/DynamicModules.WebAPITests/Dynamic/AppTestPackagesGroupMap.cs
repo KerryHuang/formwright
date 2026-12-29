@@ -96,7 +96,7 @@ internal static class AppTestPackagesGroupMap
 
     /// <summary>
     /// 設定成唯讀、一般表單不能填，但別的路徑寫得進去的欄位：單據轉換的目標（表頭複製 stamp、分組 batch、取自明細 due、明細複製 line.remark、子表 line-sub 的複製、追溯與數量）、
-    /// 履約欄位手記（line.got）、簽核關卡的可編輯欄位（sign；另有一般欄位 memo）。套件只對 staff 限制 <paramref name="field"/>（唯讀）。
+    /// 履約欄位手記（line.got）、簽核關卡的可編輯欄位（sign；另有一般欄位 memo 與金額 price）。套件只對 staff 限制 <paramref name="field"/>（唯讀）。
     /// </summary>
     public static string GmPaths(string field)
     {
@@ -106,7 +106,7 @@ internal static class AppTestPackagesGroupMap
         var flow = p["approvalFlows"]![0]!;
         flow["nodes"] = JsonNode.Parse("""
             [ { "id": "start", "kind": "start" },
-              { "id": "lead", "kind": "approval", "name": { "zh-TW": "主管" }, "approvers": { "source": "group", "groups": ["boss"] }, "mode": "any", "editableFields": ["doc.sign", "doc.memo"] },
+              { "id": "lead", "kind": "approval", "name": { "zh-TW": "主管" }, "approvers": { "source": "group", "groups": ["boss"] }, "mode": "any", "editableFields": ["doc.sign", "doc.memo", "doc.price"] },
               { "id": "end", "kind": "end" } ]
             """);
         flow["edges"] = JsonNode.Parse("""[ { "id": "e1", "from": "start", "to": "lead" }, { "id": "e2", "from": "lead", "to": "end" } ]""");
@@ -117,6 +117,7 @@ internal static class AppTestPackagesGroupMap
               { "code": "batch", "type": "text", "label": { "zh-TW": "批次" }, "config": { "readOnly": true } },
               { "code": "due", "type": "date", "label": { "zh-TW": "最早日期" }, "config": { "readOnly": true } },
               { "code": "sign", "type": "text", "label": { "zh-TW": "簽核補充" }, "config": { "readOnly": true } },
+              { "code": "price", "type": "currency", "label": { "zh-TW": "核定金額" }, "config": { "scale": 0 } },
               { "code": "fromSrc", "type": "reference", "label": { "zh-TW": "來源單" }, "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "src" } } } ]
             """)!.AsArray()) doc.Add(f!.DeepClone());
         foreach (var m in JsonNode.Parse($$"""

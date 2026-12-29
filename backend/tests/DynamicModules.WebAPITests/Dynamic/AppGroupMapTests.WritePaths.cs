@@ -141,6 +141,32 @@ public partial class AppGroupMapTests
         RefusedFields(preview, "gm-line").Should().Equal("已交:wouldTighten");
     }
 
+    /// <summary>主管關卡直接指定 m01，不經群組，不讓別的授權混進來。</summary>
+    private async Task SignedByM01Async()
+    {
+        await MapOkAsync("boss", AddGroup("signers"));
+        _rig.Db(db =>
+        {
+            var version = db.Set<ApprovalFlowVersion>().Single(v => v.Id == db.Set<ApprovalFlow>().Single(f => f.Key == "gm-doc-ok").CurrentVersionId);
+            version.Definition = version.Definition with { Nodes = [.. version.Definition.Nodes!.Select(n => n.Id == "lead" ? n with { Approvers = new(ApprovalSources.Users, UserIds: ["m01"]) } : n)] };
+        });
+        AddUser("m01", Target);
+    }
+
+    /// <summary>管理員送簽一張單據，m01 同意時填這個欄位；回存進去的值，沒存進去是 null。</summary>
+    private async Task<string?> ApproveAsync(string field, object value)
+    {
+        var id = (await _rig.CreateRecordAsync(_rig.Admin, "gm-doc", new Dictionary<string, object> { [Key("doc.title")] = "送簽" })).GetProperty("id").GetInt64();
+        var submit = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{id}/approval/submit",
+            new { to = OptionId("doc.done"), recordRowVersion = (await StoredAsync(id)).GetProperty("rowVersion").GetString() });
+        submit.IsSuccessStatusCode.Should().BeTrue(await submit.Content.ReadAsStringAsync());
+        var current = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{id}/approval"))).GetProperty("current");
+        var task = current.GetProperty("stages")[0].GetProperty("tasks")[0].GetProperty("id").GetInt64();
+        await _rig.App.AsUser("m01").PostAsJsonAsync($"{Base}/approval-tasks/{task}/approve",
+            new { rowVersion = current.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object> { [Key(field)] = value } });
+        return ValueOf(await StoredAsync(id), Key(field));
+    }
+
     /// <summary>
     /// 簽核人在關卡可以改的欄位只看欄位權限，不需要新增或修改權：只有讀取的簽核人，套件的唯讀也不能讓他改不了。
     /// sign 本身設定成唯讀，不會因為套件給了修改就能在表單填，動作照給；memo 是一般欄位，限制套不上又給修改就會多得，整組不給。
@@ -152,35 +178,47 @@ public partial class AppGroupMapTests
     {
         await OpenAsync(package: GmPaths(field));
         await GivePathsAsync("read");
-        var signers = AddGroup("signers");
-        await MapOkAsync("boss", signers);
-        _rig.Db(db =>
-        {
-            // 簽核人直接指定 m01，不經群組，不讓別的授權混進來
-            var version = db.Set<ApprovalFlowVersion>().Single(v => v.Id == db.Set<ApprovalFlow>().Single(f => f.Key == "gm-doc-ok").CurrentVersionId);
-            version.Definition = version.Definition with { Nodes = [.. version.Definition.Nodes!.Select(n => n.Id == "lead" ? n with { Approvers = new(ApprovalSources.Users, UserIds: ["m01"]) } : n)] };
-        });
-        AddUser("m01", Target);
-        async Task<string?> ApproveAsync(string text)
-        {
-            var id = (await _rig.CreateRecordAsync(_rig.Admin, "gm-doc", new Dictionary<string, object> { [Key("doc.title")] = "送簽" })).GetProperty("id").GetInt64();
-            var submit = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{id}/approval/submit",
-                new { to = OptionId("doc.done"), recordRowVersion = (await StoredAsync(id)).GetProperty("rowVersion").GetString() });
-            submit.IsSuccessStatusCode.Should().BeTrue(await submit.Content.ReadAsStringAsync());
-            var current = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{id}/approval"))).GetProperty("current");
-            var task = current.GetProperty("stages")[0].GetProperty("tasks")[0].GetProperty("id").GetInt64();
-            await _rig.App.AsUser("m01").PostAsJsonAsync($"{Base}/approval-tasks/{task}/approve",
-                new { rowVersion = current.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object> { [Key(field)] = text } });
-            return ValueOf(await StoredAsync(id), Key(field));
-        }
-        (await ApproveAsync("簽核前")).Should().Be("簽核前");
+        await SignedByM01Async();
+        (await ApproveAsync(field, "簽核前")).Should().Be("簽核前");
 
         var preview = await PreviewOkAsync("staff", Target);
         await MapOkAsync("staff", Target);
 
-        (await ApproveAsync("簽核後")).Should().Be("簽核後", "套用後簽核時仍能改");
+        (await ApproveAsync(field, "簽核後")).Should().Be("簽核後", "套用後簽核時仍能改");
         RefusedFields(preview, "gm-doc").Should().Equal($"{label}:wouldTighten");
         AccessRefused(preview, "gm-doc").Select(n => n.GetProperty("reason").GetString()).Should().Equal(whole ? ["fieldExposed"] : []);
+    }
+
+    /// <summary>沒有讀取權的簽核人靠臨時讀取看得到金額；套件給了讀取卻不給金額，之後改用自己的讀取權，金額就改不了：這是失去，整組不給。</summary>
+    [Fact]
+    public async Task AmountEditedWhileApproving_StaysWritable_WhenThePackageGivesReadWithoutPricing()
+    {
+        await OpenAsync(package: GmPaths("doc.stamp"));
+        await SignedByM01Async();
+        (await ApproveAsync("doc.price", 100)).Should().Be("100");
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        (await ApproveAsync("doc.price", 200)).Should().Be("200", "套用後簽核時仍能改金額");
+        AccessRefused(preview, "gm-doc").Select(n => n.GetProperty("reason").GetString()).Should().Equal("wouldTighten");
+    }
+
+    /// <summary>有讀取、沒有金額權的簽核人本來就改不了金額，套件對金額設唯讀沒有讓他失去什麼，照樣套上。</summary>
+    [Fact]
+    public async Task AmountTheApproverCannotSee_CanBeMadeReadOnly()
+    {
+        await OpenAsync(package: GmPaths("doc.price"));
+        await GivePathsAsync("read");
+        await SignedByM01Async();
+        (await ApproveAsync("doc.price", 100)).Should().BeNull("沒有金額權，簽核時改不了");
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        (await ApproveAsync("doc.price", 200)).Should().BeNull();
+        preview.GetProperty("notApplied").GetArrayLength().Should().Be(0, preview.ToString());
+        Rows("gm-doc", Target).Should().Contain($"p:{Target}:TrueTrueTrueFalseFalseFalseFalse").And.Contain($"f:{FieldId("doc.price")}:{Target}:ReadOnly");
     }
 
     /// <summary>簽核可編輯只和現在的成員比：沒有人的群組（含新建的）沒有人會失去，套件的唯讀照樣套上、動作照給。</summary>

@@ -121,8 +121,10 @@ internal sealed class GroupMapImpact
     private Access Of(IReadOnlyDictionary<long, PermissionInputs> person, IReadOnlyDictionary<long, TargetGrants> grants)
     {
         var header = Overlay(person[_root.Id], _root, grants);
-        // 簽核的臨時讀取：動作與金額一律放行，只剩欄位例外與可見列決定
-        var signer = PermissionResolver.Resolve(_root, ApprovalReadGrant.Elevate(header, _root), null, _family[0].Mask, PermissionAction.Read);
+        // 和同意時的把關一致（ApprovalReadGrant.UnwritableFieldIdsAsync）：有讀取就用自己的（沒有金額權就改不了金額），沒有才用臨時讀取（金額放行）
+        var signer = PermissionResolver.Resolve(_root, header, null, _family[0].Mask, PermissionAction.Read);
+        if (!signer.Can(PermissionAction.Read))
+            signer = PermissionResolver.Resolve(_root, ApprovalReadGrant.Elevate(header, _root), null, _family[0].Mask, PermissionAction.Read);
         var access = new Access([], [], [], _root.Blocks.SelectMany(b => b.Fields)
             .Where(f => _paths.Signable.Contains(f.Id) && !FieldRules.IsComputed(f.Type) && signer.CanWrite(f)).Select(f => f.Id).ToHashSet());
         foreach (var action in AllActions)
