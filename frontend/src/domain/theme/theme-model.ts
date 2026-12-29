@@ -8,11 +8,16 @@ export type ResolvedMode = 'light' | 'dark';
 
 /** 個人設定；null 代表跟隨全站預設。 */
 export interface ThemeChoice { mode: ThemeMode | null; style: ThemeStyle | null }
-/** siteName：站台名稱（帳號信寄件名稱與主旨前綴）；GET /theme 沒設時省略，PUT 省略＝不變、""＝清除。 */
-export interface ThemeDefaults { mode: ThemeMode; style: ThemeStyle; siteName?: string | null }
+/** 客戶的 Logo 與主色（階段 5 設計 §11）；都沒設時後端整個省略。version 隨 Logo 改變。 */
+export interface ThemeBrand { hasLogoLight: boolean; hasLogoDark: boolean; primaryColor?: string | null; version: string }
+/** siteName：公司名稱（登入頁、頁首、寄信、列印）；GET /theme 沒設時省略。 */
+export interface ThemeDefaults { mode: ThemeMode; style: ThemeStyle; siteName?: string | null; brand?: ThemeBrand | null }
+/** PUT /system/theme：siteName、primaryColor 省略＝不變、""＝清除。 */
+export interface SiteThemeInput { mode: ThemeMode; style: ThemeStyle; siteName?: string; primaryColor?: string }
 export interface MeTheme extends ThemeChoice {
   effectiveMode: ThemeMode; effectiveStyle: ThemeStyle;
   defaultMode: ThemeMode; defaultStyle: ThemeStyle; canSave: boolean;
+  siteName?: string | null; brand?: ThemeBrand | null;
 }
 
 /** 出廠預設的唯一來源是 shared/theme/factory-theme.json（後端內嵌同一份）；值不在允許清單就拋錯。 */

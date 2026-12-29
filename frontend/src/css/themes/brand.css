@@ -1,4 +1,6 @@
 /* 品牌色：不隨主題變，只給 BrandMark 的第四塊（代表加進來的模組）使用。 */
+/* --t-brand-plate：深色底上沒有深色版客戶 Logo 時墊的白色底板。 */
 :root {
   --t-brand-accent: #2f80ed;
+  --t-brand-plate: #ffffff;
 }

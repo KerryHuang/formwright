@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useThemeStore } from 'src/stores/use-theme-store';
 import { resetSessionSettings } from 'src/application/dynamic/session-settings';
 import { businessOffset, setBusinessOffset } from 'src/domain/dynamic/business-time';
 import { installAuthGuard } from 'src/router/auth-guard';
@@ -82,6 +83,38 @@ describe('LoginPage', () => {
     expect(brand.textContent).toContain('Formwright');
     expect(brand.textContent).toContain(zhTW.auth.tagline);
     expect(brand.querySelector('svg')).not.toBeNull();
+  });
+
+  it('有客戶 Logo：換成 Logo 與公司名稱，表匠退到小字；載入失敗退回表匠標誌（階段 5 設計 §11.2）', async () => {
+    await mountPage(off);
+    expect(q('login-powered-by')).toBeNull();
+    const theme = useThemeStore();
+    theme.applyAnonymous({ mode: 'light', style: 'airy', siteName: '示範科技', brand: { hasLogoLight: true, hasLogoDark: true, version: 'v1' } });
+    await flushPromises();
+    const brand = q('login-brand')!;
+    expect(brand.querySelector('h1')!.textContent).toBe('示範科技');
+    expect(q('company-logo')!.getAttribute('src')).toContain('variant=light');
+    expect(q('login-powered-by')!.textContent).toBe('由表匠提供');
+    expect(brand.textContent).not.toContain(zhTW.auth.tagline);
+
+    q('company-logo')!.dispatchEvent(new Event('error'));
+    await flushPromises();
+    expect(q('login-brand')!.querySelector('h1')!.textContent).toBe('Formwright');
+    expect(q('company-logo')).toBeNull();
+  });
+
+  it('T-V40e 深色模式沒有深色版 Logo：用淺色版加白底板', async () => {
+    await mountPage(off);
+    const theme = useThemeStore();
+    theme.applyAnonymous({ mode: 'dark', style: 'airy', brand: { hasLogoLight: true, hasLogoDark: false, version: 'v1' } });
+    await flushPromises();
+    expect(q('company-logo')!.getAttribute('src')).toContain('variant=light');
+    expect(q('company-logo')!.classList).toContain('company-logo-plate');
+    expect(q('company-logo')!.getAttribute('alt')).toBe(zhTW.auth.companyLogo);
+    theme.applyAnonymous({ mode: 'dark', style: 'airy', brand: { hasLogoLight: true, hasLogoDark: true, version: 'v2' } });
+    await flushPromises();
+    expect(q('company-logo')!.getAttribute('src')).toContain('variant=dark');
+    expect(q('company-logo')!.classList).not.toContain('company-logo-plate');
   });
 
   it('Demo 帳號按鈕等寬格線，第二行是群組名稱；沒有群組只顯示名稱（#141）', async () => {

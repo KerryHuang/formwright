@@ -7,8 +7,9 @@
           flat dense round icon="menu" class="q-mr-xs" :aria-label="t('menu.toggle')"
           :aria-expanded="miniToggle ? !miniPref : drawerOpen" data-testid="menu-toggle" @click="toggleMenu"
         />
-        <q-toolbar-title><router-link to="/" class="brand-link" data-testid="brand" :aria-label="BRAND_NAME" :title="BRAND_NAME">
-            <BrandMark /><span class="brand-name">{{ BRAND_NAME }}</span>
+        <q-toolbar-title><router-link to="/" class="brand-link" data-testid="brand" :aria-label="brandName" :title="brandName">
+            <template v-if="theme.showLogo"><CompanyLogo class="header-logo" :dark="theme.topbarDark" /><span v-if="theme.siteName" class="company-name ellipsis">{{ theme.siteName }}</span></template>
+            <template v-else><BrandMark /><span class="brand-name">{{ BRAND_NAME }}</span></template>
           </router-link></q-toolbar-title>
         <span class="q-mr-sm gt-xs" data-testid="current-user">{{ me?.displayName }}</span>
         <q-btn
@@ -134,6 +135,7 @@ import LocaleSwitcher from 'src/presentation/locale/LocaleSwitcher.vue';
 import NotificationBell from 'src/presentation/notifications/NotificationBell.vue';
 import AppBreadcrumb from 'src/presentation/theme/AppBreadcrumb.vue';
 import BrandMark from 'src/presentation/brand/BrandMark.vue';
+import CompanyLogo from 'src/presentation/brand/CompanyLogo.vue';
 import ThemeDialog from 'src/presentation/theme/ThemeDialog.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useThemeStore } from 'src/stores/use-theme-store';
@@ -142,6 +144,8 @@ const { t, locale } = useI18n();
 const identity = useIdentityStore();
 const theme = useThemeStore();
 const themeOpen = ref(false);
+/** 有客戶 Logo 時頁首換成公司名稱，表匠退到登入頁小字（U-03）；沒有就維持表匠。 */
+const brandName = computed(() => (theme.showLogo && theme.siteName) || BRAND_NAME);
 const $q = useQuasar();
 // 寬螢幕常駐（show-if-above 啟動時展開）；手機與平板是覆蓋式抽屜，預設收合
 const drawerOpen = ref(false);
@@ -231,6 +235,23 @@ function logout() {
   min-height: 44px;
   justify-content: center;
   gap: 0.4em;
+  max-width: 100%;
+}
+.header-logo {
+  height: 28px;
+  max-width: 180px;
+  flex: none;
+}
+.company-name {
+  min-width: 0;
+}
+@media (max-width: 599px) {
+  .header-logo {
+    max-width: 120px;
+  }
+  .company-name {
+    display: none;
+  }
 }
 /* 縮成圖示列：Quasar 用 display:none 藏文字，項目就沒有可讀名稱；改成視覺隱藏，螢幕報讀仍唸得到 */
 :global(.q-drawer--mini .q-item__section--main) {

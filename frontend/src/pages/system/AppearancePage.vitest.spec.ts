@@ -11,7 +11,9 @@ import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import AppearancePage from './AppearancePage.vue';
 
-vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getMe: vi.fn(), saveSiteTheme: vi.fn(), getThemeDefaults: vi.fn() } }));
+vi.mock('src/services/api/dynamic-api', () => ({
+  dynamicApi: { getMe: vi.fn(), saveSiteTheme: vi.fn(), getThemeDefaults: vi.fn(), uploadBrandLogo: vi.fn(), removeBrandLogo: vi.fn() },
+}));
 const api = vi.mocked(dynamicApi);
 
 const SITE: MeTheme = { ...FACTORY_ME_THEME, defaultMode: 'light', defaultStyle: 'enterprise' };
@@ -84,7 +86,7 @@ describe('AppearancePage', () => {
     expect(api.saveSiteTheme).not.toHaveBeenCalled();
     q('appearance-save')!.click();
     await flushPromises();
-    expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'dark', style: 'industrial', siteName: '' });
+    expect(api.saveSiteTheme).toHaveBeenCalledWith({ mode: 'dark', style: 'industrial', siteName: '', primaryColor: '' });
   });
 
   it('站台名稱：載入目前值、去頭尾空白後跟著儲存送出（帳號安全設計 §12）', async () => {
@@ -147,6 +149,108 @@ describe('AppearancePage', () => {
     await flushPromises();
     expect(checked('style-industrial')).toBe('true'); // 不是舊的 enterprise
     expect(checked('style-enterprise')).toBe('false');
+  });
+
+  describe('公司識別（階段 5 設計 §11.1）', () => {
+    const BRAND = { hasLogoLight: true, hasLogoDark: false, primaryColor: '#0E7C66', version: 'v1' };
+    /** 8 種風格的底色；jsdom 沒有載入風格檔，直接給一組。 */
+    function stubTokens() {
+      const el = document.createElement('style');
+      el.textContent = "[data-mode='light']{--t-panel:#ffffff;--t-bg:#f7f7fa}[data-mode='dark']{--t-panel:#1b1c26;--t-bg:#14151c}";
+      document.head.appendChild(el);
+      return () => el.remove();
+    }
+    async function type(id: string, value: string) {
+      const el = q(id) as HTMLInputElement;
+      el.value = value;
+      el.dispatchEvent(new Event('input'));
+      await flushPromises();
+    }
+    async function choose(variant: 'light' | 'dark', file: File) {
+      q(`brand-logo-pick-${variant}`)!.click();
+      const input = q('brand-logo-file') as HTMLInputElement;
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      input.dispatchEvent(new Event('change'));
+      await flushPromises();
+    }
+
+    it('主色：載入目前值、改了跟著儲存送出，清空送空字串', async () => {
+      api.getThemeDefaults.mockResolvedValue({ mode: 'light', style: 'enterprise', brand: BRAND });
+      api.saveSiteTheme.mockResolvedValue({ mode: 'light', style: 'enterprise', brand: { ...BRAND, primaryColor: '#112233' } });
+      await mountPage();
+      expect((q('brand-color') as HTMLInputElement).value).toBe('#0E7C66');
+      await type('brand-color', ' #112233 ');
+      q('appearance-save')!.click();
+      await flushPromises();
+      expect(api.saveSiteTheme).toHaveBeenLastCalledWith(expect.objectContaining({ primaryColor: '#112233' }));
+      await type('brand-color', '');
+      q('appearance-save')!.click();
+      await flushPromises();
+      expect(api.saveSiteTheme).toHaveBeenLastCalledWith(expect.objectContaining({ primaryColor: '' }));
+    });
+
+    it('主色格式不對：欄位顯示原因，不送出', async () => {
+      await mountPage();
+      await type('brand-color', 'red');
+      expect(document.body.textContent).toContain(zhTW.theme.brandColorInvalid);
+      q('appearance-save')!.click();
+      await flushPromises();
+      expect(api.saveSiteTheme).not.toHaveBeenCalled();
+    });
+
+    it('預覽 8 種風格×淺深，被調整過的標出來；沒選主色不顯示', async () => {
+      const restore = stubTokens();
+      try {
+        await mountPage();
+        expect(q('brand-preview')).toBeNull();
+        await type('brand-color', '#FFE600');
+        expect(q('brand-preview')!.children).toHaveLength(16);
+        expect(q('brand-preview-airy-light')!.textContent).toContain(zhTW.theme.adjustedDarker);
+        expect(q('brand-preview-airy-dark')!.textContent).not.toContain(zhTW.theme.adjustedDarker);
+        await type('brand-color', '#102040');
+        expect(q('brand-preview-airy-dark')!.textContent).toContain(zhTW.theme.adjustedLighter);
+      } finally { restore(); }
+    });
+
+    it('Logo：選了檔就上傳，成功後顯示圖與「更換／移除」；移除送出該張', async () => {
+      api.uploadBrandLogo.mockResolvedValue({ mode: 'light', style: 'enterprise', brand: { ...BRAND, version: 'v2' } });
+      api.removeBrandLogo.mockResolvedValue({ mode: 'light', style: 'enterprise' });
+      await mountPage();
+      expect(q('brand-logo-light')!.textContent).toContain(zhTW.theme.logoNone);
+      const file = new File(['x'], 'a.png', { type: 'image/png' });
+      await choose('light', file);
+      expect(api.uploadBrandLogo).toHaveBeenCalledWith('light', file);
+      expect(q('brand-logo-light')!.querySelector('img')!.getAttribute('src')).toBe('/api/v3/dynamic/brand/logo?variant=light&v=v2');
+      expect(q('brand-logo-pick-light')!.textContent).toContain(zhTW.theme.logoReplace);
+      q('brand-logo-remove-light')!.click();
+      await flushPromises();
+      expect(api.removeBrandLogo).toHaveBeenCalledWith('light');
+      expect(q('brand-logo-light')!.querySelector('img')).toBeNull();
+    });
+
+    it('上傳被擋：顯示後端訊息在那一張下面，原本的設定不變', async () => {
+      api.uploadBrandLogo.mockRejectedValue({ status: 400, errors: { file: ['Logo 只接受 PNG、JPEG、WebP'] } });
+      await mountPage();
+      await choose('dark', new File(['<svg/>'], 'a.svg'));
+      expect(q('brand-logo-dark')!.querySelector('[data-testid="brand-logo-error"]')!.textContent).toBe('Logo 只接受 PNG、JPEG、WebP');
+      expect(q('brand-logo-light')!.querySelector('[data-testid="brand-logo-error"]')).toBeNull();
+    });
+
+    it('只有深色版時提醒還不會顯示', async () => {
+      api.getThemeDefaults.mockResolvedValue({ mode: 'light', style: 'enterprise', brand: { hasLogoLight: false, hasLogoDark: true, version: 'v' } });
+      await mountPage();
+      expect(q('brand-logo-need-light')!.textContent).toBe(zhTW.theme.logoNeedLight);
+    });
+
+    it('Demo 站唯讀：看得到目前的 Logo 與主色，沒有上傳、移除，主色不能改', async () => {
+      api.getThemeDefaults.mockResolvedValue({ mode: 'light', style: 'enterprise', siteName: '示範科技', brand: BRAND });
+      await mountPage({ theme: { canSave: false } });
+      expect(q('brand-logo-light')!.querySelector('img')).not.toBeNull();
+      expect(q('brand-logo-pick-light')).toBeNull();
+      expect(q('brand-logo-remove-light')).toBeNull();
+      expect((q('brand-color') as HTMLInputElement).readOnly).toBe(true);
+      expect((q('brand-color-picker') as HTMLInputElement).disabled).toBe(true);
+    });
   });
 
   it('Demo 站唯讀、說明原因，沒有儲存鈕', async () => {

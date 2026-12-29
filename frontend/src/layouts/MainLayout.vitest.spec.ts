@@ -398,6 +398,38 @@ describe('MainLayout menu', () => {
     expect(shown.find('.q-toolbar__title').text()).toBe('Formwright');
   });
 
+  it('頁首有客戶 Logo 時換成 Logo 與公司名稱，沒有就維持表匠（階段 5 設計 §11.2）', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useIdentityStore().setSession('admin');
+    http.defaults.adapter = async (config) => ({
+      data: config.url === '/me' ? me(false) : [], status: 200, statusText: 'OK', headers: {}, config,
+    });
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<i/>' } }] });
+    const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+    const w = mount(MainLayout, {
+      global: { plugins: [[quasar.Quasar, { components: quasar }], pinia, router, i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
+    });
+    await flushPromises();
+    const link = () => w.find('[data-testid="brand"]');
+    const theme = useThemeStore();
+    theme.applyAnonymous({ mode: 'light', style: 'airy', siteName: '示範科技', brand: { hasLogoLight: false, hasLogoDark: true, primaryColor: '#0E7C66', version: 'v0' } });
+    await flushPromises();
+    expect(link().text()).toBe('Formwright');
+    expect(link().attributes('aria-label')).toBe('Formwright');
+
+    theme.applyAnonymous({ mode: 'light', style: 'airy', siteName: '示範科技', brand: { hasLogoLight: true, hasLogoDark: false, version: 'v1' } });
+    await flushPromises();
+    expect(link().text()).toBe('示範科技');
+    expect(link().attributes('aria-label')).toBe('示範科技');
+    expect(link().find('img').attributes('src')).toBe('/api/v3/dynamic/brand/logo?variant=light&v=v1');
+    expect(link().find('svg').exists()).toBe(false);
+
+    await link().find('img').trigger('error');
+    expect(link().text()).toBe('Formwright');
+    expect(link().find('svg').exists()).toBe(true);
+  });
+
   describe('account area', () => {
     const logoutSetup = async (meExtra: Record<string, unknown> = {}) => {
       const pinia = createPinia();

@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/vue-query';
 import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import type { Me } from 'src/domain/dynamic/types';
-import type { MeTheme, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
+import type { MeTheme, SiteThemeInput, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import type { LogoVariant } from 'src/services/theme/brand-logo';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useThemeStore } from 'src/stores/use-theme-store';
 
@@ -85,21 +86,37 @@ export function useSelectTheme(): (choice: ThemeChoice, onError: () => void) => 
   };
 }
 
+/** 全站外觀目前的值（外觀預設頁編輯用）；和匿名用的 theme-defaults 分開，登入後才看得到公司名稱。 */
+const SITE_THEME = ['site-theme-defaults'];
+export const useSiteTheme = () => useQuery({ queryKey: SITE_THEME, queryFn: dynamicApi.getThemeDefaults });
+
+/** 先用回應更新已確認的值：之後重新取得 /me 即使失敗，畫面與失敗還原都不會停在舊設定。 */
+function applySaved(qc: QueryClient, res: ThemeDefaults) {
+  qc.setQueryData<ThemeDefaults>(SITE_THEME, res);
+  qc.setQueriesData<Me>({ queryKey: ['me'] }, (old) => old && {
+    ...old,
+    theme: {
+      ...old.theme, defaultMode: res.mode, defaultStyle: res.style, siteName: res.siteName, brand: res.brand,
+      effectiveMode: old.theme.mode ?? res.mode, effectiveStyle: old.theme.style ?? res.style,
+    },
+  });
+  return qc.invalidateQueries({ queryKey: ['me'] });
+}
+
 /** 管理員存全站預設；其他已開著的畫面不推送，下次取得 /me 時生效。 */
 export function useSaveSiteTheme() {
   const qc = useQueryClient();
-  return useMutation<ThemeDefaults, ApiError, ThemeDefaults>({
+  return useMutation<ThemeDefaults, ApiError, SiteThemeInput>({
     mutationFn: (d) => dynamicApi.saveSiteTheme(d),
-    onSuccess: (res) => {
-      // 先用回應更新已確認的值：之後重新取得 /me 即使失敗，畫面與失敗還原都不會停在舊設定
-      qc.setQueriesData<Me>({ queryKey: ['me'] }, (old) => old && {
-        ...old,
-        theme: {
-          ...old.theme, defaultMode: res.mode, defaultStyle: res.style,
-          effectiveMode: old.theme.mode ?? res.mode, effectiveStyle: old.theme.style ?? res.style,
-        },
-      });
-      return qc.invalidateQueries({ queryKey: ['me'] });
-    },
+    onSuccess: (res) => applySaved(qc, res),
+  });
+}
+
+/** 上傳或移除（file 為 null）一張 Logo；選了檔就生效，不等「儲存」。 */
+export function useSaveBrandLogo() {
+  const qc = useQueryClient();
+  return useMutation<ThemeDefaults, ApiError, { variant: LogoVariant; file: File | null }>({
+    mutationFn: ({ variant, file }) => (file ? dynamicApi.uploadBrandLogo(variant, file) : dynamicApi.removeBrandLogo(variant)),
+    onSuccess: (res) => applySaved(qc, res),
   });
 }

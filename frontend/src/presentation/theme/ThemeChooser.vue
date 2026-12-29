@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { FACTORY_THEME, THEME_MODES, THEME_STYLES, parseMode, parseStyle } from 'src/domain/theme/theme-model';
 import type { ThemeDefaults, ThemeMode, ThemeStyle } from 'src/domain/theme/theme-model';
 import { useThemeStore } from 'src/stores/use-theme-store';
+import ThemeSample from './ThemeSample.vue';
 
 const FOLLOW = 'follow';
 
@@ -61,11 +62,7 @@ function pickStyle(v: string) {
           :data-testid="`style-${s}`" @update:model-value="pickStyle"
         >
           <div class="row items-center no-wrap q-ml-sm q-gutter-x-md">
-            <div :data-style="s" :data-mode="theme.resolvedMode" class="theme-sample">
-              <div class="theme-sample__bar" />
-              <div class="theme-sample__text">{{ t('theme.sampleText') }}</div>
-              <div class="theme-sample__chip" />
-            </div>
+            <ThemeSample :sample-style="s" :mode="theme.resolvedMode" />
             <div>
               <div class="text-weight-medium">{{ t(`theme.styles.${s}.name`) }}</div>
               <div class="text-caption text-muted">{{ t(`theme.styles.${s}.desc`) }}</div>

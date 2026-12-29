@@ -9,7 +9,8 @@ import type {
   CatalogModule, DrillResult, ModuleCatalog, ReportDatasetItem, ReportDateRange, ReportDefinition, ReportDetail, ReportItem, ReportResult, ReportRunFilter, ReportShareTarget, StatementDrill,
 } from 'src/domain/dynamic/report-types';
 import type { AvailabilityHint, AvailabilityQuery, AvailabilityReport, AvailableAmount, SuggestionResponse } from 'src/domain/dynamic/availability';
-import type { MeTheme, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
+import type { MeTheme, SiteThemeInput, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
+import type { LogoVariant } from 'src/services/theme/brand-logo';
 import type { Department, DepartmentInput, OrganizationPerson } from 'src/domain/dynamic/organization';
 import type { CheckDefinition, LedgerBody, LedgerConfig, LedgerPoliciesBody, ModuleCheck, ModuleEvent, RecordEffects, RecordLedger } from 'src/domain/dynamic/events-ledger';
 import type {
@@ -580,7 +581,11 @@ export const dynamicApi = {
   getMenu: () => http.get<MenuItem[]>('/menu').then(data),
   getThemeDefaults: () => http.get<ThemeDefaults>('/theme').then(data),
   saveMyTheme: (c: ThemeChoice) => http.put<MeTheme>('/me/theme', c).then(data),
-  saveSiteTheme: (d: ThemeDefaults) => http.put<ThemeDefaults>('/system/theme', d).then(data),
+  saveSiteTheme: (d: SiteThemeInput) => http.put<ThemeDefaults>('/system/theme', d).then(data),
+  /** 客戶 Logo（階段 5 設計 §11）：回傳更新後的全站外觀。 */
+  uploadBrandLogo: (variant: LogoVariant, file: File) =>
+    http.post<ThemeDefaults>('/system/brand/logo', importForm(file), { params: { variant } }).then(data),
+  removeBrandLogo: (variant: LogoVariant) => http.delete<ThemeDefaults>('/system/brand/logo', { params: { variant } }).then(data),
 
   getPagedRecords: (key: string, { currentPage, pagesSize, filter, sort, q, approval, mineOnly }: PagedRecordsQuery) =>
     http.get<PagedResponse<DynamicRecord>>(`/modules/${key}/records/paged`, {

@@ -166,4 +166,78 @@ describe('theme store', () => {
     mm.setDark(true);
     expect(html().getAttribute('data-mode')).toBe('dark');
   });
+
+  describe('客戶 Logo 與主色（階段 5 設計 §11）', () => {
+    const BRAND = { hasLogoLight: true, hasLogoDark: false, primaryColor: '#0E7C66', version: 'v1' };
+    const styleTag = () => document.getElementById('brand-theme');
+    let tokens: HTMLStyleElement;
+    beforeEach(() => {
+      stubMatchMedia(false);
+      styleTag()?.remove();
+      tokens = document.createElement('style');
+      tokens.textContent = "[data-mode='light']{--t-panel:#ffffff;--t-bg:#f7f7fa;--t-topbar-bg:#ffffff}[data-mode='dark']{--t-panel:#1b1c26;--t-bg:#14151c;--t-topbar-bg:#14151c}"
+        + "[data-style='enterprise'][data-mode='light']{--t-topbar-bg:#0f3a75}";
+      document.head.appendChild(tokens);
+    });
+    afterEach(() => { tokens.remove(); styleTag()?.remove(); });
+
+    it('沒設時不注入樣式、不顯示 Logo，快取和以前一樣只有兩個值', () => {
+      const s = useThemeStore();
+      s.applyMe(me());
+      expect(styleTag()).toBeNull();
+      expect(s.showLogo).toBe(false);
+      expect(cache()).toEqual({ mode: 'system', style: 'workbench' });
+    });
+
+    it('設了主色就套到 8 種風格×兩模式，換成沒設時拿掉', () => {
+      const s = useThemeStore();
+      s.applyMe(me({ brand: BRAND, siteName: '示範科技' }));
+      expect(styleTag()!.textContent!.match(/--t-primary:/g)).toHaveLength(16);
+      expect(cache()).toMatchObject({ brand: BRAND, siteName: '示範科技' });
+      s.applyMe(me());
+      expect(styleTag()).toBeNull();
+      expect(cache()).toEqual({ mode: 'system', style: 'workbench' });
+    });
+
+    it('重新整理時先用快取的 Logo 與主色；快取裡的壞顏色不套用', () => {
+      localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({ mode: 'light', style: 'airy', brand: BRAND, siteName: '示範科技' }));
+      const s = useThemeStore();
+      s.hydrate();
+      expect(s.showLogo).toBe(true);
+      expect(s.siteName).toBe('示範科技');
+      expect(styleTag()).not.toBeNull();
+      localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({ mode: 'light', style: 'airy', brand: { ...BRAND, primaryColor: 'red}body{display:none' } }));
+      s.hydrate();
+      expect(styleTag()).toBeNull();
+    });
+
+    it('沒放 Logo 時公司名稱不寫進瀏覽器', () => {
+      useThemeStore().applyMe(me({ siteName: '示範科技', brand: { ...BRAND, hasLogoLight: false } }));
+      expect(cache()).not.toHaveProperty('siteName');
+    });
+
+    it('頁首深淺看實際底色：企業風格在淺色模式也算深色底；列印時一律當淺底', () => {
+      const s = useThemeStore();
+      s.hydrate();
+      s.applyMe(me({ mode: 'light', style: 'airy' }));
+      expect(s.topbarDark).toBe(false);
+      s.applyMe(me({ mode: 'light', style: 'enterprise' }));
+      expect(s.topbarDark).toBe(true);
+      window.dispatchEvent(new Event('beforeprint'));
+      expect(s.topbarDark).toBe(false);
+      window.dispatchEvent(new Event('afterprint'));
+      expect(s.topbarDark).toBe(true);
+      s.applyMe(me({ mode: 'dark', style: 'airy' }));
+      expect(s.topbarDark).toBe(true);
+    });
+
+    it('Logo 載入失敗只影響這一版，換了新的會再顯示', () => {
+      const s = useThemeStore();
+      s.applyMe(me({ brand: BRAND }));
+      s.logoFailed();
+      expect(s.showLogo).toBe(false);
+      s.applyMe(me({ brand: { ...BRAND, version: 'v2' } }));
+      expect(s.showLogo).toBe(true);
+    });
+  });
 });

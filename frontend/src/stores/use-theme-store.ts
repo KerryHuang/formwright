@@ -2,7 +2,8 @@ import { defineStore } from 'pinia';
 import { Dark } from 'quasar';
 import { computed, ref } from 'vue';
 import { FACTORY_THEME, SIDEBAR_WIDTH, resolveTheme } from 'src/domain/theme/theme-model';
-import type { MeTheme, ResolvedMode, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
+import type { MeTheme, ResolvedMode, ThemeBrand, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
+import { applyBrandStyle, isTopbarDark } from 'src/services/theme/brand-style';
 import { readDemoChoice, readThemeCache, writeDemoChoice, writeThemeCache } from 'src/services/theme/theme-storage';
 
 function systemPrefersDark(): boolean {
@@ -19,6 +20,13 @@ export const useThemeStore = defineStore('theme', () => {
   const defaults = ref<ThemeDefaults>({ ...FACTORY_THEME });
   const canSave = ref(true);
   const systemDark = ref(systemPrefersDark());
+  /** 客戶的 Logo、主色與公司名稱；沒設就是 null，畫面維持表匠自己的標誌與各風格的主色。 */
+  const brand = ref<ThemeBrand | null>(null);
+  const siteName = ref<string | null>(null);
+  /** 讀取失敗的 Logo 版本：同一版不再試，退回表匠標誌。 */
+  const failedLogo = ref<string | null>(null);
+  const showLogo = computed(() => !!brand.value?.hasLogoLight && failedLogo.value !== brand.value.version);
+  const topbarDark = ref(false);
   /** 列印期間暫時強制淺色。 */
   const printing = ref(false);
 
@@ -39,14 +47,27 @@ export const useThemeStore = defineStore('theme', () => {
     root.setAttribute('data-style', effective.value.style);
     root.setAttribute('data-mode', resolvedMode.value);
     Dark.set(resolvedMode.value === 'dark');
+    applyBrandStyle(brand.value?.primaryColor);
+    // 列印時紙是白的，一律當淺底
+    topbarDark.value = !printing.value && isTopbarDark(resolvedMode.value);
     appliedKey.value = key();
-    if (persist) writeThemeCache(effective.value);
+    if (persist) writeThemeCache({ ...effective.value, siteName: siteName.value, brand: brand.value });
+  }
+
+  function setDefaults(d: ThemeDefaults) {
+    defaults.value = { mode: d.mode, style: d.style };
+    brand.value = d.brand ?? null;
+    siteName.value = d.siteName || null;
+  }
+
+  function logoFailed() {
+    failedLogo.value = brand.value?.version ?? null;
   }
 
   let hydrated = false;
   function hydrate() {
     const cached = readThemeCache();
-    if (cached) defaults.value = cached;
+    if (cached) setDefaults(cached);
     systemDark.value = systemPrefersDark();
     apply(false);
     if (hydrated) return;
@@ -65,13 +86,13 @@ export const useThemeStore = defineStore('theme', () => {
 
   function applyMe(t: MeTheme) {
     canSave.value = t.canSave;
-    defaults.value = { mode: t.defaultMode, style: t.defaultStyle };
+    setDefaults({ mode: t.defaultMode, style: t.defaultStyle, siteName: t.siteName, brand: t.brand });
     choice.value = t.canSave ? { mode: t.mode, style: t.style } : readDemoChoice();
     apply(true);
   }
 
   function applyAnonymous(d: ThemeDefaults) {
-    defaults.value = d;
+    setDefaults(d);
     choice.value = readDemoChoice();
     apply(true);
   }
@@ -82,5 +103,5 @@ export const useThemeStore = defineStore('theme', () => {
     apply(true);
   }
 
-  return { choice, defaults, canSave, effective, resolvedMode, appliedKey, sidebarWidth, hydrate, applyMe, applyAnonymous, setChoice };
+  return { choice, defaults, canSave, brand, siteName, showLogo, topbarDark, effective, resolvedMode, appliedKey, sidebarWidth, logoFailed, hydrate, applyMe, applyAnonymous, setChoice };
 });

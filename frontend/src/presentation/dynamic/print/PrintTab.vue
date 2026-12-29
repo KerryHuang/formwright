@@ -141,6 +141,8 @@ function removeTemplate() {
             >{{ resolveI18n(f.label, locale) }}</q-chip>
             <q-chip dense clickable outline :disable="readonly" @click="insert('{{_title}}')">{{ t('print.title') }}</q-chip>
             <q-chip dense clickable outline :disable="readonly" @click="insert('{{_printedAt}}')">{{ t('print.printedAt') }}</q-chip>
+            <q-chip dense clickable outline :disable="readonly" data-testid="print-insert-logo" @click="insert('{{_logo}}')">{{ t('print.logo') }}</q-chip>
+            <q-chip dense clickable outline :disable="readonly" data-testid="print-insert-site-name" @click="insert('{{_siteName}}')">{{ t('print.siteName') }}</q-chip>
           </div>
           <div class="row items-center q-gutter-sm q-mt-xs">
             <q-input v-model="loopModule" dense outlined style="min-width: 220px" :label="t('print.loopModule')" :disable="readonly" data-testid="print-loop-module" />

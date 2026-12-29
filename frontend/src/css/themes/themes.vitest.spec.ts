@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import factory from 'shared/theme/factory-theme.json';
+import { brandCss, contrastRatio, deriveBrandTokens } from 'src/domain/theme/brand-color';
 
 const DIR = resolve(process.cwd(), 'src/css/themes');
 const STYLES = ['workbench', 'airy', 'enterprise', 'industrial', 'glass', 'bento', 'command', 'signature'] as const;
@@ -278,5 +279,87 @@ describe('主題 token', () => {
         }
       }
     }
+  });
+});
+
+/** HSL → 色碼（s、l 為 0～1）。 */
+function hsl(h: number, s: number, l: number): string {
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+function hueOf(hex: string): number | null {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+  if (max - min < 40) return null; // 接近灰色時色相沒有意義
+  const d = max - min;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+describe('T-V40c 公司主色推導（階段 5 設計 §11.3）', () => {
+  const surfaces = (s: (typeof STYLES)[number], m: 'light' | 'dark') => {
+    const p = palette(s, m);
+    return { panel: p['--t-panel'], bg: p['--t-bg'], darkBg: palette(s, 'dark')['--t-bg'] };
+  };
+  const resolved = STYLES.flatMap((s) => (['light', 'dark'] as const).map((m) => [s, m] as const));
+  const hues = Array.from({ length: 36 }, (_, i) => i * 10);
+  const saturations = [0.25, 0.6, 1];
+  // 中間明度之外也掃很深與很淺的主色，以及黑、白、灰
+  const colors = [
+    ...hues.flatMap((h) => saturations.flatMap((sat) => [0.5, 0.15, 0.85].map((l) => hsl(h, sat, l)))),
+    '#000000', '#ffffff', '#808080', '#0e7c66',
+  ];
+
+  it('掃描範圍是 8 風格×2 模式、36 色相×3 彩度全部', () => {
+    expect(resolved).toHaveLength(16);
+    expect(hues.length * saturations.length).toBe(108);
+    expect(colors).toHaveLength(108 * 3 + 4);
+  });
+
+  it.each(resolved)('%s %s：每個顏色推導後都過 WCAG AA', (style, mode) => {
+    const sf = surfaces(style, mode);
+    const failed: string[] = [];
+    for (const color of colors) {
+      const t = deriveBrandTokens(color, sf);
+      const ok = [t.primary, t.onPrimary, t.primaryText].every((c) => /^#[0-9a-f]{6}$/.test(c))
+        && contrast(t.primaryText, sf.panel) >= 4.5 && contrast(t.primaryText, sf.bg) >= 4.5
+        && contrast(t.primary, sf.panel) >= 3 && contrast(t.onPrimary, t.primary) >= 4.5;
+      if (!ok) failed.push(`${color} → ${JSON.stringify(t)}`);
+    }
+    expect(failed).toEqual([]);
+  });
+
+  it('原色過得了就原樣，不標調整；過不了時色相大致不變並標方向', () => {
+    const light = surfaces('airy', 'light');
+    expect(deriveBrandTokens('#0E7C66', light)).toEqual({ primary: '#0e7c66', onPrimary: '#ffffff', primaryText: '#0e7c66', adjusted: null });
+    const yellow = deriveBrandTokens('#ffe600', light);
+    expect(yellow.adjusted).toBe('darker');
+    expect(deriveBrandTokens('#102040', surfaces('airy', 'dark')).adjusted).toBe('lighter');
+    for (const h of hues) {
+      for (const [s, m] of resolved) {
+        const out = hueOf(deriveBrandTokens(hsl(h, 1, 0.5), surfaces(s, m)).primary);
+        if (out === null) continue;
+        const diff = Math.abs(out - h) % 360;
+        expect(Math.min(diff, 360 - diff), `${h}° 在 ${s} ${m} 變成 ${out}`).toBeLessThan(30);
+      }
+    }
+  });
+
+  it('與佈景測試用同一套對比算法', () => {
+    for (const [a, b] of [['#ffffff', '#000000'], ['#0e7c66', '#fafafc'], ['#777777', '#ffffff']]) {
+      expect(contrastRatio(a, b)).toBeCloseTo(contrast(a, b), 2);
+    }
+  });
+
+  it('產生的樣式只改主色三個 token 與螢幕上的連結色', () => {
+    const css = brandCss([{ style: 'airy', mode: 'dark', primary: '#111111', onPrimary: '#ffffff', primaryText: '#222222', adjusted: null }]);
+    expect(css).toContain("[data-style='airy'][data-mode='dark'][data-mode]{--t-primary:#111111;--t-on-primary:#ffffff;--t-primary-text:#222222}");
+    expect(css).toContain("@media screen{[data-style='airy'][data-mode='dark'][data-mode]{--t-link:#222222}}");
+    expect([...new Set([...css.matchAll(/--t-[\w-]+(?=:)/g)].map((m) => m[0]))].sort())
+      .toEqual(['--t-link', '--t-on-primary', '--t-primary', '--t-primary-text']);
   });
 });

@@ -741,6 +741,9 @@ export interface NameLimits {
   decimalScale: number;
   /** 轉換允許超轉比例的上限（%）。 */
   tolerancePercent: number;
+  /** 客戶 Logo 的檔案大小（位元組）與長邊像素（階段 5 設計 §11.1）。 */
+  brandLogoBytes: number;
+  brandLogoEdge: number;
 }
 
 /** GetModule response: every status of field and option, for the designer. */

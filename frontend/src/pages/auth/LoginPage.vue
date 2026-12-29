@@ -8,13 +8,16 @@ import { BRAND_NAME } from 'src/domain/brand';
 import { joinList } from 'src/i18n/translate';
 import { isTwoFactorChallenge, type AuthUser, type LoginResult, type TwoFactorChallenge } from 'src/domain/dynamic/types';
 import BrandMark from 'src/presentation/brand/BrandMark.vue';
+import CompanyLogo from 'src/presentation/brand/CompanyLogo.vue';
 import LocaleSwitcher from 'src/presentation/locale/LocaleSwitcher.vue';
 import { accountStepLocation } from 'src/presentation/mcp/ai-connect-ticket';
 import { safeRedirect } from 'src/router/auth-guard';
 import { isNetworkFailure, type ApiError } from 'src/services/api/http';
 import { deviceLabel } from 'src/services/ops/error-reporter';
+import { useThemeStore } from 'src/stores/use-theme-store';
 
 const { t } = useI18n();
+const theme = useThemeStore();
 const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
@@ -97,7 +100,17 @@ const pickDemo = (id: string) => {
   <div class="row justify-center q-pa-md">
     <q-card style="width: 360px; max-width: 100%">
       <q-card-section>
-        <div data-testid="login-brand">
+        <div v-if="theme.showLogo" data-testid="login-brand">
+          <div class="row items-start no-wrap">
+            <div class="col">
+              <CompanyLogo class="login-logo" :dark="theme.resolvedMode === 'dark'" :alt="theme.siteName ? '' : t('auth.companyLogo')" />
+              <h1 v-if="theme.siteName" class="text-h6 q-my-none company-name">{{ theme.siteName }}</h1>
+            </div>
+            <LocaleSwitcher />
+          </div>
+          <div class="text-caption text-muted q-mt-xs" data-testid="login-powered-by">{{ t('auth.poweredBy') }}</div>
+        </div>
+        <div v-else data-testid="login-brand">
           <div class="row items-center no-wrap">
             <BrandMark class="q-mr-sm" style="font-size: 28px" />
             <h1 class="text-h6 col q-my-none">{{ BRAND_NAME }}</h1>
@@ -172,5 +185,7 @@ const pickDemo = (id: string) => {
 </template>
 
 <style scoped>
+.login-logo { display: block; max-width: min(240px, 100%); max-height: 80px; margin-bottom: 4px; }
+.company-name { overflow-wrap: anywhere; }
 .demo-account-text { overflow-wrap: anywhere; line-height: 1.4; }
 </style>

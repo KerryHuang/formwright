@@ -85,6 +85,19 @@ describe('PrintTab', () => {
     expect(sent.body).toContain('{{f_7}}');
   });
 
+  it('T-V40d 系統值可以插入公司 Logo 與公司名稱', async () => {
+    api.updatePrintTemplate.mockResolvedValue(tpl);
+    const w = await mountTab(mod());
+    await w.find('[data-testid="print-item-sheet"]').trigger('click');
+    await w.find('[data-testid="print-insert-logo"]').trigger('click');
+    await w.find('[data-testid="print-insert-site-name"]').trigger('click');
+    await w.find('[data-testid="print-save"]').trigger('click');
+    await flushPromises();
+    const sent = api.updatePrintTemplate.mock.calls.at(-1)![1];
+    expect(sent.body).toContain('{{_logo}}');
+    expect(sent.body).toContain('{{_siteName}}');
+  });
+
   it('creates a new template and shows the server messages when it is rejected', async () => {
     api.createPrintTemplate.mockRejectedValue({ status: 400, errors: { body: ['{{#each}} 缺少結尾的 {{/each}}'] } });
     const w = await mountTab(mod());
