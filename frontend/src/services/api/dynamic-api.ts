@@ -252,7 +252,7 @@ export interface AppDetail extends AppInfo {
 }
 export interface CatchUpCandidates { items: { id: number; title?: string | null }[]; hasMore: boolean; next?: number | null }
 
-/** GET apps/{key}/group-map；available 為 false 代表沒有套件內容可以算（範本、更新功能上線前開啟的）。 */
+/** GET app-group-maps/{key}（不在 apps 底下：代號可以是 packages，會撞到 apps/packages/{id}）；available 為 false 代表沒有套件內容可以算（範本、更新功能上線前開啟的）。 */
 export interface AppGroupMap { available: boolean; groups: AppGroupMapRow[] }
 export interface AppGroupMapRow {
   code: string;
@@ -265,6 +265,8 @@ export interface AppGroupMapRow {
 }
 export interface GroupMapTarget { mode: 'map' | 'create'; groupId?: number; name?: string }
 type FieldGrant = 'visible' | 'hidden' | 'readOnly';
+/** afterReopen：積木包關閉中，這些動作要等重新開啟才生效。 */
+export interface GroupMapChange { added: boolean; actions: (keyof Privileges)[]; before: DataScope[]; after: DataScope[]; afterReopen?: boolean }
 /** 調整對應的預覽與套用結果：只列會新增或放寬的項目，由伺服器計算。 */
 export interface GroupMapPreview {
   token: string;
@@ -274,12 +276,14 @@ export interface GroupMapPreview {
   currentGroupName?: I18nText | null;
   targetGroupId?: number | null;
   targetGroupName: I18nText;
-  modules: { moduleKey: string; moduleName: I18nText; changes: { added: boolean; actions: (keyof Privileges)[]; before: DataScope[]; after: DataScope[] }[] }[];
+  modules: { moduleKey: string; moduleName: I18nText; changes: GroupMapChange[] }[];
   fields: { moduleKey: string; moduleName: I18nText; fieldId: number; fieldName: I18nText; before?: FieldGrant | null; after: FieldGrant }[];
   options: { moduleKey: string; moduleName: I18nText; optionId: number; fieldName: I18nText; optionName: I18nText }[];
   notApplied: {
-    kind: 'scope' | 'field' | 'option'; moduleKey: string; moduleName: I18nText; name?: I18nText | null; wanted?: string | null;
-    reason: 'wouldTighten' | 'notComparable' | 'protected';
+    /** access：這個模組的動作與範圍整組不給，actions 是積木包給的動作、wanted 是範圍。 */
+    kind: 'access' | 'field' | 'option'; moduleKey: string; moduleName: I18nText; name?: I18nText | null; wanted?: string | null;
+    actions?: (keyof Privileges)[] | null;
+    reason: 'wouldTighten' | 'wouldExceed' | 'notComparable' | 'fieldExposed' | 'protected' | 'managed';
   }[];
   skipped: { kind: 'module' | 'field' | 'option'; code: string; name?: I18nText | null }[];
   substitutions: ApprovalSubstitution[];
@@ -806,11 +810,11 @@ export const dynamicApi = {
   /** 整合可以補連動的記錄（只含呼叫者有權限的）；after 是上一頁的 next。 */
   getCatchUpCandidates: (key: string, code: string, event: string, after?: number) =>
     http.get<CatchUpCandidates>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/catch-up-candidates`, { params: { event, after } }).then(data),
-  getAppGroupMap: (key: string) => http.get<AppGroupMap>(`/apps/${encodeURIComponent(key)}/group-map`).then(data),
+  getAppGroupMap: (key: string) => http.get<AppGroupMap>(`/app-group-maps/${encodeURIComponent(key)}`).then(data),
   previewAppGroupMap: (key: string, body: GroupMapTarget & { group: string }) =>
-    http.post<GroupMapPreview>(`/apps/${encodeURIComponent(key)}/group-map/preview`, body).then(data),
+    http.post<GroupMapPreview>(`/app-group-maps/${encodeURIComponent(key)}/preview`, body).then(data),
   setAppGroupMap: (key: string, group: string, body: GroupMapTarget & { token: string }) =>
-    http.put<GroupMapPreview>(`/apps/${encodeURIComponent(key)}/group-map/${encodeURIComponent(group)}`, body).then(data),
+    http.put<GroupMapPreview>(`/app-group-maps/${encodeURIComponent(key)}/${encodeURIComponent(group)}`, body).then(data),
   previewAppUpgrade: (key: string, body: UpgradeBody = {}) =>
     http.post<UpgradePreview>(`/apps/${encodeURIComponent(key)}/upgrade/preview`, body).then(data),
   applyAppUpgrade: (key: string, body: UpgradeApplyBody) =>

@@ -7,6 +7,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { dynamicApi, type AppIntegrationInfo, type CatchUpCandidates } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
+import LoadFailed from './LoadFailed.vue';
 import { useAppActions } from './use-app-actions';
 
 /** 一個整合的補連動（s2e §4.14）：列出能補的單據（伺服器判斷資格與權限），逐筆補；執行走記錄頁同一支 API。 */
@@ -25,6 +26,8 @@ const items = ref<CatchUpCandidates['items']>([]);
 const next = ref<number | null>(null);
 const loading = ref(false);
 const loadFailed = ref(false);
+// 失敗後「重新載入」從同一頁再試：第一頁失敗時還沒有下一頁可按
+let failedAt: number | undefined;
 let seq = 0;
 
 async function load(after?: number) {
@@ -39,6 +42,7 @@ async function load(after?: number) {
   } catch (e) {
     if (mine !== seq) return;
     loadFailed.value = true;
+    failedAt = after;
     fail(e, t('dynamic.loadFailed'));
   } finally {
     if (mine === seq) loading.value = false;
@@ -88,8 +92,9 @@ async function run(id: number) {
             :loading="running === c.id" :disable="running !== null" @click="run(c.id)" />
         </div>
         <div v-if="loading" class="text-center"><q-spinner /></div>
-        <div v-else-if="!items.length && next === null && !loadFailed" class="text-muted" data-testid="catch-up-empty">{{ t('apps.detail.catchUp.empty') }}</div>
-        <q-btn v-if="next !== null && !loading" flat no-caps color="primary" :label="t('apps.detail.catchUp.more')" data-testid="catch-up-more" @click="load(next)" />
+        <LoadFailed v-else-if="loadFailed" data-testid="catch-up-failed" @retry="load(failedAt)" />
+        <div v-else-if="!items.length && next === null" class="text-muted" data-testid="catch-up-empty">{{ t('apps.detail.catchUp.empty') }}</div>
+        <q-btn v-if="next !== null && !loading && !loadFailed" flat no-caps color="primary" :label="t('apps.detail.catchUp.more')" data-testid="catch-up-more" @click="load(next)" />
       </q-card-section>
       <q-card-actions align="right">
         <q-btn flat no-caps :label="t('apps.upgrade.close')" data-testid="catch-up-close" @click="emit('close')" />

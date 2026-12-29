@@ -6,6 +6,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { AppGroupMapRow } from 'src/services/api/dynamic-api';
 import AppSubstitutionList from './AppSubstitutionList.vue';
 import GroupMapDialog from './GroupMapDialog.vue';
+import LoadFailed from './LoadFailed.vue';
 import { useAppActions } from './use-app-actions';
 
 /** 積木包詳細頁的群組對應區（階段 5 設計 §9.2、§9.3）：看得到頁面的人都看得到對應，調整要權限設定權（後端另外擋）。 */
@@ -24,7 +25,8 @@ const adjusting = ref<AppGroupMapRow | null>(null);
 <template>
   <section class="q-mb-lg" data-testid="app-group-map">
     <div class="text-subtitle1 text-weight-medium">{{ t('apps.detail.groupMap.title') }}</div>
-    <div v-if="map.isError.value" class="text-negative">{{ t('dynamic.loadFailed') }}</div>
+    <div v-if="map.isLoading.value" class="text-center" data-testid="group-map-loading"><q-spinner /></div>
+    <LoadFailed v-else-if="map.isError.value" :loading="map.isFetching.value" data-testid="group-map-failed" @retry="map.refetch()" />
     <div v-else-if="map.data.value && !map.data.value.available" class="text-muted" data-testid="group-map-unavailable">{{ t('apps.detail.groupMap.unavailable') }}</div>
     <div v-else-if="map.data.value && !rows.length" class="text-muted">{{ t('apps.detail.groupMap.empty') }}</div>
     <template v-else-if="map.data.value">

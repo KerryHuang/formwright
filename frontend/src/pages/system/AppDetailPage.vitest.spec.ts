@@ -103,13 +103,17 @@ const pick = async (testid: string, value: string) => {
   await flushPromises();
 };
 
+const retryIn = (id: string) => q(id)!.querySelector<HTMLElement>('[data-testid="load-retry"]');
+
 describe('AppDetailPage', () => {
+  let saved: string[] = [];
   beforeEach(() => {
     vi.clearAllMocks();
+    saved = [];
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     URL.createObjectURL = vi.fn(() => 'blob:x');
     URL.revokeObjectURL = vi.fn();
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
     api.getAppGroupMap.mockResolvedValue(groupMap);
     api.getAppPackages.mockResolvedValue([]);
     api.getAdminGroups.mockResolvedValue([{ id: 7, nameI18n: zh('業務部') }, { id: 9, nameI18n: zh('業務二組') }] as never);
@@ -155,7 +159,55 @@ describe('AppDetailPage', () => {
     expect(q('app-detail-not-found')!.textContent).toContain(D.notFound);
   });
 
+  it('載入失敗（不是 404）：和找不到分開，可以重新載入', async () => {
+    const p = mountPage(detail());
+    api.getApp.mockRejectedValueOnce({ status: 500, message: '伺服器忙線' });
+    await p;
+    expect(q('app-detail-not-found')).toBeNull();
+    expect(q('app-detail-error')!.textContent).toContain('伺服器忙線');
+    await click(retryIn('app-detail-error'));
+    expect(q('app-detail-error')).toBeNull();
+    expect(q('app-detail-summary')).not.toBeNull();
+  });
+
   describe('整合', () => {
+    it('夥伴清單載入失敗：不寫成「沒開」，重新載入後照實際狀態', async () => {
+      const p = mountPage(detail({ integrations: [integration('Waiting', { reason: 'waiting: 等待 purchase' })] }));
+      api.getApps.mockRejectedValueOnce({ status: 500 });
+      await p;
+      expect(q('integration-reason')!.textContent).toBe(D.integration.partnersFailed);
+      expect(q('app-names-failed')!.textContent).toContain(D.namesFailed);
+      await click(retryIn('app-names-failed'));
+      expect(q('app-names-failed')).toBeNull();
+      expect(q('integration-reason')!.textContent).toContain('採購沒開');
+    });
+
+    it('夥伴清單還在載入：先不寫原因', async () => {
+      const p = mountPage(detail({ integrations: [integration('Waiting', { reason: 'waiting: 等待 purchase' })] }));
+      api.getApps.mockReturnValue(new Promise(() => {}));
+      await p;
+      expect(q('integration-status')).not.toBeNull();
+      expect(q('integration-reason')).toBeNull();
+    });
+
+    it('補連動第一次就載入失敗：不顯示「沒有單據」，可以重新載入；換頁失敗從同一頁再試', async () => {
+      api.getCatchUpCandidates.mockRejectedValueOnce({ status: 500 })
+        .mockResolvedValueOnce({ items: [{ id: 11, title: 'PO-1' }], hasMore: true, next: 11 })
+        .mockRejectedValueOnce({ status: 500 })
+        .mockResolvedValueOnce({ items: [{ id: 20, title: 'PO-9' }], hasMore: false, next: null });
+      await mountPage(detail({ integrations: [integration('Active', { catchUp: [{ event: 'ev1', name: zh('進貨') }] })] }));
+      await click(q('integration-catch-up'));
+      expect(q('catch-up-empty')).toBeNull();
+      await click(retryIn('catch-up-failed'));
+      expect(all('catch-up-candidate')).toHaveLength(1);
+      await click(q('catch-up-more'));
+      expect(q('catch-up-more')).toBeNull();
+      await click(retryIn('catch-up-failed'));
+      expect(api.getCatchUpCandidates).toHaveBeenLastCalledWith('inventory', 'purchase-inbound', 'ev1', 11);
+      expect(all('catch-up-candidate')).toHaveLength(2);
+      expect(q('catch-up-failed')).toBeNull();
+    });
+
     it('等待：用夥伴名稱寫出誰沒開', async () => {
       await mountPage(detail({ integrations: [integration('Waiting', { reason: 'waiting: 等待 purchase' })] }));
       expect(q('integration-status')!.textContent).toContain('等待');
@@ -218,6 +270,25 @@ describe('AppDetailPage', () => {
     await click(q('app-export'));
     expect(api.exportApp).toHaveBeenCalledWith('inventory');
     expect(all('export-other-warning').map((n) => n.textContent!.trim())).toEqual(['略過一個設定']);
+    expect(saved).toEqual(['inventory.app.json']);
+  });
+
+  it.each([403, 400, 409])('匯出被擋（%i）：不下載檔案、不取警告', async (status) => {
+    api.exportApp.mockRejectedValue({ status, message: '不能匯出' });
+    await mountPage(detail());
+    await click(q('app-export'));
+    expect(saved).toEqual([]);
+    expect(api.getAppExportWarnings).not.toHaveBeenCalled();
+    expect(disabled(q('app-export'))).toBe(false);
+  });
+
+  it('警告清單取不到：檔案照樣下載', async () => {
+    api.exportApp.mockResolvedValue({ blob: new Blob(['{}']), fileName: 'inventory.app.json', warningCount: 2 });
+    api.getAppExportWarnings.mockRejectedValue(new Error('伺服器忙線'));
+    await mountPage(detail());
+    await click(q('app-export'));
+    expect(saved).toEqual(['inventory.app.json']);
+    expect(all('export-other-warning')).toHaveLength(0);
   });
 
   describe('群組對應', () => {
@@ -244,6 +315,56 @@ describe('AppDetailPage', () => {
       api.getAppGroupMap.mockResolvedValue({ available: false, groups: [] });
       await mountPage(detail());
       expect(q('group-map-unavailable')!.textContent).toContain(D.groupMap.unavailable);
+    });
+
+    it('對應還在載入與載入失敗分開顯示，失敗可以重新載入', async () => {
+      let reject!: (e: unknown) => void;
+      api.getAppGroupMap.mockReturnValueOnce(new Promise((_, r) => { reject = r; }));
+      await mountPage(detail());
+      expect(q('group-map-loading')).not.toBeNull();
+      reject({ status: 500 });
+      await flushPromises();
+      expect(q('group-map-loading')).toBeNull();
+      await click(retryIn('group-map-failed'));
+      expect(all('group-map-row')).toHaveLength(2);
+    });
+
+    it('權限群組載入失敗：不能選並寫原因，重新載入後可以選', async () => {
+      api.getAdminGroups.mockRejectedValueOnce({ status: 500 });
+      await mountPage(detail());
+      await click(all('group-map-adjust')[0]!);
+      const select = () => mounted!.findAllComponents(quasar.QSelect).find((s) => s.vm.$attrs['data-testid'] === 'group-map-target')!;
+      expect(q('group-map-groups-failed')!.textContent).toContain(D.groupMap.groupsFailed);
+      expect(select().props('disable')).toBe(true);
+      await click(retryIn('group-map-groups-failed'));
+      expect(q('group-map-groups-failed')).toBeNull();
+      expect(select().props('disable')).toBe(false);
+    });
+
+    it('整組不給的模組寫出原本要給什麼與原因；關閉中的動作標「重新開啟後才生效」', async () => {
+      const base = { moduleKey: 'stock-doc', moduleName: zh('庫存單') };
+      api.previewAppGroupMap.mockResolvedValue({
+        ...preview,
+        modules: [{ ...base, changes: [
+          { added: true, actions: ['read'], before: [], after: ['all'] }, { added: true, actions: ['edit'], before: [], after: ['all'], afterReopen: true },
+        ] }],
+        notApplied: [
+          { kind: 'access', ...base, wanted: 'all', actions: ['read', 'add'], reason: 'wouldExceed' },
+          { kind: 'access', ...base, wanted: 'group', actions: ['read'], reason: 'fieldExposed' },
+          { kind: 'field', ...base, name: zh('成本'), wanted: 'hidden', reason: 'managed' },
+          { kind: 'option', ...base, name: zh('重要'), reason: 'wouldTighten' },
+        ],
+      });
+      await mountPage(detail());
+      await click(all('group-map-adjust')[0]!);
+      await pick('group-map-target', 'map:9');
+      const text = q('group-map-preview')!.textContent!;
+      const r = D.groupMap.reason;
+      for (const s of [
+        `庫存單：可讀、可新增（全部）整組不給，${r.wouldExceed}`, `庫存單：可讀（同群組）整組不給，${r.fieldExposed}`,
+        `庫存單・成本：隱藏（${r.managed}）`, `庫存單・重要（${r.wouldTighten}）`, '新增：可編輯（全部），重新開啟積木包後才生效',
+      ]) expect(text).toContain(s);
+      expect(text).not.toContain('可讀（全部），重新開啟');
     });
 
     it('選目標後預覽會加的權限，套用帶回 token，完成後提醒原群組的權限沒有移除', async () => {

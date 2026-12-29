@@ -10,7 +10,8 @@ import CatchUpDialog from './CatchUpDialog.vue';
 import { useAppActions } from './use-app-actions';
 
 /** 積木包詳細頁的整合區（階段 5 設計 §9.2）：狀態與原因、啟停、受阻時重試、補連動。390 用卡片，其餘用表格。 */
-const props = defineProps<{ app: AppDetail; appName: (id: string) => string; isOpen: (id: string) => boolean }>();
+// partnersState：夥伴清單還沒載入或載入失敗時，不能把「不知道」寫成「沒開」
+const props = defineProps<{ app: AppDetail; appName: (id: string) => string; isOpen: (id: string) => boolean; partnersState: 'loading' | 'failed' | 'ready' }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const { me, fail } = useAppActions();
@@ -32,6 +33,8 @@ const COLORS: Record<AppIntegrationInfo['status'], string> = {
 function reason(i: AppIntegrationInfo): string {
   if (['Waiting', 'Suspended', 'Held'].includes(i.status)) {
     if (app.value.status !== 'Open') return t('apps.detail.integration.ownerClosed');
+    if (props.partnersState === 'loading') return '';
+    if (props.partnersState === 'failed') return t('apps.detail.integration.partnersFailed');
     const missing = i.partners.filter((p) => !props.isOpen(p.id));
     if (missing.length) return t('apps.detail.integration.notOpen', { apps: joinList(missing.map((p) => props.appName(p.id))) });
   }
@@ -85,7 +88,8 @@ const catching = ref<AppIntegrationInfo | null>(null);
             </div>
           </div>
           <div role="cell">
-            <span class="integration__label text-caption text-muted">{{ t('apps.detail.integration.onPartnerClosed') }}：</span>{{ t(`apps.detail.integration.policy.${i.onPartnerClosed}`) }}
+            <span class="integration__wide">{{ t(`apps.detail.integration.policy.${i.onPartnerClosed}`) }}</span>
+            <span class="integration__label">{{ t('apps.detail.integration.onPartnerClosedLine', { policy: t(`apps.detail.integration.policy.${i.onPartnerClosed}`) }) }}</span>
           </div>
           <div role="cell" class="integration__actions">
             <q-btn v-if="i.catchUp.length" outline dense no-caps class="text-default" :label="t('dynamic.catchUp.run')" data-testid="integration-catch-up" @click="catching = i" />
@@ -118,12 +122,13 @@ const catching = ref<AppIntegrationInfo | null>(null);
 .integration > * { min-width: 0; overflow-wrap: anywhere; }
 .integration__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .integration__label { display: none; }
-.integration-dialog { width: 100%; max-width: 480px; }
+.integration-dialog { width: 100%; max-width: 480px; overflow-wrap: anywhere; }
 /* 390：每個整合一張卡片，操作鈕在下方 */
 @media (max-width: 599px) {
   .integrations { border: 0; }
   .integration { grid-template-columns: minmax(0, 1fr); border: 1px solid var(--t-border); border-radius: 4px; gap: 0.5rem; margin-bottom: 0.5rem; }
   .integration--head { display: none; }
   .integration__label { display: inline; }
+  .integration__wide { display: none; }
 }
 </style>

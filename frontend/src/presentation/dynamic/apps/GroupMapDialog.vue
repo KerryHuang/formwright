@@ -4,13 +4,14 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSetAppGroupMap } from 'src/application/dynamic/queries/apps-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { DataScope } from 'src/domain/dynamic/types';
+import type { DataScope, I18nText } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi, type AppGroupMapRow, type GroupMapPreview, type GroupMapTarget } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import AppSubstitutionList from './AppSubstitutionList.vue';
 import { groupChoiceOptions, parseChoice } from './group-choice';
+import LoadFailed from './LoadFailed.vue';
 
 /** 調整一個積木包群組的對應（階段 5 設計 §9.3）：選目標、看伺服器算的預覽、套用。只新增或放寬，原群組的權限不動。 */
 const props = defineProps<{ appKey: string; group: AppGroupMapRow }>();
@@ -82,20 +83,31 @@ const scopeName = (s: string) => t(`designer.permissions.scope${s[0]!.toUpperCas
 const scopes = (list: DataScope[]) => joinList(list.map(scopeName));
 const grant = (a: string) => t(`apps.upgrade.effect.${a}`);
 function changeLine(c: GroupMapPreview['modules'][number]['changes'][number]) {
-  const actions = joinList(c.actions.map((a) => grant(String(a))));
-  return c.added
+  const actions = joinList(c.actions.map(grant));
+  const change = c.added
     ? t('apps.detail.groupMap.added', { actions, scope: scopes(c.after) })
     : t('apps.detail.groupMap.widened', { actions, before: scopes(c.before), after: scopes(c.after) });
+  return c.afterReopen ? t('apps.detail.groupMap.afterReopen', { change }) : change;
 }
-const fieldLine = (f: GroupMapPreview['fields'][number]) =>
-  `${name(f.moduleName)}・${name(f.fieldName)}：${f.before ? `${grant(f.before)} → ` : ''}${grant(f.after)}`;
+const path = (module: I18nText, field?: I18nText | null) =>
+  (field ? t('apps.detail.groupMap.fieldPath', { module: name(module), field: name(field) }) : name(module));
+function fieldLine(f: GroupMapPreview['fields'][number]) {
+  const field = path(f.moduleName, f.fieldName);
+  return f.before
+    ? t('apps.detail.groupMap.fieldRelaxed', { field, before: grant(f.before), after: grant(f.after) })
+    : t('apps.detail.groupMap.fieldSet', { field, after: grant(f.after) });
+}
 function notAppliedLine(n: GroupMapPreview['notApplied'][number]) {
-  const wanted = !n.wanted ? '' : n.kind === 'scope' ? scopeName(n.wanted) : grant(n.wanted);
-  const what = [name(n.moduleName), n.name ? name(n.name) : ''].filter(Boolean).join('・');
-  return `${what}${wanted ? `：${wanted}` : ''}（${t(`apps.detail.groupMap.reason.${n.reason}`)}）`;
+  const reason = t(`apps.detail.groupMap.reason.${n.reason}`);
+  if (n.kind === 'access') {
+    return t('apps.detail.groupMap.refusedAccess',
+      { module: name(n.moduleName), actions: joinList((n.actions ?? []).map(grant)), scope: n.wanted ? scopeName(n.wanted) : '', reason });
+  }
+  const field = path(n.moduleName, n.name);
+  return t('apps.detail.groupMap.refusedItem', { item: n.wanted ? t('apps.detail.groupMap.fieldSet', { field, after: grant(n.wanted) }) : field, reason });
 }
 const skippedLine = (s: GroupMapPreview['skipped'][number]) =>
-  `${t(`apps.detail.groupMap.kind.${s.kind}`)}：${s.name ? name(s.name) : s.code}`;
+  t('apps.detail.groupMap.skippedItem', { kind: t(`apps.detail.groupMap.kind.${s.kind}`), name: s.name ? name(s.name) : s.code });
 </script>
 
 <template>
@@ -117,8 +129,10 @@ const skippedLine = (s: GroupMapPreview['skipped'][number]) =>
     <q-card v-else class="group-map-dialog column no-wrap" data-testid="group-map-dialog">
       <q-card-section class="text-subtitle1">{{ t('apps.detail.groupMap.dialogTitle', { name: name(group.name) }) }}</q-card-section>
       <q-card-section class="group-map-dialog__body scroll q-pt-none">
-        <q-select dense outlined emit-value map-options class="q-mb-sm" :options="options" :model-value="choice" :label="t('apps.detail.groupMap.target')"
-          :disable="apply.isPending.value" data-testid="group-map-target" @update:model-value="choose" />
+        <LoadFailed v-if="adminGroups.isError.value" class="q-mb-sm" :message="t('apps.detail.groupMap.groupsFailed')" :loading="adminGroups.isFetching.value"
+          data-testid="group-map-groups-failed" @retry="adminGroups.refetch()" />
+        <q-select dense outlined emit-value map-options class="q-mb-sm" :options="options" :loading="adminGroups.isLoading.value" :model-value="choice" :label="t('apps.detail.groupMap.target')"
+          :disable="apply.isPending.value || !adminGroups.data.value" data-testid="group-map-target" @update:model-value="choose" />
         <q-input v-if="choice === 'create'" dense outlined class="q-mb-sm" debounce="400" :model-value="newName" :label="t('apps.detail.groupMap.newName')"
           :disable="apply.isPending.value" data-testid="group-map-name" @update:model-value="rename" />
         <div v-if="stale" class="text-warning q-mb-sm" role="status" data-testid="group-map-stale">{{ t('apps.detail.groupMap.stale') }}</div>
@@ -135,7 +149,7 @@ const skippedLine = (s: GroupMapPreview['skipped'][number]) =>
               </li>
               <li v-for="f in preview.fields" :key="`f${f.fieldId}`">{{ fieldLine(f) }}</li>
               <li v-for="o in preview.options" :key="`o${o.optionId}`">
-                {{ t('apps.detail.groupMap.option', { field: `${name(o.moduleName)}・${name(o.fieldName)}`, option: name(o.optionName) }) }}
+                {{ t('apps.detail.groupMap.option', { field: path(o.moduleName, o.fieldName), option: name(o.optionName) }) }}
               </li>
             </ul>
           </template>

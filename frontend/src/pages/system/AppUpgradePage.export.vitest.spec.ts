@@ -90,6 +90,15 @@ describe('AppUpgradePage 匯出的補值清單 (#128)', () => {
     expect(findAll('export-other-warning').map((n) => n.textContent!.trim())).toEqual(['略過一個設定']);
   });
 
+  it.each([[403, '沒有權限'], [400, '內容不合'], [409, '名稱不完整']])('匯出被擋（%i）：提示原因，不下載檔案、不取清單', async (status, message) => {
+    api.exportApp.mockRejectedValue({ status, message });
+    await download();
+    expect(clicked).toEqual([]);
+    expect(api.getAppExportWarnings).not.toHaveBeenCalled();
+    expect(find('export-fill-dialog')).toBeNull();
+    expect((find('upgrade-download') as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('清單取不到：檔案照樣下載，提示取不到清單', async () => {
     api.getAppExportWarnings.mockRejectedValue(new Error('伺服器忙線'));
     const notify = vi.spyOn(mounted!.findComponent(AppUpgradePage).vm.$q, 'notify');

@@ -52,5 +52,5 @@ function submit(cascade: boolean) {
 </template>
 
 <style scoped>
-.close-card { width: 100%; max-width: 560px; }
+.close-card { width: 100%; max-width: 560px; overflow-wrap: anywhere; }
 </style>

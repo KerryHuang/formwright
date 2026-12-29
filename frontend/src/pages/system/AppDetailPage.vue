@@ -10,6 +10,7 @@ import AppCloseDialog from 'src/presentation/dynamic/apps/AppCloseDialog.vue';
 import AppDeleteDialog from 'src/presentation/dynamic/apps/AppDeleteDialog.vue';
 import AppGroupMapSection from 'src/presentation/dynamic/apps/AppGroupMapSection.vue';
 import AppIntegrationsSection from 'src/presentation/dynamic/apps/AppIntegrationsSection.vue';
+import LoadFailed from 'src/presentation/dynamic/apps/LoadFailed.vue';
 import { useAppActions } from 'src/presentation/dynamic/apps/use-app-actions';
 import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFillDialog.vue';
 import { useAppExport } from 'src/presentation/dynamic/upgrade/use-app-export';
@@ -38,6 +39,7 @@ const appName = (id: string) => {
   return hit ? name(hit) : id;
 };
 const isOpen = (id: string) => appByKey.value.get(id)?.status === 'Open';
+const partnersState = computed(() => (apps.data.value ? 'ready' : apps.isError.value ? 'failed' : 'loading'));
 const relations = computed(() => (app.value ? [
   { id: 'requiresApps', ids: app.value.requires.apps.map((r) => r.id) },
   { id: 'requiresMasters', ids: app.value.requires.masters.map((r) => r.id) },
@@ -76,11 +78,12 @@ const { downloading, nameFills, otherWarnings, download, closeExportWarnings } =
         </div>
       </div>
       <q-inner-loading :showing="query.isLoading.value" />
-      <div v-if="error" class="text-negative" :data-testid="error.status === 404 ? 'app-detail-not-found' : 'app-detail-error'">
-        {{ error.status === 404 ? t('apps.detail.notFound') : error.message || t('dynamic.loadFailed') }}
-      </div>
+      <div v-if="error?.status === 404" class="text-negative" data-testid="app-detail-not-found">{{ t('apps.detail.notFound') }}</div>
+      <LoadFailed v-else-if="error" :message="error.message || t('dynamic.loadFailed')" :loading="query.isFetching.value" data-testid="app-detail-error" @retry="query.refetch()" />
 
       <template v-else-if="app">
+        <LoadFailed v-if="apps.isError.value" class="q-mb-sm" :message="t('apps.detail.namesFailed')" :loading="apps.isFetching.value"
+          data-testid="app-names-failed" @retry="apps.refetch()" />
         <section class="q-mb-lg" data-testid="app-detail-summary">
           <dl class="app-facts">
             <div>
@@ -108,7 +111,7 @@ const { downloading, nameFills, otherWarnings, download, closeExportWarnings } =
                 <q-item-label class="app-detail__wrap">
                   <router-link :to="`/system/dynamic-modules/${encodeURIComponent(m.key)}`" class="text-primary" data-testid="app-member-link">{{ name(m.name) }}</router-link>
                 </q-item-label>
-                <q-item-label caption>{{ m.key }}</q-item-label>
+                <q-item-label caption class="app-detail__wrap">{{ m.key }}</q-item-label>
               </q-item-section>
               <q-item-section side><q-badge :color="statusColor(activeModule(m.status))">{{ t(`designer.moduleStatus.${m.status}`) }}</q-badge></q-item-section>
             </q-item>
@@ -136,7 +139,7 @@ const { downloading, nameFills, otherWarnings, download, closeExportWarnings } =
           </dl>
         </section>
 
-        <AppIntegrationsSection :app="app" :app-name="appName" :is-open="isOpen" />
+        <AppIntegrationsSection :app="app" :app-name="appName" :is-open="isOpen" :partners-state="partnersState" />
 
         <section class="q-mb-lg">
           <div class="text-subtitle1 text-weight-medium">{{ t('apps.detail.export') }}</div>
@@ -158,5 +161,6 @@ const { downloading, nameFills, otherWarnings, download, closeExportWarnings } =
 .app-detail__wrap { min-width: 0; overflow-wrap: anywhere; }
 .app-detail__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .app-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.5rem 1rem; margin: 0.25rem 0 0.75rem; }
-.app-facts dd { margin: 0; }
+.app-facts > div { min-width: 0; }
+.app-facts dd { margin: 0; overflow-wrap: anywhere; }
 </style>
