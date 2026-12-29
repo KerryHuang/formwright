@@ -120,11 +120,17 @@ public sealed record RunScheduledPlanRequest(PlanDueRun Run, JobLeaseFence Fence
 public sealed record RecordPlanFailureRequest(PlanDueRun Run, I18nText PlanName, MessageRef Reason, bool WriteRecord, JobLeaseFence Fence)
     : IRequest<ServiceResult>, IRecordWriteRequest;
 
+/// <summary>
+/// Demo 產生資料專用：以目前身分真的試一次，把被擋的原因照排程失敗寫成紀錄與通知（沒有排程工作的租約可驗，所以另開一個請求）。
+/// 不接任何 API；試成功表示示範的前提不成立，回失敗。
+/// </summary>
+public sealed record RehearsePlanFailureRequest(string PlanKey) : IRequest<ServiceResult>, IRecordWriteRequest;
+
 public sealed class PlanScheduleHandlers(
     IScheduledJobRepository jobs, IPlanRepository plans, IAppRepository apps, PlanCatalog catalog, PlanInstaller installer, PlanRunner runner, PlanRunState state,
-    PlanNotifier notifier, IAccountRepository accounts, IRequestHandler<CreateRecordRequest, ServiceResult> create, IUnitOfWork uow)
+    PlanNotifier notifier, IAccountRepository accounts, IRequestHandler<CreateRecordRequest, ServiceResult> create, IUnitOfWork uow, ICurrentUser user, IBusinessTime time)
     : IRequestHandler<ClosePlanScheduleRequest, ServiceResult>, IRequestHandler<RunScheduledPlanRequest, ServiceResult>,
-        IRequestHandler<RecordPlanFailureRequest, ServiceResult>
+        IRequestHandler<RecordPlanFailureRequest, ServiceResult>, IRequestHandler<RehearsePlanFailureRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(ClosePlanScheduleRequest request, CancellationToken ct)
     {
@@ -158,19 +164,33 @@ public sealed class PlanScheduleHandlers(
     public async Task<ServiceResult> Handle(RecordPlanFailureRequest request, CancellationToken ct)
     {
         if (await LostAsync(request.Fence, ct) is { } lost) return lost;
-        var run = request.Run;
+        return await RecordAsync(request.Run, request.PlanName, request.Reason, request.WriteRecord, ct);
+    }
+
+    public async Task<ServiceResult> Handle(RehearsePlanFailureRequest request, CancellationToken ct)
+    {
+        var found = (await catalog.DeclaredAsync(ct)).FirstOrDefault(p => p.Key == request.PlanKey);
+        if (found.Decl is not { } decl || (await catalog.FindAsync(request.PlanKey, ct)).Plan is not { } plan) return ServiceResult.NotFound(MessageRef.Of(MessageText.PlanNotFound));
+        var attempt = await create.Handle(new CreateRecordRequest(plan.Log.Header.Key, new Dictionary<string, System.Text.Json.JsonElement?>()), ct);
+        if (attempt.IsSuccess) return ServiceResult.Conflict(MessageRef.Literal("示範的排程應該失敗，卻執行成功了"));
+        var due = new PlanDue(DateOnly.FromDateTime(time.Now), TimeOnly.FromDateTime(time.Now));
+        return await RecordAsync(new PlanDueRun(request.PlanKey, user.UserId, "", due), decl.Name, PlanFailureReason.Of(attempt), writeRecord: true, ct);
+    }
+
+    private async Task<ServiceResult> RecordAsync(PlanDueRun run, I18nText planName, MessageRef reason, bool writeRecord, CancellationToken ct)
+    {
         if (await plans.GetSettingAsync(run.PlanKey, ct) is not { } setting || setting.LastRunDate >= run.Due.Date) return ServiceResult.Success();
         // 計畫解析不了時紀錄欄位也對不出來：只記日期並通知
-        var plan = request.WriteRecord ? (await catalog.FindAsync(run.PlanKey, ct)).Plan : null;
+        var plan = writeRecord ? (await catalog.FindAsync(run.PlanKey, ct)).Plan : null;
         long? runId = null;
         if (plan is not null)
         {
-            var (id, failure) = await runner.WriteFailureAsync(plan, request.Reason, run.Due.Date, ct);
+            var (id, failure) = await runner.WriteFailureAsync(plan, reason, run.Due.Date, ct);
             if (failure is not null) return failure;
             runId = id;
         }
         (setting.LastRunDate, setting.LastResult) = (run.Due.Date, PlanSetting.Failed);
-        await notifier.FailedAsync(request.PlanName, request.Reason, run.RunAsUserId, plan?.Log.Header, runId, ct);
+        await notifier.FailedAsync(planName, reason, run.RunAsUserId, plan?.Log.Header, runId, ct);
         await uow.CommitAsync(ct);
         return ServiceResult.Success();
     }

@@ -32,5 +32,5 @@ public static class DemoCatalog
     public static IReadOnlyList<IDemoScenario> ScenariosFor(IReadOnlyCollection<string> openApps) =>
         [new MasterScenario(openApps), new OrderScenario(), new EquipmentCareScenario(), new RepairScenario(), new CrmScenario(), new DesignCaseScenario(),
          new PurchaseScenario(), new InventoryScenario(), new QualityInspectionScenario(), new EventRegistrationScenario(), new MesProductionScenario(),
-         new QualityScenario(), new ShipmentScenario(), new StockDocScenario(), new TaskBoardScenario(), new TaskHistoryScenario(), new TaxCurrencyScenario(openApps), new AccountingScenario()];
+         new QualityScenario(), new ShipmentScenario(), new StockDocScenario(), new ReorderScenario(), new TaskBoardScenario(), new TaskHistoryScenario(), new TaxCurrencyScenario(openApps), new AccountingScenario()];
 }
