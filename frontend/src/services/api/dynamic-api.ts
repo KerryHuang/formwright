@@ -9,6 +9,7 @@ import type {
   CatalogModule, DrillResult, ModuleCatalog, ReportDatasetItem, ReportDateRange, ReportDefinition, ReportDetail, ReportItem, ReportResult, ReportRunFilter, ReportShareTarget, StatementDrill,
 } from 'src/domain/dynamic/report-types';
 import type { AvailabilityHint, AvailabilityQuery, AvailabilityReport, AvailableAmount, SuggestionResponse } from 'src/domain/dynamic/availability';
+import type { PlanScheduleInput, PlanSetting, PlanSettings } from 'src/domain/dynamic/plan-types';
 import type { MeTheme, SiteThemeInput, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
 import type { LogoVariant } from 'src/services/theme/brand-logo';
 import type { Department, DepartmentInput, OrganizationPerson } from 'src/domain/dynamic/organization';
@@ -896,6 +897,9 @@ export const dynamicApi = {
   /** 外部資料來源（tx1a §11.2）：清單看目標模組讀取權，立即執行要編輯權。 */
   getDataFeeds: () => http.get<DataFeed[]>('/ops/data-feeds').then(data),
   runDataFeed: (key: string) => http.post<DataFeed>(`/ops/data-feeds/${encodeURIComponent(key)}/run`).then(data),
+  /** 計畫與排程設定（s4p4 §8.5）：限系統管理員。 */
+  getPlanSettings: () => http.get<PlanSettings>('/plans/settings').then(data),
+  savePlanSchedule: (key: string, body: PlanScheduleInput) => http.put<PlanSetting>(`/plans/settings/${encodeURIComponent(key)}`, body).then(data),
   /** 期間鎖定（s3b §11）：清單只列有授權的鎖定組（系統管理員看全部）；定義只有系統管理員能改。 */
   getPeriodLocks: () => http.get<PeriodLockList>('/period-locks').then(data),
   previewPeriodLock: (code: string, through: string | null) =>

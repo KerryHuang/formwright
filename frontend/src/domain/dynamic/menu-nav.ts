@@ -68,6 +68,7 @@ export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer' | 'periodL
       { to: '/system/locales', label: 'menu.locales', icon: 'translate', testid: 'locales-menu' },
       { to: '/system/mail', label: 'menu.mail', icon: 'mail', testid: 'mail-menu' },
       { to: '/system/data-feeds', label: 'menu.dataFeeds', icon: 'sync', testid: 'data-feeds-menu' },
+      { to: '/system/plans', label: 'menu.plans', icon: 'event_repeat', testid: 'plans-menu' },
       { to: '/system/period-locks', label: 'menu.periodLocks', icon: 'event_busy', testid: 'period-locks-menu' },
       { to: '/system/ops', label: 'menu.ops', icon: 'monitor_heart', testid: 'ops-menu' },
       { to: '/system/audit', label: 'menu.audit', icon: 'fact_check', testid: 'audit-menu' },

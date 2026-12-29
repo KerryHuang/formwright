@@ -318,6 +318,19 @@ export interface ModuleSchema {
   canCopy?: boolean;
   /** 以這個模組為表頭的結構代號（s4p2 K-02）：記錄頁提供多層展開；沒有時省略。 */
   structures?: string[];
+  /** 這個模組是計畫的執行紀錄表頭（s4p4）：新增就是執行計畫，只能填備註；不是時省略。 */
+  plan?: SchemaPlanRun;
+}
+
+export interface SchemaPlanRun {
+  /** 唯一能填的欄位；讀者看不到時沒有值。 */
+  noteFieldKey?: string | null;
+  /** 執行鈕的文字（例：立即檢查）；沒有就用通用的「立即執行」。 */
+  action?: I18nText | null;
+  /** 執行前的說明（例：要在哪些群組）。 */
+  hint?: I18nText | null;
+  /** 畫面窄時結果明細留著的欄位，其餘收進展開區。 */
+  primaryKeys: string[];
 }
 
 export interface ReferenceInfo {
@@ -377,6 +390,9 @@ export interface RecordOriginInfo {
   lineSeq?: number | null;
 }
 
+/** 計畫執行產生、讀者看得到的單據。 */
+export interface PlanOutputLink { moduleKey: string; moduleName: string; recordId: number; title: string }
+
 /** 明細列試算：patch 是系統會寫入的值，scales 是各欄實際小數位。 */
 export interface RowPreviewBody {
   values: Record<string, unknown>;
@@ -408,6 +424,8 @@ export interface DynamicRecord {
   rowVersion: string;
   /** 事件建立的記錄的來源單據；readable 為 false 時其他欄位沒有值。只有單筆讀取會帶。 */
   origin?: RecordOriginInfo | null;
+  /** 計畫執行紀錄產生的單據；只有單筆讀取會帶。 */
+  planOutputs?: PlanOutputLink[] | null;
   /** 被其他記錄使用、目前不能改的欄位 key；只有單筆讀取會帶。 */
   lockedByReference?: string[] | null;
   /** Already posted by an event: only the status field may change, and it cannot be deleted. */
@@ -908,7 +926,7 @@ export type DeleteBlockerKind =
   | 'moduleActive' | 'liveRecords' | 'fieldActive' | 'fieldData' | 'titleField' | 'lastBlock' | 'referenceField'
   | 'rollup' | 'formula' | 'parentDefault' | 'fill' | 'parentFilter' | 'workflow' | 'conversion' | 'rule' | 'view' | 'report' | 'dashboard' | 'personalDashboard'
   | 'event' | 'check' | 'ledger' | 'approvalFlow' | 'taskRule' | 'appNotClosed' | 'appDependent' | 'masterInUse'
-  | 'traceTotalSource' | 'lineTraceDerive' | 'autoTransition' | 'toleranceField' | 'defaultChain' | 'integrationHistory' | 'subject';
+  | 'traceTotalSource' | 'lineTraceDerive' | 'autoTransition' | 'toleranceField' | 'defaultChain' | 'integrationHistory' | 'subject' | 'plan';
 
 /** 擋下刪除的原因或引用來源；count 只用於 liveRecords 與 fieldData。 */
 export interface DeleteBlocker {

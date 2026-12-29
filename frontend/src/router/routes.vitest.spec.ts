@@ -43,6 +43,12 @@ describe('data feeds route', () => {
   });
 });
 
+describe('plans route', () => {
+  it('/system/plans 開啟計畫排程頁（計畫通知的連結）', () => {
+    expect(loaderOf('/system/plans').source).toContain('PlansPage');
+  });
+});
+
 describe('conversions route', () => {
   it('/account/ai-tokens 與 /system/ai-access 開啟個人權杖頁與管理員 AI 連線頁', () => {
     expect(loaderOf('/account/ai-tokens').source).toContain('AiTokensPage');

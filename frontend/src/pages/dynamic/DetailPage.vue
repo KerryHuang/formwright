@@ -33,6 +33,7 @@ import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { unavailableView, type UnavailableKind } from 'src/presentation/dynamic/unavailable';
 import DeleteBlockedDialog from 'src/presentation/dynamic/related/DeleteBlockedDialog.vue';
 import RecordHistory from 'src/presentation/dynamic/history/RecordHistory.vue';
+import PlanOutputLinks from 'src/presentation/dynamic/origin/PlanOutputLinks.vue';
 import RecordOrigin from 'src/presentation/dynamic/origin/RecordOrigin.vue';
 import RecordStructures from 'src/presentation/dynamic/structures/RecordStructures.vue';
 import RecordTasks from 'src/presentation/dynamic/tasks/RecordTasks.vue';
@@ -385,6 +386,7 @@ async function onDelete() {
         </template>
       </RecordHeaderBar>
       <RecordOrigin :origin="recordQuery.data.value.origin" />
+      <PlanOutputLinks :outputs="recordQuery.data.value.planOutputs" />
       <div v-if="grant" class="row items-center no-wrap q-mb-sm text-muted" data-testid="approval-grant-banner">
         <q-icon name="visibility" class="q-mr-sm" />
         <span>{{ t('approval.grantBanner') }}</span>
@@ -421,7 +423,7 @@ async function onDelete() {
         :readonly="!!schema.readOnly"
       />
       <DynamicDetail :schema="schema" :record="recordQuery.data.value" />
-      <DetailTables v-if="schema.details?.length" class="q-mt-md" :details="schema.details" :rows="recordQuery.data.value.details ?? {}" />
+      <DetailTables v-if="schema.details?.length" class="q-mt-md" :details="schema.details" :rows="recordQuery.data.value.details ?? {}" :primary-keys="schema.plan?.primaryKeys" />
       <RecordStructures v-if="schema.structures?.length && !grant" :record-id="recordId" :module-key="moduleKey" :structures="schema.structures" />
       <RecordTasks v-if="schema.tasksEnabled !== false && !grant" :record-id="recordId" :closed="!!schema.readOnly" />
       <template v-if="!grant">

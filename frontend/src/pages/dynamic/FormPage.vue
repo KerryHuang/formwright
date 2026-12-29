@@ -10,7 +10,7 @@ import RecordHeaderBar, { type HeaderAction } from 'src/presentation/dynamic/com
 import DynamicForm from 'src/presentation/dynamic/components/DynamicForm.vue';
 import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { parseDetailKey } from 'src/presentation/dynamic/details/detail-rows';
-import type { DetailRowPayload, ReferenceInfo } from 'src/domain/dynamic/types';
+import type { DetailRowPayload, ModuleSchema, ReferenceInfo } from 'src/domain/dynamic/types';
 import RecordUnavailable from 'src/presentation/dynamic/components/RecordUnavailable.vue';
 import { unavailableView, type UnavailableKind } from 'src/presentation/dynamic/unavailable';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
@@ -109,9 +109,24 @@ function retry() {
 const FORM_ID = 'record-form';
 // The Save button sits in the fixed bar, outside the form: it submits the form by id, so validation and the saving state stay in DynamicForm.
 // `form` is undefined until the form is mounted, and absent while an approval in progress replaces it, so Save shows only when the form could save.
+/** 計畫的執行紀錄（s4p4）：新增就是執行計畫，只能填備註；結果欄位與明細由計畫寫入，表單不列。 */
+const plan = computed(() => schemaQuery.data.value?.plan);
+const formSchema = computed<ModuleSchema | undefined>(() => {
+  const s = schemaQuery.data.value;
+  if (!s?.plan) return s;
+  const blocks = s.blocks.map((b) => ({ ...b, fields: b.fields.filter((f) => f.key === s.plan!.noteFieldKey) })).filter((b) => b.fields.length);
+  return { ...s, blocks, rules: [], details: undefined };
+});
+const planAction = computed(() => resolveI18n(plan.value?.action ?? undefined, locale.value) || t('plans.run'));
+const running = computed(() => !!plan.value && !isEdit.value && save.isPending.value);
 const headerActions = computed<HeaderAction[]>(() => {
   const list: HeaderAction[] = [{ key: 'cancel', label: t('dynamic.cancel'), flat: true, bottom: true, testid: 'form-cancel', run: back }];
-  if (!approvalPending.value && form.value?.canSave) {
+  if (plan.value && !isEdit.value) {
+    list.push({
+      key: 'save', label: running.value ? t('plans.running') : planAction.value, color: 'primary', bottom: true, testid: 'form-save',
+      submitForm: FORM_ID, disable: running.value,
+    });
+  } else if (!approvalPending.value && form.value?.canSave) {
     list.push({ key: 'save', label: t('dynamic.save'), color: 'primary', bottom: true, testid: 'form-save', submitForm: FORM_ID, loading: save.isPending.value });
   }
   return list;
@@ -177,7 +192,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
     <template v-else-if="ready">
       <RecordHeaderBar
         :back-label="moduleName" :back-to="backPath" :back-aria-label="t('dynamic.backTo', { module: moduleName })"
-        :title="t(isEdit ? 'dynamic.editOf' : 'dynamic.newOf', { module: moduleName })" title-testid="module-title" :actions="headerActions"
+        :title="plan && !isEdit ? planAction : t(isEdit ? 'dynamic.editOf' : 'dynamic.newOf', { module: moduleName })" title-testid="module-title" :actions="headerActions"
       />
       <div v-if="approvalPending" class="row items-center no-wrap text-muted" data-testid="approval-pending-readonly">
         <q-icon name="lock" class="q-mr-sm" />
@@ -188,8 +203,9 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
           v-if="isExtensionNew" v-model="hostKey" :light-url="hostLightUrl" value-kind="string" :label="t('designer.extension.hostEntity')"
           :error="hostError" required class="q-mb-md" @update:model-value="hostError = undefined"
         />
+        <div v-if="plan?.hint && !isEdit" class="text-muted q-mb-md" style="overflow-wrap: anywhere" data-testid="plan-hint">{{ resolveI18n(plan.hint, locale) }}</div>
         <DynamicForm
-          id="record-form" ref="form" hide-submit :schema="schemaQuery.data.value!" :mode="isEdit ? 'edit' : 'create'" :record="isEdit ? recordQuery.data.value : undefined" :initial="prefill" :references="prefillReferences"
+          id="record-form" ref="form" hide-submit :schema="formSchema!" :mode="isEdit ? 'edit' : 'create'" :record="isEdit ? recordQuery.data.value : undefined" :initial="prefill" :references="prefillReferences"
           :server-errors="serverErrors" :detail-errors="detailErrors" :saving="save.isPending.value" @submit="onSubmit" @row-version="(v) => (uploadedRowVersion = v)"
         />
       </template>

@@ -88,7 +88,13 @@ const exportQuery = computed(() => ({
 }));
 const importing = ref(false);
 // 擴充模組的記錄掛在既有實體上，後端不支援匯入（決策 6）
-const canImport = computed(() => !!schema.value?.permissions.add && schema.value.kind !== 'extension');
+// 計畫的執行紀錄（s4p4）只由計畫寫入，也不能匯入
+const canImport = computed(() => !!schema.value?.permissions.add && schema.value.kind !== 'extension' && !schema.value.plan);
+/** 新增鈕：計畫的執行紀錄用計畫自己的執行鈕文字（新增就是執行）。 */
+const newButton = computed(() => {
+  const plan = schema.value?.plan;
+  return plan ? { icon: 'play_arrow', label: resolveI18n(plan.action ?? undefined, locale.value) || t('plans.run') } : { icon: 'add', label: t('dynamic.new') };
+});
 /** 有可分欄的欄位（參照，或開了篩選或排序的單選、使用者欄）才給切換看板。 */
 const canBoard = computed(() => !!schema.value && groupableFields(schema.value).length > 0);
 const isBoard = computed(() => display.value === 'board' && canBoard.value && !!boardConfig.value);
@@ -454,7 +460,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
         </ToolbarPanel>
         <q-space class="list-toolbar__space" />
         <div class="row items-center list-toolbar__actions">
-          <q-btn v-if="schema.permissions.add" color="primary" icon="add" data-testid="new-btn" :label="t('dynamic.new')" :to="`/dynamic/${moduleKey}/new`" />
+          <q-btn v-if="schema.permissions.add" color="primary" v-bind="newButton" data-testid="new-btn" :to="`/dynamic/${moduleKey}/new`" />
           <q-btn v-if="canImport" outline icon="upload" data-testid="import-btn" :label="t('dynamic.import.title')" @click="importing = true" />
           <q-btn v-if="schema.allocation" outline icon="inventory_2" data-testid="availability-btn" :label="t('ledger.availabilityOpen')" :to="`/dynamic/${moduleKey}/availability`" />
           <ExportMenu :schema="schema" :query="exportQuery" />
@@ -517,7 +523,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
             :hint="filtered ? t('dynamic.list.emptyFilteredHint') : undefined"
           >
             <template v-if="!filtered && schema.permissions.add" #action>
-              <q-btn color="primary" no-caps icon="add" data-testid="empty-new-btn" :label="t('dynamic.new')" :to="`/dynamic/${moduleKey}/new`" />
+              <q-btn color="primary" no-caps v-bind="newButton" data-testid="empty-new-btn" :to="`/dynamic/${moduleKey}/new`" />
             </template>
           </EmptyState>
           <div v-else class="full-width">{{ message }}</div>

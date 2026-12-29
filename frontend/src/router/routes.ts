@@ -60,6 +60,7 @@ export const routes: RouteRecordRaw[] = [
       { path: 'system/ai-access', component: () => import('src/pages/system/AiAccessPage.vue') },
       { path: 'system/mail', component: () => import('src/pages/system/MailSettingsPage.vue') },
       { path: 'system/data-feeds', component: () => import('src/pages/system/DataFeedsPage.vue') },
+      { path: 'system/plans', component: () => import('src/pages/system/PlansPage.vue') },
       { path: 'system/period-locks', component: () => import('src/pages/system/PeriodLocksPage.vue') },
       { path: 'system/work-calendar', component: () => import('src/pages/system/WorkCalendarPage.vue') },
       { path: 'system/apps', component: () => import('src/pages/system/AppsPage.vue') },

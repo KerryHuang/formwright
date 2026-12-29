@@ -64,6 +64,56 @@ describe('FormPage', () => {
     expect(w.find('[data-testid="module-title"]').text()).toBe(pattern.replace('{module}', '模組'));
   });
 
+  describe('計畫的執行紀錄（s4p4 §8.2、T-P25）', () => {
+    const line: SchemaDetail = {
+      moduleKey: 'line', name: { 'zh-TW': '結果明細' }, parentFieldId: 9, parentFieldKey: 'f_9', titleFieldKey: 'f_10', fields: [field(10, '品項')], rules: [],
+    };
+    const planned = (): ModuleSchema => ({
+      ...schema(all, [field(1, '單號', true), field(2, '備註'), field(3, '檢查品項數', true)]), details: [line],
+      plan: { noteFieldKey: 'f_2', action: { 'zh-TW': '馬上看' }, hint: { 'zh-TW': '要在某個群組' }, primaryKeys: ['f_10'] },
+    });
+
+    it('新增頁只列備註，按鈕與標題是計畫的執行鈕，並說明誰能執行', async () => {
+      const w = await mountPage(planned(), '/dynamic/m/new');
+      expect(w.get('[data-testid="module-title"]').text()).toBe('馬上看');
+      expect(w.get('[data-testid="form-save"]').text()).toBe('馬上看');
+      expect(w.get('[data-testid="plan-hint"]').text()).toBe('要在某個群組');
+      expect(w.get('form').text()).toContain('備註');
+      expect(w.get('form').text()).not.toContain('檢查品項數');
+      expect(w.findComponent(DetailGrid).exists()).toBe(false);
+    });
+
+    it('按下後停用並顯示執行中，只送一次；被擋時顯示原因並可再按', async () => {
+      const w = await mountPage(planned(), '/dynamic/m/new');
+      let refuse!: (e: unknown) => void;
+      api.createRecord.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject; }));
+      await w.get('form').trigger('submit');
+      await flushPromises();
+      await vi.waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1));
+      expect(w.get('[data-testid="form-save"]').text()).toBe(zhTW.plans.running);
+      expect(w.get('[data-testid="form-save"]').attributes('disabled')).toBeDefined();
+      const before = bodyCount('缺少權限：讀取「甲」');
+      refuse({ status: 409, code: 'PlanUnavailable', message: '缺少權限：讀取「甲」' });
+      await flushPromises();
+      expect(bodyCount('缺少權限：讀取「甲」')).toBeGreaterThan(before);
+      expect(w.get('[data-testid="form-save"]').attributes('disabled')).toBeUndefined();
+    });
+
+    it('修改時也只列備註，用一般的儲存鈕', async () => {
+      const w = await mountPage(planned(), '/dynamic/m/5/edit');
+      expect(w.get('[data-testid="form-save"]').text()).toBe(zhTW.dynamic.save);
+      expect(w.find('[data-testid="plan-hint"]').exists()).toBe(false);
+      expect(w.get('form').text()).not.toContain('檢查品項數');
+      expect(w.findComponent(DetailGrid).exists()).toBe(false);
+    });
+
+    it('沒宣告執行鈕文字時用通用文字', async () => {
+      const w = await mountPage({ ...planned(), plan: { primaryKeys: [] } }, '/dynamic/m/new');
+      expect(w.get('[data-testid="form-save"]').text()).toBe(zhTW.plans.run);
+      expect(w.get('form').text()).not.toContain('備註');
+    });
+  });
+
   const unavailable = zhTW.dynamic.unavailable;
   const named = (text: string) => text.replace('{module}', '模組');
 

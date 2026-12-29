@@ -107,6 +107,16 @@ describe('ListPage', () => {
     expect(router.currentRoute.value.path).toBe('/dynamic/m/new');
   });
 
+  it('計畫的執行紀錄（s4p4）：新增鈕是計畫的執行鈕，沒有匯入', async () => {
+    schemaPatch = { plan: { action: { 'zh-TW': '馬上看' }, primaryKeys: [] } };
+    const w = await mountEmpty();
+    expect(w.get('[data-testid="new-btn"]').text()).toContain('馬上看');
+    expect(w.get('[data-testid="empty-new-btn"]').text()).toContain('馬上看');
+    expect(w.find('[data-testid="import-btn"]').exists()).toBe(false);
+    schemaPatch = {};
+    expect((await mountPage()).find('[data-testid="import-btn"]').exists()).toBe(true);
+  });
+
   it('empty without add permission: no button', async () => {
     schemaPatch = { permissions: { ...schema.permissions, add: false } };
     const w = await mountEmpty();

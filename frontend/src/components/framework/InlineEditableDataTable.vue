@@ -21,6 +21,8 @@ const props = defineProps<{
   hasCellError?: (row: T, name: string) => boolean;
   /** 操作欄大約的寬度（px），選版面時算進去。 */
   actionsWidth?: number;
+  /** 唯讀明細用：平板與手機也把 secondary 的欄收進展開區（平板用收起的表格，手機卡片只列其餘的欄）。 */
+  collapseSecondary?: boolean;
 }>();
 const emit = defineEmits<{ add: [] }>();
 defineSlots<Record<`cell-${string}`, (p: {
@@ -45,15 +47,20 @@ function measure(w: number) {
 }
 onMounted(() => measure(root.value!.offsetWidth));
 const desktop = computed(() => !(props.containerWidth ? props.containerWidth < $q.screen.sizes.md : $q.screen.lt.md));
+/** 有主要欄也有收起的欄才收。 */
+const collapsing = computed(() => !!props.collapseSecondary && props.columns.some((c) => c.secondary) && props.columns.some((c) => !c.secondary));
 const layout = computed(() => {
   if (desktop.value) return layoutFor(props.columns, width.value, props.actionsWidth ?? 0);
   const w = props.containerWidth;
   const phone = w ? w < $q.screen.sizes.sm : $q.screen.lt.sm;
+  if (!phone && collapsing.value) return 'compact';
   return phone || props.columns.length > TABLET_MAX_COLUMNS ? 'cards' : 'table';
 });
 const compact = computed(() => layout.value === 'compact');
 const tableColumns = computed(() => (compact.value ? props.columns.filter((c) => !c.secondary) : props.columns));
-const collapsedColumns = computed(() => (compact.value ? props.columns.filter((c) => c.secondary) : []));
+const collapsedCards = computed(() => layout.value === 'cards' && collapsing.value);
+const cardColumns = computed(() => (collapsedCards.value ? props.columns.filter((c) => !c.secondary) : props.columns));
+const collapsedColumns = computed(() => (compact.value || collapsedCards.value ? props.columns.filter((c) => c.secondary) : []));
 /** 這一列展開區實際看得到的欄：規則隱藏的略過。 */
 const detailColumns = (row: T) => collapsedColumns.value.filter((c) => !props.isCellHidden?.(row, c.name));
 const collapsedLabels = (row: T) => detailColumns(row).map((c) => c.label).join(' · ');
@@ -121,13 +128,25 @@ watch(() => props.rows.map(props.rowKey), (keys, before) => {
         <!-- v-show：收合時保留編輯元件的狀態（例如參照欄位剛挑到的標題） -->
         <div v-show="isOpen(row)" class="q-pa-sm" data-testid="row-card-body">
           <div class="row q-col-gutter-x-md">
-            <template v-for="c in columns" :key="c.name">
+            <template v-for="c in cardColumns" :key="c.name">
               <div v-if="!isCellHidden?.(row, c.name)" class="col-12 col-sm-6 q-mb-sm" role="group" :aria-label="c.label">
                 <div :id="labelId(row, c.name)" class="text-caption text-muted" data-cell-label>{{ c.label }}</div>
                 <div style="overflow-wrap: anywhere"><slot :name="`cell-${c.name}`" :row="row" :index="index" :label-id="labelId(row, c.name)" /></div>
               </div>
             </template>
           </div>
+          <template v-if="collapsedCards && detailColumns(row).length">
+            <div v-show="isDetailOpen(row)" :id="`${uid}-${rowKey(row)}-detail`" class="row q-col-gutter-x-md" data-testid="row-detail">
+              <div v-for="c in detailColumns(row)" :key="c.name" class="col-6 q-mb-sm" role="group" :aria-label="c.label">
+                <div :id="labelId(row, c.name)" class="text-caption text-muted" data-cell-label>{{ c.label }}</div>
+                <div style="overflow-wrap: anywhere"><slot :name="`cell-${c.name}`" :row="row" :index="index" :label-id="labelId(row, c.name)" /></div>
+              </div>
+            </div>
+            <q-btn
+              flat no-caps class="full-width" :label="t(isDetailOpen(row) ? 'dynamic.details.less' : 'dynamic.details.more')" :icon-right="isDetailOpen(row) ? 'expand_less' : 'expand_more'"
+              :aria-expanded="isDetailOpen(row)" :aria-controls="`${uid}-${rowKey(row)}-detail`" data-testid="row-detail-toggle" @click="toggleDetail(row)"
+            />
+          </template>
           <div v-if="$slots['row-actions']"><slot name="row-actions" :row="row" :index="index" /></div>
         </div>
       </q-card>

@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import type { DynamicRecord, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
@@ -151,5 +151,46 @@ describe('DetailTables 金額位數（#532）', () => {
       row(4, { f_2: 1234.5 }),
     ] });
     expect(w.findAll('tbody tr td:nth-child(2)').map((td) => td.text())).toEqual(['1,000', '1,234.50', '1,234.567', '1,234.5']);
+  });
+});
+
+describe('DetailTables 欄位多的結果明細（s4p4，四寬）', () => {
+  // Quasar 的 screen 以 debounce 更新，換寬度後等它套用
+  async function at(width: number, primaryKeys?: string[]) {
+    window.innerWidth = width;
+    window.dispatchEvent(new Event('resize'));
+    const w = await mountTables([detail('結果明細')], { line: [row(1, { f_1: '螺絲', f_2: 5 })] });
+    await w.setProps({ primaryKeys });
+    await new Promise((r) => setTimeout(r, 150));
+    return w;
+  }
+  const shown = (el: { element: Element }) => (el.element as HTMLElement).style.display !== 'none';
+  afterEach(() => { window.innerWidth = 1366; window.dispatchEvent(new Event('resize')); });
+
+  it('平板：表格只留主要欄，其餘在展開區', async () => {
+    const w = await at(820, ['f_1']);
+    expect(w.findAll('th').map((th) => th.text()).filter(Boolean)).toEqual(['品名']);
+    expect(shown(w.get('[data-testid="row-detail"]'))).toBe(false);
+    await w.get('[data-testid="row-detail-toggle"]').trigger('click');
+    expect(shown(w.get('[data-testid="row-detail"]'))).toBe(true);
+    expect(w.get('[data-testid="row-detail"]').text()).toContain('數量');
+  });
+
+  it('手機：卡片只列主要欄，按「更多欄位」才展開其餘', async () => {
+    const w = await at(390, ['f_1']);
+    const card = w.get('[data-testid="row-card"]');
+    expect(card.text()).toContain('品名');
+    expect(shown(w.get('[data-testid="row-detail"]'))).toBe(false);
+    const toggle = w.get('[data-testid="row-detail-toggle"]');
+    expect(toggle.text()).toContain(zhTW.dynamic.details.more);
+    await toggle.trigger('click');
+    expect(shown(w.get('[data-testid="row-detail"]'))).toBe(true);
+    expect(toggle.text()).toContain(zhTW.dynamic.details.less);
+  });
+
+  it('一般明細不受影響：手機卡片全部列出、沒有展開鈕', async () => {
+    const w = await at(390);
+    expect(w.get('[data-testid="row-card"]').text()).toContain('數量');
+    expect(w.find('[data-testid="row-detail-toggle"]').exists()).toBe(false);
   });
 });
