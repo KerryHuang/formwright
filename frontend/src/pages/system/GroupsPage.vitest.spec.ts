@@ -28,7 +28,7 @@ const GROUPS: AdminGroup[] = [
   { id: 1, key: 'sales', nameI18n: { 'zh-TW': '業務群組', 'en-US': 'Sales' }, memberUserIds: ['a01', 'old01'], systemPrivileges: noSystemPrivileges() },
   { id: 2, key: 'g-abc', nameI18n: { 'zh-TW': '空群組' }, memberUserIds: [], systemPrivileges: noSystemPrivileges() },
 ];
-const IMPACT: GroupImpact = { memberCount: 2, modules: ['訂單', '客戶'], fieldPermissionCount: 3, dataScopeCount: 1, blockingOptions: [], reports: ['月報', '客戶分析'], dashboards: ['業務儀表板'], systemPrivileges: noSystemPrivileges() };
+const IMPACT: GroupImpact = { memberCount: 2, modules: ['訂單', '客戶'], fieldPermissionCount: 3, dataScopeCount: 1, blockingOptions: [], reports: ['月報', '客戶分析'], dashboards: ['業務儀表板'], systemPrivileges: noSystemPrivileges(), silencedNotifications: [] };
 
 let mounted: ReturnType<typeof mount> | undefined;
 
@@ -232,6 +232,25 @@ describe('GroupsPage', () => {
     await click('group-delete-1');
     expect(q('impact-reports')!.textContent).toContain('無');
     expect(q('impact-dashboards')!.textContent).toContain('無');
+  });
+
+  it('#544 刪除前列出會變成沒有通知對象的通知，仍可確認刪除', async () => {
+    api.getGroupImpact.mockResolvedValue({ ...IMPACT, silencedNotifications: ['工單：改量通知'] });
+    await mountPage();
+    await click('group-delete-1');
+    expect(q('impact-notices')!.textContent).toContain('工單：改量通知');
+    expect(q('group-delete-confirm')!.disabled).toBe(false);
+    api.deleteGroup.mockResolvedValue(undefined as never);
+    await click('group-delete-confirm');
+    expect(api.deleteGroup).toHaveBeenCalledWith(1);
+  });
+
+  it('#544 沒有受影響的通知就不顯示那一行', async () => {
+    api.getGroupImpact.mockResolvedValue(IMPACT);
+    await mountPage();
+    await click('group-delete-1');
+    expect(q('impact-members')).not.toBeNull();
+    expect(q('impact-notices')).toBeNull();
   });
 
   it('blockingOptions are listed and the delete button is disabled', async () => {

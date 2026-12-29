@@ -41,7 +41,7 @@ public partial class IntegrationReconciler
     private async Task<string?> EnsureAsync(
         App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems old, List<App> appList, bool allowCreate, CancellationToken ct)
     {
-        var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, ct);
+        var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
 
         var created = IntegrationItems.Empty;

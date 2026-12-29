@@ -110,7 +110,7 @@ public sealed class AmendReconciler(
         // 調和寫入的目標補跑追溯守衛（Order 7 只看使用者的寫入）
         if (journal.Entries.Count > mark && await traceGuard.CheckAsync(JournalView.Merge(journal.Entries.Skip(mark)), ct) is { } guarded) return guarded;
 
-        if (notices.Count > 0 && amend.NotifyGroupIds is { Count: > 0 } groups)
+        if (notices.Count > 0 && amend.NotifyGroupIds is { } groups)
         {
             var source = await records.GetAsync(run.SourceRecordId, ct);
             if (source is not null && !await notifier.NotifyAsync(run.SourceModule, source, amendment.Row.Seq, target, notices, groups, amendment.Row.Id, ct))

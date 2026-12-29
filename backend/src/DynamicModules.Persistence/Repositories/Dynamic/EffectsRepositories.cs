@@ -69,6 +69,9 @@ public class EventRepository(DynamicDbContext db) : IEventRepository
     public Task<ModuleEvent?> GetByKeyAsync(string key, CancellationToken ct) =>
         db.Set<ModuleEvent>().FirstOrDefaultAsync(e => e.Key == key, ct);
 
+    public Task<List<ModuleEvent>> ListTrackedAsync(CancellationToken ct) =>
+        db.Set<ModuleEvent>().OrderBy(e => e.Key).ToListAsync(ct);
+
     public Task<List<ModuleEvent>> ListAsync(CancellationToken ct) =>
         db.Set<ModuleEvent>().AsNoTracking().OrderBy(e => e.Key).ToListAsync(ct);
 

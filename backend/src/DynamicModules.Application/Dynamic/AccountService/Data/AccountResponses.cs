@@ -38,4 +38,4 @@ public record AdminGroupResponse(long Id, string Key, DynamicModules.Domain.Valu
 public record GroupImpactResponse(
     int MemberCount, List<string> Modules, int FieldPermissionCount, int DataScopeCount,
     List<DynamicModules.Domain.Repositories.Dynamic.BlockingOption> BlockingOptions, List<string> Reports, List<string> Dashboards,
-    Common.Security.SystemPrivilegesDto SystemPrivileges);
+    Common.Security.SystemPrivilegesDto SystemPrivileges, List<string> SilencedNotifications);

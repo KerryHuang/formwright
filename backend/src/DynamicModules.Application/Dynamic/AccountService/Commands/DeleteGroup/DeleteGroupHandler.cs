@@ -9,7 +9,7 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.AccountService.Commands.DeleteGroup;
 
-public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowRepository approvalFlows, ISystemSettingRepository settings, IModulePolicyRepository modulePolicies, IModuleRepository modules, IUnitOfWork uow, SystemPrivilegeHolders holders, IPeriodLockRepository periodLocks, IPermissionRepository permissions, DynamicModules.Application.Common.RequestLocale requestLocale) : IRequestHandler<DeleteGroupRequest, ServiceResult>
+public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowRepository approvalFlows, ISystemSettingRepository settings, IModulePolicyRepository modulePolicies, IModuleRepository modules, IUnitOfWork uow, SystemPrivilegeHolders holders, IPeriodLockRepository periodLocks, IPermissionRepository permissions, DynamicModules.Application.Common.RequestLocale requestLocale, IEventRepository events) : IRequestHandler<DeleteGroupRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(DeleteGroupRequest request, CancellationToken ct)
     {
@@ -65,6 +65,11 @@ public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowReposi
                 wf.Transitions = wf.Transitions.Select(t => t.GroupIds.Contains(group.Id)
                     ? t with { GroupIds = t.GroupIds.Where(others.Contains).ToList() } : t).ToList();
         }
+        // 事件「不能自動調整時通知的群組」（#544，使用者裁決 2026-12-24）：一併移除。清空後留空清單，不是 null，
+        // 事件照常可存檔，之後不能自動調整時照舊提示沒有通知對象
+        foreach (var e in await events.ListTrackedAsync(ct))
+            if (e.Definition.Amend is { NotifyGroupIds: { } notify } amend && notify.Contains(group.Id))
+                e.Definition = e.Definition with { Amend = amend with { NotifyGroupIds = notify.Where(others.Contains).ToList() } };
         await accounts.DeleteGroupAsync(group, ct);
         await uow.CommitAsync(ct);
         holders.Report(holdersBefore, await holders.SnapshotAsync(ct));

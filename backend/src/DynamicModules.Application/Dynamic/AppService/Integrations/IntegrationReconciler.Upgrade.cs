@@ -24,7 +24,7 @@ public partial class IntegrationReconciler
     /// </summary>
     public async Task<string?> UpgradeInstalledAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct, bool dryRun = false)
     {
-        var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, ct);
+        var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
         var old = IntegrationItems.Parse(row.ItemsJson);
         var running = row.Status is IntegrationStatus.Active or IntegrationStatus.Held;

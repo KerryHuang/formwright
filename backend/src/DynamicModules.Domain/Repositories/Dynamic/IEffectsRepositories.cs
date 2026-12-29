@@ -7,6 +7,8 @@ public interface IEventRepository
     Task<ModuleEvent?> GetByKeyAsync(string key, CancellationToken ct);
     /// <summary>全部事件（含停用的），依 Key 排序，不追蹤。</summary>
     Task<List<ModuleEvent>> ListAsync(CancellationToken ct);
+    /// <summary>全部事件（含停用的），依 Key 排序，追蹤（刪除群組時清通知對象用）。</summary>
+    Task<List<ModuleEvent>> ListTrackedAsync(CancellationToken ct);
     /// <summary>以該模組為來源的事件（含停用的），依 Key 排序，不追蹤。</summary>
     Task<List<ModuleEvent>> ListBySourceAsync(long sourceModuleId, CancellationToken ct);
     /// <summary>以該模組為來源的啟用事件，不追蹤。</summary>

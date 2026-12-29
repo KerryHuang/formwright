@@ -9,6 +9,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 
@@ -28,6 +29,8 @@ public partial class IntegrationReconciler(
     /// 預覽據此標成和套件轉換同一個原因（<see cref="Upgrade.UpgradeClassifier.ReasonConversionInUse"/>）。
     /// </summary>
     public const string ConversionInUsePrefix = "conversionInUse:";
+
+    private IPermissionRepository Permissions => services.GetRequiredService<IPermissionRepository>();
 
     /// <summary>調和全部整合；<paramref name="only"/> 指定時只調和那一個；<paramref name="retry"/> 為真時缺的項目補建（管理員確認過）。回傳要給使用者看的警告。</summary>
     public virtual async Task<List<string>> ReconcileAsync(CancellationToken ct, (string AppKey, string Code)? only = null, bool retry = false)

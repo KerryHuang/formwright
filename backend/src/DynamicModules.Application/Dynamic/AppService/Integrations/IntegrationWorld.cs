@@ -18,7 +18,7 @@ internal sealed class IntegrationWorld
     public Dictionary<string, long> OptionIds { get; } = new();
     public Dictionary<string, long> OwnerBlocks { get; } = new();
     public Dictionary<long, Field> Fields { get; } = new();
-    /// <summary>擁有者的套件群組代號 → 開啟時對應的群組 Id（升級基準的群組對應；略過的不列）。事件 amend.notify 用（s2f §6.1）。</summary>
+    /// <summary>擁有者的套件群組代號 → 開啟時對應的群組 Id（升級基準的群組對應；略過的、之後刪掉的群組不列）。事件 amend.notify 用（s2f §6.1）。</summary>
     public Dictionary<string, long> GroupIds { get; } = new(StringComparer.Ordinal);
 
     public AppReportCodec.Lookups Lookups(HashSet<string> used) => new(
@@ -42,7 +42,8 @@ internal sealed class IntegrationWorld
         names.FirstOrDefault(n => FieldIds.TryGetValue(n, out var id) && Fields.TryGetValue(id, out var f) && f.Status != FieldStatus.Active);
 
     public static async Task<(IntegrationWorld? World, string? Problem)> LoadAsync(
-        App owner, Data.AppIntegrationDecl decl, List<App> appList, IAppRepository apps, IModuleRepository modules, CancellationToken ct)
+        App owner, Data.AppIntegrationDecl decl, List<App> appList, IAppRepository apps, IModuleRepository modules, IPermissionRepository permissions,
+        CancellationToken ct)
     {
         var world = new IntegrationWorld();
         async Task<string?> Add(App app, string prefix, IReadOnlyCollection<string>? only)
@@ -90,8 +91,12 @@ internal sealed class IntegrationWorld
 
         if (await Add(owner, "", null) is { } ownerProblem) return (null, ownerProblem);
         if (await apps.GetBaselineAsync(owner.Id, ct) is { } baseline)
+        {
+            // 刪掉的群組已從安裝的事件移除（#544）：宣告解析出來也要拿掉，否則整合會被判成「定義被改過」
+            var groups = (await permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
             foreach (var (code, id) in System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long?>>(baseline.GroupMapJson) ?? [])
-                if (id is { } groupId) world.GroupIds[code] = groupId;
+                if (id is { } groupId && groups.Contains(groupId)) world.GroupIds[code] = groupId;
+        }
         foreach (var w in decl.With)
         {
             var partner = appList.FirstOrDefault(a => a.Key == w.Id);

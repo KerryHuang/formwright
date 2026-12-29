@@ -15,7 +15,7 @@ public partial class IntegrationReconciler
     public async Task<string?> CheckIntegrityAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct)
     {
         var items = IntegrationItems.Parse(row.ItemsJson);
-        var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, ct);
+        var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
         foreach (var f in decl.Fields)
         {
@@ -65,7 +65,7 @@ public partial class IntegrationReconciler
     {
         if (row.Status == IntegrationStatus.Blocked) return row.Reason ?? IntegrationStatus.Blocked;
         if (!row.Installed) return null;
-        var (world, _) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, ct);
+        var (world, _) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return null;
         var items = IntegrationItems.Parse(row.ItemsJson);
         foreach (var f in decl.Fields)
@@ -102,7 +102,7 @@ public partial class IntegrationReconciler
         foreach (var w in open)
             if (w.Modules.FirstOrDefault(m => appList.First(a => a.Key == w.Id).Modules.All(x => x.Code != m)) is not null) return w.Id;
         var partial = decl with { With = open };
-        var (world, _) = await IntegrationWorld.LoadAsync(owner, partial, appList, apps, modules, ct);
+        var (world, _) = await IntegrationWorld.LoadAsync(owner, partial, appList, apps, modules, Permissions, ct);
         if (world is null) return open[0].Id;
         foreach (var f in decl.Fields)
         {

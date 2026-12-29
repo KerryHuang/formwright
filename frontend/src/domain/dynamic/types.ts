@@ -680,6 +680,8 @@ export interface GroupImpact {
   reports: string[];
   /** 指派給這個群組的儀表板名稱（刪除群組會一併移除指派）。 */
   dashboards: string[];
+  /** 刪除後就沒有任何通知對象的事件通知（「模組：事件」），刪除時一併從通知對象移除。 */
+  silencedNotifications: string[];
   /** 這個群組的系統權限直接設定（刪除時一併移除）。 */
   systemPrivileges: SystemPrivileges;
 }

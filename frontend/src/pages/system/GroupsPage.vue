@@ -234,6 +234,9 @@ function confirmDelete() {
             <div data-testid="impact-dashboards">
               {{ t('groups.impactDashboards', { list: joinList(impact.data.value.dashboards) || t('groups.impactNone') }) }}
             </div>
+            <div v-if="impact.data.value.silencedNotifications.length" class="text-warning" data-testid="impact-notices">
+              {{ t('groups.impactSilenced', { list: joinList(impact.data.value.silencedNotifications) }) }}
+            </div>
             <div v-if="impactPrivileges" class="text-warning" data-testid="impact-system-privileges">
               {{ t('systemPrivileges.deleteImpact', { list: impactPrivileges }) }}
             </div>
