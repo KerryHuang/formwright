@@ -10,5 +10,17 @@
     "en-US": "The lower limit of \"{0}\" refers to a field that is inactive or not exported. This setting was not exported, so there is no lower limit after import",
     "th": "ขีดจำกัดล่างของ \"{0}\" อ้างถึงฟิลด์ที่ปิดใช้งานหรือไม่ได้ส่งออก จึงไม่ได้ส่งออกการตั้งค่านี้ หลังนำเข้าจะไม่จำกัดค่าต่ำสุดอีก",
     "vi": "Giới hạn dưới của \"{0}\" tham chiếu trường đã ngừng dùng hoặc không được xuất. Thiết lập này không được xuất nên sau khi nhập sẽ không còn giới hạn dưới"
+  },
+  "LedgerUsedByAllocation": {
+    "zh-TW": "有佔用帳引用這本餘額帳（{0}），不能取消設定；請先取消那些佔用帳的設定",
+    "en-US": "Allocation logs refer to this balance log ({0}), so its setup cannot be removed. Remove the setup of those allocation logs first",
+    "th": "มีบัญชีการจองอ้างถึงบัญชียอดคงเหลือนี้ ({0}) จึงยกเลิกการตั้งค่าไม่ได้ ให้ยกเลิกการตั้งค่าบัญชีการจองเหล่านั้นก่อน",
+    "vi": "Có sổ giữ chỗ tham chiếu sổ số dư này ({0}) nên không thể bỏ thiết lập. Hãy bỏ thiết lập các sổ giữ chỗ đó trước"
+  },
+  "LedgerAllocationName": {
+    "zh-TW": "「{0}」",
+    "en-US": "\"{0}\"",
+    "th": "\"{0}\"",
+    "vi": "\"{0}\""
   }
 }

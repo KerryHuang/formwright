@@ -128,6 +128,13 @@ public class DeleteLedgerHandler(ILedgerRepository ledgers, IModuleRepository mo
         if (module is null || ledger is null) return ServiceResult.NotFound("這個模組不是流水帳");
         var count = await records.CountByModuleAsync(module.Id, ct);
         if (count > 0) return ServiceResult.Conflict($"流水帳已有 {count} 筆記錄，不能取消設定");
+        // 佔用帳的可用量要讀餘額帳的定義（#563）：拿掉會讓那些佔用帳的寫入全部失敗，先擋下並指出是哪幾本
+        var holders = new List<MessageRef>();
+        foreach (var other in (await ledgers.ListAsync(ct)).Where(l => l.ModuleId != module.Id && l.Definition.Allocation?.BalanceModuleId == module.Id))
+            if (await modules.GetByIdAsync(other.ModuleId, includeChildren: false, ct) is { } holder)
+                holders.Add(MessageRef.Of(MessageText.LedgerAllocationName, holder.NameI18n));
+        if (holders.Count > 0)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.LedgerUsedByAllocation, new MessageJoin(MessageText.ListSeparator, holders)));
         ledgers.Remove(ledger);
         module.TouchVersion(user.UserId, time.Now);
         await uow.CommitAsync(ct);

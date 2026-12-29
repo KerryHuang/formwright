@@ -247,15 +247,24 @@ public sealed class AllocationSourceLineTests : IDisposable
         await ConflictAsync(await PutAsync(_admin, doc, Doc, "地點", w.OtherPlace), code);
     }
 
-    /// <summary>M1 的審查反例，全走 API：還沒有任何存量時把餘額帳的流水帳設定移除，之後改任何模組的既有記錄都照常。</summary>
+    /// <summary>
+    /// #563：餘額帳被佔用帳引用時，移除它的流水帳設定回 409 並列出佔用帳名稱，什麼都不改；先移除佔用帳的設定之後才移得掉。
+    /// （餘額帳已經不在時「不連累其他寫入」由上面的 balanceGone 案例守住。）
+    /// </summary>
     [Fact]
-    public async Task M1_BalanceLedger_removed_by_api_keeps_other_modules_writable()
+    public async Task BalanceLedger_referenced_by_allocation_cannot_be_removed_563()
     {
         (await OpenAsync(Package())).StatusCode.Should().Be(HttpStatusCode.Created);
-        var thing = await CreateAsync(Thing, new() { ["名稱"] = "物件甲" });
+
+        var blocked = await _admin.DeleteAsync($"{Base}/modules/{Stock}/ledger");
+
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, await Body(blocked));
+        (await Body(blocked)).Should().Contain("「保留」");
+        (await _admin.GetAsync($"{Base}/modules/{Stock}/ledger")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var hold = await _admin.DeleteAsync($"{Base}/modules/{Hold}/ledger");
+        hold.IsSuccessStatusCode.Should().BeTrue(await Body(hold));
         var removed = await _admin.DeleteAsync($"{Base}/modules/{Stock}/ledger");
         removed.IsSuccessStatusCode.Should().BeTrue(await Body(removed));
-        await OkAsync(await PutAsync(_admin, thing, Thing, "名稱", "改名"));
     }
 
     // ---- M2：訊息帶不帶數量 ----
