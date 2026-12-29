@@ -8,6 +8,7 @@ using DynamicModules.Application.Dynamic.AccountService.Data;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.AppService.SharedMasters;
 using DynamicModules.Application.Dynamic.PermissionService.Commands.SaveModulePermissions;
+using DynamicModules.Application.Dynamic.PermissionService.Data;
 using DynamicModules.Domain.Data.Configurations;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -94,6 +95,7 @@ public class GroupMapHandlers(
             target = ((AdminGroupResponse)created.Data!).Id;
         }
 
+        var before = await SnapshotAsync(plan.Writes, target, ct);
         foreach (var write in plan.Writes)
             if (await WriteAsync(app, write, target, ct) is { } blocked) return blocked;
 
@@ -102,7 +104,7 @@ public class GroupMapHandlers(
         apps.UpdateBaseline(resolved.Source.Baseline);
         await uow.CommitAsync(ct);
 
-        Audit(resolved, plan.Preview, target);
+        Audit(resolved, plan.Preview, target, Changed(before, await SnapshotAsync(plan.Writes, target, ct)));
         return ServiceResult.Success(plan.Preview with { TargetGroupId = target });
     }
 
@@ -140,7 +142,9 @@ public class GroupMapHandlers(
         var module = write.Module;
         foreach (var source in write.Sources.GroupBy(s => s.Kind))
             await grants.GrantAsync(source.Key, app.Id, module.Id, source.Select(s => (target, s.Privileges, s.Scope)), ct);
-        foreach (var fieldId in write.VisibleFields)
+        // 已經有這個積木包的可見列就不再加（同一來源只有一列）
+        var visible = (await shared.ListFieldGrantsAsync(write.VisibleFields, ct)).Where(g => g.AppId == app.Id && g.GroupId == target).Select(g => g.FieldId).ToHashSet();
+        foreach (var fieldId in write.VisibleFields.Where(f => !visible.Contains(f)))
             shared.AddFieldGrant(new FieldGrant { SourceKind = GrantSource.App, FieldId = fieldId, GroupId = target, AppId = app.Id });
         await uow.CommitAsync(ct);
 
@@ -170,7 +174,7 @@ public class GroupMapHandlers(
 
         if (write.BaseFields.Count > 0)
         {
-            // 規劃時逐欄驗過；一起隱藏多個欄位才會擋的情形在這裡整筆退回
+            // 規劃時逐欄用同一個檢查驗過；這裡再擋就整筆退回，不留一半
             if (await restrictions.ApplyAsync(app, module, write.BaseFields.Select(f => (f.Key, target, f.Value)).ToList(), ct) is { } error)
                 return ServiceResult.Conflict(error);
             await uow.CommitAsync(ct);
@@ -181,21 +185,48 @@ public class GroupMapHandlers(
         return null;
     }
 
-    /// <summary>稽核的格子寫法同權限頁存檔（<see cref="PermissionAuditCells"/>），鍵前面加模組代號。</summary>
-    private void Audit(Resolved r, GroupMapPreview preview, long target)
-    {
-        var cells = new List<PermissionAuditCells.Cell>();
-        foreach (var m in preview.Modules)
-            foreach (var c in m.Changes)
-                foreach (var action in c.Actions)
-                {
-                    var key = $"{m.ModuleKey}/group:{target}.{CamelEnum.Text(action)}";
-                    if (c.Added) cells.Add(new PermissionAuditCells.Cell(key, null, "true"));
-                    cells.Add(new PermissionAuditCells.Cell($"{key}.scope", Scopes(c.Before), Scopes(c.After)));
-                }
-        cells.AddRange(preview.Fields.Select(f => new PermissionAuditCells.Cell($"{f.ModuleKey}/field:{f.FieldId}/group:{target}", f.Before, f.After)));
-        cells.AddRange(preview.Options.Select(o => new PermissionAuditCells.Cell($"{o.ModuleKey}/option:{o.OptionId}/group:{target}", null, "true")));
+    /// <summary>寫入前後各讀一次的內容：有效權限（同權限頁）與共用主檔的來源記錄（來源代號 → 值）。</summary>
+    private sealed record Snapshot(string ModuleKey, ModulePermissionsResponse Permissions, Dictionary<string, string> Sources);
 
+    /// <summary>
+    /// 稽核記實際寫進資料庫的，不從預覽推（v4 修正輪主控裁決 6）：有效權限沒變、只多了來源記錄的也看得到（之後別的來源收回時才查得出為什麼還在）。
+    /// </summary>
+    private async Task<List<Snapshot>> SnapshotAsync(List<GroupMapWrite> writes, long target, CancellationToken ct)
+    {
+        var groups = (await permissions.ListGroupsAsync(ct)).Where(g => g.Id == target).ToList();
+        var keys = (await apps.ListAsync(ct)).ToDictionary(a => a.Id, a => a.Key);
+        var result = new List<Snapshot>();
+        foreach (var module in writes.Select(w => w.Module))
+        {
+            var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+            var fieldIds = module.Blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToList();
+            string From(GrantSource kind, long? appId) => $"source:{(appId is { } id && keys.TryGetValue(id, out var key) ? key : CamelEnum.Text(kind))}";
+            foreach (var g in (await shared.ListGrantsAsync(module.Id, ct)).Where(g => g.GroupId == target))
+                sources[$"group:{target}.{CamelEnum.Text(g.Action)}.{From(g.SourceKind, g.AppId)}"] = CamelEnum.Text(g.Scope);
+            foreach (var g in (await shared.ListFieldGrantsAsync(fieldIds, ct)).Where(g => g.GroupId == target))
+                sources[$"fieldGrant:{g.FieldId}/group:{target}.{From(g.SourceKind, g.AppId)}"] = "true";
+            foreach (var r in (await shared.ListFieldRestrictionsAsync(fieldIds, ct)).Where(r => r.GroupId == target))
+                sources[$"field:{r.FieldId}/group:{target}.{From(r.SourceKind, r.AppId)}"] = CamelEnum.Text(r.Access);
+            result.Add(new Snapshot(module.Key, (await permissions.LoadModuleRowsAsync(module, ct))
+                .ToResponse(groups, await shared.ListActionScopesAsync(module.Id, ct), await grants.VisibilityAsync(module, ct)), sources));
+        }
+        return result;
+    }
+
+    /// <summary>格子寫法同權限頁存檔（<see cref="PermissionAuditCells"/>），鍵前面加模組代號。</summary>
+    private static List<PermissionAuditCells.Cell> Changed(List<Snapshot> before, List<Snapshot> after) =>
+        before.Zip(after).SelectMany(x => PermissionAuditCells.Diff(x.First.Permissions, x.Second.Permissions)
+            .Concat(x.First.Sources.Keys.Union(x.Second.Sources.Keys).Order(StringComparer.Ordinal)
+                .Select(k => new PermissionAuditCells.Cell(k, x.First.Sources.GetValueOrDefault(k), x.Second.Sources.GetValueOrDefault(k)))
+                .Where(c => c.Before != c.After))
+            .Select(c => c with { Key = $"{x.First.ModuleKey}/{c.Key}" })).ToList();
+
+    private void Audit(Resolved r, GroupMapPreview preview, long target, List<PermissionAuditCells.Cell> cells)
+    {
+        // 積木包關閉中：寫入類動作只記了來源，重新開啟才生效
+        var afterReopen = preview.Modules.SelectMany(m => m.Changes.Where(c => c.AfterReopen)
+            .SelectMany(c => c.Actions.Select(a => $"{m.ModuleKey}/group:{target}.{CamelEnum.Text(a)}"))).ToList();
+        if (afterReopen.Count > 0) audit.Detail("afterReopen", afterReopen);
         audit.Target(label: r.Source.App.NameI18n.Resolve(requestLocale.SystemDefault));
         audit.Describe(new { groupId = preview.CurrentGroupId }, new { groupId = (long?)target });
         audit.Detail("packageGroup", r.Group.Code);
@@ -203,6 +234,4 @@ public class GroupMapHandlers(
         audit.Detail("changes", cells.Take(PermissionAuditCells.MaxCells).ToList());
         if (cells.Count > PermissionAuditCells.MaxCells) audit.Detail("truncated", true);
     }
-
-    private static string? Scopes(List<DataScope> scopes) => scopes.Count == 0 ? null : string.Join(",", scopes.Select(CamelEnum.Text));
 }

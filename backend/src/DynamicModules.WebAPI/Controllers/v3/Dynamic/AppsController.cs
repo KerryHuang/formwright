@@ -78,17 +78,19 @@ public class AppsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> SetIntegrationEnabled(string key, string code, IntegrationEnabledBody body) =>
         (await mediator.Send(new SetIntegrationEnabledRequest(key, code, body.Enabled))).ToActionResult(this);
 
-    /// <summary>積木包群組目前對應到哪個權限群組（階段 5 設計 §9.3）。</summary>
-    [HttpGet("apps/{key}/group-map")]
+    /// <summary>
+    /// 積木包群組目前對應到哪個權限群組（階段 5 設計 §9.3）。群組對應的三條路由不放在 apps/{key} 底下：積木包代號可以是 packages，會和 apps/packages/{id} 撞在一起。
+    /// </summary>
+    [HttpGet("app-group-maps/{key}")]
     public async Task<IActionResult> GroupMap(string key) => (await mediator.Send(new GetAppGroupMapRequest(key))).ToActionResult(this);
 
     /// <summary>調整對應的預覽：會加到目標群組的權限；套用要帶回 token。</summary>
-    [HttpPost("apps/{key}/group-map/preview")]
+    [HttpPost("app-group-maps/{key}/preview")]
     public async Task<IActionResult> GroupMapPreview(string key, GroupMapPreviewBody body) =>
         (await mediator.Send(new PreviewGroupMapRequest(key, body))).ToActionResult(this);
 
     /// <summary>套用對應：只新增或放寬；token 和現在重算的不同回 409（groupMapStale）。</summary>
-    [HttpPut("apps/{key}/group-map/{groupCode}")]
+    [HttpPut("app-group-maps/{key}/{groupCode}")]
     public async Task<IActionResult> SetGroupMap(string key, string groupCode, GroupMapApplyBody body) =>
         (await mediator.Send(new SetAppGroupMapRequest(key, groupCode, body))).ToActionResult(this);
 

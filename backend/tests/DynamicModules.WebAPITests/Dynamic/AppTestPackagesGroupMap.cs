@@ -2,7 +2,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// 群組對應測試用的虛構套件 gm（需要測試主檔 bp）：staff 有模組權限、欄位例外（成本隱藏、備註唯讀）、選項範圍、對主檔的貢獻與基本欄位收緊；
-/// boss 是簽核人，開啟時略過就由備援頂替。gm-extra 給「已刪的模組」用。
+/// boss 是簽核人，開啟時略過就由備援頂替。gm-extra 給「已刪的模組」與「範圍無法比較」（套件給同群組）用。
 /// </summary>
 internal static class AppTestPackagesGroupMap
 {
@@ -10,7 +10,38 @@ internal static class AppTestPackagesGroupMap
     private const string ReadEdit = """{ "read": true, "add": false, "edit": true, "delete": false, "printExport": false, "pricing": false, "approve": false }""";
     private const string All = """{ "read": true, "add": true, "edit": true, "delete": true, "printExport": true, "pricing": true, "approve": true }""";
 
-    public static readonly string Gm = $$"""
+    /// <summary>gm 多一個金額欄位；套件沒給 staff 價格權限，看不到。</summary>
+    public static readonly string GmPriced = Gm.Replace("""{ "code": "memo", "type": "text",""",
+        """{ "code": "amount", "type": "currency", "label": { "zh-TW": "金額" }, "config": { "scale": 0 } }, { "code": "memo", "type": "text",""", StringComparison.Ordinal);
+
+    /// <summary>gm 的簽核改成流程圖：boss 是主管關卡的簽核人，也是指定關卡的候選、備援與知會對象，四種頂替都有。</summary>
+    public static string GmGraph
+    {
+        get
+        {
+            var p = System.Text.Json.Nodes.JsonNode.Parse(Gm)!;
+            p["formatVersion"] = 9;
+            p["approvalFlows"] = System.Text.Json.Nodes.JsonNode.Parse("""
+                [ { "code": "gm-doc-ok", "name": { "zh-TW": "單據核准" }, "active": true, "module": "doc", "to": "done", "priority": 1, "shape": "graph",
+                    "fallbackApprovers": { "source": "group", "groups": ["boss"] },
+                    "nodes": [
+                      { "id": "start", "kind": "start" },
+                      { "id": "lead", "kind": "approval", "name": { "zh-TW": "主管" }, "approvers": { "source": "group", "groups": ["boss"] }, "mode": "any" },
+                      { "id": "pick", "kind": "approval", "name": { "zh-TW": "指定" },
+                        "approvers": { "source": "initiatorPick", "candidateGroups": ["boss"], "min": 1, "max": 1 }, "mode": "any" },
+                      { "id": "tell", "kind": "notify", "name": { "zh-TW": "知會" }, "recipients": [ { "kind": "group", "groups": ["boss"] }, { "kind": "initiator" } ],
+                        "template": { "title": { "zh-TW": "{title}" } } },
+                      { "id": "only", "kind": "notify", "name": { "zh-TW": "只知會主管" }, "recipients": [ { "kind": "group", "groups": ["boss"] } ],
+                        "template": { "title": { "zh-TW": "{title}" } } },
+                      { "id": "end", "kind": "end" } ],
+                    "edges": [ { "id": "e1", "from": "start", "to": "lead" }, { "id": "e2", "from": "lead", "to": "pick" }, { "id": "e3", "from": "pick", "to": "tell" },
+                               { "id": "e4", "from": "tell", "to": "only" }, { "id": "e5", "from": "only", "to": "end" } ] } ]
+                """);
+            return p.ToJsonString();
+        }
+    }
+
+    public static string Gm => $$"""
         {
           "format": "formwright-app", "formatVersion": 8,
           "manifest": { "id": "gm", "version": "1.0.0", "name": { "zh-TW": "對應測試" },
@@ -31,7 +62,7 @@ internal static class AppTestPackagesGroupMap
             { "code": "extra", "key": "gm-extra", "name": { "zh-TW": "附件單" }, "kind": "standalone", "titleField": "title",
               "blocks": [ { "code": "main", "label": { "zh-TW": "表頭" }, "fields": [
                 { "code": "title", "type": "text", "label": { "zh-TW": "單號" }, "config": { "required": true } } ] } ],
-              "permissions": [ { "group": "staff", "scope": "own", "privileges": {{Work}} } ] }
+              "permissions": [ { "group": "staff", "scope": "group", "privileges": {{Work}} } ] }
           ],
           "fieldAccess": [ { "field": "doc.cost", "group": "staff", "access": "hidden" }, { "field": "doc.memo", "group": "staff", "access": "readOnly" } ],
           "optionScopes": [ { "option": "doc.vip", "groups": ["staff"] }, { "option": "doc.normal", "groups": ["staff"] } ],

@@ -18,20 +18,20 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 改對應的目標用「倉管」（warehouse）。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class AppGroupMapTests : IDisposable
+public partial class AppGroupMapTests : IDisposable
 {
-    private const string Partner = "master-bp-partner";
-    private readonly SharedMasterRig _rig = new();
+    private const string Partner = "master-bp-partner", Maps = Base + "/app-group-maps";
+    private SharedMasterRig _rig = new();
 
     public void Dispose() => _rig.Dispose();
 
     private long Sales => _rig.GroupId("sales");
     private long Target => _rig.GroupId("warehouse");
 
-    private async Task OpenAsync(string? staff = "map")
+    private async Task OpenAsync(string? staff = "map", string? package = null)
     {
         await _rig.ImportAsync(SharedMasterPackages.Bp);
-        await _rig.ImportAsync(Gm);
+        await _rig.ImportAsync(package ?? Gm);
         await _rig.OpenOkAsync("gm", new
         {
             groupMap = new Dictionary<string, object>
@@ -43,7 +43,7 @@ public class AppGroupMapTests : IDisposable
     }
 
     private Task<HttpResponseMessage> PreviewAsync(object body, HttpClient? client = null, string app = "gm") =>
-        (client ?? _rig.Admin).PostAsJsonAsync($"{SharedMasterRig.Apps}/{app}/group-map/preview", body);
+        (client ?? _rig.Admin).PostAsJsonAsync($"{Maps}/{app}/preview", body);
 
     private async Task<JsonElement> PreviewOkAsync(string group, long target, string app = "gm")
     {
@@ -53,7 +53,7 @@ public class AppGroupMapTests : IDisposable
     }
 
     private Task<HttpResponseMessage> ApplyAsync(string group, object body, HttpClient? client = null, string app = "gm") =>
-        (client ?? _rig.Admin).PutAsJsonAsync($"{SharedMasterRig.Apps}/{app}/group-map/{group}", body);
+        (client ?? _rig.Admin).PutAsJsonAsync($"{Maps}/{app}/{group}", body);
 
     /// <summary>預覽後立刻套用；回套用的回應內容。</summary>
     private async Task<JsonElement> MapOkAsync(string group, long target, string app = "gm")
@@ -66,7 +66,7 @@ public class AppGroupMapTests : IDisposable
 
     private async Task<JsonElement> GetMapAsync(string app = "gm")
     {
-        var res = await _rig.Admin.GetAsync($"{SharedMasterRig.Apps}/{app}/group-map");
+        var res = await _rig.Admin.GetAsync($"{Maps}/{app}");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         return await JsonOf(res);
     }
@@ -115,6 +115,9 @@ public class AppGroupMapTests : IDisposable
         groups.Add(grant);
     }
 
+    private static void SetField(JsonNode body, long fieldId, long group, string access) =>
+        body["fields"]!.AsArray().Add(new JsonObject { ["fieldId"] = fieldId, ["groupId"] = group, ["access"] = access });
+
     private static List<string> Actions(JsonElement change) => change.GetProperty("actions").EnumerateArray().Select(a => a.GetString()!).ToList();
 
     private static List<string> Strings(JsonElement e, string name) => e.GetProperty(name).EnumerateArray().Select(a => a.GetString()!).ToList();
@@ -128,7 +131,7 @@ public class AppGroupMapTests : IDisposable
     // ---- 清單 ----
 
     [Fact]
-    public async Task Get_ListsEveryPackageGroup_WithItsStatus_AndSubstitutionsOnlyForUnmapped()
+    public async Task Get_ListsEveryPackageGroup_WithItsStatusAndRemainingSubstitutions()
     {
         await OpenAsync();
 
@@ -177,8 +180,13 @@ public class AppGroupMapTests : IDisposable
     public async Task TV36_Preview_ListsOnlyWhatTheTargetLacks_AndWritesNothing()
     {
         await OpenAsync();
-        // 目標已有讀取（本人）：套件給 staff 讀、新增、修改（全部）
-        await SavePermissionsAsync("gm-doc", b => SetGroup(b, Grant(Target, "own", "read")));
+        // 目標已有讀取（本人），欄位限制和套件一樣：套件給 staff 讀、新增、修改（全部）
+        await SavePermissionsAsync("gm-doc", b =>
+        {
+            SetGroup(b, Grant(Target, "own", "read"));
+            SetField(b, FieldId("doc.cost"), Target, "hidden");
+            SetField(b, FieldId("doc.memo"), Target, "readOnly");
+        });
         var before = Rows("gm-doc");
 
         var preview = await PreviewOkAsync("staff", Target);
@@ -237,28 +245,6 @@ public class AppGroupMapTests : IDisposable
         Rows("gm-doc", Target).Should().Contain($"f:{cost}:{Target}:ReadOnly");
         preview.GetProperty("notApplied").EnumerateArray()
             .Should().Contain(n => n.GetProperty("kind").GetString() == "field" && n.GetProperty("reason").GetString() == "wouldTighten");
-    }
-
-    [Fact]
-    public async Task FieldRestriction_NotAdded_WhenAMemberCanReadThroughAnotherGroup()
-    {
-        await OpenAsync();
-        var cost = FieldId("doc.cost");
-        // sales01 另外加入目標群組：他經「業務主管」看得到成本；替目標群組寫隱藏會讓他看不到
-        var lead = _rig.GroupId("sales-manager");
-        await SavePermissionsAsync("gm-doc", b => SetGroup(b, Grant(lead, "all", "read")));
-        _rig.Db(db =>
-        {
-            foreach (var g in new[] { lead, Target })
-                if (!db.Set<UserGroupMapping>().Any(m => m.GroupId == g && m.UserId == "sales01"))
-                    db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = g, UserId = "sales01" });
-        });
-
-        var preview = await PreviewOkAsync("staff", Target);
-        await MapOkAsync("staff", Target);
-
-        Rows("gm-doc", Target).Should().NotContain($"f:{cost}:{Target}:Hidden");
-        preview.GetProperty("notApplied").EnumerateArray().Select(n => n.GetProperty("reason").GetString()).Should().Contain("wouldTighten");
     }
 
     [Fact]
@@ -340,7 +326,7 @@ public class AppGroupMapTests : IDisposable
         await OpenAsync();
         await _rig.CloseOkAsync("gm");
 
-        Actions(ModuleOf(await PreviewOkAsync("staff", Target), Partner).GetProperty("changes")[0]).Should().Contain("edit");
+        ModuleOf(await PreviewOkAsync("staff", Target), Partner).GetProperty("changes").EnumerateArray().SelectMany(Actions).Should().Contain("edit");
         await MapOkAsync("staff", Target);
         await _rig.AssertIntegrityAsync();
         Rows(Partner, Target).Should().Contain($"p:{Target}:TrueFalseFalseFalseFalseFalseFalse");
@@ -353,12 +339,19 @@ public class AppGroupMapTests : IDisposable
     public async Task SkippedGroup_CanBeMapped_AndTheSubstitutionsAreReturned()
     {
         await OpenAsync();
+        string Flow() => _rig.Db(db =>
+        {
+            var flow = db.Set<ApprovalFlow>().AsNoTracking().Single(f => f.Key == "gm-doc-ok");
+            return $"{flow.CurrentVersionId}:{JsonSerializer.Serialize(db.Set<ApprovalFlowVersion>().AsNoTracking().Single(v => v.Id == flow.CurrentVersionId).Definition)}";
+        });
+        var before = Flow();
 
         var preview = await PreviewOkAsync("boss", Target);
 
         preview.GetProperty("substitutions").GetArrayLength().Should().Be(1);
         (await MapOkAsync("boss", Target)).GetProperty("substitutions").GetArrayLength().Should().Be(1);
-        // 簽核流程不跟著改：來源仍是開啟時的頂替
+        // 簽核流程不跟著改：版本與內容都和套用前一樣
+        Flow().Should().Be(before).And.NotContain($"[{Target}]");
         Row(await GetMapAsync(), "boss").GetProperty("status").GetString().Should().Be("mapped");
     }
 
@@ -401,7 +394,8 @@ public class AppGroupMapTests : IDisposable
     {
         await OpenAsync();
         var token = (await PreviewOkAsync("staff", Target)).GetProperty("token").GetString();
-        // 只有設計器、沒有權限設定（SYS00001）的人
+        // 只有設計器、沒有權限設定（SYS00001）的人。這裡先被系統管理員守衛擋下，只證明結果是 403；
+        // 權限設定守衛由 AuthorizationWriteInventoryTests 的請求清單單獨把關
         _rig.Db(db =>
         {
             db.Set<AppUser>().Add(new AppUser { UserId = "designer-only", DisplayName = "設計者" });

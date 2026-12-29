@@ -29,7 +29,7 @@ public sealed class GroupMapWrite(Module module)
     public Dictionary<long, FieldAccess> Fields { get; } = [];
     public List<long> Options { get; } = [];
     public List<long> VisibleFields { get; } = [];
-    /// <summary>共用主檔基本欄位的收緊（來源是這個積木包）。</summary>
+    /// <summary>共用主檔基本欄位的收緊，記成這個積木包的來源；現在的限制已經一樣嚴或更嚴時也記，別的來源拿掉之後才不會跟著不見。</summary>
     public Dictionary<long, FieldAccess> BaseFields { get; } = [];
 }
 
@@ -38,7 +38,8 @@ public sealed record GroupMapPlan(GroupMapPreview Preview, List<GroupMapWrite> W
 
 /// <summary>
 /// 調整群組對應的計算（階段 5 設計 §9.3，U-05 只增不減）：拿基準裡積木包群組的定義對照目標群組現在的權限，只列新增與放寬。
-/// 欄位例外與選項範圍本質是限制，只有「不會讓任何人失去現有權限」時才寫，其餘列為沒有套用。預覽與套用都用它。
+/// 一個表頭模組（連同明細）的動作與範圍是一個整體：套下去會讓任何人失去權限、得到套件沒給的權限、範圍無法比較，或必要的欄位限制套不上，
+/// 就整組不套、列出原因，不套一半。判斷集中在 <see cref="GroupMapImpact"/>。預覽與套用都用它。
 /// </summary>
 public sealed class GroupMapPlanner(
     IAppRepository apps, IModuleRepository modules, IPermissionRepository permissions, ISharedMasterRepository shared,
@@ -48,6 +49,10 @@ public sealed class GroupMapPlanner(
     /// <summary>建立新群組的預覽還沒有群組 id；資料庫的 id 從 1 開始。</summary>
     public const long NewGroup = 0;
 
+    // 沒有套用的原因（畫面依代碼選文字）
+    private const string WouldTighten = "wouldTighten", WouldExceed = "wouldExceed", NotComparable = "notComparable",
+        FieldExposed = "fieldExposed", Protected = "protected", Managed = "managed";
+
     /// <summary>沒有基準（範本、更新功能上線前開啟的）或基準讀不回來時 Source 是 null。</summary>
     public async Task<GroupMapSource?> LoadAsync(App app, CancellationToken ct)
     {
@@ -56,17 +61,21 @@ public sealed class GroupMapPlanner(
         return new GroupMapSource(app, baseline, package, JsonSerializer.Deserialize<Dictionary<string, long?>>(baseline.GroupMapJson) ?? []);
     }
 
-    /// <summary>這個群組沒有對應時，簽核流程裡由備援頂替的來源；流程已刪除的不列。</summary>
+    /// <summary>
+    /// 簽核流程裡因為這個群組開啟時沒有對應、現在仍由備援頂替（或沒有通知）的來源。看**目前生效的簽核定義**，不從群組對應反推：
+    /// 之後補了對應，流程不會跟著改，仍要列；管理員在設計器接回去就不列。流程已刪除的不列。
+    /// </summary>
     public async Task<List<AppApprovalFlowCodec.Substitution>> SubstitutionsAsync(GroupMapSource source, string code, CancellationToken ct)
     {
-        if (source.Map.GetValueOrDefault(code) is not null) return [];
-        var mapped = source.Map.Where(kv => kv.Value is not null).Select(kv => kv.Key).ToHashSet();
+        var others = source.Package.Groups.Select(g => g.Code).Where(c => c != code).ToHashSet(StringComparer.Ordinal);
         var result = new List<AppApprovalFlowCodec.Substitution>();
         foreach (var f in source.Package.ApprovalFlows)
         {
-            var mine = AppApprovalFlowCodec.Substitutions(f, mapped, source.Package.Groups, "").Where(s => s.Group == code).ToList();
-            if (mine.Count > 0 && await flows.ModuleKeyOfAsync(f.Code, ct) is { } moduleKey)
-                result.AddRange(mine.Select(s => s with { ModuleKey = moduleKey }));
+            var declared = AppApprovalFlowCodec.Substitutions(f, others, source.Package.Groups, "").Where(s => s.Group == code).ToList();
+            if (declared.Count == 0 || await flows.ModuleKeyOfAsync(f.Code, ct) is not { } moduleKey
+                || await flows.GetByKeyAsync(f.Code, ct) is not { CurrentVersionId: { } versionId }
+                || await flows.GetVersionAsync(versionId, ct) is not { } version) continue;
+            result.AddRange(ApprovalSubstitutions.Unresolved(f, version.Definition, declared, source.Map).Select(s => s with { ModuleKey = moduleKey }));
         }
         return result;
     }
@@ -78,7 +87,8 @@ public sealed class GroupMapPlanner(
         var (app, package) = (source.App, source.Package);
         var bindings = await apps.GetBindingsAsync(app.Id, ct);
         var excluded = (JsonSerializer.Deserialize<List<string>>(source.Baseline.ExcludedFieldsJson) ?? []).ToHashSet(StringComparer.Ordinal);
-        var build = new Build(group.Code, target, bindings, excluded, await MemberAccessAsync(target, ct));
+        var build = new Build(group.Code, target, app, bindings, excluded);
+        await MembersAsync(build, ct);
 
         foreach (var m in package.Modules)
         {
@@ -92,15 +102,16 @@ public sealed class GroupMapPlanner(
                 build.Skipped.Add(new GroupMapSkipped("module", m.Code, m.Name));
                 continue;
             }
-            var rows = await permissions.LoadModuleRowsAsync(module, ct);
             var write = build.WriteOf(module);
-            if (app.Kind == AppKind.Master) await SourcesAsync(build, write, GrantSource.Master, app, declared, ct);
-            else Access(build, write, rows, declared);
-            await FieldsAsync(build, write, rows, fields, name => LabelOf(m, name), ct);
-            Options(build, write, rows, options, m);
+            var unit = build.UnitOf(await HeaderOfAsync(module, ct));
+            if (app.Kind == AppKind.Master) unit.Source = GrantSource.Master;
+            unit.Declared.AddRange(declared);
+            Restrict(build, unit, write, fields, build.Bindings.Fields, onBase: false, name => LabelOf(m, name));
+            Options(build, write, await permissions.LoadModuleRowsAsync(module, ct), options, m);
         }
 
         if (package.Contributions.Count > 0) await ContributionsAsync(build, source, ct);
+        foreach (var unit in build.Units) await DecideAsync(build, unit, ct);
 
         var current = source.Map.GetValueOrDefault(group.Code);
         var preview = new GroupMapPreview(
@@ -110,20 +121,25 @@ public sealed class GroupMapPlanner(
         return new GroupMapPlan(preview, build.Writes);
     }
 
-    /// <summary>計算途中的累積；Members 是目標群組的成員（不含系統管理員，他不受限制影響）目前各自所屬的群組。</summary>
-    private sealed class Build(string group, long target, AppBindings bindings, IReadOnlySet<string> excluded, IReadOnlyDictionary<string, HashSet<long>> members)
+    /// <summary>計算途中的累積。Members 是目標群組的成員（不含系統管理員，他不受限制影響）；Inputs 是算的時候讀到的授權，全部進 token。</summary>
+    private sealed class Build(string group, long target, App app, AppBindings bindings, IReadOnlySet<string> excluded)
     {
         public string Group => group;
         public long Target => target;
+        public App App => app;
         public AppBindings Bindings => bindings;
         public IReadOnlySet<string> Excluded => excluded;
-        public IReadOnlyDictionary<string, HashSet<long>> Members => members;
+        public List<string> Members { get; } = [];
+        /// <summary>目標群組與它的成員所屬的全部群組：只有這些群組的授權會影響結果。</summary>
+        public HashSet<long> Groups { get; } = [target];
+        public List<string> Inputs { get; } = [];
         public List<GroupMapModule> Modules { get; } = [];
         public List<GroupMapField> Fields { get; } = [];
         public List<GroupMapOption> Options { get; } = [];
         public List<GroupMapNotApplied> NotApplied { get; } = [];
         public List<GroupMapSkipped> Skipped { get; } = [];
         public List<GroupMapWrite> Writes { get; } = [];
+        public List<Unit> Units { get; } = [];
 
         public GroupMapWrite WriteOf(Module module)
         {
@@ -132,137 +148,326 @@ public sealed class GroupMapPlanner(
             Writes.Add(write);
             return write;
         }
+
+        public Unit UnitOf(Module header)
+        {
+            if (Units.FirstOrDefault(u => u.Header.Id == header.Id) is { } had) return had;
+            var unit = new Unit(header);
+            Units.Add(unit);
+            return unit;
+        }
     }
 
-    private async Task<IReadOnlyDictionary<string, HashSet<long>>> MemberAccessAsync(long target, CancellationToken ct)
+    /// <summary>一起決定的單位：一個表頭模組的動作與範圍，連同它與明細上必要的欄位限制。Source 不是 null 代表共用主檔模組（授權記成來源）。</summary>
+    private sealed class Unit(Module header)
     {
-        if (target == NewGroup) return new Dictionary<string, HashSet<long>>();
+        public Module Header { get; } = header;
+        public GrantSource? Source { get; set; }
+        public List<TemplatePermission> Declared { get; } = [];
+        public List<Restriction> Restrictions { get; } = [];
+        /// <summary>這個積木包貢獻的限定可見欄位；有動作權限的群組看得到。</summary>
+        public HashSet<long> Contributed { get; } = [];
+    }
+
+    /// <param name="OnBase">貢獻者收緊主檔的基本欄位：記成來源（<see cref="MasterFieldRestrictions"/>）。</param>
+    private sealed record Restriction(GroupMapWrite Write, long FieldId, FieldAccess Want, bool OnBase);
+
+    /// <summary>打算給的動作與範圍；Problem 不是 null 代表寫不出來（不可比較）。</summary>
+    private sealed record Proposal(TargetGrants After, List<GroupMapChange> Changes, string? Problem);
+
+    private async Task MembersAsync(Build b, CancellationToken ct)
+    {
+        if (b.Target == NewGroup) return;
         var memberships = await permissions.ListMembershipsAsync(ct);
         var admins = (await permissions.ListUsersAsync(ct)).Where(u => u.IsSystemAdmin).Select(u => u.UserId).ToHashSet(StringComparer.Ordinal);
-        return memberships.Where(m => m.GroupId == target && !admins.Contains(m.UserId)).Select(m => m.UserId).Distinct()
-            .ToDictionary(u => u, u => memberships.Where(m => m.UserId == u).Select(m => m.GroupId).ToHashSet(), StringComparer.Ordinal);
+        foreach (var user in memberships.Where(m => m.GroupId == b.Target).Select(m => m.UserId).Distinct().Order(StringComparer.Ordinal))
+        {
+            var groups = memberships.Where(m => m.UserId == user).Select(m => m.GroupId).Order().ToList();
+            b.Inputs.Add($"member:{user}:{admins.Contains(user)}:{string.Join(",", groups)}");
+            if (admins.Contains(user)) continue;
+            b.Members.Add(user);
+            b.Groups.UnionWith(groups);
+        }
     }
 
-    /// <summary>一般模組：動作取聯集，資料範圍整個模組共用一個值，可比較時取較寬。</summary>
-    private static void Access(Build b, GroupMapWrite write, ModulePermissionRows rows, List<TemplatePermission> declared)
+    /// <summary>動作權限所在的模組：明細沿用最上層表頭。</summary>
+    private async Task<Module> HeaderOfAsync(Module module, CancellationToken ct)
     {
-        if (declared.Count == 0) return;
-        var row = rows.GroupPrivileges.FirstOrDefault(p => p.GroupId == b.Target);
-        var had = AllActions.Where(a => row is not null && Has(row, a)).ToList();
-        var wanted = AllActions.Where(a => declared.Any(p => MasterGrants.Has(p.Privileges, a))).ToList();
-        var added = wanted.Except(had).ToList();
-        var scope = DataScopeOrder.Widest(declared.Select(p => p.Scope ?? DataScope.All), DataScope.All);
-        // 範圍只看讀得到的群組（PermissionResolver）：原本不能讀就沒有「現在的範圍」，用套件的
-        DataScope? current = had.Contains(PermissionAction.Read)
-            ? rows.Scopes.FirstOrDefault(s => s.GroupId == b.Target)?.Scope ?? DataScope.All : null;
-        var after = current is { } now ? DataScopeOrder.Wider(now, scope) : scope;
-        if (!DataScopeOrder.Covers(after, scope))
-            b.NotApplied.Add(new GroupMapNotApplied("scope", write.Module.Key, write.Module.NameI18n, null, CamelEnum.Text(scope), "notComparable"));
+        var seen = new HashSet<string>(StringComparer.Ordinal) { module.Key };
+        while (ModuleRelations.ParentKeyOf(module) is { } parent && seen.Add(parent) && await modules.GetByKeyAsync(parent, includeChildren: true, ct) is { } header)
+            module = header;
+        return module;
+    }
+
+    /// <summary>表頭與它底下的全部明細（含子表、不是套件裡的明細）：授權跟著表頭走，都會受影響。</summary>
+    private async Task<List<Module>> FamilyOfAsync(Module header, CancellationToken ct)
+    {
+        var family = new List<Module> { header };
+        for (var i = 0; i < family.Count; i++)
+            foreach (var (child, _) in await modules.ListDetailModulesAsync(family[i].Key, ct))
+                if (family.All(m => m.Id != child.Id)) family.Add(child);
+        return family;
+    }
+
+    /// <summary>套件宣告的欄位限制；欄位找不到的列進略過。</summary>
+    private static void Restrict(Build b, Unit unit, GroupMapWrite write, List<AppFieldAccess> declared, IReadOnlyDictionary<string, long> ids, bool onBase,
+        Func<string, I18nText?> label)
+    {
+        foreach (var g in declared.GroupBy(a => a.Field, StringComparer.Ordinal))
+        {
+            if (b.Excluded.Contains(g.Key)) continue;
+            if (ids.TryGetValue(g.Key, out var fieldId))
+                unit.Restrictions.Add(new Restriction(write, fieldId, MasterFieldRestrictions.Strictest(g.Select(a => a.Access)), onBase));
+            else b.Skipped.Add(new GroupMapSkipped("field", g.Key, label(g.Key)));
+        }
+    }
+
+    /// <summary>決定一個單位要寫什麼：先看動作與範圍能不能整組給，再看欄位限制套不套得上，最後才放寬目標群組現有的隱藏欄位。</summary>
+    private async Task DecideAsync(Build b, Unit unit, CancellationToken ct)
+    {
+        if (unit.Declared.Count == 0 && unit.Restrictions.Count == 0) return;
+        var family = await FamilyOfAsync(unit.Header, ct);
+        var sources = unit.Source is null ? [] : (await shared.ListGrantsAsync(unit.Header.Id, ct)).Where(g => g.GroupId == b.Target).ToList();
+        var status = new Dictionary<long, AppStatus>(await grants.AppStatusAsync(ct)) { [b.App.Id] = AppStatus.Open };
+        var start = await CurrentAsync(b, unit, family, sources, status, ct);
+        var impact = new GroupMapImpact(family, b.Target, await PeopleAsync(b, family, ct), start, Declared(b, unit, family));
+
+        var write = b.WriteOf(unit.Header);
+        var header = start[unit.Header.Id];
+        var proposal = unit.Declared.Count == 0 ? null : unit.Source is { } kind ? Shared(b, unit, kind, header, sources, status) : Own(b, unit, header);
+        var problem = proposal?.Problem;
+        var next = start;
+        if (proposal is not null && problem is null)
+        {
+            next = With(start, unit.Header.Id, proposal.After);
+            if (impact.Loses(next)) problem = WouldTighten;
+        }
+
+        var (chosen, refused) = (new List<(Restriction Item, FieldAccess Access)>(), new List<GroupMapNotApplied>());
+        if (problem is null)
+        {
+            next = await RestrictAsync(unit, impact, start, next, b.Target, chosen, refused, ct);
+            // 限制全部照套件套上就不會超出：是欄位限制套不上；仍然超出：是動作或範圍本身
+            if (proposal is not null && impact.Exceeds(next)) problem = impact.Exceeds(Forced(next, unit)) ? WouldExceed : FieldExposed;
+        }
+        if (problem is not null)
+        {
+            b.NotApplied.Add(new GroupMapNotApplied("access", unit.Header.Key, unit.Header.NameI18n, null,
+                CamelEnum.Text(ScopeOf(unit)), problem) { Actions = AllActions.Where(a => Gives(unit, a)).ToList() });
+            (next, chosen) = (start, []);
+            if (problem != FieldExposed) refused = [];
+        }
+        else if (proposal is not null) Accept(b, unit, write, proposal, header);
+        b.NotApplied.AddRange(refused);
+        foreach (var (item, access) in chosen)
+        {
+            var before = start[item.Write.Module.Id].Fields.TryGetValue(item.FieldId, out var had) ? had : (FieldAccess?)null;
+            (item.OnBase ? item.Write.BaseFields : item.Write.Fields)[item.FieldId] = access;
+            if (before is null) b.Fields.Add(FieldOf(item, null, access));
+        }
+
+        // 目標群組現在是隱藏、套件只要唯讀：放寬。共用主檔裡有來源記錄的限制是別的積木包或管理員設的，不蓋過去
+        foreach (var item in unit.Restrictions.Where(r => !r.OnBase && r.Want == FieldAccess.ReadOnly && start[r.Write.Module.Id].Fields.GetValueOrDefault(r.FieldId, FieldAccess.ReadOnly) == FieldAccess.Hidden))
+        {
+            var relaxed = With(next, item.Write.Module.Id, next[item.Write.Module.Id].WithField(item.FieldId, FieldAccess.ReadOnly));
+            if ((await shared.ListFieldRestrictionsAsync([item.FieldId], ct)).Any(r => r.GroupId == b.Target)) b.NotApplied.Add(Refused(item, Managed));
+            else if (impact.Exceeds(relaxed)) b.NotApplied.Add(Refused(item, WouldExceed));
+            else
+            {
+                next = relaxed;
+                item.Write.Fields[item.FieldId] = FieldAccess.ReadOnly;
+                b.Fields.Add(FieldOf(item, FieldAccess.Hidden, FieldAccess.ReadOnly));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 欄位限制：目標群組還沒有設定的，在不讓任何人失去現有權限的前提下寫得越嚴越好（欄位例外取使用者所有群組最嚴，寫了會連帶影響成員的其他群組）；
+    /// 比套件要的寬就列進沒有套用。已有設定的不收緊。
+    /// </summary>
+    private async Task<IReadOnlyDictionary<long, TargetGrants>> RestrictAsync(Unit unit, GroupMapImpact impact, IReadOnlyDictionary<long, TargetGrants> start,
+        IReadOnlyDictionary<long, TargetGrants> next, long target, List<(Restriction, FieldAccess)> chosen, List<GroupMapNotApplied> refused, CancellationToken ct)
+    {
+        foreach (var item in unit.Restrictions)
+        {
+            var module = item.Write.Module;
+            if (start[module.Id].Fields.TryGetValue(item.FieldId, out var had))
+            {
+                if (had == FieldAccess.ReadOnly && item.Want == FieldAccess.Hidden) refused.Add(Refused(item, WouldTighten));
+                else if (item.OnBase) chosen.Add((item, item.Want));
+                continue;
+            }
+            var reason = WouldTighten;
+            FieldAccess? pick = null;
+            foreach (var access in item.Want == FieldAccess.Hidden ? new[] { FieldAccess.Hidden, FieldAccess.ReadOnly } : [FieldAccess.ReadOnly])
+            {
+                // 標題欄位、標題樣板與自動動作用到的欄位不能隱藏（同權限頁與開啟的守衛）
+                if (await restrictions.CheckAsync(module, [(item.FieldId, target, access)], ct) is not null) { reason = Protected; continue; }
+                var tried = With(next, module.Id, next[module.Id].WithField(item.FieldId, access));
+                if (impact.Loses(tried)) continue;
+                (pick, next) = (access, tried);
+                break;
+            }
+            if (pick is { } picked) chosen.Add((item, picked));
+            if (pick != item.Want) refused.Add(Refused(item, reason));
+        }
+        return next;
+    }
+
+    /// <summary>套件的欄位限制全部照套（只用來分辨超出的原因）。</summary>
+    private static IReadOnlyDictionary<long, TargetGrants> Forced(IReadOnlyDictionary<long, TargetGrants> grants, Unit unit) =>
+        unit.Restrictions.Aggregate(grants, (now, r) => now[r.Write.Module.Id].Fields.GetValueOrDefault(r.FieldId, FieldAccess.ReadOnly) == FieldAccess.Hidden
+            ? now : With(now, r.Write.Module.Id, now[r.Write.Module.Id].WithField(r.FieldId, r.Want)));
+
+    private static IReadOnlyDictionary<long, TargetGrants> With(IReadOnlyDictionary<long, TargetGrants> grants, long moduleId, TargetGrants value) =>
+        new Dictionary<long, TargetGrants>(grants) { [moduleId] = value };
+
+    private static DataScope ScopeOf(Unit unit) => DataScopeOrder.Widest(unit.Declared.Select(p => p.Scope ?? DataScope.All), DataScope.All);
+
+    private static bool Gives(Unit unit, PermissionAction action) => unit.Declared.Any(p => MasterGrants.Has(p.Privileges, action));
+
+    /// <summary>目標群組現在的授權（依模組），並把讀到的授權記進 token 的輸入。</summary>
+    private async Task<IReadOnlyDictionary<long, TargetGrants>> CurrentAsync(Build b, Unit unit, List<Module> family, List<AppGrant> sources,
+        IReadOnlyDictionary<long, AppStatus> status, CancellationToken ct)
+    {
+        var current = new Dictionary<long, TargetGrants>();
+        foreach (var module in family)
+        {
+            var rows = await permissions.LoadModuleRowsAsync(module, ct);
+            var contributed = module.Blocks.SelectMany(x => x.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToList();
+            var visible = contributed.Count == 0 ? [] : (await shared.ListFieldGrantsAsync(contributed, ct)).Where(g => b.Groups.Contains(g.GroupId)).ToList();
+            var fields = rows.FieldPermissions.Where(p => p.GroupId == b.Target).ToDictionary(p => p.FieldId, p => p.Access);
+            var seen = visible.Where(g => g.GroupId == b.Target).Select(g => g.FieldId).ToHashSet();
+            current[module.Id] = module.Id == unit.Header.Id && unit.Source is not null
+                ? FromSources(module, b.Target, MasterGrants.Effective(sources, status), fields, seen)
+                : new TargetGrants(rows.GroupPrivileges.FirstOrDefault(p => p.GroupId == b.Target), rows.Scopes.FirstOrDefault(s => s.GroupId == b.Target)?.Scope,
+                    [], fields, seen);
+            Note(b, module, rows, visible);
+        }
+        if (unit.Source is null) return current;
+        b.Inputs.AddRange((await shared.ListActionScopesAsync(unit.Header.Id, ct)).Where(s => b.Groups.Contains(s.GroupId))
+            .Select(s => $"scope:{s.ModuleId}:{s.GroupId}:{s.Action}:{s.Scope}"));
+        b.Inputs.AddRange(sources.Select(g => $"grant:{g.ModuleId}:{g.SourceKind}:{g.AppId}:{g.Action}:{g.Scope}:{(g.AppId is { } id ? status.GetValueOrDefault(id) : null)}"));
+        b.Inputs.AddRange((await shared.ListFieldRestrictionsAsync(family.SelectMany(m => m.Blocks).SelectMany(x => x.Fields).Select(f => f.Id).ToList(), ct))
+            .Where(r => r.GroupId == b.Target).Select(r => $"restriction:{r.FieldId}:{r.SourceKind}:{r.AppId}:{r.Access}"));
+        return current;
+    }
+
+    private static void Note(Build b, Module module, ModulePermissionRows rows, List<FieldGrant> visible)
+    {
+        static string P(ProgramPrivilege p) => string.Join("", AllActions.Where(a => Has(p, a)).Select(a => (int)a));
+        b.Inputs.Add($"module:{module.Id}:{module.Key}:{string.Join(",", module.Blocks.SelectMany(x => x.Fields).OrderBy(f => f.Id).Select(f => $"{f.Id}/{f.Type}/{f.VisibilityRestricted}"))}");
+        b.Inputs.AddRange(rows.GroupPrivileges.Where(p => b.Groups.Contains(p.GroupId)).Select(p => $"group:{module.Id}:{p.GroupId}:{P(p)}"));
+        b.Inputs.AddRange(rows.UserPrivileges.Where(p => b.Members.Contains(p.UserId)).Select(p => $"user:{module.Id}:{p.UserId}:{P(p)}"));
+        b.Inputs.AddRange(rows.Scopes.Where(s => b.Groups.Contains(s.GroupId)).Select(s => $"range:{module.Id}:{s.GroupId}:{s.Scope}"));
+        b.Inputs.AddRange(rows.FieldPermissions.Where(p => b.Groups.Contains(p.GroupId)).Select(p => $"field:{p.FieldId}:{p.GroupId}:{p.Access}"));
+        b.Inputs.AddRange(visible.Select(g => $"visible:{g.FieldId}:{g.GroupId}:{g.SourceKind}:{g.AppId}"));
+    }
+
+    private async Task<List<IReadOnlyDictionary<long, PermissionInputs>>> PeopleAsync(Build b, List<Module> family, CancellationToken ct)
+    {
+        var people = b.Members.ToDictionary(u => u, _ => new Dictionary<long, PermissionInputs>(), StringComparer.Ordinal);
+        if (people.Count == 0) return [];
+        foreach (var module in family)
+            foreach (var (user, inputs) in await permissions.LoadInputsBatchAsync(b.Members, module, ct))
+                if (inputs is not null) people[user][module.Id] = inputs;
+        return people.Values.Where(p => p.Count == family.Count).Cast<IReadOnlyDictionary<long, PermissionInputs>>().ToList();
+    }
+
+    /// <summary>套件給這個群組的授權，寫成和目標群組同一種形狀。</summary>
+    private static Dictionary<long, TargetGrants> Declared(Build b, Unit unit, List<Module> family)
+    {
+        var fields = unit.Restrictions.GroupBy(r => r.Write.Module.Id)
+            .ToDictionary(g => g.Key, g => (IReadOnlyDictionary<long, FieldAccess>)g.GroupBy(r => r.FieldId)
+                .ToDictionary(x => x.Key, x => MasterFieldRestrictions.Strictest(x.Select(r => r.Want))));
+        var scopes = unit.Declared.SelectMany(p => AllActions.Where(a => MasterGrants.Has(p.Privileges, a)).Select(a => (Action: a, Scope: p.Scope ?? DataScope.All)))
+            .GroupBy(x => x.Action).ToDictionary(g => (b.Target, g.Key), g => DataScopeOrder.Maximal(g.Select(x => x.Scope)));
+        return family.ToDictionary(m => m.Id, m =>
+        {
+            var access = fields.GetValueOrDefault(m.Id) ?? TargetGrants.None.Fields;
+            if (m.Id != unit.Header.Id) return TargetGrants.None with { Fields = access };
+            var all = FromSources(m, b.Target, scopes, access, unit.Contributed);
+            return unit.Source is null ? all with { Scope = ScopeOf(unit), ActionScopes = [] } : all;
+        });
+    }
+
+    /// <summary>（動作 → 範圍）寫成共用主檔模組的授權形狀（同 <see cref="MasterGrants.RecalcAsync"/> 重寫的列）。</summary>
+    private static TargetGrants FromSources(Module module, long target, IReadOnlyDictionary<(long Group, PermissionAction Action), IReadOnlyList<DataScope>> effective,
+        IReadOnlyDictionary<long, FieldAccess> fields, IReadOnlySet<long> visible)
+    {
+        var mine = effective.Where(x => x.Key.Group == target).ToDictionary(x => x.Key.Action, x => x.Value);
+        return new TargetGrants(
+            mine.Count == 0 ? null : RowOf(module, target, mine.Keys.ToHashSet()),
+            mine.TryGetValue(PermissionAction.Read, out var read) ? DataScopeOrder.Widest(read) ?? read[0] : null,
+            mine.SelectMany(x => x.Value.Select(s => new ModuleActionScope { ModuleId = module.Id, GroupId = target, Action = x.Key, Scope = s })).ToList(),
+            fields, visible);
+    }
+
+    /// <summary>
+    /// 一般模組：動作取聯集，資料範圍整個模組共用一個值，可比較時取較寬，不可比較就寫不出來。沒有要改的回 null。
+    /// 讀不到的群組沒有自己的範圍，已有的動作只及於本人（PermissionResolver）；給了讀取，這些動作的範圍也跟著變，一起列出。
+    /// </summary>
+    private static Proposal? Own(Build b, Unit unit, TargetGrants now)
+    {
+        var had = AllActions.Where(a => now.Privilege is { } row && Has(row, a)).ToList();
+        var added = AllActions.Where(a => Gives(unit, a)).Except(had).ToList();
+        var scope = ScopeOf(unit);
+        DataScope? current = had.Contains(PermissionAction.Read) ? now.Scope ?? DataScope.All : null;
+        if (current is { } mine && !DataScopeOrder.Covers(mine, scope) && !DataScopeOrder.Covers(scope, mine)) return new Proposal(now, [], NotComparable);
+        var after = current is { } had2 ? DataScopeOrder.Wider(had2, scope) : scope;
+        var before = current ?? DataScope.Own;
+        var reads = current is not null || added.Contains(PermissionAction.Read);
         var changes = new List<GroupMapChange>();
-        if (added.Count > 0) changes.Add(new GroupMapChange(true, added, [], [after]));
-        if (current is { } before && before != after) changes.Add(new GroupMapChange(false, had, [before], [after]));
-        if (changes.Count == 0) return;
-        b.Modules.Add(new GroupMapModule(write.Module.Key, write.Module.NameI18n, changes));
-        write.Access = (Of(had.Union(added).ToHashSet()), after);
+        if (added.Count > 0) changes.Add(new GroupMapChange(true, added, [], [reads ? after : DataScope.Own]));
+        if (reads && had.Count > 0 && before != after) changes.Add(new GroupMapChange(false, had, [before], [after]));
+        return changes.Count == 0 ? null
+            : new Proposal(now with { Privilege = RowOf(unit.Header, b.Target, had.Union(added).ToHashSet()), Scope = after }, Timed(b, changes), null);
     }
 
     /// <summary>
     /// 共用主檔模組：套件給的動作全部記成來源（別的來源之後收回時不會跟著不見），預覽只列有效值的差異。
-    /// 有效值把這個積木包當成開啟中來算：關閉中調整時，寫入類動作要等重新開啟才生效。
+    /// 有效值把這個積木包當成開啟中來算：關閉中調整時，寫入類動作要等重新開啟才生效（預覽標明）。
     /// </summary>
-    private async Task SourcesAsync(Build b, GroupMapWrite write, GrantSource kind, App app, List<TemplatePermission> declared, CancellationToken ct)
+    private static Proposal Shared(Build b, Unit unit, GrantSource kind, TargetGrants now, List<AppGrant> existing, IReadOnlyDictionary<long, AppStatus> status)
     {
-        if (declared.Count == 0) return;
-        var status = new Dictionary<long, AppStatus>(await grants.AppStatusAsync(ct)) { [app.Id] = AppStatus.Open };
-        var existing = (await shared.ListGrantsAsync(write.Module.Id, ct)).Where(g => g.GroupId == b.Target).ToList();
         var before = MasterGrants.Effective(existing, status);
         // 模擬 MasterGrants.GrantAsync：同一來源同一動作只有一列，已有的放寬
         var simulated = existing.Select(g => new AppGrant
             { SourceKind = g.SourceKind, AppId = g.AppId, ModuleId = g.ModuleId, GroupId = g.GroupId, Action = g.Action, Scope = g.Scope }).ToList();
-        foreach (var p in declared)
-        {
-            var scope = p.Scope ?? DataScope.All;
-            write.Sources.Add((kind, p.Privileges, scope));
+        foreach (var p in unit.Declared)
             foreach (var action in AllActions.Where(a => MasterGrants.Has(p.Privileges, a)))
-                if (simulated.FirstOrDefault(g => g.SourceKind == kind && g.AppId == app.Id && g.Action == action) is { } own)
-                    own.Scope = DataScopeOrder.Wider(own.Scope, scope);
+                if (simulated.FirstOrDefault(g => g.SourceKind == kind && g.AppId == b.App.Id && g.Action == action) is { } own)
+                    own.Scope = DataScopeOrder.Wider(own.Scope, p.Scope ?? DataScope.All);
                 else
-                    simulated.Add(new AppGrant { SourceKind = kind, AppId = app.Id, ModuleId = write.Module.Id, GroupId = b.Target, Action = action, Scope = scope });
-            var effective = MasterGrants.Effective(simulated, status);
-            if (AllActions.Any(a => MasterGrants.Has(p.Privileges, a) && !DataScopeOrder.AllCovered([scope], effective[(b.Target, a)])))
-                b.NotApplied.Add(new GroupMapNotApplied("scope", write.Module.Key, write.Module.NameI18n, null, CamelEnum.Text(scope), "notComparable"));
-        }
+                    simulated.Add(new AppGrant { SourceKind = kind, AppId = b.App.Id, ModuleId = unit.Header.Id, GroupId = b.Target, Action = action, Scope = p.Scope ?? DataScope.All });
         var after = MasterGrants.Effective(simulated, status);
+        if (unit.Declared.Any(p => AllActions.Any(a => MasterGrants.Has(p.Privileges, a) && !DataScopeOrder.AllCovered([p.Scope ?? DataScope.All], after[(b.Target, a)]))))
+            return new Proposal(now, [], NotComparable);
         var changes = after.OrderBy(x => x.Key.Action)
             .Select(x => (x.Key.Action, Had: before.TryGetValue(x.Key, out var h) ? h.ToList() : null, Now: x.Value.ToList()))
             .Where(x => x.Had is null || !x.Had.SequenceEqual(x.Now))
             .GroupBy(x => (Added: x.Had is null, Had: string.Join(",", x.Had ?? []), Now: string.Join(",", x.Now)))
             .Select(g => new GroupMapChange(g.Key.Added, g.Select(x => x.Action).ToList(), g.First().Had ?? [], g.First().Now)).ToList();
-        if (changes.Count > 0) b.Modules.Add(new GroupMapModule(write.Module.Key, write.Module.NameI18n, changes));
+        return new Proposal(FromSources(unit.Header, b.Target, after, now.Fields, now.Visible.Union(unit.Contributed).ToHashSet()), Timed(b, changes), null);
     }
 
-    /// <summary>本套件欄位的例外：已有設定只放寬（隱藏 → 唯讀）；沒有設定時照 <see cref="SafeAccessAsync"/>。</summary>
-    private async Task FieldsAsync(Build b, GroupMapWrite write, ModulePermissionRows rows, List<AppFieldAccess> declared, Func<string, I18nText?> label, CancellationToken ct)
-    {
-        foreach (var g in declared.GroupBy(a => a.Field, StringComparer.Ordinal))
-        {
-            if (b.Excluded.Contains(g.Key)) continue;
-            if (!b.Bindings.Fields.TryGetValue(g.Key, out var fieldId))
-            {
-                b.Skipped.Add(new GroupMapSkipped("field", g.Key, label(g.Key)));
-                continue;
-            }
-            var want = MasterFieldRestrictions.Strictest(g.Select(a => a.Access));
-            var current = rows.FieldPermissions.FirstOrDefault(p => p.FieldId == fieldId && p.GroupId == b.Target)?.Access;
-            if (current == want) continue;
-            if (current is FieldAccess.Hidden) Set(FieldAccess.ReadOnly);
-            else if (current is not null) Refuse(b, write.Module, fieldId, want, "wouldTighten");
-            else if (await SafeAccessAsync(b, write.Module, fieldId, want, ct) is { } safe) Set(safe);
+    /// <summary>積木包關閉中：只有讀取類的動作現在就生效，其餘標成重新開啟後生效。</summary>
+    private static List<GroupMapChange> Timed(Build b, List<GroupMapChange> changes) => b.App.Status == AppStatus.Open ? changes
+        : changes.SelectMany(c => c.Actions.GroupBy(a => !MasterGrants.IsReadAction(a)).OrderBy(g => g.Key)
+            .Select(g => c with { Actions = g.ToList(), AfterReopen = g.Key })).ToList();
 
-            void Set(FieldAccess access)
-            {
-                write.Fields[fieldId] = access;
-                b.Fields.Add(new GroupMapField(write.Module.Key, write.Module.NameI18n, fieldId, NameOf(write.Module, fieldId),
-                    current is { } c ? CamelEnum.Text(c) : null, CamelEnum.Text(access)));
-            }
-        }
-    }
-
-    /// <summary>
-    /// 目標群組原本沒有設定的欄位，在不讓任何成員失去現有權限的前提下能寫多嚴：欄位例外取使用者所有群組的最嚴，
-    /// 所以成員現在（經任何群組或個人授權）讀得到就不能寫隱藏、能新增修改就連唯讀也不能寫。比套件要的寬時列進沒有套用。
-    /// </summary>
-    private async Task<FieldAccess?> SafeAccessAsync(Build b, Module module, long fieldId, FieldAccess want, CancellationToken ct)
+    private static void Accept(Build b, Unit unit, GroupMapWrite write, Proposal proposal, TargetGrants before)
     {
-        var access = await AccessRowsAsync(module, ct);
-        bool Any(Func<ProgramPrivilege, bool> can) =>
-            access.GroupPrivileges.Any(p => p.GroupId == b.Target && can(p))
-            || b.Members.Any(m => access.GroupPrivileges.Any(p => m.Value.Contains(p.GroupId) && can(p)) || access.UserPrivileges.Any(p => p.UserId == m.Key && can(p)));
-        if (Any(p => p.CanAdd || p.CanEdit))
+        if (proposal.Changes.Count > 0) b.Modules.Add(new GroupMapModule(unit.Header.Key, unit.Header.NameI18n, proposal.Changes));
+        if (unit.Source is not { } kind)
         {
-            Refuse(b, module, fieldId, want, "wouldTighten");
-            return null;
+            write.Access = (Of(AllActions.Where(a => Has(proposal.After.Privilege!, a)).ToHashSet()), proposal.After.Scope!.Value);
+            return;
         }
-        if (want == FieldAccess.ReadOnly) return want;
-        // 只看得到、不能改：唯讀不會拿掉任何人的權限，隱藏會
-        if (Any(p => AllActions.Any(a => Has(p, a))))
-        {
-            Refuse(b, module, fieldId, want, "wouldTighten");
-            return FieldAccess.ReadOnly;
-        }
-        // 標題欄位、標題樣板與自動動作用到的欄位不能隱藏（同權限頁與開啟的守衛）
-        if (await restrictions.CheckAsync(module, [(fieldId, b.Target, want)], ct) is null) return want;
-        Refuse(b, module, fieldId, want, "protected");
-        return FieldAccess.ReadOnly;
-    }
-
-    /// <summary>動作權限所在的模組：明細沿用最上層表頭。</summary>
-    private async Task<ModulePermissionRows> AccessRowsAsync(Module module, CancellationToken ct)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal) { module.Key };
-        while (ModuleRelations.ParentKeyOf(module) is { } parent && seen.Add(parent) && await modules.GetByKeyAsync(parent, includeChildren: true, ct) is { } header)
-            module = header;
-        return await permissions.LoadModuleRowsAsync(module, ct);
+        write.Sources.AddRange(unit.Declared.Select(p => (kind, p.Privileges, p.Scope ?? DataScope.All)));
+        write.VisibleFields.AddRange(unit.Contributed.Order());
+        b.Fields.AddRange(unit.Contributed.Where(id => !before.Visible.Contains(id)).Order()
+            .Select(id => new GroupMapField(unit.Header.Key, unit.Header.NameI18n, id, NameOf(unit.Header, id), null, "visible")));
     }
 
     /// <summary>選項範圍是「列出的群組才能選」：已有限制時加進去是放寬；沒有任何列代表人人可選，加了反而收緊別人，不加。</summary>
@@ -308,51 +513,30 @@ public sealed class GroupMapPlanner(
                 b.Skipped.Add(new GroupMapSkipped("module", prefix, c.Block.Name));
                 continue;
             }
-            var rows = await permissions.LoadModuleRowsAsync(module, ct);
             var write = b.WriteOf(module);
+            var unit = b.UnitOf(await HeaderOfAsync(module, ct));
+            unit.Source = GrantSource.App;
+            unit.Declared.AddRange(declared);
             var own = c.Fields.ToDictionary(f => TemplateGraph.Qualify(prefix, f.Code), f => f.Label, StringComparer.Ordinal);
-            await SourcesAsync(b, write, GrantSource.App, source.App, declared, ct);
-            if (declared.Count > 0) await VisibleAsync(b, write, source.App, own, ct);
-            await FieldsAsync(b, write, rows, access.Where(a => own.ContainsKey(a.Field)).ToList(), own.GetValueOrDefault, ct);
-
-            // 主檔基本欄位：取所有來源最嚴（MasterFieldRestrictions），已有設定的不動
-            foreach (var g in access.Where(a => !own.ContainsKey(a.Field)).GroupBy(a => a.Field, StringComparer.Ordinal))
-            {
-                if (!seeds.Fields.TryGetValue(g.Key, out var fieldId))
-                {
-                    b.Skipped.Add(new GroupMapSkipped("field", g.Key, null));
-                    continue;
-                }
-                var want = MasterFieldRestrictions.Strictest(g.Select(a => a.Access));
-                if (rows.FieldPermissions.FirstOrDefault(p => p.FieldId == fieldId && p.GroupId == b.Target) is { } set)
-                {
-                    if (set.Access == FieldAccess.ReadOnly && want == FieldAccess.Hidden) Refuse(b, module, fieldId, want, "wouldTighten");
-                    continue;
-                }
-                if (await SafeAccessAsync(b, module, fieldId, want, ct) is not { } safe) continue;
-                write.BaseFields[fieldId] = safe;
-                b.Fields.Add(new GroupMapField(module.Key, module.NameI18n, fieldId, NameOf(module, fieldId), null, CamelEnum.Text(safe)));
-            }
+            if (declared.Count > 0) Visible(b, unit, module, own);
+            Restrict(b, unit, write, access.Where(a => own.ContainsKey(a.Field)).ToList(), b.Bindings.Fields, onBase: false, own.GetValueOrDefault);
+            Restrict(b, unit, write, access.Where(a => !own.ContainsKey(a.Field)).ToList(), seeds.Fields, onBase: true, _ => null);
         }
     }
 
-    private async Task VisibleAsync(Build b, GroupMapWrite write, App app, IReadOnlyDictionary<string, I18nText> own, CancellationToken ct)
+    private static void Visible(Build b, Unit unit, Module module, IReadOnlyDictionary<string, I18nText> own)
     {
         foreach (var name in own.Keys.Where(n => !b.Excluded.Contains(n) && !b.Bindings.Fields.ContainsKey(n)))
             b.Skipped.Add(new GroupMapSkipped("field", name, own[name]));
         var ids = own.Keys.Where(b.Bindings.Fields.ContainsKey).Select(n => b.Bindings.Fields[n]).ToHashSet();
-        var restricted = write.Module.Blocks.SelectMany(x => x.Fields).Where(f => ids.Contains(f.Id) && f.VisibilityRestricted).ToList();
-        var rows = (await shared.ListFieldGrantsAsync(restricted.Select(f => f.Id).ToList(), ct)).Where(r => r.GroupId == b.Target).ToList();
-        foreach (var f in restricted.Where(f => !rows.Any(r => r.FieldId == f.Id && r.AppId == app.Id)))
-        {
-            write.VisibleFields.Add(f.Id);
-            if (!rows.Any(r => r.FieldId == f.Id))
-                b.Fields.Add(new GroupMapField(write.Module.Key, write.Module.NameI18n, f.Id, f.LabelI18n, null, "visible"));
-        }
+        unit.Contributed.UnionWith(module.Blocks.SelectMany(x => x.Fields).Where(f => ids.Contains(f.Id) && f.VisibilityRestricted).Select(f => f.Id));
     }
 
-    private static void Refuse(Build b, Module module, long fieldId, FieldAccess want, string reason) =>
-        b.NotApplied.Add(new GroupMapNotApplied("field", module.Key, module.NameI18n, NameOf(module, fieldId), CamelEnum.Text(want), reason));
+    private static GroupMapNotApplied Refused(Restriction r, string reason) =>
+        new("field", r.Write.Module.Key, r.Write.Module.NameI18n, NameOf(r.Write.Module, r.FieldId), CamelEnum.Text(r.Want), reason);
+
+    private static GroupMapField FieldOf(Restriction r, FieldAccess? before, FieldAccess after) =>
+        new(r.Write.Module.Key, r.Write.Module.NameI18n, r.FieldId, NameOf(r.Write.Module, r.FieldId), before is { } b ? CamelEnum.Text(b) : null, CamelEnum.Text(after));
 
     private static I18nText NameOf(Module module, long fieldId) =>
         module.Blocks.SelectMany(x => x.Fields).First(f => f.Id == fieldId).LabelI18n;
@@ -375,13 +559,28 @@ public sealed class GroupMapPlanner(
         on.Contains(PermissionAction.Read), on.Contains(PermissionAction.Add), on.Contains(PermissionAction.Edit), on.Contains(PermissionAction.Delete),
         on.Contains(PermissionAction.PrintExport), on.Contains(PermissionAction.Pricing), on.Contains(PermissionAction.Approve));
 
-    /// <summary>基準（套件原文與對應）、積木包狀態、選擇、算出來的每一項都在裡面；任何一項變了就要重新預覽。只用 id 與值，不受語系影響。</summary>
+    private static GroupProgramPrivilege RowOf(Module module, long target, IReadOnlySet<PermissionAction> on) => new()
+    {
+        GroupId = target, ProgramCode = module.ProgramCode, CanRead = on.Contains(PermissionAction.Read), CanAdd = on.Contains(PermissionAction.Add),
+        CanEdit = on.Contains(PermissionAction.Edit), CanDelete = on.Contains(PermissionAction.Delete), CanPrint = on.Contains(PermissionAction.PrintExport),
+        CanAmt = on.Contains(PermissionAction.Pricing), CanApprove = on.Contains(PermissionAction.Approve)
+    };
+
+    /// <summary>
+    /// 管理員確認的是「這個時候、對這個群組的這些人」算出來的結果，所以算的時候讀到的每一項都在裡面：積木包版本（RowVersion）、基準（套件原文、對應、
+    /// 排除的欄位）與狀態、選擇、目標群組名稱、成員與他們的其他群組、相關授權、模組與欄位對照，加上算出來的每一項。任何一項變了就要重新預覽。
+    /// 只用 id 與值、排序固定，不受語系與讀取順序影響。
+    /// </summary>
     private static string TokenOf(GroupMapSource source, string code, long target, I18nText targetName, Build b)
     {
         var text = JsonSerializer.Serialize(new
         {
-            source.App.Key, Status = source.App.Status.ToString(), source.Baseline.PackageJson, source.Baseline.GroupMapJson, code, target,
-            name = target == NewGroup ? targetName.Values.Select(v => $"{v.Key}={v.Value}").Order(StringComparer.Ordinal) : null,
+            source.App.Key, source.App.RowVersion, Status = source.App.Status.ToString(),
+            source.Baseline.PackageJson, source.Baseline.GroupMapJson, source.Baseline.ExcludedFieldsJson, code, target,
+            name = targetName.Values.Select(v => $"{v.Key}={v.Value}").Order(StringComparer.Ordinal),
+            members = source.App.Modules.Select(m => $"{m.Code}={m.ModuleId}").Order(StringComparer.Ordinal),
+            bindings = b.Bindings.Fields.Select(f => $"{f.Key}={f.Value}").Concat(b.Bindings.Options.Select(o => $"option:{o.Key}={o.Value}")).Order(StringComparer.Ordinal),
+            inputs = b.Inputs.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),
             modules = b.Modules.Select(m => new { m.ModuleKey, changes = m.Changes.Select(c =>
                 $"{c.Added}:{string.Join(",", c.Actions)}:{string.Join(",", c.Before)}:{string.Join(",", c.After)}") }),
             fields = b.Fields.Select(f => $"{f.FieldId}:{f.Before}:{f.After}"),

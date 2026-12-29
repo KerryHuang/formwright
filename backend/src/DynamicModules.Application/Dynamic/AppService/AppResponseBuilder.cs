@@ -24,7 +24,10 @@ public sealed class AppResponseBuilder(
         if (withDependents)
         {
             var result = await dependencies.DependentsOfAsync(app, ct, forClose: true);
-            dependents = result.Apps.Select(a => a.Key).ToList();
+            // 主檔的依賴者另含只貢獻欄位或權限、沒有參照欄位的開啟中積木包；主檔由系統自動關閉，不經這份清單，所以關閉用的相依檢查不變
+            var contributors = app.Kind != AppKind.Master ? []
+                : (await apps.ListAsync(ct)).Where(a => a.Key != app.Key && a.Status == AppStatus.Open && a.Requires.Masters.Any(r => r.Id == app.Key)).Select(a => a.Key);
+            dependents = [.. result.Apps.Select(a => a.Key).Union(contributors).Order(StringComparer.Ordinal)];
             referrers = [.. result.UnaffiliatedReferrers];
         }
         var integrations = new List<IntegrationResponse>();

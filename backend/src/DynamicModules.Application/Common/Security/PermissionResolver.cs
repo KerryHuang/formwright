@@ -44,16 +44,8 @@ public static class PermissionResolver
         var actions = Actions(grantSource.ProgramCode, inputs);
         var groups = inputs.GroupIds.ToHashSet();
 
-        var actionScopes = (inputs.ActionScopes ?? []).Where(s => s.ModuleId == grantSource.Id && groups.Contains(s.GroupId)).ToList();
-        var readScopes = actionScopes.Count > 0
-            ? actionScopes.Where(s => s.Action == (forAction ?? PermissionAction.Read)).Select(s => s.Scope).ToList()
-            : inputs.GroupPrivileges
-                .Where(p => p.ProgramCode == grantSource.ProgramCode && p.CanRead)
-                .Select(p => inputs.Scopes.FirstOrDefault(s => s.ModuleId == grantSource.Id && s.GroupId == p.GroupId)?.Scope
-                             ?? DataScope.All)
-                .ToList();
-        // 範圍是偏序（HRM 設計 §8.1）：各群組的範圍各自展開成條件項再聯集，不取 Max()；沒有任何範圍列＝本人
-        if (readScopes.Count == 0) readScopes = [DataScope.Own];
+        var actionScopes = ActionScopesOf(grantSource, inputs);
+        var readScopes = ScopesFor(grantSource, inputs, forAction ?? PermissionAction.Read);
         var scope = DataScopeOrder.Widest(readScopes) ?? DataScope.Own;
         var records = ScopeExpansion.Expand(readScopes, grantSource, inputs);
 
@@ -86,6 +78,26 @@ public static class PermissionResolver
 
         return Build(actions, scope, records, hidden, readOnly, unselectable)
             with { Mine = ScopeExpansion.Expand([DataScope.Own], grantSource, inputs) };
+    }
+
+    private static List<ModuleActionScope> ActionScopesOf(Module grantSource, PermissionInputs inputs) =>
+        (inputs.ActionScopes ?? []).Where(s => s.ModuleId == grantSource.Id && inputs.GroupIds.Contains(s.GroupId)).ToList();
+
+    /// <summary>
+    /// 執行這個動作時的資料範圍（各群組範圍的聯集，還沒化簡）；不看有沒有這個動作。共用主檔看逐動作範圍列；一般模組所有動作共用讀得到的群組的範圍。
+    /// 範圍是偏序（HRM 設計 §8.1）：各群組的範圍各自展開成條件項再聯集，不取 Max()；沒有任何範圍列＝本人。
+    /// </summary>
+    public static List<DataScope> ScopesFor(Module grantSource, PermissionInputs inputs, PermissionAction action)
+    {
+        var actionScopes = ActionScopesOf(grantSource, inputs);
+        var scopes = actionScopes.Count > 0
+            ? actionScopes.Where(s => s.Action == action).Select(s => s.Scope).ToList()
+            : inputs.GroupPrivileges
+                .Where(p => p.ProgramCode == grantSource.ProgramCode && p.CanRead)
+                .Select(p => inputs.Scopes.FirstOrDefault(s => s.ModuleId == grantSource.Id && s.GroupId == p.GroupId)?.Scope
+                             ?? DataScope.All)
+                .ToList();
+        return scopes.Count == 0 ? [DataScope.Own] : scopes;
     }
 
     /// <summary>
