@@ -126,9 +126,22 @@ describe('fieldTypeRegistry', () => {
   it('formula format follows resultType', () => {
     const fx = (resultType: 'number' | 'currency' | 'date', scale?: number): SchemaField =>
       ({ ...f('formula', scale), config: { ...f('formula', scale).config, resultType } });
-    expect(fieldTypeRegistry.formula.format(1234.5, fx('number'), 'zh-TW')).toBe('1234.5');
+    expect(fieldTypeRegistry.formula.format(1234.5, fx('number'), 'zh-TW')).toBe('1,234.5');
     expect(fieldTypeRegistry.formula.format(1234.5, fx('currency', 2), 'zh-TW')).toBe('1,234.50');
     expect(fieldTypeRegistry.formula.format('2026-11-03', fx('date'), 'zh-TW')).toBe('2026-11-03');
+  });
+
+  it('#531 number formulas and rollups group thousands like amount fields, without padding zeros', () => {
+    const num = (type: 'formula' | 'rollup', scale: number): SchemaField => ({ ...f(type, scale), config: { ...f(type, scale).config, resultType: 'number' } });
+    for (const t of ['formula', 'rollup'] as const) {
+      expect(fieldTypeRegistry[t].format(1234567.5, num(t, 6), 'zh-TW')).toBe('1,234,567.5');
+      expect(fieldTypeRegistry[t].format(-11957, num(t, 6), 'zh-TW')).toBe('-11,957');
+      expect(fieldTypeRegistry[t].format(1234.5, num(t, 6), 'vi')).toBe('1.234,5');
+      expect(fieldTypeRegistry[t].format(0, num(t, 2), 'zh-TW')).toBe('0');
+      expect(fieldTypeRegistry[t].format(null, num(t, 2), 'zh-TW')).toBe('');
+    }
+    // 整數、小數欄位照舊照原值（只有公式型數字欄位改）
+    expect(fieldTypeRegistry.decimal.format(1234.5, f('decimal', 2), 'zh-TW')).toBe('1234.5');
   });
 
   it('rollup is read-only and formats by resultType', () => {

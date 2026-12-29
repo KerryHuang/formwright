@@ -191,6 +191,11 @@ const asText = (v: unknown) => String(v);
 // 有位數來源（scaleFrom，例：依幣別的金額位數）時，schema 的 scale 只是上限、伺服器已依每筆的實際位數取位，不補零到上限（s3c6 走查：31,500.000000）
 const formatCurrency = (v: unknown, f: SchemaField, locale: string) =>
   Number(v).toLocaleString(locale, { minimumFractionDigits: f.config.scaleFrom ? 0 : scaleOf(f), maximumFractionDigits: scaleOf(f) });
+// 公式、彙總依結果型別顯示：金額照金額欄；數字沿用金額欄的千分位、不補零（#531）；日期照原文
+const formatComputed = (v: unknown, f: SchemaField, locale: string) => {
+  if (f.config.resultType === 'currency') return formatCurrency(v, f, locale);
+  return f.config.resultType === 'number' ? Number(v).toLocaleString(locale, { maximumFractionDigits: scaleOf(f) }) : asText(v);
+};
 const number = (scale: (f: SchemaField) => number) => ({
   ...plain(MoneyNumberInput, (f) => ({ scale: scale(f) })),
 });
@@ -353,12 +358,11 @@ export const fieldTypeRegistry: Record<FieldType, FieldTypeEntry> = {
   }),
   // Options come from the identity store's /users list: value = userId, label = displayName.
   formula: {
-    ...entry('formula', readOnlyText, (v, f, l) =>
-      f.config.resultType === 'currency' ? formatCurrency(v, f, l) : asText(v)),
+    ...entry('formula', readOnlyText, formatComputed),
     filterInput: formulaFilterInput,
   },
   rollup: {
-    ...entry('rollup', readOnlyText, (v, f, l) => (f.config.resultType === 'currency' ? formatCurrency(v, f, l) : asText(v))),
+    ...entry('rollup', readOnlyText, formatComputed),
     filterInput: formulaFilterInput,
   },
   autonumber: entry('autonumber', readOnlyText),

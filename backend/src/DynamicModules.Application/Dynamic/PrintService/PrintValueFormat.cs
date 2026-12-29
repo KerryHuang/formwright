@@ -7,7 +7,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 namespace DynamicModules.Application.Dynamic.PrintService;
 
 /// <summary>
-/// 列印的欄位值格式：數字照畫面的規則（金額有千分位並依欄位小數位數補零，位數來自其他欄位的（例如單據幣別的金額位數）用解析後的位數，數量等一般數字不補多餘的零，例如 10 不是 10.00），
+/// 列印的欄位值格式：數字照畫面的規則（金額有千分位並依欄位小數位數補零，位數來自其他欄位的（例如單據幣別的金額位數）用解析後的位數；數字公式、彙總有千分位、不補零（#531）；數量等一般數字不補多餘的零，例如 10 不是 10.00），
 /// 其他型別沿用 <see cref="FieldDisplay"/>。匯出與歷程不走這裡，它們要固定小數位數，方便對帳與再匯入。
 /// </summary>
 internal static class PrintValueFormat
@@ -31,12 +31,14 @@ internal static class PrintValueFormat
         {
             "currency" => Money(n, scaleOverride ?? field.Config.Scale ?? 2),
             "date" => null,
-            _ => Plain(n),
+            _ => Grouped(n),
         },
         _ => null,
     };
 
     private static string Plain(decimal n) => (n / TrimZeros).ToString(CultureInfo.InvariantCulture);
+
+    private static string Grouped(decimal n) => n.ToString("#,##0.############################", CultureInfo.InvariantCulture);
 
     private static string Money(decimal n, int scale) => n.ToString("N" + scale, CultureInfo.InvariantCulture);
 }

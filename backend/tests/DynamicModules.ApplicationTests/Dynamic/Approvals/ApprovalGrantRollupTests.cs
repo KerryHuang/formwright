@@ -411,7 +411,7 @@ public class ApprovalGrantRollupTests : ApprovalTestBase
 
         res.IsSuccess.Should().BeTrue(Dump(res));
         var html = ((PrintedDocument)res.Data!).Html;
-        html.Should().Contain("追加：500").And.Contain("總額：1100");
+        html.Should().Contain("追加：500").And.Contain("總額：1,100");   // 數字彙總有千分位（#531）
     }
 
     // ───────── 來源是其他表頭的明細模組、經一般參照 ─────────
