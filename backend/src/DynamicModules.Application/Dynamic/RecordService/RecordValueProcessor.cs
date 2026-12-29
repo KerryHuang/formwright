@@ -204,6 +204,7 @@ public static class RecordValueProcessor
         if (Empty(a) || Empty(b)) return Empty(a) && Empty(b);
         // 字串比內容：保存的 JSON 會跳脫非 ASCII 與 HTML 敏感字元，請求原文不跳脫（#559）
         if (a!.Value.ValueKind == JsonValueKind.String && b!.Value.ValueKind == JsonValueKind.String) return a.Value.GetString() == b.Value.GetString();
+        if (a.Value.ValueKind == JsonValueKind.Array && b!.Value.ValueKind == JsonValueKind.Array) return EventService.EventFactLock.SameArray(a.Value, b.Value);
         return a.Value.GetRawText() == b!.Value.GetRawText();
     }
 

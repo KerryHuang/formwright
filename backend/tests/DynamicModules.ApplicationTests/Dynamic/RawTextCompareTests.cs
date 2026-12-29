@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.AllocationService;
+using DynamicModules.Application.Dynamic.AmendService;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Authorization;
@@ -31,7 +32,8 @@ public class RawTextCompareTests
         Blocks = [new Block { Id = 1, Fields =
         [
             new Field { Id = 1, Key = "f_1", Type = FieldType.Text, Status = FieldStatus.Active, Config = new FieldConfig() },
-            new Field { Id = 3, Key = "f_3", Type = FieldType.Integer, Status = FieldStatus.Active, Config = new FieldConfig() }
+            new Field { Id = 3, Key = "f_3", Type = FieldType.Integer, Status = FieldStatus.Active, Config = new FieldConfig() },
+            new Field { Id = 4, Key = "f_4", Type = FieldType.MultiEnum, Status = FieldStatus.Active, Config = new FieldConfig() }
         ] }]
     };
 
@@ -65,6 +67,49 @@ public class RawTextCompareTests
     {
         var changed = EventFactLock.ChangedKeys(Mod(), new Dictionary<string, JsonElement?> { ["f_3"] = J(requested) }, Saved("f_3", saved));
         changed.Should().Equal(same ? [] : ["f_3"]);
+    }
+
+    public static TheoryData<string, string, bool> ArrayCases => new()
+    {
+        // #561：多選值比內容。保存值跳脫中文、依選項順序排序、去重；請求端原樣（順序不定、有空白）
+        { "[\"急件\",\"緊急\"]", "[\"急件\",\"緊急\"]", true },
+        { "[\"緊急\",\"急件\"]", "[\"急件\",\"緊急\"]", true },
+        { "[ \"opt_2\" , \"opt_1\" ]", "[\"opt_1\",\"opt_2\"]", true },
+        { "[\"opt_1\",\"opt_1\"]", "[\"opt_1\"]", true },
+        { "[\"急件\"]", "[\"緊急\"]", false },
+        { "[\"急件\"]", "[\"急件\",\"緊急\"]", false },
+        { "[\"急件\",\"緊急\"]", "[\"急件\"]", false },
+        { "[]", "[\"opt_1\"]", false },
+        { "[\"ABC\"]", "[\"abc\"]", false },
+        // 物件陣列（附件）：逐元素依內容、順序有意義
+        { """[{"id":"a","name":"圖面.pdf"}]""", """[{"id":"a","name":"圖面.pdf"}]""", true },
+        { """[{"name":"圖面.pdf","id":"a"}]""", """[{"id":"a","name":"圖面.pdf"}]""", true },
+        { """[{"id":"a","name":"圖面.pdf"}]""", """[{"id":"a","name":"合約.pdf"}]""", false },
+        { """[{"id":"a"},{"id":"b"}]""", """[{"id":"b"},{"id":"a"}]""", false },
+        { """[{"id":"a"}]""", """[{"id":"a","size":1}]""", false },
+    };
+
+    [Theory]
+    [MemberData(nameof(ArrayCases))]
+    public void EventFactLock_ChangedKeys_ComparesArraysByContent_561(string requested, string saved, bool same)
+    {
+        var changed = EventFactLock.ChangedKeys(Mod(), new Dictionary<string, JsonElement?> { ["f_4"] = J(requested) }, Saved("f_4", saved));
+        changed.Should().Equal(same ? [] : ["f_4"]);
+    }
+
+    /// <summary>#561 的同類位置：凍結欄位與「進入變更時表頭有沒有改」的陣列值同樣依內容比。</summary>
+    [Fact]
+    public void FrozenField_AndHeaderEdited_CompareArraysByContent_561()
+    {
+        // 舊資料含非選項的中文值：正規化會失敗，第一次比較就要判相同
+        var mod = new Module { Blocks = [new Block { Id = 1, Fields =
+            [new Field { Id = 1, Key = "f_1", Type = FieldType.MultiEnum, Status = FieldStatus.Active, Config = new FieldConfig() }] }] };
+        var saved = Saved("f_1", "[\"急件\",\"緊急\"]");
+        var act = () => RecordValueProcessor.Process(mod, new Dictionary<string, JsonElement?> { ["f_1"] = J("[\"緊急\",\"急件\"]") }, saved,
+            new HashSet<string>(), Registry, Frozen(), Ctx);
+        act.Should().NotThrow();
+        AmendGate.HeaderEdited(mod, saved, new Dictionary<string, JsonElement?> { ["f_1"] = J("[\"緊急\",\"急件\"]") }).Should().BeFalse();
+        AmendGate.HeaderEdited(mod, saved, new Dictionary<string, JsonElement?> { ["f_1"] = J("[\"急件\"]") }).Should().BeTrue();
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
@@ -124,7 +125,7 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
             .Select(kv => kv.Key).ToList();
     }
 
-    /// <summary>與保存值相同：數字比數值（同位數，10 與 10.000 相同），空與沒有相同，字串比內容，其他比原始文字。</summary>
+    /// <summary>與保存值相同：數字比數值（同位數，10 與 10.000 相同），空與沒有相同，字串比內容，陣列見 <see cref="SameArray"/>，其他比原始文字。</summary>
     internal static bool Same(JsonElement? a, JsonElement? b)
     {
         bool Empty(JsonElement? x) => x is null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } || x is { ValueKind: JsonValueKind.String } s && s.GetString() == "";
@@ -136,6 +137,19 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
             && b.Value.TryGetDecimal(out var sy)) return sx == sy;
         // 字串比內容：保存的 JSON 會跳脫非 ASCII 與 HTML 敏感字元（急、&），請求原文不跳脫，不能比原文
         if (a.Value.ValueKind == JsonValueKind.String && b!.Value.ValueKind == JsonValueKind.String) return a.Value.GetString() == b.Value.GetString();
+        if (a.Value.ValueKind == JsonValueKind.Array && b!.Value.ValueKind == JsonValueKind.Array) return SameArray(a.Value, b.Value);
         return a.Value.GetRawText() == b!.Value.GetRawText();
+    }
+
+    /// <summary>
+    /// 陣列依內容比、不比原文（#561）。全是字串的（多選）不看順序與重複：保存端依選項順序排序、去重，請求端照送出的順序。
+    /// 其他（附件的物件陣列）順序有意義，逐一比內容，物件的屬性順序不影響。
+    /// </summary>
+    internal static bool SameArray(JsonElement a, JsonElement b)
+    {
+        static bool Strings(JsonElement x) => x.EnumerateArray().All(i => i.ValueKind == JsonValueKind.String);
+        if (Strings(a) && Strings(b))
+            return a.EnumerateArray().Select(i => i.GetString()).ToHashSet(StringComparer.Ordinal).SetEquals(b.EnumerateArray().Select(i => i.GetString()));
+        return JsonNode.DeepEquals(JsonNode.Parse(a.GetRawText()), JsonNode.Parse(b.GetRawText()));
     }
 }
