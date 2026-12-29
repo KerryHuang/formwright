@@ -17,7 +17,7 @@ public sealed record PrintPlaceholders(HashSet<string> Header, Dictionary<string
 public sealed record PrintRow(Func<string, string?> Value, Func<string, IReadOnlyList<PrintRow>> Children);
 
 /// <summary>
-/// 範本語法：<c>{{f_12}}</c> 取欄位值；<c>{{_title}}</c>、<c>{{_printedAt}}</c> 是系統值；
+/// 範本語法：<c>{{f_12}}</c> 取欄位值；<c>{{_title}}</c>、<c>{{_printedAt}}</c>、<c>{{_siteName}}</c>、<c>{{_logo}}</c> 是系統值（Logo 見 <see cref="PlaceTrusted"/>）；
 /// <c>{{#each 明細模組鍵}}…{{/each}}</c> 對每一列重複一次，迴圈內 <c>{{_index}}</c> 是從 1 開始的列號（所在那一層的列號）。
 /// 明細迴圈裡可以再放一層子表迴圈（<c>{{#each 子表模組鍵}}</c>，s2g5 C-05），最多兩層。
 /// 值一律 HTML 跳脫；範本文字只被掃描一次，值的內容不會再被當成佔位符。找不到的佔位符輸出空字串，不丟例外。
@@ -39,6 +39,24 @@ public static partial class PrintTemplateEngine
     /// </summary>
     public static bool HasLoopMarkerInsideTag(string sanitizedBody) =>
         Tag().Matches(sanitizedBody).Any(m => m.Value.Contains("{{#each", StringComparison.Ordinal) || m.Value.Contains("{{/each", StringComparison.Ordinal));
+
+    /// <summary>
+    /// 把記號換成引擎自己產生的 HTML（目前只有 <c>{{_logo}}</c> 的 img，階段 5 設計 D-14）。用在<b>最後一次淨化之後</b>：
+    /// 淨化器仍然完全不放行 img，範本裡自寫的 img 一律出不來；記號是每次列印隨機產生的，範本與欄位值猜不到。
+    /// 落在標籤（屬性）裡的記號直接拿掉，不展開成標籤。
+    /// </summary>
+    public static string PlaceTrusted(string sanitizedHtml, string marker, string trustedHtml)
+    {
+        var output = new StringBuilder();
+        var last = 0;
+        foreach (Match tag in Tag().Matches(sanitizedHtml))
+        {
+            output.Append(sanitizedHtml[last..tag.Index].Replace(marker, trustedHtml, StringComparison.Ordinal));
+            output.Append(tag.Value.Replace(marker, "", StringComparison.Ordinal));
+            last = tag.Index + tag.Length;
+        }
+        return output.Append(sanitizedHtml[last..].Replace(marker, trustedHtml, StringComparison.Ordinal)).ToString();
+    }
 
     [GeneratedRegex(@"\{\{#each\s+([A-Za-z0-9_-]+)\s*\}\}|\{\{(/each)\}\}|\{\{\s*([A-Za-z0-9_]+)\s*\}\}")]
     private static partial Regex Token();

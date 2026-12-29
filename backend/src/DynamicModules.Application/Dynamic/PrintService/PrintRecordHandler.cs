@@ -23,7 +23,8 @@ namespace DynamicModules.Application.Dynamic.PrintService;
 public class PrintRecordHandler(
     IModuleRepository modules, IRecordRepository records, IPrintTemplateRepository templates, IDynamicAccessGuard guard,
     ReferenceResolver resolver, IPermissionRepository permissions, IBusinessTime time, ApprovalService.ApprovalReadGrant grant,
-    PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ScaleFromResolver scaleFrom)
+    PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ScaleFromResolver scaleFrom,
+    ISystemSettingRepository settings)
     : IRequestHandler<PrintRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(PrintRecordRequest request, CancellationToken ct)
@@ -65,8 +66,15 @@ public class PrintRecordHandler(
         var headerScales = await ScalesAsync(module, visible, headerValues, null, ct);
         var titleVisible = module.TitleFieldId is not null && module.TitleFieldIds().All(id => visible.Values.Any(f => f.Id == id));
 
+        // 公司名稱照一般值跳脫；Logo 先放隨機記號，最後一次淨化之後才換成 img（PlaceTrusted）
+        var siteName = await MailService.SiteName.ReadAsync(settings, ct);
+        var brand = await BrandService.BrandSettings.ReadAsync(settings, ct);
+        var logoMarker = "fwlogo" + Guid.NewGuid().ToString("N");
+
         string? Header(string key) => key switch
         {
+            "_logo" => brand is { HasLogoLight: true } ? logoMarker : "",
+            "_siteName" => siteName,
             "_title" => titleVisible ? record.Title : "",
             "_printedAt" => time.Now.ToString("yyyy-MM-dd HH:mm"),
             _ => ValueOf(visible, key, headerValues, refs.GetValueOrDefault(record.Id), display, userNames, headerScales),
@@ -118,6 +126,7 @@ public class PrintRecordHandler(
 
         // 以最終輸出為準：展開後再淨化一次（縱深防禦，即使展開拼出了奇怪的結構也只會輸出白名單內的東西）
         var html = PrintTemplateSanitizer.Sanitize(PrintTemplateEngine.RenderRows(body, Header, key => loops.GetValueOrDefault(key) ?? []));
+        if (brand is { HasLogoLight: true }) html = PrintTemplateEngine.PlaceTrusted(html, logoMarker, PrintDocument.LogoImage(brand.Version, siteName));
         // 明細迴圈都讀完之後再確認一次（#539 修正第二輪，同單筆讀取）：不成立就不輸出已組好的文件、當讀不到
         if (granted ? await grant.ForRecordAsync(module, record, ct) is null : relaxed && !await grant.StillOpenActorAsync(record, ct))
             return RecordReadGate.NotFound();
@@ -167,15 +176,19 @@ public class PrintRecordHandler(
             : null;
 }
 
-/// <summary>列印用的外殼文件：只有內嵌樣式，沒有腳本與外部資源；用 srcdoc 顯示時不承接 API 的 CSP，所以文件自帶一份。</summary>
+/// <summary>列印用的外殼文件：只有內嵌樣式，沒有腳本，圖片只准同站（客戶 Logo）；用 srcdoc 顯示時不承接 API 的 CSP，所以文件自帶一份。</summary>
 internal static class PrintDocument
 {
+    /// <summary>紙是白的，一律用淺色背景那張；網址是公開的 Logo 端點，高度上限 48px。</summary>
+    public static string LogoImage(string version, string? siteName) =>
+        $"<img src=\"/api/v3/dynamic/brand/logo?variant={BrandService.BrandSettings.Light}&amp;v={version}\" alt=\"{WebUtility.HtmlEncode(siteName ?? "")}\" style=\"max-height:48px;max-width:100%\">";
+
     public static string Wrap(string encodedTitle, string body, string locale) => $$"""
         <!doctype html>
         <html lang="{{WebUtility.HtmlEncode(locale)}}">
         <head>
         <meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: 'self'">
         <title>{{encodedTitle}}</title>
         <style>
         @page { size: A4; margin: 12mm; }

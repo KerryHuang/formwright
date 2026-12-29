@@ -12,7 +12,7 @@ namespace DynamicModules.Application.Dynamic.PrintService;
 /// <item>script、style、iframe、object、svg、math 等整個元素連內容一起丟；不認得的標籤只丟標籤、留文字。</item>
 /// <item>所有事件屬性（on*）、style 以外的未知屬性一律不輸出；連結只放行 http、https、mailto。</item>
 /// <item>style 屬性只留白名單屬性且值只含字母數字與少數符號（沒有括號與引號，所以沒有 url()、expression()）。</item>
-/// <item>沒有 img：列印範本不載入任何外部資源。</item>
+/// <item>沒有 img：列印範本不載入任何外部資源。客戶 Logo 是引擎在最後一次淨化之後才放進去的（<see cref="PrintTemplateEngine.PlaceTrusted"/>）。</item>
 /// </list>
 /// 輸出可以重複淨化（idempotent）；{{…}} 佔位符是普通文字，原樣保留。
 /// </summary>

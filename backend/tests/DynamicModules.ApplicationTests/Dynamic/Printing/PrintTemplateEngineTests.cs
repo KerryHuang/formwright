@@ -112,4 +112,13 @@ public class PrintTemplateEngineTests
     [InlineData("<p>{{f_1}}</p>", false)]
     public void HasLoopMarkerInsideTag_OnlyForMarkersInsideTags(string body, bool expected) =>
         PrintTemplateEngine.HasLoopMarkerInsideTag(PrintTemplateSanitizer.Sanitize(body)).Should().Be(expected);
+
+    /// <summary>T-V40d：記號只有在標籤外才換成受信任的 HTML；落在屬性裡的拿掉，不會在標籤中間再開一個標籤。</summary>
+    [Theory]
+    [InlineData("<p>MARK</p>MARK", "<p><img></p><img>")]
+    [InlineData("<p title=\"MARK\">x</p>", "<p title=\"\">x</p>")]
+    [InlineData("<p>沒有記號</p>", "<p>沒有記號</p>")]
+    [InlineData("MARK", "<img>")]
+    public void PlaceTrusted_ReplacesOnlyOutsideTags(string html, string expected) =>
+        PrintTemplateEngine.PlaceTrusted(html, "MARK", "<img>").Should().Be(expected);
 }
