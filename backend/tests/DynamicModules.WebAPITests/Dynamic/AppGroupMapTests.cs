@@ -28,9 +28,9 @@ public partial class AppGroupMapTests : IDisposable
     private long Sales => _rig.GroupId("sales");
     private long Target => _rig.GroupId("warehouse");
 
-    private async Task OpenAsync(string? staff = "map", string? package = null)
+    private async Task OpenAsync(string? staff = "map", string? package = null, string? master = null)
     {
-        await _rig.ImportAsync(SharedMasterPackages.Bp);
+        await _rig.ImportAsync(master ?? SharedMasterPackages.Bp);
         await _rig.ImportAsync(package ?? Gm);
         await _rig.OpenOkAsync("gm", new
         {

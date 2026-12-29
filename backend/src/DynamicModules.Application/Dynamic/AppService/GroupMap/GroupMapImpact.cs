@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.FieldService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -38,8 +39,10 @@ internal sealed class GroupMapImpact
     /// <param name="members">成員 → 每個模組的權限輸入。</param>
     /// <param name="current">目標群組現在的授權（依模組）。</param>
     /// <param name="declared">套件給這個群組的授權（依模組）。</param>
+    /// <param name="onDetails">宣告在明細上的權限（明細 → 當成表頭權限時的授權）：只用來算那個明細的貢獻欄位可以給到哪裡，不是表頭的權限。</param>
     public GroupMapImpact(IReadOnlyList<Module> family, long target, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
-        IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared)
+        IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared,
+        IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> onDetails)
     {
         (_root, _target) = (family[0], target);
         _family = family.Select(m => (m, AllVisible(m))).ToList();
@@ -49,6 +52,14 @@ internal sealed class GroupMapImpact
         _people = [alone, .. members.GroupBy(Signature, StringComparer.Ordinal).Select(g => g.First())];
         _before = _people.Select(p => Of(p, current)).ToList();
         _declared = Of(alone, declared);
+        foreach (var (moduleId, grants) in onDetails)
+        {
+            var fields = family.First(m => m.Id == moduleId).Blocks.SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
+            var own = Of(alone, grants);
+            foreach (var (to, from) in new[] { (_declared.Seen, own.Seen), (_declared.Written, own.Written) })
+                foreach (var (key, scopes) in from.Where(x => fields.Contains(x.Key.Item2)))
+                    to[key] = DataScopeOrder.Maximal([.. Get(to, key), .. scopes]);
+        }
     }
 
     /// <summary>換成這組授權後，有人失去現在做得到的事（含修改、列印等路徑看得到的欄位與金額）。</summary>
@@ -57,16 +68,18 @@ internal sealed class GroupMapImpact
             && (!Covers(now.Actions, p.Second.Actions) || !Covers(now.Seen, p.Second.Seen) || !Covers(now.Written, p.Second.Written)));
 
     /// <summary>
-    /// 換成這組授權後，有人得到原本沒有、套件也沒給的權限。動作的資料範圍每個動作各自比；欄位看不看得到、能不能寫不分動作
-    /// （欄位設定本來就不分：從讀取看得到的，修改時也看到不算多；套件讓他修改時寫的欄位，原本就有的新增也能寫不算多）。
+    /// 換成這組授權後，有人得到原本沒有、套件也沒給的權限。
+    /// 動作的資料範圍與可寫的欄位都是每個動作各自和原本比：原本新增時能填的欄位，不代表新得到的修改也能改（那會改到既有的資料）。
+    /// 套件宣告的可寫欄位不分動作（欄位設定本來就不分：套件讓他修改時寫的欄位，原本就有的新增也能寫不算多）。
+    /// 看不看得到不分動作：從讀取看得到的，修改時也看到不算多。
     /// </summary>
     public bool Exceeds(IReadOnlyDictionary<long, TargetGrants> after) =>
         _people.Zip(_before).Any(p => Of(p.First, after) is var now
             && (!Within(now.Actions, p.Second.Actions, _declared.Actions)
-                || !Within(ByField(now.Written), ByField(p.Second.Written), ByField(_declared.Written))
+                || !WrittenWithin(now.Written, p.Second.Written, ByField(_declared.Written))
                 || !Within(ByField(now.Seen), ByField(p.Second.Seen), ByField(_declared.Seen))));
 
-    /// <summary>一個人的有效權限：每個動作的範圍、每個動作看得到的欄位、新增與修改時能寫的欄位。</summary>
+    /// <summary>一個人的有效權限：每個動作的範圍、每個動作看得到的欄位、新增與修改時能手動寫的欄位（系統算的與設定成唯讀的沒有人能寫，不列）。</summary>
     private sealed record Access(
         Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> Actions,
         Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> Seen,
@@ -89,7 +102,8 @@ internal sealed class GroupMapImpact
                 foreach (var f in module.Blocks.SelectMany(b => b.Fields).Where(f => !effective.HiddenFieldIds.Contains(f.Id)))
                 {
                     access.Seen[(action, f.Id)] = scopes;
-                    if (WriteActions.Contains(action) && !effective.ReadOnlyFieldIds.Contains(f.Id)) access.Written[(action, f.Id)] = scopes;
+                    if (WriteActions.Contains(action) && !effective.ReadOnlyFieldIds.Contains(f.Id) && !FieldRules.IsComputed(f.Type) && !f.Config.ReadOnly)
+                        access.Written[(action, f.Id)] = scopes;
                 }
             }
         }
@@ -126,6 +140,11 @@ internal sealed class GroupMapImpact
     private static bool Within<TKey>(Dictionary<TKey, IReadOnlyList<DataScope>> now, Dictionary<TKey, IReadOnlyList<DataScope>> before,
         Dictionary<TKey, IReadOnlyList<DataScope>> declared) where TKey : notnull =>
         now.All(x => DataScopeOrder.AllCovered(x.Value, [.. Get(before, x.Key), .. Get(declared, x.Key)]));
+
+    /// <summary>可寫的欄位：和原本比要同一個動作，和套件宣告比不分動作。</summary>
+    private static bool WrittenWithin(Dictionary<(PermissionAction, long Field), IReadOnlyList<DataScope>> now,
+        Dictionary<(PermissionAction, long Field), IReadOnlyList<DataScope>> before, Dictionary<long, IReadOnlyList<DataScope>> declared) =>
+        now.All(x => DataScopeOrder.AllCovered(x.Value, [.. Get(before, x.Key), .. Get(declared, x.Key.Field)]));
 
     private static Dictionary<long, IReadOnlyList<DataScope>> ByField(Dictionary<(PermissionAction, long Field), IReadOnlyList<DataScope>> seen) =>
         seen.GroupBy(x => x.Key.Field).ToDictionary(g => g.Key, g => DataScopeOrder.Maximal(g.SelectMany(x => x.Value)));

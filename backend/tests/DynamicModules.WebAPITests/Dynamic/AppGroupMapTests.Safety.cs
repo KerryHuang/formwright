@@ -68,11 +68,48 @@ public partial class AppGroupMapTests
         return seen;
     }
 
+    private int _stamp = 1000;
+
+    /// <summary>
+    /// 這個人經寫入 API 真的寫得進去的（動作, 欄位）：新增一筆、逐筆修改，每個欄位都送新的值，再由管理員讀回來比對。
+    /// 不能寫的欄位後端是默默丟掉，所以看存進去的值，不看狀態碼。
+    /// </summary>
+    private async Task<HashSet<string>> WrittenAsync(string user, params long[] records)
+    {
+        var client = _rig.App.AsUser(user);
+        var bound = _rig.Db(db => db.Set<AppField>().AsNoTracking().Where(f => f.Name.StartsWith("doc.")).ToList().ToDictionary(f => f.Name, f => $"f_{f.FieldId}"));
+        var fields = new[] { "title", "cost", "memo", "amount" }.Where(n => bound.ContainsKey($"doc.{n}")).ToDictionary(n => n, n => bound[$"doc.{n}"]);
+        var written = new HashSet<string>();
+        Dictionary<string, object> Values()
+        {
+            var n = ++_stamp;
+            return fields.ToDictionary(f => f.Value, f => f.Key is "cost" or "amount" ? n : (object)$"寫入-{n}");
+        }
+        async Task<JsonElement> StoredAsync(long id) => await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{id}"));
+        async Task CollectAsync(string prefix, long id, Dictionary<string, object> sent)
+        {
+            var stored = (await StoredAsync(id)).GetProperty("values");
+            written.UnionWith(fields.Where(f => stored.TryGetProperty(f.Value, out var v) && v.ToString() == sent[f.Value].ToString()).Select(f => $"{prefix}:{f.Key}"));
+        }
+
+        var values = Values();
+        var created = await client.PostAsJsonAsync($"{Base}/modules/gm-doc/records", new { values });
+        if (created.IsSuccessStatusCode) await CollectAsync("add", (await JsonOf(created)).GetProperty("id").GetInt64(), values);
+        foreach (var (id, i) in records.Select((r, i) => (r, i)))
+        {
+            values = Values();
+            var rowVersion = (await StoredAsync(id)).GetProperty("rowVersion").GetString();
+            var res = await client.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion });
+            if (res.IsSuccessStatusCode) await CollectAsync($"edit:{i}", id, values);
+        }
+        return written;
+    }
+
     private static List<JsonElement> AccessRefused(JsonElement preview, string module) => preview.GetProperty("notApplied").EnumerateArray()
         .Where(n => n.GetProperty("kind").GetString() == "access" && n.GetProperty("moduleKey").GetString() == module).ToList();
 
     /// <summary>
-    /// 各種既有授權疊上套件的（讀、新增、修改，全部；成本隱藏、備註唯讀、沒有價格）。每個人能讀到的（記錄, 欄位）前後比對，
+    /// 各種既有授權疊上套件的（讀、新增、修改，全部；成本隱藏、備註唯讀、沒有價格）。每個人能讀到的（記錄, 欄位）、能寫的（動作, 欄位）前後比對，
     /// 上限用另一個只有套件原樣授權的人當對照。目標群組自己的動作與範圍也不能多出套件沒給的。
     /// </summary>
     [Fact]
@@ -95,9 +132,16 @@ public partial class AppGroupMapTests
             ("otherPricing", null, ("own", ["read", "pricing"]), [], "wouldExceed"),
             ("otherSeesCost", null, ("own", ["read"]), [], "fieldExposed"),
             ("otherEverything", null, ("all", ["read", "add", "edit", "delete", "pricing"]), [], "fieldExposed"),
+            // 可寫欄位逐動作比：一個動作原本能寫，不代表新得到的動作也能寫
+            ("addsSameFields", ("all", ["read", "add"]), null, [(cost, "hidden"), (memo, "readOnly")], null),
+            ("addsMemo", ("all", ["read", "add"]), null, [(cost, "hidden")], "fieldExposed"),
+            ("editsMemo", ("all", ["read", "edit"]), null, [(cost, "hidden")], "fieldExposed"),
+            ("addsCost", ("all", ["read", "add"]), null, [(memo, "readOnly")], "fieldExposed"),
+            ("otherAddsMemo", null, ("all", ["read", "add"]), [(cost, "hidden")], "fieldExposed"),
         };
         var limit = await SeenAsync("reference", foreign);
         limit.Should().BeEquivalentTo(["0:title", "0:memo"], "對照：套件只給看標題與備註");
+        (await WrittenAsync("reference", foreign)).Should().BeEquivalentTo(["add:title", "edit:0:title"], "對照：套件只給寫標題");
         foreach (var c in cases)
         {
             var (target, other) = (AddGroup($"t-{c.Name}"), AddGroup($"o-{c.Name}"));
@@ -112,7 +156,12 @@ public partial class AppGroupMapTests
             });
             var mine = new Dictionary<string, long> { [member] = await DocAsync(member), [alone] = await DocAsync(alone) };
             var before = new Dictionary<string, HashSet<string>>();
-            foreach (var u in mine.Keys) before[u] = await SeenAsync(u, foreign, mine[u]);
+            var wrote = new Dictionary<string, HashSet<string>>();
+            foreach (var u in mine.Keys)
+            {
+                before[u] = await SeenAsync(u, foreign, mine[u]);
+                wrote[u] = await WrittenAsync(u, foreign, mine[u]);
+            }
             var rows = Rows("gm-doc", target);
 
             var preview = await PreviewOkAsync("staff", target);
@@ -123,6 +172,9 @@ public partial class AppGroupMapTests
                 var after = await SeenAsync(u, foreign, mine[u]);
                 before[u].Except(after).Should().BeEmpty($"{c.Name}：{u} 不能失去原本看得到的");
                 after.Except(before[u]).Should().BeSubsetOf(["0:title", "0:memo", "1:title", "1:memo"], $"{c.Name}：{u} 不能看到套件沒給的");
+                var writes = await WrittenAsync(u, foreign, mine[u]);
+                wrote[u].Except(writes).Should().BeEmpty($"{c.Name}：{u} 不能失去原本能寫的");
+                writes.Except(wrote[u]).Should().BeSubsetOf(["add:title", "edit:0:title", "edit:1:title"], $"{c.Name}：{u} 不能寫套件沒給的");
             }
             var refused = AccessRefused(preview, "gm-doc");
             refused.Select(n => n.GetProperty("reason").GetString()).Should().Equal(c.Refused is null ? [] : [c.Refused], c.Name);
@@ -137,6 +189,84 @@ public partial class AppGroupMapTests
             refused[0].GetProperty("wanted").GetString().Should().Be("all");
             preview.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("moduleKey").GetString()).Should().NotContain("gm-doc", c.Name);
         }
+    }
+
+    /// <summary>
+    /// 可寫欄位逐動作比：原本在某個動作能寫的欄位，不能因為套件新給另一個動作就跟著能寫（套件把備註設成唯讀、成本設成隱藏）。
+    /// 限制寫下去成員會失去原本能填的，不寫又會多得，所以整組不給。
+    /// </summary>
+    [Theory]
+    [InlineData("add", "edit", "memo")]
+    [InlineData("edit", "add", "memo")]
+    [InlineData("add", "edit", "cost")]
+    [InlineData("edit", "add", "cost")]
+    public async Task FieldWritableInOneAction_IsNotHandedToTheNewAction(string had, string given, string field)
+    {
+        await OpenAsync(package: GmPriced);
+        var (cost, memo) = (FieldId("doc.cost"), FieldId("doc.memo"));
+        await SavePermissionsAsync("gm-doc", b =>
+        {
+            SetGroup(b, Grant(Target, "all", "read", had));
+            // 另一個欄位已經和套件一樣，只剩要測的那個
+            if (field == "memo") SetField(b, cost, Target, "hidden");
+            else SetField(b, memo, Target, "readOnly");
+        });
+        AddUser("m01", Target);
+        var doc = await DocAsync("admin");
+        var before = await WrittenAsync("m01", doc);
+        before.Should().Contain(had == "add" ? $"add:{field}" : $"edit:0:{field}");
+        before.Should().NotContain(w => w.StartsWith(given, StringComparison.Ordinal));
+        var rows = Rows("gm-doc", Target);
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        (await WrittenAsync("m01", doc)).Should().BeEquivalentTo(before);
+        AccessRefused(preview, "gm-doc").Should().ContainSingle().Which.GetProperty("reason").GetString().Should().Be("fieldExposed");
+        Rows("gm-doc", Target).Where(r => !r.StartsWith("o:", StringComparison.Ordinal)).Should().Equal(rows);
+    }
+
+    /// <summary>目標群組現在藏起來的備註，套件只要唯讀：放寬之後看得到，但原有的新增與新得到的修改都不會變成能寫。</summary>
+    [Fact]
+    public async Task HiddenFieldRelaxedToReadOnly_IsSeen_ButNotWritableInAnyAction()
+    {
+        await OpenAsync(package: GmPriced);
+        var (cost, memo) = (FieldId("doc.cost"), FieldId("doc.memo"));
+        await SavePermissionsAsync("gm-doc", b =>
+        {
+            SetGroup(b, Grant(Target, "all", "read", "add"));
+            SetField(b, cost, Target, "hidden");
+            SetField(b, memo, Target, "hidden");
+        });
+        AddUser("m01", Target);
+        var doc = await DocAsync("admin");
+        (await SeenAsync("m01", doc)).Should().BeEquivalentTo(["0:title"]);
+        (await WrittenAsync("m01", doc)).Should().BeEquivalentTo(["add:title"]);
+
+        await MapOkAsync("staff", Target);
+
+        (await SeenAsync("m01", doc)).Should().BeEquivalentTo(["0:title", "0:memo"]);
+        (await WrittenAsync("m01", doc)).Should().BeEquivalentTo(["add:title", "edit:0:title"]);
+    }
+
+    /// <summary>自動編號、公式與設定成唯讀的欄位本來就沒有人能寫：套件把它們設成唯讀不算收緊，也不能因此整組不給。</summary>
+    [Fact]
+    public async Task FieldsNobodyCanWrite_AreNotComparedAsWritable()
+    {
+        await OpenAsync(package: GmComputed);
+        await SavePermissionsAsync("gm-doc", b =>
+        {
+            SetGroup(b, Grant(Target, "all", "read", "add"));
+            SetField(b, FieldId("doc.cost"), Target, "hidden");
+            SetField(b, FieldId("doc.memo"), Target, "readOnly");
+        });
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        preview.GetProperty("notApplied").GetArrayLength().Should().Be(0, preview.ToString());
+        Rows("gm-doc", Target).Should().Contain($"p:{Target}:TrueTrueTrueFalseFalseFalseFalse")
+            .And.Contain(new[] { "no", "twice", "stamp" }.Select(n => $"f:{FieldId($"doc.{n}")}:{Target}:ReadOnly"));
     }
 
     [Theory]
@@ -199,6 +329,97 @@ public partial class AppGroupMapTests
         _rig.Db(db => db.Set<ModuleActionScope>().AsNoTracking().Where(s => s.ModuleId == module && s.GroupId == Target).ToList().Select(s => $"{s.Action}:{s.Scope}"))
             .Should().BeEquivalentTo(["Read:All", "Edit:All", "Delete:Own"]);
         await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>
+    /// 共用主檔的價格逐動作記範圍，沒有涵蓋讀取範圍就整個模組看不到金額：把讀取放寬成全部，只有本人價格的人連自己那幾筆的金額都會失去。
+    /// 價格可能是目標群組自己的，也可能來自成員的另一個群組。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Master_WideningRead_MustNotTakeAwayPricing(bool pricingOnTheTarget)
+    {
+        await OpenAsync(master: BpPriced);
+        var (phone, credit) = (_rig.FieldId("bp", "partner.phone"), _rig.FieldId("bp", "partner.credit"));
+        var priced = pricingOnTheTarget ? Target : AddGroup("priced");
+        AddUser("m01", pricingOnTheTarget ? [Target] : [Target, priced]);
+        await SavePermissionsAsync(Partner, b =>
+        {
+            var g = Grant(priced, "own", "read", "pricing");
+            g["actionScopes"] = new JsonArray(
+                new JsonObject { ["action"] = "read", ["scope"] = "own" }, new JsonObject { ["action"] = "pricing", ["scope"] = "own" });
+            SetGroup(b, g);
+            // 電話的限制已經和套件一樣，不讓它成為不給的原因
+            foreach (var group in new[] { Target, priced }.Distinct()) SetField(b, phone, group, "hidden");
+        });
+        var id = (await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+            { [$"f_{_rig.FieldId("bp", "partner.name")}"] = "甲公司", [$"f_{credit}"] = 5000 })).GetProperty("id").GetInt64();
+        _rig.Db(db => { db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == id).OwnerUserId = "m01"; });
+        async Task<string?> CreditAsync()
+        {
+            var values = (await GetOkAsync(_rig.App, _rig.App.AsUser("m01"), $"{Base}/records/{id}")).GetProperty("values");
+            return values.TryGetProperty($"f_{credit}", out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
+        }
+        (await CreditAsync()).Should().Be("5000");
+        var rows = Rows(Partner, Target);
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        (await CreditAsync()).Should().Be("5000", "成員不能失去原本看得到的金額");
+        AccessRefused(preview, Partner).Should().ContainSingle().Which.GetProperty("reason").GetString().Should().Be("wouldTighten");
+        Rows(Partner, Target).Should().Equal(rows);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>
+    /// 主檔的明細也可以標成可擴充、被貢獻欄位（驗證器不擋）。明細沿用表頭的動作與範圍，所以宣告在明細上的權限和開啟時一樣記在明細、不會變成表頭的權限；
+    /// 群組拿到的是看得到那個欄位。範圍照樣守界線：套件只給本人，目標群組在表頭看得到全部，就整組不給。
+    /// </summary>
+    [Theory]
+    [InlineData("all", null)]
+    [InlineData("own", "wouldExceed")]
+    public async Task ContributionOnAMasterDetail_GivesWhatOpeningGives_NotHeaderAccess(string scope, string? refused)
+    {
+        await OpenAsync(package: GmOnDetail(scope), master: BpWithDetail);
+        await SavePermissionsAsync(Partner, b => SetGroup(b, Grant(Target, "all", "read", "edit")));
+        AddUser("m01", Target);
+        var (header, grade) = (Rows(Partner, Target), FieldId("bp/site.grade"));
+        List<string> Given(long group) => _rig.Db(db => db.Set<AppGrant>().AsNoTracking().Where(g => g.GroupId == group && g.SourceKind == GrantSource.App).ToList()
+            .Select(g => $"{g.ModuleId}:{g.Action}:{g.Scope}")
+            .Concat(db.Set<FieldGrant>().AsNoTracking().Where(g => g.GroupId == group).ToList().Select(g => $"visible:{g.FieldId}")).Order(StringComparer.Ordinal).ToList());
+        async Task<bool> SeesAsync() => (await _rig.App.AsUser("m01").GetStringAsync($"{Base}/modules/{Partner}/schema")).Contains($"f_{grade}", StringComparison.Ordinal);
+        (await SeesAsync()).Should().BeFalse();
+        Given(Sales).Should().Contain($"visible:{grade}", "對照：開啟時對應的群組");
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        AccessRefused(preview, Partner).Select(n => n.GetProperty("reason").GetString()).Should().Equal(refused is null ? [] : [refused]);
+        preview.GetProperty("modules").EnumerateArray().Should().NotContain(m => m.GetProperty("moduleKey").GetString() == Partner);
+        preview.GetProperty("fields").EnumerateArray().Where(f => f.GetProperty("moduleKey").GetString() == "master-bp-site")
+            .Select(f => f.GetProperty("fieldId").GetInt64()).Should().Equal(refused is null ? [grade] : []);
+        Rows(Partner, Target).Should().Equal(header, "宣告在明細上的權限不能變成表頭的權限");
+        Given(Target).Should().Equal(refused is null ? Given(Sales) : []);
+        (await SeesAsync()).Should().Be(refused is null);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>一般模組只存得下一個範圍：套件對同一個群組宣告兩列、範圍不同時，不能併成最寬的給出去（讀取只給本人，不能因為修改是全部就變成讀全部）。</summary>
+    [Fact]
+    public async Task TwoRowsWithDifferentScopes_AreNotMergedIntoTheWidest()
+    {
+        await OpenAsync(staff: "skip", package: GmTwoRows);
+        AddUser("m01", Target);
+        var foreign = (await _rig.CreateRecordAsync(_rig.Admin, "gm-extra", new Dictionary<string, object> { [$"f_{FieldId("extra.title")}"] = "別人的" })).GetProperty("id").GetInt64();
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        (await _rig.App.AsUser("m01").GetAsync($"{Base}/records/{foreign}")).IsSuccessStatusCode.Should().BeFalse("套件只給讀本人的");
+        AccessRefused(preview, "gm-extra").Should().ContainSingle().Which.GetProperty("reason").GetString().Should().Be("wouldExceed");
+        Rows("gm-extra", Target).Should().BeEmpty();
     }
 
     // ---- X7 共用主檔的限制來源 ----

@@ -14,6 +14,69 @@ internal static class AppTestPackagesGroupMap
     public static readonly string GmPriced = Gm.Replace("""{ "code": "memo", "type": "text",""",
         """{ "code": "amount", "type": "currency", "label": { "zh-TW": "金額" }, "config": { "scale": 0 } }, { "code": "memo", "type": "text",""", StringComparison.Ordinal);
 
+    /// <summary>gm 多三個沒有人能手填的欄位（自動編號、公式、設定成唯讀），套件都對 staff 宣告唯讀。</summary>
+    public static readonly string GmComputed = Gm.Replace("""{ "code": "memo", "type": "text",""",
+            """
+            { "code": "no", "type": "autonumber", "label": { "zh-TW": "流水號" }, "config": { "format": "GM-{0000}" } },
+            { "code": "qty", "type": "integer", "label": { "zh-TW": "數量" }, "config": {} },
+            { "code": "twice", "type": "formula", "label": { "zh-TW": "兩倍" }, "config": { "formula": "{qty} * 2", "resultType": "number" } },
+            { "code": "stamp", "type": "text", "label": { "zh-TW": "系統註記" }, "config": { "readOnly": true } },
+            { "code": "memo", "type": "text",
+            """, StringComparison.Ordinal)
+        .Replace("""{ "field": "doc.memo", "group": "staff", "access": "readOnly" }""",
+            """
+            { "field": "doc.memo", "group": "staff", "access": "readOnly" }, { "field": "doc.no", "group": "staff", "access": "readOnly" },
+            { "field": "doc.twice", "group": "staff", "access": "readOnly" }, { "field": "doc.stamp", "group": "staff", "access": "readOnly" }
+            """, StringComparison.Ordinal);
+
+    /// <summary>主檔 bp 多一個金額欄位（信用額度）。</summary>
+    public static readonly string BpPriced = SharedMasterPackages.Bp.Replace("""{ "code": "headcount",""",
+        """{ "code": "credit", "type": "currency", "label": { "zh-TW": "信用額度" }, "config": { "scale": 0 } }, { "code": "headcount",""", StringComparison.Ordinal);
+
+    /// <summary>主檔 bp 多一個可擴充的明細（據點），權限沿用往來對象。</summary>
+    public static string BpWithDetail
+    {
+        get
+        {
+            var p = System.Text.Json.Nodes.JsonNode.Parse(SharedMasterPackages.Bp)!;
+            p["modules"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""
+                { "code": "site", "key": "master-bp-site", "name": { "zh-TW": "據點" }, "kind": "standalone", "titleField": "name", "extensible": true,
+                  "blocks": [ { "code": "main", "label": { "zh-TW": "據點" }, "fields": [
+                    { "code": "partner", "type": "reference", "label": { "zh-TW": "往來對象" },
+                      "config": { "required": true, "onDelete": "cascade", "relation": "detail", "refTarget": { "kind": "module", "key": "partner" } } },
+                    { "code": "name", "type": "text", "label": { "zh-TW": "名稱" }, "config": { "required": true } } ] } ] }
+                """));
+            return p.ToJsonString();
+        }
+    }
+
+    /// <summary>gm 改成把欄位貢獻到主檔的明細（據點），權限（讀、改）也宣告在那個明細上；沒有貢獻表頭。</summary>
+    public static string GmOnDetail(string scope)
+    {
+        var p = System.Text.Json.Nodes.JsonNode.Parse(Gm)!;
+        p["manifest"]!["requires"]!["masters"]![0]!["modules"] = new System.Text.Json.Nodes.JsonArray("partner", "site");
+        var c = p["contributions"]![0]!;
+        c["module"] = "site";
+        c["permissions"]![0]!["scope"] = scope;
+        c["fieldAccess"] = new System.Text.Json.Nodes.JsonArray();
+        return p.ToJsonString();
+    }
+
+    /// <summary>gm-extra 對 staff 宣告兩列、範圍不同：讀取只到本人，修改是全部。同一群組兩列在匯入時不擋，開啟時略過 staff 就不會走到權限存檔的重複檢查。</summary>
+    public static string GmTwoRows
+    {
+        get
+        {
+            var p = System.Text.Json.Nodes.JsonNode.Parse(Gm)!;
+            p["modules"]![1]!["permissions"] = System.Text.Json.Nodes.JsonNode.Parse($$"""
+                [ { "group": "staff", "scope": "own", "privileges": {{Row("read")}} }, { "group": "staff", "scope": "all", "privileges": {{Row("edit")}} } ]
+                """);
+            return p.ToJsonString();
+            static string Row(string on) => "{ " + string.Join(", ", new[] { "read", "add", "edit", "delete", "printExport", "pricing", "approve" }
+                .Select(a => $"\"{a}\": {(a == on ? "true" : "false")}")) + " }";
+        }
+    }
+
     /// <summary>gm 的簽核改成流程圖：boss 是主管關卡的簽核人，也是指定關卡的候選、備援與知會對象，四種頂替都有。</summary>
     public static string GmGraph
     {

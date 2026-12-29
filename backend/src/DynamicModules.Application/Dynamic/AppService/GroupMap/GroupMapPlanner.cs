@@ -163,7 +163,11 @@ public sealed class GroupMapPlanner(
     {
         public Module Header { get; } = header;
         public GrantSource? Source { get; set; }
+        /// <summary>宣告在表頭上的權限。</summary>
         public List<TemplatePermission> Declared { get; } = [];
+        /// <summary>貢獻時宣告在主檔明細上的權限：和開啟時一樣記在明細，不是表頭的權限（明細沿用表頭），只決定看得到貢獻的欄位。</summary>
+        public List<(GroupMapWrite Write, List<TemplatePermission> Rows)> OnDetails { get; } = [];
+        public IEnumerable<TemplatePermission> AllDeclared => Declared.Concat(OnDetails.SelectMany(d => d.Rows));
         public List<Restriction> Restrictions { get; } = [];
         /// <summary>這個積木包貢獻的限定可見欄位；有動作權限的群組看得到。</summary>
         public HashSet<long> Contributed { get; } = [];
@@ -225,21 +229,23 @@ public sealed class GroupMapPlanner(
     /// <summary>決定一個單位要寫什麼：先看動作與範圍能不能整組給，再看欄位限制套不套得上，最後才放寬目標群組現有的隱藏欄位。</summary>
     private async Task DecideAsync(Build b, Unit unit, CancellationToken ct)
     {
-        if (unit.Declared.Count == 0 && unit.Restrictions.Count == 0) return;
+        if (!unit.AllDeclared.Any() && unit.Restrictions.Count == 0) return;
         var family = await FamilyOfAsync(unit.Header, ct);
         var sources = unit.Source is null ? [] : (await shared.ListGrantsAsync(unit.Header.Id, ct)).Where(g => g.GroupId == b.Target).ToList();
         var status = new Dictionary<long, AppStatus>(await grants.AppStatusAsync(ct)) { [b.App.Id] = AppStatus.Open };
         var start = await CurrentAsync(b, unit, family, sources, status, ct);
-        var impact = new GroupMapImpact(family, b.Target, await PeopleAsync(b, family, ct), start, Declared(b, unit, family));
+        var impact = new GroupMapImpact(family, b.Target, await PeopleAsync(b, family, ct), start, Declared(b, unit, family, unit.Declared),
+            unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(b, unit, family, d.Rows)));
 
         var write = b.WriteOf(unit.Header);
         var header = start[unit.Header.Id];
-        var proposal = unit.Declared.Count == 0 ? null : unit.Source is { } kind ? Shared(b, unit, kind, header, sources, status) : Own(b, unit, header);
+        var proposal = !unit.AllDeclared.Any() ? null : unit.Source is { } kind ? Shared(b, unit, kind, header, sources, status) : Own(b, unit, header);
         var problem = proposal?.Problem;
         var next = start;
         if (proposal is not null && problem is null)
         {
-            next = With(start, unit.Header.Id, proposal.After);
+            next = unit.OnDetails.Select(d => d.Write.Module.Id).Aggregate(With(start, unit.Header.Id, proposal.After),
+                (now, id) => With(now, id, now[id] with { Visible = now[id].Visible.Union(unit.Contributed).ToHashSet() }));
             if (impact.Loses(next)) problem = WouldTighten;
         }
 
@@ -257,7 +263,7 @@ public sealed class GroupMapPlanner(
             (next, chosen) = (start, []);
             if (problem != FieldExposed) refused = [];
         }
-        else if (proposal is not null) Accept(b, unit, write, proposal, header);
+        else if (proposal is not null) Accept(b, unit, write, proposal, start);
         b.NotApplied.AddRange(refused);
         foreach (var (item, access) in chosen)
         {
@@ -322,9 +328,9 @@ public sealed class GroupMapPlanner(
     private static IReadOnlyDictionary<long, TargetGrants> With(IReadOnlyDictionary<long, TargetGrants> grants, long moduleId, TargetGrants value) =>
         new Dictionary<long, TargetGrants>(grants) { [moduleId] = value };
 
-    private static DataScope ScopeOf(Unit unit) => DataScopeOrder.Widest(unit.Declared.Select(p => p.Scope ?? DataScope.All), DataScope.All);
+    private static DataScope ScopeOf(Unit unit) => DataScopeOrder.Widest(unit.AllDeclared.Select(p => p.Scope ?? DataScope.All), DataScope.All);
 
-    private static bool Gives(Unit unit, PermissionAction action) => unit.Declared.Any(p => MasterGrants.Has(p.Privileges, action));
+    private static bool Gives(Unit unit, PermissionAction action) => unit.AllDeclared.Any(p => MasterGrants.Has(p.Privileges, action));
 
     /// <summary>目標群組現在的授權（依模組），並把讀到的授權記進 token 的輸入。</summary>
     private async Task<IReadOnlyDictionary<long, TargetGrants>> CurrentAsync(Build b, Unit unit, List<Module> family, List<AppGrant> sources,
@@ -374,20 +380,24 @@ public sealed class GroupMapPlanner(
         return people.Values.Where(p => p.Count == family.Count).Cast<IReadOnlyDictionary<long, PermissionInputs>>().ToList();
     }
 
-    /// <summary>套件給這個群組的授權，寫成和目標群組同一種形狀。</summary>
-    private static Dictionary<long, TargetGrants> Declared(Build b, Unit unit, List<Module> family)
+    /// <summary>
+    /// 套件給這個群組的授權，寫成和目標群組同一種形狀。範圍逐動作記：一般模組雖然只存得下一個範圍，套件對同一個群組宣告多列、範圍不同時
+    /// 先併成最寬再當上限，就會把讀取也放寬成修改的範圍。
+    /// </summary>
+    private static IReadOnlyDictionary<long, TargetGrants> Declared(Build b, Unit unit, List<Module> family, List<TemplatePermission> rows)
     {
         var fields = unit.Restrictions.GroupBy(r => r.Write.Module.Id)
             .ToDictionary(g => g.Key, g => (IReadOnlyDictionary<long, FieldAccess>)g.GroupBy(r => r.FieldId)
                 .ToDictionary(x => x.Key, x => MasterFieldRestrictions.Strictest(x.Select(r => r.Want))));
-        var scopes = unit.Declared.SelectMany(p => AllActions.Where(a => MasterGrants.Has(p.Privileges, a)).Select(a => (Action: a, Scope: p.Scope ?? DataScope.All)))
+        var scopes = rows.SelectMany(p => AllActions.Where(a => MasterGrants.Has(p.Privileges, a)).Select(a => (Action: a, Scope: p.Scope ?? DataScope.All)))
             .GroupBy(x => x.Action).ToDictionary(g => (b.Target, g.Key), g => DataScopeOrder.Maximal(g.Select(x => x.Scope)));
         return family.ToDictionary(m => m.Id, m =>
         {
             var access = fields.GetValueOrDefault(m.Id) ?? TargetGrants.None.Fields;
-            if (m.Id != unit.Header.Id) return TargetGrants.None with { Fields = access };
+            if (m.Id != unit.Header.Id) return TargetGrants.None with { Fields = access, Visible = unit.Contributed };
             var all = FromSources(m, b.Target, scopes, access, unit.Contributed);
-            return unit.Source is null ? all with { Scope = ScopeOf(unit), ActionScopes = [] } : all;
+            return unit.Source is null && rows.Select(p => p.Scope ?? DataScope.All).Distinct().Count() <= 1
+                ? all with { Scope = ScopeOf(unit), ActionScopes = [] } : all;
         });
     }
 
@@ -456,7 +466,7 @@ public sealed class GroupMapPlanner(
         : changes.SelectMany(c => c.Actions.GroupBy(a => !MasterGrants.IsReadAction(a)).OrderBy(g => g.Key)
             .Select(g => c with { Actions = g.ToList(), AfterReopen = g.Key })).ToList();
 
-    private static void Accept(Build b, Unit unit, GroupMapWrite write, Proposal proposal, TargetGrants before)
+    private static void Accept(Build b, Unit unit, GroupMapWrite write, Proposal proposal, IReadOnlyDictionary<long, TargetGrants> start)
     {
         if (proposal.Changes.Count > 0) b.Modules.Add(new GroupMapModule(unit.Header.Key, unit.Header.NameI18n, proposal.Changes));
         if (unit.Source is not { } kind)
@@ -464,10 +474,14 @@ public sealed class GroupMapPlanner(
             write.Access = (Of(AllActions.Where(a => Has(proposal.After.Privilege!, a)).ToHashSet()), proposal.After.Scope!.Value);
             return;
         }
-        write.Sources.AddRange(unit.Declared.Select(p => (kind, p.Privileges, p.Scope ?? DataScope.All)));
-        write.VisibleFields.AddRange(unit.Contributed.Order());
-        b.Fields.AddRange(unit.Contributed.Where(id => !before.Visible.Contains(id)).Order()
-            .Select(id => new GroupMapField(unit.Header.Key, unit.Header.NameI18n, id, NameOf(unit.Header, id), null, "visible")));
+        foreach (var (to, rows) in unit.OnDetails.Prepend((write, unit.Declared)))
+        {
+            to.Sources.AddRange(rows.Select(p => (kind, p.Privileges, p.Scope ?? DataScope.All)));
+            var fields = to.Module.Blocks.SelectMany(x => x.Fields).Where(f => unit.Contributed.Contains(f.Id)).OrderBy(f => f.Id).ToList();
+            to.VisibleFields.AddRange(fields.Select(f => f.Id));
+            b.Fields.AddRange(fields.Where(f => !start[to.Module.Id].Visible.Contains(f.Id))
+                .Select(f => new GroupMapField(to.Module.Key, to.Module.NameI18n, f.Id, f.LabelI18n, null, "visible")));
+        }
     }
 
     /// <summary>選項範圍是「列出的群組才能選」：已有限制時加進去是放寬；沒有任何列代表人人可選，加了反而收緊別人，不加。</summary>
@@ -516,7 +530,8 @@ public sealed class GroupMapPlanner(
             var write = b.WriteOf(module);
             var unit = b.UnitOf(await HeaderOfAsync(module, ct));
             unit.Source = GrantSource.App;
-            unit.Declared.AddRange(declared);
+            if (module.Id == unit.Header.Id) unit.Declared.AddRange(declared);
+            else if (declared.Count > 0) unit.OnDetails.Add((write, declared));
             var own = c.Fields.ToDictionary(f => TemplateGraph.Qualify(prefix, f.Code), f => f.Label, StringComparer.Ordinal);
             if (declared.Count > 0) Visible(b, unit, module, own);
             Restrict(b, unit, write, access.Where(a => own.ContainsKey(a.Field)).ToList(), b.Bindings.Fields, onBase: false, own.GetValueOrDefault);
