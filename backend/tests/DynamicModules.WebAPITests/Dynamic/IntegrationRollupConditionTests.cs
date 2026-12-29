@@ -156,6 +156,29 @@ public sealed class IntegrationRollupConditionTests : IDisposable
             .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == field).GetProperty("options").EnumerateArray()
             .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("value").GetString()!;
 
+    /// <summary>
+    /// #565 複審：條件引用來源模組的「日期型彙總」。開啟時一律不收彙總欄位（不分結果型別），所以匯入驗證把它當數字解析不會多擋任何裝得起來的套件；
+    /// 匯入放行的寫法（isNotEmpty）啟用時照樣受阻，原因講明是彙總欄位。
+    /// </summary>
+    [Fact]
+    public async Task Condition_on_a_date_rollup_never_installs_565()
+    {
+        var owner = Owner();
+        // 明細 r-line 再掛一層子表 r-sub，明細上有一個日期彙總；整合在單據上數「lastDay 有值的明細」
+        owner["modules"]!.AsArray().Add(JsonNode.Parse(Module("r-sub", "trs-sub", "note", Field("note", "text"),
+            Field("line", "reference", """{ "relation": "detail", "refTarget": { "kind": "module", "key": "r-line" } }"""), Field("day", "date"))));
+        owner["modules"]![1]!["blocks"]![0]!["fields"]!.AsArray().Add(JsonNode.Parse(
+            Field("lastDay", "rollup", """{ "rollup": { "sourceField": "r-sub.line", "function": "max", "aggregateField": "r-sub.day" } }""")));
+        owner["integrations"]![0]!["fields"]!.AsArray().Last()!["config"]!["rollup"]!["condition"] = JsonNode.Parse("""{ "field": "r-line.lastDay", "op": "isNotEmpty" }""");
+        await OpenAsync("test-rpart", Partner);
+        await OpenAsync("test-rsum", owner.ToJsonString());
+
+        var (status, reason) = await EnableAsync();
+
+        status.Should().Be(IntegrationStatus.Blocked);
+        reason.Should().Contain("不能使用彙總欄位或引用它的公式");
+    }
+
     /// <summary>N1：啟用時真的解析不到（對照不見了），原因指出是條件的哪個選項或欄位，不說成夥伴模組。</summary>
     [Theory]
     [InlineData("option", "r-line.a", "選項 a")]
