@@ -367,6 +367,24 @@ describe('AppDetailPage', () => {
       expect(text).not.toContain('可讀（全部），重新開啟');
     });
 
+    it('一項都沒加：有不套用或略過的項目就不能寫成「已經有需要的權限」', async () => {
+      const none = { ...preview, modules: [], fields: [], options: [], skipped: [] };
+      const moduleRow = { moduleKey: 'stock-doc', moduleName: zh('庫存單') };
+      const has = D.groupMap.nothing.replace('{name}', '業務二組'), cannot = D.groupMap.nothingToAdd.replace('{name}', '業務二組');
+      await mountPage(detail());
+      await click(all('group-map-adjust')[0]!);
+      for (const [p, shown, hidden] of [
+        [none, has, cannot],
+        [{ ...none, notApplied: [{ kind: 'access', ...moduleRow, wanted: 'all', actions: ['read'], reason: 'wouldExceed' }] }, cannot, has],
+        [{ ...none, skipped: preview.skipped }, cannot, has],
+      ] as [GroupMapPreview, string, string][]) {
+        api.previewAppGroupMap.mockResolvedValue(p);
+        await pick('group-map-target', 'map:9');
+        expect(q('group-map-preview')!.textContent).toContain(shown);
+        expect(q('group-map-preview')!.textContent).not.toContain(hidden);
+      }
+    });
+
     it('選目標後預覽會加的權限，套用帶回 token，完成後提醒原群組的權限沒有移除', async () => {
       api.setAppGroupMap.mockResolvedValue({ ...preview, substitutions: groupMap.groups[1]!.substitutions });
       await mountPage(detail());

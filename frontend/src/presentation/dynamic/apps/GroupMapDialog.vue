@@ -77,6 +77,8 @@ function submit() {
 
 const targetName = computed(() => (preview.value ? name(preview.value.targetGroupName) : ''));
 const nothing = computed(() => !!preview.value && !preview.value.modules.length && !preview.value.fields.length && !preview.value.options.length);
+// 有不套用或略過的項目時，不能說「已經有需要的權限」
+const nothingText = computed(() => (preview.value?.notApplied.length || preview.value?.skipped.length ? 'nothingToAdd' : 'nothing'));
 // 換到別的群組才提醒原群組：重套同一個群組時沒有「原群組」
 const keptName = (p: GroupMapPreview | null) => (p?.currentGroupName && p.currentGroupId !== p.targetGroupId ? name(p.currentGroupName) : '');
 const scopeName = (s: string) => t(`designer.permissions.scope${s[0]!.toUpperCase()}${s.slice(1)}`);
@@ -139,7 +141,7 @@ const skippedLine = (s: GroupMapPreview['skipped'][number]) =>
         <div v-if="error" class="text-negative q-mb-sm" role="alert" data-testid="group-map-error">{{ error }}</div>
         <div v-if="loading" class="text-center"><q-spinner /></div>
         <div v-else-if="preview" data-testid="group-map-preview">
-          <p v-if="nothing">{{ t('apps.detail.groupMap.nothing', { name: targetName }) }}</p>
+          <p v-if="nothing">{{ t(`apps.detail.groupMap.${nothingText}`, { name: targetName }) }}</p>
           <template v-else>
             <div class="text-subtitle2">{{ t('apps.detail.groupMap.adds', { name: targetName }) }}</div>
             <ul class="group-map-dialog__list">
