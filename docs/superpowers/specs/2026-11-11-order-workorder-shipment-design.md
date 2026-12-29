@@ -224,7 +224,7 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 - **人工輸入的寫入路徑（給實作者）：**
   1. **攔截點：** `RecordValueProcessor`（主表）與 `DetailWriter`（明細列）決定可寫欄位時，履約欄位的 `Config.ReadOnly` 不讓輸入被丟掉，改由處理器把輸入記進請求範圍的服務 `TraceTotalInputs`（每筆：記錄 Id、欄位 Id、輸入值），欄位值本身照唯讀保留舊值，不經一般正規化與寫入。**只豁免 `Config.ReadOnly` 這一項**：權限不可寫、欄位不可編輯、規則唯讀照既有規則忽略輸入，不記進 `TraceTotalInputs`、不報錯（同其他唯讀欄位）；表頭在狀態機唯讀狀態（例：訂單 `completed`）或被規則整單唯讀（`ReadOnlyAll`）時，既有守衛整個請求不收明細（400 `WorkflowLockedDetails`／`RecordReadOnly`，2026-12-02 依實作改寫，§12.8），履約輸入同樣不記、基準量不變；目標擁有者關閉時整筆寫入照既有的關閉資料守衛回錯。
   2. **沒改不算輸入：** 送來的值與**保存值**相等（同位數比較）、或沒送，都不記進 `TraceTotalInputs`。前端每次存檔整列送回時，有 `Active` 來源的列不會因原值而回 `TraceTotalLocked`。
-  3. **判斷與寫入：** `TraceTotalStage` 讀 `TraceTotalInputs`，依上一點的規則決定 `TraceTotalNotManual`、`TraceTotalLocked`、`TraceTotalBelowSources`，算出新基準量。
+  3. **判斷與寫入：** `TraceTotalStage` 讀 `TraceTotalInputs`，依上一點的規則決定 `TraceTotalNotManual`、`TraceTotalLocked`、`TraceTotalBelowSources`，算出新基準量。讀者看不到來源適用條件時，人工輸入一律擋下、不說原因；系統寫入不受影響（[vg1 設計](2026-12-29-vg1-visibility-gate-design.md) §7.4，實作排 #536）。
   4. **前後值共用：** 基準量不在寫入日誌裡（旁表不是 `Record`），所以每個受影響列的「基準量前值（資料庫現值）、基準量後值（依輸入算出，沒輸入就等於前值）、來源合計前值與後值」放在同一個請求範圍服務 `TraceTotalSnapshot`：第一次被呼叫時依寫入日誌與 `TraceTotalInputs` 計算並快取，之後同一請求內再呼叫都回同一份。`TraceTotalStage` 與 `ConversionQuantityStage`（`fulfills`，§4.5）都向它取值，不讀對方寫出的結果。
   5. **順序：** 兩個階段都在 Order 9，`RecordEffectsBehavior` 只依 Order 排序；因為都向 `TraceTotalSnapshot` 取值，兩者誰先跑結果相同，不靠 DI 註冊順序。`TraceTotalStage` 最後才把基準量寫進旁表、把 `F` 寫回明細列（靜默），這兩項寫入都不改變任何來源合計（履約欄位不能當 `sum`），所以快取不會過期。`ConversionQuantityStage` 的類別註解改成「只讀；`fulfills` 的佔量向 `TraceTotalSnapshot` 取，不依賴同層其他階段的執行順序」。
 - 原本的 `applies`（`always`／`traced`）拿掉：它只為「CRM＋MES 時自製品的出貨量來自工令」存在；新邊界出貨量只有庫存一個來源，完工量不能人工記，用不到（§10.3 T-4）。
@@ -402,7 +402,7 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 - **寫入（共用執行器，複審 R2）：** 狀態要改時由內部的**自動轉移執行器**（`AutoTransitionExecutor`）以系統身分只寫狀態欄位（同 `EffectWriter.UpdateAsync` 的 `system.Enter(null)` 路徑）；`AutoTransitionStage` 與管線外的整批重算（重開、升級、刪除積木包、卸除）都呼叫同一個執行器，不各寫一份。執行器每次寫入前設定請求範圍的**授權**（記錄 Id＋方向 `from → to` 或 `to → from`），只包住這一筆狀態寫入，離開（成功或例外）即還原；`HistoryCause` 用同一個範圍設定與還原，不污染之後的一般歷程。`WorkflowEnforcer.CheckAsync` 只對「授權裡那筆記錄、那個方向」放行（見「權限與操作者」）；授權範圍外的事件、外掛、一般系統寫入，即使發生在重算之後，也沒有自動轉移授權。寫入進寫入日誌（不標靜默，檢查看得到）；稽核欄位與歷程的 `ChangedUserId` 記觸發的使用者（`SystemIdentity` 只換記錄擁有者，`ICurrentUser` 不變）。不觸發事件（事件在 Order 8 已跑完；驗證第 4 條保證沒有事件以這一對為觸發）。V-B1 已由審查讀程式確認成立（§9.3）。
 - **只評估一次、不連鎖：** 狀態不是條件的輸入，本模組又不能是履約來源的狀態判斷模組（驗證第 3 條），改狀態不會回頭改變任何履約值。
 - **冪等：** 結果只由交易結束時的事實決定；狀態已相符就不寫、不記歷程。重送同一請求（Idempotency-Key）、目標重開時整批重算，都不會多一筆轉移；取消再重轉，每次實際改變各記一筆。
-- **簽核中的表頭：** 表頭有進行中的簽核實例時，狀態要改就整筆回 409 `AutoTransitionApprovalPending`「{0}正在簽核，系統不能依數量改狀態；請先完成或撤回簽核」（{0} 依讀者權限組成單據標題，看不到時用「上游單據」）。簽核後盾在 Order 9 看不到這筆寫入，所以由本階段自己擋（fail closed）。內建銷售訂單沒有簽核，不會發生。
+- **簽核中的表頭：** 表頭有進行中的簽核實例時，狀態要改就整筆回 409 `AutoTransitionApprovalPending`「{0}正在簽核，系統不能依數量改狀態；請先完成或撤回簽核」（{0} 依讀者權限組成單據標題，看不到時用「上游單據」）。簽核後盾在 Order 9 看不到這筆寫入，所以由本階段自己擋（fail closed）。內建銷售訂單沒有簽核，不會發生。看不到上游狀態的人改收到不帶原因與代碼的通用訊息（[vg1 設計](2026-12-29-vg1-visibility-gate-design.md) §7.6，實作排 #554）。
 - **目標唯讀時：** 表頭模組不可寫（目標擁有者關閉）時照 §4.4 只檢查、不寫回，自動轉移也不寫。目標擁有者重開時整批重算（§4.4「重開的接點」）之後、同一交易內對每一張表頭評估一次，狀態隨數量歸位；歷程記為重開造成（見下方「歷程」）。
 - **管線外的整批重算（審查建議 1）：** 評估掛在 `TraceTotalRecompute.RecomputeModulesAsync` 的結尾，不只掛在 `ReopenAppHandler`：管線外改到履約值的路徑除了重開（`ReopenApp` 也經過它），還有套件升級改來源的 `states`／`sum`（`IntegrationReconciler.SyncTraceSourcesAsync`）、`DeleteApp` 的來源列刪除重算、b2 的整合卸除（§4.15）。每次重算後對被重算列所屬、宣告了自動轉移的表頭評估一次，經共用執行器在同一交易寫入。不這樣做時，升級後會留下「已出貨但數量不足」的訂單。
 - **管線外的失敗傳遞（複審 R2）：** `RecomputeModulesAsync` 現在回 `MessageRef?`，`SyncTraceSourcesAsync` 對它只寫 log、`DeleteAppHandler` 降成警告；調和的 `EnsureInSavepointAsync` 捕捉一般例外後回滾該整合、標 `Blocked`、外層繼續。兩類失敗分開傳遞：
@@ -495,7 +495,7 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 **`eachWhere`（格式 17，`create` 效果有 `each` 時才收）：** 陣列，每項是 pb1 D-09 的明細條件 `{ via?, field, in[] }` 加選填的 `onEmpty`。各項依序判斷、全部成立才建（且），前一項不成立就不再判斷後面的項目。
 
 - `onEmpty` 省略或 `"skip"`：照 pb1 D-10「判斷不到當不符合」（`via` 空白、指向的記錄已刪除、`field` 沒有值），這一列不建、不報錯。
-- `onEmpty: "fail"`：判斷不到時整個事件失敗，409 `EventEachValueMissing`「自動動作「{0}」無法判斷 {1}：{2}沒有設定，請先補上」，{1} 是判斷不到的列（「表頭標題 #列次」，以 `ListSeparator` 串接，最多 20 列，超過接 `TraceListMore`），{2} 是「{模組名稱}的「{欄位名稱}」」（例：「品項的「供應方式」」）。fail closed：`supplyType` 空值的實物品項不會被靜默略過（s2d §5.3）。
+- `onEmpty: "fail"`：判斷不到時整個事件失敗，409 `EventEachValueMissing`「自動動作「{0}」無法判斷 {1}：{2}沒有設定，請先補上」，{1} 是判斷不到的列（「表頭標題 #列次」，以 `ListSeparator` 串接，最多 20 列，超過接 `TraceListMore`），{2} 是「{模組名稱}的「{欄位名稱}」」（例：「品項的「供應方式」」）。fail closed：`supplyType` 空值的實物品項不會被靜默略過（s2d §5.3）。任一列的單據、列或條件看不到時，整組改用不帶單號與欄位的通用句，代碼不變（[vg1 設計](2026-12-29-vg1-visibility-gate-design.md) §7.5，實作排 #536）。
 - 判斷用系統讀取（pb1 D-11），只讀一層。套件驗證同 pb1 D-09（`via` 是 `each` 模組的參照欄位、`field` 是下拉欄位、`in` 是它的選項），並拒絕彙總與依賴彙總的公式（事件設計 §4.7）。
 - 內建：服務列、沒有品項的列由第一項排除（不建、不報錯）；實物列的供應方式是「自製」才建；實物列沒填供應方式 → 整張訂單確認 409 並列出是哪幾列。外購列不建。
 
