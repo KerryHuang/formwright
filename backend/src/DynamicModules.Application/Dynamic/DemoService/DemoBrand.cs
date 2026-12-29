@@ -8,14 +8,17 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.DemoService;
 
 /// <summary>
-/// 公司識別的 Demo 資料（階段 5 設計 §11.5）：程式畫的「示」方塊字 Logo（淺、深各一張，虛構）、主色，以及報價單另一份帶 Logo 與公司名稱的
-/// 列印範本（內建那份留給積木包更新的示範，不改它）。公司名稱由示範人員那一步設定。已經設過的不覆寫；任何一步失敗就回 Failed，由外層回滾。
+/// 公司識別的 Demo 資料（階段 5 設計 §11.5）：程式畫的「示」方塊字 Logo（淺、深各一張，虛構）、公司名稱與主色，以及報價單另一份帶 Logo 與公司名稱的
+/// 列印範本（內建那份留給積木包更新的示範，不改它）。前三項是全站設定，只在 Demo 站與部署時的初始化指令寫，由呼叫端判斷；已經設過的不覆寫。
+/// 任何一步失敗就回 Failed，由外層回滾。
 /// </summary>
 public static class DemoBrand
 {
     private const string Admin = "admin";
 
     public const string PrimaryColor = "#0E7C66";
+    /// <summary>Demo 站的公司名稱（虛構，帳號安全設計 §13.1）。</summary>
+    public const string CompanyName = "示範科技";
     public const string QuoteTemplate = "quote-letterhead";
     private const string BuiltinQuoteTemplate = "quote-sheet";
     private const string QuoteHeader = "<table width=\"100%\"><tr><td>{{_logo}}</td><td align=\"right\"><strong>{{_siteName}}</strong></td></tr></table>";
@@ -44,7 +47,8 @@ public static class DemoBrand
         return DemoDrawings.Encode(px, Size, Size);
     }
 
-    public static async Task<ServiceResult?> ApplyAsync(DemoContext demo, BrandLogoWriter logos, ISystemSettingRepository settings, IUnitOfWork uow, CancellationToken ct)
+    /// <summary>公司名稱、Logo 與主色，還沒設的才寫。</summary>
+    public static async Task<ServiceResult?> SetIdentityAsync(BrandLogoWriter logos, ISystemSettingRepository settings, IUnitOfWork uow, CancellationToken ct)
     {
         // 直接用寫入器與設定，不走上傳指令：Demo 站的那支指令是唯讀的；檔案檢查和真的上傳是同一套
         foreach (var variant in new[] { BrandSettings.Light, BrandSettings.Dark })
@@ -53,11 +57,15 @@ public static class DemoBrand
             await using var png = new MemoryStream(Logo(variant == BrandSettings.Dark));
             if ((await logos.WriteAsync(variant, png, ct)).Rejected is { } rejected) return Failed(rejected);
         }
-        if (await settings.GetValueAsync(SystemSetting.BrandPrimaryColor, ct) is null)
-            await settings.SetAsync(SystemSetting.BrandPrimaryColor, PrimaryColor, ct);
+        foreach (var (key, value) in new[] { (SystemSetting.BrandPrimaryColor, PrimaryColor), (MailService.SiteName.Key, CompanyName) })
+            if (await settings.GetValueAsync(key, ct) is null) await settings.SetAsync(key, value, ct);
         // 先存檔：DemoSender 每送一個指令前都會放掉追蹤中的實體，沒存的設定會不見
         await uow.CommitAsync(ct);
+        return null;
+    }
 
+    public static async Task<ServiceResult?> AddQuoteTemplateAsync(DemoContext demo, CancellationToken ct)
+    {
         if (demo.Sales is not { } sales) return null;
         using var _ = ActingScope.Begin(Admin, demo.Today.ToDateTime(new TimeOnly(9, 0)));
         var module = sales.Ids.ModuleKeys["quote"];

@@ -91,13 +91,10 @@ public static class DemoPeople
     /// <summary>「雙因素示範」帳號（帳號安全設計 §13.1）：只由 <see cref="EnsureAccountSecurityAsync"/> 建立，不在 <see cref="Users"/>（不進群組與組織）。</summary>
     public static readonly (string Id, string Name) MfaUser = (Application.Dynamic.DemoService.DemoAccounts.MfaUser, "雙因素示範");
 
-    /// <summary>Demo 站的站台名稱（虛構，帳號安全設計 §13.1）。</summary>
-    public const string DemoSiteName = "示範科技";
-
     /// <summary>
-    /// 示範帳號的虛構 Email（<c>&lt;帳號&gt;@example.com</c>，RFC 2606 保留網域）、<see cref="MfaUser"/> 與站台名稱（帳號安全設計 §13.1）：
+    /// 示範帳號的虛構 Email（<c>&lt;帳號&gt;@example.com</c>，RFC 2606 保留網域）與 <see cref="MfaUser"/>（帳號安全設計 §13.1）：
     /// <see cref="UnverifiedEmailUser"/> 以外都算已驗證。只由 Demo 產生器呼叫，不放進 <see cref="EnsureAsync"/>（測試基底不受影響）。
-    /// 已有 Email 的帳號與已設的站台名稱不覆寫；會自行 SaveChanges。
+    /// 已有 Email 的帳號不覆寫；會自行 SaveChanges。
     /// </summary>
     public static async Task EnsureAccountSecurityAsync(DynamicDbContext db, DateTime nowUtc, CancellationToken ct = default)
     {
@@ -123,8 +120,6 @@ public static class DemoPeople
             user.Email = $"{user.UserId}@example.com";
             user.EmailVerifiedUtc = user.UserId == UnverifiedEmailUser ? null : nowUtc;
         }
-        if (!await db.Set<SystemSetting>().AnyAsync(s => s.Key == Application.Dynamic.MailService.SiteName.Key, ct))
-            db.Set<SystemSetting>().Add(new SystemSetting { Key = Application.Dynamic.MailService.SiteName.Key, Value = DemoSiteName });
         await db.SaveChangesAsync(ct);
     }
 

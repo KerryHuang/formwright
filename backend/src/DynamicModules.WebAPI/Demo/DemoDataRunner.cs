@@ -48,7 +48,7 @@ public sealed class DemoDataRunner(
             {
                 var sender = scope.ServiceProvider.GetRequiredService<ISender>();
                 result = await sender.Send(
-                    new GenerateDemoDataRequest(time.Today, new SnapshotProgress(this)), life.ApplicationStopping);
+                    new GenerateDemoDataRequest(time.Today, new SnapshotProgress(this), InitializingSite: build.Building), life.ApplicationStopping);
                 // 執行中的 Demo 站產生完資料：新建的 mfa01 用目前的金鑰寫回 TOTP 密文（帳號安全設計 §13.3）；建置映像時不寫
                 if (result.IsSuccess && !build.Building)
                     await sender.Send(new Application.Dynamic.AccountService.TwoFactor.EnsureDemoMfaSecretRequest(), life.ApplicationStopping);

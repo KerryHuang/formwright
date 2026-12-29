@@ -60,7 +60,7 @@ public class DemoPeopleTests
     }
 
     [Fact]
-    public async Task AddPeople_GivesDemoAccountsVerifiedEmails_ExceptFloor02_AndSetsSiteName()
+    public async Task AddPeople_GivesDemoAccountsVerifiedEmails_ExceptFloor02_AndLeavesSiteNameAlone()
     {
         await using var host = await DemoTestHost.CreateAsync();
         await TestPermits.RunForTestsAsync(() => host.Services.GetRequiredService<IDemoPeople>().AddAsync(CancellationToken.None));
@@ -77,7 +77,8 @@ public class DemoPeopleTests
         (await host.Db.Context.Set<UserRecoveryCode>().AsNoTracking().CountAsync(c => c.UserId == "mfa01" && c.UsedUtc == null)).Should().Be(10);
         users.Should().OnlyContain(u => u.Email == u.UserId + "@example.com");
         users.Where(u => u.EmailVerifiedUtc == null).Select(u => u.UserId).Should().Equal(DemoPeople.UnverifiedEmailUser);
-        (await host.Db.Context.Set<SystemSetting>().AsNoTracking().SingleAsync(s => s.Key == "site.name")).Value.Should().Be("示範科技");
+        // 公司名稱是全站設定，不跟著示範人員寫（階段 5 設計 §11.5）
+        (await host.Db.Context.Set<SystemSetting>().AsNoTracking().AnyAsync(s => s.Key == "site.name")).Should().BeFalse();
     }
 
     [Fact]

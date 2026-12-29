@@ -57,6 +57,9 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
         public JsonElement Probe { get; private set; }
         public DateTime ProbeAt { get; private set; }
         public JsonElement Final { get; private set; }
+        /// <summary>產生前後的公司識別設定，與未登入看到的外觀（階段 5 設計 §11.5）。</summary>
+        public (string[] Settings, string Anonymous) BrandBefore { get; private set; }
+        public (string[] Settings, string Anonymous) BrandAfter { get; private set; }
 
         private readonly System.Diagnostics.Stopwatch _watch = new();
 
@@ -71,12 +74,23 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
         public async Task InitializeAsync()
         {
             App.AddUsers("guest01"); // 產生器自己會建 sales01，產生中還看不到，探針用先建好的帳號
+            App.AddUsers(Designer);
+            using (var scope = App.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+                db.Set<UserProgramPrivilege>().AddRange(
+                    new UserProgramPrivilege { UserId = Designer, ProgramCode = "DYN00000", CanRead = true, CanAdd = true, CanEdit = true },
+                    new UserProgramPrivilege { UserId = Designer, ProgramCode = "SYS00001", CanEdit = true });
+                db.SaveForTests();
+            }
+            BrandBefore = await BrandAsync();
             App.Gate.When = r => r is GenerateDemoDataRequest; // 關卡一：交易開始、還沒寫入就停住
             App.Gate2.When = _ => ActingScope.Now is not null; // 關卡二：時間線第一步，身分與時間都被覆寫
             Admin = App.AsUser();
 
             _watch.Restart();
-            var first = await Admin.PostAsync(Generate, null);
+            // 由非系統管理員觸發：有設計器新增、修改與權限設定就能按，但不能因此改到公司識別
+            var first = await App.AsUser(Designer).PostAsync(Generate, null);
             FirstPostStatus = first.StatusCode;
             FirstPostBody = await JsonOf(first);
             await WaitGateAsync("關卡一（GenerateDemoDataRequest）", App.Gate, TimeSpan.FromSeconds(30));
@@ -94,6 +108,17 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
 
             App.Gate2.Release.SetResult();
             Final = await PollUntilDone(Admin);
+            BrandAfter = await BrandAsync();
+        }
+
+        private const string Designer = "maker01";
+
+        private async Task<(string[], string)> BrandAsync()
+        {
+            using var scope = App.Services.CreateScope();
+            var settings = await scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<SystemSetting>().AsNoTracking()
+                .Where(s => s.Key == "site.name" || s.Key.StartsWith("brand.")).OrderBy(s => s.Key).Select(s => s.Key + "=" + s.Value).ToArrayAsync();
+            return (settings, await (await App.AsUser(null).GetAsync($"{Base}/theme")).Content.ReadAsStringAsync());
         }
 
         /// <summary>
@@ -163,6 +188,16 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
         var menu = (await JsonOf(await gen.Admin.GetAsync($"{Base}/menu"))).GetRawText();
         menu.Should().Contain("\"maint-repair\"").And.Contain("\"quality-issue\"");
         (await gen.App.AsUser("floor01").GetAsync($"{Base}/me")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>公司識別只有系統管理員能改：一般安裝站產生 Demo 資料，連還沒設定的項目都不寫（階段 5 設計 §11.1、§11.5）。</summary>
+    [Fact]
+    public void Generate_ByNonAdmin_OnOrdinarySite_LeavesCompanyIdentityUntouched()
+    {
+        gen.Final.GetProperty("state").GetString().Should().Be("generated", gen.Final.ToString());
+        gen.BrandBefore.Settings.Should().BeEmpty();
+        gen.BrandAfter.Settings.Should().BeEmpty();
+        gen.BrandAfter.Anonymous.Should().Be(gen.BrandBefore.Anonymous);
     }
 
     [Fact]

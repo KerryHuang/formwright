@@ -1,5 +1,6 @@
 using DynamicModules.Application.Dynamic.BrandService;
 using DynamicModules.Application.Dynamic.DemoService;
+using DynamicModules.Application.Dynamic.PrintService;
 using DynamicModules.Domain.Branding;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
@@ -12,12 +13,13 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 public class DemoBrandTests(DemoGeneratedFixture fx)
 {
     [Fact]
-    public async Task Demo_sets_both_logos_and_the_primary_color()
+    public async Task Initialization_sets_the_company_name_both_logos_and_the_primary_color()
     {
         fx.Result.IsSuccess.Should().BeTrue();
-        var settings = await fx.Host.Db.Context.Set<SystemSetting>().AsNoTracking().Where(s => s.Key.StartsWith("brand.")).ToDictionaryAsync(s => s.Key, s => s.Value);
-        settings.Keys.Should().BeEquivalentTo([SystemSetting.BrandLogoLight, SystemSetting.BrandLogoDark, SystemSetting.BrandPrimaryColor]);
+        var settings = await fx.Host.Db.Context.Set<SystemSetting>().AsNoTracking().Where(s => s.Key.StartsWith("brand.") || s.Key == "site.name").ToDictionaryAsync(s => s.Key, s => s.Value);
+        settings.Keys.Should().BeEquivalentTo([SystemSetting.BrandLogoLight, SystemSetting.BrandLogoDark, SystemSetting.BrandPrimaryColor, "site.name"]);
         settings[SystemSetting.BrandPrimaryColor].Should().Be("#0E7C66");
+        settings["site.name"].Should().Be("示範科技");
         settings[SystemSetting.BrandLogoLight].Should().NotBe(settings[SystemSetting.BrandLogoDark]);
     }
 
@@ -37,6 +39,24 @@ public class DemoBrandTests(DemoGeneratedFixture fx)
     {
         var bodies = await fx.Host.Db.Context.Set<PrintTemplate>().AsNoTracking().Where(t => t.Key == DemoBrand.QuoteTemplate).Select(t => t.Body).ToListAsync();
         bodies.Should().ContainSingle().Which.Should().Contain("{{_logo}}").And.Contain("{{_siteName}}").And.Contain("{{#each");
+    }
+
+    /// <summary>以業務身分真的印一次：公司抬頭那份有 Logo 與公司名稱，內建那份沒有。</summary>
+    [Fact]
+    public async Task Demo_quote_prints_with_logo_and_company_name_as_sales01()
+    {
+        var db = fx.Host.Db.Context;
+        var module = await db.Set<PrintTemplate>().Where(t => t.Key == DemoBrand.QuoteTemplate).Select(t => t.ModuleId).SingleAsync();
+        var quote = await db.Set<Domain.Entities.Dynamic.Record>().Where(r => r.ModuleId == module && r.OwnerUserId == "sales01").Select(r => r.Id).FirstAsync();
+        async Task<string> Print(string template)
+        {
+            var printed = await fx.As("sales01", new PrintRecordRequest(quote, template, "zh-TW"));
+            printed.IsSuccess.Should().BeTrue(printed.Message);
+            return printed.Data.Should().BeOfType<PrintedDocument>().Subject.Html;
+        }
+        var letterhead = await Print(DemoBrand.QuoteTemplate);
+        letterhead.Should().Contain("/api/v3/dynamic/brand/logo?variant=light").And.Contain("alt=\"示範科技\"").And.Contain("<strong>示範科技</strong>").And.NotContain("{{");
+        (await Print("quote-sheet")).Should().NotContain("brand/logo").And.NotContain("示範科技");
     }
 
     [Fact]

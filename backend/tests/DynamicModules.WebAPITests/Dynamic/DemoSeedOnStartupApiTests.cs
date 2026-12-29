@@ -33,6 +33,13 @@ public sealed class DemoSeedOnStartupApiTests
         app.Gate.Release.SetResult();
         (await DemoDataApiTests.PollUntilDone(admin)).GetProperty("state").GetString().Should().Be("generated");
 
+        // 真正的 Demo 站才寫公司識別（階段 5 設計 §11.5）：未登入就看得到虛構公司的 Logo、名稱與主色
+        var theme = await JsonOf(await app.AsUser(null).GetAsync($"{Base}/theme"));
+        theme.GetProperty("siteName").GetString().Should().Be("示範科技");
+        theme.GetProperty("brand").GetProperty("primaryColor").GetString().Should().Be("#0E7C66");
+        foreach (var variant in new[] { "light", "dark" })
+            (await app.AsUser(null).GetAsync($"{Base}/brand/logo?variant={variant}")).StatusCode.Should().Be(HttpStatusCode.OK, variant);
+
         // AC-35：sales01 看得到兩個展示用連接器，一個有效、一個「被新的連線取代」
         var cards = (await JsonOf(await app.AsUser("sales01").GetAsync($"{Base}/me/mcp/tokens"))).EnumerateArray()
             .Select(t => (Name: t.GetProperty("name").GetString(), Kind: t.GetProperty("kind").GetString(), Host: t.GetProperty("redirectHost").GetString(),

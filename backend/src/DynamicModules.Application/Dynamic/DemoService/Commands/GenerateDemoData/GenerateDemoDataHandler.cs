@@ -26,6 +26,9 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         var progress = new StepProgress(request.Progress, 1 + DemoStructure.StepCount + steps.Count + 2);
 
         await people.AddAsync(ct);
+        // 公司識別（階段 5 設計 §11.5）是全站設定、只有系統管理員能改：一般安裝站由設計者產生 Demo 資料時完全不碰（沒設過的也不寫），
+        // 只有 Demo 站與部署時的初始化指令才寫
+        if ((auth.DemoLoginEnabled || request.InitializingSite) && await DemoBrand.SetIdentityAsync(logos, settings, uow, ct) is { } notSet) return notSet;
         progress.Step();
 
         var (context, failed) = await structure.BuildAsync(request.Today, ct, progress.Step);
@@ -45,8 +48,8 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         // 工作日曆（HRM hr0）：夜班、停用班別、今年與明年的放假與補班；沒有應用程式也做（平台功能）
         failed = await DemoWorkCalendar.ApplyAsync(context!, ct);
         if (failed is not null) return failed;
-        // 公司識別（階段 5 設計 §11.5）：Logo、主色、帶公司抬頭的報價單範本；沒有應用程式也做（平台功能）
-        failed = await DemoBrand.ApplyAsync(context!, logos, settings, uow, ct);
+        // 帶公司抬頭的報價單範本（階段 5 設計 §11.5）；沒設公司識別的站印出來抬頭是空的
+        failed = await DemoBrand.AddQuoteTemplateAsync(context!, ct);
         if (failed is not null) return failed;
         // 庫存月結的初始鎖定（s3b2）：所有庫存單據都產生完之後才鎖，鎖定的月份以前不能再寫入
         failed = await DemoPeriodLocks.ApplyAsync(context!, ct);

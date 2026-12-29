@@ -57,7 +57,7 @@ internal sealed class DemoSnapshot
     {
         var progress = new List<(int, int)>();
         await using var host = await DemoTestHost.CreateAsync();
-        var result = await host.Send(new GenerateDemoDataRequest(DemoTestHost.Today, new SyncProgress(progress)));
+        var result = await host.Send(new GenerateDemoDataRequest(DemoTestHost.Today, new SyncProgress(progress), InitializingSite: true));
         SqliteConnection? db = null;
         string? postgresSource = null;
         if (!TestDatabase.IsPostgres)
