@@ -37,7 +37,7 @@ public class DashboardCardRunner(
         var fromAssigned = scope.IsFromAssigned(card, scope.AssignedReportIds());
         if (!fromAssigned && !ReportAccess.CanView(report, viewer)) return Result(limits, drill, Fail(UnsharedState, ReportText.Unshared));
 
-        return Result(limits, drill, await ExecuteAsync(report, card, filter, drill, lc.Locale, ct));
+        return Result(limits, drill, await ExecuteAsync(report, card, filter, drill, lc.Locale, DetailRows(limits, drill), ct));
     }
 
     /// <summary>
@@ -53,14 +53,15 @@ public class DashboardCardRunner(
         var report = await reports.GetAsync(card.ReportId, ct);
         if (report is null) return Result(limits, null, await FailAsync(ReportGoneState, ReportText.ReportGone, lc, ct));
         if (!ReportAccess.CanView(report, viewer)) return Result(limits, null, await FailAsync(UnsharedState, ReportText.Unshared, lc, ct));
-        return Result(limits, null, await ExecuteAsync(report, card, filter, null, lc.Locale, ct));
+        return Result(limits, null, await ExecuteAsync(report, card, filter, null, lc.Locale, DetailRows(limits, null), ct));
     }
 
     private async Task<ReportResult> FailAsync(string state, string key, Domain.ValueObjects.LocaleContext lc, CancellationToken ct) =>
         new(state, messages.Get(lc, key), "", [], null, null, null, false, await runner.BasisDateAsync(ct), null);
 
     private async Task<ReportResult> ExecuteAsync(
-        Domain.Entities.Dynamic.Report report, DashboardCard card, ReportDateRange? filter, IReadOnlyList<string>? drill, string locale, CancellationToken ct)
+        Domain.Entities.Dynamic.Report report, DashboardCard card, ReportDateRange? filter, IReadOnlyList<string>? drill, string locale, int detailRows,
+        CancellationToken ct)
     {
         var definition = ReportDefinition.Parse(report.DefinitionJson);
         var o = card.Options;
@@ -68,16 +69,18 @@ public class DashboardCardRunner(
         var range = o.Range ?? filter;
         ReportResult result;
         if (drill is not null)
-            result = await runner.RunAsync(definition, new ReportRunOptions(range, drill, locale), ct);
+            result = await runner.RunAsync(definition, new ReportRunOptions(range, drill, locale, DetailRowLimit: detailRows), ct);
         else
             result = await runner.RunCardAsync(definition, new ReportRunOptions(
                 range, null, locale, o.TopN, o.SortKey, o.SortDesc, card.Viz == "bar" && o.Cumulative,
-                card.Viz == "indicator" ? o.ComparePeriods : null), ct);
+                card.Viz == "indicator" ? o.ComparePeriods : null, DetailRowLimit: detailRows), ct);
 
         // 畫面送了篩選但沒採用：卡片有自己的區間，或報表沒有主要日期欄位（篩選無從作用）
         var ignored = filter is not null && (o.Range is not null || definition.PrimaryDateField is null);
         return result with { IgnoresDateFilter = ignored };
     }
+
+    private static int DetailRows(ReportLimits limits, IReadOnlyList<string>? drill) => drill is null ? limits.DetailLimit : limits.DrillLimit;
 
     private static ServiceResult Result(ReportLimits limits, IReadOnlyList<string>? drill, ReportResult result)
     {

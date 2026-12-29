@@ -11,7 +11,8 @@ public class PreviewReportHandler(ReportDefinitionValidator validator, ReportRun
     {
         var (definition, failure) = await validator.ValidateAsync(request.Definition, ct);
         if (definition is null) return failure!;
-        var result = await runner.RunAsync(definition, new ReportRunOptions(null, null, request.Locale), ct);
-        return ServiceResult.Success(ReportRules.CapDetail(result, (await limitReader.GetAsync(ct)).DetailLimit));
+        var limit = (await limitReader.GetAsync(ct)).DetailLimit;
+        var result = await runner.RunAsync(definition, new ReportRunOptions(null, null, request.Locale, DetailRowLimit: limit), ct);
+        return ServiceResult.Success(ReportRules.CapDetail(result, limit));
     }
 }

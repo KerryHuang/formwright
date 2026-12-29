@@ -17,7 +17,7 @@ public class RunReportHandler(ReportAccess access, ReportRunner runner, ReportLi
             return ServiceResult.Invalid(ReportRules.ToErrors("range", [error]));
 
         var result = await runner.RunAsync(ReportDefinition.Parse(report.DefinitionJson), new ReportRunOptions(request.Range, null, request.Locale,
-                DepartmentIds: request.DepartmentIds, IncludeSubDepartments: request.IncludeSubDepartments), ct);
+                DepartmentIds: request.DepartmentIds, IncludeSubDepartments: request.IncludeSubDepartments, DetailRowLimit: limits.DetailLimit), ct);
         return ServiceResult.Success(ReportRules.CapDetail(result, limits.DetailLimit));
     }
 }

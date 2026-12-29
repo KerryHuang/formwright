@@ -76,7 +76,7 @@ public partial class ReportRunner
         layout.ColumnGroup is { } colGroup ? [new ReportGroup(colGroup.Field, colGroup.Bucket, AgeBreaks: colGroup.AgeBreaks)] : [];
 
     private async Task<ReportResult> RunStatementAsync(
-        ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, CancellationToken ct)
+        ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, CancellationToken ct, DecimalsProbe? probe)
     {
         var layout = d.Layout!;
         if (o.DrillLine is { } drill) return await DrillStatementAsync(d, o, drill, ct);
@@ -93,7 +93,7 @@ public partial class ReportRunner
             (_, sub, windows) = planned.Value;
         }
 
-        var load = await LoadModuleAsync(d, sub, basis, frozen, lc, systemPolicy.BusinessOffset, windows, ct);
+        var load = await LoadModuleAsync(d, sub, basis, frozen, lc, systemPolicy.BusinessOffset, windows, ct, probe);
         if (load.Done is { } done) return done;
         var source = load.Rows!;
         var calc = CalculateStatement(d, source, windows, basis);

@@ -17,9 +17,14 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
     private const int DefaultScale = 2;
 
     /// <returns>要套用的位數、來源名稱與來源記錄（經參照取位數時；顯示名稱前要由呼叫端確認讀得到）；任一層參照或位數欄位空白回 null（不限制）。</returns>
-    public async Task<(int Scale, string SourceTitle, long? SourceId)?> ResolveAsync(
+    public Task<(int Scale, string SourceTitle, long? SourceId)?> ResolveAsync(
         Module module, Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
-        CancellationToken ct, bool describe = true)
+        CancellationToken ct, bool describe = true) =>
+        ResolveAsync(module, field, row, header, id => records.GetAsync(id, ct), describe, ct);
+
+    private async Task<(int Scale, string SourceTitle, long? SourceId)?> ResolveAsync(
+        Module module, Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
+        Func<long, Task<Record?>> read, bool describe, CancellationToken ct)
     {
         if (field.Config.ScaleFrom is not { } from) return null;
         var values = from.Parent ? header : row;
@@ -29,7 +34,7 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
         {
             if (!long.TryParse(LookupMatch.KeyOf(values?.GetValueOrDefault(LookupReader.KeyOfField(refId))),
                     NumberStyles.None, CultureInfo.InvariantCulture, out var recordId)
-                || await records.GetAsync(recordId, ct) is not { DeleteFlag: false } record) return null;
+                || await read(recordId) is not { DeleteFlag: false } record) return null;
             values = RecordValueProcessor.Parse(record.ValuesJson);
             title = record.Title;
             sourceId = record.Id;
@@ -49,16 +54,39 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
     /// </summary>
     public async Task<Dictionary<string, int>?> AmountScalesAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
-        IReadOnlyDictionary<string, JsonElement?> shownKeys, CancellationToken ct)
+        IReadOnlyDictionary<string, JsonElement?> shownKeys, CancellationToken ct) =>
+        (await AmountScalesAsync(module, [new AmountRow(row, header, shownKeys)], ct))[0];
+
+    /// <summary>要取金額位數的一筆：保存值、明細的表頭（null 表示要讀保存的表頭）、這筆要列的欄位值。</summary>
+    public sealed record AmountRow(
+        IReadOnlyDictionary<string, JsonElement?> Values, IReadOnlyDictionary<string, JsonElement?>? Header,
+        IReadOnlyDictionary<string, JsonElement?> Shown);
+
+    /// <summary>
+    /// 同一模組一批記錄的金額位數，結果和 <paramref name="rows"/> 同序。要讀的表頭收齊後一次查回、經參照的記錄各讀一次，
+    /// 查詢數不隨列數增加：清單類的呼叫端用這支，不要逐列呼叫單筆版。
+    /// </summary>
+    public async Task<IReadOnlyList<Dictionary<string, int>?>> AmountScalesAsync(
+        Module module, IReadOnlyList<AmountRow> rows, CancellationToken ct)
     {
-        Dictionary<string, int>? result = null;
-        foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f =>
-                     f.Status == FieldStatus.Active && f.Config.ScaleFrom is not null && Display.FieldDisplay.IsAmount(f)))
+        var result = new Dictionary<string, int>?[rows.Count];
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f =>
+            f.Status == FieldStatus.Active && f.Config.ScaleFrom is not null && Display.FieldDisplay.IsAmount(f)).ToList();
+        if (fields.Count == 0) return result;
+        static bool Has(AmountRow r, Field f) => r.Shown.GetValueOrDefault(f.Key) is { ValueKind: JsonValueKind.Number };
+        var headers = await StoredHeadersAsync(module, rows
+            .Where(r => r.Header is null && fields.Any(f => f.Config.ScaleFrom!.Parent && Has(r, f)))
+            .Select(r => HeaderIdOf(module, r.Values)).OfType<long>().Distinct().ToList(), ct);
+        var referenced = new Dictionary<long, Record?>();
+        async Task<Record?> ReadAsync(long id) =>
+            referenced.TryGetValue(id, out var known) ? known : referenced[id] = await records.GetAsync(id, ct);
+        for (var i = 0; i < rows.Count; i++)
         {
-            if (shownKeys.GetValueOrDefault(field.Key) is not { ValueKind: JsonValueKind.Number }) continue;
-            if (header is null && field.Config.ScaleFrom!.Parent) header = await StoredHeaderAsync(module, row, ct);
-            if (await ResolveAsync(module, field, row, header, ct, describe: false) is { } resolved)
-                (result ??= [])[field.Key] = resolved.Scale;
+            var row = rows[i];
+            var header = row.Header ?? (HeaderIdOf(module, row.Values) is { } headerId ? headers.GetValueOrDefault(headerId) : null);
+            foreach (var field in fields.Where(f => Has(row, f)))
+                if (await ResolveAsync(module, field, row.Values, header, ReadAsync, describe: false, ct) is { } resolved)
+                    (result[i] ??= [])[field.Key] = resolved.Scale;
         }
         return result;
     }
@@ -103,11 +131,28 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
             ? await modules.GetByKeyAsync(key, includeChildren: true, ct)
             : null;
 
-    private async Task<IReadOnlyDictionary<string, JsonElement?>?> StoredHeaderAsync(
-        Module module, IReadOnlyDictionary<string, JsonElement?> row, CancellationToken ct) =>
+    private static long? HeaderIdOf(Module module, IReadOnlyDictionary<string, JsonElement?> row) =>
         ModuleRelations.DetailFieldOf(module) is { } parent
         && long.TryParse(LookupMatch.KeyOf(row.GetValueOrDefault(parent.Key)), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-        && await records.GetAsync(id, ct) is { } record
+            ? id
+            : null;
+
+    private async Task<IReadOnlyDictionary<string, JsonElement?>?> StoredHeaderAsync(
+        Module module, IReadOnlyDictionary<string, JsonElement?> row, CancellationToken ct) =>
+        HeaderIdOf(module, row) is { } id && await records.GetAsync(id, ct) is { } record
             ? RecordValueProcessor.Parse(record.ValuesJson)
             : null;
+
+    private async Task<Dictionary<long, IReadOnlyDictionary<string, JsonElement?>>> StoredHeadersAsync(
+        Module module, IReadOnlyList<long> ids, CancellationToken ct)
+    {
+        IReadOnlyList<Record> found = ids.Count switch
+        {
+            0 => [],
+            // 單筆走追蹤查詢：寫入回應拿得到同一個交易內的表頭
+            1 => await records.GetAsync(ids[0], ct) is { } one ? [one] : [],
+            _ => await ParentOfAsync(module, ct) is { } parent ? await records.ListByIdsAsync(parent.Id, ids, ct) : [],
+        };
+        return found.ToDictionary(r => r.Id, r => (IReadOnlyDictionary<string, JsonElement?>)RecordValueProcessor.Parse(r.ValuesJson));
+    }
 }

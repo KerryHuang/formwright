@@ -13,13 +13,14 @@ namespace DynamicModules.Application.Dynamic.ReportService.Data;
 /// ForExport 是匯出：每個模組的資料範圍同時要符合 PrintExport（共用主檔的範圍逐動作不同）。
 /// DepartmentIds 是報表頁的暫時部門篩選（看板設計 §8.2）：只有任務資料來源看，不選（null 或空）就不篩，選了只留「負責人目前部門」
 /// 在所選部門內的任務（IncludeSubDepartments 時含下層部門），未指派的排除；模組資料來源忽略。
+/// DetailRowLimit 是呼叫端之後截掉明細的上限（<see cref="ReportRules.CapDetail"/>／<see cref="ReportRules.TakeDetail"/>）：超過的列不必算金額位數。
 /// </summary>
 public record ReportRunOptions(
     ReportDateRange? RangeOverride, IReadOnlyList<string>? DrillGroupKeys, string? Locale = null,
     int? TopN = null, string? SortKey = null, bool SortDesc = false, bool Cumulative = false, int? ComparePeriods = null,
     (DateOnly From, DateOnly ToInclusive)? Window = null, bool ForExport = false,
     IReadOnlyList<long>? DepartmentIds = null, bool IncludeSubDepartments = true,
-    string? DrillMeasureId = null, StatementDrill? DrillLine = null);
+    string? DrillMeasureId = null, StatementDrill? DrillLine = null, int? DetailRowLimit = null);
 
 /// <summary>
 /// 列結構報表的下鑽（s3b4 設計 §8.5）：LineId 是資料列代號；ColumnKey 是欄分組的鍵（null 是「合計」欄或沒有欄分組）；

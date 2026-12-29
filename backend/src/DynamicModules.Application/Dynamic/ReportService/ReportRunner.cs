@@ -92,8 +92,10 @@ public partial class ReportRunner(
         /// <summary>列結構報表（s3b4 §8.3）用：同一份載入的資料快照，套「報表條件加這一列的條件」重新組列；其他報表為 null。</summary>
         public Func<IReadOnlyList<ReportFilter>, List<ReportRow>>? RowsFor { get; init; }
 
-        /// <summary>明細列的金額位數（#532）：(記錄 Id, 欄位鍵) → 位數；沒有可補的為 null。</summary>
-        public IReadOnlyDictionary<(long RecordId, string Key), int>? AmountDecimals { get; init; }
+        /// <summary>載入的主、子記錄，明細列算金額位數用（任務資料來源為空）。</summary>
+        public IReadOnlyList<Record> MainRecords { get; init; } = [];
+
+        public IReadOnlyList<Record> ChildRecords { get; init; } = [];
     }
 
     /// <summary>Done 不為 null 時直接回它（早退、SQL 路徑的結果）；否則 Rows 交給共用尾段。</summary>
@@ -112,11 +114,15 @@ public partial class ReportRunner(
         return time.Today;
     }
 
-    public async Task<ReportResult> RunAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct) =>
-        await WithAmountDecimalsAsync(d, o, await RunCoreAsync(d, o, ct), ct);
+    public async Task<ReportResult> RunAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct)
+    {
+        var probe = await DecimalsProbeAsync(d, o, ct);
+        var result = await RunCoreAsync(d, o, ct, probe);
+        return probe is null ? result : await WithAmountDecimalsAsync(d, o, result, probe, ct);
+    }
 
     /// <summary>報表本體；<see cref="RunAsync"/> 之後再補金額位數。只要數字的內部重跑（比較期間、累計分母、位數探測）直接呼叫這支。</summary>
-    private async Task<ReportResult> RunCoreAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct)
+    private async Task<ReportResult> RunCoreAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct, DecimalsProbe? probe = null)
     {
         // 卡片自己的排序取代報表的；排序鍵也走 AllRefs，用到看不到的欄位照樣整張擋下
         if (o.SortKey is not null) d = d with { Sort = [new ReportSort(o.SortKey, o.SortDesc)] };
@@ -129,7 +135,7 @@ public partial class ReportRunner(
         var offset = systemPolicy.BusinessOffset;
 
         // 列結構報表：載入一次，每個資料列在同一份資料上計算（s3b4 設計 §8.3），結果組成 Statement
-        if (d.Layout is not null) return await RunStatementAsync(d, o, basis, frozen, lc, ct);
+        if (d.Layout is not null) return await RunStatementAsync(d, o, basis, frozen, lc, ct, probe);
         // 量值期間：下鑽換成固定窗口的一般執行；否則依窗口拆開計算（設計 §7）
         WindowPlan? windows = null;
         if (ReportDatasets.IsModule(d.Dataset) && d.Measures.Any(m => !ReportWindows.IsThisPeriod(m.Window)))
@@ -140,16 +146,20 @@ public partial class ReportRunner(
         }
 
         // 1–6 由資料來源載入、組格子、套條件；不認得的資料來源 fail closed
-        var load = ReportDatasets.IsModule(d.Dataset) ? await LoadModuleAsync(d, o, basis, frozen, lc, offset, windows, ct)
+        var load = ReportDatasets.IsModule(d.Dataset) ? await LoadModuleAsync(d, o, basis, frozen, lc, offset, windows, ct, probe)
             : ReportDatasets.IsTask(d.Dataset) ? await LoadTasksAsync(d, o, basis, frozen, lc, offset, ct)
             : new SourceLoad(FailResult(ModuleDisabledState, messages.Get(lc, ReportText.ModuleDisabled), basis, frozen), null);
         if (load.Done is { } done) return done;
-        return Finish(d, o, basis, frozen, lc, load.Rows!);
+        var (result, ordered, fieldColumns) = Finish(d, o, basis, frozen, lc, load.Rows!);
+        // 明細列的位數在下鑽、排序之後才算：只算真的要顯示的列
+        return ordered is null ? result
+            : result with { DetailDecimals = await DetailDecimalsAsync(load.Rows!, ordered, fieldColumns, o.DetailRowLimit, ct) };
     }
 
     /// <summary>模組來源：步驟 1–6（授權、綁欄位、SQL 路徑、載入、組格子、套條件）。</summary>
     private async Task<SourceLoad> LoadModuleAsync(
-        ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, TimeSpan offset, WindowPlan? windows, CancellationToken ct)
+        ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, TimeSpan offset, WindowPlan? windows, CancellationToken ct,
+        DecimalsProbe? probe = null)
     {
         SourceLoad Fail(string state, string message) => new(FailResult(state, message, basis, frozen), null);
         string T(string key, params object[] args) => messages.Get(lc, key, args);
@@ -278,6 +288,8 @@ public partial class ReportRunner(
                 : await TrySqlAsync(d, o, bound, mainSide, childSide, ctx, basis, resolved, frozen, applied, fallbackReasons, windows, ct);
             if (sqlResult is not null) return new SourceLoad(sqlResult, null);
         }
+        // 只准 SQL 的位數探測：走不了就放棄（不補零），不為了補零另外載記錄
+        if (probe is { SqlOnly: true }) return Fail(FieldMissingState, "");
         if (options.Engine == ReportEngineMode.SqlOnly)
             throw new InvalidOperationException($"SqlOnly 模式下報表無法走 SQL 路徑：{string.Join(", ", fallbackReasons)}");
 
@@ -298,10 +310,13 @@ public partial class ReportRunner(
             if (childRows.Count > options.MaxLoadRows) return tooManyToLoad();
         }
 
-        var mainCells = await BuildCellsAsync(mainSide, mainRows, bound.Values, ctx, ct);
+        // 位數來源欄位只多組它的格子、不進 bound：看不到或不能用時只是不補零，不擋整張報表
+        var sources = probe is null ? null : DecimalsSources(probe, bound, mainSide, childSide, targetSides, lc);
+        var loaded = sources is null ? bound.Values.ToList() : [.. bound.Values.Concat(sources.Values.Where(b => !bound.ContainsKey(b.Key)))];
+        var mainCells = await BuildCellsAsync(mainSide, mainRows, loaded, ctx, ct);
         var childCells = childSide is null
             ? new Dictionary<long, Dictionary<string, ReportCell>>()
-            : await BuildCellsAsync(childSide, childRows, bound.Values, ctx, ct);
+            : await BuildCellsAsync(childSide, childRows, loaded, ctx, ct);
 
         // 6. 條件先套主模組與其帶出欄位，再過濾子記錄（spec §6.2）；日期區間作用在主要日期欄位那一邊。
         // 條件是參數：列結構報表用同一份載入的資料，對每一列各組一次「報表條件加列條件」的列
@@ -336,15 +351,18 @@ public partial class ReportRunner(
         var rows = BuildRows(d.Filters);
         // 合併且套用條件後的列數才是 spec §5 的上限，這裡縮小條件有用（列結構的每一列只會比這份更少）
         if (rows.Count > options.MaxRows) return Fail(TooManyState, T(ReportText.TooMany));
+        if (probe is not null) probe.Found = ScanDecimals(probe, sources!, rows, d, windows);
         return new SourceLoad(null, new SourceRows(bound, rows, mainSide, childSide, childSide?.Module ?? main, ctx, applied, fallbackReasons, Windows: windows)
         {
             RowsFor = d.Layout is null ? null : BuildRows,
-            AmountDecimals = await DetailDecimalsAsync(d, o, bound, rows, mainSide, childSide, mainRows, childRows, ct),
+            MainRecords = mainRows,
+            ChildRecords = childRows,
         });
     }
 
     /// <summary>共用尾段（步驟 7 以後）：下鑽、計算、欄位與分組標籤。資料來源只要交出套完條件的列。</summary>
-    private ReportResult Finish(ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, SourceRows source)
+    private (ReportResult Result, IReadOnlyList<ReportRow>? Ordered, IReadOnlyList<Bound> FieldColumns) Finish(
+        ReportDefinition d, ReportRunOptions o, DateOnly basis, bool frozen, LocaleContext lc, SourceRows source)
     {
         var (bound, rows, mainSide, childSide, rowModule, ctx, applied, fallbackReasons, taskIdOf, windows) = source;
         string T(string key, params object[] args) => messages.Get(lc, key, args);
@@ -388,13 +406,10 @@ public partial class ReportRunner(
         IReadOnlyList<ReportGroupResult>? groups = structured?.Groups;
         var (detail, ordered) = fieldColumns.Count == 0 ? (null, null) : DetailRows(rows, fieldColumns, d, bound, ctx);
         IReadOnlyList<long>? taskIds = taskIdOf is null || ordered is null ? null : ordered.Select(r => taskIdOf(r.MainId)).ToList();
-        IReadOnlyList<IReadOnlyList<int?>>? detailDecimals = source.AmountDecimals is not { } scales || ordered is null ? null
-            : [.. ordered.Select(r => (IReadOnlyList<int?>)[.. fieldColumns.Select(b =>
-                scales.TryGetValue((b.Source == childSide ? r.ChildId ?? 0 : r.MainId, b.Key), out var s) ? s : (int?)null)])];
-        return new ReportResult(rows.Count == 0 ? Empty : Ok, null, T(ReportText.RowMeaning, rowModule.NameI18n.Resolve(lc)), columns,
+        var result = new ReportResult(rows.Count == 0 ? Empty : Ok, null, T(ReportText.RowMeaning, rowModule.NameI18n.Resolve(lc)), columns,
             groups, calc.Total, detail, calc.DedupedNote, basis, applied, frozen, detail?.Count,
-            Engine: "memory", FallbackReasons: fallbackReasons, TaskIds: taskIds, Subtotals: structured?.Subtotals, Others: structured?.Others,
-            DetailDecimals: detailDecimals);
+            Engine: "memory", FallbackReasons: fallbackReasons, TaskIds: taskIds, Subtotals: structured?.Subtotals, Others: structured?.Others);
+        return (result, ordered, fieldColumns);
     }
 
     /// <summary>日期區間：沒有主要日期欄位就沒有；固定區間（Window）優先，否則依基準日換算，只有要換算時才讀一週起始日。</summary>
