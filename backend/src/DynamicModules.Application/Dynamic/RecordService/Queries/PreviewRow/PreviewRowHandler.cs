@@ -43,6 +43,7 @@ public class PreviewRowHandler(
         var action = request.RecordId is null ? PermissionAction.Add : PermissionAction.Edit;
         var access = parentKey is null ? await guard.AuthorizeAsync(module, action, ct) : await guard.AuthorizeDetailAsync(header, module, action, ct);
         if (access.Permissions is not { } perms) return access.Denied!;
+        IReadOnlyDictionary<string, JsonElement?>? saved = null;   // 已存的列在資料庫裡的值
         if (request.RecordId is { } rowId && !await InScopeAsync(rowId)) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
 
         var detailKey = ModuleRelations.DetailFieldOf(module)?.Key;
@@ -52,9 +53,11 @@ public class PreviewRowHandler(
         var userIds = await modules.ListUserIdsAsync(ct);
         var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today);
         RecordValueProcessor.DropUnwritable(module, input, perms, writable, new HashSet<string>(parentKey is null ? [] : [detailKey!]));
-        // 可手選追溯的推得（s3c5 走查必修 B）：和存檔同一個步驟，畫面才拿得到推得的欄位跑驗證；挑選不符或凍結時試算不推得、不報錯（存檔時由後端擋）
-        var picked = await linePick.ApplyAsync(module, request.RecordId, input, previous, null, mirror: false, writable, ct,
+        // 可手選追溯的推得（s3c5 走查必修 B）：和存檔同一個步驟，畫面才拿得到推得的欄位跑驗證；挑選不符或凍結時試算不推得、不報錯（存檔時由後端擋）。
+        // 有沒有改挑只和資料庫的保存值比，請求自己帶來的先前值不算數；看不到挑選條件就停在這裡回 403（vg1 設計 §7.3）
+        var picked = await linePick.ApplyAsync(module, request.RecordId, input, saved, null, mirror: false, writable, ct,
             headerValues is null ? null : () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(headerValues), perms.CanSee);
+        if (picked.Denied) return picked.Result!;
         var derived = picked.Error is null ? picked.SystemKeys.ToHashSet() : new HashSet<string>();
         // 來源欄位操作者讀不到的推得值不回、不進公式（複審必修 3）：還原成送來前的狀態（保存值或沒有值）
         foreach (var key in await linePick.UnreadableDerivedAsync(module, derived, ct))
@@ -111,6 +114,7 @@ public class PreviewRowHandler(
         async Task<bool> InScopeAsync(long id)
         {
             if (await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id) return false;
+            saved = RecordValueProcessor.Parse(row.ValuesJson);
             if (parentKey is not null)
             {
                 // 子表列先找到所屬明細列，再找到根表頭的記錄；資料範圍看根表頭記錄

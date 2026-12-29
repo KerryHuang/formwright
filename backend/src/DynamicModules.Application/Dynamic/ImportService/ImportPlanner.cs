@@ -108,7 +108,8 @@ public class ImportPlanner(
                 if (parseError is not null) parseErrors[field.Key] = [parseError];
                 else input[field.Key] = value;
             }
-            var (values, errors) = await creator.ValidateAsync(module, perms, input, null, ct);
+            var (values, errors, denied) = await creator.ValidateAsync(module, perms, input, null, ct);
+            if (denied is not null) return (null, denied);
             // 解析失敗的欄位沒有送進驗證，以解析錯誤為準
             foreach (var (key, messages) in parseErrors) errors[key] = messages;
             // 期間鎖定第一道（s3b 設計 §4.6、T-PL10）：日期落在鎖定期間照逐列錯誤回報，鍵為依據欄位

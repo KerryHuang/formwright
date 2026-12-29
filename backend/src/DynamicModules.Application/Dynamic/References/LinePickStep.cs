@@ -12,7 +12,8 @@ namespace DynamicModules.Application.Dynamic.References;
 /// <summary>
 /// 可手選明細追溯的寫入步驟（s2e 設計 §4.3），排在參照驗證與帶值（ReferenceFill）之前。唯讀追溯只宣告 derive 的（s2g1 C-19）只做「沒變時 to 鎖住」：
 /// - 追溯欄位有值且改變：先查凍結（有事件事實，或有其他模組的未刪除記錄以一般參照或明細追溯指向本筆 → 409 LineTraceFrozen），
-///   再以挑選端點同一個判斷驗證（不符 400 LineTraceNotSelectable），最後以系統讀取取追溯列的 from 值寫進每個 to，覆蓋請求送來的值。
+///   再以挑選端點同一個判斷驗證（不符 400 LineTraceNotSelectable；操作者看不到挑選條件時整個請求 403，不論符不符合，vg1 設計 §7.3），
+///   最後以系統讀取取追溯列的 from 值寫進每個 to，覆蓋請求送來的值。
 /// - 追溯欄位有值且沒變：to 欄位送了和保存值不同的值 → 400 LineTraceDerivedLocked。
 /// - 被清空：唯讀的 to 由系統清空，可編輯的保留。
 /// 分錄沖銷的鏡像新增（mirror）照抄原分錄，不重驗、不重跑推得。
@@ -21,11 +22,11 @@ namespace DynamicModules.Application.Dynamic.References;
 public class LinePickStep(LinePickSelector selector, IRecordRepository records, IModuleRepository modules, EventService.EventFactLock factLock,
     Common.Security.ISystemIdentity system)
 {
-    /// <summary>ErrorKey 是錯誤掛的欄位鍵；Conflict 時是 409（凍結），否則 400。</summary>
+    /// <summary>ErrorKey 是錯誤掛的欄位鍵；Conflict 時是 409（凍結），Denied 時是 403（看不到挑選條件，呼叫端要以整個請求回，不降成欄位錯誤），否則 400。</summary>
     public sealed record Outcome(IReadOnlySet<long> DerivedReferenceIds, IReadOnlySet<string> SystemKeys,
-        string? ErrorKey = null, MessageRef? Error = null, bool Conflict = false)
+        string? ErrorKey = null, MessageRef? Error = null, bool Conflict = false, bool Denied = false)
     {
-        public ServiceResult? Result => Error is null ? null : Conflict ? ServiceResult.Conflict(Error) : ServiceResult.Invalid(ErrorKey!, Error);
+        public ServiceResult? Result => Error is null ? null : Denied ? ServiceResult.Forbidden(Error) : Conflict ? ServiceResult.Conflict(Error) : ServiceResult.Invalid(ErrorKey!, Error);
 
         /// <summary>
         /// 因來源欄位操作者讀不到而沒有推得的目的欄位鍵（I-55）。必填照最終值檢查、不套使用者可寫的豁免（s3c5 第四輪複審必修 1）；
@@ -49,11 +50,11 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         var skipped = new HashSet<string>();
         // 推得失敗時整次回滾（s3c5 第三輪複審必修 1）：前面欄位已寫進 input 的值不能留給後續步驟（試算的公式）讀到
         var snapshot = new Dictionary<string, JsonElement?>(input);
-        Outcome Fail(string key, MessageRef error, bool conflict = false)
+        Outcome Fail(string key, MessageRef error, bool conflict = false, bool denied = false)
         {
             input.Clear();
             foreach (var (k, v) in snapshot) input[k] = v;
-            return new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
+            return new(new HashSet<long>(), new HashSet<string>(), key, error, conflict, denied);
         }
 
         foreach (var field in picks)
@@ -94,9 +95,10 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
 
             var asSystem = requestSystemKeys?.Contains(field.Key) == true;
             var mine = await MatchValuesAsync(field, fields, input, previous, headerOf);
-            if (!long.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var lineId)
-                || await selector.SelectableAsync(field, lineId, asSystem, ct, mine) is not { } picked)
-                return Fail(field.Key, MessageRef.Of(MessageText.LineTraceNotSelectable, field.LabelI18n));
+            var (picked, denied) = long.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var lineId)
+                ? await selector.SelectableAsync(field, lineId, asSystem, ct, mine) : (null, false);
+            if (denied) return Fail(field.Key, MessageRef.Of(MessageText.LinePickConditionHidden), denied: true);
+            if (picked is null) return Fail(field.Key, MessageRef.Of(MessageText.LineTraceNotSelectable, field.LabelI18n));
 
             // 規則 1：追溯列的值覆蓋送來的 to；from 不是啟用中的欄位時 fail closed。
             // 值沿用挑選判斷那一次讀到的（#539 修正第一輪）：非系統身分時是帶範圍的查詢，判斷之後再讀會讀到移出範圍後的新值

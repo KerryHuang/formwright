@@ -97,8 +97,10 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             var values = RecordValueProcessor.Parse(row.ValuesJson);
             var open = new List<string>();
             // 逐列看適用條件（s2e §4.12）；判斷用的欄位失效（null）不列入（讀取不回 409，fail closed）
+            // 讀者判斷不了條件時也不列入（vg1 設計 §7.4）：清單不隨看不到的條件值改變
             foreach (var f in candidates)
-                if (await traceActivity.LockedAsync(child, f, active, values, ct) == false) open.Add(f.Key);
+                if (await traceActivity.CanJudgeAsync(child, f, active, p.CanSee, values, ct)
+                    && await traceActivity.LockedAsync(child, f, active, values, ct) == false) open.Add(f.Key);
             result[row.Id] = open;
         }
         return result;

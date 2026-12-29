@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -10,20 +11,24 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// 請求範圍的履約欄位人工輸入（s2e 設計 §4.4「人工輸入的寫入路徑」第 1、2 點）：明細寫入時，履約欄位只豁免 Config.ReadOnly，
 /// 和保存值不同的輸入記在這裡（記錄物件、欄位、輸入值），欄位本身照唯讀保留舊值。記錄 Id 在存檔後才有，所以存物件。
 /// 依日誌的 Generation 區分請求（Demo 產生器同一個 scope 連送多個請求）。
+/// 是不是系統寫入在收集當下就記（vg1 設計 §7.4）：寫入階段已經離開系統身分，那時再判斷會認錯。
 /// </summary>
-public sealed class TraceTotalInputs(IWriteJournal journal)
+public sealed class TraceTotalInputs(IWriteJournal journal, ISystemIdentity system)
 {
-    private readonly List<(Record Record, long FieldId, decimal Value)> _items = [];
+    /// <summary>CanSee 是輸入者看不看得到這一列所屬模組的欄位；BySystem 是系統寫入（系統身分，或值由系統填入）。</summary>
+    public sealed record Item(Record Record, long FieldId, decimal Value, Func<Field, bool> CanSee, bool BySystem);
+
+    private readonly List<Item> _items = [];
     private int _generation = -1;
 
-    public void Add(Record record, long fieldId, decimal value)
+    public void Add(Record record, long fieldId, decimal value, Func<Field, bool> canSee, bool systemFilled)
     {
         Sync();
         _items.RemoveAll(x => ReferenceEquals(x.Record, record) && x.FieldId == fieldId);
-        _items.Add((record, fieldId, value));
+        _items.Add(new Item(record, fieldId, value, canSee, systemFilled || system.Active));
     }
 
-    public IReadOnlyList<(Record Record, long FieldId, decimal Value)> Items
+    public IReadOnlyList<Item> Items
     {
         get
         {
@@ -70,6 +75,27 @@ public sealed class TraceTotalActivity(IAppRepository apps, IntegrationReconcile
     }
 
     /// <summary>
+    /// 操作者能不能判斷這一列的 <paramref name="field"/> 由不由系統計算（vg1 設計 §7.4）：運作中來源的條件欄位、via 欄位與它指向的模組都看得到，
+    /// 這一列的 via 記錄也在範圍內。沒有條件要判斷（沒有來源，或有來源不設條件）時 true。不能判斷就不列為可手填、手填一律擋，
+    /// 不看條件成不成立。條件的定義本身失效交給 <see cref="LockedAsync"/> 回報。
+    /// </summary>
+    public async Task<bool> CanJudgeAsync(Module target, Field field, IReadOnlyList<TraceTotalSource> active, Func<Field, bool> canSee,
+        IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values, CancellationToken ct)
+    {
+        var mine = active.Where(s => s.TargetFieldId == field.Id).ToList();
+        if (mine.Any(s => s.Where is null)) return true;
+        foreach (var w in mine.Select(s => s.Where!))
+        {
+            if (await TraceTotalCalculator.WhereBrokenAsync(target, w, modules, ct) is not null) continue;
+            if (await filter.OperatorAccessAsync([ConditionOf(w)], target, canSee, forMessage: false, ct) is not { } view
+                || !await filter.ViaInScopeAsync(target, view, values, ct)) return false;
+        }
+        return true;
+    }
+
+    private static ConversionLineWhere ConditionOf(TraceTotalWhere w) => new(w.ViaFieldId, w.FieldId, w.In);
+
+    /// <summary>
     /// 這一列的 <paramref name="field"/> 有沒有適用的運作中來源：true 鎖住、false 可人工改、null 判斷用的欄位失效。
     /// <paramref name="target"/> 是欄位所在模組（已載入區塊與欄位），<paramref name="values"/> 是這一列的值。
     /// </summary>
@@ -82,7 +108,7 @@ public sealed class TraceTotalActivity(IAppRepository apps, IntegrationReconcile
         {
             var w = s.Where!;
             if (await TraceTotalCalculator.WhereBrokenAsync(target, w, modules, ct) is not null) return null;
-            if (await filter.MatchesAsync(new ConversionLineWhere(w.ViaFieldId, w.FieldId, w.In), target, values, ct)) return true;
+            if (await filter.MatchesAsync(ConditionOf(w), target, values, ct)) return true;
         }
         return false;
     }

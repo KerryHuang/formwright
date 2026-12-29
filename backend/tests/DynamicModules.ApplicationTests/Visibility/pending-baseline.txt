@@ -107,7 +107,6 @@ file:Dynamic/RecordService/Commands/UpdateRecord/UpdateRecordHandler.cs
 file:Dynamic/RecordService/Data/RecordReadGate.cs
 file:Dynamic/RecordService/DetailReader.cs
 file:Dynamic/RecordService/Queries/GetLightRecords/GetLightRecordsHandler.cs
-file:Dynamic/RecordService/Queries/GetLineOptions/GetLineOptionsHandler.cs
 file:Dynamic/RecordService/Queries/GetPagedRecords/GetPagedRecordsHandler.cs
 file:Dynamic/RecordService/Queries/GetRecord/GetRecordHandler.cs
 file:Dynamic/RecordService/Queries/GetRecordByHost/GetRecordByHostHandler.cs

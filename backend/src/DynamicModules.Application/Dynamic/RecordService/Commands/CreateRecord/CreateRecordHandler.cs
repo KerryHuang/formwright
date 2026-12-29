@@ -45,8 +45,9 @@ public class CreateRecordHandler(
             mirroredHeader: request.Mirrors ? request.SystemKeys : null);
         if (plan.Failure is { } failure) return failure;
         // 決策 7：明細彙總已依這次的列算好；其他彙總（一般參照）新記錄還沒有子記錄，由 RecordCreator 取空集合的值
-        var (values, errors) = await creator.ValidateAsync(module, perms, request.Values, plan.RollupValues, ct, request.SystemKeys,
+        var (values, errors, denied) = await creator.ValidateAsync(module, perms, request.Values, plan.RollupValues, ct, request.SystemKeys,
             request.Mirrors ? request.SystemKeys : null, requiredMissing: request.RequiredMissing, detailSets: plan.Sets);
+        if (denied is not null) return denied;
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
         // 期間鎖定第一道（s3b 設計 §4.5）：日期落在鎖定期間不能新增（400，鍵為依據欄位）

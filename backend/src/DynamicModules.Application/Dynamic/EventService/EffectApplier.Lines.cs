@@ -37,7 +37,7 @@ public partial class EffectApplier
                 var (each, parentField) = sourceDetails.FirstOrDefault(d => d.Child.Key == line.Each);
                 if (each is null || await Modules.GetByIdAsync(each.Id, includeChildren: true, ct) is not { } eachModule)
                     return (null, ServiceResult.Conflict($"來源沒有明細模組「{line.Each}」", RuleErrorCodes.EffectMissingDetail));
-                var missing = new List<(int Seq, EventEachWhere Where)>();
+                var missing = new List<MissingEach>();
                 var sourceRows = (await Records.ListByRefAsync(parentField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct))
                     .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
                 for (var i = 0; i < sourceRows.Count; i++)
@@ -45,10 +45,10 @@ public partial class EffectApplier
                     var values = RecordService.RecordValueProcessor.Parse(sourceRows[i].ValuesJson);
                     var verdict = await EachWhereAsync(line.EachWhere, eachModule, values, ct);
                     if (verdict is EachVerdict.Skip) continue;
-                    if (verdict is EachVerdict.Missing { } m) { missing.Add((i + 1, m.Where)); continue; }
+                    if (verdict is EachVerdict.Missing { } m) { missing.Add(new MissingEach(i + 1, sourceRows[i].Id, values, m.Where)); continue; }
                     sources.Add((sourceRows[i].Id, values, eachModule));
                 }
-                if (missing.Count > 0) return (null, await EachValueMissingAsync(run, eachModule, missing, ct));
+                if (missing.Count > 0) return (null, await EachValueMissingAsync(run, eachModule, missing, line.EachWhere ?? [], ct));
             }
 
             var fields = lineTarget.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);

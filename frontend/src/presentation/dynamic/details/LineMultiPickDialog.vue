@@ -11,6 +11,7 @@ import { lineOptionCell } from './line-option-cell';
  * 可手選追溯的多選挑選器（s3c K-07，設計 §14）：通用元件，不分模組。手機全螢幕、每列一張卡片附勾選框；
  * 平板表格顯示挑選欄位前 4 欄、桌機全部欄位；底部固定「帶入 N 筆」。已在明細裡的來源列不列出。開啟時讀完全部候選（逐頁）。
  * 已選列連同資料一起保留：改搜尋字後看不到的已選列照樣帶入，按鈕上的筆數就是實際帶入的筆數。
+ * 伺服器說明不能挑（看不到挑選條件）時只顯示原因，先前讀到與已選的列都清掉。
  */
 const props = defineProps<{ modelValue: boolean; url: string; source: string; excluded: string[] }>();
 const emit = defineEmits<{ 'update:modelValue': [open: boolean]; pick: [items: LineOptionItem[]] }>();
@@ -38,6 +39,13 @@ async function load() {
     // 逐頁讀到伺服器回報的總數（每頁上限同伺服器 50）；空頁就停
     for (let p = 1; ; p++) {
       const res = await dynamicApi.lineOptions(props.url, { keyword: keyword.value || undefined, page: p, size: PAGE_SIZE });
+      if (res.reason) {
+        if (mine === seq) {
+          page.value = { items: [], total: 0, columns: [], reason: res.reason };
+          chosen.value = [];
+        }
+        return;
+      }
       first ??= res;
       items.push(...res.items);
       if (items.length >= res.total || !res.items.length) break;
@@ -100,6 +108,7 @@ const cellText = (row: LineOptionItem, key: string) => {
       <q-card-section class="col scroll q-pt-sm">
         <q-linear-progress v-if="loading" indeterminate class="q-mb-sm" />
         <div v-if="failed" class="text-negative">{{ t('dynamic.reference.restricted') }}</div>
+        <div v-else-if="page.reason" class="text-muted line-pick-text" data-testid="line-pick-reason">{{ page.reason }}</div>
         <div v-else-if="!loading && !rows.length" class="text-muted" data-testid="line-pick-empty">{{ t('dynamic.linePick.none') }}</div>
         <template v-else-if="$q.screen.xs">
           <q-checkbox

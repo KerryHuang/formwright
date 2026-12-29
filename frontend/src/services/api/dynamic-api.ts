@@ -453,6 +453,7 @@ async function getBlobFile(url: string, fallbackName: string) {
 /** line-options rows (id, label, pickerFields) become picker items (empty values skipped); records/light pages pass through. */
 function toLightPage(page: LightPage | LineOptionPage): LightPage {
   return {
+    ...(page.reason && { reason: page.reason }),
     total: page.total,
     items: page.items.map((i) => ('label' in i ? { key: i.id, title: [i.label, ...Object.values(i.fields ?? {})].filter(Boolean).join(' · ') } : i)),
   };

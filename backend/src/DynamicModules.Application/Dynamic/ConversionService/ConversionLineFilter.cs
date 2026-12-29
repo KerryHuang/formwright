@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -17,16 +18,19 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// 判斷不到一律不符合（D-10）：via 或條件欄位不存在、停用、型別不對，via 空白、指向的記錄已刪除，條件欄位沒有值、不在選項裡。
 /// 每個請求一份（scoped），同一請求多列指向同一筆記錄時只讀一次。
 /// </summary>
-public class ConversionLineFilter(IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard)
+public class ConversionLineFilter(IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard, ReaderContext reader)
 {
     private readonly Dictionary<(string Module, long Id), IReadOnlyDictionary<string, JsonElement?>?> _targets = new();
-    private readonly Dictionary<(long Module, long Id), (bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values)> _readerTargets = new();
+    private readonly Dictionary<(long Module, long Id, RecordScope Scope), (bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values)> _readerTargets = new();
 
     /// <summary>via 指向的記錄值；null 是判斷不到（找不到、已刪除）。</summary>
     private delegate Task<IReadOnlyDictionary<string, JsonElement?>?> TargetLoader(Field via, long id);
 
     /// <summary>讀者對轉換明細條件的視角（#525）：每個 via 欄位指向的模組與讀者對它的資料範圍。</summary>
-    public sealed record ReaderView(IReadOnlyDictionary<long, (long ModuleId, RecordScope Scope)> Via);
+    public sealed record ReaderView(IReadOnlyDictionary<long, (long ModuleId, RecordScope Scope)> Via)
+    {
+        public static readonly ReaderView NoCondition = new(new Dictionary<long, (long, RecordScope)>());
+    }
 
     /// <summary>
     /// 轉換明細條件（where、anyOf）依賴的欄位讀者是不是都看得到（#525，同分組欄位 K-01 的語意）：明細自己的條件欄位、via 欄位，
@@ -34,19 +38,24 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
     /// 否則依條件篩列會讓「哪幾列出現、能不能轉」透露隱藏的值。欄位不存在或停用同樣回 null（fail closed；定義重驗會先擋）。
     /// 沒有條件時回空視角。D-11 的系統讀取只剩事件與其他不對讀者回應的用途。
     /// </summary>
+    public Task<ReaderView?> ReaderAccessAsync(
+        ConversionLines lines, Module sourceLineModule, EffectivePermissions linePerms, CancellationToken ct) =>
+        ReaderAccessAsync([.. lines.Where is { } w ? [w] : Array.Empty<ConversionLineWhere>(), .. lines.AnyOf ?? []], sourceLineModule, linePerms.CanSee, ct);
+
+    /// <summary>同上，直接給條件（手選來源明細，vg1 設計 §7.3）；<paramref name="canSee"/> 是讀者看不看得到明細模組的欄位。</summary>
     public async Task<ReaderView?> ReaderAccessAsync(
-        ConversionLines lines, Module sourceLineModule, EffectivePermissions linePerms, CancellationToken ct)
+        IReadOnlyList<ConversionLineWhere> conditions, Module sourceLineModule, Func<Field, bool> canSee, CancellationToken ct)
     {
         var via = new Dictionary<long, (long, RecordScope)>();
-        foreach (var where in (lines.Where is { } w ? [w] : Array.Empty<ConversionLineWhere>()).Concat(lines.AnyOf ?? []))
+        foreach (var where in conditions)
         {
             if (where.ViaFieldId is not { } viaId)
             {
-                if (ActiveField(sourceLineModule, where.FieldId) is not { } own || !linePerms.CanSee(own)) return null;
+                if (ActiveField(sourceLineModule, where.FieldId) is not { } own || !canSee(own)) return null;
                 continue;
             }
             if (ActiveField(sourceLineModule, viaId) is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } target } viaField
-                || !linePerms.CanSee(viaField)) return null;
+                || !canSee(viaField)) return null;
             var owner = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
             if (!owner.IsReadable()
                 || (await guard.AuthorizeAsync(owner, PermissionAction.Read, ct)).Permissions is not { } ownerPerms
@@ -54,6 +63,26 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
             via[viaId] = (owner.Id, ownerPerms.Records);
         }
         return new ReaderView(via);
+    }
+
+    /// <summary>
+    /// 同 <see cref="ReaderAccessAsync(IReadOnlyList{ConversionLineWhere}, Module, Func{Field, bool}, CancellationToken)"/>，但讀者是原操作者
+    /// （寫入階段、事件途中可能正以系統身分執行，vg1 設計 §7.4、§7.5）；身分不明回 null。
+    /// </summary>
+    public Task<ReaderView?> OperatorAccessAsync(
+        IReadOnlyList<ConversionLineWhere> conditions, Module sourceLineModule, Func<Field, bool> canSee, bool forMessage, CancellationToken ct) =>
+        reader.ReadAsync(forMessage, () => ReaderAccessAsync(conditions, sourceLineModule, canSee, ct));
+
+    /// <summary>這一列每個有值的 via 指向的記錄都在讀者的資料範圍內；不看條件成不成立，也不論那筆記錄是否已刪除。</summary>
+    public async Task<bool> ViaInScopeAsync(
+        Module sourceLineModule, ReaderView view, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct)
+    {
+        foreach (var (viaId, (moduleId, scope)) in view.Via)
+        {
+            if (ActiveField(sourceLineModule, viaId) is not { } via || RefId(lineValues, via.Key) is not { } id) continue;
+            if (!(await ReaderTargetAsync(moduleId, id, scope, ct)).InScope) return false;
+        }
+        return true;
     }
 
     /// <summary>
@@ -65,14 +94,17 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
     public async Task<bool?> ReaderMatchesAsync(
         ConversionLines lines, Module sourceLineModule, ReaderView view, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct)
     {
-        foreach (var (viaId, (moduleId, scope)) in view.Via)
-        {
-            if (ActiveField(sourceLineModule, viaId) is not { } via || RefId(lineValues, via.Key) is not { } id) continue;
-            if (!(await ReaderTargetAsync(moduleId, id, scope, ct)).InScope) return null;
-        }
-        return await LineMatchesAsync(lines, sourceLineModule, lineValues, async (via, id) =>
-            view.Via.TryGetValue(via.Id, out var v) && await ReaderTargetAsync(v.ModuleId, id, v.Scope, ct) is { InScope: true } t ? t.Values : null);
+        if (!await ViaInScopeAsync(sourceLineModule, view, lineValues, ct)) return null;
+        return await LineMatchesAsync(lines, sourceLineModule, lineValues, ReaderLoader(view, ct));
     }
+
+    /// <summary>單一條件依讀者視角判斷（手選來源明細）；呼叫端要先以 <see cref="ViaInScopeAsync"/> 確認範圍。</summary>
+    public Task<bool> ReaderMatchesAsync(
+        ConversionLineWhere where, Module sourceLineModule, ReaderView view, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct) =>
+        MatchesAsync(where, sourceLineModule, lineValues, ReaderLoader(view, ct));
+
+    private TargetLoader ReaderLoader(ReaderView view, CancellationToken ct) => async (via, id) =>
+        view.Via.TryGetValue(via.Id, out var v) && await ReaderTargetAsync(v.ModuleId, id, v.Scope, ct) is { InScope: true } t ? t.Values : null;
 
     /// <param name="sourceLineModule">來源明細模組（要已載入區塊與欄位）。</param>
     public async Task<bool> MatchesAsync(
@@ -138,11 +170,11 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
     private async Task<(bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values)> ReaderTargetAsync(
         long moduleId, long id, RecordScope scope, CancellationToken ct)
     {
-        if (_readerTargets.TryGetValue((moduleId, id), out var cached)) return cached;
+        if (_readerTargets.TryGetValue((moduleId, id, scope), out var cached)) return cached;
         var result = (await records.ListInScopeAsync(moduleId, [id], scope, ct)) is [var row]
             ? (true, row.DeleteFlag ? null : (IReadOnlyDictionary<string, JsonElement?>)RecordValueProcessor.Parse(row.ValuesJson))
             : (false, null);
-        _readerTargets[(moduleId, id)] = result;
+        _readerTargets[(moduleId, id, scope)] = result;
         return result;
     }
 

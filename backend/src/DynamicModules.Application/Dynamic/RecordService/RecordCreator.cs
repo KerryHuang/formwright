@@ -23,7 +23,8 @@ public class RecordCreator(
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（明細彙總）；沒給的一般參照彙總取空集合的值（第 6 階段 R13）。</param>
     /// <param name="copiedAsIs">照原分錄鏡像過來的欄位鍵（沖銷）：不重驗上層過濾。</param>
     /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵。</param>
-    public async Task<(Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors)> ValidateAsync(
+    /// <returns>Denied 有值時整個請求要直接回它（403，操作者看不到手選來源的條件），不能當成欄位錯誤。</returns>
+    public async Task<(Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors, ServiceResult? Denied)> ValidateAsync(
         Module module, EffectivePermissions perms, IReadOnlyDictionary<string, JsonElement?> input,
         IReadOnlyDictionary<string, JsonElement?>? rollupValues, CancellationToken ct, IReadOnlySet<string>? extraSystemKeys = null,
         IReadOnlySet<string>? copiedAsIs = null, ISet<string>? requiredMissing = null, IReadOnlyList<DetailSet>? detailSets = null)
@@ -37,8 +38,9 @@ public class RecordCreator(
         var filled = new Dictionary<string, JsonElement?>(input);
         var picked = await linePick.ApplyAsync(module, null, filled, null, extraSystemKeys, mirror: copiedAsIs is not null,
             RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct, canSee: perms.CanSee);
+        if (picked.Denied) return (filled, [], picked.Result);
         if (picked.Error is { } pickError)
-            return (filled, new Dictionary<string, string[]> { [picked.ErrorKey!] = [pickError.Resolve(messages, locale.Current)] });
+            return (filled, new Dictionary<string, string[]> { [picked.ErrorKey!] = [pickError.Resolve(messages, locale.Current)] }, null);
         var refHidden = new HashSet<long>(hidden.FieldIds);
         refHidden.UnionWith(picked.DerivedReferenceIds);
         var validRefKeys = await refs.ValidKeysAsync(module, filled, null, ct, refHidden);
@@ -62,7 +64,7 @@ public class RecordCreator(
         var beforeLookup = FromUserFields.FeedsLookup(module) ? new Dictionary<string, JsonElement?>(filled) : null;
         var looked = await lookupFill.ApplyAsync(module, filled, null, null, null, noLookup, writable, ct);
         var fromUserResult = await fromUser.ApplyAsync(module, filled, null, validRefKeys, perms.Frozen, ct);
-        if (fromUserResult.Errors.Count > 0) return (filled, fromUserResult.Errors);
+        if (fromUserResult.Errors.Count > 0) return (filled, fromUserResult.Errors, null);
         validRefKeys = fromUserResult.ValidRefKeys;
         systemKeys.UnionWith(fromUserResult.SystemKeys);
         if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
@@ -85,7 +87,7 @@ public class RecordCreator(
         await scaleCheck.AddErrorsAsync(module, result.values, null, null, copiedAsIs, result.errors, ct);
         foreach (var (key, messages) in (await workflow.CheckAsync(module, 0, null, result.values, ct)).Errors) result.errors[key] = messages;
         CopiedHidden.MaskErrors(result.errors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
-        return result;
+        return (result.values, result.errors, null);
     }
 
     private static HashSet<string> SystemKeysOfRequest(IReadOnlySet<string>? extra, IEnumerable<string> derived) =>

@@ -53,7 +53,8 @@ public class MasterSeedRecords(
                     ? JsonSerializer.SerializeToElement($"opt_{bindings.Options[Qualify(seed.Module, value!.GetValue<string>())]}")
                     : JsonSerializer.SerializeToElement(value);
             }
-            var (values, errors) = await creator.ValidateAsync(module, PermissionResolver.ForSystemAdmin(), input, null, ct);
+            var (values, errors, denied) = await creator.ValidateAsync(module, PermissionResolver.ForSystemAdmin(), input, null, ct);
+            if (denied is not null) return denied;
             if (errors.Count > 0)
                 return ServiceResult.Conflict(MessageRef.Of(MessageText.AppSeedRecordInvalid, seed.Module, i + 1,
                     string.Join("；", errors.SelectMany(e => e.Value))));

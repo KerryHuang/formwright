@@ -23,8 +23,11 @@ public record GetLineOptionsRequest(long FieldId, string? Keyword, int Page, int
 public record LineOptionItem(string Id, string Label, string HeaderId, IReadOnlyDictionary<string, string> Fields,
     IReadOnlyDictionary<string, JsonElement?>? Defaults = null);
 
-/// <summary>Columns（s3c K-07）：Fields 各鍵的欄名，依 pickerFields 順序，多選挑選器的表格標題用。</summary>
-public record LineOptionPage(IReadOnlyList<LineOptionItem> Items, int Total, IReadOnlyList<LineOptionColumn>? Columns = null);
+/// <summary>
+/// Columns（s3c K-07）：Fields 各鍵的欄名，依 pickerFields 順序，多選挑選器的表格標題用。
+/// Reason：呼叫者看不到挑選條件而不給清單的原因（vg1 設計 §7.3），前端直接顯示；其他情況 null。
+/// </summary>
+public record LineOptionPage(IReadOnlyList<LineOptionItem> Items, int Total, IReadOnlyList<LineOptionColumn>? Columns = null, string? Reason = null);
 
 /// <summary>Format：金額與數字結果的計算欄位的型別與位數設定，前端用和記錄清單、詳情同一個格式化（千分位、有位數來源時不補零，s3c6 走查 r2、I-69）；其他欄位為 null、照 Fields 的文字顯示。</summary>
 public record LineOptionColumn(string Key, Domain.ValueObjects.I18nText Label, LineOptionFormat? Format = null);
@@ -38,7 +41,7 @@ public record LineOptionFormat(FieldType Type, int? Scale, string? ResultType, b
 /// 候選判斷與寫入驗證同一份（<see cref="LinePickSelector"/>）。size 預設 20、上限 50（同 records/light），page 從 1 起。
 /// </summary>
 public class GetLineOptionsHandler(
-    IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard, LinePickSelector selector,
+    IModuleRepository modules, IAppRepository apps, IDynamicAccessGuard guard, LinePickSelector selector,
     ReferenceResolver resolver, IPermissionRepository permissions, PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale,
     Common.Localization.IMessageCatalog messages, IntegrationReconciler reconciler)
     : IRequestHandler<GetLineOptionsRequest, ServiceResult>
@@ -72,6 +75,8 @@ public class GetLineOptionsHandler(
         var size = request.Size <= 0 ? GetLightRecordsHandler.DefaultSize : Math.Min(request.Size, GetLightRecordsHandler.MaxSize);
         if (await selector.ScopeAsync(field, asSystem: false, ct) is not { } scope)
             return ServiceResult.Success(new LineOptionPage([], 0));
+        if (scope.ConditionHidden)
+            return ServiceResult.Success(new LineOptionPage([], 0, Reason: messages.Get(requestLocale.Current, MessageText.LinePickConditionHidden)));
         var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
         var mine = field.Config.LinePick!.Match is { Count: > 0 } match
             ? match.ToDictionary(m => m.EqFieldId, m => request.Match?.GetValueOrDefault($"f_{m.EqFieldId}") is { Length: > 0 } v ? v : null)
@@ -87,9 +92,8 @@ public class GetLineOptionsHandler(
         var userNames = shown.Any(f => f.Type == FieldType.User)
             ? (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, u => u.DisplayName)
             : new Dictionary<string, string>();
-        var lineRows = shown.Any(f => f.Type == FieldType.Reference) && slice.Count > 0
-            ? await records.ListByIdsAsync(scope.LineModule.Id, slice.Select(c => c.Id).ToList(), ct)
-            : [];
+        // 參照的顯示文字沿用判斷候選時讀到的那份列值，不用 id 重讀（vg1 設計 §7.3）：重讀會帶出判斷之後才改的值
+        IReadOnlyList<Record> lineRows = shown.Any(f => f.Type == FieldType.Reference) ? slice.Select(c => c.Row).ToList() : [];
         var refs = lineRows.Count > 0 ? await resolver.ResolveAsync(scope.LineModule, scope.LinePerms!, lineRows, ct) : null;
 
         var defaults = (field.Config.LinePick!.Defaults ?? [])

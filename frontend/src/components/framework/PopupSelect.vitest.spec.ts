@@ -122,6 +122,16 @@ describe('PopupSelect', () => {
     w.unmount();
   });
 
+  it('VG-40：伺服器說明看不到挑選條件時顯示原因，不寫「沒有可選的列」', async () => {
+    const reason = '沒有挑選條件欄位的檢視權限，無法選取來源明細';
+    light.mockResolvedValue({ items: [], total: 0, reason });
+    const w = mountSelect({ linePick: true });
+    await openDialog(w);
+    expect(document.body.querySelector('[data-testid="popup-empty"]')?.textContent).toBe(reason);
+    expect(dialogText()).not.toContain(zhTW.dynamic.reference.lineEmpty);
+    w.unmount();
+  });
+
   it('clear emits null', async () => {
     const w = mountSelect({ modelValue: 1 });
     await openDialog(w);

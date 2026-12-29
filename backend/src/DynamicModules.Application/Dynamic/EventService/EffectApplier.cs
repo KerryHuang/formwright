@@ -122,7 +122,7 @@ public partial class EffectApplier(
 
         // $row 寫的追溯欄位：已有未刪除、不在取消類的目標指向這一列就略過（補連動前生管已手動挑列，T-31）
         var rowField = (fx.Set ?? []).FirstOrDefault(x => x.From is { Row: true, Side: "line" })?.To;
-        var missing = new List<(int Seq, EventEachWhere Where)>();
+        var missing = new List<MissingEach>();
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -135,13 +135,13 @@ public partial class EffectApplier(
             if (verdict is EachVerdict.Missing { } m)
             {
                 if (lenient) { planned.Add(new PlannedLine(row.Id, values, childModule)); continue; }
-                missing.Add((i + 1, m.Where));
+                missing.Add(new MissingEach(i + 1, row.Id, values, m.Where));
                 continue;
             }
             if (rowField is { } traceField && await TracedAsync(target, traceField, row.Id, ct)) continue;
             planned.Add(new PlannedLine(row.Id, values, childModule));
         }
-        if (missing.Count > 0) return (planned, await EachValueMissingAsync(run, childModule, missing, ct));
+        if (missing.Count > 0) return (planned, await EachValueMissingAsync(run, childModule, missing, fx.EachWhere ?? [], ct));
         return (planned, null);
     }
 
@@ -334,7 +334,7 @@ public partial class EffectApplier(
     {
         foreach (var w in eachWhere ?? [])
         {
-            var match = await lineFilter.EvaluateAsync(new ConversionLineWhere(w.ViaFieldId, w.FieldId, w.OptionIds) { Is = w.Is }, lineModule, values, ct);
+            var match = await lineFilter.EvaluateAsync(ConditionOf(w), lineModule, values, ct);
             if (match is null) return w.FailsOnEmpty ? new EachVerdict.Missing(w) : new EachVerdict.Skip();
             if (match is false) return new EachVerdict.Skip();
         }
@@ -348,10 +348,18 @@ public partial class EffectApplier(
         return false;
     }
 
-    /// <summary>409 EventEachValueMissing：{0} 自動動作名稱、{1}「表頭標題 #列次」（最多 20 列）、{2} 第一個判斷不到的條件「{模組}的「{欄位}」」。</summary>
-    private async Task<ServiceResult> EachValueMissingAsync(EffectRun run, Module lineModule, List<(int Seq, EventEachWhere Where)> missing, CancellationToken ct)
+    /// <summary>逐列條件判斷不到的一列：Seq 是列次，Where 是第一個判斷不到的條件。</summary>
+    private sealed record MissingEach(int Seq, long RowId, IReadOnlyDictionary<string, JsonElement?> Values, EventEachWhere Where);
+
+    /// <summary>
+    /// 409 EventEachValueMissing：{0} 自動動作名稱、{1}「表頭標題 #列次」（最多 20 列）、{2} 第一個判斷不到的條件「{模組}的「{欄位}」」。
+    /// 任一列不能對操作者揭露（vg1 設計 §7.5）時整組改用通用句，錯誤代碼不變。
+    /// </summary>
+    private async Task<ServiceResult> EachValueMissingAsync(
+        EffectRun run, Module lineModule, List<MissingEach> missing, IReadOnlyList<EventEachWhere> eachWhere, CancellationToken ct)
     {
-        var title = (await records.GetAsync(run.SourceRecordId, ct))?.Title ?? run.SourceRecordId.ToString(CultureInfo.InvariantCulture);
+        if (await DisclosableTitleAsync(run, lineModule, missing, eachWhere, ct) is not { } title)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.EventEachValueMissingHidden, run.Event.NameI18n), MessageText.EventEachValueMissing);
         var parts = missing.Take(TraceService.TraceMessages.MaxListed).Select(m => MessageRef.Literal($"{title} #{m.Seq}")).ToList();
         if (missing.Count > TraceService.TraceMessages.MaxListed) parts.Add(MessageRef.Of(MessageText.TraceListMore, missing.Count));
         var where = missing[0].Where;
@@ -364,6 +372,25 @@ public partial class EffectApplier(
             MessageRef.Of(MessageText.EventEachValueMissing, run.Event.NameI18n, new MessageJoin(MessageText.ListSeparator, parts), fieldRef),
             MessageText.EventEachValueMissing);
     }
+
+    /// <summary>
+    /// 每一列缺值的原因都能對操作者揭露時回來源單據的標題，否則 null：來源單據與那些列看得到、整組條件的欄位都看得到、via 記錄都在範圍內。
+    /// 看整組條件而不只看缺的那個：前面的條件成不成立會決定哪一列、哪個條件被列出。
+    /// </summary>
+    private async Task<string?> DisclosableTitleAsync(
+        EffectRun run, Module lineModule, List<MissingEach> missing, IReadOnlyList<EventEachWhere> eachWhere, CancellationToken ct)
+    {
+        if (await records.GetAsync(run.SourceRecordId, ct) is not { } source
+            || (await gate.SeeForMessageAsync(run.SourceModule, source, ct))?.Title is not { } title
+            || await gate.OpenForMessageAsync(lineModule, ct) is not { } lines) return null;
+        if ((await lines.ByIdsAsync(missing.Select(m => m.RowId).ToList(), ct)).Values.Any(r => r.State != Common.Visibility.LookupState.Visible)) return null;
+        if (await lineFilter.OperatorAccessAsync(eachWhere.Select(ConditionOf).ToList(), lineModule, lines.CanSee, forMessage: true, ct) is not { } view) return null;
+        foreach (var m in missing)
+            if (!await lineFilter.ViaInScopeAsync(lineModule, view, m.Values, ct)) return null;
+        return title;
+    }
+
+    private static ConversionLineWhere ConditionOf(EventEachWhere w) => new(w.ViaFieldId, w.FieldId, w.OptionIds) { Is = w.Is };
 
     /// <summary>
     /// 變更調和（s2f §6.3）用：以指定的來源表頭（<paramref name="run"/>.Source）與明細列算效果 set 的值；求值錯誤轉成 409（同 update 效果），

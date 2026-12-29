@@ -84,7 +84,6 @@ Dynamic/RecordService/DetailReader.cs	pending	U3	單筆回應的明細
 Dynamic/RecordService/DetailWriter.cs	execute	-	明細的寫入
 Dynamic/RecordService/IndexBackfillJob.cs	execute	-	索引回填
 Dynamic/RecordService/Queries/GetLightRecords/GetLightRecordsHandler.cs	pending	U4	參照下拉
-Dynamic/RecordService/Queries/GetLineOptions/GetLineOptionsHandler.cs	pending	U4	手選清單
 Dynamic/RecordService/Queries/GetPagedRecords/GetPagedRecordsHandler.cs	pending	U3	記錄清單
 Dynamic/RecordService/Queries/GetRecord/GetRecordHandler.cs	pending	U3	單筆讀取
 Dynamic/RecordService/Queries/GetRecordByHost/GetRecordByHostHandler.cs	pending	U3	擴充模組單筆讀取

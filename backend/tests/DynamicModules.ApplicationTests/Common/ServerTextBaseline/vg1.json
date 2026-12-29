@@ -28,5 +28,17 @@
     "en-US": "\"{0}\" was not written",
     "th": "\"{0}\" ไม่ได้ถูกบันทึก",
     "vi": "\"{0}\" không được ghi"
+  },
+  "LinePickConditionHidden": {
+    "zh-TW": "沒有挑選條件欄位的檢視權限，無法選取來源明細",
+    "en-US": "You do not have permission to view the fields used to filter source lines, so none can be selected",
+    "th": "คุณไม่มีสิทธิ์ดูฟิลด์ที่ใช้เป็นเงื่อนไขการเลือก จึงเลือกรายการต้นทางไม่ได้",
+    "vi": "Bạn không có quyền xem các trường dùng làm điều kiện chọn nên không thể chọn dòng nguồn"
+  },
+  "EventEachValueMissingHidden": {
+    "zh-TW": "自動動作「{0}」無法執行：有資料沒有設定，請洽管理員",
+    "en-US": "Automation \"{0}\" cannot run: some data is not set; contact your administrator",
+    "th": "การทำงานอัตโนมัติ \"{0}\" ทำงานไม่ได้: มีข้อมูลที่ยังไม่ได้ตั้งค่า กรุณาติดต่อผู้ดูแลระบบ",
+    "vi": "Không thể chạy tự động hóa \"{0}\": có dữ liệu chưa được thiết lập, hãy liên hệ quản trị viên"
   }
 }

@@ -28,6 +28,9 @@ public sealed class DetailRowChange(Record? record, IReadOnlyDictionary<string, 
     /// <summary>履約欄位的人工輸入（欄位 Id → 輸入值，s2e §4.4）：和保存值不同才有；寫入後交給 <see cref="TraceService.TraceTotalInputs"/>。</summary>
     public Dictionary<long, decimal>? TraceInputs { get; init; }
 
+    /// <summary>值由系統填入的欄位鍵（單據轉換）：這些履約輸入不算人工輸入。</summary>
+    public IReadOnlySet<string>? SystemKeys { get; init; }
+
     /// <summary>這一列的子表（s2g5 C-05）：明細模組有自己的明細時才有；列寫入（有 Id）之後才套用。</summary>
     public DetailPlan? Sub { get; set; }
 }
@@ -281,6 +284,7 @@ public class DetailWriter(
         var picked = await linePick.ApplyAsync(set.Child, record?.Id, input, previous, row.SystemKeys, mirrors,
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct,
             headerOf ?? (parentRecord is null ? null : () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(RecordValueProcessor.Parse(parentRecord.ValuesJson))), set.Permissions.CanSee);
+        if (picked.Denied) return picked.Result;   // 看不到挑選條件：整個請求 403（vg1 設計 §7.3）
         if (picked.Error is { } pickError)
         {
             errors[prefix + picked.ErrorKey] = [pickError.Resolve(messages, locale.Current)];
@@ -356,7 +360,7 @@ public class DetailWriter(
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         var change = new DetailRowChange(record, previous, values)
         {
-            TraceInputs = TraceInputsOf(set.Child, typed, previous, set.Permissions, userIds),
+            TraceInputs = TraceInputsOf(set.Child, typed, previous, set.Permissions, userIds), SystemKeys = row.SystemKeys,
             Sub = sub
         };
         set.Changes.Add(change);
@@ -481,7 +485,8 @@ public class DetailWriter(
                     change.Record = record;
                 }
                 else history.Updated(record, set.Child, change.Before, values);
-                foreach (var (fieldId, input) in change.TraceInputs ?? []) traceInputs.Add(record, fieldId, input);
+                foreach (var (fieldId, input) in change.TraceInputs ?? [])
+                    traceInputs.Add(record, fieldId, input, set.Permissions.CanSee, change.SystemKeys?.Contains($"f_{fieldId}") == true);
             }
         // 子表（s2g5 C-05）：明細列先存檔取得 Id，子表列才能指向它；失敗時 TransactionBehavior 一起回滾
         var withSub = plan.Sets.SelectMany(s => s.Changes).Where(c => c.Sub is { } sub && sub.Sets.Any(x => x.Changes.Count > 0) && c.Record is not null).ToList();

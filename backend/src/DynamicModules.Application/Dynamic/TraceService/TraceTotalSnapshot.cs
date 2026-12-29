@@ -108,15 +108,18 @@ public sealed class TraceTotalSnapshot(
                     var baseBefore = baselines.GetValueOrDefault((id, field.Id));
                     var baseAfter = baseBefore;
                     var input = typed.LastOrDefault(i => i.Record.Id == id && i.FieldId == field.Id);
-                    var hasInput = input.Record is not null;
-                    if (hasInput)
+                    var hasInput = input is not null;
+                    if (input is not null)
                     {
                         if (!field.Config.TraceTotal!.AllowsBaseline)
                             return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.NotManual(field)));
                         active ??= await activity.ActiveSourcesAsync(all, ct);
                         // 適用條件看這一列寫入後的值（s2e §4.12）；判斷用的欄位失效 → 409（不當不符合：那是放寬）
                         var rowValues = merged.TryGetValue(id, out var entry)
-                            ? TraceTotalCalculator.AfterOf(entry).Values : RecordValueProcessor.Parse(input.Record!.ValuesJson);   // hasInput 已確認非 null
+                            ? TraceTotalCalculator.AfterOf(entry).Values : RecordValueProcessor.Parse(input.Record.ValuesJson);
+                        // 人工輸入而操作者判斷不了條件（vg1 設計 §7.4）：不論條件成不成立都擋，在看條件與合計之前
+                        if (!input.BySystem && !await activity.CanJudgeAsync(module, field, active, input.CanSee, rowValues, ct))
+                            return new TraceTotalView([], [], HiddenReason.Conflict());
                         switch (await activity.LockedAsync(module, field, active, rowValues, ct))
                         {
                             case null: return new TraceTotalView([], [], TraceTotalMessages.DependencyBroken(TraceTotalMessages.BrokenMissing));
@@ -126,7 +129,7 @@ public sealed class TraceTotalSnapshot(
                         baseAfter = input.Value - sourcesAfter;
                         if (baseAfter < 0)
                         {
-                            var shown = (await gate.SeeForMessageAsync(module, input.Record!, ct))?.Disclose(sourcesAfter, field) ?? default;
+                            var shown = (await gate.SeeForMessageAsync(module, input.Record, ct))?.Disclose(sourcesAfter, field) ?? default;
                             return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.BelowSources(field, shown)));
                         }
                     }

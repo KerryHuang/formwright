@@ -383,6 +383,14 @@ describe('dynamicApi.light (line-options)', () => {
     expect(page.items[0].title).toBe('SO-001 #1 · 軸承座 · 20');
   });
 
+  it('VG-40：看不到挑選條件的原因跟著帶出來', async () => {
+    http.defaults.adapter = async (config) => ({
+      data: { items: [], total: 0, reason: '沒有挑選條件欄位的檢視權限，無法選取來源明細' }, status: 200, statusText: 'OK', headers: {}, config,
+    });
+    expect(await dynamicApi.light('/fields/9/line-options', { page: 1, size: 10 }))
+      .toEqual({ items: [], total: 0, reason: '沒有挑選條件欄位的檢視權限，無法選取來源明細' });
+  });
+
   it('keeps records/light pages as they are', async () => {
     http.defaults.adapter = async (config) => ({
       data: { items: [{ key: '1', title: '嵐岳精密' }], total: 1 }, status: 200, statusText: 'OK', headers: {}, config,

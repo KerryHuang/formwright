@@ -145,10 +145,10 @@ public class CoreTwoLinePickTests : IDisposable
 
     /// <summary>
     /// §12 權限（修正輪必修 1）：match 比對的來源欄位呼叫者看不到時，不能拿自己傳的值逐值探測（候選 ID 與標題會洩漏隱藏值），
-    /// 挑選清單沒有候選、寫入時同一條判斷拒絕（fail closed）。
+    /// 挑選清單沒有候選並說明原因、寫入時同一條判斷回 403（vg1 V3；fail closed）。
     /// </summary>
     [Fact]
-    public async Task Match_on_hidden_source_field_lists_nothing_and_write_400()
+    public async Task Match_on_hidden_source_field_lists_nothing_and_write_403()
     {
         var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package(), System.Text.Encoding.UTF8, "application/json"));
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
@@ -176,6 +176,7 @@ public class CoreTwoLinePickTests : IDisposable
         var page = await JsonOf(await sales.GetAsync(url));
         page.GetProperty("total").GetInt32().Should().Be(0, "客戶欄位看不到，不能用 match 探測它的值");
         page.GetProperty("items").GetArrayLength().Should().Be(0);
+        page.GetProperty("reason").GetString().Should().Be("沒有挑選條件欄位的檢視權限，無法選取來源明細");
         var bad = await sales.PostAsJsonAsync($"{Base}/modules/c2p-bill/records", new
         {
             values = new Dictionary<string, object> { [await Key("bill", "no")] = "B1", [await Key("bill", "cust")] = "甲" },
@@ -184,7 +185,7 @@ public class CoreTwoLinePickTests : IDisposable
                 ["c2p-bline"] = [new { values = new Dictionary<string, object> { [src] = line, [await Key("bline", "qty")] = 1 } }]
             }
         });
-        bad.StatusCode.Should().Be(HttpStatusCode.BadRequest, await bad.Content.ReadAsStringAsync());
+        bad.StatusCode.Should().Be(HttpStatusCode.Forbidden, await bad.Content.ReadAsStringAsync());
         (await JsonOf(await _admin.GetAsync(url))).GetProperty("total").GetInt32().Should().Be(1, "admin 看得到，照常列出");
     }
 }

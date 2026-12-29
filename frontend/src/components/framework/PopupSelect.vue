@@ -128,7 +128,7 @@ const isPicked = (item: LightItem) => (props.multiple ? picked.value : current.v
           <q-item-section v-if="isPicked(i)" side><q-icon name="check" /></q-item-section>
         </q-item>
         <q-item v-if="!items.length && !blocked">
-          <q-item-section class="text-muted">{{ isError ? t('dynamic.reference.restricted') : linePick ? t('dynamic.reference.lineEmpty') : t('dynamic.reference.empty') }}</q-item-section>
+          <q-item-section class="text-muted" data-testid="popup-empty">{{ data?.reason ? data.reason : isError ? t('dynamic.reference.restricted') : linePick ? t('dynamic.reference.lineEmpty') : t('dynamic.reference.empty') }}</q-item-section>
         </q-item>
       </q-list>
       <q-card-section v-if="pageCount > 1 && !blocked" class="flex flex-center">

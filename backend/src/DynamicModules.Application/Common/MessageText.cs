@@ -100,6 +100,7 @@ public static class MessageText
         // 看不到原因時的通用句（vg1 設計 §7.6）
         ConversionUnavailable = nameof(ConversionUnavailable), ConvertReferenceDropped = nameof(ConvertReferenceDropped),
         EventActionUnavailable = nameof(EventActionUnavailable), DataFeedSkipHidden = nameof(DataFeedSkipHidden), DataFeedRowSkipped = nameof(DataFeedRowSkipped),
+        LinePickConditionHidden = nameof(LinePickConditionHidden), EventEachValueMissingHidden = nameof(EventEachValueMissingHidden),
         // 結構、被引用後鎖轉移、複製記錄（s4p2 K-02～K-04）
         TransitionLockedByReference = nameof(TransitionLockedByReference),
         RecordCopyNotAllowed = nameof(RecordCopyNotAllowed), StructureCycle = nameof(StructureCycle), StructureTooDeep = nameof(StructureTooDeep),
@@ -1286,6 +1287,10 @@ public static class MessageText
             "มีข้อมูลบางส่วนไม่ได้ถูกบันทึก คุณไม่มีสิทธิ์ดูรายละเอียด", "Có dữ liệu không được ghi; bạn không có quyền xem chi tiết"),
         [DataFeedRowSkipped] = ("「{0}」沒有寫入", "\"{0}\" was not written",
             "\"{0}\" ไม่ได้ถูกบันทึก", "\"{0}\" không được ghi"),
+        [LinePickConditionHidden] = ("沒有挑選條件欄位的檢視權限，無法選取來源明細", "You do not have permission to view the fields used to filter source lines, so none can be selected",
+            "คุณไม่มีสิทธิ์ดูฟิลด์ที่ใช้เป็นเงื่อนไขการเลือก จึงเลือกรายการต้นทางไม่ได้", "Bạn không có quyền xem các trường dùng làm điều kiện chọn nên không thể chọn dòng nguồn"),
+        [EventEachValueMissingHidden] = ("自動動作「{0}」無法執行：有資料沒有設定，請洽管理員", "Automation \"{0}\" cannot run: some data is not set; contact your administrator",
+            "การทำงานอัตโนมัติ \"{0}\" ทำงานไม่ได้: มีข้อมูลที่ยังไม่ได้ตั้งค่า กรุณาติดต่อผู้ดูแลระบบ", "Không thể chạy tự động hóa \"{0}\": có dữ liệu chưa được thiết lập, hãy liên hệ quản trị viên"),
         [TransitionLockedByReference] = ("「{0}」已經被「{1}」使用，不能改成「{2}」", "\"{0}\" is already used by {1}, so it cannot be changed to \"{2}\"",
             "\"{0}\" ถูกใช้โดย {1} แล้ว จึงเปลี่ยนเป็น \"{2}\" ไม่ได้", "\"{0}\" đã được {1} sử dụng nên không thể chuyển sang \"{2}\""),
         [RecordCopyNotAllowed] = ("這個模組不能複製", "Records in this module cannot be copied", "คัดลอกระเบียนในโมดูลนี้ไม่ได้", "Không thể sao chép bản ghi của module này"),

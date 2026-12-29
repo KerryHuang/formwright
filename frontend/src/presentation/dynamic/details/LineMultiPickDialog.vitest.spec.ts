@@ -51,6 +51,33 @@ describe('LineMultiPickDialog', () => {
     w.unmount();
   });
 
+  /** VG-40：任一頁回了原因，就只顯示原因，先前讀到與已選的列都清掉、不能帶入。 */
+  it.each([1, 2])('shows only the reason when page %i says the condition is hidden', async (hiddenPage) => {
+    const reason = '沒有挑選條件欄位的檢視權限，無法選取來源明細';
+    const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+    const w = mount(LineMultiPickDialog, {
+      props: { modelValue: true, url: '/fields/1/line-options', source: '來源明細', excluded: [] },
+      global: { plugins: [[quasar.Quasar, { components: quasar }], i18n] },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    (document.querySelector('[data-testid="line-pick-row-11"]') as HTMLElement).click();
+    await flushPromises();
+    const bring = document.querySelector('[data-testid="line-pick-bring"]') as HTMLButtonElement;
+    expect(bring.disabled).toBe(false);
+
+    api.lineOptions.mockImplementation(async (_url, q) =>
+      q.page === hiddenPage ? { items: [], total: 0, reason } : { items: [item('11')], total: 2, columns: [] });
+    w.findComponent(quasar.QInput).vm.$emit('update:modelValue', 'y');
+    await new Promise((r) => setTimeout(r, 350));
+    await flushPromises();
+    expect(document.querySelector('[data-testid="line-pick-reason"]')?.textContent).toBe(reason);
+    expect(document.querySelector('[data-testid="line-pick-empty"]')).toBeNull();
+    expect(document.querySelector('[data-testid^="line-pick-row-"]')).toBeNull();
+    expect(bring.disabled).toBe(true);
+    w.unmount();
+  });
+
   /** s3c6 走查 r2：單價欄不顯示 85.000000，照記錄清單的金額格式（千分位、有位數來源時不補零）。 */
   it('shows amount columns with the same formatting as the record list', async () => {
     api.lineOptions.mockResolvedValue({
