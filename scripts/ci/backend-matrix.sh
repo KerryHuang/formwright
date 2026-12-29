@@ -3,7 +3,7 @@
 #   light ：一般分支。DomainTests、ApplicationTests（不含產生 Demo 資料的測試），WebAPITests 只編譯：
 #           輕量範圍沒有別的 job 參照 WebAPI，不編譯的話編譯錯誤會直接進 main（設計 2026-12-29-light-gate-daily-suite）
 #   sqlite：三個測試專案全跑，不含 PostgreSQL（手動 full=true、pg=false）
-#   full  ：sqlite 再加 5 個 PostgreSQL 雙跑集 job（每日整測、碰到高風險路徑的分支）
+#   full  ：sqlite 再加 7 個 PostgreSQL 雙跑集 job（每日整測、碰到高風險路徑的分支）
 set -euo pipefail
 case "${1:-}" in light|sqlite|full) ;; *) echo "用法：backend-matrix.sh light|sqlite|full" >&2; exit 2 ;; esac
 jq -c -n --arg mode "$1" '
@@ -20,9 +20,9 @@ jq -c -n --arg mode "$1" '
       shards("ApplicationTests"; 5; "ApplicationTests"; {}),
       shards("WebAPITests"; 8; "WebAPITests"; {})
     end,
-    # WebAPITests PostgreSQL 未切份時約 14 分，切 4 份（#163；2026-12-24 切 3 份時兩份要 19～23 分、一份超過 30 分上限，#541）
+    # WebAPITests PostgreSQL 未切份時約 14 分，切 6 份（#163；2026-12-24 切 3 份、2026-12-30 切 4 份時都有分片超過 30 分上限，#541）
     if $mode == "full" then
       shards("ApplicationTests"; 1; "ApplicationTests PostgreSQL"; $pg),
-      shards("WebAPITests"; 4; "WebAPITests PostgreSQL"; $pg)
+      shards("WebAPITests"; 6; "WebAPITests PostgreSQL"; $pg)
     else empty end
   ]}'

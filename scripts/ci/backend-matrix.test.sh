@@ -21,9 +21,9 @@ ok "SQLite 全套：DomainTests 一份" sqlite "[.include[] | select(.project ==
 ok "SQLite 全套：沒有 PostgreSQL" sqlite '.include | all(has("pg") | not)'
 ok "SQLite 全套：不帶 filter、沒有只編譯的 job" sqlite '.include | all((has("filter") or has("build")) | not)'
 ok "名稱帶第幾份" sqlite '[.include[].name] | index("WebAPITests 3/8") != null'
-ok "全套：19 個 job" full '.include | length == 19'
-ok "全套：PostgreSQL 5 筆的名稱與份數" full '[.include[] | select(.pg)] | (map(.name) == ["ApplicationTests PostgreSQL","WebAPITests PostgreSQL 1/4","WebAPITests PostgreSQL 2/4","WebAPITests PostgreSQL 3/4","WebAPITests PostgreSQL 4/4"]) and (map(.shards) == [1,4,4,4,4]) and (map(.shard) == [1,1,2,3,4])'
-ok "全套：PostgreSQL 5 筆的專案" full '[.include[] | select(.pg) | .project] == ["ApplicationTests","WebAPITests","WebAPITests","WebAPITests","WebAPITests"]'
+ok "全套：21 個 job" full '.include | length == 21'
+ok "全套：PostgreSQL 7 筆的名稱與份數" full '[.include[] | select(.pg)] | (map(.name) == ["ApplicationTests PostgreSQL","WebAPITests PostgreSQL 1/6","WebAPITests PostgreSQL 2/6","WebAPITests PostgreSQL 3/6","WebAPITests PostgreSQL 4/6","WebAPITests PostgreSQL 5/6","WebAPITests PostgreSQL 6/6"]) and (map(.shards) == [1,6,6,6,6,6,6]) and (map(.shard) == [1,1,2,3,4,5,6])'
+ok "全套：PostgreSQL 7 筆的專案" full '[.include[] | select(.pg) | .project] == ["ApplicationTests","WebAPITests","WebAPITests","WebAPITests","WebAPITests","WebAPITests","WebAPITests"]'
 ok "全套：PostgreSQL 都帶雙跑集 filter" full '[.include[] | select(.pg) | .filter] | all(. == "Category=Postgres&Category!=SqliteOnly&Category!=Benchmark")'
 a=$(bash "$here/backend-matrix.sh" full 2>/dev/null | jq -c '[.include[] | select(.pg | not)]'); b=$(bash "$here/backend-matrix.sh" sqlite 2>/dev/null | jq -c .include)
 [ -n "$a" ] && [ "$a" = "$b" ]; r $? "全套的 SQLite job 和 SQLite 全套相同"

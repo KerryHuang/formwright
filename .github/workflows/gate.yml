@@ -69,7 +69,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # 由 scripts/ci/backend-matrix.sh 產生：輕量 5 個 job；全套是 SQLite 14 個（WebAPITests 切 8 份）加 5 個 PostgreSQL 雙跑集
+      # 由 scripts/ci/backend-matrix.sh 產生：輕量 5 個 job；全套是 SQLite 14 個（WebAPITests 切 8 份）加 7 個 PostgreSQL 雙跑集
       # （PostgreSQL provider 設計 §6.4、§6.5）：Testcontainers 用 runner 內建的 Docker 起 postgres:16-alpine
       matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
     steps:

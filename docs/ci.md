@@ -56,7 +56,7 @@ Formwright 用 GitHub Actions 跑四條主要 workflow，各管一件事：
 
 只改文件時，後端、前端與 e2e job 都略過，gate 照樣判通過。手動觸發預設 `full: true`、`pg: true`，不看改動、全部都跑。`full: true` 加 `pg: false` 會拿掉 PostgreSQL，但碰到高風險路徑仍跑全套；`pg: true` 一律是全套。同一分支同時只留一個 gate，手動觸發會取消還在跑的推送 run。
 
-### 後端：輕量 5 個平行 job，全套 19 個
+### 後端：輕量 5 個平行 job，全套 21 個
 
 | Job | 輕量 | 全套 |
 |---|---|---|
@@ -64,7 +64,7 @@ Formwright 用 GitHub Actions 跑四條主要 workflow，各管一件事：
 | ApplicationTests | 切 3 份，不含 `Dynamic.Demo`（產生 Demo 資料的測試，占這個專案權重約 75%） | 切 5 份，全部 |
 | WebAPITests | 只編譯：輕量範圍沒有別的 job 參照 WebAPI 專案 | 切 8 份 |
 | ApplicationTests PostgreSQL | — | 雙跑集，整個專案一次跑 |
-| WebAPITests PostgreSQL | — | 雙跑集，切 4 份 |
+| WebAPITests PostgreSQL | — | 雙跑集，切 6 份 |
 
 job 清單由 `scripts/ci/backend-matrix.sh` 產生，要改份數改這支（離線測試 `scripts/ci/backend-matrix.test.sh`）。
 
