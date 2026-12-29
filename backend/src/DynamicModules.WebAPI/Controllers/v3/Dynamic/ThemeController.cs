@@ -10,11 +10,11 @@ namespace DynamicModules.WebAPI.Controllers.v3.Dynamic;
 [Route("api/v3/dynamic")]
 public class ThemeController(IMediator mediator) : ControllerBase
 {
-    /// <summary>匿名可讀（登入頁使用），只回全站預設的兩個值。</summary>
+    /// <summary>匿名可讀（登入頁使用）：全站預設的模式與風格，有設時加上客戶 Logo 與主色。</summary>
     [HttpGet("theme")]
     public async Task<IActionResult> Defaults() => (await mediator.Send(new GetThemeDefaultsRequest())).ToActionResult(this);
 
-    public record ThemeBody(string? Mode, string? Style, string? SiteName = null);
+    public record ThemeBody(string? Mode, string? Style, string? SiteName = null, string? PrimaryColor = null);
 
     [HttpPut("me/theme")]
     public async Task<IActionResult> SaveMine(ThemeBody body) =>
@@ -22,5 +22,5 @@ public class ThemeController(IMediator mediator) : ControllerBase
 
     [HttpPut("system/theme")]
     public async Task<IActionResult> SaveSite(ThemeBody body) =>
-        (await mediator.Send(new UpdateSiteThemeRequest(body.Mode, body.Style, body.SiteName))).ToActionResult(this);
+        (await mediator.Send(new UpdateSiteThemeRequest(body.Mode, body.Style, body.SiteName, body.PrimaryColor))).ToActionResult(this);
 }

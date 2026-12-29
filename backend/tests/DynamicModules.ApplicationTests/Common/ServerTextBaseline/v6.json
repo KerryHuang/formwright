@@ -1,0 +1,26 @@
+{
+  "BrandLogoType": {
+    "zh-TW": "Logo 只接受 PNG、JPEG、WebP",
+    "en-US": "The logo must be a PNG, JPEG or WebP image",
+    "th": "โลโก้ต้องเป็นไฟล์ PNG, JPEG หรือ WebP",
+    "vi": "Logo chỉ chấp nhận PNG, JPEG, WebP"
+  },
+  "BrandLogoTooLarge": {
+    "zh-TW": "Logo 最大 {0}，長邊最多 {1} 像素",
+    "en-US": "The logo can be at most {0}, with the longest side up to {1} pixels",
+    "th": "โลโก้มีขนาดได้ไม่เกิน {0} และด้านยาวไม่เกิน {1} พิกเซล",
+    "vi": "Logo tối đa {0}, cạnh dài tối đa {1} pixel"
+  },
+  "BrandLogoVariantInvalid": {
+    "zh-TW": "Logo 種類只能是 light 或 dark",
+    "en-US": "The logo variant must be light or dark",
+    "th": "ชนิดของโลโก้ต้องเป็น light หรือ dark เท่านั้น",
+    "vi": "Loại logo chỉ có thể là light hoặc dark"
+  },
+  "BrandColorInvalid": {
+    "zh-TW": "主色要是 #RRGGBB 格式",
+    "en-US": "The primary color must be in #RRGGBB format",
+    "th": "สีหลักต้องอยู่ในรูปแบบ #RRGGBB",
+    "vi": "Màu chủ đạo phải có định dạng #RRGGBB"
+  }
+}

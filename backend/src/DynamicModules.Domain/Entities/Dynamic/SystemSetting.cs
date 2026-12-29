@@ -23,6 +23,11 @@ public class SystemSetting
     public const string MailPurgedLastSentUtc = "mail.purgedLastSentUtc";
     public const string ThemeDefaultMode = "theme.defaultMode";
     public const string ThemeDefaultStyle = "theme.defaultStyle";
+    /// <summary>客戶 Logo 的附件 id（階段 5 設計 §11.1）；清孤兒附件時算被引用。公開端點只依這兩個鍵取檔。</summary>
+    public const string BrandLogoLight = "brand.logoLight";
+    public const string BrandLogoDark = "brand.logoDark";
+    /// <summary>公司主色 <c>#RRGGBB</c>。</summary>
+    public const string BrandPrimaryColor = "brand.primaryColor";
 
     public string Key { get; set; } = "";
     public string Value { get; set; } = "";

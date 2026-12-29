@@ -58,6 +58,8 @@
     <Compile Include="..\Fixtures\SqlitePools.cs" Link="TestSupport\SqlitePools.cs" />
     <!-- 權限軸升級帶入的資料（PAX-01b、02、02b、02c、03），兩個測試專案共用 -->
     <Compile Include="..\Fixtures\PermissionAxesUpgradeData.cs" Link="TestSupport\PermissionAxesUpgradeData.cs" />
+    <!-- 客戶 Logo 的測試檔（v6），DomainTests 與 WebAPITests 共用 -->
+    <Compile Include="..\Fixtures\LogoBytes.cs" Link="TestSupport\LogoBytes.cs" />
   </ItemGroup>
 
 </Project>

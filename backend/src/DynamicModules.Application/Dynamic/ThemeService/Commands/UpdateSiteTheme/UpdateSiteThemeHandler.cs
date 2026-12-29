@@ -1,6 +1,7 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.ThemeService.Data;
+using DynamicModules.Domain.Branding;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -31,13 +32,25 @@ public class UpdateSiteThemeHandler(ISystemSettingRepository settings, IUnitOfWo
                 return ServiceResult.Invalid("siteName", MessageRef.Of(MessageText.SiteNameControlChars));
         }
 
+        var color = string.IsNullOrEmpty(request.PrimaryColor) ? null : BrandColor.Normalize(request.PrimaryColor);
+        if (color is null && !string.IsNullOrEmpty(request.PrimaryColor)) return ServiceResult.Invalid("primaryColor", BrandService.BrandMessages.ColorInvalid);
+
+        var (before, after) = (new Dictionary<string, string?>(), new Dictionary<string, string?>());
         var oldName = await MailService.SiteName.ReadAsync(settings, ct);
         if (siteName is not null && siteName != (oldName ?? ""))
         {
             if (siteName.Length == 0) await settings.RemoveAsync(MailService.SiteName.Key, ct);
             else await settings.SetAsync(MailService.SiteName.Key, siteName, ct);
-            audit.Describe(new { SiteName = oldName }, new { SiteName = siteName.Length == 0 ? null : siteName });
+            (before["siteName"], after["siteName"]) = (oldName, siteName.Length == 0 ? null : siteName);
         }
+        var oldColor = await settings.GetValueAsync(SystemSetting.BrandPrimaryColor, ct);
+        if (request.PrimaryColor is not null && color != oldColor)
+        {
+            if (color is null) await settings.RemoveAsync(SystemSetting.BrandPrimaryColor, ct);
+            else await settings.SetAsync(SystemSetting.BrandPrimaryColor, color, ct);
+            (before["primaryColor"], after["primaryColor"]) = (oldColor, color);
+        }
+        if (after.Count > 0) audit.Describe(before, after);
 
         await settings.SetAsync(SystemSetting.ThemeDefaultMode, mode!, ct);
         await settings.SetAsync(SystemSetting.ThemeDefaultStyle, style!, ct);

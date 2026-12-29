@@ -103,6 +103,8 @@ public class SessionMiddleware(RequestDelegate next, ILogger<SessionMiddleware> 
         (HttpMethods.IsPost(method) && path.Equals(AuthPrefix + "login", StringComparison.OrdinalIgnoreCase))
         || (HttpMethods.IsGet(method) && path.Equals(AuthPrefix + "options", StringComparison.OrdinalIgnoreCase))
         || (HttpMethods.IsGet(method) && path.Equals(Prefix + "/theme", StringComparison.OrdinalIgnoreCase))
+        // 客戶 Logo（階段 5 設計 D-20）：登入頁要顯示；端點只回目前設定的兩張
+        || (HttpMethods.IsGet(method) && path.Equals(Prefix + "/brand/logo", StringComparison.OrdinalIgnoreCase))
         || (HttpMethods.IsPost(method) && path.Equals(AuthPrefix + "demo-login", StringComparison.OrdinalIgnoreCase))
         // 帳號安全（帳號安全設計 §10）：驗證 Email 的連結，持權杖匿名可呼叫
         || (HttpMethods.IsPost(method) && path.Equals(AuthPrefix + "verify-email", StringComparison.OrdinalIgnoreCase))

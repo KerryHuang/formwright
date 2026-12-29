@@ -203,7 +203,7 @@ public sealed class DownloadAttachmentHandler(
 
 public sealed class SweepAttachmentsHandler(
     IModuleRepository modules, IRecordRepository records, ITaskRepository tasks, IAttachmentStore store, IPolicyReader policies,
-    IServiceScopeFactory scopes, TimeProvider time, ILogger<SweepAttachmentsHandler> logger)
+    ISystemSettingRepository settings, IServiceScopeFactory scopes, TimeProvider time, ILogger<SweepAttachmentsHandler> logger)
     : IRequestHandler<SweepAttachmentsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SweepAttachmentsRequest request, CancellationToken ct)
@@ -216,9 +216,10 @@ public sealed class SweepAttachmentsHandler(
 
     private async Task<ServiceResult> SweepAsync(SweepAttachmentsRequest request, CancellationToken ct)
     {
-        // 被參照＝任何記錄（含軟刪除，還原後要用）目前的值裡列出，或是未撤回的任務留言的附件。
+        // 被參照＝任何記錄（含軟刪除，還原後要用）目前的值裡列出，或是未撤回的任務留言的附件，或是客戶 Logo（記在系統設定）。
         // 永久清除的記錄、撤回的留言、刪掉的任務不在名單內，它們的檔案就成了孤兒。
         var referenced = await tasks.ListLiveAttachmentKeysAsync(ct);
+        referenced.UnionWith(await BrandService.BrandSettings.LogoFileIdsAsync(settings, ct));
         foreach (var listed in await modules.ListAsync(ct))
         {
             var module = await modules.GetByIdAsync(listed.Id, includeChildren: true, ct);

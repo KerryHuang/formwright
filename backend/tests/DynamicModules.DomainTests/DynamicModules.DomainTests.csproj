@@ -27,4 +27,9 @@
     <ProjectReference Include="..\..\src\DynamicModules.Domain\DynamicModules.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 客戶 Logo 的測試檔（v6），DomainTests 與 WebAPITests 共用 -->
+    <Compile Include="..\Fixtures\LogoBytes.cs" Link="TestSupport\LogoBytes.cs" />
+  </ItemGroup>
+
 </Project>

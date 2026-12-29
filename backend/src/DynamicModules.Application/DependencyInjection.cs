@@ -243,6 +243,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AppService.Integrations.TemplatePartnerScan>();
         services.AddScoped<Dynamic.AttachmentService.AttachmentUploadGate>();
         services.AddScoped<Dynamic.AttachmentService.AttachmentUploadTracker>();
+        services.AddScoped<Dynamic.BrandService.BrandLogoWriter>();
         services.AddScoped<Dynamic.AppService.AppExporter>();
         services.AddScoped<Dynamic.AppService.AppDeleteInspector>();
         services.AddScoped<Dynamic.AppService.IntegrationUninstallPlanner>();
