@@ -20,7 +20,7 @@ public static class ReportRules
     public const int MaxNameLength = 100;
 
     /// <summary>技術限制（設計 §10）；下鑽、明細列數與查詢天數是政策 A24，由呼叫端傳 <see cref="ReportLimits"/> 的值。</summary>
-    private const int MaxListItems = 50, MaxTextLength = 440;
+    private const int MaxTextLength = 440;
 
     private static readonly string[] Vizs = ["table", "indicator", "line", "bar", "donut"];
     private static readonly string[] Buckets = ["day", "week", "month", "quarter", "year"];
@@ -467,7 +467,7 @@ public static class ReportRules
             case FilterOperator.Contains or FilterOperator.StartsWith:
                 return value is { ValueKind: JsonValueKind.String } s && s.GetString()!.Length is >= 1 and <= MaxTextLength ? new Norm(value) : null;
             case FilterOperator.In or FilterOperator.NotIn:
-                if (value is not { ValueKind: JsonValueKind.Array } list || list.GetArrayLength() is < 1 or > MaxListItems) return null;
+                if (value is not { ValueKind: JsonValueKind.Array } list || list.GetArrayLength() is < 1 or > ConditionParser.MaxListItems) return null;
                 var elementHandler = field.Type == FieldType.MultiEnum ? registry.Get(FieldType.Enum) : handler;
                 return Many(list.EnumerateArray(), field, elementHandler, registry, userIds, businessOffset);
             case FilterOperator.Between:

@@ -41,7 +41,7 @@ public static class ConversionMessages
     /// 允許超轉比例超出範圍（超轉容許設計 D-03）：套件驗證用繁中原文；
     /// 設計器的欄位錯誤 <c>definition.lines.tolerancePercent</c> 換成同一句的訊息鍵，才會依請求語系顯示。
     /// </summary>
-    public const string ToleranceOutOfRange = "允許超轉比例必須介於 0 到 100，小數最多兩位";
+    public static readonly string ToleranceOutOfRange = $"允許超轉比例必須介於 0 到 {ConversionTolerance.MaxPercent}，小數最多兩位";
 
     public static string Number(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
 }

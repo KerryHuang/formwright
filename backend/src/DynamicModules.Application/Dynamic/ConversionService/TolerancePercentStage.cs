@@ -49,7 +49,7 @@ public class TolerancePercentStage(IWriteJournal journal, IModuleRepository modu
                 var value = ConversionLedger.NumberOf(after, f.Key);
                 if (before is not null && ConversionLedger.NumberOf(before, f.Key) == value) continue;
                 if (!ConversionTolerance.IsValid(value))
-                    return ServiceResult.Invalid(f.Key, MessageRef.Of(MessageText.TolerancePercentOutOfRange, f.LabelI18n));
+                    return ServiceResult.Invalid(f.Key, MessageRef.Of(MessageText.TolerancePercentOutOfRange, f.LabelI18n, ConversionTolerance.MaxPercent));
             }
         }
         return null;

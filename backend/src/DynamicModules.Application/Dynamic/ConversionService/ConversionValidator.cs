@@ -110,7 +110,7 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
     {
         void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         if (!ConversionTolerance.IsValid(lines.TolerancePercent))
-            Err("definition.lines.tolerancePercent", MessageRef.Of(MessageText.ConversionToleranceOutOfRange));
+            Err("definition.lines.tolerancePercent", MessageRef.Of(MessageText.ConversionToleranceOutOfRange, ConversionTolerance.MaxPercent));
         // 數量上限的時機（s4p3 K-09）：沒寫、always、onConvert；設計器可改
         if (!ConversionLines.IsValidLimit(lines.Limit)) Err("definition.lines.limit", MessageRef.Of(MessageText.ConversionLimitInvalid));
         var sourceLine = await modules.GetByKeyAsync(lines.SourceModuleKey ?? "", includeChildren: true, ct);

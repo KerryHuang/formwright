@@ -8,6 +8,8 @@ import type { DesignerField, FieldType, ModuleDetail } from 'src/domain/dynamic/
 import enUS from 'shared/i18n/en-US/ui.json';
 import th from 'shared/i18n/th/ui.json';
 import vi18n from 'shared/i18n/vi/ui.json';
+import { useIdentityStore } from 'src/stores/use-identity-store';
+import { TEST_LIMITS } from 'src/stores/test-limits';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { setLocaleSettings } from 'src/i18n/locale-settings';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -1284,5 +1286,19 @@ describe('FieldEditorDialog 明細追溯（pb1 D-17）', () => {
       expect(addOptionShown()).toBe(false);
       w.unmount();
     });
+  });
+});
+
+describe('FieldEditorDialog 小數位數上限（#239）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('#239 小數位數輸入框的 max 來自 limits.decimalScale', async () => {
+    mountDialog({ field: field('decimal') });
+    useIdentityStore().setNameLimits({ ...TEST_LIMITS, decimalScale: 3 });
+    await flushPromises();
+    expect(q('scale-input')!.querySelector('input')!.getAttribute('max')).toBe('3');
   });
 });

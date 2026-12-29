@@ -27,7 +27,7 @@ public static class TitleTemplate
     /// </summary>
     public const int MaxStoredLength = MaxLength * (MaxTokenLength + 2);
 
-    public const string TooLongMessage = "標題樣板不能超過 200 字（每個欄位算 1 字）";
+    public static readonly string TooLongMessage = $"標題樣板不能超過 {MaxLength} 字（每個欄位算 1 字）";
 
     /// <summary>可以放進樣板的型別：值本身就是一段文字（下拉取選項名稱）。</summary>
     public static readonly IReadOnlySet<FieldType> AllowedTypes = new HashSet<FieldType>

@@ -7,11 +7,13 @@ import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import PopupSelect from 'src/components/framework/PopupSelect.vue';
 import type { CatalogField } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import { reportNeedsValue } from './designer-state';
 
 const props = defineProps<{ field: CatalogField; op: string; modelValue: unknown }>();
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>();
 const { t } = useI18n();
+const identity = useIdentityStore();
 const users = useUsers();
 
 const need = computed(() => reportNeedsValue(props.op));
@@ -101,7 +103,7 @@ const setPair = (i: 0 | 1, v: unknown) => emit('update:modelValue', i === 0 ? [s
         :model-value="Array.isArray(modelValue) ? modelValue : []" class="col" @update:model-value="emit('update:modelValue', $event)"
       />
       <q-input
-        v-else dense outlined :model-value="listText" class="col" :hint="t('dynamic.filter.listHint')" @update:model-value="onListText"
+        v-else dense outlined :model-value="listText" class="col" :hint="identity.nameLimits ? t('dynamic.filter.listHint', { max: identity.nameLimits.conditionListItems }) : t('dynamic.filter.listHintNoMax')" @update:model-value="onListText"
       />
     </template>
     <q-select

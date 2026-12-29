@@ -23,13 +23,7 @@ const ALLOWED = [
 ];
 
 /** 票 #218：maxlength、max 不寫數字（單雙引號、綁定或靜態都算）。 */
-const ALLOWED_ATTRS = [
-  // #234、#218 範圍外的既有字面值：儀表板前 N 筆與比較期數、超轉容許百分比、小數位數
-  '../presentation/dashboards/CardOptionsDialog.vue max=100',
-  '../presentation/dashboards/CardOptionsDialog.vue max=12',
-  '../presentation/dynamic/conversions/ConversionEditorDialog.vue max=100',
-  '../presentation/dynamic/designer/FieldEditorDialog.vue max=6',
-];
+const ALLOWED_ATTRS: string[] = [];
 
 const literalAttrs = Object.entries(sources).flatMap(([file, source]) =>
   [...source.matchAll(/<[\w-]+\b[^<]*?>/gs)].flatMap(([tag]) =>

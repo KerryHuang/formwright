@@ -86,7 +86,11 @@ const setWhen = (target: { when?: ConditionNode | null }, v: ConditionNode | und
 
 function submit() {
   const problems = validateDraft(draft.value, props.fields, { maxTasks: props.maxTasks, originalTaskCount: props.rule?.tasks.length ?? 0 }, identity.nameLimits, original.value);
-  errors.value = problems.map((k) => t(k, { max: props.maxTasks, locales: requiredTextLocales().join(', ') }));
+  const limits = identity.nameLimits;
+  errors.value = problems.map((k) => t(k, {
+    max: props.maxTasks, locales: requiredTextLocales().join(', '),
+    nameMax: limits?.taskRuleName, titleMax: limits?.taskTitle, descriptionMax: limits?.taskDescription, offsetMax: limits?.taskOffsetDays,
+  }));
   if (problems.length) return;
   save.mutate({ ruleKey: props.rule?.key, body: toTaskRuleBody(draft.value) }, {
     onSuccess: () => { emit('saved'); emit('update:modelValue', false); },

@@ -16,6 +16,7 @@ import { copySource, copyTarget, fieldOptions, isIntegerField, isQuantityField }
 import FieldMapEditor from 'src/presentation/dynamic/designer/FieldMapEditor.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import type { ApiError } from 'src/services/api/http';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import ConversionGroupSection from './ConversionGroupSection.vue';
 import ConversionWhereSection from './ConversionWhereSection.vue';
 
@@ -24,6 +25,7 @@ const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
+const identity = useIdentityStore();
 
 const form = reactive<ConversionDraft>(emptyConversionDraft());
 const error = ref<ApiError | null>(null);
@@ -278,7 +280,7 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
               </div>
               <q-input
                 :model-value="form.tolerancePercent" :label="t('docflow.conversion.tolerance')" :hint="t('docflow.conversion.toleranceHint')"
-                type="number" min="0" max="100" step="0.01" outlined dense data-testid="conversion-tolerance"
+                type="number" min="0" :max="identity.nameLimits?.tolerancePercent" step="0.01" outlined dense data-testid="conversion-tolerance"
                 @update:model-value="(v) => (form.tolerancePercent = v === '' || v === null ? null : Number(v))"
               />
               <div>

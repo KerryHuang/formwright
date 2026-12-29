@@ -190,11 +190,11 @@ function setJson(v: string | null) {
           <template v-else-if="inputOf(f, row.cond.op)">
             <div v-if="isTextList(f, row.cond.op)" class="col">
               <TextareaInput
-                :model-value="rawOf(row)" :label="t('dynamic.filter.listHint')" :disable="disable"
+                :model-value="rawOf(row)" :label="identity.nameLimits ? t('dynamic.filter.listHint', { max: identity.nameLimits.conditionListItems }) : t('dynamic.filter.listHintNoMax')" :disable="disable"
                 data-testid="value-list" @update:model-value="(v) => setRaw(row, v)"
               />
               <div v-if="truncated(row)" class="text-warning text-caption" data-testid="list-truncated">
-                {{ t('dynamic.filter.truncated') }}
+                {{ t('dynamic.filter.truncated', { max: identity.nameLimits?.conditionListItems }) }}
               </div>
             </div>
             <template v-else-if="operatorNeedsValue(row.cond.op) === 'pair'">

@@ -117,7 +117,7 @@ public record ConversionSubLines(string SourceModuleKey, string TargetModuleKey,
 /// </summary>
 public static class ConversionTolerance
 {
-    private const decimal MaxPercent = 100m;
+    public const decimal MaxPercent = 100m;
     private const int Decimals = 2;
 
     /// <summary>0～100、小數最多兩位；沒設（null）合法。</summary>

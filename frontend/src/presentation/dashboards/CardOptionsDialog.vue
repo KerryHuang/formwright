@@ -104,8 +104,8 @@ function submit() {
         <q-toggle v-if="viz === 'bar'" v-model="cumulative" dense :disable="hasSubtotals" :label="t('dashboards.options.cumulative')" data-testid="opt-cumulative" />
         <div v-if="viz === 'bar' && hasSubtotals" class="text-caption text-muted" data-testid="opt-subtotals-reason">{{ t('dashboards.options.subtotalsDisabled') }}</div>
         <q-input
-          v-if="viz === 'indicator'" v-model.number="comparePeriods" type="number" min="1" max="12" outlined dense clearable
-          :label="t('dashboards.options.compare')" :hint="t('dashboards.options.compareHint')" data-testid="opt-compare"
+          v-if="viz === 'indicator'" v-model.number="comparePeriods" type="number" min="1" :max="identity.nameLimits?.comparePeriods" outlined dense clearable
+          :label="t('dashboards.options.compare')" :hint="identity.nameLimits ? t('dashboards.options.compareHint', { max: identity.nameLimits.comparePeriods }) : t('dashboards.options.compareHintNoMax')" data-testid="opt-compare"
         />
         <q-select
           v-model="link" :options="dashboards" option-value="id" option-label="name" emit-value map-options clearable

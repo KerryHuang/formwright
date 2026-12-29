@@ -28,6 +28,7 @@ import I18nTextInput from './I18nTextInput.vue';
 import OptionEditor from './OptionEditor.vue';
 import { rollupTainted, toSchemaFields } from './schema-fields';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 // canAdd／canEdit：設計器的新增權與修改權（#169，由模組頁依 designer.add／designer.edit 傳入）。新增欄位與選項要新增權、存既有欄位與選項要修改權；
 // 只有新增權時，新增的下拉欄位留在編輯模式只能加選項（後端仍會擋，這裡只是不放按了只會 403 的入口）
@@ -36,6 +37,7 @@ const props = withDefaults(defineProps<{ modelValue: boolean; moduleKey: string;
 const emit = defineEmits<{ 'update:modelValue': [open: boolean]; created: [field: DesignerField] }>();
 const { t, locale } = useI18n();
 const codes = useDesignerCodesStore();
+const identity = useIdentityStore();
 const $q = useQuasar();
 
 const TYPES: FieldType[] = [
@@ -647,7 +649,7 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
         </div>
         <div v-if="hasScale" data-testid="scale-input">
           <q-input
-            v-model.number="form.scale" type="number" min="0" max="6" :label="t('designer.scale')" outlined dense
+            v-model.number="form.scale" type="number" min="0" :max="identity.nameLimits?.decimalScale" :label="t('designer.scale')" outlined dense
             :error="!!errorFor(error, 'Config.Scale')" :error-message="errorFor(error, 'Config.Scale')"
           />
         </div>

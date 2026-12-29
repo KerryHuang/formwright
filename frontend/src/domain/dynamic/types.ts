@@ -735,6 +735,12 @@ export interface NameLimits {
   siteName: number;
   /** 看板卡片上除標題外最多顯示幾個欄位（階段 5 設計 §6.2）。 */
   boardCardFields: number;
+  /** 儀表板指標卡的期間比較最多幾期。 */
+  comparePeriods: number;
+  /** 欄位小數位數的技術上限。 */
+  decimalScale: number;
+  /** 轉換允許超轉比例的上限（%）。 */
+  tolerancePercent: number;
 }
 
 /** GetModule response: every status of field and option, for the designer. */

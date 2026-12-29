@@ -66,7 +66,7 @@ public record MeResponse(
 public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int TaskViewName, int ModuleSection,
     int ReportRangeN, int TaskAssignees, int TaskKeyword, int TaskOffsetDays, int ConditionListItems, int SortFields,
     int TaskTitle, int TaskDescription, int TaskRuleName, int CommentBody, int RecordSearch, int PrintTemplateKey, int SiteName,
-    int BoardCardFields)
+    int BoardCardFields, int ComparePeriods, int DecimalScale, int TolerancePercent)
 {
     public static NameLimitsResponse Current { get; } = new(ReportService.Data.ReportRules.MaxNameLength,
         DashboardService.Data.DashboardRules.MaxTitleLength, TaskViewService.TaskViewRules.MaxName,
@@ -84,7 +84,10 @@ public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int Tas
         RecordService.RecordQueryBuilder.MaxKeywordLength,
         PrintService.PrintTemplateRules.MaxKeyLength,
         MailService.SiteName.MaxLength,
-        DynamicModules.Domain.Views.RecordBoardConfig.MaxCardFields);
+        DynamicModules.Domain.Views.RecordBoardConfig.MaxCardFields,
+        DashboardService.Data.DashboardRules.MaxComparePeriods,
+        FieldService.Data.FieldRules.MaxScale,
+        (int)DynamicModules.Domain.Entities.Dynamic.ConversionTolerance.MaxPercent);
 }
 
 /// <summary>

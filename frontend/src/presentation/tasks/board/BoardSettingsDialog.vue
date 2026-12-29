@@ -5,9 +5,10 @@ import { useI18n } from 'vue-i18n';
 import { useCreateTaskView, useUpdateTaskView } from 'src/application/dynamic/queries/task-board-queries';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import {
-  BOARD_DUE_RANGES, BOARD_RANGES_WITH_N, BOARD_SORT_KEYS, BOARD_SOURCES, BOARD_STATUSES, buildBoardConfig, buildGanttConfig, changeGroupBy, DEFAULT_RANGE_N, formFromConfig,
+  BOARD_DUE_RANGES, BOARD_RANGES_WITH_N, BOARD_SORT_KEYS, BOARD_SOURCES, BOARD_STATUSES, buildBoardConfig, buildGanttConfig, changeGroupBy, formFromConfig,
   GANTT_GROUPS, GANTT_SCALES, ganttFormFromConfig, moveInList, rangeNInvalid, saveAsConfig, scopeOptions, setFilterAssignees, type BoardForm,
 } from 'src/domain/dynamic/task-board-config';
+import { REPORT_RANGE_DEFAULT_N } from 'src/domain/dynamic/report-types';
 import type { BoardGroupBy, TaskBoardConfig, TaskGanttConfig, TaskViewConfig, TaskViewDetail, TaskViewKind } from 'src/domain/dynamic/task-board-types';
 import type { GanttGroupBy, GanttScale } from 'src/domain/dynamic/task-gantt';
 import { compactI18n, missingRequired, resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -97,7 +98,7 @@ const addableUsers = computed(() => userOptions.value.filter((u) => !form.assign
 const toggle = (list: string[], key: string) => { const i = list.indexOf(key); if (i >= 0) list.splice(i, 1); else list.push(key); };
 const isShown = (key: string) => !form.hidden.includes(key);
 const pickRange = (kind: string) => {
-  form.dueRange = kind ? { kind, n: BOARD_RANGES_WITH_N.includes(kind) ? (form.dueRange?.n ?? DEFAULT_RANGE_N) : null } : null;
+  form.dueRange = kind ? { kind, n: BOARD_RANGES_WITH_N.includes(kind) ? (form.dueRange?.n ?? REPORT_RANGE_DEFAULT_N) : null } : null;
 };
 function addAssignee(v: string | string[] | null) {
   if (typeof v === 'string' && v && form.assignees.length < (identity.nameLimits?.taskAssignees ?? 0) && !form.assignees.includes(v)) form.assignees.push(v);
@@ -106,7 +107,7 @@ const close = () => emit('update:modelValue', false);
 
 /** 「近 N 天」的 N 不合格就不送出（後端會回 400），在欄位上說明。 */
 function rangeOk(): boolean {
-  rangeError.value = rangeNInvalid(form, identity.nameLimits?.reportRangeN) ? vt('settings.rangeNInvalid') : '';
+  rangeError.value = rangeNInvalid(form, identity.nameLimits?.reportRangeN) ? vt('settings.rangeNInvalid', { max: identity.nameLimits?.reportRangeN }) : '';
   return !rangeError.value;
 }
 function apply() {

@@ -25,9 +25,9 @@ public static class ViewRules
         v.RuleFor(name).ValidLabel(guard, isNew);
         // 看板不用欄位清單（存空陣列，階段 5 設計 §6.2）；其餘顯示方式的檢查在 BoardRules.Check
         v.RuleFor(columns).Must(c => c is { Count: >= 1 and <= MaxColumns }).When(x => !BoardRules.IsBoard(display(x)))
-            .WithMessage("欄位數量必須是 1 到 50 個");
+            .WithMessage($"欄位數量必須是 1 到 {MaxColumns} 個");
         v.RuleFor(columns).Must(c => c is { Count: 0 }).When(x => BoardRules.IsBoard(display(x))).WithMessage(BoardRules.BoardHasColumns);
-        v.RuleFor(sort).Must(s => s is { Count: <= MaxSorts }).WithMessage("排序欄位最多 3 個")
+        v.RuleFor(sort).Must(s => s is { Count: <= MaxSorts }).WithMessage($"排序欄位最多 {MaxSorts} 個")
             .Must(s => s is null || s.All(x => x is { Order: "asc" or "desc" })).WithMessage("排序方向只能是 asc 或 desc");
     }
 

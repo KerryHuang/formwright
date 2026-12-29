@@ -11,7 +11,7 @@ public static class DashboardRules
 {
     public const string NotFound = "儀表板不存在", BadVersion = "版本不正確，請重新載入後再改";
     /// <summary>技術限制（設計 §10）；卡片數是政策 A24（dashboard.maxCards），由呼叫端傳入。</summary>
-    public const int Columns = 12, MaxHeight = 40, MaxTitleLength = 100;
+    public const int Columns = 12, MaxHeight = 40, MaxTitleLength = 100, MaxComparePeriods = 12;
 
     public static MessageRef TitleTooLong => MessageRef.Of(MessageText.DashboardCardTitleTooLong, MaxTitleLength);
 
@@ -48,7 +48,7 @@ public static class DashboardRules
         if (ReportRules.CheckRange(o.Range, limits.MaxRangeDays) is { } rangeError) errors.Add(MessageRef.Literal(rangeError));
         if (o.TopN is { } n && (n < 1 || (n > limits.MaxTopN && n > (existingTopN ?? 0))))
             errors.Add(ReportRules.TopNOutOfRange(limits.MaxTopN));
-        if (o.ComparePeriods is { } p && (p < 1 || p > 12)) errors.Add(MessageRef.Literal("期間比較的期數必須介於 1 到 12"));
+        if (o.ComparePeriods is { } p && (p < 1 || p > MaxComparePeriods)) errors.Add(MessageRef.Literal($"期間比較的期數必須介於 1 到 {MaxComparePeriods}"));
         if (o.Cumulative && c.Viz != "bar") errors.Add(MessageRef.Literal("累計占比只限長條圖"));
         if (o.ComparePeriods is not null && c.Viz != "indicator") errors.Add(MessageRef.Literal("期間比較只限指標卡"));
         if (o.SortKey is { Length: > 60 } || o.SortKey?.Length == 0) errors.Add(MessageRef.Literal("排序鍵不合法"));

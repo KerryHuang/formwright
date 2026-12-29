@@ -214,6 +214,10 @@ public class NameI18nApiTests : IDisposable
         limits.GetProperty("sortFields").GetInt32().Should().Be(3);
         // 看板卡片欄位上限（階段 5 設計 §6.2）：前端設定對話框從這裡取，不另寫一份
         limits.GetProperty("boardCardFields").GetInt32().Should().Be(6);
+        // #239：畫面的 max 與提示文字從這裡取
+        limits.GetProperty("comparePeriods").GetInt32().Should().Be(12);
+        limits.GetProperty("decimalScale").GetInt32().Should().Be(6);
+        limits.GetProperty("tolerancePercent").GetInt32().Should().Be(100);
     }
 
     /// <summary>票 #218：欄位長度上限同樣只有後端一份。</summary>

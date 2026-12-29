@@ -98,7 +98,7 @@ describe('BoardSettingsDialog', () => {
       n.dispatchEvent(new Event('input'));
       await flushPromises();
       await click('settings-apply');
-      expect(document.body.textContent).toContain(zhTW.taskBoard.settings.rangeNInvalid);
+      expect(document.body.textContent).toContain('N 要填 1 到 3650 的整數');
     }
     await click('settings-save');
     await click('settings-save-as');
@@ -358,5 +358,21 @@ describe('BoardSettingsDialog', () => {
     expect(field.textContent).toContain(zhTW.taskBoard.settings.name);
     expect(field.textContent).not.toContain('新看板名稱');
     expect(field.textContent).not.toContain('只在另存時使用');
+  });
+});
+
+describe('BoardSettingsDialog 區間上限訊息（#239）', () => {
+  beforeEach(() => { document.body.innerHTML = ''; vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); });
+  afterEach(() => { mounted?.unmount(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
+
+  it('#239 N 超過 limits.reportRangeN 時訊息帶出那個上限', async () => {
+    await mountDialog({ config: config({ filters: { dueRange: { kind: 'lastDays', n: 7 } } }) });
+    useIdentityStore().setNameLimits({ ...TEST_LIMITS, reportRangeN: 10 });
+    const n = q('settings-due-range-n') as HTMLInputElement;
+    n.value = '11';
+    n.dispatchEvent(new Event('input'));
+    await flushPromises();
+    await click('settings-apply');
+    expect(document.body.textContent).toContain('N 要填 1 到 10 的整數');
   });
 });

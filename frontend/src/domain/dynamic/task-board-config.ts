@@ -1,4 +1,4 @@
-import type { ReportDateRange } from './report-types';
+import { REPORT_RANGE_DEFAULT_N, type ReportDateRange } from './report-types';
 import type { BoardGroupBy, TaskBoardConfig, TaskGanttConfig } from './task-board-types';
 import type { GanttGroupBy, GanttScale } from './task-gantt';
 import type { TaskStatus } from './task-types';
@@ -25,8 +25,6 @@ export const BOARD_SORT_KEYS: BoardSortKey[] = ['dueDate', 'createdTime', 'title
 /** 到期日區間的種類（沿用報表的相對區間）；`lastDays`、`lastWeeks`、`lastMonths` 需要 N。 */
 export const BOARD_DUE_RANGES = ['today', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'thisYear', 'lastYear', 'lastDays', 'lastWeeks', 'lastMonths'];
 export const BOARD_RANGES_WITH_N = ['lastDays', 'lastWeeks', 'lastMonths'];
-/** 「近 N 天」等區間第一次選到時的 N。 */
-export const DEFAULT_RANGE_N = 30;
 
 export interface BoardForm {
   groupBy: BoardGroupBy;
@@ -111,7 +109,7 @@ export function buildBoardConfig(form: BoardForm): TaskBoardConfig {
   if (form.includeUnassigned !== includeUnassignedDefault(form.assigneeUserIds)) filters.includeUnassigned = form.includeUnassigned;
   if (form.creatorUserIds.length) filters.creatorUserIds = [...form.creatorUserIds];
   if (form.sources.length) filters.sources = [...form.sources];
-  if (form.dueRange) filters.dueRange = BOARD_RANGES_WITH_N.includes(form.dueRange.kind) ? { kind: form.dueRange.kind, n: form.dueRange.n ?? DEFAULT_RANGE_N } : { kind: form.dueRange.kind };
+  if (form.dueRange) filters.dueRange = BOARD_RANGES_WITH_N.includes(form.dueRange.kind) ? { kind: form.dueRange.kind, n: form.dueRange.n ?? REPORT_RANGE_DEFAULT_N } : { kind: form.dueRange.kind };
   const keyword = form.keyword.trim();
   if (keyword) filters.keyword = keyword;
 

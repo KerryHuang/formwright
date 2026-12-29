@@ -162,3 +162,17 @@ describe('ConditionEditor', () => {
     });
   });
 });
+
+describe('ConditionEditor 清單上限提示（#239）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+
+  it('#239 提示與超量警告的數字跟著 limits.conditionListItems', async () => {
+    const w = mountEditor({ modelValue: { all: [{ field: 3, op: 'in', value: ['a', 'b', 'c', 'd'] }] } });
+    useIdentityStore().setNameLimits({ ...TEST_LIMITS, conditionListItems: 3 });
+    await w.vm.$nextTick();
+    expect(w.text()).toContain('最多 3 個');
+    expect(w.text()).toContain('超過 3 個，只取前 3 個');
+  });
+});

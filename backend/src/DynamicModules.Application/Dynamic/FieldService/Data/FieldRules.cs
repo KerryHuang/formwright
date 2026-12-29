@@ -16,7 +16,11 @@ namespace DynamicModules.Application.Dynamic.FieldService.Data;
 
 public static partial class FieldRules
 {
-    public const string MaxLengthError = "長度上限只適用文字欄位，文字欄位最多 4000";
+    /// <summary>文字欄位長度上限可以設到多大。</summary>
+    public const int MaxTextFieldLength = 4000;
+    /// <summary>參照帶值的對應筆數、參照守衛可列的狀態數上限。</summary>
+    public const int MaxFillRows = 30, MaxGuardOptions = 50;
+    public static readonly string MaxLengthError = $"長度上限只適用文字欄位，文字欄位最多 {MaxTextFieldLength}";
     /// <summary>區塊每列欄數超過政策 form.maxColumns 的生效值。</summary>
     public static string TooManyColumns(int max) => $"每列欄數最多 {max}";
     public const string FilterError = "此欄位型別不支援篩選";
@@ -30,7 +34,7 @@ public static partial class FieldRules
     public static bool IsFormulaResultType(string? resultType) => resultType is not null && FormulaResultTypes.Contains(resultType);
     /// <summary>小數位數的技術上限（索引換算與顯示格式）；欄位 Scale 與報表量值的小數位數共用。</summary>
     public const int MaxScale = 6;
-    public const string ScaleError = "小數位數只適用數值欄位，範圍 0 到 6";
+    public static readonly string ScaleError = $"小數位數只適用數值欄位，範圍 0 到 {MaxScale}";
 
     public const string ReferenceFixedError = "參照欄位不能設定預設值、長度、小數位、格式或排序";
     public const string RefTargetError = "參照目標不正確";
@@ -108,7 +112,7 @@ public static partial class FieldRules
 
         if (config.MaxLength is { } max && !IsComputed(type))
         {
-            var limit = type switch { FieldType.Text => 4000, FieldType.Textarea => int.MaxValue, _ => 0 };
+            var limit = type switch { FieldType.Text => MaxTextFieldLength, FieldType.Textarea => int.MaxValue, _ => 0 };
             if (max < 1 || max > limit) ctx.AddFailure("Config.MaxLength", MaxLengthError);
         }
 
@@ -371,7 +375,7 @@ public static partial class FieldRules
         if (field.Type != FieldType.Reference || config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target)
             return Invalid(FillKey, "只有參照動態模組的欄位可以設定帶值");
         if (fill.Mode is not (FillConfig.Lock or FillConfig.Default)) return Invalid(FillKey, "帶值方式只能是 lock 或 default");
-        if (fill.Map is not { Count: > 0 and <= 30 }) return Invalid(FillKey, "帶值至少要有一筆對應，最多 30 筆");
+        if (fill.Map is not { Count: > 0 and <= MaxFillRows }) return Invalid(FillKey, $"帶值至少要有一筆對應，最多 {MaxFillRows} 筆");
         var source = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
         if (source is null) return Invalid(FillKey, "找不到參照目標模組");
 
@@ -435,8 +439,8 @@ public static partial class FieldRules
                     return Invalid(RefGuardKey, "布林守衛欄位必須是目標模組啟用中的布林欄位");
                 continue;
             }
-            if (guard.OptionIds is not { Count: > 0 and <= 50 } || guard.OptionIds.Distinct().Count() != guard.OptionIds.Count)
-                return Invalid(RefGuardKey, "允許的狀態至少一個、至多 50 個，不能重複");
+            if (guard.OptionIds is not { Count: > 0 and <= MaxGuardOptions } || guard.OptionIds.Distinct().Count() != guard.OptionIds.Count)
+                return Invalid(RefGuardKey, $"允許的狀態至少一個、至多 {MaxGuardOptions} 個，不能重複");
             var status = targetModule.Blocks.SelectMany(b => b.Fields)
                 .FirstOrDefault(f => f.Id == guard.FieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Enum);
             if (status is null) return Invalid(RefGuardKey, "守衛欄位必須是目標模組啟用中的下拉欄位");

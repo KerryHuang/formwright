@@ -53,7 +53,7 @@ public static class TaskRuleMessages
     public const string DuplicateTaskCode = "任務代碼在同一條規則內不能重複";
     public const string AssigneeField = "負責人必須是這個模組的人員欄位";
     public const string DueField = "到期基準必須是這個模組的日期欄位";
-    public const string DueOffsetRange = "到期日偏移必須在 -3650 到 3650 天之間";
+    public static readonly string DueOffsetRange = $"到期日偏移必須在 -{TaskRuleValidator.MaxOffsetDays} 到 {TaskRuleValidator.MaxOffsetDays} 天之間";
     public static string TooManyRules(int max) => $"每個模組至多 {max} 條任務規則";
     public const string FieldDeleted = "引用的欄位已刪除";
 }

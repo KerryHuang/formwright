@@ -5,6 +5,8 @@ import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import type { Conversion, ConversionWhereSource, DesignerField, FieldType, ModuleDetail } from 'src/domain/dynamic/types';
+import { useIdentityStore } from 'src/stores/use-identity-store';
+import { TEST_LIMITS } from 'src/stores/test-limits';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import ConversionEditorDialog from './ConversionEditorDialog.vue';
@@ -403,5 +405,17 @@ describe('ConversionEditorDialog 依欄位分組（s4p K-01、K-08）', () => {
     await save();
     expect(sent().definition.lines!.groupBy).toBeNull();
     w.unmount();
+  });
+});
+
+describe('ConversionEditorDialog 超轉上限（#239）', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('#239 超轉比例輸入框的 max 來自 limits.tolerancePercent', async () => {
+    await mountDialog(conversion());
+    useIdentityStore().setNameLimits({ ...TEST_LIMITS, tolerancePercent: 30 });
+    await flushPromises();
+    expect(document.body.querySelector('input[data-testid="conversion-tolerance"]')!.getAttribute('max')).toBe('30');
   });
 });
