@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Commands.GenerateDemoDa
 
 /// <summary>衝突檢查（交易已由 TransactionBehavior 開始）→ 規劃各情境的步驟 → 建示範人員 → 建結構 → 依模擬時間排序執行。</summary>
 public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people, DemoStructure structure,
-    ISystemSettingRepository settings, IUnitOfWork uow, AuthSettings auth, IServiceProvider services)
+    ISystemSettingRepository settings, IUnitOfWork uow, AuthSettings auth, BrandService.BrandLogoWriter logos, IServiceProvider services)
     : IRequestHandler<GenerateDemoDataRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GenerateDemoDataRequest request, CancellationToken ct)
@@ -44,6 +44,9 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         progress.Step();
         // 工作日曆（HRM hr0）：夜班、停用班別、今年與明年的放假與補班；沒有應用程式也做（平台功能）
         failed = await DemoWorkCalendar.ApplyAsync(context!, ct);
+        if (failed is not null) return failed;
+        // 公司識別（階段 5 設計 §11.5）：Logo、主色、帶公司抬頭的報價單範本；沒有應用程式也做（平台功能）
+        failed = await DemoBrand.ApplyAsync(context!, logos, settings, uow, ct);
         if (failed is not null) return failed;
         // 庫存月結的初始鎖定（s3b2）：所有庫存單據都產生完之後才鎖，鎖定的月份以前不能再寫入
         failed = await DemoPeriodLocks.ApplyAsync(context!, ct);

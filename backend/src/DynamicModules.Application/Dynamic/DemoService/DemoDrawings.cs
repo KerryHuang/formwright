@@ -83,11 +83,12 @@ public static class DemoDrawings
         }
     }
 
-    private static byte[] Encode(byte[] rgb)
+    /// <summary>RGB 像素編成 PNG；<see cref="DemoBrand"/> 的 Logo 也用這一支。</summary>
+    internal static byte[] Encode(byte[] rgb, int width = Width, int height = Height)
     {
-        var raw = new byte[Height * (1 + Width * 3)];
-        for (var y = 0; y < Height; y++)
-            Buffer.BlockCopy(rgb, y * Width * 3, raw, y * (1 + Width * 3) + 1, Width * 3); // filter 0 已是預設的 0
+        var raw = new byte[height * (1 + width * 3)];
+        for (var y = 0; y < height; y++)
+            Buffer.BlockCopy(rgb, y * width * 3, raw, y * (1 + width * 3) + 1, width * 3); // filter 0 已是預設的 0
 
         using var zipped = new MemoryStream();
         using (var z = new ZLibStream(zipped, CompressionLevel.Optimal, leaveOpen: true)) z.Write(raw);
@@ -95,8 +96,8 @@ public static class DemoDrawings
         using var png = new MemoryStream();
         png.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
         var ihdr = new byte[13];
-        BinaryPrimitives.WriteUInt32BigEndian(ihdr, Width);
-        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), Height);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)width);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), (uint)height);
         ihdr[8] = 8;   // 位元深度
         ihdr[9] = 2;   // RGB
         Chunk(png, "IHDR", ihdr);
