@@ -26,10 +26,15 @@ public class EffectBudget(IPolicyReader policies)
     public async Task<bool> TryUseAsync(CancellationToken ct)
     {
         _max ??= await policies.IntAsync(PolicyCatalog.EventMaxWritesPerRequest, null, ct);
-        return ++Written <= _max;
+        if (++Written <= _max) return true;
+        Refused = true;
+        return false;
     }
 
-    public void Reset() => Written = 0;
+    /// <summary>這次請求有寫入因為超過上限被拒過（外掛效果重建錯誤時會丟掉代碼，計畫執行靠它辨認，s4p4）。</summary>
+    public bool Refused { get; private set; }
+
+    public void Reset() => (Written, Refused) = (0, false);
 }
 
 /// <summary>
@@ -47,7 +52,7 @@ public class EffectWriter(
         string ownerUserId, string moduleKey, Dictionary<string, JsonElement?> values,
         Dictionary<string, List<DetailRowInput>>? details, CancellationToken ct, bool mirrors = false, ISet<string>? requiredMissing = null)
     {
-        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value));
+        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value), EventMessages.WriteLimitCode);
         using var _ = system.Enter(ownerUserId);
         return await create.Handle(new CreateRecordRequest(moduleKey, values, null, details, values.Keys.ToHashSet(), mirrors, requiredMissing), ct);
     }
@@ -55,7 +60,7 @@ public class EffectWriter(
     /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵。</param>
     public async Task<ServiceResult> UpdateAsync(long recordId, Dictionary<string, JsonElement?> values, CancellationToken ct, ISet<string>? requiredMissing = null)
     {
-        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value));
+        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value), EventMessages.WriteLimitCode);
         var record = await records.GetAsync(recordId, ct);
         if (record is null) return ServiceResult.Conflict("找不到要更新的目標記錄（可能已被刪除）");
         var module = await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct);
@@ -72,7 +77,7 @@ public class EffectWriter(
     /// </summary>
     public async Task<ServiceResult> SyncDetailsAsync(long recordId, string detailModuleKey, List<DetailRowInput> rows, CancellationToken ct)
     {
-        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value));
+        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value), EventMessages.WriteLimitCode);
         var record = await records.GetAsync(recordId, ct);
         if (record is null) return ServiceResult.Conflict("找不到要更新的目標記錄（可能已被刪除）");
         var module = await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct);
@@ -86,7 +91,7 @@ public class EffectWriter(
     /// <summary>刪除事件建立的記錄（s3c K-01 非流水帳沖銷）：走一般刪除流程（明細跟著表頭刪），以系統身分執行，占寫入額度。</summary>
     public async Task<ServiceResult> DeleteAsync(string ownerUserId, long recordId, string rowVersion, CancellationToken ct)
     {
-        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value));
+        if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value), EventMessages.WriteLimitCode);
         using var _ = system.Enter(ownerUserId);
         return await delete.Handle(new RecordService.Commands.DeleteRecord.DeleteRecordRequest(recordId, rowVersion), ct);
     }

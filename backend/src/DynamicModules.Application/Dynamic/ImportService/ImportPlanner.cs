@@ -46,6 +46,7 @@ public class ImportPlanner(
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (null, blocked);
         var access = await guard.AuthorizeAsync(module, PermissionAction.Add, ct);
         if (access.Permissions is not { } perms) return (null, access.Denied);
+        if (PlanService.PlanRunGuard.IsRunLog(module)) return (null, PlanService.PlanMessages.Immutable());
         if (module.Kind == ModuleKind.Extension) return FileError("擴充模組不支援匯入");
         if (content.Length == 0) return FileError("請選擇檔案");
         var maxBytes = await policies.IntAsync(PolicyCatalog.ImportMaxFileBytes, null, ct);

@@ -41,6 +41,7 @@ public sealed class DeleteRecordChecks(
         // 狀態的可修改群組也管刪除（gr1 設計 U-02）：不在清單就不能改也不能刪，排在所有 409 類的鎖之前
         if (await stateEdit.RejectAsync(module, record, ct) is { } stateLocked) return (null, stateLocked);
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return (null, ledgerLocked);
+        if (PlanService.PlanRunGuard.IsRunLog(module)) return (null, PlanService.PlanMessages.Immutable());
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), null, true, ct) is { } approvalBlocked)
             return (null, approvalBlocked);
         // 刪除看全部事實（s4p3 K-10：不鎖來源的佔用事實也擋，否則佔用帳會指到不存在的記錄）

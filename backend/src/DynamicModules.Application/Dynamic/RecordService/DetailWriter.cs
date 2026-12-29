@@ -68,7 +68,7 @@ public class DetailWriter(
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
     TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
-    SubLineAutoFill autoFill, IUnitOfWork uow, WorkCalendarService.FormulaEnvSource envs)
+    SubLineAutoFill autoFill, IUnitOfWork uow, WorkCalendarService.FormulaEnvSource envs, PlanService.PlanWritePermit planPermit)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -212,7 +212,8 @@ public class DetailWriter(
             var after = existing.Count + set.Changes.Count(c => c.Before is null) - set.Changes.Count(c => c.After is null);
             // 政策 A23（覆寫設在明細模組上）：調低後只擋這次比原本多的存檔（§3.5）
             var maxRows = await policies.IntAsync(PolicyCatalog.RecordMaxDetailRows, child.Id, ct);
-            if (after > maxRows && after > existing.Count)
+            // 計畫寫自己的結果明細不受限（s4p4 D-58）：那個上限管的是人填的單據；豁免只給持有寫入許可的那次新增
+            if (after > maxRows && after > existing.Count && !planPermit.Allows(child.Id))
                 plan.Errors[$"details.{child.Key}"] = [messages.Get(locale.Current, MessageText.TooManyDetailRows, maxRows)];
             ComputeRollups(parent, set, userIds, plan.RollupValues);
             // 彙總的位數來源看表頭這次存檔後的值

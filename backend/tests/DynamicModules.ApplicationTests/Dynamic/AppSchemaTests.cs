@@ -159,9 +159,18 @@ public class AppSchemaTests
         }
     }
 
+    /// <summary>格式 41（s4p4）才有的內容拿掉：計畫 plans，與採購的執行紀錄模組、只宣告夥伴的整合。</summary>
+    internal static void StripFormat41(JsonNode package)
+    {
+        if (!package.AsObject().Remove("plans")) return;
+        foreach (var m in package["modules"]!.AsArray().Where(m => ((string)m!["code"]!).StartsWith("reorder-", StringComparison.Ordinal)).ToList()) package["modules"]!.AsArray().Remove(m);
+        foreach (var g in package["integrations"]!.AsArray().Where(g => (string?)g!["code"] == "fromInventory" && g["fields"] is null).ToList()) package["integrations"]!.AsArray().Remove(g);
+    }
+
     /// <summary>格式 40（s4p3）才有的寫法拿掉（對照 AppJson.Format40Keys）：轉換明細的 limit（不寫＝always）、效果的 locksSource 與 inUseHint（不寫＝鎖來源）。</summary>
     internal static void StripFormat40(JsonNode package)
     {
+        StripFormat41(package);
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
         var conversions = Objects(package["conversions"]).Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["conversions"])));
         foreach (var lines in conversions.Select(c => c["lines"]).OfType<JsonObject>()) lines.Remove("limit");

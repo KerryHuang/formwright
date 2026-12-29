@@ -52,6 +52,10 @@ public static class NotificationKinds
     public const string IntegrationAmendNotice = "integrationAmendNotice";
     /// <summary>外部資料來源連續失敗（tx1a §7.3）：DataJson 同 <see cref="IntegrationAmendNotice"/> 帶 <c>lines</c>（失敗原因一行）。</summary>
     public const string DataFeedFailed = "dataFeedFailed";
+    /// <summary>計畫的排程執行失敗（s4p4 K-07）：DataJson 帶 <c>lines</c>（失敗原因一行，只有允許清單內的訊息）。</summary>
+    public const string PlanRunFailed = "planRunFailed";
+    /// <summary>計畫內容變更，排程已自動關閉（s4p4，U-35）。</summary>
+    public const string PlanChanged = "planChanged";
 
     /// <summary>
     /// 簽核類種類：<c>TitleSnapshot</c> 是記錄標題快照（寫死清單：安全）。

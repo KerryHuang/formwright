@@ -32,6 +32,8 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         else if (!IsDocument(source) || !IsDocument(target) || source.Id == target.Id)
             Err("targetModuleKey", "來源與目標必須是不同的獨立模組，且不是明細模組");
         if (errors.Count > 0 || source is null || target is null) return ServiceResult.Invalid(errors);
+        if ((PlanService.PlanRunGuard.Restricted(source, MessageText.PlanSettingConversion, "sourceModuleKey")
+            ?? PlanService.PlanRunGuard.Restricted(target, MessageText.PlanSettingConversion, "targetModuleKey")) is { } planRun) return planRun;
 
         await CheckDefinitionAsync(source, target, input.Definition, errors, ct);
         return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;

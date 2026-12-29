@@ -113,6 +113,9 @@ public static class AppJson
         if (Format38KeysInOlderFormat(obj, version) is { Count: > 0 } editGroups) return Fail(string.Join("；", editGroups));
         if (Format39KeysInOlderFormat(obj, version) is { Count: > 0 } annotations) return Fail(string.Join("；", annotations));
         if (Format40Keys(obj, version) is { Count: > 0 } allocationSource) return Fail(string.Join("；", allocationSource));
+        // 格式 41（s4p4）：頂層 plans，40 以下出現就拒絕（值是 null 也算）
+        if (version < AppPackageValidator.PlanFormatVersion && obj.ContainsKey("plans"))
+            return Fail($"plans: formatVersion {AppPackageValidator.PlanFormatVersion} 才支援 plans");
         if (NullFieldActive(obj, version) is { Count: > 0 } nullActive) return Fail(string.Join("；", nullActive));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))

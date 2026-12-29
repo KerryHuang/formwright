@@ -83,6 +83,7 @@ public static class DependencyInjection
         services.AddScoped<ITaskViewRepository, TaskViewRepository>();
         services.AddScoped<IScheduledJobRepository, ScheduledJobRepository>();
         services.AddScoped<IEventScheduleRunRepository, EventScheduleRunRepository>();
+        services.AddScoped<IPlanRepository, PlanRepository>();
         services.AddScoped<IDataFeedRunRepository, DataFeedRunRepository>();
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
         services.AddScoped<IMcpTokenRepository, McpTokenRepository>();

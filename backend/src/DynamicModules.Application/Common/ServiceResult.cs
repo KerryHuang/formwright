@@ -19,7 +19,7 @@ public sealed class ServiceResult
     public bool IsUnauthorized { get; private init; }
     /// <summary>429：被降速（例如建立 MCP 權杖時重新輸入密碼，與登入同一套限流）。</summary>
     public bool IsTooManyRequests { get; private init; }
-    private MessageRef? MessageSource { get; init; }
+    internal MessageRef? MessageSource { get; private init; }
     /// <summary>訊息的字串表鍵（字面值是 null）：給 MCP 執行器對照錯誤代碼用，不給使用者。</summary>
     public string? MessageKey => MessageSource?.Key;
     /// <summary>繁中，只給 log 與測試；回給使用者的文字由 WebAPI 依請求語系用 <see cref="MessageIn(IMessageCatalog, LocaleContext)"/> 解析。</summary>

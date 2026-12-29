@@ -31,12 +31,17 @@ public class LedgerGate(ILedgerRepository ledgers, IModuleRepository modules)
 public class ImmutableDataGuard(LedgerGate gate, IRecordRepository records, IDeletionRepository data)
 {
     private static readonly MessageRef Rejected = MessageRef.Of(MessageText.LedgerSchemaImmutable);
+    private static readonly MessageRef PlanRejected = MessageRef.Of(MessageText.PlanRunSchemaImmutable);
 
     public async Task<ServiceResult?> RejectAsync(IEnumerable<Module> affected, CancellationToken ct)
     {
         foreach (var m in affected)
-            if (await gate.IsLedgerAsync(m, ct) && await records.AnyByModuleAsync(m.Id, ct))
-                return ServiceResult.Conflict(Rejected);
+        {
+            // 計畫的執行紀錄同樣是寫死的歷史（s4p4，s4p 設計 §8.3「定義變更不能改寫歷史」）
+            var planRun = PlanService.PlanRunGuard.IsRunLog(m);
+            if ((planRun || await gate.IsLedgerAsync(m, ct)) && await records.AnyByModuleAsync(m.Id, ct))
+                return ServiceResult.Conflict(planRun ? PlanRejected : Rejected);
+        }
         return null;
     }
 

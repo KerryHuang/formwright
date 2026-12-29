@@ -154,6 +154,18 @@ public static class DependencyInjection
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.References.ReferenceLockStage>());
         // 結構（s4p2 K-02）：宣告解析與生效檢查
         services.AddScoped<Dynamic.StructureService.StructureCatalog>();
+        services.AddScoped<Dynamic.PlanService.PlanCatalog>();
+        services.AddScoped<Dynamic.PlanService.PlanDependencies>();
+        services.AddScoped<Dynamic.PlanService.PlanAccess>();
+        services.AddScoped<Dynamic.PlanService.PlanAvailability>();
+        services.AddScoped<Dynamic.PlanService.PlanSupplyReader>();
+        services.AddScoped<Dynamic.PlanService.PlanWritePermit>();
+        services.AddScoped<Dynamic.PlanService.PlanRunState>();
+        services.AddScoped<Dynamic.PlanService.PlanRunner>();
+        services.AddScoped<Dynamic.PlanService.PlanRunGuard>();
+        services.AddScoped<Dynamic.PlanService.PlanFieldGuard>();
+        services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.PlanService.PlanRunBackstopStage>();
+        services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.PlanService.PlanBaselineStage>();
         services.AddScoped<Dynamic.StructureService.StructureStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.StructureService.StructureStage>());
         services.TryAddScoped<Common.WriteAcknowledgement>();   // WebAPI 先以標頭 X-Acknowledge 註冊（s2g4 C-07）
@@ -276,6 +288,9 @@ public static class DependencyInjection
         // 背景排程的工作（JobRunner 依代碼排序依序跑）
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.NotificationService.NotificationUpkeepJob>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.EventService.Manual.EventScheduleJob>();
+        services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.PlanService.PlanScheduleJob>();
+        services.AddScoped<Dynamic.PlanService.PlanNotifier>();
+        services.AddScoped<Dynamic.PlanService.PlanInstaller>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.DataFeedService.DataFeedJob>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.OpsService.OpsUpkeepJob>();
         services.TryAddSingleton<Dynamic.OpsService.OpsUpkeepOptions>();

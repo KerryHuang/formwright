@@ -39,7 +39,7 @@ public class AppFormat38Tests
     public void Builtin_purchase_limits_submitted_and_ordered_requisitions()
     {
         var p = Purchase();
-        ((int)p["formatVersion"]!).Should().Be(38);
+        ((int)p["formatVersion"]!).Should().BeGreaterThanOrEqualTo(38);
         Errors(p).Should().BeEmpty();
         Evaluator.Evaluate(p).IsValid.Should().BeTrue();
         State(p, "pr", "submitted")["editGroups"]!.ToJsonString().Should().Be("""["buyer","manager"]""");

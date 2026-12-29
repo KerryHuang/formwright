@@ -1,0 +1,249 @@
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService;
+using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.TemplateService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.PlanService;
+
+/// <summary>
+/// 解析好的數量來源。單據來源有 Module、Subject、Qty、State（表頭或自己的狀態欄位）與計入的狀態；餘額來源只有 Module（餘額帳）。
+/// Partner 是餘額帳所屬的應用程式代號（自己的帳是 null）；Module 是 null 表示夥伴從沒開啟過，或帳不在了。
+/// </summary>
+public sealed record PlanSource(
+    AppPlanSource Decl, string? Partner, Module? Module, Module? Header, Field? Parent, Field? Subject, Field? Qty, Field? State, IReadOnlySet<long> States)
+{
+    public string Code => Decl.Code;
+    public bool IsBalance => Decl.Balance is not null;
+}
+
+public sealed record PlanSetField(Field To, string From, Field? Source);
+
+public sealed record PlanUnit(Field Field, Field Fallback, Module Units, Field Decimals, Field Active, Module Ratios, Field RatioSubject, Field RatioUnit, Field Ratio, Field RatioActive);
+
+public sealed record PlanOutputDef(
+    AppPlanOutput Decl, Module Target, Module Lines, JsonElement? When, IReadOnlyList<PlanSetField> Set, IReadOnlyList<PlanSetField> LineSet, PlanUnit? Unit, Field? OrderBy);
+
+public sealed record PlanRunLog(
+    Module Header, Module Lines, Field LinesParent, Field Note,
+    Field Status, long Succeeded, long Failed, Field Reason, Field Trigger, long Manual, long Scheduled,
+    Field Date, Field StartedAt, Field FinishedAt, Field Checked, Field Below, Field Suggested, Field OutputCount, Field Outputs,
+    Field Subject, Field Threshold, Field? Lot, IReadOnlyDictionary<string, Field> Supply, Field Total, Field Qty, Field? Unit, Field? UnitQty,
+    Field Result, Field Notes, Field Output, IReadOnlyDictionary<string, long> Results);
+
+/// <summary>解析成實際模組與欄位的計畫（s4p4 K-06）。條件已換成欄位與選項 Id，可以直接交給 ConditionParser。</summary>
+public sealed record ResolvedPlan(
+    string Key, App App, AppPlan Decl, Module Subject, JsonElement? Where, Field Threshold, Field? Lot,
+    IReadOnlyList<PlanSource> Supply, IReadOnlyList<PlanOutputDef> Outputs, IReadOnlyList<(JsonElement? When, string Result)> Otherwise, PlanRunLog Log);
+
+/// <summary>Plan 是 null 時 Broken 是失效的東西所屬模組（或應用程式）的名稱，給「需要先開啟」的訊息用。</summary>
+public sealed record PlanResolution(ResolvedPlan? Plan, Domain.ValueObjects.I18nText? Broken);
+
+/// <summary>
+/// 已開啟的應用程式宣告的計畫：代號經應用程式自己的代號對照解析，主檔與夥伴的符號（app/模組.欄位）經對方的對照解析。
+/// 必要的東西解析不到就整個計畫不能執行（fail closed，不猜）；只有夥伴的餘額帳可以不在，由可用性檢查決定略過或擋下。
+/// </summary>
+public class PlanCatalog(IAppRepository apps, IModuleRepository modules)
+{
+    /// <summary>全部已開啟應用程式的宣告（不解析）。</summary>
+    public async Task<List<(string Key, App App, AppPlan Decl)>> DeclaredAsync(CancellationToken ct) =>
+        (await apps.ListAsync(ct)).Where(a => !string.IsNullOrWhiteSpace(a.PlansJson)).OrderBy(a => a.Key, StringComparer.Ordinal)
+        .SelectMany(a => PlanDeclarations.Parse(a.PlansJson).Select(d => (PlanDeclarations.KeyOf(a.Key, d.Code), a, d))).ToList();
+
+    public async Task<PlanResolution> FindAsync(string planKey, CancellationToken ct)
+    {
+        var appList = await apps.ListAsync(ct);
+        foreach (var app in appList.Where(a => !string.IsNullOrWhiteSpace(a.PlansJson) && planKey.StartsWith(a.Key + ".", StringComparison.Ordinal)))
+            if (PlanDeclarations.Parse(app.PlansJson).FirstOrDefault(d => PlanDeclarations.KeyOf(app.Key, d.Code) == planKey) is { } decl)
+                return await ResolveAsync(app, decl, appList, ct);
+        return new PlanResolution(null, null);
+    }
+
+    /// <summary>執行紀錄唯一可以手改的欄位鍵；宣告或欄位不在了回 null（什麼都不能改）。不解析整個計畫：計畫失效時備註照常可改。</summary>
+    public async Task<string?> NoteKeyAsync(string planKey, CancellationToken ct)
+    {
+        if (_notes.TryGetValue(planKey, out var hit)) return hit;
+        var found = (await DeclaredAsync(ct)).FirstOrDefault(p => p.Key == planKey);
+        return _notes[planKey] = found.App is { } app && (await apps.GetBindingsAsync(app.Id, ct)).Fields.TryGetValue(found.Decl.RunLog.Note, out var id) ? $"f_{id}" : null;
+    }
+
+    private readonly Dictionary<string, string?> _notes = [];
+
+    public async Task<PlanResolution> ResolveAsync(App app, AppPlan decl, IReadOnlyList<App> appList, CancellationToken ct)
+    {
+        var symbols = new Symbols(app, appList, apps, modules);
+        try
+        {
+            return new PlanResolution(await BuildAsync(symbols, app, decl, ct), null);
+        }
+        catch (BrokenSymbol e)
+        {
+            return new PlanResolution(null, e.Name);
+        }
+    }
+
+    private static async Task<ResolvedPlan> BuildAsync(Symbols s, App app, AppPlan d, CancellationToken ct)
+    {
+        var subject = await s.ModuleAsync(d.Subject.Module, ct);
+        var threshold = await s.FieldAsync(d.Threshold, ct);
+        var lot = d.Lot is null ? null : await s.FieldAsync(d.Lot, ct);
+        var supply = new List<PlanSource>();
+        foreach (var x in d.Supply) supply.Add(await SourceAsync(s, x, ct));
+        var outputs = new List<PlanOutputDef>();
+        foreach (var o in d.Outputs)
+        {
+            var set = new List<PlanSetField>();
+            foreach (var v in o.Set ?? []) set.Add(await SetAsync(s, v, ct));
+            var lineSet = new List<PlanSetField>();
+            foreach (var v in o.LineSet) lineSet.Add(await SetAsync(s, v, ct));
+            outputs.Add(new PlanOutputDef(o, await s.ModuleAsync(o.Target, ct), await s.ModuleAsync(o.Lines, ct), await s.ConditionAsync(o.When, d.Subject.Module, ct),
+                set, lineSet, o.Unit is null ? null : await UnitAsync(s, o.Unit, ct), o.OrderBy is null ? null : await s.FieldAsync(o.OrderBy, ct)));
+        }
+        var otherwise = new List<(JsonElement?, string)>();
+        foreach (var o in d.Otherwise ?? []) otherwise.Add((await s.ConditionAsync(o.When, d.Subject.Module, ct), o.Result));
+        return new ResolvedPlan(PlanDeclarations.KeyOf(app.Key, d.Code), app, d, subject, await s.ConditionAsync(d.Subject.Where, d.Subject.Module, ct),
+            threshold, lot, supply, outputs, otherwise, await RunLogAsync(s, d.RunLog, ct));
+    }
+
+    private static async Task<PlanSetField> SetAsync(Symbols s, AppPlanSet v, CancellationToken ct) =>
+        new(await s.FieldAsync(v.To, ct), v.From, v.From.StartsWith('$') ? null : await s.FieldAsync(v.From, ct));
+
+    private static async Task<PlanSource> SourceAsync(Symbols s, AppPlanSource x, CancellationToken ct)
+    {
+        if (x.Balance is { } balance)
+        {
+            var slash = balance.IndexOf('/');
+            var partner = slash < 0 ? null : balance[..slash];
+            return new PlanSource(x, partner, partner is null ? await s.ModuleAsync(balance, ct) : await s.TryModuleAsync(balance, ct), null, null, null, null, null, new HashSet<long>());
+        }
+        var module = await s.ModuleAsync(x.Module!, ct);
+        var parent = ModuleRelations.DetailFieldOf(module);
+        var header = parent is null ? module : await s.HeaderOfAsync(module, ct);
+        var headerCode = s.CodeOf(header) ?? throw new BrokenSymbol(header.NameI18n);
+        var states = new HashSet<long>();
+        foreach (var code in x.HeaderStates ?? []) states.Add(await s.OptionAsync(headerCode, code, header, ct));
+        var holder = header.Blocks.SelectMany(b => b.Fields).Where(f => f is { Type: FieldType.Enum, Status: FieldStatus.Active }
+            && states.All(id => f.Options.Any(o => o.Id == id))).ToList();
+        if (states.Count == 0 || holder.Count != 1) throw new BrokenSymbol(header.NameI18n);
+        return new PlanSource(x, null, module, header, parent, await s.FieldAsync(x.Subject!, ct), await s.FieldAsync(x.Qty!, ct), holder[0], states);
+    }
+
+    private static async Task<PlanUnit> UnitAsync(Symbols s, AppPlanUnit u, CancellationToken ct)
+    {
+        var decimals = await s.FieldAsync(u.Decimals, ct);
+        return new PlanUnit(await s.FieldAsync(u.Field, ct), await s.FieldAsync(u.Fallback, ct),
+            await s.ModuleAsync(TemplateQualified.ModuleOf(u.Decimals)!, ct), decimals, await s.FieldAsync(u.Active, ct),
+            await s.ModuleAsync(u.Ratio.Module, ct),
+            await s.FieldAsync(u.Ratio.Match.Single(m => m.Eq == PlanValues.Subject).Field, ct), await s.FieldAsync(u.Ratio.Match.Single(m => m.Eq == PlanValues.Unit).Field, ct),
+            await s.FieldAsync(u.Ratio.Value, ct), await s.FieldAsync(u.Ratio.Active, ct));
+    }
+
+    private static async Task<PlanRunLog> RunLogAsync(Symbols s, AppPlanRunLog log, CancellationToken ct)
+    {
+        var header = await s.ModuleAsync(log.Module, ct);
+        var lines = await s.ModuleAsync(log.Lines, ct);
+        var (h, c) = (log.Header, log.Columns);
+        Task<Field> F(string symbol) => s.FieldAsync(symbol, ct);
+        var supply = new Dictionary<string, Field>(StringComparer.Ordinal);
+        foreach (var (code, symbol) in c.Supply) supply[code] = await F(symbol);
+        var results = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var (code, option) in log.Results) results[code] = await s.OptionAsync(log.Lines, option, lines, ct);
+        return new PlanRunLog(header, lines, ModuleRelations.DetailFieldOf(lines) ?? throw new BrokenSymbol(lines.NameI18n), await F(log.Note),
+            await F(h.Status.Field), await s.OptionAsync(log.Module, h.Status.Succeeded, header, ct), await s.OptionAsync(log.Module, h.Status.Failed, header, ct),
+            await F(h.Reason),
+            await F(h.Trigger.Field), await s.OptionAsync(log.Module, h.Trigger.Manual, header, ct), await s.OptionAsync(log.Module, h.Trigger.Scheduled, header, ct),
+            await F(h.Date), await F(h.StartedAt), await F(h.FinishedAt), await F(h.Checked), await F(h.Below), await F(h.Suggested), await F(h.OutputCount), await F(h.Outputs),
+            await F(c.Subject), await F(c.Threshold), c.Lot is null ? null : await F(c.Lot), supply, await F(c.Total), await F(c.Qty),
+            c.Unit is null ? null : await F(c.Unit), c.UnitQty is null ? null : await F(c.UnitQty), await F(c.Result), await F(c.Notes), await F(c.Output), results);
+    }
+
+    private sealed class BrokenSymbol(Domain.ValueObjects.I18nText name) : Exception
+    {
+        public Domain.ValueObjects.I18nText Name { get; } = name;
+    }
+
+    /// <summary>
+    /// 一個應用程式看得到的符號：自己的（含自己貢獻到主檔的欄位，名稱本來就帶 app/ 前綴）先查，查不到再查 app/ 前綴那個應用程式的。
+    /// </summary>
+    private sealed class Symbols(App app, IReadOnlyList<App> appList, IAppRepository apps, IModuleRepository modules)
+    {
+        private readonly Dictionary<long, AppBindings> _bindings = [];
+        private readonly Dictionary<long, Module?> _modules = [];
+
+        private async Task<AppBindings> BindingsAsync(App a, CancellationToken ct) =>
+            _bindings.TryGetValue(a.Id, out var hit) ? hit : _bindings[a.Id] = await apps.GetBindingsAsync(a.Id, ct);
+
+        private async Task<Module?> LoadAsync(long id, CancellationToken ct) =>
+            _modules.TryGetValue(id, out var hit) ? hit : _modules[id] = await modules.GetByIdAsync(id, includeChildren: true, ct);
+
+        private (App App, string Local)? Split(string symbol)
+        {
+            var slash = symbol.IndexOf('/');
+            if (slash < 0) return (app, symbol);
+            return appList.FirstOrDefault(a => a.Key == symbol[..slash]) is { } other ? (other, symbol[(slash + 1)..]) : null;
+        }
+
+        public string? CodeOf(Module m) => app.Modules.FirstOrDefault(x => x.ModuleId == m.Id)?.Code;
+
+        public async Task<Module?> TryModuleAsync(string symbol, CancellationToken ct) =>
+            Split(symbol) is { } s && s.App.Modules.FirstOrDefault(m => m.Code == s.Local) is { } member ? await LoadAsync(member.ModuleId, ct) : null;
+
+        public async Task<Module> ModuleAsync(string symbol, CancellationToken ct) =>
+            await TryModuleAsync(symbol, ct) ?? throw new BrokenSymbol(Split(symbol)?.App.NameI18n ?? app.NameI18n);
+
+        public async Task<Module> HeaderOfAsync(Module lines, CancellationToken ct)
+        {
+            var key = ModuleRelations.ParentKeyOf(lines);
+            return key is not null && await modules.GetByKeyAsync(key, includeChildren: true, ct) is { } header ? header : throw new BrokenSymbol(lines.NameI18n);
+        }
+
+        /// <summary>啟用中的欄位；不在或已停用時指名它所屬的模組。</summary>
+        public async Task<Field> FieldAsync(string symbol, CancellationToken ct)
+        {
+            var module = await ModuleAsync(TemplateQualified.ModuleOf(symbol) ?? throw new BrokenSymbol(app.NameI18n), ct);
+            return await TryFieldIdAsync(symbol, ct) is { } id
+                && module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active) is { } field
+                ? field : throw new BrokenSymbol(module.NameI18n);
+        }
+
+        private async Task<long?> TryFieldIdAsync(string symbol, CancellationToken ct)
+        {
+            if ((await BindingsAsync(app, ct)).Fields.TryGetValue(symbol, out var own)) return own;
+            return Split(symbol) is { } s && s.App.Id != app.Id && (await BindingsAsync(s.App, ct)).Fields.TryGetValue(s.Local, out var id) ? id : null;
+        }
+
+        private async Task<long?> TryOptionIdAsync(string symbol, CancellationToken ct)
+        {
+            if ((await BindingsAsync(app, ct)).Options.TryGetValue(symbol, out var own)) return own;
+            return Split(symbol) is { } s && s.App.Id != app.Id && (await BindingsAsync(s.App, ct)).Options.TryGetValue(s.Local, out var id) ? id : null;
+        }
+
+        public async Task<long> OptionAsync(string moduleSymbol, string code, Module module, CancellationToken ct) =>
+            await TryOptionIdAsync($"{moduleSymbol}.{code}", ct) is { } id
+            && module.Blocks.SelectMany(b => b.Fields).Any(f => f.Options.Any(o => o.Id == id)) ? id : throw new BrokenSymbol(module.NameI18n);
+
+        /// <summary>套件寫法的條件（欄位符號、opt_&lt;選項代號&gt;）換成 Id；換不了就是失效。</summary>
+        public async Task<JsonElement?> ConditionAsync(JsonElement? condition, string moduleSymbol, CancellationToken ct)
+        {
+            if (condition is not { } raw) return null;
+            var module = await ModuleAsync(moduleSymbol, ct);
+            var qualified = TemplateGraph.QualifyCondition(raw, moduleSymbol);
+            // Lookups 是同步介面：先把用得到的兩份對照載入
+            var slash = moduleSymbol.IndexOf('/');
+            var own = await BindingsAsync(app, ct);
+            var other = Split(moduleSymbol) is { } s && s.App.Id != app.Id ? await BindingsAsync(s.App, ct) : null;
+            var prefix = slash < 0 ? "" : moduleSymbol[..(slash + 1)];
+            long? Find(Func<AppBindings, IReadOnlyDictionary<string, long>> of, string name) =>
+                of(own).TryGetValue(name, out var id) ? id
+                : other is not null && name.StartsWith(prefix, StringComparison.Ordinal) && of(other).TryGetValue(name[prefix.Length..], out var o) ? o : null;
+            var byId = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+            long? FieldId(string name) => Find(b => b.Fields, name) is { } id && byId.ContainsKey(id) ? id : null;
+            var errors = new List<string>();
+            var result = AppEffectsCodec.ImportCondition(qualified, new AppReportCodec.Lookups(
+                _ => module.Key, FieldId, name => Find(b => b.Options, name), name => FieldId(name) is { } id ? byId[id].Type : null), errors);
+            return errors.Count == 0 ? result : throw new BrokenSymbol(module.NameI18n);
+        }
+    }
+}

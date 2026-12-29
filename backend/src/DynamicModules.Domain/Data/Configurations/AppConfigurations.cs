@@ -25,6 +25,7 @@ public class AppConfiguration : IEntityTypeConfiguration<App>
         b.Property(x => x.IntegrationsJson);
         b.Property(x => x.FeedsJson);
         b.Property(x => x.StructuresJson);
+        b.Property(x => x.PlansJson);
         b.ConfigureAudit();
     }
 }

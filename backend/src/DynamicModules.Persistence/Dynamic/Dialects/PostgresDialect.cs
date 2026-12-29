@@ -49,4 +49,11 @@ public sealed class PostgresDialect : ISqlDialect
         + $"OR (json_typeof(v) = 'string' AND btrim(v #>> '{{}}', E' \t\n\v\f\r') = '') "
         + $"OR (json_typeof(v) = 'array' AND json_array_length(v) = 0) "
         + $"FROM (SELECT ({column})::json -> CAST({param} AS text) AS v) x)";
+
+    // numeric 全程精確；CASE 先看型別，不是數字的值不會進轉型
+    public string JsonKeyScaled(string column, string param, int scale) =>
+        $"(CASE WHEN json_typeof(({column})::json -> CAST({param} AS text)) = 'number' "
+        + $"THEN CAST(ROUND((({column})::json ->> CAST({param} AS text))::numeric * 1{new string('0', scale)}) AS BIGINT) END)";
+
+    public string TextToId(string expression) => $"(CASE WHEN {expression} ~ '^[0-9]{{1,18}}$' THEN CAST({expression} AS BIGINT) END)";
 }

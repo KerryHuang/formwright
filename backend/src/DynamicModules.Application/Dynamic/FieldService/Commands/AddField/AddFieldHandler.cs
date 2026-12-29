@@ -33,6 +33,8 @@ public class AddFieldHandler(
             return PermissionAdminGate.Denied(aiCheck);
         if (request.Designer && await masterDesigner.RejectAddFieldAsync(module, block.Id, request.Type, request.Config, ct) is { } rejected) return rejected;
 
+        if (PlanService.PlanRunGuard.RestrictedField(module, request.Type, request.Config) is { } planRun) return planRun;
+
         // 新增公式或彙總欄位會替既有記錄算值並寫回；Closed 的資料唯讀
         if (request.Type == FieldType.Formula && !request.MasterBase
             && await ClosedDataGuard.RejectFormulaRecalcAsync(module, modules, ct) is { } closedFormula)

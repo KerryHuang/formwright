@@ -22,7 +22,7 @@ public class UpdateFieldHandler(
     Dynamic.EventService.EventValidator eventValidator, Dynamic.EventService.EventHiddenGuard hiddenGuard,
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, RequiredTextGuard requiredText, Common.RequestLocale requestLocale,
     Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals, ILedgerRepository ledgers,
-    AllocationService.AllocationFieldGuard allocationFields, PeriodLockService.PeriodLockDesignGuard periodLocks,
+    AllocationService.AllocationFieldGuard allocationFields, PlanService.PlanFieldGuard planFields, PeriodLockService.PeriodLockDesignGuard periodLocks,
     WorkCalendarService.FormulaScheduleCheck scheduleCheck, Common.Behaviors.AnnotationChangeContext annotations)
     : IRequestHandler<UpdateFieldRequest, ServiceResult>
 {
@@ -199,6 +199,10 @@ public class UpdateFieldHandler(
 
         if (await checkGuard.RejectAsync(field, config, ct) is { } checkLocked) return checkLocked;
         if (await allocationFields.RejectConfigAsync(field, config, ct) is { } allocationLocked) return allocationLocked;
+        // 計畫引用的欄位與執行紀錄（s4p4，s4p 設計 §8.3、T-P51）
+        if (await planFields.RejectConfigAsync(field, config, request.Designer, ct) is { } planLocked) return planLocked;
+        if (PlanService.PlanRunGuard.RestrictedField(module, field.Type, config, field.Config) is { } planRun) return planRun;
+        if (numberScaleChanged && PlanService.PlanRunGuard.IsRunLog(module) && await immutable.RejectAsync(module, ct) is { } planFrozen) return planFrozen;
 
         var now = time.Now;
         if (newBlock.Id != oldBlock.Id)

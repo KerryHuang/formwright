@@ -38,5 +38,7 @@ public static class AuditTargets
         // s3b1 期間鎖定組
         PeriodLock = "periodLock",
         // hr0 核心工作日曆
-        WorkSchedule = "workSchedule", WorkCalendar = "workCalendar";
+        WorkSchedule = "workSchedule", WorkCalendar = "workCalendar",
+        // s4p4 計畫的排程設定
+        Plan = "plan";
 }

@@ -6,6 +6,8 @@ public class Module : AuditableEntity
 {
     /// <summary>模組代碼的長度上限（技術限制：資料庫欄寬，資料表設定與 MCP 工具參數共用）。</summary>
     public const int KeyMaxLength = 40;
+    /// <summary>計畫鍵的長度上限（技術限制：應用程式 id 40＋點＋計畫代碼 40）。</summary>
+    public const int PlanKeyMaxLength = 81;
 
     public long Id { get; set; }
     public string Key { get; set; } = "";
@@ -35,6 +37,8 @@ public class Module : AuditableEntity
     public long? SubjectDepartmentFieldId { get; set; }
     /// <summary>複製記錄（s4p2 K-04）：null 或 Enabled 為 false 時記錄頁沒有「複製」。只能由套件宣告（設計器可看、不能改）。</summary>
     public ModuleCopy? Copy { get; set; }
+    /// <summary>這個模組是哪個計畫的執行紀錄（s4p4 K-06，表頭與明細都記）：應用程式 id.計畫代碼；不是執行紀錄時是 null。只有套件的開啟與升版會寫。</summary>
+    public string? PlanKey { get; set; }
     public List<Block> Blocks { get; set; } = [];
     public List<Rule> Rules { get; set; } = [];
     /// <summary>狀態機；沒有就是 null。includeChildren 時載入。</summary>

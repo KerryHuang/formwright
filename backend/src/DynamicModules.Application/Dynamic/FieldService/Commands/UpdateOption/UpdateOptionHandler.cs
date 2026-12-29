@@ -13,7 +13,7 @@ public class UpdateOptionHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ModuleService.TitleRewriteGuard fixedRecords,
     Dynamic.ApprovalService.PendingApprovalGuard pending, RequiredTextGuard requiredText,
-    RequestLocale requestLocale, ITraceTotalRepository traceTotals)
+    RequestLocale requestLocale, ITraceTotalRepository traceTotals, PlanService.PlanFieldGuard planFields)
     : IRequestHandler<UpdateOptionRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateOptionRequest request, CancellationToken ct)
@@ -30,6 +30,7 @@ public class UpdateOptionHandler(
         if (option.Active && !request.Active
             && (await traceTotals.ListSourcesAsync(ct)).Any(s => s.Where is { } w && w.FieldId == field.Id && w.In.Contains(option.Id)))
             return Data.FieldRules.InvalidRef("Active", MessageText.OptionUsedByTraceTotal);
+        if (option.Active && !request.Active && await planFields.RejectOptionAsync(field, option.Id, ct) is { } planLocked) return planLocked;
         // 標題樣板用到這個下拉欄位時，改名會重寫既有記錄的 Title（跟換標題欄位一樣受 Closed、帳本凍結與已固定的記錄限制）
         // 與 TitleTemplate.Render 用同一個語系（系統預設語系，N1），否則改名判斷會錯；判斷與 AI 的影響檢查共用（mcp3b R2）
         var retitle = DesignChangeImpact.OptionRenameRetitles(module, field, option, request.Label, requestLocale.SystemDefault);

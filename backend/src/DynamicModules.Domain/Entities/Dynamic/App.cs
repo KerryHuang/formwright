@@ -36,6 +36,8 @@ public class App : AuditableEntity
     public string? FeedsJson { get; set; }
     /// <summary>開啟當時 structures 的原文副本（JSON 陣列，s4p2 K-02）；結構的生效檢查與展開只看它，代號經應用程式的代號對照解析。沒有時是 null。</summary>
     public string? StructuresJson { get; set; }
+    /// <summary>開啟當時 plans 的原文副本（JSON 陣列，s4p4 K-06）；計畫的執行、設定與守衛只看它。沒有時是 null。</summary>
+    public string? PlansJson { get; set; }
 
     public void TouchRowVersion() => RowVersion = Guid.NewGuid().ToString();
 }

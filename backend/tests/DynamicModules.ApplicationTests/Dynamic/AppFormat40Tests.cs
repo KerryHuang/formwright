@@ -41,9 +41,8 @@ public class AppFormat40Tests
     private static JsonObject Lines(JsonNode p) => (JsonObject)FromProduction(p)["conversions"]![0]!["lines"]!;
 
     [Fact]
-    public void Current_format_is_40()
+    public void Allocation_source_format_is_40()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(40);
         AppPackageValidator.AllocationSourceFormatVersion.Should().Be(40);
     }
 

@@ -25,7 +25,8 @@ public sealed class ApprovalFlowEditor(
     public static readonly IReadOnlySet<string> ReservedKeys = new HashSet<string> { "order" };
 
     public static ServiceResult? CheckModule(Module module) =>
-        module.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(module) || module.Workflow is null
+        PlanService.PlanRunGuard.Restricted(module, MessageText.PlanSettingApproval, "moduleKey") is { } planRun ? planRun
+        : module.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(module) || module.Workflow is null
             ? ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["moduleKey"] = [MessageRef.Of(MessageText.ApprovalFlowModuleKind)] })
             : null;
 

@@ -59,6 +59,11 @@ public class EventValidator(
         else if (!source.IsWritable() || source.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(source))
             Err("sourceModuleKey", "來源必須是啟用中的獨立模組，不能是明細或擴充模組");
         if (errors.Count > 0 || source is null) return (ServiceResult.Invalid(errors), warnings);
+        // 計畫的執行紀錄只由計畫寫入（s4p4，s4p 設計 §8.3）
+        if (PlanService.PlanRunGuard.Restricted(source, MessageText.PlanSettingEvent, "sourceModuleKey") is { } planRun) return (planRun, warnings);
+        foreach (var (key, i) in input.Definition.Effects.Select((fx, i) => (fx.TargetModuleKey, i)))
+            if (key is not null && PlanService.PlanRunGuard.Restricted(await modules.GetByKeyAsync(key, includeChildren: false, ct), MessageText.PlanSettingEvent, $"definition.effects[{i}].targetModuleKey") is { } planTarget)
+                return (planTarget, warnings);
 
         var def = input.Definition;
         CheckTrigger(source, def.Trigger, errors);

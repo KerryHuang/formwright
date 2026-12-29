@@ -37,7 +37,7 @@ public class AppFormat36Tests
     public void Builtin_purchase_passes_at_current_format()
     {
         var p = Purchase();
-        ((int)p["formatVersion"]!).Should().Be(38);   // gr1 請購單狀態的可修改群組升到 38；36 是 s4p1
+        ((int)p["formatVersion"]!).Should().Be(AppPackageValidator.PlanFormatVersion);   // s4p4 安全庫存補貨升到 41；36 是 s4p1
         Errors(p).Should().BeEmpty();
         Evaluator.Evaluate(p).IsValid.Should().BeTrue();
         var lines = PrToPo(p)["lines"]!;

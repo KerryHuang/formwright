@@ -245,6 +245,9 @@ namespace DynamicModules.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PlansJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Requires")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2836,6 +2839,10 @@ namespace DynamicModules.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PlanKey")
+                        .HasMaxLength(81)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ProgramCode")
                         .IsRequired()
                         .HasMaxLength(8)
@@ -3667,6 +3674,98 @@ namespace DynamicModules.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Dynamic_PermissionGroup", (string)null);
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.PlanOutput", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DetailIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("MaxHistoryId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("OutputModuleId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("OutputRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PlanKey")
+                        .IsRequired()
+                        .HasMaxLength(81)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RunLineIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("RunRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OutputRecordId")
+                        .IsUnique();
+
+                    b.HasIndex("RunRecordId");
+
+                    b.ToTable("Dynamic_PlanOutput", (string)null);
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.PlanSetting", b =>
+                {
+                    b.Property<string>("PlanKey")
+                        .HasMaxLength(81)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("AppId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ClosedByChange")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastResult")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("LastRunDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RunAsUserId")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Time")
+                        .HasMaxLength(5)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("PlanKey");
+
+                    b.HasIndex("AppId");
+
+                    b.ToTable("Dynamic_PlanSetting", (string)null);
                 });
 
             modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.PrintTemplate", b =>
@@ -5448,6 +5547,15 @@ namespace DynamicModules.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ModuleId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.PlanSetting", b =>
+                {
+                    b.HasOne("DynamicModules.Domain.Entities.Dynamic.App", null)
+                        .WithMany()
+                        .HasForeignKey("AppId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

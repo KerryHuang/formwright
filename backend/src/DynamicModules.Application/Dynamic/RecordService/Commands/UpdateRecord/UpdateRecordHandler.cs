@@ -24,7 +24,8 @@ public class UpdateRecordHandler(
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
     IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
     LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow,
-    StateEditGate stateEdit, ISystemIdentity system, RecordEditAccess editAccess, Common.Behaviors.WriteResponseRefresh refreshResponse)
+    StateEditGate stateEdit, ISystemIdentity system, RecordEditAccess editAccess, Common.Behaviors.WriteResponseRefresh refreshResponse,
+    PlanService.PlanRunGuard planRuns)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -41,6 +42,7 @@ public class UpdateRecordHandler(
                 request.Details?.Values.Any(rows => rows.Count > 0) == true, perms, ct) is { } stateLocked) return stateLocked;
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return ledgerLocked;
         var saved = RecordValueProcessor.Parse(record.ValuesJson);
+        if (await planRuns.RejectUpdateAsync(module, saved, request.Values, request.Details, perms, ct) is { } planLocked) return planLocked;
         // 狀態欄位對使用者實際不可寫（欄位設定、規則唯讀、生命週期鎖；系統填入的另計）時，請求帶的狀態之後一定被丟掉，不算這次的變更（第四次複審 M2）：
         // 期間鎖定的註記豁免、純補註記、混改判斷、隨狀態必填都只看實際會生效的輸入
         var statusWritable = await StatusWritableAsync(module, saved, perms, request.SystemKeys, ct);

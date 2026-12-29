@@ -29,6 +29,10 @@ public record AppPackageData(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppStructure>? Structures { get; init; }
 
+    /// <summary>格式 41：計畫（s4p4 K-06）：對象、門檻、供給、產出與執行紀錄；沒有時是 null。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppPlan>? Plans { get; init; }
+
     /// <summary>格式 25：期間鎖定組（s3b 設計 §9.1），成員只收本套件的非明細模組；沒有時是 null。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppPeriodLock>? PeriodLocks { get; init; }
@@ -85,8 +89,9 @@ public record AppPackageData(
     /// 38：gr1 狀態的 editGroups（可修改的群組，K-01）；37 以下帶了整份拒絕。
     /// 39：fl1 欄位 config.editableAfterBooking（入帳後仍可補，F-01）；38 以下帶了整份拒絕。
     /// 40：s4p3 轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10）；39 以下帶了整份拒絕。
+    /// 41：s4p4 計畫 plans（K-06、K-07），整合可以只宣告夥伴（給計畫引用夥伴的餘額）；40 以下帶了 plans 整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 40;
+    public const int CurrentFormatVersion = 41;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -844,3 +849,134 @@ public record AppStructure(
 
 /// <summary>結構的狀態：Field 是表頭的下拉欄位（限定欄位名），Active 是生效狀態的選項代號。</summary>
 public record AppStructureStatus(string Field, List<string> Active);
+
+/// <summary>
+/// 計畫（格式 41，s4p4 K-06）：對象 Subject 的每一筆拿供給合計和門檻 Threshold 比，低於門檻就依批量 Lot 算出建議量，照 Outputs 建單據，
+/// 結果寫進 RunLog 的兩個模組。Kind 目前只有 reorder（低於門檻補到門檻）。欄位都寫限定欄位名，主檔的帶主檔前綴（item/item.reorderMin）。
+/// 條件（Where、When）是一般條件，欄位只能是對象上的欄位、可以省略模組前綴，選項值寫 opt_&lt;選項代號&gt;。
+/// </summary>
+public record AppPlan(
+    string Code, I18nText Name, string Kind, AppPlanSubject Subject, string Threshold, List<AppPlanSource> Supply, List<AppPlanOutput> Outputs, AppPlanRunLog RunLog)
+{
+    public List<AppPlanSource> Supply { get; init; } = Supply ?? [];
+    public List<AppPlanOutput> Outputs { get; init; } = Outputs ?? [];
+
+    /// <summary>批量欄位：填了大於 0 的值時，建議量是它的最小整數倍；沒宣告或空白就補到剛好。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lot { get; init; }
+    /// <summary>要產出、但沒有任何產出的 when 成立時用哪個結果；取第一個成立的，最後一項不寫 when（保底）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppPlanOtherwise>? Otherwise { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AppPlanSchedule? Schedule { get; init; }
+}
+
+/// <summary>計畫的對象：Module 是模組代號或主檔符號（item/item）。</summary>
+public record AppPlanSubject(string Module)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Where { get; init; }
+}
+
+/// <summary>
+/// 計畫的一個數量來源。單據來源：Module 的每一列用 Subject（參照欄位）歸到對象、加總 Qty，只計入表頭狀態在 HeaderStates 的（沒有表頭時是自己的狀態）。
+/// 餘額來源：Balance 是餘額帳的模組（夥伴的帶前綴 inventory/move），Measure 是 onHand（現有）或 available（可用）。
+/// Integration 是這個來源屬於哪個整合；Required 表示夥伴沒開時整個計畫不能執行。
+/// </summary>
+public record AppPlanSource(string Code)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Module { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Subject { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Qty { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HeaderStates { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Balance { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Measure { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Integration { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Required { get; init; }
+}
+
+/// <summary>
+/// 執行紀錄：表頭模組 Module、明細模組 Lines、唯一可以手改的 Note（表頭的文字欄位）；Results 把核心的結果代碼、說明代碼與自訂代碼對到
+/// 明細 Columns.Result、Columns.Notes 的選項代號；Rows 是列出哪些對象（belowMin＝餘額低於門檻的，算不出數量的也列）。
+/// </summary>
+public record AppPlanRunLog(
+    string Module, string Lines, string Note, string Rows, AppPlanRunHeader Header, AppPlanRunColumns Columns, Dictionary<string, string> Results);
+
+/// <summary>執行紀錄表頭的欄位：狀態、失敗原因、觸發方式、執行日、開始與結束時間、檢查／低於門檻／建議的項數、產出張數、產出單號。</summary>
+public record AppPlanRunHeader(
+    AppPlanRunStatus Status, string Reason, AppPlanRunTrigger Trigger, string Date, string StartedAt, string FinishedAt,
+    string Checked, string Below, string Suggested, string OutputCount, string Outputs);
+
+public record AppPlanRunStatus(string Field, string Succeeded, string Failed);
+
+public record AppPlanRunTrigger(string Field, string Manual, string Scheduled);
+
+/// <summary>執行紀錄明細的欄位；Supply 是來源代碼 → 欄位。Lot、Unit、UnitQty 要和計畫的 lot、產出的 unit 一起有或一起沒有。</summary>
+public record AppPlanRunColumns(
+    string Subject, string Threshold, Dictionary<string, string> Supply, string Total, string Qty, string Result, string Notes, string Output)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lot { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Unit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnitQty { get; init; }
+}
+
+/// <summary>
+/// 計畫的產出：Target 是單據表頭模組、Lines 是明細模組，每個對象一列（Per 目前只有 run：每次執行一張）。Set 帶表頭、LineSet 帶明細。
+/// Overflow = split 時超過單張列數上限就分張，先依 OrderBy（對象上的欄位）排序再切。
+/// </summary>
+public record AppPlanOutput(string Code, string Target, string Lines, string Per, List<AppPlanSet> LineSet)
+{
+    public List<AppPlanSet> LineSet { get; init; } = LineSet ?? [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? When { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppPlanSet>? Set { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AppPlanUnit? Unit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OrderBy { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Overflow { get; init; }
+}
+
+/// <summary>帶值：From 是對象上的欄位，或 $subject（對象本身）、$qty（建議數量）、$unit（建議單位）、$date（執行日）。</summary>
+public record AppPlanSet(string To, string From);
+
+/// <summary>
+/// 產出單位：Field 是對象上的產出單位、Fallback 是基準單位；Decimals、Active 是單位主檔的小數位與啟用欄位；Ratio 查換算明細。
+/// </summary>
+public record AppPlanUnit(string Field, string Fallback, string Decimals, string Active, AppPlanRatio Ratio);
+
+/// <summary>換算明細的查表：Match 要有對象（eq $subject）與單位（eq $unit）各一條，Value 是比率、Active 是啟用欄位。</summary>
+public record AppPlanRatio(string Module, List<AppPlanMatch> Match, string Value, string Active)
+{
+    public List<AppPlanMatch> Match { get; init; } = Match ?? [];
+}
+
+public record AppPlanMatch(string Field, string Eq);
+
+public record AppPlanOtherwise(string Result)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? When { get; init; }
+}
+
+/// <summary>出廠的排程時間（HH:mm）。啟用與執行身分是客戶的設定：Active 只能省略或寫 false，RunAs 只能省略或寫空白。</summary>
+public record AppPlanSchedule(string Time)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Active { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunAs { get; init; }
+}

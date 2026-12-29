@@ -20,7 +20,7 @@ public sealed record NotificationResponse(long Id, string Kind, string Title, st
         var (key, p) = n.Kind is NotificationKinds.OpsIncident or NotificationKinds.OpsRulePaused or NotificationKinds.OpsUpdateAvailable
             or NotificationKinds.OpsTelemetryNotice ? OpsTitle(n.DataJson) : (null, null);
         var data = n.Kind == NotificationKinds.ApprovalNotify ? ApprovalNotifyData.Parse(n.DataJson) : null;
-        var lines = n.Kind is NotificationKinds.IntegrationAmendNotice or NotificationKinds.DataFeedFailed ? LinesOf(n.DataJson) : null;
+        var lines = n.Kind is NotificationKinds.IntegrationAmendNotice or NotificationKinds.DataFeedFailed or NotificationKinds.PlanRunFailed ? LinesOf(n.DataJson) : null;
         return new(n.Id, n.Kind, n.TitleSnapshot, n.Link, n.ReadTime is not null, n.CreatedTime, key, p, data, lines);
     }
 

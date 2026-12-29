@@ -58,6 +58,7 @@ public static class UpgradeItems
                 ("Feeds", "外部資料來源不逐項比對：升版時整份換成新版的宣告，執行狀態依來源代號保留（s2ha，tx1a §8.8 實作補充）"),
                 ("PeriodLocks", "展開成鎖定組、成員、授權項目（s3b1 審查必修 2）"),
                 ("Structures", "結構不逐項比對：是平台推導的設定、不是客戶資料，升版時整份依新版宣告同步（AppUpgrader 改寫 StructuresJson，s4p2 K-02）"),
+                ("Plans", "計畫不逐項比對：是平台推導的設定、不是客戶資料，升版時整份依新版宣告同步（AppUpgrader 呼叫 PlanInstaller，s4p4 K-06）；客戶的排程設定另存、升版保留"),
                 ("TraceTotals", "同積木包的履約來源不逐項比對：是平台推導的設定、不是客戶資料，升版時整份依新版宣告同步（AppUpgrader 呼叫 SyncPackageTraceTotalsAsync，s3c K-04）")),
             [nameof(AppPeriodLock)] = Reasons(("Code", "識別"), ("Members", "逐成員展開"), ("LockGroups", "展開成授權項目"), ("UnlockGroups", "展開成授權項目")),
             [nameof(AppPeriodLockMember)] = Reasons(("Module", "識別")),
@@ -72,6 +73,21 @@ public static class UpgradeItems
             [nameof(AppFeedBase)] = Reasons(("Flagged", "整份換成新版宣告，不逐項比對（s2ha）"), ("Value", "整份換成新版宣告，不逐項比對（s2ha）")),
             [nameof(AppStructure)] = Reasons(("Code", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Module", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Output", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Base", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Date", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Status", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Lines", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Component", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Qty", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Label", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Scrap", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Unit", "整份依新版宣告同步，不逐項比對（s4p2 K-02）")),
             [nameof(AppStructureStatus)] = Reasons(("Field", "整份依新版宣告同步，不逐項比對（s4p2 K-02）"), ("Active", "整份依新版宣告同步，不逐項比對（s4p2 K-02）")),
+            [nameof(AppPlan)] = Plan("Code", "Name", "Kind", "Subject", "Threshold", "Supply", "Outputs", "RunLog", "Lot", "Otherwise", "Schedule"),
+            [nameof(AppPlanSubject)] = Plan("Module", "Where"),
+            [nameof(AppPlanSource)] = Plan("Code", "Module", "Subject", "Qty", "HeaderStates", "Balance", "Measure", "Integration", "Required"),
+            [nameof(AppPlanRunLog)] = Plan("Module", "Lines", "Note", "Rows", "Header", "Columns", "Results"),
+            [nameof(AppPlanRunHeader)] = Plan("Status", "Reason", "Trigger", "Date", "StartedAt", "FinishedAt", "Checked", "Below", "Suggested", "OutputCount", "Outputs"),
+            [nameof(AppPlanRunStatus)] = Plan("Field", "Succeeded", "Failed"),
+            [nameof(AppPlanRunTrigger)] = Plan("Field", "Manual", "Scheduled"),
+            [nameof(AppPlanRunColumns)] = Plan("Subject", "Threshold", "Supply", "Total", "Qty", "Result", "Notes", "Output", "Lot", "Unit", "UnitQty"),
+            [nameof(AppPlanOutput)] = Plan("Code", "Target", "Lines", "Per", "LineSet", "When", "Set", "Unit", "OrderBy", "Overflow"),
+            [nameof(AppPlanSet)] = Plan("To", "From"),
+            [nameof(AppPlanUnit)] = Plan("Field", "Fallback", "Decimals", "Active", "Ratio"),
+            [nameof(AppPlanRatio)] = Plan("Module", "Match", "Value", "Active"),
+            [nameof(AppPlanMatch)] = Plan("Field", "Eq"),
+            [nameof(AppPlanOtherwise)] = Plan("Result", "When"),
+            [nameof(AppPlanSchedule)] = Plan("Time", "Active", "RunAs"),
             [nameof(AppManifest)] = Reasons(
                 ("Id", "識別"), ("Version", "版號判斷（§7.2）"), ("Description", "只在開啟前的清單顯示，開啟後不存"),
                 ("Vendor", "只顯示，不同時預覽提醒（§7.1）"), ("Requires", "前置條件，在 §8.2 檢查"), ("Kind", "開啟後不能改"),
@@ -122,6 +138,21 @@ public static class UpgradeItems
         [nameof(AppFeedBase)] = new HashSet<string>(),
         [nameof(AppStructure)] = new HashSet<string>(),
         [nameof(AppStructureStatus)] = new HashSet<string>(),
+        [nameof(AppPlan)] = new HashSet<string>(),
+        [nameof(AppPlanSubject)] = new HashSet<string>(),
+        [nameof(AppPlanSource)] = new HashSet<string>(),
+        [nameof(AppPlanRunLog)] = new HashSet<string>(),
+        [nameof(AppPlanRunHeader)] = new HashSet<string>(),
+        [nameof(AppPlanRunStatus)] = new HashSet<string>(),
+        [nameof(AppPlanRunTrigger)] = new HashSet<string>(),
+        [nameof(AppPlanRunColumns)] = new HashSet<string>(),
+        [nameof(AppPlanOutput)] = new HashSet<string>(),
+        [nameof(AppPlanSet)] = new HashSet<string>(),
+        [nameof(AppPlanUnit)] = new HashSet<string>(),
+        [nameof(AppPlanRatio)] = new HashSet<string>(),
+        [nameof(AppPlanMatch)] = new HashSet<string>(),
+        [nameof(AppPlanOtherwise)] = new HashSet<string>(),
+        [nameof(AppPlanSchedule)] = new HashSet<string>(),
         [nameof(AppTraceTotal)] = new HashSet<string>(),
         [nameof(AppConversionWhere)] = new HashSet<string>(),
         [nameof(AppPeriodLock)] = new HashSet<string> { "Name", "AllowOpenRecords" },
@@ -150,6 +181,9 @@ public static class UpgradeItems
 
     private static IReadOnlyDictionary<string, string> Reasons(params (string Name, string Why)[] items) =>
         items.ToDictionary(x => x.Name, x => x.Why);
+
+    private static IReadOnlyDictionary<string, string> Plan(params string[] names) =>
+        names.ToDictionary(x => x, _ => "整份依新版宣告同步，不逐項比對（s4p4 K-06）");
 
     /// <param name="moduleKind">模組代號 → 種類；主檔的模組權限是範圍，一般模組是七軸（兩者都照同樣規則合併）。</param>
     /// <param name="fallbacksFor">語系 → 它的退回鏈，組狀態機項目的多語標題用；只比對、不顯示標題的呼叫端可省略。</param>

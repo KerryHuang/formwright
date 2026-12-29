@@ -15,7 +15,7 @@ public interface IWriteStage
 
 /// <summary>放在 Transaction 與 Idempotency 之內，只處理 <see cref="IRecordWriteRequest"/>，對其他請求直接放行。</summary>
 public class RecordEffectsBehavior<TReq, TRes>(IEnumerable<IWriteStage> stages, IWriteJournal journal, TemplatePartnerScan templatePartners,
-    WriteResponseRefresh refresh)
+    WriteResponseRefresh refresh, Dynamic.PlanService.PlanRunState plan, Dynamic.EventService.EffectBudget budget)
     : IPipelineBehavior<TReq, TRes> where TReq : notnull
 {
     public async Task<TRes> Handle(TReq request, RequestHandlerDelegate<TRes> next, CancellationToken ct)
@@ -33,6 +33,10 @@ public class RecordEffectsBehavior<TReq, TRes>(IEnumerable<IWriteStage> stages, 
             if (await stage.RunAsync(ct) is { } failure)
             {
                 refresh.Discard(request);
+                // 計畫執行時超過自動動作的寫入上限：換成說得出和計畫有關的訊息（s4p 設計 §8.2 第 6 點）；其他請求照舊
+                if (plan.OutputCount is { } outputs && budget.Max is { } max
+                    && (failure.Code == Dynamic.EventService.EventMessages.WriteLimitCode || budget.Refused))
+                    return (TRes)(object)Dynamic.PlanService.PlanMessages.TooManyWrites(outputs, max);
                 return (TRes)(object)(request is IReversalRequest && stage is Dynamic.CheckService.CheckStage && failure.IsInvalid
                     ? ServiceResult.Conflict(string.Join("；", failure.Errors.SelectMany(e => e.Value)))
                     : failure);

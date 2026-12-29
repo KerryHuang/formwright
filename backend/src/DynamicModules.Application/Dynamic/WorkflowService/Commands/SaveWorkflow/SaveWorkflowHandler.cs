@@ -24,6 +24,7 @@ public class SaveWorkflowHandler(
         var module = await modules.GetByKeyAsync(request.ModuleKey, includeChildren: true, ct);
         if (module is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.ModuleNotFound));
         var input = request.Workflow;
+        if (PlanService.PlanRunGuard.Restricted(module, MessageText.PlanSettingWorkflow) is { } planRun) return planRun;
 
         if (await validator.StructureErrorsAsync(module, input, null, ct, request.FromPackage) is { } invalid) return invalid;
         var states = input.States ?? [];

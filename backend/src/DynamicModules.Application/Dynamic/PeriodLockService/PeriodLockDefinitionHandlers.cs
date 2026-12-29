@@ -58,6 +58,11 @@ public sealed partial class PeriodLockDefinitionValidator(
                 errors[$"members[{i}].module"] = [MessageRef.Of(MessageText.PeriodLockMemberModuleInvalid)];
                 continue;
             }
+            if (PlanService.PlanRunGuard.RestrictedText(module, MessageText.PlanSettingPeriodLock) is { } planRun)
+            {
+                errors[$"members[{i}].module"] = [planRun];
+                continue;
+            }
             if (!seen.Add(module.Id))
             {
                 errors[$"members[{i}].module"] = [MessageRef.Of(MessageText.PeriodLockMemberDuplicate)];

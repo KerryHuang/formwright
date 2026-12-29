@@ -23,7 +23,7 @@ public class ModuleSettingsApplier(
     IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
     Dynamic.LedgerService.ImmutableDataGuard immutable, TitleRewriteGuard fixedRecords,
     Dynamic.ApprovalService.PendingApprovalGuard pending, RequiredTextGuard requiredText, RequestLocale requestLocale,
-    IMessageCatalog messages, AuditContext audit)
+    IMessageCatalog messages, AuditContext audit, PlanService.PlanFieldGuard plans)
 {
     public async Task<ServiceResult> ApplyAsync(string key, ModuleSettingsChange change, ModuleSettingsKeys keys, CancellationToken ct)
     {
@@ -43,6 +43,14 @@ public class ModuleSettingsApplier(
             || (change.TitleTemplate.Sent && module.TitleTemplate != change.TitleTemplate.Value);
         if (titleChanged && ClosedDataGuard.Reject(module) is { } closed) return closed;
         if (titleChanged && await immutable.RejectAsync(module, ct) is { } ledgerFrozen) return ledgerFrozen;
+        // 執行紀錄的標題不能用會依讀者遮住的欄位或可以改的備註（s4p4 U-47）：標題不經欄位遮罩
+        if (titleChanged && PlanService.PlanRunGuard.IsRunLog(module))
+        {
+            var used = (change.TitleTemplate is { Sent: true, Value: { } text } ? TitleTemplate.Tokens(text).Select(t => long.TryParse(t, out var id) ? id : 0) : [])
+                .Append(change.TitleFieldId.Sent ? change.TitleFieldId.Value ?? 0 : 0).ToHashSet();
+            if ((await plans.ListAsync(ct)).Any(p => p.Protected.Overlaps(used)))
+                return PlanService.PlanRunGuard.Restricted(module, MessageText.PlanSettingTitle, keys.TitleFieldId)!;
+        }
         if (titleChanged && await pending.RejectValueRewriteAsync(module, ct) is { } pendingApproval) return pendingApproval;
         List<Record> rows = titleChanged ? await records.ListAllByModuleAsync(module.Id, ct) : [];
         if (titleChanged && await fixedRecords.RejectAsync(module, rows, ct) is { } fixedRecord) return fixedRecord;

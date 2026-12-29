@@ -52,7 +52,8 @@ public class AppOpener(
     IntegrationReconciler integrations, ISharedMasterRepository shared, IModuleRepository modules, IPermissionRepository permissions,
     MasterSymbols symbols, MasterSeedRecords seedRecords, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
     AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages, AppPeriodLockInstaller periodLocks,
-    AnnotationChangeContext annotationChanges, AnnotationEligibility annotationEligibility, RetiredFieldGuard retired)
+    AnnotationChangeContext annotationChanges, AnnotationEligibility annotationEligibility, RetiredFieldGuard retired,
+    PlanService.PlanInstaller plans)
 {
     /// <param name="releaseOpenedMasters">
     /// 自動開啟的共用主檔存好檔後放掉追蹤中的實體（<see cref="IUnitOfWork.DiscardIfSaved"/>），之後開本套件時每次存檔要偵測的實體少很多（pf1 §8）。
@@ -218,6 +219,8 @@ public class AppOpener(
         await periodLocks.InstallAsync(app, package.PeriodLocks, groupIds, ct);
         // 同積木包的履約來源（格式 32，s3c K-04）
         if (package.TraceTotals is { Count: > 0 }) await integrations.SyncPackageTraceTotalsAsync(app, package.TraceTotals, ct);
+        // 計畫（格式 41，s4p4 K-06）：代號對照已寫好，才解析得出紀錄模組與來源
+        warnings.AddRange(await plans.SyncAsync(app, package, ct));
 
         if (await RecordGrantsAsync(package, app, result, contributions, ids2, groupIds, ct) is { } grantFailure) return grantFailure;
         foreach (var moduleId in contributions.Select(c => seeds.Modules[c.Prefix].Id).Distinct())

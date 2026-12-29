@@ -28,7 +28,7 @@ public class CopyRecordHandler(IMediator mediator, IModuleRepository modules) : 
         var source = (DynamicRecordResponse)read.Data!;
         if (source.ApprovalGrant) return ServiceResult.Forbidden();
         var module = await modules.GetByKeyAsync(source.ModuleKey, includeChildren: true, ct);
-        if (module?.Copy is not { Enabled: true } copy || source.HostKey is not null)
+        if (module?.Copy is not { Enabled: true } copy || source.HostKey is not null || module.PlanKey is not null)
             return ServiceResult.NotFound(MessageRef.Of(MessageText.RecordCopyNotAllowed), MessageText.RecordCopyNotAllowed);
 
         var skip = new HashSet<long>(copy.ResetFieldIds);

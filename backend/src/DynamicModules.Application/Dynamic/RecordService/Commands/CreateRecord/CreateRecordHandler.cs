@@ -8,13 +8,15 @@ using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.Modules;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 
 public class CreateRecordHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ReferenceProviderRegistry providers, DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordCreator creator,
-    IDatabaseErrors databaseErrors, LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, ScaleFromResolver scales)
+    IDatabaseErrors databaseErrors, LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, ScaleFromResolver scales,
+    PlanService.PlanWritePermit planPermit, ISystemIdentity system, IServiceProvider services)
     : IRequestHandler<CreateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CreateRecordRequest request, CancellationToken ct)
@@ -22,6 +24,9 @@ public class CreateRecordHandler(
         var module = await modules.GetByKeyAsync(request.ModuleKey, includeChildren: true, ct);
         if (module is null || ModuleRelations.IsDetail(module)) return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return blocked;
+
+        // 計畫的執行紀錄（s4p4 K-06）：新增就是執行計畫；只有計畫自己持寫入許可時才走下面的一般新增，系統身分也不例外
+        if (PlanService.PlanRunGuard.IsRunLog(module) && !planPermit.Allows(module.Id)) return await RunPlanAsync(module, request, ct);
 
         var access = await guard.AuthorizeAsync(module, PermissionAction.Add, ct);
         if (access.Permissions is not { } perms) return access.Denied!;
@@ -70,9 +75,27 @@ public class CreateRecordHandler(
         await rollups.AfterHeaderSaveAsync(module, record, null, values, plan, ct);
         // 寫入範圍檢查（HRM 設計 §8.3）：表頭已落盤，用同一個範圍述詞查新的這筆，不在範圍內整筆回滾
         if (await WriteScopeCheck.RejectAsync(records, module, perms, record, ct) is { } outOfScope) return outOfScope;
+        return await RespondAsync(module, record, values, perms, ct);
+    }
+
+    private async Task<ServiceResult> RespondAsync(
+        Module module, Record record, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values, EffectivePermissions perms, CancellationToken ct)
+    {
         var shown = await resolver.ResolveAsync(module, perms, [record], ct);
         return ServiceResult.Created(await scales.WithAmountScalesAsync(module, record, record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
             with { Details = await detailReader.ReadAsync(module, record, PermissionAction.Add, ct), Hints = await hints.ForAsync(module, values, perms, ct) }, null, ct));
+    }
+
+    /// <summary>執行計畫並回寫好的那筆紀錄（依執行者的權限遮罩）。計畫會回頭呼叫這個 handler 建單，所以執行時才取，避免建構時循環。</summary>
+    private async Task<ServiceResult> RunPlanAsync(Module module, CreateRecordRequest request, CancellationToken ct)
+    {
+        if (system.Active || request.SystemKeys is not null) return PlanService.PlanMessages.Immutable();
+        var (note, rejected) = await services.GetRequiredService<PlanService.PlanRunGuard>().InputAsync(module, request.Values, request.Details, ct);
+        if (rejected is not null) return rejected;
+        var (run, failure) = await services.GetRequiredService<PlanService.PlanRunner>().RunAsync(module.PlanKey!, note, ct);
+        if (failure is not null) return failure;
+        var access = await guard.AuthorizeAsync(module, PermissionAction.Add, ct);
+        return access.Permissions is { } perms ? await RespondAsync(module, run!, RecordValueProcessor.Parse(run!.ValuesJson), perms, ct) : access.Denied!;
     }
 
     private static readonly ServiceResult HostConflict = ServiceResult.Conflict("這筆既有資料已經有擴充資料");

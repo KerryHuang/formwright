@@ -52,7 +52,7 @@ public sealed class AppUpgrader(
     IReportRepository reports, ReportDefinitionValidator reportValidator, ICurrentUser user, AppFlowUpgrader flowUpgrader,
     MasterLifecycle lifecycle, MasterGrants masterGrants, IAppPackageRepository packageRows, ISharedMasterRepository shared,
     Integrations.IntegrationReconciler integrations, IWorkSavepoints savepoints, MasterFieldRestrictions restrictions,
-    AppPeriodLockInstaller periodLocks, RetiredFieldGuard retired)
+    AppPeriodLockInstaller periodLocks, RetiredFieldGuard retired, PlanService.PlanInstaller plans)
 {
     private static readonly IReadOnlyDictionary<string, long> None = new Dictionary<string, long>();
 
@@ -175,6 +175,7 @@ public sealed class AppUpgrader(
         var grants = new List<JsonObject>();
         var chosen = mine.Items.Where(i => selected.Contains(i.Id)).ToList();
         ServiceResult? failed;
+        plans.Prepare(app, n);
 
         // 3. 群組：建立新群組的、而且這次勾選的項目用得到的才建（#95 S9），沒用到的當略過（基準也記略過）；
         // 負數暫代 id 換成真的（略過的不給權限，同開啟的 fail closed）
@@ -246,7 +247,7 @@ public sealed class AppUpgrader(
         // 退役欄位的檢查不在這裡：主檔、應用程式、整合調和全部做完才判一次（審查 N6，見 ApplyAsync 結尾）
 
         // 10. 版號、基準（§9.2）、稽核（§9.3）
-        return await FinishAsync(app, n, ctx, mine, candidate, masters, selected, chosen, groupIds, grants, touched, masterApplied, skippedOnly, masterSkipped, ct)
+        return await FinishAsync(app, n, ctx, mine, candidate, masters, selected, chosen, groupIds, grants, touched, masterApplied, skippedOnly, masterSkipped, warnings, ct)
             with { Borrowers = borrowers };
     }
 
@@ -684,7 +685,7 @@ public sealed class AppUpgrader(
     private async Task<Outcome> FinishAsync(
         App app, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, AppUpgradePreviewer.Comparison mine, SourcedPackage candidate,
         List<App> masters, HashSet<string> selected, List<UpgradeItemResponse> chosen, Dictionary<string, long> groupIds, List<JsonObject> grants,
-        List<(string AppKey, string Code)> touched, int masterApplied, bool skippedOnly, int masterSkipped, CancellationToken ct)
+        List<(string AppKey, string Code)> touched, int masterApplied, bool skippedOnly, int masterSkipped, List<string> warnings, CancellationToken ct)
     {
         var from = app.PackageVersion;
         var skippedCount = mine.Items.Count(i => i.Applicable && !selected.Contains(i.Id));
@@ -724,6 +725,8 @@ public sealed class AppUpgrader(
         await periodLocks.InstallAsync(app, n.PeriodLocks, groupIds, ct, selected);
         // 同積木包的履約來源（格式 32，s3c K-04）：整份依新版宣告同步（是平台推導的設定，不是客戶資料）；沒勾選加入的欄位那條略過
         await integrations.SyncPackageTraceTotalsAsync(app, n.TraceTotals, ct);
+        // 計畫（s4p4）：整份依新版宣告同步；範圍改了就關閉排程，結果頁當場寫出來（U-35）
+        warnings.AddRange(await plans.SyncAsync(app, n, ct));
         return new Outcome(null, chosen.Count, touched, skippedCount);
     }
 

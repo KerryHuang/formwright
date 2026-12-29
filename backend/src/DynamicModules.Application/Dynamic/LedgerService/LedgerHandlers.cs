@@ -16,6 +16,7 @@ public class SaveLedgerHandler(
         var module = await modules.GetByKeyAsync(request.ModuleKey, includeChildren: true, ct);
         if (module is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.ModuleNotFound));
         var input = request.Input;
+        if (PlanService.PlanRunGuard.Restricted(module, MessageText.PlanSettingLedger) is { } planRun) return planRun;
         if (await validator.ValidateAsync(module, input, ct) is { } invalid) return invalid;
 
         var count = await records.CountByModuleAsync(module.Id, ct);

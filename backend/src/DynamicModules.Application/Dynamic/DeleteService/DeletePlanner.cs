@@ -41,7 +41,7 @@ public record DeletePlan(DeleteCheckResponse Check, long ModuleId, IReadOnlyList
 /// 只讀取，不修改；命令與預檢共用，確保預告與實際行為一致。
 /// </summary>
 public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository approvalFlows, DynamicModules.Application.Common.RequestLocale requestLocale,
-    TraceService.TraceTotalDependencies traceTotals)
+    TraceService.TraceTotalDependencies traceTotals, PlanService.PlanFieldGuard plans)
 {
     /// <param name="alsoDeleting">
     /// 同一個動作一起刪除的模組鍵（刪除整個應用程式時是全部成員）。集合內的模組彼此的引用不算被引用，
@@ -183,6 +183,13 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             if ((isModule && (l.ModuleId == module.Id || l.Definition.Allocation?.BalanceModuleId == module.Id) || EffectReferences.Of(l).Overlaps(ids))
                 && !(isModule && key is not null && Inside(balanceKey is null ? [key] : [key, balanceKey])))
                 blockers.Add(new(DeleteBlockerKind.Ledger, key, l.Id, ModuleLabel(all, key)));
+        }
+        // 計畫（s4p4，T-P51）：跟著宣告它的應用程式一起移除時不算
+        foreach (var p in await plans.ListAsync(ct))
+        {
+            var owner = p.LogModuleId is { } log ? KeyOf(log) : null;
+            if ((isModule && p.ModuleIds.Contains(module.Id) || p.FieldIds.Overlaps(ids)) && !(isModule && owner is not null && Inside([owner])))
+                blockers.Add(new(DeleteBlockerKind.Plan, owner, p.LogModuleId ?? 0, Name(p.Name, p.Key)));
         }
     }
 

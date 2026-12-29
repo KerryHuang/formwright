@@ -23,7 +23,7 @@ public sealed class AppUpgradePreviewer(
     IModuleRepository modules, ISharedMasterRepository shared, AppDependencyChecker dependencies, PackageLimitReader limits,
     RequestLocale requestLocale, FieldService.DesignChangeImpact impact, UpgradeFlowGuards flowGuards, UpgradeCodedGuards codedGuards,
     Integrations.IntegrationReconciler integrations, IApprovalFlowRepository approvalFlows,
-    Common.Localization.IMessageCatalog messages, CachedSystemPolicy policy)
+    Common.Localization.IMessageCatalog messages, CachedSystemPolicy policy, PlanService.PlanInstaller plans)
 {
     /// <summary>套用要用到的比對中間結果：三份比對項目、兩份套件、群組對應（套件代號 → 客戶群組；負數是這次將新建的）。</summary>
     public sealed record CompareContext(
@@ -101,6 +101,8 @@ public sealed class AppUpgradePreviewer(
             warnings.AddRange(mine.Warnings);
             blockers.AddRange(mine.Errors.Select(e => new UpgradeBlocker("exportFailed", e)));
             blockers.AddRange(await PrecheckAsync(candidate!.Package, ct, StatementLinesOf(mine.Context?.Current)));
+            // 已有執行紀錄的計畫，新版拿掉或改了它的紀錄模組、備註、單號欄位（s4p 設計 §8.3）：歷史會變成可改或不再遮住
+            if (await plans.LostRunLogAsync(app, candidate.Package, ct) is { } lost) blockers.Add(new UpgradeBlocker("planRunLog", lost.Name.Resolve(requestLocale.Current)));
             if (!string.IsNullOrEmpty(candidate.Package.Manifest.Vendor)
                 && (await BaselinePackageAsync(app, ct))?.Manifest.Vendor is { } oldVendor && oldVendor != candidate.Package.Manifest.Vendor)
                 warnings.Add($"vendor: {oldVendor} → {candidate.Package.Manifest.Vendor}");

@@ -48,4 +48,16 @@ public sealed class SqliteDialect : ISqlDialect
             + $"OR ({type} = 'text' AND trim(json_extract({column}, {path}), ' ' || char(9, 10, 11, 12, 13)) = '') "
             + $"OR ({type} = 'array' AND json_array_length({column}, {path}) = 0))";
     }
+
+    // json_extract 對數字回 REAL 或 INTEGER；ROUND 收掉浮點尾差（索引本身由 decimal 精確算出）
+    public string JsonKeyScaled(string column, string param, int scale)
+    {
+        var path = $"('$.\"' || {param} || '\"')";
+        return $"(CASE WHEN json_type({column}, {path}) IN ('integer', 'real') THEN CAST(ROUND(json_extract({column}, {path}) * {Pow10(scale)}) AS INTEGER) END)";
+    }
+
+    public string TextToId(string expression) =>
+        $"(CASE WHEN {expression} <> '' AND length({expression}) <= 18 AND {expression} NOT GLOB '*[^0-9]*' THEN CAST({expression} AS INTEGER) END)";
+
+    private static string Pow10(int scale) => "1" + new string('0', scale);
 }
