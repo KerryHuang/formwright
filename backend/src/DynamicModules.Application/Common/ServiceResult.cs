@@ -59,6 +59,10 @@ public sealed class ServiceResult
         return IsInvalid ? new() { ErrorRefs = errors, Code = Code } : this;
     }
 
+    /// <summary>欄位錯誤的鍵換一種寫法（例如分組建立時組內的列次換回原本送出的列次），訊息不變。</summary>
+    public ServiceResult WithErrorKeys(Func<string, string> rename) =>
+        IsInvalid ? new() { ErrorRefs = ErrorRefs.ToDictionary(kv => rename(kv.Key), kv => kv.Value), Code = Code } : this;
+
     public static ServiceResult Success(object? data = null) => new() { IsSuccess = true, Data = data };
 
     public static ServiceResult Created(object data) => new() { IsSuccess = true, IsCreated = true, Data = data };

@@ -44,21 +44,24 @@ public class GetRecordConversionsHandler(
             // 定義已失效（追溯欄位被停用、被帶值佔用…）：不能轉，也不去算剩餘量（欄位可能已不在）
             var valid = await validator.IsDefinitionValidAsync(source, target, def, ct);
             if (reason is null && !valid) reason = Commands.ConvertRecord.ConvertRecordHandler.DefinitionInvalid;
+            var add = await guard.AuthorizeAsync(target, PermissionAction.Add, ct);
+            if (reason is null && add.Permissions is null) reason = TargetAddDenied;
             var stateAllows = Commands.ConvertRecord.ConvertRecordHandler.SourceStateAllows(def, source, sourceValues);
             if (reason is null && !stateAllows && Commands.ConvertRecord.ConvertRecordHandler.SourceStateVisible(source, perms))
                 reason = Commands.ConvertRecord.ConvertRecordHandler.SourceStateMessage;
-            var add = await guard.AuthorizeAsync(target, PermissionAction.Add, ct);
-            if (reason is null && add.Permissions is null) reason = TargetAddDenied;
 
             List<ConversionLineStatus>? lines = null;
             string? groupFields = null;
-            var toleranceHidden = false;
-            if (def.Lines is { } cfg && valid)
+            var sourceLine = def.Lines is { } from ? await modules.GetByKeyAsync(from.SourceModuleKey, includeChildren: true, ct) : null;
+            var linePerms = sourceLine.IsReadable() ? (await guard.AuthorizeDetailAsync(source, sourceLine, PermissionAction.Read, ct)).Permissions : null;
+            // 比例看不看得到和列不列得出明細無關：其他欄位也看不到、定義已失效而不列明細時，照樣不輸出比例
+            var toleranceHidden = def.Lines is not null && ToleranceHidden(def.Lines, sourceLine, linePerms);
+            if (def.Lines is not null && valid)
             {
-                var found = await LinesAsync(conversion, source, target, record, ct);
+                var found = await LinesAsync(conversion, source, target, record, sourceLine, linePerms, toleranceHidden, ct);
                 // 判斷完表頭之後單據被移出讀者的範圍：和看不到記錄相同（#547）
                 if (found.Outside) return RecordReadGate.NotFound();
-                (lines, groupFields, toleranceHidden) = (found.Lines, found.GroupFields, found.ToleranceHidden);
+                (lines, groupFields) = (found.Lines, found.GroupFields);
                 if (reason is null && found.Hidden) reason = QuantityHidden;
                 // 分組欄位、表頭取自明細的來源欄位或明細條件欄位看不到（K-01、#525）：轉換會 403，這裡先說明、不列明細
                 if (reason is null && found.HiddenMessage is not null) reason = messages.Get(locale.Current, found.HiddenMessage);
@@ -85,23 +88,25 @@ public class GetRecordConversionsHandler(
     }
 
     /// <summary>
-    /// 來源明細的可轉狀況。Hidden：數量看不到；HiddenMessage：其他看不到的原因；ToleranceHidden：容許比例看不到，照列明細但不回比例與上限（vg1 V2）；
-    /// Outside：查明細時有列不在讀者的範圍。
+    /// 來源明細的可轉狀況。Hidden：數量看不到；HiddenMessage：其他看不到的原因；Outside：查明細時有列不在讀者的範圍。
     /// </summary>
     private sealed record SourceLines(
-        List<ConversionLineStatus>? Lines, bool Hidden = false, string? GroupFields = null, string? HiddenMessage = null, bool ToleranceHidden = false, bool Outside = false);
+        List<ConversionLineStatus>? Lines, bool Hidden = false, string? GroupFields = null, string? HiddenMessage = null, bool Outside = false);
+
+    /// <summary>讀者看不到來源明細的容許比例（宣告了比例欄位才有看不看得到）；讀不到明細、找不到數量欄位時判斷不了，當看不到。</summary>
+    private static bool ToleranceHidden(ConversionLines cfg, Module? sourceLine, EffectivePermissions? linePerms) =>
+        sourceLine?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == cfg.Quantity.From) is not { } qtyField
+        || qtyField.Config.ToleranceFieldId is not null && (linePerms is null || !TolerancePercent.VisibleTo(qtyField, sourceLine, linePerms));
 
     private async Task<SourceLines> LinesAsync(
-        Conversion conversion, Module source, Module target, Record sourceRecord, CancellationToken ct)
+        Conversion conversion, Module source, Module target, Record sourceRecord, Module? sourceLine, EffectivePermissions? linePerms, bool toleranceHidden,
+        CancellationToken ct)
     {
         var cfg = conversion.Definition.Lines!;
-        var sourceLine = await modules.GetByKeyAsync(cfg.SourceModuleKey, includeChildren: true, ct);
         var targetLine = await modules.GetByKeyAsync(cfg.TargetModuleKey, includeChildren: true, ct);
         if (!sourceLine.IsReadable() || !targetLine.IsReadable()) return new SourceLines(null);
-        var access = await guard.AuthorizeDetailAsync(source, sourceLine, PermissionAction.Read, ct);
         var qtyField = sourceLine.Blocks.SelectMany(b => b.Fields).First(f => f.Id == cfg.Quantity.From);
-        if (access.Permissions is not { } p || !p.CanSee(qtyField)) return new SourceLines(null, Hidden: true);
-        var toleranceHidden = !TolerancePercent.VisibleTo(qtyField, sourceLine, p);
+        if (linePerms is not { } p || !p.CanSee(qtyField)) return new SourceLines(null, Hidden: true);
         // 分組（K-08）：讀者看得到分組欄位才算每列的分組值，前端只照這裡的結果預覽
         ConversionGrouper.Access? group = null;
         if (cfg.GroupBy is { Count: > 0 })
@@ -145,6 +150,6 @@ public class GetRecordConversionsHandler(
             }
             list.Add(new ConversionLineStatus(row.Id, title, qty, done, qty - done, max, percent) { Group = lineGroup });
         }
-        return new SourceLines(list, GroupFields: group is null ? null : grouper.FieldNames(group), ToleranceHidden: toleranceHidden);
+        return new SourceLines(list, GroupFields: group is null ? null : grouper.FieldNames(group));
     }
 }

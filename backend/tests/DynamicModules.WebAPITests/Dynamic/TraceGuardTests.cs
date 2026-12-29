@@ -421,6 +421,36 @@ public class TraceGuardTests : IClassFixture<TestApp>
         (await ReasonAsync()).Should().NotBe(unavailable);
     }
 
+    /// <summary>VG-87：沒有目標新增權時先回那個原因，狀態看不看得到、能不能轉換都一樣；記錄頁的原因與執行轉換同一個順序。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VG87_NoRightToAddTheTarget_ComesBeforeTheSourceState(bool stateHidden)
+    {
+        var (c, key) = await ChainAsync("lineTrace");
+        var up = await UpstreamWorkflowAsync(c);
+        VisibilityTestKit.Db(_app, db =>
+        {
+            var cv = db.Set<Conversion>().Single(x => x.Key == key);
+            cv.Definition = cv.Definition with { SourceStates = [up.Open] };
+            var code = db.Set<Module>().Single(m => m.Key == c.Dst).ProgramCode;
+            var group = db.Set<PermissionGroup>().Single(g => g.Key == Warehouse).Id;
+            db.Set<GroupProgramPrivilege>().Single(p => p.GroupId == group && p.ProgramCode == code).CanAdd = false;
+        });
+        if (stateHidden) HideField(up.StatusId, Warehouse);
+        var s = await _rig.NewSourceAsync(c, "PO-8701", 10);
+        async Task<(string Convert, string? Reason)> TryAsync() => (
+            await VisibilityTestKit.OutcomeAsync(await _rig.Keeper.PostAsJsonAsync($"{Base}/records/{s.Id}/conversions/{key}/convert",
+                new { lines = new[] { new { sourceLineId = s.LineId, quantity = 1 } } })),
+            (await JsonOf(await _rig.Keeper.GetAsync($"{Base}/records/{s.Id}/conversions")))[0].GetProperty("reason").GetString());
+
+        var convertible = await TryAsync();
+        convertible.Convert.Should().StartWith("403");
+        convertible.Reason.Should().Be(DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions.GetRecordConversionsHandler.TargetAddDenied);
+        await OkAsync(await SetUpStatusAsync(s.Id, up, up.Closed));
+        (await TryAsync()).Should().Be(convertible);
+    }
+
     [Fact]
     public async Task LockedUpstream_OneOfTwoUpstreamsLocked_409()
     {

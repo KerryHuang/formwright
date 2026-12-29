@@ -58,15 +58,15 @@ public class ConvertRecordHandler(
         var def = conversion.Definition;
         var sourceValues = RecordValueProcessor.Parse(record.ValuesJson);
         var stateAllows = SourceStateAllows(def, source, sourceValues);
-        if (!stateAllows && SourceStateVisible(source, perms))
-            return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, SourceStateMessage);
-        if (def.Lines is not null && request.Lines is not { Count: > 0 }) return ServiceResult.Invalid("lines", NeedLines);
 
-        // 先確認使用者有目標模組的新增權限，免得白白搶鎖
+        // 先確認使用者有目標模組的新增權限，免得白白搶鎖；排在來源狀態之前，記錄頁的原因同一個順序（vg1 設計 §7.6）
         var addAccess = await guard.AuthorizeAsync(target, PermissionAction.Add, ct);
         if (addAccess.Permissions is not { } addPerms) return addAccess.Denied!;
 
-        // 看不到來源狀態的人（vg1 設計 §7.6）：先回目標新增權這種和狀態無關的原因，再回不提狀態的通用句
+        if (!stateAllows && SourceStateVisible(source, perms))
+            return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, SourceStateMessage);
+        if (def.Lines is not null && request.Lines is not { Count: > 0 }) return ServiceResult.Invalid("lines", NeedLines);
+        // 看不到來源狀態的人（vg1 設計 §7.6）：和狀態無關的原因都回完，才回不提狀態的通用句
         if (!stateAllows) return ServiceResult.Conflict(MessageRef.Of(MessageText.ConversionUnavailable));
 
         // 取互斥權之前重驗定義：設計器存檔後追溯欄位可能被停用、或被帶值設定佔用，那樣轉出去的單據會丟掉追溯值、已轉量算不到而反覆超轉
@@ -151,12 +151,22 @@ public class ConvertRecordHandler(
             }
             var made = await CreateTargetAsync(conversion, target, addPerms, record.Id, values, keys, headerCopied.Except(fixedValues.Keys).ToHashSet(),
                 (def.Lines.TargetModuleKey, group.Rows.Select(r => r.Row).ToList(), fixedValues), ct);
-            if (made.Failure is not null) return made.Failure;
+            // 明細錯誤的列次是組內的，換回原本送出的列次
+            if (made.Failure is not null) return made.Failure.WithErrorKeys(k => SentLineKey(k, def.Lines.TargetModuleKey, group.Rows));
             first ??= made.Response;
             results.Add(new ConvertedTargetResult(made.Response!.Id, made.Response.ModuleKey, made.Response.Title,
                 built.Group is { Row: false } shown ? GroupLabels(shown, made.Response) : [], group.Rows.Count, made.Response.Notices));
         }
         return ServiceResult.Created(first! with { Created = results });
+    }
+
+    /// <summary><c>details.{目標明細}[組內列次]…</c> 換成原本送出的列次；其他鍵（表頭、整體錯誤）與後面的子表部分不變。</summary>
+    private static string SentLineKey(string key, string module, IReadOnlyList<BuiltLine> rows)
+    {
+        var prefix = $"details.{module}[";
+        if (!key.StartsWith(prefix, StringComparison.Ordinal)) return key;
+        var end = key.IndexOf(']', prefix.Length);
+        return $"{prefix}{rows[int.Parse(key[prefix.Length..end], CultureInfo.InvariantCulture)].SentIndex}{key[end..]}";
     }
 
     /// <summary>來源目前的狀態在可轉換的狀態裡（沒有限制時一律可以）。</summary>
@@ -240,8 +250,8 @@ public class ConvertRecordHandler(
         return expected.SequenceEqual(actual);
     }
 
-    /// <summary>一列轉換結果：目標明細輸入、來源列的值（表頭彙總用）與分組值（沒有分組時 null）。</summary>
-    private sealed record BuiltLine(DetailRowInput Row, long LineId, IReadOnlyDictionary<string, JsonElement?> Values, LineGroupValue? Group);
+    /// <summary>一列轉換結果：請求裡的第幾列、目標明細輸入、來源列的值（表頭彙總用）與分組值（沒有分組時 null）。</summary>
+    private sealed record BuiltLine(int SentIndex, DetailRowInput Row, long LineId, IReadOnlyDictionary<string, JsonElement?> Values, LineGroupValue? Group);
 
     private sealed record BuiltLines(
         ServiceResult? Failure, List<BuiltLine>? Lines = null, ConversionGrouper.Access? Group = null, IReadOnlyDictionary<long, Field>? LineFieldsById = null)
@@ -344,7 +354,7 @@ public class ConvertRecordHandler(
                 if (group.Hidden) return new BuiltLines(ServiceResult.Forbidden(MessageRef.Of(MessageText.ConversionGroupHidden)));
                 if (group.Key is null) blank.Add((i, RecordAutoNumbers.LineNoOf(sourceLineModule, linePerms, lineId, values!)));
             }
-            rows.Add(new BuiltLine(new DetailRowInput(null, rowValues, null, false, keys, Details: subCopy is null ? null : await subCopy(lineId)), lineId, values!, group));
+            rows.Add(new BuiltLine(i, new DetailRowInput(null, rowValues, null, false, keys, Details: subCopy is null ? null : await subCopy(lineId)), lineId, values!, group));
         }
         // 分組值空白（K-01，fail closed）：整筆擋下，列出每一列
         if (groupAccess is not null)

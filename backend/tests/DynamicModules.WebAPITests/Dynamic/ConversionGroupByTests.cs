@@ -1093,4 +1093,75 @@ public class ConversionGroupByTests : IClassFixture<ScopeHookApp>
             _app.HookMethods = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
         }
     }
+
+    /// <summary>
+    /// VG-85（擴充 VG-28）：比例看不到、另有一項也看不到（或定義已失效）而不列明細時，回應照樣說比例看不到、不輸出退回比例；
+    /// 只改轉換的退回比例，前後回應一致。
+    /// </summary>
+    [Theory]
+    [InlineData("quantity")]
+    [InlineData("group")]
+    [InlineData("aggregate")]
+    [InlineData("where")]
+    [InlineData("via")]
+    [InlineData("invalid")]
+    public async Task VG85_Tolerance_stays_hidden_when_the_lines_are_not_listed(string what)
+    {
+        var r = await SetupAsync(tolerance: true, kind: true);
+        object? groupBy = what == "via" ? new[] { new { viaFieldId = r.LinePartyId, fieldId = Id(r.PartyTitle), to = r.DstGroupId } } : ByText(r);
+        var key = await DefineAsync(r, groupBy, MinDate(r), where: new { viaFieldId = (long?)null, fieldId = r.LineKindId, optionIds = new[] { r.KindA } });
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 10, await PartyAsync(r, "甲木材行")));
+        void Fallback(decimal percent) => VisibilityTestKit.Db(_app, db =>
+        {
+            var c = db.Set<Conversion>().Single(x => x.Key == key);
+            c.Definition = c.Definition with { Lines = c.Definition.Lines! with { TolerancePercent = percent } };
+        });
+        Fallback(5);
+        HideField(r.LineTolId);
+        if (what == "invalid") VisibilityTestKit.Db(_app, db => db.Set<Field>().Single(f => f.Id == r.DstLineFromId).Status = FieldStatus.Inactive);
+        else HideField(what switch { "quantity" => r.LineQtyId, "group" => r.LineGroupId, "aggregate" => r.LineDateId, "via" => r.LinePartyId, _ => r.LineKindId });
+
+        var before = await AvailabilityAsync(_keeper, s.Id, key);
+        before.GetProperty("allowed").GetBoolean().Should().BeFalse(before.GetRawText());
+        before.TryGetProperty("lines", out _).Should().BeFalse();
+        before.EnumerateObject().Select(x => x.Name).Should().Contain("toleranceHidden").And.NotContain("tolerancePercent");
+        Fallback(7);
+        (await AvailabilityAsync(_keeper, s.Id, key)).GetRawText().Should().Be(before.GetRawText(), "退回比例不能從回應看出來");
+        (await AvailabilityAsync(_admin, s.Id, key)).GetProperty("tolerancePercent").GetDecimal().Should().Be(7m, "看得到的人契約不變");
+    }
+
+    /// <summary>
+    /// VG-86：分組轉換時明細錯誤的列次是原本送出的順序，不是組內的順序；後面那一組失敗時整筆不建立，來源已轉量不變。
+    /// 比例看不到的人也走到分組建立。
+    /// </summary>
+    [Fact]
+    public async Task VG86_Failing_detail_row_of_a_later_group_is_reported_at_its_sent_position()
+    {
+        var r = await SetupAsync(tolerance: true);
+        var key = await DefineAsync(r, ByText(r));
+        HideField(r.LineTolId);
+        var put = await _admin.PutAsJsonAsync($"{Base}/modules/{r.DstLine}/rules", new
+        {
+            rules = new object[]
+            {
+                new
+                {
+                    kind = "validation", targets = new[] { $"field:{r.DstLineTitleId}" }, active = true,
+                    message = Zh("不收壞料"), condition = new { field = r.DstLineTitleId, op = "ne", value = "壞料" }
+                }
+            }
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        var s = await SourceAsync(r, new Line("桌腳", "甲", "2027-01-10", 20), new Line("塗料", "乙", "2027-01-08", 1),
+            new Line("板材", "甲", "2027-01-12", 3), new Line("壞料", "乙", "2027-01-12", 4), new Line("螺絲", "甲", "2027-01-12", 5));
+
+        var errors = await ErrorsAsync(await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 20), (s.Lines[1], 1), (s.Lines[2], 3), (s.Lines[3], 4), (s.Lines[4], 5)));
+        errors.EnumerateObject().Select(e => e.Name).Should().Equal($"details.{r.DstLine}[3].f_{r.DstLineTitleId}");
+        Targets(r).Should().BeEmpty("第一組也回滾");
+        (await AvailabilityAsync(_admin, s.Id, key)).GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("converted").GetDecimal())
+            .Should().AllBeEquivalentTo(0m);
+        var ok = await ConvertAsync(_keeper, s.Id, key, (s.Lines[0], 20), (s.Lines[1], 1), (s.Lines[2], 3), (s.Lines[4], 5));
+        ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
+        Targets(r).Should().HaveCount(2);
+    }
 }
