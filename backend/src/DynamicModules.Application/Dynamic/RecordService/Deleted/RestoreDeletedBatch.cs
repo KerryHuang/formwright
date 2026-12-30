@@ -59,13 +59,22 @@ public sealed class RestoreDeletedBatchHandler(
         string Failed() => MessageRef.Of(MessageText.RelinkFailed).Resolve(messages, locale.Current);
     }
 
+    /// <summary>看不到、或說明時出例外回 null（只算筆數）：同 <see cref="RelinkAsync"/>，不能讓已提交的還原看起來失敗、後面的也不接回。</summary>
     private async Task<SkippedRelink?> DescribeAsync(ClearedRef cleared, string reason, CancellationToken ct)
     {
-        if ((await batches.ListAnyAsync([cleared.RecordId], ct)).FirstOrDefault() is not { } record
-            || await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct) is not { } module
-            || module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == cleared.FieldId) is not { } field
-            || await gate.SeeForMessageAsync(module, record, ct, includeDeleted: true) is not { } seen || !seen.CanSee(field)) return null;
-        return new SkippedRelink(record.Id, module.Key, seen.Title, field.LabelI18n.Resolve(locale.Current), reason);
+        try
+        {
+            if ((await batches.ListAnyAsync([cleared.RecordId], ct)).FirstOrDefault() is not { } record
+                || await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct) is not { } module
+                || module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == cleared.FieldId) is not { } field
+                || await gate.SeeForMessageAsync(module, record, ct, includeDeleted: true) is not { } seen || !seen.CanSee(field)) return null;
+            return new SkippedRelink(record.Id, module.Key, seen.Title, field.LabelI18n.Resolve(locale.Current), reason);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "還原後說明沒接回的參照失敗：記錄 {RecordId}、欄位 {FieldId}", cleared.RecordId, cleared.FieldId);
+            return null;
+        }
     }
 
     /// <param name="acknowledged">使用者確認過的警告只算在他按下的那次還原；接回時的警告不代替使用者確認，一律當成擋住。</param>
