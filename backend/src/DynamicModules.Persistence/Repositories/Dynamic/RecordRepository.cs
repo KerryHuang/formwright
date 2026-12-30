@@ -222,6 +222,20 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     {
         var linked = db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
             && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey));
+        return await ScopedAsync(linked, scope, ct);
+    }
+
+    public async Task<ScopedRows> ListByRefKeysInScopeAsync(long fieldId, IReadOnlyCollection<string> refKeys, RecordScope scope, CancellationToken ct)
+    {
+        if (refKeys.Count == 0) return new ScopedRows([], false);
+        var keys = refKeys.Distinct().ToList();
+        var linked = db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
+            && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey != null && keys.Contains(x.RefKey)));
+        return await ScopedAsync(linked, scope, ct);
+    }
+
+    private async Task<ScopedRows> ScopedAsync(IQueryable<Record> linked, RecordScope scope, CancellationToken ct)
+    {
         if (scope.IsAll) return new ScopedRows(await linked.OrderBy(r => r.Id).ToListAsync(ct), false);
         // 範圍述詞放進投影：同一次查詢讀出每列在不在範圍內，範圍外的列只拿來回報 AnyOutside（#539 修正第三輪）
         var inScope = RecordScopeQuery.Predicate(db, scope);

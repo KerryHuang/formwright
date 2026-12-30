@@ -80,6 +80,8 @@ public interface IRecordRepository
     Task<ScopedRows> ListByRefInScopeAsync(long fieldId, string refKey, RecordScope scope, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值在 refKeys 之中、未刪除的記錄（追蹤中、不套資料範圍、依 Id 遞增），一次查多個鍵（轉換帳本的明細追溯）。</summary>
     Task<IReadOnlyList<Record>> ListByRefKeysAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct);
+    /// <summary>同 <see cref="ListByRefInScopeAsync"/>，一次查多個鍵（讀多筆明細列底下的子表列，#589）。</summary>
+    Task<ScopedRows> ListByRefKeysInScopeAsync(long fieldId, IReadOnlyCollection<string> refKeys, RecordScope scope, CancellationToken ct);
     /// <summary>模組裡參照欄位有值（有索引列）的未刪除記錄數。</summary>
     Task<int> CountByRefFieldAsync(long moduleId, long fieldId, CancellationToken ct);
     /// <summary>明細欄位 detailFieldId 指向 parentKey 的明細列 Id（含已刪除：軟刪除不清索引），供讀歷程。</summary>

@@ -124,10 +124,16 @@ public partial class EffectApplier(
         // $row 寫的追溯欄位：已有未刪除、不在取消類的目標指向這一列就略過（補連動前生管已手動挑列，T-31）
         var rowField = (fx.Set ?? []).FirstOrDefault(x => x.From is { Row: true, Side: "line" })?.To;
         var missing = new List<MissingEach>();
+        // 逐列要看的東西都先一次讀完，查詢次數不隨列數成長（#589：讀記錄時補連動選項也走這裡）
+        var recorded = (await facts.ListByEffectAsync(run.Event.Key, fx.Code, run.SourceRecordId, ct)).Select(f => f.ItemKey).ToHashSet();
+        var pending = rows.Where(r => !recorded.Contains(r.Id)).ToList();
+        await lineFilter.PreloadSystemAsync((fx.EachWhere ?? []).Select(ConditionOf).ToList(), childModule,
+            pending.Select(r => RecordValueProcessor.Parse(r.ValuesJson)).ToList(), ct);
+        var traced = rowField is { } traceField ? await TracedAsync(target, traceField, pending, ct) : [];
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
-            if (await facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, row.Id, ct) is not null) continue;   // 已經記過，不重複
+            if (recorded.Contains(row.Id)) continue;   // 已經記過，不重複
             var values = RecordValueProcessor.Parse(row.ValuesJson);
             // 變更再確認時宣告了歸零取消（s2f §6.3）：數量是 0 的列不補建（不先建再取消、不留下擋住日後重建的事實）
             if (run.AmendReconfirm && run.Event.Definition.Amend?.CancelWhenZero is { } zero && IsZero(values.GetValueOrDefault($"f_{zero.FieldId}"))) continue;
@@ -139,7 +145,7 @@ public partial class EffectApplier(
                 missing.Add(new MissingEach(i + 1, row.Id, values, m.Where));
                 continue;
             }
-            if (rowField is { } traceField && await TracedAsync(target, traceField, row.Id, ct)) continue;
+            if (traced.Contains(row.Id.ToString(CultureInfo.InvariantCulture))) continue;
             planned.Add(new PlannedLine(row.Id, values, childModule));
         }
         if (missing.Count > 0) return (planned, await EachValueMissingAsync(run, childModule, missing, fx.EachWhere ?? [], ct));
@@ -342,11 +348,17 @@ public partial class EffectApplier(
         return new EachVerdict.Create();
     }
 
-    private async Task<bool> TracedAsync(Module target, long traceFieldId, long lineId, CancellationToken ct)
+    /// <summary>這些列裡已經有追溯的（未刪除、不在取消類的目標以追溯欄位指向它）列鍵，一次查完。</summary>
+    private async Task<HashSet<string>> TracedAsync(Module target, long traceFieldId, IReadOnlyList<Record> lines, CancellationToken ct)
     {
-        foreach (var r in await records.ListByRefAsync(traceFieldId, lineId.ToString(CultureInfo.InvariantCulture), ct))
-            if (!r.DeleteFlag && r.ModuleId == target.Id && target.Workflow?.IsCancelled(RecordValueProcessor.Parse(r.ValuesJson)) != true) return true;
-        return false;
+        if (lines.Count == 0) return [];
+        var key = target.Blocks.SelectMany(b => b.Fields).First(f => f.Id == traceFieldId).Key;
+        var found = await records.ListByRefKeysAsync(traceFieldId, lines.Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList(), ct);
+        return found.Where(r => !r.DeleteFlag && r.ModuleId == target.Id)
+            .Select(r => RecordValueProcessor.Parse(r.ValuesJson))
+            .Where(v => target.Workflow?.IsCancelled(v) != true)
+            .Select(v => v.GetValueOrDefault(key) is { } value ? Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(value) : null)
+            .OfType<string>().ToHashSet();
     }
 
     /// <summary>逐列條件判斷不到的一列：Seq 是列次，Where 是第一個判斷不到的條件。</summary>

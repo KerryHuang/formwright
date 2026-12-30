@@ -114,10 +114,10 @@ public sealed class VisibilityReadCostTests : PartnerEventTestKit
     }
 
     /// <summary>一張已核准（已記帳、明細履約仍可手填）的申請單，每列一個不同的類型：第一列由系統計算（單據因此記帳），其餘可手填。</summary>
-    private async Task<long> BookedAsync(string no, int lines)
+    private async Task<long> BookedAsync(string no, int lines, bool allComputed = false)
     {
         var kinds = new List<long>();
-        for (var i = 0; i < lines; i++) kinds.Add(await KindAsync(i == 0 ? "甲" : "乙", "建", $"{no}-{i}"));
+        for (var i = 0; i < lines; i++) kinds.Add(await KindAsync(i == 0 || allComputed ? "甲" : "乙", "建", $"{no}-{i}"));
         VisibilityTestKit.OwnedBy(App, KeeperUser, [.. kinds]);
         var req = await ReqAsync(no, [.. kinds.Select(k => ((long?)k, 1m))]);
         (await SetStatusAsync(P.Req, req.Id, "已核准")).EnsureSuccessStatusCode();
@@ -164,6 +164,47 @@ public sealed class VisibilityReadCostTests : PartnerEventTestKit
         var numbers = $"1 列：SQL {single.Sql.Count}、授權 {single.Auth}；2 列：SQL {small.Sql.Count}、授權 {small.Auth}；{Many} 列：SQL {large.Sql.Count}、授權 {large.Auth}";
         output.WriteLine(numbers);
         new[] { small.Auth, large.Auth }.Should().AllBeEquivalentTo(single.Auth, $"授權次數不隨列數成長（{numbers}）");
+        var before = small.Sql.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+        var grown = large.Sql.GroupBy(x => x).Select(x => (Sql: x.Key, More: x.Count() - before.GetValueOrDefault(x.Key))).Where(x => x.More > 0)
+            .OrderByDescending(x => x.More).Select(x => $"多 {x.More} 次：{x.Sql}").ToList();
+        large.Sql.Count.Should().Be(small.Sql.Count, $"SQL 次數不隨列數成長（{numbers}）：\n" + string.Join('\n', grown).Replace("{", "{{").Replace("}", "}}"));
+    }
+
+    /// <summary>
+    /// #589：記錄回應的補連動選項要判斷「補了會不會建出東西」，查詢次數不隨明細列數成長。
+    /// linked：已經連動過（列都有事實）；unlinked：整合關閉期間核准、重新開啟後還沒補（列都沒事實，要看來源 via；只有第一列符合建立條件）；
+    /// unlinked-all：同上但每一列都符合，另外要看每列的追溯。
+    /// </summary>
+    [Theory]
+    [InlineData("linked")]
+    [InlineData("unlinked")]
+    [InlineData("unlinked-all")]
+    public async Task Issue589_CatchUpOptions_queries_do_not_grow_with_the_number_of_lines(string how)
+    {
+        await SetupAsync(withZ: false);
+        if (how != "linked") await CloseAsync(P.X);
+        var all = how == "unlinked-all";
+        var (two, many) = (await BookedAsync("C-2", 2, all), await BookedAsync("C-50", Many, all));
+        if (how != "linked") await ReopenAsync(P.X);
+
+        async Task<(List<string> Sql, List<string> Options)> ReadOptionsAsync(long id)
+        {
+            await RecordAsync(id);   // 先跑一次，排除程序層級的快取第一次載入
+            _count.Take();
+            var body = await RecordAsync(id);
+            var sql = _count.Take().Sql;
+            return (sql, body.TryGetProperty("catchUp", out var c) && c.ValueKind == JsonValueKind.Array
+                ? c.EnumerateArray().Select(x => x.GetProperty("event").GetString()!).ToList() : []);
+        }
+
+        var small = await ReadOptionsAsync(two);
+        var large = await ReadOptionsAsync(many);
+
+        string[] expected = how != "linked" ? [P.Make] : [];
+        small.Options.Should().Equal(expected);
+        large.Options.Should().Equal(expected);
+        var numbers = $"2 列 {small.Sql.Count}、{Many} 列 {large.Sql.Count}";
+        output.WriteLine(numbers);
         var before = small.Sql.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
         var grown = large.Sql.GroupBy(x => x).Select(x => (Sql: x.Key, More: x.Count() - before.GetValueOrDefault(x.Key))).Where(x => x.More > 0)
             .OrderByDescending(x => x.More).Select(x => $"多 {x.More} 次：{x.Sql}").ToList();

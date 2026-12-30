@@ -117,6 +117,25 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
         }
     }
 
+    /// <summary>
+    /// 系統讀取版的 <see cref="PreloadAsync"/>（事件的 eachWhere，#589）：各列 via 指向的記錄一次讀進來，之後逐列
+    /// <see cref="EvaluateAsync(ConversionLineWhere, Module, IReadOnlyDictionary{string, JsonElement?}, CancellationToken)"/> 不再各查一次。結果和逐列查相同。
+    /// </summary>
+    public async Task PreloadSystemAsync(IReadOnlyList<ConversionLineWhere> conditions, Module sourceLineModule,
+        IReadOnlyList<IReadOnlyDictionary<string, JsonElement?>> lines, CancellationToken ct)
+    {
+        Sync();
+        foreach (var viaId in conditions.Select(c => c.ViaFieldId).OfType<long>().Distinct())
+        {
+            if (ActiveField(sourceLineModule, viaId) is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } target } via) continue;
+            var ids = lines.Select(r => RefId(r, via.Key)).OfType<long>().Distinct().Where(id => !_targets.ContainsKey((target.Key, id))).ToList();
+            if (ids.Count == 0 || await modules.GetByKeyAsync(target.Key, includeChildren: false, ct) is not { } module) continue;
+            var found = (await records.ListByIdsAsync(module.Id, ids, ct)).ToDictionary(r => r.Id);
+            foreach (var id in ids)
+                _targets[(target.Key, id)] = found.TryGetValue(id, out var row) ? RecordValueProcessor.Parse(row.ValuesJson) : null;
+        }
+    }
+
     private static (bool InScope, IReadOnlyDictionary<string, JsonElement?>? Values) ReaderTarget(Record? row) =>
         row is null ? (false, null) : (true, row.DeleteFlag ? null : RecordValueProcessor.Parse(row.ValuesJson));
 
