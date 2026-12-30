@@ -230,7 +230,7 @@ public sealed partial class GroupMapPlanner
         GroupMapImpact Compare(Share s, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> others) => new(family, s.Group.Id, s.People, s.Start,
             Declared(s.Build, s.Unit, family, s.Unit.Declared), s.Unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(s.Build, s.Unit, family, d.Rows)), paths,
             person => others.Count == 0 ? person : family.ToDictionary(m => m.Id, m => others.Where(o => person[m.Id].GroupIds.Contains(o.Key))
-                .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), s.Unit.Contributed);
+                .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), follow: true);
 
         for (var again = true; again;)
         {

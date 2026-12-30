@@ -202,24 +202,27 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
     }
 
     /// <summary>
-    /// 套件自己的新欄位照群組在主檔上原有的修改權走，不算多得：群組因別的積木包能修改主檔，套件只給讀取也照樣給得到（同開啟，更新設計審查 M2）。
+    /// 套件自己的新欄位照群組在主檔上原有的讀取與修改範圍走，不算多得：群組因別的積木包能修改主檔，套件只給讀取也照樣給得到（同開啟，更新設計審查 M2）；
+    /// 群組原本讀得到全部，套件只給本人，新欄位也跟著全部看得到（共用主檔設計 §6 的聯集）。金額例外，見下面的測試。
     /// 否則一個群組身兼兩個積木包的角色就拿不到第二個積木包的欄位（示範站：生管能改品項，請購帶不出主供應商）。
     /// </summary>
     [Theory]
-    [InlineData("open")]
-    [InlineData("upgrade")]
-    public async Task I570_TheNewFieldsOfThePackage_FollowTheEditRightTheGroupAlreadyHas(string path)
+    [InlineData("open", "read:all,edit:all", "read", "all")]
+    [InlineData("upgrade", "read:all,edit:all", "read", "all")]
+    [InlineData("open", "read:all", "read+edit", "own")]
+    [InlineData("upgrade", "read:all", "read+edit", "own")]
+    public async Task I570_TheNewFieldsOfThePackage_FollowWhatTheGroupAlreadyHas(string path, string existing, string actions, string scope)
     {
         await MasterAsync();
         AddUser("m01", _crew);
-        await GrantAsync(_crew, "read:all,edit:all");
+        await GrantAsync(_crew, existing);
 
         var (preview, applied) = await GiveAsync(path, [("g", _crew)],
-            """{ "code": "grade", "type": "text", "label": { "zh-TW": "等級" }, "config": {} }""", ("g", "read", "all", null));
+            """{ "code": "grade", "type": "text", "label": { "zh-TW": "等級" }, "config": {} }""", ("g", actions, scope, null));
 
         preview.Should().BeEmpty();
         applied.Should().BeEmpty();
-        SourcesOfGi().Should().Equal($"{_crew}:Read:All", $"{_crew}:visible");
+        SourcesOfGi().Should().BeEquivalentTo([.. actions.Split('+').Select(a => $"{_crew}:{(a == "read" ? "Read" : "Edit")}:{(scope == "all" ? "All" : "Own")}"), $"{_crew}:visible"]);
         await _rig.AssertIntegrityAsync();
     }
 

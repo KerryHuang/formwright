@@ -59,7 +59,8 @@ internal sealed class GroupMapImpact
     private readonly long _target;
     private readonly FieldWritePaths _paths;
     private readonly HashSet<long> _restricted;
-    private readonly IReadOnlySet<long> _brought;
+    /// <summary>不比「多得」的貢獻欄位：<c>Written</c> 是全部，<c>Seen</c> 不含金額（沒有價格權就看不到的）。沒有要放行時是空的。</summary>
+    private readonly (IReadOnlySet<long> Written, IReadOnlySet<long> Seen) _follow;
     private readonly List<(Module Module, RollupSourceMask Mask)> _family;
     private readonly List<IReadOnlyDictionary<long, PermissionInputs>> _people;
     /// <summary>同一批人，疊上這次已經決定要給其他群組的授權；只調整一個群組時就是 <see cref="_people"/>。</summary>
@@ -75,18 +76,21 @@ internal sealed class GroupMapImpact
     /// <param name="declared">套件給這個群組的授權（依模組）。</param>
     /// <param name="onDetails">宣告在明細上的權限（明細 → 當成表頭權限時的授權）：只用來算那個明細的貢獻欄位可以給到哪裡，不是表頭的權限。</param>
     /// <param name="paths">設定成唯讀仍寫得進去的欄位。</param>
-    /// <param name="brought">套件這次自己帶來、宣告給目標群組看的新欄位：能不能改照群組在這個模組上原有的修改權，不算多得（#570）；看得到的範圍照樣比。</param>
+    /// <param name="follow">開啟與更新：貢獻欄位跟著群組在主檔上的讀取與修改範圍走（共用主檔設計 §6 的聯集），不算多得，金額看得到的範圍照樣比（#570）；
+    /// 否則兩個積木包對應到同一個群組時，後開的那個永遠給不了，結果還和開啟順序有關。</param>
     /// <param name="accepted">把這次已經決定要給其他群組的授權疊到一個人的輸入上；null 是只決定這一個群組。</param>
     public GroupMapImpact(IReadOnlyList<Module> family, long target, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
         IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared,
         IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> onDetails, FieldWritePaths paths,
-        Func<IReadOnlyDictionary<long, PermissionInputs>, IReadOnlyDictionary<long, PermissionInputs>>? accepted = null, IReadOnlySet<long>? brought = null)
+        Func<IReadOnlyDictionary<long, PermissionInputs>, IReadOnlyDictionary<long, PermissionInputs>>? accepted = null, bool follow = false)
     {
-        (_root, _target, _paths, _brought) = (family[0], target, paths, brought ?? new HashSet<long>());
+        (_root, _target, _paths) = (family[0], target, paths);
         _family = family.Select(m => (m, AllVisible(m))).ToList();
         _restricted = family.SelectMany(m => m.Blocks).SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
         var nobody = new PermissionInputs(new AppUser { UserId = "" }, [target], [], null, [], [], [], new HashSet<string>());
         var alone = family.ToDictionary(m => m.Id, _ => nobody);
+        var none = new HashSet<long>();
+        _follow = follow ? (_restricted, _restricted.Intersect(SeenWithoutPricing(alone)).ToHashSet()) : (none, none);
         // 權限來源一樣的人算一次就好
         _people = [alone, .. members.GroupBy(Signature, StringComparer.Ordinal).Select(g => g.First())];
         _before = new(() => _people.Select(p => Of(p, current)).ToList());
@@ -127,9 +131,9 @@ internal sealed class GroupMapImpact
     public bool Exceeds(IReadOnlyDictionary<long, TargetGrants> after) =>
         _now.Zip(_held.Value).Any(p => Of(p.First, after) is var now
             && (!Within(now.Actions, p.Second.Actions, _declared.Value.Actions)
-                || !WrittenWithin(now.Written.Where(w => !_brought.Contains(w.Key.Item2)).ToDictionary(), p.Second.Written, _declared.Value.Written)
-                || !Within(ByField(now.Seen), ByField(p.Second.Seen), ByField(_declared.Value.Seen))
-                || !Within(ByField(now.Seen, OnRecords), ByField(p.Second.Seen, OnRecords), ByField(_declared.Value.Seen, DeclaredOnRecords))));
+                || !WrittenWithin(Except(now.Written, _follow.Written), p.Second.Written, _declared.Value.Written)
+                || !Within(ByField(Except(now.Seen, _follow.Seen)), ByField(p.Second.Seen), ByField(_declared.Value.Seen))
+                || !Within(ByField(Except(now.Seen, _follow.Seen), OnRecords), ByField(p.Second.Seen, OnRecords), ByField(_declared.Value.Seen, DeclaredOnRecords))));
 
     /// <summary>
     /// 欄位限制會連帶收走成員**經其他群組**看得到、改得了的東西。目標群組自己給的不算：套件要對這個群組收緊，由開啟、更新的人決定。
@@ -237,6 +241,17 @@ internal sealed class GroupMapImpact
     private static bool WrittenWithin(Dictionary<(PermissionAction Action, long Field), IReadOnlyList<DataScope>> now,
         Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> before, Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> declared) =>
         now.All(x => DataScopeOrder.AllCovered(x.Value, [.. Get(before, x.Key), .. Get(declared, x.Key), .. Get(declared, (PermissionAction.Edit, x.Key.Field))]));
+
+    private static Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> Except(
+        Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> map, IReadOnlySet<long> fields) =>
+        fields.Count == 0 ? map : map.Where(x => !fields.Contains(x.Key.Item2)).ToDictionary();
+
+    /// <summary>有讀取、沒有價格時看得到的欄位（貢獻欄位都當成可見）：看不到的就是金額，或由金額算出來的。</summary>
+    private HashSet<long> SeenWithoutPricing(IReadOnlyDictionary<long, PermissionInputs> alone) =>
+        Of(alone, _family.ToDictionary(f => f.Module.Id, f => TargetGrants.None with
+        {
+            Privilege = new GroupProgramPrivilege { GroupId = _target, ProgramCode = f.Module.ProgramCode, CanRead = true }, Scope = DataScope.All, Visible = _restricted
+        })).Seen.Keys.Select(k => k.Item2).ToHashSet();
 
     private static bool OnRecords((PermissionAction Action, long Field) seen) => seen.Action is not (PermissionAction.Pricing or PermissionAction.Add);
 
