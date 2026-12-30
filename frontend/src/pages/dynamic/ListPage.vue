@@ -34,6 +34,7 @@ import ExportMenu from 'src/presentation/dynamic/list/ExportMenu.vue';
 import { cardColumnsOf, cellClass, fieldColumn, modifierColumns } from 'src/presentation/dynamic/list/field-column';
 import FilterPanel from 'src/presentation/dynamic/list/FilterPanel.vue';
 import ImportDialog from 'src/presentation/dynamic/list/ImportDialog.vue';
+import ListMoreMenu from 'src/presentation/dynamic/list/ListMoreMenu.vue';
 import SortEditor from 'src/presentation/dynamic/list/SortEditor.vue';
 import ToolbarPanel from 'src/presentation/dynamic/list/ToolbarPanel.vue';
 import ViewMenu from 'src/presentation/dynamic/list/ViewMenu.vue';
@@ -467,6 +468,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
           <q-btn v-if="canImport" outline icon="upload" data-testid="import-btn" :label="t('dynamic.import.title')" @click="importing = true" />
           <q-btn v-if="schema.allocation" outline icon="inventory_2" data-testid="availability-btn" :label="t('ledger.availabilityOpen')" :to="`/dynamic/${moduleKey}/availability`" />
           <ExportMenu :schema="schema" :query="exportQuery" />
+          <ListMoreMenu :schema="schema" />
         </div>
       </div>
       <div v-if="schema.readOnly" class="row items-center no-wrap q-mb-sm text-muted" data-testid="closed-banner">

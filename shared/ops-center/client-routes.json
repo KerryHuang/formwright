@@ -13,6 +13,7 @@
     "/dynamic/:moduleKey/:id(\\d+)",
     "/dynamic/:moduleKey/:id(\\d+)/edit",
     "/dynamic/:moduleKey/availability",
+    "/dynamic/:moduleKey/deleted",
     "/dynamic/:moduleKey/new",
     "/forgot-password",
     "/login",

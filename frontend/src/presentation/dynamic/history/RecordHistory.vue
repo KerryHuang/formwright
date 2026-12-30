@@ -31,7 +31,8 @@ function fieldText(x: RecordHistoryEntry) {
   if (x.operation === 'note') return t('dynamic.history.note', { name: x.newText ?? '' });
   const label = x.operation === 'create' ? t('dynamic.history.created')
     : x.operation === 'delete' ? t('dynamic.history.deleted')
-      : resolveI18n(x.fieldLabel, locale.value);
+      : x.operation === 'restore' ? t('dynamic.history.restored')
+        : resolveI18n(x.fieldLabel, locale.value);
   if (!x.detail) return label;
   const name = resolveI18n(x.detail.moduleName, locale.value);
   return `${name}${x.detail.title ? ` › ${x.detail.title}` : ''}：${label}`;

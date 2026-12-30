@@ -107,6 +107,12 @@ describe('ListPage', () => {
     expect(router.currentRoute.value.path).toBe('/dynamic/m/new');
   });
 
+  it('T-V29l：沒有刪除權限時工具列沒有「更多」選單，有才顯示', async () => {
+    expect((await mountPage()).find('[data-testid="list-more"]').exists()).toBe(true);
+    schemaPatch = { permissions: { ...schema.permissions, delete: false } };
+    expect((await mountPage()).find('[data-testid="list-more"]').exists()).toBe(false);
+  });
+
   it('計畫的執行紀錄（s4p4）：新增鈕是計畫的執行鈕，沒有匯入', async () => {
     schemaPatch = { plan: { action: { 'zh-TW': '馬上看' }, primaryKeys: [] } };
     const w = await mountEmpty();

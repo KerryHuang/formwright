@@ -519,7 +519,7 @@ export interface AutoTransitionRule {
 
 export interface RecordHistoryEntry {
   id: number;
-  operation: 'create' | 'update' | 'delete' | 'note';
+  operation: 'create' | 'update' | 'delete' | 'note' | 'restore';
   fieldKey?: string;
   fieldLabel?: I18nText;
   oldText?: string;
@@ -531,7 +531,7 @@ export interface RecordHistoryEntry {
   /** 寫入的來源管道（#81，同稽核的來源管道）；功能上線前的舊列沒有值。 */
   channel?: 'ui' | 'mcp' | 'job' | 'opsCenter' | null;
   /** 系統寫入的來由（s2e §4.9）：自動轉移、重開重算、其他重算；一般寫入沒有。 */
-  cause?: 'autoTransition' | 'appReopen' | 'recompute' | 'catchUp' | 'amend' | 'orgSync' | null;
+  cause?: 'autoTransition' | 'appReopen' | 'recompute' | 'catchUp' | 'amend' | 'orgSync' | 'restoreRelink' | null;
   operationId?: string | null;
   /** 這列寫在第幾次變更期間（s2f §4.7）；不在變更期間沒有。 */
   amendmentSeq?: number | null;

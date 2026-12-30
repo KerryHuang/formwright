@@ -33,6 +33,7 @@ import type {
   McpCreateBody, McpInfo, McpOAuthApproveBody, McpOAuthInspect, McpOAuthRedirect, McpToken, McpTokenCall, McpTokenCreated, McpTokenKind,
 } from 'src/domain/mcp/mcp-types';
 import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
+import type { DeletedBatch, DeletedBatchPreview, RestoreResult } from 'src/domain/dynamic/deleted-records';
 import type { ExplodeResult } from 'src/domain/dynamic/structure';
 import type { RecordBoard, RecordBoardConfig, RecordBoardPage, RecordBoardQuery, ViewDisplay } from 'src/domain/dynamic/record-board';
 import type { PeriodLockDefinition, PeriodLockHistoryPage, PeriodLockList, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
@@ -728,6 +729,11 @@ export const dynamicApi = {
     http.get<ExplodeResult>(`/structures/${encodeURIComponent(code)}/explode`, { params: { record, qty: qty ?? undefined, date: date || undefined } }).then(data),
   deleteRecord: (id: number, rowVersion: string, idempotencyKey?: string) =>
     http.delete<void>(`/records/${id}`, { params: { rowVersion }, ...idem(idempotencyKey) }).then(data),
+  /** 已刪除的記錄（階段 5 設計 §8）。 */
+  deletedBatches: (key: string, page: number, size: number) =>
+    http.get<PagedResponse<DeletedBatch>>(`/modules/${key}/deleted-batches`, { params: { currentPage: page, pagesSize: size } }).then(data),
+  deletedBatch: (id: number) => http.get<DeletedBatchPreview>(`/deleted-batches/${id}`).then(data),
+  restoreBatch: (id: number, rowVersion: string) => http.post<RestoreResult>(`/deleted-batches/${id}/restore`, { rowVersion }).then(data),
   /** Blob download through axios (session cookie, base URL); validateStatus bypasses the interceptor, so errors go through throwIfBlobError. */
   exportRecords: async (key: string, format: 'csv' | 'xlsx', { filter, sort, q, approval, mineOnly }: ExportQuery, locale: string) => {
     const r = await http.get<Blob>(`/modules/${key}/export`, {
