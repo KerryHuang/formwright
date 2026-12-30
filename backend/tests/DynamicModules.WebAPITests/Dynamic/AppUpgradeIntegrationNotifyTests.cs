@@ -454,6 +454,21 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         Notify().Should().BeEquivalentTo([Y, Other]);
     }
 
+    /// <summary>舊資料沒有登記，客戶把通知改成 Y，之後代號也剛好改對應到 Y：不能因為兩邊碰巧相同就當成沒改過，被新版蓋掉。</summary>
+    [Fact]
+    public async Task OldRowsWithoutTheRecord_CustomerValueEqualToTheNewMapping_IsStillAConflict()
+    {
+        await SetupAsync();
+        ForgetTheRecord();
+        SetNotify(Y);
+        await RemapAsync("gx", Y);
+        await RemapAsync("idle", Other);
+        await ImportAsync(JobPackage("1.1.0", ["idle"]));
+
+        await ConflictAsync();
+        Notify().Should().Equal(Y);
+    }
+
     /// <summary>已經有登記的不因調整對應改寫：客戶改過之後才調整，仍然是衝突。</summary>
     [Fact]
     public async Task Remap_DoesNotOverwriteTheRecord()

@@ -62,7 +62,7 @@ public record SetAppGroupMapRequest(string Key, string GroupCode, GroupMapApplyB
 public class GroupMapHandlers(
     IAppRepository apps, IPermissionRepository permissions, ISharedMasterRepository shared, IAccountRepository accounts, IUnitOfWork uow,
     GroupMapPlanner planner, MasterGrants grants, MasterFieldRestrictions restrictions, ISender sender, RequestLocale requestLocale,
-    ICurrentUser user, IBusinessTime time, AuditContext audit, IRecordReadSnapshot snapshot, IntegrationReconciler integrations)
+    ICurrentUser user, IBusinessTime time, AuditContext audit, IRecordReadSnapshot snapshot)
     : IRequestHandler<PreviewGroupMapRequest, ServiceResult>, IRequestHandler<SetAppGroupMapRequest, ServiceResult>
 {
     public const string StaleCode = "groupMapStale";
@@ -106,7 +106,7 @@ public class GroupMapHandlers(
         foreach (var write in plan.Writes)
             if (await WriteAsync(app, write, target, ct) is { } blocked) return blocked;
 
-        await integrations.NoteNotifyBeforeRemapAsync(app, resolved.Source.Map, resolved.Groups.Select(g => g.Id).ToHashSet(), ct);
+        IntegrationReconciler.NoteNotifyBeforeRemap(await apps.ListIntegrationsAsync(ct), app, resolved.Source.Map, resolved.Groups.Select(g => g.Id).ToHashSet());
         var map = new SortedDictionary<string, long?>(resolved.Source.Map, StringComparer.Ordinal) { [resolved.Group.Code] = target };
         resolved.Source.Baseline.GroupMapJson = JsonSerializer.Serialize(map);
         apps.UpdateBaseline(resolved.Source.Baseline);
