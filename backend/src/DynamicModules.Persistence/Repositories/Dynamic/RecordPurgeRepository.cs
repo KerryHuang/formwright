@@ -46,7 +46,7 @@ public class RecordPurgeRepository(DynamicDbContext db, ISqlDialect dialect) : I
         if (parentKey.Contains('"') || parentKey.Contains('\\')) throw new ArgumentException("欄位鍵含不允許的字元", nameof(parentKey));
         var sql = $"""
             SELECT r."Id" FROM "Dynamic_Record" r
-            WHERE r."ModuleId" = @m AND r."DeleteFlag" = {dialect.Bool(true)} AND r."DeleteBatchId" IS NULL AND {dialect.JsonKeyText("r.\"ValuesJson\"", "@k")} IN @parents
+            WHERE r."ModuleId" = @m AND r."DeleteFlag" = {dialect.Bool(true)} AND r."DeleteBatchId" IS NULL AND {dialect.JsonKeyText("r.\"ValuesJson\"", "@k")}
             """;
         var found = new List<long>();
         var connection = db.Database.GetDbConnection();
@@ -55,7 +55,15 @@ public class RecordPurgeRepository(DynamicDbContext db, ISqlDialect dialect) : I
         try
         {
             foreach (var parents in parentIds.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).Chunk(500))
-                found.AddRange(await connection.QueryAsync<long>(new CommandDefinition(sql, new { m = moduleId, k = parentKey, parents }, transaction, cancellationToken: ct)));
+            {
+                // 逐一列參數：Dapper 對 Npgsql 不展開清單（整個當陣列傳），「IN @清單」在 PostgreSQL 是語法錯誤
+                var p = new DynamicParameters();
+                p.Add("m", moduleId);
+                p.Add("k", parentKey);
+                for (var i = 0; i < parents.Length; i++) p.Add($"p{i}", parents[i]);
+                var list = string.Join(", ", parents.Select((_, i) => $"@p{i}"));
+                found.AddRange(await connection.QueryAsync<long>(new CommandDefinition($"{sql} IN ({list})", p, transaction, cancellationToken: ct)));
+            }
         }
         finally
         {

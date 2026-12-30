@@ -37,7 +37,9 @@ public class RecordPurgeTests : IDisposable
         return await SchedulerTestKit.Row(app, Job);
     }
 
-    private async Task PurgeOkAsync() => (await PurgeAsync(_app)).LastStatus.Should().Be(ScheduledJobStatus.Succeeded);
+    /// <summary>失敗時印出後端錯誤：工作只記「部分失敗」，原因（例外）在 log。</summary>
+    private async Task PurgeOkAsync() =>
+        (await PurgeAsync(_app)).LastStatus.Should().Be(ScheduledJobStatus.Succeeded, "{0}", ServerErrors(_app));
 
     private Task RetentionAsync(string moduleKey, int days) =>
         _rig.PutOkAsync($"{Base}/modules/{moduleKey}/policies/record.deletedRetentionDays", new { value = days });
@@ -109,7 +111,7 @@ public class RecordPurgeTests : IDisposable
     public async Task T_V29a_間隔照政策的單位換算()
     {
         var row = await PurgeAsync(_app);
-        (row.NextDueUtc - _app.Time.GetUtcNow().UtcDateTime).Should().Be(TimeSpan.FromHours(24));
+        (row.NextDueUtc - _app.Time.GetUtcNow().UtcDateTime).Should().BeCloseTo(TimeSpan.FromHours(24), TimeSpan.FromMilliseconds(1), "PostgreSQL 只存到微秒");
     }
 
     /// <summary>一批失敗不擋其他批，工作記「部分失敗」；下一輪可以重跑。</summary>
