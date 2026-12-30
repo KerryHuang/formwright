@@ -24,7 +24,15 @@ const KEYS: [key: string, params: string[]][] = [
   ['policies.items.approval.maxAddSignUsers.help', ['max']],
   ['policies.items.approval.maxAddSignStages.help', ['max']],
   ['policies.items.locale.packMaxBytes.help', ['maxMb']],
+  // #591
+  ['policies.items.approval.overdueReminderHours.help', ['min', 'max']],
+  ['policies.items.report.maxRangeDays.help', ['max']],
+  ['policies.items.ops.backupHour.help', ['min', 'max']],
+  ['policies.items.attachment.maxFileBytes.help', ['max', 'maxMb']],
+  ['policies.items.import.maxFileBytes.help', ['max', 'maxMb']],
 ];
+/** #591：代號提示的上限是參數；句子裡另有下限 2。 */
+const WITH_MIN_TWO = ['periodLocks.codeHint'];
 /** 說明裡另有不是上限的數字：HTTP 狀態碼 409。 */
 const WITH_STATUS_CODE = ['policies.items.approval.maxApprovers.help'];
 const textOf = (messages: unknown, key: string) => key.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], messages);
@@ -37,6 +45,11 @@ describe('#239 limit numbers in messages are parameters', () => {
       expect([...new Set([...(text as string).matchAll(/\{(\w+)\}/g)].map((m) => m[1]!))], key).toEqual(params);
       // 剩下的字面數字只能是固定的下限 1
       expect((text as string).replace(/\{\w+\}/g, '').match(/\d+/g)?.filter((n) => n !== '1') ?? [], key).toEqual([]);
+    }
+    for (const key of WITH_MIN_TWO) {
+      const text = textOf(messages, key) as string;
+      expect(text, key).toContain('{max}');
+      expect(text.match(/\d+/g), key).toEqual(['2']);
     }
     for (const key of WITH_STATUS_CODE) {
       const text = textOf(messages, key) as string;

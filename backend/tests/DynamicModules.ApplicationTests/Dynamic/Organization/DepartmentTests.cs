@@ -46,7 +46,7 @@ public class DepartmentTests : DesignerTestBase
         foreach (var bad in new[] { "", "Sales", "1abc", "a_b", new string('a', 41) })
         {
             var r = await Send(new CreateDepartmentRequest(Input(bad)));
-            Err(r, "code").Should().Be(OrganizationMessages.CodeInvalid, bad);
+            Err(r, "code").Should().Be("部門代號只能用小寫英文、數字、連字號，英文開頭，最多 40 字", bad);
         }
         await Create("sales");
 

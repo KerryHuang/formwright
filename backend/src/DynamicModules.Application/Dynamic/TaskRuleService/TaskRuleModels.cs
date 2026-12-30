@@ -1,6 +1,8 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Rules;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.TaskRuleService;
@@ -49,7 +51,9 @@ public static class TaskRuleMessages
     public static string TasksCount(int max) => $"任務至少 1 個、至多 {max} 個";
     /// <summary>套件結構層只檢查至少 1 個；上限由政策在匯入與開啟時檢查。</summary>
     public const string TasksRequired = "任務至少 1 個";
-    public const string BadTaskCode = "任務代碼只能用英文字母、數字、底線，英文字母開頭，至多 40 字";
+    /// <summary>積木包匯入錯誤用的繁中字串（匯入錯誤整批是繁中）；畫面存規則用 <see cref="TaskCodeInvalid"/>。</summary>
+    public static readonly string BadTaskCode = $"任務代碼只能用英文字母、數字、底線，英文字母開頭，至多 {CodeFormats.MemberCodeMax} 字";
+    public static MessageRef TaskCodeInvalid => MessageRef.Of(MessageText.TaskRuleTaskCodeInvalid, CodeFormats.MemberCodeMax);
     public const string DuplicateTaskCode = "任務代碼在同一條規則內不能重複";
     public const string AssigneeField = "負責人必須是這個模組的人員欄位";
     public const string DueField = "到期基準必須是這個模組的日期欄位";

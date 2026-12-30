@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_LOCALES } from 'src/i18n/locale';
 import { setLocaleInfos } from 'src/i18n/locale-settings';
 import { tFor } from 'src/i18n/translate';
-import { choiceLabel, groupByCategory, isLocalePolicy, policyRangeText, policyValueText, samePolicyValue, type SystemPolicy } from './policy-types';
+import { choiceLabel, groupByCategory, isLocalePolicy, policyHelpText, policyRangeText, policyValueText, samePolicyValue, type SystemPolicy } from './policy-types';
 
 const t = tFor('zh-TW');
 
@@ -80,5 +80,17 @@ describe('語系類政策顯示各語言自稱（不走 policies.choices 翻譯�
   });
   it('calendar.weekStart 這種非語系的 locale 類 choice 仍走翻譯', () => {
     expect(policyValueText({ code: 'calendar.weekStart', category: 'locale', kind: 'choice', options: ['monday', 'sunday'] }, 'monday', t, 'zh-TW')).toBe(t('policies.choices.monday'));
+  });
+});
+
+// #591：說明裡的下限、上限、MB 換算都取自政策定義
+describe('policyHelpText', () => {
+  it('帶 min、max 與 maxMb', () => {
+    const t = tFor('zh-TW');
+    expect(policyHelpText({ code: 'approval.overdueReminderHours', category: 'approval', kind: 'integer', min: 3, max: 99 }, t))
+      .toContain('最短 3 小時，最長 99 小時');
+    expect(policyHelpText({ code: 'ops.backupHour', category: 'ops', kind: 'integer', min: 0, max: 23 }, t)).toContain('0 到 23');
+    expect(policyHelpText({ code: 'import.maxFileBytes', category: 'import', kind: 'integer', min: 1024, max: 2097152 }, t))
+      .toContain('2097152 位元組（2 MB）');
   });
 });

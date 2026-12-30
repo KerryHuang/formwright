@@ -58,7 +58,7 @@ public sealed class TaskRuleValidator(
         {
             var t = input.Tasks[i];
             var at = $"tasks[{i}]";
-            if (!TaskCodePattern.IsMatch(t.Code ?? "")) Err($"{at}.code", TaskRuleMessages.BadTaskCode);
+            if (!TaskCodePattern.IsMatch(t.Code ?? "")) Err($"{at}.code", TaskRuleMessages.TaskCodeInvalid);
             else if (!codes.Add(t.Code!)) Err($"{at}.code", TaskRuleMessages.DuplicateTaskCode);
             var storedTitle = existing?.Tasks.FirstOrDefault(o => o.Code == t.Code)?.TitleI18n;
             CheckText(t.Title, storedTitle, $"{at}.title", required: true, TaskEditParser.TitleMax, TaskMessages.TitleTooLong, Err);

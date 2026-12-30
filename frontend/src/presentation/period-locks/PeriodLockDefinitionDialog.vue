@@ -11,6 +11,7 @@ import { isExactCount, type PeriodLockDefinition, type PeriodLockGroup, type Per
 import type { I18nText, ModuleDetail, WorkflowResponse } from 'src/domain/dynamic/types';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 // 定義編輯（系統管理員，s3b §12.2）：名稱、成員（模組、依據欄位、未完成狀態）、可鎖定與可解鎖的群組、「有未完成記錄時仍可鎖定」。
 // 成員只列非明細模組；依據欄位只列該模組自己的日期或日期時間欄位（不收公式、帶出）；存檔前顯示受影響筆數。
@@ -22,6 +23,7 @@ const $q = useQuasar();
 const notifyError = useNotifyError();
 const save = useSavePeriodLock();
 const groups = useGroups();
+const identity = useIdentityStore();
 const modules = useQuery({ queryKey: ['modules'], queryFn: dynamicApi.getModules });
 
 const original: I18nText | undefined = props.group ? { ...props.group.name } : undefined;
@@ -115,7 +117,7 @@ async function submit() {
       </q-card-section>
       <q-card-section class="column q-gutter-y-md">
         <q-input
-          v-if="!group" v-model="form.code" outlined dense :label="`${t('periodLocks.code')} *`" :hint="t('periodLocks.codeHint')"
+          v-if="!group" v-model="form.code" outlined dense :label="`${t('periodLocks.code')} *`" :hint="identity.nameLimits ? t('periodLocks.codeHint', { max: identity.nameLimits.periodLockCode }) : undefined"
           :error="!!fieldError('code')" :error-message="fieldError('code')" data-testid="period-lock-code"
         />
         <I18nTextInput v-model="form.name" :original="original" :label="t('periodLocks.name')" :error="fieldError('name')" />

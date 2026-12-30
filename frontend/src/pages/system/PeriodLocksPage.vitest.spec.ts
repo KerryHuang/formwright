@@ -9,6 +9,7 @@ import type { PeriodLockGroup, PeriodLockList, PeriodLockPreview } from 'src/dom
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { bodyOf, mockHttp, type Call } from 'src/test-utils/mock-http';
+import { TEST_LIMITS } from 'src/stores/test-limits';
 import PeriodLocksPage from './PeriodLocksPage.vue';
 
 let calls: Call[];
@@ -31,14 +32,17 @@ const uncounted: PeriodLockPreview = {
   hasOpen: true, blocked: true,
 };
 
-async function mountPage(data: PeriodLockList, check: PeriodLockPreview = preview(0, false)) {
+async function mountPage(data: PeriodLockList, check: PeriodLockPreview = preview(0, false), maxCode?: number) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useIdentityStore().setSession('admin');
+  if (maxCode !== undefined) useIdentityStore().setNameLimits({ ...TEST_LIMITS, periodLockCode: maxCode });
   calls = mockHttp((c) => {
     if (c.url === '/period-locks' && c.method === 'get') return data;
     if (c.url.endsWith('/preview') && c.method === 'get') return check;
     if (c.url.endsWith('/through') && c.method === 'put') return {};
+    // 定義對話框讀群組與模組清單
+    if (/groups|modules/.test(c.url) && c.method === 'get') return [];
     return {};
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -141,5 +145,21 @@ describe('PeriodLocksPage', () => {
     const put = calls.find((c) => c.method === 'put' && c.url === '/period-locks/close/through');
     expect(bodyOf(put)).toEqual({ through: null, reason: '補登十月單據', rowVersion: 'rv1' });
     w.unmount();
+  });
+});
+
+// #591：代號提示的字數上限取自 GET /me
+describe('PeriodLocksPage 代號提示', () => {
+  it('提示的上限跟著 /me limits，還沒拿到時不顯示', async () => {
+    for (const [max, expected] of [[17, zhTW.periodLocks.codeHint.replace('{max}', '17')], [undefined, undefined]] as const) {
+      const w = await mountPage(list([]), preview(0, false), max);
+      q('period-lock-add')!.click();
+      await flushPromises();
+      const field = q('period-lock-code')!.closest('.q-field')!;
+      if (expected) expect(field.textContent).toContain(expected);
+      else expect(field.textContent).not.toContain('英文字母開頭');
+      w.unmount();
+      document.body.innerHTML = '';
+    }
   });
 });

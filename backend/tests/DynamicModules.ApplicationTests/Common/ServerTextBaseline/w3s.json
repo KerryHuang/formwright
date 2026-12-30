@@ -4,5 +4,17 @@
     "en-US": "Attachments sent at once cannot exceed {0} MB in total (up to {1} files, {2} MB each)",
     "th": "ไฟล์แนบที่ส่งในครั้งเดียวรวมกันต้องไม่เกิน {0} MB (สูงสุด {1} ไฟล์ ไฟล์ละ {2} MB)",
     "vi": "Tệp đính kèm gửi một lần không được vượt quá {0} MB tổng cộng (tối đa {1} tệp, mỗi tệp {2} MB)"
+  },
+  "OrganizationCodeInvalid": {
+    "zh-TW": "部門代號只能用小寫英文、數字、連字號，英文開頭，最多 {0} 字",
+    "en-US": "Department codes may use lowercase letters, digits and hyphens, must start with a letter, and be at most {0} characters",
+    "th": "รหัสแผนกใช้ได้เฉพาะตัวอักษรอังกฤษพิมพ์เล็ก ตัวเลข และขีดกลาง ขึ้นต้นด้วยตัวอักษร ยาวไม่เกิน {0} ตัว",
+    "vi": "Mã phòng ban chỉ dùng chữ thường, chữ số và gạch nối, bắt đầu bằng chữ cái, tối đa {0} ký tự"
+  },
+  "TaskRuleTaskCodeInvalid": {
+    "zh-TW": "任務代碼只能用英文字母、數字、底線，英文字母開頭，至多 {0} 字",
+    "en-US": "Task codes may use letters, digits and underscores, must start with a letter, and be at most {0} characters",
+    "th": "รหัสงานใช้ได้เฉพาะตัวอักษรอังกฤษ ตัวเลข และขีดล่าง ขึ้นต้นด้วยตัวอักษร ยาวไม่เกิน {0} ตัว",
+    "vi": "Mã công việc chỉ dùng chữ cái, chữ số và gạch dưới, bắt đầu bằng chữ cái, tối đa {0} ký tự"
   }
 }

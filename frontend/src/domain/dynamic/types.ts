@@ -770,6 +770,7 @@ export interface NameLimits {
   brandLogoBytes: number;
   appPackageBytes: number;
   templateBytes: number;
+  periodLockCode: number;
   brandLogoEdge: number;
 }
 

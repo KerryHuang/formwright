@@ -25,6 +25,9 @@ public sealed partial class PeriodLockDefinitionValidator(
     IModuleRepository modules, IAccountRepository accounts, IPeriodLockRepository repository, RequiredTextGuard requiredText,
     CachedSystemPolicy policies)
 {
+    /// <summary>代號的字數上限；改下面的格式時一起改（<c>CodeLimitMessagesTests</c> 核對）。<c>GET /me</c> 帶給畫面提示（#591）。</summary>
+    public const int CodeMax = 40;
+
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9-]{1,39}$")]
     private static partial Regex CodePattern();
 
