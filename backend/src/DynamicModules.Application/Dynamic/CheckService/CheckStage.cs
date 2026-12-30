@@ -89,6 +89,8 @@ public class CheckStage(
                 var entries = (await rowsAsync()).Select(r => new JournalEntry(0, r.Id, child.Id, JournalKind.Modified, null, false, r.ValuesJson, false, true, r.OwnerUserId)).ToList();
                 if (entries.Count == 0) continue;
                 var headerValues = RecordValueProcessor.Parse(entry.AfterValues);
+                // 明細清單只帶欄位、沒帶下拉選項；條件引用下拉欄位要載完整的模組，否則選項值被當成格式錯誤
+                var full = (await modules.GetByIdAsync(child.Id, includeChildren: true, ct))!;
                 foreach (var check in entering)
                 {
                     if (check.Definition.OnEnter!.When is { ValueKind: System.Text.Json.JsonValueKind.Object } when)
@@ -104,7 +106,7 @@ public class CheckStage(
                     DateOnly? asOf = check.Definition.OnEnter!.AsOfFieldId is { } d && headerValues.GetValueOrDefault($"f_{d}") is { ValueKind: System.Text.Json.JsonValueKind.String } text
                         && DateOnly.TryParse(text.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var day) ? day : null;
                     if (!evaluatedOnce.Add((entry.RecordId, check.Id, asOf))) continue;
-                    if (await EvaluateCheckAsync(child, check, entries, asOf) is { } failure) return failure;
+                    if (await EvaluateCheckAsync(full, check, entries, asOf) is { } failure) return failure;
                 }
             }
         }

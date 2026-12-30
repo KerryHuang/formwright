@@ -137,9 +137,10 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         var value = sumField is null ? agg.Count : agg.ScaledSum / ScaledNumber.Pow10(ScaledNumber.ScaleOf(sumField));
         var message = def.Message.Resolve(locale.Current);
         var (limit, limitTarget) = await LimitAsync(def.Assert.Limit, group.Source, ct);
-        if (limit is null)
+        // 組裡已經沒有任何列（取消、改到別組）時，上限檢查沒有東西可超限：讀不到上限也不擋，上限事後清空不溯及既有單據
+        if (limit is null && !(agg.Count == 0 && def.Assert.Op is "lte" or "lt"))
             return new GroupOutcome($"{NoLimit}（{message}）", null, value, null, p.MaskNumbers && (await HiddenSourcesAsync(p, message, ct)).Value);
-        if (Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit);
+        if (limit is null || Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit);
         var (valueHidden, limitHidden) = await HiddenSourcesAsync(p, message, ct);
         // 上限的來源記錄逐組判斷（複審 G1）：欄位可見性之外，讀自本筆或經參照的那筆都要操作者讀得到（根表頭範圍），否則不揭露
         if (!limitHidden && (p.MaskNumbers || message.Contains("{limit}")) && !await LimitSourceReadableAsync(p, group, limitTarget, ct)) limitHidden = true;

@@ -135,6 +135,42 @@ public sealed class OnEnterCheckCoreTests : IDisposable
         body.Should().Contain("#乙 分配 0，與數量 3 不符", "兩條進入狀態的檢查都評估");
     }
 
+    /// <summary>明細的進入狀態檢查，條件引用下拉欄位：要帶著選項求值，不能回「條件值格式錯誤」。</summary>
+    [Fact]
+    public async Task WhereOnEnumField_EvaluatedWithOptions()
+    {
+        const string check = """
+            ,
+              "checks": [
+                { "code": "tsl-no-service", "name": { "zh-TW": "服務列不能過帳" }, "active": true, "module": "sl-line",
+                  "groupBy": ["sl-line.doc", "sl-line.name"], "function": "count", "field": null,
+                  "where": { "all": [ { "field": "sl-line.kind", "op": "eq", "value": "opt_service" } ] },
+                  "assert": { "op": "lte", "limit": { "const": 0, "field": null, "via": null } },
+                  "message": { "zh-TW": "#{f:name} 服務列不能過帳" },
+                  "onEnter": { "status": "sl-doc.status", "states": ["posted"] } }
+              ]
+            """;
+        const string name = """{ "code": "name", "type": "text", "label": { "zh-TW": "品名" }, "config": { "required": true } },""";
+        const string kind = """
+            { "code": "kind", "type": "enum", "label": { "zh-TW": "類別" },
+              "options": [ { "code": "goods", "label": { "zh-TW": "貨品" }, "color": null },
+                           { "code": "service", "label": { "zh-TW": "服務" }, "color": null } ],
+              "config": { "defaultValue": "opt_service" } },
+            """;
+        var package = SubLineCoreTests.Package(events: check);
+        package.Should().Contain(name);
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(package.Replace(name, name + kind), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+
+        var post = await PostAsync(await CreateDocAsync(("甲", 1m, [])));
+        var body = await Body(post);
+        post.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("#甲 服務列不能過帳");
+    }
+
     /// <summary>
     /// 負向（r2 遺留）：不經使用者轉移、由事件把表頭改進「已過帳」時，進入狀態的檢查照樣評估（同一個寫入管線的檢查階段）。
     /// 觸發單建立時以 update 效果設單據狀態；分配不足就整筆被拒、單據仍是草稿，分配齊全才轉成功。
