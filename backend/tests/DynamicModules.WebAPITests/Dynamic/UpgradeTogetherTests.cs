@@ -192,6 +192,29 @@ public class UpgradeTogetherTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
+    /// <summary>升級新增的彙總欄位，條件引用既有明細的下拉欄位：選項代號要換成既有選項的 id（ac2r 實作時發現，原本整個升級 400）。</summary>
+    [Fact]
+    public async Task New_rollup_on_existing_module_maps_option_codes_of_existing_fields()
+    {
+        var v1 = V1();
+        v1["modules"]!.AsArray().Add(JsonNode.Parse(Module("line", "memo",
+            Field("owner", "reference", """{ "relation": "detail", "refTarget": { "kind": "module", "key": "order" } }"""),
+            Field("memo", "text"),
+            """{ "code": "kind", "type": "enum", "label": { "zh-TW": "kind" }, "config": {}, "options": [ { "code": "goods", "label": { "zh-TW": "貨品" } } ] }""",
+            Field("amount", "decimal"))));
+        var v2 = v1.DeepClone();
+        v2["manifest"]!["version"] = "1.1.0";
+        v2["modules"]![0]!["blocks"]![0]!["fields"]!.AsArray().Add(JsonNode.Parse(Field("total", "rollup",
+            """{ "rollup": { "sourceField": "line.owner", "function": "sum", "aggregateField": "line.amount", "condition": { "field": "kind", "op": "eq", "value": "opt_goods" } } }""")));
+
+        await ImportAsync(v1);
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+        await ImportAsync(v2);
+        var res = await ApplyAsync("field:order.total");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
     /// <summary>併在上層新項目裡、沒有單獨列出的項目（新模組的欄位），算在那個上層項目上。</summary>
     [Fact]
     public async Task R03_items_under_a_new_module_count_on_the_module()

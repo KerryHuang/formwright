@@ -975,7 +975,8 @@ public sealed class TemplateInstantiator(
             if (field is not null) leaf["field"] = Fields[field];
             if (obj["value"] is JsonObject value && Str(value["fieldRef"]) is { } refCode)
                 leaf["value"] = new JsonObject { ["fieldRef"] = Fields[TemplateGraph.Qualify(m, refCode)] };
-            else if (obj["value"] is { } v && field is not null && _templateFields.TryGetValue(field, out var tf) && TemplateGraph.IsOptionField(tf))
+            // 升級時套件片段只帶新模組，彙總條件引用的既有下拉欄位查不到定義：選項代號照樣換（OptionValue 只換對得上的，同 LookupConst）
+            else if (obj["value"] is { } v && field is not null && (!_templateFields.TryGetValue(field, out var tf) || TemplateGraph.IsOptionField(tf)))
                 leaf["value"] = OptionValue(m, v);
             return leaf;
         }
