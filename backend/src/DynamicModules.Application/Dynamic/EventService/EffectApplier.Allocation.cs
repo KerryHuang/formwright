@@ -119,6 +119,7 @@ public partial class EffectApplier
         var releaseSet = run.Event.Definition.Amend?.ReleaseSet ?? [];
         foreach (var fx in run.Event.Definition.Effects.Where(x => x.Kind == EventEffect.ClaimKind))
         {
+            ForgetViaReads();   // 同 ApplyAsync：前面的自動動作可能改了參照目標（#587）
             if (await AllocationTargetAsync(fx, ct) is not { } setup) return ServiceResult.Conflict(MessageRef.Of(MessageText.EventAllocationTarget), RuleErrorCodes.EffectTargetUnavailable);
             var keyField = fx.KeyFieldId!.Value;
             // 鍵 → （目前的列值或 null、明細模組、變更前的列值）
