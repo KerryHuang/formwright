@@ -345,18 +345,9 @@ public class AppOpener(
                 var rows = await permissions.LoadModuleRowsAsync(module, ct);
                 var access = rows.FieldPermissions.ToList();
                 // 多個套件群組映射到同一個群組時，同一個欄位取最嚴的限制（Hidden 優先於 ReadOnly），不是最後一筆覆蓋（審查必修 8）
-                var strictest = c.FieldAccess.Where(a => ownNames.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var group) && shares.Gives(module.Id, group) && ids.FieldIds.ContainsKey(a.Field))
-                    .GroupBy(a => (FieldId: ids.FieldIds[a.Field], GroupId: groupIds[a.Group]))
-                    .Select(g => new FieldPermission
-                    {
-                        FieldId = g.Key.FieldId, GroupId = g.Key.GroupId,
-                        Access = g.Any(a => a.Access == FieldAccess.Hidden) ? FieldAccess.Hidden : FieldAccess.ReadOnly
-                    });
-                foreach (var p in strictest)
-                {
-                    access.RemoveAll(x => x.FieldId == p.FieldId && x.GroupId == p.GroupId);
-                    access.Add(p);
-                }
+                foreach (var g in c.FieldAccess.Where(a => ownNames.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var group) && shares.Gives(module.Id, group) && ids.FieldIds.ContainsKey(a.Field))
+                             .GroupBy(a => (FieldId: ids.FieldIds[a.Field], GroupId: groupIds[a.Group])))
+                    MasterFieldRestrictions.Tighten(access, g.Key.FieldId, g.Key.GroupId, g.Select(a => a.Access));
                 await permissions.ReplaceModuleRowsAsync(module, rows with { FieldPermissions = access }, ct);
             }
         }

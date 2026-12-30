@@ -17,6 +17,17 @@ public sealed class MasterFieldRestrictions(
         accesses.Any(a => a == FieldAccess.Hidden) ? FieldAccess.Hidden : FieldAccess.ReadOnly;
 
     /// <summary>
+    /// 把套件對自己貢獻欄位的限制寫進欄位權限列：同一（欄位, 群組）已經有的（接回的孤兒欄位留著的）取最嚴，不放寬——放寬會露出管理員隱藏的舊資料。回實際寫下的級別。
+    /// </summary>
+    public static FieldAccess Tighten(List<FieldPermission> rows, long fieldId, long groupId, IEnumerable<FieldAccess> declared)
+    {
+        var access = Strictest(rows.Where(p => p.FieldId == fieldId && p.GroupId == groupId).Select(p => p.Access).Concat(declared).ToList());
+        rows.RemoveAll(p => p.FieldId == fieldId && p.GroupId == groupId);
+        rows.Add(new FieldPermission { FieldId = fieldId, GroupId = groupId, Access = access });
+        return access;
+    }
+
+    /// <summary>
     /// 寫入一個貢獻者對主檔模組基本欄位的收緊。同一（欄位, 群組）多筆先取最嚴；已有自己的來源只會更嚴、不放寬。
     /// 隱藏的對象是主檔模組**現在**的標題欄位或標題樣板用到的欄位，或被事件複製而沒有允許隱藏來源時，什麼都不寫、回錯誤訊息（呼叫端回 409）。
     /// </summary>

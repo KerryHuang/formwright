@@ -101,13 +101,15 @@ public class MasterBaseFieldRestrictionTests : IDisposable
     }
 
     /// <summary>管理員在權限頁把（電話, 業務）設成 access（null 表示拿掉），其餘照 GET 回來的原樣送回。</summary>
-    private async Task AdminSetsAsync(string? access)
+    private Task AdminSetsAsync(string? access) => AdminSetsAsync(PhoneId, access);
+
+    private async Task AdminSetsAsync(long field, string? access)
     {
         var perms = JsonNode.Parse(await _rig.Admin.GetStringAsync($"{Base}/modules/{Partner}/permissions"))!;
         var fields = perms["fields"]!.AsArray();
-        foreach (var f in fields.Where(f => f!["fieldId"]!.GetValue<long>() == PhoneId && f["groupId"]!.GetValue<long>() == Sales).ToList())
+        foreach (var f in fields.Where(f => f!["fieldId"]!.GetValue<long>() == field && f["groupId"]!.GetValue<long>() == Sales).ToList())
             fields.Remove(f);
-        if (access is not null) fields.Add(new JsonObject { ["fieldId"] = PhoneId, ["groupId"] = Sales, ["access"] = access });
+        if (access is not null) fields.Add(new JsonObject { ["fieldId"] = field, ["groupId"] = Sales, ["access"] = access });
         var res = await _rig.Admin.PutAsync($"{Base}/modules/{Partner}/permissions",
             new StringContent(perms.ToJsonString(), Encoding.UTF8, "application/json"));
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
@@ -472,10 +474,10 @@ public class MasterBaseFieldRestrictionTests : IDisposable
     // ---- 孤兒欄位接回 ----
 
     /// <summary>fa-lite-a 的變體：貢獻自己帶一個欄位「成本」，基本欄位電話隱藏、自己的成本唯讀。</summary>
-    private static string AWithOwnField() => A().Replace("\"fields\": [],",
+    private static string AWithOwnField(string access = "readOnly") => A().Replace("\"fields\": [],",
         "\"fields\": [ { \"code\": \"cost\", \"type\": \"text\", \"label\": { \"zh-TW\": \"成本\" }, \"config\": {} } ],")
         .Replace($$"""{ "field": "{{Phone}}", "group": "ga", "access": "hidden" }""",
-            $$"""{ "field": "{{Phone}}", "group": "ga", "access": "hidden" }, { "field": "bp/partner.cost", "group": "ga", "access": "readOnly" }""");
+            $$"""{ "field": "{{Phone}}", "group": "ga", "access": "hidden" }, { "field": "bp/partner.cost", "group": "ga", "access": "{{access}}" }""");
 
     [Fact]
     public async Task Reopen_WithAValuedOrphanAndABaseFieldRestriction_Works()
@@ -496,6 +498,34 @@ public class MasterBaseFieldRestrictionTests : IDisposable
         _rig.Db(db => db.Set<FieldPermission>().Single(p => p.FieldId == cost && p.GroupId == Sales).Access).Should().Be(FieldAccess.ReadOnly);
         SalesAccess().Should().Be(FieldAccess.Hidden);
         Sources().Should().Equal("App:fa-lite-a:Hidden");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>接回的欄位已經有限制：和套件要的取最嚴，不會因為重新開啟而放寬（舊資料會露出來）。套件比較嚴時照套件。</summary>
+    [Theory]
+    [InlineData("hidden", "readOnly", FieldAccess.Hidden)]
+    [InlineData("readOnly", "hidden", FieldAccess.Hidden)]
+    [InlineData("readOnly", "readOnly", FieldAccess.ReadOnly)]
+    public async Task Reopen_AnOrphanTheAdminRestricted_KeepsTheStrictest(string admin, string package, FieldAccess expected)
+    {
+        await ImportAsync(AWithOwnField(package), B());
+        await OpenB();
+        await OpenA();
+        var cost = _rig.FieldId("fa-lite-a", "bp/partner.cost");
+        await AdminSetsAsync(cost, admin);
+        var record = (await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+        {
+            [_rig.FieldKey("bp", "partner.name")] = "甲公司", [$"f_{cost}"] = "100"
+        })).GetProperty("id").GetInt64();
+        await CloseAndDeleteAsync("fa-lite-a");
+
+        await _rig.OpenOkAsync("fa-lite-a", BodyFor("ga"));
+
+        _rig.FieldId("fa-lite-a", "bp/partner.cost").Should().Be(cost, "接回同一個欄位");
+        var res = await _rig.App.AsUser("sales01").GetAsync($"{Base}/records/{record}");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await JsonOf(res)).GetProperty("values").TryGetProperty($"f_{cost}", out _).Should().Be(expected == FieldAccess.ReadOnly);
+        _rig.Db(db => db.Set<FieldPermission>().Single(p => p.FieldId == cost && p.GroupId == Sales).Access).Should().Be(expected);
         await _rig.AssertIntegrityAsync();
     }
 

@@ -1081,9 +1081,7 @@ public sealed class AppUpgrader(
             // 多個套件群組對到同一個客戶群組：取最嚴，隱藏優先於唯讀（同開啟）
             foreach (var g in access.Where(a => Split(a.Field).Module == moduleCode).GroupBy(a => (Field: s.Fields[a.Field], Group: groupIds[a.Group])))
             {
-                fieldRows.RemoveAll(x => x.FieldId == g.Key.Field && x.GroupId == g.Key.Group);
-                var fieldAccess = g.Any(a => a.Access == FieldAccess.Hidden) ? FieldAccess.Hidden : FieldAccess.ReadOnly;
-                fieldRows.Add(new FieldPermission { FieldId = g.Key.Field, GroupId = g.Key.Group, Access = fieldAccess });
+                var fieldAccess = MasterFieldRestrictions.Tighten(fieldRows, g.Key.Field, g.Key.Group, g.Select(a => a.Access));
                 grants.Add(Grant($"fieldAccess:{g.First().Field}:{g.Key.Group}", "access", JsonValue.Create(fieldAccess.ToString())));
             }
             var optionRows = rows.OptionScopes.ToList();
@@ -1153,9 +1151,7 @@ public sealed class AppUpgrader(
                 var list = rows.FieldPermissions.ToList();
                 foreach (var g in access)
                 {
-                    var fieldAccess = g.Any(a => a.Access == FieldAccess.Hidden) ? FieldAccess.Hidden : FieldAccess.ReadOnly;
-                    list.RemoveAll(x => x.FieldId == g.Key.Field && x.GroupId == g.Key.Group);
-                    list.Add(new FieldPermission { FieldId = g.Key.Field, GroupId = g.Key.Group, Access = fieldAccess });
+                    var fieldAccess = MasterFieldRestrictions.Tighten(list, g.Key.Field, g.Key.Group, g.Select(a => a.Access));
                     grants.Add(Grant($"fieldAccess:{g.First().Field}:{g.Key.Group}", "access", JsonValue.Create(fieldAccess.ToString())));
                 }
                 await permissions.ReplaceModuleRowsAsync(module, rows with { FieldPermissions = list }, ct);
