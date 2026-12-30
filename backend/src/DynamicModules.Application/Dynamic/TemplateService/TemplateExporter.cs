@@ -460,12 +460,20 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 {
                     var codes = pw.OptionIds.Select(id => OptionCodeOrNull(id) ?? _external?.Option(pw.FieldId, id)).ToList();
                     var via = pw.ViaFieldId is { } viaId ? Symbol(viaId) : null;
-                    if (Symbol(pw.FieldId) is { } whereField && codes.All(c => c is not null) && (pw.ViaFieldId is null || via is not null))
+                    var compare = pw.CompareFieldId is { } compareId ? Symbol(compareId) : null;
+                    if (Symbol(pw.FieldId) is { } whereField && codes.All(c => c is not null) && (pw.ViaFieldId is null || via is not null)
+                        && (pw.CompareFieldId is null || compare is not null))
                     {
                         var w = new JsonObject();
                         if (via is not null) w["via"] = via;
                         w["field"] = whereField;
-                        w["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+                        if (pw.Op is null) w["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+                        else
+                        {
+                            w["op"] = pw.Op;
+                            if (compare is not null) w["compareTo"] = new JsonObject { ["field"] = compare };
+                            else w["value"] = pw.Value;
+                        }
                         converted["where"] = w;
                     }
                     else ok = false;
@@ -477,6 +485,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 }
                 // s3c K-07：任一欄位解析不了整個 linePick 不匯出（同上）
                 if (pick.Multiple) converted["multiple"] = true;
+                if (pick.RemainingOnly) converted["remainingOnly"] = true;
                 if (pick.Match is { Count: > 0 } match)
                 {
                     var pairs = match.Select(m => (Field: Symbol(m.FieldId), Eq: Symbol(m.EqFieldId))).ToList();

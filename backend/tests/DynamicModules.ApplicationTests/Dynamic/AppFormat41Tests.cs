@@ -40,9 +40,8 @@ public class AppFormat41Tests
     private static bool Schema(JsonNode p) => Evaluator.Evaluate(p).IsValid;
 
     [Fact]
-    public void Current_format_is_41()
+    public void Plan_format_is_41()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(41);
         AppPackageValidator.PlanFormatVersion.Should().Be(41);
     }
 

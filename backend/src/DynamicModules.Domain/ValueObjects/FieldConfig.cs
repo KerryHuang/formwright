@@ -228,7 +228,10 @@ public record DerivedFromConfig(long TraceFieldId, long FieldId);
 /// 要等於本列或本單表頭的 EqFieldId，本單沒有值時沒有候選）；Defaults 選入時帶入本列欄位的預設值（From 是追溯列欄位，To 是本模組欄位，同型別、可改）。
 /// </summary>
 public record LinePickConfig(RefGuardConfig? HeaderGuard, ConversionLineWhere? Where, List<long>? PickerFieldIds = null,
-    bool Multiple = false, List<LinePickMatch>? Match = null, List<FillMapping>? Defaults = null);
+    bool Multiple = false, List<LinePickMatch>? Match = null, List<FillMapping>? Defaults = null,
+    // #531：已無可轉量的來源列不列在挑選清單（和轉換可轉量同一份計算）；只影響清單，存檔檢查照舊
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool RemainingOnly = false);
 
 /// <summary>挑選條件（s3c K-07）：FieldId 在追溯列模組或其表頭；EqFieldId 在本模組或本模組的表頭。</summary>
 public record LinePickMatch(long FieldId, long EqFieldId);

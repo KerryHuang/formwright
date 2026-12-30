@@ -3,6 +3,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
+using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Application.Dynamic.Display;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
@@ -43,7 +44,8 @@ public record LineOptionFormat(FieldType Type, int? Scale, string? ResultType, b
 public class GetLineOptionsHandler(
     IModuleRepository modules, IAppRepository apps, IDynamicAccessGuard guard, LinePickSelector selector,
     ReferenceResolver resolver, IPermissionRepository permissions, PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale,
-    Common.Localization.IMessageCatalog messages, IntegrationReconciler reconciler)
+    Common.Localization.IMessageCatalog messages, IntegrationReconciler reconciler, IConversionRepository conversions,
+    ConversionLedger ledger, TraceService.FulfillsOffset fulfills)
     : IRequestHandler<GetLineOptionsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetLineOptionsRequest request, CancellationToken ct)
@@ -82,6 +84,8 @@ public class GetLineOptionsHandler(
             ? match.ToDictionary(m => m.EqFieldId, m => request.Match?.GetValueOrDefault($"f_{m.EqFieldId}") is { Length: > 0 } v ? v : null)
             : null;
         var all = await selector.CandidatesAsync(scope, keyword, null, ct, mine);
+        // #531：只濾清單（分頁之前，Total 才對）；存檔檢查照舊
+        if (field.Config.LinePick!.RemainingOnly && all.Count > 0) all = await WithRemainingAsync(scope, module, all, ct);
         var slice = all.Skip((page - 1) * size).Take(size).ToList();
 
         // pickerFields：依追溯列模組的欄位可見性逐欄決定，值與記錄列表同一套顯示格式（小數例外：去尾零）
@@ -106,6 +110,18 @@ public class GetLineOptionsHandler(
                     refs?.GetValueOrDefault(c.Id)?.GetValueOrDefault(f.Key), userNames)),
             defaults.Count == 0 ? null : defaults.ToDictionary(d => d.To, d => c.Values.GetValueOrDefault(d.From!.Key)))).ToList();
         return ServiceResult.Success(new LineOptionPage(items, all.Count, shown.Select(f => new LineOptionColumn(f.Key, f.LabelI18n, FormatOf(f))).ToList()));
+    }
+
+    /// <summary>已無可轉量的列拿掉；沒有以本欄位當追溯欄位的轉換時照舊全列。</summary>
+    private async Task<IReadOnlyList<LinePickCandidate>> WithRemainingAsync(
+        LinePickScope scope, Module targetLine, IReadOnlyList<LinePickCandidate> all, CancellationToken ct)
+    {
+        var used = (await conversions.ListAsync(ct))
+            .Where(c => c.Definition.Lines is { } l && l.SourceLineFieldId == scope.Field.Id && l.SourceModuleKey == scope.LineModule.Key).ToList();
+        if (used.Count == 0) return all;
+        var exhausted = await ConversionRemaining.ExhaustedAsync(ledger, fulfills, modules, used, targetLine, scope.LineModule, scope.LinePerms!,
+            all.ToDictionary(c => c.Id, c => c.Values), ct);
+        return all.Where(c => !exhausted.Contains(c.Id)).ToList();
     }
 
     /// <summary>金額欄位與結果是數字或金額的公式、彙總帶格式設定（Fields 的文字是補到位數上限的數字，由前端重新格式化）；其他欄位 null。</summary>

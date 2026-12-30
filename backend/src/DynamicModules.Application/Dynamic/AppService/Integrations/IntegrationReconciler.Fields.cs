@@ -210,8 +210,24 @@ public partial class IntegrationReconciler
             {
                 long? via = null;
                 if (Str(where["via"]) is { } viaSymbol) { if (!Field(viaSymbol, out var vid)) return false; via = vid; }
-                if (!Field(Str(where["field"]), out var wid) || !Options(where["in"], Str(where["field"])!, out var wopts)) return false;
-                converted["where"] = new JsonObject { ["viaFieldId"] = via, ["fieldId"] = wid, ["optionIds"] = wopts };
+                if (!Field(Str(where["field"]), out var wid)) return false;
+                // 數字條件（ac2r R-01）：沒有選項；比較對象解析不到同樣整組 unbound
+                if (where.ContainsKey("op"))
+                {
+                    var condition = new JsonObject { ["viaFieldId"] = via, ["fieldId"] = wid, ["optionIds"] = new JsonArray(), ["op"] = Str(where["op"]) ?? "" };
+                    if (where["value"] is JsonValue number) condition["value"] = number.DeepClone();
+                    if (where.ContainsKey("compareTo"))
+                    {
+                        if (!Field(Str((where["compareTo"] as JsonObject)?["field"]), out var compareId)) return false;
+                        condition["compareFieldId"] = compareId;
+                    }
+                    converted["where"] = condition;
+                }
+                else
+                {
+                    if (!Options(where["in"], Str(where["field"])!, out var wopts)) return false;
+                    converted["where"] = new JsonObject { ["viaFieldId"] = via, ["fieldId"] = wid, ["optionIds"] = wopts };
+                }
             }
             if (pick["pickerFields"] is JsonArray pickers)
             {
@@ -225,6 +241,7 @@ public partial class IntegrationReconciler
             }
             // 格式 34（s3c4）：K-07 多選、挑選條件（field 夥伴符號、eq 擁有者欄位）、選入預設值（from 夥伴符號、to 擁有者欄位）
             if (pick["multiple"] is JsonValue multiple && multiple.TryGetValue<bool>(out var many) && many) converted["multiple"] = true;
+            if (pick["remainingOnly"] is JsonValue remaining && remaining.TryGetValue<bool>(out var only) && only) converted["remainingOnly"] = true;
             if (pick["match"] is JsonArray match)
             {
                 var items = new JsonArray();

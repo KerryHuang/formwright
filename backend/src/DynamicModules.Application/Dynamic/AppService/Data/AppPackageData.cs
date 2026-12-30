@@ -44,6 +44,13 @@ public record AppPackageData(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppTraceTotal>? TraceTotals { get; init; }
 
+    /// <summary>
+    /// 格式 42：升級時要一起套用的項目（ac2r 設計 §9 R-03）。識別同升級預覽的項目 id；群組裡這次要寫入的項目互為相依。
+    /// 只在升級時讀新版這一份，開啟不看、不存資料庫。沒有時是 null。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppUpgradeTogether>? UpgradeTogether { get; init; }
+
     public const string FormatName = "formwright-app";
     /// <summary>
     /// 3：workflows、conversions、reports、printTemplates 與 config.fill 可用（2 的檔案這些必須是空的）。
@@ -90,8 +97,10 @@ public record AppPackageData(
     /// 39：fl1 欄位 config.editableAfterBooking（入帳後仍可補，F-01）；38 以下帶了整份拒絕。
     /// 40：s4p3 轉換明細的 limit（K-09）、佔用效果的 locksSource 與 claim 的 inUseHint（K-10）；39 以下帶了整份拒絕。
     /// 41：s4p4 計畫 plans（K-06、K-07），整合可以只宣告夥伴（給計畫引用夥伴的餘額）；40 以下帶了 plans 整份拒絕。
+    /// 42：ac2r linePick.where 的數字條件（op、value／compareTo，R-01）、linePick.remainingOnly（#531）、頂層 upgradeTogether（R-03）、
+    /// 頂層 traceTotals 允許只差 sum 的兩個來源（§5.9）；41 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 41;
+    public const int CurrentFormatVersion = 42;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -985,3 +994,6 @@ public record AppPlanSchedule(string Time)
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? RunAs { get; init; }
 }
+
+/// <summary>一組升級時要一起套用的項目（格式 42，R-03）。</summary>
+public record AppUpgradeTogether(List<string> Items);

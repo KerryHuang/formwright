@@ -350,11 +350,27 @@ public sealed partial class AppExporter(
           Structures = StructureService.StructureDeclarations.Parse(app.StructuresJson) is { Count: > 0 } structures ? structures : null,
           // 排程只帶出廠時間；啟用與執行身分是客戶的設定，本來就不在宣告裡（D-57）
           Plans = PlanService.PlanDeclarations.Parse(app.PlansJson) is { Count: > 0 } plans ? plans : null };
+        if (!compare) package = package with { UpgradeTogether = await ExportUpgradeTogetherAsync(app, package, ct) };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
         return new Exported(package, warnings, [.. exported.Errors, .. approvalErrors])
         {
             GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key), EmptyEditGroups = emptyEditGroups,
         };
+    }
+
+    /// <summary>
+    /// upgradeTogether（ac2r R-03）是作者的宣告、沒有存進資料庫：照目前版本的基準原文帶出，匯出檔裡已經沒有的項目拿掉，
+    /// 剩不到兩項的整組拿掉（留著會讓匯出檔讀不回去）。
+    /// </summary>
+    private async Task<List<AppUpgradeTogether>?> ExportUpgradeTogetherAsync(App app, AppPackageData exported, CancellationToken ct)
+    {
+        if (await apps.GetBaselineAsync(app.Id, ct) is not { } row || (await packages.ReadAsync(row.PackageJson, ct)).Package?.UpgradeTogether is not { Count: > 0 } declared)
+            return null;
+        var codes = (exported.Groups ?? []).Select(g => g.Code).ToList();
+        var existing = Upgrade.UpgradeItems.Extract(exported, c => codes.IndexOf(c) is var at and >= 0 ? at + 1 : null, _ => true);
+        var kept = declared.Where(g => g?.Items is not null).Select(g => new AppUpgradeTogether(g.Items.Where(id => id is not null && existing.ContainsKey(id)).ToList()))
+            .Where(g => g.Items.Count >= 2).ToList();
+        return kept.Count > 0 ? kept : null;
     }
 
     /// <summary>

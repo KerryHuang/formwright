@@ -549,6 +549,7 @@ public static partial class AppPackageValidator
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);
         PrintTemplateReferences(p, fieldNames, errors);
+        Format42Structure(p, fieldNames, errors);   // 放最後：upgradeTogether 要在沒有其他錯誤時才展得出項目
         return errors;
     }
 }

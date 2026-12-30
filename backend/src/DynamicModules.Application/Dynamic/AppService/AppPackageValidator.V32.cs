@@ -67,7 +67,9 @@ public static partial class AppPackageValidator
                 errors.Add($"{at}.target: 要寫本積木包宣告了 traceTotal 的欄位 <模組>.<欄位>");
                 targetModule = null;
             }
-            else if (!seen.Add($"{t.Target}|{t.Module}|{t.Trace}")) errors.Add($"{at}: 重複宣告 {t.Target} 的來源 {t.Module}（{t.Trace}）");
+            // 格式 42 起唯一鍵加上 sum（ac2r §5.9：同一條追溯上的兩個數字欄位要能加在同一個履約欄位上）
+            else if (!seen.Add(p.FormatVersion >= PickFilterFormatVersion ? $"{t.Target}|{t.Module}|{t.Trace}|{t.Sum}" : $"{t.Target}|{t.Module}|{t.Trace}"))
+                errors.Add($"{at}: 重複宣告 {t.Target} 的來源 {t.Module}（{t.Trace}）");
             if (!modules.TryGetValue(t.Module ?? "", out var module)) { errors.Add($"{at}.module: {t.Module} 不在積木包內"); continue; }
             var trace = SplitQualified(t.Trace) is { } tq && tq.Module == t.Module && fields.TryGetValue(t.Trace!, out var tf) ? tf : null;
             var traceTarget = trace is null ? null : ConfigObject(trace.Config, "refTarget");

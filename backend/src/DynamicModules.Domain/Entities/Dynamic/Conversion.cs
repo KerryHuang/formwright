@@ -150,4 +150,30 @@ public record ConversionLineWhere(long? ViaFieldId, long FieldId, List<long> Opt
     public string? OnEmpty { get; init; }
 
     public const string OnEmptyMatch = "match", OnEmptySkip = "skip";
+
+    /// <summary>
+    /// 數字條件（ac2r R-01，只用在 linePick.where）：有值時 FieldId 是數字欄位、OptionIds 為空；比較對象是常數 <see cref="Value"/>
+    /// 或同一筆記錄的數字欄位 <see cref="CompareFieldId"/>（恰好一個）。任一邊沒有值視同不符合。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Op { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Value { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? CompareFieldId { get; init; }
+
+    public static readonly IReadOnlyList<string> Ops = ["gt", "gte", "lt", "lte", "eq", "ne"];
+
+    /// <summary>數字條件的任一個鍵有值；轉換明細不收（只用在 linePick.where）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasComparisonKeys => Op is not null || Value is not null || CompareFieldId is not null;
+
+    /// <summary>兩邊都有值時的比較；不認得的運算子不成立（fail closed）。</summary>
+    public bool Compares(decimal left, decimal right) => Op switch
+    {
+        "gt" => left > right, "gte" => left >= right, "lt" => left < right, "lte" => left <= right,
+        "eq" => left == right, "ne" => left != right, _ => false,
+    };
 }

@@ -110,6 +110,8 @@ public static partial class AppPackageValidator
                 errors.Add($"{at}.{name}: 不認得 \"{inner.Name}\"");
             foreach (var key in new[] { "field", "via" })
                 if (v.TryGetProperty(key, out var s) && s.ValueKind != JsonValueKind.String) errors.Add($"{at}.{name}.{key}: 必須是字串");
+            // 數字條件（格式 42，R-01）：where 帶了任一個比較鍵就照數字條件驗，不收 in
+            if (name == "where" && new[] { "op", "value", "compareTo" }.Any(k => v.TryGetProperty(k, out _))) { NumericWhereShape($"{at}.{name}", v, errors); return v; }
             if (!v.TryGetProperty("in", out var values) || values.ValueKind != JsonValueKind.Array || values.GetArrayLength() == 0
                 || values.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(x.GetString())))
                 errors.Add($"{at}.{name}.in: 要是至少一個選項代號（字串）的陣列");

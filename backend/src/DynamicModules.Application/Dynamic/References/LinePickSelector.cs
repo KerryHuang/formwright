@@ -247,7 +247,7 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
                 || await modules.GetByKeyAsync(t.Key, includeChildren: true, ct) is not { } target) return false;
             holder = target;
         }
-        return Active(holder, where.FieldId) is not null;
+        return Active(holder, where.FieldId) is not null && (where.CompareFieldId is not { } compare || Active(holder, compare) is not null);
     }
 
     /// <summary>match 的比對鍵：參照取目標鍵，數字取不帶尾零的數值，字串照原樣，布林 true／false；沒有值或空字串回 null。</summary>

@@ -1,0 +1,8 @@
+{
+  "LinePickWhereNumberInvalid": {
+    "zh-TW": "where 的數字條件要指向數字欄位，配一個運算子與一個比較對象（常數，或同一筆記錄的數字欄位）",
+    "en-US": "A numeric where condition must point to a numeric field, with an operator and one operand (a constant or a numeric field of the same record)",
+    "th": "เงื่อนไขตัวเลขของ where ต้องชี้ไปที่ฟิลด์ตัวเลข พร้อมตัวดำเนินการและค่าเปรียบเทียบหนึ่งค่า (ค่าคงที่หรือฟิลด์ตัวเลขของระเบียนเดียวกัน)",
+    "vi": "Điều kiện số của where phải trỏ đến trường số, kèm một toán tử và một giá trị so sánh (hằng số hoặc trường số của cùng bản ghi)"
+  }
+}

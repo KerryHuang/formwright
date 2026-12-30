@@ -58,12 +58,15 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
             if (where.ViaFieldId is not { } viaId)
             {
                 if (ActiveField(sourceLineModule, where.FieldId) is not { } own || !canSee(own)) return null;
+                // 數字條件的比較對象同樣要看得到（ac2r R-01），否則「哪幾列出現」透露隱藏的值
+                if (where.CompareFieldId is { } ownCompare && (ActiveField(sourceLineModule, ownCompare) is not { } against || !canSee(against))) return null;
                 continue;
             }
             if (ActiveField(sourceLineModule, viaId) is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } target } viaField
                 || !canSee(viaField)) return null;
             if (await OwnerAsync(target.Key, ct) is not var (owner, ownerPerms)
                 || ActiveField(owner, where.FieldId) is not { } field || !ownerPerms.CanSee(field)) return null;
+            if (where.CompareFieldId is { } compare && (ActiveField(owner, compare) is not { } compared || !ownerPerms.CanSee(compared))) return null;
             via[viaId] = (owner.Id, ownerPerms.Records);
         }
         return new ReaderView(via);
@@ -228,6 +231,11 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
             values = targetValues;
         }
         // 條件欄位所屬模組（明細本身或 via 目標）的欄位狀態由定義重驗負責（ConversionValidator）；這裡只看值
+        if (where.Op is not null)   // 數字條件（ac2r R-01）：任一邊沒有值＝判斷不到
+        {
+            var right = where.CompareFieldId is { } other ? ConversionLedger.NumberOf(values, $"f_{other}") : where.Value;
+            return ConversionLedger.NumberOf(values, $"f_{where.FieldId}") is { } left && right is { } limit ? where.Compares(left, limit) : null;
+        }
         if (where.Is is { } expected)   // 布林條件（s2g5）：沒有值視同 false
             return (values.GetValueOrDefault($"f_{where.FieldId}") is { ValueKind: JsonValueKind.True }) == expected;
         if (!values.TryGetValue($"f_{where.FieldId}", out var v) || v is not { ValueKind: JsonValueKind.String } option || string.IsNullOrEmpty(option.GetString()))

@@ -113,6 +113,7 @@ public static class AppJson
         if (Format38KeysInOlderFormat(obj, version) is { Count: > 0 } editGroups) return Fail(string.Join("；", editGroups));
         if (Format39KeysInOlderFormat(obj, version) is { Count: > 0 } annotations) return Fail(string.Join("；", annotations));
         if (Format40Keys(obj, version) is { Count: > 0 } allocationSource) return Fail(string.Join("；", allocationSource));
+        if (Format42Keys(obj, version) is { Count: > 0 } pickFilters) return Fail(string.Join("；", pickFilters));
         // 格式 41（s4p4）：頂層 plans，40 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PlanFormatVersion && obj.ContainsKey("plans"))
             return Fail($"plans: formatVersion {AppPackageValidator.PlanFormatVersion} 才支援 plans");
@@ -725,6 +726,32 @@ public static class AppJson
                     else if (fx["inUseHint"] is not JsonObject) errors.Add($"{fat}.inUseHint: 要寫多語文字物件");
                 }
             }
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 42（ac2r）：linePick.where 的數字條件（op、value、compareTo）、linePick.remainingOnly、頂層 upgradeTogether；
+    /// 41 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。42 起 upgradeTogether 寫 null 也拒絕（反序列化後和沒寫分不出來）。
+    /// 轉換、事件與履約來源的 where 沒有這些屬性，寫了由反序列化的未知鍵拒絕。
+    /// </summary>
+    internal static List<string> Format42Keys(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.PickFilterFormatVersion)
+        {
+            if (obj.ContainsKey("upgradeTogether") && obj["upgradeTogether"] is null) errors.Add("upgradeTogether: 不能是 null，不用時省略");
+            return errors;
+        }
+        var need = $"formatVersion {AppPackageValidator.PickFilterFormatVersion} 才支援";
+        if (obj.ContainsKey("upgradeTogether")) errors.Add($"upgradeTogether: {need} upgradeTogether");
+        foreach (var (at, config) in FieldConfigs(obj))
+        {
+            if (config["linePick"] is not JsonObject pick) continue;
+            if (pick.ContainsKey("remainingOnly")) errors.Add($"{at}: {need} config.linePick.remainingOnly");
+            if (pick["where"] is JsonObject where)
+                foreach (var key in new[] { "op", "value", "compareTo" }.Where(where.ContainsKey))
+                    errors.Add($"{at}: {need} config.linePick.where.{key}");
+        }
         return errors;
     }
 

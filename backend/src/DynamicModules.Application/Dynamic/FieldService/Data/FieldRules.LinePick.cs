@@ -115,10 +115,17 @@ public static partial class FieldRules
                 holder = viaModule;
             }
             var cond = Active(holder, where.FieldId);
-            if (cond is not { Type: FieldType.Enum } || where.OptionIds is not { Count: > 0 }
-                || where.OptionIds.Any(id => cond.Options.All(o => o.Id != id)))
-                return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickWhereInvalid));
+            bool Numeric(Field? f) => f is not null && TraceService.TraceTotalCalculator.IsNumeric(f);
+            // 數字條件（ac2r R-01）：數字欄位、認得的運算子、常數或同一記錄的數字欄位恰好一個、不帶選項
+            var valid = where.HasComparisonKeys
+                ? where.Op is { } op && ConversionLineWhere.Ops.Contains(op) && Numeric(cond) && where.OptionIds is not { Count: > 0 }
+                  && (where.CompareFieldId is { } compare ? where.Value is null && Numeric(Active(holder, compare)) : where.Value is not null)
+                : cond is { Type: FieldType.Enum } && where.OptionIds is { Count: > 0 } && where.OptionIds.All(id => cond.Options.Any(o => o.Id == id));
+            if (!valid) return Invalid(LinePickKey, MessageRef.Of(where.HasComparisonKeys ? MessageText.LinePickWhereNumberInvalid : MessageText.LinePickWhereInvalid));
         }
+        // #531：已無可轉量只對明細追溯有意義（要有以它當追溯欄位的轉換，沒有時清單照舊不過濾）
+        if (pick is { RemainingOnly: true } && (ReferenceEquals(header, line) || config.Relation != ReferenceRelation.LineTrace))
+            return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickNeedsDetailTarget));
         if ((pick?.PickerFieldIds ?? []).Any(id => Active(line, id) is null))
             return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickPickerInvalid));
 

@@ -14,8 +14,8 @@ public static partial class AppPackageValidator
 {
     private const int TraceFormatVersion = 15;
 
-    private static readonly HashSet<string> LinePickKeys = new(StringComparer.Ordinal) { "headerGuard", "where", "pickerFields" };
-    private static readonly HashSet<string> LinePickWhereKeys = new(StringComparer.Ordinal) { "via", "field", "in" };
+    private static readonly HashSet<string> LinePickKeys = new(StringComparer.Ordinal) { "headerGuard", "where", "pickerFields", "remainingOnly" };
+    private static readonly HashSet<string> LinePickWhereKeys = new(StringComparer.Ordinal) { "via", "field", "in", "op", "value", "compareTo" };
     private static readonly HashSet<string> LinePickGuardKeys = new(StringComparer.Ordinal) { "field", "in" };
 
     /// <summary>

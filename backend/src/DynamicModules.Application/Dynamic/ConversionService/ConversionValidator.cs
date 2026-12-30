@@ -169,6 +169,9 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         if ((lines.AnyOf ?? []).Prepend(lines.Where).OfType<ConversionLineWhere>()
             .Any(w => w.OnEmpty is not (null or ConversionLineWhere.OnEmptyMatch or ConversionLineWhere.OnEmptySkip)))
             Err("definition.lines.where", ConversionMessages.WhereInvalid);
+        // 數字條件只用在挑選清單（ac2r R-01）：轉換明細帶了要拒收，不能默默略過
+        if ((lines.AnyOf ?? []).Prepend(lines.Where).OfType<ConversionLineWhere>().Any(w => w.HasComparisonKeys))
+            Err("definition.lines.where", ConversionMessages.WhereInvalid);
         if (lines.SubLines is { } sub) await CheckSubLinesAsync(sub, sourceLine, targetLine, errors, ct);
         await CheckGroupAsync(lines, sourceLine, header, targetHeaderFields, errors, ct);
     }

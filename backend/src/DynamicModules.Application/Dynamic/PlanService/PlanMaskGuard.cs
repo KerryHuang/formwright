@@ -37,7 +37,7 @@ public class PlanMaskGuard(PlanCatalog catalog, IModuleRepository modules)
         if (config.LinePick is { } pick)
         {
             if (pick.HeaderGuard is { } header) ids.Add(header.FieldId);
-            if (pick.Where is { } where) ids.Add(where.FieldId);
+            if (pick.Where is { } where) ids.UnionWith(where.CompareFieldId is { } compare ? [where.FieldId, compare] : [where.FieldId]);
             ids.UnionWith(pick.PickerFieldIds ?? []);
             ids.UnionWith((pick.Match ?? []).Select(m => m.FieldId));
             ids.UnionWith((pick.Defaults ?? []).Select(m => m.From));

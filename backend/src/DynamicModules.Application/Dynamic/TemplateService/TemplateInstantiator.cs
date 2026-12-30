@@ -719,14 +719,23 @@ public sealed class TemplateInstantiator(
                 var options = new JsonArray();
                 foreach (var code in where["in"] as JsonArray ?? [])
                     options.Add(split is not null && Str(code) is { } o && Options.TryGetValue($"{split.Value.Module}.{o}", out var optionId) ? optionId : 0);
-                converted["where"] = new JsonObject
+                var condition = new JsonObject
                 {
                     ["viaFieldId"] = where["via"] is null ? null : At(where["via"]), ["fieldId"] = At(where["field"]), ["optionIds"] = options
                 };
+                // 數字條件（ac2r R-01）：比較對象解析不了給 0、運算子不認得照原樣帶，都由建欄驗證回錯
+                if (where.ContainsKey("op") || where.ContainsKey("value") || where.ContainsKey("compareTo"))
+                {
+                    condition["op"] = Str(where["op"]) ?? "";
+                    if (where["value"] is JsonValue number) condition["value"] = number.DeepClone();
+                    if (where.ContainsKey("compareTo")) condition["compareFieldId"] = At((where["compareTo"] as JsonObject)?["field"]);
+                }
+                converted["where"] = condition;
             }
             if (pick["pickerFields"] is JsonArray pickers) converted["pickerFieldIds"] = new JsonArray(pickers.Select(x => (JsonNode?)(Str(x) is { } c && Fields.TryGetValue(TemplateGraph.Qualify(lineModule, c), out var pid) ? pid : 0)).ToArray());
             // s3c K-07：multiple、match（field／eq 是限定欄位名）、defaults（from／to 是限定欄位名）
             if (pick["multiple"] is JsonValue multiple && multiple.TryGetValue<bool>(out var many) && many) converted["multiple"] = true;
+            if (pick["remainingOnly"] is JsonValue remaining && remaining.TryGetValue<bool>(out var only) && only) converted["remainingOnly"] = true;
             if (pick["match"] is JsonArray match)
                 converted["match"] = new JsonArray(match.Select(m => (JsonNode?)new JsonObject { ["fieldId"] = At(m?["field"]), ["eqFieldId"] = At(m?["eq"]) }).ToArray());
             if (pick["defaults"] is JsonArray defaults)

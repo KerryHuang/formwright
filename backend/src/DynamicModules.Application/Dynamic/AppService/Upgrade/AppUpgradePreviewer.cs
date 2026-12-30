@@ -608,13 +608,14 @@ public sealed class AppUpgradePreviewer(
         foreach (var (sub, top) in hidden)
             if (top is not null && listedIds.Contains(top)) missing.Add((sub, top));
         var coupled = UpgradeItems.CoupledWriters(N, C, listedIds, B, reportCodes);
+        var together = Together();
         List<string> DependsOn(UpgradeItem item)
         {
             var sources = hidden.Where(h => h.Top == item.Id).Select(h => h.Item).Prepend(item).ToList();
             var deps = missing.Where(m => m.Listed != item.Id && sources.Any(s => m.Target.Id != s.Id && UpgradeItems.References(s, m.Target)))
                 .Select(m => m.Listed).Distinct().ToList();
             // 改了寫入方式的事件與讀那個欄位、這次也改了的報表互為相依，一起套或都不套（fl1 審查 P1-05）
-            foreach (var other in coupled.GetValueOrDefault(item.Id) ?? [])
+            foreach (var other in (coupled.GetValueOrDefault(item.Id) ?? []).Concat(together.GetValueOrDefault(item.Id) ?? []))
                 if (!deps.Contains(other)) deps.Add(other);
             if (promoted.Contains(item.Id) && ListedAncestor(item) is { } block && !deps.Contains(block)) deps.Insert(0, block);
             // 這次才加上需簽核的轉移，依賴目標上的流程（T43 第 2 點）；現況目標上已經有流程時第一趟就能帶，不加
@@ -623,6 +624,25 @@ public sealed class AppUpgradePreviewer(
             foreach (var entry in sources.Where(x => x.Id.StartsWith("transition:", StringComparison.Ordinal)).SelectMany(SiblingEntries))
                 if (entry != item.Id && !deps.Contains(entry)) deps.Add(entry);
             return deps;
+        }
+        // 套件宣告要一起套用的項目（ac2r R-03，只看新版那一份）：群組裡這次要寫入的互為相依。沒列出的＝和新版相同、只有客戶改過的
+        // 套用時保留現況，兩者都不納入（否則客戶改一個名稱，整組以後都升不了）；併在上層、沒另列的算在上層頭上
+        Dictionary<string, List<string>> Together()
+        {
+            var written = results.Where(x => x.Result.Category != UpgradeClassifier.CustomerOnly).Select(x => x.Item.Id).ToHashSet(StringComparer.Ordinal);
+            var peers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var group in n.UpgradeTogether ?? [])
+            {
+                var members = group.Items.Select(id => listedIds.Contains(id) ? id : hidden.FirstOrDefault(h => h.Item.Id == id).Top)
+                    .OfType<string>().Where(written.Contains).Distinct().ToList();
+                // 兩組併到同一個上層時取聯集
+                foreach (var member in members)
+                {
+                    if (!peers.TryGetValue(member, out var list)) peers[member] = list = [];
+                    list.AddRange(members.Where(x => x != member && !list.Contains(x)).ToList());
+                }
+            }
+            return peers;
         }
         // 同一目標上、現況已有而這次也都加上（或都取消）需簽核的其他入口（主控裁決，修正 §22.2 已知限制 1；取消方向 #98 S6）：
         // 「進入簽核目標的入口一律要簽」，只勾一個入口時另一個和它不一致，各自判斷都會是 workflowInvalid；
