@@ -90,6 +90,25 @@ describe('DeletedRecordsPage', () => {
     expect(w.find('[data-testid="restore-done"]').exists()).toBe(false);
   });
 
+  it.each([
+    { name: '清單超過上限、又有看不到的', listed: 2, total: 7, hidden: 3, more: '另有 2 筆', masked: '另有 3 筆你沒有權限查看' },
+    { name: '看得到的只有一筆、另有看不到的', listed: 1, total: 2, hidden: 1, more: undefined, masked: '另有 1 筆你沒有權限查看' },
+    { name: '全都看不到：訊息已經講了一筆', listed: 0, total: 3, hidden: 3, more: undefined, masked: '另有 2 筆你沒有權限查看' },
+    { name: '只有一筆而且看不到', listed: 0, total: 1, hidden: 1, more: undefined, masked: undefined },
+    { name: '只有一筆', listed: 1, total: 1, hidden: 0, more: undefined, masked: undefined },
+  ])('還原被擋的筆數：$name', async ({ listed, total, hidden, more, masked }) => {
+    const w = await mountPage([batch()]);
+    const missing = Array.from({ length: listed }, (_, i) => (
+      { moduleKey: 'quote', recordId: 71, fieldLabel: '客戶', targetModuleKey: 'c', targetId: i + 1, targetTitle: `客戶${i + 1}` }));
+    api.restoreBatch.mockRejectedValue({ status: 409, message: '已刪除', restoreMissing: { missing, missingTotal: total, hiddenMissing: hidden } });
+    await w.get('[data-testid="restore-5"]').trigger('click');
+    await flushPromises();
+    const text = (id: string) => { const el = w.find(`[data-testid="${id}"]`); return el.exists() ? el.text() : undefined; };
+    expect(text('restore-missing-more')).toBe(more);
+    expect(text('restore-missing-hidden')).toBe(masked);
+    expect(w.find('[data-testid="restore-missing"]').exists()).toBe(!!more || !!masked);
+  });
+
   it('唯一值被佔（400）：顯示欄位錯誤的文字', async () => {
     const w = await mountPage([batch()]);
     api.restoreBatch.mockRejectedValue({ status: 400, errors: { 'chk-1': ['統一編號不可重複'] } });

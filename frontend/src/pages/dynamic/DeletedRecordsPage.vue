@@ -48,6 +48,14 @@ const preview = useDeletedBatch(previewId);
 /** 上一次還原的結果留在頁面上：沒接回的參照、被擋的原因都要看得完，不用會消失的提示。 */
 const done = ref<{ title: string; result: RestoreResult }>();
 const blocked = ref<{ title: string; message: string; missing?: RestoreMissing | undefined }>();
+/** 缺少的參照目標：清單有上限、看不到的只有筆數；只有一筆時訊息本身就說完了。清單是空的時候，訊息已經講掉看不到的其中一筆。 */
+const missingInfo = computed(() => {
+  const m = blocked.value?.missing;
+  if (!m) return undefined;
+  const more = m.missingTotal - m.hiddenMissing - m.missing.length;
+  const hidden = m.missing.length ? m.hiddenMissing : m.hiddenMissing - 1;
+  return m.missing.length > 1 || more > 0 || hidden > 0 ? { items: m.missing, more, hidden } : undefined;
+});
 watch(moduleKey, () => { page.value = 1; previewId.value = null; done.value = undefined; blocked.value = undefined; });
 
 const restoring = useRestoreBatch();
@@ -82,13 +90,15 @@ async function restore(b: DeletedBatch) {
       <div class="text-caption text-muted q-mb-md">{{ t('dynamic.deletedRecords.hint') }}</div>
 
       <q-banner v-if="blocked" class="bg-negative-soft q-mb-md" rounded role="alert" data-testid="restore-blocked">
-        <template #avatar><q-icon name="block" /></template>
+        <template #avatar><q-icon name="block" color="negative" /></template>
         <div style="overflow-wrap: anywhere">{{ t('dynamic.deletedRecords.blocked', { title: blocked.title }) }}</div>
         <div style="overflow-wrap: anywhere">{{ blocked.message }}</div>
-        <ul v-if="blocked.missing && blocked.missing.missing.length > 1" class="q-my-xs q-pl-md" data-testid="restore-missing">
-          <li v-for="m in blocked.missing.missing" :key="`${m.recordId}-${m.fieldLabel}-${m.targetId}`" style="overflow-wrap: anywhere">
+        <ul v-if="missingInfo" class="q-my-xs q-pl-md" data-testid="restore-missing">
+          <li v-for="m in missingInfo.items" :key="`${m.recordId}-${m.fieldLabel}-${m.targetId}`" style="overflow-wrap: anywhere">
             {{ t('dynamic.deletedRecords.missing', { field: m.fieldLabel, title: m.targetTitle || t('dynamic.deletedRecords.untitled', { id: m.targetId }) }) }}
           </li>
+          <li v-if="missingInfo.more > 0" data-testid="restore-missing-more">{{ t('dynamic.deletedRecords.moreMissing', { n: missingInfo.more }) }}</li>
+          <li v-if="missingInfo.hidden > 0" data-testid="restore-missing-hidden">{{ t('dynamic.deletedRecords.hiddenMissing', { n: missingInfo.hidden }) }}</li>
         </ul>
         <template #action><q-btn flat :label="t('dynamic.deletedRecords.dismiss')" @click="blocked = undefined" /></template>
       </q-banner>
