@@ -53,6 +53,7 @@ public sealed class AmendReconciler(
         var notices = new List<MessageRef>();
         var mark = journal.Entries.Count;
 
+        applier.ForgetViaReads();   // 前面的自動動作可能改了參照目標（#587）
         foreach (var fact in (await facts.ListByEffectAsync(run.Event.Key, fx.Code, run.SourceRecordId, ct)).OrderBy(f => f.ItemKey))
         {
             // 只調和變更前就有的列、且補建前就有事實的；這次補建或快照後才加的列不動

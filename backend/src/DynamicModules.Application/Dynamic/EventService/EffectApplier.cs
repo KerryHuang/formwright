@@ -51,6 +51,7 @@ public partial class EffectApplier(
         _asResults.Clear();
         foreach (var fx in run.Event.Definition.Effects)
         {
+            ForgetViaReads();
             var failure = fx.Kind switch
             {
                 "create" => await CreateAsync(run, fx, ct),
@@ -498,6 +499,12 @@ public partial class EffectApplier(
     }
 
     private readonly Dictionary<(long Field, long Id), IReadOnlyDictionary<string, JsonElement?>?> _viaTargets = new();
+
+    /// <summary>
+    /// 經參照讀過的值只在一個效果（含該效果的調和）內沿用：前面的自動動作可能已改掉參照目標（#587）。
+    /// 不以每次寫入失效，同一效果逐列建立時指向同一筆的列仍只讀一次。
+    /// </summary>
+    internal void ForgetViaReads() => _viaTargets.Clear();
 
     /// <summary>
     /// set[].from.via：來源上的參照欄位指向的記錄的值（系統讀取，不看操作者權限，同 pb1 D-11）。參照空白、目標已刪除或不屬於參照目標模組時 null，
