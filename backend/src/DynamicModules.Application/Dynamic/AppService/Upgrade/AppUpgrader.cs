@@ -601,7 +601,7 @@ public sealed class AppUpgrader(
         var fieldId = state.Fields[name];
         if (props.Any(p => p != "active"))
             if ((failed = Fail(await sender.Send(new UpdateFieldRequest(fieldId, merged.Type, merged.Label,
-                    map.Config(fm, merged, withDefaults: true), state.FieldBlock[fieldId], SkipLookupCycleCheck: true), ct), item.Id)) is not null) return failed;
+                    map.Config(fm, merged, withDefaults: true), state.FieldBlock[fieldId], SkipLookupCycleCheck: true, PackageFormulaUpgrade: true), ct), item.Id)) is not null) return failed;
         if (props.Contains("active"))
         {
             if ((failed = Fail(await sender.Send(new SetFieldStatusRequest(fieldId,

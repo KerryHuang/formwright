@@ -246,7 +246,7 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 
 **來源失效時 fail closed（沿用原設計第 32、43 項）：** 一個履約欄位的依賴是：目標欄位、上下限欄位、每個來源的模組、`trace`、`sum`、明細來源的表頭參照，以及決定哪些記錄計入的狀態定義（`explicit`：列出的狀態；`nonCancelled`：狀態判斷所在模組的整個狀態機、狀態欄位與每個狀態的取消旗標）。
 
-- **欄位：** 被任何來源引用的欄位，不論整合狀態，都不能停用、刪除、改型別、改位數、改彙總或公式設定，`SetFieldStatusHandler`、`UpdateFieldHandler` 回 400 `FieldUsedByTraceTotal`；`DeletePlanner` 新增阻擋種類 `TraceTotalSource`。
+- **欄位：** 被任何來源引用的欄位，不論整合狀態，都不能停用、刪除、改型別、改位數、改彙總或公式設定，`SetFieldStatusHandler`、`UpdateFieldHandler` 回 400 `FieldUsedByTraceTotal`；`DeletePlanner` 新增阻擋種類 `TraceTotalSource`。例外（ac2r 設計 §18）：積木包升級套用應用程式自己的欄位時可以只改公式（型別、位數、結果型別不變），改完整批重算。
 - **狀態定義：** 會改變計入集合的變更一律 400 `WorkflowUsedByTraceTotal`，不做受控重算：刪除狀態機（`DeleteWorkflowHandler`）、更換狀態欄位、刪除狀態；`nonCancelled` 時改任何狀態的取消旗標，`explicit` 時改列出狀態的取消旗標；來源模組原本沒有狀態機時不能新增狀態機。新增狀態照常允許。
 - **執行期：** 重算時任一依賴不可用（欄位不是 Active、型別不符、模組或狀態不存在），**本次會重算到這個欄位的寫入**回 409 `TraceTotalDependencyBroken`「履約計算的設定已失效（{0}），請聯絡管理者」；沒有影響到的寫入照常。
 

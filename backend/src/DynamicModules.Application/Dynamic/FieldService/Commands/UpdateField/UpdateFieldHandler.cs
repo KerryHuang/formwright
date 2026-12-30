@@ -23,7 +23,8 @@ public class UpdateFieldHandler(
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, RequiredTextGuard requiredText, Common.RequestLocale requestLocale,
     Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals, ILedgerRepository ledgers,
     AllocationService.AllocationFieldGuard allocationFields, PlanService.PlanFieldGuard planFields, PeriodLockService.PeriodLockDesignGuard periodLocks,
-    WorkCalendarService.FormulaScheduleCheck scheduleCheck, Common.Behaviors.AnnotationChangeContext annotations, PlanService.PlanMaskGuard planMasks)
+    WorkCalendarService.FormulaScheduleCheck scheduleCheck, Common.Behaviors.AnnotationChangeContext annotations, PlanService.PlanMaskGuard planMasks,
+    TraceService.TraceTotalRecompute traceRecompute)
     : IRequestHandler<UpdateFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateFieldRequest request, CancellationToken ct)
@@ -68,10 +69,13 @@ public class UpdateFieldHandler(
         var invalid = FieldRules.CheckDefault(registry, field, requested, await modules.ListUserIdsAsync(ct), out var config);
         if (invalid is not null) return invalid;
         if (request.Designer && await masterDesigner.RejectUpdateAsync(module, field, config, ct) is { } masterRule) return masterRule;
-        // 履約來源引用的欄位不能改位數與計算設定（s2e §4.4、T-A9）
-        if ((field.Config.Scale != config.Scale || field.Config.Formula != config.Formula || field.Config.ResultType != config.ResultType
+        // 履約來源引用的欄位不能改位數與計算設定（s2e §4.4、T-A9）。例外：積木包升級套用欄位項目、只改公式（型別、位數、結果型別不變）時放行，
+        // 存檔後整批重算引用到的履約值（ac2r 設計 §18）
+        var traced = (field.Config.Scale != config.Scale || field.Config.Formula != config.Formula || field.Config.ResultType != config.ResultType
                 || RollupChanged(field.Config.Rollup, config.Rollup))
-            && (await traceTotals.FieldIdsAsync(ct)).Contains(field.Id))
+            && (await traceTotals.FieldIdsAsync(ct)).Contains(field.Id);
+        if (traced && (!request.PackageFormulaUpgrade || field.Type != FieldType.Formula
+                || field.Config.Scale != config.Scale || field.Config.ResultType != config.ResultType))
             return FieldRules.InvalidRef("Config", MessageText.FieldUsedByTraceTotal);
         // 自動轉移條件引用的欄位不能改位數與計算設定（s2e §4.9「依賴保護」）
         if ((field.Config.Scale != config.Scale || field.Config.Formula != config.Formula || field.Config.ResultType != config.ResultType)
@@ -259,6 +263,13 @@ public class UpdateFieldHandler(
             if (!saved.IsSuccess) return saved;
         }
         else await uow.CommitAsync(ct);
+        // 走到這裡的引用欄位只有升級改公式：履約加總讀的是記錄保存值，公式重算後要跟著重算
+        if (traced)
+        {
+            var targets = (await traceTotals.SourcesOfModuleAsync(module.Id, ct)).Concat(await traceTotals.StateSourcesAsync(module.Id, ct))
+                .Select(s => s.TargetModuleId).ToList();
+            if (await traceRecompute.RecomputeModulesAsync(targets, ct) is { } broken) return ServiceResult.Conflict(broken);
+        }
         return ServiceResult.Success(field.ToResponse() with { PreservedRecordCount = preserved });
     }
 
