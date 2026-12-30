@@ -130,6 +130,16 @@ describe('DetailPage document flow', () => {
     expect(text('q2x')).toContain('轉成出貨單');
   });
 
+  // #590：判斷用畫面上的名稱，不是目標模組代碼——同名的按鈕使用者分不出來
+  it('不同目標模組但名稱相同時，按鈕也改用轉換名稱', async () => {
+    const w = await mountPage(schema(), record('opt_11'), [
+      conversion(),
+      conversion({ key: 'q2w', name: { 'zh-TW': '報價轉門市訂單' }, targetModuleKey: 'store-order' }),
+    ]);
+    expect(w.find('[data-testid="convert-open-q2o"]').text()).toContain('報價轉訂單');
+    expect(w.find('[data-testid="convert-open-q2w"]').text()).toContain('報價轉門市訂單');
+  });
+
   it('lists the documents already converted out, linked to their records', async () => {
     const w = await mountPage(schema(), record('opt_11'), [conversion({ targets: [{ id: 9, title: 'SO-0009', moduleKey: 'order' }] })]);
     const link = w.find('[data-testid="convert-targets-q2o"] a');

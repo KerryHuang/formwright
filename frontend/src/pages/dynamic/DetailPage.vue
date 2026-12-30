@@ -287,7 +287,7 @@ const headerActions = computed<HeaderAction[]>(() => {
   if (!grant.value) {
     const allowed = (conversionsQuery.data.value ?? []).filter((x) => x.allowed);
     for (const c of allowed) {
-      // 同一目標有多個轉換時「轉成{目標}」分不出來，改用轉換自己的名稱（#590，名稱由設計者在轉換設定裡改）
+      // 兩顆按鈕的「轉成{目標}」寫出來一樣時（同一目標，或不同目標模組同名）使用者分不出來，改用轉換自己的名稱（#590，名稱由設計者在轉換設定裡改）
       const shared = allowed.some((o) => o.key !== c.key && convertTargetName(o) === convertTargetName(c));
       list.push({
         key: `convert-${c.key}`, label: shared ? resolveI18n(c.name, locale.value) : t('docflow.convert.button', { name: convertTargetName(c) }),
