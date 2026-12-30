@@ -35,26 +35,33 @@ public sealed class MasterGrants(
             .ToDictionary(x => x.Key, x => DataScopeOrder.Maximal(x.Select(g => g.Scope)));
 
     /// <summary>
-    /// 把一個來源授予的權限記成來源記錄（每個群組、每個動作一列，已有的同鍵列就放寬範圍）。先依實際的群組 Id 合併：
-    /// 動作取聯集、每個動作的範圍取最寬，再一次寫入；同一份套件的多個群組映射到同一個群組時才不會重複新增（審查必修 8）。
+    /// 把一個來源授予的權限記成來源記錄（每個群組、每個動作一列，已有的同鍵列就放寬範圍），合併方式見 <see cref="Merge"/>。
     /// 呼叫端負責提交與重算。
     /// </summary>
     public async Task GrantAsync(GrantSource kind, long? appId, long moduleId,
         IEnumerable<(long GroupId, PrivilegesDto Privileges, DataScope Scope)> grants, CancellationToken ct)
     {
-        var merged = new Dictionary<(long Group, PermissionAction Action), DataScope>();
+        var given = grants.ToList();
+        if (given.Count == 0) return;
+        foreach (var row in Merge(await shared.ListGrantsAsync(moduleId, ct), kind, appId, moduleId, given)) shared.AddGrant(row);
+    }
+
+    /// <summary>
+    /// 同一來源、群組、動作只有一列：從原有的那列開始，照宣告順序逐一取較寬的，不可比較的保留原來的（#593）。
+    /// 原有的列直接改範圍，要新增的列回傳。調整群組對應的預覽也用這一份（傳複本），結果才會和寫入一樣；
+    /// 不能先把這次的宣告自己合併再和原有的比：宣告裡互相不可比較時，會少掉原有的列其實能放寬到的範圍。
+    /// </summary>
+    public static List<AppGrant> Merge(IReadOnlyList<AppGrant> existing, GrantSource kind, long? appId, long moduleId,
+        IEnumerable<(long GroupId, PrivilegesDto Privileges, DataScope Scope)> grants)
+    {
+        var added = new List<AppGrant>();
         foreach (var (groupId, privileges, scope) in grants)
             foreach (var action in AllActions.Where(a => Has(privileges, a)))
-                merged[(groupId, action)] = merged.TryGetValue((groupId, action), out var had) ? DataScopeOrder.Wider(had, scope) : scope;
-        if (merged.Count == 0) return;
-        var existing = await shared.ListGrantsAsync(moduleId, ct);
-        foreach (var ((groupId, action), scope) in merged)
-        {
-            var row = existing.FirstOrDefault(g => g.SourceKind == kind && g.AppId == appId && g.GroupId == groupId && g.Action == action);
-            if (row is null)
-                shared.AddGrant(new AppGrant { SourceKind = kind, AppId = appId, ModuleId = moduleId, GroupId = groupId, Action = action, Scope = scope });
-            else row.Scope = DataScopeOrder.Wider(row.Scope, scope);
-        }
+                if (existing.Concat(added).FirstOrDefault(g => g.SourceKind == kind && g.AppId == appId && g.GroupId == groupId && g.Action == action) is { } row)
+                    row.Scope = DataScopeOrder.Wider(row.Scope, scope);
+                else
+                    added.Add(new AppGrant { SourceKind = kind, AppId = appId, ModuleId = moduleId, GroupId = groupId, Action = action, Scope = scope });
+        return added;
     }
 
     public static bool Has(PrivilegesDto p, PermissionAction a) => a switch

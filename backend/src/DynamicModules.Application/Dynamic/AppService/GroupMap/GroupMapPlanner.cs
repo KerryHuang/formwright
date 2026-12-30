@@ -480,15 +480,10 @@ public sealed partial class GroupMapPlanner(
     private static Proposal Shared(Build b, Unit unit, GrantSource kind, TargetGrants now, List<AppGrant> existing, IReadOnlyDictionary<long, AppStatus> status)
     {
         var before = MasterGrants.Effective(existing, status);
-        // 模擬 MasterGrants.GrantAsync：同一來源同一動作只有一列，已有的放寬
+        // 和 MasterGrants.GrantAsync 用同一個合併，只是改在複本上
         var simulated = existing.Select(g => new AppGrant
             { SourceKind = g.SourceKind, AppId = g.AppId, ModuleId = g.ModuleId, GroupId = g.GroupId, Action = g.Action, Scope = g.Scope }).ToList();
-        foreach (var p in unit.Declared)
-            foreach (var action in AllActions.Where(a => MasterGrants.Has(p.Privileges, a)))
-                if (simulated.FirstOrDefault(g => g.SourceKind == kind && g.AppId == b.App.Id && g.Action == action) is { } own)
-                    own.Scope = DataScopeOrder.Wider(own.Scope, p.Scope ?? DataScope.All);
-                else
-                    simulated.Add(new AppGrant { SourceKind = kind, AppId = b.App.Id, ModuleId = unit.Header.Id, GroupId = b.Target, Action = action, Scope = p.Scope ?? DataScope.All });
+        simulated.AddRange(MasterGrants.Merge(simulated, kind, b.App.Id, unit.Header.Id, unit.Declared.Select(p => (b.Target, p.Privileges, p.Scope ?? DataScope.All))));
         var after = MasterGrants.Effective(simulated, status);
         if (unit.Declared.Any(p => AllActions.Any(a => MasterGrants.Has(p.Privileges, a) && !DataScopeOrder.AllCovered([p.Scope ?? DataScope.All], after[(b.Target, a)]))))
             return new Proposal(now, [], NotComparable);

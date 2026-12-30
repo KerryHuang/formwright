@@ -799,4 +799,80 @@ public partial class AppGroupMapTests
         // 同一份預覽仍然有效
         (await ApplyAsync("staff", new { mode = "create", name = "業務二組", token })).StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    // ---- 同一動作宣告兩種範圍（#593）：預覽與寫入用同一套合併 ----
+
+    /// <summary>gm 的 boss 先給目標群組較窄的範圍，staff 對同一動作宣告「同群組」又宣告「本部門含下級」；同群組由管理員另外給過，才不會變成無法比較。</summary>
+    private async Task TwoScopesAsync(string boss, string staff, params (string Action, string[] Scopes)[] manual)
+    {
+        var p = JsonNode.Parse(GmContributing(staff))!;
+        // 含下級的範圍要格式 31，簽核跟著換成流程圖的寫法
+        p["formatVersion"] = 31;
+        p["approvalFlows"] = JsonNode.Parse(GmGraph)!["approvalFlows"]!.DeepClone();
+        // 不帶貢獻欄位：boss 給得比目標群組現有的窄，帶了會因為欄位看得太多而整組不給，走不到要測的合併
+        p["contributions"]![0]!["fields"] = new JsonArray();
+        var rows = p["contributions"]![0]!["permissions"]!.AsArray();
+        foreach (var row in JsonNode.Parse(GmContributing(boss))!["contributions"]![0]!["permissions"]!.AsArray().Select(r => r!.DeepClone()))
+        {
+            row["group"] = "boss";
+            rows.Add(row);
+        }
+        await OpenAsync(staff: "skip", package: p.ToJsonString(), master: BpPriced);
+        await SavePermissionsAsync(Partner, b =>
+        {
+            var g = Grant(Target, "group", [.. manual.Select(m => m.Action)]);
+            g["actionScopes"] = new JsonArray([.. manual.SelectMany(m => m.Scopes.Select(s => (JsonNode)new JsonObject { ["action"] = m.Action, ["scope"] = s }))]);
+            SetGroup(b, g);
+            SetField(b, _rig.FieldId("bp", "partner.phone"), Target, "hidden");
+        });
+        await MapOkAsync("boss", Target);
+    }
+
+    private List<DataScope> ScopesOf(PermissionAction action) => _rig.Db(db =>
+    {
+        var module = db.Set<Module>().AsNoTracking().Single(m => m.Key == Partner).Id;
+        return db.Set<ModuleActionScope>().AsNoTracking().Where(s => s.ModuleId == module && s.GroupId == Target && s.Action == action).Select(s => s.Scope).ToList();
+    });
+
+    [Theory]
+    [InlineData("read:group,read:departmentTree")]
+    [InlineData("read:departmentTree,read:group")]
+    public async Task Master_TwoScopesForOneAction_WritesWhatThePreviewShows(string staff)
+    {
+        await TwoScopesAsync("read:department", staff, ("read", ["group"]));
+        ScopesOf(PermissionAction.Read).Should().BeEquivalentTo([DataScope.Group, DataScope.Department]);
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        var change = ModuleOf(preview, Partner).GetProperty("changes").EnumerateArray().Single(c => Actions(c).Contains("read"));
+        Strings(change, "after").Should().BeEquivalentTo("group", "departmentTree");
+        ScopesOf(PermissionAction.Read).Should().BeEquivalentTo([DataScope.Group, DataScope.DepartmentTree], "預覽說會變成含下級");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>只有價格宣告兩種範圍：讀取變成含下級、價格卻停在本部門的話，價格蓋不住讀取，原本看得到的金額會整個不見。</summary>
+    [Fact]
+    public async Task Master_TwoScopesForPricing_DoesNotHideAmounts()
+    {
+        await TwoScopesAsync("read:department,pricing:department", "read:departmentTree,pricing:group,pricing:departmentTree", ("read", ["own"]), ("pricing", ["group"]));
+        var credit = $"f_{_rig.FieldId("bp", "partner.credit")}";
+        AddUser("m01", Target);
+        var id = (await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+            { [$"f_{_rig.FieldId("bp", "partner.name")}"] = "甲公司", [credit] = 5000 })).GetProperty("id").GetInt64();
+        _rig.Db(db => { db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == id).OwnerUserId = "m01"; });
+        async Task<string?> CreditAsync()
+        {
+            var values = (await GetOkAsync(_rig.App, _rig.App.AsUser("m01"), $"{Base}/records/{id}")).GetProperty("values");
+            return values.TryGetProperty(credit, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
+        }
+        (await CreditAsync()).Should().Be("5000");
+
+        await MapOkAsync("staff", Target);
+
+        ScopesOf(PermissionAction.Read).Should().Contain(DataScope.DepartmentTree);
+        ScopesOf(PermissionAction.Pricing).Should().BeEquivalentTo([DataScope.Group, DataScope.DepartmentTree]);
+        (await CreditAsync()).Should().Be("5000", "調整對應只新增或放寬");
+        await _rig.AssertIntegrityAsync();
+    }
 }
