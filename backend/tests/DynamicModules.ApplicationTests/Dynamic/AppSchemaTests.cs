@@ -159,9 +159,34 @@ public class AppSchemaTests
         }
     }
 
+    /// <summary>
+    /// 格式 42（ac2r、#531）才有的寫法拿掉：upgradeTogether、挑選的數字條件（where.op）與 remainingOnly，
+    /// 同一目標、模組、追溯欄位的第二條加總（舊格式視為重複）。
+    /// </summary>
+    internal static void StripFormat42(JsonNode package)
+    {
+        package.AsObject().Remove("upgradeTogether");
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
+        var fields = Objects(package["modules"]).SelectMany(m => Objects(m["blocks"])).SelectMany(b => Objects(b["fields"]))
+            .Concat(Objects(package["contributions"]).SelectMany(c => Objects(c["fields"])))
+            .Concat(Objects(package["integrations"]).SelectMany(g => Objects(g["fields"])));
+        foreach (var pick in fields.Select(f => f["config"]?["linePick"]).OfType<JsonObject>())
+        {
+            pick.Remove("remainingOnly");
+            if (pick["where"] is JsonObject where && where.ContainsKey("op")) pick.Remove("where");
+        }
+        foreach (var holder in new[] { package.AsObject() }.Concat(Objects(package["integrations"])))
+        {
+            if (holder["traceTotals"] is not JsonArray totals) continue;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var total in Objects(totals).Where(t => !seen.Add($"{t["target"]}|{t["module"]}|{t["trace"]}")).ToList()) totals.Remove(total);
+        }
+    }
+
     /// <summary>格式 41（s4p4）才有的內容拿掉：計畫 plans，與採購的執行紀錄模組、只宣告夥伴的整合。</summary>
     internal static void StripFormat41(JsonNode package)
     {
+        StripFormat42(package);
         if (!package.AsObject().Remove("plans")) return;
         foreach (var m in package["modules"]!.AsArray().Where(m => ((string)m!["code"]!).StartsWith("reorder-", StringComparison.Ordinal)).ToList()) package["modules"]!.AsArray().Remove(m);
         foreach (var g in package["integrations"]!.AsArray().Where(g => (string?)g!["code"] == "fromInventory" && g["fields"] is null).ToList()) package["integrations"]!.AsArray().Remove(g);

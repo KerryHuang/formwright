@@ -34,7 +34,7 @@ public class AppFormat33Tests
     {
         var p = JsonNode.Parse(File.ReadAllText(Path.Combine(FindApps(), "accounting.app.json")))!;
         AppSchemaTests.StripFormat33(p);
-        // s3c4 起還有發票格式的出廠記錄；只留科目，測試以第 41 筆起算
+        // s3c4 起還有發票格式的出廠記錄；只留科目，測試以第 42 筆起算
         foreach (var seed in Seeds(p).Where(s => (string?)s!["module"] != "account").ToList()) Seeds(p).Remove(seed);
         p["formatVersion"] = format;
         return p;
@@ -81,7 +81,7 @@ public class AppFormat33Tests
 
         var old = Accounting(32);
         Seeds(old).Add(Posting("ar", By("code", "1141")));
-        Errors(old.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account") && e.Contains(Need33));
+        Errors(old.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[41].values.account") && e.Contains(Need33));
         Evaluator.Evaluate(JsonNode.Parse(old.ToJsonString())).IsValid.Should().BeFalse();
     }
 
@@ -93,7 +93,7 @@ public class AppFormat33Tests
     {
         var p = Accounting();
         Seeds(p).Add(Posting("ar", By(by, value)));
-        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account.by") && e.Contains("不是 account 的唯一欄位"));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[41].values.account.by") && e.Contains("不是 account 的唯一欄位"));
     }
 
     /// <summary>只提醒、有條件、只在進入某狀態時驗、停用的 count 檢查都擋不住所有重複，不算唯一欄位。</summary>
@@ -114,7 +114,7 @@ public class AppFormat33Tests
             case "inactive": check["active"] = false; break;
         }
         Seeds(p).Add(Posting("ar", By("code", "1141")));
-        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account.by") && e.Contains("不是 account 的唯一欄位"), variant);
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[41].values.account.by") && e.Contains("不是 account 的唯一欄位"), variant);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class AppFormat33Tests
             ["module"] = "bank",
             ["values"] = new JsonObject { ["name"] = "測試銀行", ["currency"] = By("code", "TWD") }
         });
-        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.currency") && e.Contains("目標模組必須在本積木包內"));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[41].values.currency") && e.Contains("目標模組必須在本積木包內"));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class AppFormat33Tests
             ["module"] = "account",
             ["values"] = new JsonObject { ["code"] = "9001", ["name"] = "自己", ["category"] = "asset", ["parent"] = By("code", "9001") }
         });
-        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.parent") && e.Contains("排在本筆（第 41 筆）之前"));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[41].values.parent") && e.Contains("排在本筆（第 42 筆）之前"));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class AppFormat33Tests
     {
         var p = Accounting();
         Seeds(p).Add(Posting("ar", By("code", "9999")));
-        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account") && e.Contains("沒有 account.code 為「9999」的出廠記錄"));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[41].values.account") && e.Contains("沒有 account.code 為「9999」的出廠記錄"));
     }
 
     [Theory]
@@ -168,7 +168,7 @@ public class AppFormat33Tests
     {
         var p = Accounting();
         Seeds(p).Add(Posting("ar", JsonNode.Parse(value)!));
-        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.account") && e.Contains("參照欄位要寫"));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[41].values.account") && e.Contains("參照欄位要寫"));
     }
 
     /// <summary>審查必修：seedRecords 的項目不是物件（數字、字串、陣列）時，格式閘不能拋例外（API 會變 500），要回格式錯誤。</summary>
@@ -193,6 +193,6 @@ public class AppFormat33Tests
     {
         var p = Accounting();
         Seeds(p).Add(new JsonObject { ["module"] = "posting", ["values"] = new JsonObject { ["role"] = By("code", "1141") } });
-        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[40].values.role") && e.Contains("型別不支援"));
+        Errors(p.ToJsonString()).Should().Contain(e => e.Contains("seedRecords[41].values.role") && e.Contains("型別不支援"));
     }
 }

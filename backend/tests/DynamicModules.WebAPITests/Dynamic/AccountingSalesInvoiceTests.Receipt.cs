@@ -219,7 +219,7 @@ public abstract partial class AccountingSalesInvoiceTests
             var over = await ReceiptDraftAsync(w, bank, 0, 0, null, new RLine("沖發票", 11000, sinv));
             var posted = await MoveReceiptAsync(w, over, "已過帳");
             posted.StatusCode.Should().Be(HttpStatusCode.Conflict, "超過發票未收金額：" + await BodyOf(posted));
-            (await BodyOf(posted)).Should().Contain("已收金額會是 11000，上限 10500");
+            (await BodyOf(posted)).Should().Contain("累計收款（不含退款）會是 11000，上限 10500");
             (await HeaderAsync(w, sinv, "已收金額")).Should().Be(0, "被擋下的過帳不留痕跡");
 
             var split = await PostedReceiptAsync(w, bank, 0, 0, null, new RLine("沖發票", 10500, sinv), new RLine("預收", 500));

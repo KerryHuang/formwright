@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 39,
+  "formatVersion": 42,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對；科目、分錄與稅務做法未經會計師確認",
   "manifest": {
     "id": "accounting",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "name": {
       "zh-TW": "會計",
       "en-US": "Accounting",
@@ -294,6 +294,21 @@
               },
               "config": {
                 "defaultValue": false
+              }
+            },
+            {
+              "code": "otherLineLimit",
+              "type": "formula",
+              "label": {
+                "zh-TW": "其他列上限",
+                "en-US": "Other-line limit",
+                "th": "เพดานรายการอื่น",
+                "vi": "Hạn mức dòng khác"
+              },
+              "config": {
+                "formula": "IF({needsPartner}, 0, 1)",
+                "resultType": "number",
+                "scale": 0
               }
             },
             {
@@ -693,6 +708,19 @@
                 "required": true,
                 "showInList": true,
                 "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "refundFeeCap",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "退款手續費上限",
+                "en-US": "Refund fee limit",
+                "th": "เพดานค่าธรรมเนียมคืนเงิน",
+                "vi": "Hạn mức phí hoàn tiền"
+              },
+              "config": {
+                "scale": 6
               }
             },
             {
@@ -3293,10 +3321,7 @@
                   "field": "amountDecimals"
                 },
                 "traceTotal": {
-                  "manual": "none",
-                  "max": {
-                    "field": "collectibleValue"
-                  }
+                  "manual": "none"
                 }
               }
             },
@@ -3317,6 +3342,71 @@
                   "field": "amountDecimals"
                 },
                 "showInList": true
+              }
+            },
+            {
+              "code": "overpaid",
+              "type": "formula",
+              "label": {
+                "zh-TW": "溢收金額",
+                "en-US": "Overpaid amount",
+                "th": "ยอดรับเกิน",
+                "vi": "Số thu thừa"
+              },
+              "config": {
+                "formula": "IF({openAmount} < 0, 0 - {openAmount}, 0)",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "receivedTotal",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "累計收款（不含退款）",
+                "en-US": "Total received (excluding refunds)",
+                "th": "รับสะสม (ไม่รวมคืนเงิน)",
+                "vi": "Tổng đã thu (không gồm hoàn tiền)"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "defaultValue": 0,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "traceTotal": {
+                  "manual": "none",
+                  "max": {
+                    "field": "collectibleValue"
+                  }
+                }
+              }
+            },
+            {
+              "code": "refundedAmount",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已退款或抵用",
+                "en-US": "Refunded or applied",
+                "th": "คืนเงินหรือหักแล้ว",
+                "vi": "Đã hoàn hoặc cấn trừ"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "defaultValue": 0,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "traceTotal": {
+                  "manual": "none"
+                }
               }
             },
             {
@@ -4206,6 +4296,37 @@
             ]
           }
         }
+      ],
+      "views": [
+        {
+          "name": {
+            "zh-TW": "溢收的發票",
+            "en-US": "Overpaid invoices",
+            "th": "ใบกำกับที่รับเกิน",
+            "vi": "Hóa đơn thu thừa"
+          },
+          "columns": [
+            "invoiceNo",
+            "invoiceDate",
+            "customer",
+            "status",
+            "collectible",
+            "settledAmount",
+            "overpaid"
+          ],
+          "filter": {
+            "field": "overpaid",
+            "op": "gt",
+            "value": 0
+          },
+          "sort": [
+            {
+              "field": "invoiceDate",
+              "order": "asc"
+            }
+          ],
+          "isDefault": false
+        }
       ]
     },
     {
@@ -4567,7 +4688,8 @@
                 "refGuard": {
                   "field": "sinv.status",
                   "in": [
-                    "issued"
+                    "issued",
+                    "settled"
                   ]
                 },
                 "fill": {
@@ -4632,8 +4754,29 @@
                     {
                       "from": "sinv.voidedAllowances",
                       "to": "invoiceVoidedStamp"
+                    },
+                    {
+                      "from": "sinv.settledAmount",
+                      "to": "invoiceSettled"
                     }
                   ]
+                }
+              }
+            },
+            {
+              "code": "invoiceSettled",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已收金額",
+                "en-US": "Amount received",
+                "th": "ยอดที่รับแล้ว",
+                "vi": "Số đã thu"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "scaleFrom": {
+                  "field": "amountDecimals"
                 }
               }
             },
@@ -5610,7 +5753,8 @@
                   "headerGuard": {
                     "field": "sinv.status",
                     "in": [
-                      "issued"
+                      "issued",
+                      "settled"
                     ]
                   },
                   "pickerFields": [
@@ -6663,6 +6807,67 @@
                   "aggregateField": "receipt-line.fxDiff"
                 }
               }
+            },
+            {
+              "code": "invoiceTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "沖發票合計",
+                "en-US": "Invoice lines total",
+                "th": "ยอดตัดใบกำกับรวม",
+                "vi": "Tổng cấn trừ hóa đơn"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "receipt-line.receipt",
+                  "function": "sum",
+                  "aggregateField": "receipt-line.amount",
+                  "condition": {
+                    "field": "kind",
+                    "op": "eq",
+                    "value": "opt_invoice"
+                  }
+                },
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "otherTotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "非發票列合計",
+                "en-US": "Other lines total",
+                "th": "ยอดรายการที่ไม่ใช่ใบกำกับ",
+                "vi": "Tổng dòng ngoài hóa đơn"
+              },
+              "config": {
+                "formula": "{lineTotal} - {invoiceTotal}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "fxPosted",
+              "type": "formula",
+              "label": {
+                "zh-TW": "入帳匯差",
+                "en-US": "Posted exchange difference",
+                "th": "ผลต่างอัตราที่ลงบัญชี",
+                "vi": "Chênh lệch tỷ giá ghi sổ"
+              },
+              "config": {
+                "formula": "IF({bankAmount} = 0, {fxTotal} - {baseBank}, {fxTotal})",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
             }
           ]
         }
@@ -6704,15 +6909,38 @@
           "active": true,
           "options": [],
           "message": {
-            "zh-TW": "手續費加短收不能超過明細合計",
-            "en-US": "Bank charges plus short payment cannot exceed the lines total",
-            "th": "ค่าธรรมเนียมรวมยอดรับขาดต้องไม่เกินยอดรวมรายการ",
-            "vi": "Phí cộng thu thiếu không được vượt tổng chi tiết"
+            "zh-TW": "實收金額是負數時，只能是退還發票的溢收：沖發票合計要是負數、短收要是 0，預收與其他列合計不能是負數",
+            "en-US": "A negative amount received can only refund an invoice overpayment: invoice lines must total below 0, short payment must be 0, and advance and other lines cannot total below 0",
+            "th": "ยอดรับจริงติดลบได้เฉพาะการคืนเงินที่รับเกินของใบกำกับ: ยอดตัดใบกำกับรวมต้องติดลบ ยอดรับขาดต้องเป็น 0 และยอดรับล่วงหน้ากับรายการอื่นรวมกันต้องไม่ติดลบ",
+            "vi": "Số thực thu âm chỉ được dùng để hoàn khoản thu thừa của hóa đơn: tổng cấn trừ hóa đơn phải âm, thu thiếu phải bằng 0, tổng ứng trước và dòng khác không được âm"
           },
           "condition": {
-            "field": "bankAmount",
-            "op": "gte",
-            "value": 0
+            "any": [
+              {
+                "field": "bankAmount",
+                "op": "gte",
+                "value": 0
+              },
+              {
+                "all": [
+                  {
+                    "field": "invoiceTotal",
+                    "op": "lt",
+                    "value": 0
+                  },
+                  {
+                    "field": "shortfall",
+                    "op": "eq",
+                    "value": 0
+                  },
+                  {
+                    "field": "otherTotal",
+                    "op": "gte",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
           }
         },
         {
@@ -6865,7 +7093,8 @@
                   "headerGuard": {
                     "field": "sinv.status",
                     "in": [
-                      "issued"
+                      "issued",
+                      "settled"
                     ]
                   },
                   "pickerFields": [
@@ -6891,7 +7120,12 @@
                       "from": "sinv.openAmount",
                       "to": "receipt-line.amount"
                     }
-                  ]
+                  ],
+                  "where": {
+                    "field": "sinv.openAmount",
+                    "op": "ne",
+                    "value": 0
+                  }
                 },
                 "derive": [
                   {
@@ -6939,6 +7173,10 @@
                   {
                     "field": "account.active",
                     "eq": true
+                  },
+                  {
+                    "field": "account.needsPartner",
+                    "eq": false
                   }
                 ],
                 "lookup": {
@@ -6975,6 +7213,24 @@
                   "field": "$parent.amountDecimals"
                 },
                 "showInList": true
+              }
+            },
+            {
+              "code": "refundPart",
+              "type": "formula",
+              "label": {
+                "zh-TW": "退款部分",
+                "en-US": "Refund part",
+                "th": "ส่วนคืนเงิน",
+                "vi": "Phần hoàn tiền"
+              },
+              "config": {
+                "formula": "IF({amount} < 0, 0 - {amount}, 0)",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.amountDecimals"
+                }
               }
             },
             {
@@ -7087,7 +7343,7 @@
                 "vi": "Quy đổi theo tỷ giá hóa đơn"
               },
               "config": {
-                "formula": "IF({invoiceOpen} > 0, IF({amount} >= {invoiceOpen}, {invoiceOpenBase}, ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})), ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals}))",
+                "formula": "IF({invoiceOpen} > 0, IF({amount} >= {invoiceOpen}, {invoiceOpenBase}, ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})), IF({invoiceOpen} < 0, IF({amount} <= {invoiceOpen}, {invoiceOpenBase}, ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})), ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})))",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -7300,10 +7556,10 @@
           "active": true,
           "options": [],
           "message": {
-            "zh-TW": "沖發票的金額要大於 0，其他明細不能是 0",
-            "en-US": "Invoice lines must be greater than 0; other lines cannot be 0",
-            "th": "รายการตัดใบกำกับต้องมากกว่า 0 รายการอื่นต้องไม่เป็น 0",
-            "vi": "Dòng hóa đơn phải lớn hơn 0; dòng khác không được bằng 0"
+            "zh-TW": "沖發票的金額要大於 0；溢收的發票可填負數，但不能超過本列『挑選時發票未收』的金額。其他明細不能是 0",
+            "en-US": "Invoice lines must be greater than 0; an overpaid invoice may be negative, but not beyond this line's open amount at picking. Other lines cannot be 0",
+            "th": "ยอดตัดใบกำกับต้องมากกว่า 0 ใบกำกับที่รับเกินใส่ค่าติดลบได้ แต่ไม่เกินยอดค้างตอนเลือกของรายการนี้ รายการอื่นต้องไม่เป็น 0",
+            "vi": "Dòng hóa đơn phải lớn hơn 0; hóa đơn thu thừa có thể nhập số âm nhưng không vượt số còn lại lúc chọn của dòng này. Dòng khác không được bằng 0"
           },
           "condition": {
             "any": [
@@ -7318,6 +7574,32 @@
                     "field": "amount",
                     "op": "gt",
                     "value": 0
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "field": "kind",
+                    "op": "eq",
+                    "value": "opt_invoice"
+                  },
+                  {
+                    "field": "invoiceOpen",
+                    "op": "lt",
+                    "value": 0
+                  },
+                  {
+                    "field": "amount",
+                    "op": "lt",
+                    "value": 0
+                  },
+                  {
+                    "field": "amount",
+                    "op": "gte",
+                    "value": {
+                      "fieldRef": "invoiceOpen"
+                    }
                   }
                 ]
               },
@@ -7894,10 +8176,7 @@
                   "field": "amountDecimals"
                 },
                 "traceTotal": {
-                  "manual": "none",
-                  "max": {
-                    "field": "collectibleValue"
-                  }
+                  "manual": "none"
                 }
               }
             },
@@ -7918,6 +8197,71 @@
                   "field": "amountDecimals"
                 },
                 "showInList": true
+              }
+            },
+            {
+              "code": "overpaid",
+              "type": "formula",
+              "label": {
+                "zh-TW": "溢付金額",
+                "en-US": "Overpaid amount",
+                "th": "ยอดจ่ายเกิน",
+                "vi": "Số trả thừa"
+              },
+              "config": {
+                "formula": "IF({openAmount} < 0, 0 - {openAmount}, 0)",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "paidTotal",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "累計付款（不含退款）",
+                "en-US": "Total paid (excluding refunds)",
+                "th": "จ่ายสะสม (ไม่รวมรับคืน)",
+                "vi": "Tổng đã trả (không gồm hoàn tiền)"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "defaultValue": 0,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "traceTotal": {
+                  "manual": "none",
+                  "max": {
+                    "field": "collectibleValue"
+                  }
+                }
+              }
+            },
+            {
+              "code": "refundedAmount",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已退款或抵用",
+                "en-US": "Refunded or applied",
+                "th": "รับคืนหรือหักแล้ว",
+                "vi": "Đã hoàn hoặc cấn trừ"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "defaultValue": 0,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                },
+                "traceTotal": {
+                  "manual": "none"
+                }
               }
             },
             {
@@ -8851,6 +9195,37 @@
             ]
           }
         }
+      ],
+      "views": [
+        {
+          "name": {
+            "zh-TW": "溢付的發票",
+            "en-US": "Overpaid purchase invoices",
+            "th": "ใบกำกับซื้อที่จ่ายเกิน",
+            "vi": "Hóa đơn trả thừa"
+          },
+          "columns": [
+            "invoiceNo",
+            "invoiceDate",
+            "supplier",
+            "status",
+            "collectible",
+            "settledAmount",
+            "overpaid"
+          ],
+          "filter": {
+            "field": "overpaid",
+            "op": "gt",
+            "value": 0
+          },
+          "sort": [
+            {
+              "field": "invoiceDate",
+              "order": "asc"
+            }
+          ],
+          "isDefault": false
+        }
       ]
     },
     {
@@ -9212,7 +9587,8 @@
                 "refGuard": {
                   "field": "pinv.status",
                   "in": [
-                    "posted"
+                    "posted",
+                    "settled"
                   ]
                 },
                 "fill": {
@@ -9285,8 +9661,29 @@
                     {
                       "from": "pinv.fixedAsset",
                       "to": "fixedAsset"
+                    },
+                    {
+                      "from": "pinv.settledAmount",
+                      "to": "invoiceSettled"
                     }
                   ]
+                }
+              }
+            },
+            {
+              "code": "invoiceSettled",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已付金額",
+                "en-US": "Amount paid",
+                "th": "ยอดที่จ่ายแล้ว",
+                "vi": "Số đã trả"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "scaleFrom": {
+                  "field": "amountDecimals"
                 }
               }
             },
@@ -10273,7 +10670,8 @@
                   "headerGuard": {
                     "field": "pinv.status",
                     "in": [
-                      "posted"
+                      "posted",
+                      "settled"
                     ]
                   },
                   "pickerFields": [
@@ -11326,6 +11724,67 @@
                   "aggregateField": "payment-line.fxDiff"
                 }
               }
+            },
+            {
+              "code": "invoiceTotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "沖發票合計",
+                "en-US": "Invoice lines total",
+                "th": "ยอดตัดใบกำกับรวม",
+                "vi": "Tổng cấn trừ hóa đơn"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "payment-line.payment",
+                  "function": "sum",
+                  "aggregateField": "payment-line.amount",
+                  "condition": {
+                    "field": "kind",
+                    "op": "eq",
+                    "value": "opt_invoice"
+                  }
+                },
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "otherTotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "非發票列合計",
+                "en-US": "Other lines total",
+                "th": "ยอดรายการที่ไม่ใช่ใบกำกับ",
+                "vi": "Tổng dòng ngoài hóa đơn"
+              },
+              "config": {
+                "formula": "{lineTotal} - {invoiceTotal}",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "fxPosted",
+              "type": "formula",
+              "label": {
+                "zh-TW": "入帳匯差",
+                "en-US": "Posted exchange difference",
+                "th": "ผลต่างอัตราที่ลงบัญชี",
+                "vi": "Chênh lệch tỷ giá ghi sổ"
+              },
+              "config": {
+                "formula": "IF({bankAmount} = 0, {fxTotal} - {baseBank}, {fxTotal})",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
             }
           ]
         }
@@ -11367,15 +11826,38 @@
           "active": true,
           "options": [],
           "message": {
-            "zh-TW": "少付不能超過明細合計加手續費",
-            "en-US": "Short payment cannot exceed the lines total plus bank charges",
-            "th": "ยอดจ่ายขาดต้องไม่เกินยอดรวมรายการบวกค่าธรรมเนียม",
-            "vi": "Số trả thiếu không được vượt tổng chi tiết cộng phí"
+            "zh-TW": "實付金額是負數時，只能是供應商退還發票的溢付：沖發票合計要是負數、少付要是 0，預付與其他列合計不能是負數",
+            "en-US": "A negative amount paid can only be a supplier refunding an invoice overpayment: invoice lines must total below 0, short payment must be 0, and advance and other lines cannot total below 0",
+            "th": "ยอดจ่ายจริงติดลบได้เฉพาะผู้ขายคืนเงินที่จ่ายเกินของใบกำกับ: ยอดตัดใบกำกับรวมต้องติดลบ ยอดจ่ายขาดต้องเป็น 0 และยอดจ่ายล่วงหน้ากับรายการอื่นรวมกันต้องไม่ติดลบ",
+            "vi": "Số thực trả âm chỉ được dùng khi nhà cung cấp hoàn khoản trả thừa của hóa đơn: tổng cấn trừ hóa đơn phải âm, trả thiếu phải bằng 0, tổng ứng trước và dòng khác không được âm"
           },
           "condition": {
-            "field": "bankAmount",
-            "op": "gte",
-            "value": 0
+            "any": [
+              {
+                "field": "bankAmount",
+                "op": "gte",
+                "value": 0
+              },
+              {
+                "all": [
+                  {
+                    "field": "invoiceTotal",
+                    "op": "lt",
+                    "value": 0
+                  },
+                  {
+                    "field": "shortfall",
+                    "op": "eq",
+                    "value": 0
+                  },
+                  {
+                    "field": "otherTotal",
+                    "op": "gte",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
           }
         },
         {
@@ -11528,7 +12010,8 @@
                   "headerGuard": {
                     "field": "pinv.status",
                     "in": [
-                      "posted"
+                      "posted",
+                      "settled"
                     ]
                   },
                   "pickerFields": [
@@ -11554,7 +12037,12 @@
                       "from": "pinv.openAmount",
                       "to": "payment-line.amount"
                     }
-                  ]
+                  ],
+                  "where": {
+                    "field": "pinv.openAmount",
+                    "op": "ne",
+                    "value": 0
+                  }
                 },
                 "derive": [
                   {
@@ -11602,6 +12090,10 @@
                   {
                     "field": "account.active",
                     "eq": true
+                  },
+                  {
+                    "field": "account.needsPartner",
+                    "eq": false
                   }
                 ],
                 "lookup": {
@@ -11638,6 +12130,24 @@
                   "field": "$parent.amountDecimals"
                 },
                 "showInList": true
+              }
+            },
+            {
+              "code": "refundPart",
+              "type": "formula",
+              "label": {
+                "zh-TW": "退款部分",
+                "en-US": "Refund part",
+                "th": "ส่วนคืนเงิน",
+                "vi": "Phần hoàn tiền"
+              },
+              "config": {
+                "formula": "IF({amount} < 0, 0 - {amount}, 0)",
+                "resultType": "number",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "$parent.amountDecimals"
+                }
               }
             },
             {
@@ -11750,7 +12260,7 @@
                 "vi": "Quy đổi theo tỷ giá hóa đơn"
               },
               "config": {
-                "formula": "IF({invoiceOpen} > 0, IF({amount} >= {invoiceOpen}, {invoiceOpenBase}, ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})), ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals}))",
+                "formula": "IF({invoiceOpen} > 0, IF({amount} >= {invoiceOpen}, {invoiceOpenBase}, ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})), IF({invoiceOpen} < 0, IF({amount} <= {invoiceOpen}, {invoiceOpenBase}, ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})), ROUND({amount} * {invoiceRate} / {$parent.rateUnit}, {$parent.baseAmountDecimals})))",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -11963,10 +12473,10 @@
           "active": true,
           "options": [],
           "message": {
-            "zh-TW": "沖發票的金額要大於 0，其他明細不能是 0",
-            "en-US": "Invoice lines must be greater than 0; other lines cannot be 0",
-            "th": "รายการตัดใบกำกับต้องมากกว่า 0 รายการอื่นต้องไม่เป็น 0",
-            "vi": "Dòng hóa đơn phải lớn hơn 0; dòng khác không được bằng 0"
+            "zh-TW": "沖發票的金額要大於 0；溢付的發票可填負數，但不能超過本列『挑選時發票未付』的金額。其他明細不能是 0",
+            "en-US": "Invoice lines must be greater than 0; an overpaid invoice may be negative, but not beyond this line's unpaid amount at picking. Other lines cannot be 0",
+            "th": "ยอดตัดใบกำกับต้องมากกว่า 0 ใบกำกับที่จ่ายเกินใส่ค่าติดลบได้ แต่ไม่เกินยอดค้างตอนเลือกของรายการนี้ รายการอื่นต้องไม่เป็น 0",
+            "vi": "Dòng hóa đơn phải lớn hơn 0; hóa đơn trả thừa có thể nhập số âm nhưng không vượt số còn lại lúc chọn của dòng này. Dòng khác không được bằng 0"
           },
           "condition": {
             "any": [
@@ -11981,6 +12491,32 @@
                     "field": "amount",
                     "op": "gt",
                     "value": 0
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "field": "kind",
+                    "op": "eq",
+                    "value": "opt_invoice"
+                  },
+                  {
+                    "field": "invoiceOpen",
+                    "op": "lt",
+                    "value": 0
+                  },
+                  {
+                    "field": "amount",
+                    "op": "lt",
+                    "value": 0
+                  },
+                  {
+                    "field": "amount",
+                    "op": "gte",
+                    "value": {
+                      "fieldRef": "invoiceOpen"
+                    }
                   }
                 ]
               },
@@ -13937,8 +14473,20 @@
               "field": "sinv.status",
               "via": null
             },
-            "op": "eq",
-            "value": "opt_issued"
+            "op": "in",
+            "value": [
+              "opt_issued",
+              "opt_settled"
+            ]
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "sinv.openAmountBase",
+              "via": null
+            },
+            "op": "ne",
+            "value": 0
           }
         ],
         "primaryDateField": null,
@@ -14069,8 +14617,20 @@
               "field": "pinv.status",
               "via": null
             },
-            "op": "eq",
-            "value": "opt_posted"
+            "op": "in",
+            "value": [
+              "opt_posted",
+              "opt_settled"
+            ]
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "pinv.openAmountBase",
+              "via": null
+            },
+            "op": "ne",
+            "value": 0
           }
         ],
         "primaryDateField": null,
@@ -17461,9 +18021,64 @@
                 },
                 {
                   "to": "voucher-line.debit",
+                  "formula": {
+                    "side": "header",
+                    "expr": "IF({receipt.bankAmount} = 0, 0, IF({receipt.baseBank} > 0, {receipt.baseBank}, 0))"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "header",
+                    "expr": "{receipt.bankAmount}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
                   "from": {
                     "side": "header",
-                    "field": "receipt.baseBank"
+                    "field": "receipt.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "receipt.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "skipIfZero": [
+                "voucher-line.credit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "header",
+                        "via": "receipt.bankAccount",
+                        "field": "bank.account"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.bankAccount",
+                  "from": {
+                    "side": "header",
+                    "field": "receipt.bankAccount"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "formula": {
+                    "side": "header",
+                    "expr": "IF({receipt.bankAmount} = 0, 0, IF({receipt.baseBank} < 0, 0 - {receipt.baseBank}, 0))"
                   }
                 },
                 {
@@ -17646,9 +18261,93 @@
                 },
                 {
                   "to": "voucher-line.credit",
+                  "formula": {
+                    "side": "line",
+                    "expr": "IF({receipt-line.baseAtInvoice} > 0, {receipt-line.baseAtInvoice}, 0)"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "receipt.customer"
+                  }
+                },
+                {
+                  "to": "voucher-line.sinv",
                   "from": {
                     "side": "line",
-                    "field": "receipt-line.baseAtInvoice"
+                    "field": "receipt-line.invoice"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "line",
+                    "expr": "0 - {receipt-line.amount}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "receipt.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "line",
+                    "field": "receipt-line.invoiceRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "each": "receipt-line",
+              "eachWhere": [
+                {
+                  "field": "receipt-line.kind",
+                  "in": [
+                    "invoice"
+                  ]
+                }
+              ],
+              "skipIfZero": [
+                "voucher-line.debit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "ar"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.description",
+                  "from": {
+                    "side": "line",
+                    "field": "receipt-line.description"
+                  }
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "formula": {
+                    "side": "line",
+                    "expr": "IF({receipt-line.baseAtInvoice} < 0, 0 - {receipt-line.baseAtInvoice}, 0)"
                   }
                 },
                 {
@@ -17902,6 +18601,13 @@
                     "side": "line",
                     "expr": "0 - {receipt-line.amount}"
                   }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "receipt.customer"
+                  }
                 }
               ]
             },
@@ -17965,6 +18671,13 @@
                     "side": "line",
                     "expr": "0 - {receipt-line.amount}"
                   }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "receipt.customer"
+                  }
                 }
               ]
             },
@@ -17996,7 +18709,7 @@
                   "to": "voucher-line.credit",
                   "formula": {
                     "side": "header",
-                    "expr": "IF({receipt.fxTotal} > 0, {receipt.fxTotal}, 0)"
+                    "expr": "IF({receipt.fxPosted} > 0, {receipt.fxPosted}, 0)"
                   }
                 }
               ]
@@ -18029,7 +18742,7 @@
                   "to": "voucher-line.debit",
                   "formula": {
                     "side": "header",
-                    "expr": "IF({receipt.fxTotal} < 0, 0 - {receipt.fxTotal}, 0)"
+                    "expr": "IF({receipt.fxPosted} < 0, 0 - {receipt.fxPosted}, 0)"
                   }
                 }
               ]
@@ -19452,9 +20165,93 @@
                 },
                 {
                   "to": "voucher-line.debit",
+                  "formula": {
+                    "side": "line",
+                    "expr": "IF({payment-line.baseAtInvoice} > 0, {payment-line.baseAtInvoice}, 0)"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "payment.supplier"
+                  }
+                },
+                {
+                  "to": "voucher-line.pinv",
                   "from": {
                     "side": "line",
-                    "field": "payment-line.baseAtInvoice"
+                    "field": "payment-line.invoice"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "line",
+                    "expr": "{payment-line.amount}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
+                  "from": {
+                    "side": "header",
+                    "field": "payment.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "line",
+                    "field": "payment-line.invoiceRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "each": "payment-line",
+              "eachWhere": [
+                {
+                  "field": "payment-line.kind",
+                  "in": [
+                    "invoice"
+                  ]
+                }
+              ],
+              "skipIfZero": [
+                "voucher-line.credit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "lookup": {
+                        "module": "posting",
+                        "match": [
+                          {
+                            "field": "posting.role",
+                            "const": "ap"
+                          }
+                        ],
+                        "value": "posting.account",
+                        "asSystem": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.description",
+                  "from": {
+                    "side": "line",
+                    "field": "payment-line.description"
+                  }
+                },
+                {
+                  "to": "voucher-line.credit",
+                  "formula": {
+                    "side": "line",
+                    "expr": "IF({payment-line.baseAtInvoice} < 0, 0 - {payment-line.baseAtInvoice}, 0)"
                   }
                 },
                 {
@@ -19708,6 +20505,13 @@
                     "side": "line",
                     "expr": "{payment-line.amount}"
                   }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "payment.supplier"
+                  }
                 }
               ]
             },
@@ -19770,6 +20574,13 @@
                   "formula": {
                     "side": "line",
                     "expr": "{payment-line.amount}"
+                  }
+                },
+                {
+                  "to": "voucher-line.partner",
+                  "from": {
+                    "side": "header",
+                    "field": "payment.supplier"
                   }
                 }
               ]
@@ -19856,7 +20667,7 @@
                   "to": "voucher-line.debit",
                   "formula": {
                     "side": "header",
-                    "expr": "IF({payment.fxTotal} > 0, {payment.fxTotal}, 0)"
+                    "expr": "IF({payment.fxPosted} > 0, {payment.fxPosted}, 0)"
                   }
                 }
               ]
@@ -19888,9 +20699,64 @@
                 },
                 {
                   "to": "voucher-line.credit",
+                  "formula": {
+                    "side": "header",
+                    "expr": "IF({payment.bankAmount} = 0, 0, IF({payment.baseBank} > 0, {payment.baseBank}, 0))"
+                  }
+                },
+                {
+                  "to": "voucher-line.amountFC",
+                  "formula": {
+                    "side": "header",
+                    "expr": "0 - {payment.bankAmount}"
+                  }
+                },
+                {
+                  "to": "voucher-line.currency",
                   "from": {
                     "side": "header",
-                    "field": "payment.baseBank"
+                    "field": "payment.currency"
+                  }
+                },
+                {
+                  "to": "voucher-line.exchangeRate",
+                  "from": {
+                    "side": "header",
+                    "field": "payment.exchangeRate"
+                  }
+                }
+              ]
+            },
+            {
+              "module": "voucher-line",
+              "skipIfZero": [
+                "voucher-line.debit"
+              ],
+              "set": [
+                {
+                  "to": "voucher-line.account",
+                  "chain": [
+                    {
+                      "from": {
+                        "side": "header",
+                        "via": "payment.bankAccount",
+                        "field": "bank.account"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "to": "voucher-line.bankAccount",
+                  "from": {
+                    "side": "header",
+                    "field": "payment.bankAccount"
+                  }
+                },
+                {
+                  "to": "voucher-line.debit",
+                  "formula": {
+                    "side": "header",
+                    "expr": "IF({payment.bankAmount} = 0, 0, IF({payment.baseBank} < 0, 0 - {payment.baseBank}, 0))"
                   }
                 },
                 {
@@ -20005,7 +20871,7 @@
                   "to": "voucher-line.credit",
                   "formula": {
                     "side": "header",
-                    "expr": "IF({payment.fxTotal} < 0, 0 - {payment.fxTotal}, 0)"
+                    "expr": "IF({payment.fxPosted} < 0, 0 - {payment.fxPosted}, 0)"
                   }
                 }
               ]
@@ -20720,9 +21586,18 @@
             "value": 0
           },
           {
-            "field": "sinv.settledAmount",
-            "op": "gt",
-            "value": 0
+            "any": [
+              {
+                "field": "sinv.settledAmount",
+                "op": "gt",
+                "value": 0
+              },
+              {
+                "field": "sinv.refundedAmount",
+                "op": "gt",
+                "value": 0
+              }
+            ]
           }
         ]
       },
@@ -21242,9 +22117,18 @@
             "value": 0
           },
           {
-            "field": "pinv.settledAmount",
-            "op": "gt",
-            "value": 0
+            "any": [
+              {
+                "field": "pinv.settledAmount",
+                "op": "gt",
+                "value": 0
+              },
+              {
+                "field": "pinv.refundedAmount",
+                "op": "gt",
+                "value": 0
+              }
+            ]
           }
         ]
       },
@@ -21259,6 +22143,266 @@
         "en-US": "The invoice is fully paid but the base amount is not cleared: put the same invoice on one line of a payment, or the remaining amounts recorded on the payment are out of date (another payment or allowance was posted or cancelled after picking); delete the line of this invoice on the payment, pick the invoice again, save, and pay",
         "th": "ใบกำกับจ่ายครบแล้วแต่ยอดสกุลหลักยังไม่ครบ: ใบกำกับเดียวกันในใบจ่ายเงินเดียวกันให้รวมเป็นรายการเดียว หรือยอดคงเหลือที่บันทึกไว้ล้าสมัย กรุณาลบรายการของใบกำกับนี้ในใบจ่ายเงิน เลือกใบกำกับใหม่ บันทึก แล้วจ่าย",
         "vi": "Hóa đơn đã trả đủ nhưng nội tệ chưa xóa hết: cùng một hóa đơn trong một phiếu chi hãy gộp thành một dòng; hoặc số còn lại đã cũ, hãy xóa dòng của hóa đơn này trên phiếu chi, chọn lại hóa đơn, lưu rồi chi"
+      }
+    },
+    {
+      "code": "acc-sinv-refund-not-reopen",
+      "name": {
+        "zh-TW": "退款或抵用後發票不再有未收",
+        "en-US": "Refunded invoices stay settled",
+        "th": "คืนเงินแล้วต้องไม่มียอดค้าง",
+        "vi": "Đã hoàn tiền thì không còn phải thu"
+      },
+      "active": true,
+      "module": "sinv",
+      "groupBy": [
+        "sinv.no"
+      ],
+      "function": "sum",
+      "field": "sinv.openAmount",
+      "where": {
+        "all": [
+          {
+            "field": "sinv.refundedAmount",
+            "op": "gt",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "這張發票已經退款或抵用 {f:refundedAmount}，未收金額不能變成正數；請先取消退款或抵用的收款單",
+        "en-US": "This invoice has already had {f:refundedAmount} refunded or applied, so its open amount cannot become positive; cancel the refund or offset receipt first",
+        "th": "ใบกำกับนี้คืนเงินหรือหักไปแล้ว {f:refundedAmount} ยอดค้างรับจะเป็นบวกไม่ได้ กรุณายกเลิกใบรับเงินที่คืนหรือหักก่อน",
+        "vi": "Hóa đơn này đã hoàn hoặc cấn trừ {f:refundedAmount} nên số còn phải thu không thể dương; hãy hủy phiếu thu hoàn tiền hoặc cấn trừ trước"
+      }
+    },
+    {
+      "code": "acc-receipt-other-account",
+      "name": {
+        "zh-TW": "其他列不選需填往來對象的科目",
+        "en-US": "Other lines avoid partner accounts",
+        "th": "รายการอื่นไม่ใช้บัญชีที่ต้องระบุคู่ค้า",
+        "vi": "Dòng khác không dùng tài khoản đối tượng"
+      },
+      "active": true,
+      "module": "receipt-line",
+      "groupBy": [
+        "receipt-line.receipt",
+        "receipt-line.seq"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "receipt-line.kind",
+            "op": "eq",
+            "value": "opt_other"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "via": "receipt-line.account",
+          "field": "account.otherLineLimit"
+        }
+      },
+      "message": {
+        "zh-TW": "其他列不能選需填往來對象的科目，請改選科目",
+        "en-US": "Other lines cannot use an account that requires a partner; pick another account",
+        "th": "รายการอื่นเลือกบัญชีที่ต้องระบุคู่ค้าไม่ได้ กรุณาเลือกบัญชีอื่น",
+        "vi": "Dòng khác không được dùng tài khoản bắt buộc đối tượng; hãy chọn tài khoản khác"
+      },
+      "onEnter": {
+        "status": "receipt.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "acc-receipt-refund-fee-cap",
+      "name": {
+        "zh-TW": "退款手續費不超過上限",
+        "en-US": "Refund fees stay within the limit",
+        "th": "ค่าธรรมเนียมคืนเงินไม่เกินเพดาน",
+        "vi": "Phí hoàn tiền không vượt hạn mức"
+      },
+      "active": true,
+      "module": "receipt",
+      "groupBy": [
+        "receipt.no"
+      ],
+      "function": "sum",
+      "field": "receipt.fee",
+      "where": {
+        "all": [
+          {
+            "field": "receipt.status",
+            "op": "eq",
+            "value": "opt_posted"
+          },
+          {
+            "field": "receipt.bankAmount",
+            "op": "lt",
+            "value": 0
+          },
+          {
+            "field": "receipt.fee",
+            "op": "gt",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "via": "receipt.bankAccount",
+          "field": "bank.refundFeeCap"
+        }
+      },
+      "message": {
+        "zh-TW": "退款的手續費超過收款帳戶的「退款手續費上限」；上限由會計主管在銀行帳戶設定，沒設定時退款不能帶手續費",
+        "en-US": "The refund fee exceeds the bank account's refund fee limit; an accounting manager sets the limit on the bank account, and without one a refund cannot carry a fee",
+        "th": "ค่าธรรมเนียมคืนเงินเกินเพดานของบัญชีรับเงิน ผู้จัดการบัญชีตั้งเพดานที่บัญชีธนาคาร หากไม่ได้ตั้งจะคืนเงินพร้อมค่าธรรมเนียมไม่ได้",
+        "vi": "Phí hoàn tiền vượt hạn mức của tài khoản thu; kế toán trưởng đặt hạn mức trên tài khoản ngân hàng, chưa đặt thì phiếu hoàn tiền không được có phí"
+      }
+    },
+    {
+      "code": "acc-pinv-refund-not-reopen",
+      "name": {
+        "zh-TW": "進項：退款或抵用後發票不再有未付",
+        "en-US": "Purchase: refunded invoices stay settled",
+        "th": "ซื้อ: รับคืนแล้วต้องไม่มียอดค้าง",
+        "vi": "Mua: đã hoàn tiền thì không còn phải trả"
+      },
+      "active": true,
+      "module": "pinv",
+      "groupBy": [
+        "pinv.no"
+      ],
+      "function": "sum",
+      "field": "pinv.openAmount",
+      "where": {
+        "all": [
+          {
+            "field": "pinv.refundedAmount",
+            "op": "gt",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "這張發票已經退款或抵用 {f:refundedAmount}，未付金額不能變成正數；請先取消退款或抵用的付款單",
+        "en-US": "This invoice has already had {f:refundedAmount} refunded or applied, so its unpaid amount cannot become positive; cancel the refund or offset payment first",
+        "th": "ใบกำกับนี้รับคืนหรือหักไปแล้ว {f:refundedAmount} ยอดค้างจ่ายจะเป็นบวกไม่ได้ กรุณายกเลิกใบจ่ายเงินที่รับคืนหรือหักก่อน",
+        "vi": "Hóa đơn này đã hoàn hoặc cấn trừ {f:refundedAmount} nên số còn phải trả không thể dương; hãy hủy phiếu chi hoàn tiền hoặc cấn trừ trước"
+      }
+    },
+    {
+      "code": "acc-payment-other-account",
+      "name": {
+        "zh-TW": "進項：其他列不選需填往來對象的科目",
+        "en-US": "Purchase: other lines avoid partner accounts",
+        "th": "ซื้อ: รายการอื่นไม่ใช้บัญชีที่ต้องระบุคู่ค้า",
+        "vi": "Mua: dòng khác không dùng tài khoản đối tượng"
+      },
+      "active": true,
+      "module": "payment-line",
+      "groupBy": [
+        "payment-line.payment",
+        "payment-line.seq"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "payment-line.kind",
+            "op": "eq",
+            "value": "opt_other"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "via": "payment-line.account",
+          "field": "account.otherLineLimit"
+        }
+      },
+      "message": {
+        "zh-TW": "其他列不能選需填往來對象的科目，請改選科目",
+        "en-US": "Other lines cannot use an account that requires a partner; pick another account",
+        "th": "รายการอื่นเลือกบัญชีที่ต้องระบุคู่ค้าไม่ได้ กรุณาเลือกบัญชีอื่น",
+        "vi": "Dòng khác không được dùng tài khoản bắt buộc đối tượng; hãy chọn tài khoản khác"
+      },
+      "onEnter": {
+        "status": "payment.status",
+        "states": [
+          "paid"
+        ]
+      }
+    },
+    {
+      "code": "acc-payment-refund-fee-cap",
+      "name": {
+        "zh-TW": "進項：退款手續費不超過上限",
+        "en-US": "Purchase: refund fees stay within the limit",
+        "th": "ซื้อ: ค่าธรรมเนียมรับคืนไม่เกินเพดาน",
+        "vi": "Mua: phí hoàn tiền không vượt hạn mức"
+      },
+      "active": true,
+      "module": "payment",
+      "groupBy": [
+        "payment.no"
+      ],
+      "function": "sum",
+      "field": "payment.fee",
+      "where": {
+        "all": [
+          {
+            "field": "payment.status",
+            "op": "eq",
+            "value": "opt_paid"
+          },
+          {
+            "field": "payment.lineTotal",
+            "op": "lt",
+            "value": 0
+          },
+          {
+            "field": "payment.fee",
+            "op": "gt",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "via": "payment.bankAccount",
+          "field": "bank.refundFeeCap"
+        }
+      },
+      "message": {
+        "zh-TW": "供應商退款的手續費超過付款帳戶的「退款手續費上限」；上限由會計主管在銀行帳戶設定，沒設定時退款不能帶手續費",
+        "en-US": "The supplier refund fee exceeds the bank account's refund fee limit; an accounting manager sets the limit on the bank account, and without one a refund cannot carry a fee",
+        "th": "ค่าธรรมเนียมรับคืนจากผู้ขายเกินเพดานของบัญชีจ่ายเงิน ผู้จัดการบัญชีตั้งเพดานที่บัญชีธนาคาร หากไม่ได้ตั้งจะรับคืนพร้อมค่าธรรมเนียมไม่ได้",
+        "vi": "Phí hoàn tiền của nhà cung cấp vượt hạn mức của tài khoản chi; kế toán trưởng đặt hạn mức trên tài khoản ngân hàng, chưa đặt thì phiếu hoàn tiền không được có phí"
       }
     }
   ],
@@ -22088,6 +23232,18 @@
         "category": "asset",
         "postable": true,
         "needsPartner": true,
+        "isBank": false,
+        "active": true
+      }
+    },
+    {
+      "module": "account",
+      "values": {
+        "code": "1181",
+        "name": "其他應收款",
+        "category": "asset",
+        "postable": true,
+        "needsPartner": false,
         "isBank": false,
         "active": true
       }
@@ -23049,6 +24205,60 @@
       "states": [
         "paid"
       ]
+    },
+    {
+      "target": "sinv.receivedTotal",
+      "module": "receipt-line",
+      "trace": "receipt-line.invoice",
+      "sum": "receipt-line.amount",
+      "states": [
+        "posted"
+      ]
+    },
+    {
+      "target": "sinv.receivedTotal",
+      "module": "receipt-line",
+      "trace": "receipt-line.invoice",
+      "sum": "receipt-line.refundPart",
+      "states": [
+        "posted"
+      ]
+    },
+    {
+      "target": "sinv.refundedAmount",
+      "module": "receipt-line",
+      "trace": "receipt-line.invoice",
+      "sum": "receipt-line.refundPart",
+      "states": [
+        "posted"
+      ]
+    },
+    {
+      "target": "pinv.paidTotal",
+      "module": "payment-line",
+      "trace": "payment-line.invoice",
+      "sum": "payment-line.amount",
+      "states": [
+        "paid"
+      ]
+    },
+    {
+      "target": "pinv.paidTotal",
+      "module": "payment-line",
+      "trace": "payment-line.invoice",
+      "sum": "payment-line.refundPart",
+      "states": [
+        "paid"
+      ]
+    },
+    {
+      "target": "pinv.refundedAmount",
+      "module": "payment-line",
+      "trace": "payment-line.invoice",
+      "sum": "payment-line.refundPart",
+      "states": [
+        "paid"
+      ]
     }
   ],
   "integrations": [
@@ -23492,7 +24702,8 @@
                   "from": "inventory/shipment-line.qty",
                   "to": "sinv-line.qty"
                 }
-              ]
+              ],
+              "remainingOnly": true
             },
             "derive": [
               {
@@ -24102,7 +25313,8 @@
                   "from": "inventory/receipt-line.qty",
                   "to": "pinv-line.qty"
                 }
-              ]
+              ],
+              "remainingOnly": true
             },
             "derive": [
               {
@@ -24425,6 +25637,46 @@
             "issued"
           ]
         }
+      ]
+    }
+  ],
+  "upgradeTogether": [
+    {
+      "items": [
+        "field:sinv.settledAmount",
+        "field:sinv.receivedTotal",
+        "field:sinv.refundedAmount",
+        "field:receipt-line.refundPart",
+        "field:receipt-line.baseAtInvoice",
+        "field:receipt.fxPosted",
+        "field:receipt.invoiceTotal",
+        "field:receipt.otherTotal",
+        "rules:receipt",
+        "rules:receipt-line",
+        "check:acc-sinv-refund-not-reopen",
+        "check:acc-sinv-receipt-base-settled",
+        "check:acc-receipt-other-account",
+        "check:acc-receipt-refund-fee-cap",
+        "event:acc-receipt-post"
+      ]
+    },
+    {
+      "items": [
+        "field:pinv.settledAmount",
+        "field:pinv.paidTotal",
+        "field:pinv.refundedAmount",
+        "field:payment-line.refundPart",
+        "field:payment-line.baseAtInvoice",
+        "field:payment.fxPosted",
+        "field:payment.invoiceTotal",
+        "field:payment.otherTotal",
+        "rules:payment",
+        "rules:payment-line",
+        "check:acc-pinv-refund-not-reopen",
+        "check:acc-pinv-payment-base-settled",
+        "check:acc-payment-other-account",
+        "check:acc-payment-refund-fee-cap",
+        "event:acc-payment-post"
       ]
     }
   ]

@@ -34,6 +34,8 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             File.Copy(file, Path.Combine(_oldDir, Path.GetFileName(file)));
         Rewrite("sales.app.json", OldSales);
         Rewrite("inventory.app.json", OldInventory);
+        // 會計舊版從 1.5.0 夾具（格式 39）倒回去，現行套件之後新增的鍵不用逐版剝除
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "accounting-1.5.0.json"), Path.Combine(_oldDir, "accounting.app.json"), true);
         // 會計 1.0.0（s3c2）：沒有出廠過帳設定（#509 的 {by, value} 是格式 33），也沒有 s3c4 的銷項發票、折讓、營業稅明細帳（格式 34）
         Rewrite("accounting.app.json", p =>
         {
@@ -376,7 +378,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var preview = await PreviewAsync(admin, "accounting");
         var res = await ApplyDefaultsAsync(admin, "accounting", preview);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.5.0");   // fl1 折讓證明單入帳後可補；1.4.0 是 s3c6
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "accounting").PackageVersion).Should().Be("1.6.0");   // ac2r 已結清可折讓；   // fl1 折讓證明單入帳後可補；1.4.0 是 s3c6
 
         var after = (await JsonOf(await admin.GetAsync($"{Base}/modules/{rig.Key("posting")}/records/paged?currentPage=1&pagesSize=500")))
             .GetProperty("items").EnumerateArray().ToList();
@@ -427,7 +429,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var inventory = await PreviewAsync(admin, "inventory");
         var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.8.0");   // s4p3 工令轉領料單與用料預留；4.7.0 是 fl1 出貨單簽收註記；4.6.0 是 s4p1 拿掉安全庫存（4.5.0 是 s3c6 進貨明細加已開票量、4.4.0 是 s3c4 出貨明細）
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.9.0");   // s4p3 工令轉領料單與用料預留；4.7.0 是 fl1 出貨單簽收註記；4.6.0 是 s4p1 拿掉安全庫存（4.5.0 是 s3c6 進貨明細加已開票量、4.4.0 是 s3c4 出貨明細）
         // fl1 T-AN19：出貨單補上兩個入帳後仍可補的欄位與出廠檢視「簽收單未回收」（格式 39 隨預設勾選一起套）
         Db(_new!, db =>
         {

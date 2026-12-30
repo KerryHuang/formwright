@@ -67,7 +67,7 @@ public sealed class AccountingPackageTests : IDisposable
     {
         var rig = await AccountingRig.OpenAsync(_admin, assignMembers: false);
 
-        (await rig.ListAsync("account")).Should().HaveCount(40, "出廠科目表（K-12）");
+        (await rig.ListAsync("account")).Should().HaveCount(41, "出廠科目表（K-12、ac2r 加 1181）");
         (await rig.ListAsync("posting")).Should().HaveCount(24, "出廠過帳設定（§5.2，#509 依科目代號指到出廠科目）");
         var groups = (await JsonOf(await _admin.GetAsync($"{Base}/period-locks"))).GetProperty("groups").EnumerateArray()
             .Single(g => g.GetProperty("code").GetString() == "acc-period");

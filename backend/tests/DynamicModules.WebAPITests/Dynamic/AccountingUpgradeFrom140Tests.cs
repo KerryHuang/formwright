@@ -33,6 +33,8 @@ public sealed class AccountingUpgradeFrom140Tests : IDisposable
         Directory.CreateDirectory(_oldDir);
         foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json"))
             File.Copy(file, Path.Combine(_oldDir, Path.GetFileName(file)));
+        // 會計舊版從 1.5.0 夾具（格式 39）倒回去，現行套件之後新增的鍵不用逐版剝除
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "accounting-1.5.0.json"), Path.Combine(_oldDir, "accounting.app.json"), true);
         Rewrite("accounting.app.json", Accounting140);
         var catalog = AppCatalog.Load(_oldDir);
         _old = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };
@@ -194,7 +196,7 @@ public sealed class AccountingUpgradeFrom140Tests : IDisposable
             .Select(i => i.GetProperty("id").GetString()).ToArray();
         var applied = await admin.PostAsJsonAsync($"{Apps}/accounting/upgrade", new { token = preview.GetProperty("token").GetString(), items = chosen });
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        VersionOf(_new!, "accounting").Should().Be("1.5.0");
+        VersionOf(_new!, "accounting").Should().Be("1.6.0");
 
         var now = await AccountingRig.AttachAsync(admin);
         var returnedKey = (await now.F("sallow"))["證明單已收回"];

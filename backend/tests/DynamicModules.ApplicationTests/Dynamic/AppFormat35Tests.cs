@@ -53,7 +53,7 @@ public class AppFormat35Tests
     public void Builtin_accounting_passes_at_35()
     {
         var p = Accounting();
-        ((int)p["formatVersion"]!).Should().Be(39);   // fl1 會計 1.5.0 升到 39；35 是 s3c5
+        ((int)p["formatVersion"]!).Should().Be(42);   // ac2r 會計 1.6.0 升到 42；35 是 s3c5
         Errors(p).Should().BeEmpty();
         Evaluator.Evaluate(p).IsValid.Should().BeTrue();
     }

@@ -376,7 +376,7 @@ public class AppFormat10PackageTests
 
     [Theory]
     [InlineData("crm", 31)]
-    [InlineData("inventory", 40)]
+    [InlineData("inventory", 42)]
     [InlineData("production", 40)]
     public void BuiltIn_IsAtLeastFormat10_AndEveryReportNameHasFourLocales(string id, int formatVersion)
     {

@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 40,
+  "formatVersion": 42,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "4.8.0",
+    "version": "4.9.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -3429,6 +3429,7 @@
                   "key": "shipment-line"
                 },
                 "linePick": {
+                  "remainingOnly": true,
                   "headerGuard": {
                     "field": "shipment.status",
                     "in": [
@@ -4601,6 +4602,7 @@
                   "key": "receipt-line"
                 },
                 "linePick": {
+                  "remainingOnly": true,
                   "headerGuard": {
                     "field": "receipt.status",
                     "in": [

@@ -20,6 +20,7 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// 寫回不改變任何來源合計（履約欄位不能當合計），所以快照不會過期。
 /// 上游唯讀守衛第 5 種（s2g2 U-01）：來源合計變小（例如退回過帳）而被追溯列的單據處於鎖定下游的狀態 → 409 TraceUpstreamLocked；
 /// 人工改基準量不在此列（有自己的規則），取消、刪除、改掛由 <see cref="TraceGuardStage"/> 先擋。
+/// max 的「上限變小」只看本次寫入時讀得到的值：上限欄位是隨履約回寫重算的公式時，上限因回寫變小不觸發 max（ac2r R-02，T-AR10）。
 /// </summary>
 public sealed class TraceTotalStage(
     TraceTotalSnapshot snapshot, IRecordRepository records, IModuleRepository modules, IConversionRepository conversions,
