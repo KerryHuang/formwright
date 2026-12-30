@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Data;
@@ -315,6 +316,22 @@ public class AuthorizationWriteInventoryTests
         // WebAPI 組件不在測試專案的參照內，改看原始碼：除了 Application 之外沒有人宣告它
         Sources().Where(s => !s.Path.StartsWith(App, StringComparison.Ordinal) && AuthorizationWriteScanner.CodeOf(s.Text).Contains("IPermissionAdminRequest"))
             .Select(s => s.Path).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// 管理類的寫入都要包交易，資格才會在拿到寫入鎖之後再查一次（#569，AdminRecheckBehavior）。
+    /// 不包交易又會寫入的恰為下列幾個：只排工作、寄測試信或跑檢查，不寫授權資料。新增管理類寫入時實作 ITransactionalRequest，不要加進清單。
+    /// </summary>
+    [Fact]
+    public void AdminWrites_AreTransactional_SoTheRightsAreRechecked_569()
+    {
+        string[] reads = ["Get", "List", "Preview", "Export", "Check", "AdminGet", "AdminList", "AdminPreview"];
+        typeof(IPermissionAdminRequest).Assembly.GetTypes()
+            .Where(t => t is { IsInterface: false, IsAbstract: false } && !typeof(ITransactionalRequest).IsAssignableFrom(t)
+                && (typeof(ISystemAdminRequest).IsAssignableFrom(t) || typeof(IOrganizationAdminRequest).IsAssignableFrom(t) || typeof(IPermissionAdminRequest).IsAssignableFrom(t))
+                && !reads.Any(r => t.Name.StartsWith(r, StringComparison.Ordinal)))
+            .Select(t => t.Name).Should().BeEquivalentTo(
+                "StartDemoDataRequest", "SweepAttachmentsRequest", "SendMailSettingsTestRequest", "SendSmtpTestRequest", "RequestBackupRequest", "RunHealthCheckRequest");
     }
 
     /// <summary>清單測試 2：開許可的位置恰為四處、種類相符；src 不得使用測試許可。</summary>

@@ -24,6 +24,8 @@ public static class DependencyInjection
             cfg.AddOpenBehavior(typeof(RuleFailureBehavior<,>));
             cfg.AddOpenBehavior(typeof(ApprovalAlertBehavior<,>));
             cfg.AddOpenBehavior(typeof(TransactionBehavior<,>));
+            // 在交易之內、任何寫入之前：拿到寫入鎖後再確認管理資格還在（#569）
+            cfg.AddOpenBehavior(typeof(AdminRecheckBehavior<,>));
             // 在交易之內、其他行為之外：設計請求存檔後跑入帳後仍可補的資格守衛（fl1 §4.3），不符整筆回滾
             cfg.AddOpenBehavior(typeof(AnnotationGuardBehavior<,>));
             // 在交易之內、稽核之外：確認碼的已用標記、業務寫入與確認稽核同一交易（mcp1a 計畫判斷 18）

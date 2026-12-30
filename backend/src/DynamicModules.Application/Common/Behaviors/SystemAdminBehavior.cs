@@ -18,8 +18,6 @@ public class SystemAdminBehavior<TReq, TRes>(ICurrentUser current, IAccountRepos
             throw new InvalidOperationException($"{typeof(TReq).Name} 是系統管理請求，回傳型別必須是 ServiceResult（fail-closed）");
 
         var user = await accounts.GetTrackedAsync(current.UserId, ct);
-        var allowed = user is { IsActive: true, IsSystemAdmin: true }
-            || (request is not ISystemAdminRequest && user is { IsActive: true } && await guard.IsOrganizationAdminAsync(ct));
-        return allowed ? await next() : (TRes)(object)ServiceResult.Forbidden();
+        return await SystemAdminCheck.AllowedAsync(request, user, guard, ct) ? await next() : (TRes)(object)ServiceResult.Forbidden();
     }
 }
