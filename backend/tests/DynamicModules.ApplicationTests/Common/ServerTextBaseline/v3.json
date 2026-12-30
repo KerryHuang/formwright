@@ -112,5 +112,11 @@
     "en-US": "It was not reconnected. Please select it again",
     "th": "ไม่ได้เชื่อมกลับ โปรดเลือกใหม่ด้วยตนเอง",
     "vi": "Chưa nối lại được, vui lòng tự chọn lại"
+  },
+  "RestoreUntitled": {
+    "zh-TW": "記錄 #{0}",
+    "en-US": "Record #{0}",
+    "th": "ระเบียน #{0}",
+    "vi": "Bản ghi #{0}"
   }
 }

@@ -60,6 +60,37 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
         (await _rig.RejectedAsync(p, HttpStatusCode.Conflict, "RestoreTargetPurged")).Should().Be("「欄位」指向的資料已永久清除，不能還原");
     }
 
+    /// <summary>清單只列 10 筆：訊息先講已永久清除的，清單也要先列它，不能被前面只是刪除的擠掉。</summary>
+    [Fact]
+    public async Task 缺少的參照超過上限_已永久清除的排在前面()
+    {
+        var (item, head, line) = (await _rig.ModuleAsync(), await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        await _rig.RefAsync(line, head, detail: true);
+        var by = await _rig.RefAsync(line, item, "restrict");
+        await _rig.OpenAsync(item, line, head);
+        var items = new List<long>();
+        for (var i = 0; i < 12; i++) items.Add(await _rig.AddAsync(item, $"品項{i}"));
+        var created = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{head.Key}/records", new
+        {
+            values = new Dictionary<string, object> { [head.Title] = "單" },
+            details = new Dictionary<string, object[]>
+            {
+                [line.Key] = items.Select(id => (object)new { values = new Dictionary<string, object> { [line.Title] = "列", [by.Key] = id } }).ToArray()
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var doc = (await JsonOf(created)).GetProperty("id").GetInt64();
+        await _rig.DeleteAsync(doc);
+        foreach (var id in items) await _rig.DeleteAsync(id);
+        HardDelete(items[^1]);
+
+        var body = await JsonOf(await _rig.RestoreAsync(doc));
+
+        body.GetProperty("code").GetString().Should().Be("RestoreTargetPurged");
+        body.GetProperty("missing").EnumerateArray().Select(m => m.GetProperty("targetId").GetInt64()).Should().Equal([items[^1], .. items.Take(9)]);
+        body.GetProperty("missingTotal").GetInt32().Should().Be(12);
+    }
+
     /// <summary>T-V28：整數型的追溯欄位不是參照型別，照樣要查目標還在不在。</summary>
     [Fact]
     public async Task T_V28_整數型追溯的來源明細已永久清除()

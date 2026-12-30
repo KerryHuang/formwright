@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using Record = DynamicModules.Domain.Entities.Dynamic.Record;
 
 namespace DynamicModules.WebAPITests.Dynamic.Restore;
 
@@ -102,6 +103,38 @@ public class RestoreAccessTests(TestApp app) : IClassFixture<TestApp>
         var json = await JsonOf(res);
         json.GetProperty("missing").GetArrayLength().Should().Be(0);
         json.GetProperty("hiddenMissing").GetInt32().Should().Be(1);
+    }
+
+    /// <summary>目標看得到、只是沒有標題（舊資料標題空白，或標題欄位設了隱藏）：照樣說要先還原哪一筆，用記錄編號代替標題。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task 缺少的參照目標看得到但沒有標題_用記錄編號(bool blank)
+    {
+        var (customer, contact) = (await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        var by = await _rig.RefAsync(contact, customer, "restrict");
+        await _rig.OpenAsync(customer, contact);
+        var c = await _rig.AddAsync(customer, "機密客戶");
+        var p = await _rig.AddAsync(contact, "聯絡人", (by.Key, c));
+        await _rig.DeleteAsync(p);
+        await _rig.DeleteAsync(c);
+        var group = await _rig.GroupAsync("sales");
+        _rig.Change(db =>
+        {
+            if (blank) db.Set<Record>().Single(r => r.Id == c).Title = "";
+            else db.Set<FieldPermission>().Add(new FieldPermission { FieldId = long.Parse(customer.Title[2..]), GroupId = group, Access = FieldAccess.Hidden });
+        });
+
+        var res = await _rig.RestoreAsync(p, app.AsUser(blank ? "admin" : "sales01"));
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var json = await JsonOf(res);
+        json.GetRawText().Should().NotContain("機密客戶");
+        json.GetProperty("message").GetString().Should().Be($"「欄位」指向的「記錄 #{c}」已刪除，請先還原它");
+        var row = json.GetProperty("missing").EnumerateArray().Should().ContainSingle().Subject;
+        row.GetProperty("targetId").GetInt64().Should().Be(c);
+        (row.TryGetProperty("targetTitle", out var title) && title.ValueKind != System.Text.Json.JsonValueKind.Null).Should().BeFalse("畫面自己顯示記錄編號");
+        json.GetProperty("hiddenMissing").GetInt32().Should().Be(0);
     }
 
     /// <summary>

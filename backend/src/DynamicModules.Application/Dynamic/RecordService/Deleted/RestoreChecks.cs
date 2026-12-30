@@ -154,29 +154,32 @@ public sealed class RestoreChecks(
         {
             var target = found.GetValueOrDefault(targetId);
             var seen = await gate.SeeForMessageAsync(byModule[member.ModuleId], member, ct, includeDeleted: true);
-            var title = target is null ? null : await TitleAsync(target, ct);
-            // 欄位看不到，或目標的標題看不到：只算筆數（§8.3「原因裡的記錄標題與欄位名稱照讀取權限過濾」）
-            if (seen?.CanSee(field) != true || (target is not null && title is null))
+            var seenTarget = target is null ? null : await SeeAsync(target, ct);
+            // 欄位看不到，或目標看不到：只算筆數（§8.3「原因裡的記錄標題與欄位名稱照讀取權限過濾」）
+            if (seen?.CanSee(field) != true || (target is not null && seenTarget is null))
             {
                 hidden.Add(targetId);
                 continue;
             }
             if (!shown.Add((field.Id, targetId))) continue;
             listed.Add((new RestoreMissingRef(byModule[member.ModuleId].Key, member.Id, field.LabelI18n.Resolve(locale.Current),
-                field.Config.RefTarget?.Key ?? "", targetId, title), field, target is null));
+                field.Config.RefTarget?.Key ?? "", targetId, seenTarget?.Title is { Length: > 0 } title ? title : null), field, target is null));
         }
         hidden.ExceptWith(shown.Select(x => x.TargetId));   // 從別的欄位看得到的已經列出來了
-        // 已永久清除的再怎麼還原別筆都補不回來，先講
+        // 已永久清除的再怎麼還原別筆都補不回來：訊息先講，清單也排前面，才不會被筆數上限擠掉
+        listed = [.. listed.OrderByDescending(x => x.Purged)];
         var (key, args) = listed.FirstOrDefault(x => x.Purged) is { Field: { } purged } ? (MessageText.RestoreTargetPurged, new object[] { purged.LabelI18n })
             : hidden.Any(id => !found.ContainsKey(id)) ? (MessageText.RestoreTargetPurgedHidden, [])
-            : listed.FirstOrDefault() is { Field: { } first } top ? (MessageText.RestoreTargetMissing, [first.LabelI18n, top.Row.TargetTitle!])
+            : listed.FirstOrDefault() is { Field: { } first } top ? (MessageText.RestoreTargetMissing,
+                [first.LabelI18n, top.Row.TargetTitle ?? (object)MessageRef.Of(MessageText.RestoreUntitled, top.Row.TargetId)])
             : (MessageText.RestoreTargetMissingHidden, Array.Empty<object>());
         return ServiceResult.ConflictWith(MessageRef.Of(key, args),
             new RestoreMissingResponse(listed.Take(MaxListed).Select(x => x.Row).ToList(), listed.Count + hidden.Count, hidden.Count),
             key is MessageText.RestoreTargetPurged or MessageText.RestoreTargetPurgedHidden ? MessageText.RestoreTargetPurged : MessageText.RestoreTargetMissing);
     }
 
-    private async Task<string?> TitleAsync(Record target, CancellationToken ct) =>
+    /// <summary>看不看得到只看記錄；標題空白或標題欄位看不到時 <see cref="VisibleRecord.Title"/> 是空的，改用記錄編號說明。</summary>
+    private async Task<VisibleRecord?> SeeAsync(Record target, CancellationToken ct) =>
         await modules.GetByIdAsync(target.ModuleId, includeChildren: true, ct) is { } module
-            && (await gate.SeeForMessageAsync(module, target, ct, includeDeleted: true))?.Title is { Length: > 0 } title ? title : null;
+            ? await gate.SeeForMessageAsync(module, target, ct, includeDeleted: true) : null;
 }
