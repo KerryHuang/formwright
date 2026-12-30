@@ -110,6 +110,10 @@ public class CheckIndexer(
             : $"記錄 {recordId} 的「{label}」數值的小數位超過欄位設定（目前 {ScaledNumber.ScaleOf(field)} 位），無法精確加總；請先修正這筆記錄，或把欄位的小數位調回原值";
     }
 
+    /// <summary>
+    /// 只補未刪除的記錄：資料範圍用的是使用者與參照欄位，它們一律有索引（<see cref="RecordIndexer.ShouldIndex"/>）、不會走到這裡；
+    /// 其他欄位的索引沒有人替已刪除的記錄讀，還原時會整筆重寫（階段 5 設計 §8.6a）。
+    /// </summary>
     private async Task<ServiceResult?> BackfillAsync(Module module, Field field, bool isSum, CancellationToken ct)
     {
         await records.ClearFieldIndexAsync(field.Id, ct);

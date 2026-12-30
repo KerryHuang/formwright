@@ -328,8 +328,8 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
             e.State = EntityState.Detached;
     }
 
-    public Task<List<Record>> ListBatchByModuleAsync(long moduleId, long afterId, int take, CancellationToken ct) =>
-        db.Set<Record>().Where(r => r.ModuleId == moduleId && !r.DeleteFlag && r.Id > afterId).OrderBy(r => r.Id).Take(take).ToListAsync(ct);
+    public Task<List<Record>> ListBatchByModuleAsync(long moduleId, long afterId, int take, CancellationToken ct, bool withDeletedBatches = false) =>
+        db.Set<Record>().Where(r => r.ModuleId == moduleId && (!r.DeleteFlag || withDeletedBatches && r.DeleteBatchId != null) && r.Id > afterId).OrderBy(r => r.Id).Take(take).ToListAsync(ct);
 
     public async Task ClearFieldIndexAsync(long fieldId, CancellationToken ct)
     {

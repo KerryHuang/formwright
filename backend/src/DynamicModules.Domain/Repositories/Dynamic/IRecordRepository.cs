@@ -97,8 +97,11 @@ public interface IRecordRepository
     Task ReplaceIndexAsync(Record record, IReadOnlyList<RecordIndex> rows, CancellationToken ct);
     /// <summary>刪除某欄位的全部索引列，再加入 rows（rows 的 RecordId 須已填）。</summary>
     Task ReplaceFieldIndexAsync(long fieldId, IReadOnlyList<RecordIndex> rows, CancellationToken ct);
-    /// <summary>未刪除記錄中 Id 大於 afterId 的前 take 筆（依 Id 遞增，追蹤中），供分批回填索引。</summary>
-    Task<List<Record>> ListBatchByModuleAsync(long moduleId, long afterId, int take, CancellationToken ct);
+    /// <summary>
+    /// 未刪除記錄中 Id 大於 afterId 的前 take 筆（依 Id 遞增，追蹤中），供分批處理。<paramref name="withDeletedBatches"/>：
+    /// 連同已刪除但還能還原的（有刪除批次）；只有資料範圍要用的索引回填可以開。
+    /// </summary>
+    Task<List<Record>> ListBatchByModuleAsync(long moduleId, long afterId, int take, CancellationToken ct, bool withDeletedBatches = false);
     /// <summary>刪除某欄位的全部索引列（一句 DELETE），並讓 change tracker 忘記已追蹤的舊列；分批回填的第一步。</summary>
     Task ClearFieldIndexAsync(long fieldId, CancellationToken ct);
     void AddIndexRows(IReadOnlyList<RecordIndex> rows);

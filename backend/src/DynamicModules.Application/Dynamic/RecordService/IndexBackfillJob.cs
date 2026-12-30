@@ -48,13 +48,13 @@ public class IndexBackfillJob(
         long after = 0;
         while (true)
         {
-            var batch = await records.ListBatchByModuleAsync(module.Id, after, BatchSize, ct);
+            var batch = await records.ListBatchByModuleAsync(module.Id, after, BatchSize, ct, withDeletedBatches: true);
             if (batch.Count == 0) break;
             var rows = new List<RecordIndex>();
             foreach (var record in batch)
             {
                 var values = RecordValueProcessor.Parse(record.ValuesJson);
-                foreach (var field in fields)
+                foreach (var field in fields.Where(f => RecordIndexer.Covers(record, f)))
                 {
                     List<RecordIndex> built;
                     try
@@ -64,7 +64,7 @@ public class IndexBackfillJob(
                     catch (Exception e) when (e is not OperationCanceledException)
                     {
                         logger.LogWarning(e, "索引回填略過記錄 {RecordId} 的欄位 {FieldId}：舊值無法建索引，該欄位的報表改走記憶體路徑", record.Id, field.Id);
-                        gaps.Add(field.Id);
+                        if (!record.DeleteFlag) gaps.Add(field.Id);   // 報表不讀已刪除的記錄
                         continue;
                     }
                     foreach (var row in built)

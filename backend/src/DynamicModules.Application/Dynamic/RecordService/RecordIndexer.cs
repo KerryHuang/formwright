@@ -18,6 +18,14 @@ public static class RecordIndexer
         field.Status == FieldStatus.Active
         && (field.Config.IsFilterable || field.Config.IsSortable || field.Type is FieldType.MultiEnum or FieldType.Reference or FieldType.User);
 
+    /// <summary>
+    /// 重建、回填一個欄位的索引時要不要算這筆：未刪除的都要；已刪除但還能還原的（有刪除批次）也要，資料範圍靠索引判斷，
+    /// 少了索引刪除者就看不到、也還原不了（階段 5 設計 §8.6a）。它們的公式與彙總除外：刪除期間不重算，
+    /// 存的值可能還是舊的結果型別，還原時才重算並整筆重寫索引。編輯表頭時移除的明細列沒有批次，不補。
+    /// </summary>
+    public static bool Covers(Record record, Field field) =>
+        !record.DeleteFlag || (record.DeleteBatchId is not null && field.Type is not (FieldType.Formula or FieldType.Rollup));
+
     public static List<RecordIndex> Build(
         Module module, IReadOnlyDictionary<string, JsonElement?> values, FieldTypeRegistry registry) =>
         module.Blocks.SelectMany(b => b.Fields).Where(ShouldIndex)
