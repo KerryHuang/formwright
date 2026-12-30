@@ -134,6 +134,11 @@ public sealed class UpgradeCodedGuards(
                 {
                     if (item.Module is null || !members.TryGetValue(item.Module, out var module)) break;
                     var merged = Merged(ctx.Current.Ledgers.FirstOrDefault(x => x.Module == item.Module)!, ctx.New.Ledgers.First(x => x.Module == item.Module));
+                    if (merged.Balance is null)
+                    {
+                        item = NeedsAllocations(item, ctx, items);
+                        if (!item.Applicable) break;
+                    }
                     if (AppEffectsCodec.ToInput(merged, lookups).Input is not { } input) break;
                     var count = await records.CountByModuleAsync(module.Id, ct);
                     var blocker = SaveLedgerHandler.Blocker(await ledgers.GetByModuleAsync(module.Id, ct),
@@ -160,6 +165,20 @@ public sealed class UpgradeCodedGuards(
             result[k] = item;
         }
         return result;
+    }
+
+    /// <summary>
+    /// 拿掉餘額（#577）：現況引用這本餘額帳的佔用帳要在同一次改掉，列成相依；這次更新改不到它的佔用設定就不能套用——
+    /// 引用斷掉之後，那本佔用帳的寫入會全部失敗（設計器取消流水帳設定時的同一個檢查，#563）。
+    /// </summary>
+    private UpgradeItemResponse NeedsAllocations(UpgradeItemResponse item, AppUpgradePreviewer.CompareContext ctx, List<UpgradeItemResponse> items)
+    {
+        var holders = ctx.Current.Ledgers.Where(l => l.Allocation?.Of == item.Module).ToList();
+        var stuck = holders.Where(h => !items.Any(i => i.Id == $"ledger:{h.Module}" && i.Properties.Any(p => p.Key == "allocation" && p.Result != CustomerOnly))).ToList();
+        if (stuck.Count > 0)
+            return Block(item, ReasonBalanceInUse, null, string.Join(messages.Get(requestLocale.Current, MessageText.ListSeparator),
+                stuck.Select(h => ctx.Current.Modules.First(m => m.Code == h.Module).Name.Resolve(requestLocale.Current))));
+        return item with { DependsOn = [.. item.DependsOn.Union(holders.Select(h => $"ledger:{h.Module}"))] };
     }
 
     /// <summary>
