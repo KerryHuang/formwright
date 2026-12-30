@@ -106,6 +106,133 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
         actual.Lines.Should().Equal(expected.Lines);
     }
 
+    /// <summary>
+    /// 把明細列掛到另一筆上層底下。產品沒有這個操作，只能直接改資料；用來做出「編號比表頭小的明細」，
+    /// 批次成員依編號讀出時明細會排在表頭前面。
+    /// </summary>
+    private void Move(long row, long to) => _rig.Change(db =>
+    {
+        var record = db.Set<Record>().Single(r => r.Id == row);
+        var link = db.Set<Field>().AsEnumerable().Single(f => f.ModuleId == record.ModuleId && f.Config.Relation == ReferenceRelation.Detail);
+        var values = JsonNode.Parse(record.ValuesJson)!.AsObject();
+        values[link.Key] = to;
+        record.ValuesJson = values.ToJsonString();
+        db.Set<RecordIndex>().Single(i => i.RecordId == row && i.FieldId == link.Id).RefKey = to.ToString();
+    });
+
+    private decimal Stored(long id, string key) =>
+        JsonNode.Parse(_rig.Query(db => db.Set<Record>().AsNoTracking().Single(r => r.Id == id).ValuesJson))![key]!.GetValue<decimal>();
+
+    /// <summary>先算表頭、再算引用它的明細，和成員的編號順序無關。</summary>
+    [Fact]
+    public async Task 明細編號比表頭小_還原時仍先算表頭()
+    {
+        var d = await DocAsync();
+        var twice = await AddField(_rig.Admin, d.Head.Key, "formula", new { formula = $"{{{d.Rate.Id}}} * 2", resultType = "number", scale = 2 });
+        var byHead = await AddField(_rig.Admin, d.Line.Key, "formula", new { formula = $"{{{d.Qty.Id}}} * {{$parent.{twice.Id}}}", resultType = "number", scale = 2 });
+        var first = await CreateAsync(d, 4);
+        var line = (await _rig.GetAsync(first)).GetProperty("details").GetProperty(d.Line.Key)[0].GetProperty("id").GetInt64();
+        var later = await CreateAsync(d);
+        line.Should().BeLessThan(later);
+        Move(line, later);
+        await _rig.DeleteAsync(later);
+        await ChangeAsync(twice, new { formula = $"{{{d.Rate.Id}}} * 4", resultType = "number", scale = 2 });
+
+        await _rig.RestoreOkAsync(later);
+
+        Stored(later, twice.Key).Should().Be(5m);
+        Stored(line, byHead.Key).Should().Be(20m, "4 × 新的表頭公式 5");
+    }
+
+    /// <summary>表頭、明細、子表三層都用公式往上引用，編號由下往上遞增。三層單據只能由套件宣告，沿用子表核心測試的套件。</summary>
+    [Fact]
+    public async Task 三層單據編號由下往上_還原時由上往下算()
+    {
+        var imported = await _rig.Admin.PostAsync($"{Base}/apps/packages/import",
+            new StringContent(SubLineCoreTests.Package(), System.Text.Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        await _rig.PostOkAsync($"{Base}/apps/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        const string doc = "tsl-doc", line = "tsl-line", alloc = "tsl-alloc";
+        var (d, l, a) = (await FieldsByLabel(_rig.Admin, doc), await FieldsByLabel(_rig.Admin, line), await FieldsByLabel(_rig.Admin, alloc));
+        var rate = await AddField(_rig.Admin, doc, "decimal", new { scale = 2 });
+        var top = await AddField(_rig.Admin, doc, "formula", new { formula = $"{{{rate.Id}}} * 2", resultType = "number", scale = 2 });
+        var mid = await AddField(_rig.Admin, line, "formula", new { formula = $"{{{l["數量"][2..]}}} * {{$parent.{top.Id}}}", resultType = "number", scale = 2 });
+        var low = await AddField(_rig.Admin, alloc, "formula", new { formula = $"{{{a["數量"][2..]}}} * {{$parent.{mid.Id}}}", resultType = "number", scale = 2 });
+        async Task<(long Doc, long Line, long Alloc)> NewAsync()
+        {
+            var res = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{doc}/records", new
+            {
+                values = new Dictionary<string, object> { [d["單號"]] = "單", [rate.Key] = 1.5m },
+                details = new Dictionary<string, object[]>
+                {
+                    [line] = [new
+                    {
+                        values = new Dictionary<string, object> { [l["品名"]] = "列", [l["數量"]] = 2 },
+                        details = new Dictionary<string, object[]> { [alloc] = [new { values = new Dictionary<string, object> { [a["代號"]] = "A", [a["數量"]] = 3 } }] }
+                    }]
+                }
+            });
+            res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+            var id = (await JsonOf(res)).GetProperty("id").GetInt64();
+            var row = Child(line, id);
+            return (id, row, Child(alloc, row));
+        }
+        var (one, two, three) = (await NewAsync(), await NewAsync(), await NewAsync());
+        Move(one.Alloc, two.Line);
+        Move(two.Line, three.Doc);
+        new[] { one.Alloc, two.Line, three.Doc }.Should().BeInAscendingOrder();
+        Stored(one.Alloc, low.Key).Should().Be(18m, "3 × (2 × (1.5 × 2))");
+        await _rig.DeleteAsync(three.Doc);
+        _rig.Batch(three.Doc).MemberCount.Should().Be(6, "表頭、兩列明細、三列分配");
+        await ChangeAsync(top, new { formula = $"{{{rate.Id}}} * 4", resultType = "number", scale = 2 });
+
+        await _rig.RestoreOkAsync(three.Doc);
+
+        Stored(three.Doc, top.Key).Should().Be(6m);
+        Stored(two.Line, mid.Key).Should().Be(12m, "2 × 新的表頭公式 6");
+        Stored(one.Alloc, low.Key).Should().Be(36m, "3 × 新的明細公式 12");
+    }
+
+    /// <summary>某筆記錄底下唯一的一列。</summary>
+    private long Child(string module, long parent) => _rig.Query(db =>
+    {
+        var link = db.Set<Field>().AsEnumerable().Single(f => f.Config.Relation == ReferenceRelation.Detail && f.ModuleId == db.Set<Module>().Single(m => m.Key == module).Id);
+        return db.Set<RecordIndex>().Single(i => i.FieldId == link.Id && i.RefKey == parent.ToString()).RecordId;
+    });
+
+    /// <summary>
+    /// 跨記錄檢查看的是重算後的值：刪除時的舊值不撞，照新公式算出來就和現有的一筆重複，整批不還原。
+    /// 公式欄位不能當分組欄位，用「等於某值的最多一筆」表達不可重複。
+    /// </summary>
+    [Fact]
+    public async Task 重算後的公式值撞到唯一檢查_整批不還原()
+    {
+        var d = await DocAsync();
+        await CreateAsync(d, 5);
+        var gone = await CreateAsync(d, 5, 1);
+        await _rig.DeleteAsync(gone);
+        object Times(int by) => new { formula = $"{{{d.Qty.Id}}} * {by}", resultType = "number", scale = 0, isFilterable = true };
+        await ChangeAsync(d.Amount, Times(4));
+        await _rig.PostOkAsync($"{Base}/checks", new
+        {
+            key = "chk-" + Guid.NewGuid().ToString("N")[..8], name = RestoreRig.Zh("金額 20 只能一筆"), moduleKey = d.Line.Key, active = true,
+            definition = new
+            {
+                groupBy = Array.Empty<long>(), function = "count", fieldId = (long?)null,
+                where = new { all = new[] { new { field = d.Amount.Id, op = "eq", value = 20 } } },
+                assert = new { op = "lte", limit = new { @const = 1, field = (long?)null, via = (long?)null } }, message = RestoreRig.Zh("金額 20 已經有一筆")
+            }
+        });
+
+        (await _rig.RejectedAsync(gone, HttpStatusCode.BadRequest)).Should().Contain("金額 20 已經有一筆");
+        (await _rig.CountAsync(d.Head)).Should().Be(1, "表頭也沒有回來");
+        AmountIndex(d, gone).Should().Equal([2d, 10d], "索引也退回刪除時的值");
+
+        // 公式改回去就不撞了：擋的是重算後的值，不是刪除時的值
+        await ChangeAsync(d.Amount, Times(2));
+        await _rig.RestoreOkAsync(gone);
+    }
+
     /// <summary>已固定的單據（這裡是唯讀的取消狀態）不隨公式變更重算，還原後也保留原值，和同狀態沒刪過的一樣。</summary>
     [Fact]
     public async Task 已固定的單據還原後保留原值()
