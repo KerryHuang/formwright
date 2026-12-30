@@ -415,4 +415,25 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         (await TokenAsync()).Should().NotBe(token);
         (await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade", new { token, items = Array.Empty<string>() })).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
+
+    /// <summary>新版新增、只有整合通知用到的群組：預覽就要列出來讓人選（#572），選對應到現有群組時不另建，通知的就是那一個。</summary>
+    [Fact]
+    public async Task ChangedCodes_ToAGroupAddedByTheNewVersion_IsListed_AndCanBeMappedToAnExistingOne()
+    {
+        await SetupAsync();
+        await ImportAsync(JobPackage("1.1.0", ["gx", "gnew"], more: """, { "code": "gnew", "name": { "zh-TW": "新版加的組" } }"""));
+        var (first, _) = await PreviewAsync();
+        var row = first.GetProperty("groups").EnumerateArray().Single(g => g.GetProperty("code").GetString() == "gnew");
+        row.GetProperty("reason").GetString().Should().Be("new");
+        var other = Other;
+        var groups = _rig.Db(db => db.Set<PermissionGroup>().Count());
+        var body = new Dictionary<string, object> { ["gnew"] = new { mode = "map", groupId = other } };
+        var preview = await JsonOf(await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade/preview", new { groupMap = body }));
+
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Job}/upgrade", new { token = preview.GetProperty("token").GetString(), items = new[] { ItemId }, groupMap = body });
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+        Notify().Should().BeEquivalentTo([X, other]);
+        _rig.Db(db => db.Set<PermissionGroup>().Count()).Should().Be(groups);
+    }
 }
