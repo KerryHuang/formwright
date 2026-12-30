@@ -93,7 +93,7 @@ public class EffectWriter(
     {
         if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value), EventMessages.WriteLimitCode);
         using var _ = system.Enter(ownerUserId);
-        return await delete.Handle(new RecordService.Commands.DeleteRecord.DeleteRecordRequest(recordId, rowVersion), ct);
+        return await delete.Handle(new RecordService.Commands.DeleteRecord.DeleteRecordRequest(recordId, rowVersion) { Origin = RecordDeleteBatch.EffectOrigin }, ct);
     }
 
     /// <summary>

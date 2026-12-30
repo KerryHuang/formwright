@@ -41,6 +41,7 @@ internal sealed class RecordReach(IEnumerable<Assembly> assemblies)
         ["GetBackupsHandler"] = "依設定挑備份儲存實作，回備份檔資訊",
         ["SweepAttachmentsHandler"] = "清掃孤兒附件前取得和備份互斥的鎖，鎖自己開 scope 續住；讀記錄走建構子注入，另列在待遷移清單",
         ["AutoTransitionExecutor"] = "延後取得寫入 handler，避免循環相依；只在寫入路徑執行",
+        ["RestoreDeletedBatchHandler"] = "還原與每筆接回參照各用自己的 scope 與交易送出寫入指令；讀取走建構子注入的 RecordGate",
         ["CreateRecordHandler"] = "執行計畫會回頭呼叫它建單，延後取得計畫執行器避免循環相依；只在新增執行紀錄時取用",
     };
 

@@ -82,14 +82,24 @@ public partial class EffectApplier
 
     /// <summary>
     /// 沖銷非流水帳的目標（s3c K-01）：被沖的效果用明細樣板建的記錄，沖銷＝刪除表頭（明細跟著表頭刪）。
-    /// 已刪除的略過；事實記在本記錄，ItemKey 與目標都是被刪的表頭。
+    /// 事實記在本記錄，ItemKey 與目標都是被刪的表頭。使用者先刪掉的沒有東西可刪、不補事實，但標記它的刪除批次已沖銷，
+    /// 之後不能還原（階段 5 設計 §8.1、U-14）；早已永久清除的略過。
     /// </summary>
     private async Task<ServiceResult?> DeleteCreatedAsync(EffectRun run, EventEffect fx, long ofSource, CancellationToken ct)
     {
         foreach (var fact in await Facts.ListByEffectAsync(fx.OfEvent!, fx.OfEffect!, ofSource, ct))
         {
             if (await Facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, fact.TargetRecordId, ct) is not null) continue;
-            if (await Records.GetAsync(fact.TargetRecordId, ct) is not { DeleteFlag: false } original) continue;
+            if (await Records.GetAsync(fact.TargetRecordId, ct) is not { DeleteFlag: false } original)
+            {
+                if (await DeleteBatches.FindOpenByRecordAsync(fact.TargetRecordId, ct) is { ReversedUtc: null } batch)
+                {
+                    batch.ReversedUtc = Clock.GetUtcNow().UtcDateTime;
+                    batch.TouchRowVersion();
+                    await Uow.CommitAsync(ct);
+                }
+                continue;
+            }
             var deleted = await Writer.DeleteAsync(run.OwnerUserId, original.Id, original.RowVersion, ct);
             if (!deleted.IsSuccess) return deleted;
             AddFact(run, fx, original.Id, original.Id);

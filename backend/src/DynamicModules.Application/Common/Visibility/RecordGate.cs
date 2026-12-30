@@ -44,6 +44,11 @@ public interface IModuleView
     Task<IReadOnlyDictionary<long, RecordLookup>> ByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
 
     /// <summary>
+    /// 讀者範圍內的記錄，已刪除的也回（階段 5 v3 已刪除記錄：回收區清單、預覽與還原的原因）；上層同時已刪除也算，範圍照查。查不到的不在結果裡。
+    /// </summary>
+    Task<IReadOnlyDictionary<long, VisibleRecord>> ByIdsWithDeletedAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
+
+    /// <summary>
     /// 參照欄位指向 <paramref name="refId"/> 的列。參照欄位讀者看不到時不能拿來查（列數就會透露值），當成有列在範圍外；
     /// 例外是明細指向表頭的關係欄位（結構，不是資料）。
     /// </summary>
@@ -138,6 +143,10 @@ internal sealed class ModuleView : IModuleView
             seen.TryGetValue(id, out var row) && !row.DeleteFlag ? new RecordLookup(LookupState.Visible, new VisibleRecord(this, row))
             : new RecordLookup(outside.Contains(id) ? LookupState.Restricted : LookupState.Missing, null));
     }
+
+    public async Task<IReadOnlyDictionary<long, VisibleRecord>> ByIdsWithDeletedAsync(IReadOnlyCollection<long> ids, CancellationToken ct) =>
+        ids.Count == 0 ? new Dictionary<long, VisibleRecord>()
+            : (await _records.ListInScopeAsync(Module.Id, ids.Distinct().ToList(), _scopeWithDeletedParents, ct)).ToDictionary(r => r.Id, r => new VisibleRecord(this, r));
 
     public async Task<VisibleRows> ByRefAsync(Field refField, long refId, CancellationToken ct)
     {

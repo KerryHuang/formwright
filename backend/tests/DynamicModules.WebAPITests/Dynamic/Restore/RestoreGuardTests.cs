@@ -1,0 +1,367 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.WebAPITests.Dynamic.PeriodLocks;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using Record = DynamicModules.Domain.Entities.Dynamic.Record;
+
+namespace DynamicModules.WebAPITests.Dynamic.Restore;
+
+/// <summary>還原的業務守衛（階段 5 設計 §8.3 第 1 到 8 點）：每一種都整批不變、沒有「還原」歷程（<see cref="RestoreRig.RejectedAsync"/> 一起驗）。</summary>
+[Trait("Category", "Postgres")]
+public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
+{
+    private readonly RestoreRig _rig = new(app);
+    private readonly PeriodLockRig _docs = new(app);
+    private readonly TraceTotalRig _trace = new(app);
+
+    /// <summary>T-V28：參照目標已刪 → 附清單並說要先還原誰；先還原它之後就能還原。</summary>
+    [Fact]
+    public async Task T_V28_參照目標已刪_列出要先還原誰()
+    {
+        var (customer, contact) = (await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        var by = await _rig.RefAsync(contact, customer, "restrict");
+        await _rig.OpenAsync(customer, contact);
+        var c = await _rig.AddAsync(customer, "日光商行");
+        var p = await _rig.AddAsync(contact, "聯絡人", (by.Key, c));
+        await _rig.DeleteAsync(p);
+        await _rig.DeleteAsync(c);
+
+        var res = await _rig.RestoreAsync(p);
+        var body = await JsonOf(res);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        body.GetProperty("code").GetString().Should().Be("RestoreTargetMissing");
+        body.GetProperty("message").GetString().Should().Be("「欄位」指向的「日光商行」已刪除，請先還原它");
+        body.GetProperty("missing")[0].GetProperty("targetId").GetInt64().Should().Be(c);
+        await _rig.RejectedAsync(p, HttpStatusCode.Conflict, "RestoreTargetMissing");
+
+        await _rig.RestoreOkAsync(c);
+        await _rig.RestoreOkAsync(p);
+    }
+
+    /// <summary>T-V28：參照目標已永久清除 → RestoreTargetPurged。</summary>
+    [Fact]
+    public async Task T_V28_參照目標已永久清除()
+    {
+        var (customer, contact) = (await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        var by = await _rig.RefAsync(contact, customer, "restrict");
+        await _rig.OpenAsync(customer, contact);
+        var c = await _rig.AddAsync(customer, "日光商行");
+        var p = await _rig.AddAsync(contact, "聯絡人", (by.Key, c));
+        await _rig.DeleteAsync(p);
+        await _rig.DeleteAsync(c);
+        HardDelete(c);
+
+        (await _rig.RejectedAsync(p, HttpStatusCode.Conflict, "RestoreTargetPurged")).Should().Be("「欄位」指向的資料已永久清除，不能還原");
+    }
+
+    /// <summary>T-V28：整數型的追溯欄位不是參照型別，照樣要查目標還在不在。</summary>
+    [Fact]
+    public async Task T_V28_整數型追溯的來源明細已永久清除()
+    {
+        var conv = new ConversionQuantityRig(app);
+        var c = await conv.SetupAsync();
+        var key = await conv.DefineAsync(c);
+        var s = await conv.NewSourceAsync(c, "PO-1", 10);
+        var target = await conv.ConvertAsync(s, key, (s.LineId, 4));
+        await _rig.DeleteAsync(target);
+        // 表頭留著，只清掉來源明細：只有整數型的追溯欄位認得出它不在了
+        HardDelete(s.LineId);
+
+        await _rig.RejectedAsync(target, HttpStatusCode.Conflict, "RestoreTargetPurged");
+    }
+
+    /// <summary>T-V28：唯一檢查的值刪除後已被新記錄使用 → 400 與該檢查的訊息；同批兩筆互撞也擋。</summary>
+    [Fact]
+    public async Task T_V28_唯一值已被新記錄使用_或同批互撞()
+    {
+        var parent = await _rig.ModuleAsync();
+        var m = await _rig.ModuleAsync();
+        var no = await AddField(_rig.Admin, m.Key, "text", new { isFilterable = true });
+        var by = await _rig.RefAsync(m, parent, "cascade");
+        await _rig.OpenAsync(parent, m);
+        var p = await _rig.AddAsync(parent, "主");
+        var a = await _rig.AddAsync(m, "舊", (no.Key, "12345678"));
+        await _rig.AddAsync(m, "一", (no.Key, "777"), (by.Key, p));
+        await _rig.AddAsync(m, "二", (no.Key, "777"), (by.Key, p));
+        await _rig.DeleteAsync(p);
+        await _rig.DeleteAsync(a);
+        await _rig.UniqueAsync(m, no.Id, "這個編號已經有人用了");
+        await _rig.AddAsync(m, "新", (no.Key, "12345678"));
+
+        (await _rig.RejectedAsync(a, HttpStatusCode.BadRequest)).Should().Contain("這個編號已經有人用了");
+        (await _rig.RejectedAsync(p, HttpStatusCode.BadRequest)).Should().Contain("這個編號已經有人用了", "同批兩筆互撞");
+    }
+
+    /// <summary>§8.3 第 5 點：擴充資料對應的項目已有另一筆資料。</summary>
+    [Fact]
+    public async Task 擴充資料對應的項目已有另一筆()
+    {
+        var key = NewKey();
+        await _rig.PostOkAsync($"{Base}/modules", new { key, name = RestoreRig.Zh("擴充"), kind = "extension", hostEntityKey = "test.entity" });
+        var note = await AddField(_rig.Admin, key, "text");
+        await Activate(_rig.Admin, key);
+        async Task<long> AddAsync(string value)
+        {
+            var res = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{key}/records",
+                new { hostKey = "E-0005", values = new Dictionary<string, object> { [note.Key] = value } });
+            res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync());
+            return (await JsonOf(res)).GetProperty("id").GetInt64();
+        }
+        var old = await AddAsync("舊");
+        await _rig.DeleteAsync(old);
+        await AddAsync("新");
+
+        await _rig.RejectedAsync(old, HttpStatusCode.Conflict, "RestoreHostTaken");
+    }
+
+    /// <summary>T-V29o：批次內一筆子記錄已不在（模組被刪除）→ RestoreIncomplete，不還原半套。</summary>
+    [Fact]
+    public async Task T_V29o_連帶記錄的模組已被刪除_不還原半套()
+    {
+        var (parent, child) = (await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        var by = await _rig.RefAsync(child, parent, "cascade");
+        await _rig.OpenAsync(parent, child);
+        var p = await _rig.AddAsync(parent, "主");
+        await _rig.AddAsync(child, "子", (by.Key, p));
+        await _rig.DeleteAsync(p);
+        var check = await GetOkAsync(app, _rig.Admin, $"{Base}/modules/{child.Key}/delete-check");
+        (await _rig.Admin.PostAsync($"{Base}/modules/{child.Key}/deactivate", null)).IsSuccessStatusCode.Should().BeTrue();
+        var gone = await _rig.Admin.DeleteAsync($"{Base}/modules/{child.Key}?purged={check.GetProperty("purge").GetProperty("records").GetInt32()}");
+        gone.IsSuccessStatusCode.Should().BeTrue(await gone.Content.ReadAsStringAsync());
+
+        await _rig.RejectedAsync(p, HttpStatusCode.Conflict, "RestoreIncomplete");
+    }
+
+    /// <summary>T-V29g：日期落在已鎖定期間 → 409；解鎖後可以還原。</summary>
+    [Fact]
+    public async Task T_V29g_期間已鎖定()
+    {
+        var d = await _docs.SetupAsync();
+        var id = await _docs.DocAsync(d, "2020-01-05", d.Posted, 1);
+        await _rig.DeleteAsync(id);
+        await _docs.LockAsync(d, "2020-01-31");
+
+        await _rig.RejectedAsync(id, HttpStatusCode.Conflict, "periodLocked");
+        await _docs.UnlockAsync(d, null);
+        await _rig.RestoreOkAsync(id);
+    }
+
+    /// <summary>T-V29g：連帶成員是唯讀狀態的單據 → 409；根記錄自己在唯讀狀態 → 409。流程在刪除之後才改成唯讀。</summary>
+    [Fact]
+    public async Task T_V29g_狀態唯讀()
+    {
+        var parent = await _rig.ModuleAsync();
+        var (doc, state) = await WithWorkflowAsync(parent, "cascade");
+        var p = await _rig.AddAsync(parent, "主");
+        await _rig.AddAsync(doc.Mod, "單", (doc.Parent, p));
+        var own = await _rig.AddAsync(doc.Mod, "獨立");
+        await _rig.DeleteAsync(p);
+        await _rig.DeleteAsync(own);
+        await state(new { readOnly = true });
+
+        (await _rig.RejectedAsync(own, HttpStatusCode.Conflict)).Should().Be("此狀態的單據不可還原");
+        (await _rig.RejectedAsync(p, HttpStatusCode.Conflict)).Should().Be("會一起還原的記錄裡，有處於唯讀狀態的單據，不能還原");
+    }
+
+    /// <summary>T-V29g：不在狀態的可修改群組 → 403（根記錄、連帶成員各一）；明細解析不出表頭 → 403。</summary>
+    [Fact]
+    public async Task T_V29g_不在可修改群組_或明細沒有表頭()
+    {
+        var parent = await _rig.ModuleAsync();
+        var (doc, state) = await WithWorkflowAsync(parent, "cascade");
+        var sales = app.AsUser("sales01");
+        var p = await _rig.AddAsync(parent, "主");
+        await _rig.AddAsync(doc.Mod, "單", (doc.Parent, p));
+        var own = await _rig.AddAsync(doc.Mod, "獨立");
+        await _rig.DeleteAsync(p);
+        await _rig.DeleteAsync(own);
+        await state(new { editGroupIds = new[] { await _rig.GroupAsync("sales-manager") } });
+
+        await _rig.RejectedAsync(own, HttpStatusCode.Forbidden, "StateEditForbidden", sales);
+        await _rig.RejectedAsync(p, HttpStatusCode.Forbidden, "StateEditForbidden", sales);
+
+        var d = await _docs.SetupAsync();
+        var id = await _docs.DocAsync(d, "2020-01-05", null, 1);
+        await _rig.DeleteAsync(id);
+        _rig.Change(db =>
+        {
+            var line = db.Set<Record>().Single(r => r.DeleteBatchId == _rig.Batch(id).Id && r.Id != id);
+            var values = JsonNode.Parse(line.ValuesJson)!.AsObject();
+            foreach (var key in values.Where(kv => kv.Value?.ToJsonString() == id.ToString()).Select(kv => kv.Key).ToList()) values.Remove(key);
+            line.ValuesJson = values.ToJsonString();
+        });
+        await _rig.RejectedAsync(id, HttpStatusCode.Forbidden, "StateEditForbidden");
+    }
+
+    /// <summary>T-V29g：簽核中 → 409（簽核中本來刪不掉，只有直接改資料才會變成這樣，守衛照樣要擋）；簽核結束後可以還原。</summary>
+    [Fact]
+    public async Task T_V29g_簽核中()
+    {
+        var m = await _rig.ModuleAsync();
+        var status = await AddField(_rig.Admin, m.Key, "enum");
+        var (open, done) = (await _rig.OptionAsync(status.Id, "處理中"), await _rig.OptionAsync(status.Id, "核准"));
+        await _rig.OpenAsync(m);
+        object Workflow(object? approval) => new
+        {
+            statusFieldId = status.Id, initialOptionId = open, states = new[] { new { optionId = open }, new { optionId = done } },
+            transitions = new[] { new { from = open, to = done, groupIds = Array.Empty<long>(), approval } }
+        };
+        await _rig.PutOkAsync($"{Base}/modules/{m.Key}/workflow", Workflow(null));
+        await _rig.PostOkAsync($"{Base}/approval-flows?module={m.Key}", new
+        {
+            key = "f-" + m.Key, name = RestoreRig.Zh("流程"), toOptionId = done, priority = 1, active = true,
+            definition = new
+            {
+                shape = "sequence", when = (object?)null,
+                stages = new[]
+                {
+                    new
+                    {
+                        code = "lead", name = RestoreRig.Zh("業務"), approvers = new { source = "group", groupIds = new[] { await _rig.GroupAsync("sales") } },
+                        mode = "any", editableFields = Array.Empty<long>(), dueHours = (int?)24, onEmpty = "fallback"
+                    }
+                }
+            }
+        });
+        await _rig.PutOkAsync($"{Base}/modules/{m.Key}/workflow", Workflow(new { required = true, noMatch = "block" }));
+        var id = await _rig.AddAsync(m, "單");
+        await _rig.DeleteAsync(id);
+        _rig.Change(db => db.Set<ApprovalInstance>().Add(new ApprovalInstance
+        {
+            RecordId = id, ModuleId = db.Set<Module>().Single(x => x.Key == m.Key).Id, FromOptionId = open, ToOptionId = done,
+            InitiatorUserId = "admin", TitleSnapshot = "單", RowVersion = "1", OperationId = "op"
+        }));
+
+        (await _rig.RejectedAsync(id, HttpStatusCode.Conflict)).Should().Contain("簽核");
+
+        _rig.Change(db => db.Set<ApprovalInstance>().Single(a => a.RecordId == id).Status = ApprovalInstanceStatus.Withdrawn);
+        await _rig.RestoreOkAsync(id);
+    }
+
+    /// <summary>T-V29g：已有事實（根記錄與連帶成員）→ 409；連帶成員的模組關閉 → 409。</summary>
+    [Fact]
+    public async Task T_V29g_已有事實_或連帶成員的模組關閉()
+    {
+        var (parent, child) = (await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        var by = await _rig.RefAsync(child, parent, "cascade");
+        await _rig.OpenAsync(parent, child);
+        var p = await _rig.AddAsync(parent, "主");
+        var c = await _rig.AddAsync(child, "子", (by.Key, p));
+        await _rig.DeleteAsync(p);
+        void Fact(long source) => _rig.Change(db => db.Set<EventFact>().Add(new EventFact
+        {
+            EventKey = "t", EffectCode = "e", SourceRecordId = source, ItemKey = 0, TargetRecordId = source + 1000000, OperationId = "op"
+        }));
+        void Clear() => _rig.Change(db => db.Set<EventFact>().RemoveRange(db.Set<EventFact>().Where(f => f.EventKey == "t")));
+
+        Fact(p);
+        (await _rig.RejectedAsync(p, HttpStatusCode.Conflict)).Should().Contain("已記帳");
+        Clear();
+        Fact(c);
+        (await _rig.RejectedAsync(p, HttpStatusCode.Conflict)).Should().Be("會一起還原的記錄裡，有已記帳的單據，不能還原");
+        Clear();
+        SetStatus(child.Key, ModuleStatus.Closed);
+        await _rig.RejectedAsync(p, HttpStatusCode.Conflict);
+        SetStatus(child.Key, ModuleStatus.Active);
+        SetStatus(parent.Key, ModuleStatus.Closed);
+        await _rig.RejectedAsync(p, HttpStatusCode.Conflict);
+        SetStatus(parent.Key, ModuleStatus.Active);
+        await _rig.RestoreOkAsync(p);
+    }
+
+    /// <summary>T-V29f：來源已取消 → 409（看不到來源時不帶標題）；來源鎖定下游 → 409；重開後可以還原。</summary>
+    [Fact]
+    public async Task T_V29f_來源已取消或鎖定下游()
+    {
+        var r = await _trace.SetupAsync();
+        await TargetWorkflowAsync(r, new { optionId = r.Closed, readOnly = true, cancelled = true });
+        var t = await _trace.TargetAsync(r, 10);
+        var ship = await _trace.ShipOkAsync(r, r.Draft, (t.Lines[0], 4));
+        await _rig.DeleteAsync(ship);
+        await _rig.SetAsync(t.Id, (r.TgtStatus, $"opt_{r.Closed}"));
+        (await _rig.RejectedAsync(ship, HttpStatusCode.Conflict, "RestoreUpstreamCancelled")).Should().Be("來源單據「T」已取消，不能還原");
+        await _rig.PermissionsAsync(r.Tgt, []);
+        (await _rig.RejectedAsync(ship, HttpStatusCode.Conflict, "RestoreUpstreamCancelled", app.AsUser("sales01")))
+            .Should().Be("來源單據裡，有一筆你沒有權限查看的資料已取消，不能還原");
+
+        // 狀態已有記錄時不能改取消類設定，鎖定下游另開一組
+        r = await _trace.SetupAsync();
+        await TargetWorkflowAsync(r, new { optionId = r.Closed, readOnly = true, locksDownstream = true });
+        t = await _trace.TargetAsync(r, 10);
+        ship = await _trace.ShipOkAsync(r, r.Draft, (t.Lines[0], 4));
+        await _rig.DeleteAsync(ship);
+        await _rig.SetAsync(t.Id, (r.TgtStatus, $"opt_{r.Closed}"));
+        (await _rig.RejectedAsync(ship, HttpStatusCode.Conflict)).Should().StartWith("上游單據已結案：");
+
+        await _rig.SetAsync(t.Id, (r.TgtStatus, $"opt_{r.Open}"));
+        await _rig.RestoreOkAsync(ship);
+    }
+
+    /// <summary>T-V29f：還原的單據自己是取消狀態時不占數量，來源已取消也放行。</summary>
+    [Fact]
+    public async Task T_V29f_自己是取消狀態時可以還原()
+    {
+        var r = await _trace.SetupAsync();
+        await TargetWorkflowAsync(r, new { optionId = r.Closed, readOnly = true, cancelled = true });
+        var t = await _trace.TargetAsync(r, 10);
+        var ship = await _trace.ShipOkAsync(r, r.Draft, (t.Lines[0], 4));
+        await _rig.DeleteAsync(ship);
+        // 取消類是唯讀、本來刪不掉；已刪除的單據會變成取消狀態只有直接改資料（例：匯入舊資料）這一種來路
+        _rig.Change(db =>
+        {
+            var record = db.Set<Record>().Single(x => x.Id == ship);
+            var values = JsonNode.Parse(record.ValuesJson)!.AsObject();
+            values[r.ShipStatus] = $"opt_{r.Void}";
+            record.ValuesJson = values.ToJsonString();
+        });
+        await _rig.SetAsync(t.Id, (r.TgtStatus, $"opt_{r.Closed}"));
+
+        await _rig.RestoreOkAsync(ship);
+    }
+
+    private Task TargetWorkflowAsync(TraceTotalRig.Rig r, object closed) => _rig.PutOkAsync($"{Base}/modules/{r.Tgt}/workflow", new
+    {
+        statusFieldId = long.Parse(r.TgtStatus[2..]), initialOptionId = r.Open, states = new[] { new { optionId = r.Open }, closed },
+        transitions = new object[] { new { from = r.Open, to = r.Closed, groupIds = Array.Empty<long>() }, new { from = r.Closed, to = r.Open, groupIds = Array.Empty<long>() } }
+    });
+
+    private sealed record StateDoc(RestoreRig.Mod Mod, string Parent);
+
+    /// <summary>有狀態流程的模組，參照 <paramref name="parent"/>；回傳的函式改起始狀態的設定（readOnly、editGroupIds）。</summary>
+    private async Task<(StateDoc Doc, Func<object, Task> SetState)> WithWorkflowAsync(RestoreRig.Mod parent, string onDelete)
+    {
+        var m = await _rig.ModuleAsync();
+        var by = await _rig.RefAsync(m, parent, onDelete);
+        var status = await AddField(_rig.Admin, m.Key, "enum");
+        var (open, done) = (await _rig.OptionAsync(status.Id, "處理中"), await _rig.OptionAsync(status.Id, "完成"));
+        await _rig.OpenAsync(parent, m);
+        async Task SaveAsync(object state)
+        {
+            var node = JsonSerializer.SerializeToNode(state)!.AsObject();
+            node["optionId"] = open;
+            await _rig.PutOkAsync($"{Base}/modules/{m.Key}/workflow", new
+            {
+                statusFieldId = status.Id, initialOptionId = open, states = new object[] { node, new { optionId = done } },
+                transitions = new object[] { new { from = open, to = done, groupIds = Array.Empty<long>() } }
+            });
+        }
+        await SaveAsync(new { });
+        return (new StateDoc(m, by.Key), SaveAsync);
+    }
+
+    private void SetStatus(string moduleKey, ModuleStatus status) => _rig.Change(db => db.Set<Module>().Single(m => m.Key == moduleKey).Status = status);
+
+    /// <summary>直接硬刪一筆（模擬已到期清除）。</summary>
+    private void HardDelete(long id) => _rig.Change(db =>
+    {
+        db.Set<RecordIndex>().RemoveRange(db.Set<RecordIndex>().Where(i => i.RecordId == id));
+        db.Set<RecordHistory>().RemoveRange(db.Set<RecordHistory>().Where(h => h.RecordId == id));
+        db.Set<Record>().Remove(db.Set<Record>().Single(r => r.Id == id));
+    });
+}

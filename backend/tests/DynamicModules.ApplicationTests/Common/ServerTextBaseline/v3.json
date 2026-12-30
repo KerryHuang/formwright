@@ -1,0 +1,116 @@
+{
+  "RestoreTargetMissing": {
+    "zh-TW": "「{0}」指向的「{1}」已刪除，請先還原它",
+    "en-US": "\"{1}\", which \"{0}\" points to, has been deleted. Restore it first",
+    "th": "\"{1}\" ที่ \"{0}\" อ้างถึงถูกลบแล้ว โปรดกู้คืนรายการนั้นก่อน",
+    "vi": "\"{1}\" mà \"{0}\" trỏ tới đã bị xóa, hãy khôi phục bản ghi đó trước"
+  },
+  "RestoreTargetMissingHidden": {
+    "zh-TW": "它指向的資料裡，有一筆你沒有權限查看的資料已刪除，不能還原",
+    "en-US": "It points to a record you do not have permission to view, and that record has been deleted, so this cannot be restored",
+    "th": "รายการนี้อ้างถึงข้อมูลที่คุณไม่มีสิทธิ์ดูและถูกลบไปแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Bản ghi này trỏ tới một dữ liệu bạn không có quyền xem và dữ liệu đó đã bị xóa nên không thể khôi phục"
+  },
+  "RestoreTargetPurged": {
+    "zh-TW": "「{0}」指向的資料已永久清除，不能還原",
+    "en-US": "The data \"{0}\" points to has been permanently removed, so this cannot be restored",
+    "th": "ข้อมูลที่ \"{0}\" อ้างถึงถูกลบถาวรแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Dữ liệu mà \"{0}\" trỏ tới đã bị xóa vĩnh viễn nên không thể khôi phục"
+  },
+  "RestoreTargetPurgedHidden": {
+    "zh-TW": "它指向的資料裡，有一筆你沒有權限查看的資料已永久清除，不能還原",
+    "en-US": "It points to a record you do not have permission to view, and that record has been permanently removed, so this cannot be restored",
+    "th": "รายการนี้อ้างถึงข้อมูลที่คุณไม่มีสิทธิ์ดูและถูกลบถาวรแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Bản ghi này trỏ tới một dữ liệu bạn không có quyền xem và dữ liệu đó đã bị xóa vĩnh viễn nên không thể khôi phục"
+  },
+  "RestoreHostTaken": {
+    "zh-TW": "這筆擴充資料對應的項目已有另一筆資料，不能還原",
+    "en-US": "The item this extension record belongs to already has another record, so this cannot be restored",
+    "th": "รายการที่ข้อมูลส่วนขยายนี้ผูกอยู่มีข้อมูลอื่นแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Mục mà dữ liệu mở rộng này gắn với đã có dữ liệu khác nên không thể khôi phục"
+  },
+  "RestoreExpired": {
+    "zh-TW": "這筆已超過保留期限，不能還原",
+    "en-US": "This record is past its retention period and cannot be restored",
+    "th": "ระเบียนนี้เกินระยะเวลาเก็บแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Bản ghi này đã quá thời hạn giữ nên không thể khôi phục"
+  },
+  "RestoreIncomplete": {
+    "zh-TW": "這批資料有一部分已永久清除，不能還原",
+    "en-US": "Part of this deleted data has been permanently removed, so it cannot be restored",
+    "th": "ข้อมูลชุดนี้บางส่วนถูกลบถาวรแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Một phần dữ liệu này đã bị xóa vĩnh viễn nên không thể khôi phục"
+  },
+  "RestoreAlready": {
+    "zh-TW": "這筆已經還原過了",
+    "en-US": "This record has already been restored",
+    "th": "ระเบียนนี้ถูกกู้คืนไปแล้ว",
+    "vi": "Bản ghi này đã được khôi phục rồi"
+  },
+  "RestoreReversed": {
+    "zh-TW": "這張單據已被沖銷，不能還原",
+    "en-US": "This document has been reversed and cannot be restored",
+    "th": "เอกสารนี้ถูกกลับรายการแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Chứng từ này đã bị đảo nên không thể khôi phục"
+  },
+  "RestoreUpstreamCancelled": {
+    "zh-TW": "來源單據「{0}」已取消，不能還原",
+    "en-US": "The source document \"{0}\" has been cancelled, so this cannot be restored",
+    "th": "เอกสารต้นทาง \"{0}\" ถูกยกเลิกแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Chứng từ nguồn \"{0}\" đã bị hủy nên không thể khôi phục"
+  },
+  "RestoreUpstreamCancelledHidden": {
+    "zh-TW": "來源單據裡，有一筆你沒有權限查看的資料已取消，不能還原",
+    "en-US": "A source document you do not have permission to view has been cancelled, so this cannot be restored",
+    "th": "เอกสารต้นทางที่คุณไม่มีสิทธิ์ดูถูกยกเลิกแล้ว จึงกู้คืนไม่ได้",
+    "vi": "Một chứng từ nguồn mà bạn không có quyền xem đã bị hủy nên không thể khôi phục"
+  },
+  "RestoreStateLocked": {
+    "zh-TW": "此狀態的單據不可還原",
+    "en-US": "Records in this status cannot be restored",
+    "th": "เอกสารในสถานะนี้กู้คืนไม่ได้",
+    "vi": "Chứng từ ở trạng thái này không thể khôi phục"
+  },
+  "RestoreStateEditReferenced": {
+    "zh-TW": "會一起還原的記錄裡，有你所在的群組目前不能修改的，不能還原",
+    "en-US": "Some records that would be restored along with this one cannot be changed by your groups right now, so it cannot be restored",
+    "th": "มีระเบียนที่จะถูกกู้คืนไปด้วยซึ่งกลุ่มของคุณแก้ไขไม่ได้ในตอนนี้ จึงกู้คืนไม่ได้",
+    "vi": "Có bản ghi sẽ được khôi phục theo mà nhóm của bạn hiện không thể sửa, nên không thể khôi phục"
+  },
+  "RestoreLockedReferenced": {
+    "zh-TW": "會一起還原的記錄裡，有處於唯讀狀態的單據，不能還原",
+    "en-US": "A document that would be restored along with this one is read-only, so it cannot be restored",
+    "th": "มีเอกสารสถานะอ่านอย่างเดียวที่จะถูกกู้คืนไปด้วย จึงกู้คืนไม่ได้",
+    "vi": "Có chứng từ ở trạng thái chỉ đọc sẽ được khôi phục theo nên không thể khôi phục"
+  },
+  "RestoreBookedReferenced": {
+    "zh-TW": "會一起還原的記錄裡，有已記帳的單據，不能還原",
+    "en-US": "A document that would be restored along with this one is posted, so it cannot be restored",
+    "th": "มีเอกสารที่ลงบัญชีแล้วที่จะถูกกู้คืนไปด้วย จึงกู้คืนไม่ได้",
+    "vi": "Có chứng từ đã ghi sổ sẽ được khôi phục theo nên không thể khôi phục"
+  },
+  "RestoreBooked": {
+    "zh-TW": "這筆記錄已經產生連動記錄（已記帳），不能還原",
+    "en-US": "This record has already generated linked records (posted), so it cannot be restored",
+    "th": "ระเบียนนี้สร้างระเบียนที่เชื่อมโยงแล้ว (ลงบัญชีแล้ว) จึงกู้คืนไม่ได้",
+    "vi": "Bản ghi này đã tạo bản ghi liên kết (đã ghi sổ) nên không thể khôi phục"
+  },
+  "RelinkGone": {
+    "zh-TW": "這筆記錄或欄位已經不在，或欄位改指向別的模組",
+    "en-US": "The record or field no longer exists, or the field now points to another module",
+    "th": "ระเบียนหรือฟิลด์นี้ไม่มีแล้ว หรือฟิลด์ชี้ไปยังโมดูลอื่น",
+    "vi": "Bản ghi hoặc trường không còn, hoặc trường nay trỏ tới mô-đun khác"
+  },
+  "RelinkOccupied": {
+    "zh-TW": "這個欄位已經改成別的值",
+    "en-US": "This field now has another value",
+    "th": "ฟิลด์นี้ถูกเปลี่ยนเป็นค่าอื่นแล้ว",
+    "vi": "Trường này đã được đổi sang giá trị khác"
+  },
+  "RelinkFailed": {
+    "zh-TW": "沒有接回，請自行重新選取",
+    "en-US": "It was not reconnected. Please select it again",
+    "th": "ไม่ได้เชื่อมกลับ โปรดเลือกใหม่ด้วยตนเอง",
+    "vi": "Chưa nối lại được, vui lòng tự chọn lại"
+  }
+}

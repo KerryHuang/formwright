@@ -74,7 +74,8 @@ public class ApprovalBackstopStage(
             var before = e.BeforeValues is null ? new Dictionary<string, JsonElement?>() : RecordValueProcessor.Parse(e.BeforeValues);
             var after = RecordValueProcessor.Parse(e.AfterValues);
             var changed = before.Keys.Union(after.Keys).Where(k => Raw(before, k) != Raw(after, k)).ToList();
-            var deleted = e.AfterDeleted && !e.BeforeDeleted;
+            // 刪除與還原（已刪 → 未刪，值不變）都是整筆的變動（階段 5 設計 §8.3 第 2 點）
+            var deleted = e.Kind == JournalKind.Modified && e.AfterDeleted != e.BeforeDeleted;
 
             if (headersOf.TryGetValue(e.RecordId, out var headers) && headers.FirstOrDefault(inApproval.Contains) is var header and > 0
                 && (deleted || changed.Count > 0 || e.Kind == JournalKind.Added))
@@ -173,7 +174,7 @@ public class ApprovalBackstopStage(
                     : ((await records.ListByIdsAsync(parent.Id, [headerId], ct)).FirstOrDefault()?.ValuesJson is { } v ? (v, v) : (null, null));
                 if (hb is not null && ha is not null && parentLock.IsLockedState(pwf.StateOf(RecordValueProcessor.Parse(hb))))
                     result = (parentLock.IsLockedState(pwf.StateOf(RecordValueProcessor.Parse(ha))) ? null : UnlockBoundary(pwf, parentLock, headerId),
-                        header is { AfterDeleted: true, BeforeDeleted: false });
+                        header is not null && header.AfterDeleted != header.BeforeDeleted);
             }
             return headerStates[headerId] = result;
         }
@@ -227,7 +228,7 @@ public class ApprovalBackstopStage(
                 var boundary = hs.Boundary;
                 var row = boundary is { } upTo ? Effective(e.RecordId, upTo) : e;
                 if (row is null || row.Silent) continue;
-                if (row.Kind == JournalKind.Added || (row.AfterDeleted && !row.BeforeDeleted)
+                if (row.Kind == JournalKind.Added || row.AfterDeleted != row.BeforeDeleted
                     || (row.BeforeValues is not null && DetailValuesChanged(module, row, skipComputed: boundary is not null)))
                     return await SeenAsync(p.Module, headerId, ct) is not null && await gate.OpenForMessageAsync(module, ct) is not null
                         ? ServiceResult.Invalid($"details.{module.Key}", ApprovalMessages.FieldLocked(module.NameI18n)) : HiddenReason.Conflict();

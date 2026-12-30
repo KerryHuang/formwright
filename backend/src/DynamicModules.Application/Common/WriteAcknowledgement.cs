@@ -17,6 +17,9 @@ public sealed class WriteAcknowledgement
             if (!string.IsNullOrWhiteSpace(k)) _keys.Add(k.Trim());
     }
 
+    /// <summary>不沿用請求帶來的確認（還原後自動接回參照時）。</summary>
+    public void Clear() => _keys.Clear();
+
     public void AddHeader(string? header) => Add(header?.Split(','));
 }
 

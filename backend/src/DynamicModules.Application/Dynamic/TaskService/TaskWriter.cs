@@ -157,15 +157,40 @@ public sealed class TaskWriter(ICurrentUser user, IBusinessTime time, ITaskRepos
     /// 系統取消（記錄刪除、規則條件不再成立）；只有條件不成立的取消才能由規則恢復。條件不成立的父任務連帶取消未完成的子任務；
     /// 記錄刪除不連動（ST-T6）：子任務掛同一筆記錄，由 <see cref="TaskRecordStage"/> 逐筆以 recordDeleted 取消、不設 CancelledByParent。
     /// </summary>
-    public async Task CancelBySystemAsync(TaskItem task, string systemEvent, CancellationToken ct)
+    /// <param name="deleteBatchId">記錄刪除時的刪除批次：還原時據此認出是哪一次刪除取消的（<see cref="RestoreByRecordAsync"/>）。</param>
+    public async Task CancelBySystemAsync(TaskItem task, string systemEvent, CancellationToken ct, long? deleteBatchId = null)
     {
         if (!task.IsOpen) return;
         var from = task.Status;
-        ChangeStatus(task, TaskItemStatus.Cancelled, null, systemEvent);
+        var data = new Dictionary<string, object?> { ["from"] = StatusText(from), ["to"] = StatusText(TaskItemStatus.Cancelled) };
+        if (deleteBatchId is { } batch) data[DeleteBatchKey] = batch;
+        SetStatus(task, TaskItemStatus.Cancelled, null, systemEvent, data);
         task.CancelledByRule = systemEvent == TaskSystemEvents.ConditionUnmet;
         Touch(task, null);
         if (systemEvent != TaskSystemEvents.RecordDeleted && task.ParentTaskId is null)
             CascadeToChildren(task, await tasks.ListChildrenAsync(task.Id, ct), from, null, null);
+    }
+
+    private const string DeleteBatchKey = "deleteBatchId";
+
+    /// <summary>
+    /// 記錄還原（階段 5 設計 §8.3、U-13）：最後一次改狀態就是這個刪除批次的取消時，改回當時記下的原狀態；負責人與到期日不變。
+    /// 刪除後被人改過狀態、刪除前就已結束、沒有原狀態可查的都不動。父、子任務各自照自己的記錄改回，不走父子連動。
+    /// </summary>
+    public async Task RestoreByRecordAsync(TaskItem task, long deleteBatchId, CancellationToken ct)
+    {
+        if (task.Status != TaskItemStatus.Cancelled) return;
+        // 改狀態的系統記錄都帶 to；只有負責人、日期也帶 from／to，值不是狀態，所以依事件代號認
+        var last = (await tasks.ListCommentsAsync(task.Id, ct)).Where(c => c.SystemEvent is TaskSystemEvents.StatusChanged or TaskSystemEvents.ConditionUnmet
+            or TaskSystemEvents.ConditionRestored or TaskSystemEvents.RecordDeleted or TaskSystemEvents.RecordRestored or TaskSystemEvents.BySubtask
+            or TaskSystemEvents.ByParent).MaxBy(c => c.Id);
+        if (last is not { SystemEvent: TaskSystemEvents.RecordDeleted, SystemData: { } json }) return;
+        using var data = JsonDocument.Parse(json);
+        if (!data.RootElement.TryGetProperty(DeleteBatchKey, out var batch) || batch.GetInt64() != deleteBatchId
+            || !data.RootElement.TryGetProperty("from", out var from)
+            || Enum.GetValues<TaskItemStatus>().Where(s => IsOpen(s) && StatusText(s) == from.GetString()).Cast<TaskItemStatus?>().FirstOrDefault() is not { } status) return;
+        ChangeStatus(task, status, null, TaskSystemEvents.RecordRestored);
+        Touch(task, null);
     }
 
     /// <summary>規則條件恢復成立：把規則取消的任務改回待辦，因它取消的子任務一併恢復成待辦。</summary>

@@ -32,13 +32,16 @@ public partial class EffectApplier(
     Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies,
     ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability, RequestLocale locale,
     MatchDisclosure disclosure, WorkCalendarService.FormulaEnvSource envs, References.LookupReader lookups, IEventRepository events,
-    Common.Visibility.IRecordGate gate)
+    Common.Visibility.IRecordGate gate, IRecordDeleteBatchRepository deleteBatches, TimeProvider clock)
 {
     private IEventFactRepository Facts => facts;
     // 給 EffectApplier.Lines.cs（s3c K-01、K-02）用
     private References.LookupReader Lookups => lookups;
     private MatchDisclosure Disclosure => disclosure;
     private IPolicyReader Policies => policies;
+    private IRecordDeleteBatchRepository DeleteBatches => deleteBatches;
+    private TimeProvider Clock => clock;
+    private IUnitOfWork Uow => uow;
     // 給 EffectApplier.Allocation.cs（s2g4 claim／release）用：主建構式參數只在宣告它的這一段可見
     private IRecordRepository Records => records;
     private IModuleRepository Modules => modules;

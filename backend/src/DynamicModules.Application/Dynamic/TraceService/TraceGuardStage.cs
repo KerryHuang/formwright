@@ -15,6 +15,7 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// - 下游擋上游：表頭轉到取消類而它或明細列有未取消的下游 → 409；刪除記錄或明細列而有任何下游（含已取消的）→ 409。
 /// - 上游擋下游：直接上游處於鎖定下游（locksDownstream）的狀態時，下游轉到取消類、刪除、追溯欄位改掛、建立分錄沖銷 → 409。
 ///   下游原本就在取消類狀態時，取消與刪除不再改變任何量，放行。
+/// - 還原已刪除的記錄（階段 5 設計 §8.3 第 8 點）：直接上游已取消或鎖定下游 → 409；自己在取消類時不占數量，放行。
 /// 判斷不看操作者權限；訊息依權限過濾（<see cref="TraceMessages"/>）。沒有相關寫入時不載入追溯拓撲。
 /// </summary>
 public sealed class TraceGuardStage(
@@ -39,6 +40,11 @@ public sealed class TraceGuardStage(
             }
             var before = RecordValueProcessor.Parse(e.BeforeValues);
             var after = RecordValueProcessor.Parse(e.AfterValues);
+            if (e.BeforeDeleted && !e.AfterDeleted)
+            {
+                if (await RestoredAsync(module, after, ct) is { } restored) return restored;
+                continue;
+            }
             if (!e.BeforeDeleted && e.AfterDeleted)
             {
                 if (await DeletedAsync(e, module, before, ct) is { } deleted) return deleted;
@@ -99,23 +105,39 @@ public sealed class TraceGuardStage(
         var down = await graph.DownstreamAsync(record, module, ct);
         if (down.Count > 0) return ServiceResult.Conflict(await messages.DownstreamExistsDeleteAsync(down, ct));
 
-        // 下游原本就在取消類（明細列看表頭寫入前的狀態）：刪除不改變任何量，放行
-        var holders = new List<(Module Module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> Values)> { (module, before) };
+        var locked = (await UpstreamOfRowAsync(module, before, ct)).Where(Locked).ToList();
+        return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
+    }
+
+    private async Task<ServiceResult?> RestoredAsync(Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values, CancellationToken ct)
+    {
+        var upstream = await UpstreamOfRowAsync(module, values, ct);
+        if (upstream.Where(d => d.Cancelled).ToList() is { Count: > 0 } cancelled)
+            return ServiceResult.Conflict(await messages.UpstreamCancelledAsync(cancelled, ct), MessageText.RestoreUpstreamCancelled);
+        var locked = upstream.Where(Locked).ToList();
+        return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
+    }
+
+    /// <summary>
+    /// 刪除或還原的這一筆（明細列連同它的表頭）的直接上游；下游原本就在取消類（明細列看表頭寫入前的狀態）時刪除、還原不改變任何量，回空集合。
+    /// </summary>
+    private async Task<IReadOnlyList<TraceDoc>> UpstreamOfRowAsync(
+        Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values, CancellationToken ct)
+    {
+        var holders = new List<(Module Module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> Values)> { (module, values) };
         if (ModuleRelations.DetailFieldOf(module) is { } parent)
         {
-            if (ConversionLedger.NumberOf(before, parent.Key) is { } headerId && await HeaderBeforeAsync((long)headerId, ct) is { } header)
+            if (ConversionLedger.NumberOf(values, parent.Key) is { } headerId && await HeaderBeforeAsync((long)headerId, ct) is { } header)
             {
-                if (header.Module.Workflow?.IsCancelled(header.Values) == true) return null;
+                if (header.Module.Workflow?.IsCancelled(header.Values) == true) return [];
                 holders.Add(header);
             }
         }
-        else if (module.Workflow?.IsCancelled(before) == true) return null;
+        else if (module.Workflow?.IsCancelled(values) == true) return [];
 
-        var locked = new List<TraceDoc>();
-        foreach (var (m, v) in holders)
-            locked.AddRange((await graph.UpstreamAsync(m, v, null, withRows: false, ct)).Where(Locked));
-        locked = locked.DistinctBy(d => d.Record.Id).ToList();
-        return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
+        var found = new List<TraceDoc>();
+        foreach (var (m, v) in holders) found.AddRange(await graph.UpstreamAsync(m, v, null, withRows: false, ct));
+        return found.DistinctBy(d => d.Record.Id).ToList();
     }
 
     /// <summary>改掛：追溯欄位從指向鎖定上游的列改成別的值或清空。改成指向鎖定上游不擋。</summary>

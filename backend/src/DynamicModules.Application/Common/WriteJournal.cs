@@ -45,6 +45,14 @@ public interface IWriteJournal
     /// <summary>這個物件是否被標為靜默。只看，不消耗。</summary>
     bool IsMarkedSilent(object trackedRecord);
 
+    /// <summary>
+    /// 這筆記錄在本請求內的寫入不觸發事件（已刪除記錄還原、接回參照，階段 5 設計 D-21）。只有 <c>EventStage</c> 看它，期間鎖、簽核、追溯等後盾照常檢查；
+    /// 標記在記錄編號上，整個請求有效，同一筆的多次寫入合併後仍不觸發。
+    /// </summary>
+    void SuppressEvents(long recordId);
+
+    bool EventsSuppressed(long recordId);
+
     /// <summary>清空日誌與靜默標記：同一個 scope 連續送多個獨立請求時（Demo 產生器），每個請求開始前呼叫，後面的階段才不會重播前一個請求的項目。</summary>
     void Clear();
 
@@ -65,6 +73,7 @@ public sealed class WriteJournal : IWriteJournal
 {
     private readonly List<JournalEntry> _entries = [];
     private readonly HashSet<object> _silent = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<long> _noEvents = [];
 
     public IReadOnlyList<JournalEntry> Entries => _entries;
 
@@ -88,6 +97,10 @@ public sealed class WriteJournal : IWriteJournal
 
     public void ClearSilent(object trackedRecord) => _silent.Remove(trackedRecord);
 
+    public void SuppressEvents(long recordId) => _noEvents.Add(recordId);
+
+    public bool EventsSuppressed(long recordId) => _noEvents.Contains(recordId);
+
     public int Checkpoint => _entries.Count;
 
     public void RollbackTo(int checkpoint)
@@ -102,6 +115,7 @@ public sealed class WriteJournal : IWriteJournal
     {
         _entries.Clear();
         _silent.Clear();
+        _noEvents.Clear();
         InputSeqEnd = 0;
         Generation++;
         DataVersion++;

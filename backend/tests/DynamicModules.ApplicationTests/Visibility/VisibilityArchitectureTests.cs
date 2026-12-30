@@ -162,6 +162,10 @@ public class VisibilityArchitectureTests
         Assert.Equal([
             // 呼叫的檔案在 record-repository-files.txt
             $"{nameof(IDeletionRepository)}.{nameof(IDeletionRepository.ListRecordsWithKeysAsync)}",
+            // 已刪除記錄的批次與成員：呼叫的檔案都在 Dynamic/RecordService/Deleted，給人看的值經 RecordGate 的 ByIdsWithDeletedAsync
+            $"{nameof(IRecordDeleteBatchRepository)}.{nameof(IRecordDeleteBatchRepository.ListAnyAsync)}",
+            $"{nameof(IRecordDeleteBatchRepository)}.{nameof(IRecordDeleteBatchRepository.ListAsync)}",
+            $"{nameof(IRecordDeleteBatchRepository)}.{nameof(IRecordDeleteBatchRepository.ListMembersAsync)}",
             // 只有報表執行用（下一條斷言），隨 ReportRunner.cs 在 U5 遷移
             $"{nameof(IReportQueryRepository)}.{nameof(IReportQueryRepository.ListNarrowedAsync)}",
         ], found.Order(StringComparer.Ordinal));

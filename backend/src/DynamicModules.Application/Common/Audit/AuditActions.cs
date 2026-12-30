@@ -19,9 +19,9 @@ public static class AuditActions
     }
 
     public const string Auth = "auth", User = "user", Group = "group", Permission = "permission", Policy = "policy", Org = "org",
-        Design = "design", App = "app", Ops = "ops", Mcp = "mcp", Locale = "locale";
+        Design = "design", App = "app", Ops = "ops", Mcp = "mcp", Locale = "locale", Record = "record";
 
-    public static readonly IReadOnlyList<string> Groups = [Auth, User, Group, Permission, Policy, Org, Design, App, Ops, Mcp, Locale];
+    public static readonly IReadOnlyList<string> Groups = [Auth, User, Group, Permission, Policy, Org, Design, App, Ops, Mcp, Locale, Record];
 
     private const AuditRiskLevel R = AuditRiskLevel.Read, W = AuditRiskLevel.Write, H = AuditRiskLevel.HighRisk;
 
@@ -156,6 +156,9 @@ public static class AuditActions
         new("app.groupMap", App, H),
         // 計畫排程（s4p4 K-07）：開關、時間與執行身分
         new("plan.schedule", App, W),
+        // 記錄的刪除與還原（階段 5 設計 D-24、U-19）：目標只記模組代號與記錄編號，不記標題；MCP 刪除另記 mcp.deleteRecord
+        new("record.delete", Record, W),
+        new("record.restore", Record, W),
         // 維運
         new("ops.retention.purge", Ops, W),
         new("healthCheck.update", Ops, W),

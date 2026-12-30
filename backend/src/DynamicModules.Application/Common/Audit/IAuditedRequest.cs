@@ -40,5 +40,7 @@ public static class AuditTargets
         // hr0 核心工作日曆
         WorkSchedule = "workSchedule", WorkCalendar = "workCalendar",
         // s4p4 計畫的排程設定
-        Plan = "plan";
+        Plan = "plan",
+        // 階段 5 v3 刪除與還原
+        Record = "record";
 }

@@ -48,7 +48,7 @@ public class EventStage(
             if (round > 0 && await amendmentStage.ProcessAsync(merged, ct) is { } amendFailed) return amendFailed;
             foreach (var entry in merged)
             {
-                if (entry.Silent || entry.AfterDeleted) continue;
+                if (entry.Silent || entry.AfterDeleted || journal.EventsSuppressed(entry.RecordId)) continue;
                 if (!eventsByModule.TryGetValue(entry.ModuleId, out var list))
                 {
                     list = await events.ListActiveBySourceAsync(entry.ModuleId, ct);

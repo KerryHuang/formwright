@@ -24,6 +24,8 @@ public class RecordHistoryWriter(
 
     public void Deleted(Record r) => Add(r, RecordHistoryOperation.Delete, null, null, null);
 
+    public void Restored(Record r) => Add(r, RecordHistoryOperation.Restore, null, null, null);
+
     /// <summary>
     /// 註記列（s2e §4.14 補連動）：沒有欄位、NewValue 是 JSON 字串（事件代號）；來由與操作識別取目前的 <see cref="HistoryCause"/>，
     /// 呼叫端要先 Enter 一個 catchUp 來由。
