@@ -96,6 +96,7 @@ ApplicationTests.Dynamic.Demo.BoardDemoSeedTests	1	demo-a
 ApplicationTests.Dynamic.Demo.BoardReadTimeoutTests	1.5	demo-a
 ApplicationTests.Dynamic.Demo.CampaignTaskScenarioTests	1	demo-a
 ApplicationTests.Dynamic.Demo.CrmScenarioTests	1	demo-a
+ApplicationTests.Dynamic.Demo.DeletedRecordsDemoTests	4	demo-a
 ApplicationTests.Dynamic.Demo.DemoDashboardsTests	2	demo-a
 ApplicationTests.Dynamic.Demo.DemoDrawingsTests	0
 ApplicationTests.Dynamic.Demo.DemoGenerationNewYearsTests	740

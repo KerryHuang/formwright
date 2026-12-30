@@ -51,6 +51,9 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         // 帶公司抬頭的報價單範本（階段 5 設計 §11.5）；沒設公司識別的站印出來抬頭是空的
         failed = await DemoBrand.AddQuoteTemplateAsync(context!, ct);
         if (failed is not null) return failed;
+        // 已刪除的記錄（階段 5 設計 §8.7）：可以還原與還原被擋的各一種
+        failed = await DemoDeletedRecords.ApplyAsync(context!, ct);
+        if (failed is not null) return failed;
         // 庫存月結的初始鎖定（s3b2）：所有庫存單據都產生完之後才鎖，鎖定的月份以前不能再寫入
         failed = await DemoPeriodLocks.ApplyAsync(context!, ct);
         if (failed is not null) return failed;
