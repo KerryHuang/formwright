@@ -4,7 +4,6 @@ using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
-using DynamicModules.Domain.FieldTypes.Handlers;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -60,12 +59,9 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             var rowsScope = (parentScope ?? p.RowsScope(parent)).UnderParent(parentField);
             var keys = KeysOf(parents);
             // 單一上層照舊用單鍵查詢
-            var rows = level.Action == PermissionAction.Read
-                ? level.Loss.Rows(keys is [var scoped]
-                    ? await records.ListByRefInScopeAsync(parentField.Id, scoped, rowsScope, ct)
-                    : await records.ListByRefKeysInScopeAsync(parentField.Id, keys, rowsScope, ct))
-                : await RowsAsync(parentField, keys, ct);
-            var owners = OwnersOf(parents, parentField, rows);
+            var (rows, owners) = Split(level.Action != PermissionAction.Read ? await MatchesAsync(parentField, keys, ct)
+                : keys is [var scoped] ? As(scoped, level.Loss.Rows(await records.ListByRefInScopeAsync(parentField.Id, scoped, rowsScope, ct)))
+                : level.Loss.Rows(await records.ListByRefKeysInScopeAsync(parentField.Id, keys, rowsScope, ct)));
             var refs = level.ReferenceAccess is null
                 ? await resolver.ResolveAsync(child, p, rows, ct)
                 : await resolver.ResolveAsync(child, p, rows, level.ReferenceAccess, ct);
@@ -94,17 +90,14 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
     private static List<string> KeysOf(IReadOnlyList<Record> parents) => parents.Select(x => x.Id.ToString(CultureInfo.InvariantCulture)).ToList();
 
     /// <summary>指向這些上層列的明細列（不套範圍；寫入回應與編輯等級用）。</summary>
-    private Task<IReadOnlyList<Record>> RowsAsync(Field parentField, List<string> keys, CancellationToken ct) =>
-        keys is [var only] ? records.ListByRefAsync(parentField.Id, only, ct) : records.ListByRefKeysAsync(parentField.Id, keys, ct);
+    private async Task<IReadOnlyList<RefMatch>> MatchesAsync(Field parentField, List<string> keys, CancellationToken ct) =>
+        keys is [var only] ? As(only, await records.ListByRefAsync(parentField.Id, only, ct)) : await records.ListByRefKeyMatchesAsync(parentField.Id, keys, ct);
 
-    /// <summary>明細列 Id → 它所屬的上層列 Id（依明細欄位的值）。</summary>
-    private static Dictionary<long, long> OwnersOf(IReadOnlyList<Record> parents, Field parentField, IReadOnlyList<Record> rows)
-    {
-        if (parents is [var only]) return rows.ToDictionary(r => r.Id, _ => only.Id);
-        var byKey = parents.ToDictionary(x => x.Id.ToString(CultureInfo.InvariantCulture), x => x.Id);
-        return rows.ToDictionary(r => r.Id,
-            r => byKey[ReferenceHandler.KeyOf(RecordValueProcessor.Parse(r.ValuesJson)[parentField.Key]!.Value)!]);
-    }
+    private static List<RefMatch> As(string key, IReadOnlyList<Record> rows) => rows.Select(r => new RefMatch(r, key)).ToList();
+
+    /// <summary>明細列，與每列所屬的上層列 Id：照索引命中的鍵，不看保存值（和逐列單鍵查詢的歸屬相同）。</summary>
+    private static (List<Record> Rows, Dictionary<long, long> Owners) Split(IReadOnlyList<RefMatch> matches) =>
+        (matches.Select(m => m.Record).ToList(), matches.ToDictionary(m => m.Record.Id, m => long.Parse(m.RefKey, CultureInfo.InvariantCulture)));
 
     /// <summary>規則唯讀（審查建議 4）：每一列以它的保存值算規則，被唯讀的履約欄位不開放，同人工輸入寫入路徑。</summary>
     private async Task<Func<Record, IReadOnlyList<string>, IReadOnlyList<string>>> RuleReadOnlyAsync(Module child, CancellationToken ct)
@@ -157,8 +150,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
         {
             if ((await guard.AuthorizeDetailAsync(parent, child, PermissionAction.Edit, ct)).Permissions is not { } p) continue;
             var parentField = ModuleRelations.DetailFieldOf(child)!;
-            var rows = await RowsAsync(parentField, KeysOf(parents), ct);
-            var owners = OwnersOf(parents, parentField, rows);
+            var (rows, owners) = Split(await MatchesAsync(parentField, KeysOf(parents), ct));
             var parentValues = parents.ToDictionary(x => x.Id, x => RecordValueProcessor.Parse(x.ValuesJson));
             if (await ManualTraceFieldsAsync(child, p, rows,
                     r => stateLocked || parent.Workflow?.IsLocked(parentValues[owners[r.Id]]) == true, ct) is { } manual

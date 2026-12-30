@@ -28,7 +28,7 @@ public partial class ScopedReadRaceTests
     /// all（不限）、own（建立者，H 是業務的、L 與 S 是管理員建的）、field（記錄主體欄位，H 的負責人是業務）。
     /// 另建一筆 M 的記錄（業務的）當「錯指別的模組」的誘餌。
     /// </summary>
-    private async Task<SubRig> SubLineRigAsync(string scope)
+    private async Task<SubRig> SubLineRigAsync(string scope, bool secondLine = false)
     {
         await OpenAsync();
         var (head, line, sub, main) = (await CreateModule(_admin), await CreateModule(_admin), await CreateModule(_admin), await CreateModule(_admin));
@@ -58,16 +58,17 @@ public partial class ScopedReadRaceTests
             };
         });
         var (headTitle, lineTitle, subTitle, mainTitle) = (await TitleKey(_admin, head), await TitleKey(_admin, line), await TitleKey(_admin, sub), await TitleKey(_admin, main));
+        object LineRow(string lineName, string subName) => new
+        {
+            values = new Dictionary<string, object> { [lineTitle] = lineName },
+            details = new Dictionary<string, object[]> { [sub] = [new { values = new Dictionary<string, object> { [subTitle] = subName, [price.Key!] = 98765 } }] }
+        };
         var created = JsonDocument.Parse(await Body(await _admin.PostAsJsonAsync($"{Base}/modules/{head}/records", new
         {
             values = new Dictionary<string, object> { [headTitle] = "來源單", [subject.Key!] = scope == "field" ? Sales : "admin" },
             details = new Dictionary<string, object[]>
             {
-                [line] = [new
-                {
-                    values = new Dictionary<string, object> { [lineTitle] = "中層明細" },
-                    details = new Dictionary<string, object[]> { [sub] = [new { values = new Dictionary<string, object> { [subTitle] = "子表列", [price.Key!] = 98765 } }] }
-                }]
+                [line] = secondLine ? [LineRow("中層明細", "子表列"), LineRow("第二明細", "第二子表列")] : [LineRow("中層明細", "子表列")]
             }
         }), HttpStatusCode.Created)).RootElement;
         var headId = created.GetProperty("id").GetInt64();
@@ -318,6 +319,37 @@ public partial class ScopedReadRaceTests
         var body = await res.Content.ReadAsStringAsync();
         _app.AfterScopeCheck.Should().BeNull("兩個掛鉤都要觸發（讀表頭、讀明細）");
         res.StatusCode.Should().Be(HttpStatusCode.NotFound, "明細在表頭移出範圍時被排除，不回缺明細的單據：" + body);
+    }
+
+    /// <summary>#589：兩列以上的子表走批次帶範圍查詢，每列只拿到自己的子表；讀子表時上層移出範圍要回報，不回缺子表的單據。</summary>
+    [Theory]
+    [InlineData("own")]
+    [InlineData("field")]
+    public async Task Issue589_Record_moved_out_and_back_while_reading_sub_lines_is_not_found(string scope)
+    {
+        var r = await SubLineRigAsync(scope, secondLine: true);
+        var subTitle = await TitleKey(_admin, r.Sub);
+        JsonDocument.Parse(await Body(await _sales.GetAsync($"{Base}/records/{r.HeadId}"), HttpStatusCode.OK)).RootElement
+            .GetProperty("details").GetProperty(r.Line).EnumerateArray()
+            .Select(l => string.Join(",", l.GetProperty("details").GetProperty(r.Sub).EnumerateArray().Select(s => s.GetProperty("values").GetProperty(subTitle).GetString())))
+            .Should().Equal(["子表列", "第二子表列"], "對照：每列只拿到自己的子表");
+
+        void SetSubject(string user)
+        {
+            if (scope == "own") SetOwner(r.HeadId, user);
+            else SetUser(r.HeadId, r.Subject.Key, r.Subject.Id, user);
+        }
+        _app.HookMethods = [nameof(IRecordRepository.ListByRefInScopeAsync)];
+        _app.AfterScopeCheck = (r.HeadId, () =>
+        {
+            SetSubject("admin");   // 明細列已讀完，接著讀子表時表頭不在範圍內
+            _app.HookMethods = [nameof(IRecordRepository.ListByRefKeysInScopeAsync)];
+            _app.AfterScopeCheck = (r.LineId, () => SetSubject(Sales));
+        });
+        var res = await _sales.GetAsync($"{Base}/records/{r.HeadId}");
+        var body = await res.Content.ReadAsStringAsync();
+        _app.AfterScopeCheck.Should().BeNull("兩個掛鉤都要觸發（讀明細、讀子表）");
+        res.StatusCode.Should().Be(HttpStatusCode.NotFound, "子表在表頭移出範圍時被排除，不回缺子表的單據：" + body);
     }
 
     [Fact]

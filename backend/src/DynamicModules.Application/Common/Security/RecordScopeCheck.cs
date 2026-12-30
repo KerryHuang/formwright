@@ -95,4 +95,10 @@ public sealed class ScopeLoss
         if (scoped.AnyOutside) Lost = true;
         return scoped.Rows;
     }
+
+    public IReadOnlyList<RefMatch> Rows(ScopedMatches scoped)
+    {
+        if (scoped.AnyOutside) Lost = true;
+        return scoped.Matches;
+    }
 }

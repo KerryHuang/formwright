@@ -80,8 +80,13 @@ public interface IRecordRepository
     Task<ScopedRows> ListByRefInScopeAsync(long fieldId, string refKey, RecordScope scope, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值在 refKeys 之中、未刪除的記錄（追蹤中、不套資料範圍、依 Id 遞增），一次查多個鍵（轉換帳本的明細追溯）。</summary>
     Task<IReadOnlyList<Record>> ListByRefKeysAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct);
-    /// <summary>同 <see cref="ListByRefInScopeAsync"/>，一次查多個鍵（讀多筆明細列底下的子表列，#589）。</summary>
-    Task<ScopedRows> ListByRefKeysInScopeAsync(long fieldId, IReadOnlyCollection<string> refKeys, RecordScope scope, CancellationToken ct);
+    /// <summary>
+    /// <see cref="ListByRefKeysAsync"/> 但每列附實際命中的索引鍵（#589）：判斷一列屬於哪個鍵用它，不用保存值猜——兩者不一致時，結果和逐鍵查詢相同。
+    /// 一列只回一次。
+    /// </summary>
+    Task<IReadOnlyList<RefMatch>> ListByRefKeyMatchesAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct);
+    /// <summary><see cref="ListByRefInScopeAsync"/> 的多鍵版（#589），每列附命中的索引鍵。</summary>
+    Task<ScopedMatches> ListByRefKeysInScopeAsync(long fieldId, IReadOnlyCollection<string> refKeys, RecordScope scope, CancellationToken ct);
     /// <summary>模組裡參照欄位有值（有索引列）的未刪除記錄數。</summary>
     Task<int> CountByRefFieldAsync(long moduleId, long fieldId, CancellationToken ct);
     /// <summary>明細欄位 detailFieldId 指向 parentKey 的明細列 Id（含已刪除：軟刪除不清索引），供讀歷程。</summary>
@@ -142,6 +147,12 @@ public record RecordValues(long Id, string ValuesJson);
 
 /// <summary>同一次查詢讀到的範圍內記錄，與有沒有被範圍排除的記錄（見 <see cref="IRecordRepository.ListByRefInScopeAsync"/>）。</summary>
 public sealed record ScopedRows(IReadOnlyList<Record> Rows, bool AnyOutside);
+
+/// <summary>依參照索引查到的一列與它命中的索引鍵。</summary>
+public sealed record RefMatch(Record Record, string RefKey);
+
+/// <summary><see cref="ScopedRows"/> 的多鍵版。</summary>
+public sealed record ScopedMatches(IReadOnlyList<RefMatch> Matches, bool AnyOutside);
 
 /// <summary>記錄的 Id、值，與同一次查詢讀到的「有沒有進行中的簽核」（見 <see cref="IRecordRepository.ListInScopeWithPendingAsync"/>）。</summary>
 public sealed record RecordWithPending(long Id, string ValuesJson, bool PendingApproval);

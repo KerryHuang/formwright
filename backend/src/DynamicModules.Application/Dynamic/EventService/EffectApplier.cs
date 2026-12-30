@@ -352,13 +352,11 @@ public partial class EffectApplier(
     private async Task<HashSet<string>> TracedAsync(Module target, long traceFieldId, IReadOnlyList<Record> lines, CancellationToken ct)
     {
         if (lines.Count == 0) return [];
-        var key = target.Blocks.SelectMany(b => b.Fields).First(f => f.Id == traceFieldId).Key;
-        var found = await records.ListByRefKeysAsync(traceFieldId, lines.Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList(), ct);
-        return found.Where(r => !r.DeleteFlag && r.ModuleId == target.Id)
-            .Select(r => RecordValueProcessor.Parse(r.ValuesJson))
-            .Where(v => target.Workflow?.IsCancelled(v) != true)
-            .Select(v => v.GetValueOrDefault(key) is { } value ? Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(value) : null)
-            .OfType<string>().ToHashSet();
+        var found = await records.ListByRefKeyMatchesAsync(traceFieldId, lines.Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList(), ct);
+        // 指向哪一列看索引命中的鍵，不看保存值（和逐列單鍵查詢相同）
+        return found.Where(m => !m.Record.DeleteFlag && m.Record.ModuleId == target.Id
+                && target.Workflow?.IsCancelled(RecordValueProcessor.Parse(m.Record.ValuesJson)) != true)
+            .Select(m => m.RefKey).ToHashSet();
     }
 
     /// <summary>逐列條件判斷不到的一列：Seq 是列次，Where 是第一個判斷不到的條件。</summary>

@@ -89,6 +89,8 @@ public sealed class ScopeHookApp : TestApp
             if (args.Length > 1 && args[1] is IReadOnlyCollection<long> ids && ids.Contains(id)) return true;
             if (method == nameof(IRecordRepository.ListByRefInScopeAsync) && args.Length > 1 && args[1] is string refKey
                 && refKey == id.ToString(System.Globalization.CultureInfo.InvariantCulture)) return true;
+            if (method == nameof(IRecordRepository.ListByRefKeysInScopeAsync) && args.Length > 1 && args[1] is IReadOnlyCollection<string> refKeys
+                && refKeys.Contains(id.ToString(System.Globalization.CultureInfo.InvariantCulture))) return true;
             return task?.GetType().GetProperty("Result")?.GetValue(task) switch
             {
                 Domain.Entities.Dynamic.Record r => r.Id == id,

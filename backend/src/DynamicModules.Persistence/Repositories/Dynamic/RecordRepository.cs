@@ -8,6 +8,7 @@ using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Persistence.Dynamic.Dialects;
 using DynamicModules.Persistence.Dynamic.Query;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DynamicModules.Persistence.Repositories.Dynamic;
@@ -222,36 +223,59 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     {
         var linked = db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
             && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey));
-        return await ScopedAsync(linked, scope, ct);
-    }
-
-    public async Task<ScopedRows> ListByRefKeysInScopeAsync(long fieldId, IReadOnlyCollection<string> refKeys, RecordScope scope, CancellationToken ct)
-    {
-        if (refKeys.Count == 0) return new ScopedRows([], false);
-        var keys = refKeys.Distinct().ToList();
-        var linked = db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
-            && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey != null && keys.Contains(x.RefKey)));
-        return await ScopedAsync(linked, scope, ct);
-    }
-
-    private async Task<ScopedRows> ScopedAsync(IQueryable<Record> linked, RecordScope scope, CancellationToken ct)
-    {
-        if (scope.IsAll) return new ScopedRows(await linked.OrderBy(r => r.Id).ToListAsync(ct), false);
-        // 範圍述詞放進投影：同一次查詢讀出每列在不在範圍內，範圍外的列只拿來回報 AnyOutside（#539 修正第三輪）
-        var inScope = RecordScopeQuery.Predicate(db, scope);
-        var row = inScope.Parameters[0];
-        var flagged = Expression.Lambda<Func<Record, ScopedRow>>(
-            Expression.MemberInit(Expression.New(typeof(ScopedRow)),
-                Expression.Bind(typeof(ScopedRow).GetProperty(nameof(ScopedRow.Record))!, row),
-                Expression.Bind(typeof(ScopedRow).GetProperty(nameof(ScopedRow.InScope))!, inScope.Body)), row);
-        var rows = await linked.OrderBy(r => r.Id).Select(flagged).ToListAsync(ct);
+        var rows = await ScopedAsync(linked, scope, null, ct);
         return new ScopedRows(rows.Where(r => r.InScope).Select(r => r.Record).ToList(), rows.Any(r => !r.InScope));
+    }
+
+    public async Task<ScopedMatches> ListByRefKeysInScopeAsync(long fieldId, IReadOnlyCollection<string> refKeys, RecordScope scope, CancellationToken ct)
+    {
+        if (refKeys.Count == 0) return new ScopedMatches([], false);
+        var (matched, keyOf) = ByRefKeys(fieldId, refKeys);
+        var linked = db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag && matched.Any(x => x.RecordId == r.Id));
+        var rows = await ScopedAsync(linked, scope, keyOf, ct);
+        return new ScopedMatches(rows.Where(r => r.InScope).Select(r => new RefMatch(r.Record, r.RefKey!)).ToList(), rows.Any(r => !r.InScope));
+    }
+
+    public async Task<IReadOnlyList<RefMatch>> ListByRefKeyMatchesAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct)
+    {
+        if (refKeys.Count == 0) return [];
+        var (matched, keyOf) = ByRefKeys(fieldId, refKeys);
+        var linked = db.Set<Record>().Where(r => !r.DeleteFlag && matched.Any(x => x.RecordId == r.Id));
+        var rows = await ScopedAsync(linked, RecordScope.All, keyOf, ct);
+        return rows.Select(r => new RefMatch(r.Record, r.RefKey!)).ToList();
+    }
+
+    /// <summary>命中這些鍵的索引列，與「一筆記錄命中的鍵」運算式。</summary>
+    private (IQueryable<RecordIndex> Matched, Expression<Func<Record, string?>> KeyOf) ByRefKeys(long fieldId, IReadOnlyCollection<string> refKeys)
+    {
+        var keys = refKeys.Distinct().ToList();
+        var matched = db.Set<RecordIndex>().Where(x => x.FieldId == fieldId && x.RefKey != null && keys.Contains(x.RefKey));
+        return (matched, r => matched.Where(x => x.RecordId == r.Id).OrderBy(x => x.RefKey).Select(x => x.RefKey).FirstOrDefault());
+    }
+
+    private async Task<List<ScopedRow>> ScopedAsync(
+        IQueryable<Record> linked, RecordScope scope, Expression<Func<Record, string?>>? keyOf, CancellationToken ct)
+    {
+        // 範圍述詞放進投影：同一次查詢讀出每列在不在範圍內，範圍外的列只拿來回報 AnyOutside（#539 修正第三輪）
+        var inScope = scope.IsAll ? _ => true : RecordScopeQuery.Predicate(db, scope);
+        var row = inScope.Parameters[0];
+        var bindings = new List<MemberBinding>
+        {
+            Expression.Bind(typeof(ScopedRow).GetProperty(nameof(ScopedRow.Record))!, row),
+            Expression.Bind(typeof(ScopedRow).GetProperty(nameof(ScopedRow.InScope))!, inScope.Body),
+        };
+        if (keyOf is not null)
+            bindings.Add(Expression.Bind(typeof(ScopedRow).GetProperty(nameof(ScopedRow.RefKey))!,
+                ReplacingExpressionVisitor.Replace(keyOf.Parameters[0], row, keyOf.Body)));
+        var flagged = Expression.Lambda<Func<Record, ScopedRow>>(Expression.MemberInit(Expression.New(typeof(ScopedRow)), bindings), row);
+        return await linked.OrderBy(r => r.Id).Select(flagged).ToListAsync(ct);
     }
 
     private sealed class ScopedRow
     {
         public Record Record { get; init; } = null!;
         public bool InScope { get; init; }
+        public string? RefKey { get; init; }
     }
 
     public async Task<IReadOnlyList<Record>> ListByRefKeysAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct)

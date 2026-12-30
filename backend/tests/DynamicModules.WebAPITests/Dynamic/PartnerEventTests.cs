@@ -169,6 +169,39 @@ public class PartnerEventTests : PartnerEventTestKit
         Facts(P.Make).Should().Be(1);
     }
 
+    /// <summary>#589：追溯索引指向某列、保存值缺漏或指向別列時，照索引認定那一列已有追溯，不重複建立。</summary>
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("null")]
+    [InlineData("sibling")]
+    public async Task Issue589_TracedLine_IsJudgedByTheIndexEvenWhenTheStoredValueDisagrees(string how)
+    {
+        await SetupAsync(withZ: false);
+        var (a, _, _) = await KindsAsync();
+        var req = await ReqAsync("R-9", (a, 3), (a, 5));
+        (await SetStatusAsync(P.Req, req.Id, "已核准")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var first = Jobs()[0];
+        var key = await KeyAsync(P.Job, "來源申請明細");
+        Db(db =>
+        {
+            db.Set<EventFact>().RemoveRange(db.Set<EventFact>().Where(f => f.EventKey == P.Make));
+            var row = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(x => x.Id == first.Id);
+            var values = System.Text.Json.Nodes.JsonNode.Parse(row.ValuesJson)!.AsObject();
+            if (how == "missing") values.Remove(key).Should().BeTrue();
+            else values[key] = how == "null" ? null : System.Text.Json.Nodes.JsonValue.Create(req.Lines[1]);
+            row.ValuesJson = values.ToJsonString();
+            return 0;
+        });
+        (await SetStatusAsync(P.Job, Jobs()[1].Id, "作廢")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SetStatusAsync(P.Req, req.Id, "草稿")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SetStatusAsync(P.Req, req.Id, "已核准")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 第一列的索引還指向它 → 略過；第二列的作業已取消 → 只補這一張
+        var jobs = Jobs();
+        jobs.Should().HaveCount(3);
+        (await JobRefAsync(jobs[2].Values, "來源申請明細")).Should().Be(req.Lines[1]);
+    }
+
     [Fact]
     public async Task IntegrationNotRunning_ApproveSkipsOrBlocks()   // T-B4(4)、V-B4
     {
