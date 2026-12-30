@@ -48,7 +48,8 @@ internal sealed record FieldWritePaths(IReadOnlySet<long> Converted, IReadOnlySe
 /// <c>套用前 ⊆ 套用後 ⊆ 套用前 ∪ 套件宣告</c>——沒有人失去權限（<see cref="Loses"/>），也沒有人得到套件沒給的（<see cref="Exceeds"/>）。
 /// 有效權限一律由 <see cref="PermissionResolver"/> 算，套件宣告也當成一個只有這些授權的群組丟給它算，不另寫一套判斷。
 /// 比對的人是目標群組的成員（連同他們的其他群組與個人授權），加上一個「只屬於目標群組」的人（之後加入的成員）。系統管理員不受影響，不比。
-/// 開啟與更新一次決定好幾個群組：失去什麼一律和整個動作之前比，套用後的樣子則疊上前面已經決定要給的群組（建構子的 accepted）。
+/// 開啟與更新一次決定好幾個群組：失去什麼一律和整個動作之前比，套用後的樣子則疊上前面已經決定要給的群組（建構子的 accepted）；
+/// 幾個群組的欄位收緊合起來會不會收走人家的，見 <see cref="GroupMapTogether"/>。
 /// </summary>
 internal sealed class GroupMapImpact
 {
@@ -77,7 +78,7 @@ internal sealed class GroupMapImpact
     /// <param name="onDetails">宣告在明細上的權限（明細 → 當成表頭權限時的授權）：只用來算那個明細的貢獻欄位可以給到哪裡，不是表頭的權限。</param>
     /// <param name="paths">設定成唯讀仍寫得進去的欄位。</param>
     /// <param name="follow">開啟與更新：貢獻欄位跟著群組在主檔上的讀取與修改範圍走（共用主檔設計 §6 的聯集），不算多得，金額看得到的範圍照樣比（#570）；
-    /// 否則兩個積木包對應到同一個群組時，後開的那個永遠給不了，結果還和開啟順序有關。</param>
+    /// 否則兩個積木包對應到同一個群組時，後開的那個永遠給不了。金額不放行，所以有貢獻金額欄位時，給不給得了仍受開啟順序影響（主控裁決待確認）。</param>
     /// <param name="accepted">把這次已經決定要給其他群組的授權疊到一個人的輸入上；null 是只決定這一個群組。</param>
     public GroupMapImpact(IReadOnlyList<Module> family, long target, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
         IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared,
@@ -87,8 +88,7 @@ internal sealed class GroupMapImpact
         (_root, _target, _paths) = (family[0], target, paths);
         _family = family.Select(m => (m, AllVisible(m))).ToList();
         _restricted = family.SelectMany(m => m.Blocks).SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
-        var nobody = new PermissionInputs(new AppUser { UserId = "" }, [target], [], null, [], [], [], new HashSet<string>());
-        var alone = family.ToDictionary(m => m.Id, _ => nobody);
+        var alone = OnlyIn(target, family);
         var none = new HashSet<long>();
         _follow = follow ? (_restricted, _restricted.Intersect(SeenWithoutPricing(alone)).ToHashSet()) : (none, none);
         // 權限來源一樣的人算一次就好
@@ -135,53 +135,42 @@ internal sealed class GroupMapImpact
                 || !Within(ByField(Except(now.Seen, _follow.Seen)), ByField(p.Second.Seen), ByField(_declared.Value.Seen))
                 || !Within(ByField(Except(now.Seen, _follow.Seen), OnRecords), ByField(p.Second.Seen, OnRecords), ByField(_declared.Value.Seen, DeclaredOnRecords))));
 
-    /// <summary>
-    /// 欄位限制會連帶收走成員**經其他群組**看得到、改得了的東西。目標群組自己給的不算：套件要對這個群組收緊，由開啟、更新的人決定。
-    /// 兩邊都把目標群組給的動作與可見列拿掉（留著現有的欄位限制），只差這一項限制。簽核時改得了的欄位，只算本來就有讀取的人。
-    /// </summary>
-    /// <param name="current">目標群組現在的授權。</param>
-    public bool TakesFromOthers(IReadOnlyDictionary<long, TargetGrants> current, long moduleId, long fieldId, FieldAccess access)
-    {
-        var without = current.ToDictionary(x => x.Key, x => TargetGrants.None with { Fields = x.Value.Fields });
-        var with = new Dictionary<long, TargetGrants>(without);
-        with[moduleId] = with[moduleId].WithField(fieldId, MasterFieldRestrictions.Strictest(
-            without[moduleId].Fields.TryGetValue(fieldId, out var had) ? [had, access] : [access]));
-        return _now.Skip(1).Any(person => Of(person, without) is var others && Of(person, with) is var now
-            && (!Covers(now.Seen, others.Seen) || !Covers(now.Written, others.Written)
-                || (others.Actions.ContainsKey((PermissionAction.Read, 0)) && !others.Signable.IsSubsetOf(now.Signable))));
-    }
-
     /// <summary>一個人的有效權限：每個動作的範圍、每個動作看得到的欄位、新增與修改時寫得進去的欄位（<see cref="Writable"/>）、
     /// 輪到他簽核時欄位權限上可以改的關卡欄位（不論有沒有新增、修改權）。</summary>
-    private sealed record Access(
+    internal sealed record Access(
         Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> Actions,
         Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> Seen,
         Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> Written,
         HashSet<long> Signable);
 
-    private Access Of(IReadOnlyDictionary<long, PermissionInputs> person, IReadOnlyDictionary<long, TargetGrants> grants)
+    private Access Of(IReadOnlyDictionary<long, PermissionInputs> person, IReadOnlyDictionary<long, TargetGrants> grants) =>
+        Of(_family.ToDictionary(f => f.Module.Id, f => Overlay(person[f.Module.Id], f.Module, grants)), _family, _paths);
+
+    /// <param name="person">這個人在每個模組的權限輸入，已經是要算的樣子。</param>
+    internal static Access Of(IReadOnlyDictionary<long, PermissionInputs> person, IReadOnlyList<(Module Module, RollupSourceMask Mask)> family, FieldWritePaths paths)
     {
-        var header = Overlay(person[_root.Id], _root, grants);
+        var root = family[0].Module;
+        var header = person[root.Id];
         // 和同意時的把關一致（ApprovalReadGrant.UnwritableFieldIdsAsync）：有讀取就用自己的（沒有金額權就改不了金額），沒有才用臨時讀取（金額放行）
-        var signer = PermissionResolver.Resolve(_root, header, null, _family[0].Mask, PermissionAction.Read);
+        var signer = PermissionResolver.Resolve(root, header, null, family[0].Mask, PermissionAction.Read);
         if (!signer.Can(PermissionAction.Read))
-            signer = PermissionResolver.Resolve(_root, ApprovalReadGrant.Elevate(header, _root), null, _family[0].Mask, PermissionAction.Read);
-        var access = new Access([], [], [], _root.Blocks.SelectMany(b => b.Fields)
-            .Where(f => _paths.Signable.Contains(f.Id) && !FieldRules.IsComputed(f.Type) && signer.CanWrite(f)).Select(f => f.Id).ToHashSet());
+            signer = PermissionResolver.Resolve(root, ApprovalReadGrant.Elevate(header, root), null, family[0].Mask, PermissionAction.Read);
+        var access = new Access([], [], [], root.Blocks.SelectMany(b => b.Fields)
+            .Where(f => paths.Signable.Contains(f.Id) && !FieldRules.IsComputed(f.Type) && signer.CanWrite(f)).Select(f => f.Id).ToHashSet());
         foreach (var action in AllActions)
         {
             IReadOnlyList<DataScope> scopes = [];
-            foreach (var (module, mask) in _family)
+            foreach (var (module, mask) in family)
             {
-                var effective = module == _root
+                var effective = module == root
                     ? PermissionResolver.Resolve(module, header, null, mask, action)
-                    : PermissionResolver.ResolveDetail(_root, module, header, Overlay(person[module.Id], module, grants), action, mask);
+                    : PermissionResolver.ResolveDetail(root, module, header, person[module.Id], action, mask);
                 if (!effective.Can(action)) break;
-                if (module == _root) access.Actions[(action, 0)] = scopes = DataScopeOrder.Maximal(PermissionResolver.ScopesFor(_root, header, action));
+                if (module == root) access.Actions[(action, 0)] = scopes = DataScopeOrder.Maximal(PermissionResolver.ScopesFor(root, header, action));
                 foreach (var f in module.Blocks.SelectMany(b => b.Fields).Where(f => !effective.HiddenFieldIds.Contains(f.Id)))
                 {
                     access.Seen[(action, f.Id)] = scopes;
-                    if (WriteActions.Contains(action) && !effective.ReadOnlyFieldIds.Contains(f.Id) && Writable(f, action))
+                    if (WriteActions.Contains(action) && !effective.ReadOnlyFieldIds.Contains(f.Id) && Writable(f, action, paths))
                         access.Written[(action, f.Id)] = scopes;
                 }
             }
@@ -190,8 +179,8 @@ internal sealed class GroupMapImpact
     }
 
     /// <summary>撇開群組的欄位權限，這個動作有沒有路徑寫得進這個欄位：系統算的沒有；設定成唯讀的只有履約手記與轉換（轉換是新增）。</summary>
-    private bool Writable(Field f, PermissionAction action) => !FieldRules.IsComputed(f.Type)
-        && (!f.Config.ReadOnly || f.Config.TraceTotal is { AllowsBaseline: true } || (action == PermissionAction.Add && _paths.Converted.Contains(f.Id)));
+    private static bool Writable(Field f, PermissionAction action, FieldWritePaths paths) => !FieldRules.IsComputed(f.Type)
+        && (!f.Config.ReadOnly || f.Config.TraceTotal is { AllowsBaseline: true } || (action == PermissionAction.Add && paths.Converted.Contains(f.Id)));
 
     private PermissionInputs Overlay(PermissionInputs p, Module module, IReadOnlyDictionary<long, TargetGrants> grants) =>
         Overlay(p, module, _target, grants.GetValueOrDefault(module.Id) ?? TargetGrants.None);
@@ -212,9 +201,13 @@ internal sealed class GroupMapImpact
         };
     }
 
-    private string Signature(IReadOnlyDictionary<long, PermissionInputs> person) =>
+    internal static string Signature(IReadOnlyDictionary<long, PermissionInputs> person) =>
         string.Join("|", person.OrderBy(x => x.Key).Select(x => $"{x.Key}:{string.Join(",", x.Value.GroupIds.Order())}:"
             + (x.Value.UserPrivilege is { } u ? $"{u.CanRead}{u.CanAdd}{u.CanEdit}{u.CanDelete}{u.CanPrint}{u.CanAmt}{u.CanApprove}" : "")));
+
+    /// <summary>只屬於這個群組、還沒有任何授權的人。</summary>
+    internal static Dictionary<long, PermissionInputs> OnlyIn(long group, IEnumerable<Module> family) =>
+        family.ToDictionary(m => m.Id, _ => new PermissionInputs(new AppUser { UserId = "" }, [group], [], null, [], [], [], new HashSet<string>()));
 
     private static IReadOnlyList<DataScope> Get<TKey>(Dictionary<TKey, IReadOnlyList<DataScope>> map, TKey key) where TKey : notnull =>
         map.GetValueOrDefault(key) ?? [];
@@ -266,7 +259,7 @@ internal sealed class GroupMapImpact
     /// 彙總的來源遮罩當成全部看得到：這裡只比目標群組在這個模組的授權前後差異，彙總來源那一側的權限由來源模組自己那一輪比；
     /// 給 null 的話彙總一律隱藏，金額彙總因價格而消失就比不出來。
     /// </summary>
-    private static RollupSourceMask AllVisible(Module module)
+    internal static RollupSourceMask AllVisible(Module module)
     {
         var rollups = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Rollup).Select(f => f.Id).ToList();
         var path = (0L, false);

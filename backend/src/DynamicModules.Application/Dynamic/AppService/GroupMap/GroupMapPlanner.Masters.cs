@@ -91,9 +91,11 @@ internal sealed class MasterGrantPlan
 
 /// <summary>
 /// 開啟與更新積木包寫共用主檔的權限（#570）：和調整群組對應同一條規則、同一份比對（<see cref="GroupMapImpact"/>），差別只有兩點。
-/// 一、一次決定好幾個群組：依套件群組的順序逐一決定，失去什麼一律和整個動作之前比，已經決定要給的疊上去、不給的不留。
-/// 二、主檔基本欄位的收緊：對目標群組自己照套件收緊，只擋「成員經其他群組看得到、會被連帶收走」的；同一次也要收緊的別的群組不互相擋。
-/// 結果和收緊的先後、開啟的順序無關。
+/// 一、一次決定好幾個群組：逐一決定，失去什麼一律和整個動作之前比，已經決定要給的疊上去；不能給的，等別的群組給了再試，直到沒有新的可以給。
+/// 二、主檔基本欄位的收緊：要收緊的群組自己就看得到的照套件收緊，只擋「成員經其他群組、個人授權，或幾個群組合起來才看得到，會被連帶收走」的，
+/// 對全部群組最後的樣子一起判斷。
+/// 同一次的結果和套件宣告群組的順序無關。兩次動作（先開哪一個積木包）之間不保證：貢獻的金額欄位照比「多得」，先開的那個給的範圍會影響後開的給不給得了，
+/// 兩種順序都只會少給、並列出原因（主控裁決待確認）。
 /// </summary>
 public sealed partial class GroupMapPlanner
 {
@@ -111,9 +113,14 @@ public sealed partial class GroupMapPlanner
         /// <summary>基本欄位的收緊與目前可以套到的級別（null 是不套）；Fresh 是隨新貢獻一起給的。</summary>
         public List<BaseItem> Base { get; } = [];
         public string? Problem { get; set; }
+        /// <summary>決定要給之後的授權（還沒套欄位限制）；null 是還沒決定或不給。</summary>
+        public IReadOnlyDictionary<long, TargetGrants>? Next { get; set; }
 
-        public IReadOnlyDictionary<long, TargetGrants> Restricted(IReadOnlyDictionary<long, TargetGrants> grants, bool own) =>
-            Base.Where(i => i.Level is not null).Select(i => (i.Item, Access: i.Level!.Value))
+        /// <summary>照目前的結論寫下去的樣子；<paramref name="only"/> 不是 null 時，基本欄位只套這一項。</summary>
+        public IReadOnlyDictionary<long, TargetGrants> Outcome(Func<BaseItem, bool>? only = null) => Restricted(Next ?? Start, own: Next is not null, only);
+
+        public IReadOnlyDictionary<long, TargetGrants> Restricted(IReadOnlyDictionary<long, TargetGrants> grants, bool own, Func<BaseItem, bool>? only = null) =>
+            Base.Where(i => i.Level is not null && only?.Invoke(i) != false).Select(i => (i.Item, Access: i.Level!.Value))
                 .Concat(own ? unit.Restrictions.Where(r => !r.OnBase).Select(r => (Item: r, Access: r.Want)) : [])
                 .Aggregate(grants, (now, x) => With(now, x.Item.Write.Module.Id, Tightened(now[x.Item.Write.Module.Id], x.Item.FieldId, x.Access)));
 
@@ -222,58 +229,76 @@ public sealed partial class GroupMapPlanner
     }
 
     /// <summary>
-    /// 逐一決定每個群組給不給。整組不給的群組，隨新貢獻的收緊也不寫，別的群組就不能再當它會收緊，所以有新的不給就重算，直到沒有變化；
-    /// 級別只降不升、不給的不會再給，一定會停。
+    /// 決定每個群組給不給、基本欄位收緊到哪一級。整組不給的群組，隨新貢獻的收緊也不寫；有收緊被降級，欄位可能因此露出來。兩件事互相影響，所以交替重算，
+    /// 直到最後要寫入的完整組合沒有變化；級別只降不升、確定不給的不會再給，一定會停。依群組 id 的順序決定，不看套件宣告的順序。
     /// </summary>
-    private static void Decide(List<Share> shares, List<Module> family, IReadOnlyDictionary<long, AppStatus> status, FieldWritePaths paths)
+    private static void Decide(List<Share> declared, List<Module> family, IReadOnlyDictionary<long, AppStatus> status, FieldWritePaths paths)
     {
         GroupMapImpact Compare(Share s, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> others) => new(family, s.Group.Id, s.People, s.Start,
             Declared(s.Build, s.Unit, family, s.Unit.Declared), s.Unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(s.Build, s.Unit, family, d.Rows)), paths,
             person => others.Count == 0 ? person : family.ToDictionary(m => m.Id, m => others.Where(o => person[m.Id].GroupIds.Contains(o.Key))
                 .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), follow: true);
 
-        for (var again = true; again;)
+        var shares = declared.OrderBy(s => s.Group.Id).ToList();
+        var together = new GroupMapTogether(family, shares.SelectMany(s => s.People), paths);
+        LowerRestrictions(shares, together);
+        while (Give(shares, Compare, status) | LowerRestrictions(shares, together)) { }
+    }
+
+    /// <summary>從頭給一輪；這一輪給不了的，等同一輪有別的群組給了再試。最後仍給不了的確定不給，有的話回 true。</summary>
+    private static bool Give(List<Share> shares, Func<Share, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>>, GroupMapImpact> compare,
+        IReadOnlyDictionary<long, AppStatus> status)
+    {
+        // 給動作只看動作會不會讓人失去；欄位收緊的部分由 LowerRestrictions 看
+        var (plain, restricted) = (new Dictionary<long, IReadOnlyDictionary<long, TargetGrants>>(), new Dictionary<long, IReadOnlyDictionary<long, TargetGrants>>());
+        var waiting = shares.Where(s => s.Problem is null && s.Unit.AllDeclared.Any()).ToList();
+        var reasons = new Dictionary<Share, string>();
+        foreach (var s in waiting) s.Next = null;
+        for (var given = true; given;)
         {
-            again = false;
-            LowerRestrictions(shares, Compare);
-            // 給動作只看動作會不會讓人失去；欄位收緊的部分上面已經看過
-            var (plain, restricted) = (new Dictionary<long, IReadOnlyDictionary<long, TargetGrants>>(), new Dictionary<long, IReadOnlyDictionary<long, TargetGrants>>());
-            foreach (var s in shares.Where(s => s.Problem is null && s.Unit.AllDeclared.Any()))
+            given = false;
+            foreach (var s in waiting.ToList())
             {
                 var proposal = Shared(s.Build, s.Unit, GrantSource.App, s.Start[s.Unit.Header.Id], s.Sources, status);
                 var problem = proposal.Problem;
                 var next = s.Unit.OnDetails.Select(d => d.Write.Module.Id).Aggregate(With(s.Start, s.Unit.Header.Id, proposal.After),
                     (now, id) => With(now, id, now[id] with { Visible = now[id].Visible.Union(s.Unit.Contributed).ToHashSet() }));
-                if (problem is null && Compare(s, plain).Loses(next)) problem = WouldTighten;
+                if (problem is null && compare(s, plain).Loses(next)) problem = WouldTighten;
                 var tight = s.Restricted(next, own: true);
-                if (problem is null && Compare(s, restricted) is var impact && impact.Exceeds(tight))
+                if (problem is null && compare(s, restricted) is var impact && impact.Exceeds(tight))
                     problem = impact.Exceeds(Forced(tight, s.Unit)) ? WouldExceed : FieldExposed;
-                if (problem is null) (plain[s.Group.Id], restricted[s.Group.Id]) = (next, tight);
-                else
-                {
-                    (s.Problem, again) = (problem, true);
-                    Refuse(s.Build, s.Unit, problem, s.Start);
-                    if (problem == FieldExposed) s.Build.NotApplied.AddRange(s.Base.Where(i => i.Fresh && i.Level != i.Item.Want).Select(i => Refused(i.Item, WouldTighten)));
-                    foreach (var i in s.Base.Where(i => i.Fresh)) i.Level = null;
-                }
+                if (problem is not null) { reasons[s] = problem; continue; }
+                (plain[s.Group.Id], restricted[s.Group.Id], s.Next, given) = (next, tight, next, true);
+                waiting.Remove(s);
             }
         }
+        foreach (var s in waiting)
+        {
+            s.Problem = reasons[s];
+            Refuse(s.Build, s.Unit, s.Problem, s.Start);
+            if (s.Problem == FieldExposed) s.Build.NotApplied.AddRange(s.Base.Where(i => i.Fresh && i.Level != i.Item.Want).Select(i => Refused(i.Item, WouldTighten)));
+            foreach (var i in s.Base.Where(i => i.Fresh)) i.Level = null;
+        }
+        return waiting.Count > 0;
     }
 
-    /// <summary>基本欄位的收緊降到不會收走成員經其他群組拿到的為止：隱藏不行就試唯讀，再不行就不套。先假設大家都照套件收緊，有人降級就重看一次。</summary>
-    private static void LowerRestrictions(List<Share> shares, Func<Share, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>>, GroupMapImpact> compare)
+    /// <summary>
+    /// 基本欄位的收緊降到最後的組合不會收走不該收的為止：隱藏不行就試唯讀，再不行就不套。每一輪只降真的會收走的那幾項，而且都對同一個狀態判斷，不看先後。有降級回 true。
+    /// </summary>
+    private static bool LowerRestrictions(List<Share> shares, GroupMapTogether together)
     {
-        for (var changed = true; changed;)
+        Dictionary<long, IReadOnlyDictionary<long, TargetGrants>> Each(Func<Share, IReadOnlyDictionary<long, TargetGrants>> of) => shares.ToDictionary(s => s.Group.Id, of);
+        var lowered = false;
+        while (shares.SelectMany(s => s.Base).Where(i => i.Level is not null).ToList() is { Count: > 0 } items)
         {
-            changed = false;
-            foreach (var s in shares.Where(s => s.People.Count > 0 && s.Base.Any(i => i.Level is not null)))
-            {
-                var impact = compare(s, shares.Where(o => o != s).ToDictionary(o => o.Group.Id, o => o.Restricted(o.Start, own: false)));
-                foreach (var i in s.Base)
-                    while (i.Level is { } level && impact.TakesFromOthers(s.Start, i.Item.Write.Module.Id, i.Item.FieldId, level))
-                        (i.Level, changed) = (level == FieldAccess.Hidden ? FieldAccess.ReadOnly : null, true);
-            }
+            var (start, after) = (Each(s => s.Start), Each(s => s.Outcome()));
+            if (!together.Takes(start, after, after)) break;
+            var guilty = items.Where(i => together.Takes(start, after, Each(s => s.Outcome(only: x => x == i)))).ToList();
+            // 單看每一項都沒事、合起來才會收走的，全部降一級
+            foreach (var i in guilty.Count > 0 ? guilty : items) i.Level = i.Level == FieldAccess.Hidden ? FieldAccess.ReadOnly : null;
+            lowered = true;
         }
+        return lowered;
     }
 
     private static void Conclude(MasterGrantPlan plan, Share s, List<MasterGrantInput> inputs)
