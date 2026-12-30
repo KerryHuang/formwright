@@ -141,6 +141,7 @@ public static class UpgradeItems
         [nameof(AppStructure)] = new HashSet<string>(),
         [nameof(AppStructureStatus)] = new HashSet<string>(),
         [nameof(AppPlan)] = new HashSet<string>(),
+        [nameof(AppUpgradeTogether)] = new HashSet<string>(),
         [nameof(AppPlanSubject)] = new HashSet<string>(),
         [nameof(AppPlanSource)] = new HashSet<string>(),
         [nameof(AppPlanRunLog)] = new HashSet<string>(),
