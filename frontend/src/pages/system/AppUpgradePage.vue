@@ -19,7 +19,7 @@ import {
 } from 'src/presentation/dynamic/upgrade/upgrade-view';
 import type { I18nText } from 'src/domain/dynamic/types';
 import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotAppliedList.vue';
-import { dynamicApi, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
+import { dynamicApi, type MasterNotApplied, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
@@ -166,6 +166,8 @@ const moduleTitle = (code: string) => {
 };
 
 const confirming = ref(false);
+const done = ref<{ message: string; warnings: string[]; notApplied: MasterNotApplied[] } | null>(null);
+const leave = () => router.push('/system/apps');
 // 確認框分開列應用程式與各主檔的勾選數（走查 G3）
 const confirmParts = computed(() => (data.value ? confirmSections(data.value, selected.value) : []).map((p) => ({
   ...p,
@@ -192,15 +194,14 @@ async function apply() {
     const picked = splitSelection(selected.value, data.value.masters.map((m) => m.id));
     const result = await applying.mutateAsync({ ...body.value, token: data.value.token, ...picked });
     confirming.value = false;
-    $q.notify({
-      type: 'positive', timeout: 0, closeBtn: true,
-      message: mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion }),
-      caption: joinList([
-        ...(result.warnings ?? []),
-        ...(result.masterNotApplied?.length ? [t('apps.masterNotApplied.count', { n: result.masterNotApplied.length })] : []),
-      ]) || undefined,
-    });
-    await router.push('/system/apps');
+    const message = mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion });
+    // 有共用主檔的權限沒套用：先停在結果畫面列出群組與原因（同開啟積木包），看完才離開
+    if (result.masterNotApplied?.length) {
+      done.value = { message, warnings: result.warnings ?? [], notApplied: result.masterNotApplied };
+      return;
+    }
+    $q.notify({ type: 'positive', timeout: 0, closeBtn: true, message, caption: joinList(result.warnings ?? []) || undefined });
+    await leave();
   } catch (e) {
     confirming.value = false;
     const err = e as ApiError;
@@ -397,6 +398,20 @@ const viewing = ref<{ title: string; value: string } | null>(null);
         </q-card>
       </q-dialog>
     </template>
+
+    <!-- 不放進上面的條件裡：看結果時斷線又連上會重抓預覽、變成「已是最新」，結果要留著 -->
+    <q-dialog :model-value="!!done" @update:model-value="leave">
+      <q-card class="upgrade-dialog" data-testid="upgrade-done">
+        <q-card-section class="text-subtitle1" data-testid="upgrade-done-message">{{ done?.message }}</q-card-section>
+        <q-card-section class="q-pt-none">
+          <ul v-if="done?.warnings.length" class="upgrade-done-warnings text-body2" data-testid="upgrade-done-warnings"><li v-for="w in done.warnings" :key="w">{{ w }}</li></ul>
+          <MasterNotAppliedList :rows="done?.notApplied ?? []" done />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn color="primary" no-caps :label="t('apps.subst.done')" data-testid="upgrade-done-close" @click="leave" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
@@ -413,6 +428,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
 .upgrade-prop > span { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .upgrade-prop--head { font-size: 0.75rem; opacity: 0.7; }
 .upgrade-dialog { width: min(90vw, 48rem); }
+.upgrade-done-warnings { margin: 0 0 0.75rem; padding-left: 1.25rem; overflow-wrap: anywhere; }
 .upgrade-pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 /* 820 以下：原值／新版／目前三列堆疊（§10.3） */
 @media (max-width: 1023px) {

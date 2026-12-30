@@ -83,6 +83,7 @@ async function mountPage(preview: UpgradePreview = PREVIEW) {
   await flushPromises();
   for (const b of document.body.querySelectorAll<HTMLElement>('[data-testid="upgrade-expand"]')) b.click();
   await flushPromises();
+  return router;
 }
 
 describe('AppUpgradePage 不顯示原始代碼', () => {
@@ -123,5 +124,42 @@ describe('AppUpgradePage 不顯示原始代碼', () => {
     (document.body.querySelector('[data-testid="upgrade-chip-notApplicable"]') as HTMLElement | null)?.click();
     await flushPromises();
     expect(document.body.textContent).toContain(zhTW.apps.upgrade.reason.restrictionWouldTighten);
+  });
+
+  it('#570 更新完成後有沒套用的主檔權限：停在結果畫面列出群組與原因，關掉才回清單；都有套用就直接回清單', async () => {
+    const click = async (id: string) => { (document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement).click(); await flushPromises(); };
+    const router = await mountPage();
+    api.applyAppUpgrade.mockResolvedValue({
+      warnings: ['整合「來源單據」已暫停'],
+      masterNotApplied: [{
+        groupId: 101, groupName: zh('生管'),
+        item: { kind: 'field', moduleKey: 'master-partner', moduleName: zh('往來對象'), name: zh('電話'), wanted: 'hidden', reason: 'wouldTighten' },
+      }],
+    } as never);
+    await click('upgrade-apply');
+    await click('upgrade-confirm-ok');
+    // 看結果時斷線又連上會重抓預覽，這時已是最新、回 409：結果畫面不能跟著消失
+    api.previewAppUpgrade.mockRejectedValue(Object.assign(new Error('已是最新版本'), { status: 409 }));
+    for (const e of ['offline', 'online']) window.dispatchEvent(new Event(e));
+    await flushPromises();
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="upgrade-unavailable"]')).not.toBeNull());
+
+    const done = document.body.querySelector('[data-testid="upgrade-done"]')!;
+    expect(router.currentRoute.value.path).toBe('/system/apps/production/upgrade');
+    expect(done.textContent).toContain(zhTW.apps.masterNotApplied.done);
+    for (const s of ['1.1.0', '整合「來源單據」已暫停', '生管', '電話', zhTW.apps.detail.groupMap.reason.wouldTighten]) expect(done.textContent).toContain(s);
+    await click('upgrade-done-close');
+    expect(router.currentRoute.value.path).toBe('/system/apps');
+  });
+
+  it('更新完成、主檔權限都有套用：直接回清單', async () => {
+    const router = await mountPage();
+    api.applyAppUpgrade.mockResolvedValue({ warnings: [], masterNotApplied: [] } as never);
+    for (const id of ['upgrade-apply', 'upgrade-confirm-ok']) {
+      (document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement).click();
+      await flushPromises();
+    }
+    expect(document.body.querySelector('[data-testid="upgrade-done"]')).toBeNull();
+    expect(router.currentRoute.value.path).toBe('/system/apps');
   });
 });
