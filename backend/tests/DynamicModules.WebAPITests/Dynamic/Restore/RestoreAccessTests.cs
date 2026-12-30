@@ -103,4 +103,77 @@ public class RestoreAccessTests(TestApp app) : IClassFixture<TestApp>
         json.GetProperty("missing").GetArrayLength().Should().Be(0);
         json.GetProperty("hiddenMissing").GetInt32().Should().Be(1);
     }
+
+    /// <summary>
+    /// 單據三列明細：三列的「品項」是甲、甲、乙，第一列的「替代品」也是甲；單據與兩個品項都已刪除。
+    /// 回傳兩個欄位與兩個品項的編號。
+    /// </summary>
+    private async Task<(RestoreRig.Mod Item, long Doc, long Main, long Spare, long A, long B)> SharedTargetsAsync()
+    {
+        var (item, head, line) = (await _rig.ModuleAsync(), await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        await _rig.RefAsync(line, head, detail: true);
+        var (main, spare) = (await _rig.RefAsync(line, item, "restrict"), await _rig.RefAsync(line, item, "restrict"));
+        await _rig.OpenAsync(item, line, head);
+        var (a, b) = (await _rig.AddAsync(item, "機密甲"), await _rig.AddAsync(item, "機密乙"));
+        object Row(long target, long? other = null) => new { values = new Dictionary<string, object?> { [line.Title] = "列", [main.Key] = target, [spare.Key] = other } };
+        var res = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{head.Key}/records", new
+        {
+            values = new Dictionary<string, object> { [head.Title] = "單" },
+            details = new Dictionary<string, object[]> { [line.Key] = [Row(a, a), Row(a), Row(b)] }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var doc = (await JsonOf(res)).GetProperty("id").GetInt64();
+        await _rig.DeleteAsync(doc);
+        await _rig.DeleteAsync(a);
+        await _rig.DeleteAsync(b);
+        return (item, doc, main.Id, spare.Id, a, b);
+    }
+
+    private async Task<(long[] Listed, int Total, int Hidden)> MissingAsync(long doc, string user)
+    {
+        var res = await _rig.RestoreAsync(doc, app.AsUser(user));
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        var json = await JsonOf(res);
+        return (json.GetProperty("missing").EnumerateArray().Select(m => m.GetProperty("targetId").GetInt64()).ToArray(),
+            json.GetProperty("missingTotal").GetInt32(), json.GetProperty("hiddenMissing").GetInt32());
+    }
+
+    /// <summary>看得到的依（欄位, 目標）算一筆：品項甲、替代品甲、品項乙，不是四筆。</summary>
+    [Fact]
+    public async Task 多列指向同一筆_看得到時只列一次()
+    {
+        var s = await SharedTargetsAsync();
+
+        var (listed, total, hidden) = await MissingAsync(s.Doc, "admin");
+
+        listed.Should().BeEquivalentTo([s.A, s.A, s.B]);
+        (total, hidden).Should().Be((3, 0));
+    }
+
+    /// <summary>看不到的依目標算一筆：只有甲、乙兩筆，也不透露有幾列、幾個欄位指向它。</summary>
+    [Fact]
+    public async Task 多列指向同一筆_看不到時只算一筆()
+    {
+        var s = await SharedTargetsAsync();
+        await _rig.PermissionsAsync(s.Item.Key, []);
+
+        var (listed, total, hidden) = await MissingAsync(s.Doc, "sales01");
+
+        listed.Should().BeEmpty();
+        (total, hidden).Should().Be((2, 2));
+    }
+
+    /// <summary>同一筆目標從「替代品」看得到、「品項」欄位看不到：已經列出來了，不再算進看不到的。</summary>
+    [Fact]
+    public async Task 多列指向同一筆_已列出的不再算進看不到的()
+    {
+        var s = await SharedTargetsAsync();
+        var group = await _rig.GroupAsync("sales");
+        _rig.Change(db => db.Set<FieldPermission>().Add(new FieldPermission { FieldId = s.Main, GroupId = group, Access = FieldAccess.Hidden }));
+
+        var (listed, total, hidden) = await MissingAsync(s.Doc, "sales01");
+
+        listed.Should().Equal(s.A);
+        (total, hidden).Should().Be((2, 1), "看不到的只剩乙");
+    }
 }

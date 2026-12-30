@@ -17,7 +17,7 @@ using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.RecordService.Deleted;
 
-/// <summary>還原時缺少的參照目標；只列使用者看得到的，其餘只算筆數（<see cref="RestoreMissingResponse.HiddenMissing"/>）。</summary>
+/// <summary>還原時缺少的參照目標；同一筆不重複算；只列使用者看得到的，其餘只算筆數（<see cref="RestoreMissingResponse.HiddenMissing"/>）。</summary>
 public sealed record RestoreMissingRef(string ModuleKey, long RecordId, string FieldLabel, string TargetModuleKey, long TargetId, string? TargetTitle);
 
 public sealed record RestoreMissingResponse(IReadOnlyList<RestoreMissingRef> Missing, int MissingTotal, int HiddenMissing);
@@ -146,9 +146,10 @@ public sealed class RestoreChecks(
         var missing = outside.Where(r => !found.TryGetValue(r.TargetId, out var target) || target.DeleteFlag).ToList();
         if (missing.Count == 0) return null;
 
+        // 一筆目標只算一次，不管有幾列指向它：看得到的依（欄位, 目標）列，看不到的只依目標算（記錄編號全系統不重複，不必再分模組）
         var listed = new List<(RestoreMissingRef Row, Field Field, bool Purged)>();
-        var hiddenPurged = false;
-        var hidden = 0;
+        var shown = new HashSet<(long FieldId, long TargetId)>();
+        var hidden = new HashSet<long>();
         foreach (var (member, field, targetId) in missing)
         {
             var target = found.GetValueOrDefault(targetId);
@@ -157,20 +158,21 @@ public sealed class RestoreChecks(
             // 欄位看不到，或目標的標題看不到：只算筆數（§8.3「原因裡的記錄標題與欄位名稱照讀取權限過濾」）
             if (seen?.CanSee(field) != true || (target is not null && title is null))
             {
-                hidden++;
-                hiddenPurged |= target is null;
+                hidden.Add(targetId);
                 continue;
             }
+            if (!shown.Add((field.Id, targetId))) continue;
             listed.Add((new RestoreMissingRef(byModule[member.ModuleId].Key, member.Id, field.LabelI18n.Resolve(locale.Current),
                 field.Config.RefTarget?.Key ?? "", targetId, title), field, target is null));
         }
+        hidden.ExceptWith(shown.Select(x => x.TargetId));   // 從別的欄位看得到的已經列出來了
         // 已永久清除的再怎麼還原別筆都補不回來，先講
         var (key, args) = listed.FirstOrDefault(x => x.Purged) is { Field: { } purged } ? (MessageText.RestoreTargetPurged, new object[] { purged.LabelI18n })
-            : hiddenPurged ? (MessageText.RestoreTargetPurgedHidden, [])
+            : hidden.Any(id => !found.ContainsKey(id)) ? (MessageText.RestoreTargetPurgedHidden, [])
             : listed.FirstOrDefault() is { Field: { } first } top ? (MessageText.RestoreTargetMissing, [first.LabelI18n, top.Row.TargetTitle!])
             : (MessageText.RestoreTargetMissingHidden, Array.Empty<object>());
         return ServiceResult.ConflictWith(MessageRef.Of(key, args),
-            new RestoreMissingResponse(listed.Take(MaxListed).Select(x => x.Row).ToList(), missing.Count, hidden),
+            new RestoreMissingResponse(listed.Take(MaxListed).Select(x => x.Row).ToList(), listed.Count + hidden.Count, hidden.Count),
             key is MessageText.RestoreTargetPurged or MessageText.RestoreTargetPurgedHidden ? MessageText.RestoreTargetPurged : MessageText.RestoreTargetMissing);
     }
 
