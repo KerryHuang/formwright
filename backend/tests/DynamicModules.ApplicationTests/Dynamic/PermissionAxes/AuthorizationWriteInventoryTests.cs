@@ -320,7 +320,8 @@ public class AuthorizationWriteInventoryTests
 
     /// <summary>
     /// 管理類的寫入都要包交易，資格才會在拿到寫入鎖之後再查一次（#569，AdminRecheckBehavior）。
-    /// 不包交易又會寫入的恰為下列幾個：只排工作、寄測試信或跑檢查，不寫授權資料。新增管理類寫入時實作 ITransactionalRequest，不要加進清單。
+    /// 不包交易的恰為下列幾個：只排工作、寄測試信或跑檢查；清附件分批自己開交易，每批拿到鎖之後自己重查（AttachmentSweepRaceTests 的撤銷案例）。
+    /// 新增管理類寫入時實作 ITransactionalRequest，不要加進清單。
     /// </summary>
     [Fact]
     public void AdminWrites_AreTransactional_SoTheRightsAreRechecked_569()

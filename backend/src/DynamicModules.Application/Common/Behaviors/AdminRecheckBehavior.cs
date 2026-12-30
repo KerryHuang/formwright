@@ -27,7 +27,7 @@ public class AdminRecheckBehavior<TReq, TRes>(
     }
 }
 
-/// <summary>系統管理與組織管理請求的資格；交易外（<see cref="SystemAdminBehavior{TReq,TRes}"/>）與交易內共用。</summary>
+/// <summary>系統管理與組織管理請求的資格；交易外（<see cref="SystemAdminBehavior{TReq,TRes}"/>）、交易內，與自己分批開交易的清附件共用。</summary>
 internal static class SystemAdminCheck
 {
     /// <summary>兩個都宣告時取較嚴的系統管理員。</summary>

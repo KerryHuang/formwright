@@ -1,6 +1,7 @@
 using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Uploads;
 using DynamicModules.Application.Common.Time;
@@ -205,10 +206,12 @@ public sealed class DownloadAttachmentHandler(
 /// <summary>
 /// 清孤兒附件：先在鎖外找候選，再分批、每批各自取寫入鎖重讀引用後才刪（#580）。
 /// 一次占鎖＝重讀一遍引用＋最多刪 <see cref="BatchSize"/> 個檔；批次之間放開鎖，排隊的存檔可以先做。
+/// 自己分批開交易、不是 <see cref="ITransactionalRequest"/>，管理員資格也由這裡每批拿到鎖之後重查（#569）。
 /// </summary>
 public sealed class SweepAttachmentsHandler(
     IModuleRepository modules, IRecordRepository records, ITaskRepository tasks, IAttachmentStore store, IPolicyReader policies,
-    ISystemSettingRepository settings, ITransactionManager transactions, IUnitOfWork uow, IServiceScopeFactory scopes, TimeProvider time, ILogger<SweepAttachmentsHandler> logger)
+    ISystemSettingRepository settings, ITransactionManager transactions, IUnitOfWork uow, ICurrentUser user, IAccountRepository accounts, IDynamicAccessGuard guard,
+    IServiceScopeFactory scopes, TimeProvider time, ILogger<SweepAttachmentsHandler> logger)
     : IRequestHandler<SweepAttachmentsRequest, ServiceResult>
 {
     /// <summary>一次占鎖最多刪幾個檔（技術限制，不是業務政策）。</summary>
@@ -238,6 +241,8 @@ public sealed class SweepAttachmentsHandler(
             // 讀引用到列舉檔案之間可能有人上傳（寬限 0 時沒有緩衝）：三種上傳都在同一個交易裡寫檔與存引用，
             // 所以在寫入鎖內重讀一次引用，就不會有「檔案在、引用還沒看到」的時候。沒有候選時不占鎖
             await using var tx = await transactions.BeginAsync(ct);
+            // 等鎖期間資格可能已被撤銷：停手，剩下的批次都不做（已經刪掉的是撤銷之前做的）
+            if (!await SystemAdminCheck.AllowedAsync(request, await accounts.GetAsync(user.UserId, ct), guard, ct)) return ServiceResult.Forbidden();
             referenced = await ReferencedAsync(ct);
             // 互斥鎖過期被備份接手：不能和它同時動附件，剩下的留給下次
             if (lost.IsCancellationRequested) return ServiceResult.Conflict(MessageRef.Of(MessageText.BackupInProgress), "backupInProgress");

@@ -269,6 +269,41 @@ public sealed class AttachmentSweepRaceTests : IDisposable
         Files().Should().HaveCount(3);
     }
 
+    /// <summary>#569：等寫入鎖期間清理的人被撤銷系統管理員，拿到鎖之後不能再刪；一批刪完、下一批之前被撤銷，剩下的也停手。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdminRevokedWhileWaiting_StopsTheRemainingBatches(bool betweenBatches)
+    {
+        await AddOrphans(betweenBatches ? SweepAttachmentsHandler.BatchSize + 20 : 3);
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<AppUser>().Add(new AppUser { UserId = "second", DisplayName = "第二位管理員", IsSystemAdmin = true });
+            await db.SaveChangesAsync();
+        }
+        _hooks.ClockBehind = TimeSpan.FromMinutes(1);
+        Task<HttpResponseMessage>? revoke = null;
+        Task<HttpResponseMessage> Revoke() => _app.AsUser().PutAsJsonAsync($"{Base}/admin/users/second", new { displayName = "第二位管理員", groupIds = Array.Empty<long>(), isSystemAdmin = false });
+        // 第一批：資格檢查已過、還沒拿到寫入鎖；兩批之間：第一批占著鎖時排進去，放開後先做
+        if (!betweenBatches) _hooks.BeforeList = () => revoke = Revoke();
+        else _hooks.BeforeDelete = _ =>
+        {
+            if (revoke is not null) return;
+            revoke = Task.Run(Revoke);
+            Thread.Sleep(500);
+        };
+
+        var res = await _app.AsUser("second").PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null);
+
+        (await revoke!).StatusCode.Should().Be(HttpStatusCode.OK);
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+        Files().Should().HaveCount(betweenBatches ? 20 : 3);
+        // 停手後鎖有放開：資格還在的人照常清得完
+        _hooks.BeforeDelete = null;
+        (await JsonOf(await _app.AsUser().PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null))).GetProperty("deleted").GetInt32().Should().Be(betweenBatches ? 20 : 3);
+    }
+
     /// <summary>#580：候選超過一批時中途放開寫入鎖，排隊的寫入先做；它讓後面批次的檔變成被引用，那一批在自己的鎖內重讀就會留下來。</summary>
     [Fact]
     public async Task BetweenBatches_WaitingWriteGoesFirst_AndItsReferenceIsSeen()
