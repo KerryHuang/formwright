@@ -52,7 +52,7 @@ public sealed class AppUpgrader(
     IReportRepository reports, ReportDefinitionValidator reportValidator, ICurrentUser user, AppFlowUpgrader flowUpgrader,
     MasterLifecycle lifecycle, MasterGrants masterGrants, IAppPackageRepository packageRows, ISharedMasterRepository shared,
     Integrations.IntegrationReconciler integrations, IWorkSavepoints savepoints, MasterFieldRestrictions restrictions,
-    AppPeriodLockInstaller periodLocks, RetiredFieldGuard retired, PlanService.PlanInstaller plans)
+    AppPeriodLockInstaller periodLocks, RetiredFieldGuard retired, PlanService.PlanInstaller plans, UpgradeMasterGrants masterShares)
 {
     private static readonly IReadOnlyDictionary<string, long> None = new Dictionary<string, long>();
 
@@ -111,12 +111,14 @@ public sealed class AppUpgrader(
         }
         IReadOnlyList<(string AppKey, string Code)> touched = [];
         IReadOnlyList<Integrations.IntegrationReconciler.Borrower> borrowers = [];
+        IReadOnlyList<GroupMap.MasterNotApplied> notApplied = [];
         if (mine?.Context is not null)
         {
             var done = await ApplyOneAsync(app, mine, built.Candidate!, selected, body.ModuleKeys, warnings, ct, masterApplied, masterSkipped: masterSkipped);
             if (done.Failure is { } f) return f;
             touched = done.Integrations ?? [];
             borrowers = done.Borrowers ?? [];
+            notApplied = done.MasterNotApplied ?? [];
         }
         else
         {
@@ -154,11 +156,11 @@ public sealed class AppUpgrader(
         if (await retired.RejectAsync(ct) is { } retiredInUse) return retiredInUse;
         // 回滾會清掉 change tracker，回應用重新讀的應用程式
         if (touched.Count + borrowers.Count > 0) app = (await apps.GetByKeyAsync(app.Key, ct))!;
-        return ServiceResult.Success(await builder.BuildAsync(app, withDependents: false, warnings, ct));
+        return ServiceResult.Success(await builder.BuildAsync(app, withDependents: false, warnings, ct) with { MasterNotApplied = notApplied });
     }
 
     private sealed record Outcome(ServiceResult? Failure, int Applied, IReadOnlyList<(string AppKey, string Code)>? Integrations = null, int Skipped = 0,
-        IReadOnlyList<Integrations.IntegrationReconciler.Borrower>? Borrowers = null);
+        IReadOnlyList<Integrations.IntegrationReconciler.Borrower>? Borrowers = null, IReadOnlyList<GroupMap.MasterNotApplied>? MasterNotApplied = null);
 
     /// <summary>
     /// 套一份（應用程式或一份共用主檔）的比對結果（T55：以 Comparison 為參數，應用程式與每份主檔各呼叫一次）。
@@ -229,9 +231,12 @@ public sealed class AppUpgrader(
 
         // 7. 既有模組上新欄位、新選項附帶的欄位例外與選項範圍（Q12）：從現有權限列出發加上去，既有列一筆都不改
         if ((failed = await AttachPermissionsAsync(n, state, contributions, chosen.Where(i => IsNew(ctx, i)).ToList(), groupIds, grants, ct)) is not null) return Stop(failed);
-        await ContributionGrantsAsync(app, contributed, state, groupIds, grants, ct);
+        // 主檔的權限先算好哪些可以給，再寫（#570）；貢獻欄位先標限定可見，還沒標的欄位誰都看得到，會算成原本就有
+        await RestrictNewFieldsAsync(contributed, state, ct);
+        var shares = await masterShares.PlanAsync(app, ctx, mine.KnownMasters, selected, contributed, masterSeeds, state.Fields, groupIds, ct);
+        await ContributionGrantsAsync(app, contributed, shares, state, groupIds, grants, ct);
         // 7b. 主檔基本欄位的收緊（pb0）：獨立的套用途徑，不依附新增欄位；勾選的才寫，新貢獻帶的一起寫
-        if ((failed = await BaseFieldRestrictionsAsync(app, n, ctx.N, ctx.PackageGroups, chosen, contributed, masterSeeds, groupIds, grants, ct)) is not null)
+        if ((failed = await BaseFieldRestrictionsAsync(app, n, ctx.N, ctx.PackageGroups, chosen, contributed, shares, masterSeeds, groupIds, grants, ct)) is not null)
             return Stop(failed);
 
         // 8. T31：狀態機第一趟 → 分錄 → 事件 → 檢查 → 簽核流程 → 狀態機第二趟 → 轉換 → 列印範本 → 報表 → 任務規則
@@ -248,7 +253,7 @@ public sealed class AppUpgrader(
 
         // 10. 版號、基準（§9.2）、稽核（§9.3）
         return await FinishAsync(app, n, ctx, mine, candidate, masters, selected, chosen, groupIds, grants, touched, masterApplied, skippedOnly, masterSkipped, warnings, ct)
-            with { Borrowers = borrowers };
+            with { Borrowers = borrowers, MasterNotApplied = shares.Rows };
     }
 
     // ---- ApplyOneAsync 的各步驟（依套用順序）----
@@ -1096,18 +1101,29 @@ public sealed class AppUpgrader(
         return null;
     }
 
+    private async Task RestrictNewFieldsAsync(List<(AppContribution Decl, ContributionInput Input, bool Fresh)> contributed, State s, CancellationToken ct)
+    {
+        foreach (var (_, input, _) in contributed.Where(x => x.Input.Fields.Count > 0))
+        {
+            var ids = input.Fields.Select(f => $"{input.Prefix}.{f.Code}").Where(s.Fields.ContainsKey).Select(x => s.Fields[x]).ToHashSet();
+            foreach (var field in (await modules.GetByKeyAsync(input.ModuleKey, includeChildren: true, ct))!.Blocks.SelectMany(b => b.Fields).Where(f => ids.Contains(f.Id)))
+                field.VisibilityRestricted = true;
+        }
+        if (contributed.Count > 0) await uow.CommitAsync(ct);
+    }
+
     /// <summary>
     /// 貢獻的附帶權限（Q12、§9.1 第 7 步，同開啟的 RecordGrantsAsync）：新貢獻的模組權限寫本應用程式名下的來源記錄（GrantSource.App）；
     /// 新的貢獻欄位標「限定可見」、替貢獻映射到的群組補可見列，貢獻的欄位例外照寫。有效值最後由 MasterLifecycle 重算。
     /// </summary>
     private async Task ContributionGrantsAsync(
-        App app, List<(AppContribution Decl, ContributionInput Input, bool Fresh)> contributed, State s, IReadOnlyDictionary<string, long> groupIds,
+        App app, List<(AppContribution Decl, ContributionInput Input, bool Fresh)> contributed, GroupMap.MasterGrantPlan shares, State s, IReadOnlyDictionary<string, long> groupIds,
         List<JsonObject> grants, CancellationToken ct)
     {
         foreach (var (c, input, fresh) in contributed)
         {
             var module = (await modules.GetByKeyAsync(input.ModuleKey, includeChildren: true, ct))!;
-            var mapped = c.Permissions.Where(p => groupIds.ContainsKey(p.Group)).ToList();
+            var mapped = c.Permissions.Where(p => groupIds.TryGetValue(p.Group, out var id) && shares.Gives(module.Id, id)).ToList();
             if (fresh)
             {
                 await masterGrants.GrantAsync(GrantSource.App, app.Id, module.Id, mapped.Select(p => (groupIds[p.Group], p.Privileges, p.Scope ?? DataScope.All)), ct);
@@ -1118,11 +1134,10 @@ public sealed class AppUpgrader(
             var names = input.Fields.Select(f => $"{input.Prefix}.{f.Code}").ToHashSet(StringComparer.Ordinal);
             var fieldIds = names.Where(s.Fields.ContainsKey).Select(x => s.Fields[x]).ToHashSet();
             if (fieldIds.Count == 0) continue;
-            var visibleTo = MasterGrants.ContributionVisibleTo(c.Permissions, g => groupIds.TryGetValue(g, out var id) ? id : null);
+            var visibleTo = MasterGrants.ContributionVisibleTo(mapped, g => groupIds.TryGetValue(g, out var id) ? id : null);
             var existing = await shared.ListFieldGrantsAsync(fieldIds, ct);
             foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => fieldIds.Contains(f.Id)))
             {
-                field.VisibilityRestricted = true;
                 foreach (var group in visibleTo.Where(g => !existing.Any(x => x.FieldId == field.Id && x.GroupId == g && x.AppId == app.Id)))
                 {
                     shared.AddFieldGrant(new FieldGrant { SourceKind = GrantSource.App, FieldId = field.Id, GroupId = group, AppId = app.Id });
@@ -1130,7 +1145,7 @@ public sealed class AppUpgrader(
                 }
             }
             module.TouchVersion(user.UserId, time.Now);
-            var access = c.FieldAccess.Where(a => names.Contains(a.Field) && groupIds.ContainsKey(a.Group))
+            var access = c.FieldAccess.Where(a => names.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var id) && shares.Gives(module.Id, id))
                 .GroupBy(a => (Field: s.Fields[a.Field], Group: groupIds[a.Group])).ToList();
             if (access.Count > 0)
             {
@@ -1157,7 +1172,7 @@ public sealed class AppUpgrader(
     /// </summary>
     private async Task<ServiceResult?> BaseFieldRestrictionsAsync(
         App app, AppPackageData n, IReadOnlyDictionary<string, UpgradeItem> newItems, IReadOnlyDictionary<string, long?> packageGroups,
-        List<UpgradeItemResponse> chosen, List<(AppContribution Decl, ContributionInput Input, bool Fresh)> contributed, InstantiationSeeds masterSeeds,
+        List<UpgradeItemResponse> chosen, List<(AppContribution Decl, ContributionInput Input, bool Fresh)> contributed, GroupMap.MasterGrantPlan shares, InstantiationSeeds masterSeeds,
         IReadOnlyDictionary<string, long> groupIds, List<JsonObject> grants, CancellationToken ct)
     {
         var picked = chosen.Where(i => newItems.TryGetValue(i.Id, out var item) && item.BaseFieldRestriction).Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
@@ -1174,7 +1189,7 @@ public sealed class AppUpgrader(
                 if (!fresh && !picked.Contains($"fieldAccess:{a.Field}:{packageGroups.GetValueOrDefault(a.Group)}")) continue;
                 // 預覽之後主檔欄位被刪：解析不到就整筆擋（fail closed），畫面重新預覽
                 if (!masterSeeds.Fields.TryGetValue(a.Field, out var fieldId)) return ServiceResult.Conflict(AppMessages.UpgradeStale, AppMessages.UpgradeStaleCode);
-                declared.Add((fieldId, groupIds[a.Group], a.Access, $"fieldAccess:{a.Field}:{groupIds[a.Group]}"));
+                if (shares.BaseAccess(fieldId, groupIds[a.Group], a.Access) is { } allowed) declared.Add((fieldId, groupIds[a.Group], allowed, $"fieldAccess:{a.Field}:{groupIds[a.Group]}"));
             }
             if (declared.Count == 0) continue;
             if (plan.TryGetValue(host.Id, out var entry)) entry.Declared.AddRange(declared);

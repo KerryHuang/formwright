@@ -18,6 +18,7 @@ import {
   localItemId, moduleNames, NOT_APPLICABLE, reconcileSelection, selectableItems, splitSelection, toggleItem,
 } from 'src/presentation/dynamic/upgrade/upgrade-view';
 import type { I18nText } from 'src/domain/dynamic/types';
+import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotAppliedList.vue';
 import { dynamicApi, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
@@ -194,7 +195,10 @@ async function apply() {
     $q.notify({
       type: 'positive', timeout: 0, closeBtn: true,
       message: mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion }),
-      caption: joinList(result.warnings ?? []) || undefined,
+      caption: joinList([
+        ...(result.warnings ?? []),
+        ...(result.masterNotApplied?.length ? [t('apps.masterNotApplied.count', { n: result.masterNotApplied.length })] : []),
+      ]) || undefined,
     });
     await router.push('/system/apps');
   } catch (e) {
@@ -257,6 +261,8 @@ const viewing = ref<{ title: string; value: string } | null>(null);
           <div v-for="(line, k) in applyErrors" :key="k">{{ line.label }}{{ t('tasks.colon') }}{{ joinList(line.messages) }}</div>
         </q-banner>
         <div v-for="w in data.warnings" :key="w" class="text-caption text-muted q-mb-xs">{{ w }}</div>
+
+        <MasterNotAppliedList :rows="data.masterNotApplied ?? []" />
 
         <div v-if="data.groups.length" class="q-mb-md" data-testid="upgrade-groups">
           <div class="text-subtitle2">{{ t('apps.upgrade.groupsTitle') }}</div>

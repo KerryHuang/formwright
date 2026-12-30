@@ -41,7 +41,7 @@ public sealed record GroupMapPlan(GroupMapPreview Preview, List<GroupMapWrite> W
 /// 一個表頭模組（連同明細）的動作與範圍是一個整體：套下去會讓任何人失去權限、得到套件沒給的權限、範圍無法比較，或必要的欄位限制套不上，
 /// 就整組不套、列出原因，不套一半。判斷集中在 <see cref="GroupMapImpact"/>。預覽與套用都用它。
 /// </summary>
-public sealed class GroupMapPlanner(
+public sealed partial class GroupMapPlanner(
     IAppRepository apps, IModuleRepository modules, IPermissionRepository permissions, ISharedMasterRepository shared,
     IApprovalFlowRepository flows, IConversionRepository conversions, AppPackageSource packages, MasterSymbols symbols, MasterGrants grants, MasterFieldRestrictions restrictions)
 {
@@ -107,7 +107,7 @@ public sealed class GroupMapPlanner(
             if (app.Kind == AppKind.Master) unit.Source = GrantSource.Master;
             unit.Declared.AddRange(declared);
             Restrict(build, unit, write, fields, build.Bindings.Fields, onBase: false, name => LabelOf(m, name));
-            Options(build, write, await permissions.LoadModuleRowsAsync(module, ct), options, m);
+            Options(build, write, await RowsAsync(build, module, ct), options, m);
         }
 
         if (package.Contributions.Count > 0) await ContributionsAsync(build, source, ct);
@@ -140,6 +140,8 @@ public sealed class GroupMapPlanner(
         public List<GroupMapSkipped> Skipped { get; } = [];
         public List<GroupMapWrite> Writes { get; } = [];
         public List<Unit> Units { get; } = [];
+        /// <summary>每個模組現在的權限列：一次規劃只讀一次（規劃途中不寫入）。</summary>
+        public Dictionary<long, ModulePermissionRows> Rows { get; init; } = [];
 
         public GroupMapWrite WriteOf(Module module)
         {
@@ -171,6 +173,8 @@ public sealed class GroupMapPlanner(
         public List<Restriction> Restrictions { get; } = [];
         /// <summary>這個積木包貢獻的限定可見欄位；有動作權限的群組看得到。</summary>
         public HashSet<long> Contributed { get; } = [];
+        /// <summary>同一個積木包先前就貢獻的欄位：不必再給，但套件給的權限包含看得到它們（新的公式可能引用）。</summary>
+        public HashSet<long> ContributedBefore { get; } = [];
     }
 
     /// <param name="OnBase">貢獻者收緊主檔的基本欄位：記成來源（<see cref="MasterFieldRestrictions"/>）。</param>
@@ -182,8 +186,12 @@ public sealed class GroupMapPlanner(
     private async Task MembersAsync(Build b, CancellationToken ct)
     {
         if (b.Target == NewGroup) return;
-        var memberships = await permissions.ListMembershipsAsync(ct);
-        var admins = (await permissions.ListUsersAsync(ct)).Where(u => u.IsSystemAdmin).Select(u => u.UserId).ToHashSet(StringComparer.Ordinal);
+        Members(b, await permissions.ListMembershipsAsync(ct), await permissions.ListUsersAsync(ct));
+    }
+
+    private static void Members(Build b, List<UserGroupMapping> memberships, List<AppUser> users)
+    {
+        var admins = users.Where(u => u.IsSystemAdmin).Select(u => u.UserId).ToHashSet(StringComparer.Ordinal);
         foreach (var user in memberships.Where(m => m.GroupId == b.Target).Select(m => m.UserId).Distinct().Order(StringComparer.Ordinal))
         {
             var groups = memberships.Where(m => m.UserId == user).Select(m => m.GroupId).Order().ToList();
@@ -234,7 +242,7 @@ public sealed class GroupMapPlanner(
         var sources = unit.Source is null ? [] : (await shared.ListGrantsAsync(unit.Header.Id, ct)).Where(g => g.GroupId == b.Target).ToList();
         var status = new Dictionary<long, AppStatus>(await grants.AppStatusAsync(ct)) { [b.App.Id] = AppStatus.Open };
         var start = await CurrentAsync(b, unit, family, sources, status, ct);
-        var impact = new GroupMapImpact(family, b.Target, await PeopleAsync(b, family, ct), start, Declared(b, unit, family, unit.Declared),
+        var impact = new GroupMapImpact(family, b.Target, (await PeopleAsync(b.Members, family, ct)).Values, start, Declared(b, unit, family, unit.Declared),
             unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(b, unit, family, d.Rows)), await PathsAsync(b, unit.Header, ct));
 
         var write = b.WriteOf(unit.Header);
@@ -356,6 +364,9 @@ public sealed class GroupMapPlanner(
         return paths;
     }
 
+    private async Task<ModulePermissionRows> RowsAsync(Build b, Module module, CancellationToken ct) =>
+        b.Rows.TryGetValue(module.Id, out var rows) ? rows : b.Rows[module.Id] = await permissions.LoadModuleRowsAsync(module, ct);
+
     /// <summary>目標群組現在的授權（依模組），並把讀到的授權記進 token 的輸入。</summary>
     private async Task<IReadOnlyDictionary<long, TargetGrants>> CurrentAsync(Build b, Unit unit, List<Module> family, List<AppGrant> sources,
         IReadOnlyDictionary<long, AppStatus> status, CancellationToken ct)
@@ -363,7 +374,7 @@ public sealed class GroupMapPlanner(
         var current = new Dictionary<long, TargetGrants>();
         foreach (var module in family)
         {
-            var rows = await permissions.LoadModuleRowsAsync(module, ct);
+            var rows = await RowsAsync(b, module, ct);
             var contributed = module.Blocks.SelectMany(x => x.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToList();
             var visible = contributed.Count == 0 ? [] : (await shared.ListFieldGrantsAsync(contributed, ct)).Where(g => b.Groups.Contains(g.GroupId)).ToList();
             var fields = rows.FieldPermissions.Where(p => p.GroupId == b.Target).ToDictionary(p => p.FieldId, p => p.Access);
@@ -394,14 +405,15 @@ public sealed class GroupMapPlanner(
         b.Inputs.AddRange(visible.Select(g => $"visible:{g.FieldId}:{g.GroupId}:{g.SourceKind}:{g.AppId}"));
     }
 
-    private async Task<List<IReadOnlyDictionary<long, PermissionInputs>>> PeopleAsync(Build b, List<Module> family, CancellationToken ct)
+    private async Task<Dictionary<string, IReadOnlyDictionary<long, PermissionInputs>>> PeopleAsync(IReadOnlyCollection<string> members, List<Module> family, CancellationToken ct)
     {
-        var people = b.Members.ToDictionary(u => u, _ => new Dictionary<long, PermissionInputs>(), StringComparer.Ordinal);
+        var people = members.ToDictionary(u => u, _ => new Dictionary<long, PermissionInputs>(), StringComparer.Ordinal);
         if (people.Count == 0) return [];
         foreach (var module in family)
-            foreach (var (user, inputs) in await permissions.LoadInputsBatchAsync(b.Members, module, ct))
+            foreach (var (user, inputs) in await permissions.LoadInputsBatchAsync(members, module, ct))
                 if (inputs is not null) people[user][module.Id] = inputs;
-        return people.Values.Where(p => p.Count == family.Count).Cast<IReadOnlyDictionary<long, PermissionInputs>>().ToList();
+        return people.Where(p => p.Value.Count == family.Count)
+            .ToDictionary(p => p.Key, p => (IReadOnlyDictionary<long, PermissionInputs>)p.Value, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -415,11 +427,12 @@ public sealed class GroupMapPlanner(
                 .ToDictionary(x => x.Key, x => MasterFieldRestrictions.Strictest(x.Select(r => r.Want))));
         var scopes = rows.SelectMany(p => AllActions.Where(a => MasterGrants.Has(p.Privileges, a)).Select(a => (Action: a, Scope: p.Scope ?? DataScope.All)))
             .GroupBy(x => x.Action).ToDictionary(g => (b.Target, g.Key), g => DataScopeOrder.Maximal(g.Select(x => x.Scope)));
+        var visible = unit.Contributed.Union(unit.ContributedBefore).ToHashSet();
         return family.ToDictionary(m => m.Id, m =>
         {
             var access = fields.GetValueOrDefault(m.Id) ?? TargetGrants.None.Fields;
-            if (m.Id != unit.Header.Id) return TargetGrants.None with { Fields = access, Visible = unit.Contributed };
-            var all = FromSources(m, b.Target, scopes, access, unit.Contributed);
+            if (m.Id != unit.Header.Id) return TargetGrants.None with { Fields = access, Visible = visible };
+            var all = FromSources(m, b.Target, scopes, access, visible);
             return unit.Source is null && rows.Select(p => p.Scope ?? DataScope.All).Distinct().ToList() is { Count: <= 1 } same
                 ? all with { Scope = same.FirstOrDefault(DataScope.All), ActionScopes = [] } : all;
         });

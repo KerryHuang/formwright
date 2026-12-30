@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.ApprovalService;
+using DynamicModules.Application.Dynamic.AppService.SharedMasters;
 using DynamicModules.Application.Dynamic.FieldService.Data;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -47,6 +48,7 @@ internal sealed record FieldWritePaths(IReadOnlySet<long> Converted, IReadOnlySe
 /// <c>套用前 ⊆ 套用後 ⊆ 套用前 ∪ 套件宣告</c>——沒有人失去權限（<see cref="Loses"/>），也沒有人得到套件沒給的（<see cref="Exceeds"/>）。
 /// 有效權限一律由 <see cref="PermissionResolver"/> 算，套件宣告也當成一個只有這些授權的群組丟給它算，不另寫一套判斷。
 /// 比對的人是目標群組的成員（連同他們的其他群組與個人授權），加上一個「只屬於目標群組」的人（之後加入的成員）。系統管理員不受影響，不比。
+/// 開啟與更新一次決定好幾個群組：失去什麼一律和整個動作之前比，套用後的樣子則疊上前面已經決定要給的群組（建構子的 accepted）。
 /// </summary>
 internal sealed class GroupMapImpact
 {
@@ -56,10 +58,16 @@ internal sealed class GroupMapImpact
     private readonly Module _root;
     private readonly long _target;
     private readonly FieldWritePaths _paths;
+    private readonly HashSet<long> _restricted;
+    private readonly IReadOnlySet<long> _brought;
     private readonly List<(Module Module, RollupSourceMask Mask)> _family;
     private readonly List<IReadOnlyDictionary<long, PermissionInputs>> _people;
-    private readonly List<Access> _before;
-    private readonly Access _declared;
+    /// <summary>同一批人，疊上這次已經決定要給其他群組的授權；只調整一個群組時就是 <see cref="_people"/>。</summary>
+    private readonly List<IReadOnlyDictionary<long, PermissionInputs>> _now;
+    private readonly Lazy<List<Access>> _before;
+    /// <summary>這個群組還沒給之前就有的：動作之前的，加上這次已經給其他群組的。</summary>
+    private readonly Lazy<List<Access>> _held;
+    private readonly Lazy<Access> _declared;
 
     /// <param name="family">表頭（第一個）與它的明細。</param>
     /// <param name="members">成員 → 每個模組的權限輸入。</param>
@@ -67,26 +75,36 @@ internal sealed class GroupMapImpact
     /// <param name="declared">套件給這個群組的授權（依模組）。</param>
     /// <param name="onDetails">宣告在明細上的權限（明細 → 當成表頭權限時的授權）：只用來算那個明細的貢獻欄位可以給到哪裡，不是表頭的權限。</param>
     /// <param name="paths">設定成唯讀仍寫得進去的欄位。</param>
+    /// <param name="brought">套件這次自己帶來、宣告給目標群組看的新欄位：能不能改照群組在這個模組上原有的修改權，不算多得（#570）；看得到的範圍照樣比。</param>
+    /// <param name="accepted">把這次已經決定要給其他群組的授權疊到一個人的輸入上；null 是只決定這一個群組。</param>
     public GroupMapImpact(IReadOnlyList<Module> family, long target, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
         IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared,
-        IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> onDetails, FieldWritePaths paths)
+        IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> onDetails, FieldWritePaths paths,
+        Func<IReadOnlyDictionary<long, PermissionInputs>, IReadOnlyDictionary<long, PermissionInputs>>? accepted = null, IReadOnlySet<long>? brought = null)
     {
-        (_root, _target, _paths) = (family[0], target, paths);
+        (_root, _target, _paths, _brought) = (family[0], target, paths, brought ?? new HashSet<long>());
         _family = family.Select(m => (m, AllVisible(m))).ToList();
+        _restricted = family.SelectMany(m => m.Blocks).SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
         var nobody = new PermissionInputs(new AppUser { UserId = "" }, [target], [], null, [], [], [], new HashSet<string>());
         var alone = family.ToDictionary(m => m.Id, _ => nobody);
         // 權限來源一樣的人算一次就好
         _people = [alone, .. members.GroupBy(Signature, StringComparer.Ordinal).Select(g => g.First())];
-        _before = _people.Select(p => Of(p, current)).ToList();
-        _declared = Of(alone, declared);
-        foreach (var (moduleId, grants) in onDetails)
+        _before = new(() => _people.Select(p => Of(p, current)).ToList());
+        _now = accepted is null ? _people : _people.Select(accepted).ToList();
+        _held = accepted is null ? _before : new(() => _now.Zip(_before.Value, (p, before) => Merge(before, Of(p, current))).ToList());
+        _declared = new(() =>
         {
-            var fields = family.First(m => m.Id == moduleId).Blocks.SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
-            var own = Of(alone, grants);
-            foreach (var (to, from) in new[] { (_declared.Seen, own.Seen), (_declared.Written, own.Written) })
-                foreach (var (key, scopes) in from.Where(x => fields.Contains(x.Key.Item2)))
-                    to[key] = DataScopeOrder.Maximal([.. Get(to, key), .. scopes]);
-        }
+            var given = Of(alone, declared);
+            foreach (var (moduleId, grants) in onDetails)
+            {
+                var fields = family.First(m => m.Id == moduleId).Blocks.SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
+                var own = Of(alone, grants);
+                foreach (var (to, from) in new[] { (given.Seen, own.Seen), (given.Written, own.Written) })
+                    foreach (var (key, scopes) in from.Where(x => fields.Contains(x.Key.Item2)))
+                        to[key] = DataScopeOrder.Maximal([.. Get(to, key), .. scopes]);
+            }
+            return given;
+        });
     }
 
     /// <summary>
@@ -94,7 +112,7 @@ internal sealed class GroupMapImpact
     /// 簽核時能改的欄位不看動作權限，所以只和現在的成員比（第一個人是之後才加入的，沒有東西可失去）；否則沒有權限的空群組也套不上任何唯讀。
     /// </summary>
     public bool Loses(IReadOnlyDictionary<long, TargetGrants> after) =>
-        _people.Where((person, i) => Of(person, after) is var now && _before[i] is var before
+        _now.Where((person, i) => Of(person, after) is var now && _before.Value[i] is var before
             && (!Covers(now.Actions, before.Actions) || !Covers(now.Seen, before.Seen) || !Covers(now.Written, before.Written)
                 || (i > 0 && !before.Signable.IsSubsetOf(now.Signable)))).Any();
 
@@ -102,13 +120,32 @@ internal sealed class GroupMapImpact
     /// 換成這組授權後，有人得到原本沒有、套件也沒給的權限。
     /// 動作的資料範圍與可寫的欄位都是每個動作各自和原本比：原本新增時能填的欄位，不代表新得到的修改也能改（那會改到既有的資料）。
     /// 和套件宣告比時，修改只能由宣告的修改涵蓋，新增可以由宣告的新增或修改涵蓋（<see cref="WrittenWithin"/>）。
-    /// 看不看得到不分動作：從讀取看得到的，修改時也看到不算多。
+    /// 看不看得到不分動作：從讀取看得到的，修改時也看到不算多。但價格只負責解開遮罩、新增只看得到自己正在填的，都不是看到既有記錄的途徑：
+    /// 價格原本是全部、讀取只有本人，讀取放寬後才真的看得到別人記錄的金額（#570），所以既有記錄看得到的欄位另外比一次；
+    /// 限定可見的欄位例外：套件替能新增的群組寫了可見列，就是要讓他看見。
     /// </summary>
     public bool Exceeds(IReadOnlyDictionary<long, TargetGrants> after) =>
-        _people.Zip(_before).Any(p => Of(p.First, after) is var now
-            && (!Within(now.Actions, p.Second.Actions, _declared.Actions)
-                || !WrittenWithin(now.Written, p.Second.Written, _declared.Written)
-                || !Within(ByField(now.Seen), ByField(p.Second.Seen), ByField(_declared.Seen))));
+        _now.Zip(_held.Value).Any(p => Of(p.First, after) is var now
+            && (!Within(now.Actions, p.Second.Actions, _declared.Value.Actions)
+                || !WrittenWithin(now.Written.Where(w => !_brought.Contains(w.Key.Item2)).ToDictionary(), p.Second.Written, _declared.Value.Written)
+                || !Within(ByField(now.Seen), ByField(p.Second.Seen), ByField(_declared.Value.Seen))
+                || !Within(ByField(now.Seen, OnRecords), ByField(p.Second.Seen, OnRecords), ByField(_declared.Value.Seen, DeclaredOnRecords))));
+
+    /// <summary>
+    /// 欄位限制會連帶收走成員**經其他群組**看得到、改得了的東西。目標群組自己給的不算：套件要對這個群組收緊，由開啟、更新的人決定。
+    /// 兩邊都把目標群組給的動作與可見列拿掉（留著現有的欄位限制），只差這一項限制。簽核時改得了的欄位，只算本來就有讀取的人。
+    /// </summary>
+    /// <param name="current">目標群組現在的授權。</param>
+    public bool TakesFromOthers(IReadOnlyDictionary<long, TargetGrants> current, long moduleId, long fieldId, FieldAccess access)
+    {
+        var without = current.ToDictionary(x => x.Key, x => TargetGrants.None with { Fields = x.Value.Fields });
+        var with = new Dictionary<long, TargetGrants>(without);
+        with[moduleId] = with[moduleId].WithField(fieldId, MasterFieldRestrictions.Strictest(
+            without[moduleId].Fields.TryGetValue(fieldId, out var had) ? [had, access] : [access]));
+        return _now.Skip(1).Any(person => Of(person, without) is var others && Of(person, with) is var now
+            && (!Covers(now.Seen, others.Seen) || !Covers(now.Written, others.Written)
+                || (others.Actions.ContainsKey((PermissionAction.Read, 0)) && !others.Signable.IsSubsetOf(now.Signable))));
+    }
 
     /// <summary>一個人的有效權限：每個動作的範圍、每個動作看得到的欄位、新增與修改時寫得進去的欄位（<see cref="Writable"/>）、
     /// 輪到他簽核時欄位權限上可以改的關卡欄位（不論有沒有新增、修改權）。</summary>
@@ -152,20 +189,22 @@ internal sealed class GroupMapImpact
     private bool Writable(Field f, PermissionAction action) => !FieldRules.IsComputed(f.Type)
         && (!f.Config.ReadOnly || f.Config.TraceTotal is { AllowsBaseline: true } || (action == PermissionAction.Add && _paths.Converted.Contains(f.Id)));
 
-    /// <summary>把這個人的輸入裡目標群組的列換成給的授權。</summary>
-    private PermissionInputs Overlay(PermissionInputs p, Module module, IReadOnlyDictionary<long, TargetGrants> grants)
+    private PermissionInputs Overlay(PermissionInputs p, Module module, IReadOnlyDictionary<long, TargetGrants> grants) =>
+        Overlay(p, module, _target, grants.GetValueOrDefault(module.Id) ?? TargetGrants.None);
+
+    /// <summary>把這個人的輸入裡一個群組的列換成給的授權。</summary>
+    internal static PermissionInputs Overlay(PermissionInputs p, Module module, long group, TargetGrants mine)
     {
-        var mine = grants.GetValueOrDefault(module.Id) ?? TargetGrants.None;
         return p with
         {
-            GroupPrivileges = [.. p.GroupPrivileges.Where(x => x.GroupId != _target), .. mine.Privilege is { } row ? new[] { row } : []],
-            Scopes = [.. p.Scopes.Where(x => x.GroupId != _target),
-                .. mine.Scope is { } scope ? new[] { new ModuleDataScope { ModuleId = module.Id, GroupId = _target, Scope = scope } } : []],
-            ActionScopes = [.. (p.ActionScopes ?? []).Where(x => x.GroupId != _target), .. mine.ActionScopes],
-            FieldPermissions = [.. p.FieldPermissions.Where(x => x.GroupId != _target),
-                .. mine.Fields.Select(f => new FieldPermission { FieldId = f.Key, GroupId = _target, Access = f.Value })],
-            FieldGrants = [.. (p.FieldGrants ?? []).Where(x => x.GroupId != _target),
-                .. mine.Visible.Select(f => new FieldGrant { SourceKind = GrantSource.Manual, FieldId = f, GroupId = _target })]
+            GroupPrivileges = [.. p.GroupPrivileges.Where(x => x.GroupId != group), .. mine.Privilege is { } row ? new[] { row } : []],
+            Scopes = [.. p.Scopes.Where(x => x.GroupId != group),
+                .. mine.Scope is { } scope ? new[] { new ModuleDataScope { ModuleId = module.Id, GroupId = group, Scope = scope } } : []],
+            ActionScopes = [.. (p.ActionScopes ?? []).Where(x => x.GroupId != group), .. mine.ActionScopes],
+            FieldPermissions = [.. p.FieldPermissions.Where(x => x.GroupId != group),
+                .. mine.Fields.Select(f => new FieldPermission { FieldId = f.Key, GroupId = group, Access = f.Value })],
+            FieldGrants = [.. (p.FieldGrants ?? []).Where(x => x.GroupId != group),
+                .. mine.Visible.Select(f => new FieldGrant { SourceKind = GrantSource.Manual, FieldId = f, GroupId = group })]
         };
     }
 
@@ -179,6 +218,14 @@ internal sealed class GroupMapImpact
     private static bool Covers<TKey>(Dictionary<TKey, IReadOnlyList<DataScope>> outer, Dictionary<TKey, IReadOnlyList<DataScope>> inner) where TKey : notnull =>
         inner.All(x => DataScopeOrder.AllCovered(x.Value, Get(outer, x.Key)));
 
+    private static Access Merge(Access a, Access b)
+    {
+        static Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> Both(
+            Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> x, Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> y) =>
+            x.Keys.Union(y.Keys).ToDictionary(k => k, k => DataScopeOrder.Maximal([.. Get(x, k), .. Get(y, k)]));
+        return new Access(Both(a.Actions, b.Actions), Both(a.Seen, b.Seen), Both(a.Written, b.Written), [.. a.Signable, .. b.Signable]);
+    }
+
     private static bool Within<TKey>(Dictionary<TKey, IReadOnlyList<DataScope>> now, Dictionary<TKey, IReadOnlyList<DataScope>> before,
         Dictionary<TKey, IReadOnlyList<DataScope>> declared) where TKey : notnull =>
         now.All(x => DataScopeOrder.AllCovered(x.Value, [.. Get(before, x.Key), .. Get(declared, x.Key)]));
@@ -191,8 +238,14 @@ internal sealed class GroupMapImpact
         Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> before, Dictionary<(PermissionAction, long), IReadOnlyList<DataScope>> declared) =>
         now.All(x => DataScopeOrder.AllCovered(x.Value, [.. Get(before, x.Key), .. Get(declared, x.Key), .. Get(declared, (PermissionAction.Edit, x.Key.Field))]));
 
-    private static Dictionary<long, IReadOnlyList<DataScope>> ByField(Dictionary<(PermissionAction, long Field), IReadOnlyList<DataScope>> seen) =>
-        seen.GroupBy(x => x.Key.Field).ToDictionary(g => g.Key, g => DataScopeOrder.Maximal(g.SelectMany(x => x.Value)));
+    private static bool OnRecords((PermissionAction Action, long Field) seen) => seen.Action is not (PermissionAction.Pricing or PermissionAction.Add);
+
+    private bool DeclaredOnRecords((PermissionAction Action, long Field) seen) =>
+        OnRecords(seen) || (seen.Action == PermissionAction.Add && _restricted.Contains(seen.Field));
+
+    private static Dictionary<long, IReadOnlyList<DataScope>> ByField(
+        Dictionary<(PermissionAction Action, long Field), IReadOnlyList<DataScope>> seen, Func<(PermissionAction Action, long Field), bool>? only = null) =>
+        seen.Where(x => only is null || only(x.Key)).GroupBy(x => x.Key.Field).ToDictionary(g => g.Key, g => DataScopeOrder.Maximal(g.SelectMany(x => x.Value)));
 
     /// <summary>
     /// 彙總的來源遮罩當成全部看得到：這裡只比目標群組在這個模組的授權前後差異，彙總來源那一側的權限由來源模組自己那一輪比；

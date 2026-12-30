@@ -212,6 +212,8 @@ export interface UpgradePreview {
   masters: UpgradeMasterPreview[];
   warnings: string[];
   vendor?: string | null;
+  /** Shared master access from new contributions that would not be applied (existing contributions show it on the item's reason). */
+  masterNotApplied?: MasterNotApplied[];
 }
 export interface AppModuleInfo { code: string; key: string; id: number; name: I18nText; status: string }
 export interface AppInfo {
@@ -230,6 +232,8 @@ export interface AppInfo {
   warnings: string[];
   /** Open response only: approval sources replaced because their group was skipped (not repeated in warnings). */
   approvalSubstitutions?: ApprovalSubstitution[];
+  /** Open and upgrade responses only: shared master access that was not applied. */
+  masterNotApplied?: MasterNotApplied[];
 }
 export interface AppIntegrationInfo {
   code: string;
@@ -281,17 +285,20 @@ export interface GroupMapPreview {
   modules: { moduleKey: string; moduleName: I18nText; changes: GroupMapChange[] }[];
   fields: { moduleKey: string; moduleName: I18nText; fieldId: number; fieldName: I18nText; before?: FieldGrant | null; after: FieldGrant }[];
   options: { moduleKey: string; moduleName: I18nText; optionId: number; fieldName: I18nText; optionName: I18nText }[];
-  notApplied: {
-    /** access：這個模組的動作與範圍整組不給，actions 是積木包給的動作、wanted 是範圍。 */
-    kind: 'access' | 'field' | 'option'; moduleKey: string; moduleName: I18nText; name?: I18nText | null; wanted?: string | null;
-    actions?: (keyof Privileges)[] | null;
-    /** access：積木包給了幾種彼此無法比較的範圍時逐一列出，這時 wanted 是 null。 */
-    scopes?: DataScope[] | null;
-    reason: 'wouldTighten' | 'wouldExceed' | 'notComparable' | 'fieldExposed' | 'protected' | 'managed';
-  }[];
+  notApplied: GroupMapNotApplied[];
   skipped: { kind: 'module' | 'field' | 'option'; code: string; name?: I18nText | null }[];
   substitutions: ApprovalSubstitution[];
 }
+export interface GroupMapNotApplied {
+  /** access：這個模組的動作與範圍整組不給，actions 是積木包給的動作、wanted 是範圍。 */
+  kind: 'access' | 'field' | 'option'; moduleKey: string; moduleName: I18nText; name?: I18nText | null; wanted?: string | null;
+  actions?: (keyof Privileges)[] | null;
+  /** access：積木包給了幾種彼此無法比較的範圍時逐一列出，這時 wanted 是 null。 */
+  scopes?: DataScope[] | null;
+  reason: 'wouldTighten' | 'wouldExceed' | 'notComparable' | 'fieldExposed' | 'protected' | 'managed';
+}
+/** 開啟或更新時，套件對共用主檔的權限裡沒有套用的一項；groupId 是 null 代表這次才要建立的群組。 */
+export interface MasterNotApplied { groupId: number | null; groupName: I18nText; item: GroupMapNotApplied }
 /** A skipped group in an approval flow, now covered by the flow's fallback approvers or the policy default. */
 export interface ApprovalSubstitution {
   flow: string;
@@ -335,6 +342,8 @@ export interface OpenPreview {
   approvalSubstitutions?: ApprovalSubstitution[];
   /** Fields this open would create marked "hide from AI" (name i18n design §8.1, §24); `field` is the qualified field name. */
   aiExcludedFields?: { field: string; module: I18nText; label: I18nText }[];
+  /** Shared master access that would not be applied, with the reason. */
+  masterNotApplied?: MasterNotApplied[];
 }
 export interface GroupSuggestion { code: string; name: I18nText; suggestion: 'map' | 'create' | 'skip'; suggestedGroupId?: number }
 export type GroupMap = Record<string, { mode: 'map' | 'create' | 'skip'; groupId?: number }>;

@@ -1,0 +1,392 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using static DynamicModules.WebAPITests.Dynamic.AppTestPackagesGroupMap;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// #570：開啟與更新積木包寫共用主檔的群組權限時，和調整群組對應用同一套比對——成員不能失去原本的權限，也不能得到套件沒給的。
+/// 不能套就整組不給（開啟、更新本身照做），預覽與回應的 masterNotApplied 列出項目與原因。
+/// 套件 gi 需要主檔 bp（多一個金額欄位「信用額度」）；先由 seed 積木包把 bp 開起來，目標群組 crew 的既有權限由管理員在權限頁設定。
+/// </summary>
+[Trait("Category", "Postgres")]
+public sealed class SharedMasterGrantImpactTests : IDisposable
+{
+    private const string Partner = "master-bp-partner", Phone = "bp/partner.phone";
+    private readonly SharedMasterRig _rig = new();
+    private long _crew;
+
+    public void Dispose() => _rig.Dispose();
+
+    // ---- 套件 ----
+
+    /// <summary>groups：群組代號 → 對往來對象的動作（null 不給）、範圍、電話的限制（null 不限制）。沒有任何一項就不貢獻主檔。</summary>
+    private static string Package(string id, string version, string? extraField, params (string Group, string? Actions, string Scope, string? Phone)[] groups)
+    {
+        JsonObject Privileges(string actions)
+        {
+            var on = actions.Split('+');
+            var p = new JsonObject();
+            foreach (var a in new[] { "read", "add", "edit", "delete", "printExport", "pricing", "approve" }) p[a] = on.Contains(a);
+            return p;
+        }
+        var permissions = new JsonArray([.. groups.Where(g => g.Actions is not null)
+            .Select(g => (JsonNode)new JsonObject { ["group"] = g.Group, ["scope"] = g.Scope, ["privileges"] = Privileges(g.Actions!) })]);
+        var access = new JsonArray([.. groups.Where(g => g.Phone is not null)
+            .Select(g => (JsonNode)new JsonObject { ["field"] = Phone, ["group"] = g.Group, ["access"] = g.Phone })]);
+        var fields = extraField is null ? new JsonArray() : new JsonArray(JsonNode.Parse(extraField)!);
+        var contributes = permissions.Count + access.Count + fields.Count > 0;
+        return new JsonObject
+        {
+            ["format"] = "formwright-app", ["formatVersion"] = 8,
+            ["manifest"] = new JsonObject
+            {
+                ["id"] = id, ["version"] = version, ["name"] = new JsonObject { ["zh-TW"] = id },
+                ["requires"] = new JsonObject { ["masters"] = new JsonArray(new JsonObject { ["id"] = "bp", ["modules"] = new JsonArray("partner") }) }
+            },
+            ["groups"] = new JsonArray([.. groups.Select(g => (JsonNode)new JsonObject { ["code"] = g.Group, ["name"] = new JsonObject { ["zh-TW"] = g.Group } })]),
+            ["modules"] = new JsonArray(JsonNode.Parse($$"""
+                { "code": "note", "key": "{{id}}-note", "name": { "zh-TW": "筆記" }, "kind": "standalone", "titleField": "title",
+                  "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [ { "code": "title", "type": "text", "label": { "zh-TW": "標題" }, "config": {} } ] } ],
+                  "permissions": [ { "group": "{{groups[0].Group}}", "scope": "all", "privileges": {{Privileges("read").ToJsonString()}} } ] }
+                """)),
+            ["contributions"] = !contributes ? new JsonArray() : new JsonArray(new JsonObject
+            {
+                ["master"] = "bp", ["module"] = "partner", ["block"] = new JsonObject { ["code"] = id, ["name"] = new JsonObject { ["zh-TW"] = id } },
+                ["fields"] = fields, ["permissions"] = permissions, ["fieldAccess"] = access
+            })
+        }.ToJsonString();
+    }
+
+    private const string Fee = """{ "code": "fee", "type": "currency", "label": { "zh-TW": "合約金額" }, "config": { "scale": 0 } }""";
+
+    private static object Body(params (string Code, long Group)[] map) => new
+    {
+        groupMap = map.ToDictionary(m => m.Code, m => (object)new { mode = "map", groupId = m.Group }),
+        masters = new Dictionary<string, object> { ["bp"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } } }
+    };
+
+    /// <summary>先由另一個積木包把主檔開起來，才有既有權限可以比；seed 自己不給任何人主檔的權限。</summary>
+    private async Task MasterAsync()
+    {
+        await _rig.ImportAsync(BpPriced);
+        await _rig.ImportAsync(Package("seed", "1.0.0", null, ("s", null, "all", null)));
+        await _rig.OpenOkAsync("seed", Body(("s", _rig.GroupId("qa"))));
+        _crew = AddGroup("crew");
+    }
+
+    // ---- 人、群組、權限 ----
+
+    private long AddGroup(string key) => _rig.Db(db =>
+    {
+        var g = new PermissionGroup { Key = key, NameI18n = new I18nText([KeyValuePair.Create("zh-TW", key)]) };
+        db.Set<PermissionGroup>().Add(g);
+        db.SaveForTests();
+        return g.Id;
+    });
+
+    private void AddUser(string id, params long[] groups) => _rig.Db(db =>
+    {
+        db.Set<AppUser>().Add(new AppUser { UserId = id, DisplayName = id });
+        foreach (var g in groups) db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = g, UserId = id });
+    });
+
+    /// <summary>管理員在權限頁給群組逐動作的範圍（<c>read:own,pricing:all</c>）。</summary>
+    private async Task GrantAsync(long group, string rows)
+    {
+        var body = JsonNode.Parse(await _rig.Admin.GetStringAsync($"{Base}/modules/{Partner}/permissions"))!;
+        var scopes = rows.Split(',').Select(r => r.Split(':')).ToDictionary(r => r[0], r => r[1]);
+        var p = new JsonObject();
+        foreach (var a in new[] { "read", "add", "edit", "delete", "printExport", "pricing", "approve" }) p[a] = scopes.ContainsKey(a);
+        var groups = body["groups"]!.AsArray();
+        foreach (var g in groups.Where(g => g!["groupId"]!.GetValue<long>() == group).ToList()) groups.Remove(g);
+        groups.Add(new JsonObject
+        {
+            ["groupId"] = group, ["privileges"] = p, ["scope"] = scopes.GetValueOrDefault("read") ?? "own",
+            ["actionScopes"] = new JsonArray([.. scopes.Select(s => (JsonNode)new JsonObject { ["action"] = s.Key, ["scope"] = s.Value })])
+        });
+        var res = await _rig.Admin.PutAsJsonAsync($"{Base}/modules/{Partner}/permissions", body);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task<long> PartnerAsync(string owner)
+    {
+        var id = (await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+        {
+            [_rig.FieldKey("bp", "partner.name")] = "甲公司", [_rig.FieldKey("bp", "partner.phone")] = "02-1234-5678", [_rig.FieldKey("bp", "partner.credit")] = 5000
+        })).GetProperty("id").GetInt64();
+        _rig.Db(db => { db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == id).OwnerUserId = owner; });
+        return id;
+    }
+
+    /// <summary>這個人經讀取 API 看得到的欄位（name、phone、credit）；讀不到記錄是空的。</summary>
+    private async Task<List<string>> SeenAsync(string user, long record)
+    {
+        var res = await _rig.App.AsUser(user).GetAsync($"{Base}/records/{record}");
+        if (!res.IsSuccessStatusCode) return [];
+        var values = (await JsonOf(res)).GetProperty("values");
+        return [.. new[] { "credit", "name", "phone" }.Where(n => values.TryGetProperty(_rig.FieldKey("bp", $"partner.{n}"), out var v) && v.ValueKind != JsonValueKind.Null)];
+    }
+
+    /// <summary>積木包 gi 在主檔留下的來源記錄（動作、欄位可見、欄位收緊）。</summary>
+    private List<string> SourcesOfGi() => _rig.Db(db =>
+    {
+        var app = db.Set<App>().AsNoTracking().Single(a => a.Key == "gi").Id;
+        return db.Set<AppGrant>().AsNoTracking().Where(g => g.AppId == app).ToList().Select(g => $"{g.GroupId}:{g.Action}:{g.Scope}")
+            .Concat(db.Set<FieldGrant>().AsNoTracking().Where(g => g.AppId == app).ToList().Select(g => $"{g.GroupId}:visible"))
+            .Concat(db.Set<MasterFieldRestriction>().AsNoTracking().Where(g => g.AppId == app).ToList().Select(g => $"{g.GroupId}:phone:{g.Access}"))
+            .Order(StringComparer.Ordinal).ToList();
+    });
+
+    // ---- 開啟、更新兩條路徑共用 ----
+
+    private static List<string> NotApplied(JsonElement e) => e.GetProperty("masterNotApplied").EnumerateArray()
+        .Select(n => (Group: n.GetProperty("groupName").GetProperty("zh-TW").GetString(), Item: n.GetProperty("item")))
+        .Select(n => $"{n.Group}:{n.Item.GetProperty("kind").GetString()}:{n.Item.GetProperty("wanted").GetString()}:{n.Item.GetProperty("reason").GetString()}")
+        .Order(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// open：直接開啟；upgrade：先開一份沒有貢獻主檔的 1.0.0，再更新到帶貢獻的 1.1.0（整筆貢獻是新的）。
+    /// 回傳（預覽列出的不套用項目, 實際套用回應列出的）。
+    /// </summary>
+    private async Task<(List<string> Preview, List<string> Applied)> GiveAsync(string path, (string Code, long Group)[] map,
+        string? extraField, params (string Group, string? Actions, string Scope, string? Phone)[] groups)
+    {
+        if (path == "open")
+        {
+            await _rig.ImportAsync(Package("gi", "1.0.0", extraField, groups));
+            var preview = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/packages/gi/preview", Body(map));
+            preview.StatusCode.Should().Be(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync() + _rig.LastError());
+            var opened = await _rig.OpenAsync("gi", Body(map));
+            opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync() + _rig.LastError());
+            return (NotApplied(await JsonOf(preview)), NotApplied(await JsonOf(opened)));
+        }
+        await _rig.ImportAsync(Package("gi", "1.0.0", null, [.. groups.Select(g => (g.Group, (string?)null, "all", (string?)null))]));
+        await _rig.OpenOkAsync("gi", Body(map));
+        var next = await UpgradePreviewAsync(Package("gi", "1.1.0", extraField, groups));
+        var done = await UpgradeOkAsync(next);
+        // 預覽那一項列出的附帶權限要等於實際寫下的，整組不給、收緊降級都算在內
+        var shown = next.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == "contribution:bp/partner")
+            .GetProperty("attachedPermissions").EnumerateArray()
+            .Select(a => (Group: a.GetProperty("groupId").GetInt64(), Effect: a.GetProperty("effect").GetString()!, Scope: a.TryGetProperty("scope", out var scope) ? scope.GetString() : null))
+            .Where(a => a.Effect != "visible" || extraField is not null)
+            .Select(a => $"{a.Group}:{(a.Effect is "hidden" or "readOnly" ? $"phone:{a.Effect}" : a.Effect == "visible" ? a.Effect : $"{a.Effect}:{a.Scope}")}".ToLowerInvariant());
+        shown.Should().BeEquivalentTo(SourcesOfGi().Select(x => x.ToLowerInvariant()));
+        return (NotApplied(next), NotApplied(done));
+    }
+
+    private async Task<JsonElement> UpgradePreviewAsync(string package)
+    {
+        var imported = await _rig.Admin.PostAsync($"{SharedMasterRig.Apps}/packages/import", new StringContent(package, Encoding.UTF8, "application/json"));
+        imported.IsSuccessStatusCode.Should().BeTrue(await imported.Content.ReadAsStringAsync());
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/gi/upgrade/preview", new { });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+        return await JsonOf(res);
+    }
+
+    private async Task<JsonElement> UpgradeOkAsync(JsonElement preview)
+    {
+        var items = preview.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("defaultSelected").GetBoolean()).Select(i => i.GetProperty("id").GetString()).ToList();
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/gi/upgrade", new { token = preview.GetProperty("token").GetString(), items });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+        return await JsonOf(res);
+    }
+
+    /// <summary>
+    /// 套件自己的新欄位照群組在主檔上原有的修改權走，不算多得：群組因別的積木包能修改主檔，套件只給讀取也照樣給得到（同開啟，更新設計審查 M2）。
+    /// 否則一個群組身兼兩個積木包的角色就拿不到第二個積木包的欄位（示範站：生管能改品項，請購帶不出主供應商）。
+    /// </summary>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("upgrade")]
+    public async Task I570_TheNewFieldsOfThePackage_FollowTheEditRightTheGroupAlreadyHas(string path)
+    {
+        await MasterAsync();
+        AddUser("m01", _crew);
+        await GrantAsync(_crew, "read:all,edit:all");
+
+        var (preview, applied) = await GiveAsync(path, [("g", _crew)],
+            """{ "code": "grade", "type": "text", "label": { "zh-TW": "等級" }, "config": {} }""", ("g", "read", "all", null));
+
+        preview.Should().BeEmpty();
+        applied.Should().BeEmpty();
+        SourcesOfGi().Should().Equal($"{_crew}:Read:All", $"{_crew}:visible");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>失去價格：群組原有讀取與價格（都只及本人），套件給讀取（全部）、沒給價格——讀取範圍大過價格範圍，金額整個被遮。</summary>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("upgrade")]
+    public async Task I570_WideningRead_MustNotTakeAwayPricing(string path)
+    {
+        await MasterAsync();
+        AddUser("m01", _crew);
+        await GrantAsync(_crew, "read:own,pricing:own");
+        var mine = await PartnerAsync("m01");
+        (await SeenAsync("m01", mine)).Should().Equal("credit", "name", "phone");
+
+        var (preview, applied) = await GiveAsync(path, [("g", _crew)], null, ("g", "read", "all", null));
+
+        (await SeenAsync("m01", mine)).Should().Equal("credit", "name", "phone");
+        preview.Should().Equal("crew:access:all:wouldTighten");
+        applied.Should().Equal(preview);
+        SourcesOfGi().Should().BeEmpty("整組不給");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>多得權限：群組原有讀取（本人）與價格（全部），套件給讀取（全部）、沒給價格——套下去會看到全部記錄的金額。</summary>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("upgrade")]
+    public async Task I570_WideningRead_MustNotOpenUpAmountsThePackageNeverGave(string path)
+    {
+        await MasterAsync();
+        AddUser("m01", _crew);
+        await GrantAsync(_crew, "read:own,pricing:all");
+        var foreign = await PartnerAsync("admin");
+        (await SeenAsync("m01", foreign)).Should().BeEmpty();
+
+        var (preview, applied) = await GiveAsync(path, [("g", _crew)], null, ("g", "read", "all", null));
+
+        (await SeenAsync("m01", foreign)).Should().NotContain("credit", "套件沒有給價格");
+        preview.Should().Equal("crew:access:all:wouldExceed");
+        applied.Should().Equal(preview);
+        SourcesOfGi().Should().BeEmpty();
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>
+    /// 失去欄位：套件對群組隱藏電話，成員原本經另一個群組看得到。限制套不上；群組自己原本看不到電話的話，連讀取也不能給（會露出電話）。
+    /// </summary>
+    [Theory]
+    [InlineData("open", false)]
+    [InlineData("open", true)]
+    [InlineData("upgrade", false)]
+    [InlineData("upgrade", true)]
+    public async Task I570_HidingAField_MustNotTakeItFromMembersWhoSeeItElsewhere(string path, bool crewReads)
+    {
+        await MasterAsync();
+        var lead = AddGroup("lead");
+        AddUser("lead01", _crew, lead);
+        AddUser("plain01", _crew);
+        await GrantAsync(lead, "read:all");
+        if (crewReads) await GrantAsync(_crew, "read:all");
+        var record = await PartnerAsync("admin");
+        var before = await SeenAsync("plain01", record);
+
+        var (preview, applied) = await GiveAsync(path, [("g", _crew)], null, ("g", "read", "all", "hidden"));
+
+        (await SeenAsync("lead01", record)).Should().Contain("phone", "經 lead 原本就看得到");
+        (await SeenAsync("plain01", record)).Should().Equal(before);
+        preview.Should().Equal(crewReads ? ["crew:field:hidden:wouldTighten"] : ["crew:access:all:fieldExposed", "crew:field:hidden:wouldTighten"]);
+        applied.Should().Equal(preview);
+        SourcesOfGi().Should().Equal(crewReads ? [$"{_crew}:Read:All", $"{_crew}:phone:ReadOnly"] : [], "隱藏套不上時退成唯讀，和調整群組對應相同");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>更新只多了一項基本欄位的限制：有成員經別的群組看得到，這一項不能勾並說明原因；沒有就照常可以套。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task I570_UpgradeItemThatRestrictsABaseField_IsNotApplicable_WhenAMemberWouldLoseIt(bool seesElsewhere)
+    {
+        await MasterAsync();
+        var lead = AddGroup("lead");
+        AddUser("lead01", seesElsewhere ? [_crew, lead] : [_crew]);
+        await GrantAsync(lead, "read:all");
+        var record = await PartnerAsync("admin");
+        await _rig.ImportAsync(Package("gi", "1.0.0", null, ("g", "read", "all", null)));
+        await _rig.OpenOkAsync("gi", Body(("g", _crew)));
+
+        var preview = await UpgradePreviewAsync(Package("gi", "1.1.0", null, ("g", "read", "all", "hidden")));
+
+        var item = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == $"fieldAccess:{Phone}:{_crew}");
+        item.GetProperty("applicable").GetBoolean().Should().Be(!seesElsewhere, item.ToString());
+        if (seesElsewhere) item.GetProperty("reason").GetString().Should().Be("restrictionWouldTighten");
+        await UpgradeOkAsync(preview);
+        (await SeenAsync("lead01", record)).Contains("phone").Should().Be(seesElsewhere);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>既有貢獻多一個金額欄位：群組看得到的記錄比套件給的多，欄位不能讓它看見；範圍沒有超出時照常看得見。</summary>
+    [Theory]
+    [InlineData("read:all,pricing:all", "own", false)]
+    [InlineData(null, "all", true)]
+    public async Task I570_NewContributedField_IsGivenOnlyWithinThePackagesScope(string? existing, string scope, bool given)
+    {
+        await MasterAsync();
+        AddUser("m01", _crew);
+        await _rig.ImportAsync(Package("gi", "1.0.0", null, ("g", "read+pricing", scope, null)));
+        await _rig.OpenOkAsync("gi", Body(("g", _crew)));
+        if (existing is not null) await GrantAsync(_crew, existing);
+
+        var preview = await UpgradePreviewAsync(Package("gi", "1.1.0", Fee, ("g", "read+pricing", scope, null)));
+        var applied = await UpgradeOkAsync(preview);
+
+        NotApplied(preview).Should().Equal(given ? [] : ["crew:field:visible:wouldExceed"]);
+        NotApplied(applied).Should().Equal(NotApplied(preview));
+        SourcesOfGi().Contains($"{_crew}:visible").Should().Be(given);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>同一次開啟的兩個群組一起看：同時屬於兩組的人原本什麼都沒有，一組看得到電話、另一組隱藏電話，不算有人失去，兩組都照給。</summary>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("upgrade")]
+    public async Task I570_AMemberOfTwoNewlyMappedGroups_IsComparedWithTheStateBeforeTheWholeAction(string path)
+    {
+        await MasterAsync();
+        var lead = AddGroup("lead");
+        AddUser("both01", _crew, lead);
+
+        var (preview, applied) = await GiveAsync(path, [("boss", lead), ("g", _crew)], null, ("boss", "read+pricing", "all", null), ("g", "read", "all", "hidden"));
+
+        preview.Should().BeEmpty();
+        applied.Should().BeEmpty();
+        SourcesOfGi().Should().BeEquivalentTo([$"{lead}:Read:All", $"{lead}:Pricing:All", $"{_crew}:Read:All", $"{_crew}:phone:Hidden"]);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>兩個群組都由套件隱藏電話：目標群組自己原本看得到的照舊收緊，同屬兩組的人不會互相擋住。</summary>
+    [Fact]
+    public async Task I570_BothMappedGroupsHideTheField_TheyDoNotBlockEachOther()
+    {
+        await MasterAsync();
+        var lead = AddGroup("lead");
+        AddUser("both01", _crew, lead);
+        await GrantAsync(_crew, "read:all");
+        await GrantAsync(lead, "read:all");
+
+        var (preview, _) = await GiveAsync("open", [("boss", lead), ("g", _crew)], null, ("boss", "read", "all", "hidden"), ("g", "read", "all", "hidden"));
+
+        preview.Should().BeEmpty();
+        SourcesOfGi().Should().Contain([$"{lead}:phone:Hidden", $"{_crew}:phone:Hidden"]);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>開啟時的貢獻欄位也在比對範圍：群組已看得到全部記錄與金額，套件只給本人，新的金額欄位不能連別人的記錄都看得見。</summary>
+    [Fact]
+    public async Task I570_ContributedAmount_IsComparedInTheOpenPreviewToo()
+    {
+        await MasterAsync();
+        AddUser("m01", _crew);
+        await GrantAsync(_crew, "read:all,pricing:all");
+
+        var (preview, applied) = await GiveAsync("open", [("g", _crew)], Fee, ("g", "read+pricing", "own", null));
+
+        preview.Should().Equal("crew:access:own:wouldExceed");
+        applied.Should().Equal(preview);
+        SourcesOfGi().Should().BeEmpty();
+        await _rig.AssertIntegrityAsync();
+    }
+}

@@ -8,7 +8,7 @@ import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type OpenPreview } from 'src/services/api/dynamic-api';
+import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type GroupMapNotApplied, type MasterNotApplied, type OpenPreview } from 'src/services/api/dynamic-api';
 import AppsPage from './AppsPage.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { TEST_LIMITS } from 'src/stores/test-limits';
@@ -300,6 +300,36 @@ describe('AppsPage', () => {
       expect(links[0].textContent).toContain('到設計器調整');
       await click('open-done-close');
       expect(q('open-done')).toBeNull();
+    });
+
+    it('#570 主檔權限有不套用的項目：開啟前依群組列出項目與原因，開啟後列實際沒套用的', async () => {
+      const row = (groupId: number | null, group: string, item: Partial<GroupMapNotApplied>): MasterNotApplied => ({
+        groupId, groupName: { 'zh-TW': group },
+        item: { kind: 'access', moduleKey: 'master-partner', moduleName: { 'zh-TW': '往來對象' }, actions: ['read'], wanted: 'all', reason: 'wouldExceed', ...item },
+      });
+      const rows = [
+        row(7, '業務部', {}),
+        row(7, '業務部', { kind: 'field', name: { 'zh-TW': '電話' }, actions: null, wanted: 'hidden', reason: 'wouldTighten' }),
+        row(null, '營運', { wanted: null, scopes: ['own', 'all'], reason: 'notComparable' }),
+      ];
+      api.previewOpenApp.mockResolvedValue({ ...okPreview, masterNotApplied: rows });
+      api.openApp.mockResolvedValue({ ...app('a', 'Open'), masterNotApplied: rows.slice(0, 1) });
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      const reason = zhTW.apps.detail.groupMap.reason;
+      expect(all('master-not-applied-group')).toHaveLength(2);
+      const lines = all('master-not-applied-item').map((x) => x.textContent!);
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toContain('往來對象');
+      expect(lines[0]).toContain(reason.wouldExceed);
+      expect(lines[1]).toContain('電話');
+      expect(lines[1]).toContain(reason.wouldTighten);
+      expect(lines[2]).toContain(reason.notComparable);
+      await click('open-confirm');
+      expect(q('open-done-intro')!.textContent).toBe('已開啟「套件-a」。');
+      expect(q('subst-list')).toBeNull();
+      expect(q('master-not-applied')!.textContent).toContain(zhTW.apps.masterNotApplied.done);
+      expect(all('master-not-applied-item')).toHaveLength(1);
     });
 
     it('AC-28 沒有頂替時照舊關閉並跳「已開啟」', async () => {

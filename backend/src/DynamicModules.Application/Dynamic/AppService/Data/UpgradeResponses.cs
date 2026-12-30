@@ -79,7 +79,14 @@ public record UpgradeMasterPreview(
 public record UpgradePreview(
     string App, I18nText Name, string FromVersion, string ToVersion, bool HasBaseline, string Token, bool CanApply,
     List<UpgradeBlocker> Blockers, List<UpgradeGroup> Groups, List<KeyConflict> KeyConflicts, List<UpgradeItemResponse> Items,
-    Dictionary<string, int> Counts, List<UpgradeMasterPreview> Masters, List<string> Warnings, string? Vendor = null);
+    Dictionary<string, int> Counts, List<UpgradeMasterPreview> Masters, List<string> Warnings, string? Vendor = null)
+{
+    /// <summary>
+    /// 新貢獻與新欄位對共用主檔的權限裡不會套用的項目與原因（#570），假設能勾的都勾；只是提示，不擋。
+    /// 既有貢獻的欄位限制自己是一項，套不上時標在那一項的 Reason。
+    /// </summary>
+    public IReadOnlyList<GroupMap.MasterNotApplied> MasterNotApplied { get; init; } = [];
+}
 
 /// <summary>套件清單與單一應用程式的「有新版」提示（§8.5）。ToVersion 只有主檔有新版時為 null。</summary>
 public record AppUpgradeHint(string? ToVersion, List<MasterUpgradeHint> Masters);

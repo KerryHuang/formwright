@@ -374,6 +374,37 @@ public partial class AppGroupMapTests
     }
 
     /// <summary>
+    /// 價格只負責解開金額的遮罩，不是看到記錄的途徑（#570）：目標群組讀取只有本人、價格是全部，套件給讀取（全部）沒給價格，
+    /// 套下去會看到全部記錄的金額，不能當成「原本就看得到」。
+    /// </summary>
+    [Fact]
+    public async Task Master_WideningRead_MustNotOpenUpAmounts_WhenOnlyPricingWasWide()
+    {
+        await OpenAsync(master: BpPriced);
+        var (phone, credit) = (_rig.FieldId("bp", "partner.phone"), _rig.FieldId("bp", "partner.credit"));
+        AddUser("m01", Target);
+        await SavePermissionsAsync(Partner, b =>
+        {
+            var g = Grant(Target, "own", "read", "pricing");
+            g["actionScopes"] = new JsonArray(
+                new JsonObject { ["action"] = "read", ["scope"] = "own" }, new JsonObject { ["action"] = "pricing", ["scope"] = "all" });
+            SetGroup(b, g);
+            SetField(b, phone, Target, "hidden");
+        });
+        var id = (await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+            { [$"f_{_rig.FieldId("bp", "partner.name")}"] = "甲公司", [$"f_{credit}"] = 5000 })).GetProperty("id").GetInt64();
+        var rows = Rows(Partner, Target);
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        AccessRefused(preview, Partner).Should().ContainSingle().Which.GetProperty("reason").GetString().Should().Be("wouldExceed");
+        Rows(Partner, Target).Should().Equal(rows);
+        (await _rig.App.AsUser("m01").GetAsync($"{Base}/records/{id}")).IsSuccessStatusCode.Should().BeFalse("套件的讀取整組不給");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>
     /// 主檔的明細也可以標成可擴充、被貢獻欄位（驗證器不擋）。明細沿用表頭的動作與範圍，所以宣告在明細上的權限和開啟時一樣記在明細、不會變成表頭的權限；
     /// 群組拿到的是看得到那個欄位。範圍照樣守界線：套件只給本人，目標群組在表頭看得到全部，就整組不給。
     /// </summary>

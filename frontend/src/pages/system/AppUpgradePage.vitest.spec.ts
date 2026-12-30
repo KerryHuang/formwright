@@ -62,8 +62,8 @@ const CODES = [
 
 let mounted: ReturnType<typeof mount> | undefined;
 
-async function mountPage() {
-  api.previewAppUpgrade.mockResolvedValue(PREVIEW);
+async function mountPage(preview: UpgradePreview = PREVIEW) {
+  api.previewAppUpgrade.mockResolvedValue(preview);
   api.getAdminGroups.mockResolvedValue([{ id: 101, nameI18n: zh('生管') }, { id: 102, nameI18n: zh('廠長') }] as never);
   api.getApps.mockResolvedValue([{ key: 'production', name: zh('生產'), modules: [{ code: 'wo', name: zh('工令') }] }] as never);
   const router = createRouter({
@@ -105,5 +105,23 @@ describe('AppUpgradePage 不顯示原始代碼', () => {
     for (const title of ['工令：生管', '工令.數量：生管']) expect(text).toContain(title);
     for (const label of ['簽核關卡', '流程節點', '流程連線', '本文', '分享群組', '預設帶表頭欄位']) expect(text).toContain(label);
     expect(rawCodes(document.body, CODES)).toEqual([]);
+  });
+
+  it('#570 主檔權限不套用的項目列在頁首；套不上的欄位限制寫出原因', async () => {
+    await mountPage({
+      ...PREVIEW,
+      items: [{ ...item('fieldAccess:bp/partner.phone:101', 'fieldAccess', '往來對象.電話：生管', []), applicable: false, reason: 'restrictionWouldTighten' }],
+      masterNotApplied: [{
+        groupId: 101, groupName: zh('生管'),
+        item: { kind: 'access', moduleKey: 'master-partner', moduleName: zh('往來對象'), actions: ['read'], wanted: 'all', reason: 'wouldExceed' },
+      }],
+    });
+    const list = document.body.querySelector('[data-testid="master-not-applied"]')!;
+    expect(list.textContent).toContain(zhTW.apps.masterNotApplied.title);
+    expect(list.textContent).toContain('生管');
+    expect(list.textContent).toContain(zhTW.apps.detail.groupMap.reason.wouldExceed);
+    (document.body.querySelector('[data-testid="upgrade-chip-notApplicable"]') as HTMLElement | null)?.click();
+    await flushPromises();
+    expect(document.body.textContent).toContain(zhTW.apps.upgrade.reason.restrictionWouldTighten);
   });
 });

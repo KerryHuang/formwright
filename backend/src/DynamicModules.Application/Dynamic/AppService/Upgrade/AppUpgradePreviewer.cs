@@ -23,7 +23,8 @@ public sealed class AppUpgradePreviewer(
     IModuleRepository modules, ISharedMasterRepository shared, AppDependencyChecker dependencies, PackageLimitReader limits,
     RequestLocale requestLocale, FieldService.DesignChangeImpact impact, UpgradeFlowGuards flowGuards, UpgradeCodedGuards codedGuards,
     Integrations.IntegrationReconciler integrations, IApprovalFlowRepository approvalFlows,
-    Common.Localization.IMessageCatalog messages, CachedSystemPolicy policy, PlanService.PlanInstaller plans)
+    Common.Localization.IMessageCatalog messages, CachedSystemPolicy policy, PlanService.PlanInstaller plans,
+    UpgradeMasterGrants masterGrants)
 {
     /// <summary>套用要用到的比對中間結果：三份比對項目、兩份套件、群組對應（套件代號 → 客戶群組；負數是這次將新建的）。</summary>
     public sealed record CompareContext(
@@ -44,6 +45,10 @@ public sealed class AppUpgradePreviewer(
 
         /// <summary>隨上層一起處理、不另列的新項目（新區塊底下的欄位等）→ 列出的那個上層；跨份相依用（審查 S2）。</summary>
         public IReadOnlyDictionary<string, string> Hidden { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>對共用主檔的權限裡不會套用的（#570），與更新之前就有的主檔模組、欄位。</summary>
+        public IReadOnlyList<GroupMap.MasterNotApplied> MasterNotApplied { get; init; } = [];
+        public UpgradeMasterGrants.Known KnownMasters { get; init; } = UpgradeMasterGrants.Known.None;
     }
 
     /// <summary>一起更新的一份共用主檔：主檔本身、候選新版、比對結果（§9.6.3）。</summary>
@@ -182,7 +187,8 @@ public sealed class AppUpgradePreviewer(
         return new Built(null, app, new UpgradePreview(
             app.Key, app.NameI18n, app.PackageVersion, own ? n!.Manifest.Version : app.PackageVersion, mine?.HasBaseline ?? true, token,
             blockers.Count == 0 && keyConflicts.Count == 0, blockers, mine?.Groups ?? [], keyConflicts, mine?.Items ?? [],
-            mine?.Counts ?? new Dictionary<string, int>(), masterPreviews, warnings, n?.Manifest.Vendor), mine, own ? candidate : null)
+            mine?.Counts ?? new Dictionary<string, int>(), masterPreviews, warnings, n?.Manifest.Vendor)
+            { MasterNotApplied = mine?.MasterNotApplied ?? [] }, mine, own ? candidate : null)
         { Masters = parts };
     }
 
@@ -673,16 +679,17 @@ public sealed class AppUpgradePreviewer(
         items = await codedGuards.CheckAsync(app, context, items, ct);
         items = StateMoves(items, B, N, C, hasBaseline, lc);
         items = await IntegrationGuardsAsync(app, n, exported.Package, items, ct);
-        items = Propagate(items, [], []);
+        var shares = await masterGrants.PreviewAsync(app, context, items, ct);
+        items = Propagate(shares.Items, [], []);
         items = await IntegrationSourcesAsync(app, n, items, ct);
 
         // 群組對應也是輸入：開啟後可以調整（v4，#385），調整後權限與通知對象會解析成別的群組
         var tokenPart = string.Join("\n", baselineRow?.PackageJson ?? "", baselineRow?.GroupMapJson ?? "", candidate.Original ?? JsonSerializer.Serialize(n, TemplateJson.Options),
-            JsonSerializer.Serialize(C.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new { x.Key, x.Value.Props })));
+            JsonSerializer.Serialize(C.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new { x.Key, x.Value.Props })), shares.TokenPart);
         var addedModules = results.Where(x => x.Item.Section == "modules" && !C.ContainsKey(x.Item.Id)).Select(x => x.Item.Module!).ToHashSet();
         return new Comparison(hasBaseline, items, counts, groups, exported.Errors, exported.Warnings, tokenPart, addedModules)
         {
-            Context = context,
+            Context = context, MasterNotApplied = shares.NotApplied, KnownMasters = shares.Known,
             Hidden = hidden.Where(h => h.Top is not null && listedIds.Contains(h.Top)).ToDictionary(h => h.Item.Id, h => h.Top!)
         };
 

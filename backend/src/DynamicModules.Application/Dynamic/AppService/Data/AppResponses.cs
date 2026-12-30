@@ -37,6 +37,8 @@ public record AppResponse(
     public IReadOnlyList<AppApprovalFlowCodec.Substitution> ApprovalSubstitutions { get; init; } = [];
     /// <summary>只在 GET apps/{key} 有：同套件清單的 upgrade（套件更新設計 §8.5）。</summary>
     public AppUpgradeHint? Upgrade { get; init; }
+    /// <summary>只在開啟與套用更新的回應有：這次實際沒有套用的共用主檔權限（#570），內容同預覽。</summary>
+    public IReadOnlyList<GroupMap.MasterNotApplied> MasterNotApplied { get; init; } = [];
 }
 
 /// <summary>
@@ -78,6 +80,8 @@ public record OpenPreview(
     /// 開啟時排除的欄位不列。只是提示，不擋開啟。
     /// </summary>
     public IReadOnlyList<AiExcludedField> AiExcludedFields { get; init; } = [];
+    /// <summary>套件對共用主檔的權限裡沒有套用的項目與原因（#570）：套下去會讓人失去原本的權限，或得到套件沒給的。只是提示，不擋。</summary>
+    public IReadOnlyList<GroupMap.MasterNotApplied> MasterNotApplied { get; init; } = [];
     public bool CanOpen => Errors.Count == 0 && KeyConflicts.Count == 0 && HostEntityConflicts.Count == 0 && MissingDependencies.Count == 0
                            && Unbound.Count == 0;
 }

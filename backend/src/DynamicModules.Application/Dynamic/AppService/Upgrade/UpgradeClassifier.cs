@@ -36,7 +36,9 @@ public static class UpgradeClassifier
         // s2e §4.7 規則 3：鎖定下游的狀態有受保護資料時改旗標或拆重開轉移
         ReasonStateLockProtected = "stateLockProtected",
         // s2e §4.9 第 2 條（審查 4）：新版改成自動轉移，但現況裡和它衝突的手動轉移客戶改過或自己加的；Detail 是那幾項的 id
-        ReasonAutoReplacesCustomized = "autoReplacesCustomized";
+        ReasonAutoReplacesCustomized = "autoReplacesCustomized",
+        // #570：對主檔欄位的限制會收走成員經其他群組看得到、改得了的
+        ReasonRestrictionWouldTighten = "restrictionWouldTighten";
 
     /// <summary>不擋、只說明的影響代碼（§9.6.4 impacts，前端 apps.upgrade.impact.*）。</summary>
     public const string ImpactRecordsInState = "recordsInState", ImpactInFlightApprovals = "inFlightApprovals",

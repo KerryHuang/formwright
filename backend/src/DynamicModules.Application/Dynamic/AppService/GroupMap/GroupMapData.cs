@@ -55,5 +55,10 @@ public record GroupMapNotApplied(string Kind, string ModuleKey, I18nText ModuleN
     public IReadOnlyList<DataScope>? Scopes { get; init; }
 }
 
+/// <summary>
+/// 開啟或更新積木包時，套件對共用主檔的權限裡沒有套用的一項（#570）：對應到哪個客戶群組（這次才要建立的是 null），項目與原因同調整群組對應。
+/// </summary>
+public record MasterNotApplied(long? GroupId, I18nText GroupName, GroupMapNotApplied Item);
+
 /// <summary>套件有定義、但現在的模組裡找不到的項目（刪掉了，或更新時沒有套用）。Kind：module、field、option；Code 是套件代號。</summary>
 public record GroupMapSkipped(string Kind, string Code, I18nText? Name);

@@ -8,6 +8,7 @@ using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.AccountService.Commands.CreateGroup;
 using DynamicModules.Application.Dynamic.AccountService.Data;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.AppService.GroupMap;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Application.Dynamic.AppService.SharedMasters;
 using DynamicModules.Application.Dynamic.EventService;
@@ -53,7 +54,7 @@ public class AppOpener(
     MasterSymbols symbols, MasterSeedRecords seedRecords, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
     AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages, AppPeriodLockInstaller periodLocks,
     AnnotationChangeContext annotationChanges, AnnotationEligibility annotationEligibility, RetiredFieldGuard retired,
-    PlanService.PlanInstaller plans)
+    PlanService.PlanInstaller plans, GroupMapPlanner groupMaps)
 {
     /// <param name="releaseOpenedMasters">
     /// 自動開啟的共用主檔存好檔後放掉追蹤中的實體（<see cref="IUnitOfWork.DiscardIfSaved"/>），之後開本套件時每次存檔要偵測的實體少很多（pf1 §8）。
@@ -115,11 +116,13 @@ public class AppOpener(
 
         // 共用主檔（§7）：依相依順序，不存在的自動開啟、已關閉的重新開啟、已開啟的直接綁定；全部在同一個交易內
         var masters = new Dictionary<string, App>();
+        var openedNow = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in plan.MasterOrder)
         {
             var master = await apps.GetByKeyAsync(id, ct);
             if (master is null)
             {
+                openedNow.Add(id);
                 var opened = await OpenCoreAsync(id, new OpenAppBody(null, null, body.Masters.GetValueOrDefault(id), body.Locale, body.Masters),
                     asMaster: true, _ => { }, ct);
                 if (!opened.IsSuccess) return opened;
@@ -222,7 +225,8 @@ public class AppOpener(
         // 計畫（格式 41，s4p4 K-06）：代號對照已寫好，才解析得出紀錄模組與來源
         warnings.AddRange(await plans.SyncAsync(app, package, ct));
 
-        if (await RecordGrantsAsync(package, app, result, contributions, ids2, groupIds, ct) is { } grantFailure) return grantFailure;
+        var (grantFailure, notApplied) = await RecordGrantsAsync(package, app, result, contributions, ids2, groupIds, openedNow, ct);
+        if (grantFailure is not null) return grantFailure;
         foreach (var moduleId in contributions.Select(c => seeds.Modules[c.Prefix].Id).Distinct())
             await lifecycle.ResequenceBlocksAsync(moduleId, ct);
         await uow.CommitAsync(ct);
@@ -234,7 +238,10 @@ public class AppOpener(
         // 調和要在自己的 SaveChanges 之後（回滾會清掉 change tracker）；整合失敗只回報，不讓開啟失敗
         if (package.Integrations.Count > 0 || (await apps.ListIntegrationsAsync(ct)).Count > 0)
             warnings.AddRange(await integrations.ReconcileAsync(ct));
-        return ServiceResult.Created(await builder.BuildAsync(app, withDependents: false, warnings, ct) with { ApprovalSubstitutions = installed.ApprovalSubstitutions });
+        return ServiceResult.Created(await builder.BuildAsync(app, withDependents: false, warnings, ct) with
+        {
+            ApprovalSubstitutions = installed.ApprovalSubstitutions, MasterNotApplied = notApplied
+        });
     }
 
     /// <summary>
@@ -254,10 +261,12 @@ public class AppOpener(
     /// <summary>
     /// 權限來源記錄（§6）：主檔自己的模組權限記成 master 來源，貢獻的 permissions 記成 app 來源；之後由重算寫出有效值。
     /// 貢獻欄位標「限定可見」，替貢獻者映射到的群組寫可見列；貢獻的 fieldAccess 照一般欄位例外寫入。
+    /// 會讓成員失去原本的權限、或得到套件沒給的，不寫並列在 NotApplied（#570，<see cref="GroupMapPlanner.PlanMastersAsync"/>）。
     /// </summary>
-    private async Task<ServiceResult?> RecordGrantsAsync(
+    /// <param name="openedNow">這次才一起開啟的主檔：沒有人原本就有權限，照套件給。</param>
+    private async Task<(ServiceResult? Failure, List<MasterNotApplied> NotApplied)> RecordGrantsAsync(
         AppPackageData package, App app, InstantiateTemplateResponse result, IReadOnlyList<ContributionInput> contributions,
-        TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+        TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds, IReadOnlySet<string> openedNow, CancellationToken ct)
     {
         // 主檔基本欄位的收緊（pb0）：先解析、驗完全部貢獻再寫任何授權列；解析不到的符號整批 409 unbound，
         // 標題或事件守衛擋下 409（寫到一半才擋，前面加的授權列沒存，寫入許可結束時會丟例外，審查必修 3）
@@ -269,15 +278,32 @@ public class AppOpener(
             var access = c.FieldAccess.Where(a => !own.Contains(a.Field)).ToList();
             if (access.Count == 0) continue;
             if (access.Any(a => !ids.FieldIds.ContainsKey(a.Field)))
-                return ServiceResult.ConflictWith("無法開啟積木包", new
+                return (ServiceResult.ConflictWith("無法開啟積木包", new
                 {
                     unbound = access.Where(a => !ids.FieldIds.ContainsKey(a.Field)).Select(a => a.Field).Distinct().ToList()
-                });
+                }), []);
             var module = (await modules.GetByKeyAsync(input.ModuleKey, includeChildren: true, ct))!;
             var declared = access.Where(a => groupIds.ContainsKey(a.Group)).Select(a => (ids.FieldIds[a.Field], groupIds[a.Group], a.Access)).ToList();
-            if (await restrictions.CheckAsync(module, declared, ct) is { } error) return ServiceResult.Conflict(error);
+            if (await restrictions.CheckAsync(module, declared, ct) is { } error) return (ServiceResult.Conflict(error), []);
             onBase[input.Prefix] = (module, declared);
         }
+
+        // 貢獻欄位先標限定可見再比：還沒標的欄位誰都看得到，會算成原本就有
+        var inputs = new List<MasterGrantInput>();
+        foreach (var c in package.Contributions)
+        {
+            var input = contributions.First(x => x.Prefix == $"{c.Master}/{c.Module}");
+            var module = (await modules.GetByKeyAsync(input.ModuleKey, includeChildren: true, ct))!;
+            var own = c.Fields.Select(f => TemplateService.TemplateGraph.Qualify(input.Prefix, f.Code)).ToHashSet(StringComparer.Ordinal);
+            var ownIds = own.Select(name => ids.FieldIds[name]).ToHashSet();
+            foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => ownIds.Contains(f.Id))) field.VisibilityRestricted = true;
+            if (!openedNow.Contains(c.Master))
+                inputs.Add(MasterGrantInput.Of(c, module, fresh: true, own, name => ids.FieldIds.TryGetValue(name, out var id) ? id : null, _ => true));
+        }
+        if (package.Contributions.Count > 0) await uow.CommitAsync(ct);
+        var shares = inputs.Count == 0 ? new MasterGrantPlan() : await groupMaps.PlanMastersAsync(app,
+            MasterGrantGroup.Of(package.Groups, code => groupIds.TryGetValue(code, out var id) ? id : null, await permissions.ListGroupsAsync(ct)),
+            inputs, new HashSet<long>(), ct);
 
         if (package.Manifest.IsMaster)
             foreach (var m in package.Modules)
@@ -291,25 +317,24 @@ public class AppOpener(
         {
             var input = contributions.First(x => x.Prefix == $"{c.Master}/{c.Module}");
             var module = (await modules.GetByKeyAsync(input.ModuleKey, includeChildren: true, ct))!;
-            var mapped = c.Permissions.Where(p => groupIds.ContainsKey(p.Group)).ToList();
+            var mapped = c.Permissions.Where(p => groupIds.TryGetValue(p.Group, out var group) && shares.Gives(module.Id, group)).ToList();
             await grants.GrantAsync(GrantSource.App, app.Id, module.Id, mapped.Select(p => (groupIds[p.Group], p.Privileges, p.Scope ?? DataScope.All)), ct);
 
             var fieldIds = c.Fields.Select(f => ids.FieldIds[TemplateService.TemplateGraph.Qualify(input.Prefix, f.Code)]).ToHashSet();
-            var visibleTo = MasterGrants.ContributionVisibleTo(c.Permissions, g => groupIds.TryGetValue(g, out var id) ? id : null);
+            var visibleTo = MasterGrants.ContributionVisibleTo(mapped, g => groupIds.TryGetValue(g, out var id) ? id : null);
             var existing = await shared.ListFieldGrantsAsync(fieldIds, ct);
             foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => fieldIds.Contains(f.Id)))
-            {
-                field.VisibilityRestricted = true;
                 foreach (var group in visibleTo.Where(g => !existing.Any(x => x.FieldId == field.Id && x.GroupId == g && x.AppId == app.Id)))
                     shared.AddFieldGrant(new FieldGrant { SourceKind = GrantSource.App, FieldId = field.Id, GroupId = group, AppId = app.Id });
-            }
             module.TouchVersion(user.UserId, time.Now);
 
             // 主檔基本欄位的收緊（pb0）：記成本應用程式的來源，有效值取所有來源最嚴（上面已驗過）
             var ownNames = c.Fields.Select(f => TemplateService.TemplateGraph.Qualify(input.Prefix, f.Code)).ToHashSet(StringComparer.Ordinal);
             if (onBase.TryGetValue(input.Prefix, out var restriction))
             {
-                if (await restrictions.ApplyAsync(app, module, restriction.Declared, ct) is { } restrictionError)
+                var allowed = restriction.Declared.Select(d => (d.FieldId, d.GroupId, Access: shares.BaseAccess(d.FieldId, d.GroupId, d.Access)))
+                    .Where(d => d.Access is not null).Select(d => (d.FieldId, d.GroupId, d.Access!.Value)).ToList();
+                if (await restrictions.ApplyAsync(app, module, allowed, ct) is { } restrictionError)
                     return await FailAsync(ServiceResult.Conflict(restrictionError));
                 // 兩次替換之間存檔：接回的孤兒欄位有既有欄位權限，第一次替換把它加回成待寫入，第二次不存檔就再加會撞主鍵（審查必修 2）
                 await uow.CommitAsync(ct);
@@ -320,7 +345,7 @@ public class AppOpener(
                 var rows = await permissions.LoadModuleRowsAsync(module, ct);
                 var access = rows.FieldPermissions.ToList();
                 // 多個套件群組映射到同一個群組時，同一個欄位取最嚴的限制（Hidden 優先於 ReadOnly），不是最後一筆覆蓋（審查必修 8）
-                var strictest = c.FieldAccess.Where(a => ownNames.Contains(a.Field) && groupIds.ContainsKey(a.Group) && ids.FieldIds.ContainsKey(a.Field))
+                var strictest = c.FieldAccess.Where(a => ownNames.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var group) && shares.Gives(module.Id, group) && ids.FieldIds.ContainsKey(a.Field))
                     .GroupBy(a => (FieldId: ids.FieldIds[a.Field], GroupId: groupIds[a.Group]))
                     .Select(g => new FieldPermission
                     {
@@ -336,13 +361,13 @@ public class AppOpener(
             }
         }
         await uow.CommitAsync(ct);
-        return null;
+        return (null, shares.Rows);
 
         // 前面的貢獻已加了授權列：先存檔再回失敗（TransactionBehavior 整筆退回），不然寫入許可結束時有未存的守衛變更會丟例外
-        async Task<ServiceResult> FailAsync(ServiceResult failure)
+        async Task<(ServiceResult?, List<MasterNotApplied>)> FailAsync(ServiceResult failure)
         {
             await uow.CommitAsync(ct);
-            return failure;
+            return (failure, []);
         }
     }
 

@@ -85,9 +85,11 @@ public record PreviewAppUpgradeRequest(string Key, UpgradeBody Body) : IRequest<
     public PermissionAction RequiredDesignerAction => PermissionAction.Read;
 }
 
-public class PreviewAppUpgradeHandler(AppUpgradePreviewer upgrades) : IRequestHandler<PreviewAppUpgradeRequest, ServiceResult>
+public class PreviewAppUpgradeHandler(AppUpgradePreviewer upgrades, IRecordReadSnapshot snapshot) : IRequestHandler<PreviewAppUpgradeRequest, ServiceResult>
 {
-    public Task<ServiceResult> Handle(PreviewAppUpgradeRequest request, CancellationToken ct) => upgrades.PreviewAsync(request.Key, request.Body, ct);
+    // 唯讀快照（同調整群組對應的預覽，#385）：讀到同一個時間點，模組定義也只讀一次
+    public Task<ServiceResult> Handle(PreviewAppUpgradeRequest request, CancellationToken ct) =>
+        snapshot.RunAsync(() => upgrades.PreviewAsync(request.Key, request.Body, ct), ct);
 }
 
 /// <summary>預覽：做開啟的所有前置檢查但不寫入。要系統管理員加設計器 Read。</summary>
@@ -96,13 +98,15 @@ public record PreviewOpenAppRequest(string PackageId, OpenAppBody Body) : IReque
     public PermissionAction RequiredDesignerAction => PermissionAction.Read;
 }
 
-public class PreviewOpenAppHandler(AppOpenPlanner planner) : IRequestHandler<PreviewOpenAppRequest, ServiceResult>
+public class PreviewOpenAppHandler(AppOpenPlanner planner, IRecordReadSnapshot snapshot) : IRequestHandler<PreviewOpenAppRequest, ServiceResult>
 {
-    public async Task<ServiceResult> Handle(PreviewOpenAppRequest request, CancellationToken ct)
+    public Task<ServiceResult> Handle(PreviewOpenAppRequest request, CancellationToken ct) => snapshot.RunAsync(async () =>
     {
         var plan = await planner.PlanAsync(request.PackageId, request.Body, ct);
-        return plan.Failure ?? ServiceResult.Success(plan.Preview);
-    }
+        if (plan.Failure is { } failure) return failure;
+        return ServiceResult.Success(!plan.Preview.CanOpen ? plan.Preview
+            : plan.Preview with { MasterNotApplied = await planner.MasterNotAppliedAsync(plan, request.Body, ct) });
+    }, ct);
 }
 
 /// <summary>匯出結果：檔案本身保持乾淨。下載回應只在標頭放警告筆數，完整內容由控制器的 export/warnings 端點回（<see cref="AppExportWarnings"/>）。</summary>

@@ -56,4 +56,27 @@ public sealed class GroupMapPreviewQueryTests(ITestOutputHelper output)
         output.WriteLine($"{reads.Reads.Count} 次完整載入，{modules} 個模組");
         reads.Reads.Should().NotBeEmpty().And.HaveCountLessThanOrEqualTo(modules * 2);
     }
+
+    /// <summary>開啟的預覽也會比共用主檔的權限（#570）：同樣一個模組的定義只讀一次，不隨成員、群組或自動動作的數量重查。</summary>
+    [Fact]
+    public async Task OpenPreview_LoadsEachModuleOnce()
+    {
+        var reads = new ModuleReads();
+        using var app = new TestApp();
+        app.Interceptors.Add(reads);
+        var admin = app.AsUser();
+        var opened = await admin.PostAsJsonAsync($"{Base}/apps/packages/inventory/open", OpenAppBenchmarkTests.CreateAllGroups("inventory"));
+        opened.IsSuccessStatusCode.Should().BeTrue(await opened.Content.ReadAsStringAsync());
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var (target, modules) = (db.Set<PermissionGroup>().Single(g => g.Key == "warehouse").Id, db.Set<Module>().Count());
+        reads.Reads.Clear();
+
+        var res = await admin.PostAsJsonAsync($"{Base}/apps/packages/sales/preview",
+            new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "map", groupId = target } } });
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        output.WriteLine($"{reads.Reads.Count} 次完整載入，{modules} 個模組");
+        reads.Reads.Should().NotBeEmpty().And.HaveCountLessThanOrEqualTo(modules * 2);
+    }
 }

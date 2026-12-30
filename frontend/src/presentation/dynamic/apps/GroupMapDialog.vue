@@ -4,7 +4,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSetAppGroupMap } from 'src/application/dynamic/queries/apps-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { DataScope, I18nText } from 'src/domain/dynamic/types';
+import type { DataScope } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi, type AppGroupMapRow, type GroupMapPreview, type GroupMapTarget } from 'src/services/api/dynamic-api';
@@ -12,6 +12,7 @@ import type { ApiError } from 'src/services/api/http';
 import AppSubstitutionList from './AppSubstitutionList.vue';
 import { groupChoiceOptions, parseChoice } from './group-choice';
 import LoadFailed from './LoadFailed.vue';
+import { useNotApplied } from './not-applied';
 
 /** 調整一個積木包群組的對應（階段 5 設計 §9.3）：選目標、看伺服器算的預覽、套用。只新增或放寬，原群組的權限不動。 */
 const props = defineProps<{ appKey: string; group: AppGroupMapRow }>();
@@ -81,9 +82,8 @@ const nothing = computed(() => !!preview.value && !preview.value.modules.length 
 const nothingText = computed(() => (preview.value?.notApplied.length || preview.value?.skipped.length ? 'nothingToAdd' : 'nothing'));
 // 換到別的群組才提醒原群組：重套同一個群組時沒有「原群組」
 const keptName = (p: GroupMapPreview | null) => (p?.currentGroupName && p.currentGroupId !== p.targetGroupId ? name(p.currentGroupName) : '');
-const scopeName = (s: string) => t(`designer.permissions.scope${s[0]!.toUpperCase()}${s.slice(1)}`);
+const { scopeName, grant, path, notAppliedLine } = useNotApplied();
 const scopes = (list: DataScope[]) => joinList(list.map(scopeName));
-const grant = (a: string) => t(`apps.upgrade.effect.${a}`);
 function changeLine(c: GroupMapPreview['modules'][number]['changes'][number]) {
   const actions = joinList(c.actions.map(grant));
   const change = c.added
@@ -91,22 +91,11 @@ function changeLine(c: GroupMapPreview['modules'][number]['changes'][number]) {
     : t('apps.detail.groupMap.widened', { actions, before: scopes(c.before), after: scopes(c.after) });
   return c.afterReopen ? t('apps.detail.groupMap.afterReopen', { change }) : change;
 }
-const path = (module: I18nText, field?: I18nText | null) =>
-  (field ? t('apps.detail.groupMap.fieldPath', { module: name(module), field: name(field) }) : name(module));
 function fieldLine(f: GroupMapPreview['fields'][number]) {
   const field = path(f.moduleName, f.fieldName);
   return f.before
     ? t('apps.detail.groupMap.fieldRelaxed', { field, before: grant(f.before), after: grant(f.after) })
     : t('apps.detail.groupMap.fieldSet', { field, after: grant(f.after) });
-}
-function notAppliedLine(n: GroupMapPreview['notApplied'][number]) {
-  const reason = t(`apps.detail.groupMap.reason.${n.reason}`);
-  if (n.kind === 'access') {
-    return t('apps.detail.groupMap.refusedAccess',
-      { module: name(n.moduleName), actions: joinList((n.actions ?? []).map(grant)), scope: n.wanted ? scopeName(n.wanted) : scopes(n.scopes ?? []), reason });
-  }
-  const field = path(n.moduleName, n.name);
-  return t('apps.detail.groupMap.refusedItem', { item: n.wanted ? t('apps.detail.groupMap.fieldSet', { field, after: grant(n.wanted) }) : field, reason });
 }
 const skippedLine = (s: GroupMapPreview['skipped'][number]) =>
   t('apps.detail.groupMap.skippedItem', { kind: t(`apps.detail.groupMap.kind.${s.kind}`), name: s.name ? name(s.name) : s.code });

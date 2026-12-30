@@ -20,7 +20,7 @@ public sealed partial class AppOpenPlanner(
     IAccountRepository accounts, AppDependencyChecker dependencies, IConversionRepository conversions,
     IEventRepository events, ICheckRepository checks, SharedMasters.MasterSymbols symbols, SharedMasters.ContributionOrphans orphans,
     IApprovalFlowRepository approvalFlows, PackageLimitReader limits, Common.RequestLocale requestLocale,
-    Common.Localization.IMessageCatalog messages)
+    Common.Localization.IMessageCatalog messages, GroupMap.GroupMapPlanner groupMaps)
 {
     [GeneratedRegex(ModuleRules.ModuleKeyPattern)]
     private static partial Regex ModuleKey();
@@ -167,6 +167,38 @@ public sealed partial class AppOpenPlanner(
                 masters.Previews, unbound) { ApprovalSubstitutions = substitutions, AiExcludedFields = [.. AiExcludedFieldsOf(package, knownMasters, body.ExcludeFields.ToHashSet()),
                     .. MasterAiExcludedFieldsOf(masters.Previews, knownMasters)] },
             mapped, masters.Order);
+    }
+
+    /// <summary>
+    /// 開啟時對共用主檔的權限有哪些不會套用（#570）。貢獻的欄位與要建立的群組都還不存在，用暫代的；接回的孤兒用既有的欄位。
+    /// 這次才一起自動開啟的主檔沒有人有權限可比，不看。只給預覽用，開啟時寫好欄位後另外算一次。
+    /// </summary>
+    public async Task<List<GroupMap.MasterNotApplied>> MasterNotAppliedAsync(Plan plan, OpenAppBody body, CancellationToken ct)
+    {
+        var package = plan.Source!.Package;
+        if (package.Contributions.Count == 0) return [];
+        var masters = new List<App>();
+        foreach (var r in package.Manifest.Requires.Masters)
+            if (await apps.GetByKeyAsync(r.Id, ct) is { Kind: AppKind.Master } master) masters.Add(master);
+        var seeds = await symbols.SeedsAsync(masters, ct);
+        var ids = new Dictionary<string, long>(seeds.Fields);
+        var matched = (await orphans.MatchAsync(package, ct)).Inputs.ToDictionary(i => i.Prefix, StringComparer.Ordinal);
+        foreach (var (prefix, input) in matched)
+            foreach (var (code, id) in input.ReattachFields) ids[TemplateGraph.Qualify(prefix, code)] = id;
+        var inputs = new List<GroupMap.MasterGrantInput>();
+        foreach (var c in package.Contributions)
+        {
+            var prefix = $"{c.Master}/{c.Module}";
+            if (!seeds.Modules.TryGetValue(prefix, out var host) || await modules.GetByIdAsync(host.Id, includeChildren: true, ct) is not { } module) continue;
+            var preview = GroupMap.MasterGrantInput.Preview(module, prefix, c.Fields.Where(f => !matched[prefix].ReattachFields.ContainsKey(f.Code)), ids);
+            inputs.Add(GroupMap.MasterGrantInput.Of(c, preview, fresh: true, c.Fields.Select(f => TemplateGraph.Qualify(prefix, f.Code)).ToHashSet(StringComparer.Ordinal),
+                name => ids.TryGetValue(name, out var id) ? id : null, _ => true));
+        }
+        var created = body.GroupMap.Where(kv => kv.Value.Mode == "create").Select((kv, i) => (kv.Key, Id: -(i + 1L))).ToDictionary(x => x.Key, x => x.Id);
+        var groups = GroupMap.MasterGrantGroup.Of(package.Groups,
+            code => plan.MappedGroups.TryGetValue(code, out var id) || created.TryGetValue(code, out id) ? id : null, await permissions.ListGroupsAsync(ct));
+        return (await groupMaps.PlanMastersAsync(new App { Key = package.Manifest.Id, Status = AppStatus.Open }, groups, inputs,
+            masters.Where(m => m.Status == AppStatus.Closed).Select(m => m.Id).ToHashSet(), ct)).Rows;
     }
 
     /// <summary>套件標 excludeFromAi: true、開啟時會寫入旗標的欄位（模組欄位與貢獻欄位，扣掉開啟時排除的；名稱多語設計 §8.1、Q5）。</summary>

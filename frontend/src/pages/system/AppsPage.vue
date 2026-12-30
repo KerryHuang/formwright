@@ -11,11 +11,12 @@ import {
 import AppCloseDialog from 'src/presentation/dynamic/apps/AppCloseDialog.vue';
 import AppDeleteDialog from 'src/presentation/dynamic/apps/AppDeleteDialog.vue';
 import AppSubstitutionList from 'src/presentation/dynamic/apps/AppSubstitutionList.vue';
+import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotAppliedList.vue';
 import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
 import { useAppActions } from 'src/presentation/dynamic/apps/use-app-actions';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type GroupMap, type GroupSuggestion, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
+import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type GroupMap, type GroupSuggestion, type MasterNotApplied, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
 import { isForbidden } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
 
@@ -135,15 +136,16 @@ const substCount = (code: string) => substitutions.value.filter((s) => s.group =
 const skipHint = (g: GroupSuggestion) => (currentChoice(g, null) === 'skip' ? substCount(g.code) : 0);
 const substSection = ref<HTMLElement | null>(null);
 const scrollToSubst = () => substSection.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-// 開啟成功且有頂替：對話框不關，換成結果畫面與「到設計器調整」連結
-const done = ref<{ name: string; substitutions: ApprovalSubstitution[] } | null>(null);
+// 開啟成功且有頂替或有主檔權限沒套用：對話框不關，換成結果畫面與「到設計器調整」連結
+const done = ref<{ name: string; substitutions: ApprovalSubstitution[]; notApplied: MasterNotApplied[] } | null>(null);
 const closeOpen = () => { opening.value = null; done.value = null; };
 function confirmOpen() {
   const p = opening.value;
   if (!p) return;
   openApp.mutate({ id: p.id, body: openBody.value }, {
     onSuccess: (r) => {
-      if (r.approvalSubstitutions?.length) { done.value = { name: name(p.name), substitutions: r.approvalSubstitutions }; return; }
+      const [substitutions, notApplied] = [r.approvalSubstitutions ?? [], r.masterNotApplied ?? []];
+      if (substitutions.length || notApplied.length) { done.value = { name: name(p.name), substitutions, notApplied }; return; }
       opening.value = null;
       $q.notify({ type: 'positive', message: t('apps.opened') });
     },
@@ -216,8 +218,9 @@ const deleting = ref<AppInfo | null>(null);
         <q-card v-if="done" class="dialog-card" data-testid="open-done">
           <q-card-section class="text-subtitle1">{{ t('apps.openTitle', { name: done.name }) }}</q-card-section>
           <q-card-section>
-            <p data-testid="open-done-intro">{{ t('apps.subst.doneIntro', { name: done.name }) }}</p>
-            <AppSubstitutionList :substitutions="done.substitutions" links />
+            <p data-testid="open-done-intro">{{ t(done.substitutions.length ? 'apps.subst.doneIntro' : 'apps.masterNotApplied.doneIntro', { name: done.name }) }}</p>
+            <AppSubstitutionList v-if="done.substitutions.length" :substitutions="done.substitutions" links />
+            <MasterNotAppliedList :rows="done.notApplied" done />
           </q-card-section>
           <q-card-actions align="right">
             <q-btn color="primary" no-caps :label="t('apps.subst.done')" data-testid="open-done-close" @click="closeOpen" />
@@ -259,6 +262,7 @@ const deleting = ref<AppInfo | null>(null);
               <AppSubstitutionList :substitutions="substitutions" />
             </div>
             <template v-if="!blockers.length">
+              <MasterNotAppliedList :rows="result.masterNotApplied ?? []" />
               <q-expansion-item v-if="result.aiExcludedFields?.length" dense data-testid="open-ai-excluded"
                 :label="t('apps.aiExcluded', { n: result.aiExcludedFields.length })">
                 <ul><li v-for="f in result.aiExcludedFields" :key="f.field">{{ t('apps.aiExcludedItem', { module: name(f.module), field: name(f.label) }) }}</li></ul>
