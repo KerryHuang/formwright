@@ -169,6 +169,30 @@ public partial class IntegrationReconciler
         items.NotifyGroups.TryGetValue(existing.Key, out var noted) ? noted
             : SameGroups(Living(existing.Definition.Amend?.NotifyGroupIds, living), declared) ? declared ?? [] : null;
 
+    /// <summary>
+    /// 調整積木包的群組對應之前，替沒有登記的舊資料補記整合裝進事件的通知群組（#584）：現值等於宣告照**舊對應**解析的群組，才算客戶沒改過。
+    /// 對應一改就再也推不回來，之後的升級會誤判成衝突。已經有登記的、認不出來的都不動；呼叫端負責提交。
+    /// </summary>
+    /// <param name="map">調整之前的群組對應。</param>
+    public async Task NoteNotifyBeforeRemapAsync(App app, IReadOnlyDictionary<string, long?> map, IReadOnlySet<long> living, CancellationToken ct)
+    {
+        foreach (var row in (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id && r.Installed))
+        {
+            // 登記或宣告損壞：讀不出來就不補，照原樣留給調和與升級判斷
+            if (IntegrationItems.TryParse(row.ItemsJson) is not { } items || IntegrationDeclarations.TryFind(app, row.Code).Decl is not { } decl) continue;
+            var noted = false;
+            foreach (var e in decl.Events.Where(e => e.Amend?.Notify is not null && items.Events.Contains(e.Code) && !items.NotifyGroups.ContainsKey(e.Code)))
+            {
+                if (await events.GetByKeyAsync(e.Code, ct) is not { } existing) continue;
+                var declared = e.Amend!.Notify!.Groups.Select(c => map.GetValueOrDefault(c)).OfType<long>().Where(living.Contains).Distinct().ToList();
+                if (InstalledNotify(items, existing, declared, living) is not { } installed) continue;
+                NoteNotify(items, e.Code, installed);
+                noted = true;
+            }
+            if (noted) row.ItemsJson = items.ToJson();
+        }
+    }
+
     /// <summary>寫回事件之後要登記的群組：寫的是宣告的對應就登記它；保留客戶改過的值時登記不變。</summary>
     private static List<long>? WrittenNotify(IntegrationItems items, ModuleEvent existing, EventInput written, EventInput declared, IReadOnlySet<long> living) =>
         SameGroups(NotifyOf(written), NotifyOf(declared)) ? NotifyOf(declared) : InstalledNotify(items, existing, NotifyOf(declared), living);

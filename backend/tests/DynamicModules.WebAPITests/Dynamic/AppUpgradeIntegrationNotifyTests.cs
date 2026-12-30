@@ -436,4 +436,34 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         Notify().Should().BeEquivalentTo([X, other]);
         _rig.Db(db => db.Set<PermissionGroup>().Count()).Should().Be(groups);
     }
+
+    /// <summary>舊資料沒有登記、又先調整了對應（#584）：調整前先照舊對應補記，之後的升級才認得出客戶沒改；真的改過的照樣是衝突。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OldRowsWithoutTheRecord_RemappedBeforeTheUpgrade(bool untouched)
+    {
+        await SetupAsync();
+        ForgetTheRecord();
+        if (!untouched) SetNotify(Y);
+        await RemapAsync("gx", Other);
+        await ImportAsync(JobPackage("1.1.0", ["gy", "gx"]));
+
+        if (!untouched) { await ConflictAsync(); return; }
+        await UpgradeOkAsync();
+        Notify().Should().BeEquivalentTo([Y, Other]);
+    }
+
+    /// <summary>已經有登記的不因調整對應改寫：客戶改過之後才調整，仍然是衝突。</summary>
+    [Fact]
+    public async Task Remap_DoesNotOverwriteTheRecord()
+    {
+        await SetupAsync();
+        SetNotify(Y);
+        await RemapAsync("gx", Y);
+        await RemapAsync("gx", Other);
+        await ImportAsync(JobPackage("1.1.0", ["gy"]));
+
+        await ConflictAsync();
+    }
 }
