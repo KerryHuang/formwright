@@ -114,6 +114,22 @@ describe('DetailPage document flow', () => {
     expect(w.find('[data-testid="convert-reason-q2x"]').text()).toContain('來源狀態不符');
   });
 
+  // #590：兩個轉換指向同一目標時，按鈕要分得出來
+  it('同一目標有多個轉換時按鈕改用轉換名稱，只有一個時維持「轉成目標」', async () => {
+    const one = await mountPage(schema(), record('opt_11'), [conversion()]);
+    expect(one.find('[data-testid="convert-open-q2o"]').text()).toContain('轉成訂單');
+
+    const two = await mountPage(schema(), record('opt_11'), [
+      conversion(),
+      conversion({ key: 'q2s', name: { 'zh-TW': '報價服務轉訂單' } }),
+      conversion({ key: 'q2x', name: { 'zh-TW': '報價轉出貨' }, targetModuleKey: 'ship', targetName: { 'zh-TW': '出貨單' } }),
+    ]);
+    const text = (k: string) => two.find(`[data-testid="convert-open-${k}"]`).text();
+    expect(text('q2o')).toContain('報價轉訂單');
+    expect(text('q2s')).toContain('報價服務轉訂單');
+    expect(text('q2x')).toContain('轉成出貨單');
+  });
+
   it('lists the documents already converted out, linked to their records', async () => {
     const w = await mountPage(schema(), record('opt_11'), [conversion({ targets: [{ id: 9, title: 'SO-0009', moduleKey: 'order' }] })]);
     const link = w.find('[data-testid="convert-targets-q2o"] a');
