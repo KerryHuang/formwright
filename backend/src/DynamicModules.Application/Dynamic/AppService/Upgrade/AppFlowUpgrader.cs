@@ -99,7 +99,10 @@ public sealed class AppFlowUpgrader(
         {
             var code = item.Id["event:".Length..];
             var merged = Merge(item, ctx.Current.Events.First(e => e.Code == code), n.Events.First(e => e.Code == code));
-            var (input, errors) = AppEffectsCodec.ToInput(merged, lookups);
+            // 通知對象沒有要更新時是現況的，群組用客戶群組自己的代號：照積木包的對應查不到就會被略過，變成不通知任何人（#585）
+            var ours = item.Properties.Any(p => p.Key == "amend" && p.Result != CustomerOnly);
+            var (input, errors) = AppEffectsCodec.ToInput(merged, ours ? lookups
+                : lookups with { GroupId = c => ctx.CurrentGroups.TryGetValue(c, out var id) ? id : null });
             if (input is null) return Missing(item.Id, errors);
             if ((failure = Fail(await sender.Send(new UpdateEventRequest(code, input, FromPackage: true), ct), item.Id)) is not null) return failure;
         }

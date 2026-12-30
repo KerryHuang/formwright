@@ -454,6 +454,9 @@ public sealed class AppUpgradePreviewer(
         // 新鎖定組的授權群組（s3b1 審查必修 2）：略過、失效的群組也要能對應
         foreach (var pl in (n.PeriodLocks ?? []).Where(pl => !C.ContainsKey($"periodLock:{pl.Code}")))
             used.UnionWith(pl.LockGroups.Concat(pl.UnlockGroups));
+        // 積木包自己的事件新通知的群組（#585）：上次套用的版本沒通知的才算，和整合事件一致
+        foreach (var e in n.Events)
+            used.UnionWith((e.Amend?.Notify?.Groups ?? []).Except(basePackage?.Events.FirstOrDefault(x => x.Code == e.Code)?.Amend?.Notify?.Groups ?? []));
         used.UnionWith(PendingGroups(n, C, skipped.Keys));
         var packageGroup = new Dictionary<string, long?>(StringComparer.Ordinal);
         foreach (var g in n.Groups)

@@ -506,11 +506,15 @@ public static class UpgradeItems
         return f with { Nodes = nodes, FallbackApprovers = f.FallbackApprovers is { } fb && Skipped(fb.Groups) ? null : f.FallbackApprovers };
     }
 
-    /// <summary>屬性值裡引用的群組 id：只看 groups、candidateGroups、shareWith 底下的數字陣列（含巢狀在簽核節點裡的）。</summary>
+    /// <summary>
+    /// 屬性值裡引用的群組 id：只看 groups、candidateGroups、shareWith 底下的陣列（含巢狀在簽核節點裡的）。
+    /// 事件的通知群組型別是代號（字串），換成 id 之後存的是數字字串（見 WithNotifyGroups），也算（#585）；群組代號不會是純數字。
+    /// </summary>
     public static IEnumerable<long> GroupRefs(string name, JsonNode? node)
     {
         if (name is "groups" or "candidateGroups" or "shareWith" && node is JsonArray ids)
-            return ids.Where(x => x?.GetValueKind() == JsonValueKind.Number).Select(x => long.Parse(x!.ToString(), CultureInfo.InvariantCulture));
+            return ids.Where(x => x?.GetValueKind() is JsonValueKind.Number or JsonValueKind.String)
+                .Select(x => long.TryParse(x!.ToString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id) ? id : (long?)null).OfType<long>();
         return node switch
         {
             JsonObject o => o.SelectMany(p => GroupRefs(p.Key, p.Value)),
