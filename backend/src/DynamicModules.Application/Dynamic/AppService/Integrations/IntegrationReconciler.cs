@@ -118,6 +118,13 @@ public partial class IntegrationReconciler(
                 return await SetStatusAsync(row, IntegrationStatus.Suspended,
                     owner.Status == AppStatus.Open ? $"suspended: 夥伴 {partners.Missing} 不在" : "suspended: 擁有者已關閉", previous, decl, ct);
             case IntegrationTarget.Held:
+                // 上次沒接完的先接（#574）：下面會重新啟用項目，不能讓它們帶著舊的接線恢復
+                if (items.Rewire is { } pending)
+                {
+                    if (await InSavepointAsync(appId, decl, kept => RewireWhileHeldAsync(owner, row, decl, pending, appList, kept, ct), warnings, ct) is { } stuck) return stuck;
+                    row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == appId && r.Code == code);
+                    items = IntegrationItems.Parse(row.ItemsJson);
+                }
                 if (await ActivateHeldAsync(row, items, decl, ct) is { } blocked) return blocked;
                 return await SetStatusAsync(row, IntegrationStatus.Held, $"held: 夥伴 {partners.Missing} 不在，來源寫入會被擋", previous, decl, ct);
             default:

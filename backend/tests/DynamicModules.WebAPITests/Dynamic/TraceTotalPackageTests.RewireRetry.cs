@@ -39,8 +39,8 @@ public partial class TraceTotalPackageTests
     private async Task<List<string>> SwitchAsync(string app, string code, bool enabled) =>
         await WarningsAsync(await _admin.PutAsJsonAsync($"{Apps}/{app}/integrations/{code}", new { enabled }));
 
-    private async Task<List<string>> MoveExtraAsync(string version = "1.1.0") =>
-        await WarningsAsync((await UpgradeAppAsync(P.Partner, FormulaPartner(moved: true, version))).Res);
+    private async Task<List<string>> MoveExtraAsync(string version = "1.1.0", string onPartnerClosed = "skip") =>
+        await WarningsAsync((await UpgradeAppAsync(P.Partner, FormulaPartner(moved: true, version, onPartnerClosed))).Res);
 
     private void ShouldFollowTheNewField()
     {
@@ -187,5 +187,61 @@ public partial class TraceTotalPackageTests
 
         IntegrationRow(Watch).Status.Should().Be(IntegrationStatus.Active, IntegrationRow(Watch).Reason);
         JsonSerializer.Serialize(WatchEvent().Definition).Should().Contain(RegisteredField("dSource", "hand", "extra").ToString());
+    }
+
+    /// <summary>夥伴關閉時改成擋住來源的整合（block）：改接失敗後夥伴關閉，重試、停用再啟用、夥伴重開都不能略過待改接直接恢復。</summary>
+    [Fact]
+    public async Task HeldIntegration_WithAPendingRewire_StaysBlocked_UntilItIsRewired_574()
+    {
+        await OpenWatchAsync(onPartnerClosed: "block");
+        void SetPlan(ModuleStatus status) => Db(db => { db.Set<Module>().Single(m => m.Key == P.Plan).Status = status; return 0; });
+        void ShouldStayBlocked(string step)
+        {
+            var row = IntegrationRow(Watch);
+            row.Status.Should().Be(IntegrationStatus.Blocked, step);
+            row.Reason.Should().Contain(WatchPost, step);
+            IntegrationItems.Parse(row.ItemsJson).Rewire.Should().NotBeNull(step);
+            WatchEvent().Active.Should().BeFalse(step);
+        }
+        SetPlan(ModuleStatus.Closed);
+        await WarningsAsync((await UpgradeAppAsync(P.Partner, WatchedPartner("1.1.0", moved: true))).Res);
+        ShouldStayBlocked("改接失敗");
+
+        await CloseAsync(P.Partner);
+        await RetryAsync(P.Owner, Watch);
+        ShouldStayBlocked("夥伴關閉後重試");
+        await SwitchAsync(P.Owner, Watch, enabled: false);
+        (await SwitchAsync(P.Owner, Watch, enabled: true)).Should().ContainSingle(w => w.Contains(WatchPost));
+        ShouldStayBlocked("停用再啟用");
+        (await ReopenAsync(P.Partner)).StatusCode.Should().Be(HttpStatusCode.OK);
+        ShouldStayBlocked("夥伴重開");
+
+        SetPlan(ModuleStatus.Active);
+        await RetryAsync(P.Owner, Watch);
+        IntegrationRow(Watch).Status.Should().Be(IntegrationStatus.Active, IntegrationRow(Watch).Reason);
+        WatchEvent().Active.Should().BeTrue();
+        JsonSerializer.Serialize(WatchEvent().Definition).Should().Contain(RegisteredField("dSource", "hand", "extra").ToString());
+    }
+
+    /// <summary>夥伴關閉中就接得上：接完才恢復成等夥伴（Held），不留待改接。</summary>
+    [Fact]
+    public async Task HeldIntegration_WhoseRewireSucceeds_IsHeldWithTheNewField_574()
+    {
+        await OpenFormulaAsync(onPartnerClosed: "block");
+        LockThrice();
+        await MoveExtraAsync(onPartnerClosed: "block");
+        await CloseAsync(P.Owner);
+        await RetryAsync(P.Partner, Referrer);
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Blocked);
+        IntegrationRow(Referrer).Reason.Should().Contain("thrice");
+        UnlockThrice();
+
+        await RetryAsync(P.Partner, Referrer);
+
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Held, IntegrationRow(Referrer).Reason);
+        (Formula("twice"), Formula("thrice")).Should().Be((NewFormula("twice", 2), NewFormula("thrice", 3)));
+        IntegrationItems.Parse(IntegrationRow(Referrer).ItemsJson).Rewire.Should().BeNull();
+        (await ReopenAsync(P.Owner)).StatusCode.Should().Be(HttpStatusCode.OK);
+        ShouldFollowTheNewField();
     }
 }

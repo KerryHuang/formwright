@@ -118,6 +118,20 @@ public partial class IntegrationReconciler
         return await ApplyWiringAsync(row, decl, decl.Name.Resolve(requestLocale.Current), after with { Fields = pending.Fields, Events = pending.Events }, after, warnings, ct);
     }
 
+    /// <summary>
+    /// 恢復成 Held（夥伴不在、來源寫入被擋）之前先接完（#574）：這條路不經過安裝檢查，還解析不到的也要在這裡擋下。接好就清掉登記；回失敗原因代表維持受阻。
+    /// </summary>
+    private async Task<string?> RewireWhileHeldAsync(
+        App owner, AppIntegration row, AppIntegrationDecl decl, PendingRewire pending, List<App> appList, List<string> warnings, CancellationToken ct)
+    {
+        if (await WiringAsync(owner, row, decl, [], appList, ct) is not { Readable: true } after) return "unbound: 夥伴的欄位對照讀不到";
+        var before = after with { Fields = pending.Fields, Events = pending.Events };
+        if (Unresolved(before, after) is { } rest) return $"unbound: {string.Join("、", rest.Fields.Keys.Concat(rest.Events.Keys))} 引用的欄位解析不到";
+        if (await ApplyWiringAsync(row, decl, decl.Name.Resolve(requestLocale.Current), before, after, warnings, ct) is { } failure) return failure;
+        await NoteRewireAsync(owner.Id, decl.Code, null, ct);
+        return null;
+    }
+
     private static Dictionary<string, T> Over<T>(Dictionary<string, T> now, Dictionary<string, T> older)
     {
         var merged = new Dictionary<string, T>(now);

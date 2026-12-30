@@ -116,19 +116,19 @@ public partial class TraceTotalPackageTests
     // ---- 公式引用（必修 3、建議 4、10）----
 
     /// <summary>eRef 在交付單上的兩個公式都讀 extra。</summary>
-    private static string FormulaPartner(bool moved, string version = "1.0.0") => WithSources(
+    private static string FormulaPartner(bool moved, string version = "1.0.0", string onPartnerClosed = "skip") => WithSources(
         P.PartnerPackage(version: version, formatVersion: 34), P.Owner, "plan", FieldJson("hand", "extra", "decimal", """{ "scale": 3 }"""), "hand", moved,
         $$"""
-        { "code": "{{Referrer}}", "name": { "zh-TW": "公式引用方" }, "with": [ { "id": "{{P.Owner}}", "modules": ["plan"] } ],
+        { "code": "{{Referrer}}", "name": { "zh-TW": "公式引用方" }, "onPartnerClosed": "{{onPartnerClosed}}", "with": [ { "id": "{{P.Owner}}", "modules": ["plan"] } ],
           "fields": [ {{FieldJson("hand", "twice", "formula", """{ "formula": "{extra} * 2", "resultType": "number", "scale": 3 }""")}},
                       {{FieldJson("hand", "thrice", "formula", """{ "formula": "{extra} * 3", "resultType": "number", "scale": 3 }""")}} ] }
         """);
 
     /// <summary>裝好並存一張 extra = 5 的交付單；回單據 Id。</summary>
-    private async Task<long> OpenFormulaAsync(bool installNewSource = true)
+    private async Task<long> OpenFormulaAsync(bool installNewSource = true, string onPartnerClosed = "skip")
     {
         await ImportOkAsync(P.OwnerPackage());
-        await ImportOkAsync(FormulaPartner(moved: false));
+        await ImportOkAsync(FormulaPartner(moved: false, onPartnerClosed: onPartnerClosed));
         await OpenAsync(P.Owner);
         await OpenAsync(P.Partner);
         Grant(P.Hand);
@@ -248,11 +248,11 @@ public partial class TraceTotalPackageTests
         WithSources(BasisPartner(version), P.Owner, "plan", FieldJson("hand", "extra", "text"), "task", moved);
 
     /// <summary>委託方（另一個積木包）的整合 ttWatch：交付後建委託，單號讀交付單上由 cSource 加的 extra。</summary>
-    private async Task OpenWatchAsync()
+    private async Task OpenWatchAsync(string onPartnerClosed = "skip")
     {
         var owner = JsonNode.Parse(BasisOwner())!;
         owner["integrations"] = JsonNode.Parse($$"""
-            [ { "code": "{{Watch}}", "name": { "zh-TW": "交付後建委託" }, "with": [ { "id": "{{P.Partner}}", "modules": ["hand"] } ], "fields": [],
+            [ { "code": "{{Watch}}", "name": { "zh-TW": "交付後建委託" }, "onPartnerClosed": "{{onPartnerClosed}}", "with": [ { "id": "{{P.Partner}}", "modules": ["hand"] } ], "fields": [],
                 "events": [ { "code": "{{WatchPost}}", "name": { "zh-TW": "交付建委託" }, "active": true, "source": "{{P.Partner}}/hand",
                   "trigger": { "on": "transition", "from": ["draft"], "to": "posted" }, "when": null,
                   "effects": [ { "code": "make", "kind": "create", "target": "plan",

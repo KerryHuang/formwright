@@ -6,18 +6,21 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 // 安裝與恢復：savepoint 包住的 EnsureAsync；欄位、事件、檢查、轉換、履約來源各段在同名的 partial 檔。
 public partial class IntegrationReconciler
 {
-    private async Task<string?> EnsureInSavepointAsync(
+    private Task<string?> EnsureInSavepointAsync(
         App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems items, List<App> appList, bool allowCreate,
-        List<string> warnings, CancellationToken ct)
+        List<string> warnings, CancellationToken ct) =>
+        InSavepointAsync(owner.Id, decl, kept => EnsureAsync(owner, row, decl, items, appList, allowCreate, kept, ct), warnings, ct);
+
+    /// <summary>在 savepoint 內跑一段；失敗（回原因或丟例外）就回滾、標 Blocked 並停用全部項目，回要給使用者看的警告。成功回 null。</summary>
+    private async Task<string?> InSavepointAsync(long ownerId, AppIntegrationDecl decl, Func<List<string>, Task<string?>> run, List<string> warnings, CancellationToken ct)
     {
         await uow.CommitAsync(ct);
-        var ownerId = owner.Id;
         var savepoint = await savepoints.CreateAsync(ct);
         string? failure;
         var kept = new List<string>();
         try
         {
-            failure = await EnsureAsync(owner, row, decl, items, appList, allowCreate, kept, ct);
+            failure = await run(kept);
         }
         // 自動轉移失敗（s2e §4.9，複審 R2）不攔：穿過調和、讓最外層整筆 409 回滾，不降成這個整合的 Blocked
         catch (Exception ex) when (ex is not OperationCanceledException and not WorkflowService.Auto.AutoTransitionFailedException)
