@@ -26,6 +26,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 /// s3c5 起月結發票分兩次收足（第一筆扣手續費 30）、銷退示範發票收足後取消收款、另有一張超收的草稿；收款都進備用戶。
 /// s3c6 起 10 月另有一張到貨轉的進項發票、它的進貨折讓（讓價）與付清的付款單（少付 100，付款進備用戶），10/31 一張未付的房租進項發票，
 /// 一張超付的付款單草稿與一張同號碼示範的進項發票草稿。
+/// ac2r 起 10 月另有「讓價示範」發票：收足後開價格折讓 500（溢收）、退款 300 已過帳；到貨進項發票付清後再開一張進貨折讓（溢付 210）。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class AccountingScenarioTests(DemoGeneratedFixture fx)
@@ -57,7 +58,7 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         var (pNet, pTax) = await VatTotalsAsync("進項");
         pNet.Should().BeGreaterThan(30_000, "到貨發票減讓價，加房租 30,000");
         const decimal RentPayable = 31_500;
-        var paidOut = pNet + pTax - RentPayable - AccountingScenario.PaymentShortfall;
+        var paidOut = pNet + pTax + PurchaseOverpaid - RentPayable - AccountingScenario.PaymentShortfall;   // 付清後才折讓，多付的錢已經出去
         var income = (await RunAsync("損益表")).Statement!.Lines.ToDictionary(l => l.Id);
         income["rev"].Values[0].Should().Be(80_000);
         income["rev"].Values[1].Should().Be(335_000 + net, "本年累計：9、10、11 月現銷加 10 月發票減折讓");
@@ -67,10 +68,12 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         var balance = (await RunAsync("資產負債表")).Statement!.Lines.ToDictionary(l => l.Id);
         balance["assets"].Values[0].Should().Be(855_000 + 300_000 + 10_000 + 210_000 + net + tax - AccountingScenario.ReceiptFee + pTax - paidOut,
             "應收帳款收成存款，扣手續費；進項稅額，付款付出的存款");
-        balance["totalLe"].Values[0].Should().Be(1_375_000 + net + tax - AccountingScenario.ReceiptFee + RentPayable - pNet + AccountingScenario.PaymentShortfall,
+        balance["totalLe"].Values[0].Should().Be(1_375_000 + net + tax - AccountingScenario.ReceiptFee + RentPayable - PurchaseOverpaid - pNet + AccountingScenario.PaymentShortfall,
             "銷項稅額、應付房租與本期損益");
         balance["diff"].Values[0].Should().Be(0);
     }
+
+    private const decimal PurchaseOverpaid = 210;
 
     private async Task<(decimal Net, decimal Tax)> VatTotalsAsync(string direction)
     {
@@ -87,15 +90,17 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         var (no, status) = (await fx.Key("acc-sinv", "發票號碼"), await fx.Key("acc-sinv", "狀態"));
         var issued = await fx.Opt("acc-sinv", "狀態", "已開立");
         var invoices = await fx.Records("acc-sinv");
-        invoices.Select(r => DemoGeneratedFixture.Text(r, no)).Should().BeEquivalentTo([AccountingScenario.MonthlyInvoiceNo, AccountingScenario.ReturnInvoiceNo, AccountingScenario.ServiceInvoiceNo]);
+        invoices.Select(r => DemoGeneratedFixture.Text(r, no)).Should().BeEquivalentTo([AccountingScenario.MonthlyInvoiceNo, AccountingScenario.ReturnInvoiceNo, AccountingScenario.ServiceInvoiceNo,
+            AccountingScenario.SettlementInvoiceNo]);
         var settled = await fx.Opt("acc-sinv", "狀態", "已結清");
-        invoices.Should().OnlyContain(r => DemoGeneratedFixture.Text(r, status) == (DemoGeneratedFixture.Text(r, no) == AccountingScenario.MonthlyInvoiceNo ? settled : issued),
-            "月結發票已收齊（s3c5），其他仍是已開立");
+        invoices.Should().OnlyContain(r => DemoGeneratedFixture.Text(r, status) ==
+                (DemoGeneratedFixture.Text(r, no) == AccountingScenario.MonthlyInvoiceNo || DemoGeneratedFixture.Text(r, no) == AccountingScenario.SettlementInvoiceNo ? settled : issued),
+            "月結發票與讓價示範發票已收齊，其他仍是已開立");
         var monthly = invoices.Single(r => DemoGeneratedFixture.Text(r, no) == AccountingScenario.MonthlyInvoiceNo);
         var full = (DynamicRecordResponse)(await fx.As("admin", new GetRecordRequest(monthly.Id))).Data!;
         full.Details!.Values.Single().Should().HaveCount(4, "月結發票一次挑兩張出貨單各兩列");
-        (await fx.Records("acc-sallow")).Should().HaveCount(2, "銷退示範轉一張退貨折讓，fl1 起同一張發票另開一張價格折讓");
-        (await fx.Records("acc-vat")).Should().HaveCount(5 + 3, "三張發票、兩張折讓各記一筆營業稅明細；s3c6 起加兩張進項發票、一張進貨折讓");
+        (await fx.Records("acc-sallow")).Should().HaveCount(3, "銷退示範的退貨折讓與價格折讓（fl1）、讓價示範的價格折讓（ac2r）");
+        (await fx.Records("acc-vat")).Should().HaveCount(7 + 4, "四張發票、三張折讓各記一筆營業稅明細；進項兩張發票、兩張進貨折讓");
     }
 
     /// <summary>fl1：退貨折讓開立後由會計人員補勾證明單已收回（入帳後仍可補）；價格折讓的證明單沒寄回，401 顯示 1 筆未收回。</summary>
@@ -175,8 +180,8 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
     public async Task VouchersAndBankEntries_AreSystemCreated_OneReconciled()
     {
         fx.Generated();
-        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 5 + 4 + 4,
-            "期初＋兩個月各五張＋本月一張＋10 月三張發票與兩張折讓（退貨、讓價）＋三張過帳的收款與一張取消的沖銷＋兩張進項發票、一張進貨折讓、一張付款；草稿不產生傳票");
+        (await fx.Records("acc-voucher")).Should().HaveCount(1 + 2 * 5 + 1 + 7 + 6 + 5,
+            "期初＋兩個月各五張＋本月一張＋10 月四張發票與三張折讓＋五張過帳的收款（含退款）與一張取消的沖銷＋兩張進項發票、兩張進貨折讓、一張付款；草稿不產生傳票");
         var reconciled = await fx.Key("acc-bank-entry", "已對帳");
         var entries = await fx.Records("acc-bank-entry");
         entries.Where(e => e.Values.GetValueOrDefault(reconciled) is { ValueKind: JsonValueKind.True }).Should().HaveCount(2, "上上月租金、月結第一筆收款");
@@ -198,7 +203,8 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         var (remark, rStatus) = (await fx.Key(Receipt, "備註"), await fx.Key(Receipt, "狀態"));
         var receipts = (await fx.Records(Receipt)).ToDictionary(r => DemoGeneratedFixture.Text(r, remark)!);
         receipts.Keys.Should().BeEquivalentTo([AccountingScenario.FirstReceiptRemark, AccountingScenario.SecondReceiptRemark,
-            AccountingScenario.CancelledReceiptRemark, AccountingScenario.OverReceiptRemark]);
+            AccountingScenario.CancelledReceiptRemark, AccountingScenario.OverReceiptRemark,
+            AccountingScenario.SettlementReceiptRemark, AccountingScenario.RefundRemark]);
         DemoGeneratedFixture.Text(receipts[AccountingScenario.CancelledReceiptRemark], rStatus).Should().Be(await fx.Opt(Receipt, "狀態", "已取消"));
         var over = receipts[AccountingScenario.OverReceiptRemark];
         DemoGeneratedFixture.Text(over, rStatus).Should().Be(await fx.Opt(Receipt, "狀態", "草稿"));
@@ -210,6 +216,34 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         post.IsSuccess.Should().BeFalse("超過發票未收金額");
         post.IsConflict.Should().BeTrue(post.Message);
         post.Message.Should().Contain("上限");
+    }
+
+    /// <summary>ac2r 設計 §13.3：已結清的發票開折讓成為溢收、退一部分；再退超過剩下的溢收與取消原收款都被擋。進項付清後折讓成為溢付。</summary>
+    [Fact]
+    public async Task AllowanceAfterSettlement_OverpaidShown_RefundBounded_OriginalReceiptKept()
+    {
+        fx.Generated();
+        const string Receipt = "acc-receipt";
+        var (no, status, overpaid) = (await fx.Key("acc-sinv", "發票號碼"), await fx.Key("acc-sinv", "狀態"), await fx.Key("acc-sinv", "溢收金額"));
+        var invoice = (await fx.Records("acc-sinv")).Single(r => DemoGeneratedFixture.Text(r, no) == AccountingScenario.SettlementInvoiceNo);
+        DemoGeneratedFixture.Text(invoice, status).Should().Be(await fx.Opt("acc-sinv", "狀態", "已結清"));
+        invoice.Values[overpaid]!.Value.GetDecimal().Should().Be(200, "溢收 500，退款 300 後剩 200");
+
+        var (pNo, pOverpaid) = (await fx.Key("acc-pinv", "發票號碼"), await fx.Key("acc-pinv", "溢付金額"));
+        var pinv = (await fx.Records("acc-pinv")).Single(r => DemoGeneratedFixture.Text(r, pNo) == AccountingScenario.ReceiptInvoiceNo);
+        pinv.Values[pOverpaid]!.Value.GetDecimal().Should().Be(PurchaseOverpaid);
+
+        var (remark, rStatus) = (await fx.Key(Receipt, "備註"), await fx.Key(Receipt, "狀態"));
+        var receipts = (await fx.Records(Receipt)).ToDictionary(r => DemoGeneratedFixture.Text(r, remark)!);
+        DemoGeneratedFixture.Text(receipts[AccountingScenario.RefundRemark], rStatus).Should().Be(await fx.Opt(Receipt, "狀態", "已過帳"));
+
+        var original = receipts[AccountingScenario.SettlementReceiptRemark];
+        var cancelled = await fx.Opt(Receipt, "狀態", "已取消");
+        await using var host = await DemoSnapshot.CreateHostAsync();
+        using var _ = ActingScope.Begin(AccountingScenario.Manager);
+        var cancel = await host.Send(new UpdateRecordRequest(original.Id, new() { [rStatus] = JsonSerializer.SerializeToElement(cancelled) }, original.RowVersion));
+        cancel.IsSuccess.Should().BeFalse("已經退過款，原收款不能直接取消");
+        string.Join(";", cancel.Errors.SelectMany(e => e.Value)).Should().Contain("請先取消退款或抵用的收款單");
     }
 
     /// <summary>§15 成功路徑 4 與失敗分支（s3c6）：到貨轉的進項發票付清後已結清；房租發票未付；超付、同號碼入帳都被擋。</summary>
@@ -225,7 +259,7 @@ public class AccountingScenarioTests(DemoGeneratedFixture fx)
         DemoGeneratedFixture.Text(byNo[AccountingScenario.ReceiptInvoiceNo], status).Should().Be(await fx.Opt(Pinv, "狀態", "已結清"), "付清（含少付）自動轉已結清");
         DemoGeneratedFixture.Text(byNo[AccountingScenario.RentInvoiceNo], status).Should().Be(await fx.Opt(Pinv, "狀態", "已入帳"));
         byNo[AccountingScenario.RentInvoiceNo].Values[open]!.Value.GetDecimal().Should().Be(31_500);
-        (await fx.Records("acc-pallow")).Should().ContainSingle("到貨發票的讓價折讓");
+        (await fx.Records("acc-pallow")).Should().HaveCount(2, "到貨發票付款前的讓價折讓、付清後再開的一張");
 
         var (pRemark, pStatus) = (await fx.Key(Payment, "備註"), await fx.Key(Payment, "狀態"));
         var payments = (await fx.Records(Payment)).ToDictionary(r => DemoGeneratedFixture.Text(r, pRemark)!);

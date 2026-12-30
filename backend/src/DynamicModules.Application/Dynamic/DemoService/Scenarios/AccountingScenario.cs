@@ -24,6 +24,8 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 進項（s3c6，§15 成功路徑 4 與失敗分支）：第 4 張採購單的第 1 批到貨兩天後轉進項發票入帳（可扣抵），隔天供應商讓價開進貨折讓，
 /// 再兩天付清（少付 100 記進貨折讓），發票自動轉「已結清」；這張進貨單已開票，走查按取消會被擋。5 天前登錄一張店面房租進項發票（無品項、直接選租金支出），
 /// 留著未付（應付帳齡看得到）；另留一張超付 1,000 的付款單草稿（付款會被擋）與一張進項發票草稿（入帳時填房租發票的號碼會被擋：同供應商同號碼）。
+/// 已結清後折讓（ac2r 設計 §13.3）：「讓價示範」發票收足後開價格折讓（含稅 500）成為溢收，一張收款單退款 300（銀行收支 −300），剩 200 之後抵用；
+/// 到貨進項發票付清後再開一張進貨折讓成為溢付（不示範退款）。超過剩餘溢收的退款、取消原收款都會被擋，不放種子。
 /// </summary>
 public sealed class AccountingScenario : IDemoScenario
 {
@@ -49,6 +51,12 @@ public sealed class AccountingScenario : IDemoScenario
 
     /// <summary>fl1 折讓證明單示範：退貨折讓（開立後補勾已收回）與價格折讓（未收回）的證明單號碼（虛構）、價格折讓的備註（測試以備註認出它）。</summary>
     public const string ReturnAllowanceCertNo = "SA10000001", PriceAllowanceCertNo = "SA10000002", PriceAllowanceRemark = "讓價 100（證明單未寄回）";
+
+    /// <summary>已結清後折讓示範：發票與證明單號碼（虛構）、價格折讓未稅金額（含稅 500）、退款金額、各單據的備註（測試以備註認出它）。</summary>
+    public const string SettlementInvoiceNo = "QA10000004", SettlementCertNo = "SA10000003";
+    public const decimal SettlementAllowance = 476, RefundAmount = 300, LatePurchaseAllowance = 200;
+    public const string SettlementRemark = "讓價示範", SettlementReceiptRemark = "讓價示範收款", RefundRemark = "讓價示範退款",
+        LatePurchaseRemark = "付清後讓價（溢付）";
 
     /// <summary>進項示範：到貨發票、房租發票的號碼（虛構），付款少付的金額，各張單據的備註（測試以備註認出它）。</summary>
     public const string ReceiptInvoiceNo = "QB10000001", RentInvoiceNo = "QB10000002";
@@ -222,6 +230,51 @@ public sealed class AccountingScenario : IDemoScenario
             new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("sallow", ("certReturned", true)), r.RowVersion));
 
         Receipts(plan, bank, monthly, plan.At(monthlyDate, at), invoice, allowanceAt);
+        AllowanceAfterSettlement(plan, bank, customers["新航物流"], monthlyDate.AddDays(1));
+    }
+
+    /// <summary>已結清後折讓與退款（ac2r）：見類別說明。</summary>
+    private static void AllowanceAfterSettlement(DemoPlan plan, DemoRecord bank, DemoRecord customer, DateOnly start)
+    {
+        var at = plan.At(start);
+        var invoice = plan.Create("acc-sinv", at, Manager, "讓價示範發票 建立", ctx =>
+        {
+            var a = ctx.Accounting!;
+            return new CreateRecordRequest(a.Ids.ModuleKeys["sinv"],
+                a.Values("sinv", ("customer", customer.Id), ("invoiceDate", Iso(start)), ("remark", SettlementRemark)),
+                Details: new Dictionary<string, List<DetailRowInput>>
+                {
+                    [a.Ids.ModuleKeys["sinv-line"]] = [new DetailRowInput(null, a.Values("sinv-line", ("itemName", "年度維護服務"), ("qty", 1m), ("price", 10_000m)), null)]
+                });
+        });
+        Issue(plan, invoice, plan.At(start, at), "sinv", "讓價示範發票", SettlementInvoiceNo);
+
+        var paidDate = start.AddDays(1);
+        var paidAt = plan.At(paidDate);
+        var paid = Receipt(plan, paidAt, paidDate, bank, invoice, 0, SettlementReceiptRemark, open => open);
+        Post(plan, paid, plan.At(paidDate, paidAt), SettlementReceiptRemark);
+
+        var allowanceDate = paidDate.AddDays(1);
+        var allowanceAt = plan.At(allowanceDate);
+        var allowance = plan.Create("acc-sallow", allowanceAt, Manager, "讓價示範 價格折讓 建立", ctx =>
+        {
+            var a = ctx.Accounting!;
+            return new CreateRecordRequest(a.Ids.ModuleKeys["sallow"],
+                a.Values("sallow", ("allowanceDate", Iso(allowanceDate)), ("invoice", invoice.Id), ("certNo", SettlementCertNo), ("certReturned", true),
+                    ("remark", "付款後議定讓價")),
+                Details: new Dictionary<string, List<DetailRowInput>>
+                {
+                    [a.Ids.ModuleKeys["sallow-line"]] = [new DetailRowInput(null, a.Values("sallow-line",
+                        ("sinvLine", invoice.DetailRows[a.Ids.ModuleKeys["sinv-line"]][0].Id), ("kind", a.Opt("sallow-line", "price")), ("qty", 0),
+                        ("discount", SettlementAllowance)), null)]
+                });
+        });
+        Issue(plan, allowance, plan.At(allowanceDate, allowanceAt), "sallow", "讓價示範折讓", null);
+
+        var refundDate = allowanceDate.AddDays(1);
+        var refundAt = plan.At(refundDate);
+        var refund = Receipt(plan, refundAt, refundDate, bank, invoice, 0, RefundRemark, _ => -RefundAmount);
+        Post(plan, refund, plan.At(refundDate, refundAt), RefundRemark);
     }
 
     /// <summary>收款（s3c5）：見類別說明。金額依發票當下的未收金額算（發票金額由出貨示範的價格決定）。</summary>
@@ -330,8 +383,27 @@ public sealed class AccountingScenario : IDemoScenario
         var payDate = allowanceDate.AddDays(2);
         var payAt = plan.At(payDate);
         var paid = Payment(plan, payAt, payDate, bank, invoice, PaymentShortfall, PaidRemark, open => open);
-        plan.Update(paid, plan.At(payDate, payAt), Manager, $"付款 {PaidRemark} 付款",
+        var paidAt = plan.At(payDate, payAt);
+        plan.Update(paid, paidAt, Manager, $"付款 {PaidRemark} 付款",
             (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("payment", ("status", ctx.Accounting.Opt("payment", "paid"))), r.RowVersion));
+
+        // 付清（已結清）後供應商再讓價：溢付（ac2r）
+        var lateDate = payDate.AddDays(1) < today ? payDate.AddDays(1) : payDate;
+        var lateAt = plan.At(lateDate, paidAt);
+        var late = plan.Create("acc-pallow", lateAt, Manager, "付清後讓價 進貨折讓 建立", ctx =>
+        {
+            var a = ctx.Accounting!;
+            return new CreateRecordRequest(a.Ids.ModuleKeys["pallow"],
+                a.Values("pallow", ("invoice", invoice.Id), ("allowanceDate", Iso(lateDate)), ("remark", LatePurchaseRemark)),
+                Details: new Dictionary<string, List<DetailRowInput>>
+                {
+                    [a.Ids.ModuleKeys["pallow-line"]] = [new DetailRowInput(null, a.Values("pallow-line",
+                        ("pinvLine", invoice.DetailRows[a.Ids.ModuleKeys["pinv-line"]][0].Id), ("kind", a.Opt("pallow-line", "price")),
+                        ("qty", 0m), ("discount", LatePurchaseAllowance)), null)]
+                });
+        });
+        plan.Update(late, plan.At(lateDate, lateAt), Manager, "付清後讓價 進貨折讓 開立",
+            (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Accounting!.Values("pallow", ("status", ctx.Accounting.Opt("pallow", "issued"))), r.RowVersion));
     }
 
     /// <summary>會計主管（兼出納）建一張沖一張進項發票的付款單草稿；amount 由發票當下的未付金額算出。</summary>
