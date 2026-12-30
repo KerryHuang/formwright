@@ -51,6 +51,7 @@ public partial class IntegrationReconciler
     /// 套用升級後，引用的欄位換了（或沒了）的整合跟著接過去再調和（#557）；都沒換就什麼都不做。回給使用者看的警告。
     /// 欄位設定與事件在這裡改接；履約來源由調和重新解析；轉換不改接，由調和判定。
     /// 改接失敗不讓升級失敗：回滾到改接之前（不留寫一半的設定與重算值），這個整合標 Blocked 並停用。
+    /// 沒接完的（失敗、新的來源還沒安裝、擁有者關閉中）記進登記，之後由 <see cref="ResumeRewireAsync"/> 接完（#574）。
     /// </summary>
     public async Task<List<string>> FollowAsync(Borrower borrower, CancellationToken ct)
     {
@@ -60,35 +61,84 @@ public partial class IntegrationReconciler
         if (IntegrationDeclarations.Find(owner, borrower.Code) is not { } decl) return [];
         var (ownerKey, name) = (owner.Key, decl.Name.Resolve(requestLocale.Current));
         var after = await WiringAsync(owner, row, decl, borrower.Symbols, appList, ct);
-        if (after is not null && borrower.Before.Borrowed.All(x => after.Borrowed[x.Key] == x.Value)) return [];
+        var pending = IntegrationItems.TryParse(row.ItemsJson)?.Rewire;
+        if (pending is null && after is not null && borrower.Before.Borrowed.All(x => after.Borrowed[x.Key] == x.Value)) return [];
         // 登記損壞：不知道哪些欄位是它的，不改接也不調和（調和同樣讀不出來），只告訴管理員
         if (after is { Readable: false } || !borrower.Before.Readable) return [messages.Get(requestLocale.Current, MessageText.IntegrationRewireUnreadable, name)];
 
+        // 上一次還沒接完的，現在的設定仍是更早的樣子，以那一份為準
+        var before = pending is null ? borrower.Before : borrower.Before with { Fields = Over(borrower.Before.Fields, pending.Fields), Events = Over(borrower.Before.Events, pending.Events) };
+        // 擁有者關閉中：它的模組不能改，只記下來，重新開啟時接
+        if (owner.Status != AppStatus.Open)
+        {
+            await NoteRewireAsync(borrower.OwnerId, borrower.Code, new PendingRewire(before.Fields, before.Events), ct);
+            return [];
+        }
         var warnings = new List<string>();
-        if (after is not null)
+        if (after is null) await NoteRewireAsync(borrower.OwnerId, borrower.Code, new PendingRewire(before.Fields, before.Events), ct);
+        else
         {
             await uow.CommitAsync(ct);
             var savepoint = await savepoints.CreateAsync(ct);
             string? failure;
             try
             {
-                failure = await ApplyWiringAsync(row, decl, name, borrower.Before, after, warnings, ct);
+                failure = await ApplyWiringAsync(row, decl, name, before, after, warnings, ct);
             }
             // 自動轉移失敗照調和的做法往外傳，整筆回滾（見 EnsureInSavepointAsync）
             catch (Exception ex) when (ex is not OperationCanceledException and not WorkflowService.Auto.AutoTransitionFailedException)
             {
                 failure = $"error: {ex.Message}";
             }
-            if (failure is null) await savepoint.ReleaseAsync(ct);
+            if (failure is null)
+            {
+                await savepoint.ReleaseAsync(ct);
+                await NoteRewireAsync(borrower.OwnerId, borrower.Code, Unresolved(before, after), ct);
+            }
             else
             {
                 await savepoint.RollbackAsync(ct);
+                await NoteRewireAsync(borrower.OwnerId, borrower.Code, new PendingRewire(before.Fields, before.Events), ct);
                 await BlockAsync(borrower.OwnerId, decl, failure, ct);
                 warnings = [messages.Get(requestLocale.Current, MessageText.IntegrationRewireFailed, name, failure)];
             }
         }
         warnings.AddRange(await ReconcileAsync(ct, (ownerKey, borrower.Code)));
         return warnings;
+    }
+
+    /// <summary>
+    /// 調和安裝或恢復之前，先把上次沒接完的接過去（#574）；在調和的 savepoint 內，失敗就整個回滾、登記留著下次再接。回 null 代表接好了，否則是原因。
+    /// 還解析不到的不在這裡判斷：接著的安裝檢查本來就會擋下並說明是哪一個。
+    /// </summary>
+    private async Task<string?> ResumeRewireAsync(
+        App owner, AppIntegration row, AppIntegrationDecl decl, PendingRewire pending, List<App> appList, List<string> warnings, CancellationToken ct)
+    {
+        if (await WiringAsync(owner, row, decl, [], appList, ct) is not { Readable: true } after) return null;
+        return await ApplyWiringAsync(row, decl, decl.Name.Resolve(requestLocale.Current), after with { Fields = pending.Fields, Events = pending.Events }, after, warnings, ct);
+    }
+
+    private static Dictionary<string, T> Over<T>(Dictionary<string, T> now, Dictionary<string, T> older)
+    {
+        var merged = new Dictionary<string, T>(now);
+        foreach (var (key, value) in older) merged[key] = value;
+        return merged;
+    }
+
+    /// <summary>換過之後還解析不到的（新的來源還沒安裝）；都接好了回 null。</summary>
+    private static PendingRewire? Unresolved(Wiring before, Wiring after)
+    {
+        var rest = new PendingRewire(before.Fields.Where(x => !after.Fields.ContainsKey(x.Key)).ToDictionary(), before.Events.Where(x => !after.Events.ContainsKey(x.Key)).ToDictionary());
+        return rest.Fields.Count + rest.Events.Count == 0 ? null : rest;
+    }
+
+    private async Task NoteRewireAsync(long ownerId, string code, PendingRewire? pending, CancellationToken ct)
+    {
+        var row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == ownerId && r.Code == code);
+        var items = IntegrationItems.Parse(row.ItemsJson);
+        if (items.Rewire is null && pending is null) return;
+        row.ItemsJson = (items with { Rewire = pending }).ToJson();
+        await uow.CommitAsync(ct);
     }
 
     /// <summary>

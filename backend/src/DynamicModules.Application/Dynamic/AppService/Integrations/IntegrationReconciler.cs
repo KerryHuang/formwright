@@ -48,7 +48,7 @@ public partial class IntegrationReconciler(
         using var batch = BeginRecomputeBatch();
         foreach (var (appId, code) in keys)
         {
-            if (await ReconcileOneAsync(appId, code, retry, ct) is { } warning) warnings.Add(warning);
+            if (await ReconcileOneAsync(appId, code, retry, warnings, ct) is { } warning) warnings.Add(warning);
         }
         await batch.CompleteAsync(ct);
         return warnings;
@@ -75,7 +75,7 @@ public partial class IntegrationReconciler(
         d is not null && d.Fields.Count > 0 && d.Events.Count == 0 && d.Checks.Count == 0
         && (d.Conversions?.Count ?? 0) == 0 && (d.TraceTotals?.Count ?? 0) == 0;
 
-    private async Task<string?> ReconcileOneAsync(long appId, string code, bool retry, CancellationToken ct)
+    private async Task<string?> ReconcileOneAsync(long appId, string code, bool retry, List<string> warnings, CancellationToken ct)
     {
         var row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == appId && r.Code == code);
         var appList = await apps.ListAsync(ct);
@@ -121,7 +121,7 @@ public partial class IntegrationReconciler(
                 if (await ActivateHeldAsync(row, items, decl, ct) is { } blocked) return blocked;
                 return await SetStatusAsync(row, IntegrationStatus.Held, $"held: 夥伴 {partners.Missing} 不在，來源寫入會被擋", previous, decl, ct);
             default:
-                return await EnsureInSavepointAsync(owner, row, decl, items, appList, allowCreate: target == IntegrationTarget.Install || retry, ct);
+                return await EnsureInSavepointAsync(owner, row, decl, items, appList, allowCreate: target == IntegrationTarget.Install || retry, warnings, ct);
         }
     }
 

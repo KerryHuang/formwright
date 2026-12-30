@@ -1,6 +1,8 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 
@@ -59,6 +61,13 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
     /// </summary>
     public Dictionary<string, List<long>> NotifyGroups { get; init; } = [];
 
+    /// <summary>
+    /// 升級時引用的欄位換了登記的整合，但還沒接過去的部分（#574）；沒有就是 null。重試、啟用、重新開啟時由調和先接完才算安裝完整，
+    /// 光看現在的設定分不出是客戶改的還是沒換到。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PendingRewire? Rewire { get; init; }
+
     public static IntegrationItems Empty => new([], [], []);
 
     public static IntegrationItems Parse(string? json) =>
@@ -81,6 +90,13 @@ public sealed record IntegrationSuspendedItems(List<string>? Events, List<string
     public List<string> Events { get; init; } = Events ?? [];
     public List<string> Checks { get; init; } = Checks ?? [];
     public List<string> Conversions { get; init; } = Conversions ?? [];
+}
+
+/// <summary>待改接的項目換之前解析出來的樣子：欄位（<c>模組.代號</c>）→ 設定、事件代碼 → 定義。</summary>
+public sealed record PendingRewire(Dictionary<string, FieldConfig>? Fields, Dictionary<string, EventInput>? Events)
+{
+    public Dictionary<string, FieldConfig> Fields { get; init; } = Fields ?? [];
+    public Dictionary<string, EventInput> Events { get; init; } = Events ?? [];
 }
 
 public sealed record IntegrationFieldItem(string Module, string Code, long FieldId);

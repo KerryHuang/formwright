@@ -1,0 +1,191 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
+using DynamicModules.Domain.Entities.Dynamic;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesTraceTotal;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// #574：升級時沒接完的整合，之後重試、啟用或重新開啟要接到新欄位，接不上就維持受阻並說明原因；不能變回啟用卻仍讀已取消登記的舊欄位。
+/// 欄位 extra 從 cSource 搬到 dSource（同 <c>TraceTotalPackageTests.Rewire.cs</c>）。
+/// </summary>
+public partial class TraceTotalPackageTests
+{
+    private string NewFormula(string code, int times) => $"{{{RegisteredField("dSource", "hand", "extra")}}} * {times}";
+
+    /// <summary>夾具：thrice 被履約來源當合計用，改公式會被設計器規則擋下。</summary>
+    private void LockThrice()
+    {
+        var locked = RegisteredField(Referrer, "hand", "thrice");
+        Db(db =>
+        {
+            db.Set<TraceTotalSource>().Add(new TraceTotalSource
+            {
+                TargetFieldId = locked, TargetModuleId = 0, AppId = db.Set<App>().Single(a => a.Key == P.Owner).Id, IntegrationCode = "fixture",
+                SourceModuleId = 0, TraceFieldId = locked, SumFieldId = locked, StatesMode = TraceTotalSource.NonCancelled, States = [], StateModuleId = 0
+            });
+            return 0;
+        });
+    }
+
+    private void UnlockThrice() => Db(db => { db.Set<TraceTotalSource>().RemoveRange(db.Set<TraceTotalSource>().Where(s => s.IntegrationCode == "fixture")); return 0; });
+
+    private async Task<List<string>> RetryAsync(string app, string code) => await WarningsAsync(await _admin.PostAsync($"{Apps}/{app}/integrations/{code}/retry", null));
+
+    private async Task<List<string>> SwitchAsync(string app, string code, bool enabled) =>
+        await WarningsAsync(await _admin.PutAsJsonAsync($"{Apps}/{app}/integrations/{code}", new { enabled }));
+
+    private async Task<List<string>> MoveExtraAsync(string version = "1.1.0") =>
+        await WarningsAsync((await UpgradeAppAsync(P.Partner, FormulaPartner(moved: true, version))).Res);
+
+    private void ShouldFollowTheNewField()
+    {
+        var row = IntegrationRow(Referrer);
+        row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
+        (Formula("twice"), Formula("thrice")).Should().Be((NewFormula("twice", 2), NewFormula("thrice", 3)));
+        IntegrationItems.Parse(row.ItemsJson).Rewire.Should().BeNull("接完就不再留著");
+    }
+
+    /// <summary>失敗後重試：原因還在就維持受阻並說明；排除後重試接到新欄位，記錄跟著重算。</summary>
+    [Fact]
+    public async Task Retry_AfterRewireFailed_FollowsTheNewField_OrStaysBlocked_574()
+    {
+        var hand = await OpenFormulaAsync();
+        var old = (Formula("twice"), Formula("thrice"));
+        LockThrice();
+        await MoveExtraAsync();
+
+        await RetryAsync(P.Partner, Referrer);
+
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Blocked);
+        IntegrationRow(Referrer).Reason.Should().Contain("thrice");
+        (Formula("twice"), Formula("thrice")).Should().Be(old, "不留寫一半的");
+
+        UnlockThrice();
+        (await RetryAsync(P.Partner, Referrer)).Should().BeEmpty();
+
+        ShouldFollowTheNewField();
+        // 新欄位是空的，公式算出來也要是空的，不再是舊欄位的 5 × 2
+        JsonDocument.Parse(RecordRow(hand).Values).RootElement.TryGetProperty($"f_{RegisteredField(Referrer, "hand", "twice")}", out var twice).Should().Be(twice.ValueKind != JsonValueKind.Undefined);
+        (twice.ValueKind is JsonValueKind.Number ? twice.GetDecimal() : 0).Should().NotBe(10);
+    }
+
+    /// <summary>欄位搬到全新、預設停用的整合：引用方先受阻，啟用新整合後重試就接上。</summary>
+    [Fact]
+    public async Task Retry_AfterTheNewSourceIsEnabled_FollowsTheNewField_574()
+    {
+        await OpenFormulaAsync(installNewSource: false);
+        await MoveExtraAsync();
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Blocked);
+        await RetryAsync(P.Partner, Referrer);
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Blocked, "新的來源還沒安裝");
+        IntegrationRow(Referrer).Reason.Should().NotBeNullOrEmpty();
+
+        await EnableInAsync(P.Partner, "dSource");
+        await RetryAsync(P.Partner, Referrer);
+
+        ShouldFollowTheNewField();
+    }
+
+    /// <summary>引用方停用中：升級時新來源還沒裝，之後才啟用引用方。</summary>
+    [Fact]
+    public async Task Enable_AfterTheSourceMovedWhileDisabled_FollowsTheNewField_574()
+    {
+        await OpenFormulaAsync(installNewSource: false);
+        await SwitchAsync(P.Partner, Referrer, enabled: false);
+        await MoveExtraAsync();
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Disabled);
+        await EnableInAsync(P.Partner, "dSource");
+
+        await SwitchAsync(P.Partner, Referrer, enabled: true);
+
+        ShouldFollowTheNewField();
+    }
+
+    /// <summary>停用中改接失敗：啟用時接著做；還是接不上就受阻並說明原因，之後重試照樣接得上。</summary>
+    [Fact]
+    public async Task Enable_AfterRewireFailedWhileDisabled_FollowsTheNewField_OrIsBlocked_574()
+    {
+        await OpenFormulaAsync();
+        await SwitchAsync(P.Partner, Referrer, enabled: false);
+        LockThrice();
+        await MoveExtraAsync();
+
+        (await SwitchAsync(P.Partner, Referrer, enabled: true)).Should().ContainSingle(w => w.Contains("thrice"));
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Blocked);
+
+        UnlockThrice();
+        await RetryAsync(P.Partner, Referrer);
+        ShouldFollowTheNewField();
+    }
+
+    /// <summary>沒接完又升一版（宣告沒再變）：舊對照不能被洗掉。</summary>
+    [Fact]
+    public async Task UpgradeAgain_WhilePending_KeepsTheOldWiring_574()
+    {
+        await OpenFormulaAsync();
+        LockThrice();
+        await MoveExtraAsync();
+        await MoveExtraAsync("1.2.0");
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Blocked);
+
+        UnlockThrice();
+        await RetryAsync(P.Partner, Referrer);
+
+        ShouldFollowTheNewField();
+    }
+
+    /// <summary>客戶改過的公式：補接時一樣保留現值並警告，其他的照換。</summary>
+    [Fact]
+    public async Task Retry_CustomizedFormulaIsKeptAndWarned_574()
+    {
+        await OpenFormulaAsync();
+        var mine = $"{{{RegisteredField("cSource", "hand", "extra")}}} * 20";
+        var id = RegisteredField(Referrer, "hand", "twice");
+        Db(db => { var f = db.Set<Field>().Single(x => x.Id == id); f.Config = f.Config with { Formula = mine }; return 0; });
+        LockThrice();
+        await MoveExtraAsync();
+        UnlockThrice();
+
+        (await RetryAsync(P.Partner, Referrer)).Should().ContainSingle(w => w.Contains("twice"));
+
+        Formula("twice").Should().Be(mine);
+        Formula("thrice").Should().Be(NewFormula("thrice", 3));
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Active);
+    }
+
+    /// <summary>事件：目標模組關閉時改接失敗，重新打開後重試不能判成「定義被改過」。</summary>
+    [Fact]
+    public async Task Retry_EventWhoseTargetWasClosed_FollowsTheNewField_574()
+    {
+        await OpenWatchAsync();
+        void SetPlan(ModuleStatus status) => Db(db => { db.Set<Module>().Single(m => m.Key == P.Plan).Status = status; return 0; });
+        SetPlan(ModuleStatus.Closed);
+        await WarningsAsync((await UpgradeAppAsync(P.Partner, WatchedPartner("1.1.0", moved: true))).Res);
+        IntegrationRow(Watch).Status.Should().Be(IntegrationStatus.Blocked);
+        SetPlan(ModuleStatus.Active);
+
+        await RetryAsync(P.Owner, Watch);
+
+        IntegrationRow(Watch).Status.Should().Be(IntegrationStatus.Active, IntegrationRow(Watch).Reason);
+        JsonSerializer.Serialize(WatchEvent().Definition).Should().Contain(RegisteredField("dSource", "hand", "extra").ToString());
+    }
+
+    /// <summary>引用方的積木包關閉中：升級時不能改它，重新開啟時接上。</summary>
+    [Fact]
+    public async Task Reopen_AfterTheSourceMovedWhileTheOwnerWasClosed_FollowsTheNewField_574()
+    {
+        await OpenWatchAsync();
+        await CloseAsync(P.Owner);
+        await WarningsAsync((await UpgradeAppAsync(P.Partner, WatchedPartner("1.1.0", moved: true))).Res);
+
+        (await ReopenAsync(P.Owner)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        IntegrationRow(Watch).Status.Should().Be(IntegrationStatus.Active, IntegrationRow(Watch).Reason);
+        JsonSerializer.Serialize(WatchEvent().Definition).Should().Contain(RegisteredField("dSource", "hand", "extra").ToString());
+    }
+}

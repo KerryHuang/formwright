@@ -7,15 +7,17 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 public partial class IntegrationReconciler
 {
     private async Task<string?> EnsureInSavepointAsync(
-        App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems items, List<App> appList, bool allowCreate, CancellationToken ct)
+        App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems items, List<App> appList, bool allowCreate,
+        List<string> warnings, CancellationToken ct)
     {
         await uow.CommitAsync(ct);
         var ownerId = owner.Id;
         var savepoint = await savepoints.CreateAsync(ct);
         string? failure;
+        var kept = new List<string>();
         try
         {
-            failure = await EnsureAsync(owner, row, decl, items, appList, allowCreate, ct);
+            failure = await EnsureAsync(owner, row, decl, items, appList, allowCreate, kept, ct);
         }
         // 自動轉移失敗（s2e §4.9，複審 R2）不攔：穿過調和、讓最外層整筆 409 回滾，不降成這個整合的 Blocked
         catch (Exception ex) when (ex is not OperationCanceledException and not WorkflowService.Auto.AutoTransitionFailedException)
@@ -25,6 +27,7 @@ public partial class IntegrationReconciler
         if (failure is null)
         {
             await savepoint.ReleaseAsync(ct);
+            warnings.AddRange(kept);
             return null;
         }
 
@@ -45,8 +48,10 @@ public partial class IntegrationReconciler
 
     /// <summary>回 null 代表成功（已寫入 ItemsJson、Installed、Status），否則是失敗原因（呼叫端負責回滾）。</summary>
     private async Task<string?> EnsureAsync(
-        App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems old, List<App> appList, bool allowCreate, CancellationToken ct)
+        App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems old, List<App> appList, bool allowCreate,
+        List<string> warnings, CancellationToken ct)
     {
+        if (old.Rewire is { } pending && await ResumeRewireAsync(owner, row, decl, pending, appList, warnings, ct) is { } rewireFailure) return rewireFailure;
         var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
 

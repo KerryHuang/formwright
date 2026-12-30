@@ -1265,7 +1265,7 @@ public sealed class AppUpgrader(
 
     /// <summary>
     /// 這次不套用、但引用別的整合宣告的欄位的已安裝整合（#557），連同它們套用前解析出來的結果。
-    /// 擁有者沒開啟的不動：它的模組停用中。
+    /// 擁有者關閉中的也列：現在不能改它的模組，先記下來，重新開啟時才接（#574）。
     /// </summary>
     private async Task<List<Integrations.IntegrationReconciler.Borrower>> BorrowersAsync(
         App app, HashSet<string> applying, List<App> appList, CancellationToken ct)
@@ -1278,7 +1278,7 @@ public sealed class AppUpgrader(
         var result = new List<Integrations.IntegrationReconciler.Borrower>();
         for (var i = 0; i < all.Count; i++)
             if (all[i] is { Installed: true } row && declared[i] is { } decl && borrowed[i].Count > 0
-                && byId[row.AppId] is { Status: AppStatus.Open } owner && !(row.AppId == app.Id && applying.Contains(row.Code))
+                && byId[row.AppId] is var owner && !(row.AppId == app.Id && applying.Contains(row.Code))
                 && borrowed[i].Select(b => b.Symbol).ToList() is var symbols
                 && await integrations.WiringAsync(owner, row, decl, symbols, appList, ct) is { } before)
                 result.Add(new(owner.Id, row.Code, symbols, before));
