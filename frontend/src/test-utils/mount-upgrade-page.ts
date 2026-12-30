@@ -7,13 +7,13 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 
 /** Mounts the upgrade page at /system/apps/<key>/upgrade; the spec mocks dynamicApi before calling this. */
-export async function mountUpgradePage(Page: Component, key: string) {
+export async function mountUpgradePage(Page: Component, key: string, locale = 'zh-TW', messages: unknown = zhTW) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/system/apps', component: { render: () => null } }, { path: '/system/apps/:key/upgrade', component: Page }],
   });
   await router.push(`/system/apps/${key}/upgrade`);
-  const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+  const i18n = createI18n({ legacy: false, locale, messages: { [locale]: messages as typeof zhTW } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(Page))) };
   const wrapper = mount(Host, {
     attachTo: document.body,

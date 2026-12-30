@@ -84,7 +84,7 @@ const bodyOf = (r: OpenPreview): OpenAppBody => {
 // 群組對應可改選（#168，比照更新頁）：對應現有群組（指定哪一個）、建立新群組、略過；改了就帶新的對應重新預覽
 const adminGroups = useQuery({ queryKey: ['admin-groups'], queryFn: dynamicApi.getAdminGroups, enabled: computed(() => !!opening.value) });
 const groupOptions = computed(() => groupChoiceOptions(adminGroups.data.value ?? [],
-  { mapTo: t('apps.group.map'), create: t('apps.group.create'), skip: t('apps.group.skip') }, name));
+  { mapTo: t('apps.group.map'), colon: t('tasks.colon'), create: t('apps.group.create'), skip: t('apps.group.skip') }, name));
 const currentChoice = (g: GroupSuggestion, master: string | null) =>
   choiceValue((master === null ? chosen.value.groupMap : chosen.value.masters[master] ?? {})[g.code] ?? suggested(g));
 function choose(master: string | null, code: string, value: string) {

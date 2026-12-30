@@ -2,6 +2,7 @@
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { joinList } from 'src/i18n/translate';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
@@ -131,7 +132,7 @@ function tick(i: UpgradeItem, on: boolean) {
 // 群組對應（§10.2 第 3 點）：只列後端給的代號（新代號、失效的、略過過而新物件用得到的），改了就帶 groupMap 重新預覽；
 // 共用主檔的代號另放 masterGroupMap.<主檔 id>（§9.6.3）
 const groupOptions = computed(() => groupChoiceOptions(adminGroups.data.value ?? [],
-  { mapTo: t('apps.upgrade.mapTo'), create: t('apps.upgrade.groupChoice.create'), skip: t('apps.upgrade.groupChoice.skip') }, name));
+  { mapTo: t('apps.upgrade.mapTo'), colon: t('tasks.colon'), create: t('apps.upgrade.groupChoice.create'), skip: t('apps.upgrade.groupChoice.skip') }, name));
 function choose(master: string | null, code: string, value: string) {
   const choice: UpgradeGroupChoice = parseChoice(value);
   if (master === null) body.value = { ...body.value, groupMap: { ...(body.value.groupMap ?? {}), [code]: choice } };
@@ -193,7 +194,7 @@ async function apply() {
     $q.notify({
       type: 'positive', timeout: 0, closeBtn: true,
       message: mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion }),
-      caption: result.warnings?.join('；') || undefined,
+      caption: joinList(result.warnings ?? []) || undefined,
     });
     await router.push('/system/apps');
   } catch (e) {
@@ -253,7 +254,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
         </q-banner>
         <q-banner v-if="applyErrors.length" rounded class="bg-negative-soft q-mb-md" data-testid="upgrade-apply-errors">
           <div class="text-weight-medium">{{ t('apps.upgrade.applyFailed') }}</div>
-          <div v-for="(line, k) in applyErrors" :key="k">{{ line.label }}：{{ line.messages.join('；') }}</div>
+          <div v-for="(line, k) in applyErrors" :key="k">{{ line.label }}{{ t('tasks.colon') }}{{ joinList(line.messages) }}</div>
         </q-banner>
         <div v-for="w in data.warnings" :key="w" class="text-caption text-muted q-mb-xs">{{ w }}</div>
 
@@ -262,7 +263,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
           <div class="text-caption text-muted q-mb-xs">{{ t('apps.upgrade.createOnlyUsed') }}</div>
           <div v-for="g in data.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs upgrade-group" data-testid="upgrade-group">
             <div class="col-12 col-sm-5 text-body2">
-              {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>：{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
+              {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>{{ t('tasks.colon') }}{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
             </div>
             <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="choiceValue(g.choice)"
               :aria-label="g.code" data-testid="upgrade-group-choice" @update:model-value="(v: string) => choose(null, g.code, v)" />
@@ -284,7 +285,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
             <div class="text-caption text-muted q-mb-xs">{{ t('apps.upgrade.createOnlyUsed') }}</div>
             <div v-for="g in s.pendingGroups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs upgrade-group" data-testid="upgrade-group">
               <div class="col-12 col-sm-5 text-body2">
-                {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>：{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
+                {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>{{ t('tasks.colon') }}{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
               </div>
               <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="choiceValue(g.choice)"
                 :aria-label="`${name(g.name)} (${g.code})`" data-testid="upgrade-master-group-choice"
@@ -312,7 +313,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
                   <div v-if="i.dependsOn.length" class="text-caption text-muted">{{ t('apps.upgrade.dependsOn', { items: dependsLabel(i.dependsOn) }) }}</div>
                   <div v-if="i.attachedPermissions.length" class="row q-gutter-xs q-mt-xs" data-testid="upgrade-attached">
                     <q-badge v-for="(p, k) in i.attachedPermissions" :key="k" :color="p.grants ? 'warning' : 'secondary'" :outline="!p.grants">
-                      {{ p.groupName }}：{{ effectLabel(p.effect) }}<template v-if="p.grants">（{{ t('apps.upgrade.grants') }}）</template>
+                      {{ p.groupName }}{{ t('tasks.colon') }}{{ effectLabel(p.effect) }}<template v-if="p.grants">（{{ t('apps.upgrade.grants') }}）</template>
                     </q-badge>
                   </div>
                   <q-input v-if="keyModule(i)" class="upgrade-key q-mt-sm" dense outlined :model-value="keyValue(keyModule(i)!)"
@@ -331,7 +332,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
                 </div>
                 <div v-for="(p, k) in i.properties" :key="k" class="upgrade-prop" data-testid="upgrade-prop">
                   <span class="text-weight-medium">{{ propName(p.name) }}<template v-if="p.locale"> · {{ p.locale }}</template></span>
-                  <span v-for="col in (['base', 'new', 'current'] as const)" :key="col" :data-label="t(`apps.upgrade.${col}`)">
+                  <span v-for="col in (['base', 'new', 'current'] as const)" :key="col" :data-label="t(`apps.upgrade.${col}`) + t('tasks.colon')">
                     <template v-if="col === 'current' && p.result === 'newOnly'">—</template>
                     <template v-else-if="isLong(propValue(p.name, p[col]))">
                       {{ t('apps.upgrade.longValue') }}
@@ -359,7 +360,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
           <q-card-section class="q-pt-none">
             <div v-for="p in confirmParts" :key="p.masterId ?? ''" class="q-mb-sm" data-testid="upgrade-confirm-part">
               <div class="text-weight-medium">{{ p.title }}</div>
-              <div v-for="(n, c) in p.counts.byCategory" :key="c">{{ t(`apps.upgrade.category.${c}`) }}：{{ n }}</div>
+              <div v-for="(n, c) in p.counts.byCategory" :key="c">{{ t(`apps.upgrade.category.${c}`) }}{{ t('tasks.colon') }}{{ n }}</div>
               <div v-if="p.counts.overwrite" class="text-negative" data-testid="upgrade-confirm-overwrite">
                 {{ t('apps.upgrade.confirmOverwrite', { n: p.counts.overwrite }) }}
               </div>
@@ -411,6 +412,6 @@ const viewing = ref<{ title: string; value: string } | null>(null);
 @media (max-width: 1023px) {
   .upgrade-prop { grid-template-columns: 1fr; gap: 0.125rem; }
   .upgrade-prop--head { display: none; }
-  .upgrade-prop > span[data-label]::before { content: attr(data-label) '：'; opacity: 0.7; }
+  .upgrade-prop > span[data-label]::before { content: attr(data-label); opacity: 0.7; }
 }
 </style>

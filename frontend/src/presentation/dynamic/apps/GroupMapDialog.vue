@@ -22,7 +22,7 @@ const adminGroups = useQuery({ queryKey: ['admin-groups'], queryFn: dynamicApi.g
 const apply = useSetAppGroupMap(computed(() => props.appKey));
 
 const options = computed(() => groupChoiceOptions(adminGroups.data.value ?? [],
-  { mapTo: t('apps.group.map'), create: t('apps.group.create'), skip: '' }, name).filter((o) => o.value !== 'skip'));
+  { mapTo: t('apps.group.map'), colon: t('tasks.colon'), create: t('apps.group.create'), skip: '' }, name).filter((o) => o.value !== 'skip'));
 const choice = ref<string | null>(null);
 const newName = ref(name(props.group.name));
 const target = computed<GroupMapTarget | null>(() => {
