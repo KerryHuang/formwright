@@ -15,7 +15,7 @@ public interface IScheduledJob
     /// <summary>工作代碼，一律小寫（字串主鍵不依賴大小寫比對，§10.7）。</summary>
     string Key { get; }
 
-    /// <summary>間隔政策（分鐘、只限全系統）；下次預定時間＝結束時間＋生效值。</summary>
+    /// <summary>間隔政策（分鐘或小時、只限全系統）；下次預定時間＝結束時間＋生效值。</summary>
     PolicyDefinition Interval { get; }
 
     Task<JobOutcome> RunAsync(JobRunContext context, CancellationToken ct);

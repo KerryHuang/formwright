@@ -13,7 +13,7 @@ public class ModuleRemover(
     IModuleRepository modules, IRecordRepository records, IDeletionRepository deletion, IConversionRepository conversions,
     IEventRepository events, ICheckRepository checks, ILedgerRepository ledgers, ITaskRepository tasks, IAttachmentStore store,
     AfterCommitActions afterCommit, IUnitOfWork uow, ITaskRuleRepository taskRules, OpsService.RulePause.RulePauseCleanup rulePause,
-    ITraceTotalRepository traceTotals)
+    ITraceTotalRepository traceTotals, IRecordPurgeRepository recordPurge, RecordService.Deleted.DeletedRetention retention)
 {
     /// <summary>清除與移除包在清除許可內（權限軸設計 §7.4）；結束後由 repository 確認模組已不存在。</summary>
     public Task RemoveAsync(long moduleId, CancellationToken ct) =>
@@ -25,6 +25,8 @@ public class ModuleRemover(
         var taskFiles = await tasks.ListAttachmentKeysByModuleAsync(moduleId, ct);
         // 規則的健康列沒有外鍵，在規則隨模組清除之前一起刪，暫停事件結案（維運設計 §17.2.7）
         await rulePause.RulesDeletedAsync((await taskRules.ListByModuleAsync(moduleId, ct)).Select(r => r.Id).ToList(), ct);
+        // 根記錄在這個模組的刪除批次留到原本的到期日，別的模組的連帶成員才清得掉；保留天數的覆寫會跟著模組刪除，先算好存下來（D-29）
+        await recordPurge.SetPurgeDueAsync(moduleId, await retention.DaysAsync(moduleId, ct), ct);
         await deletion.PurgeModuleAsync(moduleId, ct);
         // 轉換定義對來源、目標模組的外鍵是 Restrict；走到這裡代表盤點已確認沒有應用程式外的引用，定義一起移除
         foreach (var c in await conversions.ListTouchingAsync(moduleId, ct))

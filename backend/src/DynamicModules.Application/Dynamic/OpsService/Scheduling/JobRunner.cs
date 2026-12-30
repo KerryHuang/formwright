@@ -164,8 +164,8 @@ public sealed class JobRunner(
             var next = finished;
             if (outcome.Status != ScheduledJobStatus.Cancelled)
             {
-                var minutes = await scope.ServiceProvider.GetRequiredService<IPolicyReader>().IntAsync(job.Interval, null, CancellationToken.None);
-                next = finished.AddMinutes(minutes);
+                var interval = await scope.ServiceProvider.GetRequiredService<IPolicyReader>().IntAsync(job.Interval, null, CancellationToken.None);
+                next = finished + job.Interval.ToInterval(interval);
             }
             var sender = scope.ServiceProvider.GetRequiredService<ISender>();
             await sender.Send(new FinishJobRunRequest(job.Key, instance.InstanceId,

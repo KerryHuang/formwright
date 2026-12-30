@@ -156,7 +156,7 @@ public sealed class SchedulerJobsProbe : IHealthProbe
         {
             if (!byKey.TryGetValue(row.JobKey, out var job)) continue;
             var interval = await policies.IntAsync(job.Interval, null, ct);
-            if (c.NowUtc - row.NextDueUtc > TimeSpan.FromMinutes((double)interval * lag))
+            if (c.NowUtc - row.NextDueUtc > job.Interval.ToInterval(interval) * lag)
                 return new ProbeResult(HealthStatus.Critical, maxFailures, "lagging");
         }
         return new ProbeResult(HealthCheckCatalog.Evaluate(c.Definition, c.Settings, maxFailures), maxFailures);

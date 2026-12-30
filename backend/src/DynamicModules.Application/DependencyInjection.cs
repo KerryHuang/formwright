@@ -293,6 +293,7 @@ public static class DependencyInjection
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.NotificationService.NotificationUpkeepJob>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.EventService.Manual.EventScheduleJob>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.PlanService.PlanScheduleJob>();
+        services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.RecordService.Deleted.RecordPurgeJob>();
         services.AddScoped<Dynamic.PlanService.PlanNotifier>();
         services.AddScoped<Dynamic.PlanService.PlanInstaller>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.DataFeedService.DataFeedJob>();
