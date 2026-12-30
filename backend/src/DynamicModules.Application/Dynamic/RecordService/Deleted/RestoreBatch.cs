@@ -3,10 +3,13 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Dynamic.FieldService;
 using DynamicModules.Application.Dynamic.Rollups;
 using DynamicModules.Application.Dynamic.TaskService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Formulas;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
 
@@ -20,7 +23,8 @@ public sealed record RestoredBatch(long RecordId, string ModuleKey, IReadOnlyLis
 public sealed class RestoreBatchHandler(
     DeletedRecordGate batchGate, RestoreChecks checks, IRecordDeleteBatchRepository batches, IRecordRepository records, ITaskRepository tasks,
     TaskWriter taskWriter, RecordHistoryWriter history, RollupRecalc rollups, IWriteJournal journal, FieldTypeRegistry registry,
-    IUnitOfWork uow, IAuditLog audit, ICurrentUser user, IBusinessTime time, TimeProvider clock) : IRequestHandler<RestoreBatchRequest, ServiceResult>
+    IModuleRepository moduleRepository, FrozenRecordsLoader frozenLoader, FieldLocks locks, IUnitOfWork uow,
+    IAuditLog audit, ICurrentUser user, IBusinessTime time, TimeProvider clock) : IRequestHandler<RestoreBatchRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(RestoreBatchRequest request, CancellationToken ct)
     {
@@ -43,30 +47,70 @@ public sealed class RestoreBatchHandler(
         var now = time.Now;
         foreach (var record in members)
         {
-            var values = RecordValueProcessor.Parse(record.ValuesJson);
             record.DeleteFlag = false;
             record.DeleteBatchId = null;
             record.RowVersion = Guid.NewGuid().ToString();
             record.StampModified(user.UserId, now);
             history.Restored(record);
             journal.SuppressEvents(record.Id);
-            // 刪除期間改過欄位設定時舊索引可能過時（重建只處理未刪除的），一律整筆重寫
-            await records.ReplaceIndexAsync(record, RecordIndexer.Build(modules[record.ModuleId], values, registry), ct);
         }
+        await uow.CommitAsync(ct);   // 判斷固定與讀表頭都只看未刪除的記錄，先存檔
+        var frozen = await RecalculateAsync(members, modules, ct);
+        // 來源在刪除時被清空的是資料變了、不是定義變了：已固定也要照剩下的來源重算，接不回的才不會留在合計裡
+        frozen.ExceptWith(batch.ClearedRefs.Select(c => GetDeletedBatchHandler.IdOf(c.Value)).OfType<long>());
         await uow.CommitAsync(ct);
 
-        var none = new HashSet<long>();
         foreach (var group in members.GroupBy(r => r.ModuleId))
             await rollups.AfterWriteAsync(modules[group.Key], group.Select(r => ((IReadOnlyDictionary<string, JsonElement?>?)null,
-                (IReadOnlyDictionary<string, JsonElement?>?)RecordValueProcessor.Parse(r.ValuesJson))).ToList(), none, ct);
+                (IReadOnlyDictionary<string, JsonElement?>?)RecordValueProcessor.Parse(r.ValuesJson))).ToList(), frozen, ct);
         // 刪除期間它們的來源可能變過（刪除的記錄不重算），自己有彙總的再算一次
         await rollups.RecalculateAsync(members.Where(r => modules[r.ModuleId].Blocks.SelectMany(b => b.Fields)
-            .Any(f => f is { Type: FieldType.Rollup, Status: FieldStatus.Active })).Select(r => (r.ModuleId, r.Id)).ToList(), none, time.Today, ct);
+            .Any(f => f is { Type: FieldType.Rollup, Status: FieldStatus.Active })).Select(r => (r.ModuleId, r.Id)).ToList(), frozen, time.Today, ct);
         foreach (var task in await tasks.ListByRecordIdsAsync(members.Select(r => r.Id).ToList(), ct))
             await taskWriter.RestoreByRecordAsync(task, batch.Id, ct);
         audit.Add(new AuditEntry("record.restore", AuditResult.Success, AuditTargets.Record,
             batch.RootRecordId.ToString(System.Globalization.CultureInfo.InvariantCulture), access.Module.Key));
         await taskWriter.FlushAsync(ct);
         return ServiceResult.Success(new RestoredBatch(batch.RootRecordId, access.Module.Key, batch.ClearedRefs));
+    }
+
+    /// <summary>
+    /// 刪除期間改過或新增的公式不會算到已刪除的記錄：照公式重算的同一套規則補算（<see cref="FormulaBatch"/>，階段 5 設計 §8.6a），再整筆重寫索引。
+    /// 表頭先算，引用表頭的明細公式才用得到新值。回傳已固定的記錄：公式保留原值，彙總也不隨定義變更重算。
+    /// </summary>
+    private async Task<HashSet<long>> RecalculateAsync(IReadOnlyList<Record> members, IReadOnlyDictionary<long, Module> modules, CancellationToken ct)
+    {
+        var frozen = new HashSet<long>();
+        foreach (var group in members.GroupBy(r => r.ModuleId).OrderBy(g => DepthOf(modules[g.Key], modules)))
+        {
+            var module = modules[group.Key];
+            var formulas = await FormulaBatch.CreateAsync(module, group.ToList(), records, rollups, frozenLoader, time.Today, ct, locks, moduleRepository);
+            var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Formula).ToList();
+            var derived = FormulaGraph.TraceDerived(module);
+            foreach (var record in group)
+            {
+                HashSet<long>? keep = null;
+                if (formulas.IsFrozen(record))
+                {
+                    frozen.Add(record.Id);
+                    // 已固定的只補還沒有值的履約衍生公式（同新增欄位時的重算，s4p D-60）
+                    var stored = RecordValueProcessor.Parse(record.ValuesJson);
+                    keep = fields.Where(f => !derived.Contains(f.Id) || stored.ContainsKey(f.Key)).Select(f => f.Id).ToHashSet();
+                }
+                var values = await formulas.EvaluateAsync(record, keep, ct);
+                record.ValuesJson = RecordValueProcessor.Serialize(values);
+                await records.ReplaceIndexAsync(record, RecordIndexer.Build(module, values, registry), ct);
+            }
+        }
+        return frozen;
+    }
+
+    /// <summary>往上有幾層表頭模組在同一批裡；表頭 0、明細 1、子表 2。</summary>
+    private static int DepthOf(Module module, IReadOnlyDictionary<long, Module> modules)
+    {
+        var depth = 0;
+        for (var at = module; depth < modules.Count && ModuleRelations.ParentKeyOf(at) is { } key
+             && modules.Values.FirstOrDefault(m => m.Key == key) is { } parent; at = parent) depth++;
+        return depth;
     }
 }
