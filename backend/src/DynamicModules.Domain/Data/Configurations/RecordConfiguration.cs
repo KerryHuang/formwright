@@ -16,6 +16,7 @@ public class RecordConfiguration : IEntityTypeConfiguration<Record>
         b.Property(x => x.RowVersion).HasMaxLength(36).IsRequired().IsConcurrencyToken();
         b.Property(x => x.HostKey).HasMaxLength(100);
         b.HasIndex(x => new { x.ModuleId, x.DeleteFlag });
+        b.HasIndex(x => x.DeleteBatchId);
         b.HasIndex(x => new { x.ModuleId, x.HostKey }).IsUnique()
             .HasFilter("\"HostKey\" IS NOT NULL AND \"DeleteFlag\" = 0");
         b.ConfigureAudit();

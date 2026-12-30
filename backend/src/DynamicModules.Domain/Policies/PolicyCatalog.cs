@@ -446,6 +446,14 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition RecordMaxDetailRows =
         new("record.maxDetailRows", "record", PolicyKind.Integer, PolicyScope.Module, "200", 1, 1000, Unit: "count", Target: PolicyModuleTarget.Detail);
 
+    /// <summary>v3：已刪除的記錄保留幾天可還原，過了由排程永久清除（階段 5 設計 §8.4）。</summary>
+    public static readonly PolicyDefinition RecordDeletedRetentionDays =
+        new("record.deletedRetentionDays", "record", PolicyKind.Integer, PolicyScope.Module, "30", 1, 3650, Unit: "days");
+
+    /// <summary>v3：排程工作 record.purgedeleted 多久執行一次（小時）。</summary>
+    public static readonly PolicyDefinition RecordPurgeIntervalHours =
+        new("record.purgeIntervalHours", "record", PolicyKind.Integer, PolicyScope.System, "24", 1, 168, Unit: "hours");
+
     /// <summary>A24：報表下鑽最多回幾筆。</summary>
     public static readonly PolicyDefinition ReportDrillLimit =
         new("report.drillLimit", "report", PolicyKind.Integer, PolicyScope.System, "500", 1, 5000, Unit: "count");
@@ -713,7 +721,7 @@ public static class PolicyCatalog
          DesignMaxModulesPerPackage, DesignMaxFieldsPerModule, DesignMaxOptionsPerField, DesignMaxViewsPerModule,
          DesignMaxIntegrationsPerPackage, DesignMaxApprovalFlowsPerPackage, DesignMaxPeriodLockGroups, PeriodLockAdminOverride, ModuleCreateTitleField, FormDefaultColumns, FormMaxColumns,
          ImportMaxRows, ImportMaxFileBytes, EventMaxEventsPerModule, EventMaxEffects, EventMaxDepth, EventMaxWritesPerRequest,
-         EventMaxEachRows, EventScheduleCheckMinutes, RecordMaxDetailRows, ReportDrillLimit, ReportDetailLimit, ReportMaxRangeDays, ReportMaxTopN, ReportMaxStatementLines, DashboardMaxCards,
+         EventMaxEachRows, EventScheduleCheckMinutes, RecordMaxDetailRows, RecordDeletedRetentionDays, RecordPurgeIntervalHours, ReportDrillLimit, ReportDetailLimit, ReportMaxRangeDays, ReportMaxTopN, ReportMaxStatementLines, DashboardMaxCards,
          MaintenanceIdempotencyRetentionDays, MaintenanceOrphanSweepGraceMinutes, CheckScanMaxViolations, CheckScanMaxGroups,
          CheckMaxGroupsPerWrite, CheckMaxBackfillRecords,
          McpEnabled, McpAllowedGroups, McpTokenMaxLifetimeDays, McpTokenDefaultLifetimeDays, McpTokenMaxPerUser,

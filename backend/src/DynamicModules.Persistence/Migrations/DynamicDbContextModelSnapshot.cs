@@ -3830,6 +3830,9 @@ namespace DynamicModules.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("DeleteBatchId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("DeleteFlag")
                         .HasColumnType("INTEGER");
 
@@ -3868,6 +3871,8 @@ namespace DynamicModules.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DeleteBatchId");
 
                     b.HasIndex("ModuleId", "DeleteFlag");
 
@@ -3939,6 +3944,72 @@ namespace DynamicModules.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Dynamic_RecordAmendment", (string)null);
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.RecordDeleteBatch", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClearedRefs")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("ClearedRefsJson");
+
+                    b.Property<string>("DeletedUserId")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DeletedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MemberCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("ModuleId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PurgeDueUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RestoredUserId")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReversedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("RootRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeletedUtc");
+
+                    b.HasIndex("ModuleId", "DeletedUtc");
+
+                    b.ToTable("Dynamic_RecordDeleteBatch", (string)null);
                 });
 
             modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.RecordHistory", b =>

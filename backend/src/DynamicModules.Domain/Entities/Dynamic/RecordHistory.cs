@@ -1,9 +1,9 @@
 namespace DynamicModules.Domain.Entities.Dynamic;
 
 /// <summary>歷程的操作；存字串。</summary>
-public enum RecordHistoryOperation { Create, Update, Delete, Note }
+public enum RecordHistoryOperation { Create, Update, Delete, Note, Restore }
 
-/// <summary>記錄的欄位層級歷程（只新增、不修改，不繼承 AuditableEntity）。Create、Delete 列的 FieldId 為 null。</summary>
+/// <summary>記錄的欄位層級歷程（只新增、不修改，不繼承 AuditableEntity）。Create、Delete、Restore 列的 FieldId 為 null。</summary>
 public class RecordHistory
 {
     public long Id { get; set; }
@@ -37,4 +37,6 @@ public static class HistoryCauses
     public const string Amend = "amend";
     /// <summary>組織異動（調動使用者部門、停用部門、應用程式重開調和）更新帶入部門的 follow 欄位（HRM 設計 §7.2）。</summary>
     public const string OrgSync = "orgSync";
+    /// <summary>還原已刪除的記錄時，接回刪除當時清空的參照（階段 5 設計 §8.3）。</summary>
+    public const string RestoreRelink = "restoreRelink";
 }

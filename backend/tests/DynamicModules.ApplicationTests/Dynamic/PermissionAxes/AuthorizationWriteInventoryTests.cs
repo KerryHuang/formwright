@@ -144,6 +144,10 @@ public class AuthorizationWriteInventoryTests
         new($"{Repo}RecordRepository.cs", "ReplaceFieldIndexAsync"),  // 單一欄位的記錄索引重建
         new($"{Repo}RecordRepository.cs", "ClearFieldIndexAsync"),    // 單一欄位的記錄索引清除
         new($"{Repo}RecordRepository.cs", "ShiftDateTimeIndexAsync"), // 改營運時區時平移日期時間索引
+        new($"{Repo}RecordPurgeRepository.cs", "ClaimAsync"),         // 刪除批次（RecordDeleteBatch）比對列版本後認領，PurgeDeletedBatchRequest 交易內（v3）
+        new($"{Repo}RecordPurgeRepository.cs", "DeleteRecordsAsync"), // 永久清除到期批次的記錄與相依列（任務、簽核實例、變更單、事實、歷程、索引），同上交易＋清理稽核
+        new($"{Repo}RecordPurgeRepository.cs", "DeleteBatchAsync"),   // 清完刪掉批次列（RecordDeleteBatch），同上交易內
+        new($"{Repo}RecordPurgeRepository.cs", "NotificationsAsync"), // 清除時刪相依的通知（Notification），同上交易內
         new($"{Repo}RuleHealthRepository.cs", "BumpFailureAsync"),    // 規則健康（RuleHealth）失敗計數
         new($"{Repo}RuleHealthRepository.cs", "ResetStreakAsync"),    // 規則健康連續失敗歸零
         new($"{Repo}RuleHealthRepository.cs", "PruneFailuresAsync"),  // 規則失敗列（RuleFailure）修剪
@@ -176,6 +180,7 @@ public class AuthorizationWriteInventoryTests
         "DynamicModules.Persistence/Dynamic/Query/ReportQueryBuilder.cs",   // 報表聚合查詢（Record、RecordIndex），只讀
         "DynamicModules.Persistence/Dynamic/Query/ReportSqlSnapshot.cs",    // 報表讀取快照的探測查詢（SQLite），只讀
         "DynamicModules.Persistence/Repositories/Dynamic/RecordRepository.cs", // 以 Dapper 執行記錄清單查詢，只讀
+        "DynamicModules.Persistence/Repositories/Dynamic/RecordPurgeRepository.cs", // 以 Dapper 找早已移除的明細列（Record），只讀；刪除走 EF（v3）
         "DynamicModules.Persistence/Repositories/Dynamic/ReportQueryRepository.cs", // 以 Dapper 執行報表聚合，只讀
         "DynamicModules.Persistence/Repositories/Dynamic/PlanRepository.cs", // 計畫來源的加總與索引核對（Record、RecordIndex），只讀
         "DynamicModules.Persistence/SqliteDatabaseHealthProbe.cs",          // PRAGMA quick_check／foreign_key_check

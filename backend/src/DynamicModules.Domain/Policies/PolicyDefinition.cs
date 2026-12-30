@@ -57,6 +57,14 @@ public sealed partial record PolicyDefinition(
 
     public string SettingKey => $"policy.{Code}";
 
+    /// <summary>當成時間間隔時依單位換算；單位不是分鐘或小時就丟例外，不猜。</summary>
+    public TimeSpan ToInterval(int value) => Unit switch
+    {
+        "minutes" => TimeSpan.FromMinutes(value),
+        "hours" => TimeSpan.FromHours(value),
+        _ => throw new InvalidOperationException($"政策 {Code} 的單位「{Unit}」不能當間隔"),
+    };
+
     /// <summary>這個政策的模組覆寫是否適用於這種模組（明細模組或一般模組）。</summary>
     public bool AppliesTo(bool isDetailModule) =>
         Target == PolicyModuleTarget.Any || (Target == PolicyModuleTarget.Detail) == isDetailModule;

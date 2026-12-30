@@ -4327,6 +4327,9 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .HasColumnType("text")
                         .UseCollation("C");
 
+                    b.Property<long?>("DeleteBatchId")
+                        .HasColumnType("bigint");
+
                     b.Property<bool>("DeleteFlag")
                         .HasColumnType("boolean");
 
@@ -4371,6 +4374,8 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .UseCollation("C");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DeleteBatchId");
 
                     b.HasIndex("ModuleId", "DeleteFlag");
 
@@ -4449,6 +4454,80 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .IsUnique();
 
                     b.ToTable("Dynamic_RecordAmendment", (string)null);
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.RecordDeleteBatch", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<string>("ClearedRefs")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("ClearedRefsJson")
+                        .UseCollation("C");
+
+                    b.Property<string>("DeletedUserId")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<DateTime>("DeletedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MemberCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ModuleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<DateTime?>("PurgeDueUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RestoredUserId")
+                        .HasMaxLength(50)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ReversedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("RootRecordId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeletedUtc");
+
+                    b.HasIndex("ModuleId", "DeletedUtc");
+
+                    b.ToTable("Dynamic_RecordDeleteBatch", (string)null);
                 });
 
             modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.RecordHistory", b =>

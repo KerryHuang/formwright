@@ -102,7 +102,10 @@ public static class TaskSystemEvents
     public const string StatusChanged = "statusChanged";
     public const string ConditionUnmet = "conditionUnmet";
     public const string ConditionRestored = "conditionRestored";
+    /// <summary>相關記錄被刪除（SystemData 帶 from、to、deleteBatchId；階段 5 v3 之前的列沒有 deleteBatchId）。</summary>
     public const string RecordDeleted = "recordDeleted";
+    /// <summary>相關記錄還原，狀態改回刪除當時的（SystemData 帶 from、to）。</summary>
+    public const string RecordRestored = "recordRestored";
     public const string RetriggerSkipped = "retriggerSkipped";
     /// <summary>寫在父任務：新增了子任務（SystemData 帶 subtaskId、subtaskTitle）。</summary>
     public const string SubtaskAdded = "subtaskAdded";

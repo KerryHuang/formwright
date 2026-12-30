@@ -91,6 +91,9 @@ Dynamic/RecordService/Commands/DeleteRecord/DeleteRecordHandler.cs	execute	-	刪
 Dynamic/RecordService/Commands/DeleteRecord/DeleteSourceDisclosure.cs	pending	U4	刪除來源的揭露
 Dynamic/RecordService/Commands/UpdateRecord/UpdateRecordHandler.cs	pending	U3	修改的回應
 Dynamic/RecordService/Data/RecordReadGate.cs	pending	U3	以 id 進入的守門
+Dynamic/RecordService/Deleted/RelinkClearedRef.cs	execute	-	還原後接回被清空的參照
+Dynamic/RecordService/Deleted/RestoreBatch.cs	execute	-	還原已刪除記錄的寫入
+Dynamic/RecordService/Deleted/RestoreChecks.cs	execute	-	還原前的檢查；給人看的標題走 RecordGate
 Dynamic/RecordService/DetailReader.cs	pending	U3	單筆回應的明細
 Dynamic/RecordService/DetailWriter.cs	execute	-	明細的寫入
 Dynamic/RecordService/IndexBackfillJob.cs	execute	-	索引回填
