@@ -196,7 +196,8 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
     /// <summary>某筆記錄底下唯一的一列。</summary>
     private long Child(string module, long parent) => _rig.Query(db =>
     {
-        var link = db.Set<Field>().AsEnumerable().Single(f => f.Config.Relation == ReferenceRelation.Detail && f.ModuleId == db.Set<Module>().Single(m => m.Key == module).Id);
+        var moduleId = db.Set<Module>().Single(m => m.Key == module).Id;   // 先查完：PostgreSQL 不能在讀取途中再下另一個查詢
+        var link = db.Set<Field>().Where(f => f.ModuleId == moduleId).AsEnumerable().Single(f => f.Config.Relation == ReferenceRelation.Detail);
         return db.Set<RecordIndex>().Single(i => i.FieldId == link.Id && i.RefKey == parent.ToString()).RecordId;
     });
 
@@ -266,6 +267,67 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
             (record.GetProperty("details").GetProperty(d.Line)[0].GetProperty("values").GetProperty(amount.Key).GetDecimal(),
                 values.GetProperty(total.Key).GetDecimal(), values.GetProperty(grand.Key).GetDecimal()).Should().Be((8m, 8m, 9m), id == kept ? "沒刪過的" : "還原的");
         }
+    }
+
+    /// <summary>
+    /// 核准後鎖定的記錄，刪除後才新增履約衍生公式，又有簽核流程用它當條件（公式因此在鎖定欄位裡）：還原時補算是系統重算，
+    /// 不是有人改鎖定欄位，不能被簽核後盾擋下。履約欄位設計器不能宣告，直接改庫。
+    /// </summary>
+    [Fact]
+    public async Task 簽核鎖定的記錄_刪除後新增履約衍生公式_還原時補算()
+    {
+        var m = await _rig.ModuleAsync();
+        var status = await AddField(_rig.Admin, m.Key, "enum");
+        var (open, done) = (await _rig.OptionAsync(status.Id, "處理中"), await _rig.OptionAsync(status.Id, "核准"));
+        var got = await AddField(_rig.Admin, m.Key, "decimal", new { scale = 0 });
+        var locked = await AddField(_rig.Admin, m.Key, "formula", new { formula = $"{{{got.Id}}} + 1", resultType = "number", scale = 0 });
+        await _rig.OpenAsync(m);
+        object Workflow(object? approval) => new
+        {
+            statusFieldId = status.Id, initialOptionId = open, states = new[] { new { optionId = open }, new { optionId = done } },
+            transitions = new[] { new { from = open, to = done, groupIds = Array.Empty<long>(), approval } }
+        };
+        var sales = await _rig.GroupAsync("sales");
+        Task FlowAsync(string key, int priority, object? when) => _rig.PostOkAsync($"{Base}/approval-flows?module={m.Key}", new
+        {
+            key = $"{key}-{m.Key}", name = RestoreRig.Zh("流程"), toOptionId = done, priority, active = true,
+            definition = new
+            {
+                shape = "sequence", when,
+                stages = new[]
+                {
+                    new
+                    {
+                        code = "lead", name = RestoreRig.Zh("業務"), approvers = new { source = "group", groupIds = new[] { sales } },
+                        mode = "any", editableFields = Array.Empty<long>(), dueHours = (int?)24, onEmpty = "fallback"
+                    }
+                }
+            }
+        });
+        await _rig.PutOkAsync($"{Base}/modules/{m.Key}/workflow", Workflow(null));
+        await FlowAsync("all", 1, null);
+        await _rig.PutOkAsync($"{Base}/modules/{m.Key}/workflow", Workflow(new { required = true, noMatch = "block" }));
+        var id = await _rig.AddAsync(m, "單", (got.Key, 3));
+        _rig.Change(db =>
+        {
+            var record = db.Set<Record>().Single(x => x.Id == id);
+            var values = JsonNode.Parse(record.ValuesJson)!.AsObject();
+            values[status.Key] = $"opt_{done}";   // 已核准
+            record.ValuesJson = values.ToJsonString();
+            var field = db.Set<Field>().Single(f => f.Id == got.Id);
+            field.Config = field.Config with { TraceTotal = new DynamicModules.Domain.ValueObjects.TraceTotalConfig("baseline", null, null, []) };
+            // 沒有來源單據，數量 3 全是人工基準量；少了它，履約欄位會被重算成 0
+            db.Set<TraceTotalBaseline>().Add(new TraceTotalBaseline { RecordId = id, FieldId = got.Id, Qty = 3, UpdatedBy = "admin", UpdatedTimeUtc = DateTime.UtcNow });
+        });
+        await _rig.DeleteAsync(id);
+        await ChangeAsync(locked, new { formula = $"{{{got.Id}}} + 100", resultType = "number", scale = 0 });
+        var derived = await AddField(_rig.Admin, m.Key, "formula", new { formula = $"{{{got.Id}}} * 2", resultType = "number", scale = 0 });
+        await FlowAsync("big", 2, new { all = new[] { new { field = derived.Id, op = "gt", value = 0 } } });
+
+        await _rig.RestoreOkAsync(id);
+
+        Stored(id, derived.Key).Should().Be(6m, "補上還沒有值的履約衍生公式");
+        Stored(id, locked.Key).Should().Be(4m, "已有的公式保留核准時的值");
     }
 
     /// <summary>已固定的記錄，刪除時被清空的來源沒接回來：是資料變了，筆數要跟著少，不能留著舊的彙總。一筆都沒接回時，沒有接回的寫入會順帶重算，全靠還原自己算。</summary>

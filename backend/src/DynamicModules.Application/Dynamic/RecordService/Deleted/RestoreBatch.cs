@@ -98,7 +98,12 @@ public sealed class RestoreBatchHandler(
                     keep = fields.Where(f => !derived.Contains(f.Id) || stored.ContainsKey(f.Key)).Select(f => f.Id).ToHashSet();
                 }
                 var values = await formulas.EvaluateAsync(record, keep, ct);
-                record.ValuesJson = RecordValueProcessor.Serialize(values);
+                var json = RecordValueProcessor.Serialize(values);
+                if (json != record.ValuesJson)
+                {
+                    record.ValuesJson = json;
+                    journal.MarkSilent(record);   // 只有系統重算的公式會變，同彙總重算：簽核後盾不當成有人改鎖定欄位；取消刪除那次寫入已另外記，照常檢查
+                }
                 await records.ReplaceIndexAsync(record, RecordIndexer.Build(module, values, registry), ct);
             }
         }
