@@ -1,0 +1,225 @@
+{
+  "id": n#1,
+  "moduleKey": "su-head",
+  "title": "新的",
+  "values": {
+    "f#1": "新的",
+    "f#2": "備註-新的",
+    "f#3": "SECRET-新的",
+    "f#4": "opt#1",
+    "f#5": n#2
+  },
+  "ownerUserId": "admin",
+  "createdUserId": "admin",
+  "createdTime": "*",
+  "modifiedUserId": "admin",
+  "modifiedTime": "*",
+  "rowVersion": "*",
+  "references": {
+    "f#5": {
+      "key": "1",
+      "title": "我的 0",
+      "state": "ok"
+    }
+  },
+  "hostKey": null,
+  "details": {
+    "su-line": [
+      {
+        "id": n#3,
+        "moduleKey": "su-line",
+        "title": "列 1",
+        "values": {
+          "f#6": "列 1",
+          "f#7": "備註-列 1",
+          "f#8": "SECRET-列 1",
+          "f#9": n#1
+        },
+        "ownerUserId": "admin",
+        "createdUserId": "admin",
+        "createdTime": "*",
+        "modifiedUserId": "admin",
+        "modifiedTime": "*",
+        "rowVersion": "*",
+        "references": {
+          "f#9": {
+            "key": "21",
+            "title": "新的",
+            "state": "ok"
+          }
+        },
+        "hostKey": null,
+        "details": {
+          "su-sub": [
+            {
+              "id": n#4,
+              "moduleKey": "su-sub",
+              "title": "子 1",
+              "values": {
+                "f#10": "子 1",
+                "f#11": "備註-子 1",
+                "f#12": "SECRET-子 1",
+                "f#13": n#3
+              },
+              "ownerUserId": "admin",
+              "createdUserId": "admin",
+              "createdTime": "*",
+              "modifiedUserId": "admin",
+              "modifiedTime": "*",
+              "rowVersion": "*",
+              "references": {
+                "f#13": {
+                  "key": "22",
+                  "title": "列 1",
+                  "state": "ok"
+                }
+              },
+              "hostKey": null,
+              "details": null,
+              "frozenByEffects": false,
+              "lockedBy": null,
+              "approval": null,
+              "approvalLock": null,
+              "approvalGrant": false,
+              "approvalRollups": false,
+              "amountScales": null,
+              "manualTraceFields": null,
+              "lockedByReference": null,
+              "periodLock": null,
+              "origin": null,
+              "stateEditLocked": null,
+              "editAccess": null,
+              "catchUp": null,
+              "actions": null,
+              "amendment": null,
+              "amendmentCount": n#5
+            }
+          ]
+        },
+        "frozenByEffects": false,
+        "lockedBy": null,
+        "approval": null,
+        "approvalLock": null,
+        "approvalGrant": false,
+        "approvalRollups": false,
+        "amountScales": null,
+        "manualTraceFields": null,
+        "lockedByReference": null,
+        "periodLock": null,
+        "origin": null,
+        "stateEditLocked": null,
+        "editAccess": null,
+        "catchUp": null,
+        "actions": null,
+        "amendment": null,
+        "amendmentCount": n#5
+      },
+      {
+        "id": n#6,
+        "moduleKey": "su-line",
+        "title": "列 2",
+        "values": {
+          "f#6": "列 2",
+          "f#7": "備註-列 2",
+          "f#8": "SECRET-列 2",
+          "f#9": n#1
+        },
+        "ownerUserId": "admin",
+        "createdUserId": "admin",
+        "createdTime": "*",
+        "modifiedUserId": "admin",
+        "modifiedTime": "*",
+        "rowVersion": "*",
+        "references": {
+          "f#9": {
+            "key": "21",
+            "title": "新的",
+            "state": "ok"
+          }
+        },
+        "hostKey": null,
+        "details": {
+          "su-sub": [
+            {
+              "id": n#7,
+              "moduleKey": "su-sub",
+              "title": "子 2",
+              "values": {
+                "f#10": "子 2",
+                "f#11": "備註-子 2",
+                "f#12": "SECRET-子 2",
+                "f#13": n#6
+              },
+              "ownerUserId": "admin",
+              "createdUserId": "admin",
+              "createdTime": "*",
+              "modifiedUserId": "admin",
+              "modifiedTime": "*",
+              "rowVersion": "*",
+              "references": {
+                "f#13": {
+                  "key": "23",
+                  "title": "列 2",
+                  "state": "ok"
+                }
+              },
+              "hostKey": null,
+              "details": null,
+              "frozenByEffects": false,
+              "lockedBy": null,
+              "approval": null,
+              "approvalLock": null,
+              "approvalGrant": false,
+              "approvalRollups": false,
+              "amountScales": null,
+              "manualTraceFields": null,
+              "lockedByReference": null,
+              "periodLock": null,
+              "origin": null,
+              "stateEditLocked": null,
+              "editAccess": null,
+              "catchUp": null,
+              "actions": null,
+              "amendment": null,
+              "amendmentCount": n#5
+            }
+          ]
+        },
+        "frozenByEffects": false,
+        "lockedBy": null,
+        "approval": null,
+        "approvalLock": null,
+        "approvalGrant": false,
+        "approvalRollups": false,
+        "amountScales": null,
+        "manualTraceFields": null,
+        "lockedByReference": null,
+        "periodLock": null,
+        "origin": null,
+        "stateEditLocked": null,
+        "editAccess": null,
+        "catchUp": null,
+        "actions": null,
+        "amendment": null,
+        "amendmentCount": n#5
+      }
+    ]
+  },
+  "frozenByEffects": false,
+  "lockedBy": null,
+  "approval": null,
+  "approvalLock": null,
+  "approvalGrant": false,
+  "approvalRollups": false,
+  "amountScales": null,
+  "manualTraceFields": null,
+  "lockedByReference": null,
+  "periodLock": null,
+  "origin": null,
+  "stateEditLocked": null,
+  "editAccess": null,
+  "catchUp": null,
+  "actions": null,
+  "amendment": null,
+  "amendmentCount": n#5
+}

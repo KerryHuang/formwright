@@ -102,7 +102,7 @@ public sealed class PeriodLockCounter(
         // 回給呼叫者的筆數另以一次查詢重算（#539 修正第一、二、三輪）：記錄集合、日期、工作流程狀態、進行中簽核與資料範圍都取自同一次查詢
         // （不沿用全量那次的 Id 清單，免得漏掉兩次讀取之間新增或恢復的記錄）；全量判斷的結果只留給鎖定守衛
         var (shownHits, shownOpen) = (new List<long>(), new List<long>());
-        foreach (var row in await records.ListInScopeWithPendingAsync(module.Id, view.RowsScope(module), ct))
+        foreach (var row in await records.ListInScopeWithPendingAsync(module.Id, view.HeaderScope(module), ct))
             Tally(row.Id, row.ValuesJson, row.PendingApproval, shownHits, shownOpen);
         return new(new PeriodLockCountRow(
             module.Key, module.NameI18n, shownHits.Count, openShown ? shownOpen.Count : null, !view.Records.IsAll, hasRecords, hasOpen), open.Count);

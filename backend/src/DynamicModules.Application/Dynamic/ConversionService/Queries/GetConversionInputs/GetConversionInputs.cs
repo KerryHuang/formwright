@@ -20,7 +20,7 @@ public record GetConversionInputsRequest(long RecordId, string ConversionKey) : 
 /// 依欄位分組（K-01）：分組值寫進的目標欄位是系統填入（同執行端），不列；依賴分組值的預設與必填逐組帶入該組的分組值再驗（s4p1 修正第一輪必修 3）。
 /// </summary>
 public class GetConversionInputsHandler(
-    IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, RecordCreator creator,
+    IConversionRepository conversions, IModuleRepository modules, IDynamicAccessGuard guard, RecordCreator creator,
     IntegrationConversionGate integrationGate, ConversionGrouper grouper, ConversionLineFilter filter, ConversionLedger ledger,
     TraceService.FulfillsOffset fulfills, IRecordGate gate)
     : IRequestHandler<GetConversionInputsRequest, ServiceResult>
@@ -30,9 +30,9 @@ public class GetConversionInputsHandler(
         var conversion = await conversions.GetByKeyAsync(request.ConversionKey, ct);
         if (conversion is not { Active: true } || !await integrationGate.IsUsableAsync(conversion, ct)) return ServiceResult.NotFound(ConvertRecordHandler.NotFound);
         // 看不到這筆、或它不屬於這個轉換的來源模組，一律和不存在相同（#15），不能拿轉換代碼探測 id 屬於哪個模組
-        if (await RecordReadGate.ReadAsync(request.RecordId, records, modules, guard, ct) is not { } seen
-            || seen.Record.ModuleId != conversion.SourceModuleId) return RecordReadGate.NotFound();
-        var (record, source, perms) = seen;
+        if (await gate.FindAsync(request.RecordId, ct) is not { } seen
+            || seen.ModuleId != conversion.SourceModuleId) return RecordReadGate.NotFound();
+        var (record, source, perms) = (seen.SourceRow, seen.View.Module, seen.Perms);
         var target = await modules.GetByIdAsync(conversion.TargetModuleId, includeChildren: true, ct);
         if (!target.IsReadable()) return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
 

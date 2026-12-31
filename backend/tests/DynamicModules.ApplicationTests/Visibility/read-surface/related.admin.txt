@@ -1,0 +1,139 @@
+{
+  "items": [
+    {
+      "id": n#1,
+      "moduleKey": "su-head",
+      "title": "別人的",
+      "values": {
+        "f#1": "別人的",
+        "f#2": "備註-別人的",
+        "f#3": "SECRET-別人的",
+        "f#4": "opt#1",
+        "f#5": n#2
+      },
+      "ownerUserId": "admin",
+      "createdUserId": "admin",
+      "createdTime": "*",
+      "modifiedUserId": "admin",
+      "modifiedTime": "*",
+      "rowVersion": "*",
+      "references": {
+        "f#5": {
+          "key": "1",
+          "title": "我的 0",
+          "state": "ok"
+        }
+      },
+      "hostKey": null,
+      "details": null,
+      "frozenByEffects": false,
+      "lockedBy": null,
+      "approval": null,
+      "approvalLock": null,
+      "approvalGrant": false,
+      "approvalRollups": false,
+      "amountScales": null,
+      "manualTraceFields": null,
+      "lockedByReference": null,
+      "periodLock": null,
+      "origin": null,
+      "stateEditLocked": null,
+      "editAccess": null,
+      "catchUp": null,
+      "actions": null,
+      "amendment": null,
+      "amendmentCount": n#3
+    },
+    {
+      "id": n#4,
+      "moduleKey": "su-head",
+      "title": "我的 2",
+      "values": {
+        "f#1": "我的 2",
+        "f#2": "備註-我的 2",
+        "f#3": "SECRET-我的 2",
+        "f#4": "opt#1",
+        "f#5": n#2
+      },
+      "ownerUserId": "sales01",
+      "createdUserId": "admin",
+      "createdTime": "*",
+      "modifiedUserId": "admin",
+      "modifiedTime": "*",
+      "rowVersion": "*",
+      "references": {
+        "f#5": {
+          "key": "1",
+          "title": "我的 0",
+          "state": "ok"
+        }
+      },
+      "hostKey": null,
+      "details": null,
+      "frozenByEffects": false,
+      "lockedBy": null,
+      "approval": null,
+      "approvalLock": null,
+      "approvalGrant": false,
+      "approvalRollups": false,
+      "amountScales": null,
+      "manualTraceFields": null,
+      "lockedByReference": null,
+      "periodLock": null,
+      "origin": null,
+      "stateEditLocked": null,
+      "editAccess": null,
+      "catchUp": null,
+      "actions": null,
+      "amendment": null,
+      "amendmentCount": n#3
+    },
+    {
+      "id": n#5,
+      "moduleKey": "su-head",
+      "title": "我的 1",
+      "values": {
+        "f#1": "我的 1",
+        "f#2": "備註-我的 1",
+        "f#3": "SECRET-我的 1",
+        "f#4": "opt#1",
+        "f#5": n#2
+      },
+      "ownerUserId": "sales01",
+      "createdUserId": "admin",
+      "createdTime": "*",
+      "modifiedUserId": "admin",
+      "modifiedTime": "*",
+      "rowVersion": "*",
+      "references": {
+        "f#5": {
+          "key": "1",
+          "title": "我的 0",
+          "state": "ok"
+        }
+      },
+      "hostKey": null,
+      "details": null,
+      "frozenByEffects": false,
+      "lockedBy": null,
+      "approval": null,
+      "approvalLock": null,
+      "approvalGrant": false,
+      "approvalRollups": false,
+      "amountScales": null,
+      "manualTraceFields": null,
+      "lockedByReference": null,
+      "periodLock": null,
+      "origin": null,
+      "stateEditLocked": null,
+      "editAccess": null,
+      "catchUp": null,
+      "actions": null,
+      "amendment": null,
+      "amendmentCount": n#3
+    }
+  ],
+  "totalCount": n#6,
+  "currentPage": n#2,
+  "pagesSize": n#7
+}

@@ -16,7 +16,7 @@ public class CreateRecordHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ReferenceProviderRegistry providers, DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordCreator creator,
     IDatabaseErrors databaseErrors, LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, ScaleFromResolver scales,
-    PlanService.PlanWritePermit planPermit, ISystemIdentity system, IServiceProvider services)
+    PlanService.PlanWritePermit planPermit, ISystemIdentity system, IServiceProvider services, Common.Visibility.IRecordGate gate)
     : IRequestHandler<CreateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CreateRecordRequest request, CancellationToken ct)
@@ -82,8 +82,9 @@ public class CreateRecordHandler(
         Module module, Record record, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values, EffectivePermissions perms, CancellationToken ct)
     {
         var shown = await resolver.ResolveAsync(module, perms, [record], ct);
-        return ServiceResult.Created(await scales.WithAmountScalesAsync(module, record, record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
-            with { Details = await detailReader.ReadAsync(module, record, PermissionAction.Add, ct), Hints = await hints.ForAsync(module, values, perms, ct) }, null, ct));
+        var written = gate.Written(module, perms, record);
+        return ServiceResult.Created(await scales.WithAmountScalesAsync(module, record, written.ToResponse(shown.GetValueOrDefault(record.Id))
+            with { Details = await detailReader.ReadAsync(written, PermissionAction.Add, ct), Hints = await hints.ForAsync(module, values, perms, ct) }, null, ct));
     }
 
     /// <summary>執行計畫並回寫好的那筆紀錄（依執行者的權限遮罩）。計畫會回頭呼叫這個 handler 建單，所以執行時才取，避免建構時循環。</summary>
@@ -103,7 +104,7 @@ public class CreateRecordHandler(
             var response = (DynamicRecordResponse)(await RespondAsync(module, run!, RecordValueProcessor.Parse(run!.ValuesJson), perms, after)).Data!;
             return ServiceResult.Created((await outputs.ApplyAsync(module, perms, [run], [response], after))[0] with { PlanOutputs = await outputs.LinksAsync(module, perms, run.Id, after) });
         });
-        return ServiceResult.Created(run!.ToResponse(module.Key, perms, module));
+        return ServiceResult.Created(gate.Written(module, perms, run!).ToResponse());
     }
 
     private static readonly ServiceResult HostConflict = ServiceResult.Conflict("這筆既有資料已經有擴充資料");

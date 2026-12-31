@@ -64,7 +64,7 @@ public class ExplodeStructureHandler(
         var qty = request.Qty ?? ResolvedStructure.Number(rootValues.GetValueOrDefault(st.Base.Key)) ?? 0;
 
         // 讀者範圍內的全部表頭，依產出分組
-        var headers = (await records.ListWhereValuesInAsync(st.Header.Id, [], perms.RowsScope(st.Header), ct)).Where(r => !r.DeleteFlag)
+        var headers = (await records.ListWhereValuesInAsync(st.Header.Id, [], perms.HeaderScope(st.Header), ct)).Where(r => !r.DeleteFlag)
             .Select(r => (r.Id, Values: RecordValueProcessor.Parse(r.ValuesJson))).ToList();
         var byOutput = headers.Where(h => ResolvedStructure.RefId(h.Values.GetValueOrDefault(st.Output.Key)) is not null)
             .GroupBy(h => ResolvedStructure.RefId(h.Values.GetValueOrDefault(st.Output.Key))!.Value)

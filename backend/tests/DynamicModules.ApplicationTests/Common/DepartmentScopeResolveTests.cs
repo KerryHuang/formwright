@@ -162,6 +162,8 @@ public class DepartmentScopeResolveTests
         var a = PermissionResolver.Resolve(MakeModule(), Inputs("s1", [(1, DataScope.Own)]));
         var b = PermissionResolver.Resolve(MakeModule(), Inputs("s1", [(1, DataScope.All)]));
         a.Within(b).Records.Canonical().Should().Be(a.Records.Canonical());
-        a.Within(a).Records.Clauses.Should().HaveCount(2, "兩個動作的範圍都要成立");
+        a.Within(a).Records.Canonical().Should().Be(a.Records.Canonical(), "同一個範圍交集之後不變");
+        var c = PermissionResolver.Resolve(MakeModule(), Inputs("s2", [(1, DataScope.Own)]));
+        a.Within(c).Records.Clauses.Should().HaveCount(2, "兩個動作的範圍都要成立");
     }
 }

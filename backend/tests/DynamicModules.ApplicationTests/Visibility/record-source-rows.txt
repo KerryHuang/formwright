@@ -1,0 +1,14 @@
+# vg1 設計 U3：拿得到關卡裡原始記錄（VisibleRecord／LocatedRecord 的 SourceRow）的檔案。欄位以 Tab 分隔：路徑、處理單元、理由。
+# 只能刪、不能加：新的讀取用 VisibleRecord 的值；U4、U5 把元件改成收 VisibleRecord 之後刪列。- 是關卡與組回應的白名單，長期保留。
+Common/Visibility/VisibleRecord.cs	-	出口的定義；換視圖時沿用同一次查詢讀到的記錄
+Common/Visibility/RecordGate.cs	-	關卡本身：以定位到的記錄做範圍、版本查詢，不交出值
+Dynamic/ConversionService/Queries/GetConversionInputs/GetConversionInputs.cs	U5	來源表頭的複製值與狀態照執行端的同一套判斷；帶出的值另依讀者權限過濾
+Dynamic/ConversionService/Queries/GetRecordConversions/GetRecordConversions.cs	U5	來源狀態是否允許轉換用真實值；訊息依狀態欄位可見性決定
+Dynamic/ExportService/Queries/ExportRecords/ExportRecordsHandler.cs	U4	參照標題與金額位數的元件還收原始記錄；輸出的欄位是權限過濾過的欄位清單
+Dynamic/PrintService/PrintRecordHandler.cs	U4	參照標題、產出單號、金額位數與簽核臨時讀取的元件還收原始記錄；輸出只從可見欄位取值
+Dynamic/PrintService/PrintTemplateHandlers.cs	U5	簽核臨時讀取的授權判斷，不輸出值
+Dynamic/RecordService/Data/RecordResponses.cs	-	組回應的白名單：只輸出可見欄位，權限取自記錄的視圖
+Dynamic/RecordService/DetailReader.cs	U5	參照標題（U4）、到期標示與履約欄位能不能手填（U5）還收原始記錄
+Dynamic/RecordService/Queries/GetRecord/GetRecordHandler.cs	U5	簽核、鎖定、連動、期間等單筆附帶資訊的元件還收原始記錄
+Dynamic/RecordService/RecordComposer.cs	U5	參照標題（U4）、到期標示、產出單號、金額位數（U5）還收原始記錄
+Dynamic/ViewService/Board/BoardPlanner.cs	U4	參照標題、金額位數與卡片能不能移動的判斷還收原始記錄

@@ -32,14 +32,16 @@ public sealed class RecordScope
     /// <summary>建立者在集合內（舊的擁有者集合；集合空的是 <see cref="None"/>）。</summary>
     public static RecordScope Owners(IEnumerable<string> userIds) => AnyOf([new OwnerIn(userIds.ToHashSet(StringComparer.Ordinal))]);
 
-    /// <summary>兩個範圍同時成立。</summary>
+    /// <summary>兩個範圍同時成立；內容相同的子句只留一份（關卡把自己的範圍再套一次時，查詢不會多出重複的條件）。</summary>
     public RecordScope And(RecordScope other) =>
-        IsAll ? other : other.IsAll ? this : new([.. Clauses, .. other.Clauses]);
+        IsAll ? other : other.IsAll ? this : new(Clauses.Concat(other.Clauses).DistinctBy(CanonicalOf).ToList());
 
     /// <summary>穩定的文字形式（權限雜湊用）：相同範圍得到相同文字。</summary>
     public string Canonical() =>
-        IsAll ? "*" : string.Join("&", Clauses.Select(c => "(" + string.Join("|", c.Select(t => t.Canonical()).Order(StringComparer.Ordinal)) + ")")
-            .Order(StringComparer.Ordinal));
+        IsAll ? "*" : string.Join("&", Clauses.Select(CanonicalOf).Order(StringComparer.Ordinal));
+
+    private static string CanonicalOf(IReadOnlyList<ScopeTerm> clause) =>
+        "(" + string.Join("|", clause.Select(t => t.Canonical()).Order(StringComparer.Ordinal)) + ")";
 
     public override string ToString() => Canonical();
 }
@@ -75,7 +77,7 @@ public sealed record RefFieldIn(long FieldId, long TargetModuleId, long TargetFi
 
 /// <summary>
 /// 明細列經表頭判斷：明細欄位 <paramref name="LinkFieldId"/> 指向的表頭記錄屬於 <paramref name="ParentModuleKey"/> 模組、未刪除、在 <paramref name="Parent"/> 範圍內。
-/// 明細的資料範圍取表頭（表頭宣告了記錄主體時，主體條件只在表頭記錄上成立），由 <see cref="RecordScopes.ThroughParent"/> 產生。
+/// 明細的資料範圍取表頭（表頭宣告了記錄主體時，主體條件只在表頭記錄上成立），由 <see cref="RecordScopes.UnderParent"/> 產生。
 /// 上層所屬模組一律在查詢裡確認（#539 修正第三輪）：參照錯指到別的模組的記錄時不成立，不因那筆剛好符合範圍就放行。
 /// </summary>
 /// <param name="AllowDeletedParent">上層已刪除也算（只略過刪除判斷，範圍照查）；只給說明「這次剛刪的列」用，清單與報表不接受。</param>
@@ -87,15 +89,7 @@ public sealed record ParentIn(long LinkFieldId, string ParentModuleKey, RecordSc
 public static class RecordScopes
 {
     /// <summary>
-    /// 把表頭的範圍改成套在明細列上的範圍。只有建立者條件時照用（明細列的建立者沿用表頭，DetailWriter），
-    /// 有其他條件項就經明細欄位 <paramref name="link"/> 回到表頭判斷（表頭模組取自 <paramref name="link"/> 的參照目標）。
-    /// </summary>
-    public static RecordScope ThroughParent(this RecordScope header, Field link) =>
-        header.IsAll || header.Clauses.All(c => c.All(t => t is OwnerIn)) ? header
-            : RecordScope.AnyOf([Parent(link, header)]);
-
-    /// <summary>
-    /// 同 <see cref="ThroughParent"/>，但一律經明細欄位回到上層記錄判斷（#539 修正第二輪）：範圍不限或只有建立者條件時也查上層記錄
+    /// 把上層的範圍改成套在明細列上的範圍，一律經明細欄位回到上層記錄判斷（#539 修正第二輪、#547）：範圍不限或只有建立者條件時也查上層記錄
     /// 屬於 <paramref name="link"/> 參照的模組、未刪除且在 <paramref name="header"/> 範圍內，建立者比對的是上層記錄的建立者。讀者要拿明細列的值回應、
     /// 需要證明查詢當下上層記錄仍存在且讀得到時用；表頭已刪除、明細沒有上層參照、參照錯指別的模組、只改了表頭主體而明細建立者沒跟著改的列都不成立。
     /// 多層子表把上一層的結果再傳進來（或用 <c>DetailChain</c> 從根表頭一路套下來）。

@@ -15,6 +15,12 @@ public sealed class ScopeHookApp : TestApp
     /// <summary>會觸發掛鉤的 repository 方法名稱；預設是兩種帶範圍的查詢。</summary>
     public HashSet<string> HookMethods { get; set; } = [nameof(IRecordRepository.ListVisibleIdsAsync), nameof(IRecordRepository.ListInScopeAsync)];
 
+    /// <summary>true 時不看查詢有沒有碰到那筆記錄：<see cref="HookMethods"/> 的方法一做完就觸發（筆數、總數這類只回數字的查詢，vg1 VG-42）。</summary>
+    public bool AnyCall { get; set; }
+
+    /// <summary>這些方法執行「之前」觸發，不看碰到哪一筆：前面的授權、守門都過了，取值的查詢還沒開始（vg1 VG-42）。</summary>
+    public HashSet<string> HookBefore { get; set; } = [];
+
     /// <summary>前幾次碰到那筆記錄時先不觸發（同一個請求裡較早的查詢也會碰到它，要掛在後面那一次，#538）。</summary>
     public int SkipTouches { get; set; }
 
@@ -59,25 +65,28 @@ public sealed class ScopeHookApp : TestApp
 
         protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
         {
+            if (App.HookBefore.Contains(method!.Name) && App.AfterScopeCheck is { } early) Fire(early.Act);
             object? result;
             try { result = method!.Invoke(Inner, args); }
             catch (System.Reflection.TargetInvocationException e) { throw e.InnerException!; }
             if (App.HookMethods.Contains(method.Name) && App.AfterScopeCheck is { } hook)
             {
                 ((Task)result!).GetAwaiter().GetResult();
-                if (Touches(method.Name, args!, result, hook.Id))
+                if (App.AnyCall || Touches(method.Name, args!, result, hook.Id))
                 {
                     if (App.SkipTouches > 0) App.SkipTouches--;
-                    else
-                    {
-                        App.AfterScopeCheck = null;
-                        App.RequestServices = Services;
-                        try { hook.Act(); }
-                        finally { App.RequestServices = null; }
-                    }
+                    else Fire(hook.Act);
                 }
             }
             return result;
+        }
+
+        private void Fire(Action act)
+        {
+            App.AfterScopeCheck = null;
+            App.RequestServices = Services;
+            try { act(); }
+            finally { App.RequestServices = null; }
         }
 
         /// <summary>

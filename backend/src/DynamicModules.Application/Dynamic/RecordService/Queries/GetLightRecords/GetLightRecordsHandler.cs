@@ -60,7 +60,7 @@ public class GetLightRecordsHandler(
         var page = Math.Max(request.Page, 1);
         var size = request.Size <= 0 ? DefaultSize : Math.Min(request.Size, MaxSize);
         var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
-        var (items, total) = await records.QueryLightAsync(module.Id, keyword, perms.RowsScope(module), page, size, ct, filters, ids, excluded);
+        var (items, total) = await records.QueryLightAsync(module.Id, keyword, perms.HeaderScope(module), page, size, ct, filters, ids, excluded);
         return ServiceResult.Success(new LightPage(items.Select(i => new LightItem(i.Id.ToString(), i.Title)).ToList(), total));
     }
 
@@ -102,9 +102,9 @@ public class GetLightRecordsHandler(
         if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return null;
         var module = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct);
         if (module is null || !module.IsReadable()) return null;
-        var access = await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
-        if (access.Permissions is not { } perms) return null;
-        return (await records.ListVisibleIdsAsync(module.Id, [id], perms.RowsScope(module), ct)).Contains(id) ? id : null;
+        // 目標是明細或子表時照根表頭授權，逐層連回未刪除的根表頭（#547）
+        if (await DetailChain.AuthorizedAsync(module, modules, guard, PermissionAction.Read, ct) is not { } access) return null;
+        return (await records.ListVisibleIdsAsync(module.Id, [id], access.Rows, ct)).Contains(id) ? id : null;
     }
 
     private static HashSet<long>? ParseIds(string? text) => text is null

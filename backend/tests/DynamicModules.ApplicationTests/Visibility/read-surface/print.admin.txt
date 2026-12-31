@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>單據</title>
+<style>
+@page { size: A4; margin: 12mm; }
+body { font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; font-size: 12pt; line-height: 1.5; color: #000; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #444; padding: 4px 6px; text-align: left; vertical-align: top; }
+th { background: #eee; }
+h1, h2, h3 { margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<h1>我的 0</h1><p>我的 0/備註-我的 0/SECRET-我的 0</p><p>列 1/備註-列 1/SECRET-列 1</p><i>子 1/備註-子 1/SECRET-子 1</i><p>列 2/備註-列 2/SECRET-列 2</p><i>子 2/備註-子 2/SECRET-子 2</i>
+</body>
+</html>

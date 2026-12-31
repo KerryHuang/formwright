@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RelationService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -7,12 +8,12 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedTabs;
 
-public class GetRelatedTabsHandler(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
+public class GetRelatedTabsHandler(IModuleRepository modules, IRecordGate gate, IDynamicAccessGuard guard)
     : IRequestHandler<GetRelatedTabsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRelatedTabsRequest request, CancellationToken ct)
     {
-        var (target, error) = await RelatedTabs.ReadTargetAsync(request.RecordId, modules, records, guard, ct);
+        var (target, error) = await RelatedTabs.ReadTargetAsync(request.RecordId, gate, ct);
         if (target is null) return error!;
         var tabs = new List<RelatedTab>();
         foreach (var (source, field, perms) in await RelatedTabs.VisibleAsync(target.Key, modules, guard, ct))

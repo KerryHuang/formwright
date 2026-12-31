@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 
@@ -12,15 +13,29 @@ namespace DynamicModules.Application.Common.Visibility;
 public sealed class VisibleRecord
 {
     private readonly ModuleView _view;
-    private readonly IReadOnlyDictionary<string, JsonElement?> _values;
+    private readonly string _json;
+    private IReadOnlyDictionary<string, JsonElement?>? _parsed;
+
+    /// <summary>
+    /// 原始記錄，只給還收 <see cref="Record"/> 的元件（參照標題 U4、到期標示與簽核 U5 等）與組回應的白名單用；
+    /// 能用的檔案列在 <c>record-source-rows.txt</c>，只減不增。看不到的欄位都在裡面，不可以拿它的值直接給人看。
+    /// </summary>
+    internal Record SourceRow { get; }
+
+    internal IModuleView View => _view;
+
+    internal EffectivePermissions Perms => _view.Perms;
+
+    /// <summary>同一次查詢讀到的值換一個視圖看（同模組、同資料範圍，只有欄位可見性不同，例：簽核可動作者的彙總放寬）；範圍不同就丟例外。</summary>
+    internal VisibleRecord As(IModuleView view) => view is ModuleView other && other.Covers(_view)
+        ? new VisibleRecord(other, SourceRow) : throw new InvalidOperationException("換視圖時模組與資料範圍要相同");
 
     internal VisibleRecord(ModuleView view, Record row)
     {
-        _view = view;
+        (_view, SourceRow) = (view, row);
         (Id, ModuleId) = (row.Id, row.ModuleId);
         Title = view.TitleVisible ? row.Title : null;
-        var visible = view.VisibleKeys;
-        _values = RecordValueProcessor.Parse(row.ValuesJson).Where(kv => visible.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        _json = row.ValuesJson;
     }
 
     public long Id { get; }
@@ -33,11 +48,12 @@ public sealed class VisibleRecord
     public bool StatusVisible => _view.StatusVisible;
 
     /// <summary>只含看得到的啟用中欄位；交給既有的純函式前，要先確認依賴的欄位都看得到（這裡沒有的鍵分不出隱藏與空白）。</summary>
-    public IReadOnlyDictionary<string, JsonElement?> VisibleValues => _values;
+    public IReadOnlyDictionary<string, JsonElement?> VisibleValues => _parsed ??=
+        RecordValueProcessor.Parse(_json).Where(kv => _view.VisibleKeys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
 
     public bool CanSee(Field field) => _view.CanSee(field);
 
-    public FieldValue Get(Field field) => _view.CanSee(field) ? new FieldValue(_values.GetValueOrDefault(field.Key)) : default;
+    public FieldValue Get(Field field) => _view.CanSee(field) ? new FieldValue(VisibleValues.GetValueOrDefault(field.Key)) : default;
 
     /// <summary>
     /// 由這筆記錄推得的數字要放進訊息或回應時用（T-17）：<paramref name="dependsOn"/> 列出全部原料欄位，
@@ -45,6 +61,21 @@ public sealed class VisibleRecord
     /// </summary>
     public Disclosed Disclose(decimal value, params Field[] dependsOn) =>
         dependsOn.Length > 0 && dependsOn.All(_view.CanSee) ? new Disclosed(value) : default;
+}
+
+/// <summary>
+/// 以 id 定位到的一筆表頭（<see cref="IRecordGate.LocateAsync"/>）：還沒判斷讀者看不看得到，所以只交出 id 與模組，
+/// 值要經 <see cref="IModuleView.ReadAsync"/>。
+/// </summary>
+public sealed class LocatedRecord
+{
+    internal LocatedRecord(Module module, Record row) => (Module, SourceRow) = (module, row);
+
+    public long Id => SourceRow.Id;
+    public Module Module { get; }
+
+    /// <summary>同 <see cref="VisibleRecord.SourceRow"/>，只用來判斷授權（簽核任務、範圍），不拿它的值回應。</summary>
+    internal Record SourceRow { get; }
 }
 
 /// <summary>欄位值；<c>default</c> 是隱藏。</summary>

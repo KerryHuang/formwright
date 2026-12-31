@@ -25,15 +25,15 @@ public class UpdateRecordHandler(
     IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
     LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow,
     StateEditGate stateEdit, ISystemIdentity system, RecordEditAccess editAccess, Common.Behaviors.WriteResponseRefresh refreshResponse,
-    PlanService.PlanRunGuard planRuns, PlanService.PlanOutputText planOutputs)
+    PlanService.PlanRunGuard planRuns, PlanService.PlanOutputText planOutputs, Common.Visibility.IRecordGate gate)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
     {
         // 看不到這筆（也沒有修改權限）就和不存在相同（#15）；看得到之後才回 Closed 的 409、缺權限的 403
-        if (await RecordReadGate.ForActionAsync(request.Id, PermissionAction.Edit, records, modules, guard, ct) is not { } gate)
+        if (await RecordReadGate.ForActionAsync(request.Id, PermissionAction.Edit, records, modules, guard, ct) is not { } opened)
             return RecordReadGate.NotFound();
-        var (record, module, access) = gate;
+        var (record, module, access) = opened;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return blocked;
         if (access.Permissions is not { } perms) return access.Denied!;
         if (!await records.InScopeAsync(perms, record, ct)) return RecordReadGate.NotFound();
@@ -207,10 +207,11 @@ public class UpdateRecordHandler(
                     false, after)
             })
             : done);
-        return ServiceResult.Success(await scales.WithAmountScalesAsync(module, record, (await planOutputs.ApplyAsync(module, perms, [record], [record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))], ct))[0]
+        var written = gate.Written(module, perms, record);
+        return ServiceResult.Success(await scales.WithAmountScalesAsync(module, record, (await planOutputs.ApplyAsync(module, perms, [record], [written.ToResponse(shown.GetValueOrDefault(record.Id))], ct))[0]
             with
             {
-                Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),
+                Details = await detailReader.ReadAsync(written, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),
                 StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null
             }, null, ct));
     }

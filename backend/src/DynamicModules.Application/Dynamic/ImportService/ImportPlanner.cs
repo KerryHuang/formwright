@@ -184,7 +184,7 @@ public class ImportPlanner(
             var keys = new List<string>();
             for (var page = 1; ; page++)
             {
-                var (items, total) = await records.QueryLightAsync(targetModule.Id, title, perms.RowsScope(targetModule), page, LookupPageSize, ct);
+                var (items, total) = await records.QueryLightAsync(targetModule.Id, title, perms.HeaderScope(targetModule), page, LookupPageSize, ct);
                 keys.AddRange(items.Where(i => i.Title == title).Select(i => i.Id.ToString()));
                 if (items.Count == 0 || page * LookupPageSize >= total) break;
             }

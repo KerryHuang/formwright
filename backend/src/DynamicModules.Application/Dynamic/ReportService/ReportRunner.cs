@@ -52,12 +52,14 @@ public partial class ReportRunner(
     /// 一個模組與目前使用者對它的權限；Perms 為 null 表示參照目標模組不可讀。<see cref="Rows"/> 是帶出目標記錄取值時套的範圍
     /// （null 用 Perms.Records）：目標是明細模組時經明細欄位回到所屬表頭判斷（#539 修正第二輪）。
     /// </summary>
-    /// <param name="Rows">目標是明細或子表時取值套的範圍（經各層明細欄位回到根表頭）；null 時用 <paramref name="Perms"/> 的範圍。</param>
+    /// <param name="Rows">模組是明細或子表時取值套的範圍（經各層明細欄位回到根表頭）；表頭是 null，取用一律經 <see cref="Scope"/>。</param>
     /// <param name="Exists">同上，判斷 missing 時套的存在性範圍（各層上層記錄屬預期模組、未刪除）；null 時不限。</param>
     private sealed record Side(Module Module, EffectivePermissions? Perms, IReadOnlySet<long>? DetailRollups = null, RecordScope? Rows = null, RecordScope? Exists = null)
     {
         public IReadOnlyDictionary<long, Field> Fields { get; } = Module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         public IReadOnlySet<long> Excluded { get; } = ReportFieldEligibility.ExcludedFieldIds(Module, DetailRollups);
+        /// <summary>載入這個模組的記錄時套的範圍；明細沒帶 <see cref="Rows"/> 時一筆都沒有（fail closed，#547）。</summary>
+        public RecordScope Scope => Rows ?? Perms?.HeaderScope(Module) ?? RecordScope.None;
         public Field? Active(long? id) => id is { } i && Fields.TryGetValue(i, out var f) && f.Status == FieldStatus.Active ? f : null;
     }
 
@@ -210,7 +212,16 @@ public partial class ReportRunner(
         {
             var childPerms = await ReadableAsync(child, childParent);
             if (childPerms is null) return Fail(Restricted, T(ReportText.NoChildRead));
-            childSide = new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, rollupSources, ct));
+            // 子模組是明細或子表：列要逐層連回未刪除的根表頭（#547）
+            RecordScope? childScope = null;
+            if (ModuleRelations.IsDetail(child))
+            {
+                var chain = await DetailChain.OfAsync(child, k => ActiveModuleAsync(k, ct));
+                var layers = chain is null ? null : await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent));
+                if (layers is null) return Fail(Restricted, T(ReportText.NoChildRead));
+                childScope = chain!.RowsOf(layers);
+            }
+            childSide = new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, rollupSources, ct), childScope);
         }
         var targetSides = new Dictionary<string, Side>();
         foreach (var (key, module) in targets)
@@ -300,13 +311,13 @@ public partial class ReportRunner(
             : await TryNarrowAsync(d, o, bound, mainSide, childSide, link, basis, offset, resolved, fallbackReasons, ct);
         if (narrowed?.FallbackReason == ReportSqlOutcome.TimeoutReason) return new SourceLoad(SqlTimeoutResult(lc, basis, frozen), null);
         IReadOnlyList<Record> mainRows = narrowed?.Main
-            ?? await records.ListForReportAsync(main.Id, mainSide.Perms!.RowsScope(main), options.MaxLoadRows + 1, ct);
+            ?? await records.ListForReportAsync(main.Id, mainSide.Scope, options.MaxLoadRows + 1, ct);
         if (mainRows.Count > options.MaxLoadRows) return tooManyToLoad();
         IReadOnlyList<Record> childRows = [];
         if (childSide is not null)
         {
             childRows = narrowed?.Child
-                ?? await records.ListForReportAsync(childSide.Module.Id, childSide.Perms!.RowsScope(childSide.Module), options.MaxLoadRows + 1, ct);
+                ?? await records.ListForReportAsync(childSide.Module.Id, childSide.Scope, options.MaxLoadRows + 1, ct);
             if (childRows.Count > options.MaxLoadRows) return tooManyToLoad();
         }
 

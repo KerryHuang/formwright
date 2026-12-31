@@ -1,0 +1,213 @@
+{
+  "id": n#1,
+  "moduleKey": "su-head",
+  "title": "我的 0",
+  "values": {
+    "f#1": "我的 0",
+    "f#2": "改過",
+    "f#3": "opt#1"
+  },
+  "ownerUserId": "sales01",
+  "createdUserId": "admin",
+  "createdTime": "*",
+  "modifiedUserId": "sales01",
+  "modifiedTime": "*",
+  "rowVersion": "*",
+  "references": {},
+  "hostKey": null,
+  "details": {
+    "su-line": [
+      {
+        "id": n#2,
+        "moduleKey": "su-line",
+        "title": "列 1",
+        "values": {
+          "f#4": "列 1",
+          "f#5": "備註-列 1",
+          "f#6": n#1
+        },
+        "ownerUserId": "admin",
+        "createdUserId": "admin",
+        "createdTime": "*",
+        "modifiedUserId": "admin",
+        "modifiedTime": "*",
+        "rowVersion": "*",
+        "references": {
+          "f#6": {
+            "key": "1",
+            "title": "我的 0",
+            "state": "ok"
+          }
+        },
+        "hostKey": null,
+        "details": {
+          "su-sub": [
+            {
+              "id": n#3,
+              "moduleKey": "su-sub",
+              "title": "子 1",
+              "values": {
+                "f#7": "子 1",
+                "f#8": "備註-子 1",
+                "f#9": n#2
+              },
+              "ownerUserId": "admin",
+              "createdUserId": "admin",
+              "createdTime": "*",
+              "modifiedUserId": "admin",
+              "modifiedTime": "*",
+              "rowVersion": "*",
+              "references": {
+                "f#9": {
+                  "key": "2",
+                  "title": null,
+                  "state": "restricted"
+                }
+              },
+              "hostKey": null,
+              "details": null,
+              "frozenByEffects": false,
+              "lockedBy": null,
+              "approval": null,
+              "approvalLock": null,
+              "approvalGrant": false,
+              "approvalRollups": false,
+              "amountScales": null,
+              "manualTraceFields": null,
+              "lockedByReference": null,
+              "periodLock": null,
+              "origin": null,
+              "stateEditLocked": null,
+              "editAccess": null,
+              "catchUp": null,
+              "actions": null,
+              "amendment": null,
+              "amendmentCount": n#4
+            }
+          ]
+        },
+        "frozenByEffects": false,
+        "lockedBy": null,
+        "approval": null,
+        "approvalLock": null,
+        "approvalGrant": false,
+        "approvalRollups": false,
+        "amountScales": null,
+        "manualTraceFields": null,
+        "lockedByReference": null,
+        "periodLock": null,
+        "origin": null,
+        "stateEditLocked": null,
+        "editAccess": null,
+        "catchUp": null,
+        "actions": null,
+        "amendment": null,
+        "amendmentCount": n#4
+      },
+      {
+        "id": n#5,
+        "moduleKey": "su-line",
+        "title": "列 2",
+        "values": {
+          "f#4": "列 2",
+          "f#5": "備註-列 2",
+          "f#6": n#1
+        },
+        "ownerUserId": "admin",
+        "createdUserId": "admin",
+        "createdTime": "*",
+        "modifiedUserId": "admin",
+        "modifiedTime": "*",
+        "rowVersion": "*",
+        "references": {
+          "f#6": {
+            "key": "1",
+            "title": "我的 0",
+            "state": "ok"
+          }
+        },
+        "hostKey": null,
+        "details": {
+          "su-sub": [
+            {
+              "id": n#6,
+              "moduleKey": "su-sub",
+              "title": "子 2",
+              "values": {
+                "f#7": "子 2",
+                "f#8": "備註-子 2",
+                "f#9": n#5
+              },
+              "ownerUserId": "admin",
+              "createdUserId": "admin",
+              "createdTime": "*",
+              "modifiedUserId": "admin",
+              "modifiedTime": "*",
+              "rowVersion": "*",
+              "references": {
+                "f#9": {
+                  "key": "3",
+                  "title": null,
+                  "state": "restricted"
+                }
+              },
+              "hostKey": null,
+              "details": null,
+              "frozenByEffects": false,
+              "lockedBy": null,
+              "approval": null,
+              "approvalLock": null,
+              "approvalGrant": false,
+              "approvalRollups": false,
+              "amountScales": null,
+              "manualTraceFields": null,
+              "lockedByReference": null,
+              "periodLock": null,
+              "origin": null,
+              "stateEditLocked": null,
+              "editAccess": null,
+              "catchUp": null,
+              "actions": null,
+              "amendment": null,
+              "amendmentCount": n#4
+            }
+          ]
+        },
+        "frozenByEffects": false,
+        "lockedBy": null,
+        "approval": null,
+        "approvalLock": null,
+        "approvalGrant": false,
+        "approvalRollups": false,
+        "amountScales": null,
+        "manualTraceFields": null,
+        "lockedByReference": null,
+        "periodLock": null,
+        "origin": null,
+        "stateEditLocked": null,
+        "editAccess": null,
+        "catchUp": null,
+        "actions": null,
+        "amendment": null,
+        "amendmentCount": n#4
+      }
+    ]
+  },
+  "frozenByEffects": false,
+  "lockedBy": null,
+  "approval": null,
+  "approvalLock": null,
+  "approvalGrant": false,
+  "approvalRollups": false,
+  "amountScales": null,
+  "manualTraceFields": null,
+  "lockedByReference": null,
+  "periodLock": null,
+  "origin": null,
+  "stateEditLocked": null,
+  "editAccess": "full",
+  "catchUp": null,
+  "actions": null,
+  "amendment": null,
+  "amendmentCount": n#4
+}

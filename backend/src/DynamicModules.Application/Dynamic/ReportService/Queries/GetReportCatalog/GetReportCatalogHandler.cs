@@ -53,8 +53,9 @@ public class GetReportCatalogHandler(
             if (targets.TryGetValue(key, out var cached)) return cached;
             Side? side = null;
             if (await modules.GetByKeyAsync(key, includeChildren: true, ct) is { } m && m.IsReadable()
-                && (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions is { } p)
-                side = new Side(m, p, await ReportRollups.DetailRollupsAsync(modules, m, rollupSources, ct));
+                // 目標是明細或子表時照根表頭逐層授權（#547），和 ReportModuleLoader 存檔時的判斷一致
+                && await DetailChain.AuthorizedAsync(m, modules, guard, PermissionAction.Read, ct) is { } target)
+                side = new Side(m, target.Perms, await ReportRollups.DetailRollupsAsync(modules, m, rollupSources, ct));
             return targets[key] = side;
         }
 

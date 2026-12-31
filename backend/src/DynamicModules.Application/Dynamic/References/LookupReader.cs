@@ -53,7 +53,8 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
             if (onOrBefore is null) return null;
         }
         if (await ModuleAsync(lookup.ModuleId, ct) is not { } source) return null;
-        var perms = lookup.AsSystem ? null : await ReadPermissionsAsync(source, ct);
+        var access = lookup.AsSystem ? null : await ReadAccessAsync(source, ct);
+        var perms = access?.Perms;
         // 取記錄本身（$id）不讀任何欄位，只看讀取權與資料範圍；其餘取值欄位要看得到
         if (!lookup.AsSystem && (perms is null || !lookup.ValueIsSelf && (Find(source, valueId) is not { } visible || !perms.CanSee(visible)))) return null;
         // 比對與日期欄位也要看得到：只看得到取值時，依隱藏欄位挑出的結果仍會透露隱藏的值（同事件查表 I-09）
@@ -61,7 +62,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
             && lookup.Match.Select(m => m.FieldId).Concat(lookup.Date is { } dd ? [dd.FieldId] : []).Any(id => Find(source, id) is not { } f || !perms!.CanSee(f)))
             return null;
 
-        var rows = (await RowsAsync(source, conditions, ct, perms?.RowsScope(source) ?? RecordScope.All))
+        var rows = (await RowsAsync(source, conditions, ct, access?.Rows ?? RecordScope.All))
             .Select(r => new LookupRow(r.Record.Id,
                 lookup.Date is { } d ? DateOf(r.Values.GetValueOrDefault(KeyOfField(d.FieldId))) : null,
                 r.Record.ModifiedTime ?? r.Record.CreatedTime,
@@ -102,8 +103,8 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         if (!lookup.AsSystem)
         {
             // 照讀者權限時，值只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來定位所屬模組
-            if (await ReadPermissionsAsync(target, ct) is not { } perms || !perms.CanSee(field)
-                || await records.ReadInScopeAsync(perms, target, record, ct) is not { } seen) return null;
+            if (await ReadAccessAsync(target, ct) is not { } access || !access.Perms.CanSee(field)
+                || await records.ReadInScopeAsync(access.Rows, record, ct) is not { } seen) return null;
             record = seen;
         }
         return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(field.Key);
@@ -138,21 +139,18 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         // 標題只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來定位所屬模組
         return await records.GetAsync(id, ct) is { DeleteFlag: false } located
             && await ModuleAsync(located.ModuleId, ct) is { } target
-            && await ReadPermissionsAsync(target, ct) is { } perms && target.TitleVisibleTo(perms)
-            && await records.ReadInScopeAsync(perms, target, located, ct) is { } seen
+            && await ReadAccessAsync(target, ct) is { } access && target.TitleVisibleTo(access.Perms)
+            && await records.ReadInScopeAsync(access.Rows, located, ct) is { } seen
                 ? seen.Title
                 : null;
     }
 
-    /// <summary>明細模組的權限來自表頭模組。</summary>
-    public async Task<EffectivePermissions?> ReadPermissionsAsync(Module source, CancellationToken ct)
-    {
-        var parentKey = ModuleRelations.DetailFieldOf(source)?.Config.RefTarget?.Key;
-        var access = parentKey is not null && await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is { } parent
-            ? await guard.AuthorizeDetailAsync(parent, source, PermissionAction.Read, ct)
-            : await guard.AuthorizeAsync(source, PermissionAction.Read, ct);
-        return access.Permissions;
-    }
+    /// <summary>
+    /// 操作者對這個模組的讀取權與列的範圍：明細與子表的權限來自根表頭，列要逐層連回未刪除的根表頭（#547）。
+    /// 找不到上層、上層停用或任一層沒有權限回 null。
+    /// </summary>
+    public Task<DetailAccess?> ReadAccessAsync(Module source, CancellationToken ct) =>
+        DetailChain.AuthorizedAsync(source, modules, guard, PermissionAction.Read, ct);
 
     private static Field? Find(Module module, long fieldId) =>
         module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active);

@@ -119,7 +119,7 @@ public partial class ReportRunner
             .Where(i => i is not null).Select(i => i!.Value).Distinct().ToList();
         // 範圍判斷與取值同一次查詢（#539 修正第一輪，同 ReferenceResolver）：值與參照只取帶範圍查到、未刪除的；
         // 沒查到的再查存在性（只取 Id），分辨 restricted（存在但範圍外）與 missing（不存在或已刪除）
-        var hits = await records.ListInScopeAsync(target.Module.Id, ids, target.Rows ?? target.Perms.Records, ct);
+        var hits = await records.ListInScopeAsync(target.Module.Id, ids, target.Scope, ct);
         var found = hits.Where(r => !r.DeleteFlag).ToList();
         var hitIds = hits.Select(r => r.Id).ToHashSet();
         var misses = ids.Where(id => !hitIds.Contains(id)).ToList();

@@ -1,6 +1,7 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.Display;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -15,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords
 
 /// <summary>匯出 CSV／xlsx（決策 5）：權限 PrintExport，篩選／排序／資料範圍同列表，不分頁。</summary>
 public class ExportRecordsHandler(
-    IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, FieldTypeRegistry registry,
+    IModuleRepository modules, IRecordGate gate, IPermissionRepository permissions, FieldTypeRegistry registry,
     IBusinessTime time, IDynamicAccessGuard guard, ReferenceResolver resolver, ExportOptions options, PolicyService.CachedSystemPolicy policy,
     RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ConditionViewerSource viewers,
     ScaleFromResolver scales, PlanService.PlanOutputText planOutputs)
@@ -45,10 +46,11 @@ public class ExportRecordsHandler(
         if (query is null) return ServiceResult.Invalid(errors);
 
         // 先只查總數，超過上限就不載入資料列
-        var (_, total) = await records.QueryAsync(query, ct);
+        var view = gate.With(module, perms);
+        var total = (await view.PageAsync(query, ct)).Total;
         if (total > options.MaxRecords)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["filter"] = [$"匯出最多 {options.MaxRecords} 筆，請加篩選條件"] });
-        var (items, _) = await records.QueryAsync(query with { Size = Math.Max(total, 1) }, ct);
+        var items = (await view.PageAsync(query with { Size = Math.Max(total, 1) }, ct)).Rows.Select(r => r.SourceRow).ToList();
 
         // 沒指定語系用請求語系、指定了停用或不認得的用預設語系（D4）
         var lc = requestLocale.For(request.Locale);

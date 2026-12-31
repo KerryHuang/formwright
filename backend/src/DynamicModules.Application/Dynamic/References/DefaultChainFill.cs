@@ -43,7 +43,7 @@ public class DefaultChainFill(
         // 新增時「預設今天」補值的條件同 RecordValueProcessor：沒提供值、且欄位沒凍結（明確送 null 就是空白，不補）
         var frozen = previous is null && fields.Any(f => f.Config.DefaultToday) ? await locks.FrozenAsync(module, ct) : null;
         // 以（來源欄位, 是否系統身分）為鍵：同一次求值以不同身分讀同一個來源欄位時，各自的權限互不沿用（#539）
-        var sources = new Dictionary<(long FieldId, bool AsSystem), (Module? Module, EffectivePermissions? Perms)>();
+        var sources = new Dictionary<(long FieldId, bool AsSystem), (Module? Module, DetailAccess? Access)>();
         // 每單位價格要知道選擇欄位的預設值：使用者已填或沒有變動也要算出來
         var wanted = defaults is null ? null : PerUnitPrice.Selectors(module);
         foreach (var field in fields.Where(f => f.Config.DefaultChain is { Count: > 0 }))
@@ -178,14 +178,14 @@ public class DefaultChainFill(
         async Task<MessageRef?> MissAsync(Field field, LookupConfig lookup)
         {
             var row = MergedRow();
-            var ownPerms = await lookups.ReadPermissionsAsync(module, ct);      // 明細模組的權限來自表頭
+            var ownPerms = (await lookups.ReadAccessAsync(module, ct))?.Perms;      // 明細模組的權限來自表頭
             Module? parentModule = null;
             EffectivePermissions? parentPerms = null;
             if (lookup.Date?.Parent == true || lookup.Match.Any(m => m.EqParent))
             {
                 if (ModuleRelations.DetailFieldOf(module)?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } pt)
                     parentModule = await modules.GetByKeyAsync(pt.Key, includeChildren: true, ct);
-                if (parentModule is not null) parentPerms = await lookups.ReadPermissionsAsync(parentModule, ct);
+                if (parentModule is not null) parentPerms = (await lookups.ReadAccessAsync(parentModule, ct))?.Perms;
             }
             bool Visible(long fieldId, bool onParent)
             {
@@ -279,17 +279,18 @@ public class DefaultChainFill(
             {
                 var m = await modules.GetByFieldIdAsync(link.FieldId, ct);
                 if (m is not null) m = await modules.GetByIdAsync(m.Id, includeChildren: true, ct);
-                var read = m is { Status: ModuleStatus.Active } && !link.AsSystem ? (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions : null;
+                // 來源是明細或子表時照根表頭授權，列逐層連回未刪除的根表頭（#547）
+                var read = m is { Status: ModuleStatus.Active } && !link.AsSystem ? await lookups.ReadAccessAsync(m, ct) : null;
                 sources[(link.FieldId, link.AsSystem)] = source = (m, read);
             }
             // asSystem（格式 22）：系統快照，不看操作者的讀取權（看不到品項旗標的人也要帶到正確的快照，否則檢查會 fail open）
-            if (source.Module is not { Status: ModuleStatus.Active } sourceModule || !link.AsSystem && source.Perms is null) return null;
-            var sourcePerms = source.Perms;
+            if (source.Module is not { Status: ModuleStatus.Active } sourceModule || !link.AsSystem && source.Access is null) return null;
+            var sourcePerms = source.Access?.Perms;
             var from = sourceModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == link.FieldId && f.Status == FieldStatus.Active);
             if (from is null || sourcePerms is not null && !sourcePerms.CanSee(from)) return null;
             // 讀取範圍外（例：Own、他人擁有）當成空值；範圍判斷與取值同一次查詢（#538），不用不帶範圍先讀到的值
-            var record = sourcePerms is null ? await records.GetAsync(id, ct)
-                : (await records.ListInScopeAsync(sourceModule.Id, [id], sourcePerms.RowsScope(sourceModule), ct)).FirstOrDefault();
+            var record = source.Access is not { } access ? await records.GetAsync(id, ct)
+                : (await records.ListInScopeAsync(sourceModule.Id, [id], access.Rows, ct)).FirstOrDefault();
             if (record is null || record.DeleteFlag || record.ModuleId != sourceModule.Id) return null;
             return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(from.Key);
         }

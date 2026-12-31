@@ -1,0 +1,160 @@
+{
+  "groupBy": n#1,
+  "groupByKey": "f#1",
+  "cardFields": [
+    n#2
+  ],
+  "colorBy": null,
+  "columns": [
+    {
+      "key": "none",
+      "kind": "none",
+      "title": null,
+      "titleState": null,
+      "color": null,
+      "value": null,
+      "inactive": false,
+      "total": n#3,
+      "cards": [],
+      "next": null,
+      "droppable": true,
+      "blockedReason": null,
+      "blockedMessage": null
+    },
+    {
+      "key": "opt#1",
+      "kind": "value",
+      "title": "洽談",
+      "titleState": null,
+      "color": null,
+      "value": "opt#1",
+      "inactive": false,
+      "total": n#4,
+      "cards": [
+        {
+          "record": {
+            "id": n#5,
+            "moduleKey": "su-head",
+            "title": "我的 2",
+            "values": {
+              "f#2": "備註-我的 2",
+              "f#1": "opt#1"
+            },
+            "ownerUserId": "sales01",
+            "createdUserId": "admin",
+            "createdTime": "*",
+            "modifiedUserId": "admin",
+            "modifiedTime": "*",
+            "rowVersion": "*",
+            "references": {},
+            "hostKey": null,
+            "details": null,
+            "frozenByEffects": false,
+            "lockedBy": null,
+            "approval": null,
+            "approvalLock": null,
+            "approvalGrant": false,
+            "approvalRollups": false,
+            "amountScales": null,
+            "manualTraceFields": null,
+            "lockedByReference": null,
+            "periodLock": null,
+            "origin": null,
+            "stateEditLocked": null,
+            "editAccess": null,
+            "catchUp": null,
+            "actions": null,
+            "amendment": null,
+            "amendmentCount": n#3
+          },
+          "canMove": true
+        },
+        {
+          "record": {
+            "id": n#6,
+            "moduleKey": "su-head",
+            "title": "我的 1",
+            "values": {
+              "f#2": "備註-我的 1",
+              "f#1": "opt#1"
+            },
+            "ownerUserId": "sales01",
+            "createdUserId": "admin",
+            "createdTime": "*",
+            "modifiedUserId": "admin",
+            "modifiedTime": "*",
+            "rowVersion": "*",
+            "references": {},
+            "hostKey": null,
+            "details": null,
+            "frozenByEffects": false,
+            "lockedBy": null,
+            "approval": null,
+            "approvalLock": null,
+            "approvalGrant": false,
+            "approvalRollups": false,
+            "amountScales": null,
+            "manualTraceFields": null,
+            "lockedByReference": null,
+            "periodLock": null,
+            "origin": null,
+            "stateEditLocked": null,
+            "editAccess": null,
+            "catchUp": null,
+            "actions": null,
+            "amendment": null,
+            "amendmentCount": n#3
+          },
+          "canMove": true
+        },
+        {
+          "record": {
+            "id": n#7,
+            "moduleKey": "su-head",
+            "title": "我的 0",
+            "values": {
+              "f#2": "備註-我的 0",
+              "f#1": "opt#1"
+            },
+            "ownerUserId": "sales01",
+            "createdUserId": "admin",
+            "createdTime": "*",
+            "modifiedUserId": "admin",
+            "modifiedTime": "*",
+            "rowVersion": "*",
+            "references": {},
+            "hostKey": null,
+            "details": null,
+            "frozenByEffects": false,
+            "lockedBy": null,
+            "approval": null,
+            "approvalLock": null,
+            "approvalGrant": false,
+            "approvalRollups": false,
+            "amountScales": null,
+            "manualTraceFields": null,
+            "lockedByReference": null,
+            "periodLock": null,
+            "origin": null,
+            "stateEditLocked": null,
+            "editAccess": null,
+            "catchUp": null,
+            "actions": null,
+            "amendment": null,
+            "amendmentCount": n#3
+          },
+          "canMove": true
+        }
+      ],
+      "next": null,
+      "droppable": true,
+      "blockedReason": null,
+      "blockedMessage": null
+    }
+  ],
+  "transitions": null,
+  "truncated": false,
+  "truncatedMessage": null,
+  "pageSize": n#8,
+  "canEdit": true
+}

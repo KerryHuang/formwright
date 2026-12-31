@@ -181,6 +181,21 @@ public class VisibilityArchitectureTests
         Assert.Empty(pending.Except(VisibilityLists.Baseline()));
     }
 
+    /// <summary>
+    /// 關卡交給舊元件的原始記錄（U3 的過渡出口）：只有清單上的檔案能碰，換成收 <see cref="VisibleRecord"/> 之後刪列。
+    /// 出口本身是 internal，套件外與 WebAPI 拿不到。
+    /// </summary>
+    [Fact]
+    public void VG02_原始記錄出口只有清單上的檔案能用()
+    {
+        var files = VisibilityLists.SourceRows();
+        var diff = Diff(Sources(AppDir).Where(s => Regex.IsMatch(s.Text, @"\.SourceRow\b")).Select(s => s.Path), files.Select(f => f.Path));
+        Assert.True(diff.Count == 0, "原始記錄出口的使用檔不一致：\n" + string.Join('\n', diff));
+        Assert.All(files, f => Assert.Matches("^(U[4-6]|-)$", f.Unit));
+        foreach (var t in new[] { typeof(VisibleRecord), typeof(LocatedRecord) })
+            Assert.True(t.GetProperty("SourceRow", BindingFlags.Instance | BindingFlags.NonPublic)!.GetMethod!.IsAssembly, t.Name);
+    }
+
     [Fact]
     public void VG02_刪一筆加一筆_漏列與多列都抓得到()
     {
@@ -194,8 +209,10 @@ public class VisibilityArchitectureTests
     [Fact]
     public void VGA4_看得到的記錄拿不到原始內容_也不能自己建()
     {
-        Type[] types = [typeof(VisibleRecord), typeof(IModuleView), typeof(IRecordGate), typeof(RecordLookup), typeof(VisibleRows), typeof(FieldValue), typeof(Disclosed)];
+        Type[] types = [typeof(VisibleRecord), typeof(IModuleView), typeof(IRecordGate), typeof(RecordLookup), typeof(VisibleRows),
+            typeof(VisiblePage), typeof(VisibleChildren), typeof(VisibleChild), typeof(LocatedRecord), typeof(FieldValue), typeof(Disclosed)];
         Assert.Empty(typeof(VisibleRecord).GetConstructors());
+        Assert.Empty(typeof(LocatedRecord).GetConstructors());
         Assert.All(new[] { typeof(FieldValue), typeof(Disclosed) }, t => Assert.Empty(t.GetConstructors()));
         Assert.DoesNotContain(types.SelectMany(t => t.GetMembers()).SelectMany(Returned), LeaksRecord);
         Assert.DoesNotContain(types.SelectMany(t => t.GetMembers()), m => m.Name.Contains(nameof(Record.ValuesJson)));

@@ -1,0 +1,93 @@
+{
+  "items": [
+    {
+      "id": n#1,
+      "moduleKey": "su-head",
+      "title": "我的 2",
+      "values": {
+        "f#1": "我的 2",
+        "f#2": "備註-我的 2",
+        "f#3": "opt#1",
+        "f#4": n#2
+      },
+      "ownerUserId": "sales01",
+      "createdUserId": "admin",
+      "createdTime": "*",
+      "modifiedUserId": "admin",
+      "modifiedTime": "*",
+      "rowVersion": "*",
+      "references": {
+        "f#4": {
+          "key": "1",
+          "title": "我的 0",
+          "state": "ok"
+        }
+      },
+      "hostKey": null,
+      "details": null,
+      "frozenByEffects": false,
+      "lockedBy": null,
+      "approval": null,
+      "approvalLock": null,
+      "approvalGrant": false,
+      "approvalRollups": false,
+      "amountScales": null,
+      "manualTraceFields": null,
+      "lockedByReference": null,
+      "periodLock": null,
+      "origin": null,
+      "stateEditLocked": null,
+      "editAccess": null,
+      "catchUp": null,
+      "actions": null,
+      "amendment": null,
+      "amendmentCount": n#3
+    },
+    {
+      "id": n#4,
+      "moduleKey": "su-head",
+      "title": "我的 1",
+      "values": {
+        "f#1": "我的 1",
+        "f#2": "備註-我的 1",
+        "f#3": "opt#1",
+        "f#4": n#2
+      },
+      "ownerUserId": "sales01",
+      "createdUserId": "admin",
+      "createdTime": "*",
+      "modifiedUserId": "admin",
+      "modifiedTime": "*",
+      "rowVersion": "*",
+      "references": {
+        "f#4": {
+          "key": "1",
+          "title": "我的 0",
+          "state": "ok"
+        }
+      },
+      "hostKey": null,
+      "details": null,
+      "frozenByEffects": false,
+      "lockedBy": null,
+      "approval": null,
+      "approvalLock": null,
+      "approvalGrant": false,
+      "approvalRollups": false,
+      "amountScales": null,
+      "manualTraceFields": null,
+      "lockedByReference": null,
+      "periodLock": null,
+      "origin": null,
+      "stateEditLocked": null,
+      "editAccess": null,
+      "catchUp": null,
+      "actions": null,
+      "amendment": null,
+      "amendmentCount": n#3
+    }
+  ],
+  "totalCount": n#5,
+  "currentPage": n#2,
+  "pagesSize": n#6
+}

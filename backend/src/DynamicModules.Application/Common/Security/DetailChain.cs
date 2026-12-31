@@ -1,6 +1,7 @@
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Common.Security;
 
@@ -66,7 +67,43 @@ public sealed class DetailChain
         return result;
     }
 
-    /// <summary>各層權限的資料範圍交集（都以根表頭表達）。</summary>
+    /// <summary>各層權限的資料範圍交集（都以根表頭表達）；各層通常是同一個範圍，相同的子句只留一份。</summary>
     public static RecordScope Combined(IEnumerable<EffectivePermissions> layers) =>
         layers.Aggregate(RecordScope.All, (scope, p) => scope.And(p.Records));
+
+    /// <summary>
+    /// 直接查目標模組的列時套的範圍（查表、預設值鏈、報表子模組）：逐層連回未刪除、在範圍內的根表頭；只看建立者的範圍另外要求列自己的建立者也符合。
+    /// 正式寫入的明細沿用表頭的建立者，兩者只在舊資料不同（參照欄位後來才改成明細關係）；這些路徑本來就比對列自己的建立者，加上連回表頭不能反而放寬。
+    /// </summary>
+    public RecordScope RowsOf(IReadOnlyList<EffectivePermissions> layers)
+    {
+        var rows = OnTarget(Combined(layers));
+        var own = layers[^1].Records;
+        return IsDetail && own.Clauses.All(c => c.All(t => t is OwnerIn)) ? rows.And(own) : rows;
+    }
+
+    /// <summary>
+    /// 目前使用者以 <paramref name="action"/> 讀 <paramref name="target"/>（#547）：載入到根表頭的各層（上層要可讀）、逐層授權。
+    /// 任一層不存在、停用或沒有權限回 null（fail closed）。讀者關卡、查表、預設值鏈與報表目錄共用這一份。
+    /// </summary>
+    public static async Task<DetailAccess?> AuthorizedAsync(
+        Module target, IModuleRepository modules, IDynamicAccessGuard guard, PermissionAction action, CancellationToken ct)
+    {
+        if (await OfAsync(target, async k => await modules.GetByKeyAsync(k, includeChildren: true, ct) is { } m && m.IsReadable() ? m : null) is not { } chain)
+            return null;
+        return await chain.AuthorizeAsync(
+            async m => (await guard.AuthorizeAsync(m, action, ct)).Permissions,
+            async (parent, m) => (await guard.AuthorizeDetailAsync(parent, m, action, ct)).Permissions) is { } layers
+            ? new DetailAccess(chain, layers) : null;
+    }
+}
+
+/// <summary>逐層授權過的一條（<see cref="DetailChain.AuthorizedAsync"/>）：欄位看目標那一層，列的範圍逐層連回未刪除的根表頭。</summary>
+public sealed record DetailAccess(DetailChain Chain, IReadOnlyList<EffectivePermissions> Layers)
+{
+    /// <summary>目標那一層的權限（動作與欄位）。它的 <see cref="EffectivePermissions.Records"/> 以根表頭表達，套在列上要用 <see cref="Rows"/>。</summary>
+    public EffectivePermissions Perms => Layers[^1];
+
+    /// <summary>套在目標記錄上的範圍（<see cref="DetailChain.RowsOf"/>）；目標是表頭時就是它自己的範圍。</summary>
+    public RecordScope Rows { get; } = Chain.RowsOf(Layers);
 }

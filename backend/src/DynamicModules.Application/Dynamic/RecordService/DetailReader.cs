@@ -1,5 +1,5 @@
-using System.Globalization;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Authorization;
@@ -10,30 +10,33 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.RecordService;
 
 /// <summary>表頭回應裡的明細（已定決策 3）：每個啟用中明細模組的未刪除列，依 Id 遞增，照明細模組的權限過濾欄位。</summary>
-public class DetailReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceResolver resolver,
+public class DetailReader(IModuleRepository modules, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ITraceTotalRepository traceTotals, TraceService.TraceTotalActivity traceActivity,
     Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time, AllocationService.DueMarks dueMarks,
     WorkflowService.StateEditGate stateEdit, ScaleFromResolver scales, PlanService.PlanOutputText planOutputs)
 {
+    /// <param name="header">表頭；讀者讀的（經 <see cref="IRecordGate"/> 的視圖）或寫入者剛寫的（<see cref="IRecordGate.Written"/>）。明細從它的視圖往下開，範圍跟著它。</param>
+    /// <param name="action">授權明細用的動作：讀取是 Read，新增、修改的回應是 Add、Edit。</param>
     /// <param name="permissionsOf">給了就用它算每個明細模組的權限，不經過 guard（簽核人的臨時讀取權，設計 §10.1）。</param>
     /// <param name="referenceAccess">給了就用它判斷被參照模組能不能顯示標題（簽核人的臨時讀取，設計 §10.1）。</param>
     /// <param name="loss">讀取（Read）時給：明細或子表列因上層當下不在範圍內被排除就記在這裡，呼叫端據此不回不完整的內容（#539 修正第三輪）。</param>
     /// <returns>表頭沒有啟用中的明細模組時回 null（回應省略 details）。</returns>
     /// <remarks>
     /// 讀取（Read）時明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）：表頭判斷完範圍、再讀明細之間表頭移出範圍，
-    /// 明細就不輸出。新增、修改回應的是寫入者自己剛寫的內容（可能還沒存檔），照舊讀。臨時讀取權的範圍是全部，查到的和不帶範圍相同。
+    /// 明細就不輸出。新增、修改回應的是寫入者自己剛寫的內容（可能還沒存檔），不套範圍。臨時讀取權的範圍是全部，只確認上層未刪除。
     /// </remarks>
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<DynamicRecordResponse>>?> ReadAsync(
-        Module parent, Record parentRecord, PermissionAction action, CancellationToken ct,
+        VisibleRecord header, PermissionAction action, CancellationToken ct,
         Func<Module, Task<EffectivePermissions?>>? permissionsOf = null,
         Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = null, ScopeLoss? loss = null)
     {
+        var parent = header.View.Module;
         var children = await DetailWriter.ReadableDetailModulesAsync(modules, parent, ct);
         if (children.Count == 0) return null;
         // 明細模組沒有自己的狀態機：直接以明細當入口時看不到表頭，人工輸入一律關閉（fail closed）
-        var locked = ModuleRelations.IsDetail(parent) || await stateEdit.LockedAsync(parent, parentRecord, ct);
+        var locked = ModuleRelations.IsDetail(parent) || await stateEdit.LockedAsync(parent, header.SourceRow, ct);
         var level = new Level(action, locked, permissionsOf, referenceAccess, loss ?? new ScopeLoss());
-        return (await LevelAsync(parent, [parentRecord], children, level, null, ct))[parentRecord.Id];
+        return (await LevelAsync(header.View, [header], children, level, ct))[header.Id];
     }
 
     /// <summary>整個讀取共用的輸入；<paramref name="StateLocked"/> 是最上層表頭對讀者是否被狀態的可修改群組鎖住（gr1 設計 §6），只算一次。</summary>
@@ -42,26 +45,27 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
 
     /// <summary>
     /// 一層的明細：<paramref name="parents"/> 全部一起處理，每個明細模組只授權、查詢一次，子表的次數不隨明細列數成長（#589）。
-    /// 回傳每個上層列自己的明細。<paramref name="parentScope"/> 是上一層明細列讀取時套的範圍；最上層是 null，由明細權限依表頭取。
+    /// 回傳每個上層列自己的明細。<paramref name="parentView"/> 是讀上層列用的視圖，這一層從它往下開。
     /// </summary>
     private async Task<Dictionary<long, Dictionary<string, IReadOnlyList<DynamicRecordResponse>>>> LevelAsync(
-        Module parent, IReadOnlyList<Record> parents, IReadOnlyList<Module> children, Level level, RecordScope? parentScope, CancellationToken ct)
+        IModuleView parentView, IReadOnlyList<VisibleRecord> parents, IReadOnlyList<Module> children, Level level, CancellationToken ct)
     {
+        var parent = parentView.Module;
         var result = parents.ToDictionary(x => x.Id, _ => new Dictionary<string, IReadOnlyList<DynamicRecordResponse>>());
-        var parentValues = parents.ToDictionary(x => x.Id, x => RecordValueProcessor.Parse(x.ValuesJson));
+        var parentValues = parents.ToDictionary(x => x.Id, x => RecordValueProcessor.Parse(x.SourceRow.ValuesJson));
         foreach (var child in children)
         {
             var p = level.PermissionsOf is not null
                 ? await level.PermissionsOf(child)
                 : (await guard.AuthorizeDetailAsync(parent, child, level.Action, ct)).Permissions;
             if (p is null) continue;
-            var parentField = ModuleRelations.DetailFieldOf(child)!;
-            var rowsScope = (parentScope ?? p.RowsScope(parent)).UnderParent(parentField);
-            var keys = KeysOf(parents);
-            // 單一上層照舊用單鍵查詢
-            var (rows, owners) = Split(level.Action != PermissionAction.Read ? await MatchesAsync(parentField, keys, ct)
-                : keys is [var scoped] ? As(scoped, level.Loss.Rows(await records.ListByRefInScopeAsync(parentField.Id, scoped, rowsScope, ct)))
-                : level.Loss.Rows(await records.ListByRefKeysInScopeAsync(parentField.Id, keys, rowsScope, ct)));
+            var view = parentView.Child(child, p);
+            var found = await view.ByParentsAsync(parents.Select(x => x.Id).ToList(), ct);
+            level.Loss.Note(found.AnyOutside);
+            // 每列所屬的上層列照索引命中的鍵，不看保存值（和逐列單鍵查詢的歸屬相同）
+            var owners = found.Rows.ToDictionary(x => x.Row.Id, x => x.ParentId);
+            var seen = found.Rows.Select(x => x.Row).ToList();
+            var rows = seen.Select(x => x.SourceRow).ToList();
             var refs = level.ReferenceAccess is null
                 ? await resolver.ResolveAsync(child, p, rows, ct)
                 : await resolver.ResolveAsync(child, p, rows, level.ReferenceAccess, ct);
@@ -69,15 +73,15 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
                 r => level.StateLocked || parent.Workflow?.IsLocked(parentValues[owners[r.Id]]) == true, ct);
             var ruleReadOnly = manual is not null && manual.Values.Any(m => m.Count > 0) ? await RuleReadOnlyAsync(child, ct) : null;
             var due = await dueMarks.ForAsync(child, rows, p.HiddenFieldIds, ct);
-            var responses = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
-                with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r, manual[r.Id]), DueState = due.GetValueOrDefault(r.Id) }).ToList();
+            var responses = seen.Select(r => r.ToResponse(refs.GetValueOrDefault(r.Id))
+                with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r.SourceRow, manual[r.Id]), DueState = due.GetValueOrDefault(r.Id) }).ToList();
             if (child.PlanKey is not null) responses = [.. await planOutputs.ApplyAsync(child, p, rows, responses, ct)];
             responses = await scales.WithAmountScalesAsync(child, rows, responses, r => parentValues[owners[r.Id]], ct);
             // 子表（s2g5 C-05）：明細列帶回自己的子表列；授權同表頭（guard 往上找到最上層表頭），表頭本身是明細時不再往下
             if (rows.Count > 0 && !ModuleRelations.IsDetail(parent)
                 && await DetailWriter.ReadableDetailModulesAsync(modules, child, ct) is { Count: > 0 } subs)
             {
-                var nested = await LevelAsync(child, rows, subs, level, rowsScope, ct);
+                var nested = await LevelAsync(view, seen, subs, level, ct);
                 for (var i = 0; i < rows.Count; i++) responses[i] = responses[i] with { Details = nested[rows[i].Id] };
             }
             var byParent = rows.Select((r, i) => (Parent: owners[r.Id], Response: responses[i])).ToLookup(x => x.Parent, x => x.Response);
@@ -85,18 +89,6 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
         }
         return result;
     }
-
-    private static List<string> KeysOf(IReadOnlyList<Record> parents) => parents.Select(x => x.Id.ToString(CultureInfo.InvariantCulture)).ToList();
-
-    /// <summary>指向這些上層列的明細列（不套範圍；寫入回應與編輯等級用）。</summary>
-    private async Task<IReadOnlyList<RefMatch>> MatchesAsync(Field parentField, List<string> keys, CancellationToken ct) =>
-        keys is [var only] ? As(only, await records.ListByRefAsync(parentField.Id, only, ct)) : await records.ListByRefKeyMatchesAsync(parentField.Id, keys, ct);
-
-    private static List<RefMatch> As(string key, IReadOnlyList<Record> rows) => rows.Select(r => new RefMatch(r, key)).ToList();
-
-    /// <summary>明細列，與每列所屬的上層列 Id：照索引命中的鍵，不看保存值（和逐列單鍵查詢的歸屬相同）。</summary>
-    private static (List<Record> Rows, Dictionary<long, long> Owners) Split(IReadOnlyList<RefMatch> matches) =>
-        (matches.Select(m => m.Record).ToList(), matches.ToDictionary(m => m.Record.Id, m => long.Parse(m.RefKey, CultureInfo.InvariantCulture)));
 
     /// <summary>規則唯讀（審查建議 4）：每一列以它的保存值算規則，被唯讀的履約欄位不開放，同人工輸入寫入路徑。</summary>
     private async Task<Func<Record, IReadOnlyList<string>, IReadOnlyList<string>>> RuleReadOnlyAsync(Module child, CancellationToken ct)
@@ -138,19 +130,23 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
     /// 目前使用者以修改權看這筆表頭，明細（含子表）有沒有任何一格可人工改的履約欄位：和 <see cref="ReadAsync"/> 帶回的 manualTraceFields
     /// 同一份判斷（逐列適用條件、規則唯讀），給編輯等級用（fl1 第四次複審 M6）。表頭唯讀狀態、不在可修改群組時一律 false。
     /// </summary>
-    public async Task<bool> ManualTraceOpenAsync(Module parent, Record parentRecord, CancellationToken ct) =>
-        await ManualTraceOpenAsync(parent, [parentRecord],
-            ModuleRelations.IsDetail(parent) || await stateEdit.LockedAsync(parent, parentRecord, ct), ct);
+    /// <param name="header">呼叫端已確認在修改範圍內的表頭（<see cref="IRecordGate.Written"/>，明細不另外套範圍）。只回能不能，不交出列。</param>
+    public async Task<bool> ManualTraceOpenAsync(VisibleRecord header, CancellationToken ct) =>
+        await ManualTraceOpenAsync(header.View, [header],
+            ModuleRelations.IsDetail(header.View.Module) || await stateEdit.LockedAsync(header.View.Module, header.SourceRow, ct), ct);
 
     /// <summary>一層一起判斷，查詢次數不隨上層列數成長（#589）。</summary>
-    private async Task<bool> ManualTraceOpenAsync(Module parent, IReadOnlyList<Record> parents, bool stateLocked, CancellationToken ct)
+    private async Task<bool> ManualTraceOpenAsync(IModuleView parentView, IReadOnlyList<VisibleRecord> parents, bool stateLocked, CancellationToken ct)
     {
+        var parent = parentView.Module;
         foreach (var child in await DetailWriter.ReadableDetailModulesAsync(modules, parent, ct))
         {
             if ((await guard.AuthorizeDetailAsync(parent, child, PermissionAction.Edit, ct)).Permissions is not { } p) continue;
-            var parentField = ModuleRelations.DetailFieldOf(child)!;
-            var (rows, owners) = Split(await MatchesAsync(parentField, KeysOf(parents), ct));
-            var parentValues = parents.ToDictionary(x => x.Id, x => RecordValueProcessor.Parse(x.ValuesJson));
+            var view = parentView.Child(child, p);
+            var found = (await view.ByParentsAsync(parents.Select(x => x.Id).ToList(), ct)).Rows;
+            var owners = found.ToDictionary(x => x.Row.Id, x => x.ParentId);
+            var rows = found.Select(x => x.Row.SourceRow).ToList();
+            var parentValues = parents.ToDictionary(x => x.Id, x => RecordValueProcessor.Parse(x.SourceRow.ValuesJson));
             if (await ManualTraceFieldsAsync(child, p, rows,
                     r => stateLocked || parent.Workflow?.IsLocked(parentValues[owners[r.Id]]) == true, ct) is { } manual
                 && manual.Values.Any(m => m.Count > 0))
@@ -160,7 +156,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             }
             if (rows.Count > 0 && !ModuleRelations.IsDetail(parent)
                 && (await DetailWriter.ReadableDetailModulesAsync(modules, child, ct)).Count > 0
-                && await ManualTraceOpenAsync(child, rows, stateLocked, ct)) return true;
+                && await ManualTraceOpenAsync(view, found.Select(x => x.Row).ToList(), stateLocked, ct)) return true;
         }
         return false;
     }

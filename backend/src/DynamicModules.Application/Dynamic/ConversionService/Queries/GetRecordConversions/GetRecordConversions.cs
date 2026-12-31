@@ -16,7 +16,7 @@ public record GetRecordConversionsRequest(long RecordId) : IRequest<ServiceResul
 
 /// <summary>這張來源記錄可以做的轉換（只列啟用中的定義）、每個來源明細列的已轉量與剩餘量，以及已轉出的目標單據。</summary>
 public class GetRecordConversionsHandler(
-    IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ConversionLedger ledger,
+    IConversionRepository conversions, IModuleRepository modules, IDynamicAccessGuard guard, ConversionLedger ledger,
     ConversionValidator validator, ConversionLineFilter filter, IntegrationConversionGate integrationGate,
     TraceService.FulfillsOffset fulfills, ConversionGrouper grouper, Common.Localization.IMessageCatalog messages, RequestLocale locale, IRecordGate gate)
     : IRequestHandler<GetRecordConversionsRequest, ServiceResult>
@@ -27,8 +27,8 @@ public class GetRecordConversionsHandler(
     public async Task<ServiceResult> Handle(GetRecordConversionsRequest request, CancellationToken ct)
     {
         // 看不到這筆就和不存在相同（#15）
-        if (await RecordReadGate.ReadAsync(request.RecordId, records, modules, guard, ct) is not { } seen) return RecordReadGate.NotFound();
-        var (record, source, perms) = seen;
+        if (await gate.FindAsync(request.RecordId, ct) is not { } seen) return RecordReadGate.NotFound();
+        var (record, source, perms) = (seen.SourceRow, seen.View.Module, seen.Perms);
 
         var sourceValues = RecordValueProcessor.Parse(record.ValuesJson);
         var result = new List<ConversionAvailability>();

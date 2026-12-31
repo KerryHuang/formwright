@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
 
@@ -93,6 +94,10 @@ public static class RecordMapper
 {
     public static readonly MessageRef ModuleNotFound = MessageRef.Of(MessageText.ModuleNotAvailable);
     public static readonly MessageRef RecordNotFound = MessageRef.Of(MessageText.RecordNotFound);
+
+    /// <summary>讀者看得到的記錄（<see cref="IRecordGate"/>）組成回應：模組與權限取自它的視圖，不能另外指定。</summary>
+    public static DynamicRecordResponse ToResponse(this VisibleRecord r, IReadOnlyDictionary<string, ReferenceInfo>? references = null) =>
+        r.SourceRow.ToResponse(r.View.Module.Key, r.Perms, r.View.Module, references);
 
     /// <summary>白名單：values 只留模組內且使用者看得到的欄位；Module 沒載入欄位時結果為空（fail-closed）。</summary>
     public static DynamicRecordResponse ToResponse(this Record r, string moduleKey, EffectivePermissions p, Module module,

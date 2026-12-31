@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
@@ -113,6 +115,8 @@ public class SubLineReadCostTests : DesignerTestBase
         var sp = scope.ServiceProvider;
         var module = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(Head, true, default))!;
         var record = (await sp.GetRequiredService<IRecordRepository>().GetAsync(head, default))!;
-        (await sp.GetRequiredService<DetailReader>().ManualTraceOpenAsync(module, record, default)).Should().BeFalse("沒有履約欄位");
+        var edit = (await sp.GetRequiredService<IDynamicAccessGuard>().AuthorizeAsync(module, PermissionAction.Edit, default)).Permissions!;
+        var written = sp.GetRequiredService<IRecordGate>().Written(module, edit, record);
+        (await sp.GetRequiredService<DetailReader>().ManualTraceOpenAsync(written, default)).Should().BeFalse("沒有履約欄位");
     }
 }

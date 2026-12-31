@@ -99,6 +99,9 @@ public class ReportBenchmarkTests(ITestOutputHelper output)
             new Dictionary<string, object> { [link.Key] = m.Id, [qty.Key] = 2, [warehouse.Key] = $"W{rnd.Next(5)}" }))).ToList();
         db.Context.AddRange(kids);
         await db.Context.SaveChangesAsync();
+        // 明細列靠關係欄位的索引連回表頭（正式寫入一律有）
+        db.Context.AddRange(kids.Select((k, i) => new RecordIndex { RecordId = k.Id, FieldId = link.Id, RefKey = mains[i / ChildPerMain].Id.ToString() }));
+        await db.Context.SaveChangesAsync();
         db.Context.ChangeTracker.Clear();
         seed.Stop();
         output.WriteLine($"寫入 {MainCount} 筆主記錄、{MainCount * ChildPerMain} 筆子記錄：{seed.Elapsed.TotalSeconds:F1} s");

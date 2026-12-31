@@ -34,7 +34,7 @@ public static class RecordQueryBuilder
         }
         if (errors.Count > 0) return null;
         // 只看我負責的（H-09）：群組範圍再和本人範圍的主體判斷取交集
-        var scope = mineOnly ? perms.RowsScope(module).And(perms.Mine) : perms.RowsScope(module);
+        var scope = mineOnly ? perms.HeaderScope(module).And(perms.Mine) : perms.HeaderScope(module);
         return new RecordQuery(module.Id, filter, sorts, keyword, today, page, size, scope, approvalFilter, originId);
     }
 

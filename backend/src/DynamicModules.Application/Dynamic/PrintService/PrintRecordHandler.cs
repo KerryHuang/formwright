@@ -3,6 +3,7 @@ using System.Net;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.Display;
 using DynamicModules.Application.Dynamic.PermissionService;
 using DynamicModules.Application.Dynamic.RecordService;
@@ -21,7 +22,7 @@ namespace DynamicModules.Application.Dynamic.PrintService;
 /// Closed 模組可以列印（資料唯讀不影響讀取）。
 /// </summary>
 public class PrintRecordHandler(
-    IModuleRepository modules, IRecordRepository records, IPrintTemplateRepository templates, IDynamicAccessGuard guard,
+    IModuleRepository modules, IRecordGate gate, IPrintTemplateRepository templates, IDynamicAccessGuard guard,
     ReferenceResolver resolver, IPermissionRepository permissions, IBusinessTime time, ApprovalService.ApprovalReadGrant grant,
     PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ScaleFromResolver scaleFrom,
     ISystemSettingRepository settings, PlanService.PlanOutputText planOutputs)
@@ -29,25 +30,24 @@ public class PrintRecordHandler(
 {
     public async Task<ServiceResult> Handle(PrintRecordRequest request, CancellationToken ct)
     {
-        if (await RecordReadGate.LoadAsync(request.RecordId, records, modules, ct) is not { } loaded) return RecordReadGate.NotFound();
-        var (record, module) = loaded;
+        if (await gate.LocateAsync(request.RecordId, ct) is not { } located) return RecordReadGate.NotFound();
+        var module = located.Module;
         // Read 與 PrintExport 缺一不可（被撤銷 Read 就不能靠列印取得資料）；兩者的資料範圍可能不同（共用主檔逐動作範圍），要同時符合
-        var (normal, seen, relaxed, denied) = await NormalPathAsync(module!, record, ct);
-        (EffectivePermissions? Permissions, ServiceResult? Denied) perms = (normal, denied);
+        var (normal, seen, relaxed, denied) = await NormalPathAsync(located, ct);
         var granted = normal is null;
         if (granted)
         {
             // 簽核人的臨時讀取（簽核設計 §10.1）：這一筆 open 待簽的可動作者，以臨時讀取的權限輸出；都不成立回一般路徑的拒絕
-            if (await grant.ForRecordAsync(module!, record, ct) is not { } g) return perms.Denied!;
+            if (await grant.ForRecordAsync(module, located.SourceRow, ct) is not { } g) return denied!;
             // 臨時讀取只輸出授權成立時的版本（#539 修正第一輪）：授權判斷之後版本變了就當讀不到
-            if (await records.SameVersionAsync(record, ct) is not { } current) return RecordReadGate.NotFound();
-            (perms, record) = ((g, null), current);
+            if (await gate.With(module, g).SameVersionAsync(located, ct) is not { } current) return RecordReadGate.NotFound();
+            (normal, seen) = (g, current);
         }
         // 一般路徑輸出範圍判斷那一次查詢讀到的值（#539）
-        else record = seen!;
-        var effective = perms.Permissions!;
+        var (effective, header) = (normal!, seen!);
+        var record = header.SourceRow;
 
-        var template = await templates.GetAsync(module!.Id, request.TemplateKey, ct);
+        var template = await templates.GetAsync(module.Id, request.TemplateKey, ct);
         if (template is not { Active: true }) return ServiceResult.NotFound(PrintTemplateRules.NotFound);
 
         var lc = requestLocale.For(request.Locale);
@@ -96,11 +96,12 @@ public class PrintRecordHandler(
         // 明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）：一般路徑是表頭的 Read∩PrintExport 範圍，
         // 子表再經上一層明細列；臨時讀取的範圍是全部
         async Task<List<PrintRow>> RowsAsync((Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible) loop, long holderId,
-            Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested, RecordScope holderScope)
+            Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested, IModuleView holder)
         {
-            var link = ModuleRelations.DetailFieldOf(loop.Module)!;
-            var rowsScope = holderScope.UnderParent(link);
-            var rows = loss.Rows(await records.ListByRefInScopeAsync(link.Id, holderId.ToString(), rowsScope, ct));
+            var view = holder.Child(loop.Module, loop.Perms);
+            var found = await view.ByParentsAsync([holderId], ct);
+            loss.Note(found.AnyOutside);
+            var rows = found.Rows.Select(x => x.Row.SourceRow).ToList();
             var rowRefs = await resolver.ResolveAsync(loop.Module, loop.Perms, rows, ct);
             var composed = await planOutputs.ForAsync(loop.Module, loop.Perms, rows, ct, lc);
             var result = new List<PrintRow>();
@@ -111,7 +112,7 @@ public class PrintRecordHandler(
                 var scales = await ScalesAsync(loop.Module, loop.Visible, values, headerValues, ct);
                 var children = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
                 // 公司名稱與 Logo 是全站的值，放在迴圈裡每一列都一樣
-                foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, [], rowsScope);
+                foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, [], view);
                 result.Add(new PrintRow(key => key is "_logo" or "_siteName" ? Header(key) : ValueOf(loop.Visible, key, values, shown, display, userNames, scales), key => children.GetValueOrDefault(key) ?? []));
             }
             return result;
@@ -124,7 +125,7 @@ public class PrintRecordHandler(
             var nested = new Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)>(StringComparer.Ordinal);
             foreach (var subKey in placeholders.Parents.Where(x => x.Value == moduleKey).Select(x => x.Key))
                 if (await LoopModuleAsync(line.Module, subKey) is { } sub) nested[subKey] = sub;
-            loops[moduleKey] = await RowsAsync(line, record.Id, nested, effective.Records);
+            loops[moduleKey] = await RowsAsync(line, record.Id, nested, header.View);
         }
 
         // 以最終輸出為準：展開後再淨化一次（縱深防禦，即使展開拼出了奇怪的結構也只會輸出白名單內的東西）
@@ -135,17 +136,18 @@ public class PrintRecordHandler(
         // 明細迴圈都讀完之後再確認一次（#539 修正第二輪，同單筆讀取）：不成立就不輸出已組好的文件、當讀不到
         if (granted ? await grant.ForRecordAsync(module, record, ct) is null : relaxed && !await grant.StillOpenActorAsync(record, ct))
             return RecordReadGate.NotFound();
-        if (loss.Lost || !await records.StillReadableAsync(record, effective.Records, granted || relaxed, ct)) return RecordReadGate.NotFound();
+        if (loss.Lost || !await header.View.StillReadableAsync(header, granted || relaxed, ct)) return RecordReadGate.NotFound();
         var title = WebUtility.HtmlEncode(template.NameI18n.Resolve(lc));
         return ServiceResult.Success(new PrintedDocument(PrintDocument.Wrap(title, html, locale, hasLogo), PrintDocument.HeaderCsp(hasLogo)));
     }
 
     /// <summary>一般路徑：通過時回權限與範圍判斷那一次查詢讀到的記錄（#539），以及彙總有沒有因可動作者放寬（#171，輸出後要再確認依據）。</summary>
-    private async Task<(EffectivePermissions? Permissions, Record? Seen, bool Relaxed, ServiceResult? Denied)> NormalPathAsync(Module module, Record record, CancellationToken ct)
+    private async Task<(EffectivePermissions? Permissions, VisibleRecord? Seen, bool Relaxed, ServiceResult? Denied)> NormalPathAsync(LocatedRecord located, CancellationToken ct)
     {
+        var (module, record) = (located.Module, located.SourceRow);
         // 沒有 Read 或範圍外：看不到這筆，和不存在相同（#15）；看得到但沒有列印權限才回 403
         var readPerms = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        if (readPerms is null || !await records.InScopeAsync(readPerms, record, ct)) return (null, null, false, RecordReadGate.NotFound());
+        if (readPerms is null || !await gate.With(module, readPerms).InScopeAsync(located, ct)) return (null, null, false, RecordReadGate.NotFound());
         var printAccess = await guard.AuthorizeAsync(module, PermissionAction.PrintExport, ct);
         if (printAccess.Permissions is not { } printPerms) return (null, null, false, printAccess.Denied!);
         // 可動作者的彙總照臨時讀取的來源檢查（#171）；兩個動作各自放寬後再取交集，列印軸的金額權限照舊
@@ -153,7 +155,7 @@ public class PrintRecordHandler(
             await grant.WithRollupsAsync(module, record, printPerms, PermissionAction.PrintExport, ct));
         var perms = readWide.Within(printWide);
         var relaxed = !ReferenceEquals(readWide, readPerms) || !ReferenceEquals(printWide, printPerms);
-        return await records.ReadInScopeAsync(perms, record, ct) is { } seen
+        return await gate.With(module, perms).ReadAsync(located, ct) is { } seen
             ? (perms, seen, relaxed, null)
             : (null, null, false, ServiceResult.NotFound(RecordMapper.RecordNotFound));
     }

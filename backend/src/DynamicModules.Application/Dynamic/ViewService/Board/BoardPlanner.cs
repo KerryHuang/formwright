@@ -6,6 +6,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -35,7 +36,7 @@ public sealed record BoardSource(
 /// 權限一律 fail closed：讀不到權限回守衛的拒絕；卡片值與清單同一套解析（欄位權限、金額遮罩、資料範圍、參照標題）。
 /// </summary>
 public sealed class BoardPlanner(
-    IModuleRepository modules, IRecordRepository records, IRecordReadSnapshot snapshot, IListViewRepository views, FieldTypeRegistry registry, IBusinessTime time,
+    IModuleRepository modules, IRecordGate gate, IRecordReadSnapshot snapshot, IListViewRepository views, FieldTypeRegistry registry, IBusinessTime time,
     IDynamicAccessGuard guard, ReferenceResolver resolver, IAccountRepository accounts, IPolicyReader policies, WorkflowEnforcer workflow,
     ICurrentUser user, IMessageCatalog messages, RequestLocale locale, ConditionViewerSource viewers, ScaleFromResolver scales)
 {
@@ -52,9 +53,12 @@ public sealed class BoardPlanner(
         ConditionNode Condition, bool Droppable, string? Reason, string? Message);
 
     public sealed record Plan(
-        Module Module, EffectivePermissions Perms, EffectivePermissions? EditPerms, RecordBoardConfig Config, Field GroupBy,
+        IModuleView View, EffectivePermissions Perms, EffectivePermissions? EditPerms, RecordBoardConfig Config, Field GroupBy,
         RecordQuery Query, int PageSize, IReadOnlyList<Column> Columns, IReadOnlyList<BoardTransition>? Transitions,
-        bool Truncated, int MaxColumns, bool CanEdit);
+        bool Truncated, int MaxColumns, bool CanEdit)
+    {
+        public Module Module => View.Module;
+    }
 
     public async Task<(Plan? Plan, ServiceResult? Failure)> PlanAsync(BoardSource source, CancellationToken ct)
     {
@@ -123,7 +127,8 @@ public sealed class BoardPlanner(
         var canEdit = module.IsWritable() && editPerms is not null && !editPerms.Frozen.ContainsKey(groupBy.Id)
             && RecordValueProcessor.WritablePredicate(module, null, editPerms, registry, new HashSet<string>(), time.Today)(groupBy);
 
-        var counts = await records.GroupCountAsync(query, groupBy, ct);
+        var visible = gate.With(module, perms);
+        var counts = await visible.GroupCountAsync(query, groupBy, ct);
         var countOf = counts.Where(c => c.Key is not null).GroupBy(c => c.Key!).ToDictionary(g => g.Key, g => g.Sum(x => x.Count), StringComparer.Ordinal);
         var empty = counts.Where(c => c.Key is null).Sum(c => c.Count);
 
@@ -172,7 +177,7 @@ public sealed class BoardPlanner(
             columns.Add(new Column(OtherKey, KindOther, null, null, null, null, false, otherTotal, condition, false, BoardReasons.ReadOnly, null));
         }
 
-        return (new Plan(module, perms, editPerms, config, groupBy, query, pageSize, columns, transitions, truncated, maxColumns, canEdit), null);
+        return (new Plan(visible, perms, editPerms, config, groupBy, query, pageSize, columns, transitions, truncated, maxColumns, canEdit), null);
     }
 
     /// <summary>
@@ -192,11 +197,12 @@ public sealed class BoardPlanner(
             var v = await ColumnVersionAsync(plan, filter, ct);
             // 帶來的版本和快照裡的不同：位移式的這一頁接不上上一頁，改讀第一頁並標 Reset（審查 r1 必修 4）
             var (p, changed) = expectedVersion is null || string.Equals(v, expectedVersion, StringComparison.Ordinal) ? (page, false) : (1, true);
-            var (rows, count) = await records.QueryAsync(plan.Query with { Filter = filter, Page = p, Size = plan.PageSize }, ct);
+            var (rows, count) = await plan.View.PageAsync(plan.Query with { Filter = filter, Page = p, Size = plan.PageSize }, ct);
             return (rows, count, v, changed, p);
         }, ct);
         page = read;
-        var refs = await resolver.ResolveAsync(plan.Module, plan.Perms, items, ct);
+        var source = items.Select(r => r.SourceRow).ToList();
+        var refs = await resolver.ResolveAsync(plan.Module, plan.Perms, source, ct);
         var userIds = await modules.ListUserIdsAsync(ct);
         var keep = new HashSet<string>(StringComparer.Ordinal) { plan.GroupBy.Key };
         var fields = plan.Module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
@@ -205,21 +211,21 @@ public sealed class BoardPlanner(
 
         // 修改範圍一律經 SQL 判斷（主控決定 T-02），一次查完這頁
         var editable = plan.EditPerms is { } editPerms
-            ? await records.ListVisibleIdsAsync(plan.Module.Id, items.Select(r => r.Id).ToList(), editPerms.Records, ct)
+            ? await gate.With(plan.Module, editPerms).InScopeIdsAsync(items.Select(r => r.Id).ToList(), ct)
             : new HashSet<long>();
         var cards = new List<BoardCard>();
         foreach (var r in items)
         {
-            var full = r.ToResponse(plan.Module.Key, plan.Perms, plan.Module, refs.GetValueOrDefault(r.Id));
+            var full = r.ToResponse(refs.GetValueOrDefault(r.Id));
             var trimmed = full with
             {
                 Values = full.Values.Where(kv => keep.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value),
                 References = full.References.Where(kv => keep.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)
             };
-            cards.Add(new BoardCard(trimmed, CanMove(plan, column, r, userIds, editable)));
+            cards.Add(new BoardCard(trimmed, CanMove(plan, column, r.SourceRow, userIds, editable)));
         }
         // 金額位數（#532）只列卡片留下的欄位，整欄一批解
-        var amounts = await scales.AmountScalesAsync(plan.Module, [.. items.Select((r, i) =>
+        var amounts = await scales.AmountScalesAsync(plan.Module, [.. source.Select((r, i) =>
             new ScaleFromResolver.AmountRow(RecordValueProcessor.Parse(r.ValuesJson), null, cards[i].Record.Values))], ct);
         for (var i = 0; i < cards.Count; i++)
             if (amounts[i] is { } found) cards[i] = cards[i] with { Record = cards[i].Record with { AmountScales = found } };
@@ -230,7 +236,7 @@ public sealed class BoardPlanner(
     /// <summary>欄版本 = 資料摘要加簽核條件：換了簽核篩選，即使筆數、Id 總和、最後異動時間剛好相同，版本也不同（#503 審查）。</summary>
     private async Task<string> ColumnVersionAsync(Plan plan, ConditionNode filter, CancellationToken ct)
     {
-        var v = await records.VersionAsync(plan.Query with { Filter = filter }, ct);
+        var v = await plan.View.VersionAsync(plan.Query with { Filter = filter }, ct);
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{v.Count}|{v.IdSum}|{v.LastModified}|{plan.Query.Approval}")));
         return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
     }

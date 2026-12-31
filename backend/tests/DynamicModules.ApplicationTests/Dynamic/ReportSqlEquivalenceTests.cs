@@ -96,7 +96,8 @@ public class ReportSqlEquivalenceTests : ReportTestBase
         var id = await Insert(module, owner, values);
         var m = (await Svc<IModuleRepository>().GetByKeyAsync(module, true, CancellationToken.None))!;
         var record = await Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().SingleAsync(r => r.Id == id);
-        var rows = RecordIndexer.Build(m, RecordValueProcessor.Parse(record.ValuesJson), Svc<FieldTypeRegistry>());
+        var rows = RecordIndexer.Build(m, RecordValueProcessor.Parse(record.ValuesJson), Svc<FieldTypeRegistry>())
+            .Where(i => i.FieldId != LinkField.Id).ToList(); // 明細關係欄位的索引 Insert 已經補了
         foreach (var row in rows) row.RecordId = id;
         Db.Context.AddRange(rows);
         await Db.Context.SaveChangesAsync();

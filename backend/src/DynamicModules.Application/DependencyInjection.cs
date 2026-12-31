@@ -220,6 +220,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.References.FromUserSync>();
         services.AddScoped<Dynamic.RecordService.DetailWriter>();
         services.AddScoped<Dynamic.RecordService.DetailReader>();
+        services.AddScoped<Dynamic.RecordService.RecordComposer>();
         services.AddScoped<Dynamic.RecordService.RecordHistoryWriter>();
         services.AddScoped<Dynamic.Rollups.FrozenRecordsLoader>();
         services.AddScoped<Dynamic.Rollups.RollupRecalc>();

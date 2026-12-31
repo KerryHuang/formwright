@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
@@ -20,7 +21,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 /// </summary>
 public sealed class RecordEditAccess(
     PeriodLockService.PeriodLockGuard periodLock, WorkflowService.StateEditGate stateEdit, WorkflowService.WorkflowEnforcer workflow,
-    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, IApprovalInstanceRepository approvals,
+    IModuleRepository modules, IRecordGate gate, IDynamicAccessGuard guard, IApprovalInstanceRepository approvals,
     ApprovalService.ApprovalLockService approvalLocks, References.ReferenceLockStage referenceLocks, LedgerService.LedgerGate ledgers,
     DetailReader details, FieldTypeRegistry registry, IBusinessTime time)
 {
@@ -36,7 +37,7 @@ public sealed class RecordEditAccess(
         if (granted || !perms.Can(PermissionAction.Edit)) return null;
         // 讀取範圍不代表修改範圍（逐動作範圍）：照修改入口的同一套授權與範圍重算（第四次複審 M4）
         if ((await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions is not { } edit
-            || !await records.InScopeAsync(edit, record, ct)) return None;
+            || !await gate.With(module, edit).InScopeAsync(new LocatedRecord(module, record), ct)) return None;
         // 整筆擋下所有修改的條件：模組關閉、分錄模組、簽核中、整單唯讀規則
         if (!module.IsWritable() || await ledgers.IsLedgerAsync(module, ct) || await approvals.GetPendingByRecordAsync(record.Id, ct) is not null) return None;
         var values = RecordValueProcessor.Parse(record.ValuesJson);
@@ -63,7 +64,7 @@ public sealed class RecordEditAccess(
         if (!groupLocked && wf?.IsCancelled(values) != true && fields.Any(f => annotations.Contains(f.Key) && CanWrite(f))) return Limited;
         // 已記帳、狀態不唯讀時明細既有列的履約手記（s2e §4.13，M6）；期間鎖定、可修改群組、簽核鎖住明細時不開
         if (frozen && !wfLocked && !periodLocked && !groupLocked && approvalLocked?.DetailRowsLocked != true
-            && await details.ManualTraceOpenAsync(module, record, ct)) return Limited;
+            && await details.ManualTraceOpenAsync(gate.Written(module, edit, record), ct)) return Limited;
         // 期間鎖定的單不能改狀態；轉移只算使用者能從選單做的（不需簽核、不進變更狀態）
         if (periodLocked || wf is null || fields.FirstOrDefault(f => f.Id == wf.StatusFieldId) is not { } status || !CanWrite(status)) return None;
         var from = wf.StateOf(values) ?? wf.InitialOptionId;

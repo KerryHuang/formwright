@@ -14,20 +14,20 @@ namespace DynamicModules.Application.Common.Security;
 public static class RecordScopeCheck
 {
     /// <summary>
-    /// 套在 <paramref name="module"/> 記錄上的範圍：明細模組的權限範圍是以表頭表達的（動作與範圍取表頭），經明細欄位回到表頭判斷；
-    /// 子表的中間層沒有記錄主體，主體條件不成立（fail closed，hr1b 已知限制）。
+    /// 表頭（非明細）模組的記錄範圍。明細模組的權限範圍是以根表頭表達的，要逐層連回未刪除的根表頭才能套在列上（#547），
+    /// 呼叫端改用 <see cref="DetailChain.AuthorizedAsync"/> 的 <see cref="DetailAccess.Rows"/>；拿明細模組來問一律當成一筆都沒有（fail closed）。
     /// </summary>
-    public static RecordScope RowsScope(this EffectivePermissions perms, Module module) =>
-        ModuleRelations.DetailFieldOf(module) is { } link ? perms.Records.ThroughParent(link) : perms.Records;
+    public static RecordScope HeaderScope(this EffectivePermissions perms, Module module) =>
+        ModuleRelations.IsDetail(module) ? RecordScope.None : perms.Records;
 
     public static async Task<bool> InScopeAsync(
         this IRecordRepository records, EffectivePermissions? perms, Module module, Record record, CancellationToken ct)
     {
         if (perms is null || record.ModuleId != module.Id) return false;
-        return await records.InScopeAsync(perms.RowsScope(module), record.ModuleId, record.Id, ct);
+        return await records.InScopeAsync(perms.HeaderScope(module), record.ModuleId, record.Id, ct);
     }
 
-    /// <summary>表頭（非明細）模組的記錄；明細列請用帶 <see cref="Module"/> 的多載。</summary>
+    /// <summary>表頭（非明細）模組的記錄；明細列用 <see cref="DetailAccess.Rows"/> 帶範圍判斷。</summary>
     public static Task<bool> InScopeAsync(this IRecordRepository records, EffectivePermissions? perms, Record record, CancellationToken ct) =>
         perms is null ? Task.FromResult(false) : records.InScopeAsync(perms.Records, record.ModuleId, record.Id, ct);
 
@@ -56,10 +56,10 @@ public static class RecordScopeCheck
     public static Task<Record?> ReadInScopeAsync(this IRecordRepository records, EffectivePermissions? perms, Record located, CancellationToken ct) =>
         perms is null ? Task.FromResult<Record?>(null) : records.ReadInScopeAsync(perms.Records, located, ct);
 
-    /// <summary>同上，範圍依 <paramref name="module"/> 取（明細經明細欄位回到表頭判斷）；記錄不屬於該模組回 null。</summary>
+    /// <summary>同上，另確認記錄屬於 <paramref name="module"/>；不屬於、或它是明細模組時回 null（<see cref="HeaderScope"/>）。</summary>
     public static Task<Record?> ReadInScopeAsync(
         this IRecordRepository records, EffectivePermissions? perms, Module module, Record located, CancellationToken ct) =>
-        perms is null || located.ModuleId != module.Id ? Task.FromResult<Record?>(null) : records.ReadInScopeAsync(perms.RowsScope(module), located, ct);
+        perms is null || located.ModuleId != module.Id ? Task.FromResult<Record?>(null) : records.ReadInScopeAsync(perms.HeaderScope(module), located, ct);
 
     /// <summary>
     /// 臨時讀取權（簽核設計 §10.1）放行後用（#539 修正第一輪）：重新讀一次（不追蹤、不看範圍），版本（RowVersion）和
@@ -89,16 +89,13 @@ public sealed class ScopeLoss
 {
     public bool Lost { get; private set; }
 
+    /// <summary>記下經關卡讀的明細有沒有被排除的列。</summary>
+    public void Note(bool anyOutside) => Lost |= anyOutside;
+
     /// <summary>記下一次明細查詢的結果，回範圍內的列。</summary>
     public IReadOnlyList<Record> Rows(ScopedRows scoped)
     {
         if (scoped.AnyOutside) Lost = true;
         return scoped.Rows;
-    }
-
-    public IReadOnlyList<RefMatch> Rows(ScopedMatches scoped)
-    {
-        if (scoped.AnyOutside) Lost = true;
-        return scoped.Matches;
     }
 }

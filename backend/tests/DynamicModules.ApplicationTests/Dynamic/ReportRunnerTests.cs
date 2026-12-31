@@ -10,6 +10,7 @@ using DynamicModules.Domain.Reports;
 using DynamicModules.Domain.ValueObjects;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Persistence.Dynamic.Dialects;
 using DynamicModules.Persistence.Repositories.Dynamic;
@@ -193,11 +194,13 @@ public abstract class ReportTestBase : DesignerTestBase
         row.StampCreated(owner, new DateTime(2026, 11, 4));
         Db.Context.Add(row);
         await Db.Context.SaveForTestsAsync();
-        if (FieldsFilterable)
+        // 直接寫表不經 CreateRecordHandler，索引要自己補：SQL 路徑才看得到這筆；明細列靠關係欄位的索引連回表頭（正式寫入一律有），沒有就讀不到
+        var withFields = (await Svc<IModuleRepository>().GetByKeyAsync(module, true, CancellationToken.None))!;
+        var link = ModuleRelations.DetailFieldOf(withFields)?.Id;
+        if (FieldsFilterable || link is not null)
         {
-            // 直接寫表不經 CreateRecordHandler，索引要自己補，SQL 路徑才看得到這筆
-            var withFields = (await Svc<IModuleRepository>().GetByKeyAsync(module, true, CancellationToken.None))!;
-            var rows = RecordIndexer.Build(withFields, RecordValueProcessor.Parse(json), Svc<FieldTypeRegistry>());
+            var rows = RecordIndexer.Build(withFields, RecordValueProcessor.Parse(json), Svc<FieldTypeRegistry>())
+                .Where(i => FieldsFilterable || i.FieldId == link).ToList();
             foreach (var index in rows) index.RecordId = row.Id;
             Db.Context.AddRange(rows);
             await Db.Context.SaveForTestsAsync();
@@ -728,7 +731,8 @@ public class ReportRunnerTests : ReportTestBase
     {
         await Arrange();
         Svc<ReportOptions>().MaxLoadRows = 2;
-        foreach (var a in new[] { 1m, 2m, 3m }) await Insert("order", "admin", (Amount, a));
+        var order = 0L;
+        foreach (var a in new[] { 1m, 2m, 3m }) order = await Insert("order", "admin", (Amount, a));
 
         var main = await Run(Def(measures: [M("sum", "sum", MainF(Amount))], filters: [F(MainF(Amount), "gte", 3)]));
 
@@ -737,7 +741,7 @@ public class ReportRunnerTests : ReportTestBase
         main.Message.Should().Contain("載入上限").And.NotContain("請縮小條件");
 
         Svc<ReportOptions>().MaxLoadRows = 3;
-        foreach (var q in new[] { 1, 2, 3, 4 }) await Insert("shipment", "admin", (Qty, q));
+        foreach (var q in new[] { 1, 2, 3, 4 }) await Insert("shipment", "admin", (LinkField, order), (Qty, q));
         var child = await Run(Def(Shipments, measures: [M("n", "countChild")]));
         child.State.Should().Be("tooMany");
         child.Message.Should().Contain("載入上限");
@@ -1469,7 +1473,8 @@ public class ReportRunnerSqlTests : ReportRunnerTests
     {
         await Arrange();
         Svc<ReportOptions>().MaxLoadRows = 2;
-        foreach (var a in new[] { 1m, 2m, 3m }) await Insert("order", "admin", (Amount, a));
+        var order = 0L;
+        foreach (var a in new[] { 1m, 2m, 3m }) order = await Insert("order", "admin", (Amount, a));
         var main = await Run(Def(measures: [M("sum", "sum", MainF(Amount))], filters: [F(MainF(Amount), "gte", 3)]));
         main.Engine.Should().Be("sql");
         main.State.Should().Be("ok", "SQL 聚合不載入記錄");
@@ -1477,7 +1482,7 @@ public class ReportRunnerSqlTests : ReportRunnerTests
 
         // 合併子模組仍走記憶體路徑；沒有主模組條件可縮小，照舊被載入上限擋下
         Svc<ReportOptions>().MaxLoadRows = 3;
-        foreach (var q in new[] { 1, 2, 3, 4 }) await Insert("shipment", "admin", (Qty, q));
+        foreach (var q in new[] { 1, 2, 3, 4 }) await Insert("shipment", "admin", (LinkField, order), (Qty, q));
         var child = await Run(Def(Shipments, measures: [M("n", "countChild")]));
         child.State.Should().Be("tooMany");
         child.Message.Should().Contain("載入上限");

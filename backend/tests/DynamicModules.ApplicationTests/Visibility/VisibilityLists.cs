@@ -18,6 +18,9 @@ internal static class VisibilityLists
     /// <summary>U0 凍結的待遷移基準（「種類:名稱」），之後只能刪。</summary>
     public static List<string> Baseline() => Rows("pending-baseline.txt", 1).Select(c => c[0]).ToList();
 
+    /// <summary>拿得到原始記錄（<c>SourceRow</c>）的檔案，之後只能刪。</summary>
+    public static List<FileRow> SourceRows() => Rows("record-source-rows.txt", 3).Select(c => new FileRow(c[0], "source", c[1], c[2])).ToList();
+
     private static IEnumerable<string[]> Rows(string file, int columns)
     {
         var rows = File.ReadAllLines(Path.Combine(Backend, "tests", "DynamicModules.ApplicationTests", "Visibility", file))

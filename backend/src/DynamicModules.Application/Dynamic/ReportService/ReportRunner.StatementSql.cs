@@ -200,7 +200,7 @@ public partial class ReportRunner
             reasons.Add("statementTooWide");
             return null;
         }
-        return new ReportSqlQuery(new ReportSqlScope(mainSide.Module.Id, mainSide.Perms!.RowsScope(mainSide.Module)), sqlGroups, sqlMeasures, filters,
+        return new ReportSqlQuery(new ReportSqlScope(mainSide.Module.Id, mainSide.Scope), sqlGroups, sqlMeasures, filters,
             [.. planner.Checks], [.. planner.Stamps], options.MaxRows);
     }
 }

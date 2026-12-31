@@ -1,8 +1,9 @@
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
+using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
-using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Application.Dynamic.RelationService.Data;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
@@ -10,14 +11,14 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedPaged;
 
 public class GetRelatedPagedHandler(
-    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceResolver resolver, ScaleFromResolver scales)
+    IModuleRepository modules, IRecordGate gate, IDynamicAccessGuard guard, RecordComposer composer)
     : IRequestHandler<GetRelatedPagedRequest, ServiceResult>
 {
     private const int DefaultSize = 20;
 
     public async Task<ServiceResult> Handle(GetRelatedPagedRequest request, CancellationToken ct)
     {
-        var (target, error) = await RelatedTabs.ReadTargetAsync(request.RecordId, modules, records, guard, ct);
+        var (target, error) = await RelatedTabs.ReadTargetAsync(request.RecordId, gate, ct);
         if (target is null) return error!;
         var match = (await RelatedTabs.VisibleAsync(target.Key, modules, guard, ct)).FirstOrDefault(x => x.Field.Id == request.FieldId);
         if (match.Source is null) return ServiceResult.NotFound(RelatedTabs.RelationNotFound);
@@ -26,11 +27,8 @@ public class GetRelatedPagedHandler(
         var source = (await modules.GetByIdAsync(match.Source.Id, includeChildren: true, ct))!;
         var page = request.Page <= 0 ? 1 : request.Page;
         var size = request.Size <= 0 ? DefaultSize : Math.Min(request.Size, PagedRequest.MaxPagesSize);
-        var (items, total) = await records.QueryByRefAsync(
-            request.FieldId, request.RecordId.ToString(), match.Permissions.RowsScope(source), page, size, ct);
-        var refs = await resolver.ResolveAsync(source, match.Permissions, items, ct);
-        var rows = await scales.WithAmountScalesAsync(source, items,
-            items.Select(r => r.ToResponse(source.Key, match.Permissions, source, refs.GetValueOrDefault(r.Id))).ToList(), null, ct);
-        return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(rows, total, page, size));
+        var view = gate.With(source, match.Permissions);
+        var found = await view.ByRefPageAsync(match.Field, request.RecordId, page, size, ct);
+        return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(await composer.ComposeAsync(view, found.Rows, ct), found.Total, page, size));
     }
 }

@@ -1,8 +1,8 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
-using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -12,9 +12,8 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
 
 public class GetPagedRecordsHandler(
-    IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time,
-    IDynamicAccessGuard guard, ReferenceResolver resolver, AllocationService.DueMarks dueMarks, ConditionViewerSource viewers,
-    ScaleFromResolver scales, PlanService.PlanOutputText planOutputs)
+    IModuleRepository modules, IRecordGate gate, FieldTypeRegistry registry, IBusinessTime time,
+    IDynamicAccessGuard guard, ConditionViewerSource viewers, RecordComposer composer)
     : IRequestHandler<GetPagedRecordsRequest, ServiceResult>
 {
     private const int DefaultPagesSize = 10;
@@ -37,14 +36,11 @@ public class GetPagedRecordsHandler(
         if (query is null) return ServiceResult.Invalid(errors);
 
         // 依來源篩選要先看得到來源記錄：讀不到和不存在回同一個空結果（不能忽略篩選回全部，也不能讓人藉此確認關聯）
-        var (items, total) = query.OriginRecordId is { } originId && await RecordReadGate.ReadAsync(originId, records, modules, guard, ct) is null
-            ? ([], 0)
-            : await records.QueryAsync(query, ct);
-        var refs = await resolver.ResolveAsync(module, perms, items, ct);
-        var due = await dueMarks.ForAsync(module, items, perms.HiddenFieldIds, ct);
-        var rows = items.Select(r => r.ToResponse(module.Key, perms, module, refs.GetValueOrDefault(r.Id)) with { DueState = due.GetValueOrDefault(r.Id) }).ToList();
-        var responses = await planOutputs.ApplyAsync(module, perms, items, rows, ct);
-        var shown = await scales.WithAmountScalesAsync(module, items, responses, null, ct);
-        return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(shown, total, page, size));
+        var view = gate.With(module, perms);
+        var found = query.OriginRecordId is { } originId && await gate.FindAsync(originId, ct) is null
+            ? new VisiblePage([], 0)
+            : await view.PageAsync(query, ct);
+        return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(
+            await composer.ComposeAsync(view, found.Rows, ct, marks: true), found.Total, page, size));
     }
 }

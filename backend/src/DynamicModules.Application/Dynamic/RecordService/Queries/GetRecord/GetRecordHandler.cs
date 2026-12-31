@@ -1,6 +1,7 @@
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Approvals;
@@ -11,7 +12,7 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 
-public class GetRecordHandler(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
+public class GetRecordHandler(IRecordGate gate, IDynamicAccessGuard guard,
     ReferenceResolver resolver, DetailReader details, Dynamic.EventService.EventFactLock factLock, ApprovalService.ApprovalReader approvals,
     ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp, Dynamic.EventService.Manual.RecordActionPlanner actions,
     IRecordAmendmentRepository amendments, IPermissionRepository permissions,
@@ -23,14 +24,15 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
     {
         // 不存在、模組 Draft／Inactive、是明細：回同一個 404（#15）
-        if (await RecordReadGate.LoadAsync(request.Id, records, modules, ct) is not { } loaded) return RecordReadGate.NotFound();
-        var (record, module) = loaded;
+        if (await gate.LocateAsync(request.Id, ct) is not { } located) return RecordReadGate.NotFound();
+        var module = located.Module;
         var access = await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
         var p = access.Permissions;
         // 一般讀取權時，回應的值只採範圍判斷那一次查詢讀到的（#539）；臨時讀取權不看範圍，改用授權後比對過版本的那次讀取
-        var seen = await records.ReadInScopeAsync(p, record, ct);
+        var seen = p is null ? null : await gate.With(module, p).ReadAsync(located, ct);
         var outOfScope = p is not null && seen is null;
-        record = seen ?? record;
+        // 授權判斷用的定位；要輸出的一律是 seen
+        var record = seen?.SourceRow ?? located.SourceRow;
         var granted = false;
         // 可動作者經一般權限讀這張單時，彙總照臨時讀取的來源檢查（#171）；有放寬時前端要改拿指定記錄的表單結構
         var rollupsRelaxed = false;
@@ -38,6 +40,8 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         {
             var widened = await grant.WithRollupsAsync(module, record, p, PermissionAction.Read, ct);
             (p, rollupsRelaxed) = (widened, !ReferenceEquals(widened, p));
+            // 放寬只多看得到幾個彙總欄位，值還是範圍判斷那一次查詢讀到的
+            if (rollupsRelaxed) seen = seen?.As(gate.With(module, p));
         }
         if (p is null || outOfScope)
         {
@@ -46,9 +50,10 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
             if (await grant.ForRecordAsync(module, record, ct) is not { } g)
                 return p is null && await approvals.ParticipatesAsync(module, record, ct) ? access.Denied! : ServiceResult.NotFound(RecordMapper.RecordNotFound);
             // 臨時讀取只輸出授權成立時的版本（#539 修正第一輪）：授權判斷之後版本變了就當讀不到
-            if (await records.SameVersionAsync(record, ct) is not { } current) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
-            (p, granted, record) = (g, true, current);
+            if (await gate.With(module, g).SameVersionAsync(located, ct) is not { } current) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
+            (p, granted, seen, record) = (g, true, current, current.SourceRow);
         }
+        if (seen is null) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
         // 臨時讀取時，參照欄位照樣顯示對方標題，簽核人才看得出在簽什麼（§10.1）
         Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = granted ? grant.ForReferenceTitleAsync : null;
         var frozen = !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, ct);
@@ -56,10 +61,10 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
             ? await resolver.ResolveAsync(module, p, [record], ct)
             : await resolver.ResolveAsync(module, p, [record], referenceAccess, ct);
         var loss = new ScopeLoss();
-        var response = (await planOutputs.ApplyAsync(module, p, [record], [record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id))], ct))[0]
+        var response = (await planOutputs.ApplyAsync(module, p, [record], [seen.ToResponse(refs.GetValueOrDefault(record.Id))], ct))[0]
             with
             {
-                Details = await details.ReadAsync(module, record, PermissionAction.Read, ct,
+                Details = await details.ReadAsync(seen, PermissionAction.Read, ct,
                     granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess, loss: loss), FrozenByEffects = frozen,
                 Approval = await approvals.SummaryAsync(module, record, ct), ApprovalGrant = granted,
                 ApprovalRollups = rollupsRelaxed,
@@ -90,7 +95,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         var bound = granted || rollupsRelaxed;
         if (granted ? await grant.ForRecordAsync(module, record, ct) is null : rollupsRelaxed && !await grant.StillOpenActorAsync(record, ct))
             return ServiceResult.NotFound(RecordMapper.RecordNotFound);
-        if (!await records.StillReadableAsync(record, granted ? RecordScope.All : p.Records, bound, ct))
+        if (!await seen.View.StillReadableAsync(seen, bound, ct))
             return ServiceResult.NotFound(RecordMapper.RecordNotFound);
         return ServiceResult.Success(response);
     }

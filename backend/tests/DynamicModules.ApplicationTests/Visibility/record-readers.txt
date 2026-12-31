@@ -21,8 +21,8 @@ DynamicModules.Application.Dynamic.AttachmentService.CheckAttachmentUploadHandle
 DynamicModules.Application.Dynamic.AttachmentService.DownloadAttachmentHandler	U5	附件清單與下載
 DynamicModules.Application.Dynamic.AttachmentService.SweepAttachmentsHandler	U5	附件清單與下載
 DynamicModules.Application.Dynamic.CheckService.ScanCheckHandler	U5	檢查試跑結果
-DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionInputs.GetConversionInputsHandler	U3	轉換缺欄位；明細已走關卡（U1），表頭守門隨 RecordReadGate 搬
-DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions.GetRecordConversionsHandler	U3	轉換狀況；明細已走關卡（U1），表頭守門隨 RecordReadGate 搬
+DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionInputs.GetConversionInputsHandler	U5	ConversionGrouper、ConversionLineFilter、RecordCreator：分組、逐列條件與試驗值；記錄本身已走關卡（U3）
+DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions.GetRecordConversionsHandler	U5	ConversionLedger、ConversionGrouper、ConversionLineFilter：已轉量與可轉列；記錄本身已走關卡（U3）
 DynamicModules.Application.Dynamic.DashboardService.Queries.AdminPreviewCard.AdminPreviewCardHandler	U5	DashboardCardRunner → ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.DashboardService.Queries.DrillCard.DrillCardHandler	U5	DashboardCardRunner → ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.DashboardService.Queries.GetDashboard.GetDashboardHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
@@ -34,7 +34,7 @@ DynamicModules.Application.Dynamic.DemoService.Commands.StartDemoData.StartDemoD
 DynamicModules.Application.Dynamic.DemoService.Queries.GetDemoDataStatus.GetDemoDataStatusHandler	U5	DemoPreflight：產生 Demo 前檢查有沒有資料，只回筆數；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.EventService.CatchUp.GetCatchUpCandidatesHandler	U5	補連動的原因與回應
 DynamicModules.Application.Dynamic.EventService.GetRecordEffectsHandler	U4	自動動作結果
-DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords.ExportRecordsHandler	U3	匯出
+DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords.ExportRecordsHandler	U5	ReferenceResolver（U4）、ScaleFromResolver、PlanOutputText；記錄本身已走關卡（U3）
 DynamicModules.Application.Dynamic.ImportService.Commands.ImportRecords.PreviewImportHandler	U4	ImportPlanner：匯入預覽
 DynamicModules.Application.Dynamic.LedgerService.GetLedgerHandler	U5	流水帳查詢
 DynamicModules.Application.Dynamic.LedgerService.GetRecordLedgerHandler	U4	沖銷連結
@@ -43,18 +43,16 @@ DynamicModules.Application.Dynamic.PeriodLockService.GetPeriodLockHistoryHandler
 DynamicModules.Application.Dynamic.PeriodLockService.ListPeriodLocksHandler	U5	PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.PeriodLockService.PreviewPeriodLockDefinitionHandler	U5	PeriodLockDefinitionWriter → PeriodLockCounter：期間鎖定的未過帳清單
 DynamicModules.Application.Dynamic.PeriodLockService.PreviewPeriodLockHandler	U5	PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
-DynamicModules.Application.Dynamic.PrintService.GetPrintTemplatesHandler	U3	列印範本預覽
-DynamicModules.Application.Dynamic.PrintService.PrintRecordHandler	U3	列印
+DynamicModules.Application.Dynamic.PrintService.PrintRecordHandler	U5	ReferenceResolver（U4）、ScaleFromResolver、PlanOutputText；記錄本身已走關卡（U3）
 DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord.PreviewDeleteRecordHandler	U4	DeleteRecordChecks：刪除阻擋訊息
 DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecords.GetLightRecordsHandler	U4	參照下拉
 DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions.GetLineOptionsHandler	U4	手選清單
-DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords.GetPagedRecordsHandler	U3	記錄清單
-DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord.GetRecordHandler	U3	單筆讀取
-DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordByHost.GetRecordByHostHandler	U3	擴充模組單筆讀取
+DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords.GetPagedRecordsHandler	U5	RecordComposer → ReferenceResolver（U4）、DueMarks、ScaleFromResolver；記錄本身已走關卡（U3）
+DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord.GetRecordHandler	U5	ReferenceResolver、LookupHints（U4）、DueMarks、簽核、連動、鎖定等附帶資訊；記錄本身已走關卡（U3）
+DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordByHost.GetRecordByHostHandler	U5	RecordComposer → ReferenceResolver（U4）、DueMarks、ScaleFromResolver；記錄本身已走關卡（U3）
 DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordHistory.GetRecordHistoryHandler	U5	歷程
 DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow.PreviewRowHandler	U4	試算
-DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedPaged.GetRelatedPagedHandler	U3	關聯清單
-DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedTabs.GetRelatedTabsHandler	U3	關聯頁籤筆數
+DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedPaged.GetRelatedPagedHandler	U5	RecordComposer → ReferenceResolver（U4）、DueMarks、ScaleFromResolver；記錄本身已走關卡（U3）
 DynamicModules.Application.Dynamic.ReportService.Queries.DrillReport.DrillReportHandler	U5	ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.ReportService.Queries.ExportReport.ExportReportHandler	U5	ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.ReportService.Queries.GetReport.GetReportHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
@@ -74,5 +72,5 @@ DynamicModules.Application.Dynamic.TaskService.GetTaskBoardColumnsHandler	U4	Tas
 DynamicModules.Application.Dynamic.TaskService.GetTaskCommentsHandler	U4	TaskAccess：任務的記錄標題
 DynamicModules.Application.Dynamic.TaskService.GetTaskGanttHandler	U4	TaskBoardService → TaskAccess：任務的記錄標題
 DynamicModules.Application.Dynamic.TaskService.GetTaskHandler	U4	TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.ViewService.Board.GetBoardColumnPageHandler	U3	BoardPlanner：看板
-DynamicModules.Application.Dynamic.ViewService.Board.GetBoardHandler	U3	BoardPlanner：看板
+DynamicModules.Application.Dynamic.ViewService.Board.GetBoardColumnPageHandler	U5	BoardPlanner → ReferenceResolver（U4）、ScaleFromResolver；記錄本身已走關卡（U3）
+DynamicModules.Application.Dynamic.ViewService.Board.GetBoardHandler	U5	BoardPlanner → ReferenceResolver（U4）、ScaleFromResolver；記錄本身已走關卡（U3）
