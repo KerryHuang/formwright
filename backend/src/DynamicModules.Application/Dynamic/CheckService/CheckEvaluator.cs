@@ -331,14 +331,16 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     }
 
     /// <summary>上限值；經參照時一併交出算上限用的被參照記錄（揭露前比對版本用）。</summary>
-    internal async Task<(decimal? Value, Record? Target)> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)
+    /// <param name="read">讀被參照記錄的方式；沒給就逐筆查，一次判斷很多組的呼叫端給整批讀好的。</param>
+    internal async Task<(decimal? Value, Record? Target)> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct,
+        Func<long, Record?>? read = null)
     {
         if (limit.Const is { } c) return (c, null);
         if (limit.Via is not { } via) return (limit.Field is { } own ? NumberOf(source, own) : null, null);
         if (!source.TryGetValue($"f_{via}", out var reference) || reference is not { ValueKind: not JsonValueKind.Null }) return (null, null);
         var idText = reference.Value.ValueKind == JsonValueKind.Number ? reference.Value.GetRawText() : reference.Value.GetString();
         if (!long.TryParse(idText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) return (null, null);
-        var target = await records.GetAsync(id, ct);
+        var target = read is null ? await records.GetAsync(id, ct) : read(id);
         return target is null || limit.Field is not { } lf ? (null, target) : (NumberOf(RecordValueProcessor.Parse(target.ValuesJson), lf), target);
     }
 

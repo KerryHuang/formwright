@@ -32,6 +32,7 @@ Dynamic/CheckService/CheckEvaluator.cs	pending	U5	檢查訊息
 Dynamic/CheckService/CheckHandlers.cs	pending	U5	檢查試跑結果
 Dynamic/CheckService/CheckIndexer.cs	execute	-	檢查用的索引維護
 Dynamic/CheckService/CheckStage.cs	execute	-	存檔檢查階段，找出要重算的記錄
+Dynamic/CheckService/CheckStage.Worsened.cs	execute	-	升級後判斷檢查有沒有變差，整批讀表頭與上限，照真實值；訊息由求值核心遮蔽
 Dynamic/ConversionService/Commands/ConvertRecord/ConvertRecordHandler.cs	execute	-	執行轉換，照真實上限判斷
 Dynamic/ConversionService/ConversionGrouper.cs	pending	U5	分組值的顯示文字
 Dynamic/ConversionService/ConversionLedger.cs	execute	-	已轉量帳本，照真實值計算
@@ -137,6 +138,7 @@ Dynamic/TaskService/TaskAccess.cs	pending	U4	任務的記錄標題
 Dynamic/TaskService/TaskRecordStage.cs	execute	-	記錄變動後同步任務
 Dynamic/TraceService/TraceGraph.cs	execute	-	追溯關係的走訪，只給守衛用
 Dynamic/TraceService/TraceGuardStage.cs	execute	-	追溯守衛，照真實狀態判斷；訊息經關卡（U1）
+Dynamic/TraceService/PriorValues.cs	execute	-	升級後判斷有沒有變差，照真實值推算升級前的值
 Dynamic/TraceService/TraceTotalCalculator.cs	execute	-	履約量計算，照真實值
 Dynamic/TraceService/TraceTotalRecompute.cs	execute	-	履約量整批重算
 Dynamic/TraceService/TraceTotalStage.cs	execute	-	履約守衛照真實值判斷；訊息經關卡（U1）

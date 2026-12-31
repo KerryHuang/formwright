@@ -522,6 +522,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.TraceService.TraceTotalActivity>();
         services.AddScoped<Dynamic.TraceService.TraceTotalCalculator>();
         services.AddScoped<Dynamic.TraceService.TraceTotalSnapshot>();
+        services.AddScoped<Dynamic.TraceService.PriorValues>();
         services.AddScoped<Dynamic.TraceService.TraceTotalRecompute>();
         services.AddScoped<Dynamic.TraceService.TraceTotalStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.TraceService.TraceTotalStage>());

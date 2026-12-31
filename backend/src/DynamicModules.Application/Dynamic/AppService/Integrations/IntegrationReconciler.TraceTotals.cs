@@ -178,8 +178,8 @@ public partial class IntegrationReconciler
     }
 
     /// <summary>開一個重算批次範圍（見 <see cref="TraceService.TraceTotalRecompute.BeginBatch"/>）：跨多個整合或多次重算的入口包住整段，最後呼叫 CompleteAsync。</summary>
-    internal TraceService.TraceTotalRecompute.Batch BeginRecomputeBatch() =>
-        services.GetRequiredService<TraceService.TraceTotalRecompute>().BeginBatch();
+    internal TraceService.TraceTotalRecompute.Batch BeginRecomputeBatch(IReadOnlySet<long>? existingFields = null) =>
+        services.GetRequiredService<TraceService.TraceTotalRecompute>().BeginBatch(existingFields);
 
     /// <summary>整批重算（延遲取得：重算服務經履約快照間接依賴本調和器）。</summary>
     internal Task<MessageRef?> RecomputeAsync(IEnumerable<long> moduleIds, CancellationToken ct, string cause = Domain.Entities.Dynamic.HistoryCauses.Recompute) =>

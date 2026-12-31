@@ -186,6 +186,45 @@ public sealed class AccountingUpgradeFrom150Tests : IDisposable
         await MoveAsync(now, cashier, "payment", await PaymentAsync(now, cashier, s.Supplier, s.Bank, s.Pinv, 4500), "已付款", []);
     }
 
+    /// <summary>
+    /// 舊版已經溢收、溢付的客戶也升得上來（ac2r 第三輪審查 M1）：發票 10,500 收付 6,000 後再折讓 5,250，未收 −750。
+    /// 新的累計欄位照升級前的收付算出 6,000，超出折讓後的 5,250 是原本就有的，不是這次變差；升級後照新規則退得掉。
+    /// </summary>
+    [Fact]
+    public async Task T_AR36_InvoicesAlreadyOverpaidInTheOldVersion_Upgrade_AndCanBeRefunded()
+    {
+        var s = await SeedOldAsync();
+        var oldAdmin = _old.AsUser();
+        var old = await AccountingRig.AttachAsync(oldAdmin);
+        foreach (var (code, invoiceCode, invoiceLabel, qty, invoice) in new[]
+                 { ("sallow", "sinv", "銷項發票", "退貨數量", s.Sinv), ("pallow", "pinv", "進項發票", "退出數量", s.Pinv) })
+        {
+            var line = (await old.GetAsync(invoice)).GetProperty("details").GetProperty(old.Key($"{invoiceCode}-line")).EnumerateArray().Single();
+            var allowance = await DocAsync(old, oldAdmin, code, $"{code}-line", new() { [invoiceLabel] = invoice },
+                new() { ["發票明細"] = Id(line), ["折讓類別"] = await old.Opt($"{code}-line", "折讓類別", "價格折讓"), [qty] = 0, ["價格折讓金額"] = 5000 });
+            await MoveAsync(old, _old.AsUser(Clerk), code, allowance, "已開立", []);
+        }
+        Num(await old.GetAsync(s.Sinv), (await old.F("sinv"))["未收金額"]).Should().Be(-750, "夾具要真的溢收");
+        Num(await old.GetAsync(s.Pinv), (await old.F("pinv"))["未付金額"]).Should().Be(-750, "夾具要真的溢付");
+
+        var admin = NewAdmin();
+        var (token, items) = await PreviewAsync(admin);
+        var applied = await ApplyAsync(admin, token, items.Where(Selected).Select(ItemId));
+        applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
+
+        var now = await AccountingRig.AttachAsync(admin);
+        var (sinvF, pinvF) = (await now.F("sinv"), await now.F("pinv"));
+        var (sinv, pinv) = (await now.GetAsync(s.Sinv), await now.GetAsync(s.Pinv));
+        (Num(sinv, sinvF["累計收款（不含退款）"]), Num(sinv, sinvF["未收金額"]), Num(sinv, sinvF["溢收金額"])).Should().Be((6000m, -750m, 750m));
+        (Num(pinv, pinvF["累計付款（不含退款）"]), Num(pinv, pinvF["未付金額"]), Num(pinv, pinvF["溢付金額"])).Should().Be((6000m, -750m, 750m));
+
+        var cashier = _new!.AsUser(Cashier);
+        await MoveAsync(now, cashier, "receipt", await ReceiptAsync(now, cashier, s.Customer, s.Bank, s.Sinv, -750), "已過帳", []);
+        await MoveAsync(now, cashier, "payment", await PaymentAsync(now, cashier, s.Supplier, s.Bank, s.Pinv, -750), "已付款", []);
+        Num(await now.GetAsync(s.Sinv), sinvF["未收金額"]).Should().Be(0);
+        Num(await now.GetAsync(s.Pinv), pinvF["未付金額"]).Should().Be(0);
+    }
+
     [Fact]
     public async Task T_AR36_SecondPaymentAfterUpgrade_IsBlockedByTheNewCeiling()
     {

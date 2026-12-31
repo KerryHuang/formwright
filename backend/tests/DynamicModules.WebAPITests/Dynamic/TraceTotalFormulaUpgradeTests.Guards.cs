@@ -54,11 +54,12 @@ public partial class TraceTotalFormulaUpgradeTests
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
     }
 
-    private async Task<long> EquipAsync(int? cap = null, int? floor = null)
+    private async Task<long> EquipAsync(int? cap = null, int? floor = null, string? bought = null)
     {
         var values = new Dictionary<string, object> { [await Key("equip", "serial")] = $"E-{Guid.NewGuid():N}" };
         if (cap is { } c) values[await Key("equip", "cap")] = c;
         if (floor is { } f) values[await Key("equip", "floor")] = f;
+        if (bought is not null) values[await Key("equip", "bought")] = bought;
         var res = await _admin.PostAsJsonAsync($"{Base}/modules/ttf-equip/records", new { values });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return (await JsonOf(res)).GetProperty("id").GetInt64();
@@ -219,26 +220,32 @@ public partial class TraceTotalFormulaUpgradeTests
 
     // ── O3：公式例外沒有打開別的保護 ──
 
+    private static void Locks(JsonObject p)
+    {
+        p["groups"] = JsonNode.Parse("""[ { "code": "closer", "name": { "zh-TW": "結帳人員" } } ]""");
+        p["periodLocks"] = JsonNode.Parse("""
+            [ { "code": "ttfClose", "name": { "zh-TW": "工時結帳" }, "members": [ { "module": "job", "dateField": "day", "openStates": [] } ],
+                "lockGroups": ["closer"], "unlockGroups": ["closer"] } ]
+            """);
+    }
+
+    private async Task LockThroughAsync(string day)
+    {
+        var group = (await JsonOf(await _admin.GetAsync($"{Base}/period-locks"))).GetProperty("groups").EnumerateArray()
+            .Single(g => g.GetProperty("name").ToString().Contains("工時結帳"));
+        var locked = await _admin.PutAsJsonAsync($"{Base}/period-locks/{group.GetProperty("code").GetString()}/through",
+            new { through = day, reason = (string?)null, rowVersion = group.GetProperty("rowVersion").GetString() });
+        locked.StatusCode.Should().Be(HttpStatusCode.OK, await locked.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task Rows_in_a_locked_period_keep_their_value()
     {
-        static void Locks(JsonObject p)
-        {
-            p["groups"] = JsonNode.Parse("""[ { "code": "closer", "name": { "zh-TW": "結帳人員" } } ]""");
-            p["periodLocks"] = JsonNode.Parse("""
-                [ { "code": "ttfClose", "name": { "zh-TW": "工時結帳" }, "members": [ { "module": "job", "dateField": "day", "openStates": [] } ],
-                    "lockGroups": ["closer"], "unlockGroups": ["closer"] } ]
-                """);
-        }
         await OpenVariantAsync(Variant("1.0.0", "{days} * 1", Locks));
         var equip = await EquipAsync();
         await JobAsync(equip, 2, "2026-01-10");
         await JobAsync(equip, 3, "2026-02-10");
-        var group = (await JsonOf(await _admin.GetAsync($"{Base}/period-locks"))).GetProperty("groups").EnumerateArray()
-            .Single(g => g.GetProperty("name").ToString().Contains("工時結帳"));
-        var locked = await _admin.PutAsJsonAsync($"{Base}/period-locks/{group.GetProperty("code").GetString()}/through",
-            new { through = "2026-01-31", reason = (string?)null, rowVersion = group.GetProperty("rowVersion").GetString() });
-        locked.StatusCode.Should().Be(HttpStatusCode.OK, await locked.Content.ReadAsStringAsync());
+        await LockThroughAsync("2026-01-31");
 
         var res = await UpgradeAsync(Variant("1.1.0", "{days} * 8", Locks), Hours);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());

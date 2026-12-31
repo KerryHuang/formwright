@@ -13,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 public sealed class TraceTotalRecompute(
     ITraceTotalRepository repo, IModuleRepository modules, IRecordRepository records, TraceTotalCalculator calculator,
     TraceTotalStage stage, IUnitOfWork uow, WorkflowService.Auto.AutoTransitionExecutor autoTransitions, IWriteJournal journal,
-    CheckService.CheckStage checks, IOperationContext operation)
+    CheckService.CheckStage checks, IOperationContext operation, PriorValues prior)
 {
     /// <param name="cause">
     /// 重算後自動轉移的歷程來由（s2e §4.9）：重開是 appReopen，其他（升級、刪除積木包、卸除）是 recompute。
@@ -28,13 +28,14 @@ public sealed class TraceTotalRecompute(
     /// </param>
     private async Task<MessageRef?> RecomputeAsync(IEnumerable<long> moduleIds, bool guarded, string cause, CancellationToken ct)
     {
+        var targets = moduleIds.Distinct().Order().ToList();
         var percents = guarded ? await stage.PercentsAsync(ct) : [];
-        var original = guarded ? FirstBefore() : [];
         var lineModules = new List<(Module Module, List<Record> Live)>();
         await uow.CommitAsync(ct);
+        var original = guarded ? await BeforeAsync(targets, ct) : null;
         var all = await repo.ListSourcesAsync(ct);
         MessageRef? firstBroken = null;
-        foreach (var moduleId in moduleIds.Distinct().Order())
+        foreach (var moduleId in targets)
         {
             if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } module || !guarded && !module.IsWritable()) continue;
             var fields = TraceTotalSnapshot.TraceFields(module);
@@ -55,18 +56,21 @@ public sealed class TraceTotalRecompute(
             var ids = live.Select(r => r.Id).ToList();
             var baselines = (await repo.ListBaselinesAsync(ids, fields.Select(f => f.Id).ToList(), ct))
                 .ToDictionary(b => (b.RecordId, b.FieldId), b => b.Qty);
-            var sums = new Dictionary<long, Dictionary<long, decimal>>();
-            foreach (var s in sources) sums[s.Row.Id] = (await calculator.SumsAsync(s, ids, null, ct)).After;
+            var sums = new Dictionary<long, (Dictionary<long, decimal> Before, Dictionary<long, decimal> After)>();
+            foreach (var s in sources) sums[s.Row.Id] = await calculator.SumsAsync(s, ids, original, ct);
             foreach (var record in live)
             {
                 var values = RecordValueProcessor.Parse(record.ValuesJson);
-                var before = original.TryGetValue(record.Id, out var json) ? RecordValueProcessor.Parse(json) : values;
+                var before = original?.GetValueOrDefault(record.Id)?.BeforeValues is { } json ? RecordValueProcessor.Parse(json) : values;
                 var rows = fields.Select(f =>
                 {
-                    var mine = sources.Where(s => s.Row.TargetFieldId == f.Id).ToDictionary(s => s.Row.Id, s => sums[s.Row.Id][record.Id]);
+                    var mine = sources.Where(s => s.Row.TargetFieldId == f.Id).ToDictionary(s => s.Row.Id, s => sums[s.Row.Id].After[record.Id]);
                     var b = baselines.GetValueOrDefault((record.Id, f.Id));
-                    // guarded 的 Before 要等於升級前的存值（不是用新公式算的來源合計）
-                    var was = guarded ? new Dictionary<long, decimal> { [0] = (ConversionService.ConversionLedger.NumberOf(before, f.Key) ?? 0) - b } : mine;
+                    // guarded 的 Before 要等於升級前的存值（不是用新公式算的來源合計）；這一版才加的欄位沒有存值，用新的來源定義配升級前的來源值算。
+                    // 要不要當新欄位看它升級前存不存在，不看記錄裡有沒有值：既有欄位算出 0 時也不存
+                    var was = !guarded ? mine
+                        : _existing?.Contains(f.Id) == false ? mine.ToDictionary(s => s.Key, s => sums[s.Key].Before[record.Id])
+                        : new Dictionary<long, decimal> { [0] = (ConversionService.ConversionLedger.NumberOf(before, f.Key) ?? 0) - b };
                     return new TraceTotalRow(record.Id, module, f, b, b, was, mine, false);
                 }).ToList();
                 if (guarded)
@@ -129,9 +133,18 @@ public sealed class TraceTotalRecompute(
                 : ServiceResult.Conflict(MessageRef.Literal(string.Join("；", failure.Errors.Values.SelectMany(v => v)))));
     }
 
-    /// <summary>批次開始後每筆記錄第一次寫入前的值；批次裡沒寫過的記錄不在內。</summary>
-    private Dictionary<long, string> FirstBefore() =>
-        journal.Entries.Where(e => e.Seq > _batchMark && e.BeforeValues is not null).GroupBy(e => e.RecordId).ToDictionary(g => g.Key, g => g.First().BeforeValues!);
+    private IReadOnlyList<JournalEntry> Written() => JournalView.Merge(journal.Entries.Where(e => e.Seq > _batchMark));
+
+    /// <summary>批次開始前的值（這一版新增的欄位已補上）：批次裡寫過的記錄，加上 <paramref name="targets"/> 裡還沒寫過的（前後都是現在的值）。</summary>
+    private async Task<Dictionary<long, JournalEntry>> BeforeAsync(IEnumerable<long> targets, CancellationToken ct)
+    {
+        var entries = Written().ToDictionary(e => e.RecordId);
+        if (_existing is not { } existing) return entries;
+        foreach (var target in targets)
+            foreach (var r in await records.ListAllByModuleAsync(target, ct))
+                if (!r.DeleteFlag) entries.TryAdd(r.Id, new JournalEntry(0, r.Id, target, JournalKind.Modified, r.ValuesJson, false, r.ValuesJson, false, true, r.OwnerUserId));
+        return await prior.FillAsync(entries.Values, existing, closedToo: true, ct);
+    }
 
     private static WorkflowService.Auto.AutoTransitionFailedException Violates(MessageRef reason) =>
         new(ServiceResult.Conflict(MessageRef.Of(MessageText.FormulaUpgradeViolates, reason)));
@@ -162,8 +175,14 @@ public sealed class TraceTotalRecompute(
             foreach (var (parent, _, _) in await modules.ListRollupsBySourceModuleAsync(id, ct))
                 if (affected.Add(parent.Id)) pending.Enqueue(parent.Id);
         await uow.CommitAsync(ct);
-        var merged = JournalView.Merge(journal.Entries.Where(e => e.Seq > _batchMark && affected.Contains(e.ModuleId)));
-        if (await checks.WorsenedAsync(merged, ct) is { } reason) throw Violates(reason);
+        var written = Written();
+        // 檢查的加總欄位、條件、上限可能就是這一版新增的欄位：寫入前的值先補上，才不會把既有違規看成這次造成的
+        if (_existing is { } existing)
+        {
+            var filled = await prior.FillAsync(written, existing, closedToo: false, ct);
+            written = [.. written.Select(e => filled[e.RecordId])];
+        }
+        if (await checks.WorsenedAsync([.. written.Where(e => affected.Contains(e.ModuleId))], ct) is { } reason) throw Violates(reason);
     }
 
     private void ClearBatch()
@@ -171,8 +190,11 @@ public sealed class TraceTotalRecompute(
         _batchWritten.Clear();
         _formulaSources.Clear();
         _formulaTargets.Clear();
+        _existing = null;
     }
 
+    /// <summary>批次開始時就有的欄位 Id；null 表示這個批次不會新增欄位。</summary>
+    private IReadOnlySet<long>? _existing;
     private int _batchDepth;
     private long _batchMark;
     private readonly HashSet<long> _batchWritten = [];
@@ -182,12 +204,14 @@ public sealed class TraceTotalRecompute(
     /// <see cref="Batch.CompleteAsync"/> 一次跑，以整批第一筆前值與最後一筆後值判斷；可巢狀，只有最外層會檢查。
     /// 沒有 Complete 就離開（例外）時只關閉範圍、不檢查，交外層整筆回滾。
     /// </summary>
-    public Batch BeginBatch()
+    /// <param name="existingFields">批次裡會新增欄位時（升級）給：開始前就有的欄位 Id，用來分辨哪些是新的。只有最外層的有效。</param>
+    public Batch BeginBatch(IReadOnlySet<long>? existingFields = null)
     {
         if (_batchDepth++ == 0)
         {
             _batchMark = journal.Entries.Count == 0 ? 0 : journal.Entries.Max(e => e.Seq);
             ClearBatch();
+            _existing = existingFields;
         }
         return new Batch(this);
     }

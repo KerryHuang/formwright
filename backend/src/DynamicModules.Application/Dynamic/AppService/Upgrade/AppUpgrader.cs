@@ -94,8 +94,10 @@ public sealed class AppUpgrader(
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
         // 整個升級請求是一個批次：各整合的來源同步、重算與自動轉移都做完，才統一檢查一次（s2e §4.9，複審 R9）。
-        // 從套第一個項目之前就開（ac2r 設計 §18）：加總來源的公式先改、上下限與檢查後改，重算與判斷要等最終設定
-        using var batch = integrations.BeginRecomputeBatch();
+        // 從套第一個項目之前就開（ac2r 設計 §18）：加總來源的公式先改、上下限與檢查後改，重算與判斷要等最終設定。
+        // 記下現在有哪些欄位：這次新增的欄位沒有升級前的值，判斷有沒有變差時要另外推算
+        var existingFields = (await modules.ListWithFieldsAsync(ct)).SelectMany(m => m.Blocks).SelectMany(b => b.Fields).Select(f => f.Id).ToHashSet();
+        using var batch = integrations.BeginRecomputeBatch(existingFields);
         // 1–2. 共用主檔先套（被依賴的在前），之後才是應用程式（§9.1）；只有主檔有新版時應用程式的版號、基準不變（T55）
         var warnings = new List<string>();
         var (masterApplied, masterSkipped) = (0, 0);
