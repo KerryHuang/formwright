@@ -279,7 +279,7 @@ public sealed class EnqueuePasswordResetHandler(
 {
     public async Task<ServiceResult> Handle(EnqueuePasswordResetRequest r, CancellationToken ct)
     {
-        var user = await accounts.GetTrackedAsync(r.UserId, ct);
+        var user = await accounts.GetAsync(r.UserId, ct);
         if (PasswordResetEligibility.Denial(user, auth.DemoLoginEnabled) is { } denial)
             return ServiceResult.Conflict(MessageRef.Of(MessageText.ResetLinkUnavailable), denial);
         var minutes = await system.IntAsync(PolicyCatalog.AuthPasswordResetLinkMinutes, ct);
@@ -404,7 +404,7 @@ public sealed class SendResetLinkHandler(
             return ServiceResult.Forbidden(MessageRef.Of(MessageText.ResetLinkDemoRestricted), PasswordResetErrors.DemoSiteCode);
         if (r.UserId == current.UserId)
             return ServiceResult.Conflict(MessageRef.Of(MessageText.ResetLinkUseChangePassword), PasswordResetErrors.UseChangePasswordCode);
-        var user = await accounts.GetTrackedAsync(r.UserId, ct);
+        var user = await accounts.GetAsync(r.UserId, ct);
         if (user is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.UserNotFound));
         if (PasswordResetEligibility.Denial(user, auth.DemoLoginEnabled) is { } denial)
             return ServiceResult.Conflict(MessageRef.Of(denial == PasswordResetDenials.DemoRestricted ? MessageText.ResetLinkDemoAccount : MessageText.ResetLinkUnavailable),

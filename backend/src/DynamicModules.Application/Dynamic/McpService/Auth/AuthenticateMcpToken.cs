@@ -43,7 +43,7 @@ public sealed class AuthenticateMcpTokenHandler(
             || token.ExpiresUtc <= now)
             return McpAuthResult.Unauthorized;
         if (!McpScopes.TryParse(token.Scopes, out var scopes)) return McpAuthResult.Unauthorized;
-        if (!McpTokenViews.AccountUsable(await accounts.GetTrackedAsync(token.UserId, ct))) return McpAuthResult.Unauthorized;
+        if (!McpTokenViews.AccountUsable(await accounts.GetAsync(token.UserId, ct))) return McpAuthResult.Unauthorized;
 
         if (auth.DemoLoginEnabled) return Forbidden(token.UserId, token.Id, McpMessages.CodeDemoSite);
         var snapshot = await policies.ReadAsync(ct);

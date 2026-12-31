@@ -126,7 +126,8 @@ public class DesignerAccessBehaviorTests : IAsyncLifetime
 
     /// <summary>
     /// 每一個設計器寫入在拿到寫入鎖之後都會重查資格（#600）：窮舉組件裡所有包交易的設計器請求，新增的自動納入。
-    /// 直接呼叫管線裡緊接在交易之後的那一步，模擬「交易外檢查已通過、等鎖期間資格被撤銷」。
+    /// 從管線裡的交易那一步開始跑（真的開交易），模擬「交易外檢查已通過、等鎖期間資格被撤銷」。
+    /// 巢狀時（外層交易已開，例：MCP 的設計寫入外殼）最外層那次重查輪不到它，要由管線最前面的資格檢查在鎖內擋下。
     /// </summary>
     [Fact]
     public async Task EveryDesignerWrite_IsRecheckedRightInsideTheTransaction_600()
@@ -138,21 +139,34 @@ public class DesignerAccessBehaviorTests : IAsyncLifetime
         _user.UserId = "sales01";   // 沒有設計器權限
         var missed = new List<string>();
         foreach (var t in types)
-            if (!await (Task<bool>)typeof(DesignerAccessBehaviorTests).GetMethod(nameof(RecheckDeniesAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                    .MakeGenericMethod(t).Invoke(this, null)!)
-                missed.Add(t.Name);
+            foreach (var nested in new[] { false, true })
+                if (!await (Task<bool>)typeof(DesignerAccessBehaviorTests).GetMethod(nameof(DeniesAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                        .MakeGenericMethod(t).Invoke(this, [nested])!)
+                    missed.Add(nested ? $"{t.Name}（巢狀）" : t.Name);
         missed.Should().BeEmpty();
     }
 
-    private async Task<bool> RecheckDeniesAsync<TReq>() where TReq : IRequest<ServiceResult>
+    private sealed record OuterWrite : IRequest<ServiceResult>, ITransactionalRequest;
+
+    private async Task<bool> DeniesAsync<TReq>(bool nested) where TReq : IRequest<ServiceResult>
     {
-        var behaviors = _sp.GetServices<IPipelineBehavior<TReq, ServiceResult>>().ToList();
+        var scope = _sp.CreateScope();   // 一個請求一份：交易層數從 0 開始。不 Dispose：各 scope 共用 _db.Context，會被一起關掉
+        var behaviors = scope.ServiceProvider.GetServices<IPipelineBehavior<TReq, ServiceResult>>().ToList();
         var transaction = behaviors.FindIndex(b => b is TransactionBehavior<TReq, ServiceResult>);
         transaction.Should().BeGreaterThanOrEqualTo(0);
         // 資格判斷只看請求宣告的動作，不需要真的內容
         var request = (TReq)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(TReq));
         var reached = false;
-        var result = await behaviors[transaction + 1].Handle(request, () => { reached = true; return Task.FromResult(ServiceResult.Success()); }, default);
+        RequestHandlerDelegate<ServiceResult> pipeline = () => { reached = true; return Task.FromResult(ServiceResult.Success()); };
+        // 交易與緊接的重查；巢狀時從第一步跑起
+        for (var i = transaction + 1; i >= (nested ? 0 : transaction); i--)
+        {
+            var (behavior, inner) = (behaviors[i], pipeline);
+            pipeline = () => behavior.Handle(request, inner, default);
+        }
+        var result = nested
+            ? await ActivatorUtilities.CreateInstance<TransactionBehavior<OuterWrite, ServiceResult>>(scope.ServiceProvider).Handle(new OuterWrite(), pipeline, default)
+            : await pipeline();
         return result.IsForbidden && !reached;
     }
 }

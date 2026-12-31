@@ -159,7 +159,7 @@ public sealed class ResendUserEmailHandler(
     public async Task<ServiceResult> Handle(ResendUserEmailRequest r, CancellationToken ct)
     {
         if (r.UserId == current.UserId) return AccountEmailErrors.UseAccountPage();
-        var user = await accounts.GetTrackedAsync(r.UserId, ct);
+        var user = await accounts.GetAsync(r.UserId, ct);
         if (user is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.UserNotFound));
         if (user.Email is null || user.EmailVerifiedUtc is not null) return AccountEmailErrors.NotPending();
         if (!gate.IsOpen(user.UserId)) return AccountEmailErrors.TooSoon();
@@ -209,7 +209,7 @@ public sealed class GetMySecurityHandler(
 {
     public async Task<ServiceResult> Handle(GetMySecurityRequest r, CancellationToken ct)
     {
-        var user = await accounts.GetTrackedAsync(current.UserId, ct);
+        var user = await accounts.GetAsync(current.UserId, ct);
         if (user is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.UserNotFound));
         return ServiceResult.Success(new AccountSecurityResponse(user.UserId, user.Email, user.EmailVerifiedUtc is not null,
             await availability.IsAvailableAsync(ct), user.PasswordHash is not null, await twoFactor.ForAsync(user, ct),
@@ -276,7 +276,7 @@ public sealed class ResendMyEmailHandler(
 {
     public async Task<ServiceResult> Handle(ResendMyEmailRequest r, CancellationToken ct)
     {
-        var user = await accounts.GetTrackedAsync(current.UserId, ct);
+        var user = await accounts.GetAsync(current.UserId, ct);
         if (user is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.UserNotFound));
         if (user.Email is null || user.EmailVerifiedUtc is not null) return AccountEmailErrors.NotPending();
         if (!gate.IsOpen(user.UserId)) return AccountEmailErrors.TooSoon();

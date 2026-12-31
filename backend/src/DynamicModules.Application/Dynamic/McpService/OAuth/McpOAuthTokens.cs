@@ -305,7 +305,7 @@ public sealed class AuthenticateMcpAccessTokenHandler(
             if (!McpScopes.TryParse(row.Scopes, out var narrowed)) return unauthorized;
             scopes = scopes.Where(narrowed.Contains).ToList();
         }
-        if (!McpTokenViews.AccountUsable(await accounts.GetTrackedAsync(grant.UserId, ct))) return unauthorized;
+        if (!McpTokenViews.AccountUsable(await accounts.GetAsync(grant.UserId, ct))) return unauthorized;
 
         if (auth.DemoLoginEnabled) return Forbidden(grant, McpMessages.CodeDemoSite);
         var snapshot = await policies.ReadAsync(ct);

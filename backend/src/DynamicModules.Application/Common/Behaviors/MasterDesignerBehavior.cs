@@ -19,7 +19,7 @@ public class MasterDesignerBehavior<TReq, TRes>(
             throw new InvalidOperationException($"{typeof(TReq).Name} 是主檔設計器請求，回傳型別必須是 ServiceResult（fail-closed）");
 
         if (!await MasterDesignCheck.TouchesMasterAsync(design, shared, flows, ct)) return await next();
-        var user = await accounts.GetTrackedAsync(current.UserId, ct);
+        var user = await accounts.GetAsync(current.UserId, ct);
         return user is { IsActive: true, IsSystemAdmin: true }
             ? await next()
             : (TRes)(object)ServiceResult.Forbidden();

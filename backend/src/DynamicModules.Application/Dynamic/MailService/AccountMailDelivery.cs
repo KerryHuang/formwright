@@ -168,7 +168,7 @@ public sealed class ClaimMailHandler(
         if (MailKinds.WithToken.Contains(row.Kind))
         {
             if (!demo && string.IsNullOrWhiteSpace(site.PublicUrl)) return await Close(MailOutboxStatus.Skipped, MailSkipReasons.NoPublicUrl);
-            var user = row.UserId is null ? null : await accounts.GetTrackedAsync(row.UserId, ct);
+            var user = row.UserId is null ? null : await accounts.GetAsync(row.UserId, ct);
             if (user is null) return await Close(MailOutboxStatus.Skipped, MailSkipReasons.UnknownAccount);
             if (!user.IsActive) return await Close(MailOutboxStatus.Skipped, MailSkipReasons.Inactive);
             if (!string.Equals(user.Email, row.ToAddress, StringComparison.OrdinalIgnoreCase))

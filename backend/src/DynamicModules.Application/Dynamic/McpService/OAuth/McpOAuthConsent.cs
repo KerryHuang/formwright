@@ -187,7 +187,7 @@ public sealed class ApplyApproveMcpOAuthHandler(
 {
     public async Task<ServiceResult> Handle(ApplyApproveMcpOAuthRequest request, CancellationToken ct)
     {
-        var user = await accounts.GetTrackedAsync(request.UserId, ct);
+        var user = await accounts.GetAsync(request.UserId, ct);
         if (request.Proof is not null && !request.Proof.StillValidFor(user)) return ServiceResult.Unauthorized(MessageRef.Of(MessageText.SignInRequired));
         if (!McpTokenViews.AccountUsable(user))
             return ServiceResult.Forbidden(McpOAuthMessages.Text(McpOAuthMessages.Blocked.AccountBlocked), McpOAuthMessages.Blocked.AccountBlocked);

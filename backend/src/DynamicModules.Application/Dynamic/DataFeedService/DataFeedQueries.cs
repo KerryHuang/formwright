@@ -88,7 +88,7 @@ public sealed class DataFeedHandlers(
         DeclaredFeed feed, Module target, IReadOnlyList<FeedMessage> skips, FeedMessage? error, CancellationToken ct)
     {
         if (skips.Count == 0 && error is null) return (skips, error);
-        if (await accounts.GetTrackedAsync(user.UserId, ct) is { IsActive: true, IsSystemAdmin: true }) return (skips, error);
+        if (await accounts.GetAsync(user.UserId, ct) is { IsActive: true, IsSystemAdmin: true }) return (skips, error);
         if (await SeesAllAsync(feed, target, ct))
             return (skips.Select(m => m.Key == MessageText.DataFeedRowRejected ? FeedMessage.Of(MessageText.DataFeedRowSkipped, m.Args.FirstOrDefault() ?? "") : m).ToList(), error);
         var hidden = FeedMessage.Of(MessageText.DataFeedSkipHidden);

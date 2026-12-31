@@ -2,10 +2,16 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Dynamic.AccountService.Commands.DeleteGroup;
+using DynamicModules.Application.Dynamic.FieldService.Commands.AddBlock;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 using FluentAssertions;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -257,5 +263,49 @@ public sealed class AdminRevokedWhileWaitingTests : IDisposable
         _pause.Ran.Should().BeTrue();
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
         DesignState().Should().Equal(before);
+    }
+
+    /// <summary>
+    /// 同一個請求裡帳號已經被追蹤（例：先送過一次管理請求），之後才被降級：巢狀的主檔寫入只有交易外那一層檢查，
+    /// 要讀資料庫現在的值，不能用追蹤中的舊值；系統管理寫入另有鎖內重查，兩種都要擋下（#600 第二輪）。
+    /// </summary>
+    [Theory]
+    [InlineData("master")]
+    [InlineData("systemAdmin")]
+    public async Task TrackedAccount_DemotedLater_NestedWrite_403_600(string write)
+    {
+        await SetUpAsync();
+        var module = await MasterModuleAsync();
+        var before = DesignState();
+        using var scope = _app.Services.CreateScope();
+        using var acting = ActingScope.Begin("second");
+        var tracked = await scope.ServiceProvider.GetRequiredService<IAccountRepository>().GetTrackedAsync("second", default);
+        tracked!.IsSystemAdmin.Should().BeTrue();
+        await OkAsync(_world.As("admin").PutAsJsonAsync($"{Base}/admin/users/second",
+            new { displayName = "second", groupIds = new[] { _world.GDesign }, isSystemAdmin = false }));
+
+        // 外層交易先開著（同 MCP 設計寫入的外殼）：巢狀的設計請求在鎖內不再重查，只剩 MasterDesignerBehavior 這一層
+        var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+        var res = await ActivatorUtilities.CreateInstance<TransactionBehavior<OuterWrite, ServiceResult>>(scope.ServiceProvider).Handle(new OuterWrite(),
+            () => write == "master"
+                ? sender.Send(new AddBlockRequest(module, new([KeyValuePair.Create("zh-TW", "新區塊")]), Designer: true))
+                : sender.Send(new DeleteGroupRequest(_world.GDesign)), default);
+
+        res.IsForbidden.Should().BeTrue();
+        DesignState().Should().Equal(before);
+        Db(db => db.Set<PermissionGroup>().Any(g => g.Id == _world.GDesign)).Should().BeTrue();
+    }
+
+    private sealed record OuterWrite : ITransactionalRequest;
+
+    private async Task<string> MasterModuleAsync()
+    {
+        var module = await CreateModule(_world.As("admin"));
+        _world.Write(db => db.Set<App>().Add(new App
+        {
+            Key = "pax-master", Kind = AppKind.Master, NameI18n = new([KeyValuePair.Create("zh-TW", "測試主檔")]), PackageVersion = "1.0.0", Source = "imported",
+            RowVersion = "r", Modules = [new AppModule { Code = "m", ModuleId = db.Set<Module>().Single(m => m.Key == module).Id }],
+        }));
+        return module;
     }
 }

@@ -81,7 +81,7 @@ public sealed class GetMyMcpInfoHandler(
     public async Task<ServiceResult> Handle(GetMyMcpInfoRequest request, CancellationToken ct)
     {
         var snap = await policies.ReadAsync(ct);
-        var user = await accounts.GetTrackedAsync(current.UserId, ct);
+        var user = await accounts.GetAsync(current.UserId, ct);
         string? reason;
         if (!McpTokenViews.AccountUsable(user)) reason = McpMessages.CodeAccountBlocked;
         else if (auth.DemoLoginEnabled) reason = McpMessages.CodeDemoSite;
@@ -189,7 +189,7 @@ public sealed class ApplyCreateMcpTokenHandler(
 {
     public async Task<ServiceResult> Handle(ApplyCreateMcpTokenRequest request, CancellationToken ct)
     {
-        var user = await accounts.GetTrackedAsync(request.Reauth.UserId, ct);
+        var user = await accounts.GetAsync(request.Reauth.UserId, ct);
         if (!request.Reauth.StillValidFor(user)) return ServiceResult.Unauthorized(MessageRef.Of(MessageText.SignInRequired));
         var userId = user!.UserId;
         var snap = await policies.ReadAsync(ct);

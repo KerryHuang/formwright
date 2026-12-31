@@ -311,7 +311,7 @@ public sealed class ApplyRecoveryCodesHandler(IAccountRepository accounts, ITwoF
 {
     public async Task<ServiceResult> Handle(ApplyRecoveryCodesRequest r, CancellationToken ct)
     {
-        var user = await accounts.GetTrackedAsync(r.Reauth.UserId, ct);
+        var user = await accounts.GetAsync(r.Reauth.UserId, ct);
         if (!r.Reauth.StillValidFor(user)) return ServiceResult.Unauthorized(MessageRef.Of(MessageText.SignInRequired));
         if (user!.TotpEnabledUtc is null) return TwoFactorErrors.NotEnabled();
         await twoFactor.DeleteRecoveryCodesAsync(user.UserId, ct);

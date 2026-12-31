@@ -175,7 +175,7 @@ public sealed class PlanScheduleHandlers(
             || !run.Due.IsDue(setting, decl) || setting.RunAsUserId != run.RunAsUserId
             || setting.Fingerprint != run.Fingerprint || PlanFingerprint.Of(decl) != run.Fingerprint) return ServiceResult.Success();
         // 停用的帳號明確檢查，不靠權限算出來剛好是空的
-        if (await accounts.GetTrackedAsync(run.RunAsUserId, ct) is not { IsActive: true })
+        if (await accounts.GetAsync(run.RunAsUserId, ct) is not { IsActive: true })
             return ServiceResult.Conflict(MessageRef.Of(MessageText.PlanRunAsInactive, await NameAsync(run.RunAsUserId, ct)), MessageText.PlanRunAsInactive);
         var resolved = await catalog.FindAsync(run.PlanKey, ct);
         if (resolved.Plan is not { } plan) return PlanMessages.Unavailable(resolved.Broken ?? found.App.NameI18n);
@@ -224,5 +224,5 @@ public sealed class PlanScheduleHandlers(
     private async Task<ServiceResult?> LostAsync(JobLeaseFence fence, CancellationToken ct) =>
         await jobs.HoldsLeaseAsync(fence.JobKey, fence.Owner, fence.NowUtc, ct) ? null : ServiceResult.Conflict("排程工作的租約已失效", JobLeaseFence.LostCode);
 
-    private async Task<string> NameAsync(string userId, CancellationToken ct) => (await accounts.GetTrackedAsync(userId, ct))?.DisplayName ?? userId;
+    private async Task<string> NameAsync(string userId, CancellationToken ct) => (await accounts.GetAsync(userId, ct))?.DisplayName ?? userId;
 }

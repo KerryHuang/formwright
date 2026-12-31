@@ -37,7 +37,7 @@ public sealed class PermissionAdminGate(
         if (typeof(T) != typeof(ServiceResult))
             throw new InvalidOperationException("PermissionAdminGate.RunAsync 的回傳型別必須是 ServiceResult（fail-closed）");
         if (channel.Channel == RequestChannel.Mcp) return (T)(object)Denied(PermissionAdminCheck.McpChannel);
-        if (systemAdminVerified && await accounts.GetTrackedAsync(current.UserId, ct) is not { IsActive: true, IsSystemAdmin: true })
+        if (systemAdminVerified && await accounts.GetAsync(current.UserId, ct) is not { IsActive: true, IsSystemAdmin: true })
             return (T)(object)ServiceResult.Forbidden();
         var check = await CheckAsync(ct);
         if (check != PermissionAdminCheck.Allowed) return (T)(object)Denied(check);

@@ -326,13 +326,21 @@ public class AuthorizationWriteInventoryTests
     [Fact]
     public void AdminWrites_AreTransactional_SoTheRightsAreRechecked_569()
     {
-        string[] reads = ["Get", "List", "Preview", "Export", "Check", "AdminGet", "AdminList", "AdminPreview"];
-        typeof(IPermissionAdminRequest).Assembly.GetTypes()
-            .Where(t => t is { IsInterface: false, IsAbstract: false } && !typeof(ITransactionalRequest).IsAssignableFrom(t)
-                && (typeof(ISystemAdminRequest).IsAssignableFrom(t) || typeof(IOrganizationAdminRequest).IsAssignableFrom(t) || typeof(IPermissionAdminRequest).IsAssignableFrom(t))
-                && !reads.Any(r => t.Name.StartsWith(r, StringComparison.Ordinal)))
-            .Select(t => t.Name).Should().BeEquivalentTo(
-                "StartDemoDataRequest", "SweepAttachmentsRequest", "SendMailSettingsTestRequest", "SendSmtpTestRequest", "RequestBackupRequest", "RunHealthCheckRequest");
+        ExactlyNonTransactional(t => typeof(ISystemAdminRequest).IsAssignableFrom(t) || typeof(IOrganizationAdminRequest).IsAssignableFrom(t) || typeof(IPermissionAdminRequest).IsAssignableFrom(t),
+                // 讀取
+                "AdminGetDashboardRequest", "AdminGetDashboardsRequest", "AdminListGroupsRequest", "AdminListMcpTokensRequest",
+                "AdminListUsersRequest", "AdminPreviewCardRequest", "CheckSystemAdminRequest", "ExportAppRequest", "GetAppDeleteCheckRequest",
+                "GetAppGroupMapRequest", "GetAppPackageRequest", "GetAppPackagesRequest", "GetAppRequest", "GetAppsRequest",
+                "GetAuditActionsRequest", "GetAuditRequest", "GetBackupRunRequest", "GetBackupsRequest", "GetDesignScopesRequest",
+                "GetGroupImpactRequest", "GetHealthCheckResultsRequest", "GetIncidentRequest", "GetLocaleTemplateRequest", "GetLocalesRequest",
+                "GetMailSettingsRequest", "GetOpsCenterSentRequest", "GetOpsCenterStatusRequest", "GetOpsInfoRequest", "GetOpsOverviewRequest",
+                "GetSmtpChannelRequest", "GetSystemPoliciesRequest", "ListAuditRequest", "ListHealthChecksRequest", "ListIncidentsRequest",
+                "ListMailOutboxRequest", "ListOpsCenterSentRequest", "ListOrganizationPeopleRequest", "ListPlanSettingsRequest",
+                "PreviewAppUpgradeRequest", "PreviewCalendarImportRequest", "PreviewGroupMapRequest", "PreviewOpenAppRequest",
+                "PreviewPeriodLockDefinitionRequest",
+                // 不寫資料庫、只排工作，或自己分批開交易
+                "StartDemoDataRequest", "SweepAttachmentsRequest", "SendMailSettingsTestRequest", "SendSmtpTestRequest", "RequestBackupRequest", "RunHealthCheckRequest",
+                "CheckOpsCenterUpdateRequest");   // 向維運中心查有沒有新版
     }
 
     /// <summary>
@@ -342,16 +350,68 @@ public class AuthorizationWriteInventoryTests
     [Fact]
     public void DesignerWrites_AreTransactional_SoTheRightsAreRechecked_600()
     {
-        string[] reads = ["Get", "List", "Preview", "Export", "Check"];
-        typeof(IDesignerRequest).Assembly.GetTypes()
-            .Where(t => t is { IsInterface: false, IsAbstract: false } && !typeof(ITransactionalRequest).IsAssignableFrom(t)
-                && (typeof(IDesignerRequest).IsAssignableFrom(t) || typeof(IMasterDesignRequest).IsAssignableFrom(t))
-                && !reads.Any(r => t.Name.StartsWith(r, StringComparison.Ordinal)))
-            .Select(t => t.Name).Should().BeEquivalentTo(
+        ExactlyNonTransactional(t => typeof(IDesignerRequest).IsAssignableFrom(t) || typeof(IMasterDesignRequest).IsAssignableFrom(t),
+                // 讀取
+                "CheckDeleteRequest", "ExportAppRequest", "ExportTemplateRequest", "GetAnnotationEligibilityRequest", "GetAppDeleteCheckRequest",
+                "GetAppGroupMapRequest", "GetAppPackageRequest", "GetAppPackagesRequest", "GetAppRequest", "GetApprovalFlowRequest",
+                "GetApprovalFlowsRequest", "GetAppsRequest", "GetChecksRequest", "GetConversionGroupOptionsRequest",
+                "GetConversionWhereOptionsRequest", "GetConversionsRequest", "GetDemoDataStatusRequest", "GetDesignReportRequest",
+                "GetEventsRequest", "GetGroupsRequest", "GetLedgerRequest", "GetModuleAiMaskRequest", "GetModulePermissionsRequest",
+                "GetModulePoliciesRequest", "GetModuleRequest", "GetModulesRequest", "GetPreviewSchemaRequest", "GetPrintTemplateDefinitionsRequest",
+                "GetRollupSourcesRequest", "GetRulesRequest", "GetTaskRulesRequest", "GetTemplatesRequest", "GetWorkflowRequest",
+                "ListEntitiesRequest", "PreviewAppUpgradeRequest", "PreviewApprovalDraftRequest", "PreviewApprovalFlowRequest",
+                "PreviewGroupMapRequest", "PreviewModuleDefinitionRequest", "PreviewOpenAppRequest",
+                // 不寫資料庫
                 "ValidateApprovalFlowRequest",   // 只驗證草稿
                 "ScanCheckRequest",              // 只掃描既有資料
                 "StartDemoDataRequest",          // 只排背景工作；背景的 GenerateDemoDataRequest 包交易並重查權限設定
                 "McpDefinitionProbeRequest", "McpDesignAccessProbe"); // 只探測權限與定義
+    }
+
+    /// <summary>
+    /// 沒包交易的請求逐一列名，不看名稱開頭：取名 Get、Check 的寫入也要被抓到（#600 第二輪）。多一個或少一個都不過，差異印在訊息裡。
+    /// </summary>
+    private static void ExactlyNonTransactional(Func<Type, bool> kind, params string[] expected)
+    {
+        var actual = typeof(IDesignerRequest).Assembly.GetTypes()
+            .Where(t => t is { IsInterface: false, IsAbstract: false } && !typeof(ITransactionalRequest).IsAssignableFrom(t) && kind(t))
+            .Select(t => t.Name).ToList();
+        None(actual.Except(expected).Order(StringComparer.Ordinal).Select(n => $"沒列名：{n}")
+            .Concat(expected.Except(actual).Order(StringComparer.Ordinal).Select(n => $"已不存在或已包交易：{n}")));
+    }
+
+    /// <summary>
+    /// 判斷資格要讀資料庫現在的帳號（#600 第二輪）：同一個 DbContext 已經追蹤的那一筆停在先前的值，別人剛撤銷的資格看不到。
+    /// 追蹤讀取只留給要改帳號本身的 handler（檔案 → 次數）；只判斷或只讀的一律用不追蹤的 GetAsync。
+    /// </summary>
+    [Fact]
+    public void TrackedAccounts_AreOnlyReadToBeModified_600()
+    {
+        var actual = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var s in Sources().Where(s => s.Path.StartsWith(App, StringComparison.Ordinal) || s.Path.StartsWith("DynamicModules.WebAPI/", StringComparison.Ordinal)))
+        {
+            var code = AuthorizationWriteScanner.CodeOf(s.Text);
+            var names = System.Text.RegularExpressions.Regex.Matches(code, @"IAccountRepository\s+(\w+)").Select(m => m.Groups[1].Value).Distinct();
+            var count = names.Sum(n => System.Text.RegularExpressions.Regex.Matches(code, $@"\b{n}\s*\.\s*GetTrackedAsync\(").Count)
+                + System.Text.RegularExpressions.Regex.Matches(code, @"GetRequiredService<IAccountRepository>\(\)\s*\.\s*GetTrackedAsync\(").Count;
+            if (count > 0) actual[s.Path] = count;
+        }
+        const string account = App + "Dynamic/AccountService/";
+        var expected = new Dictionary<string, int>
+        {
+            [account + "Commands/ChangePassword/ChangePasswordHandler.cs"] = 1,
+            [account + "Commands/DemoLogin/DemoLoginHandler.cs"] = 1,        // 清掉「要改密碼」
+            [account + "Commands/Login/LoginHandler.cs"] = 1,                // 歸零失敗次數與鎖定
+            [account + "Commands/ResetPassword/ResetPasswordHandler.cs"] = 1,
+            [account + "Commands/SetUserActive/SetUserActiveHandler.cs"] = 1,
+            [account + "Commands/UpdateUser/UpdateUserHandler.cs"] = 1,
+            [account + "Email/AccountEmailHandlers.cs"] = 3,                 // 管理員改、本人改、驗證成功
+            [account + "PasswordReset/PasswordResetHandlers.cs"] = 1,        // 用連結重設
+            [account + "TwoFactor/TwoFactorHandlers.cs"] = 5,                // 開始綁定、轉正、停用、管理員重設、示範帳號的金鑰
+            [App + "Dynamic/ThemeService/Commands/UpdateMyTheme/UpdateMyThemeHandler.cs"] = 1,
+        };
+        None(actual.Where(a => expected.GetValueOrDefault(a.Key) != a.Value).Select(a => $"{a.Key}：{a.Value} 處，登記 {expected.GetValueOrDefault(a.Key)} 處")
+            .Concat(expected.Keys.Except(actual.Keys).Select(k => $"{k}：已不存在")));
     }
 
     /// <summary>

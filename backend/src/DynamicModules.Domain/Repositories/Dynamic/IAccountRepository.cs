@@ -6,6 +6,7 @@ namespace DynamicModules.Domain.Repositories.Dynamic;
 public interface IAccountRepository
 {
     /// <summary>以追蹤模式載入使用者，呼叫端修改後由 IUnitOfWork 提交；不存在回 null。</summary>
+    /// <summary>追蹤中，只給要改這個帳號的寫入用。判斷資格用 <see cref="GetAsync"/>：已追蹤的那一筆停在先前的值，看不到別人剛撤銷的資格（#600）。</summary>
     Task<AppUser?> GetTrackedAsync(string userId, CancellationToken ct);
 
     /// <summary>

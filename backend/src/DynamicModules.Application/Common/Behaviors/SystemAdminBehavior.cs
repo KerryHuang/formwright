@@ -17,7 +17,7 @@ public class SystemAdminBehavior<TReq, TRes>(ICurrentUser current, IAccountRepos
         if (typeof(TRes) != typeof(ServiceResult))
             throw new InvalidOperationException($"{typeof(TReq).Name} 是系統管理請求，回傳型別必須是 ServiceResult（fail-closed）");
 
-        var user = await accounts.GetTrackedAsync(current.UserId, ct);
+        var user = await accounts.GetAsync(current.UserId, ct);
         return await SystemAdminCheck.AllowedAsync(request, user, guard, ct) ? await next() : (TRes)(object)ServiceResult.Forbidden();
     }
 }
