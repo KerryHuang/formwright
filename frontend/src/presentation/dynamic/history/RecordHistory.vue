@@ -75,7 +75,7 @@ const triggerLink = (x: RecordHistoryEntry) => x.trigger?.readable && x.trigger.
             <q-badge v-if="row.channel === 'mcp'" outline color="primary" class="q-ml-xs" role="img" :label="t('dynamic.history.viaAi')"
               :aria-label="t('dynamic.history.viaAiHint')" data-testid="history-via-ai"><q-tooltip>{{ t('dynamic.history.viaAiHint') }}</q-tooltip></q-badge>
           </q-td>
-          <q-td v-if="row.operation === 'update'">
+          <q-td v-if="row.operation === 'update'" style="overflow-wrap: anywhere; white-space: normal">
             {{ fieldText(row) }}
             <div v-if="row.cause" class="text-caption text-muted" style="overflow-wrap: anywhere; white-space: normal" data-testid="history-cause">
               <template v-if="!row.trigger">{{ causeLabel(row) }}</template>
@@ -85,10 +85,10 @@ const triggerLink = (x: RecordHistoryEntry) => x.trigger?.readable && x.trigger.
               </i18n-t>
             </div>
           </q-td>
-          <q-td v-else colspan="3">{{ fieldText(row) }}</q-td>
+          <q-td v-else colspan="3" style="overflow-wrap: anywhere; white-space: normal">{{ fieldText(row) }}</q-td>
           <template v-if="row.operation === 'update'">
-            <q-td>{{ row.oldText }}</q-td>
-            <q-td>{{ row.newText }}</q-td>
+            <q-td style="overflow-wrap: anywhere; white-space: normal">{{ row.oldText }}</q-td>
+            <q-td style="overflow-wrap: anywhere; white-space: normal">{{ row.newText }}</q-td>
           </template>
         </q-tr>
       </template>
