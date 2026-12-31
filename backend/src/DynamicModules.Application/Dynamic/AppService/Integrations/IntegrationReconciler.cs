@@ -132,6 +132,7 @@ public partial class IntegrationReconciler(
                     items = IntegrationRegistry.Items(row) ?? items;   // 剛由 NoteRewireAsync 寫回，讀得出來
                 }
                 if (await ActivateHeldAsync(row, items, decl, ct) is { } blocked) return blocked;
+                if (previous is not (IntegrationStatus.Held or IntegrationStatus.Active)) warnings.AddRange(await StaleReadersAsync(owner, row, decl, appList, ct));
                 return await SetStatusAsync(row, IntegrationStatus.Held, $"held: 夥伴 {partners.Missing} 不在，來源寫入會被擋", previous, decl, ct);
             default:
                 return await EnsureInSavepointAsync(owner, row, decl, items, appList, allowCreate: target == IntegrationTarget.Install || retry, warnings, ct);

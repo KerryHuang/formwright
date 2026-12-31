@@ -21,10 +21,11 @@ public partial class IntegrationReconciler
     /// <summary>引用別的整合欄位的整合，與套用升級之前的接線；只記代號，回滾清掉 change tracker 後要重新讀。</summary>
     public sealed record Borrower(long OwnerId, string Code, IReadOnlyList<string> Symbols, Wiring Before);
 
-    /// <summary><paramref name="symbols"/> 是引用的欄位符號（<see cref="IntegrationOrder.BorrowedFields"/>）。夥伴讀不到時回 null。</summary>
+    /// <summary><paramref name="symbols"/> 是引用的欄位符號（<see cref="IntegrationOrder.BorrowedFields"/>）。夥伴讀不到時回 null。
+    /// <paramref name="pendingFields"/>：<paramref name="decl"/> 是還沒套用的新版，自己這次才要建的欄位當成有（id 用 -1，同升級試走）。</summary>
     public async Task<Wiring?> WiringAsync(
         App owner, AppIntegration row, AppIntegrationDecl decl, IReadOnlyList<string> symbols, List<App> appList, CancellationToken ct,
-        long? assumedFieldId = null)
+        long? assumedFieldId = null, bool pendingFields = false)
     {
         var (world, _) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return null;
@@ -42,6 +43,11 @@ public partial class IntegrationReconciler
                 world.FieldIds[$"{f.Module}.{f.Code}"] = mine.FieldId;
                 world.FieldTypes[$"{f.Module}.{f.Code}"] = f.Type;
             }
+            else if (pendingFields)
+            {
+                world.FieldIds[$"{f.Module}.{f.Code}"] = -1;
+                world.FieldTypes[$"{f.Module}.{f.Code}"] = f.Type;
+            }
         foreach (var f in decl.Fields)
             if (ConfigOf(f, world) is { } config) wiring.Fields[$"{f.Module}.{f.Code}"] = config;
         foreach (var e in decl.Events)
@@ -50,32 +56,61 @@ public partial class IntegrationReconciler
         return wiring;
     }
 
-    /// <summary>整合的一個欄位（FieldId）或事件（EventKey）；Label 是整合名稱加欄位或事件名稱。</summary>
-    public sealed record WiredItem(long? FieldId, string? EventKey, string Label);
+    /// <summary>
+    /// 現在的設定讀到某個欄位的一個整合欄位（FieldId）或事件（EventKey）。Label 是整合名稱加欄位或事件名稱；
+    /// Follows：整合這次不更新時會跟著改讀新的來源；Listed：預覽要不要列（這次會更新的看新版，否則同 Follows）。
+    /// </summary>
+    public sealed record WiredItem(long? FieldId, string? EventKey, string Label, bool Listed);
 
     /// <summary>
-    /// 引用的欄位換成另一個時，這個整合有哪些欄位與事件會改接（#575 預覽用，唯讀）：把符號換成一個不存在的 Id 再解析一次，
-    /// 判斷同 <see cref="ApplyWiringAsync"/>——客戶改過、會保留現值的不列。登記損壞或夥伴讀不到時沒有。
+    /// 欄位符號換成另一個欄位時，這個整合有哪些現在讀 <paramref name="oldFieldId"/> 的欄位與事件會改讀（#575，唯讀）。逐欄逐事件判斷，各看各的宣告：
+    /// 不更新的整合看現在的宣告，判斷同 <see cref="ApplyWiringAsync"/>（客戶改過、會保留現值的不算）；這次會更新的（<paramref name="next"/>）整份換成新版，看新版還引不引用。
+    /// 兩種都算進清單，因為使用者可以不勾這個整合。登記不可信或夥伴讀不到時沒有。
     /// </summary>
-    public async Task<List<WiredItem>> ReadersAsync(App owner, AppIntegration row, AppIntegrationDecl decl, string symbol, List<App> appList, CancellationToken ct)
+    public async Task<List<WiredItem>> ReadersAsync(
+        App owner, AppIntegration row, AppIntegrationDecl decl, AppIntegrationDecl? next, string symbol, long oldFieldId, List<App> appList, CancellationToken ct)
     {
-        if (IntegrationRegistry.Items(row) is not { } items
-            || await WiringAsync(owner, row, decl, [symbol], appList, ct) is not { Readable: true } was
-            || await WiringAsync(owner, row, decl, [symbol], appList, ct, assumedFieldId: long.MaxValue) is not { } now) return [];
+        if (IntegrationRegistry.Items(row) is not { } items) return [];
+        var fields = new List<(IntegrationFieldItem Item, Field Field)>();
+        foreach (var f in items.Fields)
+            if (await modules.GetByFieldIdAsync(f.FieldId, ct) is { } holder
+                && (await modules.GetByIdAsync(holder.Id, includeChildren: true, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == f.FieldId) is { } field
+                && Mentions(field.Config, oldFieldId)) fields.Add((f, field));
+        var handlers = new List<ModuleEvent>();
+        foreach (var code in items.Events)
+            if (await events.GetByKeyAsync(code, ct) is { } e && Mentions(e.Definition, oldFieldId)) handlers.Add(e);
+        if (fields.Count + handlers.Count == 0) return [];
+
+        async Task<(Wiring Was, Wiring Now)?> PairAsync(AppIntegrationDecl d, bool pending) =>
+            await WiringAsync(owner, row, d, [symbol], appList, ct, pendingFields: pending) is { Readable: true } was
+            && await WiringAsync(owner, row, d, [symbol], appList, ct, assumedFieldId: long.MaxValue, pendingFields: pending) is { } now ? (was, now) : null;
+        var current = await PairAsync(decl, false);
+        var updated = next is null ? null : await PairAsync(next, true);
         string Label(I18nText name) => $"{decl.Name.Resolve(requestLocale.Current)} · {name.Resolve(requestLocale.Current)}";
         var found = new List<WiredItem>();
-        foreach (var f in items.Fields)
-            if (was.Fields.TryGetValue($"{f.Module}.{f.Code}", out var before) && now.Fields.TryGetValue($"{f.Module}.{f.Code}", out var after)
-                && await modules.GetByFieldIdAsync(f.FieldId, ct) is { } holder
-                && (await modules.GetByIdAsync(holder.Id, includeChildren: true, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == f.FieldId) is { } field
-                && Moved(field.Config, before, after).Config is not null)
-                found.Add(new WiredItem(field.Id, null, Label(field.LabelI18n)));
-        foreach (var code in items.Events)
-            if (was.Events.TryGetValue(code, out var before) && now.Events.TryGetValue(code, out var after) && Serialize(before.Definition) != Serialize(after.Definition)
-                && await events.GetByKeyAsync(code, ct) is { } existing && !EventConflicts(existing, before, existing.SourceModuleId, items))
-                found.Add(new WiredItem(null, code, Label(existing.NameI18n)));
+        void Add(long? fieldId, string? eventKey, I18nText name, bool follows, bool applies)
+        {
+            if (follows || applies) found.Add(new WiredItem(fieldId, eventKey, Label(name), next is null ? follows : applies));
+        }
+        foreach (var (item, field) in fields)
+        {
+            var name = $"{item.Module}.{item.Code}";
+            Add(field.Id, null, field.LabelI18n,
+                current is var (was, now) && was.Fields.TryGetValue(name, out var before) && now.Fields.TryGetValue(name, out var after) && Moved(field.Config, before, after).Config is not null,
+                updated is var (was2, now2) && was2.Fields.TryGetValue(name, out var before2) && now2.Fields.TryGetValue(name, out var after2) && Serialize(before2) != Serialize(after2));
+        }
+        foreach (var e in handlers)
+            Add(null, e.Key, e.NameI18n,
+                current is var (was, now) && was.Events.TryGetValue(e.Key, out var before) && now.Events.TryGetValue(e.Key, out var after)
+                    && Serialize(before.Definition) != Serialize(after.Definition) && !EventConflicts(e, before, e.SourceModuleId, items),
+                updated is var (was2, now2) && was2.Events.TryGetValue(e.Key, out var before2) && now2.Events.TryGetValue(e.Key, out var after2)
+                    && Serialize(before2.Definition) != Serialize(after2.Definition));
         return found;
     }
+
+    /// <summary>設定裡引用了這個欄位 id（公式的 {id} 或任何屬性的數字），不把別的數字的一部分算進去。</summary>
+    internal static bool Mentions<T>(T value, long fieldId) =>
+        Digits().Matches(Serialize(value)).Any(m => m.Value == fieldId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>
     /// 套用升級後，引用的欄位換了（或沒了）的整合跟著接過去再調和（#557）；都沒換就什麼都不做。回給使用者看的警告。
@@ -165,21 +200,36 @@ public partial class IntegrationReconciler
     /// <summary>
     /// 有待改接紀錄之前（#574）就改接失敗的資料：設定和宣告只差在引用的欄位 id，而宣告那邊是別的整合的欄位，看起來是沒接到。
     /// 分不出是不是客戶自己指過去的，所以不覆寫、不擋，只說是哪個欄位要檢查（#598）。事件不用看：定義不同時調和本來就擋下。
+    /// 每次都照現在的設定算（恢復啟用的回應、詳細頁共用），處理好就不再出現。還有待改接的不算：之後會自己接。
     /// </summary>
-    private async Task WarnStaleReadersAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, List<string> warnings, CancellationToken ct)
+    public async Task<List<string>> StaleReadersAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct)
     {
+        var warnings = new List<string>();
+        if (IntegrationRegistry.Items(row) is not { Rewire: null, Fields.Count: > 0 } items) return warnings;
         var rows = await apps.ListIntegrationsAsync(ct);
         var owners = rows.Select(r => appList.First(a => a.Id == r.AppId)).ToList();
         var mine = rows.ToList().FindIndex(r => r.AppId == row.AppId && r.Code == row.Code);
         var symbols = IntegrationOrder.BorrowedFields(rows.Select((r, i) => new IntegrationOrder.Node(owners[i].Key, IntegrationRegistry.Declaration(owners[i], r.Code))).ToList())[mine]
             .Select(b => b.Symbol).ToList();
-        if (symbols.Count == 0 || IntegrationRegistry.Items(row) is not { } items || await WiringAsync(owner, row, decl, symbols, appList, ct) is not { Readable: true } now) return;
+        if (symbols.Count == 0 || await WiringAsync(owner, row, decl, symbols, appList, ct) is not { Readable: true } now) return warnings;
         var sources = now.Borrowed.Values.OfType<long>().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToHashSet(StringComparer.Ordinal);
         foreach (var f in items.Fields)
             if (now.Fields.TryGetValue($"{f.Module}.{f.Code}", out var declared) && await modules.GetByFieldIdAsync(f.FieldId, ct) is { } holder
                 && (await modules.GetByIdAsync(holder.Id, includeChildren: true, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == f.FieldId) is { } field
                 && ReadsAnotherSource(field.Config, declared, sources))
                 warnings.Add(messages.Get(requestLocale.Current, MessageText.IntegrationReadsOldSource, decl.Name.Resolve(requestLocale.Current), field.LabelI18n.Resolve(requestLocale.Current)));
+        return warnings;
+    }
+
+    /// <summary>詳細頁要列的提示：整合代號 → 看起來仍讀舊來源的欄位，逐欄一句（#598）；沒有的不列，不可信的整合由回應標成讀不出來。</summary>
+    public async Task<Dictionary<string, List<string>>> NoticesAsync(App owner, CancellationToken ct)
+    {
+        var notices = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        List<App>? appList = null;
+        foreach (var row in (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == owner.Id && r.Installed))
+            if (IntegrationRegistry.Read(owner, row) is { Decl: { } decl, Items: not null }
+                && await StaleReadersAsync(owner, row, decl, appList ??= await apps.ListAsync(ct), ct) is { Count: > 0 } lines) notices[row.Code] = lines;
+        return notices;
     }
 
     /// <summary>某個頂層屬性和宣告除了數字以外都一樣，而不同的數字在宣告那邊全是 <paramref name="sources"/>（引用的欄位 id）。</summary>

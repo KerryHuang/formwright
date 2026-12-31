@@ -2,6 +2,7 @@ using DynamicModules.Application.Dynamic.AppService.Upgrade;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords;
 using DynamicModules.Application.Dynamic.TemplateService;
@@ -69,13 +70,21 @@ public record GetAppRequest(string Key) : IRequest<ServiceResult>, IDesignerRequ
     public PermissionAction RequiredDesignerAction => PermissionAction.Read;
 }
 
-public class GetAppHandler(IAppRepository apps, AppResponseBuilder builder, AppUpgradePreviewer upgrades) : IRequestHandler<GetAppRequest, ServiceResult>
+public class GetAppHandler(IAppRepository apps, AppResponseBuilder builder, AppUpgradePreviewer upgrades, IntegrationReconciler integrations)
+    : IRequestHandler<GetAppRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetAppRequest request, CancellationToken ct)
     {
         var app = await apps.GetByKeyAsync(request.Key, ct);
-        return app is null ? ServiceResult.NotFound(AppMessages.NotFound)
-            : ServiceResult.Success(await builder.BuildAsync(app, withDependents: true, null, ct) with { Upgrade = await upgrades.HintAsync(app, ct) });
+        if (app is null) return ServiceResult.NotFound(AppMessages.NotFound);
+        var response = await builder.BuildAsync(app, withDependents: true, null, ct);
+        // 放在這裡不放 AppResponseBuilder：清單等其他入口用不到，也不該多一條走得到記錄的相依（vg1 VG-01）
+        var notices = await integrations.NoticesAsync(app, ct);
+        return ServiceResult.Success(response with
+        {
+            Upgrade = await upgrades.HintAsync(app, ct),
+            Integrations = [.. response.Integrations.Select(i => notices.TryGetValue(i.Code, out var lines) ? i with { Notices = lines } : i)]
+        });
     }
 }
 

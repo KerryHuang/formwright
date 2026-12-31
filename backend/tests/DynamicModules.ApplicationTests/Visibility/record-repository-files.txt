@@ -17,6 +17,7 @@ Dynamic/AppService/IntegrationUninstall.cs	execute	-	移除整合前的檢查，
 Dynamic/AppService/SharedMasters/MasterSeedRecords.cs	execute	-	安裝套件時建立共用主檔的預設資料
 Dynamic/AppService/Upgrade/AppUpgrader.cs	execute	-	套件升級改寫既有資料
 Dynamic/AppService/Upgrade/UpgradeCodedGuards.cs	execute	-	升級前的守衛，只算筆數
+Dynamic/AppService/Upgrade/UpgradeFieldMoves.cs	execute	-	升級預覽列出搬走的欄位，只算有值的筆數
 Dynamic/ApprovalService/ApprovalActionHandlers.cs	execute	-	簽核動作的寫入
 Dynamic/ApprovalService/ApprovalActionPreview.cs	pending	U5	簽核動作預覽
 Dynamic/ApprovalService/ApprovalBackstopStage.cs	execute	-	簽核後盾照真實值判斷；訊息經關卡（U1）

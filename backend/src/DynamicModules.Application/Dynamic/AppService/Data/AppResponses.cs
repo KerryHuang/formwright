@@ -52,6 +52,9 @@ public record IntegrationResponse(
 {
     /// <summary>只在 GET apps/{key} 有：這個整合可以補連動的事件（候選記錄用 catch-up-candidates 查）。</summary>
     public IReadOnlyList<EventService.CatchUp.CatchUpOption> CatchUp { get; init; } = [];
+
+    /// <summary>只在 GET apps/{key} 有：看起來仍讀舊來源、要管理員檢查的欄位，逐欄一句（#598）；每次查詢時算，處理好就沒有。</summary>
+    public IReadOnlyList<string> Notices { get; init; } = [];
 }
 
 /// <summary>關閉的結果：Closed 是這次實際關閉的應用程式（含連帶關閉的依賴者，依賴者在前）。</summary>

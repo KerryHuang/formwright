@@ -136,6 +136,11 @@ public partial class TraceTotalPackageTests
     {
         var imported = await ImportAsync(json);
         imported.IsSuccessStatusCode.Should().BeTrue(await imported.Content.ReadAsStringAsync());
+        return await UpgradeToCandidateAsync(appId, pick);
+    }
+
+    private async Task<(HttpResponseMessage Res, JsonElement Preview)> UpgradeToCandidateAsync(string appId, Func<string, bool>? pick = null)
+    {
         var preview = await JsonOf(await _admin.PostAsJsonAsync($"{Apps}/{appId}/upgrade/preview", new { }));
         var items = preview.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("applicable").GetBoolean())
             .Select(i => i.GetProperty("id").GetString()!).Where(id => pick?.Invoke(id) ?? true).ToArray();

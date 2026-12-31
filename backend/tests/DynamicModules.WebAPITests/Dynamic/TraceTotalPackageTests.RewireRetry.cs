@@ -5,6 +5,7 @@ using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesTraceTotal;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -193,8 +194,11 @@ public partial class TraceTotalPackageTests
     /// 舊版留下的資料：改接失敗時沒有記下待改接，重試會變回啟用、公式卻仍讀舊欄位。分不出是客戶改的還是沒接到，所以不覆寫，
     /// 但要說是哪個整合的哪個欄位；客戶改成別的算式的不算（#598）。
     /// </summary>
-    [Fact]
-    public async Task Retry_FailedRewireWithoutARecord_WarnsThatTheFormulaStillReadsTheOldField_598()
+    [Theory]
+    [InlineData("retry")]
+    [InlineData("switch")]
+    [InlineData("reopen")]
+    public async Task Resume_FailedRewireWithoutARecord_WarnsThatTheFormulaStillReadsTheOldField_598(string path)
     {
         await OpenFormulaAsync();
         LockThrice();
@@ -211,12 +215,41 @@ public partial class TraceTotalPackageTests
         });
         var before = (Formula("twice"), Formula("thrice"));
 
-        var warnings = await RetryAsync(P.Partner, Referrer);
+        List<string> warnings;
+        switch (path)
+        {
+            case "retry": warnings = await RetryAsync(P.Partner, Referrer); break;
+            case "switch":
+                await SwitchAsync(P.Partner, Referrer, enabled: false);
+                (await NoticesAsync(Referrer)).Should().ContainSingle("停用中公式照樣讀舊欄位");
+                warnings = await SwitchAsync(P.Partner, Referrer, enabled: true);
+                break;
+            default:
+                // 受阻的重開後仍受阻，要先重試恢復；之後每次恢復都再說一次
+                await RetryAsync(P.Partner, Referrer);
+                await CloseAsync(P.Partner);
+                warnings = await WarningsAsync(await ReopenAsync(P.Partner));
+                break;
+        }
 
         warnings.Should().ContainSingle(w => w.Contains("公式引用方") && w.Contains("thrice")).And.NotContain(w => w.Contains("twice"));
         (Formula("twice"), Formula("thrice")).Should().Be(before, "不覆寫");
         IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Active);
+
+        // 離開之後再看詳細頁還在（審查必修 10）；管理員把公式改接好就不再提示
+        (await NoticesAsync(Referrer)).Should().ContainSingle(w => w.Contains("thrice"));
+        (await NoticesAsync("cSource")).Should().BeEmpty();
+        var thrice = RegisteredField(Referrer, "hand", "thrice");
+        Db(db => { var f = db.Set<Field>().Single(x => x.Id == thrice); f.Config = f.Config with { Formula = NewFormulaOf(db, 3) }; return 0; });
+        (await NoticesAsync(Referrer)).Should().BeEmpty();
     }
+
+    private static string NewFormulaOf(DynamicModules.Domain.Data.DynamicDbContext db, int times) =>
+        $"{{{IntegrationItems.TryParse(db.Set<AppIntegration>().Single(r => r.Code == "dSource").ItemsJson)!.Fields.Single(f => f.Code == "extra").FieldId}}} * {times}";
+
+    private async Task<List<string>> NoticesAsync(string code) =>
+        (await JsonOf(await _admin.GetAsync($"{Apps}/{P.Partner}"))).GetProperty("integrations").EnumerateArray().Single(i => i.GetProperty("code").GetString() == code)
+            is var shown && shown.TryGetProperty("notices", out var notices) ? notices.EnumerateArray().Select(n => n.GetString()!).ToList() : [];
 
     /// <summary>夥伴關閉時改成擋住來源的整合（block）：改接失敗後夥伴關閉，重試、停用再啟用、夥伴重開都不能略過待改接直接恢復。</summary>
     [Fact]

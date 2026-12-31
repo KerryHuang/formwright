@@ -1,9 +1,13 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesTraceTotal;
 
@@ -105,14 +109,86 @@ public partial class TraceTotalPackageTests
         (await DoneMovesAsync(res)).Select(m => m.Code).Should().Equal("fieldMoved");
     }
 
-    /// <summary>沒勾原本的整合：欄位還在原處，完成時不說搬了。</summary>
+    /// <summary>
+    /// 只勾其中一邊：看符號套用後實際解析到哪個欄位（審查必修 8）。新的來源一建出同名欄位，引用它的就改讀那個空欄位，原本的來源有沒有一起更新都一樣，
+    /// 完成時必須說；只勾原本的來源沒有新欄位可讀，公式原封不動，不能說搬了。
+    /// </summary>
+    [Theory]
+    [InlineData("cSource,dSource", true)]
+    [InlineData("dSource", true)]
+    [InlineData("cSource", false)]
+    public async Task Upgrade_FieldMoved_ReportsWhatTheReadersReallyRead_WhicheverSourceIsPicked_575(string picked, bool moved)
+    {
+        var hand = await OpenFormulaAsync();
+        var old = RegisteredField("cSource", "hand", "extra");
+        var before = (Formula("twice"), Formula("thrice"));
+        var ids = picked.Split(',').Select(c => $"integration:{c}").ToHashSet();
+
+        var (res, preview) = await UpgradeAppAsync(P.Partner, FormulaPartner(moved: true, "1.1.0"), ids.Contains);
+
+        var shown = PreviewMoves(preview);
+        shown.Select(m => m.Code).Should().Equal("fieldMoved", "fieldsRewired");
+        (await DoneMovesAsync(res)).Should().Equal(moved ? shown : []);
+        Value(hand, old).Should().Be(5, "舊值留在原欄位");
+        if (moved)
+        {
+            RegisteredField("dSource", "hand", "extra").Should().NotBe(old);
+            (Formula("twice"), Formula("thrice")).Should().Be((NewFormula("twice", 2), NewFormula("thrice", 3)));
+            Value(hand, RegisteredField(Referrer, "hand", "twice")).Should().BeNull("新欄位是空的");
+        }
+        else
+        {
+            (Formula("twice"), Formula("thrice")).Should().Be(before);
+            Value(hand, RegisteredField(Referrer, "hand", "twice")).Should().Be(10, "還是讀舊欄位");
+        }
+    }
+
+    /// <summary>新版才有的整合（審查必修 9）：內建的套用後預設啟用，引用方當場改接，預覽就要列；匯入的要管理員啟用才會換，這次不說。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Upgrade_FieldMoved_ToABrandNewIntegration_ListedWhenItWillBeInstalled_575(bool builtIn)
+    {
+        await ImportOkAsync(P.OwnerPackage());
+        var first = JsonNode.Parse(FormulaPartner(moved: false))!;
+        var list = first["integrations"]!.AsArray();
+        list.Remove(list.Single(i => i!["code"]!.GetValue<string>() == "dSource"));
+        await ImportOkAsync(first.ToJsonString());
+        await OpenAsync(P.Owner);
+        await OpenAsync(P.Partner);
+        Grant(P.Hand);
+        await EnableInAsync(P.Partner, "cSource", Referrer);
+        Db(db => db.Set<AppIntegration>().Any(r => r.Code == "dSource")).Should().BeFalse();
+        var next = FormulaPartner(moved: true, "1.1.0");
+        if (builtIn)
+        {
+            // 夾具：當成內建的積木包，新版放進這個測試主機的內建目錄
+            Db(db => { db.Set<App>().Single(a => a.Key == P.Partner).Source = AppPackageSource.BuiltIn; return 0; });
+            ((List<AppPackageData>)_app.Services.GetRequiredService<AppCatalog>().BuiltIns).Add(AppJson.Parse(System.Text.Encoding.UTF8.GetBytes(next)).V2!);
+        }
+
+        var (res, preview) = builtIn ? await UpgradeToCandidateAsync(P.Partner) : await UpgradeAppAsync(P.Partner, next);
+
+        var shown = PreviewMoves(preview);
+        shown.Select(m => m.Code).Should().Equal(builtIn ? ["fieldMoved", "fieldsRewired"] : []);
+        (await DoneMovesAsync(res)).Should().Equal(shown);
+        if (!builtIn) return;
+        shown[1].Detail.Should().Contain("twice").And.Contain("thrice");
+        (Formula("twice"), Formula("thrice")).Should().Be((NewFormula("twice", 2), NewFormula("thrice", 3)));
+    }
+
+    /// <summary>引用方同一版把其中一個公式改成不引用它的常數（審查必修 9）：設定有變，但不是改接，預覽與完成都只列還在引用的那一個。</summary>
     [Fact]
-    public async Task Upgrade_FieldMoved_OldSourceNotPicked_NothingReported_575()
+    public async Task Upgrade_FieldMoved_FormulaThatStopsReferring_IsNotARewire_575()
     {
         await OpenFormulaAsync();
-        var (res, preview) = await UpgradeAppAsync(P.Partner, FormulaPartner(moved: true, "1.1.0"), id => id == "integration:dSource");
-        PreviewMoves(preview).Should().NotBeEmpty();
-        (await DoneMovesAsync(res)).Should().BeEmpty();
+
+        var (res, preview) = await UpgradeAppAsync(P.Partner, P.Swap(FormulaPartner(moved: true, "1.1.0"), "{extra} * 2", "1 + 1"));
+
+        var shown = PreviewMoves(preview);
+        shown.Single(m => m.Code == "fieldsRewired").Detail.Should().Contain("thrice").And.NotContain("twice");
+        (await DoneMovesAsync(res)).Should().Equal(shown);
+        (Formula("twice"), Formula("thrice")).Should().Be(("1 + 1", NewFormula("thrice", 3)));
     }
 
     /// <summary>別的應用程式的事件引用這個欄位，也要列出來；沒有搬欄位的升級什麼都不列。</summary>
