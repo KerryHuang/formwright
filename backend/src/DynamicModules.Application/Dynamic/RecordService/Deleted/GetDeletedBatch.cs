@@ -34,8 +34,20 @@ public sealed class GetDeletedBatchHandler(
         var rows = await SeenAsync(members, ct);
         var record = ToResponse(access.Root, access.Module, members, rows, await ReferencesAsync(rows.Values, ct));
         var title = rows.GetValueOrDefault(access.Root.Id).Seen?.Title;
-        return ServiceResult.Success(new DeletedBatchPreview(
-            await presenter.ToResponseAsync(access.Batch, title, await presenter.UserNamesAsync(ct), ct), record));
+        var response = new DeletedBatchPreview(await presenter.ToResponseAsync(access.Batch, title, await presenter.UserNamesAsync(ct), ct), record);
+        return await ChangedAsync(access.Batch, members, ct) ?? ServiceResult.Success(response);
+    }
+
+    /// <summary>
+    /// 值是分好幾次查詢讀的：中途批次被清除、還原或沖銷，組出來的就不完整，回 409（#597）。比的是批次版本與成員編號，
+    /// 不能比讀到幾筆——看不到的明細本來就不在回應裡。沒變回 null。
+    /// </summary>
+    private async Task<ServiceResult?> ChangedAsync(RecordDeleteBatch read, IReadOnlyList<Record> members, CancellationToken ct)
+    {
+        var (batch, ids) = await batches.ReadCurrentAsync(read.Id, ct);
+        if (batch is null) return DeletedRecordGate.Blocked(MessageText.RestoreIncomplete);
+        if (await batchGate.RejectClosedAsync(batch, ct) is { } closed) return closed;
+        return batch.RowVersion != read.RowVersion || !ids.SequenceEqual(members.Select(m => m.Id)) ? DeletedRecordGate.Blocked(MessageText.RestoreIncomplete) : null;
     }
 
     /// <summary>批次成員裡讀者看得到的值；每個模組一次查詢。</summary>

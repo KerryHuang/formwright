@@ -14,6 +14,7 @@ using Record = DynamicModules.Domain.Entities.Dynamic.Record;
 namespace DynamicModules.WebAPITests.Dynamic.Restore;
 
 /// <summary>主批次還原提交之後，組「沒接回」的說明時出例外：只少一筆說明，不能變成整個請求失敗、後面的參照也不接回。</summary>
+[Trait("Category", "Postgres")]
 public sealed class RestoreRelinkFaultTests : IDisposable
 {
     private readonly Fault _fault = new();

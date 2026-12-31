@@ -18,7 +18,8 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.RecordService.Deleted;
 
 /// <summary>還原時缺少的參照目標；同一筆不重複算；只列使用者看得到的，其餘只算筆數（<see cref="RestoreMissingResponse.HiddenMissing"/>）。</summary>
-public sealed record RestoreMissingRef(string ModuleKey, long RecordId, string FieldLabel, string TargetModuleKey, long TargetId, string? TargetTitle);
+/// <param name="TargetModuleKey">目標已永久清除、又認不出它屬於哪個模組時是 null（幾個轉換共用同一個整數追溯欄位）。</param>
+public sealed record RestoreMissingRef(string ModuleKey, long RecordId, string FieldLabel, string? TargetModuleKey, long TargetId, string? TargetTitle);
 
 public sealed record RestoreMissingResponse(IReadOnlyList<RestoreMissingRef> Missing, int MissingTotal, int HiddenMissing);
 
@@ -163,7 +164,7 @@ public sealed class RestoreChecks(
             }
             if (!shown.Add((field.Id, targetId))) continue;
             listed.Add((new RestoreMissingRef(byModule[member.ModuleId].Key, member.Id, field.LabelI18n.Resolve(locale.Current),
-                await TargetKeyAsync(field, target, ct), targetId, seenTarget?.Title is { Length: > 0 } title ? title : null), field, target is null));
+                await TargetKeyAsync(member, byModule[member.ModuleId], field, target, members, ct), targetId, seenTarget?.Title is { Length: > 0 } title ? title : null), field, target is null));
         }
         hidden.ExceptWith(shown.Select(x => x.TargetId));   // 從別的欄位看得到的已經列出來了
         // 已永久清除的再怎麼還原別筆都補不回來：訊息先講，清單也排前面，才不會被筆數上限擠掉
@@ -178,11 +179,20 @@ public sealed class RestoreChecks(
             key is MessageText.RestoreTargetPurged or MessageText.RestoreTargetPurgedHidden ? MessageText.RestoreTargetPurged : MessageText.RestoreTargetMissing);
     }
 
-    /// <summary>目標所在的模組鍵；整數型的追溯欄位沒有參照目標，已清除的目標也查不到所屬模組，改問追溯圖（#597）。</summary>
-    private async Task<string> TargetKeyAsync(Field field, Record? target, CancellationToken ct) =>
-        field.Config.RefTarget?.Key
-        ?? (target is null ? null : (await modules.GetByIdAsync(target.ModuleId, includeChildren: false, ct))?.Key)
-        ?? await trace.UpstreamModuleKeyAsync(field.Id, ct) ?? "";
+    /// <summary>
+    /// 目標所在的模組鍵；整數型的追溯欄位沒有參照目標，已清除的目標也查不到所屬模組，改由這一列的表頭問追溯圖（#597）。認不出來是 null。
+    /// </summary>
+    private async Task<string?> TargetKeyAsync(
+        Record member, Module module, Field field, Record? target, IReadOnlyList<Record> members, CancellationToken ct)
+    {
+        if (field.Config.RefTarget?.Key is { } key) return key;
+        if (target is not null && await modules.GetByIdAsync(target.ModuleId, includeChildren: false, ct) is { } owner) return owner.Key;
+        // 表頭通常在同一批裡；只刪明細列時在批次外
+        var header = ModuleRelations.DetailFieldOf(module) is { } parent
+            && GetDeletedBatchHandler.IdOf(RecordValueProcessor.Parse(member.ValuesJson).GetValueOrDefault(parent.Key)) is { } headerId
+                ? members.FirstOrDefault(m => m.Id == headerId) ?? (await batches.ListAnyAsync([headerId], ct)).FirstOrDefault() : null;
+        return await trace.UpstreamLineModuleKeyAsync(field.Id, header is null ? null : RecordValueProcessor.Parse(header.ValuesJson), ct);
+    }
 
     /// <summary>看不看得到只看記錄；標題空白或標題欄位看不到時 <see cref="VisibleRecord.Title"/> 是空的，改用記錄編號說明。</summary>
     private async Task<VisibleRecord?> SeeAsync(Record target, CancellationToken ct) =>

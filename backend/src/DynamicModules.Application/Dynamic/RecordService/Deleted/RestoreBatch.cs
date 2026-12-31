@@ -45,7 +45,7 @@ public sealed class RestoreBatchHandler(
         await uow.CommitAsync(ct);
 
         var now = time.Now;
-        // 刪除時蓋的修改時間，和欄位的建立時間同樣是營運時區的牆上時間：比它晚建立的欄位才是「刪除後才新增」（#597）
+        // 刪除時蓋的修改時間，和欄位的建立時間同樣是營運時區的牆上時間：比它晚建立的欄位當成「刪除後才新增」（#597）；調過時區會不準，只拿來判斷沒有存值的
         var deletedAt = members.ToDictionary(r => r.Id, r => r.ModifiedTime ?? r.CreatedTime);
         foreach (var record in members)
         {
@@ -96,9 +96,11 @@ public sealed class RestoreBatchHandler(
                 if (formulas.IsFrozen(record))
                 {
                     frozen.Add(record.Id);
-                    // 已固定的只補刪除後才新增的履約衍生公式（同新增欄位時的重算，s4p D-60）；
-                    // 刪除前就有的不看有沒有值：算出空白也不留值，補算會套用刪除後改過的公式（#597）
-                    keep = fields.Where(f => !derived.Contains(f.Id) || f.CreatedTime <= deletedAt[record.Id]).Select(f => f.Id).ToHashSet();
+                    // 已固定的只補刪除後才新增的履約衍生公式（同新增欄位時的重算，s4p D-60）。有存值的一定算過，不看時間、絕不改寫：
+                    // 刪除前後調過營運時區時，兩個牆上時間比不準（#597）。沒有存值的才看時間，刪除前就有的是算出空白，不補
+                    var stored = RecordValueProcessor.Parse(record.ValuesJson);
+                    keep = fields.Where(f => !derived.Contains(f.Id) || stored.GetValueOrDefault(f.Key) is { ValueKind: not JsonValueKind.Null }
+                        || f.CreatedTime <= deletedAt[record.Id]).Select(f => f.Id).ToHashSet();
                 }
                 var values = await formulas.EvaluateAsync(record, keep, ct);
                 var json = RecordValueProcessor.Serialize(values);

@@ -34,9 +34,9 @@ export interface RestoreResult {
   hiddenSkipped: number;
 }
 
-/** 還原被擋：缺少的參照目標；看不到的只算在 hiddenMissing，清單有上限，全部筆數看 missingTotal。 */
+/** 還原被擋：缺少的參照目標；看不到的只算在 hiddenMissing，清單有上限，全部筆數看 missingTotal。沒有 targetModuleKey（API 省略 null）表示認不出目標屬於哪個模組。 */
 export interface RestoreMissing {
-  missing: { moduleKey: string; recordId: number; fieldLabel: string; targetModuleKey: string; targetId: number; targetTitle?: string | null }[];
+  missing: { moduleKey: string; recordId: number; fieldLabel: string; targetModuleKey?: string | null; targetId: number; targetTitle?: string | null }[];
   missingTotal: number;
   hiddenMissing: number;
 }

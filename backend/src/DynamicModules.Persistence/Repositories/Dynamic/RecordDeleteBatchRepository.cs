@@ -34,6 +34,13 @@ public class RecordDeleteBatchRepository(DynamicDbContext db) : IRecordDeleteBat
     public Task<List<Record>> ListMembersAsync(long batchId, CancellationToken ct) =>
         db.Set<Record>().Where(r => r.DeleteBatchId == batchId).OrderBy(r => r.Id).ToListAsync(ct);
 
+    public async Task<(RecordDeleteBatch? Batch, IReadOnlyList<long> MemberIds)> ReadCurrentAsync(long id, CancellationToken ct)
+    {
+        // 先成員、後批次：兩次查詢之間才發生的變更，一定反映在批次的版本上
+        var members = await db.Set<Record>().AsNoTracking().Where(r => r.DeleteBatchId == id).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync(ct);
+        return (await db.Set<RecordDeleteBatch>().AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct), members);
+    }
+
     public Task<List<Record>> ListAnyAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct) =>
         db.Set<Record>().AsNoTracking().Where(r => recordIds.Contains(r.Id)).ToListAsync(ct);
 

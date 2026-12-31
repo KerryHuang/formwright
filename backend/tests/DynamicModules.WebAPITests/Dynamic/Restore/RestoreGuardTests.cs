@@ -111,6 +111,63 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
             .Select(m => m.GetProperty("targetModuleKey").GetString()).Should().Equal(upstream);
     }
 
+    /// <summary>
+    /// 兩個轉換共用同一個整數追溯欄位（#597 第二輪）：看目標單據的表頭記著從哪個來源轉來，認得出是哪一個才回模組；認不出來就不帶模組（API 省略 null），不猜第一個。
+    /// </summary>
+    [Theory]
+    [InlineData("first")]
+    [InlineData("second")]
+    [InlineData("both")]     // 兩個來源表頭都有值
+    [InlineData("neither")]  // 兩個來源表頭都沒有值
+    public async Task 兩個轉換共用整數追溯欄位_依表頭追溯辨識來源模組(string traced)
+    {
+        var conv = new ConversionQuantityRig(app);
+        var one = await conv.SetupAsync();
+        var two = await conv.SecondSourceAsync(one);
+        var keys = (One: await conv.DefineAsync(one), Two: await conv.DefineAsync(two));
+        var from = traced == "second" ? two : one;
+        var s = await conv.NewSourceAsync(from, "PO-1", 10);
+        var other = await conv.NewSourceAsync(two, "PO-2", 10);
+        var target = await conv.ConvertAsync(s, traced == "second" ? keys.Two : keys.One, (s.LineId, 4));
+        if (traced is "both" or "neither") _rig.Change(db =>
+        {
+            var record = db.Set<Record>().Single(r => r.Id == target);
+            var values = System.Text.Json.Nodes.JsonNode.Parse(record.ValuesJson)!.AsObject();
+            if (traced == "both") values[$"f_{two.DstFromId}"] = other.Id;
+            else values.Remove($"f_{one.DstFromId}");
+            record.ValuesJson = values.ToJsonString();
+        });
+        await _rig.DeleteAsync(target);
+        HardDelete(s.LineId);
+
+        var body = await JsonOf(await _rig.RestoreAsync(target));
+
+        body.GetProperty("code").GetString().Should().Be("RestoreTargetPurged");
+        body.GetProperty("missing").EnumerateArray().Select(TargetKeyOf)
+            .Should().Equal(traced switch { "first" => one.SrcLine, "second" => two.SrcLine, _ => null });
+    }
+
+    /// <summary>同一個來源單據的兩種明細轉進同一個目標欄位：表頭追溯分不出是哪一種，不帶模組。</summary>
+    [Fact]
+    public async Task 同一來源表頭的兩種明細共用整數追溯欄位_回未知()
+    {
+        var conv = new ConversionQuantityRig(app);
+        var one = await conv.SetupAsync();
+        var two = await conv.SecondLineAsync(one);
+        var key = await conv.DefineAsync(one);
+        await conv.DefineAsync(two);
+        var s = await conv.NewSourceAsync(one, "PO-1", 10);
+        var target = await conv.ConvertAsync(s, key, (s.LineId, 4));
+        await _rig.DeleteAsync(target);
+        HardDelete(s.LineId);
+
+        (await JsonOf(await _rig.RestoreAsync(target))).GetProperty("missing").EnumerateArray()
+            .Select(TargetKeyOf).Should().Equal(new string?[] { null });
+    }
+
+    /// <summary>API 省略 null：沒有這個欄位才是「認不出來」；空字串照原樣交出，斷言會不過。</summary>
+    private static string? TargetKeyOf(JsonElement missing) => missing.TryGetProperty("targetModuleKey", out var key) ? key.GetString() : null;
+
     /// <summary>T-V28：唯一檢查的值刪除後已被新記錄使用 → 400 與該檢查的訊息；同批兩筆互撞也擋。</summary>
     [Fact]
     public async Task T_V28_唯一值已被新記錄使用_或同批互撞()

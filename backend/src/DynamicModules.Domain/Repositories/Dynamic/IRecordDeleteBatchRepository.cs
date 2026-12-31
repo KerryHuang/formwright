@@ -24,6 +24,12 @@ public interface IRecordDeleteBatchRepository
     /// <summary>批次的全部成員（追蹤中），依 Id 遞增。</summary>
     Task<List<Record>> ListMembersAsync(long batchId, CancellationToken ct);
 
+    /// <summary>
+    /// 批次現在的狀態與成員編號（依 Id 遞增），不追蹤：分好幾次查詢組出來的回應，組完後用它確認中途沒有被清除、還原或沖銷（#597）。
+    /// 批次已清除時 Batch 是 null。
+    /// </summary>
+    Task<(RecordDeleteBatch? Batch, IReadOnlyList<long> MemberIds)> ReadCurrentAsync(long id, CancellationToken ct);
+
     /// <summary>不分刪除與否、不追蹤；已永久清除的不在結果裡。</summary>
     Task<List<Record>> ListAnyAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct);
 

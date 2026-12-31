@@ -595,6 +595,29 @@ internal sealed class ConversionQuantityRig(TestApp app)
         };
     }
 
+    /// <summary>同一個目標再接第二種來源（表頭與明細）：目標表頭多一個追溯欄位，明細共用同一個整數追溯欄位。回傳換成新來源的 Chain。</summary>
+    public async Task<Chain> SecondSourceAsync(Chain c)
+    {
+        var src = await CreateModule(Admin);
+        await Activate(Admin, src);
+        Grant(src, null);
+        var from = await AddField(Admin, c.Dst, "reference", new { refTarget = new { kind = "module", key = src }, readOnly = true });
+        var title = await TitleKey(Admin, src);
+        return await SecondLineAsync(c with { Src = src, SrcTitle = title, SrcTitleId = Id(title), DstFromId = from.Id });
+    }
+
+    /// <summary>來源表頭再加一種明細，共用同一個目標與追溯欄位。回傳換成新明細的 Chain。</summary>
+    public async Task<Chain> SecondLineAsync(Chain c)
+    {
+        var line = await CreateModule(Admin);
+        await AddField(Admin, line, "reference", new { refTarget = new { kind = "module", key = c.Src }, relation = "detail" });
+        var qty = await AddField(Admin, line, "decimal", new { scale = 2 });
+        await Activate(Admin, line);
+        Grant(line, null);
+        var title = await TitleKey(Admin, line);
+        return c with { SrcLine = line, LineTitle = title, LineTitleId = Id(title), LineQty = qty.Key, LineQtyId = qty.Id };
+    }
+
     /// <summary>除了 mis 與 <paramref name="except"/> 之外的群組都給全部動作（同 <see cref="TestApp.GrantBusinessGroups"/>）。</summary>
     private void Grant(string moduleKey, string? except)
     {

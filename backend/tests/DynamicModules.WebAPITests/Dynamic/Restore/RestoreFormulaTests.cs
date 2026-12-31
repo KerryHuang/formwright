@@ -13,9 +13,12 @@ namespace DynamicModules.WebAPITests.Dynamic.Restore;
 
 /// <summary>刪除期間公式改過、還原時照現在的設定重算（階段 5 設計 §8.6a）：結果要和同模組沒刪過的單據一致。</summary>
 [Trait("Category", "Postgres")]
-public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
+public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>, IDisposable
 {
     private readonly RestoreRig _rig = new(app);
+
+    /// <summary>各案例共用一個主機：調過的時鐘要還原。</summary>
+    public void Dispose() => app.Clock.Fixed = null;
 
     /// <summary>單據（匯率、合計彙總、合計加匯率）＋明細（數量、金額公式）。</summary>
     private sealed record Doc(RestoreRig.Mod Head, RestoreRig.Mod Line, (long Id, string Key) Rate, (long Id, string Key) Qty,
@@ -272,10 +275,23 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
     /// <summary>
     /// 核准後鎖定的記錄，刪除後才新增履約衍生公式，又有簽核流程用它當條件（公式因此在鎖定欄位裡）：還原時補算是系統重算，
     /// 不是有人改鎖定欄位，不能被簽核後盾擋下。履約欄位設計器不能宣告，直接改庫。
+    /// 營運時區在刪除前、後往前或往回調，「刪除後才新增」的時間比較會失準：有存值的在任何情況都不能被改寫，只接受漏補或多補空白（#597 第二輪）。
     /// </summary>
-    [Fact]
-    public async Task 簽核鎖定的記錄_刪除後新增履約衍生公式_還原時補算()
+    /// <param name="beforeDelete">建好欄位之後、刪除之前，牆上時間跳幾小時。</param>
+    /// <param name="afterDelete">刪除之後、改公式與新增欄位之前，牆上時間再跳幾小時。</param>
+    /// <param name="blankFilled">核准時算出空白的那一個會不會被補上。</param>
+    /// <param name="newFilled">刪除後才新增的那一個會不會補上。</param>
+    [Theory]
+    [InlineData(0, 0, false, true)]
+    [InlineData(-5, 0, true, true)]
+    [InlineData(5, 0, false, true)]
+    [InlineData(0, -5, false, false)]
+    [InlineData(0, 5, false, true)]
+    public async Task 簽核鎖定的記錄_刪除後新增履約衍生公式_還原時補算(int beforeDelete, int afterDelete, bool blankFilled, bool newFilled)
     {
+        var wall = new DateTime(2026, 12, 30, 12, 0, 0);
+        void Tick(int hours = 0) => app.Clock.Fixed = wall = wall.AddHours(hours).AddMinutes(1);
+        Tick();
         var m = await _rig.ModuleAsync();
         var status = await AddField(_rig.Admin, m.Key, "enum");
         var (open, done) = (await _rig.OptionAsync(status.Id, "處理中"), await _rig.OptionAsync(status.Id, "核准"));
@@ -321,7 +337,9 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
             // 沒有來源單據，數量 3 全是人工基準量；少了它，履約欄位會被重算成 0
             db.Set<TraceTotalBaseline>().Add(new TraceTotalBaseline { RecordId = id, FieldId = got.Id, Qty = 3, UpdatedBy = "admin", UpdatedTimeUtc = DateTime.UtcNow });
         });
+        Tick(beforeDelete);
         await _rig.DeleteAsync(id);
+        Tick(afterDelete);
         await ChangeAsync(locked, new { formula = $"{{{got.Id}}} + 100", resultType = "number", scale = 0 });
         await ChangeAsync(blank, new { formula = $"{{{got.Id}}} * 5", resultType = "number", scale = 0 });
         var derived = await AddField(_rig.Admin, m.Key, "formula", new { formula = $"{{{got.Id}}} * 2", resultType = "number", scale = 0 });
@@ -329,9 +347,11 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
 
         await _rig.RestoreOkAsync(id);
 
-        Stored(id, derived.Key).Should().Be(6m, "補上刪除後才新增的履約衍生公式");
-        RestoreRig.Value(await _rig.GetAsync(id), blank.Key).Should().BeNull("核准時算出來就是空白，不套用之後改的公式");
         Stored(id, locked.Key).Should().Be(4m, "已有的公式保留核准時的值");
+        var restored = await _rig.GetAsync(id);
+        (RestoreRig.Value(restored, derived.Key)?.GetDecimal()).Should().Be(newFilled ? 6m : null, "刪除後才新增的履約衍生公式");
+        // 空白不留值，分不出是「算過是空白」還是「還沒算過」：時區往回調過就會多補這一個，不是改寫
+        (RestoreRig.Value(restored, blank.Key)?.GetDecimal()).Should().Be(blankFilled ? 15m : null, "核准時算出來就是空白");
     }
 
     /// <summary>已固定的記錄，刪除時被清空的來源沒接回來：是資料變了，筆數要跟著少，不能留著舊的彙總。一筆都沒接回時，沒有接回的寫入會順帶重算，全靠還原自己算。</summary>

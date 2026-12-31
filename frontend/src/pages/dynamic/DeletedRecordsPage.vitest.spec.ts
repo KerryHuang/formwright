@@ -90,6 +90,16 @@ describe('DeletedRecordsPage', () => {
     expect(w.find('[data-testid="restore-done"]').exists()).toBe(false);
   });
 
+  it('#597 目標已清除、來源模組認不出來（API 省略 targetModuleKey）：只有一筆也列出來並說明無法判斷', async () => {
+    const w = await mountPage([batch()]);
+    api.restoreBatch.mockRejectedValue({ status: 409, message: '「來源明細」指向的記錄已永久清除', restoreMissing: {
+      missing: [{ moduleKey: 'line', recordId: 71, fieldLabel: '來源明細', targetId: 9 }], missingTotal: 1, hiddenMissing: 0,
+    } });
+    await w.get('[data-testid="restore-5"]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-testid="restore-missing"]').text()).toBe('「來源明細」指向的「記錄 #9」（無法判斷來自哪個模組）');
+  });
+
   it.each([
     { name: '清單超過上限、又有看不到的', listed: 2, total: 7, hidden: 3, more: '另有 2 筆', masked: '另有 3 筆你沒有權限查看' },
     { name: '看得到的只有一筆、另有看不到的', listed: 1, total: 2, hidden: 1, more: undefined, masked: '另有 1 筆你沒有權限查看' },

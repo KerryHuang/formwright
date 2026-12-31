@@ -76,12 +76,16 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
         return ids;
     }
 
-    /// <summary>轉換的追溯欄位（表頭或整數明細）指向哪個模組；不是這兩種欄位回 null。</summary>
-    public async Task<string?> UpstreamModuleKeyAsync(long fieldId, CancellationToken ct)
+    /// <summary>
+    /// 整數明細追溯欄位指向哪個來源明細模組。欄位沒有參照目標，幾個轉換也可能共用同一個：看這一列的表頭（<paramref name="header"/>，
+    /// 找不到時 null）記著從哪些來源表頭轉來，留下對得上的轉換。剩下的不是恰好一個模組就回 null（認不出來），不猜第一個（#597）。
+    /// </summary>
+    public async Task<string?> UpstreamLineModuleKeyAsync(long lineFieldId, IReadOnlyDictionary<string, JsonElement?>? header, CancellationToken ct)
     {
-        var topo = await LoadAsync(ct);
-        if (topo.IntLines.FirstOrDefault(i => i.LineFieldId == fieldId) is { } line) return line.UpstreamLineModuleKey;
-        return topo.Headers.FirstOrDefault(h => h.FieldId == fieldId) is { } header ? (await ModuleAsync(header.UpstreamModuleId, ct))?.Key : null;
+        var links = (await LoadAsync(ct)).IntLines.Where(i => i.LineFieldId == lineFieldId).ToList();
+        var traced = header is null ? [] : links.Where(i => ConversionLedger.NumberOf(header, $"f_{i.HeaderFieldId}") is not null).ToList();
+        var keys = (traced.Count > 0 ? traced : links).Select(i => i.UpstreamLineModuleKey).Distinct(StringComparer.Ordinal).ToList();
+        return keys.Count == 1 ? keys[0] : null;
     }
 
     /// <summary>

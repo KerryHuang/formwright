@@ -54,7 +54,8 @@ const missingInfo = computed(() => {
   if (!m) return undefined;
   const more = m.missingTotal - m.hiddenMissing - m.missing.length;
   const hidden = m.missing.length ? m.hiddenMissing : m.hiddenMissing - 1;
-  return m.missing.length > 1 || more > 0 || hidden > 0 ? { items: m.missing, more, hidden } : undefined;
+  // 只有一筆時訊息已經講了，不重複列；認不出目標模組的例外，要說明
+  return m.missing.length > 1 || more > 0 || hidden > 0 || m.missing.some((x) => !x.targetModuleKey) ? { items: m.missing, more, hidden } : undefined;
 });
 watch(moduleKey, () => { page.value = 1; previewId.value = null; done.value = undefined; blocked.value = undefined; });
 
@@ -95,7 +96,7 @@ async function restore(b: DeletedBatch) {
         <div style="overflow-wrap: anywhere">{{ blocked.message }}</div>
         <ul v-if="missingInfo" class="q-my-xs q-pl-md" data-testid="restore-missing">
           <li v-for="m in missingInfo.items" :key="`${m.recordId}-${m.fieldLabel}-${m.targetId}`" style="overflow-wrap: anywhere">
-            {{ t('dynamic.deletedRecords.missing', { field: m.fieldLabel, title: m.targetTitle || t('dynamic.deletedRecords.untitled', { id: m.targetId }) }) }}
+            {{ t('dynamic.deletedRecords.missing', { field: m.fieldLabel, title: m.targetTitle || t('dynamic.deletedRecords.untitled', { id: m.targetId }) }) }}<template v-if="!m.targetModuleKey">{{ t('dynamic.deletedRecords.missingUnknown') }}</template>
           </li>
           <li v-if="missingInfo.more > 0" data-testid="restore-missing-more">{{ t('dynamic.deletedRecords.moreMissing', { n: missingInfo.more }) }}</li>
           <li v-if="missingInfo.hidden > 0" data-testid="restore-missing-hidden">{{ t('dynamic.deletedRecords.hiddenMissing', { n: missingInfo.hidden }) }}</li>
