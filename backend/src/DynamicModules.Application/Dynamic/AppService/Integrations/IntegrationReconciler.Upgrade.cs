@@ -26,11 +26,11 @@ public partial class IntegrationReconciler
     public async Task<string?> UpgradeInstalledAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct,
         bool dryRun = false, IReadOnlyDictionary<string, long>? groups = null)
     {
-        var previous = IntegrationRegistry.Declaration(owner, decl.Code);
-        if (previous is null) return MessageText.Get(null, MessageText.IntegrationDeclarationUnreadable);
+        var previous = IntegrationRegistry.Declaration(owner, decl.Code);   // null：原本的宣告讀不出來，這次用新版重建（IntegrationRegistry.Rebuildable）
         if (IntegrationRegistry.Items(row) is not { } old) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
+        if (await IntegrationIdentity.FieldsMisplacedAsync(owner, old, modules, ct, world.Fields)) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         var mapped = new Dictionary<string, long>(world.GroupIds, StringComparer.Ordinal);
         foreach (var (code, id) in groups ?? new Dictionary<string, long>()) world.GroupIds.TryAdd(code, id);
         var running = row.Status is IntegrationStatus.Active or IntegrationStatus.Held;

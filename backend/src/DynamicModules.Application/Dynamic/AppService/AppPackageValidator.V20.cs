@@ -14,7 +14,7 @@ public static partial class AppPackageValidator
     /// <summary>格式 21（s2g4）：餘額與佔用、佔用與釋放效果、檢查與守衛的等級、整合事件的 activeIsPolicy。</summary>
     public const int AllocationFormatVersion = 21;
 
-    private static void Format20Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
+    private static void Format20Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs, bool declarationOnly)
     {
         for (var i = 0; i < p.Conversions.Count; i++) HeaderSame(p, p.Conversions[i], $"conversions[{i}]", errors);
         for (var i = 0; i < p.Integrations.Count; i++)
@@ -25,16 +25,23 @@ public static partial class AppPackageValidator
         if (p.FormatVersion < ReturnFormatVersion) return;
         foreach (var g in p.Integrations.Where(g => g is not null))
             foreach (var f in g.Fields.Where(f => f is not null && f.Config.ValueKind == JsonValueKind.Object))
-                if (ConfigObject(f.Config, "derivedFrom") is { } from) DerivedFromRefs(p, g, $"integrations[{g.Code}].fields[{f.Module}.{f.Code}]", f, from, errors);
+                if (ConfigObject(f.Config, "derivedFrom") is { } from) DerivedFromRefs(p, g, $"integrations[{g.Code}].fields[{f.Module}.{f.Code}]", f, from, errors, declarationOnly);
     }
 
     /// <summary>
     /// derivedFrom 的引用（s2g2 審查 M3）：trace 是同模組、啟用中、可手選（linePick）的明細追溯，且指向本積木包的模組；
     /// field 是該追溯列模組的參照欄位，參照目標和本欄位相同。不合法整份拒絕（否則安裝後推不出上游明細，履約回寫靜默少算）。
     /// </summary>
-    private static void DerivedFromRefs(AppPackageData p, AppIntegrationDecl g, string at, AppIntegrationField f, JsonElement from, List<string> errors)
+    private static void DerivedFromRefs(AppPackageData p, AppIntegrationDecl g, string at, AppIntegrationField f, JsonElement from, List<string> errors, bool declarationOnly)
     {
         var trace = PackageField(p, ConfigString(from, "trace"));
+        // 只有宣告時看不到擁有者（與別的整合）的追溯欄位，只驗 field 帶的夥伴有列在 with
+        if (trace is null && declarationOnly)
+        {
+            if (SplitPartner(ConfigString(from, "field")) is { } origin && g.With.All(w => w.Id != origin.App))
+                errors.Add($"{at}.config.derivedFrom.field: 夥伴 {origin.App} 沒有列在 with");
+            return;
+        }
         if (trace is not { } t || SplitQualified(ConfigString(from, "trace"))?.Module != f.Module || t.Active == false
             || t.Type != FieldType.Reference || RelationOf(t.Config) != ReferenceRelation.LineTrace || ConfigObject(t.Config, "linePick") is null)
         {

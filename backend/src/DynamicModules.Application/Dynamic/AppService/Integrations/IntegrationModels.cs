@@ -139,25 +139,48 @@ public sealed record PendingRewire(Dictionary<string, FieldConfig>? Fields, Dict
 
 public sealed record IntegrationFieldItem(string Module, string Code, long FieldId);
 
+/// <summary>逐個整合讀回的結果：可信的宣告，與不可信的那幾個（沒有就是 null；整份都讀不懂時是空清單）。</summary>
+public sealed record StoredDeclarations(List<AppIntegrationDecl> Decls, List<DamagedDeclaration>? Damaged);
+
+/// <summary>不可信的宣告原文；<see cref="Code"/> 是它寫的整合代號，連代號都讀不出來是 null。</summary>
+public sealed record DamagedDeclaration(string? Code, JsonElement Raw);
+
 public static class IntegrationDeclarations
 {
+    /// <summary>整份解析並驗宣告（#578）：沒有宣告是空清單；有任何一個整合不可信就回 null、不丟例外。</summary>
+    public static List<AppIntegrationDecl>? TryParse(string? json) => Read(json) is { Damaged: null } read ? read.Decls : null;
+
     /// <summary>
-    /// 解析並驗宣告（#578）：沒有宣告是空清單；不完整回 null、不丟例外。宣告一律由 <see cref="ToJson"/> 寫入、不寫 null，
-    /// 所以明寫 null 一律是損壞（在缺的清單補成空的之前判斷）；內容照匯入積木包時的規則驗（<see cref="AppPackageValidator.IntegrationShapeError"/>）。
+    /// 逐個整合解析並驗：一個壞了只有它不可信，其他照常可用。宣告一律由 <see cref="ToJson"/> 寫入、不寫 null，
+    /// 所以明寫 null 一律是損壞（在缺的清單補成空的之前判斷）；內容用匯入積木包的同一份規則驗（<see cref="AppPackageValidator.DeclarationError"/>）。
     /// </summary>
-    public static List<AppIntegrationDecl>? TryParse(string? json)
+    public static StoredDeclarations Read(string? json)
     {
-        if (string.IsNullOrWhiteSpace(json)) return [];
+        if (string.IsNullOrWhiteSpace(json)) return new([], null);
+        List<JsonElement> raw;
         try
         {
-            if (JsonSerializer.Deserialize<List<AppIntegrationDecl>>(json, AppJson.StrictOptions) is not { } decls || decls.Any(d => d is null)) return null;
-            // 沒有 config 鍵的欄位寫不出去，所以存著的宣告不會有這種內容；要在下面再寫出一次之前擋
-            if (decls.Any(d => d.Fields.Any(f => f is null || f.Config.ValueKind == JsonValueKind.Undefined))) return null;
-            if (decls.Select(d => d.Code).Distinct(StringComparer.Ordinal).Count() != decls.Count) return null;
-            if (ToJson(decls) is var written && written != json && DropsNull(json, written)) return null;
-            return decls.All(d => AppPackageValidator.IntegrationShapeError(d) is null) ? decls : null;
+            if (JsonSerializer.Deserialize<JsonElement>(json) is not { ValueKind: JsonValueKind.Array } root) return new([], []);
+            raw = [.. root.EnumerateArray()];
         }
-        catch (JsonException) { return null; }
+        catch (JsonException) { return new([], []); }
+        static string? CodeOf(JsonElement e) =>
+            e.ValueKind == JsonValueKind.Object && e.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+        var twice = raw.Select(CodeOf).GroupBy(c => c, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        var read = raw.Select(e => (Raw: e, Code: CodeOf(e), Decl: CodeOf(e) is { } code && !twice.Contains(code) ? One(e) : null)).ToList();
+        var damaged = read.Where(x => x.Decl is null).Select(x => new DamagedDeclaration(x.Code, x.Raw)).ToList();
+        return new([.. read.Where(x => x.Decl is not null).Select(x => x.Decl!)], damaged.Count > 0 ? damaged : null);
+    }
+
+    private static AppIntegrationDecl? One(JsonElement raw)
+    {
+        try
+        {
+            if (raw.Deserialize<AppIntegrationDecl>(AppJson.StrictOptions) is not { } decl) return null;
+            return !DropsNull($"[{raw.GetRawText()}]", ToJson([decl])) && AppPackageValidator.DeclarationError(decl) is null ? decl : null;
+        }
+        // 規則函式不該丟例外（IntegrationRegistryMutationTests 直接打它把關）；這裡是最後一道：讀不懂的內容一律當成不可信，不讓一筆壞資料變成 500
+        catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or FormatException or ArgumentException or NullReferenceException) { return null; }
     }
 
     /// <summary>原始內容有明寫的 null，解析再寫出時不見了。條件、欄位設定這類照原樣保存的內容裡的 null 會留著，不算。</summary>

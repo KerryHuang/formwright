@@ -61,7 +61,11 @@ public static partial class AppPackageValidator
     /// <param name="masters">已知的主檔套件（id → 套件），給了才做主檔欄位層級的檢查（目錄層、匯入）；
     /// 沒給時主檔符號只檢查前綴（主檔 id 與模組在 requires.masters）。</param>
     /// <param name="templateIds">已知的範本套件 id，給了才檢查 requires.apps 與整合夥伴不得是範本（V4、V5）。</param>
-    public static AppValidation Validate(AppPackageData p, IReadOnlyDictionary<string, AppPackageData>? masters = null, IReadOnlySet<string>? templateIds = null)
+    public static AppValidation Validate(AppPackageData p, IReadOnlyDictionary<string, AppPackageData>? masters = null, IReadOnlySet<string>? templateIds = null) =>
+        Check(p, masters, templateIds, declarationOnly: false);
+
+    /// <param name="declarationOnly">讀回存著的整合宣告（<see cref="DeclarationError"/>）：積木包裡只有那個整合，擁有者的內容看不到。</param>
+    private static AppValidation Check(AppPackageData p, IReadOnlyDictionary<string, AppPackageData>? masters, IReadOnlySet<string>? templateIds, bool declarationOnly)
     {
         var warnings = new List<string>();
         var refs = new Dictionary<string, MessageRef>(StringComparer.Ordinal);
@@ -71,12 +75,12 @@ public static partial class AppPackageValidator
         if (errors.Count == 0) errors = CodeErrors(p);
         if (errors.Count == 0)
         {
-            errors = Structure(p, refs);
+            errors = Structure(p, refs, declarationOnly);
             // 結構層沒提到 null 時補掃：它可能漏看，也可能報成別的原因（例：群組「」不存在），真正的原因放最前面
             if (!errors.Any(e => e.Contains("null"))) errors.InsertRange(0, NullsInLists(p, ""));
         }
         if (errors.Count > 0) return new AppValidation(errors, warnings) { ErrorRefs = RefsOf(errors, refs) };
-        errors = References(p, warnings, masters, templateIds, refs);
+        errors = References(p, warnings, masters, templateIds, refs, declarationOnly);
         return new AppValidation(errors, warnings) { ErrorRefs = RefsOf(errors, refs) };
     }
 
@@ -162,7 +166,7 @@ public static partial class AppPackageValidator
 
     // ---- 結構層 ----
 
-    private static List<string> Structure(AppPackageData p, Dictionary<string, MessageRef> refs)
+    private static List<string> Structure(AppPackageData p, Dictionary<string, MessageRef> refs, bool declarationOnly)
     {
         var errors = new List<string>();
         if (p.Format != AppPackageData.FormatName) errors.Add($"format: 必須是 \"{AppPackageData.FormatName}\"");
@@ -190,9 +194,9 @@ public static partial class AppPackageValidator
         Format13Structure(p, errors, refs);
         Format14Structure(p, errors);
         Format15Structure(p, errors, refs);
-        Format18Structure(p, errors, refs);
+        Format18Structure(p, errors, refs, declarationOnly);
         Format19Structure(p, errors, refs);
-        Format20Structure(p, errors, refs);
+        Format20Structure(p, errors, refs, declarationOnly);
         Format21Structure(p, errors);
         Format22Structure(p, errors);
         FeedStructure(p, errors);
@@ -229,7 +233,7 @@ public static partial class AppPackageValidator
             CheckText(g.Name, $"groups[{i}].name", errors, p.FormatVersion);
         }
 
-        if (p.Modules.Count == 0) errors.Add("modules: 至少要有一個模組");
+        if (p.Modules.Count == 0 && !declarationOnly) errors.Add("modules: 至少要有一個模組");
         if (p.FieldAccess.Count > MaxAccessEntries) errors.Add($"fieldAccess: 最多 {MaxAccessEntries} 筆");
         if (p.OptionScopes.Count > MaxAccessEntries) errors.Add($"optionScopes: 最多 {MaxAccessEntries} 筆");
 
@@ -409,10 +413,10 @@ public static partial class AppPackageValidator
     // ---- 引用層 ----
 
     private static List<string> References(AppPackageData p, List<string> warnings, IReadOnlyDictionary<string, AppPackageData>? masters,
-        IReadOnlySet<string>? templateIds, Dictionary<string, MessageRef> refs)
+        IReadOnlySet<string>? templateIds, Dictionary<string, MessageRef> refs, bool declarationOnly)
     {
-        var scope = new MasterScope(p, masters);
-        var errors = new List<string>(TemplateValidator.Validate(AppPackageAdapter.ToTemplate(p)));
+        var scope = declarationOnly ? new MasterScope(p.Integrations.SelectMany(g => g.With).Select(w => w.Id)) : new MasterScope(p, masters);
+        var errors = declarationOnly ? [] : new List<string>(TemplateValidator.Validate(AppPackageAdapter.ToTemplate(p)));
         var modules = p.Modules.ToDictionary(m => m.Code, m => m);
         var groupCodes = new HashSet<string>();
         for (var i = 0; i < p.Groups.Count; i++)
@@ -495,6 +499,7 @@ public static partial class AppPackageValidator
             warnings.Add($"requires.entities: 宣告了 {e}，但積木包裡沒有使用它");
 
         var fieldNames = AllFields(AppPackageAdapter.ToTemplate(p));
+        var owner = new IntegrationOwner(p, fieldNames, !declarationOnly);
         var optionNames = p.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).SelectMany(f => f.Options)
             .Select(o => (Name: $"{m.Code}.{o.Code}", Field: (string?)null))).Select(x => x.Name).ToHashSet();
 
@@ -528,7 +533,7 @@ public static partial class AppPackageValidator
         }
         V3References(p, fieldNames, groupCodes, scope, errors);
         V4References(p, fieldNames, scope, errors);
-        V5References(p, fieldNames, scope, errors, templateIds, refs);
+        V5References(p, owner, scope, errors, templateIds, refs);
         V6References(p, groupCodes, scope, errors);
         Format13References(p, fieldNames, scope, errors);
         ParentFilterReferences(p, scope, errors);
@@ -536,11 +541,11 @@ public static partial class AppPackageValidator
         HeaderTraceReferences(p, errors);
         PackageTraceTotals(p, fieldNames, errors, refs);
         Format16Structure(p, fieldNames, errors);
-        Format17Structure(p, fieldNames, errors);
+        Format17Structure(p, owner, errors);
         Format34Structure(p, errors);
         Format35Structure(p, errors);
         Format36Structure(p, errors);
-        Format37Structure(p, fieldNames, errors);
+        Format37Structure(p, owner, errors);
         Format38Structure(p, groupCodes, errors);
         Format39Structure(p, errors);
         Format40Structure(p, errors);
@@ -549,7 +554,7 @@ public static partial class AppPackageValidator
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);
         PrintTemplateReferences(p, fieldNames, errors);
-        Format42Structure(p, fieldNames, errors, refs);   // 放最後：upgradeTogether 要在沒有其他錯誤時才展得出項目
+        Format42Structure(p, owner, errors, refs);   // 放最後：upgradeTogether 要在沒有其他錯誤時才展得出項目
         return errors;
     }
 }

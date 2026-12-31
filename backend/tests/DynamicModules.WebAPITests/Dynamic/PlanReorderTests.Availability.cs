@@ -94,6 +94,21 @@ public abstract partial class PlanReorderTests
             });
             await RunAsync();
             var before = Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count());
+            var kept = "";
+
+            // 沒安裝、宣告的履約目標只剩模組名稱（必修 5）：不能因為對不到欄位就當成沒有這個來源
+            Db(db =>
+            {
+                var app = db.Set<App>().Single(x => x.Key == "inventory");
+                var row = db.Set<AppIntegration>().Single(r => r.AppId == app.Id && r.Code == "fromPurchase");
+                (row.Installed, row.Enabled, row.Status, kept) = (false, false, "Disabled", app.IntegrationsJson!);
+                app.IntegrationsJson = kept.Replace("\"target\":\"purchase/po-line.receivedQty\"", "\"target\":\"purchase/po-line\"");
+                app.IntegrationsJson.Should().NotBe(kept);
+                return db.SaveForTests();
+            });
+            await RejectedAsync(await PostRunAsync(), HttpStatusCode.Conflict, Unavailable);
+            Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count()).Should().Be(before);
+            Db(db => { db.Set<App>().Single(x => x.Key == "inventory").IntegrationsJson = kept; return db.SaveForTests(); });
 
             foreach (var broken in new[] { false, true })
             {

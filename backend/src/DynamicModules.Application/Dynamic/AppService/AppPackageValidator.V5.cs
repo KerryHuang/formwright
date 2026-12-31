@@ -38,15 +38,11 @@ public static partial class AppPackageValidator
         if (p.Integrations.Count > 0 && p.FormatVersion < 5) errors.Add("integrations: formatVersion 5 才支援 integrations");
     }
 
-    private static void V5References(AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope, List<string> errors,
+    private static void V5References(AppPackageData p, IntegrationOwner owner, MasterScope scope, List<string> errors,
         IReadOnlySet<string>? templateIds, Dictionary<string, MessageRef> refs)
     {
         if (p.Integrations.Count == 0) return;
-        var modules = p.Modules.ToDictionary(m => m.Code, m => m);
-        var optionNames = p.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).SelectMany(f => f.Options.Select(o => $"{m.Code}.{o.Code}")))
-            .ToHashSet();
         var workflowOf = p.Workflows.Where(w => w is not null && w.Module is not null).GroupBy(w => w.Module).ToDictionary(g => g.Key, g => g.First());
-        var baseTypes = AppReportCodec.TypesOf(p.Modules);
         var usedCodes = new HashSet<string>(p.Events.Select(e => e.Code).Concat(p.Checks.Select(c => c.Code)));
         // 整合轉換的代碼與套件內、其他整合內的轉換一起比重複（D-15）；套件內自己的重複由 V3 報
         var conversionCodes = p.Conversions.Where(c => c?.Code is not null).Select(c => c.Code).ToHashSet();
@@ -81,10 +77,10 @@ public static partial class AppPackageValidator
             {
                 if (f is null) { errors.Add($"{at}.fields: 不能有 null"); continue; }
                 var fat = $"{at}.fields[{f.Module}.{f.Code}]";
-                if (!modules.TryGetValue(f.Module ?? "", out var module)) { errors.Add($"{fat}: 擁有者模組 {f.Module} 不在積木包內"); continue; }
-                if (!module.Blocks.Any(b => b.Code == f.Block)) errors.Add($"{fat}.block: 區塊 {f.Block} 不在模組 {f.Module}");
+                if (!owner.HasModule(f.Module)) { errors.Add($"{fat}: 擁有者模組 {f.Module} 不在積木包內"); continue; }
+                if (!owner.HasBlock(f.Module, f.Block)) errors.Add($"{fat}.block: 區塊 {f.Block} 不在模組 {f.Module}");
                 if (!Code().IsMatch(f.Code ?? "")) errors.Add($"{fat}.code: 格式錯誤");
-                else if (fields.ContainsKey(Qualify(f.Module, f.Code)) || ownFields.ContainsKey(Qualify(f.Module, f.Code)))
+                else if (owner.Fields.ContainsKey(Qualify(f.Module, f.Code)) || ownFields.ContainsKey(Qualify(f.Module, f.Code)))
                     errors.Add($"{fat}.code: 與模組既有欄位重複");
                 else ownFields[Qualify(f.Module, f.Code)] = f.Type;
                 CheckText(f.Label, $"{fat}.label", errors, p.FormatVersion);
@@ -92,7 +88,7 @@ public static partial class AppPackageValidator
                     && !(f.Type == FieldType.Boolean && p.FormatVersion >= SubLineFormatVersion) && !IntegrationRollupAllowed(f, p.FormatVersion))
                     errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照（格式 21 起可為公式、格式 22 起可為布林、格式 40 起可為彙總）");
                 IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion, refs);
-                IntegrationRollup(fat, f, fields, g.Fields.TakeWhile(x => !ReferenceEquals(x, f)), errors);
+                IntegrationRollup(fat, f, owner, g.Fields.TakeWhile(x => !ReferenceEquals(x, f)), errors);
             }
             if (g.BlockWhenSet is { } guarded)
             {
@@ -100,12 +96,12 @@ public static partial class AppPackageValidator
                 if (guarded.Count == 0 || guarded.Any(x => !ownFields.ContainsKey(x ?? "")))
                     errors.Add($"{at}.blockWhenSet: 至少列一個，且都要是本整合新增的欄位（<模組>.<欄位>）");
             }
-            IntegrationDefaultChains(g, at, fields, ownFields, partners, scope, errors);
-            IntegrationConversions(g, at, modules, fields, ownFields, partners, conversionCodes, p.FormatVersion, errors);
-            IntegrationTraceTotals(g, at, modules, fields, partners, workflowOf, p.FormatVersion, errors, refs);
+            IntegrationDefaultChains(g, at, owner, ownFields, partners, scope, errors);
+            IntegrationConversions(g, at, owner, ownFields, partners, conversionCodes, p.FormatVersion, errors);
+            IntegrationTraceTotals(g, at, owner, partners, workflowOf, p.FormatVersion, errors, refs);
 
             // ---- events、checks：符號空間 = 擁有者（含本整合新增的欄位）+ 夥伴符號 ----
-            var typeOf = (string name) => ownFields.TryGetValue(name, out var t) ? t : baseTypes(name);
+            var typeOf = (string name) => ownFields.TryGetValue(name, out var t) ? t : owner.TypeOf(name);
             var partnerErrors = new List<string>();
             void CheckPartnerModule(string module)
             {
@@ -118,17 +114,17 @@ public static partial class AppPackageValidator
                 code =>
                 {
                     if (SplitPartner(code) is not null) { CheckPartnerModule(code); return code; }
-                    return modules.ContainsKey(code) ? code : null;
+                    return owner.HasModule(code) ? code : null;
                 },
                 name =>
                 {
                     if (SplitPartner(name) is not null) { CheckPartnerModule(name); return 1; }
-                    return fields.ContainsKey(name) || ownFields.ContainsKey(name) ? 1 : null;
+                    return owner.HasField(name) || ownFields.ContainsKey(name) ? 1 : null;
                 },
                 name =>
                 {
                     if (SplitPartner(name) is not null) { CheckPartnerModule(name); return 1; }
-                    return optionNames.Contains(name) ? 1 : null;
+                    return owner.HasOption(name) ? 1 : null;
                 },
                 typeOf);
 
@@ -143,13 +139,14 @@ public static partial class AppPackageValidator
                 // 夥伴觸發事件（格式 17，§4.10）：來源寫夥伴符號，模組要列在 with；版本與效果限制在 Format17Structure
                 var partnerSource = SplitPartner(e.Source) is not null && p.FormatVersion >= PartnerEventFormatVersion;
                 if (partnerSource) CheckPartnerModule(e.Source!);
-                else if (!modules.ContainsKey(e.Source ?? "")) { errors.Add($"{eat}.source: 事件的來源必須是擁有者的模組"); continue; }
+                else if (!owner.HasModule(e.Source)) { errors.Add($"{eat}.source: 事件的來源必須是擁有者的模組"); continue; }
                 if (e.Effects.Any(x => x is null || x.Kind == "custom")) { errors.Add($"{eat}.effects: 不收自訂效果，也不能有 null"); continue; }
                 if (NullItemErrors(e, eat) is { Count: > 0 } nullItems) { errors.AddRange(nullItems); continue; }
-                if (!partnerSource && e.Trigger.On == "transition" && !workflowOf.ContainsKey(e.Source!)) errors.Add($"{eat}.trigger: 來源模組 {e.Source} 沒有狀態機");
+                IntegrationEventEssentials(e, eat, errors);
+                if (!partnerSource && owner.Seen && e.Trigger.On == "transition" && !workflowOf.ContainsKey(e.Source!)) errors.Add($"{eat}.trigger: 來源模組 {e.Source} 沒有狀態機");
                 foreach (var w in e.Trigger.Watch ?? [])
                     if (partnerSource ? !(w ?? "").StartsWith(e.Source + ".", StringComparison.Ordinal)
-                        : !(fields.ContainsKey(w ?? "") || ownFields.ContainsKey(w ?? "")) || SplitQualified(w!)!.Value.Module != e.Source)
+                        : !(owner.HasField(w) || ownFields.ContainsKey(w ?? "")) || SplitQualified(w!)!.Value.Module != e.Source)
                         errors.Add($"{eat}.trigger.watch: {w} 必須是來源模組 {e.Source} 的欄位");
                 foreach (var error in AppEffectsCodec.ToInput(e, lookups).Errors) errors.Add($"{eat}: {error}");
             }
@@ -161,7 +158,9 @@ public static partial class AppPackageValidator
                 else if (!usedCodes.Add(c.Code!)) errors.Add($"{cat}.code: 檢查代號與積木包內其他事件或檢查重複");
                 CheckText(c.Name, $"{cat}.name", errors, p.FormatVersion);
                 if (c.Assert?.Limit is null) { errors.Add($"{cat}.assert: 缺少上限設定"); continue; }
-                if (!modules.ContainsKey(c.Module ?? "")) { errors.Add($"{cat}.module: 檢查的模組必須是擁有者的模組"); continue; }
+                // 建檢查時一定擋（CheckValidator）；沒有字數上限，長的照收
+                if (c.Message?.HasText(I18nText.FallbackLocale) != true) errors.Add($"{cat}.message: {I18nText.FallbackLocale} 為必填");
+                if (!owner.HasModule(c.Module)) { errors.Add($"{cat}.module: 檢查的模組必須是擁有者的模組"); continue; }
                 foreach (var error in AppEffectsCodec.ToInput(c, lookups).Errors) errors.Add($"{cat}: {error}");
             }
             foreach (var error in partnerErrors.Distinct()) errors.Add($"{at}: {error}");
@@ -174,7 +173,26 @@ public static partial class AppPackageValidator
         foreach (var g in p.Integrations.Where(g => g is not null))
             foreach (var e in g.Events.Where(e => e is not null))
                 foreach (var fx in e.Effects.Where(x => x is { Kind: "reverse" }))
-                    if (!allEventCodes.Contains(fx.OfEvent ?? "")) errors.Add($"integrations[{g.Code}].events[{e.Code}]: 沖銷的事件 {fx.OfEvent} 不在積木包內");
+                    if (owner.Seen ? !allEventCodes.Contains(fx.OfEvent ?? "") : string.IsNullOrWhiteSpace(fx.OfEvent)) errors.Add($"integrations[{g.Code}].events[{e.Code}]: 沖銷的事件 {fx.OfEvent} 不在積木包內");
+    }
+
+    /// <summary>
+    /// 自動動作缺了就建不起來的內容（EventValidator 一定擋）：觸發種類、狀態轉移的 to，與每個效果的代碼、種類、目標。
+    /// 匯入就擋，存著的宣告少了它們也不可信——少了 to，入口守衛會把每一次轉移都判成沒有觸發（#578）。
+    /// </summary>
+    private static void IntegrationEventEssentials(AppEvent e, string at, List<string> errors)
+    {
+        if (e.Trigger.On is not ("create" or "update" or "transition" or EventTrigger.ActionOn or EventTrigger.ScheduleOn))
+            errors.Add($"{at}.trigger.on: 必須是 create、update、transition、action 或 schedule");
+        if (e.Trigger.On == "transition" && string.IsNullOrWhiteSpace(e.Trigger.To)) errors.Add($"{at}.trigger.to: 狀態轉移觸發必須指定目標狀態");
+        if (e.Trigger.From?.Any(string.IsNullOrWhiteSpace) == true) errors.Add($"{at}.trigger.from: 狀態代號不能是空白");
+        foreach (var fx in e.Effects)
+        {
+            if (string.IsNullOrWhiteSpace(fx.Code)) errors.Add($"{at}.effects: 效果缺少代碼");
+            if (fx.Kind is not ("create" or "update" or "reverse" or EventEffect.ClaimKind or EventEffect.ReleaseKind))
+                errors.Add($"{at}.effects[{fx.Code}].kind: 必須是 create、update、reverse、claim 或 release");
+            if (string.IsNullOrWhiteSpace(fx.Target)) errors.Add($"{at}.effects[{fx.Code}].target: 缺少目標模組");
+        }
     }
 
     /// <summary>
@@ -207,7 +225,7 @@ public static partial class AppPackageValidator
     /// 格式 22（s2g5 T-G50）：整合欄位的帶值鏈。ref 是擁有者同模組的參照欄位（含同一個整合新增的）；field 是擁有者欄位、
     /// 夥伴符號（要列在 with）或主檔符號（requires.masters）。型別相符與欄位是否啟用在安裝時由新增欄位的驗證判斷，不符整合不啟用。
     /// </summary>
-    private static void IntegrationDefaultChains(AppIntegrationDecl g, string at, Dictionary<string, TemplateField> fields,
+    private static void IntegrationDefaultChains(AppIntegrationDecl g, string at, IntegrationOwner owner,
         Dictionary<string, FieldType> ownFields, Dictionary<string, HashSet<string>> partners, MasterScope scope, List<string> errors)
     {
         foreach (var f in g.Fields.Where(f => f is not null && f.Config.ValueKind == JsonValueKind.Object))
@@ -232,7 +250,8 @@ public static partial class AppPackageValidator
                 if (ConfigString(link, "ref") is { } r && !r.StartsWith("$parent.", StringComparison.Ordinal))
                 {
                     var name = Qualify(f.Module, r);
-                    var isRef = fields.TryGetValue(name, out var def) ? def.Type == FieldType.Reference : ownFields.GetValueOrDefault(name) == FieldType.Reference;
+                    var isRef = owner.Fields.TryGetValue(name, out var def) ? def.Type == FieldType.Reference
+                        : ownFields.TryGetValue(name, out var mine) ? mine == FieldType.Reference : !owner.Seen && owner.HasField(name);
                     if (!isRef) errors.Add($"{fat}: ref {r} 必須是 {f.Module} 的參照欄位");
                 }
                 if (ConfigString(link, "field") is not { } source) continue;
@@ -242,7 +261,7 @@ public static partial class AppPackageValidator
                     var ok = partners.TryGetValue(sp.App, out var allowed) ? allowed.Contains(module) : scope.Declares(sp.App);
                     if (!ok) errors.Add($"{fat}: field {source} 的應用程式或模組沒有列在 with 或 requires.masters");
                 }
-                else if (!fields.ContainsKey(source) && !ownFields.ContainsKey(source)) errors.Add($"{fat}: field {source} 不在積木包內");
+                else if (!owner.HasField(source) && !ownFields.ContainsKey(source)) errors.Add($"{fat}: field {source} 不在積木包內");
             }
         }
     }

@@ -91,6 +91,8 @@ public sealed partial class AppExporter(
         public List<MessageRef> EmptyEditGroups { get; init; } = [];
         /// <summary>下載用套件補了繁中的名稱（<see cref="FillNames"/> 才有）。</summary>
         public IReadOnlyList<AppExportNameFill.Group> NameFills { get; init; } = [];
+        /// <summary>升級比對用：宣告讀不出來、但可以用新版重建的整合代號 → 說明；Package 裡沒有它們。</summary>
+        public IReadOnlyDictionary<string, string> Rebuildable { get; init; } = new Dictionary<string, string>();
         /// <summary>匯出用的群組代號 → 群組 id；比對模式把現況的權限換回客戶群組（套件更新設計 §6.2.1）。</summary>
         public IReadOnlyDictionary<string, long> GroupIds { get; init; } = new Dictionary<string, long>();
     }
@@ -152,8 +154,17 @@ public sealed partial class AppExporter(
         var allIntegrationRows = await apps.ListIntegrationsAsync(ct);
         var integrationRows = allIntegrationRows.Where(r => r.AppId == app.Id).ToList();
         // 自己的整合讀不出來（#578）：分不出哪些欄位、事件是整合的，整份不能匯出，也不能拿來做升級比對
-        var unreadable = integrationRows.Where(r => IntegrationRegistry.Damage(app, r) is not null)
-            .Select(r => IntegrationRegistry.Unreadable(app, r).Resolve(messages, requestLocale.Current)).ToList();
+        // 匯出沒有交易：轉換只讀這一次，歸屬、一般轉換與整合比例都取自同一份快照，途中被刪掉重建也不會混用
+        var allConversions = await conversions.ListAsync(ct);
+        // 登記的 id 指到別的模組的欄位、別的轉換也算讀不出來：照著它排除會漏掉整合的、反而拿掉客戶的
+        var misplaced = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var r in integrationRows)
+            if (IntegrationRegistry.Items(r) is { } listed && (await IntegrationIdentity.FieldsMisplacedAsync(app, listed, modules, ct)
+                || allConversions.Any(c => IntegrationIdentity.ConversionMisplaced(listed, c, allConversions)))) misplaced.Add(r.Code);
+        var damaged = integrationRows.Where(r => misplaced.Contains(r.Code) || IntegrationRegistry.Damage(app, r) is not null).ToList();
+        // 升級比對：只有宣告壞掉的可以用新版重建，另外列，由預覽看新版有沒有它（#578）
+        var rebuildable = compare ? damaged.Where(r => !misplaced.Contains(r.Code) && IntegrationRegistry.Rebuildable(app, r)).ToList() : [];
+        var unreadable = damaged.Except(rebuildable).Select(r => IntegrationRegistry.Unreadable(app, r).Resolve(messages, requestLocale.Current)).ToList();
         var integrationItems = integrationRows.Select(r => IntegrationRegistry.Items(r)).OfType<IntegrationItems>().ToList();
         var excludedFields = integrationItems.SelectMany(i => i.Fields.Select(f => f.FieldId)).ToHashSet();
         // 夥伴觸發事件（s2e §4.10、T-43）掛在夥伴的模組上：任何積木包的整合登記的事件都不屬於這份套件的 events
@@ -165,8 +176,6 @@ public sealed partial class AppExporter(
         var excludedEvents = allIntegrationRows.SelectMany(EventsOf).ToHashSet();
         var excludedChecks = integrationItems.SelectMany(i => i.Checks).ToHashSet();
         // 轉換依 id 認擁有權（#198，同 #194／#196）：客戶刪掉整合轉換後同代號自建的不屬於整合
-        // 匯出沒有交易：轉換只讀這一次，歸屬、一般轉換與整合比例都取自同一份快照，途中被刪掉重建也不會混用
-        var allConversions = await conversions.ListAsync(ct);
         var integrationConversions = allConversions
             .Where(c => integrationItems.Any(i => i.Conversions.Contains(c.Key) && !IntegrationReconciler.NotOwned(i, c.Key, c)))
             .ToDictionary(c => c.Key);
@@ -361,6 +370,7 @@ public sealed partial class AppExporter(
         return new Exported(package, warnings, [.. unreadable, .. exported.Errors, .. approvalErrors])
         {
             GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key), EmptyEditGroups = emptyEditGroups,
+            Rebuildable = rebuildable.ToDictionary(r => r.Code, r => IntegrationRegistry.Unreadable(app, r).Resolve(messages, requestLocale.Current))
         };
     }
 
@@ -829,7 +839,7 @@ public sealed partial class AppExporter(
     private static List<AppIntegrationDecl> ExportIntegrations(App app, IReadOnlyDictionary<string, Conversion> installed)
     {
         var result = new List<AppIntegrationDecl>();
-        foreach (var decl in IntegrationRegistry.Declarations(app) ?? [])
+        foreach (var decl in IntegrationRegistry.Readable(app))
         {
             if (decl.Conversions is not { } list)
             {
@@ -862,7 +872,7 @@ public sealed partial class AppExporter(
     {
         var result = new List<AppConversion>();
         var byKey = members.ToDictionary(m => m.Key);
-        var declared = (IntegrationRegistry.Declarations(app) ?? [])
+        var declared = IntegrationRegistry.Readable(app)
             .SelectMany(d => d.Conversions ?? []).Select(x => x.Code).ToHashSet();
         // 整合建立的轉換屬於 integrations 宣告（pb1 TD-06），不進一般 conversions
         foreach (var c in candidates.OrderBy(c => c.Key, StringComparer.Ordinal))

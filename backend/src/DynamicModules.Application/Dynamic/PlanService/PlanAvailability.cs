@@ -82,6 +82,9 @@ public class PlanAvailability(
         // 整合讀不出來的來源在履約那邊仍算運作中（鎖住人工改），這裡要當成接不上
         var unreadable = rows.Where(r => appList.FirstOrDefault(a => a.Id == r.AppId) is not { } o || IntegrationRegistry.Damage(o, r) is not null)
             .Select(r => (r.AppId, r.Code)).ToHashSet();
+        foreach (var row in rows.Where(r => r.Installed && needs.SelectMany(n => n.Declared).Any(d => d.App.Id == r.AppId && d.Integration == r.Code)))
+            if (appList.FirstOrDefault(a => a.Id == row.AppId) is { } holder && IntegrationRegistry.Items(row) is { } listed
+                && await IntegrationIdentity.FieldsMisplacedAsync(holder, listed, modules, ct)) unreadable.Add((row.AppId, row.Code));
         var active = (await activity.ActiveSourcesAsync(all, ct)).Where(x => !unreadable.Contains((x.AppId, x.IntegrationCode))).Select(x => x.Id).ToHashSet();
         foreach (var need in needs)
             foreach (var d in need.Declared)
@@ -118,7 +121,7 @@ public class PlanAvailability(
                 declared.AddRange(fields.Select(f => f.Field).DistinctBy(f => f.Id)
                     .Where(f => f.Config.TraceTotal?.Accepts.Any(a => a.App == app.Key && lost.Contains(a.Integration)) == true)
                     .Select(f => (f.Id, new PlanTraceDeclared(app, "", app.NameI18n, app.NameI18n, null, null, null, null))));
-            var list = (IntegrationRegistry.Declarations(app) ?? []).SelectMany(g => (g.TraceTotals ?? []).Select(t => (Code: g.Code, Name: (object?)g.Name, Total: t))).ToList();
+            var list = IntegrationRegistry.Readable(app).SelectMany(g => (g.TraceTotals ?? []).Select(t => (Code: g.Code, Name: (object?)g.Name, Total: t))).ToList();
             list.AddRange((await PackageTotalsAsync(app, ct)).Select(t => (IntegrationReconciler.PackageSourceCode, (object?)null, t)));
             if (list.Count == 0) continue;
             var names = new Dictionary<long, AppBindings>();

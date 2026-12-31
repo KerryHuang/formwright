@@ -12,12 +12,12 @@ public static partial class AppPackageValidator
 {
     public const int StructureFormatVersion = 37;
 
-    private static void Format37Structure(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors)
+    private static void Format37Structure(AppPackageData p, IntegrationOwner owner, List<string> errors)
     {
         Format37LockTransitions(p, errors);
-        Format37EachVia(p, fields, errors);
+        Format37EachVia(p, owner, errors);
         Format37Copy(p, errors);
-        Format37Structures(p, fields, errors);
+        Format37Structures(p, owner.Fields, errors);
     }
 
     /// <summary>一份套件最多宣告幾個結構（技術限制：每次生效檢查都要載入全部結構的生效表頭）。</summary>
@@ -98,7 +98,7 @@ public static partial class AppPackageValidator
     /// 逐參照記錄的明細同步（K-05）的套件層檢查：each 物件形、trace、sync 要一起寫，只用在 create，不能和 lines、match、as、eachWhere 同時用；
     /// trace 是目標模組的欄位、each.via 是來源模組的欄位。參照目標、明細關係與追溯方向在開啟時由事件驗證檢查（模組都建好才判斷得了）。
     /// </summary>
-    private static void Format37EachVia(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors)
+    private static void Format37EachVia(AppPackageData p, IntegrationOwner owner, List<string> errors)
     {
         var events = p.Events.Where(e => e is not null).Select(e => (Event: e, At: $"events[{e.Code}]"))
             .Concat(p.Integrations.Where(g => g is not null)
@@ -113,10 +113,10 @@ public static partial class AppPackageValidator
                     errors.Add($"{fat}: each {{ via, lines }}、trace、sync: true 要一起寫，只用在 create，不能和 lines、match、as、eachWhere 同時用");
                     continue;
                 }
-                if (TemplateQualified.ModuleOf(fx.EachVia.Via) != e.Source || !fields.ContainsKey(fx.EachVia.Via))
+                if (TemplateQualified.ModuleOf(fx.EachVia.Via) != e.Source || !owner.HasField(fx.EachVia.Via))
                     errors.Add($"{fat}.each.via: 要是來源模組 {e.Source} 的欄位");
                 if (string.IsNullOrEmpty(fx.EachVia.Lines)) errors.Add($"{fat}.each.lines: 要寫被參照模組的明細模組代號");
-                if (TemplateQualified.ModuleOf(fx.Trace) != fx.Target || !fields.ContainsKey(fx.Trace))
+                if (TemplateQualified.ModuleOf(fx.Trace) != fx.Target || !owner.HasField(fx.Trace))
                     errors.Add($"{fat}.trace: 要是目標模組 {fx.Target} 的欄位");
             }
     }

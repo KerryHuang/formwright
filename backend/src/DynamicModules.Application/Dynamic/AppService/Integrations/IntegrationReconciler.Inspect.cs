@@ -17,6 +17,7 @@ public partial class IntegrationReconciler
         if (IntegrationRegistry.Items(row) is not { } items) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
+        if (await IntegrationIdentity.FieldsMisplacedAsync(owner, items, modules, ct, world.Fields)) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         foreach (var f in decl.Fields)
         {
             var name = $"{f.Module}.{f.Code}";
@@ -68,6 +69,7 @@ public partial class IntegrationReconciler
         if (!row.Installed) return null;
         var (world, _) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return null;
+        if (await IntegrationIdentity.FieldsMisplacedAsync(owner, items, modules, ct, world.Fields)) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         foreach (var f in decl.Fields)
         {
             var name = $"{f.Module}.{f.Code}";

@@ -38,7 +38,7 @@ public sealed class AppDeleteInspector(
     IAppRepository apps, IModuleRepository modules, DeletePlanner planner, AppDependencyChecker dependencies,
     IReportRepository reports, IDashboardRepository dashboards, ISharedMasterRepository shared, IDeletionRepository deletion,
     DynamicModules.Application.Common.RequestLocale requestLocale, IntegrationUninstallPlanner uninstaller, DeleteSourceMask mask,
-    MasterCheckOwnership masterChecks)
+    MasterCheckOwnership masterChecks, IConversionRepository conversions)
 {
     public async Task<AppDeleteInventory> InspectAsync(App app, CancellationToken ct)
     {
@@ -64,9 +64,12 @@ public sealed class AppDeleteInspector(
                     if (await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct) is { } mm) masterModules.Add(mm);
         var contributions = await ContributionsAsync(bindings, masterModules, keys, ct);
         // 整合登記的轉換以 id 認（仍登記在 conversions 裡的才算）；登記的 id 已不存在或換成別的實體就不認，照一般轉換擋（#179 審查必修 1）
-        var owned = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id)
+        var registered = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id)
             .Select(r => Integrations.IntegrationRegistry.Items(r)).OfType<Integrations.IntegrationItems>()   // 損壞的由卸除規劃列成阻擋
-            .SelectMany(items => items.ConversionIds.Where(x => items.Conversions.Contains(x.Key)).Select(x => x.Value)).ToHashSet();
+            .SelectMany(items => items.ConversionIds.Where(x => items.Conversions.Contains(x.Key))).ToList();
+        // 代號和 id 都對得上才算（#578）：登記的 id 指到別的轉換時，不能把那一個當成自己的刪掉
+        var existing = (await conversions.ListAsync(ct)).Select(c => KeyValuePair.Create(c.Key, c.Id)).ToHashSet();
+        var owned = registered.Where(existing.Contains).Select(x => x.Value).ToHashSet();
         // 卸除集合（s2e §4.15）：沒有歷史資料的整合一起卸除，有的列成 IntegrationHistory 阻擋
         var (uninstall, historyBlockers, linkedFields) = await uninstaller.PlanAsync(app, ct);
         blockers.AddRange(historyBlockers);

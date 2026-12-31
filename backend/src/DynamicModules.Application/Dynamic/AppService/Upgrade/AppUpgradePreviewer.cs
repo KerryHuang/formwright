@@ -490,6 +490,9 @@ public sealed class AppUpgradePreviewer(
             groupNames[id] = n.Groups.First(g => g.Code == code).Name.Resolve(lc);
 
         var B = basePackage is null ? new Dictionary<string, UpgradeItem>() : UpgradeItems.Extract(basePackage, c => packageGroup.GetValueOrDefault(c), _ => true, policy.FallbacksFor);
+        // 宣告讀不出來、新版有它的整合：當成現在沒有，列成預設勾選的新增項目，套用就以新版內容重建（#578）；基準有它會被看成客戶刪掉的
+        var rebuilt = exported.Rebuildable.Keys.Where(code => n.Integrations.Any(d => d.Code == code)).ToHashSet(StringComparer.Ordinal);
+        foreach (var code in rebuilt) B.Remove($"integration:{code}");
         var N = UpgradeItems.Extract(n, c => packageGroup.GetValueOrDefault(c), _ => true, policy.FallbacksFor);
         var customerAdded = UpgradeItems.Extract(exported.Package, CurrentGroup, _ => true).Keys.Count(k => !C.ContainsKey(k));
         var excluded = baselineRow is null ? [] : (JsonSerializer.Deserialize<List<string>>(baselineRow.ExcludedFieldsJson) ?? []).Select(f => $"field:{f}").ToHashSet();
@@ -717,6 +720,8 @@ public sealed class AppUpgradePreviewer(
         items = await codedGuards.CheckAsync(app, context, items, ct);
         items = StateMoves(items, B, N, C, hasBaseline, lc);
         items = await IntegrationGuardsAsync(app, n, exported.Package, items, ct);
+        items = items.Select(i => i.Section == "integrations" && rebuilt.Contains(i.Id["integration:".Length..])
+            ? i with { Impacts = [new UpgradeImpact(UpgradeClassifier.ImpactIntegrationRebuilt), .. i.Impacts ?? []] } : i).ToList();
         var shares = await masterGrants.PreviewAsync(app, context, items, ct);
         items = Propagate(shares.Items, [], []);
         items = await IntegrationSourcesAsync(app, n, items, ct);
@@ -726,7 +731,8 @@ public sealed class AppUpgradePreviewer(
         var tokenPart = string.Join("\n", baselineRow?.PackageJson ?? "", baselineRow?.GroupMapJson ?? "", candidate.Original ?? JsonSerializer.Serialize(n, TemplateJson.Options),
             JsonSerializer.Serialize(C.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new { x.Key, x.Value.Props })), shares.TokenPart);
         var addedModules = results.Where(x => x.Item.Section == "modules" && !C.ContainsKey(x.Item.Id)).Select(x => x.Item.Module!).ToHashSet();
-        return new Comparison(hasBaseline, items, counts, groups, exported.Errors, exported.Warnings, tokenPart, addedModules)
+        return new Comparison(hasBaseline, items, counts, groups,
+            [.. exported.Errors, .. exported.Rebuildable.Where(x => !rebuilt.Contains(x.Key)).Select(x => x.Value)], exported.Warnings, tokenPart, addedModules)
         {
             Context = context, MasterNotApplied = shares.NotApplied, KnownMasters = shares.Known, FieldMoves = moves,
             Hidden = hidden.Where(h => h.Top is not null && listedIds.Contains(h.Top)).ToDictionary(h => h.Item.Id, h => h.Top!)
@@ -1064,7 +1070,7 @@ public sealed class AppUpgradePreviewer(
         }
         // 整合事件新通知的群組（#385）：已套用的宣告裡沒有的才算，沒勾到的整合宣告不會前進，下次照樣列得出來。
         // 逐事件比：代號改由同一個整合的另一個事件通知時，對那個事件是新的（#598）
-        var applied = (Integrations.IntegrationRegistry.Declarations(app) ?? [])
+        var applied = Integrations.IntegrationRegistry.Readable(app)
             .SelectMany(d => d.Events.Select(e => (Key: (d.Code, e.Code), Groups: NotifyGroups(e)))).ToLookup(x => x.Key, x => x.Groups);
         foreach (var d in n.Integrations)
             foreach (var e in d.Events) used.UnionWith(NotifyGroups(e).Except(applied[(d.Code, e.Code)].SelectMany(g => g)));

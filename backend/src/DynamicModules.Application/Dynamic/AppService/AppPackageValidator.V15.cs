@@ -172,7 +172,7 @@ public static partial class AppPackageValidator
     /// 同一個 target 在格式 19 以前只能宣告一次，格式 20 起 (target, module, trace) 唯一（s2g2 C-11）。
     /// </summary>
     private static void IntegrationTraceTotals(
-        AppIntegrationDecl g, string at, IReadOnlyDictionary<string, TemplateModule> modules, Dictionary<string, TemplateField> fields,
+        AppIntegrationDecl g, string at, IntegrationOwner owner,
         Dictionary<string, HashSet<string>> partners, Dictionary<string, AppWorkflow> workflowOf, int formatVersion, List<string> errors,
         Dictionary<string, MessageRef> refs)
     {
@@ -194,13 +194,21 @@ public static partial class AppPackageValidator
                 errors.Add(formatVersion >= ReturnFormatVersion
                     ? $"{tat}: 同一個整合重複宣告 {t.Target} 的來源 {t.Module}（{t.Trace}）"
                     : $"{tat}.target: 同一個整合重複宣告 {t.Target}");
-            if (!modules.TryGetValue(t.Module ?? "", out var module)) { errors.Add($"{tat}.module: {t.Module} 不在積木包內"); continue; }
+            if (!owner.HasModule(t.Module)) { errors.Add($"{tat}.module: {t.Module} 不在積木包內"); continue; }
             var trace = g.Fields.FirstOrDefault(f => f is not null && Qualify(f.Module, f.Code) == t.Trace);
             var traceTarget = trace is null ? null : ConfigObject(trace.Config, "refTarget");
             if (trace is null || trace.Module != t.Module || RelationOf(trace.Config) != Domain.Entities.Dynamic.ReferenceRelation.LineTrace
                 || traceTarget is null || target is null || ConfigString(traceTarget.Value, "app") != target.Value.App
                 || ConfigString(traceTarget.Value, "key") != targetModule)
                 errors.Add($"{tat}.trace: 要是本整合新增、在 {t.Module}、指向 {t.Target?.Split('.')[0]} 的 lineTrace 欄位");
+            if (!owner.Seen)
+            {
+                // 看不到擁有者：數字欄位、狀態代號存不存在不判斷，只驗有沒有寫
+                if (!owner.HasField(t.Sum) || !t.Sum.StartsWith(t.Module + ".", StringComparison.Ordinal)) errors.Add($"{tat}.sum: 要是 {t.Module} 的數字欄位");
+                if (t.States is { } written && (written.Count == 0 || written.Any(string.IsNullOrWhiteSpace))) errors.Add($"{tat}.states: 至少要有一個狀態代號");
+                continue;
+            }
+            var (fields, module) = (owner.Fields, owner.Module(t.Module)!);
             if (!fields.TryGetValue(Qualify(t.Module, t.Sum?.Split('.').LastOrDefault() ?? ""), out var sum) || !t.Sum!.StartsWith(t.Module + ".", StringComparison.Ordinal)
                 || !IsNumericField(sum))
                 errors.Add($"{tat}.sum: 要是 {t.Module} 的數字欄位");

@@ -86,6 +86,7 @@ public partial class IntegrationReconciler(
         // 宣告或登記讀不出來（#578）：標受阻、寫原因，登記原封不動（不猜、不重建），由入口守衛擋下會觸發它的寫入
         // 剛升級、夥伴不在而還沒補建新項目的，登記少了它們是正常的，只看兩份各自完不完整
         var read = _awaitingPartner.Contains((appId, code)) ? new(IntegrationRegistry.Declaration(owner, code), IntegrationRegistry.Items(row)) : IntegrationRegistry.Read(owner, row);
+        if (read.Items is { } listed && await IntegrationIdentity.FieldsMisplacedAsync(owner, listed, modules, ct)) read = read with { Items = null };
         if (read is not { Decl: { } decl, Items: { } items })
         {
             var reason = MessageText.Get(null, read.Damage!);

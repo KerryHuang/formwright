@@ -86,6 +86,41 @@ public partial class IntegrationConversionTests
         await GateClosedEvenIfFlagOnAsync();
     }
 
+    /// <summary>
+    /// #578 必修 4：登記的轉換 id 指到另一個還在的轉換，不是「客戶刪掉後自建」（那時登記的那個已經不在，上面的 #196）。
+    /// 整合停用時不能把它當客戶自建的放行；兩個轉換都不改。
+    /// </summary>
+    [Fact]
+    public async Task RegisteredConversionIdPointsAtAnotherOne_Rejected_578()
+    {
+        await SetupAsync();
+        var s = await NewSourceAsync();
+        var original = StoredConversion();
+        var other = new Conversion
+        {
+            Key = "zz-other", NameI18n = original.NameI18n, SourceModuleId = original.SourceModuleId, TargetModuleId = original.TargetModuleId,
+            Active = true, Definition = original.Definition
+        };
+        Db(db => db.Set<Conversion>().Add(other));
+        await DisableAsync();
+        Db(db =>
+        {
+            db.Set<Conversion>().Single(c => c.Key == P.Conversion).Active = true;   // 只剩閘門決定
+            var row = db.Set<AppIntegration>().Single(x => x.Code == P.Integration);
+            row.ItemsJson = (IntegrationItems.TryParse(row.ItemsJson)! with { ConversionIds = new() { [P.Conversion] = other.Id } }).ToJson();
+            return 0;
+        });
+
+        var res = await ConvertAsync(_admin, s, 1);
+
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("讀不出來");
+        TargetCount().Should().Be(0);
+        ShouldBeUntouched(original.Id);
+        ShouldBeUntouched(other.Id, code: "zz-other");
+    }
+
     /// <summary>#578：整合的登記或宣告讀不出來時，它的轉換一律不能用：轉換與轉換輸入 409 說明原因、可轉清單不列，不會因為認不出歸屬而放行。</summary>
     [Theory]
     [InlineData("items", "{ broken")]

@@ -36,9 +36,9 @@ public static partial class AppPackageValidator
         if (other is null || Holder(other) is not { } holder || holder != Holder(field)) Keyed(errors, refs, MessageText.PickWhereCompareSame, at);
     }
 
-    private static void Format42Structure(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors, Dictionary<string, MessageRef> refs)
+    private static void Format42Structure(AppPackageData p, IntegrationOwner owner, List<string> errors, Dictionary<string, MessageRef> refs)
     {
-        PickFilterReferences(p, fields, errors, refs);
+        PickFilterReferences(p, owner, errors, refs);
         UpgradeTogetherReferences(p, errors, refs);
     }
 
@@ -46,7 +46,7 @@ public static partial class AppPackageValidator
     /// 本套件看得到型別的條件欄位與比較對象要是數字欄位（主檔、夥伴的欄位安裝時由建欄規則驗）；
     /// remainingOnly 要是布林值、設在 lineTrace 欄位，而且套件裡有以這個欄位當追溯欄位的明細轉換，否則宣告永遠不生效。
     /// </summary>
-    private static void PickFilterReferences(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors, Dictionary<string, MessageRef> refs)
+    private static void PickFilterReferences(AppPackageData p, IntegrationOwner owner, List<string> errors, Dictionary<string, MessageRef> refs)
     {
         var conversions = p.Conversions.Concat(p.Integrations.Where(g => g is not null).SelectMany(g => g.Conversions ?? []))
             .Where(c => c?.Lines is not null).ToList();
@@ -58,11 +58,11 @@ public static partial class AppPackageValidator
             var at = $"{module}.{code}: config.linePick";
             if (ConfigObject(pick, "where") is { } where && where.TryGetProperty("op", out _))
                 foreach (var symbol in new[] { ConfigString(where, "field"), ConfigObject(where, "compareTo") is { } to ? ConfigString(to, "field") : null })
-                    if (symbol is not null && fields.TryGetValue(symbol, out var target) && !IsNumericField(target))
+                    if (symbol is not null && owner.Fields.TryGetValue(symbol, out var target) && !IsNumericField(target))
                         Keyed(errors, refs, MessageText.PickWhereFieldNumeric, at, symbol);
             if (!pick.TryGetProperty("remainingOnly", out var remaining)) continue;
             if (remaining.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) { Keyed(errors, refs, MessageText.PickRemainingBoolean, at); continue; }
-            if (remaining.ValueKind == JsonValueKind.True && (RelationOf(config) != ReferenceRelation.LineTrace || !TracedByConversion(conversions, module, code)))
+            if (remaining.ValueKind == JsonValueKind.True && (RelationOf(config) != ReferenceRelation.LineTrace || owner.Seen && !TracedByConversion(conversions, module, code)))
                 Keyed(errors, refs, MessageText.PickRemainingNeedsConversion, at, $"{module}.{code}");
         }
     }

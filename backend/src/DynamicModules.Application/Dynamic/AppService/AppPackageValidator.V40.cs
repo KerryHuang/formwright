@@ -43,7 +43,7 @@ public static partial class AppPackageValidator
     /// 是來源明細模組的欄位，可以是本整合先宣告的欄位（<paramref name="earlier"/>）。解析不到一律報錯（不默默變成數全部）。
     /// 條件和一般模組的彙總同一套寫法與檢查（選項值 opt_&lt;代號&gt;，D-87），再用開啟時的同一段換算走一次：驗證過就換算得了。
     /// </summary>
-    private static void IntegrationRollup(string at, AppIntegrationField f, Dictionary<string, TemplateField> fields,
+    private static void IntegrationRollup(string at, AppIntegrationField f, IntegrationOwner owner,
         IEnumerable<AppIntegrationField> earlier, List<string> errors)
     {
         var has = f.Config.ValueKind == System.Text.Json.JsonValueKind.Object && f.Config.TryGetProperty("rollup", out _);
@@ -57,9 +57,10 @@ public static partial class AppPackageValidator
             errors.Add($"{at}: config.rollup 不認得 \"{inner.Name}\"");
         var source = ConfigString(rollup, "sourceField");
         var sourceModule = source is null || source.LastIndexOf('.') <= 0 ? null : source[..source.LastIndexOf('.')];
-        if (source is null || sourceModule is null || !fields.TryGetValue(source, out var sourceField)
+        var fields = owner.Fields;
+        if (source is null || sourceModule is null || !owner.HasField(source) || owner.Seen && (fields[source] is not { } sourceField
             || RelationOf(sourceField.Config) != Domain.Entities.Dynamic.ReferenceRelation.Detail
-            || ConfigObject(sourceField.Config, "refTarget") is not { } target || ConfigString(target, "key") != f.Module || ConfigString(target, "app") is not null)
+            || ConfigObject(sourceField.Config, "refTarget") is not { } target || ConfigString(target, "key") != f.Module || ConfigString(target, "app") is not null))
         {
             errors.Add($"{at}: config.rollup.sourceField 要是積木包內指向 {f.Module} 的明細參照（<模組>.<欄位>）");
             return;
@@ -69,7 +70,8 @@ public static partial class AppPackageValidator
         var columns = fields.Where(x => x.Key.StartsWith(sourceModule + ".", StringComparison.Ordinal)).ToDictionary(x => x.Key, x => x.Value);
         foreach (var own in earlier.Where(x => x is not null && x.Module == sourceModule && x.Code is not null))
             columns.TryAdd(Qualify(sourceModule, own.Code), new TemplateField(own.Code, own.Type, own.Label, own.Config, []));
-        bool Known(string name) => columns.ContainsKey(name.Contains('.') ? name : Qualify(sourceModule, name));
+        bool Known(string name) => (name.Contains('.') ? name : Qualify(sourceModule, name)) is var full
+            && (columns.ContainsKey(full) || !owner.Seen && owner.HasField(full) && full.StartsWith(sourceModule + ".", StringComparison.Ordinal));
         if (ConfigString(rollup, "aggregateField") is { } aggregate) { if (!Known(aggregate)) errors.Add($"{at}: config.rollup.aggregateField {aggregate} 不是 {sourceModule} 的欄位"); }
         else if (function != "count") errors.Add($"{at}: config.rollup 除了 count 都要有 aggregateField");
         if (function == "count" && rollup.TryGetProperty("aggregateField", out _)) errors.Add($"{at}: config.rollup.function 是 count 時不能寫 aggregateField");
@@ -78,6 +80,13 @@ public static partial class AppPackageValidator
             if (condition.ValueKind != System.Text.Json.JsonValueKind.Object) { errors.Add($"{at}: config.rollup.condition 要是條件物件"); return; }
             var qualified = QualifyCondition(condition, sourceModule);
             var problems = new List<string>();
+            // 看不到來源明細的欄位型別：只換算一次，確認寫法讀得懂
+            if (!owner.Seen)
+            {
+                AppEffectsCodec.ImportCondition(qualified, new AppReportCodec.Lookups(_ => null, name => Known(name) ? 1 : null, _ => 1, _ => null), problems);
+                errors.AddRange(problems.Distinct().Select(x => $"{at}: {x}"));
+                return;
+            }
             TemplateService.TemplateValidator.ValidateCondition(qualified, columns, "config.rollup.condition 的條件", problems, strict: true);
             if (problems.Count == 0) ParseRollupCondition(qualified, columns, problems);
             errors.AddRange(problems.Distinct().Select(x => $"{at}: {x}"));

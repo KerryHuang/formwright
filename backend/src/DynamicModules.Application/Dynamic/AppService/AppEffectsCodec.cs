@@ -244,7 +244,7 @@ public static partial class AppEffectsCodec
                     }
                     if (fieldId != 0 && copy["value"] is { } raw)
                     {
-                        var op = obj["op"]?.GetValue<string>() ?? "";
+                        var op = obj["op"] is JsonValue o && o.TryGetValue<string>(out var s) ? s : "";
                         if (n.IdentityTypeOf(fieldId) is not null && AppReportCodec.PicksConcreteRecord(op, JsonSerializer.SerializeToElement(raw), allowFieldRef: true))
                             errors.Add(MessageRef.Of(MessageText.ExportReasonConcreteRecord));
                         copy["value"] = JsonNode.Parse(AppReportCodec.ExportValue(JsonSerializer.SerializeToElement(raw), fieldId, n).GetRawText());
@@ -527,13 +527,14 @@ public static partial class AppEffectsCodec
                         }
                         else copy[key] = Walk(value);
                     }
-                    if (obj["op"] is JsonValue opValue && opValue.TryGetValue<string>(out var op) && op == ReportService.Data.ReportRules.InTreeOp)
-                        errors.Add(InTreeMessage);
+                    var op = obj["op"] is JsonValue opValue && opValue.TryGetValue<string>(out var text) ? text : null;
+                    if (fieldName is not null && op is null) errors.Add($"條件 {fieldName} 的 op 必須是運算子代號（文字）");
+                    if (op == ReportService.Data.ReportRules.InTreeOp) errors.Add(InTreeMessage);
                     if (fieldName is not null && copy["value"] is { } raw)
                     {
                         var value = JsonSerializer.SerializeToElement(raw);
                         // 指定哪筆記錄或哪個帳號的條件：換資料庫會指到別人，匯出時就不收；匯入時也要擋，不然開了之後再匯出整條檢查消失
-                        if (AppReportCodec.IsIdentityType(l.TypeOf(fieldName)) && AppReportCodec.PicksConcreteRecord(obj["op"]?.GetValue<string>() ?? "", value, allowFieldRef: true))
+                        if (AppReportCodec.IsIdentityType(l.TypeOf(fieldName)) && AppReportCodec.PicksConcreteRecord(op ?? "", value, allowFieldRef: true))
                             errors.Add(ConcreteRecordMessage);
                         var optionModule = OptionModule(fieldName, l);
                         if (optionModule is not null) CheckOptions(value, optionModule, l, errors);

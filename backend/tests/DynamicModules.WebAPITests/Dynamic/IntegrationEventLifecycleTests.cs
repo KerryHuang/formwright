@@ -321,6 +321,46 @@ public class IntegrationEventLifecycleTests : IDisposable
         (await Balance(stock)).Should().Be(5);
     }
 
+    /// <summary>
+    /// #578 必修 4：登記的欄位 id 指到別的模組裡真的存在的欄位。停用時照它讀會讀不到倉別、把「有連動」當成沒有而放行；
+    /// 要當成讀不出來擋下。運作中也擋，重新套用標成受阻。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegisteredFieldIdBelongsToAnotherModule_IsBlocked_578(bool enabled)
+    {
+        await OpenBoth(shipper: E.ShipperPackageWithMixedEvent());
+        var stock = await Stocked(10);
+        var doc = await Doc(4, stock);
+        if (!enabled) await SetEnabledOn(_admin, _owner, false);
+        var moves = (await Moves()).Count;
+        var mine = IntegrationItems.TryParse((await Integration()).ItemsJson)!.Fields.Single().FieldId;
+        var other = long.Parse((await Layout(E.Move)).Keys.Values.First()[2..]);
+        await SetItemsAsync(json => json.Replace($"\"fieldId\":{mine}", $"\"fieldId\":{other}"));
+        IntegrationItems.TryParse((await Integration()).ItemsJson)!.Fields.Single().FieldId.Should().Be(other);
+
+        var res = await TryMove(doc, "已過帳");
+
+        var body = await Body(res);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("讀不出來");
+        (await Moves()).Should().HaveCount(moves);
+        await Retry();
+        var row = await Integration();
+        (row.Status, row.Reason!.Contains("讀不出來")).Should().Be((IntegrationStatus.Blocked, true));
+        IntegrationItems.TryParse(row.ItemsJson)!.Fields.Single().FieldId.Should().Be(other, "不猜、不改寫登記");
+    }
+
+    private async Task SetItemsAsync(Func<string, string> change)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var row = await db.Set<AppIntegration>().SingleAsync(x => x.Code == E.Integration);
+        row.ItemsJson = change(row.ItemsJson);
+        await db.SaveChangesAsync();
+    }
+
     [Fact]   // s2g3：同一事件混合沖銷與建立時，建立的部分一樣受 blockWhenSet 保護；訊息依請求語系
     public async Task BlockWhenSet_MixedReverseAndCreateEvent_NothingToReverse_Disabled_IsBlocked()
     {

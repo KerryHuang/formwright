@@ -42,7 +42,7 @@ public class DeleteConversionHandler(IConversionRepository conversions, IAppRepo
     private async Task<bool> OwnerOpenAsync(Conversion conversion, CancellationToken ct)
     {
         var registered = (await apps.ListIntegrationsAsync(ct)).Where(r => IntegrationRegistry.Items(r) is { } items
-                && items.ConversionIds.Any(x => x.Value == conversion.Id && items.Conversions.Contains(x.Key)))
+                && items.ConversionIds.Any(x => x.Value == conversion.Id && x.Key == conversion.Key && items.Conversions.Contains(x.Key)))
             .Select(r => r.AppId).ToHashSet();
         if (registered.Count > 0)
             return (await apps.ListAsync(ct)).Any(a => registered.Contains(a.Id) && a.Status == AppStatus.Open);

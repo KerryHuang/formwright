@@ -35,7 +35,7 @@ public sealed class AppResponseBuilder(
         if (rows.Count > 0)
         {
             List<App>? appList = null;
-            var declared = Integrations.IntegrationRegistry.Declarations(app) ?? [];
+            var declared = Integrations.IntegrationRegistry.Readable(app);
             foreach (var d in declared.Where(d => rows.ContainsKey(d.Code)))
             {
                 var row = rows[d.Code];

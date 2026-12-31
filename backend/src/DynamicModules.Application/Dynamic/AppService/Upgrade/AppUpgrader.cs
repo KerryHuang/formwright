@@ -1246,9 +1246,7 @@ public sealed class AppUpgrader(
         App app, List<UpgradeItemResponse> items, AppPackageData n, IReadOnlyDictionary<string, long> groupIds, List<(string AppKey, string Code)> touched,
         List<Integrations.IntegrationReconciler.Borrower> borrowers, CancellationToken ct)
     {
-        // 預覽已擋下讀不出來的宣告（#578）；這裡再擋一次，不能拿空清單覆寫它
-        if (Integrations.IntegrationRegistry.Declarations(app) is not { } decls)
-            return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationDeclarationUnreadable));
+        var replaced = new List<AppIntegrationDecl>();
         var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id).ToList();
         var appList = await apps.ListAsync(ct);
         // 照新版宣告的相依順序套（#518）：已安裝的整合在這裡就補新欄位，追溯別的整合新欄位的要排在後面；touched 的順序也是最後調和的順序
@@ -1272,11 +1270,16 @@ public sealed class AppUpgrader(
             if (declared is not { } decl) continue;
             var code = decl.Code;
             var row = rows.FirstOrDefault(r => r.Code == code);
+            // 宣告讀不出來的這次以新版重建：先前因此受阻的當成暫停，後面的調和照完整的安裝檢查恢復；別的原因受阻的照舊要管理員重試
+            if (row is not null && Integrations.IntegrationRegistry.Read(app, row).Decl is null)
+            {
+                if (!Integrations.IntegrationRegistry.Rebuildable(app, row)) return ServiceResult.Conflict(Integrations.IntegrationRegistry.Unreadable(app, row));
+                if (row.Status == Integrations.IntegrationStatus.Blocked && row.Reason == MessageText.Get(null, MessageText.IntegrationDeclarationUnreadable))
+                    (row.Status, row.Reason) = (Integrations.IntegrationStatus.Suspended, null);
+            }
             if (row is { Installed: true } && await integrations.UpgradeInstalledAsync(app, row, decl, appList, ct, groups: groupIds) is { } failure)
                 return ServiceResult.Invalid(new Dictionary<string, string[]> { [item.Id] = [failure] });
-            var index = decls.FindIndex(d => d.Code == code);
-            if (index >= 0) decls[index] = decl;
-            else decls.Add(decl);
+            replaced.Add(decl);
             if (row is null)
             {
                 var builtIn = app.Source == AppPackageSource.BuiltIn;
@@ -1288,7 +1291,8 @@ public sealed class AppUpgrader(
             }
             touched.Add((app.Key, code));
         }
-        Integrations.IntegrationRegistry.Save(app, decls);
+        // 沒勾到的、讀不出來的宣告照留，不拿新的清單蓋掉
+        Integrations.IntegrationRegistry.Replace(app, replaced);
         await uow.CommitAsync(ct);
         return null;
     }

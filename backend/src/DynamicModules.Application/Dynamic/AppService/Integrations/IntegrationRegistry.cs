@@ -19,23 +19,55 @@ public readonly record struct IntegrationReading(AppIntegrationDecl? Decl, Integ
 public static class IntegrationRegistry
 {
     /// <summary>每個應用程式最近一次解析的宣告：嚴格驗一份大的宣告要幾毫秒，一次寫入會對每個整合各讀幾次。原文相同才沿用，所以換了內容或換了資料庫都不會讀到舊的。</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, (string Json, List<AppIntegrationDecl>? Decls)> Parsed = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, (string Json, StoredDeclarations Read)> Parsed = new();
 
-    /// <summary>應用程式的整合宣告；沒有宣告是空清單，不完整回 null。每次回新的清單，呼叫端可以增減。</summary>
-    public static List<AppIntegrationDecl>? Declarations(App app)
+    private static StoredDeclarations Stored(App app)
     {
-        if (app.IntegrationsJson is not { Length: > 0 } json) return IntegrationDeclarations.TryParse(app.IntegrationsJson);
-        if (!Parsed.TryGetValue(app.Id, out var last) || last.Json != json) Parsed[app.Id] = last = (json, IntegrationDeclarations.TryParse(json));
-        return last.Decls is null ? null : [.. last.Decls];
+        if (app.IntegrationsJson is not { Length: > 0 } json) return new([], null);
+        if (!Parsed.TryGetValue(app.Id, out var last) || last.Json != json) Parsed[app.Id] = last = (json, IntegrationDeclarations.Read(json));
+        return last.Read;
     }
 
-    /// <summary>一個整合的宣告；不完整或沒有這個整合回 null。</summary>
-    public static AppIntegrationDecl? Declaration(App app, string code) => Declarations(app)?.FirstOrDefault(d => d.Code == code);
+    /// <summary>應用程式的整合宣告；沒有宣告是空清單，有任何一個不可信回 null（要整份才能做的事：下載匯出、改寫）。每次回新的清單，呼叫端可以增減。</summary>
+    public static List<AppIntegrationDecl>? Declarations(App app) => Stored(app) is { Damaged: null } read ? [.. read.Decls] : null;
+
+    /// <summary>只要可信的那幾個；不可信的由 <see cref="Damage"/> 逐個回報。</summary>
+    public static List<AppIntegrationDecl> Readable(App app) => [.. Stored(app).Decls];
+
+    /// <summary>不可信的那幾個；都可信回 null，整份讀不懂是空清單。</summary>
+    public static IReadOnlyList<DamagedDeclaration>? Damaged(App app) => Stored(app).Damaged;
+
+    /// <summary>一個整合的宣告；不完整或沒有這個整合回 null。別的整合壞了不影響它。</summary>
+    public static AppIntegrationDecl? Declaration(App app, string code) => Stored(app).Decls.FirstOrDefault(d => d.Code == code);
+
+    /// <summary>宣告的原文裡有沒有這個代號；讀不出來時只能這樣找。</summary>
+    public static bool Mentions(App app, string code) => app.IntegrationsJson?.Contains($"\"{code}\"", StringComparison.Ordinal) == true;
 
     /// <summary>整合的登記；不完整回 null。</summary>
     public static IntegrationItems? Items(AppIntegration row) => IntegrationItems.TryParse(row.ItemsJson);
 
     public static void Save(App app, IReadOnlyCollection<AppIntegrationDecl> decls) => app.IntegrationsJson = decls.Count == 0 ? null : IntegrationDeclarations.ToJson(decls);
+
+    /// <summary>
+    /// 換掉其中幾個整合的宣告（升級）。其他不可信的宣告原文照留，讀起來仍是不可信，不會因為這次改寫變成「沒有宣告」；連代號都沒有的留著也對不到任何整合，拿掉。
+    /// </summary>
+    public static void Replace(App app, IReadOnlyCollection<AppIntegrationDecl> replaced)
+    {
+        var stored = Stored(app);
+        var next = stored.Decls.Select(d => replaced.FirstOrDefault(x => x.Code == d.Code) ?? d).ToList();
+        next.AddRange(replaced.Where(x => next.All(d => d.Code != x.Code)));
+        var kept = (stored.Damaged ?? []).Where(d => d.Code is not null && next.All(x => x.Code != d.Code)).ToList();
+        if (kept.Count == 0) { Save(app, next); return; }
+        var json = System.Text.Json.Nodes.JsonNode.Parse(IntegrationDeclarations.ToJson(next))!.AsArray();
+        foreach (var d in kept) json.Add(System.Text.Json.Nodes.JsonNode.Parse(d.Raw.GetRawText()));
+        app.IntegrationsJson = json.ToJsonString();
+    }
+
+    /// <summary>
+    /// 只有宣告不可信、登記還完整（或還沒安裝過）：用新版的宣告換掉就能恢復，升級不擋（#578）。登記也讀不出來時分不出哪些欄位、自動動作是整合的，不行。
+    /// </summary>
+    public static bool Rebuildable(App owner, AppIntegration row) =>
+        Read(owner, row).Decl is null && (!row.Installed || Items(row) is { Unwritten: false });
 
     public static void Save(AppIntegration row, IntegrationItems items) => row.ItemsJson = items.ToJson();
 

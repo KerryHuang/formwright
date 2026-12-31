@@ -19,15 +19,22 @@ public static class AmendRules
     {
         if (target is null || updateWhen.Any(id => target.States.FirstOrDefault(s => s.OptionId == id) is not { ReadOnly: false, Cancelled: false }))
             return MessageRef.Of(MessageText.EventAmendUpdateWhen);
-        foreach (var id in setFieldIds)
-            if (!effectSets.TryGetValue(id, out var row) || row || id == target.StatusFieldId)
-                return MessageRef.Of(MessageText.EventAmendSet, labelOf(id));
+        if (SetError(setFieldIds, effectSets, target.StatusFieldId, labelOf) is { } set) return set;
         if (cancel is not null)
         {
             if (!cancelFieldOfEach(cancel.FieldId)) return MessageRef.Of(MessageText.EventAmendCancelField);
             if (!target.IsCancelledState(cancel.ToState) || updateWhen.Any(s => target.Find(s, cancel.ToState) is null))
                 return MessageRef.Of(MessageText.EventAmendCancelTo);
         }
+        return null;
+    }
+
+    /// <summary>要重新套用的欄位都要在效果的 set 裡，且不是追溯或狀態欄位；看不到目標模組時（<paramref name="statusFieldId"/> 是 null）只比 set。</summary>
+    public static MessageRef? SetError(IReadOnlyCollection<long> setFieldIds, IReadOnlyDictionary<long, bool> effectSets, long? statusFieldId, Func<long, object> labelOf)
+    {
+        foreach (var id in setFieldIds)
+            if (!effectSets.TryGetValue(id, out var row) || row || id == statusFieldId)
+                return MessageRef.Of(MessageText.EventAmendSet, labelOf(id));
         return null;
     }
 

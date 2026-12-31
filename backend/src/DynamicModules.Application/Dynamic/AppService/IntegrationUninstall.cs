@@ -21,7 +21,7 @@ public sealed record IntegrationUninstallSet(
 /// </summary>
 public sealed class IntegrationUninstallPlanner(
     IAppRepository apps, IEventRepository events, IEventFactRepository facts, ICheckRepository checks,
-    ITraceTotalRepository traceTotals, IDeletionRepository deletion, IMessageCatalog messages, Common.RequestLocale requestLocale)
+    ITraceTotalRepository traceTotals, IDeletionRepository deletion, IConversionRepository conversionList, IMessageCatalog messages, Common.RequestLocale requestLocale)
 {
     /// <returns>Linked：掛在它身上的整合建立的全部欄位（不論能不能卸除），依賴檢查不再把它們算成向內參照，改由卸除規則判斷。</returns>
     public async Task<(List<IntegrationUninstallSet> Sets, List<DeleteBlocker> Blockers, HashSet<long> Linked)> PlanAsync(App app, CancellationToken ct)
@@ -30,13 +30,16 @@ public sealed class IntegrationUninstallPlanner(
         var linked = new HashSet<long>();
         var blockers = new List<DeleteBlocker>();
         var appList = await apps.ListAsync(ct);
+        var all = await deletion.ListModulesAsync(ct);
         foreach (var row in (await apps.ListIntegrationsAsync(ct)).Where(r => r.Installed).OrderBy(r => r.AppId).ThenBy(r => r.Code, StringComparer.Ordinal))
         {
             var owner = appList.FirstOrDefault(a => a.Id == row.AppId);
             if (owner is null) continue;
             // 宣告或登記項目讀不出來：無法判斷掛了什麼，整個刪除擋下並明說是宣告損壞（fail closed，不冒充「已有資料」）
             var read = IntegrationRegistry.Read(owner, row);
-            if (read.Items is not { } items || owner.Id != app.Id && read.Decl is null)
+            if (read.Items is not { } items || owner.Id != app.Id && read.Decl is null
+                || items.Fields.Any(f => all.FirstOrDefault(m => m.Blocks.Any(b => b.Fields.Any(x => x.Id == f.FieldId))) is { } holder
+                    && !owner.Modules.Any(m => m.Code == f.Module && m.ModuleId == holder.Id)))   // 欄位 id 指到別的模組：照著刪會刪到別人的
             {
                 blockers.Add(new(DeleteBlockerKind.IntegrationHistory, null, row.AppId,
                     messages.Get(requestLocale.Current, MessageText.IntegrationCorrupt, owner.NameI18n.Resolve(requestLocale.Current), row.Code)));
@@ -54,7 +57,7 @@ public sealed class IntegrationUninstallPlanner(
             var decl = read.Decl!;
             if (decl.With.All(w => w.Id != app.Key)) continue;
 
-            var set = await SetOfAsync(row, items, ct);
+            var set = await SetOfAsync(row, items, all, ct);
             linked.UnionWith(items.Fields.Select(f => f.FieldId));
             var history = new List<string>();
             foreach (var (module, field) in set.Fields)
@@ -80,9 +83,8 @@ public sealed class IntegrationUninstallPlanner(
         return (sets, blockers, linked);
     }
 
-    private async Task<IntegrationUninstallSet> SetOfAsync(AppIntegration row, IntegrationItems items, CancellationToken ct)
+    private async Task<IntegrationUninstallSet> SetOfAsync(AppIntegration row, IntegrationItems items, IReadOnlyList<Module> all, CancellationToken ct)
     {
-        var all = await deletion.ListModulesAsync(ct);
         var fields = new List<(Module, Field)>();
         foreach (var item in items.Fields)
             if (all.FirstOrDefault(m => m.Blocks.Any(b => b.Fields.Any(f => f.Id == item.FieldId))) is { } module)
@@ -91,7 +93,9 @@ public sealed class IntegrationUninstallPlanner(
         foreach (var key in items.Events) if (await events.GetByKeyAsync(key, ct) is { } e) evs.Add(e);
         var cks = new List<ModuleCheck>();
         foreach (var key in items.Checks) if (await checks.GetByKeyAsync(key, ct) is { } c) cks.Add(c);
-        var conversions = items.ConversionIds.Where(x => items.Conversions.Contains(x.Key)).Select(x => x.Value).ToHashSet();
+        // 代號和 id 都對得上才是它的（#578）：登記的 id 指到別的轉換時不能刪那一個
+        var existing = (await conversionList.ListAsync(ct)).Select(c => KeyValuePair.Create(c.Key, c.Id)).ToHashSet();
+        var conversions = items.ConversionIds.Where(x => items.Conversions.Contains(x.Key) && existing.Contains(x)).Select(x => x.Value).ToHashSet();
         return new IntegrationUninstallSet(row, fields, evs, cks, conversions, await traceTotals.ListSourcesOfAsync(row.AppId, row.Code, ct));
     }
 }

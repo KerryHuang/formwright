@@ -97,8 +97,14 @@ public class CorruptIntegrationRegistrationTests : PartnerEventTestKit
                      $"/apps/{P.X}/delete-check", $"/apps/{P.Y}/delete-check", $"/apps/{P.X}/integrations/{P.FromY}/catch-up-candidates?event={P.Make}",
                      $"/app-group-maps/{P.X}"
                  };
-        var healthy = new Dictionary<string, HttpStatusCode>();
-        foreach (var url in urls) healthy[url] = (await Admin.GetAsync(Base + url)).StatusCode;
+        foreach (var url in urls)
+        {
+            var res = await Admin.GetAsync(Base + url);
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.OK, $"{url}：{body}");
+            body.Should().NotContain("讀不出來", url);
+        }
+        (await (await Admin.GetAsync($"{Base}/apps/{P.X}/integrations/{P.FromY}/catch-up-candidates?event={P.Make}")).Content.ReadAsStringAsync()).Should().Contain("D-1b");
         var facts = Facts(P.Make);
         Damage(damage);
 
@@ -107,7 +113,7 @@ public class CorruptIntegrationRegistrationTests : PartnerEventTestKit
         {
             var res = await Admin.GetAsync(Base + url);
             var body = await NotServerErrorAsync(res, url);
-            if (res.StatusCode != healthy[url]) changed.Add($"{url} {(int)healthy[url]}→{(int)res.StatusCode} {(body.Contains("讀不出來") ? "寫明原因" : body.Contains("找不到可補連動的自動動作") ? "找不到" : body)}");
+            if (res.StatusCode != HttpStatusCode.OK) changed.Add($"{url} 200→{(int)res.StatusCode} {(body.Contains("讀不出來") ? "寫明原因" : body.Contains("找不到可補連動的自動動作") ? "找不到" : body)}");
         }
         changed.Should().BeEquivalentTo(ChangedReads, "讀取類照常回內容，只有匯出與補連動候選會明確拒絕");
         (await (await Admin.GetAsync($"{Base}/apps")).Content.ReadAsStringAsync()).Should().Contain(P.X).And.Contain(P.Y);
@@ -328,7 +334,10 @@ public class CorruptIntegrationRegistrationTests : PartnerEventTestKit
         (row.Installed, row.Status).Should().Be((true, IntegrationStatus.Blocked));
     }
 
-    /// <summary>升級：自己的登記讀不出來時預覽寫明不能套用的原因，套用擋下、版本不動；別的積木包的登記損壞不影響夥伴升級的預覽。</summary>
+    /// <summary>
+    /// 升級：自己的登記讀不出來時預覽寫明不能套用的原因，套用擋下、版本不動；只有宣告讀不出來的可以套用重建（<see cref="DamagedDeclarationRecoveryTests"/>）。
+    /// 別的積木包的登記損壞不影響夥伴升級的預覽。
+    /// </summary>
     [Theory, MemberData(nameof(Damages))]
     public async Task Upgrade_PreviewExplains_ApplyRejected_578(string damage)
     {
@@ -344,12 +353,16 @@ public class CorruptIntegrationRegistrationTests : PartnerEventTestKit
         Damage(damage);
 
         var res = await Admin.PostAsJsonAsync($"{Apps}/{P.X}/upgrade/preview", new { });
-        (await NotServerErrorAsync(res, "preview X")).Should().Contain("讀不出來");
+        (await NotServerErrorAsync(res, "preview X")).Should().Contain(damage.StartsWith("decl:", StringComparison.Ordinal) ? "integrationRebuilt" : "讀不出來");
         var preview = await JsonOf(res);
-        preview.GetProperty("canApply").GetBoolean().Should().BeFalse();
-        var apply = await Admin.PostAsJsonAsync($"{Apps}/{P.X}/upgrade", new { token = preview.GetProperty("token").GetString(), items = Array.Empty<string>() });
-        apply.IsSuccessStatusCode.Should().BeFalse(await NotServerErrorAsync(apply, "apply X"));
-        Db(db => db.Set<App>().Single(a => a.Key == P.X).PackageVersion).Should().Be("1.0.0");
+        var rebuildable = damage.StartsWith("decl:", StringComparison.Ordinal);
+        preview.GetProperty("canApply").GetBoolean().Should().Be(rebuildable);
+        if (!rebuildable)
+        {
+            var apply = await Admin.PostAsJsonAsync($"{Apps}/{P.X}/upgrade", new { token = preview.GetProperty("token").GetString(), items = Array.Empty<string>() });
+            apply.IsSuccessStatusCode.Should().BeFalse(await NotServerErrorAsync(apply, "apply X"));
+            Db(db => db.Set<App>().Single(a => a.Key == P.X).PackageVersion).Should().Be("1.0.0");
+        }
 
         var partner = await Admin.PostAsJsonAsync($"{Apps}/{P.Y}/upgrade/preview", new { });
         await NotServerErrorAsync(partner, "preview Y");

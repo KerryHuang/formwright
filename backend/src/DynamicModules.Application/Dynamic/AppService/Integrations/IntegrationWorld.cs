@@ -87,9 +87,13 @@ internal sealed class IntegrationWorld
                 .SelectMany(r => IntegrationRegistry.Items(r)?.Fields ?? [])
                 .OrderByDescending(x => world.Fields.ContainsKey(x.FieldId)).ThenByDescending(x => x.FieldId);
             foreach (var item in registered)
-                if (Mine(item.Module + ".") && world.FieldIds.TryAdd($"{prefix}{item.Module}.{item.Code}", item.FieldId)
+                // 登記的 id 指到別的模組（#578）就不採用，符號解析不到、由調和擋下，不去讀寫別的欄位
+                if (Mine(item.Module + ".") && await RightPlaceAsync(item) && world.FieldIds.TryAdd($"{prefix}{item.Module}.{item.Code}", item.FieldId)
                     && world.Fields.TryGetValue(item.FieldId, out var added))
                     world.FieldTypes[$"{prefix}{item.Module}.{item.Code}"] = added.Type;
+            async Task<bool> RightPlaceAsync(IntegrationFieldItem item) =>
+                world.Fields.TryGetValue(item.FieldId, out var f) ? f.ModuleId == world.ModuleIds.GetValueOrDefault(prefix + item.Module)
+                    : await modules.GetByFieldIdAsync(item.FieldId, ct) is null;
             if (prefix == "") foreach (var (name, id) in bindings.Blocks) world.OwnerBlocks[name] = id;
             return null;
         }

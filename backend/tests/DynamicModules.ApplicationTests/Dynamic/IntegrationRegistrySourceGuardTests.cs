@@ -97,6 +97,6 @@ public class IntegrationRegistrySourceGuardTests
         IntegrationItems.TryParse("""{ "fields": [], "events": [ "e" ], "checks": [], "conversions": [ "c" ], "suspendedActive": null }""").Should().NotBeNull("沒暫停過，也還沒記轉換 id");
         IntegrationItems.TryParse("""{ "fields": [], "events": [ "e" ], "checks": [], "suspendedActive": { "events": [ "e" ], "checks": [] } }""").Should().NotBeNull("暫停紀錄是有轉換之前寫的");
         IntegrationDeclarations.TryParse(null).Should().BeEmpty("沒有整合的積木包");
-        IntegrationDeclarations.TryParse("""[ { "code": "a", "name": { "zh-TW": "a" }, "with": [ { "id": "pp", "modules": ["m"] } ] } ]""").Should().ContainSingle();
+        IntegrationDeclarations.TryParse("""[ { "code": "a", "name": { "zh-TW": "a" }, "with": [ { "id": "pp", "modules": ["mm"] } ] } ]""").Should().ContainSingle();
     }
 }

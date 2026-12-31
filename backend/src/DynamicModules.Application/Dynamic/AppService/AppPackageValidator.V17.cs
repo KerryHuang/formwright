@@ -35,8 +35,7 @@ public static partial class AppPackageValidator
         return errors;
     }
 
-    /// <param name="declarationOnly">手上只有整合宣告、沒有積木包的模組（#578）：擁有者自己的模組與欄位看不到，不判斷。</param>
-    private static void Format17Structure(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors, bool declarationOnly = false)
+    private static void Format17Structure(AppPackageData p, IntegrationOwner owner, List<string> errors)
     {
         var events = p.Events.Where(e => e is not null).Select(e => (Event: e, At: $"events[{e.Code}]", Integration: (AppIntegrationDecl?)null))
             .Concat(p.Integrations.Where(g => g is not null)
@@ -92,7 +91,9 @@ public static partial class AppPackageValidator
                         errors.Add($"{sat}: $row 只能用在有 each 的 create 效果、side 為 line");
                         continue;
                     }
-                    if (!declarationOnly && !RowTargetOk(s.To, fx.Each!, p, fields, g)) errors.Add($"{sat}: $row 只能寫到指向 {fx.Each} 的明細追溯欄位（lineTrace）");
+                    // 看不到擁有者時，目的欄位不是這個整合新增的就無從判斷
+                    var judged = owner.Seen || g?.Fields.Any(f => f is not null && Qualify(f.Module, f.Code) == s.To) == true;
+                    if (judged && !RowTargetOk(s.To, fx.Each!, p, owner.Fields, g)) errors.Add($"{sat}: $row 只能寫到指向 {fx.Each} 的明細追溯欄位（lineTrace）");
                 }
             }
             if (e.CatchUp is { } catchUp)

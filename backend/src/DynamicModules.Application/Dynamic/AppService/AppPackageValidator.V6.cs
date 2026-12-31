@@ -369,6 +369,7 @@ public static partial class AppPackageValidator
         private readonly Dictionary<string, HashSet<string>> required = [];
         private readonly IReadOnlyDictionary<string, AppPackageData>? known;
         private readonly Dictionary<string, AppContribution> own = [];
+        private readonly HashSet<string>? partners;
 
         public MasterScope(AppPackageData p, IReadOnlyDictionary<string, AppPackageData>? masters)
         {
@@ -378,16 +379,10 @@ public static partial class AppPackageValidator
                 own.TryAdd($"{c.Master}/{c.Module}", c);
         }
 
-        /// <summary>只有整合宣告、沒有整份積木包時（#578）：參照目標不是夥伴的一律當成 requires.masters 列過的主檔。</summary>
-        public MasterScope(IEnumerable<string> partners, IEnumerable<JsonElement?> targets)
-        {
-            var with = partners.ToHashSet(StringComparer.Ordinal);
-            foreach (var t in targets.OfType<JsonElement>())
-                if (ConfigString(t, "app") is { Length: > 0 } app && ConfigString(t, "key") is { Length: > 0 } key && !with.Contains(app))
-                    (required.TryGetValue(app, out var modules) ? modules : required[app] = []).Add(key);
-        }
+        /// <summary>只有整合宣告、沒有整份積木包時（#578）：看不到 requires.masters，不是夥伴、代號格式對的一律當成列過的主檔。</summary>
+        public MasterScope(IEnumerable<string> with) => partners = with.ToHashSet(StringComparer.Ordinal);
 
-        public bool Declares(string? app) => app is not null && required.ContainsKey(app);
+        public bool Declares(string? app) => app is not null && (partners is null ? required.ContainsKey(app) : AppId().IsMatch(app) && !partners.Contains(app));
 
         /// <summary>主檔 id 不在目錄時回 null（只能檢查前綴）。</summary>
         public TemplateModule? Definition(string app, string module) =>
@@ -398,6 +393,7 @@ public static partial class AppPackageValidator
         /// <summary>「主檔 id/模組代號」的前綴錯誤；沒錯回 null。</summary>
         public string? ModuleError(string app, string module)
         {
+            if (partners is not null) return AppId().IsMatch(module) ? null : $"主檔 {app} 的模組 {module} 格式錯誤";
             if (!required.TryGetValue(app, out var modules)) return $"主檔 {app} 沒有列在 requires.masters";
             if (!modules.Contains(module)) return $"主檔模組 {app}/{module} 沒有列在 requires.masters 的 modules";
             if (IsKnown(app) && Definition(app, module) is null) return $"主檔 {app} 沒有模組 {module}";

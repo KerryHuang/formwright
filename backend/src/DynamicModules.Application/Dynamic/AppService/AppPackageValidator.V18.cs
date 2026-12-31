@@ -15,9 +15,9 @@ public static partial class AppPackageValidator
 {
     public const int AmendFormatVersion = 18;
 
-    private static void Format18Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
+    private static void Format18Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs, bool declarationOnly)
     {
-        Format18Events(p, errors, refs);
+        Format18Events(p, errors, refs, declarationOnly);
         foreach (var w in p.Workflows.Where(w => w is not null))
         {
             var wat = $"workflows[{w.Module}]";
@@ -53,7 +53,7 @@ public static partial class AppPackageValidator
     /// 目標在本套件時，語意規則（updateWhen、set、cancelWhenZero）以代號換成暫時 Id 跑 <see cref="AmendRules"/>（與設計器同一份），
     /// 匯入與開啟預覽就擋；目標在別的積木包時交安裝時的 EventValidator。
     /// </summary>
-    private static void Format18Events(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
+    private static void Format18Events(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs, bool declarationOnly)
     {
         var events = p.Events.Where(e => e is not null).Select(e => (Event: e, At: $"events[{e.Code}]"))
             .Concat(p.Integrations.Where(g => g is not null)
@@ -73,9 +73,9 @@ public static partial class AppPackageValidator
             else if (amend.Set.Any(string.IsNullOrWhiteSpace)) errors.Add($"{at}.amend.set: 不能有空白");
             if (amend.CancelWhenZero is { } c && (string.IsNullOrWhiteSpace(c.Field) || string.IsNullOrWhiteSpace(c.To)))
                 errors.Add($"{at}.amend.cancelWhenZero: field 與 to 必填");
-            if (amend.Notify is { } n && n.Groups.Any(g => string.IsNullOrWhiteSpace(g) || !p.Groups.Any(x => x?.Code == g)))
+            if (amend.Notify is { } n && n.Groups.Any(g => string.IsNullOrWhiteSpace(g) || !declarationOnly && !p.Groups.Any(x => x?.Code == g)))
                 errors.Add($"{at}.amend.notify.groups: 必須是 groups 裡的群組代號");
-            if (shapeOk && errors.Count == before && AmendSemanticError(p, e.Effects[0], amend) is { } semantic)
+            if (shapeOk && errors.Count == before && AmendSemanticError(p, e.Effects[0], amend, declarationOnly) is { } semantic)
             {
                 // 保留路徑包裝：匯入與預覽依請求語系解析時仍看得到錯誤在哪個事件
                 var wrapped = MessageRef.Of(MessageText.AppPackageErrorAt, $"{at}.amend", semantic);
@@ -90,20 +90,22 @@ public static partial class AppPackageValidator
     /// 歸零欄位屬於 each 來源明細（前綴與本套件型別）不看目標，一律先驗；目標模組在本套件時，再以代號換成暫時 Id 跑共用的語意規則，
     /// 目標不在本套件時其餘（目標狀態、外部欄位型別）交安裝時驗。
     /// </summary>
-    private static MessageRef? AmendSemanticError(AppPackageData p, AppEffect fx, AppAmend amend)
+    private static MessageRef? AmendSemanticError(AppPackageData p, AppEffect fx, AppAmend amend, bool declarationOnly)
     {
         // 歸零取消依據欄位：先比前綴是不是 each；each 在本套件就看型別，夥伴符號的型別交安裝時驗
         var eachModule = p.Modules.FirstOrDefault(m => m?.Code == fx.Each);
         bool CancelOfEach(long _) => AmendRules.CancelFieldOfEach(amend.CancelWhenZero!.Field, fx.Each!, code => eachModule is null ? null
             : eachModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == code) is { } f && AmendRules.IsNumeric(f.Type));
         if (amend.CancelWhenZero is not null && !CancelOfEach(0)) return MessageRef.Of(MessageText.EventAmendCancelField);
-        if (p.Modules.FirstOrDefault(m => m?.Code == fx.Target) is not { } target) return null;
+        var target = p.Modules.FirstOrDefault(m => m?.Code == fx.Target);
+        // 讀回宣告時看不到擁有者的目標模組，仍可比對 set（#578）；目標是夥伴模組時匯入也不比
+        if (target is null && (!declarationOnly || SplitPartner(fx.Target) is not null)) return null;
         var fieldIds = new Dictionary<string, long>(StringComparer.Ordinal);
         long Field(string name) => fieldIds.TryGetValue(name, out var id) ? id : fieldIds[name] = fieldIds.Count + 1;
         Workflow? wf = null;
         var optionIds = new Dictionary<string, long>(StringComparer.Ordinal);
         long Option(string code) => optionIds.TryGetValue(code, out var id) ? id : -1;
-        if (p.Workflows.FirstOrDefault(w => w?.Module == target.Code) is { } w)
+        if (target is not null && p.Workflows.FirstOrDefault(w => w?.Module == target.Code) is { } w)
         {
             var states = w.States.Where(s => s is not null).ToList();
             for (var i = 0; i < states.Count; i++) optionIds.TryAdd(states[i].Option, i + 1);
@@ -119,6 +121,7 @@ public static partial class AppPackageValidator
             .ToDictionary(g => g.Key, g => g.Any(x => x.From is { Field: "$row" }));
         var cancel = amend.CancelWhenZero is { } c ? new EventAmendCancel(Field(c.Field), Option(c.To)) : null;
         var names = fieldIds.ToDictionary(x => x.Value, x => x.Key);
+        if (target is null) return AmendRules.SetError(amend.Set.Select(Field).ToList(), effectSets, null, id => id);
         return AmendRules.FirstError(wf, amend.UpdateWhen!.States.Select(Option).ToList(), amend.Set.Select(Field).ToList(), effectSets, cancel,
             CancelOfEach, id => names.GetValueOrDefault(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }

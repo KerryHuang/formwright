@@ -40,15 +40,15 @@ public class IntegrationGuardStage(
             var (declared, items) = IntegrationRegistry.Read(owner, row);
             if (declared is not { } decl)
             {
-                var sources = await PossibleSourcesAsync(items, appList, ct);
+                var sources = await PossibleSourcesAsync(owner, row, items, appList, ct);
                 if (entries.Any(e => sources.Contains(e.ModuleId))) return ServiceResult.Conflict(IntegrationRegistry.Unreadable(owner, row));
                 continue;
             }
             // 夥伴是範本：整合一律等待、不連動，擁有者的來源單據照常寫入（範本套件設計 §7.5「不進 Held」）
             if (IntegrationReconciler.TemplatePartner(decl, appList) is not null) continue;
-            var (forward, reverse, linked) = await TriggeredAsync(owner, items, decl, entries, appList, ct);
+            var (forward, reverse, linked, misplaced) = await TriggeredAsync(owner, items, decl, entries, appList, ct);
             if (!forward && !reverse) continue;
-            if (items is null) return ServiceResult.Conflict(IntegrationRegistry.Unreadable(owner, row));
+            if (items is null || misplaced) return ServiceResult.Conflict(IntegrationRegistry.Unreadable(owner, row));
 
             var (target, missing) = await reconciler.CurrentTargetAsync(owner, row, decl, appList, ct);
             // 宣告了 blockWhenSet：整合沒在運作而這次正向連動需要它時擋下，否則這筆單據過了、另一邊永遠漏記
@@ -78,13 +78,15 @@ public class IntegrationGuardStage(
     }
 
     /// <summary>
-    /// 宣告讀不出來時，哪些模組的寫入可能觸發這個整合：登記的事件都還在就是它們的來源模組；登記也讀不出來、或有事件不見了，
-    /// 就不知道來源是誰，所有積木包的模組都算。
+    /// 宣告讀不出來時，哪些模組的寫入可能觸發這個整合：登記的、與套件原文裡這個整合宣告的事件都還在，就是它們的來源模組
+    /// （登記可能剛好少了某個事件，不能只看登記）；登記也讀不出來、沒有原文可對照、或有事件不見了，就不知道來源是誰，所有積木包的模組都算。
     /// </summary>
-    private async Task<HashSet<long>> PossibleSourcesAsync(IntegrationItems? items, List<App> appList, CancellationToken ct)
+    private async Task<HashSet<long>> PossibleSourcesAsync(App owner, AppIntegration row, IntegrationItems? items, List<App> appList, CancellationToken ct)
     {
         var sources = new HashSet<long>();
-        foreach (var key in items?.Events ?? [])
+        var packaged = items is null ? null : await IntegrationIdentity.PackagedAsync(apps, owner, row.Code, ct);
+        if (packaged is null) items = null;
+        foreach (var key in items is null ? [] : items.Events.Union(packaged!.Events.Select(e => e.Code)))
         {
             if (await events.GetByKeyAsync(key, ct) is not { } ev) { items = null; break; }
             sources.Add(ev.SourceModuleId);
@@ -95,9 +97,10 @@ public class IntegrationGuardStage(
     /// <summary>
     /// 這次寫入會觸發整合的哪些項目：正向（建立連動）與反向（沖銷，且這筆來源記錄確實已經連動過）。
     /// Linked：觸發正向項目的記錄裡，有宣告 blockWhenSet 的整合欄位帶值。
-    /// <paramref name="registered"/> 是 null（登記讀不出來）時，靠整合欄位才判斷得了的一律當成會觸發。
+    /// <paramref name="registered"/> 是 null（登記讀不出來）時，靠整合欄位才判斷得了的一律當成會觸發；
+    /// Misplaced：登記的欄位 id 指到別的模組（<see cref="IntegrationIdentity"/>），同樣當成讀不出來。
     /// </summary>
-    private async Task<(bool Forward, bool Reverse, bool Linked)> TriggeredAsync(
+    private async Task<(bool Forward, bool Reverse, bool Linked, bool Misplaced)> TriggeredAsync(
         App owner, IntegrationItems? registered, AppIntegrationDecl decl, List<JournalEntry> entries, List<App> appList, CancellationToken ct)
     {
         // 事件來源：擁有者的模組代號，或夥伴觸發事件的夥伴符號（s2e §4.10，用夥伴的對照，只多一次對照查詢）
@@ -109,7 +112,9 @@ public class IntegrationGuardStage(
 
         // 絕大多數寫入跟這個整合無關：先看有沒有任何一筆落在事件的來源模組，沒有就不載入對照表
         var sourceModules = decl.Events.Select(ModuleIdOf).OfType<long>().ToHashSet();
-        if (!entries.Any(x => sourceModules.Contains(x.ModuleId))) return (false, false, false);
+        if (!entries.Any(x => sourceModules.Contains(x.ModuleId))) return (false, false, false, false);
+        var misplaced = registered is not null && await IntegrationIdentity.FieldsMisplacedAsync(owner, registered, modules, ct);
+        if (misplaced) registered = null;
 
         var bindingsOf = new Dictionary<long, AppBindings>();
         async Task<AppBindings> BindingsAsync(App app)
@@ -173,7 +178,7 @@ public class IntegrationGuardStage(
                 }
             }
         }
-        return (forward, reverse, linked);
+        return (forward, reverse, linked, misplaced);
     }
 
     private static bool HasValue(object? value) => value switch

@@ -26,7 +26,8 @@ public class IntegrationEventGate(IAppRepository apps)
             if (_apps.FirstOrDefault(a => a.Id == row.AppId) is not { } owner) continue;
             var read = IntegrationRegistry.Read(owner, row);
             var registered = IntegrationRegistry.Items(row)?.Events.Contains(ev.Key) == true;
-            if (!registered && (read.Items is not null || !MayOwn(read.Decl, ev))) continue;
+            // 登記裡沒有這個代號，只有整合可信又沒受阻時才代表不是它的（#578）：損壞或受阻時登記可能就是少了它
+            if (!registered && (read.Damage is null && row.Status != IntegrationStatus.Blocked || !await MayOwnAsync(owner, row, read.Decl, ev, ct))) continue;
             if (read is not { Decl: { } decl, Items: not null }) return IntegrationRegistry.Unreadable(owner, row);
             if (row.Status == IntegrationStatus.Blocked) return MessageRef.Of(MessageText.IntegrationBlocked, decl.Name, row.Reason ?? "");
         }
@@ -34,11 +35,15 @@ public class IntegrationEventGate(IAppRepository apps)
     }
 
     /// <summary>
-    /// 登記不可信時，這個自動動作會不會是它的：宣告可信就看有沒有這個代號。宣告也不可信時，來源是積木包的模組、又沒有別的整合可信地登記它，
-    /// 就排除不了（同入口守衛：整合的來源可能是擁有者或任何夥伴的模組），不放行。
+    /// 登記裡沒有這個自動動作時，它會不會仍是這個整合的：宣告可信就看有沒有這個代號。宣告不可信時，
+    /// 來源不是積木包的模組、別的可信整合登記了它、或查得出這個整合沒有宣告過它（<see cref="IntegrationIdentity.MayDeclareAsync"/>）才排除。
     /// </summary>
-    private bool MayOwn(AppIntegrationDecl? decl, ModuleEvent ev) =>
-        decl is not null ? decl.Events.Any(e => e.Code == ev.Key)
-        : _apps!.Any(a => a.Modules.Any(m => m.ModuleId == ev.SourceModuleId))
-          && !_rows!.Any(r => _apps!.FirstOrDefault(a => a.Id == r.AppId) is { } other && IntegrationRegistry.Read(other, r).Items?.Events.Contains(ev.Key) == true);
+    private async Task<bool> MayOwnAsync(App owner, AppIntegration row, AppIntegrationDecl? decl, ModuleEvent ev, CancellationToken ct)
+    {
+        if (decl is not null) return decl.Events.Any(e => e.Code == ev.Key);
+        if (!_apps!.Any(a => a.Modules.Any(m => m.ModuleId == ev.SourceModuleId))) return false;
+        if (_rows!.Any(r => _apps!.FirstOrDefault(a => a.Id == r.AppId) is { } other
+            && IntegrationRegistry.Read(other, r) is { Damage: null, Items: { } items } && items.Events.Contains(ev.Key))) return false;
+        return await IntegrationIdentity.MayDeclareAsync(apps, owner, row.Code, d => d.Events.Select(e => e.Code), ev.Key, ct);
+    }
 }

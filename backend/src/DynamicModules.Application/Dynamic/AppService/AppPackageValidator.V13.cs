@@ -92,7 +92,7 @@ public static partial class AppPackageValidator
     /// 夥伴的欄位與選項此時不一定已知，只檢查符號前綴與形狀；欄位層級在安裝時解析，再由 ConversionValidator 驗。
     /// </summary>
     private static void IntegrationConversions(
-        AppIntegrationDecl g, string at, IReadOnlyDictionary<string, TemplateModule> modules, Dictionary<string, TemplateField> fields,
+        AppIntegrationDecl g, string at, IntegrationOwner owner,
         Dictionary<string, FieldType> ownFields, Dictionary<string, HashSet<string>> partners, HashSet<string> conversionCodes,
         int formatVersion, List<string> errors)
     {
@@ -100,7 +100,7 @@ public static partial class AppPackageValidator
         bool PartnerModule(string? symbol) =>
             SplitPartner(symbol) is { } sp && !sp.Remainder.Contains('.') && partners.TryGetValue(sp.App, out var allowed) && allowed.Contains(sp.Remainder);
         bool Of(string? name, string module) => SplitQualified(name) is { } q && q.Module == module;
-        bool OwnField(string? name, string module) => Of(name, module) && (fields.ContainsKey(name!) || ownFields.ContainsKey(name!));
+        bool OwnField(string? name, string module) => Of(name, module) && (owner.HasField(name) || ownFields.ContainsKey(name!));
         bool IntegrationField(string? name, string module) => Of(name, module) && ownFields.ContainsKey(name!);
         for (var j = 0; j < list.Count; j++)
         {
@@ -111,7 +111,7 @@ public static partial class AppPackageValidator
             else if (!conversionCodes.Add(c.Code!)) errors.Add($"{cat}.code: 轉換代碼與積木包內或其他整合的轉換重複 {c.Code}");
             CheckText(c.Name, $"{cat}.name", errors, formatVersion);
             if (!PartnerModule(c.Source)) { errors.Add($"{cat}.source: 整合轉換的來源必須是夥伴模組（<夥伴 id>/<模組代號>），且列在 with"); continue; }
-            if (!modules.ContainsKey(c.Target ?? "")) { errors.Add($"{cat}.target: 整合轉換的目標必須是擁有者自己的模組"); continue; }
+            if (!owner.HasModule(c.Target)) { errors.Add($"{cat}.target: 整合轉換的目標必須是擁有者自己的模組"); continue; }
             foreach (var s in c.SourceStates.Where(s => string.IsNullOrEmpty(s) || s.Contains('/') || s.Contains('.')))
                 errors.Add($"{cat}.sourceStates: {s} 必須是夥伴來源模組 {c.Source} 狀態欄位的選項代號");
             if (c.Header is null) { errors.Add($"{cat}.header: 缺少表頭設定"); continue; }
@@ -122,14 +122,18 @@ public static partial class AppPackageValidator
             foreach (var set in c.Header.Set ?? [])
             {
                 if (set is null) { errors.Add($"{cat}.header.set: 不能有 null"); continue; }
-                var def = set.To is null ? null : fields.GetValueOrDefault(set.To);
-                if (def is null || !Of(set.To, c.Target!)) errors.Add($"{cat}.header.set: 欄位 {set.To} 必須是目標模組 {c.Target} 的欄位");
+                var def = set.To is null ? null : owner.Fields.GetValueOrDefault(set.To);
+                if (!owner.Seen && OwnField(set.To, c.Target!))
+                {
+                    if (string.IsNullOrWhiteSpace(set.Option)) errors.Add($"{cat}.header.set: {set.To} 缺少選項代號");
+                }
+                else if (def is null || !Of(set.To, c.Target!)) errors.Add($"{cat}.header.set: 欄位 {set.To} 必須是目標模組 {c.Target} 的欄位");
                 else if (def.Type != FieldType.Enum) errors.Add($"{cat}.header.set: 固定值只能寫入下拉欄位，{set.To} 不是");
                 else if (def.Options.All(o => o.Code != set.Option)) errors.Add($"{cat}.header.set: {set.Option} 不是 {set.To} 的選項代號");
             }
             if (c.Lines is not { } lines) continue;
             if (!PartnerModule(lines.SourceModule)) { errors.Add($"{cat}.lines.sourceModule: 必須是夥伴模組，且列在 with"); continue; }
-            if (!modules.ContainsKey(lines.TargetModule ?? "")) { errors.Add($"{cat}.lines.targetModule: 必須是擁有者自己的模組"); continue; }
+            if (!owner.HasModule(lines.TargetModule)) { errors.Add($"{cat}.lines.targetModule: 必須是擁有者自己的模組"); continue; }
             if (!IntegrationField(lines.SourceLineField, lines.TargetModule!))
                 errors.Add($"{cat}.lines.sourceLineField: {lines.SourceLineField} 必須是本整合新增、在目標明細模組 {lines.TargetModule} 上的欄位");
             if (lines.Quantity is null || !Of(lines.Quantity.From, lines.SourceModule!) || !OwnField(lines.Quantity.To, lines.TargetModule!))
@@ -139,7 +143,7 @@ public static partial class AppPackageValidator
             // 子表（格式 22，fix2 N12）：來源子表是夥伴模組、目標子表是擁有者自己的模組
             if (lines.SubLines is { SourceModule: { } ssm, TargetModule: { } stm, Copy: { } subCopy } sub)
             {
-                if (!PartnerModule(ssm) || !modules.ContainsKey(stm))
+                if (!PartnerModule(ssm) || !owner.HasModule(stm))
                     errors.Add($"{cat}.lines.subLines: 來源子表必須是列在 with 的夥伴模組，目標子表必須是擁有者自己的模組");
                 else
                 {
@@ -159,7 +163,8 @@ public static partial class AppPackageValidator
                     errors.Add($"{wat}.via: {where.Via} 必須是夥伴來源明細 {lines.SourceModule} 的欄位");
                 if (where.Via is null && !Of(where.Field, lines.SourceModule!) || where.Via is not null && SplitPartner(where.Field) is null)
                     errors.Add($"{wat}.field: {where.Field} 必須是夥伴來源明細或 via 目標模組的下拉欄位（夥伴或主檔符號）");
-                if (where.In.Count == 0 || where.In.Distinct().Count() != where.In.Count) errors.Add($"{wat}.in: 至少要有一個選項代號，且不能重複");
+                if (where.In.Count == 0 || where.In.Any(string.IsNullOrWhiteSpace) || where.In.Distinct().Count() != where.In.Count)
+                    errors.Add($"{wat}.in: 至少要有一個選項代號，且不能重複");
                 if (where.OnEmpty is not (null or ConversionLineWhere.OnEmptyMatch or ConversionLineWhere.OnEmptySkip))
                     errors.Add($"{wat}.onEmpty: 只能是 match 或 skip");
             }

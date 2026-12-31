@@ -47,7 +47,7 @@ public static class UpgradeClassifier
         // pkg1d1b：只影響之後、會自動啟用任務、會自動開可篩選；Q26 的狀態引用移動與被移除的狀態仍可進入
         ImpactFutureOnly = "futureOnly", ImpactEnablesTasks = "enablesTasks", ImpactAutoFilterable = "autoFilterable",
         ImpactStateReferenceMoved = "stateReferenceMoved", ImpactRetiredStateReachable = "retiredStateReachable",
-        ImpactIntegrationItemsRetired = "integrationItemsRetired",
+        ImpactIntegrationItemsRetired = "integrationItemsRetired", ImpactIntegrationRebuilt = "integrationRebuilt",
         // 新增的履約欄位繼承同來源既有欄位的「不提供給 AI」（ac2r 設計 §18）
         ImpactExcludedFromAi = "excludedFromAi",
         // 新版把整合的欄位搬到另一個整合（#575）：舊值不搬，與會改讀新欄位的欄位、事件；套用完成的回應用同樣兩個

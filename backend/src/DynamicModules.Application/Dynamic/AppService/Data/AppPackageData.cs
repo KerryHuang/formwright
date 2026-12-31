@@ -756,8 +756,14 @@ public record AppIntegrationPartner(string Id, List<string> Modules)
     public List<string> Modules { get; init; } = Modules ?? [];
 }
 
-/// <summary>加到擁有者模組的欄位。Block 是該模組既有區塊的代號；Config 同模組欄位的 config（refTarget 可帶 app）。</summary>
-public record AppIntegrationField(string Module, string Block, string Code, FieldType Type, I18nText Label, JsonElement Config);
+/// <summary>加到擁有者模組的欄位。Block 是該模組既有區塊的代號；Config 同模組欄位的 config（refTarget 可帶 app），沒寫就是空的設定。</summary>
+public record AppIntegrationField(string Module, string Block, string Code, FieldType Type, I18nText Label, JsonElement Config)
+{
+    private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
+
+    // 沒有這個鍵時的預設值寫不出去（序列化會丟例外），開啟積木包就變成 500（#578）
+    public JsonElement Config { get; init; } = Config.ValueKind == JsonValueKind.Undefined ? EmptyObject : Config;
+}
 
 // ---- 格式 6 的 section：在共用主檔的模組上加自己的區塊與欄位。 ----
 
