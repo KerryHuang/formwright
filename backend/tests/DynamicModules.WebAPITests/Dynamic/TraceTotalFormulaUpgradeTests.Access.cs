@@ -43,6 +43,7 @@ public partial class TraceTotalFormulaUpgradeTests
                 new FieldPermission { FieldId = used, GroupId = made[0].Id, Access = FieldAccess.ReadOnly },
                 new FieldPermission { FieldId = spare, GroupId = made[0].Id, Access = FieldAccess.Hidden },
                 new FieldPermission { FieldId = used, GroupId = made[1].Id, Access = FieldAccess.ReadOnly });
+            db.Set<Domain.Entities.Dynamic.Field>().Single(f => f.Id == used).ExcludeFromAi = true;
             db.SaveForTests();
             return made.Select(g => g.Id).ToArray();
         });
@@ -54,6 +55,10 @@ public partial class TraceTotalFormulaUpgradeTests
             .GetProperty("attachedPermissions").EnumerateArray().Select(a => (a.GetProperty("groupId").GetInt64(), a.GetProperty("effect").GetString()!)).ToArray();
         Attached("field:equip.fresh").Should().BeEquivalentTo([(groups[0], "hidden"), (groups[1], "readOnly")]);
         Attached("field:equip.plain").Should().BeEmpty();
+        string[] Impacts(string id) => preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id)
+            .TryGetProperty("impacts", out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Select(m => m.GetProperty("code").GetString()!).ToArray() : [];
+        Impacts("field:equip.fresh").Should().Equal("excludedFromAi");
+        Impacts("field:equip.plain").Should().BeEmpty();
 
         var res = await _admin.PostAsJsonAsync($"{Apps}/{AppId}/upgrade",
             new { token = preview.GetProperty("token").GetString(), items = new[] { "field:equip.fresh", "field:equip.plain" } });
@@ -62,6 +67,8 @@ public partial class TraceTotalFormulaUpgradeTests
         Read(db => db.Set<FieldPermission>().Where(x => x.FieldId == fresh).Select(x => new { x.GroupId, x.Access }).ToList())
             .Select(x => (x.GroupId, x.Access)).Should().BeEquivalentTo([(groups[0], FieldAccess.Hidden), (groups[1], FieldAccess.ReadOnly)]);
         Read(db => db.Set<FieldPermission>().Count(x => x.FieldId == plain)).Should().Be(0);
+        Read(db => db.Set<Domain.Entities.Dynamic.Field>().Where(f => f.ExcludeFromAi && (f.Id == used || f.Id == spare || f.Id == fresh || f.Id == plain)).Select(f => f.Id).ToList())
+            .Should().BeEquivalentTo([used, fresh], "同來源的既有欄位不提供給 AI，新欄位也不提供；預覽先說明");
         Read(db => db.Set<FieldPermission>().Count(x => x.FieldId == used || x.FieldId == spare)).Should().Be(3, "既有欄位的限制不動");
     }
 }

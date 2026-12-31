@@ -705,6 +705,7 @@ public sealed class AppUpgradePreviewer(
             N.ContainsKey(x.Item.Id) ? DependsOn(N[x.Item.Id]) : [], x.Result.Properties,
             C.ContainsKey(x.Item.Id) || !N.ContainsKey(x.Item.Id) ? [] : Inherited(x.Item.Id, Attached(x.Item.Id, N, groupNames, ContributionVisible)))
             { AffectedRecords = affected.TryGetValue(x.Item.Id, out var a) ? a : null, InCurrent = C.ContainsKey(x.Item.Id) }).ToList();
+        items = await AiExclusionsAsync(items);
         items = AutoReplacements(items, B, N, C, hasBaseline);
         var context = new CompareContext(n, exported.Package, baselineRow, B, N, C, packageGroup, pseudo, bindings) { CurrentGroups = exported.GroupIds };
         // 狀態機與簽核流程的守衛（T32、T46、T47、T58）：用設計器同一份判斷先算，不能套的標原因
@@ -731,7 +732,7 @@ public sealed class AppUpgradePreviewer(
         List<AttachedPermission> Inherited(string id, List<AttachedPermission> own)
         {
             if (!id.StartsWith("field:", StringComparison.Ordinal)) return own;
-            var siblings = UpgradeItems.SameSourceTotals(n, id["field:".Length..]).Select(f => $"field:{f}").Where(C.ContainsKey).ToHashSet(StringComparer.Ordinal);
+            var siblings = Siblings(id).ToHashSet(StringComparer.Ordinal);
             foreach (var g in C.Values.Where(p => p.Section == "fieldAccess" && p.Owner is { } o && siblings.Contains(o)).GroupBy(p => p.GroupId!.Value).OrderBy(g => g.Key))
             {
                 var hide = g.Any(IsHidden) || own.Any(a => a.GroupId == g.Key && a.Effect == "hidden");
@@ -739,6 +740,24 @@ public sealed class AppUpgradePreviewer(
                 own.Add(new AttachedPermission(g.Key, groupNames.GetValueOrDefault(g.Key) ?? g.Key.ToString(), hide ? "hidden" : "readOnly", false));
             }
             return own;
+        }
+
+        // 和這個新增的履約欄位加總同一批單據、現況已有的欄位（項目 Id）
+        IEnumerable<string> Siblings(string id) => UpgradeItems.SameSourceTotals(n, id["field:".Length..]).Select(f => $"field:{f}").Where(C.ContainsKey);
+
+        // 「不提供給 AI」也會繼承（套用端同一條規則）：不分群組，不是附帶權限，用影響說明列出
+        async Task<List<UpgradeItemResponse>> AiExclusionsAsync(List<UpgradeItemResponse> source)
+        {
+            var from = source.Where(i => i.Section == "fields" && !i.InCurrent && N.ContainsKey(i.Id)).ToDictionary(i => i.Id,
+                i => Siblings(i.Id).Select(s => bindings.Fields.TryGetValue(s["field:".Length..], out var f) ? f : (long?)null).OfType<long>().ToHashSet());
+            var excluded = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var group in source.Where(i => i.Module is not null && from.TryGetValue(i.Id, out var ids) && ids.Count > 0).GroupBy(i => i.Module!))
+                if (memberIds.TryGetValue(group.Key, out var moduleId) && await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is { } module)
+                {
+                    var marked = module.Blocks.SelectMany(b => b.Fields).Where(f => f.ExcludeFromAi).Select(f => f.Id).ToHashSet();
+                    excluded.UnionWith(group.Where(i => from[i.Id].Overlaps(marked)).Select(i => i.Id));
+                }
+            return source.Select(i => excluded.Contains(i.Id) ? i with { Impacts = [.. i.Impacts ?? [], new UpgradeImpact(UpgradeClassifier.ImpactExcludedFromAi)] } : i).ToList();
         }
 
         async Task<int> MissingAsync(UpgradeItem field)

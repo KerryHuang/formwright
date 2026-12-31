@@ -47,7 +47,9 @@ public static class UpgradeClassifier
         // pkg1d1b：只影響之後、會自動啟用任務、會自動開可篩選；Q26 的狀態引用移動與被移除的狀態仍可進入
         ImpactFutureOnly = "futureOnly", ImpactEnablesTasks = "enablesTasks", ImpactAutoFilterable = "autoFilterable",
         ImpactStateReferenceMoved = "stateReferenceMoved", ImpactRetiredStateReachable = "retiredStateReachable",
-        ImpactIntegrationItemsRetired = "integrationItemsRetired";
+        ImpactIntegrationItemsRetired = "integrationItemsRetired",
+        // 新增的履約欄位繼承同來源既有欄位的「不提供給 AI」（ac2r 設計 §18）
+        ImpactExcludedFromAi = "excludedFromAi";
 
     public sealed record Result(string Category, bool DefaultSelected, bool Applicable, string? Reason, List<UpgradeProperty> Properties);
 
