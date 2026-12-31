@@ -7,6 +7,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.EntityFrameworkCore;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using static DynamicModules.WebAPITests.Dynamic.AppTestPackagesGroupMap;
@@ -29,7 +30,7 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
 
     // ---- 套件 ----
 
-    /// <summary>groups：群組代號 → 對往來對象的動作（null 不給）、範圍、電話的限制（null 不限制；<c>credit:hidden</c> 是限制信用額度）。沒有任何一項就不貢獻主檔。</summary>
+    /// <summary>groups：群組代號 → 對往來對象的動作（null 不給）、範圍、電話的限制（null 不限制；<c>credit:hidden</c> 是限制信用額度，<c>cost:hidden</c> 是限制自己貢獻的成本，可用逗號列幾項）。沒有任何一項就不貢獻主檔。</summary>
     private static string Package(string id, string version, string? extraField, params (string Group, string? Actions, string Scope, string? Phone)[] groups)
     {
         JsonObject Privileges(string actions)
@@ -42,7 +43,8 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         var permissions = new JsonArray([.. groups.Where(g => g.Actions is not null)
             .Select(g => (JsonNode)new JsonObject { ["group"] = g.Group, ["scope"] = g.Scope, ["privileges"] = Privileges(g.Actions!) })]);
         var access = new JsonArray([.. groups.Where(g => g.Phone is not null)
-            .Select(g => (JsonNode)new JsonObject { ["field"] = g.Phone!.StartsWith("credit:") ? "bp/partner.credit" : Phone, ["group"] = g.Group, ["access"] = g.Phone.Split(':')[^1] })]);
+            .SelectMany(g => g.Phone!.Split(',').Select(a => (JsonNode)new JsonObject
+                { ["field"] = a.Contains(':') ? $"bp/partner.{a.Split(':')[0]}" : Phone, ["group"] = g.Group, ["access"] = a.Split(':')[^1] }))]);
         var fields = extraField is null ? new JsonArray() : new JsonArray(JsonNode.Parse(extraField)!);
         var contributes = permissions.Count + access.Count + fields.Count > 0;
         return new JsonObject
@@ -509,6 +511,171 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         preview.Should().Equal("crew:access:own:wouldExceed");
         applied.Should().Equal(preview);
         SourcesOfGi().Should().BeEmpty();
+        await _rig.AssertIntegrityAsync();
+    }
+
+    // ---- 接回的孤兒欄位 ----
+
+    private const string Cost = """{ "code": "cost", "type": "text", "label": { "zh-TW": "成本" }, "config": {} }""";
+
+    /// <summary>管理員改主檔模組的權限頁。</summary>
+    private async Task PermissionsAsync(Action<JsonNode> change)
+    {
+        var body = JsonNode.Parse(await _rig.Admin.GetStringAsync($"{Base}/modules/{Partner}/permissions"))!;
+        change(body);
+        var res = await _rig.Admin.PutAsJsonAsync($"{Base}/modules/{Partner}/permissions", body);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    private Task RestrictAsync(long field, long group, string access) =>
+        PermissionsAsync(p => p["fields"]!.AsArray().Add(new JsonObject { ["fieldId"] = field, ["groupId"] = group, ["access"] = access }));
+
+    /// <summary>gi（帶貢獻欄位「成本」）開過又刪掉，有值的成本留成孤兒；管理員重新啟用，讓 <paramref name="visibleTo"/> 看得到。gi 還沒重新開啟。</summary>
+    private async Task<(long Cost, JsonElement Record)> OrphanedCostAsync(string package, params long[] visibleTo)
+    {
+        await _rig.ImportAsync(package);
+        await _rig.OpenOkAsync("gi", Body());
+        var cost = _rig.FieldId("gi", "bp/partner.cost");
+        var record = await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+        {
+            [_rig.FieldKey("bp", "partner.name")] = "甲公司", [_rig.FieldKey("bp", "partner.phone")] = "02-1234-5678", [$"f_{cost}"] = "100"
+        });
+        await _rig.CloseOkAsync("gi");
+        var check = await JsonOf(await _rig.Admin.DeleteAsync($"{SharedMasterRig.Apps}/gi?purged=-1"));
+        var deleted = await _rig.Admin.DeleteAsync($"{SharedMasterRig.Apps}/gi?purged={check.GetProperty("purgedTotal").GetInt32()}");
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+        (await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{cost}/status", new { status = "Active" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PermissionsAsync(p => p["fieldGrants"] = new JsonArray(new JsonObject { ["fieldId"] = cost, ["groupIds"] = new JsonArray([.. visibleTo.Select(g => (JsonNode)g)]) }));
+        return (cost, record);
+    }
+
+    /// <summary>重新開啟 gi；預覽與實際結果列出的要相同，成本要是接回的那一個。</summary>
+    private async Task<List<string>> ReopenAsync(long cost, params (string Code, long Group)[] map)
+    {
+        var preview = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/packages/gi/preview", Body(map));
+        preview.StatusCode.Should().Be(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync() + _rig.LastError());
+        var opened = await _rig.OpenAsync("gi", Body(map));
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync() + _rig.LastError());
+        _rig.FieldId("gi", "bp/partner.cost").Should().Be(cost, "接回同一個欄位");
+        var applied = NotApplied(await JsonOf(opened));
+        NotApplied(await JsonOf(preview)).Should().Equal(applied);
+        return applied;
+    }
+
+    private async Task<bool> SeesAsync(string user, JsonElement record, string field)
+    {
+        var res = await _rig.App.AsUser(user).GetAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}");
+        return res.IsSuccessStatusCode && (await JsonOf(res)).GetProperty("values").TryGetProperty(field, out var v) && v.ValueKind != JsonValueKind.Null;
+    }
+
+    private FieldAccess? AccessOf(long field, long group) => _rig.Db(db =>
+        db.Set<FieldPermission>().AsNoTracking().Where(p => p.FieldId == field && p.GroupId == group).Select(p => (FieldAccess?)p.Access).SingleOrDefault());
+
+    /// <summary>
+    /// 套件限制自己貢獻的欄位，那個欄位是接回的：成員經別的群組原本就看得到（改得了），套下去會收走，要降級並列出。
+    /// 其他不相干的收緊（同一個群組的電話、另一個群組的電話）照套，不能一起被判成會收走。套件只宣告限制、沒給動作權限時也一樣。
+    /// 降級之後不替這個群組開放那個欄位：只屬於它的人原本看不到，不會因此看得到。
+    /// </summary>
+    [Theory]
+    [InlineData("hidden", true)]
+    [InlineData("hidden", false)]
+    [InlineData("readOnly", true)]
+    [InlineData("readOnly", false)]
+    public async Task I570_ARestrictionOnAReattachedField_IsLoweredAlone(string want, bool grants)
+    {
+        await MasterAsync();
+        var (lead, viewer) = (AddGroup("lead"), AddGroup("viewer"));
+        AddUser("both01", _crew, viewer);
+        AddUser("plain01", _crew);
+        AddUser("lead01", lead);
+        await GrantAsync(_crew, "read:all");
+        await GrantAsync(lead, "read:all");
+        await GrantAsync(viewer, want == "hidden" ? "read:all" : "read:all,edit:all");
+        await RestrictAsync(_rig.FieldId("bp", "partner.phone"), viewer, "hidden");
+        var actions = grants ? "read" : null;
+        var (cost, record) = await OrphanedCostAsync(Package("gi", "1.0.0", Cost, ("g", actions, "all", $"cost:{want},hidden"), ("boss", actions, "all", "hidden")), viewer);
+        var phone = _rig.FieldKey("bp", "partner.phone");
+        (await SeesAsync("both01", record, $"f_{cost}")).Should().BeTrue("經 viewer 看得到");
+        foreach (var user in new[] { "plain01", "lead01" }) (await SeesAsync(user, record, phone)).Should().BeTrue();
+
+        var applied = await ReopenAsync(cost, ("g", _crew), ("boss", lead));
+
+        using var all = new AssertionScope();
+        (await SeesAsync("both01", record, $"f_{cost}")).Should().BeTrue();
+        (await SeesAsync("plain01", record, $"f_{cost}")).Should().BeFalse("套件的限制沒套上，不能替它開放");
+        applied.Should().Equal(want == "readOnly" && grants ? ["crew:field:readOnly:wouldTighten", "crew:field:visible:fieldExposed"] : [$"crew:field:{want}:wouldTighten"]);
+        AccessOf(cost, _crew).Should().Be(want == "hidden" ? FieldAccess.ReadOnly : null);
+        SourcesOfGi().Should().Contain([$"{_crew}:phone:Hidden", $"{lead}:phone:Hidden"], "和成本不相干的收緊照套");
+        foreach (var user in new[] { "plain01", "lead01" }) (await SeesAsync(user, record, phone)).Should().BeFalse();
+        if (want == "readOnly")
+        {
+            var current = await JsonOf(await _rig.App.AsUser("both01").GetAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}"));
+            var res = await _rig.App.AsUser("both01").PutAsJsonAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}",
+                new { values = new Dictionary<string, object> { [$"f_{cost}"] = "200" }, rowVersion = current.GetProperty("rowVersion").GetString() });
+            res.StatusCode.Should().Be(HttpStatusCode.OK, "經 viewer 原本就改得了：" + await res.Content.ReadAsStringAsync());
+        }
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>接回的欄位沒有人從別處看得到：套件的限制照套，不列。</summary>
+    [Theory]
+    [InlineData("hidden", FieldAccess.Hidden)]
+    [InlineData("readOnly", FieldAccess.ReadOnly)]
+    public async Task I570_ARestrictionOnAReattachedField_ThatTakesNothing_IsAppliedAsDeclared(string want, FieldAccess expected)
+    {
+        await MasterAsync();
+        AddUser("plain01", _crew);
+        await GrantAsync(_crew, "read:all,edit:all");
+        // 群組自己原本看得到、改得了：照套件收緊
+        var (cost, record) = await OrphanedCostAsync(Package("gi", "1.0.0", Cost, ("g", "read", "all", $"cost:{want}")), _crew);
+        (await SeesAsync("plain01", record, $"f_{cost}")).Should().BeTrue();
+
+        (await ReopenAsync(cost, ("g", _crew))).Should().BeEmpty();
+
+        AccessOf(cost, _crew).Should().Be(expected);
+        (await SeesAsync("plain01", record, $"f_{cost}")).Should().Be(want == "readOnly");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>群組早就列在成本的可見名單、只是沒有讀取：限制套不上時連讀取也不能給，否則只屬於它的人會看到套件要隱藏的成本。</summary>
+    [Fact]
+    public async Task I570_AReattachedFieldThatWouldBeExposed_HoldsBackTheWholeGroup()
+    {
+        await MasterAsync();
+        var viewer = AddGroup("viewer");
+        AddUser("both01", _crew, viewer);
+        AddUser("plain01", _crew);
+        await GrantAsync(viewer, "read:all");
+        var (cost, record) = await OrphanedCostAsync(Package("gi", "1.0.0", Cost, ("g", "read", "all", "cost:hidden")), viewer, _crew);
+
+        var applied = await ReopenAsync(cost, ("g", _crew));
+
+        (await SeesAsync("both01", record, $"f_{cost}")).Should().BeTrue();
+        (await SeesAsync("plain01", record, $"f_{cost}")).Should().BeFalse();
+        applied.Should().Equal("crew:access:all:fieldExposed", "crew:field:hidden:wouldTighten");
+        SourcesOfGi().Should().BeEmpty();
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>降級後寫入時，欄位上既有的限制照舊取最嚴。</summary>
+    [Theory]
+    [InlineData("readOnly", "hidden", FieldAccess.ReadOnly)]
+    [InlineData("hidden", "readOnly", FieldAccess.Hidden)]
+    public async Task I570_LoweringNeverRelaxesTheRestrictionAlreadyOnAReattachedField(string admin, string want, FieldAccess expected)
+    {
+        await MasterAsync();
+        var viewer = AddGroup("viewer");
+        AddUser("both01", _crew, viewer);
+        await GrantAsync(_crew, "read:all");
+        await GrantAsync(viewer, "read:all,edit:all");
+        var (cost, record) = await OrphanedCostAsync(Package("gi", "1.0.0", Cost, ("g", "read", "all", $"cost:{want}")), viewer);
+        await RestrictAsync(cost, _crew, admin);
+
+        var applied = await ReopenAsync(cost, ("g", _crew));
+
+        applied.Should().Equal(want == "hidden" ? ["crew:field:hidden:wouldTighten"] : []);
+        AccessOf(cost, _crew).Should().Be(expected);
+        (await SeesAsync("both01", record, $"f_{cost}")).Should().Be(admin == "readOnly");
         await _rig.AssertIntegrityAsync();
     }
 }

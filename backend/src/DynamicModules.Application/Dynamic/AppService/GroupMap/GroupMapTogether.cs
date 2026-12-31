@@ -12,31 +12,36 @@ namespace DynamicModules.Application.Dynamic.AppService.GroupMap;
 /// 可以失去的只有一種：某些要收緊的群組自己單獨就看得到（或改得了），收緊後它們自己也沒有了，而且拿掉這幾個群組，這個人本來就沒有——那是套件要對這些群組收緊，
 /// 由開啟、更新的人決定。其他群組或個人授權給的、要幾個群組合起來才有的（讀取在一組、價格在另一組），都不能收走。
 /// </summary>
-internal sealed class GroupMapTogether(List<Module> family, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members, FieldWritePaths paths)
+/// <param name="start">要決定的每個群組，整個動作之前的授權；只看它的結果整次規劃都不變，各算一次。</param>
+internal sealed class GroupMapTogether(List<Module> family, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
+    IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> start, FieldWritePaths paths)
 {
     private readonly List<(Module Module, RollupSourceMask Mask)> _family = family.Select(m => (m, GroupMapImpact.AllVisible(m))).ToList();
-    private readonly List<IReadOnlyDictionary<long, PermissionInputs>> _people = members.GroupBy(GroupMapImpact.Signature, StringComparer.Ordinal).Select(g => g.First()).ToList();
+    /// <summary>權限來源一樣的人算一次就好；Without 是拿掉某幾個群組之後的樣子（鍵是群組 id）。</summary>
+    private readonly List<(IReadOnlyDictionary<long, PermissionInputs> Person, Dictionary<string, GroupMapImpact.Access> Without)> _people =
+        members.GroupBy(GroupMapImpact.Signature, StringComparer.Ordinal).Select(g => (g.First(), new Dictionary<string, GroupMapImpact.Access>(StringComparer.Ordinal))).ToList();
+    private readonly Dictionary<long, GroupMapImpact.Access> _had = [];
 
     private GroupMapImpact.Access Of(IReadOnlyDictionary<long, PermissionInputs> person, IEnumerable<long> groups, Func<long, IReadOnlyDictionary<long, TargetGrants>> grants) =>
         GroupMapImpact.Of(family.ToDictionary(m => m.Id, m => groups.Where(person[m.Id].GroupIds.Contains)
             .Aggregate(person[m.Id], (p, g) => GroupMapImpact.Overlay(p, m, g, grants(g)[m.Id]))), _family, paths);
 
-    /// <param name="start">要決定的每個群組，整個動作之前的授權。</param>
-    /// <param name="after">照目前的結論寫下去之後的授權：看哪些群組自己也會失去。</param>
-    /// <param name="applied">要檢查的樣子；檢查完整組合時和 <paramref name="after"/> 相同，找出是哪一項造成時只含那一項收緊。</param>
-    public bool Takes(IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> start, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> after,
-        IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> applied)
+    /// <summary>
+    /// 回傳的函式判斷一個樣子會不會收走不該收的：檢查完整組合時給 <paramref name="after"/>，找出是哪一項造成時給只含那一項收緊的。
+    /// </summary>
+    /// <param name="after">照目前的結論寫下去之後的授權：看哪些群組自己也會失去。同一輪不變，只算一次。</param>
+    public Func<IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>>, bool> Against(IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> after)
     {
-        var alone = start.Keys.ToDictionary(g => g, g => GroupMapImpact.OnlyIn(g, family));
-        var own = start.Keys.ToDictionary(g => g, g => (Had: Of(alone[g], [g], x => start[x]), Keeps: Of(alone[g], [g], x => after[x])));
-        return _people.Any(person => Takes(person, start, own, Of(person, start.Keys, g => applied[g])));
+        GroupMapImpact.Access Alone(long group, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> grants) => Of(GroupMapImpact.OnlyIn(group, family), [group], g => grants[g]);
+        GroupMapImpact.Access Had(long group) => _had.TryGetValue(group, out var known) ? known : _had[group] = Alone(group, start);
+        var own = start.Keys.ToDictionary(g => g, g => (Had: Had(g), Keeps: Alone(g, after)));
+        return applied => _people.Any(p => Takes(p.Person, p.Without, own, Of(p.Person, start.Keys, g => applied[g])));
     }
 
-    private bool Takes(IReadOnlyDictionary<long, PermissionInputs> person, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> start,
+    private bool Takes(IReadOnlyDictionary<long, PermissionInputs> person, Dictionary<string, GroupMapImpact.Access> without,
         IReadOnlyDictionary<long, (GroupMapImpact.Access Had, GroupMapImpact.Access Keeps)> own, GroupMapImpact.Access now)
     {
         var mine = own.Where(g => person[family[0].Id].GroupIds.Contains(g.Key)).ToList();
-        var without = new Dictionary<string, GroupMapImpact.Access>(StringComparer.Ordinal);
         // 拿掉這幾個群組給的動作與可見列，現有的欄位限制留著
         GroupMapImpact.Access Without(IReadOnlyCollection<long> groups)
         {

@@ -23,20 +23,24 @@ internal sealed record MasterGrantGroup(IReadOnlySet<string> Codes, long Id, I18
 /// <param name="Module">主檔模組，已經含這次新增的貢獻欄位（標好限定可見）。</param>
 /// <param name="Fresh">整筆貢獻是新的：要給動作與範圍。既有貢獻只加新欄位的可見列。</param>
 /// <param name="NewFields">這次新增的貢獻欄位；<paramref name="OldFields"/> 是先前就有的。</param>
+/// <param name="Reattached"><paramref name="NewFields"/> 裡接回的孤兒欄位：和真正新建的不同，可能有人原本就看得到。</param>
+/// <param name="OwnAccess">對自己貢獻欄位的限制。</param>
 /// <param name="BaseAccess">對主檔基本欄位的收緊。</param>
 internal sealed record MasterGrantInput(
-    Module Module, IReadOnlyList<TemplatePermission> Permissions, bool Fresh, IReadOnlySet<long> NewFields, IReadOnlySet<long> OldFields,
+    Module Module, IReadOnlyList<TemplatePermission> Permissions, bool Fresh, IReadOnlySet<long> NewFields, IReadOnlySet<long> OldFields, IReadOnlySet<long> Reattached,
     IReadOnlyList<(string Group, long FieldId, FieldAccess Access)> OwnAccess, IReadOnlyList<(string Group, long FieldId, FieldAccess Access)> BaseAccess)
 {
     /// <param name="idOf">欄位符號（<c>主檔/模組.欄位</c>）→ 欄位 id。</param>
     /// <param name="picked">要一起決定的基本欄位收緊；這次才新增的主檔欄位沒有東西可比，由呼叫端直接寫。</param>
-    public static MasterGrantInput Of(AppContribution c, Module module, bool fresh, IReadOnlySet<string> added, Func<string, long?> idOf, Func<AppFieldAccess, bool> picked)
+    /// <param name="reattached">接回的孤兒欄位 id。</param>
+    public static MasterGrantInput Of(AppContribution c, Module module, bool fresh, IReadOnlySet<string> added, IEnumerable<long> reattached, Func<string, long?> idOf,
+        Func<AppFieldAccess, bool> picked)
     {
         var own = c.Fields.Select(f => TemplateGraph.Qualify($"{c.Master}/{c.Module}", f.Code)).ToHashSet(StringComparer.Ordinal);
         HashSet<long> Ids(IEnumerable<string> names) => names.Select(idOf).OfType<long>().ToHashSet();
         List<(string, long, FieldAccess)> Access(IEnumerable<AppFieldAccess> rows) =>
             rows.Where(a => idOf(a.Field) is not null).Select(a => (a.Group, idOf(a.Field)!.Value, a.Access)).ToList();
-        return new MasterGrantInput(module, c.Permissions, fresh, Ids(own.Where(added.Contains)), Ids(own.Where(n => !added.Contains(n))),
+        return new MasterGrantInput(module, c.Permissions, fresh, Ids(own.Where(added.Contains)), Ids(own.Where(n => !added.Contains(n))), reattached.ToHashSet(),
             Access(c.FieldAccess.Where(a => own.Contains(a.Field) && added.Contains(a.Field))),
             Access(c.FieldAccess.Where(a => !own.Contains(a.Field) && picked(a))));
     }
@@ -72,7 +76,8 @@ internal sealed record MasterGrantInput(
 internal sealed class MasterGrantPlan
 {
     private readonly HashSet<(long ModuleId, long GroupId)> _withheld = [];
-    private readonly Dictionary<(long FieldId, long GroupId), FieldAccess?> _base = [];
+    private readonly HashSet<(long FieldId, long GroupId)> _unseen = [];
+    private readonly Dictionary<(long FieldId, long GroupId), FieldAccess?> _access = [];
 
     /// <summary>OnItem 不是 null：更新時單獨列成一項的基本欄位收緊（欄位, 群組）；預覽把那一項標成不能套用，不重複列。</summary>
     public List<(MasterNotApplied Row, (long FieldId, long GroupId)? OnItem)> NotApplied { get; } = [];
@@ -81,19 +86,22 @@ internal sealed class MasterGrantPlan
     public List<MasterNotApplied> Rows => NotApplied.Select(x => x.Row).ToList();
 
     public void Withhold(long moduleId, long groupId) => _withheld.Add((moduleId, groupId));
-    public void Decide(long fieldId, long groupId, FieldAccess? access) => _base[(fieldId, groupId)] = access;
+    public void WithholdSight(long fieldId, long groupId) => _unseen.Add((fieldId, groupId));
+    public void Decide(long fieldId, long groupId, FieldAccess? access) => _access[(fieldId, groupId)] = access;
 
     /// <summary>這個群組在這個主檔模組拿不拿得到套件給的動作、範圍與貢獻欄位。</summary>
     public bool Gives(long moduleId, long groupId) => !_withheld.Contains((moduleId, groupId));
-    /// <summary>主檔基本欄位的收緊可以寫到哪一級；null 是不寫。</summary>
-    public FieldAccess? BaseAccess(long fieldId, long groupId, FieldAccess declared) => _base.TryGetValue((fieldId, groupId), out var decided) ? decided : declared;
+    /// <summary>貢獻欄位可不可以替這個群組寫可見列；整組給不給另看 <see cref="Gives"/>。</summary>
+    public bool Shows(long fieldId, long groupId) => !_unseen.Contains((fieldId, groupId));
+    /// <summary>欄位限制（主檔基本欄位的、自己貢獻欄位的）可以寫到哪一級；null 是不寫。</summary>
+    public FieldAccess? Access(long fieldId, long groupId, FieldAccess declared) => _access.TryGetValue((fieldId, groupId), out var decided) ? decided : declared;
 }
 
 /// <summary>
 /// 開啟與更新積木包寫共用主檔的權限（#570）：和調整群組對應同一條規則、同一份比對（<see cref="GroupMapImpact"/>），差別只有兩點。
 /// 一、一次決定好幾個群組：逐一決定，失去什麼一律和整個動作之前比，已經決定要給的疊上去；不能給的，等別的群組給了再試，直到沒有新的可以給。
-/// 二、主檔基本欄位的收緊：要收緊的群組自己就看得到的照套件收緊，只擋「成員經其他群組、個人授權，或幾個群組合起來才看得到，會被連帶收走」的，
-/// 對全部群組最後的樣子一起判斷。
+/// 二、欄位的收緊（主檔基本欄位的，和接回的孤兒欄位上自己貢獻的）：要收緊的群組自己就看得到的照套件收緊，只擋「成員經其他群組、個人授權，
+/// 或幾個群組合起來才看得到，會被連帶收走」的，對全部群組最後的樣子一起判斷。真正新建的貢獻欄位沒有人原本看得到，照套件。
 /// 同一次的結果和套件宣告群組的順序無關。兩次動作（先開哪一個積木包）之間不保證：貢獻的金額欄位照比「多得」，先開的那個給的範圍會影響後開的給不給得了，
 /// 兩種順序都只會少給、並列出原因（主控裁決待確認）。
 /// </summary>
@@ -110,28 +118,36 @@ public sealed partial class GroupMapPlanner
         public List<AppGrant> Sources { get; set; } = [];
         public IReadOnlyDictionary<long, TargetGrants> Start { get; set; } = new Dictionary<long, TargetGrants>();
         public IReadOnlyList<IReadOnlyDictionary<long, PermissionInputs>> People { get; set; } = [];
-        /// <summary>基本欄位的收緊與目前可以套到的級別（null 是不套）；Fresh 是隨新貢獻一起給的。</summary>
-        public List<BaseItem> Base { get; } = [];
+        /// <summary>欄位的收緊與目前可以套到的級別。</summary>
+        public List<LevelItem> Items { get; } = [];
         public string? Problem { get; set; }
         /// <summary>決定要給之後的授權（還沒套欄位限制）；null 是還沒決定或不給。</summary>
         public IReadOnlyDictionary<long, TargetGrants>? Next { get; set; }
 
-        /// <summary>照目前的結論寫下去的樣子；<paramref name="only"/> 不是 null 時，基本欄位只套這一項。</summary>
-        public IReadOnlyDictionary<long, TargetGrants> Outcome(Func<BaseItem, bool>? only = null) => Restricted(Next ?? Start, own: Next is not null, only);
+        /// <summary>自己貢獻欄位的限制會不會寫：隨動作一起給，整組不給就不寫；套件沒給動作、只宣告限制的照寫。</summary>
+        public bool WritesOwn => Problem is null && (Next is not null || !unit.AllDeclared.Any());
+        /// <summary>
+        /// 自己貢獻的欄位裡，限制套不到宣告級別的：不替這個群組寫可見列，看得到、寫得進去也不當成「跟著主檔的範圍走」放行，否則會多得套件要限制的。
+        /// </summary>
+        public HashSet<long> Weakened => Items.Where(i => !i.Item.OnBase && i.Level != i.Item.Want).Select(i => i.Item.FieldId).ToHashSet();
 
-        public IReadOnlyDictionary<long, TargetGrants> Restricted(IReadOnlyDictionary<long, TargetGrants> grants, bool own, Func<BaseItem, bool>? only = null) =>
-            Base.Where(i => i.Level is not null && only?.Invoke(i) != false).Select(i => (i.Item, Access: i.Level!.Value))
-                .Concat(own ? unit.Restrictions.Where(r => !r.OnBase).Select(r => (Item: r, Access: r.Want)) : [])
-                .Aggregate(grants, (now, x) => With(now, x.Item.Write.Module.Id, Tightened(now[x.Item.Write.Module.Id], x.Item.FieldId, x.Access)));
+        /// <summary>照目前的結論寫下去的樣子；<paramref name="only"/> 不是 null 時，欄位的收緊只套這一項。</summary>
+        public IReadOnlyDictionary<long, TargetGrants> Outcome(LevelItem? only = null) => Restricted(Next ?? Start, WritesOwn, only);
+
+        public IReadOnlyDictionary<long, TargetGrants> Restricted(IReadOnlyDictionary<long, TargetGrants> grants, bool own, LevelItem? only = null) =>
+            Items.Where(i => i.Level is not null && (own || i.Item.OnBase) && (only is null || i == only))
+                .Aggregate(grants, (now, i) => With(now, i.Item.Write.Module.Id, Tightened(now[i.Item.Write.Module.Id], i.Item.FieldId, i.Level!.Value)));
 
         private static TargetGrants Tightened(TargetGrants now, long fieldId, FieldAccess access) =>
             now.WithField(fieldId, MasterFieldRestrictions.Strictest(now.Fields.TryGetValue(fieldId, out var had) ? [had, access] : [access]));
     }
 
-    private sealed class BaseItem(Restriction item, bool fresh)
+    /// <summary>一項欄位的收緊。Fresh：隨新貢獻一起給。Fixed：真正新建的貢獻欄位，沒有人原本看得到，不必降級。Level 是目前可以套到的級別，null 是不套。</summary>
+    private sealed class LevelItem(Restriction item, bool fresh, bool isFixed)
     {
         public Restriction Item => item;
         public bool Fresh => fresh;
+        public bool Fixed => isFixed;
         public FieldAccess? Level { get; set; } = item.Want;
     }
 
@@ -194,10 +210,10 @@ public sealed partial class GroupMapPlanner
                 {
                     var item = new Restriction(write, f.Key, MasterFieldRestrictions.Strictest(f.Select(a => a.Access)), onBase);
                     unit.Restrictions.Add(item);
-                    if (onBase) share.Base.Add(new BaseItem(item, input.Fresh));
+                    share.Items.Add(new LevelItem(item, input.Fresh, isFixed: !onBase && !input.Reattached.Contains(f.Key)));
                 }
         }
-        return unit.AllDeclared.Any() || share.Base.Count > 0 ? share : null;
+        return unit.AllDeclared.Any() || share.Items.Any(i => !i.Fixed) ? share : null;
     }
 
     private async Task LoadAsync(List<Share> shares, Module header, List<Module> family, IReadOnlyDictionary<long, AppStatus> status,
@@ -229,7 +245,7 @@ public sealed partial class GroupMapPlanner
     }
 
     /// <summary>
-    /// 決定每個群組給不給、基本欄位收緊到哪一級。整組不給的群組，隨新貢獻的收緊也不寫；有收緊被降級，欄位可能因此露出來。兩件事互相影響，所以交替重算，
+    /// 決定每個群組給不給、欄位收緊到哪一級。整組不給的群組，隨新貢獻的收緊也不寫；有收緊被降級，欄位可能因此露出來。兩件事互相影響，所以交替重算，
     /// 直到最後要寫入的完整組合沒有變化；級別只降不升、確定不給的不會再給，一定會停。依群組 id 的順序決定，不看套件宣告的順序。
     /// </summary>
     private static void Decide(List<Share> declared, List<Module> family, IReadOnlyDictionary<long, AppStatus> status, FieldWritePaths paths)
@@ -237,10 +253,10 @@ public sealed partial class GroupMapPlanner
         GroupMapImpact Compare(Share s, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> others) => new(family, s.Group.Id, s.People, s.Start,
             Declared(s.Build, s.Unit, family, s.Unit.Declared), s.Unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(s.Build, s.Unit, family, d.Rows)), paths,
             person => others.Count == 0 ? person : family.ToDictionary(m => m.Id, m => others.Where(o => person[m.Id].GroupIds.Contains(o.Key))
-                .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), follow: true);
+                .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), follow: true, strict: s.Weakened);
 
         var shares = declared.OrderBy(s => s.Group.Id).ToList();
-        var together = new GroupMapTogether(family, shares.SelectMany(s => s.People), paths);
+        var together = new GroupMapTogether(family, shares.SelectMany(s => s.People), shares.ToDictionary(s => s.Group.Id, s => s.Start), paths);
         LowerRestrictions(shares, together);
         while (Give(shares, Compare, status) | LowerRestrictions(shares, together)) { }
     }
@@ -263,6 +279,8 @@ public sealed partial class GroupMapPlanner
                 var problem = proposal.Problem;
                 var next = s.Unit.OnDetails.Select(d => d.Write.Module.Id).Aggregate(With(s.Start, s.Unit.Header.Id, proposal.After),
                     (now, id) => With(now, id, now[id] with { Visible = now[id].Visible.Union(s.Unit.Contributed).ToHashSet() }));
+                if (s.Weakened is { Count: > 0 } weakened)
+                    next = next.ToDictionary(x => x.Key, x => x.Value with { Visible = x.Value.Visible.Except(weakened).Union(s.Start[x.Key].Visible).ToHashSet() });
                 if (problem is null && compare(s, plain).Loses(next)) problem = WouldTighten;
                 var tight = s.Restricted(next, own: true);
                 if (problem is null && compare(s, restricted) is var impact && impact.Exceeds(tight))
@@ -276,24 +294,25 @@ public sealed partial class GroupMapPlanner
         {
             s.Problem = reasons[s];
             Refuse(s.Build, s.Unit, s.Problem, s.Start);
-            if (s.Problem == FieldExposed) s.Build.NotApplied.AddRange(s.Base.Where(i => i.Fresh && i.Level != i.Item.Want).Select(i => Refused(i.Item, WouldTighten)));
-            foreach (var i in s.Base.Where(i => i.Fresh)) i.Level = null;
+            if (s.Problem == FieldExposed) s.Build.NotApplied.AddRange(s.Items.Where(i => i.Fresh && i.Level != i.Item.Want).Select(i => Refused(i.Item, WouldTighten)));
+            foreach (var i in s.Items.Where(i => i.Fresh && i.Item.OnBase)) i.Level = null;
         }
         return waiting.Count > 0;
     }
 
     /// <summary>
-    /// 基本欄位的收緊降到最後的組合不會收走不該收的為止：隱藏不行就試唯讀，再不行就不套。每一輪只降真的會收走的那幾項，而且都對同一個狀態判斷，不看先後。有降級回 true。
+    /// 欄位的收緊降到最後的組合不會收走不該收的為止：隱藏不行就試唯讀，再不行就不套。每一輪只降真的會收走的那幾項，而且都對同一個狀態判斷，不看先後。有降級回 true。
     /// </summary>
     private static bool LowerRestrictions(List<Share> shares, GroupMapTogether together)
     {
         Dictionary<long, IReadOnlyDictionary<long, TargetGrants>> Each(Func<Share, IReadOnlyDictionary<long, TargetGrants>> of) => shares.ToDictionary(s => s.Group.Id, of);
         var lowered = false;
-        while (shares.SelectMany(s => s.Base).Where(i => i.Level is not null).ToList() is { Count: > 0 } items)
+        while (shares.SelectMany(s => s.Items.Where(i => i.Level is not null && !i.Fixed && (i.Item.OnBase || s.WritesOwn))).ToList() is { Count: > 0 } items)
         {
-            var (start, after) = (Each(s => s.Start), Each(s => s.Outcome()));
-            if (!together.Takes(start, after, after)) break;
-            var guilty = items.Where(i => together.Takes(start, after, Each(s => s.Outcome(only: x => x == i)))).ToList();
+            var after = Each(s => s.Outcome());
+            var takes = together.Against(after);
+            if (!takes(after)) break;
+            var guilty = items.Where(i => takes(Each(s => s.Outcome(only: i)))).ToList();
             // 單看每一項都沒事、合起來才會收走的，全部降一級
             foreach (var i in guilty.Count > 0 ? guilty : items) i.Level = i.Level == FieldAccess.Hidden ? FieldAccess.ReadOnly : null;
             lowered = true;
@@ -307,12 +326,18 @@ public sealed partial class GroupMapPlanner
         plan.NotApplied.AddRange(s.Build.NotApplied.Select(n => (Row(n), ((long, long)?)null)));
         if (s.Problem is not null)
             foreach (var input in inputs) plan.Withhold(input.Module.Id, s.Group.Id);
-        foreach (var i in s.Base)
+        foreach (var i in s.Items)
         {
             plan.Decide(i.Item.FieldId, s.Group.Id, i.Level);
             // 整組不給的，隨新貢獻的收緊已經在上面列過原因
-            if (i.Level != i.Item.Want && !(i.Fresh && s.Problem is not null))
-                plan.NotApplied.Add((Row(Refused(i.Item, WouldTighten)), i.Fresh ? null : (i.Item.FieldId, s.Group.Id)));
+            if (i.Level == i.Item.Want || (i.Fresh && s.Problem is not null)) continue;
+            plan.NotApplied.Add((Row(Refused(i.Item, WouldTighten)), i.Fresh || !i.Item.OnBase ? null : (i.Item.FieldId, s.Group.Id)));
+            if (i.Item.OnBase) continue;
+            plan.WithholdSight(i.Item.FieldId, s.Group.Id);
+            // 套件要它唯讀地看得到，結果連可見都沒給，另列一項；套件本來就要隱藏的不必說
+            var module = i.Item.Write.Module;
+            if (i.Item.Want == FieldAccess.ReadOnly && s.Unit.Contributed.Contains(i.Item.FieldId) && !s.Start[module.Id].Visible.Contains(i.Item.FieldId))
+                plan.NotApplied.Add((Row(new GroupMapNotApplied("field", module.Key, module.NameI18n, NameOf(module, i.Item.FieldId), "visible", FieldExposed)), null));
         }
     }
 }

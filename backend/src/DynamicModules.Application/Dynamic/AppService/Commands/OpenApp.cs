@@ -261,7 +261,7 @@ public class AppOpener(
     /// <summary>
     /// 權限來源記錄（§6）：主檔自己的模組權限記成 master 來源，貢獻的 permissions 記成 app 來源；之後由重算寫出有效值。
     /// 貢獻欄位標「限定可見」，替貢獻者映射到的群組寫可見列；貢獻的 fieldAccess 照一般欄位例外寫入。
-    /// 會讓成員失去原本的權限、或得到套件沒給的，不寫並列在 NotApplied（#570，<see cref="GroupMapPlanner.PlanMastersAsync"/>）。
+    /// 會讓成員失去原本的權限、或得到套件沒給的，不寫（欄位限制先試著降級）並列在 NotApplied（#570，<see cref="GroupMapPlanner.PlanMastersAsync"/>）。
     /// </summary>
     /// <param name="openedNow">這次才一起開啟的主檔：沒有人原本就有權限，照套件給。</param>
     private async Task<(ServiceResult? Failure, List<MasterNotApplied> NotApplied)> RecordGrantsAsync(
@@ -298,7 +298,7 @@ public class AppOpener(
             var ownIds = own.Select(name => ids.FieldIds[name]).ToHashSet();
             foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => ownIds.Contains(f.Id))) field.VisibilityRestricted = true;
             if (!openedNow.Contains(c.Master))
-                inputs.Add(MasterGrantInput.Of(c, module, fresh: true, own, name => ids.FieldIds.TryGetValue(name, out var id) ? id : null, _ => true));
+                inputs.Add(MasterGrantInput.Of(c, module, fresh: true, own, input.ReattachFields.Values, name => ids.FieldIds.TryGetValue(name, out var id) ? id : null, _ => true));
         }
         if (package.Contributions.Count > 0) await uow.CommitAsync(ct);
         var shares = inputs.Count == 0 ? new MasterGrantPlan() : await groupMaps.PlanMastersAsync(app,
@@ -324,7 +324,7 @@ public class AppOpener(
             var visibleTo = MasterGrants.ContributionVisibleTo(mapped, g => groupIds.TryGetValue(g, out var id) ? id : null);
             var existing = await shared.ListFieldGrantsAsync(fieldIds, ct);
             foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => fieldIds.Contains(f.Id)))
-                foreach (var group in visibleTo.Where(g => !existing.Any(x => x.FieldId == field.Id && x.GroupId == g && x.AppId == app.Id)))
+                foreach (var group in visibleTo.Where(g => shares.Shows(field.Id, g) && !existing.Any(x => x.FieldId == field.Id && x.GroupId == g && x.AppId == app.Id)))
                     shared.AddFieldGrant(new FieldGrant { SourceKind = GrantSource.App, FieldId = field.Id, GroupId = group, AppId = app.Id });
             module.TouchVersion(user.UserId, time.Now);
 
@@ -332,7 +332,7 @@ public class AppOpener(
             var ownNames = c.Fields.Select(f => TemplateService.TemplateGraph.Qualify(input.Prefix, f.Code)).ToHashSet(StringComparer.Ordinal);
             if (onBase.TryGetValue(input.Prefix, out var restriction))
             {
-                var allowed = restriction.Declared.Select(d => (d.FieldId, d.GroupId, Access: shares.BaseAccess(d.FieldId, d.GroupId, d.Access)))
+                var allowed = restriction.Declared.Select(d => (d.FieldId, d.GroupId, Access: shares.Access(d.FieldId, d.GroupId, d.Access)))
                     .Where(d => d.Access is not null).Select(d => (d.FieldId, d.GroupId, d.Access!.Value)).ToList();
                 if (await restrictions.ApplyAsync(app, module, allowed, ct) is { } restrictionError)
                     return await FailAsync(ServiceResult.Conflict(restrictionError));
@@ -347,7 +347,9 @@ public class AppOpener(
                 // 多個套件群組映射到同一個群組時，同一個欄位取最嚴的限制（Hidden 優先於 ReadOnly），不是最後一筆覆蓋（審查必修 8）
                 foreach (var g in c.FieldAccess.Where(a => ownNames.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var group) && shares.Gives(module.Id, group) && ids.FieldIds.ContainsKey(a.Field))
                              .GroupBy(a => (FieldId: ids.FieldIds[a.Field], GroupId: groupIds[a.Group])))
-                    MasterFieldRestrictions.Tighten(access, g.Key.FieldId, g.Key.GroupId, g.Select(a => a.Access));
+                    // 接回的欄位上套不到宣告級別的，寫規劃後的級別；既有的限制照舊取最嚴
+                    if (shares.Access(g.Key.FieldId, g.Key.GroupId, MasterFieldRestrictions.Strictest(g.Select(a => a.Access))) is { } allowed)
+                        MasterFieldRestrictions.Tighten(access, g.Key.FieldId, g.Key.GroupId, [allowed]);
                 await permissions.ReplaceModuleRowsAsync(module, rows with { FieldPermissions = access }, ct);
             }
         }

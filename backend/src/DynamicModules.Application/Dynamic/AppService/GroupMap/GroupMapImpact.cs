@@ -60,7 +60,7 @@ internal sealed class GroupMapImpact
     private readonly long _target;
     private readonly FieldWritePaths _paths;
     private readonly HashSet<long> _restricted;
-    /// <summary>不比「多得」的貢獻欄位：<c>Written</c> 是全部，<c>Seen</c> 不含金額（沒有價格權就看不到的）。沒有要放行時是空的。</summary>
+    /// <summary>不比「多得」的貢獻欄位：<c>Written</c> 是全部（扣掉 strict），<c>Seen</c> 不含金額（沒有價格權就看不到的）。沒有要放行時是空的。</summary>
     private readonly (IReadOnlySet<long> Written, IReadOnlySet<long> Seen) _follow;
     private readonly List<(Module Module, RollupSourceMask Mask)> _family;
     private readonly List<IReadOnlyDictionary<long, PermissionInputs>> _people;
@@ -79,18 +79,20 @@ internal sealed class GroupMapImpact
     /// <param name="paths">設定成唯讀仍寫得進去的欄位。</param>
     /// <param name="follow">開啟與更新：貢獻欄位跟著群組在主檔上的讀取與修改範圍走（共用主檔設計 §6 的聯集），不算多得，金額看得到的範圍照樣比（#570）；
     /// 否則兩個積木包對應到同一個群組時，後開的那個永遠給不了。金額不放行，所以有貢獻金額欄位時，給不給得了仍受開啟順序影響（主控裁決待確認）。</param>
+    /// <param name="strict">貢獻欄位裡仍要比「多得」的：套件對它的限制套不上，不能照上面那樣放行。</param>
     /// <param name="accepted">把這次已經決定要給其他群組的授權疊到一個人的輸入上；null 是只決定這一個群組。</param>
     public GroupMapImpact(IReadOnlyList<Module> family, long target, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
         IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared,
         IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> onDetails, FieldWritePaths paths,
-        Func<IReadOnlyDictionary<long, PermissionInputs>, IReadOnlyDictionary<long, PermissionInputs>>? accepted = null, bool follow = false)
+        Func<IReadOnlyDictionary<long, PermissionInputs>, IReadOnlyDictionary<long, PermissionInputs>>? accepted = null, bool follow = false, IReadOnlySet<long>? strict = null)
     {
         (_root, _target, _paths) = (family[0], target, paths);
         _family = family.Select(m => (m, AllVisible(m))).ToList();
         _restricted = family.SelectMany(m => m.Blocks).SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
         var alone = OnlyIn(target, family);
         var none = new HashSet<long>();
-        _follow = follow ? (_restricted, _restricted.Intersect(SeenWithoutPricing(alone)).ToHashSet()) : (none, none);
+        var written = _restricted.Except(strict ?? none).ToHashSet();
+        _follow = follow ? (written, written.Intersect(SeenWithoutPricing(alone)).ToHashSet()) : (none, none);
         // 權限來源一樣的人算一次就好
         _people = [alone, .. members.GroupBy(Signature, StringComparer.Ordinal).Select(g => g.First())];
         _before = new(() => _people.Select(p => Of(p, current)).ToList());

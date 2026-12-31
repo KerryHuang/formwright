@@ -1185,7 +1185,7 @@ public sealed class AppUpgrader(
                 if (!fresh && !picked.Contains($"fieldAccess:{a.Field}:{packageGroups.GetValueOrDefault(a.Group)}")) continue;
                 // 預覽之後主檔欄位被刪：解析不到就整筆擋（fail closed），畫面重新預覽
                 if (!masterSeeds.Fields.TryGetValue(a.Field, out var fieldId)) return ServiceResult.Conflict(AppMessages.UpgradeStale, AppMessages.UpgradeStaleCode);
-                if (shares.BaseAccess(fieldId, groupIds[a.Group], a.Access) is { } allowed) declared.Add((fieldId, groupIds[a.Group], allowed, $"fieldAccess:{a.Field}:{groupIds[a.Group]}"));
+                if (shares.Access(fieldId, groupIds[a.Group], a.Access) is { } allowed) declared.Add((fieldId, groupIds[a.Group], allowed, $"fieldAccess:{a.Field}:{groupIds[a.Group]}"));
             }
             if (declared.Count == 0) continue;
             if (plan.TryGetValue(host.Id, out var entry)) entry.Declared.AddRange(declared);

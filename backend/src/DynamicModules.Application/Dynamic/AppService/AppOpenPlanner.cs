@@ -192,7 +192,7 @@ public sealed partial class AppOpenPlanner(
             if (!seeds.Modules.TryGetValue(prefix, out var host) || await modules.GetByIdAsync(host.Id, includeChildren: true, ct) is not { } module) continue;
             var preview = GroupMap.MasterGrantInput.Preview(module, prefix, c.Fields.Where(f => !matched[prefix].ReattachFields.ContainsKey(f.Code)), ids);
             inputs.Add(GroupMap.MasterGrantInput.Of(c, preview, fresh: true, c.Fields.Select(f => TemplateGraph.Qualify(prefix, f.Code)).ToHashSet(StringComparer.Ordinal),
-                name => ids.TryGetValue(name, out var id) ? id : null, _ => true));
+                matched[prefix].ReattachFields.Values, name => ids.TryGetValue(name, out var id) ? id : null, _ => true));
         }
         var created = body.GroupMap.Where(kv => kv.Value.Mode == "create").Select((kv, i) => (kv.Key, Id: -(i + 1L))).ToDictionary(x => x.Key, x => x.Id);
         var groups = GroupMap.MasterGrantGroup.Of(package.Groups,

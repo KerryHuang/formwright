@@ -42,7 +42,7 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
             if (fresh) hosts[$"contribution:{symbol}"] = (c, module.Id);
             else foreach (var f in added) hosts[$"field:{symbol}.{f.Code}"] = (c, module.Id);
             inputs.Add(MasterGrantInput.Of(c, MasterGrantInput.Preview(module, symbol, added, ids), fresh,
-                added.Select(f => TemplateGraph.Qualify(symbol, f.Code)).ToHashSet(StringComparer.Ordinal),
+                added.Select(f => TemplateGraph.Qualify(symbol, f.Code)).ToHashSet(StringComparer.Ordinal), [],
                 // 這次才新增的主檔欄位還對不到（公式引用到的是暫代的負數）
                 name => ids.TryGetValue(name, out var id) && (id > 0 || added.Any(f => $"{symbol}.{f.Code}" == name)) ? id : null,
                 a => fresh || applicable.Contains(ItemId(a, ctx.PackageGroups))));
@@ -72,7 +72,7 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
         foreach (var a in c.FieldAccess)
         {
             if (!fields.TryGetValue(a.Field, out var field) || packageGroups.GetValueOrDefault(a.Group) is not { } group || !plan.Gives(moduleId, group)) continue;
-            var level = plan.BaseAccess(field, group, a.Access);
+            var level = plan.Access(field, group, a.Access);
             if (level == a.Access || list.FindIndex(x => x.GroupId == group && x.Effect == Effect(a.Access)) is not (>= 0 and var at)) continue;
             if (level is { } lowered) list[at] = list[at] with { Effect = Effect(lowered) };
             else list.RemoveAt(at);
@@ -95,7 +95,7 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
                 && masterSeeds.Fields.TryGetValue(a.Field, out var id) && known.Fields.Contains(id);
             if (hit.Decl is null && !c.FieldAccess.Any(Picked)) continue;
             inputs.Add(MasterGrantInput.Of(c, (await modules.GetByIdAsync(host.Id, includeChildren: true, ct))!, hit.Fresh,
-                (hit.Input?.Fields ?? []).Select(f => TemplateGraph.Qualify(symbol, f.Code)).ToHashSet(StringComparer.Ordinal),
+                (hit.Input?.Fields ?? []).Select(f => TemplateGraph.Qualify(symbol, f.Code)).ToHashSet(StringComparer.Ordinal), hit.Input?.ReattachFields.Values ?? [],
                 name => ownFields.TryGetValue(name, out var own) ? own : masterSeeds.Fields.TryGetValue(name, out var id) ? id : null, Picked));
         }
         return await groupMaps.PlanMastersAsync(app, MasterGrantGroup.Of(ctx.New.Groups, code => groupIds.TryGetValue(code, out var id) ? id : null,
