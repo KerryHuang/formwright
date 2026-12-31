@@ -61,7 +61,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         long moduleId, RecordScope scope, int limit, CancellationToken ct)
     {
         var query = db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
-        query = query.WhereInScope(db, scope);
+        query = query.WhereInScope(db, dialect, scope);
         return await query.OrderBy(r => r.Id).Take(limit).ToListAsync(ct);
     }
 
@@ -70,7 +70,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     {
         if (filters.Any(f => f.Values.Count == 0)) return [];
         var query = (filters.Count > 0 ? WhereValuesIn(filters) : db.Set<Record>()).AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
-        query = query.WhereInScope(db, scope);
+        query = query.WhereInScope(db, dialect, scope);
         return await query.OrderBy(r => r.Id).ToListAsync(ct);
     }
 
@@ -82,7 +82,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     {
         if (ids.Count == 0) return new HashSet<long>();
         var query = db.Set<Record>().Where(r => r.ModuleId == moduleId && (includeDeleted || !r.DeleteFlag) && ids.Contains(r.Id));
-        query = query.WhereInScope(db, scope);
+        query = query.WhereInScope(db, dialect, scope);
         return (await query.Select(r => r.Id).ToListAsync(ct)).ToHashSet();
     }
 
@@ -90,7 +90,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     {
         if (ids.Count == 0) return [];
         var query = db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && ids.Contains(r.Id));
-        return await query.WhereInScope(db, scope).ToListAsync(ct);
+        return await query.WhereInScope(db, dialect, scope).ToListAsync(ct);
     }
 
     public async Task<IReadOnlyList<RecordStub>> ListExistingAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct) =>
@@ -103,7 +103,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     {
         if (filters?.Any(f => f.Values.Count == 0) == true || ids is { Count: 0 }) return ([], 0);
         var query = (filters is { Count: > 0 } ? WhereValuesIn(filters) : db.Set<Record>()).Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
-        query = query.WhereInScope(db, scope);
+        query = query.WhereInScope(db, dialect, scope);
         if (keyword is not null) query = query.Where(r => r.Title.Contains(keyword));
         if (ids is not null) query = query.Where(r => ids.Contains(r.Id));
         if (excludeIds is { Count: > 0 }) query = query.Where(r => !excludeIds.Contains(r.Id));
@@ -198,7 +198,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     {
         var query = db.Set<Record>().AsNoTracking().Where(r => !r.DeleteFlag
             && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey));
-        query = query.WhereInScope(db, scope);
+        query = query.WhereInScope(db, dialect, scope);
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(r => r.Id).Skip((page - 1) * size).Take(size).ToListAsync(ct);
         return (items, total);
@@ -213,7 +213,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     {
         var pending = ApprovalInstanceStatus.Pending;
         return await db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag)
-            .WhereInScope(db, scope)
+            .WhereInScope(db, dialect, scope)
             .Select(r => new RecordWithPending(r.Id, r.ValuesJson,
                 db.Set<ApprovalInstance>().Any(i => i.RecordId == r.Id && i.Status == pending)))
             .ToListAsync(ct);
@@ -257,7 +257,7 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         IQueryable<Record> linked, RecordScope scope, Expression<Func<Record, string?>>? keyOf, CancellationToken ct)
     {
         // 範圍述詞放進投影：同一次查詢讀出每列在不在範圍內，範圍外的列只拿來回報 AnyOutside（#539 修正第三輪）
-        var inScope = scope.IsAll ? _ => true : RecordScopeQuery.Predicate(db, scope);
+        var inScope = scope.IsAll ? _ => true : RecordScopeQuery.Predicate(db, dialect, scope);
         var row = inScope.Parameters[0];
         var bindings = new List<MemberBinding>
         {

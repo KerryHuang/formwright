@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Tasks;
+using DynamicModules.Persistence.Dynamic.Dialects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 
@@ -14,7 +15,7 @@ namespace DynamicModules.Persistence.Repositories.Dynamic;
 /// </summary>
 internal static class TaskVisibilityQuery
 {
-    public static IQueryable<TaskItem> Visible(DynamicDbContext db, TaskVisibility v)
+    public static IQueryable<TaskItem> Visible(DynamicDbContext db, ISqlDialect dialect, TaskVisibility v)
     {
         var tasks = db.Set<TaskItem>().AsNoTracking();
         if (v.Admin) return tasks;
@@ -25,7 +26,7 @@ internal static class TaskVisibilityQuery
         var t = participant.Parameters[0];
         Expression body = Expression.OrElse(participant.Body, Inline(subordinate, t));
 
-        var recordClause = RecordClause(db, v);
+        var recordClause = RecordClause(db, dialect, v);
         if (recordClause is not null) body = Expression.OrElse(body, Inline(recordClause, t));
         body = Expression.OrElse(body, ParentClause(db, participant, subordinate, t));
         return tasks.Where(Expression.Lambda<Func<TaskItem, bool>>(body, t));
@@ -52,7 +53,7 @@ internal static class TaskVisibilityQuery
         ReplacingExpressionVisitor.Replace(e.Parameters[0], t, e.Body);
 
     /// <summary>t => EXISTS(記錄 r：r.Id == t.RecordId 且 r 在某個可讀模組的範圍內)；沒有任何可讀模組回 null。</summary>
-    private static Expression<Func<TaskItem, bool>>? RecordClause(DynamicDbContext db, TaskVisibility v)
+    private static Expression<Func<TaskItem, bool>>? RecordClause(DynamicDbContext db, ISqlDialect dialect, TaskVisibility v)
     {
         var r = Expression.Parameter(typeof(Record), "r");
         Expression? inScope = null;
@@ -67,7 +68,7 @@ internal static class TaskVisibilityQuery
         foreach (var scope in v.Modules.Where(m => !m.Records.IsAll))
         {
             var moduleId = scope.ModuleId;
-            var predicate = RecordScopeQuery.Predicate(db, scope.Records);
+            var predicate = RecordScopeQuery.Predicate(db, dialect, scope.Records);
             Expression<Func<Record, bool>> sameModule = x => x.ModuleId == moduleId;
             var p = predicate.Parameters[0];
             Or(Expression.Lambda<Func<Record, bool>>(

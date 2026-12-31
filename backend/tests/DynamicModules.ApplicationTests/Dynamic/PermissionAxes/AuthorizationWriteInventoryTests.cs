@@ -181,6 +181,7 @@ public class AuthorizationWriteInventoryTests
         "DynamicModules.Persistence/Dynamic/Query/ReportQueryBuilder.cs",   // 報表聚合查詢（Record、RecordIndex），只讀
         "DynamicModules.Persistence/Dynamic/Query/ReportSqlSnapshot.cs",    // 報表讀取快照的探測查詢（SQLite），只讀
         "DynamicModules.Persistence/Repositories/Dynamic/RecordRepository.cs", // 以 Dapper 執行記錄清單查詢，只讀
+        "DynamicModules.Persistence/Repositories/Dynamic/RecordScopeQuery.cs", // 明細列的上層鍵轉成 Id（RecordIndex），讓上層條件走主鍵，只讀（vg1 U3）
         "DynamicModules.Persistence/Repositories/Dynamic/RecordPurgeRepository.cs", // 以 Dapper 找早已移除的明細列（Record），只讀；刪除走 EF（v3）
         "DynamicModules.Persistence/Repositories/Dynamic/ReportQueryRepository.cs", // 以 Dapper 執行報表聚合，只讀
         "DynamicModules.Persistence/Repositories/Dynamic/PlanRepository.cs", // 計畫來源的加總與索引核對（Record、RecordIndex），只讀

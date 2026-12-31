@@ -4,11 +4,12 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.Rules;
 using DynamicModules.Domain.Tasks;
+using DynamicModules.Persistence.Dynamic.Dialects;
 using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.Persistence.Repositories.Dynamic;
 
-public class TaskRepository(DynamicDbContext db) : ITaskRepository
+public class TaskRepository(DynamicDbContext db, ISqlDialect dialect) : ITaskRepository
 {
     private static IQueryable<TaskItem> Sorted(IQueryable<TaskItem> q) =>
         q.OrderBy(t => t.DueDate == null).ThenBy(t => t.DueDate).ThenBy(t => t.Id);
@@ -117,11 +118,11 @@ public class TaskRepository(DynamicDbContext db) : ITaskRepository
     }
 
     public Task<List<long>> ListVisibleIdsAsync(TaskVisibility visibility, CancellationToken ct) =>
-        TaskVisibilityQuery.Visible(db, visibility).Select(t => t.Id).OrderBy(id => id).ToListAsync(ct);
+        TaskVisibilityQuery.Visible(db, dialect, visibility).Select(t => t.Id).OrderBy(id => id).ToListAsync(ct);
 
     public Task<List<TaskItem>> ListForReportAsync(TaskVisibility visibility, TaskReportNarrowing narrowing, int take, CancellationToken ct)
     {
-        IQueryable<TaskItem> query = TaskVisibilityQuery.Visible(db, visibility).Include(t => t.Participants);
+        IQueryable<TaskItem> query = TaskVisibilityQuery.Visible(db, dialect, visibility).Include(t => t.Participants);
         if (narrowing.Statuses is { } statuses)
         {
             var list = statuses.ToList();
@@ -147,7 +148,7 @@ public class TaskRepository(DynamicDbContext db) : ITaskRepository
     /// <summary>可見條件＋範圍＋篩選（看板設計 §5.7）。所有範圍都再 AND 可見條件（縱深防禦）。</summary>
     private IQueryable<TaskItem> BoardBase(TaskBoardQuery q)
     {
-        var query = TaskVisibilityQuery.Visible(db, q.Visibility);
+        var query = TaskVisibilityQuery.Visible(db, dialect, q.Visibility);
         if (q.TopLevelOnly) query = query.Where(t => t.ParentTaskId == null);
         var me = q.Visibility.UserId;
         query = q.Scope switch

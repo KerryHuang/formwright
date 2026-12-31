@@ -2,11 +2,12 @@ using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Persistence.Dynamic.Dialects;
 using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.Persistence.Repositories.Dynamic;
 
-public class RecordDeleteBatchRepository(DynamicDbContext db) : IRecordDeleteBatchRepository
+public class RecordDeleteBatchRepository(DynamicDbContext db, ISqlDialect dialect) : IRecordDeleteBatchRepository
 {
     public void Add(RecordDeleteBatch batch) => db.Set<RecordDeleteBatch>().Add(batch);
 
@@ -16,7 +17,7 @@ public class RecordDeleteBatchRepository(DynamicDbContext db) : IRecordDeleteBat
     public async Task<(IReadOnlyList<DeletedBatchRow> Items, int Total)> ListAsync(
         long moduleId, DateTime deletedAfterUtc, RecordScope scope, int page, int size, CancellationToken ct)
     {
-        var roots = db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && r.DeleteFlag).WhereInScope(db, scope);
+        var roots = db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && r.DeleteFlag).WhereInScope(db, dialect, scope);
         var query = db.Set<RecordDeleteBatch>().AsNoTracking()
             .Where(b => b.ModuleId == moduleId && b.Origin == RecordDeleteBatch.UserOrigin && b.ReversedUtc == null && b.RestoredUtc == null
                         && b.DeletedUtc > deletedAfterUtc)
@@ -29,7 +30,7 @@ public class RecordDeleteBatchRepository(DynamicDbContext db) : IRecordDeleteBat
     }
 
     public Task<bool> InScopeAsync(Record record, RecordScope scope, CancellationToken ct) =>
-        db.Set<Record>().AsNoTracking().Where(r => r.Id == record.Id && r.ModuleId == record.ModuleId).WhereInScope(db, scope).AnyAsync(ct);
+        db.Set<Record>().AsNoTracking().Where(r => r.Id == record.Id && r.ModuleId == record.ModuleId).WhereInScope(db, dialect, scope).AnyAsync(ct);
 
     public Task<List<Record>> ListMembersAsync(long batchId, CancellationToken ct) =>
         db.Set<Record>().Where(r => r.DeleteBatchId == batchId).OrderBy(r => r.Id).ToListAsync(ct);
