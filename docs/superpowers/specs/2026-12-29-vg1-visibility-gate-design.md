@@ -185,6 +185,15 @@ public interface IRecordGate
     /// 組訊息用，以手上的記錄定位；範圍外、已刪除、看不到都回 null。明細列一樣適用。
     /// includeDeleted：這次寫入剛軟刪的那筆也算（簽核後盾、佔用守衛要說明的就是這筆刪除），其他地方不傳。
     Task<VisibleRecord?> SeeForMessageAsync(Module module, Record located, CancellationToken ct, bool includeDeleted = false);
+
+    // ── U3 加 ──
+    /// 以 id 進入：先定位（存在、未刪除、模組可讀、是表頭），不看權限，只交出定位；FindAsync 是「看得到這筆」。
+    Task<LocatedRecord?> LocateAsync(long recordId, CancellationToken ct);
+    Task<VisibleRecord?> FindAsync(long recordId, CancellationToken ct);
+    /// 呼叫端已取得的表頭權限（要回 403 的讀取、讀取與列印匯出的交集、簽核臨時讀取）建的視圖。
+    IModuleView With(Module header, EffectivePermissions perms);
+    /// 寫入者剛寫的這筆，組新增、修改的回應；欄位照寫入者的權限遮，不查範圍。
+    VisibleRecord Written(Module header, EffectivePermissions perms, Record record);
 }
 
 public interface IModuleView
@@ -195,6 +204,21 @@ public interface IModuleView
 
     Task<IReadOnlyDictionary<long, RecordLookup>> ByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
     Task<VisibleRows> ByRefAsync(Field refField, long refId, CancellationToken ct);
+
+    // ── U3 加；查詢一律再套上視圖自己的範圍，呼叫端帶什麼範圍都不會變寬 ──
+    Task<VisibleRecord?> ReadAsync(LocatedRecord located, CancellationToken ct);
+    Task<VisibleRecord?> SameVersionAsync(LocatedRecord located, CancellationToken ct);            // 簽核臨時讀取
+    Task<bool> StillReadableAsync(VisibleRecord output, bool sameVersion, CancellationToken ct);   // 組好之後再確認
+    Task<VisibleRecord?> ByHostAsync(string hostKey, CancellationToken ct);
+    Task<VisiblePage> PageAsync(RecordQuery query, CancellationToken ct);
+    Task<VisiblePage> ByRefPageAsync(Field refField, long refId, int page, int size, CancellationToken ct);
+    Task<IReadOnlyList<GroupCount>> GroupCountAsync(RecordQuery query, Field groupBy, CancellationToken ct);
+    Task<RecordSetVersion> VersionAsync(RecordQuery query, CancellationToken ct);
+    Task<bool> InScopeAsync(LocatedRecord located, CancellationToken ct);
+    Task<IReadOnlySet<long>> InScopeIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
+    /// 下一層明細：從上層的視圖往下開，範圍跟著連回根表頭。
+    IModuleView Child(Module child, EffectivePermissions perms);
+    Task<VisibleChildren> ByParentsAsync(IReadOnlyCollection<long> parentIds, CancellationToken ct);
 }
 
 public enum LookupState { Visible, Restricted, Missing }
@@ -202,12 +226,13 @@ public sealed record RecordLookup(LookupState State, VisibleRecord? Record);
 public sealed record VisibleRows(IReadOnlyList<VisibleRecord> Rows, bool AnyOutside);
 ```
 
-- **明細模組由關卡自己往上授權。** `OpenAsync` 以 `DetailChain` 載入到根表頭的各層、逐層授權，範圍取交集，逐層連回未刪除的根表頭。各層模組與權限存在視圖裡，呼叫端讀多筆時重用同一個視圖；U3 的 `RowsScope` 沿用同一份載入結果，不另外找上層。
+- **明細模組由關卡自己往上授權。** `OpenAsync` 以 `DetailChain` 載入到根表頭的各層、逐層授權，範圍取交集，逐層連回未刪除的根表頭。各層模組與權限存在視圖裡，呼叫端讀多筆時重用同一個視圖。還沒搬進關卡的讀取（查表、預設值鏈、報表、參照下拉）用同一份 `DetailChain.AuthorizedAsync`，拿到各層權限與列的範圍（`DetailAccess`）。
 - 每個讀取方法用既有的帶範圍查詢，一次拿到範圍與值。
 - **`ByRefAsync` 不能拿來探測。** 參照欄位對讀者隱藏、停用或不屬於這個模組時，當成「有列在範圍外」、不回任何列。唯一例外是明細指向表頭的關係欄位，那是結構不是資料。
 - **`AnyOutside` 要從嚴處理**：呼叫端當成讀不到，不能當成正常的零筆。
 - 模組狀態照現行規則：`Closed` 可讀，新增挑選與轉換另由可寫性限制；`Draft`、`Inactive` 與沒有 Read 都回 null。
-- 以 id 進入的 `FindAsync` 到 U3 搬 `RecordReadGate` 時才加。
+- **`With` 不能拿來讀明細。** 直接傳明細模組進去範圍是空的，一筆都讀不到；明細只能從表頭的視圖用 `Child` 往下開。
+- **原始記錄出口 `SourceRow`（U3 的過渡）。** 參照標題（U4）、到期標示與簽核（U5）等元件還收整筆 `Record`。`VisibleRecord` 與 `LocatedRecord` 用 internal 的 `SourceRow` 交給它們，能用的檔案列在測試專案的 `record-source-rows.txt`，只減不增；U4、U5 把元件改成收 `VisibleRecord` 之後刪列。
 
 ### 5.3 看得到的記錄與值
 
@@ -389,7 +414,7 @@ VG-A1 的清單單位是入口型別，VG-A2 是檔案，兩份分開管。`exec
 ### 7.7 子表與根表頭（#547）
 
 - **轉換的兩個查詢**（#547-1）：見 7.2，和開放轉單同在 U1。
-- **`RowsScope`**（#547-2）：明細模組一律逐層連回未刪除的根表頭，範圍不限時也一樣。`RowsScope` 現在是同步方法、只拿到目標模組，做不到；改成接收關卡已載入的 `DetailChain`，由呼叫端或關卡提供。只把 `ThroughParent` 換成 `UnderParent` 只能保證上一層存在，不夠。非明細的表頭照舊，範圍不限就不查。
+- **明細列的範圍**（#547-2）：明細模組一律逐層連回未刪除的根表頭，範圍不限時也一樣。原本的 `RowsScope` 是同步方法、只拿到目標模組，做不到，拆成兩個：`DetailAccess.Rows`（`DetailChain.AuthorizedAsync` 載入各層並逐層授權後的列範圍）給可能遇到明細的查表、預設值鏈、報表；`HeaderScope` 給入口已擋明細的地方，誤傳明細時是空範圍。`ThroughParent` 已刪除。非明細的表頭照舊，範圍不限就不查。任一層上層模組停用或還是草稿時，明細也讀不到，和關卡一致。範圍只看建立者時，`DetailAccess.Rows` 與報表子模組另外要求列自己的建立者也符合：正式寫入的明細沿用表頭的建立者，兩者只在舊資料不同（參照欄位後來才改成明細關係），而這些路徑原本就比對列自己的建立者，連回表頭不能反而放寬。從單據往下讀明細照舊只看表頭。
 - **報表目錄**（#547-3）：`GetReportCatalogHandler` 對明細目標改用 `ReportModuleLoader` 的授權方式，經根表頭逐層授權。
 - **手選**（#547-4）：見 7.3。
 
@@ -571,6 +596,8 @@ VG-06、VG-07、VG-39、VG-42、VG-44、VG-45、VG-53、VG-77、VG-78、VG-82、
 - **還是逐列查的**：子表逐列各自授權與查詢、讀單據時補連動選項逐列判斷「補了會不會建出東西」（每列 3 次查詢；這兩項在這一段之前就這樣）、執行轉換時逐列讀來源列、手填履約時逐列查 `via` 記錄的範圍。
 - 訊息只在被擋時才組，正常寫入不增加查詢。
 - `RowsScope` 改成逐層連回根表頭，會讓範圍不限的明細查詢多出 `EXISTS`。U3 要在 PostgreSQL 印出三層範圍條件與投影查詢的執行計畫，確認沒有對整張表掃描，結果寫進交付說明。
+  - **實測**（2026-12-31，`RecordScopePlanTests`，表頭 2 萬、明細 4 萬、子表 8 萬筆）：原本的條件拿索引鍵去比「上層模組全部記錄的 Id 文字」，沒有索引可用，讀 25 個上層的子表要 412 ms、碰 28 萬列。改成先把索引鍵轉成 Id 再走記錄表主鍵，同時保留逐字比對（鍵補零、不是數字時照樣不成立），降到 1.5 ms、碰 401 列，全部走索引。四種讀法、兩種範圍都碰不到 2000 列，寫成測試上限。
+  - 報表、清單、看板的 raw SQL（`ScopeSql`）維持原寫法：清單與看板的目標是表頭，沒有上層條件；報表的明細目標本來就要讀整個模組。
 - U3 對單筆（含兩種明細）、清單 50 筆、匯出，記下改動前後的 SQL 次數並寫成測試上限。增減目前沒有實測。
 
 ## 11. 要同步的文件
@@ -613,7 +640,7 @@ VG-06、VG-07、VG-39、VG-42、VG-44、VG-45、VG-53、VG-77、VG-78、VG-82、
 | T-11 | 手動動作先判記錄再查事件，看不到回 404 | 事件代碼不能拿來探測 id |
 | T-12 | 讀者無法判斷條件時，人工輸入一律拒絕；系統寫入照真實值 | 成敗差異就能反推條件，V1、V2 沒有涵蓋這裡 |
 | T-13 | 手選只檢查和保存值不同的值 | 看不到條件的人仍要能改其他欄位；請求自稱的先前值不可信 |
-| T-14 | `RowsScope` 改收 `DetailChain`，不逐處補條件 | 同步方法找不到根表頭；多數路徑走不到子表 |
+| T-14 | `RowsScope` 拆成 `DetailAccess.Rows`（明細）與 `HeaderScope`（只給表頭，遇到明細是空範圍），不逐處補條件 | 同步方法找不到根表頭；多數路徑走不到子表，走不到的地方誤用時要擋下而不是放行 |
 | T-15 | 讀者與執行端的分類由 U0 逐檔判定 | 草案的分類是人工歸類，已過時 |
 | T-16 | #547-1 提前到 U1 | 開放轉單會讓更多人走到那段查詢 |
 | T-17 | 揭露數字只能從 `VisibleRecord` 發出 | 欄位看得到不代表那筆記錄看得到 |
@@ -624,6 +651,7 @@ VG-06、VG-07、VG-39、VG-42、VG-44、VG-45、VG-53、VG-77、VG-78、VG-82、
 | T-22 | 授權快取放在逐列條件的判斷裡，不放進權限守衛 | 守衛的結果含凍結與鎖定，會隨同一請求內的寫入改變；放在讀取用的判斷裡影響最小 |
 | T-23 | 日誌多記一個資料版本，寫入與回滾都加一；記錄值快取看它，授權快取看請求 | 兩份快取失效的時機不同；綁在一起會讓每次寫入後重算授權 |
 | T-24 | 轉換送出期間改過數量的列不套用回來的錯誤，不鎖輸入 | 使用者可以繼續改，又不會看到講舊數量的錯誤 |
+| T-25 | U3 不改參照標題、到期標示等元件，用列管的 `SourceRow` 出口接上 | 它們分屬 U4、U5，還有別的呼叫端；一起改會讓一個單元跨三段。出口的使用檔只減不增，架構測試擋新的 |
 
 ## 13. 開關組合
 
