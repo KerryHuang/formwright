@@ -626,7 +626,7 @@ pkg1c 實作補記（2026-11-22）：
   - **先開哪一個積木包會影響貢獻金額欄位的結果**（主控裁決待確認）：同一個客戶群組對應到 A（新增合約金額，讀取與價格只及本人）與 B（讀取與價格及全部）。先開 A，B 會讓合約金額從本人擴大到全部，B 整組不給；先開 B，群組已有全部範圍，A 的合約金額一給就超出 A 的宣告，A 整組不給。兩種順序都只會少給並列出原因，先不改行為。
   - **群組 id 的順序會影響金額欄位給不給得了**（已知限制，主控裁決待確認）：「多得」是拿每個群組自己的宣告比，一個群組給價格、另一個給讀取，合起來才看得到金額時，只給 id 較小的那個。先給的那個若之後自己也給不了（另一個群組的限制因整組不給而沒寫），被它擋下的不會回頭重試，兩個都不給；換另一種 id 順序就給得了一個。例：甲宣告讀取全部、金額唯讀，乙宣告修改本人與價格全部，有人同時屬於兩者，乙的 id 較小時兩個都不給。只會少給並列出原因，由 `MasterGrantInvariantTests` 分開計數，先不改行為。
   - **已知限制：主檔與積木包同一次更新**：積木包的預覽用更新前的主檔算，套用時主檔已經更新。主檔新版這次加了金額欄位、或改了會影響遮罩的設定時，實際給的可能比預覽列的少，以結果畫面為準。要在預覽先算出主檔更新後的樣子，得先比完主檔、再把勾選的新增與修改套到模組副本上，另開票處理。
-- **新的 `impacts`**（不擋、只說明，T34，主控已定，可推翻）：`[{ code, count?, detail? }]`，畫面在項目下方一行字。代碼：`recordsInState`（新版移除、改成唯讀、或加上需簽核而變成鎖定的狀態上有 N 筆記錄）、`inFlightApprovals`（套用會產生新版本，N 張簽核中的單照原版本走完）、`futureOnly`（事件、檢查、轉換、任務規則只影響之後）、`enablesTasks`（會自動啟用模組的任務）、`autoFilterable`（檢查會自動開欄位的可篩選）、`stateReferenceMoved`（這一項改看新狀態，`detail` 附舊、新狀態，Q26）、`retiredStateReachable`（新版移除的狀態仍可進入，Q26）、`integrationItemsRetired`（新宣告拿掉的事件與檢查，套用時停用，`detail` 是代碼，pkg1d2 審查 S7）。
+- **新的 `impacts`**（不擋、只說明，T34，主控已定，可推翻）：`[{ code, count?, detail? }]`，畫面在項目下方一行字。代碼：`recordsInState`（新版移除、改成唯讀、或加上需簽核而變成鎖定的狀態上有 N 筆記錄）、`inFlightApprovals`（套用會產生新版本，N 張簽核中的單照原版本走完）、`futureOnly`（事件、檢查、轉換、任務規則只影響之後）、`enablesTasks`（會自動啟用模組的任務）、`autoFilterable`（檢查會自動開欄位的可篩選）、`stateReferenceMoved`（這一項改看新狀態，`detail` 附舊、新狀態，Q26）、`retiredStateReachable`（新版移除的狀態仍可進入，Q26）、`integrationItemsRetired`（新宣告拿掉的事件與檢查，套用時停用，`detail` 是代碼，pkg1d2 審查 S7）、`excludedFromAi`（新增的履約欄位會跟著同來源的既有欄位標成「不提供給 AI 工具」，ac2r 設計 §18）。
 - §8.1 的 `blockers` 在 pkg1d2 合併後只剩 `closed`、`exportFailed`、`invalidPackage`、`requiresUpdate`、`requiresApp`、`hostTaken`。
 
 #### 9.6.5 Demo 種子（§11.2 增補）
