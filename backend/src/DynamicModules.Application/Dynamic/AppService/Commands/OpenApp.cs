@@ -345,9 +345,9 @@ public class AppOpener(
                 var rows = await permissions.LoadModuleRowsAsync(module, ct);
                 var access = rows.FieldPermissions.ToList();
                 // 多個套件群組映射到同一個群組時，同一個欄位取最嚴的限制（Hidden 優先於 ReadOnly），不是最後一筆覆蓋（審查必修 8）
-                foreach (var g in c.FieldAccess.Where(a => ownNames.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var group) && shares.Gives(module.Id, group) && ids.FieldIds.ContainsKey(a.Field))
+                foreach (var g in c.FieldAccess.Where(a => ownNames.Contains(a.Field) && groupIds.ContainsKey(a.Group) && ids.FieldIds.ContainsKey(a.Field))
                              .GroupBy(a => (FieldId: ids.FieldIds[a.Field], GroupId: groupIds[a.Group])))
-                    // 接回的欄位上套不到宣告級別的，寫規劃後的級別；既有的限制照舊取最嚴
+                    // 寫規劃後的級別：接回的欄位可能降級或不寫，真正新建的一律照宣告（整組不給時也寫）；既有的限制照舊取最嚴
                     if (shares.Access(g.Key.FieldId, g.Key.GroupId, MasterFieldRestrictions.Strictest(g.Select(a => a.Access))) is { } allowed)
                         MasterFieldRestrictions.Tighten(access, g.Key.FieldId, g.Key.GroupId, [allowed]);
                 await permissions.ReplaceModuleRowsAsync(module, rows with { FieldPermissions = access }, ct);

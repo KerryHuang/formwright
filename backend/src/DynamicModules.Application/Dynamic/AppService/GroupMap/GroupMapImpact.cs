@@ -60,8 +60,9 @@ internal sealed class GroupMapImpact
     private readonly long _target;
     private readonly FieldWritePaths _paths;
     private readonly HashSet<long> _restricted;
-    /// <summary>不比「多得」的貢獻欄位：<c>Written</c> 是全部（扣掉 strict），<c>Seen</c> 不含金額（沒有價格權就看不到的）。沒有要放行時是空的。</summary>
+    /// <summary>不比「多得」的貢獻欄位：<c>Written</c> 是全部（扣掉 <see cref="_unmet"/> 的），<c>Seen</c> 不含金額（沒有價格權就看不到的）。沒有要放行時是空的。</summary>
     private readonly (IReadOnlySet<long> Written, IReadOnlySet<long> Seen) _follow;
+    private readonly IReadOnlyList<(long FieldId, long GroupId, FieldAccess Want)> _unmet;
     private readonly List<(Module Module, RollupSourceMask Mask)> _family;
     private readonly List<IReadOnlyDictionary<long, PermissionInputs>> _people;
     /// <summary>同一批人，疊上這次已經決定要給其他群組的授權；只調整一個群組時就是 <see cref="_people"/>。</summary>
@@ -79,19 +80,21 @@ internal sealed class GroupMapImpact
     /// <param name="paths">設定成唯讀仍寫得進去的欄位。</param>
     /// <param name="follow">開啟與更新：貢獻欄位跟著群組在主檔上的讀取與修改範圍走（共用主檔設計 §6 的聯集），不算多得，金額看得到的範圍照樣比（#570）；
     /// 否則兩個積木包對應到同一個群組時，後開的那個永遠給不了。金額不放行，所以有貢獻金額欄位時，給不給得了仍受開啟順序影響（主控裁決待確認）。</param>
-    /// <param name="strict">貢獻欄位裡仍要比「多得」的：同一次有群組的限制套不上（<see cref="GroupMapPlanner"/> 的 HeldBack），不能照上面那樣放行。</param>
+    /// <param name="unmet">同一次決定的群組裡套不上的限制（<see cref="GroupMapPlanner"/> 的 Unmet）：這些欄位照比「多得」，不照上面那樣放行；
+    /// 而且對屬於那個群組的人，套件宣告不算有給他那個欄位（要隱藏的不能看也不能改，要唯讀的不能改）。</param>
     /// <param name="accepted">把這次已經決定要給其他群組的授權疊到一個人的輸入上；null 是只決定這一個群組。</param>
     public GroupMapImpact(IReadOnlyList<Module> family, long target, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
         IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared,
         IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> onDetails, FieldWritePaths paths,
-        Func<IReadOnlyDictionary<long, PermissionInputs>, IReadOnlyDictionary<long, PermissionInputs>>? accepted = null, bool follow = false, IReadOnlySet<long>? strict = null)
+        Func<IReadOnlyDictionary<long, PermissionInputs>, IReadOnlyDictionary<long, PermissionInputs>>? accepted = null, bool follow = false,
+        IReadOnlyList<(long FieldId, long GroupId, FieldAccess Want)>? unmet = null)
     {
-        (_root, _target, _paths) = (family[0], target, paths);
+        (_root, _target, _paths, _unmet) = (family[0], target, paths, unmet ?? []);
         _family = family.Select(m => (m, AllVisible(m))).ToList();
         _restricted = family.SelectMany(m => m.Blocks).SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
         var alone = OnlyIn(target, family);
         var none = new HashSet<long>();
-        var written = _restricted.Except(strict ?? none).ToHashSet();
+        var written = _restricted.Except(_unmet.Select(u => u.FieldId)).ToHashSet();
         _follow = follow ? (written, written.Intersect(SeenWithoutPricing(alone)).ToHashSet()) : (none, none);
         // 權限來源一樣的人算一次就好
         _people = [alone, .. members.GroupBy(Signature, StringComparer.Ordinal).Select(g => g.First())];
@@ -131,11 +134,22 @@ internal sealed class GroupMapImpact
     /// 限定可見的欄位例外：套件替能新增的群組寫了可見列，就是要讓他看見。
     /// </summary>
     public bool Exceeds(IReadOnlyDictionary<long, TargetGrants> after) =>
-        _now.Zip(_held.Value).Any(p => Of(p.First, after) is var now
-            && (!Within(now.Actions, p.Second.Actions, _declared.Value.Actions)
-                || !WrittenWithin(Except(now.Written, _follow.Written), p.Second.Written, _declared.Value.Written)
-                || !Within(ByField(Except(now.Seen, _follow.Seen)), ByField(p.Second.Seen), ByField(_declared.Value.Seen))
-                || !Within(ByField(Except(now.Seen, _follow.Seen), OnRecords), ByField(p.Second.Seen, OnRecords), ByField(_declared.Value.Seen, DeclaredOnRecords))));
+        _now.Zip(_held.Value).Any(p => Of(p.First, after) is var now && DeclaredFor(p.First) is var declared
+            && (!Within(now.Actions, p.Second.Actions, declared.Actions)
+                || !WrittenWithin(Except(now.Written, _follow.Written), p.Second.Written, declared.Written)
+                || !Within(ByField(Except(now.Seen, _follow.Seen)), ByField(p.Second.Seen), ByField(declared.Seen))
+                || !Within(ByField(Except(now.Seen, _follow.Seen), OnRecords), ByField(p.Second.Seen, OnRecords), ByField(declared.Seen, DeclaredOnRecords))));
+
+    /// <summary>套件宣告給這個人的：他所屬的群組有限制套不上時，扣掉套件本來要對他限制的。只看這個人的群組，不相干的人照原本的宣告比。</summary>
+    private Access DeclaredFor(IReadOnlyDictionary<long, PermissionInputs> person)
+    {
+        var mine = _unmet.Where(u => person[_root.Id].GroupIds.Contains(u.GroupId)).ToList();
+        return mine.Count == 0 ? _declared.Value : _declared.Value with
+        {
+            Seen = Except(_declared.Value.Seen, mine.Where(u => u.Want == FieldAccess.Hidden).Select(u => u.FieldId).ToHashSet()),
+            Written = Except(_declared.Value.Written, mine.Select(u => u.FieldId).ToHashSet())
+        };
+    }
 
     /// <summary>一個人的有效權限：每個動作的範圍、每個動作看得到的欄位、新增與修改時寫得進去的欄位（<see cref="Writable"/>）、
     /// 輪到他簽核時欄位權限上可以改的關卡欄位（不論有沒有新增、修改權）。</summary>

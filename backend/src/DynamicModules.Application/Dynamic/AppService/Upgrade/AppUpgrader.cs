@@ -1143,7 +1143,8 @@ public sealed class AppUpgrader(
                 }
             }
             module.TouchVersion(user.UserId, time.Now);
-            var access = c.FieldAccess.Where(a => names.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var id) && shares.Gives(module.Id, id))
+            // 新欄位的限制整組不給時也照寫，寫不寫由規劃決定
+            var access = c.FieldAccess.Where(a => names.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var id) && shares.Access(s.Fields[a.Field], id, a.Access) is not null)
                 .GroupBy(a => (Field: s.Fields[a.Field], Group: groupIds[a.Group])).ToList();
             if (access.Count > 0)
             {

@@ -62,16 +62,16 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
             new Known(seeds.Modules.Values.Select(m => m.Id).ToHashSet(), seeds.Fields.Values.ToHashSet()));
     }
 
-    /// <summary>項目附帶的權限只列真的會寫的：整組不給的群組拿掉，新貢獻的基本欄位收緊換成實際套得上的級別。選項範圍不在這裡決定，照列。</summary>
+    /// <summary>項目附帶的權限只列真的會寫的：整組不給的群組拿掉給的權限，欄位限制換成實際套得上的級別（新欄位的整組不給時也照寫）。選項範圍不在這裡決定，照列。</summary>
     private static List<AttachedPermission> Given(UpgradeItemResponse item, AppContribution c, long moduleId, MasterGrantPlan plan,
         IReadOnlyDictionary<string, long> fields, IReadOnlyDictionary<string, long?> packageGroups)
     {
-        var list = item.AttachedPermissions.Where(a => a.Effect == "optionScope" || plan.Gives(moduleId, a.GroupId)).ToList();
+        var list = item.AttachedPermissions.Where(a => !a.Grants || plan.Gives(moduleId, a.GroupId)).ToList();
         if (!item.Id.StartsWith("contribution:", StringComparison.Ordinal)) return list;
         static string Effect(FieldAccess access) => access == FieldAccess.Hidden ? "hidden" : "readOnly";
         foreach (var a in c.FieldAccess)
         {
-            if (!fields.TryGetValue(a.Field, out var field) || packageGroups.GetValueOrDefault(a.Group) is not { } group || !plan.Gives(moduleId, group)) continue;
+            if (!fields.TryGetValue(a.Field, out var field) || packageGroups.GetValueOrDefault(a.Group) is not { } group) continue;
             var level = plan.Access(field, group, a.Access);
             if (level == a.Access || list.FindIndex(x => x.GroupId == group && x.Effect == Effect(a.Access)) is not (>= 0 and var at)) continue;
             if (level is { } lowered) list[at] = list[at] with { Effect = Effect(lowered) };

@@ -184,7 +184,14 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
             .Select(a => (Group: a.GetProperty("groupId").GetInt64(), Effect: a.GetProperty("effect").GetString()!, Scope: a.TryGetProperty("scope", out var scope) ? scope.GetString() : null))
             .Where(a => a.Effect != "visible" || extraField is not null)
             .Select(a => $"{a.Group}:{(a.Effect is "hidden" or "readOnly" ? $"phone:{a.Effect}" : a.Effect == "visible" ? a.Effect : $"{a.Effect}:{a.Scope}")}".ToLowerInvariant());
-        shown.Should().BeEquivalentTo(SourcesOfGi().Select(x => x.ToLowerInvariant()));
+        // 附帶權限不寫是哪個欄位；對自己貢獻欄位的限制記在權限頁，不是來源記錄
+        var own = _rig.Db(db =>
+        {
+            var app = db.Set<App>().AsNoTracking().Single(a => a.Key == "gi").Id;
+            var fields = db.Set<AppField>().AsNoTracking().Where(f => f.AppId == app && f.Name.StartsWith("bp/")).Select(f => f.FieldId).ToList();
+            return db.Set<FieldPermission>().AsNoTracking().Where(p => fields.Contains(p.FieldId)).ToList().Select(p => $"{p.GroupId}:phone:{p.Access}").ToList();
+        });
+        shown.Should().BeEquivalentTo(SourcesOfGi().Concat(own).Select(x => x.ToLowerInvariant()));
         return (NotApplied(next), NotApplied(done));
     }
 
@@ -558,6 +565,14 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         return (ids, record);
     }
 
+    /// <summary>最近一次 <see cref="ReopenAsync"/> 列出的欄位名稱（群組:欄位）。</summary>
+    private List<string> _fieldsNotApplied = [];
+
+    private static List<string> FieldsNotApplied(JsonElement e) => e.GetProperty("masterNotApplied").EnumerateArray()
+        .Where(n => n.GetProperty("item").GetProperty("kind").GetString() == "field")
+        .Select(n => $"{n.GetProperty("groupName").GetProperty("zh-TW").GetString()}:{n.GetProperty("item").GetProperty("name").GetProperty("zh-TW").GetString()}")
+        .Order(StringComparer.Ordinal).ToList();
+
     /// <summary>重新開啟 gi；預覽與實際結果列出的要相同，成本要是接回的那一個。</summary>
     private async Task<List<string>> ReopenAsync(long cost, params (string Code, long Group)[] map)
     {
@@ -566,8 +581,11 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         var opened = await _rig.OpenAsync("gi", Body(map));
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync() + _rig.LastError());
         _rig.FieldId("gi", "bp/partner.cost").Should().Be(cost, "接回同一個欄位");
-        var applied = NotApplied(await JsonOf(opened));
-        NotApplied(await JsonOf(preview)).Should().Equal(applied);
+        var (shown, done) = (await JsonOf(preview), await JsonOf(opened));
+        var applied = NotApplied(done);
+        NotApplied(shown).Should().Equal(applied);
+        _fieldsNotApplied = FieldsNotApplied(done);
+        FieldsNotApplied(shown).Should().Equal(_fieldsNotApplied);
         return applied;
     }
 
@@ -805,7 +823,8 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
     }
 
     /// <summary>
-    /// 管理員早就讓 reads 看得到成本：既有的可見列不動、不列。這時連 hides 的讀取也不能給，否則 p01 會看到別人記錄的成本；和 id 順序無關。
+    /// 管理員早就讓 reads 看得到成本：既有的可見列不動、不列。這時連 hides 的讀取也不能給，否則 p01 會看到別人記錄的成本；reads 的讀取本人也不能給，
+    /// 否則 p01 會看到自己記錄的成本，而套件要對 hides 的成員隱藏它。和 id 順序無關。
     /// </summary>
     [Theory]
     [InlineData(true, "readOnly")]
@@ -824,10 +843,114 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         var applied = await ReopenAsync(cost, ("s", hides), ("s2", reads));
 
         using var all = new AssertionScope();
-        applied.Should().Equal("hides:access:all:fieldExposed", "hides:field:hidden:wouldTighten");
+        applied.Should().Equal("hides:access:all:fieldExposed", "hides:field:hidden:wouldTighten", "reads:access:own:wouldExceed");
         (await SeesAsync("p01", record, $"f_{cost}")).Should().BeFalse();
         (await ChangesAsync("p01", record, cost)).Should().BeFalse();
         _rig.Db(db => db.Set<FieldGrant>().AsNoTracking().Where(g => g.FieldId == cost).Select(g => g.GroupId).ToList()).Should().BeEquivalentTo([viewer, reads]);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>
+    /// 可見列來自不在這次對應裡的 viewer：p01 三組都在，原本只看得到（<paramref name="edits"/> 時也改得了）自己記錄的成本。hides 的隱藏套不上，
+    /// 所以 hides、reads 的讀取全部都不能給 p01 別人記錄的成本；原本有的不能少。
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task I570_SightFromAGroupOutsideTheMap_IsNotWidenedByAnyMappedGroup(bool hidesFirst, bool edits)
+    {
+        await MasterAsync();
+        var ((hides, reads), viewer) = (TwoGroups(hidesFirst), AddGroup("viewer"));
+        AddUser("p01", viewer, hides, reads);
+        await GrantAsync(viewer, edits ? "read:own,edit:own" : "read:own");
+        var (cost, foreign) = await OrphanedCostAsync(
+            Package("gi", "1.0.0", Cost, ("s", "read", "all", "cost:hidden"), ("s2", edits ? "read+edit" : "read", "all", null)), viewer);
+        var mine = await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+            { [_rig.FieldKey("bp", "partner.name")] = "乙公司", [_rig.FieldKey("bp", "partner.phone")] = "02-1234-5678", [$"f_{cost}"] = "100" });
+        OwnedBy("p01", mine);
+        (await SeesAsync("p01", mine, $"f_{cost}")).Should().BeTrue();
+
+        var applied = await ReopenAsync(cost, ("s", hides), ("s2", reads));
+
+        using var all = new AssertionScope();
+        applied.Should().Equal("hides:access:all:fieldExposed", "hides:field:hidden:wouldTighten", "reads:access:all:wouldExceed");
+        (await SeesAsync("p01", foreign, $"f_{cost}")).Should().BeFalse();
+        (await ChangesAsync("p01", foreign, cost)).Should().BeFalse();
+        (await SeesAsync("p01", mine, $"f_{cost}")).Should().BeTrue("原本就看得到");
+        (await ChangesAsync("p01", mine, cost)).Should().Be(edits);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>reads 早就有可見列、原本沒有讀取，套件給它讀取全部：p01 也在 hides，不能因此看到成本。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task I570_ReadForAGroupThatAlreadyHasSight_IsNotGiven_WhenAMemberShouldNotSeeTheField(bool hidesFirst)
+    {
+        await MasterAsync();
+        var ((hides, reads), viewer) = (TwoGroups(hidesFirst), AddGroup("viewer"));
+        AddUser("q01", hides, viewer);
+        AddUser("p01", hides, reads);
+        await GrantAsync(viewer, "read:all");
+        var (cost, record) = await OrphanedCostAsync(Package("gi", "1.0.0", Cost, ("s", "read", "all", "cost:hidden"), ("s2", "read", "all", null)), viewer, reads);
+
+        var applied = await ReopenAsync(cost, ("s", hides), ("s2", reads));
+
+        using var all = new AssertionScope();
+        applied.Should().Equal("hides:access:all:fieldExposed", "hides:field:hidden:wouldTighten", "reads:access:all:wouldExceed");
+        (await SeesAsync("p01", record, $"f_{cost}")).Should().BeFalse();
+        (await SeesAsync("q01", record, $"f_{cost}")).Should().BeTrue("原本就看得到");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>對照：r01 只在 reads 與 viewer，和 hides 套不上的限制無關，套件給 reads 的照給。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task I570_AMemberOutsideTheRestrictedGroup_DoesNotHoldBackTheOtherGroup(bool hidesFirst)
+    {
+        await MasterAsync();
+        var ((hides, reads), viewer) = (TwoGroups(hidesFirst), AddGroup("viewer"));
+        AddUser("q01", hides, viewer);
+        AddUser("r01", reads, viewer);
+        await GrantAsync(viewer, "read:own");
+        var (cost, record) = await OrphanedCostAsync(Package("gi", "1.0.0", Cost, ("s", "read", "all", "cost:hidden"), ("s2", "read", "all", null)), viewer);
+        (await SeesAsync("r01", record, $"f_{cost}")).Should().BeFalse();
+
+        var applied = await ReopenAsync(cost, ("s", hides), ("s2", reads));
+
+        using var all = new AssertionScope();
+        applied.Should().Equal("hides:access:all:fieldExposed", "hides:field:hidden:wouldTighten", "reads:field:visible:fieldExposed");
+        (await SeesAsync("r01", record, $"f_{cost}")).Should().BeTrue("套件給 reads 讀取全部、不限制成本");
+        (await SeesAsync("q01", record, $"f_{cost}")).Should().BeFalse();
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>套不上的是唯讀：套件本來就讓 hides 的成員看得到，只是不能改。reads 只給讀取照給；連修改都要給時 reads 整組不給。</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task I570_AnUnmetReadOnlyRestriction_StillAllowsSeeingButNotEditing(bool hidesFirst, bool edits)
+    {
+        await MasterAsync();
+        var ((hides, reads), viewer) = (TwoGroups(hidesFirst), AddGroup("viewer"));
+        AddUser("q01", hides, viewer);
+        AddUser("p01", hides, reads);
+        await GrantAsync(viewer, "read:all,edit:all");
+        var (cost, record) = await OrphanedCostAsync(
+            Package("gi", "1.0.0", Cost, ("s", "read", "all", "cost:readOnly"), ("s2", edits ? "read+edit" : "read", "all", null)), viewer, reads);
+
+        var applied = await ReopenAsync(cost, ("s", hides), ("s2", reads));
+
+        using var all = new AssertionScope();
+        applied.Should().Equal(["hides:field:readOnly:wouldTighten", "hides:field:visible:fieldExposed", .. edits ? new[] { "reads:access:all:wouldExceed" } : []]);
+        (await SeesAsync("p01", record, $"f_{cost}")).Should().BeTrue("套件讓 hides 唯讀地看得到");
+        (await ChangesAsync("p01", record, cost)).Should().BeFalse();
+        (await ChangesAsync("q01", record, cost)).Should().BeTrue("原本就改得了");
         await _rig.AssertIntegrityAsync();
     }
 
@@ -853,6 +976,48 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         await _rig.AssertIntegrityAsync();
     }
 
+    /// <summary>
+    /// hides 整組不給，但對真正新建欄位的限制照寫：新欄位原本沒有人看得到，不會收走誰的；不寫的話，同屬 reads 的 p01 會得到套件要對他限制的。
+    /// 已經寫的限制不列成沒套用，只屬於 reads 的 r01 照常看得到、改得了。
+    /// </summary>
+    [Theory]
+    [InlineData("open", true, "hidden")]
+    [InlineData("open", true, "readOnly")]
+    [InlineData("open", false, "hidden")]
+    [InlineData("open", false, "readOnly")]
+    [InlineData("upgrade", true, "hidden")]
+    [InlineData("upgrade", true, "readOnly")]
+    [InlineData("upgrade", false, "hidden")]
+    [InlineData("upgrade", false, "readOnly")]
+    public async Task I570_AGroupRefusedAltogether_StillRestrictsABrandNewField(string path, bool hidesFirst, string want)
+    {
+        await MasterAsync();
+        // 修改來自不在對應裡的 editor：reads 自己給修改的話，p01 會因為既有的價格權多得金額的修改，reads 也就整組不給
+        var ((hides, reads), editor) = (TwoGroups(hidesFirst), AddGroup("editor"));
+        AddUser("p01", hides, reads, editor);
+        AddUser("r01", reads, editor);
+        await GrantAsync(hides, "read:own,pricing:all");
+        await GrantAsync(editor, "read:own,edit:own");
+
+        var (preview, applied) = await GiveAsync(path, [("s", hides), ("s2", reads)], Cost, ("s", "read", "all", $"cost:{want}"), ("s2", "read", "own", null));
+
+        using var all = new AssertionScope();
+        applied.Should().Equal("hides:access:all:wouldExceed");
+        preview.Should().Equal(applied);
+        var cost = _rig.FieldId("gi", "bp/partner.cost");
+        AccessOf(cost, hides).Should().Be(want == "hidden" ? FieldAccess.Hidden : FieldAccess.ReadOnly);
+        foreach (var user in new[] { "p01", "r01" })
+        {
+            var record = await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+                { [_rig.FieldKey("bp", "partner.name")] = "甲公司", [_rig.FieldKey("bp", "partner.phone")] = "02-1234-5678", [$"f_{cost}"] = "100" });
+            OwnedBy(user, record);
+            (await SeesAsync(user, record, _rig.FieldKey("bp", "partner.name"))).Should().BeTrue(user);
+            (await SeesAsync(user, record, $"f_{cost}")).Should().Be(user == "r01" || want == "readOnly", user);
+            (await ChangesAsync(user, record, cost)).Should().Be(user == "r01", user);
+        }
+        await _rig.AssertIntegrityAsync();
+    }
+
     /// <summary>成本沒開放，引用它的公式（直接、經另一個公式）也跟著看不到：一起列出。公式是這次才新增的，預覽時還沒有 id。</summary>
     [Fact]
     public async Task I570_FormulasThatNeedAHeldBackField_AreListedToo()
@@ -873,8 +1038,13 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         var applied = await ReopenAsync(ids[0], ("s", hides), ("s2", reads));
 
         applied.Should().Equal("hides:field:hidden:wouldTighten", "reads:field:visible:fieldExposed", "reads:field:visible:fieldExposed", "reads:field:visible:fieldExposed");
-        foreach (var code in new[] { "cost", "net", "gross" })
-            (await SeesAsync("r01", record, _rig.FieldKey("gi", $"bp/partner.{code}"))).Should().BeFalse(code);
+        _fieldsNotApplied.Should().BeEquivalentTo(["hides:成本", "reads:成本", "reads:net", "reads:gross"], "fixed 不靠成本，不列");
+        // 公式是這次才加的：另外建一筆，四個欄位都有值
+        var fresh = await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+            { [_rig.FieldKey("bp", "partner.name")] = "乙公司", [_rig.FieldKey("bp", "partner.phone")] = "02-1234-5678", [$"f_{ids[0]}"] = 100 });
+        foreach (var code in new[] { "cost", "net", "gross", "fixed" })
+            (await SeesAsync("r01", fresh, _rig.FieldKey("gi", $"bp/partner.{code}"))).Should().Be(code == "fixed", code);
+        (await SeesAsync("r01", record, $"f_{ids[0]}")).Should().BeFalse();
         await _rig.AssertIntegrityAsync();
     }
 }

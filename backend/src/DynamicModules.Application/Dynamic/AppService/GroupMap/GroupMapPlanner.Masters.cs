@@ -125,15 +125,20 @@ public sealed partial class GroupMapPlanner
         /// <summary>決定要給之後的授權（還沒套欄位限制）；null 是還沒決定或不給。</summary>
         public IReadOnlyDictionary<long, TargetGrants>? Next { get; set; }
 
-        /// <summary>自己貢獻欄位的限制會不會寫：隨動作一起給，整組不給就不寫；套件沒給動作、只宣告限制的照寫。</summary>
+        /// <summary>接回的欄位上，自己貢獻欄位的限制會不會寫：隨動作一起給，整組不給就不寫；套件沒給動作、只宣告限制的照寫。真正新建的欄位一律照寫。</summary>
         public bool WritesOwn => Problem is null && (Next is not null || !unit.AllDeclared.Any());
 
         /// <summary>照目前的結論寫下去的樣子；<paramref name="only"/> 不是 null 時，欄位的收緊只套這一項。</summary>
         public IReadOnlyDictionary<long, TargetGrants> Outcome(LevelItem? only = null) => Restricted(Next ?? Start, WritesOwn, only);
 
         public IReadOnlyDictionary<long, TargetGrants> Restricted(IReadOnlyDictionary<long, TargetGrants> grants, bool own, LevelItem? only = null) =>
-            Items.Where(i => i.Level is not null && (own || i.Item.OnBase) && (only is null || i == only))
-                .Aggregate(grants, (now, i) => With(now, i.Item.Write.Module.Id, Tightened(now[i.Item.Write.Module.Id], i.Item.FieldId, i.Level!.Value)));
+            Apply(grants, i => i.Level is not null && (own || i.Item.OnBase || i.Fixed) && (only is null || i == only));
+
+        /// <summary>不論這個群組最後給不給都會寫的樣子：現有的授權，加上對真正新建欄位的限制（沒有人原本看得到，不會收走誰的）。</summary>
+        public IReadOnlyDictionary<long, TargetGrants> Always => Apply(Start, i => i.Fixed);
+
+        private IReadOnlyDictionary<long, TargetGrants> Apply(IReadOnlyDictionary<long, TargetGrants> grants, Func<LevelItem, bool> picked) =>
+            Items.Where(picked).Aggregate(grants, (now, i) => With(now, i.Item.Write.Module.Id, Tightened(now[i.Item.Write.Module.Id], i.Item.FieldId, i.Level!.Value)));
 
         private static TargetGrants Tightened(TargetGrants now, long fieldId, FieldAccess access) =>
             now.WithField(fieldId, MasterFieldRestrictions.Strictest(now.Fields.TryGetValue(fieldId, out var had) ? [had, access] : [access]));
@@ -251,7 +256,7 @@ public sealed partial class GroupMapPlanner
         GroupMapImpact Compare(Share s, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> others) => new(family, s.Group.Id, s.People, s.Start,
             Declared(s.Build, s.Unit, family, s.Unit.Declared), s.Unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(s.Build, s.Unit, family, d.Rows)), paths,
             person => others.Count == 0 ? person : family.ToDictionary(m => m.Id, m => others.Where(o => person[m.Id].GroupIds.Contains(o.Key))
-                .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), follow: true, strict: HeldBack(declared));
+                .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), follow: true, unmet: Unmet(declared));
 
         var shares = declared.OrderBy(s => s.Group.Id).ToList();
         var together = new GroupMapTogether(family, shares.SelectMany(s => s.People), shares.ToDictionary(s => s.Group.Id, s => s.Start), paths);
@@ -263,15 +268,20 @@ public sealed partial class GroupMapPlanner
     /// 這次不替任何群組新增可見列的接回欄位：有任何一個群組對它的限制套不到宣告級別（整組不給的，限制也沒寫）。看得到、寫得進去的範圍也不當成
     /// 「跟著主檔走」放行，每個群組都照比「多得」。只看單一群組不夠：同時屬於兩個群組的人，會從沒有限制的那個得到套件要對他限制的。
     /// </summary>
-    private static HashSet<long> HeldBack(IEnumerable<Share> shares) =>
-        shares.SelectMany(s => s.Items.Where(i => !i.Item.OnBase && !i.Fixed && (s.Problem is not null || i.Level != i.Item.Want))).Select(i => i.Item.FieldId).ToHashSet();
+    private static HashSet<long> HeldBack(IEnumerable<Share> shares) => Unmet(shares).Select(u => u.FieldId).ToHashSet();
+
+    /// <summary>接回的欄位上套不到宣告級別的限制：哪個欄位、哪個群組、套件要的級別。</summary>
+    private static List<(long FieldId, long GroupId, FieldAccess Want)> Unmet(IEnumerable<Share> shares) =>
+        shares.SelectMany(s => s.Items.Where(i => !i.Item.OnBase && !i.Fixed && (s.Problem is not null || i.Level != i.Item.Want))
+            .Select(i => (i.Item.FieldId, s.Group.Id, i.Item.Want))).ToList();
 
     /// <summary>從頭給一輪；這一輪給不了的，等同一輪有別的群組給了再試。最後仍給不了的確定不給，有的話回 true。</summary>
     private static bool Give(List<Share> shares, Func<Share, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>>, GroupMapImpact> compare,
         IReadOnlyDictionary<long, AppStatus> status)
     {
         // 給動作只看動作會不會讓人失去；欄位收緊的部分由 LowerRestrictions 看
-        var (plain, restricted) = (new Dictionary<long, IReadOnlyDictionary<long, TargetGrants>>(), new Dictionary<long, IReadOnlyDictionary<long, TargetGrants>>());
+        var plain = new Dictionary<long, IReadOnlyDictionary<long, TargetGrants>>();
+        var restricted = shares.Where(s => s.Items.Any(i => i.Fixed)).ToDictionary(s => s.Group.Id, s => s.Always);
         var waiting = shares.Where(s => s.Problem is null && s.Unit.AllDeclared.Any()).ToList();
         var reasons = new Dictionary<Share, string>();
         foreach (var s in waiting) s.Next = null;
@@ -334,7 +344,8 @@ public sealed partial class GroupMapPlanner
             foreach (var input in inputs) plan.Withhold(input.Module.Id, s.Group.Id);
         foreach (var i in s.Items)
         {
-            plan.Decide(i.Item.FieldId, s.Group.Id, i.Level);
+            // 整組不給時，接回欄位的限制也不寫；真正新建的照寫，否則同屬別的群組的人會看到套件要對他隱藏的
+            plan.Decide(i.Item.FieldId, s.Group.Id, s.Problem is null || i.Item.OnBase || i.Fixed ? i.Level : null);
             // 整組不給的，隨新貢獻的收緊已經在上面列過原因
             if (i.Level == i.Item.Want || (i.Fresh && s.Problem is not null)) continue;
             plan.NotApplied.Add((Row(Refused(i.Item, WouldTighten)), i.Fresh || !i.Item.OnBase ? null : (i.Item.FieldId, s.Group.Id)));
