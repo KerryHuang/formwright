@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -77,16 +78,23 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
     }
 
     /// <summary>
-    /// 整數明細追溯欄位指向哪個來源明細模組。欄位沒有參照目標，幾個轉換也可能共用同一個：看這一列的表頭（<paramref name="header"/>，
-    /// 找不到時 null）記著從哪些來源表頭轉來，留下對得上的轉換。剩下的不是恰好一個模組就回 null（認不出來），不猜第一個（#597）。
+    /// 整數明細追溯欄位指向哪個來源明細模組。欄位沒有參照目標，幾個轉換也可能共用同一個；來源都是同一個模組就沒有歧義。
+    /// 不只一個模組時，看這一列的表頭記著從哪些來源表頭轉來，留下對得上的轉換；剩下的不是恰好一個模組就回 null（認不出來），不猜第一個（#597）。
+    /// 結果會給讀者看，所以表頭要是讀者看得到的那一份（<paramref name="headerOf"/>，看不到回 null），
+    /// 而且判斷用到的追溯欄位有任何一個看不到就回 null：帶出模組等於透露那個欄位有沒有值。
     /// </summary>
-    public async Task<string?> UpstreamLineModuleKeyAsync(long lineFieldId, IReadOnlyDictionary<string, JsonElement?>? header, CancellationToken ct)
+    public async Task<string?> UpstreamLineModuleKeyAsync(long lineFieldId, Func<Task<VisibleRecord?>> headerOf, CancellationToken ct)
     {
         var links = (await LoadAsync(ct)).IntLines.Where(i => i.LineFieldId == lineFieldId).ToList();
-        var traced = header is null ? [] : links.Where(i => ConversionLedger.NumberOf(header, $"f_{i.HeaderFieldId}") is not null).ToList();
-        var keys = (traced.Count > 0 ? traced : links).Select(i => i.UpstreamLineModuleKey).Distinct(StringComparer.Ordinal).ToList();
-        return keys.Count == 1 ? keys[0] : null;
+        if (OnlyModule(links) is { } only) return only;
+        if (links.Count == 0 || await headerOf() is not { } header || await ModuleAsync(header.ModuleId, ct) is not { } module) return null;
+        var fields = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        if (links.Any(i => i.HeaderFieldId != 0 && !(fields.TryGetValue(i.HeaderFieldId, out var field) && header.CanSee(field)))) return null;
+        return OnlyModule(links.Where(i => ConversionLedger.NumberOf(header.VisibleValues, $"f_{i.HeaderFieldId}") is not null));
     }
+
+    private static string? OnlyModule(IEnumerable<IntLineLink> links) =>
+        links.Select(i => i.UpstreamLineModuleKey).Distinct(StringComparer.Ordinal).ToList() is [var key] ? key : null;
 
     /// <summary>
     /// 被下游追溯時不能改的參照欄位（s2f 設計 §5 第 3 條）：別的模組以 lineTrace 追溯本明細模組時，下游「由它推得」的來源欄位（derive 的 From），

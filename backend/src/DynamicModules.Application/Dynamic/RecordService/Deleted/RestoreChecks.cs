@@ -18,7 +18,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.RecordService.Deleted;
 
 /// <summary>還原時缺少的參照目標；同一筆不重複算；只列使用者看得到的，其餘只算筆數（<see cref="RestoreMissingResponse.HiddenMissing"/>）。</summary>
-/// <param name="TargetModuleKey">目標已永久清除、又認不出它屬於哪個模組時是 null（幾個轉換共用同一個整數追溯欄位）。</param>
+/// <param name="TargetModuleKey">目標已永久清除、又認不出它屬於哪個模組時是 null，API 省略這個欄位（幾個轉換共用同一個整數追溯欄位）。</param>
 public sealed record RestoreMissingRef(string ModuleKey, long RecordId, string FieldLabel, string? TargetModuleKey, long TargetId, string? TargetTitle);
 
 public sealed record RestoreMissingResponse(IReadOnlyList<RestoreMissingRef> Missing, int MissingTotal, int HiddenMissing);
@@ -180,18 +180,21 @@ public sealed class RestoreChecks(
     }
 
     /// <summary>
-    /// 目標所在的模組鍵；整數型的追溯欄位沒有參照目標，已清除的目標也查不到所屬模組，改由這一列的表頭問追溯圖（#597）。認不出來是 null。
+    /// 目標所在的模組鍵；整數型的追溯欄位沒有參照目標，已清除的目標也查不到所屬模組，改由讀者看得到的表頭問追溯圖（#597）。認不出來是 null。
     /// </summary>
     private async Task<string?> TargetKeyAsync(
         Record member, Module module, Field field, Record? target, IReadOnlyList<Record> members, CancellationToken ct)
     {
         if (field.Config.RefTarget?.Key is { } key) return key;
         if (target is not null && await modules.GetByIdAsync(target.ModuleId, includeChildren: false, ct) is { } owner) return owner.Key;
-        // 表頭通常在同一批裡；只刪明細列時在批次外
-        var header = ModuleRelations.DetailFieldOf(module) is { } parent
-            && GetDeletedBatchHandler.IdOf(RecordValueProcessor.Parse(member.ValuesJson).GetValueOrDefault(parent.Key)) is { } headerId
-                ? members.FirstOrDefault(m => m.Id == headerId) ?? (await batches.ListAnyAsync([headerId], ct)).FirstOrDefault() : null;
-        return await trace.UpstreamLineModuleKeyAsync(field.Id, header is null ? null : RecordValueProcessor.Parse(header.ValuesJson), ct);
+        return await trace.UpstreamLineModuleKeyAsync(field.Id, async () =>
+        {
+            // 表頭通常在同一批裡；只刪明細列時在批次外
+            var header = ModuleRelations.DetailFieldOf(module) is { } parent
+                && GetDeletedBatchHandler.IdOf(RecordValueProcessor.Parse(member.ValuesJson).GetValueOrDefault(parent.Key)) is { } headerId
+                    ? members.FirstOrDefault(m => m.Id == headerId) ?? (await batches.ListAnyAsync([headerId], ct)).FirstOrDefault() : null;
+            return header is null ? null : await SeeAsync(header, ct);
+        }, ct);
     }
 
     /// <summary>看不看得到只看記錄；標題空白或標題欄位看不到時 <see cref="VisibleRecord.Title"/> 是空的，改用記錄編號說明。</summary>

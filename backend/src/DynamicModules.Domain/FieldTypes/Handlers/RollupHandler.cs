@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Domain.Entities.Dynamic;
 
@@ -14,10 +13,7 @@ public sealed class RollupHandler : IFieldTypeHandler
     public IReadOnlyList<FilterOperator> OperatorsFor(Field field) =>
         field.Config.ResultType == "date" ? HandlerHelpers.DateOperators : HandlerHelpers.NumberOperators;
 
-    public IReadOnlyList<IndexValue> ToIndex(JsonElement value, Field field) =>
-        field.Config.ResultType == "date"
-            ? HandlerHelpers.SingleDate(DateTime.ParseExact(value.GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture))
-            : HandlerHelpers.SingleNumber(value.GetDouble());
+    public IReadOnlyList<IndexValue> ToIndex(JsonElement value, Field field) => HandlerHelpers.Computed(value, field);
 
     public FieldValueResult Normalize(JsonElement? input, Field field, FieldTypeContext ctx) =>
         FieldValueResult.Ok(null);

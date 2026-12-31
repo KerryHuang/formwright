@@ -24,6 +24,19 @@ public class IndexAndOperatorTests
 
     private static string CamelCase(FilterOperator op) => char.ToLowerInvariant(op.ToString()[0]) + op.ToString()[1..];
 
+    /// <summary>公式、彙總改過結果型別後，保留的舊值型別對不上：索引留空，不丟例外（#597 第三輪）。</summary>
+    [Theory]
+    [InlineData(FieldType.Formula, "date", "4")]
+    [InlineData(FieldType.Formula, "date", "\"不是日期\"")]
+    [InlineData(FieldType.Formula, "number", "\"2020-01-08\"")]
+    [InlineData(FieldType.Rollup, "date", "4")]
+    [InlineData(FieldType.Rollup, "number", "\"2020-01-08\"")]
+    public void ComputedValueOfAnotherType_HasNoIndex_597(FieldType type, string resultType, string value)
+    {
+        var field = F(type, new DynamicModules.Domain.ValueObjects.FieldConfig { ResultType = resultType });
+        FieldTypeRegistry.CreateDefault().Get(type).ToIndex(J(value), field).Should().BeEmpty();
+    }
+
     [Fact]
     public void Operators_MatchSharedFixture()
     {

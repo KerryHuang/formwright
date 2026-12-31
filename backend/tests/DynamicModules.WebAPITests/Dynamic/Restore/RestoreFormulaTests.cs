@@ -385,6 +385,69 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>, IDisposa
         RestoreRig.Value(await _rig.GetAsync(other), count.Key)!.Value.GetDecimal().Should().Be(1);
     }
 
+    /// <summary>
+    /// 已固定的單據保留舊值，公式卻改了結果型別（數字、日期雙向）：值不動，索引對不上就留空，還原與改公式都不能失敗（#597 第三輪）。
+    /// 履約衍生的公式在刪除前往回調時區時也走同一條。沒刪過的同狀態單據一起比：重建索引的每條路徑要一致。
+    /// </summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, -5)]
+    [InlineData(false, -5)]
+    public async Task 已固定的單據_公式改結果型別_保留舊值且索引留空(bool toDate, int beforeDelete)
+    {
+        var wall = new DateTime(2026, 12, 30, 12, 0, 0);
+        void Tick(int hours = 0) => app.Clock.Fixed = wall = wall.AddHours(hours).AddMinutes(1);
+        Tick();
+        var docs = new PeriodLockRig(app);
+        var d = await docs.SetupAsync();
+        var got = await AddField(_rig.Admin, d.Key, "decimal", new { scale = 0 });
+        var number = new { formula = $"{{{got.Id}}} + 1", resultType = "number", scale = 0, isFilterable = true };
+        var date = new { formula = $"DATEADD({{{d.DateId}}}, {{{got.Id}}})", resultType = "date", isFilterable = true };
+        var (before, after) = toDate ? ((object)number, (object)date) : (date, number);
+        var calc = await AddField(_rig.Admin, d.Key, "formula", before);
+        var old = toDate ? "4" : "\"2020-01-08\"";
+        var (kept, gone) = (await docs.DocAsync(d, "2020-01-05"), await docs.DocAsync(d, "2020-01-05"));
+        string Raw(long id) => JsonNode.Parse(_rig.Query(db => db.Set<Record>().AsNoTracking().Single(r => r.Id == id).ValuesJson))![calc.Key]!.ToJsonString();
+        int Indexed(long id) => _rig.Query(db => db.Set<RecordIndex>().Count(i => i.FieldId == calc.Id && i.RecordId == id));
+        foreach (var id in new[] { kept, gone })
+        {
+            (await docs.SetAsync(id, new() { [got.Key] = 3 })).StatusCode.Should().Be(HttpStatusCode.OK);
+            (Raw(id), Indexed(id)).Should().Be((old, 1), "改型別之前有值也有索引");
+        }
+        _rig.Change(db =>
+        {
+            var field = db.Set<Field>().Single(f => f.Id == got.Id);
+            field.Config = field.Config with { TraceTotal = new DynamicModules.Domain.ValueObjects.TraceTotalConfig("baseline", null, null, []) };
+            // 沒有來源單據，數量 3 全是人工基準量；少了它，還原時履約欄位會被重算成 0、公式跟著變
+            foreach (var id in new[] { kept, gone })
+                db.Set<TraceTotalBaseline>().Add(new TraceTotalBaseline { RecordId = id, FieldId = got.Id, Qty = 3, UpdatedBy = "admin", UpdatedTimeUtc = DateTime.UtcNow });
+        });
+        // 取消是唯讀、本來刪不掉：刪除後才直接改成取消
+        void Cancel(long id) => _rig.Change(db =>
+        {
+            var record = db.Set<Record>().Single(x => x.Id == id);
+            var values = JsonNode.Parse(record.ValuesJson)!.AsObject();
+            values[d.Status] = $"opt_{d.Cancel}";
+            record.ValuesJson = values.ToJsonString();
+        });
+        Cancel(kept);
+        Tick(beforeDelete);
+        await _rig.DeleteAsync(gone);
+        Cancel(gone);
+        Tick();
+
+        await ChangeAsync(calc, after);
+        await _rig.RestoreOkAsync(gone);
+
+        foreach (var id in new[] { kept, gone })
+            (Raw(id), Indexed(id)).Should().Be((old, 0), id == kept ? "沒刪過的" : "還原的");
+
+        await ChangeAsync(calc, before);
+        foreach (var id in new[] { kept, gone })
+            (Raw(id), Indexed(id)).Should().Be((old, 1), "型別改回來，索引跟著回來");
+    }
+
     /// <summary>刪除期間公式的結果型別改了，已刪除記錄存的還是舊型別的值：之後重建這個欄位的索引不能失敗，還原後用新型別的值。</summary>
     [Fact]
     public async Task 刪除後公式改結果型別_重建索引不失敗()

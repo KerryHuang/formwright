@@ -227,7 +227,9 @@ public class UpdateFieldHandler(
         var isIndexed = RecordIndexer.ShouldIndex(field);
         // 小數位變了，索引的 ScaledValue 就是舊 Scale 換算的；同一個命令內重建，不留下「設定已改、索引未改」的狀態（報表 SQL 聚合只信索引）
         var scaleChanged = isIndexed && ScaledNumber.Applies(field) && ScaledNumber.ScaleOf(field.Type, old) != ScaledNumber.ScaleOf(field);
-        if (wasIndexed != isIndexed || scaleChanged) await RecordIndexBackfill.RebuildAsync(records, module, field, registry, ct);
+        // 公式改了結果型別：已固定的記錄不重算，舊型別的索引列要清掉、改回來要補上（#597）
+        var typeChanged = isIndexed && field.Type == FieldType.Formula && (old.ResultType == "date") != (config.ResultType == "date");
+        if (wasIndexed != isIndexed || scaleChanged || typeChanged) await RecordIndexBackfill.RebuildAsync(records, module, field, registry, ct);
 
         // 彙總對象的型別或小數位變了：寫回重推的 ResultType、Scale；公式重算會連帶重算這些父模組，否則逐一重算
         var rederivedParents = new List<Module>();

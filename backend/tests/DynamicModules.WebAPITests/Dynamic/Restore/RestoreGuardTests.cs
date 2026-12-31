@@ -143,8 +143,62 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
         var body = await JsonOf(await _rig.RestoreAsync(target));
 
         body.GetProperty("code").GetString().Should().Be("RestoreTargetPurged");
-        body.GetProperty("missing").EnumerateArray().Select(TargetKeyOf)
-            .Should().Equal(traced switch { "first" => one.SrcLine, "second" => two.SrcLine, _ => null });
+        TargetModuleShouldBe(body, traced switch { "first" => one.SrcLine, "second" => two.SrcLine, _ => null });
+    }
+
+    /// <summary>
+    /// 要靠表頭辨識來源時，判斷用到的追溯欄位有一個看不到就不帶模組（#597 第三輪）：帶了等於透露看不到的欄位有沒有值。
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]    // 有值的那個看不到
+    [InlineData(false, true)]    // 沒有值的那個看不到
+    [InlineData(true, true)]
+    public async Task 兩個轉換共用整數追溯欄位_表頭追溯欄位看不到就不帶模組(bool hideTraced, bool hideOther)
+    {
+        var conv = new ConversionQuantityRig(app);
+        var one = await conv.SetupAsync();
+        var two = await conv.SecondSourceAsync(one);
+        var key = await conv.DefineAsync(one);
+        await conv.DefineAsync(two);
+        var s = await conv.NewSourceAsync(one, "PO-1", 10);
+        var target = await conv.ConvertAsync(s, key, (s.LineId, 4));
+        await _rig.DeleteAsync(target);
+        HardDelete(s.LineId);
+        if (hideTraced) await HideFromSalesAsync(one.DstFromId);
+        if (hideOther) await HideFromSalesAsync(two.DstFromId);
+
+        var body = await JsonOf(await _rig.RestoreAsync(target, app.AsUser("sales01")));
+
+        body.GetProperty("code").GetString().Should().Be("RestoreTargetPurged");
+        TargetModuleShouldBe(body, hideTraced || hideOther ? null : one.SrcLine);
+    }
+
+    /// <summary>
+    /// 兩個轉換的來源是同一個明細模組：要說的是來源模組，答案沒有歧義，照常帶（主控裁決，#597 第三輪）；不必看表頭，欄位隱藏也一樣。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 兩個轉換同一來源模組_照常回模組(bool hideTraced)
+    {
+        var conv = new ConversionQuantityRig(app);
+        var c = await conv.SetupAsync();
+        var key = await conv.DefineAsync(c);
+        await conv.DefineAsync(c);
+        var s = await conv.NewSourceAsync(c, "PO-1", 10);
+        var target = await conv.ConvertAsync(s, key, (s.LineId, 4));
+        await _rig.DeleteAsync(target);
+        HardDelete(s.LineId);
+        if (hideTraced) await HideFromSalesAsync(c.DstFromId);
+
+        TargetModuleShouldBe(await JsonOf(await _rig.RestoreAsync(target, app.AsUser("sales01"))), c.SrcLine);
+    }
+
+    private async Task HideFromSalesAsync(long fieldId)
+    {
+        var group = await _rig.GroupAsync("sales");
+        _rig.Change(db => db.Set<FieldPermission>().Add(new FieldPermission { FieldId = fieldId, GroupId = group, Access = FieldAccess.Hidden }));
     }
 
     /// <summary>同一個來源單據的兩種明細轉進同一個目標欄位：表頭追溯分不出是哪一種，不帶模組。</summary>
@@ -161,12 +215,16 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
         await _rig.DeleteAsync(target);
         HardDelete(s.LineId);
 
-        (await JsonOf(await _rig.RestoreAsync(target))).GetProperty("missing").EnumerateArray()
-            .Select(TargetKeyOf).Should().Equal(new string?[] { null });
+        TargetModuleShouldBe(await JsonOf(await _rig.RestoreAsync(target)), null);
     }
 
-    /// <summary>API 省略 null：沒有這個欄位才是「認不出來」；空字串照原樣交出，斷言會不過。</summary>
-    private static string? TargetKeyOf(JsonElement missing) => missing.TryGetProperty("targetModuleKey", out var key) ? key.GetString() : null;
+    /// <summary>缺少的參照目標恰有一筆；<paramref name="module"/> 是 null 時要「沒有這個鍵」，明確的 null 與空字串都不算。</summary>
+    private static void TargetModuleShouldBe(JsonElement body, string? module)
+    {
+        var row = body.GetProperty("missing").EnumerateArray().Should().ContainSingle().Subject;
+        row.TryGetProperty("targetModuleKey", out var key).Should().Be(module is not null);
+        if (module is not null) key.GetString().Should().Be(module);
+    }
 
     /// <summary>T-V28：唯一檢查的值刪除後已被新記錄使用 → 400 與該檢查的訊息；同批兩筆互撞也擋。</summary>
     [Fact]

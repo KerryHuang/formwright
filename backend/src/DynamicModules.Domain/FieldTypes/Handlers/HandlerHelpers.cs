@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Text;
 
 namespace DynamicModules.Domain.FieldTypes.Handlers;
@@ -114,4 +116,15 @@ internal static class HandlerHelpers
     public static IReadOnlyList<IndexValue> SingleNumber(double number) => [new(0, null, number, null, null)];
 
     public static IReadOnlyList<IndexValue> SingleDate(DateTime date) => [new(0, null, null, date, null)];
+
+    /// <summary>
+    /// 公式、彙總的索引值，依現在的結果型別。已固定的記錄保留舊值，公式卻可能改過結果型別（#597）：型別對不上就不建索引，值本身不動。
+    /// </summary>
+    public static IReadOnlyList<IndexValue> Computed(JsonElement value, Field field)
+    {
+        if (field.Config.ResultType != "date")
+            return value.ValueKind == JsonValueKind.Number ? SingleNumber(value.GetDouble()) : [];
+        return value.ValueKind == JsonValueKind.String
+            && DateTime.TryParseExact(value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? SingleDate(date) : [];
+    }
 }
