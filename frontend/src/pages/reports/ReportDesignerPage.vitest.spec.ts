@@ -323,6 +323,47 @@ describe('ReportDesignerPage review fixes', () => {
     expect(saved.filters.every((f) => f.value === undefined || f.value === null)).toBe(true);
   });
 
+  // 明細追溯的舊條件（設計器已不能新選的運算子）原樣存回、直接移除：條件步驟、量值條件、版面列共用同一個元件，各一個代表
+  describe('a saved line trace condition', () => {
+    const trace = F(9, '來源明細', { type: 'reference', refKind: 'module', refKey: 'order-lines', refIsDetail: true });
+    const cat: ModuleCatalog = { ...CATALOG, fields: [...CATALOG.fields, trace] };
+    const EQ = { field: MAIN(9), op: 'eq', value: 5 };
+    const IN = { field: MAIN(9), op: 'in', value: [5, 6] };
+    const line = (filters: unknown) => ({ id: 'l1', type: 'data', label: { 'zh-TW': '收入' }, indent: 0, bold: false, format: 'number', negate: false, valueField: null, expand: null, expression: null, filters });
+    const measure = (condition: unknown) => ({ id: 'm1', kind: 'sum', field: MAIN(2), condition });
+    type Saved = { filters: unknown[]; measures: { condition: unknown }[]; layout?: { lines: { filters: unknown }[] } };
+    const places: [string, Partial<ReportDefinition>, number, string, (d: Saved) => unknown, unknown][] = [
+      ['condition step (eq)', { filters: [EQ] }, 2, 'filter-0', (d) => d.filters, [EQ]],
+      ['condition step (in)', { filters: [IN] }, 2, 'filter-0', (d) => d.filters, [IN]],
+      ['measure', { measures: [measure(IN)] as never }, 3, 'measure-cond-0', (d) => d.measures[0]!.condition, IN],
+      ['layout line', { columns: [], measures: [measure(null)] as never, layout: { columnGroup: null, lines: [line([IN])] } as never }, 3, 'layout-line-0-filter-0', (d) => d.layout!.lines[0]!.filters, [IN]],
+    ];
+    const open = async (def: Partial<ReportDefinition>, step: number, tid: string) => {
+      api.getReport.mockResolvedValue(detail({ ...DEF, ...def }));
+      api.updateReport.mockResolvedValue(detail(DEF));
+      await mountAt('/reports/7/edit', cat);
+      await goTo(step);
+      expect(q(tid)!.querySelector('[data-testid="filter-value-locked"]')).not.toBeNull();
+    };
+    const save = async (step: number) => {
+      await goTo(4 - step);
+      await click('designer-save');
+      return api.updateReport.mock.calls[0]![2] as unknown as Saved;
+    };
+
+    it.each(places)('is saved back unchanged: %s', async (_, def, step, tid, read, expected) => {
+      await open(def, step, tid);
+      expect(read(await save(step))).toEqual(expected);
+    });
+
+    it.each(places)('can be removed: %s', async (_, def, step, tid, read) => {
+      await open(def, step, tid);
+      await click(`${tid}-remove`);
+      expect(q(tid)).toBeNull();
+      expect(read(await save(step)) ?? []).toEqual([]);
+    });
+  });
+
   it('an entity reference uses the entity light url with string keys', async () => {
     const cat: ModuleCatalog = { ...CAT2, fields: [...CAT2.fields, F(8, '實體', { type: 'reference', refKind: 'entity', refKey: 'test.entity' })] };
     api.getReport.mockResolvedValue(detail({ ...DEF, filters: [{ field: MAIN(8), op: 'eq', value: 'C001' }] }));
