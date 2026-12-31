@@ -6,10 +6,14 @@ public static class PlanResults
     public const string Suggested = "suggested", NotNeeded = "notNeeded", Incomplete = "incomplete", NoUnit = "noUnit";
     /// <summary>說明代碼（不是結果，可以同時有好幾個）。</summary>
     public const string UnitInactive = "unitInactive", UnitScale = "unitScale";
+    /// <summary>淨需求計畫才有的說明：要展開但沒有生效版本、缺料但需求都沒有日期、需求日已過、上層沒展開所以可能少算。</summary>
+    public const string NoStructure = "noStructure", NoDate = "noDate", Overdue = "overdue", UpstreamIncomplete = "upstreamIncomplete";
 
     /// <summary>低於門檻補到門檻的計畫用得到的核心代碼；套件的 results 缺任何一個就整份拒絕。</summary>
     public static readonly IReadOnlyList<string> Outcomes = [Suggested, NotNeeded, Incomplete, NoUnit];
     public static readonly IReadOnlyList<string> Notes = [UnitInactive, UnitScale];
+    /// <summary>淨需求計畫用得到的說明代碼。</summary>
+    public static readonly IReadOnlyList<string> NetNotes = [UnitInactive, UnitScale, NoStructure, NoDate, Overdue, UpstreamIncomplete];
 }
 
 /// <summary>產出的數量：Quantity 是產出單位的數量；UseBase 表示改用基準單位；Note 是改用的原因。</summary>
