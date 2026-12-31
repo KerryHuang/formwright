@@ -73,7 +73,7 @@ public sealed class DetailChain
 
     /// <summary>
     /// 直接查目標模組的列時套的範圍（查表、預設值鏈、報表子模組）：逐層連回未刪除、在範圍內的根表頭；只看建立者的範圍另外要求列自己的建立者也符合。
-    /// 正式寫入的明細沿用表頭的建立者，兩者只在舊資料不同（參照欄位後來才改成明細關係）；這些路徑本來就比對列自己的建立者，加上連回表頭不能反而放寬。
+    /// 這些路徑本來就比對列自己的建立者，加上連回表頭不能反而放寬；正式寫入的明細沿用表頭的建立者，只有直接改資料庫才會不同。
     /// </summary>
     public RecordScope RowsOf(IReadOnlyList<EffectivePermissions> layers)
     {

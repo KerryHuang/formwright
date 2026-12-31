@@ -171,6 +171,9 @@ public sealed class RecordGate(IModuleRepository modules, IRecordRepository reco
 internal sealed class ModuleView : IModuleView
 {
     private readonly IRecordRepository _records;
+    /// <summary>以根表頭表達的範圍，與從根表頭往下到這個模組的各層明細欄位；<see cref="_scope"/> 由兩者算出，開下一層時重算。</summary>
+    private readonly RecordScope _root;
+    private readonly IReadOnlyList<Field> _links;
     private readonly RecordScope _scope;
     private readonly RecordScope _scopeWithDeletedParents;
     private readonly HashSet<long> _visible;
@@ -179,14 +182,16 @@ internal sealed class ModuleView : IModuleView
     private readonly bool _written;
 
     public ModuleView(DetailChain chain, IReadOnlyList<EffectivePermissions> layers, IRecordRepository records)
-        : this(chain.Target, layers[^1], chain.OnTarget(DetailChain.Combined(layers)), chain.OnTarget(DetailChain.Combined(layers), allowDeletedParent: true),
-            DetailChain.Combined(layers).IsAll, SeesStatus(chain.Root, layers[0]), records, false) { }
+        : this(chain.Target, layers[^1], DetailChain.Combined(layers), chain.Layers.Skip(1).Select(m => ModuleRelations.DetailFieldOf(m)!).ToList(),
+            SeesStatus(chain.Root, layers[0]), records, false) { }
 
-    private ModuleView(Module module, EffectivePermissions perms, RecordScope scope, RecordScope scopeWithDeletedParents, bool unrestricted, bool statusVisible,
+    private ModuleView(Module module, EffectivePermissions perms, RecordScope root, IReadOnlyList<Field> links, bool statusVisible,
         IRecordRepository records, bool written)
     {
-        (_records, _scope, _scopeWithDeletedParents, _written) = (records, scope, scopeWithDeletedParents, written);
-        (Module, Perms, Unrestricted, StatusVisible) = (module, perms, unrestricted, statusVisible);
+        (_records, _root, _links, _written) = (records, root, links, written);
+        _scope = links.Aggregate(root, (scope, link) => scope.UnderParent(link));
+        _scopeWithDeletedParents = links.Aggregate(root, (scope, link) => scope.UnderParent(link, allowDeletedParent: true));
+        (Module, Perms, Unrestricted, StatusVisible) = (module, perms, root.IsAll, statusVisible);
         var visible = Module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToList();
         _visible = visible.Select(f => f.Id).ToHashSet();
         VisibleKeys = visible.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
@@ -195,11 +200,8 @@ internal sealed class ModuleView : IModuleView
     }
 
     /// <summary>呼叫端已授權的表頭；傳明細模組進來範圍是空的（<see cref="RecordScopeCheck.HeaderScope"/>）。</summary>
-    public static ModuleView Of(Module header, EffectivePermissions perms, IRecordRepository records, bool written)
-    {
-        var scope = perms.HeaderScope(header);
-        return new ModuleView(header, perms, scope, scope, scope.IsAll, SeesStatus(header, perms), records, written);
-    }
+    public static ModuleView Of(Module header, EffectivePermissions perms, IRecordRepository records, bool written) =>
+        new(header, perms, perms.HeaderScope(header), [], SeesStatus(header, perms), records, written);
 
     private static bool SeesStatus(Module root, EffectivePermissions perms) =>
         root.Workflow is { } wf && root.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId) is { } status && perms.CanSee(status);
@@ -293,8 +295,8 @@ internal sealed class ModuleView : IModuleView
     {
         if (ModuleRelations.DetailFieldOf(child) is not { } link || ModuleRelations.ParentKeyOf(child) != Module.Key)
             throw new InvalidOperationException($"{child.Key} 不是 {Module.Key} 的明細");
-        return new ModuleView(child, perms, _scope.UnderParent(link), _scopeWithDeletedParents.UnderParent(link, allowDeletedParent: true),
-            Unrestricted, StatusVisible, _records, _written);
+        // 這一層是另外授權的：讀取途中管理員收窄了資料範圍，新範圍要和上層的一起成立，不能照上層開視圖時的舊範圍輸出明細
+        return new ModuleView(child, perms, _root.And(perms.Records), [.. _links, link], StatusVisible, _records, _written);
     }
 
     public async Task<VisibleChildren> ByParentsAsync(IReadOnlyCollection<long> parentIds, CancellationToken ct)

@@ -31,7 +31,7 @@ public partial class ScopedReadRaceTests
 
     /// <summary>
     /// 三層各自的建立者都是業務（只看建立者的捷徑會放行）：上層任一層已刪除時，經查表、預設值鏈、報表明細都讀不到子表列；
-    /// 上層完整時照舊讀得到。只看建立者時列自己的建立者也要符合（參照欄位後來才改成明細關係的舊資料，兩者可能不同），範圍不限時不看。存檔驗證另外會先擋掉已刪除的參照，所以直接驗元件。
+    /// 上層完整時照舊讀得到。只看建立者時列自己的建立者也要符合（正式寫入的明細沿用表頭的建立者，這裡直接改資料庫做出兩者不同），範圍不限時不看。存檔驗證另外會先擋掉已刪除的參照，所以直接驗元件。
     /// </summary>
     [Theory]
     [MemberData(nameof(RootHeaderCases))]
@@ -201,6 +201,7 @@ public partial class ScopedReadRaceTests
         body.Should().NotContain(old, $"{path}／{moment}").And.NotContain(secret, $"{path}／{moment}");
         if (path is "record" or "print" or "update") status.Should().Be(HttpStatusCode.NotFound, body);
         else if (path is not "create") status.Should().Be(HttpStatusCode.OK, body);
+        else status.Should().Be(HttpStatusCode.Created, "驗證參照時那張單還在範圍內，移走後只是回應不顯示它的標題：" + body);
     }
 
     /// <summary>VG-46：業務有子表與中層明細模組自己的授權，沒有根表頭的讀取權：目錄不列那個明細目標，和存報表時的判斷一致。</summary>
