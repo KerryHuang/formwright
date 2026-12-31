@@ -328,19 +328,57 @@ public class AuthorizationWriteInventoryTests
     {
         ExactlyNonTransactional(t => typeof(ISystemAdminRequest).IsAssignableFrom(t) || typeof(IOrganizationAdminRequest).IsAssignableFrom(t) || typeof(IPermissionAdminRequest).IsAssignableFrom(t),
                 // 讀取
-                "AdminGetDashboardRequest", "AdminGetDashboardsRequest", "AdminListGroupsRequest", "AdminListMcpTokensRequest",
-                "AdminListUsersRequest", "AdminPreviewCardRequest", "CheckSystemAdminRequest", "ExportAppRequest", "GetAppDeleteCheckRequest",
-                "GetAppGroupMapRequest", "GetAppPackageRequest", "GetAppPackagesRequest", "GetAppRequest", "GetAppsRequest",
-                "GetAuditActionsRequest", "GetAuditRequest", "GetBackupRunRequest", "GetBackupsRequest", "GetDesignScopesRequest",
-                "GetGroupImpactRequest", "GetHealthCheckResultsRequest", "GetIncidentRequest", "GetLocaleTemplateRequest", "GetLocalesRequest",
-                "GetMailSettingsRequest", "GetOpsCenterSentRequest", "GetOpsCenterStatusRequest", "GetOpsInfoRequest", "GetOpsOverviewRequest",
-                "GetSmtpChannelRequest", "GetSystemPoliciesRequest", "ListAuditRequest", "ListHealthChecksRequest", "ListIncidentsRequest",
-                "ListMailOutboxRequest", "ListOpsCenterSentRequest", "ListOrganizationPeopleRequest", "ListPlanSettingsRequest",
-                "PreviewAppUpgradeRequest", "PreviewCalendarImportRequest", "PreviewGroupMapRequest", "PreviewOpenAppRequest",
-                "PreviewPeriodLockDefinitionRequest",
+                "Dynamic.DashboardService.Queries.AdminGetDashboard.AdminGetDashboardRequest",
+                "Dynamic.DashboardService.Queries.AdminGetDashboards.AdminGetDashboardsRequest",
+                "Dynamic.AccountService.Queries.AdminListGroups.AdminListGroupsRequest",
+                "Dynamic.McpService.Tokens.AdminListMcpTokensRequest",
+                "Dynamic.AccountService.Queries.AdminListUsers.AdminListUsersRequest",
+                "Dynamic.DashboardService.Queries.AdminPreviewCard.AdminPreviewCardRequest",
+                "Common.Security.CheckSystemAdminRequest",
+                "Dynamic.AppService.Queries.ExportAppRequest",
+                "Dynamic.AppService.Queries.GetAppDeleteCheckRequest",
+                "Dynamic.AppService.GroupMap.GetAppGroupMapRequest",
+                "Dynamic.AppService.Queries.GetAppPackageRequest",
+                "Dynamic.AppService.Queries.GetAppPackagesRequest",
+                "Dynamic.AppService.Queries.GetAppRequest",
+                "Dynamic.AppService.Queries.GetAppsRequest",
+                "Dynamic.OpsService.Audit.GetAuditActionsRequest",
+                "Dynamic.OpsService.Audit.GetAuditRequest",
+                "Dynamic.OpsService.Backup.GetBackupRunRequest",
+                "Dynamic.OpsService.Backup.GetBackupsRequest",
+                "Dynamic.LocaleService.Queries.GetDesignScopes.GetDesignScopesRequest",
+                "Dynamic.AccountService.Queries.GetGroupImpact.GetGroupImpactRequest",
+                "Dynamic.OpsService.Monitor.GetHealthCheckResultsRequest",
+                "Dynamic.OpsService.Monitor.GetIncidentRequest",
+                "Dynamic.LocaleService.Queries.GetLocaleTemplate.GetLocaleTemplateRequest",
+                "Dynamic.LocaleService.Queries.GetLocales.GetLocalesRequest",
+                "Dynamic.MailService.GetMailSettingsRequest",
+                "Dynamic.OpsService.Center.GetOpsCenterSentRequest",
+                "Dynamic.OpsService.Center.GetOpsCenterStatusRequest",
+                "Dynamic.OpsService.GetOpsInfoRequest",
+                "Dynamic.OpsService.Monitor.GetOpsOverviewRequest",
+                "Dynamic.OpsService.Alerts.GetSmtpChannelRequest",
+                "Dynamic.PolicyService.GetSystemPoliciesRequest",
+                "Dynamic.OpsService.Audit.ListAuditRequest",
+                "Dynamic.OpsService.Monitor.ListHealthChecksRequest",
+                "Dynamic.OpsService.Monitor.ListIncidentsRequest",
+                "Dynamic.AccountService.Email.ListMailOutboxRequest",
+                "Dynamic.OpsService.Center.ListOpsCenterSentRequest",
+                "Dynamic.OrganizationService.ListOrganizationPeopleRequest",
+                "Dynamic.PlanService.ListPlanSettingsRequest",
+                "Dynamic.AppService.Queries.PreviewAppUpgradeRequest",
+                "Dynamic.WorkCalendarService.PreviewCalendarImportRequest",
+                "Dynamic.AppService.GroupMap.PreviewGroupMapRequest",
+                "Dynamic.AppService.Queries.PreviewOpenAppRequest",
+                "Dynamic.PeriodLockService.PreviewPeriodLockDefinitionRequest",
                 // 不寫資料庫、只排工作，或自己分批開交易
-                "StartDemoDataRequest", "SweepAttachmentsRequest", "SendMailSettingsTestRequest", "SendSmtpTestRequest", "RequestBackupRequest", "RunHealthCheckRequest",
-                "CheckOpsCenterUpdateRequest");   // 向維運中心查有沒有新版
+                "Dynamic.DemoService.Commands.StartDemoData.StartDemoDataRequest",
+                "Dynamic.AttachmentService.SweepAttachmentsRequest",
+                "Dynamic.MailService.SendMailSettingsTestRequest",
+                "Dynamic.OpsService.Alerts.SendSmtpTestRequest",
+                "Dynamic.OpsService.Backup.RequestBackupRequest",
+                "Dynamic.OpsService.Monitor.RunHealthCheckRequest",
+                "Dynamic.OpsService.Center.CheckOpsCenterUpdateRequest");   // 向維運中心查有沒有新版
     }
 
     /// <summary>
@@ -352,32 +390,82 @@ public class AuthorizationWriteInventoryTests
     {
         ExactlyNonTransactional(t => typeof(IDesignerRequest).IsAssignableFrom(t) || typeof(IMasterDesignRequest).IsAssignableFrom(t),
                 // 讀取
-                "CheckDeleteRequest", "ExportAppRequest", "ExportTemplateRequest", "GetAnnotationEligibilityRequest", "GetAppDeleteCheckRequest",
-                "GetAppGroupMapRequest", "GetAppPackageRequest", "GetAppPackagesRequest", "GetAppRequest", "GetApprovalFlowRequest",
-                "GetApprovalFlowsRequest", "GetAppsRequest", "GetChecksRequest", "GetConversionGroupOptionsRequest",
-                "GetConversionWhereOptionsRequest", "GetConversionsRequest", "GetDemoDataStatusRequest", "GetDesignReportRequest",
-                "GetEventsRequest", "GetGroupsRequest", "GetLedgerRequest", "GetModuleAiMaskRequest", "GetModulePermissionsRequest",
-                "GetModulePoliciesRequest", "GetModuleRequest", "GetModulesRequest", "GetPreviewSchemaRequest", "GetPrintTemplateDefinitionsRequest",
-                "GetRollupSourcesRequest", "GetRulesRequest", "GetTaskRulesRequest", "GetTemplatesRequest", "GetWorkflowRequest",
-                "ListEntitiesRequest", "PreviewAppUpgradeRequest", "PreviewApprovalDraftRequest", "PreviewApprovalFlowRequest",
-                "PreviewGroupMapRequest", "PreviewModuleDefinitionRequest", "PreviewOpenAppRequest",
+                "Dynamic.DeleteService.Queries.CheckDelete.CheckDeleteRequest",
+                "Dynamic.AppService.Queries.ExportAppRequest",
+                "Dynamic.TemplateService.Queries.ExportTemplate.ExportTemplateRequest",
+                "Dynamic.FieldService.Queries.GetAnnotationEligibility.GetAnnotationEligibilityRequest",
+                "Dynamic.AppService.Queries.GetAppDeleteCheckRequest",
+                "Dynamic.AppService.GroupMap.GetAppGroupMapRequest",
+                "Dynamic.AppService.Queries.GetAppPackageRequest",
+                "Dynamic.AppService.Queries.GetAppPackagesRequest",
+                "Dynamic.AppService.Queries.GetAppRequest",
+                "Dynamic.ApprovalService.GetApprovalFlowRequest",
+                "Dynamic.ApprovalService.GetApprovalFlowsRequest",
+                "Dynamic.AppService.Queries.GetAppsRequest",
+                "Dynamic.CheckService.GetChecksRequest",
+                "Dynamic.ConversionService.Queries.GetConversionGroupOptions.GetConversionGroupOptionsRequest",
+                "Dynamic.ConversionService.Queries.GetConversionWhereOptions.GetConversionWhereOptionsRequest",
+                "Dynamic.ConversionService.Queries.GetConversions.GetConversionsRequest",
+                "Dynamic.DemoService.Queries.GetDemoDataStatus.GetDemoDataStatusRequest",
+                "Dynamic.McpService.Design.GetDesignReportRequest",
+                "Dynamic.EventService.GetEventsRequest",
+                "Dynamic.PermissionService.Queries.GetGroups.GetGroupsRequest",
+                "Dynamic.LedgerService.GetLedgerRequest",
+                "Dynamic.McpService.Design.GetModuleAiMaskRequest",
+                "Dynamic.PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest",
+                "Dynamic.PolicyService.GetModulePoliciesRequest",
+                "Dynamic.ModuleService.Queries.GetModule.GetModuleRequest",
+                "Dynamic.ModuleService.Queries.GetModules.GetModulesRequest",
+                "Dynamic.SchemaService.Queries.GetPreviewSchema.GetPreviewSchemaRequest",
+                "Dynamic.PrintService.GetPrintTemplateDefinitionsRequest",
+                "Dynamic.FieldService.Queries.GetRollupSources.GetRollupSourcesRequest",
+                "Dynamic.RuleService.Queries.GetRules.GetRulesRequest",
+                "Dynamic.TaskRuleService.GetTaskRulesRequest",
+                "Dynamic.TemplateService.Queries.GetTemplates.GetTemplatesRequest",
+                "Dynamic.WorkflowService.Queries.GetWorkflow.GetWorkflowRequest",
+                "Dynamic.EntityService.Queries.ListEntities.ListEntitiesRequest",
+                "Dynamic.AppService.Queries.PreviewAppUpgradeRequest",
+                "Dynamic.ApprovalService.PreviewApprovalDraftRequest",
+                "Dynamic.ApprovalService.PreviewApprovalFlowRequest",
+                "Dynamic.AppService.GroupMap.PreviewGroupMapRequest",
+                "Dynamic.McpService.Design.PreviewModuleDefinitionRequest",
+                "Dynamic.AppService.Queries.PreviewOpenAppRequest",
                 // 不寫資料庫
-                "ValidateApprovalFlowRequest",   // 只驗證草稿
-                "ScanCheckRequest",              // 只掃描既有資料
-                "StartDemoDataRequest",          // 只排背景工作；背景的 GenerateDemoDataRequest 包交易並重查權限設定
-                "McpDefinitionProbeRequest", "McpDesignAccessProbe"); // 只探測權限與定義
+                "Dynamic.ApprovalService.ValidateApprovalFlowRequest",   // 只驗證草稿
+                "Dynamic.CheckService.ScanCheckRequest",              // 只掃描既有資料
+                "Dynamic.DemoService.Commands.StartDemoData.StartDemoDataRequest",          // 只排背景工作；背景的 GenerateDemoDataRequest 包交易並重查權限設定
+                "Dynamic.McpService.Design.McpDefinitionProbeRequest",
+                "Dynamic.McpService.Design.McpDesignAccessProbe"); // 只探測權限與定義
     }
 
     /// <summary>
     /// 沒包交易的請求逐一列名，不看名稱開頭：取名 Get、Check 的寫入也要被抓到（#600 第二輪）。多一個或少一個都不過，差異印在訊息裡。
+    /// 名稱帶命名空間（省略共同的 DynamicModules.Application.）：別處同名的請求才不會被當成已登記（第三輪）。
     /// </summary>
     private static void ExactlyNonTransactional(Func<Type, bool> kind, params string[] expected)
     {
-        var actual = typeof(IDesignerRequest).Assembly.GetTypes()
-            .Where(t => t is { IsInterface: false, IsAbstract: false } && !typeof(ITransactionalRequest).IsAssignableFrom(t) && kind(t))
-            .Select(t => t.Name).ToList();
-        None(actual.Except(expected).Order(StringComparer.Ordinal).Select(n => $"沒列名：{n}")
-            .Concat(expected.Except(actual).Order(StringComparer.Ordinal).Select(n => $"已不存在或已包交易：{n}")));
+        None(Differences(typeof(IDesignerRequest).Assembly.GetTypes()
+            .Where(t => t is { IsInterface: false, IsAbstract: false } && !typeof(ITransactionalRequest).IsAssignableFrom(t) && kind(t)), expected));
+    }
+
+    private static IEnumerable<string> Differences(IEnumerable<Type> types, IReadOnlyCollection<string> expected)
+    {
+        const string root = "DynamicModules.Application.";
+        var actual = types.Select(t => t.FullName!.StartsWith(root, StringComparison.Ordinal) ? t.FullName[root.Length..] : t.FullName).ToList();
+        return actual.Except(expected).Order(StringComparer.Ordinal).Select(n => $"沒列名：{n}")
+            .Concat(expected.Except(actual).Order(StringComparer.Ordinal).Select(n => $"已不存在或已包交易：{n}"));
+    }
+
+    private sealed record CheckDeleteRequest;
+
+    /// <summary>別的命名空間多一個同名的請求，也要當成沒列名（#600 第三輪）。</summary>
+    [Fact]
+    public void NonTransactionalList_TellsSameNamedRequestsApart_600()
+    {
+        var real = typeof(DynamicModules.Application.Dynamic.DeleteService.Queries.CheckDelete.CheckDeleteRequest);
+        string[] expected = ["Dynamic.DeleteService.Queries.CheckDelete.CheckDeleteRequest"];
+        Differences([real], expected).Should().BeEmpty();
+        Differences([real, typeof(CheckDeleteRequest)], expected).Should().ContainSingle().Which.Should().StartWith("沒列名：");
     }
 
     /// <summary>
