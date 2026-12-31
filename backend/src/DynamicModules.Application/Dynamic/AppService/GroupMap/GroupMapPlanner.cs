@@ -89,6 +89,8 @@ public sealed partial class GroupMapPlanner(
         var excluded = (JsonSerializer.Deserialize<List<string>>(source.Baseline.ExcludedFieldsJson) ?? []).ToHashSet(StringComparer.Ordinal);
         var build = new Build(group.Code, target, app, bindings, excluded);
         await MembersAsync(build, ct);
+        var others = OthersOf(build, source);
+        Limit(build, others, package.FieldAccess, name => bindings.Fields.TryGetValue(name, out var id) ? id : null);
 
         foreach (var m in package.Modules)
         {
@@ -110,7 +112,7 @@ public sealed partial class GroupMapPlanner(
             Options(build, write, await RowsAsync(build, module, ct), options, m);
         }
 
-        if (package.Contributions.Count > 0) await ContributionsAsync(build, source, ct);
+        if (package.Contributions.Count > 0) await ContributionsAsync(build, source, others, ct);
         foreach (var unit in build.Units) await DecideAsync(build, unit, ct);
 
         var current = source.Map.GetValueOrDefault(group.Code);
@@ -140,6 +142,8 @@ public sealed partial class GroupMapPlanner(
         public List<GroupMapSkipped> Skipped { get; } = [];
         public List<GroupMapWrite> Writes { get; } = [];
         public List<Unit> Units { get; } = [];
+        /// <summary>套件對其他已對應群組宣告的欄位限制（欄位, 客戶群組, 級別），只留 <see cref="Groups"/> 裡的；有沒有生效由 <see cref="UnmetAsync"/> 比。</summary>
+        public List<(long FieldId, long GroupId, FieldAccess Want)> Limits { get; } = [];
         /// <summary>每個模組現在的權限列：一次規劃只讀一次（規劃途中不寫入）。</summary>
         public Dictionary<long, ModulePermissionRows> Rows { get; init; } = [];
 
@@ -202,6 +206,42 @@ public sealed partial class GroupMapPlanner(
         }
     }
 
+    /// <summary>
+    /// 其他套件群組現在對應到的客戶群組，只留會影響這次結果的（目標群組與成員的其他群組）；和這次調整的群組對應到同一個客戶群組的也算。
+    /// </summary>
+    private static ILookup<string, long> OthersOf(Build b, GroupMapSource source) =>
+        source.Map.Where(m => m.Key != b.Group && m.Value is { } id && b.Groups.Contains(id)).ToLookup(m => m.Key, m => m.Value!.Value, StringComparer.Ordinal);
+
+    private static void Limit(Build b, ILookup<string, long> others, IEnumerable<AppFieldAccess> declared, Func<string, long?> idOf)
+    {
+        foreach (var a in declared.Where(a => !b.Excluded.Contains(a.Field)))
+            foreach (var group in others[a.Group])
+                if (idOf(a.Field) is { } field) b.Limits.Add((field, group, a.Access));
+    }
+
+    /// <summary>
+    /// 其他已對應群組「宣告了、現況比宣告寬」的欄位限制（#599）：開啟或調整當下會收走別人的權限而沒套上，或管理員事後放寬的，兩種分不出來，一律當成沒生效。
+    /// 屬於那個群組的人，套件不算有給他那個欄位，所以這次新給的不能讓他看到或改到；既有的權限不動。
+    /// </summary>
+    private async Task<List<(long FieldId, long GroupId, FieldAccess Want)>> UnmetAsync(Build b, List<Module> family, CancellationToken ct)
+    {
+        var unmet = new List<(long FieldId, long GroupId, FieldAccess Want)>();
+        foreach (var module in family)
+        {
+            var fields = module.Blocks.SelectMany(x => x.Fields).Select(f => f.Id).ToHashSet();
+            var limits = b.Limits.Where(l => fields.Contains(l.FieldId)).GroupBy(l => (l.FieldId, l.GroupId)).ToList();
+            if (limits.Count == 0) continue;
+            var now = (await RowsAsync(b, module, ct)).FieldPermissions.ToDictionary(p => (p.FieldId, p.GroupId), p => p.Access);
+            foreach (var g in limits)
+            {
+                var want = MasterFieldRestrictions.Strictest(g.Select(l => l.Want));
+                if (!now.TryGetValue(g.Key, out var level) || (want == FieldAccess.Hidden && level != FieldAccess.Hidden)) unmet.Add((g.Key.FieldId, g.Key.GroupId, want));
+            }
+        }
+        b.Inputs.AddRange(unmet.Select(u => $"unmet:{u.FieldId}:{u.GroupId}:{u.Want}"));
+        return unmet;
+    }
+
     /// <summary>動作權限所在的模組：明細沿用最上層表頭。</summary>
     private async Task<Module> HeaderOfAsync(Module module, CancellationToken ct)
     {
@@ -242,8 +282,10 @@ public sealed partial class GroupMapPlanner(
         var sources = unit.Source is null ? [] : (await shared.ListGrantsAsync(unit.Header.Id, ct)).Where(g => g.GroupId == b.Target).ToList();
         var status = new Dictionary<long, AppStatus>(await grants.AppStatusAsync(ct)) { [b.App.Id] = AppStatus.Open };
         var start = await CurrentAsync(b, unit, family, sources, status, ct);
-        var impact = new GroupMapImpact(family, b.Target, (await PeopleAsync(b.Members, family, ct)).Values, start, Declared(b, unit, family, unit.Declared),
-            unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(b, unit, family, d.Rows)), await PathsAsync(b, unit.Header, ct));
+        var (people, paths, unmet) = (await PeopleAsync(b.Members, family, ct), await PathsAsync(b, unit.Header, ct), await UnmetAsync(b, family, ct));
+        GroupMapImpact Impact(List<(long, long, FieldAccess)> held) => new(family, b.Target, people.Values, start, Declared(b, unit, family, unit.Declared),
+            unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(b, unit, family, d.Rows)), paths, unmet: held);
+        var impact = Impact(unmet);
 
         var write = b.WriteOf(unit.Header);
         var header = start[unit.Header.Id];
@@ -261,8 +303,9 @@ public sealed partial class GroupMapPlanner(
         if (problem is null)
         {
             next = await RestrictAsync(unit, impact, start, next, b.Target, chosen, refused, ct);
-            // 限制全部照套件套上就不會超出：是欄位限制套不上；仍然超出：是動作或範圍本身
-            if (proposal is not null && impact.Exceeds(next)) problem = impact.Exceeds(Forced(next, unit)) ? WouldExceed : FieldExposed;
+            // 限制全部照套件套上就不會超出，或只因為其他群組的限制沒生效才超出：是欄位限制套不上；仍然超出：是動作或範圍本身
+            if (proposal is not null && impact.Exceeds(next))
+                problem = impact.Exceeds(Forced(next, unit)) && (unmet.Count == 0 || Impact([]).Exceeds(next)) ? WouldExceed : FieldExposed;
         }
         if (problem is not null)
         {
@@ -279,12 +322,15 @@ public sealed partial class GroupMapPlanner(
             if (before is null) b.Fields.Add(FieldOf(item, null, access));
         }
 
-        // 目標群組現在是隱藏、套件只要唯讀：放寬。共用主檔裡有來源記錄的限制是別的積木包或管理員設的，不蓋過去
+        // 目標群組現在是隱藏、套件只要唯讀：放寬。共用主檔裡有來源記錄的限制是別的積木包或管理員設的，不蓋過去；
+        // 對應到同一個群組的其他套件群組要隱藏它的，現在有生效，放寬之後就沒有了，照沒生效的比（#599）
+        GroupMapImpact Relaxing(Restriction item) => b.Limits.Any(l => l == (item.FieldId, b.Target, FieldAccess.Hidden))
+            ? Impact([.. unmet, (item.FieldId, b.Target, FieldAccess.Hidden)]) : impact;
         foreach (var item in unit.Restrictions.Where(r => !r.OnBase && r.Want == FieldAccess.ReadOnly && start[r.Write.Module.Id].Fields.GetValueOrDefault(r.FieldId, FieldAccess.ReadOnly) == FieldAccess.Hidden))
         {
             var relaxed = With(next, item.Write.Module.Id, next[item.Write.Module.Id].WithField(item.FieldId, FieldAccess.ReadOnly));
             if ((await shared.ListFieldRestrictionsAsync([item.FieldId], ct)).Any(r => r.GroupId == b.Target)) b.NotApplied.Add(Refused(item, Managed));
-            else if (impact.Exceeds(relaxed)) b.NotApplied.Add(Refused(item, WouldExceed));
+            else if (Relaxing(item).Exceeds(relaxed)) b.NotApplied.Add(Refused(item, WouldExceed));
             else
             {
                 next = relaxed;
@@ -544,7 +590,7 @@ public sealed partial class GroupMapPlanner(
     }
 
     /// <summary>對共用主檔的貢獻：模組權限（來源記錄）、貢獻欄位的可見列與例外、基本欄位的收緊。</summary>
-    private async Task ContributionsAsync(Build b, GroupMapSource source, CancellationToken ct)
+    private async Task ContributionsAsync(Build b, GroupMapSource source, ILookup<string, long> others, CancellationToken ct)
     {
         var masters = new List<App>();
         foreach (var r in source.Package.Manifest.Requires.Masters)
@@ -553,6 +599,8 @@ public sealed partial class GroupMapPlanner(
         foreach (var c in source.Package.Contributions)
         {
             var prefix = $"{c.Master}/{c.Module}";
+            var ownNames = c.Fields.Select(f => TemplateGraph.Qualify(prefix, f.Code)).ToHashSet(StringComparer.Ordinal);
+            Limit(b, others, c.FieldAccess, name => (ownNames.Contains(name) ? b.Bindings.Fields : seeds.Fields).TryGetValue(name, out var id) ? id : null);
             var declared = c.Permissions.Where(p => p.Group == b.Group).ToList();
             var access = c.FieldAccess.Where(a => a.Group == b.Group).ToList();
             if (declared.Count == 0 && access.Count == 0) continue;

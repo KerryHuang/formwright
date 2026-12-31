@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using DynamicModules.TestSupport;
@@ -495,6 +496,72 @@ public partial class AppGroupMapTests
         _rig.Db(db => db.Set<MasterFieldRestriction>().AsNoTracking().Where(r => r.FieldId == phone && r.GroupId == Target).ToList().Select(r => (r.SourceKind, r.AppId)))
             .Should().BeEquivalentTo([(GrantSource.Manual, (long?)null), (GrantSource.App, (long?)gm)]);
         await _rig.AssertIntegrityAsync();
+    }
+
+    // ---- 其他已對應群組沒生效的限制（#599） ----
+
+    /// <summary>承辦（staff）對應的業務群組：成本隱藏是套件宣告的；<paramref name="limited"/> 是 false 時管理員把它拿掉。業務只讀得到自己的單據。</summary>
+    private Task SalesReadsOwnAsync(bool limited) => SavePermissionsAsync("gm-doc", b =>
+    {
+        SetGroup(b, Grant(Sales, "own", "read"));
+        var cost = FieldId("doc.cost");
+        var fields = b["fields"]!.AsArray();
+        foreach (var f in fields.Where(f => f!["fieldId"]!.GetValue<long>() == cost && f["groupId"]!.GetValue<long>() == Sales).ToList()) fields.Remove(f);
+        if (limited) SetField(b, cost, Sales, "hidden");
+    });
+
+    private static List<string> Refusals(JsonElement preview) => preview.GetProperty("notApplied").EnumerateArray()
+        .Select(n => $"{n.GetProperty("moduleKey").GetString()}:{n.GetProperty("kind").GetString()}:{n.GetProperty("reason").GetString()}").ToList();
+
+    /// <summary>
+    /// 主管（boss）調整到目標群組；成員也在業務群組。套件要對業務隱藏成本，現在沒生效：給了主管的「讀取全部」，成員就看得到別人單據的成本，套件沒有要給他，所以不給。
+    /// 限制生效中，或成員不在業務群組，都照給。業務原有的權限一律不收回。
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public async Task AnotherGroupsRestrictionNotInEffect_OnlyBlocksWhatItWouldExpose_599(bool limited, bool alsoSales, bool given)
+    {
+        await OpenAsync(package: GmPriced);
+        await SalesReadsOwnAsync(limited);
+        AddUser("m01", alsoSales ? [Target, Sales] : [Target]);
+        var (mine, others) = (await DocAsync("m01"), await DocAsync("admin"));
+        var (seen, sales) = (await SeenAsync("m01", mine, others), Rows("gm-doc", Sales));
+
+        var preview = await PreviewOkAsync("boss", Target);
+        var applied = await MapOkAsync("boss", Target);
+
+        using var all = new AssertionScope();
+        Refusals(preview).Should().Equal(given ? [] : new[] { "gm-doc:access:fieldExposed" });
+        Refusals(applied).Should().Equal(Refusals(preview));
+        var now = await SeenAsync("m01", mine, others);
+        seen.Except(now).Should().BeEmpty("既有的不收回");
+        now.Contains("1:title").Should().Be(given);
+        now.Contains("1:cost").Should().Be(given && !limited);
+        Rows("gm-doc", Sales).Should().Equal(sales, "不動別的群組");
+        Rows("gm-doc", Target).Count.Should().Be(given ? 2 : 0);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>預覽後別的群組的限制被拿掉或加上：結果會不同，套用要重新預覽。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherGroupsRestrictionChangedAfterThePreview_Is409Stale_599(bool limited)
+    {
+        await OpenAsync();
+        await SalesReadsOwnAsync(limited);
+        AddUser("m01", Target, Sales);
+        var token = (await PreviewOkAsync("boss", Target)).GetProperty("token").GetString();
+        await SalesReadsOwnAsync(!limited);
+
+        var res = await ApplyAsync("boss", new { mode = "map", groupId = Target, token });
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await JsonOf(res)).GetProperty("code").GetString().Should().Be("groupMapStale");
+        Rows("gm-doc", Target).Should().BeEmpty();
+        StoredMap()["boss"].Should().BeNull();
     }
 
     // ---- X4 token 涵蓋的輸入 ----

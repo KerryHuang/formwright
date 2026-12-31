@@ -21,7 +21,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Apps;
 /// </summary>
 public class MasterGrantInvariantTests(ITestOutputHelper output)
 {
-    private const long Bp = 1, Name = 10, Target = 11, Outside = 9;
+    private const long Bp = 1, Line = 2, Name = 10, Target = 11, Parent = 20, Outside = 9;
     private const PermissionAction Read = PermissionAction.Read, Edit = PermissionAction.Edit, Pricing = PermissionAction.Pricing;
 
     /// <summary>主檔原有的欄位、接回的貢獻欄位（可能有人原本就看得到）、真正新建的貢獻欄位。</summary>
@@ -46,9 +46,15 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
     /// <summary>人的群組用旗標記：1 是甲、2 是乙、4 是不在對應裡的群組。</summary>
     private sealed record Case(Kind Kind, bool Money, Side A, Side B, Rights Out, bool OutSaw, int[] People)
     {
+        /// <summary>要限制的欄位在主檔的明細上；動作與範圍在表頭，明細沿用。</summary>
+        public bool OnDetail { get; init; }
+        /// <summary>更新：貢獻先前就在，套件宣告的動作早就給了，這次只加基本欄位的限制（#599）。</summary>
+        public bool AddsLimits { get; init; }
+        public long FieldModule => OnDetail ? Line : Bp;
+
         public int Weight => new[] { A.Declared, B.Declared, A.Had, B.Had, Out }.Sum(r => r.Rows.Count()) + People.Length * 2 + (Money ? 1 : 0) + (A.Saw ? 1 : 0)
             + (B.Saw ? 1 : 0) + (OutSaw ? 1 : 0) + (A.Want is null ? 0 : 1) + (B.Want is null ? 0 : 1);
-        public override string ToString() => $"{Kind}{(Money ? "（金額）" : "")}；甲：{A}；乙：{B}；外部：{Out}{(OutSaw ? "＋可見列" : "")}；人：{string.Join("、", People.Select(Who))}";
+        public override string ToString() => $"{Kind}{(Money ? "（金額）" : "")}{(OnDetail ? "（明細）" : "")}{(AddsLimits ? "（既有貢獻只加限制）" : "")}；甲：{A}；乙：{B}；外部：{Out}{(OutSaw ? "＋可見列" : "")}；人：{string.Join("、", People.Select(Who))}";
     }
 
     private static string Who(int person) => string.Concat((person & 1) != 0 ? "甲" : "", (person & 2) != 0 ? "乙" : "", (person & 4) != 0 ? "外" : "");
@@ -56,7 +62,22 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
     // ---- 不變式 ----
 
     [Fact]
-    public void EveryCombination_NobodyLosesOrGains_AndOrderDoesNotMatter()
+    public void EveryCombination_NobodyLosesOrGains_AndOrderDoesNotMatter() =>
+        Check(from kind in Enum.GetValues<Kind>() from c in Exhaustive(kind) select c, expected: 3 * PerKind, counted: "");
+
+    /// <summary>表頭加明細（#599）：動作與範圍在表頭，要限制的欄位在明細。</summary>
+    [Fact]
+    public void EveryCombination_FieldOnADetailModule_KeepsTheSameInvariants_599() =>
+        Check(from kind in Enum.GetValues<Kind>() from c in Exhaustive(kind) select c with { OnDetail = true }, expected: 3 * PerKind, counted: "");
+
+    /// <summary>更新時既有貢獻只加限制（#599）：不給新的動作，限制只能收走要限制的群組自己給的；表頭與明細的欄位都跑。</summary>
+    [Fact]
+    public void EveryCombination_ExistingContributionAddsOnlyLimits_KeepsTheSameInvariants_599() =>
+        Check(from detail in new[] { false, true } from c in Exhaustive(Kind.Base) select c with { OnDetail = detail, AddsLimits = true }, expected: 2 * PerKind, counted: "");
+
+    private const int PerKind = 27 * 28 / 2 * 12;
+
+    private static IEnumerable<Case> Exhaustive(Kind kind)
     {
         DataScope?[] scopes = [null, DataScope.Own, DataScope.All];
         FieldAccess?[] wants = [null, FieldAccess.ReadOnly, FieldAccess.Hidden];
@@ -66,10 +87,9 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
         Rights[] outside = [new(DataScope.Own), new(DataScope.All), new(Edit: DataScope.Own)];
         var worlds = new[] { 1, 2, 3 }.Select(p => (Person: p, Out: none)).Concat(from p in new[] { 5, 6, 7 } from o in outside select (Person: p, Out: o)).ToList();
         // 甲乙對調就是另一種 id 順序，每一組本來就兩種都跑，所以只列一半
-        Check(from kind in Enum.GetValues<Kind>()
-            from i in Enumerable.Range(0, sides.Count) from j in Enumerable.Range(i, sides.Count - i)
+        return from i in Enumerable.Range(0, sides.Count) from j in Enumerable.Range(i, sides.Count - i)
             from w in worlds
-            select new Case(kind, false, sides[i], sides[j], w.Out, false, [w.Person]), expected: 3 * (27 * 28 / 2) * 12, counted: "");
+            select new Case(kind, false, sides[i], sides[j], w.Out, false, [w.Person]);
     }
 
     /// <summary>窮舉沒有涵蓋、但出過事的幾個面向：對應到的群組原本就有權限或可見列、金額欄位與價格權、好幾種人同時存在。組合太多，用固定種子取樣。</summary>
@@ -218,14 +238,15 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
         x.Sees.Union(y.Sees).ToHashSet());
 
     /// <summary>甲、乙的 id，套用前後，和規劃的結論。</summary>
-    private sealed record World(long A, long B, Module Module, State Before, State After, bool GivesA, bool GivesB, FieldAccess? WroteA, FieldAccess? WroteB, HashSet<(long, string)> Listed)
+    private sealed record World(long A, long B, Module Module, Module? Detail, State Before, State After, bool GivesA, bool GivesB, FieldAccess? WroteA, FieldAccess? WroteB, HashSet<(long, string)> Listed)
     {
         public List<long> GroupsOf(int person) => [.. (person & 1) != 0 ? new[] { A } : [], .. (person & 2) != 0 ? new[] { B } : [], .. (person & 4) != 0 ? new[] { Outside } : []];
     }
 
     private static readonly Dictionary<long, AppStatus> Open = new() { [5] = AppStatus.Open };
 
-    private static PermissionInputs InputsOf(List<long> groups, State state)
+    /// <param name="holdsField">這個模組就是欄位所在的模組：限制與可見列在它上面。</param>
+    private static PermissionInputs InputsOf(List<long> groups, State state, bool holdsField = true)
     {
         var effective = MasterGrants.Effective(state.Grants.Where(g => groups.Contains(g.GroupId)), Open);
         return new PermissionInputs(new AppUser { UserId = string.Join(",", groups) }, groups,
@@ -234,23 +255,33 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
                 GroupId = g, ProgramCode = "bp", CanRead = effective.ContainsKey((g, Read)), CanEdit = effective.ContainsKey((g, Edit)), CanAmt = effective.ContainsKey((g, Pricing))
             }).ToList(), null,
             effective.Where(e => e.Key.Action == Read).Select(e => new ModuleDataScope { ModuleId = Bp, GroupId = e.Key.Group, Scope = e.Value[0] }).ToList(),
-            state.Limits.Where(l => groups.Contains(l.Key)).Select(l => new FieldPermission { FieldId = Target, GroupId = l.Key, Access = l.Value }).ToList(), [], new HashSet<string>(),
+            !holdsField ? [] : state.Limits.Where(l => groups.Contains(l.Key)).Select(l => new FieldPermission { FieldId = Target, GroupId = l.Key, Access = l.Value }).ToList(), [], new HashSet<string>(),
             effective.SelectMany(e => e.Value.Select(s => new ModuleActionScope { ModuleId = Bp, GroupId = e.Key.Group, Action = e.Key.Action, Scope = s })).ToList(),
-            state.Sees.Where(groups.Contains).Select(g => new FieldGrant { FieldId = Target, GroupId = g }).ToList());
+            !holdsField ? [] : state.Sees.Where(groups.Contains).Select(g => new FieldGrant { FieldId = Target, GroupId = g }).ToList());
     }
 
     /// <summary>（動作, 欄位）→ 範圍；欄位 0 是動作本身。讀取是看得到，讀取與修改哪個看得到都算；修改是改得了；價格只看動作本身。</summary>
     private static Func<PermissionAction, long, IReadOnlyList<DataScope>> Effective(World w, int person, State state)
     {
-        var inputs = InputsOf(w.GroupsOf(person), state);
+        var inputs = InputsOf(w.GroupsOf(person), state, holdsField: w.Detail is null);
         var (read, edit) = (PermissionResolver.Resolve(w.Module, inputs, forAction: Read), PermissionResolver.Resolve(w.Module, inputs, forAction: Edit));
         var on = new[] { Read, Edit, Pricing }.ToDictionary(a => a,
             a => read.Can(a) ? DataScopeOrder.Maximal(PermissionResolver.ScopesFor(w.Module, inputs, a)) : (IReadOnlyList<DataScope>)[]);
-        return (action, field) => field == 0 ? on[action] : action switch
+        var (lineRead, lineEdit) = (read, edit);
+        if (w.Detail is { } detail)
         {
-            Read => DataScopeOrder.Maximal([.. read.HiddenFieldIds.Contains(field) ? [] : on[Read], .. edit.HiddenFieldIds.Contains(field) ? [] : on[Edit]]),
-            Edit => edit.HiddenFieldIds.Contains(field) || edit.ReadOnlyFieldIds.Contains(field) ? [] : on[Edit],
-            _ => []
+            var own = InputsOf(w.GroupsOf(person), state) with { GroupPrivileges = [], Scopes = [], ActionScopes = [] };
+            (lineRead, lineEdit) = (PermissionResolver.ResolveDetail(w.Module, detail, inputs, own, Read), PermissionResolver.ResolveDetail(w.Module, detail, inputs, own, Edit));
+        }
+        return (action, field) =>
+        {
+            var (seen, written) = field == Target ? (lineRead, lineEdit) : (read, edit);
+            return field == 0 ? on[action] : action switch
+            {
+                Read => DataScopeOrder.Maximal([.. seen.HiddenFieldIds.Contains(field) ? [] : on[Read], .. written.HiddenFieldIds.Contains(field) ? [] : on[Edit]]),
+                Edit => written.HiddenFieldIds.Contains(field) || written.ReadOnlyFieldIds.Contains(field) ? [] : on[Edit],
+                _ => []
+            };
         };
     }
 
@@ -267,34 +298,44 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
 
     private static World Apply(Case c, long a, long b)
     {
-        var module = new Module { Id = Bp, Key = "bp", ProgramCode = "bp", Blocks = [new Block { ModuleId = Bp, Fields =
+        var name = new Field { Id = Name, ModuleId = Bp, Key = "name", Type = FieldType.Text, Config = new FieldConfig() };
+        var target = new Field { Id = Target, ModuleId = c.FieldModule, Key = "target", Type = c.Money ? FieldType.Currency : FieldType.Text, VisibilityRestricted = c.Kind != Kind.Base, Config = new FieldConfig() };
+        var module = new Module { Id = Bp, Key = "bp", ProgramCode = "bp", Blocks = [new Block { ModuleId = Bp, Fields = c.OnDetail ? [name] : [name, target] }] };
+        var detail = !c.OnDetail ? null : new Module { Id = Line, Key = "line", ProgramCode = "line", Blocks = [new Block { ModuleId = Line, Fields =
         [
-            new Field { Id = Name, ModuleId = Bp, Key = "name", Type = FieldType.Text, Config = new FieldConfig() },
-            new Field { Id = Target, ModuleId = Bp, Key = "target", Type = c.Money ? FieldType.Currency : FieldType.Text, VisibilityRestricted = c.Kind != Kind.Base, Config = new FieldConfig() }
+            new Field { Id = Parent, ModuleId = Line, Key = "parent", Type = FieldType.Reference,
+                Config = new FieldConfig { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, "bp"), Relation = ReferenceRelation.Detail } },
+            target
         ] }] };
         var groups = new[] { (Code: "a", Side: c.A, Id: a), (Code: "b", Side: c.B, Id: b) };
         IEnumerable<AppGrant> Rows(Rights rights, long group, GrantSource kind) => rights.Rows.Select(r => new AppGrant
             { SourceKind = kind, AppId = kind == GrantSource.App ? 5 : null, ModuleId = Bp, GroupId = group, Action = r.Action, Scope = r.Scope });
-        var before = new State([.. groups.SelectMany(g => Rows(g.Side.Had, g.Id, GrantSource.Manual)), .. Rows(c.Out, Outside, GrantSource.Manual)],
+        var before = new State([.. groups.SelectMany(g => Rows(g.Side.Had, g.Id, GrantSource.Manual)),
+            .. c.AddsLimits ? groups.SelectMany(g => Rows(g.Side.Declared, g.Id, GrantSource.App)) : [], .. Rows(c.Out, Outside, GrantSource.Manual)],
             new Dictionary<long, FieldAccess>(), groups.Where(g => g.Side.Saw).Select(g => g.Id).Concat(c.OutSaw ? [Outside] : []).ToHashSet());
-        var world = new World(a, b, module, before, before, false, false, null, null, []);
+        var world = new World(a, b, module, detail, before, before, false, false, null, null, []);
 
         var contributed = c.Kind == Kind.Base ? new HashSet<long>() : [Target];
         var access = groups.Where(g => g.Side.Want is not null).Select(g => (g.Code, Target, g.Side.Want!.Value)).ToList();
-        var input = Activator.CreateInstance(InputType, module, groups.SelectMany(g => g.Side.Declared.Rows.Select(r => new TemplatePermission(g.Code,
-                new PrivilegesDto(r.Action == Read, false, r.Action == Edit, false, false, r.Action == Pricing, false), r.Scope))).ToList(), true,
-            contributed, new HashSet<long>(), c.Kind == Kind.Reattached ? contributed : new HashSet<long>(),
-            c.Kind == Kind.Base ? new List<(string, long, FieldAccess)>() : access, c.Kind == Kind.Base ? access : new List<(string, long, FieldAccess)>())!;
+        var permissions = groups.SelectMany(g => g.Side.Declared.Rows.Select(r => new TemplatePermission(g.Code,
+            new PrivilegesDto(r.Action == Read, false, r.Action == Edit, false, false, r.Action == Pricing, false), r.Scope))).ToList();
+        var nothing = new List<(string, long, FieldAccess)>();
+        object InputOf(Module on, List<TemplatePermission> given, bool holdsField) => Activator.CreateInstance(InputType, on, given, !c.AddsLimits,
+            holdsField ? contributed : new HashSet<long>(), new HashSet<long>(), holdsField && c.Kind == Kind.Reattached ? contributed : new HashSet<long>(),
+            holdsField && c.Kind != Kind.Base ? access : nothing, holdsField && c.Kind == Kind.Base ? access : nothing)!;
+        // 欄位在明細時是兩筆貢獻：表頭的給動作；明細的只帶限制，有貢獻欄位時才另外宣告同樣的權限（決定誰看得到）
+        object[] inputs = detail is null ? [InputOf(module, permissions, true)]
+            : [InputOf(module, permissions, false), InputOf(detail, c.Kind == Kind.Base ? [] : permissions, true)];
         var plan = Run(PlannerOver(world, c), ListOf(GroupType, groups.Select(g => Activator.CreateInstance(GroupType, new HashSet<string> { g.Code }, g.Id, new I18nText([KeyValuePair.Create("zh-TW", g.Code)]))!)),
-            ListOf(InputType, [input]));
+            ListOf(InputType, inputs));
 
         // 和開啟、更新的寫入相同：給的寫動作與可見列，限制寫到規劃的級別（實際的寫入由 SharedMasterGrantImpactTests 驗）
         T Ask<T>(string method, params object[] args) => (T)PlanType.GetMethod(method)!.Invoke(plan, args)!;
         var given = groups.Where(g => Ask<bool>("Gives", Bp, g.Id) && g.Side.Declared.Rows.Any()).ToList();
         var wrote = groups.Where(g => g.Side.Want is not null).Select(g => (g.Id, Access: Ask<FieldAccess?>("Access", Target, g.Id, g.Side.Want!.Value))).ToDictionary(x => x.Id, x => x.Access);
-        var after = new State([.. before.Grants, .. given.SelectMany(g => Rows(g.Side.Declared, g.Id, GrantSource.App))],
+        var after = new State([.. before.Grants, .. c.AddsLimits ? [] : given.SelectMany(g => Rows(g.Side.Declared, g.Id, GrantSource.App))],
             wrote.Where(x => x.Value is not null).ToDictionary(x => x.Key, x => x.Value!.Value),
-            before.Sees.Union(c.Kind == Kind.Base ? [] : given.Where(g => Ask<bool>("Shows", Target, g.Id)).Select(g => g.Id)).ToHashSet());
+            before.Sees.Union(c.Kind == Kind.Base ? [] : given.Where(g => Ask<bool>("Gives", c.FieldModule, g.Id) && Ask<bool>("Shows", Target, g.Id)).Select(g => g.Id)).ToHashSet());
         var rows = (List<MasterNotApplied>)PlanType.GetProperty("Rows")!.GetValue(plan)!;
         return world with
         {
@@ -335,13 +376,19 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
             nameof(IPermissionRepository.ListMembershipsAsync) =>
                 Task.FromResult(everyone.SelectMany(p => p.Value.Select(g => new UserGroupMapping { UserId = p.Key, GroupId = g })).ToList()),
             nameof(IPermissionRepository.ListUsersAsync) => Task.FromResult(everyone.Keys.Select(u => new AppUser { UserId = u }).ToList()),
-            nameof(IPermissionRepository.LoadModuleRowsAsync) => Task.FromResult(new ModulePermissionRows(all.GroupPrivileges.ToList(), [], all.Scopes.ToList(), [], [])),
+            nameof(IPermissionRepository.LoadModuleRowsAsync) => 
+                Task.FromResult(((Module)args[0]!).Id == Bp ? new ModulePermissionRows(all.GroupPrivileges.ToList(), [], all.Scopes.ToList(), [], []) : new ModulePermissionRows([], [], [], [], [])),
             nameof(IPermissionRepository.LoadInputsBatchAsync) => Task.FromResult<IReadOnlyDictionary<string, PermissionInputs?>>(
-                ((IReadOnlyCollection<string>)args[0]!).ToDictionary(u => u, u => (PermissionInputs?)InputsOf(everyone[u], w.Before))),
+                ((IReadOnlyCollection<string>)args[0]!).ToDictionary(u => u, u => (PermissionInputs?)InputsOf(everyone[u], w.Before, holdsField: ((Module)args[1]!).Id == c.FieldModule))),
             _ => null
         });
-        var modules = Fake<IModuleRepository>.Of((method, _) => method == nameof(IModuleRepository.ListDetailModulesAsync)
-            ? Task.FromResult<IReadOnlyList<(Module, Field)>>([]) : null);
+        var modules = Fake<IModuleRepository>.Of((method, args) => method switch
+        {
+            nameof(IModuleRepository.ListDetailModulesAsync) => Task.FromResult<IReadOnlyList<(Module, Field)>>(
+                w.Detail is { } line && (string)args[0]! == "bp" ? [(line, line.Blocks[0].Fields[0])] : []),
+            nameof(IModuleRepository.GetByKeyAsync) => Task.FromResult((string)args[0]! == "bp" ? w.Module : null),
+            _ => null
+        });
         var apps = Fake<IAppRepository>.Of((method, _) => method == nameof(IAppRepository.ListAsync) ? Task.FromResult(new List<App>()) : null);
         var flows = Fake<IApprovalFlowRepository>.Of((method, _) => method == nameof(IApprovalFlowRepository.ListDefinitionsInUseAsync)
             ? Task.FromResult(new List<(long, string, ApprovalDefinition)>()) : null);

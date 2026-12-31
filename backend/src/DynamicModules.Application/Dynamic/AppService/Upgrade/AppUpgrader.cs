@@ -1167,15 +1167,15 @@ public sealed class AppUpgrader(
             var existing = await shared.ListFieldGrantsAsync(fieldIds, ct);
             foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => fieldIds.Contains(f.Id)))
             {
-                foreach (var group in visibleTo.Where(g => !existing.Any(x => x.FieldId == field.Id && x.GroupId == g && x.AppId == app.Id)))
+                foreach (var group in visibleTo.Where(g => shares.Shows(field.Id, g) && !existing.Any(x => x.FieldId == field.Id && x.GroupId == g && x.AppId == app.Id)))
                 {
                     shared.AddFieldGrant(new FieldGrant { SourceKind = GrantSource.App, FieldId = field.Id, GroupId = group, AppId = app.Id });
                     grants.Add(Grant($"fieldGrant:{s.Fields.First(x => x.Value == field.Id).Key}:{group}", "visible", JsonValue.Create(true)));
                 }
             }
             module.TouchVersion(user.UserId, time.Now);
-            // 新欄位的限制整組不給時也照寫，寫不寫由規劃決定
-            var access = c.FieldAccess.Where(a => names.Contains(a.Field) && groupIds.TryGetValue(a.Group, out var id) && shares.Access(s.Fields[a.Field], id, a.Access) is not null)
+            // 寫規劃後的級別（同開啟）：接回的欄位可能降級或不寫，真正新建的一律照宣告，整組不給時也寫
+            var access = c.FieldAccess.Where(a => names.Contains(a.Field) && groupIds.ContainsKey(a.Group))
                 .GroupBy(a => (Field: s.Fields[a.Field], Group: groupIds[a.Group])).ToList();
             if (access.Count > 0)
             {
@@ -1183,7 +1183,8 @@ public sealed class AppUpgrader(
                 var list = rows.FieldPermissions.ToList();
                 foreach (var g in access)
                 {
-                    var fieldAccess = MasterFieldRestrictions.Tighten(list, g.Key.Field, g.Key.Group, g.Select(a => a.Access));
+                    if (shares.Access(g.Key.Field, g.Key.Group, MasterFieldRestrictions.Strictest(g.Select(a => a.Access))) is not { } allowed) continue;
+                    var fieldAccess = MasterFieldRestrictions.Tighten(list, g.Key.Field, g.Key.Group, [allowed]);
                     grants.Add(Grant($"fieldAccess:{g.First().Field}:{g.Key.Group}", "access", JsonValue.Create(fieldAccess.ToString())));
                 }
                 await permissions.ReplaceModuleRowsAsync(module, rows with { FieldPermissions = list }, ct);

@@ -62,7 +62,7 @@ internal sealed class GroupMapImpact
     private readonly HashSet<long> _restricted;
     /// <summary>不比「多得」的貢獻欄位：<c>Written</c> 是全部（扣掉 <see cref="_unmet"/> 的），<c>Seen</c> 不含金額（沒有價格權就看不到的）。沒有要放行時是空的。</summary>
     private readonly (IReadOnlySet<long> Written, IReadOnlySet<long> Seen) _follow;
-    private readonly IReadOnlyList<(long FieldId, long GroupId, FieldAccess Want)> _unmet;
+    private readonly List<(long FieldId, long GroupId, FieldAccess Want)> _unmet;
     private readonly List<(Module Module, RollupSourceMask Mask)> _family;
     private readonly List<IReadOnlyDictionary<long, PermissionInputs>> _people;
     /// <summary>同一批人，疊上這次已經決定要給其他群組的授權；只調整一個群組時就是 <see cref="_people"/>。</summary>
@@ -70,7 +70,9 @@ internal sealed class GroupMapImpact
     private readonly Lazy<List<Access>> _before;
     /// <summary>這個群組還沒給之前就有的：動作之前的，加上這次已經給其他群組的。</summary>
     private readonly Lazy<List<Access>> _held;
-    private readonly Lazy<Access> _declared;
+    /// <summary>套件宣告給一個人的，依他所屬群組裡套不上的限制（<see cref="_unmet"/> 的索引）各算一次。</summary>
+    private readonly Dictionary<string, Access> _declared = new(StringComparer.Ordinal);
+    private readonly Func<IReadOnlyList<(long FieldId, long GroupId, FieldAccess Want)>, Access> _declare;
 
     /// <param name="family">表頭（第一個）與它的明細。</param>
     /// <param name="members">成員 → 每個模組的權限輸入。</param>
@@ -80,8 +82,8 @@ internal sealed class GroupMapImpact
     /// <param name="paths">設定成唯讀仍寫得進去的欄位。</param>
     /// <param name="follow">開啟與更新：貢獻欄位跟著群組在主檔上的讀取與修改範圍走（共用主檔設計 §6 的聯集），不算多得，金額看得到的範圍照樣比（#570）；
     /// 否則兩個積木包對應到同一個群組時，後開的那個永遠給不了。金額不放行，所以有貢獻金額欄位時，給不給得了仍受開啟順序影響（主控裁決待確認）。</param>
-    /// <param name="unmet">同一次決定的群組裡套不上的限制（<see cref="GroupMapPlanner"/> 的 Unmet）：這些欄位照比「多得」，不照上面那樣放行；
-    /// 而且對屬於那個群組的人，套件宣告不算有給他那個欄位（要隱藏的不能看也不能改，要唯讀的不能改）。</param>
+    /// <param name="unmet">套不上的限制：開啟與更新是同一次決定的群組裡的（<see cref="GroupMapPlanner"/> 的 Unmet），調整對應是其他已對應群組現在沒生效的（#599）。
+    /// 這些欄位照比「多得」，不照上面那樣放行；而且對屬於那個群組的人，套件宣告不算有給他那個欄位（要隱藏的不能看也不能改，引用它的公式也一樣；要唯讀的不能改）。</param>
     /// <param name="accepted">把這次已經決定要給其他群組的授權疊到一個人的輸入上；null 是只決定這一個群組。</param>
     public GroupMapImpact(IReadOnlyList<Module> family, long target, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
         IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared,
@@ -89,7 +91,7 @@ internal sealed class GroupMapImpact
         Func<IReadOnlyDictionary<long, PermissionInputs>, IReadOnlyDictionary<long, PermissionInputs>>? accepted = null, bool follow = false,
         IReadOnlyList<(long FieldId, long GroupId, FieldAccess Want)>? unmet = null)
     {
-        (_root, _target, _paths, _unmet) = (family[0], target, paths, unmet ?? []);
+        (_root, _target, _paths, _unmet) = (family[0], target, paths, [.. unmet ?? []]);
         _family = family.Select(m => (m, AllVisible(m))).ToList();
         _restricted = family.SelectMany(m => m.Blocks).SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
         var alone = OnlyIn(target, family);
@@ -101,19 +103,34 @@ internal sealed class GroupMapImpact
         _before = new(() => _people.Select(p => Of(p, current)).ToList());
         _now = accepted is null ? _people : _people.Select(accepted).ToList();
         _held = accepted is null ? _before : new(() => _now.Zip(_before.Value, (p, before) => Merge(before, Of(p, current))).ToList());
-        _declared = new(() =>
+        _declare = limits =>
         {
-            var given = Of(alone, declared);
+            var given = Of(alone, Limited(declared, family, limits));
             foreach (var (moduleId, grants) in onDetails)
             {
                 var fields = family.First(m => m.Id == moduleId).Blocks.SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id).ToHashSet();
-                var own = Of(alone, grants);
+                var own = Of(alone, Limited(grants, family, limits));
                 foreach (var (to, from) in new[] { (given.Seen, own.Seen), (given.Written, own.Written) })
                     foreach (var (key, scopes) in from.Where(x => fields.Contains(x.Key.Item2)))
                         to[key] = DataScopeOrder.Maximal([.. Get(to, key), .. scopes]);
             }
             return given;
-        });
+        };
+    }
+
+    /// <summary>把限制疊到套件宣告上（同一個欄位取最嚴），再由 <see cref="PermissionResolver"/> 算：引用隱藏欄位的公式才會跟著算看不到。</summary>
+    private static IReadOnlyDictionary<long, TargetGrants> Limited(IReadOnlyDictionary<long, TargetGrants> declared, IReadOnlyList<Module> family,
+        IReadOnlyList<(long FieldId, long GroupId, FieldAccess Want)> limits)
+    {
+        if (limits.Count == 0) return declared;
+        var result = new Dictionary<long, TargetGrants>(declared);
+        foreach (var (field, _, want) in limits)
+        {
+            if (family.FirstOrDefault(m => m.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == field)) is not { } module) continue;
+            var grants = result.GetValueOrDefault(module.Id) ?? TargetGrants.None;
+            result[module.Id] = grants.WithField(field, grants.Fields.TryGetValue(field, out var had) ? MasterFieldRestrictions.Strictest([had, want]) : want);
+        }
+        return result;
     }
 
     /// <summary>
@@ -144,11 +161,8 @@ internal sealed class GroupMapImpact
     private Access DeclaredFor(IReadOnlyDictionary<long, PermissionInputs> person)
     {
         var mine = _unmet.Where(u => person[_root.Id].GroupIds.Contains(u.GroupId)).ToList();
-        return mine.Count == 0 ? _declared.Value : _declared.Value with
-        {
-            Seen = Except(_declared.Value.Seen, mine.Where(u => u.Want == FieldAccess.Hidden).Select(u => u.FieldId).ToHashSet()),
-            Written = Except(_declared.Value.Written, mine.Select(u => u.FieldId).ToHashSet())
-        };
+        var key = string.Join(",", mine.Select(u => _unmet.IndexOf(u)).Order());
+        return _declared.TryGetValue(key, out var had) ? had : _declared[key] = _declare(mine);
     }
 
     /// <summary>一個人的有效權限：每個動作的範圍、每個動作看得到的欄位、新增與修改時寫得進去的欄位（<see cref="Writable"/>）、
