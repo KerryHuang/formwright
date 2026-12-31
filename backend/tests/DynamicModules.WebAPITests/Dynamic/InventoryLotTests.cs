@@ -1191,6 +1191,23 @@ public sealed class InventoryLotTests : IDisposable
         two.Due.Should().Equal("soon", null);
         five.Due.Should().Equal("soon", null, "soon", null, "soon");
         five.Count.Should().Be(two.Count, "2 列與 5 列子表列");
+
+        // 建議分批（#594 第二輪）：候選批號的標題與到期標示也一次查回，順序與數量不變
+        async Task<(int Count, List<(string? Title, string? Due, decimal Qty)> Rows)> SuggestAsync(int qty)
+        {
+            async Task<JsonElement> Read() => await GetOkAsync(app, admin, $"{Base}/balances/{rig.Key("move")}/suggest?dims={last.Item},{w.Warehouse}&qty={qty}");
+            await Read();
+            count.Reset();
+            var read = await Read();
+            return (count.Count, [.. read.GetProperty("rows").EnumerateArray()
+                .Select(r => (r.GetProperty("dim").GetProperty("title").GetString(), Due(r.GetProperty("dim")), r.GetProperty("qty").GetDecimal()))]);
+        }
+        var oneLot = await SuggestAsync(5);
+        var allLots = await SuggestAsync(45);
+
+        oneLot.Rows.Should().Equal(("S5", "soon", 5m));
+        allLots.Rows.Should().Equal(("S5", "soon", 10m), ("X1", "soon", 10m), ("X3", "soon", 10m), ("N5", null, 10m), ("X2", null, 5m));
+        allLots.Count.Should().Be(oneLot.Count, "1 個與 5 個候選批號");
     }
 
     private sealed class ReadCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor

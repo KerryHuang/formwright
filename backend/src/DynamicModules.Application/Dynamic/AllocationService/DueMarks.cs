@@ -75,15 +75,6 @@ public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRec
         return result;
     }
 
-    /// <summary>候選記錄（例：建議回應的維度）的標示；模組沒有到期設定或讀者不能看時 null。</summary>
-    public async Task<string?> OfAsync(long recordId, CancellationToken ct)
-    {
-        await LoadAsync(ct);
-        if (_byTarget!.Count == 0 || await records.GetAsync(recordId, ct) is not { } r || !_byTarget.ContainsKey(r.ModuleId)) return null;
-        await StatesAsync(r.ModuleId, [r], ct);
-        return _states[r.Id];
-    }
-
     /// <summary>算這批候選記錄（同一個模組）的標示，記在 <see cref="_states"/>；算過的不重算。</summary>
     private async Task StatesAsync(long moduleId, IReadOnlyList<Record> located, CancellationToken ct)
     {

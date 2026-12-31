@@ -125,6 +125,12 @@ public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard g
             ? await records.ReadInScopeAsync(p, located, ct)
             : null;
 
+    /// <summary><see cref="VisibleAsync"/> 的多筆版（同一個模組）：一次查詢，看不到、已刪除的不在結果裡（#594）。</summary>
+    public async Task<IReadOnlyList<Record>> VisibleAmongAsync(Module module, IReadOnlyCollection<long> ids, CancellationToken ct) =>
+        await ReadPermissionsAsync(module.Id, ct) is { } p
+            ? (await records.ListInScopeAsync(module.Id, ids, p.Records, ct)).Where(r => !r.DeleteFlag).ToList()
+            : [];
+
     /// <summary>呼叫者對模組的讀取權限；不能讀回 null。</summary>
     public async Task<EffectivePermissions?> ReadPermissionsAsync(long moduleId, CancellationToken ct)
     {

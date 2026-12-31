@@ -1,6 +1,7 @@
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
@@ -52,19 +53,27 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
         }
         catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
         if (rows is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.LedgerNoSuggest));
-        var result = new List<SuggestionRow>();
-        foreach (var (key, qty, onHand) in rows)
-        {
-            AvailabilityDim? dim = null;
-            if (key is not null)
-            {
-                var id = long.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
-                dim = new AvailabilityDim(id, await access.VisibleTitleAsync(id, ct))
-                    { DueState = await dueMarks.OfAsync(id, ct) };
-            }
-            result.Add(new SuggestionRow(dim, qty, onHand));
-        }
+        var ids = rows.Where(r => r.Key is not null).Select(r => long.Parse(r.Key!, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        var dims = await DimsAsync(fields[def.Dims[^1]], ids, ct);
+        var result = rows.Select(r => new SuggestionRow(
+            r.Key is null ? null : dims[long.Parse(r.Key, System.Globalization.CultureInfo.InvariantCulture)], r.Qty, r.OnHand)).ToList();
         return ServiceResult.Success(new SuggestionResponse(balance.Key, request.Need, result.Sum(r => r.Qty), result));
+    }
+
+    /// <summary>
+    /// 候選記錄的標題與到期標示，一次查回（#594）。範圍判斷與取值同一次查詢（#539）；看不到、已刪除或標題欄位隱藏的只給 Id。
+    /// </summary>
+    private async Task<IReadOnlyDictionary<long, AvailabilityDim>> DimsAsync(Field lastDim, IReadOnlyCollection<long> ids, CancellationToken ct)
+    {
+        var result = ids.Distinct().ToDictionary(id => id, id => new AvailabilityDim(id, null));
+        if (result.Count == 0 || lastDim.Config.RefTarget?.Key is not { } targetKey
+            || await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is not { } target
+            || await access.ReadPermissionsAsync(target.Id, ct) is not { } view) return result;
+        var seen = await access.VisibleAmongAsync(target, result.Keys, ct);
+        var due = await dueMarks.ForAsync(target, seen, view.HiddenFieldIds, ct);
+        foreach (var r in seen)
+            result[r.Id] = new AvailabilityDim(r.Id, target.TitleVisibleTo(view) ? r.Title : null) { DueState = due.GetValueOrDefault(r.Id) };
+        return result;
     }
 
     private async Task<bool> CandidatesRestrictedAsync(Dictionary<long, Field> balanceFields, LedgerBalance def, CancellationToken ct)

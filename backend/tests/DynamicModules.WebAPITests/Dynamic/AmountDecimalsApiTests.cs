@@ -20,6 +20,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// #532：金額依每筆實際位數（scaleFrom）補零——記錄回應、匯出、報表；只補零不捨位，沒有位數來源的維持原狀。
 /// #531：列印的數字公式跟畫面一樣加千分位。
 /// </summary>
+[Trait("Category", "Postgres")]
 public class AmountDecimalsApiTests : IDisposable
 {
     private readonly TestApp _app = new();
@@ -621,7 +622,7 @@ public class AmountDecimalsApiTests : IDisposable
         var ofAccount = await Ref(order.Key, account.Key);
         var ofOwner = await Ref(order.Key, owner.Key);
         var amount = await AddField(_admin, order.Key, "currency", new { scale = 6 });
-        var total = await AddField(_admin, order.Key, "formula", new { formula = $"{{{amount.Id}}} * 1", resultType = "currency", scale = 6 });
+        var total = await AddField(_admin, order.Key, "formula", new { formula = $"{{{amount.Id}}} / 3 * 1", resultType = "currency", scale = 6, isFilterable = true });
         await Ref(line.Key, order.Key, "detail");
         var lineAccount = await Ref(line.Key, account.Key);
         var price = await AddField(_admin, line.Key, "currency", new { scale = 6 });
@@ -654,12 +655,25 @@ public class AmountDecimalsApiTests : IDisposable
         async Task<List<int>> Items(string url) => (await GetAsync(url)).GetProperty("items").EnumerateArray().OrderBy(i => i.GetProperty("id").GetInt64())
             .Select(i => ScalesOf(i)[amount.Key]).ToList();
         var multiplier = 1;
+        // 重算後每張單存的值與索引，依編號：除不盡的小數才看得出有沒有依各自的位數取位
+        List<(decimal Stored, long? Scaled)> Totals()
+        {
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var moduleId = db.Set<Module>().Single(m => m.Key == order.Key).Id;
+            var indexed = db.Set<RecordIndex>().Where(i => i.FieldId == total.Id).ToDictionary(i => i.RecordId, i => i.ScaledValue);
+            return [.. db.Set<Domain.Entities.Dynamic.Record>().Where(r => r.ModuleId == moduleId).OrderBy(r => r.Id).ToList()
+                .Select(r => (JsonDocument.Parse(r.ValuesJson).RootElement.GetProperty(total.Key).GetDecimal(), indexed.GetValueOrDefault(r.Id)))];
+        }
+        // 第 i 筆取 i % 4 位；索引照欄位的 6 位小數存成整數
+        List<(decimal, long?)> Expected(int rows) => [.. Enumerable.Range(0, rows).Select(i => Math.Round(5m / 3 * multiplier, i % 4, MidpointRounding.AwayFromZero))
+            .Select(v => (v, (long?)(v * 1_000_000)))];
         async Task<bool> Recalculate()
         {
             var res = await _admin.PutAsJsonAsync($"{Base}/fields/{total.Id}", new
             {
                 type = "formula", label = new Dictionary<string, string> { ["zh-TW"] = "合計" }, blockId = total.BlockId,
-                config = new { formula = $"{{{amount.Id}}} * {++multiplier}", resultType = "currency", scale = 6 }
+                config = new { formula = $"{{{amount.Id}}} / 3 * {++multiplier}", resultType = "currency", scale = 6, isFilterable = true }
             });
             res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
             return true;
@@ -684,9 +698,11 @@ public class AmountDecimalsApiTests : IDisposable
         var two = await Order(0, 2);
         await Order(1, 1);
         var few = await Run(two);
+        Totals().Should().Equal(Expected(2));
         var six = await Order(2, 6);
         for (var i = 3; i < 6; i++) await Order(i % 4, 1);
         var many = await Run(six);
+        Totals().Should().Equal(Expected(6), "0、1、2、3 位各自取位");
 
         few.List.Should().Equal(0, 1);
         many.List.Should().Equal(0, 1, 2, 3, 0, 1);
