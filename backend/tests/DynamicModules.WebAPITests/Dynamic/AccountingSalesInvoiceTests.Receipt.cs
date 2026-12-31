@@ -301,7 +301,11 @@ public abstract partial class AccountingSalesInvoiceTests
             var ar = statement.GetProperty("lines").EnumerateArray().Single(l => l.GetProperty("id").GetString() == "ar");
             ar.GetProperty("values").EnumerateArray().Select(v => v.GetDecimal()).Should().Equal([2100m, 1000m, 3100m], "1050 − 50 收款；已結清的 4200 不出現");
         }
+    }
 
+    /// <summary>收款的到期日、匯率、快照過期與換客戶等細節。</summary>
+    public sealed class ReceiptDetails : AccountingSalesInvoiceTests
+    {
         /// <summary>月結：到期日是發票日月底再加天數（§5.6），天數與月結從客戶帶入。</summary>
         [Fact]
         public async Task DueDate_MonthEndTerm_FromTheCustomer()

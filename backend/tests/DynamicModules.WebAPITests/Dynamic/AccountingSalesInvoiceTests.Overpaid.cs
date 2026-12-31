@@ -369,7 +369,11 @@ public abstract partial class AccountingSalesInvoiceTests
             await IssueOk(w, pending, null, "sallow");
             (await HeaderAsync(w, later, "未收金額")).Should().Be(-105);
         }
+    }
 
+    /// <summary>溢收的守衛：退款不能超過溢收、不能重複退、退款後原單據不能抽掉。</summary>
+    public sealed class OverpaidGuards : AccountingSalesInvoiceTests
+    {
         // ---- T-AR20、T-AR21：不能超過溢收、沒有溢收不能填負數 ----
         [Fact]
         public async Task T_AR20_T_AR21_NegativeAmountLimits()
@@ -538,7 +542,11 @@ public abstract partial class AccountingSalesInvoiceTests
             });
             viewer.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
+    }
 
+    /// <summary>溢收之後的更正：跳票、鎖帳、折讓不算數，與其他列、手續費上限、本位幣沖平。</summary>
+    public sealed class OverpaidCorrections : AccountingSalesInvoiceTests
+    {
         // ---- T-AR31：退款後原收款跳票（§5.8） ----
         [Fact]
         public async Task T_AR31_BouncedCheckAfterRefund()
