@@ -58,13 +58,16 @@ public partial class CheckStage
         var parsed = entries.Select(e => (Entry: e, After: e.AfterDeleted ? null : RecordValueProcessor.Parse(e.AfterValues),
             Before: e.BeforeValues is null || e.BeforeDeleted ? null : RecordValueProcessor.Parse(e.BeforeValues))).ToList();
         await LoadHeadersAsync(prepared!, parsed.Select(x => x.After ?? x.Before), batch, ct);
+        var limitOwner = module;
         if (def.Assert.Limit.Via is { } via)
         {
             // 參照的模組找不到時就是讀不到上限（照缺上限處理），不是略過
             var to = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == via)?.Config.RefTarget;
-            var limitModule = to?.Kind == Domain.ValueObjects.ReferenceTarget.ModuleKind ? await modules.GetByKeyAsync(to.Key, includeChildren: true, ct) : null;
-            await batch.LoadAsync(limitModule?.Id ?? 0, parsed.SelectMany(x => new[] { IdOf(x.After, via), IdOf(x.Before, via) }), ct);
+            limitOwner = to?.Kind == Domain.ValueObjects.ReferenceTarget.ModuleKind ? await modules.GetByKeyAsync(to.Key, includeChildren: true, ct) : null;
+            await batch.LoadAsync(limitOwner?.Id ?? 0, parsed.SelectMany(x => new[] { IdOf(x.After, via), IdOf(x.Before, via) }), ct);
         }
+        // 上限是履約欄位時算出 0 不存值：讀得到那筆記錄、沒有值就是 0，前後同一個算法
+        var zeroLimit = limitOwner?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == def.Assert.Limit.Field)?.Config.TraceTotal is not null;
 
         var samples = new Dictionary<string, GroupDelta>();
         var parts = new Dictionary<string, (decimal Before, decimal After, long CountBefore, long CountAfter)>();
@@ -91,13 +94,14 @@ public partial class CheckStage
         foreach (var delta in samples.Values)
         {
             var part = parts.GetValueOrDefault(delta.Sample.Id);
-            var limitNow = (await evaluator.LimitAsync(def.Assert.Limit, delta.Sample.Source, ct, batch.Read)).Value;
-            var limitWas = await LimitBeforeAsync(def.Assert.Limit, delta, batch, limitNow, ct);
+            var (limitNow, limitRow) = await evaluator.LimitAsync(def.Assert.Limit, delta.Sample.Source, ct, batch.Read);
+            if (zeroLimit && (def.Assert.Limit.Via is null || limitRow is not null)) limitNow ??= 0;
+            var limitWas = await LimitBeforeAsync(def.Assert.Limit, zeroLimit, delta, batch, limitNow, ct);
             var change = sum is null ? part.CountAfter - part.CountBefore : part.After - part.Before;
             if (change == 0 && part.CountAfter == part.CountBefore && limitNow == limitWas) continue;
             var outcome = await evaluator.EvaluateAsync(prepared!, delta.Sample, ct);
             if (outcome.Failure is not null) return Reason(outcome.Failure);
-            if (outcome.Violation is null) continue;
+            if (outcome.Violation is null || limitNow is { } zeroed && CheckEvaluator.Holds(def.Assert.Op, outcome.Value, zeroed)) continue;   // 後者：評估器把沒存的 0 當讀不到上限
             var valueWas = outcome.Value - change;
             var countWas = outcome.Count - (part.CountAfter - part.CountBefore);
             var op = def.Assert.Op;
@@ -120,15 +124,18 @@ public partial class CheckStage
         "gte" or "gt" => limit - value, "lte" or "lt" => value - limit, _ => Math.Abs(value - limit)
     };
 
-    /// <summary>改動前的上限：常數不變；讀自本列用那一列寫入前的值；經參照用被參照記錄寫入前的值（這批沒寫過就是現在的值）。</summary>
-    private async Task<decimal?> LimitBeforeAsync(CheckLimit limit, GroupDelta delta, Batch batch, decimal? now, CancellationToken ct)
+    /// <summary>改動前的上限：常數不變；讀自本列用那一列寫入前的值；經參照用被參照記錄寫入前的值（這批沒寫過就是現在的值）。
+    /// 那時沒有值以現在的上限比較；<paramref name="zero"/>（上限是履約欄位）時沒有值就是 0。</summary>
+    private async Task<decimal?> LimitBeforeAsync(CheckLimit limit, bool zero, GroupDelta delta, Batch batch, decimal? now, CancellationToken ct)
     {
         if (limit.Const is not null || limit.Field is not { } field || delta.Before is null) return now;
-        if (limit.Via is null) return delta.Before.ContainsKey($"f_{field}") ? CheckEvaluator.NumberOf(delta.Before, field) : now;
+        if (limit.Via is null) return Was(delta.Before, now);
         var (value, target) = await evaluator.LimitAsync(limit, delta.Before, ct, batch.Read);
-        if (target is null || batch.Written.GetValueOrDefault(target.Id)?.BeforeValues is not { } json) return value;
-        var before = RecordValueProcessor.Parse(json);
-        return before.ContainsKey($"f_{field}") ? CheckEvaluator.NumberOf(before, field) : value;
+        if (target is null) return value;
+        return batch.Written.GetValueOrDefault(target.Id)?.BeforeValues is { } json ? Was(RecordValueProcessor.Parse(json), value) : value ?? (zero ? 0 : null);
+
+        decimal? Was(IReadOnlyDictionary<string, JsonElement?> before, decimal? otherwise) =>
+            CheckEvaluator.NumberOf(before, field) ?? (zero ? 0 : before.ContainsKey($"f_{field}") ? null : otherwise);
     }
 
     /// <summary>這一列（或子表列的上兩層）的表頭是不是取消類狀態；判斷同聚合用的 <see cref="AggregateCancelledParents"/>。</summary>

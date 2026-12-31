@@ -108,38 +108,41 @@ public sealed class TraceTotalCalculator(IModuleRepository modules, IRecordRepos
             foreach (var e in journal.Values.Where(e => e.ModuleId == s.Source.Id && !candidates.ContainsKey(e.RecordId)))
                 candidates[e.RecordId] = (BeforeOf(e), AfterOf(e));
 
-        var headers = new Dictionary<long, (TraceSnap? Before, TraceSnap? After)>();
+        var headers = s.ParentField is { } link
+            ? await HeadersAsync(candidates.Values.SelectMany(c => new[] { c.Before, c.After }).Where(Counts).Select(x => ConversionLedger.NumberOf(x!.Values, link.Key)))
+            : [];
         foreach (var (before0, after0) in candidates.Values)
         {
-            await AddAsync(before0, before, true);
-            await AddAsync(after0, after, false);
+            Add(before0, before, true);
+            Add(after0, after, false);
         }
         return (before, after);
 
-        async Task AddAsync(TraceSnap? snap, Dictionary<long, decimal> into, bool isBefore)
+        bool Counts(TraceSnap? snap) => snap is { Deleted: false } && ConversionLedger.NumberOf(snap.Values, s.Trace.Key) is { } id && before.ContainsKey((long)id);
+
+        void Add(TraceSnap? snap, Dictionary<long, decimal> into, bool isBefore)
         {
-            if (snap is null || snap.Deleted) return;
-            if (ConversionLedger.NumberOf(snap.Values, s.Trace.Key) is not { } traced || !into.ContainsKey((long)traced)) return;
-            var stateValues = snap.Values;
+            if (!Counts(snap)) return;
+            var stateValues = snap!.Values;
             if (s.ParentField is { } parent)
             {
                 if (ConversionLedger.NumberOf(snap.Values, parent.Key) is not { } headerId) return;
-                var header = await HeaderAsync((long)headerId);
+                var header = headers[(long)headerId];
                 var h = isBefore ? header.Before : header.After;
                 if (h is null || h.Deleted) return;
                 stateValues = h.Values;
             }
             if (!s.Eligible(stateValues)) return;
-            into[(long)traced] += ConversionLedger.NumberOf(snap.Values, s.Sum.Key) ?? 0;
+            into[(long)ConversionLedger.NumberOf(snap.Values, s.Trace.Key)!.Value] += ConversionLedger.NumberOf(snap.Values, s.Sum.Key) ?? 0;
         }
 
-        async Task<(TraceSnap? Before, TraceSnap? After)> HeaderAsync(long id)
+        // 表頭整批讀：重算會一次算整個模組
+        async Task<Dictionary<long, (TraceSnap? Before, TraceSnap? After)>> HeadersAsync(IEnumerable<decimal?> refs)
         {
-            if (headers.TryGetValue(id, out var cached)) return cached;
-            if (journal is not null && journal.TryGetValue(id, out var e)) return headers[id] = (BeforeOf(e), AfterOf(e));
-            var r = await records.GetAsync(id, ct);
-            var now = r is null || r.ModuleId != s.StateModule.Id ? null : new TraceSnap(RecordValueProcessor.Parse(r.ValuesJson), r.DeleteFlag);
-            return headers[id] = (now, now);
+            var ids = refs.OfType<decimal>().Select(id => (long)id).ToHashSet();
+            var rest = ids.Where(id => journal?.ContainsKey(id) != true).ToList();
+            var stored = rest.Count == 0 ? [] : (await records.ListByIdsAsync(s.StateModule.Id, rest, ct)).ToDictionary(r => r.Id, r => new TraceSnap(RecordValueProcessor.Parse(r.ValuesJson), false));
+            return ids.ToDictionary(id => id, id => journal?.GetValueOrDefault(id) is { } e ? (BeforeOf(e), AfterOf(e)) : (stored.GetValueOrDefault(id), stored.GetValueOrDefault(id)));
         }
     }
 

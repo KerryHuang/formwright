@@ -65,16 +65,17 @@ public partial class TraceTotalFormulaUpgradeTests
         return (await JsonOf(res)).GetProperty("id").GetInt64();
     }
 
-    private async Task<long> JobAsync(long equip, int days, string? day = null)
+    private async Task<long> JobAsync(long equip, int days, string? day = null, int? moreDays = null)
     {
         var values = new Dictionary<string, object> { [await Key("job", "no")] = $"J-{Guid.NewGuid():N}" };
         if (day is not null) values[await Key("job", "day")] = day;
+        var (daysKey, equipKey) = (await Key("jline", "days"), await Key("jline", "equip"));
         var res = await _admin.PostAsJsonAsync($"{Base}/modules/ttf-job/records", new
         {
             values,
             details = new Dictionary<string, object[]>
             {
-                ["ttf-jline"] = [new { values = new Dictionary<string, object> { [await Key("jline", "days")] = days, [await Key("jline", "equip")] = equip } }]
+                ["ttf-jline"] = [.. new[] { days, moreDays }.OfType<int>().Select(d => new { values = new Dictionary<string, object> { [daysKey] = d, [equipKey] = equip } })]
             }
         });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());

@@ -88,7 +88,7 @@ public sealed class TraceTotalStage(
 
     /// <summary>
     /// 升級改了加總來源公式後的上下限（ac2r 設計 §18）：<paramref name="rows"/> 的 Before 是升級前的存值、After 是重算值，用最終設定判斷；
-    /// 超出的量比升級前多才擋，原本就超出、沒有變差的放行。升級前沒有上下限的值（這次才加的欄位）時以現在的值比較。
+    /// 超出的量比升級前多才擋，原本就超出、沒有變差的放行。升級前沒有上下限的值時以現在的值比較；上下限本身是履約欄位時沒有值就是 0（算出 0 不存）。
     /// </summary>
     internal async Task<MessageRef?> WorsenedBoundAsync(Record record, Module module, IReadOnlyList<TraceTotalRow> rows,
         IReadOnlyDictionary<string, JsonElement?> before, IReadOnlyDictionary<string, JsonElement?> after, IReadOnlyDictionary<long, decimal?> percents, CancellationToken ct)
@@ -100,17 +100,19 @@ public sealed class TraceTotalStage(
             if (cfg.MaxFieldId is { } maxId && Field(module, maxId) is { } max)
             {
                 var limit = MaxLimit(row, max, after, byField, true, percents);
-                var was = before.ContainsKey(max.Key) ? MaxLimit(row, max, before, byField, false, percents) : limit;
+                var was = HasBefore(max) ? MaxLimit(row, max, before, byField, false, percents) : limit;
                 if (row.After > limit && row.After - limit > row.Before - was) return await MessageAsync(record, module, row, max, limit, true, ct);
             }
             if (cfg.MinFieldId is { } minId && Field(module, minId) is { } min)
             {
                 var limit = Value(min, after, byField, true);
-                var was = before.ContainsKey(min.Key) ? Value(min, before, byField, false) : limit;
+                var was = HasBefore(min) ? Value(min, before, byField, false) : limit;
                 if (row.After < limit && limit - row.After > was - row.Before) return await MessageAsync(record, module, row, min, limit, false, ct);
             }
         }
         return null;
+
+        bool HasBefore(Field bound) => bound.Config.TraceTotal is not null || before.ContainsKey(bound.Key);
     }
 
     /// <summary>

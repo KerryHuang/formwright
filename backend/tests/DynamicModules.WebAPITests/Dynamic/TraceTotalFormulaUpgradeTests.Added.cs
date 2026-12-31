@@ -5,7 +5,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.CheckService;
+using DynamicModules.Application.Dynamic.TraceService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -117,6 +119,19 @@ public partial class TraceTotalFormulaUpgradeTests
         if (!allowed) await ShouldBeUntouchedAsync("* 1", equip, 2, 2);
     }
 
+    private const string EquipExtra = "field:equip.extra";
+
+    /// <summary>工單與設備都受期間鎖定，設備依購入日。</summary>
+    private static void EquipLocks(JsonObject p)
+    {
+        Locks(p);
+        Fields(p, "equip").Add(JsonNode.Parse(Field("bought", "date")));
+        p["periodLocks"]![0]!["members"]!.AsArray().Add(JsonNode.Parse("""{ "module": "equip", "dateField": "bought", "openStates": [] }"""));
+    }
+
+    private static Action<JsonObject> CapTimes(int factor) => p => Fields(p, "equip").Add(JsonNode.Parse(
+        Field("extra", "formula", $$"""{ "formula": "{cap} * {{factor}}", "resultType": "number", "scale": 6 }""")));
+
     /// <summary>
     /// 期間已鎖的設備，累計照樣寫回，但不補算新公式（升級後是空白）；推算升級前的值時也要留空白。
     /// 檢查只算 extra 大於 0 的設備：照算的話升級前會多算已鎖的那台（2＋3＝5），沒鎖的那台從 3 變成 4 就看不出變差。
@@ -124,21 +139,14 @@ public partial class TraceTotalFormulaUpgradeTests
     [Fact]
     public async Task Locked_rows_do_not_count_on_either_side()
     {
-        static void EquipLocks(JsonObject p)
-        {
-            Locks(p);
-            Fields(p, "equip").Add(JsonNode.Parse(Field("bought", "date")));
-            p["periodLocks"]![0]!["members"]!.AsArray().Add(JsonNode.Parse("""{ "module": "equip", "dateField": "bought", "openStates": [] }"""));
-        }
-        static void Doubled(JsonObject p) => Fields(p, "equip").Add(JsonNode.Parse(Field("extra", "formula", """{ "formula": "{cap} * 2", "resultType": "number", "scale": 6 }""")));
         await OpenVariantAsync(Variant("1.0.0", "{days} * 1", EquipLocks), "closer");
         var (locked, open) = (await EquipAsync(cap: 1, bought: "2026-01-10"), await EquipAsync(cap: 1, bought: "2026-02-10"));
         await JobAsync(locked, 2);
         await JobAsync(open, 3);
         await LockThroughAsync("2026-01-31");
-        var res = await UpgradeAsync(Variant("1.1.0", "{days} * 1 + 1", EquipLocks, Doubled,
+        var res = await UpgradeAsync(Variant("1.1.0", "{days} * 1 + 1", EquipLocks, CapTimes(2),
                 Check("lte", """{ "const": 1 }""", "equip", "equip.status", "equip.used"), Where("""{ "field": "equip.extra", "op": "gt", "value": 0 }""")),
-            Hours, "field:equip.extra", Limit);
+            Hours, EquipExtra, Limit);
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
         (await res.Content.ReadAsStringAsync()).Should().Contain("工時 4 不合上限 1", "已鎖的那台沒有 extra，不在組裡");
         await ShouldBeUntouchedAsync("* 1", open, 3, 2, 3);
@@ -158,6 +166,135 @@ public partial class TraceTotalFormulaUpgradeTests
             Hours, Extra, Limit);
         res.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
         if (!allowed) await ShouldBeUntouchedAsync("* 1", equip, 2, 2);
+    }
+
+    // ── 上下限本身是履約欄位：算出 0 時不存值，沒有舊值的鍵就是 0，不能改拿現在的值比（第四輪 1）──
+
+    /// <summary>工時 hours 與計畫 plan 各自累計到設備的 used 與 base；base 沒有預設值，算出 0 時記錄裡沒有這個鍵。</summary>
+    private static Action<JsonObject> Planned(string plan) => p =>
+    {
+        Fields(p, "jline").Add(JsonNode.Parse(Field("plan", "formula", $$"""{ "formula": "{{plan}}", "resultType": "number", "scale": 6 }""")));
+        Fields(p, "equip").Add(JsonNode.Parse(Field("base", "decimal", """{ "readOnly": true, "traceTotal": { "manual": "none" } }""")));
+        p["traceTotals"]!.AsArray().Add(JsonNode.Parse("""{ "target": "equip.base", "module": "jline", "trace": "jline.equip", "sum": "jline.plan" }"""));
+    };
+
+    private const string Plan = "field:jline.plan", Zero = "{days} * 0", Five = "{days} + 2", Three = "{days} * 1", Seven = "{days} + 4";
+
+    private async Task<long> PlannedEquipAsync()
+    {
+        await OpenVariantAsync(Variant("1.0.0", Three, Planned(Zero)));
+        var equip = await EquipAsync();
+        await JobAsync(equip, 3);
+        var key = await Key("equip", "base");
+        Read(db => JsonDocument.Parse(db.Set<Record>().Single(r => r.Id == equip).ValuesJson).RootElement.TryGetProperty(key, out _))
+            .Should().BeFalse("算出 0 不存值，夾具才測得到沒有舊值的鍵");
+        return equip;
+    }
+
+    /// <summary>累計 used 不變或 3→7，上下限 base 0→5。</summary>
+    [Theory]
+    [InlineData("min", Three, false)]   // 原本 3 ≥ 0，現在 3 < 5：這次才不合
+    [InlineData("max", Seven, true)]    // 原本超出 3，現在超出 2：沒有變差
+    public async Task Bound_that_is_a_total_without_a_stored_value_was_zero(string bound, string formula, bool allowed)
+    {
+        var equip = await PlannedEquipAsync();
+        var res = await UpgradeAsync(Variant("1.1.0", formula, Planned(Five), Bound(bound, "base")), [.. formula == Three ? Array.Empty<string>() : [Hours], Plan, Used]);
+        res.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        if (!allowed) { await ShouldBeUntouchedAsync("* 1", equip, 3, 3); return; }
+        (await UsedAsync(equip)).Should().Be(7);
+        (await NumberAsync(equip, "equip", "base")).Should().Be(5);
+    }
+
+    /// <summary>檢查的上限是同樣的欄位：直接讀自本列（own）與經參照（via）。base 一直是 0 時前後都當 0。</summary>
+    [Theory]
+    [InlineData("own", "gte", Three, Five, false)]
+    [InlineData("own", "lte", Seven, Five, true)]
+    [InlineData("own", "lte", "{days} * 1 + 0", Zero, true)]
+    [InlineData("own", "lte", Seven, Zero, false)]
+    [InlineData("own", "gte", Seven, Zero, true)]
+    [InlineData("via", "gte", Three, Five, false)]
+    [InlineData("via", "lte", Seven, Five, true)]
+    [InlineData("via", "lte", "{days} * 1 + 0", Zero, true)]
+    [InlineData("via", "lte", Seven, Zero, false)]
+    [InlineData("via", "gte", Seven, Zero, true)]
+    public async Task Check_limit_that_is_a_total_without_a_stored_value_was_zero(string kind, string op, string formula, string plan, bool allowed)
+    {
+        var equip = await PlannedEquipAsync();
+        var check = kind == "own" ? Check(op, """{ "field": "equip.base" }""", "equip", "equip.serial", "equip.used")
+            : Check(op, """{ "via": "jline.equip", "field": "equip.base" }""");
+        var items = new List<string> { Limit };
+        if (formula != Three) items.Add(Hours);
+        if (plan != Zero) items.Add(Plan);
+        var res = await UpgradeAsync(Variant("1.1.0", formula, Planned(plan), check), [.. items]);
+        res.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        if (!allowed) await ShouldBeUntouchedAsync("* 1", equip, 3, 3);
+    }
+
+    // ── 升級時重新啟用的欄位：停用期間沒有更新，等同這一版才有（第四輪 2）──
+
+    [Theory]
+    [InlineData("extra", "{days} * 1 + 0", true)]
+    [InlineData("extra", "{days} * 3", false)]
+    [InlineData("seen", "{days} * 1 + 0", true)]
+    [InlineData("seen", "{days} * 3", false)]
+    public async Task Field_reactivated_by_the_upgrade_is_compared_like_a_new_one(string code, string formula, bool allowed)
+    {
+        var module = code == "extra" ? "jline" : "equip";
+        Action<JsonObject> add = code == "extra" ? ExtraFormula("{hours}") : SeenOf("hours", null);
+        var check = code == "extra" ? Check("lte", """{ "const": 1 }""", field: "jline.extra") : Check("lte", """{ "const": 1 }""", "equip", "equip.serial", "equip.seen");
+        void Off(JsonObject p) => FieldOf(p, module, code)["active"] = false;
+        await OpenVariantAsync(code == "extra" ? Variant("1.0.0", "{days} * 1", add, Off) : Variant("1.0.0", "{days} * 1"));
+        var equip = await EquipAsync();
+        await JobAsync(equip, 2);
+        if (code == "seen")
+        {
+            // 履約欄位停用時來源單據不能存檔，所以先有資料，1.1.0 才加上停用的欄位
+            var off = await UpgradeAsync(Variant("1.1.0", "{days} * 1", add, Off), Seen);
+            off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync());
+        }
+        var res = await UpgradeAsync(Variant("1.2.0", formula, add, check), Hours, $"field:{module}.{code}", Limit);
+        res.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await UsedAsync(equip)).Should().Be(2);
+    }
+
+    /// <summary>
+    /// 期間已鎖的設備重新啟用公式時保留停用前的存值，升級前後是同一個值，不能拿新公式另算一個升級前的值：
+    /// 已鎖的那台存值 1，不在「大於 5」的組裡；另算會變成 9、升級前多算它的 2，沒鎖的那台從 3 變成 4 就看不出變差。
+    /// </summary>
+    [Fact]
+    public async Task Locked_rows_keep_their_stored_value_when_a_formula_is_reactivated()
+    {
+        await OpenVariantAsync(Variant("1.0.0", "{days} * 1", EquipLocks, CapTimes(1)), "closer");
+        var (locked, open) = (await EquipAsync(cap: 1, bought: "2026-01-10"), await EquipAsync(cap: 1, bought: "2026-02-10"));
+        await JobAsync(locked, 2);
+        await JobAsync(open, 3);
+        await LockThroughAsync("2026-01-31");
+        var off = await UpgradeAsync(Variant("1.1.0", "{days} * 1", EquipLocks, CapTimes(9), p => FieldOf(p, "equip", "extra")["active"] = false), EquipExtra);
+        off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync());
+        var res = await UpgradeAsync(Variant("1.2.0", "{days} * 1 + 1", EquipLocks, CapTimes(9),
+                Check("lte", """{ "const": 1 }""", "equip", "equip.status", "equip.used"), Where("""{ "field": "equip.extra", "op": "gt", "value": 5 }""")),
+            Hours, EquipExtra, Limit);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("工時 4 不合上限 1", "已鎖的那台不在組裡");
+    }
+
+    // ── 新彙總帶條件（第四輪 3）──
+
+    /// <summary>不符合條件的子記錄（100 天）前後都不算；算進去的話升級前會是 102，2 變成 6 就看不出變差。</summary>
+    [Theory]
+    [InlineData("{days} * 1 + 0", true)]
+    [InlineData("{days} * 3", false)]
+    public async Task New_rollup_with_a_condition_counts_only_matching_rows(string formula, bool allowed)
+    {
+        static void Small(JsonObject p) => Fields(p, "job").Add(JsonNode.Parse(Field("total", "rollup",
+            """{ "rollup": { "sourceField": "jline.job", "function": "sum", "aggregateField": "jline.hours", "condition": { "field": "days", "op": "lt", "value": 50 } } }""")));
+        await OpenVariantAsync(Variant("1.0.0", "{days} * 1"));
+        var equip = await EquipAsync();
+        var job = await JobAsync(equip, 2, moreDays: 100);
+        var res = await UpgradeAsync(Variant("1.1.0", formula, Small, Check("lte", """{ "const": 1 }""", "job", "job.no", "job.total")), Hours, Total, Limit);
+        res.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        if (!allowed) await ShouldBeUntouchedAsync("* 1", equip, 102, 2, 100);
+        else (await NumberAsync(job, "job", "total")).Should().Be(2);
     }
 
     private async Task<decimal> NumberAsync(long id, string module, string code) =>
@@ -205,6 +342,37 @@ public partial class TraceTotalFormulaUpgradeTests
             batch.Should().HaveCount(rows);
             var start = reads.Count;
             (await scope.ServiceProvider.GetRequiredService<CheckStage>().WorsenedAsync(batch, default)).Should().BeNull();
+            return reads.Count - start;
+        }
+        var two = await CountAsync(2);
+        two.Should().BePositive("攔截器要真的數得到查詢");
+        (await CountAsync(6)).Should().Be(two);
+    }
+
+    /// <summary>來源合計要看每一列的表頭（刪除、狀態），整批重算時一次讀好。</summary>
+    [Fact]
+    public async Task Summing_sources_reads_headers_in_bulk()
+    {
+        var reads = new ReaderCount();
+        _app.Interceptors.Add(reads);
+        await OpenVariantAsync(Variant("1.0.0", "{days} * 1"));
+        var equips = new List<long>();
+        for (var i = 0; i < 6; i++)
+        {
+            equips.Add(await EquipAsync());
+            await JobAsync(equips[i], 2);
+        }
+
+        async Task<int> CountAsync(int rows)
+        {
+            using var scope = _app.Services.CreateScope();
+            var calculator = scope.ServiceProvider.GetRequiredService<TraceTotalCalculator>();
+            var row = (await scope.ServiceProvider.GetRequiredService<ITraceTotalRepository>().ListSourcesAsync(default)).Should().ContainSingle().Subject;
+            var source = (await calculator.ResolveAsync(row, default)).Source!;
+            source.ParentField.Should().NotBeNull("要真的看表頭");
+            var start = reads.Count;
+            var (_, after) = await calculator.SumsAsync(source, equips.Take(rows).ToList(), null, default);
+            after.Values.Should().HaveCount(rows).And.AllBeEquivalentTo(2m);
             return reads.Count - start;
         }
         var two = await CountAsync(2);

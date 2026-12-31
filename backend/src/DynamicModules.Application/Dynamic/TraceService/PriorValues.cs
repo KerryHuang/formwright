@@ -14,7 +14,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.TraceService;
 
 /// <summary>
-/// 升級這一版才新增的欄位，套在升級前的資料上會是多少（ac2r 設計 §18）：重算後判斷「有沒有比升級前更不合規則」時，
+/// 升級這一版才新增（或重新啟用，停用期間值沒有更新）的欄位，套在升級前的資料上會是多少（ac2r 設計 §18）：重算後判斷「有沒有比升級前更不合規則」時，
 /// 升級前沒有這些欄位，當成 0 會把原本就超出的資料看成這次才變差。履約、彙總、公式照新的定義用寫入前的來源值算；
 /// 一般欄位沒有舊值可推，視同升級前就是現在的值。既有欄位一律用升級前的存值，不重算——公式改了造成的差異就是要看出來。
 /// </summary>
@@ -30,7 +30,7 @@ public sealed class PriorValues(
     }
 
     /// <summary>
-    /// 把 <paramref name="merged"/>（合併後的寫入）的寫入前值補上這次新增的欄位；<paramref name="existing"/> 是升級開始前就有的欄位 Id。
+    /// 把 <paramref name="merged"/>（合併後的寫入）的寫入前值補上這次新增的欄位；<paramref name="existing"/> 是升級開始前就啟用中的欄位 Id。
     /// 擁有者關閉中的模組不寫回履約值，<paramref name="closedToo"/> 為 false 時照樣不補，前後才比得起來。
     /// </summary>
     public async Task<Dictionary<long, JournalEntry>> FillAsync(
@@ -78,7 +78,7 @@ public sealed class PriorValues(
                 links.Add((rollup, link, source));
 
         var plain = added.Where(f => !totals.Contains(f.Id) && f.Type is not (FieldType.Formula or FieldType.Rollup)).ToList();
-        // 固定的記錄（已記帳、簽核中、鎖定期間）不補算新增的公式與彙總，現在是空白的，寫入前也留空白；履約衍生的公式照算（同 FormulaRecalc）
+        // 固定的記錄（已記帳、簽核中、鎖定期間）不補算新增的公式與彙總，現在是空白的，寫入前也留空白；重新啟用的保留停用前的存值，寫入前也用它。履約衍生的公式照算（同 FormulaRecalc）
         var derived = FormulaGraph.TraceDerived(module);
         var late = formulas.Where(f => !derived.Contains(f.Id)).Concat(links.Select(x => x.Item1)).ToList();
         var missing = new Dictionary<long, HashSet<string>>();
@@ -88,7 +88,7 @@ public sealed class PriorValues(
             foreach (var field in plain)
                 if (after.TryGetValue(field.Key, out var value)) before[field.Key] = value;
             work[entry.RecordId] = entry with { BeforeValues = RecordValueProcessor.Serialize(before) };
-            if (late.Where(f => !after.ContainsKey(f.Key)).Select(f => f.Key).ToHashSet() is { Count: > 0 } keys) missing[entry.RecordId] = keys;
+            if (late.Where(f => !after.ContainsKey(f.Key) || before.ContainsKey(f.Key)).Select(f => f.Key).ToHashSet() is { Count: > 0 } keys) missing[entry.RecordId] = keys;
         }
         if (!closedToo && !module.IsWritable()) totals.Clear();
         if (totals.Count + links.Count + formulas.Count == 0) return null;
@@ -118,10 +118,10 @@ public sealed class PriorValues(
                 else rows[id][key] = JsonSerializer.SerializeToElement(sum);
         }
 
+        IReadOnlySet<string> userIds = plan.Rollups.Count > 0 ? await modules.ListUserIdsAsync(ct) : new HashSet<string>();
         foreach (var (rollup, link, source) in plan.Rollups)
         {
             var children = await ChildrenAsync(link, source, plan.Ids, work, ct);
-            var userIds = await modules.ListUserIdsAsync(ct);
             foreach (var (id, values) in rows.Where(r => !Blank(r.Key, rollup)))
                 if (RollupCalculator.Compute(rollup, source, children[id], time.Today, userIds, registry) is { } v)
                     values[rollup.Key] = await rollups.Scales.ResolveAsync(plan.Module, rollup, values, null, ct) is { } limit
