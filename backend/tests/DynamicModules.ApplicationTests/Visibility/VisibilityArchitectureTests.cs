@@ -189,11 +189,25 @@ public class VisibilityArchitectureTests
     public void VG02_原始記錄出口只有清單上的檔案能用()
     {
         var files = VisibilityLists.SourceRows();
-        var diff = Diff(Sources(AppDir).Where(s => Regex.IsMatch(s.Text, @"\.SourceRow\b")).Select(s => s.Path), files.Select(f => f.Path));
+        var diff = Diff(Sources(AppDir).Where(s => Regex.IsMatch(s.Text, @"\bSourceRow\b")).Select(s => s.Path), files.Select(f => f.Path));
         Assert.True(diff.Count == 0, "原始記錄出口的使用檔不一致：\n" + string.Join('\n', diff));
         Assert.All(files, f => Assert.Matches("^(U[4-6]|-)$", f.Unit));
         foreach (var t in new[] { typeof(VisibleRecord), typeof(LocatedRecord) })
             Assert.True(t.GetProperty("SourceRow", BindingFlags.Instance | BindingFlags.NonPublic)!.GetMethod!.IsAssembly, t.Name);
+    }
+
+    /// <summary>
+    /// 寫入者剛寫的內容不套範圍（<see cref="IRecordGate.Written"/>）：只有新增、修改的回應與編輯等級能開，讀取路徑拿它就繞過資料範圍。
+    /// 關卡的欄位、參數不論取什麼名字都算；<c>permit.Written</c> 是計畫輸出的寫入許可，不是關卡。
+    /// </summary>
+    [Fact]
+    public void VG02_不套範圍的寫入回應只有三個檔案能開()
+    {
+        Assert.Equal([
+            "Dynamic/RecordService/Commands/CreateRecord/CreateRecordHandler.cs",
+            "Dynamic/RecordService/Commands/UpdateRecord/UpdateRecordHandler.cs",
+            "Dynamic/RecordService/RecordEditAccess.cs",
+        ], Sources(AppDir).Where(s => Regex.IsMatch(s.Text, @"(?<!\bpermit)\s*\.Written\(")).Select(s => s.Path).Order(StringComparer.Ordinal));
     }
 
     [Fact]

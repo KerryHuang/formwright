@@ -24,7 +24,7 @@
         "values": {
           "f#4": "列 1",
           "f#5": "備註-列 1",
-          "f#6": n#1
+          "f#6": 1
         },
         "ownerUserId": "admin",
         "createdUserId": "admin",
@@ -34,7 +34,7 @@
         "rowVersion": "*",
         "references": {
           "f#6": {
-            "key": "1",
+            "key": "n#1",
             "title": "我的 0",
             "state": "ok"
           }
@@ -49,7 +49,7 @@
               "values": {
                 "f#7": "子 1",
                 "f#8": "備註-子 1",
-                "f#9": n#2
+                "f#9": 2
               },
               "ownerUserId": "admin",
               "createdUserId": "admin",
@@ -59,7 +59,7 @@
               "rowVersion": "*",
               "references": {
                 "f#9": {
-                  "key": "2",
+                  "key": "n#2",
                   "title": null,
                   "state": "restricted"
                 }
@@ -82,7 +82,7 @@
               "catchUp": null,
               "actions": null,
               "amendment": null,
-              "amendmentCount": n#4
+              "amendmentCount": 0
             }
           ]
         },
@@ -102,16 +102,16 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#4
+        "amendmentCount": 0
       },
       {
-        "id": n#5,
+        "id": n#4,
         "moduleKey": "su-line",
         "title": "列 2",
         "values": {
           "f#4": "列 2",
           "f#5": "備註-列 2",
-          "f#6": n#1
+          "f#6": 1
         },
         "ownerUserId": "admin",
         "createdUserId": "admin",
@@ -121,7 +121,7 @@
         "rowVersion": "*",
         "references": {
           "f#6": {
-            "key": "1",
+            "key": "n#1",
             "title": "我的 0",
             "state": "ok"
           }
@@ -130,13 +130,13 @@
         "details": {
           "su-sub": [
             {
-              "id": n#6,
+              "id": n#5,
               "moduleKey": "su-sub",
               "title": "子 2",
               "values": {
                 "f#7": "子 2",
                 "f#8": "備註-子 2",
-                "f#9": n#5
+                "f#9": 3
               },
               "ownerUserId": "admin",
               "createdUserId": "admin",
@@ -146,7 +146,7 @@
               "rowVersion": "*",
               "references": {
                 "f#9": {
-                  "key": "3",
+                  "key": "n#4",
                   "title": null,
                   "state": "restricted"
                 }
@@ -169,7 +169,7 @@
               "catchUp": null,
               "actions": null,
               "amendment": null,
-              "amendmentCount": n#4
+              "amendmentCount": 0
             }
           ]
         },
@@ -189,7 +189,7 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#4
+        "amendmentCount": 0
       }
     ]
   },
@@ -209,5 +209,5 @@
   "catchUp": null,
   "actions": null,
   "amendment": null,
-  "amendmentCount": n#4
+  "amendmentCount": 0
 }

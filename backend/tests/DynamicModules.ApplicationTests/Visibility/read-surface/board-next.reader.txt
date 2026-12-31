@@ -1,10 +1,10 @@
 {
   "key": "opt#1",
-  "total": n#1,
+  "total": 23,
   "cards": [
     {
       "record": {
-        "id": n#2,
+        "id": n#1,
         "moduleKey": "su-head",
         "title": "我的 2",
         "values": {
@@ -36,13 +36,13 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#3
+        "amendmentCount": 0
       },
       "canMove": true
     },
     {
       "record": {
-        "id": n#4,
+        "id": n#2,
         "moduleKey": "su-head",
         "title": "我的 1",
         "values": {
@@ -74,13 +74,13 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#3
+        "amendmentCount": 0
       },
       "canMove": true
     },
     {
       "record": {
-        "id": n#5,
+        "id": n#3,
         "moduleKey": "su-head",
         "title": "我的 0",
         "values": {
@@ -112,7 +112,7 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#3
+        "amendmentCount": 0
       },
       "canMove": true
     }

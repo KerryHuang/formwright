@@ -24,6 +24,7 @@ using DynamicModules.ApplicationTests.Dynamic;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Module = DynamicModules.Domain.Entities.Dynamic.Module;
 using Record = DynamicModules.Domain.Entities.Dynamic.Record;
@@ -32,7 +33,7 @@ namespace DynamicModules.ApplicationTests.Visibility;
 
 /// <summary>
 /// 記錄讀取面（vg1 設計 U3）：同一張三層單據走單筆（含兩種明細）、清單、看板、匯出、列印、反向關聯、新增與修改的回應，
-/// 每條路徑一列：隱藏欄位的值都不出現（VG-41）、回應和搬進關卡之前一致（VG-43）、SQL 次數不超過上限（設計第 10 節）。
+/// 每條路徑一列：隱藏欄位的值都不出現（VG-41）、回應和搬進關卡之前一致（VG-43，快照由改動前的程式產生）、SQL 次數不超過上限（設計第 10 節）。
 /// </summary>
 [Trait("Category", "Postgres")]
 public class RecordSurfaceTests(Xunit.Abstractions.ITestOutputHelper output) : DesignerTestBase
@@ -130,28 +131,46 @@ public class RecordSurfaceTests(Xunit.Abstractions.ITestOutputHelper output) : D
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>走一條路徑，回應整份序列化成文字（檔案與文件取內容）。</summary>
-    private async Task<string> ReadAsync(string path)
+    private JsonElement Board => JsonSerializer.SerializeToElement(new { version = 1, groupBy = _fields["stage"].Id, cardFields = new[] { _fields[Head + ".note"].Id } });
+
+    private async Task<BoardResponse> BoardAsync() => (BoardResponse)Ok(await Send(new GetBoardRequest(Head, null, Board, null, null, null))).Data!;
+
+    /// <summary>路徑要先有的東西（修改用的版本、第二頁的游標），是測試自己取的，不算在路徑的查詢裡。</summary>
+    private async Task<string> PrepareAsync(string path) => path switch
     {
-        JsonElement board = JsonSerializer.SerializeToElement(new { version = 1, groupBy = _fields["stage"].Id, cardFields = new[] { _fields[Head + ".note"].Id } });
+        "update" => await Db.Context.Set<Record>().AsNoTracking().Where(r => r.Id == _mine).Select(r => r.RowVersion).SingleAsync(),
+        "board-next" => (await BoardAsync()).Columns.Single(c => c.Key == _stage).Next ?? throw new InvalidOperationException("第一頁沒有下一頁，資料不夠多"),
+        _ => ""
+    };
+
+    private async Task<string> ReadAsync(string path) => (await ReadAsync(path, await PrepareAsync(path))).Body;
+
+    /// <summary>走一條路徑，回應整份序列化成文字（檔案與文件取內容），附原本的回應物件。</summary>
+    private async Task<(string Body, object Data)> ReadAsync(string path, string given)
+    {
         switch (path)
         {
-            case "record": return Body(await Send(new GetRecordRequest(_mine)));
-            case "list": return Body(await Send(new GetPagedRecordsRequest(Head, 1, 50, null, [], [], null)));
-            case "board": return Body(await Send(new GetBoardRequest(Head, null, board, null, null, null)));
-            case "board-next": return Body(await Send(new GetBoardColumnPageRequest(Head, _stage, null, null, board, null, null, null)));
-            case "csv": return Encoding.UTF8.GetString(((ExportFile)Ok(await Send(new ExportRecordsRequest(Head, "csv", null, [], [], null, "zh-TW"))).Data!).Content);
-            case "xlsx": return Unzip(((ExportFile)Ok(await Send(new ExportRecordsRequest(Head, "xlsx", null, [], [], null, "zh-TW"))).Data!).Content);
-            case "print": return ((PrintedDocument)Ok(await Send(new PrintRecordRequest(_mine, Sheet, "zh-TW"))).Data!).Html;
-            case "related": return Body(await Send(new GetRelatedPagedRequest(_mine, _fields["peer"].Id, 1, 50)));
-            case "create": return Body(await Send(New("新的", _mine)));
-            case "update":
-                var version = await Db.Context.Set<Record>().AsNoTracking().Where(r => r.Id == _mine).Select(r => r.RowVersion).SingleAsync();
-                return Body(await Send(new UpdateRecordRequest(_mine, new() { [_fields[Head + ".note"].Key] = J("\"改過\"") }, version)));
+            case "record": return Reply(await Send(new GetRecordRequest(_mine)));
+            case "list": return Reply(await Send(new GetPagedRecordsRequest(Head, 1, 50, null, [], [], null)));
+            case "board": return Reply(await Send(new GetBoardRequest(Head, null, Board, null, null, null)));
+            case "board-next": return Reply(await Send(new GetBoardColumnPageRequest(Head, _stage, given, null, Board, null, null, null)));
+            case "csv": return await FileAsync("csv", Encoding.UTF8.GetString);
+            case "xlsx": return await FileAsync("xlsx", Unzip);
+            case "print":
+                var doc = (PrintedDocument)Ok(await Send(new PrintRecordRequest(_mine, Sheet, "zh-TW"))).Data!;
+                return (doc.Html, doc);
+            case "related": return Reply(await Send(new GetRelatedPagedRequest(_mine, _fields["peer"].Id, 1, 50)));
+            case "create": return Reply(await Send(New("新的", _mine)));
+            case "update": return Reply(await Send(new UpdateRecordRequest(_mine, new() { [_fields[Head + ".note"].Key] = J("\"改過\"") }, given)));
             default: throw new ArgumentOutOfRangeException(nameof(path), path, null);
         }
 
-        static string Body(ServiceResult r) => JsonSerializer.Serialize(Ok(r).Data, r.Data!.GetType(), Json);
+        async Task<(string, object)> FileAsync(string format, Func<byte[], string> text)
+        {
+            var file = (ExportFile)Ok(await Send(new ExportRecordsRequest(Head, format, null, [], [], null, "zh-TW"))).Data!;
+            return (text(file.Content), file);
+        }
+        static (string, object) Reply(ServiceResult r) => (JsonSerializer.Serialize(Ok(r).Data, r.Data!.GetType(), Json), r.Data!);
         static string Unzip(byte[] file)
         {
             using var zip = new ZipArchive(new MemoryStream(file));
@@ -164,10 +183,11 @@ public class RecordSurfaceTests(Xunit.Abstractions.ITestOutputHelper output) : D
     [MemberData(nameof(PathsByReader))]
     public async Task VG41_VG43_Every_read_path_hides_the_field_and_answers_as_before(string user, string path)
     {
-        await SetupAsync();
+        await SetupAsync(path == "board-next" ? BoardPage + 3 : 3);
         As(user);
 
-        var body = await ReadAsync(path);
+        var (body, data) = await ReadAsync(path, await PrepareAsync(path));
+        await ShouldCountAsync(path, data, user == Reader ? 3 : 4);
 
         // 新增與修改之後 Db.Context 帶著寫入的追蹤；每個案例自己一個資料庫，不影響別的路徑
         if (user == Reader) body.Should().NotContain(Hidden).And.NotContain("別人的");
@@ -176,7 +196,7 @@ public class RecordSurfaceTests(Xunit.Abstractions.ITestOutputHelper output) : D
         if (path is "record" or "print" or "create" or "update") body.Should().Contain("備註-列 2").And.Contain("備註-子 2", "兩層明細照常回");
 
         var file = Path.Combine(SnapshotDir(), $"{path}.{(user == Reader ? "reader" : "admin")}.txt");
-        var actual = Normalize(body);
+        var actual = Normalize(body, _fields["peer"].Key);
         if (Environment.GetEnvironmentVariable("UPDATE_READ_SURFACE") == "1")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -185,40 +205,107 @@ public class RecordSurfaceTests(Xunit.Abstractions.ITestOutputHelper output) : D
         actual.Should().Be((await File.ReadAllTextAsync(file)).ReplaceLineEndings("\n"), $"{path} 的回應和改動前一致（{Path.GetFileName(file)}）");
     }
 
+    private const int BoardPage = 20;
+
+    /// <summary>筆數、頁碼與每頁大小是公開契約，不正規化，另外照型別驗。<paramref name="visible"/> 是這個人看得到的張數（第二頁是第二頁的張數）。</summary>
+    private async Task ShouldCountAsync(string path, object data, int visible)
+    {
+        switch (path)
+        {
+            case "list" or "related":
+                var page = data.Should().BeOfType<PagedResponse<DynamicRecordResponse>>().Subject;
+                var expected = path == "list" ? visible : visible - 1;   // 每張都參照第一張，它自己沒有參照
+                (page.TotalCount, page.CurrentPage, page.PagesSize, page.Items.Count()).Should().Be((expected, 1, 50, expected));
+                break;
+            case "board":
+                var column = ((BoardResponse)data).Columns.Single(c => c.Key == _stage);
+                (column.Total, column.Cards.Count, column.Next).Should().Be((visible, visible, (string?)null));
+                break;
+            case "board-next":
+                var first = (await BoardAsync()).Columns.Single(c => c.Key == _stage);
+                var second = (BoardColumnPage)data;
+                (first.Total, first.Cards.Count).Should().Be((BoardPage + visible, BoardPage));
+                (second.Total, second.Cards.Count, second.Next, second.Reset).Should().Be((BoardPage + visible, visible, (string?)null, false));
+                first.Cards.Concat(second.Cards).Select(c => c.Record.Id).Should().BeInDescendingOrder("沒指定排序時新的在前，兩頁接得起來").And.OnlyHaveUniqueItems();
+                break;
+        }
+    }
+
     private static string SnapshotDir([CallerFilePath] string source = "") => Path.Combine(Path.GetDirectoryName(source)!, "read-surface");
 
-    /// <summary>種子改變時會跟著動的編號與隨機版本換成出現順序，其餘原樣。</summary>
-    private static string Normalize(string body)
+    /// <summary>種子改變時會跟著動的 Id、版本與時間換掉（Id 換成出現順序，前後對得起來），其餘原樣：筆數、頁碼、每頁大小、次數都看得出變化。</summary>
+    private static string Normalize(string body, string referenceKey)
     {
         var seen = new Dictionary<string, string>(StringComparer.Ordinal);
         string Order(string kind, string value) => seen.TryGetValue(kind + value, out var known) ? known : seen[kind + value] = $"{kind}#{seen.Keys.Count(k => k.StartsWith(kind, StringComparison.Ordinal)) + 1}";
         var text = body.ReplaceLineEndings("\n").Replace("\uFEFF", "<BOM>");   // 讀檔會吃掉開頭的 BOM，明寫才比得到
         text = Regex.Replace(text, "\"rowVersion\": \"[^\"]*\"", "\"rowVersion\": \"*\"");
         text = Regex.Replace(text, "(\"(?:created|modified)Time\"): \"[^\"]*\"", "$1: \"*\"");
+        // 記錄 Id：id、參照欄位的值、參照顯示的 key；groupBy 是欄位 Id，和 f_ 同一組編號
+        text = Regex.Replace(text, $"(?<=\"(?:id|{referenceKey})\": )\\d+(?=,?\n)|(?<=\"key\": \")\\d+(?=\")", m => Order("n", m.Value));
+        text = Regex.Replace(text, "(?<=\"groupBy\": |\"cardFields\": \\[\\s+)\\d+", m => Order("f", m.Value));
         text = Regex.Replace(text, @"\b(f|opt)_(\d+)\b", m => Order(m.Groups[1].Value, m.Groups[2].Value));
-        text = Regex.Replace(text, @"(?<="": )\d{1,}(?=,?\n)|(?<=\n\s+)\d+(?=,?\n)", m => Order("n", m.Value));
         return text;
     }
 
-    /// <summary>50 筆（單筆含明細與子表）時每條路徑的 SQL 次數上限：改動前（vg1 U3 之前）的實測，搬進關卡後不能變多。</summary>
+    /// <summary>
+    /// 50 筆（單筆含明細與子表）時每條路徑的 SQL 次數上限：改動前（vg1 U3 之前）的程式跑同一支測試的實測，搬進關卡後不能變多。
+    /// <paramref name="efLimits"/> 與 <paramref name="efPostgresLimits"/> 是 EF 送出的查詢，兩種資料庫各比自己改動前的實測（新增、修改的次數不同）；<paramref name="allLimits"/> 是 SQLite 實際執行的查詢與寫入，
+    /// 含 Dapper 直接經連線送的（清單的筆數與分頁、匯出、看板的分組、版本與各欄），只在 SQLite 量得到。交易指令與測試自己取的版本、游標不算。
+    /// </summary>
     [Theory]
-    [InlineData("admin", "record=114 list=27 board=41 board-next=40 csv=38 xlsx=38 print=120 related=42 create=239 update=159")]
-    [InlineData(Reader, "record=115 list=27 board=41 board-next=40 csv=38 xlsx=38 print=120 related=42 create=238 update=161")]
-    public async Task U3_Sql_count_per_read_path(string user, string limits)
+    [InlineData("admin", "record=114 list=27 board=41 board-next=40 csv=38 xlsx=38 print=120 related=42 create=239 update=158",
+        "record=114 list=29 board=48 board-next=44 csv=42 xlsx=42 print=120 related=42 create=239 update=159",
+        "record=114 list=27 board=41 board-next=40 csv=38 xlsx=38 print=120 related=42 create=229 update=156")]
+    [InlineData(Reader, "record=115 list=27 board=41 board-next=40 csv=38 xlsx=38 print=120 related=42 create=238 update=160",
+        "record=115 list=29 board=48 board-next=44 csv=42 xlsx=42 print=120 related=42 create=238 update=161",
+        "record=115 list=27 board=41 board-next=40 csv=38 xlsx=38 print=120 related=42 create=228 update=158")]
+    public async Task U3_Sql_count_per_read_path(string user, string efLimits, string allLimits, string efPostgresLimits)
     {
-        var limit = limits.Split(' ').Select(x => x.Split('=')).ToDictionary(x => x[0], x => int.Parse(x[1]));
-        limit.Keys.Should().Equal(Paths);
         await SetupAsync(count: 50);
         As(user);
-        var counts = new Dictionary<string, int>();
+        using var trace = Db.Connection is SqliteConnection sqlite ? new StatementTrace(sqlite) : null;
+        var (ef, all) = (new Dictionary<string, int>(), new Dictionary<string, int>());
         foreach (var path in Paths)
         {
             if (path is not ("create" or "update")) await ReadAsync(path);   // 排除第一次載入的快取
-            var before = Db.Counter.Count;
-            await ReadAsync(path);
-            counts[path] = Db.Counter.Count - before;
+            var given = await PrepareAsync(path);
+            var (efBefore, allBefore) = (Db.Counter.Count, trace?.Count ?? 0);
+            await ReadAsync(path, given);
+            ef[path] = Db.Counter.Count - efBefore;
+            if (trace is not null) all[path] = trace.Count - allBefore;
         }
-        output.WriteLine($"{user} 實測 {string.Join(' ', counts.Select(c => $"{c.Key}={c.Value}"))}");
-        counts.Where(c => c.Value > limit[c.Key]).Should().BeEmpty($"{user} 實測 {string.Join(' ', counts.Select(c => $"{c.Key}={c.Value}"))}");
+        ShouldNotExceed("EF", ef, trace is null ? efPostgresLimits : efLimits);
+        if (trace is not null) ShouldNotExceed("全部", all, allLimits);
+
+        void ShouldNotExceed(string kind, Dictionary<string, int> counts, string limits)
+        {
+            var actual = $"{user} {kind} 實測 {string.Join(' ', counts.Select(c => $"{c.Key}={c.Value}"))}";
+            output.WriteLine(actual);
+            var limit = limits.Split(' ').Select(x => x.Split('=')).ToDictionary(x => x[0], x => int.Parse(x[1]));
+            limit.Keys.Should().Equal(Paths);
+            counts.Values.Should().OnlyContain(c => c > 0, actual);
+            counts.Where(c => c.Value > limit[c.Key]).Should().BeEmpty(actual);
+        }
+    }
+
+    /// <summary>SQLite 連線上實際開始執行的查詢與寫入，不分 EF 或 Dapper。</summary>
+    private sealed class StatementTrace : IDisposable
+    {
+        private readonly SqliteConnection _connection;
+        private int _count;
+
+        public StatementTrace(SqliteConnection connection)
+        {
+            _connection = connection;
+            SQLitePCL.raw.sqlite3_trace(connection.Handle, (_, sql) =>
+            {
+                if (Regex.IsMatch(sql, @"^\s*(SELECT|WITH|INSERT|UPDATE|DELETE)\b", RegexOptions.IgnoreCase)) Interlocked.Increment(ref _count);
+            }, null);
+        }
+
+        public int Count => _count;
+
+        public void Dispose() => SQLitePCL.raw.sqlite3_trace(_connection.Handle, (SQLitePCL.strdelegate_trace?)null, null);
     }
 }

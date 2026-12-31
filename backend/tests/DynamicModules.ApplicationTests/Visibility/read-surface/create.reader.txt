@@ -16,7 +16,7 @@
   "rowVersion": "*",
   "references": {
     "f#4": {
-      "key": "1",
+      "key": "n#2",
       "title": "我的 0",
       "state": "ok"
     }
@@ -31,7 +31,7 @@
         "values": {
           "f#5": "列 1",
           "f#6": "備註-列 1",
-          "f#7": n#1
+          "f#7": 21
         },
         "ownerUserId": "sales01",
         "createdUserId": "sales01",
@@ -41,7 +41,7 @@
         "rowVersion": "*",
         "references": {
           "f#7": {
-            "key": "21",
+            "key": "n#1",
             "title": "新的",
             "state": "ok"
           }
@@ -56,7 +56,7 @@
               "values": {
                 "f#8": "子 1",
                 "f#9": "備註-子 1",
-                "f#10": n#3
+                "f#10": 22
               },
               "ownerUserId": "sales01",
               "createdUserId": "sales01",
@@ -66,7 +66,7 @@
               "rowVersion": "*",
               "references": {
                 "f#10": {
-                  "key": "22",
+                  "key": "n#3",
                   "title": null,
                   "state": "restricted"
                 }
@@ -89,7 +89,7 @@
               "catchUp": null,
               "actions": null,
               "amendment": null,
-              "amendmentCount": n#5
+              "amendmentCount": 0
             }
           ]
         },
@@ -109,16 +109,16 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#5
+        "amendmentCount": 0
       },
       {
-        "id": n#6,
+        "id": n#5,
         "moduleKey": "su-line",
         "title": "列 2",
         "values": {
           "f#5": "列 2",
           "f#6": "備註-列 2",
-          "f#7": n#1
+          "f#7": 21
         },
         "ownerUserId": "sales01",
         "createdUserId": "sales01",
@@ -128,7 +128,7 @@
         "rowVersion": "*",
         "references": {
           "f#7": {
-            "key": "21",
+            "key": "n#1",
             "title": "新的",
             "state": "ok"
           }
@@ -137,13 +137,13 @@
         "details": {
           "su-sub": [
             {
-              "id": n#7,
+              "id": n#6,
               "moduleKey": "su-sub",
               "title": "子 2",
               "values": {
                 "f#8": "子 2",
                 "f#9": "備註-子 2",
-                "f#10": n#6
+                "f#10": 23
               },
               "ownerUserId": "sales01",
               "createdUserId": "sales01",
@@ -153,7 +153,7 @@
               "rowVersion": "*",
               "references": {
                 "f#10": {
-                  "key": "23",
+                  "key": "n#5",
                   "title": null,
                   "state": "restricted"
                 }
@@ -176,7 +176,7 @@
               "catchUp": null,
               "actions": null,
               "amendment": null,
-              "amendmentCount": n#5
+              "amendmentCount": 0
             }
           ]
         },
@@ -196,7 +196,7 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#5
+        "amendmentCount": 0
       }
     ]
   },
@@ -216,5 +216,5 @@
   "catchUp": null,
   "actions": null,
   "amendment": null,
-  "amendmentCount": n#5
+  "amendmentCount": 0
 }

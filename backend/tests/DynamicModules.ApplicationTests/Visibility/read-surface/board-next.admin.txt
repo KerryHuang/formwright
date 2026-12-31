@@ -1,17 +1,17 @@
 {
   "key": "opt#1",
-  "total": n#1,
+  "total": 24,
   "cards": [
     {
       "record": {
-        "id": n#2,
+        "id": n#1,
         "moduleKey": "su-head",
-        "title": "別人的",
+        "title": "我的 3",
         "values": {
-          "f#1": "備註-別人的",
+          "f#1": "備註-我的 3",
           "f#2": "opt#1"
         },
-        "ownerUserId": "admin",
+        "ownerUserId": "sales01",
         "createdUserId": "admin",
         "createdTime": "*",
         "modifiedUserId": "admin",
@@ -36,13 +36,13 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#3
+        "amendmentCount": 0
       },
       "canMove": true
     },
     {
       "record": {
-        "id": n#4,
+        "id": n#2,
         "moduleKey": "su-head",
         "title": "我的 2",
         "values": {
@@ -74,13 +74,13 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#3
+        "amendmentCount": 0
       },
       "canMove": true
     },
     {
       "record": {
-        "id": n#5,
+        "id": n#3,
         "moduleKey": "su-head",
         "title": "我的 1",
         "values": {
@@ -112,13 +112,13 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#3
+        "amendmentCount": 0
       },
       "canMove": true
     },
     {
       "record": {
-        "id": n#6,
+        "id": n#4,
         "moduleKey": "su-head",
         "title": "我的 0",
         "values": {
@@ -150,7 +150,7 @@
         "catchUp": null,
         "actions": null,
         "amendment": null,
-        "amendmentCount": n#3
+        "amendmentCount": 0
       },
       "canMove": true
     }
