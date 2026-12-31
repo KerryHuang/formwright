@@ -87,17 +87,21 @@ export function clearStaleLabels(s: DesignerState, before: Record<string, string
   }
 }
 
-/** 運算子取自 shared/filter-operators.json；日期結果的公式與彙總用 `:date` 版本。 */
-export function operatorsOf(f: Pick<CatalogField, 'type' | 'isDate'>): FilterOperator[] {
+/**
+ * 運算子取自 shared/filter-operators.json；日期結果的公式與彙總用 `:date` 版本。
+ * 參照明細的欄位（明細追溯）沒有挑值的入口，只留不必挑值的；改版前存下的條件照原運算子保留（FilterRow 仍列出現值）。
+ */
+export function operatorsOf(f: Pick<CatalogField, 'type' | 'isDate' | 'refIsDetail'>): FilterOperator[] {
   const table = sharedOperators as Record<string, FilterOperator[]>;
-  return table[(f.type === 'formula' || f.type === 'rollup') && f.isDate ? `${f.type}:date` : f.type] ?? [];
+  const ops = table[(f.type === 'formula' || f.type === 'rollup') && f.isDate ? `${f.type}:date` : f.type] ?? [];
+  return f.refIsDetail ? ops.filter((o) => operatorNeedsValue(o) === 'none') : ops;
 }
 
 /** 報表專用運算子「是其中之一（含下級）」：只給指向核心部門的參照欄位，值同 in；後端執行時展開下層部門（HRM 設計 §7.1、ReportRules.InTreeOp）。 */
 export const IN_TREE = 'inTree';
 export type ReportOperator = FilterOperator | typeof IN_TREE;
 
-export function reportOperatorsOf(f: Pick<CatalogField, 'type' | 'isDate' | 'refKind' | 'refKey'>): ReportOperator[] {
+export function reportOperatorsOf(f: Pick<CatalogField, 'type' | 'isDate' | 'refKind' | 'refKey' | 'refIsDetail'>): ReportOperator[] {
   const ops: ReportOperator[] = [...operatorsOf(f), ...listOnlyOperators(f.type)];
   if (f.type !== 'reference' || f.refKind !== 'entity' || f.refKey !== 'department') return ops;
   const at = ops.indexOf('in') + 1;

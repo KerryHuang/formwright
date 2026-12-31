@@ -296,6 +296,33 @@ describe('ReportDesignerPage review fixes', () => {
     expect((q('popup-input') as HTMLInputElement).value).toBe('ACME、已失效、無權限檢視');
   });
 
+  it('a line trace condition offers no value picker; a saved one stays, is shown, and can be changed', async () => {
+    const trace = F(9, '來源明細', { type: 'reference', refKind: 'module', refKey: 'order-lines', refIsDetail: true });
+    const cat: ModuleCatalog = { ...CAT2, fields: [...CAT2.fields, trace] };
+    api.getReport.mockResolvedValue(detail({ ...DEF, filters: [{ field: MAIN(9), op: 'in', value: [5, 6] }] }));
+    api.updateReport.mockResolvedValue(detail(DEF));
+    await mountAt('/reports/7/edit', cat);
+    await goTo(2);
+    const ops = () => (comp('filter-0-op').props() as unknown as { options: { value: string }[]; modelValue: string });
+    expect(ops().modelValue).toBe('in');
+    expect(ops().options.map((o) => o.value)).toEqual(['isEmpty', 'isNotEmpty', 'in']);
+    expect(q('filter-value-locked')!.textContent).toContain('2 筆明細');
+    expect(mounted!.findComponent(PopupSelect).exists()).toBe(false);
+    expect(api.getRecord).not.toHaveBeenCalled();
+    expect((q('designer-next') as HTMLButtonElement).disabled, '原樣可以存').toBe(false);
+
+    await pick('filter-0-op', 'isNotEmpty');
+    expect(ops().options.map((o) => o.value)).toEqual(['isEmpty', 'isNotEmpty']);
+    expect(q('filter-value')).toBeNull();
+    await pick('filter-add', 'main:9:');
+    expect((comp('filter-1-op').props() as unknown as { modelValue: string }).modelValue).toBe('isEmpty');
+    await goTo(2);
+    await click('designer-save');
+    const saved = api.updateReport.mock.calls[0]![2] as { filters: { op: string; value?: unknown }[] };
+    expect(saved.filters.map((f) => f.op)).toEqual(['isNotEmpty', 'isEmpty']);
+    expect(saved.filters.every((f) => f.value === undefined || f.value === null)).toBe(true);
+  });
+
   it('an entity reference uses the entity light url with string keys', async () => {
     const cat: ModuleCatalog = { ...CAT2, fields: [...CAT2.fields, F(8, '實體', { type: 'reference', refKind: 'entity', refKey: 'test.entity' })] };
     api.getReport.mockResolvedValue(detail({ ...DEF, filters: [{ field: MAIN(8), op: 'eq', value: 'C001' }] }));

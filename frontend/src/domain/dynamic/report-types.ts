@@ -149,6 +149,8 @@ export interface CatalogField {
   options?: CatalogOption[] | null;
   /** 參照欄位的目標（module 或 entity）與鍵，挑選器據此決定 light 網址；非參照欄位沒有。 */
   refKind?: string | null; refKey?: string | null;
+  /** 參照的是明細列（明細追溯）：沒有可以挑明細的入口，條件只給不必挑值的運算子。 */
+  refIsDetail?: boolean;
 }
 export interface CatalogVia { fieldId: number; label: string; targetKey: string; fields: CatalogField[] }
 export interface CatalogChild {

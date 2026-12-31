@@ -174,12 +174,8 @@ public partial class ReportRunner(
         if (ModuleRelations.IsDetail(main)) return Fail(ModuleDisabledState, T(ReportText.DetailAsMain));
         Module? child = null;
         if (d.Child is not null && (child = await ActiveModuleAsync(d.Child.ModuleKey, ct)) is null) return disabled();
-        Module? childParent = null;
-        if (child is not null && ModuleRelations.ParentKeyOf(child) is { } parentKey)
-        {
-            childParent = parentKey == main.Key ? main : await ActiveModuleAsync(parentKey, ct);
-            if (childParent is null) return disabled();
-        }
+        if (child is not null && ModuleRelations.ParentKeyOf(child) is { } parentKey && parentKey != main.Key
+            && await ActiveModuleAsync(parentKey, ct) is null) return disabled();
 
         var refs = AllRefs(d);
         var targets = new Dictionary<string, Module>();
@@ -203,6 +199,10 @@ public partial class ReportRunner(
             if (read is null || !o.ForExport) return read;
             return await Of(PermissionAction.PrintExport) is { } print ? read.Within(print) : null;
         }
+        // 明細或子表：授權取自根表頭，逐層都要讀得到（匯出時各層都含 PrintExport）；任一層不存在、停用或讀不到回 null
+        async Task<(DetailChain Chain, IReadOnlyList<EffectivePermissions> Layers)?> ReadableChainAsync(Module detail) =>
+            await DetailChain.OfAsync(detail, k => ActiveModuleAsync(k, ct)) is { } chain
+            && await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent)) is { } layers ? (chain, layers) : null;
         var mainPerms = await ReadableAsync(main);
         if (mainPerms is null) return Fail(Restricted, T(ReportText.NoModuleRead));
         var rollupSources = new Dictionary<long, Module?>();
@@ -210,17 +210,16 @@ public partial class ReportRunner(
         Side? childSide = null;
         if (child is not null)
         {
-            var childPerms = await ReadableAsync(child, childParent);
-            if (childPerms is null) return Fail(Restricted, T(ReportText.NoChildRead));
-            // 子模組是明細或子表：列要逐層連回未刪除的根表頭（#547）
+            EffectivePermissions? childPerms;
             RecordScope? childScope = null;
             if (ModuleRelations.IsDetail(child))
             {
-                var chain = await DetailChain.OfAsync(child, k => ActiveModuleAsync(k, ct));
-                var layers = chain is null ? null : await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent));
-                if (layers is null) return Fail(Restricted, T(ReportText.NoChildRead));
-                childScope = chain!.RowsOf(layers);
+                // 子模組是明細或子表：列要逐層連回未刪除的根表頭（#547）；欄位與列範圍取自同一次授權
+                var access = await ReadableChainAsync(child);
+                (childPerms, childScope) = (access?.Layers[^1], access?.Chain.RowsOf(access.Value.Layers));
             }
+            else childPerms = await ReadableAsync(child);
+            if (childPerms is null) return Fail(Restricted, T(ReportText.NoChildRead));
             childSide = new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, rollupSources, ct), childScope);
         }
         var targetSides = new Dictionary<string, Side>();
@@ -235,11 +234,9 @@ public partial class ReportRunner(
                 targetSides[key] = new Side(module, await ReadableAsync(module), rollupsOf);
                 continue;
             }
-            var chain = await DetailChain.OfAsync(module, k => ActiveModuleAsync(k, ct));
-            var layers = chain is null ? null : await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent));
-            targetSides[key] = layers is null
+            targetSides[key] = await ReadableChainAsync(module) is not { } detail
                 ? new Side(module, null, rollupsOf)
-                : new Side(module, layers[^1], rollupsOf, chain!.OnTarget(DetailChain.Combined(layers)), chain.OnTarget(RecordScope.All));
+                : new Side(module, detail.Layers[^1], rollupsOf, detail.Chain.OnTarget(DetailChain.Combined(detail.Layers)), detail.Chain.OnTarget(RecordScope.All));
         }
 
         // 3. 欄位存在且啟用
@@ -278,8 +275,12 @@ public partial class ReportRunner(
             if (f.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } refTarget) continue;
             var target = await ActiveModuleAsync(refTarget.Key, ct);
             if (target is null) return disabled();
-            if (await ReadableAsync(target) is not { } perms || !target.TitleVisibleTo(perms))
-                return hiddenField();
+            // 目標是明細或子表（明細追溯）：和目錄、ReportModuleLoader 一樣取根表頭的授權，不看明細模組自己的授權列；
+            // 格子的標題含上一層表頭的標題（ReferenceResolver），所以上一層的標題也要看得到
+            var readable = ModuleRelations.IsDetail(target)
+                ? await ReadableChainAsync(target) is { } detail && detail.Chain.Layers.Zip(detail.Layers).TakeLast(2).All(x => x.First.TitleVisibleTo(x.Second))
+                : await ReadableAsync(target) is { } perms && target.TitleVisibleTo(perms);
+            if (!readable) return hiddenField();
         }
 
         // 權限都過了才重驗型別，訊息只會帶看得到的名稱；公式的結果型別在存檔後可能變，對不上就明講，不回假的 empty、0% 或日期序號加總

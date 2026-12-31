@@ -91,6 +91,13 @@ describe('designer-state', () => {
     expect(operatorsOf(F(1, 'a', { type: 'formula' }))).not.toContain('beforeToday');
   });
 
+  it('a reference to detail lines only offers operators that need no value', () => {
+    const trace = F(1, 'a', { type: 'reference', refKind: 'module', refKey: 'lines', refIsDetail: true });
+    expect(operatorsOf(trace)).toEqual(['isEmpty', 'isNotEmpty']);
+    expect(reportOperatorsOf(trace)).toEqual(['isEmpty', 'isNotEmpty']);
+    expect(operatorsOf({ ...trace, refIsDetail: false })).toContain('eq');
+  });
+
   it('user fields add isMe and userActive in report filters only (operatorsOf stays the shared table)', () => {
     const user = F(1, 'a', { type: 'user' });
     expect(reportOperatorsOf(user)).toEqual([...operatorsOf(user), 'isMe', 'userActive']);

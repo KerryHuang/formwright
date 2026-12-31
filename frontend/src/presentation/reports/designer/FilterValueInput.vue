@@ -18,10 +18,11 @@ const users = useUsers();
 
 const need = computed(() => reportNeedsValue(props.op));
 const NUMBER_TYPES = ['integer', 'decimal', 'currency', 'percent'];
-const kind = computed<'reference' | 'option' | 'bool' | 'user' | 'number' | 'date' | 'datetime-local' | 'time' | 'text'>(() => {
+const kind = computed<'detail' | 'reference' | 'option' | 'bool' | 'user' | 'number' | 'date' | 'datetime-local' | 'time' | 'text'>(() => {
   const f = props.field;
   if (need.value === 'days') return 'number';
   if (props.op === 'userActive') return 'bool';
+  if (f.type === 'reference' && f.refIsDetail) return 'detail';
   if (f.type === 'reference' && f.refKey) return 'reference';
   if (f.type === 'enum' || f.type === 'multienum') return 'option';
   if (f.type === 'boolean') return 'bool';
@@ -46,6 +47,8 @@ const inputType = computed(() => (['number', 'date', 'datetime-local', 'time'].i
 const lightUrl = computed(() => (props.field.refKind === 'entity' ? `/entities/${props.field.refKey}/light` : `/modules/${props.field.refKey}/records/light`));
 const refValues = computed(() => (kind.value === 'reference' && props.field.refKind !== 'entity'
   ? [props.modelValue].flat().filter((v): v is string | number => v !== null && v !== undefined && v !== '') : []));
+// 參照明細的已存條件值：一般挑選器與單筆入口都不收明細，查了只會被誤標成已失效，所以只說明選了幾筆
+const pickedCount = computed(() => [props.modelValue].flat().filter((v) => v !== null && v !== undefined && v !== '').length);
 const recordTitles = useQueries({
   queries: computed(() => refValues.value.map((id) => ({
     queryKey: ['record-title', id], queryFn: () => dynamicApi.getRecord(Number(id)), retry: false, staleTime: 30_000,
@@ -77,7 +80,10 @@ const setPair = (i: 0 | 1, v: unknown) => emit('update:modelValue', i === 0 ? [s
 
 <template>
   <div v-if="need !== 'none'" class="row items-center q-gutter-x-sm no-wrap" data-testid="filter-value">
-    <div v-if="kind === 'reference'" class="col">
+    <div v-if="kind === 'detail'" class="col text-caption text-muted" data-testid="filter-value-locked">
+      {{ t('reports.designer.detailValueLocked', { n: pickedCount }) }}
+    </div>
+    <div v-else-if="kind === 'reference'" class="col">
       <PopupSelect
         :model-value="(modelValue as string | number | (string | number)[] | null | undefined)" :light-url="lightUrl"
         :value-kind="field.refKind === 'entity' ? 'string' : 'number'" :multiple="need === 'list'" :known-titles="knownTitles"

@@ -14,9 +14,10 @@ namespace DynamicModules.Application.Dynamic.ReportService.Queries.GetReportCata
 /// <summary>停用的選項也列出（Active = false），已存的篩選仍顯示得出來；前端負責標示並禁止新選。</summary>
 public record CatalogOption(string Id, string Label, bool Active);
 
+/// <param name="RefIsDetail">參照的是明細列（明細追溯）：一般記錄挑選器與單筆入口都不收明細，設計器只給不必挑值的運算子；已存的條件照常執行。</param>
 public record CatalogField(
     long Id, string Label, FieldType Type, bool CanGroup, bool CanSum, bool CanMinMax, bool IsDate, List<CatalogOption>? Options,
-    string? RefKind = null, string? RefKey = null);
+    string? RefKind = null, string? RefKey = null, bool RefIsDetail = false);
 
 public record CatalogVia(long FieldId, string Label, string TargetKey, List<CatalogField> Fields);
 
@@ -76,7 +77,7 @@ public class GetReportCatalogHandler(
                 }
                 // 目標模組不可讀（或未啟用）時存檔其實允許，但每個值都會是（無權限）、分組只有一組，放進條件還會整張擋下，選了沒有意義，所以直接參照與帶出都不列
                 if (await TargetAsync(target.Key) is not { } t) continue;
-                fields.Add(ToField(f, lc));
+                fields.Add(ToField(f, lc) with { RefIsDetail = ModuleRelations.IsDetail(t.Module) });
                 // 帶出只走一層：目標模組的參照欄位不列
                 var targetFields = Visible(t, ReportFieldEligibility.ExcludedFieldIds(t.Module, t.DetailRollups))
                     .Where(x => x.Type != FieldType.Reference).Select(x => ToField(x, lc)).ToList();
