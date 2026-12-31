@@ -61,7 +61,9 @@ public sealed class SqliteDialect : ISqlDialect
     }
 
     public string TextToId(string expression) =>
-        $"(CASE WHEN {expression} <> '' AND length({expression}) <= 18 AND {expression} NOT GLOB '*[^0-9]*' THEN CAST({expression} AS INTEGER) END)";
+        // 19 位的純數字長度相同，文字大小就是數值大小
+        $"(CASE WHEN {expression} <> '' AND {expression} NOT GLOB '*[^0-9]*' AND (length({expression}) <= 18 "
+        + $"OR (length({expression}) = 19 AND {expression} <= '{long.MaxValue}')) THEN CAST({expression} AS INTEGER) END)";
 
     private static string Pow10(int scale) => "1" + new string('0', scale);
 }

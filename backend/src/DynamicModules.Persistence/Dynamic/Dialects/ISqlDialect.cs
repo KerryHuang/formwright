@@ -60,6 +60,6 @@ public interface ISqlDialect
     /// </summary>
     string JsonKeyScaled(string column, string param, int scale);
 
-    /// <summary>把記錄 Id 的文字轉成整數；不是純數字（最多 18 位）是 NULL，不丟錯。</summary>
+    /// <summary>把記錄 Id 的文字轉成整數；不是純數字、超過 19 位或大於 <see cref="long.MaxValue"/> 是 NULL，不丟溢位錯誤。前導零照轉，要逐字相同由呼叫端另外比對。</summary>
     string TextToId(string expression);
 }

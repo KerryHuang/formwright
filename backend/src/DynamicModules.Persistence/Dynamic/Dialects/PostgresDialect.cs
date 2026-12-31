@@ -56,5 +56,8 @@ public sealed class PostgresDialect : ISqlDialect
         + $"FROM (SELECT CASE WHEN json_typeof(({column})::json -> CAST({param} AS text)) = 'number' "
         + $"THEN ROUND((({column})::json ->> CAST({param} AS text))::numeric * 1{new string('0', scale)}) END AS n) x)";
 
-    public string TextToId(string expression) => $"(CASE WHEN {expression} ~ '^[0-9]{{1,18}}$' THEN CAST({expression} AS BIGINT) END)";
+    // 19 位的純數字長度相同，文字大小就是數值大小；COLLATE "C" 讓比較不受資料庫定序影響
+    public string TextToId(string expression) =>
+        $"(CASE WHEN {expression} ~ '^[0-9]{{1,18}}$' OR ({expression} ~ '^[0-9]{{19}}$' AND {expression} COLLATE \"C\" <= '{long.MaxValue}') "
+        + $"THEN CAST({expression} AS BIGINT) END)";
 }
