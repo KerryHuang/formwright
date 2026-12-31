@@ -274,6 +274,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AppService.Upgrade.UpgradeFlowGuards>();
         services.AddScoped<Dynamic.AppService.Upgrade.UpgradeCodedGuards>();
         services.AddScoped<Dynamic.AppService.Upgrade.UpgradeMasterGrants>();
+        services.AddScoped<Dynamic.AppService.Upgrade.UpgradeFieldMoves>();
         services.AddScoped<Dynamic.AppService.Upgrade.AppUpgradePreviewer>();
         services.AddScoped<Dynamic.AppService.Upgrade.AppFlowUpgrader>();
         services.AddScoped<Dynamic.AppService.Upgrade.AppUpgrader>();

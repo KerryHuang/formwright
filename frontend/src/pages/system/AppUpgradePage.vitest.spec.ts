@@ -188,6 +188,21 @@ describe('AppUpgradePage 不顯示原始代碼', () => {
     expect(done?.textContent).toContain('電話');
   });
 
+  it('#575 欄位搬到另一個整合：預覽與完成畫面都說明舊值不搬、哪些欄位改讀新欄位，看完才回清單', async () => {
+    const click = async (id: string) => { (document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement).click(); await flushPromises(); };
+    const moves = [{ code: 'fieldMoved', count: 3, detail: '交付單 · 備註 (甲 → 乙)' }, { code: 'fieldsRewired', count: null, detail: '丙 · 加倍' }];
+    const router = await mountPage({ ...PREVIEW, items: [{ ...item('integration:b', 'integrations', '乙', []), impacts: moves }] });
+    const lines = ['欄位搬到另一個整合：交付單 · 備註 (甲 → 乙)。3 筆既有記錄的舊值留在原欄位，不會搬到新欄位', '改讀新欄位，既有記錄的結果可能改變：丙 · 加倍'];
+    expect([...document.body.querySelectorAll('[data-testid="upgrade-impact"]')].map((e) => e.textContent?.trim())).toEqual(lines);
+    api.applyAppUpgrade.mockResolvedValue({ warnings: [], masterNotApplied: [], fieldMoves: moves } as never);
+    await click('upgrade-apply');
+    await click('upgrade-confirm-ok');
+    expect([...document.body.querySelectorAll('[data-testid="upgrade-done-moves"] li')].map((e) => e.textContent?.trim())).toEqual(lines);
+    expect(router.currentRoute.value.path).toBe('/system/apps/production/upgrade');
+    await click('upgrade-done-close');
+    expect(router.currentRoute.value.path).toBe('/system/apps');
+  });
+
   it('更新完成、主檔權限都有套用：直接回清單', async () => {
     const router = await mountPage();
     api.applyAppUpgrade.mockResolvedValue({ warnings: [], masterNotApplied: [] } as never);

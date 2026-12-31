@@ -19,7 +19,7 @@ import {
 } from 'src/presentation/dynamic/upgrade/upgrade-view';
 import type { I18nText } from 'src/domain/dynamic/types';
 import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotAppliedList.vue';
-import { dynamicApi, type MasterNotApplied, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
+import { dynamicApi, type MasterNotApplied, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeImpact, type UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
@@ -166,7 +166,8 @@ const moduleTitle = (code: string) => {
 };
 
 const confirming = ref(false);
-const done = ref<{ message: string; warnings: string[]; notApplied: MasterNotApplied[] } | null>(null);
+const done = ref<{ message: string; warnings: string[]; notApplied: MasterNotApplied[]; moves: UpgradeImpact[] } | null>(null);
+const impactLabel = (m: UpgradeImpact) => (te(`apps.upgrade.impact.${m.code}`) ? t(`apps.upgrade.impact.${m.code}`, { n: m.count ?? 0, detail: m.detail ?? '' }) : m.code);
 const leave = () => router.push('/system/apps');
 // 確認框分開列應用程式與各主檔的勾選數（走查 G3）
 const confirmParts = computed(() => (data.value ? confirmSections(data.value, selected.value) : []).map((p) => ({
@@ -196,9 +197,9 @@ async function apply() {
     const message = mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion });
     const result = await applying.mutateAsync({ ...body.value, token: data.value.token, ...picked });
     confirming.value = false;
-    // 有共用主檔的權限沒套用：先停在結果畫面列出群組與原因（同開啟積木包），看完才離開
-    if (result.masterNotApplied?.length) {
-      done.value = { message, warnings: result.warnings ?? [], notApplied: result.masterNotApplied };
+    // 有共用主檔的權限沒套用、或有欄位搬到另一個整合（舊值沒搬，#575）：先停在結果畫面列出來，看完才離開
+    if (result.masterNotApplied?.length || result.fieldMoves?.length) {
+      done.value = { message, warnings: result.warnings ?? [], notApplied: result.masterNotApplied ?? [], moves: result.fieldMoves ?? [] };
       return;
     }
     $q.notify({ type: 'positive', timeout: 0, closeBtn: true, message, caption: joinList(result.warnings ?? []) || undefined });
@@ -316,7 +317,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
                   </div>
                   <div v-if="i.reason" class="text-caption text-negative">{{ reasonLabel(i) }}</div>
                   <div v-for="(m, k) in i.impacts ?? []" :key="`impact-${k}`" class="text-caption text-muted" data-testid="upgrade-impact">
-                    {{ te(`apps.upgrade.impact.${m.code}`) ? t(`apps.upgrade.impact.${m.code}`, { n: m.count ?? 0, detail: m.detail ?? '' }) : m.code }}
+                    {{ impactLabel(m) }}
                   </div>
                   <div v-if="i.dependsOn.length" class="text-caption text-muted">{{ t('apps.upgrade.dependsOn', { items: dependsLabel(i.dependsOn) }) }}</div>
                   <div v-if="i.attachedPermissions.length" class="row q-gutter-xs q-mt-xs" data-testid="upgrade-attached">
@@ -406,6 +407,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
         <q-card-section class="text-subtitle1" data-testid="upgrade-done-message">{{ done?.message }}</q-card-section>
         <q-card-section class="q-pt-none">
           <ul v-if="done?.warnings.length" class="upgrade-done-warnings text-body2" data-testid="upgrade-done-warnings"><li v-for="w in done.warnings" :key="w">{{ w }}</li></ul>
+          <ul v-if="done?.moves.length" class="upgrade-done-warnings text-body2" data-testid="upgrade-done-moves"><li v-for="(m, k) in done.moves" :key="k">{{ impactLabel(m) }}</li></ul>
           <MasterNotAppliedList :rows="done?.notApplied ?? []" done />
         </q-card-section>
         <q-card-actions align="right">

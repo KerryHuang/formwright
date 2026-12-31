@@ -24,7 +24,7 @@ public sealed class AppUpgradePreviewer(
     RequestLocale requestLocale, FieldService.DesignChangeImpact impact, UpgradeFlowGuards flowGuards, UpgradeCodedGuards codedGuards,
     Integrations.IntegrationReconciler integrations, IApprovalFlowRepository approvalFlows,
     Common.Localization.IMessageCatalog messages, CachedSystemPolicy policy, PlanService.PlanInstaller plans,
-    UpgradeMasterGrants masterGrants)
+    UpgradeMasterGrants masterGrants, UpgradeFieldMoves fieldMoves)
 {
     /// <summary>套用要用到的比對中間結果：三份比對項目、兩份套件、群組對應（套件代號 → 客戶群組；負數是這次將新建的）。</summary>
     public sealed record CompareContext(
@@ -49,6 +49,9 @@ public sealed class AppUpgradePreviewer(
         /// <summary>對共用主檔的權限裡不會套用的（#570），與更新之前就有的主檔模組、欄位。</summary>
         public IReadOnlyList<GroupMap.MasterNotApplied> MasterNotApplied { get; init; } = [];
         public UpgradeMasterGrants.Known KnownMasters { get; init; } = UpgradeMasterGrants.Known.None;
+
+        /// <summary>這次會搬到另一個整合的欄位（#575），套用完成時照它回報。</summary>
+        public IReadOnlyList<UpgradeFieldMoves.Move> FieldMoves { get; init; } = [];
     }
 
     /// <summary>一起更新的一份共用主檔：主檔本身、候選新版、比對結果（§9.6.3）。</summary>
@@ -717,6 +720,7 @@ public sealed class AppUpgradePreviewer(
         var shares = await masterGrants.PreviewAsync(app, context, items, ct);
         items = Propagate(shares.Items, [], []);
         items = await IntegrationSourcesAsync(app, n, items, ct);
+        (items, var moves) = await fieldMoves.PreviewAsync(app, n, items, ct);
 
         // 群組對應也是輸入：開啟後可以調整（v4，#385），調整後權限與通知對象會解析成別的群組
         var tokenPart = string.Join("\n", baselineRow?.PackageJson ?? "", baselineRow?.GroupMapJson ?? "", candidate.Original ?? JsonSerializer.Serialize(n, TemplateJson.Options),
@@ -724,7 +728,7 @@ public sealed class AppUpgradePreviewer(
         var addedModules = results.Where(x => x.Item.Section == "modules" && !C.ContainsKey(x.Item.Id)).Select(x => x.Item.Module!).ToHashSet();
         return new Comparison(hasBaseline, items, counts, groups, exported.Errors, exported.Warnings, tokenPart, addedModules)
         {
-            Context = context, MasterNotApplied = shares.NotApplied, KnownMasters = shares.Known,
+            Context = context, MasterNotApplied = shares.NotApplied, KnownMasters = shares.Known, FieldMoves = moves,
             Hidden = hidden.Where(h => h.Top is not null && listedIds.Contains(h.Top)).ToDictionary(h => h.Item.Id, h => h.Top!)
         };
 

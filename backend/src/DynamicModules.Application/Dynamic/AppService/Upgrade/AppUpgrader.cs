@@ -52,7 +52,7 @@ public sealed class AppUpgrader(
     IReportRepository reports, ReportDefinitionValidator reportValidator, ICurrentUser user, AppFlowUpgrader flowUpgrader,
     MasterLifecycle lifecycle, MasterGrants masterGrants, IAppPackageRepository packageRows, ISharedMasterRepository shared,
     Integrations.IntegrationReconciler integrations, IWorkSavepoints savepoints, MasterFieldRestrictions restrictions,
-    AppPeriodLockInstaller periodLocks, RetiredFieldGuard retired, PlanService.PlanInstaller plans, UpgradeMasterGrants masterShares)
+    AppPeriodLockInstaller periodLocks, RetiredFieldGuard retired, PlanService.PlanInstaller plans, UpgradeMasterGrants masterShares, UpgradeFieldMoves fieldMoves)
 {
     private static readonly IReadOnlyDictionary<string, long> None = new Dictionary<string, long>();
 
@@ -160,7 +160,10 @@ public sealed class AppUpgrader(
         if (await retired.RejectAsync(ct) is { } retiredInUse) return retiredInUse;
         // 回滾會清掉 change tracker，回應用重新讀的應用程式
         if (touched.Count + borrowers.Count > 0) app = (await apps.GetByKeyAsync(app.Key, ct))!;
-        return ServiceResult.Success(await builder.BuildAsync(app, withDependents: false, warnings, ct) with { MasterNotApplied = notApplied });
+        return ServiceResult.Success(await builder.BuildAsync(app, withDependents: false, warnings, ct) with
+        {
+            MasterNotApplied = notApplied, FieldMoves = await fieldMoves.CompletedAsync(mine?.FieldMoves ?? [], ct)
+        });
     }
 
     private sealed record Outcome(ServiceResult? Failure, int Applied, IReadOnlyList<(string AppKey, string Code)>? Integrations = null, int Skipped = 0,

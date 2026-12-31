@@ -37,6 +37,8 @@ public record AppResponse(
     public IReadOnlyList<AppApprovalFlowCodec.Substitution> ApprovalSubstitutions { get; init; } = [];
     /// <summary>只在 GET apps/{key} 有：同套件清單的 upgrade（套件更新設計 §8.5）。</summary>
     public AppUpgradeHint? Upgrade { get; init; }
+    /// <summary>只在套用更新的回應有：這次搬到另一個整合的欄位與改接了的（#575），代碼同預覽的影響說明。</summary>
+    public IReadOnlyList<UpgradeImpact> FieldMoves { get; init; } = [];
     /// <summary>只在開啟與套用更新的回應有：這次實際沒有套用的共用主檔權限（#570），內容同預覽。</summary>
     public IReadOnlyList<GroupMap.MasterNotApplied> MasterNotApplied { get; init; } = [];
 }

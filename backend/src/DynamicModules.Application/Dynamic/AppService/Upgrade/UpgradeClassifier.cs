@@ -49,7 +49,9 @@ public static class UpgradeClassifier
         ImpactStateReferenceMoved = "stateReferenceMoved", ImpactRetiredStateReachable = "retiredStateReachable",
         ImpactIntegrationItemsRetired = "integrationItemsRetired",
         // 新增的履約欄位繼承同來源既有欄位的「不提供給 AI」（ac2r 設計 §18）
-        ImpactExcludedFromAi = "excludedFromAi";
+        ImpactExcludedFromAi = "excludedFromAi",
+        // 新版把整合的欄位搬到另一個整合（#575）：舊值不搬，與會改讀新欄位的欄位、事件；套用完成的回應用同樣兩個
+        ImpactFieldMoved = "fieldMoved", ImpactFieldsRewired = "fieldsRewired";
 
     public sealed record Result(string Category, bool DefaultSelected, bool Applicable, string? Reason, List<UpgradeProperty> Properties);
 

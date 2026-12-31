@@ -23,12 +23,15 @@ public partial class IntegrationReconciler
 
     /// <summary><paramref name="symbols"/> 是引用的欄位符號（<see cref="IntegrationOrder.BorrowedFields"/>）。夥伴讀不到時回 null。</summary>
     public async Task<Wiring?> WiringAsync(
-        App owner, AppIntegration row, AppIntegrationDecl decl, IReadOnlyList<string> symbols, List<App> appList, CancellationToken ct)
+        App owner, AppIntegration row, AppIntegrationDecl decl, IReadOnlyList<string> symbols, List<App> appList, CancellationToken ct,
+        long? assumedFieldId = null)
     {
         var (world, _) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return null;
         var items = IntegrationItems.TryParse(row.ItemsJson);
         var own = $"{owner.Key}/";
+        if (assumedFieldId is { } assumed)
+            foreach (var s in symbols) world.FieldIds[s.StartsWith(own, StringComparison.Ordinal) ? s[own.Length..] : s] = assumed;
         var borrowed = symbols.ToDictionary(s => s,
             s => world.FieldIds.TryGetValue(s.StartsWith(own, StringComparison.Ordinal) ? s[own.Length..] : s, out var id) ? id : (long?)null);
         var wiring = new Wiring(items is not null, borrowed, [], [], world.LiveGroups);
@@ -45,6 +48,33 @@ public partial class IntegrationReconciler
             if (AppEffectsCodec.ToInput(e, world.Lookups([])).Input is { } declared && (await FitFromStatesAsync(declared, e.Code, ct)).Input is { } input)
                 wiring.Events[e.Code] = input;
         return wiring;
+    }
+
+    /// <summary>整合的一個欄位（FieldId）或事件（EventKey）；Label 是整合名稱加欄位或事件名稱。</summary>
+    public sealed record WiredItem(long? FieldId, string? EventKey, string Label);
+
+    /// <summary>
+    /// 引用的欄位換成另一個時，這個整合有哪些欄位與事件會改接（#575 預覽用，唯讀）：把符號換成一個不存在的 Id 再解析一次，
+    /// 判斷同 <see cref="ApplyWiringAsync"/>——客戶改過、會保留現值的不列。登記損壞或夥伴讀不到時沒有。
+    /// </summary>
+    public async Task<List<WiredItem>> ReadersAsync(App owner, AppIntegration row, AppIntegrationDecl decl, string symbol, List<App> appList, CancellationToken ct)
+    {
+        if (IntegrationItems.TryParse(row.ItemsJson) is not { } items
+            || await WiringAsync(owner, row, decl, [symbol], appList, ct) is not { Readable: true } was
+            || await WiringAsync(owner, row, decl, [symbol], appList, ct, assumedFieldId: long.MaxValue) is not { } now) return [];
+        string Label(I18nText name) => $"{decl.Name.Resolve(requestLocale.Current)} · {name.Resolve(requestLocale.Current)}";
+        var found = new List<WiredItem>();
+        foreach (var f in items.Fields)
+            if (was.Fields.TryGetValue($"{f.Module}.{f.Code}", out var before) && now.Fields.TryGetValue($"{f.Module}.{f.Code}", out var after)
+                && await modules.GetByFieldIdAsync(f.FieldId, ct) is { } holder
+                && (await modules.GetByIdAsync(holder.Id, includeChildren: true, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == f.FieldId) is { } field
+                && Moved(field.Config, before, after).Config is not null)
+                found.Add(new WiredItem(field.Id, null, Label(field.LabelI18n)));
+        foreach (var code in items.Events)
+            if (was.Events.TryGetValue(code, out var before) && now.Events.TryGetValue(code, out var after) && Serialize(before.Definition) != Serialize(after.Definition)
+                && await events.GetByKeyAsync(code, ct) is { } existing && !EventConflicts(existing, before, existing.SourceModuleId, items))
+                found.Add(new WiredItem(null, code, Label(existing.NameI18n)));
+        return found;
     }
 
     /// <summary>

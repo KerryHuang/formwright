@@ -146,6 +146,8 @@ export interface AttachedPermission {
 export type UpgradeCategory = 'newOnly' | 'customerOnly' | 'both' | 'added' | 'customerDeleted' | 'removedInNew'
   | 'excludedAtOpen' | 'skippedBefore' | 'noBaseline' | 'unmatched';
 
+export interface UpgradeImpact { code: string; count?: number | null; detail?: string | null }
+
 export interface UpgradeItem {
   id: string;
   section: string;
@@ -165,7 +167,7 @@ export interface UpgradeItem {
   /** 給原因文字代入的補充（workflowInvalid 的驗證訊息等，套件更新設計 §9.6.4）。 */
   detail?: string | null;
   /** 不擋、只說明的影響（§9.6.4）。 */
-  impacts?: { code: string; count?: number | null; detail?: string | null }[] | null;
+  impacts?: UpgradeImpact[] | null;
 }
 
 export interface UpgradeGroup {
@@ -234,6 +236,8 @@ export interface AppInfo {
   approvalSubstitutions?: ApprovalSubstitution[];
   /** Open and upgrade responses only: shared master access that was not applied. */
   masterNotApplied?: MasterNotApplied[];
+  /** Upgrade response only: fields moved to another integration and what now reads them (same codes as the preview impacts). */
+  fieldMoves?: UpgradeImpact[];
 }
 export interface AppIntegrationInfo {
   code: string;
