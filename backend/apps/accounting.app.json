@@ -836,6 +836,35 @@
             "approve": false
           }
         }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:refundFeeCap"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "退款手續費上限不能是負數；不准帶手續費請填 0 或留空白",
+            "en-US": "The refund fee limit cannot be negative; enter 0 or leave it blank to allow no fee",
+            "th": "เพดานค่าธรรมเนียมคืนเงินต้องไม่ติดลบ หากไม่ให้มีค่าธรรมเนียมให้ใส่ 0 หรือเว้นว่าง",
+            "vi": "Hạn mức phí hoàn tiền không được âm; nhập 0 hoặc để trống nếu không cho phép phí"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "refundFeeCap",
+                "op": "isEmpty"
+              },
+              {
+                "field": "refundFeeCap",
+                "op": "gte",
+                "value": 0
+              }
+            ]
+          }
+        }
       ]
     },
     {
@@ -6783,7 +6812,7 @@
                 "vi": "Thực nhận quy đổi"
               },
               "config": {
-                "formula": "{baseLines} - {baseFee} - {baseShortfall}",
+                "formula": "ROUND({bankAmount} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -6861,7 +6890,7 @@
                 "vi": "Chênh lệch tỷ giá ghi sổ"
               },
               "config": {
-                "formula": "IF({bankAmount} = 0, {fxTotal} - {baseBank}, {fxTotal})",
+                "formula": "{fxTotal} + {baseBank} + {baseFee} + {baseShortfall} - {baseLines}",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -6960,6 +6989,39 @@
             "field": "exchangeRate",
             "op": "gt",
             "value": 0
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:bankAmount"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "實收金額不是 0，換算成本位幣後是 0，銀行收支記不下來；請調整金額或匯率，或讓實收剛好是 0",
+            "en-US": "The amount received is not 0 but converts to 0 in the base currency, so the bank movement cannot be recorded; adjust the amount or rate, or make the amount exactly 0",
+            "th": "ยอดรับจริงไม่เป็น 0 แต่แปลงเป็นสกุลหลักแล้วเป็น 0 จึงบันทึกรายการธนาคารไม่ได้ โปรดปรับยอดหรืออัตรา หรือให้ยอดรับจริงเป็น 0 พอดี",
+            "vi": "Số thực thu khác 0 nhưng quy đổi ra tiền tệ gốc bằng 0 nên không ghi được giao dịch ngân hàng; hãy chỉnh số tiền hoặc tỷ giá, hoặc để số thực thu đúng bằng 0"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "bankAmount",
+                "op": "eq",
+                "value": 0
+              },
+              {
+                "field": "baseBank",
+                "op": "gt",
+                "value": 0
+              },
+              {
+                "field": "baseBank",
+                "op": "lt",
+                "value": 0
+              }
+            ]
           }
         }
       ]
@@ -11700,7 +11762,7 @@
                 "vi": "Thực chi quy đổi"
               },
               "config": {
-                "formula": "{baseLines} + {baseFee} - {baseShortfall}",
+                "formula": "ROUND({bankAmount} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -11778,7 +11840,7 @@
                 "vi": "Chênh lệch tỷ giá ghi sổ"
               },
               "config": {
-                "formula": "IF({bankAmount} = 0, {fxTotal} - {baseBank}, {fxTotal})",
+                "formula": "{fxTotal} + {baseBank} + {baseShortfall} - {baseFee} - {baseLines}",
                 "resultType": "number",
                 "scale": 6,
                 "scaleFrom": {
@@ -11877,6 +11939,39 @@
             "field": "exchangeRate",
             "op": "gt",
             "value": 0
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:bankAmount"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "實付金額不是 0，換算成本位幣後是 0，銀行收支記不下來；請調整金額或匯率，或讓實付剛好是 0",
+            "en-US": "The amount paid is not 0 but converts to 0 in the base currency, so the bank movement cannot be recorded; adjust the amount or rate, or make the amount exactly 0",
+            "th": "ยอดจ่ายจริงไม่เป็น 0 แต่แปลงเป็นสกุลหลักแล้วเป็น 0 จึงบันทึกรายการธนาคารไม่ได้ โปรดปรับยอดหรืออัตรา หรือให้ยอดจ่ายจริงเป็น 0 พอดี",
+            "vi": "Số thực trả khác 0 nhưng quy đổi ra tiền tệ gốc bằng 0 nên không ghi được giao dịch ngân hàng; hãy chỉnh số tiền hoặc tỷ giá, hoặc để số thực trả đúng bằng 0"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "bankAmount",
+                "op": "eq",
+                "value": 0
+              },
+              {
+                "field": "baseBank",
+                "op": "gt",
+                "value": 0
+              },
+              {
+                "field": "baseBank",
+                "op": "lt",
+                "value": 0
+              }
+            ]
           }
         }
       ]
@@ -25648,6 +25743,7 @@
         "field:sinv.refundedAmount",
         "field:receipt-line.refundPart",
         "field:receipt-line.baseAtInvoice",
+        "field:receipt.baseBank",
         "field:receipt.fxPosted",
         "field:receipt.invoiceTotal",
         "field:receipt.otherTotal",
@@ -25667,6 +25763,7 @@
         "field:pinv.refundedAmount",
         "field:payment-line.refundPart",
         "field:payment-line.baseAtInvoice",
+        "field:payment.baseBank",
         "field:payment.fxPosted",
         "field:payment.invoiceTotal",
         "field:payment.otherTotal",

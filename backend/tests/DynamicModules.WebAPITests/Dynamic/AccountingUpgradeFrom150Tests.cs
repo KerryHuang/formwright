@@ -141,7 +141,7 @@ public sealed class AccountingUpgradeFrom150Tests : IDisposable
     private static readonly string[] SalesGroup =
     [
         "field:sinv.settledAmount", "field:sinv.receivedTotal", "field:sinv.refundedAmount", "field:receipt-line.refundPart",
-        "field:receipt-line.baseAtInvoice", "field:receipt.fxPosted", "field:receipt.invoiceTotal", "field:receipt.otherTotal",
+        "field:receipt-line.baseAtInvoice", "field:receipt.baseBank", "field:receipt.fxPosted", "field:receipt.invoiceTotal", "field:receipt.otherTotal",
         "rules:receipt", "rules:receipt-line", "check:acc-sinv-refund-not-reopen", "check:acc-sinv-receipt-base-settled",
         "check:acc-receipt-other-account", "check:acc-receipt-refund-fee-cap", "event:acc-receipt-post",
     ];
@@ -149,7 +149,7 @@ public sealed class AccountingUpgradeFrom150Tests : IDisposable
     private static readonly string[] PurchaseGroup =
     [
         "field:pinv.settledAmount", "field:pinv.paidTotal", "field:pinv.refundedAmount", "field:payment-line.refundPart",
-        "field:payment-line.baseAtInvoice", "field:payment.fxPosted", "field:payment.invoiceTotal", "field:payment.otherTotal",
+        "field:payment-line.baseAtInvoice", "field:payment.baseBank", "field:payment.fxPosted", "field:payment.invoiceTotal", "field:payment.otherTotal",
         "rules:payment", "rules:payment-line", "check:acc-pinv-refund-not-reopen", "check:acc-pinv-payment-base-settled",
         "check:acc-payment-other-account", "check:acc-payment-refund-fee-cap", "event:acc-payment-post",
     ];
