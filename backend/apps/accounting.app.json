@@ -7007,6 +7007,11 @@
           "condition": {
             "any": [
               {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_posted"
+              },
+              {
                 "field": "bankAmount",
                 "op": "eq",
                 "value": 0
@@ -11956,6 +11961,11 @@
           },
           "condition": {
             "any": [
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "opt_paid"
+              },
               {
                 "field": "bankAmount",
                 "op": "eq",

@@ -98,7 +98,56 @@ public abstract partial class AccountingSalesInvoiceTests
             sums.Sum(x => x.Item2).Should().Be(sums.Sum(x => x.Item3));
         }
 
-        /// <summary>原幣還有收付、換算成本位幣卻是 0：分錄記不下來，擋下並說明，不默默略過。</summary>
+        /// <summary>
+        /// 兩列 50.01（各 1,550）加手續費 0.03（換算 1）：銀行用原幣淨額換算，三段各自取整差 1，差額進匯兌損益，傳票照樣平衡。
+        /// 收 99.99 → 3,100；退 100.05 → 3,102。
+        /// </summary>
+        [Theory]
+        [InlineData(1)]
+        [InlineData(-1)]
+        public async Task Foreign_receipt_with_fee_books_the_rounding_difference(int sign)
+        {
+            var w = await OpenAsync(sales: false, inventory: false);
+            var bank = await UsdBankAsync(w);
+            await SetFeeCapAsync(w.Acc, bank, 1);
+            var header = await UsdHeaderAsync(w.Acc);
+            Task<long> Side() => sign > 0 ? IssuedInvoiceAsync(w, 50.01m, header) : OverpaidUsdAsync(w, bank, 50.01m, header);
+            var (s1, s2) = (await Side(), await Side());
+            var before = (await BankRowsAsync(w.Acc)).Count;
+
+            var receipt = await PostedReceiptAsync(w, bank, 0.03m, 0, 31m, new RLine("沖發票", sign * 50.01m, s1), new RLine("沖發票", sign * 50.01m, s2));
+            (await BankRowsAsync(w.Acc)).Skip(before).Should().Equal(sign > 0 ? (99.99m, 3100m) : (-100.05m, -3102m));
+            var sums = await ReceiptSumsAsync(w, receipt);
+            sums.Should().BeEquivalentTo(sign > 0
+                ? new[] { await Dr(w, "1113", 3100), await Dr(w, "6131", 1), await Cr(w, "1141", 1550), await Cr(w, "1141", 1550), await Cr(w, "7131", 1) }
+                : new[] { await Cr(w, "1113", 3102), await Dr(w, "6131", 1), await Dr(w, "1141", 1550), await Dr(w, "1141", 1550), await Dr(w, "7531", 1) });
+            sums.Sum(x => x.Item2).Should().Be(sums.Sum(x => x.Item3));
+        }
+
+        /// <summary>付款側：付 100.05 → 3,102；收回退款 99.99 → 3,100。</summary>
+        [Theory]
+        [InlineData(1)]
+        [InlineData(-1)]
+        public async Task Foreign_payment_with_fee_books_the_rounding_difference(int sign)
+        {
+            var w = await OpenPurchaseAsync(purchase: false, inventory: false);
+            var bank = await UsdPaymentBankAsync(w);
+            await SetFeeCapAsync(w.Acc, bank, 1);
+            var header = await UsdHeaderAsync(w.Acc);
+            Task<long> Side() => sign > 0 ? PostedPinvAsync(w, 50.01m, header) : OverpaidUsdPinvAsync(w, bank, 50.01m, header);
+            var (s1, s2) = (await Side(), await Side());
+            var before = (await BankRowsAsync(w.Acc)).Count;
+
+            var payment = await PaidAsync(w, bank, 0.03m, 0, 31m, new PayLine("沖發票", sign * 50.01m, s1), new PayLine("沖發票", sign * 50.01m, s2));
+            (await BankRowsAsync(w.Acc)).Skip(before).Should().Equal(sign > 0 ? (-100.05m, -3102m) : (99.99m, 3100m));
+            var sums = await PaymentSumsAsync(w, payment);
+            sums.Should().BeEquivalentTo(sign > 0
+                ? new[] { await PCr(w, "1113", 3102), await PDr(w, "6131", 1), await PDr(w, "2141", 1550), await PDr(w, "2141", 1550), await PDr(w, "7531", 1) }
+                : new[] { await PDr(w, "1113", 3100), await PDr(w, "6131", 1), await PCr(w, "2141", 1550), await PCr(w, "2141", 1550), await PCr(w, "7131", 1) });
+            sums.Sum(x => x.Item2).Should().Be(sums.Sum(x => x.Item3));
+        }
+
+        /// <summary>原幣還有收付、換算成本位幣卻是 0：分錄記不下來，過帳時擋下並說明，不默默略過；草稿先存得住，改好再過帳。</summary>
         [Theory]
         [InlineData(1)]
         [InlineData(-1)]
@@ -109,10 +158,13 @@ public abstract partial class AccountingSalesInvoiceTests
             var header = await UsdHeaderAsync(w.Acc);
             var over = await OverpaidUsdAsync(w, bank, sign > 0 ? 100m : 100.01m, header);
             var open = await IssuedInvoiceAsync(w, sign > 0 ? 100.01m : 100m, header);
-            var res = await PostReceiptAsync(w, bank, 0, 0, 31m,
+            var draft = await ReceiptDraftAsync(w, bank, 0, 0, 31m,
                 new RLine("沖發票", sign > 0 ? 100.01m : 100m, open), new RLine("沖發票", sign > 0 ? -100m : -100.01m, over));
+            var vouchers = await VoucherCountAsync(w);
+            var res = await MoveReceiptAsync(w, draft, "已過帳");
             res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(res));
             (await BodyOf(res)).Should().Contain(BaseIsZero);
+            (await VoucherCountAsync(w)).Should().Be(vouchers);
         }
 
         [Theory]
@@ -125,10 +177,13 @@ public abstract partial class AccountingSalesInvoiceTests
             var header = await UsdHeaderAsync(w.Acc);
             var over = await OverpaidUsdPinvAsync(w, bank, sign > 0 ? 100m : 100.01m, header);
             var open = await PostedPinvAsync(w, sign > 0 ? 100.01m : 100m, header);
-            var res = await PostPaymentAsync(w, bank, 0, 0, 31m,
+            var draft = await PaymentDraftAsync(w, bank, 0, 0, 31m,
                 new PayLine("沖發票", sign > 0 ? 100.01m : 100m, open), new PayLine("沖發票", sign > 0 ? -100m : -100.01m, over));
+            var vouchers = (await w.Acc.ListAsync("voucher")).Count;
+            var res = await MovePaymentAsync(w, draft, "已付款");
             res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await BodyOf(res));
             (await BodyOf(res)).Should().Contain(BaseIsZero);
+            (await w.Acc.ListAsync("voucher")).Should().HaveCount(vouchers);
         }
 
         /// <summary>手續費上限只收空白或非負數；0 等於不准帶手續費。</summary>
