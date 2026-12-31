@@ -45,6 +45,8 @@ public sealed class RestoreBatchHandler(
         await uow.CommitAsync(ct);
 
         var now = time.Now;
+        // 刪除時蓋的修改時間，和欄位的建立時間同樣是營運時區的牆上時間：比它晚建立的欄位才是「刪除後才新增」（#597）
+        var deletedAt = members.ToDictionary(r => r.Id, r => r.ModifiedTime ?? r.CreatedTime);
         foreach (var record in members)
         {
             record.DeleteFlag = false;
@@ -55,7 +57,7 @@ public sealed class RestoreBatchHandler(
             journal.SuppressEvents(record.Id);
         }
         await uow.CommitAsync(ct);   // 判斷固定與讀表頭都只看未刪除的記錄，先存檔
-        var frozen = await RecalculateAsync(members, modules, ct);
+        var frozen = await RecalculateAsync(members, modules, deletedAt, ct);
         // 來源在刪除時被清空的是資料變了、不是定義變了：已固定也要照剩下的來源重算，接不回的才不會留在合計裡
         frozen.ExceptWith(batch.ClearedRefs.Select(c => GetDeletedBatchHandler.IdOf(c.Value)).OfType<long>());
         await uow.CommitAsync(ct);
@@ -78,7 +80,8 @@ public sealed class RestoreBatchHandler(
     /// 刪除期間改過或新增的公式不會算到已刪除的記錄：照公式重算的同一套規則補算（<see cref="FormulaBatch"/>，階段 5 設計 §8.6a），再整筆重寫索引。
     /// 表頭先算，引用表頭的明細公式才用得到新值。回傳已固定的記錄：公式保留原值，彙總也不隨定義變更重算。
     /// </summary>
-    private async Task<HashSet<long>> RecalculateAsync(IReadOnlyList<Record> members, IReadOnlyDictionary<long, Module> modules, CancellationToken ct)
+    private async Task<HashSet<long>> RecalculateAsync(
+        IReadOnlyList<Record> members, IReadOnlyDictionary<long, Module> modules, IReadOnlyDictionary<long, DateTime> deletedAt, CancellationToken ct)
     {
         var frozen = new HashSet<long>();
         foreach (var group in members.GroupBy(r => r.ModuleId).OrderBy(g => DepthOf(modules[g.Key], modules)))
@@ -93,9 +96,9 @@ public sealed class RestoreBatchHandler(
                 if (formulas.IsFrozen(record))
                 {
                     frozen.Add(record.Id);
-                    // 已固定的只補還沒有值的履約衍生公式（同新增欄位時的重算，s4p D-60）
-                    var stored = RecordValueProcessor.Parse(record.ValuesJson);
-                    keep = fields.Where(f => !derived.Contains(f.Id) || stored.ContainsKey(f.Key)).Select(f => f.Id).ToHashSet();
+                    // 已固定的只補刪除後才新增的履約衍生公式（同新增欄位時的重算，s4p D-60）；
+                    // 刪除前就有的不看有沒有值：算出空白也不留值，補算會套用刪除後改過的公式（#597）
+                    keep = fields.Where(f => !derived.Contains(f.Id) || f.CreatedTime <= deletedAt[record.Id]).Select(f => f.Id).ToHashSet();
                 }
                 var values = await formulas.EvaluateAsync(record, keep, ct);
                 var json = RecordValueProcessor.Serialize(values);

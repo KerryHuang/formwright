@@ -1,9 +1,12 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Dynamic.RecordService.Deleted;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using FluentAssertions;
+using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Record = DynamicModules.Domain.Entities.Dynamic.Record;
@@ -57,11 +60,41 @@ public sealed class RestoreRelinkFaultTests : IDisposable
         _app.Logs.Records.Should().Contain(l => l.Level == LogLevel.Warning && l.Exception != null && l.Exception.Message == Fault.Text);
     }
 
+    /// <summary>主批次提交後使用者斷線（請求的權杖取消）：剩下的照常接回，不然已經還原過的批次再也接不回（#597）。</summary>
+    [Fact]
+    public async Task 主批次提交後斷線_剩下的照常接回()
+    {
+        var (project, item) = (await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        var by = await _rig.RefAsync(item, project, "setNull");
+        await _rig.OpenAsync(project, item);
+        var (p, other) = (await _rig.AddAsync(project, "專案"), await _rig.AddAsync(project, "別的專案"));
+        var changed = await _rig.AddAsync(item, "改掉了", (by.Key, p));
+        var kept = await _rig.AddAsync(item, "仍空", (by.Key, p));
+        await _rig.DeleteAsync(p);
+        await _rig.SetAsync(changed, (by.Key, other));
+        var batch = _rig.Batch(p);
+        batch.ClearedRefs.Select(c => c.RecordId).Should().Equal([changed, kept], "斷線發生在第一筆，第二筆還沒接");
+        using var request = new CancellationTokenSource();
+        _fault.OnRead = (changed, request.Cancel);
+
+        using var scope = _app.Services.CreateScope();
+        using var acting = ActingScope.Begin("admin");
+        var result = await scope.ServiceProvider.GetRequiredService<IMediator>().Send(new RestoreDeletedBatchRequest(batch.Id, batch.RowVersion), request.Token);
+
+        request.IsCancellationRequested.Should().BeTrue("有走到斷線的時點");
+        result.IsSuccess.Should().BeTrue();
+        RestoreRig.Value(await _rig.GetAsync(kept), by.Key)!.Value.GetInt64().Should().Be(p);
+        RestoreRig.Value(await _rig.GetAsync(changed), by.Key)!.Value.GetInt64().Should().Be(other);
+    }
+
     public sealed class Fault
     {
         public const string Text = "測試用：讀取失敗";
         public long? RecordId { get; set; }
         public int Hits { get; set; }
+
+        /// <summary>讀到這一筆時先執行一次動作，再照常讀。</summary>
+        public (long RecordId, Action Action)? OnRead { get; set; }
     }
 
     /// <summary>只讀指定那一筆時拋例外，其餘原樣轉呼叫。</summary>
@@ -85,6 +118,11 @@ public sealed class RestoreRelinkFaultTests : IDisposable
             {
                 _fault.Hits++;
                 return Task.FromException<List<Record>>(new InvalidOperationException(Fault.Text));
+            }
+            if (method.Name == nameof(IRecordDeleteBatchRepository.ListAnyAsync) && _fault.OnRead is { } hook && ((IReadOnlyCollection<long>)args![0]!).SequenceEqual([hook.RecordId]))
+            {
+                _fault.OnRead = null;
+                hook.Action();
             }
             try { return method.Invoke(_inner, args); }
             catch (TargetInvocationException e) when (e.InnerException is not null) { ExceptionDispatchInfo.Throw(e.InnerException); throw; }

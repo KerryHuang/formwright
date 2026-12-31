@@ -105,6 +105,10 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
         HardDelete(s.LineId);
 
         await _rig.RejectedAsync(target, HttpStatusCode.Conflict, "RestoreTargetPurged");
+        // 整數型欄位沒有參照目標，模組鍵要從轉換設定來，不能是空字串（#597）
+        var upstream = _rig.Query(db => db.Set<Conversion>().Single(x => x.Key == key)).Definition.Lines!.SourceModuleKey;
+        (await JsonOf(await _rig.RestoreAsync(target))).GetProperty("missing").EnumerateArray()
+            .Select(m => m.GetProperty("targetModuleKey").GetString()).Should().Equal(upstream);
     }
 
     /// <summary>T-V28：唯一檢查的值刪除後已被新記錄使用 → 400 與該檢查的訊息；同批兩筆互撞也擋。</summary>
@@ -167,6 +171,10 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
         gone.IsSuccessStatusCode.Should().BeTrue(await gone.Content.ReadAsStringAsync());
 
         await _rig.RejectedAsync(p, HttpStatusCode.Conflict, "RestoreIncomplete");
+        // 預覽也不能當成完整的一批列出來（#597；和永久清除交錯時成員同樣會少）
+        var preview = await _rig.Admin.GetAsync($"{Base}/deleted-batches/{_rig.Batch(p).Id}");
+        preview.StatusCode.Should().Be(HttpStatusCode.Conflict, await preview.Content.ReadAsStringAsync());
+        (await JsonOf(preview)).GetProperty("code").GetString().Should().Be("RestoreIncomplete");
     }
 
     /// <summary>T-V29g：日期落在已鎖定期間 → 409；解鎖後可以還原。</summary>
@@ -273,6 +281,83 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
 
         _rig.Change(db => db.Set<ApprovalInstance>().Single(a => a.RecordId == id).Status = ApprovalInstanceStatus.Withdrawn);
         await _rig.RestoreOkAsync(id);
+    }
+
+    /// <summary>
+    /// 連帶刪除的明細列，表頭在刪除後核准鎖定：公式重算後有變也只有重算那次寫入不算人改的，取消刪除本身照樣被簽核擋下（400，#597）。
+    /// </summary>
+    [Fact]
+    public async Task 重算有變_取消刪除仍被簽核擋下()
+    {
+        var (project, head, line) = (await _rig.ModuleAsync(), await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        var parent = await _rig.RefAsync(line, head, detail: true);
+        var by = await _rig.RefAsync(line, project, "cascade");
+        var qty = await AddField(_rig.Admin, line.Key, "decimal", new { scale = 0 });
+        var amount = await AddField(_rig.Admin, line.Key, "formula", new { formula = $"{{{qty.Id}}} * 2", resultType = "number", scale = 0 });
+        var total = await AddField(_rig.Admin, head.Key, "rollup", new { rollup = new { sourceFieldId = parent.Id, function = "sum", aggregateFieldId = qty.Id } });
+        var status = await AddField(_rig.Admin, head.Key, "enum");
+        var (open, done) = (await _rig.OptionAsync(status.Id, "處理中"), await _rig.OptionAsync(status.Id, "核准"));
+        await _rig.OpenAsync(project, line, head);
+        await ApprovalAsync(head, status.Id, open, done, total.Id);
+        var p = await _rig.AddAsync(project, "專案");
+        var res = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{head.Key}/records", new
+        {
+            values = new Dictionary<string, object?> { [head.Title] = "單" },
+            details = new Dictionary<string, object[]> { [line.Key] = [new { values = new Dictionary<string, object> { [line.Title] = "列", [qty.Key] = 3, [by.Key] = p } }] }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var doc = (await JsonOf(res)).GetProperty("id").GetInt64();
+        await _rig.DeleteAsync(p);
+        _rig.Batch(p).MemberCount.Should().Be(2, "專案與連帶的明細列");
+        void Status(long option) => _rig.Change(db =>
+        {
+            var record = db.Set<Record>().Single(x => x.Id == doc);
+            var values = JsonNode.Parse(record.ValuesJson)!.AsObject();
+            values[status.Key] = $"opt_{option}";
+            record.ValuesJson = values.ToJsonString();
+        });
+        Status(done);
+        await _rig.PutOkAsync($"{Base}/fields/{amount.Id}", new
+        {
+            type = "formula", label = RestoreRig.Zh("欄位"), blockId = amount.BlockId,
+            config = new { formula = $"{{{qty.Id}}} * 100", resultType = "number", scale = 0 }
+        });
+
+        await _rig.RejectedAsync(p, HttpStatusCode.BadRequest);
+        (await JsonOf(await _rig.RestoreAsync(p))).GetProperty("errors").TryGetProperty($"details.{line.Key}", out _).Should().BeTrue("擋下的是簽核的明細鎖定");
+
+        // 表頭退回沒鎖定的狀態就能還原，而且公式真的重算過：前面擋下時確實是「重算有變」
+        Status(open);
+        await _rig.RestoreOkAsync(p);
+        (await _rig.GetAsync(doc)).GetProperty("details").GetProperty(line.Key)[0].GetProperty("values").GetProperty(amount.Key).GetDecimal().Should().Be(300m);
+    }
+
+    /// <summary>狀態「處理中 → 核准」要簽核的流程；核准後鎖定。適用條件看明細合計，明細才跟著一起鎖。</summary>
+    private async Task ApprovalAsync(RestoreRig.Mod m, long statusId, long open, long done, long totalId)
+    {
+        object Workflow(object? approval) => new
+        {
+            statusFieldId = statusId, initialOptionId = open, states = new[] { new { optionId = open }, new { optionId = done } },
+            transitions = new[] { new { from = open, to = done, groupIds = Array.Empty<long>(), approval } }
+        };
+        await _rig.PutOkAsync($"{Base}/modules/{m.Key}/workflow", Workflow(null));
+        await _rig.PostOkAsync($"{Base}/approval-flows?module={m.Key}", new
+        {
+            key = "f-" + m.Key, name = RestoreRig.Zh("流程"), toOptionId = done, priority = 1, active = true,
+            definition = new
+            {
+                shape = "sequence", when = new { all = new[] { new { field = totalId, op = "gte", value = 0 } } },
+                stages = new[]
+                {
+                    new
+                    {
+                        code = "lead", name = RestoreRig.Zh("業務"), approvers = new { source = "group", groupIds = new[] { await _rig.GroupAsync("sales") } },
+                        mode = "any", editableFields = Array.Empty<long>(), dueHours = (int?)24, onEmpty = "fallback"
+                    }
+                }
+            }
+        });
+        await _rig.PutOkAsync($"{Base}/modules/{m.Key}/workflow", Workflow(new { required = true, noMatch = "block" }));
     }
 
     /// <summary>T-V29g：已有事實（根記錄與連帶成員）→ 409；連帶成員的模組關閉 → 409。</summary>

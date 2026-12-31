@@ -76,6 +76,14 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
         return ids;
     }
 
+    /// <summary>轉換的追溯欄位（表頭或整數明細）指向哪個模組；不是這兩種欄位回 null。</summary>
+    public async Task<string?> UpstreamModuleKeyAsync(long fieldId, CancellationToken ct)
+    {
+        var topo = await LoadAsync(ct);
+        if (topo.IntLines.FirstOrDefault(i => i.LineFieldId == fieldId) is { } line) return line.UpstreamLineModuleKey;
+        return topo.Headers.FirstOrDefault(h => h.FieldId == fieldId) is { } header ? (await ModuleAsync(header.UpstreamModuleId, ct))?.Key : null;
+    }
+
     /// <summary>
     /// 被下游追溯時不能改的參照欄位（s2f 設計 §5 第 3 條）：別的模組以 lineTrace 追溯本明細模組時，下游「由它推得」的來源欄位（derive 的 From），
     /// 以及來源明細是本模組的轉換複製的來源欄位（Lines.Copy 的 From）。只收本模組的參照欄位。

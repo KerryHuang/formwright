@@ -281,6 +281,8 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
         var (open, done) = (await _rig.OptionAsync(status.Id, "處理中"), await _rig.OptionAsync(status.Id, "核准"));
         var got = await AddField(_rig.Admin, m.Key, "decimal", new { scale = 0 });
         var locked = await AddField(_rig.Admin, m.Key, "formula", new { formula = $"{{{got.Id}}} + 1", resultType = "number", scale = 0 });
+        // 除以 0 算出空白：刪除前就有的欄位沒有值，不是「還沒算過」（#597）
+        var blank = await AddField(_rig.Admin, m.Key, "formula", new { formula = $"{{{got.Id}}} / 0", resultType = "number", scale = 0 });
         await _rig.OpenAsync(m);
         object Workflow(object? approval) => new
         {
@@ -321,12 +323,14 @@ public class RestoreFormulaTests(TestApp app) : IClassFixture<TestApp>
         });
         await _rig.DeleteAsync(id);
         await ChangeAsync(locked, new { formula = $"{{{got.Id}}} + 100", resultType = "number", scale = 0 });
+        await ChangeAsync(blank, new { formula = $"{{{got.Id}}} * 5", resultType = "number", scale = 0 });
         var derived = await AddField(_rig.Admin, m.Key, "formula", new { formula = $"{{{got.Id}}} * 2", resultType = "number", scale = 0 });
         await FlowAsync("big", 2, new { all = new[] { new { field = derived.Id, op = "gt", value = 0 } } });
 
         await _rig.RestoreOkAsync(id);
 
-        Stored(id, derived.Key).Should().Be(6m, "補上還沒有值的履約衍生公式");
+        Stored(id, derived.Key).Should().Be(6m, "補上刪除後才新增的履約衍生公式");
+        RestoreRig.Value(await _rig.GetAsync(id), blank.Key).Should().BeNull("核准時算出來就是空白，不套用之後改的公式");
         Stored(id, locked.Key).Should().Be(4m, "已有的公式保留核准時的值");
     }
 

@@ -29,6 +29,8 @@ public sealed class GetDeletedBatchHandler(
         if (await batchGate.RejectClosedAsync(access.Batch, ct) is { } closed) return closed;
 
         var members = await batches.ListMembersAsync(access.Batch.Id, ct);
+        // 有成員已永久清除（清除可能就在這兩次查詢之間提交）：列出來會像完整的一批，和還原回同樣的原因（#597）
+        if (members.Count != access.Batch.MemberCount) return DeletedRecordGate.Blocked(MessageText.RestoreIncomplete);
         var rows = await SeenAsync(members, ct);
         var record = await ToResponseAsync(access.Root, access.Module, members, rows, ct);
         var title = rows.GetValueOrDefault(access.Root.Id).Seen?.Title;

@@ -29,28 +29,29 @@ public sealed class RestoreDeletedBatchHandler(
         var restored = await SendAsync(new RestoreBatchRequest(request.Id, request.RowVersion), acknowledged: true, ct);
         if (restored is not { IsSuccess: true, Data: RestoredBatch batch }) return restored;
 
+        // 主批次已經提交、不能再還原一次：使用者這時斷線也要把剩下的接完，不跟著請求取消（#597）
         var skipped = new List<SkippedRelink>();
         var hidden = 0;
         foreach (var cleared in batch.ClearedRefs)
         {
-            if (await RelinkAsync(batch.RecordId, cleared, ct) is not { } reason) continue;
-            if (await DescribeAsync(cleared, reason, ct) is { } row) skipped.Add(row);
+            if (await RelinkAsync(batch.RecordId, cleared) is not { } reason) continue;
+            if (await DescribeAsync(cleared, reason) is { } row) skipped.Add(row);
             else hidden++;
         }
         return ServiceResult.Success(new RestoreBatchResponse(batch.RecordId, batch.ModuleKey, skipped, hidden));
     }
 
     /// <summary>接回成功回 null，否則是原因。主批次已經提交，這裡的例外只算這一筆沒接回，不能讓整個請求看起來失敗。</summary>
-    private async Task<string?> RelinkAsync(long restoredId, ClearedRef cleared, CancellationToken ct)
+    private async Task<string?> RelinkAsync(long restoredId, ClearedRef cleared)
     {
         try
         {
-            var result = await SendAsync(new RelinkClearedRefRequest(restoredId, cleared), acknowledged: false, ct);
+            var result = await SendAsync(new RelinkClearedRefRequest(restoredId, cleared), acknowledged: false, CancellationToken.None);
             if (result.IsSuccess) return null;
             var lc = locale.Current;
-            return result.IsInvalid ? string.Join("；", result.ErrorsIn(messages, lc).SelectMany(e => e.Value)) : result.MessageIn(messages, lc) ?? Failed();
+            return result.IsInvalid ? string.Join(messages.Get(lc, MessageText.UpgradeDetailSeparator), result.ErrorsIn(messages, lc).SelectMany(e => e.Value)) : result.MessageIn(messages, lc) ?? Failed();
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e)
         {
             logger.LogWarning(e, "還原後接回參照失敗：記錄 {RecordId}、欄位 {FieldId}", cleared.RecordId, cleared.FieldId);
             return Failed();
@@ -60,8 +61,9 @@ public sealed class RestoreDeletedBatchHandler(
     }
 
     /// <summary>看不到、或說明時出例外回 null（只算筆數）：同 <see cref="RelinkAsync"/>，不能讓已提交的還原看起來失敗、後面的也不接回。</summary>
-    private async Task<SkippedRelink?> DescribeAsync(ClearedRef cleared, string reason, CancellationToken ct)
+    private async Task<SkippedRelink?> DescribeAsync(ClearedRef cleared, string reason)
     {
+        var ct = CancellationToken.None;
         try
         {
             if ((await batches.ListAnyAsync([cleared.RecordId], ct)).FirstOrDefault() is not { } record
@@ -70,7 +72,7 @@ public sealed class RestoreDeletedBatchHandler(
                 || await gate.SeeForMessageAsync(module, record, ct, includeDeleted: true) is not { } seen || !seen.CanSee(field)) return null;
             return new SkippedRelink(record.Id, module.Key, seen.Title, field.LabelI18n.Resolve(locale.Current), reason);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e)
         {
             logger.LogWarning(e, "還原後說明沒接回的參照失敗：記錄 {RecordId}、欄位 {FieldId}", cleared.RecordId, cleared.FieldId);
             return null;

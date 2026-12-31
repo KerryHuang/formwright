@@ -163,7 +163,7 @@ public sealed class RestoreChecks(
             }
             if (!shown.Add((field.Id, targetId))) continue;
             listed.Add((new RestoreMissingRef(byModule[member.ModuleId].Key, member.Id, field.LabelI18n.Resolve(locale.Current),
-                field.Config.RefTarget?.Key ?? "", targetId, seenTarget?.Title is { Length: > 0 } title ? title : null), field, target is null));
+                await TargetKeyAsync(field, target, ct), targetId, seenTarget?.Title is { Length: > 0 } title ? title : null), field, target is null));
         }
         hidden.ExceptWith(shown.Select(x => x.TargetId));   // 從別的欄位看得到的已經列出來了
         // 已永久清除的再怎麼還原別筆都補不回來：訊息先講，清單也排前面，才不會被筆數上限擠掉
@@ -177,6 +177,12 @@ public sealed class RestoreChecks(
             new RestoreMissingResponse(listed.Take(MaxListed).Select(x => x.Row).ToList(), listed.Count + hidden.Count, hidden.Count),
             key is MessageText.RestoreTargetPurged or MessageText.RestoreTargetPurgedHidden ? MessageText.RestoreTargetPurged : MessageText.RestoreTargetMissing);
     }
+
+    /// <summary>目標所在的模組鍵；整數型的追溯欄位沒有參照目標，已清除的目標也查不到所屬模組，改問追溯圖（#597）。</summary>
+    private async Task<string> TargetKeyAsync(Field field, Record? target, CancellationToken ct) =>
+        field.Config.RefTarget?.Key
+        ?? (target is null ? null : (await modules.GetByIdAsync(target.ModuleId, includeChildren: false, ct))?.Key)
+        ?? await trace.UpstreamModuleKeyAsync(field.Id, ct) ?? "";
 
     /// <summary>看不看得到只看記錄；標題空白或標題欄位看不到時 <see cref="VisibleRecord.Title"/> 是空的，改用記錄編號說明。</summary>
     private async Task<VisibleRecord?> SeeAsync(Record target, CancellationToken ct) =>

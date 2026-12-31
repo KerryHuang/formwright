@@ -160,6 +160,37 @@ public class RestoreRelinkTests(TestApp app) : IClassFixture<TestApp>
         res.GetRawText().Should().NotContain("機密").And.NotContain($":{hidden[0]},").And.NotContain($":{hidden[1]},");
     }
 
+    /// <summary>沒接回的原因有好幾條時，分隔符號跟著語系走，不寫死全形分號（#597）。</summary>
+    [Theory]
+    [InlineData("zh-TW", "原因一；原因二")]
+    [InlineData("en-US", "原因一; 原因二")]
+    public async Task 沒接回的多個原因_分隔符號照語系(string locale, string expected)
+    {
+        var (project, item) = (await _rig.ModuleAsync(), await _rig.ModuleAsync());
+        var by = await _rig.RefAsync(item, project, "setNull");
+        await _rig.OpenAsync(project, item);
+        var p = await _rig.AddAsync(project, "專案");
+        await _rig.AddAsync(item, "一", (by.Key, p));
+        await _rig.DeleteAsync(p);
+        foreach (var (key, message) in new[] { ("a", "原因一"), ("b", "原因二") })
+            await _rig.PostOkAsync($"{Base}/checks", new
+            {
+                key = $"chk-{key}-" + Guid.NewGuid().ToString("N")[..8], name = RestoreRig.Zh(message), moduleKey = item.Key, active = true,
+                definition = new
+                {
+                    groupBy = new[] { by.Id }, function = "count", fieldId = (long?)null,
+                    where = new { all = new[] { new { field = by.Id, op = "isNotEmpty", value = (object?)null } } },
+                    assert = new { op = "lte", limit = new { @const = 0, field = (long?)null, via = (long?)null } }, message = RestoreRig.Zh(message)
+                }
+            });
+        var client = app.AsUser("admin");
+        client.DefaultRequestHeaders.Add("X-Locale", locale);
+
+        var res = await _rig.RestoreOkAsync(p, client);
+
+        Skipped(res).Should().ContainSingle().Which.GetProperty("reason").GetString().Should().Be(expected);
+    }
+
     /// <summary>T-V29h：需要確認才能存的警告在接回時一律當成擋住，請求帶了確認也不代替使用者。</summary>
     [Fact]
     public async Task T_V29h_警告不代替使用者確認()
