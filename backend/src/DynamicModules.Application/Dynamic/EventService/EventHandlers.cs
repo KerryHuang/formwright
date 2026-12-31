@@ -113,7 +113,10 @@ public class GetEventsHandler(IEventRepository events, IModuleRepository modules
         foreach (var row in await apps.ListIntegrationsAsync(ct))
         {
             if (!row.Installed || appList.FirstOrDefault(a => a.Id == row.AppId) is not { } owner) continue;
-            foreach (var key in AppService.Integrations.IntegrationItems.Parse(row.ItemsJson).Events) map.TryAdd(key, owner.NameI18n);
+            // 登記讀不出來時照宣告的代號標（#578）；兩者都讀不出來就不標，積木包頁會列出這個整合讀不出來
+            foreach (var key in AppService.Integrations.IntegrationItems.TryParse(row.ItemsJson)?.Events
+                                ?? AppService.Integrations.IntegrationDeclarations.TryFind(owner, row.Code).Decl?.Events.Select(e => e.Code).ToList() ?? [])
+                map.TryAdd(key, owner.NameI18n);
         }
         return map;
     }

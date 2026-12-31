@@ -875,7 +875,7 @@ public class IntegrationEventLifecycleTests : IDisposable
         integration.Status.Should().Be(IntegrationStatus.Waiting, integration.Reason);
         integration.Reason.Should().Contain(E.Stock).And.Contain("是範本");
         integration.Installed.Should().BeFalse();
-        var items = IntegrationItems.Parse(integration.ItemsJson);
+        var items = IntegrationItems.TryParse(integration.ItemsJson)!;
         items.Fields.Should().BeEmpty();
         items.Events.Should().BeEmpty();
         items.Checks.Should().BeEmpty();
@@ -915,7 +915,7 @@ public class IntegrationEventLifecycleTests : IDisposable
         var integration = await Integration();
         integration.Status.Should().Be(IntegrationStatus.Waiting, integration.Reason);
         integration.Reason.Should().Contain("是範本");
-        var items = IntegrationItems.Parse(integration.ItemsJson);
+        var items = IntegrationItems.TryParse(integration.ItemsJson)!;
         items.Events.Should().NotBeEmpty();
         items.Checks.Should().NotBeEmpty();
         var (events, checks) = await ItemActiveFlags(items);
@@ -949,7 +949,7 @@ public class IntegrationEventLifecycleTests : IDisposable
 
         var integration = await Integration();
         integration.Status.Should().Be(IntegrationStatus.Active, integration.Reason);
-        var items = IntegrationItems.Parse(integration.ItemsJson);
+        var items = IntegrationItems.TryParse(integration.ItemsJson)!;
         items.Events.Should().NotBeEmpty();
         items.Checks.Should().NotBeEmpty();
         var (events, checks) = await ItemActiveFlags(items);

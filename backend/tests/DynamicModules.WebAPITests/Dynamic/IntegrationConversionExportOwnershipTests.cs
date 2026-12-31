@@ -210,7 +210,7 @@ public partial class IntegrationConversionTests
             Db(db =>
             {
                 var row = db.Set<AppIntegration>().Single(x => x.Code == P.Integration);
-                row.ItemsJson = (IntegrationItems.Parse(row.ItemsJson) with { ConversionIds = [] }).ToJson();
+                row.ItemsJson = (IntegrationItems.TryParse(row.ItemsJson)! with { ConversionIds = [] }).ToJson();
                 return 0;
             });
         SetTolerance(Recreate(), 25);

@@ -80,16 +80,17 @@ public partial class IntegrationReconciler(
         var row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == appId && r.Code == code);
         var appList = await apps.ListAsync(ct);
         var owner = appList.First(a => a.Id == appId);
-        var decl = IntegrationDeclarations.Find(owner, code);
-        if (decl is null)
+        // 宣告或登記讀不出來（#578）：標受阻、寫原因，登記原封不動（不猜、不重建），由入口守衛擋下會觸發它的寫入
+        if (IntegrationDeclarations.TryFind(owner, code).Decl is not { } decl || IntegrationItems.TryParse(row.ItemsJson) is not { } items)
         {
+            var reason = MessageText.Get(null, IntegrationDeclarations.Damage(owner, row)!);
+            var told = row.Status == IntegrationStatus.Blocked && row.Reason == reason && !retry;
             row.Status = IntegrationStatus.Blocked;
-            row.Reason = "unbound: 找不到整合宣告";
+            row.Reason = reason;
             await uow.CommitAsync(ct);
-            return null;
+            return told ? null : messages.Get(requestLocale.Current, MessageText.IntegrationUnreadable, owner.NameI18n, code);
         }
         var previous = row.Status;
-        var items = IntegrationItems.Parse(row.ItemsJson);
         // 夥伴是範本（範本套件設計 §7.5）：在 Derive 之前分流，一律等待、不論 onPartnerClosed；已安裝的照暫停的做法停用。停用的整合照舊 Disabled
         if (row.Enabled && TemplatePartner(decl, appList) is { } template)
         {
@@ -123,7 +124,7 @@ public partial class IntegrationReconciler(
                 {
                     if (await InSavepointAsync(appId, decl, kept => RewireWhileHeldAsync(owner, row, decl, pending, appList, kept, ct), warnings, ct) is { } stuck) return stuck;
                     row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == appId && r.Code == code);
-                    items = IntegrationItems.Parse(row.ItemsJson);
+                    items = IntegrationItems.TryParse(row.ItemsJson) ?? items;   // 剛由 NoteRewireAsync 寫回，讀得出來
                 }
                 if (await ActivateHeldAsync(row, items, decl, ct) is { } blocked) return blocked;
                 return await SetStatusAsync(row, IntegrationStatus.Held, $"held: 夥伴 {partners.Missing} 不在，來源寫入會被擋", previous, decl, ct);
@@ -178,12 +179,13 @@ public partial class IntegrationReconciler(
 
     /// <summary>
     /// 整合此刻在運作（推導為 Run、上一次調和沒有判定 Blocked、夥伴不是範本）：整合轉換只有這時才存在（pb1 TD-02）。
-    /// 找不到擁有者或宣告一律當沒在運作（fail closed）。
+    /// 找不到擁有者、宣告或登記讀不出來一律當沒在運作（fail closed）。
     /// </summary>
     public async Task<bool> IsRunningAsync(AppIntegration row, List<App> appList, CancellationToken ct)
     {
         var owner = appList.FirstOrDefault(a => a.Id == row.AppId);
-        if (owner is null || IntegrationDeclarations.Find(owner, row.Code) is not { } decl) return false;
+        if (owner is null || IntegrationDeclarations.TryFind(owner, row.Code).Decl is not { } decl
+            || IntegrationItems.TryParse(row.ItemsJson) is null) return false;
         if (row.Status == IntegrationStatus.Blocked || TemplatePartner(decl, appList) is not null) return false;
         return (await CurrentTargetAsync(owner, row, decl, appList, ct)).Target == IntegrationTarget.Run;
     }

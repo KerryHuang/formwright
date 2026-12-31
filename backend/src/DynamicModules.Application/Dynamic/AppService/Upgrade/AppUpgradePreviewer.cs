@@ -804,7 +804,8 @@ public sealed class AppUpgradePreviewer(
                 items[k] = item with { Applicable = false, DefaultSelected = false, Reason = reason, Detail = detail, AffectedRecords = affected };
             // 新宣告拿掉、原本登記的事件、檢查與轉換：套用時停用（審查 S7、T6 必修 3）
             if (next is not null && rows.FirstOrDefault(r => r.Code == code) is { Installed: true } row2
-                && Integrations.IntegrationReconciler.RetiredItems(Integrations.IntegrationItems.Parse(row2.ItemsJson), next) is { } retired
+                && Integrations.IntegrationItems.TryParse(row2.ItemsJson) is { } registered   // 讀不出來的整份已由匯出的錯誤擋下（#578）
+                && Integrations.IntegrationReconciler.RetiredItems(registered, next) is { } retired
                 && retired.Events.Concat(retired.Checks).Concat(await integrations.NotForeignConversionsAsync(retired, ct)).ToList() is { Count: > 0 } codes)
                 items[k] = items[k] with
                 {
@@ -1058,7 +1059,7 @@ public sealed class AppUpgradePreviewer(
             used.UnionWith(c.FieldAccess.Select(a => a.Group));
         }
         // 整合事件新通知的群組（#385）：已套用的宣告裡沒有的才算，沒勾到的整合宣告不會前進，下次照樣列得出來
-        var applied = Integrations.IntegrationDeclarations.Parse(app.IntegrationsJson).ToDictionary(d => d.Code, NotifyGroups, StringComparer.Ordinal);
+        var applied = (Integrations.IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? []).ToDictionary(d => d.Code, NotifyGroups, StringComparer.Ordinal);
         foreach (var d in n.Integrations) used.UnionWith(NotifyGroups(d).Except(applied.GetValueOrDefault(d.Code) ?? []));
         return used;
     }

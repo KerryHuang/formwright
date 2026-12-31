@@ -48,6 +48,31 @@ public abstract partial class PlanReorderTests
             (await RunAsync()).Rows[item].Should().BeEquivalentTo(new { Available = 40m, OpenPo = 60m, Outcome = "不需補" }, "已進貨量重算過");
         }
 
+        /// <summary>#578：任一邊整合的登記或宣告讀不出來，計畫回不可用、什麼都不建；不會少算那個來源照樣執行。</summary>
+        [Fact]
+        public async Task IntegrationUnreadable_Blocked_NotUndercounted_578()
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 100);
+            foreach (var (app, code) in new[] { ("inventory", "fromPurchase"), ("purchase", "fromInventory") })
+                foreach (var declaration in new[] { false, true })
+                {
+                    var (items, decl) = Db(db => { var a = db.Set<App>().Single(x => x.Key == app); return (db.Set<AppIntegration>().Single(r => r.AppId == a.Id && r.Code == code).ItemsJson, a.IntegrationsJson); });
+                    void Set(string itemsJson, string? declJson) => Db(db =>
+                    {
+                        var a = db.Set<App>().Single(x => x.Key == app);
+                        a.IntegrationsJson = declJson;
+                        db.Set<AppIntegration>().Single(r => r.AppId == a.Id && r.Code == code).ItemsJson = itemsJson;
+                        return db.SaveForTests();
+                    });
+                    Set(declaration ? items : "{ broken", declaration ? "[ broken" : decl);
+                    await RejectedAsync(await PostRunAsync(), HttpStatusCode.Conflict, Unavailable);
+                    await NothingHappenedAsync();
+                    Set(items, decl);
+                }
+            await RunAsync();
+        }
+
         /// <summary>T-P59 第 2 步：擁有者自己的模組停用、履約來源沒接上，都指名是哪一個。</summary>
         [Fact]
         public async Task TP59_2_ModuleOff_OrTraceSourceMissing()

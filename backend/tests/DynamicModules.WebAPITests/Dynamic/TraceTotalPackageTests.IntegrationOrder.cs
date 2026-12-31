@@ -477,7 +477,7 @@ public partial class TraceTotalPackageTests
     }
 
     private long RegisteredField(string integration, string module, string code) =>
-        IntegrationItems.Parse(Db(db => db.Set<AppIntegration>().AsNoTracking().Single(r => r.Code == integration)).ItemsJson)
+        IntegrationItems.TryParse(Db(db => db.Set<AppIntegration>().AsNoTracking().Single(r => r.Code == integration)).ItemsJson)!
             .Fields.Single(f => f.Module == module && f.Code == code).FieldId;
 
     private static (bool Applicable, string? Reason, string? Detail) ReasonOf(JsonElement preview, string id)

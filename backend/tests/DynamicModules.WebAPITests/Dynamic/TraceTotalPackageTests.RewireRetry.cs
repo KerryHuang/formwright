@@ -47,7 +47,7 @@ public partial class TraceTotalPackageTests
         var row = IntegrationRow(Referrer);
         row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
         (Formula("twice"), Formula("thrice")).Should().Be((NewFormula("twice", 2), NewFormula("thrice", 3)));
-        IntegrationItems.Parse(row.ItemsJson).Rewire.Should().BeNull("接完就不再留著");
+        IntegrationItems.TryParse(row.ItemsJson)!.Rewire.Should().BeNull("接完就不再留著");
     }
 
     /// <summary>失敗後重試：原因還在就維持受阻並說明；排除後重試接到新欄位，記錄跟著重算。</summary>
@@ -200,7 +200,7 @@ public partial class TraceTotalPackageTests
             var row = IntegrationRow(Watch);
             row.Status.Should().Be(IntegrationStatus.Blocked, step);
             row.Reason.Should().Contain(WatchPost, step);
-            IntegrationItems.Parse(row.ItemsJson).Rewire.Should().NotBeNull(step);
+            IntegrationItems.TryParse(row.ItemsJson)!.Rewire.Should().NotBeNull(step);
             WatchEvent().Active.Should().BeFalse(step);
         }
         SetPlan(ModuleStatus.Closed);
@@ -240,7 +240,7 @@ public partial class TraceTotalPackageTests
 
         IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Held, IntegrationRow(Referrer).Reason);
         (Formula("twice"), Formula("thrice")).Should().Be((NewFormula("twice", 2), NewFormula("thrice", 3)));
-        IntegrationItems.Parse(IntegrationRow(Referrer).ItemsJson).Rewire.Should().BeNull();
+        IntegrationItems.TryParse(IntegrationRow(Referrer).ItemsJson)!.Rewire.Should().BeNull();
         (await ReopenAsync(P.Owner)).StatusCode.Should().Be(HttpStatusCode.OK);
         ShouldFollowTheNewField();
     }

@@ -56,7 +56,7 @@ public class PartnerUninstallTests : PartnerEventTestKit
         Db(db => db.Set<TraceTotalSource>().Count()).Should().Be(0);
         var row = Integration(P.FromY);
         (row.Installed, row.Status).Should().Be((false, IntegrationStatus.Waiting));
-        IntegrationItems.Parse(row.ItemsJson).Fields.Should().BeEmpty();
+        IntegrationItems.TryParse(row.ItemsJson)!.Fields.Should().BeEmpty();
 
         // 再從套件開 Y：調和重新安裝
         await ImportAsync(P.YPackage());

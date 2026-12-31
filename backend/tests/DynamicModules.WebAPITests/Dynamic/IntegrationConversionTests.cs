@@ -321,7 +321,7 @@ public partial class IntegrationConversionTests : IDisposable
             return 0;
         });
         await CloseAsync(P.Partner);
-        IntegrationItems.Parse(Row().ItemsJson).SuspendedActive!.Conversions.Should().NotContain(P.Conversion);
+        IntegrationItems.TryParse(Row().ItemsJson)!.SuspendedActive!.Conversions.Should().NotContain(P.Conversion);
         await ReopenAsync(P.Partner);
 
         StoredConversion().Active.Should().BeFalse();
@@ -393,7 +393,7 @@ public partial class IntegrationConversionTests : IDisposable
         var row = Row();
         row.Status.Should().Be(IntegrationStatus.Held, row.Reason);
         StoredConversion().Active.Should().BeFalse();
-        IntegrationItems.Parse(row.ItemsJson).SuspendedActive!.Conversions.Should().Equal(P.Conversion);
+        IntegrationItems.TryParse(row.ItemsJson)!.SuspendedActive!.Conversions.Should().Equal(P.Conversion);
         await NotFoundAsync(await ConvertAsync(_admin, s, 1));
 
         await ReopenAsync(P.Partner);
@@ -492,7 +492,7 @@ public partial class IntegrationConversionTests : IDisposable
         await UpgradeOwnerAsync(P.OwnerPackage(version: "1.1.0", conversions: $"[ {changed}, {P.ConversionJson(code: "t-p-to-doc2")} ]"));
 
         StoredConversion().Definition.Header.Copy.Should().BeEmpty();
-        var items = IntegrationItems.Parse(Row().ItemsJson);
+        var items = IntegrationItems.TryParse(Row().ItemsJson)!;
         items.Conversions.Should().BeEquivalentTo([P.Conversion, "t-p-to-doc2"]);
         Db(db => db.Set<Conversion>().AsNoTracking().Single(c => c.Key == "t-p-to-doc2").Active).Should().BeTrue();
         var row = Row();
@@ -502,7 +502,7 @@ public partial class IntegrationConversionTests : IDisposable
         var retiring = await UpgradeOwnerAsync(P.OwnerPackage(version: "1.2.0", conversions: $"[ {changed} ]"));
         Impacts(retiring).Should().ContainKey("integrationItemsRetired", retiring.ToString())
             .WhoseValue.Should().Contain("t-p-to-doc2");
-        IntegrationItems.Parse(Row().ItemsJson).Conversions.Should().Equal(P.Conversion);
+        IntegrationItems.TryParse(Row().ItemsJson)!.Conversions.Should().Equal(P.Conversion);
         Db(db => db.Set<Conversion>().AsNoTracking().Single(c => c.Key == "t-p-to-doc2").Active).Should().BeFalse();
     }
 

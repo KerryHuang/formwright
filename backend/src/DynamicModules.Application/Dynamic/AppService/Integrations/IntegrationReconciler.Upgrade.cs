@@ -26,12 +26,13 @@ public partial class IntegrationReconciler
     public async Task<string?> UpgradeInstalledAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct,
         bool dryRun = false, IReadOnlyDictionary<string, long>? groups = null)
     {
+        var previous = IntegrationDeclarations.TryFind(owner, decl.Code).Decl;
+        if (previous is null) return MessageText.Get(null, MessageText.IntegrationDeclarationUnreadable);
+        if (IntegrationItems.TryParse(row.ItemsJson) is not { } old) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
-        var previous = IntegrationDeclarations.Find(owner, decl.Code);
         var mapped = new Dictionary<string, long>(world.GroupIds, StringComparer.Ordinal);
         foreach (var (code, id) in groups ?? new Dictionary<string, long>()) world.GroupIds.TryAdd(code, id);
-        var old = IntegrationItems.Parse(row.ItemsJson);
         var running = row.Status is IntegrationStatus.Active or IntegrationStatus.Held;
         // 夥伴不在（暫停中）：新事件、新檢查的目標可能是停用的夥伴模組，建不起來；不建、不登記，恢復時調和照新宣告補建
         var (present, _) = await PartnersAsync(decl, appList, ct);

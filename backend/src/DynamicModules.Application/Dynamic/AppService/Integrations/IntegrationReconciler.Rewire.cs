@@ -58,7 +58,7 @@ public partial class IntegrationReconciler
         var appList = await apps.ListAsync(ct);
         var owner = appList.First(a => a.Id == borrower.OwnerId);
         var row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == borrower.OwnerId && r.Code == borrower.Code);
-        if (IntegrationDeclarations.Find(owner, borrower.Code) is not { } decl) return [];
+        if (IntegrationDeclarations.TryFind(owner, borrower.Code).Decl is not { } decl) return [];
         var (ownerKey, name) = (owner.Key, decl.Name.Resolve(requestLocale.Current));
         var after = await WiringAsync(owner, row, decl, borrower.Symbols, appList, ct);
         var pending = IntegrationItems.TryParse(row.ItemsJson)?.Rewire;
@@ -149,7 +149,7 @@ public partial class IntegrationReconciler
     private async Task NoteRewireAsync(long ownerId, string code, PendingRewire? pending, CancellationToken ct)
     {
         var row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == ownerId && r.Code == code);
-        var items = IntegrationItems.Parse(row.ItemsJson);
+        if (IntegrationItems.TryParse(row.ItemsJson) is not { } items) return;   // 讀不出來的登記不覆寫（#578）
         if (items.Rewire is null && pending is null) return;
         row.ItemsJson = (items with { Rewire = pending }).ToJson();
         await uow.CommitAsync(ct);
@@ -162,7 +162,7 @@ public partial class IntegrationReconciler
     private async Task<string?> ApplyWiringAsync(
         AppIntegration row, AppIntegrationDecl decl, string integration, Wiring before, Wiring after, List<string> warnings, CancellationToken ct)
     {
-        var items = IntegrationItems.Parse(row.ItemsJson);
+        if (IntegrationItems.TryParse(row.ItemsJson) is not { } items) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         foreach (var f in decl.Fields)
         {
             var name = $"{f.Module}.{f.Code}";

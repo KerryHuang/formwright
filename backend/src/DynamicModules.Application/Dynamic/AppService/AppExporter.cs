@@ -151,13 +151,15 @@ public sealed partial class AppExporter(
         // 整合建立的欄位、事件、檢查不進一般 section（它們屬於 integrations 宣告）；其餘欄位、區塊、選項保留開啟時的代號
         var allIntegrationRows = await apps.ListIntegrationsAsync(ct);
         var integrationRows = allIntegrationRows.Where(r => r.AppId == app.Id).ToList();
-        var integrationItems = integrationRows.Select(r => IntegrationItems.Parse(r.ItemsJson)).ToList();
+        // 自己的整合讀不出來（#578）：分不出哪些欄位、事件是整合的，整份不能匯出，也不能拿來做升級比對
+        var unreadable = integrationRows.Where(r => IntegrationDeclarations.Damage(app, r) is not null)
+            .Select(r => IntegrationDeclarations.Unreadable(app, r).Resolve(messages, requestLocale.Current)).ToList();
+        var integrationItems = integrationRows.Select(r => IntegrationItems.TryParse(r.ItemsJson)).OfType<IntegrationItems>().ToList();
         var excludedFields = integrationItems.SelectMany(i => i.Fields.Select(f => f.FieldId)).ToHashSet();
         // 夥伴觸發事件（s2e §4.10、T-43）掛在夥伴的模組上：任何積木包的整合登記的事件都不屬於這份套件的 events
         // 別的積木包有一筆損壞的登記時不讓這份匯出（與升級比對）失敗（#557）：改用它宣告的事件代號排除，免得它的事件被當成這份套件的
-        IEnumerable<string> EventsOf(AppIntegration r) => r.AppId == app.Id ? IntegrationItems.Parse(r.ItemsJson).Events
-            : IntegrationItems.TryParse(r.ItemsJson)?.Events
-              ?? (allApps.FirstOrDefault(a => a.Id == r.AppId) is { } other ? IntegrationDeclarations.Find(other, r.Code)?.Events.Select(e => e.Code) : null) ?? [];
+        IEnumerable<string> EventsOf(AppIntegration r) => IntegrationItems.TryParse(r.ItemsJson)?.Events
+            ?? (allApps.FirstOrDefault(a => a.Id == r.AppId) is { } other ? IntegrationDeclarations.TryFind(other, r.Code).Decl?.Events.Select(e => e.Code) : null) ?? [];
         var excludedEvents = allIntegrationRows.SelectMany(EventsOf).ToHashSet();
         var excludedChecks = integrationItems.SelectMany(i => i.Checks).ToHashSet();
         // 轉換依 id 認擁有權（#198，同 #194／#196）：客戶刪掉整合轉換後同代號自建的不屬於整合
@@ -354,7 +356,7 @@ public sealed partial class AppExporter(
         if (!compare) package = WithoutIdleRemaining(package, warnings);
         if (!compare) package = package with { UpgradeTogether = await ExportUpgradeTogetherAsync(app, package, codeOfGroup, ct) };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
-        return new Exported(package, warnings, [.. exported.Errors, .. approvalErrors])
+        return new Exported(package, warnings, [.. unreadable, .. exported.Errors, .. approvalErrors])
         {
             GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key), EmptyEditGroups = emptyEditGroups,
         };
@@ -825,7 +827,7 @@ public sealed partial class AppExporter(
     private static List<AppIntegrationDecl> ExportIntegrations(App app, IReadOnlyDictionary<string, Conversion> installed)
     {
         var result = new List<AppIntegrationDecl>();
-        foreach (var decl in IntegrationDeclarations.Parse(app.IntegrationsJson))
+        foreach (var decl in IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? [])
         {
             if (decl.Conversions is not { } list)
             {
@@ -858,7 +860,7 @@ public sealed partial class AppExporter(
     {
         var result = new List<AppConversion>();
         var byKey = members.ToDictionary(m => m.Key);
-        var declared = IntegrationDeclarations.Parse(app.IntegrationsJson)
+        var declared = (IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? [])
             .SelectMany(d => d.Conversions ?? []).Select(x => x.Code).ToHashSet();
         // 整合建立的轉換屬於 integrations 宣告（pb1 TD-06），不進一般 conversions
         foreach (var c in candidates.OrderBy(c => c.Key, StringComparer.Ordinal))

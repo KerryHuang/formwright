@@ -47,7 +47,7 @@ public partial class IntegrationConversionTests
         stored.Active.Should().Be(active, "客戶自建的同代號轉換不屬於整合，開關不能動");
     }
 
-    private IntegrationSuspendedItems? SuspendedActive() => IntegrationItems.Parse(Row().ItemsJson).SuspendedActive;
+    private IntegrationSuspendedItems? SuspendedActive() => IntegrationItems.TryParse(Row().ItemsJson)!.SuspendedActive;
 
     [Fact]
     public async Task CustomerRecreated_PartnerClosed_NotDisabled_194()
@@ -131,7 +131,7 @@ public partial class IntegrationConversionTests
         var item = await UpgradeOwnerAsync(P.OwnerPackage(version: "1.1.0"));
 
         Impacts(item).Should().NotContainKey("integrationItemsRetired", "客戶的轉換不會被停用，預覽不能說會");
-        IntegrationItems.Parse(Row().ItemsJson).Conversions.Should().Equal(P.Conversion);
+        IntegrationItems.TryParse(Row().ItemsJson)!.Conversions.Should().Equal(P.Conversion);
         ShouldBeUntouched(id, code: second);
     }
 
@@ -166,7 +166,7 @@ public partial class IntegrationConversionTests
         Db(db =>
         {
             var row = db.Set<AppIntegration>().Single(x => x.Code == P.Integration);
-            var items = IntegrationItems.Parse(row.ItemsJson);
+            var items = IntegrationItems.TryParse(row.ItemsJson)!;
             items.ConversionIds.Remove(P.Conversion).Should().BeTrue();
             items.ConversionIds.Should().ContainKey(second);
             row.ItemsJson = items.ToJson();
@@ -191,7 +191,7 @@ public partial class IntegrationConversionTests
         Db(db =>
         {
             var row = db.Set<AppIntegration>().Single(x => x.Code == P.Integration);
-            row.ItemsJson = (IntegrationItems.Parse(row.ItemsJson) with { ConversionIds = [] }).ToJson();
+            row.ItemsJson = (IntegrationItems.TryParse(row.ItemsJson)! with { ConversionIds = [] }).ToJson();
             return 0;
         });
         await CloseAsync(P.Partner);

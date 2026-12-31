@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -10,27 +11,40 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// 陷阱：夥伴剛關閉、調和還沒跑時 Active 旗標還是開的，所以不能只看旗標。不在任何整合裡的轉換一律可用；
 /// 代號有登記但轉換 id 不同（客戶刪掉整合轉換後自建的，<see cref="IntegrationReconciler.NotOwned"/>）也不屬於整合（#196），
 /// 沒有 id 的舊登記照代號認。同一個請求內快取。
+/// 整合讀不出來（#578）時，屬於它或分不出是不是屬於它的轉換都不能用，<see cref="RejectAsync"/> 回 409 說明是哪個整合。
 /// </summary>
 public class IntegrationConversionGate(IAppRepository apps, IntegrationReconciler reconciler)
 {
-    private readonly Dictionary<string, bool> _usable = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ServiceResult?> _rejected = new(StringComparer.Ordinal);
     private List<AppIntegration>? _rows;
     private List<App>? _apps;
 
-    public async Task<bool> IsUsableAsync(Conversion conversion, CancellationToken ct)
+    public async Task<bool> IsUsableAsync(Conversion conversion, CancellationToken ct) => await RejectAsync(conversion, ct) is null;
+
+    /// <summary>可用回 null；整合沒在運作回 404（和不存在相同），整合讀不出來回 409。</summary>
+    public async Task<ServiceResult?> RejectAsync(Conversion conversion, CancellationToken ct)
     {
-        if (_usable.TryGetValue(conversion.Key, out var known)) return known;
+        if (_rejected.TryGetValue(conversion.Key, out var known)) return known;
         _rows ??= (await apps.ListIntegrationsAsync(ct)).ToList();
-        var usable = true;
+        ServiceResult? rejected = null;
         foreach (var row in _rows)
         {
-            var items = IntegrationItems.Parse(row.ItemsJson);
-            if (!items.Conversions.Contains(conversion.Key) || IntegrationReconciler.NotOwned(items, conversion.Key, conversion)) continue;
+            var items = IntegrationItems.TryParse(row.ItemsJson);
+            if (items is not null && (!items.Conversions.Contains(conversion.Key) || IntegrationReconciler.NotOwned(items, conversion.Key, conversion))) continue;
             _apps ??= await apps.ListAsync(ct);
+            var owner = _apps.FirstOrDefault(a => a.Id == row.AppId);
+            if (items is null && !MayOwn(owner, row, conversion)) continue;
             if (await reconciler.IsRunningAsync(row, _apps, ct)) continue;
-            usable = false;
+            rejected = owner is not null && IntegrationDeclarations.Damage(owner, row) is not null
+                ? ServiceResult.Conflict(IntegrationDeclarations.Unreadable(owner, row))
+                : ServiceResult.NotFound(Commands.ConvertRecord.ConvertRecordHandler.NotFound);
             break;
         }
-        return _usable[conversion.Key] = usable;
+        return _rejected[conversion.Key] = rejected;
     }
+
+    /// <summary>登記讀不出來時，這個轉換會不會是它的：整合轉換的目標一定是擁有者的模組；宣告讀得到就再看有沒有這個代號。</summary>
+    private static bool MayOwn(App? owner, AppIntegration row, Conversion conversion) =>
+        owner is not null && row.Installed && owner.Modules.Any(m => m.ModuleId == conversion.TargetModuleId)
+        && (IntegrationDeclarations.TryFind(owner, row.Code).Decl is not { } decl || (decl.Conversions ?? []).Any(c => c.Code == conversion.Key));
 }

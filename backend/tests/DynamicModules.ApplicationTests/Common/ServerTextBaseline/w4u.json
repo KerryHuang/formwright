@@ -1,0 +1,26 @@
+{
+  "IntegrationUnreadable": {
+    "zh-TW": "積木包「{0}」的整合「{1}」資料已損壞、讀不出來，為避免漏掉連動，這個操作暫時不能做；請管理員處理這個整合",
+    "en-US": "The data of integration \"{1}\" in \"{0}\" is damaged and cannot be read; to avoid missing linked records, this action is temporarily unavailable. Ask an administrator to look at this integration",
+    "th": "ข้อมูลของการเชื่อมโยง \"{1}\" ใน \"{0}\" เสียหายและอ่านไม่ได้ เพื่อไม่ให้การเชื่อมโยงตกหล่น จึงยังดำเนินการนี้ไม่ได้ชั่วคราว โปรดให้ผู้ดูแลระบบตรวจสอบการเชื่อมโยงนี้",
+    "vi": "Dữ liệu của tích hợp \"{1}\" trong \"{0}\" bị hỏng, không đọc được; để tránh bỏ sót liên kết, thao tác này tạm thời không thực hiện được; hãy nhờ quản trị viên xử lý tích hợp này"
+  },
+  "IntegrationDeclarationUnreadable": {
+    "zh-TW": "unreadable: 整合宣告讀不出來（資料已損壞），會觸發它的存檔都會被擋下；請從備份還原",
+    "en-US": "The integration declaration cannot be read (its data is damaged), so saves that would trigger it are blocked; restore it from a backup",
+    "th": "อ่านการประกาศของการเชื่อมโยงไม่ได้ (ข้อมูลเสียหาย) การบันทึกที่จะเรียกใช้การเชื่อมโยงนี้จึงถูกบล็อก โปรดกู้คืนจากข้อมูลสำรอง",
+    "vi": "Không đọc được khai báo của tích hợp (dữ liệu bị hỏng) nên mọi lần lưu kích hoạt tích hợp này đều bị chặn; hãy khôi phục từ bản sao lưu"
+  },
+  "IntegrationItemsUnreadable": {
+    "zh-TW": "unreadable: 整合建立項目的登記讀不出來（資料已損壞），會觸發它的存檔都會被擋下；請從備份還原",
+    "en-US": "The record of what the integration created cannot be read (its data is damaged), so saves that would trigger it are blocked; restore it from a backup",
+    "th": "อ่านรายการที่การเชื่อมโยงสร้างไว้ไม่ได้ (ข้อมูลเสียหาย) การบันทึกที่จะเรียกใช้การเชื่อมโยงนี้จึงถูกบล็อก โปรดกู้คืนจากข้อมูลสำรอง",
+    "vi": "Không đọc được danh sách mục do tích hợp tạo (dữ liệu bị hỏng) nên mọi lần lưu kích hoạt tích hợp này đều bị chặn; hãy khôi phục từ bản sao lưu"
+  },
+  "AppImportPartnerUnreadable": {
+    "zh-TW": "無法確認範本「{0}」有沒有被當成整合夥伴：積木包「{1}」的整合宣告讀不出來，請管理員先處理",
+    "en-US": "Cannot tell whether template \"{0}\" is used as an integration partner: the integration declaration of \"{1}\" cannot be read. Ask an administrator to fix it first",
+    "th": "ยืนยันไม่ได้ว่าเทมเพลต \"{0}\" ถูกใช้เป็นคู่เชื่อมโยงหรือไม่ เพราะอ่านการประกาศการเชื่อมโยงของ \"{1}\" ไม่ได้ โปรดให้ผู้ดูแลระบบแก้ไขก่อน",
+    "vi": "Không xác định được mẫu \"{0}\" có đang là đối tác tích hợp hay không vì không đọc được khai báo tích hợp của \"{1}\"; hãy nhờ quản trị viên xử lý trước"
+  }
+}

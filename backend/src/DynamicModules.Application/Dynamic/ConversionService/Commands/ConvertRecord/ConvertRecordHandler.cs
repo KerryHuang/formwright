@@ -41,8 +41,9 @@ public class ConvertRecordHandler(
     public async Task<ServiceResult> Handle(ConvertRecordRequest request, CancellationToken ct)
     {
         var conversion = await conversions.GetByKeyAsync(request.ConversionKey, ct);
-        // 整合轉換另要整合此刻在運作（TD-02），否則和不存在相同
-        if (conversion is not { Active: true } || !await integrationGate.IsUsableAsync(conversion, ct)) return ServiceResult.NotFound(NotFound);
+        if (conversion is not { Active: true }) return ServiceResult.NotFound(NotFound);
+        // 整合轉換另要整合此刻在運作（TD-02），否則和不存在相同；整合讀不出來時明說（#578）
+        if (await integrationGate.RejectAsync(conversion, ct) is { } rejected) return rejected;
         // 看不到這筆、或它不屬於這個轉換的來源模組，一律和不存在相同（#15），不能拿轉換代碼探測 id 屬於哪個模組
         if (await RecordReadGate.ReadForWriteAsync(request.SourceId, records, modules, guard, ct) is not { } seen
             || seen.Record.ModuleId != conversion.SourceModuleId) return RecordReadGate.NotFound();

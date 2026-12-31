@@ -28,7 +28,8 @@ public class GetConversionInputsHandler(
     public async Task<ServiceResult> Handle(GetConversionInputsRequest request, CancellationToken ct)
     {
         var conversion = await conversions.GetByKeyAsync(request.ConversionKey, ct);
-        if (conversion is not { Active: true } || !await integrationGate.IsUsableAsync(conversion, ct)) return ServiceResult.NotFound(ConvertRecordHandler.NotFound);
+        if (conversion is not { Active: true }) return ServiceResult.NotFound(ConvertRecordHandler.NotFound);
+        if (await integrationGate.RejectAsync(conversion, ct) is { } rejected) return rejected;
         // 看不到這筆、或它不屬於這個轉換的來源模組，一律和不存在相同（#15），不能拿轉換代碼探測 id 屬於哪個模組
         if (await gate.FindAsync(request.RecordId, ct) is not { } seen
             || seen.ModuleId != conversion.SourceModuleId) return RecordReadGate.NotFound();

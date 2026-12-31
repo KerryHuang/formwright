@@ -55,11 +55,19 @@ public class GetLineOptionsHandler(
         if (module is null || !module.IsWritable() || field is not { Status: FieldStatus.Active, Config.LinePick: not null })
             return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
         // 整合建立的欄位：整合此刻要推導為運作中（同基準量開放的判斷，審查建議 10），儲存的狀態也要是 Active
+        // 整合讀不出來（#578）：這個欄位是它的、或分不出是不是它的，授權檢查之後明確拒絕
         List<App>? appList = null;
+        MessageRef? unreadable = null;
         foreach (var row in await apps.ListIntegrationsAsync(ct))
-            if (IntegrationItems.Parse(row.ItemsJson).Fields.Any(f => f.FieldId == field.Id)
-                && (row.Status != IntegrationStatus.Active || !await reconciler.IsRunningAsync(row, appList ??= await apps.ListAsync(ct), ct)))
-                return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
+        {
+            var registered = IntegrationItems.TryParse(row.ItemsJson);
+            if (registered is not null && registered.Fields.All(f => f.FieldId != field.Id)) continue;
+            var owner = (appList ??= await apps.ListAsync(ct)).FirstOrDefault(a => a.Id == row.AppId);
+            if (registered is null && (owner is null || owner.Modules.All(m => m.ModuleId != module.Id)
+                                  || (await apps.GetBindingsAsync(owner.Id, ct)).Fields.Values.Contains(field.Id))) continue;
+            if (owner is not null && IntegrationDeclarations.Damage(owner, row) is not null) unreadable = IntegrationDeclarations.Unreadable(owner, row);
+            else if (row.Status != IntegrationStatus.Active || !await reconciler.IsRunningAsync(row, appList, ct)) return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
+        }
 
         // 明細模組的欄位看表頭的授權（同明細寫入）
         EffectivePermissions? perms = null;
@@ -72,6 +80,7 @@ public class GetLineOptionsHandler(
             if (access.Permissions is { } p && p.CanWrite(field)) { perms = p; break; }
         }
         if (perms is null) return ServiceResult.Forbidden();
+        if (unreadable is not null) return ServiceResult.Conflict(unreadable);
 
         var page = Math.Max(request.Page, 1);
         var size = request.Size <= 0 ? GetLightRecordsHandler.DefaultSize : Math.Min(request.Size, GetLightRecordsHandler.MaxSize);

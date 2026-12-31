@@ -129,7 +129,7 @@ public partial class AppUpgradeIntegrationTests : IDisposable
 
         var row = Row();
         row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
-        IntegrationItems.Parse(row.ItemsJson).Checks.Should().Contain(Check);
+        IntegrationItems.TryParse(row.ItemsJson)!.Checks.Should().Contain(Check);
         Db(db => db.Set<ModuleCheck>().Single(c => c.Key == Check).Active).Should().BeTrue();
         Db(db => db.Set<App>().Single(a => a.Key == Owner).IntegrationsJson).Should().Contain(Check);
     }
@@ -195,7 +195,7 @@ public partial class AppUpgradeIntegrationTests : IDisposable
         CheckMessage().Should().NotBe(OldMessage, "套用時就改了安裝出來的檢查");
         if (!suspended)
         {
-            IntegrationItems.Parse(Row().ItemsJson).Events.Should().Contain(Cancel);
+            IntegrationItems.TryParse(Row().ItemsJson)!.Events.Should().Contain(Cancel);
             Db(db => db.Set<ModuleEvent>().Single(e => e.Key == Cancel).Active).Should().BeFalse("整合沒在跑，新事件建成停用、不改整合的開關");
         }
         else Db(db => db.Set<ModuleEvent>().Any(e => e.Key == Cancel)).Should().BeFalse("夥伴不在，新事件等恢復時由調和補建");
@@ -204,7 +204,7 @@ public partial class AppUpgradeIntegrationTests : IDisposable
         else await SetEnabledAsync(true);
         var row = Row();
         row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
-        IntegrationItems.Parse(row.ItemsJson).Events.Should().Contain(Cancel);
+        IntegrationItems.TryParse(row.ItemsJson)!.Events.Should().Contain(Cancel);
         Db(db => db.Set<ModuleEvent>().Single(e => e.Key == Cancel).Active).Should().BeTrue();
     }
 
@@ -231,7 +231,7 @@ public partial class AppUpgradeIntegrationTests : IDisposable
             var node = JsonNode.Parse(baseline.PackageJson)!;
             Swap(node["integrations"]!.AsArray().Single(d => (string?)d!["code"] == E.Integration)!);
             baseline.PackageJson = node.ToJsonString();
-            var items = IntegrationItems.Parse(db.Set<AppIntegration>().Single(x => x.AppId == owner.Id && x.Code == E.Integration).ItemsJson);
+            var items = IntegrationItems.TryParse(db.Set<AppIntegration>().Single(x => x.AppId == owner.Id && x.Code == E.Integration).ItemsJson)!;
             var binId = items.Fields.Single(f => f.Code == "stockBin").FieldId;
             var field = db.Set<Field>().Single(f => f.Id == binId);
             field.Config = field.Config with { RefTarget = field.Config.RefTarget! with { Key = E.Move } };
@@ -256,14 +256,14 @@ public partial class AppUpgradeIntegrationTests : IDisposable
     {
         const string Legacy = E.Legacy;
         await SetupAsync(OldShipper(legacyEvent: true));
-        IntegrationItems.Parse(Row().ItemsJson).Events.Should().Contain(Legacy);
+        IntegrationItems.TryParse(Row().ItemsJson)!.Events.Should().Contain(Legacy);
         Db(db => db.Set<ModuleEvent>().Single(e => e.Key == Legacy).Active).Should().BeTrue();
         await ImportNewAsync();
 
         var impacts = Item(await PreviewAsync(), ItemId).GetProperty("impacts").EnumerateArray().ToList();
         impacts.Should().Contain(i => i.GetProperty("code").GetString() == "integrationItemsRetired" && i.GetProperty("detail").GetString()!.Contains(Legacy));
         await ApplyIntegrationAsync();
-        IntegrationItems.Parse(Row().ItemsJson).Events.Should().NotContain(Legacy);
+        IntegrationItems.TryParse(Row().ItemsJson)!.Events.Should().NotContain(Legacy);
         Db(db => db.Set<ModuleEvent>().Single(e => e.Key == Legacy).Active).Should().BeFalse("宣告拿掉的事件停用、不刪");
     }
 

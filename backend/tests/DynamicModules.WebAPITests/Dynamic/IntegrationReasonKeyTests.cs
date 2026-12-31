@@ -41,7 +41,7 @@ internal static class IntegrationReasons
         await using var transaction = await db.Database.BeginTransactionAsync();
         var ownerId = db.Set<App>().Single(a => a.Key == ownerKey).Id;
         var stored = db.Set<AppIntegration>().Single(x => x.AppId == ownerId && x.Code == code);
-        var items = IntegrationItems.Parse(stored.ItemsJson);
+        var items = IntegrationItems.TryParse(stored.ItemsJson)!;
         tamper(db, stored, items);
         db.SaveForTests();
         db.ChangeTracker.Clear();
@@ -50,7 +50,7 @@ internal static class IntegrationReasons
         var list = await apps.ListAsync(default);
         var owner = list.Single(a => a.Id == ownerId);
         var row = (await apps.ListIntegrationsAsync(default)).Single(r => r.AppId == ownerId && r.Code == code);
-        var decl = IntegrationDeclarations.Find(owner, code)!;
+        var decl = IntegrationDeclarations.TryFind(owner, code).Decl!;
         var reconciler = scope.ServiceProvider.GetRequiredService<IntegrationReconciler>();
         string? reason;
         switch (entry)
@@ -63,7 +63,7 @@ internal static class IntegrationReasons
             case Entry.Conflict: reason = await reconciler.ConflictAsync(owner, row, decl, list, default); break;
             case Entry.UpgradeDryRun: reason = await reconciler.UpgradeInstalledAsync(owner, row, decl, list, default, dryRun: true); break;
             default:
-                await reconciler.ActivateHeldAsync(row, IntegrationItems.Parse(row.ItemsJson), decl, default);
+                await reconciler.ActivateHeldAsync(row, IntegrationItems.TryParse(row.ItemsJson)!, decl, default);
                 reason = row.Reason;
                 break;
         }

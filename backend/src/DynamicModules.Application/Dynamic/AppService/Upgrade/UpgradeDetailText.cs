@@ -17,6 +17,8 @@ public static partial class UpgradeDetailText
     [
         MessageText.IntegrationFieldConflict,
         MessageText.IntegrationFieldChanged,
+        MessageText.IntegrationDeclarationUnreadable,
+        MessageText.IntegrationItemsUnreadable,
         MessageText.IntegrationFieldMissing,
         MessageText.IntegrationFieldMissingRetry,
         MessageText.IntegrationEventConflict,

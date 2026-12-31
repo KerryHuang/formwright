@@ -52,7 +52,8 @@ public sealed class AppDependencyChecker(IAppRepository apps, IModuleRepository 
     {
         var all = await apps.ListAsync(ct);
         integrationFields ??= forClose
-            ? (await apps.ListIntegrationsAsync(ct)).SelectMany(r => Integrations.IntegrationItems.Parse(r.ItemsJson).Fields.Select(f => f.FieldId)).ToHashSet()
+            // 登記讀不出來的整合（#578）認不出哪些欄位是它的，照一般參照算依賴：關閉要連帶，不會默默放行
+            ? (await apps.ListIntegrationsAsync(ct)).SelectMany(r => Integrations.IntegrationItems.TryParse(r.ItemsJson)?.Fields ?? []).Select(f => f.FieldId).ToHashSet()
             : new HashSet<long>();
         // 目標自己貢獻到主檔上的欄位（對照列含 /）不算入向參照：關閉時它們凍結、刪除時一起清除，不能讓主檔變成依賴者（共用主檔 §7）
         var ownContributions = (await apps.GetBindingsAsync(target.Id, ct)).Fields.Where(x => x.Key.Contains('/')).Select(x => x.Value).ToHashSet();

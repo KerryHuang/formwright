@@ -53,7 +53,7 @@ public sealed class TraceTotalInputs(IWriteJournal journal, ISystemIdentity syst
 public sealed class TraceTotalActivity(IAppRepository apps, IntegrationReconciler reconciler, IModuleRepository modules,
     ConversionService.ConversionLineFilter filter)
 {
-    /// <summary>所屬整合運作中的來源列。</summary>
+    /// <summary>所屬整合運作中的來源列。整合讀不出來（#578）的也算：分不出它是不是還在計算，不能因此開放人工改。</summary>
     public async Task<List<TraceTotalSource>> ActiveSourcesAsync(IReadOnlyCollection<TraceTotalSource> sources, CancellationToken ct)
     {
         var result = new List<TraceTotalSource>();
@@ -69,7 +69,9 @@ public sealed class TraceTotalActivity(IAppRepository apps, IntegrationReconcile
                 continue;
             }
             var row = rows.FirstOrDefault(r => r.AppId == group.Key.AppId && r.Code == group.Key.IntegrationCode);
-            if (row is not null && await reconciler.IsRunningAsync(row, appList, ct)) result.AddRange(group);
+            if (row is null) continue;
+            var unreadable = appList.FirstOrDefault(a => a.Id == row.AppId) is { } owner && IntegrationDeclarations.Damage(owner, row) is not null;
+            if (unreadable || await reconciler.IsRunningAsync(row, appList, ct)) result.AddRange(group);
         }
         return result;
     }

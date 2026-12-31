@@ -1243,7 +1243,9 @@ public sealed class AppUpgrader(
         App app, List<UpgradeItemResponse> items, AppPackageData n, IReadOnlyDictionary<string, long> groupIds, List<(string AppKey, string Code)> touched,
         List<Integrations.IntegrationReconciler.Borrower> borrowers, CancellationToken ct)
     {
-        var decls = Integrations.IntegrationDeclarations.Parse(app.IntegrationsJson);
+        // 預覽已擋下讀不出來的宣告（#578）；這裡再擋一次，不能拿空清單覆寫它
+        if (Integrations.IntegrationDeclarations.TryParse(app.IntegrationsJson) is not { } decls)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationDeclarationUnreadable));
         var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id).ToList();
         var appList = await apps.ListAsync(ct);
         // 照新版宣告的相依順序套（#518）：已安裝的整合在這裡就補新欄位，追溯別的整合新欄位的要排在後面；touched 的順序也是最後調和的順序

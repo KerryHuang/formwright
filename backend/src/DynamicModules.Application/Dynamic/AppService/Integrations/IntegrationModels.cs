@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -70,15 +71,24 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
 
     public static IntegrationItems Empty => new([], [], []);
 
-    public static IntegrationItems Parse(string? json) =>
-        string.IsNullOrWhiteSpace(json) ? Empty : JsonSerializer.Deserialize<IntegrationItems>(json, Options) ?? Empty;
-
-    /// <summary>讀不出來（JSON 損壞）時回 null，呼叫端 fail closed。</summary>
+    /// <summary>
+    /// 讀登記的唯一入口（#578）：語法壞掉、空字串、整份是 null、清單裡有 null 都回 null，呼叫端決定略過並提示或明確拒絕，不會丟例外。
+    /// 登記一律由 <see cref="ToJson"/> 寫入、沒有東西時是 <c>{}</c>，空字串不是合法的登記。
+    /// </summary>
     public static IntegrationItems? TryParse(string? json)
     {
-        try { return Parse(json); }
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<IntegrationItems>(json, Options) is { } items && items.Complete ? items : null; }
         catch (JsonException) { return null; }
     }
+
+    /// <summary>每個清單都在、裡面沒有 null；少了的鍵由屬性補成空的，明寫 null 才會不完整。</summary>
+    private bool Complete =>
+        Fields.All(f => f is { Module: not null, Code: not null }) && Events.All(x => x is not null) && Checks.All(x => x is not null)
+        && Conversions.All(x => x is not null) && TraceTotals?.All(x => x is not null) == true && ConversionIds is not null
+        && SkippedFromStates?.Values.All(x => x is not null) == true && NotifyGroups?.Values.All(x => x is not null) == true
+        && (SuspendedActive is null || SuspendedActive.Events.Concat(SuspendedActive.Checks).Concat(SuspendedActive.Conversions).All(x => x is not null))
+        && (Rewire is null || (Rewire.Fields.Values.All(x => x is not null) && Rewire.Events.Values.All(x => x is not null)));
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
 
@@ -103,17 +113,34 @@ public sealed record IntegrationFieldItem(string Module, string Code, long Field
 
 public static class IntegrationDeclarations
 {
-    public static List<AppIntegrationDecl> Parse(string? json) =>
-        string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<AppIntegrationDecl>>(json, AppJson.StrictOptions) ?? [];
+    /// <summary>讀宣告的唯一入口（#578）：沒有宣告是空清單；語法壞掉、整份是 null、清單裡有 null 都回 null，不會丟例外。</summary>
+    public static List<AppIntegrationDecl>? TryParse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return JsonSerializer.Deserialize<List<AppIntegrationDecl>>(json, AppJson.StrictOptions) is { } decls && decls.All(Complete) ? decls : null; }
+        catch (JsonException) { return null; }
+    }
+
+    private static bool Complete(AppIntegrationDecl? d) =>
+        d is { Code: not null, Name: not null } && d.With.All(w => w?.Id is not null) && d.Fields.All(f => f is { Module: not null, Code: not null })
+        && d.Events.All(e => e is { Code: not null, Source: not null, Trigger: not null } && e.Effects.All(x => x is not null)) && d.Checks.All(c => c?.Code is not null)
+        && (d.Conversions ?? []).All(c => c?.Code is not null) && (d.TraceTotals ?? []).All(t => t is { Target: not null, Module: not null });
 
     public static string ToJson(IEnumerable<AppIntegrationDecl> decls) => JsonSerializer.Serialize(decls, AppJson.StrictOptions);
 
-    public static AppIntegrationDecl? Find(App app, string code) => Parse(app.IntegrationsJson).FirstOrDefault(d => d.Code == code);
-
     /// <summary>宣告讀不出來（JSON 損壞）時 Corrupt 為 true、Decl 為 null。</summary>
-    public static (AppIntegrationDecl? Decl, bool Corrupt) TryFind(App app, string code)
-    {
-        try { return (Find(app, code), false); }
-        catch (JsonException) { return (null, true); }
-    }
+    public static (AppIntegrationDecl? Decl, bool Corrupt) TryFind(App app, string code) =>
+        TryParse(app.IntegrationsJson) is { } decls ? (decls.FirstOrDefault(d => d.Code == code), false) : (null, true);
+
+    /// <summary>
+    /// 整合的宣告或登記讀不出來時回原因的訊息鍵，都讀得出來回 null（#578）。宣告裡找不到這個整合也算：
+    /// 升級只換或加宣告、不會拿掉，正常的資料一定找得到。
+    /// </summary>
+    public static string? Damage(App owner, AppIntegration row) =>
+        TryFind(owner, row.Code).Decl is null ? MessageText.IntegrationDeclarationUnreadable
+        : IntegrationItems.TryParse(row.ItemsJson) is null ? MessageText.IntegrationItemsUnreadable
+        : null;
+
+    /// <summary>整合讀不出來而明確拒絕操作時的訊息（409）。</summary>
+    public static MessageRef Unreadable(App owner, AppIntegration row) => MessageRef.Of(MessageText.IntegrationUnreadable, owner.NameI18n, row.Code);
 }

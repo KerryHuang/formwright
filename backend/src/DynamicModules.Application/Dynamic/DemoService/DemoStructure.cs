@@ -283,7 +283,8 @@ public sealed class DemoStructure(
     {
         var app = (await apps.GetByKeyAsync(appId, ct))!;
         var items = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id)
-            .SelectMany(r => AppService.Integrations.IntegrationItems.Parse(r.ItemsJson).Fields).ToList();
+            .SelectMany(r => (AppService.Integrations.IntegrationItems.TryParse(r.ItemsJson)
+                ?? throw new InvalidOperationException($"示範資料：{appId} 的整合 {r.Code} 登記讀不出來")).Fields).ToList();
         var keys = ids.FieldKeys.ToDictionary(x => x.Key, x => x.Value);
         foreach (var item in items)
         {

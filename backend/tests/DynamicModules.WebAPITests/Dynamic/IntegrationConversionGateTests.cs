@@ -64,7 +64,7 @@ public partial class IntegrationConversionTests
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var rebuilt = StoredConversion().Id;
         rebuilt.Should().NotBe(original);
-        IntegrationItems.Parse(Row().ItemsJson).ConversionIds[P.Conversion].Should().Be(rebuilt);
+        IntegrationItems.TryParse(Row().ItemsJson)!.ConversionIds[P.Conversion].Should().Be(rebuilt);
 
         await DisableAsync();
         await GateClosedEvenIfFlagOnAsync();
@@ -78,12 +78,41 @@ public partial class IntegrationConversionTests
         Db(db =>
         {
             var row = db.Set<AppIntegration>().Single(x => x.Code == P.Integration);
-            row.ItemsJson = (IntegrationItems.Parse(row.ItemsJson) with { ConversionIds = [] }).ToJson();
+            row.ItemsJson = (IntegrationItems.TryParse(row.ItemsJson)! with { ConversionIds = [] }).ToJson();
             return 0;
         });
         Recreate();
         await DisableAsync();
         await GateClosedEvenIfFlagOnAsync();
+    }
+
+    /// <summary>#578：整合的登記或宣告讀不出來時，它的轉換一律不能用：轉換與轉換輸入 409 說明原因、可轉清單不列，不會因為認不出歸屬而放行。</summary>
+    [Theory]
+    [InlineData("items", "{ broken")]
+    [InlineData("items", "")]
+    [InlineData("items", """{ "conversions": [ null ] }""")]
+    [InlineData("decl", "[ broken")]
+    [InlineData("decl", "[ null ]")]
+    [InlineData("decl", null)]
+    public async Task UnreadableRegistration_ConversionRejected_578(string what, string? json)
+    {
+        await SetupAsync();
+        var s = await NewSourceAsync();
+        Db(db =>
+        {
+            if (what == "items") db.Set<AppIntegration>().Single(x => x.Code == P.Integration).ItemsJson = json!;
+            else db.Set<App>().Single(a => a.Key == P.Owner).IntegrationsJson = json;
+            return 0;
+        });
+
+        foreach (var res in new[] { await ConvertAsync(_admin, s, 1), await _admin.GetAsync($"{Base}/records/{s.Id}/conversions/{P.Conversion}/inputs") })
+        {
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+            body.Should().Contain("讀不出來");
+        }
+        (await AvailableAsync(_admin, s)).Should().BeNull();
+        TargetCount().Should().Be(0);
     }
 
     [Fact]
@@ -101,7 +130,7 @@ public partial class IntegrationConversionTests
         });
         await UpgradeOwnerAsync(P.OwnerPackage(version: "1.1.0"));
 
-        IntegrationItems.Parse(Row().ItemsJson).Conversions.Should().Equal(P.Conversion);
+        IntegrationItems.TryParse(Row().ItemsJson)!.Conversions.Should().Equal(P.Conversion);
         ShouldBeUntouched(id, code: second);
         Db(db => db.Set<Conversion>().AsNoTracking().Single(c => c.Id == id).Definition.Header.Copy).Should().BeEmpty();
     }

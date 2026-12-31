@@ -31,13 +31,19 @@ public sealed class AppResponseBuilder(
             referrers = [.. result.UnaffiliatedReferrers];
         }
         var integrations = new List<IntegrationResponse>();
-        if (app.IntegrationsJson is not null)
+        var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id).ToDictionary(r => r.Code);
+        if (rows.Count > 0)
         {
-            var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id).ToDictionary(r => r.Code);
             List<App>? appList = null;
-            foreach (var d in Integrations.IntegrationDeclarations.Parse(app.IntegrationsJson).Where(d => rows.ContainsKey(d.Code)))
+            var declared = Integrations.IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? [];
+            foreach (var d in declared.Where(d => rows.ContainsKey(d.Code)))
             {
                 var row = rows[d.Code];
+                if (Integrations.IntegrationDeclarations.Damage(app, row) is { } damage)
+                {
+                    integrations.Add(Unreadable(row, d.Name, damage, d));
+                    continue;
+                }
                 var reason = row.Reason;
                 // 「夥伴是範本」存的是系統預設語系，回應時依請求語系重組；其他既有原因照存的文字
                 if (row.Status == Integrations.IntegrationStatus.Waiting && row.Enabled
@@ -47,6 +53,9 @@ public sealed class AppResponseBuilder(
                     d.OnPartnerClosed ?? "skip", d.With.Select(w => new AppRequirementData(w.Id, w.Modules)).ToList())
                     { CatchUp = withDependents && row.Installed ? await CatchUpAsync(row, ct) : [] });
             }
+            // 宣告讀不出來的（#578）：名稱與夥伴都在宣告裡，只列得出代號
+            foreach (var row in rows.Values.Where(r => declared.All(d => d.Code != r.Code)).OrderBy(r => r.Code, StringComparer.Ordinal))
+                integrations.Add(Unreadable(row, new([new(Domain.ValueObjects.I18nText.FallbackLocale, row.Code)]), MessageText.IntegrationDeclarationUnreadable, null));
         }
         return new AppResponse(app.Key, app.NameI18n, app.Icon, app.PackageVersion, app.FormatVersion, app.Source,
             AppMapper.StatusName(app.Status), app.RowVersion, app.Requires, members, dependents, referrers, [.. warnings ?? []], integrations)
@@ -55,10 +64,15 @@ public sealed class AppResponseBuilder(
         };
     }
 
+    /// <summary>宣告或登記讀不出來的整合：不論上次調和存了什麼狀態都顯示受阻與原因。</summary>
+    private IntegrationResponse Unreadable(AppIntegration row, Domain.ValueObjects.I18nText name, string damage, AppIntegrationDecl? decl) =>
+        new(row.Code, name, row.Enabled, row.Installed, Integrations.IntegrationStatus.Blocked, messages.Get(requestLocale.Current, damage),
+            decl?.OnPartnerClosed ?? "skip", (decl?.With ?? []).Select(w => new AppRequirementData(w.Id, w.Modules)).ToList());
+
     private async Task<List<EventService.CatchUp.CatchUpOption>> CatchUpAsync(AppIntegration row, CancellationToken ct)
     {
         var options = new List<EventService.CatchUp.CatchUpOption>();
-        foreach (var key in Integrations.IntegrationItems.Parse(row.ItemsJson).Events)
+        foreach (var key in Integrations.IntegrationItems.TryParse(row.ItemsJson)?.Events ?? [])
             if (await events.GetByKeyAsync(key, ct) is { Definition.CatchUp: not null } ev)
                 options.Add(new EventService.CatchUp.CatchUpOption(ev.Key, ev.NameI18n));
         return options;

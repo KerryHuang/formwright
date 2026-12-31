@@ -57,13 +57,18 @@ public class ImportAppPackageHandler(
         // 範本不能被依賴也不能當整合夥伴：已知套件與已開啟應用程式只要點名這個 id 就不能以範本匯入（範本套件設計 V6）
         if (package.Manifest.IsTemplate)
         {
+            var opened = await apps.ListAsync(ct);
+            // 整合宣告讀不出來（#578）就不能確認它沒有把這個 id 當夥伴，先擋下
+            if (opened.FirstOrDefault(a => a.Key != id && IntegrationDeclarations.TryParse(a.IntegrationsJson) is null) is { } unreadable)
+                return ServiceResult.Invalid(new Dictionary<string, MessageRef[]>
+                    { ["package"] = [MessageRef.Of(MessageText.AppImportPartnerUnreadable, id, unreadable.NameI18n)] });
             var dependents = known.Where(k => k.Package.Manifest.Id != id
                     && (k.Package.Manifest.Requires.Apps.Any(a => a.Id == id)
                         || k.Package.Integrations.Any(d => d.With.Any(w => w.Id == id))))
                 .Select(k => k.Package.Manifest.Id)
-                .Concat((await apps.ListAsync(ct)).Where(a => a.Key != id
+                .Concat(opened.Where(a => a.Key != id
                         && (a.Requires.Apps.Any(r => r.Id == id)
-                            || IntegrationDeclarations.Parse(a.IntegrationsJson).Any(d => d.With.Any(w => w.Id == id))))
+                            || IntegrationDeclarations.TryParse(a.IntegrationsJson)!.Any(d => d.With.Any(w => w.Id == id))))
                     .Select(a => a.Key))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
             if (dependents.Count > 0)

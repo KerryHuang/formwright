@@ -46,7 +46,7 @@ public partial class IntegrationReconciler
         fresh.Status = IntegrationStatus.Blocked;
         fresh.Reason = failure;
         await uow.CommitAsync(ct);
-        await SetActiveAsync(IntegrationItems.Parse(fresh.ItemsJson), decl, false, ct);
+        if (IntegrationItems.TryParse(fresh.ItemsJson) is { } items) await SetActiveAsync(items, decl, false, ct);
     }
 
     /// <summary>回 null 代表成功（已寫入 ItemsJson、Installed、Status），否則是失敗原因（呼叫端負責回滾）。</summary>
