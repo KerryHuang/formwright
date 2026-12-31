@@ -75,7 +75,7 @@ public static partial class AppPackageValidator
         }
 
         if (isMaster) MasterStructure(p, errors);
-        else ContributionStructure(p, errors);
+        else ContributionStructure(p, errors, refs);
     }
 
     /// <summary>主檔是穩定的基礎資料，不帶流程（§4.1）。</summary>
@@ -102,7 +102,7 @@ public static partial class AppPackageValidator
             errors.Add($"{mod.Code}.key: 主檔模組的 key 必須以 {MasterModuleKeyPrefix} 開頭");
     }
 
-    private static void ContributionStructure(AppPackageData p, List<string> errors)
+    private static void ContributionStructure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
     {
         if (p.Contributions.Count > MaxContributions) errors.Add($"contributions: 最多 {MaxContributions} 個");
         for (var i = 0; i < p.Contributions.Count; i++)
@@ -124,7 +124,7 @@ public static partial class AppPackageValidator
                 CheckText(f.Label, $"{fat}.label", errors, p.FormatVersion);
                 if (f.Options.Any(o => o is null)) errors.Add($"{fat}.options: 不能有 null");
                 foreach (var o in f.Options.Where(o => o is not null)) CheckText(o.Label, $"{fat}.options.{o.Code}", errors, p.FormatVersion);
-                CheckConfigKeys($"{at}.fields", f, p.FormatVersion, errors);
+                CheckConfigKeys($"{at}.fields", f, p.FormatVersion, errors, refs);
                 CheckExcludeFromAi(f, fat, errors, p.FormatVersion);
                 // 規則和設計器在貢獻者區塊加欄位共用（ContributionFieldRules）
                 var hasConfig = f.Config.ValueKind == JsonValueKind.Object;

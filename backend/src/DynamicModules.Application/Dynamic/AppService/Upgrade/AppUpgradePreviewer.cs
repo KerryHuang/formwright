@@ -626,14 +626,15 @@ public sealed class AppUpgradePreviewer(
             return deps;
         }
         // 套件宣告要一起套用的項目（ac2r R-03，只看新版那一份）：群組裡這次要寫入的互為相依。沒列出的＝和新版相同、只有客戶改過的
-        // 套用時保留現況，兩者都不納入（否則客戶改一個名稱，整組以後都升不了）；併在上層、沒另列的算在上層頭上
+        // 套用時保留現況，兩者都不納入（否則客戶改一個名稱，整組以後都升不了）；併在上層、沒另列的算在上層頭上，
+        // 附帶在新物件上的權限算在那個物件頭上。群組沒有對應的這次不會寫，加一則警告、不默默當沒宣告
         Dictionary<string, List<string>> Together()
         {
             var written = results.Where(x => x.Result.Category != UpgradeClassifier.CustomerOnly).Select(x => x.Item.Id).ToHashSet(StringComparer.Ordinal);
             var peers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var group in n.UpgradeTogether ?? [])
             {
-                var members = group.Items.Select(id => listedIds.Contains(id) ? id : hidden.FirstOrDefault(h => h.Item.Id == id).Top)
+                var members = group.Items.Select(DeclaredTop)
                     .OfType<string>().Where(written.Contains).Distinct().ToList();
                 // 兩組併到同一個上層時取聯集
                 foreach (var member in members)
@@ -643,6 +644,16 @@ public sealed class AppUpgradePreviewer(
                 }
             }
             return peers;
+        }
+        string? DeclaredTop(string declared)
+        {
+            if (UpgradeItems.ResolveDeclared(declared, N, c => packageGroup.GetValueOrDefault(c)) is not { } id)
+            {
+                exported.Warnings.Add(messages.Get(lc, MessageText.UpgradeTogetherGroupSkipped, declared));
+                return null;
+            }
+            string? Listed(string x) => listedIds.Contains(x) ? x : hidden.FirstOrDefault(h => h.Item.Id == x).Top;
+            return Listed(id) ?? (N[id].Owner is { } owner && !C.ContainsKey(owner) ? Listed(owner) : null);
         }
         // 同一目標上、現況已有而這次也都加上（或都取消）需簽核的其他入口（主控裁決，修正 §22.2 已知限制 1；取消方向 #98 S6）：
         // 「進入簽核目標的入口一律要簽」，只勾一個入口時另一個和它不一致，各自判斷都會是 workflowInvalid；

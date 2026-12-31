@@ -196,6 +196,58 @@ public class AppFormat42Tests
         Errors(p).Should().NotBeEmpty(groups);
     }
 
+    /// <summary>帶群組的項目用套件的群組代號識別；寫編號一律拒絕（編號是各客戶自己的，寫了也對不到）。</summary>
+    [Theory]
+    [InlineData("fieldAccess:oline.done:viewer", true)]
+    [InlineData("permission:order:viewer", true)]
+    [InlineData("fieldAccess:oline.done:1", false)]
+    [InlineData("permission:order:1", false)]
+    [InlineData("fieldAccess:oline.done:nobody", false)]
+    [InlineData("field:oline.done:viewer", false)]
+    public void R03_group_items_use_the_package_group_code(string id, bool accepted)
+    {
+        var p = Load();
+        p["groups"] = JsonNode.Parse("""[ { "code": "viewer", "name": { "zh-TW": "檢視" } } ]""");
+        p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "order")!["permissions"] = JsonNode.Parse("""
+            [ { "group": "viewer", "privileges": { "read": true, "add": false, "edit": false, "delete": false, "printExport": false, "pricing": false, "approve": false }, "scope": "all" } ]
+            """);
+        p["fieldAccess"] = JsonNode.Parse("""[ { "field": "oline.done", "group": "viewer", "access": "hidden" } ]""");
+        Errors(p).Should().BeEmpty("夾具本身要合法");
+        p["upgradeTogether"] = new JsonArray(new JsonObject { ["items"] = new JsonArray(id, "field:oline.qty") });
+        if (accepted) Errors(p).Should().BeEmpty();
+        else Errors(p).Should().ContainSingle().Which.Should().Contain(id);
+    }
+
+    // ── 格式錯誤訊息的語系 ──
+
+    /// <summary>格式 42 新增的每一種格式錯誤都有四語（匯入畫面照使用者的語系顯示），不是只有繁中。</summary>
+    [Theory]
+    [InlineData("where", """{ "field": "oline.done", "op": "lt", "value": 1, "in": ["a"] }""")]
+    [InlineData("where", """{ "op": "lt", "value": 1 }""")]
+    [InlineData("where", """{ "field": "oline.done", "op": "like", "value": 1 }""")]
+    [InlineData("where", """{ "field": "oline.done", "op": "lt" }""")]
+    [InlineData("where", """{ "field": "oline.done", "op": "lt", "value": "x" }""")]
+    [InlineData("where", """{ "field": "oline.done", "op": "lt", "compareTo": { "field": "bill.no" } }""")]
+    [InlineData("where", """{ "field": "oline.memo", "op": "lt", "value": 1 }""")]
+    [InlineData("remainingOnly", "\"yes\"")]
+    [InlineData("conversions", "[]")]
+    [InlineData("upgradeTogether", """[ { "items": ["field:oline.qty"] } ]""")]
+    [InlineData("upgradeTogether", """[ { "items": ["field:oline.qty", "field:oline.qty"] } ]""")]
+    [InlineData("upgradeTogether", """[ { "items": ["field:oline.qty", "field:oline.nope"] } ]""")]
+    public void Format_errors_are_localized(string key, string value)
+    {
+        var p = Load();
+        if (key == "conversions") Pick(p)["remainingOnly"] = true;
+        if (key is "conversions" or "upgradeTogether") p[key] = JsonNode.Parse(value);
+        else Pick(p)[key] = JsonNode.Parse(value);
+        var parsed = AppJson.Parse(p.ToJsonString());
+        parsed.Errors.Should().BeEmpty("這些是驗證器的錯誤，不是解析的錯誤");
+        var refs = AppPackageValidator.Validate(parsed.V2!).ErrorRefs;
+        refs.Should().NotBeEmpty();
+        foreach (var locale in new[] { "en-US", "th", "vi" })
+            refs.Select(r => r.Resolve(locale)).Should().NotContain(t => System.Text.RegularExpressions.Regex.IsMatch(t, "[\\u4e00-\\u9fff]"), locale);
+    }
+
     // ── §5.9：頂層 traceTotals 的唯一鍵加上 sum ──
 
     private static JsonNode TwoSources(string secondSum)

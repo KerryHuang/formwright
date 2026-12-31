@@ -188,6 +188,29 @@ public static class UpgradeItems
     private static IReadOnlyDictionary<string, string> Plan(params string[] names) =>
         names.ToDictionary(x => x, _ => "整份依新版宣告同步，不逐項比對（s4p4 K-06）");
 
+    /// <summary>
+    /// 新增的履約欄位 <paramref name="field"/>（<c>模組.欄位</c>）和哪些履約欄位加總同一批單據（ac2r 設計 §18）：
+    /// 目標在同一個模組、有一條來源的（來源模組、追溯欄位）相同。看得到其中一個就推得回另一個，所以欄位例外要一起繼承。
+    /// </summary>
+    public static IEnumerable<string> SameSourceTotals(AppPackageData n, string field)
+    {
+        var totals = (n.TraceTotals ?? []).Concat(n.Integrations.SelectMany(i => i.TraceTotals ?? [])).ToList();
+        var sources = totals.Where(t => t.Target == field).Select(t => (t.Module, t.Trace)).ToHashSet();
+        return totals.Where(t => t.Target != field && ModuleOf(t.Target) == ModuleOf(field) && sources.Contains((t.Module, t.Trace)))
+            .Select(t => t.Target).Distinct(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// upgradeTogether 宣告的識別對到哪個項目（ac2r R-03）：帶群組的項目在宣告裡寫套件的群組代號（<c>fieldAccess:order.memo:viewer</c>），
+    /// 項目 id 帶的是 <paramref name="groupOf"/> 對到的群組 id。直接寫編號、群組沒有對應、項目不存在都回 null，由呼叫端說明，不默默略過。
+    /// </summary>
+    public static string? ResolveDeclared(string id, IReadOnlyDictionary<string, UpgradeItem> items, Func<string, long?> groupOf)
+    {
+        if (items.TryGetValue(id, out var item)) return item.GroupId is null ? id : null;
+        return id.LastIndexOf(':') is var at and > 0 && groupOf(id[(at + 1)..]) is { } group
+            && items.TryGetValue($"{id[..at]}:{group}", out var grouped) && grouped.GroupId == group ? grouped.Id : null;
+    }
+
     /// <param name="moduleKind">模組代號 → 種類；主檔的模組權限是範圍，一般模組是七軸（兩者都照同樣規則合併）。</param>
     /// <param name="fallbacksFor">語系 → 它的退回鏈，組狀態機項目的多語標題用；只比對、不顯示標題的呼叫端可省略。</param>
     public static Dictionary<string, UpgradeItem> Extract(AppPackageData p, Func<string, long?> groupOf, Func<string, bool> bound,

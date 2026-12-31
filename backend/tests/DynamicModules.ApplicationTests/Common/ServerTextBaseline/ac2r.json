@@ -4,5 +4,107 @@
     "en-US": "A numeric where condition must point to a numeric field, with an operator and one operand (a constant or a numeric field of the same record)",
     "th": "เงื่อนไขตัวเลขของ where ต้องชี้ไปที่ฟิลด์ตัวเลข พร้อมตัวดำเนินการและค่าเปรียบเทียบหนึ่งค่า (ค่าคงที่หรือฟิลด์ตัวเลขของระเบียนเดียวกัน)",
     "vi": "Điều kiện số của where phải trỏ đến trường số, kèm một toán tử và một giá trị so sánh (hằng số hoặc trường số của cùng bản ghi)"
+  },
+  "PickWhereNoIn": {
+    "zh-TW": "{0}: 數字條件不收 in",
+    "en-US": "{0}: a numeric condition does not accept in",
+    "th": "{0}: เงื่อนไขตัวเลขไม่รับ in",
+    "vi": "{0}: điều kiện số không nhận in"
+  },
+  "PickWhereNeedsField": {
+    "zh-TW": "{0}: 要有 field",
+    "en-US": "{0}: field is required",
+    "th": "{0}: ต้องมี field",
+    "vi": "{0}: phải có field"
+  },
+  "PickWhereOpInvalid": {
+    "zh-TW": "{0}.op: 要是 {1} 其中之一",
+    "en-US": "{0}.op: must be one of {1}",
+    "th": "{0}.op: ต้องเป็นหนึ่งใน {1}",
+    "vi": "{0}.op: phải là một trong {1}"
+  },
+  "PickWhereOneOperand": {
+    "zh-TW": "{0}: value 與 compareTo 要恰好寫一個",
+    "en-US": "{0}: write exactly one of value and compareTo",
+    "th": "{0}: ต้องระบุ value หรือ compareTo อย่างใดอย่างหนึ่งเท่านั้น",
+    "vi": "{0}: chỉ được ghi đúng một trong value và compareTo"
+  },
+  "PickWhereValueNumber": {
+    "zh-TW": "{0}.value: 要是數字",
+    "en-US": "{0}.value: must be a number",
+    "th": "{0}.value: ต้องเป็นตัวเลข",
+    "vi": "{0}.value: phải là số"
+  },
+  "PickWhereCompareSame": {
+    "zh-TW": "{0}.compareTo: 要寫 {{ \"field\": <和 field 同一模組的欄位> }}",
+    "en-US": "{0}.compareTo: write {{ \"field\": <a field of the same module as field> }}",
+    "th": "{0}.compareTo: ต้องเขียน {{ \"field\": <ฟิลด์ในโมดูลเดียวกับ field> }}",
+    "vi": "{0}.compareTo: phải ghi {{ \"field\": <trường cùng mô-đun với field> }}"
+  },
+  "PickWhereFieldNumeric": {
+    "zh-TW": "{0}.where: {1} 必須是數字欄位",
+    "en-US": "{0}.where: {1} must be a numeric field",
+    "th": "{0}.where: {1} ต้องเป็นฟิลด์ตัวเลข",
+    "vi": "{0}.where: {1} phải là trường số"
+  },
+  "PickRemainingBoolean": {
+    "zh-TW": "{0}.remainingOnly: 要是布林值",
+    "en-US": "{0}.remainingOnly: must be a boolean",
+    "th": "{0}.remainingOnly: ต้องเป็นค่าบูลีน",
+    "vi": "{0}.remainingOnly: phải là giá trị boolean"
+  },
+  "PickRemainingNeedsConversion": {
+    "zh-TW": "{0}.remainingOnly: 要有以 {1} 當追溯欄位的明細轉換，已無可轉量才判斷得出來",
+    "en-US": "{0}.remainingOnly: needs a line conversion that uses {1} as its trace field; otherwise the remaining quantity cannot be determined",
+    "th": "{0}.remainingOnly: ต้องมีการแปลงรายการที่ใช้ {1} เป็นฟิลด์อ้างอิงย้อนกลับ มิฉะนั้นจะไม่ทราบจำนวนคงเหลือที่แปลงได้",
+    "vi": "{0}.remainingOnly: cần có chuyển đổi dòng dùng {1} làm trường truy vết, nếu không thì không xác định được số lượng còn chuyển được"
+  },
+  "UpgradeTogetherNull": {
+    "zh-TW": "upgradeTogether: 不能是 null，不用時省略",
+    "en-US": "upgradeTogether: must not be null; omit it when unused",
+    "th": "upgradeTogether: ต้องไม่เป็น null หากไม่ใช้ให้ละไว้",
+    "vi": "upgradeTogether: không được là null, hãy bỏ qua khi không dùng"
+  },
+  "UpgradeTogetherTooFew": {
+    "zh-TW": "{0}: items 至少要有兩個項目識別",
+    "en-US": "{0}: items needs at least two item identifiers",
+    "th": "{0}: items ต้องมีตัวระบุรายการอย่างน้อยสองรายการ",
+    "vi": "{0}: items phải có ít nhất hai mã định danh mục"
+  },
+  "UpgradeTogetherDuplicate": {
+    "zh-TW": "{0}: {1} 重複（同一項只能在一組、一組裡只能寫一次）",
+    "en-US": "{0}: {1} is repeated (an item can be in only one group, and only once in it)",
+    "th": "{0}: {1} ซ้ำ (แต่ละรายการอยู่ได้เพียงกลุ่มเดียวและเขียนได้ครั้งเดียวในกลุ่ม)",
+    "vi": "{0}: {1} bị lặp (mỗi mục chỉ thuộc một nhóm và chỉ ghi một lần trong nhóm)"
+  },
+  "UpgradeTogetherUnknown": {
+    "zh-TW": "upgradeTogether: 積木包裡沒有項目 {0}（帶群組的項目要寫這份積木包的群組代號，不是編號）",
+    "en-US": "upgradeTogether: the package has no item {0} (items that carry a group must use the group code of this package, not a number)",
+    "th": "upgradeTogether: ไม่มีรายการ {0} ในแพ็กเกจ (รายการที่มีกลุ่มต้องใช้รหัสกลุ่มของแพ็กเกจนี้ ไม่ใช่หมายเลข)",
+    "vi": "upgradeTogether: gói không có mục {0} (mục kèm nhóm phải ghi mã nhóm của gói này, không phải số)"
+  },
+  "AppFormatKeyNeedsVersion": {
+    "zh-TW": "{0}: formatVersion {1} 才支援 {2}",
+    "en-US": "{0}: {2} requires formatVersion {1}",
+    "th": "{0}: {2} ต้องใช้ formatVersion {1}",
+    "vi": "{0}: {2} cần formatVersion {1}"
+  },
+  "ExportRemainingOnlySkipped": {
+    "zh-TW": "{0}.{1}：已經沒有以這個欄位當追溯欄位的明細轉換，匯出時拿掉「已無可轉量的列不列出」（remainingOnly）",
+    "en-US": "{0}.{1}: no line conversion uses this field as its trace field any more, so \"hide rows with nothing left to convert\" (remainingOnly) was left out of the export",
+    "th": "{0}.{1}: ไม่มีการแปลงรายการที่ใช้ฟิลด์นี้เป็นฟิลด์อ้างอิงย้อนกลับแล้ว จึงไม่ส่งออก \"ไม่แสดงแถวที่ไม่มีจำนวนคงเหลือให้แปลง\" (remainingOnly)",
+    "vi": "{0}.{1}: không còn chuyển đổi dòng nào dùng trường này làm trường truy vết, nên đã bỏ \"không liệt kê dòng hết số lượng chuyển được\" (remainingOnly) khi xuất"
+  },
+  "UpgradeTogetherGroupSkipped": {
+    "zh-TW": "積木包宣告要一起套用的項目 {0}，它的群組沒有對應到現有的群組，這次不會寫入，也不列入一起套用",
+    "en-US": "The package declares {0} as an item to apply together, but its group is not mapped to an existing group, so it will not be written and is left out of the set",
+    "th": "แพ็กเกจประกาศให้ใช้ {0} พร้อมกัน แต่กลุ่มของรายการนี้ไม่ได้จับคู่กับกลุ่มที่มีอยู่ จึงไม่ถูกเขียนและไม่รวมอยู่ในชุดที่ใช้พร้อมกัน",
+    "vi": "Gói khai báo {0} là mục áp dụng cùng nhau, nhưng nhóm của nó chưa được ánh xạ tới nhóm hiện có nên sẽ không được ghi và không tính vào bộ áp dụng cùng"
+  },
+  "FormulaUpgradeViolates": {
+    "zh-TW": "新版改了加總欄位的公式，重算後既有資料不符合規則，所以沒有套用任何變更：{0}",
+    "en-US": "The new version changes the formula of a summed field and existing data would break a rule after recalculation, so nothing was applied: {0}",
+    "th": "เวอร์ชันใหม่เปลี่ยนสูตรของฟิลด์ที่ใช้รวมยอด และหลังคำนวณใหม่ข้อมูลเดิมไม่เป็นไปตามกฎ จึงไม่ได้ใช้การเปลี่ยนแปลงใด ๆ: {0}",
+    "vi": "Phiên bản mới đổi công thức của trường được cộng dồn và dữ liệu hiện có sẽ vi phạm quy tắc sau khi tính lại, nên không áp dụng thay đổi nào: {0}"
   }
 }

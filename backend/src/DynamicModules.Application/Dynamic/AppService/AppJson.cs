@@ -2,10 +2,12 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
@@ -13,6 +15,9 @@ namespace DynamicModules.Application.Dynamic.AppService;
 public record AppParseResult(int? FormatVersion, AppPackageData? V2, TemplatePackage? V1, IReadOnlyList<string> Errors)
 {
     public bool Ok => Errors.Count == 0;
+
+    /// <summary>有四語的錯誤（格式 42 起）；沒有的只有 <see cref="Errors"/> 的繁中。</summary>
+    public IReadOnlyList<MessageRef>? ErrorRefs { get; init; }
 }
 
 /// <summary>
@@ -113,7 +118,8 @@ public static class AppJson
         if (Format38KeysInOlderFormat(obj, version) is { Count: > 0 } editGroups) return Fail(string.Join("；", editGroups));
         if (Format39KeysInOlderFormat(obj, version) is { Count: > 0 } annotations) return Fail(string.Join("；", annotations));
         if (Format40Keys(obj, version) is { Count: > 0 } allocationSource) return Fail(string.Join("；", allocationSource));
-        if (Format42Keys(obj, version) is { Count: > 0 } pickFilters) return Fail(string.Join("；", pickFilters));
+        if (Format42Keys(obj, version) is { Count: > 0 } pickFilters)
+            return Fail(string.Join("；", pickFilters.Select(e => e.Resolve(I18nText.FallbackLocale)))) with { ErrorRefs = pickFilters };
         // 格式 41（s4p4）：頂層 plans，40 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PlanFormatVersion && obj.ContainsKey("plans"))
             return Fail($"plans: formatVersion {AppPackageValidator.PlanFormatVersion} 才支援 plans");
@@ -734,23 +740,23 @@ public static class AppJson
     /// 41 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。42 起 upgradeTogether 寫 null 也拒絕（反序列化後和沒寫分不出來）。
     /// 轉換、事件與履約來源的 where 沒有這些屬性，寫了由反序列化的未知鍵拒絕。
     /// </summary>
-    internal static List<string> Format42Keys(JsonObject obj, int version)
+    internal static List<MessageRef> Format42Keys(JsonObject obj, int version)
     {
-        var errors = new List<string>();
+        var errors = new List<MessageRef>();
         if (version >= AppPackageValidator.PickFilterFormatVersion)
         {
-            if (obj.ContainsKey("upgradeTogether") && obj["upgradeTogether"] is null) errors.Add("upgradeTogether: 不能是 null，不用時省略");
+            if (obj.ContainsKey("upgradeTogether") && obj["upgradeTogether"] is null) errors.Add(MessageRef.Of(MessageText.UpgradeTogetherNull));
             return errors;
         }
-        var need = $"formatVersion {AppPackageValidator.PickFilterFormatVersion} 才支援";
-        if (obj.ContainsKey("upgradeTogether")) errors.Add($"upgradeTogether: {need} upgradeTogether");
+        void Need(string at, string key) => errors.Add(MessageRef.Of(MessageText.AppFormatKeyNeedsVersion, at, AppPackageValidator.PickFilterFormatVersion, key));
+        if (obj.ContainsKey("upgradeTogether")) Need("upgradeTogether", "upgradeTogether");
         foreach (var (at, config) in FieldConfigs(obj))
         {
             if (config["linePick"] is not JsonObject pick) continue;
-            if (pick.ContainsKey("remainingOnly")) errors.Add($"{at}: {need} config.linePick.remainingOnly");
+            if (pick.ContainsKey("remainingOnly")) Need(at, "config.linePick.remainingOnly");
             if (pick["where"] is JsonObject where)
                 foreach (var key in new[] { "op", "value", "compareTo" }.Where(where.ContainsKey))
-                    errors.Add($"{at}: {need} config.linePick.where.{key}");
+                    Need(at, $"config.linePick.where.{key}");
         }
         return errors;
     }

@@ -182,6 +182,7 @@ public sealed class TemplateInstantiator(
                 map.FieldKeys[name] = field.Key;
             }
             map.Fields[name] = fieldId;
+            if (TemplateGraph.IsOptionField(f)) map.OptionFields.Add(name);
             foreach (var option in f.Options)
             {
                 if (c.ReattachOptions.TryGetValue(option.Code, out var optionId)) { map.Options[$"{c.Prefix}.{option.Code}"] = optionId; continue; }
@@ -529,7 +530,9 @@ public sealed class TemplateInstantiator(
         /// </summary>
         public IReadOnlyDictionary<string, string>? DetailParents { get; init; }
 
-        private readonly Dictionary<string, TemplateField> _templateFields = TemplateGraph.AllFields(p);
+        /// <summary>已知的下拉欄位（限定名）：套件片段的、種子帶來的既有欄位、這次建立的貢獻欄位。不在裡面的欄位不換選項代號。</summary>
+        public HashSet<string> OptionFields { get; } =
+            [.. TemplateGraph.AllFields(p).Where(x => TemplateGraph.IsOptionField(x.Value)).Select(x => x.Key)];
 
         public Dictionary<string, (long Id, string Key)> Modules { get; } = new();
         public Dictionary<string, long> Fields { get; } = new();
@@ -552,6 +555,7 @@ public sealed class TemplateInstantiator(
             foreach (var (k, v) in seeds.FieldKeys) FieldKeys[k] = v;
             foreach (var (k, v) in seeds.Options) Options[k] = v;
             foreach (var (k, v) in seeds.Modules) Modules[k] = v;
+            OptionFields.UnionWith(seeds.OptionFields);
         }
 
         /// <summary>
@@ -975,8 +979,8 @@ public sealed class TemplateInstantiator(
             if (field is not null) leaf["field"] = Fields[field];
             if (obj["value"] is JsonObject value && Str(value["fieldRef"]) is { } refCode)
                 leaf["value"] = new JsonObject { ["fieldRef"] = Fields[TemplateGraph.Qualify(m, refCode)] };
-            // 升級時套件片段只帶新模組，彙總條件引用的既有下拉欄位查不到定義：選項代號照樣換（OptionValue 只換對得上的，同 LookupConst）
-            else if (obj["value"] is { } v && field is not null && (!_templateFields.TryGetValue(field, out var tf) || TemplateGraph.IsOptionField(tf)))
+            // 升級時套件片段只帶新模組，彙總條件引用的既有下拉欄位由種子帶來（OptionFields）；文字欄位的 opt_ 開頭字串不是選項，原樣留著
+            else if (obj["value"] is { } v && field is not null && OptionFields.Contains(field))
                 leaf["value"] = OptionValue(m, v);
             return leaf;
         }
@@ -987,7 +991,7 @@ public sealed class TemplateInstantiator(
         private JsonNode? LookupConst(string? field, JsonNode? value)
         {
             if (value is null || Str(value) is not { } code || TemplateGraph.SplitQualified(field) is not { } split) return value?.DeepClone();
-            if (_templateFields.TryGetValue(field!, out var tf) && !TemplateGraph.IsOptionField(tf)) return value.DeepClone();
+            if (!OptionFields.Contains(field!)) return value.DeepClone();
             return Options.TryGetValue($"{split.Module}.{code}", out var id) ? JsonValue.Create($"opt_{id}") : value.DeepClone();
         }
 

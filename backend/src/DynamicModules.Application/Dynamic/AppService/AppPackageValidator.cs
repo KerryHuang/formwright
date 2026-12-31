@@ -244,7 +244,7 @@ public static partial class AppPackageValidator
             {
                 CheckText(f.Label, $"{at}.{f.Code}.label", errors, p.FormatVersion);
                 foreach (var o in f.Options.Where(o => o is not null)) CheckText(o.Label, $"{at}.{f.Code}.options.{o.Code}", errors, p.FormatVersion);
-                CheckConfigKeys(at, f, p.FormatVersion, errors);
+                CheckConfigKeys(at, f, p.FormatVersion, errors, refs);
                 CheckExcludeFromAi(f, $"{at}.{f.Code}", errors, p.FormatVersion);
             }
             foreach (var v in mod.Views.Where(v => v is not null)) CheckText(v.Name, $"{at}.views", errors, p.FormatVersion);
@@ -300,7 +300,7 @@ public static partial class AppPackageValidator
     }
 
     /// <summary>v1 的 FieldConfig 反序列化會靜默忽略未知鍵，reqired: true 這類拼錯不會被發現；v2 拒絕。</summary>
-    private static void CheckConfigKeys(string module, TemplateField f, int formatVersion, List<string> errors)
+    private static void CheckConfigKeys(string module, TemplateField f, int formatVersion, List<string> errors, Dictionary<string, MessageRef> refs)
     {
         var at = $"{module}.{f.Code}";
         if (f.Config.ValueKind != JsonValueKind.Object) { errors.Add($"{at}: config 必須是物件"); return; }
@@ -390,7 +390,7 @@ public static partial class AppPackageValidator
                 if (formatVersion < ReturnFormatVersion) { errors.Add($"{at}: formatVersion {ReturnFormatVersion} 才支援 config.{prop.Name}"); continue; }
                 if (RelationOf(f.Config) is not (ReferenceRelation.LineTrace or ReferenceRelation.HeaderTrace))
                     errors.Add($"{at}: config.linePick 只能設在明細追溯或表頭追溯欄位");
-                ModuleLinePickShape(at, prop.Value, errors);
+                ModuleLinePickShape(at, prop.Value, errors, refs);
             }
             if (prop.Name == "parentFilter")
             {
@@ -549,7 +549,7 @@ public static partial class AppPackageValidator
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);
         PrintTemplateReferences(p, fieldNames, errors);
-        Format42Structure(p, fieldNames, errors);   // 放最後：upgradeTogether 要在沒有其他錯誤時才展得出項目
+        Format42Structure(p, fieldNames, errors, refs);   // 放最後：upgradeTogether 要在沒有其他錯誤時才展得出項目
         return errors;
     }
 }

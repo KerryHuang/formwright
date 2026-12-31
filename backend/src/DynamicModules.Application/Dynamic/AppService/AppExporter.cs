@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
@@ -350,7 +351,8 @@ public sealed partial class AppExporter(
           Structures = StructureService.StructureDeclarations.Parse(app.StructuresJson) is { Count: > 0 } structures ? structures : null,
           // 排程只帶出廠時間；啟用與執行身分是客戶的設定，本來就不在宣告裡（D-57）
           Plans = PlanService.PlanDeclarations.Parse(app.PlansJson) is { Count: > 0 } plans ? plans : null };
-        if (!compare) package = package with { UpgradeTogether = await ExportUpgradeTogetherAsync(app, package, ct) };
+        if (!compare) package = WithoutIdleRemaining(package, warnings);
+        if (!compare) package = package with { UpgradeTogether = await ExportUpgradeTogetherAsync(app, package, codeOfGroup, ct) };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
         return new Exported(package, warnings, [.. exported.Errors, .. approvalErrors])
         {
@@ -359,16 +361,50 @@ public sealed partial class AppExporter(
     }
 
     /// <summary>
-    /// upgradeTogether（ac2r R-03）是作者的宣告、沒有存進資料庫：照目前版本的基準原文帶出，匯出檔裡已經沒有的項目拿掉，
-    /// 剩不到兩項的整組拿掉（留著會讓匯出檔讀不回去）。
+    /// remainingOnly 靠以該欄位當追溯欄位的明細轉換判斷可轉量；轉換被刪掉，或因引用失效沒有匯出時，拿掉 remainingOnly 並警告，
+    /// 否則匯入驗證會退回這份檔案。和匯入驗證用同一份判斷（<see cref="AppPackageValidator.TracedByConversion"/>）。
     /// </summary>
-    private async Task<List<AppUpgradeTogether>?> ExportUpgradeTogetherAsync(App app, AppPackageData exported, CancellationToken ct)
+    private AppPackageData WithoutIdleRemaining(AppPackageData p, List<string> warnings)
+    {
+        var used = p.Conversions.Concat(p.Integrations.SelectMany(g => g.Conversions ?? [])).ToList();
+        JsonElement Config(string module, string code, JsonElement config)
+        {
+            if (TemplateGraph.ConfigObject(config, "linePick") is not { } pick || !pick.TryGetProperty("remainingOnly", out _)
+                || AppPackageValidator.TracedByConversion(used, module, code)) return config;
+            warnings.Add(Text(MessageText.ExportRemainingOnlySkipped, module, code));
+            var node = System.Text.Json.Nodes.JsonObject.Create(config)!;
+            node["linePick"]!.AsObject().Remove("remainingOnly");
+            return JsonSerializer.SerializeToElement(node);
+        }
+        return p with
+        {
+            Modules = p.Modules.Select(m => m with
+            {
+                Blocks = m.Blocks.Select(b => b with { Fields = b.Fields.Select(f => f with { Config = Config(m.Code, f.Code, f.Config) }).ToList() }).ToList()
+            }).ToList(),
+            Integrations = p.Integrations.Select(g => g with { Fields = g.Fields.Select(f => f with { Config = Config(f.Module, f.Code, f.Config) }).ToList() }).ToList()
+        };
+    }
+
+    /// <summary>
+    /// upgradeTogether（ac2r R-03）是作者的宣告、沒有存進資料庫：照目前版本的基準原文帶出，匯出檔裡已經沒有的項目拿掉，
+    /// 剩不到兩項的整組拿掉（留著會讓匯出檔讀不回去）。帶群組的項目把基準的群組代號換成匯出檔的（同一個客戶群組）；
+    /// 兩個代號對到同一個客戶群組時，同一項只留第一次。
+    /// </summary>
+    private async Task<List<AppUpgradeTogether>?> ExportUpgradeTogetherAsync(
+        App app, AppPackageData exported, IReadOnlyDictionary<long, string> codeOfGroup, CancellationToken ct)
     {
         if (await apps.GetBaselineAsync(app.Id, ct) is not { } row || (await packages.ReadAsync(row.PackageJson, ct)).Package?.UpgradeTogether is not { Count: > 0 } declared)
             return null;
         var codes = (exported.Groups ?? []).Select(g => g.Code).ToList();
-        var existing = Upgrade.UpgradeItems.Extract(exported, c => codes.IndexOf(c) is var at and >= 0 ? at + 1 : null, _ => true);
-        var kept = declared.Where(g => g?.Items is not null).Select(g => new AppUpgradeTogether(g.Items.Where(id => id is not null && existing.ContainsKey(id)).ToList()))
+        long? GroupOf(string code) => codes.IndexOf(code) is var at and >= 0 ? at + 1 : null;
+        var existing = Upgrade.UpgradeItems.Extract(exported, GroupOf, _ => true);
+        var groupMap = JsonSerializer.Deserialize<Dictionary<string, long?>>(row.GroupMapJson) ?? [];
+        string Rewritten(string id) => existing.ContainsKey(id) || id.LastIndexOf(':') is not (> 0 and var at)
+            || groupMap.GetValueOrDefault(id[(at + 1)..]) is not { } group || !codeOfGroup.TryGetValue(group, out var code) ? id : $"{id[..at]}:{code}";
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var kept = declared.Where(g => g?.Items is not null).Select(g => new AppUpgradeTogether(g.Items.Where(id => id is not null).Select(Rewritten)
+                .Where(id => Upgrade.UpgradeItems.ResolveDeclared(id, existing, GroupOf) is not null && seen.Add(id)).ToList()))
             .Where(g => g.Items.Count >= 2).ToList();
         return kept.Count > 0 ? kept : null;
     }

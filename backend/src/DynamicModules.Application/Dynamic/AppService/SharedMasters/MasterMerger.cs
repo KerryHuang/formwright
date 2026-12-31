@@ -140,6 +140,7 @@ public sealed class MasterMerger(
         var seedKeys = new Dictionary<string, string>(seeds.FieldKeys);
         var seedOptions = new Dictionary<string, long>(seeds.Options);
         var seedModules = new Dictionary<string, (long Id, string Key)>(seeds.Modules);
+        var seedOptionFields = new HashSet<string>(seeds.OptionFields, StringComparer.Ordinal);
         var loaded = new Dictionary<string, Module>();
         foreach (var member in master.Modules)
             if (await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct) is { } module)
@@ -147,11 +148,13 @@ public sealed class MasterMerger(
                 loaded[member.Code] = module;
                 seedModules[member.Code] = (module.Id, module.Key);
                 seedModules[$"{master.Key}/{member.Code}"] = (module.Id, module.Key);
-                var keyOf = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id, f => f.Key);
+                var keyOf = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
                 foreach (var (name, id) in bindings.Fields.Where(x => !x.Key.Contains('/') && x.Key.StartsWith(member.Code + ".", StringComparison.Ordinal)))
                 {
                     seedFields[name] = id;
-                    if (keyOf.TryGetValue(id, out var key)) seedKeys[name] = key;
+                    if (!keyOf.TryGetValue(id, out var bound)) continue;
+                    seedKeys[name] = bound.Key;
+                    if (bound.Type is FieldType.Enum or FieldType.MultiEnum) seedOptionFields.Add(name);
                 }
             }
         foreach (var (name, id) in bindings.Options.Where(x => !x.Key.Contains('/'))) seedOptions[name] = id;
@@ -236,7 +239,7 @@ public sealed class MasterMerger(
             var instantiated = await instantiator.InstantiateAsync(new TemplatePackage(1, master.Key, master.NameI18n, null, [], null),
                 new Dictionary<string, InstantiateModuleInput>(), new HashSet<string>(), ct,
                 new AppInstantiation(new Dictionary<string, long>(), external, [], [],
-                    new InstantiationSeeds(seedFields, seedKeys, seedOptions, seedModules), inputs));
+                    new InstantiationSeeds(seedFields, seedKeys, seedOptions, seedModules, seedOptionFields), inputs));
             if (!instantiated.IsSuccess) return instantiated;
             var ids = ((InstantiateTemplateResponse)instantiated.Data!).Ids!;
             var existingBlocks = bindings.Blocks.Values.ToHashSet();

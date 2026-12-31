@@ -81,16 +81,16 @@ public static partial class AppPackageValidator
     }
 
     /// <summary>套件欄位的 linePick 形狀（C-14）：headerGuard 與 where 的欄位是限定欄位名（可用主檔符號），pickerFields 是追溯列模組的欄位代號。</summary>
-    private static void ModuleLinePickShape(string at, JsonElement pick, List<string> errors)
+    private static void ModuleLinePickShape(string at, JsonElement pick, List<string> errors, Dictionary<string, Common.MessageRef> refs)
     {
         if (pick.ValueKind != JsonValueKind.Object) { errors.Add($"{at}: config.linePick 必須是物件"); return; }
         foreach (var inner in pick.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name) && !CoreTwoLinePickKeys.Contains(x.Name)))
             errors.Add($"{at}: config.linePick 不認得 \"{inner.Name}\"");
         CoreTwoLinePickShape(at, pick, errors);
-        var (guard, where) = LinePickParts($"{at}: config.linePick", pick, errors);
+        var (guard, where) = LinePickParts($"{at}: config.linePick", pick, errors, refs);
         if (guard is { } g && (ConfigString(g, "field") is not { } gf || !gf.Contains('.')))
             errors.Add($"{at}: config.linePick.headerGuard 要有 field（限定欄位名）與至少一個 in");
-        if (where is { } w && ConfigString(w, "field") is null)
+        if (where is { } w && ConfigString(w, "field") is null && !NumericWhere(w))
             errors.Add($"{at}: config.linePick.where 要有 field 與至少一個 in");
         if (pick.TryGetProperty("pickerFields", out var pf) && (pf.ValueKind != JsonValueKind.Array || pf.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String)))
             errors.Add($"{at}: config.linePick.pickerFields 要是追溯列模組的欄位代號陣列");
@@ -100,7 +100,7 @@ public static partial class AppPackageValidator
     /// linePick 的 headerGuard、where（s2g2 審查 M4）：鍵存在就必須是物件、不帶未知鍵、in 是非空的選項代號字串陣列；
     /// 形狀不對整份拒絕，不默默略過（否則安裝後的挑選器少了表頭守衛或條件）。回傳形狀合法的物件供呼叫端再驗欄位。
     /// </summary>
-    private static (JsonElement? Guard, JsonElement? Where) LinePickParts(string at, JsonElement pick, List<string> errors)
+    private static (JsonElement? Guard, JsonElement? Where) LinePickParts(string at, JsonElement pick, List<string> errors, Dictionary<string, Common.MessageRef> refs)
     {
         JsonElement? Part(string name, IReadOnlySet<string> keys)
         {
@@ -110,8 +110,7 @@ public static partial class AppPackageValidator
                 errors.Add($"{at}.{name}: 不認得 \"{inner.Name}\"");
             foreach (var key in new[] { "field", "via" })
                 if (v.TryGetProperty(key, out var s) && s.ValueKind != JsonValueKind.String) errors.Add($"{at}.{name}.{key}: 必須是字串");
-            // 數字條件（格式 42，R-01）：where 帶了任一個比較鍵就照數字條件驗，不收 in
-            if (name == "where" && new[] { "op", "value", "compareTo" }.Any(k => v.TryGetProperty(k, out _))) { NumericWhereShape($"{at}.{name}", v, errors); return v; }
+            if (name == "where" && NumericWhere(v)) { NumericWhereShape($"{at}.{name}", v, errors, refs); return v; }
             if (!v.TryGetProperty("in", out var values) || values.ValueKind != JsonValueKind.Array || values.GetArrayLength() == 0
                 || values.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(x.GetString())))
                 errors.Add($"{at}.{name}.in: 要是至少一個選項代號（字串）的陣列");

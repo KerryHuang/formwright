@@ -740,7 +740,11 @@ public sealed class AppUpgrader(
     private sealed record State(
         Dictionary<string, (long Id, string Key)> Modules, Dictionary<string, long> Fields, Dictionary<string, string> FieldKeys,
         Dictionary<string, long> Options, Dictionary<string, long> Blocks, Dictionary<long, long> FieldBlock, Dictionary<long, int> BlockColumns,
-        Dictionary<long, bool> OptionActive, Dictionary<string, long> FirstBlock, Dictionary<string, Module> Loaded);
+        Dictionary<long, bool> OptionActive, Dictionary<string, long> FirstBlock, Dictionary<string, Module> Loaded)
+    {
+        /// <summary><see cref="Fields"/> 裡的下拉欄位（條件值要不要換選項代號看它）。</summary>
+        public HashSet<string> OptionFields { get; } = new(StringComparer.Ordinal);
+    }
 
     /// <summary>應用程式的模組、欄位、選項、區塊，代號照比對模式匯出（有對照列的用開啟時的代號，其他 f_／b_／o_ 加 id）。</summary>
     private async Task<State> LoadStateAsync(App app, InstantiationSeeds masterSeeds, CancellationToken ct)
@@ -767,6 +771,7 @@ public sealed class AppUpgrader(
                     s.Fields[$"{code}.{codes.Field(f)}"] = f.Id;
                     s.FieldKeys[$"{code}.{codes.Field(f)}"] = f.Key;
                     s.FieldBlock[f.Id] = b.Id;
+                    if (f.Type is FieldType.Enum or FieldType.MultiEnum) s.OptionFields.Add($"{code}.{codes.Field(f)}");
                     foreach (var o in f.Options)
                     {
                         s.Options[$"{code}.{codes.Option(o.Id)}"] = o.Id;
@@ -792,6 +797,7 @@ public sealed class AppUpgrader(
             {
                 s.Fields[name] = id;
                 s.FieldKeys[name] = fields[id].Key;
+                if (fields[id].Type is FieldType.Enum or FieldType.MultiEnum) s.OptionFields.Add(name);
                 s.FieldBlock[id] = fields[id].BlockId;
                 foreach (var o in fields[id].Options) s.OptionActive[o.Id] = o.Active;
             }
@@ -811,7 +817,7 @@ public sealed class AppUpgrader(
         foreach (var (k, v) in s.FieldKeys) keys[k] = v;
         foreach (var (k, v) in s.Options) options[k] = v;
         foreach (var (k, v) in s.Modules) mods[k] = v;
-        return new InstantiationSeeds(fields, keys, options, mods);
+        return new InstantiationSeeds(fields, keys, options, mods, new HashSet<string>(masters.OptionFields.Concat(s.OptionFields), StringComparer.Ordinal));
     }
 
     private static (string Module, string Code) Split(string qualified)

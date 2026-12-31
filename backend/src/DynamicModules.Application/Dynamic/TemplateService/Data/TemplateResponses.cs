@@ -43,10 +43,11 @@ public record AppInstantiation(
     public bool DeferSubjects { get; init; }
 }
 
-/// <summary>預先放進對照的符號；鍵的寫法同 <see cref="TemplateIdMap"/>，Modules 的值是（Module.Id, Module.Key）。</summary>
+/// <summary>預先放進對照的符號；鍵的寫法同 <see cref="TemplateIdMap"/>，Modules 的值是（Module.Id, Module.Key）。
+/// OptionFields 是 Fields 裡的下拉欄位：條件值只有對下拉欄位才是選項代號，文字欄位的同樣字串要原樣留著。</summary>
 public record InstantiationSeeds(
     IReadOnlyDictionary<string, long> Fields, IReadOnlyDictionary<string, string> FieldKeys,
-    IReadOnlyDictionary<string, long> Options, IReadOnlyDictionary<string, (long Id, string Key)> Modules);
+    IReadOnlyDictionary<string, long> Options, IReadOnlyDictionary<string, (long Id, string Key)> Modules, IReadOnlySet<string> OptionFields);
 
 /// <summary>
 /// 一筆貢獻：Prefix 是主檔模組的符號 &lt;主檔 id&gt;/&lt;模組代號&gt;，欄位、選項、區塊的對照名稱都以它開頭。

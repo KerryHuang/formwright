@@ -19,25 +19,28 @@ public sealed class MasterSymbols(IAppRepository apps, IModuleRepository modules
         var fieldKeys = new Dictionary<string, string>();
         var options = new Dictionary<string, long>();
         var moduleMap = new Dictionary<string, (long Id, string Key)>();
+        var optionFields = new HashSet<string>(StringComparer.Ordinal);
         foreach (var master in masters)
         {
             var bindings = await apps.GetBindingsAsync(master.Id, ct);
-            var keyOf = new Dictionary<long, string>();
+            var keyOf = new Dictionary<long, (string Key, FieldType Type)>();
             foreach (var member in master.Modules)
                 if (await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct) is { } module)
                 {
                     moduleMap[$"{master.Key}/{member.Code}"] = (module.Id, module.Key);
-                    foreach (var f in module.Blocks.SelectMany(b => b.Fields)) keyOf[f.Id] = f.Key;
+                    foreach (var f in module.Blocks.SelectMany(b => b.Fields)) keyOf[f.Id] = (f.Key, f.Type);
                 }
             foreach (var (name, id) in bindings.Fields.Where(x => !x.Key.Contains('/')))
             {
                 fields[$"{master.Key}/{name}"] = id;
-                if (keyOf.TryGetValue(id, out var key)) fieldKeys[$"{master.Key}/{name}"] = key;
+                if (!keyOf.TryGetValue(id, out var field)) continue;
+                fieldKeys[$"{master.Key}/{name}"] = field.Key;
+                if (field.Type is FieldType.Enum or FieldType.MultiEnum) optionFields.Add($"{master.Key}/{name}");
             }
             foreach (var (name, id) in bindings.Options.Where(x => !x.Key.Contains('/')))
                 options[$"{master.Key}/{name}"] = id;
         }
-        return new InstantiationSeeds(fields, fieldKeys, options, moduleMap);
+        return new InstantiationSeeds(fields, fieldKeys, options, moduleMap, optionFields);
     }
 
     /// <summary>

@@ -23,7 +23,7 @@ public static partial class AppPackageValidator
     /// headerGuard.field 與 derive.from 是夥伴符號（&lt;積木包 id&gt;/&lt;模組&gt;.&lt;欄位&gt;），where 同轉換明細條件，
     /// derive.to 是本欄位所在模組的欄位（&lt;模組&gt;.&lt;欄位&gt;）。欄位層級（存在、型別、參照目標）在安裝時由建欄規則再驗。
     /// </summary>
-    private static void IntegrationLinePick(string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, List<string> errors, int formatVersion)
+    private static void IntegrationLinePick(string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, List<string> errors, int formatVersion, Dictionary<string, Common.MessageRef> refs)
     {
         var pick = ConfigObject(f.Config, "linePick");
         var derive = default(JsonElement);
@@ -43,10 +43,10 @@ public static partial class AppPackageValidator
             foreach (var inner in picked.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name) && !(coreTwo && CoreTwoLinePickKeys.Contains(x.Name))))
                 errors.Add($"{at}.config.linePick: 不認得 \"{inner.Name}\"");
             if (coreTwo) CoreTwoLinePickShape(at, picked, errors);
-            var (guard, where) = LinePickParts($"{at}.config.linePick", picked, errors);
+            var (guard, where) = LinePickParts($"{at}.config.linePick", picked, errors, refs);
             if (guard is { } g && !Partner(ConfigString(g, "field")))
                 errors.Add($"{at}.config.linePick.headerGuard.field: 要寫夥伴符號 <積木包 id>/<模組>.<欄位>");
-            if (where is { } w && ConfigString(w, "field") is null)
+            if (where is { } w && ConfigString(w, "field") is null && !NumericWhere(w))
                 errors.Add($"{at}.config.linePick.where: 要有 field 與至少一個 in");
             if (picked.TryGetProperty("pickerFields", out var pf) && (pf.ValueKind != JsonValueKind.Array || pf.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String)))
                 errors.Add($"{at}.config.linePick.pickerFields: 要是追溯列模組的欄位代號陣列");

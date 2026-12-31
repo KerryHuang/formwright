@@ -303,7 +303,7 @@
             "lines": { "type": "string" }, "match": { "enum": ["all", "any"] }, "field": { "type": "string" }, "op": { "enum": ["gte", "gt"] },
             "compareTo": { "type": "object", "additionalProperties": false, "properties": { "field": { "type": "string" }, "value": { "type": "number" } } } } } } } } } } },
     "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
-    "upgradeTogether": { "type": "array", "description": "格式 42 起（ac2r R-03）：升級時要一起套用的項目。items 是升級預覽的項目識別（例如 field:<模組>.<欄位>、rules:<模組>、check:<代號>、event:<代號>），每組至少兩項，同一項只能在一組；群組裡這次要寫入的項目互為相依。",
+    "upgradeTogether": { "type": "array", "description": "格式 42 起（ac2r R-03）：升級時要一起套用的項目。items 是升級預覽的項目識別（例如 field:<模組>.<欄位>、rules:<模組>、check:<代號>、event:<代號>；帶群組的項目寫套件的群組代號，例如 fieldAccess:<模組>.<欄位>:<群組代號>），每組至少兩項，同一項只能在一組；群組裡這次要寫入的項目互為相依。",
       "items": { "type": "object", "required": ["items"], "additionalProperties": false,
         "properties": { "items": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } } } } },
     "traceTotals": { "type": "array", "description": "格式 32 起（s3c3 K-04）：同積木包的履約來源。target 是本積木包宣告了 traceTotal 的欄位（<模組>.<欄位>，可以在表頭模組）；module 是本積木包的模組；trace 是 module 上指向 target 所在模組的 lineTrace 或 headerTrace（<模組>.<欄位>）；sum 是 module 的數字欄位；states 省略＝所有非取消類狀態。應用程式開著就運作；target 欄位的 accepts 可省略。不收 where。",

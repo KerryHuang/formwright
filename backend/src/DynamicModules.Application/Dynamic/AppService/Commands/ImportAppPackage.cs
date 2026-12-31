@@ -36,7 +36,8 @@ public class ImportAppPackageHandler(
     {
         var parsed = AppJson.Parse(request.Content);
         var (package, readErrors) = await packages.ReadAsync(parsed, ct);
-        if (package is null) return Invalid(readErrors);
+        if (package is null)
+            return parsed.ErrorRefs is { } refs ? ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["package"] = [.. refs] }) : Invalid(readErrors);
 
         // 已知的主檔（內建與匯入）：requires.apps 不得列主檔，引用的主檔欄位要找得到（§4.6）；不在的主檔留到開啟時回 masterNotAvailable
         var known = await packages.ListAsync(ct);

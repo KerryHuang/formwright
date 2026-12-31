@@ -91,7 +91,7 @@ public static partial class AppPackageValidator
                 if (!IntegrationFieldTypes.Contains(f.Type) && !(f.Type == FieldType.Formula && p.FormatVersion >= AllocationFormatVersion)
                     && !(f.Type == FieldType.Boolean && p.FormatVersion >= SubLineFormatVersion) && !IntegrationRollupAllowed(f, p.FormatVersion))
                     errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照（格式 21 起可為公式、格式 22 起可為布林、格式 40 起可為彙總）");
-                IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion);
+                IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion, refs);
                 IntegrationRollup(fat, f, fields, g.Fields.TakeWhile(x => !ReferenceEquals(x, f)), errors);
             }
             if (g.BlockWhenSet is { } guarded)
@@ -248,7 +248,8 @@ public static partial class AppPackageValidator
     }
 
     private static void IntegrationFieldConfig(
-        string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, MasterScope scope, List<string> errors, int formatVersion)
+        string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, MasterScope scope, List<string> errors, int formatVersion,
+        Dictionary<string, MessageRef> refs)
     {
         if (f.Config.ValueKind != JsonValueKind.Object)
         {
@@ -266,7 +267,7 @@ public static partial class AppPackageValidator
         }
         if (f.Config.TryGetProperty("relation", out _)) IntegrationLineTrace(at, f, partners, errors, formatVersion);
         IntegrationComputed(at, f, errors, formatVersion);
-        IntegrationLinePick(at, f, partners, errors, formatVersion);
+        IntegrationLinePick(at, f, partners, errors, formatVersion, refs);
         IntegrationDerivedFrom(at, f, errors, formatVersion);
         IntegrationRefGuard(at, f, errors, formatVersion);
         if (f.Config.TryGetProperty("defaultChain", out var chain))
