@@ -69,7 +69,7 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
         Check(from kind in Enum.GetValues<Kind>()
             from i in Enumerable.Range(0, sides.Count) from j in Enumerable.Range(i, sides.Count - i)
             from w in worlds
-            select new Case(kind, false, sides[i], sides[j], w.Out, false, [w.Person]), expected: 3 * (27 * 28 / 2) * 12);
+            select new Case(kind, false, sides[i], sides[j], w.Out, false, [w.Person]), expected: 3 * (27 * 28 / 2) * 12, counted: "");
     }
 
     /// <summary>窮舉沒有涵蓋、但出過事的幾個面向：對應到的群組原本就有權限或可見列、金額欄位與價格權、好幾種人同時存在。組合太多，用固定種子取樣。</summary>
@@ -85,7 +85,8 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
         var cases = Enumerable.Range(0, count).Select(_ => new Case(Pick(Enum.GetValues<Kind>()), Pick(true, false), SideOf(), SideOf(), Some(), Pick(true, false),
             Enumerable.Range(1, 7).Where(p => p != 4 && random.Next(3) == 0).DefaultIfEmpty(3).ToArray())).ToList();
         // 新建的欄位不可能原本就有可見列；基本欄位不看可見列
-        Check(cases.Select(c => c.Kind == Kind.Reattached ? c : c with { OutSaw = false, A = c.A with { Saw = false }, B = c.B with { Saw = false } }), expected: count, moneyOrder: 1);
+        Check(cases.Select(c => c.Kind == Kind.Reattached ? c : c with { OutSaw = false, A = c.A with { Saw = false }, B = c.B with { Saw = false } }), expected: count,
+            counted: $"{SmallerGains} 18、{SmallerLoses} 1、{MoneyOrder} 1");
     }
 
     /// <summary>
@@ -102,10 +103,10 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
         ProblemsOf(c).Should().Equal(MoneyOrder);
     }
 
-    /// <summary>還沒裁決的已知限制，不是例外：分開計數，筆數固定，變多變少都要看。</summary>
-    private const string MoneyOrder = "順序不同結果不同（金額，已知限制）";
+    /// <summary>順序不同、結果不同，但已經裁決接受的：金額的已知限制，和合起來超出時給 id 較小的（兩個都給會多得、或會失去）。分開計數，筆數固定，變多變少都要看。</summary>
+    private const string MoneyOrder = "順序：金額已知限制", SmallerGains = "順序：合起來多得", SmallerLoses = "順序：合起來失去";
 
-    private void Check(IEnumerable<Case> cases, int expected, int moneyOrder = 0)
+    private void Check(IEnumerable<Case> cases, int expected, string counted)
     {
         var (count, broken) = (0, new ConcurrentBag<(Case Case, string Problem)>());
         Parallel.ForEach(cases, c =>
@@ -113,16 +114,16 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
             Interlocked.Increment(ref count);
             foreach (var problem in ProblemsOf(c)) broken.Add((c, problem));
         });
-        var known = broken.Where(b => b.Problem == MoneyOrder).ToList();
-        output.WriteLine($"{count} 組（每組兩種 id 順序），違例 {broken.Count - known.Count}，已知限制 {known.Count}");
-        foreach (var k in known) output.WriteLine($"  {k.Case}");
+        var known = broken.Where(b => b.Problem is MoneyOrder or SmallerGains or SmallerLoses).ToList();
+        var counts = string.Join("、", known.GroupBy(b => b.Problem).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}"));
+        output.WriteLine($"{count} 組（每組兩種 id 順序），違例 {broken.Count - known.Count}；{counts}");
         count.Should().Be(expected);
         // 每一類只列最小的重現
         var least = broken.Except(known).GroupBy(b => $"{b.Problem.Split('：')[0]}／{b.Case.Kind}").OrderBy(g => g.Key)
             .Select(g => $"{g.Key}（{g.Count()}）\n{string.Join("\n", g.OrderBy(b => b.Case.Weight).Take(3).Select(b => $"  {b.Case}\n    → {b.Problem}"))}").ToList();
         // 併成一段再比：BeEmpty 只會印出第一類
         string.Join("\n", least).Should().BeEmpty();
-        known.Should().HaveCount(moneyOrder);
+        counts.Should().Be(counted);
     }
 
     private static IEnumerable<string> ProblemsOf(Case c)
@@ -135,8 +136,11 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
         // 規劃是拿每個群組自己的宣告比，所以這裡的「不該有」也包含一個給價格、另一個給讀取，合起來才看得到、哪一個都沒單獨宣告的金額
         if (first is { GivesA: true, GivesB: false } && second is { GivesA: false, GivesB: true })
         {
-            var both = first with { GivesB = true, After = Merge(first.After, second.After) };
-            if (Broken(c, both, eachAlone: true).Any()) yield break;
+            var both = Broken(c, first with { GivesB = true, After = Merge(first.After, second.After) }, eachAlone: true).ToList();
+            var (gains, loses) = (both.Any(p => p.StartsWith("多得", StringComparison.Ordinal)), both.Any(p => p.StartsWith("失去", StringComparison.Ordinal)));
+            if (gains) yield return SmallerGains;
+            if (loses) yield return SmallerLoses;
+            if (gains || loses) yield break;
         }
         yield return c.Money ? MoneyOrder : "順序不同結果不同";
     }
@@ -158,11 +162,13 @@ public class MasterGrantInvariantTests(ITestOutputHelper output)
                         yield return $"多得：{Who(person)} 的 {action} {(field == 0 ? "動作" : field == Name ? "名稱" : "欄位")} 從 {Text(had)} 變 {Text(has)}";
                 }
 
-            // 例外（裁決：套件要對這個群組收緊，由開啟、更新的人決定）：要限制的群組自己單獨就看得到（改得了），而且拿掉這些群組給的，這個人本來就沒有更多
+            // 例外（裁決：套件要對這個群組收緊，由開啟、更新的人決定）：要限制的群組自己單獨就看得到（改得了）、套用後自己也沒有了，
+            // 而且拿掉這些群組給的，這個人本來就沒有更多
             bool TakenByOwnRestriction(PermissionAction action, long field, IReadOnlyList<DataScope> has)
             {
                 if (field != Target) return false;
-                var givers = mine.Where(m => Restricts(m.Side, action) && Effective(w, w.A == m.Id ? 1 : 2, w.Before)(action, field).Count > 0).Select(m => m.Id).ToHashSet();
+                bool Alone(long id, State state) => Effective(w, w.A == id ? 1 : 2, state)(action, field).Count > 0;
+                var givers = mine.Where(m => Restricts(m.Side, action) && Alone(m.Id, w.Before) && !Alone(m.Id, w.After)).Select(m => m.Id).ToHashSet();
                 return givers.Count > 0 && DataScopeOrder.AllCovered(Effective(w, person, w.Before.Without(givers))(action, field), has);
             }
 

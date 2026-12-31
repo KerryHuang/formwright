@@ -233,7 +233,7 @@ public sealed class AppUpgrader(
         if ((failed = await AttachPermissionsAsync(n, state, contributions, chosen.Where(i => IsNew(ctx, i)).ToList(), groupIds, grants, ct)) is not null) return Stop(failed);
         // 主檔的權限先算好哪些可以給，再寫（#570）；貢獻欄位先標限定可見，還沒標的欄位誰都看得到，會算成原本就有
         await RestrictNewFieldsAsync(contributed, state, ct);
-        var shares = await masterShares.PlanAsync(app, ctx, mine.KnownMasters, selected, contributed, masterSeeds, state.Fields, groupIds, ct);
+        var shares = await masterShares.PlanAsync(app, ctx, mine.KnownMasters, mine.Items, selected, contributed, masterSeeds, state.Fields, groupIds, ct);
         await ContributionGrantsAsync(app, contributed, shares, state, groupIds, grants, ct);
         // 7b. 主檔基本欄位的收緊（pb0）：獨立的套用途徑，不依附新增欄位；勾選的才寫，新貢獻帶的一起寫
         if ((failed = await BaseFieldRestrictionsAsync(app, n, ctx.N, ctx.PackageGroups, chosen, contributed, shares, masterSeeds, groupIds, grants, ct)) is not null)

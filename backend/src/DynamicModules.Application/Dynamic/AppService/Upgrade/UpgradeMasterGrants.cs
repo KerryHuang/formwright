@@ -45,7 +45,7 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
                 added.Select(f => TemplateGraph.Qualify(symbol, f.Code)).ToHashSet(StringComparer.Ordinal), [],
                 // 這次才新增的主檔欄位還對不到（公式引用到的是暫代的負數）
                 name => ids.TryGetValue(name, out var id) && (id > 0 || added.Any(f => $"{symbol}.{f.Code}" == name)) ? id : null,
-                a => fresh || applicable.Contains(ItemId(a, ctx.PackageGroups))));
+                a => fresh || applicable.Contains(ItemId(a, ctx.PackageGroups))) with { WholeItems = true });
         }
         var plan = await groupMaps.PlanMastersAsync(app, MasterGrantGroup.Of(n.Groups, code => ctx.PackageGroups.GetValueOrDefault(code), await permissions.ListGroupsAsync(ct)),
             inputs, new HashSet<long>(), ct);
@@ -81,11 +81,13 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
     }
 
     /// <summary>套用時、寫任何主檔授權之前算；貢獻欄位要已經建好並標成限定可見。</summary>
-    internal async Task<MasterGrantPlan> PlanAsync(App app, AppUpgradePreviewer.CompareContext ctx, Known known, IReadOnlySet<string> chosen,
+    /// <param name="items">預覽的項目：判定套不上的收緊不能勾，但規劃要知道有它，否則會給出預覽說不給的（使用者自己不勾的不算）。</param>
+    internal async Task<MasterGrantPlan> PlanAsync(App app, AppUpgradePreviewer.CompareContext ctx, Known known, IReadOnlyList<UpgradeItemResponse> items, IReadOnlySet<string> chosen,
         List<(AppContribution Decl, ContributionInput Input, bool Fresh)> contributed, InstantiationSeeds masterSeeds, IReadOnlyDictionary<string, long> ownFields,
         IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
     {
         var inputs = new List<MasterGrantInput>();
+        var refused = items.Where(i => i.Reason == UpgradeClassifier.ReasonRestrictionWouldTighten).Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var c in ctx.New.Contributions)
         {
             var symbol = $"{c.Master}/{c.Module}";
@@ -93,10 +95,11 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
             var hit = contributed.FirstOrDefault(x => x.Input.Prefix == symbol);
             bool Picked(AppFieldAccess a) => (hit.Fresh || chosen.Contains(ItemId(a, ctx.PackageGroups)))
                 && masterSeeds.Fields.TryGetValue(a.Field, out var id) && known.Fields.Contains(id);
-            if (hit.Decl is null && !c.FieldAccess.Any(Picked)) continue;
+            bool Refused(AppFieldAccess a) => refused.Contains(ItemId(a, ctx.PackageGroups));
+            if (hit.Decl is null && !c.FieldAccess.Any(a => Picked(a) || Refused(a))) continue;
             inputs.Add(MasterGrantInput.Of(c, (await modules.GetByIdAsync(host.Id, includeChildren: true, ct))!, hit.Fresh,
                 (hit.Input?.Fields ?? []).Select(f => TemplateGraph.Qualify(symbol, f.Code)).ToHashSet(StringComparer.Ordinal), hit.Input?.ReattachFields.Values ?? [],
-                name => ownFields.TryGetValue(name, out var own) ? own : masterSeeds.Fields.TryGetValue(name, out var id) ? id : null, Picked));
+                name => ownFields.TryGetValue(name, out var own) ? own : masterSeeds.Fields.TryGetValue(name, out var id) ? id : null, Picked, Refused));
         }
         return await groupMaps.PlanMastersAsync(app, MasterGrantGroup.Of(ctx.New.Groups, code => groupIds.TryGetValue(code, out var id) ? id : null,
             await permissions.ListGroupsAsync(ct)), inputs, new HashSet<long>(), ct);

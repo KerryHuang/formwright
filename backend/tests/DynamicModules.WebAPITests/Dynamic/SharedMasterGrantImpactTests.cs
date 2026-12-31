@@ -1075,6 +1075,86 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         await _rig.AssertIntegrityAsync();
     }
 
+    /// <summary>
+    /// 更新時單獨列成一項的限制套不上（不能勾），同一版又新增對表頭的貢獻給 reads：預覽因此不給 reads，套用時也要一樣。
+    /// hides 要隱藏據點（明細）的電話，但 p01 從 viewer 看得到；同屬兩者的 p01 不會從 reads 看到別人的（<paramref name="edits"/>：改到別人的）。
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task I570_ARestrictionTheUpgradeCannotApply_StillCountsWhenApplying(bool hidesFirst, bool edits)
+    {
+        const string site = "master-bp-site";
+        var master = JsonNode.Parse(BpPriced)!;
+        var detail = JsonNode.Parse(BpWithDetail)!["modules"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "site")!.DeepClone();
+        detail["blocks"]![0]!["fields"]!.AsArray().Add(JsonNode.Parse("""{ "code": "phone", "type": "text", "label": { "zh-TW": "據點電話" }, "config": {} }"""));
+        master["modules"]!.AsArray().Add(detail);
+        static string NeedsSite(string package) => package.Replace("""["partner"]""", """["partner","site"]""", StringComparison.Ordinal);
+        // 舊版只在據點加一個欄位；新版對據點的電話多一項隱藏，並新增對往來對象的貢獻
+        string Gi(string version, bool next)
+        {
+            var p = JsonNode.Parse(Package("gi", version, null, ("s", null, "all", null), ("s2", next ? edits ? "edit" : "read" : null, "all", null)))!;
+            p["contributions"]!.AsArray().Add(new JsonObject
+            {
+                ["master"] = "bp", ["module"] = "site", ["block"] = JsonNode.Parse("""{ "code": "gisite", "name": { "zh-TW": "據點資料" } }"""),
+                ["fields"] = JsonNode.Parse("""[ { "code": "grade", "type": "text", "label": { "zh-TW": "評等" }, "config": {} } ]"""), ["permissions"] = new JsonArray(),
+                ["fieldAccess"] = next ? JsonNode.Parse("""[ { "field": "bp/site.phone", "group": "s", "access": "hidden" } ]""") : new JsonArray()
+            });
+            return NeedsSite(p.ToJsonString());
+        }
+        await _rig.ImportAsync(master.ToJsonString());
+        await _rig.ImportAsync(NeedsSite(Package("seed", "1.0.0", null, ("s", null, "all", null))));
+        await _rig.OpenOkAsync("seed", Body(("s", _rig.GroupId("qa"))));
+        var ((hides, reads), viewer) = (TwoGroups(hidesFirst), AddGroup("viewer"));
+        AddUser("p01", hides, reads, viewer);
+        await GrantAsync(viewer, edits ? "read:all" : "read:own");
+        var phone = _rig.FieldId("bp", "site.phone");
+        // 明細跟著往來對象讀寫，沒有自己的端點
+        Task<HttpResponseMessage> PutSiteAsync(string user, long partner, JsonElement read, object row) => _rig.App.AsUser(user).PutAsJsonAsync($"{Base}/records/{partner}",
+            new { values = new Dictionary<string, object>(), details = new Dictionary<string, object[]> { [site] = [row] }, rowVersion = read.GetProperty("rowVersion").GetString() });
+        async Task<JsonElement> ReadAsync(HttpClient c, long partner) => await JsonOf(await c.GetAsync($"{Base}/records/{partner}"));
+        string? PhoneIn(JsonElement read) => read.TryGetProperty("details", out var d) && d.TryGetProperty(site, out var rows) && rows.GetArrayLength() == 1
+            && rows[0].GetProperty("values").TryGetProperty($"f_{phone}", out var v) && v.ValueKind != JsonValueKind.Null ? v.GetString() : null;
+        async Task<string?> SeesPhoneAsync(long partner) => PhoneIn(await ReadAsync(_rig.App.AsUser("p01"), partner));
+        async Task<long> WithSiteAsync(string owner)
+        {
+            var partner = await PartnerAsync(owner);
+            var put = await PutSiteAsync("admin", partner, await ReadAsync(_rig.Admin, partner),
+                new { values = new Dictionary<string, object> { [_rig.FieldKey("bp", "site.name")] = "總部", [$"f_{phone}"] = "100" } });
+            put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+            return partner;
+        }
+        var (mine, foreign) = (await WithSiteAsync("p01"), await WithSiteAsync("admin"));
+        (await SeesPhoneAsync(mine)).Should().Be("100");
+        (await SeesPhoneAsync(foreign)).Should().Be(edits ? "100" : null);
+        await _rig.ImportAsync(Gi("1.0.0", next: false));
+        await _rig.OpenOkAsync("gi", Body(("s", hides), ("s2", reads)));
+
+        var preview = await UpgradePreviewAsync(Gi("1.1.0", next: true));
+        var done = await UpgradeOkAsync(preview);
+
+        using var all = new AssertionScope();
+        var item = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == $"fieldAccess:bp/site.phone:{hides}");
+        item.GetProperty("applicable").GetBoolean().Should().BeFalse();
+        item.GetProperty("reason").GetString().Should().Be("restrictionWouldTighten");
+        NotApplied(preview).Should().Equal("reads:access:all:wouldExceed");
+        NotApplied(done).Should().Equal(NotApplied(preview));
+        SourcesOfGi().Should().BeEmpty("預覽說不給");
+        (await SeesPhoneAsync(mine)).Should().Be("100", "原本就看得到自己的");
+        (await SeesPhoneAsync(foreign)).Should().Be(edits ? "100" : null, "和更新前一樣");
+        if (edits)
+        {
+            var read = await ReadAsync(_rig.Admin, foreign);
+            var row = read.GetProperty("details").GetProperty(site)[0];
+            await PutSiteAsync("p01", foreign, read, new { id = row.GetProperty("id").GetInt64(), values = new Dictionary<string, object> { [$"f_{phone}"] = "200" },
+                rowVersion = row.GetProperty("rowVersion").GetString() });
+            PhoneIn(await ReadAsync(_rig.Admin, foreign)).Should().Be("100", "改不了別人的");
+        }
+        await _rig.AssertIntegrityAsync();
+    }
+
     /// <summary>成本沒開放，引用它的公式（直接、經另一個公式）也跟著看不到：一起列出。公式是這次才新增的，預覽時還沒有 id。</summary>
     [Fact]
     public async Task I570_FormulasThatNeedAHeldBackField_AreListedToo()
