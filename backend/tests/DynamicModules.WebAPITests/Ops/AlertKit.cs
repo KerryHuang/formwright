@@ -64,8 +64,16 @@ internal static class AlertKit
     public static Dictionary<string, object?> ChannelPart(Dictionary<string, object?> all) =>
         all.Where(kv => ChannelKeys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
 
-    public static Task<HttpResponseMessage> PutMail(TestApp app, Action<Dictionary<string, object?>>? change = null) =>
-        app.AsUser().PutAsJsonAsync(Mail, MailPart(Settings(change)));
+    /// <summary>存寄信設定；沒指定 version 時先讀目前的版本。</summary>
+    public static async Task<HttpResponseMessage> PutMail(TestApp app, Action<Dictionary<string, object?>>? change = null)
+    {
+        var body = MailPart(Settings(change));
+        if (!body.ContainsKey("version")) body["version"] = await MailVersion(app);
+        return await app.AsUser().PutAsJsonAsync(Mail, body);
+    }
+
+    public static async Task<string> MailVersion(TestApp app) =>
+        (await app.AsUser().GetFromJsonAsync<System.Text.Json.JsonElement>(Mail)).GetProperty("version").GetString()!;
 
     public static Task<HttpResponseMessage> PutChannel(TestApp app, Action<Dictionary<string, object?>>? change = null) =>
         app.AsUser().PutAsJsonAsync(Channel, ChannelPart(Settings(change)));

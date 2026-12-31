@@ -16,7 +16,7 @@ let qc: QueryClient;
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 const settings = (o: Partial<MailSettings> = {}): MailSettings => ({
   host: 'smtp.example.com', port: 587, security: 'startTls', userName: 'ops', hasPassword: true, passwordUnreadable: false,
-  fromAddress: 'ops@example.com', configured: true, editable: true, ...o,
+  fromAddress: 'ops@example.com', configured: true, editable: true, version: '100', ...o,
 });
 
 async function mountPage(s: MailSettings, testFails?: HttpFail, saveFails?: HttpFail) {
@@ -24,7 +24,7 @@ async function mountPage(s: MailSettings, testFails?: HttpFail, saveFails?: Http
   setActivePinia(pinia);
   useIdentityStore().setSession('admin');
   calls = mockHttp((c) => {
-    if (c.url === '/system/mail-settings' && c.method === 'get') return s;
+    if (c.url === '/system/mail-settings' && c.method === 'get') return { ...s };
     if (c.url === '/system/mail-settings/test') return testFails ?? { sentTo: ['ops@example.com'] };
     if (c.url === '/system/mail-settings' && c.method === 'put') return saveFails ?? s;
     return {};
@@ -65,6 +65,21 @@ describe('MailSettingsPage', () => {
     const b = await save();
     expect(b).not.toHaveProperty('password');
     expect(b).toMatchObject({ host: 'smtp.example.com', port: 587, security: 'startTls', userName: 'ops', fromAddress: 'ops@example.com' });
+    w.unmount();
+  });
+
+  it('#601 儲存帶讀到的版本；別人先存過（409）時提示並換成最新內容，沒送出的密碼清掉', async () => {
+    const current = settings();
+    const w = await mountPage(current, undefined, new HttpFail(409, { code: 'stale', message: '資料已被其他人修改，請重新載入' }));
+    await typePassword('s3cret-late');
+    Object.assign(current, { host: 'other.example.com', version: '101' });
+    expect((await save()).version).toBe('100');
+    expect(document.body.textContent).toContain('寄信設定剛被其他人改過');
+    expect(input('mail-host').value).toBe('other.example.com');
+    expect(input('mail-password').value).toBe('');
+    // 看過最新內容後再存，帶的是新版本
+    calls.length = 0;
+    expect((await save()).version).toBe('101');
     w.unmount();
   });
 

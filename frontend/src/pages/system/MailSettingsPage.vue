@@ -46,7 +46,7 @@ const passwordHint = computed(() => {
 function body(): Omit<MailSettingsInput, 'password'> {
   const d = draft.value;
   return {
-    host: d.host.trim(), port: Number(d.port), security: d.security, fromAddress: d.fromAddress.trim(),
+    version: m.value!.version, host: d.host.trim(), port: Number(d.port), security: d.security, fromAddress: d.fromAddress.trim(),
     ...(d.userName.trim() ? { userName: d.userName.trim() } : {}), ...(d.fromName.trim() ? { fromName: d.fromName.trim() } : {}),
   };
 }
@@ -62,7 +62,8 @@ const err = (k: string) => (errors.value[k] ?? []).join('；');
 const save = useSaveMailSettings();
 function submit() {
   errors.value = {};
-  save.send(body(), secret(), {
+  const sent = body();
+  save.send(sent, secret(), {
     // 只換密碼時 GET 回來的 metadata 不變，watch(m) 不會觸發，所以這裡明確清空
     onSuccess: () => {
       password.value = '';
@@ -72,7 +73,9 @@ function submit() {
     onError: (e) => {
       const x = e as unknown as ApiError;
       errors.value = x.errors ?? {};
-      if (!x.errors) notifyError(x, t('ops.saveFailed'));
+      // 別人先存過（#601）：查詢這時已重抓，欄位換成最新內容；沒抓到新的就照後端訊息請使用者重新載入
+      if (x.code === 'stale' && m.value?.version !== sent.version) $q.notify({ type: 'warning', message: t('ops.mail.staleReloaded') });
+      else if (!x.errors) notifyError(x, t('ops.saveFailed'));
     },
   });
 }

@@ -1889,10 +1889,11 @@ MailSettings {
   fromAddress?: string; fromName?: string;
   configured: boolean;               // 主機與寄件地址都有
   editable: boolean;                 // Demo 站為 false
+  version: string;                   // 只由修改時間算，不含欄位內容（#601）
 }
-// PUT system/mail-settings；password：省略或 null＝不變、""＝清除、其他＝新密碼
+// PUT system/mail-settings；version 必填，是 GET 讀到的版本，別人先存過回 409 stale（#601）；password：省略或 null＝不變、""＝清除、其他＝新密碼
 //   （前端留空不送、清除鈕送空字串；使用者裁決 2026-11-19）；none 帶帳號或保留中的密碼回 400 smtpPlaintextAuth
-{ host: string; port: number; security: string; userName?: string; password?: string; fromAddress: string; fromName?: string }
+{ version: string; host: string; port: number; security: string; userName?: string; password?: string; fromAddress: string; fromName?: string }
 // POST system/mail-settings/test → { sentTo: [fromAddress] }；409 smtpNotConfigured／smtpTestTooSoon、422 smtpTestFailed
 // GET system/ops/channels/smtp
 SmtpChannel {

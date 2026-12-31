@@ -143,14 +143,14 @@ public class OpsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> MailOutbox([FromQuery] int page = 1) =>
         (await mediator.Send(new Application.Dynamic.AccountService.Email.ListMailOutboxRequest(page))).ToActionResult(this);
 
-    /// <summary>存寄信設定：password 省略或 null＝不變、""＝清除。Demo 站 403。</summary>
+    /// <summary>存寄信設定：password 省略或 null＝不變、""＝清除；version 是 GET 讀到的版本，別人先存過回 409 stale。Demo 站 403。</summary>
     [HttpPut("system/mail-settings")]
     public async Task<IActionResult> UpdateMailSettings([FromBody] JsonElement body)
     {
         if (body.ValueKind != JsonValueKind.Object) return BadRequest();
         var b = Read<MailSettingsBody>(body, "寄信設定");
         if (b is null) return BadRequest();
-        return (await mediator.Send(new UpdateMailSettingsRequest(b.Host, b.Port, b.Security, b.UserName, b.Password, b.FromAddress, b.FromName)))
+        return (await mediator.Send(new UpdateMailSettingsRequest(b.Host, b.Port, b.Security, b.UserName, b.Password, b.FromAddress, b.FromName, b.Version)))
             .ToActionResult(this);
     }
 
@@ -159,7 +159,7 @@ public class OpsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> TestMailSettings() => (await mediator.Send(new SendMailSettingsTestRequest())).ToActionResult(this);
 
     public sealed record MailSettingsBody(string? Host, int Port, string? Security, string? UserName, string? Password, string? FromAddress,
-        string? FromName);
+        string? FromName, string? Version);
 
     private static T? Read<T>(JsonElement body, string what)
     {

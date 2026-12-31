@@ -16,7 +16,23 @@ namespace DynamicModules.Application.Dynamic.MailService;
 
 public sealed record MailSettingsResponse(
     string? Host, int Port, string Security, string? UserName, bool HasPassword, bool PasswordUnreadable, string? FromAddress, string? FromName,
-    bool Configured, bool Editable);
+    bool Configured, bool Editable, string Version);
+
+/// <summary>
+/// 寄信設定的版本（#601）：讀取時帶出、儲存時原樣送回，不符就是別人先存過。只由修改時間算，不含任何欄位內容：
+/// 看版本只知道有人存過，推不出改了哪一欄、有沒有換密碼。還沒存過（或升級帶入、沒有修改時間）是 "0"。
+/// </summary>
+public static class MailSettingsVersion
+{
+    public static string Of(MailSettings? row) => (row?.ModifiedUtc?.Ticks ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>這次儲存要記的修改時間：一定比上一次晚（資料庫只存到微秒），同一刻連存兩次版本也不同。</summary>
+    public static DateTime Next(MailSettings row, DateTime nowUtc)
+    {
+        var now = StorageTime.ToMicroseconds(nowUtc);
+        return row.ModifiedUtc is { } last && now.Ticks <= last.Ticks ? new DateTime(last.Ticks, DateTimeKind.Utc).AddMicroseconds(1) : now;
+    }
+}
 
 public sealed record GetMailSettingsRequest : IRequest<ServiceResult>, ISystemAdminRequest;
 
@@ -31,16 +47,17 @@ public sealed class GetMailSettingsHandler(IMailSettingsRepository settings, IAl
             m.Host, m.Port, OpsMonitorReader.Camel(m.Security), m.UserName, hasPassword,
             // 金鑰不見（PostgreSQL 沒設 KeysDirectory 而重啟）時解不開：畫面要求重填（§17.2.6）
             hasPassword && protector.TryUnprotect(m.PasswordProtected!) is null,
-            m.FromAddress, m.FromName, m.Configured, !auth.DemoLoginEnabled));
+            m.FromAddress, m.FromName, m.Configured, !auth.DemoLoginEnabled, MailSettingsVersion.Of(m)));
     }
 }
 
 /// <summary>
 /// 存寄信設定。<paramref name="Password"/>：null＝不變、空字串＝清除、其他＝新密碼（Data Protection 加密後存，不存明文）。
 /// 主機與寄件地址可以都空（＝未設定），只填一個時另一個必填。
+/// <paramref name="Version"/> 是讀到的版本（<see cref="MailSettingsVersion"/>），必填；不符回 409 stale，不蓋掉別人剛存的內容（#601）。
 /// </summary>
 public sealed record UpdateMailSettingsRequest(
-    string? Host, int Port, string? Security, string? UserName, string? Password, string? FromAddress, string? FromName)
+    string? Host, int Port, string? Security, string? UserName, string? Password, string? FromAddress, string? FromName, string? Version)
     : IRequest<ServiceResult>, ITransactionalRequest, ISystemAdminRequest, IAuditedRequest
 {
     public AuditAction Audit => new("mailSettings.update", AuditTargets.MailSettings, MailSettings.Default);
@@ -74,9 +91,12 @@ public sealed class UpdateMailSettingsHandler(
         if (from is not null && (from.Length > AddressMax || !MailAddressRules.IsEmail(from))) Error("fromAddress", MessageRef.Of(MessageText.EmailFormat));
         if (MailAddressRules.Blank(r.FromName) is { Length: > NameMax }) Error("fromName", MessageRef.Of(MessageText.TooLong, NameMax));
         if (MailAddressRules.Blank(r.UserName) is { Length: > AddressMax }) Error("userName", MessageRef.Of(MessageText.TooLong, AddressMax));
+        if (r.Version is null) Error("version", MessageRef.Of(MessageText.Required));
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
+        // 交易內（已拿到寫入鎖）才讀，讀到的就是最新的
         var row = await settings.GetTrackedAsync(ct);
+        if (r.Version != MailSettingsVersion.Of(row)) return ServiceResult.Stale();
         if (row is null)
         {
             row = new MailSettings();
@@ -96,7 +116,7 @@ public sealed class UpdateMailSettingsHandler(
         row.FromAddress = from;
         row.FromName = MailAddressRules.Blank(r.FromName);
         row.ModifiedUserId = user.UserId;
-        row.ModifiedUtc = time.GetUtcNow().UtcDateTime;
+        row.ModifiedUtc = MailSettingsVersion.Next(row, time.GetUtcNow().UtcDateTime);
         await uow.CommitAsync(ct);
         audit.Describe(before, Snapshot(row));
         if (r.Password is { Length: > 0 }) audit.Detail("passwordChanged", true);

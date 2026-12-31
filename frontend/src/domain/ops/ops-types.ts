@@ -175,10 +175,13 @@ export interface MailSettings {
   fromName?: string;
   configured: boolean;
   editable: boolean;
+  /** 儲存時原樣送回；別人先存過就 409 stale（#601）。 */
+  version: string;
 }
 
 /** PUT system/mail-settings：password 省略＝不變、""＝清除、其他＝新密碼。 */
 export interface MailSettingsInput {
+  version: string;
   host: string;
   port: number;
   security: SmtpSecurity;
