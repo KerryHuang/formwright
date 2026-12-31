@@ -47,7 +47,7 @@ public class PlanAvailability(
     {
         var partners = new List<string>();
         if (s.Partner is not null) partners.Add(s.Partner);
-        if (s.Decl.Integration is { } code && IntegrationDeclarations.TryFind(plan.App, code).Decl is { } decl) partners.AddRange(decl.With.Select(w => w.Id));
+        if (s.Decl.Integration is { } code && IntegrationRegistry.Declaration(plan.App, code) is { } decl) partners.AddRange(decl.With.Select(w => w.Id));
         return partners.Distinct().FirstOrDefault(id => appList.FirstOrDefault(a => a.Key == id) is not { Status: AppStatus.Open });
     }
 
@@ -76,11 +76,11 @@ public class PlanAvailability(
         var rows = await apps.ListIntegrationsAsync(ct);
         foreach (var s in supply.Where(s => s.Decl.Integration is not null))
             if (rows.FirstOrDefault(r => r.AppId == plan.App.Id && r.Code == s.Decl.Integration) is not { } row || !await reconciler.IsRunningAsync(row, appList, ct))
-                return PlanMessages.Unavailable(IntegrationDeclarations.TryFind(plan.App, s.Decl.Integration!).Decl?.Name ?? plan.App.NameI18n);
+                return PlanMessages.Unavailable(IntegrationRegistry.Declaration(plan.App, s.Decl.Integration!)?.Name ?? plan.App.NameI18n);
         // 4. 履約來源：宣告的每一條都要真的接上而且在運作
         var all = await traces.ListSourcesAsync(ct);
         // 整合讀不出來的來源在履約那邊仍算運作中（鎖住人工改），這裡要當成接不上
-        var unreadable = rows.Where(r => appList.FirstOrDefault(a => a.Id == r.AppId) is not { } o || IntegrationDeclarations.Damage(o, r) is not null)
+        var unreadable = rows.Where(r => appList.FirstOrDefault(a => a.Id == r.AppId) is not { } o || IntegrationRegistry.Damage(o, r) is not null)
             .Select(r => (r.AppId, r.Code)).ToHashSet();
         var active = (await activity.ActiveSourcesAsync(all, ct)).Where(x => !unreadable.Contains((x.AppId, x.IntegrationCode))).Select(x => x.Id).ToHashSet();
         foreach (var need in needs)
@@ -111,15 +111,19 @@ public class PlanAvailability(
         var rows = await apps.ListIntegrationsAsync(ct);
         foreach (var app in appList.Where(a => a.Status == AppStatus.Open).OrderBy(a => a.Key, StringComparer.Ordinal))
         {
-            // 有整合的宣告或登記讀不出來（#578）：不知道它對這些欄位宣告了什麼，補一條接不上的，讓計畫回不可用而不是少算
-            if (rows.Any(r => r.AppId == app.Id && r.Installed && IntegrationDeclarations.Damage(app, r) is not null))
-                declared.AddRange(wanted.Select(id => (id, new PlanTraceDeclared(app, "", app.NameI18n, app.NameI18n, null, null, null, null))));
-            var list = (IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? []).SelectMany(g => (g.TraceTotals ?? []).Select(t => (Code: g.Code, Name: (object?)g.Name, Total: t))).ToList();
+            // 整合的宣告不可信（#578，不論裝了沒）：不知道它對這些欄位宣告了什麼，補一條接不上的，讓計畫回不可用而不是少算。
+            // 只補履約欄位同意接收的整合：沒同意的本來就接不上，不相干的計畫不受影響。只有登記不可信時宣告還在，照下面逐條算，接不上的自然擋下
+            var lost = rows.Where(r => r.AppId == app.Id && IntegrationRegistry.Read(app, r).Decl is null).Select(r => r.Code).ToHashSet(StringComparer.Ordinal);
+            if (lost.Count > 0)
+                declared.AddRange(fields.Select(f => f.Field).DistinctBy(f => f.Id)
+                    .Where(f => f.Config.TraceTotal?.Accepts.Any(a => a.App == app.Key && lost.Contains(a.Integration)) == true)
+                    .Select(f => (f.Id, new PlanTraceDeclared(app, "", app.NameI18n, app.NameI18n, null, null, null, null))));
+            var list = (IntegrationRegistry.Declarations(app) ?? []).SelectMany(g => (g.TraceTotals ?? []).Select(t => (Code: g.Code, Name: (object?)g.Name, Total: t))).ToList();
             list.AddRange((await PackageTotalsAsync(app, ct)).Select(t => (IntegrationReconciler.PackageSourceCode, (object?)null, t)));
             if (list.Count == 0) continue;
             var names = new Dictionary<long, AppBindings>();
             // 整合自己新增的欄位（例如來源明細）不在應用程式的對照裡，記在整合的項目清單
-            var added = rows.Where(r => r.AppId == app.Id).SelectMany(r => (IntegrationItems.TryParse(r.ItemsJson)?.Fields ?? []).Select(f => (r.Code, Name: $"{f.Module}.{f.Code}", f.FieldId)))
+            var added = rows.Where(r => r.AppId == app.Id).SelectMany(r => (IntegrationRegistry.Items(r)?.Fields ?? []).Select(f => (r.Code, Name: $"{f.Module}.{f.Code}", f.FieldId)))
                 .ToDictionary(x => (x.Code, x.Name), x => x.FieldId);
             async Task<long?> FieldAsync(string integration, string? symbol)
             {

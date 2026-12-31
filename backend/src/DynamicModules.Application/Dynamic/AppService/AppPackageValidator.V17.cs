@@ -35,7 +35,8 @@ public static partial class AppPackageValidator
         return errors;
     }
 
-    private static void Format17Structure(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors)
+    /// <param name="declarationOnly">手上只有整合宣告、沒有積木包的模組（#578）：擁有者自己的模組與欄位看不到，不判斷。</param>
+    private static void Format17Structure(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors, bool declarationOnly = false)
     {
         var events = p.Events.Where(e => e is not null).Select(e => (Event: e, At: $"events[{e.Code}]", Integration: (AppIntegrationDecl?)null))
             .Concat(p.Integrations.Where(g => g is not null)
@@ -91,7 +92,7 @@ public static partial class AppPackageValidator
                         errors.Add($"{sat}: $row 只能用在有 each 的 create 效果、side 為 line");
                         continue;
                     }
-                    if (!RowTargetOk(s.To, fx.Each!, p, fields, g)) errors.Add($"{sat}: $row 只能寫到指向 {fx.Each} 的明細追溯欄位（lineTrace）");
+                    if (!declarationOnly && !RowTargetOk(s.To, fx.Each!, p, fields, g)) errors.Add($"{sat}: $row 只能寫到指向 {fx.Each} 的明細追溯欄位（lineTrace）");
                 }
             }
             if (e.CatchUp is { } catchUp)

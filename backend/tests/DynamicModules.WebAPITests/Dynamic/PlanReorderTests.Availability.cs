@@ -73,6 +73,43 @@ public abstract partial class PlanReorderTests
             await RunAsync();
         }
 
+        /// <summary>
+        /// #578 必修 6：宣告讀不出來時，整合還沒安裝也不能當成沒有這個來源；完全無關的整合登記壞了，計畫照常執行。
+        /// </summary>
+        [Fact]
+        public async Task IntegrationUnreadable_OnlyRelatedPlansAreBlocked_578()
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 100);
+            Db(db =>
+            {
+                var other = new App { Key = "t-unrelated", NameI18n = new([KeyValuePair.Create("zh-TW", "無關的")]), Status = AppStatus.Open, IntegrationsJson = """
+                    [ { "code": "x", "name": { "zh-TW": "無關" }, "with": [ { "id": "purchase", "modules": [ "pr" ] } ],
+                        "fields": [ { "module": "m", "block": "main", "code": "f", "type": "text", "label": { "zh-TW": "f" }, "config": {} } ] } ]
+                    """ };
+                db.Set<App>().Add(other);
+                db.SaveForTests();
+                db.Set<AppIntegration>().Add(new AppIntegration { AppId = other.Id, Code = "x", Enabled = true, Installed = true, Status = "Active", ItemsJson = "{ broken" });
+                return db.SaveForTests();
+            });
+            await RunAsync();
+            var before = Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count());
+
+            foreach (var broken in new[] { false, true })
+            {
+                Db(db =>
+                {
+                    var app = db.Set<App>().Single(x => x.Key == "inventory");
+                    var row = db.Set<AppIntegration>().Single(r => r.AppId == app.Id && r.Code == "fromPurchase");
+                    (row.Installed, row.Enabled, row.Status) = (false, false, "Disabled");
+                    if (broken) app.IntegrationsJson = "[ broken";
+                    return db.SaveForTests();
+                });
+                await RejectedAsync(await PostRunAsync(), HttpStatusCode.Conflict, Unavailable);
+                Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count()).Should().Be(before);
+            }
+        }
+
         /// <summary>T-P59 第 2 步：擁有者自己的模組停用、履約來源沒接上，都指名是哪一個。</summary>
         [Fact]
         public async Task TP59_2_ModuleOff_OrTraceSourceMissing()

@@ -190,10 +190,10 @@ public class AppOpener(
             Status = AppStatus.Open, Requires = AppOpenPlanner.RequiresOf(package),
             Modules = result.Modules.Select(m => new AppModule { Code = m.Code, ModuleId = m.Id }).ToList(),
             Reports = installed.Reports,
-            IntegrationsJson = package.Integrations.Count == 0 ? null : IntegrationDeclarations.ToJson(package.Integrations),
             FeedsJson = DataFeedService.FeedDeclarations.ToJson(package.Feeds),
             StructuresJson = StructureService.StructureDeclarations.ToJson(package.Structures)
         };
+        IntegrationRegistry.Save(app, package.Integrations);
         app.TouchRowVersion();
         app.StampCreated(user.UserId, time.Now);
         apps.Add(app);

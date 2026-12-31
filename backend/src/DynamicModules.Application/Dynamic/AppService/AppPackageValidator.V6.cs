@@ -378,6 +378,15 @@ public static partial class AppPackageValidator
                 own.TryAdd($"{c.Master}/{c.Module}", c);
         }
 
+        /// <summary>只有整合宣告、沒有整份積木包時（#578）：參照目標不是夥伴的一律當成 requires.masters 列過的主檔。</summary>
+        public MasterScope(IEnumerable<string> partners, IEnumerable<JsonElement?> targets)
+        {
+            var with = partners.ToHashSet(StringComparer.Ordinal);
+            foreach (var t in targets.OfType<JsonElement>())
+                if (ConfigString(t, "app") is { Length: > 0 } app && ConfigString(t, "key") is { Length: > 0 } key && !with.Contains(app))
+                    (required.TryGetValue(app, out var modules) ? modules : required[app] = []).Add(key);
+        }
+
         public bool Declares(string? app) => app is not null && required.ContainsKey(app);
 
         /// <summary>主檔 id 不在目錄時回 null（只能檢查前綴）。</summary>

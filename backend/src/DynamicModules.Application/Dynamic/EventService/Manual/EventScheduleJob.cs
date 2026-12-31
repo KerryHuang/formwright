@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.OpsService.Scheduling;
 using DynamicModules.Application.Dynamic.RecordService;
@@ -39,20 +40,32 @@ public sealed class EventScheduleJob(IServiceScopeFactory scopes, ILogger<EventS
             due.Add(ev);
         }
         var failedEvents = 0;
+        var planner = services.GetRequiredService<RecordActionPlanner>();
         foreach (var ev in due)
         {
             ct.ThrowIfCancellationRequested();
+            // 整合不可信或受阻（#578）：一筆都不挑，記下原因，其他自動動作照跑
+            if (await planner.RejectAsync(ev, ct) is { } rejected)
+            {
+                failedEvents++;
+                var reason = rejected.Resolve(services.GetRequiredService<IMessageCatalog>(), services.GetRequiredService<RequestLocale>().SystemDefault);
+                logger.LogWarning("排程自動動作 {EventKey} 沒有執行：{Reason}", ev.Key, reason);
+                await SaveRunAsync(ev, 0, 0, EventScheduleRun.FailedResult, reason);
+                continue;
+            }
             var (processed, failed, error) = await RunEventAsync(context, ev, ct);
             if (failed > 0) failedEvents++;
-            await runs.SaveAsync(new EventScheduleRun
-            {
-                EventKey = ev.Key, LastRunDate = time.Today, LastRunUtc = DateTime.UtcNow, Processed = processed, Failed = failed,
-                Result = failed == 0 ? EventScheduleRun.Succeeded : failed == processed ? EventScheduleRun.FailedResult : EventScheduleRun.PartiallyFailed,
-                LastError = error is { Length: > ScheduledJob.LastErrorMax } e ? e[..ScheduledJob.LastErrorMax] : error,
-            }, ct);
+            await SaveRunAsync(ev, processed, failed,
+                failed == 0 ? EventScheduleRun.Succeeded : failed == processed ? EventScheduleRun.FailedResult : EventScheduleRun.PartiallyFailed, error);
         }
         return failedEvents == 0 ? new JobOutcome(ScheduledJobStatus.Succeeded)
             : new JobOutcome(ScheduledJobStatus.PartiallyFailed, $"{failedEvents}/{due.Count} 個排程自動動作有失敗");
+
+        Task SaveRunAsync(ModuleEvent ev, int processed, int failed, string result, string? error) => runs.SaveAsync(new EventScheduleRun
+        {
+            EventKey = ev.Key, LastRunDate = time.Today, LastRunUtc = DateTime.UtcNow, Processed = processed, Failed = failed, Result = result,
+            LastError = error is { Length: > ScheduledJob.LastErrorMax } e ? e[..ScheduledJob.LastErrorMax] : error,
+        }, ct);
     }
 
     private async Task<(int Processed, int Failed, string? Error)> RunEventAsync(JobRunContext context, ModuleEvent ev, CancellationToken ct)
@@ -160,6 +173,7 @@ public class RunScheduledEventHandler(
         if (await records.GetAsync(request.Id, ct) is not { DeleteFlag: false } record || record.ModuleId != ev.SourceModuleId) return ServiceResult.Success(null);
         if (await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct) is not { } module || !module.IsWritable()
             || !await planner.AllowsAsync(ev, record, module, ct)) return ServiceResult.Success(null);
+        if (await planner.RejectAsync(ev, ct) is { } damaged) return ServiceResult.Conflict(damaged);
         var run = new EffectRun(ev, module, record.Id, record.OwnerUserId, RecordValueProcessor.Parse(record.ValuesJson), 1);
         if (await applier.ApplyAsync(run, ct) is { } failure) return failure;
         await uow.CommitAsync(ct);

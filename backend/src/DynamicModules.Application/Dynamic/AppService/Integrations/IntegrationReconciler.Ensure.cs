@@ -46,10 +46,10 @@ public partial class IntegrationReconciler
         fresh.Status = IntegrationStatus.Blocked;
         fresh.Reason = failure;
         await uow.CommitAsync(ct);
-        if (IntegrationItems.TryParse(fresh.ItemsJson) is { } items) await SetActiveAsync(items, decl, false, ct);
+        if (IntegrationRegistry.Items(fresh) is { } items) await SetActiveAsync(items, decl, false, ct);
     }
 
-    /// <summary>回 null 代表成功（已寫入 ItemsJson、Installed、Status），否則是失敗原因（呼叫端負責回滾）。</summary>
+    /// <summary>回 null 代表成功（已寫入登記、Installed、Status），否則是失敗原因（呼叫端負責回滾）。</summary>
     private async Task<string?> EnsureAsync(
         App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems old, List<App> appList, bool allowCreate,
         List<string> warnings, CancellationToken ct)
@@ -69,7 +69,7 @@ public partial class IntegrationReconciler
         // 恢復成啟用之前還沒接好、又沒有待改接紀錄的舊資料（#598）
         if (row.Status == IntegrationStatus.Blocked && old.Rewire is null) await WarnStaleReadersAsync(owner, row, decl, appList, warnings, ct);
         var fresh = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == owner.Id && r.Code == decl.Code);
-        fresh.ItemsJson = created.ToJson();
+        IntegrationRegistry.Save(fresh, created);
         fresh.Installed = true;
         fresh.Status = IntegrationStatus.Active;
         fresh.Reason = null;

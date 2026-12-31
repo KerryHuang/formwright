@@ -84,7 +84,7 @@ internal sealed class IntegrationWorld
             // 擁有者自己其他整合加的欄位同樣放進來（s3c4：三方整合的 derivedFrom 追溯會計對庫存整合加的出貨明細追溯）
             // 同一個欄位有多筆登記（欄位改由另一個整合宣告、原本的整合這次沒一起升級，#557）時用最後建立、還在的那個，不看整合代號順序
             var registered = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id && r.Installed)
-                .SelectMany(r => IntegrationItems.TryParse(r.ItemsJson)?.Fields ?? [])
+                .SelectMany(r => IntegrationRegistry.Items(r)?.Fields ?? [])
                 .OrderByDescending(x => world.Fields.ContainsKey(x.FieldId)).ThenByDescending(x => x.FieldId);
             foreach (var item in registered)
                 if (Mine(item.Module + ".") && world.FieldIds.TryAdd($"{prefix}{item.Module}.{item.Code}", item.FieldId)

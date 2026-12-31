@@ -250,7 +250,7 @@ public sealed class AppUpgrader(
         if ((failed = await ApplyFlowsAndReportsAsync(app, chosen, n, ctx, state, map, masterSeeds, groupIds, newModules, lc, warnings, ct)) is not null)
             return Stop(failed);
 
-        // 9. 整合：已安裝的改安裝項目並登記 ItemsJson、換宣告、補列；這一步不調和（T40、T52）
+        // 9. 整合：已安裝的改安裝項目並登記、換宣告、補列；這一步不調和（T40、T52）
         var touched = new List<(string AppKey, string Code)>();
         var borrowers = new List<Integrations.IntegrationReconciler.Borrower>();
         if (Picked(chosen, "integrations", out var integrationItems))
@@ -1247,7 +1247,7 @@ public sealed class AppUpgrader(
         List<Integrations.IntegrationReconciler.Borrower> borrowers, CancellationToken ct)
     {
         // 預覽已擋下讀不出來的宣告（#578）；這裡再擋一次，不能拿空清單覆寫它
-        if (Integrations.IntegrationDeclarations.TryParse(app.IntegrationsJson) is not { } decls)
+        if (Integrations.IntegrationRegistry.Declarations(app) is not { } decls)
             return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationDeclarationUnreadable));
         var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id).ToList();
         var appList = await apps.ListAsync(ct);
@@ -1262,10 +1262,10 @@ public sealed class AppUpgrader(
         // 新宣告拿掉的欄位先全部取消登記，再逐一套用：欄位搬到另一個整合時新舊登記會並存，引用它的會依代號順序綁到舊欄位（#552 複審）
         foreach (var (_, declared) in ordered)
             if (declared is not null && rows.FirstOrDefault(r => r.Code == declared.Code && r.Installed) is { } row
-                && Integrations.IntegrationItems.TryParse(row.ItemsJson) is { } registered
+                && Integrations.IntegrationRegistry.Items(row) is { } registered
                 && registered.Fields.Where(f => declared.Fields.Any(x => x.Module == f.Module && x.Code == f.Code)).ToList() is var kept
                 && kept.Count < registered.Fields.Count)
-                row.ItemsJson = (registered with { Fields = kept }).ToJson();
+                Integrations.IntegrationRegistry.Save(row, registered with { Fields = kept });
         await uow.CommitAsync(ct);
         foreach (var (item, declared) in ordered)
         {
@@ -1288,7 +1288,7 @@ public sealed class AppUpgrader(
             }
             touched.Add((app.Key, code));
         }
-        app.IntegrationsJson = decls.Count == 0 ? null : Integrations.IntegrationDeclarations.ToJson(decls);
+        Integrations.IntegrationRegistry.Save(app, decls);
         await uow.CommitAsync(ct);
         return null;
     }
@@ -1302,7 +1302,7 @@ public sealed class AppUpgrader(
     {
         var all = await apps.ListIntegrationsAsync(ct);
         var byId = appList.ToDictionary(a => a.Id);
-        var declared = all.Select(r => Integrations.IntegrationDeclarations.TryFind(byId[r.AppId], r.Code).Decl).ToList();
+        var declared = all.Select(r => Integrations.IntegrationRegistry.Declaration(byId[r.AppId], r.Code)).ToList();
         var borrowed = Integrations.IntegrationOrder.BorrowedFields(
             all.Select((r, i) => new Integrations.IntegrationOrder.Node(byId[r.AppId].Key, declared[i])).ToList());
         var result = new List<Integrations.IntegrationReconciler.Borrower>();

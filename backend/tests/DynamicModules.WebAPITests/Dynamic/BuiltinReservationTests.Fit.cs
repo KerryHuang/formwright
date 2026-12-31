@@ -24,7 +24,7 @@ public partial class BuiltinReservationTests
         var appList = await apps.ListAsync(default);
         var owner = appList.Single(a => a.Key == "inventory");
         var row = (await apps.ListIntegrationsAsync(default)).Single(r => r.AppId == owner.Id && r.Code == "fromSales");
-        return await reconciler.ConflictAsync(owner, row, IntegrationDeclarations.TryFind(owner, "fromSales").Decl!, appList, default);
+        return await reconciler.ConflictAsync(owner, row, IntegrationRegistry.Declaration(owner, "fromSales")!, appList, default);
     }
 
     private async Task<List<long>> ReserveFromStatesAsync() =>

@@ -28,7 +28,7 @@ public partial class IntegrationReconciler
     {
         var (world, _) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return null;
-        var items = IntegrationItems.TryParse(row.ItemsJson);
+        var items = IntegrationRegistry.Items(row);
         var own = $"{owner.Key}/";
         if (assumedFieldId is { } assumed)
             foreach (var s in symbols) world.FieldIds[s.StartsWith(own, StringComparison.Ordinal) ? s[own.Length..] : s] = assumed;
@@ -59,7 +59,7 @@ public partial class IntegrationReconciler
     /// </summary>
     public async Task<List<WiredItem>> ReadersAsync(App owner, AppIntegration row, AppIntegrationDecl decl, string symbol, List<App> appList, CancellationToken ct)
     {
-        if (IntegrationItems.TryParse(row.ItemsJson) is not { } items
+        if (IntegrationRegistry.Items(row) is not { } items
             || await WiringAsync(owner, row, decl, [symbol], appList, ct) is not { Readable: true } was
             || await WiringAsync(owner, row, decl, [symbol], appList, ct, assumedFieldId: long.MaxValue) is not { } now) return [];
         string Label(I18nText name) => $"{decl.Name.Resolve(requestLocale.Current)} · {name.Resolve(requestLocale.Current)}";
@@ -88,10 +88,10 @@ public partial class IntegrationReconciler
         var appList = await apps.ListAsync(ct);
         var owner = appList.First(a => a.Id == borrower.OwnerId);
         var row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == borrower.OwnerId && r.Code == borrower.Code);
-        if (IntegrationDeclarations.TryFind(owner, borrower.Code).Decl is not { } decl) return [];
+        if (IntegrationRegistry.Declaration(owner, borrower.Code) is not { } decl) return [];
         var (ownerKey, name) = (owner.Key, decl.Name.Resolve(requestLocale.Current));
         var after = await WiringAsync(owner, row, decl, borrower.Symbols, appList, ct);
-        var pending = IntegrationItems.TryParse(row.ItemsJson)?.Rewire;
+        var pending = IntegrationRegistry.Items(row)?.Rewire;
         if (pending is null && after is not null && borrower.Before.Borrowed.All(x => after.Borrowed[x.Key] == x.Value)) return [];
         // 登記損壞：不知道哪些欄位是它的，不改接也不調和（調和同樣讀不出來），只告訴管理員
         if (after is { Readable: false } || !borrower.Before.Readable) return [messages.Get(requestLocale.Current, MessageText.IntegrationRewireUnreadable, name)];
@@ -171,9 +171,9 @@ public partial class IntegrationReconciler
         var rows = await apps.ListIntegrationsAsync(ct);
         var owners = rows.Select(r => appList.First(a => a.Id == r.AppId)).ToList();
         var mine = rows.ToList().FindIndex(r => r.AppId == row.AppId && r.Code == row.Code);
-        var symbols = IntegrationOrder.BorrowedFields(rows.Select((r, i) => new IntegrationOrder.Node(owners[i].Key, IntegrationDeclarations.TryFind(owners[i], r.Code).Decl)).ToList())[mine]
+        var symbols = IntegrationOrder.BorrowedFields(rows.Select((r, i) => new IntegrationOrder.Node(owners[i].Key, IntegrationRegistry.Declaration(owners[i], r.Code))).ToList())[mine]
             .Select(b => b.Symbol).ToList();
-        if (symbols.Count == 0 || IntegrationItems.TryParse(row.ItemsJson) is not { } items || await WiringAsync(owner, row, decl, symbols, appList, ct) is not { Readable: true } now) return;
+        if (symbols.Count == 0 || IntegrationRegistry.Items(row) is not { } items || await WiringAsync(owner, row, decl, symbols, appList, ct) is not { Readable: true } now) return;
         var sources = now.Borrowed.Values.OfType<long>().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToHashSet(StringComparer.Ordinal);
         foreach (var f in items.Fields)
             if (now.Fields.TryGetValue($"{f.Module}.{f.Code}", out var declared) && await modules.GetByFieldIdAsync(f.FieldId, ct) is { } holder
@@ -214,9 +214,9 @@ public partial class IntegrationReconciler
     private async Task NoteRewireAsync(long ownerId, string code, PendingRewire? pending, CancellationToken ct)
     {
         var row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == ownerId && r.Code == code);
-        if (IntegrationItems.TryParse(row.ItemsJson) is not { } items) return;   // 讀不出來的登記不覆寫（#578）
+        if (IntegrationRegistry.Items(row) is not { } items) return;   // 讀不出來的登記不覆寫（#578）
         if (items.Rewire is null && pending is null) return;
-        row.ItemsJson = (items with { Rewire = pending }).ToJson();
+        IntegrationRegistry.Save(row, items with { Rewire = pending });
         await uow.CommitAsync(ct);
     }
 
@@ -227,7 +227,7 @@ public partial class IntegrationReconciler
     private async Task<string?> ApplyWiringAsync(
         AppIntegration row, AppIntegrationDecl decl, string integration, Wiring before, Wiring after, List<string> warnings, CancellationToken ct)
     {
-        if (IntegrationItems.TryParse(row.ItemsJson) is not { } items) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
+        if (IntegrationRegistry.Items(row) is not { } items) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         foreach (var f in decl.Fields)
         {
             var name = $"{f.Module}.{f.Code}";

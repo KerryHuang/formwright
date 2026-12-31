@@ -808,7 +808,7 @@ public sealed class AppUpgradePreviewer(
                 items[k] = item with { Applicable = false, DefaultSelected = false, Reason = reason, Detail = detail, AffectedRecords = affected };
             // 新宣告拿掉、原本登記的事件、檢查與轉換：套用時停用（審查 S7、T6 必修 3）
             if (next is not null && rows.FirstOrDefault(r => r.Code == code) is { Installed: true } row2
-                && Integrations.IntegrationItems.TryParse(row2.ItemsJson) is { } registered   // 讀不出來的整份已由匯出的錯誤擋下（#578）
+                && Integrations.IntegrationRegistry.Items(row2) is { } registered   // 讀不出來的整份已由匯出的錯誤擋下（#578）
                 && Integrations.IntegrationReconciler.RetiredItems(registered, next) is { } retired
                 && retired.Events.Concat(retired.Checks).Concat(await integrations.NotForeignConversionsAsync(retired, ct)).ToList() is { Count: > 0 } codes)
                 items[k] = items[k] with
@@ -893,7 +893,7 @@ public sealed class AppUpgradePreviewer(
     {
         var kept = installed.SelectMany(r =>
         {
-            var fields = Integrations.IntegrationItems.TryParse(r.ItemsJson)?.Fields ?? [];
+            var fields = Integrations.IntegrationRegistry.Items(r)?.Fields ?? [];
             return n.Integrations.FirstOrDefault(d => d.Code == r.Code) is { } next && items.Any(i => i.Id == $"integration:{r.Code}" && i.Applicable)
                 ? fields.Where(f => next.Fields.Any(x => x.Module == f.Module && x.Code == f.Code)) : fields;
         });
@@ -1064,7 +1064,7 @@ public sealed class AppUpgradePreviewer(
         }
         // 整合事件新通知的群組（#385）：已套用的宣告裡沒有的才算，沒勾到的整合宣告不會前進，下次照樣列得出來。
         // 逐事件比：代號改由同一個整合的另一個事件通知時，對那個事件是新的（#598）
-        var applied = (Integrations.IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? [])
+        var applied = (Integrations.IntegrationRegistry.Declarations(app) ?? [])
             .SelectMany(d => d.Events.Select(e => (Key: (d.Code, e.Code), Groups: NotifyGroups(e)))).ToLookup(x => x.Key, x => x.Groups);
         foreach (var d in n.Integrations)
             foreach (var e in d.Events) used.UnionWith(NotifyGroups(e).Except(applied[(d.Code, e.Code)].SelectMany(g => g)));

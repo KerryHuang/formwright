@@ -50,7 +50,7 @@ internal static class IntegrationReasons
         var list = await apps.ListAsync(default);
         var owner = list.Single(a => a.Id == ownerId);
         var row = (await apps.ListIntegrationsAsync(default)).Single(r => r.AppId == ownerId && r.Code == code);
-        var decl = IntegrationDeclarations.TryFind(owner, code).Decl!;
+        var decl = IntegrationRegistry.Declaration(owner, code)!;
         var reconciler = scope.ServiceProvider.GetRequiredService<IntegrationReconciler>();
         string? reason;
         switch (entry)
@@ -70,6 +70,9 @@ internal static class IntegrationReasons
         await transaction.RollbackAsync();
         return reason;
     }
+
+    /// <summary>夥伴不在時升級、新版多了一個項目：恢復之前登記裡沒有它。運作中的整合少了登記是損壞，不是這個情境（#578）。</summary>
+    public static void NotBuiltYet(AppIntegration row, IntegrationItems items) => (row.ItemsJson, row.Status, row.Reason) = (items.ToJson(), IntegrationStatus.Suspended, null);
 
     /// <summary>調和器產生原因的入口。</summary>
     public enum Entry { Reconcile, Integrity, Conflict, UpgradeDryRun, ActivateHeld }
@@ -111,14 +114,14 @@ public partial class AppUpgradeIntegrationTests
         {
             switch (kind, damage)
             {
-                case ("field", "missing"): items.Fields.Clear(); row.ItemsJson = items.ToJson(); break;
+                case ("field", "missing"): row.ItemsJson = (items with { Fields = [items.Fields.Single() with { FieldId = 999_999_999 }] }).ToJson(); break;
                 case ("field", _):
                     var fieldId = items.Fields.Single().FieldId;
                     var field = db.Set<Field>().Single(f => f.Id == fieldId);
                     if (damage == "disabled") field.Status = FieldStatus.Inactive;
                     else field.Config = field.Config with { RefTarget = field.Config.RefTarget! with { Key = E.Move } };
                     break;
-                case ("event", "taken"): items.Events.Remove(E.Post); row.ItemsJson = items.ToJson(); break;
+                case ("event", "taken"): items.Events.Remove(E.Post); IntegrationReasons.NotBuiltYet(row, items); break;
                 case ("event", _):
                     var e = db.Set<ModuleEvent>().Single(x => x.Key == E.Post);
                     if (damage == "missing") e.Key = "gone";
@@ -127,7 +130,7 @@ public partial class AppUpgradeIntegrationTests
                     else if (damage == "moved") e.SourceModuleId = db.Set<Module>().Single(m => m.Key == E.Move).Id;
                     else MakeEventNeedApproval(db, e);
                     break;
-                case ("check", "taken"): items.Checks.Remove(Check); row.ItemsJson = items.ToJson(); break;
+                case ("check", "taken"): items.Checks.Remove(Check); IntegrationReasons.NotBuiltYet(row, items); break;
                 default:
                     var c = db.Set<ModuleCheck>().Single(x => x.Key == Check);
                     if (damage == "missing") c.Key = "gone";
@@ -169,7 +172,7 @@ public partial class IntegrationConversionTests
 
         var reason = await IntegrationReasons.ProduceAsync(_app.Services, P.Owner, P.Integration, (db, row, items) =>
         {
-            if (damage == "taken") { items.Conversions.Remove(P.Conversion); row.ItemsJson = items.ToJson(); return; }
+            if (damage == "taken") { items.Conversions.Remove(P.Conversion); items.ConversionIds.Remove(P.Conversion); IntegrationReasons.NotBuiltYet(row, items); return; }
             var c = db.Set<Conversion>().Single(x => x.Key == P.Conversion);
             if (damage == "missing") c.Key = "gone";
             else c.TargetModuleId = c.SourceModuleId;

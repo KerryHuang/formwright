@@ -181,14 +181,14 @@ public partial class IntegrationReconciler
         foreach (var row in rows.Where(r => r.AppId == app.Id && r.Installed))
         {
             // 登記或宣告損壞：讀不出來就不補，照原樣留給調和與升級判斷
-            if (IntegrationItems.TryParse(row.ItemsJson) is not { } items || IntegrationDeclarations.TryFind(app, row.Code).Decl is not { } decl) continue;
+            if (IntegrationRegistry.Items(row) is not { } items || IntegrationRegistry.Declaration(app, row.Code) is not { } decl) continue;
             var noted = false;
             foreach (var e in decl.Events.Where(e => e.Amend?.Notify is not null && items.Events.Contains(e.Code) && !items.NotifyGroups.ContainsKey(e.Code)))
             {
                 NoteNotify(items, e.Code, e.Amend!.Notify!.Groups.Select(c => map.GetValueOrDefault(c)).OfType<long>().Where(living.Contains).Distinct().ToList());
                 noted = true;
             }
-            if (noted) row.ItemsJson = items.ToJson();
+            if (noted) IntegrationRegistry.Save(row, items);
         }
     }
 

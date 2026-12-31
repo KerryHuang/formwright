@@ -35,7 +35,7 @@ public partial class IntegrationReconciler
             foreach (var key in items.Conversions)
                 if (!activeConversions.Contains(key) && await OwnedConversionAsync(items, key, ct) is { Active: true }) activeConversions.Add(key);
         }
-        row.ItemsJson = (items with { SuspendedActive = new IntegrationSuspendedItems(activeEvents, activeChecks, activeConversions) }).ToJson();
+        IntegrationRegistry.Save(row, items with { SuspendedActive = new IntegrationSuspendedItems(activeEvents, activeChecks, activeConversions) });
         await SetActiveAsync(items, decl, false, ct);
     }
 
@@ -101,7 +101,7 @@ public partial class IntegrationReconciler
             SuspendedActive = new IntegrationSuspendedItems(
                 new List<string>(items.SuspendedActive?.Events ?? []), new List<string>(items.SuspendedActive?.Checks ?? []), active)
         };
-        row.ItemsJson = held.ToJson();
+        IntegrationRegistry.Save(row, held);
         await uow.CommitAsync(ct);
         return held;
     }

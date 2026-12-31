@@ -91,6 +91,10 @@ public partial class IntegrationConversionTests
     [InlineData("items", "{ broken")]
     [InlineData("items", "")]
     [InlineData("items", """{ "conversions": [ null ] }""")]
+    [InlineData("items", """{ "conversions": null, "conversionIds": { "existing": 123 } }""")]
+    [InlineData("items", """{ "fields": [], "events": [], "checks": [], "conversions": [] }""")]
+    [InlineData("items", "{}")]
+    [InlineData("decl", "[]")]
     [InlineData("decl", "[ broken")]
     [InlineData("decl", "[ null ]")]
     [InlineData("decl", null)]
@@ -113,6 +117,46 @@ public partial class IntegrationConversionTests
         }
         (await AvailableAsync(_admin, s)).Should().BeNull();
         TargetCount().Should().Be(0);
+    }
+
+    /// <summary>#578 必修 5：沒有權限的人拿到和平常一字不差的拒絕，看不到積木包名稱與整合代號；記錄存不存在都一樣。</summary>
+    [Theory]
+    [InlineData("items", "{ broken")]
+    [InlineData("decl", "[ broken")]
+    public async Task UnreadableRegistration_NotDisclosedBeforeAuthorization_578(string what, string json)
+    {
+        await SetupAsync();
+        var s = await NewSourceAsync();
+        // 業務看得到來源、不能新增目標；倉管連來源都看不到
+        Db(db =>
+        {
+            var code = db.Set<Module>().Single(m => m.Key == P.TDoc).ProgramCode;
+            foreach (var p in db.Set<GroupProgramPrivilege>().Where(x => x.ProgramCode == code)) p.CanAdd = false;
+            return 0;
+        });
+        async Task<List<(HttpStatusCode Status, string Body)>> AskAsync()
+        {
+            var answers = new List<(HttpStatusCode, string)>();
+            foreach (var (client, source) in new[] { (_keeper, s), (_sales, s), (_sales, s with { Id = 999_999_999 }), (_admin, s with { Id = 999_999_999 }) })
+                foreach (var res in new[] { await ConvertAsync(client, source, 1), await client.GetAsync($"{Base}/records/{source.Id}/conversions/{P.Conversion}/inputs") })
+                    answers.Add((res.StatusCode, await res.Content.ReadAsStringAsync()));
+            return answers;
+        }
+        var usual = await AskAsync();
+        usual.Select(a => a.Status).Should().OnlyContain(x => x == HttpStatusCode.NotFound || x == HttpStatusCode.Forbidden);
+
+        Db(db =>
+        {
+            if (what == "items") db.Set<AppIntegration>().Single(x => x.Code == P.Integration).ItemsJson = json;
+            else db.Set<App>().Single(a => a.Key == P.Owner).IntegrationsJson = json;
+            return 0;
+        });
+
+        (await AskAsync()).Should().Equal(usual);
+        // 有權的人才看得到原因
+        var told = await ConvertAsync(_admin, s, 1);
+        told.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await told.Content.ReadAsStringAsync()).Should().Contain("讀不出來");
     }
 
     [Fact]

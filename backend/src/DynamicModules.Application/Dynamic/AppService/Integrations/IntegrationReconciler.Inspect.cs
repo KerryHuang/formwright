@@ -14,7 +14,7 @@ public partial class IntegrationReconciler
     /// </summary>
     public async Task<string?> CheckIntegrityAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct)
     {
-        if (IntegrationItems.TryParse(row.ItemsJson) is not { } items) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
+        if (IntegrationRegistry.Items(row) is not { } items) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
         foreach (var f in decl.Fields)
@@ -63,7 +63,7 @@ public partial class IntegrationReconciler
     /// </summary>
     public async Task<string?> ConflictAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct)
     {
-        if (IntegrationItems.TryParse(row.ItemsJson) is not { } items) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
+        if (IntegrationRegistry.Items(row) is not { } items) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         if (row.Status == IntegrationStatus.Blocked) return row.Reason ?? IntegrationStatus.Blocked;
         if (!row.Installed) return null;
         var (world, _) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);

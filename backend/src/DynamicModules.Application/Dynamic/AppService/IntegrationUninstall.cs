@@ -8,7 +8,7 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.AppService;
 
 /// <summary>
-/// 一個要卸除的整合（s2e §4.15）：它建立的欄位、事件、檢查、轉換、履約來源列，全部以 id 認（取自 ItemsJson）。
+/// 一個要卸除的整合（s2e §4.15）：它建立的欄位、事件、檢查、轉換、履約來源列，全部以 id 認（取自整合的登記）。
 /// 刪除預檢與 DELETE 用同一份（<see cref="AppDeleteInspector"/> 產生），執行時在交易內重算。
 /// </summary>
 public sealed record IntegrationUninstallSet(
@@ -35,9 +35,8 @@ public sealed class IntegrationUninstallPlanner(
             var owner = appList.FirstOrDefault(a => a.Id == row.AppId);
             if (owner is null) continue;
             // 宣告或登記項目讀不出來：無法判斷掛了什麼，整個刪除擋下並明說是宣告損壞（fail closed，不冒充「已有資料」）
-            var parsed = IntegrationItems.TryParse(row.ItemsJson);
-            var (decl, corrupt) = owner.Id == app.Id ? (null, false) : IntegrationDeclarations.TryFind(owner, row.Code);
-            if (parsed is not { } items || corrupt)
+            var read = IntegrationRegistry.Read(owner, row);
+            if (read.Items is not { } items || owner.Id != app.Id && read.Decl is null)
             {
                 blockers.Add(new(DeleteBlockerKind.IntegrationHistory, null, row.AppId,
                     messages.Get(requestLocale.Current, MessageText.IntegrationCorrupt, owner.NameI18n.Resolve(requestLocale.Current), row.Code)));
@@ -52,14 +51,8 @@ public sealed class IntegrationUninstallPlanner(
                 sets.Add(new IntegrationUninstallSet(row, [], own, [], new HashSet<long>(), await traceTotals.ListSourcesOfAsync(row.AppId, row.Code, ct)));
                 continue;
             }
-            // 宣告裡找不到這個整合：無法證明它沒掛在這個積木包上，照「掛著」處理（fail closed）
-            if (decl is not null && decl.With.All(w => w.Id != app.Key)) continue;
-            if (decl is null)
-            {
-                blockers.Add(new(DeleteBlockerKind.IntegrationHistory, null, row.AppId,
-                    messages.Get(requestLocale.Current, MessageText.IntegrationCorrupt, owner.NameI18n.Resolve(requestLocale.Current), row.Code)));
-                continue;
-            }
+            var decl = read.Decl!;
+            if (decl.With.All(w => w.Id != app.Key)) continue;
 
             var set = await SetOfAsync(row, items, ct);
             linked.UnionWith(items.Fields.Select(f => f.FieldId));

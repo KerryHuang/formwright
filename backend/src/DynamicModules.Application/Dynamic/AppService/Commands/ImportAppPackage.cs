@@ -58,8 +58,10 @@ public class ImportAppPackageHandler(
         if (package.Manifest.IsTemplate)
         {
             var opened = await apps.ListAsync(ct);
-            // 整合宣告讀不出來（#578）就不能確認它沒有把這個 id 當夥伴，先擋下
-            if (opened.FirstOrDefault(a => a.Key != id && IntegrationDeclarations.TryParse(a.IntegrationsJson) is null) is { } unreadable)
+            // 整合宣告不可信（#578，含有整合卻找不到它的宣告）就不能確認它沒有把這個 id 當夥伴，先擋下
+            var rows = await apps.ListIntegrationsAsync(ct);
+            if (opened.FirstOrDefault(a => a.Key != id && (IntegrationRegistry.Declarations(a) is null
+                    || rows.Any(r => r.AppId == a.Id && IntegrationRegistry.Read(a, r).Decl is null))) is { } unreadable)
                 return ServiceResult.Invalid(new Dictionary<string, MessageRef[]>
                     { ["package"] = [MessageRef.Of(MessageText.AppImportPartnerUnreadable, id, unreadable.NameI18n)] });
             var dependents = known.Where(k => k.Package.Manifest.Id != id
@@ -68,7 +70,7 @@ public class ImportAppPackageHandler(
                 .Select(k => k.Package.Manifest.Id)
                 .Concat(opened.Where(a => a.Key != id
                         && (a.Requires.Apps.Any(r => r.Id == id)
-                            || IntegrationDeclarations.TryParse(a.IntegrationsJson)!.Any(d => d.With.Any(w => w.Id == id))))
+                            || IntegrationRegistry.Declarations(a)!.Any(d => d.With.Any(w => w.Id == id))))
                     .Select(a => a.Key))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
             if (dependents.Count > 0)

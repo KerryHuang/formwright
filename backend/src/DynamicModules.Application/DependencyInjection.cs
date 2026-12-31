@@ -134,6 +134,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.EventService.Amend.AmendNotifier>();
         services.AddScoped<Dynamic.EventService.Amend.AmendReconciler>();
         services.AddScoped<Dynamic.EventService.CatchUp.CatchUpPlanner>();
+        services.AddScoped<Dynamic.AppService.Integrations.IntegrationEventGate>();
         services.AddScoped<Dynamic.EventService.Manual.RecordActionPlanner>();
         services.AddScoped<Dynamic.AmendService.AmendRequestContext>();
         services.AddScoped<Dynamic.AmendService.AmendmentScope>();

@@ -70,7 +70,7 @@ public sealed class TraceTotalActivity(IAppRepository apps, IntegrationReconcile
             }
             var row = rows.FirstOrDefault(r => r.AppId == group.Key.AppId && r.Code == group.Key.IntegrationCode);
             if (row is null) continue;
-            var unreadable = appList.FirstOrDefault(a => a.Id == row.AppId) is { } owner && IntegrationDeclarations.Damage(owner, row) is not null;
+            var unreadable = appList.FirstOrDefault(a => a.Id == row.AppId) is { } owner && IntegrationRegistry.Damage(owner, row) is not null;
             if (unreadable || await reconciler.IsRunningAsync(row, appList, ct)) result.AddRange(group);
         }
         return result;

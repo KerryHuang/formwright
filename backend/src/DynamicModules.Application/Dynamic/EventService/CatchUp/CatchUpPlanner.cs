@@ -37,11 +37,11 @@ public class CatchUpPlanner(
     private async Task<CatchUpTarget?> TargetOfAsync(ModuleEvent ev, CancellationToken ct)
     {
         _rows ??= await apps.ListIntegrationsAsync(ct);
-        var row = _rows.FirstOrDefault(r => r.Installed && IntegrationItems.TryParse(r.ItemsJson)?.Events.Contains(ev.Key) == true);   // 登記讀不出來就不能補（#578）
+        var row = _rows.FirstOrDefault(r => r.Installed && IntegrationRegistry.Items(r)?.Events.Contains(ev.Key) == true);
         if (row is null) return null;
         _apps ??= await apps.ListAsync(ct);
         var owner = _apps.First(a => a.Id == row.AppId);
-        return IntegrationDeclarations.TryFind(owner, row.Code).Decl is { } decl ? new CatchUpTarget(ev, owner, row, decl, _apps) : null;
+        return IntegrationRegistry.Read(owner, row) is { Decl: { } decl, Items: not null } ? new CatchUpTarget(ev, owner, row, decl, _apps) : null;   // 不可信就不能補（#578）
     }
 
     /// <summary>來源模組上所有可補連動的整合事件。</summary>
@@ -73,7 +73,7 @@ public class CatchUpPlanner(
         }
 
         // (d) 有未刪除記錄以同一整合任一 reverse 效果的 ofRecord 欄位指向它
-        if (IntegrationItems.TryParse(t.Row.ItemsJson) is not { } items) return MessageRef.Of(MessageText.CatchUpReasonInactive);
+        if (IntegrationRegistry.Items(t.Row) is not { } items) return MessageRef.Of(MessageText.CatchUpReasonInactive);
         foreach (var key in items.Events)
             if (await events.GetByKeyAsync(key, ct) is { } other)
                 foreach (var fx in other.Definition.Effects.Where(x => x is { Kind: "reverse", OfRecordFieldId: not null }))

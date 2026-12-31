@@ -276,14 +276,14 @@ public sealed class DemoStructure(
     }
 
     /// <summary>
-    /// 整合欄位不在套件的 id 對照裡（夥伴應用程式開啟後才建），所以從整合的 ItemsJson 取欄位 id，補進 FieldKeys，
+    /// 整合欄位不在套件的 id 對照裡（夥伴應用程式開啟後才建），所以從整合的登記取欄位 id，補進 FieldKeys，
     /// 讓情境可以用 ctx.Values("workorder", ("order", ...)) 一樣的寫法填值（生產的工令來源訂單；品質管理的品質異常工令、訂單）。
     /// </summary>
     private async Task<TemplateIdMap> WithIntegrationFieldsAsync(string appId, TemplateIdMap ids, CancellationToken ct)
     {
         var app = (await apps.GetByKeyAsync(appId, ct))!;
         var items = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id)
-            .SelectMany(r => (AppService.Integrations.IntegrationItems.TryParse(r.ItemsJson)
+            .SelectMany(r => (AppService.Integrations.IntegrationRegistry.Items(r)
                 ?? throw new InvalidOperationException($"示範資料：{appId} 的整合 {r.Code} 登記讀不出來")).Fields).ToList();
         var keys = ids.FieldKeys.ToDictionary(x => x.Key, x => x.Value);
         foreach (var item in items)

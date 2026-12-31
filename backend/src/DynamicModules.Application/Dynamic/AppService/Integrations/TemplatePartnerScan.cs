@@ -56,10 +56,9 @@ public sealed class TemplatePartnerScan(IAppRepository apps)
         foreach (var row in rows)
         {
             var owner = appList.FirstOrDefault(a => a.Id == row.AppId);
-            if (owner is null || IntegrationDeclarations.TryFind(owner, row.Code).Decl is not { } decl   // 宣告讀不出來：入口守衛會擋下寫入（#578）
+            if (owner is null || IntegrationRegistry.Read(owner, row) is not { Decl: { } decl, Items: var items }   // 宣告不可信：入口守衛會擋下寫入（#578）
                 || IntegrationReconciler.TemplatePartner(decl, appList) is null) continue;
-            // 登記讀不出來就照宣告的代號濾，夥伴是範本時一樣不執行
-            var items = IntegrationItems.TryParse(row.ItemsJson);
+            // 登記不可信就照宣告的代號濾，夥伴是範本時一樣不執行
             eventKeys.UnionWith(items?.Events ?? decl.Events.Select(e => e.Code));
             checkKeys.UnionWith(items?.Checks ?? decl.Checks.Select(c => c.Code));
         }

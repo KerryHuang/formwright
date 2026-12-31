@@ -105,7 +105,7 @@ public class GetEventsHandler(IEventRepository events, IModuleRepository modules
         return ServiceResult.Success(request.Key is not null ? items[0] : (IReadOnlyList<EventResponse>)items);
     }
 
-    /// <summary>已安裝整合建立的事件 → 擁有者積木包名稱（取自整合的 ItemsJson）。</summary>
+    /// <summary>已安裝整合建立的事件 → 擁有者積木包名稱（取自整合的登記）。</summary>
     private async Task<Dictionary<string, DynamicModules.Domain.ValueObjects.I18nText>> IntegrationOwnersAsync(CancellationToken ct)
     {
         var map = new Dictionary<string, DynamicModules.Domain.ValueObjects.I18nText>(StringComparer.Ordinal);
@@ -113,9 +113,9 @@ public class GetEventsHandler(IEventRepository events, IModuleRepository modules
         foreach (var row in await apps.ListIntegrationsAsync(ct))
         {
             if (!row.Installed || appList.FirstOrDefault(a => a.Id == row.AppId) is not { } owner) continue;
-            // 登記讀不出來時照宣告的代號標（#578）；兩者都讀不出來就不標，積木包頁會列出這個整合讀不出來
-            foreach (var key in AppService.Integrations.IntegrationItems.TryParse(row.ItemsJson)?.Events
-                                ?? AppService.Integrations.IntegrationDeclarations.TryFind(owner, row.Code).Decl?.Events.Select(e => e.Code).ToList() ?? [])
+            // 登記不可信時照宣告的代號標（#578）；兩者都不可信就不標，積木包頁會列出這個整合讀不出來
+            var read = AppService.Integrations.IntegrationRegistry.Read(owner, row);
+            foreach (var key in read.Items?.Events ?? read.Decl?.Events.Select(e => e.Code).ToList() ?? [])
                 map.TryAdd(key, owner.NameI18n);
         }
         return map;

@@ -35,11 +35,11 @@ public sealed class AppResponseBuilder(
         if (rows.Count > 0)
         {
             List<App>? appList = null;
-            var declared = Integrations.IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? [];
+            var declared = Integrations.IntegrationRegistry.Declarations(app) ?? [];
             foreach (var d in declared.Where(d => rows.ContainsKey(d.Code)))
             {
                 var row = rows[d.Code];
-                if (Integrations.IntegrationDeclarations.Damage(app, row) is { } damage)
+                if (Integrations.IntegrationRegistry.Damage(app, row) is { } damage)
                 {
                     integrations.Add(Unreadable(row, d.Name, damage, d));
                     continue;
@@ -72,7 +72,7 @@ public sealed class AppResponseBuilder(
     private async Task<List<EventService.CatchUp.CatchUpOption>> CatchUpAsync(AppIntegration row, CancellationToken ct)
     {
         var options = new List<EventService.CatchUp.CatchUpOption>();
-        foreach (var key in Integrations.IntegrationItems.TryParse(row.ItemsJson)?.Events ?? [])
+        foreach (var key in Integrations.IntegrationRegistry.Items(row)?.Events ?? [])
             if (await events.GetByKeyAsync(key, ct) is { Definition.CatchUp: not null } ev)
                 options.Add(new EventService.CatchUp.CatchUpOption(ev.Key, ev.NameI18n));
         return options;

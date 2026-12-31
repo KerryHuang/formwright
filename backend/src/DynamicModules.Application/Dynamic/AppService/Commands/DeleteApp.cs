@@ -179,7 +179,7 @@ public class DeleteAppHandler(
             if (rows.FirstOrDefault(r => r.AppId == set.Row.AppId && r.Code == set.Row.Code) is { } row)
             {
                 row.Installed = false;
-                row.ItemsJson = Integrations.IntegrationItems.Empty.ToJson();
+                Integrations.IntegrationRegistry.Save(row, Integrations.IntegrationItems.Empty);
                 row.Status = Integrations.IntegrationStatus.Waiting;
                 row.Reason = null;
             }

@@ -15,7 +15,7 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 public partial class IntegrationReconciler
 {
     /// <summary>
-    /// 升級已安裝過的整合（T40）：把安裝出來的項目改成新宣告，新建的每一項登記進 ItemsJson，宣告拿掉的項目只取消登記、不刪。
+    /// 升級已安裝過的整合（T40）：把安裝出來的項目改成新宣告，新建的每一項登記進整合的登記，宣告拿掉的項目只取消登記、不刪。
     /// 不改整合的開關：整合目前沒在跑（停用）時，新事件與新檢查建成停用並記進 suspendedActive，恢復時照常打開；
     /// 夥伴不在（暫停）時新事件、新檢查先不建，恢復時由調和照新宣告補建並登記。
     /// 回 null 代表成功，否則是失敗原因（呼叫端回 400、整批回滾）。不調和（T52）。
@@ -26,9 +26,9 @@ public partial class IntegrationReconciler
     public async Task<string?> UpgradeInstalledAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct,
         bool dryRun = false, IReadOnlyDictionary<string, long>? groups = null)
     {
-        var previous = IntegrationDeclarations.TryFind(owner, decl.Code).Decl;
+        var previous = IntegrationRegistry.Declaration(owner, decl.Code);
         if (previous is null) return MessageText.Get(null, MessageText.IntegrationDeclarationUnreadable);
-        if (IntegrationItems.TryParse(row.ItemsJson) is not { } old) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
+        if (IntegrationRegistry.Items(row) is not { } old) return MessageText.Get(null, MessageText.IntegrationItemsUnreadable);
         var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, Permissions, ct);
         if (world is null) return $"unbound: {problem}";
         var mapped = new Dictionary<string, long>(world.GroupIds, StringComparer.Ordinal);
@@ -36,6 +36,7 @@ public partial class IntegrationReconciler
         var running = row.Status is IntegrationStatus.Active or IntegrationStatus.Held;
         // 夥伴不在（暫停中）：新事件、新檢查的目標可能是停用的夥伴模組，建不起來；不建、不登記，恢復時調和照新宣告補建
         var (present, _) = await PartnersAsync(decl, appList, ct);
+        if (!present && !dryRun) _awaitingPartner.Add((owner.Id, decl.Code));
         var next = IntegrationItems.Empty;
         var suspended = new IntegrationSuspendedItems(new List<string>(old.SuspendedActive?.Events ?? []), new List<string>(old.SuspendedActive?.Checks ?? []),
             new List<string>(old.SuspendedActive?.Conversions ?? []));
@@ -171,10 +172,10 @@ public partial class IntegrationReconciler
         if (retired.Events.Count + retired.Checks.Count + retired.Conversions.Count > 0) await SetActiveAsync(retired, decl, false, ct);
         suspended = new IntegrationSuspendedItems(suspended.Events.Where(next.Events.Contains).Distinct().ToList(),
             suspended.Checks.Where(next.Checks.Contains).Distinct().ToList(), suspended.Conversions.Where(next.Conversions.Contains).Distinct().ToList());
-        row.ItemsJson = (next with
+        IntegrationRegistry.Save(row, next with
         {
             SuspendedActive = old.SuspendedActive is null && suspended.Events.Count + suspended.Checks.Count + suspended.Conversions.Count == 0 ? null : suspended
-        }).ToJson();
+        });
         await uow.CommitAsync(ct);
         return null;
     }

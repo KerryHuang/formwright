@@ -12,7 +12,7 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 /// 整合入口守衛（設計 §5.8）：在事件選取之前，依「保存的整合宣告」（不是當下仍存在的事件）判斷這次寫入會不會觸發整合的項目，
 /// 再依整合當下推導的狀態決定放行或 409，避免連動被靜默略過：關閉夥伴後取消已扣庫存的出貨、整合欄位被停用後新出貨照常出貨。
 /// 沒有已安裝的整合時只多一次小查詢。
-/// 整合的宣告或登記讀不出來（#578）：可能觸發它的寫入一律 409，不看整合開沒開、夥伴在不在，分不出會漏掉什麼就不放行。
+/// 整合的宣告或登記不可信（#578，<see cref="IntegrationRegistry.Read"/>）：可能觸發它的寫入一律 409，不看整合開沒開、夥伴在不在，分不出會漏掉什麼就不放行。
 /// </summary>
 public class IntegrationGuardStage(
     IWriteJournal journal, IAppRepository apps, IModuleRepository modules, IEventFactRepository facts, IntegrationReconciler reconciler,
@@ -37,18 +37,18 @@ public class IntegrationGuardStage(
         foreach (var row in rows)
         {
             var owner = appList.First(a => a.Id == row.AppId);
-            var items = IntegrationItems.TryParse(row.ItemsJson);
-            if (IntegrationDeclarations.TryFind(owner, row.Code).Decl is not { } decl)
+            var (declared, items) = IntegrationRegistry.Read(owner, row);
+            if (declared is not { } decl)
             {
                 var sources = await PossibleSourcesAsync(items, appList, ct);
-                if (entries.Any(e => sources.Contains(e.ModuleId))) return ServiceResult.Conflict(IntegrationDeclarations.Unreadable(owner, row));
+                if (entries.Any(e => sources.Contains(e.ModuleId))) return ServiceResult.Conflict(IntegrationRegistry.Unreadable(owner, row));
                 continue;
             }
             // 夥伴是範本：整合一律等待、不連動，擁有者的來源單據照常寫入（範本套件設計 §7.5「不進 Held」）
             if (IntegrationReconciler.TemplatePartner(decl, appList) is not null) continue;
             var (forward, reverse, linked) = await TriggeredAsync(owner, items, decl, entries, appList, ct);
             if (!forward && !reverse) continue;
-            if (items is null) return ServiceResult.Conflict(IntegrationDeclarations.Unreadable(owner, row));
+            if (items is null) return ServiceResult.Conflict(IntegrationRegistry.Unreadable(owner, row));
 
             var (target, missing) = await reconciler.CurrentTargetAsync(owner, row, decl, appList, ct);
             // 宣告了 blockWhenSet：整合沒在運作而這次正向連動需要它時擋下，否則這筆單據過了、另一邊永遠漏記

@@ -42,8 +42,9 @@ public class ConvertRecordHandler(
     {
         var conversion = await conversions.GetByKeyAsync(request.ConversionKey, ct);
         if (conversion is not { Active: true }) return ServiceResult.NotFound(NotFound);
-        // 整合轉換另要整合此刻在運作（TD-02），否則和不存在相同；整合讀不出來時明說（#578）
-        if (await integrationGate.RejectAsync(conversion, ct) is { } rejected) return rejected;
+        // 整合轉換另要整合此刻在運作（TD-02），否則和不存在相同；整合讀不出來的說明帶積木包名稱與整合代號，授權都過了才回（#578）
+        var rejected = await integrationGate.RejectAsync(conversion, ct);
+        if (rejected is { IsConflict: false }) return rejected;
         // 看不到這筆、或它不屬於這個轉換的來源模組，一律和不存在相同（#15），不能拿轉換代碼探測 id 屬於哪個模組
         if (await RecordReadGate.ReadForWriteAsync(request.SourceId, records, modules, guard, ct) is not { } seen
             || seen.Record.ModuleId != conversion.SourceModuleId) return RecordReadGate.NotFound();
@@ -63,6 +64,7 @@ public class ConvertRecordHandler(
         // 先確認使用者有目標模組的新增權限，免得白白搶鎖；排在來源狀態之前，記錄頁的原因同一個順序（vg1 設計 §7.6）
         var addAccess = await guard.AuthorizeAsync(target, PermissionAction.Add, ct);
         if (addAccess.Permissions is not { } addPerms) return addAccess.Denied!;
+        if (rejected is not null) return rejected;
 
         if (!stateAllows && SourceStateVisible(source, perms))
             return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, SourceStateMessage);

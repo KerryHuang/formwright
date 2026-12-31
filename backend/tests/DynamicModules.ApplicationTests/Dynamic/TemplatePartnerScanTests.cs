@@ -71,7 +71,14 @@ public class TemplatePartnerScanTests : EffectsTestBase
             .IsCreated.Should().BeTrue();
 
         var owner = NewApp($"{p}-owner", AppKind.App);
-        owner.IntegrationsJson = """[{"code":"link","name":{"zh-TW":"串接"},"with":[{"id":"partner","modules":["item"]}]}]""";
+        // 宣告要和登記對得起來，否則整合算損壞（#578）；代號在積木包內的寫法，實際的事件與檢查上面已經建好
+        owner.IntegrationsJson = $$$"""
+            [{"code":"link","name":{"zh-TW":"串接"},"with":[{"id":"partner","modules":["item"]}],
+              "events":[{"code":"{{{p}}}-ev","name":{"zh-TW":"建單"},"active":true,"source":"move","trigger":{"on":"create"},
+                "effects":[{"code":"x","kind":"create","target":"doc","set":[{"to":"doc.memo","const":"m"}]}]}],
+              "checks":[{"code":"{{{p}}}-min","name":{"zh-TW":"min"},"active":true,"module":"move","groupBy":["move.item"],"function":"sum","field":"move.qty",
+                "assert":{"op":"gte","limit":{"const":0}},"message":{"zh-TW":"不足"}}]}]
+            """;
         Db.Context.Set<App>().AddRange(owner, NewApp("partner", AppKind.Template));
         await Db.Context.SaveChangesAsync();
         Db.Context.Set<AppIntegration>().Add(new AppIntegration

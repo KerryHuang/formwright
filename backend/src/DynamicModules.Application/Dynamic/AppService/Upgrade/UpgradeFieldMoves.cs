@@ -32,7 +32,7 @@ public sealed class UpgradeFieldMoves(
         List<App>? appList = null;
         foreach (var row in rows.Where(r => r.AppId == app.Id && r.Installed && applicable.Contains($"integration:{r.Code}")))
         {
-            if (n.Integrations.FirstOrDefault(d => d.Code == row.Code) is not { } next || IntegrationItems.TryParse(row.ItemsJson) is not { } registered) continue;
+            if (n.Integrations.FirstOrDefault(d => d.Code == row.Code) is not { } next || IntegrationRegistry.Items(row) is not { } registered) continue;
             foreach (var f in registered.Fields.Where(f => !next.Fields.Any(x => x.Module == f.Module && x.Code == f.Code)))
             {
                 if (n.Integrations.FirstOrDefault(d => d.Fields.Any(x => x.Module == f.Module && x.Code == f.Code)) is not { } target
@@ -57,7 +57,7 @@ public sealed class UpgradeFieldMoves(
         if (moves.Count == 0) return [];
         var rows = await apps.ListIntegrationsAsync(ct);
         long? Registered(Move m, string code) => rows.FirstOrDefault(r => r.AppId == m.AppId && r.Code == code) is { } row
-            ? IntegrationItems.TryParse(row.ItemsJson)?.Fields.FirstOrDefault(f => f.Module == m.Module && f.Code == m.Code)?.FieldId : null;
+            ? IntegrationRegistry.Items(row)?.Fields.FirstOrDefault(f => f.Module == m.Module && f.Code == m.Code)?.FieldId : null;
         var done = new List<UpgradeImpact>();
         foreach (var m in moves.Where(m => Registered(m, m.From) is null))
         {
@@ -84,11 +84,11 @@ public sealed class UpgradeFieldMoves(
     {
         var owners = rows.Select(r => appList.First(a => a.Id == r.AppId)).ToList();
         var latest = rows.Select((r, i) => r.AppId == app.Id && applicable.Contains($"integration:{r.Code}")
-            ? n.Integrations.FirstOrDefault(d => d.Code == r.Code) : IntegrationDeclarations.TryFind(owners[i], r.Code).Decl).ToList();
+            ? n.Integrations.FirstOrDefault(d => d.Code == r.Code) : IntegrationRegistry.Declaration(owners[i], r.Code)).ToList();
         var borrowed = IntegrationOrder.BorrowedFields(rows.Select((_, i) => new IntegrationOrder.Node(owners[i].Key, latest[i])).ToList());
         var found = new List<Reader>();
         for (var i = 0; i < rows.Count; i++)
-            if (rows[i].Installed && borrowed[i].Any(b => b.Symbol == symbol) && IntegrationDeclarations.TryFind(owners[i], rows[i].Code).Decl is { } decl)
+            if (rows[i].Installed && borrowed[i].Any(b => b.Symbol == symbol) && IntegrationRegistry.Declaration(owners[i], rows[i].Code) is { } decl)
                 foreach (var item in await integrations.ReadersAsync(owners[i], rows[i], decl, symbol, appList, ct))
                     if (await CurrentAsync(item, ct) is { } now) found.Add(new Reader(rows[i].AppId, rows[i].Code, item, now));
         return found;

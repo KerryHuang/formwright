@@ -30,6 +30,9 @@ public partial class IntegrationReconciler(
     /// </summary>
     public const string ConversionInUsePrefix = "conversionInUse:";
 
+    /// <summary>這次升級時夥伴不在、新項目留到恢復才建的整合：接著的調和之前，狀態還是運作中而登記少了它們。</summary>
+    private readonly HashSet<(long AppId, string Code)> _awaitingPartner = [];
+
     private IPermissionRepository Permissions => services.GetRequiredService<IPermissionRepository>();
 
     /// <summary>調和全部整合；<paramref name="only"/> 指定時只調和那一個；<paramref name="retry"/> 為真時缺的項目補建（管理員確認過）。回傳要給使用者看的警告。</summary>
@@ -61,7 +64,7 @@ public partial class IntegrationReconciler(
     public static List<(long AppId, string Code)> Order(IReadOnlyList<App> appList, IReadOnlyList<(long AppId, string Code)> keys)
     {
         var byId = appList.ToDictionary(a => a.Id);
-        return Order(keys, k => new IntegrationOrder.Node(byId[k.AppId].Key, IntegrationDeclarations.TryFind(byId[k.AppId], k.Code).Decl));
+        return Order(keys, k => new IntegrationOrder.Node(byId[k.AppId].Key, IntegrationRegistry.Declaration(byId[k.AppId], k.Code)));
     }
 
     /// <summary>同一套順序，宣告由呼叫端給（升級套用整合項目時要看新版宣告，還沒寫進應用程式）。</summary>
@@ -81,9 +84,11 @@ public partial class IntegrationReconciler(
         var appList = await apps.ListAsync(ct);
         var owner = appList.First(a => a.Id == appId);
         // 宣告或登記讀不出來（#578）：標受阻、寫原因，登記原封不動（不猜、不重建），由入口守衛擋下會觸發它的寫入
-        if (IntegrationDeclarations.TryFind(owner, code).Decl is not { } decl || IntegrationItems.TryParse(row.ItemsJson) is not { } items)
+        // 剛升級、夥伴不在而還沒補建新項目的，登記少了它們是正常的，只看兩份各自完不完整
+        var read = _awaitingPartner.Contains((appId, code)) ? new(IntegrationRegistry.Declaration(owner, code), IntegrationRegistry.Items(row)) : IntegrationRegistry.Read(owner, row);
+        if (read is not { Decl: { } decl, Items: { } items })
         {
-            var reason = MessageText.Get(null, IntegrationDeclarations.Damage(owner, row)!);
+            var reason = MessageText.Get(null, read.Damage!);
             var told = row.Status == IntegrationStatus.Blocked && row.Reason == reason && !retry;
             row.Status = IntegrationStatus.Blocked;
             row.Reason = reason;
@@ -124,7 +129,7 @@ public partial class IntegrationReconciler(
                 {
                     if (await InSavepointAsync(appId, decl, kept => RewireWhileHeldAsync(owner, row, decl, pending, appList, kept, ct), warnings, ct) is { } stuck) return stuck;
                     row = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == appId && r.Code == code);
-                    items = IntegrationItems.TryParse(row.ItemsJson) ?? items;   // 剛由 NoteRewireAsync 寫回，讀得出來
+                    items = IntegrationRegistry.Items(row) ?? items;   // 剛由 NoteRewireAsync 寫回，讀得出來
                 }
                 if (await ActivateHeldAsync(row, items, decl, ct) is { } blocked) return blocked;
                 return await SetStatusAsync(row, IntegrationStatus.Held, $"held: 夥伴 {partners.Missing} 不在，來源寫入會被擋", previous, decl, ct);
@@ -184,8 +189,7 @@ public partial class IntegrationReconciler(
     public async Task<bool> IsRunningAsync(AppIntegration row, List<App> appList, CancellationToken ct)
     {
         var owner = appList.FirstOrDefault(a => a.Id == row.AppId);
-        if (owner is null || IntegrationDeclarations.TryFind(owner, row.Code).Decl is not { } decl
-            || IntegrationItems.TryParse(row.ItemsJson) is null) return false;
+        if (owner is null || IntegrationRegistry.Read(owner, row) is not { Decl: { } decl, Items: not null }) return false;
         if (row.Status == IntegrationStatus.Blocked || TemplatePartner(decl, appList) is not null) return false;
         return (await CurrentTargetAsync(owner, row, decl, appList, ct)).Target == IntegrationTarget.Run;
     }

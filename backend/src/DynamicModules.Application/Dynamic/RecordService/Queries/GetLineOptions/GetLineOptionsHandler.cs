@@ -48,6 +48,17 @@ public class GetLineOptionsHandler(
     ConversionLedger ledger, TraceService.FulfillsOffset fulfills, ConversionSourcesVisibility visibility)
     : IRequestHandler<GetLineOptionsRequest, ServiceResult>
 {
+    /// <summary>
+    /// 登記不可信時，這個欄位會不會是它建的：安裝過、欄位在擁有者的模組上而且不是積木包自己的欄位；宣告可信就再看它有沒有在這個模組宣告可手選的欄位。
+    /// </summary>
+    private async Task<bool> MayOwnAsync(App owner, AppIntegration row, Module module, Field field, CancellationToken ct)
+    {
+        if (!row.Installed || owner.Modules.FirstOrDefault(m => m.ModuleId == module.Id) is not { } member
+            || IntegrationRegistry.Read(owner, row) is not { Items: null, Decl: var decl }) return false;
+        if (decl is not null && !decl.Fields.Any(f => f.Module == member.Code && f.Config.ValueKind == System.Text.Json.JsonValueKind.Object && f.Config.TryGetProperty("linePick", out _))) return false;
+        return !(await apps.GetBindingsAsync(owner.Id, ct)).Fields.Values.Contains(field.Id);
+    }
+
     public async Task<ServiceResult> Handle(GetLineOptionsRequest request, CancellationToken ct)
     {
         var module = await modules.GetByFieldIdAsync(request.FieldId, ct);
@@ -58,14 +69,14 @@ public class GetLineOptionsHandler(
         // 整合讀不出來（#578）：這個欄位是它的、或分不出是不是它的，授權檢查之後明確拒絕
         List<App>? appList = null;
         MessageRef? unreadable = null;
-        foreach (var row in await apps.ListIntegrationsAsync(ct))
+        var rows = await apps.ListIntegrationsAsync(ct);
+        var registrants = rows.Where(r => IntegrationRegistry.Items(r)?.Fields.Any(f => f.FieldId == field.Id) == true).ToList();
+        foreach (var row in registrants.Count > 0 ? registrants : rows)
         {
-            var registered = IntegrationItems.TryParse(row.ItemsJson);
-            if (registered is not null && registered.Fields.All(f => f.FieldId != field.Id)) continue;
             var owner = (appList ??= await apps.ListAsync(ct)).FirstOrDefault(a => a.Id == row.AppId);
-            if (registered is null && (owner is null || owner.Modules.All(m => m.ModuleId != module.Id)
-                                  || (await apps.GetBindingsAsync(owner.Id, ct)).Fields.Values.Contains(field.Id))) continue;
-            if (owner is not null && IntegrationDeclarations.Damage(owner, row) is not null) unreadable = IntegrationDeclarations.Unreadable(owner, row);
+            // 沒有整合登記它：只有登記不可信的整合可能是擁有者
+            if (registrants.Count == 0 && (owner is null || !await MayOwnAsync(owner, row, module, field, ct))) continue;
+            if (owner is not null && IntegrationRegistry.Damage(owner, row) is not null) unreadable = IntegrationRegistry.Unreadable(owner, row);
             else if (row.Status != IntegrationStatus.Active || !await reconciler.IsRunningAsync(row, appList, ct)) return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
         }
 
