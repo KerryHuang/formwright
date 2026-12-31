@@ -32,18 +32,19 @@ public partial class ReportRunner
     // ---- 組格子 ----
 
     /// <summary>每筆記錄、每個被引用的欄位都有一格，缺值是 empty；計算器的分母與條件判斷都靠它。</summary>
+    /// <param name="detailAccess">參照目標是明細或子表時的逐層授權：匯出時已含列印匯出的範圍，標題解析與條件判斷才和帶出欄位一致。</param>
     private async Task<Dictionary<long, Dictionary<string, ReportCell>>> BuildCellsAsync(
-        Side side, IReadOnlyList<Record> rows, IEnumerable<Bound> all, RunContext ctx, CancellationToken ct)
+        Side side, IReadOnlyList<Record> rows, IEnumerable<Bound> all, RunContext ctx, Func<Module, Task<DetailAccess?>> detailAccess, CancellationToken ct)
     {
         var bounds = all.Where(b => b.Source == side).ToList();
         var parsed = rows.Select(r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson))).ToList();
         var refs = bounds.Any(b => b.Via is null && b.Field.Type == FieldType.Reference)
-            ? await resolver.ResolveAsync(side.Module, side.Perms!, rows, ct)
+            ? await resolver.ResolveAsync(side.Module, side.Perms!, rows, detailAccess, ct)
             : new Dictionary<long, Dictionary<string, ReferenceInfo>>();
 
         var viaLookups = new Dictionary<long, ViaLookup>();
         foreach (var g in bounds.Where(b => b.Via is not null).GroupBy(b => b.Via!.Id))
-            viaLookups[g.Key] = await LoadViaAsync(g.ToList(), parsed.Select(p => p.Values), ct);
+            viaLookups[g.Key] = await LoadViaAsync(g.ToList(), parsed.Select(p => p.Values), detailAccess, ct);
 
         var result = new Dictionary<long, Dictionary<string, ReportCell>>(rows.Count);
         foreach (var (record, values) in parsed)
@@ -109,7 +110,8 @@ public partial class ReportRunner
         new HashSet<long>());
 
     private async Task<ViaLookup> LoadViaAsync(
-        IReadOnlyList<Bound> group, IEnumerable<Dictionary<string, JsonElement?>> sourceValues, CancellationToken ct)
+        IReadOnlyList<Bound> group, IEnumerable<Dictionary<string, JsonElement?>> sourceValues,
+        Func<Module, Task<DetailAccess?>> detailAccess, CancellationToken ct)
     {
         var target = group[0].Target!;
         if (target.Perms is null) return NoVia;
@@ -127,7 +129,7 @@ public partial class ReportRunner
         var exists = target.Exists ?? RecordScope.All;
         var outside = misses.Count == 0 ? new HashSet<long>() : await records.ListVisibleIdsAsync(target.Module.Id, misses, exists, ct);
         var refs = group.Any(b => b.Field.Type == FieldType.Reference)
-            ? await resolver.ResolveAsync(target.Module, target.Perms, found, ct)
+            ? await resolver.ResolveAsync(target.Module, target.Perms, found, detailAccess, ct)
             : new Dictionary<long, Dictionary<string, ReferenceInfo>>();
         return new ViaLookup(found.ToDictionary(r => r.Id, r => (r, RecordValueProcessor.Parse(r.ValuesJson))), refs, outside);
     }

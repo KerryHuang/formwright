@@ -200,9 +200,14 @@ public partial class ReportRunner(
             return await Of(PermissionAction.PrintExport) is { } print ? read.Within(print) : null;
         }
         // 明細或子表：授權取自根表頭，逐層都要讀得到（匯出時各層都含 PrintExport）；任一層不存在、停用或讀不到回 null
-        async Task<(DetailChain Chain, IReadOnlyList<EffectivePermissions> Layers)?> ReadableChainAsync(Module detail) =>
-            await DetailChain.OfAsync(detail, k => ActiveModuleAsync(k, ct)) is { } chain
-            && await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent)) is { } layers ? (chain, layers) : null;
+        // 每個明細模組一次執行只授權一次：條件檢查、帶出目標與格子的標題解析（BuildCellsAsync）用同一份
+        var chains = new Dictionary<string, DetailAccess?>();
+        async Task<DetailAccess?> ReadableChainAsync(Module detail)
+        {
+            if (chains.TryGetValue(detail.Key, out var known)) return known;
+            return chains[detail.Key] = await DetailChain.OfAsync(detail, k => ActiveModuleAsync(k, ct)) is { } chain
+                && await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent)) is { } layers ? new DetailAccess(chain, layers) : null;
+        }
         var mainPerms = await ReadableAsync(main);
         if (mainPerms is null) return Fail(Restricted, T(ReportText.NoModuleRead));
         var rollupSources = new Dictionary<long, Module?>();
@@ -216,7 +221,7 @@ public partial class ReportRunner(
             {
                 // 子模組是明細或子表：列要逐層連回未刪除的根表頭（#547）；欄位與列範圍取自同一次授權
                 var access = await ReadableChainAsync(child);
-                (childPerms, childScope) = (access?.Layers[^1], access?.Chain.RowsOf(access.Value.Layers));
+                (childPerms, childScope) = (access?.Perms, access?.Rows);
             }
             else childPerms = await ReadableAsync(child);
             if (childPerms is null) return Fail(Restricted, T(ReportText.NoChildRead));
@@ -236,7 +241,7 @@ public partial class ReportRunner(
             }
             targetSides[key] = await ReadableChainAsync(module) is not { } detail
                 ? new Side(module, null, rollupsOf)
-                : new Side(module, detail.Layers[^1], rollupsOf, detail.Chain.OnTarget(DetailChain.Combined(detail.Layers)), detail.Chain.OnTarget(RecordScope.All));
+                : new Side(module, detail.Perms, rollupsOf, detail.Chain.OnTarget(DetailChain.Combined(detail.Layers)), detail.Chain.OnTarget(RecordScope.All));
         }
 
         // 3. 欄位存在且啟用
@@ -325,10 +330,10 @@ public partial class ReportRunner(
         // 位數來源欄位只多組它的格子、不進 bound：看不到或不能用時只是不補零，不擋整張報表
         var sources = probe is null ? null : DecimalsSources(probe, bound, mainSide, childSide, targetSides, lc);
         var loaded = sources is null ? bound.Values.ToList() : [.. bound.Values.Concat(sources.Values.Where(b => !bound.ContainsKey(b.Key)))];
-        var mainCells = await BuildCellsAsync(mainSide, mainRows, loaded, ctx, ct);
+        var mainCells = await BuildCellsAsync(mainSide, mainRows, loaded, ctx, ReadableChainAsync, ct);
         var childCells = childSide is null
             ? new Dictionary<long, Dictionary<string, ReportCell>>()
-            : await BuildCellsAsync(childSide, childRows, loaded, ctx, ct);
+            : await BuildCellsAsync(childSide, childRows, loaded, ctx, ReadableChainAsync, ct);
 
         // 6. 條件先套主模組與其帶出欄位，再過濾子記錄（spec §6.2）；日期區間作用在主要日期欄位那一邊。
         // 條件是參數：列結構報表用同一份載入的資料，對每一列各組一次「報表條件加列條件」的列

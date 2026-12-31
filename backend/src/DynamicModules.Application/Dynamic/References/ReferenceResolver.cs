@@ -29,8 +29,18 @@ public class ReferenceResolver(
     /// <summary>鍵是 Record.Id，內層鍵是參照欄位 key；只含使用者看得到且有值的參照欄位。</summary>
     public Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
         Module module, EffectivePermissions perms, IReadOnlyList<Record> rows, CancellationToken ct) =>
-        ResolveCoreAsync(module, perms, rows, async (target, c) => (await guard.AuthorizeAsync(target, PermissionAction.Read, c)).Permissions,
-            async (parent, child, c) => (await guard.AuthorizeDetailAsync(parent, child, PermissionAction.Read, c)).Permissions, ct);
+        ResolveCoreAsync(module, perms, rows, ReadAsync, line => DetailChain.AuthorizedAsync(line, modules, guard, PermissionAction.Read, ct), null, ct);
+
+    /// <summary>
+    /// 同上，但目標是明細或子表的參照（不論關聯種類）用呼叫端逐層授權的結果，不在這裡重新以 Read 授權；回 null＝看不到。
+    /// 給範圍比讀取更窄的路徑（報表匯出要同時符合列印匯出，vg1 U3 第三輪）。沒有上層的一般參照照舊只看 Read。
+    /// </summary>
+    public Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
+        Module module, EffectivePermissions perms, IReadOnlyList<Record> rows, Func<Module, Task<DetailAccess?>> detailAccess, CancellationToken ct) =>
+        ResolveCoreAsync(module, perms, rows, ReadAsync, detailAccess, detailAccess, ct);
+
+    private async Task<EffectivePermissions?> ReadAsync(Module target, CancellationToken ct) =>
+        (await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions;
 
     /// <summary>
     /// 同上，但被參照模組的讀取權由呼叫端判斷（回 null＝沒有讀取權）：給不能用目前使用者判斷的路徑，
@@ -40,12 +50,14 @@ public class ReferenceResolver(
     public Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
         Module module, EffectivePermissions perms, IReadOnlyList<Record> rows,
         Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct) =>
-        ResolveCoreAsync(module, perms, rows, readAccess, null, ct);
+        ResolveCoreAsync(module, perms, rows, readAccess, null, null, ct);
 
+    /// <param name="lineAccess">明細追溯目標的逐層授權；null 時明細追溯一律 Restricted。</param>
+    /// <param name="plainDetailAccess">一般參照指向明細時的逐層授權；null 時照 <paramref name="readAccess"/>。</param>
     private async Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveCoreAsync(
         Module module, EffectivePermissions perms, IReadOnlyList<Record> rows,
         Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess,
-        Func<Module, Module, CancellationToken, Task<EffectivePermissions?>>? detailAccess, CancellationToken ct)
+        Func<Module, Task<DetailAccess?>>? lineAccess, Func<Module, Task<DetailAccess?>>? plainDetailAccess, CancellationToken ct)
     {
         var result = new Dictionary<long, Dictionary<string, ReferenceInfo>>();
         var fields = module.Blocks.SelectMany(b => b.Fields)
@@ -69,8 +81,8 @@ public class ReferenceResolver(
             var infos = group.Key.Target.Kind == ReferenceTarget.EntityKind
                 ? await ResolveEntityAsync(group.Key.Target.Key, keys, ct)
                 : group.Key.LineTrace
-                    ? await ResolveLineTraceAsync(group.Key.Target.Key, keys, readAccess, detailAccess, ct)
-                    : await ResolveModuleAsync(group.Key.Target.Key, keys, readAccess, ct);
+                    ? await ResolveLineTraceAsync(group.Key.Target.Key, keys, lineAccess, ct)
+                    : await ResolveModuleAsync(group.Key.Target.Key, keys, readAccess, plainDetailAccess, ct);
             foreach (var r in group)
             {
                 if (!result.TryGetValue(r.RecordId, out var map)) result[r.RecordId] = map = new();
@@ -96,18 +108,16 @@ public class ReferenceResolver(
     /// 列或它的表頭已刪除 → Missing。列與所有列的表頭各一次批次讀。來源是子表時表頭是上一層明細，授權與範圍取自根表頭（<see cref="DetailChain"/>）。
     /// </summary>
     private async Task<Dictionary<string, ReferenceInfo>> ResolveLineTraceAsync(string lineModuleKey, List<string> keys,
-        Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess,
-        Func<Module, Module, CancellationToken, Task<EffectivePermissions?>>? detailAccess, CancellationToken ct)
+        Func<Module, Task<DetailAccess?>>? lineAccess, CancellationToken ct)
     {
         var restricted = keys.ToDictionary(k => k, k => new ReferenceInfo(k, null, ReferenceInfo.Restricted));
-        if (detailAccess is null) return restricted;
+        if (lineAccess is null) return restricted;
         var lineModule = await modules.GetByKeyAsync(lineModuleKey, includeChildren: true, ct);
         if (!lineModule.IsReadable() || ModuleRelations.DetailFieldOf(lineModule!) is not { } parentField) return restricted;
         // 追溯列是子表時「表頭」是上一層明細，授權與範圍一律取自根表頭（#539 修正第三輪）：根表頭與其下每一層都要讀得到，
         // 範圍以各層交集經每一層的明細欄位逐層回到根表頭；任一層不存在或不可讀一律 restricted
-        if (await DetailChain.OfAsync(lineModule!, async k => await modules.GetByKeyAsync(k, includeChildren: true, ct) is { } m && m.IsReadable() ? m : null)
-                is not { } chain
-            || await chain.AuthorizeAsync(m => readAccess(m, ct), (parent, m) => detailAccess!(parent, m, ct)) is not { } layers) return restricted;
+        if (await lineAccess(lineModule!) is not { } access) return restricted;
+        var (chain, layers) = (access.Chain, access.Layers);
         var (headerModule, headerPerms, linePerms) = (chain.Layers[^2], layers[^2], layers[^1]);
         if (!headerModule.TitleVisibleTo(headerPerms) || !lineModule!.TitleVisibleTo(linePerms)) return restricted;
         var headerLayer = chain.Layers.Count - 2;
@@ -143,15 +153,18 @@ public class ReferenceResolver(
     }
 
     private async Task<Dictionary<string, ReferenceInfo>> ResolveModuleAsync(string moduleKey, List<string> keys,
-        Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct)
+        Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, Func<Module, Task<DetailAccess?>>? plainDetailAccess, CancellationToken ct)
     {
         var restricted = keys.ToDictionary(k => k, k => new ReferenceInfo(k, null, ReferenceInfo.Restricted));
         var target = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct);
         if (!target.IsReadable()) return restricted;
-        if (await readAccess(target, ct) is not { } perms || !target.TitleVisibleTo(perms)) return restricted;
+        var chained = plainDetailAccess is not null && ModuleRelations.IsDetail(target!);
+        var detail = chained ? await plainDetailAccess!(target!) : null;
+        if ((chained ? detail?.Perms : await readAccess(target!, ct)) is not { } perms || !target!.TitleVisibleTo(perms)) return restricted;
 
         var ids = keys.Select(k => long.TryParse(k, out var id) ? id : (long?)null).Where(i => i.HasValue).Select(i => i!.Value).ToList();
-        var (seen, outside) = await ReadInScopeAsync(target.Id, ids, perms.Records, ct);
+        var (seen, outside) = await ReadInScopeAsync(target.Id, ids, detail?.Chain.OnTarget(DetailChain.Combined(detail.Layers)) ?? perms.Records, ct,
+            detail?.Chain.OnTarget(RecordScope.All));
         return keys.ToDictionary(k => k, k =>
         {
             if (!long.TryParse(k, out var id)) return new ReferenceInfo(k, null, ReferenceInfo.Missing);
