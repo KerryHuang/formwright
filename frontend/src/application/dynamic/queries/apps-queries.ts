@@ -84,6 +84,8 @@ export function usePreviewOpenApp() {
 export function useOpenApp() {
   const qc = useQueryClient();
   return useMutation({
+    // 離線時照送、直接報錯，不排隊等連線：開啟對話框在做完之前不能關，排隊會讓人卡在裡面
+    networkMode: 'always',
     mutationFn: (v: { id: string; body: OpenAppBody }) => dynamicApi.openApp(v.id, v.body),
     onSuccess: () => invalidateAll(qc),
   });

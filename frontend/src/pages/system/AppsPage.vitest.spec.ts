@@ -1,4 +1,4 @@
-import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { onlineManager, QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import * as quasar from 'quasar';
@@ -349,6 +349,25 @@ describe('AppsPage', () => {
       finish({ ...app('a', 'Open'), approvalSubstitutions: two });
       await flushPromises();
       expect(q('open-done')).not.toBeNull();
+    });
+
+    it('離線時按開啟：直接報錯、對話框關得掉，恢復連線也不會補送', async () => {
+      api.previewOpenApp.mockResolvedValue(okPreview);
+      api.openApp.mockRejectedValue({ status: 0, code: 'network', message: 'x' });
+      await mountPage([pkg('a', null)], []);
+      const notify = vi.spyOn(mounted!.findComponent(AppsPage).vm.$q, 'notify');
+      await click('app-open');
+      onlineManager.setOnline(false);
+      try {
+        await click('open-confirm');
+        expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative' }));
+        expect(q('open-cancel')!.disabled).toBe(false);
+        await click('open-cancel');
+        expect(q('open-dialog')).toBeNull();
+        onlineManager.setOnline(true);
+        await flushPromises();
+        expect(api.openApp).toHaveBeenCalledTimes(1);
+      } finally { onlineManager.setOnline(true); }
     });
 
     it('AC-28 沒有頂替時照舊關閉並跳「已開啟」', async () => {
