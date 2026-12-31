@@ -27,6 +27,22 @@ const optionsOf = (w: Awaited<ReturnType<typeof mountTab>>) => w.findAllComponen
 
 afterEach(() => { vi.restoreAllMocks(); setLocaleInfos(BUILTIN_LOCALES); setLocaleSettings({ enabled: ['zh-TW', 'en-US', 'th', 'vi'] }); });
 
+describe('OpsChannelTab 儲存失敗', () => {
+  it('#601 欄位錯誤（400）：不重抓，填到一半的內容留著', async () => {
+    const w = await mountTab(channel('en-US', true));
+    vi.spyOn(dynamicApi, 'saveSmtpChannel').mockRejectedValue({ status: 400, errors: { toAddresses: ['格式不正確'] } });
+    const get = vi.mocked(dynamicApi.getSmtpChannel).mockResolvedValue({ ...channel('en-US', true), consecutiveFailures: 3 } as never);
+    get.mockClear();
+    const enabled = w.findAllComponents({ name: 'QToggle' })[0]!;
+    enabled.vm.$emit('update:modelValue', false);
+    await w.get('[data-testid="channel-save"]').trigger('click');
+    await flushPromises();
+    expect(get).not.toHaveBeenCalled();
+    expect(w.findAllComponents({ name: 'QToggle' })[0]!.props('modelValue')).toBe(false);
+    expect(w.text()).toContain('格式不正確');
+  });
+});
+
 describe('OpsChannelTab 信件語言', () => {
   it('只列啟用語系，出廠項顯示預設語系', async () => {
     setLocaleSettings({ enabled: ['zh-TW', 'en-US'] });

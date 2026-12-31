@@ -38,7 +38,17 @@ function useOpsMutation<V, R>(fn: (v: V) => Promise<R>, keys = OPS_KEYS, extra: 
   });
 }
 
-export const useUpdateHealthCheck = () => useOpsMutation((v: { code: string; body: HealthCheckUpdate }) => dynamicApi.updateHealthCheck(v.code, v.body));
+/** 設定表單的儲存：成功才重抓。表單以查詢結果當草稿，失敗也重抓會把使用者填到一半的內容換掉（#601）。 */
+function useSettingsMutation<V, R>(fn: (v: V) => Promise<R>, keys: string[], extra: Partial<typeof SECRET_MUTATION> = {}) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...extra,
+    mutationFn: fn,
+    onSuccess: () => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: [k] }))),
+  });
+}
+
+export const useUpdateHealthCheck = () => useSettingsMutation((v: { code: string; body: HealthCheckUpdate }) => dynamicApi.updateHealthCheck(v.code, v.body), OPS_KEYS);
 export const useRunHealthCheck = () => useOpsMutation((code: string) => dynamicApi.runHealthCheck(code), ['ops-overview', 'ops-health-checks', 'ops-health-results']);
 
 export function useIncidents(filter: MaybeRefOrGetter<IncidentFilter>) {
@@ -63,7 +73,7 @@ export const useResolveIncident = () =>
   useOpsMutation((v: { id: number; expectedStatus: string; note?: string }) => dynamicApi.resolveIncident(v.id, v.expectedStatus, v.note));
 
 export const useSmtpChannel = () => useQuery({ queryKey: ['ops-channel'], queryFn: dynamicApi.getSmtpChannel });
-export const useSaveSmtpChannel = () => useOpsMutation((b: SmtpChannelInput) => dynamicApi.saveSmtpChannel(b), ['ops-channel', 'ops-overview']);
+export const useSaveSmtpChannel = () => useSettingsMutation((b: SmtpChannelInput) => dynamicApi.saveSmtpChannel(b), ['ops-channel', 'ops-overview']);
 export const useTestSmtpChannel = () => useOpsMutation(() => dynamicApi.testSmtpChannel(), ['ops-channel', 'ops-overview']);
 
 export const useMailSettings = () => useQuery({ queryKey: ['mail-settings'], queryFn: dynamicApi.getMailSettings });
@@ -73,7 +83,7 @@ export const useMailSettings = () => useQuery({ queryKey: ['mail-settings'], que
  */
 export const useSaveMailSettings = () =>
   useSecretMutation((take: (b: Omit<MailSettingsInput, 'password'>) => Pick<MailSettingsInput, 'password'>) =>
-    useOpsMutation((b: Omit<MailSettingsInput, 'password'>) => dynamicApi.saveMailSettings({ ...b, ...take(b) }), ['mail-settings', 'ops-channel', 'ops-overview'], SECRET_MUTATION));
+    useSettingsMutation((b: Omit<MailSettingsInput, 'password'>) => dynamicApi.saveMailSettings({ ...b, ...take(b) }), ['mail-settings', 'ops-channel', 'ops-overview'], SECRET_MUTATION));
 export const useTestMailSettings = () => useOpsMutation(() => dynamicApi.testMailSettings(), []);
 
 export function useAudit(filter: MaybeRefOrGetter<AuditFilter>) {

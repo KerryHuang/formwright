@@ -75,6 +75,10 @@ public sealed class UpdateMailSettingsHandler(
         // 公開 Demo 人人是管理員，可以把主機設成任意位址、讓伺服器替他連內網或寄信（§17.2.6、O2-U10）
         if (auth.DemoLoginEnabled) return ServiceResult.Forbidden();
 
+        // 版本先比、欄位後驗（#601）：內容已被別人改過時先說這件事，不讓人改完欄位再送才知道。交易內（已拿到寫入鎖）才讀，讀到的就是最新的
+        var row = await settings.GetTrackedAsync(ct);
+        if (r.Version is not null && r.Version != MailSettingsVersion.Of(row)) return ServiceResult.Stale();
+
         var errors = new Dictionary<string, MessageRef[]>();
         void Error(string key, MessageRef m) => errors.TryAdd(key, [m]);
         var host = MailAddressRules.Blank(r.Host);
@@ -94,9 +98,6 @@ public sealed class UpdateMailSettingsHandler(
         if (r.Version is null) Error("version", MessageRef.Of(MessageText.Required));
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
-        // 交易內（已拿到寫入鎖）才讀，讀到的就是最新的
-        var row = await settings.GetTrackedAsync(ct);
-        if (r.Version != MailSettingsVersion.Of(row)) return ServiceResult.Stale();
         if (row is null)
         {
             row = new MailSettings();

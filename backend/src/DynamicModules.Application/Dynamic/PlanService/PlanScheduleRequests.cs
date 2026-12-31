@@ -60,11 +60,11 @@ public sealed class PlanSettingHandlers(
         if ((await catalog.DeclaredAsync(ct)).FirstOrDefault(p => p.Key == request.Key) is not { Decl: { } decl } found)
             return ServiceResult.NotFound(MessageRef.Of(MessageText.PlanNotFound));
         if (decl.Schedule is null) return ServiceResult.Conflict(MessageRef.Of(MessageText.PlanNotSchedulable), MessageText.PlanNotSchedulable);
+        var setting = await plans.GetSettingAsync(request.Key, ct);
+        if (setting?.RowVersion != body.RowVersion) return ServiceResult.Stale();   // 先比版本、再驗欄位（#601）
         var at = string.IsNullOrWhiteSpace(body.Time) ? null : body.Time.Trim();
         if (at is not null && !PlanTime.TryParse(at, out _)) return ServiceResult.Invalid("time", MessageRef.Of(MessageText.PlanTimeInvalid), MessageText.PlanTimeInvalid);
         var runAs = string.IsNullOrWhiteSpace(body.RunAsUserId) ? null : body.RunAsUserId;
-        var setting = await plans.GetSettingAsync(request.Key, ct);
-        if (setting?.RowVersion != body.RowVersion) return ServiceResult.Stale();
         if (body.Active && runAs is null) return ServiceResult.Invalid("runAsUserId", MessageRef.Of(MessageText.PlanRunAsRequired), MessageText.PlanRunAsRequired);
         if (runAs is not null && (body.Active || runAs != setting?.RunAsUserId))
         {

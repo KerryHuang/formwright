@@ -19,14 +19,16 @@ const settings = (o: Partial<MailSettings> = {}): MailSettings => ({
   fromAddress: 'ops@example.com', configured: true, editable: true, version: '100', ...o,
 });
 
-async function mountPage(s: MailSettings, testFails?: HttpFail, saveFails?: HttpFail) {
+type Fail = HttpFail | (() => HttpFail | undefined);
+const failOf = (f?: Fail) => (typeof f === 'function' ? f() : f);
+async function mountPage(s: MailSettings, testFails?: HttpFail, saveFails?: Fail, readFails?: Fail) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useIdentityStore().setSession('admin');
   calls = mockHttp((c) => {
-    if (c.url === '/system/mail-settings' && c.method === 'get') return { ...s };
+    if (c.url === '/system/mail-settings' && c.method === 'get') return failOf(readFails) ?? { ...s };
     if (c.url === '/system/mail-settings/test') return testFails ?? { sentTo: ['ops@example.com'] };
-    if (c.url === '/system/mail-settings' && c.method === 'put') return saveFails ?? s;
+    if (c.url === '/system/mail-settings' && c.method === 'put') return failOf(saveFails) ?? s;
     return {};
   });
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -68,18 +70,90 @@ describe('MailSettingsPage', () => {
     w.unmount();
   });
 
-  it('#601 儲存帶讀到的版本；別人先存過（409）時提示並換成最新內容，沒送出的密碼清掉', async () => {
+  describe('#601 別人先存過（409）', () => {
+    const stale = new HttpFail(409, { code: 'stale', message: '資料已被其他人修改，請重新載入' });
+    async function type(id: string, v: string) {
+      const el = input(id);
+      el.value = v;
+      el.dispatchEvent(new Event('input'));
+      await flushPromises();
+    }
+    /** 改了主機與密碼、送出時別人已經存成 other.example.com。 */
+    async function conflicted() {
+      const current = settings();
+      const fail: { save?: HttpFail } = { save: stale };
+      const w = await mountPage(current, undefined, () => fail.save);
+      await type('mail-host', 'mine.example.com');
+      await typePassword('s3cret-late');
+      Object.assign(current, { host: 'other.example.com', fromName: '別人的名稱', version: '101' });
+      expect((await save()).version).toBe('100');
+      return { w, current, fail };
+    }
+
+    it('保留填的欄位、清掉密碼，並列出目前已儲存的內容', async () => {
+      const { w } = await conflicted();
+      expect(input('mail-host').value).toBe('mine.example.com');
+      expect(input('mail-password').value).toBe('');
+      const text = q('mail-conflict')!.textContent!;
+      expect(text).toContain('寄信設定剛被其他人改過');
+      expect(text).toContain('other.example.com');
+      expect(text).toContain('別人的名稱');
+      expect(cacheText()).not.toContain('s3cret-late');
+      w.unmount();
+    });
+
+    it('看過之後再存：送自己的內容與新版本，成功後提示收起', async () => {
+      const { w, current, fail } = await conflicted();
+      fail.save = undefined;
+      calls.length = 0;
+      Object.assign(current, { host: 'mine.example.com', version: '102' });
+      const b = await save();
+      expect(b).toMatchObject({ host: 'mine.example.com', version: '101' });
+      expect(b).not.toHaveProperty('password');
+      expect(q('mail-conflict')).toBeNull();
+      expect(input('mail-host').value).toBe('mine.example.com');
+      w.unmount();
+    });
+
+    it('按「改用最新內容」：欄位換成已儲存的，不送出', async () => {
+      const { w } = await conflicted();
+      calls.length = 0;
+      q('mail-use-latest')!.click();
+      await flushPromises();
+      expect(q('mail-conflict')).toBeNull();
+      expect(input('mail-host').value).toBe('other.example.com');
+      expect(calls.filter((c) => c.method === 'put')).toHaveLength(0);
+      w.unmount();
+    });
+
+    it('最新內容抓不到：表單與填的欄位都留著', async () => {
+      const current = settings();
+      let down = false;
+      const w = await mountPage(current, undefined, () => { down = true; return stale; }, () => (down ? new HttpFail(500, { message: 'boom' }) : undefined));
+      await type('mail-host', 'mine.example.com');
+      await save();
+      expect(input('mail-host').value).toBe('mine.example.com');
+      expect(q('mail-conflict')).toBeNull();
+      expect(document.body.textContent).toContain('資料已被其他人修改，請重新載入');
+      w.unmount();
+    });
+  });
+
+  it('#601 一般的欄位錯誤（400）：不重抓、草稿與密碼都留著', async () => {
     const current = settings();
-    const w = await mountPage(current, undefined, new HttpFail(409, { code: 'stale', message: '資料已被其他人修改，請重新載入' }));
-    await typePassword('s3cret-late');
+    const w = await mountPage(current, undefined, new HttpFail(400, { errors: { port: ['必須介於 1 到 65535'] } }));
+    await typePassword('s3cret-keep');
+    const host = input('mail-host');
+    host.value = 'mine.example.com';
+    host.dispatchEvent(new Event('input'));
+    await flushPromises();
     Object.assign(current, { host: 'other.example.com', version: '101' });
-    expect((await save()).version).toBe('100');
-    expect(document.body.textContent).toContain('寄信設定剛被其他人改過');
-    expect(input('mail-host').value).toBe('other.example.com');
-    expect(input('mail-password').value).toBe('');
-    // 看過最新內容後再存，帶的是新版本
     calls.length = 0;
-    expect((await save()).version).toBe('101');
+    await save();
+    expect(calls.filter((c) => c.url === '/system/mail-settings' && c.method === 'get')).toHaveLength(0);
+    expect(input('mail-host').value).toBe('mine.example.com');
+    expect(input('mail-password').value).toBe('s3cret-keep');
+    expect(document.body.textContent).toContain('必須介於 1 到 65535');
     w.unmount();
   });
 

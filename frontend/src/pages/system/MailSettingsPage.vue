@@ -7,7 +7,7 @@ import { useMailSettings, useSaveMailSettings, useTestMailSettings } from 'src/a
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import MailOutboxSection from 'src/presentation/ops/MailOutboxSection.vue';
 import { mailTestError } from 'src/domain/ops/ops-format';
-import type { MailSettingsInput, SmtpSecurity } from 'src/domain/ops/ops-types';
+import type { MailSettings, MailSettingsInput, SmtpSecurity } from 'src/domain/ops/ops-types';
 import { joinList } from 'src/i18n/translate';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
@@ -27,14 +27,34 @@ const securityOptions = computed(() => SECURITIES.map((s) => ({ value: s, label:
 const draft = ref({ host: '', port: '', security: 'startTls' as SmtpSecurity, userName: '', fromAddress: '', fromName: '' });
 const password = ref('');
 const clearPassword = ref(false);
-watch(m, (v) => {
-  if (!v) return;
+function clearSecret() {
+  password.value = '';
+  clearPassword.value = false;
+}
+function load(v: MailSettings) {
   draft.value = {
     host: v.host ?? '', port: String(v.port), security: v.security, userName: v.userName ?? '', fromAddress: v.fromAddress ?? '', fromName: v.fromName ?? '',
   };
-  password.value = '';
-  clearPassword.value = false;
-}, { immediate: true });
+  clearSecret();
+}
+/** 別人先存過（#601）：草稿留著，畫面另外列出已儲存的最新內容，由使用者決定再存一次或改用最新內容。 */
+const conflict = ref(false);
+watch(m, (v) => { if (v && !conflict.value) load(v); }, { immediate: true });
+function useLatest() {
+  conflict.value = false;
+  if (m.value) load(m.value);
+}
+const latest = computed(() => {
+  const v = m.value;
+  if (!v || !conflict.value) return [];
+  const none = t('ops.mail.passwordNone');
+  return [
+    { label: t('ops.mail.host'), value: v.host || none }, { label: t('ops.mail.port'), value: String(v.port) },
+    { label: t('ops.mail.securityLabel'), value: t(`ops.mail.security.${v.security}`) }, { label: t('ops.mail.userName'), value: v.userName || none },
+    { label: t('ops.mail.password'), value: v.hasPassword ? t('ops.mail.passwordSetShort') : none },
+    { label: t('ops.mail.fromAddress'), value: v.fromAddress || none }, { label: t('ops.mail.fromName'), value: v.fromName || none },
+  ];
+});
 
 const passwordHint = computed(() => {
   if (clearPassword.value) return t('ops.mail.passwordWillClear');
@@ -64,20 +84,29 @@ function submit() {
   errors.value = {};
   const sent = body();
   save.send(sent, secret(), {
-    // 只換密碼時 GET 回來的 metadata 不變，watch(m) 不會觸發，所以這裡明確清空
+    // 只換密碼時 GET 回來的 metadata 不變，watch(m) 不會觸發，所以這裡明確清空；衝突期間 watch(m) 不換草稿，存成功後補上
     onSuccess: () => {
-      password.value = '';
-      clearPassword.value = false;
+      clearSecret();
+      conflict.value = false;
+      if (m.value && m.value.version !== sent.version) load(m.value);
       $q.notify({ type: 'positive', message: t('ops.saved') });
     },
     onError: (e) => {
       const x = e as unknown as ApiError;
       errors.value = x.errors ?? {};
-      // 別人先存過（#601）：查詢這時已重抓，欄位換成最新內容；沒抓到新的就照後端訊息請使用者重新載入
-      if (x.code === 'stale' && m.value?.version !== sent.version) $q.notify({ type: 'warning', message: t('ops.mail.staleReloaded') });
+      if (x.code === 'stale') void onStale(x, sent.version);
       else if (!x.errors) notifyError(x, t('ops.saveFailed'));
     },
   });
+}
+async function onStale(x: ApiError, sentVersion: string) {
+  clearSecret();
+  const shown = conflict.value;
+  conflict.value = true;   // 先擋住 watch(m)，重抓回來才不會蓋掉草稿
+  await settings.refetch();
+  if (m.value?.version !== sentVersion) return;
+  conflict.value = shown;   // 沒抓到新的：照後端訊息請使用者重新載入
+  notifyError(x, t('ops.saveFailed'));
 }
 const test = useTestMailSettings();
 function sendTest() {
@@ -91,13 +120,20 @@ function sendTest() {
 <template>
   <q-page padding>
     <ForbiddenNotice v-if="forbidden" />
-    <div v-else-if="settings.isError.value" class="text-negative">{{ t('ops.loadFailed') }}</div>
+    <div v-else-if="settings.isError.value && !m" class="text-negative">{{ t('ops.loadFailed') }}</div>
     <div v-else-if="!m" class="text-muted">{{ t('designer.loading') }}</div>
     <div v-else class="column no-wrap q-gutter-y-md mail-page">
       <div class="text-h6">{{ t('ops.mail.title') }}</div>
       <div class="text-caption text-muted">{{ t('ops.mail.hint') }}</div>
       <q-banner v-if="readonly" dense class="bg-info-soft" data-testid="mail-readonly">{{ t('ops.mail.demoReadonly') }}</q-banner>
       <q-banner v-if="m.passwordUnreadable" dense class="bg-negative-soft" data-testid="mail-password-unreadable">{{ t('ops.mail.passwordUnreadable') }}</q-banner>
+      <q-banner v-if="conflict" class="bg-warning-soft" rounded role="alert" data-testid="mail-conflict">
+        <div>{{ t('ops.mail.conflict') }}</div>
+        <ul class="q-my-xs q-pl-md">
+          <li v-for="x in latest" :key="x.label" style="overflow-wrap: anywhere">{{ x.label }}{{ t('tasks.colon') }}{{ x.value }}</li>
+        </ul>
+        <template #action><q-btn flat no-caps color="primary" :label="t('ops.mail.useLatest')" data-testid="mail-use-latest" @click="useLatest" /></template>
+      </q-banner>
       <div class="row q-col-gutter-sm">
         <div class="col-12 col-sm-8">
           <q-input

@@ -85,6 +85,34 @@ public sealed class MailSettingsConflictTests
         (await MailRow(app))!.Host.Should().Be("smtp.test.invalid");
     }
 
+    /// <summary>
+    /// 版本過期、欄位也填錯：先說內容已被別人改過（409），不能先回欄位錯誤讓人改完再送才知道（#601 第二輪）。版本沒過期的欄位錯誤仍是 400。
+    /// </summary>
+    [Theory]
+    [InlineData("port")]
+    [InlineData("security")]
+    [InlineData("plaintextAuth")]
+    public async Task 版本過期又有欄位錯誤_先回409(string mistake)
+    {
+        using var app = App(new FakeMailSender());
+        (await PutMail(app)).EnsureSuccessStatusCode();
+        var old = await MailVersion(app);
+        (await PutMail(app, b => b["host"] = "first.test.invalid")).EnsureSuccessStatusCode();
+        var protectedPassword = (await MailRow(app))!.PasswordProtected;
+        void Mistake(Dictionary<string, object?> b)
+        {
+            b["password"] = "another-pw";
+            if (mistake == "port") b["port"] = 0;
+            else b["security"] = mistake == "security" ? "nope" : "none";
+        }
+
+        await StaleAsync(await PutMail(app, b => { Mistake(b); b["version"] = old; }));
+        (await PutMail(app, Mistake)).StatusCode.Should().Be(HttpStatusCode.BadRequest, "版本是最新的就照常回欄位錯誤");
+
+        var row = (await MailRow(app))!;
+        (row.Host, row.PasswordProtected).Should().Be(("first.test.invalid", protectedPassword));
+    }
+
     /// <summary>版本只由修改時間算：其他內容不同（含密碼）版本相同，看版本推不出改了什麼。</summary>
     [Fact]
     public void 版本不含任何欄位內容()

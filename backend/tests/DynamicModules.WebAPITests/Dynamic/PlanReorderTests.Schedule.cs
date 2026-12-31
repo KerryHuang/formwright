@@ -121,6 +121,8 @@ public abstract partial class PlanReorderTests
             // 兩位管理員同時改：版本不對不能蓋掉
             await ScheduleAsync(Buyer);
             (await Admin.PutAsJsonAsync($"{Base}/plans/settings/{PlanKey}", new { active = false, runAsUserId = Buyer, rowVersion = "old" })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            // 版本過期又有欄位錯誤：先說內容被別人改過（#601 第二輪同類）
+            (await Admin.PutAsJsonAsync($"{Base}/plans/settings/{PlanKey}", new { active = true, time = "25:00", runAsUserId = Buyer, rowVersion = "old" })).StatusCode.Should().Be(HttpStatusCode.Conflict);
         }
 
         /// <summary>T-P28 第 2～5 步：到時間以執行身分跑、一天一次；缺權限與停用帳號留失敗紀錄並通知；關機錯過只補當天一次。</summary>
