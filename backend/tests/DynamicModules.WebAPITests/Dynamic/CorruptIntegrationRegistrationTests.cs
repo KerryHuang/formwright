@@ -72,8 +72,7 @@ public class CorruptIntegrationRegistrationTests : PartnerEventTestKit
             await NotServerErrorAsync(await Admin.GetAsync(Base + url), url);
 
         // 補連動不列、補了也不會建
-        (await RecordAsync(req)).TryGetProperty("catchUp", out var offered).Should().BeTrue();
-        (offered.ValueKind == JsonValueKind.Null || offered.GetArrayLength() == 0).Should().BeTrue();
+        (await RecordAsync(req)).TryGetProperty("catchUp", out var offered).Should().BeFalse($"沒有可補的就不帶這一欄：{offered}");
         var catchUp = await Admin.PostAsJsonAsync($"{Base}/records/{req}/catch-up", new { @event = P.Make });
         catchUp.IsSuccessStatusCode.Should().BeFalse(await NotServerErrorAsync(catchUp, "catch-up"));
 
@@ -145,14 +144,31 @@ public class CorruptIntegrationRegistrationTests : PartnerEventTestKit
     public async Task TraceTotalBaseline_StaysLocked_578(string damage)
     {
         await SetupAsync(withZ: false);
-        var (_, lines) = await ReqAsync("D-5", (await KindAsync("甲", "建"), 5));
-        async Task<HttpResponseMessage> SetGotAsync() => await UpdateAsync(lines[0], new() { ["got"] = 3 }, P.ReqLine);
+        var (req, lines) = await ReqAsync("D-5", (await KindAsync("甲", "建"), 5));
+        var got = await KeyAsync(P.ReqLine, "got");
+        async Task<HttpResponseMessage> SetGotAsync()
+        {
+            var rec = await RecordAsync(req);
+            var line = rec.GetProperty("details").GetProperty(P.ReqLine).EnumerateArray().Single();
+            return await Admin.PutAsJsonAsync($"{Base}/records/{req}", new
+            {
+                values = new { }, rowVersion = rec.GetProperty("rowVersion").GetString(),
+                details = new Dictionary<string, object[]>
+                {
+                    [P.ReqLine] = [new { id = lines[0], rowVersion = line.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object> { [got] = 3 } }]
+                }
+            });
+        }
         var before = await SetGotAsync();
+        before.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await before.Content.ReadAsStringAsync()).Should().Contain("自動計算");
         var untouched = Rows(P.ReqLine).Single().Values.GetRawText();
         Damage(damage);
         var after = await SetGotAsync();
-        await NotServerErrorAsync(after, "手填履約量");
-        after.StatusCode.Should().Be(before.StatusCode);
+        var body = await NotServerErrorAsync(after, "手填履約量");
+        // 登記壞：宣告還讀得出來，知道這次寫入不會觸發事件，由履約鎖擋（400）；宣告壞：分不出會不會觸發，入口守衛先擋（409）
+        (after.StatusCode, body.Contains(damage.StartsWith("decl:", StringComparison.Ordinal) ? "讀不出來" : "自動計算")).Should()
+            .Be((damage.StartsWith("decl:", StringComparison.Ordinal) ? HttpStatusCode.Conflict : HttpStatusCode.BadRequest, true), body);
         Rows(P.ReqLine).Single().Values.GetRawText().Should().Be(untouched);
     }
 
@@ -188,8 +204,14 @@ public class CorruptIntegrationRegistrationTests : PartnerEventTestKit
     public async Task Upgrade_PreviewExplains_ApplyRejected_578(string damage)
     {
         await SetupAsync(withZ: false);
-        await ImportOkAsync(P.Swap(P.XPackage(toZ: false, version: "1.1.0"), "\"zh-TW\": \"due\"", "\"zh-TW\": \"到期\""));
-        await ImportOkAsync(P.Swap(P.YPackage(version: "1.1.0"), "\"zh-TW\": \"note\"", "\"zh-TW\": \"備註\""));
+        // 已開啟的積木包匯入新版回 200，不是 ImportOkAsync 要的 201
+        async Task NewVersionAsync(string json)
+        {
+            var imported = await ImportAsync(json);
+            imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync());
+        }
+        await NewVersionAsync(P.Swap(P.XPackage(toZ: false, version: "1.1.0"), "\"zh-TW\": \"due\"", "\"zh-TW\": \"到期\""));
+        await NewVersionAsync(P.Swap(P.YPackage(version: "1.1.0"), "\"zh-TW\": \"note\"", "\"zh-TW\": \"備註\""));
         Damage(damage);
 
         var res = await Admin.PostAsJsonAsync($"{Apps}/{P.X}/upgrade/preview", new { });
