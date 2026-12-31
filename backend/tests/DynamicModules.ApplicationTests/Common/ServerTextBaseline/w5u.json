@@ -1,0 +1,8 @@
+{
+  "IntegrationNotifyGroupsRequired": {
+    "zh-TW": "請提供通知群組清單，清空請送空清單",
+    "en-US": "Provide the list of notification groups; send an empty list to notify nobody",
+    "th": "กรุณาระบุรายการกลุ่มแจ้งเตือน หากไม่ต้องการแจ้งใครให้ส่งรายการว่าง",
+    "vi": "Hãy cung cấp danh sách nhóm thông báo; gửi danh sách trống nếu không muốn thông báo cho ai"
+  }
+}

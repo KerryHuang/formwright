@@ -16,7 +16,7 @@ vi.mock('src/services/api/dynamic-api', () => ({
   dynamicApi: {
     getMe: vi.fn(), getApps: vi.fn(), getApp: vi.fn(), getAppPackages: vi.fn(), closeApp: vi.fn(), reopenApp: vi.fn(),
     getAppDeleteCheck: vi.fn(), deleteApp: vi.fn(), exportApp: vi.fn(), getAppExportWarnings: vi.fn(),
-    setAppIntegration: vi.fn(), retryAppIntegration: vi.fn(), getCatchUpCandidates: vi.fn(), catchUpRecord: vi.fn(),
+    setAppIntegration: vi.fn(), setAppIntegrationNotify: vi.fn(), retryAppIntegration: vi.fn(), getCatchUpCandidates: vi.fn(), catchUpRecord: vi.fn(),
     getAppGroupMap: vi.fn(), previewAppGroupMap: vi.fn(), setAppGroupMap: vi.fn(), getAdminGroups: vi.fn(),
   },
 }));
@@ -29,7 +29,7 @@ const app = (key: string, name: string, status: AppInfo['status'] = 'Open', extr
 });
 const integration = (status: AppIntegrationInfo['status'], extra: Partial<AppIntegrationInfo> = {}): AppIntegrationInfo => ({
   code: 'purchase-inbound', name: zh('採購轉進貨'), enabled: status !== 'Disabled', installed: status !== 'Waiting', status, reason: null,
-  onPartnerClosed: 'skip', partners: [{ id: 'purchase', modules: ['po'] }], catchUp: [], ...extra,
+  onPartnerClosed: 'skip', partners: [{ id: 'purchase', modules: ['po'] }], catchUp: [], notifyEvents: [], ...extra,
 });
 const detail = (extra: Partial<AppDetail> = {}): AppDetail => ({
   ...app('inventory', '庫存'), packageVersion: '1.2.0', formatVersion: 40, source: 'builtIn',
@@ -98,7 +98,7 @@ const q = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid
 const all = (id: string) => [...document.body.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
 const click = async (el: HTMLElement | null) => { el!.click(); await flushPromises(); };
 const disabled = (el: HTMLElement | null) => (el as HTMLButtonElement).disabled;
-const pick = async (testid: string, value: string) => {
+const pick = async (testid: string, value: unknown) => {
   mounted!.findAllComponents(quasar.QSelect).find((s) => s.vm.$attrs['data-testid'] === testid)!.vm.$emit('update:modelValue', value);
   await flushPromises();
 };
@@ -259,6 +259,62 @@ describe('AppDetailPage', () => {
       expect(disabled(q('integration-toggle'))).toBe(true);
       expect(disabled(q('integration-retry'))).toBe(true);
       expect(q('integration-readonly')!.textContent).toContain(D.integration.readonlyHint);
+    });
+
+    describe('變更通知的群組 #576', () => {
+      const event = (groups: AppIntegrationInfo['notifyEvents'][number]['groups']) => [{ event: 'ev1', name: zh('確認建工令'), groups }];
+      const line = () => q('integration-notify')!.textContent!;
+
+      it('沒有宣告通知的整合不列；空的寫不通知任何人', async () => {
+        await mountPage(detail({ integrations: [integration('Active')] }));
+        expect(q('integration-notify')).toBeNull();
+        mounted!.unmount();
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([]) })] }));
+        expect(line()).toContain('確認建工令');
+        expect(line()).toContain(D.integration.notify.nobody);
+      });
+
+      it('多選後儲存：送整份清單，重抓後顯示新的群組', async () => {
+        await mountPage(detail({ integrations: [integration('Disabled', { notifyEvents: event([{ id: 7, name: zh('業務部') }]) })] }));
+        expect(line()).toContain('業務部');
+        await click(q('integration-notify-adjust'));
+        expect(q('integration-notify-dialog')!.textContent).toContain(D.integration.notify.hint);
+        expect(mounted!.findAllComponents(quasar.QSelect).find((s) => s.vm.$attrs['data-testid'] === 'integration-notify-groups')!.props('modelValue')).toEqual([7]);
+        await pick('integration-notify-groups', [7, 9]);
+        api.setAppIntegrationNotify.mockResolvedValue(detail());
+        api.getApp.mockResolvedValue(detail({ integrations: [integration('Disabled', { notifyEvents: event([{ id: 7, name: zh('業務部') }, { id: 9, name: zh('業務二組') }]) })] }));
+
+        await click(q('integration-notify-save'));
+
+        expect(api.setAppIntegrationNotify).toHaveBeenCalledWith('inventory', 'purchase-inbound', 'ev1', [7, 9]);
+        expect(line()).toContain('業務二組');
+      });
+
+      it('全部拿掉照樣能存；失敗時留在對話框寫原因', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 7, name: zh('業務部') }]) })] }));
+        await click(q('integration-notify-adjust'));
+        await pick('integration-notify-groups', []);
+        api.setAppIntegrationNotify.mockRejectedValue({ status: 400, errors: { groupIds: ['通知群組「7」不存在'] } });
+
+        await click(q('integration-notify-save'));
+
+        expect(api.setAppIntegrationNotify).toHaveBeenCalledWith('inventory', 'purchase-inbound', 'ev1', []);
+        expect(q('integration-notify-error')!.textContent).toContain('通知群組「7」不存在');
+      });
+
+      it('群組清單載入失敗：不能存，可重試', async () => {
+        api.getAdminGroups.mockRejectedValueOnce({ status: 500 });
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([]) })] }));
+        await click(q('integration-notify-adjust'));
+        expect(disabled(q('integration-notify-save'))).toBe(true);
+        await click(retryIn('integration-notify-groups-failed'));
+        expect(disabled(q('integration-notify-save'))).toBe(false);
+      });
+
+      it('沒有設計器編輯權限：不能調整', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([]) })] }), { edit: false });
+        expect(disabled(q('integration-notify-adjust'))).toBe(true);
+      });
     });
 
     it('補連動：列候選、逐筆執行、帶冪等金鑰，做完的從清單拿掉', async () => {

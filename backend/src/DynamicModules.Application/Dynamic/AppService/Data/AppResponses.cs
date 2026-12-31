@@ -55,7 +55,15 @@ public record IntegrationResponse(
 
     /// <summary>只在 GET apps/{key} 有：看起來仍讀舊來源、要管理員檢查的欄位，逐欄一句（#598）；每次查詢時算，處理好就沒有。</summary>
     public IReadOnlyList<string> Notices { get; init; } = [];
+
+    /// <summary>只在 GET apps/{key} 有：宣告了變更通知的事件與現在通知的群組（#576）；宣告或登記讀不出來時是空的。</summary>
+    public IReadOnlyList<IntegrationNotifyEvent> NotifyEvents { get; init; } = [];
 }
+
+/// <summary>整合事件的變更通知對象；Groups 是空的代表不通知任何人。</summary>
+public record IntegrationNotifyEvent(string Event, I18nText Name, IReadOnlyList<IntegrationNotifyGroup> Groups);
+
+public record IntegrationNotifyGroup(long Id, I18nText Name);
 
 /// <summary>關閉的結果：Closed 是這次實際關閉的應用程式（含連帶關閉的依賴者，依賴者在前）。</summary>
 public record CloseAppResponse(AppResponse App, List<string> Closed, List<string> Warnings);

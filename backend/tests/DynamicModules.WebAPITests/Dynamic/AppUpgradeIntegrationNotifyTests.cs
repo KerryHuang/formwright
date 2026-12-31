@@ -19,14 +19,15 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 虛構套件：nt-src 有單據與明細；nt-job 的整合在單據確認時對每列建作業，不能自動調整時通知 gx。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class AppUpgradeIntegrationNotifyTests : IDisposable
+public partial class AppUpgradeIntegrationNotifyTests : IDisposable
 {
-    private const string Src = "nt-src", Job = "nt-job", Event = "nt-make", ItemId = "integration:fromSrc";
+    internal const string Src = "nt-src", Job = "nt-job", Event = "nt-make";
+    private const string ItemId = "integration:fromSrc";
     private readonly SharedMasterRig _rig = new();
 
     public void Dispose() => _rig.Dispose();
 
-    private static readonly string SrcPackage = $$"""
+    internal static readonly string SrcPackage = $$"""
         {
           "format": "formwright-app", "formatVersion": 18,
           "manifest": { "id": "{{Src}}", "version": "1.0.0", "name": { "zh-TW": "通知測試來源" } }, "groups": [],
@@ -48,7 +49,7 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         }
         """;
 
-    private static string JobPackage(string version, string[] notify, string name = "確認建作業", string more = "") => $$"""
+    internal static string JobPackage(string version, string[] notify, string name = "確認建作業", string more = "") => $$"""
         {
           "format": "formwright-app", "formatVersion": 18,
           "manifest": { "id": "{{Job}}", "version": "{{version}}", "name": { "zh-TW": "通知測試" } },

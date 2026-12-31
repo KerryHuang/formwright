@@ -5,11 +5,12 @@ import { useI18n } from 'vue-i18n';
 import { useRetryIntegration, useSetIntegration } from 'src/application/dynamic/queries/apps-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { joinList } from 'src/i18n/translate';
-import type { AppDetail, AppIntegrationInfo } from 'src/services/api/dynamic-api';
+import type { AppDetail, AppIntegrationInfo, AppIntegrationNotifyEvent } from 'src/services/api/dynamic-api';
 import CatchUpDialog from './CatchUpDialog.vue';
+import NotifyGroupsDialog from './NotifyGroupsDialog.vue';
 import { useAppActions } from './use-app-actions';
 
-/** 積木包詳細頁的整合區（階段 5 設計 §9.2）：狀態與原因、啟停、受阻時重試、補連動。390 用卡片，其餘用表格。 */
+/** 積木包詳細頁的整合區（階段 5 設計 §9.2）：狀態與原因、啟停、受阻時重試、補連動、調整變更通知的群組（#576）。390 用卡片，其餘用表格。 */
 // partnersState：夥伴清單還沒載入或載入失敗時，不能把「不知道」寫成「沒開」
 const props = defineProps<{ app: AppDetail; appName: (id: string) => string; isOpen: (id: string) => boolean; partnersState: 'loading' | 'failed' | 'ready' }>();
 const { t, locale } = useI18n();
@@ -63,6 +64,8 @@ const doRetry = (i: AppIntegrationInfo) => retry.mutate(i.code, {
   onError: (e) => fail(e, t('apps.detail.integration.failed')),
 });
 const catching = ref<AppIntegrationInfo | null>(null);
+const notifying = ref<{ code: string; event: AppIntegrationNotifyEvent } | null>(null);
+const notified = (e: AppIntegrationNotifyEvent) => (e.groups.length ? joinList(e.groups.map((g) => name(g.name))) : t('apps.detail.integration.notify.nobody'));
 </script>
 
 <template>
@@ -82,6 +85,11 @@ const catching = ref<AppIntegrationInfo | null>(null);
           <div role="cell">
             <div class="text-weight-medium">{{ name(i.name) }}</div>
             <div class="text-caption text-muted">{{ t('apps.detail.integration.partners', { apps: partners(i) }) }}</div>
+            <div v-for="e in i.notifyEvents" :key="e.event" class="text-caption" data-testid="integration-notify">
+              {{ t('apps.detail.integration.notify.line', { event: name(e.name), groups: notified(e) }) }}
+              <q-btn flat dense no-caps size="sm" color="primary" :label="t('apps.detail.integration.notify.adjust')" :aria-label="t('apps.detail.integration.notify.title', { event: name(e.name) })"
+                :disable="!canEdit" data-testid="integration-notify-adjust" @click="notifying = { code: i.code, event: e }" />
+            </div>
           </div>
           <div role="cell">
             <q-badge :color="COLORS[i.status]" data-testid="integration-status">{{ t(`apps.detail.integration.state.${i.status}`) }}</q-badge>
@@ -117,6 +125,7 @@ const catching = ref<AppIntegrationInfo | null>(null);
       </q-card>
     </q-dialog>
     <CatchUpDialog v-if="catching" :app-key="app.key" :integration="catching" @close="catching = null" />
+    <NotifyGroupsDialog v-if="notifying" :app-key="app.key" :code="notifying.code" :event="notifying.event" @close="notifying = null" />
   </section>
 </template>
 

@@ -55,6 +55,14 @@ export function useRetryIntegration(key: Ref<string>) {
   });
 }
 
+export function useSetIntegrationNotify(key: Ref<string>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { code: string; event: string; groupIds: number[] }) => dynamicApi.setAppIntegrationNotify(key.value, v.code, v.event, v.groupIds),
+    onSuccess: () => invalidateAll(qc),
+  });
+}
+
 export function useAppGroupMap(key: Ref<string>) {
   return useQuery({ queryKey: computed(() => ['app-group-map', key.value]), queryFn: () => dynamicApi.getAppGroupMap(key.value) });
 }

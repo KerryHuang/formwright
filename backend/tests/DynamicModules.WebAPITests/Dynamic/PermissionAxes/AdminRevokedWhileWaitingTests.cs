@@ -164,6 +164,36 @@ public sealed class AdminRevokedWhileWaitingTests : IDisposable
         Db(db => db.Set<App>().Count()).Should().Be(0);
     }
 
+    /// <summary>改整合的通知群組（#576）：等待期間被降級，通知群組、登記與稽核都沒動。</summary>
+    [Theory]
+    [InlineData(Revoke.Demote)]
+    [InlineData(Revoke.Deactivate)]
+    public async Task IntegrationNotify_RevokedWhileWaiting_403_NothingWritten_576(Revoke revoke)
+    {
+        await SetUpAsync();
+        var admin = _world.As("admin");
+        foreach (var json in new[] { AppUpgradeIntegrationNotifyTests.SrcPackage, AppUpgradeIntegrationNotifyTests.JobPackage("1.0.0", ["gx"]) })
+            await OkAsync(admin.PostAsync($"{Base}/apps/packages/import", new StringContent(json, System.Text.Encoding.UTF8, "application/json")));
+        await OkAsync(admin.PostAsJsonAsync($"{Base}/apps/packages/{AppUpgradeIntegrationNotifyTests.Src}/open", new { groupMap = new Dictionary<string, object>() }));
+        await OkAsync(admin.PostAsJsonAsync($"{Base}/apps/packages/{AppUpgradeIntegrationNotifyTests.Job}/open",
+            new { groupMap = new Dictionary<string, object>
+                { ["gx"] = new { mode = "map", groupId = _world.GDesign }, ["gy"] = new { mode = "skip" }, ["idle"] = new { mode = "skip" } } }));
+        await OkAsync(admin.PutAsJsonAsync($"{Base}/apps/{AppUpgradeIntegrationNotifyTests.Job}/integrations/fromSrc", new { enabled = true }));
+        List<string> State() => Db(db => db.Set<ModuleEvent>().AsNoTracking().ToList().Select(e => $"e:{e.Key}:{string.Join(",", e.Definition.Amend?.NotifyGroupIds ?? [])}")
+            .Concat(db.Set<AppIntegration>().AsNoTracking().ToList().Select(i => i.ItemsJson!))
+            .Append($"a:{db.Set<AuditLogEntry>().Count(a => a.Action == "app.integrationNotify" && a.Result == AuditResult.Success)}").ToList());
+        var before = State();
+        var second = _world.As("second");
+        _pause.Before(() => revoke == Revoke.Demote ? DemoteAsync("second") : DeactivateAsync("second"));
+
+        var res = await second.PutAsJsonAsync($"{Base}/apps/{AppUpgradeIntegrationNotifyTests.Job}/integrations/fromSrc/events/{AppUpgradeIntegrationNotifyTests.Event}/notify",
+            new { groupIds = new[] { _world.GBoth } });
+
+        _pause.Ran.Should().BeTrue();
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+        State().Should().Equal(before);
+    }
+
     // ── 設計器資格（#600）。所有設計器寫入由 DesignerAccessBehaviorTests 窮舉；這裡走完整 API 確認主要路徑 ──
 
     /// <summary>模組、區塊、欄位、檢視：會被設計器寫入改到的東西都看。</summary>

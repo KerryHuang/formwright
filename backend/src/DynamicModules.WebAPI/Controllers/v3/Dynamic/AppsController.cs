@@ -18,6 +18,7 @@ public class AppsController(IMediator mediator) : ControllerBase
 {
     public record CloseBody(bool Cascade);
     public record IntegrationEnabledBody(bool Enabled);
+    public record IntegrationNotifyBody(List<long>? GroupIds);
 
     [HttpGet("apps/packages")]
     public async Task<IActionResult> Packages() => (await mediator.Send(new GetAppPackagesRequest())).ToActionResult(this);
@@ -77,6 +78,11 @@ public class AppsController(IMediator mediator) : ControllerBase
     [HttpPut("apps/{key}/integrations/{code}")]
     public async Task<IActionResult> SetIntegrationEnabled(string key, string code, IntegrationEnabledBody body) =>
         (await mediator.Send(new SetIntegrationEnabledRequest(key, code, body.Enabled))).ToActionResult(this);
+
+    /// <summary>調整整合事件的變更通知群組（#576）：整份換掉，空清單是不通知任何人。</summary>
+    [HttpPut("apps/{key}/integrations/{code}/events/{event}/notify")]
+    public async Task<IActionResult> SetIntegrationNotify(string key, string code, string @event, IntegrationNotifyBody body) =>
+        (await mediator.Send(new SetIntegrationNotifyRequest(key, code, @event, body.GroupIds))).ToActionResult(this);
 
     /// <summary>
     /// 積木包群組目前對應到哪個權限群組（階段 5 設計 §9.3）。群組對應的三條路由不放在 apps/{key} 底下：積木包代號可以是 packages，會和 apps/packages/{id} 撞在一起。

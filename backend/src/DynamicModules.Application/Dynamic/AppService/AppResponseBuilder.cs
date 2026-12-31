@@ -10,7 +10,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 /// <summary>組應用程式與套件的回應；成員模組的現況（key、名稱、狀態）取自目前的 Module，不是套件原文。</summary>
 public sealed class AppResponseBuilder(
     IModuleRepository modules, AppDependencyChecker dependencies, IAppRepository apps, IMessageCatalog messages, RequestLocale requestLocale,
-    IEventRepository events)
+    IEventRepository events, IPermissionRepository permissions)
 {
     public async Task<AppResponse> BuildAsync(App app, bool withDependents, IEnumerable<string>? warnings, CancellationToken ct)
     {
@@ -51,7 +51,10 @@ public sealed class AppResponseBuilder(
                     reason = Integrations.IntegrationReconciler.TemplatePartnerReason(messages, template, requestLocale.Current);
                 integrations.Add(new IntegrationResponse(d.Code, d.Name, row.Enabled, row.Installed, row.Status, reason,
                     d.OnPartnerClosed ?? "skip", d.With.Select(w => new AppRequirementData(w.Id, w.Modules)).ToList())
-                    { CatchUp = withDependents && row.Installed ? await CatchUpAsync(row, ct) : [] });
+                    {
+                        CatchUp = withDependents && row.Installed ? await CatchUpAsync(row, ct) : [],
+                        NotifyEvents = withDependents && row.Installed ? await NotifyEventsAsync(d, row, ct) : []
+                    });
             }
             // 宣告讀不出來的（#578）：名稱與夥伴都在宣告裡，只列得出代號
             foreach (var row in rows.Values.Where(r => declared.All(d => d.Code != r.Code)).OrderBy(r => r.Code, StringComparer.Ordinal))
@@ -76,6 +79,21 @@ public sealed class AppResponseBuilder(
             if (await events.GetByKeyAsync(key, ct) is { Definition.CatchUp: not null } ev)
                 options.Add(new EventService.CatchUp.CatchUpOption(ev.Key, ev.NameI18n));
         return options;
+    }
+
+    private async Task<List<IntegrationNotifyEvent>> NotifyEventsAsync(AppIntegrationDecl decl, AppIntegration row, CancellationToken ct)
+    {
+        var result = new List<IntegrationNotifyEvent>();
+        if (Integrations.IntegrationRegistry.Items(row) is not { } items) return result;
+        List<PermissionGroup>? groups = null;
+        foreach (var e in Commands.IntegrationNotify.Declared(decl, items))
+        {
+            if (await events.GetByKeyAsync(e.Code, ct) is not { } ev || Commands.IntegrationNotify.AmendOf(ev) is not { } amend) continue;
+            groups ??= await permissions.ListGroupsAsync(ct);
+            result.Add(new IntegrationNotifyEvent(ev.Key, ev.NameI18n,
+                groups.Where(g => amend.NotifyGroupIds?.Contains(g.Id) == true).Select(g => new IntegrationNotifyGroup(g.Id, g.NameI18n)).ToList()));
+        }
+        return result;
     }
 
     public static AppPackageSummary Summarize(SourcedPackage source, string? status)
