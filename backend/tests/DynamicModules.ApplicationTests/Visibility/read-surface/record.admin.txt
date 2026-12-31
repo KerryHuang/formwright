@@ -26,7 +26,7 @@
           "f#5": "列 1",
           "f#6": "備註-列 1",
           "f#7": "SECRET-列 1",
-          "f#8": 1
+          "f#8": n#1
         },
         "ownerUserId": "admin",
         "createdUserId": "admin",
@@ -52,7 +52,7 @@
                 "f#9": "子 1",
                 "f#10": "備註-子 1",
                 "f#11": "SECRET-子 1",
-                "f#12": 2
+                "f#12": n#2
               },
               "ownerUserId": "admin",
               "createdUserId": "admin",
@@ -115,7 +115,7 @@
           "f#5": "列 2",
           "f#6": "備註-列 2",
           "f#7": "SECRET-列 2",
-          "f#8": 1
+          "f#8": n#1
         },
         "ownerUserId": "admin",
         "createdUserId": "admin",
@@ -141,7 +141,7 @@
                 "f#9": "子 2",
                 "f#10": "備註-子 2",
                 "f#11": "SECRET-子 2",
-                "f#12": 3
+                "f#12": n#4
               },
               "ownerUserId": "admin",
               "createdUserId": "admin",

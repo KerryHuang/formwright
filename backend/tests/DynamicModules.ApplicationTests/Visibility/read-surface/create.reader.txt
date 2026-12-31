@@ -31,7 +31,7 @@
         "values": {
           "f#5": "列 1",
           "f#6": "備註-列 1",
-          "f#7": 21
+          "f#7": n#1
         },
         "ownerUserId": "sales01",
         "createdUserId": "sales01",
@@ -56,7 +56,7 @@
               "values": {
                 "f#8": "子 1",
                 "f#9": "備註-子 1",
-                "f#10": 22
+                "f#10": n#3
               },
               "ownerUserId": "sales01",
               "createdUserId": "sales01",
@@ -118,7 +118,7 @@
         "values": {
           "f#5": "列 2",
           "f#6": "備註-列 2",
-          "f#7": 21
+          "f#7": n#1
         },
         "ownerUserId": "sales01",
         "createdUserId": "sales01",
@@ -143,7 +143,7 @@
               "values": {
                 "f#8": "子 2",
                 "f#9": "備註-子 2",
-                "f#10": 23
+                "f#10": n#5
               },
               "ownerUserId": "sales01",
               "createdUserId": "sales01",

@@ -69,9 +69,9 @@ public class RecordSurfaceTests(Xunit.Abstractions.ITestOutputHelper output) : D
         var stage = _fields["stage"] = await MustAdd(Head, FieldType.Enum, new FieldConfig { IsFilterable = true }, "階段");
         _stage = $"opt_{((OptionResponse)(await Send(new AddOptionRequest(stage.Id, Text("洽談"), null))).Data!).Id}";
         _fields["peer"] = await MustAdd(Head, FieldType.Reference, RefTo(Head), "相關單");
-        await MustAdd(Line, FieldType.Reference, RefTo(Head, ReferenceRelation.Detail), "表頭");
+        _fields["lineLink"] = await MustAdd(Line, FieldType.Reference, RefTo(Head, ReferenceRelation.Detail), "表頭");
         // 設計器不能建子表的明細欄位（只有積木包能定義），先建一般參照再改成指向明細
-        var subLink = await MustAdd(Sub, FieldType.Reference, RefTo(Head), "明細");
+        var subLink = _fields["subLink"] = await MustAdd(Sub, FieldType.Reference, RefTo(Head), "明細");
         foreach (var key in new[] { Head, Line, Sub }) (await Send(new ActivateModuleRequest(key))).IsSuccess.Should().BeTrue();
         var link = Db.Context.Set<Field>().Single(f => f.Id == subLink.Id);
         link.Config = link.Config with { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, Line), Relation = ReferenceRelation.Detail };
@@ -196,7 +196,7 @@ public class RecordSurfaceTests(Xunit.Abstractions.ITestOutputHelper output) : D
         if (path is "record" or "print" or "create" or "update") body.Should().Contain("備註-列 2").And.Contain("備註-子 2", "兩層明細照常回");
 
         var file = Path.Combine(SnapshotDir(), $"{path}.{(user == Reader ? "reader" : "admin")}.txt");
-        var actual = Normalize(body, _fields["peer"].Key);
+        var actual = Normalize(body, _fields["peer"].Key, _fields["lineLink"].Key, _fields["subLink"].Key);
         if (Environment.GetEnvironmentVariable("UPDATE_READ_SURFACE") == "1")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -234,15 +234,15 @@ public class RecordSurfaceTests(Xunit.Abstractions.ITestOutputHelper output) : D
     private static string SnapshotDir([CallerFilePath] string source = "") => Path.Combine(Path.GetDirectoryName(source)!, "read-surface");
 
     /// <summary>種子改變時會跟著動的 Id、版本與時間換掉（Id 換成出現順序，前後對得起來），其餘原樣：筆數、頁碼、每頁大小、次數都看得出變化。</summary>
-    private static string Normalize(string body, string referenceKey)
+    private static string Normalize(string body, params string[] referenceKeys)
     {
         var seen = new Dictionary<string, string>(StringComparer.Ordinal);
         string Order(string kind, string value) => seen.TryGetValue(kind + value, out var known) ? known : seen[kind + value] = $"{kind}#{seen.Keys.Count(k => k.StartsWith(kind, StringComparison.Ordinal)) + 1}";
         var text = body.ReplaceLineEndings("\n").Replace("\uFEFF", "<BOM>");   // 讀檔會吃掉開頭的 BOM，明寫才比得到
         text = Regex.Replace(text, "\"rowVersion\": \"[^\"]*\"", "\"rowVersion\": \"*\"");
         text = Regex.Replace(text, "(\"(?:created|modified)Time\"): \"[^\"]*\"", "$1: \"*\"");
-        // 記錄 Id：id、參照欄位的值、參照顯示的 key；groupBy 是欄位 Id，和 f_ 同一組編號
-        text = Regex.Replace(text, $"(?<=\"(?:id|{referenceKey})\": )\\d+(?=,?\n)|(?<=\"key\": \")\\d+(?=\")", m => Order("n", m.Value));
+        // 記錄 Id：id、參照欄位（含明細連回上一層的）的值、參照顯示的 key；groupBy 是欄位 Id，和 f_ 同一組編號
+        text = Regex.Replace(text, $"(?<=\"(?:id|{string.Join('|', referenceKeys)})\": )\\d+(?=,?\n)|(?<=\"key\": \")\\d+(?=\")", m => Order("n", m.Value));
         text = Regex.Replace(text, "(?<=\"groupBy\": |\"cardFields\": \\[\\s+)\\d+", m => Order("f", m.Value));
         text = Regex.Replace(text, @"\b(f|opt)_(\d+)\b", m => Order(m.Groups[1].Value, m.Groups[2].Value));
         return text;
