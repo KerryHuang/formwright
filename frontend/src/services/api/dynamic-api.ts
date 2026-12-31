@@ -251,6 +251,8 @@ export interface AppIntegrationInfo {
   partners: AppRequirement[];
   /** Events whose missed records can be caught up (GET apps/{key} only). */
   catchUp: { event: string; name: I18nText }[];
+  /** Fields that still seem to read the old source, one sentence each (GET apps/{key} only, #598). */
+  notices?: string[];
 }
 /** GET apps/{key}（積木包詳細頁，階段 5 設計 §9）。 */
 export interface AppDetail extends AppInfo {
@@ -827,9 +829,9 @@ export const dynamicApi = {
   getApps: () => http.get<AppInfo[]>('/apps').then(data),
   getApp: (key: string) => http.get<AppDetail>(`/apps/${encodeURIComponent(key)}`).then(data),
   setAppIntegration: (key: string, code: string, enabled: boolean) =>
-    http.put<unknown>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}`, { enabled }).then(data),
+    http.put<AppInfo>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}`, { enabled }).then(data),
   retryAppIntegration: (key: string, code: string) =>
-    http.post<unknown>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/retry`).then(data),
+    http.post<AppInfo>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/retry`).then(data),
   /** 整合可以補連動的記錄（只含呼叫者有權限的）；after 是上一頁的 next。 */
   getCatchUpCandidates: (key: string, code: string, event: string, after?: number) =>
     http.get<CatchUpCandidates>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/catch-up-candidates`, { params: { event, after } }).then(data),

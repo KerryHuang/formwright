@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { joinList } from 'src/i18n/translate';
 import { useRoute, useRouter } from 'vue-router';
@@ -19,7 +19,8 @@ import {
 } from 'src/presentation/dynamic/upgrade/upgrade-view';
 import type { I18nText } from 'src/domain/dynamic/types';
 import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotAppliedList.vue';
-import { dynamicApi, type MasterNotApplied, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeImpact, type UpgradeItem } from 'src/services/api/dynamic-api';
+import { useNotApplied } from 'src/presentation/dynamic/apps/not-applied';
+import { dynamicApi, type AttachedPermission, type MasterNotApplied, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeImpact, type UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
@@ -102,7 +103,12 @@ const dependsLabel = (ids: string[]) => ids.map((id) => {
   const hit = allItems.value.find((i) => i.id === id);
   return hit ? labelOf(hit) : id;
 }).join('、');
-const effectLabel = (effect: string) => (te(`apps.upgrade.effect.${effect}`) ? t(`apps.upgrade.effect.${effect}`) : effect);
+const { scopeName, notAppliedLine } = useNotApplied();
+// 模組權限逐動作帶資料範圍：同一個群組的可讀與可編輯範圍可能不同（#598）
+const effectLabel = (p: AttachedPermission) => {
+  const effect = te(`apps.upgrade.effect.${p.effect}`) ? t(`apps.upgrade.effect.${p.effect}`) : p.effect;
+  return p.scope ? t('apps.upgrade.effectScope', { effect, scope: scopeName(p.scope) }) : effect;
+};
 // dependsOnBlocked 的 detail 是不能套用的那幾項 id（以「、」分隔），換成名稱（審查 S7）；integrationUnbound 的 detail 是應用程式 id，換成名稱（T51）
 const appName = (id: string) => {
   const hit = apps.data.value?.find((a) => a.key === id);
@@ -169,6 +175,12 @@ const confirming = ref(false);
 const done = ref<{ message: string; warnings: string[]; notApplied: MasterNotApplied[]; moves: UpgradeImpact[] } | null>(null);
 const impactLabel = (m: UpgradeImpact) => (te(`apps.upgrade.impact.${m.code}`) ? t(`apps.upgrade.impact.${m.code}`, { n: m.count ?? 0, detail: m.detail ?? '' }) : m.code);
 const leave = () => router.push('/system/apps');
+// 套用中可以離開（回清單、換到另一個積木包）：離開後這一頁的結果只用通知說，不能再動當時的路由、預覽與對話框（#598）
+let gone = false;
+onUnmounted(() => { gone = true; });
+function notifyLeft(type: string, message: string, lines: string[]) {
+  $q.notify({ type, message, caption: lines.join('\n') || undefined, classes: 'notify-lines', multiLine: lines.length > 0, timeout: 0, closeBtn: true });
+}
 // 確認框分開列應用程式與各主檔的勾選數（走查 G3）
 const confirmParts = computed(() => (data.value ? confirmSections(data.value, selected.value) : []).map((p) => ({
   ...p,
@@ -191,11 +203,21 @@ watch(() => data.value?.token, () => { applyErrors.value = []; });
 async function apply() {
   if (!data.value) return;
   applyErrors.value = [];
+  const title = name(data.value.name);
+  const items = allItems.value;
   try {
     const picked = splitSelection(selected.value, data.value.masters.map((m) => m.id));
     // 先算好訊息：套用成功後要等清單重抓，這段時間預覽若也重抓（斷線重連、切回視窗），已是最新、回 409，data 會變成沒有
     const message = mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion });
     const result = await applying.mutateAsync({ ...body.value, token: data.value.token, ...picked });
+    if (gone) {
+      const lines = [
+        ...result.warnings ?? [], ...(result.fieldMoves ?? []).map(impactLabel),
+        ...(result.masterNotApplied ?? []).map((r) => `${t('apps.masterNotApplied.done')}${t('tasks.colon')}${t('apps.masterNotApplied.group', { name: name(r.groupName) })} ${notAppliedLine(r.item)}`),
+      ];
+      notifyLeft(lines.length ? 'warning' : 'positive', t('apps.upgrade.leftApplied', { name: title, message }), lines);
+      return;
+    }
     confirming.value = false;
     // 有共用主檔的權限沒套用、或有欄位搬到另一個整合（舊值沒搬，#575）：先停在結果畫面列出來，看完才離開
     if (result.masterNotApplied?.length || result.fieldMoves?.length) {
@@ -207,6 +229,11 @@ async function apply() {
   } catch (e) {
     confirming.value = false;
     const err = e as ApiError;
+    if (gone) {
+      const lines = applyErrorLines(err.errors ?? {}, items, labelOf).map((x) => `${x.label}${t('tasks.colon')}${joinList(x.messages)}`);
+      notifyLeft('negative', t('apps.upgrade.leftFailed', { name: title }), lines.length ? lines : err.message ? [err.message] : []);
+      return;
+    }
     // 409 依代碼分辨（審查 M5）：token 不符才重新預覽；擋下的用附帶的預覽重畫；其他（例如設計器指令擋下）只顯示訊息、不自動重試
     if (err.status === 409 && err.code === 'upgradeStale') {
       $q.notify({ type: 'warning', message: t('apps.upgrade.stale') });
@@ -322,7 +349,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
                   <div v-if="i.dependsOn.length" class="text-caption text-muted">{{ t('apps.upgrade.dependsOn', { items: dependsLabel(i.dependsOn) }) }}</div>
                   <div v-if="i.attachedPermissions.length" class="row q-gutter-xs q-mt-xs" data-testid="upgrade-attached">
                     <q-badge v-for="(p, k) in i.attachedPermissions" :key="k" :color="p.grants ? 'warning' : 'secondary'" :outline="!p.grants">
-                      {{ p.groupName }}{{ t('tasks.colon') }}{{ effectLabel(p.effect) }}<template v-if="p.grants">（{{ t('apps.upgrade.grants') }}）</template>
+                      {{ p.groupName }}{{ t('tasks.colon') }}{{ effectLabel(p) }}<template v-if="p.grants">（{{ t('apps.upgrade.grants') }}）</template>
                     </q-badge>
                   </div>
                   <q-input v-if="keyModule(i)" class="upgrade-key q-mt-sm" dense outlined :model-value="keyValue(keyModule(i)!)"

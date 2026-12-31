@@ -1030,3 +1030,6 @@ textarea:focus-visible {
     color: var(--t-muted);
   }
 }
+
+/* 逐行說明的通知（例如離開更新頁後才完成的更新）：說明一條一行 */
+.notify-lines .q-notification__caption { white-space: pre-line; overflow-wrap: anywhere; }

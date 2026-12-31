@@ -203,6 +203,16 @@ describe('AppUpgradePage 不顯示原始代碼', () => {
     expect(router.currentRoute.value.path).toBe('/system/apps');
   });
 
+  it.each([['all', 'own'], ['own', 'all'], ['department', 'departmentTree']] as const)('#598 附帶權限逐動作顯示範圍：可讀 %s、可編輯 %s', async (read, edit) => {
+    const scope = { all: '全部', own: '本人', department: '本部門', departmentTree: '本部門含下級' };
+    const grant = (effect: string, s: string | null, grants = true) => ({ groupId: 101, groupName: '生管', effect, grants, scope: s });
+    await mountPage({ ...PREVIEW, items: [{ ...item('module:wo', 'modules', '工令', []),
+      attachedPermissions: [grant('read', read), grant('edit', edit), grant('transition', null), grant('hidden', null, false)] }] });
+    expect([...document.body.querySelectorAll('[data-testid="upgrade-attached"] .q-badge')].map((e) => e.textContent?.trim())).toEqual([
+      `生管：可讀（範圍：${scope[read]}）（給權）`, `生管：可編輯（範圍：${scope[edit]}）（給權）`, '生管：可推轉移（給權）', '生管：隱藏',
+    ]);
+  });
+
   it('更新完成、主檔權限都有套用：直接回清單', async () => {
     const router = await mountPage();
     api.applyAppUpgrade.mockResolvedValue({ warnings: [], masterNotApplied: [] } as never);

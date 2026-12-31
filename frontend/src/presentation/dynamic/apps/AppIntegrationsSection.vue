@@ -14,7 +14,7 @@ import { useAppActions } from './use-app-actions';
 const props = defineProps<{ app: AppDetail; appName: (id: string) => string; isOpen: (id: string) => boolean; partnersState: 'loading' | 'failed' | 'ready' }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
-const { me, fail } = useAppActions();
+const { me, fail, warn } = useAppActions();
 const key = computed(() => props.app.key);
 const setEnabled = useSetIntegration(key);
 const retry = useRetryIntegration(key);
@@ -43,8 +43,9 @@ function reason(i: AppIntegrationInfo): string {
 
 function send(i: AppIntegrationInfo, enabled: boolean) {
   setEnabled.mutate({ code: i.code, enabled }, {
-    onSuccess: () => {
+    onSuccess: (r) => {
       disabling.value = null;
+      warn(r);
       $q.notify({ type: 'positive', message: t(enabled ? 'apps.detail.integration.enabled' : 'apps.detail.integration.disabled', { name: name(i.name) }) });
     },
     onError: (e) => fail(e, t('apps.detail.integration.failed')),
@@ -55,7 +56,10 @@ const disabling = ref<AppIntegrationInfo | null>(null);
 const toggle = (i: AppIntegrationInfo) => { if (i.enabled) disabling.value = i; else send(i, true); };
 const doRetry = (i: AppIntegrationInfo) => retry.mutate(i.code, {
   // 重試可能仍受阻：結果看重抓後的狀態，這裡只說已重試
-  onSuccess: () => $q.notify({ type: 'info', message: t('apps.detail.integration.retried') }),
+  onSuccess: (r) => {
+    $q.notify({ type: 'info', message: t('apps.detail.integration.retried') });
+    warn(r);
+  },
   onError: (e) => fail(e, t('apps.detail.integration.failed')),
 });
 const catching = ref<AppIntegrationInfo | null>(null);
@@ -82,6 +86,7 @@ const catching = ref<AppIntegrationInfo | null>(null);
           <div role="cell">
             <q-badge :color="COLORS[i.status]" data-testid="integration-status">{{ t(`apps.detail.integration.state.${i.status}`) }}</q-badge>
             <div v-if="reason(i)" class="text-body2" data-testid="integration-reason">{{ reason(i) }}</div>
+            <div v-for="n in i.notices ?? []" :key="n" class="text-caption text-warning" data-testid="integration-notice">{{ n }}</div>
             <div v-if="i.status === 'Suspended'" class="text-caption text-warning" data-testid="integration-suspended-note">
               {{ t('apps.detail.integration.suspendedNote') }}
               <template v-if="i.catchUp.length">{{ t('apps.detail.integration.suspendedCatchUp') }}</template>

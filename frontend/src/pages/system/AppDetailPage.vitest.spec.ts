@@ -238,6 +238,22 @@ describe('AppDetailPage', () => {
       expect(api.setAppIntegration).toHaveBeenCalledWith('inventory', 'purchase-inbound', false);
     });
 
+    it.each(['integration-retry', 'integration-toggle'])('#598 恢復後還有欄位讀舊來源（%s）：逐條通知，重抓後列在這個整合下面', async (button) => {
+      const lines = ['「公式引用方」的欄位「三倍」看起來仍讀舊來源', '「公式引用方」的欄位「兩倍」看起來仍讀舊來源'];
+      const enable = button === 'integration-toggle';
+      api.retryAppIntegration.mockResolvedValue(detail({ warnings: lines }));
+      api.setAppIntegration.mockResolvedValue(detail({ warnings: lines }));
+      await mountPage(detail({ integrations: [integration(enable ? 'Disabled' : 'Blocked')] }));
+      expect(q('integration-notice')).toBeNull();
+      const notify = vi.spyOn(mounted!.findComponent(AppDetailPage).vm.$q, 'notify');
+      api.getApp.mockResolvedValue(detail({ integrations: [integration('Active', { notices: lines })] }));
+
+      await click(q(button));
+
+      for (const message of lines) expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message, timeout: 0 }));
+      expect([...document.body.querySelectorAll('[data-testid="integration-notice"]')].map((e) => e.textContent?.trim())).toEqual(lines);
+    });
+
     it('沒有設計器編輯權限：啟停與重試停用並寫原因', async () => {
       await mountPage(detail({ integrations: [integration('Blocked')] }), { edit: false });
       expect(disabled(q('integration-toggle'))).toBe(true);

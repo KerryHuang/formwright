@@ -19,10 +19,15 @@ export function useAppActions() {
   // 預覽與套用要系統管理員（後端 ISystemAdminRequest），按鈕同樣要求，免得點了才 403（套件更新設計 §11.2）
   const canUpgrade = computed(() => canWrite.value && me.data.value?.isSystemAdmin === true);
   const fail = (e: unknown, fallback: string) => notifyApiError((o) => $q.notify(o), e as ApiError, [], fallback);
+  /** 做完後仍要管理員處理的（例如整合恢復後哪個欄位還在讀舊來源，#598）：逐條列出，按掉才消失。 */
+  const warn = (r?: { warnings?: string[] }) => (r?.warnings ?? []).forEach((message) => $q.notify({ type: 'warning', message, timeout: 0, closeBtn: true }));
   const reopen = (key: string) => reopenApp.mutate(key, {
-    onSuccess: () => $q.notify({ type: 'positive', message: t('apps.reopened') }),
+    onSuccess: (r) => {
+      $q.notify({ type: 'positive', message: t('apps.reopened') });
+      warn(r);
+    },
     onError: (e) => fail(e, t('apps.reopenFailed')),
   });
 
-  return { me, canWrite, canDeleteApp, canUpgrade, fail, reopen };
+  return { me, canWrite, canDeleteApp, canUpgrade, fail, warn, reopen };
 }
