@@ -79,7 +79,7 @@ internal sealed class GroupMapImpact
     /// <param name="paths">設定成唯讀仍寫得進去的欄位。</param>
     /// <param name="follow">開啟與更新：貢獻欄位跟著群組在主檔上的讀取與修改範圍走（共用主檔設計 §6 的聯集），不算多得，金額看得到的範圍照樣比（#570）；
     /// 否則兩個積木包對應到同一個群組時，後開的那個永遠給不了。金額不放行，所以有貢獻金額欄位時，給不給得了仍受開啟順序影響（主控裁決待確認）。</param>
-    /// <param name="strict">貢獻欄位裡仍要比「多得」的：套件對它的限制套不上，不能照上面那樣放行。</param>
+    /// <param name="strict">貢獻欄位裡仍要比「多得」的：同一次有群組的限制套不上（<see cref="GroupMapPlanner"/> 的 HeldBack），不能照上面那樣放行。</param>
     /// <param name="accepted">把這次已經決定要給其他群組的授權疊到一個人的輸入上；null 是只決定這一個群組。</param>
     public GroupMapImpact(IReadOnlyList<Module> family, long target, IEnumerable<IReadOnlyDictionary<long, PermissionInputs>> members,
         IReadOnlyDictionary<long, TargetGrants> current, IReadOnlyDictionary<long, TargetGrants> declared,

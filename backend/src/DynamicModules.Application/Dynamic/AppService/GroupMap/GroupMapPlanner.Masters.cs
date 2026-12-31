@@ -102,6 +102,7 @@ internal sealed class MasterGrantPlan
 /// 一、一次決定好幾個群組：逐一決定，失去什麼一律和整個動作之前比，已經決定要給的疊上去；不能給的，等別的群組給了再試，直到沒有新的可以給。
 /// 二、欄位的收緊（主檔基本欄位的，和接回的孤兒欄位上自己貢獻的）：要收緊的群組自己就看得到的照套件收緊，只擋「成員經其他群組、個人授權，
 /// 或幾個群組合起來才看得到，會被連帶收走」的，對全部群組最後的樣子一起判斷。真正新建的貢獻欄位沒有人原本看得到，照套件。
+/// 接回的欄位只要有一個群組的限制套不上，這次就不替任何群組新增它的可見列（<see cref="HeldBack"/>）：寧可少給，由管理員自己開。
 /// 同一次的結果和套件宣告群組的順序無關。兩次動作（先開哪一個積木包）之間不保證：貢獻的金額欄位照比「多得」，先開的那個給的範圍會影響後開的給不給得了，
 /// 兩種順序都只會少給、並列出原因（主控裁決待確認）。
 /// </summary>
@@ -126,10 +127,6 @@ public sealed partial class GroupMapPlanner
 
         /// <summary>自己貢獻欄位的限制會不會寫：隨動作一起給，整組不給就不寫；套件沒給動作、只宣告限制的照寫。</summary>
         public bool WritesOwn => Problem is null && (Next is not null || !unit.AllDeclared.Any());
-        /// <summary>
-        /// 自己貢獻的欄位裡，限制套不到宣告級別的：不替這個群組寫可見列，看得到、寫得進去也不當成「跟著主檔的範圍走」放行，否則會多得套件要限制的。
-        /// </summary>
-        public HashSet<long> Weakened => Items.Where(i => !i.Item.OnBase && i.Level != i.Item.Want).Select(i => i.Item.FieldId).ToHashSet();
 
         /// <summary>照目前的結論寫下去的樣子；<paramref name="only"/> 不是 null 時，欄位的收緊只套這一項。</summary>
         public IReadOnlyDictionary<long, TargetGrants> Outcome(LevelItem? only = null) => Restricted(Next ?? Start, WritesOwn, only);
@@ -180,7 +177,8 @@ public sealed partial class GroupMapPlanner
             var paths = await PathsAsync(shares[0].Build, header, ct);
             await LoadAsync(shares, header, family, status, memberships, users, ct);
             Decide(shares, family, status, paths);
-            foreach (var s in shares) Conclude(plan, s, mine);
+            var held = HeldBack(shares);
+            foreach (var s in shares) Conclude(plan, s, mine, held);
             token.AddRange(shares.SelectMany(s => s.Build.Inputs.Select(i => $"{s.Group.Id}:{i}")));
         }
         plan.TokenPart = string.Join("\n", token.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
@@ -253,13 +251,20 @@ public sealed partial class GroupMapPlanner
         GroupMapImpact Compare(Share s, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>> others) => new(family, s.Group.Id, s.People, s.Start,
             Declared(s.Build, s.Unit, family, s.Unit.Declared), s.Unit.OnDetails.ToDictionary(d => d.Write.Module.Id, d => Declared(s.Build, s.Unit, family, d.Rows)), paths,
             person => others.Count == 0 ? person : family.ToDictionary(m => m.Id, m => others.Where(o => person[m.Id].GroupIds.Contains(o.Key))
-                .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), follow: true, strict: s.Weakened);
+                .Aggregate(person[m.Id], (p, o) => GroupMapImpact.Overlay(p, m, o.Key, o.Value[m.Id]))), follow: true, strict: HeldBack(declared));
 
         var shares = declared.OrderBy(s => s.Group.Id).ToList();
         var together = new GroupMapTogether(family, shares.SelectMany(s => s.People), shares.ToDictionary(s => s.Group.Id, s => s.Start), paths);
         LowerRestrictions(shares, together);
         while (Give(shares, Compare, status) | LowerRestrictions(shares, together)) { }
     }
+
+    /// <summary>
+    /// 這次不替任何群組新增可見列的接回欄位：有任何一個群組對它的限制套不到宣告級別（整組不給的，限制也沒寫）。看得到、寫得進去的範圍也不當成
+    /// 「跟著主檔走」放行，每個群組都照比「多得」。只看單一群組不夠：同時屬於兩個群組的人，會從沒有限制的那個得到套件要對他限制的。
+    /// </summary>
+    private static HashSet<long> HeldBack(IEnumerable<Share> shares) =>
+        shares.SelectMany(s => s.Items.Where(i => !i.Item.OnBase && !i.Fixed && (s.Problem is not null || i.Level != i.Item.Want))).Select(i => i.Item.FieldId).ToHashSet();
 
     /// <summary>從頭給一輪；這一輪給不了的，等同一輪有別的群組給了再試。最後仍給不了的確定不給，有的話回 true。</summary>
     private static bool Give(List<Share> shares, Func<Share, IReadOnlyDictionary<long, IReadOnlyDictionary<long, TargetGrants>>, GroupMapImpact> compare,
@@ -270,6 +275,7 @@ public sealed partial class GroupMapPlanner
         var waiting = shares.Where(s => s.Problem is null && s.Unit.AllDeclared.Any()).ToList();
         var reasons = new Dictionary<Share, string>();
         foreach (var s in waiting) s.Next = null;
+        var held = HeldBack(shares);
         for (var given = true; given;)
         {
             given = false;
@@ -279,8 +285,8 @@ public sealed partial class GroupMapPlanner
                 var problem = proposal.Problem;
                 var next = s.Unit.OnDetails.Select(d => d.Write.Module.Id).Aggregate(With(s.Start, s.Unit.Header.Id, proposal.After),
                     (now, id) => With(now, id, now[id] with { Visible = now[id].Visible.Union(s.Unit.Contributed).ToHashSet() }));
-                if (s.Weakened is { Count: > 0 } weakened)
-                    next = next.ToDictionary(x => x.Key, x => x.Value with { Visible = x.Value.Visible.Except(weakened).Union(s.Start[x.Key].Visible).ToHashSet() });
+                if (held.Count > 0)
+                    next = next.ToDictionary(x => x.Key, x => x.Value with { Visible = x.Value.Visible.Except(held).Union(s.Start[x.Key].Visible).ToHashSet() });
                 if (problem is null && compare(s, plain).Loses(next)) problem = WouldTighten;
                 var tight = s.Restricted(next, own: true);
                 if (problem is null && compare(s, restricted) is var impact && impact.Exceeds(tight))
@@ -320,7 +326,7 @@ public sealed partial class GroupMapPlanner
         return lowered;
     }
 
-    private static void Conclude(MasterGrantPlan plan, Share s, List<MasterGrantInput> inputs)
+    private static void Conclude(MasterGrantPlan plan, Share s, List<MasterGrantInput> inputs, IReadOnlySet<long> held)
     {
         MasterNotApplied Row(GroupMapNotApplied item) => new(s.Group.Id > 0 ? s.Group.Id : null, s.Group.Name, item);
         plan.NotApplied.AddRange(s.Build.NotApplied.Select(n => (Row(n), ((long, long)?)null)));
@@ -332,12 +338,29 @@ public sealed partial class GroupMapPlanner
             // 整組不給的，隨新貢獻的收緊已經在上面列過原因
             if (i.Level == i.Item.Want || (i.Fresh && s.Problem is not null)) continue;
             plan.NotApplied.Add((Row(Refused(i.Item, WouldTighten)), i.Fresh || !i.Item.OnBase ? null : (i.Item.FieldId, s.Group.Id)));
-            if (i.Item.OnBase) continue;
-            plan.WithholdSight(i.Item.FieldId, s.Group.Id);
-            // 套件要它唯讀地看得到，結果連可見都沒給，另列一項；套件本來就要隱藏的不必說
-            var module = i.Item.Write.Module;
-            if (i.Item.Want == FieldAccess.ReadOnly && s.Unit.Contributed.Contains(i.Item.FieldId) && !s.Start[module.Id].Visible.Contains(i.Item.FieldId))
-                plan.NotApplied.Add((Row(new GroupMapNotApplied("field", module.Key, module.NameI18n, NameOf(module, i.Item.FieldId), "visible", FieldExposed)), null));
         }
+        foreach (var fieldId in held) plan.WithholdSight(fieldId, s.Group.Id);
+        // 整組不給的，上面已經列過原因
+        if (s.Problem is null)
+            plan.NotApplied.AddRange(Unopened(s, inputs.Select(i => i.Module).ToList(), held)
+                .Select(x => (Row(new GroupMapNotApplied("field", x.Module.Key, x.Module.NameI18n, x.Field.LabelI18n, "visible", FieldExposed)), ((long, long)?)null)));
+    }
+
+    /// <summary>
+    /// 套件要讓這個群組看得到、這次卻沒開放的貢獻欄位：<paramref name="held"/> 裡的，加上（間接）引用它們、因此一起看不到的公式。
+    /// 群組早就有可見列的、套件本來就要對它隱藏的不算。
+    /// </summary>
+    private static IEnumerable<(Module Module, Field Field)> Unopened(Share s, IReadOnlyList<Module> modules, IReadOnlySet<long> held)
+    {
+        var fields = modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).Select(f => (Module: m, Field: f))).ToList();
+        var hides = s.Items.Where(i => i.Item.Want == FieldAccess.Hidden).Select(i => i.Item.FieldId).ToHashSet();
+        bool Expected((Module Module, Field Field) x) =>
+            s.Unit.Contributed.Contains(x.Field.Id) && !s.Start[x.Module.Id].Visible.Contains(x.Field.Id) && !hides.Contains(x.Field.Id);
+        var unseen = fields.Where(x => held.Contains(x.Field.Id) && Expected(x)).Select(x => x.Field.Id).ToHashSet();
+        // 預覽時還沒建立的欄位 id 是負數，FormulaGraph.RefsOf 不認得，所以直接看引用的內容
+        while (unseen.Count > 0 && fields.Where(x => x.Field.Type == FieldType.Formula && !unseen.Contains(x.Field.Id)
+                   && FormulaReferences.Tokens(x.Field.Config.Formula).Any(t => long.TryParse(t, out var id) && unseen.Contains(id))).Select(x => x.Field.Id).ToList() is { Count: > 0 } more)
+            unseen.UnionWith(more);
+        return fields.Where(x => unseen.Contains(x.Field.Id) && Expected(x));
     }
 }
