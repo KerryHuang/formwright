@@ -51,7 +51,7 @@ public sealed class AppUpgradePreviewer(
         public UpgradeMasterGrants.Known KnownMasters { get; init; } = UpgradeMasterGrants.Known.None;
 
         /// <summary>這次會搬到另一個整合的欄位（#575），套用完成時照它回報。</summary>
-        public IReadOnlyList<UpgradeFieldMoves.Move> FieldMoves { get; init; } = [];
+        public IReadOnlyList<UpgradeFieldMoves.Snapshot> FieldMoves { get; init; } = [];
     }
 
     /// <summary>一起更新的一份共用主檔：主檔本身、候選新版、比對結果（§9.6.3）。</summary>

@@ -68,17 +68,16 @@ public partial class IntegrationReconciler
     /// 兩種都算進清單，因為使用者可以不勾這個整合。登記不可信或夥伴讀不到時沒有。
     /// </summary>
     public async Task<List<WiredItem>> ReadersAsync(
-        App owner, AppIntegration row, AppIntegrationDecl decl, AppIntegrationDecl? next, string symbol, long oldFieldId, List<App> appList, CancellationToken ct)
+        App owner, AppIntegration row, AppIntegrationDecl decl, AppIntegrationDecl? next, string symbol, long oldFieldId, List<App> appList,
+        Func<long, Task<Field?>> fieldOf, CancellationToken ct)
     {
         if (IntegrationRegistry.Items(row) is not { } items) return [];
         var fields = new List<(IntegrationFieldItem Item, Field Field)>();
         foreach (var f in items.Fields)
-            if (await modules.GetByFieldIdAsync(f.FieldId, ct) is { } holder
-                && (await modules.GetByIdAsync(holder.Id, includeChildren: true, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == f.FieldId) is { } field
-                && Mentions(field.Config, oldFieldId)) fields.Add((f, field));
+            if (await fieldOf(f.FieldId) is { } field && WiredFieldIds.Of(field.Config).Contains(oldFieldId)) fields.Add((f, field));
         var handlers = new List<ModuleEvent>();
         foreach (var code in items.Events)
-            if (await events.GetByKeyAsync(code, ct) is { } e && Mentions(e.Definition, oldFieldId)) handlers.Add(e);
+            if (await events.GetByKeyAsync(code, ct) is { } e && EventService.EffectReferences.Of(e, "").FieldIds.Contains(oldFieldId)) handlers.Add(e);
         if (fields.Count + handlers.Count == 0) return [];
 
         async Task<(Wiring Was, Wiring Now)?> PairAsync(AppIntegrationDecl d, bool pending) =>
@@ -107,10 +106,6 @@ public partial class IntegrationReconciler
                     && Serialize(before2.Definition) != Serialize(after2.Definition));
         return found;
     }
-
-    /// <summary>設定裡引用了這個欄位 id（公式的 {id} 或任何屬性的數字），不把別的數字的一部分算進去。</summary>
-    internal static bool Mentions<T>(T value, long fieldId) =>
-        Digits().Matches(Serialize(value)).Any(m => m.Value == fieldId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>
     /// 套用升級後，引用的欄位換了（或沒了）的整合跟著接過去再調和（#557）；都沒換就什麼都不做。回給使用者看的警告。
@@ -202,17 +197,15 @@ public partial class IntegrationReconciler
     /// 分不出是不是客戶自己指過去的，所以不覆寫、不擋，只說是哪個欄位要檢查（#598）。事件不用看：定義不同時調和本來就擋下。
     /// 每次都照現在的設定算（恢復啟用的回應、詳細頁共用），處理好就不再出現。還有待改接的不算：之後會自己接。
     /// </summary>
-    public async Task<List<string>> StaleReadersAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct)
+    /// <param name="borrowed">每個整合引用了別的整合的哪些欄位（<see cref="BorrowedAsync"/>）；一次看好幾個整合時由呼叫端載入一次共用。</param>
+    public async Task<List<string>> StaleReadersAsync(
+        App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct, Dictionary<(long, string), List<string>>? borrowed = null)
     {
         var warnings = new List<string>();
         if (IntegrationRegistry.Items(row) is not { Rewire: null, Fields.Count: > 0 } items) return warnings;
-        var rows = await apps.ListIntegrationsAsync(ct);
-        var owners = rows.Select(r => appList.First(a => a.Id == r.AppId)).ToList();
-        var mine = rows.ToList().FindIndex(r => r.AppId == row.AppId && r.Code == row.Code);
-        var symbols = IntegrationOrder.BorrowedFields(rows.Select((r, i) => new IntegrationOrder.Node(owners[i].Key, IntegrationRegistry.Declaration(owners[i], r.Code))).ToList())[mine]
-            .Select(b => b.Symbol).ToList();
+        var symbols = (borrowed ?? await BorrowedAsync(appList, ct))[(row.AppId, row.Code)];
         if (symbols.Count == 0 || await WiringAsync(owner, row, decl, symbols, appList, ct) is not { Readable: true } now) return warnings;
-        var sources = now.Borrowed.Values.OfType<long>().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToHashSet(StringComparer.Ordinal);
+        var sources = now.Borrowed.Values.OfType<long>().ToHashSet();
         foreach (var f in items.Fields)
             if (now.Fields.TryGetValue($"{f.Module}.{f.Code}", out var declared) && await modules.GetByFieldIdAsync(f.FieldId, ct) is { } holder
                 && (await modules.GetByIdAsync(holder.Id, includeChildren: true, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == f.FieldId) is { } field
@@ -221,31 +214,38 @@ public partial class IntegrationReconciler
         return warnings;
     }
 
+    private async Task<Dictionary<(long, string), List<string>>> BorrowedAsync(List<App> appList, CancellationToken ct)
+    {
+        var rows = await apps.ListIntegrationsAsync(ct);
+        var nodes = rows.Select(r => appList.First(a => a.Id == r.AppId)).Zip(rows, (a, r) => new IntegrationOrder.Node(a.Key, IntegrationRegistry.Declaration(a, r.Code))).ToList();
+        return rows.Zip(IntegrationOrder.BorrowedFields(nodes)).ToDictionary(x => (x.First.AppId, x.First.Code), x => x.Second.Select(b => b.Symbol).ToList());
+    }
+
     /// <summary>詳細頁要列的提示：整合代號 → 看起來仍讀舊來源的欄位，逐欄一句（#598）；沒有的不列，不可信的整合由回應標成讀不出來。</summary>
     public async Task<Dictionary<string, List<string>>> NoticesAsync(App owner, CancellationToken ct)
     {
         var notices = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        List<App>? appList = null;
-        foreach (var row in (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == owner.Id && r.Installed))
+        var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == owner.Id && r.Installed).ToList();
+        if (rows.Count == 0) return notices;
+        var appList = await apps.ListAsync(ct);
+        var borrowed = await BorrowedAsync(appList, ct);
+        foreach (var row in rows)
             if (IntegrationRegistry.Read(owner, row) is { Decl: { } decl, Items: not null }
-                && await StaleReadersAsync(owner, row, decl, appList ??= await apps.ListAsync(ct), ct) is { Count: > 0 } lines) notices[row.Code] = lines;
+                && await StaleReadersAsync(owner, row, decl, appList, ct, borrowed) is { Count: > 0 } lines) notices[row.Code] = lines;
         return notices;
     }
 
-    /// <summary>某個頂層屬性和宣告除了數字以外都一樣，而不同的數字在宣告那邊全是 <paramref name="sources"/>（引用的欄位 id）。</summary>
-    private static bool ReadsAnotherSource(FieldConfig current, FieldConfig declared, IReadOnlySet<string> sources)
+    /// <summary>某個頂層屬性和宣告只差在引用的欄位 id，而不同的那幾個在宣告那邊全是 <paramref name="sources"/>。</summary>
+    internal static bool ReadsAnotherSource(FieldConfig current, FieldConfig declared, IReadOnlySet<long> sources)
     {
         var (have, want) = (JsonSerializer.SerializeToNode(current)!.AsObject(), JsonSerializer.SerializeToNode(declared)!.AsObject());
         return want.Any(p =>
         {
-            var (a, b) = (have[p.Key]?.ToJsonString() ?? "", p.Value?.ToJsonString() ?? "");
-            if (a == b || Digits().Replace(a, "#") != Digits().Replace(b, "#")) return false;
-            return Digits().Matches(a).Zip(Digits().Matches(b)).Where(x => x.First.Value != x.Second.Value).All(x => sources.Contains(x.Second.Value));
+            var (a, b) = (WiredFieldIds.Split(p.Key, have[p.Key]), WiredFieldIds.Split(p.Key, p.Value));
+            var changed = a.Ids.Zip(b.Ids).Where(x => x.First != x.Second).ToList();
+            return a.Shape == b.Shape && changed.Count > 0 && changed.All(x => sources.Contains(x.Second));
         });
     }
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"\d+")]
-    private static partial System.Text.RegularExpressions.Regex Digits();
 
     private static Dictionary<string, T> Over<T>(Dictionary<string, T> now, Dictionary<string, T> older)
     {

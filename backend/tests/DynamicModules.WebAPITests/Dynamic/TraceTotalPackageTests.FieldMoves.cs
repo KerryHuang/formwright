@@ -191,6 +191,85 @@ public partial class TraceTotalPackageTests
         (Formula("twice"), Formula("thrice")).Should().Be(("1 + 1", NewFormula("thrice", 3)));
     }
 
+    /// <summary>三個來源的夥伴套件：<paramref name="holders"/> 裡的整合宣告 extra。</summary>
+    private static string ThreeSources(string version, params string[] holders)
+    {
+        var root = JsonNode.Parse(FormulaPartner(moved: false, version))!;
+        var list = root["integrations"]!.AsArray();
+        var source = list.Single(i => (string)i!["code"]! == "cSource")!;
+        var extra = source["fields"]![0]!.DeepClone();
+        source["fields"]!.AsArray().RemoveAt(0);
+        list.Insert(list.IndexOf(list.Single(i => (string)i!["code"]! == Referrer)), JsonNode.Parse(source.ToJsonString().Replace("cSource", "eSource")));
+        foreach (var code in holders) list.Single(i => (string)i!["code"]! == code)!["fields"]!.AsArray().Insert(0, extra.DeepClone());
+        return root.ToJsonString();
+    }
+
+    private async Task OpenThreeAsync(params string[] holders)
+    {
+        await ImportOkAsync(P.OwnerPackage());
+        await ImportOkAsync(ThreeSources("1.0.0", holders));
+        await OpenAsync(P.Owner);
+        await OpenAsync(P.Partner);
+        Grant(P.Hand);
+        await EnableInAsync(P.Partner, "cSource", "dSource", "eSource", Referrer);
+    }
+
+    /// <summary>兩個整合在新版都宣告同一個欄位（必修 7）：預覽兩項各說一次「勾它會怎樣」，完成只有一筆，寫真正接手的那個，不列沒勾的。</summary>
+    [Theory]
+    [InlineData("dSource")]
+    [InlineData("eSource")]
+    [InlineData("dSource,eSource")]
+    public async Task Upgrade_FieldMoved_SeveralCandidates_DoneListsOnlyTheOneThatTookOver_575(string picked)
+    {
+        await OpenThreeAsync("cSource");
+        var ids = picked.Split(',').Append("cSource").Select(c => $"integration:{c}").ToHashSet();
+
+        var (res, preview) = await UpgradeAppAsync(P.Partner, ThreeSources("1.1.0", "dSource", "eSource"), ids.Contains);
+
+        foreach (var code in new[] { "dSource", "eSource" })
+            Moves(preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == $"integration:{code}").GetProperty("impacts"))
+                .Single(m => m.Code == "fieldMoved").Detail.Should().EndWith($"(cSource → {code})");
+        var done = await DoneMovesAsync(res);
+        var winner = picked.Split(',').MaxBy(c => RegisteredField(c, "hand", "extra"))!;
+        done.Select(m => m.Code).Should().Equal("fieldMoved", "fieldsRewired");
+        done[0].Detail.Should().EndWith($"(cSource → {winner})");
+        Formula("twice").Should().Be($"{{{RegisteredField(winner, "hand", "extra")}}} * 2");
+    }
+
+    /// <summary>目前的來源在新版拿掉這個欄位，退回另一個整合原本就有的（必修 7）：沒有新的欄位，但引用方會改讀，預覽與完成都要說。</summary>
+    [Fact]
+    public async Task Upgrade_FieldMoved_CurrentSourceDropsIt_FallsBackToTheOther_575()
+    {
+        await OpenThreeAsync("cSource", "dSource");
+        var (c, d) = (RegisteredField("cSource", "hand", "extra"), RegisteredField("dSource", "hand", "extra"));
+        Formula("twice").Should().Be($"{{{d}}} * 2", "同名取最後建立的");
+
+        var (res, preview) = await UpgradeAppAsync(P.Partner, ThreeSources("1.1.0", "cSource"));
+
+        var shown = PreviewMoves(preview);
+        shown.Select(m => m.Code).Should().Equal("fieldMoved", "fieldsRewired");
+        shown[0].Detail.Should().EndWith("(dSource → cSource)");
+        shown[1].Detail.Should().Contain("twice").And.Contain("thrice");
+        (await DoneMovesAsync(res)).Should().Equal(shown);
+        Formula("twice").Should().Be($"{{{c}}} * 2");
+    }
+
+    /// <summary>公式裡的常數剛好等於舊欄位的 id（必修 8）：有引用的照樣列成改讀，只有常數的不列。</summary>
+    [Fact]
+    public async Task Upgrade_FieldMoved_ConstantEqualToAFieldId_IsNotAReference_575()
+    {
+        await OpenFormulaAsync();
+        var old = RegisteredField("cSource", "hand", "extra");
+        var next = P.Swap(P.Swap(FormulaPartner(moved: true, "1.1.0"), "{extra} * 2", $"{{extra}} * {old}"), "{extra} * 3", $"{old} + 1");
+
+        var (res, preview) = await UpgradeAppAsync(P.Partner, next);
+
+        var shown = PreviewMoves(preview);
+        shown.Single(m => m.Code == "fieldsRewired").Detail.Should().Contain("twice").And.NotContain("thrice");
+        (await DoneMovesAsync(res)).Should().Equal(shown);
+        (Formula("twice"), Formula("thrice")).Should().Be(($"{{{RegisteredField("dSource", "hand", "extra")}}} * {old}", $"{old} + 1"));
+    }
+
     /// <summary>別的應用程式的事件引用這個欄位，也要列出來；沒有搬欄位的升級什麼都不列。</summary>
     [Fact]
     public async Task Upgrade_FieldMoved_OtherAppsEventListed_575()
