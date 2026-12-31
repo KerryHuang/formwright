@@ -1,8 +1,10 @@
 import { flushPromises } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import type { Component } from 'vue';
 import type { RouteRecordRaw, Router } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import { mountUpgradePage } from 'src/test-utils/mount-upgrade-page';
 import { routes } from 'src/router/routes';
 
@@ -19,6 +21,7 @@ const preview = (app: string, item: string) => ({
 describe('AppUpgradeRoute 更新頁的路由外層 (#598)', () => {
   let mounted: Awaited<ReturnType<typeof mountUpgradePage>> | undefined;
   beforeEach(() => {
+    setActivePinia(createPinia());
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     api.previewAppUpgrade.mockImplementation((key: string) => Promise.resolve(preview(key, key === 'crm' ? '客戶等級' : '工時')) as never);
     api.getAdminGroups.mockResolvedValue([]);
@@ -56,8 +59,10 @@ describe('AppUpgradeRoute 更新頁的路由外層 (#598)', () => {
   // 套用中離開（換代號、回清單）：不擋離開，過期的請求不能動目前的頁面，結果改用通知說完整
   const MOVED = { code: 'fieldMoved', count: 3, detail: '交付單 · 備註 (甲 → 乙)' };
   const NOT_APPLIED = { groupId: 1, groupName: { 'zh-TW': '生管' }, item: { kind: 'field', moduleKey: 'p', moduleName: { 'zh-TW': '往來對象' }, name: { 'zh-TW': '電話' }, wanted: 'hidden', reason: 'wouldTighten' } };
-  const gone = async (to: string, settle: (done: { resolve: (r: unknown) => void; reject: (e: unknown) => void }) => void) => {
-    let done!: { resolve: (r: unknown) => void; reject: (e: unknown) => void };
+  type Pending = { resolve: (r: unknown) => void; reject: (e: unknown) => void };
+  const OK = { warnings: ['整合「來源單據」已暫停'], masterNotApplied: [], fieldMoves: [] };
+  const leaveWhileApplying = async (to: string) => {
+    let done!: Pending;
     api.applyAppUpgrade.mockImplementation(() => new Promise((resolve, reject) => { done = { resolve: resolve as never, reject }; }) as never);
     const { Page, router } = await mountRoute();
     const notify = vi.spyOn(mounted!.findComponent(Page).vm.$q, 'notify');
@@ -67,6 +72,10 @@ describe('AppUpgradeRoute 更新頁的路由外層 (#598)', () => {
     }
     await router.push(to);
     await flushPromises();
+    return { done, router, notify };
+  };
+  const gone = async (to: string, settle: (done: Pending) => void) => {
+    const { done, router, notify } = await leaveWhileApplying(to);
     const previews = api.previewAppUpgrade.mock.calls.length;
     settle(done);
     await flushPromises();
@@ -95,5 +104,35 @@ describe('AppUpgradeRoute 更新頁的路由外層 (#598)', () => {
     const note = await gone('/system/apps/wo/upgrade', (d) => d.reject(Object.assign(new Error('欄位被引用'), { status, code, errors: status === 400 ? { x: ['欄位被引用'] } : undefined })));
     expect(note.type).toBe('negative');
     expect(note.message).toContain('crm');
+  });
+
+  // 通知綁定當次登入：內容是上一位管理者看得到的積木包、群組與欄位
+  it.each([
+    ['登出或 session 過期後成功', (d: Pending) => d.resolve(OK), false],
+    ['登出或 session 過期後失敗', (d: Pending) => d.reject(Object.assign(new Error('欄位被引用'), { status: 400, errors: { x: ['欄位被引用'] } })), false],
+    ['同一個帳號重新登入後成功', (d: Pending) => d.resolve(OK), true],
+    ['同一個帳號重新登入後失敗', (d: Pending) => d.reject(Object.assign(new Error('欄位被引用'), { status: 500 })), true],
+  ] as const)('#598 套用中離開，%s：不再顯示', async (_, settle, again) => {
+    const identity = useIdentityStore();
+    identity.setSession('admin');
+    const { done, notify } = await leaveWhileApplying('/system/apps');
+    identity.clear();
+    if (again) identity.setSession('admin');
+    settle(done);
+    await flushPromises();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('#598 通知已經顯示才登出：收掉', async () => {
+    useIdentityStore().setSession('admin');
+    const { done, notify } = await leaveWhileApplying('/system/apps');
+    const dismiss = vi.fn();
+    notify.mockReturnValue(dismiss);
+    done.resolve(OK);
+    await flushPromises();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(dismiss).not.toHaveBeenCalled();
+    useIdentityStore().clear();
+    expect(dismiss).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,6 +8,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DeleteBlocker } from 'src/domain/dynamic/types';
 import { dynamicApi, type AppDeleteCheck, type AppInfo } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 /**
  * 刪除應用程式：先唯讀預檢（擋下只列原因，可刪才列會一起刪掉的東西並要勾選確認），
@@ -18,6 +19,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [] }>
 
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
+const notifyKept = useSessionNotify();
 const notifyError = useNotifyError();
 const del = useDeleteApp();
 
@@ -72,7 +74,7 @@ function submit() {
   del.mutate({ key: app.key, purged: c.purgedTotal }, {
     onSuccess: (r) => {
       $q.notify({ type: 'positive', message: t('apps.delete.done') });
-      (r.warnings ?? []).forEach((w) => $q.notify({ type: 'warning', message: w, timeout: 0, closeBtn: true }));
+      (r.warnings ?? []).forEach((w) => notifyKept({ type: 'warning', message: w }));
       emit('deleted');
       emit('update:modelValue', false);
     },

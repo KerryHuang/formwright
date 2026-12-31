@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import type { NameLimits, User } from 'src/domain/dynamic/types';
+import { endSessionNotices } from './session-notices';
 
 /** Session identity. The cookie is the real session; this only mirrors who is signed in ('' = signed out). */
 export const useIdentityStore = defineStore('identity', () => {
@@ -37,6 +38,7 @@ export const useIdentityStore = defineStore('identity', () => {
   }
 
   function clear() {
+    endSessionNotices();
     userId.value = '';
     mustChangePassword.value = false;
     isDemoAccount.value = false;

@@ -18,10 +18,12 @@ import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type GroupMap, type GroupSuggestion, type MasterNotApplied, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
 import { isForbidden } from 'src/services/api/http';
+import { useSessionNotify } from 'src/stores/session-notices';
 import { joinList } from 'src/i18n/translate';
 
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
+const notifyKept = useSessionNotify();
 const { canWrite, canDeleteApp, canUpgrade, fail, reopen } = useAppActions();
 const packages = useAppPackages();
 const apps = useApps();
@@ -59,7 +61,7 @@ async function onFile(ev: Event) {
   importPackage.mutate(await file.text(), {
     onSuccess: (r) => {
       $q.notify({ type: 'positive', message: t(r.merged ? 'apps.merged' : 'apps.imported') });
-      (r.warnings ?? []).forEach((w) => $q.notify({ type: 'warning', message: w, timeout: 0, closeBtn: true }));
+      (r.warnings ?? []).forEach((w) => notifyKept({ type: 'warning', message: w }));
     },
     onError: (e) => fail(e, t('apps.importFailed')),
   });

@@ -22,6 +22,7 @@ import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotApplied
 import { useNotApplied } from 'src/presentation/dynamic/apps/not-applied';
 import { dynamicApi, type AttachedPermission, type MasterNotApplied, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeImpact, type UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
 const { t, te, locale } = useI18n();
@@ -175,11 +176,13 @@ const confirming = ref(false);
 const done = ref<{ message: string; warnings: string[]; notApplied: MasterNotApplied[]; moves: UpgradeImpact[] } | null>(null);
 const impactLabel = (m: UpgradeImpact) => (te(`apps.upgrade.impact.${m.code}`) ? t(`apps.upgrade.impact.${m.code}`, { n: m.count ?? 0, detail: m.detail ?? '' }) : m.code);
 const leave = () => router.push('/system/apps');
-// 套用中可以離開（回清單、換到另一個積木包）：離開後這一頁的結果只用通知說，不能再動當時的路由、預覽與對話框（#598）
+// 套用中可以離開（回清單、換到另一個積木包）：離開後這一頁的結果只用通知說，不能再動當時的路由、預覽與對話框；
+// 通知綁定當次登入，登出或換帳號後不再顯示（#598）
+const notifyKept = useSessionNotify();
 let gone = false;
 onUnmounted(() => { gone = true; });
 function notifyLeft(type: string, message: string, lines: string[]) {
-  $q.notify({ type, message, caption: lines.join('\n') || undefined, classes: 'notify-lines', multiLine: lines.length > 0, timeout: 0, closeBtn: true });
+  notifyKept({ type, message, caption: lines.join('\n') || undefined, classes: 'notify-lines', multiLine: lines.length > 0 });
 }
 // 確認框分開列應用程式與各主檔的勾選數（走查 G3）
 const confirmParts = computed(() => (data.value ? confirmSections(data.value, selected.value) : []).map((p) => ({
@@ -224,7 +227,7 @@ async function apply() {
       done.value = { message, warnings: result.warnings ?? [], notApplied: result.masterNotApplied ?? [], moves: result.fieldMoves ?? [] };
       return;
     }
-    $q.notify({ type: 'positive', timeout: 0, closeBtn: true, message, caption: joinList(result.warnings ?? []) || undefined });
+    notifyKept({ type: 'positive', message, caption: joinList(result.warnings ?? []) || undefined });
     await leave();
   } catch (e) {
     confirming.value = false;

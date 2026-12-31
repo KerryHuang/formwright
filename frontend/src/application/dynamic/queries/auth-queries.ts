@@ -6,6 +6,7 @@ import { i18n } from 'src/i18n/instance';
 import { takeStartupAuthOptions } from 'src/i18n/startup';
 import { endPreview } from 'src/i18n/ui-messages';
 import { clearAiConnectStash } from 'src/application/mcp/ai-connect-session';
+import { endSessionNotices } from 'src/stores/session-notices';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { resetSessionSettings } from '../session-settings';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
@@ -28,6 +29,7 @@ function useStartSession() {
   const identity = useIdentityStore();
   return async (u: AuthUser) => {
     qc.clear();
+    endSessionNotices();   // 沒登出就直接換帳號登入的也算
     identity.setSession(u.userId, u.mustChangePassword);
     // 登入回應沒有 isDemoAccount；導頁前先從 /me 補齊，守衛才擋得住 Demo 帳號進改密碼頁。失敗時留 false，下次載入由守衛補。
     // 強制綁定（§8.7）同樣從 /me 補；漏掉時後端 403 twoFactorEnrollmentRequired 會再導去綁定頁

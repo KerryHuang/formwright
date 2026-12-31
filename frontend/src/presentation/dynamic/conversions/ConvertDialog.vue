@@ -17,11 +17,13 @@ import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 const props = defineProps<{ modelValue: boolean; recordId: number; rowVersion: string; conversion: RecordConversion }>();
 const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
+const notifyKept = useSessionNotify();
 const notifyError = useNotifyError();
 const router = useRouter();
 const qc = useQueryClient();
@@ -149,7 +151,7 @@ async function submit() {
     idempotencyKey = newIdempotencyKey();
     $q.notify({ type: 'positive', message: t('docflow.convert.done') });
     // Copied values the server left blank (not under this record's parent): one line each, kept until closed.
-    rec.notices?.forEach((message) => $q.notify({ type: 'warning', message, timeout: 0, closeBtn: true }));
+    rec.notices?.forEach((message) => notifyKept({ type: 'warning', message }));
     if ((rec.created?.length ?? 0) > 1) {
       created.value = rec.created!;
       return;
