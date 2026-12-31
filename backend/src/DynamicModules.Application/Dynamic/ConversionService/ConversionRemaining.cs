@@ -32,12 +32,13 @@ public static class ConversionRemaining
 
     /// <summary>
     /// 挑選清單「已無可轉量的列不列出」（#531）：<paramref name="conversions"/> 是以該挑選欄位當追溯欄位的明細轉換，回傳全部轉換都沒有可轉量
-    /// （上限 − 已轉 ≤ 0，和轉換同一份計算）的來源列。判斷不了時回空集合（不過濾）：讀者看不到來源數量或容許比例欄位
-    /// （否則「哪幾列不見了」透露隱藏值）、轉換的模組或欄位找不到、fulfills 依賴失效。只影響清單，存檔檢查照舊。
+    /// （上限 − 已轉 ≤ 0，和轉換同一份計算）的來源列。判斷不了時回空集合（不過濾）：佔量的任一來源讀者看不到
+    /// （<see cref="ConversionSourcesVisibility"/>；否則「哪幾列不見了」透露隱藏值或別人的單據）、轉換的模組或欄位找不到、fulfills 依賴失效。
+    /// 只影響清單，存檔檢查照舊。
     /// </summary>
     public static async Task<HashSet<long>> ExhaustedAsync(
-        ConversionLedger ledger, TraceService.FulfillsOffset fulfills, IModuleRepository modules, IReadOnlyList<Conversion> conversions,
-        Module targetLine, Module sourceLine, EffectivePermissions sourcePerms,
+        ConversionLedger ledger, TraceService.FulfillsOffset fulfills, ConversionSourcesVisibility visibility, IModuleRepository modules,
+        IReadOnlyList<Conversion> conversions, Module targetLine, Module sourceLine, EffectivePermissions sourcePerms,
         IReadOnlyDictionary<long, IReadOnlyDictionary<string, JsonElement?>> lines, CancellationToken ct)
     {
         var exhausted = lines.Keys.ToHashSet();
@@ -46,7 +47,8 @@ public static class ConversionRemaining
             var cfg = conversion.Definition.Lines!;
             if (sourceLine.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == cfg.Quantity.From && f.Status == FieldStatus.Active) is not { } qtyField
                 || !sourcePerms.CanSee(qtyField) || !TolerancePercent.VisibleTo(qtyField, sourceLine, sourcePerms)
-                || await modules.GetByIdAsync(conversion.TargetModuleId, includeChildren: true, ct) is not { } target) return [];
+                || await modules.GetByIdAsync(conversion.TargetModuleId, includeChildren: true, ct) is not { } target
+                || !await visibility.AllVisibleAsync(conversion, targetLine, sourceLine, sourcePerms, ct)) return [];
             var ids = lines.Keys.ToList();
             var (converted, broken) = await WithOffsetsAsync(
                 await ledger.ConvertedForLinesAsync(conversion, target, targetLine, ids, ct), fulfills, conversion, ids, ct);

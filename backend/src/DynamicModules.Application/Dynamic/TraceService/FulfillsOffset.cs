@@ -17,9 +17,8 @@ public sealed class FulfillsOffset(ITraceTotalRepository repo, IModuleRepository
         if (c.Definition.Lines is not { FulfillsFieldId: { } fieldId } lines) return (null, null);
         var result = lineIds.Distinct().ToDictionary(id => id, _ => 0m);
         if (result.Count == 0) return (result, null);
-        var throughModule = await ThroughModuleAsync(lines, ct);
         foreach (var b in await repo.ListBaselinesAsync(result.Keys.ToList(), [fieldId], ct)) result[b.RecordId] += b.Qty;
-        foreach (var row in (await repo.ListSourcesAsync(ct)).Where(s => s.TargetFieldId == fieldId && !Through(s, lines, throughModule)))
+        foreach (var row in await OtherSourcesAsync(c, ct))
         {
             var (source, broken) = await calculator.ResolveAsync(row, ct);
             if (source is null) return (null, broken);
@@ -27,6 +26,14 @@ public sealed class FulfillsOffset(ITraceTotalRepository repo, IModuleRepository
             foreach (var (id, qty) in after) result[id] += qty;
         }
         return (result, null);
+    }
+
+    /// <summary>計入佔量的其他履約來源（不含經本轉換的那一條）；沒有 fulfills 的轉換沒有。</summary>
+    public async Task<IReadOnlyList<TraceTotalSource>> OtherSourcesAsync(Conversion c, CancellationToken ct)
+    {
+        if (c.Definition.Lines is not { FulfillsFieldId: { } fieldId } lines) return [];
+        var throughModule = await ThroughModuleAsync(lines, ct);
+        return (await repo.ListSourcesAsync(ct)).Where(s => s.TargetFieldId == fieldId && !Through(s, lines, throughModule)).ToList();
     }
 
     /// <summary>寫入前後的偏移（向快照取）：快照沒涵蓋的列前後相同、取目前值。</summary>

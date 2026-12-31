@@ -202,6 +202,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.TraceService.TraceTotalDependencies>();
         services.AddScoped<Dynamic.AppService.RetiredFieldGuard>();
         services.AddScoped<Dynamic.TraceService.FulfillsOffset>();
+        services.AddScoped<Dynamic.ConversionService.ConversionSourcesVisibility>();
         services.AddScoped<Dynamic.WorkflowService.StateLockGuard>();
         services.AddScoped<Dynamic.WorkflowService.StateEditGate>();
         services.AddScoped<Dynamic.RecordService.RecordEditAccess>();

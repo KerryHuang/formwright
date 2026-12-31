@@ -16,7 +16,8 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 數字條件（linePick.where 的 op／value／compareTo，清單與存檔同一份判斷；T-AR13、T-AR29）；
 /// linePick.remainingOnly（已無可轉量的列不列出，和轉換可轉量同一份計算；只影響清單，存檔檢查照舊）。
 /// </summary>
-public class LinePickFilterTests : IDisposable
+[Trait("Category", "Postgres")]
+public partial class LinePickFilterTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string AppId = "test-pkf";

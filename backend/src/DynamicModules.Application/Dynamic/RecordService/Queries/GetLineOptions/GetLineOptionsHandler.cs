@@ -45,7 +45,7 @@ public class GetLineOptionsHandler(
     IModuleRepository modules, IAppRepository apps, IDynamicAccessGuard guard, LinePickSelector selector,
     ReferenceResolver resolver, IPermissionRepository permissions, PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale,
     Common.Localization.IMessageCatalog messages, IntegrationReconciler reconciler, IConversionRepository conversions,
-    ConversionLedger ledger, TraceService.FulfillsOffset fulfills)
+    ConversionLedger ledger, TraceService.FulfillsOffset fulfills, ConversionSourcesVisibility visibility)
     : IRequestHandler<GetLineOptionsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetLineOptionsRequest request, CancellationToken ct)
@@ -119,7 +119,7 @@ public class GetLineOptionsHandler(
         var used = (await conversions.ListAsync(ct))
             .Where(c => c.Definition.Lines is { } l && l.SourceLineFieldId == scope.Field.Id && l.SourceModuleKey == scope.LineModule.Key).ToList();
         if (used.Count == 0) return all;
-        var exhausted = await ConversionRemaining.ExhaustedAsync(ledger, fulfills, modules, used, targetLine, scope.LineModule, scope.LinePerms!,
+        var exhausted = await ConversionRemaining.ExhaustedAsync(ledger, fulfills, visibility, modules, used, targetLine, scope.LineModule, scope.LinePerms!,
             all.ToDictionary(c => c.Id, c => c.Values), ct);
         return all.Where(c => !exhausted.Contains(c.Id)).ToList();
     }
