@@ -13,7 +13,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 用和會計無關的測試套件（設備的累計工時）。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class TraceTotalFormulaUpgradeTests : IDisposable
+public partial class TraceTotalFormulaUpgradeTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string AppId = "test-ttf";

@@ -9,14 +9,19 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// </summary>
 public sealed class TraceTotalDependencies(ITraceTotalRepository repo, IModuleRepository modules, IConversionRepository conversions)
 {
-    /// <summary>被履約來源引用的欄位 Id。exceptSources、exceptConversions：一起移除的來源列與轉換（卸除整合時），不算引用。</summary>
-    public async Task<HashSet<long>> FieldIdsAsync(CancellationToken ct, IReadOnlySet<long>? exceptSources = null, IReadOnlySet<long>? exceptConversions = null)
+    /// <summary>
+    /// 被履約來源引用的欄位 Id。exceptSources、exceptConversions：一起移除的來源列與轉換（卸除整合時），不算引用。
+    /// exceptSums：不算「被加總」這種引用，用來判斷欄位是不是只當加總來源（升級改公式的例外，ac2r 設計 §18）。
+    /// </summary>
+    public async Task<HashSet<long>> FieldIdsAsync(CancellationToken ct, IReadOnlySet<long>? exceptSources = null, IReadOnlySet<long>? exceptConversions = null,
+        bool exceptSums = false)
     {
         var ids = new HashSet<long>();
         var sources = (await repo.ListSourcesAsync(ct)).Where(s => exceptSources?.Contains(s.Id) != true).ToList();
         foreach (var s in sources)
         {
-            ids.UnionWith([s.TraceFieldId, s.SumFieldId, s.TargetFieldId]);
+            ids.UnionWith([s.TraceFieldId, s.TargetFieldId]);
+            if (!exceptSums) ids.Add(s.SumFieldId);
             // 適用條件（s2e §4.12）：via 與條件欄位
             if (s.Where is { } w)
             {

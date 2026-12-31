@@ -94,6 +94,37 @@ public class CheckHardeningTests : EffectsTestBase
         r.IsInvalid.Should().BeTrue();
     }
 
+    /// <summary>
+    /// 空組（最後一列退出，ac2r 第二輪審查）：沒有任何列就沒有東西可超限，lte／lt 不論上限是缺值、0 還是負數都放行；
+    /// 同組還有別的列時照常驗，缺上限照常擋。
+    /// </summary>
+    [Theory]
+    [InlineData("lte", null, false, true)]
+    [InlineData("lte", "0", false, true)]
+    [InlineData("lte", "-1", false, true)]
+    [InlineData("lt", null, false, true)]
+    [InlineData("lt", "0", false, true)]
+    [InlineData("lt", "-1", false, true)]
+    [InlineData("gte", "1", false, false)]
+    [InlineData("lte", null, true, false)]
+    [InlineData("lte", "2", true, false)]
+    [InlineData("lt", "3", true, false)]
+    [InlineData("lt", null, true, false)]
+    [InlineData("lte", "3", true, true)]
+    public async Task Upper_bounds_do_not_apply_to_a_group_without_rows(string op, string? limit, bool others, bool allowed)
+    {
+        var s = await BuildStock("che");
+        var bound = await MustAdd(s.Move, FieldType.Decimal, new FieldConfig { IsFilterable = true }, "上限");
+        var leaving = await MustCreate(s.Move, Vals((s.MoveTitle, "\"t\""), (s.MoveItem, "\"A\""), (s.MoveQty, "10"), (bound.Id, limit ?? "null")));
+        if (others) await MustCreate(s.Move, Vals((s.MoveTitle, "\"t\""), (s.MoveItem, "\"A\""), (s.MoveQty, "3"), (bound.Id, "3")));
+        (await SaveCheck(s, "che-max", SumGte0([s.MoveItem], s.MoveQty, limit: new CheckLimit(null, bound.Id, null), op: op))).IsCreated.Should().BeTrue();
+
+        // 移到 B 組（新的上限剛好容得下自己），A 組少了這一列
+        var r = await Run(new UpdateRecordRequest(leaving.Id, Vals((s.MoveItem, "\"B\""), (bound.Id, op == "gte" ? "10" : "11")), leaving.RowVersion));
+
+        r.IsSuccess.Should().Be(allowed, string.Join(";", r.Errors.SelectMany(e => e.Value)));
+    }
+
     [Fact]
     public async Task Text_group_keys_that_look_alike_are_different_groups()
     {

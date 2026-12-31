@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.CheckService;
 /// 符合 where 的狀態各自決定一個組，去重後逐組聚合比對。互斥由 SQLite 的 BEGIN IMMEDIATE 提供（設計 §7），
 /// 這裡只負責「在同一個交易、寫完之後」求值。
 /// </summary>
-public class CheckStage(
+public partial class CheckStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IUnitOfWork uow, CheckEvaluator evaluator, RuleFailureNote notes,
     IPolicyReader policies, RequestLocale requestLocale, AppService.Integrations.TemplatePartnerScan templatePartners,
     WriteAcknowledgement acknowledgement, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time)

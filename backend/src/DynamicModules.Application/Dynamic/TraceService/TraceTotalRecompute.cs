@@ -19,15 +19,24 @@ public sealed class TraceTotalRecompute(
     /// 重算後自動轉移的歷程來由（s2e §4.9）：重開是 appReopen，其他（升級、刪除積木包、卸除）是 recompute。
     /// 自動轉移失敗（寫入失敗、簽核中、寫入後檢查違規）丟 <see cref="WorkflowService.Auto.AutoTransitionFailedException"/>，不轉成回傳值。
     /// </param>
-    public async Task<MessageRef?> RecomputeModulesAsync(IEnumerable<long> moduleIds, CancellationToken ct, string cause = HistoryCauses.Recompute)
+    public Task<MessageRef?> RecomputeModulesAsync(IEnumerable<long> moduleIds, CancellationToken ct, string cause = HistoryCauses.Recompute) =>
+        // 等著在批次結束時重算的目標先不寫：這裡先寫回的話，結束時就看不出和升級前差多少
+        RecomputeAsync(moduleIds.Where(id => !_formulaTargets.Contains(id)), false, cause, ct);
+
+    /// <param name="guarded">
+    /// 升級改了加總來源公式（<see cref="SumFormulaChanged"/>）：寫回前檢查上下限，比升級前超出更多就丟例外讓整次升級回滾；擁有者關閉中的目標也檢查、但不寫回。
+    /// </param>
+    private async Task<MessageRef?> RecomputeAsync(IEnumerable<long> moduleIds, bool guarded, string cause, CancellationToken ct)
     {
+        var percents = guarded ? await stage.PercentsAsync(ct) : [];
+        var original = guarded ? FirstBefore() : [];
         var lineModules = new List<(Module Module, List<Record> Live)>();
         await uow.CommitAsync(ct);
         var all = await repo.ListSourcesAsync(ct);
         MessageRef? firstBroken = null;
         foreach (var moduleId in moduleIds.Distinct().Order())
         {
-            if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } module || !module.IsWritable()) continue;
+            if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } module || !guarded && !module.IsWritable()) continue;
             var fields = TraceTotalSnapshot.TraceFields(module);
             if (fields.Count == 0) continue;
             var sources = new List<TraceSource>();
@@ -42,7 +51,7 @@ public sealed class TraceTotalRecompute(
             if (broken is not null) { firstBroken ??= broken; continue; }
             var live = (await records.ListAllByModuleAsync(moduleId, ct)).Where(r => !r.DeleteFlag).ToList();
             if (live.Count == 0) continue;
-            lineModules.Add((module, live));
+            if (module.IsWritable()) lineModules.Add((module, live));
             var ids = live.Select(r => r.Id).ToList();
             var baselines = (await repo.ListBaselinesAsync(ids, fields.Select(f => f.Id).ToList(), ct))
                 .ToDictionary(b => (b.RecordId, b.FieldId), b => b.Qty);
@@ -50,13 +59,24 @@ public sealed class TraceTotalRecompute(
             foreach (var s in sources) sums[s.Row.Id] = (await calculator.SumsAsync(s, ids, null, ct)).After;
             foreach (var record in live)
             {
+                var values = RecordValueProcessor.Parse(record.ValuesJson);
+                var before = original.TryGetValue(record.Id, out var json) ? RecordValueProcessor.Parse(json) : values;
                 var rows = fields.Select(f =>
                 {
                     var mine = sources.Where(s => s.Row.TargetFieldId == f.Id).ToDictionary(s => s.Row.Id, s => sums[s.Row.Id][record.Id]);
                     var b = baselines.GetValueOrDefault((record.Id, f.Id));
-                    return new TraceTotalRow(record.Id, module, f, b, b, mine, mine, false);
+                    // guarded 的 Before 要等於升級前的存值（不是用新公式算的來源合計）
+                    var was = guarded ? new Dictionary<long, decimal> { [0] = (ConversionService.ConversionLedger.NumberOf(before, f.Key) ?? 0) - b } : mine;
+                    return new TraceTotalRow(record.Id, module, f, b, b, was, mine, false);
                 }).ToList();
-                await stage.WriteBackAsync(record, module, rows, RecordValueProcessor.Parse(record.ValuesJson), ct);
+                if (guarded)
+                {
+                    var after = new Dictionary<string, System.Text.Json.JsonElement?>(values);
+                    foreach (var row in rows) after[row.Field.Key] = System.Text.Json.JsonSerializer.SerializeToElement(row.After);
+                    await stage.DeriveAsync(module, after, ct);
+                    if (await stage.WorsenedBoundAsync(record, module, rows, before, after, percents, ct) is { } reason) throw Violates(reason);
+                }
+                if (module.IsWritable()) await stage.WriteBackAsync(record, module, rows, values, ct);
             }
         }
         await uow.CommitAsync(ct);
@@ -109,6 +129,50 @@ public sealed class TraceTotalRecompute(
                 : ServiceResult.Conflict(MessageRef.Literal(string.Join("；", failure.Errors.Values.SelectMany(v => v)))));
     }
 
+    /// <summary>批次開始後每筆記錄第一次寫入前的值；批次裡沒寫過的記錄不在內。</summary>
+    private Dictionary<long, string> FirstBefore() =>
+        journal.Entries.Where(e => e.Seq > _batchMark && e.BeforeValues is not null).GroupBy(e => e.RecordId).ToDictionary(g => g.Key, g => g.First().BeforeValues!);
+
+    private static WorkflowService.Auto.AutoTransitionFailedException Violates(MessageRef reason) =>
+        new(ServiceResult.Conflict(MessageRef.Of(MessageText.FormulaUpgradeViolates, reason)));
+
+    private readonly HashSet<long> _formulaSources = [], _formulaTargets = [];
+
+    /// <summary>
+    /// 積木包升級改了被加總的公式（ac2r 設計 §18）：登記來源模組與要重算的目標模組，最外層批次結束時才用最終的上下限與檢查重算並判斷，
+    /// 比升級前更不合規則就丟 <see cref="WorkflowService.Auto.AutoTransitionFailedException"/> 整次回滾。只能在批次裡呼叫。
+    /// </summary>
+    public void SumFormulaChanged(long sourceModuleId, IEnumerable<long> targetModuleIds)
+    {
+        if (_batchDepth == 0) throw new InvalidOperationException("SumFormulaChanged 要在重算批次裡呼叫");
+        _formulaSources.Add(sourceModuleId);
+        _formulaTargets.UnionWith(targetModuleIds);
+    }
+
+    /// <summary>最外層批次結束：重算登記的目標（含自動轉移），再看受影響的模組有沒有變得更不合結果檢查。</summary>
+    private async Task CompleteFormulasAsync(CancellationToken ct)
+    {
+        if (_formulaTargets.Count == 0) return;
+        var targets = _formulaTargets.ToList();
+        var affected = _formulaSources.Concat(targets).ToHashSet();
+        if (await RecomputeAsync(targets, true, HistoryCauses.Recompute, ct) is { } broken) throw new WorkflowService.Auto.AutoTransitionFailedException(ServiceResult.Conflict(broken));
+        // 彙總會把改變往上帶：父模組（含再上一層）也算受影響
+        var pending = new Queue<long>(affected);
+        while (pending.TryDequeue(out var id))
+            foreach (var (parent, _, _) in await modules.ListRollupsBySourceModuleAsync(id, ct))
+                if (affected.Add(parent.Id)) pending.Enqueue(parent.Id);
+        await uow.CommitAsync(ct);
+        var merged = JournalView.Merge(journal.Entries.Where(e => e.Seq > _batchMark && affected.Contains(e.ModuleId)));
+        if (await checks.WorsenedAsync(merged, ct) is { } reason) throw Violates(reason);
+    }
+
+    private void ClearBatch()
+    {
+        _batchWritten.Clear();
+        _formulaSources.Clear();
+        _formulaTargets.Clear();
+    }
+
     private int _batchDepth;
     private long _batchMark;
     private readonly HashSet<long> _batchWritten = [];
@@ -123,7 +187,7 @@ public sealed class TraceTotalRecompute(
         if (_batchDepth++ == 0)
         {
             _batchMark = journal.Entries.Count == 0 ? 0 : journal.Entries.Max(e => e.Seq);
-            _batchWritten.Clear();
+            ClearBatch();
         }
         return new Batch(this);
     }
@@ -136,10 +200,12 @@ public sealed class TraceTotalRecompute(
         public async Task CompleteAsync(CancellationToken ct)
         {
             if (_closed) return;
+            // 重算還在批次裡做：帶出的自動轉移照樣累積，和其他重算一起檢查。丟例外時由 Dispose 關閉範圍
+            if (owner._batchDepth == 1) await owner.CompleteFormulasAsync(ct);
             _closed = true;
             if (--owner._batchDepth > 0) return;
             var written = owner._batchWritten.ToHashSet();
-            owner._batchWritten.Clear();
+            owner.ClearBatch();
             await owner.CheckAsync(owner._batchMark, written, ct);
         }
 
@@ -147,7 +213,7 @@ public sealed class TraceTotalRecompute(
         {
             if (_closed) return;
             _closed = true;
-            if (--owner._batchDepth == 0) owner._batchWritten.Clear();
+            if (--owner._batchDepth == 0) owner.ClearBatch();
         }
     }
 

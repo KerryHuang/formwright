@@ -61,11 +61,8 @@ public sealed class TraceTotalStage(
                 var cfg = row.Field.Config.TraceTotal!;
                 if (cfg.MaxFieldId is { } maxId && Field(module, maxId) is { } maxField)
                 {
-                    // 有效容許比例（s2f §8.2）：明細上的比例優先，空白退回轉換比例；寫入前後各用自己的
-                    var p = percents.GetValueOrDefault(row.Field.Id);
-                    var limitAfter = ConversionTolerance.Limit(Value(maxField, after, byField, true), TolerancePercent.Of(maxField, after, p));
-                    var limitBefore = before is null ? limitAfter
-                        : ConversionTolerance.Limit(Value(maxField, before, byField, false), TolerancePercent.Of(maxField, before, p));
+                    var limitAfter = MaxLimit(row, maxField, after, byField, true, percents);
+                    var limitBefore = before is null ? limitAfter : MaxLimit(row, maxField, before, byField, false, percents);
                     if ((row.After > row.Before || limitAfter < limitBefore) && row.After > limitAfter)
                         return ServiceResult.Conflict(await MessageAsync(current, module, row, maxField, limitAfter, true, ct));
                 }
@@ -81,6 +78,38 @@ public sealed class TraceTotalStage(
             await WriteBackAsync(current, module, group.ToList(), after, ct);
         }
         await uow.CommitAsync(ct);
+        return null;
+    }
+
+    /// <summary>max 的上限值。有效容許比例（s2f §8.2）：明細上的比例優先，空白退回轉換比例；寫入前後各用自己的。</summary>
+    private static decimal MaxLimit(TraceTotalRow row, Field max, IReadOnlyDictionary<string, JsonElement?> values, Dictionary<long, TraceTotalRow> byField,
+        bool after, IReadOnlyDictionary<long, decimal?> percents) =>
+        ConversionTolerance.Limit(Value(max, values, byField, after), TolerancePercent.Of(max, values, percents.GetValueOrDefault(row.Field.Id)));
+
+    /// <summary>
+    /// 升級改了加總來源公式後的上下限（ac2r 設計 §18）：<paramref name="rows"/> 的 Before 是升級前的存值、After 是重算值，用最終設定判斷；
+    /// 超出的量比升級前多才擋，原本就超出、沒有變差的放行。升級前沒有上下限的值（這次才加的欄位）時以現在的值比較。
+    /// </summary>
+    internal async Task<MessageRef?> WorsenedBoundAsync(Record record, Module module, IReadOnlyList<TraceTotalRow> rows,
+        IReadOnlyDictionary<string, JsonElement?> before, IReadOnlyDictionary<string, JsonElement?> after, IReadOnlyDictionary<long, decimal?> percents, CancellationToken ct)
+    {
+        var byField = rows.ToDictionary(r => r.Field.Id);
+        foreach (var row in rows)
+        {
+            var cfg = row.Field.Config.TraceTotal!;
+            if (cfg.MaxFieldId is { } maxId && Field(module, maxId) is { } max)
+            {
+                var limit = MaxLimit(row, max, after, byField, true, percents);
+                var was = before.ContainsKey(max.Key) ? MaxLimit(row, max, before, byField, false, percents) : limit;
+                if (row.After > limit && row.After - limit > row.Before - was) return await MessageAsync(record, module, row, max, limit, true, ct);
+            }
+            if (cfg.MinFieldId is { } minId && Field(module, minId) is { } min)
+            {
+                var limit = Value(min, after, byField, true);
+                var was = before.ContainsKey(min.Key) ? Value(min, before, byField, false) : limit;
+                if (row.After < limit && limit - row.After > was - row.Before) return await MessageAsync(record, module, row, min, limit, false, ct);
+            }
+        }
         return null;
     }
 
@@ -123,15 +152,19 @@ public sealed class TraceTotalStage(
             changed = true;
         }
         if (!changed) return;
-        RecomputeDerived(module, values, await envs.ForAsync(module, ct));
+        await DeriveAsync(module, values, ct);
         record.ValuesJson = RecordValueProcessor.Serialize(values);
         record.RowVersion = Guid.NewGuid().ToString();
         journal.MarkSilent(record);   // 履約寫回不觸發事件（§4.4），但仍列入驗證
         await records.ReplaceIndexAsync(record, RecordIndexer.Build(module, values, registry), ct);
     }
 
+    /// <summary>履約值改了之後，重算同一筆裡由它衍生的公式。</summary>
+    internal async Task DeriveAsync(Module module, Dictionary<string, JsonElement?> values, CancellationToken ct) =>
+        RecomputeDerived(module, values, await envs.ForAsync(module, ct));
+
     /// <summary>max 的允許超轉比例：宣告 fulfills 指向本欄位的轉換（含停用的）取最大值；沒有時 0（§4.4「max」）。</summary>
-    private async Task<Dictionary<long, decimal?>> PercentsAsync(CancellationToken ct)
+    internal async Task<Dictionary<long, decimal?>> PercentsAsync(CancellationToken ct)
     {
         var result = new Dictionary<long, decimal?>();
         foreach (var c in await conversions.ListAsync(ct))

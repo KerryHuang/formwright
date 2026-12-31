@@ -93,6 +93,9 @@ public sealed class AppUpgrader(
         Check("", mine?.Items ?? [], selected);
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
+        // 整個升級請求是一個批次：各整合的來源同步、重算與自動轉移都做完，才統一檢查一次（s2e §4.9，複審 R9）。
+        // 從套第一個項目之前就開（ac2r 設計 §18）：加總來源的公式先改、上下限與檢查後改，重算與判斷要等最終設定
+        using var batch = integrations.BeginRecomputeBatch();
         // 1–2. 共用主檔先套（被依賴的在前），之後才是應用程式（§9.1）；只有主檔有新版時應用程式的版號、基準不變（T55）
         var warnings = new List<string>();
         var (masterApplied, masterSkipped) = (0, 0);
@@ -130,8 +133,6 @@ public sealed class AppUpgrader(
         if (built.Masters.Count > 0 || selected.Any(i => i.Contains('/'))) await lifecycle.RecomputeAsync(ct);
         // 11. 調和（T52）：主檔與應用程式都套完、最後一次 CommitAsync 之後，只調和這次動到的整合；失敗只進 warnings，不讓套用失敗。
         // 每次包一層 savepoint，失敗回滾到它再記警告：PostgreSQL 交易裡的資料庫錯誤會讓整個交易失效，不回滾就連前面的套用一起丟（審查 S4）
-        // 整個升級請求是一個批次：各整合的來源同步、重算與自動轉移都做完，才統一檢查一次（s2e §4.9，複審 R9）
-        using var batch = integrations.BeginRecomputeBatch();
         foreach (var (appKey, code) in touched) await GuardedAsync(code, () => integrations.ReconcileAsync(ct, (appKey, code)));
         // 沒勾、但引用的欄位換了整合宣告的（#557）：等上面都裝好才改接——新來源可能到調和才安裝、建出欄位
         foreach (var borrower in borrowers) await GuardedAsync(borrower.Code, () => integrations.FollowAsync(borrower, ct));

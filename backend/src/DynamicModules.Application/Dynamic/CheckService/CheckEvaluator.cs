@@ -24,7 +24,11 @@ public sealed record CheckGroup(string Id, IReadOnlyList<AggregateGroupKey> Keys
 /// ValueHidden／LimitHidden：違規時 Value／Limit 的來源使用者看不到，對外回傳數字的路徑（試跑）要拿掉（#85 審查）。
 /// </summary>
 public sealed record GroupOutcome(string? Violation, ServiceResult? Failure, decimal Value, decimal? Limit,
-    bool ValueHidden = false, bool LimitHidden = false);
+    bool ValueHidden = false, bool LimitHidden = false)
+{
+    /// <summary>組內筆數。</summary>
+    public long Count { get; init; }
+}
 
 /// <summary>
 /// 跨記錄驗證的求值核心（設計 §5.2），寫入後的 CheckStage 與設計器的試跑共用同一份。
@@ -137,16 +141,17 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         var value = sumField is null ? agg.Count : agg.ScaledSum / ScaledNumber.Pow10(ScaledNumber.ScaleOf(sumField));
         var message = def.Message.Resolve(locale.Current);
         var (limit, limitTarget) = await LimitAsync(def.Assert.Limit, group.Source, ct);
-        // 組裡已經沒有任何列（取消、改到別組）時，上限檢查沒有東西可超限：讀不到上限也不擋，上限事後清空不溯及既有單據
-        if (limit is null && !(agg.Count == 0 && def.Assert.Op is "lte" or "lt"))
-            return new GroupOutcome($"{NoLimit}（{message}）", null, value, null, p.MaskNumbers && (await HiddenSourcesAsync(p, message, ct)).Value);
-        if (limit is null || Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit);
+        // 組裡已經沒有任何列（取消、改到別組）時，上限檢查沒有東西可超限：讀不到上限、上限是 0 或負數都不擋，上限事後調整不溯及既有單據
+        if (EmptyIsWithinUpper(def.Assert.Op, agg.Count)) return new GroupOutcome(null, null, value, limit) { Count = agg.Count };
+        if (limit is null)
+            return new GroupOutcome($"{NoLimit}（{message}）", null, value, null, p.MaskNumbers && (await HiddenSourcesAsync(p, message, ct)).Value) { Count = agg.Count };
+        if (Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit) { Count = agg.Count };
         var (valueHidden, limitHidden) = await HiddenSourcesAsync(p, message, ct);
         // 上限的來源記錄逐組判斷（複審 G1）：欄位可見性之外，讀自本筆或經參照的那筆都要操作者讀得到（根表頭範圍），否則不揭露
         if (!limitHidden && (p.MaskNumbers || message.Contains("{limit}")) && !await LimitSourceReadableAsync(p, group, limitTarget, ct)) limitHidden = true;
         message = await WithFieldValuesAsync(p, message, group, ct);
         return new GroupOutcome(message.Replace("{value}", valueHidden ? McpAuditSummary.Elided : Format(value))
-            .Replace("{limit}", limitHidden ? McpAuditSummary.Elided : Format(limit.Value)), null, value, limit, valueHidden, limitHidden);
+            .Replace("{limit}", limitHidden ? McpAuditSummary.Elided : Format(limit.Value)), null, value, limit, valueHidden, limitHidden) { Count = agg.Count };
     }
 
     /// <summary>
@@ -326,7 +331,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     }
 
     /// <summary>上限值；經參照時一併交出算上限用的被參照記錄（揭露前比對版本用）。</summary>
-    private async Task<(decimal? Value, Record? Target)> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)
+    internal async Task<(decimal? Value, Record? Target)> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)
     {
         if (limit.Const is { } c) return (c, null);
         if (limit.Via is not { } via) return (limit.Field is { } own ? NumberOf(source, own) : null, null);
@@ -337,10 +342,13 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         return target is null || limit.Field is not { } lf ? (null, target) : (NumberOf(RecordValueProcessor.Parse(target.ValuesJson), lf), target);
     }
 
-    private static decimal? NumberOf(IReadOnlyDictionary<string, JsonElement?> values, long fieldId) =>
+    internal static decimal? NumberOf(IReadOnlyDictionary<string, JsonElement?> values, long fieldId) =>
         values.TryGetValue($"f_{fieldId}", out var v) && v is { ValueKind: JsonValueKind.Number } n && n.TryGetDecimal(out var d) ? d : null;
 
-    private static bool Holds(string op, decimal value, decimal limit) => op switch
+    /// <summary>沒有任何列的組一律符合上限（lte／lt）。</summary>
+    internal static bool EmptyIsWithinUpper(string op, long count) => count == 0 && op is "lte" or "lt";
+
+    internal static bool Holds(string op, decimal value, decimal limit) => op switch
     {
         "gte" => value >= limit, "gt" => value > limit, "lte" => value <= limit, "lt" => value < limit, "eq" => value == limit,
         _ => false
