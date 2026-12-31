@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Domain.Data;
+using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -114,6 +117,56 @@ public sealed class MatchAsCoreTests : IDisposable
         static long RefId(JsonElement v) => v.ValueKind == JsonValueKind.Object ? v.GetProperty("id").GetInt64() : v.GetInt64();
         (await RowsAsync(Mark)).Count(v => RefId(v.GetProperty(m["標籤"])) == tagA).Should().Be(2);
     }
+
+    /// <summary>
+    /// #596：子表列屬於哪一列明細，選列與排序都照索引。保存值和索引不一致（存量異常）時順序不變，不會因為保存值少了就排到最後。
+    /// </summary>
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("null")]
+    [InlineData("sibling")]
+    public async Task Issue596_EachSubLine_IsOrderedByTheIndexEvenWhenTheStoredValueDisagrees(string how)
+    {
+        await SetupAsync("use");
+        var (d, l, a) = (await FieldsByLabel(_admin, Doc), await FieldsByLabel(_admin, Line), await FieldsByLabel(_admin, Alloc));
+        object Row(string code) => new
+        {
+            values = new Dictionary<string, object> { [l["品名"]] = "列" + code, [l["數量"]] = 1 },
+            details = new Dictionary<string, object[]> { [Alloc] = [new { values = new Dictionary<string, object> { [a["代號"]] = code, [a["數量"]] = 1 } }] }
+        };
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{Doc}/records", new
+        {
+            values = new Dictionary<string, object> { [d["單號"]] = "SL-9" }, details = new Dictionary<string, object[]> { [Line] = [Row("A"), Row("B"), Row("C")] }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await Body(created));
+        var doc = await JsonOf(created);
+        var lines = doc.GetProperty("details").GetProperty(Line).EnumerateArray().ToList();
+        var first = lines[0].GetProperty("details").GetProperty(Alloc)[0].GetProperty("id").GetInt64();
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var row = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == first);
+            var values = JsonNode.Parse(row.ValuesJson)!.AsObject();
+            if (how == "missing") values.Remove(a["明細"]).Should().BeTrue();
+            else values[a["明細"]] = how == "null" ? null : JsonValue.Create(lines[2].GetProperty("id").GetInt64());
+            row.ValuesJson = values.ToJsonString();
+            db.SaveForTests();
+        }
+
+        var posted = await _admin.PutAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}", new
+        {
+            values = new Dictionary<string, object?> { [d["狀態"]] = await PostedAsync(d["狀態"]) }, rowVersion = doc.GetProperty("rowVersion").GetString()
+        });
+        posted.StatusCode.Should().Be(HttpStatusCode.OK, await Body(posted));
+
+        var tags = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Tag}/records/paged?currentPage=1&pagesSize=200"))).GetProperty("items").EnumerateArray();
+        tags.OrderBy(x => x.GetProperty("id").GetInt64()).Select(x => x.GetProperty("title").GetString()).Should().Equal("A", "B", "C");
+    }
+
+    private async Task<string?> PostedAsync(string statusKey) =>
+        (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Doc}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Single(f => f.GetProperty("key").GetString() == statusKey)
+            .GetProperty("options").EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "已過帳").GetProperty("value").GetString();
 
     [Fact]
     public async Task MatchReject_Existing_409MatchExists_NothingWritten()

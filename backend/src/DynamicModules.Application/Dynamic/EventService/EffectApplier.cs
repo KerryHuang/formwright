@@ -165,10 +165,10 @@ public partial class EffectApplier(
             if (sub is null) continue;
             var lines = (await records.ListByRefAsync(lineField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct))
                 .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList();
-            var rows = lines.Count == 0 ? [] : (await records.ListByRefKeysAsync(subField.Id, lines, ct)).Where(r => !r.DeleteFlag).ToList();
+            // 屬於哪一列明細，選列與排序都照索引命中的鍵，不看保存值（#596）
+            var rows = await records.ListByRefKeyMatchesAsync(subField.Id, lines, ct);
             var order = lines.Select((k, i) => (k, i)).ToDictionary(x => x.k, x => x.i);
-            return (sub, rows.OrderBy(r => order.GetValueOrDefault(RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault(subField.Key) is { } v
-                ? Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(v) ?? "" : "", int.MaxValue)).ThenBy(r => r.Id).ToList());
+            return (sub, rows.OrderBy(m => order[m.RefKey]).ThenBy(m => m.Record.Id).Select(m => m.Record).ToList());
         }
         return (null, []);
     }
