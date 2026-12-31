@@ -361,6 +361,9 @@ public class AmountDecimalsApiTests : IDisposable
 
         public int RecordReads => _commands.Count(c => c.Contains("ValuesJson", StringComparison.Ordinal));
 
+        /// <summary>讀記錄內容的查詢（不含寫入）。</summary>
+        public int RecordSelects => _commands.Count(c => c.TrimStart().StartsWith("SELECT", StringComparison.Ordinal) && c.Contains("ValuesJson", StringComparison.Ordinal));
+
         public void Reset() => _commands.Clear();
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
@@ -601,6 +604,97 @@ public class AmountDecimalsApiTests : IDisposable
         result.GetProperty("detailDecimals").EnumerateArray()
             .Select(r => r[0].ValueKind == JsonValueKind.Number ? r[0].GetInt32() : (int?)null)
             .Should().BeEquivalentTo(new int?[] { 2, 0, null });
+    }
+
+    /// <summary>
+    /// #594：位數經兩層參照（帳戶 → 幣別）取得、每筆都指向不同的帳戶與幣別時，清單、明細、關聯清單、匯出與公式整批重算的查詢次數都不隨筆數成長。
+    /// </summary>
+    [Fact]
+    public async Task Issue594_DecimalsThroughReferences_WithoutAQueryPerRow()
+    {
+        async Task<(string Key, string Title)> Module() { var k = await CreateModule(_admin); return (k, await TitleKey(_admin, k)); }
+        Task<(long Id, string Key, long BlockId)> Ref(string holder, string target, string? relation = null) => AddField(_admin, holder, "reference",
+            relation is null ? new { refTarget = new { kind = "module", key = target } } : new { refTarget = new { kind = "module", key = target }, relation });
+        var (currency, account, owner, order, line) = (await Module(), await Module(), await Module(), await Module(), await Module());
+        var places = await AddField(_admin, currency.Key, "integer", new { });
+        var ofCurrency = await Ref(account.Key, currency.Key);
+        var ofAccount = await Ref(order.Key, account.Key);
+        var ofOwner = await Ref(order.Key, owner.Key);
+        var amount = await AddField(_admin, order.Key, "currency", new { scale = 6 });
+        var total = await AddField(_admin, order.Key, "formula", new { formula = $"{{{amount.Id}}} * 1", resultType = "currency", scale = 6 });
+        await Ref(line.Key, order.Key, "detail");
+        var lineAccount = await Ref(line.Key, account.Key);
+        var price = await AddField(_admin, line.Key, "currency", new { scale = 6 });
+        foreach (var m in new[] { currency, account, owner, order, line }) await Activate(_admin, m.Key);
+        foreach (var m in new[] { currency, account, owner, order, line }) _app.GrantBusinessGroups(m.Key);
+        SetScaleFrom(amount.Id, places.Id, via: [ofAccount.Id, ofCurrency.Id]);
+        SetScaleFrom(total.Id, places.Id, via: [ofAccount.Id, ofCurrency.Id]);
+        SetScaleFrom(price.Id, places.Id, via: [lineAccount.Id, ofCurrency.Id]);
+        var ownerId = await NewRecord(owner.Key, new() { [owner.Title] = "業主" });
+        async Task<long> Account(int decimals) => await NewRecord(account.Key, new()
+        {
+            [account.Title] = "帳戶", [ofCurrency.Key] = await NewRecord(currency.Key, new() { [currency.Title] = $"幣別{decimals}", [places.Key] = decimals })
+        });
+        // 第 i 筆的位數是 i % 4；明細列數等於參數，每列也各指一個帳戶
+        async Task<long> Order(int decimals, int lines)
+        {
+            var rows = new List<object>();
+            for (var i = 0; i < lines; i++)
+                rows.Add(new { values = new Dictionary<string, object> { [line.Title] = "列", [lineAccount.Key] = await Account(i % 4), [price.Key] = 7 } });
+            return await NewRecord(order.Key, new() { [order.Title] = "單", [ofAccount.Key] = await Account(decimals), [ofOwner.Key] = ownerId, [amount.Key] = 5 },
+                new() { [line.Key] = [.. rows] });
+        }
+        async Task<(int Count, T Value)> Measure<T>(Func<Task<T>> run, bool recordsOnly = false)
+        {
+            await run();   // 排除第一次載入的快取
+            _log.Reset();
+            var value = await run();
+            return (recordsOnly ? _log.RecordSelects : _log.Count, value);
+        }
+        async Task<List<int>> Items(string url) => (await GetAsync(url)).GetProperty("items").EnumerateArray().OrderBy(i => i.GetProperty("id").GetInt64())
+            .Select(i => ScalesOf(i)[amount.Key]).ToList();
+        var multiplier = 1;
+        async Task<bool> Recalculate()
+        {
+            var res = await _admin.PutAsJsonAsync($"{Base}/fields/{total.Id}", new
+            {
+                type = "formula", label = new Dictionary<string, string> { ["zh-TW"] = "合計" }, blockId = total.BlockId,
+                config = new { formula = $"{{{amount.Id}}} * {++multiplier}", resultType = "currency", scale = 6 }
+            });
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            return true;
+        }
+        async Task<(int[] Counts, List<int> List, List<int> Related, List<int> Lines, string[] Csv)> Run(long withLines)
+        {
+            var list = await Measure(() => Items($"{Base}/modules/{order.Key}/records/paged?pagesSize=50"));
+            var related = await Measure(() => Items($"{Base}/records/{ownerId}/related/{ofOwner.Id}/paged?size=50"));
+            var detail = await Measure(async () => (await GetAsync($"{Base}/records/{withLines}")).GetProperty("details").GetProperty(line.Key).EnumerateArray()
+                .Select(x => ScalesOf(x)[price.Key]).ToList());
+            var csv = await Measure(async () =>
+            {
+                var res = await _admin.GetAsync($"{Base}/modules/{order.Key}/export?format=csv");
+                res.StatusCode.Should().Be(HttpStatusCode.OK);
+                return Encoding.UTF8.GetString(await res.Content.ReadAsByteArrayAsync());
+            });
+            var recalculated = await Measure(Recalculate, recordsOnly: true);
+            return ([list.Count, related.Count, detail.Count, csv.Count, recalculated.Count], list.Value, related.Value, detail.Value,
+                [.. new[] { "5", "5.0", "5.00", "5.000" }.Where(x => csv.Value.Split("\r\n").Any(r => r.Split(',').Contains(x)))]);
+        }
+
+        var two = await Order(0, 2);
+        await Order(1, 1);
+        var few = await Run(two);
+        var six = await Order(2, 6);
+        for (var i = 3; i < 6; i++) await Order(i % 4, 1);
+        var many = await Run(six);
+
+        few.List.Should().Equal(0, 1);
+        many.List.Should().Equal(0, 1, 2, 3, 0, 1);
+        many.Related.Should().Equal(many.List);
+        few.Lines.Should().Equal(0, 1);
+        many.Lines.Should().Equal(0, 1, 2, 3, 0, 1);
+        many.Csv.Should().Equal("5", "5.0", "5.00", "5.000");
+        many.Counts.Should().Equal(few.Counts, "依序是清單、關聯清單、明細、匯出、公式重算（只算讀記錄的查詢）");
     }
 
     [Fact]

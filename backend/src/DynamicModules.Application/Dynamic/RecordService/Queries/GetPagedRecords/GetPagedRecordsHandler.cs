@@ -44,8 +44,7 @@ public class GetPagedRecordsHandler(
         var due = await dueMarks.ForAsync(module, items, perms.HiddenFieldIds, ct);
         var rows = items.Select(r => r.ToResponse(module.Key, perms, module, refs.GetValueOrDefault(r.Id)) with { DueState = due.GetValueOrDefault(r.Id) }).ToList();
         var responses = await planOutputs.ApplyAsync(module, perms, items, rows, ct);
-        var shown = new List<DynamicRecordResponse>(responses.Count);
-        foreach (var (record, response) in items.Zip(responses)) shown.Add(await scales.WithAmountScalesAsync(module, record, response, null, ct));
+        var shown = await scales.WithAmountScalesAsync(module, items, responses, null, ct);
         return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(shown, total, page, size));
     }
 }

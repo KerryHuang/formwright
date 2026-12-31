@@ -72,8 +72,7 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             var responses = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
                 with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r, manual[r.Id]), DueState = due.GetValueOrDefault(r.Id) }).ToList();
             if (child.PlanKey is not null) responses = [.. await planOutputs.ApplyAsync(child, p, rows, responses, ct)];
-            for (var i = 0; i < rows.Count; i++)
-                responses[i] = await scales.WithAmountScalesAsync(child, rows[i], responses[i], parentValues[owners[rows[i].Id]], ct);
+            responses = await scales.WithAmountScalesAsync(child, rows, responses, r => parentValues[owners[r.Id]], ct);
             // 子表（s2g5 C-05）：明細列帶回自己的子表列；授權同表頭（guard 往上找到最上層表頭），表頭本身是明細時不再往下
             if (rows.Count > 0 && !ModuleRelations.IsDetail(parent)
                 && await DetailWriter.ReadableDetailModulesAsync(modules, child, ct) is { Count: > 0 } subs)

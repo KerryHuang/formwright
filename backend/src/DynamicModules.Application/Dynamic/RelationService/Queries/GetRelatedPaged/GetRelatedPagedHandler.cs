@@ -29,10 +29,8 @@ public class GetRelatedPagedHandler(
         var (items, total) = await records.QueryByRefAsync(
             request.FieldId, request.RecordId.ToString(), match.Permissions.RowsScope(source), page, size, ct);
         var refs = await resolver.ResolveAsync(source, match.Permissions, items, ct);
-        var rows = new List<DynamicRecordResponse>(items.Count);
-        foreach (var r in items)
-            rows.Add(await scales.WithAmountScalesAsync(source, r,
-                r.ToResponse(source.Key, match.Permissions, source, refs.GetValueOrDefault(r.Id)), null, ct));
+        var rows = await scales.WithAmountScalesAsync(source, items,
+            items.Select(r => r.ToResponse(source.Key, match.Permissions, source, refs.GetValueOrDefault(r.Id))).ToList(), null, ct);
         return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(rows, total, page, size));
     }
 }

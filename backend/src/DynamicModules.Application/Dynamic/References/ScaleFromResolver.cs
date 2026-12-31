@@ -32,8 +32,7 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
         long? sourceId = null;
         foreach (var refId in from.Via ?? [])
         {
-            if (!long.TryParse(LookupMatch.KeyOf(values?.GetValueOrDefault(LookupReader.KeyOfField(refId))),
-                    NumberStyles.None, CultureInfo.InvariantCulture, out var recordId)
+            if (IdOf(values?.GetValueOrDefault(LookupReader.KeyOfField(refId))) is not { } recordId
                 || await read(recordId) is not { DeleteFlag: false } record) return null;
             values = RecordValueProcessor.Parse(record.ValuesJson);
             title = record.Title;
@@ -63,32 +62,69 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
         IReadOnlyDictionary<string, JsonElement?> Shown);
 
     /// <summary>
-    /// 同一模組一批記錄的金額位數，結果和 <paramref name="rows"/> 同序。要讀的表頭收齊後一次查回、經參照的記錄各讀一次，
+    /// 同一模組一批記錄的金額位數，結果和 <paramref name="rows"/> 同序。表頭與經參照的記錄都收齊後一次查回，
     /// 查詢數不隨列數增加：清單類的呼叫端用這支，不要逐列呼叫單筆版。
     /// </summary>
-    public async Task<IReadOnlyList<Dictionary<string, int>?>> AmountScalesAsync(
-        Module module, IReadOnlyList<AmountRow> rows, CancellationToken ct)
+    public Task<IReadOnlyList<Dictionary<string, int>?>> AmountScalesAsync(Module module, IReadOnlyList<AmountRow> rows, CancellationToken ct) =>
+        ScalesAsync(module, module.Blocks.SelectMany(b => b.Fields).Where(f =>
+                f.Status == FieldStatus.Active && f.Config.ScaleFrom is not null && Display.FieldDisplay.IsAmount(f)).ToList(),
+            rows, (r, f) => r.Shown.GetValueOrDefault(f.Key) is { ValueKind: JsonValueKind.Number }, ct);
+
+    /// <summary>每一列、<paramref name="wanted"/> 的欄位各自的位數；沒有任何一欄解析得到的列是 null。</summary>
+    private async Task<IReadOnlyList<Dictionary<string, int>?>> ScalesAsync(
+        Module module, IReadOnlyList<Field> fields, IReadOnlyList<AmountRow> rows, Func<AmountRow, Field, bool> wanted, CancellationToken ct)
     {
         var result = new Dictionary<string, int>?[rows.Count];
-        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f =>
-            f.Status == FieldStatus.Active && f.Config.ScaleFrom is not null && Display.FieldDisplay.IsAmount(f)).ToList();
         if (fields.Count == 0) return result;
-        static bool Has(AmountRow r, Field f) => r.Shown.GetValueOrDefault(f.Key) is { ValueKind: JsonValueKind.Number };
         var headers = await StoredHeadersAsync(module, rows
-            .Where(r => r.Header is null && fields.Any(f => f.Config.ScaleFrom!.Parent && Has(r, f)))
+            .Where(r => r.Header is null && fields.Any(f => f.Config.ScaleFrom!.Parent && wanted(r, f)))
             .Select(r => HeaderIdOf(module, r.Values)).OfType<long>().Distinct().ToList(), ct);
-        var referenced = new Dictionary<long, Record?>();
-        async Task<Record?> ReadAsync(long id) =>
-            referenced.TryGetValue(id, out var known) ? known : referenced[id] = await records.GetAsync(id, ct);
-        for (var i = 0; i < rows.Count; i++)
+        var cells = rows.SelectMany((row, i) =>
         {
-            var row = rows[i];
             var header = row.Header ?? (HeaderIdOf(module, row.Values) is { } headerId ? headers.GetValueOrDefault(headerId) : null);
-            foreach (var field in fields.Where(f => Has(row, f)))
-                if (await ResolveAsync(module, field, row.Values, header, ReadAsync, describe: false, ct) is { } resolved)
-                    (result[i] ??= [])[field.Key] = resolved.Scale;
-        }
+            return fields.Where(f => wanted(row, f)).Select(f => (Row: i, Field: f, row.Values, Header: header));
+        }).ToList();
+        var read = await ReferencedAsync(module, cells.Select(c => (c.Field.Config.ScaleFrom!, c.Values, c.Header)).ToList(), rows.Count == 1, ct);
+        foreach (var (i, field, values, header) in cells)
+            if (await ResolveAsync(module, field, values, header, read, describe: false, ct) is { } resolved)
+                (result[i] ??= [])[field.Key] = resolved.Scale;
         return result;
+    }
+
+    /// <summary>
+    /// 位數來源沿途經過的記錄（#594）：照參照的層次一層一層收齊，同一個目標模組一次查回。
+    /// 只有一列時照舊逐筆走追蹤查詢（次數只看欄位數）：寫入途中拿得到同一個交易內還沒存的值。
+    /// </summary>
+    private async Task<Func<long, Task<Record?>>> ReferencedAsync(
+        Module module, IReadOnlyList<(ScaleFromConfig From, IReadOnlyDictionary<string, JsonElement?> Values, IReadOnlyDictionary<string, JsonElement?>? Header)> cells,
+        bool single, CancellationToken ct)
+    {
+        var loaded = new Dictionary<long, Record?>();
+        if (single) return async id => loaded.TryGetValue(id, out var known) ? known : loaded[id] = await records.GetAsync(id, ct);
+        var targets = new Dictionary<string, Module?>(StringComparer.Ordinal);
+        var parent = cells.Any(c => c.From is { Parent: true, Via.Count: > 0 }) ? await ParentOfAsync(module, ct) : null;
+        var level = cells.Select(c => (c.From, Holder: c.From.Parent ? parent : module, Values: c.From.Parent ? c.Header : c.Values)).ToList();
+        for (var depth = 0; level.Count > 0; depth++)
+        {
+            var steps = new List<(ScaleFromConfig From, Module Target, long Id)>();
+            foreach (var (from, holder, values) in level)
+            {
+                if (from.Via is not { } via || depth >= via.Count || IdOf(values?.GetValueOrDefault(LookupReader.KeyOfField(via[depth]))) is not { } id
+                    || holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == via[depth])?.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind, Key: var key })
+                    continue;
+                if (!targets.TryGetValue(key, out var target)) targets[key] = target = await modules.GetByKeyAsync(key, includeChildren: true, ct);
+                if (target is not null) steps.Add((from, target, id));
+            }
+            foreach (var group in steps.Where(s => !loaded.ContainsKey(s.Id)).GroupBy(s => s.Target.Id))
+            {
+                var ids = group.Select(s => s.Id).Distinct().ToList();
+                foreach (var id in ids) loaded[id] = null;
+                foreach (var record in await records.ListByIdsAsync(group.Key, ids, ct)) loaded[record.Id] = record;
+            }
+            level = steps.Where(s => loaded[s.Id] is not null).Select(s => (s.From, Holder: (Module?)s.Target,
+                Values: (IReadOnlyDictionary<string, JsonElement?>?)RecordValueProcessor.Parse(loaded[s.Id]!.ValuesJson))).ToList();
+        }
+        return id => Task.FromResult(loaded.GetValueOrDefault(id));
     }
 
     /// <summary>記錄回應附上金額位數（#532）。</summary>
@@ -99,23 +135,27 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
             ? response with { AmountScales = scales }
             : response;
 
+    /// <summary>一批記錄的回應附上金額位數，順序不變；查詢數不隨筆數成長（#594）。<paramref name="headerOf"/> 給明細列所屬表頭的值，沒給就讀保存的表頭。</summary>
+    public async Task<List<RecordService.Data.DynamicRecordResponse>> WithAmountScalesAsync(
+        Module module, IReadOnlyList<Record> rows, IReadOnlyList<RecordService.Data.DynamicRecordResponse> responses,
+        Func<Record, IReadOnlyDictionary<string, JsonElement?>>? headerOf, CancellationToken ct)
+    {
+        var found = await AmountScalesAsync(module, rows.Select((r, i) =>
+            new AmountRow(RecordValueProcessor.Parse(r.ValuesJson), headerOf?.Invoke(r), responses[i].Values)).ToList(), ct);
+        return responses.Select((r, i) => found[i] is { } scales ? r with { AmountScales = scales } : r).ToList();
+    }
+
     public static int Clamp(Field field, decimal scale) => (int)Math.Clamp(decimal.Truncate(scale), 0, field.Config.Scale ?? DefaultScale);
 
     /// <summary>公式（不含擋下模式）要取位的欄位：欄位鍵 → 位數。位數只依參照與整數欄位，可以在公式求值前解析。</summary>
     public async Task<Dictionary<string, int>?> FormulaOverridesAsync(
-        Module module, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header, CancellationToken ct)
-    {
-        Dictionary<string, int>? result = null;
-        foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f =>
-                     f is { Type: FieldType.Formula, Status: FieldStatus.Active, Config.ScaleFrom.Reject: false }))
-        {
-            var values = header;
-            if (values is null && field.Config.ScaleFrom!.Parent) values = await StoredHeaderAsync(module, row, ct);
-            if (await ResolveAsync(module, field, row, values, ct) is { } resolved)
-                (result ??= [])[field.Key] = resolved.Scale;
-        }
-        return result;
-    }
+        Module module, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header, CancellationToken ct) =>
+        (await FormulaOverridesAsync(module, [new AmountRow(row, header, row)], ct))[0];
+
+    /// <summary>同上，一批記錄一次解析（公式整批重算），結果和 <paramref name="rows"/> 同序；查詢數不隨列數增加（#594）。</summary>
+    public Task<IReadOnlyList<Dictionary<string, int>?>> FormulaOverridesAsync(Module module, IReadOnlyList<AmountRow> rows, CancellationToken ct) =>
+        ScalesAsync(module, module.Blocks.SelectMany(b => b.Fields).Where(f =>
+            f is { Type: FieldType.Formula, Status: FieldStatus.Active, Config.ScaleFrom.Reject: false }).ToList(), rows, (_, _) => true, ct);
 
     /// <summary>值超過位數時取位；不是數字或不超過原樣回傳。</summary>
     public static JsonElement Round(JsonElement value, int scale) =>
@@ -132,16 +172,10 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
             : null;
 
     private static long? HeaderIdOf(Module module, IReadOnlyDictionary<string, JsonElement?> row) =>
-        ModuleRelations.DetailFieldOf(module) is { } parent
-        && long.TryParse(LookupMatch.KeyOf(row.GetValueOrDefault(parent.Key)), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-            ? id
-            : null;
+        ModuleRelations.DetailFieldOf(module) is { } parent ? IdOf(row.GetValueOrDefault(parent.Key)) : null;
 
-    private async Task<IReadOnlyDictionary<string, JsonElement?>?> StoredHeaderAsync(
-        Module module, IReadOnlyDictionary<string, JsonElement?> row, CancellationToken ct) =>
-        HeaderIdOf(module, row) is { } id && await records.GetAsync(id, ct) is { } record
-            ? RecordValueProcessor.Parse(record.ValuesJson)
-            : null;
+    private static long? IdOf(JsonElement? value) =>
+        long.TryParse(LookupMatch.KeyOf(value), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
 
     private async Task<Dictionary<long, IReadOnlyDictionary<string, JsonElement?>>> StoredHeadersAsync(
         Module module, IReadOnlyList<long> ids, CancellationToken ct)

@@ -53,22 +53,22 @@ public sealed class FormulaBatch
 {
     private readonly Module _module;
     private readonly IRecordRepository _records;
-    private readonly RollupRecalc _rollups;
     private readonly FrozenRecords _frozen;
     private readonly IReadOnlyDictionary<long, Common.Security.FieldLock> _locked;
     private readonly FormulaEnv _env;
     private readonly Module? _header;
     private readonly Field? _link;
     private readonly Dictionary<long, Dictionary<string, JsonElement?>?> _headers = [];
+    private readonly IReadOnlyDictionary<long, Dictionary<string, int>?> _scales;
 
-    private FormulaBatch(Module module, IRecordRepository records, RollupRecalc rollups, FrozenRecords frozen,
+    private FormulaBatch(Module module, IRecordRepository records, IReadOnlyDictionary<long, Dictionary<string, int>?> scales, FrozenRecords frozen,
         IReadOnlyDictionary<long, Common.Security.FieldLock> locked, FormulaEnv env, Module? header)
     {
-        (_module, _records, _rollups, _frozen, _locked, _env, _header) = (module, records, rollups, frozen, locked, env, header);
+        (_module, _records, _scales, _frozen, _locked, _env, _header) = (module, records, scales, frozen, locked, env, header);
         _link = header is null ? null : ModuleRelations.DetailFieldOf(module);
     }
 
-    /// <param name="rows">要判斷是不是已固定的記錄；它們的表頭要已經在資料庫裡、未刪除。</param>
+    /// <param name="rows">之後要求值的全部記錄（判斷是不是已固定、一次解析小數位）；它們的表頭要已經在資料庫裡、未刪除。</param>
     public static async Task<FormulaBatch> CreateAsync(
         Module module, IReadOnlyCollection<Record> rows, IRecordRepository records, RollupRecalc rollups, FrozenRecordsLoader loader,
         DateOnly today, CancellationToken ct, Common.Security.FieldLocks locks, IModuleRepository? modules)
@@ -77,7 +77,13 @@ public sealed class FormulaBatch
         var locked = await locks.FrozenAsync(module, ct);        // 凍結的貢獻欄位不重算（共用主檔設計 §7）
         var env = (await rollups.Envs.ForAsync(module, ct)) with { Today = today };
         var header = modules is not null && FormulaRecalc.HasParentFormulas(module) ? await FieldRules.FormulaParentAsync(module, modules, ct) : null;
-        return new FormulaBatch(module, records, rollups, frozen, locked, env, header);
+        var list = rows.ToList();
+        var scales = await rollups.Scales.FormulaOverridesAsync(module, list.Select(r =>
+        {
+            var values = RecordValueProcessor.Parse(r.ValuesJson);
+            return new References.ScaleFromResolver.AmountRow(values, null, values);
+        }).ToList(), ct);
+        return new FormulaBatch(module, records, list.Select((r, i) => (r.Id, Scales: scales[i])).ToDictionary(x => x.Id, x => x.Scales), frozen, locked, env, header);
     }
 
     public bool IsFrozen(Record record) => _frozen.Contains(record);
@@ -94,7 +100,7 @@ public sealed class FormulaBatch
             if (headerValues is not null) env = _env with { Parent = new FormulaParent(_header, headerValues) };
         }
         RecordValueProcessor.ApplyFormulas(_module, values, env, _locked, keep,
-            scaleOverrides: await _rollups.Scales.FormulaOverridesAsync(_module, values, null, ct));
+            scaleOverrides: _scales[record.Id]);
         return values;
     }
 

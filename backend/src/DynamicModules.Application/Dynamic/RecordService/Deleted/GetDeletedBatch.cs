@@ -32,7 +32,7 @@ public sealed class GetDeletedBatchHandler(
         // 有成員已永久清除（清除可能就在這兩次查詢之間提交）：列出來會像完整的一批，和還原回同樣的原因（#597）
         if (members.Count != access.Batch.MemberCount) return DeletedRecordGate.Blocked(MessageText.RestoreIncomplete);
         var rows = await SeenAsync(members, ct);
-        var record = await ToResponseAsync(access.Root, access.Module, members, rows, ct);
+        var record = ToResponse(access.Root, access.Module, members, rows, await ReferencesAsync(rows.Values, ct));
         var title = rows.GetValueOrDefault(access.Root.Id).Seen?.Title;
         return ServiceResult.Success(new DeletedBatchPreview(
             await presenter.ToResponseAsync(access.Batch, title, await presenter.UserNamesAsync(ct), ct), record));
@@ -48,8 +48,9 @@ public sealed class GetDeletedBatchHandler(
         return result;
     }
 
-    private async Task<DynamicRecordResponse> ToResponseAsync(
-        Record record, Module module, IReadOnlyList<Record> members, Dictionary<long, (Module Module, VisibleRecord Seen)> rows, CancellationToken ct)
+    private static DynamicRecordResponse ToResponse(
+        Record record, Module module, IReadOnlyList<Record> members, Dictionary<long, (Module Module, VisibleRecord Seen)> rows,
+        IReadOnlyDictionary<(ReferenceTarget Target, string Key), ReferenceInfo> references)
     {
         var seen = rows.GetValueOrDefault(record.Id).Seen;
         var details = new Dictionary<string, IReadOnlyList<DynamicRecordResponse>>();
@@ -60,44 +61,58 @@ public sealed class GetDeletedBatchHandler(
             var lines = new List<DynamicRecordResponse>();
             // 掛在哪張表頭是結構不是資料，用成員自己的值判斷；要給人看的值仍只取看得到的
             foreach (var line in group.Where(m => IdOf(RecordValueProcessor.Parse(m.ValuesJson).GetValueOrDefault(parentField.Key)) == record.Id))
-                lines.Add(await ToResponseAsync(line, child, members, rows, ct));
+                lines.Add(ToResponse(line, child, members, rows, references));
             if (lines.Count > 0) details[child.Key] = lines;
         }
         return new DynamicRecordResponse(record.Id, module.Key, seen?.Title ?? "",
             seen?.VisibleValues.ToDictionary(kv => kv.Key, kv => kv.Value) ?? [], record.OwnerUserId, record.CreatedUserId, record.CreatedTime,
             record.ModifiedUserId ?? record.CreatedUserId, record.ModifiedTime ?? record.CreatedTime, record.RowVersion,
-            seen is null ? new Dictionary<string, ReferenceInfo>() : await ReferencesAsync(module, seen, ct), record.HostKey, details);
+            seen is null ? [] : ReferencesOf(module, seen).ToDictionary(r => r.Field.Key, r => references[(r.Target, r.Key)]), record.HostKey, details);
     }
 
-    /// <summary>參照顯示的標題與狀態，規則同 <see cref="ReferenceResolver"/>：看不到的不帶標題。</summary>
-    private async Task<IReadOnlyDictionary<string, ReferenceInfo>> ReferencesAsync(Module module, VisibleRecord seen, CancellationToken ct)
+    /// <summary>這筆看得到的參照值：欄位、目標與鍵。</summary>
+    private static IEnumerable<(Field Field, ReferenceTarget Target, string Key)> ReferencesOf(Module module, VisibleRecord seen) =>
+        from field in module.Blocks.SelectMany(b => b.Fields)
+        where field is { Type: FieldType.Reference, Config.RefTarget: not null }
+        let key = seen.VisibleValues.GetValueOrDefault(field.Key) is { ValueKind: not JsonValueKind.Null } value ? ReferenceHandler.KeyOf(value) : null
+        where key is not null
+        select (field, field.Config.RefTarget!, key);
+
+    /// <summary>
+    /// 參照顯示的標題與狀態，規則同 <see cref="ReferenceResolver"/>：看不到的不帶標題。全部列的參照收齊，同一個目標一次查回（#594）。
+    /// </summary>
+    private async Task<IReadOnlyDictionary<(ReferenceTarget Target, string Key), ReferenceInfo>> ReferencesAsync(
+        IEnumerable<(Module Module, VisibleRecord Seen)> rows, CancellationToken ct)
     {
-        var result = new Dictionary<string, ReferenceInfo>();
-        foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => f is { Type: FieldType.Reference, Config.RefTarget: not null }))
+        var result = new Dictionary<(ReferenceTarget, string), ReferenceInfo>();
+        foreach (var group in rows.SelectMany(r => ReferencesOf(r.Module, r.Seen)).GroupBy(r => r.Target, r => r.Key))
         {
-            if (seen.VisibleValues.GetValueOrDefault(field.Key) is not { ValueKind: not JsonValueKind.Null } value
-                || ReferenceHandler.KeyOf(value) is not { } key) continue;
-            result[field.Key] = field.Config.RefTarget!.Kind == ReferenceTarget.EntityKind
-                ? await EntityAsync(field.Config.RefTarget.Key, key, ct) : await RecordAsync(field.Config.RefTarget.Key, key, ct);
+            var keys = group.Distinct().ToList();
+            var info = group.Key.Kind == ReferenceTarget.EntityKind ? await EntitiesAsync(group.Key.Key, keys, ct) : await RecordsAsync(group.Key.Key, keys, ct);
+            foreach (var key in keys) result[(group.Key, key)] = info(key);
         }
         return result;
     }
 
-    private async Task<ReferenceInfo> EntityAsync(string entityKey, string key, CancellationToken ct) =>
-        providers.Get(entityKey) is { } provider && (await provider.TitlesAsync([key], ct)).TryGetValue(key, out var title)
-            ? new ReferenceInfo(key, title, ReferenceInfo.Ok) : new ReferenceInfo(key, null, ReferenceInfo.Missing);
-
-    private async Task<ReferenceInfo> RecordAsync(string moduleKey, string key, CancellationToken ct)
+    private async Task<Func<string, ReferenceInfo>> EntitiesAsync(string entityKey, IReadOnlyCollection<string> keys, CancellationToken ct)
     {
-        if (!long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return new ReferenceInfo(key, null, ReferenceInfo.Missing);
-        if (await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct) is not { } target || await gate.OpenAsync(target, ct) is not { TitleVisible: true } view)
-            return new ReferenceInfo(key, null, ReferenceInfo.Restricted);
-        return (await view.ByIdsAsync([id], ct))[id] switch
-        {
-            { State: LookupState.Visible, Record: { } row } => new ReferenceInfo(key, row.Title, ReferenceInfo.Ok),
-            { State: LookupState.Restricted } => new ReferenceInfo(key, null, ReferenceInfo.Restricted),
-            _ => new ReferenceInfo(key, null, ReferenceInfo.Missing),
-        };
+        var titles = providers.Get(entityKey) is { } provider ? await provider.TitlesAsync(keys, ct) : new Dictionary<string, string>();
+        return key => titles.TryGetValue(key, out var title) ? new ReferenceInfo(key, title, ReferenceInfo.Ok) : new ReferenceInfo(key, null, ReferenceInfo.Missing);
+    }
+
+    private async Task<Func<string, ReferenceInfo>> RecordsAsync(string moduleKey, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        static long? Parse(string key) => long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+        var view = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct) is { } target && await gate.OpenAsync(target, ct) is { TitleVisible: true } open ? open : null;
+        var found = view is null ? null : await view.ByIdsAsync(keys.Select(Parse).OfType<long>().ToList(), ct);
+        return key => Parse(key) is not { } id ? new ReferenceInfo(key, null, ReferenceInfo.Missing)
+            : found is null ? new ReferenceInfo(key, null, ReferenceInfo.Restricted)
+            : found[id] switch
+            {
+                { State: LookupState.Visible, Record: { } row } => new ReferenceInfo(key, row.Title, ReferenceInfo.Ok),
+                { State: LookupState.Restricted } => new ReferenceInfo(key, null, ReferenceInfo.Restricted),
+                _ => new ReferenceInfo(key, null, ReferenceInfo.Missing),
+            };
     }
 
     internal static long? IdOf(JsonElement? value) =>

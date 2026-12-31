@@ -66,10 +66,9 @@ public class ExportRecordsHandler(
         var stamp = time.Now.ToString("yyyyMMdd-HHmm");
         // 有位數來源的金額照每筆的位數補零（#532）：CSV 只改小數位（不加千分位），xlsx 仍是數值、只設格式
         var shownKeys = new HashSet<string>(fields.Select(f => f.Key));
-        var amountScales = new Dictionary<long, Dictionary<string, int>>();
-        foreach (var (record, values) in parsed)
-            if (await scales.AmountScalesAsync(module, values, null, values.Where(v => shownKeys.Contains(v.Key)).ToDictionary(), ct) is { } found)
-                amountScales[record.Id] = found;
+        var found = await scales.AmountScalesAsync(module, parsed.Select(p =>
+            new ScaleFromResolver.AmountRow(p.Values, null, p.Values.Where(v => shownKeys.Contains(v.Key)).ToDictionary())).ToList(), ct);
+        var amountScales = parsed.Select((p, i) => (p.Record.Id, Scales: found[i])).ToDictionary(x => x.Id, x => x.Scales);
         int? ScaleOf(long recordId, Field f) => amountScales.GetValueOrDefault(recordId) is { } byKey && byKey.TryGetValue(f.Key, out var s) ? s : null;
 
         if (isCsv)

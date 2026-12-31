@@ -1129,6 +1129,85 @@ public sealed class InventoryLotTests : IDisposable
             .Should().AllSatisfy(r => r.TryGetProperty("dueState", out var s).Should().BeFalse(r.GetRawText()));
     }
 
+    /// <summary>#594：批號列表（每筆各指一個品項）與出貨單子表列（每列各指一個批號）的到期標示，查詢次數不隨列數成長，標示不變。</summary>
+    [Fact]
+    public async Task Issue594_DueState_WithoutAQueryPerRow()
+    {
+        using var app = new TestApp();
+        var count = new ReadCounter();
+        app.Interceptors.Add(count);
+        var admin = app.AsUser();
+        var rig = await OpenAsync(admin);
+        var w = new World(rig, 0, await rig.WarehouseAsync("A", "成品倉"), await rig.CustomerAsync("晴川商行"), await rig.SupplierAsync("森和材料"));
+        var n = 0;
+        // 一個新品項進三批：已過期、快到期、還久
+        async Task<World> AddItemAsync()
+        {
+            var item = w with { Item = await rig.ItemAsync($"凝膠墊{++n}") };
+            (await SetItemAsync(rig, item.Item, ("批號控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await SetItemAsync(rig, item.Item, ("效期控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+            await PostedReceiptAsync(item, 30, ($"E{n}", -3, 10), ($"S{n}", 10, 10), ($"N{n}", 90, 10));
+            return item;
+        }
+        static string? Due(JsonElement x) => x.TryGetProperty("dueState", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+        async Task<(int Count, List<JsonElement> Items)> ListAsync()
+        {
+            async Task<List<JsonElement>> Read() => [.. (await GetOkAsync(app, admin, $"{Base}/modules/{rig.Key("lot")}/records/paged?pagesSize=200"))
+                .GetProperty("items").EnumerateArray().OrderBy(Id)];
+            await Read();   // 排除第一次載入的快取
+            count.Reset();
+            var items = await Read();
+            return (count.Count, items);
+        }
+        async Task<(int Count, List<string?> Due)> SubRowsAsync(World x, params long[] lots)
+        {
+            var shipment = Id(await ShipmentAsync(x, lots.Length, [.. lots.Select(l => ((long?)l, 1m))]));
+            await rig.GetAsync(shipment);
+            count.Reset();
+            var read = await rig.GetAsync(shipment);
+            return (count.Count, SubRows(read, rig.Key("shipment-line"), rig.Key("shipment-lot")).Select(Due).ToList());
+        }
+        string?[] each = ["expired", "soon", null];
+
+        await AddItemAsync();
+        await AddItemAsync();
+        var few = await ListAsync();
+        var last = w;
+        for (var i = 0; i < 3; i++) last = await AddItemAsync();
+        var many = await ListAsync();
+
+        few.Items.Select(Due).Should().Equal([.. each, .. each]);
+        many.Items.Select(Due).Should().Equal(Enumerable.Repeat(each, 5).SelectMany(x => x));
+        many.Count.Should().Be(few.Count, "6 個批號與 15 個批號");
+
+        // 同一品項六個批號：子表列各指一個
+        await PostedReceiptAsync(last, 30, ("X1", 10, 10), ("X2", 90, 10), ("X3", 10, 10));
+        var f = await rig.F("lot");
+        var own = (await ListAsync()).Items.Where(x => Ref(x, f["品項"]) == last.Item && Due(x) != "expired").Select(Id).ToList();
+        own.Should().HaveCount(5);
+        var two = await SubRowsAsync(last, [.. own.Take(2)]);
+        var five = await SubRowsAsync(last, [.. own]);
+
+        two.Due.Should().Equal("soon", null);
+        five.Due.Should().Equal("soon", null, "soon", null, "soon");
+        five.Count.Should().Be(two.Count, "2 列與 5 列子表列");
+    }
+
+    private sealed class ReadCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private int _count;
+        public int Count => _count;
+        public void Reset() => Interlocked.Exchange(ref _count, 0);
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _count);
+            return ValueTask.FromResult(result);
+        }
+    }
+
     // ---- fix2 N11：設計器保存不能清掉 onEnter、subLines ----
 
     /// <summary>

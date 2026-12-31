@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes.Handlers;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AllocationService;
 
@@ -15,6 +16,7 @@ namespace DynamicModules.Application.Dynamic.AllocationService;
 /// 自動分配的子表列（<see cref="LedgerFill.DimFieldId"/> 所在模組）帶它指向的候選記錄的標示。查詢時計算，不存。
 /// 揭露以目前使用者判斷（fail closed）：候選記錄讀不到、日期或成立前提／門檻的參照欄位看不到時不標；
 /// 成立前提的值看不到時不標；門檻看不到時只標「已過期」（它不依門檻）。
+/// 一批記錄一起算：候選記錄、成立前提與門檻各一次查回，查詢數不隨列數成長（#594）。
 /// </summary>
 public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRecordRepository records, EventService.MatchDisclosure disclosure, IBusinessTime time)
 {
@@ -58,15 +60,17 @@ public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRec
         await LoadAsync(ct);
         if (_byTarget!.ContainsKey(module.Id))
         {
+            await StatesAsync(module.Id, rows, ct);
             foreach (var r in rows)
-                if (await StateAsync(module.Id, r, ct) is { } s) result[r.Id] = s;
+                if (_states[r.Id] is { } s) result[r.Id] = s;
         }
         else if (_byFillModule!.TryGetValue(module.Id, out var fill) && !hidden.Contains(fill.Dim.Id) && _byTarget.ContainsKey(fill.TargetId))
         {
-            foreach (var r in rows)
-                if (RefId(RecordValueProcessor.Parse(r.ValuesJson), fill.Dim.Key) is { } id
-                    && await records.GetAsync(id, ct) is { } target && await StateAsync(fill.TargetId, target, ct) is { } s)
-                    result[r.Id] = s;
+            var dims = rows.Select(r => (r.Id, Target: RefId(RecordValueProcessor.Parse(r.ValuesJson), fill.Dim.Key))).Where(x => x.Target is not null).ToList();
+            var targets = dims.Select(x => x.Target!.Value).Distinct().ToList();
+            if (targets.Count > 0) await StatesAsync(fill.TargetId, await records.ListByIdsAsync(fill.TargetId, targets, ct), ct);
+            foreach (var (id, target) in dims)
+                if (_states.GetValueOrDefault(target!.Value) is { } s) result[id] = s;
         }
         return result;
     }
@@ -76,60 +80,64 @@ public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRec
     {
         await LoadAsync(ct);
         if (_byTarget!.Count == 0 || await records.GetAsync(recordId, ct) is not { } r || !_byTarget.ContainsKey(r.ModuleId)) return null;
-        return await StateAsync(r.ModuleId, r, ct);
+        await StatesAsync(r.ModuleId, [r], ct);
+        return _states[r.Id];
     }
 
-    private async Task<string?> StateAsync(long moduleId, Record record, CancellationToken ct)
+    /// <summary>算這批候選記錄（同一個模組）的標示，記在 <see cref="_states"/>；算過的不重算。</summary>
+    private async Task StatesAsync(long moduleId, IReadOnlyList<Record> located, CancellationToken ct)
     {
-        if (_states.TryGetValue(record.Id, out var known)) return known;
+        var rows = located.Where(r => !_states.ContainsKey(r.Id)).DistinctBy(r => r.Id).ToList();
+        foreach (var r in rows) _states[r.Id] = null;
+        if (rows.Count == 0) return;
         var (target, rule) = _byTarget![moduleId];
-        string? state = null;
-        if (await SeenAsync(target, record, ct) is { } seen && seen.View is var view && !view.HiddenFieldIds.Contains(rule.FieldId)
-            && (rule.OnlyIf is null || !view.HiddenFieldIds.Contains(rule.OnlyIf.RefFieldId)))
+        if (await ViewAsync(target, ct) is not { } view || view.HiddenFieldIds.Contains(rule.FieldId)
+            || (rule.OnlyIf is not null && view.HiddenFieldIds.Contains(rule.OnlyIf.RefFieldId))) return;
+        var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        if (!fields.TryGetValue(rule.FieldId, out var dateField)) return;
+        // 範圍有限制時值取自範圍判斷的那一次查詢（#539），傳入的那筆只用來定位；範圍不限就用手上那筆（同 RecordScopeCheck.ReadInScopeAsync）
+        var seen = view.Records.IsAll ? rows : await records.ListInScopeAsync(moduleId, rows.Select(r => r.Id).ToList(), view.Records, ct);
+        var dated = seen.Where(r => !r.DeleteFlag).Select(r => (r.Id, Values: RecordValueProcessor.Parse(r.ValuesJson)))
+            .Select(r => (r.Id, r.Values, Date: DateOf(r.Values.GetValueOrDefault(dateField.Key)))).Where(r => r.Date is not null).ToList();
+        if (rule.OnlyIf is { } onlyIf)
         {
-            var values = RecordValueProcessor.Parse(seen.Record.ValuesJson);
-            var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
-            if (fields.TryGetValue(rule.FieldId, out var dateField) && DateOf(values.GetValueOrDefault(dateField.Key)) is { } date
-                && await OnlyIfHoldsAsync(rule.OnlyIf, fields, values, ct))
-            {
-                var left = date.DayNumber - time.Today.DayNumber;
-                if (left < 0) state = Expired;
-                else if (rule.SoonDays is { } soon && !view.HiddenFieldIds.Contains(soon.RefFieldId)
-                         && await NumberViaAsync(fields, values, soon.RefFieldId, soon.FieldId, ct) is { } days && left <= days)
-                    state = Soon;
-            }
+            // 成立前提：參照的記錄讀得到、欄位看得到、值相等才成立（看不到一律不成立，不標）
+            var actual = await ReferencedValuesAsync(fields, dated.Select(r => r.Values), onlyIf.RefFieldId, onlyIf.FieldId, ct);
+            var expected = onlyIf.EqualsValue.GetRawText();
+            dated = dated.Where(r => actual(r.Values)?.GetRawText() == expected).ToList();
         }
-        return _states[record.Id] = state;
-    }
-
-    /// <summary>成立前提：參照的記錄讀得到、欄位看得到、值相等才成立（看不到一律不成立，不標）。</summary>
-    private async Task<bool> OnlyIfHoldsAsync(LedgerOnlyIf? onlyIf, Dictionary<long, Field> fields, Dictionary<string, JsonElement?> values, CancellationToken ct)
-    {
-        if (onlyIf is null) return true;
-        return await ReferencedValueAsync(fields, values, onlyIf.RefFieldId, onlyIf.FieldId, ct) is { } v && v.GetRawText() == onlyIf.EqualsValue.GetRawText();
-    }
-
-    private async Task<decimal?> NumberViaAsync(Dictionary<long, Field> fields, Dictionary<string, JsonElement?> values, long refFieldId, long fieldId, CancellationToken ct) =>
-        await ReferencedValueAsync(fields, values, refFieldId, fieldId, ct) is { ValueKind: JsonValueKind.Number } n && n.TryGetDecimal(out var d) ? d : null;
-
-    private async Task<JsonElement?> ReferencedValueAsync(Dictionary<long, Field> fields, Dictionary<string, JsonElement?> values, long refFieldId, long fieldId, CancellationToken ct)
-    {
-        if (!fields.TryGetValue(refFieldId, out var refField) || RefId(values, refField.Key) is not { } id
-            || await records.GetAsync(id, ct) is not { } next
-            || await modules.GetByIdAsync(next.ModuleId, includeChildren: true, ct) is not { } nextModule
-            || await SeenAsync(nextModule, next, ct) is not { } seen || seen.View.HiddenFieldIds.Contains(fieldId)
-            || nextModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId) is not { } field) return null;
-        return RecordValueProcessor.Parse(seen.Record.ValuesJson).GetValueOrDefault(field.Key);
+        var today = time.Today.DayNumber;
+        var coming = dated.Where(r => r.Date!.Value.DayNumber >= today).ToList();
+        foreach (var r in dated.Except(coming)) _states[r.Id] = Expired;
+        if (rule.SoonDays is not { } soon || view.HiddenFieldIds.Contains(soon.RefFieldId)) return;
+        var days = await ReferencedValuesAsync(fields, coming.Select(r => r.Values), soon.RefFieldId, soon.FieldId, ct);
+        foreach (var r in coming)
+            if (days(r.Values) is { ValueKind: JsonValueKind.Number } n && n.TryGetDecimal(out var limit) && r.Date!.Value.DayNumber - today <= limit)
+                _states[r.Id] = Soon;
     }
 
     /// <summary>
-    /// 讀者看得到這筆時回模組層級權限與範圍判斷那一次查詢讀到的記錄（#539）；標示只依回傳的記錄判斷，
-    /// 傳入的那筆（可能是不帶範圍讀到的）只用來定位。看不到回 null。
+    /// 這些列的 <paramref name="refFieldId"/> 指向的記錄上，<paramref name="fieldId"/> 的值：一次查回，回依列取值的函式。
+    /// 指向的記錄讀者看不到、已刪除，或欄位看不到時是 null；範圍判斷與取值同一次查詢（#539）。
     /// </summary>
-    private async Task<(EffectivePermissions View, Record Record)?> SeenAsync(Module module, Record record, CancellationToken ct)
+    private async Task<Func<IReadOnlyDictionary<string, JsonElement?>, JsonElement?>> ReferencedValuesAsync(
+        Dictionary<long, Field> fields, IEnumerable<IReadOnlyDictionary<string, JsonElement?>> rows, long refFieldId, long fieldId, CancellationToken ct)
+    {
+        if (fields.GetValueOrDefault(refFieldId) is not { Config.RefTarget: { Kind: ReferenceTarget.ModuleKind, Key: var key } } refField) return _ => null;
+        var ids = rows.Select(v => RefId(v, refField.Key)).OfType<long>().Distinct().ToList();
+        if (ids.Count == 0 || await modules.GetByKeyAsync(key, includeChildren: true, ct) is not { } next
+            || next.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId) is not { } field
+            || await ViewAsync(next, ct) is not { } view || view.HiddenFieldIds.Contains(fieldId)) return _ => null;
+        var values = (await records.ListInScopeAsync(next.Id, ids, view.Records, ct)).Where(r => !r.DeleteFlag)
+            .ToDictionary(r => r.Id, r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault(field.Key));
+        return v => RefId(v, refField.Key) is { } id ? values.GetValueOrDefault(id) : null;
+    }
+
+    /// <summary>讀者對這個模組的有效權限；整個請求只查一次。看不到回 null。</summary>
+    private async Task<EffectivePermissions?> ViewAsync(Module module, CancellationToken ct)
     {
         if (!_views.TryGetValue(module.Id, out var view)) _views[module.Id] = view = await disclosure.ModuleViewAsync(module, ct);
-        return view is not null && !record.DeleteFlag && await records.ReadInScopeAsync(view, record, ct) is { } seen ? (view, seen) : null;
+        return view;
     }
 
     private static long? RefId(IReadOnlyDictionary<string, JsonElement?> values, string key) =>
