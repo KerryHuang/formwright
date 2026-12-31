@@ -1080,7 +1080,12 @@ public sealed class AppUpgrader(
             foreach (var o in f.f.Options) newOptions.Add($"{f.Prefix}.{o.Code}");
         var access = n.FieldAccess.Where(a => newFields.Contains(a.Field) && groupIds.ContainsKey(a.Group)).ToList();
         var scopes = n.OptionScopes.Where(o => newOptions.Contains(o.Option) && s.Options.ContainsKey(o.Option)).ToList();
-        foreach (var moduleCode in access.Select(a => Split(a.Field).Module).Concat(scopes.Select(o => Split(o.Option).Module)).Distinct())
+        // 新增的履約欄位和既有欄位加總同一批單據時，各群組繼承既有欄位最嚴的限制，不然從新欄位推得回被隱藏的數字（ac2r 設計 §18）
+        var inherits = newFields.Where(f => s.Loaded.ContainsKey(Split(f).Module))
+            .Select(f => (Field: f, From: UpgradeItems.SameSourceTotals(n, f).Where(x => !newFields.Contains(x) && s.Fields.ContainsKey(x)).Select(x => s.Fields[x]).ToHashSet()))
+            .Where(x => x.From.Count > 0).ToList();
+        foreach (var moduleCode in access.Select(a => Split(a.Field).Module).Concat(scopes.Select(o => Split(o.Option).Module))
+                     .Concat(inherits.Select(x => Split(x.Field).Module)).Distinct())
         {
             var module = s.Loaded[moduleCode];
             var rows = await permissions.LoadModuleRowsAsync(module, ct);
@@ -1091,6 +1096,15 @@ public sealed class AppUpgrader(
                 var fieldAccess = MasterFieldRestrictions.Tighten(fieldRows, g.Key.Field, g.Key.Group, g.Select(a => a.Access));
                 grants.Add(Grant($"fieldAccess:{g.First().Field}:{g.Key.Group}", "access", JsonValue.Create(fieldAccess.ToString())));
             }
+            foreach (var (field, from) in inherits.Where(x => Split(x.Field).Module == moduleCode))
+                foreach (var g in rows.FieldPermissions.Where(x => from.Contains(x.FieldId)).GroupBy(x => x.GroupId))
+                {
+                    var id = s.Fields[field];
+                    var hidden = g.Any(x => x.Access == FieldAccess.Hidden) || fieldRows.Any(x => x.FieldId == id && x.GroupId == g.Key && x.Access == FieldAccess.Hidden);
+                    fieldRows.RemoveAll(x => x.FieldId == id && x.GroupId == g.Key);
+                    fieldRows.Add(new FieldPermission { FieldId = id, GroupId = g.Key, Access = hidden ? FieldAccess.Hidden : FieldAccess.ReadOnly });
+                    grants.Add(Grant($"fieldAccess:{field}:{g.Key}", "access", JsonValue.Create((hidden ? FieldAccess.Hidden : FieldAccess.ReadOnly).ToString())));
+                }
             var optionRows = rows.OptionScopes.ToList();
             foreach (var scope in scopes.Where(o => Split(o.Option).Module == moduleCode))
             {
@@ -1101,6 +1115,10 @@ public sealed class AppUpgrader(
                 if (gids.Count > 0) grants.Add(Grant($"optionScope:{scope.Option}", "groups", ToNode(gids)));
             }
             await permissions.ReplaceModuleRowsAsync(module, rows with { FieldPermissions = fieldRows, OptionScopes = optionRows }, ct);
+            // 「不提供給 AI」同理
+            var fieldsById = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+            foreach (var (field, from) in inherits.Where(x => Split(x.Field).Module == moduleCode && x.From.Any(id => fieldsById.GetValueOrDefault(id)?.ExcludeFromAi == true)))
+                if (await sender.Send(new FieldService.Commands.SetFieldAiExclusion.SetFieldAiExclusionRequest(s.Fields[field]), ct) is { IsSuccess: false } refused) return refused;
         }
         await uow.CommitAsync(ct);
         return null;

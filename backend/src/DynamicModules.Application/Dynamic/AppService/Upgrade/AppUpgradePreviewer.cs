@@ -703,7 +703,7 @@ public sealed class AppUpgradePreviewer(
             unnamedLabel(x.Item) ?? x.Item.Label ?? N.GetValueOrDefault(x.Item.Id)?.Label, x.Result.Category,
             x.Result.DefaultSelected, x.Result.Applicable, x.Result.Reason,
             N.ContainsKey(x.Item.Id) ? DependsOn(N[x.Item.Id]) : [], x.Result.Properties,
-            C.ContainsKey(x.Item.Id) || !N.ContainsKey(x.Item.Id) ? [] : Attached(x.Item.Id, N, groupNames, ContributionVisible))
+            C.ContainsKey(x.Item.Id) || !N.ContainsKey(x.Item.Id) ? [] : Inherited(x.Item.Id, Attached(x.Item.Id, N, groupNames, ContributionVisible)))
             { AffectedRecords = affected.TryGetValue(x.Item.Id, out var a) ? a : null, InCurrent = C.ContainsKey(x.Item.Id) }).ToList();
         items = AutoReplacements(items, B, N, C, hasBaseline);
         var context = new CompareContext(n, exported.Package, baselineRow, B, N, C, packageGroup, pseudo, bindings) { CurrentGroups = exported.GroupIds };
@@ -726,6 +726,20 @@ public sealed class AppUpgradePreviewer(
             Context = context, MasterNotApplied = shares.NotApplied, KnownMasters = shares.Known,
             Hidden = hidden.Where(h => h.Top is not null && listedIds.Contains(h.Top)).ToDictionary(h => h.Item.Id, h => h.Top!)
         };
+
+        // 新增的履約欄位繼承同來源既有欄位的欄位例外（套用端 AttachPermissionsAsync 寫入同一份）：同一群組取最嚴，隱藏優先於唯讀
+        List<AttachedPermission> Inherited(string id, List<AttachedPermission> own)
+        {
+            if (!id.StartsWith("field:", StringComparison.Ordinal)) return own;
+            var siblings = UpgradeItems.SameSourceTotals(n, id["field:".Length..]).Select(f => $"field:{f}").Where(C.ContainsKey).ToHashSet(StringComparer.Ordinal);
+            foreach (var g in C.Values.Where(p => p.Section == "fieldAccess" && p.Owner is { } o && siblings.Contains(o)).GroupBy(p => p.GroupId!.Value).OrderBy(g => g.Key))
+            {
+                var hide = g.Any(IsHidden) || own.Any(a => a.GroupId == g.Key && a.Effect == "hidden");
+                own.RemoveAll(a => a.GroupId == g.Key && a.Effect is "hidden" or "readOnly");
+                own.Add(new AttachedPermission(g.Key, groupNames.GetValueOrDefault(g.Key) ?? g.Key.ToString(), hide ? "hidden" : "readOnly", false));
+            }
+            return own;
+        }
 
         async Task<int> MissingAsync(UpgradeItem field)
         {
