@@ -8,6 +8,7 @@ using DynamicModules.Application.Dynamic.OpsService.Backup;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.Data;
+using DynamicModules.Persistence;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -291,7 +292,7 @@ public sealed class AttachmentSweepRaceTests : IDisposable
         {
             if (revoke is not null) return;
             revoke = Task.Run(Revoke);
-            Thread.Sleep(500);
+            WaitUntilQueued();
         };
 
         var res = await _app.AsUser("second").PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null);
@@ -304,6 +305,17 @@ public sealed class AttachmentSweepRaceTests : IDisposable
         // 停手後鎖有放開：資格還在的人照常清得完
         _hooks.BeforeDelete = null;
         (await JsonOf(await _app.AsUser().PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null))).GetProperty("deleted").GetInt32().Should().Be(betweenBatches ? 20 : 3);
+    }
+
+    /// <summary>等到真的有寫入排進寫入閘門（先進先出）才往下做；固定等幾百毫秒在機器忙時會來不及排，清掃就先做完了。</summary>
+    private void WaitUntilQueued()
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var connection = db.Database.GetConnectionString()!;
+        var gate = db.Database.IsSqlite() ? WriteGate.For(connection)! : WriteGate.ForKey(connection);   // PostgreSQL 以連線字串為鍵
+        var waiters = (System.Collections.ICollection)typeof(WriteGate).GetField("_waiters", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(gate)!;
+        SpinWait.SpinUntil(() => waiters.Count > 0, TimeSpan.FromSeconds(20)).Should().BeTrue("要有寫入在排隊，才測得到兩批之間讓它先做");
     }
 
     /// <summary>#580：候選超過一批時中途放開寫入鎖，排隊的寫入先做；它讓後面批次的檔變成被引用，那一批在自己的鎖內重讀就會留下來。</summary>
@@ -326,7 +338,7 @@ public sealed class AttachmentSweepRaceTests : IDisposable
                 await tx.CommitAsync(default);
                 return next;
             });
-            Thread.Sleep(500); // 等它排進寫入閘門（先進先出）
+            WaitUntilQueued();
         };
 
         var swept = await JsonOf(await _app.AsUser().PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null));
