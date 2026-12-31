@@ -191,7 +191,9 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
             var fields = db.Set<AppField>().AsNoTracking().Where(f => f.AppId == app && f.Name.StartsWith("bp/")).Select(f => f.FieldId).ToList();
             return db.Set<FieldPermission>().AsNoTracking().Where(p => fields.Contains(p.FieldId)).ToList().Select(p => $"{p.GroupId}:phone:{p.Access}").ToList();
         });
-        shown.Should().BeEquivalentTo(SourcesOfGi().Concat(own).Select(x => x.ToLowerInvariant()));
+        // 「看得到」預覽每個群組列一筆，實際是每個貢獻欄位一筆
+        var written = SourcesOfGi().Concat(own).Select(x => x.ToLowerInvariant()).ToList();
+        shown.Should().BeEquivalentTo(written.Where(x => !x.EndsWith(":visible", StringComparison.Ordinal)).Concat(written.Where(x => x.EndsWith(":visible", StringComparison.Ordinal)).Distinct()));
         return (NotApplied(next), NotApplied(done));
     }
 
@@ -1153,6 +1155,96 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
             PhoneIn(await ReadAsync(_rig.Admin, foreign)).Should().Be("100", "改不了別人的");
         }
         await _rig.AssertIntegrityAsync();
+    }
+
+    // ---- 預覽和實際結果的落差（#598）----
+
+    /// <summary>兩個套件群組對應到同一個客戶群組、各動作範圍不同：預覽逐動作列實際寫入的範圍，不能把修改也列成全部（GiveAsync 逐列比對）。</summary>
+    [Theory]
+    [InlineData("all", "own")]
+    [InlineData("own", "all")]
+    [InlineData("group", "own")]
+    public async Task I598_AttachedPermissions_ShowTheScopeOfEachAction(string read, string edit)
+    {
+        await MasterAsync();
+        await GiveAsync("upgrade", [("a", _crew), ("b", _crew)], null, ("a", "read", read, null), ("b", "read+edit", edit, null));
+        SourcesOfGi().Should().HaveCount(2);
+    }
+
+    /// <summary>同一個欄位一個套件群組宣告唯讀、一個宣告隱藏，取隱藏；另一個欄位的唯讀不能因此也顯示成隱藏（GiveAsync 逐列比對）。</summary>
+    [Theory]
+    [InlineData("readOnly", "hidden")]
+    [InlineData("hidden", "readOnly")]
+    public async Task I598_AttachedRestrictions_OfAnotherField_KeepTheirLevel(string first, string second)
+    {
+        await MasterAsync();
+        await GiveAsync("upgrade", [("a", _crew), ("b", _crew)], null, ("a", "read", "all", first), ("b", "read", "all", $"{second},credit:readOnly"));
+        SourcesOfGi().Where(x => x.Contains(":phone:")).Should().BeEquivalentTo([$"{_crew}:phone:Hidden", $"{_crew}:phone:ReadOnly"]);
+    }
+
+    /// <summary>新的公式引用同時新增、被隱藏的金額欄位：預覽的欄位還沒有 id，也要認得這個引用，不能說不給、套用時卻給。</summary>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("upgrade")]
+    public async Task I598_NewFormulaOverAHiddenNewField_PreviewAgreesWithTheResult(string path)
+    {
+        await MasterAsync();
+        AddUser("m01", _crew);
+        await GrantAsync(_crew, "read:all,pricing:all");
+        const string total = """{ "code": "total", "type": "formula", "label": { "zh-TW": "合計" }, "config": { "formula": "{fee} * 2", "resultType": "currency", "scale": 0 } }""";
+
+        var (preview, applied) = await GiveAsync(path, [("g", _crew)], $"[{Fee},{total}]", ("g", "read+pricing", "own", "fee:hidden"));
+
+        preview.Should().Equal(applied);
+        SourcesOfGi().Should().NotBeEmpty("看不到金額，就沒有多得什麼");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>接回的公式欄位，新版改成引用沒開放的成本：開啟時會照新版改寫公式，預覽也要照新版算，兩邊列出的相同（ReopenAsync 逐項比對）。</summary>
+    [Fact]
+    public async Task I598_AReattachedFormula_IsPreviewedWithTheNewDefinition()
+    {
+        await MasterAsync();
+        var ((hides, reads), viewer) = (TwoGroups(true), AddGroup("viewer"));
+        AddUser("q01", hides, viewer);
+        AddUser("r01", reads);
+        await GrantAsync(viewer, "read:all");
+        static string Gi(string version, string expr) => Package("gi", version, $$"""
+            [ { "code": "cost", "type": "integer", "label": { "zh-TW": "成本" }, "config": {} },
+              { "code": "net", "type": "formula", "label": { "zh-TW": "淨額" }, "config": { "formula": "{{expr}}", "resultType": "number", "scale": 0 } } ]
+            """, ("s", "read", "all", "cost:hidden"), ("s2", "read", "all", null));
+        var (ids, _) = await OrphanedAsync(Gi("1.0.0", "1 + 1"), ("cost", 100, [viewer]));
+        var imported = await _rig.Admin.PostAsync($"{SharedMasterRig.Apps}/packages/import", new StringContent(Gi("1.1.0", "{cost} * 2"), Encoding.UTF8, "application/json"));
+        imported.IsSuccessStatusCode.Should().BeTrue(await imported.Content.ReadAsStringAsync());
+
+        await ReopenAsync(ids[0], ("s", hides), ("s2", reads));
+
+        _fieldsNotApplied.Should().BeEquivalentTo(["hides:成本", "reads:成本", "reads:淨額"]);
+        await _rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>套件把群組原本看得到的欄位改成隱藏：照套，但開啟預覽要說一聲；原本就看不到（沒有讀取、已經隱藏）的不說。</summary>
+    [Theory]
+    [InlineData("read:all", false, "hidden", true)]
+    [InlineData("read:all", false, "readOnly", false)]
+    [InlineData("read:all", true, "hidden", false)]
+    [InlineData(null, false, "hidden", false)]
+    public async Task I598_HidingWhatTheGroupSeesNow_IsSaidInTheOpenPreview(string? grant, bool already, string access, bool said)
+    {
+        await MasterAsync();
+        AddUser("m01", _crew);
+        if (grant is not null) await GrantAsync(_crew, grant);
+        if (already) await RestrictAsync(_rig.FieldId("bp", "partner.phone"), _crew, "Hidden");
+        await _rig.ImportAsync(Package("gi", "1.0.0", null, ("g", "read", "all", access)));
+
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/packages/gi/preview", Body(("g", _crew)));
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+        var preview = await JsonOf(res);
+        preview.GetProperty("canOpen").GetBoolean().Should().BeTrue();
+        preview.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).Count(w => w.Contains("crew") && w.Contains("電話") && w.Contains("隱藏")).Should().Be(said ? 1 : 0);
+        await _rig.OpenOkAsync("gi", Body(("g", _crew)));
+        AccessOf(_rig.FieldId("bp", "partner.phone"), _crew).Should().Be(access == "hidden" || already ? FieldAccess.Hidden : FieldAccess.ReadOnly, "只說明、不擋");
     }
 
     /// <summary>成本沒開放，引用它的公式（直接、經另一個公式）也跟著看不到：一起列出。公式是這次才新增的，預覽時還沒有 id。</summary>

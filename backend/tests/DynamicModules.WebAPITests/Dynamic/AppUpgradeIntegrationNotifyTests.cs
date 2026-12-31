@@ -291,6 +291,29 @@ public class AppUpgradeIntegrationNotifyTests : IDisposable
         Notify().Should().Equal(y);
     }
 
+    /// <summary>
+    /// 舊版由第一個事件通知的群組，對應已經失效；新版第一個事件不再通知它、改由新的事件通知。前後兩版整份整合用到的代號一樣，
+    /// 但對新的事件來說是新的對象，仍要列出來讓人重新對應，否則那個事件會沒有通知對象（#598）。
+    /// </summary>
+    [Fact]
+    public async Task CodeTakenOverByAnotherEvent_WhoseMappingWasDeleted_IsListed_598()
+    {
+        await SetupAsync("idle");
+        await RemapAsync("idle", Other);
+        await DeleteGroupAsync(Other);
+        var next = JsonNode.Parse(JobPackage("1.1.0", ["gy"]))!;
+        var events = next["integrations"]![0]!["events"]!.AsArray();
+        var second = JsonNode.Parse(events[0]!.ToJsonString().Replace(Event, "nt-second"))!;
+        second["trigger"] = JsonNode.Parse("""{ "on": "transition", "from": ["confirmed"], "to": "draft" }""");
+        second["amend"]!["notify"] = JsonNode.Parse("""{ "groups": ["idle"] }""");
+        events.Add(second);
+        await ImportAsync(next.ToJsonString());
+
+        var (preview, _) = await PreviewAsync();
+
+        preview.GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("code").GetString()).Should().Contain("idle");
+    }
+
     /// <summary>舊版刪群組留下的失效 Id、又沒有登記：不能當成客戶改過，新版改了通知對象照樣能套。</summary>
     [Fact]
     public async Task OldRowsWithoutTheRecord_LeftoverOfADeletedGroup_IsNotAChange()

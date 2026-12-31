@@ -43,8 +43,8 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
             else foreach (var f in added) hosts[$"field:{symbol}.{f.Code}"] = (c, module.Id);
             inputs.Add(MasterGrantInput.Of(c, MasterGrantInput.Preview(module, symbol, added, ids), fresh,
                 added.Select(f => TemplateGraph.Qualify(symbol, f.Code)).ToHashSet(StringComparer.Ordinal), [],
-                // 這次才新增的主檔欄位還對不到（公式引用到的是暫代的負數）
-                name => ids.TryGetValue(name, out var id) && (id > 0 || added.Any(f => $"{symbol}.{f.Code}" == name)) ? id : null,
+                // 這次才新增的主檔欄位還對不到（公式引用到的是暫代 id）
+                name => ids.TryGetValue(name, out var id) && (id < MasterGrantInput.FirstTemporaryId || added.Any(f => $"{symbol}.{f.Code}" == name)) ? id : null,
                 a => fresh || applicable.Contains(ItemId(a, ctx.PackageGroups))) with { WholeItems = true });
         }
         var plan = await groupMaps.PlanMastersAsync(app, MasterGrantGroup.Of(n.Groups, code => ctx.PackageGroups.GetValueOrDefault(code), await permissions.ListGroupsAsync(ct)),
@@ -69,11 +69,13 @@ public sealed class UpgradeMasterGrants(GroupMapPlanner groupMaps, MasterSymbols
         var list = item.AttachedPermissions.Where(a => !a.Grants || plan.Gives(moduleId, a.GroupId)).ToList();
         if (!item.Id.StartsWith("contribution:", StringComparison.Ordinal)) return list;
         static string Effect(FieldAccess access) => access == FieldAccess.Hidden ? "hidden" : "readOnly";
-        foreach (var a in c.FieldAccess)
+        // 幾個套件群組對應到同一個客戶群組時，同一個欄位只列一項、取最嚴（同比對項目）；逐筆宣告換會改到另一個欄位的那一項（#598）
+        foreach (var x in c.FieldAccess.Select(a => (a.Access, Field: fields.TryGetValue(a.Field, out var id) ? id : (long?)null, Group: packageGroups.GetValueOrDefault(a.Group)))
+                     .Where(a => a.Field is not null && a.Group is not null).GroupBy(a => (Field: a.Field!.Value, Group: a.Group!.Value)))
         {
-            if (!fields.TryGetValue(a.Field, out var field) || packageGroups.GetValueOrDefault(a.Group) is not { } group) continue;
-            var level = plan.Access(field, group, a.Access);
-            if (level == a.Access || list.FindIndex(x => x.GroupId == group && x.Effect == Effect(a.Access)) is not (>= 0 and var at)) continue;
+            var (declared, group) = (MasterFieldRestrictions.Strictest(x.Select(a => a.Access)), x.Key.Group);
+            var level = plan.Access(x.Key.Field, group, declared);
+            if (level == declared || list.FindIndex(p => p.GroupId == group && p.Effect == Effect(declared)) is not (>= 0 and var at)) continue;
             if (level is { } lowered) list[at] = list[at] with { Effect = Effect(lowered) };
             else list.RemoveAt(at);
         }

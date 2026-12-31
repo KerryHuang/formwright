@@ -66,6 +66,8 @@ public partial class IntegrationReconciler
         if (await EnsureConversionsAsync(decl, old, world, created, allowCreate, ct) is { } conversionFailure) return conversionFailure;
         if (await EnsureTraceTotalsAsync(owner, decl, world, created, ct) is { } traceFailure) return traceFailure;
 
+        // 恢復成啟用之前還沒接好、又沒有待改接紀錄的舊資料（#598）
+        if (row.Status == IntegrationStatus.Blocked && old.Rewire is null) await WarnStaleReadersAsync(owner, row, decl, appList, warnings, ct);
         var fresh = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == owner.Id && r.Code == decl.Code);
         fresh.ItemsJson = created.ToJson();
         fresh.Installed = true;

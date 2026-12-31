@@ -162,6 +162,41 @@ public partial class IntegrationReconciler
         return null;
     }
 
+    /// <summary>
+    /// 有待改接紀錄之前（#574）就改接失敗的資料：設定和宣告只差在引用的欄位 id，而宣告那邊是別的整合的欄位，看起來是沒接到。
+    /// 分不出是不是客戶自己指過去的，所以不覆寫、不擋，只說是哪個欄位要檢查（#598）。事件不用看：定義不同時調和本來就擋下。
+    /// </summary>
+    private async Task WarnStaleReadersAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, List<string> warnings, CancellationToken ct)
+    {
+        var rows = await apps.ListIntegrationsAsync(ct);
+        var owners = rows.Select(r => appList.First(a => a.Id == r.AppId)).ToList();
+        var mine = rows.ToList().FindIndex(r => r.AppId == row.AppId && r.Code == row.Code);
+        var symbols = IntegrationOrder.BorrowedFields(rows.Select((r, i) => new IntegrationOrder.Node(owners[i].Key, IntegrationDeclarations.TryFind(owners[i], r.Code).Decl)).ToList())[mine]
+            .Select(b => b.Symbol).ToList();
+        if (symbols.Count == 0 || IntegrationItems.TryParse(row.ItemsJson) is not { } items || await WiringAsync(owner, row, decl, symbols, appList, ct) is not { Readable: true } now) return;
+        var sources = now.Borrowed.Values.OfType<long>().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToHashSet(StringComparer.Ordinal);
+        foreach (var f in items.Fields)
+            if (now.Fields.TryGetValue($"{f.Module}.{f.Code}", out var declared) && await modules.GetByFieldIdAsync(f.FieldId, ct) is { } holder
+                && (await modules.GetByIdAsync(holder.Id, includeChildren: true, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == f.FieldId) is { } field
+                && ReadsAnotherSource(field.Config, declared, sources))
+                warnings.Add(messages.Get(requestLocale.Current, MessageText.IntegrationReadsOldSource, decl.Name.Resolve(requestLocale.Current), field.LabelI18n.Resolve(requestLocale.Current)));
+    }
+
+    /// <summary>某個頂層屬性和宣告除了數字以外都一樣，而不同的數字在宣告那邊全是 <paramref name="sources"/>（引用的欄位 id）。</summary>
+    private static bool ReadsAnotherSource(FieldConfig current, FieldConfig declared, IReadOnlySet<string> sources)
+    {
+        var (have, want) = (JsonSerializer.SerializeToNode(current)!.AsObject(), JsonSerializer.SerializeToNode(declared)!.AsObject());
+        return want.Any(p =>
+        {
+            var (a, b) = (have[p.Key]?.ToJsonString() ?? "", p.Value?.ToJsonString() ?? "");
+            if (a == b || Digits().Replace(a, "#") != Digits().Replace(b, "#")) return false;
+            return Digits().Matches(a).Zip(Digits().Matches(b)).Where(x => x.First.Value != x.Second.Value).All(x => sources.Contains(x.Second.Value));
+        });
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\d+")]
+    private static partial System.Text.RegularExpressions.Regex Digits();
+
     private static Dictionary<string, T> Over<T>(Dictionary<string, T> now, Dictionary<string, T> older)
     {
         var merged = new Dictionary<string, T>(now);

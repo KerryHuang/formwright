@@ -104,8 +104,9 @@ public class PreviewOpenAppHandler(AppOpenPlanner planner, IRecordReadSnapshot s
     {
         var plan = await planner.PlanAsync(request.PackageId, request.Body, ct);
         if (plan.Failure is { } failure) return failure;
-        return ServiceResult.Success(!plan.Preview.CanOpen ? plan.Preview
-            : plan.Preview with { MasterNotApplied = await planner.MasterNotAppliedAsync(plan, request.Body, ct) });
+        if (!plan.Preview.CanOpen) return ServiceResult.Success(plan.Preview);
+        var (notApplied, hides) = await planner.MasterNotAppliedAsync(plan, request.Body, ct);
+        return ServiceResult.Success(plan.Preview with { MasterNotApplied = notApplied, Warnings = [.. plan.Preview.Warnings, .. hides] });
     }, ct);
 }
 

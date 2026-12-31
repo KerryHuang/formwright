@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.AppService.SharedMasters;
 using DynamicModules.Application.Dynamic.PermissionService.Data;
 using DynamicModules.Application.Dynamic.RuleService.Commands.SaveRules;
 using DynamicModules.Application.Dynamic.TemplateService;
@@ -25,6 +26,9 @@ public sealed record UpgradeItem(string Id, string Section, string? Module, I18n
     public IReadOnlySet<string> Refs { get; init; } = new HashSet<string>();
     /// <summary>權限類項目（模組權限、欄位例外、選項範圍）：既有物件上的只列出（Q5），新物件的算附帶權限（Q12）。</summary>
     public bool IsPermission { get; init; }
+
+    /// <summary>共用主檔的權限項目：每個動作實際會寫的範圍（#598）。只給附帶權限顯示用，比對仍看 Props 的 scope。</summary>
+    public IReadOnlyDictionary<string, string>? ActionScopes { get; init; }
     /// <summary>附帶權限掛在哪個項目上（權限類才有）。</summary>
     public string? Owner { get; init; }
     public long? GroupId { get; init; }
@@ -466,7 +470,14 @@ public static class UpgradeItems
                     a.PrintExport || b.PrintExport, a.Pricing || b.Pricing, a.Approve || b.Approve));
                 var scope = DataScopeOrder.Widest(g.Select(x => x.x.Scope ?? DataScope.All), DataScope.All);
                 Add(new UpgradeItem($"permission:{module}:{g.Key}", "permissions", module, null,
-                    Merge(Single("privileges", privileges), Single("scope", scope))) { IsPermission = true, Owner = ownerId, GroupId = g.Key });
+                    Merge(Single("privileges", privileges), Single("scope", scope)))
+                {
+                    IsPermission = true, Owner = ownerId, GroupId = g.Key,
+                    // 主檔的授權逐動作記範圍，不是動作聯集配一個最寬的範圍：用寫入的同一份合併算
+                    ActionScopes = !ownerId.StartsWith("contribution:", StringComparison.Ordinal) ? null
+                        : MasterGrants.Merge([], GrantSource.App, null, 0, g.Select(x => (g.Key, x.x.Privileges, x.x.Scope ?? DataScope.All)))
+                            .ToDictionary(a => JsonNamingPolicy.CamelCase.ConvertName(a.Action.ToString()), a => Single("scope", a.Scope)["scope"]!.ToString(), StringComparer.Ordinal)
+                });
             }
         }
 

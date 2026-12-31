@@ -22,5 +22,17 @@
     "en-US": "Cannot tell whether template \"{0}\" is used as an integration partner: the integration declaration of \"{1}\" cannot be read. Ask an administrator to fix it first",
     "th": "ยืนยันไม่ได้ว่าเทมเพลต \"{0}\" ถูกใช้เป็นคู่เชื่อมโยงหรือไม่ เพราะอ่านการประกาศการเชื่อมโยงของ \"{1}\" ไม่ได้ โปรดให้ผู้ดูแลระบบแก้ไขก่อน",
     "vi": "Không xác định được mẫu \"{0}\" có đang là đối tác tích hợp hay không vì không đọc được khai báo tích hợp của \"{1}\"; hãy nhờ quản trị viên xử lý trước"
+  },
+  "IntegrationReadsOldSource": {
+    "zh-TW": "整合「{0}」的欄位「{1}」讀的不是積木包現在提供的來源欄位（可能是之前更新時沒接上，或你自己改過），值可能是舊的，請檢查",
+    "en-US": "Field \"{1}\" of integration \"{0}\" does not read the source field the app now provides (an earlier update may not have switched it, or it was customized), so its value may be outdated; please check it",
+    "th": "ฟิลด์ \"{1}\" ของการเชื่อมต่อ \"{0}\" ไม่ได้อ่านฟิลด์แหล่งที่มาที่แอปให้ไว้ในปัจจุบัน (อาจสลับไม่สำเร็จตอนอัปเดตครั้งก่อน หรือถูกปรับแต่งเอง) ค่าอาจเป็นค่าเก่า โปรดตรวจสอบ",
+    "vi": "Trường \"{1}\" của tích hợp \"{0}\" không đọc trường nguồn mà ứng dụng hiện cung cấp (có thể lần cập nhật trước chưa chuyển được, hoặc đã được tùy chỉnh) nên giá trị có thể đã cũ; hãy kiểm tra"
+  },
+  "AppFieldWillBeHidden": {
+    "zh-TW": "群組「{0}」現在看得到「{1}」的「{2}」，開啟後會照積木包改成隱藏",
+    "en-US": "Group \"{0}\" can currently see \"{2}\" in \"{1}\"; opening this app hides it from the group",
+    "th": "ขณะนี้กลุ่ม \"{0}\" มองเห็น \"{2}\" ใน \"{1}\" เมื่อเปิดแอปนี้แล้วจะถูกซ่อนจากกลุ่ม",
+    "vi": "Nhóm \"{0}\" hiện xem được \"{2}\" trong \"{1}\"; mở ứng dụng này sẽ ẩn trường đó với nhóm"
   }
 }

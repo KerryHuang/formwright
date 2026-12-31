@@ -189,6 +189,35 @@ public partial class TraceTotalPackageTests
         JsonSerializer.Serialize(WatchEvent().Definition).Should().Contain(RegisteredField("dSource", "hand", "extra").ToString());
     }
 
+    /// <summary>
+    /// 舊版留下的資料：改接失敗時沒有記下待改接，重試會變回啟用、公式卻仍讀舊欄位。分不出是客戶改的還是沒接到，所以不覆寫，
+    /// 但要說是哪個整合的哪個欄位；客戶改成別的算式的不算（#598）。
+    /// </summary>
+    [Fact]
+    public async Task Retry_FailedRewireWithoutARecord_WarnsThatTheFormulaStillReadsTheOldField_598()
+    {
+        await OpenFormulaAsync();
+        LockThrice();
+        await MoveExtraAsync();
+        UnlockThrice();
+        var old = RegisteredField(Referrer, "hand", "twice");
+        Db(db =>
+        {
+            var row = db.Set<AppIntegration>().Single(r => r.Code == Referrer);
+            row.ItemsJson = (IntegrationItems.TryParse(row.ItemsJson)! with { Rewire = null }).ToJson();
+            var field = db.Set<Field>().Single(x => x.Id == old);
+            field.Config = field.Config with { Formula = field.Config.Formula + " + 1" };
+            return 0;
+        });
+        var before = (Formula("twice"), Formula("thrice"));
+
+        var warnings = await RetryAsync(P.Partner, Referrer);
+
+        warnings.Should().ContainSingle(w => w.Contains("公式引用方") && w.Contains("thrice")).And.NotContain(w => w.Contains("twice"));
+        (Formula("twice"), Formula("thrice")).Should().Be(before, "不覆寫");
+        IntegrationRow(Referrer).Status.Should().Be(IntegrationStatus.Active);
+    }
+
     /// <summary>夥伴關閉時改成擋住來源的整合（block）：改接失敗後夥伴關閉，重試、停用再啟用、夥伴重開都不能略過待改接直接恢復。</summary>
     [Fact]
     public async Task HeldIntegration_WithAPendingRewire_StaysBlocked_UntilItIsRewired_574()

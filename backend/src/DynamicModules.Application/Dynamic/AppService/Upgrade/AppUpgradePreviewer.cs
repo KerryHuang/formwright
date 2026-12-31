@@ -1062,15 +1062,20 @@ public sealed class AppUpgradePreviewer(
             used.UnionWith(c.Permissions.Select(p => p.Group));
             used.UnionWith(c.FieldAccess.Select(a => a.Group));
         }
-        // 整合事件新通知的群組（#385）：已套用的宣告裡沒有的才算，沒勾到的整合宣告不會前進，下次照樣列得出來
-        var applied = (Integrations.IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? []).ToDictionary(d => d.Code, NotifyGroups, StringComparer.Ordinal);
-        foreach (var d in n.Integrations) used.UnionWith(NotifyGroups(d).Except(applied.GetValueOrDefault(d.Code) ?? []));
+        // 整合事件新通知的群組（#385）：已套用的宣告裡沒有的才算，沒勾到的整合宣告不會前進，下次照樣列得出來。
+        // 逐事件比：代號改由同一個整合的另一個事件通知時，對那個事件是新的（#598）
+        var applied = (Integrations.IntegrationDeclarations.TryParse(app.IntegrationsJson) ?? [])
+            .SelectMany(d => d.Events.Select(e => (Key: (d.Code, e.Code), Groups: NotifyGroups(e)))).ToLookup(x => x.Key, x => x.Groups);
+        foreach (var d in n.Integrations)
+            foreach (var e in d.Events) used.UnionWith(NotifyGroups(e).Except(applied[(d.Code, e.Code)].SelectMany(g => g)));
         return used;
     }
 
     /// <summary>整合的事件在不能自動調整時通知的群組代號。</summary>
     internal static HashSet<string> NotifyGroups(AppIntegrationDecl decl) =>
-        decl.Events.SelectMany(e => e.Amend?.Notify?.Groups ?? []).ToHashSet(StringComparer.Ordinal);
+        decl.Events.SelectMany(NotifyGroups).ToHashSet(StringComparer.Ordinal);
+
+    private static IEnumerable<string> NotifyGroups(AppEvent e) => e.Amend?.Notify?.Groups ?? [];
 
     /// <summary>
     /// 還沒建進來、之後可能再套的東西用到的群組代號（#95 S9：沒勾到而記成略過的群組要能再選）：
@@ -1148,7 +1153,7 @@ public sealed class AppUpgradePreviewer(
                     var privileges = p.Props.GetValueOrDefault("privileges") as JsonObject;
                     var scope = p.Props.GetValueOrDefault("scope")?.ToString();
                     foreach (var (action, on) in privileges ?? [])
-                        if (on?.GetValue<bool>() == true) list.Add(new AttachedPermission(p.GroupId!.Value, Name(p.GroupId.Value), action, true, scope));
+                        if (on?.GetValue<bool>() == true) list.Add(new AttachedPermission(p.GroupId!.Value, Name(p.GroupId.Value), action, true, p.ActionScopes?.GetValueOrDefault(action) ?? scope));
                     break;
                 case "fieldAccess":
                     var access = p.Props.GetValueOrDefault("access")?.ToString();

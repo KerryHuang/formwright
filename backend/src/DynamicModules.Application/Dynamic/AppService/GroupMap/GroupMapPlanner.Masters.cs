@@ -30,6 +30,9 @@ internal sealed record MasterGrantInput(
     Module Module, IReadOnlyList<TemplatePermission> Permissions, bool Fresh, IReadOnlySet<long> NewFields, IReadOnlySet<long> OldFields, IReadOnlySet<long> Reattached,
     IReadOnlyList<(string Group, long FieldId, FieldAccess Access)> OwnAccess, IReadOnlyList<(string Group, long FieldId, FieldAccess Access)> BaseAccess)
 {
+    /// <summary>預覽時還沒建立的欄位的暫代 id 從這裡起：比真的 id 大得多，又是一般的正整數，公式引用的解析才認得（#598）。</summary>
+    public const long FirstTemporaryId = 1L << 62;
+
     /// <summary>更新的預覽已經判定套不上的基本欄位收緊：不寫、不再列一次，只在比「多得」時當成套不上的限制。</summary>
     public IReadOnlyList<(string Group, long FieldId, FieldAccess Access)> RefusedAccess { get; init; } = [];
 
@@ -54,29 +57,41 @@ internal sealed record MasterGrantInput(
     }
 
     /// <summary>
-    /// 預覽用：貢獻欄位還沒建立，在主檔模組的副本上加暫代的欄位（id 是負數），不改追蹤中的實體。只帶判斷權限要用到的設定；
+    /// 預覽用：貢獻欄位還沒建立，在主檔模組的副本上加暫代的欄位（id 從 <see cref="FirstTemporaryId"/> 起），不改追蹤中的實體。只帶判斷權限要用到的設定；
     /// 公式引用得到的換成 id，這次才要新增的主檔欄位給另一個暫代 id。<paramref name="ids"/> 會補上暫代欄位的對照。
     /// </summary>
-    public static Module Preview(Module host, string prefix, IEnumerable<TemplateField> added, Dictionary<string, long> ids)
+    /// <param name="reattached">接回的孤兒欄位（<paramref name="ids"/> 已有對照）：開啟時會改回啟用、設定照套件改寫，所以副本上也換成新的（#598）。</param>
+    public static Module Preview(Module host, string prefix, IEnumerable<TemplateField> added, Dictionary<string, long> ids, IEnumerable<TemplateField>? reattached = null)
     {
-        long IdOf(string name) => ids.TryGetValue(name, out var id) ? id : ids[name] = Math.Min(0, ids.Values.DefaultIfEmpty().Min()) - 1;
-        var fields = added.Select(f => new Field
+        long IdOf(string name) => ids.TryGetValue(name, out var id) ? id : ids[name] = Math.Max(FirstTemporaryId, ids.Values.DefaultIfEmpty().Max() + 1);
+        Field Field(TemplateField f) => new()
         {
             Id = IdOf(TemplateGraph.Qualify(prefix, f.Code)), ModuleId = host.Id, Key = f.Code, LabelI18n = f.Label, Type = f.Type, VisibilityRestricted = true,
             Config = new FieldConfig
             {
                 ReadOnly = f.Config.ValueKind == System.Text.Json.JsonValueKind.Object && f.Config.TryGetProperty("readOnly", out var on) && on.ValueKind == System.Text.Json.JsonValueKind.True,
                 ResultType = TemplateGraph.ConfigString(f.Config, "resultType"),
-                Formula = TemplateGraph.FormulaOf(f) is { } formula
-                    ? FormulaReferences.Replace(formula, code => IdOf(TemplateGraph.Qualify(prefix, code)).ToString(System.Globalization.CultureInfo.InvariantCulture)) : null
+                Formula = TemplateGraph.FormulaOf(f) is { } formula ? FormulaReferences.Replace(formula,
+                    code => FormulaReferences.IsParent(code) ? null : IdOf(TemplateGraph.Qualify(prefix, code)).ToString(System.Globalization.CultureInfo.InvariantCulture)) : null
             }
-        }).ToList();
+        };
+        var fields = added.Select(Field).ToList();
+        var renewed = (reattached ?? []).Select(Field).ToDictionary(f => f.Id);
         return new Module
         {
             Id = host.Id, Key = host.Key, ProgramCode = host.ProgramCode, NameI18n = host.NameI18n, TitleFieldId = host.TitleFieldId, TitleTemplate = host.TitleTemplate,
             Status = host.Status, Kind = host.Kind, HostEntityKey = host.HostEntityKey, SubjectPersonFieldId = host.SubjectPersonFieldId,
-            SubjectDepartmentFieldId = host.SubjectDepartmentFieldId, Blocks = [.. host.Blocks, new Block { ModuleId = host.Id, Fields = fields }], Workflow = host.Workflow
+            SubjectDepartmentFieldId = host.SubjectDepartmentFieldId,
+            Blocks = [.. host.Blocks.Select(b => !b.Fields.Any(f => renewed.ContainsKey(f.Id)) ? b
+                : new Block { Id = b.Id, ModuleId = b.ModuleId, Fields = [.. b.Fields.Select(f => renewed.TryGetValue(f.Id, out var now) ? Renewed(f, now) : f)] }),
+                new Block { ModuleId = host.Id, Fields = fields }], Workflow = host.Workflow
         };
+
+        static Field Renewed(Field was, Field now)
+        {
+            (now.BlockId, now.Key, now.Sequence, now.Options, now.ExcludeFromAi) = (was.BlockId, was.Key, was.Sequence, was.Options, was.ExcludeFromAi);
+            return now;
+        }
     }
 }
 
@@ -89,6 +104,8 @@ internal sealed class MasterGrantPlan
 
     /// <summary>OnItem 不是 null：更新時單獨列成一項的基本欄位收緊（欄位, 群組）；預覽把那一項標成不能套用，不重複列。</summary>
     public List<(MasterNotApplied Row, (long FieldId, long GroupId)? OnItem)> NotApplied { get; } = [];
+    /// <summary>照套件隱藏、而群組自己現在看得到的欄位（#598）：照寫，只在開啟的預覽說一聲。</summary>
+    public List<(I18nText Group, I18nText Module, I18nText Field)> Hides { get; } = [];
     /// <summary>算的時候讀到的授權與結果；更新預覽的 token 用。</summary>
     public string TokenPart { get; set; } = "";
     public List<MasterNotApplied> Rows => NotApplied.Select(x => x.Row).ToList();
@@ -360,6 +377,8 @@ public sealed partial class GroupMapPlanner
         {
             // 整組不給時，接回欄位的限制也不寫；真正新建的照寫，否則同屬別的群組的人會看到套件要對他隱藏的
             plan.Decide(i.Item.FieldId, s.Group.Id, s.Problem is null || i.Item.OnBase || i.Fixed ? i.Level : null);
+            if (i.Level == FieldAccess.Hidden && !i.Fixed && (s.Problem is null || i.Item.OnBase) && SeenNow(s, inputs, i.Item) is { } seen)
+                plan.Hides.Add((s.Group.Name, seen.Module.NameI18n, seen.Field.LabelI18n));
             // 整組不給的，隨新貢獻的收緊已經在上面列過原因
             if (i.Level == i.Item.Want || i.Refused || (i.Fresh && s.Problem is not null)) continue;
             plan.NotApplied.Add((Row(Refused(i.Item, WouldTighten)), i.Fresh || !i.Item.OnBase ? null : (i.Item.FieldId, s.Group.Id)));
@@ -369,6 +388,16 @@ public sealed partial class GroupMapPlanner
         if (s.Problem is null)
             plan.NotApplied.AddRange(Unopened(s, inputs.Select(i => i.Module).ToList(), held)
                 .Select(x => (Row(new GroupMapNotApplied("field", x.Module.Key, x.Module.NameI18n, x.Field.LabelI18n, "visible", FieldExposed)), ((long, long)?)null)));
+    }
+
+    /// <summary>這個群組自己現在（整個動作之前）看得到的欄位；看不到回 null。只給說明用，不影響給不給。</summary>
+    private static (Module Module, Field Field)? SeenNow(Share s, List<MasterGrantInput> inputs, Restriction item)
+    {
+        var module = inputs.First(i => i.Module.Id == item.Write.Module.Id).Module;
+        var field = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == item.FieldId);
+        var now = s.Start[module.Id];
+        return s.Start[s.Unit.Header.Id].Privilege?.CanRead == true && now.Fields.GetValueOrDefault(field.Id, FieldAccess.ReadOnly) != FieldAccess.Hidden
+            && (!field.VisibilityRestricted || now.Visible.Contains(field.Id)) ? (module, field) : null;
     }
 
     /// <summary>
@@ -382,7 +411,7 @@ public sealed partial class GroupMapPlanner
         bool Expected((Module Module, Field Field) x) =>
             s.Unit.Contributed.Contains(x.Field.Id) && !s.Start[x.Module.Id].Visible.Contains(x.Field.Id) && !hides.Contains(x.Field.Id);
         var unseen = fields.Where(x => held.Contains(x.Field.Id) && Expected(x)).Select(x => x.Field.Id).ToHashSet();
-        // 預覽時還沒建立的欄位 id 是負數，FormulaGraph.RefsOf 不認得，所以直接看引用的內容
+        // 直接看引用的內容：預覽時還沒建立的欄位用的是暫代 id
         while (unseen.Count > 0 && fields.Where(x => x.Field.Type == FieldType.Formula && !unseen.Contains(x.Field.Id)
                    && FormulaReferences.Tokens(x.Field.Config.Formula).Any(t => long.TryParse(t, out var id) && unseen.Contains(id))).Select(x => x.Field.Id).ToList() is { Count: > 0 } more)
             unseen.UnionWith(more);
