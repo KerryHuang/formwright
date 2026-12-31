@@ -37,16 +37,28 @@ function load(v: MailSettings) {
   };
   clearSecret();
 }
-/** 別人先存過（#601）：草稿留著，畫面另外列出已儲存的最新內容，由使用者決定再存一次或改用最新內容。 */
-const conflict = ref(false);
+/**
+ * 別人先存過（#601）：草稿留著，由使用者決定再存一次或改用最新內容。
+ * loading、failed 時手上的 m 還是舊的：只保護草稿，不能存、也不能採用；拿到更新的版本才是 ready。
+ */
+const conflict = ref<'loading' | 'failed' | 'ready'>();
 watch(m, (v) => { if (v && !conflict.value) load(v); }, { immediate: true });
 function useLatest() {
-  conflict.value = false;
+  conflict.value = undefined;
+  errors.value = {};
   if (m.value) load(m.value);
 }
+/** 連線資料和最新設定不同時，沿用別人剛存的密碼會拿去登入錯的主機或帳號：要重新輸入或明確清除。 */
+const passwordRequired = computed(() => {
+  const v = m.value;
+  if (conflict.value !== 'ready' || !v?.hasPassword || password.value || clearPassword.value) return false;
+  const d = draft.value;
+  return d.host.trim() !== (v.host ?? '') || Number(d.port) !== v.port || d.security !== v.security || d.userName.trim() !== (v.userName ?? '');
+});
+const cannotSave = computed(() => readonly.value || passwordRequired.value || (!!conflict.value && conflict.value !== 'ready'));
 const latest = computed(() => {
   const v = m.value;
-  if (!v || !conflict.value) return [];
+  if (!v || conflict.value !== 'ready') return [];
   const none = t('ops.mail.passwordNone');
   return [
     { label: t('ops.mail.host'), value: v.host || none }, { label: t('ops.mail.port'), value: String(v.port) },
@@ -87,26 +99,29 @@ function submit() {
     // 只換密碼時 GET 回來的 metadata 不變，watch(m) 不會觸發，所以這裡明確清空；衝突期間 watch(m) 不換草稿，存成功後補上
     onSuccess: () => {
       clearSecret();
-      conflict.value = false;
+      conflict.value = undefined;
       if (m.value && m.value.version !== sent.version) load(m.value);
       $q.notify({ type: 'positive', message: t('ops.saved') });
     },
     onError: (e) => {
       const x = e as unknown as ApiError;
       errors.value = x.errors ?? {};
-      if (x.code === 'stale') void onStale(x, sent.version);
+      if (x.code === 'stale') void onStale(sent.version);
       else if (!x.errors) notifyError(x, t('ops.saveFailed'));
     },
   });
 }
-async function onStale(x: ApiError, sentVersion: string) {
+/** 被拒絕的那一版：抓到不同的版本才算拿到最新內容。 */
+let rejected = '';
+function onStale(version: string) {
+  rejected = version;
   clearSecret();
-  const shown = conflict.value;
-  conflict.value = true;   // 先擋住 watch(m)，重抓回來才不會蓋掉草稿
-  await settings.refetch();
-  if (m.value?.version !== sentVersion) return;
-  conflict.value = shown;   // 沒抓到新的：照後端訊息請使用者重新載入
-  notifyError(x, t('ops.saveFailed'));
+  return fetchLatest();
+}
+async function fetchLatest() {
+  conflict.value = 'loading';   // 先擋住 watch(m)，重抓回來才不會蓋掉草稿
+  const r = await settings.refetch();
+  conflict.value = !r.isError && m.value?.version !== rejected ? 'ready' : 'failed';
 }
 const test = useTestMailSettings();
 function sendTest() {
@@ -128,11 +143,14 @@ function sendTest() {
       <q-banner v-if="readonly" dense class="bg-info-soft" data-testid="mail-readonly">{{ t('ops.mail.demoReadonly') }}</q-banner>
       <q-banner v-if="m.passwordUnreadable" dense class="bg-negative-soft" data-testid="mail-password-unreadable">{{ t('ops.mail.passwordUnreadable') }}</q-banner>
       <q-banner v-if="conflict" class="bg-warning-soft" rounded role="alert" data-testid="mail-conflict">
-        <div>{{ t('ops.mail.conflict') }}</div>
-        <ul class="q-my-xs q-pl-md">
+        <div>{{ t(conflict === 'ready' ? 'ops.mail.conflict' : conflict === 'loading' ? 'ops.mail.conflictLoading' : 'ops.mail.conflictFailed') }}</div>
+        <ul v-if="conflict === 'ready'" class="q-my-xs q-pl-md">
           <li v-for="x in latest" :key="x.label" style="overflow-wrap: anywhere">{{ x.label }}{{ t('tasks.colon') }}{{ x.value }}</li>
         </ul>
-        <template #action><q-btn flat no-caps color="primary" :label="t('ops.mail.useLatest')" data-testid="mail-use-latest" @click="useLatest" /></template>
+        <template v-if="conflict !== 'loading'" #action>
+          <q-btn v-if="conflict === 'ready'" flat no-caps color="primary" :label="t('ops.mail.useLatest')" :disable="save.isPending.value" data-testid="mail-use-latest" @click="useLatest" />
+          <q-btn v-else flat no-caps color="primary" :label="t('ops.mail.conflictRetry')" data-testid="mail-conflict-retry" @click="fetchLatest" />
+        </template>
       </q-banner>
       <div class="row q-col-gutter-sm">
         <div class="col-12 col-sm-8">
@@ -163,7 +181,7 @@ function sendTest() {
           <div class="row no-wrap items-start q-gutter-sm">
             <q-input
               v-model="password" class="col" type="password" autocomplete="new-password" dense outlined :label="t('ops.mail.password')" :hint="passwordHint"
-              :readonly="readonly || clearPassword" :error="!!err('password')" :error-message="err('password')" data-testid="mail-password"
+              :readonly="readonly || clearPassword" :error="!!err('password') || passwordRequired" :error-message="err('password') || t('ops.mail.passwordRequired')" data-testid="mail-password"
             />
             <q-btn
               v-if="m.hasPassword" flat dense no-caps :color="clearPassword ? 'primary' : 'negative'"
@@ -186,7 +204,7 @@ function sendTest() {
         </div>
       </div>
       <div class="row q-gutter-sm">
-        <q-btn color="primary" no-caps :label="t('ops.save')" :disable="readonly" :loading="save.isPending.value" data-testid="mail-save" @click="submit" />
+        <q-btn color="primary" no-caps :label="t('ops.save')" :disable="cannotSave" :loading="save.isPending.value" data-testid="mail-save" @click="submit" />
         <q-btn
           outline color="primary" no-caps :label="t('ops.mail.sendTest')" :disable="readonly || !m.configured" :loading="test.isPending.value"
           data-testid="mail-test" @click="sendTest"

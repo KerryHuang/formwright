@@ -21,12 +21,12 @@ const settings = (o: Partial<MailSettings> = {}): MailSettings => ({
 
 type Fail = HttpFail | (() => HttpFail | undefined);
 const failOf = (f?: Fail) => (typeof f === 'function' ? f() : f);
-async function mountPage(s: MailSettings, testFails?: HttpFail, saveFails?: Fail, readFails?: Fail) {
+async function mountPage(s: MailSettings, testFails?: HttpFail, saveFails?: Fail, readFails?: () => HttpFail | undefined | Promise<HttpFail | undefined>) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useIdentityStore().setSession('admin');
   calls = mockHttp((c) => {
-    if (c.url === '/system/mail-settings' && c.method === 'get') return failOf(readFails) ?? { ...s };
+    if (c.url === '/system/mail-settings' && c.method === 'get') return Promise.resolve(readFails?.()).then((f) => f ?? { ...s });
     if (c.url === '/system/mail-settings/test') return testFails ?? { sentTo: ['ops@example.com'] };
     if (c.url === '/system/mail-settings' && c.method === 'put') return failOf(saveFails) ?? s;
     return {};
@@ -106,12 +106,60 @@ describe('MailSettingsPage', () => {
       const { w, current, fail } = await conflicted();
       fail.save = undefined;
       calls.length = 0;
+      await typePassword('s3cret-again');
       Object.assign(current, { host: 'mine.example.com', version: '102' });
       const b = await save();
-      expect(b).toMatchObject({ host: 'mine.example.com', version: '101' });
-      expect(b).not.toHaveProperty('password');
+      expect(b).toMatchObject({ host: 'mine.example.com', version: '101', password: 's3cret-again' });
       expect(q('mail-conflict')).toBeNull();
       expect(input('mail-host').value).toBe('mine.example.com');
+      w.unmount();
+    });
+
+    // 第三輪：衝突後連線資料和最新設定不同，沿用別人剛存的密碼會送到錯的主機或帳號
+    const REASON = '沿用已儲存的密碼可能不對';
+    const disabled = (id: string) => (q(id) as HTMLButtonElement).disabled;
+    async function conflictWith(mine: Partial<MailSettings>, latest: Partial<MailSettings>) {
+      const current = settings(mine);
+      const fail: { save?: HttpFail } = { save: stale };
+      const w = await mountPage(current, undefined, () => fail.save);
+      Object.assign(current, settings(), latest, { version: '101' });
+      await save();
+      fail.save = undefined;
+      calls.length = 0;
+      return w;
+    }
+    it.each([
+      { name: '主機', mine: { host: 'mine.example.com' } },
+      { name: '埠號', mine: { port: 465 } },
+      { name: '帳號', mine: { userName: 'mine' } },
+      { name: '沒填帳號', mine: { userName: undefined } },
+      { name: '加密方式', mine: { security: 'sslOnConnect' as const } },
+    ])('$name 和最新設定不同、最新設定有密碼：重新輸入密碼才能存', async ({ mine }) => {
+      const w = await conflictWith(mine, {});
+      expect(document.body.textContent).toContain(REASON);
+      expect(disabled('mail-save')).toBe(true);
+      await typePassword('n3w');
+      expect(document.body.textContent).not.toContain(REASON);
+      expect((await save()).password).toBe('n3w');
+      w.unmount();
+    });
+
+    it('連線資料不同：按「清除密碼」也能存，送出空字串', async () => {
+      const w = await conflictWith({ host: 'mine.example.com' }, {});
+      q('mail-clear-password')!.click();
+      await flushPromises();
+      expect((await save()).password).toBe('');
+      w.unmount();
+    });
+
+    it.each([
+      { name: '只有寄件人不同', mine: { fromName: '我的名稱', fromAddress: 'me@example.com' }, latest: {} },
+      { name: '主機不同、最新設定沒有密碼', mine: { host: 'mine.example.com' }, latest: { hasPassword: false } },
+    ])('$name：照常可存，不帶密碼', async ({ mine, latest }) => {
+      const w = await conflictWith(mine, latest);
+      expect(document.body.textContent).not.toContain(REASON);
+      expect(disabled('mail-save')).toBe(false);
+      expect(await save()).not.toHaveProperty('password');
       w.unmount();
     });
 
@@ -126,15 +174,103 @@ describe('MailSettingsPage', () => {
       w.unmount();
     });
 
-    it('最新內容抓不到：表單與填的欄位都留著', async () => {
+    /** 每次讀取最新設定都停住，由測試決定何時回、成功或失敗。 */
+    async function held() {
       const current = settings();
-      let down = false;
-      const w = await mountPage(current, undefined, () => { down = true; return stale; }, () => (down ? new HttpFail(500, { message: 'boom' }) : undefined));
+      const pending: ((fail?: HttpFail) => void)[] = [];
+      const hold = { on: false };
+      const w = await mountPage(current, undefined, stale, () => (hold.on
+        ? new Promise<HttpFail | undefined>((ok) => { pending.push(ok); }) : undefined));
+      hold.on = true;
+      const answer = async (fail?: HttpFail) => { pending.shift()!(fail); await flushPromises(); };
+      return { w, current, answer };
+    }
+    const down = new HttpFail(500, { message: 'boom' });
+
+    it('最新內容還沒拿到：不能存、沒有「改用最新內容」；拿到之後才有', async () => {
+      const { w, current, answer } = await held();
       await type('mail-host', 'mine.example.com');
+      Object.assign(current, { host: 'other.example.com', version: '101' });
       await save();
+      expect(q('mail-conflict')!.textContent).toContain('正在取得最新內容');
+      expect(q('mail-conflict')!.textContent).not.toContain('smtp.example.com');
+      expect(q('mail-use-latest')).toBeNull();
+      expect(disabled('mail-save')).toBe(true);
       expect(input('mail-host').value).toBe('mine.example.com');
-      expect(q('mail-conflict')).toBeNull();
-      expect(document.body.textContent).toContain('資料已被其他人修改，請重新載入');
+      await answer();
+      expect(q('mail-conflict')!.textContent).toContain('other.example.com');
+      expect(input('mail-host').value).toBe('mine.example.com');
+      q('mail-use-latest')!.click();
+      await flushPromises();
+      expect(input('mail-host').value).toBe('other.example.com');
+      w.unmount();
+    });
+
+    it('最新內容拿不到：草稿留著、不能採用舊內容；重試拿到後照常', async () => {
+      const { w, current, answer } = await held();
+      await type('mail-host', 'mine.example.com');
+      Object.assign(current, { host: 'other.example.com', version: '101' });
+      await save();
+      await answer(down);
+      expect(q('mail-conflict')!.textContent).toContain('無法取得最新內容');
+      expect(q('mail-use-latest')).toBeNull();
+      expect(disabled('mail-save')).toBe(true);
+      expect(input('mail-host').value).toBe('mine.example.com');
+      q('mail-conflict-retry')!.click();
+      await flushPromises();
+      await answer();
+      expect(q('mail-conflict')!.textContent).toContain('other.example.com');
+      expect(q('mail-use-latest')).not.toBeNull();
+      expect(input('mail-host').value).toBe('mine.example.com');
+      w.unmount();
+    });
+
+    it('拿不到之後背景已經抓到新版本：按重試照樣能繼續', async () => {
+      const { w, current, answer } = await held();
+      await type('mail-host', 'mine.example.com');
+      Object.assign(current, { host: 'other.example.com', version: '101' });
+      await save();
+      await answer(down);
+      void qc.refetchQueries({ queryKey: ['mail-settings'] });   // 例：網路恢復時自動重抓
+      await flushPromises();
+      await answer();
+      expect(input('mail-host').value).toBe('mine.example.com');
+      q('mail-conflict-retry')!.click();
+      await flushPromises();
+      await answer();
+      expect(q('mail-use-latest')).not.toBeNull();
+      w.unmount();
+    });
+
+    it('連續兩次衝突、第二次拿不到：不把上一次的內容當成最新的', async () => {
+      const { w, current, answer } = await held();
+      await type('mail-from-name', '我的名稱');
+      Object.assign(current, { fromName: '第一位', version: '101' });
+      await save();
+      await answer();
+      expect(q('mail-conflict')!.textContent).toContain('第一位');
+      Object.assign(current, { fromName: '第二位', version: '102' });
+      await save();
+      await answer(down);
+      expect(q('mail-conflict')!.textContent).toContain('無法取得最新內容');
+      expect(q('mail-conflict')!.textContent).not.toContain('第一位');
+      expect(q('mail-use-latest')).toBeNull();
+      expect(input('mail-from-name').value).toBe('我的名稱');
+      w.unmount();
+    });
+
+    it('衝突後又有欄位錯誤，改用最新內容：錯誤一起收起', async () => {
+      const current = settings();
+      let fail = stale;
+      const w = await mountPage(current, undefined, () => fail);
+      Object.assign(current, { fromName: '別人的名稱', version: '101' });
+      await save();
+      fail = new HttpFail(400, { errors: { port: ['必須介於 1 到 65535'] } });
+      await save();
+      expect(document.body.textContent).toContain('必須介於 1 到 65535');
+      q('mail-use-latest')!.click();
+      await flushPromises();
+      expect(document.body.textContent).not.toContain('必須介於 1 到 65535');
       w.unmount();
     });
   });

@@ -1892,7 +1892,7 @@ MailSettings {
   version: string;                   // 只由修改時間算，不含欄位內容（#601）
 }
 // PUT system/mail-settings；version 必填，是 GET 讀到的版本，別人先存過回 409 stale，先於欄位驗證（#601）；password：省略或 null＝不變、""＝清除、其他＝新密碼
-//   409 時前端保留填的欄位、清掉密碼，列出目前已儲存的內容，再送用新版本；其他失敗不重抓
+//   409 時前端保留填的欄位、清掉密碼，重抓到新版本後列出目前已儲存的內容，再送用新版本（重抓中或失敗時不能存、也不能採用）；主機、埠、加密方式或帳號和最新設定不同、最新設定又有密碼時，要重新輸入或清除密碼才能送；其他失敗不重抓
 //   （前端留空不送、清除鈕送空字串；使用者裁決 2026-11-19）；none 帶帳號或保留中的密碼回 400 smtpPlaintextAuth
 { version: string; host: string; port: number; security: string; userName?: string; password?: string; fromAddress: string; fromName?: string }
 // POST system/mail-settings/test → { sentTo: [fromAddress] }；409 smtpNotConfigured／smtpTestTooSoon、422 smtpTestFailed
