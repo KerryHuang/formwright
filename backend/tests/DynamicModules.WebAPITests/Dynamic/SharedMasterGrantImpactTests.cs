@@ -1018,6 +1018,63 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         await _rig.AssertIntegrityAsync();
     }
 
+    /// <summary>
+    /// 主檔基本欄位的隱藏套不上（這裡是電話）：同屬 hides 的 p01 不會從 reads 得到別人記錄的電話，看不到也改不了。
+    /// exceed：hides 因 q01 另有價格權而整組不給，隱藏也跟著不寫（比收緊時價格權也算看得到，所以隱藏先降級）；expose：p01 自己從 viewer 看得到本人的電話，隱藏降級，hides 整組不給。
+    /// </summary>
+    [Theory]
+    [InlineData("open", true, "exceed", false)]
+    [InlineData("open", false, "exceed", false)]
+    [InlineData("upgrade", true, "exceed", false)]
+    [InlineData("upgrade", false, "exceed", false)]
+    [InlineData("open", true, "expose", false)]
+    [InlineData("open", false, "expose", false)]
+    [InlineData("upgrade", true, "expose", false)]
+    [InlineData("upgrade", false, "expose", false)]
+    [InlineData("open", true, "expose", true)]
+    [InlineData("open", false, "expose", true)]
+    [InlineData("upgrade", true, "expose", true)]
+    [InlineData("upgrade", false, "expose", true)]
+    public async Task I570_AnUnmetRestrictionOnABaseField_IsNotWidenedByAnotherGroup(string path, bool hidesFirst, string refused, bool edits)
+    {
+        await MasterAsync();
+        var ((hides, reads), other) = (TwoGroups(hidesFirst), AddGroup("other"));
+        var exceeds = refused == "exceed";
+        if (exceeds)
+        {
+            AddUser("q01", hides, other);
+            AddUser("p01", hides, reads);
+            await GrantAsync(other, "pricing:all");
+        }
+        else
+        {
+            AddUser("p01", hides, reads, other);
+            await GrantAsync(other, edits ? "read:own,edit:own" : "read:own");
+        }
+        var (mine, foreign) = (await PartnerAsync("p01"), await PartnerAsync("admin"));
+
+        var (preview, applied) = await GiveAsync(path, [("s", hides), ("s2", reads)], null,
+            ("s", "read", "all", "hidden"), ("s2", edits ? "read+edit" : "read", "all", null));
+
+        using var all = new AssertionScope();
+        applied.Should().Equal($"hides:access:all:{(exceeds ? "wouldExceed" : "fieldExposed")}", "hides:field:hidden:wouldTighten", "reads:access:all:wouldExceed");
+        preview.Should().Equal(applied);
+        (await SeenAsync("p01", foreign)).Should().NotContain("phone");
+        if (!exceeds) (await SeenAsync("p01", mine)).Should().Contain("phone", "原本就看得到自己的");
+        if (edits)
+        {
+            var phone = long.Parse(_rig.FieldKey("bp", "partner.phone")[2..], System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var owner in new[] { "p01", "admin" })
+            {
+                var record = await _rig.CreateRecordAsync(_rig.Admin, Partner,
+                    new Dictionary<string, object> { [_rig.FieldKey("bp", "partner.name")] = "丙公司", [$"f_{phone}"] = "100" });
+                OwnedBy(owner, record);
+                (await ChangesAsync("p01", record, phone)).Should().Be(owner == "p01", $"{owner} 的記錄");
+            }
+        }
+        await _rig.AssertIntegrityAsync();
+    }
+
     /// <summary>成本沒開放，引用它的公式（直接、經另一個公式）也跟著看不到：一起列出。公式是這次才新增的，預覽時還沒有 id。</summary>
     [Fact]
     public async Task I570_FormulasThatNeedAHeldBackField_AreListedToo()

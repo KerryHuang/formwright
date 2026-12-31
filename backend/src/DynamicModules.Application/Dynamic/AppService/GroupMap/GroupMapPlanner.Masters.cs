@@ -216,7 +216,7 @@ public sealed partial class GroupMapPlanner
                     share.Items.Add(new LevelItem(item, input.Fresh, isFixed: !onBase && !input.Reattached.Contains(f.Key)));
                 }
         }
-        return unit.AllDeclared.Any() || share.Items.Any(i => !i.Fixed) ? share : null;
+        return unit.AllDeclared.Any() || share.Items.Count > 0 ? share : null;
     }
 
     private async Task LoadAsync(List<Share> shares, Module header, List<Module> family, IReadOnlyDictionary<long, AppStatus> status,
@@ -268,11 +268,11 @@ public sealed partial class GroupMapPlanner
     /// 這次不替任何群組新增可見列的接回欄位：有任何一個群組對它的限制套不到宣告級別（整組不給的，限制也沒寫）。看得到、寫得進去的範圍也不當成
     /// 「跟著主檔走」放行，每個群組都照比「多得」。只看單一群組不夠：同時屬於兩個群組的人，會從沒有限制的那個得到套件要對他限制的。
     /// </summary>
-    private static HashSet<long> HeldBack(IEnumerable<Share> shares) => Unmet(shares).Select(u => u.FieldId).ToHashSet();
+    private static HashSet<long> HeldBack(IEnumerable<Share> shares) => Unmet(shares, onBase: false).Select(u => u.FieldId).ToHashSet();
 
-    /// <summary>接回的欄位上套不到宣告級別的限制：哪個欄位、哪個群組、套件要的級別。</summary>
-    private static List<(long FieldId, long GroupId, FieldAccess Want)> Unmet(IEnumerable<Share> shares) =>
-        shares.SelectMany(s => s.Items.Where(i => !i.Item.OnBase && !i.Fixed && (s.Problem is not null || i.Level != i.Item.Want))
+    /// <summary>套不到宣告級別的限制：哪個欄位、哪個群組、套件要的級別。主檔基本欄位（<paramref name="onBase"/>）的也算；真正新建的一律照寫，不會有。</summary>
+    private static List<(long FieldId, long GroupId, FieldAccess Want)> Unmet(IEnumerable<Share> shares, bool onBase = true) =>
+        shares.SelectMany(s => s.Items.Where(i => !i.Fixed && (i.Item.OnBase ? onBase && i.Level != i.Item.Want : s.Problem is not null || i.Level != i.Item.Want))
             .Select(i => (i.Item.FieldId, s.Group.Id, i.Item.Want))).ToList();
 
     /// <summary>從頭給一輪；這一輪給不了的，等同一輪有別的群組給了再試。最後仍給不了的確定不給，有的話回 true。</summary>
@@ -281,10 +281,11 @@ public sealed partial class GroupMapPlanner
     {
         // 給動作只看動作會不會讓人失去；欄位收緊的部分由 LowerRestrictions 看
         var plain = new Dictionary<long, IReadOnlyDictionary<long, TargetGrants>>();
-        var restricted = shares.Where(s => s.Items.Any(i => i.Fixed)).ToDictionary(s => s.Group.Id, s => s.Always);
         var waiting = shares.Where(s => s.Problem is null && s.Unit.AllDeclared.Any()).ToList();
         var reasons = new Dictionary<Share, string>();
         foreach (var s in waiting) s.Next = null;
+        // 還沒給的，先疊上一定會寫的限制；已經確定不給的、只宣告限制的，寫下去的樣子不會再因為給不給而變
+        var restricted = shares.Where(s => s.Items.Count > 0).ToDictionary(s => s.Group.Id, s => waiting.Contains(s) ? s.Always : s.Outcome());
         var held = HeldBack(shares);
         for (var given = true; given;)
         {
@@ -310,7 +311,9 @@ public sealed partial class GroupMapPlanner
         {
             s.Problem = reasons[s];
             Refuse(s.Build, s.Unit, s.Problem, s.Start);
-            if (s.Problem == FieldExposed) s.Build.NotApplied.AddRange(s.Items.Where(i => i.Fresh && i.Level != i.Item.Want).Select(i => Refused(i.Item, WouldTighten)));
+            // 主檔基本欄位的收緊也跟著不寫，別的群組可能因此給不了，一律列出來
+            s.Build.NotApplied.AddRange(s.Items.Where(i => i.Fresh && (i.Item.OnBase || (s.Problem == FieldExposed && i.Level != i.Item.Want)))
+                .Select(i => Refused(i.Item, i.Level != i.Item.Want ? WouldTighten : s.Problem)));
             foreach (var i in s.Items.Where(i => i.Fresh && i.Item.OnBase)) i.Level = null;
         }
         return waiting.Count > 0;
