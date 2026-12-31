@@ -1223,29 +1223,35 @@ public sealed class SharedMasterGrantImpactTests : IDisposable
         await _rig.AssertIntegrityAsync();
     }
 
-    /// <summary>套件把群組原本看得到的欄位改成隱藏：照套，但開啟預覽要說一聲；原本就看不到（沒有讀取、已經隱藏）的不說。</summary>
+    /// <summary>套件把群組原本看得到的欄位改成隱藏：照套，但開啟預覽要說一聲；原本就看不到（沒有讀取、已經隱藏、沒有價格權或價格範圍蓋不住讀取的金額）的不說。</summary>
     [Theory]
     [InlineData("read:all", false, "hidden", true)]
     [InlineData("read:all", false, "readOnly", false)]
     [InlineData("read:all", true, "hidden", false)]
     [InlineData(null, false, "hidden", false)]
+    [InlineData("read:all,pricing:all", false, "credit:hidden", true)]
+    [InlineData("read:all", false, "credit:hidden", false)]
+    [InlineData("read:all,pricing:own", false, "credit:hidden", false)]
     public async Task I598_HidingWhatTheGroupSeesNow_IsSaidInTheOpenPreview(string? grant, bool already, string access, bool said)
     {
         await MasterAsync();
         AddUser("m01", _crew);
         if (grant is not null) await GrantAsync(_crew, grant);
         if (already) await RestrictAsync(_rig.FieldId("bp", "partner.phone"), _crew, "Hidden");
-        await _rig.ImportAsync(Package("gi", "1.0.0", null, ("g", "read", "all", access)));
+        var (code, label) = access.StartsWith("credit", StringComparison.Ordinal) ? ("partner.credit", CreditLabel()) : ("partner.phone", "電話");
+        await _rig.ImportAsync(Package("gi", "1.0.0", null, ("g", grant?.Contains("pricing", StringComparison.Ordinal) == true ? "read+pricing" : "read", "all", access)));
 
         var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/packages/gi/preview", Body(("g", _crew)));
 
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
         var preview = await JsonOf(res);
         preview.GetProperty("canOpen").GetBoolean().Should().BeTrue();
-        preview.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).Count(w => w.Contains("crew") && w.Contains("電話") && w.Contains("隱藏")).Should().Be(said ? 1 : 0);
+        preview.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).Count(w => w.Contains("crew") && w.Contains(label) && w.Contains("隱藏")).Should().Be(said ? 1 : 0);
         await _rig.OpenOkAsync("gi", Body(("g", _crew)));
-        AccessOf(_rig.FieldId("bp", "partner.phone"), _crew).Should().Be(access == "hidden" || already ? FieldAccess.Hidden : FieldAccess.ReadOnly, "只說明、不擋");
+        AccessOf(_rig.FieldId("bp", code), _crew).Should().Be(access.EndsWith("hidden", StringComparison.Ordinal) || already ? FieldAccess.Hidden : FieldAccess.ReadOnly, "只說明、不擋");
     }
+
+    private string CreditLabel() => _rig.Db(db => db.Set<Field>().Single(f => f.Id == _rig.FieldId("bp", "partner.credit")).LabelI18n.Resolve("zh-TW"));
 
     /// <summary>成本沒開放，引用它的公式（直接、經另一個公式）也跟著看不到：一起列出。公式是這次才新增的，預覽時還沒有 id。</summary>
     [Fact]

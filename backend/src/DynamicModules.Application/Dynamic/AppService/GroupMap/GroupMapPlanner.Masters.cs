@@ -211,7 +211,7 @@ public sealed partial class GroupMapPlanner
             await LoadAsync(shares, header, family, status, memberships, users, ct);
             Decide(shares, family, status, paths);
             var held = HeldBack(shares);
-            foreach (var s in shares) Conclude(plan, s, mine, held);
+            foreach (var s in shares) Conclude(plan, s, mine, held, family, paths);
             token.AddRange(shares.SelectMany(s => s.Build.Inputs.Select(i => $"{s.Group.Id}:{i}")));
         }
         plan.TokenPart = string.Join("\n", token.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
@@ -367,8 +367,13 @@ public sealed partial class GroupMapPlanner
         return lowered;
     }
 
-    private static void Conclude(MasterGrantPlan plan, Share s, List<MasterGrantInput> inputs, IReadOnlySet<long> held)
+    private static void Conclude(MasterGrantPlan plan, Share s, List<MasterGrantInput> inputs, IReadOnlySet<long> held, List<Module> family, FieldWritePaths paths)
     {
+        // 群組自己現在（整個動作之前）看得到的欄位：照有效權限算，沒有價格權的金額、引用隱藏來源的公式本來就看不到（#598）
+        var seenNow = new Lazy<HashSet<long>>(() => GroupMapImpact.Of(
+                family.ToDictionary(m => m.Id, m => GroupMapImpact.Overlay(GroupMapImpact.OnlyIn(s.Group.Id, family)[m.Id], m, s.Group.Id, s.Start[m.Id])),
+                family.Select(m => (m, GroupMapImpact.AllVisible(m))).ToList(), paths)
+            .Seen.Keys.Where(k => k.Item1 == PermissionAction.Read).Select(k => k.Item2).ToHashSet());
         MasterNotApplied Row(GroupMapNotApplied item) => new(s.Group.Id > 0 ? s.Group.Id : null, s.Group.Name, item);
         plan.NotApplied.AddRange(s.Build.NotApplied.Select(n => (Row(n), ((long, long)?)null)));
         if (s.Problem is not null)
@@ -377,8 +382,9 @@ public sealed partial class GroupMapPlanner
         {
             // 整組不給時，接回欄位的限制也不寫；真正新建的照寫，否則同屬別的群組的人會看到套件要對他隱藏的
             plan.Decide(i.Item.FieldId, s.Group.Id, s.Problem is null || i.Item.OnBase || i.Fixed ? i.Level : null);
-            if (i.Level == FieldAccess.Hidden && !i.Fixed && (s.Problem is null || i.Item.OnBase) && SeenNow(s, inputs, i.Item) is { } seen)
-                plan.Hides.Add((s.Group.Name, seen.Module.NameI18n, seen.Field.LabelI18n));
+            if (i.Level == FieldAccess.Hidden && !i.Fixed && (s.Problem is null || i.Item.OnBase) && seenNow.Value.Contains(i.Item.FieldId)
+                && family.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).Select(f => (Module: m, Field: f))).First(x => x.Field.Id == i.Item.FieldId) is var seen)
+                plan.Hides.Add((s.Group.Name, seen.Module.NameI18n, seen.Field.LabelI18n));   // 只給說明用，不影響給不給
             // 整組不給的，隨新貢獻的收緊已經在上面列過原因
             if (i.Level == i.Item.Want || i.Refused || (i.Fresh && s.Problem is not null)) continue;
             plan.NotApplied.Add((Row(Refused(i.Item, WouldTighten)), i.Fresh || !i.Item.OnBase ? null : (i.Item.FieldId, s.Group.Id)));
@@ -388,16 +394,6 @@ public sealed partial class GroupMapPlanner
         if (s.Problem is null)
             plan.NotApplied.AddRange(Unopened(s, inputs.Select(i => i.Module).ToList(), held)
                 .Select(x => (Row(new GroupMapNotApplied("field", x.Module.Key, x.Module.NameI18n, x.Field.LabelI18n, "visible", FieldExposed)), ((long, long)?)null)));
-    }
-
-    /// <summary>這個群組自己現在（整個動作之前）看得到的欄位；看不到回 null。只給說明用，不影響給不給。</summary>
-    private static (Module Module, Field Field)? SeenNow(Share s, List<MasterGrantInput> inputs, Restriction item)
-    {
-        var module = inputs.First(i => i.Module.Id == item.Write.Module.Id).Module;
-        var field = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == item.FieldId);
-        var now = s.Start[module.Id];
-        return s.Start[s.Unit.Header.Id].Privilege?.CanRead == true && now.Fields.GetValueOrDefault(field.Id, FieldAccess.ReadOnly) != FieldAccess.Hidden
-            && (!field.VisibilityRestricted || now.Visible.Contains(field.Id)) ? (module, field) : null;
     }
 
     /// <summary>
