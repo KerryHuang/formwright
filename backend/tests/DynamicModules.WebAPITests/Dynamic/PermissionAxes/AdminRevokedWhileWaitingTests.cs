@@ -14,7 +14,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic.PermissionAxes;
 
 /// <summary>
-/// 等寫入鎖期間資格被撤銷（#569）：請求開始時還是管理員，排到交易時已經不是，寫入要回 403 且什麼都沒寫。
+/// 等寫入鎖期間資格被撤銷（管理資格 #569、設計器資格 #600）：請求開始時還是管理員，排到交易時已經不是，寫入要回 403 且什麼都沒寫。
 /// 排隊用替換過的交易管理做成固定順序：第一個請求通過交易外的資格檢查、正要開交易時，另一個管理員的請求先撤銷它的資格並提交。
 /// </summary>
 [Trait("Category", "Postgres")]
@@ -156,5 +156,106 @@ public sealed class AdminRevokedWhileWaitingTests : IDisposable
 
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
         Db(db => db.Set<App>().Count()).Should().Be(0);
+    }
+
+    // ── 設計器資格（#600）。所有設計器寫入由 DesignerAccessBehaviorTests 窮舉；這裡走完整 API 確認主要路徑 ──
+
+    /// <summary>模組、區塊、欄位、檢視：會被設計器寫入改到的東西都看。</summary>
+    private List<string> DesignState() => Db(db =>
+        db.Set<Module>().AsNoTracking().ToList().Select(m => $"m:{m.Key}:{m.Version}:{m.Status}:{m.NameI18n.Resolve("zh-TW")}")
+            .Concat(db.Set<Block>().AsNoTracking().ToList().Select(b => $"b:{b.Id}:{b.LabelI18n.Resolve("zh-TW")}"))
+            .Concat(db.Set<Field>().AsNoTracking().ToList().Select(f => $"f:{f.Id}:{f.Status}:{f.LabelI18n.Resolve("zh-TW")}"))
+            .Concat(db.Set<ListView>().AsNoTracking().ToList().Select(v => $"v:{v.Id}")).Order(StringComparer.Ordinal).ToList());
+
+    private static Dictionary<string, string> Zh(string text) => new() { ["zh-TW"] = text };
+
+    [Theory]
+    [InlineData("createModule", Revoke.Demote)]
+    [InlineData("createModule", Revoke.Deactivate)]
+    [InlineData("deactivateModule", Revoke.Demote)]
+    [InlineData("deleteModule", Revoke.Demote)]
+    [InlineData("addBlock", Revoke.Demote)]
+    [InlineData("addField", Revoke.Demote)]
+    [InlineData("addField", Revoke.Deactivate)]
+    [InlineData("fieldStatus", Revoke.Demote)]
+    [InlineData("deleteField", Revoke.Demote)]
+    [InlineData("sharedView", Revoke.Demote)]
+    public async Task Designer_RevokedWhileWaiting_403_NothingWritten_600(string write, Revoke revoke)
+    {
+        await SetUpAsync();
+        var admin = _world.As("admin");
+        var module = await CreateModule(admin);
+        var (fieldId, _, blockId) = await AddField(admin, module, "text");
+        await Activate(admin, module);
+        // 共用檢視先過模組的讀取權，設計器資格由 handler 自己看
+        await OkAsync(admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new { groups = new[] { PaxWorld.Grp(_world.GBoth, PaxWorld.Priv(read: true)) } }));
+        await OkAsync(admin.PutAsJsonAsync($"{Base}/admin/groups/{_world.GBoth}/members", new { userIds = new[] { PaxWorld.Wang } }));
+        var before = DesignState();
+        var wang = _world.As(PaxWorld.Wang);
+        _pause.Before(() => revoke == Revoke.Demote
+            ? RemoveDesignerAsync()
+            : DeactivateAsync(PaxWorld.Wang));
+
+        var res = write switch
+        {
+            "createModule" => await wang.PostAsJsonAsync($"{Base}/modules", new { key = NewKey(), name = Zh("新模組") }),
+            "deactivateModule" => await wang.PostAsync($"{Base}/modules/{module}/deactivate", null),
+            "deleteModule" => await wang.DeleteAsync($"{Base}/modules/{module}?purged=0"),
+            "addBlock" => await wang.PostAsJsonAsync($"{Base}/modules/{module}/blocks", new { label = Zh("新區塊") }),
+            "addField" => await wang.PostAsJsonAsync($"{Base}/modules/{module}/fields", new { blockId, type = "text", label = Zh("新欄位"), config = new { } }),
+            "fieldStatus" => await wang.PutAsJsonAsync($"{Base}/fields/{fieldId}/status", new { status = "Inactive" }),
+            "deleteField" => await wang.DeleteAsync($"{Base}/fields/{fieldId}?purged=0"),
+            _ => await wang.PostAsJsonAsync($"{Base}/modules/{module}/views",
+                new { name = Zh("共用"), shared = true, columns = new[] { fieldId }, sort = Array.Empty<object>(), isDefault = false }),
+        };
+
+        _pause.Ran.Should().BeTrue();
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+        DesignState().Should().Equal(before);
+
+        // 兩個群組的設計器權限都收回，模組讀取權留著
+        async Task RemoveDesignerAsync()
+        {
+            foreach (var group in new[] { _world.GDesign, _world.GBoth })
+                await OkAsync(admin.PutAsJsonAsync($"{Base}/admin/groups/{group}/system-privileges",
+                    new { designer = new { read = false, add = false, edit = false, delete = false }, permissionAdmin = false, organizationAdmin = false }));
+        }
+    }
+
+    /// <summary>等待期間資格沒被動到的設計者照常寫得進去：重查不會誤擋。</summary>
+    [Fact]
+    public async Task Designer_StillEntitledAfterWaiting_Writes_600()
+    {
+        await SetUpAsync();
+        _pause.Before(() => DemoteAsync("second"));
+
+        var res = await _world.As(PaxWorld.Wang).PostAsJsonAsync($"{Base}/modules", new { key = NewKey(), name = Zh("新模組") });
+
+        _pause.Ran.Should().BeTrue();
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>共用主檔的設計另外要系統管理員：等待期間被降級、但還留著設計器權限，一樣擋下。</summary>
+    [Fact]
+    public async Task MasterDesigner_DemotedButStillDesigner_403_NothingWritten_600()
+    {
+        await SetUpAsync();
+        var admin = _world.As("admin");
+        var module = await CreateModule(admin);
+        _world.Write(db => db.Set<App>().Add(new App
+        {
+            Key = "pax-master", Kind = AppKind.Master, NameI18n = new([KeyValuePair.Create("zh-TW", "測試主檔")]), PackageVersion = "1.0.0", Source = "imported",
+            RowVersion = "r", Modules = [new AppModule { Code = "m", ModuleId = db.Set<Module>().Single(m => m.Key == module).Id }],
+        }));
+        _world.Write(db => db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = _world.GDesign, UserId = "second" }));
+        var before = DesignState();
+        _pause.Before(() => OkAsync(admin.PutAsJsonAsync($"{Base}/admin/users/second",
+            new { displayName = "second", groupIds = new[] { _world.GDesign }, isSystemAdmin = false })));
+
+        var res = await _world.As("second").PostAsJsonAsync($"{Base}/modules/{module}/blocks", new { label = Zh("新區塊") });
+
+        _pause.Ran.Should().BeTrue();
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
+        DesignState().Should().Equal(before);
     }
 }

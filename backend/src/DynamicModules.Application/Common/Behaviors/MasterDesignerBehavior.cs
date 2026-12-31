@@ -18,20 +18,26 @@ public class MasterDesignerBehavior<TReq, TRes>(
         if (typeof(TRes) != typeof(ServiceResult))
             throw new InvalidOperationException($"{typeof(TReq).Name} 是主檔設計器請求，回傳型別必須是 ServiceResult（fail-closed）");
 
-        var touchesMaster = false;
-        foreach (var target in design.MasterTargets)
-        {
-            var t = target.ApprovalFlowKey is { } flowKey ? target with { ModuleKey = await flows.ModuleKeyOfAsync(flowKey, ct) } : target;
-            if (await shared.IsMasterModuleAsync(t.ModuleKey, t.FieldId, t.BlockId, t.OptionId, t.EventKey, t.CheckKey, t.ConversionKey, ct))
-            {
-                touchesMaster = true;
-                break;
-            }
-        }
-        if (!touchesMaster) return await next();
+        if (!await MasterDesignCheck.TouchesMasterAsync(design, shared, flows, ct)) return await next();
         var user = await accounts.GetTrackedAsync(current.UserId, ct);
         return user is { IsActive: true, IsSystemAdmin: true }
             ? await next()
             : (TRes)(object)ServiceResult.Forbidden();
+    }
+}
+
+/// <summary>請求有沒有動到共用主檔；交易外（<see cref="MasterDesignerBehavior{TReq,TRes}"/>）與交易內（<see cref="AdminRecheckBehavior{TReq,TRes}"/>）共用。</summary>
+internal static class MasterDesignCheck
+{
+    public static async Task<bool> TouchesMasterAsync(
+        IMasterDesignRequest design, ISharedMasterRepository shared, IApprovalFlowRepository flows, CancellationToken ct)
+    {
+        foreach (var target in design.MasterTargets)
+        {
+            var t = target.ApprovalFlowKey is { } flowKey ? target with { ModuleKey = await flows.ModuleKeyOfAsync(flowKey, ct) } : target;
+            if (await shared.IsMasterModuleAsync(t.ModuleKey, t.FieldId, t.BlockId, t.OptionId, t.EventKey, t.CheckKey, t.ConversionKey, ct))
+                return true;
+        }
+        return false;
     }
 }

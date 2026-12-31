@@ -123,4 +123,36 @@ public class DesignerAccessBehaviorTests : IAsyncLifetime
 
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
+
+    /// <summary>
+    /// 每一個設計器寫入在拿到寫入鎖之後都會重查資格（#600）：窮舉組件裡所有包交易的設計器請求，新增的自動納入。
+    /// 直接呼叫管線裡緊接在交易之後的那一步，模擬「交易外檢查已通過、等鎖期間資格被撤銷」。
+    /// </summary>
+    [Fact]
+    public async Task EveryDesignerWrite_IsRecheckedRightInsideTheTransaction_600()
+    {
+        var types = typeof(IDesignerRequest).Assembly.GetTypes()
+            .Where(t => t is { IsInterface: false, IsAbstract: false } && typeof(IDesignerRequest).IsAssignableFrom(t) && typeof(ITransactionalRequest).IsAssignableFrom(t))
+            .ToList();
+        types.Count.Should().BeGreaterThan(50);
+        _user.UserId = "sales01";   // 沒有設計器權限
+        var missed = new List<string>();
+        foreach (var t in types)
+            if (!await (Task<bool>)typeof(DesignerAccessBehaviorTests).GetMethod(nameof(RecheckDeniesAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .MakeGenericMethod(t).Invoke(this, null)!)
+                missed.Add(t.Name);
+        missed.Should().BeEmpty();
+    }
+
+    private async Task<bool> RecheckDeniesAsync<TReq>() where TReq : IRequest<ServiceResult>
+    {
+        var behaviors = _sp.GetServices<IPipelineBehavior<TReq, ServiceResult>>().ToList();
+        var transaction = behaviors.FindIndex(b => b is TransactionBehavior<TReq, ServiceResult>);
+        transaction.Should().BeGreaterThanOrEqualTo(0);
+        // 資格判斷只看請求宣告的動作，不需要真的內容
+        var request = (TReq)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(TReq));
+        var reached = false;
+        var result = await behaviors[transaction + 1].Handle(request, () => { reached = true; return Task.FromResult(ServiceResult.Success()); }, default);
+        return result.IsForbidden && !reached;
+    }
 }

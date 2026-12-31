@@ -335,6 +335,52 @@ public class AuthorizationWriteInventoryTests
                 "StartDemoDataRequest", "SweepAttachmentsRequest", "SendMailSettingsTestRequest", "SendSmtpTestRequest", "RequestBackupRequest", "RunHealthCheckRequest");
     }
 
+    /// <summary>
+    /// 設計器寫入也要包交易，資格才會在拿到寫入鎖之後再查一次（#600）。不包交易的恰為下列幾個：只驗證、只掃描、只探測，或只排工作。
+    /// 新增設計器寫入時實作 ITransactionalRequest，不要加進清單。
+    /// </summary>
+    [Fact]
+    public void DesignerWrites_AreTransactional_SoTheRightsAreRechecked_600()
+    {
+        string[] reads = ["Get", "List", "Preview", "Export", "Check"];
+        typeof(IDesignerRequest).Assembly.GetTypes()
+            .Where(t => t is { IsInterface: false, IsAbstract: false } && !typeof(ITransactionalRequest).IsAssignableFrom(t)
+                && (typeof(IDesignerRequest).IsAssignableFrom(t) || typeof(IMasterDesignRequest).IsAssignableFrom(t))
+                && !reads.Any(r => t.Name.StartsWith(r, StringComparison.Ordinal)))
+            .Select(t => t.Name).Should().BeEquivalentTo(
+                "ValidateApprovalFlowRequest",   // 只驗證草稿
+                "ScanCheckRequest",              // 只掃描既有資料
+                "StartDemoDataRequest",          // 只排背景工作；背景的 GenerateDemoDataRequest 包交易並重查權限設定
+                "McpDefinitionProbeRequest", "McpDesignAccessProbe"); // 只探測權限與定義
+    }
+
+    /// <summary>
+    /// 不經 IDesignerRequest、自己查設計器資格的位置恰為下列幾處（#600）：寫入的那幾個都在交易型請求的 handler 內，查到的已是鎖內的狀態。
+    /// 新增位置時優先改宣告 IDesignerRequest。
+    /// </summary>
+    [Fact]
+    public void DesignerActions_AreOnlyReadFromTheRegisteredFiles_600()
+    {
+        Sources().Where(s => AuthorizationWriteScanner.CodeOf(s.Text).Contains("DesignerActionsAsync(", StringComparison.Ordinal)).Select(s => s.Path)
+            .Should().BeEquivalentTo(
+                $"{App}Common/Security/IDynamicAccessGuard.cs", $"{App}Common/Security/DynamicAccessGuard.cs",
+                $"{App}Common/Behaviors/DesignerAccessBehavior.cs",                       // 共用判斷 DesignerCheck
+                $"{App}Dynamic/DemoService/Commands/StartDemoData/StartDemoDataHandler.cs", // 只排工作
+                $"{App}Dynamic/McpService/Design/McpDesignCommands.cs",                   // MCP 寫入外殼的交易內
+                $"{App}Dynamic/McpService/Tokens/McpIssuableScopes.cs",                   // 可發的權杖範圍；每次使用權杖時另外再查
+                $"{App}Dynamic/PermissionService/Queries/GetMe/GetMeHandler.cs",          // 只讀
+                $"{App}Dynamic/ViewService/Commands/CreateView/CreateViewHandler.cs",     // 以下三個：共用檢視，交易型請求
+                $"{App}Dynamic/ViewService/Commands/UpdateView/UpdateViewHandler.cs",
+                $"{App}Dynamic/ViewService/Commands/DeleteView/DeleteViewHandler.cs");
+        foreach (var t in new[]
+                 {
+                     typeof(DynamicModules.Application.Dynamic.ViewService.Commands.CreateView.CreateViewRequest),
+                     typeof(DynamicModules.Application.Dynamic.ViewService.Commands.UpdateView.UpdateViewRequest),
+                     typeof(DynamicModules.Application.Dynamic.ViewService.Commands.DeleteView.DeleteViewRequest),
+                 })
+            t.Should().Implement<ITransactionalRequest>();
+    }
+
     /// <summary>清單測試 2：開許可的位置恰為四處、種類相符；src 不得使用測試許可。</summary>
     [Fact]
     public void PAX23_2_PermitSites_AreExactlyTheRegistered()
