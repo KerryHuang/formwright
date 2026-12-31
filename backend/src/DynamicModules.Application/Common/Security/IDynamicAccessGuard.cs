@@ -21,6 +21,12 @@ public interface IDynamicAccessGuard
     Task<AccessResult> AuthorizeDetailAsync(Module parent, Module child, PermissionAction action, CancellationToken ct);
 
     /// <summary>
+    /// 讀取與列印匯出兩個動作一次判斷（vg1 U4）：判準與分開呼叫 <see cref="AuthorizeAsync"/>（<paramref name="parent"/> 有值時
+    /// <see cref="AuthorizeDetailAsync"/>）相同，只是權限輸入只載入一次。沒有該動作的那一份是 null；要不要取交集由呼叫端決定。
+    /// </summary>
+    Task<(EffectivePermissions? Read, EffectivePermissions? Export)> AuthorizeReadAndExportAsync(Module? parent, Module module, CancellationToken ct);
+
+    /// <summary>
     /// 狀態的可修改群組（gr1 設計 §4.1、§5.1）：<paramref name="header"/> 是表頭模組（明細由呼叫端換成表頭）、<paramref name="record"/> 是它的記錄。
     /// 狀態沒設群組清單時不查、直接 true；系統身分、系統管理員 true；否則逐個「使用者在裡面、在清單裡、有修改權」的群組展開該群組自己的範圍，
     /// 記錄落在任一個範圍內才 true。讀不到權限輸入回 false（fail closed）。只判斷可修改群組這一道，修改權與範圍由呼叫端照舊先判斷。

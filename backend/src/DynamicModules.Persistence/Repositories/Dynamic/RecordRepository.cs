@@ -18,6 +18,9 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
     public Task<Record?> GetAsync(long id, CancellationToken ct) =>
         db.Set<Record>().FirstOrDefaultAsync(r => r.Id == id && !r.DeleteFlag, ct);
 
+    public async Task<IReadOnlyList<RecordLocation>> LocateAsync(IReadOnlyCollection<long> ids, CancellationToken ct) =>
+        ids.Count == 0 ? [] : await db.Set<Record>().Where(r => ids.Contains(r.Id) && !r.DeleteFlag).Select(r => new RecordLocation(r.Id, r.ModuleId)).ToListAsync(ct);
+
     public Task<List<Record>> ListAllByModuleAsync(long moduleId, CancellationToken ct) =>
         db.Set<Record>().Where(r => r.ModuleId == moduleId).ToListAsync(ct);
 

@@ -34,11 +34,44 @@ public interface IRecordGate
     /// <summary>讀者看得到的這筆表頭（Read 且在範圍內）；不存在、已刪除、是明細、沒有 Read、範圍外都是 null，分不出哪一種。</summary>
     Task<VisibleRecord?> FindAsync(long recordId, CancellationToken ct);
 
+    /// <summary>同 <see cref="FindAsync"/>，明細列一樣適用：只知道 id 的一筆，訊息要帶它的標題、或要知道讀者看不看得到它。</summary>
+    Task<VisibleRecord?> FindAnyAsync(long recordId, CancellationToken ct);
+
+    /// <summary>
+    /// 只知道 id、不知道屬於哪個模組的一批記錄（事件結果、錯誤訊息要帶的標題）：每個模組授權一次、查詢一次，明細列一樣適用。
+    /// 不存在或已刪除的不在結果裡；存在但讀者看不到的值是 null，呼叫端只能說「有看不到的」。
+    /// </summary>
+    Task<IReadOnlyDictionary<long, VisibleRecord?>> FindManyAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct);
+
+    /// <summary>
+    /// 看得到的表頭底下，某一列屬於哪個明細模組、依 id 排第幾（1 起）。明細的讀取權與範圍取自表頭，所以表頭看得到就能說；
+    /// 只回結構，不交出列的值。不是這張表頭的列、列已刪除或明細模組不可讀回 null。
+    /// </summary>
+    Task<(Module Module, int Seq)?> LineOfAsync(VisibleRecord header, long lineId, CancellationToken ct);
+
     /// <summary>
     /// 呼叫端已取得的表頭權限（要回 403 的讀取、讀取與列印匯出的交集、簽核人對一筆的臨時讀取）建的視圖；範圍取自 <paramref name="perms"/>。
     /// 明細模組要從表頭的視圖往下開（<see cref="IModuleView.Child"/>），直接傳進來一筆都讀不到。
     /// </summary>
     IModuleView With(Module header, EffectivePermissions perms);
+
+    /// <summary>
+    /// 呼叫端已逐層授權到根表頭的視圖，明細與表頭都可以：範圍比讀取更窄的路徑（列印、匯出、報表匯出）與簽核臨時讀取用（vg1 U4）。
+    /// 範圍是各層的交集，逐層連回未刪除的根表頭，和 <see cref="OpenAsync"/> 自己授權時相同。
+    /// </summary>
+    IModuleView With(DetailAccess access);
+
+    /// <summary>
+    /// 別的記錄指向它的那個模組（參照欄位、擋下刪除的來源、事件結果）要帶標題時用（vg1 U4）。表頭同 <see cref="OpenAsync"/>。
+    /// 目標是明細時判準照搬進關卡之前的：要有明細模組自己的讀取授權、列自己的建立者在範圍內，另外多要求直接上層未刪除；
+    /// 只有根表頭的授權不算，指向明細的參照照舊是「無權限」。
+    /// </summary>
+    /// <param name="lineTrace">明細追溯：標題含來源表頭，照根表頭逐層授權（同 <see cref="OpenAsync"/>）。</param>
+    /// <param name="forExport">匯出與列印：範圍同時要符合列印匯出（<see cref="DetailChain.ReadForExport"/>）。</param>
+    Task<IModuleView?> OpenReferencedAsync(Module target, bool lineTrace, bool forExport, CancellationToken ct);
+
+    /// <summary>同 <see cref="OpenReferencedAsync"/>（不是明細追溯），目標模組的讀取權由呼叫端判斷：簽核臨時讀取、以收件人身分組通知。</summary>
+    IModuleView Referenced(Module target, EffectivePermissions perms);
 
     /// <summary>
     /// 寫入者剛寫的這筆，組新增、修改的回應用：欄位照 <paramref name="perms"/>（寫入者自己這個動作的權限）遮蔽，
@@ -63,6 +96,18 @@ public interface IModuleView
     /// <summary>資料範圍不限。</summary>
     bool Unrestricted { get; }
 
+    /// <summary>明細與子表的上一層（同一次授權、同一個範圍）；表頭是 null。</summary>
+    IModuleView? Parent { get; }
+
+    /// <summary>
+    /// 直接以 id 或標題找列時用的同一個視圖：明細另外要求列自己的建立者也符合（<see cref="DetailAccess.Rows"/>），
+    /// 連回根表頭不能反而放寬；從表頭往下讀明細不用它。表頭就是自己。
+    /// </summary>
+    IModuleView OwnRows { get; }
+
+    /// <summary>
+    /// 以 id 查：看得到、存在但看不到、不存在（含已刪除）。明細列還要逐層連回未刪除的上層，上層已刪除就是不存在；分辨時只取 id，不交出值。
+    /// </summary>
     Task<IReadOnlyDictionary<long, RecordLookup>> ByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
 
     /// <summary>
@@ -97,6 +142,13 @@ public interface IModuleView
     /// <summary>依欄位值分組的筆數（看板的欄），範圍同 <see cref="PageAsync"/>；分組欄位看不到時沒有任何組。</summary>
     Task<IReadOnlyList<GroupCount>> GroupCountAsync(RecordQuery query, Field groupBy, CancellationToken ct);
 
+    /// <summary>
+    /// 參照選擇器與匯入比對用的 id 與標題，依標題排序；<paramref name="filters"/>、<paramref name="ids"/>、<paramref name="excludeIds"/> 只會縮小結果。
+    /// 標題看不到時是空的（關鍵字比對標題，筆數就會透露）。
+    /// </summary>
+    Task<LightRows> LightAsync(string? keyword, int page, int size, CancellationToken ct,
+        IReadOnlyList<FieldValueIn>? filters = null, IReadOnlyCollection<long>? ids = null, IReadOnlyCollection<long>? excludeIds = null);
+
     /// <summary>這批資料目前的版本指紋，範圍同 <see cref="PageAsync"/>。</summary>
     Task<RecordSetVersion> VersionAsync(RecordQuery query, CancellationToken ct);
 
@@ -123,6 +175,11 @@ public sealed record RecordLookup(LookupState State, VisibleRecord? Record);
 
 /// <summary>一頁看得到的記錄與總筆數。</summary>
 public sealed record VisiblePage(IReadOnlyList<VisibleRecord> Rows, int Total);
+
+/// <summary>一頁的 id 與標題，和總筆數（<see cref="IModuleView.LightAsync"/>）。</summary>
+public sealed record LightRows(IReadOnlyList<LightRow> Rows, int Total);
+
+public sealed record LightRow(long Id, string Title);
 
 /// <summary>看得到的明細列與它所屬的上層列；<see cref="AnyOutside"/> 同 <see cref="VisibleRows"/>。</summary>
 public sealed record VisibleChildren(IReadOnlyList<VisibleChild> Rows, bool AnyOutside);
@@ -151,7 +208,50 @@ public sealed class RecordGate(IModuleRepository modules, IRecordRepository reco
         await LocateAsync(recordId, ct) is { } located && await OpenAsync(located.Module, ct) is ModuleView view
             ? await view.OneAsync(recordId, false, ct) : null;
 
+    public async Task<VisibleRecord?> FindAnyAsync(long recordId, CancellationToken ct) =>
+        await records.GetAsync(recordId, ct) is { DeleteFlag: false } located
+            && await modules.GetByIdAsync(located.ModuleId, includeChildren: true, ct) is { } module && await OpenAsync(module, ct) is { } view
+            ? await view.OwnRows.ReadAsync(new LocatedRecord(module, located), ct) : null;
+
+    public async Task<IReadOnlyDictionary<long, VisibleRecord?>> FindManyAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct)
+    {
+        var result = new Dictionary<long, VisibleRecord?>();
+        foreach (var group in (await records.LocateAsync(recordIds.Distinct().ToList(), ct)).GroupBy(r => r.ModuleId, r => r.Id))
+        {
+            var seen = await modules.GetByIdAsync(group.Key, includeChildren: true, ct) is { } module && await OpenReferencedAsync(module, false, false, ct) is { } view
+                ? await view.ByIdsAsync(group.ToList(), ct) : null;
+            foreach (var id in group) result[id] = seen?[id].Record;
+        }
+        return result;
+    }
+
+    public async Task<(Module Module, int Seq)?> LineOfAsync(VisibleRecord header, long lineId, CancellationToken ct)
+    {
+        if ((await records.LocateAsync([lineId], ct)).FirstOrDefault() is not { } located
+            || await modules.GetByIdAsync(located.ModuleId, includeChildren: true, ct) is not { } line || !line.IsReadable()
+            || ModuleRelations.ParentKeyOf(line) != header.View.Module.Key || ModuleRelations.DetailFieldOf(line) is not { } link) return null;
+        var index = (await records.ListDetailRowIdsAsync(link.Id, header.Id.ToString(CultureInfo.InvariantCulture), ct)).Order().ToList().IndexOf(lineId);
+        return index < 0 ? null : (line, index + 1);
+    }
+
     public IModuleView With(Module header, EffectivePermissions perms) => ModuleView.Of(header, perms, records, written: false);
+
+    public IModuleView With(DetailAccess access) => new ModuleView(access.Chain, access.Layers, records);
+
+    public Task<IModuleView?> OpenReferencedAsync(Module target, bool lineTrace, bool forExport, CancellationToken ct) =>
+        reader.ReadAsync<IModuleView>(false, async () =>
+        {
+            if (target.Blocks.Count == 0 && await modules.GetByIdAsync(target.Id, includeChildren: true, ct) is { } loaded) target = loaded;
+            if (!target.IsReadable()) return null;
+            if (lineTrace)
+                return await (forExport ? DetailChain.AuthorizedForExportAsync(target, modules, guard, ct)
+                    : DetailChain.AuthorizedAsync(target, modules, guard, PermissionAction.Read, ct)) is { } access ? With(access) : null;
+            var (read, export) = forExport ? await guard.AuthorizeReadAndExportAsync(null, target, ct)
+                : ((await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions, null);
+            return read is null ? null : Referenced(target, DetailChain.ReadForExport(read, export));
+        });
+
+    public IModuleView Referenced(Module target, EffectivePermissions perms) => ModuleView.Referenced(target, perms, records);
 
     public VisibleRecord Written(Module header, EffectivePermissions perms, Record record) =>
         record.ModuleId == header.Id ? new VisibleRecord(ModuleView.Of(header, perms, records, written: true), record)
@@ -176,6 +276,10 @@ internal sealed class ModuleView : IModuleView
     private readonly IReadOnlyList<Field> _links;
     private readonly RecordScope _scope;
     private readonly RecordScope _scopeWithDeletedParents;
+    /// <summary>存在性：不看讀者的範圍，只要求每一層上層都未刪除。</summary>
+    private readonly RecordScope _exists;
+    /// <summary>另外套在列自己身上的條件（<see cref="OwnRows"/>、<see cref="Referenced"/>）；沒有是 null。</summary>
+    private readonly RecordScope? _own;
     private readonly HashSet<long> _visible;
     private readonly Field? _parentLink;
     /// <summary>寫入者剛寫的內容（<see cref="IRecordGate.Written"/>）：不套範圍。</summary>
@@ -183,15 +287,17 @@ internal sealed class ModuleView : IModuleView
 
     public ModuleView(DetailChain chain, IReadOnlyList<EffectivePermissions> layers, IRecordRepository records)
         : this(chain.Target, layers[^1], DetailChain.Combined(layers), chain.Layers.Skip(1).Select(m => ModuleRelations.DetailFieldOf(m)!).ToList(),
-            SeesStatus(chain.Root, layers[0]), records, false) { }
+            SeesStatus(chain.Root, layers[0]), records, false, UpperOf(chain, layers, records)) { }
 
     private ModuleView(Module module, EffectivePermissions perms, RecordScope root, IReadOnlyList<Field> links, bool statusVisible,
-        IRecordRepository records, bool written)
+        IRecordRepository records, bool written, IModuleView? parent, RecordScope? own = null)
     {
-        (_records, _root, _links, _written) = (records, root, links, written);
-        _scope = links.Aggregate(root, (scope, link) => scope.UnderParent(link));
-        _scopeWithDeletedParents = links.Aggregate(root, (scope, link) => scope.UnderParent(link, allowDeletedParent: true));
-        (Module, Perms, Unrestricted, StatusVisible) = (module, perms, root.IsAll, statusVisible);
+        Parent = parent;
+        (_records, _root, _links, _written, _own) = (records, root, links, written, own);
+        _scope = links.Aggregate(root, (scope, link) => scope.UnderParent(link)).And(own ?? RecordScope.All);
+        _scopeWithDeletedParents = links.Aggregate(root, (scope, link) => scope.UnderParent(link, allowDeletedParent: true)).And(own ?? RecordScope.All);
+        _exists = links.Aggregate(RecordScope.All, (scope, link) => scope.UnderParent(link));
+        (Module, Perms, Unrestricted, StatusVisible) = (module, perms, root.IsAll && own is null or { IsAll: true }, statusVisible);
         var visible = Module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToList();
         _visible = visible.Select(f => f.Id).ToHashSet();
         VisibleKeys = visible.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
@@ -201,7 +307,25 @@ internal sealed class ModuleView : IModuleView
 
     /// <summary>呼叫端已授權的表頭；傳明細模組進來範圍是空的（<see cref="RecordScopeCheck.HeaderScope"/>）。</summary>
     public static ModuleView Of(Module header, EffectivePermissions perms, IRecordRepository records, bool written) =>
-        new(header, perms, perms.HeaderScope(header), [], SeesStatus(header, perms), records, written);
+        new(header, perms, perms.HeaderScope(header), [], SeesStatus(header, perms), records, written, null);
+
+    /// <summary>
+    /// <see cref="IRecordGate.Referenced"/>：明細的範圍是「直接上層未刪除」加上 <paramref name="perms"/> 自己的範圍套在列上。
+    /// 明細沒有指向上層的欄位時一筆都讀不到（<see cref="Of"/>）。
+    /// </summary>
+    public static ModuleView Referenced(Module target, EffectivePermissions perms, IRecordRepository records) =>
+        ModuleRelations.DetailFieldOf(target) is { } link ? new(target, perms, RecordScope.All, [link], false, records, false, null, perms.Records)
+            : Of(target, perms, records, written: false);
+
+    /// <summary>目標的上一層：範圍同樣是全部各層的交集，標題才不會比目標列放得寬。</summary>
+    private static ModuleView? UpperOf(DetailChain chain, IReadOnlyList<EffectivePermissions> layers, IRecordRepository records)
+    {
+        ModuleView? upper = null;
+        for (var i = 0; i < chain.Layers.Count - 1; i++)
+            upper = new ModuleView(chain.Layers[i], layers[i], DetailChain.Combined(layers),
+                chain.Layers.Skip(1).Take(i).Select(m => ModuleRelations.DetailFieldOf(m)!).ToList(), SeesStatus(chain.Root, layers[0]), records, false, upper);
+        return upper;
+    }
 
     private static bool SeesStatus(Module root, EffectivePermissions perms) =>
         root.Workflow is { } wf && root.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId) is { } status && perms.CanSee(status);
@@ -212,7 +336,12 @@ internal sealed class ModuleView : IModuleView
     public bool TitleVisible { get; }
     public bool StatusVisible { get; }
     public bool Unrestricted { get; }
+    public IModuleView? Parent { get; }
+    public IModuleView OwnRows => _parentLink is null || _own is not null || !Perms.Records.Clauses.All(c => c.All(t => t is OwnerIn)) ? this
+        : new ModuleView(Module, Perms, _root, _links, StatusVisible, _records, _written, Parent, Perms.Records);
     public IReadOnlySet<string> VisibleKeys { get; }
+    /// <summary>明細指向上一層的關係欄位；表頭是 null。</summary>
+    internal Field? ParentLink => _parentLink;
 
     public bool CanSee(Field field) => _visible.Contains(field.Id);
 
@@ -233,7 +362,7 @@ internal sealed class ModuleView : IModuleView
         var wanted = ids.Distinct().ToList();
         var seen = wanted.Count == 0 ? [] : (await _records.ListInScopeAsync(Module.Id, wanted, _scope, ct)).ToDictionary(r => r.Id);
         var rest = wanted.Where(id => !seen.ContainsKey(id)).ToList();
-        var outside = rest.Count == 0 ? [] : (await _records.ListExistingAsync(Module.Id, rest, ct)).Select(s => s.Id).ToHashSet();
+        var outside = rest.Count == 0 ? new HashSet<long>() : await _records.ListVisibleIdsAsync(Module.Id, rest, _exists, ct);
         return wanted.ToDictionary(id => id, id =>
             seen.TryGetValue(id, out var row) && !row.DeleteFlag ? new RecordLookup(LookupState.Visible, new VisibleRecord(this, row))
             : new RecordLookup(outside.Contains(id) ? LookupState.Restricted : LookupState.Missing, null));
@@ -283,6 +412,14 @@ internal sealed class ModuleView : IModuleView
     public async Task<IReadOnlyList<GroupCount>> GroupCountAsync(RecordQuery query, Field groupBy, CancellationToken ct) =>
         CanSee(groupBy) ? await _records.GroupCountAsync(Bound(query), groupBy, ct) : [];
 
+    public async Task<LightRows> LightAsync(string? keyword, int page, int size, CancellationToken ct,
+        IReadOnlyList<FieldValueIn>? filters = null, IReadOnlyCollection<long>? ids = null, IReadOnlyCollection<long>? excludeIds = null)
+    {
+        if (!TitleVisible) return new LightRows([], 0);
+        var (items, total) = await _records.QueryLightAsync(Module.Id, keyword, _scope, page, size, ct, filters, ids, excludeIds);
+        return new LightRows(items.Select(i => new LightRow(i.Id, i.Title)).ToList(), total);
+    }
+
     public Task<RecordSetVersion> VersionAsync(RecordQuery query, CancellationToken ct) => _records.VersionAsync(Bound(query), ct);
 
     public async Task<bool> InScopeAsync(LocatedRecord located, CancellationToken ct) =>
@@ -295,8 +432,9 @@ internal sealed class ModuleView : IModuleView
     {
         if (ModuleRelations.DetailFieldOf(child) is not { } link || ModuleRelations.ParentKeyOf(child) != Module.Key)
             throw new InvalidOperationException($"{child.Key} 不是 {Module.Key} 的明細");
+        if (_own is not null) throw new InvalidOperationException("直接找列用的視圖不能往下開明細");   // 往下開只帶根表頭的範圍，會漏掉列自己的條件
         // 這一層是另外授權的：讀取途中管理員收窄了資料範圍，新範圍要和上層的一起成立，不能照上層開視圖時的舊範圍輸出明細
-        return new ModuleView(child, perms, _root.And(perms.Records), [.. _links, link], StatusVisible, _records, _written);
+        return new ModuleView(child, perms, _root.And(perms.Records), [.. _links, link], StatusVisible, _records, _written, this);
     }
 
     public async Task<VisibleChildren> ByParentsAsync(IReadOnlyCollection<long> parentIds, CancellationToken ct)

@@ -2,7 +2,10 @@ using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+using DynamicModules.Domain.FieldTypes.Handlers;
 
 namespace DynamicModules.Application.Common.Visibility;
 
@@ -17,7 +20,7 @@ public sealed class VisibleRecord
     private IReadOnlyDictionary<string, JsonElement?>? _parsed;
 
     /// <summary>
-    /// 原始記錄，只給還收 <see cref="Record"/> 的元件（參照標題 U4、到期標示與簽核 U5 等）與組回應的白名單用；
+    /// 原始記錄，只給還收 <see cref="Record"/> 的元件（到期標示與簽核 U5 等）與組回應的白名單用；
     /// 能用的檔案列在 <c>record-source-rows.txt</c>，只減不增。看不到的欄位都在裡面，不可以拿它的值直接給人看。
     /// </summary>
     internal Record SourceRow { get; }
@@ -26,6 +29,23 @@ public sealed class VisibleRecord
 
     internal EffectivePermissions Perms => _view.Perms;
 
+    /// <summary>
+    /// 只給 <c>ScaleFromResolver</c> 算 <paramref name="module"/> 的金額位數：這個模組各欄位的位數來源（<c>ScaleFrom</c>）會讀到這一筆的哪些欄位，
+    /// 就只交出那些；這一筆是列本身時另有所屬上層的 id，是明細的上層時只有 $parent 的來源。位數不是機密，來源欄位看不到也照解。
+    /// </summary>
+    internal IReadOnlyDictionary<string, JsonElement?> ScaleInputs(Module module)
+    {
+        var own = module.Id == _view.Module.Id;
+        var keys = module.Blocks.SelectMany(b => b.Fields).Select(f => f.Config.ScaleFrom).OfType<ScaleFromConfig>()
+            .Where(s => s.Parent != own).Select(s => LookupReader.KeyOfField(s.Via is [var first, ..] ? first : s.FieldId)).ToHashSet(StringComparer.Ordinal);
+        if (own && _view.ParentLink is { } link) keys.Add(link.Key);
+        return RecordValueProcessor.Parse(_json).Where(kv => keys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+    }
+
+    /// <summary>依讀者組字的欄位（<see cref="EffectivePermissions.ComposedFieldIds"/>，計畫的產出單號）有沒有值；原值照舊拿不到。</summary>
+    internal bool HasComposed(Field field) => _view.Perms.ComposedFieldIds.Contains(field.Id)
+        && !Dynamic.PlanService.PlanRunGuard.IsEmpty(RecordValueProcessor.Parse(_json).GetValueOrDefault(field.Key));
+
     /// <summary>同一次查詢讀到的值換一個視圖看（同模組、同資料範圍，只有欄位可見性不同，例：簽核可動作者的彙總放寬）；範圍不同就丟例外。</summary>
     internal VisibleRecord As(IModuleView view) => view is ModuleView other && other.Covers(_view)
         ? new VisibleRecord(other, SourceRow) : throw new InvalidOperationException("換視圖時模組與資料範圍要相同");
@@ -33,13 +53,22 @@ public sealed class VisibleRecord
     internal VisibleRecord(ModuleView view, Record row)
     {
         (_view, SourceRow) = (view, row);
-        (Id, ModuleId) = (row.Id, row.ModuleId);
+        (Id, ModuleId, Deleted) = (row.Id, row.ModuleId, row.DeleteFlag);
         Title = view.TitleVisible ? row.Title : null;
         _json = row.ValuesJson;
     }
 
     public long Id { get; }
     public long ModuleId { get; }
+
+    /// <summary>已刪除；只有明說要含已刪除的讀取（<see cref="IModuleView.ByIdsWithDeletedAsync"/>）才會是 true。</summary>
+    public bool Deleted { get; }
+
+    /// <summary>
+    /// 明細列的上層記錄 id（結構，不是欄位值）；表頭，或值讀不出來時是 null。上層的標題要另外從上層的視圖讀（<see cref="IModuleView.Parent"/>）。
+    /// </summary>
+    public long? ParentId => _view.ParentLink is { } link && RecordValueProcessor.Parse(_json).GetValueOrDefault(link.Key) is { } v
+        && long.TryParse(ReferenceHandler.KeyOf(v), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
 
     /// <summary>標題；決定標題的欄位有任何一個看不到時 null。</summary>
     public string? Title { get; }

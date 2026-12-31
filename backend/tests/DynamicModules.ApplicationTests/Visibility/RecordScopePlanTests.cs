@@ -75,6 +75,8 @@ public class RecordScopePlanTests(ITestOutputHelper output) : DesignerTestBase
             await CheckAsync($"{name}／50 個 id 取值", async () => (await records.ListInScopeAsync(sub, ids, scope, default)).Count);
             await CheckAsync($"{name}／50 個 id 只判斷", async () => (await records.ListVisibleIdsAsync(sub, ids, scope, default)).Count);
         }
+        // U4：只有 id 時先查屬於哪個模組，再依模組讀
+        await CheckAsync("50 個 id 定位", async () => (await records.LocateAsync(ids, default)).Count);
         slow.Should().BeEmpty(string.Join("\n\n", slow));
 
         async Task CheckAsync(string name, Func<Task<int>> query)

@@ -110,6 +110,44 @@ public class DetailAccessTests : DesignerTestBase
         r.Message.Should().Be("記錄不存在");
     }
 
+    // ---- 讀取與列印匯出一次判斷（vg1 U4） ----
+
+    /// <summary>一次判斷兩個動作，和分開判斷的結果完全相同：表頭與明細、有沒有該動作、逐動作範圍、欄位隱藏、模組停用、系統管理員與沒有權限的人。</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task U4_ReadAndExport_together_equals_asking_separately(bool read, bool print)
+    {
+        var s = await Arrange();
+        var program = (await Detail(s.Parent)).ProgramCode;
+        await Db.Context.Set<GroupProgramPrivilege>().Where(x => x.ProgramCode == program && x.GroupId == s.SalesGroupId)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.CanRead, read).SetProperty(x => x.CanPrint, print));
+        Db.Context.Add(new FieldPermission { FieldId = s.Price.Id, GroupId = s.SalesGroupId, Access = FieldAccess.Hidden });
+        await Db.Context.SaveForTestsAsync();
+        var modules = Svc<IModuleRepository>();
+        var guard = Svc<IDynamicAccessGuard>();
+        foreach (var status in new[] { ModuleStatus.Active, ModuleStatus.Closed })
+        {
+            var parent = (await modules.GetByKeyAsync(s.Parent, true, default))!;
+            var child = (await modules.GetByKeyAsync(s.Child, true, default))!;
+            parent.Status = child.Status = status;
+            foreach (var user in new[] { "admin", "sales01", "keeper01" })
+            {
+                As(user);
+                var header = await guard.AuthorizeReadAndExportAsync(null, parent, default);
+                header.Read.Should().BeEquivalentTo((await guard.AuthorizeAsync(parent, PermissionAction.Read, default)).Permissions, $"{user} {status}");
+                header.Export.Should().BeEquivalentTo((await guard.AuthorizeAsync(parent, PermissionAction.PrintExport, default)).Permissions, $"{user} {status}");
+                var detail = await guard.AuthorizeReadAndExportAsync(parent, child, default);
+                detail.Read.Should().BeEquivalentTo((await guard.AuthorizeDetailAsync(parent, child, PermissionAction.Read, default)).Permissions, $"{user} {status}");
+                detail.Export.Should().BeEquivalentTo((await guard.AuthorizeDetailAsync(parent, child, PermissionAction.PrintExport, default)).Permissions, $"{user} {status}");
+                if (user == "sales01" && status == ModuleStatus.Active) (header.Read is not null, header.Export is not null).Should().Be((read, print), "對照：真的有分辨");
+                if (user == "keeper01") (header.Read is null && header.Export is null).Should().BeTrue("沒有授權的人兩個都沒有");
+            }
+        }
+    }
+
     // ---- 通用端點看不到明細模組 ----
 
     [Fact]

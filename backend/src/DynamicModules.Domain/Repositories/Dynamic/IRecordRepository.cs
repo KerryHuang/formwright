@@ -7,6 +7,9 @@ public interface IRecordRepository
 {
     /// <summary>排除已刪除的記錄。</summary>
     Task<Record?> GetAsync(long id, CancellationToken ct);
+
+    /// <summary>這些 id 裡未刪除的記錄各屬於哪個模組（跨模組一次查，不取值）；不存在或已刪除的不在結果裡。</summary>
+    Task<IReadOnlyList<RecordLocation>> LocateAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
     /// <summary>模組全部記錄（含已刪除、追蹤中），供重算 Title；POC 量小全載，上線時要分批。</summary>
     Task<List<Record>> ListAllByModuleAsync(long moduleId, CancellationToken ct);
     /// <summary>模組全部記錄（含已刪除）的 ValuesJson，逐筆串流、不追蹤、只取這一欄；列舉完之前不可在同一個 scope 再發查詢。</summary>
@@ -132,6 +135,9 @@ public interface IRecordRepository
 }
 
 public sealed class AggregateOverflowException(Exception inner) : Exception("加總超出可計算範圍", inner);
+
+/// <summary>一筆未刪除的記錄屬於哪個模組；只用來定位，不帶任何值。</summary>
+public sealed record RecordLocation(long Id, long ModuleId);
 
 public record RecordStub(long Id, string Title, string OwnerUserId);
 

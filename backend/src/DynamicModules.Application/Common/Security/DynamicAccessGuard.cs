@@ -15,49 +15,78 @@ public class DynamicAccessGuard(
         Enum.GetValues<PermissionAction>().ToHashSet(), DataScope.All, RecordScope.All,
         new HashSet<long>(), new HashSet<long>(), new HashSet<long>(), "system");
 
-    public async Task<AccessResult> AuthorizeAsync(Module module, PermissionAction action, CancellationToken ct)
+    public async Task<AccessResult> AuthorizeAsync(Module module, PermissionAction action, CancellationToken ct) =>
+        (await ResolveAsync(module, [action], ct))[0] is { } perms ? new AccessResult(perms, null) : Deny();
+
+    public async Task<AccessResult> AuthorizeDetailAsync(Module parent, Module child, PermissionAction action, CancellationToken ct) =>
+        (await ResolveDetailAsync(parent, child, [action], ct))[0] is { } perms ? new AccessResult(perms, null) : Deny();
+
+    public async Task<(EffectivePermissions? Read, EffectivePermissions? Export)> AuthorizeReadAndExportAsync(Module? parent, Module module, CancellationToken ct)
     {
-        if (ClosedBlocks(module, action)) return Deny();
-        if (system.Active) return new AccessResult(await locks.ApplyAsync(module, SystemPermissions, ct), null);
+        PermissionAction[] both = [PermissionAction.Read, PermissionAction.PrintExport];
+        var found = parent is null ? await ResolveAsync(module, both, ct) : await ResolveDetailAsync(parent, module, both, ct);
+        return (found[0], found[1]);
+    }
+
+    /// <summary>各動作的有效權限，順序同 <paramref name="actions"/>；沒有那個動作的是 null。權限輸入只載入一次。</summary>
+    private async Task<EffectivePermissions?[]> ResolveAsync(Module module, PermissionAction[] actions, CancellationToken ct)
+    {
+        var none = new EffectivePermissions?[actions.Length];
+        if (actions.All(a => ClosedBlocks(module, a))) return none;
+        if (system.Active) return await EachAsync(actions, a => ClosedBlocks(module, a), async _ => await locks.ApplyAsync(module, SystemPermissions, ct));
         var program = await programs.GetAsync(module.ProgramCode, ct);
-        if (program is not { Active: true }) return Deny();
+        if (program is not { Active: true }) return none;
 
         var inputs = await permissions.LoadInputsAsync(user.UserId, module, ct);
-        if (inputs is null) return Deny();
+        if (inputs is null) return none;
 
         // 彙總來源讀不到權限輸入就不放行（fail closed）
         var (ok, mask) = await sources.LoadAsync(module, inputs, user.UserId, ct);
-        if (!ok) return Deny();
-        var effective = PermissionResolver.Resolve(module, inputs, null, mask, action);
-        return effective.Can(action) ? new AccessResult(await planMask.ApplyAsync(module, await locks.ApplyAsync(module, effective, ct), this, ct), null) : Deny();
+        if (!ok) return none;
+        return await EachAsync(actions, a => ClosedBlocks(module, a), a => MaskedAsync(module, PermissionResolver.Resolve(module, inputs, null, mask, a), a, ct));
     }
 
-    public async Task<AccessResult> AuthorizeDetailAsync(Module parent, Module child, PermissionAction action, CancellationToken ct)
+    private async Task<EffectivePermissions?[]> ResolveDetailAsync(Module parent, Module child, PermissionAction[] actions, CancellationToken ct)
     {
+        var none = new EffectivePermissions?[actions.Length];
+        var layers = new List<Module> { parent, child };
         // 子表（s2g5 C-05）：parent 本身是明細時，動作與資料範圍一律取自最上層表頭；找不到表頭就不放行（fail closed）
         if (Domain.Modules.ModuleRelations.ParentKeyOf(parent) is { } rootKey)
         {
-            if (ClosedBlocks(parent, action)) return Deny();
+            if (actions.All(a => ClosedBlocks(parent, a))) return none;
             if (await modules.GetByKeyAsync(rootKey, includeChildren: true, ct) is not { } root || Domain.Modules.ModuleRelations.IsDetail(root))
-                return Deny();
+                return none;
+            layers.Add(root);
             parent = root;
         }
-        if (ClosedBlocks(parent, action) || ClosedBlocks(child, action)) return Deny();
-        if (system.Active) return new AccessResult(await locks.ApplyAsync(child, SystemPermissions, ct), null);
+        bool Closed(PermissionAction action) => layers.Any(m => ClosedBlocks(m, action));
+        if (actions.All(Closed)) return none;
+        if (system.Active) return await EachAsync(actions, Closed, async _ => await locks.ApplyAsync(child, SystemPermissions, ct));
         var program = await programs.GetAsync(parent.ProgramCode, ct);
-        if (program is not { Active: true }) return Deny();
+        if (program is not { Active: true }) return none;
 
         var parentInputs = await permissions.LoadInputsAsync(user.UserId, parent, ct);
         var childInputs = await permissions.LoadInputsAsync(user.UserId, child, ct);
-        if (parentInputs is null || childInputs is null) return Deny();
+        if (parentInputs is null || childInputs is null) return none;
 
         // 動作軸與資料範圍來自表頭的授權列；欄位例外與選項範圍來自明細模組。
         // 明細上的彙總（來源是子表）照表頭的規則算來源遮罩（s2g5 審查 S5）；讀不到來源的權限輸入就不放行（fail closed）
         var (ok, mask) = await sources.LoadAsync(child, PermissionResolver.DetailInputs(parentInputs, childInputs), user.UserId, ct, root: parent);
-        if (!ok) return Deny();
-        var effective = PermissionResolver.ResolveDetail(parent, child, parentInputs, childInputs, action, mask);
-        return effective.Can(action) ? new AccessResult(await planMask.ApplyAsync(child, await locks.ApplyAsync(child, effective, ct), this, ct), null) : Deny();
+        if (!ok) return none;
+        return await EachAsync(actions, Closed, a => MaskedAsync(child, PermissionResolver.ResolveDetail(parent, child, parentInputs, childInputs, a, mask), a, ct));
     }
+
+    private static async Task<EffectivePermissions?[]> EachAsync(
+        PermissionAction[] actions, Func<PermissionAction, bool> closed, Func<PermissionAction, Task<EffectivePermissions?>> resolve)
+    {
+        var result = new EffectivePermissions?[actions.Length];
+        for (var i = 0; i < actions.Length; i++) result[i] = closed(actions[i]) ? null : await resolve(actions[i]);
+        return result;
+    }
+
+    /// <summary>有這個動作時套上凍結欄位與計畫遮罩；沒有回 null。</summary>
+    private async Task<EffectivePermissions?> MaskedAsync(Module module, EffectivePermissions effective, PermissionAction action, CancellationToken ct) =>
+        effective.Can(action) ? await planMask.ApplyAsync(module, await locks.ApplyAsync(module, effective, ct), this, ct) : null;
 
     private HashSet<long>? _masterModuleIds;
     private Dictionary<long, IReadOnlySet<string>>? _membersByGroup;

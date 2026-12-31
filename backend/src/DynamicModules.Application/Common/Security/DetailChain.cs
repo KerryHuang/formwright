@@ -96,6 +96,27 @@ public sealed class DetailChain
             async (parent, m) => (await guard.AuthorizeDetailAsync(parent, m, action, ct)).Permissions) is { } layers
             ? new DetailAccess(chain, layers) : null;
     }
+
+    /// <summary>
+    /// 匯出、列印時給人看的參照標題用（vg1 U4）：每一層都要讀得到；同時有列印匯出權時，範圍與欄位取兩個動作的交集（<see cref="EffectivePermissions.Within"/>），
+    /// 標題才不會帶出列印匯出範圍外的記錄。目標模組完全沒有列印匯出權時只看讀取：能讀單據、能匯出單據的人，單據上的品項、幣別照舊印得出來。
+    /// </summary>
+    public static async Task<DetailAccess?> AuthorizedForExportAsync(Module target, IModuleRepository modules, IDynamicAccessGuard guard, CancellationToken ct)
+    {
+        if (await OfAsync(target, async k => await modules.GetByKeyAsync(k, includeChildren: true, ct) is { } m && m.IsReadable() ? m : null) is not { } chain)
+            return null;
+        var layers = new List<(EffectivePermissions Read, EffectivePermissions? Export)>();
+        for (var i = 0; i < chain.Layers.Count; i++)
+        {
+            var (read, export) = await guard.AuthorizeReadAndExportAsync(i == 0 ? null : chain.Layers[i - 1], chain.Layers[i], ct);
+            if (read is null) return null;
+            layers.Add((read, export));
+        }
+        return new DetailAccess(chain, layers.Select(l => ReadForExport(l.Read, l.Export)).ToList());
+    }
+
+    /// <summary>有列印匯出權時取交集，沒有時只看讀取（<see cref="AuthorizedForExportAsync"/>）。</summary>
+    public static EffectivePermissions ReadForExport(EffectivePermissions read, EffectivePermissions? export) => export is null ? read : read.Within(export);
 }
 
 /// <summary>逐層授權過的一條（<see cref="DetailChain.AuthorizedAsync"/>）：欄位看目標那一層，列的範圍逐層連回未刪除的根表頭。</summary>
