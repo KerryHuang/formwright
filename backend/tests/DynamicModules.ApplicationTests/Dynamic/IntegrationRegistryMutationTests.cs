@@ -21,7 +21,7 @@ public class IntegrationRegistryMutationTests
     private static readonly string[] Kinds = ["remove", "null", "empty", "type"];
 
     /// <summary>登記裡歷來就可能沒有的鍵（後來的格式才加，或沒有東西時本來就不寫）：缺鍵是合法的舊格式。</summary>
-    private static readonly HashSet<string> Optional = ["conversions", "traceTotals", "conversionIds", "suspendedActive", "skippedFromStates", "notifyGroups", "rewire"];
+    private static readonly HashSet<string> Optional = ["conversions", "traceTotals", "conversionIds", "suspendedActive", "skippedFromStates", "notifyGroups", "notifyEdited", "rewire"];
 
     private static readonly IReadOnlyDictionary<string, JsonObject> Packages = Load();
 
@@ -214,7 +214,7 @@ public class IntegrationRegistryMutationTests
         ["suspendedActive", var list] => kind == "empty" || list == "conversions" && kind == "remove",
         ["suspendedActive", _, _] => kind == "remove",
         ["traceTotals", _] or ["conversionIds", _] or ["skippedFromStates", _] or ["notifyGroups", _] => kind is "remove" || path[0] is "skippedFromStates" or "notifyGroups" && kind == "empty",
-        ["skippedFromStates" or "notifyGroups", _, _] => kind == "remove",
+        ["skippedFromStates" or "notifyGroups", _, _] or ["notifyEdited", _] => kind == "remove",
         _ => false
     };
 
@@ -281,7 +281,8 @@ public class IntegrationRegistryMutationTests
             TraceTotals = (decl.TraceTotals ?? []).Select(t => t.Target).ToList(),
             SuspendedActive = new IntegrationSuspendedItems(decl.Events.Select(e => e.Code).ToList(), [], []),
             SkippedFromStates = decl.Events.Take(1).ToDictionary(e => e.Code, _ => new List<long> { ++id }),
-            NotifyGroups = decl.Events.Take(1).ToDictionary(e => e.Code, _ => new List<long> { ++id })
+            NotifyGroups = decl.Events.Take(1).ToDictionary(e => e.Code, _ => new List<long> { ++id }),
+            NotifyEdited = decl.Events.Take(1).Select(e => e.Code).ToList()
         };
         return (new App { Id = 1, Key = app, NameI18n = parsed.V2.Manifest.Name, IntegrationsJson = IntegrationDeclarations.ToJson([decl]) },
             new AppIntegration { AppId = 1, Code = code, Installed = true, Enabled = true, Status = IntegrationStatus.Active, ItemsJson = items.ToJson() });

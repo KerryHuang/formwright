@@ -91,6 +91,7 @@ public partial class IntegrationReconciler
                 if (UpgradeNotify(input, e, previous?.Events.FirstOrDefault(x => x.Code == e.Code), existing, old, mapped, world.LiveGroups) is not { } decided)
                     return Why(MessageText.IntegrationEventConflict, e.Code);
                 NoteNotify(next, e.Code, WrittenNotify(old, existing, decided, input, world.LiveGroups));
+                KeepMark(old, next, e.Code);
                 input = decided;
                 // 沒衝突但來源狀態比宣告少（夥伴補回當初略過的狀態）也要更新帶回，否則略過登記會在這輪消失（複審 N2）
                 if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId, old) && Serialize(existing.NameI18n) == Serialize(input.Name)
