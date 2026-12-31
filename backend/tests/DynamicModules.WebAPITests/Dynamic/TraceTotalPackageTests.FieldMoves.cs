@@ -13,7 +13,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public partial class TraceTotalPackageTests
 {
     private static List<(string Code, int? Count, string? Detail)> Moves(JsonElement list) => list.EnumerateArray()
-        .Select(i => (i.GetProperty("code").GetString()!, i.GetProperty("count").ValueKind == JsonValueKind.Number ? i.GetProperty("count").GetInt32() : (int?)null, i.GetProperty("detail").GetString()))
+        .Select(i => (i.GetProperty("code").GetString()!, i.TryGetProperty("count", out var count) ? count.GetInt32() : (int?)null, i.TryGetProperty("detail", out var detail) ? detail.GetString() : null))
         .Where(i => i.Item1 is "fieldMoved" or "fieldsRewired").ToList();
 
     /// <summary>預覽裡所有項目的搬移說明；要全部掛在新的來源那一項。</summary>
@@ -21,7 +21,7 @@ public partial class TraceTotalPackageTests
     {
         var found = new List<(string, int?, string?)>();
         foreach (var item in preview.GetProperty("items").EnumerateArray())
-            if (item.GetProperty("impacts") is { ValueKind: JsonValueKind.Array } impacts && Moves(impacts) is { Count: > 0 } mine)
+            if (item.TryGetProperty("impacts", out var impacts) && Moves(impacts) is { Count: > 0 } mine)
             {
                 item.GetProperty("id").GetString().Should().Be("integration:dSource");
                 found.AddRange(mine);
