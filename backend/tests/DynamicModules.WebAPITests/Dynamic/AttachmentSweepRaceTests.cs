@@ -299,6 +299,8 @@ public sealed class AttachmentSweepRaceTests : IDisposable
         (await revoke!).StatusCode.Should().Be(HttpStatusCode.OK);
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());
         Files().Should().HaveCount(betweenBatches ? 20 : 3);
+        _app.Logs.Entries.Should().ContainSingle(e => e.Message.Contains("sweep stopped"), "回應是 403，已刪幾個檔只有記錄裡看得到")
+            .Which.Message.Should().Contain($"{(betweenBatches ? SweepAttachmentsHandler.BatchSize : 0)} files already deleted");
         // 停手後鎖有放開：資格還在的人照常清得完
         _hooks.BeforeDelete = null;
         (await JsonOf(await _app.AsUser().PostAsync($"{Base}/attachments/sweep?graceMinutes=0", null))).GetProperty("deleted").GetInt32().Should().Be(betweenBatches ? 20 : 3);
