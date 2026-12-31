@@ -148,8 +148,44 @@ describe('AppUpgradePage 不顯示原始代碼', () => {
     expect(router.currentRoute.value.path).toBe('/system/apps/production/upgrade');
     expect(done.textContent).toContain(zhTW.apps.masterNotApplied.done);
     for (const s of ['1.1.0', '整合「來源單據」已暫停', '生管', '電話', zhTW.apps.detail.groupMap.reason.wouldTighten]) expect(done.textContent).toContain(s);
+    // 點背景或按 Esc 不會離開：清單關掉就看不回來了
+    document.body.querySelector('.q-dialog__backdrop')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 27 } as KeyboardEventInit));
+    window.dispatchEvent(new KeyboardEvent('keyup', { keyCode: 27 } as KeyboardEventInit));
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/system/apps/production/upgrade');
     await click('upgrade-done-close');
     expect(router.currentRoute.value.path).toBe('/system/apps');
+  });
+
+  it('#570 套用成功、等清單重抓時斷線又連上，預覽重抓變 409（已是最新）：照樣顯示結果清單，不說套用失敗', async () => {
+    await mountPage();
+    const notify = vi.spyOn(mounted!.findComponent(AppUpgradePage).vm.$q, 'notify');
+    let refetched!: () => void;
+    api.applyAppUpgrade.mockImplementation(async () => {
+      api.previewAppUpgrade.mockRejectedValue(Object.assign(new Error('已是最新版本'), { status: 409 }));
+      api.getApps.mockReturnValue(new Promise((resolve) => { refetched = () => resolve([]); }));
+      return {
+        warnings: [],
+        masterNotApplied: [{
+          groupId: 101, groupName: zh('生管'),
+          item: { kind: 'field', moduleKey: 'master-partner', moduleName: zh('往來對象'), name: zh('電話'), wanted: 'hidden', reason: 'wouldTighten' },
+        }],
+      } as never;
+    });
+    for (const id of ['upgrade-apply', 'upgrade-confirm-ok']) {
+      (document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement).click();
+      await flushPromises();
+    }
+    for (const e of ['offline', 'online']) window.dispatchEvent(new Event(e));
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="upgrade-unavailable"]')).not.toBeNull());
+    refetched();
+    await flushPromises();
+
+    expect(notify).not.toHaveBeenCalled();
+    const done = document.body.querySelector('[data-testid="upgrade-done"]');
+    expect(done?.textContent).toContain('1.1.0');
+    expect(done?.textContent).toContain('電話');
   });
 
   it('更新完成、主檔權限都有套用：直接回清單', async () => {

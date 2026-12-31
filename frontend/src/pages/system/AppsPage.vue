@@ -214,7 +214,8 @@ const deleting = ref<AppInfo | null>(null);
       </q-list>
       </section>
 
-      <q-dialog :model-value="!!opening" @update:model-value="closeOpen">
+      <!-- 開啟中與看結果時不會點到背景就關：沒套用的清單關掉就看不回來了 -->
+      <q-dialog :model-value="!!opening" :persistent="!!done || openApp.isPending.value" @update:model-value="closeOpen">
         <q-card v-if="done" class="dialog-card" data-testid="open-done">
           <q-card-section class="text-subtitle1">{{ t('apps.openTitle', { name: done.name }) }}</q-card-section>
           <q-card-section>
@@ -271,7 +272,7 @@ const deleting = ref<AppInfo | null>(null);
             <ul v-if="result.warnings.length" class="text-muted"><li v-for="w in result.warnings" :key="w">{{ w }}</li></ul>
           </q-card-section>
           <q-card-actions align="right">
-            <q-btn flat no-caps :label="t('dynamic.cancel')" @click="opening = null" />
+            <q-btn flat no-caps :label="t('dynamic.cancel')" :disable="openApp.isPending.value" data-testid="open-cancel" @click="opening = null" />
             <q-btn color="primary" no-caps :label="t('apps.open')" :disable="!result?.canOpen || preview.isPending.value" :loading="openApp.isPending.value" data-testid="open-confirm" @click="confirmOpen" />
           </q-card-actions>
         </q-card>

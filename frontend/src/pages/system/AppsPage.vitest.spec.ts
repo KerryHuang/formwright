@@ -298,6 +298,10 @@ describe('AppsPage', () => {
         '/system/dynamic-modules/po/approval-flows/po-mid?node=gm',
       ]);
       expect(links[0].textContent).toContain('到設計器調整');
+      // 點背景不會關：結果關掉就看不回來了
+      document.body.querySelector('.q-dialog__backdrop')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await flushPromises();
+      expect(q('open-done')).not.toBeNull();
       await click('open-done-close');
       expect(q('open-done')).toBeNull();
     });
@@ -330,6 +334,21 @@ describe('AppsPage', () => {
       expect(q('subst-list')).toBeNull();
       expect(q('master-not-applied')!.textContent).toContain(zhTW.apps.masterNotApplied.done);
       expect(all('master-not-applied-item')).toHaveLength(1);
+    });
+
+    it('開啟還沒做完時點背景不會關、取消也不能按：結果回來照樣顯示', async () => {
+      api.previewOpenApp.mockResolvedValue({ ...okPreview, approvalSubstitutions: two });
+      let finish!: (r: AppInfo) => void;
+      api.openApp.mockReturnValue(new Promise((resolve) => { finish = resolve; }) as never);
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      await click('open-confirm');
+      document.body.querySelector('.q-dialog__backdrop')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await click('open-cancel');
+      expect(q('open-dialog')).not.toBeNull();
+      finish({ ...app('a', 'Open'), approvalSubstitutions: two });
+      await flushPromises();
+      expect(q('open-done')).not.toBeNull();
     });
 
     it('AC-28 沒有頂替時照舊關閉並跳「已開啟」', async () => {

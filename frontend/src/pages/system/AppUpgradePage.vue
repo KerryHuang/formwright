@@ -192,9 +192,10 @@ async function apply() {
   applyErrors.value = [];
   try {
     const picked = splitSelection(selected.value, data.value.masters.map((m) => m.id));
+    // 先算好訊息：套用成功後要等清單重抓，這段時間預覽若也重抓（斷線重連、切回視窗），已是最新、回 409，data 會變成沒有
+    const message = mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion });
     const result = await applying.mutateAsync({ ...body.value, token: data.value.token, ...picked });
     confirming.value = false;
-    const message = mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion });
     // 有共用主檔的權限沒套用：先停在結果畫面列出群組與原因（同開啟積木包），看完才離開
     if (result.masterNotApplied?.length) {
       done.value = { message, warnings: result.warnings ?? [], notApplied: result.masterNotApplied };
@@ -400,7 +401,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
     </template>
 
     <!-- 不放進上面的條件裡：看結果時斷線又連上會重抓預覽、變成「已是最新」，結果要留著 -->
-    <q-dialog :model-value="!!done" @update:model-value="leave">
+    <q-dialog :model-value="!!done" persistent @update:model-value="leave">
       <q-card class="upgrade-dialog" data-testid="upgrade-done">
         <q-card-section class="text-subtitle1" data-testid="upgrade-done-message">{{ done?.message }}</q-card-section>
         <q-card-section class="q-pt-none">
