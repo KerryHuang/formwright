@@ -190,23 +190,36 @@ public partial class ReportRunner(
         }
 
         // 2. 模組 Read；匯出時資料範圍同時要符合 PrintExport（共用主檔逐動作範圍，審查必修 2）
+        // 每個模組一次執行只授權一次：帶出目標、條件檢查與格子的標題解析用同一份
+        var known = new Dictionary<long, (EffectivePermissions? Read, EffectivePermissions? Export)>();
+        async Task<(EffectivePermissions? Read, EffectivePermissions? Export)> AccessAsync(Module module, Module? parent)
+        {
+            if (known.TryGetValue(module.Id, out var hit)) return hit;
+            return known[module.Id] = o.ForExport ? await guard.AuthorizeReadAndExportAsync(parent, module, ct)
+                : ((parent is null ? await guard.AuthorizeAsync(module, PermissionAction.Read, ct) : await guard.AuthorizeDetailAsync(parent, module, PermissionAction.Read, ct)).Permissions, null);
+        }
         async Task<EffectivePermissions?> ReadableAsync(Module module, Module? parent = null)
         {
-            async Task<EffectivePermissions?> Of(PermissionAction action) => (parent is null
-                ? await guard.AuthorizeAsync(module, action, ct)
-                : await guard.AuthorizeDetailAsync(parent, module, action, ct)).Permissions;
-            var read = await Of(PermissionAction.Read);
-            if (read is null || !o.ForExport) return read;
-            return await Of(PermissionAction.PrintExport) is { } print ? read.Within(print) : null;
+            var (read, export) = await AccessAsync(module, parent);
+            return !o.ForExport || read is null ? read : export is null ? null : read.Within(export);
         }
         // 明細或子表：授權取自根表頭，逐層都要讀得到（匯出時各層都含 PrintExport）；任一層不存在、停用或讀不到回 null
         // 每個明細模組一次執行只授權一次：條件檢查、帶出目標與格子的標題解析（BuildCellsAsync）用同一份
         var chains = new Dictionary<string, DetailAccess?>();
         async Task<DetailAccess?> ReadableChainAsync(Module detail)
         {
-            if (chains.TryGetValue(detail.Key, out var known)) return known;
+            if (chains.TryGetValue(detail.Key, out var chained)) return chained;
             return chains[detail.Key] = await DetailChain.OfAsync(detail, k => ActiveModuleAsync(k, ct)) is { } chain
                 && await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent)) is { } layers ? new DetailAccess(chain, layers) : null;
+        }
+        // 格子的參照標題：明細與子表同上；一般模組匯出時同樣不超出列印匯出的範圍，完全沒有列印匯出權的目標只看讀取
+        // （DetailChain.ReadForExport，和記錄匯出、列印一致；拿它當條件的報表在下面整張擋下）
+        async Task<DetailAccess?> TitleAccessAsync(Module target)
+        {
+            if (ModuleRelations.IsDetail(target)) return await ReadableChainAsync(target);
+            var (read, export) = await AccessAsync(target, null);
+            return read is null || await DetailChain.OfAsync(target, _ => Task.FromResult<Module?>(null)) is not { } chain ? null
+                : new DetailAccess(chain, [DetailChain.ReadForExport(read, export)]);
         }
         var mainPerms = await ReadableAsync(main);
         if (mainPerms is null) return Fail(Restricted, T(ReportText.NoModuleRead));
@@ -330,10 +343,10 @@ public partial class ReportRunner(
         // 位數來源欄位只多組它的格子、不進 bound：看不到或不能用時只是不補零，不擋整張報表
         var sources = probe is null ? null : DecimalsSources(probe, bound, mainSide, childSide, targetSides, lc);
         var loaded = sources is null ? bound.Values.ToList() : [.. bound.Values.Concat(sources.Values.Where(b => !bound.ContainsKey(b.Key)))];
-        var mainCells = await BuildCellsAsync(mainSide, mainRows, loaded, ctx, ReadableChainAsync, ct);
+        var mainCells = await BuildCellsAsync(mainSide, mainRows, loaded, ctx, TitleAccessAsync, ct);
         var childCells = childSide is null
             ? new Dictionary<long, Dictionary<string, ReportCell>>()
-            : await BuildCellsAsync(childSide, childRows, loaded, ctx, ReadableChainAsync, ct);
+            : await BuildCellsAsync(childSide, childRows, loaded, ctx, TitleAccessAsync, ct);
 
         // 6. 條件先套主模組與其帶出欄位，再過濾子記錄（spec §6.2）；日期區間作用在主要日期欄位那一邊。
         // 條件是參數：列結構報表用同一份載入的資料，對每一列各組一次「報表條件加列條件」的列

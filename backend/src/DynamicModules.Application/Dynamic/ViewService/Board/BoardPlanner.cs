@@ -201,8 +201,7 @@ public sealed class BoardPlanner(
             return (rows, count, v, changed, p);
         }, ct);
         page = read;
-        var source = items.Select(r => r.SourceRow).ToList();
-        var refs = await resolver.ResolveAsync(plan.Module, plan.Perms, source, ct);
+        var refs = await resolver.ResolveAsync(plan.View, items, ct);
         var userIds = await modules.ListUserIdsAsync(ct);
         var keep = new HashSet<string>(StringComparer.Ordinal) { plan.GroupBy.Key };
         var fields = plan.Module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
@@ -225,8 +224,7 @@ public sealed class BoardPlanner(
             cards.Add(new BoardCard(trimmed, CanMove(plan, column, r.SourceRow, userIds, editable)));
         }
         // 金額位數（#532）只列卡片留下的欄位，整欄一批解
-        var amounts = await scales.AmountScalesAsync(plan.Module, [.. source.Select((r, i) =>
-            new ScaleFromResolver.AmountRow(RecordValueProcessor.Parse(r.ValuesJson), null, cards[i].Record.Values))], ct);
+        var amounts = await scales.VisibleAmountScalesAsync(plan.Module, items, i => cards[i].Record.Values, ct);
         for (var i = 0; i < cards.Count; i++)
             if (amounts[i] is { } found) cards[i] = cards[i] with { Record = cards[i].Record with { AmountScales = found } };
         var next = page * plan.PageSize < total ? $"{(page + 1).ToString(CultureInfo.InvariantCulture)}.{version}" : null;

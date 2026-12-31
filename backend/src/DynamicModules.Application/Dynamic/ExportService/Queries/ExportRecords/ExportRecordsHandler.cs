@@ -50,7 +50,7 @@ public class ExportRecordsHandler(
         var total = (await view.PageAsync(query, ct)).Total;
         if (total > options.MaxRecords)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["filter"] = [$"匯出最多 {options.MaxRecords} 筆，請加篩選條件"] });
-        var items = (await view.PageAsync(query with { Size = Math.Max(total, 1) }, ct)).Rows.Select(r => r.SourceRow).ToList();
+        var rows = (await view.PageAsync(query with { Size = Math.Max(total, 1) }, ct)).Rows;
 
         // 沒指定語系用請求語系、指定了停用或不認得的用預設語系（D4）
         var lc = requestLocale.For(request.Locale);
@@ -60,28 +60,29 @@ public class ExportRecordsHandler(
             .SelectMany(b => b.Fields.OrderBy(f => f.Sequence).ThenBy(f => f.Id))
             .Where(f => f.Status == FieldStatus.Active && perms.CanShow(f)).ToList();
         var userNames = (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, u => u.DisplayName);
-        var refs = await resolver.ResolveAsync(module, perms, items, ct);
+        // 參照標題同樣不能超出列印匯出的範圍（vg1 U4）
+        var refs = await resolver.ResolveAsync(view, rows, ct, forExport: true);
 
         var header = fields.Select(f => f.LabelI18n.Resolve(lc)).ToList();
-        var composed = await planOutputs.ForAsync(module, perms, items, ct, lc);
-        var parsed = items.Select(r => (Record: r, Values: PlanService.PlanOutputText.Visible(RecordValueProcessor.Parse(r.ValuesJson), module, perms, composed.GetValueOrDefault(r.Id)))).ToList();
+        var composed = await planOutputs.ForAsync(view, rows, ct, lc);
+        var parsed = rows.Select(r => (Record: r, Values: PlanService.PlanOutputText.Visible(new(r.VisibleValues), module, perms, composed.GetValueOrDefault(r.Id)))).ToList();
         var stamp = time.Now.ToString("yyyyMMdd-HHmm");
         // 有位數來源的金額照每筆的位數補零（#532）：CSV 只改小數位（不加千分位），xlsx 仍是數值、只設格式
         var shownKeys = new HashSet<string>(fields.Select(f => f.Key));
-        var found = await scales.AmountScalesAsync(module, parsed.Select(p =>
-            new ScaleFromResolver.AmountRow(p.Values, null, p.Values.Where(v => shownKeys.Contains(v.Key)).ToDictionary())).ToList(), ct);
+        var found = await scales.VisibleAmountScalesAsync(module, rows,
+            i => parsed[i].Values.Where(v => shownKeys.Contains(v.Key)).ToDictionary(), ct);
         var amountScales = parsed.Select((p, i) => (p.Record.Id, Scales: found[i])).ToDictionary(x => x.Id, x => x.Scales);
         int? ScaleOf(long recordId, Field f) => amountScales.GetValueOrDefault(recordId) is { } byKey && byKey.TryGetValue(f.Key, out var s) ? s : null;
 
         if (isCsv)
         {
-            var rows = parsed.Select(p => (IReadOnlyList<string>)fields.Select(f =>
+            var cRows = parsed.Select(p => (IReadOnlyList<string>)fields.Select(f =>
             {
                 var text = Text(f, p.Values, display, refs.GetValueOrDefault(p.Record.Id), userNames, ScaleOf(p.Record.Id, f));
                 // 公式注入防護套用在數字以外的所有欄位：參照標題、選項標籤等也可能來自使用者輸入
                 return FieldDisplay.IsNumericCell(f) || f.Type == FieldType.Percent ? text : CsvWriter.EscapeFormula(text);
             }).ToList());
-            return ServiceResult.Success(new ExportFile($"{module.Key}-{stamp}.csv", CsvType, CsvWriter.Write(header, rows)));
+            return ServiceResult.Success(new ExportFile($"{module.Key}-{stamp}.csv", CsvType, CsvWriter.Write(header, cRows)));
         }
 
         var xRows = parsed.Select(p => (IReadOnlyList<object>)fields.Select(f =>

@@ -58,7 +58,7 @@ public class GetRecordHandler(IRecordGate gate, IDynamicAccessGuard guard,
         Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = granted ? grant.ForReferenceTitleAsync : null;
         var frozen = !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, ct);
         var refs = referenceAccess is null
-            ? await resolver.ResolveAsync(module, p, [record], ct)
+            ? await resolver.ResolveAsync(seen.View, [seen], ct)
             : await resolver.ResolveAsync(module, p, [record], referenceAccess, ct);
         var loss = new ScopeLoss();
         var response = (await planOutputs.ApplyAsync(module, p, [record], [seen.ToResponse(refs.GetValueOrDefault(record.Id))], ct))[0]

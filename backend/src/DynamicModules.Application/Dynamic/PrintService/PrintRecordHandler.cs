@@ -60,11 +60,14 @@ public class PrintRecordHandler(
         var placeholders = PrintTemplateEngine.Placeholders(body);
         var userNames = (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, u => u.DisplayName);
 
-        var refs = await resolver.ResolveAsync(module, effective, [record], ct);
-        var headerValues = PlanService.PlanOutputText.Visible(RecordValueProcessor.Parse(record.ValuesJson), module, effective,
-            (await planOutputs.ForAsync(module, effective, [record], ct, lc)).GetValueOrDefault(record.Id));
+        // 參照標題同樣不能超出列印匯出的範圍（vg1 U4）；簽核臨時讀取照舊只看自己對目標的讀取權
+        Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ReferencesAsync(IModuleView view, IReadOnlyList<VisibleRecord> of) =>
+            resolver.ResolveAsync(view, of, ct, forExport: !granted);
+        var refs = await ReferencesAsync(header.View, [header]);
+        var headerValues = PlanService.PlanOutputText.Visible(new(header.VisibleValues), module, effective,
+            (await planOutputs.ForAsync(header.View, [header], ct, lc)).GetValueOrDefault(record.Id));
         var visible = VisibleFields(module, effective);
-        var headerScales = await ScalesAsync(module, visible, headerValues, null, ct);
+        var headerScales = await ScalesAsync(module, visible, header, null, ct);
         var titleVisible = module.TitleFieldId is not null && module.TitleFieldIds().All(id => visible.Values.Any(f => f.Id == id));
 
         // 公司名稱照一般值跳脫；Logo 先放隨機記號，最後一次淨化之後才換成 img（PlaceTrusted）
@@ -76,7 +79,7 @@ public class PrintRecordHandler(
         {
             "_logo" => brand is { HasLogoLight: true } ? logoMarker : "",
             "_siteName" => siteName,
-            "_title" => titleVisible ? record.Title : "",
+            "_title" => titleVisible ? header.Title ?? "" : "",
             "_printedAt" => time.Now.ToString("yyyy-MM-dd HH:mm"),
             _ => ValueOf(visible, key, headerValues, refs.GetValueOrDefault(record.Id), display, userNames, headerScales),
         };
@@ -101,15 +104,15 @@ public class PrintRecordHandler(
             var view = holder.Child(loop.Module, loop.Perms);
             var found = await view.ByParentsAsync([holderId], ct);
             loss.Note(found.AnyOutside);
-            var rows = found.Rows.Select(x => x.Row.SourceRow).ToList();
-            var rowRefs = await resolver.ResolveAsync(loop.Module, loop.Perms, rows, ct);
-            var composed = await planOutputs.ForAsync(loop.Module, loop.Perms, rows, ct, lc);
+            var rows = found.Rows.Select(x => x.Row).ToList();
+            var rowRefs = await ReferencesAsync(view, rows);
+            var composed = await planOutputs.ForAsync(view, rows, ct, lc);
             var result = new List<PrintRow>();
             foreach (var r in rows)
             {
-                var values = PlanService.PlanOutputText.Visible(RecordValueProcessor.Parse(r.ValuesJson), loop.Module, loop.Perms, composed.GetValueOrDefault(r.Id));
+                var values = PlanService.PlanOutputText.Visible(new(r.VisibleValues), loop.Module, loop.Perms, composed.GetValueOrDefault(r.Id));
                 var shown = rowRefs.GetValueOrDefault(r.Id);
-                var scales = await ScalesAsync(loop.Module, loop.Visible, values, headerValues, ct);
+                var scales = await ScalesAsync(loop.Module, loop.Visible, r, header, ct);
                 var children = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
                 // 公司名稱與 Logo 是全站的值，放在迴圈裡每一列都一樣
                 foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, [], view);
@@ -165,12 +168,12 @@ public class PrintRecordHandler(
 
     /// <summary>金額欄位的位數來源（ScaleFrom，例如單據幣別的金額位數）：解析不到的欄位沿用欄位自己的位數。</summary>
     private async Task<Dictionary<string, int>?> ScalesAsync(
-        Module module, Dictionary<string, Field> visible, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> row,
-        IReadOnlyDictionary<string, System.Text.Json.JsonElement?>? header, CancellationToken ct)
+        Module module, Dictionary<string, Field> visible, VisibleRecord row, VisibleRecord? header, CancellationToken ct)
     {
         Dictionary<string, int>? result = null;
+        var (rowInputs, headerInputs) = (row.ScaleInputs(module), header?.ScaleInputs(module));
         foreach (var field in visible.Values.Where(f => f.Config.ScaleFrom is not null))
-            if (await scaleFrom.ResolveAsync(module, field, row, header, ct) is { } resolved) (result ??= [])[field.Key] = resolved.Scale;
+            if (await scaleFrom.ResolveAsync(module, field, rowInputs, headerInputs, ct) is { } resolved) (result ??= [])[field.Key] = resolved.Scale;
         return result;
     }
 

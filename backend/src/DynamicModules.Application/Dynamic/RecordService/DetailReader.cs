@@ -67,7 +67,7 @@ public class DetailReader(IModuleRepository modules, IDynamicAccessGuard guard, 
             var seen = found.Rows.Select(x => x.Row).ToList();
             var rows = seen.Select(x => x.SourceRow).ToList();
             var refs = level.ReferenceAccess is null
-                ? await resolver.ResolveAsync(child, p, rows, ct)
+                ? await resolver.ResolveAsync(view, seen, ct)
                 : await resolver.ResolveAsync(child, p, rows, level.ReferenceAccess, ct);
             var manual = await ManualTraceFieldsAsync(child, p, rows,
                 r => level.StateLocked || parent.Workflow?.IsLocked(parentValues[owners[r.Id]]) == true, ct);

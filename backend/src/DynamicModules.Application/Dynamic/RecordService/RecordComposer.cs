@@ -18,17 +18,17 @@ public class RecordComposer(ReferenceResolver resolver, DueMarks dueMarks, PlanO
     {
         if (rows.Count == 0) return [];
         if (rows.Any(r => r.View != view)) throw new InvalidOperationException("記錄不是從這個視圖讀的");
-        var (module, perms, source) = (view.Module, rows[0].Perms, rows.Select(r => r.SourceRow).ToList());
-        var refs = await resolver.ResolveAsync(module, perms, source, ct);
+        var (module, perms) = (view.Module, rows[0].Perms);
+        var refs = await resolver.ResolveAsync(view, rows, ct);
         IReadOnlyList<DynamicRecordResponse> responses = rows.Select(r => r.ToResponse(refs.GetValueOrDefault(r.Id))).ToList();
         if (marks)
         {
+            var source = rows.Select(r => r.SourceRow).ToList();
             var due = await dueMarks.ForAsync(module, source, perms.HiddenFieldIds, ct);
             responses = await planOutputs.ApplyAsync(module, perms, source, responses.Select(r => r with { DueState = due.GetValueOrDefault(r.Id) }).ToList(), ct);
         }
         // 位數依保存值解（位數來源欄位看不到也照解，位數不是機密），只列回應裡有值的欄位
-        var amounts = await scales.AmountScalesAsync(module,
-            [.. source.Select((r, i) => new ScaleFromResolver.AmountRow(RecordValueProcessor.Parse(r.ValuesJson), null, responses[i].Values))], ct);
+        var amounts = await scales.VisibleAmountScalesAsync(module, rows, i => responses[i].Values, ct);
         return responses.Select((r, i) => amounts[i] is { } found ? r with { AmountScales = found } : r).ToList();
     }
 }
