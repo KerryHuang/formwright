@@ -117,7 +117,7 @@ git grep -nE "<模式>" -- backend/src/DynamicModules.Application backend/src/Dy
 |---|---|
 | `GetLightRecordsHandler`、`GetPagedRecordsHandler`、`ExportRecordsHandler`、`BoardPlanner` | 入口擋明細模組（`RecordQueryBuilder` 只有後三者呼叫） |
 | `RelatedTabs`（`GetRelatedPaged`） | 入口擋明細模組 |
-| `ImportPlanner` | 匯入模組本身擋明細；參照目標規則上不能是明細 |
+| `ImportPlanner` | 匯入模組本身擋明細；但用標題找參照時，明細追溯與手選來源明細的目標就是明細，要修（原先誤判為不會遇到） |
 | `LookupReader` | 會遇到明細模組，要修 |
 | `DefaultChainFill` | 直接授權、沒有擋明細，要修 |
 | `ReportRunner` 系列 | 票上沒列，會遇到明細模組，要修 |

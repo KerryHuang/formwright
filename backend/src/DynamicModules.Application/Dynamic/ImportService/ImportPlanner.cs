@@ -177,14 +177,15 @@ public class ImportPlanner(
         // 讀者對目標模組沒有 Read 或看不到標題：每個標題都當作找不到，不洩漏資料
         var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
         if (!targetModule.IsWritable()) return map;
-        var access = await guard.AuthorizeAsync(targetModule, PermissionAction.Read, ct);
-        if (access.Permissions is not { } perms || !targetModule.TitleVisibleTo(perms)) return map;
+        // 目標可以是明細或子表（明細追溯、手選來源明細）：照根表頭授權，列要逐層連回未刪除的根表頭（#547）
+        if (await Common.Security.DetailChain.AuthorizedAsync(targetModule, modules, guard, PermissionAction.Read, ct) is not { } access
+            || !targetModule.TitleVisibleTo(access.Perms)) return map;
         foreach (var title in titles)
         {
             var keys = new List<string>();
             for (var page = 1; ; page++)
             {
-                var (items, total) = await records.QueryLightAsync(targetModule.Id, title, perms.HeaderScope(targetModule), page, LookupPageSize, ct);
+                var (items, total) = await records.QueryLightAsync(targetModule.Id, title, access.Rows, page, LookupPageSize, ct);
                 keys.AddRange(items.Where(i => i.Title == title).Select(i => i.Id.ToString()));
                 if (items.Count == 0 || page * LookupPageSize >= total) break;
             }

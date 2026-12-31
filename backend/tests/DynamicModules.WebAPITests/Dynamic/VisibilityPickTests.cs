@@ -267,6 +267,21 @@ public sealed class VisibilityPickTests(TestApp app) : IClassFixture<TestApp>
         (await PickAsync(_keeper, r, "create")).StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
+    /// <summary>匯入用標題找來源明細：列要連回讀者範圍內、未刪除的表頭，否則和找不到一樣（#547）。</summary>
+    [Fact]
+    public async Task Import_LineTitle_ResolvesOnlyThroughReadableLiveHeader_547()
+    {
+        var r = await SetupAsync("where", hide: false);
+        (await PickAsync(_keeper, r, "import")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        VisibilityTestKit.OwnOnly(app, r.Src, Warehouse);
+        (await VisibilityTestKit.OutcomeAsync(await PickAsync(_keeper, r, "import"))).Should().StartWith("400").And.Contain("找不到「零件」", "表頭在範圍外");
+        (await PickAsync(_admin, r, "import")).StatusCode.Should().Be(HttpStatusCode.OK, "對照：範圍不限的人照常");
+
+        Db(db => db.Set<Record>().Single(x => x.Id == r.SrcId).DeleteFlag = true);
+        (await VisibilityTestKit.OutcomeAsync(await PickAsync(_admin, r, "import"))).Should().StartWith("400").And.Contain("找不到「零件」", "表頭已刪除");
+    }
+
     [Theory]
     [MemberData(nameof(Conditions))]
     public async Task VG34_UnchangedPick_IsNotRechecked_ButClaimedPreviousIs(string kase)
