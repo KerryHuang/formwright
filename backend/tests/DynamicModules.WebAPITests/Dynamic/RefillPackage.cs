@@ -14,6 +14,7 @@ internal static class RefillPackage
 {
     public const string Id = "test-refill", PlanKey = "test-refill.top-up";
     public const string Thing = "trf-thing", Move = "trf-move", Ask = "trf-ask", AskLine = "trf-ask-line", Run = "trf-run", RunLine = "trf-run-line";
+    public const string Batch = "trf-batch", Recipe = "trf-recipe", RecipeLine = "trf-recipe-line", Need = "trf-need";
     public const string Coming = "trf-coming", Unit = "trf-unit", Pack = "trf-pack";
     public static readonly string[] Headers = [Thing, Move, Ask, Run];
 
@@ -114,6 +115,59 @@ internal static class RefillPackage
     {
         FieldsOf(p, "thing").Add(JsonNode.Parse(Field("until", "date", "到期日")));
         p["plans"]![0]!["subject"]!["where"] = JsonNode.Parse("""{ "field": "thing.until", "op": "beforeToday" }""");
+    }
+
+    /// <summary>換成淨需求計畫（s4p5）：需用單是需求，自配的照配方展開、各開一張配製單，其他的合成一張申請單；重跑回收沒人動過的。</summary>
+    public static void WithNet(JsonNode p)
+    {
+        p["formatVersion"] = 43;
+        var modules = p["modules"]!.AsArray();
+        foreach (var module in new[]
+                 {
+                     Module("need", Need, "需用單", "note", Field("thing", "reference", "耗材", To("thing", ", \"required\": true, \"isFilterable\": true")),
+                         Field("qty", "decimal", "數量", "{ \"scale\": 3, \"required\": true, \"isFilterable\": true }"),
+                         Field("state", "enum", "進度", "{ \"required\": true }", Option("open", "未用") + "," + Option("done", "已用")), Field("on", "date", "使用日"), Field("note", "text", "說明")),
+                     Module("batch", Batch, "配製單", "no", Field("no", "autonumber", "單號", "{ \"format\": \"B-{0000}\" }"), Field("thing", "reference", "耗材", To("thing")),
+                         Field("qty", "decimal", "數量", "{ \"scale\": 3 }"), Field("on", "date", "需要日"), Field("note", "text", "說明")),
+                     Module("recipe", Recipe, "配方", "note", Field("thing", "reference", "耗材", To("thing", ", \"required\": true")), Field("base", "decimal", "配製量", "{ \"scale\": 3, \"required\": true }"),
+                         Field("from", "date", "生效日", "{ \"required\": true }"), Field("state", "enum", "配方狀態", "{ \"required\": true }", Option("active", "生效") + "," + Option("old", "失效")), Field("note", "text", "說明")),
+                     Module("recipe-line", RecipeLine, "配方明細", "note", Field("recipe", "reference", "配方", To("recipe", ", \"relation\": \"detail\"")), Field("part", "reference", "成分", To("thing")),
+                         Field("qty", "decimal", "用量", "{ \"scale\": 3, \"required\": true }"), Field("note", "text", "說明"))
+                 }) modules.Add(JsonNode.Parse(module));
+        FieldsOf(p, "thing").Add(JsonNode.Parse(Field("own", "boolean", "自配")));
+        foreach (var f in new[] { Field("level", "integer", "層", Ro), Field("need", "decimal", "總需求", Dec), Field("net", "decimal", "淨需求", Dec), Field("on", "date", "需求日", Ro) }) FieldsOf(p, "run-line").Add(JsonNode.Parse(f));
+        FieldsOf(p, "run").Add(JsonNode.Parse(Field("recycled", "integer", "回收數", Ro)));
+        var notes = FieldsOf(p, "run-line").Single(f => (string?)f!["code"] == "notes")!["options"]!.AsArray();
+        foreach (var (code, label) in new[] { ("n1", "沒有配方"), ("n2", "沒有日期"), ("n3", "已逾期"), ("n4", "上層不完整") }) notes.Add(JsonNode.Parse(Option(code, label)));
+
+        p["structures"] = JsonNode.Parse("""
+            [ { "code": "recipe", "module": "recipe", "output": "recipe.thing", "base": "recipe.base", "date": "recipe.from", "status": { "field": "recipe.state", "active": ["active"] },
+                "lines": "recipe-line", "component": "recipe-line.part", "qty": "recipe-line.qty" } ]
+            """);
+        var plan = p["plans"]![0]!.AsObject();
+        foreach (var key in new[] { "threshold", "schedule" }) plan.Remove(key);
+        const string own = """{ "field": "thing.own", "op": "eq", "value": true }""";
+        plan["kind"] = "net";
+        plan["recycle"] = true;
+        plan["supply"]![0]!["measure"] = "onHand";
+        plan["demand"] = JsonNode.Parse("""[ { "code": "need", "module": "need", "subject": "need.thing", "qty": "need.qty", "headerStates": ["open"], "date": ["need.on"] } ]""");
+        plan["explode"] = JsonNode.Parse($$"""{ "structure": "recipe", "when": {{own}} }""");
+        plan["outputs"]![0]!.AsObject().Remove("set");   // 淨需求的日期是每個對象自己的，彙總成一張的表頭沒有日期可帶
+        plan["otherwise"] = JsonNode.Parse("""[ { "result": "other" } ]""");
+        plan["outputs"]!.AsArray().Insert(0, JsonNode.Parse($$"""
+            { "code": "batch", "when": {{own}}, "target": "batch", "per": "subject",
+              "set": [ { "to": "batch.thing", "from": "$subject" }, { "to": "batch.qty", "from": "$qty" }, { "to": "batch.on", "from": "$date" } ] }
+            """));
+        var log = plan["runLog"]!;
+        log["rows"] = "demand";
+        log["header"]!.AsObject().Remove("below");
+        log["header"]!["recycled"] = "run.recycled";
+        var columns = log["columns"]!.AsObject();
+        columns.Remove("threshold");
+        foreach (var (key, field) in new[] { ("level", "level"), ("demand", "need"), ("net", "net"), ("date", "on") }) columns[key] = $"run-line.{field}";
+        FieldsOf(p, "run-line").Single(f => (string?)f!["code"] == "result")!["options"]!.AsArray().Add(JsonNode.Parse(Option("other", "不處理")));
+        log["results"]!["other"] = "other";
+        foreach (var (key, code) in new[] { ("noStructure", "n1"), ("noDate", "n2"), ("overdue", "n3"), ("upstreamIncomplete", "n4") }) log["results"]![key] = code;
     }
 
     public static async Task OpenAsync(HttpClient admin, Action<JsonNode>? change = null)

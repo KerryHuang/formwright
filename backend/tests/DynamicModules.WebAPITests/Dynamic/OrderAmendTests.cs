@@ -433,6 +433,12 @@ public class OrderAmendTests : OrderWorkorderKit
                          .Select(f => f!["value"]).OfType<JsonArray>())
                 foreach (var v in value.Where(v => (string?)v == "opt_changing").ToList()) value.Remove(v);
             File.WriteAllText(path, p.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            // 生產的 MRP 也算變更中的訂單（s4p5），銷售沒有這個狀態時目錄本來就載不進來，一併拿掉
+            var productionPath = Path.Combine(dir, "production.app.json");
+            var production = JsonNode.Parse(File.ReadAllText(productionPath))!;
+            var counted = production["plans"]![0]!["demand"]!.AsArray().Single(d => (string?)d!["code"] == "orders")!["headerStates"]!.AsArray();
+            counted.Remove(counted.Single(x => (string?)x == "changing"));
+            File.WriteAllText(productionPath, production.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             var catalog = AppCatalog.Load(dir);
 
             using var app = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };

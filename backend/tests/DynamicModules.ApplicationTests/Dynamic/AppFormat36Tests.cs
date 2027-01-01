@@ -37,7 +37,7 @@ public class AppFormat36Tests
     public void Builtin_purchase_passes_at_current_format()
     {
         var p = Purchase();
-        ((int)p["formatVersion"]!).Should().Be(AppPackageValidator.PlanFormatVersion);   // s4p4 安全庫存補貨升到 41；36 是 s4p1
+        ((int)p["formatVersion"]!).Should().Be(43);   // s4p5 替夥伴的 MRP 加請購產出升到 43；s4p4 安全庫存補貨 41；36 是 s4p1
         Errors(p).Should().BeEmpty();
         Evaluator.Evaluate(p).IsValid.Should().BeTrue();
         var lines = PrToPo(p)["lines"]!;

@@ -16,7 +16,8 @@ public abstract partial class PlanReorderTests
     // ---- 內建目錄的變體 ----
 
     /// <summary>複製一份內建目錄，換掉採購套件，載入後刪掉暫存夾。</summary>
-    private static AppCatalog CatalogWith(Func<string, string> purchase)
+    /// <summary><paramref name="previousProduction"/>：現行的生產引用採購 3.5.0 的欄位與整合（s4p5），倒回舊版採購時生產一起換成前一版。</summary>
+    private static AppCatalog CatalogWith(Func<string, string> purchase, bool previousProduction = false)
     {
         var dir = Path.Combine(Path.GetTempPath(), $"dm-plan-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
@@ -25,6 +26,7 @@ public abstract partial class PlanReorderTests
             foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json")) File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
             var path = Path.Combine(dir, "purchase.app.json");
             File.WriteAllText(path, purchase(File.ReadAllText(path)));
+            if (previousProduction) File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "production-3.4.0.json"), Path.Combine(dir, "production.app.json"), true);
             return AppCatalog.Load(dir);
         }
         finally { Directory.Delete(dir, true); }
@@ -109,7 +111,7 @@ public abstract partial class PlanReorderTests
             await TickAsync();
             (await ListAsync(Run)).Should().ContainSingle();
 
-            Restart("3.4.1", p => p["plans"]![0]!["name"]!["zh-TW"] = "低庫存補貨");
+            Restart("3.5.1", p => p["plans"]![0]!["name"]!["zh-TW"] = "低庫存補貨");
             await UpgradeAsync();
             var s = await SettingAsync();
             (s.GetProperty("name").GetString(), s.GetProperty("active").GetBoolean(), s.GetProperty("time").GetString(), s.GetProperty("runAsUserId").GetString(), s.GetProperty("closedByChange").GetBoolean())
@@ -123,7 +125,7 @@ public abstract partial class PlanReorderTests
                 .Should().Be(("belowMin", "reorder-run.note", 1));
 
             void MoreOutput(JsonNode p) => p["plans"]![0]!["outputs"]![0]!["lineSet"]!.AsArray().Add(JsonNode.Parse("""{ "to": "pr-line.note", "from": "item/item.name" }"""));
-            Restart("3.4.2", MoreOutput);
+            Restart("3.5.2", MoreOutput);
             await UpgradeAsync();
             s = await SettingAsync();
             (s.GetProperty("active").GetBoolean(), s.GetProperty("time").GetString(), s.GetProperty("runAsUserId").GetString(), s.GetProperty("closedByChange").GetBoolean())
@@ -140,9 +142,9 @@ public abstract partial class PlanReorderTests
             // 已有紀錄：改指備註、改指產出單號、拿掉計畫都擋下
             foreach (var (version, change) in new (string, Action<JsonNode>)[]
                      {
-                         ("3.4.3", p => { MoreOutput(p); FieldsOf(p, "reorder-run").Add(NewField("note2", "textarea", "新備註")); p["plans"]![0]!["runLog"]!["note"] = "reorder-run.note2"; }),
-                         ("3.4.4", p => { MoreOutput(p); FieldsOf(p, "reorder-run").Add(NewField("nos2", "textarea", "新單號", "{ \"readOnly\": true }")); p["plans"]![0]!["runLog"]!["header"]!["outputs"] = "reorder-run.nos2"; }),
-                         ("3.4.5", p => p.AsObject().Remove("plans")),
+                         ("3.5.3", p => { MoreOutput(p); FieldsOf(p, "reorder-run").Add(NewField("note2", "textarea", "新備註")); p["plans"]![0]!["runLog"]!["note"] = "reorder-run.note2"; }),
+                         ("3.5.4", p => { MoreOutput(p); FieldsOf(p, "reorder-run").Add(NewField("nos2", "textarea", "新單號", "{ \"readOnly\": true }")); p["plans"]![0]!["runLog"]!["header"]!["outputs"] = "reorder-run.nos2"; }),
+                         ("3.5.5", p => p.AsObject().Remove("plans")),
                      })
             {
                 Restart(version, change);
@@ -180,14 +182,14 @@ public abstract partial class PlanReorderTests
                          ("同代碼換成現有量", p => Supply(p)[0]!["measure"] = "onHand"),
                      })
             {
-                Restart($"3.4.{++n}", change);
+                Restart($"3.5.{++n}", change);
                 var preview = await PreviewAsync();
                 preview.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("code").GetString()).Should().Contain("planRunLog", what);
                 var forced = await Admin.PostAsJsonAsync($"{Base}/apps/purchase/upgrade", new { token = preview.GetProperty("token").GetString(), items = Array.Empty<string>() });
                 forced.IsSuccessStatusCode.Should().BeFalse(what + "：不看預覽直接套用也要擋");
             }
 
-            Restart("3.4.9", p =>
+            Restart("3.5.9", p =>
             {
                 Column(p, "openPr2", "草稿請購量");
                 var extra = Supply(p)[2]!.DeepClone();
@@ -215,17 +217,17 @@ public abstract partial class PlanReorderTests
             Action<JsonNode> Drop(int count) => p => { for (var i = 0; i < count; i++) p["plans"]![0]!["outputs"]![0]!["lineSet"]!.AsArray().RemoveAt(4 - i); };
 
             (await VersionAsync()).Should().BeNull();
-            Restart("3.4.1", Drop(1));
+            Restart("3.5.1", Drop(1));
             await UpgradeAsync();
             (await PutAsync(null)).StatusCode.Should().Be(HttpStatusCode.Conflict, "從沒設定過");
             await ScheduleAsync(Buyer, "07:30");
             await ScheduleAsync(Buyer, "07:30", active: false);
 
             var old = await VersionAsync();
-            Restart("3.4.2", p => { Drop(1)(p); p["plans"]![0]!["name"]!["zh-TW"] = "低庫存補貨"; });
+            Restart("3.5.2", p => { Drop(1)(p); p["plans"]![0]!["name"]!["zh-TW"] = "低庫存補貨"; });
             await UpgradeAsync();
             (await VersionAsync()).Should().Be(old, "只改名稱");
-            Restart("3.4.3", Drop(2));
+            Restart("3.5.3", Drop(2));
             await UpgradeAsync();
             (await PutAsync(old)).StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await SettingAsync()).GetProperty("active").GetBoolean().Should().BeFalse();
@@ -248,10 +250,10 @@ public abstract partial class PlanReorderTests
             var old = await VersionAsync();
             old.Should().Be(configured ? old : null);
 
-            Restart("3.4.1", p => p.AsObject().Remove("plans"));
+            Restart("3.5.1", p => p.AsObject().Remove("plans"));
             await UpgradeAsync();
             (await PutAsync(old)).IsSuccessStatusCode.Should().BeFalse("計畫不在了");
-            Restart("3.4.2", p =>
+            Restart("3.5.2", p =>
             {
                 static JsonNode Renamed(JsonNode n) => JsonNode.Parse(n.ToJsonString().Replace("reorder-run", "reorder-run2", StringComparison.Ordinal).Replace("reorder-line", "reorder-line2", StringComparison.Ordinal))!;
                 foreach (var m in p["modules"]!.AsArray().Where(m => (string?)m!["code"] is "reorder-run" or "reorder-line").ToList()) p["modules"]!.AsArray().Add(Renamed(m!));
@@ -277,9 +279,9 @@ public abstract partial class PlanReorderTests
                 plan["supply"]!.AsArray().Add(extra);
                 plan["runLog"]!["columns"]!["supply"]!["open-pr2"] = "reorder-line.spare";
             }
-            Restart("3.4.1", Column);
+            Restart("3.5.1", Column);
             await UpgradeAsync();
-            Restart("3.4.2", p => { Column(p); Source(p); });
+            Restart("3.5.2", p => { Column(p); Source(p); });
             var preview = await PreviewAsync();
             var blocker = preview.GetProperty("blockers").EnumerateArray().Should().ContainSingle(b => b.GetProperty("code").GetString() == "planMaskField").Subject;
             blocker.GetProperty("detail").GetString().Should().Contain("備用量");
@@ -329,7 +331,7 @@ public abstract partial class PlanReorderTests
                 .Should().BeEquivalentTo([(own[0], "item/item"), (own[1], "item/item")]);
             (await (await Admin.GetAsync($"{Base}/apps/item/export")).Content.ReadAsStringAsync()).Should().NotContain("pur-item-reorder", "別人掛上來的檢查不屬於主檔，也不必警告");
 
-            Restart("3.4.1", p => p["plans"]![0]!["name"]!["zh-TW"] = "低庫存補貨");
+            Restart("3.5.1", p => p["plans"]![0]!["name"]!["zh-TW"] = "低庫存補貨");
             (await PreviewAsync()).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().NotContain(id => id!.StartsWith("check:"));
 
             // 客戶自己的檢查，引用採購貢獻的欄位
@@ -366,7 +368,7 @@ public abstract partial class PlanReorderTests
             async Task<List<string?>> KeysOfAsync() => (await JsonOf(await Admin.GetAsync($"{Base}/checks"))).EnumerateArray().Select(c => c.GetProperty("key").GetString()).Order().ToList();
             var before = await KeysOfAsync();
 
-            Restart("3.4.1", p =>
+            Restart("3.5.1", p =>
             {
                 var check = p["checks"]![0]!.DeepClone();
                 check["code"] = code;
@@ -407,7 +409,7 @@ public abstract partial class PlanReorderTests
     [Trait("Category", "Postgres")]
     public sealed class UpgradeFrom330 : PlanReorderTests
     {
-        public UpgradeFrom330() : base(Use(CatalogWith(_ => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "apps-prev", "purchase-3.3.0.json"))))) { }
+        public UpgradeFrom330() : base(Use(CatalogWith(_ => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "apps-prev", "purchase-3.3.0.json")), previousProduction: true))) { }
 
         /// <summary>T-P52 第 5 步：已確認、已進貨 40 的舊採購單，升版加上未進量後已補算，補貨照常計入。</summary>
         [Fact]

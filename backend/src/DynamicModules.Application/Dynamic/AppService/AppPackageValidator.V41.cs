@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.PlanService;
 using DynamicModules.Application.Dynamic.TemplateService;
@@ -27,7 +28,7 @@ public static partial class AppPackageValidator
     /// <summary>一個符號解析出的欄位：所在模組符號、欄位；主檔不在目錄（只能檢查前綴）時 Field 是 null。</summary>
     private readonly record struct PlanField(string Module, TemplateField? Field);
 
-    private static void Format41Structure(AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope, List<string> errors)
+    private static void Format41Structure(AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope, List<string> errors, Dictionary<string, MessageRef> refs)
     {
         if (p.Plans is not { } plans) return;
         // 主檔沒有自己的流程與整合，範本開啟後不再更新，都承載不了計畫（執行紀錄、履約來源要靠升版基準核對）
@@ -43,14 +44,15 @@ public static partial class AppPackageValidator
             CheckAllLocales(plan.Name, $"{at}.name", errors, p.FormatVersion);
             if (plan.Action is not null) CheckAllLocales(plan.Action, $"{at}.action", errors, p.FormatVersion);
             if (plan.Hint is not null) CheckAllLocales(plan.Hint, $"{at}.hint", errors, p.FormatVersion);
-            if (plan.Kind != PlanKinds.Reorder) errors.Add($"{at}.kind: 只能是 {PlanKinds.Reorder}");
+            if (plan.Kind != PlanKinds.Reorder && !(plan.Kind == PlanKinds.Net && p.FormatVersion >= NetPlanFormatVersion))
+                errors.Add($"{at}.kind: 只能是 {PlanKinds.Reorder}{(p.FormatVersion >= NetPlanFormatVersion ? $" 或 {PlanKinds.Net}" : "")}");
             if (plan.Subject?.Module is null || plan.RunLog?.Header is null || plan.RunLog.Columns is null || plan.RunLog.Results is null
                 || plan.RunLog.Module is null || plan.RunLog.Lines is null || plan.RunLog.Columns.Supply is null)
             {
                 errors.Add($"{at}: 要有 subject.module 與 runLog 的 module、lines、header、columns、results");
                 continue;
             }
-            new PlanChecker(p, fields, scope, plan, at, errors).Run();
+            new PlanChecker(p, fields, scope, plan, at, errors, refs).Run();
             foreach (var m in new[] { plan.RunLog.Module, plan.RunLog.Lines })
                 if (!logModules.Add(m)) errors.Add($"{at}.runLog: 模組 {m} 已經是別的計畫的執行紀錄");
         }
@@ -67,8 +69,9 @@ public static partial class AppPackageValidator
             errors.Add($"{at}: 缺少語系 {string.Join("、", missing)}");
     }
 
-    private sealed class PlanChecker(
-        AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope, AppPlan plan, string at, List<string> errors)
+    /// <summary>淨需求計畫與夥伴產出（格式 43）的規則在 AppPackageValidator.V43.cs。</summary>
+    private sealed partial class PlanChecker(
+        AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope, AppPlan plan, string at, List<string> errors, Dictionary<string, MessageRef> refs)
     {
         private readonly Dictionary<string, string> parents = TemplateInstantiator.DetailParentsOf(AppPackageAdapter.ToTemplate(p));
         private readonly HashSet<string> own = p.Modules.Select(m => m.Code).ToHashSet(StringComparer.Ordinal);
@@ -79,9 +82,12 @@ public static partial class AppPackageValidator
         {
             if (!ModuleExists(Subject, "subject.module")) return;
             Condition(plan.Subject.Where, "subject.where");
-            Numeric(OnSubject(plan.Threshold, "threshold"), "threshold");
+            Kind();
+            if (!Net) Numeric(OnSubject(plan.Threshold, "threshold"), "threshold");
             if (plan.Lot is not null) Numeric(OnSubject(plan.Lot, "lot"), "lot");
-            Sources();
+            Sources(plan.Supply, "supply");
+            Rows();
+            if (Net) Sources(plan.Demand ?? [], "demand");
             Outputs();
             if (own.Contains(Log.Module) && !parents.ContainsKey(Log.Module) && parents.GetValueOrDefault(Log.Lines) == Log.Module) RunLog();
             else errors.Add($"{at}.runLog: module 要是本積木包的非明細模組、lines 要是它的明細模組");
@@ -147,7 +153,7 @@ public static partial class AppPackageValidator
         private static bool Flag(TemplateField f, string key) =>
             f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
 
-        private static string? TargetOf(TemplateField f) =>
+        internal static string? TargetOf(TemplateField f) =>
             f.Type == FieldType.Reference && ConfigObject(f.Config, "refTarget") is { } t && ConfigString(t, "kind") == ReferenceTarget.ModuleKind
                 ? ConfigString(t, "app") is { } app ? $"{app}/{ConfigString(t, "key")}" : ConfigString(t, "key") : null;
 
@@ -179,18 +185,20 @@ public static partial class AppPackageValidator
 
         // ---- 來源 ----
 
-        private void Sources()
+        private void Sources(List<AppPlanSource> sources, string list)
         {
-            if (plan.Supply.Count is 0 or > MaxPlanSources) errors.Add($"{at}.supply: 要 1 到 {MaxPlanSources} 個");
+            if (sources.Count is 0 or > MaxPlanSources) errors.Add($"{at}.{list}: 要 1 到 {MaxPlanSources} 個");
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var s in plan.Supply)
+            foreach (var s in sources)
             {
-                var key = $"supply[{s.Code}]";
+                var key = $"{list}[{s.Code}]";
                 if (!CodePattern().IsMatch(s.Code ?? "") || !seen.Add(s.Code!)) errors.Add($"{at}.{key}.code: 代號格式不對或重複");
                 var integration = s.Integration is null ? null : p.Integrations.FirstOrDefault(g => g.Code == s.Integration);
                 if (s.Integration is not null && integration is null) errors.Add($"{at}.{key}.integration: 沒有整合 {s.Integration}");
+                DatesAndOrigins(s, key, list == "demand");
                 if (s.Balance is not null)
                 {
+                    if (list == "demand") Keyed(errors, refs, MessageText.PlanKeyWrongKind, $"{at}.{key}.balance", "supply");
                     if (s.Module is not null || s.Subject is not null || s.Qty is not null || s.HeaderStates is not null)
                         errors.Add($"{at}.{key}: balance 不能和 module、subject、qty、headerStates 一起寫");
                     if (s.Measure is not (PlanMeasures.OnHand or PlanMeasures.Available)) errors.Add($"{at}.{key}.measure: 要是 {PlanMeasures.OnHand} 或 {PlanMeasures.Available}");
@@ -204,6 +212,7 @@ public static partial class AppPackageValidator
                     continue;
                 }
                 if (s.Measure is not null) errors.Add($"{at}.{key}.measure: 只能和 balance 一起寫");
+                if (PartnerSource(s, key, integration)) continue;
                 if (s.Module is null || !own.Contains(s.Module)) { errors.Add($"{at}.{key}.module: 要是本積木包的模組"); continue; }
                 RefersTo(On(s.Subject, s.Module, $"{key}.subject"), Subject, $"{key}.subject");
                 var qty = On(s.Qty, s.Module, $"{key}.qty");
@@ -216,7 +225,15 @@ public static partial class AppPackageValidator
                 if (holders.Count != 1 || states.Distinct(StringComparer.Ordinal).Count() != states.Count)
                     errors.Add($"{at}.{key}.headerStates: 要是 {header} 同一個下拉欄位的選項代號、不重複");
             }
-            if (Log.Rows != PlanRows.BelowMin) errors.Add($"{at}.runLog.rows: 只能是 {PlanRows.BelowMin}");
+        }
+
+        private void Rows()
+        {
+            if (Net)
+            {
+                if (Log.Rows != PlanRows.Demand) errors.Add($"{at}.runLog.rows: 只能是 {PlanRows.Demand}");
+            }
+            else if (Log.Rows != PlanRows.BelowMin) errors.Add($"{at}.runLog.rows: 只能是 {PlanRows.BelowMin}");
             else if (plan.Supply.All(s => s.Balance is null)) errors.Add($"{at}.runLog.rows: {PlanRows.BelowMin} 要有一個餘額來源");
         }
 
@@ -231,34 +248,41 @@ public static partial class AppPackageValidator
                 var key = $"outputs[{o.Code}]";
                 if (!CodePattern().IsMatch(o.Code ?? "") || !seen.Add(o.Code!)) errors.Add($"{at}.{key}.code: 代號格式不對或重複");
                 Condition(o.When, $"{key}.when");
-                if (o.Per != PlanOutputs.PerRun) errors.Add($"{at}.{key}.per: 只能是 {PlanOutputs.PerRun}");
-                if (o.Overflow is not (null or PlanOutputs.Split)) errors.Add($"{at}.{key}.overflow: 只能是 {PlanOutputs.Split}");
-                if (o.OrderBy is not null) OnSubject(o.OrderBy, $"{key}.orderBy");
-                if (!own.Contains(o.Target ?? "") || parents.GetValueOrDefault(o.Lines ?? "") != o.Target)
-                {
-                    errors.Add($"{at}.{key}: target 要是本積木包的模組、lines 要是它的明細模組");
-                    continue;
-                }
-                if (o.Target == Log.Module) errors.Add($"{at}.{key}.target: 不能是執行紀錄");
-                Sets(o.Set ?? [], o.Target!, $"{key}.set", o, header: true);
-                Sets(o.LineSet, o.Lines!, $"{key}.lineSet", o, header: false);
-                if (o.LineSet.Count(s => s.From == PlanValues.Subject) != 1 || o.LineSet.Count(s => s.From == PlanValues.Qty) != 1)
-                    errors.Add($"{at}.{key}.lineSet: 要帶 {PlanValues.Subject} 與 {PlanValues.Qty} 各一次");
-                if (o.Unit is not { } unit) continue;
-                if (o.LineSet.Count(s => s.From == PlanValues.Unit) != 1) errors.Add($"{at}.{key}.lineSet: 有 unit 時要帶 {PlanValues.Unit} 一次");
-                Unit(unit, $"{key}.unit");
+                if (o.Plan is not null) Keyed(errors, refs, MessageText.PlanKeyWrongKind, $"{at}.{key}.plan", "planOutputs");
+                Output(o, key);
             }
             if (plan.Outputs.Select(o => o.Unit is null).Distinct().Count() > 1) errors.Add($"{at}.outputs: unit 要全部有或全部沒有");
             var otherwise = plan.Otherwise ?? [];
             for (var i = 0; i < otherwise.Count; i++)
             {
                 Condition(otherwise[i].When, $"otherwise[{i}].when");
-                if (PlanResults.Outcomes.Contains(otherwise[i].Result ?? "") || PlanResults.Notes.Contains(otherwise[i].Result ?? "")
+                if (PlanResults.Outcomes.Contains(otherwise[i].Result ?? "") || Notes.Contains(otherwise[i].Result ?? "")
                     || !Log.Results.ContainsKey(otherwise[i].Result ?? ""))
                     errors.Add($"{at}.otherwise[{i}].result: 要是 runLog.results 裡自訂的代碼");
                 if (otherwise[i].When is null != (i == otherwise.Count - 1)) errors.Add($"{at}.otherwise: 最後一項（而且只有它）不寫 when，當成保底");
             }
-            if (otherwise.Count == 0 && plan.Outputs.Any(o => o.When is not null)) errors.Add($"{at}.otherwise: 產出有 when 時要有保底的 otherwise");
+            if (otherwise.Count == 0 && (Net || plan.Outputs.Any(o => o.When is not null))) errors.Add($"{at}.otherwise: 產出有 when 時要有保底的 otherwise");
+        }
+
+        private void Output(AppPlanOutput o, string key)
+        {
+            if (PerSubject(o, key)) return;
+            if (o.Per != PlanOutputs.PerRun) errors.Add($"{at}.{key}.per: 只能是 {PlanOutputs.PerRun}{(Net ? $" 或 {PlanOutputs.PerSubject}" : "")}");
+            if (o.Overflow is not (null or PlanOutputs.Split)) errors.Add($"{at}.{key}.overflow: 只能是 {PlanOutputs.Split}");
+            if (o.OrderBy is not null) OnSubject(o.OrderBy, $"{key}.orderBy");
+            if (!own.Contains(o.Target ?? "") || parents.GetValueOrDefault(o.Lines ?? "") != o.Target)
+            {
+                errors.Add($"{at}.{key}: target 要是本積木包的模組、lines 要是它的明細模組");
+                return;
+            }
+            if (o.Target == plan.RunLog?.Module) errors.Add($"{at}.{key}.target: 不能是執行紀錄");
+            Sets(o.Set ?? [], o.Target!, $"{key}.set", o, header: true);
+            Sets(o.LineSet, o.Lines!, $"{key}.lineSet", o, header: false);
+            if (o.LineSet.Count(s => s.From == PlanValues.Subject) != 1 || o.LineSet.Count(s => s.From == PlanValues.Qty) != 1)
+                errors.Add($"{at}.{key}.lineSet: 要帶 {PlanValues.Subject} 與 {PlanValues.Qty} 各一次");
+            if (o.Unit is not { } unit) return;
+            if (o.LineSet.Count(s => s.From == PlanValues.Unit) != 1) errors.Add($"{at}.{key}.lineSet: 有 unit 時要帶 {PlanValues.Unit} 一次");
+            Unit(unit, $"{key}.unit");
         }
 
         private void Sets(List<AppPlanSet> sets, string module, string key, AppPlanOutput o, bool header)
@@ -266,11 +290,14 @@ public static partial class AppPackageValidator
             if (sets.Select(s => s.To).Distinct(StringComparer.Ordinal).Count() != sets.Count) errors.Add($"{at}.{key}: 同一個欄位只能帶一次");
             foreach (var s in sets)
             {
-                var to = On(s.To, module, $"{key}.to");
+                var to = OnAdded(s.To, module, s.Integration, $"{key}.to");
                 if (to is { Type: FieldType.Formula or FieldType.Rollup or FieldType.AutoNumber or FieldType.Attachment }) errors.Add($"{at}.{key}.to: {s.To} 不能帶值");
                 switch (s.From)
                 {
+                    // 淨需求的需求日與來源是每個對象自己的，每次執行一張的表頭沒有唯一的值
+                    case PlanValues.Date or PlanValues.Origin when Net && header: Keyed(errors, refs, MessageText.PlanKeyWrongKind, $"{at}.{key}.from: {s.From}", "lineSet"); break;
                     case PlanValues.Date: Type(to, $"{key}.to", FieldType.Date); break;
+                    case PlanValues.Origin when Net && plan.RunLog is not null: OriginTarget(to, $"{key}.to"); break;
                     case PlanValues.Subject or PlanValues.Unit or PlanValues.Qty when header: errors.Add($"{at}.{key}.from: 表頭只能帶 {PlanValues.Date}"); break;
                     case PlanValues.Subject: RefersTo(to, Subject, $"{key}.to"); break;
                     case PlanValues.Qty: Type(to, $"{key}.to", FieldType.Integer, FieldType.Decimal); break;
@@ -325,7 +352,8 @@ public static partial class AppPackageValidator
             Header(h.StartedAt, "startedAt", FieldType.DateTime);
             Header(h.FinishedAt, "finishedAt", FieldType.DateTime);
             Header(h.Checked, "checked", FieldType.Integer);
-            Header(h.Below, "below", FieldType.Integer);
+            if (!Net) Header(h.Below, "below", FieldType.Integer);
+            NetHeader(h, (symbol, key) => Header(symbol, key, FieldType.Integer));
             Header(h.Suggested, "suggested", FieldType.Integer);
             Header(h.OutputCount, "outputCount", FieldType.Integer);
             Header(h.Outputs, "outputs", FieldType.Text, FieldType.Textarea);
@@ -345,7 +373,8 @@ public static partial class AppPackageValidator
                 return On(symbol, Log.Lines, $"runLog.columns.{key}");
             }
             RefersTo(Column(c.Subject, "subject"), Subject, "runLog.columns.subject");
-            Type(Column(c.Threshold, "threshold"), "runLog.columns.threshold", FieldType.Decimal);
+            if (!Net) Type(Column(c.Threshold, "threshold"), "runLog.columns.threshold", FieldType.Decimal);
+            NetColumns(c, Column);
             Type(Column(c.Total, "total"), "runLog.columns.total", FieldType.Decimal);
             Type(Column(c.Qty, "qty"), "runLog.columns.qty", FieldType.Decimal);
             if (!c.Supply.Keys.ToHashSet().SetEquals(plan.Supply.Select(s => s.Code))) errors.Add($"{at}.runLog.columns.supply: 每個來源要剛好對到一個欄位");
@@ -366,15 +395,15 @@ public static partial class AppPackageValidator
             Type(Column(c.Output, "output"), "runLog.columns.output", FieldType.Text, FieldType.Textarea);
             if (used.Distinct(StringComparer.Ordinal).Count() != used.Count) errors.Add($"{at}.runLog: 一個欄位只能對應一個值");
             // 標題不經欄位遮罩：會依讀者遮住的欄位（產出單號、供給、合計）不能當標題（U-34、U-47）
-            var masked = new[] { h.Outputs, c.Output, c.Total }.Concat(c.Supply.Values).ToHashSet(StringComparer.Ordinal);
+            var masked = PlanCatalog.MaskedSymbols(Log).ToHashSet(StringComparer.Ordinal);
             foreach (var m in p.Modules.Where(m => m.Code == Log.Module || m.Code == Log.Lines))
                 if (TitleTemplate.Tokens(m.TitleTemplate).Append(m.TitleField ?? "").Any(x => masked.Contains($"{m.Code}.{x}")))
                     errors.Add($"{at}.runLog: {m.Code} 的標題不能用產出單號、供給或合計欄位");
 
-            foreach (var code in PlanResults.Outcomes.Concat(PlanResults.Notes).Where(x => !Log.Results.ContainsKey(x))) errors.Add($"{at}.runLog.results: 缺少 {code}");
+            foreach (var code in PlanResults.Outcomes.Concat(Notes).Where(x => !Log.Results.ContainsKey(x))) errors.Add($"{at}.runLog.results: 缺少 {code}");
             foreach (var (code, option) in Log.Results)
             {
-                var holder = PlanResults.Notes.Contains(code) ? notes : result;
+                var holder = Notes.Contains(code) ? notes : result;
                 if (holder is not null && holder.Options.All(o => o.Code != option)) errors.Add($"{at}.runLog.results.{code}: {option} 不是 {holder.Code} 的選項代號");
             }
             foreach (var problem in PlanRunLogRules.Violations(p, Log.Module, Log.Lines).Concat(PlanMaskRules.Violations(p, masked, [Log.Module, Log.Lines]))) errors.Add($"{at}.runLog: {problem}");

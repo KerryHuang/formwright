@@ -61,7 +61,8 @@ public class OpenAppBenchmarkTests(ITestOutputHelper output)
                 File.Copy(file, Path.Combine(oldDir, Path.GetFileName(file)));
             Rewrite(oldDir, "sales.app.json", BuiltinAutoUpgradeTests.OldSales);
             Rewrite(oldDir, "inventory.app.json", BuiltinAutoUpgradeTests.OldInventory);
-            // 同 BuiltinAutoUpgradeTests：不開生產，拿掉引用新版銷售與庫存的兩個整合，舊版目錄才載得進來
+            // 同 BuiltinAutoUpgradeTests：不開生產，用前一版 3.4.0 拿掉引用新版銷售與庫存的兩個整合，舊版目錄才載得進來
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "production-3.4.0.json"), Path.Combine(oldDir, "production.app.json"), overwrite: true);
             Rewrite(oldDir, "production.app.json", p =>
             {
                 var integrations = p["integrations"]!.AsArray();

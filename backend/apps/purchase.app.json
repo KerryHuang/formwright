@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 41,
+  "formatVersion": 43,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "3.4.0",
+    "version": "3.5.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -2840,6 +2840,92 @@
         }
       ],
       "onPartnerClosed": "skip"
+    },
+    {
+      "code": "fromProduction",
+      "name": {
+        "zh-TW": "需求計畫產生請購單",
+        "en-US": "Purchase requisitions from the production plan",
+        "th": "ใบขอซื้อจากแผนความต้องการของฝ่ายผลิต",
+        "vi": "Phiếu đề nghị mua từ kế hoạch nhu cầu sản xuất"
+      },
+      "with": [
+        {
+          "id": "production",
+          "modules": [
+            "mrp-run"
+          ]
+        }
+      ],
+      "onPartnerClosed": "skip",
+      "planOutputs": [
+        {
+          "plan": "production/prod-mrp",
+          "code": "requisition",
+          "when": {
+            "all": [
+              {
+                "field": "item/item.supplyType",
+                "op": "eq",
+                "value": "opt_buy"
+              },
+              {
+                "field": "item/item.active",
+                "op": "eq",
+                "value": true
+              }
+            ]
+          },
+          "target": "pr",
+          "lines": "pr-line",
+          "per": "run",
+          "overflow": "split",
+          "orderBy": "item/item.mainSupplier",
+          "lineSet": [
+            {
+              "to": "pr-line.item",
+              "from": "$subject"
+            },
+            {
+              "to": "pr-line.unit",
+              "from": "$unit"
+            },
+            {
+              "to": "pr-line.qty",
+              "from": "$qty"
+            },
+            {
+              "to": "pr-line.supplier",
+              "from": "item/item.mainSupplier"
+            },
+            {
+              "to": "pr-line.needDate",
+              "from": "$date"
+            }
+          ],
+          "unit": {
+            "field": "item/item.purchaseUnit",
+            "fallback": "item/item.stockUnit",
+            "decimals": "item/unit.decimals",
+            "active": "item/unit.active",
+            "ratio": {
+              "module": "item/item-uom",
+              "match": [
+                {
+                  "field": "item/item-uom.item",
+                  "eq": "$subject"
+                },
+                {
+                  "field": "item/item-uom.unit",
+                  "eq": "$unit"
+                }
+              ],
+              "value": "item/item-uom.ratio",
+              "active": "item/item-uom.active"
+            }
+          }
+        }
+      ]
     }
   ],
   "plans": [

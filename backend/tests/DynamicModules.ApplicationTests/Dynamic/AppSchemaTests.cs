@@ -165,6 +165,7 @@ public class AppSchemaTests
     /// </summary>
     internal static void StripFormat42(JsonNode package)
     {
+        StripFormat43(package);
         package.AsObject().Remove("upgradeTogether");
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
         var fields = Objects(package["modules"]).SelectMany(m => Objects(m["blocks"])).SelectMany(b => Objects(b["fields"]))
@@ -180,6 +181,20 @@ public class AppSchemaTests
             if (holder["traceTotals"] is not JsonArray totals) continue;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var total in Objects(totals).Where(t => !seen.Add($"{t["target"]}|{t["module"]}|{t["trace"]}")).ToList()) totals.Remove(total);
+        }
+    }
+
+    /// <summary>格式 43（s4p5）才有的內容拿掉：淨需求計畫與它的執行紀錄模組、整合的 planOutputs，與只為計畫宣告夥伴的整合。</summary>
+    internal static void StripFormat43(JsonNode package)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
+        foreach (var plan in Objects(package["plans"]).Where(p => (string?)p["kind"] == "net")) package["plans"]!.AsArray().Remove(plan);
+        if (package["plans"] is JsonArray { Count: 0 }) package.AsObject().Remove("plans");
+        foreach (var m in Objects(package["modules"]).Where(m => ((string)m["code"]!).StartsWith("mrp-", StringComparison.Ordinal))) package["modules"]!.AsArray().Remove(m);
+        foreach (var g in Objects(package["integrations"]))
+        {
+            g.Remove("planOutputs");
+            if ((string?)g["code"] is "withPurchase" or "fromProduction" && g["fields"] is null && g["events"] is null) package["integrations"]!.AsArray().Remove(g);
         }
     }
 
@@ -1089,6 +1104,7 @@ public class AppSchemaTests
         }
         RemoveWhere(p["events"], e => ((string?)e["code"])!.StartsWith("prod-wo-ops-", StringComparison.Ordinal));
         StripProductionMaterials(p);   // 工令用料（s4p3）的來源追溯指向物料表明細
+        StripFormat43(p);              // 淨需求計畫（s4p5）展開物料表
         RemoveWhere(p["checks"], c => (string?)c["code"] == "prod-bom-unique-from");
         RemoveWhere(p["workflows"], w => (string?)w["module"] == "bom");
         RemoveWhere(p["reports"], r => (string?)r["code"] == "prodBomWhereUsed");
@@ -1189,6 +1205,7 @@ public class AppSchemaTests
             if (keep != "ofRecord") undo.AsObject().Remove("ofRecord");
             if (keep != "catchUp") order.AsObject().Remove("catchUp");
             order.AsObject().Remove("amend");   // 格式 18 的鍵（s2f），不在這組測試範圍
+            order.AsObject().Remove("activeIsPolicy");   // 格式 21 的鍵（s4p5 起這個事件可由客戶停用）
             var fx = order["effects"]![0]!.AsObject();
             if (keep != "eachWhere" && change != "v16.eachWhere") fx.Remove("eachWhere");
             if (keep != "row") fx["set"]!.AsArray().RemoveAt(0);

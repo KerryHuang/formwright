@@ -99,8 +99,10 @@ public record AppPackageData(
     /// 41：s4p4 計畫 plans（K-06、K-07），整合可以只宣告夥伴（給計畫引用夥伴的餘額）；40 以下帶了 plans 整份拒絕。
     /// 42：ac2r linePick.where 的數字條件（op、value／compareTo，R-01）、linePick.remainingOnly（#531）、頂層 upgradeTogether（R-03）、
     /// 頂層 traceTotals 允許只差 sum 的兩個來源（§5.9）；41 以下帶了整份拒絕。
+    /// 43：s4p5 計畫的 net 種類（demand、explode、recycle、per subject、structureField、$origin、帶值的 integration、來源可引用夥伴模組，K-06）與
+    /// 整合的 planOutputs（夥伴替計畫加產出）；42 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 42;
+    public const int CurrentFormatVersion = 43;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -733,6 +735,7 @@ public record AppLedgerGuard(string Severity);
 /// 沒有時保持 null，舊格式匯出不多出 conversions。讀取一律用 <c>Conversions ?? []</c>。
 /// BlockWhenSet 是格式 20 起的守衛：列本整合新增的欄位（&lt;模組&gt;.&lt;欄位&gt;）；整合沒在運作時，會觸發正向連動而這些欄位有值的寫入回 409，
 /// 沒有值的照常寫入（連動本來就用不到）。沒有時保持 null。
+/// PlanOutputs 是格式 43 起替夥伴的計畫加的產出（s4p5 K-06）：單據的擁有者仍是本積木包。沒有時保持 null。
 /// </summary>
 public record AppIntegrationDecl(
     string Code, I18nText Name, List<AppIntegrationPartner> With, string? OnPartnerClosed,
@@ -743,6 +746,8 @@ public record AppIntegrationDecl(
     public List<AppIntegrationField> Fields { get; init; } = Fields ?? [];
     public List<AppEvent> Events { get; init; } = Events ?? [];
     public List<AppCheck> Checks { get; init; } = Checks ?? [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppPlanOutput>? PlanOutputs { get; init; }
 }
 
 /// <summary>
@@ -867,11 +872,14 @@ public record AppStructureStatus(string Field, List<string> Active);
 
 /// <summary>
 /// 計畫（格式 41，s4p4 K-06）：對象 Subject 的每一筆拿供給合計和門檻 Threshold 比，低於門檻就依批量 Lot 算出建議量，照 Outputs 建單據，
-/// 結果寫進 RunLog 的兩個模組。Kind 目前只有 reorder（低於門檻補到門檻）。欄位都寫限定欄位名，主檔的帶主檔前綴（item/item.reorderMin）。
+/// 結果寫進 RunLog 的兩個模組。Kind 是 reorder（低於門檻補到門檻），或格式 43 起的 net（需求 Demand 減供給 Supply，缺的依 Explode 的結構逐層展開）。
+/// Threshold、Lot 只給 reorder 用；Demand、Explode、Recycle 只給 net 用。欄位都寫限定欄位名，主檔的帶主檔前綴（item/item.reorderMin）。
 /// 條件（Where、When）是一般條件，欄位只能是對象上的欄位、可以省略模組前綴，選項值寫 opt_&lt;選項代號&gt;。
 /// </summary>
 public record AppPlan(
-    string Code, I18nText Name, string Kind, AppPlanSubject Subject, string Threshold, List<AppPlanSource> Supply, List<AppPlanOutput> Outputs, AppPlanRunLog RunLog)
+    string Code, I18nText Name, string Kind, AppPlanSubject Subject,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Threshold,
+    List<AppPlanSource> Supply, List<AppPlanOutput> Outputs, AppPlanRunLog RunLog)
 {
     public List<AppPlanSource> Supply { get; init; } = Supply ?? [];
     public List<AppPlanOutput> Outputs { get; init; } = Outputs ?? [];
@@ -889,6 +897,21 @@ public record AppPlan(
     public List<AppPlanOtherwise>? Otherwise { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AppPlanSchedule? Schedule { get; init; }
+    /// <summary>需求來源；形狀同供給，可多帶需求日與來源記錄。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppPlanSource>? Demand { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AppPlanExplode? Explode { get; init; }
+    /// <summary>重跑前回收先前沒人動過的產出。要人確認，所以不能和 Schedule 一起宣告。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Recycle { get; init; }
+}
+
+/// <summary>逐層展開：Structure 是本積木包的結構代號，When 是哪些對象要展開（沒寫就都展開）。</summary>
+public record AppPlanExplode(string Structure)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? When { get; init; }
 }
 
 /// <summary>計畫的對象：Module 是模組代號或主檔符號（item/item）。</summary>
@@ -902,6 +925,7 @@ public record AppPlanSubject(string Module)
 /// 計畫的一個數量來源。單據來源：Module 的每一列用 Subject（參照欄位）歸到對象、加總 Qty，只計入表頭狀態在 HeaderStates 的（沒有表頭時是自己的狀態）。
 /// 餘額來源：Balance 是餘額帳的模組（夥伴的帶前綴 inventory/move），Measure 是 onHand（現有）或 available（可用）。
 /// Integration 是這個來源屬於哪個整合；Required 表示夥伴沒開時整個計畫不能執行。
+/// Date、Origin 只給需求用：Date 依序取第一個有值的日期欄位，Origin 依序取第一個有值的來源記錄；所屬表頭的欄位寫 $parent.&lt;欄位&gt;。
 /// </summary>
 public record AppPlanSource(string Code)
 {
@@ -921,27 +945,55 @@ public record AppPlanSource(string Code)
     public string? Integration { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? Required { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Date { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppPlanOrigin>? Origin { get; init; }
+}
+
+/// <summary>需求的來源記錄：Field 是參照欄位，或 $parent.$id（所屬表頭本身）；Integration 的夥伴沒開時略過這一項。</summary>
+public record AppPlanOrigin(string Field)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Integration { get; init; }
 }
 
 /// <summary>
 /// 執行紀錄：表頭模組 Module、明細模組 Lines、唯一可以手改的 Note（表頭的文字欄位）；Results 把核心的結果代碼、說明代碼與自訂代碼對到
-/// 明細 Columns.Result、Columns.Notes 的選項代號；Rows 是列出哪些對象（belowMin＝餘額低於門檻的，算不出數量的也列）。
+/// 明細 Columns.Result、Columns.Notes 的選項代號；Rows 是列出哪些對象（belowMin＝餘額低於門檻的，算不出數量的也列；demand＝有需求、需求算不出或上層不完整的）。
 /// </summary>
 public record AppPlanRunLog(
     string Module, string Lines, string Note, string Rows, AppPlanRunHeader Header, AppPlanRunColumns Columns, Dictionary<string, string> Results);
 
-/// <summary>執行紀錄表頭的欄位：狀態、失敗原因、觸發方式、執行日、開始與結束時間、檢查／低於門檻／建議的項數、產出張數、產出單號。</summary>
+/// <summary>
+/// 執行紀錄表頭的欄位：狀態、失敗原因、觸發方式、執行日、開始與結束時間、檢查／低於門檻／建議的項數、產出張數、產出單號。
+/// Below 只給 reorder 用。Counts 是各產出的建議項數（產出代碼 → 欄位；夥伴的寫 夥伴/代碼），Recycled 是回收張數，都只給 net 用。
+/// </summary>
 public record AppPlanRunHeader(
     AppPlanRunStatus Status, string Reason, AppPlanRunTrigger Trigger, string Date, string StartedAt, string FinishedAt,
-    string Checked, string Below, string Suggested, string OutputCount, string Outputs);
+    string Checked,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Below,
+    string Suggested, string OutputCount, string Outputs)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? Counts { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Recycled { get; init; }
+}
 
 public record AppPlanRunStatus(string Field, string Succeeded, string Failed);
 
 public record AppPlanRunTrigger(string Field, string Manual, string Scheduled);
 
-/// <summary>執行紀錄明細的欄位；Supply 是來源代碼 → 欄位。Lot、Unit、UnitQty 要和計畫的 lot、產出的 unit 一起有或一起沒有。</summary>
+/// <summary>
+/// 執行紀錄明細的欄位；Supply 是來源代碼 → 欄位。Lot、Unit、UnitQty 要和計畫的 lot、產出的 unit 一起有或一起沒有。
+/// Threshold 只給 reorder 用；Level（層）、Demand（總需求）、Net（淨需求）、Date（需求日）只給 net 用。
+/// Copy 把對象上的值照抄一份（選單欄位抄成選項文字，寫進文字欄位），看紀錄時不必點進對象。
+/// </summary>
 public record AppPlanRunColumns(
-    string Subject, string Threshold, Dictionary<string, string> Supply, string Total, string Qty, string Result, string Notes, string Output)
+    string Subject,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Threshold,
+    Dictionary<string, string> Supply, string Total, string Qty, string Result, string Notes, string Output)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Lot { get; init; }
@@ -949,13 +1001,27 @@ public record AppPlanRunColumns(
     public string? Unit { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? UnitQty { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Level { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Demand { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Net { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Date { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppPlanSet>? Copy { get; init; }
 }
 
 /// <summary>
-/// 計畫的產出：Target 是單據表頭模組、Lines 是明細模組，每個對象一列（Per 目前只有 run：每次執行一張）。Set 帶表頭、LineSet 帶明細。
-/// Overflow = split 時超過單張列數上限就分張，先依 OrderBy（對象上的欄位）排序再切。
+/// 計畫的產出：Target 是單據表頭模組。Per = run 是每次執行一張、每個對象在 Lines 明細模組一列，Set 帶表頭、LineSet 帶明細；
+/// Per = subject（格式 43）是每個對象一張、沒有 Lines，值都由 Set 帶。Overflow = split 時超過單張列數上限就分張，先依 OrderBy（對象上的欄位）排序再切。
+/// StructureField 是目標上記住結構版本的參照欄位：存檔後核對和計算用的是同一個版本。Plan 只在整合的 planOutputs 用，寫 夥伴/計畫代碼。
 /// </summary>
-public record AppPlanOutput(string Code, string Target, string Lines, string Per, List<AppPlanSet> LineSet)
+public record AppPlanOutput(
+    string Code, string Target,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Lines,
+    string Per, List<AppPlanSet>? LineSet)
 {
     public List<AppPlanSet> LineSet { get; init; } = LineSet ?? [];
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -968,10 +1034,21 @@ public record AppPlanOutput(string Code, string Target, string Lines, string Per
     public string? OrderBy { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Overflow { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? StructureField { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Plan { get; init; }
 }
 
-/// <summary>帶值：From 是對象上的欄位，或 $subject（對象本身）、$qty（建議數量）、$unit（建議單位）、$date（執行日）。</summary>
-public record AppPlanSet(string To, string From);
+/// <summary>
+/// 帶值：From 是對象上的欄位，或 $subject（對象本身）、$qty（建議數量）、$unit（建議單位）、$date（reorder 是執行日、net 是需求日）、
+/// $origin（net：全部需求都來自同一筆記錄時的那一筆）。Integration 的夥伴沒開時不帶這一項（目標欄位是整合加的）。
+/// </summary>
+public record AppPlanSet(string To, string From)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Integration { get; init; }
+}
 
 /// <summary>
 /// 產出單位：Field 是對象上的產出單位、Fallback 是基準單位；Decimals、Active 是單位主檔的小數位與啟用欄位；Ratio 查換算明細。

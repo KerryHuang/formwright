@@ -1,0 +1,331 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using R = DynamicModules.WebAPITests.Dynamic.SalesRig;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+public abstract partial class PlanMrpTests
+{
+    /// <summary>誰能執行、少了哪個應用程式或整合時怎麼辦，以及執行紀錄依讀者遮住哪些數字。</summary>
+    [Trait("Category", "Postgres")]
+    public sealed class Access : PlanMrpTests
+    {
+        private const string Forbidden = "PlanForbidden", Unavailable = "PlanUnavailable", NoAccess = "（無權限）";
+
+        /// <summary>連「請購人員」群組一起建；其他測試用不到。</summary>
+        private static object WithRequester => new { groupMap = new[] { "requester", "buyer", "manager", "viewer" }.ToDictionary(g => g, _ => new { mode = "create" }) };
+
+        private async Task NoTraceAsync(int workorders = 0, int requisitions = 0, int runs = 0)
+        {
+            (await ListAsync(Mrp)).Should().HaveCount(runs, "沒有留下執行紀錄");
+            (await ListAsync(Wo)).Should().HaveCount(workorders);
+            (await ListAsync(Pr)).Should().HaveCount(requisitions);
+        }
+
+        /// <summary>自製桌面板（用板材）與外購桌腳各缺，需求來自一張訂單。</summary>
+        private async Task<(long Top, long Board, long Leg)> ShortageAsync()
+        {
+            var (top, board, leg) = (await MakeAsync("桌面板"), await BuyAsync("板材"), await BuyAsync("桌腳"));
+            await BomAsync(top, 1, (board, 2, 0));
+            await OrderAsync((top, 3, "2027-01-15"), (leg, 5, "2027-01-15"));
+            return (top, board, leg);
+        }
+
+        /// <summary>T-P36 第 1～4 步：少哪些權限一次列完、什麼都不建；看不完整的物料表也擋；自建群組剛好補齊就能執行。</summary>
+        [Fact]
+        public async Task TP36_MissingPermissions_ListedAtOnce()   // T-P36 第 1～4 步
+        {
+            await OpenMrpAsync(purchaseGroupMap: WithRequester);
+            await ShortageAsync();
+            var planner = App.AsUser(Planner);
+
+            var message = await RejectedAsync(await PostMrpAsync(planner), HttpStatusCode.Forbidden, Forbidden);
+            foreach (var need in new[] { "「請購單」的新增", "「請購單」的讀取", "「採購單」的讀取", "「訂單」的讀取", "「庫存異動」的讀取" }) message.Should().Contain(need);
+            await NoTraceAsync();
+
+            // 請購人員只看得到自己的請購，讀取仍不完整；新增已經有了
+            await MembersAsync("請購人員", Planner);
+            message = await RejectedAsync(await PostMrpAsync(planner), HttpStatusCode.Forbidden, Forbidden);
+            foreach (var need in new[] { "「請購單」的讀取", "「採購單」的讀取", "「庫存異動」的讀取" }) message.Should().Contain(need);
+            message.Should().NotContain("「請購單」的新增");
+            await NoTraceAsync();
+
+            await MrpGroupAsync();
+            var planners = await GroupIdAsync("生管組");
+            await AllowHiddenMaterialsAsync();
+            await HideAsync(BomLine, planners, "損耗率 %");
+            (await RejectedAsync(await PostMrpAsync(planner), HttpStatusCode.Forbidden, Forbidden)).Should().Contain("「物料表明細」的讀取");
+            await NoTraceAsync();
+
+            await HideAsync(BomLine, planners);
+            (await MrpAsync(planner)).Int("產生單據張數").Should().Be(2);
+        }
+
+        /// <summary>
+        /// 工令的未完工量由報工彙總而來：讀不到報工的人，系統會隱藏工令的已完工量。訊息要指名報工，
+        /// 不然管理員只看到「工令」的讀取，補了也還是被擋（T-P36「一次列出所有缺的」）。
+        /// </summary>
+        [Fact]
+        public async Task TP36_RollupSourceUnreadable_IsNamedToo()   // T-P36
+        {
+            await OpenMrpAsync();
+            var group = await GroupAsync("自組計畫", "maint01");
+            await GrantAsync(Wo, group, ["read", "add"]);
+            await GrantAsync(Bom, group, ["read"]);
+            await GrantAsync(Mrp, group, ["read", "add"]);
+            var runner = App.AsUser("maint01");
+
+            (await RejectedAsync(await PostMrpAsync(runner), HttpStatusCode.Forbidden, Forbidden)).Should().Contain("「報工」的讀取");
+            await NoTraceAsync();
+
+            await GrantAsync("prod-report", group, ["read"]);
+            (await RejectedAsync(await PostMrpAsync(runner), HttpStatusCode.Forbidden, Forbidden)).Should().NotContain("「報工」的讀取").And.NotContain("「工令」的讀取").And.Contain("「庫存異動」的讀取");
+        }
+
+        /// <summary>T-P36 第 5 步：採購與銷售關著時不要求它們的權限，生管加上庫存異動讀取就能執行。</summary>
+        [Fact]
+        public async Task TP36_ClosedApps_NeedNoPermission()   // T-P36 第 5 步
+        {
+            await OpenMrpAsync();
+            var (top, board, _) = await ShortageAsync();
+            await WorkorderAsync(top, 4, due: "2027-01-20");
+            await Rig.CloseAsync("purchase");
+            await Rig.CloseAsync("sales");
+            await GrantAsync("inv-move", await GroupAsync("看庫存", Planner), ["read"]);
+
+            var run = await MrpAsync(App.AsUser(Planner));
+            run.Rows.Keys.Should().Equal(board);
+            run.Rows[board].Should().BeEquivalentTo(new { Demand = 8m, Net = 8m, Outcome = "採購未開啟，未產生請購" });
+        }
+
+        /// <summary>T-P37：應用程式沒開就略過或指名；開著但整合、模組停用時整次擋下並指名，恢復後照常。</summary>
+        [Fact]
+        public async Task TP37_AppsClosed_AndIntegrationsOff()   // T-P37
+        {
+            await OpenMrpAsync();
+            var (top, _, leg) = await ShortageAsync();
+            await MrpAsync();
+            var requisition = R.Id((await ListAsync(Pr)).Single());
+
+            // 1：關閉採購，外購建議只留在結果；之前建的請購草稿不動
+            await Rig.CloseAsync("purchase");
+            var run = await ConfirmedMrpAsync();
+            run.Rows[leg].Should().BeEquivalentTo(new { Net = 5m, Outcome = "採購未開啟，未產生請購" });
+            (run.Int("回收張數"), run.Int("產生單據張數")).Should().Be((1, 1));
+            (await AliveAsync(requisition)).Should().BeTrue();
+            await ReopenAsync("purchase");
+            (await ConfirmedMrpAsync()).Int("回收張數").Should().Be(2);
+
+            async Task BlockedAsync(string name)
+            {
+                (await RejectedAsync(await PostMrpAsync(), HttpStatusCode.Conflict, Unavailable)).Should().Contain($"「{name}」");
+                await NoTraceAsync(workorders: 1, requisitions: 1, runs: 3);
+            }
+            // 2、3、5 前半：任一邊的整合停用
+            foreach (var (app, code, name) in new[]
+                     {
+                         ("production", "withPurchase", "需求計畫讀取請購與採購"), ("purchase", "fromProduction", await IntegrationNameAsync("purchase", "fromProduction")),
+                         ("production", "fromSales", "工令參照銷售訂單"), ("production", "toInventory", "完工入庫"),
+                     })
+            {
+                await IntegrationAsync(app, code, false);
+                await BlockedAsync(name);
+                await IntegrationAsync(app, code, true);
+            }
+            // 4：請購單模組停用；連整合一起停用時指名的還是模組
+            await OkAsync(await Admin.PostAsync($"{Base}/modules/{Pr}/deactivate", null));
+            (await RejectedAsync(await PostMrpAsync(), HttpStatusCode.Conflict, Unavailable)).Should().Contain("「請購單」");
+            await IntegrationAsync("production", "withPurchase", false);
+            (await RejectedAsync(await PostMrpAsync(), HttpStatusCode.Conflict, Unavailable)).Should().Contain("「請購單」");
+            await OkAsync(await Admin.PostAsync($"{Base}/modules/{Pr}/activate", null));
+            await IntegrationAsync("production", "withPurchase", true);
+            await NoTraceAsync(workorders: 1, requisitions: 1, runs: 3);
+
+            // 5 後半：庫存關著就不能算
+            await Rig.CloseAsync("inventory");
+            (await RejectedAsync(await PostMrpAsync(), HttpStatusCode.Conflict, Unavailable)).Should().Contain("「庫存」");
+            await ReopenAsync("inventory");
+
+            // 3 後半：關閉銷售，只算工令用料；沒有工令就什麼都不缺
+            await Rig.CloseAsync("sales");
+            run = await ConfirmedMrpAsync();
+            run.Rows.Should().NotContainKeys(top, leg);
+            await ReopenAsync("sales");
+            (await MrpAsync()).Rows[leg].Net.Should().Be(5m, "全部恢復後照常");
+        }
+
+        /// <summary>
+        /// U-34、T-P60（MRP 的部分）：讀得到執行紀錄、看不完整來源的人，看不到對應的供給、供給合計、淨需求與總需求，單號顯示（無權限）；
+        /// 建議數量與處理結果照看。生管自己補齊權限時全部看得到。
+        /// </summary>
+        [Fact]
+        public async Task TP60_RunLog_HidesNumbersTheReaderCannotDerive()   // T-P60、U-34
+        {
+            await OpenMrpAsync(purchaseGroupMap: WithRequester);
+            var (top, _, leg) = await ShortageAsync();
+            var run = await MrpAsync();
+            run.Rows[leg].Should().BeEquivalentTo(new { Demand = 5m, OnHand = 0m, OpenPo = 0m, OpenPr = 0m, Total = 0m, Net = 5m });
+
+            var c = App.AsUser(Planner);
+            var seen = await ReadMrpAsync(run.Id, c);
+            seen.Rows[leg].Should().BeEquivalentTo(new
+            {
+                Demand = (decimal?)null, OnHand = (decimal?)null, OpenPo = (decimal?)null, OpenPr = (decimal?)null, Total = (decimal?)null, Qty = 5m, UnitQty = 5m, Outcome = Suggested, Doc = NoAccess,
+            });
+            seen.Rows[top].Doc.Should().StartWith("WO", "工令讀得到");
+
+            var labels = await KeysAsync(MrpLine);
+            foreach (var url in new[] { $"{Base}/modules/{Mrp}/export?format=csv", $"{Base}/modules/{Mrp}/records/paged?currentPage=1&pagesSize=50", $"{Base}/records/{run.Id}/history" })
+                R.Text(await OkAsync(await c.GetAsync(url))).Should().NotContain(run.Rows[leg].Doc);
+            var hidden = JsonSerializer.Serialize(new { field = FieldId(labels["在途採購"]), op = "eq", value = 0 });
+            (await c.GetAsync($"{Base}/modules/{MrpLine}/records/paged?currentPage=1&pagesSize=50&filter={Uri.EscapeDataString(hidden)}")).IsSuccessStatusCode.Should().BeFalse("看不到的數字不能拿來篩選");
+
+            await MembersAsync("請購人員", Planner);
+            await MrpGroupAsync();
+            (await ReadMrpAsync(run.Id, c)).Rows[leg].Should().BeEquivalentTo(run.Rows[leg]);
+        }
+
+        /// <summary>T-P38 第 5 步：刪掉只被「為訂單」指到的訂單，草稿與已發放的工令都只清空那個欄位，預留照舊。</summary>
+        [Fact]
+        public async Task TP38_DeletedOrder_ClearsForOrderOnly()   // T-P38 第 5 步
+        {
+            await OpenMrpAsync();
+            var (top, board) = (await MakeAsync("桌面板"), await BuyAsync("板材", 100));
+            await BomAsync(top, 1, (board, 2, 0));
+            var order = await OrderAsync((top, 3, "2027-01-15"));
+            var draft = await WorkorderAsync(top, 1, forOrder: order);
+            var released = await WorkorderAsync(top, 2, forOrder: order);
+            await MoveWoAsync(released, "已發放");
+            var before = await AllAsync(Wo);
+            (await LinesOfAsync(released, WoMaterial)).Single()["已預留"].GetDecimal().Should().Be(4m);
+
+            await DeleteRecordAsync(order);
+
+            var after = await AllAsync(Wo);
+            foreach (var id in new[] { draft, released })
+            {
+                var (was, now) = (before.Single(w => w["id"].GetInt64() == id), after.Single(w => w["id"].GetInt64() == id));
+                was.Remove("為訂單（參考）").Should().BeTrue();
+                now.ToDictionary(k => k.Key, k => k.Value.GetRawText()).Should().BeEquivalentTo(was.ToDictionary(k => k.Key, k => k.Value.GetRawText()));
+            }
+            (await LinesOfAsync(released, WoMaterial)).Single()["已預留"].GetDecimal().Should().Be(4m);
+        }
+
+        /// <summary>T-P38 第 6、7 步：已出完的訂單、已領完的工令不算來源；工令的「來源訂單」優先於「為訂單」。</summary>
+        [Fact]
+        public async Task TP38_OnlyOpenDemandCounts_AndSourceOrderWins()   // T-P38 第 6、7 步
+        {
+            await OpenMrpAsync();
+            var (table, top, board) = (await MakeAsync("餐桌", 5), await MakeAsync("桌面板", 4), await BuyAsync("板材", 100));
+            await BomAsync(table, 1, (top, 1, 0));
+            await BomAsync(top, 1, (board, 2, 0));
+            // 交期更早但已出完
+            var shipped = await OrderAsync((top, 2, "2027-01-08"));
+            await ShipAllAsync(shipped);
+            // 沒掛訂單、用料已領完的工令
+            var issued = await WorkorderAsync(table, 2, due: "2027-01-09");
+            await MoveWoAsync(issued, "已發放");
+            await IssueAllAsync(issued);
+
+            var a = await OrderAsync((top, 3, "2027-01-20"));
+            await MrpAsync();
+            var wo = (await WoOfAsync(top))!;
+            wo["為訂單（參考）"].GetInt64().Should().Be(a);
+            wo["交期"].GetString().Should().StartWith("2027-01-20");
+
+            // 7：需求來自一張工令，來源訂單是 a、為訂單是 b → 填 a
+            await DeleteRecordAsync(wo["id"].GetInt64());
+            await ShipAllAsync(a, opening: 3, item: top);
+            var b = await OrderAsync((board, 1, "2027-01-20"));
+            await EventActiveAsync("prod-order-to-workorder", true);
+            var c = await OrderAsync((table, 9, "2027-01-25"));
+            var from = (await AllAsync(Wo)).Single(w => w.TryGetValue("來源訂單", out var o) && o.GetInt64() == c)["id"].GetInt64();
+            await SetAsync(Wo, from, ("為訂單（參考）", b));
+            await MrpAsync();
+            (await WoOfAsync(top))!["為訂單（參考）"].GetInt64().Should().Be(c);
+        }
+
+        /// <summary>T-P63 後半：讓目前生效的用料含停用元件的品項，既有現有量照算；換算率留白的請購列不猜數量，標成算不出。</summary>
+        [Fact]
+        public async Task TP63_StockOfInactiveComponent_StillCounts()   // T-P63
+        {
+            await OpenMrpAsync();
+            var (product, dead) = (await MakeAsync("書架"), await BuyAsync("舊式角鐵", 20));
+            await BomAsync(product, 1, (dead, 1, 0));
+            await OrderAsync((product, 10, "2027-01-15"));
+            await SetAsync(ApiTestKit.ItemModule, dead, ("啟用", false));
+
+            var run = await MrpAsync();
+            run.Rows[dead].Should().BeEquivalentTo(new { Demand = 10m, OnHand = 20m, Net = 0m, Outcome = NotNeeded });
+            (await WoOfAsync(product)).Should().NotBeNull();
+            (await ListAsync(Pr)).Should().BeEmpty();
+        }
+
+        // ---- 工具 ----
+
+        private async Task IntegrationAsync(string app, string code, bool enabled) =>
+            await OkAsync(await Admin.PutAsJsonAsync($"{Base}/apps/{app}/integrations/{code}", new { enabled }));
+
+        private async Task ReopenAsync(string app) => await OkAsync(await Admin.PostAsync($"{Base}/apps/{app}/reopen", null));
+
+        private Task<string> IntegrationNameAsync(string app, string code) => Task.FromResult(Db(db =>
+            JsonDocument.Parse(db.Set<App>().Single(a => a.Key == app).IntegrationsJson!).RootElement.EnumerateArray()
+                .Single(i => i.GetProperty("code").GetString() == code).GetProperty("name").GetProperty("zh-TW").GetString()!));
+
+        private async Task<long> GroupIdAsync(string name) => (await JsonOf(await Admin.GetAsync($"{Base}/admin/groups"))).EnumerateArray()
+            .Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == name).GetProperty("id").GetInt64();
+
+        /// <summary>只換掉這個群組在明細模組上的欄位隱藏，不動動作權限。</summary>
+        /// <summary>帶出用料的自動動作會複製物料表明細；系統要求先明確允許，才能把那些欄位對任何人隱藏。</summary>
+        private async Task AllowHiddenMaterialsAsync()
+        {
+            foreach (var key in new[] { "prod-wo-materials-from-bom", "prod-wo-materials-resync", "prod-wo-materials-recalc" })
+            {
+                var body = System.Text.Json.Nodes.JsonNode.Parse((await JsonOf(await Admin.GetAsync($"{Base}/events/{key}"))).GetRawText())!.AsObject();
+                foreach (var effect in body["definition"]!["effects"]!.AsArray())
+                    foreach (var set in effect!["set"]?.AsArray() ?? []) set!["allowHiddenSource"] = true;
+                await OkAsync(await Admin.PutAsJsonAsync($"{Base}/events/{key}", body));
+            }
+        }
+
+        private async Task HideAsync(string module, long group, params string[] labels)
+        {
+            var url = $"{Base}/modules/{module}/permissions";
+            var body = System.Text.Json.Nodes.JsonNode.Parse((await JsonOf(await Admin.GetAsync(url))).GetRawText())!.AsObject();
+            var next = new System.Text.Json.Nodes.JsonObject { ["groups"] = new System.Text.Json.Nodes.JsonArray(), ["users"] = new System.Text.Json.Nodes.JsonArray(), ["fields"] = body["fields"]!.DeepClone(), ["options"] = body["options"]!.DeepClone() };
+            var fields = next["fields"]!.AsArray();
+            foreach (var row in fields.Where(x => x!["groupId"]?.GetValue<long>() == group).ToList()) fields.Remove(row);
+            var keys = await KeysAsync(module);
+            foreach (var label in labels) fields.Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = FieldId(keys[label]), ["groupId"] = group, ["access"] = "hidden" });
+            await OkAsync(await Admin.PutAsJsonAsync(url, next));
+        }
+
+        private async Task ShipAllAsync(long order, decimal opening = 0, long item = 0)
+        {
+            if (opening > 0) await Inv.OpeningAsync(Warehouse, item, opening);
+            var line = (await LinesOfAsync(order, R.OrderLine)).Single();
+            var h = await Inv.F("shipment");
+            var shipment = await R.OkAsync(await Admin.PostAsJsonAsync(R.ConvertUrl(order, "inv-order-to-shipment"), new
+            {
+                values = new Dictionary<string, object> { [h["出庫倉"]] = Warehouse }, lines = new[] { new { sourceLineId = line["id"].GetInt64(), quantity = line["數量"].GetDecimal() } }
+            }));
+            await Inv.TransitionOk(Admin, await Inv.GetAsync(R.Id(shipment)), "shipment", "已出貨");
+        }
+
+        private async Task IssueAllAsync(long wo)
+        {
+            var h = await Inv.F("issue");
+            var lines = await LinesOfAsync(wo, WoMaterial);
+            var issue = await R.OkAsync(await Admin.PostAsJsonAsync(R.ConvertUrl(wo, "inv-wo-to-issue"), new
+            {
+                values = new Dictionary<string, object> { [h["倉庫"]] = Warehouse }, lines = lines.Select(l => new { sourceLineId = l["id"].GetInt64(), quantity = l["應領量"].GetDecimal() }).ToArray()
+            }));
+            await Inv.TransitionOk(Admin, await Inv.GetAsync(R.Id(issue)), "issue", "已過帳");
+        }
+    }
+}

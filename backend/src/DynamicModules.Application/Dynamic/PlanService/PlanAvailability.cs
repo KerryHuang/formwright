@@ -30,11 +30,12 @@ public class PlanAvailability(
         return _usable[m.Id] = m.IsWritable() && (ModuleRelations.IsDetail(m) || (await programs.GetAsync(m.ProgramCode, ct)) is { Active: true });
     }
 
-    /// <summary>這次會計入的來源：夥伴沒開的非必要來源略過；必要的留著，由 <see cref="CheckAsync"/> 擋下。</summary>
-    public async Task<List<PlanSource>> CountedAsync(ResolvedPlan plan, CancellationToken ct)
+    /// <summary>這次會計入的計畫：夥伴沒開的非必要需求與供給拿掉；必要的留著，由 <see cref="CheckAsync"/> 擋下。</summary>
+    public async Task<ResolvedPlan> CountedAsync(ResolvedPlan plan, CancellationToken ct)
     {
         var appList = await apps.ListAsync(ct);
-        return plan.Supply.Where(s => s.Decl.Required == true || PartnerOpen(plan, s, appList)).ToList();
+        List<PlanSource> Counted(IReadOnlyList<PlanSource> sources) => sources.Where(s => s.Decl.Required == true || PartnerOpen(plan, s, appList)).ToList();
+        return plan with { Supply = Counted(plan.Supply), Demand = Counted(plan.Demand) };
     }
 
     private static bool PartnerOpen(ResolvedPlan plan, PlanSource s, IReadOnlyList<App> appList) => ClosedPartner(plan, s, appList) is null;
@@ -51,17 +52,17 @@ public class PlanAvailability(
         return partners.Distinct().FirstOrDefault(id => appList.FirstOrDefault(a => a.Key == id) is not { Status: AppStatus.Open });
     }
 
-    public async Task<ServiceResult?> CheckAsync(ResolvedPlan plan, IReadOnlyList<PlanSource> supply, IReadOnlyList<PlanTraceNeed> needs, CancellationToken ct)
+    public async Task<ServiceResult?> CheckAsync(ResolvedPlan plan, IReadOnlyList<PlanTraceNeed> needs, CancellationToken ct)
     {
         var appList = await apps.ListAsync(ct);
         // 1. 夥伴應用程式
-        foreach (var s in supply)
+        foreach (var s in plan.Sources)
             if (ClosedPartner(plan, s, appList) is { } closed)
                 return PlanMessages.Unavailable(appList.FirstOrDefault(a => a.Key == closed)?.NameI18n
                     ?? catalog.BuiltIns.FirstOrDefault(p => p.Manifest.Id == closed)?.Manifest.Name ?? (object)closed);
         // 2. 模組（履約來源的表頭與明細也要逐一看：整合只看夥伴的模組，不看擁有者自己的）
         var used = new List<Module?> { plan.Subject, plan.Log.Header, plan.Log.Lines };
-        foreach (var s in supply)
+        foreach (var s in plan.Sources)
         {
             if (s.Module is null) return PlanMessages.Unavailable(appList.FirstOrDefault(a => a.Key == s.Partner)?.NameI18n ?? plan.App.NameI18n);
             used.AddRange([s.Header, s.Module]);
@@ -72,11 +73,12 @@ public class PlanAvailability(
         used.AddRange(needs.SelectMany(n => n.Declared).SelectMany(d => new[] { d.Header, d.Module }));
         foreach (var m in used.OfType<Module>().DistinctBy(m => m.Id))
             if (!await UsableAsync(m, ct)) return PlanMessages.Unavailable(m.NameI18n);
-        // 3. 整合
+        // 3. 整合：來源的，再來是帶值項目與夥伴產出的
+        if (plan.Unreadable.Count > 0) return PlanMessages.Unavailable(plan.Unreadable[0].NameI18n);
         var rows = await apps.ListIntegrationsAsync(ct);
-        foreach (var s in supply.Where(s => s.Decl.Integration is not null))
-            if (rows.FirstOrDefault(r => r.AppId == plan.App.Id && r.Code == s.Decl.Integration) is not { } row || !await reconciler.IsRunningAsync(row, appList, ct))
-                return PlanMessages.Unavailable(IntegrationRegistry.Declaration(plan.App, s.Decl.Integration!)?.Name ?? plan.App.NameI18n);
+        foreach (var use in plan.Sources.Where(s => s.Decl.Integration is not null).Select(s => new PlanIntegrationUse(plan.App, s.Decl.Integration!)).Concat(plan.Uses).Distinct())
+            if (rows.FirstOrDefault(r => r.AppId == use.Owner.Id && r.Code == use.Code) is not { } row || !await reconciler.IsRunningAsync(row, appList, ct))
+                return PlanMessages.Unavailable(IntegrationRegistry.Declaration(use.Owner, use.Code)?.Name ?? use.Owner.NameI18n);
         // 4. 履約來源：宣告的每一條都要真的接上而且在運作
         var all = await traces.ListSourcesAsync(ct);
         // 整合讀不出來的來源在履約那邊仍算運作中（鎖住人工改），這裡要當成接不上
@@ -97,10 +99,10 @@ public class PlanAvailability(
     }
 
     /// <summary>計入的單據來源所依賴的履約欄位，與已開啟的應用程式對它們宣告的來源（以套件宣告為準，不只看已建立的）。</summary>
-    public async Task<List<PlanTraceNeed>> TraceNeedsAsync(IReadOnlyList<PlanSource> supply, CancellationToken ct)
+    public async Task<List<PlanTraceNeed>> TraceNeedsAsync(ResolvedPlan plan, CancellationToken ct)
     {
         var fields = new List<(PlanSource Source, Field Field)>();
-        foreach (var s in supply.Where(s => !s.IsBalance))
+        foreach (var s in plan.Sources.Where(s => s is { IsBalance: false, Module: not null }))
         {
             var trace = TraceTotalSnapshot.TraceFields(s.Module!).Select(f => f.Id).ToHashSet();
             var used = new HashSet<Field> { s.Qty! };

@@ -36,6 +36,9 @@ public class PlanDependencies(IModuleRepository modules, AvailabilityCalculator 
         }
         var own = new HashSet<Field> { source.Subject!, source.Qty! };
         var headerIds = new HashSet<long> { source.State!.Id };
+        foreach (var f in source.Dates.Concat(source.Origins))
+            if (f is { Field: { } listed, OnHeader: true }) headerIds.Add(listed.Id);
+            else if (f.Field is { } mine) own.Add(mine);
         Transitive(module, source.Qty!, own, headerIds);
         if (source.Parent is { } parent)
         {
@@ -65,12 +68,18 @@ public class PlanDependencies(IModuleRepository modules, AvailabilityCalculator 
     /// <summary>對象、單位、換算明細，以及帶值經過的參照（守衛要看對方的欄位）。</summary>
     public async Task<List<PlanRead>> OfPlanAsync(ResolvedPlan plan, CancellationToken ct)
     {
-        var subject = new HashSet<long> { plan.Threshold.Id };
+        var subject = plan.Log.Copy.Select(c => c.From.Id).ToHashSet();
+        if (plan.Threshold is { } threshold) subject.Add(threshold.Id);
         if (plan.Lot is { } lot) subject.Add(lot.Id);
-        foreach (var c in plan.Outputs.Select(o => o.When).Concat(plan.Otherwise.Select(o => o.When)).Append(plan.Where)) subject.UnionWith(ConditionFields(c));
+        foreach (var c in plan.Outputs.Select(o => o.When).Concat(plan.Otherwise.Select(o => o.When)).Append(plan.Where).Append(plan.Explode?.When)) subject.UnionWith(ConditionFields(c));
         foreach (var f in plan.Outputs.SelectMany(o => o.Set.Concat(o.LineSet).Select(s => s.Source).Append(o.OrderBy).Append(o.Unit?.Field).Append(o.Unit?.Fallback)).OfType<Field>())
             subject.Add(f.Id);
         var result = new List<PlanRead> { new(plan.Subject, null, On(plan.Subject, subject)) };
+        if (plan.Explode?.Structure is { } st)
+        {
+            result.Add(new PlanRead(st.Header, null, [st.Output, st.Base, st.Date, st.Status]));
+            result.Add(new PlanRead(st.Lines, st.Header, new[] { st.LinesParent, st.Component, st.Qty, st.Scrap }.OfType<Field>().ToList()));
+        }
         foreach (var u in plan.Outputs.Select(o => o.Unit).OfType<PlanUnit>())
         {
             result.Add(new PlanRead(u.Ratios, await HeaderOfAsync(u.Ratios, ct), [u.RatioSubject, u.RatioUnit, u.Ratio, u.RatioActive]));
@@ -80,6 +89,16 @@ public class PlanDependencies(IModuleRepository modules, AvailabilityCalculator 
             if (to is { Type: FieldType.Reference, Config: { RefGuard: { Count: > 0 } guards, RefTarget: { Kind: ReferenceTarget.ModuleKind } target } }
                 && await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is { } referred)
                 result.Add(new PlanRead(referred, await HeaderOfAsync(referred, ct), On(referred, guards.Select(g => g.FieldId).ToHashSet())));
+        return result;
+    }
+
+    /// <summary>讀的欄位裡，彙總自哪些模組（明細看表頭）：讀不到那個模組的人，彙總欄位會被隱藏，缺的其實是它的讀取權。</summary>
+    public async Task<List<Module>> RollupSourcesAsync(PlanRead read, CancellationToken ct)
+    {
+        var result = new List<Module>();
+        foreach (var f in read.Fields)
+            if (f is { Type: FieldType.Rollup, Config.Rollup: { } rollup } && await modules.GetByFieldIdAsync(rollup.SourceFieldId, ct) is { } source)
+                result.Add(await HeaderOfAsync(source, ct) ?? source);
         return result;
     }
 
@@ -117,7 +136,7 @@ internal static class PlanJson
 public class PlanAccess(IDynamicAccessGuard guard, PlanDependencies dependencies)
 {
     /// <param name="usable">不可用的模組不檢查權限（停用的模組誰都讀不到），交給之後的可用性檢查指名。</param>
-    public async Task<List<PlanNeed>> MissingAsync(ResolvedPlan plan, IReadOnlyList<PlanSource> supply, Func<Module, Task<bool>> usable, CancellationToken ct)
+    public async Task<List<PlanNeed>> MissingAsync(ResolvedPlan plan, Func<Module, Task<bool>> usable, CancellationToken ct)
     {
         var missing = new List<PlanNeed>();
         void Need(Module m, string action)
@@ -128,17 +147,21 @@ public class PlanAccess(IDynamicAccessGuard guard, PlanDependencies dependencies
         if (await usable(plan.Log.Header) && (await guard.AuthorizeAsync(plan.Log.Header, PermissionAction.Add, ct)).Permissions is null)
             Need(plan.Log.Header, MessageText.PlanActionAdd);
         var reads = await dependencies.OfPlanAsync(plan, ct);
-        foreach (var s in supply) reads.AddRange(await dependencies.OfSourceAsync(s, ct));
+        foreach (var s in plan.Sources) reads.AddRange(await dependencies.OfSourceAsync(s, ct));
         foreach (var read in reads)
         {
             if (read.Header is { } h && !await usable(h) || !await usable(read.Module)) continue;
-            if (await UnreadableAsync(guard, read, ct) is { } denied) Need(denied, MessageText.PlanActionRead);
+            if (await UnreadableAsync(guard, read, ct) is not { } denied) continue;
+            Need(denied, MessageText.PlanActionRead);
+            foreach (var source in await dependencies.RollupSourcesAsync(read, ct))
+                if (await usable(source) && (await guard.AuthorizeAsync(source, PermissionAction.Read, ct)).Permissions is null) Need(source, MessageText.PlanActionRead);
         }
         foreach (var o in plan.Outputs)
         {
-            if (!await usable(o.Target) || !await usable(o.Lines)) continue;
+            if (!await usable(o.Target) || o.Lines is not null && !await usable(o.Lines)) continue;
             if ((await guard.AuthorizeAsync(o.Target, PermissionAction.Add, ct)).Permissions is not { } header) { Need(o.Target, MessageText.PlanActionAdd); continue; }
             if (o.Set.Any(s => !Writable(header, s.To))) Need(o.Target, MessageText.PlanActionWrite);
+            if (o.Lines is null) continue;
             if ((await guard.AuthorizeDetailAsync(o.Target, o.Lines, PermissionAction.Add, ct)).Permissions is not { } lines) Need(o.Lines, MessageText.PlanActionAdd);
             else if (o.LineSet.Any(s => !Writable(lines, s.To))) Need(o.Lines, MessageText.PlanActionWrite);
         }

@@ -16,6 +16,10 @@ public interface IPlanRepository
     Task<List<PlanOutput>> ListByRunsAsync(IReadOnlyCollection<long> runRecordIds, CancellationToken ct);
     /// <summary>這張單據從哪一次執行來（不追蹤）。</summary>
     Task<PlanOutput?> FindByOutputAsync(long outputRecordId, CancellationToken ct);
+    /// <summary>這個計畫產出、記錄還沒刪除的單據（不追蹤），依 Id 遞增；回收判定用。</summary>
+    Task<List<PlanOutput>> ListLiveByPlanAsync(string planKey, CancellationToken ct);
+    /// <summary>這些記錄在 <paramref name="afterId"/> 之後有沒有歷程；來由在 <paramref name="exceptCauses"/> 的不算，沒有來由的算。</summary>
+    Task<bool> AnyHistoryAfterAsync(IReadOnlyCollection<long> recordIds, long afterId, IReadOnlyCollection<string> exceptCauses, CancellationToken ct);
     /// <summary>計畫的單據來源依對象分組加總（s4p4 K-06），並逐列核對索引與記錄值；Broken 大於 0 就不能用這次的數字。</summary>
     Task<PlanSourceSums> SumSourceAsync(PlanSourceQuery query, CancellationToken ct);
     /// <summary>會計入的列（條件同 <see cref="SumSourceAsync"/>）的 Id，依 Id 遞增；履約核對用。</summary>
