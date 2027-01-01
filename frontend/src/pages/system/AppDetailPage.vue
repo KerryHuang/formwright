@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { useApp, useAppPackages, useApps } from 'src/application/dynamic/queries/apps-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { joinList } from 'src/i18n/translate';
 import AppCloseDialog from 'src/presentation/dynamic/apps/AppCloseDialog.vue';
@@ -64,7 +65,11 @@ const activeModule = (s: string) => s === 'Active';
 
 const closing = ref<AppInfo | null>(null);
 const deleting = ref<AppInfo | null>(null);
-const { downloading, nameFills, otherWarnings, download, closeExportWarnings } = useAppExport(() => key.value);
+const { downloading, nameFills, otherWarnings, download, closeExportWarnings } = useAppExport(() => key.value, { denied: () => forbidden.value, name: () => (app.value ? name(app.value.name) : key.value) });
+useDialogScope({ denied: () => forbidden.value, target: () => key.value }, () => {
+  closing.value = null;
+  deleting.value = null;
+});
 </script>
 
 <template>
@@ -139,7 +144,7 @@ const { downloading, nameFills, otherWarnings, download, closeExportWarnings } =
           </dl>
         </section>
 
-        <AppIntegrationsSection :app="app" :app-name="appName" :is-open="isOpen" :partners-state="partnersState" />
+        <AppIntegrationsSection :key="app.key" :app="app" :app-name="appName" :is-open="isOpen" :partners-state="partnersState" />
 
         <section class="q-mb-lg">
           <div class="text-subtitle1 text-weight-medium">{{ t('apps.detail.export') }}</div>

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { joinList } from 'src/i18n/translate';
 import { useRoute, useRouter } from 'vue-router';
+import { useAdminGroups } from 'src/application/dynamic/queries/admin-queries';
 import { useQuasar } from 'quasar';
-import { useQuery, useQueryClient } from '@tanstack/vue-query';
+import { useQueryClient } from '@tanstack/vue-query';
 import { useAppUpgradePreview, useApplyAppUpgrade, useApps } from 'src/application/dynamic/queries/apps-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFillDialog.vue';
 import { useAppExport } from 'src/presentation/dynamic/upgrade/use-app-export';
 import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
@@ -20,7 +22,7 @@ import {
 import type { I18nText } from 'src/domain/dynamic/types';
 import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotAppliedList.vue';
 import { useNotApplied } from 'src/presentation/dynamic/apps/not-applied';
-import { dynamicApi, type AttachedPermission, type MasterNotApplied, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeImpact, type UpgradeItem } from 'src/services/api/dynamic-api';
+import type { AttachedPermission, MasterNotApplied, UpgradeBody, UpgradeGroup, UpgradeGroupChoice, UpgradeImpact, UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useSessionNotify } from 'src/stores/session-notices';
 
@@ -34,7 +36,7 @@ const key = String(route.params.key);
 const body = ref<UpgradeBody>({});
 const preview = useAppUpgradePreview(key, body);
 const applying = useApplyAppUpgrade(key);
-const adminGroups = useQuery({ queryKey: ['admin-groups'], queryFn: dynamicApi.getAdminGroups });
+const adminGroups = useAdminGroups();
 const apps = useApps();
 const qc = useQueryClient();
 // 重新預覽失敗（例如另一個分頁已套用、回 409 已是最新）時不留舊清單與套用鈕：react-query 失敗時仍保留上一次的 data（走查）
@@ -176,11 +178,9 @@ const confirming = ref(false);
 const done = ref<{ message: string; warnings: string[]; notApplied: MasterNotApplied[]; moves: UpgradeImpact[] } | null>(null);
 const impactLabel = (m: UpgradeImpact) => (te(`apps.upgrade.impact.${m.code}`) ? t(`apps.upgrade.impact.${m.code}`, { n: m.count ?? 0, detail: m.detail ?? '' }) : m.code);
 const leave = () => router.push('/system/apps');
-// 套用中可以離開（回清單、換到另一個積木包）：離開後這一頁的結果只用通知說，不能再動當時的路由、預覽與對話框；
+// 套用中可以離開（回清單、換到另一個積木包），或權限被收回：之後這一頁的結果只用通知說，不能再動當時的路由、預覽與對話框；
 // 通知綁定當次登入，登出或換帳號後不再顯示（#598）
 const notifyKept = useSessionNotify();
-let gone = false;
-onUnmounted(() => { gone = true; });
 function notifyLeft(type: string, message: string, lines: string[]) {
   notifyKept({ type, message, caption: lines.join('\n') || undefined, classes: 'notify-lines', multiLine: lines.length > 0 });
 }
@@ -206,6 +206,7 @@ watch(() => data.value?.token, () => { applyErrors.value = []; });
 async function apply() {
   if (!data.value) return;
   applyErrors.value = [];
+  const here = dialogs.mark();
   const title = name(data.value.name);
   const items = allItems.value;
   try {
@@ -213,7 +214,7 @@ async function apply() {
     // 先算好訊息：套用成功後要等清單重抓，這段時間預覽若也重抓（斷線重連、切回視窗），已是最新、回 409，data 會變成沒有
     const message = mastersOnly(data.value) ? t('apps.upgrade.appliedMasters', { masters: mastersLine.value }) : t('apps.upgrade.applied', { version: data.value.toVersion });
     const result = await applying.mutateAsync({ ...body.value, token: data.value.token, ...picked });
-    if (gone) {
+    if (!here()) {
       const lines = [
         ...result.warnings ?? [], ...(result.fieldMoves ?? []).map(impactLabel),
         ...(result.masterNotApplied ?? []).map((r) => `${t('apps.masterNotApplied.done')}${t('tasks.colon')}${t('apps.masterNotApplied.group', { name: name(r.groupName) })} ${notAppliedLine(r.item)}`),
@@ -232,7 +233,7 @@ async function apply() {
   } catch (e) {
     confirming.value = false;
     const err = e as ApiError;
-    if (gone) {
+    if (!here()) {
       const lines = applyErrorLines(err.errors ?? {}, items, labelOf).map((x) => `${x.label}${t('tasks.colon')}${joinList(x.messages)}`);
       notifyLeft('negative', t('apps.upgrade.leftFailed', { name: title }), lines.length ? lines : err.message ? [err.message] : []);
       return;
@@ -255,10 +256,17 @@ async function apply() {
   }
 }
 
-const { downloading, nameFills, otherWarnings, download, closeExportWarnings } = useAppExport(() => key);
+const { downloading, nameFills, otherWarnings, download, closeExportWarnings } = useAppExport(() => key, { denied: () => forbidden.value, name: () => (data.value ? name(data.value.name) : key) });
 
 const expanded = ref<Record<string, boolean>>({});
 const viewing = ref<{ title: string; value: string } | null>(null);
+const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
+  confirming.value = false;
+  viewing.value = null;
+  done.value = null;
+});
+// 對應群組要讀得到群組名單；被拒時不能改選，已改選的也沒辦法再核對，所以有群組要對應就先不讓套用
+const groupsDenied = computed(() => adminGroups.forbidden.value && sections.value.some((s) => s.pendingGroups.length));
 </script>
 
 <template>
@@ -297,6 +305,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
 
         <MasterNotAppliedList :rows="data.masterNotApplied ?? []" />
 
+        <div v-if="groupsDenied" class="text-negative q-mb-sm" data-testid="upgrade-groups-denied">{{ t('apps.detail.groupMap.groupsFailed') }}</div>
         <div v-if="data.groups.length" class="q-mb-md" data-testid="upgrade-groups">
           <div class="text-subtitle2">{{ t('apps.upgrade.groupsTitle') }}</div>
           <div class="text-caption text-muted q-mb-xs">{{ t('apps.upgrade.createOnlyUsed') }}</div>
@@ -304,7 +313,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
             <div class="col-12 col-sm-5 text-body2">
               {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>{{ t('tasks.colon') }}{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
             </div>
-            <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="choiceValue(g.choice)"
+            <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :disable="adminGroups.forbidden.value" :model-value="choiceValue(g.choice)"
               :aria-label="g.code" data-testid="upgrade-group-choice" @update:model-value="(v: string) => choose(null, g.code, v)" />
           </div>
         </div>
@@ -326,7 +335,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
               <div class="col-12 col-sm-5 text-body2">
                 {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>{{ t('tasks.colon') }}{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
               </div>
-              <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="choiceValue(g.choice)"
+              <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :disable="adminGroups.forbidden.value" :model-value="choiceValue(g.choice)"
                 :aria-label="`${name(g.name)} (${g.code})`" data-testid="upgrade-master-group-choice"
                 @update:model-value="(v: string) => choose(s.master, g.code, v)" />
             </div>
@@ -389,7 +398,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
 
       <div v-if="data" class="upgrade-bar row items-center q-gutter-sm" data-testid="upgrade-bar">
         <span class="col" data-testid="upgrade-selected">{{ t('apps.upgrade.selected', { n: selected.size }) }}</span>
-        <q-btn color="primary" unelevated no-caps :label="t('apps.upgrade.apply')" :disable="!data.canApply || selected.size === 0 || hasBadKey"
+        <q-btn color="primary" unelevated no-caps :label="t('apps.upgrade.apply')" :disable="!data.canApply || selected.size === 0 || hasBadKey || groupsDenied"
           data-testid="upgrade-apply" @click="confirming = true" />
       </div>
 

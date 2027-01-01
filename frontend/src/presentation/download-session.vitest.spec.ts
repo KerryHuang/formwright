@@ -38,7 +38,7 @@ const RESULT = { state: 'ok', rowMeaning: '', basisDate: '2026-11-05', dedupedNo
 /** 應用程式匯出由更新頁與詳細頁共用同一個函式，這裡直接驗它。 */
 let app: ReturnType<typeof useAppExport>;
 const AppExportHost = defineComponent({
-  setup() { app = useAppExport(() => 'crm'); return () => h('button', { 'data-testid': 'app-export', onClick: () => void app.download() }); },
+  setup() { app = useAppExport(() => 'crm', { denied: () => false, name: () => 'CRM' }); return () => h('button', { 'data-testid': 'app-export', onClick: () => void app.download() }); },
 });
 
 interface Point {
