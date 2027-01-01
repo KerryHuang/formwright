@@ -8,6 +8,7 @@ import {
 import DeniedField from 'src/components/framework/DeniedField.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { useDialogScope, useLockedWhenDenied, useSentFrom } from 'src/components/framework/useDialogScope';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import {
   copySystemPrivileges, designerActions, noSystemPrivileges, sameSystemPrivileges, systemPrivilegeTags,
@@ -22,6 +23,7 @@ import { joinList } from 'src/i18n/translate';
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const notifyKept = useSessionNotify();
+const late = useLateNotify(() => [['admin-groups']]);
 const groups = useAdminGroups();
 const users = useAdminUsers();
 const forbidden = groups.forbidden;
@@ -86,7 +88,8 @@ function save() {
     if (dropped) notifyKept({ type: 'warning', message: t('groups.membersNotSaved') });
     else $q.notify({ type: 'positive', message: t('groups.saved') });
   };
-  const showError = (message: string) => { if (here()) formError.value = message; else notifyKept({ type: 'negative', message }); };
+  const notifyLate = late();
+  const showError = (message: string) => { if (here()) formError.value = message; else notifyLate({ type: 'negative', message }); };
   const fail = (e: unknown) => showError(errorText(e));
   if (!g) { create.mutate({ name: name.value, locale: locale.value }, { onSuccess: done, onError: fail }); return; }
   // 系統權限最後送；失敗時名稱與成員已存，提示只有系統權限沒存
@@ -141,11 +144,12 @@ const sentDelete = useSentFrom(() => deleteTarget.value);
 function confirmDelete() {
   if (!deleteTarget.value) return;
   const here = sentDelete();
+  const notifyLate = late();
   remove.mutate(deleteTarget.value.id, {
     onSuccess: () => { if (here()) deleteTarget.value = null; $q.notify({ type: 'positive', message: t('groups.saved') }); },
     onError: (e) => {
       const err = e as unknown as ApiError;
-      if (!here()) { notifyKept({ type: 'negative', message: errorText(e) }); return; }
+      if (!here()) { notifyLate({ type: 'negative', message: errorText(e) }); return; }
       if (err.blockingOptions) conflictOptions.value = err.blockingOptions;
       else deleteError.value = errorText(e);
     },

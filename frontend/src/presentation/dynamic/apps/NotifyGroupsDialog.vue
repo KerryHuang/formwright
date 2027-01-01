@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAdminGroups } from 'src/application/dynamic/queries/admin-queries';
@@ -12,12 +11,13 @@ import type { ApiError } from 'src/services/api/http';
 import LoadFailed from './LoadFailed.vue';
 import DeniedField from 'src/components/framework/DeniedField.vue';
 import { useLockedWhenDenied } from 'src/components/framework/useDialogScope';
+import { useSessionToast } from 'src/stores/session-notices';
 
 /** 調整整合事件的變更通知群組（#576）：多選，全部拿掉就是不通知任何人。 */
 const props = defineProps<{ appKey: string; code: string; event: AppIntegrationNotifyEvent }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
-const $q = useQuasar();
+const toast = useSessionToast();
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
 const adminGroups = useAdminGroups({ networkMode: 'always' });
 const save = useSetIntegrationNotify(computed(() => props.appKey));
@@ -52,7 +52,7 @@ async function submit() {
   busy.value = true;
   try {
     await save.mutateAsync({ code: props.code, event: props.event.event, groupIds: picked.value, token: current.value.token });
-    $q.notify({ type: 'positive', message: t('apps.detail.integration.notify.saved') });
+    toast({ type: 'positive', message: t('apps.detail.integration.notify.saved') });
     emit('close');
   } catch (e) {
     const err = e as ApiError;
@@ -71,7 +71,7 @@ async function reload(changed: boolean) {
   try {
     const latest = (await refetchApp()).integrations.find((i) => i.code === props.code)?.notifyEvents.find((x) => x.event === props.event.event);
     if (!latest) {
-      $q.notify({ type: 'warning', message: t('apps.detail.integration.notify.gone') });
+      toast({ type: 'warning', message: t('apps.detail.integration.notify.gone') });
       emit('close');
       return true;
     }

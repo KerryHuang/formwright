@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Notify } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSentFrom } from 'src/components/framework/useDialogScope';
@@ -12,7 +11,8 @@ import type { ApiError } from 'src/services/api/http';
 import type { TaskViewConfig, TaskViewDetail, TaskViewKind, TaskViewList, TaskViewSummary } from 'src/domain/dynamic/task-board-types';
 import { useViewText } from './view-text';
 import { useIdentityStore } from 'src/stores/use-identity-store';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
+import { useSessionToast } from 'src/stores/session-notices';
 
 /**
  * 看板選擇器：預設看板、我的看板、分享給我的（帶建立者姓名）、另存為新看板。甘特圖（kind=gantt）用同一個元件，字換成甘特圖的（§11.5.4.1）。
@@ -61,7 +61,8 @@ function focusButton() { if (!document.activeElement || document.activeElement =
 defineExpose({ focusButton });
 
 // 結果回來時框可能已經關掉、或改成別的對象：還是同一次才關框、寫錯誤、換看板，否則只用通知說（#634）
-const notifyKept = useSessionNotify();
+const toast = useSessionToast();
+const late = useLateNotify(() => [['task-views', props.kind], ...(props.currentId === null ? [] : [['task-view', props.currentId]])]);
 
 // ---- 另存為新看板 ----
 const saving = ref(false);
@@ -83,17 +84,18 @@ async function submitSaveAs() {
   if (!trimmed || !props.config || !(await nameInput.value?.validate())) return;
   createError.value = '';
   const still = sentSaveAs();
+  const notifyLate = late();
   try {
     const detail = await create.mutateAsync({ kind: props.kind, name: trimmed, config: saveAsConfig(props.config, props.hasSubordinates) });
     const message = vt('picker.created', { name: resolveI18n(detail.name, locale.value) });
-    if (!still()) { notifyKept({ type: 'positive', message }); return; }
+    if (!still()) { notifyLate({ type: 'positive', message }); return; }
     saving.value = false;
-    Notify.create({ type: 'positive', message });
+    toast({ type: 'positive', message });
     emit('created', detail);
   } catch {
     // 伺服器的錯誤文字是中文，不直接顯示
     if (still()) createError.value = vt('picker.createFailed');
-    else notifyKept({ type: 'negative', message: `${resolveI18n(trimmed, locale.value)}${t('tasks.colon')}${vt('picker.createFailed')}` });
+    else notifyLate({ type: 'negative', message: `${resolveI18n(trimmed, locale.value)}${t('tasks.colon')}${vt('picker.createFailed')}` });
   }
 }
 
@@ -106,17 +108,18 @@ async function confirmDelete() {
   if (!v) return;
   deleteError.value = '';
   const still = sentDelete();
+  const notifyLate = late();
   // 頁面只在目前就是這一張時才換回預設看板
   const done = () => { if (still()) deleting.value = null; emit('deleted', v.id); };
   try {
     await del.mutateAsync(v.id);
-    Notify.create({ type: 'positive', message: vt('picker.deleted') });
+    toast({ type: 'positive', message: vt('picker.deleted') });
     done();
   } catch (e) {
     // 已被別人刪掉：目的達成，當成已刪除（清單由 mutation 重抓）
     if ((e as ApiError).status === 404) done();
     else if (still()) deleteError.value = vt('picker.deleteFailed');
-    else notifyKept({ type: 'negative', message: `${nameOf(v)}${t('tasks.colon')}${vt('picker.deleteFailed')}` });
+    else notifyLate({ type: 'negative', message: `${nameOf(v)}${t('tasks.colon')}${vt('picker.deleteFailed')}` });
   }
 }
 </script>

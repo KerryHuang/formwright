@@ -86,7 +86,7 @@ describe('TemplateDialog', () => {
     expect(q('field-order.subtotal')!.getAttribute('aria-checked')).toBe('true');
     await click('field-line.qty');
     api.instantiateTemplate.mockResolvedValue({ modules: [{ code: 'order', key: 'order', id: 1 }, { code: 'line', key: 'order-line', id: 2 }], warnings: ['群組「x」不存在，已略過它的權限建議'] });
-    const notify = vi.spyOn(quasar.Notify, 'create');
+    const notify = vi.spyOn(w.vm.$q, 'notify');
     await click('template-create');
     expect(api.instantiateTemplate).toHaveBeenCalledWith('sales', {
       modules: [
@@ -110,7 +110,7 @@ describe('TemplateDialog', () => {
     await click('template-sales');
     expect(q('template-permissions-skipped')).not.toBeNull();
     api.instantiateTemplate.mockResolvedValue({ modules: [{ code: 'order', key: 'order', id: 1 }], warnings: ['沒有權限設定，已略過範本的權限建議'] });
-    const notify = vi.spyOn(quasar.Notify, 'create');
+    const notify = vi.spyOn(w.vm.$q, 'notify');
     await click('template-create');
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: '沒有權限設定，已略過範本的權限建議' }));
     w.unmount();
@@ -139,7 +139,7 @@ describe('TemplateDialog', () => {
     const w = await mountDialog();
     await click('template-sales');
     api.instantiateTemplate.mockResolvedValue({ modules: [{ code: 'order', key: 'order-2', id: 1 }], warnings: [] });
-    const notify = vi.spyOn(quasar.Notify, 'create');
+    const notify = vi.spyOn(w.vm.$q, 'notify');
     await click('template-create');
     expect(api.instantiateTemplate).toHaveBeenCalled();
     expect(hints(notify.mock.calls)).toEqual([hint('訂單')]);
@@ -151,7 +151,7 @@ describe('TemplateDialog', () => {
     const w = await mountDialog();
     await click('template-sales');
     api.instantiateTemplate.mockResolvedValue({ modules: [{ code: 'order', key: 'order', id: 1 }], warnings: [] });
-    const notify = vi.spyOn(quasar.Notify, 'create');
+    const notify = vi.spyOn(w.vm.$q, 'notify');
     await click('template-create');
     expect(hints(notify.mock.calls)).toEqual([]);
     w.unmount();
@@ -162,7 +162,7 @@ describe('TemplateDialog', () => {
     const w = await mountDialog();
     await click('template-sales');
     api.instantiateTemplate.mockRejectedValueOnce({ status: 409, message: '模組代碼已存在' });
-    const notify = vi.spyOn(quasar.Notify, 'create');
+    const notify = vi.spyOn(w.vm.$q, 'notify');
     await click('template-create');
     expect(hints(notify.mock.calls)).toEqual([]);
     w.unmount();

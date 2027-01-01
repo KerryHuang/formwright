@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useQuasar } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useCatchUpRecord } from 'src/application/dynamic/queries/ledger-queries';
@@ -9,12 +8,13 @@ import { isForbidden, type ApiError } from 'src/services/api/http';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import LoadFailed from './LoadFailed.vue';
 import { useAppActions } from './use-app-actions';
+import { useSessionToast } from 'src/stores/session-notices';
 
 /** 一個整合的補連動（s2e §4.14）：列出能補的單據（伺服器判斷資格與權限），逐筆補；執行走記錄頁同一支 API。 */
 const props = defineProps<{ appKey: string; integration: AppIntegrationInfo }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
-const $q = useQuasar();
+const toast = useSessionToast();
 const { fail } = useAppActions();
 const catchUp = useCatchUpRecord();
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
@@ -68,7 +68,7 @@ async function run(id: number) {
   try {
     await catchUp.mutateAsync({ id, event: ran, idempotencyKey: keys.get(scope)! });
     if (event.value === ran) items.value = items.value.filter((x) => x.id !== id);
-    $q.notify({ type: 'positive', message: t('dynamic.catchUp.done', { name: events.value.find((e) => e.value === ran)?.label ?? ran }) });
+    toast({ type: 'positive', message: t('dynamic.catchUp.done', { name: events.value.find((e) => e.value === ran)?.label ?? ran }) });
   } catch (e) {
     if ((e as ApiError).status === 422) keys.delete(scope);
     fail(e, t('common.serverError'));

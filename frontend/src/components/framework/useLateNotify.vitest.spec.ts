@@ -14,7 +14,7 @@ const NAME = '機密名稱';
 const DETAIL = '機密的伺服器訊息';
 let qc: QueryClient;
 let reply: () => Promise<string>;
-let late!: () => LateNotice;
+let late!: (send?: { deletes?: boolean }) => LateNotice;
 let $q: ReturnType<typeof useQuasar>;
 
 beforeEach(async () => {
@@ -72,13 +72,23 @@ describe('useLateNotify', () => {
   it('自己刪掉造成的 404 不算失去讀取權，被拒還是算', async () => {
     for (const [lost, named] of [[GONE, true], [DENIED, false]] as const) {
       await answer('內容');
-      const say = late();
+      const say = late({ deletes: true });
       await answer(lost);
       const texts = shown();
-      say({ type: 'positive', message: NAME }, { deleted: true });
+      say({ type: 'positive', message: NAME });
       expect(texts().includes(NAME)).toBe(named);
+      say({ type: 'negative', message: DETAIL });
+      expect(texts(), '沒刪成，那一筆是真的看不到').not.toContain(DETAIL);
       vi.restoreAllMocks();
     }
+  });
+
+  it('一次送出有好幾句（結果加每一條警告）：讀不到之後只說一句', async () => {
+    const say = late();
+    await answer(DENIED);
+    const spy = vi.spyOn($q, 'notify');
+    for (const message of [NAME, DETAIL, NAME]) say({ type: 'warning', message });
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 
   it('登入結束後什麼都不說', () => {

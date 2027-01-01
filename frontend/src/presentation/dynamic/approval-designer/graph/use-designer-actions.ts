@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
   useCreateFlowDraft, useDiscardFlowDraft, usePublishFlow, useSaveFlowDraft, useValidateFlow, useDeleteApprovalFlow,
 } from 'src/application/dynamic/queries/approval-flow-queries';
+import type { LateNotice } from 'src/components/framework/useLateNotify';
 import { nextPriority } from 'src/domain/dynamic/approval-flow-draft';
 import type { ApprovalFlow, ApprovalFlowDraftInput, ApprovalFlowPublishResult, ApprovalFlowValidation, ApprovalFlowWarning, DraftConflictInfo } from 'src/domain/dynamic/approval-flow-types';
 import { mapGraphIssues } from 'src/domain/dynamic/approval-graph-errors';
@@ -33,6 +34,8 @@ export interface ActionContext {
   /** 頁面現在是不是沒有權限。 */
   denied: () => boolean;
   notify: (type: 'positive' | 'negative' | 'info', message: string) => void;
+  /** 送出時呼叫；回來時框已經收掉，就用回傳的函式說。 */
+  late: () => LateNotice;
   t: Translate;
 }
 
@@ -78,6 +81,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
   function sentFrom() {
     const [server, mine, subject] = [designer.server.value, epoch, ctx.subject()];
     return {
+      late: ctx.late(),
       same: () => !left && designer.server.value === server,
       here: () => mine === epoch,
       stays: () => !left && ctx.subject() === subject && !ctx.denied(),
@@ -120,10 +124,10 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
     issuesOpen.value = true;
   }
 
-  /** 處理失敗：409 草稿衝突開對話框、409 代碼重複標在流程層、400 展開清單，其餘跳通知；`here` 為 false（已經收掉）時只通知。 */
-  function fail(err: unknown, action: ConflictAction, here: boolean, sent?: { definition: ApprovalFlowDraftInput['definition'] }): void {
+  /** 處理失敗：409 草稿衝突開對話框、409 代碼重複標在流程層、400 展開清單，其餘跳通知；已經收掉時只通知。 */
+  function fail(err: unknown, action: ConflictAction, from: ReturnType<typeof sentFrom>, sent?: { definition: ApprovalFlowDraftInput['definition'] }): void {
     const e = asApiError(err);
-    if (!here) { ctx.notify('negative', e.message ?? ctx.t('designer.saveFailed')); return; }
+    if (!from.here()) { from.late({ type: 'negative', message: e.message ?? ctx.t('designer.saveFailed') }); return; }
     if (e.status === 409 && e.code === 'DraftConflict') { conflict.value = { action, info: (e.params ?? {}) as DraftConflictInfo, message: e.message }; return; }
     if (e.status === 409 && e.code === 'FlowKeyTaken') { setFlowIssue({ key: [e.message ?? ctx.t('approval.designer.graph.keyTaken')] }); return; }
     if (e.status === 400 && e.errors && sent) { showErrors(e, sent); return; }
@@ -135,6 +139,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
     const built = buildInput(false, quiet);
     if (!built) return null;
     const mine = ++seq;
+    const from = sentFrom();
     try {
       const v = await validateM.mutateAsync({ key: designer.server.value.isNew ? null : designer.server.value.key, input: built.input });
       if (mine !== seq) return null;
@@ -143,7 +148,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
       return v;
     } catch (err) {
       if (mine !== seq) return null;
-      if (!quiet) fail(err, 'save', true, built.sent);
+      if (!quiet) fail(err, 'save', from, built.sent);
       return null;
     }
   }
@@ -181,7 +186,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
       if (!opts.silent) ctx.notify('positive', ctx.t('approval.designer.graph.draftSaved'));
       return from.here() ? flow : undefined;
     } catch (err) {
-      fail(err, 'save', from.here(), built.sent);
+      fail(err, 'save', from, built.sent);
       return undefined;
     }
   }
@@ -215,7 +220,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
       ctx.notify('positive', ctx.t('approval.designer.graph.published'));
     } catch (err) {
       const e = asApiError(err);
-      fail(err, 'publish', from.here(), built.sent);
+      fail(err, 'publish', from, built.sent);
       if (wasNew && !(e.status === 409 && e.code === 'DraftConflict')) ctx.notify('info', ctx.t('approval.designer.graph.firstPublishFailed'));
     }
   }
@@ -233,7 +238,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
         designer.clearHistory();
       }
       ctx.notify('positive', ctx.t('approval.designer.graph.discarded'));
-    } catch (err) { fail(err, 'discard', from.here()); }
+    } catch (err) { fail(err, 'discard', from); }
   }
 
   async function deleteFlow() {
@@ -245,7 +250,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
       if (from.same()) designer.markSaved(); // 離開不再問未儲存
       ctx.notify('positive', ctx.t('approval.designer.list.deleted'));
       if (from.stays()) ctx.onDeleted();
-    } catch (err) { fail(err, 'discard', from.here()); }
+    } catch (err) { fail(err, 'discard', from); }
   }
 
   // ---- 409：覆蓋（用回應給的權杖與版本、force）、重新載入（放棄我的修改）、取消 ----

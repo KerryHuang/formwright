@@ -28,7 +28,7 @@ const nodeError = { errors: { 'definition.nodes[1].approvers': ['請選簽核人
 const warn = { errors: {}, warnings: [{ key: 'definition.nodes[1]', code: 'W1', message: '可能略過' }], newVersion: true, nextVersion: 2, pendingCount: 3 };
 
 function setup(start: ApprovalFlow | null) {
-  const ctx = { moduleKey: () => 'doc', flows: () => [] as ApprovalFlow[], reload: vi.fn(async () => start ?? undefined), onCreated: vi.fn(), onDeleted: vi.fn(), subject: () => 0, denied: () => false, notify: vi.fn(), t: ((k: string) => k) as never };
+  const ctx = { moduleKey: () => 'doc', flows: () => [] as ApprovalFlow[], reload: vi.fn(async () => start ?? undefined), onCreated: vi.fn(), onDeleted: vi.fn(), subject: () => 0, denied: () => false, notify: vi.fn(), late: () => vi.fn(), t: ((k: string) => k) as never };
   let designer!: ReturnType<typeof useGraphDesigner>;
   let actions!: ReturnType<typeof useDesignerActions>;
   const w = mount(defineComponent({ setup() { designer = useGraphDesigner(() => true); actions = useDesignerActions(designer, ctx); return () => null; } }), {
@@ -261,7 +261,7 @@ describe('useDesignerActions', () => {
   });
 
   it('a read-only designer cannot save, publish, discard or delete', async () => {
-    const ctx = { moduleKey: () => 'doc', flows: () => [], reload: vi.fn(), onCreated: vi.fn(), onDeleted: vi.fn(), subject: () => 0, denied: () => false, notify: vi.fn(), t: ((k: string) => k) as never };
+    const ctx = { moduleKey: () => 'doc', flows: () => [], reload: vi.fn(), onCreated: vi.fn(), onDeleted: vi.fn(), subject: () => 0, denied: () => false, notify: vi.fn(), late: () => vi.fn(), t: ((k: string) => k) as never };
     let designer!: ReturnType<typeof useGraphDesigner>;
     let actions!: ReturnType<typeof useDesignerActions>;
     mount(defineComponent({ setup() { designer = useGraphDesigner(() => false); actions = useDesignerActions(designer, ctx); return () => null; } }), {

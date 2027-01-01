@@ -1,16 +1,15 @@
-import { useQuasar } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useReopenApp } from 'src/application/dynamic/queries/apps-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useSessionNotify, useSessionToast } from 'src/stores/session-notices';
 
 /** 積木包清單與詳細頁共用：按鈕要的權限、重新開啟、錯誤通知。 */
 export function useAppActions() {
   const { t } = useI18n();
-  const $q = useQuasar();
+  const toast = useSessionToast();
   const notifyKept = useSessionNotify();
   const me = useMe();
   const reopenApp = useReopenApp();
@@ -20,12 +19,12 @@ export function useAppActions() {
   const canDeleteApp = computed(() => me.data.value?.isSystemAdmin === true && !!me.data.value?.designer.delete && !!me.data.value?.permissionAdmin);
   // 預覽與套用要系統管理員（後端 ISystemAdminRequest），按鈕同樣要求，免得點了才 403（套件更新設計 §11.2）
   const canUpgrade = computed(() => canWrite.value && me.data.value?.isSystemAdmin === true);
-  const fail = (e: unknown, fallback: string) => notifyApiError((o) => $q.notify(o), e as ApiError, [], fallback);
+  const fail = (e: unknown, fallback: string) => notifyApiError(toast, e as ApiError, [], fallback);
   /** 做完後仍要管理員處理的（例如整合恢復後哪個欄位還在讀舊來源，#598）：逐條列出，按掉或登出才消失。 */
   const warn = (r?: { warnings?: string[] }) => (r?.warnings ?? []).forEach((message) => notifyKept({ type: 'warning', message }));
   const reopen = (key: string) => reopenApp.mutate(key, {
     onSuccess: (r) => {
-      $q.notify({ type: 'positive', message: t('apps.reopened') });
+      toast({ type: 'positive', message: t('apps.reopened') });
       warn(r);
     },
     onError: (e) => fail(e, t('apps.reopenFailed')),

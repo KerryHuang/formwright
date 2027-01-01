@@ -14,6 +14,7 @@ import type { I18nText, ModuleDetail, WorkflowResponse } from 'src/domain/dynami
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useSessionToast } from 'src/stores/session-notices';
 
 // 定義編輯（系統管理員，s3b §12.2）：名稱、成員（模組、依據欄位、未完成狀態）、可鎖定與可解鎖的群組、「有未完成記錄時仍可鎖定」。
 // 成員只列非明細模組；依據欄位只列該模組自己的日期或日期時間欄位（不收公式、帶出）；存檔前顯示受影響筆數。
@@ -22,6 +23,7 @@ const props = defineProps<{ group: PeriodLockGroup | null }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
+const toast = useSessionToast();
 const notifyError = useNotifyError();
 const save = useSavePeriodLock();
 const groups = useGroups();
@@ -105,7 +107,7 @@ async function submit() {
   errors.value = {};
   try {
     await save.mutateAsync({ code: props.group?.code, body: body() });
-    $q.notify({ type: 'positive', message: t('periodLocks.saved') });
+    toast({ type: 'positive', message: t('periodLocks.saved') });
     emit('close');
   } catch (e) {
     const err = e as { errors?: Record<string, string[]> };

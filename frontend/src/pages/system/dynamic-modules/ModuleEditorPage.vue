@@ -14,7 +14,7 @@ import { duplicateModuleName } from 'src/domain/dynamic/module-name';
 import { joinList } from 'src/i18n/translate';
 import type { DeleteTargetRef, DesignerBlock, DesignerField, I18nText, Locale, ModuleDetail } from 'src/domain/dynamic/types';
 import { errorFor, leftoverMessages, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
-import { useLeaveNotify, type SendPlace } from 'src/presentation/dynamic/use-leave-notify';
+import { useLeaveNotify, type Trip } from 'src/presentation/dynamic/use-leave-notify';
 import DeleteDialog from 'src/presentation/dynamic/designer/DeleteDialog.vue';
 import FieldEditorDialog from 'src/presentation/dynamic/designer/FieldEditorDialog.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
@@ -40,7 +40,7 @@ import { useDialogScope } from 'src/components/framework/useDialogScope';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
-import { useSameSession, useSessionNotify } from 'src/stores/session-notices';
+import { useSameSession, useSessionNotify, useSessionToast } from 'src/stores/session-notices';
 import { saveBlob } from 'src/services/file/save-blob';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { useIdentityStore } from 'src/stores/use-identity-store';
@@ -48,6 +48,7 @@ import { useIdentityStore } from 'src/stores/use-identity-store';
 const { t, locale } = useI18n();
 const codes = useDesignerCodesStore();
 const $q = useQuasar();
+const toast = useSessionToast();
 const route = useRoute();
 const router = useRouter();
 const qc = useQueryClient();
@@ -109,10 +110,10 @@ async function exportTemplate() {
     const { blob, fileName, warningCount } = await dynamicApi.exportTemplate(key);
     if (!sameSession()) return; // 上一次登入取得的檔案不下載（#623）；同一次登入內離開頁面照樣下載
     saveBlob(blob, fileName);
-    if (warningCount > 0 && await trip.where() !== 'ended') await showNameFills(key, trip.where, label);
+    if (warningCount > 0 && await trip.where() !== 'ended') await showNameFills(key, trip, label);
   } catch (e) {
     const place = await trip.where();
-    if (place === 'left') notifyLeft('negative', t('designer.leftExportFailed', label), leftoverMessages(e as ApiError, []));
+    if (place === 'left') trip.notifyLeft('negative', t('designer.leftExportFailed', label), leftoverMessages(e as ApiError, []));
     else if (place === 'here') fail(e);
   } finally {
     trip.stop();
@@ -122,42 +123,42 @@ async function exportTemplate() {
 
 // 缺繁中而補值的名稱（#190）；其他範本警告照舊只寫在檔案裡。檔案已經下載：清單取不到只提示，不當成匯出失敗
 const nameFills = ref<ExportNameFillGroup[]>([]);
-async function showNameFills(key: string, where: () => Promise<SendPlace>, label: { name: string }) {
+async function showNameFills(key: string, trip: Trip, label: { name: string }) {
   try {
     const fills = (await dynamicApi.getTemplateExportWarnings(key)).nameFills;
-    const place = await where();
+    const place = await trip.where();
     if (place === 'here') nameFills.value = fills;
-    else if (place === 'left' && fills.length) notifyLeft('warning', t('apps.exportFill.title'), [label.name, ...fills.flatMap((f) => f.names)]);
+    else if (place === 'left' && fills.length) trip.notifyLeft('warning', t('apps.exportFill.title'), [label.name, ...fills.flatMap((f) => f.names)]);
   } catch (e) {
     const message = t('apps.exportFill.loadFailed', { message: (e as ApiError).message });
-    const place = await where();
-    if (place === 'left') notifyLeft('warning', message, [label.name]);
-    else if (place === 'here') $q.notify({ type: 'warning', message });
+    const place = await trip.where();
+    if (place === 'left') trip.notifyLeft('warning', message, [label.name]);
+    else if (place === 'here') toast({ type: 'warning', message });
   }
 }
 
 const fail = (e: unknown, shown: string[] = []) => {
   if ((e as ApiError).code === 'timeout') return; // 只有模組設定存檔有逾時，另有「不確定是否已存好」的通知
-  notifyApiError((o) => $q.notify(o), e as ApiError, shown, t('designer.saveFailed'));
+  notifyApiError(toast, e as ApiError, shown, t('designer.saveFailed'));
 };
 const mutation = <V, R>(fn: (v: V) => Promise<R>) => useDesignerMutation(fn, () => moduleKey.value);
 // ---- 送出途中離開（#612）：結果改用通知說是哪個模組，不動目前畫面的欄位、對話框與路由 ----
-const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
+const { watchLeave, openResult } = useLeaveNotify(() => [['module', moduleKey.value]]);
 const sameSession = useSameSession();
 const notifyKept = useSessionNotify();
 const leftLabel = () => ({ name: mod.value ? resolveI18n(mod.value.name, locale.value) : moduleKey.value });
-const leftFailed = (label: { name: string }, e: unknown) => notifyLeft('negative', t('designer.leftFailed', label), leftoverMessages(e as ApiError, []));
+const leftFailed = (trip: Trip, label: { name: string }, e: unknown) => trip.notifyLeft('negative', t('designer.leftFailed', label), leftoverMessages(e as ApiError, []));
 async function submitChange(run: () => Promise<unknown>, onError: (e: unknown) => void, onSaved?: () => void, owns?: () => boolean) {
   const label = leftLabel();
   const trip = watchLeave(owns);
   try {
     await run();
     const place = await trip.where();
-    if (place === 'left') notifyLeft('positive', t('designer.leftSaved', label));
+    if (place === 'left') trip.notifyLeft('positive', t('designer.leftSaved', label));
     else if (place === 'here') onSaved?.();
   } catch (e) {
     const place = await trip.where();
-    if (place === 'left') leftFailed(label, e);
+    if (place === 'left') leftFailed(trip, label, e);
     else if (place === 'here') onError(e);
   } finally {
     trip.stop();
@@ -181,11 +182,11 @@ async function onDeleted() {
   const target = deleteTarget.value;
   if (!target) return;
   const label = { name: deleteName.value };
-  const trip = watchLeave();
+  const trip = watchLeave(undefined, { deletes: true });
   await refreshAfterDelete(qc, target);
   // 清單重抓期間自己走掉的，不再帶去模組清單
   if (target.kind === 'module' && await trip.where() === 'here') {
-    await openResult(trip, '/system/dynamic-modules', t('designer.modules'), () => notifyLeft('positive', t('designer.delete.leftDone', label)));
+    await openResult(trip, '/system/dynamic-modules', t('designer.modules'), () => trip.notifyLeft('positive', t('designer.delete.leftDone', label)));
   }
   trip.stop();
 }
@@ -294,7 +295,7 @@ function openField(f?: DesignerField) {
 function onCreated(f: DesignerField) {
   if (f.type === 'enum' || f.type === 'multienum') {
     editingFieldId.value = f.id; // R24b: stay open in edit mode so options can be added
-    $q.notify({ type: 'info', message: t('designer.optionsAfterCreate') });
+    toast({ type: 'info', message: t('designer.optionsAfterCreate') });
   } else {
     fieldDialog.value = false;
   }
@@ -348,7 +349,7 @@ async function reloadAfterTimeout(key: string, left: { name: string } | null, af
   };
   // 已經離開的那次：說是哪個模組，留到使用者按掉
   if (left) notifyKept({ ...notice, caption: left.name });
-  else $q.notify({ ...notice, timeout: 10000 });
+  else toast({ ...notice, timeout: 10000 });
   await qc.invalidateQueries({ queryKey: ['module', key] });
   if (alive && key === moduleKey.value) afterReload?.();
 }
@@ -372,7 +373,7 @@ function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?:
     const timeout = (e as ApiError).code === 'timeout';
     if (timeout) void reloadAfterTimeout(save.key, place === 'left' ? label : null, afterTimeoutReload);
     if (place === 'here') onError(e);
-    else if (!timeout) leftFailed(label, e);
+    else if (!timeout) leftFailed(trip, label, e);
   }).finally(trip.stop);
   // 沒送出的（登入已結束）不算成功，這次登入的查詢不用重抓
   const applied = sent.then((ok) => { if (!ok) throw new Error('not sent'); });
@@ -754,7 +755,7 @@ function saveSection() {
         </q-card>
       </q-dialog>
 
-      <DeleteDialog v-model="deleteDialog" :target="deleteTarget" :name="deleteName" @deleted="onDeleted" />
+      <DeleteDialog v-model="deleteDialog" :module="moduleKey" :target="deleteTarget" :name="deleteName" @deleted="onDeleted" />
 
       <ExportNameFillDialog :groups="nameFills" @close="nameFills = []" />
 

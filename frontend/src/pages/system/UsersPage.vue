@@ -12,6 +12,7 @@ import { useGroups } from 'src/application/dynamic/queries/permissions-queries';
 import DeniedField from 'src/components/framework/DeniedField.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { useDialogScope, useLockedWhenDenied, useSentFrom } from 'src/components/framework/useDialogScope';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
 import RowActionMenu, { type RowAction } from 'src/components/framework/RowActionMenu.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { departmentPath } from 'src/domain/dynamic/organization';
@@ -69,10 +70,14 @@ const statusLabel = (u: AdminUser) => {
 const notifyFail = (e: unknown) => notifyApiError((o) => $q.notify(o), e as ApiError, [], t('users.saveFailed'));
 
 const reasonOf = (e: unknown) => joinList(leftoverMessages(e as ApiError, [])) || t('users.saveFailed');
-/** 錯誤寫在對話框裡；對話框已經因為權限被收回而收掉，就改用通知說。 */
-const failTo = (target: Ref<string>, here: () => boolean) => (message: string) => {
-  if (here()) target.value = message;
-  else notifyKept({ type: 'negative', message });
+const late = useLateNotify(() => [['admin-users']]);
+/** 送出時呼叫。錯誤寫在對話框裡；對話框已經因為權限被收回而收掉，就改用通知說。 */
+const failTo = (target: Ref<string>, here: () => boolean) => {
+  const notifyLate = late();
+  return (message: string) => {
+    if (here()) target.value = message;
+    else notifyLate({ type: 'negative', message });
+  };
 };
 
 // 新增／編輯共用一個對話框；編輯時帳號唯讀、不顯示密碼
@@ -217,7 +222,8 @@ function submitReset() {
   if (!id) return;
   resetError.value = '';
   const here = sentReset();
-  const fail = (e: unknown) => failTo(resetError, here)(reasonOf(e));
+  const show = failTo(resetError, here);
+  const fail = (e: unknown) => show(reasonOf(e));
   if (resetMode.value === 'link') {
     sendLink.mutate(id, {
       onSuccess: () => { if (here()) resetTarget.value = null; $q.notify({ type: 'positive', message: t('users.resetLinkSent') }); },
@@ -249,20 +255,22 @@ function submitEmail() {
   if (!emailTarget.value) return;
   emailError.value = '';
   const here = sentEmail();
+  const show = failTo(emailError, here);
   setEmail.mutate({ id: emailTarget.value.userId, email: emailInput.value.trim() || null }, {
     onSuccess: (r) => {
       if (here()) emailTarget.value = null;
       $q.notify({ type: r.email && !r.mailAvailable ? 'warning' : 'positive', message: r.email ? (r.mailAvailable ? t('users.emailSaved') : t('users.emailSavedNoMail')) : t('users.emailCleared') });
     },
-    onError: (e) => failTo(emailError, here)(reasonOf(e)),
+    onError: (e) => show(reasonOf(e)),
   });
 }
 function resend() {
   if (!emailTarget.value) return;
   const here = sentEmail();
+  const show = failTo(emailError, here);
   resendEmail.mutate(emailTarget.value.userId, {
     onSuccess: () => { if (here()) emailTarget.value = null; $q.notify({ type: 'positive', message: t('users.emailResent') }); },
-    onError: (e) => failTo(emailError, here)(reasonOf(e)),
+    onError: (e) => show(reasonOf(e)),
   });
 }
 

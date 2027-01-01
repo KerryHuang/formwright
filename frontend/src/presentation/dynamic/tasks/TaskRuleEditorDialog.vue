@@ -17,7 +17,7 @@ import ConditionEditor from 'src/presentation/dynamic/list/ConditionEditor.vue';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -39,7 +39,7 @@ const errors = ref<string[]>([]);
 const original = ref<{ name: I18nText; titles: Record<string, I18nText> } | undefined>();
 
 // 結果回來時框可能已經關掉或換成另一條規則：不關掉它、不把錯誤寫上去，失敗改用通知說（#634）
-const notifyKept = useSessionNotify();
+const late = useLateNotify(() => [['task-rules', props.moduleKey]]);
 const sentFrom = useSentFrom(() => props.modelValue && (props.rule?.key ?? ''));
 watch(() => [props.modelValue, props.rule] as const, ([open]) => {
   if (!open) return;
@@ -98,6 +98,7 @@ async function submit() {
   }));
   if (problems.length) return;
   const still = sentFrom();
+  const notifyLate = late();
   const name = resolveI18n(draft.value.name, locale.value);
   try {
     await save.mutateAsync({ ruleKey: props.rule?.key, body: toTaskRuleBody(draft.value) });
@@ -109,7 +110,7 @@ async function submit() {
     if (err.message) msgs.push(err.message);
     const message = msgs.length ? joinList(msgs) : t('taskRules.saveFailed');
     if (still()) errors.value = [message];
-    else notifyKept({ type: 'negative', message: `${name}${t('tasks.colon')}${message}` });
+    else notifyLate({ type: 'negative', message: `${name}${t('tasks.colon')}${message}` });
   }
 }
 </script>

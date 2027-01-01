@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Notify } from 'quasar';
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useReportShareTargets, useSetReportShares } from 'src/application/dynamic/queries/reports-queries';
@@ -9,14 +8,16 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
+import { useSessionToast } from 'src/stores/session-notices';
 
 const props = defineProps<{ reportId: number; open: boolean; groupIds: number[] }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
 const groups = useReportShareTargets();
 const save = useSetReportShares();
-const notifyKept = useSessionNotify();
+const toast = useSessionToast();
+const late = useLateNotify(() => [['report', props.reportId], ['report-share-targets']]);
 const selected = ref<number[]>([]);
 const error = ref('');
 const opened = () => (props.open ? props.reportId : null);
@@ -34,14 +35,15 @@ async function submit() {
   if (!groups.data.value || locked.value) return;
   error.value = '';
   const here = sentFrom();
+  const notifyLate = late();
   try {
     await save.mutateAsync({ id: props.reportId, groupIds: selected.value });
-    Notify.create({ type: 'positive', message: t('reports.shareSaved') });
+    toast({ type: 'positive', message: t('reports.shareSaved') });
     if (here()) emit('close');
   } catch (e) {
     const message = joinList(leftoverMessages(e as ApiError, [])) || t('reports.saveFailed');
     if (here()) error.value = message;
-    else notifyKept({ type: 'negative', message });
+    else notifyLate({ type: 'negative', message });
   }
 }
 </script>

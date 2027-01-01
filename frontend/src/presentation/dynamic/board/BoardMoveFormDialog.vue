@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
@@ -11,6 +10,7 @@ import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-
 import { useSends } from 'src/presentation/dynamic/pending-sends';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
+import { useSessionToast } from 'src/stores/session-notices';
 
 /**
  * 拖到要補欄位的欄（後端回 400、錯誤不在分欄欄位上）時開的表單（階段 5 設計 §6.4）：同一份動態表單，分欄欄位已預填成目標欄，
@@ -22,7 +22,7 @@ const props = defineProps<{
 const open = defineModel<boolean>({ required: true });
 const emit = defineEmits<{ saved: []; stale: [] }>();
 const { t } = useI18n();
-const $q = useQuasar();
+const toast = useSessionToast();
 
 const recordQuery = useRecord(computed(() => (open.value ? props.recordId : Number.NaN)), true);
 const save = useSaveRecord();
@@ -35,7 +35,7 @@ watch(open, (v) => {
   // 第一次讀就已經不在（例如剛被別人刪掉）：沒有內容可以填，說明後收掉並讓看板重新整理，不能一直停在載入中
   void recordQuery.refetch().then(({ error }) => {
     if (!open.value || props.recordId !== id || (error as ApiError | null)?.status !== 404) return;
-    $q.notify({ type: 'warning', message: t('recordBoard.stale') });
+    toast({ type: 'warning', message: t('recordBoard.stale') });
     open.value = false;
     emit('stale');
   });
@@ -71,7 +71,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
     if (here()) open.value = false;
     // 後端略過不可寫的輸入仍回 200：分欄欄位沒變就是沒移成，通知並讓看板重新整理（審查 r1 必修 2）
     if (!landedIn(saved, key, value)) {
-      $q.notify({ type: 'negative', message: t('recordBoard.moveIgnored') });
+      toast({ type: 'negative', message: t('recordBoard.moveIgnored') });
       emit('stale');
       return;
     }
@@ -83,12 +83,12 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
       serverErrors.value = err.errors;
       const keys = ['_record', ...props.schema.blocks.flatMap((b) => b.fields.map((f) => f.key))];
       const rest = messagesOutside(err.errors, keys);
-      if (rest.length) $q.notify({ type: 'negative', message: joinList(rest) });
+      if (rest.length) toast({ type: 'negative', message: joinList(rest) });
     } else if (err.status === 409 && isStale(err)) {
-      $q.notify({ type: 'warning', message: t('recordBoard.stale') });
+      toast({ type: 'warning', message: t('recordBoard.stale') });
       if (here()) open.value = false;
       emit('stale');
-    } else $q.notify({ type: 'negative', message: err.message ?? t('recordBoard.moveFailed') });
+    } else toast({ type: 'negative', message: err.message ?? t('recordBoard.moveFailed') });
   } finally {
     send.end();
   }

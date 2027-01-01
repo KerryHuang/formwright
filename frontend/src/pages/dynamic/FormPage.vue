@@ -18,9 +18,11 @@ import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { useSessionToast } from 'src/stores/session-notices';
 
 const { t, locale } = useI18n();
 const $q = useQuasar();
+const toast = useSessionToast();
 const route = useRoute();
 const router = useRouter();
 const moduleKey = computed(() => String(route.params.moduleKey));
@@ -46,7 +48,7 @@ watch([moduleKey, recordId], () => {
   hostKey.value = null;
 }, { flush: 'sync' });
 onBeforeUnmount(() => { visit.value++; });
-const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
+const { watchLeave, openResult } = useLeaveNotify(() => [['schema', moduleKey.value], ...(isEdit.value ? [['record', recordId.value]] : [])]);
 // Set by an attachment upload (it bumps the stored rowVersion); a reloaded record supersedes it.
 const uploadedRowVersion = ref<string>();
 watch(() => recordQuery.data.value?.rowVersion, () => { uploadedRowVersion.value = undefined; });
@@ -191,7 +193,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
     const rec = await save.mutateAsync({ ...body, idempotencyKey: send.key });
     send.succeeded();
     const title = rec.title || `#${rec.id}`;
-    const left = () => notifyLeft('positive', edited ? t('designer.leftSaved', edited) : t('dynamic.left.created', { module: module.name, title }));
+    const left = () => trip.notifyLeft('positive', edited ? t('designer.leftSaved', edited) : t('dynamic.left.created', { module: module.name, title }));
     const place = await trip.where();
     if (place === 'left') left();
     if (place === 'here') await openResult(trip, `/dynamic/${module.key}/${rec.id}`, title, left);
@@ -200,7 +202,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
     send.rejected(err.status);
     const place = await trip.where();
     if (place === 'left') {
-      notifyLeft('negative', edited ? t('designer.leftFailed', edited) : t('dynamic.left.createFailed', { module: module.name }), leftReasons(err, module.schema));
+      trip.notifyLeft('negative', edited ? t('designer.leftFailed', edited) : t('dynamic.left.createFailed', { module: module.name }), leftReasons(err, module.schema));
     }
     if (place !== 'here') return;
     if (err.status === 400 && err.errors) {
@@ -214,19 +216,19 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
         ...entries.map(([k]) => k).filter(shownOnRow)];
       const rest = messagesOutside(fieldErrors, keys);
       if (rest.length) {
-        $q.notify({ type: 'negative', message: joinList(rest) });
+        toast({ type: 'negative', message: joinList(rest) });
         void schemaQuery.refetch();
       }
     }
     else if (err.status === 409 && err.message && !isStale(err)) {
       if (isExtensionNew.value) hostError.value = err.message;
-      else $q.notify({ type: 'warning', message: err.message });
+      else toast({ type: 'warning', message: err.message });
     } else if (err.status === 409 && isEdit.value) {
-      $q.notify({
+      toast({
         type: 'warning', message: t('dynamic.stale'),
         actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => { if (visit.value !== mine) return; serverErrors.value = undefined; detailErrors.value = undefined; void recordQuery.refetch(); } }],
       });
-    } else $q.notify({ type: 'negative', message: err.message ?? t('designer.saveFailed') });
+    } else toast({ type: 'negative', message: err.message ?? t('designer.saveFailed') });
   } finally {
     trip.stop();
     send.end();

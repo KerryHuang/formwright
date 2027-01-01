@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Notify } from 'quasar';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useModules } from 'src/application/dynamic/queries/modules-queries';
@@ -17,15 +16,17 @@ import type { TemplateFieldSummary, TemplateSummary } from 'src/services/api/dyn
 import type { ApiError } from 'src/services/api/http';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useSessionToast } from 'src/stores/session-notices';
 
 const open = defineModel<boolean>({ required: true });
+const toast = useSessionToast();
 const { t, locale } = useI18n();
 const codes = useDesignerCodesStore();
 const templates = useTemplates();
 const instantiate = useInstantiateTemplate();
 const modules = useModules();
 const me = useMe();
-const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
+const { watchLeave, openResult } = useLeaveNotify(() => [['templates'], ['modules']]);
 const { sending, begin } = useSends();
 // 按關閉（父層也會把對話框拿掉）就不再屬於進行中的那次送出
 let closed = 0;
@@ -86,16 +87,16 @@ async function submit() {
     if (place === 'ended') return;
     const left = () => {
       const lines = [...r.warnings, ...[...duplicates].map((d) => t('designer.duplicateName', { name: d }))];
-      notifyLeft(lines.length ? 'warning' : 'positive', t('designer.template.leftDone', { name }), lines);
+      trip.notifyLeft(lines.length ? 'warning' : 'positive', t('designer.template.leftDone', { name }), lines);
     };
     if (place === 'left') {
       left();
       return;
     }
-    for (const message of r.warnings) Notify.create({ type: 'warning', message });
-    Notify.create({ type: 'positive', message: t('designer.template.created') });
+    for (const message of r.warnings) toast({ type: 'warning', message });
+    toast({ type: 'positive', message: t('designer.template.created') });
     for (const duplicate of duplicates) {
-      Notify.create({
+      toast({
         type: 'warning', message: t('designer.duplicateName', { name: duplicate }), timeout: 10000, multiLine: true,
         attrs: { 'data-testid': 'module-name-duplicate-hint' },
       });
@@ -107,7 +108,7 @@ async function submit() {
     const msgs = leftoverMessages(e as ApiError, []);
     if (!msgs.length) msgs.push(t('designer.saveFailed'));
     const place = await trip.where();
-    if (place === 'left') notifyLeft('negative', t('designer.template.leftFailed', { name }), msgs);
+    if (place === 'left') trip.notifyLeft('negative', t('designer.template.leftFailed', { name }), msgs);
     else if (place === 'here') messages.value = msgs;
   } finally {
     trip.stop();

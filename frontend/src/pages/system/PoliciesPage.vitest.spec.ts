@@ -100,7 +100,7 @@ describe('PoliciesPage', () => {
   const MIN: SystemPolicy = {
     code: 'auth.passwordMinLength', category: 'auth', kind: 'integer', scope: 'system', unit: 'characters', min: 8, max: 128, factory: 8, effective: 8,
   };
-  const notifySpy = () => vi.spyOn(quasar.Notify, 'create');
+  const notifySpy = () => vi.spyOn(mounted!.vm.$q, 'notify');
   const notified = (spy: ReturnType<typeof notifySpy>) => spy.mock.calls.map((c) => (c[0] as { message: string }).message);
   const echo = () => api.saveSystemPolicy.mockImplementation(async (code, value) => {
     const p = [RULES, PACKAGE, TIME_ZONE].find((x) => x.code === code)!;

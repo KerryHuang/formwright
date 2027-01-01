@@ -93,8 +93,8 @@ async function mountPage(views: ListView[] = [], s: ModuleSchema = schema) {
       stubs: { DynamicForm: FormStub },
     },
   });
-  // Notify.create 在裝上 Quasar 外掛後才有
-  notify = vi.spyOn(quasar.Notify, 'create').mockImplementation(() => () => {});
+  // $q.notify 在裝上 Quasar 外掛後才有
+  notify = vi.spyOn(w.vm.$q, 'notify').mockImplementation(() => () => {});
   await flushPromises();
   return w;
 }

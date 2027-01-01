@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Dialog, Notify, useQuasar } from 'quasar';
+import { Dialog, useQuasar } from 'quasar';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
@@ -14,7 +14,7 @@ import { TWO_FACTOR_MODE, TWO_FACTOR_REQUIRE_ADMINS, adminsFixed, operatorMustEn
 import PolicyValueEditor from 'src/presentation/policies/PolicyValueEditor.vue';
 import { useRecipientNames } from 'src/presentation/policies/useRecipientNames';
 import { joinList } from 'src/i18n/translate';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useSessionNotify, useSessionToast } from 'src/stores/session-notices';
 
 const { t, locale } = useI18n();
 const me = useMe();
@@ -70,6 +70,7 @@ function reset(p: SystemPolicy) {
 
 // ---- 分類分頁：目前分類記在網址，重新整理不跳回第一類 ----
 const $q = useQuasar();
+const toast = useSessionToast();
 const route = useRoute();
 const router = useRouter();
 const vertical = computed(() => $q.screen.gt.sm);
@@ -156,8 +157,8 @@ async function saveCategory(items: SystemPolicy[]) {
     notifyKept({ type: 'warning', message: t('policies.stopped', { saved: list(true), rest: list(false) }) });
     return;
   }
-  if (failed) Notify.create({ type: 'warning', message: t('policies.savedPartial', { n: saved, m: failed }) });
-  else if (saved) Notify.create({ type: 'positive', message: t('policies.savedCount', { n: saved }) });
+  if (failed) toast({ type: 'warning', message: t('policies.savedPartial', { n: saved, m: failed }) });
+  else if (saved) toast({ type: 'positive', message: t('policies.savedCount', { n: saved }) });
 }
 </script>
 

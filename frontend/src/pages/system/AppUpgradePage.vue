@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n';
 import { joinList } from 'src/i18n/translate';
 import { useRoute, useRouter } from 'vue-router';
 import { useAdminGroups } from 'src/application/dynamic/queries/admin-queries';
-import { useQuasar } from 'quasar';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useAppUpgradePreview, useApplyAppUpgrade, useApps } from 'src/application/dynamic/queries/apps-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
@@ -25,11 +24,11 @@ import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotApplied
 import { useNotApplied } from 'src/presentation/dynamic/apps/not-applied';
 import type { AttachedPermission, MasterNotApplied, UpgradeBody, UpgradeGroup, UpgradeGroupChoice, UpgradeImpact, UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useSessionNotify, useSessionToast } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
 
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
 const { t, te, locale } = useI18n();
-const $q = useQuasar();
 const notifyError = useNotifyError();
 const route = useRoute();
 const router = useRouter();
@@ -137,7 +136,7 @@ const canTick = (i: UpgradeItem) => !!data.value?.canApply && i.applicable;
 function tick(i: UpgradeItem, on: boolean) {
   const r = toggleItem(allItems.value, selected.value, i.id, on);
   selected.value = r.selected;
-  if (r.together.length) $q.notify({ message: t(on ? 'apps.upgrade.together' : 'apps.upgrade.togetherOff', { items: dependsLabel(r.together) }) });
+  if (r.together.length) toast({ message: t(on ? 'apps.upgrade.together' : 'apps.upgrade.togetherOff', { items: dependsLabel(r.together) }) });
 }
 
 // 群組對應（§10.2 第 3 點）：只列後端給的代號（新代號、失效的、略過過而新物件用得到的），改了就帶 groupMap 重新預覽；
@@ -182,9 +181,8 @@ const leave = () => router.push('/system/apps');
 // 套用中可以離開（回清單、換到另一個積木包），或權限被收回：之後這一頁的結果只用通知說，不能再動當時的路由、預覽與對話框；
 // 通知綁定當次登入，登出或換帳號後不再顯示（#598）
 const notifyKept = useSessionNotify();
-function notifyLeft(type: string, message: string, lines: string[]) {
-  notifyKept({ type, message, caption: lines.join('\n') || undefined, classes: 'notify-lines', multiLine: lines.length > 0 });
-}
+const toast = useSessionToast();
+const late = useLateNotify(() => [['apps'], ['apps', key], ['app-upgrade', key, body.value]]);
 // 確認框分開列應用程式與各主檔的勾選數（走查 G3）
 const confirmParts = computed(() => (data.value ? confirmSections(data.value, selected.value) : []).map((p) => ({
   ...p,
@@ -208,6 +206,9 @@ async function apply() {
   if (!data.value || groupsDenied.value) return;
   applyErrors.value = [];
   const here = dialogs.mark();
+  const notifyLate = late();
+  const notifyLeft = (type: 'positive' | 'warning' | 'negative', message: string, lines: string[]) =>
+    notifyLate({ type, message, caption: lines.join('\n') || undefined, classes: 'notify-lines', multiLine: lines.length > 0 });
   const title = name(data.value.name);
   const items = allItems.value;
   try {
@@ -241,18 +242,18 @@ async function apply() {
     }
     // 409 依代碼分辨（審查 M5）：token 不符才重新預覽；擋下的用附帶的預覽重畫；其他（例如設計器指令擋下）只顯示訊息、不自動重試
     if (err.status === 409 && err.code === 'upgradeStale') {
-      $q.notify({ type: 'warning', message: t('apps.upgrade.stale') });
+      toast({ type: 'warning', message: t('apps.upgrade.stale') });
       await preview.refetch();
     } else if (err.status === 409 && err.code === 'upgradeUnavailable') {
       // 另一個分頁已套用等：已沒有可套用的新版，重新預覽讓頁面收起舊清單、顯示原因
-      $q.notify({ type: 'warning', message: err.message || t('apps.upgrade.unavailable') });
+      toast({ type: 'warning', message: err.message || t('apps.upgrade.unavailable') });
       await preview.refetch();
     } else if (err.status === 409 && err.upgradePreview) {
       qc.setQueryData(['app-upgrade', key, body.value], err.upgradePreview);
-      $q.notify({ type: 'warning', message: t('apps.upgrade.blocked') });
+      toast({ type: 'warning', message: t('apps.upgrade.blocked') });
     } else if (err.status === 400 && err.errors && Object.keys(err.errors).length) {
       applyErrors.value = applyErrorLines(err.errors, allItems.value, labelOf);
-      $q.notify({ type: 'negative', message: t('apps.upgrade.applyFailed') });
+      toast({ type: 'negative', message: t('apps.upgrade.applyFailed') });
     } else notifyError(err, t('apps.upgrade.applyFailed'));
   }
 }

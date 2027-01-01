@@ -18,14 +18,15 @@ import { useSends } from 'src/presentation/dynamic/pending-sends';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useSessionNotify, useSessionToast } from 'src/stores/session-notices';
 
 const props = defineProps<{ modelValue: boolean; recordId: number; rowVersion: string; conversion: RecordConversion }>();
 const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
+const toast = useSessionToast();
 const notifyKept = useSessionNotify();
-const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
+const { watchLeave, openResult } = useLeaveNotify(() => [['record', props.recordId]]);
 const notifyError = useNotifyError();
 const qc = useQueryClient();
 const convert = useConvertRecord();
@@ -177,12 +178,12 @@ async function submit() {
     const place = await trip.where();
     if (place === 'ended') return;
     const made = (rec.created?.map((c) => c.title) ?? [rec.title]).filter(Boolean);
-    const left = (notices: string[] = []) => notifyLeft(notices.length ? 'warning' : 'positive', t('docflow.convert.leftDone', label), [...made, ...notices]);
+    const left = (notices: string[] = []) => trip.notifyLeft(notices.length ? 'warning' : 'positive', t('docflow.convert.leftDone', label), [...made, ...notices]);
     if (place === 'left') {
       left(rec.notices);
       return;
     }
-    $q.notify({ type: 'positive', message: t('docflow.convert.done') });
+    toast({ type: 'positive', message: t('docflow.convert.done') });
     // Copied values the server left blank (not under this record's parent): one line each, kept until closed.
     rec.notices?.forEach((message) => notifyKept({ type: 'warning', message }));
     if ((rec.created?.length ?? 0) > 1) {
@@ -203,7 +204,7 @@ async function submit() {
     const schema = needSchema ? await fetchModuleSchema(qc, targetModuleKey).catch(() => undefined) : undefined;
     const away = async () => {
       const place = await trip.where();
-      if (place === 'left') notifyLeft('negative', t('docflow.convert.leftFailed', label), leftReasons(err, sent ?? [], titles, schema));
+      if (place === 'left') trip.notifyLeft('negative', t('docflow.convert.leftFailed', label), leftReasons(err, sent ?? [], titles, schema));
       return place !== 'here';
     };
     if (await away()) return;
@@ -222,9 +223,9 @@ async function submit() {
         return index < (sent?.length ?? 0) && !changed.has(index);
       });
       const rest = messagesOutside(err.errors, [...fieldKeys, ...onLines]);
-      if (rest.length) $q.notify({ type: 'negative', message: joinList(rest) });
+      if (rest.length) toast({ type: 'negative', message: joinList(rest) });
     } else if (isStale(err)) {
-      $q.notify({
+      toast({
         type: 'warning', message: t('docflow.convert.stale'),
         actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => void reload() }],
       });

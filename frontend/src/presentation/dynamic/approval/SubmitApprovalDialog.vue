@@ -16,7 +16,8 @@ import { newIdempotencyKey } from 'src/services/api/idempotency';
 import type { ApiError } from 'src/services/api/http';
 import PreviewStages from './PreviewStages.vue';
 import { useDialogScope } from 'src/components/framework/useDialogScope';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
+import { useSessionToast } from 'src/stores/session-notices';
 
 const props = defineProps<{
   modelValue: boolean; recordId: number; moduleKey: string; to: number; toLabel: string; recordRowVersion: string;
@@ -27,7 +28,8 @@ const { t, locale } = useI18n();
 const $q = useQuasar();
 const qc = useQueryClient();
 const submit = useSubmitApproval();
-const notifyKept = useSessionNotify();
+const toast = useSessionToast();
+const late = useLateNotify(() => [['record', props.recordId], ['record-approval', props.recordId], ['approval-preview', props.recordId, props.to]]);
 const preview = useApprovalPreview(() => props.recordId, () => props.to, () => props.modelValue);
 const policies = useEffectivePolicies(() => props.moduleKey);
 
@@ -80,6 +82,7 @@ async function refetchPreview() {
 async function onSubmit() {
   if (!canSubmit.value) return;
   const label = props.toLabel;
+  const notifyLate = late();
   topError.value = '';
   fieldErrors.value = {};
   const required = data.value?.picks ?? [];
@@ -93,13 +96,13 @@ async function onSubmit() {
       },
     });
     idempotencyKey = newIdempotencyKey();
-    if (left) notifyKept({ type: 'positive', message: t(`approval.submit.outcome.${result.outcome}`, { state: label }) });
+    if (left) notifyLate({ type: 'positive', message: t(`approval.submit.outcome.${result.outcome}`, { state: label }) });
     emit('submitted', result.outcome);
     close();
   } catch (e) {
     const err = e as ApiError;
     if (left) {
-      notifyKept({ type: 'negative', message: err.message ?? t('designer.saveFailed') });
+      notifyLate({ type: 'negative', message: err.message ?? t('designer.saveFailed') });
       return;
     }
     if (err.status === 422) idempotencyKey = newIdempotencyKey(); // the key was used for other content
@@ -124,7 +127,7 @@ async function onSubmit() {
       void refetchPreview();
     } else if (err.status === 409) {
       // Any other conflict (already pending, undecidable condition, no approver found): show the server message and the new state.
-      $q.notify({ type: 'warning', message: err.message ?? t('designer.saveFailed') });
+      toast({ type: 'warning', message: err.message ?? t('designer.saveFailed') });
       void refetchRecord();
       close();
     } else topError.value = err.message ?? t('designer.saveFailed');

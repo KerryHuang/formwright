@@ -12,7 +12,8 @@ import { NO_RUN_FILTER, type ReportFilter, type ReportRunFilter, type StatementD
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { saveBlob } from 'src/services/file/save-blob';
-import { useSameSession, useSessionNotify } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
+import { useSameSession } from 'src/stores/session-notices';
 import TaskDialog from 'src/presentation/dynamic/tasks/TaskDialog.vue';
 import DrillDialog from 'src/presentation/reports/DrillDialog.vue';
 import ReportFilterBar from 'src/presentation/reports/ReportFilterBar.vue';
@@ -70,11 +71,12 @@ function setOpenTask(v: number | null) {
 const shareOpen = ref(false);
 
 const sameSession = useSameSession();
-const notifyKept = useSessionNotify();
+const late = useLateNotify(() => [['report', id.value]]);
 const exporting = ref(false);
 const exportError = ref('');
 async function exportXlsx() {
   const here = dialogs.mark();
+  const notifyLate = late();
   exporting.value = true;
   exportError.value = '';
   try {
@@ -83,7 +85,7 @@ async function exportXlsx() {
   } catch (e) {
     const message = isForbidden(e) ? t('reports.exportForbidden') : t('reports.exportFailed');
     if (here()) exportError.value = message;
-    else notifyKept({ type: 'negative', message });
+    else notifyLate({ type: 'negative', message });
   } finally {
     exporting.value = false;
   }
@@ -96,15 +98,16 @@ const copyError = ref('');
 async function saveAsCopy() {
   copyError.value = '';
   const here = dialogs.mark();
+  const notifyLate = late();
   const name = reportName.value;
   try {
     const d = await copy.mutateAsync(id.value);
     if (here()) void router.push(`/reports/${d.id}`);
-    else notifyKept({ type: 'positive', message: t('reports.copiedAfterLeaving', { name }) });
+    else notifyLate({ type: 'positive', message: t('reports.copiedAfterLeaving', { name }) });
   } catch (e) {
     const message = [400, 403].includes((e as ApiError).status) ? t('reports.copyUnseeable') : t('reports.saveFailed');
     if (here()) copyError.value = message;
-    else notifyKept({ type: 'negative', message: `${name}${t('tasks.colon')}${message}` });
+    else notifyLate({ type: 'negative', message: `${name}${t('tasks.colon')}${message}` });
   }
 }
 
@@ -114,16 +117,17 @@ const deleteError = ref('');
 async function doDelete() {
   deleteError.value = '';
   const here = dialogs.mark();
+  const notifyLate = late({ deletes: true });
   const name = reportName.value;
   try {
     await remove.mutateAsync(id.value);
     if (here()) {
       confirmDelete.value = false;
       void router.push('/reports');
-    } else notifyKept({ type: 'positive', message: t('reports.deletedAfterLeaving', { name }) });
+    } else notifyLate({ type: 'positive', message: t('reports.deletedAfterLeaving', { name }) });
   } catch {
     if (here()) deleteError.value = t('reports.saveFailed');
-    else notifyKept({ type: 'negative', message: `${name}${t('tasks.colon')}${t('reports.saveFailed')}` });
+    else notifyLate({ type: 'negative', message: `${name}${t('tasks.colon')}${t('reports.saveFailed')}` });
   }
 }
 

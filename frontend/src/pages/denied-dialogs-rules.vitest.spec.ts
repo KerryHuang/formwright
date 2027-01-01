@@ -2,8 +2,7 @@ import { flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import { shareTargetsWire, boardWire, cardWire, columnWire, viewDetailWire, viewSummaryWire } from 'src/presentation/tasks/board/board-fixtures';
-import { ganttWire } from 'src/presentation/tasks/gantt/gantt-fixtures';
+import { boardWire, cardWire, columnWire, viewDetailWire } from 'src/presentation/tasks/board/board-fixtures';
 import { taskDetailWire, taskWire } from 'src/presentation/dynamic/tasks/task-fixtures';
 import { endSessionNotices } from 'src/stores/session-notices';
 import { bodyOf, HttpFail } from 'src/test-utils/mock-http';
@@ -11,55 +10,14 @@ import {
   appOf, BOOM, boardOf, calls, caseOf, clearBody, click, client, component, DENIED, denySecondary, dialogs, disabled, fail, field, find, groupOf, hold, LIST, moduleOf, mountAt, moveCard, noDialog, recordOf,
   recover, refetch, replies, router, run, S, schemaOf, sent, settle, shown, tabModule, text, userOf, wrapper, zh, type Case, type Step,
 } from './denied-dialogs-fixtures';
+import { cancel, GONE, input, isOpen, leaveAndReturn, notices, pick, RECORD, SUBMIT, TASKS, withData, type Page } from './denied-dialogs-steps';
 
 // #634 第二輪：對話框與名稱的四條規則，每條一張案例表。頁面本身的無權限與換對象在 denied-dialogs.vitest.spec.ts。
 // 逐頁動態載入，第一案要等那一頁編譯完；等待本身都看畫面與請求，不靠時間
 vi.setConfig({ testTimeout: 20_000 });
 vi.mock('src/presentation/reports/ReportChart.vue', () => ({ default: { template: '<i />' } }));
 
-type Page = Omit<Case, 'dialogs' | 'guard' | 'other'>;
-const GONE = new HttpFail(404, { message: '找不到' });
-const notices = () => document.body.querySelector('.q-notifications')?.textContent ?? '';
 beforeEach(() => endSessionNotices());
-const withData = (x: Page, data: Record<string, unknown>): Page => ({ ...x, data: { ...x.data, ...data } });
-const isOpen = (why = '對話框應該開著') => vi.waitFor(() => expect(dialogs(), `${why}；畫面：${text()}`).not.toEqual([]));
-const input = async (id: string, value: string) => {
-  const el = find(id)!;
-  const box = (el.matches('input, textarea') ? el : el.querySelector('input, textarea') ?? el.closest('.q-field')!.querySelector('input, textarea')) as HTMLInputElement;
-  box.value = value;
-  box.dispatchEvent(new Event('input'));
-  await flushPromises();
-};
-/** 下拉選單直接選：jsdom 不好點開虛擬清單。 */
-const pick = (id: string, value: unknown) => async () => {
-  await vi.waitFor(() => expect(find(id), `找不到 ${id}；畫面：${text()}`).not.toBeNull());
-  const select = wrapper!.findAllComponents({ name: 'QSelect' }).find((c) => c.attributes('data-testid') === id || c.element.querySelector?.(`[data-testid="${id}"]`) || c.element === find(id)?.closest('.q-field') || find(id)!.contains(c.element));
-  expect(select, `找不到下拉 ${id}`).toBeDefined();
-  select!.vm.$emit('update:modelValue', value);
-};
-/** 離開這一頁再回來：元件重新掛上，查詢快取還在。 */
-async function leaveAndReturn(path: string) {
-  await router.push('/elsewhere');
-  await settle();
-  await router.push(path);
-  await settle();
-}
-
-const ENUM = { ...field(2, 'enum', '狀態'), options: [11, 12].map((n) => ({ id: n, value: `opt_${n}`, label: zh(`狀態${n}`), sequence: n, active: true, isActive: true })) };
-const RECORD = caseOf('單據');
-const SUBMIT = withData(RECORD, {
-  '/modules/m/schema': { ...schemaOf('m', '報修單', [field(1), ENUM as never]), workflow: { statusFieldKey: 'f_2', states: [], transitions: [] } },
-  '/records/5': { ...recordOf(5), approval: { status: 'none', canSubmit: true } }, '/records/5/approval': { current: null, previous: [], submitTargets: [12] },
-  '/records/5/approval/preview': { outcome: 'flow', flowName: zh('採購簽核'), picks: [{ stageCode: 's', name: zh('複核'), min: 1, max: 1, candidates: [{ userId: 'bob', displayName: S }] }], stages: [{ code: 's', name: zh('複核'), status: 'pick', approvers: [], usesFallback: false }] },
-});
-const TASKS: Page = {
-  name: '我的任務', load: () => import('./tasks/MyTasksPage.vue'), path: '/tasks?view=board&board=5', route: '/tasks',
-  data: {
-    '/task-views': { mine: [viewSummaryWire(), viewSummaryWire({ id: 6, name: zh('另一張') })], shared: [] }, '/task-board/columns': boardWire({ columns: [columnWire({ cards: [cardWire()] })] }), '/tasks/gantt': ganttWire(),
-    '/task-views/5': viewDetailWire({ shares: [{ kind: 'user', id: 'sales02', displayName: S, nameI18n: null }] }), '/task-views/6': viewDetailWire({ id: 6, name: zh('另一張') }), '/task-views/share-targets': shareTargetsWire(),
-    '/tasks/capabilities': { subordinates: false }, '/attachments/settings': { uploadEnabled: true, maxBytes: 1, allowedExtensions: [], maxFilesPerField: 1 }, '/tasks/7': taskDetailWire({ id: 7, title: S }), '/tasks/8': taskDetailWire({ id: 8, title: '任務乙' }), 'get /tasks': { items: [], totalCount: 0, currentPage: 1, pagesSize: 20 },
-  },
-};
 const RESULT = { state: 'ok', rowMeaning: '', basisDate: '2026-11-05', dedupedNote: false, columns: [], groups: [], total: {} };
 const DRILL = { ...RESULT, truncated: false, columns: [{ key: 'a', label: '單號', role: 'field', valueType: 'text' }], detailRows: [[S]] };
 const CARD = { id: 'c', reportId: 3, viz: 'bar', x: 0, y: 0, w: 6, h: 4, options: {}, title: null };
@@ -695,8 +653,6 @@ const preview = (k: 'groups' | 'masters') => {
 const OPENING = { ...(caseOf('積木包清單').data['/apps/packages/mes/preview'] as object), groups: [{ code: 'sales', name: zh('業務'), suggestion: 'map', suggestedGroupId: 1 }] };
 const APP = caseOf('積木包詳細');
 interface Name { name: string; page: Page; steps: Step[]; url: string; submit?: string; never?: string; /** 送出整份名單的框：恢復後還是不能送，重開才行。值是關掉它的步驟；沒有關閉鈕的是離開再回來。 */ reopen?: Step[] | 'page'; /** 被拒後還在的東西：整塊消失不算通過。 */ stays?: string; /** 不是對話框，直接在分頁上。 */ inline?: boolean }
-/** 沒有 testid 的取消鈕。 */
-const cancel = () => [...document.querySelectorAll<HTMLElement>('.q-dialog button')].find((b) => b.textContent!.trim() === zhTW.dynamic.cancel)!.click();
 const DASHBOARD = { id: 1, name: zh('甲'), layout: { cards: [] }, groupIds: [1], version: 1 };
 const MAPPED = { modules: [], fields: [], options: [], notApplied: [], skipped: [], substitutions: [] };
 const NAMES: Name[] = [

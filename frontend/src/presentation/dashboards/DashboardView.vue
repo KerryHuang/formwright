@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { computed, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
@@ -19,6 +19,7 @@ import DashboardCardView from './DashboardCardView.vue';
 import DashboardGrid from './DashboardGrid.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
+import { useSessionToast } from 'src/stores/session-notices';
 
 /**
  * 一張儀表板：標題列、暫時的日期篩選、個人版提示、卡片版面。拖放與卡片異動都立刻存檔
@@ -30,6 +31,7 @@ const props = defineProps<{ dashboardId: number; allowEdit: boolean; linkable: {
 const { t, locale } = useI18n();
 const identity = useIdentityStore();
 const $q = useQuasar();
+const toast = useSessionToast();
 const narrow = computed(() => $q.screen.lt.sm);
 
 const dash = useDashboard(toRef(props, 'dashboardId'));
@@ -124,8 +126,8 @@ const sentRestore = useSentFrom(() => confirmRestore.value);
 function doRestore() {
   const here = sentRestore();
   restore.mutate(props.dashboardId, {
-    onSuccess: () => { if (here()) confirmRestore.value = false; Notify.create({ type: 'positive', message: t('dashboards.restored') }); },
-    onError: () => { if (here()) confirmRestore.value = false; Notify.create({ type: 'negative', message: t('dashboards.restoreFailed') }); },
+    onSuccess: () => { if (here()) confirmRestore.value = false; toast({ type: 'positive', message: t('dashboards.restored') }); },
+    onError: () => { if (here()) confirmRestore.value = false; toast({ type: 'negative', message: t('dashboards.restoreFailed') }); },
   });
 }
 useDialogScope({ denied: () => dash.losses.value, target: () => props.dashboardId }, () => {

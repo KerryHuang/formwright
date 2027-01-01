@@ -14,14 +14,15 @@ import { isForbidden, type ApiError } from 'src/services/api/http';
  * 模組、欄位、區塊的安全刪除：先預檢（擋下就列出原因與來源），可刪才顯示永久清除的警告與筆數，
  * 確認時把使用者看到的筆數一起送出；後端筆數對不上（又有人刪了記錄）會回 409，這裡換成新數字並要求重新確認。
  */
-const props = defineProps<{ modelValue: boolean; target: DeleteTargetRef | null; name: string }>();
+/** `module`：這一頁的模組，區塊與欄位的名稱都從它讀來。 */
+const props = defineProps<{ modelValue: boolean; target: DeleteTargetRef | null; name: string; module: string }>();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [] }>();
 
 const { t } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
 const qc = useQueryClient();
-const { watchLeave, notifyLeft } = useLeaveNotify();
+const { watchLeave } = useLeaveNotify(() => [['module', props.module]]);
 let gone = false;
 onUnmounted(() => { gone = true; });
 
@@ -72,7 +73,7 @@ async function submit() {
   // 換到另一個模組時頁面沿用、props 換人：名稱送出前就記下
   const label = { name: props.name };
   const target = props.target;
-  const trip = watchLeave(() => !gone && props.modelValue && props.target === target);
+  const trip = watchLeave(() => !gone && props.modelValue && props.target === target, { deletes: target.kind === 'module' });
   try {
     await dynamicApi.deleteTarget(target, check.value.purge.records);
     const place = await trip.where();
@@ -80,7 +81,7 @@ async function submit() {
     if (place === 'left') {
       // 頁面的 deleted 處理不能跑（會把人帶到模組清單），清單與選單在這裡作廢
       void refreshAfterDelete(qc, target);
-      notifyLeft('positive', t('designer.delete.leftDone', label));
+      trip.notifyLeft('positive', t('designer.delete.leftDone', label));
       return;
     }
     $q.notify({ type: 'positive', message: t('designer.delete.done') });
@@ -94,7 +95,7 @@ async function submit() {
       const reason = err.deleteCheck
         ? (err.deleteCheck.canDelete ? [t('designer.delete.purgeChanged')] : err.deleteCheck.blockers.map(blockerLine))
         : [err.message || t('designer.delete.failed')];
-      notifyLeft('negative', t('designer.delete.leftFailed', label), reason);
+      trip.notifyLeft('negative', t('designer.delete.leftFailed', label), reason);
       return;
     }
     if (err.status === 409 && err.deleteCheck) {

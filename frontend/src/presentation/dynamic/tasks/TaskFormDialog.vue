@@ -9,7 +9,7 @@ import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import { startAfterDue, type TaskDetail } from 'src/domain/dynamic/task-types';
 import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
 import { joinList } from 'src/i18n/translate';
 
 // Creates a task: on a record (recordId) or a personal one (no recordId).
@@ -30,7 +30,7 @@ const error = ref('');
 const titleError = ref('');
 
 // 結果回來時框可能已經關掉或重開：不關掉新的草稿，失敗改用通知說（#634）
-const notifyKept = useSessionNotify();
+const late = useLateNotify(() => (props.recordId == null ? [] : [['record', props.recordId], ['record-tasks', props.recordId]]));
 const sentFrom = useSentFrom(() => props.modelValue);
 // Start blank every time it opens, so a cancelled draft does not leak into the next task.
 watch(() => props.modelValue, (open) => {
@@ -56,6 +56,7 @@ async function submit() {
   if (!name || startAfterDue(startDate.value, dueDate.value)) return;
   error.value = '';
   const still = sentFrom();
+  const notifyLate = late();
   try {
     const task = await create.mutateAsync({
       recordId: props.recordId,
@@ -68,7 +69,7 @@ async function submit() {
   } catch (e) {
     const err = e as ApiError;
     if (!still()) {
-      notifyKept({ type: 'negative', message: `${name}${t('tasks.colon')}${err.errors ? joinList(Object.values(err.errors).flat()) : err.message || t('tasks.saveFailed')}` });
+      notifyLate({ type: 'negative', message: `${name}${t('tasks.colon')}${err.errors ? joinList(Object.values(err.errors).flat()) : err.message || t('tasks.saveFailed')}` });
       return;
     }
     // 開始日的伺服器訊息掛在欄位下，其餘照舊顯示在表單底下

@@ -34,7 +34,9 @@ import { statusChipOf } from 'src/presentation/dynamic/status-chip';
 import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { unavailableView, type UnavailableKind } from 'src/presentation/dynamic/unavailable';
 import { useSends } from 'src/presentation/dynamic/pending-sends';
-import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
+import { useLeaveNotify, type Trip } from 'src/presentation/dynamic/use-leave-notify';
+import { useSessionToast } from 'src/stores/session-notices';
 import DeleteBlockedDialog from 'src/presentation/dynamic/related/DeleteBlockedDialog.vue';
 import RecordHistory from 'src/presentation/dynamic/history/RecordHistory.vue';
 import PlanOutputLinks from 'src/presentation/dynamic/origin/PlanOutputLinks.vue';
@@ -81,7 +83,11 @@ const confirming = ref(false);
 const blocked = ref<DeleteBlocked | null>(null);
 // 複製、刪除、修訂送出後可以離開，或換到另一筆而元件沿用（#622）：冪等鍵與結果都跟著送出的那一筆。
 const qc = useQueryClient();
-const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
+// 臨時讀取權的使用者讀不到整個模組的設定，所以來源只看這一筆
+const sources = () => [['record', recordId.value]];
+const { watchLeave, openResult } = useLeaveNotify(sources);
+const late = useLateNotify(sources);
+const toast = useSessionToast();
 const { sending, begin } = useSends();
 /** 框關掉或重開，就不再屬於上一次送出。回傳的函式在送出時呼叫。 */
 function boxOf(open: Ref<unknown>) {
@@ -92,9 +98,9 @@ function boxOf(open: Ref<unknown>) {
 const deleteBox = boxOf(confirming);
 const sourceName = () => recordQuery.data.value?.title || `#${recordId.value}`;
 /** 離開後才失敗：說原因；那一筆的狀態可能變了，下次看到要是新的。 */
-function leftFailed(id: number, message: string, err: ApiError) {
+function leftFailed(trip: Trip, id: number, message: string, err: ApiError) {
   if ([403, 404, 409].includes(err.status)) void recheckRecord(qc, id);
-  notifyLeft('negative', message, [isStale(err) ? t('dynamic.stale') : joinList(Object.values(err.errors ?? {}).flat()) || err.message || t('common.serverError')]);
+  trip.notifyLeft('negative', message, [isStale(err) ? t('dynamic.stale') : joinList(Object.values(err.errors ?? {}).flat()) || err.message || t('common.serverError')]);
 }
 
 const status = (e: unknown) => (e as ApiError | null)?.status;
@@ -189,7 +195,7 @@ const statusChip = computed(() => {
 const submitTo = ref<number | null>(null);
 function onSubmitted(outcome: SubmitApprovalResult['outcome']) {
   const state = submitTo.value === null ? '' : stateLabel(submitTo.value);
-  $q.notify({ type: 'positive', message: t(`approval.submit.outcome.${outcome}`, { state }) });
+  toast({ type: 'positive', message: t(`approval.submit.outcome.${outcome}`, { state }) });
 }
 // On a phone the approval action bar is fixed to the bottom: leave room so the last block is not covered.
 // Then the record's own actions do not open a second bottom bar; they go to a More menu in the top bar instead.
@@ -234,32 +240,36 @@ async function onCatchUp() {
   const c = catchUpEvent.value;
   if (!c) return;
   const here = sentCatchUp();
+  const notifyLate = late();
   const id = recordId.value;
   const scope = `${id}:${c.event}`;
   if (catchUpKey.scope !== scope) catchUpKey = { scope, key: newIdempotencyKey() };
   try {
     await catchUp.mutateAsync({ id, event: c.event, idempotencyKey: catchUpKey.key });
     catchUpKey = { scope: '', key: newIdempotencyKey() };
+    (here() ? toast : notifyLate)({ type: 'positive', message: t('dynamic.catchUp.done', { name: resolveI18n(c.name, locale.value) }) });
     if (here()) catchUpEvent.value = null;
-    $q.notify({ type: 'positive', message: t('dynamic.catchUp.done', { name: resolveI18n(c.name, locale.value) }) });
   } catch (e) {
     const err = e as ApiError;
     if (err.status === 422) catchUpKey = { scope: '', key: newIdempotencyKey() };
     // 伺服器明確拒絕（前提不成立、沒權限、輸入錯）：關閉確認框；網路失敗留著讓使用者用同一把鍵重試
+    (here() ? toast : notifyLate)({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
     if (err.status && err.status >= 400 && err.status < 500 && here()) catchUpEvent.value = null;
-    $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
   }
 }
 
 // 手動動作（s2g4 C-09）：伺服器只列狀態符合、呼叫者有修改權的動作；重跑不重複佔用，直接執行不另開確認框
 const recordAction = useRunRecordAction();
+const sentRecord = useDialogScope({ denied: () => recordQuery.losses.value, target: () => recordId.value }, () => undefined).mark;
 async function onRecordAction(c: { event: string; name: Record<string, string | undefined> }) {
+  const here = sentRecord();
+  const notifyLate = late();
   try {
     await recordAction.mutateAsync({ id: recordId.value, event: c.event });
-    $q.notify({ type: 'positive', message: t('dynamic.recordAction.done', { name: resolveI18n(c.name, locale.value) }) });
+    (here() ? toast : notifyLate)({ type: 'positive', message: t('dynamic.recordAction.done', { name: resolveI18n(c.name, locale.value) }) });
   } catch (e) {
     const err = e as ApiError;
-    $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+    (here() ? toast : notifyLate)({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
   }
 }
 
@@ -287,16 +297,16 @@ async function onAmend(reason: string) {
     await save.mutateAsync({ ...body, idempotencyKey: send.key });
     send.succeeded();
     const place = await trip.where();
-    if (place === 'left') notifyLeft('positive', t('dynamic.left.amended', label));
+    if (place === 'left') trip.notifyLeft('positive', t('dynamic.left.amended', label));
     if (place === 'here') amendTo.value = null;
   } catch (e) {
     const err = e as ApiError;
     send.rejected(err.status);
     const place = await trip.where();
-    if (place === 'left') leftFailed(rec.id, t('dynamic.left.amendFailed', label), err);
+    if (place === 'left') leftFailed(trip, rec.id, t('dynamic.left.amendFailed', label), err);
     if (place !== 'here') return;
     if (err.status && err.status >= 400 && err.status < 500) amendTo.value = null;
-    $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+    toast({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
   } finally {
     trip.stop();
     send.end();
@@ -310,24 +320,24 @@ async function onCopy() {
   const send = begin(`copy:${id}`, { id });
   if (!send) return;
   const label = { source: sourceName() };
-  const trip = watchLeave();
+  const trip = watchLeave(() => problem.value === undefined || problem.value === 'failed');
   try {
     const rec = await copy.mutateAsync({ id, idempotencyKey: send.key });
     send.succeeded();
     const title = rec.title || `#${rec.id}`;
-    const left = () => notifyLeft('positive', t('dynamic.left.copied', label), [title]);
+    const left = () => trip.notifyLeft('positive', t('dynamic.left.copied', label), [title]);
     const place = await trip.where();
     if (place === 'left') left();
     if (place !== 'here') return;
-    $q.notify({ type: 'positive', message: t('dynamic.copy.done') });
+    toast({ type: 'positive', message: t('dynamic.copy.done') });
     await openResult(trip, `/dynamic/${rec.moduleKey}/${rec.id}`, title, left);
   } catch (e) {
     const err = e as ApiError;
     send.rejected(err.status);
     const place = await trip.where();
-    if (place === 'left') leftFailed(id, t('dynamic.left.copyFailed', label), err);
+    if (place === 'left') leftFailed(trip, id, t('dynamic.left.copyFailed', label), err);
     if (place !== 'here') return;
-    $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+    toast({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
   } finally {
     trip.stop();
     send.end();
@@ -417,11 +427,11 @@ async function onDelete() {
   const label = { name: sourceName() };
   const module = { key: moduleKey.value, name: moduleName.value };
   const mine = deleteBox();
-  const trip = watchLeave(mine);
+  const trip = watchLeave(mine, { deletes: true });
   try {
     await del.mutateAsync({ moduleKey: module.key, id, rowVersion, idempotencyKey: send.key });
     send.succeeded();
-    const left = () => notifyLeft('positive', t('designer.delete.leftDone', label));
+    const left = () => trip.notifyLeft('positive', t('designer.delete.leftDone', label));
     const place = await trip.where();
     if (place === 'left') left();
     if (place === 'here') await openResult(trip, `/dynamic/${module.key}`, module.name, left);
@@ -430,18 +440,18 @@ async function onDelete() {
     const err = e as ApiError;
     send.rejected(err.status);
     const place = await trip.where();
-    if (place === 'left') leftFailed(id, t('designer.delete.leftFailed', label), err);
+    if (place === 'left') leftFailed(trip, id, t('designer.delete.leftFailed', label), err);
     if (place !== 'here') return;
     if (err.status === 409 && err.references) {
       blocked.value = { message: err.message ?? '', references: err.references, total: err.total ?? err.references.length };
     } else if (err.status === 409 && err.message && !isStale(err)) {
-      $q.notify({ type: 'warning', message: err.message });
+      toast({ type: 'warning', message: err.message });
     } else if (err.status === 409) {
-      $q.notify({
+      toast({
         type: 'warning', message: t('dynamic.stale'),
         actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => void recheckRecord(qc, id) }],
       });
-    } else $q.notify({ type: 'negative', message: err.message ?? String(err.status) });
+    } else toast({ type: 'negative', message: err.message ?? String(err.status) });
   } finally {
     trip.stop();
     send.end();

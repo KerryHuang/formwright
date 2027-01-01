@@ -12,6 +12,8 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { toSchemaFields } from 'src/presentation/dynamic/designer/schema-fields';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
+import { useSessionToast } from 'src/stores/session-notices';
 import DesignerNodeList from 'src/presentation/dynamic/approval-designer/graph/DesignerNodeList.vue';
 import DesignerIssues from 'src/presentation/dynamic/approval-designer/graph/DesignerIssues.vue';
 import DraftConflictDialog from 'src/presentation/dynamic/approval-designer/graph/DraftConflictDialog.vue';
@@ -90,6 +92,7 @@ let suppressRedirect = false;
 let createdKey: string | null = null;
 /** 第幾個對象：換到另一條流程（或模組）就加一。 */
 const subject = ref(0);
+const toast = useSessionToast();
 const actions = useDesignerActions(designer, {
   moduleKey: () => moduleKey.value,
   flows: () => flowsQuery.data.value ?? [],
@@ -98,7 +101,8 @@ const actions = useDesignerActions(designer, {
   onDeleted: () => back(),
   subject: () => subject.value,
   denied: () => forbidden.value,
-  notify: (type, message) => $q.notify({ type, message }),
+  notify: (type, message) => toast({ type, message }),
+  late: useLateNotify(() => [['approval-flows', moduleKey.value], ...(flowKey.value === null ? [] : [['approval-flow', flowKey.value]])]),
   t,
 });
 const confirmDiscard = ref(false);

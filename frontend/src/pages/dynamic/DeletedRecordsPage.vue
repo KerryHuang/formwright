@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Notify, type QTableColumn } from 'quasar';
+import type { QTableColumn } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
@@ -14,7 +14,8 @@ import { formatTime } from 'src/domain/ops/ops-format';
 import DynamicDetail from 'src/presentation/dynamic/components/DynamicDetail.vue';
 import DetailTables from 'src/presentation/dynamic/details/DetailTables.vue';
 import type { ApiError } from 'src/services/api/http';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
+import { useSessionToast } from 'src/stores/session-notices';
 
 /** 已刪除的記錄（階段 5 設計 §8.2）：列出、唯讀預覽、逐筆還原。能不能還原由後端判斷，這裡只顯示原因。 */
 const SIZE = 20;
@@ -65,23 +66,25 @@ useCloseWhenDenied(() => previewId.value, () => preview.losses.value, () => { pr
 
 const restoring = useRestoreBatch();
 const restoringId = ref<number>();
-const notifyKept = useSessionNotify();
+const toast = useSessionToast();
+const late = useLateNotify(() => [['deleted-batches', moduleKey.value]]);
 async function restore(b: DeletedBatch) {
   const title = titleOf(b);
   const here = dialogs.mark();
+  const notifyLate = late();
   done.value = undefined;
   blocked.value = undefined;
   restoringId.value = b.id;
   try {
     const result = await restoring.mutateAsync({ id: b.id, rowVersion: b.rowVersion });
     if (here()) done.value = { title, result };
-    Notify.create({ type: 'positive', message: t('dynamic.deletedRecords.restored', { title }) });
+    (here() ? toast : notifyLate)({ type: 'positive', message: t('dynamic.deletedRecords.restored', { title }) });
   } catch (e) {
     const err = e as ApiError;
     const field = Object.values(err.errors ?? {}).flat().find((m) => !!m);
     const message = field ?? err.message ?? t('dynamic.deletedRecords.failed');
     if (here()) blocked.value = { title, message, missing: err.restoreMissing };
-    else notifyKept({ type: 'negative', message: t('dynamic.deletedRecords.blocked', { title }), caption: message });
+    else notifyLate({ type: 'negative', message: t('dynamic.deletedRecords.blocked', { title }), caption: message });
   } finally {
     restoringId.value = undefined;
     if (here() && previewId.value === b.id) previewId.value = null;   // 途中可能已經打開另一批的預覽

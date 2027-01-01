@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
-import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDeleteApp } from 'src/application/dynamic/queries/apps-queries';
@@ -8,7 +7,8 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DeleteBlocker } from 'src/domain/dynamic/types';
 import { dynamicApi, type AppDeleteCheck, type AppInfo } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
-import { useSessionNotify } from 'src/stores/session-notices';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
+import { useSessionToast } from 'src/stores/session-notices';
 import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 /**
@@ -19,8 +19,8 @@ const props = defineProps<{ modelValue: boolean; app: AppInfo | null }>();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [key: string] }>();
 
 const { t, te, locale } = useI18n();
-const $q = useQuasar();
-const notifyKept = useSessionNotify();
+const toast = useSessionToast();
+const late = useLateNotify(() => [['apps'], ['apps', props.app?.key]]);
 const notifyError = useNotifyError();
 const del = useDeleteApp();
 
@@ -75,17 +75,18 @@ async function submit() {
   const c = check.value;
   if (!app || !c || !canSubmit.value) return;
   const here = dialogs.mark();
-  const late = (type: string, message: string) => notifyKept({ type, message: `${name(app.name)}${t('tasks.colon')}${message}` });
+  const notifyLate = late({ deletes: true });
+  const named = (message: string) => `${name(app.name)}${t('tasks.colon')}${message}`;
   try {
     const r = await del.mutateAsync({ key: app.key, purged: c.purgedTotal });
-    if (here()) $q.notify({ type: 'positive', message: t('apps.delete.done') });
-    else late('positive', t('apps.delete.done'));
-    (r.warnings ?? []).forEach((w) => notifyKept({ type: 'warning', message: w }));
+    if (here()) toast({ type: 'positive', message: t('apps.delete.done') });
+    else notifyLate({ type: 'positive', message: named(t('apps.delete.done')) });
+    (r.warnings ?? []).forEach((w) => notifyLate({ type: 'warning', message: w }));
     emit('deleted', app.key);
     if (here()) emit('update:modelValue', false);
   } catch (e) {
     const err = e as ApiError;
-    if (!here()) late('negative', err.message || t('apps.delete.failed'));
+    if (!here()) notifyLate({ type: 'negative', message: named(err.message || t('apps.delete.failed')) });
     else if (err.status === 409) { await load(); stale.value = true; }
     else if (isForbidden(e)) forbidden.value = true;
     else notifyError(err, t('apps.delete.failed'));

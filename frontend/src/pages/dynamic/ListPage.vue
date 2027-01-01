@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // POC uses a plain q-table; when merged into the main system, swap it for the framework's DataTable.
-import { Notify, useQuasar, type QTableColumn } from 'quasar';
+import { useQuasar, type QTableColumn } from 'quasar';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
@@ -45,10 +45,12 @@ import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { formatLocalMinute } from 'src/presentation/format-minute';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useSessionToast } from 'src/stores/session-notices';
 
 const { t, locale } = useI18n();
 const identity = useIdentityStore();
 const $q = useQuasar();
+const toast = useSessionToast();
 const route = useRoute();
 const router = useRouter();
 const moduleKey = computed(() => String(route.params.moduleKey));
@@ -180,12 +182,12 @@ function notifyApiError(e: unknown) {
   const err = e as ApiError | null;
   if (err?.status !== 400) return;
   const message = Object.values(err.errors ?? {}).flat().find((m) => !!m);
-  if (message) Notify.create({ type: 'negative', message });
+  if (message) toast({ type: 'negative', message });
 }
 watch(recordsError, notifyApiError);
 /** View writes: 403 = shared views need designer Edit (or reference fields the editor cannot see). */
 function notifyViewError(e: unknown) {
-  if (isForbidden(e)) Notify.create({ type: 'negative', message: t('dynamic.forbidden') });
+  if (isForbidden(e)) toast({ type: 'negative', message: t('dynamic.forbidden') });
   else notifyApiError(e);
 }
 
@@ -369,7 +371,7 @@ async function loadMore(key: string) {
     if (b && current()) board.value = { ...b, columns: b.columns.map((c) => (c.key === key ? appendPage(c, page) : c)) };
   } catch (e) {
     const err = e as ApiError;
-    if (current()) Notify.create({ type: 'negative', message: err.message ?? t('recordBoard.loadFailed') });
+    if (current()) toast({ type: 'negative', message: err.message ?? t('recordBoard.loadFailed') });
   } finally {
     // 世代變了：新的看板已經重設過載入中的欄，不去動它
     if (generation === boardGeneration) {
@@ -400,7 +402,7 @@ async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
   if (!b || !column) return;
   const target = dropTarget(card, fromKey, column, b.transitions);
   if (!target.droppable) {
-    if (!target.current) Notify.create({ type: 'warning', message: dropReasonText(target, t) ?? t('recordBoard.moveFailed') });
+    if (!target.current) toast({ type: 'warning', message: dropReasonText(target, t) ?? t('recordBoard.moveFailed') });
     return;
   }
   const value = moveValue(column);
@@ -410,22 +412,22 @@ async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
       moduleKey: moduleKey.value, id: card.record.id, values: { [b.groupByKey]: value }, rowVersion: card.record.rowVersion,
     });
     if (!landedIn(saved, b.groupByKey, value)) {
-      Notify.create({ type: 'negative', message: t('recordBoard.moveIgnored') });
+      toast({ type: 'negative', message: t('recordBoard.moveIgnored') });
       if (here()) void boardQuery.refetch();
       return;
     }
-    Notify.create({ type: 'positive', message: t('recordBoard.moved', { column: columnLabel(column, t) }) });
+    toast({ type: 'positive', message: t('recordBoard.moved', { column: columnLabel(column, t) }) });
   } catch (e) {
     const err = e as ApiError;
     if (err.status === 400 && needsForm(err.errors, b.groupByKey) && here()) {
       moveForm.value = { open: true, recordId: card.record.id, groupByKey: b.groupByKey, value, columnLabel: columnLabel(column, t), errors: err.errors };
     } else if (err.status === 400) {
       const message = Object.values(err.errors ?? {}).flat().find((m) => !!m);
-      Notify.create({ type: 'negative', message: message ?? t('recordBoard.moveFailed') });
+      toast({ type: 'negative', message: message ?? t('recordBoard.moveFailed') });
     } else if (err.status === 409 && isStale(err)) {
-      Notify.create({ type: 'warning', message: t('recordBoard.stale') });
+      toast({ type: 'warning', message: t('recordBoard.stale') });
       if (here()) void boardQuery.refetch();
-    } else Notify.create({ type: 'negative', message: err.message ?? t('recordBoard.moveFailed') });
+    } else toast({ type: 'negative', message: err.message ?? t('recordBoard.moveFailed') });
   }
 }
 

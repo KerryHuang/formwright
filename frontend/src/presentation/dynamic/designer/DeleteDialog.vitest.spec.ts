@@ -27,7 +27,7 @@ async function mountDialog(target: DeleteTargetRef, name = '客戶') {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] });
   const w = mount(DeleteDialog, {
-    props: { modelValue: true, target, name }, attachTo: document.body,
+    props: { modelValue: true, target, name, module: 'm' }, attachTo: document.body,
     global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], router, i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
   });
   await flushPromises();

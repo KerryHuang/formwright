@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import { useDeleteTask, useTask, useTaskComments, useUpdateTask } from 'src/application/dynamic/queries/tasks-queries';
 import DateSelect from 'src/components/framework/DateSelect.vue';
@@ -18,7 +19,6 @@ import SubtasksOpenDialog from './SubtasksOpenDialog.vue';
 import TaskTimeline from './TaskTimeline.vue';
 import { useMovedOutNotice } from './use-moved-out-notice';
 import { useIdentityStore } from 'src/stores/use-identity-store';
-import { useSessionNotify } from 'src/stores/session-notices';
 
 /** unavailableText：讀不到任務（403、404）時顯示的文字，沒給就用預設訊息；報表的下鑽用它說「這筆任務已無法查看」。 */
 const props = defineProps<{ taskId: number | null; unavailableText?: string }>();
@@ -32,7 +32,6 @@ const users = useUsers();
 const update = useUpdateTask();
 const del = useDeleteTask();
 const movedOut = useMovedOutNotice();
-const notifyKept = useSessionNotify();
 
 // 看不到的任務後端回 404：讀到過又看不到時 data 已經是沒有，維持到再次讀到（#634）
 const data = task.data;
@@ -58,9 +57,11 @@ const dialogs = useDialogScope({ denied: () => task.losses.value, target: () => 
   error.value = '';
   startServerError.value = '';
 });
-/** 送出後已經關掉或換到別的任務：說是哪一個任務、為什麼沒成功。 */
-const notifyLate = (title: string, e: unknown) =>
-  notifyKept({ type: 'negative', message: `${title}${t('tasks.colon')}${(e as ApiError).message || t('tasks.saveFailed')}` });
+// 送出後已經關掉或換到別的任務：失敗說是哪一個任務、為什麼；成功只說做完了
+const late = useLateNotify(() => [['task', props.taskId]]);
+const sentTask = useSentFrom(() => props.taskId);
+const lateFailure = (title: string, e: unknown) =>
+  ({ type: 'negative', message: `${title}${t('tasks.colon')}${(e as ApiError).message || t('tasks.saveFailed')}` }) as const;
 
 const draftOf = (d: NonNullable<typeof data.value>) => ({
   title: d.title, description: d.description ?? '', assignee: d.assigneeUserId, startDate: d.startDate, dueDate: d.dueDate, status: d.status,
@@ -140,6 +141,8 @@ async function save(cascade?: TaskCascade) {
   const id = props.taskId!;
   const title = data.value!.title;
   const here = dialogs.mark();
+  const still = sentTask();
+  const notifyLate = late();
   try {
     // 帶載入時的版本：別人先改過就 409 stale，不蓋掉對方的修改；cascade 重送時任務沒寫入，版本不變
     const expectedVersion = data.value!.version;
@@ -149,10 +152,10 @@ async function save(cascade?: TaskCascade) {
     if (isTaskHidden(result)) {
       if (props.taskId === id) emit('update:taskId', null);
       movedOut.show(result.id, result.undoToken);
-    }
+    } else if (!still()) notifyLate({ type: 'positive', message: t('common.lateDone') });
   } catch (e) {
     if (!here()) {
-      notifyLate(title, e);
+      notifyLate(lateFailure(title, e));
       return;
     }
     const count = subtasksOpenCount(e);
@@ -171,12 +174,15 @@ async function remove() {
   if (id === null || !data.value) return;
   const title = data.value.title;
   const here = dialogs.mark();
+  const still = sentTask();
+  const notifyLate = late();
   try {
     await del.mutateAsync(id);
-    if (props.taskId === id) emit('update:taskId', null);
+    if (still()) emit('update:taskId', null);
+    else notifyLate({ type: 'positive', message: t('common.lateDone') });
   } catch (e) {
     if (!here()) {
-      notifyLate(title, e);
+      notifyLate(lateFailure(title, e));
       return;
     }
     error.value = (e as ApiError).message || t('tasks.saveFailed');

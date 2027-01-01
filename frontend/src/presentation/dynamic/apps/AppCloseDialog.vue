@@ -1,32 +1,45 @@
 <script setup lang="ts">
-import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { useCloseApp } from 'src/application/dynamic/queries/apps-queries';
+import { useSentFrom } from 'src/components/framework/useDialogScope';
+import { useLateNotify } from 'src/components/framework/useLateNotify';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { joinList } from 'src/i18n/translate';
+import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import type { AppInfo } from 'src/services/api/dynamic-api';
+import type { ApiError } from 'src/services/api/http';
+import { useSessionToast } from 'src/stores/session-notices';
 import { useAppActions } from './use-app-actions';
 
 /** 關閉積木包的確認（清單與詳細頁共用）：有依賴它的積木包時只能連帶關閉。app 有值就打開。 */
 const props = defineProps<{ app: AppInfo | null }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
-const $q = useQuasar();
+const toast = useSessionToast();
+const late = useLateNotify(() => [['apps'], ['apps', props.app?.key]]);
 const closeApp = useCloseApp();
 const { fail } = useAppActions();
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
 
+// 送出後可能已經關掉、改開另一個積木包的框，只收自己那一個；結果說是哪一個
+const sentFrom = useSentFrom(() => props.app?.key);
 async function submit(cascade: boolean) {
   const app = props.app;
   if (!app) return;
+  const here = sentFrom();
+  const notifyLate = late();
+  const named = (message: string) => `${name(app.name)}${t('tasks.colon')}${message}`;
   try {
     const r = await closeApp.mutateAsync({ key: app.key, cascade });
-    // 送出後可能已經關掉、改開另一個積木包的框，只收自己那一個
-    if (props.app?.key === app.key) emit('close');
-    $q.notify({ type: 'positive', message: t('apps.closed', { n: r.closed.length }) });
-    r.warnings.forEach((w) => $q.notify({ type: 'warning', message: w }));
+    const message = t('apps.closed', { n: r.closed.length });
+    if (here()) {
+      emit('close');
+      toast({ type: 'positive', message });
+    } else notifyLate({ type: 'positive', message: named(message) });
+    r.warnings.forEach((w) => notifyLate({ type: 'warning', message: w }));
   } catch (e) {
-    fail(e, t('apps.closeFailed'));
+    if (here()) fail(e, t('apps.closeFailed'));
+    else notifyLate({ type: 'negative', message: named(joinList(leftoverMessages(e as ApiError, [])) || t('apps.closeFailed')) });
   }
 }
 </script>

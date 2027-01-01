@@ -21,6 +21,7 @@ import { dynamicApi, type ModuleSummary } from 'src/services/api/dynamic-api';
 import RowActionMenu from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
+import { useSessionToast } from 'src/stores/session-notices';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import type { ApiError } from 'src/services/api/http';
@@ -32,6 +33,7 @@ const { t, locale } = useI18n();
 const identity = useIdentityStore();
 const codes = useDesignerCodesStore();
 const $q = useQuasar();
+const toast = useSessionToast();
 const router = useRouter();
 const modules = useModules();
 const forbidden = modules.forbidden;
@@ -143,7 +145,8 @@ async function submit() {
   const duplicate = duplicateModuleName(modules.data.value ?? [], form.value.name, locale.value);
   create.mutate(undefined, {
     onSuccess: () => {
-      if (!here()) return;
+      // 框已經關掉：人在做別的事，只說做完了，不帶去新模組
+      if (!here()) { toast({ type: 'positive', message: t('common.lateDone') }); return; }
       dialog.value = false;
       if (duplicate) warnDuplicateName(duplicate);
       router.push(`/system/dynamic-modules/${key}`);
