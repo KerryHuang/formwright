@@ -225,11 +225,9 @@ public class UpdateFieldHandler(
         field.Config = config;
         if (config.EditableAfterBooking && !old.EditableAfterBooking) annotations.Flagged(field.Id);   // 資格由 AnnotationGuardBehavior 在存檔後判斷（fl1 §4.3）
         var isIndexed = RecordIndexer.ShouldIndex(field);
-        // 小數位變了，索引的 ScaledValue 就是舊 Scale 換算的；同一個命令內重建，不留下「設定已改、索引未改」的狀態（報表 SQL 聚合只信索引）
-        var scaleChanged = isIndexed && ScaledNumber.Applies(field) && ScaledNumber.ScaleOf(field.Type, old) != ScaledNumber.ScaleOf(field);
-        // 公式改了結果型別：已固定的記錄不重算，舊型別的索引列要清掉、改回來要補上（#597）
-        var typeChanged = isIndexed && field.Type == FieldType.Formula && (old.ResultType == "date") != (config.ResultType == "date");
-        if (wasIndexed != isIndexed || scaleChanged || typeChanged) await RecordIndexBackfill.RebuildAsync(records, module, field, registry, ct);
+        // 索引列跟著設定走：同一個命令內重建，不留下「設定已改、索引未改」的狀態（報表 SQL 聚合只信索引）
+        if (wasIndexed != isIndexed || isIndexed && IndexShapeChanged(field, old))
+            await RecordIndexBackfill.RebuildAsync(records, module, field, registry, ct);
 
         // 彙總對象的型別或小數位變了：寫回重推的 ResultType、Scale；公式重算會連帶重算這些父模組，否則逐一重算
         var rederivedParents = new List<Module>();
@@ -237,7 +235,14 @@ public class UpdateFieldHandler(
         {
             var parent = (await modules.GetByIdAsync(group.Key, includeChildren: true, ct))!;
             foreach (var (_, rollupId, derivedConfig) in group)
-                parent.Blocks.SelectMany(b => b.Fields).Single(f => f.Id == rollupId).Config = derivedConfig;
+            {
+                var rollup = parent.Blocks.SelectMany(b => b.Fields).Single(f => f.Id == rollupId);
+                var before = rollup.Config;
+                rollup.Config = derivedConfig;
+                // 固定的父記錄不重算，索引不會被改寫到，要在這裡重建（#607）
+                if (RecordIndexer.ShouldIndex(rollup) && IndexShapeChanged(rollup, before))
+                    await RecordIndexBackfill.RebuildAsync(records, parent, rollup, registry, ct);
+            }
             parent.TouchVersion(user.UserId, now);
             rederivedParents.Add(parent);
         }
@@ -310,6 +315,14 @@ public class UpdateFieldHandler(
 
     private static bool FillEquals(FillConfig? a, FillConfig? b) =>
         a is null || b is null ? a is null && b is null : a.Mode == b.Mode && a.Map.SequenceEqual(b.Map);
+
+    /// <summary>
+    /// 索引列的欄位或換算方式變了：小數位（ScaledValue 用舊 Scale 換算），或公式、彙總的結果在數字與日期之間改型別
+    /// （已固定的記錄不重算，舊型別的索引列要清掉、改回來要補上，#597、#607）。<paramref name="field"/> 帶的是新設定。
+    /// </summary>
+    private static bool IndexShapeChanged(Field field, FieldConfig old) =>
+        ScaledNumber.Applies(field) && ScaledNumber.ScaleOf(field.Type, old) != ScaledNumber.ScaleOf(field)
+        || field.Type is FieldType.Formula or FieldType.Rollup && (old.ResultType == "date") != (field.Config.ResultType == "date");
 
     /// <summary>JsonElement 的相等比的是文件參照，條件改比原始文字。</summary>
     private static bool RollupChanged(RollupConfig? a, RollupConfig? b) =>
