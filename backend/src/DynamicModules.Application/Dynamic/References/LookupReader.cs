@@ -2,6 +2,7 @@ using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -16,7 +17,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 查表的讀取（s2g1 C-01）。本模組與表頭的值以 Field.Key 為鍵。一般情形照操作者對查表模組的讀取權、資料範圍與欄位可見度
 /// （看不到當成沒查到）；AsSystem 時只讀需要的那一個值，不看權限。
 /// </summary>
-public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ISystemIdentity system, Common.Time.IBusinessTime time)
+public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, IRecordGate gate, Common.Time.IBusinessTime time)
 {
     private readonly Dictionary<long, Module?> _modules = new();
 
@@ -118,7 +119,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
     }
 
     /// <summary>符合全部條件的未刪除列（<paramref name="scope"/> 是讀取範圍，null＝不限，只給系統身分）。資料庫端只用參照欄位預篩（布林等型別在 JSON 裡的文字形式依資料庫不同），其餘在記憶體比。</summary>
-    public async Task<List<(Record Record, Dictionary<string, JsonElement?> Values)>> RowsAsync(
+    internal async Task<List<(Record Record, Dictionary<string, JsonElement?> Values)>> RowsAsync(
         Module source, IReadOnlyList<(long FieldId, string Value)> conditions, CancellationToken ct, RecordScope? scope = null)
     {
         var filters = conditions.Where(c => Find(source, c.FieldId) is { Type: FieldType.Reference })
@@ -133,17 +134,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
     /// 錯誤訊息用的標題（查表候選、被引用鎖定）。守衛以系統身分判斷，但只有操作者讀得到那筆記錄（讀取權、資料範圍、標題欄位可見）
     /// 時才帶標題，否則回 null，訊息改用 Id。事件回寫等系統身分下的寫入也照原操作者判斷：錯誤會原樣回給操作者。只影響訊息，不影響守衛。
     /// </summary>
-    public async Task<string?> VisibleTitleAsync(long id, CancellationToken ct)
-    {
-        using var asOperator = system.Suspend();
-        // 標題只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來定位所屬模組
-        return await records.GetAsync(id, ct) is { DeleteFlag: false } located
-            && await ModuleAsync(located.ModuleId, ct) is { } target
-            && await ReadAccessAsync(target, ct) is { } access && target.TitleVisibleTo(access.Perms)
-            && await records.ReadInScopeAsync(access.Rows, located, ct) is { } seen
-                ? seen.Title
-                : null;
-    }
+    public async Task<string?> VisibleTitleAsync(long id, CancellationToken ct) => (await gate.FindAnyAsync(id, ct))?.Title;
 
     /// <summary>
     /// 操作者對這個模組的讀取權與列的範圍：明細與子表的權限來自根表頭，列要逐層連回未刪除的根表頭（#547）。

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -19,7 +20,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecor
 /// 上層過濾沒帶上層值、讀不到上層記錄或設定失效時回空清單（不洩漏上層記錄存不存在）。
 /// </summary>
 public class GetLightRecordsHandler(
-    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupCandidates candidates)
+    IModuleRepository modules, IRecordGate gate, IDynamicAccessGuard guard, LookupCandidates candidates)
     : IRequestHandler<GetLightRecordsRequest, ServiceResult>
 {
     public const int MaxSize = 50;
@@ -60,8 +61,8 @@ public class GetLightRecordsHandler(
         var page = Math.Max(request.Page, 1);
         var size = request.Size <= 0 ? DefaultSize : Math.Min(request.Size, MaxSize);
         var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
-        var (items, total) = await records.QueryLightAsync(module.Id, keyword, perms.HeaderScope(module), page, size, ct, filters, ids, excluded);
-        return ServiceResult.Success(new LightPage(items.Select(i => new LightItem(i.Id.ToString(), i.Title)).ToList(), total));
+        var found = await gate.With(module, perms).LightAsync(keyword, page, size, ct, filters, ids, excluded);
+        return ServiceResult.Success(new LightPage(found.Rows.Select(i => new LightItem(i.Id.ToString(), i.Title)).ToList(), found.Total));
     }
 
     /// <summary>
@@ -101,10 +102,8 @@ public class GetLightRecordsHandler(
     {
         if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return null;
         var module = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct);
-        if (module is null || !module.IsReadable()) return null;
-        // 目標是明細或子表時照根表頭授權，逐層連回未刪除的根表頭（#547）
-        if (await DetailChain.AuthorizedAsync(module, modules, guard, PermissionAction.Read, ct) is not { } access) return null;
-        return (await records.ListVisibleIdsAsync(module.Id, [id], access.Rows, ct)).Contains(id) ? id : null;
+        // 目標是明細或子表時關卡照根表頭授權，逐層連回未刪除的根表頭（#547）
+        return module is not null && await gate.OpenAsync(module, ct) is { } view && (await view.OwnRows.InScopeIdsAsync([id], ct)).Contains(id) ? id : null;
     }
 
     private static HashSet<long>? ParseIds(string? text) => text is null

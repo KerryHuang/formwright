@@ -2,6 +2,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -19,30 +20,49 @@ public sealed record PlanOutputLink(string ModuleKey, string ModuleName, long Re
 /// 其餘顯示「（無權限）」；一格好幾張時逐張判斷，看不到的只算張數。列表、單筆、明細、匯出、列印、MCP 都走這裡。
 /// </summary>
 public class PlanOutputText(
-    IPlanRepository plans, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, IMessageCatalog messages,
+    IPlanRepository plans, IModuleRepository modules, IRecordGate gate, IMessageCatalog messages,
     RequestLocale requestLocale)
 {
-    private readonly Dictionary<long, (Module Module, EffectivePermissions Perms)?> _targets = [];
+    private readonly Dictionary<long, IModuleView?> _targets = [];
 
     /// <summary>每筆紀錄（表頭或結果明細）的產出單號文字，鍵是記錄 Id → 欄位鍵；不是執行紀錄、或讀者本來就看不到這一欄時是空的。</summary>
     public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>> ForAsync(
         Module module, EffectivePermissions perms, IReadOnlyCollection<Record> rows, CancellationToken ct, LocaleContext? locale = null)
     {
+        if (module.PlanKey is null || perms.ComposedFieldIds.Count == 0) return new Dictionary<long, IReadOnlyDictionary<string, string>>();
+        var parent = ModuleRelations.DetailFieldOf(module);
+        return await ComposeAsync(module, perms, rows.Select(r =>
+        {
+            var values = RecordValueProcessor.Parse(r.ValuesJson);
+            return new Row(r.Id, parent is null ? r.Id : PlanJson.RefId(values.GetValueOrDefault(parent.Key)), f => !PlanRunGuard.IsEmpty(values.GetValueOrDefault(f.Key)));
+        }), ct, locale);
+    }
+
+    /// <summary>同上，記錄來自讀者關卡的 <paramref name="view"/>。</summary>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>> ForAsync(
+        IModuleView view, IReadOnlyCollection<VisibleRecord> rows, CancellationToken ct, LocaleContext? locale = null) =>
+        rows.Count == 0 || view.Module.PlanKey is null ? new Dictionary<long, IReadOnlyDictionary<string, string>>()
+            : await ComposeAsync(view.Module, rows.First().Perms,
+                rows.Select(r => new Row(r.Id, ModuleRelations.IsDetail(view.Module) ? r.ParentId : r.Id, r.HasComposed)), ct, locale);
+
+    private sealed record Row(long Id, long? RunId, Func<Field, bool> Has);
+
+    private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>> ComposeAsync(
+        Module module, EffectivePermissions perms, IEnumerable<Row> rows, CancellationToken ct, LocaleContext? locale)
+    {
         var result = new Dictionary<long, IReadOnlyDictionary<string, string>>();
-        if (module.PlanKey is null || perms.ComposedFieldIds.Count == 0 || rows.Count == 0) return result;
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => perms.ComposedFieldIds.Contains(f.Id)).ToList();
         var parent = ModuleRelations.DetailFieldOf(module);
-        var parsed = rows.Select(r => (r.Id, Values: RecordValueProcessor.Parse(r.ValuesJson))).Where(r => fields.Any(f => !PlanRunGuard.IsEmpty(r.Values.GetValueOrDefault(f.Key)))).ToList();
+        var parsed = rows.Where(r => fields.Any(r.Has)).ToList();
         if (parsed.Count == 0) return result;
-        long? RunOf((long Id, Dictionary<string, JsonElement?> Values) row) => parent is null ? row.Id : PlanJson.RefId(row.Values.GetValueOrDefault(parent.Key));
-        var outputs = await plans.ListByRunsAsync(parsed.Select(RunOf).OfType<long>().ToHashSet(), ct);
+        var outputs = await plans.ListByRunsAsync(parsed.Select(r => r.RunId).OfType<long>().ToHashSet(), ct);
         var visible = await VisibleAsync(outputs, ct);
         var byRow = parent is null ? outputs.ToLookup(o => o.RunRecordId)
             : outputs.SelectMany(o => (JsonSerializer.Deserialize<List<long>>(o.RunLineIdsJson) ?? []).Select(id => (Line: id, Output: o))).ToLookup(x => x.Line, x => x.Output);
         foreach (var row in parsed)
         {
             var text = Compose(byRow[row.Id].ToList(), visible, locale ?? requestLocale.Current);
-            result[row.Id] = fields.Where(f => !PlanRunGuard.IsEmpty(row.Values.GetValueOrDefault(f.Key))).ToDictionary(f => f.Key, _ => text);
+            result[row.Id] = fields.Where(row.Has).ToDictionary(f => f.Key, _ => text);
         }
         return result;
     }
@@ -80,10 +100,9 @@ public class PlanOutputText(
         var visible = await VisibleAsync(outputs, ct);
         var live = new HashSet<long>();
         foreach (var group in outputs.Where(o => visible.Contains(o.OutputRecordId)).GroupBy(o => o.OutputModuleId))
-            live.UnionWith((await records.ListInScopeAsync(group.Key, group.Select(o => o.OutputRecordId).ToList(), _targets[group.Key]!.Value.Perms.Records, ct))
-                .Where(r => !r.DeleteFlag).Select(r => r.Id));
+            live.UnionWith(await _targets[group.Key]!.InScopeIdsAsync(group.Select(o => o.OutputRecordId).ToList(), ct));
         return outputs.Where(o => live.Contains(o.OutputRecordId))
-            .Select(o => new PlanOutputLink(_targets[o.OutputModuleId]!.Value.Module.Key, _targets[o.OutputModuleId]!.Value.Module.NameI18n.Resolve(locale ?? requestLocale.Current), o.OutputRecordId, o.Title)).ToList();
+            .Select(o => new PlanOutputLink(_targets[o.OutputModuleId]!.Module.Key, _targets[o.OutputModuleId]!.Module.NameI18n.Resolve(locale ?? requestLocale.Current), o.OutputRecordId, o.Title)).ToList();
     }
 
     private string Compose(IReadOnlyList<PlanOutput> outputs, IReadOnlySet<long> visible, LocaleContext locale)
@@ -103,15 +122,13 @@ public class PlanOutputText(
         foreach (var group in outputs.GroupBy(o => o.OutputModuleId))
         {
             if (!_targets.TryGetValue(group.Key, out var target)) _targets[group.Key] = target = await TargetAsync(group.Key, ct);
-            if (target is not { } t) continue;
+            if (target is null) continue;
             var ids = group.Select(o => o.OutputRecordId).ToList();
-            result.UnionWith(t.Perms.Records.IsAll ? ids
-                : (await records.ListInScopeAsync(group.Key, ids, t.Perms.Records, ct)).Where(r => !r.DeleteFlag).Select(r => r.Id));
+            result.UnionWith(target.Unrestricted ? ids : await target.InScopeIdsAsync(ids, ct));
         }
         return result;
     }
 
-    private async Task<(Module, EffectivePermissions)?> TargetAsync(long moduleId, CancellationToken ct) =>
-        await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is { } module && module.IsReadable()
-        && (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } perms && module.TitleVisibleTo(perms) ? (module, perms) : null;
+    private async Task<IModuleView?> TargetAsync(long moduleId, CancellationToken ct) =>
+        await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is { } module && await gate.OpenAsync(module, ct) is { TitleVisible: true } view ? view : null;
 }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -23,7 +24,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 在 <see cref="ReferenceFill"/> 之後、RecordValueProcessor.Process 之前呼叫。
 /// </summary>
 public class DefaultChainFill(
-    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupReader lookups, LookupCandidates allowed,
+    IModuleRepository modules, IRecordRepository records, IRecordGate gate, LookupReader lookups, LookupCandidates allowed,
     ReferenceValidator refs, ReferenceFill fill, Common.Time.IBusinessTime time, Common.Security.FieldLocks locks)
 {
     /// <param name="parentValues">明細列的表頭值（這次存檔後）；表頭模組或不需要時 null。</param>
@@ -178,20 +179,19 @@ public class DefaultChainFill(
         async Task<MessageRef?> MissAsync(Field field, LookupConfig lookup)
         {
             var row = MergedRow();
-            var ownPerms = (await lookups.ReadAccessAsync(module, ct))?.Perms;      // 明細模組的權限來自表頭
+            var own = await gate.OpenForMessageAsync(module, ct);      // 明細模組的權限來自根表頭
             Module? parentModule = null;
-            EffectivePermissions? parentPerms = null;
+            IModuleView? parent = null;
             if (lookup.Date?.Parent == true || lookup.Match.Any(m => m.EqParent))
             {
                 if (ModuleRelations.DetailFieldOf(module)?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } pt)
                     parentModule = await modules.GetByKeyAsync(pt.Key, includeChildren: true, ct);
-                if (parentModule is not null) parentPerms = (await lookups.ReadAccessAsync(parentModule, ct))?.Perms;
+                if (parentModule is not null) parent = await gate.OpenForMessageAsync(parentModule, ct);
             }
             bool Visible(long fieldId, bool onParent)
             {
                 var holder = onParent ? parentModule : module;
-                var perms = onParent ? parentPerms : ownPerms;
-                return perms is not null && holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId) is { } f && perms.CanSee(f);
+                return holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId) is { } f && (onParent ? parent : own)?.CanSee(f) == true;
             }
 
             if (lookup.Date is { } date)
@@ -222,16 +222,14 @@ public class DefaultChainFill(
                 if (matchField?.Type == FieldType.Reference && long.TryParse(value, out var id))
                 {
                     // 參照的標題：記錄在操作者的讀取範圍內、且確實是這個欄位指向的模組才顯示
-                    // 標題只採範圍判斷那一次查詢的值（#538）；第一次讀取只用來找記錄所屬的模組
+                    // 標題只採範圍判斷那一次查詢的值（#538）；第一次讀取只用來找記錄所屬的模組。決定標題的欄位看不到時也不帶（#538 修正第一輪）
                     var record = await records.GetAsync(id, ct);
                     var recordModule = record is null ? null : await lookups.ModuleAsync(record.ModuleId, ct);
-                    var recordPerms = recordModule is null ? null : (await guard.AuthorizeAsync(recordModule, PermissionAction.Read, ct)).Permissions;
-                    // 決定被參照記錄標題的欄位看不到時也不帶標題（#538 修正第一輪）
-                    var seen = recordModule is null || recordPerms is null || recordModule.Key != matchField.Config.RefTarget?.Key
-                               || !recordModule.TitleVisibleTo(recordPerms) ? null
-                        : (await records.ListInScopeAsync(recordModule.Id, [id], recordPerms.Records, ct)).FirstOrDefault(r => !r.DeleteFlag);
-                    if (seen is null) { masked = true; break; }
-                    title = seen.Title;
+                    // 指向明細時判準同參照標題：要有明細模組自己的讀取授權，只有根表頭的授權不算（vg1 U4）
+                    if (recordModule is not null && recordModule.Key == matchField.Config.RefTarget?.Key
+                        && await (ModuleRelations.IsDetail(recordModule) ? gate.OpenReferencedAsync(recordModule, false, false, ct) : gate.OpenForMessageAsync(recordModule, ct)) is { } target)
+                        title = (await target.ReadAsync(new LocatedRecord(recordModule, record!), ct))?.Title;
+                    if (title is null) { masked = true; break; }
                 }
                 shown.Add(string.IsNullOrEmpty(title) ? value : title);
             }

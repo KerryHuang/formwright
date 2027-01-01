@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -18,7 +18,8 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow;
 public class PreviewRowHandler(
     IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time, IDynamicAccessGuard guard,
     ReferenceValidator refs, ReferenceFill fill, DefaultChainFill chainFill, LookupFill lookupFill, FromUserFill fromUser, PerUnitPrice perUnit,
-    ScaleFromResolver scales, ReferenceResolver resolver, WorkCalendarService.FormulaEnvSource envs, LinePickStep linePick)
+    ScaleFromResolver scales, ReferenceResolver resolver, WorkCalendarService.FormulaEnvSource envs, LinePickStep linePick,
+    IRecordGate gate)
     : IRequestHandler<PreviewRowRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(PreviewRowRequest request, CancellationToken ct)
@@ -39,7 +40,7 @@ public class PreviewRowHandler(
         }
 
         var read = await guard.AuthorizeAsync(header, PermissionAction.Read, ct);
-        if (read.Permissions is not { } headerPerms) return read.Denied!;
+        if (read.Permissions is null) return read.Denied!;
         var action = request.RecordId is null ? PermissionAction.Add : PermissionAction.Edit;
         var access = parentKey is null ? await guard.AuthorizeAsync(module, action, ct) : await guard.AuthorizeDetailAsync(header, module, action, ct);
         if (access.Permissions is not { } perms) return access.Denied!;
@@ -110,24 +111,13 @@ public class PreviewRowHandler(
         var references = (await resolver.ResolveAsync(module, perms, [shown], ct)).GetValueOrDefault(shown.Id) ?? [];
         return ServiceResult.Success(new RowPreviewResponse(patch, effective, references));
 
-        // 已存的列：要屬於本模組，而且表頭記錄在讀取範圍內
+        // 已存的列：要屬於本模組，而且根表頭記錄在讀取範圍內（明細與子表由關卡逐層連回）。保存值只拿來判斷有沒有改挑，不回給讀者
         async Task<bool> InScopeAsync(long id)
         {
-            if (await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id) return false;
+            if (await gate.OpenAsync(module, ct) is not { } view || !(await view.InScopeIdsAsync([id], ct)).Contains(id)
+                || await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id) return false;
             saved = RecordValueProcessor.Parse(row.ValuesJson);
-            if (parentKey is not null)
-            {
-                // 子表列先找到所屬明細列，再找到根表頭的記錄；資料範圍看根表頭記錄
-                var levels = parentDetailKey is null ? new[] { module } : new[] { module, directParent };
-                foreach (var level in levels)
-                {
-                    var link = RecordValueProcessor.Parse(row.ValuesJson).GetValueOrDefault(ModuleRelations.DetailFieldOf(level)!.Key);
-                    if (!long.TryParse(Domain.Lookups.LookupMatch.KeyOf(link), NumberStyles.None, CultureInfo.InvariantCulture, out var ownerId)
-                        || await records.GetAsync(ownerId, ct) is not { DeleteFlag: false } owner) return false;
-                    row = owner;
-                }
-            }
-            return await records.InScopeAsync(headerPerms, row, ct);
+            return true;
         }
     }
 }

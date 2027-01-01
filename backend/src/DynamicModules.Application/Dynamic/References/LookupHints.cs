@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Lookups;
@@ -22,7 +23,7 @@ public sealed record RecordHint(string Field, string Kind, IReadOnlyDictionary<s
 /// 門檻是模組層政策 lookup.deviationWarnPercent、lookup.staleWarnDays（0＝不提示）。
 /// 取記錄本身的查表（value "$id"，s4p2 C-01 擴充）不提示：值是記錄 Id，不能算偏離；查到的日期是版本的生效日，早於單據日期是常態、不算過期。
 /// </summary>
-public class LookupHints(LookupReader lookups, IPolicyReader policies, Domain.Repositories.Dynamic.IRecordRepository records)
+public class LookupHints(LookupReader lookups, IPolicyReader policies, IRecordGate gate)
 {
     public const string AsOf = "asOf", Stale = "stale", Deviation = "deviation";
 
@@ -77,9 +78,7 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies, Domain.Re
             if (fields.FirstOrDefault(f => f.Id == id) is not { Type: FieldType.Reference } source) continue;
             if (LookupMatch.KeyOf(values.GetValueOrDefault(source.Key)) is not { } key) continue;
             if (!long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var refId)) return false;
-            var record = await records.GetAsync(refId, ct);
-            var module = record is null || record.DeleteFlag ? null : await lookups.ModuleAsync(record.ModuleId, ct);
-            if (module is null || await lookups.ReadAccessAsync(module, ct) is not { } access || !await records.InScopeAsync(access.Rows, module.Id, refId, ct)) return false;
+            if (await gate.FindAnyAsync(refId, ct) is null) return false;
         }
         return true;
     }

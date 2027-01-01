@@ -26,7 +26,7 @@ public sealed record ImportPlan(Module Module, List<ImportColumn> Columns, List<
 /// 預覽與確認共用（決策 6）：檔案檢查、欄位對應、預查使用者與參照標題、逐列解析並走 POST records 的同一套驗證。不寫入任何東西。
 /// </summary>
 public class ImportPlanner(
-    IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, IDynamicAccessGuard guard,
+    IModuleRepository modules, Common.Visibility.IRecordGate gate, IPermissionRepository permissions, IDynamicAccessGuard guard,
     ReferenceProviderRegistry providers, RecordCreator creator, IPolicyReader policies, CachedSystemPolicy systemPolicy, DynamicModules.Application.Common.RequestLocale requestLocale,
     Common.LocaleRegistry registry, Common.Localization.IMessageCatalog messages, PeriodLockService.PeriodLockGuard periodLock)
 {
@@ -178,14 +178,13 @@ public class ImportPlanner(
         var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
         if (!targetModule.IsWritable()) return map;
         // 目標可以是明細或子表（明細追溯、手選來源明細）：照根表頭授權，列要逐層連回未刪除的根表頭（#547）
-        if (await Common.Security.DetailChain.AuthorizedAsync(targetModule, modules, guard, PermissionAction.Read, ct) is not { } access
-            || !targetModule.TitleVisibleTo(access.Perms)) return map;
+        if (await gate.OpenAsync(targetModule!, ct) is not { TitleVisible: true, OwnRows: var view }) return map;
         foreach (var title in titles)
         {
             var keys = new List<string>();
             for (var page = 1; ; page++)
             {
-                var (items, total) = await records.QueryLightAsync(targetModule.Id, title, access.Rows, page, LookupPageSize, ct);
+                var (items, total) = await view.LightAsync(title, page, LookupPageSize, ct);
                 keys.AddRange(items.Where(i => i.Title == title).Select(i => i.Id.ToString()));
                 if (items.Count == 0 || page * LookupPageSize >= total) break;
             }

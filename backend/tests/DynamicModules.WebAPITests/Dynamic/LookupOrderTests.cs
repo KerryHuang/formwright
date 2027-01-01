@@ -39,9 +39,9 @@ public sealed class LookupOrderTests : IDisposable
 
     private List<string> ReaderCalls { get; } = [];
 
-    private sealed class RecordingLookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ISystemIdentity system,
+    private sealed class RecordingLookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, DynamicModules.Application.Common.Visibility.IRecordGate gate,
         DynamicModules.Application.Common.Time.IBusinessTime time, List<string> calls)
-        : LookupReader(modules, records, guard, system, time)
+        : LookupReader(modules, records, guard, gate, time)
     {
         public override Task<JsonElement?> ValueAsync(Module module, Field field, LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row,
             IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, CancellationToken ct)

@@ -86,6 +86,12 @@ public sealed class VisibilityReadCostTests : PartnerEventTestKit
             return inner.AuthorizeDetailAsync(parent, child, action, ct);
         }
 
+        public Task<(EffectivePermissions? Read, EffectivePermissions? Export)> AuthorizeReadAndExportAsync(Module? parent, Module module, CancellationToken ct)
+        {
+            count.Authorized();
+            return inner.AuthorizeReadAndExportAsync(parent, module, ct);
+        }
+
         public Task<bool> StateEditAllowedAsync(Module header, Record record, CancellationToken ct) => inner.StateEditAllowedAsync(header, record, ct);
         public Task<IReadOnlySet<PermissionAction>> DesignerActionsAsync(CancellationToken ct) => inner.DesignerActionsAsync(ct);
         public Task<bool> IsPermissionAdminAsync(CancellationToken ct) => inner.IsPermissionAdminAsync(ct);

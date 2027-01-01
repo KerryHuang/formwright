@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Lookups;
@@ -16,35 +17,37 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
 {
     private const int DefaultScale = 2;
 
-    /// <returns>要套用的位數、來源名稱與來源記錄（經參照取位數時；顯示名稱前要由呼叫端確認讀得到）；任一層參照或位數欄位空白回 null（不限制）。</returns>
-    public Task<(int Scale, string SourceTitle, long? SourceId)?> ResolveAsync(
+    /// <returns>
+    /// 要套用的位數、來源欄位的標籤（位數在本列或表頭上時）、來源記錄的 id（經參照取位數時，標題由呼叫端經讀者關卡取）；
+    /// 任一層參照或位數欄位空白回 null（不限制）。
+    /// </returns>
+    public Task<(int Scale, string SourceLabel, long? SourceId)?> ResolveAsync(
         Module module, Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
         CancellationToken ct, bool describe = true) =>
         ResolveAsync(module, field, row, header, id => records.GetAsync(id, ct), describe, ct);
 
-    private async Task<(int Scale, string SourceTitle, long? SourceId)?> ResolveAsync(
+    private async Task<(int Scale, string SourceLabel, long? SourceId)?> ResolveAsync(
         Module module, Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
         Func<long, Task<Record?>> read, bool describe, CancellationToken ct)
     {
         if (field.Config.ScaleFrom is not { } from) return null;
         var values = from.Parent ? header : row;
-        var title = "";
+        var label = "";
         long? sourceId = null;
         foreach (var refId in from.Via ?? [])
         {
             if (IdOf(values?.GetValueOrDefault(LookupReader.KeyOfField(refId))) is not { } recordId
                 || await read(recordId) is not { DeleteFlag: false } record) return null;
             values = RecordValueProcessor.Parse(record.ValuesJson);
-            title = record.Title;
             sourceId = record.Id;
         }
         if (values?.GetValueOrDefault(LookupReader.KeyOfField(from.FieldId)) is not { ValueKind: JsonValueKind.Number } n) return null;
         if (describe && from.Via is not { Count: > 0 })
         {
             var holder = from.Parent ? await ParentOfAsync(module, ct) : module;
-            title = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == from.FieldId)?.LabelI18n.Resolve(locale.Current) ?? "";
+            label = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == from.FieldId)?.LabelI18n.Resolve(locale.Current) ?? "";
         }
-        return (Clamp(field, n.GetDecimal()), title, sourceId);
+        return (Clamp(field, n.GetDecimal()), label, sourceId);
     }
 
     /// <summary>
@@ -69,6 +72,11 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
         ScalesAsync(module, module.Blocks.SelectMany(b => b.Fields).Where(f =>
                 f.Status == FieldStatus.Active && f.Config.ScaleFrom is not null && Display.FieldDisplay.IsAmount(f)).ToList(),
             rows, (r, f) => r.Shown.GetValueOrDefault(f.Key) is { ValueKind: JsonValueKind.Number }, ct);
+
+    /// <summary>同上，記錄來自讀者關卡，<paramref name="shown"/> 是第幾筆要列的欄位值；明細的表頭讀保存的。</summary>
+    public Task<IReadOnlyList<Dictionary<string, int>?>> VisibleAmountScalesAsync(
+        Module module, IReadOnlyList<VisibleRecord> rows, Func<int, IReadOnlyDictionary<string, JsonElement?>> shown, CancellationToken ct) =>
+        AmountScalesAsync(module, rows.Select((r, i) => new AmountRow(r.ScaleInputs(module), null, shown(i))).ToList(), ct);
 
     /// <summary>每一列、<paramref name="wanted"/> 的欄位各自的位數；沒有任何一欄解析得到的列是 null。</summary>
     private async Task<IReadOnlyList<Dictionary<string, int>?>> ScalesAsync(

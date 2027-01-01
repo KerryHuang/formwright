@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Common.Visibility;
+using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -186,6 +189,23 @@ public partial class ScopedReadRaceTests
         var many = await services.ServiceProvider.GetRequiredService<IRecordGate>().FindManyAsync([r.LineId], default);
         many[r.LineId]?.Title.Should().Be(shown ? "中層明細" : null);
         (many[r.LineId] is not null).Should().Be(shown);
+
+        // 預設值鏈查不到時的說明：查表條件指向明細列，同一個判準；看不到就用不帶值的說法
+        var sp = services.ServiceProvider;
+        var modules = sp.GetRequiredService<IModuleRepository>();
+        var (main, sub) = ((await modules.GetByKeyAsync(r.Main, true, default))!, (await modules.GetByKeyAsync(r.Sub, true, default))!);
+        var filled = main.Blocks.SelectMany(b => b.Fields).Single(f => f.Key == r.MainTitle);
+        LookupMatchItem Equal(long fieldId, long value) => new(fieldId, null, null, false, JsonSerializer.SerializeToElement(value));
+        filled.Config = filled.Config with
+        {
+            DefaultChain = [new DefaultChainLink(0, false, 0, new LookupConfig(sub.Id, [Equal(r.SubLink.Id, r.LineId), Equal(r.Price.Id, -1)], null, r.Price.Id, null, null, null, false, false))]
+        };
+        var row = new Dictionary<string, JsonElement?>();
+        await sp.GetRequiredService<DefaultChainFill>().ApplyAsync(main, row, null, new Dictionary<long, IReadOnlySet<string>>(), null, new HashSet<long>(), _ => true, default);
+        var why = ChainLookupMisses.Get(row, r.MainTitle);
+        why.Should().NotBeNull();
+        why!.Key.Should().Be(shown ? MessageText.LookupNotFoundNoDate : MessageText.LookupNotFoundMasked);
+        string.Join("|", why.Args).Contains("中層明細").Should().Be(shown);
     }
 
     /// <summary>依一般參照欄位分組計數；<paramref name="filter"/> 時加「有值」的條件。</summary>

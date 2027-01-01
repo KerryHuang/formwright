@@ -1,9 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
-using DynamicModules.Application.Common.Security;
-using DynamicModules.Application.Dynamic.RecordService.Data;
-using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Lookups;
 
@@ -11,8 +9,7 @@ namespace DynamicModules.Application.Dynamic.References;
 
 /// <summary>位數來源的存檔驗證：值欄位與擋下模式的公式超過位數就擋。</summary>
 public class ScaleFromCheck(
-    ScaleFromResolver resolver, IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard,
-    RequestLocale locale, IMessageCatalog messages)
+    ScaleFromResolver resolver, IRecordGate gate, RequestLocale locale, IMessageCatalog messages)
 {
     /// <param name="changedParentRefs">這次改了值的表頭參照欄位 Id：位數經它決定（$parent.&lt;參照&gt;）的欄位，值沒變也重驗（fix2 N8）。</param>
     public async Task AddErrorsAsync(
@@ -28,13 +25,10 @@ public class ScaleFromCheck(
                 && !(from.OwnFieldId is { } own && Changed(LookupReader.KeyOfField(own)))
                 && !(from is { Parent: true, Via: [var parentRef, ..] } && changedParentRefs?.Contains(parentRef) == true)) continue;
             if (await resolver.ResolveAsync(module, field, values, header, ct) is not { } limit) continue;
-            if (ScaleFromResolver.Exceeds(values.GetValueOrDefault(field.Key), limit.Scale))
-                errors[field.Key] =
-                [
-                    Text(limit.SourceId is { } source && !await TitleVisibleAsync(source, ct)
-                        ? MessageRef.Of(MessageText.ScaleExceeded, limit.Scale)
-                        : MessageRef.Of(MessageText.ScaleExceededFrom, limit.Scale, limit.SourceTitle))
-                ];
+            if (!ScaleFromResolver.Exceeds(values.GetValueOrDefault(field.Key), limit.Scale)) continue;
+            // 位數以系統身分讀；來源記錄的標題只給讀得到它、也看得到它標題的人
+            var name = limit.SourceId is { } source ? (await gate.FindAsync(source, ct))?.Title : limit.SourceLabel;
+            errors[field.Key] = [Text(name is null ? MessageRef.Of(MessageText.ScaleExceeded, limit.Scale) : MessageRef.Of(MessageText.ScaleExceededFrom, limit.Scale, name))];
         }
 
         bool Changed(string key) =>
@@ -67,10 +61,6 @@ public class ScaleFromCheck(
         }
         return Task.CompletedTask;
     }
-
-    /// <summary>位數以系統身分讀；名稱只給讀得到來源記錄、也看得到它標題的人。</summary>
-    private async Task<bool> TitleVisibleAsync(long recordId, CancellationToken ct) =>
-        await RecordReadGate.ReadAsync(recordId, records, modules, guard, ct) is { } read && read.Module.TitleVisibleTo(read.Read);
 
     private static bool Checked(Field f) =>
         f.Status == FieldStatus.Active && f.Config.ScaleFrom is { } from
