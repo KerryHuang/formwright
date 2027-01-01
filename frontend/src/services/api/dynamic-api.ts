@@ -253,7 +253,7 @@ export interface AppIntegrationInfo {
   catchUp: { event: string; name: I18nText }[];
   /** Fields that still seem to read the old source, one sentence each (GET apps/{key} only, #598). */
   notices?: string[];
-  /** Events that declare an amendment notice and who gets it now; no groups means nobody (GET apps/{key} only, #576). */
+  /** Events whose amendment notice can be adjusted and who gets it now: declared by the package, or set by the customer even if the current version no longer declares it. No groups means nobody (GET apps/{key} only, #576). */
   notifyEvents: AppIntegrationNotifyEvent[];
 }
 /** token：目前設定的版本，調整時帶回去；之後有人改過就回 409（integrationNotifyStale）。 */

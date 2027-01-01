@@ -38,7 +38,8 @@ watch([existing, current], () => {
 const missing = computed(() => (adminGroups.data.value ? picked.value.filter((id) => !existing.value.some((o) => o.value === id)) : [])
   .map((id) => ({ value: id, label: seen.get(id) ?? `#${id}` })));
 const options = computed(() => [...existing.value, ...missing.value.map((m) => ({ ...m, label: t('apps.detail.integration.notify.deleted', { name: m.label }) }))]);
-const ready = computed(() => !!adminGroups.data.value && !adminGroups.isError.value);
+// 重抓期間還不知道選到的群組在不在，抓完才能存
+const ready = computed(() => !!adminGroups.data.value && !adminGroups.isError.value && !adminGroups.isFetching.value);
 const busy = ref(false);
 
 async function submit() {
@@ -84,7 +85,7 @@ async function reload(changed: boolean) {
 <template>
   <q-dialog :model-value="true" :persistent="busy" @update:model-value="emit('close')">
     <q-card class="notify-dialog" data-testid="integration-notify-dialog">
-      <q-card-section class="text-subtitle1">{{ t('apps.detail.integration.notify.title', { event: name(event.name) }) }}</q-card-section>
+      <q-card-section class="text-subtitle1">{{ t('apps.detail.integration.notify.title', { event: name(current.name) }) }}</q-card-section>
       <q-card-section class="q-pt-none">
         <LoadFailed v-if="adminGroups.isError.value" class="q-mb-sm" :message="t('apps.detail.groupMap.groupsFailed')" :loading="adminGroups.isFetching.value"
           data-testid="integration-notify-groups-failed" @retry="adminGroups.refetch()" />

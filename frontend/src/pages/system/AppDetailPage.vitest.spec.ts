@@ -262,7 +262,7 @@ describe('AppDetailPage', () => {
     });
 
     describe('變更通知的群組 #576', () => {
-      const event = (groups: AppIntegrationInfo['notifyEvents'][number]['groups'], token = 't1') => [{ event: 'ev1', name: zh('確認建工令'), groups, token }];
+      const event = (groups: AppIntegrationInfo['notifyEvents'][number]['groups'], token = 't1', name = '確認建工令') => [{ event: 'ev1', name: zh(name), groups, token }];
       const picked = () => mounted!.findAllComponents(quasar.QSelect).find((s) => s.vm.$attrs['data-testid'] === 'integration-notify-groups')!.props('modelValue');
       const line = () => q('integration-notify')!.textContent!;
 
@@ -323,20 +323,49 @@ describe('AppDetailPage', () => {
         expect(disabled(q('integration-notify-save'))).toBe(false);
       });
 
-      it('選到的群組剛被刪掉：標出來，移除後才能存', async () => {
+      it('這次新選的群組剛被別人刪掉（400）：標出來，移除後才能存，用原來的版本', async () => {
         await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 7, name: zh('業務部') }]) })] }));
         await click(q('integration-notify-adjust'));
         await pick('integration-notify-groups', [7, 9]);
-        api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 400, errors: { groupIds: ['通知群組「7」不存在'] } });
-        api.getAdminGroups.mockResolvedValue([{ id: 9, nameI18n: zh('業務二組') }] as never);
+        api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 400, errors: { groupIds: ['通知群組「9」不存在'] } });
+        api.getAdminGroups.mockResolvedValue([{ id: 7, nameI18n: zh('業務部') }] as never);
         await click(q('integration-notify-save'));
-        expect(q('integration-notify-missing')!.textContent).toContain('業務部');
+        expect(q('integration-notify-missing')!.textContent).toContain('業務二組');
         expect(disabled(q('integration-notify-save'))).toBe(true);
-        await pick('integration-notify-groups', [9]);
+        await pick('integration-notify-groups', [7]);
         expect(q('integration-notify-missing')).toBeNull();
         api.setAppIntegrationNotify.mockResolvedValue(detail());
         await click(q('integration-notify-save'));
-        expect(api.setAppIntegrationNotify).toHaveBeenLastCalledWith('inventory', 'purchase-inbound', 'ev1', [9], 't1');
+        expect(api.setAppIntegrationNotify).toHaveBeenLastCalledWith('inventory', 'purchase-inbound', 'ev1', [7], 't1');
+      });
+
+      it('原本的收件群組被別人刪掉（409）：載入少了它的新設定與版本，再確認才送', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 7, name: zh('業務部') }, { id: 9, name: zh('業務二組') }]) })] }));
+        await click(q('integration-notify-adjust'));
+        api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 409, code: 'integrationNotifyStale', errors: {} });
+        api.getAdminGroups.mockResolvedValue([{ id: 9, nameI18n: zh('業務二組') }] as never);
+        api.getApp.mockResolvedValue(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 9, name: zh('業務二組') }], 't2') })] }));
+        await click(q('integration-notify-save'));
+        expect(api.setAppIntegrationNotify).toHaveBeenCalledTimes(1);
+        expect(q('integration-notify-stale')).not.toBeNull();
+        expect(q('integration-notify-missing')).toBeNull();
+        expect(picked()).toEqual([9]);
+        api.setAppIntegrationNotify.mockResolvedValue(detail());
+        await click(q('integration-notify-save'));
+        expect(api.setAppIntegrationNotify).toHaveBeenLastCalledWith('inventory', 'purchase-inbound', 'ev1', [9], 't2');
+      });
+
+      it('群組清單重抓期間不能存，抓完才放行', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 7, name: zh('業務部') }]) })] }));
+        await click(q('integration-notify-adjust'));
+        api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 400, errors: { groupIds: ['通知群組「9」不存在'] } });
+        let done!: (groups: never) => void;
+        api.getAdminGroups.mockReturnValueOnce(new Promise((resolve) => { done = resolve; }) as never);
+        await click(q('integration-notify-save'));
+        expect(disabled(q('integration-notify-save'))).toBe(true);
+        done([{ id: 7, nameI18n: zh('業務部') }] as never);
+        await flushPromises();
+        expect(disabled(q('integration-notify-save'))).toBe(false);
       });
 
       it('已被別人改過（409）：重抓、換成目前的設定並說明，不自動重送；再存帶新的版本', async () => {
@@ -344,13 +373,15 @@ describe('AppDetailPage', () => {
         await click(q('integration-notify-adjust'));
         await pick('integration-notify-groups', [7, 9]);
         api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 409, code: 'integrationNotifyStale', errors: {} });
-        api.getApp.mockResolvedValue(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 9, name: zh('業務二組') }], 't2') })] }));
+        api.getApp.mockResolvedValue(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 9, name: zh('業務二組') }], 't2', '改過名字的動作') })] }));
 
         await click(q('integration-notify-save'));
 
         expect(api.setAppIntegrationNotify).toHaveBeenCalledTimes(1);
         expect(q('integration-notify-stale')!.textContent).toContain(D.integration.notify.stale);
         expect(picked()).toEqual([9]);
+        expect(q('integration-notify-dialog')!.textContent).toContain('改過名字的動作');
+        expect(q('integration-notify-dialog')!.textContent).not.toContain('確認建工令');
         expect(line()).toContain('業務二組');
         api.setAppIntegrationNotify.mockResolvedValue(detail());
         await click(q('integration-notify-save'));
