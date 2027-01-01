@@ -206,8 +206,10 @@ public interface IRecordGate
     IModuleView With(DetailAccess access);
     /// 別的記錄指向它的那個模組要帶標題時：參照欄位、擋下刪除的來源、事件結果。明細的判準見下方。
     Task<IModuleView?> OpenReferencedAsync(Module target, bool lineTrace, bool forExport, CancellationToken ct);
-    /// 同上，讀取權由呼叫端判斷（簽核臨時讀取、以收件人身分組通知）。
-    IModuleView Referenced(Module target, EffectivePermissions perms);
+    /// 明細列連回上層明細的關係欄位：上層鏈沿用讀這些列的視圖已授權的各層，只另外要目標自己的授權。
+    Task<IModuleView?> OpenUpperAsync(IModuleView from, Module target, bool forExport, CancellationToken ct);
+    /// 同 OpenReferencedAsync，讀取權由呼叫端判斷（簽核臨時讀取、以收件人身分組通知）；明細對每一層上層各問一次。
+    Task<IModuleView?> OpenReferencedAsync(Module target, Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct);
 }
 
 public interface IModuleView
@@ -252,7 +254,8 @@ public sealed record VisibleRows(IReadOnlyList<VisibleRecord> Rows, bool AnyOuts
 - **`ByRefAsync` 不能拿來探測。** 參照欄位對讀者隱藏、停用或不屬於這個模組時，當成「有列在範圍外」、不回任何列。唯一例外是明細指向表頭的關係欄位，那是結構不是資料。
 - **`AnyOutside` 要從嚴處理**：呼叫端當成讀不到，不能當成正常的零筆。
 - 模組狀態照現行規則：`Closed` 可讀，新增挑選與轉換另由可寫性限制；`Draft`、`Inactive` 與沒有 Read 都回 null。
-- **參照指向明細時的標題照原本的判準**（U4）。一般參照、擋下刪除的來源、事件結果與預設值鏈查不到時的說明，目標是明細時要有明細模組自己的讀取授權，列自己的建立者也要在範圍內；只有根表頭的授權時照舊是「無權限」。搬進關卡後多要求直接上層未刪除。明細追溯照舊以根表頭逐層授權。兩者都由 `OpenReferencedAsync` 決定，呼叫端不自己挑。
+- **參照指向明細時，自身授權與完整上層鏈都要成立**（U4）。一般參照、擋下刪除的來源、事件結果與預設值鏈查不到時的說明，目標是明細或子表時要有明細模組自己的讀取授權、列自己的建立者在範圍內，而且到根表頭的每一層都讀得到、未刪除，根表頭在範圍內；缺一邊就是「無權限」。匯出與列印時每一層各取讀取與列印匯出的交集。明細追溯照舊只以根表頭逐層授權。都由 `OpenReferencedAsync` 決定，呼叫端不自己挑。
+- **刪除預覽的揭露判斷不要求明細模組自己的授權**：`DeleteSourceDisclosure` 照根表頭授權走完整上層鏈，和打開那張單據時看得到明細的判準相同；它決定的是能不能說出筆數，標題仍走上一點。
 - **以表頭權限呼叫的 `With` 不能拿來讀明細。** 直接傳明細模組進去範圍是空的，一筆都讀不到；明細從表頭的視圖用 `Child` 往下開，或傳逐層授權好的 `DetailAccess`（U4）。
 - **原始記錄出口 `SourceRow`（U3 的過渡）。** 到期標示與簽核（U5）等元件還收整筆 `Record`；參照標題、匯出、列印的值與金額位數在 U4 已改成收 `VisibleRecord`。`VisibleRecord` 與 `LocatedRecord` 用 internal 的 `SourceRow` 交給它們，能用的檔案列在測試專案的 `record-source-rows.txt`，只減不增；U5 把元件改成收 `VisibleRecord` 之後刪列。
 
@@ -289,6 +292,7 @@ public readonly record struct Disclosed           // 只能由 VisibleRecord.Dis
 - U4 另加兩個不是欄位值的公開屬性：`ParentId`（明細所屬上層的 id，只是結構；上層的標題要從上層的視圖讀）與 `Deleted`（只有明說要含已刪除的讀取才會是 true）。
 - **數字綁在記錄上。** 揭露只能從已通過範圍檢查的 `VisibleRecord` 發出，拿不到那筆就沒有數字可寫。
 - `VisibleValues` 給既有的純函式（條件、分組）使用。呼叫前要先確認依賴的欄位都看得到；看不到的欄位不在裡面。
+- 參照標題另有只給 `ReferenceResolver` 的參照欄位投影，含停用但有權看的欄位：停用只是不再填，單筆與清單的 `references` 照舊解析。`VisibleValues` 不因此放寬。
 - 容許比例與上限的依賴由 `TolerancePercent.DependsOn` 統一提供，呼叫端不自己列。
 - **隱藏和空白是兩件事。** 條件判斷遇到隱藏一律走「看不到」，不可以當空白，否則 `onEmpty` 會變成放行或洩漏。
 - `default(FieldValue)`、`default(Disclosed)`、依賴清單是空的、不屬於這個模組的欄位、停用或已刪除的欄位，一律算隱藏。
@@ -322,7 +326,7 @@ public readonly record struct Disclosed           // 只能由 VisibleRecord.Dis
 - **VG-A1 讀取入口**：起點是「請求不是 `ITransactionalRequest` 的 `IRequestHandler`」、MCP 讀取工具與 Controller。沿建構子往下展開（介面取 Application 內全部實作），走得到 `IRecordRepository` 就要在「待遷移入口」清單上。經 `ISender` 轉送的不往下追，因為被送的請求自己也是起點。展開到下列邊界就停：
   - `IRecordGate`。
   - **安全邊界**：`IDynamicAccessGuard` 等，逐項附理由。邊界型別的公開成員不得回傳 `Record`，由測試檢查。
-  - **只回數字或 id 的執行端計算**：`ScaleFromResolver`（金額位數）、`LookupCandidates`（查表候選），U4 列入，同樣附理由、受同一個檢查。
+  - **只回數字或 id 的執行端計算**：`ScaleFromResolver`（金額位數）、`LookupCandidates`（查表候選），U4 列入，同樣附理由。只准狹義的計算：公開方法不回文字、不回欄位值、不組回應、不收可改的錯誤字典，由測試檢查；組回應在 `AmountScaleResponses`，錯誤訊息在 `ScaleFromCheck` 與 `LookupCandidateCheck`，走得到它們的入口照常展開。
   - **`IServiceProvider`**：既有的合法用途（備份、整合判斷）另列精確清單，附理由；清單外的入口走到它就失敗。記錄 repository 與服務定位器分開收集：走到 repository 之後繼續走完整張圖，待遷移清單只豁免 repository，清單外的定位器一律要空。
   - Controller 用原始碼掃描，涵蓋主要建構子、一般建構子、動作參數的 `[FromServices]` 與 `RequestServices`，只准拿轉送用的幾種型別。
 - **VG-A2 原始碼清單**：每個提到 `IRecordRepository`，或呼叫 `IDeletionRepository.ListRecordsWithKeysAsync`（同樣交出整筆記錄）的檔案都要在清單上，分類為 `gate`（關卡與安全邊界）、`execute`（執行端）、`pending`（待遷移），附一行理由；`pending` 另寫由哪個單元處理。漏列、多列、理由空白都失敗。另有一條測試列出記錄 repository 以外還有哪些 repository 方法交得出記錄，新增一個就要決定由誰管。
@@ -491,9 +495,15 @@ VG-A1 的清單單位是入口型別，VG-A2 是檔案，兩份分開管。`exec
 - `RecordService/Queries/GetLightRecords/GetLightRecordsHandler.cs`、`PreviewRow/PreviewRowHandler.cs`、`ImportService/ImportPlanner.cs`
 - `EventService/RecordOrigin.cs`、`RecordEffects.cs`、`MatchDisclosure.cs`、`LedgerService/ReverseRecord.cs`、`TaskService/TaskAccess.cs`、`RecordService/Commands/DeleteRecord/DeleteRecordChecks.cs`、`DeleteSourceDisclosure.cs`
 
-一併修的外洩（2026-12-31 實測成立）：讀取全部、列印匯出本人時，記錄匯出、列印、報表匯出的一般參照仍帶出範圍外單據的標題，報表條件用到它時範圍外的列也算進彙總。改成參照標題同樣要在列印匯出的範圍內（T-26）；`ExportRecordsHandler.cs`、`PrintRecordHandler.cs`、`ReportRunner.cs`、`ReportRunner.Cells.cs`。
+一併修的外洩（2026-12-31 實測成立）：讀取全部、列印匯出本人時，記錄匯出、列印、報表匯出的一般參照仍帶出範圍外單據的標題，報表條件用到它時範圍外的列也算進彙總。改成參照標題同樣要在列印匯出的範圍內（T-26）；`ExportRecordsHandler.cs`、`PrintRecordHandler.cs`、`ReportRunner.cs`、`ReportRunner.Cells.cs`。計畫執行紀錄的產出單號在匯出與列印時同樣處理（`PlanOutputText.cs`）。簽核人臨時列印只放行待簽的那一筆，它參照的其他記錄照一般列印的範圍。
 
-搬完後留在執行端的檔案：查表比對與帶值（`LookupReader`、`DefaultChainFill`、`LinePickSelector`）、刪除檢查、沖銷寫入、試算的保存值、建任務與套用規則。它們照真實值判斷，訊息與清單的標題都經關卡。
+- **一次報表匯出只授權一次**：能不能匯出的檢查、取數、標題、位數與前期比較共用一份（`ReportGrants`）。任何涉及的模組沒有列印匯出權就整張拒絕（帶出只走一層，定義檢查已擋下再往下的參照）；T-26 只看讀取的退回不適用報表。
+- **試算的保存值**和範圍判斷是同一次帶範圍的查詢：分兩次讀，中間移出範圍又改了值時，成敗會透露範圍外的新值。
+- **查表提示**要讀者看得到來源表的比對、日期與取值欄位，以及查到的那一列；以系統身分查的也一樣。取值不受影響。
+- **候選與位數的驗證錯誤**照真實值擋，文字只說讀者看得到的：看不到本筆欄位時掛在整筆、用通用訊息；看得到欄位但看不到目標時不帶標題與 id。
+- **佔用可用量守衛、佔用不足與結構循環**（`AllocationGuardStage`、`EffectApplier.Allocation`、`StructureStage`）照真實值擋；維度、單位、來源單與循環節點的標題要操作者看得到才帶，看不到的寫「其他記錄」，不帶 id。排程的內部執行照舊帶完整標題。
+
+搬完後留在執行端的檔案：查表比對與帶值（`LookupReader`、`DefaultChainFill`、`LinePickSelector`）、刪除檢查、沖銷寫入、建任務與套用規則。它們照真實值判斷，訊息與清單的標題都經關卡。
 
 ### U5 其他讀者輸出
 
@@ -624,7 +634,7 @@ VG-06、VG-07、VG-39、VG-42、VG-44、VG-45、VG-53、VG-77、VG-78、VG-82、
 - 範圍判斷與取值同一次查詢。表頭與明細分兩次查時，下層自己再帶完整範圍，不依賴上一步的判斷。
 - 範圍不限時沿用現有捷徑，直接用手上那筆，不多查。
 - 權限與資料不在同一個快照：權限同時被改時，以讀到的那版為準。這是現況。逐層授權的路徑每一層取上層與這一層的交集，途中收窄時用新的（7.7）。
-- 關卡不快取視圖，換讀者就重新判斷。視圖自己帶著各層模組與權限，同一段程式要讀多筆時重用同一個視圖。`VisibleRecord` 與 `Disclosed` 不跨請求保留。
+- 關卡不快取視圖，換讀者就重新判斷。呼叫端要跨方法重用時，鍵要含讀者、系統身分、通道與用途（讀取或匯出），例如 `PlanOutputText`；少一項就會在同一個 scope 裡拿到別人的結果。視圖自己帶著各層模組與權限，同一段程式要讀多筆時重用同一個視圖。`VisibleRecord` 與 `Disclosed` 不跨請求保留。
 - **逐列條件的授權每個請求只算一次**：`ConversionLineFilter` 記住目前讀者對 `via` 模組的讀取權，鍵含使用者與是不是系統身分，換讀者或進出系統身分都重新授權；同一個 scope 換到下一個請求時全部清掉。讀過的 `via` 記錄值另外失效：同一請求內任何寫入或 savepoint 回滾之後就重讀，授權不重算。要逐列判斷多列時，先把各列 `via` 記錄以讀者範圍一次讀進來（單據的可手填清單、轉換清單、轉換缺欄位、手選候選、事件缺值訊息）。2,000 個不同 `via` 在 SQLite 與 PostgreSQL 實測都是 1 次查詢、3 個參數，不分批。
 - **還是逐列查的**：子表逐列各自授權與查詢、讀單據時補連動選項逐列判斷「補了會不會建出東西」（每列 3 次查詢；這兩項在這一段之前就這樣）、執行轉換時逐列讀來源列、手填履約時逐列查 `via` 記錄的範圍。
 - 訊息只在被擋時才組，正常寫入不增加查詢。
@@ -705,8 +715,8 @@ VG-06、VG-07、VG-39、VG-42、VG-44、VG-45、VG-53、VG-77、VG-78、VG-82、
 | T-23 | 日誌多記一個資料版本，寫入與回滾都加一；記錄值快取看它，授權快取看請求 | 兩份快取失效的時機不同；綁在一起會讓每次寫入後重算授權 |
 | T-24 | 轉換送出期間改過數量的列不套用回來的錯誤，不鎖輸入 | 使用者可以繼續改，又不會看到講舊數量的錯誤 |
 | T-25 | U3 不改參照標題、到期標示等元件，用列管的 `SourceRow` 出口接上 | 它們分屬 U4、U5，還有別的呼叫端；一起改會讓一個單元跨三段。出口的使用檔只減不增，架構測試擋新的 |
-| T-26 | 匯出、列印的參照標題取讀取與列印匯出兩個範圍的交集；對目標模組完全沒有列印匯出權時只看讀取（主控暫定，待使用者確認） | 內建套件的多數群組對品項、幣別、單位只有讀取，全擋會讓單據印不出品項名稱；報表用到完全匯不出去的模組，照舊整張擋下 |
-| T-27 | 手動任務規則的條件用到看不到的欄位時，按鈕停用，直接呼叫套用也拒絕，訊息同「不符合條件」（主控暫定，待使用者確認） | 第 5.4 節「可不可按只能用關卡給的值」與 T-12：成敗差異就能反推條件 |
+| T-26 | 匯出、列印的參照標題取讀取與列印匯出兩個範圍的交集；對目標模組完全沒有列印匯出權時只看讀取；只用於單據匯出與列印（含簽核臨時列印、產出單號），報表不適用（主控暫定，待使用者確認） | 內建套件的多數群組對品項、幣別、單位只有讀取，全擋會讓單據印不出品項名稱；報表用到完全匯不出去的模組，照舊整張擋下 |
+| T-27 | 手動任務規則或它任何一個任務範本的條件用到看不到的欄位時，按鈕停用，直接呼叫套用也拒絕，訊息同「不符合條件」（主控暫定，待使用者確認） | 第 5.4 節「可不可按只能用關卡給的值」與 T-12：成敗差異就能反推條件 |
 
 ## 13. 開關組合
 
