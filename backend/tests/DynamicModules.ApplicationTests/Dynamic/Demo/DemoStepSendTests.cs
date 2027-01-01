@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
 /// <summary>
-/// 同一個步驟的 lambda 內連送「建立」再「過帳」（#257）：整個產生共用一個 scope，寫入日誌若只在步驟開頭清，
+/// 同一個步驟的 lambda 內連送「建立」再「過帳」（#257、T-IM06）：整個產生共用一個 scope，寫入日誌若只在步驟開頭清，
 /// 兩個請求會被合併成一次「建立」，過帳的 transition 事件靜默不觸發。只建結構、不跑劇本，自己一個類別。
 /// </summary>
 public class DemoStepSendTests

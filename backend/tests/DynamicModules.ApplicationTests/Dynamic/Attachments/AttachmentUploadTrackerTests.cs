@@ -1,5 +1,5 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AttachmentService;
-using DynamicModules.Application.Dynamic.DemoService;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -41,7 +41,7 @@ public class AttachmentUploadTrackerTests
         var tracker = Make(store);
         tracker.Track("committed");
 
-        tracker.Forget(); // DemoStructure.ResetPerRequestState 呼叫的就是這個
+        tracker.Forget(); // SequentialWriter.ResetPerRequestState 呼叫的就是這個
         tracker.DeleteAll();
 
         store.Deleted.Should().BeEmpty();
@@ -49,7 +49,7 @@ public class AttachmentUploadTrackerTests
 
     [Fact]
     public void ResetPerRequestState_SignatureIncludesTracker() =>
-        typeof(DemoStructure).GetMethod(nameof(DemoStructure.ResetPerRequestState))!.GetParameters()
+        typeof(SequentialWriter).GetMethod(nameof(SequentialWriter.ResetPerRequestState))!.GetParameters()
             .Select(p => p.ParameterType).Should().Contain(typeof(AttachmentUploadTracker))
             .And.Contain(typeof(DynamicModules.Application.Dynamic.ReportService.TaskReportSource));
 

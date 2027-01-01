@@ -27,7 +27,7 @@ internal static class DesignCasePlaybook
     {
         // 整個測試共用同一個 scope：每次請求前把「每個請求一份」的狀態歸零（同 DemoStructure 的 BeginStep）
         var sp = host.Services;
-        DemoStructure.ResetPerRequestState(sp.GetRequiredService<IWriteJournal>(),
+        SequentialWriter.ResetPerRequestState(sp.GetRequiredService<IWriteJournal>(),
             sp.GetRequiredService<DynamicModules.Application.Dynamic.EventService.EffectBudget>(),
             sp.GetRequiredService<DynamicModules.Application.Dynamic.ApprovalService.ApprovalWriteContext>(),
             sp.GetRequiredService<DynamicModules.Application.Dynamic.ApprovalService.ApprovalLockService>(),

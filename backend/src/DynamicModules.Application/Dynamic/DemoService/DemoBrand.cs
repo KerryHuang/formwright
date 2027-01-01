@@ -59,7 +59,7 @@ public static class DemoBrand
         }
         foreach (var (key, value) in new[] { (SystemSetting.BrandPrimaryColor, PrimaryColor), (MailService.SiteName.Key, CompanyName) })
             if (await settings.GetValueAsync(key, ct) is null) await settings.SetAsync(key, value, ct);
-        // 先存檔：DemoSender 每送一個指令前都會放掉追蹤中的實體，沒存的設定會不見
+        // 先存檔：SequentialWriter 每送一個指令前都會放掉追蹤中的實體，沒存的設定會不見
         await uow.CommitAsync(ct);
         return null;
     }

@@ -250,7 +250,7 @@ public class SupervisorScopeTests : TaskTestBase
         await Db.Context.Set<Department>().Where(d => d.ManagerUserId == "ops01")
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.ManagerUserId, (string?)null));
         Db.Context.ChangeTracker.Clear();
-        DemoStructure.ResetPerRequestState(sp.GetRequiredService<IWriteJournal>(), sp.GetRequiredService<EffectBudget>(),
+        SequentialWriter.ResetPerRequestState(sp.GetRequiredService<IWriteJournal>(), sp.GetRequiredService<EffectBudget>(),
             sp.GetRequiredService<ApprovalWriteContext>(), sp.GetRequiredService<ApprovalLockService>(),
             sp.GetRequiredService<AttachmentUploadTracker>(), visibility,
             sp.GetRequiredService<DynamicModules.Application.Dynamic.ReportService.TaskReportSource>());

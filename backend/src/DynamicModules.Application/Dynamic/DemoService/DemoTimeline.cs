@@ -1,5 +1,4 @@
 using DynamicModules.Application.Common;
-using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
 using DynamicModules.Application.Dynamic.DemoService.Scenarios;
@@ -146,18 +145,11 @@ public static class DemoTimeline
         DemoContext ctx, IReadOnlyList<DemoStep> steps, IProgress<(int, int)>? progress, CancellationToken ct)
     {
         var ordered = steps.OrderBy(s => s.At).ToList(); // OrderBy 是穩定排序，同時間保留原順序
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            var step = ordered[i];
-            ServiceResult r;
-            ctx.BeginStep?.Invoke();
-            using (ActingScope.Begin(step.UserId, step.At))
-                r = await step.Run(ctx, ct);
-            if (!r.IsSuccess)
-                return ServiceResult.Invalid(new Dictionary<string, string[]> { ["demo"] = [$"{step.Label}：{Summary(r)}"] });
-            progress?.Report((i + 1, ordered.Count));
-        }
-        return null;
+        var failed = await SequentialWriter.RunAsync(ctx.Sender, ctx.BeginStep,
+            ordered.Select(s => new SequentialStep((_, token) => s.Run(ctx, token), s.UserId, s.At)), ct,
+            done => progress?.Report((done, ordered.Count)));
+        return failed is null ? null
+            : ServiceResult.Invalid(new Dictionary<string, string[]> { ["demo"] = [$"{ordered[failed.Index].Label}：{Summary(failed.Result)}"] });
     }
 
     private static string Summary(ServiceResult r) =>

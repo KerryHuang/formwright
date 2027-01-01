@@ -22,27 +22,9 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 /// </summary>
 public sealed class DemoStructure(
     ISender sender, IPermissionRepository permissions, AppOpener appOpener, IAppRepository apps, IReportRepository reports, IModuleRepository modules,
-    EventService.EffectBudget budget, IWriteJournal journal, AppService.SharedMasters.MasterSymbols masterSymbols,
-    ApprovalService.ApprovalWriteContext approvalContext, ApprovalService.ApprovalLockService approvalLock,
-    AttachmentService.AttachmentUploadTracker uploadTracker, TaskService.TaskVisibilityService taskVisibility,
-    ReportService.TaskReportSource taskReports, AppService.AppCatalog catalog, IUnitOfWork uow)
+    SequentialWriter writer, AppService.SharedMasters.MasterSymbols masterSymbols, AppService.AppCatalog catalog, IUnitOfWork uow)
 {
     public const string CrmAppId = DemoCatalog.CrmAppId;
-
-    /// <summary>把「每個 HTTP 請求一份」的 scoped 狀態歸零；產生器每一步與測試的每次請求共用這一份清單。</summary>
-    public static void ResetPerRequestState(IWriteJournal journal, EventService.EffectBudget budget,
-        ApprovalService.ApprovalWriteContext approvalContext, ApprovalService.ApprovalLockService approvalLock,
-        AttachmentService.AttachmentUploadTracker uploadTracker, TaskService.TaskVisibilityService taskVisibility,
-        ReportService.TaskReportSource taskReports)
-    {
-        journal.Clear();
-        budget.Reset();
-        approvalContext.Clear();
-        approvalLock.Reset();
-        uploadTracker.Forget();
-        taskVisibility.Reset();
-        taskReports.Reset();
-    }
 
     /// <summary>
     /// <see cref="BuildAsync"/> 回報幾次：共用主檔往來對象、每個應用程式、權限與整合欄位的調整、每張報表、每張儀表板各一次。
@@ -134,17 +116,11 @@ public sealed class DemoStructure(
         if (failed is not null) return (null, failed);
 
         var masters = await MastersAsync(ct);
-        void BeginRequest()
-        {
-            ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports);
-            // 每步各自存檔，上一步追蹤的實體用不到了；累積下來每次 SaveChanges 都要掃一遍，產生時間約三倍（#200）
-            uow.Discard();
-        }
         // 步驟 lambda 內的每個請求送出前也歸零，同一步連送「建立」再「過帳」才不會被日誌合併（#257）
-        var demoSender = new DemoSender(sender, BeginRequest);
+        var demoSender = writer.Sender;
         return (new DemoContext(today, demoSender, ids, groupIds)
         {
-            BeginStep = BeginRequest,
+            BeginStep = writer.BeginRequest,
             Crm = new DemoContext(today, demoSender, opened[DemoCatalog.CrmAppId], groupIds),
             Sales = new DemoContext(today, demoSender, opened[DemoCatalog.SalesAppId], groupIds),
             Purchase = new DemoContext(today, demoSender, opened[DemoCatalog.PurchaseAppId], groupIds),
