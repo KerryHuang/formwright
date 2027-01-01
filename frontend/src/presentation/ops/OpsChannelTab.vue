@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
-import { useQuasar } from 'quasar';
-import { computed, ref } from 'vue';
+import { useQuasar, type QSelect } from 'quasar';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSaveSmtpChannel, useSmtpChannel, useTestSmtpChannel } from 'src/application/dynamic/queries/ops-queries';
 import { formatTime, mailTestError } from 'src/domain/ops/ops-format';
@@ -14,6 +14,8 @@ import { isForbidden, type ApiError } from 'src/services/api/http';
 
 // 告警通道分頁（維運設計 §17.3 第 4 項；使用者裁決 2026-11-19 帳號信與告警信共用 SMTP 連線）：
 // 只有通道自己的欄位（啟用、收件信箱、信件語系）＋寄測試信＋最近狀態；連線在「寄信設定」頁。Demo 站整頁唯讀。
+/** `paused`：資料庫中斷，整個分頁被藏起來。 */
+const props = defineProps<{ paused?: boolean }>();
 const { t, te } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
@@ -32,6 +34,17 @@ const { draft, conflict, saving, load, save: saveDraft } = useServerDraft({
   blank: { enabled: false, toAddresses: [], mailLocale: null },
   // 收件人只差順序不算改過
   compareAs: (v) => ({ ...v, toAddresses: [...v.toAddresses].sort() }),
+});
+
+// 收件人打到一半、還沒按 Enter 的字不在草稿裡；分頁被藏起來時欄位失焦，QSelect 會把它清掉，恢復後放回去
+const toSelect = ref<QSelect>();
+let typing = '';
+watch(() => props.paused, async (paused) => {
+  if (paused) typing = (toSelect.value?.$el as HTMLElement | undefined)?.querySelector('input')?.value ?? '';
+  else if (typing) {
+    await nextTick();
+    toSelect.value?.updateInputValue(typing, true);
+  }
 });
 
 // 只列啟用語系；已存的語言之後被停用時仍列出並標「已停用」，只能維持、不能新選（照常寄）
@@ -100,7 +113,7 @@ function sendTest() {
 
     <q-toggle v-model="draft.enabled" :label="t('ops.channel.enabled')" :disable="readonly" data-testid="channel-enabled" />
     <q-select
-      v-model="draft.toAddresses" multiple use-chips use-input new-value-mode="add-unique" hide-dropdown-icon dense outlined
+      ref="toSelect" v-model="draft.toAddresses" multiple use-chips use-input new-value-mode="add-unique" hide-dropdown-icon dense outlined
       :label="t('ops.channel.toAddresses')" :hint="t('ops.channel.toAddressesHint')" :readonly="readonly" :error="!!err('toAddresses')"
       :error-message="err('toAddresses')" data-testid="channel-to"
     />

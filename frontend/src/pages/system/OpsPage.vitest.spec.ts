@@ -1,11 +1,11 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia, setActivePinia } from 'pinia';
+import { createPinia, getActivePinia, setActivePinia } from 'pinia';
 import * as quasar from 'quasar';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import type { HealthCheckConfig, IncidentSummary, OpsOverview } from 'src/domain/ops/ops-types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { useIdentityStore } from 'src/stores/use-identity-store';
@@ -13,6 +13,9 @@ import { bodyOf, HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http'
 import OpsPage from './OpsPage.vue';
 
 let calls: Call[];
+let mounted: ReturnType<typeof mount> | undefined;
+/** 中途失敗的案例也要卸載，不然畫面會留給下一條。 */
+afterEach(() => { try { mounted?.unmount(); } catch { /* 案例自己卸載過 */ } });
 let qc: QueryClient;
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 
@@ -27,7 +30,16 @@ const incident = (o: Partial<IncidentSummary> = {}): IncidentSummary => ({
   lastSeenUtc: '2026-11-19T01:00:00Z', firstVersion: '1.0.0', lastVersion: '1.0.0', regression: false, reopenCount: 0, handler: 'designer', manualResolvable: false, ...o,
 });
 
-interface Opts { incidentsFail?: HttpFail; overviewFails?: HttpFail; overview?: OpsOverview; pages?: { items: IncidentSummary[]; nextCursor?: string }[]; channel?: Record<string, unknown>; ackFails?: boolean; checks?: HealthCheckConfig[]; down?: string[] }
+interface Opts { incidentsFail?: HttpFail; overviewFails?: HttpFail; overview?: OpsOverview; pages?: { items: IncidentSummary[]; nextCursor?: string }[]; channel?: Record<string, unknown>; ackFails?: boolean; checks?: HealthCheckConfig[]; down?: string[]; writesDown?: boolean; incidentDetail?: HttpFail; backupRunning?: boolean }
+
+function mountHost(router: Router, client: QueryClient) {
+  const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+  const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(OpsPage))) };
+  return mounted = mount(Host, {
+    attachTo: document.body,
+    global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], getActivePinia()!, router, i18n, [VueQueryPlugin, { queryClient: client }]] },
+  });
+}
 
 async function mountPage(url: string, opts: Opts = {}) {
   window.innerWidth = 1366;
@@ -37,27 +49,31 @@ async function mountPage(url: string, opts: Opts = {}) {
   const pages = opts.pages ?? [{ items: [incident()] }];
   calls = mockHttp((c) => {
     if (opts.down?.some((u) => c.url.startsWith(u))) return new HttpFail(503, { code: 'databaseUnavailable' });
+    if (opts.writesDown && c.method !== 'get') return new HttpFail(503, { code: 'databaseUnavailable' });
+    if (c.url === '/system/ops/incidents/7') return opts.incidentDetail ?? { ...incident(), samples: [], history: [] };
     if (c.url === '/system/ops/health-checks') return opts.checks ?? [];
     if (c.url === '/system/ops/overview') return opts.overviewFails ?? opts.overview ?? overview();
     if (c.url === '/system/ops/incidents') return opts.incidentsFail ?? pages[c.params?.cursor ? Number(c.params.cursor) : 0];
     if (c.url === '/system/ops/incidents/7/acknowledge') return opts.ackFails ? new HttpFail(409, { code: 'incidentStateChanged' }) : incident({ status: 'acknowledged' });
-    if (c.url === '/system/ops/backups') return { configured: false, locationValid: false, locationStatus: 'notConfigured', isolated: false, edition: 'OnPrem', canDelete: false, includesKeys: false, schedule: { hour: 2, offsetMinutes: 480 }, retentionCount: 7, manualRetentionDays: 7, runs: [], manualAllowed: false, manualDisabledReason: 'notConfigured' };
+    if (c.url === '/system/ops/backups') return { configured: false, locationValid: false, locationStatus: 'notConfigured', isolated: false, edition: 'OnPrem', canDelete: false, includesKeys: false, schedule: { hour: 2, offsetMinutes: 480 }, retentionCount: 7, manualRetentionDays: 7, runs: [], manualAllowed: !!opts.backupRunning, manualDisabledReason: 'notConfigured', ...(opts.backupRunning && { current: { id: 3, runKey: 'k', trigger: 'manual', locationId: 'a', status: 'running', queuedUtc: '2026-11-22T00:00:00Z' } }) };
     if (c.url === '/system/ops/channels/smtp') return opts.channel ?? { enabled: false, toAddresses: [], mailLocale: { value: null, factory: 'zh-TW', options: ['zh-TW', 'en-US'] }, consecutiveFailures: 0, editable: true, mailConfigured: true };
     return [];
   });
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/system/ops', component: OpsPage }, { path: '/:p(.*)*', component: { render: () => null } }] });
   await router.push(url);
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
-  const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(OpsPage))) };
-  const w = mount(Host, {
-    attachTo: document.body,
-    global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], pinia, router, i18n, [VueQueryPlugin, { queryClient: qc }]] },
-  });
+  const w = mountHost(router, qc);
   window.dispatchEvent(new Event('resize'));
-  await new Promise((r) => setTimeout(r, 150));
-  await flushPromises();
+  await settled();
   return { w, router };
+}
+/** 這一頁的請求都回來了，而且畫面已經是三種之一：分頁、中斷提示、沒有權限。 */
+async function settled() {
+  await vi.waitFor(() => {
+    expect(qc.isFetching()).toBe(0);
+    expect(q('ops-tabs') ?? q('ops-unavailable') ?? q('forbidden')).not.toBeNull();
+  });
+  await flushPromises();
 }
 const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 /** 看得到：存在，而且上層沒有用 v-show 藏起來。 */
@@ -205,6 +221,51 @@ describe('OpsPage', () => {
         w.unmount();
       });
 
+    it.each(TABS)('%s分頁：存檔前的讀取成功、寫入才遇到 503，馬上整頁提示；恢復後草稿還在、存得進去', async (_name, tab, _query, type, read, typed, saveId, body) => {
+      const opts: Opts = { checks: [check] };
+      const { w } = await mountPage(`/system/ops?tab=${tab}`, opts);
+      await type(w);
+      opts.writesDown = true;
+      q(saveId)!.click();
+      await flushPromises();
+      const puts = () => calls.filter((c) => c.method === 'put');
+      expect(puts()).toHaveLength(1);
+      expect(shown('ops-unavailable')).toBe(true);
+      expect(shown(saveId)).toBe(false);
+      opts.writesDown = false;
+      await recover(opts);
+      expect(q('ops-unavailable')).toBeNull();
+      expect(read(w)).toEqual(typed);
+      q(saveId)!.click();
+      await flushPromises();
+      expect(puts()).toHaveLength(2);
+      expect(bodyOf(puts()[1])).toMatchObject(body);
+      w.unmount();
+    });
+
+    it('收件人打到一半、還沒按 Enter 就中斷：恢復後字還在輸入框裡，不會自己變成收件人', async () => {
+      const opts: Opts = {};
+      const { w } = await mountPage('/system/ops?tab=channel', opts);
+      await TABS[1][3](w);
+      const box = () => select(w).element.querySelector('input') ?? inputOf('channel-to');
+      box().focus();
+      box().value = 'not-yet@test';
+      box().dispatchEvent(new Event('input'));
+      await flushPromises();
+      opts.down = ['/system/ops/overview'];
+      await qc.refetchQueries({ queryKey: ['ops-overview'] });
+      await flushPromises();
+      expect(shown('channel-to')).toBe(false);
+      const elsewhere = document.body.appendChild(document.createElement('button'));
+      elsewhere.focus(); // 瀏覽器藏起有焦點的欄位時會讓它失焦，QSelect 接著清掉還沒加入的字
+      await vi.waitFor(() => expect(box().value).toBe(''));
+      elsewhere.remove();
+      await recover(opts);
+      await vi.waitFor(() => expect(box().value).toBe('not-yet@test'));
+      expect(select(w).props('modelValue')).toEqual(['half@test.invalid']);
+      w.unmount();
+    });
+
     it('按儲存時才遇到 503：沒送出，恢復後草稿還在', async () => {
       const opts: Opts = {};
       const { w } = await mountPage('/system/ops?tab=channel', opts);
@@ -251,6 +312,75 @@ describe('OpsPage', () => {
       expect(q('ops-tabs')).toBeNull();
       expect(q('ops-unavailable')).toBeNull();
       w.unmount();
+    });
+
+    const overviewGets = async (opts: Opts, fails: HttpFail | undefined) => {
+      opts.overviewFails = fails;
+      await qc.refetchQueries({ queryKey: ['ops-overview'] });
+      await flushPromises();
+    };
+    const DOWN = new HttpFail(503, { code: 'databaseUnavailable' });
+    const expectForbidden = () => {
+      expect(document.body.textContent).toContain(zhTW.dynamic.forbidden);
+      for (const id of ['ops-tabs', 'ops-unavailable', 'incident-detail']) expect(q(id)).toBeNull();
+      expect(document.body.textContent).not.toContain('任務規則「follow」');
+    };
+
+    it('中斷期間才收到 403：中斷提示換成無權限，分頁與內容都收掉', async () => {
+      const opts: Opts = {};
+      const { w } = await mountPage('/system/ops?tab=incidents', opts);
+      await overviewGets(opts, DOWN);
+      expect(shown('ops-unavailable')).toBe(true);
+      await overviewGets(opts, new HttpFail(403));
+      expectForbidden();
+      w.unmount();
+    });
+
+    it.each([['503', DOWN], ['500', new HttpFail(500, { message: 'boom' })], ['斷線', new HttpFail(502)]])('看過事件詳細後先 403、再 %s：維持無權限，不重新打開事件；總覽成功一次才恢復', async (_n, next) => {
+      const opts: Opts = {};
+      const { w } = await mountPage('/system/ops?tab=incidents&incident=7', opts);
+      expect(q('incident-detail')!.textContent).toContain('任務規則「follow」');
+      await overviewGets(opts, new HttpFail(403));
+      await vi.waitFor(expectForbidden);
+      await overviewGets(opts, next);
+      expectForbidden();
+      await overviewGets(opts, undefined);
+      await settled();
+      expect(shown('ops-tabs')).toBe(true);
+      expect(document.body.textContent).not.toContain(zhTW.dynamic.forbidden);
+      w.unmount();
+    });
+
+    it('先 403、再 503 之後離開又回到這一頁：還是無權限', async () => {
+      const opts: Opts = {};
+      const { w, router } = await mountPage('/system/ops?tab=incidents&incident=7', opts);
+      await overviewGets(opts, new HttpFail(403));
+      await overviewGets(opts, DOWN);
+      const first = qc;
+      w.unmount();
+      const again = mountHost(router, first);
+      await flushPromises();
+      expectForbidden();
+      again.unmount();
+    });
+
+    it('備份進行中每 5 秒讀一次；中斷期間停下來，恢復後再開始', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+      try {
+        const opts: Opts = { backupRunning: true };
+        const { w } = await mountPage('/system/ops?tab=backup', opts);
+        const reads = () => calls.filter((c) => c.url === '/system/ops/backups').length;
+        const wait = async (ms: number) => { const before = reads(); await vi.advanceTimersByTimeAsync(ms); await flushPromises(); return reads() - before; };
+        expect(await wait(10_500)).toBe(2);
+        opts.down = ['/system/ops'];
+        await qc.refetchQueries({ queryKey: ['ops-overview'] });
+        await flushPromises();
+        expect(shown('ops-unavailable')).toBe(true);
+        expect(await wait(30_000)).toBe(0);
+        await recover(opts);
+        expect(await wait(10_500)).toBe(2);
+        w.unmount();
+      } finally { vi.useRealTimers(); }
     });
   });
 

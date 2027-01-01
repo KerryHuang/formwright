@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type {
-  AuditFilter, HealthCheckUpdate, IncidentFilter, MailSettingsInput, SmtpChannelInput,
+  AuditFilter, BackupOverview, HealthCheckUpdate, IncidentFilter, MailSettingsInput, SmtpChannelInput,
 } from 'src/domain/ops/ops-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
@@ -104,9 +104,15 @@ export const useAuditEntry = (id: MaybeRefOrGetter<number | null>) =>
 
 export const useAuditActions = () => useQuery({ queryKey: ['ops-audit-actions'], queryFn: dynamicApi.getAuditActions, staleTime: Infinity });
 
-/** 備份狀態與最近 20 筆歷程；有排隊或執行中的那筆時每 5 秒重讀一次，結束後停（備份設計 §14.1）。 */
-export const useBackups = () =>
-  useQuery({ queryKey: ['ops-backups'], queryFn: () => dynamicApi.getBackups(), refetchInterval: (q) => (q.state.data?.current ? 5_000 : false) });
+/** 備份狀態與最近 20 筆歷程；有排隊或執行中的那筆時每 5 秒重讀一次，結束後停（備份設計 §14.1）。`paused`：資料庫中斷期間不輪詢。 */
+export const useBackups = (paused: MaybeRefOrGetter<boolean> = false) =>
+  useQuery(computed(() => {
+    const off = toValue(paused);
+    return {
+      queryKey: ['ops-backups'], queryFn: () => dynamicApi.getBackups(),
+      refetchInterval: (q: { state: { data?: BackupOverview } }) => (!off && q.state.data?.current ? 5_000 : false),
+    };
+  }));
 /** 歷程往下翻：以 `nextCursor` 讀下一頁，結果由呼叫端接在第一頁後面。 */
 export const loadBackupPage = (cursor: number) => dynamicApi.getBackups(cursor);
 export const useBackupRun = (id: MaybeRefOrGetter<number | null>) =>

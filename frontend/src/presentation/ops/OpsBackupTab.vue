@@ -9,9 +9,10 @@ import type { BackupRun } from 'src/domain/ops/ops-types';
 import type { ApiError } from 'src/services/api/http';
 
 // 備份分頁（備份設計 §14.1、§14.3）：狀態卡、立即備份、歷程。所有判斷以 API 回應為準（雲端版不回路徑、停用原因由後端給），前端不自己判斷版本。
+const props = defineProps<{ paused?: boolean }>();
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
-const query = useBackups();
+const query = useBackups(() => props.paused);
 const o = computed(() => query.data.value);
 
 const LOCATION_NOTICES = ['notConfigured', 'providerUnsupported', 'locationInvalid', 'locationMismatch', 'destinationUnwritable'];
