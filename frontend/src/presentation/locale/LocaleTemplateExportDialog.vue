@@ -55,6 +55,8 @@ watch(() => props.modelValue, (open) => { if (open) reset(); else generation++; 
 const isNew = computed(() => !props.target);
 const wantDesign = computed(() => scopeDesign.value && !isNew.value);
 const scopes = useDesignScopes(wantDesign);
+// 名單被拒就取消設計資料：只清篩選的話，下載會變成匯出全部（#634）
+watch(scopes.forbidden, (no) => { if (no) { scopeDesign.value = false; designApp.value = ''; designModule.value = null; } });
 const targetCode = computed(() => props.target?.code ?? code.value.trim());
 const choices = computed(() => props.locales.map((l) => ({ value: l.code, label: `${l.nativeName}（${l.code}）` })));
 const referenceChoices = computed(() => [{ value: '', label: t('localePacks.export.referenceNone') }, ...choices.value]);
@@ -82,7 +84,7 @@ const formatChoices = computed(() => [
   { value: 'json', label: t('localePacks.export.formatJson') },
   { value: 'xlsx', label: t('localePacks.export.formatXlsx') },
 ]);
-const canDownload = computed(() => (scopeUi.value || scopeServer.value || wantDesign.value) && targetCode.value !== '' && !busy.value);
+const canDownload = computed(() => !(wantDesign.value && scopes.forbidden.value) && (scopeUi.value || scopeServer.value || wantDesign.value) && targetCode.value !== '' && !busy.value);
 
 
 async function doDownload() {
@@ -151,7 +153,8 @@ async function doDownload() {
           <q-checkbox v-model="scopeUi" dense :label="t('localePacks.report.sections.ui')" data-testid="export-scope-ui" />
           <q-checkbox v-model="scopeServer" dense :label="t('localePacks.report.sections.server')" data-testid="export-scope-server" />
           <q-checkbox v-if="!isNew" v-model="scopeDesign" dense :label="t('localePacks.export.scopeDesign')" data-testid="export-scope-design" />
-          <template v-if="wantDesign">
+          <div v-if="wantDesign && scopes.forbidden.value" class="text-negative q-mt-sm" data-testid="export-design-denied">{{ t('dynamic.forbidden') }}</div>
+          <template v-else-if="wantDesign">
             <q-select v-model="designApp" dense outlined emit-value map-options class="q-mt-sm" :options="appChoices" :loading="scopes.isLoading.value"
               :label="t('localePacks.export.designApp')" data-testid="export-design-app" />
             <q-select v-model="designModule" dense outlined emit-value map-options class="q-mt-sm" :options="moduleChoices"

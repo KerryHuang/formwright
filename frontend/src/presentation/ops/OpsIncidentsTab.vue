@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuasar, type QTableColumn } from 'quasar';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAcknowledgeIncident, useIncidents, useResolveIncident } from 'src/application/dynamic/queries/ops-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
@@ -9,6 +9,7 @@ import { formatTime, incidentTitle, SEVERITY_ICON } from 'src/domain/ops/ops-for
 import type { IncidentCategory, IncidentFilter, IncidentSeverity, IncidentStatus, IncidentSummary } from 'src/domain/ops/ops-types';
 import type { ApiError } from 'src/services/api/http';
 import IncidentDetailDialog from './IncidentDetailDialog.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 // 事件分頁（維運設計 §17.3 第 2 項）：篩選＋清單（keyset「載入更多」）；手機變卡片、動作收進 ⋮；點開是詳細
 const props = defineProps<{ incidentId: number | null }>();
@@ -66,6 +67,9 @@ function confirmResolve() {
     onError: (e) => { resolving.value = null; failed(e); },
   });
 }
+// 沒權限就收掉；開著的詳細記在網址裡，也要拿掉，恢復後才不會自己再打開（#634）
+useDialogScope({ denied: () => query.forbidden.value }, () => { resolving.value = null; });
+watch(query.forbidden, (no) => { if (no && props.incidentId !== null) emit('openIncident', null); });
 const actionsOf = (i: IncidentSummary) => [
   ...(i.status === 'open' ? [{ label: t('ops.incidents.acknowledge'), run: () => acknowledge(i), testid: `incident-ack-${i.id}` }] : []),
   ...(i.manualResolvable && i.status !== 'resolved'

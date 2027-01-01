@@ -10,6 +10,7 @@ import { pickDashboard, readLastDashboard, writeLastDashboard } from 'src/applic
 import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { I18nText } from 'src/domain/dynamic/types';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import DashboardSideList from 'src/presentation/dashboards/DashboardSideList.vue';
 import DashboardView from 'src/presentation/dashboards/DashboardView.vue';
@@ -44,9 +45,10 @@ const newName = ref<I18nText>({});
 const newNameInput = ref<{ validate(): Promise<boolean> } | null>(null);
 const create = useCreateDashboard();
 async function doCreate() {
-  if (!(await newNameInput.value?.validate())) return;
+  const here = dialogs.mark();
+  if (!(await newNameInput.value?.validate()) || !here()) return;
   create.mutate({ name: compactI18n(newName.value) ?? {}, layout: { cards: [] } }, {
-    onSuccess: (d) => { createOpen.value = false; newName.value = {}; router.push(`/dashboards/${d.id}`); },
+    onSuccess: (d) => { if (!here()) return; createOpen.value = false; newName.value = {}; router.push(`/dashboards/${d.id}`); },
     onError: () => Notify.create({ type: 'negative', message: t('dashboards.saveFailed') }),
   });
 }
@@ -54,11 +56,19 @@ async function doCreate() {
 const removeId = ref<number | null>(null);
 const remove = useDeleteDashboard();
 function doRemove() {
-  remove.mutate(removeId.value!, {
-    onSuccess: () => { removeId.value = null; router.replace('/dashboards'); },
+  if (removeId.value === null) return;
+  const here = dialogs.mark();
+  remove.mutate(removeId.value, {
+    onSuccess: () => { if (!here()) return; removeId.value = null; router.replace('/dashboards'); },
     onError: () => { removeId.value = null; Notify.create({ type: 'negative', message: t('dashboards.saveFailed') }); },
   });
 }
+
+const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
+  createOpen.value = false;
+  newName.value = {};
+  removeId.value = null;
+});
 </script>
 
 <template>

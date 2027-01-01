@@ -18,6 +18,8 @@ import CardOptionsDialog from './CardOptionsDialog.vue';
 import DashboardCardView from './DashboardCardView.vue';
 import DashboardGrid from './DashboardGrid.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { isForbidden } from 'src/services/api/http';
 
 /**
  * 一張儀表板：標題列、暫時的日期篩選、個人版提示、卡片版面。拖放與卡片異動都立刻存檔
@@ -86,7 +88,7 @@ function openRename() {
   renameOpen.value = true;
 }
 async function submitRename() {
-  if (!(await nameInput.value?.validate())) return;
+  if (!(await nameInput.value?.validate()) || !renameOpen.value) return;
   renameOpen.value = false;
   const name = compactI18n(nameDraft.value) ?? {};
   if (!sameI18n(name, detail.value?.name)) persist(layout.value, name);
@@ -112,7 +114,8 @@ function openOptions(cardId: string, columns: ReportColumn[], hasSubtotals = fal
   optionsColumns.value = columns; optionsHasSubtotals.value = hasSubtotals; optionsCardId.value = cardId;
 }
 function onOptionsSave(change: { title: I18nText | null; viz: ReportViz; options: CardOptions }) {
-  const id = optionsCardId.value!;
+  const id = optionsCardId.value;
+  if (id === null) return;
   optionsCardId.value = null;
   persist(updateCard(layout.value, id, change));
 }
@@ -124,6 +127,12 @@ function doRestore() {
     onError: () => { confirmRestore.value = false; Notify.create({ type: 'negative', message: t('dashboards.restoreFailed') }); },
   });
 }
+useDialogScope({ denied: () => isForbidden(dash.error.value), target: () => props.dashboardId }, () => {
+  addOpen.value = false;
+  optionsCardId.value = null;
+  renameOpen.value = false;
+  confirmRestore.value = false;
+});
 const linkVisible = (id: number | null | undefined) => id != null && props.linkable.some((d) => d.id === id);
 </script>
 

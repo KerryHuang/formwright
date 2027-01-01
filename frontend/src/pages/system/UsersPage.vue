@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuasar, type QTableColumn } from 'quasar';
-import { computed, ref } from 'vue';
+import { computed, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   useAdminUsers, useCreateUser, useResetPassword, useSetUserActive, useSetUserSystemPrivileges, useUpdateUser,
@@ -10,6 +10,7 @@ import { useAuthOptions } from 'src/application/dynamic/queries/auth-queries';
 import { useDepartments, useSetUserDepartment } from 'src/application/dynamic/queries/organization-queries';
 import { useGroups } from 'src/application/dynamic/queries/permissions-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import RowActionMenu, { type RowAction } from 'src/components/framework/RowActionMenu.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { departmentPath } from 'src/domain/dynamic/organization';
@@ -19,6 +20,7 @@ import { leftoverMessages, notifyApiError } from 'src/presentation/dynamic/desig
 import SystemPrivilegesEditor from 'src/presentation/dynamic/permissions/SystemPrivilegesEditor.vue';
 import DepartmentSelect from 'src/presentation/organization/DepartmentSelect.vue';
 import type { ApiError } from 'src/services/api/http';
+import { useSessionNotify } from 'src/stores/session-notices';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { joinList } from 'src/i18n/translate';
 
@@ -28,6 +30,7 @@ const authOptions = useAuthOptions();
 const minPassword = computed(() => authOptions.data.value?.passwordMinLength);
 const passwordLabel = computed(() => (minPassword.value === undefined ? t('auth.password') : t('users.password', { min: minPassword.value })));
 const $q = useQuasar();
+const notifyKept = useSessionNotify();
 const identity = useIdentityStore();
 const users = useAdminUsers();
 const groups = useGroups();
@@ -63,6 +66,13 @@ const statusLabel = (u: AdminUser) => {
 };
 
 const notifyFail = (e: unknown) => notifyApiError((o) => $q.notify(o), e as ApiError, [], t('users.saveFailed'));
+
+const reasonOf = (e: unknown) => joinList(leftoverMessages(e as ApiError, [])) || t('users.saveFailed');
+/** 錯誤寫在對話框裡；對話框已經因為權限被收回而收掉，就改用通知說。 */
+const failTo = (target: Ref<string>, here: () => boolean) => (message: string) => {
+  if (here()) target.value = message;
+  else notifyKept({ type: 'negative', message });
+};
 
 // 新增／編輯共用一個對話框；編輯時帳號唯讀、不顯示密碼
 const dialog = ref(false);
@@ -112,8 +122,10 @@ function openEdit(u: AdminUser) {
 function save() {
   error.value = '';
   const { userId, displayName, password, groupIds, isSystemAdmin, departmentId } = form.value;
-  const showError = (e: unknown) => { error.value = joinList(leftoverMessages(e as ApiError, [])) || t('users.saveFailed'); };
-  const done = () => { dialog.value = false; $q.notify({ type: 'positive', message: t('users.saved') }); };
+  const here = dialogs.mark();
+  const show = failTo(error, here);
+  const showError = (e: unknown) => show(reasonOf(e));
+  const done = () => { if (here()) dialog.value = false; $q.notify({ type: 'positive', message: t('users.saved') }); };
   // 系統權限是最後一個呼叫（只在編輯時有）；失敗時帳號資料已存，提示只有系統權限沒存
   const sent = copySystemPrivileges(privileges.value);
   // 改自己：取消系統管理員後就沒有權限存系統權限，第二個請求必定 403；送出前攔下，請使用者分兩次存
@@ -122,24 +134,24 @@ function save() {
     error.value = t('systemPrivileges.selfDemoteConflict');
     return;
   }
+  // 送出途中權限被收回：對話框已收掉，不再接著送下一個請求
+  const next = (step: () => void) => { if (here()) step(); else show(t('users.saveFailed')); };
   const savePrivileges = () => {
     if (!editingId.value || sameSystemPrivileges(sent, originalPrivileges.value)) { done(); return; }
     setPrivileges.mutate({ id: userId, body: sent }, {
       onSuccess: () => { originalPrivileges.value = sent; done(); },
-      onError: (e) => {
-        error.value = t('systemPrivileges.partialSaved', { reason: joinList(leftoverMessages(e as unknown as ApiError, [])) || t('users.saveFailed') });
-      },
+      onError: (e) => show(t('systemPrivileges.partialSaved', { reason: reasonOf(e) })),
     });
   };
   // The account is saved first; its department is a separate call, so a department error leaves the dialog open
   const handlers = {
-    onSuccess: () => {
+    onSuccess: () => next(() => {
       if (departmentId === originalDepartment.value) { savePrivileges(); return; }
       setDepartment.mutate({ userId, departmentId }, {
-        onSuccess: () => { originalDepartment.value = departmentId; savePrivileges(); },
-        onError: (e) => { if (!editingId.value) editingId.value = userId; showError(e); },
+        onSuccess: () => next(() => { originalDepartment.value = departmentId; savePrivileges(); }),
+        onError: (e) => { if (here() && !editingId.value) editingId.value = userId; showError(e); },
       });
-    },
+    }),
     onError: showError,
   };
   if (!editingId.value) { create.send({ userId, displayName, groupIds, isSystemAdmin }, { password }, handlers); return; }
@@ -148,7 +160,7 @@ function save() {
     && saved.groupIds.length === groupIds.length && saved.groupIds.every((id, i) => id === groupIds[i]);
   if (mainUnchanged) { handlers.onSuccess(); return; }
   const main = { displayName, groupIds: [...groupIds], isSystemAdmin };
-  update.mutate({ id: editingId.value, body: main }, { onSuccess: () => { savedMain.value = main; handlers.onSuccess(); }, onError: showError });
+  update.mutate({ id: editingId.value, body: main }, { onSuccess: () => { if (here()) savedMain.value = main; handlers.onSuccess(); }, onError: showError });
 }
 
 // 重設密碼對話框（帳號安全設計 §7.5）：對方 Email 已驗證時預設「寄重設連結」，否則只有暫時密碼；自己那列只提示改用「變更密碼」，沒有輸入框與送出鈕（#105）
@@ -167,19 +179,22 @@ function openReset(u: AdminUser) {
   resetError.value = '';
 }
 function submitReset() {
+  const id = resetTarget.value;
+  if (!id) return;
   resetError.value = '';
-  const fail = (e: unknown) => { resetError.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('users.saveFailed'); };
+  const here = dialogs.mark();
+  const fail = (e: unknown) => failTo(resetError, here)(reasonOf(e));
   if (resetMode.value === 'link') {
-    sendLink.mutate(resetTarget.value!, {
-      onSuccess: () => { resetTarget.value = null; $q.notify({ type: 'positive', message: t('users.resetLinkSent') }); },
+    sendLink.mutate(id, {
+      onSuccess: () => { if (here()) resetTarget.value = null; $q.notify({ type: 'positive', message: t('users.resetLinkSent') }); },
       onError: fail,
     });
     return;
   }
   const min = minPassword.value;
   if (min !== undefined && resetPassword.value.length < min) { resetError.value = t('users.passwordTooShort', { min }); return; }
-  reset.send({ id: resetTarget.value! }, resetPassword.value, {
-    onSuccess: () => { resetTarget.value = null; $q.notify({ type: 'positive', message: t('users.passwordReset') }); },
+  reset.send({ id }, resetPassword.value, {
+    onSuccess: () => { if (here()) resetTarget.value = null; $q.notify({ type: 'positive', message: t('users.passwordReset') }); },
     onError: fail,
   });
 }
@@ -196,19 +211,23 @@ function openEmail(u: AdminUser) {
   emailError.value = '';
 }
 function submitEmail() {
+  if (!emailTarget.value) return;
   emailError.value = '';
-  setEmail.mutate({ id: emailTarget.value!.userId, email: emailInput.value.trim() || null }, {
+  const here = dialogs.mark();
+  setEmail.mutate({ id: emailTarget.value.userId, email: emailInput.value.trim() || null }, {
     onSuccess: (r) => {
-      emailTarget.value = null;
+      if (here()) emailTarget.value = null;
       $q.notify({ type: r.email && !r.mailAvailable ? 'warning' : 'positive', message: r.email ? (r.mailAvailable ? t('users.emailSaved') : t('users.emailSavedNoMail')) : t('users.emailCleared') });
     },
-    onError: (e) => { emailError.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('users.saveFailed'); },
+    onError: (e) => failTo(emailError, here)(reasonOf(e)),
   });
 }
 function resend() {
-  resendEmail.mutate(emailTarget.value!.userId, {
-    onSuccess: () => { emailTarget.value = null; $q.notify({ type: 'positive', message: t('users.emailResent') }); },
-    onError: (e) => { emailError.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('users.saveFailed'); },
+  if (!emailTarget.value) return;
+  const here = dialogs.mark();
+  resendEmail.mutate(emailTarget.value.userId, {
+    onSuccess: () => { if (here()) emailTarget.value = null; $q.notify({ type: 'positive', message: t('users.emailResent') }); },
+    onError: (e) => failTo(emailError, here)(reasonOf(e)),
   });
 }
 
@@ -216,7 +235,8 @@ function resend() {
 const twoFactorTarget = ref<AdminUser | null>(null);
 const resetTwoFactor = useResetUserTwoFactor();
 function runResetTwoFactor() {
-  resetTwoFactor.mutate(twoFactorTarget.value!.userId, {
+  if (!twoFactorTarget.value) return;
+  resetTwoFactor.mutate(twoFactorTarget.value.userId, {
     onSuccess: () => { twoFactorTarget.value = null; $q.notify({ type: 'positive', message: t('users.twoFactorReset') }); },
     onError: (e) => { twoFactorTarget.value = null; notifyFail(e); },
   });
@@ -249,6 +269,19 @@ function runSetActive(u: AdminUser, active: boolean) {
     onError: (e) => { deactivateTarget.value = null; notifyFail(e); },
   });
 }
+
+const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
+  dialog.value = false;
+  form.value.password = '';
+  editingId.value = null;
+  resetTarget.value = null;
+  resetPassword.value = '';
+  emailTarget.value = null;
+  twoFactorTarget.value = null;
+  deactivateTarget.value = null;
+});
+// 群組名單被拒：群組欄收起來，還沒送出的改選也不算；其他資料照常能改
+useDialogScope({ denied: () => groups.forbidden.value }, () => { form.value.groupIds = [...editingUser.value?.groupIds ?? []]; });
 </script>
 
 <template>
@@ -333,7 +366,7 @@ function runSetActive(u: AdminUser, active: boolean) {
             <div v-if="!editingId" class="col-12 col-sm-6">
               <q-input v-model="form.password" :label="passwordLabel" type="password" autocomplete="new-password" dense outlined data-testid="user-password" />
             </div>
-            <div class="col-12 col-sm-6">
+            <div v-if="!groups.forbidden.value" class="col-12 col-sm-6">
               <q-select
                 v-model="form.groupIds" :options="groupOptions" :label="t('users.groups')" multiple use-chips emit-value map-options dense outlined
                 data-testid="user-groups"

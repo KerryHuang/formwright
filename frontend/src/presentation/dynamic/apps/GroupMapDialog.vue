@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useAdminGroups } from 'src/application/dynamic/queries/admin-queries';
 import { useSetAppGroupMap } from 'src/application/dynamic/queries/apps-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DataScope } from 'src/domain/dynamic/types';
@@ -19,7 +19,7 @@ const props = defineProps<{ appKey: string; group: AppGroupMapRow }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
-const adminGroups = useQuery({ queryKey: ['admin-groups'], queryFn: dynamicApi.getAdminGroups });
+const adminGroups = useAdminGroups();
 const apply = useSetAppGroupMap(computed(() => props.appKey));
 
 const options = computed(() => groupChoiceOptions(adminGroups.data.value ?? [],
@@ -158,7 +158,7 @@ const skippedLine = (s: GroupMapPreview['skipped'][number]) =>
       </q-card-section>
       <q-card-actions align="right">
         <q-btn flat no-caps :label="t('dynamic.cancel')" :disable="apply.isPending.value" @click="emit('close')" />
-        <q-btn color="primary" no-caps :label="t('apps.detail.groupMap.apply')" :disable="!preview || loading" :loading="apply.isPending.value" data-testid="group-map-apply" @click="submit" />
+        <q-btn color="primary" no-caps :label="t('apps.detail.groupMap.apply')" :disable="!preview || loading || adminGroups.forbidden.value" :loading="apply.isPending.value" data-testid="group-map-apply" @click="submit" />
       </q-card-actions>
     </q-card>
   </q-dialog>

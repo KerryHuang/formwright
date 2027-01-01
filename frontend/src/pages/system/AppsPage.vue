@@ -2,9 +2,9 @@
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useFileTooBig } from 'src/components/framework/useFileTooBig';
 import { useQuasar } from 'quasar';
-import { useQuery } from '@tanstack/vue-query';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useAdminGroups } from 'src/application/dynamic/queries/admin-queries';
 import {
   useAppPackages, useApps, useImportAppPackage, useOpenApp, usePreviewOpenApp,
 } from 'src/application/dynamic/queries/apps-queries';
@@ -15,8 +15,10 @@ import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotApplied
 import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
 import { useAppActions } from 'src/presentation/dynamic/apps/use-app-actions';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type GroupMap, type GroupSuggestion, type MasterNotApplied, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
+import type { AppInfo, AppPackageSummary, ApprovalSubstitution, GroupMap, GroupSuggestion, MasterNotApplied, OpenAppBody, OpenPreview } from 'src/services/api/dynamic-api';
+import { isForbidden } from 'src/services/api/http';
 import { useSessionNotify } from 'src/stores/session-notices';
 import { joinList } from 'src/i18n/translate';
 
@@ -84,7 +86,7 @@ const bodyOf = (r: OpenPreview): OpenAppBody => {
   return { groupMap: groupMapOf(r.groups, chosen.value.groupMap), ...(masters ? { masters } : {}), locale: locale.value };
 };
 // 群組對應可改選（#168，比照更新頁）：對應現有群組（指定哪一個）、建立新群組、略過；改了就帶新的對應重新預覽
-const adminGroups = useQuery({ queryKey: ['admin-groups'], queryFn: dynamicApi.getAdminGroups, enabled: computed(() => !!opening.value) });
+const adminGroups = useAdminGroups({ enabled: computed(() => !!opening.value) });
 const groupOptions = computed(() => groupChoiceOptions(adminGroups.data.value ?? [],
   { mapTo: t('apps.group.map'), colon: t('tasks.colon'), create: t('apps.group.create'), skip: t('apps.group.skip') }, name));
 const currentChoice = (g: GroupSuggestion, master: string | null) =>
@@ -99,7 +101,8 @@ function choose(master: string | null, code: string, value: string) {
   if (!p || !r) return;
   preview.mutate({ id: p.id, body: bodyOf(r) }, {
     onSuccess: (x) => { if (opening.value?.id === p.id) result.value = x; },
-    onError: (e) => fail(e, t('apps.previewFailed')),
+    // 預覽被拒：對話框裡的對應與影響已經不能再看
+    onError: (e) => { if (isForbidden(e)) closeOpen(); fail(e, t('apps.previewFailed')); },
   });
 }
 const openBody = computed<OpenAppBody>(() => (result.value ? bodyOf(result.value) : { groupMap: {}, locale: locale.value }));
@@ -109,13 +112,15 @@ function startOpen(p: AppPackageSummary) {
   opening.value = p;
   result.value = null;
   chosen.value = { groupMap: {}, masters: {} };
-  const failed = (e: unknown) => { opening.value = null; fail(e, t('apps.previewFailed')); };
+  const here = dialogs.mark();
+  const failed = (e: unknown) => { if (here()) opening.value = null; fail(e, t('apps.previewFailed')); };
   // 第一次不帶對應只為取得建議；警告要以「套用建議後」的結果為準，所以再預覽一次
   preview.mutate({ id: p.id, body: { locale: locale.value } }, {
     onError: failed,
-    onSuccess: (first) => preview.mutate(
-      { id: p.id, body: bodyOf(first) },
-      { onSuccess: (r) => { result.value = r; }, onError: failed }),
+    onSuccess: (first) => {
+      if (!here()) return;
+      preview.mutate({ id: p.id, body: bodyOf(first) }, { onSuccess: (r) => { if (here()) result.value = r; }, onError: failed });
+    },
   });
 }
 const blockers = computed(() => {
@@ -143,11 +148,12 @@ const closeOpen = () => { opening.value = null; done.value = null; };
 function confirmOpen() {
   const p = opening.value;
   if (!p) return;
+  const here = dialogs.mark();
   openApp.mutate({ id: p.id, body: openBody.value }, {
     onSuccess: (r) => {
       const [substitutions, notApplied] = [r.approvalSubstitutions ?? [], r.masterNotApplied ?? []];
-      if (substitutions.length || notApplied.length) { done.value = { name: name(p.name), substitutions, notApplied }; return; }
-      opening.value = null;
+      if (here() && (substitutions.length || notApplied.length)) { done.value = { name: name(p.name), substitutions, notApplied }; return; }
+      if (here()) opening.value = null;
       $q.notify({ type: 'positive', message: t('apps.opened') });
     },
     onError: (e) => fail(e, t('apps.openFailed')),
@@ -157,6 +163,15 @@ function confirmOpen() {
 // ── 關閉、刪除 ──
 const closing = ref<AppInfo | null>(null);
 const deleting = ref<AppInfo | null>(null);
+
+const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
+  closeOpen();
+  result.value = null;
+  closing.value = null;
+  deleting.value = null;
+});
+// 對應群組要讀得到群組名單；被拒時不能改選，有群組要對應就先不讓開啟
+const groupsDenied = computed(() => adminGroups.forbidden.value && (!!result.value?.groups.length || masterGroups.value.length > 0));
 </script>
 
 <template>
@@ -241,10 +256,11 @@ const deleting = ref<AppInfo | null>(null);
               <p v-if="opening?.kind === 'template'" data-testid="open-template-hint">{{ t('apps.template.openHint') }}</p>
             </template>
             <!-- 群組對應在被擋下時也列出：撞名等原因要在這裡改選才能解（#168） -->
+            <div v-if="groupsDenied" class="text-negative q-mb-sm" data-testid="open-groups-denied">{{ t('apps.detail.groupMap.groupsFailed') }}</div>
             <div v-if="result.groups.length" class="q-mb-sm" data-testid="open-groups">
               <div v-for="g in result.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs" data-testid="open-group">
                 <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
-                <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, null)"
+                <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :disable="adminGroups.forbidden.value" :model-value="currentChoice(g, null)"
                   :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-group-choice" @update:model-value="(v: string) => choose(null, g.code, v)" />
                 <div v-if="skipHint(g)" class="col-12 text-caption text-warning">
                   <a href="#" class="text-warning" data-testid="open-skip-hint" @click.prevent="scrollToSubst">{{ t('apps.subst.hint', { n: skipHint(g) }) }}</a>
@@ -255,7 +271,7 @@ const deleting = ref<AppInfo | null>(null);
               <div class="text-caption text-muted">{{ t('apps.masterGroups', { name: name(m.name) }) }}</div>
               <div v-for="g in m.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs" data-testid="open-group">
                 <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
-                <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, m.id)"
+                <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :disable="adminGroups.forbidden.value" :model-value="currentChoice(g, m.id)"
                   :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-master-group-choice" @update:model-value="(v: string) => choose(m.id, g.code, v)" />
               </div>
             </div>
@@ -274,7 +290,7 @@ const deleting = ref<AppInfo | null>(null);
           </q-card-section>
           <q-card-actions align="right">
             <q-btn flat no-caps :label="t('dynamic.cancel')" :disable="openApp.isPending.value" data-testid="open-cancel" @click="opening = null" />
-            <q-btn color="primary" no-caps :label="t('apps.open')" :disable="!result?.canOpen || preview.isPending.value" :loading="openApp.isPending.value" data-testid="open-confirm" @click="confirmOpen" />
+            <q-btn color="primary" no-caps :label="t('apps.open')" :disable="!result?.canOpen || preview.isPending.value || groupsDenied" :loading="openApp.isPending.value" data-testid="open-confirm" @click="confirmOpen" />
           </q-card-actions>
         </q-card>
       </q-dialog>

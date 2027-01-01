@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useCatchUpRecord } from 'src/application/dynamic/queries/ledger-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { dynamicApi, type AppIntegrationInfo, type CatchUpCandidates } from 'src/services/api/dynamic-api';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import LoadFailed from './LoadFailed.vue';
 import { useAppActions } from './use-app-actions';
@@ -42,6 +42,7 @@ async function load(after?: number) {
   } catch (e) {
     if (mine !== seq) return;
     loadFailed.value = true;
+    if (isForbidden(e)) [items.value, next.value, after] = [[], null, undefined]; // 被拒：先前載到的單據也不能再看
     failedAt = after;
     fail(e, t('dynamic.loadFailed'));
   } finally {

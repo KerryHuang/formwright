@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
-import { useQuery } from '@tanstack/vue-query';
+import { useModules } from 'src/application/dynamic/queries/modules-queries';
 import { useGroups } from 'src/application/dynamic/queries/permissions-queries';
 import { useSavePeriodLock } from 'src/application/dynamic/queries/period-lock-queries';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
@@ -24,7 +24,9 @@ const notifyError = useNotifyError();
 const save = useSavePeriodLock();
 const groups = useGroups();
 const identity = useIdentityStore();
-const modules = useQuery({ queryKey: ['modules'], queryFn: dynamicApi.getModules });
+const modules = useModules();
+// 群組或模組名單被拒：選項與已選的名稱都不能再看，也就不能送出
+const optionsDenied = computed(() => groups.forbidden.value || modules.forbidden.value);
 
 const original: I18nText | undefined = props.group ? { ...props.group.name } : undefined;
 const form = reactive<PeriodLockDefinition>({
@@ -122,13 +124,14 @@ async function submit() {
         />
         <I18nTextInput v-model="form.name" :original="original" :label="t('periodLocks.name')" :error="fieldError('name')" />
 
+        <div v-if="optionsDenied" class="text-negative" data-testid="period-lock-options-denied">{{ t('dynamic.loadFailed') }}</div>
         <div class="text-subtitle2">{{ t('periodLocks.members') }}</div>
         <div v-if="fieldError('members')" class="text-negative text-caption">{{ fieldError('members') }}</div>
         <q-card v-for="(m, i) in form.members" :key="i" flat bordered :data-testid="`period-lock-member-${i}`">
           <q-card-section class="row q-col-gutter-sm items-start">
             <div class="col-12 col-sm-4">
               <q-select
-                :model-value="m.module" :options="moduleOptions" emit-value map-options outlined dense :label="t('periodLocks.module')"
+                :model-value="m.module" :options="moduleOptions" :disable="modules.forbidden.value" emit-value map-options outlined dense :label="t('periodLocks.module')"
                 :error="!!fieldError(`members[${i}].module`)" :error-message="fieldError(`members[${i}].module`)" @update:model-value="(v: string) => onModule(i, v)"
               />
             </div>
@@ -156,11 +159,11 @@ async function submit() {
         <div class="text-caption text-muted">{{ t('periodLocks.requiredHint') }}</div>
 
         <q-select
-          v-model="form.lockGroups" :options="groupOptions" emit-value map-options multiple use-chips outlined dense :label="t('periodLocks.lockGroups')"
+          v-model="form.lockGroups" :options="groupOptions" :disable="groups.forbidden.value" emit-value map-options multiple use-chips outlined dense :label="t('periodLocks.lockGroups')"
           data-testid="period-lock-lock-groups"
         />
         <q-select
-          v-model="form.unlockGroups" :options="groupOptions" emit-value map-options multiple use-chips outlined dense :label="t('periodLocks.unlockGroups')"
+          v-model="form.unlockGroups" :options="groupOptions" :disable="groups.forbidden.value" emit-value map-options multiple use-chips outlined dense :label="t('periodLocks.unlockGroups')"
           data-testid="period-lock-unlock-groups"
         />
         <q-toggle v-model="form.allowOpenRecords" :label="t('periodLocks.allowOpen')" data-testid="period-lock-allow-open" />
@@ -172,7 +175,7 @@ async function submit() {
       </q-card-section>
       <q-card-actions align="right">
         <q-btn flat no-caps :label="t('dynamic.cancel')" @click="emit('close')" />
-        <q-btn color="primary" no-caps :label="t('periodLocks.save')" :loading="save.isPending.value" data-testid="period-lock-save" @click="submit" />
+        <q-btn color="primary" no-caps :label="t('periodLocks.save')" :disable="optionsDenied" :loading="save.isPending.value" data-testid="period-lock-save" @click="submit" />
       </q-card-actions>
     </q-card>
   </q-dialog>

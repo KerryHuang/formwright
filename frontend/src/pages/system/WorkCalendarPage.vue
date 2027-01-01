@@ -5,6 +5,7 @@ import { useQuasar } from 'quasar';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useDeleteWorkSchedule, useWorkCalendar } from 'src/application/dynamic/queries/work-calendar-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope, useOpenedDialog } from 'src/components/framework/useDialogScope';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { addMonths, startOfMonth } from 'src/domain/dynamic/task-gantt';
@@ -57,8 +58,9 @@ const breaksText = (s: WorkSchedule) => s.breaks.map((b) => `${b.start}–${b.en
 const weekText = (s: WorkSchedule) =>
   WEEK.map((d, i) => `${t(`policies.choices.${d}`)} ${t(`workCalendar.kind.${s.weekPattern[i]}`)}`).join(t('common.listSeparator'));
 
+const confirming = useOpenedDialog();
 function confirmDelete(s: WorkSchedule) {
-  $q.dialog({ message: t('workCalendar.deleteConfirm', { name: resolveI18n(s.name, locale.value) }), cancel: true, persistent: true }).onOk(async () => {
+  confirming.track($q.dialog({ message: t('workCalendar.deleteConfirm', { name: resolveI18n(s.name, locale.value) }), cancel: true, persistent: true })).onOk(async () => {
     try {
       await remove.mutateAsync(s.id);
     } catch (e) {
@@ -66,6 +68,13 @@ function confirmDelete(s: WorkSchedule) {
     }
   });
 }
+
+useDialogScope({ denied: () => forbidden.value }, () => {
+  editingDay.value = null;
+  editingSchedule.value = null;
+  importing.value = false;
+  confirming.hide();
+});
 </script>
 
 <template>

@@ -12,7 +12,8 @@ import { fromTaskRule, toTaskRuleBody, type TaskRule } from 'src/domain/dynamic/
 import type { ModuleDetail } from 'src/domain/dynamic/types';
 import { toSchemaFields } from 'src/presentation/dynamic/designer/schema-fields';
 import { joinList } from 'src/i18n/translate';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import TaskRuleEditorDialog from './TaskRuleEditorDialog.vue';
 
 /** focusRule：暫停通知的連結帶 `rule=<規則代碼>`，捲到那條規則並展開暫停資訊（維運設計 §17.2.5）。 */
@@ -79,6 +80,8 @@ function confirmDelete() {
   if (!rule) return;
   deleteRule.mutate(rule.key, { onSuccess: () => $q.notify({ type: 'positive', message: t('taskRules.deleted') }), onError: failed });
 }
+// 設定被拒就收掉，恢復後不再自己打開（#634）
+useDialogScope({ denied: () => isForbidden(rulesQuery.error.value) }, () => { dialog.value = false; editing.value = undefined; pendingResume.value = null; pendingDelete.value = null; });
 </script>
 
 <template>

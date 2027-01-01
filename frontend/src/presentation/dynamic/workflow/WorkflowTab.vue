@@ -16,6 +16,7 @@ import {
 } from 'src/domain/dynamic/workflow';
 import { fieldOptions } from 'src/presentation/dynamic/designer/field-options';
 import type { ApiError } from 'src/services/api/http';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 const props = defineProps<{ module: ModuleDetail }>();
 const emit = defineEmits<{ 'open-flows': [toOptionId: number] }>();
@@ -196,6 +197,8 @@ function removeWorkflow() {
     onError: fail,
   });
 }
+// 設定被拒就收掉，恢復後不再自己打開（#634）
+useDialogScope({ denied: () => query.forbidden.value }, () => { confirmingTransition.value = null; confirmingRemove.value = false; });
 </script>
 
 <template>

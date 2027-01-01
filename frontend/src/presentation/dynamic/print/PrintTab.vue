@@ -10,7 +10,8 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { enabledLocales } from 'src/i18n/locale-settings';
 import type { Locale, ModuleDetail, PrintTemplateDefinition } from 'src/domain/dynamic/types';
 import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
@@ -88,6 +89,8 @@ function removeTemplate() {
     onError: fail,
   });
 }
+// 設定被拒就收掉，恢復後不再自己打開（#634）
+useDialogScope({ denied: () => isForbidden(query.error.value) }, () => { confirmingRemove.value = false; });
 </script>
 
 <template>

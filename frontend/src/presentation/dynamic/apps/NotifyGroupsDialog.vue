@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useAdminGroups } from 'src/application/dynamic/queries/admin-queries';
 import { useRefetchApp, useSetIntegrationNotify } from 'src/application/dynamic/queries/apps-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { joinList } from 'src/i18n/translate';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
-import { dynamicApi, type AppIntegrationNotifyEvent } from 'src/services/api/dynamic-api';
+import type { AppIntegrationNotifyEvent } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import LoadFailed from './LoadFailed.vue';
 
@@ -17,7 +17,7 @@ const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
-const adminGroups = useQuery({ queryKey: ['admin-groups'], queryFn: dynamicApi.getAdminGroups, networkMode: 'always' });
+const adminGroups = useAdminGroups({ networkMode: 'always' });
 const save = useSetIntegrationNotify(computed(() => props.appKey));
 const refetchApp = useRefetchApp(computed(() => props.appKey));
 

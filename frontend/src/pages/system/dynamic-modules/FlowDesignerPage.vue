@@ -11,6 +11,7 @@ import { topoOrder } from 'src/domain/dynamic/approval-graph-edit';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { toSchemaFields } from 'src/presentation/dynamic/designer/schema-fields';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import DesignerNodeList from 'src/presentation/dynamic/approval-designer/graph/DesignerNodeList.vue';
 import DesignerIssues from 'src/presentation/dynamic/approval-designer/graph/DesignerIssues.vue';
 import DraftConflictDialog from 'src/presentation/dynamic/approval-designer/graph/DraftConflictDialog.vue';
@@ -57,8 +58,8 @@ const fields = computed(() => (moduleQuery.data.value ? toSchemaFields(moduleQue
 // ---- 載入：第一次拿到資料、或換了另一條流程時載入；之後的重抓（存檔後 invalidate）不覆蓋工作副本 ----
 const loadFailed = ref(false);
 const notFound = computed(() => (flowQuery.error.value as ApiError | null)?.status === 404);
-/** 沒有權限：讀不到流程或模組（403），或沒有編輯權的人進「新增流程」。 */
-const forbidden = computed(() => isForbidden(flowQuery.error.value) || isForbidden(moduleQuery.error.value) || (isNewRoute.value && !!me.data.value && !canEdit.value));
+/** 沒有權限：讀不到流程、模組或單據流程（403），或沒有編輯權的人進「新增流程」。 */
+const forbidden = computed(() => isForbidden(flowQuery.error.value) || isForbidden(moduleQuery.error.value) || isForbidden(workflow.error.value) || (isNewRoute.value && !!me.data.value && !canEdit.value));
 // 新節點名稱涵蓋每個已安裝語系：先載入各語系的文字（最多等 STARTUP_BUDGET_MS），建初始圖與允許新增節點都在這之後（i4b 計畫判斷 16）
 const namesReady = ref(false);
 void ensureLocaleMessages(i18n, installedLocales()).finally(() => { namesReady.value = true; });
@@ -84,11 +85,13 @@ const sequenceNotice = computed(() => {
 
 // ---- 存草稿、驗證、發布、捨棄（Task 10）----
 let suppressRedirect = false;
+/** 新流程第一次存成功後網址換成它的代碼：還是同一條流程，不算換目標。 */
+let createdKey: string | null = null;
 const actions = useDesignerActions(designer, {
   moduleKey: () => moduleKey.value,
   flows: () => flowsQuery.data.value ?? [],
   reload: async () => (await flowQuery.refetch()).data,
-  onCreated: (key) => { if (!suppressRedirect) void router.replace({ name: 'flow-designer', params: { moduleKey: moduleKey.value, flowKey: key }, query: route.query }); },
+  onCreated: (key) => { createdKey = key; if (!suppressRedirect) void router.replace({ name: 'flow-designer', params: { moduleKey: moduleKey.value, flowKey: key }, query: route.query }); },
   onDeleted: () => back(),
   notify: (type, message) => $q.notify({ type, message }),
   t,
@@ -209,9 +212,28 @@ function back() {
 // ---- 未儲存保護（U52）：站內換頁跳自訂對話框；關分頁、重新整理只有瀏覽器原生提示 ----
 const leaving = ref<((go: boolean) => void) | null>(null);
 function confirmLeave() {
-  if (!designer.dirty.value) return true;
+  // 沒有權限時看不到也存不了，不再問要不要儲存
+  if (!designer.dirty.value || forbidden.value) return true;
   return new Promise<boolean>((resolve) => { leaving.value = (go) => { leaving.value = null; resolve(go); }; });
 }
+
+// ---- 對話框跟著目前這條流程走（#634）----
+const subject = ref(0);
+watch([flowKey, moduleKey], ([key, mod], [oldKey, oldMod]) => {
+  if (oldKey !== null || key !== createdKey || mod !== oldMod) subject.value += 1;
+  createdKey = null;
+}, { flush: 'sync' });
+useDialogScope({ denied: () => forbidden.value, target: () => subject.value }, () => {
+  actions.reset();
+  confirmDiscard.value = false;
+  confirmDelete.value = false;
+  edit.answerFork(null);
+  listOpen.value = false;
+  panelOpen.value = false;
+  endTrial();
+  trialMounted.value = false;
+  leaving.value?.(false);
+});
 onBeforeRouteLeave(confirmLeave);
 // 同一個路由 record 只換參數（設計頁 A 換到設計頁 B）不會觸發 leave，用同一套確認
 onBeforeRouteUpdate(confirmLeave);

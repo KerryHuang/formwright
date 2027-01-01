@@ -9,6 +9,7 @@ import {
 } from 'src/application/dynamic/queries/dashboards-queries';
 import { useReports } from 'src/application/dynamic/queries/reports-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { addCard, applyPositions, cardTitle, removeCard, sameLayout } from 'src/domain/dynamic/dashboard-layout';
 import type { DashboardLayout } from 'src/domain/dynamic/dashboard-types';
 import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -18,7 +19,7 @@ import AddCardDialog from 'src/presentation/dashboards/AddCardDialog.vue';
 import AdminCardPreview from 'src/presentation/dashboards/AdminCardPreview.vue';
 import DashboardGrid from 'src/presentation/dashboards/DashboardGrid.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
@@ -67,8 +68,9 @@ const newName = ref<I18nText>({});
 const newNameInput = ref<{ validate(): Promise<boolean> } | null>(null);
 async function doCreate() {
   if (!(await newNameInput.value?.validate())) return;
+  const here = dialogs.mark();
   create.mutate({ name: compactI18n(newName.value) ?? {}, layout: { cards: [] } }, {
-    onSuccess: (d) => { createOpen.value = false; newName.value = {}; selectedId.value = d.id; },
+    onSuccess: (d) => { if (!here()) return; createOpen.value = false; newName.value = {}; selectedId.value = d.id; },
     onError: () => { error.value = t('dashboards.saveFailed'); },
   });
 }
@@ -76,8 +78,9 @@ async function doCreate() {
 const update = useAdminUpdateDashboard();
 async function saveLayout() {
   error.value = '';
-  if (!(await nameInput.value?.validate())) return;
-  update.mutate({ id: selectedId.value!, name: compactI18n(name.value) ?? {}, layout: layout.value, version: version.value }, {
+  const here = dialogs.mark();
+  if (!(await nameInput.value?.validate()) || !here() || selectedId.value === null) return;
+  update.mutate({ id: selectedId.value, name: compactI18n(name.value) ?? {}, layout: layout.value, version: version.value }, {
     onSuccess: () => done(t('dashboards.admin.saved')),
     onError: (e) => { error.value = failText(e, t('dashboards.saveFailed')); },
   });
@@ -86,7 +89,8 @@ async function saveLayout() {
 const assign = useAdminSetAssignments();
 function saveAssignments() {
   error.value = '';
-  assign.mutate({ id: selectedId.value!, groupIds: groupIds.value }, {
+  if (selectedId.value === null) return;
+  assign.mutate({ id: selectedId.value, groupIds: groupIds.value }, {
     onSuccess: () => done(t('dashboards.admin.saved')),
     onError: (e) => { error.value = failText(e, t('dashboards.saveFailed')); },
   });
@@ -114,11 +118,20 @@ function onMove(positions: { i: string; x: number; y: number; w: number; h: numb
 const removeOpen = ref(false);
 const remove = useAdminDeleteDashboard();
 function doRemove() {
-  remove.mutate(selectedId.value!, {
-    onSuccess: () => { removeOpen.value = false; selectedId.value = null; },
-    onError: () => { removeOpen.value = false; error.value = t('dashboards.saveFailed'); },
+  if (selectedId.value === null) return;
+  const here = dialogs.mark();
+  remove.mutate(selectedId.value, {
+    onSuccess: () => { if (here()) selectedId.value = null; },
+    onError: () => { if (!here()) return; removeOpen.value = false; error.value = t('dashboards.saveFailed'); },
   });
 }
+
+const dialogs = useDialogScope({ denied: () => forbidden.value || isForbidden(detail.error.value), target: () => selectedId.value }, () => {
+  createOpen.value = false;
+  newName.value = {};
+  addOpen.value = false;
+  removeOpen.value = false;
+});
 </script>
 
 <template>
@@ -162,8 +175,9 @@ function doRemove() {
           </div>
           <div v-if="error" class="text-negative q-mb-sm" data-testid="admin-error">{{ error }}</div>
 
-          <div class="text-subtitle2 q-mb-xs">{{ t('dashboards.admin.assignTo') }}</div>
-          <div class="q-mb-md">
+          <!-- 群組名單被拒：不知道有哪些群組，就不能指派；卡片與版面照常 -->
+          <div v-if="!groups.forbidden.value" class="text-subtitle2 q-mb-xs">{{ t('dashboards.admin.assignTo') }}</div>
+          <div v-if="!groups.forbidden.value" class="q-mb-md">
             <q-option-group v-model="groupIds" type="checkbox" inline :options="(groups.data.value ?? []).map((g) => ({ value: g.id, label: groupName(g) }))" data-testid="admin-groups" />
             <q-btn class="q-mt-sm" outline no-caps :label="t('dashboards.admin.saveAssign')" :loading="assign.isPending.value" data-testid="admin-save-assign" @click="saveAssignments" />
           </div>

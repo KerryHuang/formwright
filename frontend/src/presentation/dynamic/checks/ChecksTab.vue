@@ -9,7 +9,8 @@ import type { CheckOp, ModuleCheck } from 'src/domain/dynamic/events-ledger';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ModuleDetail } from 'src/domain/dynamic/types';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import CheckEditorDialog from './CheckEditorDialog.vue';
 import { joinList } from 'src/i18n/translate';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
@@ -49,11 +50,14 @@ function open(c?: ModuleCheck) {
 const deleting = ref<ModuleCheck | null>(null);
 const remove = useDeleteCheckMutation();
 function confirmDelete() {
-  remove.mutate(deleting.value!.key, {
+  if (!deleting.value) return;
+  remove.mutate(deleting.value.key, {
     onSuccess: () => { deleting.value = null; $q.notify({ type: 'positive', message: t('checks.deleted') }); },
     onError: (e) => $q.notify({ type: 'negative', message: joinList(leftoverMessages(e as unknown as ApiError, [])) || t('designer.saveFailed') }),
   });
 }
+// 設定被拒就收掉，恢復後不再自己打開（#634）
+useDialogScope({ denied: () => isForbidden(query.error.value) }, () => { dialog.value = false; editing.value = undefined; deleting.value = null; });
 </script>
 
 <template>

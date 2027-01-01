@@ -146,6 +146,9 @@ const CASES: Case[] = [
   c('期間鎖定', 'pages/system/PeriodLocksPage.vue', () => import('./system/PeriodLocksPage.vue'), '/system/period-locks', '/period-locks', {
     '/period-locks': { canDefine: true, today: '2026-11-01', maxGroups: 5, groups: [{ code: 'g', name: zh(), fromApp: false, lockedThrough: null, members: [], recentHistory: [], canLock: true, canUnlock: false }] },
   }),
+  c('系統政策', 'pages/system/PoliciesPage.vue', () => import('./system/PoliciesPage.vue'), '/a', '/system/policies', {
+    '/system/policies': [{ code: 'locale.siteName', category: 'locale', kind: 'text', scope: 'system', value: S, factory: '', effective: S }],
+  }),
   c('計畫與排程', 'pages/system/PlansPage.vue', () => import('./system/PlansPage.vue'), '/system/plans', '/plans/settings', {
     '/plans/settings': { users: [], plans: [{ key: 'p', appName: S, name: S, appOpen: true, schedulable: false, active: false }] },
   }),

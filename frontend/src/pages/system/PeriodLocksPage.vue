@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useDeletePeriodLock, usePeriodLocks } from 'src/application/dynamic/queries/period-lock-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope, useOpenedDialog } from 'src/components/framework/useDialogScope';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { PeriodLockGroup } from 'src/domain/dynamic/period-lock-types';
@@ -29,8 +30,9 @@ const historyOf = ref<PeriodLockGroup | null>(null);
 const name = (g: PeriodLockGroup) => resolveI18n(g.name, locale.value);
 const atMax = computed(() => !!locks.data.value && list.value.length >= locks.data.value.maxGroups);
 
+const confirming = useOpenedDialog();
 function confirmDelete(g: PeriodLockGroup) {
-  $q.dialog({ message: t('periodLocks.deleteConfirm', { name: name(g) }), cancel: true, persistent: true }).onOk(async () => {
+  confirming.track($q.dialog({ message: t('periodLocks.deleteConfirm', { name: name(g) }), cancel: true, persistent: true })).onOk(async () => {
     try {
       await remove.mutateAsync(g.code);
     } catch (e) {
@@ -38,6 +40,13 @@ function confirmDelete(g: PeriodLockGroup) {
     }
   });
 }
+
+useDialogScope({ denied: () => forbidden.value }, () => {
+  through.value = null;
+  defining.value = null;
+  historyOf.value = null;
+  confirming.hide();
+});
 </script>
 
 <template>

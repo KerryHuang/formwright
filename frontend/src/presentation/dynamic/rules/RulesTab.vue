@@ -11,7 +11,8 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ConditionNode, ModuleDetail, Rule } from 'src/domain/dynamic/types';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { toSchemaFields } from 'src/presentation/dynamic/designer/schema-fields';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import RuleEditorDialog from './RuleEditorDialog.vue';
 import { conditionSummary } from './condition-summary';
 import { joinList } from 'src/i18n/translate';
@@ -103,6 +104,8 @@ function submit() {
     },
   });
 }
+// 設定被拒就收掉，恢復後不再自己打開（#634）
+useDialogScope({ denied: () => isForbidden(rulesQuery.error.value) }, () => { dialog.value = false; editingIndex.value = null; });
 </script>
 
 <template>

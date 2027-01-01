@@ -15,6 +15,7 @@ import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { toSchemaFields } from 'src/presentation/dynamic/designer/schema-fields';
 import { conditionSummary } from 'src/presentation/dynamic/rules/condition-summary';
 import type { ApiError } from 'src/services/api/http';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { groupFlows, moveKeys, moveKeyTo } from './flow-groups';
 
@@ -154,6 +155,8 @@ const actionsOf = (list: ApprovalFlow[], f: ApprovalFlow, i: number) => [
     ? { label: t('approval.designer.list.usedMenu'), run: () => {}, disable: true, testid: `flow-used-${f.key}` }
     : { label: t('approval.designer.list.delete'), run: () => { confirmingDelete.value = f; }, disable: busy.value, negative: true, testid: `flow-delete-${f.key}` },
 ];
+// 設定被拒就收掉，恢復後不再自己打開（#634）
+useDialogScope({ denied: () => flows.forbidden.value || workflow.forbidden.value }, () => { confirmingOff.value = null; confirmingDelete.value = null; });
 </script>
 
 <template>

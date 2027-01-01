@@ -45,6 +45,8 @@ const subDown = ref(false);
 const qc = useQueryClient();
 // 沒有權限要維持到總覽成功一次：之後的 503、斷線只代表還沒再確認過，不能把分頁與快取裡的內容放回來
 const forbidden = overview.forbidden;
+// 分頁在沒權限時卸載，開著的事件詳細記在網址裡，由這裡拿掉，恢復後才不會自己再打開（#634）
+watch(forbidden, (no) => { if (no && incidentId.value !== null) void router.replace({ query: { ...route.query, incident: undefined } }); });
 const markDown = () => {
   subDown.value = true;
   subDownSeq = seq;

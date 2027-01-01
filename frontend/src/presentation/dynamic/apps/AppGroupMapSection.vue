@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAppGroupMap } from 'src/application/dynamic/queries/apps-queries';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { AppGroupMapRow } from 'src/services/api/dynamic-api';
 import AppSubstitutionList from './AppSubstitutionList.vue';
@@ -20,6 +21,7 @@ const rows = computed(() => map.data.value?.groups ?? []);
 const substitutions = computed(() => rows.value.flatMap((g) => g.substitutions));
 const target = (g: AppGroupMapRow) => (g.status === 'mapped' ? name(g.groupName!) : t(`apps.detail.groupMap.${g.status}`));
 const adjusting = ref<AppGroupMapRow | null>(null);
+useDialogScope({ denied: () => map.forbidden.value }, () => { adjusting.value = null; });
 </script>
 
 <template>

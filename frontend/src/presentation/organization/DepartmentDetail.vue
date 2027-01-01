@@ -3,6 +3,7 @@ import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useCreateDepartment, useDeleteDepartment, useSetUserDepartment, useUpdateDepartment } from 'src/application/dynamic/queries/organization-queries';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import {
   buildDepartmentTree, departmentPath, descendantIds, flattenDepartmentTree, type Department, type DepartmentInput, type OrganizationPerson,
@@ -58,21 +59,37 @@ const update = useUpdateDepartment();
 const remove = useDeleteDepartment();
 const saving = computed(() => create.isPending.value || update.isPending.value);
 
-function fail(e: unknown) {
-  apiError.value = e as ApiError;
-  notifyApiError((o) => $q.notify(o), e as ApiError, FIELDS, t('organization.saveFailed'));
+// 送出後可能已經點到另一個部門（同一個元件沿用）：結果照樣通知，但不把錯誤標到那個部門上，也不切回來
+const moveOpen = ref(false);
+const confirmDelete = ref(false);
+const memberPick = ref<string | null>(null);
+const dialogs = useDialogScope({ target: () => props.department?.id ?? `new:${props.newParentId}` }, () => {
+  moveOpen.value = false;
+  confirmDelete.value = false;
+  memberPick.value = null;
+});
+function results() {
+  const here = dialogs.mark();
+  return {
+    here,
+    ok: (id: number) => { $q.notify({ type: 'positive', message: t('organization.saved') }); if (here()) emit('saved', id); },
+    fail: (e: unknown) => {
+      if (here()) apiError.value = e as ApiError;
+      notifyApiError((o) => $q.notify(o), e as ApiError, here() ? FIELDS : [], t('organization.saveFailed'));
+    },
+  };
 }
-const ok = (id: number) => { $q.notify({ type: 'positive', message: t('organization.saved') }); emit('saved', id); };
 
 function save() {
   apiError.value = null;
   const body: DepartmentInput = { ...form.value, code: form.value.code.trim(), parentId: parentId.value };
-  if (props.department) update.mutate({ id: props.department.id, body }, { onSuccess: () => ok(props.department!.id), onError: fail });
+  const { ok, fail } = results();
+  const id = props.department?.id;
+  if (id !== undefined) update.mutate({ id, body }, { onSuccess: () => ok(id), onError: fail });
   else create.mutate(body, { onSuccess: (d) => ok((d as Department).id), onError: fail });
 }
 
 // 「移到…」：選項排除自己與所有下級；搬移只改上級，其他欄位用已儲存的值
-const moveOpen = ref(false);
 const moveOptions = computed(() => {
   const d = props.department;
   if (!d) return [];
@@ -80,8 +97,10 @@ const moveOptions = computed(() => {
   return flattenDepartmentTree(buildDepartmentTree(props.departments)).filter((n) => !excluded.has(n.id));
 });
 function moveTo(target: number | null) {
-  const d = props.department!;
+  const d = props.department;
   moveOpen.value = false;
+  if (!d) return;
+  const { ok, fail } = results();
   const body: DepartmentInput = {
     code: d.code, name: d.name, parentId: target, managerUserId: d.managerUserId, sortOrder: d.sortOrder, active: d.active,
   };
@@ -90,7 +109,6 @@ function moveTo(target: number | null) {
 
 // 成員：加入（從別的部門調來或原本沒部門）與移出（變成沒部門）；每次只調一人，伺服器同步帶入部門的欄位
 const setDepartment = useSetUserDepartment();
-const memberPick = ref<string | null>(null);
 const memberOptions = computed(() => props.users
   .filter((u) => u.isActive && u.departmentId !== props.department?.id)
   .map((u) => {
@@ -105,11 +123,12 @@ function moveMember(userId: string, departmentId: number | null) {
   });
 }
 
-const confirmDelete = ref(false);
 function runDelete() {
   confirmDelete.value = false;
-  remove.mutate(props.department!.id, {
-    onSuccess: () => { $q.notify({ type: 'positive', message: t('organization.deleted') }); emit('deleted'); },
+  if (!props.department) return;
+  const { here, fail } = results();
+  remove.mutate(props.department.id, {
+    onSuccess: () => { $q.notify({ type: 'positive', message: t('organization.deleted') }); if (here()) emit('deleted'); },
     onError: fail,
   });
 }

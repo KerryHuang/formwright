@@ -10,7 +10,8 @@ import { formatTime, labelOr } from 'src/domain/ops/ops-format';
 import type { SentLogItem } from 'src/domain/ops/ops-types';
 import SentLogDetailDialog from 'src/presentation/ops/SentLogDetailDialog.vue';
 import TelemetryWhitelist from 'src/presentation/ops/TelemetryWhitelist.vue';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 // 維運中心分頁（O3 設計 §13.1）：地端版的匿名錯誤回報、新版本通知；雲端版的事件推送（沒有開關，O3-U4）；兩版都有最近送出內容。
 // 間隔、冷卻秒數都從 API 取（鐵則 2），前端不留常數。
@@ -111,6 +112,7 @@ const columns = computed<QTableColumn<SentLogItem>[]>(() => [
 ]);
 
 const openId = ref<number | null>(null);
+useDialogScope({ denied: () => sent.forbidden.value || isForbidden(center.error.value) }, () => { openId.value = null; });
 </script>
 
 <template>

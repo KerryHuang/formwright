@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { LedgerConfig } from 'src/domain/dynamic/events-ledger';
 import type { DesignerField, FieldType, ModuleDetail } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { queryClientOf } from 'src/test-utils/query-client-of';
 import { BUILTIN_LOCALES } from 'src/i18n/locale';
 import { setLocaleInfos } from 'src/i18n/locale-settings';
 import { resetUiMessagesForTests } from 'src/i18n/ui-messages';
@@ -221,5 +222,22 @@ describe('LedgerTab', () => {
     await w.find('[data-testid="ledger-save"]').trigger('click');
     await flushPromises();
     expect(w.find('[data-testid="ledger-errors"]').text()).toContain('取負號欄位必須是數字欄位');
+  });
+
+  it('#634：明細模組被拒後，它的數字欄不再列在選項裡，又 500 也不回來；本模組的照常', async () => {
+    const w = await mountTab(mod(), saved());
+    const lines = mod({ id: 2, key: 'lines', name: { 'zh-TW': '機密明細' }, detailOf: 'journal' }, [field(9, 'decimal')]);
+    const client = queryClientOf(w);
+    client.setDefaultOptions({ queries: { retry: false } });
+    const labels = () => (comp(w, 'ledger-negate').props('options') as { label: string }[]).map((o) => o.label);
+    api.getModules.mockResolvedValue([lines] as never);
+    api.getModule.mockResolvedValue(lines);
+    await client.refetchQueries();
+    await vi.waitFor(() => expect(labels()).toEqual(['欄2', '欄3', '機密明細：欄9']));
+    for (const status of [403, 500]) {
+      api.getModule.mockRejectedValue(Object.assign(new Error('x'), { status }));
+      await client.refetchQueries();
+      await vi.waitFor(() => expect(labels()).toEqual(['欄2', '欄3']));
+    }
   });
 });

@@ -6,6 +6,7 @@ import {
   useClearLocaleOverrides, useInstalledLocaleAdmin, useRemoveLocale, useRollbackLocalePack,
 } from 'src/application/dynamic/queries/locale-packs-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import type { LocaleAdminEntry } from 'src/domain/dynamic/locale-pack-types';
 import { previewLocale } from 'src/i18n/locale-preview';
 import { switchLocale } from 'src/i18n/ui-messages';
@@ -82,6 +83,12 @@ function confirmRun() {
   });
 }
 
+useDialogScope({ denied: () => forbidden.value }, () => {
+  showImport.value = false;
+  showExport.value = false;
+  exportTarget.value = null;
+  pending.value = null;
+});
 </script>
 
 <template>

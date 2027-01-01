@@ -56,6 +56,20 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
   const conflict = ref<Conflict | null>(null);
   const publishInfo = ref<PublishInfo | null>(null);
   let seq = 0;
+  let epoch = 0;
+  /** 被拒或換到另一條流程（#634）：還在路上的請求回來後，不能再打開對話框或錯誤清單。 */
+  function reset() {
+    epoch += 1;
+    seq += 1;
+    conflict.value = null;
+    publishInfo.value = null;
+    issuesOpen.value = false;
+  }
+  /** 結果只套回送出時的那條流程；等待期間可能已經換到另一條。 */
+  function sentFrom() {
+    const [server, mine] = [designer.server.value, epoch];
+    return { same: () => designer.server.value === server, here: () => mine === epoch };
+  }
 
   const errorCount = computed(() => {
     const e = designer.issues.value?.errors;
@@ -93,9 +107,10 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
     issuesOpen.value = true;
   }
 
-  /** 處理失敗：409 草稿衝突開對話框、409 代碼重複標在流程層、400 展開清單，其餘跳通知。 */
-  function fail(err: unknown, action: ConflictAction, sent?: { definition: ApprovalFlowDraftInput['definition'] }): void {
+  /** 處理失敗：409 草稿衝突開對話框、409 代碼重複標在流程層、400 展開清單，其餘跳通知；`here` 為 false（已經收掉）時只通知。 */
+  function fail(err: unknown, action: ConflictAction, here: boolean, sent?: { definition: ApprovalFlowDraftInput['definition'] }): void {
     const e = asApiError(err);
+    if (!here) { ctx.notify('negative', e.message ?? ctx.t('designer.saveFailed')); return; }
     if (e.status === 409 && e.code === 'DraftConflict') { conflict.value = { action, info: (e.params ?? {}) as DraftConflictInfo, message: e.message }; return; }
     if (e.status === 409 && e.code === 'FlowKeyTaken') { setFlowIssue({ key: [e.message ?? ctx.t('approval.designer.graph.keyTaken')] }); return; }
     if (e.status === 400 && e.errors && sent) { showErrors(e, sent); return; }
@@ -115,7 +130,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
       return v;
     } catch (err) {
       if (mine !== seq) return null;
-      if (!quiet) fail(err, 'save', built.sent);
+      if (!quiet) fail(err, 'save', true, built.sent);
       return null;
     }
   }
@@ -142,15 +157,18 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
     const built = buildInput(opts.force);
     if (!built || !designer.canEdit.value) return undefined;
     const s = designer.server.value;
+    const from = sentFrom();
     try {
       const flow = (s.isNew ? await createDraft.mutateAsync(built.input) : await saveDraftM.mutateAsync({ key: s.key, input: built.input })) as ApprovalFlow;
-      designer.replaceServer(flow);
-      designer.markSaved(built.sentJson); // 請求期間的修改仍算未存
-      if (s.isNew) ctx.onCreated(flow.key);
+      if (from.same()) {
+        designer.replaceServer(flow);
+        designer.markSaved(built.sentJson); // 請求期間的修改仍算未存
+        if (s.isNew) ctx.onCreated(flow.key);
+      }
       if (!opts.silent) ctx.notify('positive', ctx.t('approval.designer.graph.draftSaved'));
-      return flow;
+      return from.here() ? flow : undefined;
     } catch (err) {
-      fail(err, 'save', built.sent);
+      fail(err, 'save', from.here(), built.sent);
       return undefined;
     }
   }
@@ -173,15 +191,18 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
     }
     const built = buildInput(opts.force);
     if (!built) return;
+    const from = sentFrom();
     try {
       const r = (await publishM.mutateAsync({ key: designer.server.value.key, input: built.input })) as ApprovalFlowPublishResult;
-      designer.replaceServer(r.flow);
-      designer.markSaved(built.sentJson);
-      designer.clearHistory();
+      if (from.same()) {
+        designer.replaceServer(r.flow);
+        designer.markSaved(built.sentJson);
+        designer.clearHistory();
+      }
       ctx.notify('positive', ctx.t('approval.designer.graph.published'));
     } catch (err) {
       const e = asApiError(err);
-      fail(err, 'publish', built.sent);
+      fail(err, 'publish', from.here(), built.sent);
       if (wasNew && !(e.status === 409 && e.code === 'DraftConflict')) ctx.notify('info', ctx.t('approval.designer.graph.firstPublishFailed'));
     }
   }
@@ -190,24 +211,28 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
   async function discard(opts: { force?: boolean } = {}) {
     const s = designer.server.value;
     if (!designer.canEdit.value || s.isNew || !s.published) return;
+    const from = sentFrom();
     try {
       await discardM.mutateAsync({ key: s.key, baseRev: s.draftRev, ...(opts.force ? { force: true } : {}) });
-      const fresh = await ctx.reload();
-      if (fresh) designer.load(fresh);
-      designer.clearHistory();
+      const fresh = from.same() ? await ctx.reload() : undefined;
+      if (from.same()) {
+        if (fresh) designer.load(fresh);
+        designer.clearHistory();
+      }
       ctx.notify('positive', ctx.t('approval.designer.graph.discarded'));
-    } catch (err) { fail(err, 'discard'); }
+    } catch (err) { fail(err, 'discard', from.here()); }
   }
 
   async function deleteFlow() {
     const s = designer.server.value;
     if (!designer.canEdit.value || s.isNew || s.published) return;
+    const from = sentFrom();
     try {
       await deleteM.mutateAsync(s.key);
-      designer.markSaved(); // 離開不再問未儲存
+      if (from.same()) designer.markSaved(); // 離開不再問未儲存
       ctx.notify('positive', ctx.t('approval.designer.list.deleted'));
-      ctx.onDeleted();
-    } catch (err) { fail(err, 'discard'); }
+      if (from.same()) ctx.onDeleted();
+    } catch (err) { fail(err, 'discard', from.here()); }
   }
 
   // ---- 409：覆蓋（用回應給的權杖與版本、force）、重新載入（放棄我的修改）、取消 ----
@@ -216,8 +241,9 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
     conflict.value = null;
     if (!c || choice === 'cancel') return;
     if (choice === 'reload') {
+      const from = sentFrom();
       const fresh = await ctx.reload();
-      if (fresh) designer.load(fresh);
+      if (fresh && from.same()) designer.load(fresh);
       return;
     }
     designer.setTokens({ draftRev: c.info.draftRev ?? null, versionId: c.info.versionId ?? designer.server.value.versionId });
@@ -229,6 +255,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
   return {
     busy, validated, issuesOpen, conflict, publishInfo, errorCount,
     validate: validateNow, saveDraft, requestPublish, confirmPublish, discard, deleteFlow, resolveConflict,
+    reset,
     cancelPublish: () => { publishInfo.value = null; },
   };
 }

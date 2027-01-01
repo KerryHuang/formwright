@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuasar, type QTableColumn } from 'quasar';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { useAudit, useAuditActions } from 'src/application/dynamic/queries/ops-queries';
@@ -69,6 +69,8 @@ const selected = computed<number | null>(() => {
   return Number.isInteger(n) && n > 0 ? n : null;
 });
 function open(id: number | null) { void router.replace({ query: { ...route.query, id: id ?? undefined } }); }
+// 沒權限就把開著的那一筆從網址拿掉，恢復後才不會自己再打開（#634）
+watch(forbidden, (no) => { if (no && selected.value !== null) open(null); });
 const sideBySide = computed(() => $q.screen.xl);
 
 const actorText = (a: AuditSummary) => a.actorName ?? a.actorUserId ?? t(`audit.actorKind.${a.actorKind}`);

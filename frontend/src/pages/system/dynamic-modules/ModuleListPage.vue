@@ -20,6 +20,7 @@ import ShowCodesToggle from 'src/presentation/dynamic/designer/ShowCodesToggle.v
 import { dynamicApi, type ModuleSummary } from 'src/services/api/dynamic-api';
 import RowActionMenu from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import type { ApiError } from 'src/services/api/http';
@@ -85,13 +86,15 @@ async function onFile(ev: Event) {
     Notify.create({ type: 'negative', message: tooBig });
     return;
   }
+  const here = dialogs.mark();
   const text = await file.text();
   input.value = '';
+  if (!here()) return;
   importTemplate.mutate(text, {
     onSuccess: (tpl) => Notify.create({ type: 'positive', message: t('designer.template.importDone', { name: resolveI18n(tpl.name, locale.value) }) }),
     onError: (e) => {
       const err = e as unknown as ApiError;
-      if (err.errors?.template?.length) importErrors.value = err.errors.template;
+      if (err.errors?.template?.length && here()) importErrors.value = err.errors.template;
       else notifyFail(e);
     },
   });
@@ -129,7 +132,8 @@ function openDialog() {
   dialog.value = true;
 }
 async function submit() {
-  if (!(await nameInput.value?.validate())) return;
+  const here = dialogs.mark();
+  if (!(await nameInput.value?.validate()) || !here()) return;
   error.value = null;
   hostError.value = form.value.kind === 'extension' && !form.value.hostEntityKey;
   if (hostError.value) return;
@@ -137,6 +141,7 @@ async function submit() {
   const duplicate = duplicateModuleName(modules.data.value ?? [], form.value.name, locale.value);
   create.mutate(undefined, {
     onSuccess: () => {
+      if (!here()) return;
       dialog.value = false;
       if (duplicate) warnDuplicateName(duplicate);
       router.push(`/system/dynamic-modules/${form.value.key}`);
@@ -144,6 +149,15 @@ async function submit() {
     onError: (e) => { error.value = e as unknown as ApiError; notifyFail(e, ['Key', 'Name', 'HostEntityKey', 'Section']); },
   });
 }
+
+const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
+  templateDialog.value = false;
+  importErrors.value = [];
+  dialog.value = false;
+  form.value = emptyForm();
+  error.value = null;
+  hostError.value = false;
+});
 </script>
 
 <template>

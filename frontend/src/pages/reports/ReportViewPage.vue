@@ -6,12 +6,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useCopyReport, useDeleteReport, useReport, useRunReport, useSourceCatalog } from 'src/application/dynamic/queries/reports-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { NO_RUN_FILTER, type ReportFilter, type ReportRunFilter, type StatementDrill } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { saveBlob } from 'src/services/file/save-blob';
-import { useSameSession } from 'src/stores/session-notices';
+import { useSameSession, useSessionNotify } from 'src/stores/session-notices';
 import TaskDialog from 'src/presentation/dynamic/tasks/TaskDialog.vue';
 import DrillDialog from 'src/presentation/reports/DrillDialog.vue';
 import ReportFilterBar from 'src/presentation/reports/ReportFilterBar.vue';
@@ -26,7 +27,7 @@ const id = computed(() => Number(route.params.id));
 const report = useReport(id);
 // 暫時篩選（期間、部門）只存頁面狀態，不進網址、不存檔；換報表就重置（看板設計 §8.2）
 const runFilter = ref<ReportRunFilter>({ ...NO_RUN_FILTER });
-watch(id, () => { runFilter.value = { ...NO_RUN_FILTER }; closeDrill(); openTaskId.value = null; });
+watch(id, () => { runFilter.value = { ...NO_RUN_FILTER }; });
 const run = useRunReport(id, locale, runFilter);
 const forbidden = computed(() => isForbidden(report.error.value));
 const notFound = computed(() => (report.error.value as ApiError | null)?.status === 404);
@@ -69,16 +70,20 @@ function setOpenTask(v: number | null) {
 const shareOpen = ref(false);
 
 const sameSession = useSameSession();
+const notifyKept = useSessionNotify();
 const exporting = ref(false);
 const exportError = ref('');
 async function exportXlsx() {
+  const here = dialogs.mark();
   exporting.value = true;
   exportError.value = '';
   try {
     const { blob, fileName } = await dynamicApi.exportReport(id.value, locale.value, runFilter.value);
     if (sameSession()) saveBlob(blob, fileName); // 上一次登入取得的檔案不下載（#628）；同一次登入內離開頁面照樣下載
   } catch (e) {
-    exportError.value = isForbidden(e) ? t('reports.exportForbidden') : t('reports.exportFailed');
+    const message = isForbidden(e) ? t('reports.exportForbidden') : t('reports.exportFailed');
+    if (here()) exportError.value = message;
+    else notifyKept({ type: 'negative', message });
   } finally {
     exporting.value = false;
   }
@@ -89,9 +94,14 @@ const copy = useCopyReport();
 const copyError = ref('');
 function saveAsCopy() {
   copyError.value = '';
+  const here = dialogs.mark();
   copy.mutate(id.value, {
-    onSuccess: (d) => { void router.push(`/reports/${d.id}`); },
-    onError: (e) => { copyError.value = [400, 403].includes((e as unknown as ApiError).status) ? t('reports.copyUnseeable') : t('reports.saveFailed'); },
+    onSuccess: (d) => { if (here()) void router.push(`/reports/${d.id}`); },
+    onError: (e) => {
+      const message = [400, 403].includes((e as unknown as ApiError).status) ? t('reports.copyUnseeable') : t('reports.saveFailed');
+      if (here()) copyError.value = message;
+      else notifyKept({ type: 'negative', message });
+    },
   });
 }
 
@@ -100,11 +110,25 @@ const remove = useDeleteReport();
 const deleteError = ref('');
 function doDelete() {
   deleteError.value = '';
+  const here = dialogs.mark();
   remove.mutate(id.value, {
-    onSuccess: () => { confirmDelete.value = false; void router.push('/reports'); },
-    onError: () => { deleteError.value = t('reports.saveFailed'); },
+    onSuccess: () => { if (here()) { confirmDelete.value = false; void router.push('/reports'); } },
+    onError: () => {
+      if (here()) deleteError.value = t('reports.saveFailed');
+      else notifyKept({ type: 'negative', message: t('reports.saveFailed') });
+    },
   });
 }
+
+const dialogs = useDialogScope({ denied: () => forbidden.value, target: () => id.value }, () => {
+  shareOpen.value = false;
+  confirmDelete.value = false;
+  deleteError.value = '';
+  copyError.value = '';
+  exportError.value = '';
+  closeDrill();
+  openTaskId.value = null;
+});
 </script>
 
 <template>

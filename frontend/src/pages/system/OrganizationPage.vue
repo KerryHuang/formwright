@@ -4,6 +4,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDepartments, useOrganizationPeople } from 'src/application/dynamic/queries/organization-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import DepartmentDetail from 'src/presentation/organization/DepartmentDetail.vue';
 import DepartmentTree from 'src/presentation/organization/DepartmentTree.vue';
 
@@ -23,6 +24,7 @@ const current = computed(() => (typeof editing.value === 'number' ? list.value.f
 const newParentId = computed(() => (editing.value !== null && typeof editing.value === 'object' ? editing.value.parentId : null));
 const open = computed(() => editing.value !== null && (typeof editing.value === 'object' || current.value !== null));
 const managerName = (userId: string) => users.data.value?.find((u) => u.userId === userId)?.displayName ?? userId;
+useDialogScope({ denied: () => forbidden.value }, () => { editing.value = null; });
 </script>
 
 <template>

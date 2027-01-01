@@ -5,6 +5,7 @@ import * as quasar from 'quasar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { queryClientOf } from 'src/test-utils/query-client-of';
 import type { LocaleAdminEntry } from 'src/domain/dynamic/locale-pack-types';
 import { HttpFail, HttpRaw, mockHttp, type Call } from 'src/test-utils/mock-http';
 import LocaleTemplateExportDialog from './LocaleTemplateExportDialog.vue';
@@ -354,5 +355,39 @@ describe('LocaleTemplateExportDialog 設計資料與格式（i4e）', () => {
     expect(isDisabled(q('export-download'))).toBe(false);
     await download();
     expect(templateCalls()[0]!.params).toMatchObject({ scopes: ['designData'] });
+  });
+});
+
+describe('#634：範圍名單被拒', () => {
+  it('先前選的積木包收掉、設計資料取消勾選，不會變成匯出全部；再勾仍被拒就不能下載', async () => {
+    let denied = false;
+    const w = await mountDialog(LOCALES[2]!, { reply: (c) => (denied && c.url === '/i18n/design-scopes' ? new HttpFail(403, {}) : undefined) });
+    q('export-scope-design')!.click();
+    await tick();
+    w.findAllComponents(quasar.QSelect)[2]!.vm.$emit('update:modelValue', 'crm');
+    await tick();
+    expect(document.body.textContent).toContain('客戶關係');
+    denied = true;
+    await queryClientOf(w).refetchQueries();
+    await tick();
+    expect(document.body.textContent).not.toContain('客戶關係');
+    expect(q('export-design-app')).toBeNull();
+    await download();
+    expect(templateCalls()).toHaveLength(1);
+    expect(templateCalls()[0]!.params).toMatchObject({ scopes: ['ui', 'server'] });
+    await w.setProps({ modelValue: false });
+    await w.setProps({ modelValue: true });
+    await tick();
+    q('export-scope-design')!.click();
+    await tick();
+    expect(q('export-design-denied')).not.toBeNull();
+    expect(isDisabled(q('export-download'))).toBe(true);
+    denied = false;
+    q('export-scope-design')!.click();
+    await tick();
+    q('export-scope-design')!.click();
+    await tick();
+    expect(q('export-design-app')).not.toBeNull();
+    expect(isDisabled(q('export-download'))).toBe(false);
   });
 });

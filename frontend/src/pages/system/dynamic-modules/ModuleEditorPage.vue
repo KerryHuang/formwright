@@ -36,6 +36,7 @@ import WorkflowTab from 'src/presentation/dynamic/workflow/WorkflowTab.vue';
 import { dynamicApi, type ModulePatch, type ExportNameFillGroup } from 'src/services/api/dynamic-api';
 import RowActionMenu, { type RowAction } from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -243,7 +244,6 @@ async function submitBlock() {
   if (sendingBlock.value === seq) sendingBlock.value = 0;
 }
 // 對話框開著就換到另一個模組：收掉，不讓它存到、刪到別的模組上
-watch(moduleKey, () => { blockDialog.value = false; deleteDialog.value = false; });
 
 // ---- fields ----
 const typeLabel = (f: DesignerField) => t(`designer.types.${f.type}`);
@@ -277,6 +277,15 @@ function rowActions(f: DesignerField, i: number): RowAction[] {
 
 const fieldDialog = ref(false);
 const editingFieldId = ref<number | null>(null);
+// 換模組而元件沿用，或這個模組的設計被拒：上一個畫面開著的對話框都收掉（#634）
+useDialogScope({ denied: () => forbidden.value, target: () => moduleKey.value }, () => {
+  blockDialog.value = false;
+  deleteDialog.value = false;
+  deleteTarget.value = null;
+  fieldDialog.value = false;
+  editingFieldId.value = null;
+  nameFills.value = [];
+});
 const editingField = computed(() => block.value?.fields.find((f) => f.id === editingFieldId.value));
 function openField(f?: DesignerField) {
   editingFieldId.value = f?.id ?? null;
@@ -597,7 +606,7 @@ function saveSection() {
             </div>
           </div>
           <SubjectSettings
-            v-if="!mod.detailOf" :module-key="mod.key" :blocks="mod.blocks" :person-field-id="mod.subjectPersonFieldId"
+            v-if="!mod.detailOf" :key="mod.key" :module-key="mod.key" :blocks="mod.blocks" :person-field-id="mod.subjectPersonFieldId"
             :department-field-id="mod.subjectDepartmentFieldId" :can-edit="!!useMeData?.permissionAdmin"
           />
           <div v-if="mod.copy?.enabled" class="q-mt-md text-caption text-muted" style="overflow-wrap: anywhere" data-testid="module-copy-setting">
@@ -621,7 +630,7 @@ function saveSection() {
         <q-tab name="preview" :label="t('designer.preview.tab')" data-testid="tab-preview" />
       </q-tabs>
       <div class="text-caption text-muted q-mt-xs q-mb-sm" data-testid="tab-purpose">{{ t(`designer.tabPurpose.${tab}`) }}</div>
-      <q-tab-panels v-model="tab" animated keep-alive>
+      <q-tab-panels :key="moduleKey" v-model="tab" animated keep-alive>
         <q-tab-panel name="fields" class="q-pa-none">
         <div class="row q-col-gutter-md">
           <div class="col-12 col-md-4">

@@ -6,6 +6,7 @@ import { useMailOutbox } from 'src/application/dynamic/queries/account-security-
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import type { MailOutboxItem } from 'src/domain/dynamic/types';
 import { formatTime } from 'src/domain/ops/ops-format';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 // 帳號信寄送紀錄（帳號安全設計 §6.6、§12）：新到舊、每頁 50 筆；Demo 站是收件匣，可以看整封信
 const { t, te } = useI18n();
@@ -29,6 +30,7 @@ const columns = computed<QTableColumn<MailOutboxItem>[]>(() => [
 ]);
 
 const viewing = ref<MailOutboxItem | null>(null);
+useDialogScope({ denied: () => outbox.forbidden.value }, () => { viewing.value = null; });
 </script>
 
 <template>

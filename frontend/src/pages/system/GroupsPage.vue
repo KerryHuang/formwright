@@ -6,6 +6,7 @@ import {
   useAdminGroups, useAdminUsers, useCreateGroup, useDeleteGroup, useGroupImpact, useRenameGroup, useSetGroupMembers, useSetGroupSystemPrivileges,
 } from 'src/application/dynamic/queries/admin-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import {
   copySystemPrivileges, designerActions, noSystemPrivileges, sameSystemPrivileges, systemPrivilegeTags,
@@ -14,10 +15,12 @@ import type { AdminGroup, BlockingOption, SystemPrivileges } from 'src/domain/dy
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import SystemPrivilegesEditor from 'src/presentation/dynamic/permissions/SystemPrivilegesEditor.vue';
 import type { ApiError } from 'src/services/api/http';
+import { useSessionNotify } from 'src/stores/session-notices';
 import { joinList } from 'src/i18n/translate';
 
 const { t, locale } = useI18n();
 const $q = useQuasar();
+const notifyKept = useSessionNotify();
 const groups = useAdminGroups();
 const users = useAdminUsers();
 const forbidden = groups.forbidden;
@@ -72,20 +75,24 @@ function openEditor(g?: AdminGroup) {
 function save() {
   formError.value = '';
   const g = editing.value;
-  const done = () => { dialog.value = false; $q.notify({ type: 'positive', message: t('groups.saved') }); };
-  const fail = (e: unknown) => { formError.value = errorText(e); };
+  const here = dialogs.mark();
+  const done = () => { if (here()) dialog.value = false; $q.notify({ type: 'positive', message: t('groups.saved') }); };
+  const showError = (message: string) => { if (here()) formError.value = message; else notifyKept({ type: 'negative', message }); };
+  const fail = (e: unknown) => showError(errorText(e));
   if (!g) { create.mutate({ name: name.value, locale: locale.value }, { onSuccess: done, onError: fail }); return; }
   // 系統權限最後送；失敗時名稱與成員已存，提示只有系統權限沒存
   const sent = copySystemPrivileges(privileges.value);
   const savePrivileges = () => {
+    if (!here()) { showError(t('groups.saveFailed')); return; }   // 送出途中權限被收回：對話框已收掉，不再接著送
     if (sameSystemPrivileges(sent, savedPrivileges.value)) { done(); return; }
     setPrivileges.mutate({ id: g.id, body: sent }, {
       onSuccess: () => { savedPrivileges.value = sent; done(); },
-      onError: (e) => { formError.value = t('systemPrivileges.partialSaved', { reason: errorText(e) }); },
+      onError: (e) => showError(t('systemPrivileges.partialSaved', { reason: errorText(e) })),
     });
   };
   // 名稱先存；成員是另一個呼叫，名稱出錯時對話框保持開啟
   const saveMembers = () => {
+    if (!here()) { showError(t('groups.saveFailed')); return; }
     const saved = savedMembers.value;
     const unchanged = selected.value.length === saved.length && selected.value.every((id) => saved.includes(id));
     if (unchanged) { savePrivileges(); return; }
@@ -123,15 +130,27 @@ function openDelete(g: AdminGroup) {
   deleteError.value = '';
 }
 function confirmDelete() {
-  remove.mutate(deleteTarget.value!.id, {
-    onSuccess: () => { deleteTarget.value = null; $q.notify({ type: 'positive', message: t('groups.saved') }); },
+  if (!deleteTarget.value) return;
+  const here = dialogs.mark();
+  remove.mutate(deleteTarget.value.id, {
+    onSuccess: () => { if (here()) deleteTarget.value = null; $q.notify({ type: 'positive', message: t('groups.saved') }); },
     onError: (e) => {
       const err = e as unknown as ApiError;
+      if (!here()) { notifyKept({ type: 'negative', message: errorText(e) }); return; }
       if (err.blockingOptions) conflictOptions.value = err.blockingOptions;
       else deleteError.value = errorText(e);
     },
   });
 }
+
+const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
+  dialog.value = false;
+  editing.value = null;
+  deleteTarget.value = null;
+  conflictOptions.value = null;
+});
+// 使用者名單被拒：成員那一區收起來，還沒送出的勾選也不算；名稱與系統權限照常能改
+useDialogScope({ denied: () => users.forbidden.value }, () => { selected.value = [...savedMembers.value]; });
 </script>
 
 <template>
@@ -196,8 +215,8 @@ function confirmDelete() {
               <q-input v-model="name" :label="t('groups.name')" dense outlined data-testid="group-name" @keyup.enter="save" />
             </div>
             <template v-if="editing">
-              <div class="col-12 text-subtitle2">{{ t('groups.members') }}</div>
-              <div class="col-12 row q-col-gutter-sm" style="max-height: 50vh; overflow: auto">
+              <div v-if="!users.forbidden.value" class="col-12 text-subtitle2">{{ t('groups.members') }}</div>
+              <div v-if="!users.forbidden.value" class="col-12 row q-col-gutter-sm" style="max-height: 50vh; overflow: auto">
                 <div v-for="u in memberOptions" :key="u.userId" class="col-12 col-sm-6">
                   <q-checkbox
                     v-model="selected" :val="u.userId" dense :data-testid="`member-${u.userId}`"

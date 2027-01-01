@@ -3,6 +3,7 @@ import { Dialog, Notify, useQuasar } from 'quasar';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
+import { useDialogScope, useOpenedDialog } from 'src/components/framework/useDialogScope';
 import { useAuthOptions } from 'src/application/dynamic/queries/auth-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useSaveSystemPolicy, useSystemPolicies } from 'src/application/dynamic/queries/policies-queries';
@@ -72,9 +73,12 @@ const vertical = computed(() => $q.screen.gt.sm);
 const group = computed(() => groups.value.find((g) => g.category === route.query.category) ?? groups.value[0]);
 const saving = ref(false);
 
+const asking = useOpenedDialog();
+// 收掉確認框等於按取消：後面的項目不會送出
+useDialogScope({ denied: () => policies.forbidden.value }, asking.hide);
 function ask(message: string, ok: string): Promise<boolean> {
   return new Promise((resolve) => {
-    Dialog.create({ message, cancel: true, persistent: true, ok: { label: ok } })
+    asking.track(Dialog.create({ message, cancel: true, persistent: true, ok: { label: ok } }))
       .onOk(() => resolve(true))
       .onCancel(() => resolve(false));
   });
@@ -145,7 +149,7 @@ async function saveCategory(items: SystemPolicy[]) {
 
 <template>
   <q-page padding>
-    <ForbiddenNotice v-if="me.data.value && !me.data.value.isSystemAdmin" />
+    <ForbiddenNotice v-if="(me.data.value && !me.data.value.isSystemAdmin) || policies.forbidden.value" />
     <template v-else-if="policies.data.value">
       <div class="text-h6 q-mb-xs">{{ t('policies.title') }}</div>
       <div class="text-muted q-mb-md">{{ t('policies.hint') }}</div>

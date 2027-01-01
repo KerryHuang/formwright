@@ -4,11 +4,13 @@ import { useQueries } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDeniedKey } from 'src/application/dynamic/queries/denied-queries';
 import { useDeleteLedgerMutation, useLedgerQuery, useSaveLedgerMutation } from 'src/application/dynamic/queries/ledger-queries';
 import { useDesignerMutation, useModules } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useWorkflowQuery } from 'src/application/dynamic/queries/workflow-queries';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import LedgerPolicies from './LedgerPolicies.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -20,7 +22,7 @@ import { installedLocales } from 'src/i18n/locale-settings';
 import { ensureLocaleMessages } from 'src/i18n/ui-messages';
 import { errorFor, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
 
 const props = defineProps<{ module: ModuleDetail }>();
 const composer = useI18n({ useScope: 'global' });
@@ -59,10 +61,11 @@ const patch = (p: Partial<LedgerDraft>) => { draft.value = { ...draft.value, ...
 
 // ---- field options: this module's fields, and the number fields of its detail modules ----
 const detailKeys = computed(() => (modules.data.value ?? []).filter((m) => m.detailOf === props.module.key && m.status === 'Active').map((m) => m.key));
+const isDenied = useDeniedKey();
 const detailQueries = useQueries({
   queries: computed(() => detailKeys.value.map((k) => ({ queryKey: ['module', k], queryFn: () => dynamicApi.getModule(k), retry: false }))),
 });
-const details = computed(() => detailQueries.value.map((q) => q.data).filter((m): m is ModuleDetail => !!m));
+const details = computed(() => detailQueries.value.map((q, i) => (isDenied(['module', detailKeys.value[i]]) ? undefined : q.data)).filter((m): m is ModuleDetail => !!m));
 const ownFields = computed(() => props.module.blocks.flatMap((b) => b.fields));
 /** A swap pair lives in one module, so fields are grouped by the module that owns them. */
 const groups = computed(() => [
@@ -121,6 +124,8 @@ function fail(e: unknown) {
   errors.value = err;
   if (!Object.keys(err.errors ?? {}).length) notifyError(err, t('designer.saveFailed'));
 }
+// 設定被拒就收掉，恢復後不再自己打開（#634）
+const dialogs = useDialogScope({ denied: () => isForbidden(ledger.error.value) }, () => { confirming.value = false; });
 function submit(confirmFreeze = false) {
   errors.value = null;
   if (!draft.value.enabled) {
@@ -129,6 +134,7 @@ function submit(confirmFreeze = false) {
   }
   const b = buildLedgerBody(draft.value, confirmFreeze);
   if (!b) return;
+  const here = dialogs.mark();
   save.mutate(b, {
     onSuccess: () => { confirming.value = false; $q.notify({ type: 'positive', message: t('ledger.saved') }); },
     onError: (e) => {
@@ -136,7 +142,7 @@ function submit(confirmFreeze = false) {
       // the first time a module with records becomes a ledger, the server says how many get frozen and waits for a yes
       if (err.code === 'ledgerFreezeConfirm' && !confirmFreeze) {
         confirmCount.value = typeof err.params?.count === 'number' ? err.params.count : null;
-        confirming.value = true;
+        confirming.value = here();
       } else {
         confirming.value = false;
         fail(e);
