@@ -70,8 +70,8 @@ public sealed class StructureStage(
         var graph = edges.ToDictionary(kv => kv.Key, kv => (IReadOnlyCollection<long>)kv.Value);
         if (StructureGraph.FindCycle(graph, output) is { } cycle)
         {
-            var names = new List<string>();
-            foreach (var node in cycle) names.Add((await gate.FindForMessageAsync(node, ct))?.Title is { Length: > 0 } title ? title : messages.Get(locale.Current, MessageText.ReferenceOtherRecords));
+            var seen = await gate.FindManyForMessageAsync(cycle.ToHashSet(), ct);
+            var names = cycle.Select(node => seen.GetValueOrDefault(node)?.Title is { Length: > 0 } title ? title : messages.Get(locale.Current, MessageText.ReferenceOtherRecords));
             return ServiceResult.Conflict(MessageRef.Of(MessageText.StructureCycle, string.Join(" → ", names)), MessageText.StructureCycle);
         }
         if (StructureGraph.Up(graph, output) + StructureGraph.Down(graph, output) > StructureGraph.MaxDepth)

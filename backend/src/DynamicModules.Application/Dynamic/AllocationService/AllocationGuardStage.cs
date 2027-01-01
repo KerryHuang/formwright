@@ -54,16 +54,16 @@ public sealed class AllocationGuardStage(
                 }
                 if (groups.Count == 0) continue;
                 if (!flushed) { await uow.CommitAsync(ct); flushed = true; }
-                var lacking = new List<string>();
+                var lacking = new List<(List<string?> Dims, decimal Qty)>();
                 foreach (var dims in groups.Values)
                 {
                     decimal? available;
                     try { available = await availability.AvailableAsync(setup, dims, ct); }
                     catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
-                    if (available is < 0) lacking.Add(await DescribeAsync(setup, dims, -available.Value, ct));
+                    if (available is < 0) lacking.Add((dims, -available.Value));
                 }
                 if (lacking.Count == 0) continue;
-                var text = string.Join(Text(MessageText.ListSeparator), lacking);
+                var text = string.Join(Text(MessageText.ListSeparator), await DescribeAsync(setup, lacking, ct));
                 if (setups.Any(x => x.Def.Guard.Severity == LedgerGuard.Block)) blocked.Add(text);
                 else warnings.Add(new WriteWarning(WriteWarnings.AllocationPrefix + setups[0].Allocation.Key, Text(MessageText.AllocationGuardWarning, text)));
             }
@@ -77,20 +77,23 @@ public sealed class AllocationGuardStage(
 
     /// <summary>
     /// 「第一維度（其餘維度） 數量 單位」：維度用記錄標題，單位取第一個維度記錄上的單位參照。
-    /// 守衛照真實值擋；操作者看不到的維度只說「其他記錄」，看不到單位就不帶單位（vg1 U4）。
+    /// 守衛照真實值擋；操作者看不到的維度只說「其他記錄」，看不到單位就不帶單位（vg1 U4）。標題一批查，不逐組查。
     /// </summary>
-    private async Task<string> DescribeAsync(AllocationSetup setup, List<string?> dims, decimal qty, CancellationToken ct)
+    private async Task<List<string>> DescribeAsync(AllocationSetup setup, IReadOnlyList<(List<string?> Dims, decimal Qty)> lacking, CancellationToken ct)
     {
-        var ids = dims.Where(d => d is not null).Select(d => long.Parse(d!, CultureInfo.InvariantCulture)).ToList();
-        var seen = new List<VisibleRecord?>();
-        foreach (var id in ids) seen.Add(await gate.FindForMessageAsync(id, ct));
-        var titles = seen.Select(r => r?.Title is { Length: > 0 } title ? title : Text(MessageText.ReferenceOtherRecords)).ToList();
-        var where = titles.Count == 1 ? titles[0] : Text(MessageText.AllocationWithin, titles[0], string.Join(Text(MessageText.ListSeparator), titles.Skip(1)));
-        var unit = "";
-        if (setup.BalanceDef.UnitFieldId is { } unitField && seen[0] is { } first
-            && EffectApplier.ReferenceId(first.VisibleValues.GetValueOrDefault($"f_{unitField}")) is { } unitId)
-            unit = (await gate.FindForMessageAsync(unitId, ct))?.Title ?? "";
-        return Text(MessageText.AllocationQuantity, where, (qty.ToString("0.############", CultureInfo.InvariantCulture) + " " + unit).Trim());
+        var groups = lacking.Select(l => (Ids: l.Dims.Where(d => d is not null).Select(d => long.Parse(d!, CultureInfo.InvariantCulture)).ToList(), l.Qty)).ToList();
+        var seen = await gate.FindManyForMessageAsync(groups.SelectMany(g => g.Ids).ToHashSet(), ct);
+        long? UnitOf(long id) => setup.BalanceDef.UnitFieldId is { } unitField && seen.GetValueOrDefault(id) is { } first
+            ? EffectApplier.ReferenceId(first.VisibleValues.GetValueOrDefault($"f_{unitField}")) : null;
+        var unitIds = groups.Select(g => UnitOf(g.Ids[0])).OfType<long>().ToHashSet();
+        var units = unitIds.Count == 0 ? new Dictionary<long, VisibleRecord>() : await gate.FindManyForMessageAsync(unitIds, ct);
+        return groups.Select(g =>
+        {
+            var titles = g.Ids.Select(id => seen.GetValueOrDefault(id)?.Title is { Length: > 0 } title ? title : Text(MessageText.ReferenceOtherRecords)).ToList();
+            var where = titles.Count == 1 ? titles[0] : Text(MessageText.AllocationWithin, titles[0], string.Join(Text(MessageText.ListSeparator), titles.Skip(1)));
+            var unit = UnitOf(g.Ids[0]) is { } unitId ? units.GetValueOrDefault(unitId)?.Title ?? "" : "";
+            return Text(MessageText.AllocationQuantity, where, (g.Qty.ToString("0.############", CultureInfo.InvariantCulture) + " " + unit).Trim());
+        }).ToList();
     }
 
     private string Text(string key, params object[] args) => messages.Get(requestLocale.Current, key, args);

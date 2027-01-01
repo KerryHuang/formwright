@@ -280,13 +280,17 @@ public sealed class VisibilityTitleTests : PartnerEventTestKit
             if (path == "report-export")
             {
                 using var book = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await res.Content.ReadAsByteArrayAsync()));
-                book.Worksheets.SelectMany(w => w.CellsUsed()).Select(c => c.GetString()).Where(t => t.Contains("單位")).Distinct().Should().HaveCount(n);
+                // 每個單位一列（標題列、合計列沒有單位名稱），集合要和建的資料一致
+                book.Worksheets.SelectMany(w => w.RowsUsed()).Select(r => string.Join('|', r.CellsUsed().Select(c => c.GetString())))
+                    .Where(t => t.Contains("單位")).Select(t => t.Split('|').Single(c => c.Contains("單位"))).Should().BeEquivalentTo(Units(await KeyAsync(L.Thing, "baseMeasure")));
                 return;
             }
             var text = await res.Content.ReadAsStringAsync();
             if (path == "csv")
             {
-                System.Text.RegularExpressions.Regex.Matches(text, "[少多]單位[一\\d]+").Select(m => m.Value).Distinct().Should().HaveCount(n);
+                var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1).ToList();
+                lines.Should().HaveCount(n, "資料列數，不含標題列");
+                lines.Select(l => System.Text.RegularExpressions.Regex.Matches(l, "[少多]單位[一\\d]+").Single().Value).Should().BeEquivalentTo(Units(await KeyAsync(L.Thing, "baseMeasure")));
                 return;
             }
             var body = JsonDocument.Parse(text).RootElement;
@@ -306,6 +310,21 @@ public sealed class VisibilityTitleTests : PartnerEventTestKit
                 _ => Str(i, "title"),
             }).ToList();
             seen.Should().NotContainNulls().And.OnlyHaveUniqueItems();
+        }
+
+        // 品項指到的單位標題，每個品項各指一個不同的
+        List<string> Units(string key)
+        {
+            List<string> titles = [];
+            VisibilityTestKit.Db(App, db =>
+            {
+                var (things, units) = (db.Set<Module>().Single(m => m.Key == L.Thing).Id, db.Set<Module>().Single(m => m.Key == L.Measure).Id);
+                var names = db.Set<Record>().Where(r => r.ModuleId == units).ToDictionary(r => r.Id, r => r.Title);
+                titles = db.Set<Record>().Where(r => r.ModuleId == things && !r.DeleteFlag).AsEnumerable()
+                    .Select(r => names[JsonDocument.Parse(r.ValuesJson).RootElement.GetProperty(key).GetInt64()]).ToList();
+            });
+            titles.Should().OnlyHaveUniqueItems();
+            return titles;
         }
 
         async Task<long> ReportAsync(string name)
@@ -402,5 +421,71 @@ public sealed class VisibilityTitleTests : PartnerEventTestKit
         VisibilityTestKit.OwnedBy(App, "admin", things[^1]);
         var unitId = Rows(L.Thing).Single(r => r.Id == things[0]).Values.GetProperty(key).GetInt64();
         (await SendAsync(unitId)).IsForbidden.Should().BeTrue("有一筆看不到就整次拒絕");
+    }
+
+    /// <summary>
+    /// 直接量揭露判斷本身：表頭、明細、子表來源，同一欄位多筆、同一筆不同欄位，查詢次數只看有幾個來源模組，不隨筆數成長；
+    /// 空集合不查；最後一筆看不到就整批不成立，其餘照樣列得出來。
+    /// </summary>
+    [Theory]
+    [InlineData(L.Thing, 1)]
+    [InlineData(L.ThingAlt, 1)]
+    [InlineData(L.Line, 2)]
+    public async Task U4R3_Delete_source_disclosure_queries_do_not_grow_with_rows(string source, int fieldsPerRow)
+    {
+        await SetupAsync();
+        foreach (var module in new[] { L.Thing, L.Doc }) OwnOnly(module);
+        var (thing, unit) = await ThingAsync("品項", "單位一0");
+        var (_, other) = await ThingAsync("別的品項", "單位二0");   // 基本單位不能同時是自己的替代單位
+        // 各建 41 列；明細全掛在同一張表頭下
+        List<long> rows = [];
+        if (source == L.Thing)
+            for (var i = 0; i < 41; i++) rows.Add((await ThingAsync($"品項{i}", $"單位{i}")).Item1);
+        else
+        {
+            var lines = Enumerable.Range(0, 41).Select(_ => source == L.Line
+                ? new Dictionary<string, object?> { ["thing"] = thing, ["measure"] = unit, ["qty"] = 1 }
+                : new Dictionary<string, object?> { ["measure"] = unit, ["factor"] = 2, ["active"] = false }).ToList();
+            var head = source == L.Line ? await CreateAsync(L.Doc, new() { ["no"] = "D1" }, new() { [source] = lines })
+                : await CreateAsync(L.Thing, new() { ["name"] = "多單位", ["baseMeasure"] = other }, new() { [source] = lines });
+            VisibilityTestKit.OwnedBy(App, Reader, head);
+            rows = (await RecordAsync(head)).GetProperty("details").GetProperty(source).EnumerateArray().Select(r => r.GetProperty("id").GetInt64()).ToList();
+        }
+        VisibilityTestKit.OwnedBy(App, Reader, [.. rows]);
+        List<(Record, Field)> all = [];
+        VisibilityTestKit.Db(App, db =>
+        {
+            var module = db.Set<Module>().Single(m => m.Key == source).Id;
+            var fields = db.Set<Field>().Where(f => f.ModuleId == module).AsEnumerable()
+                .Where(f => f.Config.RefTarget is not null && f.Config.Relation != ReferenceRelation.Detail).OrderBy(f => f.Id).Take(fieldsPerRow).ToList();
+            fields.Should().HaveCount(fieldsPerRow);
+            var found = db.Set<Record>().Where(r => rows.Contains(r.Id)).OrderBy(r => r.Id).ToList();
+            all = found.SelectMany(r => fields.Select(f => (r, f))).ToList();
+        });
+
+        async Task<(int Queries, int Visible, bool All)> AskAsync(int n)
+        {
+            using var acting = DynamicModules.Application.Common.Acting.ActingScope.Begin(Reader);
+            using var services = App.Services.CreateScope();
+            var disclosure = services.ServiceProvider.GetRequiredService<DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord.DeleteSourceDisclosure>();
+            var batch = all.Take(n * fieldsPerRow).ToList();
+            _count.Take();
+            var ok = await disclosure.AllVisibleAsync(batch, default);
+            var queries = _count.Take();
+            return (queries, (await disclosure.VisibleAsync(batch, default)).Count, ok);
+        }
+
+        await AskAsync(1);   // 排除第一次載入
+        var (few, many) = (await AskAsync(2), await AskAsync(40));
+        _output.WriteLine($"揭露判斷 {source} 2 筆 {few.Queries}、40 筆 {many.Queries}");
+        few.Queries.Should().BePositive("計數器要攔得到這裡的查詢");
+        many.Queries.Should().Be(few.Queries);
+        (few.Visible, few.All, many.Visible, many.All).Should().Be((2 * fieldsPerRow, true, 40 * fieldsPerRow, true));
+        (await AskAsync(0)).Should().Be((0, 0, true));
+
+        VisibilityTestKit.OwnedBy(App, "admin", rows.Order().Last());
+        var last = await AskAsync(41);
+        last.All.Should().BeFalse("最後一筆看不到");
+        last.Visible.Should().Be(40 * fieldsPerRow);
     }
 }

@@ -140,27 +140,35 @@ public class VisibilityArchitectureTests
     [Fact]
     public void VG01_計算型停止點的守衛抓得到回傳字串_值_回應與修改錯誤字典() =>
         Assert.Equal(
-            ["ErrorsAsync", "Label", "RawValueAsync", "ResponseAsync", "Tuple"],
+            ["ErrorsAsync", "InternalErrorsAsync", "InternalLabel", "Label", "ProtectedLabel", "RawValueAsync", "ResponseAsync", "Tuple"],
             SpeaksOut(typeof(TalkingCalculator)).Select(x => x.Split('.')[1]).Order(StringComparer.Ordinal));
 
     private sealed record Answer(long Id, IReadOnlyList<string> Lines);
 
-    private sealed class TalkingCalculator
+    private class TalkingCalculator
     {
         public string Label(long id) => id.ToString();
         public Task<(int Scale, string Name)?> Tuple() => Task.FromResult<(int, string)?>(null);
         public Task<IReadOnlyList<Answer>> ResponseAsync() => Task.FromResult<IReadOnlyList<Answer>>([]);
         public Task<System.Text.Json.JsonElement?> RawValueAsync() => Task.FromResult<System.Text.Json.JsonElement?>(null);
         public Task ErrorsAsync(Dictionary<string, string[]> errors) => Task.CompletedTask;
+        // 同一個組件裡都呼叫得到，所以 internal 也算
+        internal string InternalLabel(long id) => id.ToString();
+        internal Task InternalErrorsAsync(Dictionary<string, string[]> errors) => Task.CompletedTask;
+        protected internal string ProtectedLabel(long id) => id.ToString();
         // 以下是合法的計算
         public Task<Dictionary<string, int>?> ScalesAsync(IReadOnlyDictionary<string, string[]> row) => Task.FromResult<Dictionary<string, int>?>(null);
-        public Task<(int Scale, long? SourceId)?> ResolveAsync() => Task.FromResult<(int, long?)?>(null);
+        public Task<(int Scale, IReadOnlyList<long> Path)?> ResolveAsync() => Task.FromResult<(int, IReadOnlyList<long>)?>(null);
         public Task<bool> AllowsAsync(string key) => Task.FromResult(key.Length > 0);
         public static string Format(int scale) => scale.ToString();
+        internal Task<(int Scale, long? SourceId)?> InternalResolveAsync() => Task.FromResult<(int, long?)?>(null);
+        private string OwnUse(long id) => id.ToString();
+        public int Used => OwnUse(1).Length;
     }
 
     private static IEnumerable<string> SpeaksOut(Type type) =>
-        type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+        type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(m => m.IsPublic || m.IsAssembly || m.IsFamilyOrAssembly)
             .Where(m => CarriesText(m.ReturnType, []) || m.GetParameters().Any(p => p.ParameterType.IsByRef || IsMutableDictionary(p.ParameterType)))
             .Select(m => $"{type.Name}.{m.Name}");
 

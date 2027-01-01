@@ -26,10 +26,7 @@ public partial class EffectApplier
         var (lines, failure) = await PlanCreateAsync(run, fx, setup.Allocation, ct);
         if (failure is not null) return failure;
         var reject = fx.OnShort == EventEffect.OnShortReject;
-        var shortages = new List<MessageRef>();
-        // 不足照真實值擋；來源單的標題要操作者看得到才帶（vg1 U4）
-        object title = (await Common.Visibility.RecordGateMessages.FindForMessageAsync(gate, run.SourceRecordId, ct))?.Title is { Length: > 0 } seen
-            ? seen : MessageRef.Of(MessageText.ReferenceOtherRecords);
+        var shortages = new List<(int Seq, decimal Need, decimal Available)>();
         var seqOf = await LineSeqAsync(run, fx, ct);
         foreach (var (itemKey, lineValues, lineModule) in lines)
         {
@@ -46,7 +43,7 @@ public partial class EffectApplier
             var claim = Math.Min(need, Math.Max(available, 0));
             if (need > available)
             {
-                shortages.Add(MessageRef.Of(MessageText.AllocationShortLine, MessageRef.Of(MessageText.TraceListItemNoState, title, $"#{seqOf.GetValueOrDefault(key, 1)}"), Format(need), Format(Math.Max(available, 0))));
+                shortages.Add((seqOf.GetValueOrDefault(key, 1), need, Math.Max(available, 0)));
                 if (reject) continue;
             }
             if (claim <= 0) continue;
@@ -54,10 +51,13 @@ public partial class EffectApplier
             var created = await WriteAllocationAsync(run, fx, setup, values, key, claim, setup.AllocAlt is { } alt && ratio is > 0 ? Round(claim / ratio.Value, alt) : null, ct);
             if (created is not null) return created;
         }
-        if (reject && shortages.Count > 0)
-            return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationShort,
-                new MessageJoin(MessageText.ListSeparator, shortages.Take(TraceService.TraceMessages.MaxListed).ToList())), MessageText.AllocationShort);
-        return null;
+        if (!reject || shortages.Count == 0) return null;
+        // 不足照真實值擋；來源單的標題確定要拒絕時才查，操作者看得到才帶（vg1 U4）
+        object title = (await Common.Visibility.RecordGateMessages.FindForMessageAsync(gate, run.SourceRecordId, ct))?.Title is { Length: > 0 } seen
+            ? seen : MessageRef.Of(MessageText.ReferenceOtherRecords);
+        return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationShort, new MessageJoin(MessageText.ListSeparator,
+            shortages.Take(TraceService.TraceMessages.MaxListed).Select(s => MessageRef.Of(MessageText.AllocationShortLine,
+                MessageRef.Of(MessageText.TraceListItemNoState, title, $"#{s.Seq}"), Format(s.Need), Format(s.Available))).ToList())), MessageText.AllocationShort);
     }
 
     private async Task<ServiceResult?> ReleaseAsync(EffectRun run, EventEffect fx, CancellationToken ct)

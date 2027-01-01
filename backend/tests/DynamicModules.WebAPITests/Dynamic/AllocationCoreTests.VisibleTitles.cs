@@ -42,7 +42,7 @@ public sealed partial class AllocationCoreTests
         if (access is "noRead" or "outOfScope")
         {
             VisibilityTestKit.OwnedBy(_app, Viewer, thing);
-            _app.HookMethods = [nameof(IRecordRepository.GetAsync)];
+            _app.HookMethods = [nameof(IRecordRepository.LocateAsync)];
             _app.AfterScopeCheck = (thing, () =>
             {
                 var db = _app.RequestServices!.GetRequiredService<DynamicDbContext>();
@@ -84,6 +84,36 @@ public sealed partial class AllocationCoreTests
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
         body.Should().Contain("AllocationShort").And.Contain($"{(hidden ? "其他記錄" : title)} #1 需要 20，可用 10");
         if (hidden) body.Should().NotContain(title);
+    }
+
+    /// <summary>
+    /// 來源單的標題只有確定要拒絕時才查，而且只查一次：數量夠的佔用、允許部分佔用的不足都不為訊息多查。
+    /// </summary>
+    [Theory]
+    [InlineData(5, false, 0)]
+    [InlineData(20, true, 0)]
+    [InlineData(20, false, 1)]
+    public async Task U4R3_Source_title_is_looked_up_only_when_refusing(int quantity, bool partial, int lookups)
+    {
+        var thing = await SetupAsync();
+        if (partial)
+            VisibilityTestKit.Db(_app, db =>
+            {
+                foreach (var rule in db.Set<ModuleEvent>().AsEnumerable().Where(e => e.Definition.Effects.Any(x => x.Kind == EventEffect.ClaimKind)).ToList())
+                    rule.Definition = rule.Definition with { Effects = rule.Definition.Effects.Select(x => x.Kind == EventEffect.ClaimKind ? x with { OnShort = "partial" } : x).ToList() };
+            });
+        var doc = await CreateAsync(Doc, ("物件", thing), ("數量", quantity));
+        var (key, sent) = ((await FieldsByLabel(_admin, Doc))["狀態"], (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Doc}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).SelectMany(f => f.GetProperty("options").EnumerateArray())
+            .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "已送出").GetProperty("value").GetString());
+        var version = (await JsonOf(await _admin.GetAsync($"{Base}/records/{doc}"))).GetProperty("rowVersion").GetString();
+        _app.GateCalls = [];
+
+        var res = await _admin.PutAsJsonAsync($"{Base}/records/{doc}", new { values = new Dictionary<string, object?> { [key] = sent }, rowVersion = version });
+
+        res.StatusCode.Should().Be(lookups == 0 ? HttpStatusCode.OK : HttpStatusCode.Conflict, await Body(res));
+        _app.GateCalls.Count(c => c.Method == nameof(Application.Common.Visibility.IRecordGate.LocateAsync) && c.Args[0] is long id && id == doc)
+            .Should().Be(lookups);
     }
 
     /// <summary>標題欄位不能從權限頁設成隱藏，這裡直接做出這種存量資料。</summary>
