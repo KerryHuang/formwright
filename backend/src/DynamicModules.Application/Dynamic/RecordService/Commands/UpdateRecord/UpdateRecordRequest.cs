@@ -24,11 +24,17 @@ public record UpdateRecordRequest(
     public OperatorInput? ByOperator { get; init; }
 
     /// <summary>
-    /// 人已經填過、不能被帶值蓋掉的表頭欄位鍵，含這次沒有重送的（匯入分兩步寫同一列，匯入設計 §5.4）；只供內部程式使用。
-    /// 不放進 <see cref="Values"/> 重送：那會被當成這次要改的欄位，受唯讀與已記帳的鎖。
+    /// 這次送的表頭欄位裡，人手填的那些鍵（值就算和保存值相同也算手填）；寫不進去的欄位不採認。只供內部程式使用。
     /// </summary>
     [JsonIgnore]
     public IReadOnlySet<string>? ManualKeys { get; init; }
+
+    /// <summary>
+    /// 同一次操作的前一步已經合法存下、這次只要保留的表頭欄位鍵（匯入分兩步寫同一列，匯入設計 §5.4）；只供內部程式使用。
+    /// 帶值不蓋掉它們，不看這一步還能不能寫：權限在存下的那一步驗過了。不放進 <see cref="Values"/> 重送：那會被當成這次要改的欄位，受唯讀與已記帳的鎖。
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlySet<string>? KeptKeys { get; init; }
 }
 
 /// <summary>

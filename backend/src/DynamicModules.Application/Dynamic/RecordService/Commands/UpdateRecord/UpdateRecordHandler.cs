@@ -122,7 +122,7 @@ public class UpdateRecordHandler(
         // 錯誤能帶哪些欄位，看收到它的人：簽核人送值看他看得到的，其他系統身分的寫入看原操作者
         var shownTo = request.ByOperator is { } sender
             ? ErrorReader.Fixed(perms with { HiddenFieldIds = perms.HiddenFieldIds.Union(sender.HiddenFieldIds).ToHashSet() }) : audience.Of(module, record, perms);
-        var filled = await inputFill.ApplyAsync(module, record.Id, request.Values, previous, perms, userIds, along, shownTo, ct, request.SystemKeys, request.ByOperator, request.ManualKeys);
+        var filled = await inputFill.ApplyAsync(module, record.Id, request.Values, previous, perms, userIds, along, shownTo, ct, request.SystemKeys, request.ByOperator, request.ManualKeys, request.KeptKeys);
         if (filled.Failure is { } fillFailed) return fillFailed;
         var (input, validRefKeys, systemKeys, picked) = (filled.Input, filled.ValidRefKeys, filled.SystemKeys, filled.Picked);
         WorkflowEnforcer.SeedMissingState(module, previous, input, systemKeys);

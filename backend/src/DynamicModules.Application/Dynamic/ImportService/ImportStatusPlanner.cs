@@ -17,7 +17,7 @@ using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.ImportService;
 
-/// <summary>匯入者對這個模組的修改權與能做的轉移，整份檔案只取一次；沒有修改權時 <see cref="Perms"/> 是 null。</summary>
+/// <summary>匯入者對這個模組的修改權與能做的轉移，整份檔案只取一次；沒有修改權、或看不到狀態時 <see cref="Perms"/> 是 null。</summary>
 public sealed record ImportStatusAccess(EffectivePermissions? Perms, IReadOnlyCollection<WorkflowTransition> Permitted);
 
 /// <summary>兩步的規劃：<paramref name="First"/> 是建立時送的欄位，<paramref name="Later"/> 是建立時存不進去、留到轉移時一起送的欄位，<paramref name="Values"/> 是兩步合併後的值。</summary>
@@ -33,7 +33,9 @@ public sealed class ImportStatusPlanner(
     ScaleFromResolver scales, ScaleFromCheck scaleCheck, IModuleRepository modules, FieldTypeRegistry registry, IBusinessTime time, FormulaEnvSource envs, RequestLocale locale, IMessageCatalog messages)
 {
     public async Task<ImportStatusAccess> AccessAsync(Module module, CancellationToken ct) =>
-        (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions is { } perms
+        // 轉移的結果會說出記錄停在哪個狀態，所以要看得到狀態；逐筆的讀取範圍要記錄存在才算得出來，留到確認時驗
+        (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && StatusField(module) is { } status && read.CanSee(status)
+        && (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions is { } perms
             ? new ImportStatusAccess(perms, await workflow.PermittedTransitionsAsync(module, perms, ct) ?? [])
             : new ImportStatusAccess(null, []);
 
@@ -81,7 +83,7 @@ public sealed class ImportStatusPlanner(
         foreach (var key in first.Keys)
             if (!errors.ContainsKey(key) && !Stored(fields[key], first[key], values.GetValueOrDefault(key))) errors[key] = NotStored();
 
-        var second = await SecondAsync(module, edit, values, later, input.Keys.ToHashSet(), to, ct);
+        var second = await SecondAsync(module, edit, values, later, first.Keys.ToHashSet(), to, ct);
         if (second.Denied is not null) return new ImportStatusSteps(first, later, values, errors, second.Denied);
         foreach (var (key, error) in second.Errors)
             errors[key] = errors.TryGetValue(key, out var known) ? [.. known.Union(error)] : error;
@@ -105,9 +107,9 @@ public sealed class ImportStatusPlanner(
         return EventFactLock.Same(result.IsValid ? result.Value : value, stored);
     }
 
-    /// <summary>轉移那一步：以建立後的值加上狀態與留下的欄位，跑和存檔同一套帶值與驗證。<paramref name="filledIn"/> 是檔案有填的欄位，帶值不蓋掉它們。</summary>
+    /// <summary>轉移那一步：以建立後的值加上狀態與留下的欄位，跑和存檔同一套帶值與驗證。<paramref name="kept"/> 是建立時已經存下的檔案欄位，帶值不蓋掉它們。</summary>
     private async Task<(Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors, Func<Field, bool> Writable, ServiceResult? Denied)> SecondAsync(
-        Module module, EffectivePermissions perms, Dictionary<string, JsonElement?> previous, Dictionary<string, JsonElement?> later, IReadOnlySet<string> filledIn, long to, CancellationToken ct)
+        Module module, EffectivePermissions perms, Dictionary<string, JsonElement?> previous, Dictionary<string, JsonElement?> later, IReadOnlySet<string> kept, long to, CancellationToken ct)
     {
         var wf = module.Workflow!;
         var input = new Dictionary<string, JsonElement?>(later) { [wf.StatusFieldKey] = JsonSerializer.SerializeToElement($"opt_{to}") };
@@ -125,7 +127,7 @@ public sealed class ImportStatusPlanner(
             return (previous, new Dictionary<string, string[]> { [wf.StatusFieldKey] = [messages.Get(locale.Current, MessageText.WorkflowNotPermitted)] }, writable, null);
         // 匯入者自己看錯誤，和他直接存檔時相同
         var reader = ErrorReader.Fixed(perms);
-        var filled = await inputFill.ApplyAsync(module, null, input, previous, perms, userIds, along, reader, ct, manualKeys: filledIn);
+        var filled = await inputFill.ApplyAsync(module, null, input, previous, perms, userIds, along, reader, ct, manualKeys: later.Keys.ToHashSet(), keptKeys: kept);
         if (filled.Failure is { } failure)
             return (previous, failure.ErrorsIn(messages, locale.Current).ToDictionary(e => e.Key, e => e.Value), writable, failure.IsInvalid ? null : failure);
         var merged = new Dictionary<string, JsonElement?>(previous);

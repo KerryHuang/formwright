@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.EventService;
@@ -8,6 +9,7 @@ using DynamicModules.Application.Dynamic.ModuleService.Commands.SetModuleSubject
 using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Data;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RuleService.Commands.SaveRules;
 using DynamicModules.Application.Dynamic.RuleService.Data;
 using DynamicModules.Application.Dynamic.WorkflowService.Commands.SaveWorkflow;
@@ -348,103 +350,270 @@ public class ImportTransitionTests : ImportWriteTestBase
         if (state == "target") await MustImport(f.Key, $"{K(f.Title)},狀態,負責人", $"mine,已過帳,{User}");
     }
 
-    /// <summary>能改、但讀不到這筆的人，錯誤訊息不說出它目前的狀態。</summary>
-    [Fact]
-    public async Task TIM03_8_current_state_is_not_told_to_someone_who_cannot_read_the_record()
+    /// <summary>
+    /// 不變式：看不到新記錄狀態的人，填了下一個狀態一律得到完全相同的回應——不管它實際停在起始、已到目標，還是變成別的狀態，
+    /// 也不管前面的列有沒有先命中警告。<paramref name="hiddenBy"/>：新記錄不在讀取範圍、或沒有讀取權（預覽就擋）。
+    /// </summary>
+    [Theory]
+    [InlineData("scope")]
+    [InlineData("noRead")]
+    public async Task TIM03_8_someone_who_cannot_see_the_status_gets_the_same_answer_whatever_it_became(string hiddenBy)
     {
         var f = await BuildFlow("it20");
+        var person = await MustAdd(f.Key, FieldType.User, label: "負責人");
+        var size = await MustAdd(f.Key, FieldType.Decimal, label: "數量");
+        await NewModule("it20-site", activate: true);
+        var site = await MustAdd(f.Key, FieldType.Reference, RefTo("it20-site"), "據點");
+        await MustImport("it20-site", K(await Title("it20-site")), "北區");
+        await AddCheck("it20-soft", f.Key, [site.Id], size.Id, "lte", 10, "超過建議量", "warn");
+        await GrantModuleAsync(f.Key, User, hiddenBy == "noRead" ? AddEdit with { Read = false } : AddEdit, DataScope.All);
+        await GrantModuleAsync("it20-site", User, AddEdit, DataScope.All);
+        if (hiddenBy == "scope") await OwnEditAsync(f.Key, read: DataScope.Own, edit: DataScope.All);
+        (await Send(new SetModuleSubjectRequest(f.Key, person.Id, null))).IsSuccess.Should().BeTrue();
+        var header = $"{K(f.Title)},狀態,負責人,結案量,據點,數量";
+        var warned = $"w,,{User},,北區,99";
+        async Task<string> Answer(string closing)
+        {
+            As(User);
+            var preview = await Preview(f.Key, header, warned, $"a,已過帳,admin,{closing},,");
+            var r = await Import(f.Key, header, warned, $"a,已過帳,admin,{closing},,");
+            As("admin");
+            r.IsInvalid.Should().BeTrue(Dump(r));
+            r.Errors[$"rows[3].{K(f.Status)}"].Should().Equal("你沒有權限執行這個狀態轉移");
+            Param(r, "warningRows").Should().BeNull();
+            preview.Errors.Should().HaveCount(hiddenBy == "noRead" ? 1 : 0, "讀取範圍要記錄存在才算得出來");
+            return JsonSerializer.Serialize(r) + JsonSerializer.Serialize(preview.Errors);
+        }
+
+        var initial = await Answer("");
+        var other = await Answer("1");
+        await PostOnCreate(f);
+        var target = await Answer("");
+
+        other.Should().Be(initial);
+        target.Should().Be(initial);
+        Records(f.Key).Should().BeEmpty();
+        // 沒填下一個狀態的列照常匯入；看得到的人照常轉移
+        As(User);
+        await MustImport(f.Key, header, $"b,,{(hiddenBy == "scope" ? "admin" : User)},,,");
+        if (hiddenBy == "scope") await MustImport(f.Key, header, $"c,已過帳,{User},,,");
+    }
+
+    /// <summary>看得到的人才會被告知目前狀態。</summary>
+    [Fact]
+    public async Task TIM03_8_current_state_is_told_only_to_someone_who_can_see_it()
+    {
+        var f = await BuildFlow("it26");
         var person = await MustAdd(f.Key, FieldType.User, label: "負責人");
         await GrantModuleAsync(f.Key, User, AddEdit, DataScope.All);
         await OwnEditAsync(f.Key, read: DataScope.Own, edit: DataScope.All);
         (await Send(new SetModuleSubjectRequest(f.Key, person.Id, null))).IsSuccess.Should().BeTrue();
         As(User);
         var header = $"{K(f.Title)},狀態,負責人,結案量";
+        Dump(await Import(f.Key, header, "a,已過帳,admin,1")).Should().NotContain("已結案");
+        (await Import(f.Key, header, $"a,已過帳,{User},1")).Code.Should().Be(MessageText.ImportTransitionAutoMoved);
+    }
 
-        var hidden = await Import(f.Key, header, "a,已過帳,admin,1");
-        hidden.IsInvalid.Should().BeTrue(Dump(hidden));
-        Dump(hidden).Should().NotContain("已結案");
-        (await Import(f.Key, header, $"a,已過帳,{User},1")).Code.Should().Be(MessageText.ImportTransitionAutoMoved, "自己的看得到");
+    public static TheoryData<string, string, string> DeferredCells()
+    {
+        var data = new TheoryData<string, string, string>();
+        foreach (var by in new[] { "fill", "chain", "lookup", "price", "follow", "snapshot" })
+            foreach (var draft in by is "fill" or "chain" or "lookup" ? new[] { "open", "readOnly", "locked" } : ["open", "readOnly"])
+                foreach (var cell in new[] { "filled", "blank", "absent" }) data.Add(by, draft, cell);
+        return data;
     }
 
     /// <summary>
-    /// 不變式：檔案有填的格子，匯入後就是那個值；空白的格子照存檔一樣帶入。帶入的來源要到轉移那一步才存得進去時也一樣
-    /// （<paramref name="by"/>：參照帶值、帶值鏈、查表）。
+    /// 不變式：檔案有填的格子，匯入後就是那個值，存不進去就報那一格；空白或沒有這一欄的照存檔一樣帶入。
+    /// 帶入的來源要到轉移那一步才存得進去、目的欄位在草稿時已經不能改，也一樣。
+    /// <paramref name="by"/>：參照帶值、帶值鏈、查表、計價換算、依使用者帶部門（跟著走、只在新增時帶）；
+    /// <paramref name="draft"/>：草稿時目的欄位可寫、被規則設成唯讀、整張單唯讀。
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(DeferredCells))]
+    public async Task TIM03_14_source_deferred_to_the_transition_never_overwrites_a_filled_cell(string by, string draft, string cell)
+    {
+        var d = await DeferredSource("it21", by, draft);
+        string[] lines = [$"{K(d.Flow.Title)},狀態,{d.SourceHeader}{(cell == "absent" ? "" : $",{d.TargetHeader}")}", $"a,已過帳,{d.SourceCell}{(cell switch { "filled" => $",{d.Filled}", "blank" => ",", _ => "" })}"];
+        if (cell == "filled" && by == "follow")
+        {
+            // 跟著使用者走的部門由系統決定，填了別的部門就報在那一格，不默默換掉
+            (await RowError(d.Flow, lines))[K(d.Target)].Should().Equal("「部門」依「經手人」目前的部門自動帶入，不能手改");
+            return;
+        }
+
+        (await Preview(d.Flow.Key, lines)).Errors.Should().BeEmpty();
+        await MustImport(d.Flow.Key, lines);
+
+        var row = Records(d.Flow.Key).Single();
+        Value(row, d.Flow.Status).Should().Be(Opt(d.Flow.Posted));
+        var value = Value(row, d.Target);
+        (by == "price" ? decimal.Parse(value!, System.Globalization.CultureInfo.InvariantCulture).ToString("0.##") : value).Should().Be(cell == "filled" ? d.Kept : d.Brought);
+    }
+
+    /// <summary>跟著使用者走的部門，檔案填的剛好就是那個人的部門：照收。</summary>
+    [Fact]
+    public async Task TIM03_14_department_that_matches_the_deferred_user_is_accepted()
+    {
+        var d = await DeferredSource("it23", "follow", "readOnly");
+        await MustImport(d.Flow.Key, $"{K(d.Flow.Title)},狀態,{d.SourceHeader},{d.TargetHeader}", $"a,已過帳,{d.SourceCell},甲部");
+        Value(Records(d.Flow.Key).Single(), d.Target).Should().Be(d.Brought);
+    }
+
+    /// <summary>
+    /// 一般修改不放寬：這次新送的值，欄位要寫得進去才算手填；寫不進去的就算宣稱手填，照樣由系統帶入。
     /// </summary>
     [Theory]
     [InlineData("fill")]
     [InlineData("chain")]
     [InlineData("lookup")]
-    public async Task TIM03_14_source_deferred_to_the_transition_never_overwrites_a_filled_cell(string by)
+    public async Task TIM03_14_a_plain_update_cannot_claim_a_read_only_field_as_filled_in(string by)
     {
-        var (f, level) = await DeferredSource("it21", by);
-        var header = $"{K(f.Title)},狀態,{(by == "lookup" ? "備註" : "客戶")},等級";
+        var d = await DeferredSource("it24", by, "readOnly");
+        await MustImport(d.Flow.Key, $"{K(d.Flow.Title)},{d.TargetHeader}", $"a,{d.Filled}");
+        var saved = Records(d.Flow.Key).Single();
+        var source = (await Detail(d.Flow.Key)).Blocks.SelectMany(b => b.Fields).Single(x => x.Label.Values["zh-TW"] == d.SourceHeader);
 
-        await MustImport(f.Key, header, "a,已過帳,甲,B", "b,已過帳,甲,");
+        var updated = await Run(new UpdateRecordRequest(saved.Id, new()
+        {
+            [source.Key] = by == "lookup" ? J($"\"{d.SourceCell}\"") : J($"\"{Records("it24-src").Single().Id}\""),
+            [K(d.Target)] = J("\"C\""), [K(d.Flow.Status)] = J($"\"{Opt(d.Flow.Posted)}\"")
+        }, saved.RowVersion) { ManualKeys = new HashSet<string> { K(d.Target) } });
 
-        Records(f.Key).Select(r => Value(r, level)).Should().Equal("B", "A");
+        updated.IsSuccess.Should().BeTrue(Dump(updated));
+        Value(Records(d.Flow.Key).Single(), d.Target).Should().Be(d.Brought);
+    }
+
+    [Fact]
+    public void TIM03_14_filled_in_keys_sent_by_a_client_are_ignored()
+    {
+        var sent = JsonSerializer.Deserialize<UpdateRecordRequest>("{\"Id\":1,\"Values\":{},\"RowVersion\":\"v\",\"ManualKeys\":[\"f_1\"],\"KeptKeys\":[\"f_1\"]}")!;
+        sent.ManualKeys.Should().BeNull();
+        sent.KeptKeys.Should().BeNull();
     }
 
     /// <summary>鎖定帶值的目的欄位一定是唯讀：檔案有這一欄時預覽就說明整欄略過，不是收下再換掉。</summary>
     [Fact]
     public async Task TIM03_14_column_filled_by_a_locked_fill_is_skipped_with_a_reason()
     {
-        var (f, level) = await DeferredSource("it22", "lock");
-        var header = $"{K(f.Title)},狀態,客戶,等級";
+        var d = await DeferredSource("it22", "lock", "open");
+        var header = $"{K(d.Flow.Title)},狀態,客戶,等級";
 
-        (await Preview(f.Key, header, "a,已過帳,甲,B")).Columns.Single(c => c.Header == "等級").IgnoredReason.Should().Be(ImportPlanner.ReadOnlyColumn);
-        await MustImport(f.Key, header, "a,已過帳,甲,B");
+        (await Preview(d.Flow.Key, header, "a,已過帳,甲,B")).Columns.Single(c => c.Header == "等級").IgnoredReason.Should().Be(ImportPlanner.ReadOnlyColumn);
+        await MustImport(d.Flow.Key, header, "a,已過帳,甲,B");
 
-        Value(Records(f.Key).Single(), level).Should().Be("A");
+        Value(Records(d.Flow.Key).Single(), d.Target).Should().Be("A");
     }
 
-    /// <summary>等級由客戶（或備註）帶入，過帳時必填；草稿時客戶與備註只能空白，所以那一格要留到轉移才送。</summary>
-    private async Task<(Flow Flow, long Level)> DeferredSource(string p, string by)
+    /// <summary>目的欄位與它的來源；<c>Brought</c> 是帶入的值，<c>Kept</c> 是檔案填 <c>Filled</c> 時應該存的值。</summary>
+    private sealed record Deferred(Flow Flow, long Target, string TargetHeader, string SourceHeader, string SourceCell, string Filled, string Kept, string? Brought);
+
+    /// <summary>目的欄位由來源帶入、過帳時必填；草稿時來源只能空白，所以那一格要留到轉移才送。</summary>
+    private async Task<Deferred> DeferredSource(string p, string by, string draft)
     {
+        var byUser = by is "follow" or "snapshot";
         await NewModule($"{p}-src");
-        var source = await MustAdd($"{p}-src", FieldType.Text, label: "等級");
+        var value = await MustAdd($"{p}-src", by == "price" ? FieldType.Decimal : FieldType.Text, label: "等級");
         await Send(new ActivateModuleRequest($"{p}-src"));
-        var sourceTitle = await Title($"{p}-src");
-        await MustImport($"{p}-src", $"{K(sourceTitle)},等級", "甲,A");
-        var f = await BuildFlow(p);
-        var level = await MustAdd(f.Key, FieldType.Text, by == "lock" ? new FieldConfig { ReadOnly = true } : null, "等級");
-        var config = RefTo($"{p}-src");
-        if (by is "fill" or "lock") config = config with { Fill = new FillConfig(by == "lock" ? FillConfig.Lock : FillConfig.Default, [new FillMapping(source.Id, level.Id)]) };
-        var customer = await MustAdd(f.Key, FieldType.Reference, config, "客戶");
-        if (by is "chain" or "lookup")
+        var (srcTitle, srcModule) = (await Title($"{p}-src"), (await Detail($"{p}-src")).Id);
+        await MustImport($"{p}-src", $"{K(srcTitle)},等級", by == "price" ? "箱,12" : "甲,A");
+        var f = await BuildFlow(p, lockDraft: draft == "locked");
+        var (own, other) = byUser ? await Departments(p) : (0, 0);
+        var target = by switch
         {
-            // 帶值鏈與查表只能由套件定義，設計器存不了
-            var srcModule = (await Detail($"{p}-src")).Id;
-            Db.Context.ChangeTracker.Clear();
-            var field = await Db.Context.Set<Field>().SingleAsync(x => x.Id == level.Id);
-            field.Config = by == "chain"
-                ? field.Config with { DefaultChain = [new DefaultChainLink(customer.Id, false, source.Id)] }
-                : field.Config with { Lookup = new LookupConfig(srcModule, [new LookupMatchItem(sourceTitle, f.Note, null, false, null)], null, source.Id, null, null, null, false, false) };
-            await Db.Context.SaveForTestsAsync();
-            Db.Context.ChangeTracker.Clear();
+            "price" => await MustAdd(f.Key, FieldType.Decimal, new FieldConfig { DefaultValue = J("10") }, "單價"),
+            "follow" or "snapshot" => await MustAdd(f.Key, FieldType.Reference, new FieldConfig { RefTarget = new ReferenceTarget(ReferenceTarget.EntityKind, "department") }, "部門"),
+            _ => await MustAdd(f.Key, FieldType.Text, by == "lock" ? new FieldConfig { ReadOnly = true } : null, "等級"),
+        };
+        var source = f.Note;
+        if (by is "fill" or "lock" or "chain")
+            source = (await MustAdd(f.Key, FieldType.Reference, by == "chain" ? RefTo($"{p}-src")
+                : RefTo($"{p}-src") with { Fill = new FillConfig(by == "lock" ? FillConfig.Lock : FillConfig.Default, [new FillMapping(value.Id, target.Id)]) }, "客戶")).Id;
+        else if (byUser) source = (await MustAdd(f.Key, FieldType.User, label: "經手人")).Id;
+        // 帶值鏈、查表、計價、依使用者帶部門只能由套件定義，設計器存不了
+        LookupConfig ByNote(LookupBaseline? baseline) => new(srcModule, [new LookupMatchItem(srcTitle, f.Note, null, false, null)], null, value.Id, null, baseline, null, false, false);
+        if (by == "chain") await Configure(target.Id, c => c with { DefaultChain = [new DefaultChainLink(source, false, value.Id)] });
+        else if (by == "lookup") await Configure(target.Id, c => c with { Lookup = ByNote(null) });
+        else if (byUser) await Configure(target.Id, c => c with { FromUser = new FromUserConfig(source, by == "follow" ? FromUserConfig.Follow : FromUserConfig.Snapshot) });
+        else if (by == "price")
+        {
+            // 備註是單位、倉庫是基準單位：單位空白時比例是 1，填「箱」是 12
+            var ratio = await MustAdd(f.Key, FieldType.Decimal, label: "比例");
+            await Configure(ratio.Id, c => c with { Lookup = ByNote(new LookupBaseline(null, f.Place, J("1"), f.Note)) });
+            await Configure(target.Id, c => c with { PerUnitOfFieldId = ratio.Id });
         }
-        string EmptyWhileDraft(long field) => $"{{\"any\":[{{\"field\":{f.Status},\"op\":\"ne\",\"value\":\"{Opt(f.Draft)}\"}},{{\"field\":{field},\"op\":\"isEmpty\"}}]}}";
-        await Rules(f, Rule(RuleKind.Validation, EmptyWhileDraft(customer.Id), customer.Id, "草稿時客戶要空白"),
-            Rule(RuleKind.Validation, EmptyWhileDraft(f.Note), f.Note, "草稿時備註要空白"), Rule(RuleKind.Required, When(f, f.Posted), level.Id));
-        return (f, level.Id);
+        var rules = new List<RuleInput>
+        {
+            Rule(RuleKind.Validation, $"{{\"any\":[{{\"field\":{f.Status},\"op\":\"ne\",\"value\":\"{Opt(f.Draft)}\"}},{{\"field\":{source},\"op\":\"isEmpty\"}}]}}", source, "草稿時來源要空白")
+        };
+        if (by != "snapshot") rules.Add(Rule(RuleKind.Required, When(f, f.Posted), target.Id));
+        if (draft == "readOnly") rules.Add(Rule(RuleKind.ReadOnly, When(f, f.Draft), target.Id));
+        // 整張單唯讀時，只有隨這次轉移才必填的欄位能一起送
+        if (draft == "locked") rules.Add(Rule(RuleKind.Required, When(f, f.Posted), source));
+        await Rules(f, [.. rules]);
+        return by switch
+        {
+            "price" => new(f, target.Id, "單價", "備註", "箱", "50", "50", "120"),
+            "follow" => new(f, target.Id, "部門", "經手人", Deputy, "乙部", other.ToString(), own.ToString()),
+            // 只在新增時帶：經手人到轉移才有，和先存草稿再補經手人一樣不帶
+            "snapshot" => new(f, target.Id, "部門", "經手人", Deputy, "乙部", other.ToString(), null),
+            _ => new(f, target.Id, "等級", by == "lookup" ? "備註" : "客戶", "甲", "B", "B", "A"),
+        };
     }
 
-    /// <summary>變更原因是存檔時另外問的，檔案沒有地方填：預覽就說明，不留到確認才失敗。</summary>
+    private const string Deputy = "deputy01";
+
+    private async Task<(long Own, long Other)> Departments(string p)
+    {
+        var (own, other) = (new Department { Code = $"{p}-a", NameI18n = Text("甲部") }, new Department { Code = $"{p}-b", NameI18n = Text("乙部") });
+        Db.Context.AddRange(own, other, new AppUser { UserId = Deputy, DisplayName = "經手測試員" });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.Add(new UserDepartment { UserId = Deputy, DepartmentId = own.Id });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        return (own.Id, other.Id);
+    }
+
+    private async Task Configure(long field, Func<FieldConfig, FieldConfig> change)
+    {
+        Db.Context.ChangeTracker.Clear();
+        var row = await Db.Context.Set<Field>().SingleAsync(x => x.Id == field);
+        row.Config = change(row.Config);
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+    }
+
+    /// <summary>變更原因是存檔時另外問的，檔案沒有地方填：預覽就說明，確認也擋；不用填原因的變更狀態照常轉過去。</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TIM03_2_transition_that_asks_for_a_reason_is_refused_up_front(bool reasonRequired)
+    public async Task TIM03_2_transition_that_asks_for_a_reason_is_refused_in_preview_and_import(bool reasonRequired)
     {
-        var status = new Field { Id = 9, Type = FieldType.Enum, Options = [new FieldOption { Id = 1, LabelI18n = Text("草稿") }, new FieldOption { Id = 2, LabelI18n = Text("變更中") }] };
-        var step = new WorkflowTransition(1, 2, []);
-        var module = new Module
-        {
-            Key = "m", Blocks = [new Block { Fields = [status] }],
-            Workflow = new Workflow { StatusFieldId = 9, InitialOptionId = 1, States = [new WorkflowState(1), new WorkflowState(2, Amending: new AmendingFlag(reasonRequired))], Transitions = [step] },
-        };
-        var access = new ImportStatusAccess(new EffectivePermissions(new HashSet<PermissionAction>(), DataScope.All, RecordScope.All, new HashSet<long>(), new HashSet<long>(), new HashSet<long>(), User), [step]);
+        await NewModule("it25");
+        var status = await MustAdd("it25", FieldType.Enum, label: "狀態");
+        async Task<long> Option(string label) => ((OptionResponse)(await Send(new AddOptionRequest(status.Id, Text(label), null))).Data!).Id;
+        var (draft, changing) = (await Option("草稿"), await Option("變更中"));
+        (await Send(new ActivateModuleRequest("it25"))).IsSuccess.Should().BeTrue();
+        var saved = await Send(new SaveWorkflowRequest("it25", new WorkflowInput(status.Id, draft,
+            [new(draft), new(changing, Editable: true, Amending: new AmendingFlag(reasonRequired))], [new(draft, changing, []), new(changing, draft, [])])));
+        saved.IsSuccess.Should().BeTrue(Dump(saved));
+        string[] lines = [$"{K(await Title("it25"))},狀態", "a,變更中"];
 
-        ImportStatusPlanner.Reject(module, access, 2)?.Key.Should().Be(reasonRequired ? "ImportTransitionNeedsReason" : null);
-        (ImportStatusPlanner.Reject(module, access, 2) is null).Should().Be(!reasonRequired);
+        var (preview, imported) = (await Preview("it25", lines), await Import("it25", lines));
+
+        if (reasonRequired)
+        {
+            const string message = "轉到「變更中」要填變更原因，請先匯入再到單據變更狀態";
+            preview.Errors.Single().Errors[status.Key].Should().Equal(message);
+            imported.Errors[$"rows[2].{status.Key}"].Should().Equal(message);
+            Records("it25").Should().BeEmpty();
+        }
+        else
+        {
+            preview.Errors.Should().BeEmpty();
+            imported.IsSuccess.Should().BeTrue(Dump(imported));
+            Value(Records("it25").Single(), status.Id).Should().Be(Opt(changing));
+        }
     }
 
     [Fact]

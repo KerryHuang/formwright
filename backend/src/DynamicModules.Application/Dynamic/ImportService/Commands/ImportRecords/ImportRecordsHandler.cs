@@ -68,19 +68,19 @@ public class ImportRecordsHandler(
         if (await records.GetAsync(id, ct) is not { DeleteFlag: false } current) return notPermitted;
         // 填了下一個狀態就是要改這筆：不管接下來走哪一條，都先看它在不在匯入者的修改範圍（§5.4）
         if ((await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions is not { } perms || !await records.InScopeAsync(perms, current, ct)) return notPermitted;
+        // 接下來不管成功、失敗、先問警告還是報別的錯，都會讓人推得出這筆停在哪個狀態：看不到狀態的人在這裡一律同一句
+        if (!await stateEdit.StatusVisibleAsync(module, current, ct)) return notPermitted;
         var state = wf.StateOf(RecordValueProcessor.Parse(current.ValuesJson)) ?? wf.InitialOptionId;
         var moved = state == target;
         if (!moved && state != wf.InitialOptionId)
-            // 目前狀態只告訴看得到的人
-            return !await stateEdit.StatusVisibleAsync(module, current, ct) ? notPermitted
-                : ServiceResult.Conflict(MessageRef.Of(MessageText.ImportTransitionAutoMoved,
-                    ImportStatusPlanner.StateName(module, state), ImportStatusPlanner.StateName(module, target)), MessageText.ImportTransitionAutoMoved);
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.ImportTransitionAutoMoved,
+                ImportStatusPlanner.StateName(module, state), ImportStatusPlanner.StateName(module, target)), MessageText.ImportTransitionAutoMoved);
         if (moved && later.Count == 0) return ServiceResult.Success();
 
         var values = new Dictionary<string, System.Text.Json.JsonElement?>(later);
         if (!moved) values[wf.StatusFieldKey] = System.Text.Json.JsonSerializer.SerializeToElement($"opt_{target}");
         var saved = RecordValueProcessor.Parse(current.ValuesJson);
-        var updated = await sender.Send(new UpdateRecordRequest(id, values, current.RowVersion) { ManualKeys = row.Input.Keys.Concat(later.Keys).ToHashSet() }, ct);
+        var updated = await sender.Send(new UpdateRecordRequest(id, values, current.RowVersion) { ManualKeys = later.Keys.ToHashSet(), KeptKeys = row.Input.Keys.ToHashSet() }, ct);
         // 新增得了、但不在修改的資料範圍內（§5.4）
         if (updated.IsNotFound) return notPermitted;
         if (!updated.IsSuccess) return updated;
