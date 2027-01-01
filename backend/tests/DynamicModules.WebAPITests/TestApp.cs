@@ -163,6 +163,12 @@ public class TestApp : WebApplicationFactory<Program>
     internal Action<IServiceCollection>? ExtraServices { get; set; }
 
     /// <summary>
+    /// 請求的連線來源（MCP 測試要本機位址與埠，TestServer 沒有）。只填連線資訊，不換服務、不寫資料，所以還能用快照；有沒有設定進快照鍵，不和預設主機共用。
+    /// 要在第一次用到 host 之前設定。
+    /// </summary>
+    internal IStartupFilter? ConnectionSource { get; init; }
+
+    /// <summary>
     /// PostgreSQL 的「無鎖模式」（PostgreSQL provider 設計 §5.6、§7，主控判斷 T4）：把寫入設定換成 <see cref="PostgresWriteSettings.Unserialized"/>，
     /// 閘門與全庫鎖都不做事，同一行程的兩個排程器實例才是真的同時。要在第一次用到 host 之前設定；SQLite 模式沒有作用。
     /// </summary>
@@ -284,8 +290,8 @@ public class TestApp : WebApplicationFactory<Program>
 
     private DateTime? _startupClock;
 
-    /// <summary>快照鍵的時鐘部分：主機啟動時與現在的固定時鐘值（真實時間是空的）。啟動種子與開啟寫進去的日期跟著它走。</summary>
-    internal string SnapshotClockKey => string.Create(CultureInfo.InvariantCulture, $"@{_startupClock:O}|{Clock.Fixed:O} ");
+    /// <summary>快照鍵的主機部分：主機啟動時與現在的固定時鐘值（真實時間是空的）。啟動種子與開啟寫進去的日期跟著它走。</summary>
+    internal string SnapshotClockKey => string.Create(CultureInfo.InvariantCulture, $"@{_startupClock:O}|{Clock.Fixed:O}{(ConnectionSource is null ? "" : "|" + ConnectionSource.GetType().Name)} ");
 
     /// <summary>把 <paramref name="write"/> 的寫入歸給開啟動作；只給 <see cref="AppSnapshots.OwnWrite"/> 用。</summary>
     internal static void AsOpenWrite(Action write)
@@ -371,6 +377,7 @@ public class TestApp : WebApplicationFactory<Program>
         builder.ConfigureServices(s =>
         {
             s.AddSingleton<IStartupFilter>(new CountingBodyFilter(this));
+            if (ConnectionSource is not null) s.AddSingleton(ConnectionSource);
             foreach (var d in s.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(DynamicModules.WebAPI.Setup.MaintenanceGatedHostedService<DynamicModules.WebAPI.Ops.IncidentInboxFlusher>)).ToList())
                 s.Remove(d);
             s.AddTestEntities();

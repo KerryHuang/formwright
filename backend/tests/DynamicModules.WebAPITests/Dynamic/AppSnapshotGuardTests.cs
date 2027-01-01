@@ -36,6 +36,23 @@ public sealed class AppSnapshotGuardTests
         app.SnapshotState.Chain.Should().NotBeEmpty("走了快照路徑（命中或建立）");
     }
 
+    /// <summary>帶連線來源的主機（要接 MCP 的測試）：同一種的共用快照，不和預設主機共用。</summary>
+    [Fact]
+    public async Task HostWithConnectionSource_SharesOnlyWithItsOwnKind()
+    {
+        await WarmAsync();
+        using var plain = new TestApp();
+        await AppSnapshots.OpenPackageAsync(plain.AsUser(), Url, Body);
+        using var first = Mcp.McpTestKit.NewSnapshotApp();
+        await AppSnapshots.OpenPackageAsync(first.AsUser(), Url, Body);
+        using var second = Mcp.McpTestKit.NewSnapshotApp();
+        (await AppSnapshots.OpenPackageAsync(second.AsUser(), Url, Body)).GetProperty("key").GetString().Should().Be("crm");
+
+        (first.SnapshotState.Broken, second.SnapshotState.Broken).Should().Be((false, false));
+        second.SnapshotState.Restores.Should().Be(1, "第二個主機直接用快照");
+        second.SnapshotState.Chain.Should().Be(first.SnapshotState.Chain).And.NotBe(plain.SnapshotState.Chain);
+    }
+
     [Fact]
     public async Task ExecuteUpdateBeforeOpen_IsKept_AndHostFallsBackToRealOpen()
     {

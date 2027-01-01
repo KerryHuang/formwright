@@ -27,9 +27,7 @@ public abstract partial class PlanMrpTests : PlanReorderTests
     private protected async Task OpenMrpAsync(bool sales = true, bool autoWorkorder = false, object? purchaseGroupMap = null)
     {
         App.Clock.Fixed = new DateTime(2027, 1, 5, 10, 0, 0);
-        await OpenAsync(purchaseGroupMap: purchaseGroupMap);
-        if (sales) await Rig.OpenAsync("sales");
-        await Rig.OpenAsync("production");
+        await OpenAsync(purchaseGroupMap: purchaseGroupMap, more: sales ? ["sales", "production"] : ["production"]);
         if (sales && !autoWorkorder) foreach (var e in new[] { "prod-order-to-workorder", "inv-order-reserve" }) await EventActiveAsync(e, false);
     }
 
@@ -75,7 +73,8 @@ public abstract partial class PlanMrpTests : PlanReorderTests
 
     /// <summary>手開的工令草稿。</summary>
     private protected async Task<long> WorkorderAsync(long item, decimal qty, string? start = null, string? due = null, long? forOrder = null, long? order = null) =>
-        await CreateAsync(Wo, await ByLabelAsync(Wo, ("品項", item), ("品名", "手開"), ("工令數量", qty), ("預計開工", start), ("交期", due), ("為訂單（參考）", forOrder), ("來源訂單", order), ("完工工序序號", 1)));
+        await CreateAsync(Wo, await ByLabelAsync(Wo, [("品項", item), ("品名", "手開"), ("工令數量", qty), ("預計開工", start), ("交期", due), ("完工工序序號", 1),
+            .. forOrder is null ? [] : new (string, object?)[] { ("為訂單（參考）", forOrder) }, .. order is null ? [] : new (string, object?)[] { ("來源訂單", order) }]));
 
     private protected async Task MoveWoAsync(long wo, string status) =>
         await SetAsync(Wo, wo, ("狀態", await Rig.OptionAsync(Wo, "狀態", status)), ("入庫倉", Warehouse), ("完工工序序號", 1));

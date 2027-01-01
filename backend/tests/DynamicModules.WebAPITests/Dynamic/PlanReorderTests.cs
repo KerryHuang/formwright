@@ -27,7 +27,7 @@ public abstract partial class PlanReorderTests : IDisposable
 
     protected PlanReorderTests(Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? services = null)
     {
-        App = Mcp.McpTestKit.NewApp(services: services);
+        App = services is null ? Mcp.McpTestKit.NewSnapshotApp() : Mcp.McpTestKit.NewApp(services: services);
         Rig = new R(App);
     }
 
@@ -54,9 +54,11 @@ public abstract partial class PlanReorderTests : IDisposable
     // ---- 準備 ----
 
     /// <summary>開採購（與庫存）；sales01 在「採購人員」與「庫存採購」，sales02 只在「採購人員」，manager01 是兩邊主管。</summary>
-    private protected async Task OpenAsync(bool inventory = true, object? purchaseGroupMap = null)
+    /// <param name="more">接著要開的應用程式：在寫入任何資料之前開，才走得到應用程式快照。</param>
+    private protected async Task OpenAsync(bool inventory = true, object? purchaseGroupMap = null, params string[] more)
     {
         _inv = await InventoryRig.OpenAsync(Admin, inventory: inventory, purchaseGroupMap: purchaseGroupMap);
+        foreach (var app in more) await Rig.OpenAsync(app);
         await MembersAsync("採購人員", Buyer, OnlyPurchase);
         Piece = await UnitIdAsync(Admin, "PC");
         if (inventory) Warehouse = await Inv.WarehouseAsync("WH-A", "主倉");
@@ -79,7 +81,7 @@ public abstract partial class PlanReorderTests : IDisposable
         return values.ToDictionary(v => f[v.Label], v => v.Value);
     }
 
-    private readonly Dictionary<string, Dictionary<string, string>> _keys = [];
+    private protected readonly Dictionary<string, Dictionary<string, string>> _keys = [];
     private protected async Task<Dictionary<string, string>> KeysAsync(string module) =>
         _keys.TryGetValue(module, out var k) ? k : _keys[module] = await Rig.KeysAsync(module);
 

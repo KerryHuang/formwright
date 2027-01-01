@@ -40,6 +40,9 @@ internal static class McpTestKit
         return app;
     }
 
+    /// <summary>只有連線來源的預設主機：能接 MCP，也能用應用程式快照。沒有先建 <see cref="UserId"/>（先寫資料就不能用快照），要用的測試自己 <see cref="EnsureUser"/>。</summary>
+    public static TestApp NewSnapshotApp() => new() { ConnectionSource = new ConnectionFilter() };
+
     private sealed class ConnectionFilter : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => builder =>
