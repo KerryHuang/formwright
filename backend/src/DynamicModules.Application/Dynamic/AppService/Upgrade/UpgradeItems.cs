@@ -389,7 +389,7 @@ public static class UpgradeItems
             Add(new UpgradeItem($"ledger:{l.Module}", "ledgers", l.Module, null, Generic(l)) { Parent = $"module:{l.Module}", Refs = RefsOf(l) });
         foreach (var i in p.Integrations)
             Add(new UpgradeItem($"integration:{i.Code}", "integrations", null, i.Name,
-                    Generic(i with { Conversions = i.Conversions?.Select(WithoutTolerance).ToList() })) { Refs = RefsOf(i) });
+                    WithEmptyNotify(i, Generic(i with { Conversions = i.Conversions?.Select(WithoutTolerance).ToList() }))) { Refs = RefsOf(i) });
 
         // 期間鎖定組（格式 25，s3b1 審查必修 2）：鎖定組、成員、授權各成一項，升級預覽才列得出新增的鎖定組、成員與授權。
         // 既有鎖定組與成員的內容不覆蓋（s3b 設計 §4.8），預覽端只列新增；授權是權限類，新鎖定組的算附帶權限、既有鎖定組上的只列出（Q5）。
@@ -635,6 +635,18 @@ public static class UpgradeItems
             else if (Normalize(JsonSerializer.SerializeToNode(v, prop.PropertyType, TemplateJson.Options)) is { } node) result[name] = node;
         }
         return result;
+    }
+
+    /// <summary>
+    /// 整合事件宣告了通知、但沒有群組，和沒有宣告是兩回事（#586）：<see cref="Normalize"/> 會把兩者變成一樣，這裡補回來，
+    /// 新版只拿掉（或只加上）空的通知宣告時才列得出來、套得下去。三邊存的都是宣告原文，不會因為現況被清空而多出差異。
+    /// </summary>
+    private static Dictionary<string, JsonNode?> WithEmptyNotify(AppIntegrationDecl integration, Dictionary<string, JsonNode?> props)
+    {
+        if (props.GetValueOrDefault("events") is JsonArray events)
+            for (var k = 0; k < integration.Events.Count; k++)
+                if (integration.Events[k].Amend?.Notify is { Groups.Count: 0 } && events[k]?["amend"] is JsonObject amend) amend["notify"] = new JsonObject();
+        return props;
     }
 
     /// <summary>覆蓋率測試也用這一份：record 的公開實例屬性（不含編譯器產生的 EqualityContract）。</summary>

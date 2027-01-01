@@ -82,8 +82,14 @@ public partial class IntegrationReconciler
             var registered = old.Events.Contains(e.Code);
             if (existing is not null && !registered) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
             var located = world.ModuleIds.TryGetValue(e.Source, out var sourceId);
-            if (existing is not null && located && existing.SourceModuleId != sourceId) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
-            var choice = registered ? ChooseNotify(e, previous?.Events.FirstOrDefault(x => x.Code == e.Code), existing, old, mapped, world.LiveGroups) : NotifyChoice.Declared;
+            // 來源有沒有換看新舊宣告的符號；舊宣告讀不出來時，擁有者自己的模組還沒有 ID 就是這次才新增的，也一定不是現在的來源
+            var before = previous?.Events.FirstOrDefault(x => x.Code == e.Code);
+            var moved = registered && before is not null && before.Source != e.Source;
+            if (existing is not null && (moved || (located ? existing.SourceModuleId != sourceId : !e.Source.Contains('/'))))
+                return Why(MessageText.IntegrationEventSourceChanged, e.Code);
+            // 事件已經刪掉又換了來源：當成新事件照新版安裝，客戶為舊來源指定的收件人不能收到新來源的內容
+            if (moved) registered = false;
+            var choice = registered ? ChooseNotify(e, before, existing, old, mapped, world.LiveGroups) : NotifyChoice.Declared;
             if (choice == NotifyChoice.Conflict) return Why(MessageText.IntegrationEventConflict, e.Code);
             var (input, errors) = AppEffectsCodec.ToInput(e, world.Lookups([]));
             if (input is null) { if (dryRun) continue; return $"unbound: 事件 {e.Code}：{string.Join("；", errors)}"; }
@@ -107,7 +113,7 @@ public partial class IntegrationReconciler
                 // 沒衝突但來源狀態比宣告少（夥伴補回當初略過的狀態）也要更新帶回，否則略過登記會在這輪消失（複審 N2）
                 if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId, old) && Serialize(existing.NameI18n) == Serialize(input.Name)
                                && Serialize(existing.Definition.Trigger.FromStates) == Serialize(input.Definition.Trigger.FromStates)
-                               && SameGroups(existing.Definition.Amend?.NotifyGroupIds, NotifyOf(input)))) { next.Events.Add(e.Code); continue; }
+                               && SameNotify(existing.Definition.Amend?.NotifyGroupIds, NotifyOf(input)))) { next.Events.Add(e.Code); continue; }
                 r = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing) with { Active = existing.Active }, FromPackage: true), ct);
             }
             else if (!present || dryRun)
@@ -122,7 +128,8 @@ public partial class IntegrationReconciler
             }
             else
             {
-                input = Restored(input, old, next, world.LiveGroups);
+                if (registered) input = Restored(input, old, next, world.LiveGroups);
+                else NoteNotify(next, e.Code, NotifyOf(input));
                 r = await sender.Send(new CreateEventRequest(input with { Active = running && input.Active }), ct);
                 if (!running && input.Active) suspended.Events.Add(e.Code);
             }

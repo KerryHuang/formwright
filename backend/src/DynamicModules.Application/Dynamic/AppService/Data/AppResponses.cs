@@ -56,7 +56,7 @@ public record IntegrationResponse(
     /// <summary>只在 GET apps/{key} 有：看起來仍讀舊來源、要管理員檢查的欄位，逐欄一句（#598）；每次查詢時算，處理好就沒有。</summary>
     public IReadOnlyList<string> Notices { get; init; } = [];
 
-    /// <summary>只在 GET apps/{key} 有：宣告了變更通知的事件與現在通知的群組（#576）；宣告或登記讀不出來時是空的。</summary>
+    /// <summary>只在 GET apps/{key} 有：可以調整變更通知的事件與現在通知的群組（#576）：宣告了通知的，以及新版不再宣告、但客戶指定過的；宣告或登記讀不出來時是空的。</summary>
     public IReadOnlyList<IntegrationNotifyEvent> NotifyEvents { get; init; } = [];
 }
 

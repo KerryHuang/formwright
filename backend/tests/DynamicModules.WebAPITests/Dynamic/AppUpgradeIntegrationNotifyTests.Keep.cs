@@ -212,9 +212,10 @@ public partial class AppUpgradeIntegrationNotifyTests
 
     // ---- 必修 8：新版拿掉通知的宣告 ----
 
-    private static string WithoutNotify(string version, bool withAmend = true)
+    /// <param name="name">事件名稱；和舊版相同就是只拿掉通知。</param>
+    private static string WithoutNotify(string version, bool withAmend = true, string name = "確認時建作業")
     {
-        var job = JsonNode.Parse(JobPackage(version, [], name: "確認時建作業"))!;
+        var job = JsonNode.Parse(JobPackage(version, [], name: name))!;
         var ev = job["integrations"]![0]!["events"]![0]!.AsObject();
         if (withAmend) ev["amend"]!.AsObject().Remove("notify").Should().BeTrue();
         else ev.Remove("amend").Should().BeTrue();
@@ -248,19 +249,80 @@ public partial class AppUpgradeIntegrationNotifyTests
         Notify().Should().BeEmpty("原本就沒有宣告，新版加上的不蓋掉客戶的決定");
     }
 
-    /// <summary>沒有標記的，拿掉宣告就照新版清掉、不再列出。</summary>
+    /// <summary>
+    /// 沒有標記的，新版沒有宣告通知就是不通知、不再列出：舊宣告有沒有、讀不讀得出來都一樣（第三輪必修 3）；
+    /// 事件現在是空清單也要換成沒有通知，就算這次只拿掉通知、其他都沒變（第三輪必修 4）：空清單會讓變更歷程提示沒有通知對象。
+    /// </summary>
     [Theory]
-    [InlineData("gx")]
-    [InlineData("")]
-    public async Task DeclarationDropped_UnmarkedOnesFollowTheNewVersion_586(string declared)
+    [MemberData(nameof(Dropped))]
+    public async Task DeclarationDropped_UnmarkedOnesFollowTheNewVersion_586(string declared, string now, bool damaged, bool renamed)
     {
         await SetupWithAsync(declared.Length == 0 ? [] : [declared]);
+        if (now == "empty") SetNotify([]);
+        if (now == "designer") SetNotify(Other);
+        if (damaged) DamageTheDeclaration();
+        await ImportAsync(WithoutNotify("1.1.0", name: renamed ? "確認時建作業" : "確認建作業"));
+
+        await UpgradeOkAsync();
+
+        Notify().Should().BeNull();
+        Edited().Should().BeEmpty();
+        (await NotifyTokenAsync()).Should().BeNull();
+    }
+
+    public static TheoryData<string, string, bool, bool> Dropped()
+    {
+        var data = new TheoryData<string, string, bool, bool>();
+        foreach (var declared in new[] { "gx", "" })
+            foreach (var now in new[] { "installed", "empty", "designer" })
+                foreach (var damaged in new[] { false, true })
+                    foreach (var renamed in new[] { false, true })
+                        data.Add(declared, now, damaged, renamed);
+        return data;
+    }
+
+    /// <summary>最後一個通知群組被刪掉而變成空清單的，新版只拿掉通知時一樣換成沒有通知。</summary>
+    [Fact]
+    public async Task DeclarationDropped_AfterTheLastGroupWasDeleted_LeavesNoEmptyList_586()
+    {
+        await SetupAsync("idle");
+        await RemapAsync("idle", Other);
+        SetNotify(Other);
+        await DeleteGroupAsync(Other);
+        Notify().Should().NotBeNull().And.BeEmpty();
+        await ImportAsync(WithoutNotify("1.1.0", name: "確認建作業"));
+
+        await UpgradeOkAsync();
+
+        Notify().Should().BeNull();
+    }
+
+    /// <summary>從來沒有宣告過通知、管理員自己在設計器加的收件人，沒有標記：更新時一樣照新版，不通知（第三輪必修 3 的裁決）。</summary>
+    [Fact]
+    public async Task NeverDeclared_UnmarkedRecipientsAreClearedByTheUpgrade_586()
+    {
+        await SetupPackageAsync(WithoutNotify("1.0.0", name: "確認建作業"));
+        SetNotify(Other);
         await ImportAsync(WithoutNotify("1.1.0"));
 
         await UpgradeOkAsync();
 
         Notify().Should().BeNull();
-        (await NotifyTokenAsync()).Should().BeNull();
+    }
+
+    /// <summary>反過來：舊版沒有宣告通知，新版宣告了空清單，也要寫成空清單。</summary>
+    [Fact]
+    public async Task DeclaringAnEmptyList_IsWritten_586()
+    {
+        await SetupWithAsync([]);
+        await ImportAsync(WithoutNotify("1.1.0"));
+        await UpgradeOkAsync();
+        Notify().Should().BeNull();
+        await ImportAsync(JobPackage("1.2.0", [], name: "確認時建作業"));
+
+        await UpgradeOkAsync();
+
+        Notify().Should().NotBeNull().And.BeEmpty();
     }
 
     /// <summary>整個變更調和都拿掉就沒有通知可言：不列；客戶指定的留在登記，之後的版本加回來時還原。</summary>

@@ -730,9 +730,10 @@ public sealed class AppUpgradePreviewer(
         // 群組對應也是輸入：開啟後可以調整（v4，#385），調整後權限與通知對象會解析成別的群組
         var tokenPart = string.Join("\n", baselineRow?.PackageJson ?? "", baselineRow?.GroupMapJson ?? "", candidate.Original ?? JsonSerializer.Serialize(n, TemplateJson.Options),
             JsonSerializer.Serialize(C.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new { x.Key, x.Value.Props })), shares.TokenPart);
-        // 通知宣告有變的整合事件：現在通知誰也參與判斷（#586），預覽後改過就要重新預覽
+        // 通知宣告有變的整合事件：現在通知誰、新版的代號會用哪個群組也參與判斷（#586），預覽後變了就要重新預覽
+        string GroupUse(string code) => packageGroup.GetValueOrDefault(code) is { } id ? id > 0 ? $"#{id}" : "create" : baseMap.GetValueOrDefault(code) is null ? "skip" : "stale";
         var listedCodes = items.Where(i => i.Section == "integrations").Select(i => i.Id["integration:".Length..]).ToHashSet(StringComparer.Ordinal);
-        foreach (var part in await integrations.NotifyTokenPartsAsync(app, n.Integrations.Where(d => listedCodes.Contains(d.Code)).ToList(), ct)) tokenPart += "\n" + part;
+        foreach (var part in await integrations.NotifyTokenPartsAsync(app, n.Integrations.Where(d => listedCodes.Contains(d.Code)).ToList(), GroupUse, ct)) tokenPart += "\n" + part;
         var addedModules = results.Where(x => x.Item.Section == "modules" && !C.ContainsKey(x.Item.Id)).Select(x => x.Item.Module!).ToHashSet();
         return new Comparison(hasBaseline, items, counts, groups,
             [.. exported.Errors, .. exported.Rebuildable.Where(x => !rebuilt.Contains(x.Key)).Select(x => x.Value)], exported.Warnings, tokenPart, addedModules)

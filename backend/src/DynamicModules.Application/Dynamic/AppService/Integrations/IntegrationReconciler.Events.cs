@@ -134,11 +134,14 @@ public partial class IntegrationReconciler
         Amend = d.Amend is { } amend ? amend with { NotifyGroupIds = null } : null
     };
 
-    // ---- 變更調和的通知群組（v4，#385）：null（沒宣告通知）與空的同樣是「不通知任何人」----
+    // ---- 變更調和的通知群組（v4，#385）：null（沒宣告通知）與空的同樣是「不通知任何人」，差別在空的會讓變更歷程提示沒有通知對象 ----
 
     private static List<long>? NotifyOf(EventInput input) => input.Definition.Amend?.NotifyGroupIds;
 
     private static bool SameGroups(IReadOnlyCollection<long>? a, IReadOnlyCollection<long>? b) => (a ?? []).ToHashSet().SetEquals(b ?? []);
+
+    /// <summary>要不要寫回事件：沒有宣告（null）與空清單不同（#586）。</summary>
+    private static bool SameNotify(IReadOnlyCollection<long>? a, IReadOnlyCollection<long>? b) => (a is null) == (b is null) && SameGroups(a, b);
 
     /// <summary>有調和模式（amend.Mode）的宣告不能帶通知群組，不寫。</summary>
     private static EventInput WithNotify(EventInput input, List<long>? groups) =>
@@ -238,7 +241,7 @@ public partial class IntegrationReconciler
     /// 只看代號、標記與登記的群組，不看新宣告解析成什麼：在解析之前就能判斷，新版事件引用這次才新增的欄位時，預覽也看得出衝突，試走與套用的結果才會一樣。
     /// 都先扣掉已刪除的群組：刪群組會順手從事件拿掉（#544），不算客戶改過。
     /// 客戶在「調整通知群組」改過的有標記（#586），一律保留他的：代號變了才是衝突；新版沒有宣告通知、舊版本來就沒有、或舊宣告讀不出來（不擋恢復，#578）都沒有兩邊都改的問題。
-    /// 沒有標記的，新版拿掉通知就照新版清空；宣告了但沒有群組（空清單）和沒有宣告是兩回事。
+    /// 沒有標記的，新版沒有宣告通知就是不通知，不論舊宣告有沒有、讀不讀得出來：留著的話詳細頁不列、沒有地方調整。宣告了但沒有群組（空清單）和沒有宣告是兩回事。
     /// </summary>
     /// <param name="previous">原本的宣告；整份讀不出來是 null。</param>
     /// <param name="mapped">升級前的群組對應。</param>
@@ -249,35 +252,41 @@ public partial class IntegrationReconciler
         var same = Codes(declared).SetEquals(Codes(previous));
         if (old.NotifyEdited.ContainsKey(declared.Code))
             return same || declared.Amend?.Notify is null || previous?.Amend?.Notify is null ? NotifyChoice.Customers : NotifyChoice.Conflict;
-        if (existing is null || (declared.Amend?.Notify is null && previous?.Amend?.Notify is not null)) return NotifyChoice.Declared;
-        if (same) return NotifyChoice.Current;
+        if (existing is null || declared.Amend?.Notify is null) return NotifyChoice.Declared;
+        // 新版才宣告、而且是空清單：事件現在也沒有通知設定，就寫成空清單
+        if (same) return previous?.Amend?.Notify is null && existing.Definition.Amend?.NotifyGroupIds is null ? NotifyChoice.Declared : NotifyChoice.Current;
         var before = Codes(previous).Where(mapped.ContainsKey).Select(c => mapped[c]).ToList();
         return InstalledNotify(old, existing, before, living) is { } installed
             && SameGroups(Living(existing.Definition.Amend?.NotifyGroupIds, living), Living(installed, living)) ? NotifyChoice.Declared : NotifyChoice.Conflict;
     }
 
     /// <summary>
-    /// 升級預覽的權杖（#586）：這次更新改了通知宣告的事件，現在通知誰、客戶指定了誰。它們決定保留、照新版還是衝突，預覽之後變了就要重新預覽；
-    /// 通知宣告沒有變的不列，客戶怎麼調整都保留，不必讓預覽過期。
+    /// 升級預覽的權杖（#586）：這次更新改了通知宣告、或事件已經不在而要照宣告補建的，現在通知誰、客戶指定了誰，以及宣告的代號各自解析成什麼。
+    /// 前兩項決定保留、照新版還是衝突；最後一項決定通知既有的群組還是建一個新的。預覽之後變了就要重新預覽；
+    /// 事件還在而通知宣告沒有變的不列，客戶怎麼調整都保留，不必讓預覽過期。
     /// </summary>
-    public async Task<List<string>> NotifyTokenPartsAsync(App owner, IReadOnlyCollection<AppIntegrationDecl> decls, CancellationToken ct)
+    /// <param name="resolve">套件群組代號這次會怎麼用：既有的群組、要新建、略過、對應已失效，四種寫法不同。</param>
+    public async Task<List<string>> NotifyTokenPartsAsync(App owner, IReadOnlyCollection<AppIntegrationDecl> decls, Func<string, string> resolve, CancellationToken ct)
     {
         static string List(IEnumerable<long>? groups) => groups is null ? "-" : $"[{string.Join(",", groups.Order())}]";
         var parts = new List<string>();
         if (decls.Count == 0) return parts;
-        var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == owner.Id && r.Installed).ToDictionary(r => r.Code, StringComparer.Ordinal);
+        var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == owner.Id).ToDictionary(r => r.Code, StringComparer.Ordinal);
         var living = (await Permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
         foreach (var decl in decls.OrderBy(d => d.Code, StringComparer.Ordinal))
         {
-            if (!rows.TryGetValue(decl.Code, out var row) || IntegrationRegistry.Items(row) is not { } items) continue;
+            // 還沒安裝的沒有事件可比，只看宣告的代號：勾了就會替它建群組
+            var items = rows.GetValueOrDefault(decl.Code) is { Installed: true } row ? IntegrationRegistry.Items(row) : null;
             var before = IntegrationRegistry.Declaration(owner, decl.Code)?.Events.ToDictionary(e => e.Code, StringComparer.Ordinal) ?? [];
-            foreach (var e in decl.Events.Where(e => items.Events.Contains(e.Code)).OrderBy(e => e.Code, StringComparer.Ordinal))
+            foreach (var e in decl.Events.OrderBy(e => e.Code, StringComparer.Ordinal))
             {
                 var (next, old) = (e.Amend?.Notify?.Groups, before.GetValueOrDefault(e.Code)?.Amend?.Notify?.Groups);
-                if ((next is null) == (old is null) && (next ?? []).ToHashSet(StringComparer.Ordinal).SetEquals(old ?? [])) continue;
-                var existing = await events.GetByKeyAsync(e.Code, ct);
+                var same = before.ContainsKey(e.Code) && (next is null) == (old is null) && (next ?? []).ToHashSet(StringComparer.Ordinal).SetEquals(old ?? []);
+                var existing = items?.Events.Contains(e.Code) == true ? await events.GetByKeyAsync(e.Code, ct) : null;
+                if (same && (items is null || existing is not null)) continue;
+                var codes = next is null ? "-" : string.Join(",", next.Distinct().Order(StringComparer.Ordinal).Select(c => $"{c}={resolve(c)}"));
                 parts.Add($"notify:{decl.Code}:{e.Code}:{(existing is null ? "x" : List(Living(existing.Definition.Amend?.NotifyGroupIds, living)))}:"
-                    + List(CustomersNotify(items, e.Code, existing, living)));
+                    + $"{List(items is null ? null : CustomersNotify(items, e.Code, existing, living))}:{codes}");
             }
         }
         return parts;
