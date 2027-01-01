@@ -2,8 +2,10 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, h } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { useHealthChecks } from 'src/application/dynamic/queries/ops-queries';
 import type { HealthCheckConfig } from 'src/domain/ops/ops-types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { bodyOf, HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
@@ -14,6 +16,12 @@ vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect()
 let calls: Call[];
 let server: HealthCheckConfig;
 let w: ReturnType<typeof mount> | undefined;
+let client: QueryClient;
+/** 同正式畫面：卡片的資料來自清單查詢，存檔前後都靠它重抓。 */
+const Host = defineComponent(() => {
+  const checks = useHealthChecks();
+  return () => checks.data.value?.map((c) => h(HealthCheckCard, { check: c }));
+});
 
 const check = (o: Partial<HealthCheckConfig> = {}): HealthCheckConfig => ({
   code: 'storage.diskFree', category: 'storage', runner: 'watchdog', unit: 'basisPoints', direction: 'lowerIsWorse', applicable: true, canDisable: true,
@@ -36,10 +44,10 @@ async function make(c: HealthCheckConfig, resultsFail?: HttpFail) {
   server = c;
   calls = mockHttp((call) => (call.method === 'put' ? (server = stored(server, bodyOf(call) as Record<string, unknown>)) : call.url.endsWith('health-checks') ? [server] : resultsFail ?? { items: [] }));
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
-  w = mount(HealthCheckCard, {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  w = mount(Host, {
     attachTo: document.body,
-    props: { check: c },
-    global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], i18n, createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] }), [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]] },
+    global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], i18n, createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] }), [VueQueryPlugin, { queryClient: client }]] },
   });
   await flushPromises();
 }
@@ -151,7 +159,7 @@ describe('HealthCheckCard 資料重抓與草稿 (#606)', () => {
   const puts = () => calls.filter((c) => c.method === 'put');
   const checkedAgain = (o: Partial<HealthCheckConfig> = {}) => check({ state: { ...check().state, checkedUtc: '2027-01-01T01:00:00Z', value: 4100 }, ...o });
   const minutes = (v: number) => ({ intervalMinutes: { value: v, factory: 5, isFactory: false, min: 1, max: 60 } });
-  const refetched = async (c: HealthCheckConfig) => { server = c; await w!.setProps({ check: c }); await flushPromises(); };
+  const refetched = async (c: HealthCheckConfig) => { server = c; await client.invalidateQueries({ queryKey: ['ops-health-checks'] }); await flushPromises(); };
 
   it('檢查跑完、狀態重抓：沒存的草稿留著，數值更新', async () => {
     await make(check());

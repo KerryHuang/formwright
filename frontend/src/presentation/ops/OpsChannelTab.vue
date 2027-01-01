@@ -9,7 +9,8 @@ import { enabledLocales, nativeName } from 'src/i18n/locale-settings';
 import { joinList } from 'src/i18n/translate';
 import { useServerDraft } from './use-server-draft';
 import type { SmtpChannel } from 'src/domain/ops/ops-types';
-import type { ApiError } from 'src/services/api/http';
+import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { isForbidden, type ApiError } from 'src/services/api/http';
 
 // 告警通道分頁（維運設計 §17.3 第 4 項；使用者裁決 2026-11-19 帳號信與告警信共用 SMTP 連線）：
 // 只有通道自己的欄位（啟用、收件信箱、信件語系）＋寄測試信＋最近狀態；連線在「寄信設定」頁。Demo 站整頁唯讀。
@@ -20,16 +21,18 @@ const channel = useSmtpChannel();
 const c = computed(() => channel.data.value);
 const readonly = computed(() => !c.value?.editable);
 
-const settingsOf = (v: SmtpChannel) => ({ enabled: v.enabled, toAddresses: [...v.toAddresses], mailLocale: v.mailLocale.isFactory ? null : v.mailLocale.value });
-const { draft, conflict, saving, load, save: saveDraft } = useServerDraft(
-  () => c.value && settingsOf(c.value),
-  async () => {
-    const r = await channel.refetch();
-    if (r.isError) throw r.error;
-    return settingsOf(r.data!);
-  },
-  { enabled: false, toAddresses: [] as string[], mailLocale: null as string | null },
-);
+const forbidden = computed(() => isForbidden(channel.error.value));
+
+type ChannelSettings = { enabled: boolean; toAddresses: string[]; mailLocale: string | null };
+const settingsOf = (v: SmtpChannel): ChannelSettings => ({ enabled: v.enabled, toAddresses: [...v.toAddresses], mailLocale: v.mailLocale.isFactory ? null : v.mailLocale.value });
+const { draft, conflict, saving, load, save: saveDraft } = useServerDraft({
+  queryKey: ['ops-channel'],
+  pick: settingsOf,
+  current: () => c.value && settingsOf(c.value),
+  blank: { enabled: false, toAddresses: [], mailLocale: null },
+  // 收件人只差順序不算改過
+  compareAs: (v) => ({ ...v, toAddresses: [...v.toAddresses].sort() }),
+});
 
 // 只列啟用語系；已存的語言之後被停用時仍列出並標「已停用」，只能維持、不能新選（照常寄）
 const savedLocale = computed(() => (c.value && !c.value.mailLocale.isFactory ? c.value.mailLocale.value : null));
@@ -49,12 +52,9 @@ const save = useSaveSmtpChannel();
 async function submit() {
   errors.value = {};
   try {
-    const sent = await saveDraft(() => {
-      // 信件語言沒改就不送（省略＝不變）：已存的語言即使已停用也不會被後端擋
-      const changed = draft.value.mailLocale !== savedLocale.value;
-      return save.mutateAsync({ enabled: draft.value.enabled, toAddresses: draft.value.toAddresses, ...(changed && { mailLocale: draft.value.mailLocale }) });
-    });
-    if (sent) $q.notify({ type: 'positive', message: t('ops.saved') });
+    // 信件語言沒改就不送（省略＝不變）：已存的語言即使已停用也不會被後端擋
+    const done = await saveDraft(({ mailLocale, ...sent }, now) => save.mutateAsync({ ...sent, ...(mailLocale !== now.mailLocale && { mailLocale }) }));
+    if (done) $q.notify({ type: 'positive', message: t('ops.saved') });
   } catch (e) {
     const x = e as ApiError;
     errors.value = x.errors ?? {};
@@ -77,7 +77,9 @@ function sendTest() {
 </script>
 
 <template>
-  <div v-if="channel.isError.value && !c" class="text-negative">{{ t('ops.loadFailed') }}</div>
+  <!-- 權限被收回：手上的舊資料也不能再看、再改；其他錯誤照列舊資料，填到一半的留著 -->
+  <ForbiddenNotice v-if="forbidden" />
+  <div v-else-if="channel.isError.value && !c" class="text-negative">{{ t('ops.loadFailed') }}</div>
   <div v-else-if="!c" class="text-muted">{{ t('designer.loading') }}</div>
   <div v-else class="column no-wrap q-gutter-y-md channel-tab">
     <q-banner v-if="readonly" dense class="bg-info-soft" data-testid="channel-readonly">{{ t('ops.channel.demoReadonly') }}</q-banner>

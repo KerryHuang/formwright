@@ -3,7 +3,7 @@ import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useFetchHealthChecks, useHealthResults, useRunHealthCheck, useUpdateHealthCheck } from 'src/application/dynamic/queries/ops-queries';
+import { useHealthResults, useRunHealthCheck, useUpdateHealthCheck } from 'src/application/dynamic/queries/ops-queries';
 import { checkName, formatHealthValue, formatTime, labelOr, statusLook, thresholdHint } from 'src/domain/ops/ops-format';
 import type { HealthCheckConfig, HealthCheckUpdate, Setting } from 'src/domain/ops/ops-types';
 import type { ApiError } from 'src/services/api/http';
@@ -48,16 +48,15 @@ const fromSetting = (x?: Setting<number>) => (x && !x.isFactory ? String(x.value
 const settingsOf = (c: HealthCheckConfig) => ({
   enabled: c.enabled.value, enabledFactory: c.enabled.isFactory, interval: fromSetting(c.intervalMinutes), warn: fromSetting(c.warn), critical: fromSetting(c.critical),
 });
-const fetchChecks = useFetchHealthChecks();
-const { draft, conflict, saving, load, save: saveDraft } = useServerDraft(
-  () => settingsOf(props.check),
-  async () => {
-    const found = (await fetchChecks()).find((c) => c.code === props.check.code);
-    if (!found) throw new Error(t('ops.saveFailed'));
-    return settingsOf(found);
+const { draft, conflict, saving, load, save: saveDraft } = useServerDraft({
+  queryKey: ['ops-health-checks'],
+  pick: (all: HealthCheckConfig[]) => {
+    const found = all.find((c) => c.code === props.check.code);
+    return found && settingsOf(found);
   },
-  settingsOf(props.check),
-);
+  current: () => settingsOf(props.check),
+  blank: settingsOf(props.check),
+});
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 const invalid = computed(() => [draft.value.interval, draft.value.warn, draft.value.critical].some((v) => v.trim() !== '' && !Number.isInteger(Number(v))));
 const errors = ref<Record<string, string[]>>({});
@@ -65,15 +64,15 @@ const update = useUpdateHealthCheck();
 async function save() {
   errors.value = {};
   try {
-    const sent = await saveDraft(() => {
-      const body: HealthCheckUpdate = { intervalMinutes: num(draft.value.interval) };
+    const done = await saveDraft((sent) => {
+      const body: HealthCheckUpdate = { intervalMinutes: num(sent.interval) };
       // 跟隨出廠值送 null（日後出廠值改了跟著變），否則送明確值——即使和出廠值相同也保留這個意圖
-      if (props.check.canDisable) body.enabled = draft.value.enabledFactory ? null : draft.value.enabled;
-      if (props.check.warn) body.warn = num(draft.value.warn);
-      if (props.check.critical) body.critical = num(draft.value.critical);
+      if (props.check.canDisable) body.enabled = sent.enabledFactory ? null : sent.enabled;
+      if (props.check.warn) body.warn = num(sent.warn);
+      if (props.check.critical) body.critical = num(sent.critical);
       return update.mutateAsync({ code: props.check.code, body });
     });
-    if (sent) $q.notify({ type: 'positive', message: t('ops.saved') });
+    if (done) $q.notify({ type: 'positive', message: t('ops.saved') });
   } catch (e) {
     const x = e as ApiError;
     errors.value = x.errors ?? {};

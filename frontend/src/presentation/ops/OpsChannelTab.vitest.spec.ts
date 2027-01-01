@@ -17,7 +17,7 @@ const channel = (value: string, isFactory: boolean) => ({
 async function mountTab(c: ReturnType<typeof channel>) {
   vi.spyOn(dynamicApi, 'getSmtpChannel').mockResolvedValue(c as never);
   const w = mount(OpsChannelTab, {
-    global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } }), [VueQueryPlugin, { queryClient: new QueryClient() }]] },
+    global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } }), [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]] },
   });
   await flushPromises();
   return w;
@@ -144,5 +144,20 @@ describe('OpsChannelTab 資料重抓與草稿 (#606)', () => {
     await press(w, 'channel-save');
     expect(save).not.toHaveBeenCalled();
     expect(toggle(w).props('modelValue')).toBe(false);
+    // 真的結束了、也說了原因，不是還在轉圈
+    expect(w.findAllComponents({ name: 'QBtn' }).find((b) => b.attributes('data-testid') === 'channel-save')!.props('loading')).toBe(false);
+    expect(document.body.textContent).toContain('系統忙線');
+  });
+
+  it('建議 1：只有收件人順序不同不算別人改過；畫面與送出的保留原順序', async () => {
+    const two = { ...base(), toAddresses: ['b@test.invalid', 'a@test.invalid'] };
+    const w = await mountTab(two);
+    const save = vi.spyOn(dynamicApi, 'saveSmtpChannel').mockResolvedValue(undefined as never);
+    await turnOff(w);
+    serve({ ...two, toAddresses: ['a@test.invalid', 'b@test.invalid'] });
+    await press(w, 'channel-save');
+    expect(conflict(w).exists()).toBe(false);
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]![0].toAddresses).toEqual(['b@test.invalid', 'a@test.invalid']);
   });
 });
