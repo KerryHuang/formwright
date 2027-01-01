@@ -40,7 +40,6 @@ public class PerRequestStateTests : DesignerTestBase
         ["WorkCalendarLoader"] = "日曆快取：改日曆的請求自己 Invalidate",
         ["DynamicAccessGuard"] = "共用主檔名單與群組成員：寫記錄不會改到，成員以群組為鍵、不綁使用者",
         ["RollupSourceMasks"] = "定義與權限輸入：寫記錄不會改到，權限以（模組, 使用者）為鍵",
-        ["PlanReadMask"] = "定義與權限：以（計畫, 使用者）為鍵",
         ["FieldLocks"] = Definition, ["LookupReader"] = Definition, ["SubLineAutoFill"] = Definition, ["ReferenceLockStage"] = Definition,
         ["IntegrationEventGate"] = Definition, ["IntegrationConversionGate"] = Definition, ["PlanAvailability"] = Definition, ["PlanCatalog"] = Definition,
         ["ApprovalNotifier"] = Definition, ["TraceGraph"] = Definition, ["CatchUpPlanner"] = Definition,
