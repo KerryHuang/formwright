@@ -237,6 +237,42 @@ public sealed class AppSnapshotGuardTests
     }
 
     [Fact]
+    public async Task T603_3_SalesRig_SecondHostRestoresTheSnapshot_WithTheSalesDepartment()
+    {
+        static (string? Manager, List<string> Members) Department(TestApp app)
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var dept = db.Set<Department>().AsNoTracking().Single(d => d.Code == "sales");
+            return (dept.ManagerUserId, db.Set<UserDepartment>().AsNoTracking().Where(m => m.DepartmentId == dept.Id)
+                .Select(m => m.UserId).OrderBy(x => x).ToList());
+        }
+
+        using var first = new TestApp();
+        await new SalesRig(first).OpenAsync("crm");
+        using var second = new TestApp();
+        var rig = new SalesRig(second);
+        await rig.OpenAsync("crm");
+
+        first.SnapshotState.Broken.Should().BeFalse("開啟前建業務部是開啟步驟的一部分，不算外部寫入");
+        second.SnapshotState.Restores.Should().Be(1, "第二個主機直接用快照");
+        Department(second).Should().BeEquivalentTo(("manager01", new List<string> { "sales01", "sales02", "sales03" }));
+        (await rig.Admin.GetAsync($"{SalesRig.Apps}/crm")).IsSuccessStatusCode.Should().BeTrue();
+    }
+
+    [Fact]
+    public void T603_3_OwnWrite_OutsideASnapshotStep_StillCountsAsForeign()
+    {
+        using var app = new TestApp();
+        _ = app.AsUser();
+        var before = app.ForeignWriteMark;
+
+        AppSnapshots.OwnWrite(app, () => SalesRig.EnsureSalesDepartment(app));
+
+        app.ForeignWriteMark.Should().BeGreaterThan(before, "快照步驟以外不能藏寫入，否則之後的還原會蓋掉它");
+    }
+
+    [Fact]
     public async Task T603_4_AccountingRig_SecondHostRestoresTheSnapshot_WithMembersAssigned()
     {
         static async Task<List<string>> ClerksAsync(HttpClient admin)

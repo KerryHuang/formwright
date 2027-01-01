@@ -117,14 +117,27 @@ internal static class AppSnapshots
     }
 
     /// <summary>
+    /// 開啟步驟自己的直接寫入（例：開銷售前建業務部）：在快照步驟裡呼叫時歸屬給開啟動作，寫入內容隨快照保存。
+    /// 步驟以外呼叫照樣算外部寫入（fail closed），否則之後的還原會把它蓋掉。
+    /// </summary>
+    internal static void OwnWrite(TestApp app, Action write)
+    {
+        if (Held.Value?.Contains(app.SnapshotState) == true) TestApp.AsOpenWrite(write);
+        else write();
+    }
+
+    /// <summary>
     /// 單次 POST 開啟積木包（<c>apps/packages/{id}/open</c>）並要求 201；回傳回應 JSON。
     /// <paramref name="diagnostics"/> 附在失敗訊息後（例如後端最後一筆錯誤 log）。
+    /// <paramref name="before"/> 是開啟前要先做的事（寫入要經 <see cref="OwnWrite"/>）；名稱進快照鍵，用快照時不執行。
     /// </summary>
-    internal static async Task<JsonElement> OpenPackageAsync(HttpClient admin, string url, object body, Func<string>? diagnostics = null)
+    internal static async Task<JsonElement> OpenPackageAsync(HttpClient admin, string url, object body, Func<string>? diagnostics = null,
+        (string Name, Action Run)? before = null)
     {
-        var key = "POST " + url + " " + JsonSerializer.Serialize(body);
+        var key = "POST " + url + " " + JsonSerializer.Serialize(body) + (before is { } b ? " +" + b.Name : "");
         var result = await StepAsync(admin, key, async client =>
         {
+            before?.Run();
             var res = await client.PostAsJsonAsync(url, body);
             var text = await res.Content.ReadAsStringAsync();
             res.StatusCode.Should().Be(HttpStatusCode.Created, text + diagnostics?.Invoke());

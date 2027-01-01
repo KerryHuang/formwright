@@ -53,8 +53,9 @@ internal sealed class SalesRig(TestApp app)
             "quality" => MapOf(("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")),
             _ => throw new ArgumentException(id)
         };
-        EnsureSalesDepartment();
-        return await AppSnapshots.OpenPackageAsync(Admin, $"{Apps}/packages/{id}/open", body);
+        // 業務部是開啟步驟的一部分：直接寫入若不歸給開啟動作，主機就脫離快照、每個測試都真的開一次（#603）
+        return await AppSnapshots.OpenPackageAsync(Admin, $"{Apps}/packages/{id}/open", body,
+            before: ("業務部", () => AppSnapshots.OwnWrite(app, EnsureSalesDepartment)));
     }
 
     /// <summary>

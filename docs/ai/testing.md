@@ -72,7 +72,7 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 經 HTTP 開內建應用程式（銷售約 1 秒、庫存約 4 秒，CI 約三倍）是 WebAPITests 大類別的主要固定成本。`backend/tests/DynamicModules.WebAPITests/AppSnapshots.cs` 把「開啟動作序列」當鍵：行程內第一次真的經 HTTP 開、存資料庫快照，之後同序列直接把資料庫換成快照（SQLite 用 backup API 複製進主機自己的記憶體庫；PostgreSQL 以 `PostgresTestServer.ReplaceDatabaseAsync` 用來源庫 `CREATE DATABASE … TEMPLATE` 同名重建）。
 
-- **走快照的入口**：`SalesRig.OpenAsync`、`AccountingRig.OpenAsync`（開會計＋放人員當一步）、`InventoryRig.OpenAsync`（整串開採購、開庫存、放人員當一步）、`SharedMasterRig.OpenOkAsync`、`ItemMasterTests.Open`，都經 `AppSnapshots.StepAsync`／`OpenPackageAsync`。新工具要開應用程式就走同一個入口，不要自己 `PostAsJsonAsync(.../open)`。
+- **走快照的入口**：`SalesRig.OpenAsync`、`AccountingRig.OpenAsync`（開會計＋放人員當一步）、`InventoryRig.OpenAsync`（整串開採購、開庫存、放人員當一步）、`SharedMasterRig.OpenOkAsync`、`ItemMasterTests.Open`，都經 `AppSnapshots.StepAsync`／`OpenPackageAsync`。新工具要開應用程式就走同一個入口，不要自己 `PostAsJsonAsync(.../open)`。開啟前要直接寫資料庫的準備動作（銷售的業務部）要放進同一步並經 `AppSnapshots.OwnWrite`，否則主機會脫離快照、每個測試都真的開一次（#603 之前的 `SalesRig` 就是這樣）。
 - **安全條件**（fail closed：任一不成立就真的開，並讓該主機之後都不再走快照；快照只是最佳化，不能改變任何測試的成敗）：主機是預設樣貌（`TestApp.SnapshotShaped`：示範人員已種、X-User 驗證、記憶體庫、沒有 `Settings`、`ExtraServices`、攔截器）；這一次呼叫的 client 只帶 `X-User: admin`，沒有語系或任何其他預設標頭（每次進入都重查，不信任 `AsUser` 當時的身分）；主機啟動後除了快照自己發的開啟請求（帶 `X-Snapshot-Open` 標頭）沒有任何寫入。寫入偵測（`TestApp.ForeignWriteMark`）計非 GET／HEAD 請求，以及所有經 EF 送出、命令文字不是 SELECT／PRAGMA／交易控制字的命令（SaveChanges、`ExecuteUpdate`、`ExecuteDelete`、raw SQL；`WITH` 也算寫）。同一主機的快照步驟以主機層級的鎖序列化；等別的測試建完快照後、還原前會再驗一次條件；建快照期間若出現不屬於開啟的寫入，或擷取失敗，只放棄發布，真開的結果照常回傳。
 - **固定時鐘**（#603）：可以走快照；主機啟動時與該步驟當下的 `Clock.Fixed` 都進快照鍵，時間不同的主機不共用。要讓同類別的測試共用快照，固定時鐘用常數，不要用 `DateTime.Now` 算出來的值。
 - **快照只活在一個測試行程裡**：每次執行重建，改了程式或內建套件不會拿到舊的；每個主機拿到的是複本（SQLite backup API、PostgreSQL `CREATE DATABASE … TEMPLATE`），寫入互不相見。

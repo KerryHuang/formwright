@@ -287,6 +287,15 @@ public class TestApp : WebApplicationFactory<Program>
     /// <summary>快照鍵的時鐘部分：主機啟動時與現在的固定時鐘值（真實時間是空的）。啟動種子與開啟寫進去的日期跟著它走。</summary>
     internal string SnapshotClockKey => string.Create(CultureInfo.InvariantCulture, $"@{_startupClock:O}|{Clock.Fixed:O} ");
 
+    /// <summary>把 <paramref name="write"/> 的寫入歸給開啟動作；只給 <see cref="AppSnapshots.OwnWrite"/> 用。</summary>
+    internal static void AsOpenWrite(Action write)
+    {
+        var previous = InOpenRequest.Value;
+        InOpenRequest.Value = true;
+        try { write(); }
+        finally { InOpenRequest.Value = previous; }
+    }
+
     /// <summary>
     /// 能不能把資料庫換成預先開好應用程式的快照：只有「預設樣貌」的主機才行——記憶體庫、示範人員已種、X-User 驗證、沒有任何設定、
     /// 服務替換、攔截器，也不是接別人的庫。這些任一項會改變開啟過程寫進資料庫的內容或行為，快照就不等於真的開一次。
