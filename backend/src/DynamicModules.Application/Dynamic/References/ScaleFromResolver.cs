@@ -71,6 +71,14 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
         Module module, IReadOnlyList<VisibleRecord> rows, Func<int, IReadOnlyDictionary<string, JsonElement?>> shown, CancellationToken ct) =>
         AmountScalesAsync(module, rows.Select((r, i) => new AmountRow(r.ScaleInputs(module), null, shown(i))).ToList(), ct);
 
+    /// <summary>
+    /// 一批記錄的 <paramref name="fields"/> 位數（不限金額欄位、沒值的欄位也解），結果和 <paramref name="rows"/> 同序；
+    /// 結果同逐列逐欄呼叫 <see cref="ResolveAsync(Field, IReadOnlyDictionary{string, JsonElement?}, IReadOnlyDictionary{string, JsonElement?}?, CancellationToken)"/>，查詢數不隨列數增加（#639）。
+    /// </summary>
+    public Task<IReadOnlyList<Dictionary<string, int>?>> FieldScalesAsync(
+        Module module, IReadOnlyList<Field> fields, IReadOnlyList<AmountRow> rows, CancellationToken ct) =>
+        ScalesAsync(module, fields, rows, (_, _) => true, ct);
+
     /// <summary>每一列、<paramref name="wanted"/> 的欄位各自的位數；沒有任何一欄解析得到的列是 null。</summary>
     private async Task<IReadOnlyList<Dictionary<string, int>?>> ScalesAsync(
         Module module, IReadOnlyList<Field> fields, IReadOnlyList<AmountRow> rows, Func<AmountRow, Field, bool> wanted, CancellationToken ct)

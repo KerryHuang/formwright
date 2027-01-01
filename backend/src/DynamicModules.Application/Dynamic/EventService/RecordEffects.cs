@@ -29,6 +29,7 @@ public class GetRecordEffectsHandler(IRecordGate gate, IEventFactRepository fact
         var hidden = 0;
         var produced = await facts.ListBySourceAsync(record.Id, ct);
         var targets = await gate.FindManyAsync(produced.Select(f => f.TargetRecordId).ToList(), ct);
+        var reversals = (await ledgers.ListReversalIdsAsync(targets.Values.Where(t => t is not null).Select(t => t!.Id).ToList(), ct)).ToHashSet();
         foreach (var fact in produced)
         {
             if (!targets.TryGetValue(fact.TargetRecordId, out var target)) continue;   // 已刪除
@@ -37,7 +38,7 @@ public class GetRecordEffectsHandler(IRecordGate gate, IEventFactRepository fact
                 hidden++;
                 continue;
             }
-            var kind = await ledgers.FindReversalByAsync(target.Id, ct) is null ? "create" : "reverse";
+            var kind = reversals.Contains(target.Id) ? "reverse" : "create";
             var module = target.View.Module;
             items.Add(new EffectItem(fact.EventKey, fact.EffectCode, kind, module.Key, module.NameI18n, target.Id, target.Title, fact.CreatedTime));
         }

@@ -67,6 +67,8 @@ public interface ILedgerRepository
     Task<bool> IsLedgerModuleAsync(long moduleId, CancellationToken ct);
     Task<LedgerReversal?> FindReversalOfAsync(long originalRecordId, CancellationToken ct);
     Task<LedgerReversal?> FindReversalByAsync(long reversalRecordId, CancellationToken ct);
+    /// <summary>這些記錄裡哪些是沖銷單（#639：清單類的呼叫端一次查完）。</summary>
+    Task<List<long>> ListReversalIdsAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct);
     void AddReversal(LedgerReversal r);
     void Add(ModuleLedger l);
     void Remove(ModuleLedger l);

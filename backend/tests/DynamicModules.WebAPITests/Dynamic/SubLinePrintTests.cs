@@ -11,14 +11,21 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// s2g5 C-05：列印範本列出子表列。明細迴圈裡再放一層子表迴圈（最多兩層）；子表的讀取權與欄位可見性取自最上層表頭，
 /// 隱藏的子表欄位輸出空字串。沿用 <see cref="SubLineCoreTests.Package"/> 的臨時套件（單據 → 明細 → 分配），不開任何內建積木包。
 /// </summary>
-public sealed class SubLinePrintTests : IDisposable
+public sealed class SubLinePrintTests(Xunit.Abstractions.ITestOutputHelper output) : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string Doc = "tsl-doc", Line = "tsl-line", Alloc = "tsl-alloc";
     private readonly TestApp _app = new();
-    private readonly HttpClient _admin;
+    private readonly SqlReads _reads = new();
+    private HttpClient? _client;
+    private HttpClient _admin => _client ??= Start();
 
-    public SubLinePrintTests() => _admin = _app.AsUser();
+    private HttpClient Start()
+    {
+        _app.Interceptors.Add(_reads);
+        return _app.AsUser();
+    }
+
 
     public void Dispose() => _app.Dispose();
 
@@ -65,6 +72,44 @@ public sealed class SubLinePrintTests : IDisposable
         var html = await (await _admin.GetAsync($"{Base}/records/{id}/print/doc-lots")).Content.ReadAsStringAsync();
         var text = System.Text.RegularExpressions.Regex.Replace(html, @"\.000\b|\.0+\b", "");
         text.Should().Contain("[1 甲]</p><i>(1:A=6)</i><i>(2:B=4)</i><p>[2 乙]</p><i>(1:C=5)</i>");
+    }
+
+    /// <summary>明細列（連同各自的子表）增加，列印的查詢次數不變，每列的子表照舊列在自己底下（#639）。</summary>
+    [Fact]
+    public async Task Print_QueryCount_DoesNotGrowWithLines_639()
+    {
+        var first = await SetupAsync();
+        (await CreateTemplate(await TemplateAsync())).StatusCode.Should().Be(HttpStatusCode.Created);
+        var (d, l, a) = (await FieldsByLabel(_admin, Doc), await FieldsByLabel(_admin, Line), await FieldsByLabel(_admin, Alloc));
+        var lines = Enumerable.Range(1, 6).Select(n => (object)new
+        {
+            values = new Dictionary<string, object> { [l["品名"]] = $"品{n}", [l["數量"]] = n },
+            details = new Dictionary<string, object[]> { [Alloc] = [new { values = new Dictionary<string, object> { [a["代號"]] = $"S{n}", [a["數量"]] = n } }] }
+        }).ToArray();
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{Doc}/records", new
+        {
+            values = new Dictionary<string, object> { [d["單號"]] = "PR-6" }, details = new Dictionary<string, object[]> { [Line] = lines }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await Body(res));
+        var second = (await JsonOf(res)).GetProperty("id").GetInt64();
+
+        var (small, _) = await PrintAsync(first);
+        var (large, html) = await PrintAsync(second);
+
+        large.Should().Be(small, "查詢次數和明細列數無關");
+        var text = System.Text.RegularExpressions.Regex.Replace(html, @"\.000\b|\.0+\b", "");
+        text.Should().Contain(string.Concat(Enumerable.Range(1, 6).Select(n => $"<p>[{n} 品{n}]</p><i>(1:S{n}={n})</i>")));
+
+        async Task<(int Count, string Html)> PrintAsync(long id)
+        {
+            _reads.Sql.Clear();
+            var page = await _admin.GetAsync($"{Base}/records/{id}/print/doc-lots");
+            var count = _reads.Sql.Count;
+            var content = await page.Content.ReadAsStringAsync();
+            page.StatusCode.Should().Be(HttpStatusCode.OK, content);
+            output.WriteLine($"{id}: {count} 個查詢\n{_reads.Summary()}");
+            return (count, content);
+        }
     }
 
     [Fact]

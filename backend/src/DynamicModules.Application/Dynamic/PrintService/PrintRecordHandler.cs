@@ -98,27 +98,33 @@ public class PrintRecordHandler(
         }
         // 明細列只採「範圍經明細欄位回到表頭」那一次查詢讀到的（#539 修正第一輪）：一般路徑是表頭的 Read∩PrintExport 範圍，
         // 子表再經上一層明細列；臨時讀取的範圍是全部
-        async Task<List<PrintRow>> RowsAsync((Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible) loop, long holderId,
-            Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested, IModuleView holder)
+        async Task<ILookup<long, PrintRow>> RowsAsync((Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible) loop,
+            IReadOnlyList<long> holderIds, Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested,
+            IModuleView holder)
         {
+            if (holderIds.Count == 0) return Enumerable.Empty<PrintRow>().ToLookup(_ => 0L);
             var view = holder.Child(loop.Module, loop.Perms);
-            var found = await view.ByParentsAsync([holderId], ct);
+            // 同一層所有上層列的明細一次讀完（#639）：逐列讀的話，查詢次數跟著明細列數增加
+            var found = await view.ByParentsAsync(holderIds, ct);
             loss.Note(found.AnyOutside);
             var rows = found.Rows.Select(x => x.Row).ToList();
             var rowRefs = await ReferencesAsync(view, rows);
             var composed = await planOutputs.ForAsync(view, rows, forExport: true, ct, lc);
-            var result = new List<PrintRow>();
-            foreach (var r in rows)
+            var scales = await scaleFrom.FieldScalesAsync(loop.Module, loop.Visible.Values.Where(f => f.Config.ScaleFrom is not null).ToList(),
+                rows.Select(r => new References.ScaleFromResolver.AmountRow(r.ScaleInputs(loop.Module), header.ScaleInputs(loop.Module), r.VisibleValues)).ToList(), ct);
+            var children = new Dictionary<string, ILookup<long, PrintRow>>(StringComparer.Ordinal);
+            var rowIds = rows.Select(r => r.Id).ToList();
+            foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, rowIds, [], view);
+            return rows.Select((r, i) =>
             {
                 var values = PlanService.PlanOutputText.Visible(new(r.VisibleValues), loop.Module, loop.Perms, composed.GetValueOrDefault(r.Id));
                 var shown = rowRefs.GetValueOrDefault(r.Id);
-                var scales = await ScalesAsync(loop.Module, loop.Visible, r, header, ct);
-                var children = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
+                var rowScales = scales[i];
                 // 公司名稱與 Logo 是全站的值，放在迴圈裡每一列都一樣
-                foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, [], view);
-                result.Add(new PrintRow(key => key is "_logo" or "_siteName" ? Header(key) : ValueOf(loop.Visible, key, values, shown, display, userNames, scales), key => children.GetValueOrDefault(key) ?? []));
-            }
-            return result;
+                var row = new PrintRow(key => key is "_logo" or "_siteName" ? Header(key) : ValueOf(loop.Visible, key, values, shown, display, userNames, rowScales),
+                    key => children.TryGetValue(key, out var below) ? below[r.Id].ToList() : []);
+                return (found.Rows[i].ParentId, Row: row);
+            }).ToLookup(x => x.ParentId, x => x.Row);
         }
 
         var loops = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
@@ -128,7 +134,7 @@ public class PrintRecordHandler(
             var nested = new Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)>(StringComparer.Ordinal);
             foreach (var subKey in placeholders.Parents.Where(x => x.Value == moduleKey).Select(x => x.Key))
                 if (await LoopModuleAsync(line.Module, subKey) is { } sub) nested[subKey] = sub;
-            loops[moduleKey] = await RowsAsync(line, record.Id, nested, header.View);
+            loops[moduleKey] = (await RowsAsync(line, [record.Id], nested, header.View))[record.Id].ToList();
         }
 
         // 以最終輸出為準：展開後再淨化一次（縱深防禦，即使展開拼出了奇怪的結構也只會輸出白名單內的東西）

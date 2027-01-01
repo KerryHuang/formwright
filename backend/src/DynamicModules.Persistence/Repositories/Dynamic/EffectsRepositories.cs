@@ -122,6 +122,10 @@ public class LedgerRepository(DynamicDbContext db) : ILedgerRepository
     public Task<LedgerReversal?> FindReversalByAsync(long reversalRecordId, CancellationToken ct) =>
         db.Set<LedgerReversal>().AsNoTracking().FirstOrDefaultAsync(r => r.ReversalRecordId == reversalRecordId, ct);
 
+    public Task<List<long>> ListReversalIdsAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct) =>
+        recordIds.Count == 0 ? Task.FromResult(new List<long>())
+            : db.Set<LedgerReversal>().Where(r => recordIds.Contains(r.ReversalRecordId)).Select(r => r.ReversalRecordId).ToListAsync(ct);
+
     public void AddReversal(LedgerReversal r) => db.Set<LedgerReversal>().Add(r);
 
     public void Add(ModuleLedger l) => db.Set<ModuleLedger>().Add(l);
