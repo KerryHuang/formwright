@@ -31,10 +31,11 @@ public class DefaultChainFill(
     /// <param name="changedParentRefIds">這次請求改了值的表頭參照欄位 Id。</param>
     /// <param name="trusted">受信任的系統輸入（請求的 SystemKeys、前一步 fill 寫入的鍵）：之後 RecordValueProcessor 會當成已提供照存，
     /// 「預設今天」判斷沒提供值時要一併算進來。</param>
+    /// <param name="reader">收到錯誤的人：查不到的說明只帶他看得到的欄位與值，本欄位看不到就不說明。</param>
     public async Task<IReadOnlySet<string>> ApplyAsync(
         Module module, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
         IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlyDictionary<string, JsonElement?>? parentValues,
-        IReadOnlySet<long> changedParentRefIds, Func<Field, bool> userCanWrite, CancellationToken ct,
+        IReadOnlySet<long> changedParentRefIds, Func<Field, bool> userCanWrite, ErrorReader reader, CancellationToken ct,
         Dictionary<string, JsonElement?>? defaults = null, IReadOnlySet<string>? manual = null, IReadOnlySet<string>? trusted = null)
     {
         var systemKeys = new HashSet<string>();
@@ -110,7 +111,7 @@ public class DefaultChainFill(
                     // txh（主控裁決，tx1a 複審 C）：系統身分帶出的參照在操作者範圍外，不能留著它、也不能讓原本鎖定的快照留舊值：
                     // 參照改成空值，接著的 fill 把鎖定的快照欄位一併清空；必填的參照存檔時被擋，訊息請使用者手選
                     input[field.Key] = null;
-                    ChainLookupMisses.Add(input, field.Key, MessageRef.Of(MessageText.ChainDefaultNotAllowed, field.LabelI18n));
+                    if (await reader.SeesAsync(field, ct)) ChainLookupMisses.Add(input, field.Key, MessageRef.Of(MessageText.ChainDefaultNotAllowed, field.LabelI18n));
                 }
             }
             else chainedKeys.Remove(field.Id);
@@ -178,6 +179,7 @@ public class DefaultChainFill(
         // 訊息只帶操作者看得到的值：來源欄位被隱藏、參照的記錄在讀取範圍外時，整則改用不帶值的 LookupNotFoundMasked
         async Task<MessageRef?> MissAsync(Field field, LookupConfig lookup)
         {
+            if (!await reader.SeesAsync(field, ct)) return null;       // 看不到本欄位：退回一般必填訊息
             var row = MergedRow();
             var own = await gate.OpenForMessageAsync(module, ct);      // 明細模組的權限來自根表頭
             Module? parentModule = null;
@@ -188,10 +190,11 @@ public class DefaultChainFill(
                     parentModule = await modules.GetByKeyAsync(pt.Key, includeChildren: true, ct);
                 if (parentModule is not null) parent = await gate.OpenForMessageAsync(parentModule, ct);
             }
-            bool Visible(long fieldId, bool onParent)
+            async Task<bool> VisibleAsync(long fieldId, bool onParent)
             {
                 var holder = onParent ? parentModule : module;
-                return holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId) is { } f && (onParent ? parent : own)?.CanSee(f) == true;
+                return holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId) is { } f && (onParent ? parent : own)?.CanSee(f) == true
+                    && (onParent ? await reader.SeesRecordAsync(ct) : await reader.SeesAsync(f, ct));
             }
 
             if (lookup.Date is { } date)
@@ -200,7 +203,7 @@ public class DefaultChainFill(
                 var onDate = (date.Parent ? parentValues : row)?.GetValueOrDefault(dateKey);
                 if (DefaultChain.IsEmpty(onDate))
                 {
-                    if (!Visible(date.OnOrBeforeFieldId, date.Parent)) return null;   // 看不到日期欄位：退回一般必填訊息
+                    if (!await VisibleAsync(date.OnOrBeforeFieldId, date.Parent)) return null;   // 看不到日期欄位：退回一般必填訊息
                     var holder = date.Parent ? parentModule : module;
                     var dateField = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == date.OnOrBeforeFieldId);
                     return dateField is null ? null : MessageRef.Of(MessageText.LookupDateMissing, dateField.LabelI18n, field.LabelI18n);
@@ -216,7 +219,7 @@ public class DefaultChainFill(
                 var (fieldId, value) = conditions[i];
                 var match = lookup.Match[i];
                 // 條件值的來源是本列或表頭欄位時，操作者要看得到那個欄位；常數與 $self 不是機密
-                if (match.EqFieldId is { } originId && !Visible(originId, match.EqParent)) { masked = true; break; }
+                if (match.EqFieldId is { } originId && !await VisibleAsync(originId, match.EqParent)) { masked = true; break; }
                 var matchField = source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId);
                 string? title = null;
                 if (matchField?.Type == FieldType.Reference && long.TryParse(value, out var id))
@@ -233,7 +236,7 @@ public class DefaultChainFill(
                 }
                 shown.Add(string.IsNullOrEmpty(title) ? value : title);
             }
-            if (lookup.Date is { } d && !Visible(d.OnOrBeforeFieldId, d.Parent)) masked = true;
+            if (lookup.Date is { } d && !await VisibleAsync(d.OnOrBeforeFieldId, d.Parent)) masked = true;
             if (masked) return MessageRef.Of(MessageText.LookupNotFoundMasked, field.LabelI18n, table);
             var names = string.Join("／", shown);
             if (lookup.Date is { } d2 && (d2.Parent ? parentValues : row)?.GetValueOrDefault(LookupReader.KeyOfField(d2.OnOrBeforeFieldId)) is { } on)

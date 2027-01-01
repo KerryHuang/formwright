@@ -37,9 +37,10 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
 
     private static readonly Outcome None = new(new HashSet<long>(), new HashSet<string>());
 
+    /// <param name="reader">收到錯誤的人：錯誤提到的欄位有一個看不到，就改成整筆的通用訊息。</param>
     public async Task<Outcome> ApplyAsync(
         Module module, long? recordId, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
-        IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, CancellationToken ct,
+        IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, ErrorReader reader, CancellationToken ct,
         Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null, Func<Field, bool>? canSee = null, IReadOnlySet<string>? operatorKeys = null)
     {
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
@@ -50,6 +51,11 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         var skipped = new HashSet<string>();
         // 推得失敗時整次回滾（s3c5 第三輪複審必修 1）：前面欄位已寫進 input 的值不能留給後續步驟（試算的公式）讀到
         var snapshot = new Dictionary<string, JsonElement?>(input);
+        async Task<Outcome> FailAsync(MessageRef error, Field at, Field? also = null, bool conflict = false)
+        {
+            var named = await reader.SeesAsync(at, ct) && (also is null || await reader.SeesAsync(also, ct));
+            return Fail(named ? at.Key : RecordValueProcessor.RecordErrorKey, named ? error : MessageRef.Of(MessageText.RefParentMismatchHidden), conflict);
+        }
         Outcome Fail(string key, MessageRef error, bool conflict = false, bool denied = false)
         {
             input.Clear();
@@ -72,7 +78,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
                 // 規則 2：追溯沒變時 to 鎖住；送回原值或沒送不檢查
                 foreach (var (_, to) in maps)
                     if (input.TryGetValue(to!.Key, out var typed) && !Same(typed, previous?.GetValueOrDefault(to.Key)))
-                        return Fail(to.Key, MessageRef.Of(MessageText.LineTraceDerivedLocked, to.LabelI18n, field.LabelI18n));
+                        return await FailAsync(MessageRef.Of(MessageText.LineTraceDerivedLocked, to.LabelI18n, field.LabelI18n), to, field);
                 continue;
             }
 
@@ -80,7 +86,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             if (field.Config.LinePick is null) continue;
 
             if (recordId is { } id && await FrozenAsync(module, id, previous, ct))
-                return Fail(field.Key, MessageRef.Of(MessageText.LineTraceFrozen, field.LabelI18n), conflict: true);
+                return await FailAsync(MessageRef.Of(MessageText.LineTraceFrozen, field.LabelI18n), field, conflict: true);
 
             if (after is null)
             {
@@ -99,7 +105,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             var (picked, denied) = long.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var lineId)
                 ? await selector.SelectableAsync(field, lineId, asSystem, ct, mine) : (null, false);
             if (denied) return Fail(field.Key, MessageRef.Of(MessageText.LinePickConditionHidden), denied: true);
-            if (picked is null) return Fail(field.Key, MessageRef.Of(MessageText.LineTraceNotSelectable, field.LabelI18n));
+            if (picked is null) return await FailAsync(MessageRef.Of(MessageText.LineTraceNotSelectable, field.LabelI18n), field);
 
             // 規則 1：追溯列的值覆蓋送來的 to；from 不是啟用中的欄位時 fail closed。
             // 值沿用挑選判斷那一次讀到的（#539 修正第一輪）：非系統身分時是帶範圍的查詢，判斷之後再讀會讀到移出範圍後的新值
@@ -110,8 +116,9 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             {
                 var from = lineModule?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fromId);
                 if (from is not { Status: FieldStatus.Active } || values is null)
-                    return Fail(field.Key, MessageRef.Of(MessageText.LineTraceDeriveBroken, field.LabelI18n,
-                        (object?)from?.LabelI18n ?? fromId.ToString(CultureInfo.InvariantCulture)));
+                    return await FailAsync(MessageRef.Of(MessageText.LineTraceDeriveBroken, field.LabelI18n,
+                        // 系統身分時不帶來源模組的欄位名稱：收到錯誤的人不一定讀得到那個模組
+                        (object?)(system.Active ? null : from?.LabelI18n) ?? fromId.ToString(CultureInfo.InvariantCulture)), field);
                 // 使用者互動的挑選（s3c5 第三輪複審必修 2、I-55）：來源欄位操作者讀不到、目的欄位他看得到的那一對不複製，和試算遮罩一致；
                 // 目的欄位他也看不到的照常推得（不外露，系統快照照樣可用）。系統寫入（requestSystemKeys 帶追溯欄位）不受影響
                 if (!asSystem && !system.Active && canSee is not null && canSee(to!))
@@ -162,9 +169,9 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
     /// 規則 2 的第二道：<see cref="ApplyAsync"/> 只看得到請求送來的值，帶值鏈、查表之後還會改寫 to，所以全部算完後拿最終值和保存值再比一次。
     /// 系統寫入（轉換、沖銷鏡像）不擋；已有錯誤的欄位不覆蓋。
     /// </summary>
-    public static void CheckDerivedUnchanged(
+    public static async Task CheckDerivedUnchangedAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?>? previous, IReadOnlyDictionary<string, JsonElement?> values,
-        IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<MessageRef, string> text, Dictionary<string, string[]> errors)
+        IReadOnlySet<string>? requestSystemKeys, bool mirror, ErrorReader reader, Func<MessageRef, string> text, Dictionary<string, string[]> errors, CancellationToken ct)
     {
         if (previous is null || mirror) return;
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
@@ -177,7 +184,9 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
                 if (fields.FirstOrDefault(f => f.Id == map.To) is not { } to) continue;
                 if (requestSystemKeys?.Contains(to.Key) == true || errors.ContainsKey(to.Key)
                     || Same(values.GetValueOrDefault(to.Key), previous.GetValueOrDefault(to.Key))) continue;
-                errors[to.Key] = [text(MessageRef.Of(MessageText.LineTraceDerivedLocked, to.LabelI18n, field.LabelI18n))];
+                if (await reader.SeesAsync(to, ct) && await reader.SeesAsync(field, ct))
+                    errors[to.Key] = [text(MessageRef.Of(MessageText.LineTraceDerivedLocked, to.LabelI18n, field.LabelI18n))];
+                else errors.TryAdd(RecordValueProcessor.RecordErrorKey, [text(MessageRef.Of(MessageText.RefParentMismatchHidden))]);
             }
         }
     }
@@ -217,9 +226,10 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
     /// <summary>
     /// #516：表頭的 match 依據欄位（linePick.match 的 eq 指向表頭）這次改成另一個值，存檔後的每一列已挑好的追溯都要仍然符合，
     /// 否則錯誤掛在表頭那個欄位（400）。只改表頭、不送明細的請求一樣檢查（列取自存檔後的完整明細）。
+    /// 表頭欄位與明細的追溯欄位有一個看不到，就改成整筆的通用訊息。
     /// </summary>
     public async Task AddHeaderMatchErrorsAsync(Module header, IReadOnlyDictionary<string, JsonElement?> values,
-        IReadOnlyDictionary<string, JsonElement?> previous, IEnumerable<DetailSet> sets, Func<MessageRef, string> text,
+        IReadOnlyDictionary<string, JsonElement?> previous, IEnumerable<DetailSet> sets, ErrorReader reader, Func<MessageRef, string> text,
         Dictionary<string, string[]> errors, CancellationToken ct)
     {
         var headerFields = header.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
@@ -241,7 +251,9 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
                         headerFields.TryGetValue(m.EqFieldId, out var h) ? values.GetValueOrDefault(h.Key)
                         : own.FirstOrDefault(f => f.Id == m.EqFieldId) is { } o ? row.GetValueOrDefault(o.Key) : null));
                     if (await selector.MatchesAsync(field, lineId, mine, ct)) continue;
-                    errors[changed.Key] = [text(MessageRef.Of(MessageText.LinePickHeaderMismatch, changed.LabelI18n, field.LabelI18n))];
+                    if (await reader.SeesAsync(changed, ct) && await set.Reader.SeesAsync(field, ct))
+                        errors[changed.Key] = [text(MessageRef.Of(MessageText.LinePickHeaderMismatch, changed.LabelI18n, field.LabelI18n))];
+                    else errors.TryAdd(RecordValueProcessor.RecordErrorKey, [text(MessageRef.Of(MessageText.RefParentMismatchHidden))]);
                     break;
                 }
             }

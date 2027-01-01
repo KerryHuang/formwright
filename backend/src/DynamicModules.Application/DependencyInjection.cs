@@ -108,6 +108,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.References.ScaleFromResolver>();
         services.AddScoped<Dynamic.References.AmountScaleResponses>();
         services.AddScoped<Dynamic.References.ScaleFromCheck>();
+        services.AddScoped<Dynamic.References.ErrorAudience>();
         services.AddScoped<Dynamic.References.PerUnitPrice>();
         services.AddScoped<Dynamic.References.LinePickSelector>();
         services.AddScoped<Dynamic.References.LinePickStep>();

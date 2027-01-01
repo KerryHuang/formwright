@@ -177,7 +177,7 @@ public sealed class LookupActiveOnlyTests : PartnerEventTestKit
 
     /// <summary>
     /// 事件回寫：來源單成立後單位才停用，過帳要建的記錄帶著停用 Id，整筆過帳擋下。事件以系統身分寫入，
-    /// 但錯誤訊息帶不帶單位標題照按下過帳的人的權限判斷。
+    /// 但錯誤訊息說出什麼照按下過帳的人的權限判斷：看不到要建的那種單就只說整筆的通用訊息，看得到才說欄位，再看得到單位才帶標題。
     /// </summary>
     [Theory]
     [InlineData("admin", true)]
@@ -185,6 +185,7 @@ public sealed class LookupActiveOnlyTests : PartnerEventTestKit
     [InlineData("titleHidden", false)]
     [InlineData("noRead", false)]
     [InlineData("outOfScope", false)]
+    [InlineData("noTarget", false)]
     public async Task ActiveFieldOnly_EventWriteback_InactiveRecord_Rejected(string access, bool showsTitle)
     {
         await L.ImportBothAsync(Admin, Master(), Doc());
@@ -198,6 +199,7 @@ public sealed class LookupActiveOnlyTests : PartnerEventTestKit
         var off = await UpdateAsync(unit, new() { ["active"] = false }, L.Measure);
         off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync());
         Grant(L.Doc, L.Line, L.Thing, L.ThingAlt);
+        if (access != "noTarget") Grant(L.Log);
         if (access != "noRead") Grant(L.Measure);
         if (access == "titleHidden") await HideFromSalesAsync("name");
         if (access == "outOfScope") OwnScopeOnly(L.Measure);
@@ -206,7 +208,8 @@ public sealed class LookupActiveOnlyTests : PartnerEventTestKit
 
         var body = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        body.Should().Contain("可選的範圍內");
+        if (access == "noTarget") body.Should().Contain("有欄位和本單目前的資料不符").And.NotContain("可選的範圍內");
+        else body.Should().Contain("可選的範圍內");
         if (showsTitle) body.Should().Contain(SecretName);
         else body.Should().NotContain(SecretName);
         Rows(L.Log).Should().BeEmpty();

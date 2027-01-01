@@ -52,9 +52,10 @@ public class PreviewRowHandler(
         var userIds = await modules.ListUserIdsAsync(ct);
         var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today);
         RecordValueProcessor.DropUnwritable(module, input, perms, writable, new HashSet<string>(parentKey is null ? [] : [detailKey!]));
+        var reader = ErrorReader.Fixed(perms);
         // 可手選追溯的推得（s3c5 走查必修 B）：和存檔同一個步驟，畫面才拿得到推得的欄位跑驗證；挑選不符或凍結時試算不推得、不報錯（存檔時由後端擋）。
         // 有沒有改挑只和資料庫的保存值比，請求自己帶來的先前值不算數；看不到挑選條件就停在這裡回 403（vg1 設計 §7.3）
-        var picked = await linePick.ApplyAsync(module, request.RecordId, input, saved, null, mirror: false, writable, ct,
+        var picked = await linePick.ApplyAsync(module, request.RecordId, input, saved, null, mirror: false, writable, reader, ct,
             headerValues is null ? null : () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(headerValues), perms.CanSee);
         if (picked.Denied) return picked.Result!;
         var derived = picked.Error is null ? picked.SystemKeys.ToHashSet() : new HashSet<string>();
@@ -71,13 +72,13 @@ public class PreviewRowHandler(
         system.UnionWith(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct, manualKeys, parentValues: headerValues));
         var refFilled = system.Except(derived).ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
-        system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults, manualKeys));
+        system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, reader, ct, chainDefaults, manualKeys));
         // 帶入使用者的部門：和存檔同一個時點（查表帶值之後，查表不寫 fromUser 欄位，HRM 設計 §7.4 第 17 條）。
         // 手改 follow 欄位的錯誤由存檔回報，試算只是不帶出那一欄
         var noLookup = FromUserFields.TargetKeys(module);
         var beforeLookup = FromUserFields.FeedsLookup(module) ? new Dictionary<string, JsonElement?>(input) : null;
         var looked = await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys);
-        var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, perms.Frozen, ct);
+        var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, perms.Frozen, reader, ct);
         system.UnionWith(fromUserResult.SystemKeys);
         if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
         {

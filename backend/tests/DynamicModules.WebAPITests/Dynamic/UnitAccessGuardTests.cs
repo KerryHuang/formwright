@@ -47,7 +47,7 @@ public class UnitAccessGuardTests : PartnerEventTestKit
         return (await JsonOf(res)).GetProperty("id").GetInt64();
     }
 
-    private async Task<HttpResponseMessage> SaveLineAsync(HttpClient client, long id, Dictionary<string, object?> line)
+    private async Task<HttpResponseMessage> SaveLineAsync(HttpClient client, long id, Dictionary<string, object?> line, params string[] manual)
     {
         var record = await RecordAsync(id);
         var row = record.GetProperty("details").GetProperty(L.Line)[0];
@@ -58,7 +58,7 @@ public class UnitAccessGuardTests : PartnerEventTestKit
             details = new Dictionary<string, object>
             {
                 [L.Line] = new[] { new { id = row.GetProperty("id").GetInt64(), rowVersion = row.GetProperty("rowVersion").GetString(),
-                    values = await ValuesAsync(L.Line, line) } }
+                    values = await ValuesAsync(L.Line, line), manualKeys = manual } }
             }
         });
     }
@@ -355,6 +355,108 @@ public class UnitAccessGuardTests : PartnerEventTestKit
         {
             rowVersion = (await RecordAsync(id)).GetProperty("rowVersion").GetString(), values = await ValuesAsync(of, values)
         });
+    }
+
+    /// <summary>
+    /// 位數經參照取得時，訊息附的來源標題要沿途都看得到：每一層參照欄位、中繼的記錄（讀取權、資料範圍）與終點的標題。
+    /// 數量（qty）經單位一層；基準數量（baseQty）經品項、再經品項的基準單位兩層。看不到只說位數，位數照算。
+    /// </summary>
+    [Theory]
+    [InlineData("none", true, true)]
+    [InlineData("line.measure", false, true)]
+    [InlineData("line.thing", true, false)]
+    [InlineData("thing.baseMeasure", true, false)]
+    [InlineData("thing scope", true, false)]
+    [InlineData("thing module", true, false)]
+    [InlineData("measure.name", false, false)]
+    [InlineData("measure scope", false, false)]
+    public async Task U4R3_Scale_source_title_needs_every_step_of_the_way_visible(string hide, bool direct, bool nested)
+    {
+        await SetupAsync();
+        var id = await NewDocAsync(Admin, new() { ["thing"] = _x, ["measure"] = _a, ["qty"] = 1 });
+        Grant(L.Doc, L.Line, L.ThingAlt, L.Measure);
+        if (hide != "thing module") Grant(L.Thing);
+        var (module, rest) = hide switch { "line.measure" or "line.thing" => (L.Line, hide[5..]), "thing.baseMeasure" => (L.Thing, "baseMeasure"), "measure.name" => (L.Measure, "name"), _ => ("", "") };
+        if (module != "") VisibilityTestKit.HideField(App, long.Parse((await KeyAsync(module, rest))[2..]), "sales");
+        if (hide.EndsWith(" scope"))
+            foreach (var group in new[] { "sales", "inv-viewer" }) VisibilityTestKit.OwnOnly(App, hide == "thing scope" ? L.Thing : L.Measure, group);
+
+        var res = await SaveLineAsync(Sales, id, new() { ["qty"] = 1.5m });
+
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        var errors = JsonDocument.Parse(body).RootElement.GetProperty("errors").EnumerateObject().ToDictionary(e => e.Name, e => e.Value[0].GetString());
+        const string Named = "小數最多 0 位（依「甲」的設定）", Plain = "小數最多 0 位";
+        errors[$"details.{L.Line}[0].{await KeyAsync(L.Line, "qty")}"].Should().Be(direct ? Named : Plain);
+        errors[$"details.{L.Line}[0].{await KeyAsync(L.Line, "baseQty")}"].Should().Be(nested ? Named : Plain);
+    }
+
+    /// <summary>同上，第一層參照在表頭（$parent.參照）：表頭那個欄位看不到就不附標題。</summary>
+    [Theory]
+    [InlineData("none")]
+    [InlineData("header")]
+    [InlineData("name")]
+    public async Task U4R3_Scale_source_through_the_header_needs_the_header_reference_visible(string hide)
+    {
+        await SetupAsync();
+        var head = await AddField(Admin, L.Doc, "reference", new { refTarget = new { kind = "module", key = L.Measure } });
+        var (places, price) = (long.Parse((await KeyAsync(L.Measure, "places"))[2..]), long.Parse((await KeyAsync(L.Line, "price2"))[2..]));
+        VisibilityTestKit.Db(App, db =>
+        {
+            var field = db.Set<Field>().Single(f => f.Id == price);
+            field.Config = field.Config with { ScaleFrom = new ScaleFromConfig(places, true, [head.Id], false) };
+        });
+        var id = await NewDocAsync(Admin, new() { ["thing"] = _x, ["measure"] = _a, ["qty"] = 1 });
+        VisibilityTestKit.SetValue(App, id, head.Key, _a);
+        Grant(L.Doc, L.Line, L.Thing, L.ThingAlt, L.Measure);
+        if (hide == "header") VisibilityTestKit.HideField(App, head.Id, "sales");
+        if (hide == "name") VisibilityTestKit.HideField(App, long.Parse((await KeyAsync(L.Measure, "name"))[2..]), "sales");
+
+        var res = await SaveLineAsync(Sales, id, new() { ["price2"] = 1.5m });
+
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        JsonDocument.Parse(body).RootElement.GetProperty("errors").GetProperty($"details.{L.Line}[0].f_{price}")[0].GetString()
+            .Should().Be(hide == "none" ? "小數最多 0 位（依「甲」的設定）" : "小數最多 0 位");
+    }
+
+    /// <summary>
+    /// 候選錯誤的標題：目標是明細時和參照標題同一個判準，要有明細模組自己的讀取權與範圍，只看得到它的表頭不夠。
+    /// 把單位主檔改接成「費率」的明細來驗。
+    /// </summary>
+    [Theory]
+    [InlineData("full")]
+    [InlineData("noRead")]
+    [InlineData("ownScope")]
+    public async Task U4R3_Candidate_error_names_a_line_only_with_its_own_grant(string own)
+    {
+        await SetupAsync();
+        var y = await CreateAsync(L.Thing, new() { ["name"] = "Y", ["baseMeasure"] = _a, ["price"] = 20 });
+        var id = await NewDocAsync(Admin, new() { ["thing"] = _x, ["measure"] = _b, ["qty"] = 1 });
+        var rate = await CreateAsync(L.Rate, new() { ["note"] = "費率一" });
+        var parent = await KeyAsync(L.Measure, "parentMeasure");
+        VisibilityTestKit.Db(App, db =>
+        {
+            var fieldId = long.Parse(parent[2..]);
+            var field = db.Set<Field>().Single(f => f.Id == fieldId);
+            field.Config = field.Config with { Relation = ReferenceRelation.Detail, RefTarget = field.Config.RefTarget! with { Key = L.Rate } };
+        });
+        foreach (var measure in new[] { _a, _b })
+        {
+            VisibilityTestKit.SetValue(App, measure, parent, rate);
+            VisibilityTestKit.Db(App, db => db.Set<RecordIndex>().Add(new RecordIndex { RecordId = measure, FieldId = long.Parse(parent[2..]), RefKey = rate.ToString() }));
+        }
+        Grant(L.Doc, L.Line, L.Thing, L.ThingAlt, L.Rate);
+        if (own != "noRead") Grant(L.Measure);
+        if (own == "ownScope")
+            foreach (var group in new[] { "sales", "inv-viewer" }) VisibilityTestKit.OwnOnly(App, L.Measure, group);
+
+        var res = await SaveLineAsync(Sales, id, new() { ["thing"] = y, ["measure"] = _b }, await KeyAsync(L.Line, "measure"));   // 手動值，改品項時才不會照預設鏈重帶
+
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("不在 measure 可選的範圍內");
+        body.Contains("「乙」").Should().Be(own == "full", body);
     }
 
     [Fact]

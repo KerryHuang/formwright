@@ -287,7 +287,7 @@ public partial class EffectApplier(
             var requiredMissing = new HashSet<string>();
             var created = await writer.CreateAsync(run.OwnerUserId, target.Key, values, details?.Rows is { Count: > 0 } rows ? rows : null, ct,
                 requiredMissing: requiredMissing);
-            if (DetailEmptyRequired(run, details, created) is { } emptyLine) return emptyLine;
+            if (await DetailEmptyRequiredAsync(run, details, created, ct) is { } emptyLine) return emptyLine;
             // 經 via 讀到空值被目標的必填擋下（s2e §4.11、§5.9）：是單據狀態不允許（主表沒填），整筆 409，不是使用者輸入錯誤的 400。
             // 只限每個錯誤欄位都是 via 讀空、且這次寫入必填（欄位定義或狀態必填，由建立流程收進 requiredMissing）；
             // 這種欄位上同時出現的其他錯誤（如 isNotEmpty 驗證）都源於同一個缺值，一併 409。
@@ -295,7 +295,7 @@ public partial class EffectApplier(
             var viaEmpty = ViaEmptyKeys(fx.Set, target, values);
             if (created is { IsSuccess: false, IsInvalid: true } && created.Errors.Count > 0
                 && created.Errors.Keys.All(k => viaEmpty.Contains(k) && requiredMissing.Contains(k)))
-                return EmptyRequired(run, fx.Set, target, created);
+                return await EmptyRequiredAsync(run, fx.Set, target, null, created, ct);
             if (!created.IsSuccess) return created;
             var createdId = ((RecordService.Data.DynamicRecordResponse)created.Data!).Id;
             if (fx.As is { } asName) _asResults[(asName, itemKey)] = createdId;
@@ -307,17 +307,23 @@ public partial class EffectApplier(
 
     /// <summary>
     /// 讀空被必填擋下的 409：有取值鏈或查表（s3c K-02）的欄位用「自動動作的某欄位沒有可用的值」（訊息只帶事件與欄位名稱），
-    /// 其餘（經 via 讀空）照舊列出必填訊息。
+    /// 其餘（經 via 讀空，或原操作者看不到那個欄位）照舊列出必填訊息，不帶欄位名稱。
     /// </summary>
-    private static ServiceResult EmptyRequired(EffectRun run, IEnumerable<EventSet>? sets, Module target, ServiceResult created)
+    private async Task<ServiceResult> EmptyRequiredAsync(
+        EffectRun run, IEnumerable<EventSet>? sets, Module target, long? targetId, ServiceResult created, CancellationToken ct)
     {
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var chained = (sets ?? []).Where(s => (s.Chain is not null || s.Lookup is not null) && fields.ContainsKey(s.To))
             .Select(s => fields[s.To]).FirstOrDefault(f => created.Errors.ContainsKey(f.Key));
-        return chained is not null
+        return chained is not null && await OperatorSeesAsync(target, targetId, chained, ct)
             ? ServiceResult.Conflict(MessageRef.Of(MessageText.EventValueMissing, run.Event.NameI18n, chained.LabelI18n))
             : ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
     }
+
+    /// <summary>目標欄位的名稱能不能寫進給原操作者的錯誤：新增看模組，回寫另要看得到那一筆（vg1 U4）。</summary>
+    private async Task<bool> OperatorSeesAsync(Module target, long? targetId, Field field, CancellationToken ct) => targetId is { } id
+        ? (await Common.Visibility.RecordGateMessages.FindForMessageAsync(gate, id, ct))?.CanSee(field) == true
+        : (await gate.OpenForMessageAsync(target, ct))?.CanSee(field) == true;
 
     /// <summary>經 via 讀一層（includeVia）、取值鏈或查表（s3c K-02：全部來源空白）結果是空值的目的欄位鍵。</summary>
     private static HashSet<string> ViaEmptyKeys(IEnumerable<EventSet>? sets, Module target, IReadOnlyDictionary<string, JsonElement?> values, bool includeVia = true)
@@ -589,7 +595,7 @@ public partial class EffectApplier(
         var chainEmpty = ViaEmptyKeys(fx.Set, target, values, includeVia: false);
         return updated is { IsInvalid: true } && updated.Errors.Count > 0
             && updated.Errors.Keys.All(k => chainEmpty.Contains(k) && requiredMissing.Contains(k))
-            ? EmptyRequired(run, fx.Set, target, updated)
+            ? await EmptyRequiredAsync(run, fx.Set, target, targetId, updated, ct)
             : updated;
     }
 

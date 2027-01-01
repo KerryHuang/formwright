@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 public class RecordCreator(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     ICurrentUser user, ISystemIdentity system, IBusinessTime time, ReferenceValidator refs, ReferenceFill fill, WorkflowEnforcer workflow, RollupRecalc rollups, RecordHistoryWriter history,
-    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit, WorkCalendarService.FormulaEnvSource envs)
+    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, ErrorAudience audience, PerUnitPrice perUnit, WorkCalendarService.FormulaEnvSource envs)
 {
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（明細彙總）；沒給的一般參照彙總取空集合的值（第 6 階段 R13）。</param>
     /// <param name="copiedAsIs">照原分錄鏡像過來的欄位鍵（沖銷）：不重驗上層過濾。</param>
@@ -34,10 +34,11 @@ public class RecordCreator(
         foreach (var (key, value) in await rollups.EmptyValuesAsync(module, time.Today, ct)) allRollups.TryAdd(key, value);
         var userIds = await modules.ListUserIdsAsync(ct);
         var hidden = CopiedHidden.Of(module, perms, copiedAsIs);
+        var reader = audience.Of(module, null, perms);
         // 可手選明細追溯（s2e §4.3）：鏡像沖銷（copiedAsIs）照抄、不重驗不重推
         var filled = new Dictionary<string, JsonElement?>(input);
         var picked = await linePick.ApplyAsync(module, null, filled, null, extraSystemKeys, mirror: copiedAsIs is not null,
-            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct, canSee: perms.CanSee);
+            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), reader, ct, canSee: perms.CanSee);
         if (picked.Denied) return (filled, [], picked.Result);
         if (picked.Error is { } pickError)
             return (filled, new Dictionary<string, string[]> { [picked.ErrorKey!] = [pickError.Resolve(messages, locale.Current)] }, null);
@@ -54,7 +55,7 @@ public class RecordCreator(
         var refFilled = systemKeys.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         systemKeys.UnionWith(await chainFill.ApplyAsync(module, filled, null, validRefKeys, null, new HashSet<long>(),
-            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct, chainDefaults,
+            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), reader, ct, chainDefaults,
             trusted: new HashSet<string>([.. SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys), .. refFilled])));
         systemKeys.UnionWith(picked.SystemKeys);
         if (extraSystemKeys is not null) systemKeys.UnionWith(extraSystemKeys);
@@ -63,7 +64,7 @@ public class RecordCreator(
         var writable = RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today);
         var beforeLookup = FromUserFields.FeedsLookup(module) ? new Dictionary<string, JsonElement?>(filled) : null;
         var looked = await lookupFill.ApplyAsync(module, filled, null, null, null, noLookup, writable, ct);
-        var fromUserResult = await fromUser.ApplyAsync(module, filled, null, validRefKeys, perms.Frozen, ct);
+        var fromUserResult = await fromUser.ApplyAsync(module, filled, null, validRefKeys, perms.Frozen, reader, ct);
         if (fromUserResult.Errors.Count > 0) return (filled, fromUserResult.Errors, null);
         validRefKeys = fromUserResult.ValidRefKeys;
         systemKeys.UnionWith(fromUserResult.SystemKeys);
@@ -82,9 +83,9 @@ public class RecordCreator(
             module, filled, null, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, await envs.ForAsync(module, ct)), validRefKeys, allRollups, systemKeys: systemKeys, requiredMissing: requiredMissing,
             scaleOverrides: await scales.FormulaOverridesAsync(module, filled, null, ct), patternExempt: copiedAsIs,
             requiredAnyway: picked.SkippedKeys);
-        await refs.AddParentErrorsAsync(module, result.values, null, perms, null, result.errors, ct, copiedAsIs);
-        await lookupCandidates.AddErrorsAsync(module, result.values, null, perms, null, null, detailSets, copiedAsIs, result.errors, ct);
-        await scaleCheck.AddErrorsAsync(module, result.values, null, perms, null, copiedAsIs, result.errors, ct);
+        await refs.AddParentErrorsAsync(module, result.values, null, reader, null, result.errors, ct, copiedAsIs);
+        await lookupCandidates.AddErrorsAsync(module, result.values, null, reader, null, null, detailSets, copiedAsIs, result.errors, ct);
+        await scaleCheck.AddErrorsAsync(module, result.values, null, reader, null, copiedAsIs, result.errors, ct);
         foreach (var (key, messages) in (await workflow.CheckAsync(module, 0, null, result.values, ct)).Errors) result.errors[key] = messages;
         CopiedHidden.MaskErrors(result.errors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         return (result.values, result.errors, null);

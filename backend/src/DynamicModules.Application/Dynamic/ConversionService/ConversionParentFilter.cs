@@ -62,7 +62,7 @@ public class ConversionParentFilter(
             // 沒有權限等整個請求的失敗，交給接下來的新增回報
             if (plan.Failure is not null || plan.Sets.FirstOrDefault(s => s.Child.Id == line.Id) is not { } set
                 || set.Changes.Count != rows.Count) return notices;
-            var state = new HeaderState(target, perms, header, null);
+            var state = new HeaderState(target, ErrorReader.Fixed(perms), header, null);
             var changed = false;
             for (var i = 0; i < rows.Count; i++)
             {

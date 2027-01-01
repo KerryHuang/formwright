@@ -1,7 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
-using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -14,15 +14,15 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 查表候選的存檔驗證：照真實值擋，錯誤只說讀者看得到的。看不到本筆欄位時掛在整筆、用通用訊息；
 /// 看得到欄位但看不到目標時不帶標題也不帶 id。
 /// </summary>
-public class LookupCandidateCheck(LookupCandidates candidates, LookupReader reader, RequestLocale locale, IMessageCatalog messages)
+public class LookupCandidateCheck(LookupCandidates candidates, IRecordGate gate, RequestLocale locale, IMessageCatalog messages)
 {
     /// <summary>
     /// 只在本欄位值有變、查表引用的本模組欄位有變、或 $self 查表而本次明細列有影響時檢查；沒變的既有值照存。
     /// <paramref name="details"/> 是表頭這次存檔的明細集合；鏡像沖銷（mirrored）照抄不驗。
     /// </summary>
-    /// <param name="perms">送值的人對這個模組的權限：決定錯誤能不能帶欄位。</param>
+    /// <param name="reader">收到錯誤的人：決定錯誤能不能帶欄位。</param>
     public async Task AddErrorsAsync(
-        Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous, EffectivePermissions perms,
+        Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous, ErrorReader reader,
         IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, IReadOnlyList<DetailSet>? details,
         IReadOnlySet<string>? mirrored, Dictionary<string, string[]> errors, CancellationToken ct)
     {
@@ -40,12 +40,12 @@ public class LookupCandidateCheck(LookupCandidates candidates, LookupReader read
             if (!changed) continue;
             if (await candidates.AllowsAsync(module, field, values.GetValueOrDefault(field.Key), values, header, selfId,
                     set?.FinalRows(), ct)) continue;
-            if (!perms.CanSee(field))
+            if (!await reader.SeesAsync(field, ct))
             {
                 errors.TryAdd(RecordValueProcessor.RecordErrorKey, [Text(MessageRef.Of(MessageText.RefParentMismatchHidden))]);
                 continue;
             }
-            errors[field.Key] = [Text(await reader.VisibleTitleAsync(id, ct) is { Length: > 0 } title
+            errors[field.Key] = [Text((await gate.FindReferencedAsync(field, id, ct))?.Title is { Length: > 0 } title
                 ? MessageRef.Of(MessageText.LookupNotCandidate, title, field.LabelI18n)
                 : MessageRef.Of(MessageText.LookupNotCandidateHidden, field.LabelI18n))];
         }

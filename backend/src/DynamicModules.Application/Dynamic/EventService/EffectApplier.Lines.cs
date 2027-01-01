@@ -71,13 +71,17 @@ public partial class EffectApplier
     private static bool IsZeroOrBlank(JsonElement? v) => IsBlank(v) || IsZero(v);
 
     /// <summary>
-    /// 明細列裡取值鏈或查表讀空、被必填擋下（錯誤鍵全在讀空的欄位上）時，同表頭一樣轉成 409「自動動作的某欄位沒有可用的值」。
+    /// 明細列裡取值鏈或查表讀空、被必填擋下（錯誤鍵全在讀空的欄位上）時，同表頭一樣轉成 409「自動動作的某欄位沒有可用的值」；
+    /// 原操作者看不到那個欄位時只列必填訊息，不帶欄位名稱。
     /// </summary>
-    private static ServiceResult? DetailEmptyRequired(EffectRun run, PlannedDetails? details, ServiceResult created)
+    private async Task<ServiceResult?> DetailEmptyRequiredAsync(EffectRun run, PlannedDetails? details, ServiceResult created, CancellationToken ct)
     {
         if (details is null || created is not { IsSuccess: false, IsInvalid: true } || created.Errors.Count == 0) return null;
         if (!created.Errors.Keys.All(details.EmptyChained.ContainsKey)) return null;
-        return ServiceResult.Conflict(MessageRef.Of(MessageText.EventValueMissing, run.Event.NameI18n, details.EmptyChained[created.Errors.Keys.First()].LabelI18n));
+        var field = details.EmptyChained[created.Errors.Keys.First()];
+        return await Modules.GetByIdAsync(field.ModuleId, includeChildren: true, ct) is { } module && await OperatorSeesAsync(module, null, field, ct)
+            ? ServiceResult.Conflict(MessageRef.Of(MessageText.EventValueMissing, run.Event.NameI18n, field.LabelI18n))
+            : ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
     }
 
     /// <summary>

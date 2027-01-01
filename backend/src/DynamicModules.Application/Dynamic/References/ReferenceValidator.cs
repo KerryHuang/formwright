@@ -14,11 +14,11 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.References;
 
 /// <summary>
-/// 明細列的表頭：模組、呼叫端對表頭的權限、這次存檔後的值、存檔前的值（新增表頭為 null）。
+/// 明細列的表頭：模組、收到錯誤的人對表頭看得到什麼、這次存檔後的值、存檔前的值（新增表頭為 null）。
 /// CopiedAsIs：表頭照原分錄鏡像過來的欄位鍵（沖銷）；其他情況 null。
 /// </summary>
 public sealed record HeaderState(
-    Module Module, EffectivePermissions Permissions, IReadOnlyDictionary<string, JsonElement?> Values,
+    Module Module, ErrorReader Reader, IReadOnlyDictionary<string, JsonElement?> Values,
     IReadOnlyDictionary<string, JsonElement?>? Previous, IReadOnlySet<string>? CopiedAsIs = null);
 
 /// <summary>上層過濾不通過的一個欄位；Source 為 null 表示過濾設定已失效。</summary>
@@ -75,16 +75,16 @@ public class ReferenceValidator(
 
     /// <summary>
     /// <see cref="MismatchesAsync"/> 的錯誤訊息。看不到下層欄位的人，錯誤掛在整筆記錄上。
-    /// 訊息只帶呼叫端看得到的欄位名稱（表頭欄位看表頭的權限），不帶目標記錄的實際值。
+    /// 訊息只帶收到錯誤的人看得到的欄位名稱（表頭欄位看 <see cref="HeaderState.Reader"/>），不帶目標記錄的實際值。
     /// </summary>
     public async Task<IReadOnlyList<(string Key, string Message)>> ParentErrorsAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous,
-        EffectivePermissions permissions, HeaderState? header, CancellationToken ct, IReadOnlySet<string>? copiedAsIs = null)
+        ErrorReader reader, HeaderState? header, CancellationToken ct, IReadOnlySet<string>? copiedAsIs = null)
     {
         var result = new List<(string, string)>();
         foreach (var (field, source) in await MismatchesAsync(module, values, previous, header, ct, copiedAsIs))
         {
-            var childVisible = permissions.CanSee(field);
+            var childVisible = await reader.SeesAsync(field, ct);
             var key = childVisible ? field.Key : RecordValueProcessor.RecordErrorKey;
             MessageRef message;
             if (source is null)
@@ -93,7 +93,7 @@ public class ReferenceValidator(
                     : MessageRef.Of(MessageText.RefParentBrokenHidden);
             else
             {
-                var parentVisible = (field.Config.ParentFilter!.OnHeader ? header!.Permissions : permissions).CanSee(source);
+                var parentVisible = await (field.Config.ParentFilter!.OnHeader ? header!.Reader : reader).SeesAsync(source, ct);
                 message = !childVisible ? MessageRef.Of(MessageText.RefParentMismatchHidden)
                     : parentVisible ? MessageRef.Of(MessageText.RefParentMismatch, field.LabelI18n, source.LabelI18n)
                     : MessageRef.Of(MessageText.RefParentMismatchUnnamed, field.LabelI18n);
@@ -106,10 +106,10 @@ public class ReferenceValidator(
     /// <summary>把 <see cref="ParentErrorsAsync"/> 的結果併進欄位錯誤；欄位已經有別的錯就保留原本的。</summary>
     public async Task AddParentErrorsAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous,
-        EffectivePermissions permissions, HeaderState? header, Dictionary<string, string[]> errors, CancellationToken ct,
+        ErrorReader reader, HeaderState? header, Dictionary<string, string[]> errors, CancellationToken ct,
         IReadOnlySet<string>? copiedAsIs = null)
     {
-        foreach (var (key, message) in await ParentErrorsAsync(module, values, previous, permissions, header, ct, copiedAsIs))
+        foreach (var (key, message) in await ParentErrorsAsync(module, values, previous, reader, header, ct, copiedAsIs))
             errors.TryAdd(key, [message]);
     }
 

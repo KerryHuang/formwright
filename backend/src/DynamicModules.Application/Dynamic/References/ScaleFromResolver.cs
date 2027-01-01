@@ -12,35 +12,35 @@ namespace DynamicModules.Application.Dynamic.References;
 
 /// <summary>
 /// 位數來源 Config.ScaleFrom（s2g1 C-02）。值與表頭以 Field.Key 為鍵。以系統身分讀（位數不是機密），
-/// 所以只回位數與來源記錄的 id，不組文字、不組回應：錯誤訊息在 <see cref="ScaleFromCheck"/>，回應在 <see cref="AmountScaleResponses"/>。
+/// 所以只回位數與沿途記錄的 id，不組文字、不組回應：錯誤訊息在 <see cref="ScaleFromCheck"/>，回應在 <see cref="AmountScaleResponses"/>。
 /// </summary>
 public class ScaleFromResolver(IModuleRepository modules, IRecordRepository records)
 {
     private const int DefaultScale = 2;
 
     /// <returns>
-    /// 要套用的位數、來源記錄的 id（經參照取位數時，標題由呼叫端經讀者關卡取；位數在本列或表頭上時是 null）；
+    /// 要套用的位數、沿途經過的記錄 id（順序同 <see cref="ScaleFromConfig.Via"/>，最後一個是來源記錄；標題由呼叫端經讀者關卡取；位數在本列或表頭上時是空的）；
     /// 任一層參照或位數欄位空白回 null（不限制）。
     /// </returns>
-    public Task<(int Scale, long? SourceId)?> ResolveAsync(
+    public Task<(int Scale, IReadOnlyList<long> Path)?> ResolveAsync(
         Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header, CancellationToken ct) =>
         ResolveAsync(field, row, header, id => records.GetAsync(id, ct));
 
-    private static async Task<(int Scale, long? SourceId)?> ResolveAsync(
+    private static async Task<(int Scale, IReadOnlyList<long> Path)?> ResolveAsync(
         Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header, Func<long, Task<Record?>> read)
     {
         if (field.Config.ScaleFrom is not { } from) return null;
         var values = from.Parent ? header : row;
-        long? sourceId = null;
+        var path = new List<long>();
         foreach (var refId in from.Via ?? [])
         {
             if (IdOf(values?.GetValueOrDefault(LookupReader.KeyOfField(refId))) is not { } recordId
                 || await read(recordId) is not { DeleteFlag: false } record) return null;
             values = RecordValueProcessor.Parse(record.ValuesJson);
-            sourceId = record.Id;
+            path.Add(record.Id);
         }
         if (values?.GetValueOrDefault(LookupReader.KeyOfField(from.FieldId)) is not { ValueKind: JsonValueKind.Number } n) return null;
-        return (Clamp(field, n.GetDecimal()), sourceId);
+        return (Clamp(field, n.GetDecimal()), path);
     }
 
     /// <summary>

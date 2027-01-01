@@ -166,6 +166,63 @@ public class EventLookupChainTests : EffectsTestBase
         MoveItems(s).Should().BeEmpty("整筆回滾");
     }
 
+    /// <summary>
+    /// 取值鏈全空、目標欄位必填：訊息只在原操作者看得到目標欄位（回寫時還要看得到那一筆）時才說出欄位名稱，照樣整筆 409。
+    /// </summary>
+    [Theory]
+    [InlineData(false, "none")]
+    [InlineData(false, "field")]
+    [InlineData(false, "module")]
+    [InlineData(true, "none")]
+    [InlineData(true, "field")]
+    [InlineData(true, "module")]
+    [InlineData(true, "record")]
+    public async Task U4R3_Empty_chain_names_the_target_field_only_when_the_operator_sees_it(bool update, string hide)
+    {
+        var p = $"kn{(update ? 'u' : 'c')}{hide[0]}";
+        Stock s;
+        Map m;
+        string module;
+        long field;
+        Dictionary<string, JsonElement?>? extra = null;
+        if (!update)
+        {
+            (s, m) = await Build(p);
+            (module, field) = (s.Move, s.MoveItem);
+        }
+        else
+        {
+            (s, m, module) = (await BuildStock(p), await BuildMap(p), $"{p}-tgt");
+            await NewModule(module);
+            field = (await MustAdd(module, FieldType.Text, new FieldConfig { Required = true }, "品項")).Id;
+            (await Send(new Application.Dynamic.ModuleService.Commands.ActivateModule.ActivateModuleRequest(module))).IsSuccess.Should().BeTrue();
+            var docRef = await MustAdd(s.Doc, FieldType.Reference, RefTo(module), "目標");
+            var target = (DynamicRecordResponse)(await Send(new CreateRecordRequest(module, new Dictionary<string, JsonElement?>
+            {
+                [K((await Detail(module)).TitleFieldId!.Value)] = J("\"t1\""), [K(field)] = J("\"原值\"")
+            }))).Data!;
+            (await Send(new CreateEventRequest(Event(s.Doc + "-sync", s.Doc, OnTransition(s.DocDone),
+                UpdateVia("sync", module, docRef.Id, new EventSet(field, null, null, null, false)
+                {
+                    Chain = [new EventSource(new EventFrom("header", s.DocMemo), null, null, null)]
+                }))))).IsCreated.Should().BeTrue();
+            extra = new() { [K(docRef.Id)] = J(target.Id.ToString()) };
+        }
+        var sales = Db.Context.Set<PermissionGroup>().Single(g => g.Key == "sales").Id;
+        await GrantSales(s, m, hidden: hide == "field" ? field : null);
+        if (hide != "module")
+            Db.Context.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = sales, ProgramCode = (await Detail(module)).ProgramCode, CanRead = true });
+        if (hide == "record")
+            Db.Context.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = Db.Context.Set<Module>().Single(x => x.Key == module).Id, GroupId = sales, Scope = DataScope.Own });
+        await Db.Context.SaveForTestsAsync();
+
+        var r = await CompleteDoc(s, memo: null, user: "sales01", extra: extra);
+
+        r.IsConflict.Should().BeTrue(r.Message + string.Join(";", r.Errors.Select(e => e.Key + e.Value[0])));
+        r.Message.Should().Contain(s.Doc + (update ? "-sync" : "-post"));
+        r.Message!.Contains("品項").Should().Be(hide == "none", r.Message);
+    }
+
     [Fact]
     public async Task No_match_and_optional_target_leaves_it_blank()
     {

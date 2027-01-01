@@ -104,7 +104,8 @@ public partial class ScopedReadRaceTests
                 default:
                     title.Config = title.Config with { DefaultChain = [new DefaultChainLink(r.Trace.Id, false, r.Price.Id)] };
                     await sp.GetRequiredService<DefaultChainFill>().ApplyAsync(main, row, null,
-                        new Dictionary<long, IReadOnlySet<string>> { [r.Trace.Id] = new HashSet<string> { r.SubId.ToString() } }, null, new HashSet<long>(), _ => true, default);
+                        new Dictionary<long, IReadOnlySet<string>> { [r.Trace.Id] = new HashSet<string> { r.SubId.ToString() } }, null, new HashSet<long>(), _ => true,
+            ErrorReader.Fixed(DynamicModules.Application.Dynamic.ReportService.TaskReportSource.Permissions), default);
                     return row.GetValueOrDefault(r.MainTitle) is { ValueKind: JsonValueKind.Number };
             }
         }

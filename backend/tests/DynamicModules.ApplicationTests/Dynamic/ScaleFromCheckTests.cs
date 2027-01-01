@@ -39,7 +39,7 @@ public class ScaleFromCheckTests
             [Places.Key] = JsonSerializer.SerializeToElement(0), [Qty.Key] = JsonSerializer.SerializeToElement(1.5m)
         };
         var errors = new Dictionary<string, string[]>();
-        await check.AddErrorsAsync(module, values, null, DynamicModules.Application.Dynamic.ReportService.TaskReportSource.Permissions, null, mirrored, errors, CancellationToken.None);
+        await check.AddErrorsAsync(module, values, null, ErrorReader.Fixed(DynamicModules.Application.Dynamic.ReportService.TaskReportSource.Permissions), null, mirrored, errors, CancellationToken.None);
         return errors;
     }
 

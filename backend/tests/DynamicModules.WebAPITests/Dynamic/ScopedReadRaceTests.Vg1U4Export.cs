@@ -201,7 +201,8 @@ public partial class ScopedReadRaceTests
             DefaultChain = [new DefaultChainLink(0, false, 0, new LookupConfig(sub.Id, [Equal(r.SubLink.Id, r.LineId), Equal(r.Price.Id, -1)], null, r.Price.Id, null, null, null, false, false))]
         };
         var row = new Dictionary<string, JsonElement?>();
-        await sp.GetRequiredService<DefaultChainFill>().ApplyAsync(main, row, null, new Dictionary<long, IReadOnlySet<string>>(), null, new HashSet<long>(), _ => true, default);
+        await sp.GetRequiredService<DefaultChainFill>().ApplyAsync(main, row, null, new Dictionary<long, IReadOnlySet<string>>(), null, new HashSet<long>(), _ => true,
+            ErrorReader.Fixed(DynamicModules.Application.Dynamic.ReportService.TaskReportSource.Permissions), default);
         var why = ChainLookupMisses.Get(row, r.MainTitle);
         why.Should().NotBeNull();
         why!.Key.Should().Be(shown ? MessageText.LookupNotFoundNoDate : MessageText.LookupNotFoundMasked);

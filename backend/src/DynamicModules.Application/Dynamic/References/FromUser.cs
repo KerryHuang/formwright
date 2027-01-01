@@ -79,7 +79,7 @@ public sealed class FromUserFill(IOrganizationRepository org, IMessageCatalog me
 {
     public async Task<FromUserResult> ApplyAsync(
         Module module, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
-        IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlyDictionary<long, FieldLock> frozen, CancellationToken ct)
+        IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlyDictionary<long, FieldLock> frozen, ErrorReader reader, CancellationToken ct)
     {
         var systemKeys = new HashSet<string>();
         var errors = new Dictionary<string, string[]>();
@@ -108,7 +108,9 @@ public sealed class FromUserFill(IOrganizationRepository org, IMessageCatalog me
                 var saved = previous is null ? null : FromUserFields.KeyOf(previous, field);
                 if (typed != expected && (previous is null ? typed is not null : typed != saved))
                 {
-                    errors[field.Key] = [messages.Get(locale.Current, MessageText.FromUserReadOnly, field.LabelI18n.Resolve(locale.Current), basis.LabelI18n.Resolve(locale.Current))];
+                    if (!await reader.SeesAsync(field, ct) || !await reader.SeesAsync(basis, ct))
+                        errors.TryAdd(RecordValueProcessor.RecordErrorKey, [messages.Get(locale.Current, MessageText.RefParentMismatchHidden)]);
+                    else errors[field.Key] = [messages.Get(locale.Current, MessageText.FromUserReadOnly, field.LabelI18n.Resolve(locale.Current), basis.LabelI18n.Resolve(locale.Current))];
                     continue;
                 }
             }

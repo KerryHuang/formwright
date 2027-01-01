@@ -39,6 +39,9 @@ public sealed class DetailRowChange(Record? record, IReadOnlyDictionary<string, 
 public sealed record DetailSet(
     Module Child, Field ParentField, EffectivePermissions Permissions, IReadOnlyList<Record> Existing, List<DetailRowChange> Changes)
 {
+    /// <summary>收到錯誤的人對這個明細模組看得到什麼（新增的列、整個明細的說明用；已存的列各自判斷）。</summary>
+    public required ErrorReader Reader { get; init; }
+
     /// <summary>這次存檔後的完整明細列：已存的列合併本次變更、扣掉刪除的列、加上新列。</summary>
     public List<IReadOnlyDictionary<string, JsonElement?>> FinalRows()
     {
@@ -67,7 +70,7 @@ public class DetailWriter(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
-    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
+    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, ErrorAudience audience, PerUnitPrice perUnit,
     SubLineAutoFill autoFill, IUnitOfWork uow, WorkCalendarService.FormulaEnvSource envs, PlanService.PlanWritePermit planPermit)
 {
 
@@ -82,16 +85,18 @@ public class DetailWriter(
     /// <param name="mirroredHeader">
     /// 沖銷時表頭照原分錄鏡像的欄位鍵，各列的 SystemKeys 同樣是鏡像值（上層過濾見 <see cref="ReferenceValidator.MismatchesAsync"/>）；其他情況 null。
     /// </param>
+    /// <param name="reader">收到錯誤的人對表頭看得到什麼；沒給時依 <paramref name="headerPermissions"/> 與目前身分判斷（<see cref="ErrorAudience"/>）。</param>
     public async Task<DetailPlan> PrepareAsync(
         Module parent, Record? parentRecord, PermissionAction action,
         IReadOnlyDictionary<string, List<DetailRowInput>>? details, EffectivePermissions headerPermissions, CancellationToken ct,
         Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerValues = null, bool keepComputedRows = false,
-        IReadOnlySet<string>? mirroredHeader = null)
+        IReadOnlySet<string>? mirroredHeader = null, ErrorReader? reader = null)
     {
         // 子表（s2g5 C-05）最多兩層：表頭本身是子表時不再往下（驗證器已擋，這裡是第二道）
         if (ModuleRelations.IsDetail(parent) && await ParentOfDetailIsDetailAsync(parent, ct))
             return new DetailPlan();
         var plan = new DetailPlan();
+        reader ??= audience.Of(parent, parentRecord, headerPermissions);
         // 寫入只認 Active 的明細模組；Closed 的明細（不會與 Active 表頭並存）一律當成不存在
         var children = (await ReadableDetailModulesAsync(modules, parent, ct)).Where(c => c.IsWritable()).ToList();
         foreach (var key in (details?.Keys ?? Enumerable.Empty<string>()).Where(k => children.All(c => c.Key != k)))
@@ -113,7 +118,7 @@ public class DetailWriter(
             if (access.Permissions is not { } perms) return new DetailPlan { Failure = access.Denied };
             var parentField = ModuleRelations.DetailFieldOf(child)!;
             var existing = parentRecord is null ? [] : await records.ListByRefAsync(parentField.Id, parentRecord.Id.ToString(), ct);
-            var set = new DetailSet(child, parentField, perms, existing, []);
+            var set = new DetailSet(child, parentField, perms, existing, []) { Reader = audience.Of(child, null, perms, reader) };
             var needsHeader = child.Blocks.SelectMany(b => b.Fields).Any(f => f.Config.ParentDefaultFieldId is not null);
             // 帶值鏈引用表頭參照（$parent，s2f §8.1）：表頭的這些參照這次改了，沒送上來的既有列也重新求值（系統寫入）
             var parentLinks = child.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active)
@@ -187,7 +192,7 @@ public class DetailWriter(
             HeaderState? headerState = null;
             if (headerValues is not null && rows.Count + existing.Count > 0
                 && child.Blocks.SelectMany(b => b.Fields).Any(f => f.Config.ParentFilter is { OnHeader: true }))
-                headerState = new HeaderState(parent, headerPermissions, await SavedHeaderAsync(),
+                headerState = new HeaderState(parent, reader, await SavedHeaderAsync(),
                     parentRecord is null ? null : RecordValueProcessor.Parse(parentRecord.ValuesJson), mirroredHeader);
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
@@ -204,7 +209,7 @@ public class DetailWriter(
                 foreach (var row in existing.Where(r => !sent.Contains(r.Id)))
                 {
                     var values = RecordValueProcessor.Parse(row.ValuesJson);
-                    broken.AddRange((await refs.ParentErrorsAsync(child, values, values, perms, headerState, ct)).Select(e => e.Message));
+                    broken.AddRange((await refs.ParentErrorsAsync(child, values, values, audience.Of(child, row, perms), headerState, ct)).Select(e => e.Message));
                 }
                 if (broken.Count > 0) plan.Errors[$"details.{child.Key}"] = broken.Distinct().ToArray();
             }
@@ -281,9 +286,10 @@ public class DetailWriter(
         var parentKey = set.ParentField.Key;
         var input = (row.Values ?? []).Where(kv => kv.Key != parentKey).ToDictionary(kv => kv.Key, kv => kv.Value);
         var hidden = CopiedHidden.Of(set.Child, set.Permissions, mirrors ? row.SystemKeys : null);
+        var reader = record is null ? set.Reader : audience.Of(set.Child, record, set.Permissions);
         // 可手選明細追溯（s2e §4.3）：明細列上的推得、鎖與凍結；錯誤掛在該列（明細列的凍結也以列錯誤回報）
         var picked = await linePick.ApplyAsync(set.Child, record?.Id, input, previous, row.SystemKeys, mirrors,
-            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct,
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), reader, ct,
             headerOf ?? (parentRecord is null ? null : () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(RecordValueProcessor.Parse(parentRecord.ValuesJson))), set.Permissions.CanSee);
         if (picked.Denied) return picked.Result;   // 看不到挑選條件：整個請求 403（vg1 設計 §7.3）
         if (picked.Error is { } pickError)
@@ -316,7 +322,7 @@ public class DetailWriter(
         var refFilled = systemKeys.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         systemKeys.UnionWith(await chainFill.ApplyAsync(set.Child, input, previous, validRefKeys, chainHeader, changedParentRefs ?? new HashSet<long>(),
-            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, chainDefaults, manualKeys,
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), reader, ct, chainDefaults, manualKeys,
             new HashSet<string>([.. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys, .. refFilled])));
         systemKeys.UnionWith(picked.SystemKeys);
         if (row.SystemKeys is not null) systemKeys.UnionWith(row.SystemKeys);
@@ -347,16 +353,16 @@ public class DetailWriter(
                 scaleOverrides: scaleOverrides, patternExempt: mirrors ? row.SystemKeys : null, requiredAnyway: picked.SkippedKeys);
         var (values, rowErrors) = ProcessRow(null);
         // 子表（s2g5 審查 R10）：先準備子表取得最終彙總，有彙總就帶著它重跑明細的公式、規則與驗證（同表頭處理明細彙總的順序）
-        var (subFailure, sub) = await PrepareSubAsync(set, row, record, previous, values, prefix, userIds, errors, action, keepComputedRows, ct, mirrors, headerOf);
+        var (subFailure, sub) = await PrepareSubAsync(set, row, record, previous, values, prefix, userIds, errors, action, keepComputedRows, reader, ct, mirrors, headerOf);
         if (subFailure is not null) return subFailure;
         if (sub is { RollupValues.Count: > 0 }) (values, rowErrors) = ProcessRow(sub.RollupValues);
-        LinePickStep.CheckDerivedUnchanged(set.Child, previous, values, row.SystemKeys, mirrors,
-            e => e.Resolve(messages, locale.Current), rowErrors);
-        await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct,
+        await LinePickStep.CheckDerivedUnchangedAsync(set.Child, previous, values, row.SystemKeys, mirrors, reader,
+            e => e.Resolve(messages, locale.Current), rowErrors, ct);
+        await refs.AddParentErrorsAsync(set.Child, values, previous, reader, header, rowErrors, ct,
             mirrors ? row.SystemKeys : null);
-        await lookupCandidates.AddErrorsAsync(set.Child, values, previous, set.Permissions, chainHeader, record?.Id, null,
+        await lookupCandidates.AddErrorsAsync(set.Child, values, previous, reader, chainHeader, record?.Id, null,
             mirrors ? row.SystemKeys : null, rowErrors, ct);
-        await scaleCheck.AddErrorsAsync(set.Child, values, previous, set.Permissions, scaleHeader, mirrors ? row.SystemKeys : null, rowErrors, ct, changedParentRefs);
+        await scaleCheck.AddErrorsAsync(set.Child, values, previous, reader, scaleHeader, mirrors ? row.SystemKeys : null, rowErrors, ct, changedParentRefs);
         CopiedHidden.MaskErrors(rowErrors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         var change = new DetailRowChange(record, previous, values)
@@ -375,7 +381,7 @@ public class DetailWriter(
     private async Task<(ServiceResult? Failure, DetailPlan? Sub)> PrepareSubAsync(
         DetailSet set, DetailRowInput row, Record? record, IReadOnlyDictionary<string, JsonElement?>? previous,
         Dictionary<string, JsonElement?> values, string prefix, IReadOnlySet<string> userIds, Dictionary<string, string[]> errors,
-        PermissionAction action, bool keepComputedRows, CancellationToken ct, bool mirrors = false,
+        PermissionAction action, bool keepComputedRows, ErrorReader reader, CancellationToken ct, bool mirrors = false,
         Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null)
     {
         var subRows = row.Details?.Where(kv => kv.Value is { Count: > 0 }).ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -397,7 +403,7 @@ public class DetailWriter(
         }
         // 審查 R4：沿用這次表頭操作的動作（編輯既有表頭時新增明細列仍是 Edit），不因明細列是新的就改驗根表頭 Add
         var sub = await PrepareAsync(set.Child, record, action, subRows, set.Permissions, ct,
-            () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(values), keepComputedRows);
+            () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(values), keepComputedRows, reader: reader);
         if (sub.Failure is { } failure) return (failure, null);
         foreach (var (key, messages) in sub.Errors) errors[prefix + key] = messages;
         return (null, sub);
