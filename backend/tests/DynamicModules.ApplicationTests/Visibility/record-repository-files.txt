@@ -32,8 +32,8 @@ Dynamic/AttachmentService/AttachmentHandlers.cs	pending	U5	附件清單與下載
 Dynamic/CheckService/CheckEvaluator.cs	pending	U5	檢查訊息
 Dynamic/CheckService/CheckHandlers.cs	pending	U5	檢查試跑結果
 Dynamic/CheckService/CheckIndexer.cs	execute	-	檢查用的索引維護
-Dynamic/CheckService/CheckStage.cs	execute	-	存檔檢查階段，找出要重算的記錄
 Dynamic/CheckService/CheckStage.Worsened.cs	execute	-	升級後判斷檢查有沒有變差，整批讀表頭與上限，照真實值；訊息由求值核心遮蔽
+Dynamic/CheckService/CheckStage.cs	execute	-	存檔檢查階段，找出要重算的記錄
 Dynamic/ConversionService/Commands/ConvertRecord/ConvertRecordHandler.cs	execute	-	執行轉換，照真實上限判斷
 Dynamic/ConversionService/ConversionGrouper.cs	pending	U5	分組值的顯示文字
 Dynamic/ConversionService/ConversionLedger.cs	execute	-	已轉量帳本，照真實值計算
@@ -55,9 +55,6 @@ Dynamic/EventService/EventFactLock.cs	execute	-	已記帳鎖的判斷，只回�
 Dynamic/EventService/FactBackstopStage.cs	execute	-	已記帳後盾，照真實值判斷
 Dynamic/EventService/Manual/EventScheduleJob.cs	execute	-	排程自動動作，挑出要執行的記錄
 Dynamic/EventService/Manual/RecordActions.cs	pending	U5	手動動作清單
-Dynamic/EventService/MatchDisclosure.cs	pending	U4	比對命中的揭露
-Dynamic/EventService/RecordEffects.cs	pending	U4	自動動作結果
-Dynamic/EventService/RecordOrigin.cs	pending	U4	記錄來源
 Dynamic/FieldService/Commands/AddField/AddFieldHandler.cs	execute	-	設計變更：新增欄位時回填
 Dynamic/FieldService/Commands/SetFieldStatus/SetFieldStatusHandler.cs	execute	-	設計變更：停用啟用欄位時維護索引
 Dynamic/FieldService/Commands/UpdateField/UpdateFieldHandler.cs	execute	-	設計變更：改欄位時檢查與回填
@@ -66,11 +63,10 @@ Dynamic/FieldService/Data/FieldRules.cs	execute	-	設計變更的規則檢查，
 Dynamic/FieldService/DesignChangeImpact.cs	execute	-	設計變更的影響估算，只回筆數
 Dynamic/FieldService/FormulaRecalc.cs	execute	-	公式改了之後重算全部記錄
 Dynamic/ImportService/Commands/ImportRecords/ImportRecordsHandler.cs	execute	-	匯入的寫入
-Dynamic/ImportService/ImportPlanner.cs	pending	U4	匯入預覽
 Dynamic/LedgerService/LedgerGate.cs	execute	-	流水帳的寫入限制，只回拒絕與否
 Dynamic/LedgerService/LedgerHandlers.cs	pending	U5	流水帳查詢
 Dynamic/LedgerService/LedgerReverser.cs	execute	-	分錄沖銷的寫入
-Dynamic/LedgerService/ReverseRecord.cs	pending	U4	沖銷連結
+Dynamic/LedgerService/ReverseRecord.cs	execute	-	沖銷的寫入照真實值；沖銷連結與說明經關卡（U4）
 Dynamic/ModuleService/Commands/SetModuleSubject/SetModuleSubjectHandler.cs	execute	-	設計變更：設定記錄主體時檢查資料
 Dynamic/ModuleService/ModuleSettingsApplier.cs	execute	-	設計變更：套用模組設定時重寫標題
 Dynamic/ModuleService/TitleRewriteGuard.cs	execute	-	重寫標題前的守衛，只回筆數
@@ -78,55 +74,50 @@ Dynamic/PeriodLockService/PeriodLockBackstopStage.cs	execute	-	期間鎖定後�
 Dynamic/PeriodLockService/PeriodLockData.cs	pending	U5	期間鎖定的未過帳清單
 Dynamic/PeriodLockService/PeriodLockIndex.cs	execute	-	期間鎖定的歸屬判斷，只回鎖定設定
 Dynamic/PlanService/PlanInstaller.cs	execute	-	升級套件前確認執行紀錄模組有沒有資料，只回有或沒有
-Dynamic/PlanService/PlanOutputText.cs	gate	-	判斷產生的單據在不在讀者的範圍內，只交出看得到的單號與張數
 Dynamic/PlanService/PlanRunGuard.cs	execute	-	執行紀錄的寫入守衛與保存產出對照
 Dynamic/PlanService/PlanRunner.cs	execute	-	執行計畫：照執行者的授權計算、建單、重讀驗證與寫入紀錄
 Dynamic/PlanService/PlanSupplyReader.cs	execute	-	計算可用量與在途量，只回數字給計畫執行
 Dynamic/RecordService/Commands/CreateRecord/CreateRecordHandler.cs	execute	-	新增：查宿主是否重複與寫入範圍；回應由關卡的寫入者視圖組（U3）
-Dynamic/RecordService/Commands/DeleteRecord/DeleteRecordChecks.cs	pending	U4	刪除阻擋訊息
+Dynamic/RecordService/Commands/DeleteRecord/DeleteRecordChecks.cs	execute	-	刪除檢查照真實值；阻擋清單的標題經關卡（U4）
 Dynamic/RecordService/Commands/DeleteRecord/DeleteRecordHandler.cs	execute	-	刪除記錄的寫入
-Dynamic/RecordService/Commands/DeleteRecord/DeleteSourceDisclosure.cs	pending	U4	刪除來源的揭露
 Dynamic/RecordService/Commands/UpdateRecord/UpdateRecordHandler.cs	execute	-	修改：定位、寫入範圍、索引；回應由關卡的寫入者視圖組（U3）
-Dynamic/RecordService/Data/RecordReadGate.cs	pending	U5	以 id 進入的守門：關卡與執行端共用定位；ReadAsync 還有 U4、U5 的讀取入口在用（歷程、變更紀錄、事件結果、來源、沖銷），搬完改列 gate
+Dynamic/RecordService/Data/RecordReadGate.cs	pending	U5	以 id 進入的守門：關卡與執行端共用定位；ReadAsync 還有 U5 的讀取入口在用（歷程、變更紀錄），搬完改列 gate
 Dynamic/RecordService/Deleted/RelinkClearedRef.cs	execute	-	還原後接回被清空的參照
 Dynamic/RecordService/Deleted/RestoreBatch.cs	execute	-	還原已刪除記錄的寫入
 Dynamic/RecordService/Deleted/RestoreChecks.cs	execute	-	還原前的檢查；給人看的標題走 RecordGate
 Dynamic/RecordService/DetailWriter.cs	execute	-	明細的寫入
 Dynamic/RecordService/IndexBackfillJob.cs	execute	-	索引回填
-Dynamic/RecordService/Queries/GetLightRecords/GetLightRecordsHandler.cs	pending	U4	參照下拉
 Dynamic/RecordService/Queries/GetRecordHistory/GetRecordHistoryHandler.cs	pending	U5	歷程
-Dynamic/RecordService/Queries/PreviewRow/PreviewRowHandler.cs	pending	U4	試算
+Dynamic/RecordService/Queries/PreviewRow/PreviewRowHandler.cs	execute	-	保存值只拿來判斷有沒有改挑，不回給讀者；範圍與參照標題經關卡（U4）
 Dynamic/RecordService/RecordCreator.cs	execute	-	新增記錄的寫入
 Dynamic/RecordService/RecordIndexBackfill.cs	execute	-	索引回填
 Dynamic/RecordService/SubLineAutoFill.cs	execute	-	存檔時自動分配子表列
 Dynamic/RecordService/TimeZoneChangeHook.cs	execute	-	改時區後重算
-Dynamic/References/DefaultChainFill.cs	pending	U4	預設值鏈
+Dynamic/References/DefaultChainFill.cs	execute	-	預設值鏈的來源以系統身分比對，帶值照存檔結果；訊息裡的標題經關卡（U4）
 Dynamic/References/EntityReferenceGuard.cs	execute	-	刪除實體前的引用守衛，只回筆數
 Dynamic/References/FromUser.cs	execute	-	依使用者帶值，寫入時用
-Dynamic/References/LinePickSelector.cs	pending	U4	手選候選；條件可見性已從嚴（U2）
+Dynamic/References/LinePickSelector.cs	execute	-	手選推得要用真實值；給人選的清單已照讀者權限從嚴（U2）
 Dynamic/References/LinePickStep.cs	execute	-	手選追溯的寫入步驟，值沿用挑選判斷那一次讀到的
-Dynamic/References/LookupCandidates.cs	pending	U4	查表候選
-Dynamic/References/LookupHints.cs	pending	U4	查表提示
-Dynamic/References/LookupReader.cs	pending	U4	查表帶值的來源讀取
+Dynamic/References/LookupCandidates.cs	execute	-	查表候選與啟用判斷，只回 id；訊息裡的標題經關卡（U4）
+Dynamic/References/LookupReader.cs	execute	-	查表比對與帶值，來源權限照查表設定；訊息裡的標題經關卡（U4）
 Dynamic/References/ReferenceDeletePlanner.cs	execute	-	刪除規劃，找出連帶刪除與清空的記錄
 Dynamic/References/ReferenceFill.cs	execute	-	參照帶值，寫入時用
 Dynamic/References/ReferenceLockStage.cs	execute	-	參照鎖守衛，照真實值判斷
-Dynamic/References/ReferenceResolver.cs	pending	U4	參照標題
 Dynamic/References/ReferenceValidator.cs	execute	-	參照驗證，只回可不可用；狀態限制的說明經關卡（U1）
-Dynamic/References/ScaleFromCheck.cs	execute	-	小數位數檢查，寫入時用
-Dynamic/References/ScaleFromResolver.cs	pending	U4	小數位數來源
+Dynamic/References/ScaleFromResolver.cs	execute	-	金額位數的來源以系統身分讀，只回位數、欄位標籤與來源 id
 Dynamic/ReportService/ReportRunner.cs	pending	U5	報表逐筆取值
 Dynamic/Rollups/FrozenRecordsLoader.cs	execute	-	重算時找出已固定的記錄
 Dynamic/Rollups/RollupRecalc.cs	execute	-	彙總重算
 Dynamic/SchemaService/Queries/GetModuleSchema/GetModuleSchemaHandler.cs	pending	U5	簽核臨時讀取的 schema
 Dynamic/StructureService/ExplodeStructure.cs	pending	U5	結構展開
 Dynamic/StructureService/StructureStage.cs	execute	-	結構循環守衛，照真實值判斷
+Dynamic/TaskRuleService/ManualTaskRules.cs	execute	-	套用規則時的條件與任務內容照真實值；規則清單經關卡（U4）
 Dynamic/TaskRuleService/TaskRuleStage.cs	execute	-	任務規則的寫入
-Dynamic/TaskService/TaskAccess.cs	pending	U4	任務的記錄標題
+Dynamic/TaskService/TaskHandlers.cs	execute	-	在記錄上建任務時存標題快照；回應的標題經關卡（U4）
 Dynamic/TaskService/TaskRecordStage.cs	execute	-	記錄變動後同步任務
+Dynamic/TraceService/PriorValues.cs	execute	-	升級後判斷有沒有變差，照真實值推算升級前的值
 Dynamic/TraceService/TraceGraph.cs	execute	-	追溯關係的走訪，只給守衛用
 Dynamic/TraceService/TraceGuardStage.cs	execute	-	追溯守衛，照真實狀態判斷；訊息經關卡（U1）
-Dynamic/TraceService/PriorValues.cs	execute	-	升級後判斷有沒有變差，照真實值推算升級前的值
 Dynamic/TraceService/TraceTotalCalculator.cs	execute	-	履約量計算，照真實值
 Dynamic/TraceService/TraceTotalRecompute.cs	execute	-	履約量整批重算
 Dynamic/TraceService/TraceTotalStage.cs	execute	-	履約守衛照真實值判斷；訊息經關卡（U1）

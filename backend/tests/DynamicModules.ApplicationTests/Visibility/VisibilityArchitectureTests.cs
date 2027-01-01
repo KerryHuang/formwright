@@ -224,7 +224,7 @@ public class VisibilityArchitectureTests
     public void VGA4_看得到的記錄拿不到原始內容_也不能自己建()
     {
         Type[] types = [typeof(VisibleRecord), typeof(IModuleView), typeof(IRecordGate), typeof(RecordLookup), typeof(VisibleRows),
-            typeof(VisiblePage), typeof(VisibleChildren), typeof(VisibleChild), typeof(LocatedRecord), typeof(FieldValue), typeof(Disclosed)];
+            typeof(VisiblePage), typeof(VisibleChildren), typeof(VisibleChild), typeof(LocatedRecord), typeof(LightRows), typeof(LightRow), typeof(FieldValue), typeof(Disclosed)];
         Assert.Empty(typeof(VisibleRecord).GetConstructors());
         Assert.Empty(typeof(LocatedRecord).GetConstructors());
         Assert.All(new[] { typeof(FieldValue), typeof(Disclosed) }, t => Assert.Empty(t.GetConstructors()));

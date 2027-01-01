@@ -3,6 +3,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.McpService.Tools;
+using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
 
@@ -22,6 +23,8 @@ internal sealed class RecordReach(IEnumerable<Assembly> assemblies)
     {
         [typeof(IRecordGate)] = "讀者關卡本身",
         [typeof(IDynamicAccessGuard)] = "權限守衛：內部查記錄在不在範圍內，對外只回權限與能不能改",
+        [typeof(ScaleFromResolver)] = "金額位數：以系統身分讀來源，只回位數、欄位標籤與來源記錄的 id，標題由呼叫端經關卡取",
+        [typeof(LookupCandidates)] = "查表候選與啟用判斷：只回 id 集合或能不能選，錯誤訊息的標題經關卡",
         [typeof(ISender)] = "轉送的請求自己也是入口",
         [typeof(IMediator)] = "轉送的請求自己也是入口",
     };

@@ -7,7 +7,6 @@ DynamicModules.Application.Dynamic.AllocationService.GetAvailabilityHintsHandler
 DynamicModules.Application.Dynamic.AllocationService.GetAvailableHandler	U5	AvailabilityAccess：可用量查詢
 DynamicModules.Application.Dynamic.AllocationService.GetSuggestionHandler	U5	AvailabilityCalculator：可用量計算，只回數字給呼叫端；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.AmendService.Queries.GetRecordAmendments.GetRecordAmendmentsHandler	U5	變更紀錄
-DynamicModules.Application.Dynamic.AppService.Queries.GetAppDeleteCheckHandler	U4	AppDeleteInspector → DeleteSourceMask → ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
 DynamicModules.Application.Dynamic.AppService.Queries.GetAppHandler	U5	AppUpgradePreviewer → DesignChangeImpact：設計變更的影響估算，只回筆數；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.AppService.Queries.GetAppPackagesHandler	U5	AppUpgradePreviewer → DesignChangeImpact：設計變更的影響估算，只回筆數；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.AppService.Queries.PreviewAppUpgradeHandler	U5	AppUpgradePreviewer → DesignChangeImpact：設計變更的影響估算，只回筆數；確認只回數字或 id 後列為邊界
@@ -25,52 +24,30 @@ DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionInputs
 DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions.GetRecordConversionsHandler	U5	ConversionLedger、ConversionGrouper、ConversionLineFilter：已轉量與可轉列；記錄本身已走關卡（U3）
 DynamicModules.Application.Dynamic.DashboardService.Queries.AdminPreviewCard.AdminPreviewCardHandler	U5	DashboardCardRunner → ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.DashboardService.Queries.DrillCard.DrillCardHandler	U5	DashboardCardRunner → ReportRunner：報表逐筆取值
-DynamicModules.Application.Dynamic.DashboardService.Queries.GetDashboard.GetDashboardHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.DashboardService.Queries.GetDashboards.GetDashboardsHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
 DynamicModules.Application.Dynamic.DashboardService.Queries.RunCard.RunCardHandler	U5	DashboardCardRunner → ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.DataFeedService.DataFeedHandlers	U5	DataFeedRunner：外部資料來源的批次寫入，找既有記錄；確認只回數字或 id 後列為邊界
-DynamicModules.Application.Dynamic.DeleteService.Queries.CheckDelete.CheckDeleteHandler	U4	DeleteSourceMask → ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
 DynamicModules.Application.Dynamic.DemoService.Commands.StartDemoData.StartDemoDataHandler	U5	DemoPreflight：產生 Demo 前檢查有沒有資料，只回筆數；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.DemoService.Queries.GetDemoDataStatus.GetDemoDataStatusHandler	U5	DemoPreflight：產生 Demo 前檢查有沒有資料，只回筆數；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.EventService.CatchUp.GetCatchUpCandidatesHandler	U5	補連動的原因與回應
-DynamicModules.Application.Dynamic.EventService.GetRecordEffectsHandler	U4	自動動作結果
-DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords.ExportRecordsHandler	U5	ReferenceResolver（U4）、ScaleFromResolver、PlanOutputText；記錄本身已走關卡（U3）
-DynamicModules.Application.Dynamic.ImportService.Commands.ImportRecords.PreviewImportHandler	U4	ImportPlanner：匯入預覽
+DynamicModules.Application.Dynamic.ImportService.Commands.ImportRecords.PreviewImportHandler	U6	ImportPlanner → RecordCreator：試驗寫入走執行端；參照比對的標題已走關卡（U4）
 DynamicModules.Application.Dynamic.LedgerService.GetLedgerHandler	U5	流水帳查詢
-DynamicModules.Application.Dynamic.LedgerService.GetRecordLedgerHandler	U4	沖銷連結
-DynamicModules.Application.Dynamic.McpService.Design.GetDesignReportHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
+DynamicModules.Application.Dynamic.LedgerService.GetRecordLedgerHandler	U5	LedgerReverser → PeriodLockIndex：沖銷會改填的日期，期間鎖定的歸屬判斷；沖銷連結已走關卡（U4）
 DynamicModules.Application.Dynamic.PeriodLockService.GetPeriodLockHistoryHandler	U5	PeriodLockLookup → PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.PeriodLockService.ListPeriodLocksHandler	U5	PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.PeriodLockService.PreviewPeriodLockDefinitionHandler	U5	PeriodLockDefinitionWriter → PeriodLockCounter：期間鎖定的未過帳清單
 DynamicModules.Application.Dynamic.PeriodLockService.PreviewPeriodLockHandler	U5	PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
-DynamicModules.Application.Dynamic.PrintService.PrintRecordHandler	U5	ReferenceResolver（U4）、ScaleFromResolver、PlanOutputText；記錄本身已走關卡（U3）
-DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord.PreviewDeleteRecordHandler	U4	DeleteRecordChecks：刪除阻擋訊息
-DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecords.GetLightRecordsHandler	U4	參照下拉
-DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions.GetLineOptionsHandler	U4	手選清單
-DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords.GetPagedRecordsHandler	U5	RecordComposer → ReferenceResolver（U4）、DueMarks、ScaleFromResolver；記錄本身已走關卡（U3）
-DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord.GetRecordHandler	U5	ReferenceResolver、LookupHints（U4）、DueMarks、簽核、連動、鎖定等附帶資訊；記錄本身已走關卡（U3）
-DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordByHost.GetRecordByHostHandler	U5	RecordComposer → ReferenceResolver（U4）、ScaleFromResolver；DueMarks 只是建構子依賴，這條路徑不算到期標示；記錄本身已走關卡（U3）
+DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord.PreviewDeleteRecordHandler	U6	DeleteRecordChecks：刪除檢查照真實值；阻擋清單的標題已走關卡（U4）
+DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions.GetLineOptionsHandler	U6	LinePickSelector：手選清單，條件與範圍已照讀者權限從嚴（U2）；推得照真實值
+DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords.GetPagedRecordsHandler	U5	RecordComposer → DueMarks：到期標示；記錄與參照標題已走關卡（U3、U4）
+DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord.GetRecordHandler	U5	DueMarks、簽核、連動、鎖定等附帶資訊；記錄、參照標題與查表提示已走關卡（U3、U4）
+DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordByHost.GetRecordByHostHandler	U5	RecordComposer → DueMarks：只是建構子依賴，這條路徑不算到期標示；記錄與參照標題已走關卡（U3、U4）
 DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordHistory.GetRecordHistoryHandler	U5	歷程
-DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow.PreviewRowHandler	U4	試算
-DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedPaged.GetRelatedPagedHandler	U5	RecordComposer → ReferenceResolver（U4）、ScaleFromResolver；DueMarks 只是建構子依賴，這條路徑不算到期標示；記錄本身已走關卡（U3）
+DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow.PreviewRowHandler	U6	保存值只拿來判斷有沒有改挑；帶值與推得走執行端，範圍與參照標題已走關卡（U4）
+DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedPaged.GetRelatedPagedHandler	U5	RecordComposer → DueMarks：只是建構子依賴，這條路徑不算到期標示；記錄與參照標題已走關卡（U3、U4）
 DynamicModules.Application.Dynamic.ReportService.Queries.DrillReport.DrillReportHandler	U5	ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.ReportService.Queries.ExportReport.ExportReportHandler	U5	ReportRunner：報表逐筆取值
-DynamicModules.Application.Dynamic.ReportService.Queries.GetReport.GetReportHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.ReportService.Queries.GetReportCatalog.GetReportDatasetCatalogHandler	U4	TaskReportSource → TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.ReportService.Queries.GetReports.GetReportsHandler	U4	ReportAccess → ReportModuleLoader → TaskReportSource → TaskAccess：任務的記錄標題
 DynamicModules.Application.Dynamic.ReportService.Queries.PreviewReport.PreviewReportHandler	U5	ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.ReportService.Queries.RunReport.RunReportHandler	U5	ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSchema.GetModuleSchemaHandler	U5	簽核臨時讀取的 schema
 DynamicModules.Application.Dynamic.SchemaService.Queries.GetPreviewSchema.GetPreviewSchemaHandler	U5	ModuleSchemaBuilder → PeriodLockIndex：期間鎖定的歸屬判斷，只回鎖定設定；確認只回數字或 id 後列為邊界
 DynamicModules.Application.Dynamic.StructureService.ExplodeStructureHandler	U5	結構展開
-DynamicModules.Application.Dynamic.TaskService.CheckTaskCommentUploadHandler	U4	TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.TaskService.DownloadTaskAttachmentHandler	U4	TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.TaskService.GetMyTasksHandler	U4	TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.TaskService.GetRecordTasksHandler	U4	TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.TaskService.GetTaskBoardColumnPageHandler	U4	TaskBoardService → TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.TaskService.GetTaskBoardColumnsHandler	U4	TaskBoardService → TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.TaskService.GetTaskCommentsHandler	U4	TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.TaskService.GetTaskGanttHandler	U4	TaskBoardService → TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.TaskService.GetTaskHandler	U4	TaskAccess：任務的記錄標題
-DynamicModules.Application.Dynamic.ViewService.Board.GetBoardColumnPageHandler	U5	BoardPlanner → ReferenceResolver（U4）、ScaleFromResolver；記錄本身已走關卡（U3）
-DynamicModules.Application.Dynamic.ViewService.Board.GetBoardHandler	U5	BoardPlanner → ReferenceResolver（U4）、ScaleFromResolver；記錄本身已走關卡（U3）
