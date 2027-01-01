@@ -46,20 +46,21 @@ interface Point {
   view: Component;
   props?: Record<string, unknown>;
   /** 攔下下載請求，回傳由測試決定何時回來。 */
-  hold: () => { done: () => void; fail: () => void };
+  hold: () => { done: () => void; fail: () => void; sent: () => number };
   start: () => Promise<void> | void;
 }
 const holdApi = (method: 'exportRecords' | 'exportReport' | 'exportApp' | 'exportLocaleTemplate', file: unknown = FILE) => () => {
   const d = deferred<never>();
-  vi.spyOn(dynamicApi, method).mockReturnValue(d.promise);
-  return { done: () => d.resolve(file as never), fail: () => d.reject({ status: 500, message: '上一次登入的錯誤' }) };
+  const api = vi.spyOn(dynamicApi, method).mockReturnValue(d.promise);
+  return { sent: () => api.mock.calls.length, done: () => d.resolve(file as never), fail: () => d.reject({ status: 500, message: '上一次登入的錯誤' }) };
 };
 let attachment = deferred<Blob>();
+let attachmentLoads = 0;
 
 const POINTS: Point[] = [
   {
-    file: 'components/framework/AttachmentLink.vue', view: AttachmentLink, props: { name: '報價.pdf', load: () => attachment.promise, 'data-testid': 'attachment' },
-    hold: () => { attachment = deferred<Blob>(); return { done: () => attachment.resolve(FILE.blob), fail: () => attachment.reject({ status: 500, message: '上一次登入的錯誤' }) }; },
+    file: 'components/framework/AttachmentLink.vue', view: AttachmentLink, props: { name: '報價.pdf', load: () => { attachmentLoads++; return attachment.promise; }, 'data-testid': 'attachment' },
+    hold: () => { attachment = deferred<Blob>(); attachmentLoads = 0; return { sent: () => attachmentLoads, done: () => attachment.resolve(FILE.blob), fail: () => attachment.reject({ status: 500, message: '上一次登入的錯誤' }) }; },
     start: () => byId('attachment').click(),
   },
   {
@@ -133,6 +134,7 @@ describe('#628：下載途中登入結束', () => {
     await open(p);
     await p.start();
     await flushPromises();
+    expect(request.sent(), '下載請求已經送出').toBe(1);
     endSession(p.next);
     request.done();
     await flushPromises();
@@ -145,6 +147,7 @@ describe('#628：下載途中登入結束', () => {
     await open(p);
     await p.start();
     await flushPromises();
+    expect(request.sent(), '下載請求已經送出').toBe(1);
     endSession(p.next);
     request.fail();
     await flushPromises();
@@ -157,6 +160,7 @@ describe('#628：下載途中登入結束', () => {
     await open(p);
     await p.start();
     await flushPromises();
+    expect(request.sent(), '下載請求已經送出').toBe(1);
     wrapper!.unmount();
     request.done();
     await flushPromises();
@@ -171,6 +175,8 @@ describe('#628：下載途中登入結束', () => {
       const list = vi.spyOn(dynamicApi, 'getAppExportWarnings').mockResolvedValue(WARNINGS as never);
       await open({ view: AppExportHost });
       byId('app-export').click();
+      await flushPromises();
+      expect(request.sent(), '下載請求已經送出').toBe(1);
       endSession(next);
       request.done();
       await flushPromises();
@@ -181,12 +187,13 @@ describe('#628：下載途中登入結束', () => {
       '檔案已下載、查警告途中%s：清單%s都不顯示', async (_how, _got, next, ok) => {
         const request = holdApi('exportApp', { ...FILE, warningCount: 1 })();
         const list = deferred<never>();
-        vi.spyOn(dynamicApi, 'getAppExportWarnings').mockReturnValue(list.promise);
+        const warnings = vi.spyOn(dynamicApi, 'getAppExportWarnings').mockReturnValue(list.promise);
         await open({ view: AppExportHost });
         byId('app-export').click();
         request.done();
         await flushPromises();
         expect(saveBlob).toHaveBeenCalledTimes(1);
+        expect(warnings, '查警告的請求已經送出').toHaveBeenCalledTimes(1);
         endSession(next);
         if (ok) list.resolve(WARNINGS as never);
         else list.reject(new Error('伺服器忙線'));
