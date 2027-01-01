@@ -148,6 +148,27 @@ describe('規則一：自己依賴的查詢被拒就收掉，其他照常；恢�
     expect(sent('post', '/system/ops/incidents/7/resolve')).toEqual([]);
   });
 
+  it.each([['成功', {}], ['失敗', BOOM]])('維運事件甲的結案%s晚到：已經打開乙的結案框，不收掉乙的', async (_how, reply) => {
+    const x = caseOf('維運事件');
+    const { items } = x.data['/system/ops/incidents'] as { items: { id: number }[] };
+    await mountAt(withData(x, { '/system/ops/incidents': { items: [items[0], { ...items[0], id: 8 }], nextCursor: null } }));
+    const openResolve = (id: number): Step[] => [() => { if (!find(`incident-resolve-${id}`)) find(`incident-more-${id}`)!.click(); }, `incident-resolve-${id}`];
+    const late = hold(() => reply);
+    replies['post /system/ops/incidents/7/resolve'] = late.reply;
+    await run([...openResolve(7), 'incident-resolve-confirm']);
+    await vi.waitFor(() => expect(sent('post', '/system/ops/incidents/7/resolve')).toHaveLength(1));
+    wrapper!.findAllComponents({ name: 'QDialog' }).find((d) => d.props('modelValue'))!.vm.$emit('update:modelValue', false);
+    await settle();
+    await run(openResolve(8));
+    await isOpen();
+    await input('incident-resolve-note', '乙的說明');
+    late.release();
+    await settle();
+    await flushPromises();
+    expect(wrapper!.findAllComponents({ name: 'QDialog' }).filter((d) => d.props('modelValue'))).toHaveLength(1);
+    expect(shown()).toContain('乙的說明');
+  });
+
   it('看板分享：被拒後別人改了名單，重開時照新的名單起算，不會把舊名單整批送回去', async () => {
     await mountAt(TASKS);
     await run(['board-share']);
@@ -288,6 +309,8 @@ describe('規則二：結果晚到，不動已經換掉的對象', () => {
     { name: '修改事件', page: caseOf('事件分頁'), open: [openRow('過帳')], submit: ['event-save'], url: 'put /events/post' },
     { name: '新增欄位', page: caseOf('模組設計'), open: ['add-field'], submit: [() => component('FieldEditorDialog').findComponent({ name: 'I18nTextInput' }).vm.$emit('update:modelValue', zh('新欄')), 'field-save'], url: 'post /modules/m/fields' },
     { name: '刪除事件', page: caseOf('事件分頁'), open: ['event-delete-post'], submit: ['event-delete-confirm'], url: 'delete /events/post' },
+    { name: '單據補連動', page: RECORD, open: ['catch-up-e'], submit: ['catch-up-run'], url: 'post /records/5/catch-up' },
+    { name: '維運事件結案', page: caseOf('維運事件'), open: [() => find('incident-resolve-7') ?? find('incident-more-7')!.click(), 'incident-resolve-7'], submit: ['incident-resolve-confirm'], url: 'post /system/ops/incidents/7/resolve' },
     { name: '刪除轉換', page: CONVERSIONS, open: ['conversion-delete-q2o'], submit: ['conversion-delete-confirm'], url: 'delete /conversions/q2o' },
   ];
   it.each(REOPENED.flatMap((x) => [{ ...x, how: '成功', reply: { id: 9, groupIds: [], version: 1 } as unknown }, { ...x, how: '失敗', reply: BOOM as unknown }]))('$name，$how ，晚到：框已經關掉再開，不關掉新的、不寫錯誤、不導頁', async (x) => {
@@ -365,9 +388,9 @@ describe('規則二：結果晚到，不動已經換掉的對象', () => {
     await vi.waitFor(() => expect(notices()).toContain('客戶管理'));
   });
 
-  it('流程刪除成功晚到：已經在看另一條流程，不離開那一頁；還在同一條就回清單', async () => {
+  it('流程刪除成功晚到：已經在看另一條流程、或離開整頁，都不帶走；還在同一條就回清單', async () => {
     const x = caseOf('流程設計');
-    for (const leave of [true, false]) {
+    for (const leave of [x.other!, '/elsewhere', null]) {
       await mountAt(x);
       const late = hold(() => null);
       replies['delete /approval-flows/po'] = late.reply;
@@ -375,12 +398,12 @@ describe('規則二：結果晚到，不動已經換掉的對象', () => {
       await isOpen();
       await click(() => [...document.querySelectorAll<HTMLElement>('.q-dialog button')].at(-1)!.click());
       await vi.waitFor(() => expect(sent('delete', '/approval-flows/po')).toHaveLength(1));
-      if (leave) await router.push(x.other!);
+      if (leave) await router.push(leave);
       replies['/approval-flows/po'] = () => GONE; // 刪掉之後重抓這一條就是 404
       late.release();
       await settle();
       await flushPromises();
-      if (leave) expect(router.currentRoute.value.path).toBe(x.other);
+      if (leave) expect(router.currentRoute.value.path).toBe(leave);
       else await vi.waitFor(() => expect(router.currentRoute.value.path).not.toBe(x.path));
       wrapper!.unmount();
       clearBody();

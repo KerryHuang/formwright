@@ -9,7 +9,7 @@ import { formatTime, incidentTitle, SEVERITY_ICON } from 'src/domain/ops/ops-for
 import type { IncidentCategory, IncidentFilter, IncidentSeverity, IncidentStatus, IncidentSummary } from 'src/domain/ops/ops-types';
 import type { ApiError } from 'src/services/api/http';
 import IncidentDetailDialog from './IncidentDetailDialog.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 
 // 事件分頁（維運設計 §17.3 第 2 項）：篩選＋清單（keyset「載入更多」）；手機變卡片、動作收進 ⋮；點開是詳細
 const props = defineProps<{ incidentId: number | null }>();
@@ -62,11 +62,12 @@ function openResolve(i: IncidentSummary, fromDetail = false) {
   resolving.value = i;
   resolveNote.value = '';
 }
+const sentResolve = useSentFrom(() => resolving.value);
 function confirmResolve() {
   const i = resolving.value;
   if (!i) return;
-  // 送出後可能已經換成另一筆的結案框，只收自己那一筆
-  const done = () => { if (resolving.value === i) resolving.value = null; };
+  const here = sentResolve();
+  const done = () => { if (here()) resolving.value = null; };
   resolve.mutate({ id: i.id, expectedStatus: i.status, note: resolveNote.value.trim() }, {
     onSuccess: () => { done(); $q.notify({ type: 'positive', message: t('ops.incidents.resolved') }); },
     onError: (e) => { done(); failed(e); },
