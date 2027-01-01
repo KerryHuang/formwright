@@ -25,7 +25,7 @@ public sealed class DemoStructure(
     EventService.EffectBudget budget, IWriteJournal journal, AppService.SharedMasters.MasterSymbols masterSymbols,
     ApprovalService.ApprovalWriteContext approvalContext, ApprovalService.ApprovalLockService approvalLock,
     AttachmentService.AttachmentUploadTracker uploadTracker, TaskService.TaskVisibilityService taskVisibility,
-    ReportService.TaskReportSource taskReports, AppService.AppCatalog catalog, IUnitOfWork uow)
+    ReportService.TaskReportSource taskReports, AppService.AppCatalog catalog, IUnitOfWork uow, WriteAcknowledgement acknowledgement)
 {
     public const string CrmAppId = DemoCatalog.CrmAppId;
 
@@ -112,6 +112,8 @@ public sealed class DemoStructure(
             return (null, Fail("調整銷售訂單的權限", grantFailed));
         if (await AdjustProductionPermissionsAsync(opened[DemoCatalog.ProductionAppId], groupIds, ct) is { } productionFailed)
             return (null, Fail("調整生產的權限", productionFailed));
+        if (await GrantPlanningToManagerAsync(opened, groupIds, ct) is { } planningFailed)
+            return (null, Fail("給營運主管執行 MRP 的權限", planningFailed));
         if (await ShareProductionReportsAsync(groupIds, ct) is { } shareFailed)
             return (null, Fail("分享生產的工令報表", shareFailed));
 
@@ -145,6 +147,7 @@ public sealed class DemoStructure(
         return (new DemoContext(today, demoSender, ids, groupIds)
         {
             BeginStep = BeginRequest,
+            Acknowledgement = acknowledgement,
             Crm = new DemoContext(today, demoSender, opened[DemoCatalog.CrmAppId], groupIds),
             Sales = new DemoContext(today, demoSender, opened[DemoCatalog.SalesAppId], groupIds),
             Purchase = new DemoContext(today, demoSender, opened[DemoCatalog.PurchaseAppId], groupIds),
@@ -241,6 +244,30 @@ public sealed class DemoStructure(
                 .Concat(added.Select(id => new PermissionService.Data.GroupPermissionDto(id, readOnly, Domain.Entities.Dynamic.DataScope.All))).ToList();
             var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
                 new PermissionService.Data.ModulePermissionsDto(groups, current.Users, current.Fields, current.Options)), ct);
+            if (!saved.IsSuccess) return saved;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 營運主管群組 ops-manager 補執行 MRP 要的權限（s4p5 設計 §16）：採購與庫存的主管本來就讀得到請購、採購單與庫存異動，
+    /// 另補訂單、物料表、報工唯讀（工令的未完工量由報工彙總而來），工令與 MRP 執行可新增。生管組維持不能執行，示範「缺哪些權限一次列出」。
+    /// </summary>
+    private async Task<ServiceResult?> GrantPlanningToManagerAsync(IReadOnlyDictionary<string, TemplateIdMap> opened, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+    {
+        var (production, manager) = (opened[DemoCatalog.ProductionAppId], groupIds["ops-manager"]);
+        foreach (var (key, add) in new[]
+                 {
+                     (opened[DemoCatalog.SalesAppId].ModuleKeys["order"], false), (production.ModuleKeys["bom"], false), (production.ModuleKeys["report"], false),
+                     (production.ModuleKeys["workorder"], true), (production.ModuleKeys["mrp-run"], true)
+                 })
+        {
+            var read = await sender.Send(new PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest(key), ct);
+            if (!read.IsSuccess) return read;
+            var current = (PermissionService.Data.ModulePermissionsResponse)read.Data!;
+            var row = new PermissionService.Data.GroupPermissionDto(manager, new PermissionService.Data.PrivilegesDto(true, add, add, false, false, false, false), Domain.Entities.Dynamic.DataScope.All);
+            var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
+                new PermissionService.Data.ModulePermissionsDto([.. current.Groups.Where(g => g.GroupId != manager), row], current.Users, current.Fields, current.Options)), ct);
             if (!saved.IsSuccess) return saved;
         }
         return null;
