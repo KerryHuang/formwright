@@ -88,6 +88,7 @@ export function useCommitImport() {
   });
 }
 
+/** 正在畫面上的那一筆不從快取拿掉，由呼叫端決定：要換頁的換完再拿掉，留著的重抓成「找不到」（#622）。 */
 export function useDeleteRecord() {
   const qc = useQueryClient();
   return useMutation({
@@ -95,8 +96,8 @@ export function useDeleteRecord() {
       dynamicApi.deleteRecord(i.id, i.rowVersion, i.idempotencyKey),
     onSuccess: (_d, i) => Promise.all([
       qc.invalidateQueries({ queryKey: ['records', i.moduleKey] }),
-      qc.removeQueries({ queryKey: ['record', i.id] }),
-      qc.removeQueries({ queryKey: ['record-history', i.id] }),
+      qc.removeQueries({ queryKey: ['record', i.id], type: 'inactive' }),
+      qc.removeQueries({ queryKey: ['record-history', i.id], type: 'inactive' }),
     ]),
   });
 }

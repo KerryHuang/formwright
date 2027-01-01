@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { useQueryClient } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { useRecordApproval } from 'src/application/dynamic/queries/approval-queries';
 import { useRecordConversions } from 'src/application/dynamic/queries/conversions-queries';
 import { useCatchUpRecord, useRunRecordAction } from 'src/application/dynamic/queries/ledger-queries';
@@ -31,6 +32,7 @@ import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
 import { statusChipOf } from 'src/presentation/dynamic/status-chip';
 import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { unavailableView, type UnavailableKind } from 'src/presentation/dynamic/unavailable';
+import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import DeleteBlockedDialog from 'src/presentation/dynamic/related/DeleteBlockedDialog.vue';
 import RecordHistory from 'src/presentation/dynamic/history/RecordHistory.vue';
 import PlanOutputLinks from 'src/presentation/dynamic/origin/PlanOutputLinks.vue';
@@ -40,6 +42,7 @@ import RecordTasks from 'src/presentation/dynamic/tasks/RecordTasks.vue';
 import RelatedTabs from 'src/presentation/dynamic/related/RelatedTabs.vue';
 import type { SubmitApprovalResult } from 'src/domain/dynamic/approval-types';
 import type { DeleteBlocked, RecordConversion } from 'src/domain/dynamic/types';
+import { joinList } from 'src/i18n/translate';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { amendTargets, canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
@@ -52,7 +55,6 @@ import { useIdentityStore } from 'src/stores/use-identity-store';
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const route = useRoute();
-const router = useRouter();
 const moduleKey = computed(() => String(route.params.moduleKey));
 const recordId = computed(() => Number(route.params.id));
 
@@ -75,8 +77,29 @@ const del = useDeleteRecord();
 const identity = useIdentityStore();
 const confirming = ref(false);
 const blocked = ref<DeleteBlocked | null>(null);
-// Kept across a failed attempt so a resend takes effect once; replaced after a success or a 422 (key used for other content).
-let deleteKey = newIdempotencyKey();
+// 複製、刪除、修訂送出後可以離開，或換到另一筆而元件沿用（#622）：冪等鍵與結果都跟著送出的那一筆。
+const qc = useQueryClient();
+const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
+// One key per action and record. Kept across a failed attempt so a resend takes effect once; dropped after a success or a 422 (key used for other content).
+const idempotencyKeys = new Map<string, string>();
+function keyOf(scope: string): string {
+  const key = idempotencyKeys.get(scope) ?? newIdempotencyKey();
+  idempotencyKeys.set(scope, key);
+  return key;
+}
+/** 框關掉或重開，就不再屬於上一次送出。回傳的函式在送出時呼叫。 */
+function boxOf(open: Ref<unknown>) {
+  let seq = 0;
+  watch(open, () => { seq++; }, { flush: 'sync' });
+  return () => { const mine = seq; return () => seq === mine; };
+}
+const deleteBox = boxOf(confirming);
+const sourceName = () => recordQuery.data.value?.title || `#${recordId.value}`;
+/** 離開後才失敗：說原因；那一筆的狀態可能變了，下次看到要是新的。 */
+function leftFailed(id: number, message: string, err: ApiError) {
+  if ([403, 404, 409].includes(err.status)) void qc.invalidateQueries({ queryKey: ['record', id] });
+  notifyLeft('negative', message, [isStale(err) ? t('dynamic.stale') : joinList(Object.values(err.errors ?? {}).flat()) || err.message || t('common.serverError')]);
+}
 
 const status = (e: unknown) => (e as ApiError | null)?.status;
 const schemaMissing = computed(() => status(schemaError.value) === 404);
@@ -189,7 +212,14 @@ watch(() => (contentShown.value ? recordQuery.data.value?.id : undefined), (id) 
 const conversionsQuery = useRecordConversions(recordId, computed(() => contentShown.value && !grant.value));
 const convertKey = ref<string | null>(null);
 // 換到另一張單據就收掉：框由這裡的鍵決定開關，那張的轉換清單晚到時不能再把它打開
-watch(recordId, () => { convertKey.value = null; });
+watch(recordId, () => {
+  convertKey.value = null;
+  submitTo.value = null;
+  amendTo.value = null;
+  catchUpEvent.value = null;
+  blocked.value = null;
+  confirming.value = false;
+});
 const convertOpen = computed(() => (conversionsQuery.data.value ?? []).find((c) => c.key === convertKey.value));
 const convertTargetName = (c: RecordConversion) => resolveI18n(c.targetName, locale.value);
 const print = usePrintAction(moduleKey, recordId);
@@ -240,38 +270,58 @@ const amendOptions = computed(() => (!grant.value && !!schema.value?.permissions
 const amendReasonRequired = computed(() => !!workflow.value?.states.find((s) => s.value === amendTo.value)?.amendReasonRequired);
 const optionLabel = (value: string) => resolveI18n(statusField.value?.options.find((o) => o.value === value)?.label, locale.value);
 const save = useSaveRecord();
-// 同一次進入變更沿用同一把 Idempotency-Key（網路失敗重送），成功或 422 才換
-let amendKey = newIdempotencyKey();
+const amendBox = boxOf(amendTo);
 async function onAmend(reason: string) {
   const to = amendTo.value;
   const rec = recordQuery.data.value;
   if (!to || !rec || !workflow.value) return;
+  const scope = `amend:${rec.id}:${to}`;
+  const label = { source: sourceName(), state: optionLabel(to) };
+  const trip = watchLeave(amendBox());
   try {
-    await save.mutateAsync({ moduleKey: moduleKey.value, id: rec.id, values: { [workflow.value.statusFieldKey]: to }, rowVersion: rec.rowVersion, idempotencyKey: amendKey, amendReason: reason });
-    amendKey = newIdempotencyKey();
-    amendTo.value = null;
+    await save.mutateAsync({ moduleKey: moduleKey.value, id: rec.id, values: { [workflow.value.statusFieldKey]: to }, rowVersion: rec.rowVersion, idempotencyKey: keyOf(scope), amendReason: reason });
+    idempotencyKeys.delete(scope);
+    const place = await trip.where();
+    if (place === 'left') notifyLeft('positive', t('dynamic.left.amended', label));
+    if (place === 'here') amendTo.value = null;
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) amendKey = newIdempotencyKey();
+    if (err.status === 422) idempotencyKeys.delete(scope);
+    const place = await trip.where();
+    if (place === 'left') leftFailed(rec.id, t('dynamic.left.amendFailed', label), err);
+    if (place !== 'here') return;
     if (err.status && err.status >= 400 && err.status < 500) amendTo.value = null;
     $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+  } finally {
+    trip.stop();
   }
 }
 
 // 複製（s4p2 K-04）：伺服器在 schema 標 canCopy（模組開了複製、有讀取與新增權）；建成新草稿後打開它。
-// 同一次複製沿用同一把 Idempotency-Key（網路失敗重送），成功或 422 才換
 const copy = useCopyRecord();
-let copyKey = newIdempotencyKey();
 async function onCopy() {
+  const id = recordId.value;
+  const scope = `copy:${id}`;
+  const label = { source: sourceName() };
+  const trip = watchLeave();
   try {
-    const rec = await copy.mutateAsync({ id: recordId.value, idempotencyKey: copyKey });
-    copyKey = newIdempotencyKey();
+    const rec = await copy.mutateAsync({ id, idempotencyKey: keyOf(scope) });
+    idempotencyKeys.delete(scope);
+    const title = rec.title || `#${rec.id}`;
+    const place = await trip.where();
+    if (place === 'left') notifyLeft('positive', t('dynamic.left.copied', label), [title]);
+    if (place !== 'here') return;
     $q.notify({ type: 'positive', message: t('dynamic.copy.done') });
-    await router.push(`/dynamic/${rec.moduleKey}/${rec.id}`);
+    await openResult(`/dynamic/${rec.moduleKey}/${rec.id}`, title);
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) copyKey = newIdempotencyKey();
+    if (err.status === 422) idempotencyKeys.delete(scope);
+    const place = await trip.where();
+    if (place === 'left') leftFailed(id, t('dynamic.left.copyFailed', label), err);
+    if (place !== 'here') return;
     $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+  } finally {
+    trip.stop();
   }
 }
 
@@ -318,7 +368,7 @@ const headerActions = computed<HeaderAction[]>(() => {
   }
   if (!grant.value && schema.value?.canCopy && !schema.value.readOnly) {
     list.push({
-      key: 'copy', label: t('dynamic.copy.button'), icon: 'content_copy', outline: true, color: 'primary', loading: copy.isPending.value,
+      key: 'copy', label: t('dynamic.copy.button'), icon: 'content_copy', outline: true, color: 'primary', loading: copy.isPending.value && copy.variables.value?.id === recordId.value,
       testid: 'record-copy', run: () => void onCopy(),
     });
   }
@@ -351,13 +401,30 @@ const bottomBar = computed(() => phone.value && !approvalBar.value && headerActi
 const barPad = computed(() => approvalBar.value || bottomBar.value);
 
 async function onDelete() {
+  const id = recordId.value;
+  const scope = `delete:${id}`;
+  const label = { name: sourceName() };
+  const module = { key: moduleKey.value, name: moduleName.value };
+  const mine = deleteBox();
+  const trip = watchLeave(mine);
   try {
-    await del.mutateAsync({ moduleKey: moduleKey.value, id: recordId.value, rowVersion: recordQuery.data.value!.rowVersion, idempotencyKey: deleteKey });
-    deleteKey = newIdempotencyKey();
-    await router.push(`/dynamic/${moduleKey.value}`);
+    await del.mutateAsync({ moduleKey: module.key, id, rowVersion: recordQuery.data.value!.rowVersion, idempotencyKey: keyOf(scope) });
+    idempotencyKeys.delete(scope);
+    const place = await trip.where();
+    if (place === 'left') {
+      void qc.invalidateQueries({ queryKey: ['record', id] }); // 人可能又回到這一筆：重抓成「找不到」
+      notifyLeft('positive', t('designer.delete.leftDone', label));
+    }
+    if (place !== 'here') return;
+    await openResult(`/dynamic/${module.key}`, module.name);
+    qc.removeQueries({ queryKey: ['record', id] });
+    qc.removeQueries({ queryKey: ['record-history', id] });
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) deleteKey = newIdempotencyKey();
+    if (err.status === 422) idempotencyKeys.delete(scope);
+    const place = await trip.where();
+    if (place === 'left') leftFailed(id, t('designer.delete.leftFailed', label), err);
+    if (place !== 'here') return;
     if (err.status === 409 && err.references) {
       blocked.value = { message: err.message ?? '', references: err.references, total: err.total ?? err.references.length };
     } else if (err.status === 409 && err.message && !isStale(err)) {
@@ -369,7 +436,8 @@ async function onDelete() {
       });
     } else $q.notify({ type: 'negative', message: err.message ?? String(err.status) });
   } finally {
-    confirming.value = false;
+    trip.stop();
+    if (mine()) confirming.value = false; // 已經換到另一筆、另外開的確認框不動
   }
 }
 </script>
@@ -447,7 +515,7 @@ async function onDelete() {
         @update:model-value="convertKey = null"
       />
       <AmendReasonDialog
-        v-if="amendTo !== null" :model-value="true" :state-label="optionLabel(amendTo)" :reason-required="amendReasonRequired" :loading="save.isPending.value"
+        v-if="amendTo !== null" :model-value="true" :state-label="optionLabel(amendTo)" :reason-required="amendReasonRequired" :loading="save.isPending.value && save.variables.value?.id === recordId"
         @update:model-value="amendTo = null" @confirm="onAmend"
       />
       <PrintPreviewDialog v-if="print.items.value.length" v-model="print.open.value" :html="print.html.value" :title="print.title.value" />
@@ -467,7 +535,7 @@ async function onDelete() {
           <q-card-section>{{ t('dynamic.confirmDelete') }}</q-card-section>
           <q-card-actions align="right">
             <q-btn flat :label="t('dynamic.cancel')" v-close-popup />
-            <q-btn color="negative" :label="t('dynamic.delete')" :loading="del.isPending.value" @click="onDelete" />
+            <q-btn color="negative" :label="t('dynamic.delete')" :loading="del.isPending.value && del.variables.value?.id === recordId" @click="onDelete" />
           </q-card-actions>
         </q-card>
       </q-dialog>

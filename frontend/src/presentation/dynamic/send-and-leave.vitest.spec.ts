@@ -7,6 +7,9 @@ import { h, type Component } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import type { ModuleSchema } from 'src/domain/dynamic/types';
+import DetailPage from 'src/pages/dynamic/DetailPage.vue';
+import FormPage from 'src/pages/dynamic/FormPage.vue';
 import ModuleEditorPage from 'src/pages/system/dynamic-modules/ModuleEditorPage.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { useIdentityStore } from 'src/stores/use-identity-store';
@@ -14,7 +17,7 @@ import ConvertDialog from './conversions/ConvertDialog.vue';
 import TemplateDialog from './designer/TemplateDialog.vue';
 import RecordLedger from './ledger/RecordLedger.vue';
 
-// 四個「送出成功會換頁」的送出點套同一張情境表（#612 第二輪）：一次送出只在登入還是同一次、人沒離開、框還屬於這次操作時才動畫面。
+// 會換頁或關框的送出點套同一張情境表（#612 第二輪；單據頁的新增、編輯、複製、刪除、修訂是 #622）：一次送出只在登入還是同一次、人沒離開、框還屬於這次操作時才動畫面。
 const notified = vi.hoisted(() => vi.fn());
 vi.mock('quasar', async (orig) => {
   const actual = await orig<typeof import('quasar')>();
@@ -50,6 +53,44 @@ interface Site {
   close?: () => Promise<void>;
 }
 const buttonText = (text: string) => [...document.body.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent!.trim() === text)!;
+
+// ---- 單據頁（#622） ----
+const fieldBase = { required: false, readOnly: false, showInList: true, isFilterable: true, isSortable: true };
+const recordSchema = {
+  key: 'm', programCode: 'DYN_M', name: { 'zh-TW': '模組' }, titleFieldKey: 'f_1', version: 1, rules: [], tasksEnabled: false, canCopy: true,
+  permissions: { read: true, add: true, edit: true, delete: true, printExport: true, pricing: true },
+  blocks: [{ id: 1, label: { 'zh-TW': '區' }, collapsed: false, columns: 2, fields: [
+    { id: 1, key: 'f_1', type: 'text', label: { 'zh-TW': '標題' }, options: [], config: fieldBase },
+    { id: 5, key: 'f_5', type: 'enum', label: { 'zh-TW': '狀態' }, config: fieldBase,
+      options: [{ value: 'opt_11', label: { 'zh-TW': '已確認' }, active: true }, { value: 'opt_12', label: { 'zh-TW': '變更中' }, active: true }] },
+  ] }],
+  workflow: { statusFieldKey: 'f_5', initialState: 'opt_11', states: [{ value: 'opt_11', readOnly: false }, { value: 'opt_12', readOnly: false, amending: true }], transitions: [{ from: 'opt_11', to: 'opt_12' }] },
+} as unknown as ModuleSchema;
+const recordOf = (id: number, title: string) => ({
+  id, moduleKey: 'm', title, values: { f_1: title, f_5: 'opt_11' }, ownerUserId: 'a', createdUserId: 'a', createdTime: '', modifiedUserId: 'a', modifiedTime: '', rowVersion: 'rv', references: {}, hostKey: null,
+});
+function arrangeRecord(mock: unknown) {
+  api.getModuleSchema.mockResolvedValue(recordSchema);
+  api.getRecord.mockImplementation(async (id) => recordOf(id, id === 5 ? '記錄五' : `記錄${id}`) as never);
+  api.related.mockResolvedValue([]);
+  api.recordHistory.mockResolvedValue({ items: [], totalCount: 0, currentPage: 1, pagesSize: 20 });
+  api.getRecordConversions.mockResolvedValue([]);
+  api.getRecordEffects.mockResolvedValue({ items: [], hiddenCount: 0 });
+  return defer(mock);
+}
+async function submitForm(mock: unknown) {
+  const input = document.body.querySelector<HTMLInputElement>('form.dynamic-form input')!;
+  input.value = '新標題';
+  input.dispatchEvent(new Event('input'));
+  await flushPromises();
+  document.body.querySelector('form.dynamic-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+  await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+}
+const closeDialog = async () => {
+  buttonText(zhTW.dynamic.cancel).click();
+  await vi.waitFor(() => expect(document.body.querySelector('.q-dialog')).toBeNull());
+};
+
 const SITES: Site[] = [
   {
     name: '轉單', at: '/dynamic/quote/5', component: ConvertDialog,
@@ -102,6 +143,40 @@ const SITES: Site[] = [
     },
     ok: null, target: '/system/dynamic-modules', left: '「模組」已刪除', failed: '「模組」刪除沒有成功',
   },
+  {
+    name: '單據新增', at: '/dynamic/m/new', component: FormPage,
+    arrange: () => arrangeRecord(api.createRecord), send: () => submitForm(api.createRecord),
+    ok: recordOf(9, '記錄九'), target: '/dynamic/m/9', left: '已新增模組「記錄九」', failed: '新增模組沒有成功',
+  },
+  {
+    name: '單據編輯', at: '/dynamic/m/5/edit', component: FormPage,
+    arrange: () => arrangeRecord(api.updateRecord), send: () => submitForm(api.updateRecord),
+    ok: recordOf(5, '新標題'), target: '/dynamic/m/5', left: '「記錄五」的變更已儲存', failed: '「記錄五」的變更沒有儲存',
+  },
+  {
+    name: '單據複製', at: '/dynamic/m/5', component: DetailPage,
+    arrange: () => arrangeRecord(api.copyRecord), send: () => click('record-copy'),
+    ok: recordOf(9, '記錄九'), target: '/dynamic/m/9', left: '「記錄五」已複製成新草稿', failed: '「記錄五」複製沒有成功',
+  },
+  {
+    name: '單據刪除', at: '/dynamic/m/5', component: DetailPage,
+    arrange: () => arrangeRecord(api.deleteRecord),
+    send: async () => {
+      await click('record-delete');
+      [...document.body.querySelectorAll<HTMLElement>('.q-dialog button')].find((b) => b.textContent!.trim() === zhTW.dynamic.delete)!.click();
+      await flushPromises();
+    },
+    ok: null, target: '/dynamic/m', left: '「記錄五」已刪除', failed: '「記錄五」刪除沒有成功',
+    close: closeDialog,
+  },
+  {
+    // 修訂留在原頁、不換頁：結果頁就是自己
+    name: '單據修訂', at: '/dynamic/m/5', component: DetailPage,
+    arrange: () => arrangeRecord(api.updateRecord),
+    send: async () => { await click('amend-opt_12'); await click('amend-confirm'); },
+    ok: recordOf(5, '記錄五'), target: '/dynamic/m/5', left: '「記錄五」已進入變更中', failed: '「記錄五」進入變更中沒有成功',
+    close: closeDialog,
+  },
 ];
 
 describe.each(SITES)('$name：送出後的結果（#612 第二輪）', (site) => {
@@ -123,7 +198,7 @@ describe.each(SITES)('$name：送出後的結果（#612 第二輪）', (site) =>
     done = site.arrange();
     router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/system/dynamic-modules/:moduleKey', component: { render: () => null } }, { path: '/:p(.*)*', component: { render: () => null } }],
+      routes: [...['/system/dynamic-modules/:moduleKey', '/dynamic/:moduleKey/new', '/dynamic/:moduleKey/:id(\\d+)', '/dynamic/:moduleKey/:id(\\d+)/edit'].map((path) => ({ path, component: { render: () => null } })), { path: '/:p(.*)*', component: { render: () => null } }],
     });
     await router.push(site.at);
     const pinia = createPinia();
@@ -194,7 +269,7 @@ describe.each(SITES)('$name：送出後的結果（#612 第二輪）', (site) =>
     expect(at()).toBe(site.at);
   });
 
-  it('必修 13：已完成但結果頁打不開：只說打不開，不說動作失敗', async () => {
+  it.runIf(site.target !== site.at)('必修 13：已完成但結果頁打不開：只說打不開，不說動作失敗', async () => {
     targetBroken = true;
     done.resolve(site.ok);
     await flushPromises();
