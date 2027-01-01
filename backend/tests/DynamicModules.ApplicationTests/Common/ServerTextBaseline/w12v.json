@@ -23,6 +23,12 @@
     "th": "การเปลี่ยนแปลงที่คุณไม่มีสิทธิ์ดู",
     "vi": "thay đổi bạn không có quyền xem"
   },
+  "DemoRequesterRevoked": {
+    "zh-TW": "發起人已經沒有產生 Demo 資料的權限，已停止，沒有寫入任何資料",
+    "en-US": "The person who started this no longer has permission to generate demo data, so it was stopped and nothing was written",
+    "th": "ผู้เริ่มคำสั่งไม่มีสิทธิ์สร้างข้อมูล Demo แล้ว จึงหยุดการทำงานและไม่ได้เขียนข้อมูลใด ๆ",
+    "vi": "Người khởi chạy không còn quyền tạo dữ liệu Demo nên đã dừng, chưa ghi dữ liệu nào"
+  },
   "HiddenFieldName": {
     "zh-TW": "沒有權限查看的欄位",
     "en-US": "a field you do not have permission to view",

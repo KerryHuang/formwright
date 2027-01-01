@@ -331,7 +331,7 @@ public static class MessageText
         LocaleXlsxHelpRules = nameof(LocaleXlsxHelpRules), LocaleXlsxRule1 = nameof(LocaleXlsxRule1), LocaleXlsxRule2 = nameof(LocaleXlsxRule2),
         LocaleXlsxRule3 = nameof(LocaleXlsxRule3), LocaleXlsxRule4 = nameof(LocaleXlsxRule4), LocaleXlsxRule5 = nameof(LocaleXlsxRule5),
         // AI 連線（mcp1a 計畫判斷 24；組 MessageRef 與機器碼在 McpService/McpMessages.cs）
-        McpDisabled = nameof(McpDisabled), McpNotAllowed = nameof(McpNotAllowed), McpDemoSite = nameof(McpDemoSite),
+        McpDisabled = nameof(McpDisabled), McpNotAllowed = nameof(McpNotAllowed), McpDemoSite = nameof(McpDemoSite), DemoRequesterRevoked = nameof(DemoRequesterRevoked),
         McpAccountBlocked = nameof(McpAccountBlocked), McpPolicyInvalid = nameof(McpPolicyInvalid), McpTokenNameInvalid = nameof(McpTokenNameInvalid),
         McpTokenScopeInvalid = nameof(McpTokenScopeInvalid), McpTokenExpiryInvalid = nameof(McpTokenExpiryInvalid), McpTokenLimitReached = nameof(McpTokenLimitReached),
         McpTokenNotFound = nameof(McpTokenNotFound), McpPasswordWrong = nameof(McpPasswordWrong), McpScopeDenied = nameof(McpScopeDenied),
@@ -2341,6 +2341,9 @@ public static class MessageText
             "ยังไม่ได้เปิดใช้การเชื่อมต่อ AI (MCP) โปรดติดต่อผู้ดูแลระบบ", "Kết nối AI (MCP) chưa được bật, vui lòng liên hệ quản trị viên hệ thống"),
         [McpNotAllowed] = ("你不在可使用 AI 連線的對象內，請洽系統管理員", "You are not among the users allowed to use AI connections. Please contact your system administrator",
             "คุณไม่ได้อยู่ในกลุ่มผู้ที่ใช้การเชื่อมต่อ AI ได้ โปรดติดต่อผู้ดูแลระบบ", "Bạn không thuộc đối tượng được dùng kết nối AI, vui lòng liên hệ quản trị viên hệ thống"),
+        [DemoRequesterRevoked] = ("發起人已經沒有產生 Demo 資料的權限，已停止，沒有寫入任何資料", "The person who started this no longer has permission to generate demo data, so it was stopped and nothing was written",
+            "ผู้เริ่มคำสั่งไม่มีสิทธิ์สร้างข้อมูล Demo แล้ว จึงหยุดการทำงานและไม่ได้เขียนข้อมูลใด ๆ",
+            "Người khởi chạy không còn quyền tạo dữ liệu Demo nên đã dừng, chưa ghi dữ liệu nào"),
         [McpDemoSite] = ("示範站不開放 AI 連線", "AI connections are not available on the demo site",
             "เว็บไซต์สาธิตไม่เปิดให้ใช้การเชื่อมต่อ AI", "Trang demo không mở kết nối AI"),
         [McpAccountBlocked] = ("這個帳號不能使用 AI 連線（示範帳號、已停用或須先變更密碼）", "This account cannot use AI connections (demo account, deactivated, or must change its password first)",

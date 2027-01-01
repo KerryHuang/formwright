@@ -30,19 +30,21 @@ public sealed class AdminRevokedWhileWaitingTests : IDisposable
     private readonly TestApp _app = new();
     private PaxWorld _world = null!;
 
-    public AdminRevokedWhileWaitingTests() => _app.ExtraServices = s =>
+    public AdminRevokedWhileWaitingTests() => _app.ExtraServices = s => PauseTransactions(s, _pause);
+
+    internal static void PauseTransactions(IServiceCollection s, Pause pause)
     {
         var original = s.Last(d => d.ServiceType == typeof(ITransactionManager));
         s.RemoveAll<ITransactionManager>();
-        s.AddSingleton(_pause);
+        s.AddSingleton(pause);
         s.AddScoped<ITransactionManager>(sp => new PausingTransactions(
-            (ITransactionManager)ActivatorUtilities.CreateInstance(sp, original.ImplementationType!), _pause));
-    };
+            (ITransactionManager)ActivatorUtilities.CreateInstance(sp, original.ImplementationType!), pause));
+    }
 
     public void Dispose() => _app.Dispose();
 
     /// <summary>下一個最外層交易開始之前先跑一次 <see cref="Before"/>。</summary>
-    private sealed class Pause
+    internal sealed class Pause
     {
         private Func<Task>? _before;
         public void Before(Func<Task> action) => _before = action;

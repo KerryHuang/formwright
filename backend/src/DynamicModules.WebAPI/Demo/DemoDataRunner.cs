@@ -28,16 +28,16 @@ public sealed class DemoDataRunner(
         get { lock (_gate) return _current; }
     }
 
-    public bool TryStart(bool startup = false)
+    public bool TryStart(bool startup = false, string? requestedBy = null)
     {
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return false;
         Set(_ => new DemoRunSnapshot(DemoRunState.Running, [], null, time.Now, null, 0, 0));
         using (ExecutionContext.SuppressFlow())
-            _ = Task.Run(() => RunAsync(startup));
+            _ = Task.Run(() => RunAsync(startup, requestedBy));
         return true;
     }
 
-    private async Task RunAsync(bool startup)
+    private async Task RunAsync(bool startup, string? requestedBy)
     {
         var watch = Stopwatch.StartNew();
         try
@@ -48,7 +48,7 @@ public sealed class DemoDataRunner(
             {
                 var sender = scope.ServiceProvider.GetRequiredService<ISender>();
                 result = await sender.Send(
-                    new GenerateDemoDataRequest(time.Today, new SnapshotProgress(this), InitializingSite: build.Building), life.ApplicationStopping);
+                    new GenerateDemoDataRequest(time.Today, new SnapshotProgress(this), InitializingSite: build.Building, RequestedBy: requestedBy), life.ApplicationStopping);
                 // 執行中的 Demo 站產生完資料：新建的 mfa01 用目前的金鑰寫回 TOTP 密文（帳號安全設計 §13.3）；建置映像時不寫
                 if (result.IsSuccess && !build.Building)
                     await sender.Send(new Application.Dynamic.AccountService.TwoFactor.EnsureDemoMfaSecretRequest(), life.ApplicationStopping);

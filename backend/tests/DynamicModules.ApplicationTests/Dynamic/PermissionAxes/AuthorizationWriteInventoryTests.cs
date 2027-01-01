@@ -515,6 +515,7 @@ public class AuthorizationWriteInventoryTests
                 $"{App}Common/Security/IDynamicAccessGuard.cs", $"{App}Common/Security/DynamicAccessGuard.cs",
                 $"{App}Common/Behaviors/DesignerAccessBehavior.cs",                       // 共用判斷 DesignerCheck
                 $"{App}Dynamic/DemoService/Commands/StartDemoData/StartDemoDataHandler.cs", // 只排工作
+                $"{App}Dynamic/DemoService/Commands/GenerateDemoData/GenerateDemoDataHandler.cs", // 背景產生：交易內、寫入前重查發起人（#616）
                 $"{App}Dynamic/McpService/Design/McpDesignCommands.cs",                   // MCP 寫入外殼的交易內
                 $"{App}Dynamic/McpService/Tokens/McpIssuableScopes.cs",                   // 可發的權杖範圍；每次使用權杖時另外再查
                 $"{App}Dynamic/PermissionService/Queries/GetMe/GetMeHandler.cs",          // 只讀

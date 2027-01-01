@@ -1,5 +1,6 @@
 using System.Globalization;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Uploads;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -11,11 +12,15 @@ namespace DynamicModules.Application.Dynamic.DemoService.Commands.GenerateDemoDa
 
 /// <summary>衝突檢查（交易已由 TransactionBehavior 開始）→ 規劃各情境的步驟 → 建示範人員 → 建結構 → 依模擬時間排序執行。</summary>
 public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people, DemoStructure structure,
-    ISystemSettingRepository settings, IUnitOfWork uow, AuthSettings auth, BrandService.BrandLogoWriter logos, IServiceProvider services)
+    ISystemSettingRepository settings, IUnitOfWork uow, AuthSettings auth, BrandService.BrandLogoWriter logos, IServiceProvider services, IDynamicAccessGuard guard)
     : IRequestHandler<GenerateDemoDataRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GenerateDemoDataRequest request, CancellationToken ct)
     {
+        // 這裡以管理員身分跑，behavior 重查的是管理員；發起人的資格可能在排隊等寫入鎖時被撤銷，已在交易內、還沒寫任何東西就再查一次（#616）
+        if (request.RequestedBy is { } requester && !await StillAllowedAsync(requester, ct))
+            return ServiceResult.Forbidden(MessageRef.Of(MessageText.DemoRequesterRevoked));
+
         var conflicts = await preflight.ConflictsAsync(ct);
         if (conflicts.Count > 0)
             return ServiceResult.ConflictWith("已有相同的資料，未產生 Demo 資料", new DemoConflicts([.. conflicts]));
@@ -65,6 +70,14 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         await settings.SetAsync(SystemSetting.DemoGeneratedOn, request.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ct);
         await uow.CommitAsync(ct);
         return ServiceResult.Success(new DemoGenerateResult(progress.Total));
+    }
+
+    /// <summary>和按下時相同的條件（<see cref="StartDemoData.StartDemoDataRequest"/>）：設計器的新增與修改，加上權限設定。</summary>
+    private async Task<bool> StillAllowedAsync(string requester, CancellationToken ct)
+    {
+        using var _ = ActingScope.Begin(requester);
+        var designer = await guard.DesignerActionsAsync(ct);
+        return designer.Contains(PermissionAction.Add) && designer.Contains(PermissionAction.Edit) && await guard.IsPermissionAdminAsync(ct);
     }
 
     /// <summary>整次產生共用的進度：每完成一步加一。時間軸回報的是它自己的序號，這裡只當作「又完成一步」。</summary>
