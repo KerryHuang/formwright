@@ -36,7 +36,7 @@ public sealed class ManualTaskRules(ITaskRuleRepository rules, ITaskRepository t
 
     /// <summary>
     /// Applied：once 已套用過；PreviousOpen：everyTime 還有未完成的任務；Applicable：規則條件成立。
-    /// 條件用到讀者看不到的欄位時一律當不成立（vg1 設計 §5.4）：可不可按會透露看不到的值。
+    /// 規則或任何一個任務範本的條件用到讀者看不到的欄位時一律當不成立（vg1 設計 §5.4）：可不可按、產生了哪幾項任務都會透露看不到的值。
     /// </summary>
     public async Task<IReadOnlyList<ManualRuleResponse>> ListAsync(Module module, VisibleRecord record, CancellationToken ct)
     {
@@ -56,13 +56,16 @@ public sealed class ManualTaskRules(ITaskRuleRepository rules, ITaskRepository t
         return result;
     }
 
-    /// <summary>規則條件用到的欄位讀者都看得到；條件讀不出來當看不到。</summary>
-    internal static bool ConditionVisible(TaskRule rule, Module module, VisibleRecord record)
+    /// <summary>規則與每個任務範本的條件用到的欄位讀者都看得到；條件讀不出來當看不到。</summary>
+    internal static bool ConditionVisible(TaskRule rule, Module module, VisibleRecord record) =>
+        rule.Tasks.Select(t => t.WhenJson).Append(rule.WhenJson).All(when => ConditionVisible(when, module, record));
+
+    private static bool ConditionVisible(string? whenJson, Module module, VisibleRecord record)
     {
-        if (string.IsNullOrWhiteSpace(rule.WhenJson)) return true;
+        if (string.IsNullOrWhiteSpace(whenJson)) return true;
         try
         {
-            using var when = JsonDocument.Parse(rule.WhenJson);
+            using var when = JsonDocument.Parse(whenJson);
             var used = Domain.Rules.RuleReferences.ConditionFieldIdsOf(when.RootElement);
             return module.Blocks.SelectMany(b => b.Fields).Where(f => used.Contains(f.Id)).All(record.CanSee);
         }
@@ -89,7 +92,7 @@ public class ApplyTaskRuleHandler(
         var rule = (await manual.ListUsableAsync(target.Module.Id, ct)).FirstOrDefault(r => r.Key == request.RuleKey);
         if (rule is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.TaskRuleNotFound));
 
-        // 條件看不到就一律拒絕，和清單的「不能套用」一致：照真實值放行的話，成敗差異就能反推條件（vg1 設計 T-12）
+        // 規則或任務範本的條件看不到就一律拒絕，和清單的「不能套用」一致：照真實值放行的話，成敗差異就能反推條件（vg1 設計 T-12）
         if (!ManualTaskRules.ConditionVisible(rule, target.Module, target.Record)) return ServiceResult.Conflict(MessageRef.Of(MessageText.TaskRuleNotApplicable));
         // 套用與否、任務內容照真實值（執行端）；和守門同樣只採帶範圍那次查詢讀到的（#539）
         if (await RecordReadGate.ReadAsync(request.RecordId, records, modules, guard, ct) is not { } source) return ServiceResult.NotFound(RecordMapper.RecordNotFound);

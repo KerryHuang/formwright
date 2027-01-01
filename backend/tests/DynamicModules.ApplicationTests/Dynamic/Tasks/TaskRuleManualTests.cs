@@ -147,6 +147,74 @@ public class TaskRuleManualTests : TaskTestBase
         (await Tasks(rec)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// 第二輪必修 6：規則的條件與每個任務範本的條件都看得到才能套用；任何一個看不到就是「不能套用」，直接呼叫 409、不建立執行紀錄，
+    /// 回應不隨隱藏的值改變（一部分任務因條件不成立沒產生，也會透露值）。看得到的人照舊：範本條件不成立只是不產生那一項。
+    /// </summary>
+    [Theory]
+    [InlineData("rule", true)]
+    [InlineData("rule", false)]
+    [InlineData("task", true)]
+    [InlineData("task", false)]
+    [InlineData("onlyTask", true)]
+    [InlineData("onlyTask", false)]
+    [InlineData("both", true)]
+    [InlineData("both", false)]
+    [InlineData("none", true)]
+    [InlineData("none", false)]
+    public async Task U4R2_Manual_rule_needs_every_condition_visible(string where, bool flag)
+    {
+        var r = await BuildRig();
+        TaskRuleTaskInput[] steps = where switch
+        {
+            "task" or "both" => [Step(r, "a"), Step(r, "b", FlagIsTrue(r))],
+            "onlyTask" => [Step(r, "b", FlagIsTrue(r))],
+            _ => [Step(r, "a")],
+        };
+        await CreateRule(r, "m-cond", repeat: TaskRuleRepeat.EveryTime, when: where is "rule" or "both" ? FlagIsTrue(r) : null, steps: steps);
+        var (rec, seen) = (await NewRecord(r, flag), await NewRecord(r, flag));
+        async Task<ManualRuleResponse> Rule(string user) =>
+            ((RecordTasksResponse)(await Run(new GetRecordTasksRequest(rec), user)).Data!).ManualRules.Single();
+        var ruleHolds = flag || where is "task" or "onlyTask" or "none";
+        (await Rule("sales01")).Applicable.Should().Be(ruleHolds, "對照：看得到條件時只看規則條件");
+
+        Db.Context.Add(new FieldPermission { FieldId = r.Flag, GroupId = (await Db.Context.Set<PermissionGroup>().SingleAsync(g => g.Key == "sales")).Id, Access = FieldAccess.Hidden });
+        await Db.Context.SaveForTestsAsync();
+
+        (await Rule("sales01")).Applicable.Should().Be(where == "none");
+        (await Rule("admin")).Applicable.Should().Be(ruleHolds);
+        var res = await Run(new ApplyTaskRuleRequest(rec, "m-cond"), "sales01");
+        if (where == "none") res.IsSuccess.Should().BeTrue(Dump(res));
+        else
+        {
+            res.IsConflict.Should().BeTrue(Dump(res));
+            res.Message.Should().Be("這筆記錄不符合規則條件");
+            (await Tasks(rec)).Should().BeEmpty();
+            (await Db.Context.Set<TaskRuleRun>().AsNoTracking().Where(x => x.RecordId == rec).ToListAsync()).Should().BeEmpty("沒套用就沒有執行紀錄");
+        }
+        if (ruleHolds)
+            (await Apply(seen, "m-cond")).Items.Count.Should().Be(steps.Count(s => s.When is null || flag), "看得到的人照實際值");
+    }
+
+    /// <summary>自動觸發不經讀者：條件欄位對存檔的人隱藏，照樣照真實值產生任務。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task U4R2_Automatic_rule_keeps_using_the_real_value(bool flag)
+    {
+        var r = await BuildRig();
+        var made = await Run(new CreateTaskRuleRequest(r.Key, new TaskRuleInput("m-auto", Text("m-auto"), true, TaskRuleRepeat.Once,
+            new("onUpdateMatch", null, null), J($$"""{"all":[{"field":{{r.Title}},"op":"eq","value":"改過"}]}"""), [Step(r, "a"), Step(r, "b", FlagIsTrue(r))])));
+        made.IsCreated.Should().BeTrue(Dump(made));
+        var rec = await NewRecord(r, flag);
+        Db.Context.Add(new FieldPermission { FieldId = r.Flag, GroupId = (await Db.Context.Set<PermissionGroup>().SingleAsync(g => g.Key == "sales")).Id, Access = FieldAccess.Hidden });
+        await Db.Context.SaveForTestsAsync();
+        var version = (await Db.Context.Set<Record>().AsNoTracking().SingleAsync(x => x.Id == rec)).RowVersion;
+        var saved = await Run(new UpdateRecordRequest(rec, new Dictionary<string, JsonElement?> { [$"f_{r.Title}"] = J("\"改過\"") }, version), "sales01");
+        saved.IsSuccess.Should().BeTrue(Dump(saved));
+        (await Tasks(rec)).Select(t => t.RuleTaskCode).Should().Equal(flag ? ["a", "b"] : ["a"]);
+    }
+
     [Fact]
     public async Task Manual_UnknownInactiveOrNotManual_404()
     {
