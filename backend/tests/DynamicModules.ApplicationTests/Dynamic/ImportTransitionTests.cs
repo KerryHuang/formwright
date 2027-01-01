@@ -149,7 +149,7 @@ public class ImportTransitionTests : ImportWriteTestBase
     {
         var f = await BuildFlow("it4", who == "otherGroup" ? [AnyGroupId()] : null);
         await GrantModuleAsync(f.Key, User, who == "noEdit" ? AddOnly : AddEdit, DataScope.All);
-        if (who == "readOnlyStatus") await ReadOnlyForUserAsync(f.Key, f.Status);
+        if (who == "readOnlyStatus") await FieldForUserAsync(f.Key, f.Status, FieldAccess.ReadOnly);
         As(User);
 
         (await RowError(f, $"{K(f.Title)},狀態", "a,已過帳"))[K(f.Status)].Should().Equal("你沒有權限執行這個狀態轉移");
@@ -397,6 +397,34 @@ public class ImportTransitionTests : ImportWriteTestBase
         As(User);
         await MustImport(f.Key, header, $"b,,{(hiddenBy == "scope" ? "admin" : User)},,,");
         if (hiddenBy == "scope") await MustImport(f.Key, header, $"c,已過帳,{User},,,");
+    }
+
+    /// <summary>狀態欄對匯入者隱藏：那一欄當成不存在（和其他看不到的欄位相同），不會轉移；記錄實際停在哪個狀態，回應都一樣。</summary>
+    [Fact]
+    public async Task TIM03_8_hidden_status_column_is_unknown_and_the_answer_never_depends_on_the_state()
+    {
+        var f = await BuildFlow("it27");
+        await GrantModuleAsync(f.Key, User, AddEdit, DataScope.All);
+        await FieldForUserAsync(f.Key, f.Status, FieldAccess.Hidden);
+        async Task<string> Answer(string closing)
+        {
+            As(User);
+            string[] lines = [$"{K(f.Title)},狀態,結案量", $"a,已過帳,{closing}"];
+            var (preview, r) = (await Preview(f.Key, lines), await Import(f.Key, lines));
+            As("admin");
+            r.IsSuccess.Should().BeTrue(Dump(r));
+            preview.Columns.Single(c => c.Header == "狀態").Should().Be(new Application.Dynamic.ImportService.Data.ImportColumn("狀態", null, "找不到這個欄位"));
+            return JsonSerializer.Serialize(r) + JsonSerializer.Serialize(preview.Errors);
+        }
+
+        var initial = await Answer("");
+        var other = await Answer("1");
+        await PostOnCreate(f);
+        var target = await Answer("");
+
+        other.Should().Be(initial);
+        target.Should().Be(initial);
+        Records(f.Key).Select(r => Value(r, f.Status)).Should().OnlyHaveUniqueItems("三次各停在不同狀態").And.HaveCount(3);
     }
 
     /// <summary>看得到的人才會被告知目前狀態。</summary>
@@ -649,12 +677,12 @@ public class ImportTransitionTests : ImportWriteTestBase
         Value(rows[0], source.Id).Should().NotBeNull();
     }
 
-    private async Task ReadOnlyForUserAsync(string module, long field)
+    private async Task FieldForUserAsync(string module, long field, FieldAccess access)
     {
         var groupId = Db.Context.Set<PermissionGroup>().AsNoTracking().Single(g => g.Key == $"{module}-{User}").Id;
         var existing = (ModulePermissionsResponse)(await Send(new Application.Dynamic.PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest(module))).Data!;
         var saved = await Send(new Application.Dynamic.PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(module,
-            new ModulePermissionsDto([.. existing.Groups], existing.Users, [.. existing.Fields, new FieldPermissionDto(field, groupId, FieldAccess.ReadOnly)], existing.Options)));
+            new ModulePermissionsDto([.. existing.Groups], existing.Users, [.. existing.Fields, new FieldPermissionDto(field, groupId, access)], existing.Options)));
         saved.IsSuccess.Should().BeTrue(Dump(saved));
     }
 
