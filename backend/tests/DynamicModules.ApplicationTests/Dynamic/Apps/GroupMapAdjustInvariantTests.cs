@@ -55,6 +55,8 @@ public class GroupMapAdjustInvariantTests(ITestOutputHelper output)
         public long FieldModule => Kind == Kind.OwnDetail ? Detail : Header;
         public List<long> Groups => Both ? [X, Y] : [X];
         public bool InOther => Same || Both;
+        /// <summary>只給金額、不給讀取與修改。</summary>
+        public bool PricingOnly => Pricing && Declared is (null, null);
         public int Weight => new object?[] { Declared.Read, Declared.Edit, Want, XRead, XLevel, Other, YRead, YLevel }.Count(x => x is not null);
     }
 
@@ -67,8 +69,7 @@ public class GroupMapAdjustInvariantTests(ITestOutputHelper output)
         DataScope?[] few = [null, DataScope.All];
         var plain = from r in scopes from e in scopes select (Declared: (r, e), Extra: Extra.None, Pricing: false);
         var second = from r in few from e in few select (Declared: (r, e), Extra: Extra.SecondField, Pricing: false);
-        // 只給金額、不給讀取的不列：規劃器一向把金額權看得到的欄位當成看得到（之後從別處得到讀取就會露出），比這裡的判準嚴
-        (DataScope? Read, bool Pricing)[] gives = [(null, false), (DataScope.All, false), (DataScope.All, true)];
+        (DataScope? Read, bool Pricing)[] gives = [(null, false), (null, true), (DataScope.All, false), (DataScope.All, true)];
         var signing = from g in gives select (Declared: (g.Read, (DataScope?)null), Extra: Extra.Signing, g.Pricing);
         return from kind in Enum.GetValues<Kind>()
             from d in plain.Concat(second).Concat(signing) from want in levels
@@ -79,7 +80,9 @@ public class GroupMapAdjustInvariantTests(ITestOutputHelper output)
 
     /// <summary>
     /// 一、沒有人失去；二、沒有人多得（套件給甲的，扣掉這個人所屬的套件群組宣告的限制，不管那個限制現在有沒有生效）；
-    /// 三、不過度拒絕：乙的限制不影響這次要新給的，結果就和乙沒有宣告限制時一樣；四、沒有照套的列得出來：連同欄位與筆數比，因為乙的限制才多出來的一律是 fieldExposed（扣掉乙的限制就給得了，不是動作或範圍的問題）。
+    /// 三、不過度拒絕：乙的限制不影響這次要新給的，結果就和乙沒有宣告限制時一樣；
+    /// 只有「只給金額」放寬這一條：沒有讀取時金額權本身看不到任何東西，這裡算不影響，規劃器卻把金額權解開遮罩的欄位當成看得到（之後從別處得到讀取就會露出），
+    /// 所以可以整組不給，但要列得出原因；前兩條照驗。四、沒有照套的列得出來：連同欄位與筆數比，因為乙的限制才多出來的一律是 fieldExposed（扣掉乙的限制就給得了，不是動作或範圍的問題）。
     /// </summary>
     [Fact]
     public void EveryCombination_NobodyLosesOrGains_AndOnlyWhatIsNewIsWithheld_599()
@@ -96,16 +99,21 @@ public class GroupMapAdjustInvariantTests(ITestOutputHelper output)
             if (c.Other is null) return;
             var (_, free, freePlan) = Once(c with { Other = null });
             var harmless = !Gains(c, c.Groups, before, free).Any() && !(c.Same && Gains(c, [X], before, free).Any()) && !SigningGains(c, before, free).Any();
-            if (harmless && !free.Same(after)) broken.Add((c, "過度拒絕：乙的限制不影響，結果卻不同"));
-            if (harmless) return;
+            var (added, missing) = (Refused(plan), new List<(string Kind, string Module, string? Field, string? Wanted, string Reason)>());
+            foreach (var had in Refused(freePlan)) if (!added.Remove(had)) missing.Add(had);
+            if (missing.Count > 0) broken.Add((c, $"漏列：沒有乙的限制時會列的 {string.Join("、", missing)}，現在列 {string.Join("、", Refused(plan))}"));
+            if (harmless && free.Same(after))
+            {
+                if (added.Count > 0) broken.Add((c, $"多列：結果一樣，卻多列 {string.Join("、", added)}"));
+                return;
+            }
+            if (harmless && !c.PricingOnly) { broken.Add((c, "過度拒絕：乙的限制不影響，結果卻不同")); return; }
             Interlocked.Increment(ref withheld);
-            var added = Refused(plan);
-            foreach (var had in Refused(freePlan)) added.Remove(had);
             if (added.Count == 0 || added.Any(r => r.Reason != "fieldExposed"))
                 broken.Add((c, $"沒列出：少給了，多列的是 {string.Join("、", added)}"));
         });
         output.WriteLine($"{count} 組，因為乙的限制沒生效而少給的 {withheld} 組，違例 {broken.Count}");
-        count.Should().Be(4 * (9 + 4 + 3) * 3 * 2 * 3 * 3 * 11);
+        count.Should().Be(4 * (9 + 4 + 4) * 3 * 2 * 3 * 3 * 11);
         withheld.Should().BeGreaterThan(500, "窮舉要真的走到這條規則");
         string.Join("\n", broken.GroupBy(b => $"{b.Problem.Split('：')[0]}／{b.Case.Kind}／{b.Case.Extra}").OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => $"{g.Key}（{g.Count()}）\n{string.Join("\n", g.OrderBy(b => b.Case.Weight).Take(3).Select(b => $"  {b.Case}\n    → {b.Problem}"))}")).Should().BeEmpty();
@@ -329,6 +337,7 @@ public class GroupMapAdjustInvariantTests(ITestOutputHelper output)
     {
         var permissions = new[] { (c.Declared.Read, Edit: false), (c.Declared.Edit, Edit: true) }.Where(d => d.Item1 is not null)
             .Select(d => new TemplatePermission("a", new PrivilegesDto(!d.Edit, false, d.Edit, false, false, c.Pricing, false), d.Item1)).ToList();
+        if (c.PricingOnly) permissions.Add(new TemplatePermission("a", new PrivilegesDto(false, false, false, false, false, true, false), DataScope.All));
         var module = c.Kind switch { Kind.OwnHeader => "doc", Kind.OwnDetail => "line", _ => "mst/bp" };
         var access = new[] { ("a", c.Want, Target), ("b", c.Other, c.OtherField) }.Where(x => x.Item2 is not null)
             .Select(x => new AppFieldAccess($"{module}.{(x.Item3 == Target ? "target" : "second")}", x.Item1, x.Item2!.Value)).ToList();
