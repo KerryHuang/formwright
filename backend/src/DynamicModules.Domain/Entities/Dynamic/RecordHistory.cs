@@ -39,4 +39,6 @@ public static class HistoryCauses
     public const string OrgSync = "orgSync";
     /// <summary>還原已刪除的記錄時，接回刪除當時清空的參照（階段 5 設計 §8.3）。</summary>
     public const string RestoreRelink = "restoreRelink";
+    /// <summary>匯入檔案寫入的記錄，與它觸發的事件在別的模組寫出的記錄（匯入設計 §4 C-02）；OperationId 是那次匯入請求的識別。</summary>
+    public const string Import = "import";
 }

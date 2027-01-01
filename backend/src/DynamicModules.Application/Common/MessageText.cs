@@ -482,6 +482,8 @@ public static class MessageText
         TemplatePermissionsSkipped = nameof(TemplatePermissionsSkipped), TemplateAiExclusionSkipped = nameof(TemplateAiExclusionSkipped), TemplateGroupPermissionSkipped = nameof(TemplateGroupPermissionSkipped), TemplateFieldAccessSkipped = nameof(TemplateFieldAccessSkipped), TemplateOptionScopeSkipped = nameof(TemplateOptionScopeSkipped),
         // import-file-limit
         ImportFileTooLarge = nameof(ImportFileTooLarge),
+        // im1（匯入走同一套寫入請求）
+        ImportTransitionNotDirect = nameof(ImportTransitionNotDirect), ImportTransitionNeedsApproval = nameof(ImportTransitionNeedsApproval), ImportTransitionAutoMoved = nameof(ImportTransitionAutoMoved), ImportCellNotWritable = nameof(ImportCellNotWritable), ImportRestUnchecked = nameof(ImportRestUnchecked), ImportRowFailed = nameof(ImportRowFailed),
         // approval-pick-candidates
         ApprovalPickCandidatesStillRequired = nameof(ApprovalPickCandidatesStillRequired),
         // 套件更新預覽的原因 detail（#100）：流程驗證器與整合調和回的繁中字面值，由 UpgradeDetailText 對回這些鍵
@@ -2587,6 +2589,24 @@ public static class MessageText
         [ImportFileTooLarge] = ("檔案不能超過 {0} MB", "The file cannot be larger than {0} MB",
             "ไฟล์ต้องมีขนาดไม่เกิน {0} MB",
             "Tệp không được lớn hơn {0} MB"),
+        [ImportTransitionNotDirect] = ("匯入只能從「{0}」直接轉到下一個狀態", "Import can only move a record from \"{0}\" to a status that directly follows it",
+            "การนำเข้าเปลี่ยนสถานะได้เฉพาะจาก \"{0}\" ไปยังสถานะถัดไปโดยตรงเท่านั้น",
+            "Khi nhập chỉ có thể chuyển trực tiếp từ \"{0}\" sang trạng thái kế tiếp"),
+        [ImportTransitionNeedsApproval] = ("轉到「{0}」要送簽，請先匯入再到單據送簽", "Moving to \"{0}\" requires approval. Import first, then submit the record for approval",
+            "การเปลี่ยนเป็น \"{0}\" ต้องขออนุมัติ โปรดนำเข้าก่อนแล้วจึงส่งขออนุมัติที่เอกสาร",
+            "Chuyển sang \"{0}\" cần phê duyệt. Hãy nhập trước rồi gửi duyệt trên chứng từ"),
+        [ImportTransitionAutoMoved] = ("建立後狀態已自動變成「{0}」，不能再轉到「{1}」，請把狀態欄留空", "After the record was created its status changed automatically to \"{0}\", so it cannot move to \"{1}\". Leave the status cell blank",
+            "หลังสร้างแล้วสถานะเปลี่ยนเป็น \"{0}\" โดยอัตโนมัติ จึงเปลี่ยนเป็น \"{1}\" ไม่ได้ โปรดเว้นช่องสถานะว่างไว้",
+            "Sau khi tạo, trạng thái đã tự động đổi thành \"{0}\" nên không thể chuyển sang \"{1}\". Hãy để trống ô trạng thái"),
+        [ImportCellNotWritable] = ("這一格的值存不進去（欄位不能填，或由系統帶入），請留空", "This value cannot be saved (the field is not editable here or is filled in by the system). Leave the cell blank",
+            "บันทึกค่าในช่องนี้ไม่ได้ (ฟิลด์แก้ไขไม่ได้หรือระบบเป็นผู้กรอก) โปรดเว้นว่างไว้",
+            "Không thể lưu giá trị của ô này (trường không được nhập hoặc do hệ thống điền). Hãy để trống"),
+        [ImportRestUnchecked] = ("後面的列還沒檢查", "The rows after this one have not been checked",
+            "ยังไม่ได้ตรวจสอบแถวถัดจากนี้",
+            "Các dòng sau dòng này chưa được kiểm tra"),
+        [ImportRowFailed] = ("第 {0} 行：{1}（後面的列還沒檢查）", "Line {0}: {1} (the rows after this one have not been checked)",
+            "บรรทัดที่ {0}: {1} (ยังไม่ได้ตรวจสอบแถวถัดจากนี้)",
+            "Dòng {0}: {1} (các dòng sau chưa được kiểm tra)"),
         [ApprovalPickCandidatesStillRequired] = ("請至少選一個候選群組：這一關上一版的候選群組在開啟積木包時被略過。切換簽核人來源後略過提示不會再出現，但候選仍不能留空（留空代表任何使用者都可以被選為簽核人）", "Pick at least one candidate group: the previous version of this step had candidate groups that were skipped when the package was opened. The notice no longer appears after you switch the approver source, but the candidates still cannot be left empty (empty means any user can be picked as approver)",
             "โปรดเลือกกลุ่มผู้มีสิทธิ์อย่างน้อยหนึ่งกลุ่ม: กลุ่มผู้มีสิทธิ์ของขั้นนี้ในเวอร์ชันก่อนถูกข้ามตอนเปิดแพ็กเกจ เมื่อสลับแหล่งผู้อนุมัติแล้วข้อความแจ้งการข้ามจะไม่แสดงอีก แต่ยังเว้นว่างไม่ได้ (เว้นว่างหมายถึงเลือกผู้ใช้คนใดเป็นผู้อนุมัติก็ได้)",
             "Hãy chọn ít nhất một nhóm ứng viên: nhóm ứng viên của bước này ở phiên bản trước đã bị bỏ qua khi mở gói. Sau khi đổi nguồn người duyệt, thông báo bỏ qua không còn hiện nhưng vẫn không được để trống (để trống nghĩa là chọn người dùng nào làm người duyệt cũng được)"),

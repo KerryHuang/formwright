@@ -30,6 +30,9 @@ public sealed class MessageRef
 
     public static MessageRef Literal(string text) => new(null, [], text);
 
+    /// <summary>當另一則訊息的參數用：字面值剛好是字串表某一句的繁中原文時換成那個鍵，才會跟著外層翻譯（參數裡的字面值不翻譯）。</summary>
+    internal MessageRef AsArgument() => _literal is not null && MessageText.KeyOfZh(_literal) is { } key ? Of(key) : this;
+
     /// <summary>null 轉成 null，與原本傳 null 訊息的行為相同。</summary>
     [return: NotNullIfNotNull(nameof(text))]
     public static implicit operator MessageRef?(string? text) => text is null ? null : Literal(text);

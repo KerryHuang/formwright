@@ -59,19 +59,16 @@ public class EventGuardTests : EffectsTestBase
     }
 
     [Fact]
-    public async Task Import_into_a_module_that_is_an_event_source_is_refused()
+    public async Task Import_into_a_module_that_is_an_event_source_runs_the_event()
     {
         var s = await BuildStock("egi");
         (await Send(new CreateEventRequest(Event("egi-post", s.Doc, new EventTrigger("create", null, null, null),
             Create("x", s.Move, null, Const(s.MoveTitle, "\"x\"")))))).IsCreated.Should().BeTrue();
         var title = (await Detail(s.Doc)).TitleFieldId!.Value;
         var r = await Send(new ImportRecordsRequest(s.Doc, Encoding.UTF8.GetBytes($"f_{title}\r\na\r\n")));
-        r.IsInvalid.Should().BeTrue();
-        r.Errors["moduleKey"][0].Should().Contain("不支援匯入");
-        // 沒有事件的模組照常可以匯入
-        var plain = await NewModule("egi-plain", activate: true);
-        var plainTitle = (await Detail(plain)).TitleFieldId!.Value;
-        (await Send(new ImportRecordsRequest(plain, Encoding.UTF8.GetBytes($"f_{plainTitle}\r\na\r\n")))).IsSuccess.Should().BeTrue();
+        r.IsSuccess.Should().BeTrue(r.Message);
+        var move = (await Detail(s.Move)).Id;
+        Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Count(x => x.ModuleId == move).Should().Be(1);
     }
 
     [Fact]

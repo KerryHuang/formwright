@@ -63,6 +63,29 @@ public sealed class ServiceResult
     public ServiceResult WithErrorKeys(Func<string, string> rename) =>
         IsInvalid ? new() { ErrorRefs = ErrorRefs.ToDictionary(kv => rename(kv.Key), kv => kv.Value), Code = Code } : this;
 
+    /// <summary>
+    /// 匯入逐列寫入時，內層請求的失敗結果標上檔案行號（匯入設計 §5.8）：欄位錯誤的鍵加 <c>rows[行號].</c> 前綴，並在整筆層級註明後面的列還沒檢查；
+    /// 其他狀態在訊息前加行號。狀態、代碼、參數與附帶資料都不變。
+    /// </summary>
+    public ServiceResult ForRow(int line)
+    {
+        if (IsSuccess) return this;
+        var prefix = $"rows[{line}].";
+        var errors = ErrorRefs.ToDictionary(kv => prefix + kv.Key, kv => kv.Value);
+        if (IsInvalid)
+        {
+            var whole = prefix + Dynamic.RecordService.RecordValueProcessor.RecordErrorKey;
+            errors[whole] = [.. errors.GetValueOrDefault(whole) ?? [], MessageRef.Of(MessageText.ImportRestUnchecked)];
+        }
+        return new()
+        {
+            IsNotFound = IsNotFound, IsConflict = IsConflict, IsForbidden = IsForbidden, IsUnprocessable = IsUnprocessable,
+            IsUnauthorized = IsUnauthorized, IsTooManyRequests = IsTooManyRequests,
+            MessageSource = IsInvalid ? MessageSource : MessageRef.Of(MessageText.ImportRowFailed, line, (MessageSource ?? MessageRef.Literal("")).AsArgument()),
+            ErrorRefs = errors, Code = Code, Params = Params, Data = Data
+        };
+    }
+
     public static ServiceResult Success(object? data = null) => new() { IsSuccess = true, Data = data };
 
     public static ServiceResult Created(object data) => new() { IsSuccess = true, IsCreated = true, Data = data };

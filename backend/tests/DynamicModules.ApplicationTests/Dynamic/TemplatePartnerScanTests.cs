@@ -56,6 +56,17 @@ public class TemplatePartnerScanTests : EffectsTestBase
         });
     }
 
+    /// <summary>T-IM01：夥伴是範本的整合事件執行時會略過，匯入預覽不提示「會觸發自動動作」。</summary>
+    [Fact]
+    public async Task TIM01_import_preview_ignores_events_whose_partner_is_a_template()
+    {
+        var s = await BuildLinked("tpi");
+        var preview = await Send(new Application.Dynamic.ImportService.Commands.ImportRecords.PreviewImportRequest(
+            s.Move, System.Text.Encoding.UTF8.GetBytes($"{K(s.MoveTitle)}\r\na\r\n")));
+        preview.IsSuccess.Should().BeTrue(preview.Message);
+        ((Application.Dynamic.ImportService.Data.ImportPreviewResponse)preview.Data!).TriggersEvents.Should().BeFalse();
+    }
+
     /// <summary>
     /// 異動模組上掛一個事件（建立異動就建一張單據）與一個檢查（數量合計不得小於 0），兩者都登記在一個已安裝整合底下，
     /// 整合的夥伴是範本。直接寫資料庫造出來（正常匯入進不來）。

@@ -1,44 +1,89 @@
-using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.ImportService.Data;
 using DynamicModules.Application.Dynamic.RecordService;
-using DynamicModules.Application.Dynamic.Rollups;
+using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
 
 namespace DynamicModules.Application.Dynamic.ImportService.Commands.ImportRecords;
 
-/// <summary>確認匯入（決策 6）：不信任前一次預覽，重新驗證；任何一列有錯整批不寫。</summary>
+/// <summary>
+/// 確認匯入（決策 6）：不信任前一次預覽，重新驗證；任何一列有錯整批不寫。每一列走和畫面相同的新增請求，
+/// 狀態欄填了下一個狀態的再送一次修改（匯入設計 §4、§5.4、§5.8），依檔案順序處理，停在第一個失敗的列。
+/// </summary>
 public class ImportRecordsHandler(
-    ImportPlanner planner, RecordCreator creator, RollupRecalc rollups, IEventRepository events, IRecordRepository records, IUnitOfWork uow)
+    ImportPlanner planner, ImportStatusPlanner statuses, SequentialWriter writer, IRecordRepository records, IUnitOfWork uow, IWriteJournal journal,
+    HistoryCause cause, IOperationContext operation, WriteAcknowledgement acknowledgement)
     : IRequestHandler<ImportRecordsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(ImportRecordsRequest request, CancellationToken ct)
     {
         var (plan, failure) = await planner.PlanAsync(request.ModuleKey, request.Content, ct);
         if (plan is null) return failure!;
-        // 匯入沒有走完整的新增流程，不能觸發事件；有啟用中的事件以此模組為來源就先拒絕（fail-closed，設計 §4.8）
-        if ((await events.ListActiveBySourceAsync(plan.Module.Id, ct)).Count > 0)
-            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = ["此模組有自動動作，不支援匯入"] });
         var errors = plan.Rows
             .SelectMany(r => r.Errors.Select(e => (Key: $"rows[{r.Line}].{e.Key}", e.Value)))
             .ToDictionary(e => e.Key, e => e.Value);
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
-        var inserted = new List<(ImportRowPlan Row, Domain.Entities.Dynamic.Record Record)>();
-        foreach (var row in plan.Rows) inserted.Add((row, await creator.InsertAsync(plan.Module, row.Values, null, null, ct)));
-        // 寫入範圍檢查（HRM 設計 §8.3）：落盤後一次查全部新記錄，任何一列不在範圍內整批不寫（同其他列錯誤）
-        if (Common.Security.WriteScopeCheck.Applies(plan.Module, plan.Perms))
+        using var imported = cause.Enter(new HistoryCauseInfo(HistoryCauses.Import, operation.OperationId, null));
+        using var warnings = acknowledgement.Collect();
+        var steps = plan.Rows.Select(row => new SequentialStep((sender, token) =>
         {
-            await uow.CommitAsync(ct);
-            var outside = await Common.Security.WriteScopeCheck.OutOfScopeAsync(records, plan.Module, plan.Perms, inserted.Select(x => x.Record.Id).ToList(), ct);
-            if (inserted.FirstOrDefault(x => outside.Contains(x.Record.Id)) is { Row: { } bad })
-                return Common.Security.WriteScopeCheck.Error(plan.Module, $"rows[{bad.Line}].");
+            warnings.Line = row.Line;
+            return WriteAsync(sender, plan.Module, row, token);
+        }));
+        if (await writer.RunAsync(steps, ct) is { } failed) return failed.Result.ForRow(plan.Rows[failed.Index].Line);
+        // 警告要整份一起問：確認鍵是檢查代號，只給看第一列就等於放行全部（§5.8）
+        return warnings.Unacknowledged() ?? ServiceResult.Success(new ImportResultResponse(plan.Rows.Count));
+    }
+
+    private async Task<ServiceResult> WriteAsync(ISender sender, Module module, ImportRowPlan row, CancellationToken ct)
+    {
+        try
+        {
+            var created = await sender.Send(new CreateRecordRequest(module.Key, row.Input), ct);
+            return !created.IsSuccess || row.Target is not { } target ? created
+                : await TransitAsync(sender, module, ((DynamicRecordResponse)created.Data!).Id, target, row.Later, ct);
         }
-        // 同 POST records：子記錄寫入後重算被參照的父記錄彙總（新記錄彼此不會互相參照，不需要跳過任何記錄）
-        await rollups.AfterWriteAsync(plan.Module,
-            plan.Rows.Select(r => ((IReadOnlyDictionary<string, JsonElement?>?)null, (IReadOnlyDictionary<string, JsonElement?>?)r.Values)),
-            new HashSet<long>(), ct);
-        return ServiceResult.Success(new ImportResultResponse(plan.Rows.Count));
+        catch (FrozenFieldException frozen)
+        {
+            return ImportMessages.Frozen(frozen);
+        }
+    }
+
+    private async Task<ServiceResult> TransitAsync(
+        ISender sender, Module module, long id, long target, Dictionary<string, System.Text.Json.JsonElement?> later, CancellationToken ct)
+    {
+        var wf = module.Workflow!;
+        var notPermitted = ServiceResult.Invalid(wf.StatusFieldKey, MessageRef.Of(MessageText.WorkflowNotPermitted));
+        // 重讀：事件回寫、彙總、自動轉移都在新增的 handler 之後才跑，回應裡的版本與狀態可能已經過時
+        uow.Discard();
+        if (await records.GetAsync(id, ct) is not { DeleteFlag: false } current) return notPermitted;
+        var state = wf.StateOf(RecordValueProcessor.Parse(current.ValuesJson)) ?? wf.InitialOptionId;
+        var moved = state == target;
+        if (!moved && state != wf.InitialOptionId)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.ImportTransitionAutoMoved,
+                ImportStatusPlanner.StateName(module, state), ImportStatusPlanner.StateName(module, target)), MessageText.ImportTransitionAutoMoved);
+        if (moved && later.Count == 0) return ServiceResult.Success();
+
+        var values = new Dictionary<string, System.Text.Json.JsonElement?>(later);
+        if (!moved) values[wf.StatusFieldKey] = System.Text.Json.JsonSerializer.SerializeToElement($"opt_{target}");
+        var updated = await sender.Send(new UpdateRecordRequest(id, values, current.RowVersion), ct);
+        // 新增得了、但不在修改的資料範圍內（§5.4）
+        if (updated.IsNotFound) return notPermitted;
+        if (!updated.IsSuccess) return updated;
+
+        // 不可寫的輸入會被寫入管線靜默拿掉，所以看日誌裡有沒有真的轉過去、留下的欄位有沒有存進去；之後又被自動轉移帶走不算錯
+        var written = journal.Entries.Where(e => e.RecordId == id && e.BeforeValues is not null)
+            .Select(e => (Before: RecordValueProcessor.Parse(e.BeforeValues!), After: RecordValueProcessor.Parse(e.AfterValues))).ToList();
+        if (!moved && !written.Any(e => (wf.StateOf(e.Before) ?? wf.InitialOptionId) == state && wf.StateOf(e.After) == target)) return notPermitted;
+        var lost = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => later.TryGetValue(f.Key, out var sent) && !written.Any(e => statuses.Stored(f, sent, e.After.GetValueOrDefault(f.Key))))
+            .ToDictionary(f => f.Key, _ => new[] { MessageRef.Of(MessageText.ImportCellNotWritable) });
+        return lost.Count > 0 ? ServiceResult.Invalid(lost) : updated;
     }
 }

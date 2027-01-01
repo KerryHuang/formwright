@@ -17,10 +17,14 @@ using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.ImportService;
 
-/// <summary>一列的結果：Values 是 RecordCreator.ValidateAsync 處理後的值；Errors 的鍵是欄位 key 或 _record（還沒加 rows[] 前綴）。</summary>
-public sealed record ImportRowPlan(int Line, Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors);
+/// <summary>
+/// 一列的結果：<paramref name="Input"/> 是建立時要送的原始輸入（檔案有填的格子，不是驗證後含公式與預設值的值）；Errors 的鍵是欄位 key 或 _record（還沒加 rows[] 前綴）。
+/// <paramref name="Target"/> 有值時建立後再轉到那個狀態，<paramref name="Later"/> 是建立時存不進去、到那一步才送的欄位（匯入設計 §5.4）。
+/// </summary>
+public sealed record ImportRowPlan(
+    int Line, Dictionary<string, string[]> Errors, Dictionary<string, JsonElement?> Input, long? Target, Dictionary<string, JsonElement?> Later);
 
-public sealed record ImportPlan(Module Module, List<ImportColumn> Columns, List<ImportRowPlan> Rows, Common.Security.EffectivePermissions Perms);
+public sealed record ImportPlan(Module Module, List<ImportColumn> Columns, List<ImportRowPlan> Rows);
 
 /// <summary>
 /// 預覽與確認共用（決策 6）：檔案檢查、欄位對應、預查使用者與參照標題、逐列解析並走 POST records 的同一套驗證。不寫入任何東西。
@@ -28,7 +32,8 @@ public sealed record ImportPlan(Module Module, List<ImportColumn> Columns, List<
 public class ImportPlanner(
     IModuleRepository modules, Common.Visibility.IRecordGate gate, IPermissionRepository permissions, IDynamicAccessGuard guard,
     ReferenceProviderRegistry providers, RecordCreator creator, IPolicyReader policies, CachedSystemPolicy systemPolicy, DynamicModules.Application.Common.RequestLocale requestLocale,
-    Common.LocaleRegistry registry, Common.Localization.IMessageCatalog messages, PeriodLockService.PeriodLockGuard periodLock)
+    Common.LocaleRegistry registry, Common.Localization.IMessageCatalog messages, PeriodLockService.PeriodLockGuard periodLock,
+    ImportStatusPlanner statuses, Common.Time.IBusinessTime time)
 {
     public const string FileKey = "file";
     public const string ComputedColumn = "系統計算的欄位";
@@ -60,6 +65,8 @@ public class ImportPlanner(
             .Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToList();
         var columns = new List<ImportColumn>();
         var mapped = new List<(int Index, Field Field)>();
+        // 狀態欄另外處理：看得到但不能寫的人照樣解析，填了初始以外的狀態要逐列報錯，不能默默略過（§5.4）
+        (int Index, Field Field, bool Writable)? status = null;
         var seen = new HashSet<long>();
         for (var i = 0; i < csv.Header.Count; i++)
         {
@@ -81,13 +88,14 @@ public class ImportPlanner(
             }
             if (!seen.Add(field.Id)) return FileError($"欄位「{field.LabelI18n.Resolve(requestLocale.Current)}」重複");
             if (FieldRules.IsComputed(field.Type)) columns.Add(new ImportColumn(header, null, ComputedColumn));
-            // 凍結的貢獻欄位不當成一般唯讀而略過：照樣帶進去，有值時由寫入管線整批 409（共用主檔設計 §7）
-            else if ((!perms.CanWrite(field) || field.Config.ReadOnly) && !perms.Frozen.ContainsKey(field.Id))
-                columns.Add(new ImportColumn(header, null, ReadOnlyColumn));
             else
             {
-                columns.Add(new ImportColumn(header, field.Key, null));
-                mapped.Add((i, field));
+                // 凍結的貢獻欄位不當成一般唯讀而略過：照樣帶進去，有值時由寫入管線整批 409（共用主檔設計 §7）
+                var frozen = perms.Frozen.ContainsKey(field.Id);
+                var writable = frozen || perms.CanWrite(field) && !field.Config.ReadOnly;
+                columns.Add(writable ? new ImportColumn(header, field.Key, null) : new ImportColumn(header, null, ReadOnlyColumn));
+                if (field.Id == module.Workflow?.StatusFieldId && !frozen) status = (i, field, writable);
+                else if (writable) mapped.Add((i, field));
             }
         }
 
@@ -96,6 +104,7 @@ public class ImportPlanner(
             .Select(lc => (messages.Get(lc, ReportText.Yes), messages.Get(lc, ReportText.No))));
         var lookups = new ImportLookups(await UsersAsync(ct), await ReferenceTitlesAsync(mapped, csv.Rows, ct), systemPolicy.BusinessOffset, words);
         var rows = new List<ImportRowPlan>();
+        ImportStatusAccess? transitions = null;
         foreach (var row in csv.Rows)
         {
             var input = new Dictionary<string, JsonElement?>();
@@ -109,16 +118,41 @@ public class ImportPlanner(
                 if (parseError is not null) parseErrors[field.Key] = [parseError];
                 else input[field.Key] = value;
             }
-            var (values, errors, denied) = await creator.ValidateAsync(module, perms, input, null, ct);
-            if (denied is not null) return (null, denied);
+            long? target = null;
+            if (status is { } column && Cell(row, column.Index) is var state && state.Trim().Length > 0)
+            {
+                var (option, stateError) = FieldImportParser.Parse(column.Field, state, lookups);
+                if (stateError is not null) parseErrors[column.Field.Key] = [stateError];
+                else if (module.Workflow!.StateOf(new Dictionary<string, JsonElement?> { [column.Field.Key] = option }) is { } to && to != module.Workflow.InitialOptionId)
+                {
+                    transitions ??= await statuses.AccessAsync(module, ct);
+                    var rejected = column.Writable ? ImportStatusPlanner.Reject(module, transitions, to) : MessageRef.Of(MessageText.WorkflowNotPermitted);
+                    if (rejected is null) target = to;
+                    else parseErrors[column.Field.Key] = [rejected.Resolve(messages, requestLocale.Current)];
+                }
+            }
+            Dictionary<string, JsonElement?> values, later = [];
+            Dictionary<string, string[]> errors;
+            ServiceResult? denied;
+            try
+            {
+                if (target is { } next)
+                    (input, later, values, errors, denied) = await statuses.PlanAsync(module, perms, transitions!, input, next, ct);
+                else (values, errors, denied) = await creator.ValidateAsync(module, perms, input, null, ct);
+            }
+            catch (FrozenFieldException locked)
+            {
+                return (null, ImportMessages.Frozen(locked).ForRow(row.Line));
+            }
+            if (denied is not null) return (null, denied.ForRow(row.Line));
             // 解析失敗的欄位沒有送進驗證，以解析錯誤為準
-            foreach (var (key, messages) in parseErrors) errors[key] = messages;
+            foreach (var (key, parseError) in parseErrors) errors[key] = parseError;
             // 期間鎖定第一道（s3b 設計 §4.6、T-PL10）：日期落在鎖定期間照逐列錯誤回報，鍵為依據欄位
-            if (!errors.ContainsKey(RecordValueProcessor.RecordErrorKey) && await periodLock.DateErrorAsync(module, values, ct) is { } locked)
-                errors.TryAdd(locked.Key, [locked.Message.Resolve(messages, requestLocale.Current)]);
-            rows.Add(new ImportRowPlan(row.Line, values, errors));
+            if (!errors.ContainsKey(RecordValueProcessor.RecordErrorKey) && await periodLock.DateErrorAsync(module, values, ct) is { } period)
+                errors.TryAdd(period.Key, [period.Message.Resolve(messages, requestLocale.Current)]);
+            rows.Add(new ImportRowPlan(row.Line, errors, input, target, later));
         }
-        return (new ImportPlan(module, columns, rows, perms), null);
+        return (new ImportPlan(module, columns, rows), null);
     }
 
     private static (ImportPlan?, ServiceResult?) FileError(string message) =>
@@ -140,7 +174,7 @@ public class ImportPlanner(
         return map;
     }
 
-    /// <summary>每個參照欄位只查一次：這一欄出現過的相異標題 → 標題完全相等的鍵。</summary>
+    /// <summary>每個參照欄位只查一次：這一欄出現過的相異文字 → 標題完全相等的鍵；目標是模組時，標題找不到的再比自動編號（§5.7）。</summary>
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, IReadOnlyList<string>>>> ReferenceTitlesAsync(
         List<(int Index, Field Field)> mapped, IReadOnlyList<CsvRow> rows, CancellationToken ct)
     {
@@ -174,12 +208,13 @@ public class ImportPlanner(
             return map;
         }
 
-        // 讀者對目標模組沒有 Read 或看不到標題：每個標題都當作找不到，不洩漏資料
+        // 讀者對目標模組沒有 Read：每個標題都當作找不到，不洩漏資料
         var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
         if (!targetModule.IsWritable()) return map;
         // 目標可以是明細或子表（明細追溯、手選來源明細）：照根表頭授權，列要逐層連回未刪除的根表頭（#547）
-        if (await gate.OpenAsync(targetModule!, ct) is not { TitleVisible: true, OwnRows: var view }) return map;
-        foreach (var title in titles)
+        if (await gate.OpenAsync(targetModule!, ct) is not { OwnRows: var view }) return map;
+        // 看不到標題時只比看得到的編號
+        foreach (var title in view.TitleVisible ? titles : [])
         {
             var keys = new List<string>();
             for (var page = 1; ; page++)
@@ -190,8 +225,19 @@ public class ImportPlanner(
             }
             map[title] = keys;
         }
+        var unmatched = titles.Where(t => map.GetValueOrDefault(t) is not { Count: > 0 }).ToList();
+        if (unmatched.Count == 0) return map;
+        var byNumber = new Dictionary<string, SortedSet<long>>();
+        foreach (var number in NumberFields(targetModule!))
+            foreach (var (text, ids) in await FieldValueLookup.FindAsync(view, number, unmatched, time.Today, ct))
+                (byNumber.TryGetValue(text, out var known) ? known : byNumber[text] = []).UnionWith(ids);
+        foreach (var (text, ids) in byNumber) map[text] = [.. ids.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))];
         return map;
     }
+
+    /// <summary>能認出一筆記錄的自動編號欄位；表頭內的列次（1、2、3…）每張單都重複，不算。</summary>
+    private static IEnumerable<Field> NumberFields(Module module) => module.Blocks.SelectMany(b => b.Fields)
+        .Where(f => f is { Type: FieldType.AutoNumber, Status: FieldStatus.Active } && f.Config.Scope != RecordAutoNumbers.ParentScope);
 
     private static async Task<List<string>> EntityKeysAsync(IReferenceProvider provider, string title, string keyword, CancellationToken ct)
     {

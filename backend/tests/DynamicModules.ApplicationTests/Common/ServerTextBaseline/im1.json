@@ -1,0 +1,38 @@
+{
+  "ImportTransitionNotDirect": {
+    "zh-TW": "匯入只能從「{0}」直接轉到下一個狀態",
+    "en-US": "Import can only move a record from \"{0}\" to a status that directly follows it",
+    "th": "การนำเข้าเปลี่ยนสถานะได้เฉพาะจาก \"{0}\" ไปยังสถานะถัดไปโดยตรงเท่านั้น",
+    "vi": "Khi nhập chỉ có thể chuyển trực tiếp từ \"{0}\" sang trạng thái kế tiếp"
+  },
+  "ImportTransitionNeedsApproval": {
+    "zh-TW": "轉到「{0}」要送簽，請先匯入再到單據送簽",
+    "en-US": "Moving to \"{0}\" requires approval. Import first, then submit the record for approval",
+    "th": "การเปลี่ยนเป็น \"{0}\" ต้องขออนุมัติ โปรดนำเข้าก่อนแล้วจึงส่งขออนุมัติที่เอกสาร",
+    "vi": "Chuyển sang \"{0}\" cần phê duyệt. Hãy nhập trước rồi gửi duyệt trên chứng từ"
+  },
+  "ImportTransitionAutoMoved": {
+    "zh-TW": "建立後狀態已自動變成「{0}」，不能再轉到「{1}」，請把狀態欄留空",
+    "en-US": "After the record was created its status changed automatically to \"{0}\", so it cannot move to \"{1}\". Leave the status cell blank",
+    "th": "หลังสร้างแล้วสถานะเปลี่ยนเป็น \"{0}\" โดยอัตโนมัติ จึงเปลี่ยนเป็น \"{1}\" ไม่ได้ โปรดเว้นช่องสถานะว่างไว้",
+    "vi": "Sau khi tạo, trạng thái đã tự động đổi thành \"{0}\" nên không thể chuyển sang \"{1}\". Hãy để trống ô trạng thái"
+  },
+  "ImportCellNotWritable": {
+    "zh-TW": "這一格的值存不進去（欄位不能填，或由系統帶入），請留空",
+    "en-US": "This value cannot be saved (the field is not editable here or is filled in by the system). Leave the cell blank",
+    "th": "บันทึกค่าในช่องนี้ไม่ได้ (ฟิลด์แก้ไขไม่ได้หรือระบบเป็นผู้กรอก) โปรดเว้นว่างไว้",
+    "vi": "Không thể lưu giá trị của ô này (trường không được nhập hoặc do hệ thống điền). Hãy để trống"
+  },
+  "ImportRestUnchecked": {
+    "zh-TW": "後面的列還沒檢查",
+    "en-US": "The rows after this one have not been checked",
+    "th": "ยังไม่ได้ตรวจสอบแถวถัดจากนี้",
+    "vi": "Các dòng sau dòng này chưa được kiểm tra"
+  },
+  "ImportRowFailed": {
+    "zh-TW": "第 {0} 行：{1}（後面的列還沒檢查）",
+    "en-US": "Line {0}: {1} (the rows after this one have not been checked)",
+    "th": "บรรทัดที่ {0}: {1} (ยังไม่ได้ตรวจสอบแถวถัดจากนี้)",
+    "vi": "Dòng {0}: {1} (các dòng sau chưa được kiểm tra)"
+  }
+}
