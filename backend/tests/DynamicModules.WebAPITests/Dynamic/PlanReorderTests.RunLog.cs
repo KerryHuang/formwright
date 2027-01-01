@@ -83,15 +83,26 @@ public abstract partial class PlanReorderTests
         [Theory]
         [InlineData("hidden")]
         [InlineData("readOnly")]
+        [InlineData("designer-readOnly")]
+        [InlineData("designer-readOnly-admin")]
         [InlineData(null)]
         public async Task Note_FollowsTheRunnersFieldPermission(string? access)
         {
             await OpenAsync();
             await ItemAsync("螺絲包", 200, 500);
-            var c = App.AsUser(Manager);
+            var c = access == "designer-readOnly-admin" ? Admin : App.AsUser(Manager);
             var h = await KeysAsync(Run);
+            // 設計者把備註欄本身設成唯讀：對誰都不能填，和一般模組的唯讀欄位一樣
+            if (access?.StartsWith("designer", StringComparison.Ordinal) == true)
+                Db(db =>
+                {
+                    var id = FieldId(h["備註"]);
+                    var f = db.Set<DynamicModules.Domain.Entities.Dynamic.Field>().Single(x => x.Id == id);
+                    f.Config = f.Config with { ReadOnly = true };
+                    return db.SaveForTests();
+                });
             var groups = Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.UserGroupMapping>().Where(m => m.UserId == Manager).Select(m => m.GroupId).ToList());
-            if (access is not null)
+            if (access is "hidden" or "readOnly")
                 Db(db =>
                 {
                     foreach (var g in groups)
