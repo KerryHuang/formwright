@@ -22,20 +22,24 @@ public static class FieldValueLookup
     /// <summary>長文字在索引會截斷，取候選只比前段；完整的值在記憶體複核。</summary>
     private const int CandidateLength = 200;
 
-    /// <summary>值 → 對到的記錄 id（依 id 排序）；沒對到的值不在結果裡。</summary>
+    /// <summary>
+    /// 值 → 任一欄位對到的記錄 id（依 id 排序，同一筆多個欄位都對到只算一次）；沒對到的值不在結果裡。
+    /// 不管幾個欄位都只讀一趟：只要有一個欄位得整個範圍掃，就在那一趟比對全部欄位。
+    /// </summary>
     public static async Task<IReadOnlyDictionary<string, IReadOnlyList<long>>> FindAsync(
-        IModuleView view, Field field, IReadOnlyCollection<string> values, DateOnly today, CancellationToken ct)
+        IModuleView view, IReadOnlyCollection<Field> fields, IReadOnlyCollection<string> values, DateOnly today, CancellationToken ct)
     {
         var found = new Dictionary<string, SortedSet<long>>(StringComparer.OrdinalIgnoreCase);
         var wanted = values.Select(v => v.Trim()).Where(v => v.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (wanted.Count == 0 || !view.CanSee(field)) return new Dictionary<string, IReadOnlyList<long>>();
+        var visible = fields.Where(view.CanSee).ToList();
+        if (wanted.Count == 0 || visible.Count == 0) return new Dictionary<string, IReadOnlyList<long>>();
 
         // 沒有索引，或有資料庫折疊不了大小寫的字（SQLite 的 LIKE 只折疊 ASCII）：整個範圍掃一次，比對全部的值
-        if (!RecordIndexer.ShouldIndex(field) || wanted.Any(HasNonAsciiCase)) await CollectAsync(null);
+        if (!visible.All(RecordIndexer.ShouldIndex) || wanted.Any(HasNonAsciiCase)) await CollectAsync(null);
         else
             foreach (var chunk in wanted.Chunk(ValuesPerQuery))
-                await CollectAsync(new ConditionGroup(false, [.. chunk.Select(v => new FieldCondition(field, FilterOperator.Contains,
-                    [new IndexValue(0, TextCut.Cut(v, CandidateLength), null, null, null)], null))]));
+                await CollectAsync(new ConditionGroup(false, [.. visible.SelectMany(field => chunk.Select(v => new FieldCondition(field, FilterOperator.Contains,
+                    [new IndexValue(0, TextCut.Cut(v, CandidateLength), null, null, null)], null)))]));
         return values.Distinct().Where(v => found.ContainsKey(v.Trim())).ToDictionary(v => v, v => (IReadOnlyList<long>)[.. found[v.Trim()]]);
 
         async Task CollectAsync(ConditionNode? filter)
@@ -44,6 +48,7 @@ public static class FieldValueLookup
             {
                 var (rows, total) = await view.PageAsync(new RecordQuery(view.Module.Id, filter, [], null, today, page, PageSize), ct);
                 foreach (var row in rows)
+                foreach (var field in visible)
                     if (row.Get(field).TryGet(out var value) && TextOf(value) is { } text && wanted.Contains(text))
                         (found.TryGetValue(text, out var ids) ? ids : found[text] = []).Add(row.Id);
                 if (rows.Count == 0 || page * PageSize >= total) break;

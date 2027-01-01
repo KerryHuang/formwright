@@ -94,8 +94,24 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
         WithChildren().FirstOrDefaultAsync(
             m => m.Blocks.Any(b => b.Fields.Any(f => f.Options.Any(o => o.Id == optionId))), ct);
 
-    public async Task<HashSet<string>> ListUserIdsAsync(CancellationToken ct) =>
-        (await db.Set<AppUser>().AsNoTracking().Select(u => u.UserId).ToListAsync(ct)).ToHashSet();
+    private UserIdShare? _userIds;
+
+    public async Task<HashSet<string>> ListUserIdsAsync(CancellationToken ct)
+    {
+        if (_userIds?.Ids is { } shared) return shared;
+        var ids = (await db.Set<AppUser>().AsNoTracking().Select(u => u.UserId).ToListAsync(ct)).ToHashSet();
+        if (_userIds is { } share) share.Ids = ids;
+        return ids;
+    }
+
+    public IDisposable ShareUserIds() => _userIds = new UserIdShare(this);
+
+    private sealed class UserIdShare(ModuleRepository owner) : IDisposable
+    {
+        public HashSet<string>? Ids { get; set; }
+
+        public void Dispose() => owner._userIds = null;
+    }
 
     public Task<bool> KeyExistsAsync(string key, CancellationToken ct) =>
         db.Set<Module>().AnyAsync(m => m.Key == key, ct);

@@ -15,7 +15,11 @@ public interface IModuleRepository
     Task<Module?> GetByBlockIdAsync(long blockId, CancellationToken ct);
     Task<Module?> GetByFieldIdAsync(long fieldId, CancellationToken ct);
     Task<Module?> GetByOptionIdAsync(long optionId, CancellationToken ct);
+    /// <summary>回傳的集合可能與別的呼叫端共用（<see cref="ShareUserIds"/>），不可修改。</summary>
     Task<HashSet<string>> ListUserIdsAsync(CancellationToken ct);
+
+    /// <summary>到 Dispose 為止 <see cref="ListUserIdsAsync"/> 只查一次：給同一個交易內連續寫很多筆、期間不會新增帳號的請求（匯入）。只存 id，不存實體。</summary>
+    IDisposable ShareUserIds();
     /// <summary>所有模組（含未啟用）中、啟用中且指向該模組的參照欄位；來源模組只載入區塊與欄位。呼叫端自行過濾來源模組狀態。</summary>
     Task<IReadOnlyList<(Module Source, Field Field)>> ListIncomingReferenceFieldsAsync(string targetModuleKey, CancellationToken ct);
     /// <summary>所有模組（含未啟用）中指向該既有實體的參照欄位（含停用的欄位）；來源模組只載入區塊與欄位。核心部門、班別的刪除守衛用。</summary>

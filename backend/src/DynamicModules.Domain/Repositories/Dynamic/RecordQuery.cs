@@ -7,10 +7,11 @@ namespace DynamicModules.Domain.Repositories.Dynamic;
 
 /// <summary>清單查詢：Filter 為 null 表示不篩選；Keyword 對 Title 做 contains；Today 供 withinXxxDays 使用；Scope 是資料範圍（範圍物件；null 視為不限，只給測試與系統查詢用，權限路徑一律由有效權限帶入）；
 /// Approval 為 null 表示不看簽核（簽核設計 §13.4.1）；
-/// OriginRecordId 只列這筆記錄的事件建出或寫入、或這次計畫執行產生的記錄（s2g1 C-13、s4p4 K-06）。</summary>
+/// OriginRecordId 只列這筆記錄的事件建出或寫入、或這次計畫執行產生的記錄（s2g1 C-13、s4p4 K-06）；Titles 有給時只列標題完全相同（分大小寫）的。</summary>
 public sealed record RecordQuery(
     long ModuleId, ConditionNode? Filter, IReadOnlyList<RecordSort> Sorts, string? Keyword,
-    DateOnly Today, int Page, int Size, RecordScope? Scope = null, ApprovalListFilter? Approval = null, long? OriginRecordId = null);
+    DateOnly Today, int Page, int Size, RecordScope? Scope = null, ApprovalListFilter? Approval = null, long? OriginRecordId = null,
+    IReadOnlyCollection<string>? Titles = null);
 
 /// <summary>清單的簽核系統篩選：Pending＝有進行中的簽核實例，None＝沒有（簽核設計 §13.4.1）。以實例表子查詢現算，不是記錄上的欄位。</summary>
 public enum ApprovalListFilter { Pending, None }

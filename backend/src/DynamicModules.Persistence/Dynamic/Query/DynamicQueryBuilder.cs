@@ -93,6 +93,9 @@ public static class DynamicQueryBuilder
             where.Append(" AND ").Append(dialect.LikeIgnoreCase("r.\"Title\"", "@q"));
             ctx.Parameters.Add("q", $"%{dialect.EscapeLike(q.Keyword)}%");
         }
+        if (q.Titles is { } titles)
+            where.Append(titles.Count == 0 ? " AND 1 = 0"
+                : $" AND r.\"Title\" IN ({string.Join(", ", titles.Select((t, i) => { ctx.Parameters.Add($"t{i}", t); return $"@t{i}"; }))})");
         return where;
     }
 

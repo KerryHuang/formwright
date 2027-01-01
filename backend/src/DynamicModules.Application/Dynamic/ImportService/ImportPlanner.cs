@@ -41,6 +41,8 @@ public class ImportPlanner(
     public const string UnknownColumn = "找不到這個欄位";
     public const string AmbiguousColumn = "對到多個欄位，請改用欄位代碼";
     private const int LookupPageSize = 100;
+    /// <summary>一次查幾個標題（技術限制：查詢參數的個數）。</summary>
+    private const int TitlesPerQuery = 200;
 
     /// <returns>Plan 為 null 時 Failure 是要直接回的結果（404、403、檔案層級的 400）。</returns>
     public async Task<(ImportPlan? Plan, ServiceResult? Failure)> PlanAsync(string moduleKey, byte[] content, CancellationToken ct)
@@ -214,25 +216,22 @@ public class ImportPlanner(
         // 目標可以是明細或子表（明細追溯、手選來源明細）：照根表頭授權，列要逐層連回未刪除的根表頭（#547）
         if (await gate.OpenAsync(targetModule!, ct) is not { OwnRows: var view }) return map;
         // 看不到標題時只比看得到的編號
-        foreach (var title in view.TitleVisible ? titles : [])
-        {
-            var keys = new List<string>();
+        var byTitle = new Dictionary<string, SortedSet<long>>();
+        foreach (var chunk in view.TitleVisible ? titles.Chunk(TitlesPerQuery) : [])
             for (var page = 1; ; page++)
             {
-                var (items, total) = await view.LightAsync(title, page, LookupPageSize, ct);
-                keys.AddRange(items.Where(i => i.Title == title).Select(i => i.Id.ToString()));
-                if (items.Count == 0 || page * LookupPageSize >= total) break;
+                var (found, total) = await view.PageAsync(new RecordQuery(targetModule!.Id, null, [], null, time.Today, page, TitlesPerQuery, Titles: chunk), ct);
+                foreach (var row in found)
+                    if (row.Title is { } title) (byTitle.TryGetValue(title, out var known) ? known : byTitle[title] = []).Add(row.Id);
+                if (found.Count == 0 || page * TitlesPerQuery >= total) break;
             }
-            map[title] = keys;
-        }
+        foreach (var (title, ids) in byTitle) map[title] = Keys(ids);
         var unmatched = titles.Where(t => map.GetValueOrDefault(t) is not { Count: > 0 }).ToList();
         if (unmatched.Count == 0) return map;
-        var byNumber = new Dictionary<string, SortedSet<long>>();
-        foreach (var number in NumberFields(targetModule!))
-            foreach (var (text, ids) in await FieldValueLookup.FindAsync(view, number, unmatched, time.Today, ct))
-                (byNumber.TryGetValue(text, out var known) ? known : byNumber[text] = []).UnionWith(ids);
-        foreach (var (text, ids) in byNumber) map[text] = [.. ids.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+        foreach (var (text, ids) in await FieldValueLookup.FindAsync(view, [.. NumberFields(targetModule!)], unmatched, time.Today, ct)) map[text] = Keys(ids);
         return map;
+
+        static List<string> Keys(IEnumerable<long> ids) => [.. ids.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))];
     }
 
     /// <summary>能認出一筆記錄的自動編號欄位；表頭內的列次（1、2、3…）每張單都重複，不算。</summary>

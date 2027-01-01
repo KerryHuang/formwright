@@ -16,12 +16,13 @@ namespace DynamicModules.Application.Dynamic.ImportService.Commands.ImportRecord
 /// 狀態欄填了下一個狀態的再送一次修改（匯入設計 §4、§5.4、§5.8），依檔案順序處理，停在第一個失敗的列。
 /// </summary>
 public class ImportRecordsHandler(
-    ImportPlanner planner, ImportStatusPlanner statuses, SequentialWriter writer, IRecordRepository records, IUnitOfWork uow, IWriteJournal journal,
+    ImportPlanner planner, ImportStatusPlanner statuses, SequentialWriter writer, IRecordRepository records, IModuleRepository modules, IUnitOfWork uow, IWriteJournal journal,
     HistoryCause cause, IOperationContext operation, WriteAcknowledgement acknowledgement)
     : IRequestHandler<ImportRecordsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(ImportRecordsRequest request, CancellationToken ct)
     {
+        using var sharedUsers = modules.ShareUserIds();
         var (plan, failure) = await planner.PlanAsync(request.ModuleKey, request.Content, ct);
         if (plan is null) return failure!;
         var errors = plan.Rows
