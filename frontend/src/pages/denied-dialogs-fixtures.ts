@@ -8,6 +8,7 @@ import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView, useRoute, type Router, type RouteRecordRaw } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { noSystemPrivileges } from 'src/domain/dynamic/system-privileges';
+import { routes } from 'src/router/routes';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
 
@@ -54,6 +55,9 @@ export const userOf = (userId: string, name: string) => ({
 export const groupOf = (id: number, name: string, memberUserIds: string[] = []) => ({ id, key: `g${id}`, nameI18n: zh(name), memberUserIds, systemPrivileges: SP });
 export const DENIED = new HttpFail(403, { message: '沒有權限' });
 export const BOOM = new HttpFail(500, { message: 'boom' });
+
+/** 流程設計頁只能經路由延後載入（vue-flow-boundary 守著），所以從正式路由取。 */
+const flowDesigner = routes.flatMap((r) => r.children ?? []).find((r) => r.name === 'flow-designer')!.component as () => Promise<{ default: Component }>;
 
 export type Step = string | (() => unknown);
 export interface Case {
@@ -298,7 +302,7 @@ export const CASES: Case[] = [
     dialogs: { 新增: ['period-lock-add'], 編輯: ['period-lock-edit-g'], 鎖定: ['period-lock-lock-g'], 歷程: ['period-lock-history-g'], '刪除（程式開的框）': ['period-lock-delete-g'] },
   },
   {
-    name: '流程設計', load: () => import('./system/dynamic-modules/FlowDesignerPage.vue'), path: '/d/m/po', route: '/d/:moduleKey/:flowKey', guard: '/approval-flows/po', other: '/d/m/p2',
+    name: '流程設計', load: flowDesigner, path: '/d/m/po', route: '/d/:moduleKey/:flowKey', guard: '/approval-flows/po', other: '/d/m/p2',
     data: {
       '/modules/m': moduleOf('m', '報修單'), '/modules/m/workflow': { statusFieldId: 5, initialOptionId: 11, states: [], transitions: [] },
       '/approval-flows/po': flowOf('po', '甲流程'), '/approval-flows/p2': flowOf('p2', '乙流程'), '/approval-flows': [],
