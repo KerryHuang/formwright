@@ -58,7 +58,12 @@ export const setAuthHandlers = (h: AuthHandlers) => { authHandlers = h; };
 
 /** 警告確認（s2g4 C-07）：後端回 409 並在 params.warnings 列出要確認的鍵時，問使用者；同意就帶 X-Acknowledge 重送同一個請求。匯入另外帶命中的列（params.warningRows）。 */
 export interface WarningRow { line: number; message: string }
-export type WarningConfirm = (message: string, rows?: WarningRow[]) => Promise<boolean>;
+/** 匯入的確認綁著它送出的那個檔案：signal 中止（對話框關了）之後不再問，問到一半的也不重送。 */
+export interface WarningContext { fileName: string; signal: AbortSignal }
+export type WarningConfirm = (message: string, rows?: WarningRow[], context?: WarningContext) => Promise<boolean>;
+declare module 'axios' {
+  interface AxiosRequestConfig { warningContext?: WarningContext | undefined }
+}
 let warningConfirm: WarningConfirm | undefined;
 export const setWarningConfirm = (c: WarningConfirm | undefined) => { warningConfirm = c; };
 
@@ -143,7 +148,9 @@ http.interceptors.response.use((r) => r, async (e) => {
   const config = (e as AxiosError)?.config;
   const keys = warningKeys(err);
   // 警告不是失敗：確認後帶上已確認的鍵重送（同一請求可能接著出現下一層警告，鍵累加）；不確認就照一般 409 交回呼叫端
-  if (keys && config && warningConfirm && await warningConfirm(err.message ?? '', err.params?.warningRows as WarningRow[] | undefined)) {
+  const context = config?.warningContext;
+  if (keys && config && warningConfirm && !context?.signal.aborted
+    && await warningConfirm(err.message ?? '', err.params?.warningRows as WarningRow[] | undefined, context) && !context?.signal.aborted) {
     const before = String(config.headers?.get?.(ACKNOWLEDGE_HEADER) ?? '').split(',').filter(Boolean);
     config.headers.set(ACKNOWLEDGE_HEADER, [...new Set([...before, ...keys])].join(','));
     return http.request(config);

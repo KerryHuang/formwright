@@ -4,6 +4,9 @@ import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import type { RecordHistoryEntry } from 'src/domain/dynamic/types';
+import enUS from 'shared/i18n/en-US/ui.json';
+import th from 'shared/i18n/th/ui.json';
+import vi_ from 'shared/i18n/vi/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import RecordHistory from './RecordHistory.vue';
@@ -17,8 +20,8 @@ const entry = (p: Partial<RecordHistoryEntry>): RecordHistoryEntry => ({
 });
 const paged = (items: RecordHistoryEntry[], totalCount = items.length) => ({ items, totalCount, currentPage: 1, pagesSize: 20 });
 
-async function mountHistory() {
-  const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW, 'en-US': zhTW } });
+async function mountHistory(locale = 'zh-TW', ui: typeof zhTW = zhTW) {
+  const i18n = createI18n<false>({ legacy: false, locale, messages: { 'zh-TW': zhTW, 'en-US': zhTW, [locale]: ui } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const w = mount(RecordHistory, {
     props: { recordId: 7 },
@@ -115,10 +118,12 @@ describe('RecordHistory', () => {
     expect(w.find('[data-testid="history-cause"]').text()).toBe('依組織異動更新');
   });
 
-  it('T-IM06b 匯入寫入的歷程，來由寫「經匯入」', async () => {
+  it.each([
+    ['zh-TW', zhTW, '經匯入'], ['en-US', enUS, 'Imported'], ['th', th, 'นำเข้าจากไฟล์'], ['vi', vi_, 'Từ tệp nhập'],
+  ])('T-IM06b 匯入寫入的歷程，%s 的來由是匯入', async (locale, ui, text) => {
     api.recordHistory.mockResolvedValue(paged([entry({ id: 1, cause: 'import' })]));
-    const { w } = await mountHistory();
-    expect(w.find('[data-testid="history-cause"]').text()).toBe('經匯入');
+    const { w } = await mountHistory(locale, ui as typeof zhTW);
+    expect(w.find('[data-testid="history-cause"]').text()).toBe(text);
   });
 
   it('shows create and delete as sentences, not as field rows', async () => {

@@ -43,7 +43,7 @@ import type {
   AuditAction, AuditDetail, AuditFilter, AuditList, HealthCheckConfig, HealthCheckState, HealthCheckUpdate, HealthResults, IncidentDetail, IncidentFilter,
   BackupOverview, BackupRun, IncidentList, IncidentSummary, MailSettings, MailSettingsInput, MailTestResult, OpsCenterStatus, OpsOverview, SentLogDetail, SentLogList, SmtpChannel, SmtpChannelInput,
 } from 'src/domain/ops/ops-types';
-import { http, throwIfBlobError } from './http';
+import { http, throwIfBlobError, type WarningContext } from './http';
 import {
   normalizeBoard, normalizeBoardPage, normalizeGantt, normalizeMoveResult, normalizeScheduleResult, normalizeShareTargets, normalizeViewDetail,
   normalizeViewList, normalizeNotificationList, normalizeRecordTasks, normalizeTaskCapabilities, normalizeTaskComment, normalizeTaskDetail, normalizeTaskPage,
@@ -871,8 +871,8 @@ export const dynamicApi = {
   getTemplateExportWarnings: (key: string) => http.get<AppExportWarnings>(`/modules/${key}/export-template/warnings`).then(data),
   previewImport: (key: string, file: File) =>
     http.post<ImportPreview>(`/modules/${key}/import`, importForm(file), { params: { commit: false } }).then(data),
-  commitImport: (key: string, file: File, idempotencyKey?: string) =>
-    http.post<ImportResult>(`/modules/${key}/import`, importForm(file), { params: { commit: true }, ...idem(idempotencyKey) }).then(data),
+  commitImport: (key: string, file: File, idempotencyKey?: string, warningContext?: WarningContext) =>
+    http.post<ImportResult>(`/modules/${key}/import`, importForm(file), { params: { commit: true }, ...idem(idempotencyKey), warningContext }).then(data),
   getPrintTemplates: (moduleKey: string, recordId?: number) =>
     http.get<PrintTemplateOption[]>(`/modules/${moduleKey}/print-templates`, { params: recordId === undefined ? undefined : { recordId } }).then(data),
   getPrintTemplateDefinitions: (moduleKey: string) =>

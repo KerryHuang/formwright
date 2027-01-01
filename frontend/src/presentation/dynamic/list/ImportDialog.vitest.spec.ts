@@ -105,7 +105,8 @@ describe('ImportDialog', () => {
     confirmBtn().click();
     await flushPromises();
     await new Promise((r) => setTimeout(r, 50));
-    expect(api.commitImport).toHaveBeenCalledWith('m', expect.any(File), expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/));
+    expect(api.commitImport).toHaveBeenCalledWith('m', expect.any(File), expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
+      { fileName: 'a.csv', signal: expect.any(AbortSignal) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['records', 'm'] });
     expect(document.body.textContent).toContain('已匯入 3 筆');
     expect(w.emitted('update:modelValue')?.at(-1)).toEqual([false]);
@@ -160,6 +161,75 @@ describe('ImportDialog', () => {
     confirmBtn().click();
     await flushPromises();
     expect($('import-file-error')!.textContent).toBe('第 3 行：這個狀態不能修改（後面的列還沒檢查）');
+  });
+
+  /** 送出後還沒有結果：回傳讓測試決定何時、怎麼結束的把手。 */
+  const pending = () => {
+    let settle!: { resolve: (r: { created: number }) => void; reject: (e: unknown) => void };
+    api.commitImport.mockReturnValue(new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+    return settle;
+  };
+  const warned = { status: 409, code: 'CheckWarning', message: '超過建議量', params: { warnings: 'chk', warningRows: [{ line: 2, message: '超過建議量' }] } };
+
+  it('M6 locks picking and clearing the file until the commit and its warnings are settled', async () => {
+    api.previewImport.mockResolvedValue(clean);
+    const commit = pending();
+    const w = await open();
+    await pickFile(w);
+    expect(w.findComponent(quasar.QFile).props('disable')).toBe(false);
+    confirmBtn().click();
+    await flushPromises();
+    expect(w.findComponent(quasar.QFile).props('disable')).toBe(true);
+    await pickFile(w, file('b.csv'));
+    expect(api.previewImport, '鎖住期間就算事件進來也不換檔').toHaveBeenCalledTimes(1);
+
+    commit.reject(warned);
+    await flushPromises();
+    expect(w.findComponent(quasar.QFile).props('disable')).toBe(false);
+    await pickFile(w, file('b.csv'));
+    expect(api.previewImport).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['close', 'unmount'])('M6 %s while committing voids that confirmation, and its result never lands on the next file', async (how) => {
+    api.previewImport.mockResolvedValue(clean);
+    const commit = pending();
+    const w = await open();
+    await pickFile(w);
+    confirmBtn().click();
+    await flushPromises();
+    const context = api.commitImport.mock.calls[0]![3]!;
+    expect([context.fileName, context.signal.aborted]).toEqual(['a.csv', false]);
+
+    if (how === 'unmount') { mounted.splice(mounted.indexOf(w), 1); w.unmount(); expect(context.signal.aborted).toBe(true); return; }
+    await w.setProps({ modelValue: false });
+    expect(context.signal.aborted).toBe(true);
+    await w.setProps({ modelValue: true });
+    commit.reject({ status: 400, errors: { 'rows[2].f_2': ['a.csv 的錯'] } });
+    await flushPromises();
+    expect(document.body.textContent).not.toContain('a.csv 的錯');
+    await pickFile(w, file('b.csv'));
+    expect(confirmBtn().disabled).toBe(false);
+    pending();
+    confirmBtn().click();
+    await flushPromises();
+    const next = api.commitImport.mock.calls[1]![3]!;
+    expect([next.fileName, next.signal.aborted]).toEqual(['b.csv', false]);
+  });
+
+  it('M6 an import that succeeds after the dialog was closed and reopened is announced but does not close the new one', async () => {
+    api.previewImport.mockResolvedValue(clean);
+    const commit = pending();
+    const w = await open();
+    await pickFile(w);
+    confirmBtn().click();
+    await flushPromises();
+    await w.setProps({ modelValue: false });
+    await w.setProps({ modelValue: true });
+    commit.resolve({ created: 7 });
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.body.textContent).toContain('已匯入 7 筆');
+    expect(w.emitted('update:modelValue')).toBeUndefined();
   });
 
   it('shows the server file error (key "file") inline', async () => {

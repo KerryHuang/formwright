@@ -110,7 +110,8 @@ export function useSaveRecord() {
 export function useCommitImport() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (i: { moduleKey: string; file: File; idempotencyKey?: string }) => dynamicApi.commitImport(i.moduleKey, i.file, i.idempotencyKey),
+    mutationFn: (i: { moduleKey: string; file: File; idempotencyKey?: string; signal: AbortSignal }) =>
+      dynamicApi.commitImport(i.moduleKey, i.file, i.idempotencyKey, { fileName: i.file.name, signal: i.signal }),
     onSuccess: (_r, i) => qc.invalidateQueries({ queryKey: ['records', i.moduleKey] }),
   });
 }

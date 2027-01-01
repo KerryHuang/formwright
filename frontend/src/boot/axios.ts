@@ -7,9 +7,11 @@ import { http, setWarningConfirm } from 'src/services/api/http';
 export default defineBoot(({ app }) => {
   app.config.globalProperties.$http = http;
   // 警告確認（s2g4 C-07）：檢查的警告、用掉別人已佔用的量，問過才重送
-  setWarningConfirm((message, rows) => new Promise((resolve) => {
+  setWarningConfirm((message, rows, context) => new Promise((resolve) => {
     if (rows?.length) {
-      Dialog.create({ component: WarningRowsDialog, componentProps: { message, rows } }).onOk(() => resolve(true)).onCancel(() => resolve(false));
+      const dialog = Dialog.create({ component: WarningRowsDialog, componentProps: { rows, fileName: context?.fileName } })
+        .onOk(() => resolve(true)).onCancel(() => resolve(false));
+      context?.signal.addEventListener('abort', () => dialog.hide());
       return;
     }
     const t = tFor(currentLocale());

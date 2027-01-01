@@ -237,7 +237,7 @@ describe('警告確認（s2g4 C-07）', () => {
     expect(res.data).toEqual({ ok: true });
     expect(seen).toEqual([null, 'chk', 'chk,allocation:inv-reserve']);
     expect(confirm).toHaveBeenCalledTimes(2);
-    expect(confirm).toHaveBeenCalledWith('會用掉其他單據已佔用的量', undefined);
+    expect(confirm).toHaveBeenCalledWith('會用掉其他單據已佔用的量', undefined, undefined);
   });
 
   it('不確認就照一般 409 交回呼叫端，不重送', async () => {
@@ -254,8 +254,25 @@ describe('警告確認（s2g4 C-07）', () => {
     const warningRows = [{ line: 3, message: '超過建議量' }, { line: 5, message: '超過建議量' }];
     http.defaults.adapter = async (config) => Promise.reject({ config, response: { status: 409, data: { message: '超過建議量，確定要照做嗎？', code: 'CheckWarning', params: { warnings: 'chk', warningRows } } } });
 
-    await expect(http.post('/modules/m/import', {})).rejects.toMatchObject({ status: 409 });
-    expect(confirm).toHaveBeenCalledWith('超過建議量，確定要照做嗎？', warningRows);
+    const warningContext = { fileName: 'a.csv', signal: new AbortController().signal };
+    await expect(http.post('/modules/m/import', {}, { warningContext })).rejects.toMatchObject({ status: 409 });
+    expect(confirm).toHaveBeenCalledWith('超過建議量，確定要照做嗎？', warningRows, warningContext);
+    expect((confirm.mock.calls as unknown[][])[0]![2]).toMatchObject({ signal: warningContext.signal });
+  });
+
+  it('M6 發起的畫面已經放棄：回 409 時不再問；問到一半放棄的，按了確認也不重送', async () => {
+    const before = new AbortController();
+    before.abort();
+    const confirm = vi.fn(async () => true);
+    setWarningConfirm(confirm);
+    const seen = server([['chk'], ['chk']]);
+    await expect(http.post('/modules/m/import', {}, { warningContext: { fileName: 'a.csv', signal: before.signal } })).rejects.toMatchObject({ status: 409 });
+    expect(confirm).not.toHaveBeenCalled();
+
+    const during = new AbortController();
+    setWarningConfirm(async () => { during.abort(); return true; });
+    await expect(http.post('/modules/m/import', {}, { warningContext: { fileName: 'a.csv', signal: during.signal } })).rejects.toMatchObject({ status: 409 });
+    expect(seen).toEqual([null, null]);
   });
 
   it('沒有警告鍵的 409 不問', async () => {

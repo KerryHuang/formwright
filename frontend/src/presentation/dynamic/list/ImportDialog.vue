@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Notify, type QTableColumn } from 'quasar';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
 import { useCommitImport } from 'src/application/dynamic/queries/records-queries';
@@ -31,6 +31,8 @@ const rowErrors = ref<ImportRowError[]>([]);
 let seq = 0;
 /** Made when a file is picked: confirming it again after a failure reuses it, another file replaces it. */
 let idempotencyKey = newIdempotencyKey();
+/** 這次確認匯入；關掉對話框就中止：還沒回答的警告不再問、不重送，晚到的結果也不寫進下一次開啟的畫面。 */
+let attempt = new AbortController();
 
 function reset() {
   seq++;
@@ -40,13 +42,15 @@ function reset() {
   fileError.value = undefined;
   rowErrors.value = [];
 }
-watch(() => props.modelValue, (open) => { if (open) reset(); });
+watch(() => props.modelValue, (open) => { if (open) reset(); else attempt.abort(); });
+onBeforeUnmount(() => attempt.abort());
 
 // 某一列沒有權限時後端的訊息帶行號，要顯示出來
 const messageOf = (e: ApiError) =>
   isForbidden(e) ? e.message ?? t('dynamic.forbidden') : errorFor(e, 'file') ?? e.message ?? t('dynamic.loadFailed');
 
 async function onFile(f: File | null) {
+  if (commit.isPending.value) return;
   reset();
   file.value = f;
   if (!f) return;
@@ -105,12 +109,15 @@ function rowsFromCommitErrors(errors: Record<string, string[]>): { rows: ImportR
 
 function confirm() {
   if (!file.value || !canConfirm.value) return;
-  commit.mutate({ moduleKey: props.schema.key, file: file.value, idempotencyKey }, {
+  attempt = new AbortController();
+  const { signal } = attempt;
+  commit.mutate({ moduleKey: props.schema.key, file: file.value, idempotencyKey, signal }, {
     onSuccess: (r) => {
       Notify.create({ type: 'positive', message: t('dynamic.import.done', { n: r.created }) });
-      emit('update:modelValue', false);
+      if (!signal.aborted) emit('update:modelValue', false);
     },
     onError: (e) => {
+      if (signal.aborted) return;
       const err = e as unknown as ApiError;
       const { rows, rest } = rowsFromCommitErrors(err.errors ?? {});
       if (rows.length) rowErrors.value = rows;
@@ -127,7 +134,7 @@ function confirm() {
       <q-card-section class="text-h6">{{ t('dynamic.import.title') }}</q-card-section>
       <q-card-section class="q-gutter-sm">
         <q-file
-          :model-value="file" accept=".csv" outlined dense clearable data-testid="import-file"
+          :model-value="file" accept=".csv" outlined dense clearable :disable="commit.isPending.value" data-testid="import-file"
           :label="t('dynamic.import.chooseFile')" @update:model-value="onFile"
         />
         <div v-if="fileError" class="text-negative" data-testid="import-file-error">{{ fileError }}</div>
