@@ -116,6 +116,7 @@ public abstract partial class PlanMrpTests
 
         /// <summary>保留：有人碰過，或刪了會動到別的記錄，或證據被清掉。另一張沒人碰過的照樣回收。確認前（不列進清單）與實際刪除用同一個判斷。</summary>
         [Theory]
+        [InlineData("wo-action")]
         [InlineData("wo-saved-unchanged")]
         [InlineData("wo-field-purged")]
         [InlineData("wo-block-purged")]
@@ -143,6 +144,23 @@ public abstract partial class PlanMrpTests
             });
             switch (path)
             {
+                case "wo-action":
+                    // 記錄頁的手動動作（依物料表重算用料）：讓草稿也能按，並把用料改成固定 1
+                    var qtyField = FieldId((await KeysAsync(WoMaterial))["應領量"]);
+                    Db(db =>
+                    {
+                        var e = db.Set<ModuleEvent>().Single(x => x.Key == "prod-wo-materials-recalc");
+                        var effect = e.Definition.Effects.Single();
+                        e.Definition = e.Definition with
+                        {
+                            Trigger = e.Definition.Trigger with { FromStates = null },
+                            Effects = [effect with { Set = [.. effect.Set!.Select(s => s.To != qtyField ? s : new EventSet(qtyField, null, null, System.Text.Json.JsonSerializer.SerializeToElement(1), false))] }],
+                        };
+                        return db.SaveForTests();
+                    });
+                    await OkAsync(await Admin.PostAsync($"{Base}/records/{_wo}/actions/prod-wo-materials-recalc", null));
+                    (await LinesOfAsync(_wo, WoMaterial)).Single()["應領量"].GetDecimal().Should().Be(1, "測試前提：動作改到了用料");
+                    break;
                 case "wo-saved-unchanged": await SetAsync(Wo, _wo, ("工令數量", 5)); break;
                 case "wo-field-purged": await FillClearPurgeAsync(); break;
                 case "wo-block-purged": await FillClearPurgeAsync(wholeBlock: true); break;
@@ -278,9 +296,32 @@ public abstract partial class PlanMrpTests
             (await AliveAsync(_wo)).Should().BeTrue();
         }
 
+        /// <summary>歷程的每一種來由：只有系統自己重算、調和、同步、清空的不算；其他（含沒有來由的人工修改）都算有人碰過。新增來由時沒列進來就會紅。</summary>
+        [Fact]
+        public async Task TP34_OnlySystemCauses_AreHarmless()   // T-P34、D-115
+        {
+            string[] harmless = [HistoryCauses.Recompute, HistoryCauses.AppReopen, HistoryCauses.OrgSync, HistoryCauses.RefCleared];
+            var all = typeof(HistoryCauses).GetFields().Where(f => f.IsLiteral).Select(f => (string?)f.GetRawConstantValue()).Append(null).ToList();
+            all.Should().HaveCountGreaterThan(harmless.Length + 1).And.Contain(harmless);
+            await SuggestedAsync();
+            foreach (var cause in all)
+            {
+                var row = Db(db =>
+                {
+                    var h = new RecordHistory { RecordId = _wo, Operation = RecordHistoryOperation.Update, NewValue = "1", ChangedTime = App.Clock.Fixed!.Value, Cause = cause };
+                    db.Add(h);
+                    db.SaveForTests();
+                    return h.Id;
+                });
+                (await ConfirmKeyAsync()).Message.Should().Contain(harmless.Contains(cause) ? "2 張" : "1 張", $"來由 {cause ?? "（無）"}");
+                Db(db => { db.Remove(db.Set<RecordHistory>().Single(h => h.Id == row)); return db.SaveForTests(); });
+            }
+        }
+
         /// <summary>可回收：只讀的動作、刪乾淨又沒動到單據的任務、管理員對定義的改動、只影響自己的彙總，都不算有人碰過。</summary>
         [Theory]
         [InlineData("read-export")]
+        [InlineData("copied")]
         [InlineData("task-deleted")]
         [InlineData("field-added")]
         [InlineData("empty-field-purged")]
@@ -292,7 +333,12 @@ public abstract partial class PlanMrpTests
             switch (path)
             {
                 case "read-export":
-                    foreach (var url in new[] { $"records/{_wo}", $"records/{_wo}/history", $"modules/{Wo}/export?format=csv", $"records/{_pr}" }) await OkAsync(await Admin.GetAsync($"{Base}/{url}"));
+                    foreach (var url in new[] { $"records/{_wo}", $"records/{_wo}/history", $"modules/{Wo}/export?format=csv", $"records/{_wo}/print/mes-wo-sheet", $"records/{_pr}" }) await OkAsync(await Admin.GetAsync($"{Base}/{url}"));
+                    break;
+                case "copied":
+                    Db(db => { db.Set<Module>().Single(m => m.Key == Wo).Copy = new DynamicModules.Domain.ValueObjects.ModuleCopy(true, []); return db.SaveForTests(); });
+                    var copy = await Admin.PostAsync($"{Base}/records/{_wo}/copy", null);
+                    copy.IsSuccessStatusCode.Should().BeTrue(await copy.Content.ReadAsStringAsync());
                     break;
                 case "task-deleted":
                     var task = await Admin.PostAsJsonAsync($"{Base}/records/{_wo}/tasks", new { title = "先問供應商" });
