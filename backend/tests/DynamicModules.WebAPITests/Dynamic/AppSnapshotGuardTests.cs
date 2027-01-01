@@ -236,6 +236,31 @@ public sealed class AppSnapshotGuardTests
         Names(third).Should().BeEmpty("之後還原的主機拿到的是乾淨的快照");
     }
 
+    [Fact]
+    public async Task T603_4_AccountingRig_SecondHostRestoresTheSnapshot_WithMembersAssigned()
+    {
+        static async Task<List<string>> ClerksAsync(HttpClient admin)
+        {
+            var groups = await ApiTestKit.JsonOf(await admin.GetAsync($"{ApiTestKit.Base}/admin/groups"));
+            var id = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "會計人員").GetProperty("id").GetInt64();
+            using var scope = TestApp.OwnerOf(admin)!.Services.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<UserGroupMapping>().AsNoTracking()
+                .Where(x => x.GroupId == id).Select(x => x.UserId).ToList();
+        }
+
+        using var first = new TestApp();
+        first.Clock.Fixed = Instant;
+        var opened = await AccountingRig.OpenAsync(first.AsUser());
+        using var second = new TestApp();
+        second.Clock.Fixed = Instant;
+        var restored = await AccountingRig.OpenAsync(second.AsUser());
+
+        second.SnapshotState.Restores.Should().Be(1, "第二個主機直接用快照");
+        restored.Key("sinv").Should().Be(opened.Key("sinv"));
+        (await restored.F("sinv")).Should().BeEquivalentTo(await opened.F("sinv"));
+        (await ClerksAsync(restored.Admin)).Should().Equal(AccountingRig.Clerk);
+    }
+
     private static async Task NextHostMustRunRealAsync(string key)
     {
         using var second = new TestApp();

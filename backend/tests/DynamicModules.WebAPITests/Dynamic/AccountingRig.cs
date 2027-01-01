@@ -41,17 +41,22 @@ internal sealed class AccountingRig
 
     public static async Task<AccountingRig> OpenAsync(HttpClient admin, bool assignMembers = true)
     {
-        var opened = await admin.PostAsJsonAsync($"{Apps}/packages/accounting/open", GroupMap);
-        var text = await opened.Content.ReadAsStringAsync();
-        opened.StatusCode.Should().Be(HttpStatusCode.Created, text);
-        if (assignMembers)
+        // 開啟加放人員當一步做快照（#603）：開會計是這些類別最貴的一步
+        var json = await AppSnapshots.StepAsync(admin, "AccountingRig " + JsonSerializer.Serialize(new { assignMembers }), async client =>
         {
-            await AssignAsync(admin, "會計人員", Clerk);
-            await AssignAsync(admin, "出納", Cashier);
-            await AssignAsync(admin, "會計主管", Manager);
-            await AssignAsync(admin, "會計查詢", Viewer);
-        }
-        return new AccountingRig(admin, JsonSerializer.Deserialize<JsonElement>(text));
+            var opened = await client.PostAsJsonAsync($"{Apps}/packages/accounting/open", GroupMap);
+            var text = await opened.Content.ReadAsStringAsync();
+            opened.StatusCode.Should().Be(HttpStatusCode.Created, text);
+            if (assignMembers)
+            {
+                await AssignAsync(client, "會計人員", Clerk);
+                await AssignAsync(client, "出納", Cashier);
+                await AssignAsync(client, "會計主管", Manager);
+                await AssignAsync(client, "會計查詢", Viewer);
+            }
+            return [text];
+        });
+        return new AccountingRig(admin, json[0]);
     }
 
     /// <summary>已開啟（例：剛升級完）的會計：重新讀應用程式，模組清單以現況為準。</summary>
