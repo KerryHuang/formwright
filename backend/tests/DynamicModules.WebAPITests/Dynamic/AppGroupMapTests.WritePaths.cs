@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -235,6 +236,105 @@ public partial class AppGroupMapTests
         preview.GetProperty("notApplied").GetArrayLength().Should().Be(0, preview.ToString());
         created.GetProperty("notApplied").GetArrayLength().Should().Be(0, created.ToString());
         Rows("gm-doc", empty).Should().Contain($"p:{empty}:TrueTrueTrueFalseFalseFalseFalse").And.Contain($"f:{FieldId("doc.memo")}:{empty}:ReadOnly");
+    }
+
+    // ---- 別的群組沒生效的限制，簽核時也不能因此看到或改到（#599 審查必修 1） ----
+
+    /// <summary>承辦與主管對同一個欄位各自宣告限制；承辦給的動作由 <paramref name="gives"/> 決定（空的是只有欄位限制）。</summary>
+    private static string GmSigned(string field, string? staff, string boss, params string[] gives)
+    {
+        var p = JsonNode.Parse(GmPaths(field))!;
+        p["fieldAccess"] = new JsonArray([.. new[] { ("staff", staff), ("boss", boss) }.Where(x => x.Item2 is not null)
+            .Select(x => (JsonNode)new JsonObject { ["field"] = field, ["group"] = x.Item1, ["access"] = x.Item2 })]);
+        var privileges = new JsonObject();
+        foreach (var a in new[] { "read", "add", "edit", "delete", "printExport", "pricing", "approve" }) privileges[a] = gives.Contains(a);
+        var rows = p["modules"]![0]!["permissions"]!.AsArray();
+        rows.Remove(rows.Single(r => r!["group"]!.GetValue<string>() == "staff"));
+        if (gives.Length > 0) rows.Add(new JsonObject { ["group"] = "staff", ["scope"] = "all", ["privileges"] = privileges });
+        return p.ToJsonString();
+    }
+
+    /// <summary>關卡改成直接指定 m01；他屬於這些群組。</summary>
+    private void SignerIs(params long[] groups)
+    {
+        _rig.Db(db =>
+        {
+            var version = db.Set<ApprovalFlowVersion>().Single(v => v.Id == db.Set<ApprovalFlow>().Single(f => f.Key == "gm-doc-ok").CurrentVersionId);
+            version.Definition = version.Definition with { Nodes = [.. version.Definition.Nodes!.Select(n => n.Id == "lead" ? n with { Approvers = new(ApprovalSources.Users, UserIds: ["m01"]) } : n)] };
+        });
+        AddUser("m01", groups);
+    }
+
+    /// <summary>輪到 m01 簽核一張單據時，他打開來看不看得到這個欄位。</summary>
+    private async Task<bool> SignerSeesAsync(string field, object value)
+    {
+        var id = (await _rig.CreateRecordAsync(_rig.Admin, "gm-doc", new Dictionary<string, object> { [Key("doc.title")] = "送簽", [Key(field)] = value })).GetProperty("id").GetInt64();
+        var submit = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{id}/approval/submit",
+            new { to = OptionId("doc.done"), recordRowVersion = (await StoredAsync(id)).GetProperty("rowVersion").GetString() });
+        submit.IsSuccessStatusCode.Should().BeTrue(await submit.Content.ReadAsStringAsync());
+        var res = await _rig.App.AsUser("m01").GetAsync($"{Base}/records/{id}");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, "簽核人有臨時讀取");
+        return ValueOf(await JsonOf(res), Key(field)) is not null;
+    }
+
+    /// <summary>
+    /// 主管要對這個群組隱藏備註、現在有生效；承辦對同一個群組只要唯讀。群組沒有模組權限、成員靠臨時讀取簽核：放寬成唯讀，他簽核時就看得到了，所以不放寬。
+    /// 主管沒有要隱藏時照放寬（隱藏是管理員自己設的）。
+    /// </summary>
+    [Theory]
+    [InlineData("hidden", false)]
+    [InlineData("readOnly", true)]
+    public async Task RelaxingAHiddenField_DoesNotShowItToSigners_WhenAnotherGroupHidesIt_599(string boss, bool relaxed)
+    {
+        await OpenAsync(package: GmSigned("doc.memo", "readOnly", boss));
+        await MapOkAsync("boss", Target);
+        await SavePermissionsAsync("gm-doc", b =>
+        {
+            SetGroup(b, Grant(Target, "all"));
+            var fields = b["fields"]!.AsArray();
+            foreach (var f in fields.Where(f => f!["fieldId"]!.GetValue<long>() == FieldId("doc.memo") && f["groupId"]!.GetValue<long>() == Target).ToList()) fields.Remove(f);
+            SetField(b, FieldId("doc.memo"), Target, "hidden");
+        });
+        SignerIs(Target);
+        (await SignerSeesAsync("doc.memo", "內部備註")).Should().BeFalse();
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        (await SignerSeesAsync("doc.memo", "內部備註")).Should().Be(relaxed);
+        RefusedFields(preview, "gm-doc").Should().Equal(relaxed ? [] : ["備註:fieldExposed"]);
+    }
+
+    /// <summary>
+    /// 主管要對他的群組把核定金額設唯讀。成員有讀取、沒有金額權，簽核時改不了金額；承辦給了讀取與金額，他簽核時就改得了，套件沒有要給他，所以不給。
+    /// 限制生效中，或簽核人不在主管的群組，都照給。
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, false, true, true)]
+    public async Task NewlyEditableWhileApproving_IsBlockedByAnotherGroupsRestriction_599(bool limited, bool alsoOther, bool given, bool edits)
+    {
+        await OpenAsync(staff: "skip", package: GmSigned("doc.price", null, "readOnly", "read", "pricing"));
+        var other = AddGroup("leads");
+        await MapOkAsync("boss", other);
+        await SavePermissionsAsync("gm-doc", b =>
+        {
+            SetGroup(b, Grant(other, "all", "read"));
+            SetGroup(b, Grant(Target, "all", "read"));
+            var fields = b["fields"]!.AsArray();
+            foreach (var f in fields.Where(f => f!["groupId"]!.GetValue<long>() == other).ToList()) fields.Remove(f);
+            if (limited) SetField(b, FieldId("doc.price"), other, "readOnly");
+        });
+        SignerIs(alsoOther ? [Target, other] : [Target]);
+        (await ApproveAsync("doc.price", 100)).Should().BeNull("沒有金額權，簽核時改不了");
+
+        var preview = await PreviewOkAsync("staff", Target);
+        await MapOkAsync("staff", Target);
+
+        (await ApproveAsync("doc.price", 200)).Should().Be(edits ? "200" : null);
+        AccessRefused(preview, "gm-doc").Select(n => n.GetProperty("reason").GetString()).Should().Equal(given ? [] : ["fieldExposed"]);
+        await _rig.AssertIntegrityAsync();
     }
 
     /// <summary>哪些唯讀欄位寫得進去由流程、轉換與欄位設定決定：預覽後改了，就要重新預覽。</summary>

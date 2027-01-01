@@ -544,6 +544,30 @@ public partial class AppGroupMapTests
         await _rig.AssertIntegrityAsync();
     }
 
+    /// <summary>
+    /// 承辦要隱藏的成本、主管要隱藏的備註是兩個不同的欄位，成員經業務都看得到，兩個限制都套不上：把兩邊都補齊就給得了，
+    /// 所以原因是欄位（不是動作或範圍），並列出承辦被降級的那一欄（審查必修 3）。
+    /// </summary>
+    [Fact]
+    public async Task TwoDifferentRestrictionsNotInEffect_AreReportedAsFieldExposed_599()
+    {
+        var package = JsonNode.Parse(Gm)!;
+        package["fieldAccess"] = JsonNode.Parse("""[ { "field": "doc.cost", "group": "staff", "access": "hidden" }, { "field": "doc.memo", "group": "boss", "access": "hidden" } ]""");
+        await OpenAsync(staff: "skip", package: package.ToJsonString());
+        await MapOkAsync("boss", Sales);
+        await SavePermissionsAsync("gm-doc", b =>
+        {
+            SetGroup(b, Grant(Sales, "own", "read"));
+            var fields = b["fields"]!.AsArray();
+            foreach (var f in fields.Where(f => f!["groupId"]!.GetValue<long>() == Sales).ToList()) fields.Remove(f);
+        });
+        AddUser("m01", Target, Sales);
+
+        var preview = await PreviewOkAsync("staff", Target);
+
+        Refusals(preview).Where(r => r.StartsWith("gm-doc:") && !r.Contains(":option:")).Should().BeEquivalentTo("gm-doc:access:fieldExposed", "gm-doc:field:wouldTighten");
+    }
+
     /// <summary>預覽後別的群組的限制被拿掉或加上：結果會不同，套用要重新預覽。</summary>
     [Theory]
     [InlineData(true)]

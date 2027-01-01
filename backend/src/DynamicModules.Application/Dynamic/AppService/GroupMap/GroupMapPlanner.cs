@@ -303,9 +303,8 @@ public sealed partial class GroupMapPlanner(
         if (problem is null)
         {
             next = await RestrictAsync(unit, impact, start, next, b.Target, chosen, refused, ct);
-            // 限制全部照套件套上就不會超出，或只因為其他群組的限制沒生效才超出：是欄位限制套不上；仍然超出：是動作或範圍本身
-            if (proposal is not null && impact.Exceeds(next))
-                problem = impact.Exceeds(Forced(next, unit)) && (unmet.Count == 0 || Impact([]).Exceeds(next)) ? WouldExceed : FieldExposed;
+            // 這次的限制全部照套件套上、其他群組的限制也都不缺，還是超出：是動作或範圍本身；否則是欄位限制套不上。兩邊要同時補齊才看得出來
+            if (proposal is not null && impact.Exceeds(next)) problem = Impact([]).Exceeds(Forced(next, unit)) ? WouldExceed : FieldExposed;
         }
         if (problem is not null)
         {
@@ -330,7 +329,7 @@ public sealed partial class GroupMapPlanner(
         {
             var relaxed = With(next, item.Write.Module.Id, next[item.Write.Module.Id].WithField(item.FieldId, FieldAccess.ReadOnly));
             if ((await shared.ListFieldRestrictionsAsync([item.FieldId], ct)).Any(r => r.GroupId == b.Target)) b.NotApplied.Add(Refused(item, Managed));
-            else if (Relaxing(item).Exceeds(relaxed)) b.NotApplied.Add(Refused(item, WouldExceed));
+            else if (Relaxing(item).Exceeds(relaxed)) b.NotApplied.Add(Refused(item, Impact([]).Exceeds(relaxed) ? WouldExceed : FieldExposed));
             else
             {
                 next = relaxed;
@@ -404,9 +403,9 @@ public sealed partial class GroupMapPlanner(
     private async Task<FieldWritePaths> PathsAsync(Build b, Module header, CancellationToken ct)
     {
         var paths = FieldWritePaths.Of(header.Id, await conversions.ListTouchingAsync(header.Id, ct),
-            (await flows.ListDefinitionsInUseAsync(header.Id, ct)).Select(f => f.Definition));
+            (await flows.ListDefinitionsInUseAsync(header.Id, ct)).Select(f => f.Definition).ToList());
         b.Inputs.Add($"converted:{header.Id}:{string.Join(",", paths.Converted.Order())}");
-        b.Inputs.Add($"signable:{header.Id}:{string.Join(",", paths.Signable.Order())}");
+        b.Inputs.Add($"signable:{header.Id}:{string.Join(",", paths.Signable.Order())}:{paths.Signed}");
         return paths;
     }
 
