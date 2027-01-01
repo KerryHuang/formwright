@@ -485,7 +485,10 @@ describe('MyTasksPage', () => {
       expect(body('settings-apply')).not.toBeNull();
       for (const board of ['8', '5']) {
         await router.push(`/tasks?view=board&board=${board}`);
-        await vi.waitFor(() => expect(body('settings-apply')).toBeNull());
+        await vi.waitFor(() => expect(body('board-settings')?.hasAttribute('disabled')).toBe(false)); // 新看板的設定已載入
+        await new Promise((r) => setTimeout(r, 400)); // 超過對話框的關閉動畫
+        await flushPromises();
+        expect(body('settings-apply')).toBeNull();
       }
       w.unmount();
     });
