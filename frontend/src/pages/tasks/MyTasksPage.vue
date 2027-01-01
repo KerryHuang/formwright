@@ -22,6 +22,7 @@ import TaskDialog from 'src/presentation/dynamic/tasks/TaskDialog.vue';
 import TaskFormDialog from 'src/presentation/dynamic/tasks/TaskFormDialog.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import EmptyState from 'src/components/framework/EmptyState.vue';
+import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 const BASE_TABS: TaskListTab[] = ['assigned', 'created', 'mentioned'];
@@ -216,7 +217,8 @@ const boardFailed = computed(() => !!boardQuery.error.value && !boardQuery.data.
       <q-banner v-if="boardQuery.data.value && !boardQuery.data.value.scopeAvailable" dense rounded class="bg-info-soft q-mb-sm" role="status" data-testid="scope-unavailable-notice">
         {{ t('taskBoard.scopeUnavailable') }}
       </q-banner>
-      <div v-if="draftInvalid" class="text-negative q-py-sm" role="alert" data-testid="board-invalid">
+      <ForbiddenNotice v-if="boardQuery.forbidden.value" />
+      <div v-else-if="draftInvalid" class="text-negative q-py-sm" role="alert" data-testid="board-invalid">
         {{ t('taskBoard.invalidConfig') }}
         <q-btn flat dense no-caps color="primary" :label="t('taskBoard.discardDraft')" data-testid="board-discard-draft" @click="draft = null" />
       </div>

@@ -19,7 +19,7 @@ const ARGS: Record<string, unknown[]> = {
   useDashboards: [], useDeletedBatch: [ref(1)], useRecordLedger: [5], useRecordEffects: [5], useDesignScopes: [on], useModules: [], useModuleDetail: [ref('m')],
   useAnnotationEligibility: [ref('m'), ref('text'), ref(1)], useRollupSources: [ref('m')], useOrganizationPeople: [], useGroups: [], useModulePolicies: ['m'],
   usePrintTemplates: ['m', 5], useEntities: [], useRelatedTabs: [ref(5)], useReports: [], useReportCatalogModules: ['zh-TW'], useReportDatasets: ['zh-TW'],
-  useSourceCatalog: [undefined, 'm', 'zh-TW'], useTaskView: [1], useTask: [1], useRecordTasks: [5], useTaskComments: [1], useTemplates: [], useViews: [ref('m')], useWorkflowQuery: ['m'],
+  useSourceCatalog: [undefined, 'm', 'zh-TW'], useTaskView: [1], useBoardColumns: [{ viewId: 1 }], useGantt: [{ viewId: 1 }], useTask: [1], useRecordTasks: [5], useTaskComments: [1], useTemplates: [], useViews: [ref('m')], useWorkflowQuery: ['m'],
   useIncident: [1], useAuditEntry: [1], useBackupRun: [1], useOpsCenterSentItem: [1], useDrillCard: [1, 'c', ['k'], null, 'zh-TW'], useDrillReport: [1, ['k'], 'zh-TW'],
   useReportShareTargets: [], useConversionInputs: [ref(5), ref('k'), on],
 };

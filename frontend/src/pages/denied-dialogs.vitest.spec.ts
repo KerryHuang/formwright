@@ -1,6 +1,7 @@
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { taskWire } from 'src/presentation/dynamic/tasks/task-fixtures';
 import { bodyOf, HttpFail, type Call } from 'src/test-utils/mock-http';
 import {
   BOOM, CASES, DENIED, LIST, S, appOf, calls, caseOf, click, client, component, denySecondary, dialogs, disabled, fail, field, find, groupOf, hold,
@@ -105,12 +106,12 @@ describe('#634：次要查詢被拒，只收掉那一塊與依賴它的送出動
     expect(bodyOf(sent('put', '/admin/users/bob')[0])).toMatchObject({ groupIds: [1] });
   });
 
-  it('儀表板管理：群組名單被拒，指派那一區收掉，卡片與版面照常', async () => {
+  it('儀表板管理：群組名單被拒，指派那一區說沒有權限、不能存，卡片與版面照常', async () => {
     const x = caseOf('儀表板管理');
     await denySecondary({ ...x, data: { ...x.data, '/admin/groups': [groupOf(1, S)] } }, [], '/admin/groups', S);
     expect(text()).not.toContain(S);
     expect(find('admin-groups')).toBeNull();
-    expect(find('admin-save-assign')).toBeNull();
+    expect(disabled('admin-save-assign')).toBe(true);
     expect(find('admin-add-card')).not.toBeNull();
   });
 
@@ -145,14 +146,16 @@ describe('#634：次要查詢被拒，只收掉那一塊與依賴它的送出動
   });
 
   it('期間鎖定：群組名單被拒，編輯的對話框留著但不能存', async () => {
-    await denySecondary({ ...caseOf('期間鎖定') }, ['period-lock-edit-g'], '/groups');
+    const x = caseOf('期間鎖定');
+    await denySecondary({ ...x, data: { ...x.data, '/period-locks': { ...(x.data['/period-locks'] as object), groups: [{ ...(x.data['/period-locks'] as { groups: object[] }).groups[0]!, lockGroups: [1] }] }, '/groups': [{ id: 1, key: 'g1', name: zh(S) }] } }, ['period-lock-edit-g'], '/groups', S);
     expect(dialogs()).toHaveLength(1);
     expect(find('period-lock-options-denied')).not.toBeNull();
     expect(disabled('period-lock-save')).toBe(true);
   });
 
   it('已刪除的記錄：預覽被拒就收掉預覽，恢復後不再打開，清單照常', async () => {
-    await denySecondary(caseOf('已刪除的記錄'), ['deleted-open-1'], '/deleted-batches/1');
+    const x = caseOf('已刪除的記錄');
+    await denySecondary({ ...x, data: { ...x.data, '/deleted-batches/1': { ...(x.data['/deleted-batches/1'] as object), record: recordOf(5, 'm', S) } } }, ['deleted-open-1'], '/deleted-batches/1', S);
     await noDialog('預覽被拒');
     expect(find('deleted-open-1')).not.toBeNull();
     replies['/deleted-batches/1'] = undefined;
@@ -163,7 +166,7 @@ describe('#634：次要查詢被拒，只收掉那一塊與依賴它的送出動
   });
 
   it('看板移動表單：那一筆被拒就收掉，恢復後不再打開，看板照常', async () => {
-    await denySecondary(LIST, [moveCard], '/records/5');
+    await denySecondary({ ...LIST, data: { ...LIST.data, '/records/5': recordOf(5, 'm', S) } }, [moveCard], '/records/5', S);
     await noDialog('那一筆被拒');
     expect(component('RecordBoardView').exists()).toBe(true);
     replies['/records/5'] = undefined;
@@ -175,7 +178,7 @@ describe('#634：次要查詢被拒，只收掉那一塊與依賴它的送出動
 
   it('單據：任務那一塊被拒就收掉，新增任務的對話框不留，其他內容照常', async () => {
     const x = caseOf('單據');
-    await denySecondary(x, ['task-add'], '/records/5/tasks');
+    await denySecondary({ ...x, data: { ...x.data, '/records/5/tasks': { canAdd: true, items: [taskWire({ title: S })], manualRules: [] } } }, ['task-add'], '/records/5/tasks', S);
     await noDialog('任務被拒');
     expect(find('record-tasks')).toBeNull();
     expect(find('record-title')).not.toBeNull();

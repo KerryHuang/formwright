@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { boardWire, cardWire, columnWire, viewDetailWire } from 'src/presentation/tasks/board/board-fixtures';
+import { ganttWire } from 'src/presentation/tasks/gantt/gantt-fixtures';
 import { taskDetailWire, taskWire } from 'src/presentation/dynamic/tasks/task-fixtures';
 import { endSessionNotices } from 'src/stores/session-notices';
 import { bodyOf, HttpFail } from 'src/test-utils/mock-http';
 import {
-  appOf, BOOM, boardOf, calls, caseOf, clearBody, click, client, component, DENIED, denySecondary, dialogs, disabled, fail, field, find, groupOf, hold, LIST, moduleOf, mountAt, moveCard, noDialog, recordOf,
-  recover, refetch, replies, router, run, S, schemaOf, sent, settle, shown, tabModule, text, userOf, wrapper, zh, type Case, type Step,
+  appOf, AUDIT, BACKUP, BOOM, boardOf, calls, caseOf, clearBody, click, client, component, DENIED, denySecondary, dialogs, disabled, fail, failures, field, find, groupOf, hold, INCIDENT, LIST, moduleOf, mountAt, moveCard, noDialog, recordOf,
+  recover, refetch, replies, router, run, S, schemaOf, SENT, sent, settle, shown, tabModule, text, userOf, wrapper, zh, type Case, type Step,
 } from './denied-dialogs-fixtures';
 import { cancel, GONE, input, isOpen, leaveAndReturn, notices, pick, RECORD, SUBMIT, TASKS, withData, type Page } from './denied-dialogs-steps';
 
@@ -29,52 +30,66 @@ const REPORT: Page = withData(caseOf('報表'), { '/reports/7/drill': DRILL, '/r
 const drill = () => component('ReportResultView').vm.$emit('drill', ['k']);
 
 // ─────────────────────────── 規則一：對話框只跟自己依賴的查詢走 ───────────────────────────
-interface Side { name: string; page: Page; open: Step[]; url: string; secret?: string; reply?: HttpFail; stays?: string }
+interface Side { name: string; page: Page; open: Step[]; url: string; /** 只有那個查詢的內容才有的字：被拒前要看得到，被拒後要不見。 */ secret: string; reply?: HttpFail; stays?: string }
+const BOARD_S = withData(TASKS, { '/task-views/5': viewDetailWire({ name: zh(S) }) });
+const BOARD_CARD = withData(TASKS, { '/task-board/columns': boardWire({ columns: [columnWire({ cards: [cardWire({ title: S })] })] }) });
+const PREVIEW = withData(caseOf('已刪除的記錄'), { '/deleted-batches/1': { ...(caseOf('已刪除的記錄').data['/deleted-batches/1'] as object), record: recordOf(5, 'm', S) } });
 const SIDES: Side[] = [
   { name: '單據轉換', page: withData(RECORD, { '/records/5/conversions': [{ key: 'q2o', name: zh('轉單'), targetName: zh(S), targetModuleKey: 'o', allowed: true, lines: [], targets: [] }] }), open: ['convert-open-q2o'], url: '/records/5/conversions', secret: S, stays: 'record-title' },
   { name: '列印預覽', page: withData(RECORD, { '/modules/m/print-templates': [{ key: 'sheet', name: zh(S) }], '/records/5/print/sheet': '<p>內容</p>' }), open: ['print-menu', () => { if (!dialogs().length) find('print-sheet')?.click(); }], url: '/modules/m/print-templates', secret: S, stays: 'record-title' },
-  { name: '送簽', page: SUBMIT, open: ['submit-approval-12'], url: '/records/5/approval', stays: 'record-title' },
-  { name: '看板設定', page: TASKS, open: ['board-settings'], url: '/task-views/5', stays: 'board-picker' },
-  { name: '看板設定（有未儲存的草稿）', page: TASKS, open: ['board-settings', 'settings-apply', 'board-settings'], url: '/task-views/5', stays: 'board-picker' },
-  { name: '預設看板設定', page: { ...TASKS, path: '/tasks?view=board' }, open: ['board-settings'], url: '/task-board/columns', stays: 'board-picker' },
-  { name: '預設甘特圖設定', page: { ...TASKS, path: '/tasks?view=gantt' }, open: ['board-settings'], url: '/tasks/gantt', stays: 'board-picker' },
-  { name: '看板分享', page: TASKS, open: ['board-share'], url: '/task-views/5', stays: 'board-picker' },
+  { name: '送簽', page: SUBMIT, open: ['submit-approval-12'], url: '/records/5/approval', secret: '狀態12', stays: 'record-title' },
+  { name: '看板設定', page: BOARD_S, open: ['board-settings'], url: '/task-views/5', secret: S, stays: 'board-picker' },
+  { name: '看板設定（有未儲存的草稿）', page: BOARD_S, open: ['board-settings', 'settings-apply', 'board-settings'], url: '/task-views/5', secret: S, stays: 'board-picker' },
+  { name: '預設看板設定', page: { ...BOARD_CARD, path: '/tasks?view=board' }, open: ['board-settings'], url: '/task-board/columns', secret: S, stays: 'board-picker' },
+  { name: '預設甘特圖設定', page: { ...withData(TASKS, { '/tasks/gantt': ganttWire({ rows: [cardWire({ id: 8, title: S, dueDate: '2026-11-20' })] }) }), path: '/tasks?view=gantt' }, open: ['board-settings'], url: '/tasks/gantt', secret: S, stays: 'board-picker' },
+  { name: '看板分享', page: withData(TASKS, { '/task-views/5': viewDetailWire({ shares: [{ kind: 'user', id: 'left01', displayName: S, nameI18n: null }] }) }), open: ['board-share'], url: '/task-views/5', secret: S, stays: 'board-picker' },
   ...(['403', '404'] as const).flatMap((code): Side[] => {
     const reply = code === '403' ? DENIED : GONE;
     return [
-      { name: `維運事件詳細 ${code}`, page: caseOf('維運事件'), open: [() => router.replace({ query: { incident: '7' } })], url: '/system/ops/incidents/7', reply, stays: 'incident-row-7' },
-      { name: `稽核詳細 ${code}`, page: caseOf('稽核'), open: [() => router.replace({ query: { id: '41' } })], url: '/system/ops/audit/41', reply },
-      { name: `備份詳細 ${code}`, page: caseOf('維運備份'), open: ['backup-row-3'], url: '/system/ops/backups/3', reply, stays: 'backup-row-3' },
-      { name: `送出內容 ${code}`, page: caseOf('維運中心'), open: ['center-sent-5'], url: '/system/ops/center/sent/5', reply, stays: 'center-sent-5' },
+      { name: `維運事件詳細 ${code}`, page: withData(caseOf('維運事件'), { '/system/ops/incidents/7': { ...INCIDENT, normalizedMessage: S, samples: [], history: [], historyTruncated: false } }), open: [() => router.replace({ query: { incident: '7' } })], url: '/system/ops/incidents/7', secret: S, reply, stays: 'incident-row-7' },
+      { name: `稽核詳細 ${code}`, page: withData(caseOf('稽核'), { '/system/ops/audit/41': { ...AUDIT, targetLabel: S, changes: [], details: {} } }), open: [() => router.replace({ query: { id: '41' } })], url: '/system/ops/audit/41', secret: S, reply },
+      { name: `備份詳細 ${code}`, page: withData(caseOf('維運備份'), { '/system/ops/backups/3': { ...BACKUP, requestedUserId: S } }), open: ['backup-row-3'], url: '/system/ops/backups/3', secret: S, reply, stays: 'backup-row-3' },
+      { name: `送出內容 ${code}`, page: withData(caseOf('維運中心'), { '/system/ops/center/sent/5': { item: SENT, payloadJson: JSON.stringify({ a: S }) } }), open: ['center-sent-5'], url: '/system/ops/center/sent/5', secret: S, reply, stays: 'center-sent-5' },
       { name: `儀表板卡片下鑽 ${code}`, page: DASH, open: [drill], url: '/dashboards/1/cards/c/drill', secret: S, reply, stays: 'card-c' },
       { name: `報表下鑽 ${code}`, page: REPORT, open: [drill], url: '/reports/7/drill', secret: S, reply, stays: 'report-name' },
-      { name: `已刪除記錄的預覽 ${code}`, page: caseOf('已刪除的記錄'), open: ['deleted-open-1'], url: '/deleted-batches/1', reply, stays: 'deleted-open-1' },
-      { name: `看板移動表單 ${code}`, page: LIST, open: [moveCard], url: '/records/5', reply, stays: 'view-btn' },
+      { name: `已刪除記錄的預覽 ${code}`, page: PREVIEW, open: ['deleted-open-1'], url: '/deleted-batches/1', secret: S, reply, stays: 'deleted-open-1' },
+      { name: `看板移動表單 ${code}`, page: withData(LIST, { '/records/5': recordOf(5, 'm', S) }), open: [moveCard], url: '/records/5', secret: S, reply, stays: 'view-btn' },
     ];
   }),
   { name: '儀表板卡片結果', page: DASH, open: [drill], url: '/dashboards/1/cards/c/run', secret: S, stays: 'card-c' },
   { name: '報表結果', page: REPORT, open: [drill], url: '/reports/7/run', secret: S, stays: 'report-name' },
-  { name: '期間鎖定歷程', page: caseOf('期間鎖定'), open: ['period-lock-history-g'], url: '/period-locks/g/history', stays: 'period-lock-history-g' },
+  { name: '期間鎖定歷程', page: withData(caseOf('期間鎖定'), { '/period-locks/g/history': { items: [{ action: 'lock', from: null, to: '2026-10-31', reason: S, userId: 'a', time: '2026-11-01T00:00:00Z' }], total: 1 } }), open: ['period-lock-history-g'], url: '/period-locks/g/history', secret: S, stays: 'period-lock-history-g' },
 ];
 
 describe('規則一：自己依賴的查詢被拒就收掉，其他照常；恢復後不自己打開，使用者重開會留著', () => {
   it.each(SIDES.flatMap((x) => [{ ...x, how: '直接恢復', boom: false }, { ...x, how: '之後 500 再恢復', boom: true }]))('$name：$how', async (x) => {
     await denySecondary(x.page, x.open, x.url, x.secret, x.reply);
     await noDialog('被拒');
-    if (x.secret) expect(shown()).not.toContain(x.secret);
+    expect(shown()).not.toContain(x.secret);
     if (x.stays) expect(find(x.stays), `頁面其他內容要留著；畫面：${text()}`).not.toBeNull();
+    /** 之後那個查詢真的又回了這個結果；框關掉就停用的查詢（預覽、詳細、下鑽）只有重開才會再送。 */
+    let before = calls.length;
+    const asked = () => calls.slice(before).some((c) => c.url === x.url);
     if (x.boom) {
       replies[x.url] = () => BOOM;
       await refetch();
       await noDialog('之後又失敗');
+      if (!asked()) { await run(x.open); await settle(); }
+      expect(failures, '沒有真的走過 500').toContain(`500 ${x.url}`);
+      expect(shown()).not.toContain(x.secret);
     }
+    const open = dialogs().length > 0;   // 重開時遇到 500 的框還開著，恢復後直接在框裡讀到
+    before = calls.length;
     replies[x.url] = undefined;
     await refetch();
-    await noDialog('恢復');
-    await run(x.open);
-    await settle();
+    if (!open) {
+      await noDialog('恢復');
+      await run(x.open);
+      await settle();
+    }
     await isOpen('恢復後重開要留著');
-    if (x.secret) await vi.waitFor(() => expect(shown()).toContain(x.secret));
+    expect(asked(), '沒有真的走過恢復').toBe(true);
+    await vi.waitFor(() => expect(shown()).toContain(x.secret));
   });
 
   it('儀表板管理：選取的那一張還在載入時打開「新增」，那一張被拒，新增的草稿不受影響', async () => {

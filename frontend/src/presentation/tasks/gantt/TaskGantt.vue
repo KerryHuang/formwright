@@ -80,6 +80,8 @@ watch([data, mode], ([d, m]) => {
   else if (d.window.from === phoneWin.value.from && d.window.to === phoneWin.value.to) phoneData.value = d;
 }, { immediate: true });
 
+watch(query.forbidden, (no) => { if (no) phoneData.value = null; });
+
 // 換甘特圖（或套用新設定）：回到它的預設刻度與時間窗，手機回到本週起的 4 週；上一個甘特圖的資料（保留中的畫面）不能當成新的起點，
 // 新的查詢失敗時也不能還顯示上一個的任務。儲存成功時頁面用 rebase 交回存好的設定當新的基準（之後換刻度照新設定送），工具列一樣重設。
 function reset(next: TaskGanttConfig | null) {

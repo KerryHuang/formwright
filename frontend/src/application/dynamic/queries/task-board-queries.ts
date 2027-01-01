@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import {
   moveCardLocally, removeCardLocally, restoreCardLocally, type BoardCard, type BoardColumn, type BoardGroupBy, type BoardSource, type GanttSource, type TaskBoardData, type TaskGanttData, type TaskMoveResult,
@@ -10,14 +10,14 @@ import type { I18nText } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import { invalidateTasks } from './tasks-queries';
-import { hideDenied, withForbidden } from './denied-queries';
+import { hideDenied } from './denied-queries';
 
 /** `invalidateTasks`（tasks-queries）以 `['task-board']` 前綴一併失效；任務有任何變動，看板欄跟著重抓。 */
 export const boardKey = (source: BoardSource) => ['task-board', 'columns', source.viewId ?? null, source.config ?? null] as const;
 
 /** 看板各欄的總數與第一頁卡片。 */
 export function useBoardColumns(source: MaybeRefOrGetter<BoardSource>, enabled: MaybeRefOrGetter<boolean> = true) {
-  return withForbidden(computed(() => boardKey(toValue(source))), (o) => useQuery({
+  return hideDenied(computed(() => boardKey(toValue(source))), (o) => useQuery({
     ...o,
     queryFn: () => dynamicApi.getBoardColumns(toValue(source)),
     enabled: computed(() => toValue(enabled)),
@@ -28,12 +28,13 @@ export const ganttKey = (s: GanttSource) => ['task-board', 'gantt', s.viewId ?? 
 
 /** 甘特查詢（看板設計 §11.5.2.5）；鍵在 `['task-board']` 底下，任務有任何變動跟著重抓。平移時保留上一段的畫面，直到新的一段回來。 */
 export function useGantt(source: MaybeRefOrGetter<GanttSource>, enabled: MaybeRefOrGetter<boolean> = true) {
-  return useQuery({
-    queryKey: computed(() => ganttKey(toValue(source))),
+  // 權限看是哪一張甘特圖（鍵的前三段），和設定、時間窗無關：被拒後平移也不能墊上先前那一段
+  return hideDenied(computed(() => ganttKey(toValue(source))), (o, keepPrevious) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getGantt(toValue(source)),
     enabled: computed(() => toValue(enabled)),
-    placeholderData: keepPreviousData,
-  });
+    placeholderData: keepPrevious,
+  }), 3);
 }
 
 /** 把下一頁接在該欄卡片後面（以 id 去重）；成功後直接改快取，不重抓整個看板。快取鍵在發請求時就固定，請求途中換看板也不會寫錯。 */
