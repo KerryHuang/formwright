@@ -15,6 +15,9 @@ public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap id
     /// <summary>每一步開始前呼叫：整個產生過程共用同一個 scope，要把「每個請求一份」的狀態（寫入日誌、事件額度、追蹤中的實體）歸零，讓每一步都像獨立的請求。</summary>
     public Action? BeginStep { get; init; }
 
+    /// <summary>這個 scope 的警告確認：要示範「確認後再執行」的步驟放進確認鍵，做完要清掉（s4p5 MRP 重跑）。</summary>
+    public Common.WriteAcknowledgement? Acknowledgement { get; init; }
+
     /// <summary>「客戶開發」應用程式的對照（模組代碼與其他應用程式可能重名，所以另放一份）；沒有開啟時是 null。</summary>
     public DemoContext? Crm { get; set; }
 
