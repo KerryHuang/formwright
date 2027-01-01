@@ -16,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord
 public class DeleteRecordHandler(
     IModuleRepository modules, IRecordRepository records, ICurrentUser user, IBusinessTime time,
     RollupRecalc rollups, RecordHistoryWriter history, DeleteRecordChecks checks, PeriodLockService.PeriodLockGuard periodLock,
-    IRecordDeleteBatchRepository batches, IUnitOfWork uow, IAuditLog audit, TimeProvider clock)
+    IRecordDeleteBatchRepository batches, IUnitOfWork uow, IAuditLog audit, TimeProvider clock, HistoryCause cause)
     : IRequestHandler<DeleteRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(DeleteRecordRequest request, CancellationToken ct)
@@ -64,7 +64,9 @@ public class DeleteRecordHandler(
         {
             // 清空的來源記錄要依欄位型別判斷寫哪些歷程，所以載入欄位
             var source = group.Key == module.Id ? module : (await modules.GetByIdAsync(group.Key, includeChildren: true, ct))!;
-            foreach (var c in cleared.Where(c => c.Record.ModuleId == group.Key)) history.Updated(c.Record, source, c.Before, c.After);
+            // 沒有外層來由（變更調和等）時記成「參照的記錄被刪除」，和人改的分得出來
+            using (cause.Current is null ? cause.Enter(new HistoryCauseInfo(HistoryCauses.RefCleared, null, record.Id)) : null)
+                foreach (var c in cleared.Where(c => c.Record.ModuleId == group.Key)) history.Updated(c.Record, source, c.Before, c.After);
             await rollups.AfterWriteAsync(source,
                 group.Select(c => ((IReadOnlyDictionary<string, JsonElement?>?)c.Before, (IReadOnlyDictionary<string, JsonElement?>?)c.After)),
                 deletedIds, ct);
