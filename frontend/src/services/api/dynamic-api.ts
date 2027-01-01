@@ -256,7 +256,8 @@ export interface AppIntegrationInfo {
   /** Events that declare an amendment notice and who gets it now; no groups means nobody (GET apps/{key} only, #576). */
   notifyEvents: AppIntegrationNotifyEvent[];
 }
-export interface AppIntegrationNotifyEvent { event: string; name: I18nText; groups: { id: number; name: I18nText }[] }
+/** token：目前設定的版本，調整時帶回去；之後有人改過就回 409（integrationNotifyStale）。 */
+export interface AppIntegrationNotifyEvent { event: string; name: I18nText; groups: { id: number; name: I18nText }[]; token: string }
 /** GET apps/{key}（積木包詳細頁，階段 5 設計 §9）。 */
 export interface AppDetail extends AppInfo {
   formatVersion: number;
@@ -834,8 +835,8 @@ export const dynamicApi = {
   setAppIntegration: (key: string, code: string, enabled: boolean) =>
     http.put<AppInfo>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}`, { enabled }).then(data),
   /** 換掉整合事件的變更通知群組；空清單是不通知任何人。 */
-  setAppIntegrationNotify: (key: string, code: string, event: string, groupIds: number[]) =>
-    http.put<AppInfo>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/events/${encodeURIComponent(event)}/notify`, { groupIds }).then(data),
+  setAppIntegrationNotify: (key: string, code: string, event: string, groupIds: number[], token: string) =>
+    http.put<AppInfo>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/events/${encodeURIComponent(event)}/notify`, { groupIds, token }).then(data),
   retryAppIntegration: (key: string, code: string) =>
     http.post<AppInfo>(`/apps/${encodeURIComponent(key)}/integrations/${encodeURIComponent(code)}/retry`).then(data),
   /** 整合可以補連動的記錄（只含呼叫者有權限的）；after 是上一頁的 next。 */

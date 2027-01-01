@@ -1,4 +1,4 @@
-import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { onlineManager, QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import * as quasar from 'quasar';
@@ -262,7 +262,8 @@ describe('AppDetailPage', () => {
     });
 
     describe('變更通知的群組 #576', () => {
-      const event = (groups: AppIntegrationInfo['notifyEvents'][number]['groups']) => [{ event: 'ev1', name: zh('確認建工令'), groups }];
+      const event = (groups: AppIntegrationInfo['notifyEvents'][number]['groups'], token = 't1') => [{ event: 'ev1', name: zh('確認建工令'), groups, token }];
+      const picked = () => mounted!.findAllComponents(quasar.QSelect).find((s) => s.vm.$attrs['data-testid'] === 'integration-notify-groups')!.props('modelValue');
       const line = () => q('integration-notify')!.textContent!;
 
       it('沒有宣告通知的整合不列；空的寫不通知任何人', async () => {
@@ -286,7 +287,7 @@ describe('AppDetailPage', () => {
 
         await click(q('integration-notify-save'));
 
-        expect(api.setAppIntegrationNotify).toHaveBeenCalledWith('inventory', 'purchase-inbound', 'ev1', [7, 9]);
+        expect(api.setAppIntegrationNotify).toHaveBeenCalledWith('inventory', 'purchase-inbound', 'ev1', [7, 9], 't1');
         expect(line()).toContain('業務二組');
       });
 
@@ -298,7 +299,7 @@ describe('AppDetailPage', () => {
 
         await click(q('integration-notify-save'));
 
-        expect(api.setAppIntegrationNotify).toHaveBeenCalledWith('inventory', 'purchase-inbound', 'ev1', []);
+        expect(api.setAppIntegrationNotify).toHaveBeenCalledWith('inventory', 'purchase-inbound', 'ev1', [], 't1');
         expect(q('integration-notify-error')!.textContent).toContain('通知群組「7」不存在');
       });
 
@@ -309,6 +310,84 @@ describe('AppDetailPage', () => {
         expect(disabled(q('integration-notify-save'))).toBe(true);
         await click(retryIn('integration-notify-groups-failed'));
         expect(disabled(q('integration-notify-save'))).toBe(false);
+      });
+
+      it('載入過的群組清單重抓失敗：也不能存', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([]) })] }));
+        await click(q('integration-notify-adjust'));
+        api.setAppIntegrationNotify.mockRejectedValue({ status: 400, errors: { groupIds: ['通知群組「7」不存在'] } });
+        api.getAdminGroups.mockRejectedValueOnce({ status: 500 });
+        await click(q('integration-notify-save'));
+        expect(disabled(q('integration-notify-save'))).toBe(true);
+        await click(retryIn('integration-notify-groups-failed'));
+        expect(disabled(q('integration-notify-save'))).toBe(false);
+      });
+
+      it('選到的群組剛被刪掉：標出來，移除後才能存', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 7, name: zh('業務部') }]) })] }));
+        await click(q('integration-notify-adjust'));
+        await pick('integration-notify-groups', [7, 9]);
+        api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 400, errors: { groupIds: ['通知群組「7」不存在'] } });
+        api.getAdminGroups.mockResolvedValue([{ id: 9, nameI18n: zh('業務二組') }] as never);
+        await click(q('integration-notify-save'));
+        expect(q('integration-notify-missing')!.textContent).toContain('業務部');
+        expect(disabled(q('integration-notify-save'))).toBe(true);
+        await pick('integration-notify-groups', [9]);
+        expect(q('integration-notify-missing')).toBeNull();
+        api.setAppIntegrationNotify.mockResolvedValue(detail());
+        await click(q('integration-notify-save'));
+        expect(api.setAppIntegrationNotify).toHaveBeenLastCalledWith('inventory', 'purchase-inbound', 'ev1', [9], 't1');
+      });
+
+      it('已被別人改過（409）：重抓、換成目前的設定並說明，不自動重送；再存帶新的版本', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 7, name: zh('業務部') }]) })] }));
+        await click(q('integration-notify-adjust'));
+        await pick('integration-notify-groups', [7, 9]);
+        api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 409, code: 'integrationNotifyStale', errors: {} });
+        api.getApp.mockResolvedValue(detail({ integrations: [integration('Active', { notifyEvents: event([{ id: 9, name: zh('業務二組') }], 't2') })] }));
+
+        await click(q('integration-notify-save'));
+
+        expect(api.setAppIntegrationNotify).toHaveBeenCalledTimes(1);
+        expect(q('integration-notify-stale')!.textContent).toContain(D.integration.notify.stale);
+        expect(picked()).toEqual([9]);
+        expect(line()).toContain('業務二組');
+        api.setAppIntegrationNotify.mockResolvedValue(detail());
+        await click(q('integration-notify-save'));
+        expect(api.setAppIntegrationNotify).toHaveBeenLastCalledWith('inventory', 'purchase-inbound', 'ev1', [9], 't2');
+      });
+
+      it.each([{ status: 409, code: 'integrationNotifyStale' }, { status: 404 }])('重抓後這個事件已經不在：關掉並提示（$status）', async (refused) => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([]) })] }));
+        const notify = vi.spyOn(mounted!.findComponent(AppDetailPage).vm.$q, 'notify');
+        await click(q('integration-notify-adjust'));
+        api.setAppIntegrationNotify.mockRejectedValueOnce({ ...refused, errors: {} });
+        api.getApp.mockResolvedValue(detail({ integrations: [integration('Active')] }));
+        await click(q('integration-notify-save'));
+        expect(mounted!.findComponent({ name: 'NotifyGroupsDialog' }).exists()).toBe(false);
+        expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: D.integration.notify.gone }));
+      });
+
+      it('重抓失敗：留在對話框寫原因，舊的設定不能當成最新的', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([]) })] }));
+        await click(q('integration-notify-adjust'));
+        api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 409, code: 'integrationNotifyStale', errors: {} });
+        api.getApp.mockRejectedValueOnce({ status: 500 });
+        await click(q('integration-notify-save'));
+        expect(q('integration-notify-stale')).toBeNull();
+        expect(q('integration-notify-error')!.textContent).toContain(D.integration.notify.failed);
+      });
+
+      it('離線時存檔直接報錯，不卡在等待', async () => {
+        await mountPage(detail({ integrations: [integration('Active', { notifyEvents: event([]) })] }));
+        await click(q('integration-notify-adjust'));
+        onlineManager.setOnline(false);
+        try {
+          api.setAppIntegrationNotify.mockRejectedValueOnce({ status: 0 });
+          await click(q('integration-notify-save'));
+          expect(api.setAppIntegrationNotify).toHaveBeenCalledTimes(1);
+          expect(q('integration-notify-error')!.textContent).toContain(D.integration.notify.failed);
+        } finally { onlineManager.setOnline(true); }
       });
 
       it('沒有設計器編輯權限：不能調整', async () => {

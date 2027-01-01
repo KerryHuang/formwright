@@ -55,10 +55,22 @@ export function useRetryIntegration(key: Ref<string>) {
   });
 }
 
+/** 抓積木包詳細頁的最新內容並更新畫面；抓不到會丟錯，畫面維持原樣（不讓整頁變成載入失敗）。 */
+export function useRefetchApp(key: Ref<string>) {
+  const qc = useQueryClient();
+  return async () => {
+    const latest = await dynamicApi.getApp(key.value);
+    qc.setQueryData(['apps', key.value], latest);
+    return latest;
+  };
+}
+
 export function useSetIntegrationNotify(key: Ref<string>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { code: string; event: string; groupIds: number[] }) => dynamicApi.setAppIntegrationNotify(key.value, v.code, v.event, v.groupIds),
+    // 離線時直接報錯，不要卡在等待、連線後才默默送出
+    networkMode: 'always',
+    mutationFn: (v: { code: string; event: string; groupIds: number[]; token: string }) => dynamicApi.setAppIntegrationNotify(key.value, v.code, v.event, v.groupIds, v.token),
     onSuccess: () => invalidateAll(qc),
   });
 }
