@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import type { DynamicRecord, I18nText, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import { SIDEBAR_WIDTH } from 'src/domain/theme/theme-model';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { readonlyMinWidthOf } from './detail-columns';
 import DetailTables from './DetailTables.vue';
 
 const field = (id: number, type: SchemaField['type'], label: string, extra: Partial<SchemaField> = {}): SchemaField => ({
@@ -235,6 +236,11 @@ describe.each([
     expect(w.find('[data-testid="row-detail-toggle"]').exists()).toBe(false);
     const widths = w.findAll('thead th').map((th) => parseInt((th.element as HTMLElement).style.minWidth, 10));
     expect(widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(content(screen));
+  });
+
+  it.each(compact.filter((s) => s > 1024))('%i：全欄的欄寬合計放不進內容區，所以精簡（不得橫向捲動優先）', (screen) => {
+    const needed = fields.filter((f) => f !== parent).reduce((sum, f) => sum + readonlyMinWidthOf(f), 0);
+    expect(needed).toBeGreaterThan(content(screen));
   });
 
   it('全欄時數字不從中間斷行，文字可以換行', async () => {

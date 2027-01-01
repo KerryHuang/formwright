@@ -83,6 +83,18 @@ describe('RecordHistory', () => {
     expect(w.get('[data-testid="history-cause"]').text()).toBe('所指的記錄刪除，系統清空參照');
   });
 
+  // 來源刪除時、還原後沒有權限都看不到（後端回 readable: false）；還原後看得到的人才有連結
+  it.each([
+    ['來源已刪除', { readable: false }, '所指的記錄刪除，系統清空參照（觸發：另一張你無權檢視的單據）', 0],
+    ['來源還原後', { readable: true, moduleKey: 'order', moduleName: { 'zh-TW': '訂單' }, recordId: 7, title: 'SO-007' }, '所指的記錄刪除，系統清空參照（觸發：訂單 SO-007）', 1],
+    ['來源還原後仍無權限', { readable: false }, '所指的記錄刪除，系統清空參照（觸發：另一張你無權檢視的單據）', 0],
+  ] as const)('refCleared 的來源：%s', async (_, trigger, text, links) => {
+    api.recordHistory.mockResolvedValue(paged([entry({ id: 1, cause: 'refCleared', trigger })]));
+    const { w } = await mountHistory();
+    expect(w.get('[data-testid="history-cause"]').text()).toBe(text);
+    expect(w.findAllComponents(RouterLinkStub)).toHaveLength(links);
+  });
+
   it('wraps a long cause in the desktop table instead of scrolling sideways (審查 8)', async () => {
     api.recordHistory.mockResolvedValue(paged([
       entry({ id: 1, cause: 'autoTransition', trigger: { readable: true, moduleKey: 'shipment', moduleName: { 'zh-TW': '出貨單' }, recordId: 9, title: 'X'.repeat(200) } }),
