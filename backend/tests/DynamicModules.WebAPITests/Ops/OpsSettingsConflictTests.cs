@@ -63,13 +63,13 @@ public sealed class OpsSettingsConflictTests
     [MemberData(nameof(Cases))]
     public async Task 同時送出_只有一個成功_留下的是成功那份(string name, bool configured)
     {
-        using var app = App(new FakeMailSender());
+        using var app = AtOnceApp(new FakeMailSender());
         var t = Of(name);
         if (configured) (await t.Put(app, 1, await t.Version(app), false)).EnsureSuccessStatusCode();
         var version = await t.Version(app);
 
         var values = Enumerable.Range(2, 6).ToList();
-        var results = await Task.WhenAll(values.Select(n => t.Put(app, n, version, false)));
+        var results = await AtOnce(values, n => t.Put(app, n, version, false));
 
         var won = results.Select((r, i) => (r, i)).Where(x => x.r.IsSuccessStatusCode).ToList();
         won.Should().ContainSingle();

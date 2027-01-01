@@ -35,6 +35,26 @@ internal static class AlertKit
     public static TestApp App(FakeMailSender sender, bool noLock = false) =>
         new() { WithoutWriteSerialization = noLock, ExtraServices = s => UseFakeMail(s, sender) };
 
+    /// <summary>
+    /// 同時送出用：檔案模式的 SQLite、不用連線池。開著連線池時，負載下多個請求同時開連線偶爾在開連線或 BEGIN 就丟例外而回 500，
+    /// 還沒進到要測的程式；關掉後 1320 輪沒再出現（疑似連線池交出使用中的連線，未證實；可能和 #501 同源）。
+    /// </summary>
+    public static TestApp AtOnceApp(FakeMailSender sender)
+    {
+        var app = new TestApp(fileDatabase: true) { ExtraServices = s => UseFakeMail(s, sender) };
+        if (app.DatabaseFile is { } file) app.Settings["ConnectionStrings:Dynamic"] = $"Data Source={file};Pooling=False";
+        return app;
+    }
+
+    /// <summary>同時送出；503 是資料庫忙碌、還沒處理，照約定原樣重送（版本不變，結果仍要是成功或 409）。</summary>
+    public static Task<HttpResponseMessage[]> AtOnce<T>(IEnumerable<T> items, Func<T, Task<HttpResponseMessage>> send) =>
+        Task.WhenAll(items.Select(async x =>
+        {
+            var res = await send(x);
+            for (var retry = 0; res.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable && retry < 5; retry++) res = await send(x);
+            return res;
+        }));
+
     /// <summary>核心寄信設定（帳號信與告警信共用的 SMTP 連線）。</summary>
     public const string Mail = "/api/v3/dynamic/system/mail-settings";
 

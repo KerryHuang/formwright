@@ -43,12 +43,12 @@ public sealed class MailSettingsConflictTests
     [InlineData(false)]
     public async Task 同時送出_只有一個成功_留下的是成功那份(bool configured)
     {
-        using var app = App(new FakeMailSender());
+        using var app = AtOnceApp(new FakeMailSender());
         if (configured) (await PutMail(app)).EnsureSuccessStatusCode();
         var version = await MailVersion(app);
 
         var hosts = Enumerable.Range(0, 6).Select(i => $"h{i}.test.invalid").ToList();
-        var results = await Task.WhenAll(hosts.Select(h => PutMail(app, b => { b["host"] = h; b["version"] = version; })));
+        var results = await AtOnce(hosts, h => PutMail(app, b => { b["host"] = h; b["version"] = version; }));
 
         var won = results.Select((r, i) => (r, i)).Where(x => x.r.IsSuccessStatusCode).ToList();
         won.Should().ContainSingle();
