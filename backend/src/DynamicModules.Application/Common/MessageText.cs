@@ -774,7 +774,7 @@ public static class MessageText
         PlanKeyWrongKind = nameof(PlanKeyWrongKind), PlanPairMissing = nameof(PlanPairMissing), PlanRecycleSchedule = nameof(PlanRecycleSchedule), PlanStructureUnknown = nameof(PlanStructureUnknown),
         PlanStructureSubject = nameof(PlanStructureSubject), PlanPartnerModule = nameof(PlanPartnerModule), PlanOriginTarget = nameof(PlanOriginTarget), PlanOutputCarry = nameof(PlanOutputCarry),
         PlanOutputsPlan = nameof(PlanOutputsPlan), PlanRecycleConfirm = nameof(PlanRecycleConfirm), PlanRecycleConfirmCount = nameof(PlanRecycleConfirmCount), PlanRecycleMore = nameof(PlanRecycleMore),
-        PlanStructureChanged = nameof(PlanStructureChanged),
+        PlanStructureChanged = nameof(PlanStructureChanged), PlanPartnerOutdated = nameof(PlanPartnerOutdated),
         EventAllocationEffectLocked = nameof(EventAllocationEffectLocked),
         // s2g5：明細子表（C-05）、事件新增依鍵比對（C-08）
         SubLineDepthExceeded = nameof(SubLineDepthExceeded),
@@ -3876,6 +3876,7 @@ public static class MessageText
         [PlanPartnerModule] = ("{0}: 引用夥伴的「{1}」要寫 integration，而且要列在它的 with", "{0}: a partner module such as \"{1}\" needs an integration that lists it in with", "{0}: การอ้างอิง \"{1}\" ของพาร์ตเนอร์ต้องระบุ integration ที่มีโมดูลนี้ใน with", "{0}: tham chiếu \"{1}\" của đối tác cần integration có liệt kê mô-đun này trong with"),
         [PlanOriginTarget] = ("{0}: 要是參照欄位，而且和每個需求的 origin 指向同一個模組", "{0}: must be a reference field pointing to the same module as every demand origin", "{0}: ต้องเป็นฟิลด์อ้างอิงที่ชี้ไปยังโมดูลเดียวกับ origin ของทุกความต้องการ", "{0}: phải là trường tham chiếu trỏ tới cùng mô-đun với origin của mọi nhu cầu"),
         [PlanOutputCarry] = ("{0}: 要帶 {1} 剛好一次", "{0}: must carry {1} exactly once", "{0}: ต้องส่ง {1} หนึ่งครั้งเท่านั้น", "{0}: phải mang {1} đúng một lần"),
+        [PlanPartnerOutdated] = ("「{0}」的版本太舊，還沒有這個計畫需要的產出，請先更新「{0}」", "\"{0}\" is too old and does not provide the documents this plan needs to create. Update \"{0}\" first", "เวอร์ชันของ \"{0}\" เก่าเกินไปและยังไม่มีเอกสารที่แผนนี้ต้องสร้าง โปรดอัปเดต \"{0}\" ก่อน", "Phiên bản của \"{0}\" quá cũ, chưa có chứng từ mà kế hoạch này cần tạo; hãy cập nhật \"{0}\" trước"),
         [PlanOutputsPlan] = ("{0}: 要寫 <夥伴>/<計畫代碼>，而且夥伴要列在 with", "{0}: write <partner>/<plan code>, and list the partner in with", "{0}: ต้องเขียน <พาร์ตเนอร์>/<รหัสแผน> และระบุพาร์ตเนอร์ใน with", "{0}: phải viết <đối tác>/<mã kế hoạch> và liệt kê đối tác trong with"),
         [PlanRecycleConfirm] = ("重跑會刪除上次產生、還沒有人動過的 {0} 張單據：{1}。確定要執行嗎？", "Running again deletes {0} documents created by earlier runs that nobody has touched: {1}. Continue?", "การเรียกใช้อีกครั้งจะลบเอกสาร {0} ฉบับที่สร้างจากครั้งก่อนและยังไม่มีใครแก้ไข: {1} ดำเนินการต่อหรือไม่", "Chạy lại sẽ xóa {0} chứng từ do các lần chạy trước tạo mà chưa ai động tới: {1}. Tiếp tục?"),
         [PlanRecycleConfirmCount] = ("重跑會刪除上次產生、還沒有人動過的 {0} 張單據。確定要執行嗎？", "Running again deletes {0} documents created by earlier runs that nobody has touched. Continue?", "การเรียกใช้อีกครั้งจะลบเอกสาร {0} ฉบับที่สร้างจากครั้งก่อนและยังไม่มีใครแก้ไข ดำเนินการต่อหรือไม่", "Chạy lại sẽ xóa {0} chứng từ do các lần chạy trước tạo mà chưa ai động tới. Tiếp tục?"),

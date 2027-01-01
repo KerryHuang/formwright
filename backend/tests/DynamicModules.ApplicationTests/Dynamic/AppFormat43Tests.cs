@@ -123,6 +123,9 @@ public class AppFormat43Tests : IDisposable
         { "origin-other-module", "origin 指向同一個模組", true },
         { "per-subject-with-lines", "outputs[workorder]", false },
         { "per-subject-no-qty", "$qty", true },
+        { "per-subject-subject-optional", "$subject", true },     // 必要的帶值標了整合：夥伴沒開就少帶，執行時才發現
+        { "per-subject-qty-optional", "$qty", true },
+        { "per-subject-unit-optional", "$unit", true },
         { "structure-field-elsewhere", "structureField", true },
         { "demand-column-missing", "runLog.columns.demand", false },
         { "notes-missing", "upstreamIncomplete", true },
@@ -164,6 +167,9 @@ public class AppFormat43Tests : IDisposable
             case "origin-other-module": materials["origin"] = JsonNode.Parse("""[ { "field": "wo-material.item" } ]"""); break;
             case "per-subject-with-lines": plan["outputs"]![0]!["lines"] = "wo-op"; break;
             case "per-subject-no-qty": plan["outputs"]![0]!["set"]!.AsArray().RemoveAt(1); break;
+            case "per-subject-subject-optional": plan["outputs"]![0]!["set"]![0]!["integration"] = "fromSales"; break;
+            case "per-subject-qty-optional": plan["outputs"]![0]!["set"]![1]!["integration"] = "fromSales"; break;
+            case "per-subject-unit-optional": plan["outputs"]![0]!["set"]![2]!["integration"] = "fromSales"; break;
             case "structure-field-elsewhere": plan["outputs"]![0]!["structureField"] = "workorder.item"; break;
             case "demand-column-missing": log["columns"]!.AsObject().Remove("demand"); break;
             case "notes-missing": log["results"]!.AsObject().Remove("upstreamIncomplete"); break;
@@ -198,6 +204,9 @@ public class AppFormat43Tests : IDisposable
     [InlineData("target-foreign", "planOutputs[requisition]")]
     [InlineData("no-subject", "$subject")]
     [InlineData("no-qty", "$qty")]
+    [InlineData("subject-optional", "$subject")]
+    [InlineData("qty-optional", "$qty")]
+    [InlineData("unit-optional", "$unit")]
     [InlineData("structure-field", "structureField")]
     [InlineData("duplicate", "planOutputs[requisition].code")]
     [InlineData("when-foreign", "when")]
@@ -213,11 +222,49 @@ public class AppFormat43Tests : IDisposable
             case "target-foreign": o["target"] = "production/workorder"; break;
             case "no-subject": o["lineSet"]!.AsArray().RemoveAt(0); break;
             case "no-qty": o["lineSet"]!.AsArray().RemoveAt(2); break;
+            case "subject-optional": o["lineSet"]![0]!["integration"] = "fromInventory"; break;
+            case "unit-optional": o["lineSet"]![1]!["integration"] = "fromInventory"; break;
+            case "qty-optional": o["lineSet"]![2]!["integration"] = "fromInventory"; break;
             case "structure-field": o["structureField"] = "pr.no"; break;
             case "duplicate": g["planOutputs"]!.AsArray().Add(o.DeepClone()); break;
             case "when-foreign": o["when"] = JsonNode.Parse("""{ "all": [ { "field": "pr.no", "op": "isEmpty" } ] }"""); break;
         }
         Errors(p).Should().Contain(e => e.Contains("integrations[fromProduction]") && e.Contains(expected));
+    }
+
+    /// <summary>
+    /// 匯出就是把宣告寫回 JSON：省略的鍵照樣省略，寫出來的檔案過得了自己的 schema 與匯入驗證，再寫一次內容不變。
+    /// 每個對象一張的產出沒有 lineSet，寫成空陣列會被 schema 與伺服器退回。
+    /// </summary>
+    [Theory]
+    [InlineData("production")]
+    [InlineData("purchase")]
+    public void Exported_package_imports_again(string app)
+    {
+        string Export(JsonNode p) => System.Text.Json.JsonSerializer.Serialize(AppJson.Parse(p.ToJsonString()).V2, DynamicModules.Application.Dynamic.TemplateService.TemplateJson.Options);
+        var exported = JsonNode.Parse(Export(Load(app)))!;
+        foreach (var o in exported["plans"]!.AsArray().SelectMany(x => x!["outputs"]!.AsArray()).Concat(exported["integrations"]!.AsArray().SelectMany(g => g!["planOutputs"]?.AsArray() ?? [])))
+            (o!["lineSet"] is null).Should().Be((string?)o["per"] == PlanOutputs.PerSubject, (string?)o["code"]);
+        Errors(exported).Should().BeEmpty();
+        // 匯出會多寫 manifest 的兩個計算值，schema 不認得（格式 43 以前就這樣，和計畫無關）；其餘都要過
+        var judged = exported.DeepClone();
+        foreach (var computed in new[] { "isMaster", "isTemplate" }) judged["manifest"]!.AsObject().Remove(computed);
+        Schema(judged).Should().BeTrue();
+        Export(exported).Should().Be(exported.ToJsonString(DynamicModules.Application.Dynamic.TemplateService.TemplateJson.Options));
+        // 存進應用程式的那一份（匯出時讀它）也一樣
+        var stored = PlanDeclarations.ToJson(AppJson.Parse(Load(app).ToJsonString()).V2!.Plans)!;
+        PlanDeclarations.ToJson(PlanDeclarations.Parse(stored)).Should().Be(stored);
+        stored.Should().NotContain("\"lineSet\":[]").And.NotContain("\"lineSet\":null");
+    }
+
+    /// <summary>每個對象一張的產出自己寫了 lineSet（空的也算）：伺服器與 schema 都退回。</summary>
+    [Fact]
+    public void Per_subject_with_empty_line_set_is_rejected_by_both()
+    {
+        var p = Load();
+        Plan(p)["outputs"]![0]!["lineSet"] = new JsonArray();
+        Schema(p).Should().BeFalse();
+        Errors(p).Should().Contain(e => e.Contains("lineSet"));
     }
 
     /// <summary>選填鍵寫 null 不等於省略：整份拒絕並指出位置。</summary>
@@ -245,6 +292,7 @@ public class AppFormat43Tests : IDisposable
     [InlineData("demand")]
     [InlineData("onHand")]
     [InlineData("total")]
+    [InlineData("net")]
     public void Masked_columns_cannot_be_referenced(string column)
     {
         var p = Load();
@@ -276,12 +324,49 @@ public class AppFormat43Tests : IDisposable
         scope.Select(Of).Should().NotContain(original).And.OnlyHaveUniqueItems();
     }
 
+    /// <summary>夥伴替計畫加的產出也在同意的範圍（D-118）：改了就不同；夥伴改名、關閉、別的整合不影響；沒有夥伴產出的計畫和原本的指紋相同。</summary>
+    [Fact]
+    public void Fingerprint_covers_partner_outputs()
+    {
+        static Domain.Entities.Dynamic.App Of(long id, string key, JsonNode package) => new()
+        {
+            Id = id, Key = key, NameI18n = new Domain.ValueObjects.I18nText(),
+            IntegrationsJson = DynamicModules.Application.Dynamic.AppService.Integrations.IntegrationDeclarations.ToJson(AppJson.Parse(package.ToJsonString()).V2!.Integrations),
+        };
+        var decl = AppJson.Parse(Load().ToJsonString()).V2!.Plans!.Single();
+        var production = Of(1, "production", Load());
+        string Print(Action<JsonObject>? change = null, Action<Domain.Entities.Dynamic.App>? state = null)
+        {
+            var p = Load("purchase");
+            change?.Invoke(ByCode(p["integrations"], "fromProduction"));
+            var purchase = Of(2, "purchase", p);
+            state?.Invoke(purchase);
+            return PlanFingerprint.Of(production, decl, [production, purchase]);
+        }
+        static JsonObject Output(JsonObject g) => g["planOutputs"]![0]!.AsObject();
+        var original = Print();
+        PlanFingerprint.Of(production, decl, [production]).Should().Be(PlanFingerprint.Of(decl)).And.NotBe(original);
+        Print(g => g["name"]!["zh-TW"] = "改名").Should().Be(original);
+        Print(state: a => a.Status = Domain.Entities.Dynamic.AppStatus.Closed).Should().Be(original, "暫時關閉不算改變");
+        new[]
+        {
+            Print(g => Output(g).Remove("overflow")), Print(g => Output(g).Remove("when")), Print(g => Output(g)["lineSet"]!.AsArray().RemoveAt(3)),
+            Print(g => g.Remove("planOutputs")), Print(g => { var o = Output(g).DeepClone(); o["code"] = "more"; g["planOutputs"]!.AsArray().Add(o); }),
+        }.Should().NotContain(original).And.OnlyHaveUniqueItems();
+    }
+
     /// <summary>計畫和夥伴互相引用的東西，啟動時就要對得起來（單一套件的驗證看不到對方）。</summary>
     [Theory]
     [InlineData("sales", "\"openStockQty\"", "\"openStockQtyX\"", "production 的計畫 prod-mrp 引用了夥伴沒有的欄位：sales/order-line.openStockQty")]
     [InlineData("production", "\"submitted\"", "\"sent\"", "production 的計畫 prod-mrp 引用了 purchase/pr-line 沒有的狀態：sent")]
     [InlineData("production", "purchase/requisition", "purchase/requisitions", "項數欄位引用了夥伴沒有的產出：purchase/requisitions")]
     [InlineData("purchase", "production/prod-mrp", "production/prod-plan", "沒有的淨需求計畫：production/prod-plan")]
+    // 欄位在、但不是那個用途的欄位：對象、數量、日期、來源、狀態的型別與目標，夥伴的和自己的受同樣檢查
+    [InlineData("production", "\"subject\": \"sales/order-line.item\"", "\"subject\": \"sales/order-line.unit\"", "sales/order-line.unit 不是指向 item/item 的參照")]
+    [InlineData("production", "\"subject\": \"purchase/po-line.item\"", "\"subject\": \"purchase/po-line.itemName\"", "purchase/po-line.itemName 不是指向 item/item 的參照")]
+    [InlineData("production", "\"qty\": \"sales/order-line.openStockQty\"", "\"qty\": \"sales/order-line.itemName\"", "sales/order-line.itemName 不是數字")]
+    [InlineData("production", "\"sales/order-line.dueDate\"", "\"sales/order-line.itemName\"", "sales/order-line.itemName 不是日期")]
+    [InlineData("production", "\"field\": \"$parent.$id\"", "\"field\": \"sales/order-line.item\"", "sales/order-line.item 不是指向 sales/order 的參照")]
     public void Catalog_checks_partner_symbols(string app, string from, string to, string expected)
     {
         foreach (var file in Directory.GetFiles(Apps, "*.app.json")) File.Copy(file, Path.Combine(_dir, Path.GetFileName(file)));

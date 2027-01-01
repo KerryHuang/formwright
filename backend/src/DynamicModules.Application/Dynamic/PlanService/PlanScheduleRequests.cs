@@ -28,7 +28,7 @@ public sealed record PlanRunAsOption(string UserId, string Name);
 public sealed record ListPlanSettingsRequest : IRequest<ServiceResult>, ISystemAdminRequest;
 
 /// <param name="Time">HH:mm；空白用套件的出廠時間。</param>
-/// <param name="RowVersion">讀到的版本；從沒設定過時是 null。</param>
+/// <param name="RowVersion">讀到的版本，原樣送回；從沒設定過、也沒有夥伴產出時是 null。</param>
 public sealed record PlanScheduleBody(bool Active, string? Time, string? RunAsUserId, string? RowVersion);
 
 public sealed record SavePlanScheduleRequest(string Key, PlanScheduleBody Body)
@@ -48,7 +48,7 @@ public static class PlanTime
 }
 
 public sealed class PlanSettingHandlers(
-    PlanCatalog catalog, IPlanRepository plans, IModuleRepository modules, IPermissionRepository permissions, IBusinessTime time, IUnitOfWork uow, AuditContext audit,
+    PlanCatalog catalog, IPlanRepository plans, IAppRepository apps, IModuleRepository modules, IPermissionRepository permissions, IBusinessTime time, IUnitOfWork uow, AuditContext audit,
     RequestLocale locale)
     : IRequestHandler<ListPlanSettingsRequest, ServiceResult>, IRequestHandler<SavePlanScheduleRequest, ServiceResult>
 {
@@ -61,7 +61,8 @@ public sealed class PlanSettingHandlers(
             return ServiceResult.NotFound(MessageRef.Of(MessageText.PlanNotFound));
         if (decl.Schedule is null) return ServiceResult.Conflict(MessageRef.Of(MessageText.PlanNotSchedulable), MessageText.PlanNotSchedulable);
         var setting = await plans.GetSettingAsync(request.Key, ct);
-        if (setting?.RowVersion != body.RowVersion) return ServiceResult.Stale();   // 先比版本、再驗欄位（#601）
+        var all = await apps.ListAsync(ct);
+        if (VersionOf(setting, found.App, decl, all) != body.RowVersion) return ServiceResult.Stale();   // 先比版本、再驗欄位（#601）
         var at = string.IsNullOrWhiteSpace(body.Time) ? null : body.Time.Trim();
         if (at is not null && !PlanTime.TryParse(at, out _)) return ServiceResult.Invalid("time", MessageRef.Of(MessageText.PlanTimeInvalid), MessageText.PlanTimeInvalid);
         var runAs = string.IsNullOrWhiteSpace(body.RunAsUserId) ? null : body.RunAsUserId;
@@ -78,7 +79,7 @@ public sealed class PlanSettingHandlers(
         if (body.Active)
         {
             // 開啟＝同意現在這份計畫：記下指紋，之後範圍改了就自動關閉（U-35）
-            setting.Fingerprint = PlanFingerprint.Of(decl);
+            setting.Fingerprint = PlanFingerprint.Of(found.App, decl, all);
             setting.ClosedByChange = false;
         }
         setting.TouchRowVersion();
@@ -89,8 +90,13 @@ public sealed class PlanSettingHandlers(
         return ServiceResult.Success((await ListAsync(ct)).Plans.First(p => p.Key == request.Key));
     }
 
+    /// <summary>設定頁看到的版本：另含夥伴加的產出，夥伴改了範圍，開著的舊頁面就不能直接存回（D-118）。</summary>
+    private static string? VersionOf(PlanSetting? setting, App app, AppPlan decl, IReadOnlyList<App> all) =>
+        decl.Schedule is not null && PlanFingerprint.Partners(app, decl, all) is { } partners ? $"{setting?.RowVersion}.{partners[..12]}" : setting?.RowVersion;
+
     private async Task<PlanSettingsResponse> ListAsync(CancellationToken ct)
     {
+        var all = await apps.ListAsync(ct);
         var lc = locale.Current;
         var users = (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, StringComparer.Ordinal);
         var settings = (await plans.ListSettingsAsync(ct)).ToDictionary(s => s.PlanKey, StringComparer.Ordinal);
@@ -102,7 +108,7 @@ public sealed class PlanSettingHandlers(
             var runAs = s?.RunAsUserId is { } id ? users.GetValueOrDefault(id) : null;
             result.Add(new PlanSettingResponse(key, app.NameI18n.Resolve(lc), decl.Name.Resolve(lc), decl.Action?.Resolve(lc), app.Status == AppStatus.Open, log?.Key, log?.NameI18n.Resolve(lc),
                 decl.Schedule is not null, s?.Active ?? false, s?.Time, decl.Schedule?.Time, s?.RunAsUserId, runAs?.DisplayName ?? s?.RunAsUserId,
-                s?.RunAsUserId is not null && runAs is not { IsActive: true }, s?.ClosedByChange ?? false, s?.LastRunDate, s?.LastResult, s?.LastRunDate >= time.Today, s?.RowVersion));
+                s?.RunAsUserId is not null && runAs is not { IsActive: true }, s?.ClosedByChange ?? false, s?.LastRunDate, s?.LastResult, s?.LastRunDate >= time.Today, VersionOf(s, app, decl, all)));
         }
         return new PlanSettingsResponse(result, users.Values.Where(u => u.IsActive).OrderBy(u => u.DisplayName, StringComparer.Ordinal).ThenBy(u => u.UserId, StringComparer.Ordinal)
             .Select(u => new PlanRunAsOption(u.UserId, u.DisplayName)).ToList());

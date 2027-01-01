@@ -35,6 +35,12 @@
     "th": "{0}: การอ้างอิง \"{1}\" ของพาร์ตเนอร์ต้องระบุ integration ที่มีโมดูลนี้ใน with",
     "vi": "{0}: tham chiếu \"{1}\" của đối tác cần integration có liệt kê mô-đun này trong with"
   },
+  "PlanPartnerOutdated": {
+    "zh-TW": "「{0}」的版本太舊，還沒有這個計畫需要的產出，請先更新「{0}」",
+    "en-US": "\"{0}\" is too old and does not provide the documents this plan needs to create. Update \"{0}\" first",
+    "th": "เวอร์ชันของ \"{0}\" เก่าเกินไปและยังไม่มีเอกสารที่แผนนี้ต้องสร้าง โปรดอัปเดต \"{0}\" ก่อน",
+    "vi": "Phiên bản của \"{0}\" quá cũ, chưa có chứng từ mà kế hoạch này cần tạo; hãy cập nhật \"{0}\" trước"
+  },
   "PlanRecycleConfirm": {
     "zh-TW": "重跑會刪除上次產生、還沒有人動過的 {0} 張單據：{1}。確定要執行嗎？",
     "en-US": "Running again deletes {0} documents created by earlier runs that nobody has touched: {1}. Continue?",

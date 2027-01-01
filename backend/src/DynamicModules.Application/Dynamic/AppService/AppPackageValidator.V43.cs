@@ -18,6 +18,7 @@ public static partial class AppPackageValidator
     /// <summary>
     /// 整合替夥伴的計畫加的產出：計畫寫 夥伴/計畫代碼、目標是本積木包的模組。看不到夥伴的計畫，對象由帶 $subject 的欄位指向哪裡推得；
     /// 夥伴的計畫在不在、對象合不合，由目錄檢查（內建）與執行時的可用性把關。
+    /// 讀回存著的宣告時看不到擁有者（<see cref="IntegrationOwner.Seen"/> 為 false）：跑同一份檢查，只是名稱寫得對就當成存在。
     /// </summary>
     private static void PlanOutputReferences(AppPackageData p, IntegrationOwner owner, MasterScope scope, List<string> errors, Dictionary<string, MessageRef> refs)
     {
@@ -32,21 +33,37 @@ public static partial class AppPackageValidator
                 if (!CodePattern().IsMatch(o.Code ?? "") || !seen.Add($"{o.Plan}|{o.Code}")) errors.Add($"{at}.{key}.code: 代號格式不對或重複");
                 if (SplitPartner(o.Plan) is not { } plan || !CodePattern().IsMatch(plan.Remainder) || g.With.All(w => w?.Id != plan.App))
                     Keyed(errors, refs, MessageText.PlanOutputsPlan, $"{at}.{key}.plan");
-                if (!owner.Seen) continue;
+                if (!owner.Seen)
+                {
+                    new PlanChecker(p, owner.Fields, scope, Stub(o, SubjectWritten(o) ?? UnseenSubject), at, errors, refs, seen: false).PartnerOutput(o, key);
+                    continue;
+                }
                 var carried = (o.LineSet ?? []).Concat(o.Set ?? []).FirstOrDefault(s => s.From == PlanValues.Subject)?.To;
                 if (carried is null || !owner.Fields.TryGetValue(carried, out var field) || PlanChecker.TargetOf(field) is not { } subject)
                 {
                     Keyed(errors, refs, MessageText.PlanOutputCarry, $"{at}.{key}", PlanValues.Subject);
                     continue;
                 }
-                var stub = new AppPlan(o.Code ?? "", g.Name, PlanKinds.Net, new AppPlanSubject(subject), null, [], [o], null!);
-                new PlanChecker(p, owner.Fields, scope, stub, at, errors, refs).PartnerOutput(o, key);
+                new PlanChecker(p, owner.Fields, scope, Stub(o, subject), at, errors, refs).PartnerOutput(o, key);
             }
+            AppPlan Stub(AppPlanOutput o, string subject) => new(o.Code ?? "", g.Name, PlanKinds.Net, new AppPlanSubject(subject), null, [], [o], null!);
         }
     }
 
+    /// <summary>看不到帶值欄位指向哪裡，改由宣告自己寫的對象欄位得知對象；一個都沒寫就不知道（<see cref="UnseenSubject"/>），不比對。</summary>
+    private const string UnseenSubject = "unseen-subject";
+
+    private static string? SubjectWritten(AppPlanOutput o) =>
+        new[] { o.Unit?.Field, o.Unit?.Fallback, o.OrderBy }.Concat((o.LineSet ?? []).Concat(o.Set ?? []).Select(s => s.From?.StartsWith('$') == true ? null : s.From))
+            .Select(x => x is null ? null : TemplateQualified.ModuleOf(x)).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m));
+
     private sealed partial class PlanChecker
     {
+        /// <summary>本積木包的模組；看不到擁有者時，寫法像就算（不帶積木包前綴）。</summary>
+        private bool Own(string? module) => seen ? own.Contains(module ?? "") : !string.IsNullOrWhiteSpace(module) && !module.Contains('/') && !module.Contains('.');
+
+        private bool DetailOf(string? lines, string? target) => seen ? parents.GetValueOrDefault(lines ?? "") == target : Own(lines) && lines != target;
+
         private bool Net => plan.Kind == PlanKinds.Net;
 
         private IReadOnlyList<string> Notes => Net ? PlanResults.NetNotes : PlanResults.Notes;
@@ -151,7 +168,7 @@ public static partial class AppPackageValidator
         /// <summary>模組自己的欄位，或指定的整合加上去的欄位（夥伴沒開時不存在，所以一定要標 integration）。</summary>
         private TemplateField? OnAdded(string? symbol, string module, string? integration, string key)
         {
-            if (integration is null) return On(symbol, module, key);
+            if (integration is null || !seen && !string.IsNullOrWhiteSpace(integration)) return On(symbol, module, key);
             if (p.Integrations.FirstOrDefault(g => g.Code == integration) is not { } g) { errors.Add($"{at}.{key}: 沒有整合 {integration}"); return null; }
             if (g.Fields.FirstOrDefault(f => $"{f.Module}.{f.Code}" == symbol && f.Module == module) is { } added)
                 return new TemplateField(added.Code, added.Type, added.Label, added.Config, []);
@@ -169,9 +186,9 @@ public static partial class AppPackageValidator
                 else RefersTo(On(structureField, o.Target, $"{key}.structureField"), structure.Module, $"{key}.structureField");
             }
             if (!Net || o.Per != PlanOutputs.PerSubject) return false;
-            if (o.Lines is not null || o.LineSet.Count > 0 || o.OrderBy is not null || o.Overflow is not null)
+            if (o.Lines is not null || o.LineSet is not null || o.OrderBy is not null || o.Overflow is not null)
                 Keyed(errors, refs, MessageText.PlanKeyWrongKind, $"{at}.{key}: lines, lineSet, orderBy, overflow", "per: run");
-            if (!own.Contains(o.Target ?? "") || parents.ContainsKey(o.Target!)) { errors.Add($"{at}.{key}: target 要是本積木包的非明細模組"); return true; }
+            if (!Own(o.Target) || parents.ContainsKey(o.Target!)) { errors.Add($"{at}.{key}: target 要是本積木包的非明細模組"); return true; }
             if (o.Target == plan.RunLog?.Module) errors.Add($"{at}.{key}.target: 不能是執行紀錄");
             var set = o.Set ?? [];
             Sets(set, o.Target!, $"{key}.set", o, header: false);

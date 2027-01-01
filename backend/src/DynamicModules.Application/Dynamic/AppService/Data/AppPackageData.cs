@@ -1021,9 +1021,9 @@ public record AppPlanRunColumns(
 public record AppPlanOutput(
     string Code, string Target,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Lines,
-    string Per, List<AppPlanSet>? LineSet)
+    string Per,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] List<AppPlanSet>? LineSet)
 {
-    public List<AppPlanSet> LineSet { get; init; } = LineSet ?? [];
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? When { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

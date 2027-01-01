@@ -214,6 +214,29 @@ public class NetPlanTests
         Assert.Equal((2m, 2m), (c.Run()[9].Demand!.Value, c.Run()[9].Quantity!.Value));
     }
 
+    /// <summary>
+    /// 需求合計精確到小數 12 位（s4p 設計 D-19、§10.3）：缺 10⁻¹² 以上一定算缺、照樣進位建議；更小的是除不盡的尾數，不算缺。
+    /// </summary>
+    [Theory]
+    [InlineData("0.000000000001", 1)]
+    [InlineData("0.000000000002", 1)]
+    [InlineData("0.001", 1)]
+    [InlineData("1.000000000001", 2)]
+    [InlineData("0.0000000000001", null)]
+    [InlineData("0", null)]
+    public void Shortage_counts_down_to_twelve_decimals(string shortage, int? expected)
+    {
+        var missing = decimal.Parse(shortage, System.Globalization.CultureInfo.InvariantCulture);
+        // 直接的需求，以及由上層展開來的需求，邊界相同
+        var direct = new Case().Item(9, Buy, supply: 5).Need(9, 5 + missing).Run()[9];
+        var exploded = new Case().Item(1, Make).Item(9, Buy, supply: 5).Need(1, 1).Made(1, 1, (9, 5 + missing, null)).Run()[9];
+        foreach (var line in new[] { direct, exploded })
+        {
+            Assert.Equal(expected, (int?)line.Quantity);
+            Assert.Equal(expected is null ? PlanResults.NotNeeded : PlanResults.Suggested, line.Result);
+        }
+    }
+
     [Fact]
     public void A_component_waits_for_every_parent_level()
     {

@@ -13,6 +13,7 @@ public static class PlanMessages
         (object)missing.Select(m => MessageRef.Of(MessageText.PlanNeed, m.Module, MessageRef.Of(m.Action))).ToArray());
 
     public static ServiceResult Unavailable(object name) => Coded(MessageText.PlanUnavailable, name);
+    public static ServiceResult PartnerOutdated(I18nText partner) => Coded(MessageText.PlanPartnerOutdated, partner);
     public static ServiceResult IndexIncomplete(I18nText module) => Coded(MessageText.PlanIndexIncomplete, module);
     public static ServiceResult AmountOverflow(I18nText module) => Coded(MessageText.PlanAmountOverflow, module);
     public static ServiceResult SourceOutdated(I18nText module, object owner) => Coded(MessageText.PlanSourceOutdated, module, owner);

@@ -8,6 +8,7 @@ using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.PlanService;
 
@@ -81,12 +82,14 @@ public sealed record ResolvedPlan(
     public IReadOnlyList<PlanIntegrationUse> Uses { get; init; } = [];
     /// <summary>開著、但整合宣告讀不出來，而且原文提到這個計畫的應用程式：不知道它加了什麼產出，不能當成沒有。</summary>
     public IReadOnlyList<App> Unreadable { get; init; } = [];
+    /// <summary>開著、但沒有宣告紀錄欄位（runLog.header.counts）指名的產出的夥伴：版本比這個計畫舊（D-117）。</summary>
+    public IReadOnlyList<App> Outdated { get; init; } = [];
 }
 
-/// <summary>執行紀錄裡依讀者遮住的欄位 Id：各來源的供給、供給合計、總需求、產出單號（表頭與明細）。</summary>
-public sealed record PlanLogFields(IReadOnlyDictionary<string, long> Supply, long Total, IReadOnlySet<long> Outputs, long? Demand = null)
+/// <summary>執行紀錄裡依讀者遮住的欄位 Id：各來源的供給、供給合計、總需求、淨需求、產出單號（表頭與明細）。</summary>
+public sealed record PlanLogFields(IReadOnlyDictionary<string, long> Supply, long Total, IReadOnlySet<long> Outputs, long? Demand = null, long? Net = null)
 {
-    public bool Contains(long fieldId) => fieldId == Total || fieldId == Demand || Outputs.Contains(fieldId) || Supply.Values.Contains(fieldId);
+    public bool Contains(long fieldId) => fieldId == Total || fieldId == Demand || fieldId == Net || Outputs.Contains(fieldId) || Supply.Values.Contains(fieldId);
 }
 
 /// <summary>Plan 是 null 時 Broken 是失效的東西所屬模組（或應用程式）的名稱，給「需要先開啟」的訊息用。</summary>
@@ -143,9 +146,9 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
             : setting.Active ? SchemaPlanRun.On : setting.ClosedByChange ? SchemaPlanRun.Changed : SchemaPlanRun.Off;
     }
 
-    /// <summary>宣告裡依讀者遮住的欄位代號：產出單號（表頭與明細）、供給合計、各來源的供給、總需求。</summary>
+    /// <summary>宣告裡依讀者遮住的欄位代號：產出單號（表頭與明細）、供給合計、各來源的供給、總需求、淨需求。</summary>
     public static IEnumerable<string> MaskedSymbols(AppPlanRunLog log) =>
-        [log.Header.Outputs, log.Columns.Output, log.Columns.Total, .. log.Columns.Supply.Values, .. log.Columns.Demand is { } demand ? new[] { demand } : []];
+        [log.Header.Outputs, log.Columns.Output, log.Columns.Total, .. log.Columns.Supply.Values, .. new[] { log.Columns.Demand, log.Columns.Net }.OfType<string>()];
 
     /// <summary>執行紀錄裡要依讀者遮住的欄位；宣告或任何一欄對不到回 null（呼叫端全部遮住）。不解析整個計畫：計畫失效時舊紀錄照樣要遮。</summary>
     public async Task<PlanLogFields?> LogFieldsAsync(string planKey, CancellationToken ct)
@@ -158,14 +161,14 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         foreach (var (code, symbol) in log.Columns.Supply)
             if (fields.TryGetValue(symbol, out var id)) supply[code] = id;
             else return null;
-        long? needed = null;
-        if (log.Columns.Demand is { } symbolOfDemand)
+        var needs = new List<long?>();
+        foreach (var symbol in new[] { log.Columns.Demand, log.Columns.Net })
         {
-            if (!fields.TryGetValue(symbolOfDemand, out var demand)) return null;
-            needed = demand;
+            if (symbol is not null && !fields.ContainsKey(symbol)) return null;
+            needs.Add(symbol is null ? null : fields[symbol]);
         }
         return fields.TryGetValue(log.Columns.Total, out var total) && fields.TryGetValue(log.Columns.Output, out var output) && fields.TryGetValue(log.Header.Outputs, out var outputs)
-            ? new PlanLogFields(supply, total, new HashSet<long> { output, outputs }, needed) : null;
+            ? new PlanLogFields(supply, total, new HashSet<long> { output, outputs }, needs[0], needs[1]) : null;
     }
 
     /// <summary>全部計畫的執行紀錄裡依讀者遮住的欄位（同 <see cref="PlanLogFields"/>），給設計端擋引用。對不到的代號略過：升版途中新欄位可能還沒建立，套件自己的引用由套件驗證擋。</summary>
@@ -200,13 +203,13 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         var threshold = d.Threshold is null ? null : await s.FieldAsync(d.Threshold, ct);
         var lot = d.Lot is null ? null : await s.FieldAsync(d.Lot, ct);
         var supply = new List<PlanSource>();
-        foreach (var x in d.Supply) supply.Add(await SourceAsync(s, x, ct));
+        foreach (var x in d.Supply) supply.Add(await SourceAsync(s, x, subject, ct));
         var demand = new List<PlanSource>();
-        foreach (var x in d.Demand ?? []) demand.Add(await SourceAsync(s, x, ct));
+        foreach (var x in d.Demand ?? []) demand.Add(await SourceAsync(s, x, subject, ct));
         var outputs = new List<PlanOutputDef>();
-        foreach (var o in d.Outputs) outputs.Add(await OutputAsync(s, o, o.Code, d.Subject.Module, ct));
+        foreach (var o in d.Outputs) outputs.Add(await OutputAsync(s, o, o.Code, d.Subject.Module, subject, demand, ct));
         var uses = s.Uses.Select(code => new PlanIntegrationUse(app, code)).ToList();
-        var unreadable = new List<App>();
+        var (unreadable, outdated) = (new List<App>(), new List<App>());
         if (d.Kind == PlanKinds.Net)
             foreach (var partner in appList.Where(a => a.Id != app.Id && a.Status == AppStatus.Open).OrderBy(a => a.Key, StringComparer.Ordinal))
             {
@@ -217,17 +220,20 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
                     foreach (var o in (g.PlanOutputs ?? []).Where(o => o.Plan == plan))
                     {
                         // 對象是計畫自己的模組時，在夥伴那邊要帶前綴
-                        outputs.Add(await OutputAsync(theirs, o, $"{partner.Key}/{o.Code}", d.Subject.Module.Contains('/') ? d.Subject.Module : $"{app.Key}/{d.Subject.Module}", ct));
+                        outputs.Add(await OutputAsync(theirs, o, $"{partner.Key}/{o.Code}", d.Subject.Module.Contains('/') ? d.Subject.Module : $"{app.Key}/{d.Subject.Module}", subject, demand, ct));
                         uses.Add(new PlanIntegrationUse(partner, g.Code));
                     }
                 uses.AddRange(theirs.Uses.Select(code => new PlanIntegrationUse(partner, code)));
+                // 紀錄欄位指名要這個夥伴的哪些產出；它的整合一時不能用由可用性檢查另外指名，這裡只看有沒有宣告
+                var offered = IntegrationRegistry.Readable(partner).SelectMany(g => g.PlanOutputs ?? []).Where(o => o.Plan == plan).Select(o => $"{partner.Key}/{o.Code}").ToHashSet(StringComparer.Ordinal);
+                if (!unreadable.Contains(partner) && (d.RunLog.Header.Counts ?? []).Keys.Any(k => k.StartsWith(partner.Key + "/", StringComparison.Ordinal) && !offered.Contains(k))) outdated.Add(partner);
             }
         var otherwise = new List<(JsonElement?, string)>();
         foreach (var o in d.Otherwise ?? []) otherwise.Add((await s.ConditionAsync(o.When, d.Subject.Module, ct), o.Result));
         return new ResolvedPlan(PlanDeclarations.KeyOf(app.Key, d.Code), app, d, subject, await s.ConditionAsync(d.Subject.Where, d.Subject.Module, ct),
             threshold, lot, supply, outputs, otherwise, await RunLogAsync(s, d.RunLog, ct))
         {
-            Demand = demand, Uses = uses.Distinct().ToList(), Unreadable = unreadable,
+            Demand = demand, Uses = uses.Distinct().ToList(), Unreadable = unreadable, Outdated = outdated,
             Explode = d.Explode is null ? null : new PlanExplode(await StructureAsync(s, app, d.Explode.Structure, ct), await s.ConditionAsync(d.Explode.When, d.Subject.Module, ct)),
         };
     }
@@ -236,17 +242,65 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
     private static bool PartnersOpen(AppIntegrationDecl g, IReadOnlyList<App> appList) =>
         g.With.All(w => appList.FirstOrDefault(a => a.Key == w.Id) is { Status: AppStatus.Open });
 
-    private static async Task<PlanOutputDef> OutputAsync(Symbols s, AppPlanOutput o, string key, string subject, CancellationToken ct)
+    /// <summary>
+    /// 型別與目標在執行時再核對一次（D-116）：匯入時看得到的只有自己那一包，夥伴加的產出與夥伴的來源只有這裡兩邊都在。
+    /// 自己的和夥伴的受同一組檢查，不符就是失效的宣告，指名用到它的模組。
+    /// </summary>
+    private static class Shape
     {
-        async Task<List<PlanSetField>> SetAsync(IEnumerable<AppPlanSet> items)
+        private static IEnumerable<Field> FieldsOf(Module m) => m.Blocks.SelectMany(b => b.Fields);
+
+        public static void Is(bool ok, Module at)
+        {
+            if (!ok) throw new BrokenSymbol(at.NameI18n);
+        }
+
+        public static bool On(Field f, Module m) => FieldsOf(m).Any(x => x.Id == f.Id);
+        public static string? TargetOf(Field f) => f is { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } t } ? t.Key : null;
+        public static bool RefersTo(Field f, Module m) => TargetOf(f) == m.Key;
+        public static bool Numeric(Field f) => f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency || f.Type == FieldType.Formula && f.Config.ResultType == "number";
+        /// <summary>帶值兩邊同型別；參照還要指向同一個模組或實體。</summary>
+        public static bool Same(Field a, Field b) => a.Type == b.Type && (a.Type != FieldType.Reference || a.Config.RefTarget == b.Config.RefTarget);
+
+        /// <summary>來源記錄：全部需求都指向 <paramref name="to"/> 指的那個模組，不然 Id 會寫到別的模組去。</summary>
+        public static bool Origin(Field to, IReadOnlyList<PlanSource> demand) =>
+            TargetOf(to) is { } target && demand.SelectMany(d => d.Origins.Select(o => o.Field is null ? d.Header!.Key : TargetOf(o.Field))).All(k => k == target);
+    }
+
+    private static async Task<PlanOutputDef> OutputAsync(
+        Symbols s, AppPlanOutput o, string key, string subject, Module subjectModule, IReadOnlyList<PlanSource> demand, CancellationToken ct)
+    {
+        var target = await s.ModuleAsync(o.Target, ct);
+        var lines = o.Lines is null ? null : await s.ModuleAsync(o.Lines, ct);
+        Shape.Is(!o.Target.Contains('/') && ModuleRelations.ParentKeyOf(target) is null && (lines is null || ModuleRelations.ParentKeyOf(lines) == target.Key), target);
+        var unit = o.Unit is null ? null : await UnitAsync(s, o.Unit, subjectModule, ct);
+        async Task<List<PlanSetField>> SetAsync(IEnumerable<AppPlanSet> items, Module on)
         {
             var set = new List<PlanSetField>();
             foreach (var v in items)
-                if (await s.FieldOnAsync(v.To, v.Integration, ct) is { } to) set.Add(new PlanSetField(to, v.From, v.From.StartsWith('$') ? null : await s.FieldAsync(v.From, ct)));
+                if (await s.FieldOnAsync(v.To, v.Integration, ct) is { } to)
+                {
+                    var from = v.From.StartsWith('$') ? null : await s.FieldAsync(v.From, ct);
+                    Shape.Is(Shape.On(to, on) && v.From switch
+                    {
+                        PlanValues.Subject => Shape.RefersTo(to, subjectModule),
+                        PlanValues.Qty => to.Type is FieldType.Integer or FieldType.Decimal,
+                        PlanValues.Unit => unit is not null && Shape.RefersTo(to, unit.Units),
+                        PlanValues.Date => to.Type == FieldType.Date,
+                        PlanValues.Origin => Shape.Origin(to, demand),
+                        _ => from is not null && Shape.On(from, subjectModule) && Shape.Same(from, to),
+                    }, on);
+                    set.Add(new PlanSetField(to, v.From, from));
+                }
             return set;
         }
-        return new PlanOutputDef(key, o, await s.ModuleAsync(o.Target, ct), o.Lines is null ? null : await s.ModuleAsync(o.Lines, ct), await s.ConditionAsync(o.When, subject, ct),
-            await SetAsync(o.Set ?? []), await SetAsync(o.LineSet), o.Unit is null ? null : await UnitAsync(s, o.Unit, ct), o.OrderBy is null ? null : await s.FieldAsync(o.OrderBy, ct))
+        var (set, lineSet) = (await SetAsync(o.Set ?? [], target), lines is null ? [] : await SetAsync(o.LineSet ?? [], lines));
+        // 對象、數量、單位少一個就產不出單據；標了整合而被略過的也算少
+        foreach (var value in new[] { PlanValues.Subject, PlanValues.Qty }.Concat(unit is null ? [] : [PlanValues.Unit]))
+            Shape.Is((lines is null ? set : lineSet).Count(v => v.From == value) == 1, target);
+        var orderBy = o.OrderBy is null ? null : await s.FieldAsync(o.OrderBy, ct);
+        Shape.Is(orderBy is null || Shape.On(orderBy, subjectModule), target);
+        return new PlanOutputDef(key, o, target, lines, await s.ConditionAsync(o.When, subject, ct), set, lineSet, unit, orderBy)
         { StructureField = o.StructureField is null ? null : await s.FieldAsync(o.StructureField, ct) };
     }
 
@@ -258,7 +312,7 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         return await structures.FindAsync(code, header.Id, ct) is { } found && (decl.Scrap is null || found.Scrap is not null) ? found : throw new BrokenSymbol(header.NameI18n);
     }
 
-    private static async Task<PlanSource> SourceAsync(Symbols s, AppPlanSource x, CancellationToken ct)
+    private static async Task<PlanSource> SourceAsync(Symbols s, AppPlanSource x, Module subject, CancellationToken ct)
     {
         if (x.Balance is { } balance)
         {
@@ -269,13 +323,13 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         if (s.PartnerOf(x.Module!) is { } owner && !s.IsOpen(owner))
         {
             // 夥伴沒開：這一項不計；遮舊紀錄仍要知道是哪個模組，對不到才留空
-            try { return await DocumentsAsync(s, x, owner, ct); }
+            try { return await DocumentsAsync(s, x, owner, subject, ct); }
             catch (BrokenSymbol) { return new PlanSource(x, owner, null, null, null, null, null, null, new HashSet<long>()); }
         }
-        return await DocumentsAsync(s, x, s.PartnerOf(x.Module!), ct);
+        return await DocumentsAsync(s, x, s.PartnerOf(x.Module!), subject, ct);
     }
 
-    private static async Task<PlanSource> DocumentsAsync(Symbols s, AppPlanSource x, string? partner, CancellationToken ct)
+    private static async Task<PlanSource> DocumentsAsync(Symbols s, AppPlanSource x, string? partner, Module subject, CancellationToken ct)
     {
         var module = await s.ModuleAsync(x.Module!, ct);
         var parent = ModuleRelations.DetailFieldOf(module);
@@ -291,22 +345,32 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
             if (symbol == PlanParent.Self) return parent is null ? throw new BrokenSymbol(module.NameI18n) : new PlanRowField(null, true);
             var onHeader = symbol.StartsWith(PlanParent.Prefix, StringComparison.Ordinal);
             var field = await s.FieldOnAsync(onHeader ? $"{headerCode}.{symbol[PlanParent.Prefix.Length..]}" : symbol, integration, ct);
-            return field is null ? null : new PlanRowField(field, onHeader && parent is not null);
+            if (field is null) return null;
+            Shape.Is(Shape.On(field, onHeader ? header : module), module);
+            return new PlanRowField(field, onHeader && parent is not null);
         }
         var (dates, origins) = (new List<PlanRowField>(), new List<PlanRowField>());
         foreach (var d in x.Date ?? []) if (await RowFieldAsync(d, null) is { } f) dates.Add(f);
         foreach (var o in x.Origin ?? []) if (await RowFieldAsync(o.Field, o.Integration) is { } f) origins.Add(f);
-        return new PlanSource(x, partner, module, header, parent, await s.FieldAsync(x.Subject!, ct), await s.FieldAsync(x.Qty!, ct), holder[0], states) { Dates = dates, Origins = origins };
+        var (of, qty) = (await s.FieldAsync(x.Subject!, ct), await s.FieldAsync(x.Qty!, ct));
+        Shape.Is(Shape.On(of, module) && Shape.RefersTo(of, subject) && Shape.On(qty, module) && Shape.Numeric(qty)
+            && dates.All(d => d.Field!.Type == FieldType.Date) && origins.All(o => o.Field is null || Shape.TargetOf(o.Field) is not null), module);
+        return new PlanSource(x, partner, module, header, parent, of, qty, holder[0], states) { Dates = dates, Origins = origins };
     }
 
-    private static async Task<PlanUnit> UnitAsync(Symbols s, AppPlanUnit u, CancellationToken ct)
+    private static async Task<PlanUnit> UnitAsync(Symbols s, AppPlanUnit u, Module subject, CancellationToken ct)
     {
         var decimals = await s.FieldAsync(u.Decimals, ct);
-        return new PlanUnit(await s.FieldAsync(u.Field, ct), await s.FieldAsync(u.Fallback, ct),
+        var unit = new PlanUnit(await s.FieldAsync(u.Field, ct), await s.FieldAsync(u.Fallback, ct),
             await s.ModuleAsync(TemplateQualified.ModuleOf(u.Decimals)!, ct), decimals, await s.FieldAsync(u.Active, ct),
             await s.ModuleAsync(u.Ratio.Module, ct),
             await s.FieldAsync(u.Ratio.Match.Single(m => m.Eq == PlanValues.Subject).Field, ct), await s.FieldAsync(u.Ratio.Match.Single(m => m.Eq == PlanValues.Unit).Field, ct),
             await s.FieldAsync(u.Ratio.Value, ct), await s.FieldAsync(u.Ratio.Active, ct));
+        Shape.Is(new[] { unit.Field, unit.Fallback }.All(f => Shape.On(f, subject) && Shape.RefersTo(f, unit.Units)), subject);
+        Shape.Is(unit.Decimals.Type == FieldType.Integer && Shape.On(unit.Active, unit.Units) && unit.Active.Type == FieldType.Boolean, unit.Units);
+        Shape.Is(new[] { unit.RatioSubject, unit.RatioUnit, unit.Ratio, unit.RatioActive }.All(f => Shape.On(f, unit.Ratios)) && Shape.RefersTo(unit.RatioSubject, subject)
+            && Shape.RefersTo(unit.RatioUnit, unit.Units) && Shape.Numeric(unit.Ratio) && unit.RatioActive.Type == FieldType.Boolean, unit.Ratios);
+        return unit;
     }
 
     private static async Task<PlanRunLog> RunLogAsync(Symbols s, AppPlanRunLog log, CancellationToken ct)

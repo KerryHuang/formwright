@@ -69,7 +69,7 @@ public class PlanFieldGuard(IAppRepository apps, IModuleRepository modules)
                     var (fields, options) = (new List<string?>(), new List<string>());
                     OutputSymbols(o, fields);
                     // 條件裡的欄位在計畫的對象上，寫法已帶模組；只補選項要的模組
-                    var subject = o.LineSet.Concat(o.Set ?? []).FirstOrDefault(s => s.From.Contains('.') && !s.From.StartsWith('$')) is { } any ? TemplateQualified.ModuleOf(any.From) : null;
+                    var subject = (o.LineSet ?? []).Concat(o.Set ?? []).FirstOrDefault(s => s.From.Contains('.') && !s.From.StartsWith('$')) is { } any ? TemplateQualified.ModuleOf(any.From) : null;
                     if (o.When is { } when) ConditionSymbols(when, subject ?? "", fields, options);
                     long? Module(string? code) => app.Modules.FirstOrDefault(m => m.Code == code)?.ModuleId;
                     result.Add(new PlanReference($"{app.Key}/{g.Code}.{o.Code}", g.Name, await Ids(fields.OfType<string>(), b => b.Fields), new HashSet<long>(),
@@ -168,7 +168,7 @@ public class PlanFieldGuard(IAppRepository apps, IModuleRepository modules)
 
     private static void OutputSymbols(AppPlanOutput o, List<string?> fields)
     {
-        fields.AddRange((o.Set ?? []).Concat(o.LineSet).SelectMany(s => new[] { s.To, s.From.StartsWith('$') ? null : s.From }));
+        fields.AddRange((o.Set ?? []).Concat(o.LineSet ?? []).SelectMany(s => new[] { s.To, s.From.StartsWith('$') ? null : s.From }));
         fields.AddRange([o.OrderBy, o.StructureField]);
         if (o.Unit is { } u) fields.AddRange([u.Field, u.Fallback, u.Decimals, u.Active, u.Ratio.Value, u.Ratio.Active, .. u.Ratio.Match.Select(m => m.Field)]);
     }
