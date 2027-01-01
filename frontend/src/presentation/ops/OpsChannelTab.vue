@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSaveSmtpChannel, useSmtpChannel, useTestSmtpChannel } from 'src/application/dynamic/queries/ops-queries';
 import { formatTime, mailTestError } from 'src/domain/ops/ops-format';
 import { enabledLocales, nativeName } from 'src/i18n/locale-settings';
 import { joinList } from 'src/i18n/translate';
+import { useServerDraft } from './use-server-draft';
+import type { SmtpChannel } from 'src/domain/ops/ops-types';
 import type { ApiError } from 'src/services/api/http';
 
 // 告警通道分頁（維運設計 §17.3 第 4 項；使用者裁決 2026-11-19 帳號信與告警信共用 SMTP 連線）：
@@ -18,11 +20,16 @@ const channel = useSmtpChannel();
 const c = computed(() => channel.data.value);
 const readonly = computed(() => !c.value?.editable);
 
-const draft = ref({ enabled: false, toAddresses: [] as string[], mailLocale: null as string | null });
-watch(c, (v) => {
-  if (!v) return;
-  draft.value = { enabled: v.enabled, toAddresses: [...v.toAddresses], mailLocale: v.mailLocale.isFactory ? null : v.mailLocale.value };
-}, { immediate: true });
+const settingsOf = (v: SmtpChannel) => ({ enabled: v.enabled, toAddresses: [...v.toAddresses], mailLocale: v.mailLocale.isFactory ? null : v.mailLocale.value });
+const { draft, conflict, saving, load, save: saveDraft } = useServerDraft(
+  () => c.value && settingsOf(c.value),
+  async () => {
+    const r = await channel.refetch();
+    if (r.isError) throw r.error;
+    return settingsOf(r.data!);
+  },
+  { enabled: false, toAddresses: [] as string[], mailLocale: null as string | null },
+);
 
 // 只列啟用語系；已存的語言之後被停用時仍列出並標「已停用」，只能維持、不能新選（照常寄）
 const savedLocale = computed(() => (c.value && !c.value.mailLocale.isFactory ? c.value.mailLocale.value : null));
@@ -39,18 +46,24 @@ const localeOptions = computed(() => {
 const errors = ref<Record<string, string[]>>({});
 const err = (k: string) => (errors.value[k] ?? []).join('；');
 const save = useSaveSmtpChannel();
-function submit() {
+async function submit() {
   errors.value = {};
-  // 信件語言沒改就不送（省略＝不變）：已存的語言即使已停用也不會被後端擋
-  const changed = draft.value.mailLocale !== savedLocale.value;
-  save.mutate({ enabled: draft.value.enabled, toAddresses: draft.value.toAddresses, ...(changed && { mailLocale: draft.value.mailLocale }) }, {
-    onSuccess: () => $q.notify({ type: 'positive', message: t('ops.saved') }),
-    onError: (e) => {
-      const x = e as unknown as ApiError;
-      errors.value = x.errors ?? {};
-      if (!x.errors) notifyError(x, t('ops.saveFailed'));
-    },
-  });
+  try {
+    const sent = await saveDraft(() => {
+      // 信件語言沒改就不送（省略＝不變）：已存的語言即使已停用也不會被後端擋
+      const changed = draft.value.mailLocale !== savedLocale.value;
+      return save.mutateAsync({ enabled: draft.value.enabled, toAddresses: draft.value.toAddresses, ...(changed && { mailLocale: draft.value.mailLocale }) });
+    });
+    if (sent) $q.notify({ type: 'positive', message: t('ops.saved') });
+  } catch (e) {
+    const x = e as ApiError;
+    errors.value = x.errors ?? {};
+    if (!x.errors) notifyError(x, t('ops.saveFailed'));
+  }
+}
+function useLatest() {
+  errors.value = {};
+  load();
 }
 
 const test = useTestSmtpChannel();
@@ -64,7 +77,7 @@ function sendTest() {
 </script>
 
 <template>
-  <div v-if="channel.isError.value" class="text-negative">{{ t('ops.loadFailed') }}</div>
+  <div v-if="channel.isError.value && !c" class="text-negative">{{ t('ops.loadFailed') }}</div>
   <div v-else-if="!c" class="text-muted">{{ t('designer.loading') }}</div>
   <div v-else class="column no-wrap q-gutter-y-md channel-tab">
     <q-banner v-if="readonly" dense class="bg-info-soft" data-testid="channel-readonly">{{ t('ops.channel.demoReadonly') }}</q-banner>
@@ -75,6 +88,13 @@ function sendTest() {
       </template>
     </q-banner>
     <div v-else-if="!c.enabled" class="text-muted" data-testid="channel-off">{{ t('ops.channel.off') }}</div>
+
+    <q-banner v-if="conflict" dense rounded class="bg-warning-soft" role="alert" data-testid="channel-conflict">
+      {{ t('ops.draftConflict') }}
+      <template #action>
+        <q-btn flat dense no-caps color="primary" :label="t('ops.mail.useLatest')" :disable="saving" data-testid="channel-use-latest" @click="useLatest" />
+      </template>
+    </q-banner>
 
     <q-toggle v-model="draft.enabled" :label="t('ops.channel.enabled')" :disable="readonly" data-testid="channel-enabled" />
     <q-select
@@ -87,7 +107,7 @@ function sendTest() {
       :readonly="readonly" :error="!!err('mailLocale')" :error-message="err('mailLocale')" data-testid="channel-locale"
     />
     <div class="row q-gutter-sm">
-      <q-btn color="primary" no-caps :label="t('ops.save')" :disable="readonly" :loading="save.isPending.value" data-testid="channel-save" @click="submit" />
+      <q-btn color="primary" no-caps :label="t('ops.save')" :disable="readonly" :loading="saving" data-testid="channel-save" @click="submit" />
       <q-btn
         outline color="primary" no-caps :label="t('ops.mail.sendTest')" :disable="readonly || !c.mailConfigured" :loading="test.isPending.value"
         data-testid="channel-test" @click="sendTest"

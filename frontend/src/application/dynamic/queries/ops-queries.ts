@@ -16,6 +16,12 @@ export const useOpsOverview = () =>
 export const useHealthChecks = (enabled: MaybeRefOrGetter<boolean> = true) =>
   useQuery({ queryKey: ['ops-health-checks'], queryFn: dynamicApi.getHealthChecks, enabled: computed(() => toValue(enabled)) });
 
+/** 存檔前拿最新的設定比對（#606）；走同一個快取，清單跟著更新。 */
+export function useFetchHealthChecks() {
+  const qc = useQueryClient();
+  return () => qc.fetchQuery({ queryKey: ['ops-health-checks'], queryFn: dynamicApi.getHealthChecks, staleTime: 0 });
+}
+
 /** 趨勢：最近 N 小時；筆數上限用伺服器的預設（前端不留上限常數）。 */
 export function useHealthResults(code: MaybeRefOrGetter<string>, hours: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean>) {
   return useQuery({

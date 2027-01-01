@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useHealthResults, useRunHealthCheck, useUpdateHealthCheck } from 'src/application/dynamic/queries/ops-queries';
+import { useFetchHealthChecks, useHealthResults, useRunHealthCheck, useUpdateHealthCheck } from 'src/application/dynamic/queries/ops-queries';
 import { checkName, formatHealthValue, formatTime, labelOr, statusLook, thresholdHint } from 'src/domain/ops/ops-format';
 import type { HealthCheckConfig, HealthCheckUpdate, Setting } from 'src/domain/ops/ops-types';
 import type { ApiError } from 'src/services/api/http';
 import HealthTrendChart from './HealthTrendChart.vue';
+import { useServerDraft } from './use-server-draft';
 
 // 一個健康檢查一張卡（維運設計 §17.3 第 3 項）：狀態、數值、上次與下次時間、立即檢查；展開看趨勢與設定。
 // 設定顯示出廠值與允許範圍，留空＝出廠值（送 null）；範圍與出廠值都從 API 取，前端不留門檻常數（鐵則 2）。
@@ -43,34 +44,46 @@ const points = computed(() => (results.data.value?.items ?? []).map((p) => ({ ti
 
 // 設定草稿：數字欄用字串保留使用者正在打的內容，空白＝出廠值。
 // 「啟用」另記是否跟隨出廠值：載入時照 API 的 isFactory；動了開關就是明確值，按「改回出廠值」才跟隨（審查修正 5，§17.15 偏離 9）
-const draft = ref({ enabled: true, enabledFactory: true, interval: '', warn: '', critical: '' });
 const fromSetting = (x?: Setting<number>) => (x && !x.isFactory ? String(x.value) : '');
-function reset() {
-  draft.value = {
-    enabled: props.check.enabled.value, enabledFactory: props.check.enabled.isFactory, interval: fromSetting(props.check.intervalMinutes), warn: fromSetting(props.check.warn),
-    critical: fromSetting(props.check.critical),
-  };
-}
-watch(() => props.check, reset, { immediate: true });
+const settingsOf = (c: HealthCheckConfig) => ({
+  enabled: c.enabled.value, enabledFactory: c.enabled.isFactory, interval: fromSetting(c.intervalMinutes), warn: fromSetting(c.warn), critical: fromSetting(c.critical),
+});
+const fetchChecks = useFetchHealthChecks();
+const { draft, conflict, saving, load, save: saveDraft } = useServerDraft(
+  () => settingsOf(props.check),
+  async () => {
+    const found = (await fetchChecks()).find((c) => c.code === props.check.code);
+    if (!found) throw new Error(t('ops.saveFailed'));
+    return settingsOf(found);
+  },
+  settingsOf(props.check),
+);
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 const invalid = computed(() => [draft.value.interval, draft.value.warn, draft.value.critical].some((v) => v.trim() !== '' && !Number.isInteger(Number(v))));
 const errors = ref<Record<string, string[]>>({});
 const update = useUpdateHealthCheck();
-function save() {
-  const body: HealthCheckUpdate = { intervalMinutes: num(draft.value.interval) };
-  // 跟隨出廠值送 null（日後出廠值改了跟著變），否則送明確值——即使和出廠值相同也保留這個意圖
-  if (props.check.canDisable) body.enabled = draft.value.enabledFactory ? null : draft.value.enabled;
-  if (props.check.warn) body.warn = num(draft.value.warn);
-  if (props.check.critical) body.critical = num(draft.value.critical);
+async function save() {
   errors.value = {};
-  update.mutate({ code: props.check.code, body }, {
-    onSuccess: () => $q.notify({ type: 'positive', message: t('ops.saved') }),
-    onError: (e) => {
-      const err = e as unknown as ApiError;
-      errors.value = err.errors ?? {};
-      if (!err.errors) notifyError(err, t('ops.saveFailed'));
-    },
-  });
+  try {
+    const sent = await saveDraft(() => {
+      const body: HealthCheckUpdate = { intervalMinutes: num(draft.value.interval) };
+      // 跟隨出廠值送 null（日後出廠值改了跟著變），否則送明確值——即使和出廠值相同也保留這個意圖
+      if (props.check.canDisable) body.enabled = draft.value.enabledFactory ? null : draft.value.enabled;
+      if (props.check.warn) body.warn = num(draft.value.warn);
+      if (props.check.critical) body.critical = num(draft.value.critical);
+      return update.mutateAsync({ code: props.check.code, body });
+    });
+    if (sent) $q.notify({ type: 'positive', message: t('ops.saved') });
+  } catch (e) {
+    const x = e as ApiError;
+    errors.value = x.errors ?? {};
+    if (!x.errors) notifyError(x, t('ops.saveFailed'));
+  }
+}
+/** 取消、改用最新內容：丟掉草稿。 */
+function reset() {
+  errors.value = {};
+  load();
 }
 const err = (k: string) => (errors.value[k] ?? []).join('；');
 function setEnabled(v: boolean) {
@@ -168,8 +181,14 @@ const intervalHint = computed(() => {
           :error-message="err('critical')" :data-testid="`health-critical-${check.code}`"
         />
         <div class="text-caption text-muted">{{ t('ops.health.blankIsFactory') }}</div>
+        <q-banner v-if="conflict" dense rounded class="bg-warning-soft" role="alert" :data-testid="`health-conflict-${check.code}`">
+          {{ t('ops.draftConflict') }}
+          <template #action>
+            <q-btn flat dense no-caps color="primary" :label="t('ops.mail.useLatest')" :disable="saving" :data-testid="`health-use-latest-${check.code}`" @click="reset" />
+          </template>
+        </q-banner>
         <div class="row q-gutter-sm">
-          <q-btn color="primary" dense no-caps :label="t('ops.save')" :disable="invalid" :loading="update.isPending.value" :data-testid="`health-save-${check.code}`" @click="save" />
+          <q-btn color="primary" dense no-caps :label="t('ops.save')" :disable="invalid" :loading="saving" :data-testid="`health-save-${check.code}`" @click="save" />
           <q-btn flat dense no-caps :label="t('ops.cancel')" @click="reset" />
         </div>
       </div>

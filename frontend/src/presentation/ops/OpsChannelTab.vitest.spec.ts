@@ -37,7 +37,8 @@ describe('OpsChannelTab 儲存失敗', () => {
     enabled.vm.$emit('update:modelValue', false);
     await w.get('[data-testid="channel-save"]').trigger('click');
     await flushPromises();
-    expect(get).not.toHaveBeenCalled();
+    // 只有存檔前的比對抓過一次；失敗後不再重抓
+    expect(get).toHaveBeenCalledTimes(1);
     expect(w.findAllComponents({ name: 'QToggle' })[0]!.props('modelValue')).toBe(false);
     expect(w.text()).toContain('格式不正確');
   });
@@ -77,5 +78,71 @@ describe('OpsChannelTab 信件語言', () => {
     await flushPromises();
     expect(save).toHaveBeenCalledOnce();
     expect(save.mock.calls[0]![0]).not.toHaveProperty('mailLocale');
+  });
+});
+
+describe('OpsChannelTab 資料重抓與草稿 (#606)', () => {
+  const base = () => channel('en-US', true);
+  const toggle = (w: Awaited<ReturnType<typeof mountTab>>) => w.findAllComponents({ name: 'QToggle' })[0]!;
+  const turnOff = async (w: Awaited<ReturnType<typeof mountTab>>) => { toggle(w).vm.$emit('update:modelValue', false); await flushPromises(); };
+  const press = async (w: Awaited<ReturnType<typeof mountTab>>, id: string) => { await w.get(`[data-testid="${id}"]`).trigger('click'); await flushPromises(); };
+  const serve = (c: object) => vi.mocked(dynamicApi.getSmtpChannel).mockResolvedValue(c as never);
+  const conflict = (w: Awaited<ReturnType<typeof mountTab>>) => w.find('[data-testid="channel-conflict"]');
+
+  it.each([['成功', true], ['失敗', false]])('寄測試信%s後重抓：沒存的草稿留著，最近狀態更新', async (_, ok) => {
+    const w = await mountTab(base());
+    const test = vi.spyOn(dynamicApi, 'testSmtpChannel');
+    if (ok) test.mockResolvedValue({ sentTo: ['a@test.invalid'] }); else test.mockRejectedValue({ status: 422, code: 'smtpTestFailed' });
+    await turnOff(w);
+    serve({ ...base(), consecutiveFailures: 7 });
+    await press(w, 'channel-test');
+    expect(w.get('[data-testid="channel-status"]').text()).toContain('7');
+    expect(toggle(w).props('modelValue')).toBe(false);
+    expect(conflict(w).exists()).toBe(false);
+  });
+
+  it('存檔成功後換成伺服器的新資料（含整理過的地址），之後別處的修改照常帶進來', async () => {
+    const w = await mountTab(base());
+    const save = vi.spyOn(dynamicApi, 'saveSmtpChannel').mockImplementation(async () => { serve({ ...base(), enabled: false, toAddresses: ['b@test.invalid'] }); return undefined as never; });
+    await turnOff(w);
+    await press(w, 'channel-save');
+    expect(save).toHaveBeenCalledOnce();
+    expect(w.findAllComponents({ name: 'QSelect' })[0]!.props('modelValue')).toEqual(['b@test.invalid']);
+    expect(conflict(w).exists()).toBe(false);
+  });
+
+  it('別人先改過：按儲存不送出，草稿留著並提示；再按一次才覆寫', async () => {
+    const w = await mountTab(base());
+    const save = vi.spyOn(dynamicApi, 'saveSmtpChannel').mockResolvedValue(undefined as never);
+    await turnOff(w);
+    serve({ ...base(), toAddresses: ['other@test.invalid'] });
+    await press(w, 'channel-save');
+    expect(save).not.toHaveBeenCalled();
+    expect(conflict(w).exists()).toBe(true);
+    expect(toggle(w).props('modelValue')).toBe(false);
+    await press(w, 'channel-save');
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]![0]).toMatchObject({ enabled: false, toAddresses: ['a@test.invalid'] });
+  });
+
+  it('別人先改過：可以改用最新內容', async () => {
+    const w = await mountTab(base());
+    await turnOff(w);
+    serve({ ...base(), toAddresses: ['other@test.invalid'] });
+    await press(w, 'channel-save');
+    await press(w, 'channel-use-latest');
+    expect(toggle(w).props('modelValue')).toBe(true);
+    expect(w.findAllComponents({ name: 'QSelect' })[0]!.props('modelValue')).toEqual(['other@test.invalid']);
+    expect(conflict(w).exists()).toBe(false);
+  });
+
+  it('存檔前確認不了最新內容：不送出，草稿留著', async () => {
+    const w = await mountTab(base());
+    const save = vi.spyOn(dynamicApi, 'saveSmtpChannel').mockResolvedValue(undefined as never);
+    await turnOff(w);
+    vi.mocked(dynamicApi.getSmtpChannel).mockRejectedValue({ status: 500, message: '系統忙線' });
+    await press(w, 'channel-save');
+    expect(save).not.toHaveBeenCalled();
+    expect(toggle(w).props('modelValue')).toBe(false);
   });
 });

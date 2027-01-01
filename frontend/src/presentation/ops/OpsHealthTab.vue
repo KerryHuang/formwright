@@ -12,7 +12,8 @@ const shown = computed(() => (checks.data.value ?? []).filter((c) => c.applicabl
 </script>
 
 <template>
-  <div v-if="checks.isError.value" class="text-negative">{{ t('ops.loadFailed') }}</div>
+  <!-- 重抓失敗時手上有舊資料就照列：整區換成錯誤訊息會把填到一半的設定丟掉 -->
+  <div v-if="checks.isError.value && !checks.data.value" class="text-negative">{{ t('ops.loadFailed') }}</div>
   <div v-else-if="!checks.data.value" class="text-muted">{{ t('designer.loading') }}</div>
   <div v-else class="row q-col-gutter-sm" data-testid="health-cards">
     <div v-for="c in shown" :key="c.code" class="col-12 col-md-6 col-xl-4">
