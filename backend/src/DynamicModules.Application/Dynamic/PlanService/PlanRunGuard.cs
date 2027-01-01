@@ -123,14 +123,17 @@ public class PlanBaselineStage(PlanRunState state, IPlanRepository plans, IRecor
         foreach (var p in state.Pending)
         {
             // 建單途中的事件會刪掉重建明細：歷程連已刪除的列一起算，清單只留目前的
-            var (details, all) = (new HashSet<long>(), new HashSet<long>());
+            var (details, all) = (new Dictionary<long, Record>(), new HashSet<long>());
             await PlanDetails.CollectAsync(p.Target, [p.RecordId], modules, records, details, all, ct);
             var history = await plans.MaxHistoryIdsAsync([p.RecordId, .. all], ct);
+            // 建單途中蓋的修改章不是人改的：清掉，之後再出現就是有人碰過（D-115）
+            var root = await records.GetAsync(p.RecordId, ct);
+            foreach (var r in details.Values.Append(root).OfType<Record>()) (r.ModifiedUserId, r.ModifiedTime) = (null, null);
             outputs.Add(new PlanOutput
             {
                 PlanKey = p.PlanKey, RunRecordId = p.RunRecordId, OutputModuleId = p.Target.Id, OutputRecordId = p.RecordId,
-                Title = (await records.GetAsync(p.RecordId, ct))?.Title ?? "", RunLineIdsJson = JsonSerializer.Serialize(p.RunLineIds),
-                DetailIdsJson = JsonSerializer.Serialize(details.Order()), MaxHistoryId = history.Count == 0 ? 0 : history.Values.Max(),
+                Title = root?.Title ?? "", RunLineIdsJson = JsonSerializer.Serialize(p.RunLineIds),
+                DetailIdsJson = JsonSerializer.Serialize(details.Keys.Order()), MaxHistoryId = history.Count == 0 ? 0 : history.Values.Max(),
             });
         }
         state.Pending.Clear();
