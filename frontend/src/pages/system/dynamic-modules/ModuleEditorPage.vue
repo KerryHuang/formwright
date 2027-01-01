@@ -344,7 +344,7 @@ async function reloadAfterTimeout(key: string, left: { name: string } | null, af
   if (alive && key === moduleKey.value) afterReload?.();
 }
 // The menu shows the icon, so module updates also refresh it.
-const updateModule = useDesignerMutation((v: { key: string; sent: Promise<boolean> }) => v.sent, (v) => v.key, ['menu']);
+const updateModule = useDesignerMutation((v: { key: string; sent: Promise<void> }) => v.sent, (v) => v.key, ['menu']);
 // 成功與失敗接在存檔本身上，不用 mutate 的回呼：緊接著下一次存檔時它會被略過；mutation 只負責成功後的查詢失效
 function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?: () => void, afterTimeoutReload?: () => void) {
   const save: ModuleSave = { key: moduleKey.value, patch, userId: identity.userId, done: false };
@@ -365,7 +365,9 @@ function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?:
     if (place === 'here') onError(e);
     else if (!timeout) leftFailed(label, e);
   }).finally(trip.stop);
-  updateModule.mutateAsync({ key: save.key, sent }).catch(() => {});
+  // 沒送出的（登入已結束）不算成功，這次登入的查詢不用重抓
+  const applied = sent.then((ok) => { if (!ok) throw new Error('not sent'); });
+  updateModule.mutateAsync({ key: save.key, sent: applied }).catch(() => {});
 }
 /**
  * 有自己輸入草稿的設定（分區、標題樣板）。正在輸入、還沒離開欄位送出的草稿，重抓不蓋掉；其餘跟著伺服器值。

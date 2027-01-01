@@ -1197,6 +1197,31 @@ describe('ModuleEditorPage', () => {
       again.unmount();
     });
 
+    // 前一筆 401 會清掉「目前的登入」是 http 層的事（另開票），這裡只看排隊中的存檔
+    it('第二輪建議 2：登出再登入後被略過的存檔，不重抓這次登入的查詢', async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      api.getModules.mockResolvedValue([]);
+      const old = await mountPage(detail, true, true, true, '/m/m', { client });
+      const slow = deferred<never>();
+      api.patchModule.mockReturnValueOnce(slow.promise);
+      old.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
+      await flushPromises();
+      await type(zh(old), '上一次登入排隊中');
+      old.unmount();
+      const before = useIdentityStore(lastPinia);
+      before.clear();
+      before.setSession('amy');
+      const again = await mountPage(detail, true, true, true, '/m/m', { client });
+      for (const key of ['schema', 'views', 'menu', 'modules']) client.setQueryData([key, ...(key === 'views' ? ['m'] : [])], []);
+      api.getModule.mockClear();
+      slow.reject({ status: 500 }); // 送出去的那筆沒成功，沒有東西要重抓
+      await flushPromises();
+      expect(bodies()).toHaveLength(1);
+      expect(api.getModule).not.toHaveBeenCalled();
+      for (const key of [['module', 'm'], ['schema'], ['views', 'm'], ['menu'], ['modules']]) expect(client.getQueryState(key)?.isInvalidated, key[0]).toBe(false);
+      again.unmount();
+    });
+
     it('離頁後改名才失敗：欄位已經不在，改用通知講出原因', async () => {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();
@@ -1733,6 +1758,33 @@ describe('ModuleEditorPage 送出後立刻離開 (#612)', () => {
       expect(api.getTemplateExportWarnings).toHaveBeenCalledTimes(times);
       click.mockRestore();
       if (!unmount) w.unmount();
+    }
+  });
+
+  it.each([
+    ['登出', ''], ['登出後同一個帳號重新登入', 'same'], ['換帳號', 'bob'],
+  ] as const)('#623：檔案已經下載、補繁中清單還在查的時候%s：清單有沒有取到都不顯示', async (_, next) => {
+    for (const ok of [true, false]) {
+      vi.clearAllMocks();
+      document.body.innerHTML = '';
+      const list = defer(api.getTemplateExportWarnings);
+      const { w, done } = await exportThenLeave();
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      done.resolve(FILE);
+      await flushPromises();
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(api.getTemplateExportWarnings).toHaveBeenCalledTimes(1);
+      const identity = useIdentityStore(lastPinia);
+      const user = identity.userId;
+      identity.clear();
+      if (next) identity.setSession(next === 'same' ? user : next);
+      if (ok) list.resolve({ warnings: ['a'], nameFills: [{ kind: 'Field', names: ['模組 / Ghi chú'] }], otherWarnings: [] });
+      else list.reject(new Error('伺服器忙線'));
+      await flushPromises();
+      expect(notified).not.toHaveBeenCalled();
+      expect(document.body.querySelector('[data-testid="export-fill-dialog"]')).toBeNull();
+      click.mockRestore();
+      w.unmount();
     }
   });
 
