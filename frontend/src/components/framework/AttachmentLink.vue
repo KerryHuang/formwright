@@ -3,20 +3,23 @@ import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { saveBlob } from 'src/services/file/save-blob';
+import { useSameSession } from 'src/stores/session-notices';
 
 // A button, not a link: there is no address to open in a new tab, the file comes from an authorised request.
 const props = defineProps<{ name: string; load: () => Promise<Blob> }>();
 const { t } = useI18n();
 const notifyError = useNotifyError();
+const sameSession = useSameSession();
 const busy = ref(false);
 
 async function download() {
   if (busy.value) return;
   busy.value = true;
   try {
-    saveBlob(await props.load(), props.name);
+    const blob = await props.load();
+    if (sameSession()) saveBlob(blob, props.name); // 上一次登入取得的檔案不下載（#628）；同一次登入內離開頁面照樣下載
   } catch (e) {
-    notifyError(e, t('attachment.failed'));
+    if (sameSession()) notifyError(e, t('attachment.failed'));
   } finally {
     busy.value = false;
   }

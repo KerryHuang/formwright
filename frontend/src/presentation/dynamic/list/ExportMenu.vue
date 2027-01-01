@@ -7,17 +7,20 @@ import { notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi, type ExportQuery } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { saveBlob } from 'src/services/file/save-blob';
+import { useSameSession } from 'src/stores/session-notices';
 
 const props = defineProps<{ schema: ModuleSchema; query: ExportQuery }>();
 const { t, locale } = useI18n();
+const sameSession = useSameSession();
 const busy = ref(false);
 
 async function download(format: 'csv' | 'xlsx') {
   busy.value = true;
   try {
     const { blob, fileName } = await dynamicApi.exportRecords(props.schema.key, format, props.query, locale.value);
-    saveBlob(blob, fileName);
+    if (sameSession()) saveBlob(blob, fileName); // 上一次登入取得的檔案不下載（#628）；同一次登入內離開頁面照樣下載
   } catch (e) {
+    if (!sameSession()) return;
     const err = e as ApiError;
     if (isForbidden(err)) Notify.create({ type: 'negative', message: t('dynamic.forbidden') });
     else notifyApiError(Notify.create, err, [], t('dynamic.loadFailed'));

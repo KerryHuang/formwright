@@ -11,6 +11,7 @@ import { NO_RUN_FILTER, type ReportFilter, type ReportRunFilter, type StatementD
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { saveBlob } from 'src/services/file/save-blob';
+import { useSameSession } from 'src/stores/session-notices';
 import TaskDialog from 'src/presentation/dynamic/tasks/TaskDialog.vue';
 import DrillDialog from 'src/presentation/reports/DrillDialog.vue';
 import ReportFilterBar from 'src/presentation/reports/ReportFilterBar.vue';
@@ -67,6 +68,7 @@ function setOpenTask(v: number | null) {
 }
 const shareOpen = ref(false);
 
+const sameSession = useSameSession();
 const exporting = ref(false);
 const exportError = ref('');
 async function exportXlsx() {
@@ -74,7 +76,7 @@ async function exportXlsx() {
   exportError.value = '';
   try {
     const { blob, fileName } = await dynamicApi.exportReport(id.value, locale.value, runFilter.value);
-    saveBlob(blob, fileName);
+    if (sameSession()) saveBlob(blob, fileName); // 上一次登入取得的檔案不下載（#628）；同一次登入內離開頁面照樣下載
   } catch (e) {
     exportError.value = isForbidden(e) ? t('reports.exportForbidden') : t('reports.exportFailed');
   } finally {

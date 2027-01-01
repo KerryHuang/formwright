@@ -10,6 +10,7 @@ import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { saveBlob } from 'src/services/file/save-blob';
+import { useSameSession } from 'src/stores/session-notices';
 
 // 匯出翻譯樣板（語系包設計 §7.1；i4d2）：target 是已安裝語系時固定顯示；null 是「新語系樣板」，要自己填代碼與自稱。
 // 驗證全在後端；這裡只擋一定會被擋的（範圍都不勾、代碼空白）。樣板大於語系包大小上限時照樣下載，只提示（Q8）。
@@ -18,6 +19,7 @@ const props = defineProps<{ modelValue: boolean; target: LocaleAdminEntry | null
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
+const sameSession = useSameSession();
 
 const scopeUi = ref(true);
 const scopeServer = ref(true);
@@ -104,7 +106,7 @@ async function doDownload() {
   busy.value = true; error.value = null; tooLarge.value = null;
   try {
     const { blob, fileName } = await dynamicApi.exportLocaleTemplate(targetCode.value, options);
-    if (gen !== generation) return;
+    if (gen !== generation || !sameSession()) return; // 上一次登入取得的檔案不下載（#628）；同一次登入內離開頁面照樣下載
     saveBlob(blob, fileName);
     if (blob.size > props.packMaxBytes) {
       tooLarge.value = { size: formatMegabytes(blob.size, locale.value), max: formatMegabytes(props.packMaxBytes, locale.value) };
