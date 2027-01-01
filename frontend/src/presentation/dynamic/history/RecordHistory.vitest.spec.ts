@@ -115,6 +115,12 @@ describe('RecordHistory', () => {
     expect(w.find('[data-testid="history-cause"]').text()).toBe('依組織異動更新');
   });
 
+  it('T-IM06b 匯入寫入的歷程，來由寫「經匯入」', async () => {
+    api.recordHistory.mockResolvedValue(paged([entry({ id: 1, cause: 'import' })]));
+    const { w } = await mountHistory();
+    expect(w.find('[data-testid="history-cause"]').text()).toBe('經匯入');
+  });
+
   it('shows create and delete as sentences, not as field rows', async () => {
     api.recordHistory.mockResolvedValue(paged([
       entry({ id: 2, operation: 'delete', fieldKey: undefined, fieldLabel: undefined, oldText: undefined, newText: undefined }),

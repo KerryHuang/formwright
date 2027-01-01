@@ -42,8 +42,9 @@ function reset() {
 }
 watch(() => props.modelValue, (open) => { if (open) reset(); });
 
+// 某一列沒有權限時後端的訊息帶行號，要顯示出來
 const messageOf = (e: ApiError) =>
-  isForbidden(e) ? t('dynamic.forbidden') : errorFor(e, 'file') ?? e.message ?? t('dynamic.loadFailed');
+  isForbidden(e) ? e.message ?? t('dynamic.forbidden') : errorFor(e, 'file') ?? e.message ?? t('dynamic.loadFailed');
 
 async function onFile(f: File | null) {
   reset();
@@ -122,7 +123,7 @@ function confirm() {
 
 <template>
   <q-dialog :model-value="modelValue" @update:model-value="(v) => emit('update:modelValue', v)">
-    <q-card style="min-width: 36rem; max-width: 90vw">
+    <q-card style="width: 36rem; max-width: 95vw">
       <q-card-section class="text-h6">{{ t('dynamic.import.title') }}</q-card-section>
       <q-card-section class="q-gutter-sm">
         <q-file
@@ -137,6 +138,9 @@ function confirm() {
             :rows-per-page-options="[0]" :no-data-label="t('dynamic.noData')" data-testid="import-columns"
           />
           <div data-testid="import-summary">{{ t('dynamic.import.summary', { total: preview.total, valid: preview.valid }) }}</div>
+          <q-banner v-if="preview.triggersEvents" dense rounded class="bg-warning text-dark" data-testid="import-triggers-events">
+            {{ t('dynamic.import.triggersEvents') }}
+          </q-banner>
           <template v-if="hasErrors">
             <q-table
               flat bordered dense hide-pagination row-key="id" :rows="errorRows" :columns="errorCols"

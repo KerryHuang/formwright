@@ -237,7 +237,7 @@ describe('警告確認（s2g4 C-07）', () => {
     expect(res.data).toEqual({ ok: true });
     expect(seen).toEqual([null, 'chk', 'chk,allocation:inv-reserve']);
     expect(confirm).toHaveBeenCalledTimes(2);
-    expect(confirm).toHaveBeenCalledWith('會用掉其他單據已佔用的量');
+    expect(confirm).toHaveBeenCalledWith('會用掉其他單據已佔用的量', undefined);
   });
 
   it('不確認就照一般 409 交回呼叫端，不重送', async () => {
@@ -246,6 +246,16 @@ describe('警告確認（s2g4 C-07）', () => {
 
     await expect(http.put('/records/1', {})).rejects.toMatchObject({ status: 409, code: 'AllocationGuardWarning' });
     expect(seen).toEqual([null]);
+  });
+
+  it('T-IM02c 匯入的警告把命中的列一起交給確認框', async () => {
+    const confirm = vi.fn(async () => false);
+    setWarningConfirm(confirm);
+    const warningRows = [{ line: 3, message: '超過建議量' }, { line: 5, message: '超過建議量' }];
+    http.defaults.adapter = async (config) => Promise.reject({ config, response: { status: 409, data: { message: '超過建議量，確定要照做嗎？', code: 'CheckWarning', params: { warnings: 'chk', warningRows } } } });
+
+    await expect(http.post('/modules/m/import', {})).rejects.toMatchObject({ status: 409 });
+    expect(confirm).toHaveBeenCalledWith('超過建議量，確定要照做嗎？', warningRows);
   });
 
   it('沒有警告鍵的 409 不問', async () => {

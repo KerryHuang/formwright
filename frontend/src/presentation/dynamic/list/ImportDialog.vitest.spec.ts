@@ -20,11 +20,11 @@ const schema = {
 } as unknown as ModuleSchema;
 
 const clean: ImportPreview = {
-  columns: [{ header: '標題', fieldKey: 'f_1' }, { header: '備註', ignoredReason: '找不到這個欄位' }], total: 3, valid: 3, errors: [],
+  columns: [{ header: '標題', fieldKey: 'f_1' }, { header: '備註', ignoredReason: '找不到這個欄位' }], total: 3, valid: 3, errors: [], triggersEvents: false,
 };
 const dirty: ImportPreview = {
   columns: clean.columns, total: 3, valid: 1,
-  errors: [{ line: 3, errors: { f_2: ['必須是整數'] } }, { line: 4, errors: { _record: ['不可重複'] } }],
+  errors: [{ line: 3, errors: { f_2: ['必須是整數'] } }, { line: 4, errors: { _record: ['不可重複'] } }], triggersEvents: false,
 };
 const file = (n = 'a.csv') => new File(['x'], n);
 
@@ -139,6 +139,27 @@ describe('ImportDialog', () => {
     expect(rows).toEqual([['2', '數量', '參照的資料已不存在'], ['5', '整筆', '重複']]);
     expect(w.emitted('update:modelValue')).toBeUndefined();
     expect(confirmBtn().disabled).toBe(true);
+  });
+
+  it('T-IM01 warns before confirming when importing triggers automatic actions', async () => {
+    api.previewImport.mockResolvedValue({ ...clean, triggersEvents: true });
+    const w = await open();
+    await pickFile(w);
+    expect($('import-triggers-events')!.textContent).toContain('這個模組有自動動作，匯入時每一列都會觸發；同一份檔案匯入兩次會重複產生資料。');
+    expect(confirmBtn().disabled).toBe(false);
+    api.previewImport.mockResolvedValue(clean);
+    await pickFile(w, file('b.csv'));
+    expect($('import-triggers-events')).toBeNull();
+  });
+
+  it('T-IM06b keeps the line number of a 403 on one row', async () => {
+    api.previewImport.mockResolvedValue(clean);
+    api.commitImport.mockRejectedValue({ status: 403, message: '第 3 行：這個狀態不能修改（後面的列還沒檢查）' });
+    const w = await open();
+    await pickFile(w);
+    confirmBtn().click();
+    await flushPromises();
+    expect($('import-file-error')!.textContent).toBe('第 3 行：這個狀態不能修改（後面的列還沒檢查）');
   });
 
   it('shows the server file error (key "file") inline', async () => {
