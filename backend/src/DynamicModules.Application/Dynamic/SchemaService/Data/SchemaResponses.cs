@@ -56,6 +56,8 @@ public record SchemaPlanRun(string? NoteFieldKey, I18nText? Action, I18nText? Hi
 
     /// <summary>排程狀態：開、關、因內容變更被關掉；沒宣告排程時省略。只給狀態，執行身分與時間只在系統管理員的設定頁。</summary>
     public string? Schedule { get; init; }
+    /// <summary>說明文件的網址（https）；套件沒寫就省略。</summary>
+    public string? Guide { get; init; }
 }
 
 /// <summary>狀態機：狀態值是 opt_&lt;id&gt;；Transitions 只列目前使用者能做的轉移（預覽為全部）。前端只用來縮小選項，後端另外強制。</summary>

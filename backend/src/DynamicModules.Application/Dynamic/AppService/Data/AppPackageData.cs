@@ -889,6 +889,9 @@ public record AppPlan(
     public I18nText? Action { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public I18nText? Hint { get; init; }
+    /// <summary>格式 43 起：說明文件的 https 網址，執行前的說明後面給一個連結；沒寫就不顯示。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Guide { get; init; }
     /// <summary>批量欄位：填了大於 0 的值時，建議量是它的最小整數倍；沒宣告或空白就補到剛好。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Lot { get; init; }

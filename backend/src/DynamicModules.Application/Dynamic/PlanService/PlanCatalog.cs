@@ -134,7 +134,7 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         var c = found.Decl.RunLog.Columns;
         return new SchemaPlanRun(await NoteKeyAsync(planKey, ct), found.Decl.Action, found.Decl.Hint,
             (found.Decl.Kind == PlanKinds.Net ? new[] { c.Subject, c.Net, c.UnitQty ?? c.Qty, c.Unit, c.Date, c.Result } : [c.Subject, c.Total, c.UnitQty ?? c.Qty, c.Unit, c.Result]).OfType<string>().Where(fields.ContainsKey).Select(s => $"f_{fields[s]}").ToList())
-        { Schedule = await ScheduleStateAsync(app, found.Decl, ct) };
+        { Schedule = await ScheduleStateAsync(app, found.Decl, ct), Guide = found.Decl.Guide };
     }
 
     /// <summary>排程狀態（U-35）；沒宣告排程回 null。應用程式關著時不會跑，算關閉。</summary>

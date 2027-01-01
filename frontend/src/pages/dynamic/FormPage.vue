@@ -252,7 +252,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
           v-if="isExtensionNew" v-model="hostKey" :light-url="hostLightUrl" value-kind="string" :label="t('designer.extension.hostEntity')"
           :error="hostError" required class="q-mb-md" @update:model-value="hostError = undefined"
         />
-        <div v-if="plan?.hint && !isEdit" class="text-muted q-mb-md" style="overflow-wrap: anywhere" data-testid="plan-hint">{{ resolveI18n(plan.hint, locale) }}</div>
+        <div v-if="plan?.hint && !isEdit" class="text-muted q-mb-md" style="overflow-wrap: anywhere" data-testid="plan-hint">{{ resolveI18n(plan.hint, locale) }}<a v-if="plan.guide" :href="plan.guide" target="_blank" rel="noopener noreferrer" class="q-ml-sm" data-testid="plan-guide">{{ t('plans.guide') }}</a></div>
         <DynamicForm
           id="record-form" :key="visit" ref="form" hide-submit :schema="formSchema!" :mode="isEdit ? 'edit' : 'create'" :record="isEdit ? recordQuery.data.value : undefined" :initial="prefill" :references="prefillReferences"
           :server-errors="serverErrors" :detail-errors="detailErrors" :saving="saving" @submit="onSubmit" @row-version="(v) => (uploadedRowVersion = v)"

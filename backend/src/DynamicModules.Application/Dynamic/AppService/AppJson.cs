@@ -785,7 +785,7 @@ public static class AppJson
         {
             var at = $"plans[{Str(plan["code"]) ?? "?"}]";
             if (Str(plan["kind"]) == PlanService.PlanKinds.Net) Need(at, $"kind {PlanService.PlanKinds.Net}");
-            Keys(plan, at, "demand", "explode", "recycle");
+            Keys(plan, at, "demand", "explode", "recycle", "guide");
             foreach (var s in Objects(plan["supply"]))
             {
                 Keys(s, $"{at}.supply", "date", "origin");

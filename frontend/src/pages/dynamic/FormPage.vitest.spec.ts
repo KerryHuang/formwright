@@ -83,6 +83,15 @@ describe('FormPage', () => {
       expect(w.findComponent(DetailGrid).exists()).toBe(false);
     });
 
+    it('計畫宣告了說明網址，說明後面有連結；沒宣告就沒有', async () => {
+      const guide = 'https://example.com/manual';
+      const s = planned();
+      const w = await mountPage({ ...s, plan: { ...s.plan!, guide } }, '/dynamic/m/new');
+      const link = w.get('[data-testid="plan-hint"] [data-testid="plan-guide"]');
+      expect([link.text(), link.attributes('href'), link.attributes('rel')]).toEqual([zhTW.plans.guide, guide, 'noopener noreferrer']);
+      expect((await mountPage(planned(), '/dynamic/m/new')).find('[data-testid="plan-guide"]').exists()).toBe(false);
+    });
+
     it('按下後停用並顯示執行中，只送一次；被擋時顯示原因並可再按', async () => {
       const w = await mountPage(planned(), '/dynamic/m/new');
       let refuse!: (e: unknown) => void;

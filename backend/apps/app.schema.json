@@ -687,7 +687,7 @@
     "lookupBefore37": { "properties": { "date": { "not": { "required": ["orToday"] } }, "value": { "not": { "const": "$id" } } } },
     "eventBefore37": { "properties": { "effects": { "items": { "not": { "anyOf": [
       { "required": ["trace"] }, { "required": ["sync"] }, { "properties": { "each": { "type": "object" } }, "required": ["each"] } ] } } } } },
-    "planBefore43": { "properties": {
+    "planBefore43": { "not": { "required": ["guide"] }, "properties": {
       "kind": { "const": "reorder" },
       "supply": { "items": { "properties": { "module": { "not": { "pattern": "/" } } } } },
       "outputs": { "items": { "not": { "required": ["structureField"] }, "properties": { "per": { "const": "run" },
@@ -708,6 +708,7 @@
         "name": { "$ref": "#/$defs/i18n" },
         "action": { "$ref": "#/$defs/i18n", "description": "手動執行的按鈕文字；沒寫就用平台的通用文字。" },
         "hint": { "$ref": "#/$defs/i18n", "description": "手動執行前顯示的說明。" },
+        "guide": { "type": "string", "pattern": "^https://", "description": "格式 43 起：說明文件的網址，接在 hint 後面給一個連結。" },
         "kind": { "enum": ["reorder", "net"] },
         "subject": { "type": "object", "additionalProperties": false, "required": ["module"], "properties": { "module": { "type": "string", "minLength": 1 }, "where": { "type": "object" } } },
         "threshold": { "type": "string", "minLength": 1 },
