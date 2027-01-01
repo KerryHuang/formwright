@@ -45,7 +45,7 @@ public sealed class TraceTotalRecompute(
             foreach (var row in all.Where(s => s.TargetModuleId == moduleId))
             {
                 var (source, reason) = await calculator.ResolveAsync(row, ct);
-                if (source is null) { broken ??= reason; continue; }
+                if (source is null) { broken ??= TraceTotalMessages.Reason(reason!); continue; }
                 sources.Add(source);
             }
             // 依賴失效的目標模組整個不寫回（只用部分來源會寫出錯的值），其他模組照常重算；回第一個失效原因給呼叫端（審查建議 2）

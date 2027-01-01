@@ -19,7 +19,8 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// 判斷不看操作者權限；訊息依權限過濾（<see cref="TraceMessages"/>）。沒有相關寫入時不載入追溯拓撲。
 /// </summary>
 public sealed class TraceGuardStage(
-    IWriteJournal journal, TraceGraph graph, TraceMessages messages, IRecordRepository records, ILedgerRepository ledgers)
+    IWriteJournal journal, TraceGraph graph, TraceMessages messages, IRecordRepository records, ILedgerRepository ledgers,
+    References.ErrorAudience audience)
     : IWriteStage
 {
     public int Order => 7;
@@ -86,7 +87,7 @@ public sealed class TraceGuardStage(
                 .Select(r => r.Id).Append(e.RecordId).Distinct().Order().ToList();
             seq = ids.IndexOf(e.RecordId) + 1;
         }
-        return ServiceResult.Conflict(await messages.LineFieldLockedAsync(seq, live, field.LabelI18n, ct), MessageText.TracedLineFieldLocked);
+        return ServiceResult.Conflict(await messages.LineFieldLockedAsync(seq, live, await audience.OfOperator(module, e).LabelAsync(field, ct), ct), MessageText.TracedLineFieldLocked);
     }
 
     private async Task<ServiceResult?> CancelledAsync(JournalEntry e, Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> after, CancellationToken ct)

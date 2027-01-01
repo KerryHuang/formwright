@@ -14,6 +14,7 @@ using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using L = DynamicModules.WebAPITests.Dynamic.AppTestPackagesLookup;
+using S = DynamicModules.WebAPITests.Dynamic.AppTestPackagesS4p2;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
@@ -25,6 +26,7 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
 {
     private const string SecretNote = "祕密換算備註";
     private const string SecretThing = "祕密品項名稱";
+    private const string HiddenField = "沒有權限查看的欄位";
 
     private static async Task<string> BodyAsync(HttpResponseMessage res, HttpStatusCode expected)
     {
@@ -179,7 +181,8 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
         var res = await SetStatusAsync(L.Doc, id, "cancelled", access == "admin" ? Admin : App.AsUser("sales01"));
 
         var message = Message(await BodyAsync(res, HttpStatusCode.Conflict));
-        message.Should().Contain("已經被「log」使用，不能改「thing」");
+        // #637：看不到那列（讀不到模組、資料範圍外）的人連欄位名稱也不收到
+        message.Should().Contain($"已經被「log」使用，不能改「{(access is "noRead" or "outOfScope" ? HiddenField : "thing")}」");
         if (showsTitle) message.Should().Contain($"「{SecretNote}」");
         else message.Should().NotContain(SecretNote).And.Contain($"「{rate}」");
         var status = await KeyAsync(L.Doc, "status");
@@ -236,7 +239,7 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
 
         result.IsSuccess.Should().BeFalse();
         var message = result.Message!;
-        message.Should().Contain("不能改「places」");
+        message.Should().Contain($"不能改「{(titleVisible ? "places" : HiddenField)}」");
         message.Should().Contain(titleVisible ? SecretThing : $"「{a}」");
         if (!titleVisible) message.Should().NotContain(SecretThing);
         if (moduleVisible) message.Should().Contain("「thing」");
@@ -276,10 +279,74 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
         var res = await SetStatusAsync(L.Doc, id, "cancelled", access == "admin" ? Admin : App.AsUser("sales01"));
 
         var message = Message(await BodyAsync(res, HttpStatusCode.Conflict));
-        message.Should().Contain("不能改「baseMeasure」");
+        message.Should().Contain($"不能改「{(visible ? "baseMeasure" : HiddenField)}」");
         if (visible) message.Should().Contain($"「{SecretThing}」").And.Contain("「log」");
         else message.Should().NotContain(SecretThing).And.Contain($"「{thing}」").And.Contain("「其他記錄」").And.NotContain("「log」");
         var baseMeasure = await KeyAsync(L.Thing, "baseMeasure");
         (await RecordAsync(thing)).GetProperty("values").GetProperty(baseMeasure).ToString().Should().Be(a.ToString(), "事件目標整筆回滾");
+    }
+
+    /// <summary>#637：改到的是操作者看不到的欄位時，訊息不說欄位名稱；標題與使用它的模組照各自的權限。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task V637_LockedField_NamesTheFieldOnlyWhenVisible(bool visible)
+    {
+        await L.ImportBothAsync(Admin);
+        var a = await CreateAsync(L.Measure, new() { ["code"] = "S", ["name"] = SecretThing, ["places"] = 0 });
+        await CreateAsync(L.Thing, new() { ["name"] = "X", ["baseMeasure"] = a });
+        Grant(L.Measure, L.Thing);
+        var places = await KeyAsync(L.Measure, "places");
+        if (!visible) await HideFromSalesAsync(L.Measure, "places");
+        var touch = await VisibilityTestKit.UpdateEventAsync(App, Admin, L.Measure, long.Parse(places[2..]), 2);
+
+        var message = Message(await BodyAsync(await touch(App.AsUser("sales01"), a), HttpStatusCode.Conflict));
+
+        message.Should().Be($"「{SecretThing}」已經被「thing」使用，不能改「{(visible ? "places" : HiddenField)}」");
+    }
+
+    /// <summary>#637：同上，用過的查表列。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task V637_UsedLookupRow_NamesTheFieldOnlyWhenVisible(bool visible)
+    {
+        await L.ImportBothAsync(Admin, doc: RateDoc());
+        var a = await MeasureAsync("甲");
+        var x = await CreateAsync(L.Thing, new() { ["name"] = "X", ["baseMeasure"] = a });
+        var y = await CreateAsync(L.Thing, new() { ["name"] = "Y", ["baseMeasure"] = a });
+        var rate = await CreateAsync(L.Rate, new() { ["thing"] = x, ["factor"] = 2, ["note"] = SecretNote });
+        await CreateAsync(L.Log, new() { ["thing"] = x });
+        Grant(L.Doc, L.Line, L.Log, L.Thing, L.Measure, L.Rate);
+        if (!visible) await HideFromSalesAsync(L.Rate, "thing");
+        var touch = await VisibilityTestKit.UpdateEventAsync(App, Admin, L.Rate, long.Parse((await KeyAsync(L.Rate, "thing"))[2..]), y);
+
+        var message = Message(await BodyAsync(await touch(App.AsUser("sales01"), rate), HttpStatusCode.Conflict));
+
+        message.Should().Be($"「{SecretNote}」已經被「log」使用，不能改「{(visible ? "thing" : HiddenField)}」");
+    }
+
+    /// <summary>#637：只鎖轉移時訊息說的是選項名稱；看不到狀態欄位的人不收到。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task V637_LockedTransition_NamesTheOptionOnlyWhenVisible(bool visible)
+    {
+        await ImportOkAsync(S.Package());
+        await OpenAsync(S.Id);
+        Grant(S.Part, S.Plan, S.Job);
+        var part = await CreateAsync(S.Part, new() { ["name"] = "甲" });
+        var plan = await CreateAsync(S.Plan, new() { ["part"] = part, ["label"] = "V1", ["from"] = "2026-01-01", ["baseQty"] = 1 });
+        await BodyAsync(await SetStatusAsync(S.Plan, plan, "生效"), HttpStatusCode.OK);
+        await CreateAsync(S.Job, new() { ["part"] = part, ["start"] = "2026-03-01", ["qty"] = 1 });
+        var status = await KeyAsync(S.Plan, "status");
+        if (!visible) await HideFromSalesAsync(S.Plan, "status");
+        var touch = await VisibilityTestKit.UpdateEventAsync(App, Admin, S.Plan, long.Parse(status[2..]), await OptionAsync(S.Plan, "status", "草稿"));
+
+        var message = Message(await BodyAsync(await touch(App.AsUser("sales01"), plan), HttpStatusCode.Conflict));
+
+        message.Should().StartWith("「V1」已經被");
+        if (visible) message.Should().Contain("不能改成「草稿」");
+        else message.Should().NotContain("草稿").And.Contain($"不能改「{HiddenField}」");
     }
 }

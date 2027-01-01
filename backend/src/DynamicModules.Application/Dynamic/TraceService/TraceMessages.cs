@@ -36,8 +36,8 @@ public sealed class TraceMessages(IRecordGate gate)
     public async Task<MessageRef?> UpstreamReducedAsync(IReadOnlyList<TraceDoc> docs, I18nText fieldLabel, CancellationToken ct) =>
         await ListUpstreamAsync(docs, ct) is { } list ? MessageRef.Of(MessageText.TraceUpstreamLockedReduce, list, fieldLabel) : null;
 
-    /// <summary>被下游追溯的明細列改了推得或複製的參照欄位（s2f 設計 §5 第 3 條）：{0} 列的項次、{1} 下游清單、{2} 欄位名稱。</summary>
-    public async Task<MessageRef> LineFieldLockedAsync(int seq, IReadOnlyList<TraceDoc> downstream, I18nText fieldLabel, CancellationToken ct) =>
+    /// <summary>被下游追溯的明細列改了推得或複製的參照欄位（s2f 設計 §5 第 3 條）：{0} 列的項次、{1} 下游清單、{2} 欄位名稱（看不到時是替代字）。</summary>
+    public async Task<MessageRef> LineFieldLockedAsync(int seq, IReadOnlyList<TraceDoc> downstream, object fieldLabel, CancellationToken ct) =>
         MessageRef.Of(MessageText.TracedLineFieldLocked, seq, await ListDownstreamAsync(downstream, ct), fieldLabel);
 
     private async Task<MessageRef> DownstreamAsync(string key, IReadOnlyList<TraceDoc> docs, CancellationToken ct) =>

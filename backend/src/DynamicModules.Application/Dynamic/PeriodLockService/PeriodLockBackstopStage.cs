@@ -47,7 +47,7 @@ public sealed class PeriodLockWriteContext(IWriteJournal journal)
 /// </summary>
 public sealed class PeriodLockBackstopStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, PeriodLockIndex index, PeriodLockWriteContext context,
-    IPeriodLockRowLocks rowLocks, TraceService.TraceTotalSnapshot traces) : IWriteStage
+    IPeriodLockRowLocks rowLocks, TraceService.TraceTotalSnapshot traces, References.ErrorAudience audience) : IWriteStage
 {
     public int Order => 11;
 
@@ -98,8 +98,9 @@ public sealed class PeriodLockBackstopStage(
                     if (!PeriodLockRules.Touches(b, a, group.LockedThrough, e.Kind == JournalKind.Added)) continue;
                     if (!Violates(e, module, field.Key, manualTrace)) continue;
                     var date = PeriodLockRules.IsLocked(b, group.LockedThrough) ? b!.Value : a!.Value;
+                    var visible = await audience.OfOperator(module, e).SeesAsync(field, ct);
                     return Reject(e, group, module, e.Kind == JournalKind.Added
-                        ? PeriodLockMessages.DateLocked(field, date, group) : PeriodLockMessages.RecordLocked(field, date, group));
+                        ? PeriodLockMessages.DateLocked(field, date, group, visible) : PeriodLockMessages.RecordLocked(field, date, group, visible));
                 }
                 continue;
             }

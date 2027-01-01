@@ -1,3 +1,5 @@
+using DynamicModules.Application.Dynamic.RecordService;
+
 namespace DynamicModules.Application.Common.Visibility;
 
 /// <summary>
@@ -7,4 +9,7 @@ namespace DynamicModules.Application.Common.Visibility;
 public static class HiddenReason
 {
     public static ServiceResult Conflict() => ServiceResult.Conflict(MessageRef.Of(MessageText.RecordReadOnly));
+
+    /// <summary>欄位值不合規定、但讀者看不到那個欄位（#637）：400，掛在整筆、不說是哪一欄。</summary>
+    public static ServiceResult Invalid() => ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.RefParentMismatchHidden));
 }

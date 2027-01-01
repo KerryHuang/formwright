@@ -27,13 +27,16 @@ public static class WriteScopeCheck
 
     public static async Task<ServiceResult?> RejectAsync(
         IRecordRepository records, Module module, EffectivePermissions perms, Record record, CancellationToken ct) =>
-        (await OutOfScopeAsync(records, module, perms, [record.Id], ct)).Count == 0 ? null : Error(module);
+        (await OutOfScopeAsync(records, module, perms, [record.Id], ct)).Count == 0 ? null : Error(module, perms);
 
-    /// <summary>錯誤鍵：主體人員欄位，沒有就主體部門欄位；<paramref name="prefix"/> 給匯入的列前綴。</summary>
-    public static ServiceResult Error(Module module, string prefix = "")
+    /// <summary>錯誤鍵：主體人員欄位，沒有就主體部門欄位；看不到那個欄位時掛在整筆、不說名稱（#637）。<paramref name="prefix"/> 給匯入的列前綴。</summary>
+    public static ServiceResult Error(Module module, EffectivePermissions perms, string prefix = "")
     {
         var fieldId = module.SubjectPersonFieldId ?? module.SubjectDepartmentFieldId;
         var field = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId);
+        if (field is not null && !perms.CanSee(field))
+            return ServiceResult.Invalid(prefix + Dynamic.RecordService.RecordValueProcessor.RecordErrorKey,
+                MessageRef.Of(MessageText.ScopeOutOfScope, MessageRef.Of(MessageText.HiddenFieldName)), Code);
         return ServiceResult.Invalid(prefix + (field?.Key ?? "subject"),
             MessageRef.Of(MessageText.ScopeOutOfScope, (object?)field?.LabelI18n ?? $"#{fieldId}"), Code);
     }

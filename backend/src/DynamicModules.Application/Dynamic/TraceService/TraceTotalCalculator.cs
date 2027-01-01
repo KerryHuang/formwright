@@ -32,15 +32,15 @@ public sealed record TraceSource(TraceTotalSource Row, Module Source, Field Trac
 public sealed class TraceTotalCalculator(IModuleRepository modules, IRecordRepository records)
 {
     /// <summary>解析來源；任一依賴不可用回失效原因（依賴失效時 fail closed，§4.4「來源失效」）。</summary>
-    public async Task<(TraceSource? Source, MessageRef? Broken)> ResolveAsync(TraceTotalSource row, CancellationToken ct)
+    public async Task<(TraceSource? Source, TraceBroken? Broken)> ResolveAsync(TraceTotalSource row, CancellationToken ct)
     {
         var source = await modules.GetByIdAsync(row.SourceModuleId, includeChildren: true, ct);
-        if (source is null) return (null, TraceTotalMessages.BrokenMissing);
+        if (source is null) return (null, TraceBroken.Missing);
         var fields = source.Blocks.SelectMany(b => b.Fields).ToList();
         var trace = fields.FirstOrDefault(f => f.Id == row.TraceFieldId);
-        if (trace is not { Status: FieldStatus.Active, Type: FieldType.Reference }) return (null, TraceTotalMessages.BrokenField(trace));
+        if (trace is not { Status: FieldStatus.Active, Type: FieldType.Reference }) return (null, BrokenField(source, trace));
         var sum = fields.FirstOrDefault(f => f.Id == row.SumFieldId);
-        if (sum is null || sum.Status != FieldStatus.Active || !IsNumeric(sum)) return (null, TraceTotalMessages.BrokenField(sum));
+        if (sum is null || sum.Status != FieldStatus.Active || !IsNumeric(sum)) return (null, BrokenField(source, sum));
         Field? parent = null;
         var stateModule = source;
         if (row.StateModuleId != source.Id)
@@ -48,15 +48,15 @@ public sealed class TraceTotalCalculator(IModuleRepository modules, IRecordRepos
             parent = ModuleRelations.DetailFieldOf(source);
             stateModule = await modules.GetByIdAsync(row.StateModuleId, includeChildren: true, ct);
             if (parent is null || stateModule is null || parent.Config.RefTarget?.Key != stateModule.Key)
-                return (null, stateModule is null ? TraceTotalMessages.BrokenMissing : TraceTotalMessages.BrokenStates(stateModule));
+                return (null, stateModule is null ? TraceBroken.Missing : new TraceBroken(stateModule));
         }
         if (row.StatesMode == TraceTotalSource.Explicit
             && (stateModule.Workflow is not { } wf || row.States.Any(s => wf.States.All(x => x.OptionId != s))))
-            return (null, TraceTotalMessages.BrokenStates(stateModule));
+            return (null, new TraceBroken(stateModule));
         // 適用條件的依賴（s2e §4.12，審查 3）：來源解析、重算、人工寫入與可手記清單都經這裡或 WhereBrokenAsync，同一份判斷
         if (row.Where is { } where)
         {
-            if (await modules.GetByIdAsync(row.TargetModuleId, includeChildren: true, ct) is not { } target) return (null, TraceTotalMessages.BrokenMissing);
+            if (await modules.GetByIdAsync(row.TargetModuleId, includeChildren: true, ct) is not { } target) return (null, TraceBroken.Missing);
             if (await WhereBrokenAsync(target, where, modules, ct) is { } broken) return (null, broken);
         }
         return (new TraceSource(row, source, trace, sum, stateModule, parent), null);
@@ -66,22 +66,24 @@ public sealed class TraceTotalCalculator(IModuleRepository modules, IRecordRepos
     /// 適用條件引用的東西都還在（s2e §4.12，審查 3）：via 是目標模組啟用中的模組參照（沒有 via 時看目標模組自己）、
     /// 條件欄位是參照對象（或目標模組）啟用中的下拉欄位、in 非空且每個選項都還屬於那個欄位並啟用。失效回原因，fail closed。
     /// </summary>
-    public static async Task<MessageRef?> WhereBrokenAsync(Module target, TraceTotalWhere w, IModuleRepository modules, CancellationToken ct)
+    public static async Task<TraceBroken?> WhereBrokenAsync(Module target, TraceTotalWhere w, IModuleRepository modules, CancellationToken ct)
     {
         var holder = target;
         if (w.ViaFieldId is { } viaId)
         {
             var via = target.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaId);
             if (via is not { Status: FieldStatus.Active, Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } rt })
-                return TraceTotalMessages.BrokenField(via);
-            if (await modules.GetByKeyAsync(rt.Key, includeChildren: true, ct) is not { } refModule) return TraceTotalMessages.BrokenMissing;
+                return BrokenField(target, via);
+            if (await modules.GetByKeyAsync(rt.Key, includeChildren: true, ct) is not { } refModule) return TraceBroken.Missing;
             holder = refModule;
         }
         var field = holder.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == w.FieldId);
-        if (field is not { Status: FieldStatus.Active, Type: FieldType.Enum }) return TraceTotalMessages.BrokenField(field);
-        if (w.In.Count == 0 || w.In.Any(id => field.Options.FirstOrDefault(o => o.Id == id) is not { Active: true })) return TraceTotalMessages.BrokenField(field);
+        if (field is not { Status: FieldStatus.Active, Type: FieldType.Enum }) return BrokenField(holder, field);
+        if (w.In.Count == 0 || w.In.Any(id => field.Options.FirstOrDefault(o => o.Id == id) is not { Active: true })) return BrokenField(holder, field);
         return null;
     }
+
+    private static TraceBroken BrokenField(Module module, Field? field) => field is null ? TraceBroken.Missing : new TraceBroken(module, field);
 
     public static bool IsNumeric(Field f) =>
         f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent or FieldType.Rollup

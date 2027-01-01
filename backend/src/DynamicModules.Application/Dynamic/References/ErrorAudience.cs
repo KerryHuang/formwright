@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -21,16 +22,29 @@ public sealed class ErrorAudience(IRecordGate gate, ISystemIdentity system)
             if (record is not null) return await gate.SeeForMessageAsync(module, record, ct) is { } seen ? seen.CanSee : null;
             return await gate.OpenForMessageAsync(module, ct) is { } view ? view.CanSee : null;
         });
+
+    /// <summary>
+    /// 寫入階段與守衛用（#637）：那時已經離開系統身分，手上也沒有執行者的權限，一律看原操作者。
+    /// <paramref name="recordId"/> 是寫入前已經存在的那一筆（這次剛刪除的也算）；新增的給 null，只看模組。
+    /// </summary>
+    public ErrorReader OfOperator(Module module, long? recordId) => new(null, async ct =>
+    {
+        if (recordId is { } id)
+            return await gate.SeeForMessageAsync(module, new Record { Id = id, ModuleId = module.Id }, ct, includeDeleted: true) is { } seen ? seen.CanSee : null;
+        return await gate.OpenForMessageAsync(module, ct) is { } view ? view.CanSee : null;
+    });
+
+    public ErrorReader OfOperator(Module module, JournalEntry entry) => OfOperator(module, entry.Kind == JournalKind.Added ? null : entry.RecordId);
 }
 
 /// <summary>收到錯誤的人看得到什麼（<see cref="ErrorAudience"/>）；真的要組錯誤時才查，成功的寫入不多查。</summary>
 public sealed class ErrorReader
 {
-    private readonly EffectivePermissions _perms;
+    private readonly EffectivePermissions? _perms;
     private readonly Func<CancellationToken, Task<Func<Field, bool>?>>? _look;
     private Task<Func<Field, bool>?>? _seen;
 
-    internal ErrorReader(EffectivePermissions perms, Func<CancellationToken, Task<Func<Field, bool>?>>? look) => (_perms, _look) = (perms, look);
+    internal ErrorReader(EffectivePermissions? perms, Func<CancellationToken, Task<Func<Field, bool>?>>? look) => (_perms, _look) = (perms, look);
 
     /// <summary>就照 <paramref name="perms"/> 判斷：執行的人就是收到錯誤的人，或呼叫端已經併好送值的人的權限（簽核）。</summary>
     public static ErrorReader Fixed(EffectivePermissions perms) => new(perms, null);
@@ -39,7 +53,11 @@ public sealed class ErrorReader
     public async Task<bool> SeesRecordAsync(CancellationToken ct) => _look is null || await SeenAsync(ct) is not null;
 
     public async Task<bool> SeesAsync(Field field, CancellationToken ct) =>
-        _perms.CanSee(field) && (_look is null || await SeenAsync(ct) is { } seen && seen(field));
+        _perms?.CanSee(field) != false && (_look is null || await SeenAsync(ct) is { } seen && seen(field));
+
+    /// <summary>訊息裡的欄位名稱；看不到時是不透露名稱的替代字（#637）。</summary>
+    public async Task<object> LabelAsync(Field field, CancellationToken ct) =>
+        await SeesAsync(field, ct) ? field.LabelI18n : MessageRef.Of(MessageText.HiddenFieldName);
 
     private Task<Func<Field, bool>?> SeenAsync(CancellationToken ct) => _seen ??= _look!(ct);
 }

@@ -137,4 +137,35 @@ public partial class IntegrationConversionTests
         (await GetAsync(s.Id)).GetProperty("values").GetProperty(pHead["memo"]).GetString().Should().Be("夥伴備註", "整筆回滾");
         Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(r => r.ModuleId == db.Set<Module>().Single(m => m.Key == PokeSource).Id)).Should().Be(0);
     }
+
+    /// <summary>
+    /// #637：事件改下游或來源的一致欄位被擋時，業務看不到那個欄位就不收到它的名稱與鍵；狀態碼照舊，看得到的人訊息不變。
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task V637_HeaderSame_EventWrite_NamesTheFieldOnlyWhenVisible(bool writesTarget, bool visible)
+    {
+        await SetupAsync(PokePackage());
+        Grant(writesTarget ? PokeTarget : PokeSource);
+        var s = await NewSourceAsync();
+        var target = await ConvertOkAsync(s, 2);
+        var memo = (await FieldsByLabel(_admin, writesTarget ? P.TDoc : P.PDoc))["memo"];
+        var poke = await FieldsByLabel(_admin, writesTarget ? PokeTarget : PokeSource);
+        if (!visible) VisibilityTestKit.HideField(_app, long.Parse(memo[2..]), "sales");
+
+        var res = await _sales.PostAsJsonAsync($"{Base}/modules/{(writesTarget ? PokeTarget : PokeSource)}/records", new
+        {
+            values = new Dictionary<string, object> { [poke["no"]] = "X-1", [poke[writesTarget ? "doc" : "src"]] = writesTarget ? target : s.Id }
+        });
+
+        var body = SalesRig.Text(await res.Content.ReadAsStringAsync());
+        res.StatusCode.Should().Be(writesTarget ? HttpStatusCode.BadRequest : HttpStatusCode.Conflict, body);
+        if (!writesTarget) body.Should().Contain("已經有下游").And.Contain("HeaderSameLocked");
+        if (visible) body.Should().Contain("memo");
+        else body.Should().NotContain("memo").And.NotContain($"\"{memo}\"")
+            .And.Contain(writesTarget ? "有欄位和本單目前的資料不符，無法存檔" : "沒有權限查看的欄位");
+    }
 }

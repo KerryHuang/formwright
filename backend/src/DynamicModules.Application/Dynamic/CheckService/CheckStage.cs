@@ -21,7 +21,8 @@ namespace DynamicModules.Application.Dynamic.CheckService;
 public partial class CheckStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IUnitOfWork uow, CheckEvaluator evaluator, RuleFailureNote notes,
     IPolicyReader policies, RequestLocale requestLocale, AppService.Integrations.TemplatePartnerScan templatePartners,
-    WriteAcknowledgement acknowledgement, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time)
+    WriteAcknowledgement acknowledgement, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time,
+    References.ErrorAudience audience, Common.Localization.IMessageCatalog catalog)
     : IWriteStage
 {
     public const string TooBig = "數值太大，無法精確加總（此欄位被存檔檢查引用）";
@@ -125,7 +126,7 @@ public partial class CheckStage(
                     return failure.IsConflict ? ServiceResult.Conflict(failure.Message, RuleErrorCodes.CheckConditionInvalid) : failure;
                 }
 
-                if (TooLarge(prepared!, byModule) is { } big) return ServiceResult.Invalid(
+                if (await TooLargeAsync(module, prepared!, byModule, ct) is { } big) return ServiceResult.Invalid(
                     new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [big] });
 
                 // 寫入後的狀態先收：上限若讀自本筆記錄（field／via），以「現在」的值為準，同組的寫入前狀態不再求值
@@ -255,8 +256,8 @@ public partial class CheckStage(
         return group.Source.TryGetValue($"f_{id}", out var v) && v is { } e ? e.GetRawText() : "";
     }
 
-    /// <summary>被加總的欄位放大後超出 64 位元整數：寫入時就擋（fail-closed），不悄悄少算。</summary>
-    private string? TooLarge(CheckEvaluator.Prepared p, IEnumerable<JournalEntry> entries)
+    /// <summary>被加總的欄位放大後超出 64 位元整數：寫入時就擋（fail-closed），不悄悄少算。操作者看不到那個欄位就不說名稱（#637）。</summary>
+    private async Task<string?> TooLargeAsync(Module module, CheckEvaluator.Prepared p, IEnumerable<JournalEntry> entries, CancellationToken ct)
     {
         if (p.Check.Definition is not { Function: "sum", FieldId: { } fid } || !p.Fields.TryGetValue(fid, out var field)) return null;
         foreach (var entry in entries.Where(e => !e.AfterDeleted))
@@ -264,7 +265,11 @@ public partial class CheckStage(
             var values = RecordValueProcessor.Parse(entry.AfterValues);
             if (values.TryGetValue(field.Key, out var v) && v is { ValueKind: System.Text.Json.JsonValueKind.Number }
                 && ScaledNumber.Of(field, v.Value) is null)
-                return $"{field.LabelI18n.Resolve(requestLocale.Current)}：{TooBig}";
+            {
+                var label = await audience.OfOperator(module, entry).SeesAsync(field, ct)
+                    ? field.LabelI18n.Resolve(requestLocale.Current) : catalog.Get(requestLocale.Current, MessageText.HiddenFieldName);
+                return $"{label}：{TooBig}";
+            }
         }
         return null;
     }

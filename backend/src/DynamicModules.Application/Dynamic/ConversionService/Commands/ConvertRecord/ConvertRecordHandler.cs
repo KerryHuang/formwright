@@ -26,7 +26,7 @@ public class ConvertRecordHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
     IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, ConversionGuardFilter guardFilter, ConversionParentFilter parentFilter,
     IRequestHandler<CreateRecordRequest, ServiceResult> create, ConversionLineFilter filter, IntegrationConversionGate integrationGate,
-    TraceService.FulfillsOffset fulfills, ConversionGrouper grouper)
+    TraceService.FulfillsOffset fulfills, ConversionGrouper grouper, Common.Visibility.IRecordGate gate)
     : IRequestHandler<ConvertRecordRequest, ServiceResult>
 {
     public const string NotFound = "轉換定義不存在或已停用";
@@ -306,7 +306,7 @@ public class ConvertRecordHandler(
         // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源
         var (converted, broken) = await ConversionRemaining.ConvertedAsync(
             ledger, fulfills, conversion, target, targetLineModule, sourceRecord.Id, requested.Select(x => x.SourceLineId).ToList(), ct);
-        if (broken is not null) return new BuiltLines(TraceService.TraceTotalMessages.DependencyBroken(broken));
+        if (broken is not null) return new BuiltLines(await TraceService.TraceTotalMessages.DependencyBrokenAsync(broken, gate, ct));
         var takenInRequest = new Dictionary<long, decimal>();
         var errors = new Dictionary<string, MessageRef[]>();
         var rows = new List<BuiltLine>();

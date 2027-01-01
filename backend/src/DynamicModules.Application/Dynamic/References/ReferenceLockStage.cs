@@ -20,7 +20,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// </summary>
 public sealed class ReferenceLockStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard,
-    LookupReader reader, ISystemIdentity system)
+    LookupReader reader, ISystemIdentity system, ErrorAudience audience)
     : IWriteStage
 {
     private IReadOnlyList<Module>? _all;
@@ -52,6 +52,12 @@ public sealed class ReferenceLockStage(
                     if (LockedTransition(field, transitions, before, after) is not { } locked) continue;
                     if (await ReferencingAsync(module!, field, e.RecordId, ct) is not { } hit) continue;
                     var recordTitle = await TitleAsync(e.RecordId, ct);
+                    var reading = audience.OfOperator(module!, e);
+                    // 選項名稱就是欄位的值：看不到欄位時改用整欄鎖住的說法，錯誤代碼不變（#637）
+                    if (!await reading.SeesAsync(field, ct))
+                        return ServiceResult.Conflict(
+                            MessageRef.Of(MessageText.FieldLockedByReference, recordTitle, await ModuleLabelAsync(hit.Module, ct), await reading.LabelAsync(field, ct)),
+                            MessageText.TransitionLockedByReference);
                     var toLabel = (object?)field.Options.FirstOrDefault(o => o.Id == locked.To)?.LabelI18n ?? locked.To.ToString(CultureInfo.InvariantCulture);
                     return ServiceResult.Conflict(
                         MessageRef.Of(MessageText.TransitionLockedByReference, recordTitle, await ReferencingLabelAsync(hit.Module, hit.RecordId, ct), toLabel),
@@ -60,7 +66,7 @@ public sealed class ReferenceLockStage(
                 if (await ReferencingModuleAsync(module!, field, e.RecordId, ct) is not { } referencing) continue;
                 var title = await TitleAsync(e.RecordId, ct);
                 return ServiceResult.Conflict(
-                    MessageRef.Of(MessageText.FieldLockedByReference, title, await ModuleLabelAsync(referencing, ct), field.LabelI18n),
+                    MessageRef.Of(MessageText.FieldLockedByReference, title, await ModuleLabelAsync(referencing, ct), await audience.OfOperator(module!, e).LabelAsync(field, ct)),
                     MessageText.FieldLockedByReference);
             }
         }
@@ -95,7 +101,7 @@ public sealed class ReferenceLockStage(
                 return ServiceResult.Conflict(
                     MessageRef.Of(MessageText.LookupRowInUse, title, await ModuleLabelAsync(host, ct)), MessageText.LookupRowInUse);
             var source = await modules.GetByIdAsync(e.ModuleId, includeChildren: true, ct);
-            var label = source!.Blocks.SelectMany(b => b.Fields).First(f => f.Id == changed).LabelI18n;
+            var label = await audience.OfOperator(source!, e).LabelAsync(source!.Blocks.SelectMany(b => b.Fields).First(f => f.Id == changed), ct);
             return ServiceResult.Conflict(
                 MessageRef.Of(MessageText.FieldLockedByReference, title, await ModuleLabelAsync(host, ct), label),
                 MessageText.FieldLockedByReference);

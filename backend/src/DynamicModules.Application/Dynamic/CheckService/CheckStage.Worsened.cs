@@ -47,7 +47,7 @@ public partial class CheckStage
     {
         var (prepared, failure) = await evaluator.PrepareAsync(module, check, ct);
         if (failure is not null) return Reason(failure);
-        if (TooLarge(prepared!, entries) is { } big) return MessageRef.Literal(big);
+        if (await TooLargeAsync(module, prepared!, entries, ct) is { } big) return MessageRef.Literal(big);
 
         var def = check.Definition;
         var sum = def.Function == "sum" && def.FieldId is { } sid ? prepared!.Fields[sid] : null;

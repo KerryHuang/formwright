@@ -33,7 +33,7 @@ public class ImportRecordsHandler(
             await uow.CommitAsync(ct);
             var outside = await Common.Security.WriteScopeCheck.OutOfScopeAsync(records, plan.Module, plan.Perms, inserted.Select(x => x.Record.Id).ToList(), ct);
             if (inserted.FirstOrDefault(x => outside.Contains(x.Record.Id)) is { Row: { } bad })
-                return Common.Security.WriteScopeCheck.Error(plan.Module, $"rows[{bad.Line}].");
+                return Common.Security.WriteScopeCheck.Error(plan.Module, plan.Perms, $"rows[{bad.Line}].");
         }
         // 同 POST records：子記錄寫入後重算被參照的父記錄彙總（新記錄彼此不會互相參照，不需要跳過任何記錄）
         await rollups.AfterWriteAsync(plan.Module,

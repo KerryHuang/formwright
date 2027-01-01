@@ -1,7 +1,9 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Application.Dynamic.TraceService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes.Handlers;
@@ -16,11 +18,11 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// - 目標表頭或目標明細有寫入：目標表頭（非取消類）的上游表頭（表頭追溯欄位指到的、明細追溯列所屬的）逐一比對，
 ///   一致欄位不等於上游對應的複製來源欄位 → 400 HeaderSameMismatch（含手選追溯列與事後改表頭）。
 /// - 來源表頭的複製來源欄位（對應到一致欄位的）改了，而它有未取消的目標表頭 → 409 HeaderSameLocked。
-/// 判斷不看操作者權限；下游清單依權限過濾（<see cref="TraceMessages"/>）。沒有宣告 same 的轉換時不做任何查詢。
+/// 判斷不看操作者權限；下游清單與欄位名稱依權限過濾（<see cref="TraceMessages"/>、<see cref="ErrorAudience"/>）。沒有宣告 same 的轉換時不做任何查詢。
 /// </summary>
 public class HeaderSameStage(
     IWriteJournal journal, IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IUnitOfWork uow,
-    TraceMessages messages)
+    TraceMessages messages, ErrorAudience audience)
     : IWriteStage
 {
     public virtual int Order => 7;
@@ -75,7 +77,11 @@ public class HeaderSameStage(
                 var upValues = RecordValueProcessor.Parse(up.ValuesJson);
                 foreach (var (to, from) in pairs)
                     if (!Same(values.GetValueOrDefault(to.Key), upValues.GetValueOrDefault(from.Key)))
-                        return ServiceResult.Invalid(to.Key, MessageRef.Of(MessageText.HeaderSameMismatch, to.LabelI18n));
+                    {
+                        var added = merged.Any(e => e.RecordId == id && e.Kind == JournalKind.Added);
+                        return await audience.OfOperator(target, added ? null : id).SeesAsync(to, ct)
+                            ? ServiceResult.Invalid(to.Key, MessageRef.Of(MessageText.HeaderSameMismatch, to.LabelI18n)) : HiddenReason.Invalid();
+                    }
             }
         }
 
@@ -88,7 +94,7 @@ public class HeaderSameStage(
             var live = await DownstreamHeadersAsync(c, e.RecordId, target, targetLine, targetParent, sourceParent, ct);
             if (live.Count == 0) continue;
             return ServiceResult.Conflict(MessageRef.Of(MessageText.HeaderSameLocked,
-                await messages.ListDownstreamAsync(live, ct), changed.LabelI18n), MessageText.HeaderSameLocked);
+                await messages.ListDownstreamAsync(live, ct), await audience.OfOperator(source, e).LabelAsync(changed, ct)), MessageText.HeaderSameLocked);
         }
         return null;
     }
@@ -156,8 +162,8 @@ public class HeaderSameStage(
 /// </summary>
 public sealed class HeaderSameBackstopStage(
     IWriteJournal journal, IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IUnitOfWork uow,
-    TraceMessages messages)
-    : HeaderSameStage(journal, conversions, modules, records, uow, messages)
+    TraceMessages messages, ErrorAudience audience)
+    : HeaderSameStage(journal, conversions, modules, records, uow, messages, audience)
 {
     public override int Order => 9;
 

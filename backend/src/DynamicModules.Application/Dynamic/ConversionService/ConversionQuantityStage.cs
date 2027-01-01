@@ -139,7 +139,7 @@ public class ConversionQuantityStage(
         foreach (var id in await fulfills.GrownAsync(conversion, sourceLine.Id, ct)) affected.Add(id);
         if (affected.Count == 0) return null;
         var (offsets, broken) = await fulfills.ChangeAsync(conversion, affected, ct);
-        if (broken is not null) return TraceService.TraceTotalMessages.DependencyBroken(broken);
+        if (broken is not null) return await TraceService.TraceTotalMessages.DependencyBrokenAsync(broken, gate, ct);
 
         // 3. 寫入後已轉量走帳本；寫入前 ＝ 寫入後 − Σ受影響列的寫入後貢獻 ＋ Σ寫入前貢獻
         var after = await ledger.ConvertedForLinesAsync(conversion, target, targetLine, affected, ct);

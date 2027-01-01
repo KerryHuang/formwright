@@ -83,7 +83,7 @@ public sealed class TraceTotalSnapshot(
             var affected = merged.Values.Where(e => e.ModuleId == moduleId).Select(e => e.RecordId).ToHashSet();
             affected.UnionWith(typed.Where(i => i.Record.ModuleId == moduleId).Select(i => i.Record.Id));
             var sources = new List<TraceSource>();
-            MessageRef? broken = null;
+            TraceBroken? broken = null;
             foreach (var row in all.Where(s => s.TargetModuleId == moduleId))
             {
                 var (source, reason) = await calculator.ResolveAsync(row, ct);
@@ -97,13 +97,13 @@ public sealed class TraceTotalSnapshot(
                 if (fields.All(f => f.Id != row.TargetFieldId))
                 {
                     if (merged.Values.Any(e => e.ModuleId == row.SourceModuleId || e.ModuleId == row.StateModuleId) || affected.Count > 0)
-                        broken ??= TraceTotalMessages.BrokenMissing;
+                        broken ??= TraceBroken.Missing;
                     continue;
                 }
                 sources.Add(source);
                 affected.UnionWith(await calculator.AffectedRowsAsync(source, merged, ct));
             }
-            if (broken is not null) return new TraceTotalView([], [], TraceTotalMessages.DependencyBroken(broken));
+            if (broken is not null) return new TraceTotalView([], [], await TraceTotalMessages.DependencyBrokenAsync(broken, gate, ct));
             if (affected.Count == 0) continue;
             used.AddRange(sources);
 
@@ -126,13 +126,13 @@ public sealed class TraceTotalSnapshot(
                     if (input is not null)
                     {
                         if (!field.Config.TraceTotal!.AllowsBaseline)
-                            return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.NotManual(field)));
+                            return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.NotManual(await LabelAsync(module, input.Record, field, ct))));
                         active ??= await activity.ActiveSourcesAsync(all, ct);
                         // 判斷用的欄位失效 → 409（不當不符合：那是放寬）
                         switch (await activity.LockedAsync(module, field, active, RowValues(input.Record), ct))
                         {
-                            case null: return new TraceTotalView([], [], TraceTotalMessages.DependencyBroken(TraceTotalMessages.BrokenMissing));
-                            case true: return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.Locked(field)));
+                            case null: return new TraceTotalView([], [], await TraceTotalMessages.DependencyBrokenAsync(TraceBroken.Missing, gate, ct));
+                            case true: return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.Locked(await LabelAsync(module, input.Record, field, ct))));
                         }
                         var sourcesAfter = sumsAfter.Values.Sum();
                         baseAfter = input.Value - sourcesAfter;
@@ -147,6 +147,10 @@ public sealed class TraceTotalSnapshot(
         }
         return new TraceTotalView(rows, used, null);
     }
+
+    /// <summary>被擋的輸入可能是系統填的：操作者看不到那個欄位就不說名稱（#637）。</summary>
+    private async Task<object> LabelAsync(Module module, Record record, Field field, CancellationToken ct) =>
+        (await gate.SeeForMessageAsync(module, record, ct))?.CanSee(field) == true ? field.LabelI18n : MessageRef.Of(MessageText.HiddenFieldName);
 
     /// <summary>
     /// 指定列某個履約欄位的交易後值（s2e 設計 §4.9「取值」，V-B2）：受影響的列用快照，本次沒受影響（但同一張表頭）的列由來源事實重算，

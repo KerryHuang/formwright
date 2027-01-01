@@ -247,7 +247,7 @@ public class ConversionHardeningTests : ConversionTestBase
         Svc<IConversionRepository>(), Svc<IModuleRepository>(), Svc<IRecordRepository>(), Svc<IDynamicAccessGuard>(),
         Svc<IUnitOfWork>(), Svc<ConversionLedger>(), Svc<ConversionValidator>(), Svc<ConversionGuardFilter>(), Svc<ConversionParentFilter>(), create, Svc<ConversionLineFilter>(),
         Svc<IntegrationConversionGate>(), Svc<DynamicModules.Application.Dynamic.TraceService.FulfillsOffset>(),
-        Svc<ConversionGrouper>());
+        Svc<ConversionGrouper>(), Svc<DynamicModules.Application.Common.Visibility.IRecordGate>());
 
     [Theory]
     [InlineData("headerTrace")]

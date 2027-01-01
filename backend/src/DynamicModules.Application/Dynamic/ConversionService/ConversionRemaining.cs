@@ -13,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 public static class ConversionRemaining
 {
     /// <summary>每個來源明細列已轉量（含 fulfills 佔量，s2e §4.5）；fulfills 依賴失效時回 Broken（呼叫端 fail closed）。</summary>
-    public static async Task<(Dictionary<long, decimal> Converted, MessageRef? Broken)> ConvertedAsync(
+    public static async Task<(Dictionary<long, decimal> Converted, TraceService.TraceBroken? Broken)> ConvertedAsync(
         ConversionLedger ledger, TraceService.FulfillsOffset fulfills, Conversion conversion, Module target, Module targetLine,
         long sourceId, IReadOnlyCollection<long> lineIds, CancellationToken ct)
     {
@@ -21,7 +21,7 @@ public static class ConversionRemaining
         return await WithOffsetsAsync(converted, fulfills, conversion, lineIds, ct);
     }
 
-    private static async Task<(Dictionary<long, decimal> Converted, MessageRef? Broken)> WithOffsetsAsync(
+    private static async Task<(Dictionary<long, decimal> Converted, TraceService.TraceBroken? Broken)> WithOffsetsAsync(
         Dictionary<long, decimal> converted, TraceService.FulfillsOffset fulfills, Conversion conversion, IReadOnlyCollection<long> lineIds, CancellationToken ct)
     {
         var (offsets, broken) = await fulfills.CurrentAsync(conversion, lineIds, ct);

@@ -1,6 +1,8 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -11,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// 寫入後的值要符合 <see cref="ConversionTolerance.IsValid"/>（0～100、小數最多兩位），否則整筆 400、錯誤掛在該欄位。
 /// 只檢查這次值有變的記錄（政策調嚴不溯及既有資料）；所有寫入路徑（表單、匯入、轉換、事件）都經日誌，同一處擋。只讀不寫。
 /// </summary>
-public class TolerancePercentStage(IWriteJournal journal, IModuleRepository modules) : IWriteStage
+public class TolerancePercentStage(IWriteJournal journal, IModuleRepository modules, ErrorAudience audience) : IWriteStage
 {
     public int Order => 9;
 
@@ -49,7 +51,9 @@ public class TolerancePercentStage(IWriteJournal journal, IModuleRepository modu
                 var value = ConversionLedger.NumberOf(after, f.Key);
                 if (before is not null && ConversionLedger.NumberOf(before, f.Key) == value) continue;
                 if (!ConversionTolerance.IsValid(value))
-                    return ServiceResult.Invalid(f.Key, MessageRef.Of(MessageText.TolerancePercentOutOfRange, f.LabelI18n, ConversionTolerance.MaxPercent));
+                    return await audience.OfOperator(touched[entry.ModuleId], entry).SeesAsync(f, ct)
+                        ? ServiceResult.Invalid(f.Key, MessageRef.Of(MessageText.TolerancePercentOutOfRange, f.LabelI18n, ConversionTolerance.MaxPercent))
+                        : HiddenReason.Invalid();
             }
         }
         return null;
