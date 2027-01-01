@@ -83,13 +83,17 @@ describe('FormPage', () => {
       expect(w.findComponent(DetailGrid).exists()).toBe(false);
     });
 
-    it('計畫宣告了說明網址，說明後面有連結；沒宣告就沒有', async () => {
-      const guide = 'https://example.com/manual';
+    it.each([[true, true], [true, false], [false, true], [false, false]])('說明與說明網址各自選填：有說明 %s、有網址 %s，宣告了哪個就顯示哪個', async (hint, guide) => {
+      const url = 'https://example.com/manual';
       const s = planned();
-      const w = await mountPage({ ...s, plan: { ...s.plan!, guide } }, '/dynamic/m/new');
-      const link = w.get('[data-testid="plan-hint"] [data-testid="plan-guide"]');
-      expect([link.text(), link.attributes('href'), link.attributes('rel')]).toEqual([zhTW.plans.guide, guide, 'noopener noreferrer']);
-      expect((await mountPage(planned(), '/dynamic/m/new')).find('[data-testid="plan-guide"]').exists()).toBe(false);
+      const w = await mountPage({ ...s, plan: { ...s.plan!, hint: hint ? s.plan!.hint : null, guide: guide ? url : null } }, '/dynamic/m/new');
+      const box = w.find('[data-testid="plan-hint"]');
+      expect(box.exists()).toBe(hint || guide);
+      if (!box.exists()) return;
+      expect(box.text().includes('要在某個群組')).toBe(hint);
+      const link = box.find('[data-testid="plan-guide"]');
+      expect(link.exists()).toBe(guide);
+      if (guide) expect([link.text(), link.attributes('href'), link.attributes('rel')]).toEqual([zhTW.plans.guide, url, 'noopener noreferrer']);
     });
 
     it('按下後停用並顯示執行中，只送一次；被擋時顯示原因並可再按', async () => {

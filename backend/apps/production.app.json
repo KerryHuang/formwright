@@ -5757,10 +5757,10 @@
     "vi": "Chạy MRP"
    },
    "hint": {
-    "zh-TW": "執行的人除了「生管」，還要能讀全部的請購單、採購單、訂單與庫存異動，並能新增請購單；沒開的積木包不用。給權限有兩條路：加進「銷售查詢」「採購主管」「庫存採購」等既有群組（會看到金額），或自建一個只給這些權限、金額欄位隱藏的群組。重跑前會先列出要刪的舊草稿。",
-    "en-US": "Besides “Planner”, you must read all requisitions, POs, orders and stock moves, and add requisitions: join “Sales viewer”, “Purchasing manager” and “Inventory buyer”, or a custom group hiding amounts.",
-    "th": "นอกจาก “วางแผนการผลิต” ต้องอ่านใบขอซื้อ ใบสั่งซื้อ ใบสั่งขาย สต็อกทั้งหมด และเพิ่มใบขอซื้อได้: เข้ากลุ่มการขาย จัดซื้อ คลังสินค้าที่มีอยู่ หรือสร้างกลุ่มเองที่ซ่อนจำนวนเงิน",
-    "vi": "Ngoài “Kế hoạch sản xuất”, cần đọc toàn bộ đề nghị mua, đơn mua, đơn bán, kho và thêm đề nghị mua: vào các nhóm Bán hàng, Mua hàng, Kho có sẵn, hoặc tự tạo nhóm ẩn số tiền."
+    "zh-TW": "執行的人除了「生管」，還要能讀全部的訂單、請購單、採購單與庫存異動，並能新增請購單；沒開的積木包不用。可以加進「銷售查詢」「採購主管」「庫存採購」，但會多拿到看金額、修改請購單與採購單、維護倉庫與進貨單的權限；或自建一個只給必要權限、隱藏金額的群組。重跑前會先列出要刪的舊草稿。",
+    "en-US": "Needs to read all orders, requisitions, POs and stock moves, and add requisitions. Join Sales viewer, Purchasing manager, Inventory buyer (also see amounts, edit POs, warehouses), or a custom group.",
+    "th": "ต้องอ่านเอกสารทั้งหมดและเพิ่มใบขอซื้อได้: เข้ากลุ่ม ผู้ดูข้อมูลการขาย ผู้จัดการการจัดซื้อ ฝ่ายจัดซื้อคลังสินค้า (จะเห็นจำนวนเงิน และแก้ใบสั่งซื้อ คลังได้ด้วย) หรือสร้างกลุ่มเองที่ซ่อนจำนวนเงิน",
+    "vi": "Cần đọc mọi đơn bán, đề nghị mua, đơn mua, kho và thêm đề nghị mua: vào nhóm Tra cứu Bán hàng, Quản lý Mua hàng, Mua hàng Kho hàng (thấy số tiền, sửa được đơn mua, kho), hoặc tự tạo nhóm ẩn số tiền."
    },
    "guide": "https://github.com/KerryHuang/formwright/blob/main/docs/manual.md#78-內建積木包客戶開發銷售採購庫存生產",
    "kind": "net",
