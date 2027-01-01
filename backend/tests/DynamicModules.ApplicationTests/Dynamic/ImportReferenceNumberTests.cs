@@ -2,8 +2,13 @@ using System.Data.Common;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
+using DynamicModules.Application.Dynamic.FieldService.Commands.AddOption;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule;
+using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Data;
+using DynamicModules.Application.Dynamic.WorkflowService.Commands.SaveWorkflow;
+using DynamicModules.Application.Dynamic.WorkflowService.Data;
+using DynamicModules.Domain.Conditions;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -13,6 +18,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Record = DynamicModules.Domain.Entities.Dynamic.Record;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
@@ -155,6 +161,44 @@ public class ImportReferenceNumberTests : ImportWriteTestBase
         _queries.Count.Should().Be(2);
     }
 
+    /// <summary>
+    /// 不變式：一次查詢的條件總數（編號欄位數 × 值的個數）有上限，欄位再多也不會超過資料庫的限制；單一個值就超過時改成整個範圍掃一趟。
+    /// 兩種資料庫都真的執行，結果照樣比得到最後一個欄位。
+    /// </summary>
+    [Theory]
+    [InlineData(25, 45, 3)]
+    [InlineData(500, 3, 3)]
+    [InlineData(501, 3, 1)]
+    public async Task TIM04_conditions_per_query_stay_bounded_however_many_number_fields(int fields, int values, int numberQueries)
+    {
+        var r = await Build("rn9", indexed: true);
+        var module = (await Detail(r.Partner)).Id;
+        var block = (await Detail(r.Partner)).Blocks[0].Id;
+        var added = Enumerable.Range(2, fields - 1).Select(i => new Field
+        {
+            ModuleId = module, BlockId = block, Key = $"tmp{i}", LabelI18n = Text($"編號 {i}"), Type = FieldType.AutoNumber, Status = FieldStatus.Active, Sequence = 100 + i,
+            Config = new FieldConfig { Format = $"Z{i}-{{0000}}", IsFilterable = true }
+        }).ToList();
+        Db.Context.AddRange(added);
+        await Db.Context.SaveForTestsAsync();
+        foreach (var field in added) field.Key = K(field.Id);
+        // 只有最後一個欄位有值；逐欄取號太慢，直接寫資料列與索引
+        var (last, made) = (added[^1], await Db.Context.Set<Record>().SingleAsync(x => x.Title == "C-0001 晨曦貿易"));
+        made.ValuesJson = made.ValuesJson[..^1] + $",\"{last.Key}\":\"Z{fields}-0001\"}}";
+        Db.Context.Add(new RecordIndex { RecordId = made.Id, FieldId = last.Id, TextValue = $"Z{fields}-0001" });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        _queries.Count = 0;
+        _queries.Conditions.Clear();
+
+        var p = await PreviewOrder(r, [$"z{fields}-0001", "C-0002", .. Enumerable.Range(1, values - 2).Select(i => $"X-{i}")]);
+
+        p.Errors.Select(e => e.Line).Should().Equal(Enumerable.Range(4, values - 2));
+        _queries.Count.Should().Be(1 + numberQueries);
+        _queries.Conditions.Should().OnlyContain(n => n <= 500);
+        _queries.Conditions.Sum().Should().Be(fields > 500 ? 0 : fields * values, "每個值都比過每個欄位");
+    }
+
     /// <summary>標題分批查、每批可能不只一頁，仍要分大小寫完全相同、同名算多筆。</summary>
     [Fact]
     public async Task TIM04_titles_are_matched_exactly_across_batches_and_pages()
@@ -202,9 +246,52 @@ public class ImportReferenceNumberTests : ImportWriteTestBase
         (await modules.ListUserIdsAsync(default)).Should().Contain("later01");
     }
 
+    /// <summary>含轉移（一列兩個寫入請求）也只查一次；每次匯入各查各的，預覽看過的不沿用。</summary>
+    [Fact]
+    public async Task User_ids_are_read_once_even_when_every_row_also_transitions()
+    {
+        var r = await Build("rn10", indexed: true);
+        var status = await MustAdd(r.Order, FieldType.Enum, label: "狀態");
+        async Task<long> Option(string label) => ((OptionResponse)(await Send(new AddOptionRequest(status.Id, Text(label), null))).Data!).Id;
+        var (draft, posted) = (await Option("草稿"), await Option("已過帳"));
+        (await Send(new SaveWorkflowRequest(r.Order, new WorkflowInput(status.Id, draft, [new(draft), new(posted)], [new(draft, posted, [])])))).IsSuccess.Should().BeTrue();
+        string[] lines = [$"{K(r.OrderTitle)},狀態", "1,已過帳", "2,已過帳", "3,已過帳"];
+
+        _userIdReads.Count = 0;
+        (await Preview(r.Order, lines)).Errors.Should().BeEmpty();
+        _userIdReads.Count.Should().Be(1);
+        await MustImport(r.Order, lines);
+        _userIdReads.Count.Should().Be(2);
+        Records(r.Order).Should().HaveCount(3).And.OnlyContain(o => Value(o, status.Id) == Opt(posted));
+    }
+
+    /// <summary>預覽後、確認前停用的使用者：確認重新檢查，報在那一列、整批不寫。</summary>
+    [Fact]
+    public async Task User_deactivated_after_the_preview_is_refused_when_importing()
+    {
+        var r = await Build("rn11", indexed: true);
+        var person = await MustAdd(r.Order, FieldType.User, label: "負責人");
+        string[] lines = [$"{K(r.OrderTitle)},負責人", "1,admin", $"2,{User}"];
+        (await Preview(r.Order, lines)).Errors.Should().BeEmpty();
+        (await Db.Context.Set<AppUser>().SingleAsync(u => u.UserId == User)).IsActive = false;
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+
+        var imported = await Import(r.Order, lines);
+
+        imported.Errors.Should().ContainSingle();
+        imported.Errors[$"rows[3].{person.Key}"].Should().Equal($"找不到使用者「{User}」");
+        Records(r.Order).Should().BeEmpty();
+    }
+
     private readonly Tally _queries = new(), _userIdReads = new();
 
-    private sealed class Tally { public int Count { get; set; } }
+    private sealed class Tally
+    {
+        public int Count { get; set; }
+        /// <summary>每次查詢的條件個數。</summary>
+        public List<int> Conditions { get; } = [];
+    }
 
     protected override IReadOnlyList<IInterceptor> ExtraInterceptors => [new UserIdReads(_userIdReads)];
 
@@ -239,9 +326,15 @@ public class ImportReferenceNumberTests : ImportWriteTestBase
             return proxy;
         }
 
+        private static int Leaves(ConditionNode? node) => node switch { null => 0, ConditionGroup g => g.Children.Sum(Leaves), _ => 1 };
+
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (method!.Name is nameof(IRecordRepository.QueryAsync) or nameof(IRecordRepository.QueryLightAsync)) _tally.Count++;
+            if (method!.Name is nameof(IRecordRepository.QueryAsync) or nameof(IRecordRepository.QueryLightAsync))
+            {
+                _tally.Count++;
+                _tally.Conditions.Add(Leaves(args!.OfType<RecordQuery>().Single().Filter));
+            }
             try { return method.Invoke(_inner, args); }
             catch (TargetInvocationException e) { ExceptionDispatchInfo.Capture(e.InnerException!).Throw(); throw; }
         }

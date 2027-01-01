@@ -16,8 +16,13 @@ namespace DynamicModules.Application.Dynamic.ImportService;
 /// </summary>
 public static class FieldValueLookup
 {
-    /// <summary>一次查幾個值（技術限制：條件式的長度）。</summary>
+    /// <summary>一次最多查幾個值。</summary>
     private const int ValuesPerQuery = 50;
+    /// <summary>
+    /// 一條查詢最多幾個條件（欄位數 × 值的個數，技術限制）：每個條件是一個子查詢、兩個參數，全部用 OR 串起來。
+    /// SQLite 的運算式最深 1000 層、參數最多 32766 個，PostgreSQL 參數最多 65535 個；取一半，留給資料範圍等其他條件。
+    /// </summary>
+    private const int ConditionsPerQuery = 500;
     private const int PageSize = 200;
     /// <summary>長文字在索引會截斷，取候選只比前段；完整的值在記憶體複核。</summary>
     private const int CandidateLength = 200;
@@ -34,10 +39,11 @@ public static class FieldValueLookup
         var visible = fields.Where(view.CanSee).ToList();
         if (wanted.Count == 0 || visible.Count == 0) return new Dictionary<string, IReadOnlyList<long>>();
 
-        // 沒有索引，或有資料庫折疊不了大小寫的字（SQLite 的 LIKE 只折疊 ASCII）：整個範圍掃一次，比對全部的值
-        if (!visible.All(RecordIndexer.ShouldIndex) || wanted.Any(HasNonAsciiCase)) await CollectAsync(null);
+        // 沒有索引、有資料庫折疊不了大小寫的字（SQLite 的 LIKE 只折疊 ASCII），或欄位多到只查一個值就超過條件上限：整個範圍掃一次，比對全部的值
+        var valuesPerQuery = Math.Min(ValuesPerQuery, ConditionsPerQuery / visible.Count);
+        if (valuesPerQuery == 0 || !visible.All(RecordIndexer.ShouldIndex) || wanted.Any(HasNonAsciiCase)) await CollectAsync(null);
         else
-            foreach (var chunk in wanted.Chunk(ValuesPerQuery))
+            foreach (var chunk in wanted.Chunk(valuesPerQuery))
                 await CollectAsync(new ConditionGroup(false, [.. visible.SelectMany(field => chunk.Select(v => new FieldCondition(field, FilterOperator.Contains,
                     [new IndexValue(0, TextCut.Cut(v, CandidateLength), null, null, null)], null)))]));
         return values.Distinct().Where(v => found.ContainsKey(v.Trim())).ToDictionary(v => v, v => (IReadOnlyList<long>)[.. found[v.Trim()]]);
