@@ -74,6 +74,60 @@ describe('PopupSelect', () => {
     w.unmount();
   });
 
+  // 「這一筆看不到」有兩個來源：查過的清單（unreadable）、單據自己帶的參照狀態（reference）
+  const MASKS: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['unreadable', { unreadable: { 1: 'restricted' } }, { unreadable: {}, knownTitles: { 1: '新名稱' } }],
+    ['reference', { reference: { key: '1', state: 'missing' } }, { reference: { key: '1', state: 'ok', title: '新名稱' } }],
+  ];
+  it.each(MASKS.flatMap(([how, mask, unmask]) => [false, true].map((multiple) => [how, multiple ? '多選' : '單選', multiple, mask, unmask] as const)))(
+    '#634：%s 說這一筆看不到（%s）：候選列、輸入框、記住的名稱一起遮，重抓中、500 都一樣；讀到新值才恢復成新名稱', async (_how, _n, multiple, mask, unmask) => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const w = mountSelect({ modelValue: multiple ? [1] : 1, multiple }, queryClient);
+      const input = () => (w.get('input').element as HTMLInputElement).value;
+      const everywhere = () => input() + w.text() + dialogText();
+      await openDialog(w);
+      expect(input()).toContain('嵐岳精密');
+      expect(dialogText()).toContain('嵐岳精密');
+      let answer!: () => void;
+      light.mockImplementation(() => new Promise((_ok, no) => { answer = () => no({ status: 500 }); }));
+      await w.setProps(mask);
+      await flushPromises();
+      expect(everywhere(), '重抓中').not.toContain('嵐岳精密');
+      answer();
+      await flushPromises();
+      expect(everywhere(), '500').not.toContain('嵐岳精密');
+      // 清單還列著它也一樣不給看、不給點；別筆照常
+      light.mockResolvedValue({ items: [{ key: '1', title: '嵐岳精密' }, { key: '2', title: '恆川機械' }], total: 2 });
+      await queryClient.refetchQueries();
+      await flushPromises();
+      expect(items().map((i) => i.textContent?.trim())).toEqual(['恆川機械']);
+      expect(everywhere()).not.toContain('嵐岳精密');
+      light.mockResolvedValue({ items: [{ key: '1', title: '新名稱' }, { key: '2', title: '恆川機械' }], total: 2 });
+      await w.setProps(unmask);
+      await flushPromises();
+      expect(input()).toContain('新名稱');
+      expect(dialogText()).toContain('新名稱');
+      expect(everywhere()).not.toContain('嵐岳精密');
+      w.unmount();
+    });
+
+  it('#634：看不到的那一筆改選掉之後，候選清單也不放回舊名稱，要重新讀到才有', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mountSelect({ modelValue: 1 }, queryClient);
+    await openDialog(w);
+    await w.setProps({ unreadable: { 1: 'restricted' } });
+    await flushPromises();
+    light.mockRejectedValue({ status: 500 });
+    await w.setProps({ modelValue: null, unreadable: {} });
+    await flushPromises();
+    expect(dialogText()).not.toContain('嵐岳精密');
+    light.mockResolvedValue({ items: [{ key: '1', title: '嵐岳精密' }], total: 1 });
+    await queryClient.refetchQueries();
+    await flushPromises();
+    expect(dialogText()).toContain('嵐岳精密');
+    w.unmount();
+  });
+
   it('keyword triggers search after debounce', async () => {
     const w = mountSelect();
     await openDialog(w);

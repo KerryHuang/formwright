@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query';
+import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { withForbidden } from 'src/application/dynamic/queries/denied-queries';
@@ -19,7 +19,7 @@ const props = defineProps<{
   reference?: ReferenceInfo;
   /** 已知的標題（鍵為值的字串）；還沒開過挑選視窗時，已存的值靠這個顯示標題。 */
   knownTitles?: Record<string, string>;
-  /** 查過、確定看不到的值（鍵為值的字串）：優先於這裡自己記住的名稱（#634）。 */
+  /** 查過、確定看不到的值（鍵為值的字串）：名稱、候選列與點選都遮掉，讀到新值才恢復（#634）。 */
   unreadable?: Record<string, 'missing' | 'restricted'>;
   multiple?: boolean;
   label?: string;
@@ -63,16 +63,26 @@ const { data: light, isError, forbidden } = withForbidden(['light', computed(() 
 }), 2);
 const data = computed(() => (forbidden.value ? undefined : light.value));
 watch(() => props.lightUrl, () => { page.value = 1; });
-const items = computed(() => (props.blocked ? [] : data.value?.items ?? []));
+/** 看不到的那幾筆：上層查過的，加上單據自己帶的參照狀態。 */
+const masked = computed(() => ({ ...(props.reference && props.reference.state !== 'ok' ? { [props.reference.key]: props.reference.state } : {}), ...props.unreadable }));
+const items = computed(() => (props.blocked ? [] : (data.value?.items ?? []).filter((i) => !masked.value[i.key])));
 const pageCount = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / PAGE_SIZE)));
 watch(items, (list) => list.forEach((i) => titles.value.set(i.key, i.title)));
+// 哪幾筆看不到一有變動，先前讀到的名稱與候選清單就都不算數：丟掉重讀，不讓舊清單把名稱放回來
+const qc = useQueryClient();
+watch(masked, (now, before) => {
+  const changed = [...new Set([...Object.keys(now), ...Object.keys(before)])].filter((key) => now[key] !== before[key]);
+  if (!changed.length) return;
+  changed.forEach((key) => titles.value.delete(key));
+  void qc.resetQueries({ queryKey: ['light', props.lightUrl] });
+}, { flush: 'sync' });
 
 const toValue = (key: string): Key => (props.valueKind === 'number' ? Number(key) : key);
 const current = computed<Key[]>(() => [props.modelValue ?? []].flat());
 // 候選清單被拒、或確定那一筆看不到，先前瀏覽或挑選時記住的名稱就不能再用
 watch(forbidden, (no) => { if (no) titles.value.clear(); }, { flush: 'sync' });
 const titleOf = (v: Key) => {
-  const state = props.unreadable?.[String(v)];
+  const state = masked.value[String(v)];
   if (state) return t(`dynamic.reference.${state}`);
   return titles.value.get(String(v)) ?? props.knownTitles?.[String(v)] ?? (forbidden.value ? t('dynamic.reference.restricted') : String(v));
 };
@@ -82,8 +92,6 @@ const display = computed(() => {
   if (v === undefined) return '';
   const info = props.reference;
   if (info && info.key === String(v)) {
-    if (info.state === 'missing') return t('dynamic.reference.missing');
-    if (info.state === 'restricted') return t('dynamic.reference.restricted');
     // 已存的值之後被停用：照常顯示並標「已停用」，挑選清單只列啟用的（前端畫面通則）
     if (info.title) return info.inactive ? t('dynamic.reference.inactive', { name: info.title }) : info.title;
   }
