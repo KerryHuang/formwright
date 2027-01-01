@@ -478,8 +478,9 @@ public class PlanRunner(
         var (run, lineIds, failure) = await InsertAsync(log, header, rows, ct);
         if (failure is not null) return (null, failure);
         // 存檔順序就是送出順序：第 i 筆明細對第 i 個對象
+        var ids = lines.Select((l, i) => (Line: l, Id: lineIds[i])).ToDictionary(x => x.Line, x => x.Id);
         foreach (var o in outputs)
-            state.Pending.Add(new PendingPlanOutput(plan.Key, run!.Id, o.Def.Target, o.Id, o.Lines.Select(l => lineIds[lines.IndexOf(l)]).ToList()));
+            state.Pending.Add(new PendingPlanOutput(plan.Key, run!.Id, o.Def.Target, o.Id, o.Lines.Select(l => ids[l]).ToList()));
         return (run, null);
     }
 

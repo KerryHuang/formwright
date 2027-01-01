@@ -42,10 +42,39 @@ public class PlanRepository(DynamicDbContext db, ISqlDialect dialect, IDatabaseE
         db.Set<PlanOutput>().AsNoTracking().Where(x => x.PlanKey == planKey && db.Set<Record>().Any(r => r.Id == x.OutputRecordId && !r.DeleteFlag))
             .OrderBy(x => x.Id).ToListAsync(ct);
 
-    public async Task<bool> AnyHistoryAfterAsync(IReadOnlyCollection<long> recordIds, long afterId, IReadOnlyCollection<string> exceptCauses, CancellationToken ct)
+    public async Task<List<PlanHistoryMark>> ListHistoryAfterAsync(IReadOnlyCollection<long> recordIds, long afterId, CancellationToken ct)
     {
+        var result = new List<PlanHistoryMark>();
         foreach (var ids in recordIds.Distinct().Chunk(BatchSize))
-            if (await db.Set<RecordHistory>().AsNoTracking().AnyAsync(h => ids.Contains(h.RecordId) && h.Id > afterId && (h.Cause == null || !exceptCauses.Contains(h.Cause)), ct)) return true;
+            result.AddRange(await db.Set<RecordHistory>().AsNoTracking().Where(h => ids.Contains(h.RecordId) && h.Id > afterId)
+                .Select(h => new PlanHistoryMark(h.RecordId, h.Id, h.Cause, h.ChangedTime)).ToListAsync(ct));
+        return result;
+    }
+
+    public async Task<HashSet<long>> ListMarkedAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct)
+    {
+        var result = new HashSet<long>();
+        foreach (var ids in recordIds.Distinct().Chunk(BatchSize))
+        {
+            result.UnionWith(await db.Set<ApprovalInstance>().Where(i => ids.Contains(i.RecordId)).Select(i => i.RecordId).ToListAsync(ct));
+            result.UnionWith(await db.Set<RecordAmendment>().Where(a => ids.Contains(a.RecordId)).Select(a => a.RecordId).ToListAsync(ct));
+            result.UnionWith(await db.Set<EventFact>().Where(f => ids.Contains(f.SourceRecordId)).Select(f => f.SourceRecordId).ToListAsync(ct));
+            result.UnionWith(await db.Set<EventFact>().Where(f => ids.Contains(f.TargetRecordId)).Select(f => f.TargetRecordId).ToListAsync(ct));
+        }
+        return result;
+    }
+
+    public async Task<bool> AnyDeletedReferrerAsync(
+        IReadOnlyCollection<long> refFieldIds, IReadOnlyCollection<long> recordIds, IReadOnlyCollection<long> exceptIds, CancellationToken ct)
+    {
+        var (fields, own) = (refFieldIds.ToList(), exceptIds.ToHashSet());
+        foreach (var ids in recordIds.Distinct().Chunk(BatchSize))
+        {
+            var keys = ids.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+            var found = await db.Set<RecordIndex>().AsNoTracking().Where(i => fields.Contains(i.FieldId) && i.RefKey != null && keys.Contains(i.RefKey)
+                && db.Set<Record>().Any(r => r.Id == i.RecordId && r.DeleteFlag)).Select(i => i.RecordId).ToListAsync(ct);
+            if (found.Any(id => !own.Contains(id))) return true;
+        }
         return false;
     }
 

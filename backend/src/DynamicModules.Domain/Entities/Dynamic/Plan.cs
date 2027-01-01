@@ -46,6 +46,9 @@ public class PlanOutput
     public string RunLineIdsJson { get; set; } = "[]";
     /// <summary>基準：建立當下的明細 Id（JSON 陣列）。</summary>
     public string DetailIdsJson { get; set; } = "[]";
-    /// <summary>基準：表頭與明細當時最大的歷程 Id。</summary>
+    /// <summary>基準：表頭與明細當時最大的歷程 Id；<see cref="EvidenceLost"/> 表示之後的痕跡被清掉過，再也判斷不了有沒有人碰過。</summary>
     public long MaxHistoryId { get; set; }
+
+    /// <summary>刪除欄位、模組或永久清除記錄時，清掉了這張單據的歷程或指著它的記錄（s4p 設計 D-115）。</summary>
+    public const long EvidenceLost = -1;
 }

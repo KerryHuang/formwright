@@ -18,8 +18,12 @@ public interface IPlanRepository
     Task<PlanOutput?> FindByOutputAsync(long outputRecordId, CancellationToken ct);
     /// <summary>這個計畫產出、記錄還沒刪除的單據（不追蹤），依 Id 遞增；回收判定用。</summary>
     Task<List<PlanOutput>> ListLiveByPlanAsync(string planKey, CancellationToken ct);
-    /// <summary>這些記錄在 <paramref name="afterId"/> 之後有沒有歷程；來由在 <paramref name="exceptCauses"/> 的不算，沒有來由的算。</summary>
-    Task<bool> AnyHistoryAfterAsync(IReadOnlyCollection<long> recordIds, long afterId, IReadOnlyCollection<string> exceptCauses, CancellationToken ct);
+    /// <summary>這些記錄在 <paramref name="afterId"/> 之後的歷程（只取判斷要用的欄位）。</summary>
+    Task<List<PlanHistoryMark>> ListHistoryAfterAsync(IReadOnlyCollection<long> recordIds, long afterId, CancellationToken ct);
+    /// <summary>其中有過簽核（任何狀態）、變更紀錄或事件事實的記錄：這些不寫欄位歷程，但都是有人用過的痕跡。</summary>
+    Task<HashSet<long>> ListMarkedAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct);
+    /// <summary>有沒有已刪除（還能還原）的記錄用這些參照欄位指到其中任一筆；<paramref name="exceptIds"/> 的不算。</summary>
+    Task<bool> AnyDeletedReferrerAsync(IReadOnlyCollection<long> refFieldIds, IReadOnlyCollection<long> recordIds, IReadOnlyCollection<long> exceptIds, CancellationToken ct);
     /// <summary>計畫的單據來源依對象分組加總（s4p4 K-06），並逐列核對索引與記錄值；Broken 大於 0 就不能用這次的數字。</summary>
     Task<PlanSourceSums> SumSourceAsync(PlanSourceQuery query, CancellationToken ct);
     /// <summary>會計入的列（條件同 <see cref="SumSourceAsync"/>）的 Id，依 Id 遞增；履約核對用。</summary>
@@ -29,6 +33,9 @@ public interface IPlanRepository
     /// <summary>這些記錄目前最大的歷程 Id；沒有歷程的不在結果裡。</summary>
     Task<Dictionary<long, long>> MaxHistoryIdsAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct);
 }
+
+/// <summary>回收判準看的一筆歷程。</summary>
+public sealed record PlanHistoryMark(long RecordId, long Id, string? Cause, DateTime ChangedTime);
 
 /// <summary>
 /// 計畫的單據來源：ModuleId 的每一列用 SubjectFieldId 歸到對象、加總 QtyFieldId。ParentFieldId 不是 null 時狀態看表頭（HeaderModuleId）。
