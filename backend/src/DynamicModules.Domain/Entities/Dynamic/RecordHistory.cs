@@ -39,4 +39,6 @@ public static class HistoryCauses
     public const string OrgSync = "orgSync";
     /// <summary>還原已刪除的記錄時，接回刪除當時清空的參照（階段 5 設計 §8.3）。</summary>
     public const string RestoreRelink = "restoreRelink";
+    /// <summary>參照的記錄被刪除，這裡的參照跟著清空（s4p 設計 §8.2 第 4 點）。</summary>
+    public const string RefCleared = "refCleared";
 }

@@ -77,6 +77,12 @@ describe('RecordHistory', () => {
     expect(links[0]!.text()).toBe('出貨單 SH-001');
   });
 
+  it('names a reference cleared because its target was deleted (s4p5 §10.6)', async () => {
+    api.recordHistory.mockResolvedValue(paged([entry({ id: 1, cause: 'refCleared', trigger: null })]));
+    const { w } = await mountHistory();
+    expect(w.get('[data-testid="history-cause"]').text()).toBe('所指的記錄刪除，系統清空參照');
+  });
+
   it('wraps a long cause in the desktop table instead of scrolling sideways (審查 8)', async () => {
     api.recordHistory.mockResolvedValue(paged([
       entry({ id: 1, cause: 'autoTransition', trigger: { readable: true, moduleKey: 'shipment', moduleName: { 'zh-TW': '出貨單' }, recordId: 9, title: 'X'.repeat(200) } }),
