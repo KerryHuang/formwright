@@ -54,10 +54,13 @@ export interface HealthCheckConfig {
   warn?: Setting<number>;
   critical?: Setting<number>;
   state: HealthCheckState;
+  /** 儲存時原樣送回；別人先存過就 409 stale（#625）。 */
+  version: string;
 }
 
 /** PUT health-checks/{code}：null＝回到出廠值，欄位省略＝不變。 */
 export interface HealthCheckUpdate {
+  version: string;
   enabled?: boolean | null;
   intervalMinutes?: number | null;
   warn?: number | null;
@@ -203,10 +206,13 @@ export interface SmtpChannel {
   editable: boolean;
   /** 寄信設定的主機與寄件地址都有。 */
   mailConfigured: boolean;
+  /** 儲存時原樣送回；別人先存過就 409 stale（#625）。 */
+  version: string;
 }
 
 /** PUT system/ops/channels/smtp：mailLocale 省略＝不變、null＝回出廠。 */
 export interface SmtpChannelInput {
+  version: string;
   enabled: boolean;
   toAddresses: string[];
   mailLocale?: string | null;

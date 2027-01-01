@@ -66,7 +66,7 @@ public class DemoSiteHealthTests
         (await run.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be("healthCheckNotApplicable");
 
         // PUT 照不適用檢查的現行處理（存得進去），存了開啟也不跑
-        (await app.AsUser().PutAsJsonAsync($"{Base}/health-checks/{Disk}", new { enabled = true })).EnsureSuccessStatusCode();
+        (await AlertKit.PutHealth(app, Disk, new() { ["enabled"] = true })).EnsureSuccessStatusCode();
         app.Time.Advance(TimeSpan.FromMinutes(10));
         await watchdog.TickAsync(CancellationToken.None);
         engine.Board.Should().NotContainKey(Disk);

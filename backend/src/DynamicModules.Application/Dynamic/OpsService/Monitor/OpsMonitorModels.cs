@@ -14,7 +14,8 @@ public sealed record Setting<T>(T Value, T Factory, bool IsFactory, long? Min = 
 
 public sealed record HealthCheckConfig(
     string Code, string Category, string Runner, string Unit, string Direction, bool Applicable, bool CanDisable,
-    Setting<bool> Enabled, Setting<int> IntervalMinutes, Setting<long>? Warn, Setting<long>? Critical, HealthCheckState State);
+    Setting<bool> Enabled, Setting<int> IntervalMinutes, Setting<long>? Warn, Setting<long>? Critical, HealthCheckState State,
+    string Version);
 
 public sealed record HealthResultPoint(DateTime CheckedUtc, string Status, long? Value, int DurationMs);
 

@@ -58,15 +58,18 @@ public class OpsController(IMediator mediator) : ControllerBase
     [HttpGet("system/ops/health-checks")]
     public async Task<IActionResult> HealthChecks() => (await mediator.Send(new ListHealthChecksRequest())).ToActionResult(this);
 
-    /// <summary>改開關、間隔、門檻：欄位省略＝不變，送 null＝回到出廠值。</summary>
+    /// <summary>改開關、間隔、門檻：欄位省略＝不變，送 null＝回到出廠值；version 是 GET 讀到的版本，別人先存過回 409 stale。</summary>
     [HttpPut("system/ops/health-checks/{code}")]
     public async Task<IActionResult> UpdateHealthCheck(string code, [FromBody] JsonElement body)
     {
         if (body.ValueKind != JsonValueKind.Object) return BadRequest();
+        if (Read<VersionBody>(body, "健康檢查") is not { } b) return BadRequest();
         return (await mediator.Send(new UpdateHealthCheckRequest(code,
             Field(body, "enabled", e => e.GetBoolean()), Field(body, "intervalMinutes", e => e.GetInt32()),
-            Field(body, "warn", e => e.GetInt64()), Field(body, "critical", e => e.GetInt64())))).ToActionResult(this);
+            Field(body, "warn", e => e.GetInt64()), Field(body, "critical", e => e.GetInt64()), b.Version))).ToActionResult(this);
     }
+
+    public sealed record VersionBody(string? Version);
 
     [HttpPost("system/ops/health-checks/{code}/run")]
     public async Task<IActionResult> RunHealthCheck(string code) => (await mediator.Send(new RunHealthCheckRequest(code))).ToActionResult(this);
@@ -115,7 +118,7 @@ public class OpsController(IMediator mediator) : ControllerBase
     [HttpGet("system/ops/channels/smtp")]
     public async Task<IActionResult> SmtpChannel() => (await mediator.Send(new GetSmtpChannelRequest())).ToActionResult(this);
 
-    /// <summary>存告警通道：mailLocale 省略＝不變、null＝回出廠。Demo 站 403。</summary>
+    /// <summary>存告警通道：mailLocale 省略＝不變、null＝回出廠；version 是 GET 讀到的版本，別人先存過回 409 stale。Demo 站 403。</summary>
     [HttpPut("system/ops/channels/smtp")]
     public async Task<IActionResult> UpdateSmtpChannel([FromBody] JsonElement body)
     {
@@ -125,14 +128,14 @@ public class OpsController(IMediator mediator) : ControllerBase
         var localeSet = body.TryGetProperty("mailLocale", out var locale);
         if (localeSet && locale.ValueKind is not (JsonValueKind.Null or JsonValueKind.String)) throw new BadHttpRequestException("欄位 mailLocale 的型別不對");
         return (await mediator.Send(new UpdateSmtpChannelRequest(b.Enabled, b.ToAddresses, localeSet,
-            localeSet && locale.ValueKind == JsonValueKind.String ? locale.GetString() : null))).ToActionResult(this);
+            localeSet && locale.ValueKind == JsonValueKind.String ? locale.GetString() : null, b.Version))).ToActionResult(this);
     }
 
     /// <summary>用已儲存的寄信設定寄測試信到全部收件信箱（不能臨時填地址）；失敗 422 帶 stage 與 serverCode。Demo 站 403。</summary>
     [HttpPost("system/ops/channels/smtp/test")]
     public async Task<IActionResult> TestSmtpChannel() => (await mediator.Send(new SendSmtpTestRequest())).ToActionResult(this);
 
-    public sealed record SmtpChannelBody(bool Enabled, IReadOnlyList<string>? ToAddresses);
+    public sealed record SmtpChannelBody(bool Enabled, IReadOnlyList<string>? ToAddresses, string? Version);
 
     /// <summary>核心寄信設定（帳號信與告警信共用的 SMTP 連線）：密碼不回傳，只回 hasPassword／passwordUnreadable。</summary>
     [HttpGet("system/mail-settings")]

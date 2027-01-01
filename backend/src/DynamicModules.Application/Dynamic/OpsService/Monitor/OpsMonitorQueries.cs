@@ -205,7 +205,7 @@ public sealed class ListHealthChecksHandler(OpsMonitorReader reader, IHealthChec
                 new Setting<int>(s.IntervalMinutes, def.IntervalFactory, row?.IntervalMinutes is null, def.IntervalMin, def.IntervalMax),
                 def.Warn is { } w ? new Setting<long>(s.Warn!.Value, w.Factory, row?.WarnThreshold is null, w.Min, w.Max) : null,
                 def.Critical is { } c ? new Setting<long>(s.Critical!.Value, c.Factory, row?.CriticalThreshold is null, c.Min, c.Max) : null,
-                await reader.StateAsync(def, row, unresolved, ct)));
+                await reader.StateAsync(def, row, unresolved, ct), SettingsVersion.Of(row?.ModifiedUtc)));
         }
         return ServiceResult.Success(list);
     }

@@ -28,13 +28,15 @@ vi.mock('quasar', async (orig) => {
 const q = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const press = async (id: string) => { q(id)!.click(); await flushPromises(); };
 const ID = 'storage.diskFree';
-const check = (minutes: number): HealthCheckConfig => ({
+const check = (minutes: number, version: string): HealthCheckConfig => ({
+  version,
   code: ID, category: 'storage', runner: 'watchdog', unit: 'basisPoints', direction: 'lowerIsWorse', applicable: true, canDisable: true,
   enabled: { value: true, factory: true, isFactory: true }, intervalMinutes: { value: minutes, factory: 5, isFactory: false, min: 1, max: 60 },
   warn: { value: 1500, factory: 1500, isFactory: true, min: 100, max: 5000 }, critical: { value: 500, factory: 500, isFactory: true, min: 50, max: 5000 },
   state: { code: ID, category: 'storage', runner: 'watchdog', scope: 'instance', status: 'ok', value: 4200, unit: 'basisPoints', fromMemory: false },
 });
-const channel = (to: string[]) => ({
+const channel = (to: string[], version: string) => ({
+  version,
   enabled: true, toAddresses: to, mailLocale: { value: 'en-US', factory: 'en-US', isFactory: true }, consecutiveFailures: 0, editable: true, mailConfigured: true,
 });
 
@@ -46,13 +48,13 @@ const toSelect = () => w.findAllComponents({ name: 'QSelect' })[0]!;
 interface Screen {
   name: string; component: typeof OpsHealthTab | typeof OpsChannelTab; key: string; get: (url: string) => boolean;
   /** 值 n 在這個畫面的樣子：健康檢查是間隔分鐘，告警通道是收件信箱 n@test.invalid。messy：伺服器會整理的寫法（010、大寫）。 */
-  config: (n: number) => unknown; type: (n: number, messy?: boolean) => Promise<void>; shown: () => number; sent: (c: Call) => number;
+  config: (n: number, version: string) => unknown; type: (n: number, messy?: boolean) => Promise<void>; shown: () => number; sent: (c: Call) => number;
   open?: () => Promise<void>; save: string; conflict: string;
 }
 const SCREENS: Screen[] = [
   {
     name: '健康檢查', component: OpsHealthTab, key: 'ops-health-checks', get: (url) => url.endsWith('/health-checks'),
-    config: (n) => [check(n)],
+    config: (n, v) => [check(n, v)],
     open: async () => { q(`health-expand-${ID}`)!.querySelector<HTMLElement>('.q-item')!.click(); await flushPromises(); await press(`health-settings-tab-${ID}`); },
     type: async (n, messy) => { const el = inputOf(`health-interval-${ID}`); el.value = messy ? `0${n}` : String(n); el.dispatchEvent(new Event('input')); await flushPromises(); },
     shown: () => Number(inputOf(`health-interval-${ID}`).value), sent: (c) => (bodyOf(c) as { intervalMinutes: number }).intervalMinutes,
@@ -60,16 +62,19 @@ const SCREENS: Screen[] = [
   },
   {
     name: '告警通道', component: OpsChannelTab, key: 'ops-channel', get: (url) => url.endsWith('/channels/smtp'),
-    config: (n) => channel([`${n}@test.invalid`]),
+    config: (n, v) => channel([`${n}@test.invalid`], v),
     type: async (n, messy) => { toSelect().vm.$emit('update:modelValue', [messy ? `${n}@TEST.INVALID` : `${n}@test.invalid`]); await flushPromises(); },
     shown: () => parseInt((toSelect().props('modelValue') as string[])[0]!, 10), sent: (c) => parseInt((bodyOf(c) as { toAddresses: string[] }).toAddresses[0]!, 10),
     save: 'channel-save', conflict: 'channel-conflict',
   },
 ];
 
-/** 假伺服器：GET 進來的當下就讀值（之後才改的不算），可以延後回；PUT 存下值。 */
+/** 假伺服器：GET 進來的當下就讀值（之後才改的不算），可以延後回；PUT 比對版本（值改一次就換一版，#625），符合才存。 */
 describe.each(SCREENS)('$name：存檔的草稿規則 (#606 第二輪)', (screen) => {
   let value: number;
+  /** 別人存過幾次：值沒變、只有版本變。 */
+  let resaved: number;
+  const version = () => `v${value}-${resaved}`;
   let calls: Call[];
   let holdGet: ((release: () => void) => void) | undefined;
   let holdPut: ((release: () => void) => void) | undefined;
@@ -82,16 +87,17 @@ describe.each(SCREENS)('$name：存檔的草稿規則 (#606 第二輪)', (screen
     notified.mockClear();
     document.body.innerHTML = '';
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-    value = 5; holdGet = undefined; holdPut = undefined; getFails = undefined;
+    value = 5; resaved = 0; holdGet = undefined; holdPut = undefined; getFails = undefined;
     calls = mockHttp(async (call) => {
       if (call.method === 'put') {
         const next = screen.sent(call);
         if (holdPut) await new Promise<void>((r) => holdPut!(r));
+        if ((bodyOf(call) as { version?: string }).version !== version()) return new HttpFail(409, { code: 'stale', message: '內容已被別人改過' });
         value = next;
         return null;
       }
       if (!screen.get(call.url)) return { items: [] };
-      const reply = getFails ?? screen.config(value);
+      const reply = getFails ?? screen.config(value, version());
       if (holdGet) await new Promise<void>((r) => holdGet!(r));
       return reply;
     });
@@ -206,6 +212,65 @@ describe.each(SCREENS)('$name：存檔的草稿規則 (#606 第二輪)', (screen
       expect(puts()).toEqual([]);
       expect(screen.shown()).toBe(10);
     } finally { onlineManager.setOnline(true); }
+  });
+
+  /** 按下儲存、比對已經通過，PUT 送達前別人先存了。 */
+  async function overtaken(change: () => void) {
+    await screen.type(10);
+    const slow = held();
+    holdPut = slow.add;
+    await press(screen.save);
+    expect(puts()).toHaveLength(1);
+    change();
+    holdPut = undefined;
+    return async () => { slow.all.forEach((r) => r()); await flushPromises(); };
+  }
+
+  it('#625：比對之後才被別人搶先存，伺服器回 409：提示並留著草稿，再存一次才覆寫', async () => {
+    await (await overtaken(() => { value = 30; }))();
+    expect(value).toBe(30);
+    expect(q(screen.conflict)).not.toBeNull();
+    expect(screen.shown()).toBe(10);
+    expect(notified).not.toHaveBeenCalled();
+    await press(screen.save);
+    expect(value).toBe(10);
+    expect(q(screen.conflict)).toBeNull();
+  });
+
+  it('#625：409 之後改用最新內容，拿到的是別人剛存的', async () => {
+    await (await overtaken(() => { value = 30; }))();
+    await press(screen.conflict.replace('conflict', 'use-latest'));
+    expect(screen.shown()).toBe(30);
+    expect(q(screen.conflict)).toBeNull();
+  });
+
+  it('#625：409 後重抓失敗：說明沒存成；下次儲存照樣先提示，不覆寫', async () => {
+    const release = await overtaken(() => { value = 30; });
+    getFails = new HttpFail(500, { message: 'x' });
+    await release();
+    expect(notified.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ type: 'negative', message: expect.stringContaining('內容已被別人改過') })]);
+    expect(screen.shown()).toBe(10);
+    getFails = undefined;
+    await press(screen.save);
+    expect(value).toBe(30);
+    expect(q(screen.conflict)).not.toBeNull();
+  });
+
+  it('#625：409 回來前登入已結束：不提示也不再抓', async () => {
+    const release = await overtaken(() => { value = 30; });
+    useIdentityStore().clear();
+    const before = gets().length;
+    await release();
+    expect(gets()).toHaveLength(before);
+    expect(notified).not.toHaveBeenCalled();
+  });
+
+  it('#625：別人存過但值一樣，按儲存前重抓拿到新版本，直接存得進去', async () => {
+    await screen.type(10);
+    resaved = 1;
+    await press(screen.save);
+    expect(value).toBe(10);
+    expect(q(screen.conflict)).toBeNull();
   });
 
   it('建議 2：一次儲存只抓兩次設定（按下後比對、存好後重抓）', async () => {

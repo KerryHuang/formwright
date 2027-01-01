@@ -1,14 +1,17 @@
 import { useQueryClient } from '@tanstack/vue-query';
 import { ref, watch, type Ref } from 'vue';
+import type { ApiError } from 'src/services/api/http';
 import { useSameSession } from 'src/stores/session-notices';
 
 // 維運設定的草稿（#606，做法比照寄信設定頁）：寄測試信、跑檢查都會重抓整份資料，只有「設定值」變了才動草稿。
-// 這兩個 API 沒有版本欄位，別人改過只能在畫面比對：存檔前先抓最新的，和草稿的來源值不同就先提示、不送。
+// 存檔前先抓最新的，和草稿的來源值不同就先提示、不送；比對之後才被別人搶先存的，靠送出的版本讓伺服器回 409 stale（#625），提示方式相同。
 
 interface Options<T, D> {
   queryKey: readonly unknown[];
   /** 從查詢結果取出設定，每次回傳新物件、形狀同草稿；沒有這一筆回 undefined。 */
   pick: (data: T) => D | undefined;
+  /** 從查詢結果取出這一筆的版本，存檔時原樣送回。 */
+  version: (data: T) => string | undefined;
   /** 畫面目前拿到的設定；還沒讀到回 undefined。 */
   current: () => D | undefined;
   blank: D;
@@ -16,7 +19,7 @@ interface Options<T, D> {
   compareAs?: (v: D) => unknown;
 }
 
-export function useServerDraft<T, D>({ queryKey, pick, current, blank, compareAs = (v) => v }: Options<T, D>) {
+export function useServerDraft<T, D>({ queryKey, pick, version, current, blank, compareAs = (v) => v }: Options<T, D>) {
   const qc = useQueryClient();
   const sameSession = useSameSession();
   const draft = ref(blank) as Ref<D>;
@@ -50,12 +53,15 @@ export function useServerDraft<T, D>({ queryKey, pick, current, blank, compareAs
   watch(() => text(current()), sync, { immediate: true });
 
   /** 快取裡的設定；作廢後還沒抓回來、抓失敗、快取已清掉都回 undefined，不拿舊資料充數。 */
-  function fresh(): D | undefined {
+  function fresh(): { value: D; version: string } | undefined {
     const state = qc.getQueryState<T>(queryKey);
-    return state?.status === 'success' && !state.isInvalidated ? pick(state.data!) : undefined;
+    if (state?.status !== 'success' || state.isInvalidated) return undefined;
+    const value = pick(state.data!);
+    const v = version(state.data!);
+    return value === undefined || v === undefined ? undefined : { value, version: v };
   }
   /** 現在才發出的 GET：作廢會取消已經在跑的那次（它可能在按下儲存前就讀過了）再重抓。拿不到就丟例外。 */
-  async function latest(): Promise<D> {
+  async function latest(): Promise<{ value: D; version: string }> {
     await qc.invalidateQueries({ queryKey, exact: true }, { throwOnError: true });
     const now = fresh();
     if (now === undefined) throw new Error();
@@ -63,27 +69,36 @@ export function useServerDraft<T, D>({ queryKey, pick, current, blank, compareAs
   }
 
   /**
-   * `send` 拿到按下當時的草稿與剛抓的設定，要等到送完並重抓完才結束（useSettingsMutation）。
+   * `send` 拿到按下當時的草稿、剛抓的設定與它的版本，要等到送完並重抓完才結束（useSettingsMutation）。
    * 回 false：沒送出（別人先改過，畫面已提示，再按一次就是覆寫），或登入已結束，都不用再說什麼。讀取或儲存失敗照原樣丟出。
    */
-  async function save(send: (sent: D, now: D) => Promise<unknown>): Promise<boolean> {
+  async function save(send: (sent: D, now: D, version: string) => Promise<unknown>): Promise<boolean> {
     const sent = JSON.parse(JSON.stringify(draft.value)) as D;
     saving.value = true;
     try {
       const now = await latest();
       if (!sameSession()) return false;
-      if (text(now) !== base) {
-        base = text(now);
+      if (text(now.value) !== base) {
+        base = text(now.value);
         if (text(sent) !== base) {
           conflict.value = true;
           return false;
         }
       }
-      await send(sent, now);
+      try {
+        await send(sent, now.value, now.version);
+      } catch (e) {
+        if ((e as ApiError).code !== 'stale' || !sameSession()) throw e;
+        // 抓不到最新的就照原樣說沒存成；基準還是舊的，下次儲存會再比對一次
+        const newest = await latest().catch(() => { throw e; });
+        base = text(newest.value);
+        conflict.value = true;
+        return false;
+      }
       if (!sameSession()) return false;
       conflict.value = false;
       // 基準是伺服器存下的值（會整理過），不管草稿換不換；重抓失敗才退回送出的內容
-      const saved = fresh();
+      const saved = fresh()?.value;
       base = text(saved ?? sent);
       // 送出後又打的字留著
       if (saved !== undefined && text(draft.value) === text(sent)) take(saved);

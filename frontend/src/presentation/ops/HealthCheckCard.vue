@@ -54,6 +54,7 @@ const { draft, conflict, saving, load, save: saveDraft } = useServerDraft({
     const found = all.find((c) => c.code === props.check.code);
     return found && settingsOf(found);
   },
+  version: (all) => all.find((c) => c.code === props.check.code)?.version,
   current: () => settingsOf(props.check),
   blank: settingsOf(props.check),
 });
@@ -64,8 +65,8 @@ const update = useUpdateHealthCheck();
 async function save() {
   errors.value = {};
   try {
-    const done = await saveDraft((sent) => {
-      const body: HealthCheckUpdate = { intervalMinutes: num(sent.interval) };
+    const done = await saveDraft((sent, _now, version) => {
+      const body: HealthCheckUpdate = { version, intervalMinutes: num(sent.interval) };
       // 跟隨出廠值送 null（日後出廠值改了跟著變），否則送明確值——即使和出廠值相同也保留這個意圖
       if (props.check.canDisable) body.enabled = sent.enabledFactory ? null : sent.enabled;
       if (props.check.warn) body.warn = num(sent.warn);

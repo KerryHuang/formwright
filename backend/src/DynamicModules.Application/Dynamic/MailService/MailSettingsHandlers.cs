@@ -18,20 +18,12 @@ public sealed record MailSettingsResponse(
     string? Host, int Port, string Security, string? UserName, bool HasPassword, bool PasswordUnreadable, string? FromAddress, string? FromName,
     bool Configured, bool Editable, string Version);
 
-/// <summary>
-/// 寄信設定的版本（#601）：讀取時帶出、儲存時原樣送回，不符就是別人先存過。只由修改時間算，不含任何欄位內容：
-/// 看版本只知道有人存過，推不出改了哪一欄、有沒有換密碼。還沒存過（或升級帶入、沒有修改時間）是 "0"。
-/// </summary>
+/// <summary>寄信設定的版本（#601，規則見 <see cref="SettingsVersion"/>）：看不出改了哪一欄、有沒有換密碼。</summary>
 public static class MailSettingsVersion
 {
-    public static string Of(MailSettings? row) => (row?.ModifiedUtc?.Ticks ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public static string Of(MailSettings? row) => SettingsVersion.Of(row?.ModifiedUtc);
 
-    /// <summary>這次儲存要記的修改時間：一定比上一次晚（資料庫只存到微秒），同一刻連存兩次版本也不同。</summary>
-    public static DateTime Next(MailSettings row, DateTime nowUtc)
-    {
-        var now = StorageTime.ToMicroseconds(nowUtc);
-        return row.ModifiedUtc is { } last && now.Ticks <= last.Ticks ? new DateTime(last.Ticks, DateTimeKind.Utc).AddMicroseconds(1) : now;
-    }
+    public static DateTime Next(MailSettings row, DateTime nowUtc) => SettingsVersion.Next(row.ModifiedUtc, nowUtc);
 }
 
 public sealed record GetMailSettingsRequest : IRequest<ServiceResult>, ISystemAdminRequest;

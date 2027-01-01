@@ -11,7 +11,7 @@ import OpsChannelTab from './OpsChannelTab.vue';
 
 const channel = (value: string, isFactory: boolean) => ({
   enabled: true, toAddresses: ['a@test.invalid'], mailLocale: { value, factory: 'en-US', isFactory },
-  consecutiveFailures: 0, editable: true, mailConfigured: true,
+  consecutiveFailures: 0, editable: true, mailConfigured: true, version: 'v1',
 });
 
 async function mountTab(c: ReturnType<typeof channel>) {

@@ -1851,10 +1851,11 @@ HealthCheckConfig {
   enabled: Setting<boolean>; intervalMinutes: Setting<number>;
   warn?: Setting<number>; critical?: Setting<number>;   // passFail 只有 database.writable 的 warn（連續忙碌次數）
   state: HealthCheckState;
+  version: string;                   // 只由設定的修改時間算，檢查結果寫回不影響（#625）
 }
 Setting<T> { value: T; factory: T; isFactory: boolean; min?: number; max?: number }
-// PUT system/ops/health-checks/{code}；null＝回到出廠值，欄位省略＝不變
-{ enabled?: boolean|null; intervalMinutes?: number|null; warn?: number|null; critical?: number|null }
+// PUT system/ops/health-checks/{code}；null＝回到出廠值，欄位省略＝不變；version 必填，是 GET 讀到的版本，別人先存過回 409 stale，先於欄位驗證（#625，同寄信設定）
+{ version: string; enabled?: boolean|null; intervalMinutes?: number|null; warn?: number|null; critical?: number|null }
 // POST .../run → HealthCheckState
 // GET .../results?fromUtc&toUtc&limit(≤500，預設 288)
 { items: { checkedUtc: string; status: string; value?: number; durationMs: number }[]; truncated: boolean }
@@ -1903,9 +1904,11 @@ SmtpChannel {
   lastSuccessUtc?: string; lastFailureUtc?: string; lastError?: string; consecutiveFailures: number;
   editable: boolean;                 // Demo 站為 false
   mailConfigured: boolean;           // 寄信設定已設定好
+  version: string;                   // 只由設定的修改時間算，寄送結果寫回不影響（#625）
 }
-// PUT system/ops/channels/smtp（寄信設定沒設好也能存）
-{ enabled: boolean; toAddresses: string[]; mailLocale?: string|null /* null＝出廠，省略＝不變 */ }
+// PUT system/ops/channels/smtp（寄信設定沒設好也能存）；version 必填，規則同健康檢查（#625）
+//   兩支收到 409 時前端都重抓、保留填的內容並提示（同存檔前比對到別人改過），再按一次才送新版本
+{ version: string; enabled: boolean; toAddresses: string[]; mailLocale?: string|null /* null＝出廠，省略＝不變 */ }
 // POST system/ops/channels/smtp/test → { sentTo: string[] }；409 smtpNotConfigured（寄信設定不完整或沒有收件人）
 // GET system/ops/audit?fromUtc&toUtc&actorUserId&action&actionGroup&channel&result&targetKind&targetId&cursor&limit(≤100)
 { items: AuditSummary[]; nextCursor?: string }

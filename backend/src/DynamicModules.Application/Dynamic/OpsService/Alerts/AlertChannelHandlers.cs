@@ -16,7 +16,8 @@ namespace DynamicModules.Application.Dynamic.OpsService.Alerts;
 
 public sealed record SmtpChannelResponse(
     bool Enabled, IReadOnlyList<string> ToAddresses, Setting<string> MailLocale,
-    DateTime? LastSuccessUtc, DateTime? LastFailureUtc, string? LastError, int ConsecutiveFailures, bool Editable, bool MailConfigured);
+    DateTime? LastSuccessUtc, DateTime? LastFailureUtc, string? LastError, int ConsecutiveFailures, bool Editable, bool MailConfigured,
+    string Version);
 
 public sealed record SmtpTestResponse(IReadOnlyList<string> SentTo);
 
@@ -33,15 +34,16 @@ public sealed class GetSmtpChannelHandler(IAlertChannelRepository channels, IMai
             // 回存的值（不換成有信件翻譯的語系，否則存了新語系的下拉會顯示成別的語言）；已停用的現值由畫面標示
             new Setting<string>(c.MailLocale ?? policyCache.DefaultLocale, policyCache.DefaultLocale, c.MailLocale is null),
             c.LastSuccessUtc, c.LastFailureUtc, c.LastError, c.ConsecutiveFailures, !auth.DemoLoginEnabled,
-            (await mailSettings.GetAsync(ct))?.Configured ?? false));
+            (await mailSettings.GetAsync(ct))?.Configured ?? false, SettingsVersion.Of(c.ModifiedUtc)));
     }
 }
 
 /// <summary>
 /// 存告警通道設定（§17.5 PUT）：啟用、收件信箱（啟用時 1–20 個）、信件語系。寄信設定還沒設定好也可以存（畫面提示先去寄信設定）。
 /// <paramref name="MailLocaleSet"/> 為假＝信件語系不變；為真而 <paramref name="MailLocale"/> 為 null＝回到出廠。
+/// <paramref name="Version"/> 是讀到的版本（<see cref="SettingsVersion"/>），必填；不符回 409 stale，不蓋掉別人剛存的內容（#625）。
 /// </summary>
-public sealed record UpdateSmtpChannelRequest(bool Enabled, IReadOnlyList<string>? ToAddresses, bool MailLocaleSet, string? MailLocale)
+public sealed record UpdateSmtpChannelRequest(bool Enabled, IReadOnlyList<string>? ToAddresses, bool MailLocaleSet, string? MailLocale, string? Version)
     : IRequest<ServiceResult>, ITransactionalRequest, ISystemAdminRequest, IAuditedRequest
 {
     public AuditAction Audit => new("ops.channel.update", AuditTargets.Channel, AlertChannel.Smtp);
@@ -58,6 +60,10 @@ public sealed class UpdateSmtpChannelHandler(
     {
         if (auth.DemoLoginEnabled) return ServiceResult.Forbidden();
 
+        // 版本先比、欄位後驗（同寄信設定 #601）：交易內（已拿到寫入鎖）才讀，讀到的就是最新的
+        var row = await channels.GetTrackedAsync(AlertChannel.Smtp, ct);
+        if (r.Version is not null && r.Version != SettingsVersion.Of(row?.ModifiedUtc)) return ServiceResult.Stale();
+
         var errors = new Dictionary<string, MessageRef[]>();
         void Error(string key, MessageRef m) => errors.TryAdd(key, [m]);
         // JSON 陣列可能帶 null 元素（契約是字串陣列）：正規化前擋下，回欄位錯誤而不是 500（審查修正必修 3）
@@ -71,9 +77,9 @@ public sealed class UpdateSmtpChannelHandler(
         // 可設定的語系＝已安裝且啟用；信件文字用哪張表在寄信時沿退回鏈挑（i4a 計畫判斷 23）
         if (r.MailLocaleSet && r.MailLocale is not null && (!registry.Codes.Contains(r.MailLocale) || !policyCache.EnabledLocales.Contains(r.MailLocale)))
             Error("mailLocale", MessageRef.Of(MessageText.OptionInvalid));
+        if (r.Version is null) Error("version", MessageRef.Of(MessageText.Required));
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
-        var row = await channels.GetTrackedAsync(AlertChannel.Smtp, ct);
         if (row is null)
         {
             row = new AlertChannel();
@@ -84,7 +90,7 @@ public sealed class UpdateSmtpChannelHandler(
         row.ToAddresses = to.Count == 0 ? null : string.Join(",", to);
         if (r.MailLocaleSet) row.MailLocale = r.MailLocale;
         row.ModifiedUserId = user.UserId;
-        row.ModifiedUtc = time.GetUtcNow().UtcDateTime;
+        row.ModifiedUtc = SettingsVersion.Next(row.ModifiedUtc, time.GetUtcNow().UtcDateTime);
         await uow.CommitAsync(ct);
         audit.Describe(before, Snapshot(row));
         return ServiceResult.Success();

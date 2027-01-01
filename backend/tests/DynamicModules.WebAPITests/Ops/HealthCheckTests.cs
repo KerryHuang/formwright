@@ -165,12 +165,12 @@ public class HealthCheckTests
     {
         using var app = App(new FakeDiskSpace());
         var url = $"{Base}/health-checks/{Disk}";
-        (await app.AsUser().PutAsJsonAsync(url, new { warn = 500, critical = 1000 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await app.AsUser().PutAsJsonAsync(url, new { intervalMinutes = 0 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await app.AsUser().PutAsJsonAsync($"{Base}/health-checks/{Writable}", new { enabled = false })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await AlertKit.PutHealth(app, Disk, new() { ["warn"] = 500, ["critical"] = 1000 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await AlertKit.PutHealth(app, Disk, new() { ["intervalMinutes"] = 0 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await AlertKit.PutHealth(app, Writable, new() { ["enabled"] = false })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await app.AsUser("sales01").PutAsJsonAsync(url, new { warn = 2500 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        (await app.AsUser().PutAsJsonAsync(url, new { warn = 2500, critical = 800 })).EnsureSuccessStatusCode();
+        (await AlertKit.PutHealth(app, Disk, new() { ["warn"] = 2500, ["critical"] = 800 })).EnsureSuccessStatusCode();
         var row = await Check(app, Disk);
         (row.WarnThreshold, row.CriticalThreshold).Should().Be((2500L, 800L));
         var list = await app.AsUser().GetFromJsonAsync<JsonElement>($"{Base}/health-checks");
@@ -180,7 +180,7 @@ public class HealthCheckTests
         item.GetProperty("warn").GetProperty("isFactory").GetBoolean().Should().BeFalse();
 
         // 送 null 回出廠值；省略的欄位不變
-        (await app.AsUser().PutAsJsonAsync(url, new Dictionary<string, object?> { ["warn"] = null })).EnsureSuccessStatusCode();
+        (await AlertKit.PutHealth(app, Disk, new() { ["warn"] = null })).EnsureSuccessStatusCode();
         row = await Check(app, Disk);
         (row.WarnThreshold, row.CriticalThreshold).Should().Be(((long?)null, 800L));
 

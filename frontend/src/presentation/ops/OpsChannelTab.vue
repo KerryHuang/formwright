@@ -30,6 +30,7 @@ const settingsOf = (v: SmtpChannel): ChannelSettings => ({ enabled: v.enabled, t
 const { draft, conflict, saving, load, save: saveDraft } = useServerDraft({
   queryKey: ['ops-channel'],
   pick: settingsOf,
+  version: (v) => v.version,
   current: () => c.value && settingsOf(c.value),
   blank: { enabled: false, toAddresses: [], mailLocale: null },
   // 收件人只差順序不算改過
@@ -66,7 +67,7 @@ async function submit() {
   errors.value = {};
   try {
     // 信件語言沒改就不送（省略＝不變）：已存的語言即使已停用也不會被後端擋
-    const done = await saveDraft(({ mailLocale, ...sent }, now) => save.mutateAsync({ ...sent, ...(mailLocale !== now.mailLocale && { mailLocale }) }));
+    const done = await saveDraft(({ mailLocale, ...sent }, now, version) => save.mutateAsync({ version, ...sent, ...(mailLocale !== now.mailLocale && { mailLocale }) }));
     if (done) $q.notify({ type: 'positive', message: t('ops.saved') });
   } catch (e) {
     const x = e as ApiError;

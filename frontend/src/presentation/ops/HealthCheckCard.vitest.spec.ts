@@ -24,7 +24,7 @@ const Host = defineComponent(() => {
 });
 
 const check = (o: Partial<HealthCheckConfig> = {}): HealthCheckConfig => ({
-  code: 'storage.diskFree', category: 'storage', runner: 'watchdog', unit: 'basisPoints', direction: 'lowerIsWorse', applicable: true, canDisable: true,
+  version: 'v1', code: 'storage.diskFree', category: 'storage', runner: 'watchdog', unit: 'basisPoints', direction: 'lowerIsWorse', applicable: true, canDisable: true,
   enabled: { value: true, factory: true, isFactory: true },
   intervalMinutes: { value: 5, factory: 5, isFactory: true, min: 1, max: 60 },
   warn: { value: 1500, factory: 1500, isFactory: true, min: 100, max: 5000 },
@@ -33,8 +33,8 @@ const check = (o: Partial<HealthCheckConfig> = {}): HealthCheckConfig => ({
   ...o,
 });
 
-/** 假伺服器照 PUT 的內容改設定：null＝回出廠值，省略＝不變。 */
-function stored(c: HealthCheckConfig, body: Record<string, unknown>): HealthCheckConfig {
+/** 假伺服器照 PUT 的內容改設定：null＝回出廠值，省略＝不變（版本比對在 ops-draft 的測試）。 */
+function stored(c: HealthCheckConfig, { version: _, ...body }: Record<string, unknown>): HealthCheckConfig {
   const next = { ...c } as unknown as Record<string, { value: unknown; factory: unknown; isFactory: boolean }>;
   for (const [k, v] of Object.entries(body)) next[k] = { ...next[k]!, value: v ?? next[k]!.factory, isFactory: v === null };
   return next as unknown as HealthCheckConfig;
@@ -73,7 +73,7 @@ describe('HealthCheckCard', () => {
     expect(q('health-warn-storage.diskFree')!.closest('.q-field')!.textContent).toContain('預設 15%，允許 1% 到 50%');
     q('health-save-storage.diskFree')!.click();
     await flushPromises();
-    expect(bodyOf(calls.find((c) => c.method === 'put'))).toEqual({ intervalMinutes: null, enabled: null, warn: null, critical: null });
+    expect(bodyOf(calls.find((c) => c.method === 'put'))).toEqual({ version: 'v1', intervalMinutes: null, enabled: null, warn: null, critical: null });
   });
 
   it('改過的值帶入欄位並原樣送出', async () => {

@@ -16,8 +16,12 @@ public readonly record struct Optional<T>(bool IsSet, T? Value) where T : struct
     public static readonly Optional<T> Unset = new(false, null);
 }
 
-/// <summary>改健康檢查的開關、間隔、門檻（§17.5 PUT；null＝回到出廠值，欄位省略＝不變）。</summary>
-public sealed record UpdateHealthCheckRequest(string Code, Optional<bool> Enabled, Optional<int> IntervalMinutes, Optional<long> Warn, Optional<long> Critical)
+/// <summary>
+/// 改健康檢查的開關、間隔、門檻（§17.5 PUT；null＝回到出廠值，欄位省略＝不變）。
+/// <paramref name="Version"/> 是讀到的版本（<see cref="SettingsVersion"/>），必填；不符回 409 stale，不蓋掉別人剛存的內容（#625）。
+/// </summary>
+public sealed record UpdateHealthCheckRequest(
+    string Code, Optional<bool> Enabled, Optional<int> IntervalMinutes, Optional<long> Warn, Optional<long> Critical, string? Version)
     : IRequest<ServiceResult>, ITransactionalRequest, ISystemAdminRequest, IAuditedRequest
 {
     public AuditAction Audit => new("healthCheck.update", AuditTargets.HealthCheck, Code);
@@ -29,6 +33,9 @@ public sealed class UpdateHealthCheckHandler(IHealthCheckRepository checks, ICur
     public async Task<ServiceResult> Handle(UpdateHealthCheckRequest r, CancellationToken ct)
     {
         if (HealthCheckCatalog.Find(r.Code) is not { } def) return ServiceResult.NotFound(MessageRef.Of(MessageText.HealthCheckNotFound));
+        // 版本先比、欄位後驗（同寄信設定 #601）：交易內（已拿到寫入鎖）才讀，讀到的就是最新的
+        var row = await checks.GetTrackedAsync(r.Code, ct);
+        if (r.Version is not null && r.Version != SettingsVersion.Of(row?.ModifiedUtc)) return ServiceResult.Stale();
         var errors = new Dictionary<string, MessageRef[]>();
         void Error(string key, MessageRef m) => errors[key] = [m];
         if (r.Enabled is { IsSet: true, Value: false } && !def.CanDisable) Error("enabled", MessageRef.Of(MessageText.HealthCheckCannotDisable));
@@ -36,9 +43,9 @@ public sealed class UpdateHealthCheckHandler(IHealthCheckRepository checks, ICur
             Error("intervalMinutes", MessageRef.Of(MessageText.HealthCheckOutOfRange, def.IntervalMin, def.IntervalMax));
         CheckThreshold("warn", r.Warn, def.Warn, Error);
         CheckThreshold("critical", r.Critical, def.Critical, Error);
+        if (r.Version is null) Error("version", MessageRef.Of(MessageText.Required));
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
-        var row = await checks.GetTrackedAsync(r.Code, ct);
         if (row is null)
         {
             row = new HealthCheck { Code = r.Code, NextDueUtc = time.GetUtcNow().UtcDateTime };
@@ -55,7 +62,7 @@ public sealed class UpdateHealthCheckHandler(IHealthCheckRepository checks, ICur
             && (def.Direction == HealthDirection.HigherIsWorse ? w > c : def.Direction == HealthDirection.LowerIsWorse && w < c))
             return ServiceResult.Invalid("warn", MessageRef.Of(MessageText.HealthCheckThresholdOrder));
         row.ModifiedUserId = user.UserId;
-        row.ModifiedUtc = time.GetUtcNow().UtcDateTime;
+        row.ModifiedUtc = SettingsVersion.Next(row.ModifiedUtc, time.GetUtcNow().UtcDateTime);
         await uow.CommitAsync(ct);
         audit.Describe(before, Snapshot(row));
         return ServiceResult.Success();

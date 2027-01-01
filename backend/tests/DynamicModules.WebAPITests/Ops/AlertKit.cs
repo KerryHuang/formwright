@@ -75,8 +75,34 @@ internal static class AlertKit
     public static async Task<string> MailVersion(TestApp app) =>
         (await app.AsUser().GetFromJsonAsync<System.Text.Json.JsonElement>(Mail)).GetProperty("version").GetString()!;
 
-    public static Task<HttpResponseMessage> PutChannel(TestApp app, Action<Dictionary<string, object?>>? change = null) =>
-        app.AsUser().PutAsJsonAsync(Channel, ChannelPart(Settings(change)));
+    /// <summary>存告警通道；沒指定 version 時先讀目前的版本。</summary>
+    public static async Task<HttpResponseMessage> PutChannel(TestApp app, Action<Dictionary<string, object?>>? change = null)
+    {
+        var all = Settings(change);
+        var body = ChannelPart(all);
+        body["version"] = all.TryGetValue("version", out var version) ? version : await ChannelVersion(app);
+        return await app.AsUser().PutAsJsonAsync(Channel, body);
+    }
+
+    public static async Task<string> ChannelVersion(TestApp app) =>
+        (await app.AsUser().GetFromJsonAsync<System.Text.Json.JsonElement>(Channel)).GetProperty("version").GetString()!;
+
+    /// <summary>存一個健康檢查的設定；沒指定 version 時先讀目前的版本。</summary>
+    public static async Task<HttpResponseMessage> PutHealth(TestApp app, string code, Dictionary<string, object?> body)
+    {
+        if (!body.ContainsKey("version")) body["version"] = await HealthVersion(app, code);
+        return await app.AsUser().PutAsJsonAsync($"{OpsIncidentKit.Base}/health-checks/{code}", body);
+    }
+
+    public static async Task<string> HealthVersion(TestApp app, string code) =>
+        (await app.AsUser().GetFromJsonAsync<System.Text.Json.JsonElement>($"{OpsIncidentKit.Base}/health-checks")).EnumerateArray()
+            .Single(c => c.GetProperty("code").GetString() == code).GetProperty("version").GetString()!;
+
+    public static async Task<HealthCheck?> HealthRow(TestApp app, string code)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<HealthCheck>().AsNoTracking().SingleOrDefaultAsync(c => c.Code == code);
+    }
 
     /// <summary>經 API 存寄信設定與告警通道。</summary>
     public static async Task Configure(TestApp app, Action<Dictionary<string, object?>>? change = null)

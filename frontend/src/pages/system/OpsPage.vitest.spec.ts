@@ -57,7 +57,7 @@ async function mountPage(url: string, opts: Opts = {}) {
     if (c.url === '/system/ops/incidents') return opts.incidentsFail ?? pages[c.params?.cursor ? Number(c.params.cursor) : 0];
     if (c.url === '/system/ops/incidents/7/acknowledge') return opts.ackFails ? new HttpFail(409, { code: 'incidentStateChanged' }) : incident({ status: 'acknowledged' });
     if (c.url === '/system/ops/backups') return { configured: false, locationValid: false, locationStatus: 'notConfigured', isolated: false, edition: 'OnPrem', canDelete: false, includesKeys: false, schedule: { hour: 2, offsetMinutes: 480 }, retentionCount: 7, manualRetentionDays: 7, runs: [], manualAllowed: !!opts.backupRunning, manualDisabledReason: 'notConfigured', ...(opts.backupRunning && { current: { id: 3, runKey: 'k', trigger: 'manual', locationId: 'a', status: 'running', queuedUtc: '2026-11-22T00:00:00Z' } }) };
-    if (c.url === '/system/ops/channels/smtp') return opts.channel ?? { enabled: false, toAddresses: [], mailLocale: { value: null, factory: 'zh-TW', options: ['zh-TW', 'en-US'] }, consecutiveFailures: 0, editable: true, mailConfigured: true };
+    if (c.url === '/system/ops/channels/smtp') return opts.channel ?? { version: 'v1', enabled: false, toAddresses: [], mailLocale: { value: null, factory: 'zh-TW', options: ['zh-TW', 'en-US'] }, consecutiveFailures: 0, editable: true, mailConfigured: true };
     return [];
   });
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/system/ops', component: OpsPage }, { path: '/:p(.*)*', component: { render: () => null } }] });
@@ -169,7 +169,7 @@ describe('OpsPage', () => {
   describe('#624：資料庫暫時中斷時保留沒存的內容', () => {
     const ID = 'storage.diskFree';
     const check: HealthCheckConfig = {
-      code: ID, category: 'storage', runner: 'watchdog', unit: 'basisPoints', direction: 'lowerIsWorse', applicable: true, canDisable: true,
+      version: 'v1', code: ID, category: 'storage', runner: 'watchdog', unit: 'basisPoints', direction: 'lowerIsWorse', applicable: true, canDisable: true,
       enabled: { value: true, factory: true, isFactory: true }, intervalMinutes: { value: 5, factory: 5, isFactory: false, min: 1, max: 60 },
       warn: { value: 1500, factory: 1500, isFactory: true, min: 100, max: 5000 }, critical: { value: 500, factory: 500, isFactory: true, min: 50, max: 5000 },
       state: { code: ID, category: 'storage', runner: 'watchdog', scope: 'instance', status: 'ok', value: 4200, unit: 'basisPoints', fromMemory: false },
@@ -297,7 +297,7 @@ describe('OpsPage', () => {
       opts.down = ['/system/ops'];
       await qc.invalidateQueries();
       await flushPromises();
-      opts.channel = { enabled: false, toAddresses: ['other@test.invalid'], mailLocale: { value: null, factory: 'zh-TW', options: ['zh-TW', 'en-US'] }, consecutiveFailures: 0, editable: true, mailConfigured: true };
+      opts.channel = { version: 'v1', enabled: false, toAddresses: ['other@test.invalid'], mailLocale: { value: null, factory: 'zh-TW', options: ['zh-TW', 'en-US'] }, consecutiveFailures: 0, editable: true, mailConfigured: true };
       await recover(opts);
       expect(TABS[1][4](w)).toEqual(['half@test.invalid']);
       expect(shown('channel-conflict')).toBe(true);
@@ -489,7 +489,7 @@ describe('OpsPage', () => {
 
   it('告警通道分頁：Demo 唯讀、寄信設定未完成時連到寄信設定', async () => {
     const { w } = await mountPage('/system/ops?tab=channel', {
-      channel: { enabled: false, toAddresses: [], mailLocale: { value: null, factory: 'zh-TW', options: ['zh-TW'] }, consecutiveFailures: 0, editable: false, mailConfigured: false },
+      channel: { version: 'v1', enabled: false, toAddresses: [], mailLocale: { value: null, factory: 'zh-TW', options: ['zh-TW'] }, consecutiveFailures: 0, editable: false, mailConfigured: false },
     });
     expect(q('channel-readonly')).not.toBeNull();
     expect(q('channel-to-mail')?.getAttribute('href')).toBe('/system/mail');
