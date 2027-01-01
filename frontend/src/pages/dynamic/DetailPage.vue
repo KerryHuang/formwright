@@ -89,13 +89,15 @@ const { watchLeave, openResult } = useLeaveNotify(sources);
 const late = useLateNotify(sources);
 const toast = useSessionToast();
 const { sending, begin } = useSends();
-/** 框關掉或重開，就不再屬於上一次送出。回傳的函式在送出時呼叫。 */
-function boxOf(open: Ref<unknown>) {
+/** 框關掉或重開，就不再屬於上一次送出。回傳的函式在送出時呼叫。`except`：這時候關的不算。 */
+function boxOf(open: Ref<unknown>, except: () => boolean = () => false) {
   let seq = 0;
-  watch(open, () => { seq++; }, { flush: 'sync' });
+  watch(open, () => { if (!except()) seq++; }, { flush: 'sync' });
   return () => { const mine = seq; return () => seq === mine; };
 }
 const deleteBox = boxOf(confirming);
+// 刪除成功時，那一筆先讀到 404 而收掉的框不算離開；使用者自己關的才算
+const deletedBox = boxOf(confirming, () => problem.value === 'recordMissing');
 const sourceName = () => recordQuery.data.value?.title || `#${recordId.value}`;
 /** 離開後才失敗：說原因；那一筆的狀態可能變了，下次看到要是新的。 */
 function leftFailed(trip: Trip, id: number, message: string, err: ApiError) {
@@ -427,13 +429,14 @@ async function onDelete() {
   const label = { name: sourceName() };
   const module = { key: moduleKey.value, name: moduleName.value };
   const mine = deleteBox();
+  const kept = deletedBox();
   const trip = watchLeave(mine, { deletes: true });
   try {
     await del.mutateAsync({ moduleKey: module.key, id, rowVersion, idempotencyKey: send.key });
     send.succeeded();
     const left = () => trip.notifyLeft('positive', t('designer.delete.leftDone', label));
-    // 只看人還在不在這一次進入的頁面：自己刪掉的那一筆會先讀到 404、把框收掉，那不算離開
-    const place = await trip.away();
+    const away = await trip.away();
+    const place = away === 'here' && !kept() ? 'left' : away;
     if (place === 'left') left();
     if (place === 'here') await openResult(trip, `/dynamic/${module.key}`, module.name, left);
     if (place !== 'ended') void dropDeletedRecord(qc, id);

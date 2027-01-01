@@ -10,6 +10,7 @@ import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { noSystemPrivileges } from 'src/domain/dynamic/system-privileges';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
+import { boardWire, cardWire, columnWire } from 'src/presentation/tasks/board/board-fixtures';
 
 // #630：看過內容之後收到 403，再遇到 500、503 或斷線，不能把先前載入的內容放回來；離開再回來也一樣，同一個查詢再次成功才恢復。
 // 每一頁的假資料都帶「機密」兩個字，畫面上（含輸入框）出現就是內容外露。
@@ -96,6 +97,9 @@ const CASES: Case[] = [
       columns: [{ key: 'a', kind: 'value', title: '新建', value: 'a', inactive: false, total: 1, cards: [{ canMove: true, record: RECORD }], droppable: true }],
     },
   }, '/dynamic/:moduleKey'),
+  c('我的任務（預設看板）', 'pages/tasks/MyTasksPage.vue', () => import('./tasks/MyTasksPage.vue'), '/tasks?view=board', '/task-board/columns', {
+    '/tasks': page([]), '/task-views': { mine: [], shared: [] }, '/task-board/columns': boardWire({ columns: [columnWire({ cards: [cardWire({ title: S })] })] }),
+  }, '/tasks'),
   c('報表設計', 'pages/reports/ReportDesignerPage.vue', () => import('./reports/ReportDesignerPage.vue'), '/reports/7/edit', '/reports/7', {
     '/reports/7': REPORT, '/reports/catalog': [{ key: 'm', name: S }], '/reports/catalog/m': { fields: [], via: [], children: [] }, '/reports/datasets': [],
   }, '/reports/:id(\\d+)/edit'),
