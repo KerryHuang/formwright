@@ -91,7 +91,8 @@ public class CreateRecordHandler(
     private async Task<ServiceResult> RunPlanAsync(Module module, CreateRecordRequest request, CancellationToken ct)
     {
         if (system.Active || request.SystemKeys is not null) return PlanService.PlanMessages.Immutable();
-        var (note, rejected) = await services.GetRequiredService<PlanService.PlanRunGuard>().InputAsync(module, request.Values, request.Details, ct);
+        var (note, rejected) = await services.GetRequiredService<PlanService.PlanRunGuard>().InputAsync(module, request.Values, request.Details,
+            (await guard.AuthorizeAsync(module, PermissionAction.Add, ct)).Permissions, ct);
         if (rejected is not null) return rejected;
         var (run, failure) = await services.GetRequiredService<PlanService.PlanRunner>().RunAsync(module.PlanKey!, note, ct);
         if (failure is not null) return failure;

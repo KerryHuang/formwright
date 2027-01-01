@@ -18,13 +18,15 @@ public class PlanRunGuard(PlanCatalog catalog)
 {
     public static bool IsRunLog(Module module) => module.PlanKey is not null;
 
-    /// <summary>新增時使用者只能帶備註；帶了別的值或明細列就擋下、不執行。空值視同沒帶（表單會送出全部欄位）。</summary>
+    /// <summary>新增時使用者只能帶備註；帶了別的值或明細列就擋下、不執行。空值視同沒帶（表單會送出全部欄位）。
+    /// 紀錄由系統身分寫入，所以備註要在這裡用執行者自己的權限檢查：沒有寫入權就忽略，和一般新增相同。</summary>
     public async Task<(JsonElement? Note, ServiceResult? Failure)> InputAsync(
-        Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, List<DetailRowInput>>? details, CancellationToken ct)
+        Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, List<DetailRowInput>>? details, EffectivePermissions? perms, CancellationToken ct)
     {
         var note = await catalog.NoteKeyAsync(module.PlanKey!, ct);
         if (details?.Values.Any(rows => rows.Count > 0) == true || values.Any(kv => kv.Key != note && !IsEmpty(kv.Value))) return (null, PlanMessages.Immutable());
-        return (note is null ? null : values.GetValueOrDefault(note), null);
+        var writable = perms is not null && module.Blocks.SelectMany(b => b.Fields).Any(f => f.Key == note && perms.CanWrite(f));
+        return (note is null || !writable ? null : values.GetValueOrDefault(note), null);
     }
 
     /// <summary>

@@ -76,6 +76,42 @@ public abstract partial class PlanReorderTests
             (await TryDeleteAsync(item)).StatusCode.Should().Be(HttpStatusCode.Conflict);
         }
 
+        /// <summary>
+        /// 執行的人對備註沒有寫入權時，新增帶的備註不能存進去：紀錄由系統身分寫入，所以要先用本人的權限檢查（和一般新增相同，忽略沒有寫入權的欄位）。
+        /// 修改走一般路徑，也改不動；有寫入權的人照常。
+        /// </summary>
+        [Theory]
+        [InlineData("hidden")]
+        [InlineData("readOnly")]
+        [InlineData(null)]
+        public async Task Note_FollowsTheRunnersFieldPermission(string? access)
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            var c = App.AsUser(Manager);
+            var h = await KeysAsync(Run);
+            var groups = Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.UserGroupMapping>().Where(m => m.UserId == Manager).Select(m => m.GroupId).ToList());
+            if (access is not null)
+                Db(db =>
+                {
+                    foreach (var g in groups)
+                        db.Add(new DynamicModules.Domain.Entities.Dynamic.FieldPermission
+                        {
+                            FieldId = FieldId(h["備註"]), GroupId = g,
+                            Access = access == "hidden" ? DynamicModules.Domain.Entities.Dynamic.FieldAccess.Hidden : DynamicModules.Domain.Entities.Dynamic.FieldAccess.ReadOnly,
+                        });
+                    return db.SaveForTests();
+                });
+
+            var run = R.Id(await R.OkAsync(await PostRunAsync(c, new() { [h["備註"]] = "不該存進去" })));
+            var stored = await StoredAsync(run);
+            if (access is null) stored.Should().Contain("不該存進去");
+            else stored.Should().NotContain("不該存進去");
+            await Rig.PutAsync(c, run, new() { [h["備註"]] = "事後再改" });
+            if (access is null) (await StoredAsync(run)).Should().Contain("事後再改");
+            else (await StoredAsync(run)).Should().NotContain("事後再改");
+        }
+
         /// <summary>T-P30：系統身分（事件效果、外部資料餵入共用的寫入器）與 MCP 也擋。</summary>
         [Fact]
         public async Task TP30_SystemIdentityAndMcp_Rejected()
