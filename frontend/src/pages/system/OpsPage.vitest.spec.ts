@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import type { IncidentSummary, OpsOverview } from 'src/domain/ops/ops-types';
+import type { HealthCheckConfig, IncidentSummary, OpsOverview } from 'src/domain/ops/ops-types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { bodyOf, HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
@@ -27,7 +27,7 @@ const incident = (o: Partial<IncidentSummary> = {}): IncidentSummary => ({
   lastSeenUtc: '2026-11-19T01:00:00Z', firstVersion: '1.0.0', lastVersion: '1.0.0', regression: false, reopenCount: 0, handler: 'designer', manualResolvable: false, ...o,
 });
 
-interface Opts { incidentsFail?: HttpFail; overviewFails?: HttpFail; overview?: OpsOverview; pages?: { items: IncidentSummary[]; nextCursor?: string }[]; channel?: Record<string, unknown>; ackFails?: boolean }
+interface Opts { incidentsFail?: HttpFail; overviewFails?: HttpFail; overview?: OpsOverview; pages?: { items: IncidentSummary[]; nextCursor?: string }[]; channel?: Record<string, unknown>; ackFails?: boolean; checks?: HealthCheckConfig[]; down?: string[] }
 
 async function mountPage(url: string, opts: Opts = {}) {
   window.innerWidth = 1366;
@@ -36,6 +36,8 @@ async function mountPage(url: string, opts: Opts = {}) {
   useIdentityStore().setSession('admin');
   const pages = opts.pages ?? [{ items: [incident()] }];
   calls = mockHttp((c) => {
+    if (opts.down?.some((u) => c.url.startsWith(u))) return new HttpFail(503, { code: 'databaseUnavailable' });
+    if (c.url === '/system/ops/health-checks') return opts.checks ?? [];
     if (c.url === '/system/ops/overview') return opts.overviewFails ?? opts.overview ?? overview();
     if (c.url === '/system/ops/incidents') return opts.incidentsFail ?? pages[c.params?.cursor ? Number(c.params.cursor) : 0];
     if (c.url === '/system/ops/incidents/7/acknowledge') return opts.ackFails ? new HttpFail(409, { code: 'incidentStateChanged' }) : incident({ status: 'acknowledged' });
@@ -58,6 +60,8 @@ async function mountPage(url: string, opts: Opts = {}) {
   return { w, router };
 }
 const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+/** 看得到：存在，而且上層沒有用 v-show 藏起來。 */
+const shown = (id: string) => { for (let el = q(id); el; el = el.parentElement) if (el.style.display === 'none') return false; return !!q(id); };
 
 describe('OpsPage', () => {
   it('審查 S2：總覽有新版本時，版本卡附 Release 說明與手冊升級章節連結；排程器的 ops.telemetry 顯示在地化名稱', async () => {
@@ -84,7 +88,7 @@ describe('OpsPage', () => {
   it('資料庫連不上（503 databaseUnavailable）整頁改成提示、不顯示分頁', async () => {
     const { w } = await mountPage('/system/ops', { overviewFails: new HttpFail(503, { code: 'databaseUnavailable' }) });
     expect(q('ops-unavailable')?.textContent).toContain('資料庫目前無法連線');
-    expect(q('ops-tabs')).toBeNull();
+    expect(shown('ops-tabs')).toBe(false);
     w.unmount();
   });
 
@@ -117,7 +121,7 @@ describe('OpsPage', () => {
   it('審查修正 3：overview 成功、事件查詢回 503 databaseUnavailable，立即改成整頁提示', async () => {
     const { w } = await mountPage('/system/ops?tab=incidents', { incidentsFail: new HttpFail(503, { code: 'databaseUnavailable' }) });
     expect(q('ops-unavailable')?.textContent).toContain('資料庫目前無法連線');
-    expect(q('ops-tabs')).toBeNull();
+    expect(shown('ops-tabs')).toBe(false);
     w.unmount();
   });
 
@@ -143,6 +147,111 @@ describe('OpsPage', () => {
     expect(q('ops-tabs')).not.toBeNull();
     expect(q('incident-row-7')).not.toBeNull();
     w.unmount();
+  });
+
+  describe('#624：資料庫暫時中斷時保留沒存的內容', () => {
+    const ID = 'storage.diskFree';
+    const check: HealthCheckConfig = {
+      code: ID, category: 'storage', runner: 'watchdog', unit: 'basisPoints', direction: 'lowerIsWorse', applicable: true, canDisable: true,
+      enabled: { value: true, factory: true, isFactory: true }, intervalMinutes: { value: 5, factory: 5, isFactory: false, min: 1, max: 60 },
+      warn: { value: 1500, factory: 1500, isFactory: true, min: 100, max: 5000 }, critical: { value: 500, factory: 500, isFactory: true, min: 50, max: 5000 },
+      state: { code: ID, category: 'storage', runner: 'watchdog', scope: 'instance', status: 'ok', value: 4200, unit: 'basisPoints', fromMemory: false },
+    };
+    const inputOf = (id: string) => { const el = q(id)!; return (el.tagName === 'INPUT' ? el : el.querySelector('input')) as HTMLInputElement; };
+    type Page = Awaited<ReturnType<typeof mountPage>>['w'];
+    const select = (w: Page) => w.findAllComponents({ name: 'QSelect' })[0]!;
+    /** [分頁, 網址, 設定的查詢, 填到一半, 讀目前填的, 儲存鈕, 送出的值] */
+    const TABS = [
+      ['健康檢查', 'health', '/system/ops/health-checks', async () => {
+        q(`health-expand-${ID}`)!.querySelector<HTMLElement>('.q-item')!.click();
+        await flushPromises();
+        q(`health-settings-tab-${ID}`)!.click();
+        await flushPromises();
+        const el = inputOf(`health-interval-${ID}`);
+        el.value = '20';
+        el.dispatchEvent(new Event('input'));
+        await flushPromises();
+      }, () => inputOf(`health-interval-${ID}`)?.value, '20', `health-save-${ID}`, { intervalMinutes: 20 }],
+      ['告警通道', 'channel', '/system/ops/channels/smtp', async (w: Page) => {
+        select(w).vm.$emit('update:modelValue', ['half@test.invalid']);
+        await flushPromises();
+      }, (w: Page) => select(w)?.props('modelValue'), ['half@test.invalid'], 'channel-save', { toAddresses: ['half@test.invalid'] }],
+    ] as const;
+    const recover = async (opts: Opts) => {
+      opts.down = undefined;
+      await qc.refetchQueries({ queryKey: ['ops-overview'] });
+      await flushPromises();
+    };
+
+    it.each(TABS.flatMap((tab) => [['總覽先讀到', '/system/ops/overview', ...tab], ['分頁先讀到', tab[2], ...tab], ['全部', '/system/ops', ...tab]] as const))(
+      '%s 503（%s）：%s分頁整頁提示，恢復後草稿還在、存得進去', async (_who, down, _name, tab, _query, type, read, typed, saveId, body) => {
+        const opts: Opts = { checks: [check] };
+        const { w } = await mountPage(`/system/ops?tab=${tab}`, opts);
+        await type(w);
+        opts.down = [down];
+        await qc.invalidateQueries();
+        await flushPromises();
+        expect(shown('ops-unavailable')).toBe(true);
+        expect(shown('ops-tabs')).toBe(false);
+        expect(shown(saveId)).toBe(false);
+        await recover(opts);
+        expect(q('ops-unavailable')).toBeNull();
+        expect(shown('ops-tabs')).toBe(true);
+        expect(shown(saveId)).toBe(true);
+        expect(read(w)).toEqual(typed);
+        q(saveId)!.click();
+        await flushPromises();
+        expect(bodyOf(calls.find((c) => c.method === 'put'))).toMatchObject(body);
+        w.unmount();
+      });
+
+    it('按儲存時才遇到 503：沒送出，恢復後草稿還在', async () => {
+      const opts: Opts = {};
+      const { w } = await mountPage('/system/ops?tab=channel', opts);
+      await TABS[1][3](w);
+      opts.down = ['/system/ops'];
+      q('channel-save')!.click();
+      await flushPromises();
+      expect(shown('ops-unavailable')).toBe(true);
+      expect(calls.some((c) => c.method === 'put')).toBe(false);
+      await recover(opts);
+      expect(TABS[1][4](w)).toEqual(['half@test.invalid']);
+      w.unmount();
+    });
+
+    it('一打開就中斷：恢復後分頁自己重抓，不停在載入失敗', async () => {
+      const opts: Opts = { down: ['/system/ops'] };
+      const { w } = await mountPage('/system/ops?tab=channel', opts);
+      expect(shown('ops-unavailable')).toBe(true);
+      await recover(opts);
+      expect(shown('channel-save')).toBe(true);
+      w.unmount();
+    });
+
+    it('中斷期間別人改了設定：恢復後草稿還在，提示有衝突', async () => {
+      const opts: Opts = {};
+      const { w } = await mountPage('/system/ops?tab=channel', opts);
+      await TABS[1][3](w);
+      opts.down = ['/system/ops'];
+      await qc.invalidateQueries();
+      await flushPromises();
+      opts.channel = { enabled: false, toAddresses: ['other@test.invalid'], mailLocale: { value: null, factory: 'zh-TW', options: ['zh-TW', 'en-US'] }, consecutiveFailures: 0, editable: true, mailConfigured: true };
+      await recover(opts);
+      expect(TABS[1][4](w)).toEqual(['half@test.invalid']);
+      expect(shown('channel-conflict')).toBe(true);
+      w.unmount();
+    });
+
+    it('中斷期間收到 403：改顯示無權限，不留內容', async () => {
+      const opts: Opts = {};
+      const { w } = await mountPage('/system/ops?tab=channel', opts);
+      opts.overviewFails = new HttpFail(403);
+      await qc.refetchQueries({ queryKey: ['ops-overview'] });
+      await flushPromises();
+      expect(q('ops-tabs')).toBeNull();
+      expect(q('ops-unavailable')).toBeNull();
+      w.unmount();
+    });
   });
 
   it('沒有系統管理權限（403）顯示無權限', async () => {

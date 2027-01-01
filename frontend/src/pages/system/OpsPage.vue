@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { useOpsOverview } from 'src/application/dynamic/queries/ops-queries';
@@ -43,7 +43,8 @@ let seq = 0;
 let overviewFetchSeq = 0;
 let subDownSeq = 0;
 const subDown = ref(false);
-const stop = useQueryClient().getQueryCache().subscribe((ev) => {
+const qc = useQueryClient();
+const stop = qc.getQueryCache().subscribe((ev) => {
   if (ev.type !== 'updated') return;
   seq += 1;
   const isOverview = ev.query.queryKey[0] === 'ops-overview';
@@ -57,46 +58,52 @@ const stop = useQueryClient().getQueryCache().subscribe((ev) => {
 onBeforeUnmount(stop);
 /** 資料庫連不上：所有需登入的 API 都回 503，整頁改成提示（§17.2.9）。 */
 const unavailable = computed(() => dbDown(err.value) || subDown.value);
+// 提示期間分頁只藏起來、不卸載，填到一半的設定才會還在（#624）；恢復後由這裡重抓，不然會停在中斷時的錯誤或舊資料
+watch(unavailable, (down) => {
+  if (!down) void qc.refetchQueries({ type: 'active', predicate: ({ queryKey: [key] }) => key !== 'ops-overview' && String(key).startsWith('ops-') });
+});
 </script>
 
 <template>
   <q-page padding>
     <ForbiddenNotice v-if="forbidden" />
-    <q-banner v-else-if="unavailable" class="bg-negative-soft" data-testid="ops-unavailable">
-      <template #avatar><q-icon name="cloud_off" color="negative" /></template>
-      {{ t('ops.unavailable') }}
-    </q-banner>
     <template v-else>
-      <div class="text-h6 q-mb-sm">{{ t('ops.title') }}</div>
-      <q-banner v-if="overview.data.value?.memoryOnly" dense class="bg-info-soft q-mb-sm" data-testid="ops-memory-only">
-        {{ t('ops.memoryOnly') }}
-        <span v-if="overview.data.value.pendingDropped > 0" data-testid="ops-pending-dropped">
-          {{ t('ops.pendingDropped', { n: overview.data.value.pendingDropped }) }}
-        </span>
+      <q-banner v-if="unavailable" class="bg-negative-soft" data-testid="ops-unavailable">
+        <template #avatar><q-icon name="cloud_off" color="negative" /></template>
+        {{ t('ops.unavailable') }}
       </q-banner>
-      <q-tabs v-model="tab" dense align="left" outside-arrows mobile-arrows class="q-mb-md" data-testid="ops-tabs">
-        <q-tab v-for="name in TABS" :key="name" :name="name" :label="t(`ops.tabs.${name}`)" :data-testid="`ops-tab-${name}`" />
-      </q-tabs>
-      <q-tab-panels v-model="tab" animated keep-alive>
-        <q-tab-panel name="overview" class="q-pa-none">
-          <OpsOverviewTab :overview="overview.data.value" :loading="overview.isFetching.value" :failed="overview.isError.value" @open-incident="openIncident" @open-center="tab = 'center'" />
-        </q-tab-panel>
-        <q-tab-panel name="incidents" class="q-pa-none">
-          <OpsIncidentsTab :incident-id="incidentId" @open-incident="openIncident" />
-        </q-tab-panel>
-        <q-tab-panel name="health" class="q-pa-none">
-          <OpsHealthTab />
-        </q-tab-panel>
-        <q-tab-panel name="backup" class="q-pa-none">
-          <OpsBackupTab />
-        </q-tab-panel>
-        <q-tab-panel name="channel" class="q-pa-none">
-          <OpsChannelTab />
-        </q-tab-panel>
-        <q-tab-panel name="center" class="q-pa-none">
-          <OpsCenterTab />
-        </q-tab-panel>
-      </q-tab-panels>
+      <div v-show="!unavailable">
+        <div class="text-h6 q-mb-sm">{{ t('ops.title') }}</div>
+        <q-banner v-if="overview.data.value?.memoryOnly" dense class="bg-info-soft q-mb-sm" data-testid="ops-memory-only">
+          {{ t('ops.memoryOnly') }}
+          <span v-if="overview.data.value.pendingDropped > 0" data-testid="ops-pending-dropped">
+            {{ t('ops.pendingDropped', { n: overview.data.value.pendingDropped }) }}
+          </span>
+        </q-banner>
+        <q-tabs v-model="tab" dense align="left" outside-arrows mobile-arrows class="q-mb-md" data-testid="ops-tabs">
+          <q-tab v-for="name in TABS" :key="name" :name="name" :label="t(`ops.tabs.${name}`)" :data-testid="`ops-tab-${name}`" />
+        </q-tabs>
+        <q-tab-panels v-model="tab" animated keep-alive>
+          <q-tab-panel name="overview" class="q-pa-none">
+            <OpsOverviewTab :overview="overview.data.value" :loading="overview.isFetching.value" :failed="overview.isError.value" @open-incident="openIncident" @open-center="tab = 'center'" />
+          </q-tab-panel>
+          <q-tab-panel name="incidents" class="q-pa-none">
+            <OpsIncidentsTab :incident-id="incidentId" @open-incident="openIncident" />
+          </q-tab-panel>
+          <q-tab-panel name="health" class="q-pa-none">
+            <OpsHealthTab />
+          </q-tab-panel>
+          <q-tab-panel name="backup" class="q-pa-none">
+            <OpsBackupTab />
+          </q-tab-panel>
+          <q-tab-panel name="channel" class="q-pa-none">
+            <OpsChannelTab />
+          </q-tab-panel>
+          <q-tab-panel name="center" class="q-pa-none">
+            <OpsCenterTab />
+          </q-tab-panel>
+        </q-tab-panels>
+      </div>
     </template>
   </q-page>
 </template>
