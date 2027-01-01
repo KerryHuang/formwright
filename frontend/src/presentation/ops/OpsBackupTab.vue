@@ -2,7 +2,8 @@
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { loadBackupPage, useBackupRun, useBackups, useRequestBackup } from 'src/application/dynamic/queries/ops-queries';
+import { useBackupPage, useBackupRun, useBackups, useRequestBackup } from 'src/application/dynamic/queries/ops-queries';
+import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { formatBytes } from 'src/domain/format-bytes';
 import { formatTime, labelOr } from 'src/domain/ops/ops-format';
 import type { BackupRun } from 'src/domain/ops/ops-types';
@@ -67,12 +68,13 @@ const cursor = ref<number | null>(null);
 const loadingMore = ref(false);
 const moreFailed = ref(false);
 watch(() => o.value?.nextCursor, (c) => { if (!more.value.length) cursor.value = c ?? null; }, { immediate: true });
+const loadPage = useBackupPage();
 async function loadMore() {
   if (cursor.value === null) return;
   loadingMore.value = true;
   moreFailed.value = false;
   try {
-    const page = await loadBackupPage(cursor.value);
+    const page = await loadPage(cursor.value);
     more.value = [...more.value, ...page.runs];
     cursor.value = page.nextCursor ?? null;
   } catch {
@@ -138,7 +140,8 @@ const fields = computed<Field[]>(() => {
 </script>
 
 <template>
-  <div v-if="query.isError.value && !o" class="text-negative" data-testid="backup-load-failed">{{ t('ops.loadFailed') }}</div>
+  <ForbiddenNotice v-if="query.forbidden.value" />
+  <div v-else-if="query.isError.value && !o" class="text-negative" data-testid="backup-load-failed">{{ t('ops.loadFailed') }}</div>
   <div v-else-if="!o" class="text-muted">{{ t('designer.loading') }}</div>
   <div v-else class="column no-wrap q-gutter-y-md backup-tab">
     <q-banner v-if="notice" dense class="bg-negative-soft" data-testid="backup-notice" :data-notice="notice">{{ t(`ops.backup.notice.${notice}`) }}</q-banner>

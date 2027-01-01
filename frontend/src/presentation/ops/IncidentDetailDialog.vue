@@ -12,7 +12,7 @@ const emit = defineEmits<{ close: []; acknowledge: [i: IncidentSummary]; resolve
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
 const query = useIncident(() => props.incidentId);
-const d = computed(() => query.data.value);
+const d = computed(() => (query.forbidden.value ? undefined : query.data.value));
 
 const fields = computed(() => {
   const i = d.value;
@@ -50,7 +50,7 @@ const fields = computed(() => {
       <q-card-section class="row no-wrap items-start q-gutter-sm">
         <q-icon v-if="d" :name="SEVERITY_ICON[d.severity].icon" :color="SEVERITY_ICON[d.severity].color" size="sm" />
         <div class="col text-subtitle1" style="overflow-wrap: anywhere; min-width: 0">
-          {{ d ? incidentTitle(t, te, d.titleKey, d.titleParams) : t('designer.loading') }}
+          {{ d ? incidentTitle(t, te, d.titleKey, d.titleParams) : query.isError.value ? '' : t('designer.loading') }}
           <q-badge v-if="d?.regression" color="negative" class="q-ml-xs">{{ t('ops.incidents.regression') }}</q-badge>
         </div>
         <q-btn flat round dense icon="close" :aria-label="t('designer.close')" data-testid="incident-detail-close" @click="emit('close')" />

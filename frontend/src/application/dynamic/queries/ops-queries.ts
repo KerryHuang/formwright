@@ -4,7 +4,7 @@ import type {
   AuditFilter, BackupOverview, HealthCheckUpdate, IncidentFilter, MailSettingsInput, SmtpChannelInput,
 } from 'src/domain/ops/ops-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { withForbidden } from './denied-queries';
+import { useScopedRequest, withForbidden } from './denied-queries';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
 
 // 維運監控、稽核、寄信設定（維運設計 §17.3、§17.5）。監控資料會變，所以不設長 staleTime；
@@ -53,20 +53,20 @@ export const useUpdateHealthCheck = () => useSettingsMutation((v: { code: string
 export const useRunHealthCheck = () => useOpsMutation((code: string) => dynamicApi.runHealthCheck(code), ['ops-overview', 'ops-health-checks', 'ops-health-results']);
 
 export function useIncidents(filter: MaybeRefOrGetter<IncidentFilter>) {
-  return useInfiniteQuery({
-    queryKey: computed(() => ['ops-incidents', toValue(filter)]),
+  return withForbidden(computed(() => ['ops-incidents', toValue(filter)]), (o) => useInfiniteQuery({
+    ...o,
     queryFn: ({ pageParam }) => dynamicApi.getIncidents(toValue(filter), pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor,
-  });
+  }), 1);
 }
 
 export const useIncident = (id: MaybeRefOrGetter<number | null>) =>
-  useQuery({
-    queryKey: computed(() => ['ops-incident', toValue(id)]),
+  withForbidden(computed(() => ['ops-incident', toValue(id)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getIncident(toValue(id)!),
     enabled: computed(() => toValue(id) !== null),
-  });
+  }));
 
 export const useAcknowledgeIncident = () =>
   useOpsMutation((v: { id: number; expectedStatus: string }) => dynamicApi.acknowledgeIncident(v.id, v.expectedStatus));
@@ -107,23 +107,29 @@ export const useAuditActions = () => useQuery({ queryKey: ['ops-audit-actions'],
 
 /** 備份狀態與最近 20 筆歷程；有排隊或執行中的那筆時每 5 秒重讀一次，結束後停（備份設計 §14.1）。`paused`：資料庫中斷期間不輪詢。 */
 export const useBackups = (paused: MaybeRefOrGetter<boolean> = false) =>
-  useQuery(computed(() => {
+  withForbidden(['ops-backups'], (o) => useQuery(computed(() => {
     const off = toValue(paused);
     return {
-      queryKey: ['ops-backups'], queryFn: () => dynamicApi.getBackups(),
+      ...o, queryFn: () => dynamicApi.getBackups(),
       refetchInterval: (q: { state: { data?: BackupOverview } }) => (!off && q.state.data?.current ? 5_000 : false),
     };
-  }));
-/** 歷程往下翻：以 `nextCursor` 讀下一頁，結果由呼叫端接在第一頁後面。 */
-export const loadBackupPage = (cursor: number) => dynamicApi.getBackups(cursor);
+  })));
+/** 歷程往下翻：以 `nextCursor` 讀下一頁，結果由呼叫端接在第一頁後面；被拒時整份備份狀態算無權限。 */
+export function useBackupPage() {
+  const request = useScopedRequest();
+  return (cursor: number) => request(['ops-backups'], () => dynamicApi.getBackups(cursor));
+}
 export const useBackupRun = (id: MaybeRefOrGetter<number | null>) =>
   useQuery({ queryKey: computed(() => ['ops-backup', toValue(id)]), queryFn: () => dynamicApi.getBackup(toValue(id)!), enabled: computed(() => toValue(id) !== null) });
 export const useRequestBackup = () => useOpsMutation(() => dynamicApi.requestBackup(), ['ops-backups', 'ops-overview', 'ops-health-checks']);
 
-/** 維運中心狀態與送出紀錄（O3 §13.1）。送出紀錄用「載入更多」接在第一頁後面，所以第一頁走 useQuery、後面頁由呼叫端用 loadSentPage 接。 */
+/** 維運中心狀態與送出紀錄（O3 §13.1）。送出紀錄用「載入更多」接在第一頁後面，所以第一頁走 useQuery、後面頁由呼叫端用 useSentPage 接。 */
 export const useOpsCenter = () => useQuery({ queryKey: ['ops-center'], queryFn: dynamicApi.getOpsCenter });
-export const useOpsCenterSent = () => useQuery({ queryKey: ['ops-center-sent'], queryFn: () => dynamicApi.getOpsCenterSent() });
-export const loadSentPage = (beforeId: number) => dynamicApi.getOpsCenterSent(beforeId);
+export const useOpsCenterSent = () => withForbidden(['ops-center-sent'], (o) => useQuery({ ...o, queryFn: () => dynamicApi.getOpsCenterSent() }));
+export function useSentPage() {
+  const request = useScopedRequest();
+  return (beforeId: number) => request(['ops-center-sent'], () => dynamicApi.getOpsCenterSent(beforeId));
+}
 export const useOpsCenterSentItem = (id: MaybeRefOrGetter<number | null>) =>
   useQuery({
     queryKey: computed(() => ['ops-center-sent-item', toValue(id)]),

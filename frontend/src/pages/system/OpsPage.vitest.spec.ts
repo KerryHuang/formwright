@@ -30,7 +30,7 @@ const incident = (o: Partial<IncidentSummary> = {}): IncidentSummary => ({
   lastSeenUtc: '2026-11-19T01:00:00Z', firstVersion: '1.0.0', lastVersion: '1.0.0', regression: false, reopenCount: 0, handler: 'designer', manualResolvable: false, ...o,
 });
 
-interface Opts { incidentsFail?: HttpFail; overviewFails?: HttpFail; overview?: OpsOverview; pages?: { items: IncidentSummary[]; nextCursor?: string }[]; channel?: Record<string, unknown>; ackFails?: boolean; checks?: HealthCheckConfig[]; down?: string[]; writesDown?: boolean; incidentDetail?: HttpFail; backupRunning?: boolean }
+interface Opts { incidentsFail?: HttpFail; overviewFails?: HttpFail; overview?: OpsOverview; pages?: { items: IncidentSummary[]; nextCursor?: string }[]; channel?: Record<string, unknown>; ackFails?: boolean; checks?: HealthCheckConfig[]; down?: string[]; writesDown?: boolean; denied?: string; incidentDetail?: HttpFail; backupRunning?: boolean }
 
 function mountHost(router: Router, client: QueryClient) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
@@ -48,6 +48,7 @@ async function mountPage(url: string, opts: Opts = {}) {
   useIdentityStore().setSession('admin');
   const pages = opts.pages ?? [{ items: [incident()] }];
   calls = mockHttp((c) => {
+    if (opts.denied === c.url) return new HttpFail(403);
     if (opts.down?.some((u) => c.url.startsWith(u))) return new HttpFail(503, { code: 'databaseUnavailable' });
     if (opts.writesDown && c.method !== 'get') return new HttpFail(503, { code: 'databaseUnavailable' });
     if (c.url === '/system/ops/incidents/7') return opts.incidentDetail ?? { ...incident(), samples: [], history: [] };
@@ -380,6 +381,44 @@ describe('OpsPage', () => {
         expectForbidden();
         again.unmount();
       } finally { vi.useRealTimers(); }
+    });
+
+    it('被拒後離開，快取回收後才回來、總覽還是失敗：仍是無權限', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+      try {
+        const opts: Opts = {};
+        const { w, router } = await mountPage('/system/ops', opts);
+        await overviewGets(opts, new HttpFail(403));
+        const first = qc;
+        w.unmount();
+        await vi.advanceTimersByTimeAsync(6 * 60_000);
+        expect(first.getQueryCache().find({ queryKey: ['ops-overview'] })).toBeUndefined();
+        opts.overviewFails = DOWN;
+        const again = mountHost(router, first);
+        expectForbidden();
+        await vi.advanceTimersByTimeAsync(100);
+        await flushPromises();
+        expectForbidden();
+        again.unmount();
+      } finally { vi.useRealTimers(); }
+    });
+
+    it.each([
+      ['incidents', '/system/ops/incidents', 'incident-table'], ['backup', '/system/ops/backups', 'backup-table'], ['health', '/system/ops/health-checks', 'health-cards'],
+      ['channel', '/system/ops/channels/smtp', 'channel-enabled'],
+    ])('只有 %s 分頁的查詢被拒：只收掉那個分頁，分頁列與其他分頁照常', async (tab, url, content) => {
+      const opts: Opts = {};
+      const { w } = await mountPage(`/system/ops?tab=${tab}`, opts);
+      expect(shown(content)).toBe(true);
+      opts.denied = url;
+      await qc.refetchQueries({ type: 'active' });
+      await flushPromises();
+      expect(q(content)).toBeNull();
+      expect(q('forbidden')).not.toBeNull();
+      expect(shown('ops-tabs')).toBe(true);
+      q('ops-tab-overview')!.click();
+      await vi.waitFor(() => expect(document.body.textContent).toContain('1.0.0'));
+      w.unmount();
     });
 
     it('備份進行中每 5 秒讀一次；中斷期間停下來，恢復後再開始', async () => {

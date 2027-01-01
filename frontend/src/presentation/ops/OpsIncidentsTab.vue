@@ -3,6 +3,7 @@ import { useQuasar, type QTableColumn } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAcknowledgeIncident, useIncidents, useResolveIncident } from 'src/application/dynamic/queries/ops-queries';
+import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import RowActionMenu from 'src/components/framework/RowActionMenu.vue';
 import { formatTime, incidentTitle, SEVERITY_ICON } from 'src/domain/ops/ops-format';
 import type { IncidentCategory, IncidentFilter, IncidentSeverity, IncidentStatus, IncidentSummary } from 'src/domain/ops/ops-types';
@@ -73,7 +74,8 @@ const actionsOf = (i: IncidentSummary) => [
 </script>
 
 <template>
-  <div>
+  <ForbiddenNotice v-if="query.forbidden.value" />
+  <div v-else>
     <q-expansion-item
       v-if="$q.screen.lt.sm" v-model="showFilters" dense icon="filter_list" :label="t('ops.filters')" class="q-mb-sm" data-testid="incident-filter-toggle"
     >

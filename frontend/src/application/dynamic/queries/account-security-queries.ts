@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { toValue, type MaybeRef } from 'vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
 
 /** 「帳號安全」頁（帳號安全設計 §12）。 */
@@ -42,7 +43,7 @@ export function useSendResetLink() {
 }
 
 export const useMailOutbox = (page: MaybeRef<number>) =>
-  useQuery({ queryKey: ['mail-outbox', page], queryFn: () => dynamicApi.getMailOutbox(toValue(page)) });
+  withForbidden(['mail-outbox', page], (o) => useQuery({ ...o, queryFn: () => dynamicApi.getMailOutbox(toValue(page)) }), 1);
 
 // ── 雙因素（帳號安全設計 §8.2、§8.9）：密碼、驗證碼、復原碼都用 send 綁當次提交，不進 mutation variables ──
 

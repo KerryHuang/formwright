@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { copyToClipboard, useQuasar, type QTableColumn } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { loadSentPage, useCheckOpsCenterUpdate, useOpsCenter, useOpsCenterSent } from 'src/application/dynamic/queries/ops-queries';
+import { useCheckOpsCenterUpdate, useOpsCenter, useOpsCenterSent, useSentPage } from 'src/application/dynamic/queries/ops-queries';
 import { useSaveSystemPolicy } from 'src/application/dynamic/queries/policies-queries';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { formatTime, labelOr } from 'src/domain/ops/ops-format';
@@ -87,11 +87,12 @@ const nextBefore = ref<number | undefined>(undefined);
 const moreLoading = ref(false);
 watch(() => sent.data.value, (v) => { extra.value = []; nextBefore.value = v?.nextBeforeId; }, { immediate: true });
 const rows = computed(() => [...(sent.data.value?.items ?? []), ...extra.value]);
+const loadPage = useSentPage();
 async function loadMore() {
   if (nextBefore.value === undefined) return;
   moreLoading.value = true;
   try {
-    const page = await loadSentPage(nextBefore.value);
+    const page = await loadPage(nextBefore.value);
     extra.value = [...extra.value, ...page.items];
     nextBefore.value = page.nextBeforeId;
   } catch (e) {
@@ -223,7 +224,7 @@ const openId = ref<number | null>(null);
 
       <div>
         <div class="text-subtitle1 q-mb-xs">{{ t('ops.center.sent.title') }}</div>
-        <div v-if="sent.isError.value" class="text-negative">{{ t('ops.loadFailed') }}</div>
+        <div v-if="sent.isError.value || sent.forbidden.value" class="text-negative">{{ t('ops.loadFailed') }}</div>
         <q-table
           v-else flat bordered row-key="id" :rows="rows" :columns="columns" :rows-per-page-options="[0]" hide-pagination
           :no-data-label="t('ops.center.sent.empty')" :grid="$q.screen.lt.sm" data-testid="center-sent"
@@ -248,7 +249,7 @@ const openId = ref<number | null>(null);
             </div>
           </template>
         </q-table>
-        <div v-if="nextBefore !== undefined" class="q-mt-sm">
+        <div v-if="nextBefore !== undefined && !sent.forbidden.value" class="q-mt-sm">
           <q-btn flat no-caps color="primary" :label="t('ops.loadMore')" :loading="moreLoading" data-testid="center-sent-more" @click="loadMore" />
         </div>
       </div>

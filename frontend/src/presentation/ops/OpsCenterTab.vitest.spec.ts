@@ -159,6 +159,18 @@ describe('OpsCenterTab 送出紀錄與雲端版', () => {
     expect(q('center-sent-3')).not.toBeNull();
     expect(q('center-sent-more')).toBeNull();
   });
+  it('載入更多被拒：送出紀錄整塊收掉，其他卡片照常', async () => {
+    await make(status(), (c) => {
+      if (c.url === '/system/ops/center/sent' && c.method === 'get') return c.params?.beforeId ? new HttpFail(403) : { items: [item()], nextBeforeId: 5 };
+      return undefined;
+    });
+    q('center-sent-more')!.click();
+    await flushPromises();
+    expect(calls.some((c) => c.params?.beforeId === 5)).toBe(true);
+    expect(q('center-sent-5')).toBeNull();
+    expect(q('center-sent-more')).toBeNull();
+    expect(q('center-telemetry')).not.toBeNull();
+  });
   it('部署標籤 chip；雲端版沒有地端的兩張卡與開關', async () => {
     await make({ edition: 'Cloud', configured: false, label: 'demo', push: push() });
     expect(text('center-label')).toContain('demo');

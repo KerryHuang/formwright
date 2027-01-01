@@ -3,6 +3,7 @@ import type { QTableColumn } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useMailOutbox } from 'src/application/dynamic/queries/account-security-queries';
+import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import type { MailOutboxItem } from 'src/domain/dynamic/types';
 import { formatTime } from 'src/domain/ops/ops-format';
 
@@ -31,7 +32,8 @@ const viewing = ref<MailOutboxItem | null>(null);
 </script>
 
 <template>
-  <div class="column q-gutter-y-sm" data-testid="mail-outbox">
+  <ForbiddenNotice v-if="outbox.forbidden.value" />
+  <div v-else class="column q-gutter-y-sm" data-testid="mail-outbox">
     <div class="text-subtitle1">{{ t('mailOutbox.title') }}</div>
     <div class="text-caption text-muted">{{ data?.demoInbox ? t('mailOutbox.demoHint') : t('mailOutbox.hint') }}</div>
     <q-banner v-if="data?.publicUrlMissing" dense class="bg-warning-soft" data-testid="mail-outbox-no-url">{{ t('mailOutbox.publicUrlMissing') }}</q-banner>

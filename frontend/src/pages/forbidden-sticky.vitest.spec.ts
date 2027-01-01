@@ -40,6 +40,11 @@ const REPORT = {
 const RESULT = { state: 'ok', rowMeaning: S, basisDate: '2026-11-05', dedupedNote: false, columns: [], groups: [], total: {} };
 const reviewSection = { baseChanged: 0, paramsChanged: 0, runtimeFallback: 0, orphaned: 0, baseChangedKeys: [], paramsChangedKeys: [], runtimeFallbackKeys: [], orphanedKeys: [] };
 const SP = noSystemPrivileges();
+const INCIDENT = {
+  id: 7, fingerprint: 'f', source: 'config', category: 'config', severity: 'warning', status: 'open', titleKey: 'ops.title.rulePaused', titleParams: { ruleKey: S, failures: 5 }, code: 'taskRule.autoPaused',
+  occurrenceCount: 1, firstSeenUtc: '2026-11-19T01:00:00Z', lastSeenUtc: '2026-11-19T01:00:00Z', firstVersion: '1.0.0', lastVersion: '1.0.0', regression: false, reopenCount: 0, handler: 'designer', manualResolvable: false,
+};
+const DELETED = { id: 1, recordId: 5, title: S, alsoDeleted: 0, deletedBy: 'a', deletedUtc: '2026-11-01T00:00:00Z', daysLeft: 3, rowVersion: 'r' };
 
 interface Case {
   name: string;
@@ -50,9 +55,10 @@ interface Case {
   /** 判斷無權限的請求：這些路徑一起回 403，之後一起失敗。 */
   guard: string[];
   data: Record<string, unknown>;
+  props?: Record<string, unknown>;
 }
-const c = (name: string, file: string, load: Case['load'], path: string, guard: string | string[], data: Record<string, unknown>, route = path): Case =>
-  ({ name, file, load, path, route, guard: [guard].flat(), data });
+const c = (name: string, file: string, load: Case['load'], path: string, guard: string | string[], data: Record<string, unknown>, route = path, props: Record<string, unknown> = {}): Case =>
+  ({ name, file, load, path, route, guard: [guard].flat(), data, props });
 
 const DYNAMIC = { '/modules/m/schema': SCHEMA, '/records/5': RECORD, '/modules/m/views': [], '/records/5/approval': { current: null, previous: [], submitTargets: [] }, '/records/5/history': page([]), '/modules/m/records/paged': page([RECORD]) };
 const FLOW = {
@@ -127,6 +133,12 @@ const CASES: Case[] = [
   c('寄信設定', 'pages/system/MailSettingsPage.vue', () => import('./system/MailSettingsPage.vue'), '/system/mail', '/system/mail-settings', {
     '/system/mail-settings': { host: S, port: 587, security: 'startTls', userName: S, hasPassword: true, passwordUnreadable: false, fromAddress: 'ops@example.com', configured: true, editable: true, version: '1' },
   }),
+  c('帳號信寄送紀錄', 'presentation/ops/MailOutboxSection.vue', () => import('src/presentation/ops/MailOutboxSection.vue'), '/outbox', '/system/mail-outbox', {
+    '/system/mail-outbox': {
+      items: [{ id: 1, createdUtc: '2026-11-24T01:00:00Z', kind: 'emailVerify', userId: 'floor02', toAddress: S, status: 'sent', attempts: 1 }],
+      total: 120, page: 1, pageSize: 50, publicUrlMissing: false, demoInbox: false,
+    },
+  }),
   c('組織', 'pages/system/OrganizationPage.vue', () => import('./system/OrganizationPage.vue'), '/system/organization', '/departments/people', {
     '/departments': [{ id: 1, code: 'x', name: zh('業務部'), parentId: null, managerUserId: 'bob', sortOrder: 0, active: true, memberUserIds: [] }],
     '/departments/people': [{ userId: 'bob', displayName: S, isActive: true }],
@@ -153,6 +165,16 @@ const CASES: Case[] = [
   }),
   c('維運健康檢查', 'presentation/ops/OpsHealthTab.vue', () => import('src/presentation/ops/OpsHealthTab.vue'), '/health', '/system/ops/health-checks', {
     '/system/ops/health-checks': [{ code: S, category: 'database', runner: 'web', unit: 'percent', direction: 'higherIsWorse', applicable: true, canDisable: true, enabled: { value: null, factory: true }, intervalMinutes: { value: null, factory: 5 }, state: { status: 'ok' } }],
+  }),
+  c('維運事件', 'presentation/ops/OpsIncidentsTab.vue', () => import('src/presentation/ops/OpsIncidentsTab.vue'), '/incidents', '/system/ops/incidents', {
+    '/system/ops/incidents': { items: [INCIDENT], nextCursor: 'c2' },
+  }, '/incidents', { incidentId: null }),
+  c('維運備份', 'presentation/ops/OpsBackupTab.vue', () => import('src/presentation/ops/OpsBackupTab.vue'), '/backup', '/system/ops/backups', {
+    '/system/ops/backups': {
+      configured: true, locationValid: true, locationStatus: 'ok', isolated: true, edition: 'OnPrem', storeKind: 'local', displayLocation: S, locationId: 'a', canDelete: true, includesKeys: false,
+      schedule: { hour: 2, offsetMinutes: 480 }, retentionCount: 7, manualRetentionDays: 7, manualAllowed: true, nextCursor: 2,
+      runs: [{ id: 3, runKey: 'k', trigger: 'manual', requestedUserId: S, locationId: 'a', status: 'succeeded', queuedUtc: '2026-11-22T00:00:00Z' }],
+    },
   }),
 ];
 
@@ -213,10 +235,10 @@ function mountPage() {
     },
   });
 }
-async function open(x: Case) {
+async function open(x: Case, gcTime?: number) {
   reply = undefined;
   unknownUrls = [];
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0, ...(gcTime !== undefined && { gcTime }) } } });
   calls = mockHttp((call) => {
     if (reply && x.guard.includes(call.url)) return reply();
     if (call.url in x.data) { const v = x.data[call.url]; return typeof v === 'function' ? v(call) : v; }
@@ -225,7 +247,7 @@ async function open(x: Case) {
     return [];
   });
   router = createRouter({ history: createMemoryHistory(), routes: [
-    { path: x.route, component: (await x.load()).default }, { path: '/away', component: { render: () => null } }, { path: '/:p(.*)*', component: { render: () => null } },
+    { path: x.route, component: (await x.load()).default, ...(x.props && { props: x.props }) }, { path: '/away', component: { render: () => null } }, { path: '/:p(.*)*', component: { render: () => null } },
   ] });
   await router.push(x.path);
   mountPage();
@@ -237,6 +259,13 @@ async function refetch(next?: () => unknown) {
   reply = next;
   await client.refetchQueries();
   await settle();
+}
+const sentTo = (urls: string[]) => calls.filter((x) => urls.includes(x.url)).length;
+/** 之後送到 `urls` 的請求先停著，`release` 才照 `next` 回。 */
+function hold(next: () => unknown) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  return { reply: () => gate.then(next), release };
 }
 /** 沒有內容；會外露而改過的頁還要維持「無權限」，不能換成空清單或載入失敗。 */
 function expectHidden(x: Case, when: string) {
@@ -264,15 +293,39 @@ describe('#630：403 之後再失敗，不重新顯示先前的內容', () => {
     expectHidden(x, '403 之後又失敗');
     await router.push('/away');
     await flushPromises();
+    const held = hold(x.later);
+    reply = held.reply;
+    const before = sentTo(x.guard);
     await router.push(x.path);
-    await flushPromises();
+    await vi.waitFor(() => expect(sentTo(x.guard), '回來會重抓').toBeGreaterThan(before));
+    expect(client.isFetching()).toBeGreaterThan(0);
     expectHidden(x, '離開再回來，還在重抓');
+    held.release();
     await settle();
     expectHidden(x, '離開再回來，重抓失敗');
+    const failed = sentTo(x.guard);
     await refetch();
+    expect(sentTo(x.guard)).toBeGreaterThan(failed);
     await vi.waitFor(() => expect(exposed(), '同一個查詢成功就恢復').not.toBe(''));
-    expect(calls.length).toBeGreaterThan(0);
     expect(find('forbidden')).toBeNull();
+  });
+
+  it.each(CASES.filter((x) => !FAILS_CLOSED.includes(x.file)))('$name：被拒後離開，快取已經回收才回來，讀取失敗仍是無權限', async (x) => {
+    await open(x, 5);
+    const guarded = client.getQueryCache().getAll().filter((q) => q.gcTime === 5).map((q) => q.queryHash);
+    expect(guarded.length).toBeGreaterThan(0);
+    await refetch(() => DENIED);
+    await router.push('/away');
+    await vi.waitFor(() => expect(guarded.filter((hash) => client.getQueryCache().get(hash)), '快取都回收了').toEqual([]));
+    const held = hold(LATER[0]![1]);
+    reply = held.reply;
+    const before = sentTo(x.guard);
+    await router.push(x.path);
+    await vi.waitFor(() => expect(sentTo(x.guard)).toBeGreaterThan(before));
+    expectHidden(x, '還在重抓');
+    held.release();
+    await settle();
+    expectHidden(x, '重抓失敗');
   });
 
   const byName = (name: string) => CASES.find((x) => x.name === name)!;
@@ -307,30 +360,204 @@ describe('#630：403 之後再失敗，不重新顯示先前的內容', () => {
     expectHidden(x, '切回被拒的那一個');
   });
 
-  // 權限不分頁碼與篩選：在某一頁被拒，離開再回來是第一頁，也不能拿先前快取的第一頁出來
-  it.each([
-    ['稽核', ['ops-audit', {}]], ['已刪除的記錄（清單被拒）', ['deleted-batches', 'm', 2]], ['可用量', ['availability', 'm', { page: 2 }]], ['列表（記錄被拒）', ['records', 'm', { page: 2 }]],
-  ] as [string, unknown[]][])('%s：別的頁碼或篩選被拒，同一份清單其他頁的快取也不顯示', async (name, key) => {
-    const x = byName(name);
+  // 權限不分頁碼與篩選：換到某一頁、某個篩選被拒，離開再回來是原本那一頁，也不能拿先前快取的內容出來
+  const clickPage = (id: string, label: string) => [...find(id)!.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+  const many = (items: unknown[]) => ({ ...page(items), totalCount: 45, pageCount: 3 });
+  interface Switching { name: string; path?: string; data: (first: (call: Call) => boolean) => Record<string, unknown>; first: (call: Call) => boolean; go: () => void }
+  const SWITCHING: Switching[] = [
+    {
+      name: '稽核', path: '/system/audit?targetId=1', first: (call) => call.params?.targetId === '1', data: () => ({}),
+      go: () => [...find('audit-target-filter')!.querySelectorAll('button')].at(-1)!.click(),
+    },
+    {
+      name: '已刪除的記錄（清單被拒）', first: (call) => call.params?.currentPage === 1, data: () => ({ '/modules/m/deleted-batches': many([DELETED]) }),
+      go: () => clickPage('deleted-pagination', '2'),
+    },
+    {
+      name: '可用量', first: (call) => !call.params?.first, data: () => ({}),
+      go: () => wrapper!.findAllComponents(quasar.QSelect).find((w) => (w.props('options') as { value: string }[])[0]?.value === '1')!.vm.$emit('update:modelValue', '1'),
+    },
+    {
+      name: '列表（記錄被拒）', first: (call) => call.params?.currentPage === 1, data: () => ({ '/modules/m/records/paged': many([RECORD]) }),
+      go: () => [...document.body.querySelectorAll<HTMLButtonElement>('.q-table__bottom button')].find((b) => b.textContent?.includes('chevron_right'))!.click(),
+    },
+  ];
+  /** 打開第一頁；之後送到這份清單的請求由 `firstGets`、`otherGets` 決定怎麼回。 */
+  async function openSwitching(k: Switching) {
+    const base = byName(k.name);
+    const url = base.guard[0]!;
+    const answers: { first?: () => unknown; other?: () => unknown } = {};
+    const x: Case = { ...base, path: k.path ?? base.path, data: { ...base.data, ...k.data(k.first) } };
+    const ok = x.data[url];
+    x.data = { ...x.data, [url]: (call: Call) => (k.first(call) ? answers.first : answers.other)?.() ?? ok };
     await open(x);
-    const loaded = client.getQueryCache().getAll().find((q) => q.queryKey[0] === key[0])!;
-    await client.fetchQuery({ queryKey: [...key, 'other'], queryFn: () => Promise.reject({ status: 403 }), ...(loaded.meta && { meta: loaded.meta }) }).catch(() => undefined);
-    await flushPromises();
-    expectHidden(x, '別頁被拒');
+    const sent = (first: boolean) => calls.filter((call) => call.url === url && k.first(call) === first).length;
+    /** 換過去，等請求真的送出。 */
+    const go = async () => { k.go(); await vi.waitFor(() => expect(sent(false)).toBeGreaterThan(0)); };
+    return { x, answers, sent, go };
+  }
+
+  it.each(SWITCHING)('$name：換頁或換篩選後被拒，離開再回到第一頁也不顯示先前的快取', async (k) => {
+    const { x, answers, go, sent } = await openSwitching(k);
+    answers.other = () => DENIED;
+    await go();
+    await settle();
+    expectHidden(x, '另一頁被拒');
     await router.push('/away');
     await flushPromises();
-    reply = LATER[0]![1];
+    const held = hold(LATER[0]![1]);
+    answers.first = held.reply;
+    const before = sent(true);
     await router.push(x.path);
-    await flushPromises();
-    expect(exposed(), '離開再回來').toBe('');
+    await vi.waitFor(() => expect(sent(true)).toBeGreaterThan(before));
+    expectHidden(x, '離開再回來，還在重抓');
+    held.release();
     await settle();
     expectHidden(x, '離開再回來，重抓失敗');
   });
 
+  it.each(SWITCHING)('$name：第一頁的請求還在路上就換頁，以較晚送出的為準', async (k) => {
+    for (const deny of ['新的被拒、舊的晚到成功', '新的成功、舊的晚到 403'] as const) {
+      const { x, answers, go } = await openSwitching(k);
+      const older = hold(() => (deny === '新的被拒、舊的晚到成功' ? undefined : DENIED));
+      answers.first = older.reply;
+      void client.refetchQueries({ type: 'active' });
+      await flushPromises();
+      if (deny === '新的被拒、舊的晚到成功') answers.other = () => DENIED;
+      await go();
+      await flushPromises();
+      older.release();
+      await settle();
+      if (deny === '新的被拒、舊的晚到成功') expectHidden(x, deny);
+      else {
+        expect(find('forbidden'), deny).toBeNull();
+        expect(exposed(), deny).not.toBe('');
+      }
+      wrapper!.unmount();
+      document.body.innerHTML = '';
+    }
+  });
+
+  it.each(SWITCHING.filter((k) => k.name !== '稽核'))('$name：同一份清單換頁或換篩選時先墊舊的，墊著的期間來源被拒就立刻收掉', async (k) => {
+    const { x, answers, go } = await openSwitching(k);
+    const older = hold(() => DENIED);
+    answers.first = older.reply;
+    answers.other = () => new Promise(() => {});
+    void client.refetchQueries({ type: 'active' });
+    await flushPromises();
+    await go();
+    await flushPromises();
+    expect(exposed(), '同一份清單照舊墊著').not.toBe('');
+    older.release();
+    await vi.waitFor(() => expect(find('forbidden')).not.toBeNull());
+    expect(client.isFetching(), '新的還沒回來').toBeGreaterThan(0);
+    expectHidden(x, '墊著的來源被拒');
+  });
+
+  it('可用量：換到另一份報表時不拿上一份墊著；上一份晚到的 403 不鎖新的', async () => {
+    const x = byName('可用量');
+    const next = hold(() => ({ allocationModuleKey: 'n', name: zh('預留'), dimLabels: [], rows: [], filters: [], totals: null }));
+    await open({ ...x, data: { ...x.data, '/allocations/n/availability': next.reply } });
+    const older = hold(() => DENIED);
+    reply = older.reply;
+    void client.refetchQueries({ type: 'active' });
+    await flushPromises();
+    await router.push('/dynamic/n/availability');
+    await vi.waitFor(() => expect(sentTo(['/allocations/n/availability'])).toBe(1));
+    expect(exposed(), '新的還沒回來').toBe('');
+    older.release();
+    await flushPromises();
+    expect(exposed(), '上一份才被拒').toBe('');
+    next.release();
+    await settle();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('預留'));
+    expect(find('forbidden')).toBeNull();
+  });
+
+  describe('看板', () => {
+    const BOARD = '/modules/m/board';
+    const MORE = `${BOARD}/columns/a/page`;
+    const card = (id: number) => ({ canMove: true, record: { ...RECORD, id, title: `${S}${id}`, values: { f_1: `${S}${id}` } } });
+    const withMore: Case = (() => {
+      const x = byName('列表看板');
+      const board = x.data[BOARD] as { columns: Record<string, unknown>[] };
+      return { ...x, data: { ...x.data, [BOARD]: { ...board, columns: [{ ...board.columns[0]!, total: 2, next: 'n1' }] } } };
+    })();
+
+    it.each(LATER)('載入更多被拒就整份收掉，之後 %s 也不放回來；看板再次讀取成功才恢復', async (_how, later) => {
+      let more: unknown = DENIED;
+      await open({ ...withMore, data: { ...withMore.data, [MORE]: () => more } });
+      find('record-board-load-more-a')!.click();
+      await vi.waitFor(() => expect(sentTo([MORE])).toBe(1));
+      await flushPromises();
+      expectHidden(withMore, '載入更多被拒');
+      await refetch(later);
+      expectHidden(withMore, '之後又失敗');
+      more = { key: 'a', total: 2, cards: [card(6)] };
+      await refetch();
+      await vi.waitFor(() => expect(exposed()).not.toBe(''));
+      find('record-board-load-more-a')!.click();
+      await vi.waitFor(() => expect(document.body.textContent).toContain(`${S}6`));
+    });
+
+    it('載入更多還在路上時看板重新讀取成功，晚到的 403 不鎖', async () => {
+      const late = hold(() => DENIED);
+      await open({ ...withMore, data: { ...withMore.data, [MORE]: late.reply } });
+      find('record-board-load-more-a')!.click();
+      await vi.waitFor(() => expect(sentTo([MORE])).toBe(1));
+      await refetch();
+      late.release();
+      await flushPromises();
+      expect(find('forbidden')).toBeNull();
+      expect(exposed()).not.toBe('');
+    });
+
+    it.each([['被拒過', true], ['沒被拒', false]])('換到另一個也是看板的模組（上一個%s）：新的還沒回來時不顯示上一個的卡片', async (_n, denied) => {
+      const held = hold(() => ({ ...(withMore.data[BOARD] as object), columns: [] }));
+      const more = hold(() => DENIED);
+      await open({ ...withMore, data: {
+        ...withMore.data, [MORE]: more.reply, '/modules/n/board': held.reply,
+        '/modules/n/schema': { ...(withMore.data['/modules/m/schema'] as object), key: 'n', name: zh('保養單') }, '/modules/n/views': withMore.data['/modules/m/views'],
+      } });
+      if (denied) await refetch(() => DENIED);
+      else {
+        find('record-board-load-more-a')!.click();
+        await vi.waitFor(() => expect(sentTo([MORE])).toBe(1));
+      }
+      await router.push('/dynamic/n');
+      await vi.waitFor(() => expect(sentTo(['/modules/n/board'])).toBe(1));
+      // 檢視名稱本身帶標記，只看卡片
+      expect(document.body.querySelector('[data-testid^="record-board-"]'), '新的還沒回來').toBeNull();
+      more.release();
+      await flushPromises();
+      expect(find('forbidden'), '上一個模組晚到的 403 不鎖新的').toBeNull();
+      held.release();
+      await settle();
+      expect(document.body.textContent).not.toContain(RECORD.title + '5');
+      expect(find('forbidden')).toBeNull();
+    });
+  });
+
+  it.each([
+    ['維運事件', 'incident-more', (call: Call) => !!call.params?.cursor], ['維運備份', 'backup-load-more', (call: Call) => !!call.params?.cursor],
+  ] as [string, string, (call: Call) => boolean][])('%s：載入更多被拒就整個分頁收掉，之後失敗也不放回來', async (name, button, isMore) => {
+    const x = byName(name);
+    const url = x.guard[0]!;
+    const first = x.data[url];
+    await open({ ...x, data: { [url]: (call: Call) => (isMore(call) ? DENIED : first) } });
+    find(button)!.click();
+    await vi.waitFor(() => expect(calls.filter(isMore)).toHaveLength(1));
+    await flushPromises();
+    expectHidden(x, '載入更多被拒');
+    await refetch(LATER[0]![1]);
+    expectHidden(x, '之後又失敗');
+    await refetch();
+    await vi.waitFor(() => expect(exposed()).not.toBe(''));
+  });
+
   it('已刪除的記錄：還原被擋的說明帶著記錄標題，403 之後再失敗不放回來', async () => {
     const x = byName('已刪除的記錄（清單被拒）');
-    const batch = { id: 1, recordId: 5, title: S, alsoDeleted: 0, deletedBy: 'a', deletedUtc: '2026-11-01T00:00:00Z', daysLeft: 3, rowVersion: 'r' };
-    await open({ ...x, data: { ...x.data, '/deleted-batches/1/restore': new HttpFail(409, { message: '缺少參照' }), '/deleted-batches/1': { batch, record: RECORD } } });
+    await open({ ...x, data: { ...x.data, '/deleted-batches/1/restore': new HttpFail(409, { message: '缺少參照' }), '/deleted-batches/1': { batch: DELETED, record: RECORD } } });
     document.body.querySelector<HTMLElement>('[data-testid^="restore-1"], [data-testid="deleted-restore-1"]')!.click();
     await settle();
     await vi.waitFor(() => expect(find('restore-blocked')?.textContent).toContain(S));
@@ -364,16 +591,19 @@ describe('#630：403 之後再失敗，不重新顯示先前的內容', () => {
     async function openAll() {
       let probe: (() => unknown) | undefined;
       let list: (() => unknown) | undefined;
+      let second: (() => unknown) | undefined;
+      let todo: (() => unknown) | undefined;
       await open({
         name: '', file: '', load: () => import('./approvals/ApprovalCenterPage.vue'), path: '/approvals?tab=all', route: '/approvals', guard: [],
         data: { '/approval-tasks': (call: Call) => {
-          const { box, pagesSize, module } = call.params as { box: string; pagesSize: number; module?: string };
-          if (box !== 'all') return page([]);
+          const { box, pagesSize, module, currentPage } = call.params as { box: string; pagesSize: number; module?: string; currentPage: number };
+          if (box !== 'all') return todo?.() ?? page([]);
           if (pagesSize === 1) return probe?.() ?? page([ITEM]);
-          return module === 'other' ? new Promise(() => {}) : list?.() ?? page([ITEM]);
+          if (module === 'other') return new Promise(() => {});
+          return (currentPage === 1 ? list : second)?.() ?? { ...page([ITEM]), totalCount: 45, pageCount: 3 };
         } },
       });
-      return { failProbe: (f?: () => unknown) => { probe = f; }, failList: (f?: () => unknown) => { list = f; } };
+      return { failProbe: (f?: () => unknown) => { probe = f; }, failList: (f?: () => unknown) => { list = f; }, failSecond: (f?: () => unknown) => { second = f; }, holdTodo: () => { todo = () => new Promise(() => {}); } };
     }
 
     it.each(LATER)('「全部」的資格被收回後再 %s：分頁不回來，內容也不顯示；探測成功才恢復', async (_how, later) => {
@@ -404,14 +634,96 @@ describe('#630：403 之後再失敗，不重新顯示先前的內容', () => {
       await vi.waitFor(() => expect(exposed()).not.toBe(''));
     });
 
-    it('清單被拒後改篩選：新的還沒回來前，不拿被拒的清單墊著', async () => {
+    const listCalls = (p: number) => calls.filter((call) => call.url === '/approval-tasks' && call.params?.box === 'all' && call.params.pagesSize !== 1 && call.params.currentPage === p).length;
+    const pager = () => find('approval-pagination');
+
+    it('第一頁重抓被拒：頁數也收掉', async () => {
       const { failList } = await openAll();
+      expect(pager()).not.toBeNull();
       failList(() => DENIED);
       await refetch();
+      expect(pager()).toBeNull();
+      failList(LATER[0]![1]);
+      await refetch();
+      expect(pager()).toBeNull();
+    });
+
+    it('換到第二頁被拒：不自動跳回第一頁、不顯示第一頁的內容與頁數；第二頁再次成功才恢復', async () => {
+      const { failSecond } = await openAll();
+      failSecond(() => DENIED);
+      const before = listCalls(1);
+      clickPage('approval-pagination', '2');
+      await vi.waitFor(() => expect(listCalls(2)).toBe(1));
+      await settle();
+      expect(exposed(), '第二頁被拒').toBe('');
+      expect(pager()).toBeNull();
+      failSecond(LATER[0]![1]);
+      await client.refetchQueries({ type: 'active' });
+      await settle();
+      expect(exposed(), '之後又失敗').toBe('');
+      expect(pager()).toBeNull();
+      expect(listCalls(1), '沒有回頭去讀第一頁').toBe(before);
+      failSecond();
+      await client.refetchQueries({ type: 'active' });
+      await settle();
+      await vi.waitFor(() => expect(exposed()).not.toBe(''));
+      expect(pager()).not.toBeNull();
+    });
+
+    it('第一頁的請求還在路上就換到第二頁：以較晚送出的為準', async () => {
+      const { failList, failSecond } = await openAll();
+      const older = hold(() => undefined);
+      failList(older.reply);
+      void client.refetchQueries({ type: 'active' });
+      await flushPromises();
+      failSecond(() => DENIED);
+      clickPage('approval-pagination', '2');
+      await vi.waitFor(() => expect(listCalls(2)).toBe(1));
+      await flushPromises();
+      older.release();
+      await settle();
+      expect(exposed()).toBe('');
+      expect(pager()).toBeNull();
+    });
+
+    it.each([['被拒過', true], ['沒被拒', false]])('改篩選（原本的清單%s）：新的還沒回來前，不拿原本的清單墊著', async (_n, denied) => {
+      const { failList } = await openAll();
+      if (denied) {
+        failList(() => DENIED);
+        await refetch();
+      }
       await router.push('/approvals?tab=all&module=other');
       await flushPromises();
+      expect(client.isFetching()).toBeGreaterThan(0);
       expect(exposed()).toBe('');
+      expect(pager()).toBeNull();
     });
+
+    it('「全部」的資格被收回、自動切到待簽核而待簽核還沒回來：不拿「全部」的清單墊著', async () => {
+      const { failProbe, holdTodo } = await openAll();
+      holdTodo();
+      failProbe(() => DENIED);
+      await client.refetchQueries({ queryKey: ['approval-inbox', 'all-probe'] });
+      await vi.waitFor(() => expect(calls.some((call) => call.params?.box === 'todo')).toBe(true));
+      expect(find('approval-tab-all')).toBeNull();
+      expect(exposed()).toBe('');
+      expect(pager()).toBeNull();
+    });
+  });
+
+  it.each(LATER)('維運事件詳細：被拒後標題與內容都收掉，之後 %s 也不放回來', async (_how, later) => {
+    const url = '/system/ops/incidents/7';
+    const x: Case = {
+      name: '', file: '', load: () => import('src/presentation/ops/IncidentDetailDialog.vue'), path: '/incident', route: '/incident', guard: [url], props: { incidentId: 7 },
+      data: { [url]: { ...INCIDENT, normalizedMessage: S, samples: [], history: [], historyTruncated: false } },
+    };
+    await open(x);
+    await refetch(() => DENIED);
+    expect(exposed(), '收到 403').toBe('');
+    await refetch(later);
+    expect(exposed(), '403 之後又失敗').toBe('');
+    await refetch();
+    await vi.waitFor(() => expect(exposed()).not.toBe(''));
   });
 
   it('每一個用查詢錯誤判斷無權限的畫面都在上面的清單裡', () => {
