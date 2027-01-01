@@ -238,6 +238,37 @@ describe('RecordHistory', () => {
     expect(api.recordHistory).not.toHaveBeenCalledWith(8, 2, 20, 'zh-TW');
   });
 
+  it('換頁時先墊這筆記錄的上一頁；換到另一筆記錄就不墊，列與頁數都不顯示', async () => {
+    api.recordHistory.mockResolvedValue(paged([entry({})], 45));
+    const { w } = await mountHistory();
+    api.recordHistory.mockReturnValue(new Promise(() => {}));
+    await w.findAll('.q-pagination button').find((b) => b.text() === '2')!.trigger('click');
+    await flushPromises();
+    expect(w.findAll('[data-testid="history-row"]')).toHaveLength(1);
+    await w.setProps({ recordId: 8 });
+    await flushPromises();
+    expect(w.findAll('[data-testid="history-row"]')).toHaveLength(0);
+    expect(w.find('.q-pagination').exists()).toBe(false);
+    expect(w.text()).toContain(zhTW.designer.loading);
+  });
+
+  it('重抓被拒就收掉歷程，之後 500 也不放回來；再次成功才恢復', async () => {
+    api.recordHistory.mockResolvedValue(paged([entry({})], 45));
+    const { w, client } = await mountHistory();
+    for (const status of [403, 500]) {
+      api.recordHistory.mockRejectedValue({ status });
+      await client.refetchQueries();
+      await flushPromises();
+      expect(w.findAll('[data-testid="history-row"]'), String(status)).toHaveLength(0);
+      expect(w.find('.q-pagination').exists()).toBe(false);
+      expect(w.text()).toContain(zhTW.dynamic.loadFailed);
+    }
+    api.recordHistory.mockResolvedValue(paged([entry({})], 45));
+    await client.refetchQueries();
+    await flushPromises();
+    expect(w.findAll('[data-testid="history-row"]')).toHaveLength(1);
+  });
+
   it('no pagination when everything fits one page', async () => {
     api.recordHistory.mockResolvedValue(paged([entry({})], 5));
     const { w } = await mountHistory();

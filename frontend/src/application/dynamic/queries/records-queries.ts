@@ -20,7 +20,7 @@ export interface RecordsState {
 
 /** The whole state object is part of the queryKey; `enabled` lets the page wait for the default view. */
 export function usePagedRecords(key: Ref<string>, state: Ref<RecordsState>, enabled?: Ref<boolean>) {
-  return withForbidden(['records', key, state], (o) => useQuery({
+  return withForbidden(['records', key, state], (o, keepPrevious) => useQuery({
     ...o,
     queryFn: () => {
       const s = state.value;
@@ -29,7 +29,7 @@ export function usePagedRecords(key: Ref<string>, state: Ref<RecordsState>, enab
       });
     },
     // keep the previous rows while loading or after a 400, but never across modules
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === key.value ? prev : undefined),
+    placeholderData: keepPrevious,
     enabled,
   }), 2);
 }
@@ -68,12 +68,12 @@ export async function dropDeletedRecord(qc: QueryClient, id: number): Promise<vo
 }
 
 export function useRecordHistory(id: Ref<number>, page: Ref<number>, size: Ref<number>, locale: Ref<string>) {
-  return useQuery({
-    queryKey: ['record-history', id, page, locale],
+  return withForbidden(['record-history', id, page, locale], (o, keepPrevious) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.recordHistory(id.value, page.value, size.value, locale.value),
     enabled: computed(() => Number.isFinite(id.value)),
-    placeholderData: (prev) => prev,
-  });
+    placeholderData: keepPrevious,
+  }), 2);
 }
 
 /** 變更紀錄（s2f §4.7）；只在記錄有變更時要（enabled 由呼叫端依 amendment／amendmentCount 決定）。 */

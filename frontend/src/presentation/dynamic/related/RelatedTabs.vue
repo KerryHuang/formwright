@@ -30,8 +30,9 @@ const page = ref(1);
 const size = ref(SIZE);
 const activeId = computed(() => active.value?.fieldId);
 const pagedQuery = useRelatedPaged(recordId, activeId, page, size);
-const items = computed(() => pagedQuery.data.value?.items ?? []);
-const pageCount = computed(() => Math.max(1, Math.ceil((pagedQuery.data.value?.totalCount ?? 0) / SIZE)));
+const paged = computed(() => (pagedQuery.forbidden.value ? undefined : pagedQuery.data.value));
+const items = computed(() => paged.value?.items ?? []);
+const pageCount = computed(() => Math.max(1, Math.ceil((paged.value?.totalCount ?? 0) / SIZE)));
 
 // 欄位取來源模組的表單結構（後端只回讀者看得到的欄位）；取不到時只剩標題與修改時間
 const schemaQuery = useModuleSchema(computed(() => active.value?.moduleKey ?? ''), computed(() => !!active.value));
@@ -86,7 +87,7 @@ const tabLabel = (x: { moduleName: Record<string, string | undefined>; fieldLabe
     </div>
     <!-- 欄多時在格內換行，不在表格裡左右捲 -->
     <q-table
-      flat dense wrap-cells hide-pagination row-key="id" :no-data-label="t('dynamic.related.empty')"
+      flat dense wrap-cells hide-pagination row-key="id" :no-data-label="pagedQuery.forbidden.value ? t('dynamic.loadFailed') : t('dynamic.related.empty')"
       :rows="items" :columns="columns" :grid="$q.screen.lt.sm" :pagination="{ rowsPerPage: 0 }"
       :loading="pagedQuery.isFetching.value || schemaQuery.isLoading.value"
     >

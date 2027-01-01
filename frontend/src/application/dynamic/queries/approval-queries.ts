@@ -4,7 +4,7 @@ import type {
   AddSignBody, ApprovalBox, ApprovalInboxFilter, ApproveBody, CancelBody, ReassignBody, RejectBody, SubmitApprovalBody, TransferBody, WithdrawBody,
 } from 'src/domain/dynamic/approval-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { useKeepPreviousAllowed, withForbidden } from './denied-queries';
+import { withForbidden } from './denied-queries';
 import { retryUnlessClientError } from './schema-queries';
 
 /**
@@ -119,10 +119,13 @@ export function useWithdrawApproval() {
 }
 
 export function useApprovalInbox(box: MaybeRefOrGetter<ApprovalBox>, filter: MaybeRefOrGetter<ApprovalInboxFilter>, page: MaybeRefOrGetter<number>) {
-  const keepPrevious = useKeepPreviousAllowed();
-  return withForbidden(computed(() => ['approval-inbox', toValue(box), toValue(filter), toValue(page)]), (o) => useQuery({
-    ...o,
-    queryFn: () => dynamicApi.getApprovalInbox(toValue(box), toValue(filter), toValue(page)),
-    placeholderData: keepPrevious,
-  }));
+  return withForbidden(
+    computed(() => ['approval-inbox', toValue(box), toValue(filter), toValue(page)]),
+    (o, keepPrevious) => useQuery({
+      ...o,
+      queryFn: () => dynamicApi.getApprovalInbox(toValue(box), toValue(filter), toValue(page)),
+      placeholderData: keepPrevious,
+    }),
+    3,
+  );
 }

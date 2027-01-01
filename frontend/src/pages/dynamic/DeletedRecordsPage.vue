@@ -26,8 +26,8 @@ const list = useDeletedBatches(moduleKey, page, SIZE);
 const rows = computed(() => list.data.value?.items ?? []);
 const pageCount = computed(() => Math.max(1, Math.ceil((list.data.value?.totalCount ?? 0) / SIZE)));
 const forbidden = computed(() => list.forbidden.value || schemaQuery.forbidden.value);
-// 最後一頁的最後一筆還原後，那一頁就不存在了
-watch(pageCount, (n) => { if (page.value > n) page.value = n; });
+// 最後一頁的最後一筆還原後，那一頁就不存在了；被拒時不知道有幾頁，不改目前頁碼
+watch(pageCount, (n) => { if (!forbidden.value && page.value > n) page.value = n; });
 
 const titleOf = (b: DeletedBatch) => b.title || t('dynamic.deletedRecords.untitled', { id: b.recordId });
 const alsoText = (b: DeletedBatch) => (b.alsoDeleted > 0 ? t('dynamic.deletedRecords.also', { n: b.alsoDeleted }) : '');

@@ -5,7 +5,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { usePagedRecords, useSaveRecord, type RecordsState } from 'src/application/dynamic/queries/records-queries';
-import { loadRecordBoardPage, useRecordBoard } from 'src/application/dynamic/queries/record-board-queries';
+import { useRecordBoard, useRecordBoardPage } from 'src/application/dynamic/queries/record-board-queries';
 import { useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
 import {
   pickDefaultView, useCreateView, useDeleteView, useUpdateView, useViews,
@@ -352,6 +352,7 @@ watch([() => boardQuery.data.value, () => boardQuery.dataUpdatedAt.value], ([d])
 const settingsOpen = ref(false);
 function applyBoardConfig(c: RecordBoardConfig) { boardConfig.value = c; }
 
+const loadBoardPage = useRecordBoardPage();
 async function loadMore(key: string) {
   const col = board.value?.columns.find((c) => c.key === key);
   const body = boardBody.value;
@@ -362,7 +363,7 @@ async function loadMore(key: string) {
   const current = () => generation === boardGeneration && identity === JSON.stringify([moduleKey.value, boardBody.value]);
   loadingColumns.value = new Set(loadingColumns.value).add(key);
   try {
-    const page = await loadRecordBoardPage(moduleKey.value, key, { ...body, after: col.next });
+    const page = await loadBoardPage(moduleKey.value, key, { ...body, after: col.next });
     const b = board.value;
     if (b && current()) board.value = { ...b, columns: b.columns.map((c) => (c.key === key ? appendPage(c, page) : c)) };
   } catch (e) {

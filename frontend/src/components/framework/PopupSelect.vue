@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/vue-query';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { withForbidden } from 'src/application/dynamic/queries/denied-queries';
 import { joinList } from 'src/i18n/translate';
 import type { LightItem, ReferenceInfo } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -51,13 +52,14 @@ watch(keywordInput, (v) => {
 });
 onBeforeUnmount(() => clearTimeout(timer));
 
-const { data, isError } = useQuery({
-  queryKey: ['light', computed(() => props.lightUrl), keyword, page],
+// 換頁、改關鍵字時沿用上一份清單；來源網址變了（上層改值）就不沿用，免得列出別人的候選
+const { data: light, isError, forbidden } = withForbidden(['light', computed(() => props.lightUrl), keyword, page], (o, keepPrevious) => useQuery({
+  ...o,
   queryFn: () => dynamicApi.light(props.lightUrl, { keyword: keyword.value, page: page.value, size: PAGE_SIZE }),
   enabled: computed(() => open.value && !props.blocked),
-  // 換頁、改關鍵字時沿用上一份清單；來源網址變了（上層改值）就不沿用，免得列出別人的候選
-  placeholderData: (prev, query) => (query?.queryKey[1] === props.lightUrl ? prev : undefined),
-});
+  placeholderData: keepPrevious,
+}), 2);
+const data = computed(() => (forbidden.value ? undefined : light.value));
 watch(() => props.lightUrl, () => { page.value = 1; });
 const items = computed(() => (props.blocked ? [] : data.value?.items ?? []));
 const pageCount = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / PAGE_SIZE)));

@@ -17,8 +17,9 @@ const size = ref(SIZE);
 // 換記錄時回第 1 頁；sync 讓查詢不會先用新記錄配舊頁碼打一次
 watch(recordId, () => { page.value = 1; }, { flush: 'sync' });
 const query = useRecordHistory(recordId, page, size, locale);
-const rows = computed(() => query.data.value?.items ?? []);
-const pageCount = computed(() => Math.max(1, Math.ceil((query.data.value?.totalCount ?? 0) / SIZE)));
+const data = computed(() => (query.forbidden.value ? undefined : query.data.value));
+const rows = computed(() => data.value?.items ?? []);
+const pageCount = computed(() => Math.max(1, Math.ceil((data.value?.totalCount ?? 0) / SIZE)));
 
 const columns = computed(() => ['time', 'user', 'field', 'oldValue', 'newValue'].map((name) => ({
   name, label: t(`dynamic.history.${name}`), field: name, align: 'left' as const,

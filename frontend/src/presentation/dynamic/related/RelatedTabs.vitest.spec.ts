@@ -206,6 +206,25 @@ describe('RelatedTabs', () => {
     expect(w.find('[data-testid="related-pagination"]').exists()).toBe(true);
   });
 
+  it('重抓被拒就收掉關聯的列與頁數，之後 500 也不放回來；再次成功才恢復', async () => {
+    api.related.mockResolvedValue([tab(1, false)]);
+    api.relatedPaged.mockResolvedValue(paged([rec(1)], 25));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = await mountTabs(client);
+    for (const status of [403, 500]) {
+      api.relatedPaged.mockRejectedValue({ status });
+      await client.refetchQueries();
+      await flushPromises();
+      expect(w.findAll('[data-testid="related-row"]'), String(status)).toHaveLength(0);
+      expect(w.find('[data-testid="related-pagination"]').exists()).toBe(false);
+      expect(w.text()).toContain(zhTW.dynamic.loadFailed);
+    }
+    api.relatedPaged.mockResolvedValue(paged([rec(1)], 25));
+    await client.refetchQueries();
+    await flushPromises();
+    expect(w.findAll('[data-testid="related-row"]')).toHaveLength(1);
+  });
+
   // 複審必修：換頁還沒回來就換關聯，TanStack 會直接沿用前一個 placeholder，不再比對關聯
   it.each([
     ['another field of the same source module', async (w: Awaited<ReturnType<typeof mountTabs>>) => w.get('[data-testid="related-tab-2"]').trigger('click')],

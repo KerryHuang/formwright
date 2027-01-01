@@ -5,10 +5,10 @@ import { withForbidden } from './denied-queries';
 
 /** 一個模組的已刪除記錄；換模組時不沿用前一個模組的列。 */
 export function useDeletedBatches(moduleKey: Ref<string>, page: Ref<number>, size: number) {
-  return withForbidden(['deleted-batches', moduleKey, page], (o) => useQuery({
+  return withForbidden(['deleted-batches', moduleKey, page], (o, keepPrevious) => useQuery({
     ...o,
     queryFn: () => dynamicApi.deletedBatches(moduleKey.value, page.value, size),
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === moduleKey.value ? prev : undefined),
+    placeholderData: keepPrevious,
   }), 2);
 }
 

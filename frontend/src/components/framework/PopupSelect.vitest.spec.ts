@@ -10,13 +10,13 @@ import PopupSelect from './PopupSelect.vue';
 const light = vi.spyOn(dynamicApi, 'light');
 const URL = '/modules/customer/records/light';
 
-function mountSelect(props: Record<string, unknown> = {}) {
+function mountSelect(props: Record<string, unknown> = {}, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   return mount(PopupSelect, {
     props: { modelValue: null, lightUrl: URL, valueKind: 'number', label: '客戶', ...props },
     global: {
       plugins: [[quasar.Quasar, { components: quasar }], i18n,
-        [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+        [VueQueryPlugin, { queryClient }]],
     },
     attachTo: document.body,
   });
@@ -206,6 +206,42 @@ describe('PopupSelect with a blank parent (rf1)', () => {
     await w.setProps({ lightUrl: `${URL}?parentValue=2` });
     await flushPromises();
     expect(items()).toHaveLength(0);
+  });
+
+  it('換頁還沒回來上層就改值：一樣不列出別人的候選與頁數', async () => {
+    light.mockResolvedValue({ items: [{ key: '1', title: '嵐岳精密' }], total: 25 });
+    const w = mountSelect({ lightUrl: `${URL}?parentValue=1` });
+    await openDialog(w);
+    light.mockReturnValue(new Promise(() => {}));
+    const pager = () => document.body.querySelector('[data-testid="popup-dialog"] .q-pagination');
+    [...pager()!.querySelectorAll('button')].find((b) => b.textContent === '2')!.click();
+    await flushPromises();
+    expect(items()).toHaveLength(1);
+    await w.setProps({ lightUrl: `${URL}?parentValue=2` });
+    await flushPromises();
+    expect(items()).toHaveLength(0);
+    expect(pager()).toBeNull();
+    w.unmount();
+  });
+
+  it('候選清單被拒後不再列出先前的候選；再次成功才恢復', async () => {
+    light.mockResolvedValue({ items: [{ key: '1', title: '嵐岳精密' }], total: 25 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mountSelect({}, client);
+    await openDialog(w);
+    for (const status of [403, 500]) {
+      light.mockRejectedValue({ status });
+      await client.refetchQueries();
+      await flushPromises();
+      expect(items(), String(status)).toHaveLength(0);
+      expect(dialogText()).toContain(zhTW.dynamic.reference.restricted);
+      expect(document.body.querySelector('[data-testid="popup-dialog"] .q-pagination')).toBeNull();
+    }
+    light.mockResolvedValue({ items: [{ key: '1', title: '嵐岳精密' }], total: 25 });
+    await client.refetchQueries();
+    await flushPromises();
+    expect(items()).toHaveLength(1);
+    w.unmount();
   });
 
   it('indents tree items by depth (departments)', async () => {

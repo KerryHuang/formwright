@@ -55,7 +55,8 @@ const query = useApprovalInbox(tab, filter, page);
 // 被拒絕後先前載入的清單也不能再看
 const items = computed(() => (query.forbidden.value ? [] : query.data.value?.items ?? []));
 const pageCount = computed(() => Math.max(1, Math.ceil((query.data.value?.totalCount ?? 0) / SIZE)));
-watch(pageCount, (n) => { if (page.value > n) page.value = n; });
+// 被拒時不知道有幾頁：不顯示頁數，也不改目前頁碼（改了等於回頭拿先前的第一頁）
+watch(pageCount, (n) => { if (!query.forbidden.value && page.value > n) page.value = n; });
 // On the all tab a module the user cannot approve answers 403: nothing to show there, not a failure.
 const loadFailed = computed(() => (query.forbidden.value ? tab.value !== 'all' : !!query.error.value && !query.data.value));
 
@@ -157,7 +158,7 @@ const columns = computed(() => [
         </div>
       </template>
     </q-table>
-    <div v-if="pageCount > 1" class="flex flex-center q-pa-sm">
+    <div v-if="!query.forbidden.value && pageCount > 1" class="flex flex-center q-pa-sm">
       <q-pagination v-model="page" :max="pageCount" :max-pages="5" direction-links data-testid="approval-pagination" />
     </div>
   </q-page>
