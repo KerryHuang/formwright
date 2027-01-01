@@ -59,6 +59,7 @@ function submit() {
 
 <template>
   <div v-if="permsQuery.isError.value" class="text-negative">{{ t('dynamic.loadFailed') }}</div>
+  <div v-else-if="groups.forbidden.value" class="text-negative">{{ t('dynamic.forbidden') }}</div>
   <div v-else-if="!ready" class="text-muted">{{ t('designer.loading') }}</div>
   <div v-else>
     <div v-if="!me.data.value!.permissionAdmin" class="text-body2 text-warning q-mb-sm" data-testid="permissions-readonly">

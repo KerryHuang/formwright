@@ -49,7 +49,8 @@ const setRow = (on: boolean) => emit('update:modelValue', on ? [{ row: true }] :
 </script>
 
 <template>
-  <div class="q-gutter-y-sm" data-testid="conversion-group">
+  <!-- key：依賴的查詢被拒就重掛，QSelect 才不會從自己的快取拿回先前的名稱（#634） -->
+  <div :key="query.losses.value" class="q-gutter-y-sm" data-testid="conversion-group">
     <div class="row items-center">
       <div class="col text-subtitle2">{{ t('docflow.conversion.groupBy.title') }}</div>
       <q-btn

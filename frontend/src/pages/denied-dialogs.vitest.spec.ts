@@ -7,6 +7,8 @@ import {
   mountAt, moveCard, noDialog, pickFile, recordOf, recover, refetch, replies, router, run, schemaOf, sent, settle, text, userOf, zh,
 } from './denied-dialogs-fixtures';
 
+// 逐頁動態載入，第一案要等那一頁編譯完；等待本身都看畫面與請求，不靠時間
+vi.setConfig({ testTimeout: 20_000 });
 vi.mock('src/presentation/reports/ReportChart.vue', () => ({ default: { template: '<i />' } }));
 
 const EACH = CASES.flatMap((x) => Object.entries(x.dialogs).map(([box, steps]) => ({ ...x, label: `${x.name}（${box}）`, steps })));

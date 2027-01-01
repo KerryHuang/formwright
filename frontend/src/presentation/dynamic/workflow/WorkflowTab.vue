@@ -54,7 +54,11 @@ watch([key, () => query.data.value], ([k, d], [, oldD]) => {
 }, { immediate: true });
 
 const readonly = computed(() => !me.data.value?.designer.edit);
-const ready = computed(() => draft.value && groups.data.value && me.data.value);
+// 群組名單被拒時其他設定照常；只有群組欄位停用
+const ready = computed(() => draft.value && (groups.data.value || groups.forbidden.value) && me.data.value);
+/** 看不到群組名單、流程又用到群組：不能確認送出的是哪些群組，先不給儲存（#634）。 */
+const groupsDenied = computed(() => groups.forbidden.value && !!draft.value
+  && (draft.value.transitions.some((tr) => tr.groupIds.length > 0) || draft.value.states.some((s) => s.editGroupIds !== undefined)));
 const exists = computed(() => !!query.data.value);
 
 /** Only published flows count (U61): a draft-only flow takes no part in matching. */
@@ -179,7 +183,7 @@ const transitionError = (tr: WorkflowDraft['transitions'][number]) => rowErrors.
 const initialError = computed(() => rowErrors.value.initialOptionId);
 const stateError = (id: number) => rowErrors.value[`states[${id}]`];
 function submit() {
-  if (!body.value) return;
+  if (!body.value || groupsDenied.value) return;
   clearErrors();
   save.mutate(body.value, {
     onSuccess: (data) => {
@@ -467,6 +471,7 @@ useDialogScope({ denied: () => query.forbidden.value }, () => { confirmingTransi
     <div v-if="errors.length" class="text-negative" data-testid="workflow-errors">
       <div v-for="line in errors" :key="line">{{ line }}</div>
     </div>
+    <div v-if="groupsDenied" class="text-negative" data-testid="workflow-groups-denied">{{ t('apps.detail.groupMap.groupsFailed') }}</div>
 
     <div class="row justify-end q-gutter-sm">
       <q-btn
@@ -474,7 +479,7 @@ useDialogScope({ denied: () => query.forbidden.value }, () => { confirmingTransi
         data-testid="remove-workflow" @click="confirmingRemove = true"
       />
       <q-btn
-        color="primary" :label="t('docflow.workflow.save')" :disable="readonly || !body || noFlowTargets.length > 0" :loading="save.isPending.value"
+        color="primary" :label="t('docflow.workflow.save')" :disable="readonly || !body || noFlowTargets.length > 0 || groupsDenied" :loading="save.isPending.value"
         data-testid="save-workflow" @click="submit"
       />
     </div>

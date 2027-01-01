@@ -482,11 +482,11 @@ export async function recover(url: string) {
 /** 畫面上看得到的字，包含輸入框裡的。 */
 export const shown = () => text() + [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].map((i) => i.value).join();
 /** 進頁面、做完這些步驟，確認對話框開著、`secret` 看得到，再讓某一個次要查詢被拒。 */
-export async function denySecondary(x: Parameters<typeof mountAt>[0], steps: Step[], url: string, secret?: string, reply?: HttpFail) {
+export async function denySecondary(x: Parameters<typeof mountAt>[0], steps: Step[], url: string, secret?: string, reply?: HttpFail, inline = false) {
   await mountAt(x);
   await run(steps);
   await settle();
-  if (steps.length) await vi.waitFor(() => expect(dialogs(), `對話框沒有打開；畫面：${text()}`).not.toEqual([]));
+  if (steps.length && !inline) await vi.waitFor(() => expect(dialogs(), `對話框沒有打開；畫面：${text()}`).not.toEqual([]));
   if (secret) await vi.waitFor(() => expect(shown(), '被拒之前就看不到').toContain(secret));
   await fail(url, reply);
 }

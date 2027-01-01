@@ -30,7 +30,7 @@ const me = (permissionAdmin: boolean, over: Partial<Me> = {}): Me => ({
   permissionAdmin, theme: FACTORY_ME_THEME, ...over,
 });
 
-function mountTab(canEdit = true, perms?: ModulePermissions, extraProps: Record<string, unknown> = {}, meOver: Partial<Me> = {}) {
+function mountTab(canEdit = true, perms?: ModulePermissions, extraProps: Record<string, unknown> = {}, meOver: Partial<Me> = {}, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   api.getModulePermissions.mockImplementation(async (k) => perms ?? permsFor(k === 'a' ? null : 'own'));
   api.getGroups.mockResolvedValue([{ id: 1, key: 'sales', name: { 'zh-TW': '業務' }, members: [] }]);
   api.getUsers.mockResolvedValue([]);
@@ -40,7 +40,7 @@ function mountTab(canEdit = true, perms?: ModulePermissions, extraProps: Record<
     props: { moduleKey: 'a', ...extraProps },
     global: {
       plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], i18n, createPinia(),
-        [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+        [VueQueryPlugin, { queryClient }]],
     },
   });
 }
@@ -52,6 +52,23 @@ describe('PermissionsTab', () => {
     const w = mountTab();
     await flushPromises();
     expect(w.find('[data-testid="group-row-1"]').exists()).toBe(true);
+  });
+
+  it('#634：群組名單被拒時說沒有權限、不留群組名稱，不會一直停在載入中；恢復後照常', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mountTab(true, undefined, {}, {}, qc);
+    await flushPromises();
+    expect(w.text()).toContain('業務');
+    for (const status of [403, 500]) {
+      api.getGroups.mockRejectedValue({ status });
+      await qc.refetchQueries();
+      await flushPromises();
+      expect(w.text()).toBe(zhTW.dynamic.forbidden);
+    }
+    api.getGroups.mockResolvedValue([{ id: 1, key: 'sales', name: { 'zh-TW': '業務' }, members: [] }]);
+    await qc.refetchQueries();
+    await flushPromises();
+    expect(w.text()).toContain('業務');
   });
 
   it('PUTs the whole object with fields and options unchanged, then notifies saved', async () => {

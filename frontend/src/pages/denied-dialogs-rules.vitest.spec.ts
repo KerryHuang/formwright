@@ -7,11 +7,13 @@ import { taskDetailWire, taskWire } from 'src/presentation/dynamic/tasks/task-fi
 import { endSessionNotices } from 'src/stores/session-notices';
 import { bodyOf, HttpFail } from 'src/test-utils/mock-http';
 import {
-  appOf, BOOM, boardOf, calls, caseOf, clearBody, click, client, component, DENIED, denySecondary, dialogs, disabled, fail, field, find, groupOf, hold, LIST, mountAt, moveCard, noDialog, recordOf,
-  recover, refetch, replies, router, run, S, schemaOf, sent, settle, shown, text, userOf, wrapper, zh, type Case, type Step,
+  appOf, BOOM, boardOf, calls, caseOf, clearBody, click, client, component, DENIED, denySecondary, dialogs, disabled, fail, field, find, groupOf, hold, LIST, moduleOf, mountAt, moveCard, noDialog, recordOf,
+  recover, refetch, replies, router, run, S, schemaOf, sent, settle, shown, tabModule, text, userOf, wrapper, zh, type Case, type Step,
 } from './denied-dialogs-fixtures';
 
 // #634 第二輪：對話框與名稱的四條規則，每條一張案例表。頁面本身的無權限與換對象在 denied-dialogs.vitest.spec.ts。
+// 逐頁動態載入，第一案要等那一頁編譯完；等待本身都看畫面與請求，不靠時間
+vi.setConfig({ testTimeout: 20_000 });
 vi.mock('src/presentation/reports/ReportChart.vue', () => ({ default: { template: '<i />' } }));
 
 type Page = Omit<Case, 'dialogs' | 'guard' | 'other'>;
@@ -515,7 +517,7 @@ const preview = (k: 'groups' | 'masters') => {
 };
 const OPENING = { ...(caseOf('積木包清單').data['/apps/packages/mes/preview'] as object), groups: [{ code: 'sales', name: zh('業務'), suggestion: 'map', suggestedGroupId: 1 }] };
 const APP = caseOf('積木包詳細');
-interface Name { name: string; page: Page; steps: Step[]; url: string; submit?: string; never?: string }
+interface Name { name: string; page: Page; steps: Step[]; url: string; submit?: string; never?: string; /** 被拒後還在的東西：整塊消失不算通過。 */ stays?: string; /** 不是對話框，直接在分頁上。 */ inline?: boolean }
 const NAMES: Name[] = [
   { name: '開啟積木包', page: withData(caseOf('積木包清單'), { '/apps/packages/mes/preview': OPENING, '/admin/groups': [groupOf(1, S)] }), steps: ['app-open', pick('open-group-choice', 'map:1')], url: '/admin/groups', submit: 'open-confirm', never: '/apps/open' },
   { name: '更新積木包（只有應用程式自己的群組）', page: withData(caseOf('積木包更新'), { '/apps/crm/upgrade/preview': preview('groups'), '/admin/groups': [groupOf(1, S)] }), steps: [], url: '/admin/groups', submit: 'upgrade-apply' },
@@ -524,20 +526,61 @@ const NAMES: Name[] = [
   { name: '調整群組對應', page: withData(APP, { '/admin/groups': [groupOf(1, S), groupOf(7, '業務部')], '/app-group-maps/crm/preview': { modules: [], fields: [], options: [], notApplied: [], skipped: [] } }), steps: ['group-map-adjust', pick('group-map-target', 'map:1')], url: '/admin/groups' },
   { name: '變更通知的收件群組', page: withData(APP, { '/apps/crm': appOf('crm', '客戶管理', { integrations: [{ ...(APP.data['/apps/crm'] as { integrations: object[] }).integrations[0]!, notifyEvents: [{ event: 'e1', name: zh('變更'), groups: [{ id: 1, name: zh('收件') }], missing: [], token: 't' }] }] }), '/admin/groups': [groupOf(1, S)] }), steps: ['integration-notify-adjust'], url: '/admin/groups', submit: 'integration-notify-save' },
   {
-    name: '狀態可修改的群組', url: '/groups', steps: [],
-    page: withData(caseOf('狀態流程分頁'), { '/modules/m/workflow': { ...(caseOf('狀態流程分頁').data['/modules/m/workflow'] as object), states: [11, 12].map((optionId) => ({ optionId, readOnly: false, editGroupIds: [1] })) }, '/groups': [{ id: 1, key: 'g1', name: zh(S) }] }),
+    name: '狀態可修改的群組', url: '/groups', steps: [pick('state-edit-group-ids-11', [1])], inline: true, stays: 'workflow-status-field', submit: 'save-workflow',
+    page: withData(caseOf('狀態流程分頁'), { '/modules/m/workflow': { ...(caseOf('狀態流程分頁').data['/modules/m/workflow'] as object), states: [11, 12].map((optionId) => ({ optionId, readOnly: false, editGroupIds: [1] })), transitions: [{ from: 11, to: 12, groupIds: [] }] }, '/groups': [{ id: 1, key: 'g1', name: zh(S) }] }),
   },
   {
     name: '報表設計的資料來源', url: '/reports/catalog', steps: [],
     page: { name: '', load: () => import('./reports/ReportDesignerPage.vue'), path: '/reports/7/edit', route: '/reports/:id(\\d+)/edit', data: { '/reports/7': REPORT.data['/reports/7'], '/reports/catalog': [{ key: 'm', name: S }], '/reports/catalog/m': { fields: [], via: [], children: [] }, '/reports/preview': RESULT } },
   },
-  { name: '轉換的來源模組', page: withData(caseOf('單據轉換'), { '/modules': (caseOf('單據轉換').data['/modules'] as { name: unknown }[]).map((m, i) => (i ? m : { ...m, name: zh(S) })) }), steps: ['conversion-row-q2o'], url: '/modules' },
+];
+
+/** 設計器的編輯框：選單在框裡被選過一次之後，名稱就留在 QSelect 自己的快取；依賴的模組被拒後框還開著，名稱不能再出現。 */
+const openItem = (name: string) => () => [...document.querySelectorAll<HTMLElement>('.q-item, tr')].find((e) => e.textContent!.includes(name))!.click();
+/** 沒有 testid 的下拉用標籤找。 */
+const pickLabelled = (label: string, value: unknown) => async () => {
+  await vi.waitFor(() => expect(wrapper!.findAllComponents({ name: 'QSelect' }).some((c) => c.props('label') === label), `找不到下拉 ${label}`).toBe(true));
+  wrapper!.findAllComponents({ name: 'QSelect' }).find((c) => c.props('label') === label)!.vm.$emit('update:modelValue', value);
+  await flushPromises();
+};
+const numberField = (id: number, label: string) => ({ ...field(id, 'decimal', label), status: 'Active' });
+const withField = <M extends { blocks: { fields: unknown[] }[] }>(m: M, f: unknown) => ({ ...m, blocks: m.blocks.map((b) => ({ ...b, fields: [...b.fields, f] })) });
+const target = { ...moduleOf('t', '目標'), status: 'Active' };
+const EVENTS = withData(caseOf('事件分頁'), {
+  '/modules': [{ ...target, name: zh(S) }, { ...target, key: 'd', detailOf: 'm', name: zh(S) }], '/modules/t': withField(target, numberField(9, S)), '/modules/d': withField({ ...target, key: 'd' }, numberField(8, S)), '/policies': { values: {} },
+  '/events': [{ key: 'post', name: zh('過帳'), sourceModuleKey: 'm', active: true, definition: { trigger: { on: 'create' }, effects: [{ code: 'a', kind: 'create', targetModuleKey: 't', set: [{ to: 9, const: 1, allowHiddenSource: false }] }] } }],
+});
+const line = (key: string, detailOf: string) => ({ ...moduleOf(key, '明細'), status: 'Active', detailOf });
+const WITH_LINES = withData(caseOf('單據轉換'), {
+  '/modules': [{ ...moduleOf('a', '報價'), status: 'Active' }, { ...moduleOf('b', '訂單'), status: 'Active' }, line('c', 'a'), line('d', 'b')], '/modules/c': line('c', 'a'), '/modules/d': line('d', 'b'),
+  '/modules/c/conversion-where-options': [{ label: '本身', fields: [{ fieldId: 3, label: S, options: [] }] }],
+  '/modules/c/conversion-group-options': { sources: [{ label: '本身', fields: [{ fieldId: 3, label: '供應商', kind: 'x' }] }], targets: [], maxKeys: 3 },
+  '/conversions': [{ key: 'q2o', name: zh('報價轉訂單'), sourceModuleKey: 'a', targetModuleKey: 'b', active: true, definition: {
+    sourceStates: [], header: { sourceFieldId: 1, copy: [] },
+    lines: { sourceModuleKey: 'c', targetModuleKey: 'd', sourceLineFieldId: 1, quantity: { from: 1, to: 1 }, copy: [], where: { fieldId: 3, optionIds: [] }, groupBy: [{ fieldId: 3 }] },
+  } }],
+});
+const moduleS = (key: string) => ({ ...moduleOf(key, S), status: 'Active' });
+const IN_EDITORS: Name[] = [
+  { name: '檢查：經參照比較的欄位', page: withData(caseOf('檢查分頁'), { '/modules/m': withField(tabModule, numberField(9, S)) }), steps: [openItem('庫存'), () => wrapper!.findAllComponents({ name: 'QBtnToggle' }).find((c) => c.attributes('data-testid') === 'check-limit-kind')!.vm.$emit('update:modelValue', 'via'), pick('check-limit-via', 4), pick('check-limit-via-field', 9)], url: '/modules/m', stays: 'check-limit-via-field' },
+  { name: '事件：目標模組', page: withData(EVENTS, { '/modules/t': target }), steps: [openItem('過帳'), pick('effect-0-target', 't'), pick('effect-0-target', null), pick('effect-0-target', 't')], url: '/modules', stays: 'effect-0-target' },
+  { name: '事件：目標模組的欄位', page: withData(EVENTS, { '/modules': [target] }), steps: [openItem('過帳'), pick('set-0-0-to', null), pick('set-0-0-to', 9)], url: '/modules/t', stays: 'effect-0-target' },
+  { name: '轉換：來源模組', page: withData(caseOf('單據轉換'), { '/modules': [moduleS('a'), { ...moduleOf('b', '訂單'), status: 'Active' }] }), steps: ['conversion-create', pickLabelled(zhTW.docflow.conversion.source, 'a')], url: '/modules', stays: 'conversion-save' },
+  { name: '轉換：表頭來源欄位', page: withData(caseOf('單據轉換'), { '/modules/b': withField({ ...moduleOf('b', '訂單'), status: 'Active' }, { ...field(9, 'reference', S), status: 'Active', config: { ...field(9).config, refTarget: { kind: 'module', key: 'a' } } }) }), steps: ['conversion-row-q2o', pick('conversion-header-source-field', null), pick('conversion-header-source-field', 9)], url: '/modules/b', stays: 'conversion-header-source-field' },
+  { name: '轉換：只轉符合條件的明細', page: WITH_LINES, steps: ['conversion-row-q2o', pick('conversion-where-field', null), pick('conversion-where-field', 3)], url: '/modules/c/conversion-where-options', stays: 'conversion-where-field' },
+  {
+    name: '轉換：依欄位分組', url: '/modules/c/conversion-group-options', stays: 'conversion-group-field-0',
+    page: withData(WITH_LINES, { '/modules/c/conversion-where-options': [], '/modules/c/conversion-group-options': { sources: [{ label: S, fields: [{ fieldId: 3, label: S, kind: 'x' }] }], targets: [], maxKeys: 3 } }),
+    steps: ['conversion-row-q2o', pick('conversion-group-field-0', '0:4'), pick('conversion-group-field-0', '0:3')],
+  },
+  { name: '欄位：參照的目標模組', page: withData(caseOf('模組設計'), { '/modules': [moduleS('t')], '/modules/t': target }), steps: ['add-field', pickLabelled(zhTW.designer.fieldType, 'reference'), pickLabelled(zhTW.designer.reference.target, 't')], url: '/modules', stays: 'field-save' },
 ];
 
 describe('規則三：名單被拒後，選好的名稱不再出現，也不能照它送出', () => {
-  it.each(NAMES)('$name', async (x) => {
-    await denySecondary(x.page, x.steps, x.url, S);
+  it.each([...NAMES, ...IN_EDITORS])('$name', async (x) => {
+    await denySecondary(x.page, x.steps, x.url, S, undefined, x.inline);
     await vi.waitFor(() => expect(shown()).not.toContain(S));
+    if (x.stays) expect(find(x.stays), `${x.stays} 也不見了；畫面：${text()}`).not.toBeNull();
     if (x.submit) expect(disabled(x.submit)).toBe(true);
     await fail(x.url, BOOM);
     expect(shown()).not.toContain(S);

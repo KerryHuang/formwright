@@ -69,8 +69,8 @@ const setOptions = (optionIds: number[]) => emit('update:modelValue', { ...props
 </script>
 
 <template>
-  <!-- key：依賴的模組被拒就重掛，QSelect 才不會從自己的快取拿回先前的名稱（#634） -->
-  <div :key="`${lineModule.losses.value}:${viaModule.losses.value}`" class="q-gutter-y-sm" data-testid="conversion-where">
+  <!-- key：依賴的查詢被拒就重掛，QSelect 才不會從自己的快取拿回先前的名稱（#634） -->
+  <div :key="`${query.losses.value}:${lineModule.losses.value}:${viaModule.losses.value}`" class="q-gutter-y-sm" data-testid="conversion-where">
     <div class="row items-center">
       <div class="col text-subtitle2">{{ t('docflow.conversion.where.title') }}</div>
       <q-btn
