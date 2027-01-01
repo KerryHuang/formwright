@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
@@ -121,9 +120,10 @@ public class PlanBaselineStage(PlanRunState state, IPlanRepository plans, IRecor
         var outputs = new List<PlanOutput>();
         foreach (var p in state.Pending)
         {
-            var details = new List<long>();
-            await CollectAsync(p.Target, [p.RecordId], details, ct);
-            var history = await plans.MaxHistoryIdsAsync([p.RecordId, .. details], ct);
+            // 建單途中的事件會刪掉重建明細：歷程連已刪除的列一起算，清單只留目前的
+            var (details, all) = (new HashSet<long>(), new HashSet<long>());
+            await PlanDetails.CollectAsync(p.Target, [p.RecordId], modules, records, details, all, ct);
+            var history = await plans.MaxHistoryIdsAsync([p.RecordId, .. all], ct);
             outputs.Add(new PlanOutput
             {
                 PlanKey = p.PlanKey, RunRecordId = p.RunRecordId, OutputModuleId = p.Target.Id, OutputRecordId = p.RecordId,
@@ -135,19 +135,5 @@ public class PlanBaselineStage(PlanRunState state, IPlanRepository plans, IRecor
         plans.AddOutputs(outputs);
         await uow.CommitAsync(ct);
         return null;
-    }
-
-    /// <summary>明細與子表逐層。</summary>
-    private async Task CollectAsync(Module parent, IReadOnlyList<long> parentIds, List<long> into, CancellationToken ct)
-    {
-        foreach (var (child, field) in await modules.ListDetailModulesAsync(parent.Key, ct))
-        {
-            var ids = new List<long>();
-            foreach (var parentId in parentIds)
-                ids.AddRange((await records.ListByRefAsync(field.Id, parentId.ToString(CultureInfo.InvariantCulture), ct)).Where(r => r.ModuleId == child.Id && !r.DeleteFlag).Select(r => r.Id));
-            if (ids.Count == 0) continue;
-            into.AddRange(ids);
-            await CollectAsync(child, ids, into, ct);
-        }
     }
 }

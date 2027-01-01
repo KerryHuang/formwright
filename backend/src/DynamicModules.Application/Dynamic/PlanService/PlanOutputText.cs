@@ -105,6 +105,13 @@ public class PlanOutputText(
             .Select(o => new PlanOutputLink(targets[o.OutputModuleId].Module.Key, targets[o.OutputModuleId].Module.NameI18n.Resolve(locale ?? requestLocale.Current), o.OutputRecordId, o.Title)).ToList();
     }
 
+    /// <summary>目前的使用者看得到的單號，依產出的順序（回收前的確認訊息）。</summary>
+    public async Task<List<string>> VisibleTitlesAsync(IReadOnlyList<PlanOutput> outputs, CancellationToken ct)
+    {
+        var (visible, _) = await VisibleAsync(outputs, false, ct);
+        return outputs.Where(o => visible.Contains(o.OutputRecordId)).Select(o => o.Title).ToList();
+    }
+
     private string Compose(IReadOnlyList<PlanOutput> outputs, IReadOnlySet<long> visible, LocaleContext locale)
     {
         var shown = outputs.Where(o => visible.Contains(o.OutputRecordId)).Select(o => o.Title).ToList();

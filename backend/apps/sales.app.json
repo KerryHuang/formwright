@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "3.5.0",
+    "version": "3.6.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -2650,6 +2650,24 @@
                     }
                   ]
                 }
+              }
+            },
+            {
+              "code": "openStockQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "未出庫存單位量",
+                "en-US": "Undelivered quantity in stock unit",
+                "th": "จำนวนที่ยังไม่ส่งตามหน่วยสต็อก",
+                "vi": "Số lượng chưa giao theo đơn vị tồn kho"
+              },
+              "config": {
+                "formula": "IF({qty} > {deliveredQty}, ROUND(({qty} - {deliveredQty}) * {unitRatio}, 3), 0)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false,
+                "isFilterable": true,
+                "isSortable": true
               }
             },
             {

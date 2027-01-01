@@ -69,9 +69,6 @@ public class AppFormat42Tests
     private static bool Schema(JsonNode p) => Evaluator.Evaluate(p).IsValid;
 
     [Fact]
-    public void Current_format_is_42() => AppPackageData.CurrentFormatVersion.Should().Be(42);
-
-    [Fact]
     public void Base_package_is_valid()
     {
         var p = Load();

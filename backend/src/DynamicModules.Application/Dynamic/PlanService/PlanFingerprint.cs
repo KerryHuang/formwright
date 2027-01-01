@@ -16,7 +16,7 @@ public static class PlanFingerprint
     {
         var scope = new
         {
-            d.Kind, d.Subject, d.Threshold, d.Lot, d.Supply, d.Outputs, d.Otherwise,
+            d.Kind, d.Subject, d.Threshold, d.Lot, d.Supply, d.Outputs, d.Otherwise, d.Demand, d.Explode, d.Recycle,
             Log = new { d.RunLog.Module, d.RunLog.Lines },
         };
         // 先轉成鍵排序過的 JSON：同一份宣告重新匯出再匯入，鍵的順序不同不算變更

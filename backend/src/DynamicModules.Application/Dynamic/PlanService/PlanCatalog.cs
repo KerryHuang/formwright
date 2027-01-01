@@ -1,7 +1,9 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Application.Dynamic.SchemaService.Data;
+using DynamicModules.Application.Dynamic.StructureService;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
@@ -11,38 +13,80 @@ namespace DynamicModules.Application.Dynamic.PlanService;
 
 /// <summary>
 /// 解析好的數量來源。單據來源有 Module、Subject、Qty、State（表頭或自己的狀態欄位）與計入的狀態；餘額來源只有 Module（餘額帳）。
-/// Partner 是餘額帳所屬的應用程式代號（自己的帳是 null）；Module 是 null 表示夥伴從沒開啟過，或帳不在了。
+/// Partner 是來源模組所屬的夥伴應用程式代號（自己的是 null）；Module 是 null 表示夥伴從沒開啟過，或帳不在了。
 /// </summary>
 public sealed record PlanSource(
     AppPlanSource Decl, string? Partner, Module? Module, Module? Header, Field? Parent, Field? Subject, Field? Qty, Field? State, IReadOnlySet<long> States)
 {
     public string Code => Decl.Code;
     public bool IsBalance => Decl.Balance is not null;
+    /// <summary>需求日：依序取第一個有值的。</summary>
+    public IReadOnlyList<PlanRowField> Dates { get; init; } = [];
+    /// <summary>來源記錄：依序取第一個有值的。</summary>
+    public IReadOnlyList<PlanRowField> Origins { get; init; } = [];
 }
+
+/// <summary>需求列上的一個欄位；OnHeader 時在所屬表頭上，Field 是 null 就是表頭記錄本身。</summary>
+public sealed record PlanRowField(Field? Field, bool OnHeader);
 
 public sealed record PlanSetField(Field To, string From, Field? Source);
 
+/// <summary>展開用的結構與哪些對象要展開。</summary>
+public sealed record PlanExplode(ResolvedStructure Structure, JsonElement? When);
+
+/// <summary>計畫（或夥伴的產出）標了整合：夥伴都開著時，那個整合要在運作，否則整次不執行。</summary>
+public sealed record PlanIntegrationUse(App Owner, string Code);
+
 public sealed record PlanUnit(Field Field, Field Fallback, Module Units, Field Decimals, Field Active, Module Ratios, Field RatioSubject, Field RatioUnit, Field Ratio, Field RatioActive);
 
+/// <summary>一個產出。Lines 是 null 表示每個對象一張（per: subject），值都在 Set。Key 是產出代碼，夥伴加的帶 夥伴/ 前綴。</summary>
 public sealed record PlanOutputDef(
-    AppPlanOutput Decl, Module Target, Module Lines, JsonElement? When, IReadOnlyList<PlanSetField> Set, IReadOnlyList<PlanSetField> LineSet, PlanUnit? Unit, Field? OrderBy);
+    string Key, AppPlanOutput Decl, Module Target, Module? Lines, JsonElement? When, IReadOnlyList<PlanSetField> Set, IReadOnlyList<PlanSetField> LineSet, PlanUnit? Unit, Field? OrderBy)
+{
+    /// <summary>目標上存結構版本的參照；寫入後要和計算用的同一版。</summary>
+    public Field? StructureField { get; init; }
+    /// <summary>帶每個對象的值的那一份對應：每個對象一張時在表頭，否則在明細。</summary>
+    public IReadOnlyList<PlanSetField> SubjectSet => Lines is null ? Set : LineSet;
+}
 
 public sealed record PlanRunLog(
     Module Header, Module Lines, Field LinesParent, Field Note,
     Field Status, long Succeeded, long Failed, Field Reason, Field Trigger, long Manual, long Scheduled,
-    Field Date, Field StartedAt, Field FinishedAt, Field Checked, Field Below, Field Suggested, Field OutputCount, Field Outputs,
-    Field Subject, Field Threshold, Field? Lot, IReadOnlyDictionary<string, Field> Supply, Field Total, Field Qty, Field? Unit, Field? UnitQty,
-    Field Result, Field Notes, Field Output, IReadOnlyDictionary<string, long> Results);
+    Field Date, Field StartedAt, Field FinishedAt, Field Checked, Field? Below, Field Suggested, Field OutputCount, Field Outputs,
+    Field Subject, Field? Threshold, Field? Lot, IReadOnlyDictionary<string, Field> Supply, Field Total, Field Qty, Field? Unit, Field? UnitQty,
+    Field Result, Field Notes, Field Output, IReadOnlyDictionary<string, long> Results)
+{
+    public Field? Level { get; init; }
+    public Field? Demand { get; init; }
+    public Field? Net { get; init; }
+    public Field? DueDate { get; init; }
+    public Field? Recycled { get; init; }
+    /// <summary>產出的 Key → 建議項數的欄位。</summary>
+    public IReadOnlyDictionary<string, Field> Counts { get; init; } = new Dictionary<string, Field>();
+    /// <summary>對象上的值照抄一份。</summary>
+    public IReadOnlyList<(Field To, Field From)> Copy { get; init; } = [];
+}
 
 /// <summary>解析成實際模組與欄位的計畫（s4p4 K-06）。條件已換成欄位與選項 Id，可以直接交給 ConditionParser。</summary>
 public sealed record ResolvedPlan(
-    string Key, App App, AppPlan Decl, Module Subject, JsonElement? Where, Field Threshold, Field? Lot,
-    IReadOnlyList<PlanSource> Supply, IReadOnlyList<PlanOutputDef> Outputs, IReadOnlyList<(JsonElement? When, string Result)> Otherwise, PlanRunLog Log);
-
-/// <summary>執行紀錄裡依讀者遮住的欄位 Id：各來源的供給、供給合計、產出單號（表頭與明細）。</summary>
-public sealed record PlanLogFields(IReadOnlyDictionary<string, long> Supply, long Total, IReadOnlySet<long> Outputs)
+    string Key, App App, AppPlan Decl, Module Subject, JsonElement? Where, Field? Threshold, Field? Lot,
+    IReadOnlyList<PlanSource> Supply, IReadOnlyList<PlanOutputDef> Outputs, IReadOnlyList<(JsonElement? When, string Result)> Otherwise, PlanRunLog Log)
 {
-    public bool Contains(long fieldId) => fieldId == Total || Outputs.Contains(fieldId) || Supply.Values.Contains(fieldId);
+    public bool IsNet => Decl.Kind == PlanKinds.Net;
+    public IReadOnlyList<PlanSource> Demand { get; init; } = [];
+    public PlanExplode? Explode { get; init; }
+    /// <summary>需求與供給。</summary>
+    public IEnumerable<PlanSource> Sources => Demand.Concat(Supply);
+    /// <summary>來源以外用到的整合：帶值與來源記錄清單的項目、夥伴的產出；夥伴沒開的不在裡面。</summary>
+    public IReadOnlyList<PlanIntegrationUse> Uses { get; init; } = [];
+    /// <summary>開著、但整合宣告讀不出來，而且原文提到這個計畫的應用程式：不知道它加了什麼產出，不能當成沒有。</summary>
+    public IReadOnlyList<App> Unreadable { get; init; } = [];
+}
+
+/// <summary>執行紀錄裡依讀者遮住的欄位 Id：各來源的供給、供給合計、總需求、產出單號（表頭與明細）。</summary>
+public sealed record PlanLogFields(IReadOnlyDictionary<string, long> Supply, long Total, IReadOnlySet<long> Outputs, long? Demand = null)
+{
+    public bool Contains(long fieldId) => fieldId == Total || fieldId == Demand || Outputs.Contains(fieldId) || Supply.Values.Contains(fieldId);
 }
 
 /// <summary>Plan 是 null 時 Broken 是失效的東西所屬模組（或應用程式）的名稱，給「需要先開啟」的訊息用。</summary>
@@ -50,9 +94,9 @@ public sealed record PlanResolution(ResolvedPlan? Plan, Domain.ValueObjects.I18n
 
 /// <summary>
 /// 已開啟的應用程式宣告的計畫：代號經應用程式自己的代號對照解析，主檔與夥伴的符號（app/模組.欄位）經對方的對照解析。
-/// 必要的東西解析不到就整個計畫不能執行（fail closed，不猜）；只有夥伴的餘額帳可以不在，由可用性檢查決定略過或擋下。
+/// 必要的東西解析不到就整個計畫不能執行（fail closed，不猜）；只有夥伴的來源、產出與整合欄位可以不在（夥伴沒開），由可用性檢查決定略過或擋下。
 /// </summary>
-public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRepository plans)
+public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRepository plans, StructureCatalog structures)
 {
     /// <summary>全部已開啟應用程式的宣告（不解析）。</summary>
     public async Task<List<(string Key, App App, AppPlan Decl)>> DeclaredAsync(CancellationToken ct) =>
@@ -86,7 +130,7 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         var fields = (await apps.GetBindingsAsync(app.Id, ct)).Fields;
         var c = found.Decl.RunLog.Columns;
         return new SchemaPlanRun(await NoteKeyAsync(planKey, ct), found.Decl.Action, found.Decl.Hint,
-            new[] { c.Subject, c.Total, c.UnitQty ?? c.Qty, c.Unit, c.Result }.OfType<string>().Where(fields.ContainsKey).Select(s => $"f_{fields[s]}").ToList())
+            (found.Decl.Kind == PlanKinds.Net ? new[] { c.Subject, c.Net, c.UnitQty ?? c.Qty, c.Unit, c.Date, c.Result } : [c.Subject, c.Total, c.UnitQty ?? c.Qty, c.Unit, c.Result]).OfType<string>().Where(fields.ContainsKey).Select(s => $"f_{fields[s]}").ToList())
         { Schedule = await ScheduleStateAsync(app, found.Decl, ct) };
     }
 
@@ -99,8 +143,9 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
             : setting.Active ? SchemaPlanRun.On : setting.ClosedByChange ? SchemaPlanRun.Changed : SchemaPlanRun.Off;
     }
 
-    /// <summary>宣告裡依讀者遮住的欄位代號：產出單號（表頭與明細）、供給合計、各來源的供給。</summary>
-    public static IEnumerable<string> MaskedSymbols(AppPlanRunLog log) => [log.Header.Outputs, log.Columns.Output, log.Columns.Total, .. log.Columns.Supply.Values];
+    /// <summary>宣告裡依讀者遮住的欄位代號：產出單號（表頭與明細）、供給合計、各來源的供給、總需求。</summary>
+    public static IEnumerable<string> MaskedSymbols(AppPlanRunLog log) =>
+        [log.Header.Outputs, log.Columns.Output, log.Columns.Total, .. log.Columns.Supply.Values, .. log.Columns.Demand is { } demand ? new[] { demand } : []];
 
     /// <summary>執行紀錄裡要依讀者遮住的欄位；宣告或任何一欄對不到回 null（呼叫端全部遮住）。不解析整個計畫：計畫失效時舊紀錄照樣要遮。</summary>
     public async Task<PlanLogFields?> LogFieldsAsync(string planKey, CancellationToken ct)
@@ -113,8 +158,14 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         foreach (var (code, symbol) in log.Columns.Supply)
             if (fields.TryGetValue(symbol, out var id)) supply[code] = id;
             else return null;
+        long? needed = null;
+        if (log.Columns.Demand is { } symbolOfDemand)
+        {
+            if (!fields.TryGetValue(symbolOfDemand, out var demand)) return null;
+            needed = demand;
+        }
         return fields.TryGetValue(log.Columns.Total, out var total) && fields.TryGetValue(log.Columns.Output, out var output) && fields.TryGetValue(log.Header.Outputs, out var outputs)
-            ? new PlanLogFields(supply, total, new HashSet<long> { output, outputs }) : null;
+            ? new PlanLogFields(supply, total, new HashSet<long> { output, outputs }, needed) : null;
     }
 
     /// <summary>全部計畫的執行紀錄裡依讀者遮住的欄位（同 <see cref="PlanLogFields"/>），給設計端擋引用。對不到的代號略過：升版途中新欄位可能還沒建立，套件自己的引用由套件驗證擋。</summary>
@@ -135,7 +186,7 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         var symbols = new Symbols(app, appList, apps, modules);
         try
         {
-            return new PlanResolution(await BuildAsync(symbols, app, decl, ct), null);
+            return new PlanResolution(await BuildAsync(symbols, app, decl, appList, ct), null);
         }
         catch (BrokenSymbol e)
         {
@@ -143,31 +194,69 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         }
     }
 
-    private static async Task<ResolvedPlan> BuildAsync(Symbols s, App app, AppPlan d, CancellationToken ct)
+    private async Task<ResolvedPlan> BuildAsync(Symbols s, App app, AppPlan d, IReadOnlyList<App> appList, CancellationToken ct)
     {
         var subject = await s.ModuleAsync(d.Subject.Module, ct);
-        var threshold = await s.FieldAsync(d.Threshold, ct);
+        var threshold = d.Threshold is null ? null : await s.FieldAsync(d.Threshold, ct);
         var lot = d.Lot is null ? null : await s.FieldAsync(d.Lot, ct);
         var supply = new List<PlanSource>();
         foreach (var x in d.Supply) supply.Add(await SourceAsync(s, x, ct));
+        var demand = new List<PlanSource>();
+        foreach (var x in d.Demand ?? []) demand.Add(await SourceAsync(s, x, ct));
         var outputs = new List<PlanOutputDef>();
-        foreach (var o in d.Outputs)
-        {
-            var set = new List<PlanSetField>();
-            foreach (var v in o.Set ?? []) set.Add(await SetAsync(s, v, ct));
-            var lineSet = new List<PlanSetField>();
-            foreach (var v in o.LineSet) lineSet.Add(await SetAsync(s, v, ct));
-            outputs.Add(new PlanOutputDef(o, await s.ModuleAsync(o.Target, ct), await s.ModuleAsync(o.Lines, ct), await s.ConditionAsync(o.When, d.Subject.Module, ct),
-                set, lineSet, o.Unit is null ? null : await UnitAsync(s, o.Unit, ct), o.OrderBy is null ? null : await s.FieldAsync(o.OrderBy, ct)));
-        }
+        foreach (var o in d.Outputs) outputs.Add(await OutputAsync(s, o, o.Code, d.Subject.Module, ct));
+        var uses = s.Uses.Select(code => new PlanIntegrationUse(app, code)).ToList();
+        var unreadable = new List<App>();
+        if (d.Kind == PlanKinds.Net)
+            foreach (var partner in appList.Where(a => a.Id != app.Id && a.Status == AppStatus.Open).OrderBy(a => a.Key, StringComparer.Ordinal))
+            {
+                var plan = PlanDeclarations.SymbolOf(app.Key, d.Code);
+                if (IntegrationRegistry.Damaged(partner) is not null && IntegrationRegistry.Mentions(partner, plan)) unreadable.Add(partner);
+                var theirs = new Symbols(partner, appList, apps, modules);
+                foreach (var g in IntegrationRegistry.Readable(partner).Where(g => PartnersOpen(g, appList)))
+                    foreach (var o in (g.PlanOutputs ?? []).Where(o => o.Plan == plan))
+                    {
+                        // 對象是計畫自己的模組時，在夥伴那邊要帶前綴
+                        outputs.Add(await OutputAsync(theirs, o, $"{partner.Key}/{o.Code}", d.Subject.Module.Contains('/') ? d.Subject.Module : $"{app.Key}/{d.Subject.Module}", ct));
+                        uses.Add(new PlanIntegrationUse(partner, g.Code));
+                    }
+                uses.AddRange(theirs.Uses.Select(code => new PlanIntegrationUse(partner, code)));
+            }
         var otherwise = new List<(JsonElement?, string)>();
         foreach (var o in d.Otherwise ?? []) otherwise.Add((await s.ConditionAsync(o.When, d.Subject.Module, ct), o.Result));
         return new ResolvedPlan(PlanDeclarations.KeyOf(app.Key, d.Code), app, d, subject, await s.ConditionAsync(d.Subject.Where, d.Subject.Module, ct),
-            threshold, lot, supply, outputs, otherwise, await RunLogAsync(s, d.RunLog, ct));
+            threshold, lot, supply, outputs, otherwise, await RunLogAsync(s, d.RunLog, ct))
+        {
+            Demand = demand, Uses = uses.Distinct().ToList(), Unreadable = unreadable,
+            Explode = d.Explode is null ? null : new PlanExplode(await StructureAsync(s, app, d.Explode.Structure, ct), await s.ConditionAsync(d.Explode.When, d.Subject.Module, ct)),
+        };
     }
 
-    private static async Task<PlanSetField> SetAsync(Symbols s, AppPlanSet v, CancellationToken ct) =>
-        new(await s.FieldAsync(v.To, ct), v.From, v.From.StartsWith('$') ? null : await s.FieldAsync(v.From, ct));
+    /// <summary>整合宣告的夥伴都開著。</summary>
+    private static bool PartnersOpen(AppIntegrationDecl g, IReadOnlyList<App> appList) =>
+        g.With.All(w => appList.FirstOrDefault(a => a.Key == w.Id) is { Status: AppStatus.Open });
+
+    private static async Task<PlanOutputDef> OutputAsync(Symbols s, AppPlanOutput o, string key, string subject, CancellationToken ct)
+    {
+        async Task<List<PlanSetField>> SetAsync(IEnumerable<AppPlanSet> items)
+        {
+            var set = new List<PlanSetField>();
+            foreach (var v in items)
+                if (await s.FieldOnAsync(v.To, v.Integration, ct) is { } to) set.Add(new PlanSetField(to, v.From, v.From.StartsWith('$') ? null : await s.FieldAsync(v.From, ct)));
+            return set;
+        }
+        return new PlanOutputDef(key, o, await s.ModuleAsync(o.Target, ct), o.Lines is null ? null : await s.ModuleAsync(o.Lines, ct), await s.ConditionAsync(o.When, subject, ct),
+            await SetAsync(o.Set ?? []), await SetAsync(o.LineSet), o.Unit is null ? null : await UnitAsync(s, o.Unit, ct), o.OrderBy is null ? null : await s.FieldAsync(o.OrderBy, ct))
+        { StructureField = o.StructureField is null ? null : await s.FieldAsync(o.StructureField, ct) };
+    }
+
+    /// <summary>結構用到的欄位少一個都不能展開（損耗率停用了會少算）。</summary>
+    private async Task<ResolvedStructure> StructureAsync(Symbols s, App app, string code, CancellationToken ct)
+    {
+        if (StructureDeclarations.Parse(app.StructuresJson).FirstOrDefault(x => x.Code == code) is not { } decl) throw new BrokenSymbol(app.NameI18n);
+        var header = await s.ModuleAsync(decl.Module, ct);
+        return await structures.FindAsync(code, header.Id, ct) is { } found && (decl.Scrap is null || found.Scrap is not null) ? found : throw new BrokenSymbol(header.NameI18n);
+    }
 
     private static async Task<PlanSource> SourceAsync(Symbols s, AppPlanSource x, CancellationToken ct)
     {
@@ -177,16 +266,37 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
             var partner = slash < 0 ? null : balance[..slash];
             return new PlanSource(x, partner, partner is null ? await s.ModuleAsync(balance, ct) : await s.TryModuleAsync(balance, ct), null, null, null, null, null, new HashSet<long>());
         }
+        if (s.PartnerOf(x.Module!) is { } owner && !s.IsOpen(owner))
+        {
+            // 夥伴沒開：這一項不計；遮舊紀錄仍要知道是哪個模組，對不到才留空
+            try { return await DocumentsAsync(s, x, owner, ct); }
+            catch (BrokenSymbol) { return new PlanSource(x, owner, null, null, null, null, null, null, new HashSet<long>()); }
+        }
+        return await DocumentsAsync(s, x, s.PartnerOf(x.Module!), ct);
+    }
+
+    private static async Task<PlanSource> DocumentsAsync(Symbols s, AppPlanSource x, string? partner, CancellationToken ct)
+    {
         var module = await s.ModuleAsync(x.Module!, ct);
         var parent = ModuleRelations.DetailFieldOf(module);
         var header = parent is null ? module : await s.HeaderOfAsync(module, ct);
-        var headerCode = s.CodeOf(header) ?? throw new BrokenSymbol(header.NameI18n);
+        var headerCode = s.CodeOf(header, partner) ?? throw new BrokenSymbol(header.NameI18n);
         var states = new HashSet<long>();
         foreach (var code in x.HeaderStates ?? []) states.Add(await s.OptionAsync(headerCode, code, header, ct));
         var holder = header.Blocks.SelectMany(b => b.Fields).Where(f => f is { Type: FieldType.Enum, Status: FieldStatus.Active }
             && states.All(id => f.Options.Any(o => o.Id == id))).ToList();
         if (states.Count == 0 || holder.Count != 1) throw new BrokenSymbol(header.NameI18n);
-        return new PlanSource(x, null, module, header, parent, await s.FieldAsync(x.Subject!, ct), await s.FieldAsync(x.Qty!, ct), holder[0], states);
+        async Task<PlanRowField?> RowFieldAsync(string symbol, string? integration)
+        {
+            if (symbol == PlanParent.Self) return parent is null ? throw new BrokenSymbol(module.NameI18n) : new PlanRowField(null, true);
+            var onHeader = symbol.StartsWith(PlanParent.Prefix, StringComparison.Ordinal);
+            var field = await s.FieldOnAsync(onHeader ? $"{headerCode}.{symbol[PlanParent.Prefix.Length..]}" : symbol, integration, ct);
+            return field is null ? null : new PlanRowField(field, onHeader && parent is not null);
+        }
+        var (dates, origins) = (new List<PlanRowField>(), new List<PlanRowField>());
+        foreach (var d in x.Date ?? []) if (await RowFieldAsync(d, null) is { } f) dates.Add(f);
+        foreach (var o in x.Origin ?? []) if (await RowFieldAsync(o.Field, o.Integration) is { } f) origins.Add(f);
+        return new PlanSource(x, partner, module, header, parent, await s.FieldAsync(x.Subject!, ct), await s.FieldAsync(x.Qty!, ct), holder[0], states) { Dates = dates, Origins = origins };
     }
 
     private static async Task<PlanUnit> UnitAsync(Symbols s, AppPlanUnit u, CancellationToken ct)
@@ -209,13 +319,22 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         foreach (var (code, symbol) in c.Supply) supply[code] = await F(symbol);
         var results = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var (code, option) in log.Results) results[code] = await s.OptionAsync(log.Lines, option, lines, ct);
+        async Task<Field?> Optional(string? symbol) => symbol is null ? null : await F(symbol);
+        var counts = new Dictionary<string, Field>(StringComparer.Ordinal);
+        foreach (var (code, symbol) in h.Counts ?? []) counts[code] = await F(symbol);
+        var copy = new List<(Field, Field)>();
+        foreach (var v in c.Copy ?? []) copy.Add((await F(v.To), await F(v.From)));
         return new PlanRunLog(header, lines, ModuleRelations.DetailFieldOf(lines) ?? throw new BrokenSymbol(lines.NameI18n), await F(log.Note),
             await F(h.Status.Field), await s.OptionAsync(log.Module, h.Status.Succeeded, header, ct), await s.OptionAsync(log.Module, h.Status.Failed, header, ct),
             await F(h.Reason),
             await F(h.Trigger.Field), await s.OptionAsync(log.Module, h.Trigger.Manual, header, ct), await s.OptionAsync(log.Module, h.Trigger.Scheduled, header, ct),
-            await F(h.Date), await F(h.StartedAt), await F(h.FinishedAt), await F(h.Checked), await F(h.Below), await F(h.Suggested), await F(h.OutputCount), await F(h.Outputs),
-            await F(c.Subject), await F(c.Threshold), c.Lot is null ? null : await F(c.Lot), supply, await F(c.Total), await F(c.Qty),
-            c.Unit is null ? null : await F(c.Unit), c.UnitQty is null ? null : await F(c.UnitQty), await F(c.Result), await F(c.Notes), await F(c.Output), results);
+            await F(h.Date), await F(h.StartedAt), await F(h.FinishedAt), await F(h.Checked), await Optional(h.Below), await F(h.Suggested), await F(h.OutputCount), await F(h.Outputs),
+            await F(c.Subject), await Optional(c.Threshold), await Optional(c.Lot), supply, await F(c.Total), await F(c.Qty),
+            await Optional(c.Unit), await Optional(c.UnitQty), await F(c.Result), await F(c.Notes), await F(c.Output), results)
+        {
+            Level = await Optional(c.Level), Demand = await Optional(c.Demand), Net = await Optional(c.Net), DueDate = await Optional(c.Date),
+            Recycled = await Optional(h.Recycled), Counts = counts, Copy = copy,
+        };
     }
 
     private sealed class BrokenSymbol(Domain.ValueObjects.I18nText name) : Exception
@@ -244,7 +363,36 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
             return appList.FirstOrDefault(a => a.Key == symbol[..slash]) is { } other ? (other, symbol[(slash + 1)..]) : null;
         }
 
-        public string? CodeOf(Module m) => app.Modules.FirstOrDefault(x => x.ModuleId == m.Id)?.Code;
+        /// <summary>模組的符號；夥伴的帶前綴。</summary>
+        public string? CodeOf(Module m, string? partner) =>
+            partner is null ? app.Modules.FirstOrDefault(x => x.ModuleId == m.Id)?.Code
+            : appList.FirstOrDefault(a => a.Key == partner)?.Modules.FirstOrDefault(x => x.ModuleId == m.Id)?.Code is { } code ? $"{partner}/{code}" : null;
+
+        /// <summary>符號前綴的應用程式代號；自己的是 null。</summary>
+        public string? PartnerOf(string symbol) => symbol.IndexOf('/') is var slash and > 0 && symbol[..slash] != app.Key ? symbol[..slash] : null;
+
+        public bool IsOpen(string key) => appList.FirstOrDefault(a => a.Key == key) is { Status: AppStatus.Open };
+
+        /// <summary>解析時碰到、夥伴都開著的整合；執行前要確認它們在運作。</summary>
+        public HashSet<string> Uses { get; } = new(StringComparer.Ordinal);
+
+        private List<AppIntegration>? _rows;
+
+        /// <summary>
+        /// 標了整合的欄位：夥伴沒開就不帶（null）；開著而整合還沒裝好也先不帶，由可用性檢查指名那個整合；裝好了卻找不到就是失效。
+        /// 整合加的欄位不在應用程式的對照裡，要查整合的登記。
+        /// </summary>
+        public async Task<Field?> FieldOnAsync(string symbol, string? integration, CancellationToken ct)
+        {
+            if (integration is null) return await FieldAsync(symbol, ct);
+            if (IntegrationRegistry.Declaration(app, integration) is { } decl && !PartnersOpen(decl, appList)) return null;
+            Uses.Add(integration);
+            _rows ??= await apps.ListIntegrationsAsync(ct);
+            if (_rows.FirstOrDefault(r => r.AppId == app.Id && r.Code == integration) is not { Installed: true } row || IntegrationRegistry.Read(app, row).Items is not { } items) return null;
+            if (items.Fields.FirstOrDefault(f => $"{f.Module}.{f.Code}" == symbol) is not { } item) return await FieldAsync(symbol, ct);
+            var module = await ModuleAsync(item.Module, ct);
+            return module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == item.FieldId && f.Status == FieldStatus.Active) ?? throw new BrokenSymbol(module.NameI18n);
+        }
 
         public async Task<Module?> TryModuleAsync(string symbol, CancellationToken ct) =>
             Split(symbol) is { } s && s.App.Modules.FirstOrDefault(m => m.Code == s.Local) is { } member ? await LoadAsync(member.ModuleId, ct) : null;

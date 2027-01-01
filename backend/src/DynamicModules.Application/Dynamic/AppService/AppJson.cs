@@ -126,6 +126,11 @@ public static class AppJson
         // 計畫的選填鍵寫 null 和沒寫不同（條件會變成無條件成立）：依原始鍵拒絕，與 app.schema.json 一致
         if (obj.ContainsKey("plans") && NullPaths(obj["plans"], "plans").ToList() is { Count: > 0 } nullPlans)
             return Fail(string.Join("；", nullPlans.Select(at => $"{at}: 不能是 null，不用時省略")));
+        if (Format43Keys(obj, version) is { Count: > 0 } netPlans)
+            return Fail(string.Join("；", netPlans.Select(e => e.Resolve(I18nText.FallbackLocale)))) with { ErrorRefs = netPlans };
+        if (obj["integrations"] is JsonArray planned
+            && planned.OfType<JsonObject>().Where(g => g.ContainsKey("planOutputs")).SelectMany(g => NullPaths(g["planOutputs"], "integrations.planOutputs")).ToList() is { Count: > 0 } nullOutputs)
+            return Fail(string.Join("；", nullOutputs.Select(at => $"{at}: 不能是 null，不用時省略")));
         if (NullFieldActive(obj, version) is { Count: > 0 } nullActive) return Fail(string.Join("；", nullActive));
         // 格式 25（s3b1）：頂層 periodLocks，24 以下出現就拒絕（值是 null 也算）
         if (version < AppPackageValidator.PeriodLockFormatVersion && obj.ContainsKey("periodLocks"))
@@ -758,6 +763,45 @@ public static class AppJson
                 foreach (var key in new[] { "op", "value", "compareTo" }.Where(where.ContainsKey))
                     Need(at, $"config.linePick.where.{key}");
         }
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 43（s4p5）：計畫的 net 種類與它用到的鍵、來源引用夥伴模組、整合的 planOutputs；42 以下帶了整份拒絕（依原始 JSON，值是 null 也算）。
+    /// </summary>
+    internal static List<MessageRef> Format43Keys(JsonObject obj, int version)
+    {
+        var errors = new List<MessageRef>();
+        if (version >= AppPackageValidator.NetPlanFormatVersion) return errors;
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        void Need(string at, string key) => errors.Add(MessageRef.Of(MessageText.AppFormatKeyNeedsVersion, at, AppPackageValidator.NetPlanFormatVersion, key));
+        void Keys(JsonNode? node, string at, params string[] keys)
+        {
+            if (node is JsonObject o)
+                foreach (var key in keys.Where(o.ContainsKey)) Need(at, key);
+        }
+        foreach (var plan in Objects(obj["plans"]))
+        {
+            var at = $"plans[{Str(plan["code"]) ?? "?"}]";
+            if (Str(plan["kind"]) == PlanService.PlanKinds.Net) Need(at, $"kind {PlanService.PlanKinds.Net}");
+            Keys(plan, at, "demand", "explode", "recycle");
+            foreach (var s in Objects(plan["supply"]))
+            {
+                Keys(s, $"{at}.supply", "date", "origin");
+                if (Str(s["module"])?.Contains('/') == true) Need($"{at}.supply", $"module {Str(s["module"])}");
+            }
+            foreach (var o in Objects(plan["outputs"]))
+            {
+                Keys(o, $"{at}.outputs", "structureField", "plan");
+                if (Str(o["per"]) == PlanService.PlanOutputs.PerSubject) Need($"{at}.outputs", $"per {PlanService.PlanOutputs.PerSubject}");
+                foreach (var set in Objects(o["set"]).Concat(Objects(o["lineSet"]))) Keys(set, $"{at}.outputs", "integration");
+            }
+            if (plan["runLog"] is not JsonObject log) continue;
+            Keys(log["header"], $"{at}.runLog.header", "counts", "recycled");
+            Keys(log["columns"], $"{at}.runLog.columns", "level", "demand", "net", "date", "copy");
+        }
+        foreach (var g in Objects(obj["integrations"])) Keys(g, $"integrations[{Str(g["code"]) ?? "?"}]", "planOutputs");
         return errors;
     }
 

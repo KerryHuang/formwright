@@ -106,7 +106,7 @@ public class AppFormat41Tests
         { "log-ondelete", "restrict", true },
         { "unknown-key", "", false },
         { "recycle", "", false },
-        { "kind-net", "kind", false },
+        { "kind-net", "threshold: 只能用在 reorder", false },
         { "supply-column-missing", "runLog.columns.supply", true },
         { "duplicate-code", "重複", true },
         { "supply-not-indexed", "isFilterable", true },

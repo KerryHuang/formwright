@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -8,11 +9,11 @@ namespace DynamicModules.Application.Dynamic.PlanService;
 
 /// <summary>
 /// 執行紀錄的讀取遮罩（s4p 設計 §8.3、§9.3，U-34、U-47），掛在權限守衛的出口，所有讀取路徑共用：
-/// 讀者讀不完整的來源，該欄與供給合計一起隱藏；產出單號對所有人隱藏原值（不能篩選、排序、搜尋、進報表），
+/// 讀者讀不完整的供給來源，該欄與供給合計一起隱藏；讀不完整的需求來源，總需求隱藏；產出單號對所有人隱藏原值（不能篩選、排序、搜尋、進報表），
 /// 另記在 <see cref="EffectivePermissions.ComposedFieldIds"/>，由 <see cref="PlanOutputText"/> 依讀者組字後才顯示。
 /// 判斷不了（宣告失效、來源不在、讀不到）一律隱藏。每次授權各自判斷、不留結果：同一個 scope 會連送好幾個請求，中間來源的權限可能變了。
 /// </summary>
-public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies)
+public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies, IAppRepository apps)
 {
     private sealed record Mask(IReadOnlySet<long> Hidden, IReadOnlySet<long> Outputs);
 
@@ -36,10 +37,24 @@ public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies)
         var plan = (await catalog.FindAsync(planKey, ct)).Plan;
         var hidden = new HashSet<long>();
         foreach (var (code, fieldId) in log.Supply)
-            if (plan?.Supply.FirstOrDefault(s => s.Code == code) is not { } source || !await ReadableAsync(source, guard, ct)) hidden.Add(fieldId);
+            if (plan?.Supply.FirstOrDefault(s => s.Code == code) is not { } source
+                || !await ReadableAsync(source, guard, ct) && !await NeverCountedAsync(plan, source, ct)) hidden.Add(fieldId);
         if (hidden.Count > 0) hidden.Add(log.Total);
+        if (log.Demand is { } demand)
+            foreach (var source in plan?.Demand ?? [])
+                if (!await ReadableAsync(source, guard, ct) && !await NeverCountedAsync(plan!, source, ct)) hidden.Add(demand);
+        if (plan is null && log.Demand is { } unknown) hidden.Add(unknown);
         return new Mask(hidden, log.Outputs);
     }
+
+    /// <summary>
+    /// 夥伴從沒開過的來源沒有東西可以遮：它的整合沒有裝過，登記也從沒寫過（夥伴刪除時會改回沒裝過，但登記寫過，舊紀錄照樣遮）。
+    /// 不然沒開夥伴應用程式的客戶，連自己有權讀的合計都看不到。
+    /// </summary>
+    private async Task<bool> NeverCountedAsync(ResolvedPlan plan, PlanSource source, CancellationToken ct) =>
+        source is { Module: null, Decl: { Integration: { } code, Required: not true } }
+        && (await apps.ListIntegrationsAsync(ct)).FirstOrDefault(r => r.AppId == plan.App.Id && r.Code == code) is { Installed: false } row
+        && IntegrationRegistry.Items(row) is { Unwritten: true };
 
     private async Task<bool> ReadableAsync(PlanSource source, IDynamicAccessGuard guard, CancellationToken ct)
     {

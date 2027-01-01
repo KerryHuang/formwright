@@ -38,6 +38,17 @@ public class PlanRepository(DynamicDbContext db, ISqlDialect dialect, IDatabaseE
     public Task<PlanOutput?> FindByOutputAsync(long outputRecordId, CancellationToken ct) =>
         db.Set<PlanOutput>().AsNoTracking().FirstOrDefaultAsync(x => x.OutputRecordId == outputRecordId, ct);
 
+    public Task<List<PlanOutput>> ListLiveByPlanAsync(string planKey, CancellationToken ct) =>
+        db.Set<PlanOutput>().AsNoTracking().Where(x => x.PlanKey == planKey && db.Set<Record>().Any(r => r.Id == x.OutputRecordId && !r.DeleteFlag))
+            .OrderBy(x => x.Id).ToListAsync(ct);
+
+    public async Task<bool> AnyHistoryAfterAsync(IReadOnlyCollection<long> recordIds, long afterId, IReadOnlyCollection<string> exceptCauses, CancellationToken ct)
+    {
+        foreach (var ids in recordIds.Distinct().Chunk(BatchSize))
+            if (await db.Set<RecordHistory>().AsNoTracking().AnyAsync(h => ids.Contains(h.RecordId) && h.Id > afterId && (h.Cause == null || !exceptCauses.Contains(h.Cause)), ct)) return true;
+        return false;
+    }
+
     public async Task<Dictionary<long, long>> MaxHistoryIdsAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct)
     {
         var result = new Dictionary<long, long>();

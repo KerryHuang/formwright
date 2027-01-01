@@ -17,7 +17,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// 內建生產 3.2.0 → 3.3.0（s4p2 物料表）的升級回歸（修正第一輪 P1）：升級不准改既有欄位型別，所以工令製程的工序序號維持自動編號，
-/// 物料表帶出的序號寫進新增的整數欄位「物料表工序序號」。舊版由目前的內建檔倒推（拿掉 s4p2 加的物料表、結構、事件、欄位與設定），
+/// 物料表帶出的序號寫進新增的整數欄位「物料表工序序號」。舊版由 3.4.0 倒推（拿掉 s4p2 加的物料表、結構、事件、欄位與設定），
 /// 用舊版目錄的主機開啟、建一張有製程的工令，再接同一個資料庫、用目前的內建目錄預覽並套用升級（同 <see cref="BuiltinAutoUpgradeTests"/>）。
 /// </summary>
 public sealed class ProductionUpgradeFrom320Tests : IDisposable
@@ -34,9 +34,12 @@ public sealed class ProductionUpgradeFrom320Tests : IDisposable
         foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json"))
             File.Copy(file, Path.Combine(_oldDir, Path.GetFileName(file)));
         var path = Path.Combine(_oldDir, "production.app.json");
-        var node = JsonNode.Parse(File.ReadAllText(path))!;
+        // 從 3.4.0 夾具（格式 40）倒回去，現行套件之後新增的鍵不用逐版剝除
+        var node = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "apps-prev", "production-3.4.0.json")))!;
         OldProduction(node);
         File.WriteAllText(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // 目前的採購（3.5.0 起）整合 MRP 執行，舊版生產沒有；這個測試不開採購，換成沒有這個整合的 3.3.0
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "purchase-3.3.0.json"), Path.Combine(_oldDir, "purchase.app.json"), true);
         // 目前的庫存（4.8.0 起）整合工令用料，和倒推的 3.2.0 對不上；這個測試不開庫存，舊目錄的庫存拿掉整合工令用料的部分
         var inventory = Path.Combine(_oldDir, "inventory.app.json");
         var inv = JsonNode.Parse(File.ReadAllText(inventory))!;
@@ -154,7 +157,7 @@ public sealed class ProductionUpgradeFrom320Tests : IDisposable
         var ids = items.Where(i => i.GetProperty("defaultSelected").GetBoolean()).Select(i => i.GetProperty("id").GetString()).ToArray();
         var applied = await upgrader.PostAsJsonAsync($"{Apps}/production/upgrade", new { token = preview.GetProperty("token").GetString(), items = ids });
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new, db => db.Set<App>().Single(a => a.Key == "production").PackageVersion).Should().Be("3.4.0");   // s4p3 工令用料
+        Db(_new, db => db.Set<App>().Single(a => a.Key == "production").PackageVersion).Should().Be("3.5.0");   // s4p5 簡化 MRP；3.4.0 是 s4p3 工令用料
 
         TypeOf(_new, WoOp, "工序序號").Should().Be(FieldType.AutoNumber, "不改既有欄位型別");
         TypeOf(_new, WoOp, "物料表工序序號").Should().Be(FieldType.Integer);

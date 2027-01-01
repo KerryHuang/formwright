@@ -1,0 +1,80 @@
+{
+  "PlanKeyWrongKind": {
+    "zh-TW": "{0}: 只能用在 {1}",
+    "en-US": "{0}: only allowed with {1}",
+    "th": "{0}: ใช้ได้กับ {1} เท่านั้น",
+    "vi": "{0}: chỉ dùng được với {1}"
+  },
+  "PlanOriginTarget": {
+    "zh-TW": "{0}: 要是參照欄位，而且和每個需求的 origin 指向同一個模組",
+    "en-US": "{0}: must be a reference field pointing to the same module as every demand origin",
+    "th": "{0}: ต้องเป็นฟิลด์อ้างอิงที่ชี้ไปยังโมดูลเดียวกับ origin ของทุกความต้องการ",
+    "vi": "{0}: phải là trường tham chiếu trỏ tới cùng mô-đun với origin của mọi nhu cầu"
+  },
+  "PlanOutputCarry": {
+    "zh-TW": "{0}: 要帶 {1} 剛好一次",
+    "en-US": "{0}: must carry {1} exactly once",
+    "th": "{0}: ต้องส่ง {1} หนึ่งครั้งเท่านั้น",
+    "vi": "{0}: phải mang {1} đúng một lần"
+  },
+  "PlanOutputsPlan": {
+    "zh-TW": "{0}: 要寫 <夥伴>/<計畫代碼>，而且夥伴要列在 with",
+    "en-US": "{0}: write <partner>/<plan code>, and list the partner in with",
+    "th": "{0}: ต้องเขียน <พาร์ตเนอร์>/<รหัสแผน> และระบุพาร์ตเนอร์ใน with",
+    "vi": "{0}: phải viết <đối tác>/<mã kế hoạch> và liệt kê đối tác trong with"
+  },
+  "PlanPairMissing": {
+    "zh-TW": "{0}: 要和 {1} 一起有或一起沒有",
+    "en-US": "{0}: must be present together with {1}, or not at all",
+    "th": "{0}: ต้องมีพร้อมกับ {1} หรือไม่มีทั้งคู่",
+    "vi": "{0}: phải có cùng {1} hoặc cùng không có"
+  },
+  "PlanPartnerModule": {
+    "zh-TW": "{0}: 引用夥伴的「{1}」要寫 integration，而且要列在它的 with",
+    "en-US": "{0}: a partner module such as \"{1}\" needs an integration that lists it in with",
+    "th": "{0}: การอ้างอิง \"{1}\" ของพาร์ตเนอร์ต้องระบุ integration ที่มีโมดูลนี้ใน with",
+    "vi": "{0}: tham chiếu \"{1}\" của đối tác cần integration có liệt kê mô-đun này trong with"
+  },
+  "PlanRecycleConfirm": {
+    "zh-TW": "重跑會刪除上次產生、還沒有人動過的 {0} 張單據：{1}。確定要執行嗎？",
+    "en-US": "Running again deletes {0} documents created by earlier runs that nobody has touched: {1}. Continue?",
+    "th": "การเรียกใช้อีกครั้งจะลบเอกสาร {0} ฉบับที่สร้างจากครั้งก่อนและยังไม่มีใครแก้ไข: {1} ดำเนินการต่อหรือไม่",
+    "vi": "Chạy lại sẽ xóa {0} chứng từ do các lần chạy trước tạo mà chưa ai động tới: {1}. Tiếp tục?"
+  },
+  "PlanRecycleConfirmCount": {
+    "zh-TW": "重跑會刪除上次產生、還沒有人動過的 {0} 張單據。確定要執行嗎？",
+    "en-US": "Running again deletes {0} documents created by earlier runs that nobody has touched. Continue?",
+    "th": "การเรียกใช้อีกครั้งจะลบเอกสาร {0} ฉบับที่สร้างจากครั้งก่อนและยังไม่มีใครแก้ไข ดำเนินการต่อหรือไม่",
+    "vi": "Chạy lại sẽ xóa {0} chứng từ do các lần chạy trước tạo mà chưa ai động tới. Tiếp tục?"
+  },
+  "PlanRecycleMore": {
+    "zh-TW": "{0} 等",
+    "en-US": "{0} and others",
+    "th": "{0} และอื่น ๆ",
+    "vi": "{0} và các chứng từ khác"
+  },
+  "PlanRecycleSchedule": {
+    "zh-TW": "{0}: 重跑回收要人確認，不能和 schedule 一起宣告",
+    "en-US": "{0}: recycling needs a person to confirm, so it cannot be declared together with schedule",
+    "th": "{0}: การเรียกคืนต้องมีคนยืนยัน จึงประกาศพร้อม schedule ไม่ได้",
+    "vi": "{0}: thu hồi cần người xác nhận nên không thể khai báo cùng schedule"
+  },
+  "PlanStructureChanged": {
+    "zh-TW": "「{0}」存下的版本和計算用的不同",
+    "en-US": "\"{0}\" was saved with a different version than the one used in the calculation",
+    "th": "\"{0}\" ถูกบันทึกด้วยเวอร์ชันที่ต่างจากที่ใช้คำนวณ",
+    "vi": "\"{0}\" được lưu với phiên bản khác với phiên bản dùng để tính"
+  },
+  "PlanStructureSubject": {
+    "zh-TW": "{0}: 結構「{1}」的產出不是計畫的對象模組",
+    "en-US": "{0}: the output of structure \"{1}\" is not the plan's subject module",
+    "th": "{0}: ผลผลิตของโครงสร้าง \"{1}\" ไม่ใช่โมดูลเป้าหมายของแผน",
+    "vi": "{0}: đầu ra của cấu trúc \"{1}\" không phải mô-đun đối tượng của kế hoạch"
+  },
+  "PlanStructureUnknown": {
+    "zh-TW": "{0}: 積木包沒有結構「{1}」",
+    "en-US": "{0}: the package has no structure \"{1}\"",
+    "th": "{0}: แพ็กเกจไม่มีโครงสร้าง \"{1}\"",
+    "vi": "{0}: gói không có cấu trúc \"{1}\""
+  }
+}

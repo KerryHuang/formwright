@@ -34,10 +34,14 @@ public class PlanInstaller(
     /// </summary>
     private static bool SameMask(AppPlan old, AppPlan now) =>
         old.RunLog.Columns.Total == now.RunLog.Columns.Total
-        && old.Supply.All(s => now.Supply.FirstOrDefault(x => x.Code == s.Code) is { } same
-            && (s.Balance, s.Measure, s.Module, s.Subject, s.Qty) == (same.Balance, same.Measure, same.Module, same.Subject, same.Qty)
-            && (s.HeaderStates is not { Count: > 0 } states || states.Intersect(same.HeaderStates ?? [], StringComparer.Ordinal).Any())
+        && old.RunLog.Columns.Demand == now.RunLog.Columns.Demand
+        && (old.Demand ?? []).All(s => (now.Demand ?? []).FirstOrDefault(x => x.Code == s.Code) is { } same && SameSource(s, same))
+        && old.Supply.All(s => now.Supply.FirstOrDefault(x => x.Code == s.Code) is { } same && SameSource(s, same)
             && now.RunLog.Columns.Supply.GetValueOrDefault(s.Code) == old.RunLog.Columns.Supply.GetValueOrDefault(s.Code));
+
+    private static bool SameSource(AppPlanSource s, AppPlanSource same) =>
+        (s.Balance, s.Measure, s.Module, s.Subject, s.Qty) == (same.Balance, same.Measure, same.Module, same.Subject, same.Qty)
+        && (s.HeaderStates is not { Count: > 0 } states || states.Intersect(same.HeaderStates ?? [], StringComparer.Ordinal).Any());
 
     /// <summary>
     /// 新版要依讀者遮住、但舊版已經當一般欄位用的欄位（s4p 設計 D-97）；沒有回 null。客戶可能已經拿它加總、帶值或寫進條件，不逐一查引用，一律擋。

@@ -188,7 +188,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         foreach (var p in await plans.ListAsync(ct))
         {
             var owner = p.LogModuleId is { } log ? KeyOf(log) : null;
-            if ((isModule && p.ModuleIds.Contains(module.Id) || p.FieldIds.Overlaps(ids)) && !(isModule && owner is not null && Inside([owner])))
+            if ((isModule && p.ModuleIds.Contains(module.Id) || (isModule ? p.FieldIds.Except(p.Partner) : p.FieldIds).Any(ids.Contains)) && !(isModule && owner is not null && Inside([owner])))
                 blockers.Add(new(DeleteBlockerKind.Plan, owner, p.LogModuleId ?? 0, Name(p.Name, p.Key)));
         }
     }

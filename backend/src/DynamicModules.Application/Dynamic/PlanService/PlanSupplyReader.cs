@@ -3,14 +3,19 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AllocationService;
 using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.StructureService;
 using DynamicModules.Application.Dynamic.TraceService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Plans;
 using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.PlanService;
 
 /// <summary>一個來源的數字：對象 Id → 量（沒有的對象是 0）；Incomplete 是有列算不出數量的對象。</summary>
 public sealed record PlanSupply(PlanSource Source, IReadOnlyDictionary<long, decimal> Amounts, IReadOnlySet<long> Incomplete);
+
+/// <summary>一次讀到的全部數字：各供給來源，以及對象 Id → 逐筆需求。</summary>
+public sealed record PlanAmounts(IReadOnlyList<PlanSupply> Supply, IReadOnlyDictionary<long, List<NetDemand>> Demands);
 
 /// <summary>
 /// 讀各來源的量（s4p 設計 §8.2 第 5 點）：在資料庫端依對象分組加總索引的精確整數，先核對索引與記錄值，再核對履約數量與來源單據；
@@ -22,17 +27,19 @@ public class PlanSupplyReader(
 {
     private const int Batch = 500;
 
-    public async Task<(List<PlanSupply>? Supply, ServiceResult? Failure)> ReadAsync(
-        ResolvedPlan plan, IReadOnlyList<PlanSource> sources, IReadOnlyList<PlanTraceNeed> needs, DateOnly date, CancellationToken ct)
+    public async Task<(PlanAmounts? Amounts, ServiceResult? Failure)> ReadAsync(ResolvedPlan plan, IReadOnlyList<PlanTraceNeed> needs, DateOnly date, CancellationToken ct)
     {
         var result = new List<PlanSupply>();
-        foreach (var s in sources)
+        var demands = new Dictionary<long, List<NetDemand>>();
+        foreach (var s in plan.Sources)
         {
             try
             {
                 var (supply, failure) = s.IsBalance ? await BalanceAsync(plan, s, date, ct) : await DocumentsAsync(s, ct);
                 if (failure is not null) return (null, failure);
-                result.Add(supply!);
+                // 需求也先整批核對索引（同供給），再逐列讀需求日與來源
+                if (plan.Demand.Contains(s)) await DemandsAsync(s, demands, ct);
+                else result.Add(supply!);
             }
             catch (AggregateOverflowException)
             {
@@ -42,7 +49,28 @@ public class PlanSupplyReader(
         }
         foreach (var need in needs)
             if (await OutdatedAsync(need, ct) is { } outdated) return (null, outdated);
-        return (result, null);
+        return (new PlanAmounts(result, demands), null);
+    }
+
+    private async Task DemandsAsync(PlanSource s, Dictionary<long, List<NetDemand>> into, CancellationToken ct)
+    {
+        var fromHeader = s.Dates.Concat(s.Origins).Any(f => f.OnHeader);
+        foreach (var ids in (await plans.ListSourceRowIdsAsync(QueryOf(s), ct)).Chunk(Batch))
+        {
+            var rows = (await records.ListByIdsAsync(s.Module!.Id, ids, ct)).Select(r => (r.Id, Values: RecordValueProcessor.Parse(r.ValuesJson))).ToList();
+            long HeaderOf(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> row) => PlanJson.RefId(row.GetValueOrDefault(s.Parent!.Key)) ?? 0;
+            var headers = !fromHeader || s.Parent is null ? []
+                : (await records.ListByIdsAsync(s.Header!.Id, rows.Select(r => HeaderOf(r.Values)).Distinct().ToList(), ct)).ToDictionary(r => r.Id, r => RecordValueProcessor.Parse(r.ValuesJson));
+            foreach (var (id, values) in rows)
+            {
+                if (PlanJson.RefId(values.GetValueOrDefault(s.Subject!.Key)) is not { } subject) continue;   // 查詢已排除沒有對象的列
+                System.Text.Json.JsonElement? Read(PlanRowField f) => f.OnHeader ? headers[HeaderOf(values)].GetValueOrDefault(f.Field!.Key) : values.GetValueOrDefault(f.Field!.Key);
+                var due = s.Dates.Select(f => ResolvedStructure.DateOf(Read(f))).FirstOrDefault(d => d is not null);
+                var origin = s.Origins.Select(f => f.Field is null ? HeaderOf(values) : PlanJson.RefId(Read(f))).FirstOrDefault(o => o is not null);
+                if (!into.TryGetValue(subject, out var list)) into[subject] = list = [];
+                list.Add(new NetDemand(PlanJson.Number(values.GetValueOrDefault(s.Qty!.Key)), due, origin));
+            }
+        }
     }
 
     private static PlanSourceQuery QueryOf(PlanSource s) => new(
@@ -80,8 +108,8 @@ public class PlanSupplyReader(
             if (at < 0) return (null, PlanMessages.IndexIncomplete(module.NameI18n));
             if (await plans.CountIndexGapsAsync(module.Id, def.Dims, qty.Id, ScaledNumber.ScaleOf(qty), ct) > 0) return (null, PlanMessages.IndexIncomplete(module.NameI18n));
             var available = s.Decl.Measure == PlanMeasures.Available;
-            var exclude = available
-                ? await calculator.ExclusionsAsync(new AllocationSetup(module, null!, qty, [], null, module, def, qty, dims), ct, date) : [];
+            // 不計入可用量的（例：不良品的位置、過期的批）現有量也不算；只有可用量才扣佔用
+            var exclude = await calculator.ExclusionsAsync(new AllocationSetup(module, null!, qty, [], null, module, def, qty, dims), ct, date);
             var amounts = new Dictionary<long, decimal>();
             if (await AddAsync(module, qty, dims[at], exclude, 1) is { } broken) return (null, broken);
             if (available)

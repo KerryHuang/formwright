@@ -1,5 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.PlanService;
+using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 
@@ -11,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 /// </summary>
 public static class AppCatalogChecks
 {
-    public static List<string> Run(IReadOnlyList<AppPackageData> packages) => [.. PartnerSymbols(packages), .. EventCycles(packages), .. LockReferences(packages), .. PlanBalances(packages), .. PlanResultLabels(packages)];
+    public static List<string> Run(IReadOnlyList<AppPackageData> packages) => [.. PartnerSymbols(packages), .. EventCycles(packages), .. LockReferences(packages), .. PlanBalances(packages), .. PlanPartners(packages), .. PlanResultLabels(packages)];
 
     /// <summary>
     /// 整合引用的夥伴東西要在夥伴套件裡找得到：with[].modules、欄位 refTarget.key 指向的模組、事件寫入或讀取的欄位（&lt;appId&gt;/模組.欄位），
@@ -69,6 +71,68 @@ public static class AppCatalogChecks
                     if (AppPackageValidator.SplitPartner(balance) is { } split && byId.TryGetValue(split.App, out var partner)
                         && partner.Ledgers.FirstOrDefault(l => l.Module == split.Remainder)?.Balance is null)
                         yield return $"{owner.Manifest.Id} 的計畫 {plan.Code} 引用了 {split.App} 沒有餘額的模組：{balance}";
+    }
+
+    /// <summary>
+    /// 計畫和夥伴互相引用的東西（s4p5）：單一套件的驗證看不到對方，執行時才發現就整次不能執行。
+    /// 需求與供給來源的模組、欄位、狀態要在；整合加的產出指到的計畫要在、是淨需求、對象相同，夥伴沒開時要有保底結果；表頭的項數欄位要指到真的有的產出。
+    /// </summary>
+    private static IEnumerable<string> PlanPartners(IReadOnlyList<AppPackageData> packages)
+    {
+        var byId = packages.ToDictionary(p => p.Manifest.Id);
+        (AppPackageData App, string Code)? Partner(string? symbol) =>
+            AppPackageValidator.SplitPartner(symbol) is { } s && byId.TryGetValue(s.App, out var app) ? (app, s.Remainder) : null;
+        static IEnumerable<(string Code, FieldType Type, JsonElement Config, List<TemplateOption> Options)> FieldsOf(AppPackageData app, string module) =>
+            (app.Modules.FirstOrDefault(m => m.Code == module)?.Blocks.SelectMany(b => b.Fields).Select(f => (f.Code, f.Type, f.Config, f.Options)) ?? [])
+                .Concat(app.Integrations.SelectMany(g => g.Fields).Where(f => f.Module == module).Select(f => (f.Code, f.Type, f.Config, new List<TemplateOption>())));
+        static string? Target(AppPackageData app, JsonElement config, bool detailOnly = false)
+        {
+            if (config.ValueKind != JsonValueKind.Object || !config.TryGetProperty("refTarget", out var t) || t.ValueKind != JsonValueKind.Object || !t.TryGetProperty("key", out var key)) return null;
+            if (detailOnly && !(config.TryGetProperty("relation", out var r) && r.ValueKind == JsonValueKind.String && r.GetString() == "detail")) return null;
+            return t.TryGetProperty("app", out var a) && a.GetString() is { } other && other != app.Manifest.Id ? $"{other}/{key.GetString()}" : key.GetString();
+        }
+
+        foreach (var owner in packages)
+        {
+            foreach (var plan in owner.Plans ?? [])
+            {
+                var prefix = $"{owner.Manifest.Id} 的計畫 {plan.Code}";
+                foreach (var s in plan.Supply.Concat(plan.Demand ?? []))
+                {
+                    if (Partner(s.Module) is not { } source) continue;
+                    if (source.App.Modules.All(m => m.Code != source.Code)) { yield return $"{prefix} 引用了夥伴沒有的模組：{s.Module}"; continue; }
+                    var fields = FieldsOf(source.App, source.Code).ToList();
+                    var header = fields.Select(f => Target(source.App, f.Config, detailOnly: true)).FirstOrDefault(t => t is not null) ?? source.Code;
+                    foreach (var symbol in new[] { s.Subject, s.Qty }.Concat(s.Date ?? []).Concat((s.Origin ?? []).Select(o => o.Field)).OfType<string>().Where(x => x != PlanParent.Self))
+                    {
+                        var found = symbol.StartsWith(PlanParent.Prefix, StringComparison.Ordinal)
+                            ? FieldsOf(source.App, header).Any(f => f.Code == symbol[PlanParent.Prefix.Length..])
+                            : fields.Any(f => $"{s.Module}.{f.Code}" == symbol);
+                        if (!found) yield return $"{prefix} 引用了夥伴沒有的欄位：{symbol}";
+                    }
+                    var status = source.App.Workflows.FirstOrDefault(w => w.Module == header)?.StatusField;
+                    var options = FieldsOf(source.App, header).FirstOrDefault(f => f.Code == status).Options ?? [];
+                    foreach (var state in (s.HeaderStates ?? []).Where(x => options.All(o => o.Code != x)))
+                        yield return $"{prefix} 引用了 {s.Module} 沒有的狀態：{state}";
+                }
+                foreach (var code in plan.RunLog.Header.Counts?.Keys.ToList() ?? [])
+                    if (Partner(code) is { } output && output.App.Integrations.SelectMany(g => g.PlanOutputs ?? []).All(o => o.Plan != $"{owner.Manifest.Id}/{plan.Code}" || o.Code != output.Code))
+                        yield return $"{prefix} 的項數欄位引用了夥伴沒有的產出：{code}";
+            }
+            foreach (var g in owner.Integrations)
+                foreach (var o in g.PlanOutputs ?? [])
+                {
+                    if (Partner(o.Plan) is not { } target) continue;
+                    var prefix = $"{owner.Manifest.Id} 的整合 {g.Code} 的產出 {o.Code}";
+                    if (target.App.Plans?.FirstOrDefault(p => p.Code == target.Code) is not { Kind: PlanKinds.Net } plan) { yield return $"{prefix} 引用了夥伴沒有的淨需求計畫：{o.Plan}"; continue; }
+                    var to = o.LineSet.Concat(o.Set ?? []).FirstOrDefault(s => s.From == PlanValues.Subject)?.To.Split('.');
+                    var carried = to is [var module, var field] ? FieldsOf(owner, module).FirstOrDefault(f => f.Code == field).Config : default;
+                    if (Target(owner, carried) is not { } subject || (subject.Contains('/') ? subject : $"{owner.Manifest.Id}/{subject}") != (plan.Subject.Module.Contains('/') ? plan.Subject.Module : $"{target.App.Manifest.Id}/{plan.Subject.Module}"))
+                        yield return $"{prefix} 的對象和計畫 {o.Plan} 不同";
+                    // 夥伴沒開、或條件不成立時沒有產出可用，結果要有話可說
+                    if ((plan.Otherwise ?? []).All(x => x.When is not null)) yield return $"{prefix}：計畫 {o.Plan} 沒有保底的 otherwise";
+                }
+        }
     }
 
     /// <summary>

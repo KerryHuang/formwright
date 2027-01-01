@@ -46,7 +46,8 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             StripSalesInvoicing(p);
         });
         // 新版生產的訂單工令整合讀訂單明細的換算率與庫存單位數量，舊版銷售沒有這兩欄；完工入庫整合引用批號模組（s2g5），舊版庫存沒有。
-        // 本測試不開生產，拿掉兩個整合讓目錄載得進來
+        // 本測試不開生產，用前一版 3.4.0（還沒有引用這些的 MRP，s4p5）拿掉兩個整合讓目錄載得進來
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "production-3.4.0.json"), Path.Combine(_oldDir, "production.app.json"), true);
         Rewrite("production.app.json", p =>
         {
             var integrations = p["integrations"]!.AsArray();
@@ -92,7 +93,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
     }
 
     private static bool IsUnitAddition(JsonNode? n) => n is JsonObject o
-        && ((string?)o["code"] is "unitRatio" or "stockQty" or "docUnit" or "docQty" || ((string?)(o["from"] as JsonValue))?.EndsWith(".unitRatio", StringComparison.Ordinal) == true
+        && ((string?)o["code"] is "unitRatio" or "stockQty" or "openStockQty" or "docUnit" or "docQty" || ((string?)(o["from"] as JsonValue))?.EndsWith(".unitRatio", StringComparison.Ordinal) == true
         || (string?)(o["to"] as JsonValue) is "move.docUnit" or "move.docQty" or "move.unitRatio");
 
     /// <summary>格式 31（hr1b、sales 3.3.0）才有的鍵：模組 subject、檢視 mineOnly 與用了 isMe／userActive 的檢視、本部門範圍（舊版是全部）。</summary>
@@ -423,7 +424,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.5.0");   // s4p2 報價可複製；3.4.0 是 s3c4 加已開票量
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.6.0");   // s4p5 加未出庫存單位量；3.5.0 是 s4p2 報價可複製；3.4.0 是 s3c4 加已開票量
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");

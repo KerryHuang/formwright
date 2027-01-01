@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 40,
+ "formatVersion": 43,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "name": {
    "zh-TW": "生產",
    "en-US": "Production",
@@ -578,6 +578,23 @@
         "formula": "{qty} - {completedQty}",
         "resultType": "number",
         "scale": 3
+       }
+      },
+      {
+       "code": "openOutputQty",
+       "type": "formula",
+       "label": {
+        "zh-TW": "未完工量",
+        "en-US": "Outstanding output",
+        "th": "จำนวนที่ยังผลิตไม่เสร็จ",
+        "vi": "Số lượng chưa hoàn thành"
+       },
+       "config": {
+        "formula": "IF({qty} > {completedQty}, {qty} - {completedQty}, 0)",
+        "resultType": "number",
+        "scale": 3,
+        "isFilterable": true,
+        "isSortable": true
        }
       },
       {
@@ -2740,6 +2757,774 @@
    "rules": [],
    "views": [],
    "permissions": []
+  },
+  {
+   "code": "mrp-run",
+   "key": "prod-mrp-run",
+   "name": {
+    "zh-TW": "MRP 執行",
+    "en-US": "MRP runs",
+    "th": "การรัน MRP",
+    "vi": "Lần chạy MRP"
+   },
+   "kind": "standalone",
+   "titleField": "no",
+   "icon": "account_tree",
+   "section": {
+    "zh-TW": "生產",
+    "en-US": "Production",
+    "th": "การผลิต",
+    "vi": "Sản xuất"
+   },
+   "permissions": [
+    {
+     "group": "planner",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": true,
+      "edit": true,
+      "delete": false,
+      "printExport": true,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "viewer",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": true,
+      "pricing": false,
+      "approve": false
+     }
+    }
+   ],
+   "blocks": [
+    {
+     "code": "main",
+     "label": {
+      "zh-TW": "基本資料",
+      "en-US": "Details",
+      "th": "ข้อมูลพื้นฐาน",
+      "vi": "Thông tin cơ bản"
+     },
+     "collapsed": false,
+     "columns": 4,
+     "fields": [
+      {
+       "code": "no",
+       "type": "autonumber",
+       "label": {
+        "zh-TW": "執行單號",
+        "en-US": "Run no.",
+        "th": "เลขที่การรัน",
+        "vi": "Số lần chạy"
+       },
+       "config": {
+        "format": "MRP-{0000}",
+        "showInList": true,
+        "isFilterable": true
+       }
+      },
+      {
+       "code": "runDate",
+       "type": "date",
+       "label": {
+        "zh-TW": "執行日",
+        "en-US": "Run date",
+        "th": "วันที่ดำเนินการ",
+        "vi": "Ngày chạy"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true,
+        "isFilterable": true,
+        "isSortable": true
+       }
+      },
+      {
+       "code": "status",
+       "type": "enum",
+       "label": {
+        "zh-TW": "狀態",
+        "en-US": "Status",
+        "th": "สถานะ",
+        "vi": "Trạng thái"
+       },
+       "options": [
+        {
+         "code": "succeeded",
+         "label": {
+          "zh-TW": "成功",
+          "en-US": "Succeeded",
+          "th": "สำเร็จ",
+          "vi": "Thành công"
+         },
+         "color": "green"
+        },
+        {
+         "code": "failed",
+         "label": {
+          "zh-TW": "失敗",
+          "en-US": "Failed",
+          "th": "ล้มเหลว",
+          "vi": "Thất bại"
+         },
+         "color": "red"
+        }
+       ],
+       "config": {
+        "readOnly": true,
+        "showInList": true,
+        "isFilterable": true
+       }
+      },
+      {
+       "code": "trigger",
+       "type": "enum",
+       "label": {
+        "zh-TW": "觸發方式",
+        "en-US": "Triggered by",
+        "th": "วิธีเริ่มทำงาน",
+        "vi": "Cách kích hoạt"
+       },
+       "options": [
+        {
+         "code": "manual",
+         "label": {
+          "zh-TW": "手動",
+          "en-US": "Manual",
+          "th": "ด้วยตนเอง",
+          "vi": "Thủ công"
+         },
+         "color": null
+        },
+        {
+         "code": "scheduled",
+         "label": {
+          "zh-TW": "排程",
+          "en-US": "Schedule",
+          "th": "ตามกำหนดเวลา",
+          "vi": "Lịch chạy"
+         },
+         "color": null
+        }
+       ],
+       "config": {
+        "readOnly": true
+       }
+      },
+      {
+       "code": "checked",
+       "type": "integer",
+       "label": {
+        "zh-TW": "品項數",
+        "en-US": "Items",
+        "th": "จำนวนสินค้า",
+        "vi": "Số mặt hàng"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "suggested",
+       "type": "integer",
+       "label": {
+        "zh-TW": "建議項數",
+        "en-US": "Items suggested",
+        "th": "จำนวนรายการที่แนะนำ",
+        "vi": "Số mặt hàng đề xuất"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "woCount",
+       "type": "integer",
+       "label": {
+        "zh-TW": "建議工令數",
+        "en-US": "Work orders suggested",
+        "th": "จำนวนใบสั่งผลิตที่แนะนำ",
+        "vi": "Số lệnh sản xuất đề xuất"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "prLines",
+       "type": "integer",
+       "label": {
+        "zh-TW": "建議請購列數",
+        "en-US": "Requisition lines suggested",
+        "th": "จำนวนบรรทัดขอซื้อที่แนะนำ",
+        "vi": "Số dòng đề nghị mua đề xuất"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "docCount",
+       "type": "integer",
+       "label": {
+        "zh-TW": "產生單據張數",
+        "en-US": "Documents created",
+        "th": "จำนวนเอกสารที่สร้าง",
+        "vi": "Số chứng từ đã tạo"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "recycled",
+       "type": "integer",
+       "label": {
+        "zh-TW": "回收張數",
+        "en-US": "Drafts replaced",
+        "th": "จำนวนฉบับร่างที่ถูกแทนที่",
+        "vi": "Số bản nháp đã thu hồi"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "docNos",
+       "type": "textarea",
+       "label": {
+        "zh-TW": "產出單號",
+        "en-US": "Document nos.",
+        "th": "เลขที่เอกสารที่สร้าง",
+        "vi": "Số chứng từ đã tạo"
+       },
+       "config": {
+        "readOnly": true
+       }
+      },
+      {
+       "code": "reason",
+       "type": "textarea",
+       "label": {
+        "zh-TW": "失敗原因",
+        "en-US": "Failure reason",
+        "th": "สาเหตุที่ล้มเหลว",
+        "vi": "Lý do thất bại"
+       },
+       "config": {
+        "readOnly": true
+       }
+      },
+      {
+       "code": "startedAt",
+       "type": "datetime",
+       "label": {
+        "zh-TW": "開始時間",
+        "en-US": "Started at",
+        "th": "เวลาเริ่ม",
+        "vi": "Bắt đầu lúc"
+       },
+       "config": {
+        "readOnly": true
+       }
+      },
+      {
+       "code": "finishedAt",
+       "type": "datetime",
+       "label": {
+        "zh-TW": "結束時間",
+        "en-US": "Finished at",
+        "th": "เวลาสิ้นสุด",
+        "vi": "Kết thúc lúc"
+       },
+       "config": {
+        "readOnly": true
+       }
+      },
+      {
+       "code": "note",
+       "type": "textarea",
+       "label": {
+        "zh-TW": "備註",
+        "en-US": "Remarks",
+        "th": "หมายเหตุ",
+        "vi": "Ghi chú"
+       },
+       "config": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "mrp-line",
+   "key": "prod-mrp-line",
+   "name": {
+    "zh-TW": "MRP 執行結果",
+    "en-US": "MRP results",
+    "th": "ผลการรัน MRP",
+    "vi": "Kết quả MRP"
+   },
+   "kind": "standalone",
+   "titleField": "seq",
+   "section": {
+    "zh-TW": "生產",
+    "en-US": "Production",
+    "th": "การผลิต",
+    "vi": "Sản xuất"
+   },
+   "blocks": [
+    {
+     "code": "main",
+     "label": {
+      "zh-TW": "基本資料",
+      "en-US": "Details",
+      "th": "ข้อมูลพื้นฐาน",
+      "vi": "Thông tin cơ bản"
+     },
+     "collapsed": false,
+     "columns": 3,
+     "fields": [
+      {
+       "code": "run",
+       "type": "reference",
+       "label": {
+        "zh-TW": "MRP 執行",
+        "en-US": "MRP run",
+        "th": "การรัน MRP",
+        "vi": "Lần chạy MRP"
+       },
+       "config": {
+        "relation": "detail",
+        "refTarget": {
+         "kind": "module",
+         "key": "mrp-run"
+        }
+       }
+      },
+      {
+       "code": "seq",
+       "type": "autonumber",
+       "label": {
+        "zh-TW": "項次",
+        "en-US": "Line",
+        "th": "ลำดับ",
+        "vi": "STT"
+       },
+       "config": {
+        "format": "{0}",
+        "scope": "parent"
+       }
+      },
+      {
+       "code": "item",
+       "type": "reference",
+       "label": {
+        "zh-TW": "品項",
+        "en-US": "Item",
+        "th": "สินค้า",
+        "vi": "Mặt hàng"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "item",
+         "app": "item"
+        },
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "level",
+       "type": "integer",
+       "label": {
+        "zh-TW": "層",
+        "en-US": "Level",
+        "th": "ระดับ",
+        "vi": "Cấp"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "supplyMethod",
+       "type": "text",
+       "label": {
+        "zh-TW": "供應方式",
+        "en-US": "Supply method",
+        "th": "วิธีจัดหา",
+        "vi": "Phương thức cung ứng"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "demand",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "總需求",
+        "en-US": "Total demand",
+        "th": "ความต้องการรวม",
+        "vi": "Tổng nhu cầu"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "onHand",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "現有",
+        "en-US": "On hand",
+        "th": "คงคลัง",
+        "vi": "Tồn hiện có"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "openPo",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "在途採購",
+        "en-US": "On order",
+        "th": "กำลังสั่งซื้อ",
+        "vi": "Đang đặt mua"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "openPr",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "未轉請購",
+        "en-US": "Requisitioned, not ordered",
+        "th": "ขอซื้อยังไม่สั่ง",
+        "vi": "Đã đề nghị chưa đặt"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "openWo",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "工令未完工",
+        "en-US": "Work orders not finished",
+        "th": "ใบสั่งผลิตยังไม่เสร็จ",
+        "vi": "Lệnh sản xuất chưa xong"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "total",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "供給合計",
+        "en-US": "Total supply",
+        "th": "อุปทานรวม",
+        "vi": "Tổng nguồn cung"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "net",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "淨需求",
+        "en-US": "Net demand",
+        "th": "ความต้องการสุทธิ",
+        "vi": "Nhu cầu ròng"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "qty",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "建議量（庫存單位）",
+        "en-US": "Suggested quantity (stock unit)",
+        "th": "จำนวนที่แนะนำ (หน่วยสต็อก)",
+        "vi": "Số lượng đề xuất (đơn vị tồn kho)"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "unitQty",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "建議數量",
+        "en-US": "Suggested quantity",
+        "th": "จำนวนที่แนะนำ",
+        "vi": "Số lượng đề xuất"
+       },
+       "config": {
+        "scale": 3,
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "unit",
+       "type": "reference",
+       "label": {
+        "zh-TW": "建議單位",
+        "en-US": "Suggested unit",
+        "th": "หน่วยที่แนะนำ",
+        "vi": "Đơn vị đề xuất"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "app": "item",
+         "key": "unit"
+        },
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "needDate",
+       "type": "date",
+       "label": {
+        "zh-TW": "需求日",
+        "en-US": "Required date",
+        "th": "วันที่ต้องการ",
+        "vi": "Ngày cần"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "result",
+       "type": "enum",
+       "label": {
+        "zh-TW": "處理結果",
+        "en-US": "Result",
+        "th": "ผลลัพธ์",
+        "vi": "Kết quả"
+       },
+       "options": [
+        {
+         "code": "suggested",
+         "label": {
+          "zh-TW": "已建議",
+          "en-US": "Suggested",
+          "th": "แนะนำแล้ว",
+          "vi": "Đã đề xuất"
+         },
+         "color": "green"
+        },
+        {
+         "code": "not-needed",
+         "label": {
+          "zh-TW": "不缺",
+          "en-US": "Not short",
+          "th": "ไม่ขาด",
+          "vi": "Không thiếu"
+         },
+         "color": "grey"
+        },
+        {
+         "code": "incomplete",
+         "label": {
+          "zh-TW": "有單據算不出庫存數量，未建議",
+          "en-US": "A document has no computable stock quantity; no suggestion",
+          "th": "มีเอกสารที่คำนวณจำนวนสต็อกไม่ได้ จึงไม่แนะนำ",
+          "vi": "Có chứng từ không tính được số lượng tồn kho, không đề xuất"
+         },
+         "color": "orange"
+        },
+        {
+         "code": "no-unit",
+         "label": {
+          "zh-TW": "單位已停用未建議",
+          "en-US": "Unit is inactive; no suggestion",
+          "th": "หน่วยถูกปิดใช้งาน จึงไม่แนะนำ",
+          "vi": "Đơn vị đã ngừng dùng, không đề xuất"
+         },
+         "color": "orange"
+        },
+        {
+         "code": "inactive",
+         "label": {
+          "zh-TW": "品項已停用，未建議",
+          "en-US": "Item is inactive; no suggestion",
+          "th": "สินค้าถูกปิดใช้งาน จึงไม่แนะนำ",
+          "vi": "Mặt hàng đã ngừng dùng, không đề xuất"
+         },
+         "color": "orange"
+        },
+        {
+         "code": "supply-unset",
+         "label": {
+          "zh-TW": "供應方式未設定",
+          "en-US": "Supply method is not set",
+          "th": "ยังไม่ได้กำหนดวิธีจัดหา",
+          "vi": "Chưa thiết lập phương thức cung ứng"
+         },
+         "color": "orange"
+        },
+        {
+         "code": "buy-not-open",
+         "label": {
+          "zh-TW": "採購未開啟，未產生請購",
+          "en-US": "Purchasing is not open; no requisition was created",
+          "th": "ยังไม่ได้เปิดการจัดซื้อ จึงไม่สร้างใบขอซื้อ",
+          "vi": "Chưa mở Mua hàng nên không tạo phiếu đề nghị"
+         },
+         "color": "blue"
+        }
+       ],
+       "config": {
+        "readOnly": true,
+        "showInList": true,
+        "isFilterable": true
+       }
+      },
+      {
+       "code": "notes",
+       "type": "multienum",
+       "label": {
+        "zh-TW": "說明",
+        "en-US": "Notes",
+        "th": "คำอธิบาย",
+        "vi": "Diễn giải"
+       },
+       "options": [
+        {
+         "code": "no-structure",
+         "label": {
+          "zh-TW": "沒有生效的物料表，元件未展開",
+          "en-US": "No active bill of materials; components were not exploded",
+          "th": "ไม่มีสูตรการผลิตที่มีผล จึงไม่กระจายส่วนประกอบ",
+          "vi": "Không có định mức hiệu lực nên không khai triển thành phần"
+         },
+         "color": null
+        },
+        {
+         "code": "no-date",
+         "label": {
+          "zh-TW": "需求沒有交期",
+          "en-US": "The demand has no due date",
+          "th": "ความต้องการไม่มีกำหนดส่ง",
+          "vi": "Nhu cầu không có hạn giao"
+         },
+         "color": null
+        },
+        {
+         "code": "overdue",
+         "label": {
+          "zh-TW": "已逾期",
+          "en-US": "Overdue",
+          "th": "เลยกำหนด",
+          "vi": "Đã quá hạn"
+         },
+         "color": "red"
+        },
+        {
+         "code": "upstream-incomplete",
+         "label": {
+          "zh-TW": "上層資料不完整，需求可能不只這些",
+          "en-US": "Data above this level is incomplete; the demand may be higher",
+          "th": "ข้อมูลชั้นบนไม่ครบ ความต้องการอาจมากกว่านี้",
+          "vi": "Dữ liệu cấp trên chưa đầy đủ, nhu cầu có thể cao hơn"
+         },
+         "color": "orange"
+        },
+        {
+         "code": "unit-inactive",
+         "label": {
+          "zh-TW": "預設採購單位已停用，改用庫存單位",
+          "en-US": "The default purchasing unit is inactive; the stock unit was used",
+          "th": "หน่วยซื้อเริ่มต้นถูกปิดใช้งาน จึงใช้หน่วยสต็อก",
+          "vi": "Đơn vị mua mặc định đã ngừng dùng, chuyển sang đơn vị tồn kho"
+         },
+         "color": null
+        },
+        {
+         "code": "unit-scale",
+         "label": {
+          "zh-TW": "換算後不合庫存單位的小數位，改用庫存單位",
+          "en-US": "The converted quantity does not fit the stock unit's decimals; the stock unit was used",
+          "th": "จำนวนที่แปลงไม่ตรงกับทศนิยมของหน่วยสต็อก จึงใช้หน่วยสต็อก",
+          "vi": "Số lượng quy đổi không hợp số lẻ của đơn vị tồn kho, chuyển sang đơn vị tồn kho"
+         },
+         "color": null
+        }
+       ],
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      },
+      {
+       "code": "docNo",
+       "type": "text",
+       "label": {
+        "zh-TW": "產出單號",
+        "en-US": "Document no.",
+        "th": "เลขที่เอกสาร",
+        "vi": "Số chứng từ"
+       },
+       "config": {
+        "readOnly": true,
+        "showInList": true
+       }
+      }
+     ]
+    }
+   ]
   }
  ],
  "fieldAccess": [],
@@ -3900,6 +4685,7 @@
       "vi": "Tạo lệnh sản xuất khi xác nhận đơn hàng"
      },
      "active": true,
+     "activeIsPolicy": true,
      "source": "sales/order",
      "trigger": {
       "on": "transition",
@@ -4075,6 +4861,27 @@
         "to": "workorder.orderUnitRatio"
        }
       ]
+     }
+    },
+    {
+     "module": "workorder",
+     "block": "main",
+     "code": "forOrder",
+     "type": "reference",
+     "label": {
+      "zh-TW": "為訂單（參考）",
+      "en-US": "For order (reference)",
+      "th": "สำหรับใบสั่งขาย (อ้างอิง)",
+      "vi": "Cho đơn hàng (tham chiếu)"
+     },
+     "config": {
+      "isFilterable": true,
+      "refTarget": {
+       "kind": "module",
+       "app": "sales",
+       "key": "order"
+      },
+      "onDelete": "setNull"
      }
     }
    ],
@@ -4911,6 +5718,342 @@
      ]
     }
    ]
+  },
+  {
+   "code": "withPurchase",
+   "name": {
+    "zh-TW": "需求計畫讀取請購與採購",
+    "en-US": "Requisitions and purchase orders for the production plan",
+    "th": "ใบขอซื้อและใบสั่งซื้อสำหรับแผนความต้องการ",
+    "vi": "Phiếu đề nghị và đơn mua cho kế hoạch nhu cầu"
+   },
+   "with": [
+    {
+     "id": "purchase",
+     "modules": [
+      "pr",
+      "pr-line",
+      "po",
+      "po-line"
+     ]
+    }
+   ],
+   "onPartnerClosed": "skip"
+  }
+ ],
+ "plans": [
+  {
+   "code": "prod-mrp",
+   "name": {
+    "zh-TW": "MRP 需求計畫",
+    "en-US": "MRP",
+    "th": "การวางแผนความต้องการวัสดุ (MRP)",
+    "vi": "Hoạch định nhu cầu vật tư (MRP)"
+   },
+   "action": {
+    "zh-TW": "執行 MRP",
+    "en-US": "Run MRP",
+    "th": "รัน MRP",
+    "vi": "Chạy MRP"
+   },
+   "hint": {
+    "zh-TW": "執行的人除了「生管」，還要能讀全部的請購單、採購單、訂單與庫存異動，並能新增請購單；沒開的積木包不用。重跑前會先列出要刪的舊草稿。",
+    "en-US": "Besides “Planner”, you need to read all requisitions, purchase orders, sales orders and stock moves, and to add requisitions (open packages only). A rerun first lists the old drafts it deletes.",
+    "th": "นอกจาก “วางแผนการผลิต” ต้องอ่านใบขอซื้อ ใบสั่งซื้อ ใบสั่งขาย และการเคลื่อนไหวสต็อกได้ทั้งหมด และเพิ่มใบขอซื้อได้ (เฉพาะแพ็กเกจที่เปิด) การรันซ้ำจะแสดงฉบับร่างเก่าที่จะลบก่อน",
+    "vi": "Ngoài “Kế hoạch sản xuất”, cần đọc toàn bộ phiếu đề nghị, đơn mua, đơn bán, giao dịch kho và được thêm phiếu đề nghị (chỉ gói đang mở). Chạy lại sẽ liệt kê trước các bản nháp cũ sẽ xóa."
+   },
+   "kind": "net",
+   "subject": {
+    "module": "item/item",
+    "where": {
+     "all": [
+      {
+       "field": "item/item.itemType",
+       "op": "eq",
+       "value": "opt_goods"
+      }
+     ]
+    }
+   },
+   "demand": [
+    {
+     "code": "orders",
+     "module": "sales/order-line",
+     "subject": "sales/order-line.item",
+     "qty": "sales/order-line.openStockQty",
+     "headerStates": [
+      "confirmed",
+      "changing"
+     ],
+     "integration": "fromSales",
+     "date": [
+      "sales/order-line.dueDate"
+     ],
+     "origin": [
+      {
+       "field": "$parent.$id"
+      }
+     ]
+    },
+    {
+     "code": "materials",
+     "module": "wo-material",
+     "subject": "wo-material.item",
+     "qty": "wo-material.openQty",
+     "headerStates": [
+      "draft",
+      "released",
+      "running",
+      "hold"
+     ],
+     "date": [
+      "$parent.plannedStart",
+      "$parent.dueDate"
+     ],
+     "origin": [
+      {
+       "field": "$parent.order",
+       "integration": "fromSales"
+      },
+      {
+       "field": "$parent.forOrder",
+       "integration": "fromSales"
+      }
+     ]
+    }
+   ],
+   "supply": [
+    {
+     "code": "on-hand",
+     "balance": "inventory/move",
+     "measure": "onHand",
+     "integration": "toInventory",
+     "required": true
+    },
+    {
+     "code": "open-po",
+     "module": "purchase/po-line",
+     "subject": "purchase/po-line.item",
+     "qty": "purchase/po-line.openStockQty",
+     "headerStates": [
+      "draft",
+      "confirmed",
+      "changing"
+     ],
+     "integration": "withPurchase"
+    },
+    {
+     "code": "open-pr",
+     "module": "purchase/pr-line",
+     "subject": "purchase/pr-line.item",
+     "qty": "purchase/pr-line.openStockQty",
+     "headerStates": [
+      "draft",
+      "submitted"
+     ],
+     "integration": "withPurchase"
+    },
+    {
+     "code": "open-wo",
+     "module": "workorder",
+     "subject": "workorder.item",
+     "qty": "workorder.openOutputQty",
+     "headerStates": [
+      "draft",
+      "released",
+      "running",
+      "hold"
+     ]
+    }
+   ],
+   "explode": {
+    "structure": "bom",
+    "when": {
+     "all": [
+      {
+       "field": "item/item.supplyType",
+       "op": "eq",
+       "value": "opt_make"
+      },
+      {
+       "field": "item/item.active",
+       "op": "eq",
+       "value": true
+      }
+     ]
+    }
+   },
+   "outputs": [
+    {
+     "code": "workorder",
+     "when": {
+      "all": [
+       {
+        "field": "item/item.supplyType",
+        "op": "eq",
+        "value": "opt_make"
+       },
+       {
+        "field": "item/item.active",
+        "op": "eq",
+        "value": true
+       }
+      ]
+     },
+     "target": "workorder",
+     "per": "subject",
+     "set": [
+      {
+       "to": "workorder.item",
+       "from": "$subject"
+      },
+      {
+       "to": "workorder.qty",
+       "from": "$qty"
+      },
+      {
+       "to": "workorder.unit",
+       "from": "$unit"
+      },
+      {
+       "to": "workorder.dueDate",
+       "from": "$date"
+      },
+      {
+       "to": "workorder.forOrder",
+       "from": "$origin",
+       "integration": "fromSales"
+      }
+     ],
+     "unit": {
+      "field": "item/item.stockUnit",
+      "fallback": "item/item.stockUnit",
+      "decimals": "item/unit.decimals",
+      "active": "item/unit.active",
+      "ratio": {
+       "module": "item/item-uom",
+       "match": [
+        {
+         "field": "item/item-uom.item",
+         "eq": "$subject"
+        },
+        {
+         "field": "item/item-uom.unit",
+         "eq": "$unit"
+        }
+       ],
+       "value": "item/item-uom.ratio",
+       "active": "item/item-uom.active"
+      }
+     },
+     "structureField": "workorder.bom"
+    }
+   ],
+   "otherwise": [
+    {
+     "when": {
+      "any": [
+       {
+        "field": "item/item.active",
+        "op": "isEmpty"
+       },
+       {
+        "field": "item/item.active",
+        "op": "eq",
+        "value": false
+       }
+      ]
+     },
+     "result": "inactive"
+    },
+    {
+     "when": {
+      "any": [
+       {
+        "field": "item/item.supplyType",
+        "op": "isEmpty"
+       }
+      ]
+     },
+     "result": "supplyUnset"
+    },
+    {
+     "result": "buyNotOpen"
+    }
+   ],
+   "recycle": true,
+   "runLog": {
+    "module": "mrp-run",
+    "lines": "mrp-line",
+    "note": "mrp-run.note",
+    "rows": "demand",
+    "header": {
+     "status": {
+      "field": "mrp-run.status",
+      "succeeded": "succeeded",
+      "failed": "failed"
+     },
+     "reason": "mrp-run.reason",
+     "trigger": {
+      "field": "mrp-run.trigger",
+      "manual": "manual",
+      "scheduled": "scheduled"
+     },
+     "date": "mrp-run.runDate",
+     "startedAt": "mrp-run.startedAt",
+     "finishedAt": "mrp-run.finishedAt",
+     "checked": "mrp-run.checked",
+     "suggested": "mrp-run.suggested",
+     "outputCount": "mrp-run.docCount",
+     "outputs": "mrp-run.docNos",
+     "counts": {
+      "workorder": "mrp-run.woCount",
+      "purchase/requisition": "mrp-run.prLines"
+     },
+     "recycled": "mrp-run.recycled"
+    },
+    "columns": {
+     "subject": "mrp-line.item",
+     "level": "mrp-line.level",
+     "copy": [
+      {
+       "to": "mrp-line.supplyMethod",
+       "from": "item/item.supplyType"
+      }
+     ],
+     "demand": "mrp-line.demand",
+     "supply": {
+      "on-hand": "mrp-line.onHand",
+      "open-po": "mrp-line.openPo",
+      "open-pr": "mrp-line.openPr",
+      "open-wo": "mrp-line.openWo"
+     },
+     "total": "mrp-line.total",
+     "net": "mrp-line.net",
+     "qty": "mrp-line.qty",
+     "unit": "mrp-line.unit",
+     "unitQty": "mrp-line.unitQty",
+     "date": "mrp-line.needDate",
+     "result": "mrp-line.result",
+     "notes": "mrp-line.notes",
+     "output": "mrp-line.docNo"
+    },
+    "results": {
+     "suggested": "suggested",
+     "notNeeded": "not-needed",
+     "incomplete": "incomplete",
+     "noUnit": "no-unit",
+     "inactive": "inactive",
+     "supplyUnset": "supply-unset",
+     "buyNotOpen": "buy-not-open",
+     "unitInactive": "unit-inactive",
+     "unitScale": "unit-scale",
+     "noStructure": "no-structure",
+     "noDate": "no-date",
+     "overdue": "overdue",
+     "upstreamIncomplete": "upstream-incomplete"
+    }
+   }
   }
  ],
  "contributions": [
