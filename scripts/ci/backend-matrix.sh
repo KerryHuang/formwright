@@ -20,9 +20,9 @@ jq -c -n --arg mode "$1" '
       shards("ApplicationTests"; 5; "ApplicationTests"; {}),
       shards("WebAPITests"; 8; "WebAPITests"; {})
     end,
-    # WebAPITests PostgreSQL 未切份時約 14 分，切 6 份（#163；2026-12-24 切 3 份、2026-12-30 切 4 份時都有分片超過 30 分上限，#541）
+    # WebAPITests PostgreSQL 切 8 份（#163；切 3、4 份時都有分片超過 30 分上限，#541；2027-01-01 切 6 份時最慢 27 分，加上 MRP 測試就逾時）
     if $mode == "full" then
       shards("ApplicationTests"; 1; "ApplicationTests PostgreSQL"; $pg),
-      shards("WebAPITests"; 6; "WebAPITests PostgreSQL"; $pg)
+      shards("WebAPITests"; 8; "WebAPITests PostgreSQL"; $pg)
     else empty end
   ]}'

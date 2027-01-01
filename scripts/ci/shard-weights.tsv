@@ -14,6 +14,7 @@ ApplicationTests.Dynamic.AppFormat10PackageTests	1
 ApplicationTests.Dynamic.AppFormat38Tests	1
 ApplicationTests.Dynamic.AppFormat39Tests	1
 ApplicationTests.Dynamic.AppFormat40Tests	6
+ApplicationTests.Dynamic.AppMalformedFileTests	47
 ApplicationTests.Dynamic.AppSchemaTests	38
 ApplicationTests.Dynamic.AppTaskRuleCodecTests	0
 ApplicationTests.Dynamic.Approvals.ApprovalActionTests	27
@@ -77,6 +78,8 @@ ApplicationTests.Dynamic.Approvals.DataGuardFieldPurgeTests	3
 ApplicationTests.Dynamic.Approvals.LockedDataGuardTests	19
 ApplicationTests.Dynamic.Approvals.PendingApprovalGuardTests	17
 ApplicationTests.Dynamic.Approvals.TransitionAccessTests	6
+ApplicationTests.Dynamic.Apps.GroupMapAdjustInvariantTests	45
+ApplicationTests.Dynamic.Apps.MasterGrantInvariantTests	136
 ApplicationTests.Dynamic.Apps.UpgradeNormalizationReverseTests	1
 ApplicationTests.Dynamic.Attachments.ServerUploadScopeTests	0
 ApplicationTests.Dynamic.BuiltInMasterPackagesTests	0
@@ -100,6 +103,7 @@ ApplicationTests.Dynamic.Demo.DeletedRecordsDemoTests	4	demo-a
 ApplicationTests.Dynamic.Demo.DemoDashboardsTests	2	demo-a
 ApplicationTests.Dynamic.Demo.DemoDrawingsTests	0
 ApplicationTests.Dynamic.Demo.DemoGenerationNewYearsTests	740
+ApplicationTests.Dynamic.Demo.DemoGenerationSetupProgressTests	149
 ApplicationTests.Dynamic.Demo.DemoGenerationSharedTests	403	demo-a
 ApplicationTests.Dynamic.Demo.DemoGenerationShiftedTodayTests	1400	demo-b
 ApplicationTests.Dynamic.Demo.DemoGenerationStepScopeTests	293
@@ -112,6 +116,7 @@ ApplicationTests.Dynamic.Demo.DemoPeopleTests	288
 ApplicationTests.Dynamic.Demo.DemoReportsDemoLoginOffTests	40	demo-a
 ApplicationTests.Dynamic.Demo.DemoReportsDemoLoginOnTests	40	demo-a
 ApplicationTests.Dynamic.Demo.DemoReportsTests	0	demo-a
+ApplicationTests.Dynamic.Demo.DemoStepSendTests	172
 ApplicationTests.Dynamic.Demo.DemoStructureSharedMasterPreflightTests	40	demo-a
 ApplicationTests.Dynamic.Demo.DemoStructureTests	4	demo-a
 ApplicationTests.Dynamic.Demo.DemoTimelineTests	0
@@ -155,12 +160,14 @@ ApplicationTests.Dynamic.EntityServiceNoProviderTests	0
 ApplicationTests.Dynamic.EventDefinitionHardeningTests	2
 ApplicationTests.Dynamic.EventDefinitionTests	3
 ApplicationTests.Dynamic.EventGuardTests	4
+ApplicationTests.Dynamic.EventLookupChainTests	23
 ApplicationTests.Dynamic.EventRuntimeTests	8
 ApplicationTests.Dynamic.ExportTests	3
 ApplicationTests.Dynamic.ExtensionModuleTests	0
 ApplicationTests.Dynamic.FactLockHardeningTests	1
 ApplicationTests.Dynamic.FieldServiceTests	2
 ApplicationTests.Dynamic.ImportTests	6
+ApplicationTests.Dynamic.IntegrationRegistryMutationTests	258
 ApplicationTests.Dynamic.IntegrationStateTests	0
 ApplicationTests.Dynamic.InventoryPackageTests	0
 ApplicationTests.Dynamic.LedgerDefinitionTests	1
@@ -229,6 +236,7 @@ ApplicationTests.Dynamic.ReportRollupMaskTests	1
 ApplicationTests.Dynamic.ReportRunnerSqlTests	85
 ApplicationTests.Dynamic.ReportRunnerTests	68
 ApplicationTests.Dynamic.ReportSqlEquivalenceTests	65
+ApplicationTests.Dynamic.ReportWindowStatementTests	38
 ApplicationTests.Dynamic.RetiredFieldGuardTests	5
 ApplicationTests.Dynamic.RollupFieldRulesTests	3
 ApplicationTests.Dynamic.RollupFormulaMaskTests	20
@@ -321,6 +329,7 @@ WebAPITests.AdminDashboardPreviewApiTests	5
 WebAPITests.AdminGroupsApiTests	25
 WebAPITests.AdminUsersApiTests	21
 WebAPITests.AuthApiTests	61
+WebAPITests.BrandApiTests	45
 WebAPITests.BuiltInReportsApiTests	9
 WebAPITests.ConcurrencyExceptionTests	7
 WebAPITests.ConversionApiTests	5
@@ -347,6 +356,7 @@ WebAPITests.Dynamic.AccountingSalesInvoiceTests+ReceiptDetails	485
 WebAPITests.Dynamic.AccountingSalesInvoiceTests+Receipts	275
 WebAPITests.Dynamic.AccountingUpgradeFrom130Tests	92
 WebAPITests.Dynamic.AccountingUpgradeFrom140Tests	78
+WebAPITests.Dynamic.AccountingUpgradeFrom150Tests	358
 WebAPITests.Dynamic.AddressMasterTests+Part1	170
 WebAPITests.Dynamic.AddressMasterTests+Part2	140
 WebAPITests.Dynamic.AddressMasterTests+Part3	138
@@ -354,6 +364,7 @@ WebAPITests.Dynamic.AllocationCoreTests	131
 WebAPITests.Dynamic.AllocationSourceLineTests	120
 WebAPITests.Dynamic.AllocationSourceTests	8
 WebAPITests.Dynamic.AmendmentTests	98
+WebAPITests.Dynamic.AmountDecimalsApiTests	70
 WebAPITests.Dynamic.AnnotationPackageGuardTests	30
 WebAPITests.Dynamic.AppBaselineTests	12
 WebAPITests.Dynamic.AppCombinationTests	109
@@ -366,6 +377,7 @@ WebAPITests.Dynamic.AppFormat19Tests	30
 WebAPITests.Dynamic.AppFormat6Tests	4
 WebAPITests.Dynamic.AppFormat7Tests	26
 WebAPITests.Dynamic.AppFormat8Tests	58
+WebAPITests.Dynamic.AppGroupMapTests	293
 WebAPITests.Dynamic.AppMalformedImportApiTests	5
 WebAPITests.Dynamic.AppMeasureLabelPackageTests	8
 WebAPITests.Dynamic.AppPackageFormatTests	1
@@ -377,6 +389,7 @@ WebAPITests.Dynamic.AppUpgradeApplyTests	37
 WebAPITests.Dynamic.AppUpgradeCodedTests	67
 WebAPITests.Dynamic.AppUpgradeCompareTests	202
 WebAPITests.Dynamic.AppUpgradeFlowTests	77
+WebAPITests.Dynamic.AppUpgradeIntegrationNotifyTests	313
 WebAPITests.Dynamic.AppUpgradeIntegrationTests	54
 WebAPITests.Dynamic.AppUpgradeLabelTests	10
 WebAPITests.Dynamic.AppUpgradeMasterTests	84
@@ -425,6 +438,7 @@ WebAPITests.Dynamic.CatchUpTests	26
 WebAPITests.Dynamic.ChainFlaggedConvertTests	17
 WebAPITests.Dynamic.ChainLookupMissTests	9
 WebAPITests.Dynamic.ChainSecurityTests	22
+WebAPITests.Dynamic.ChunkedUploadLimitTests	22
 WebAPITests.Dynamic.ClosedDefinitionTests	19
 WebAPITests.Dynamic.ClosedModuleTests	15
 WebAPITests.Dynamic.ConcurrentWriteApiTests	4
@@ -441,9 +455,11 @@ WebAPITests.Dynamic.CoreOnePackageTests	18
 WebAPITests.Dynamic.CoreTwoConversionTests	6
 WebAPITests.Dynamic.CoreTwoLinePickTests	3
 WebAPITests.Dynamic.CoreTwoPackageTests	8
+WebAPITests.Dynamic.CorruptIntegrationRegistrationTests	133
 WebAPITests.Dynamic.CrmDesignCaseAppTests	17
 WebAPITests.Dynamic.CrmMasterTests	11
 WebAPITests.Dynamic.CrmSalesAppTests	172
+WebAPITests.Dynamic.DamagedDeclarationRecoveryTests	33
 WebAPITests.Dynamic.DataFeedTests	38
 WebAPITests.Dynamic.DemoDataApiTests	2000
 WebAPITests.Dynamic.DemoSeedOnStartupApiTests	2000
@@ -452,9 +468,11 @@ WebAPITests.Dynamic.DepartmentsApiTests	3
 WebAPITests.Dynamic.DesignCaseTemplateTests	86
 WebAPITests.Dynamic.EntitiesApiTests	3
 WebAPITests.Dynamic.EventAmendDeclarationTests	25
+WebAPITests.Dynamic.EventErrorVisibilityTests	89
 WebAPITests.Dynamic.ExportApiTests	3
 WebAPITests.Dynamic.FieldsApiTests	2
 WebAPITests.Dynamic.FormulaApiTests	5
+WebAPITests.Dynamic.GroupMapPreviewQueryTests	48
 WebAPITests.Dynamic.HeaderPickTests	19
 WebAPITests.Dynamic.HistoryApiTests	3
 WebAPITests.Dynamic.Hr1a.DepartmentReportFilterTests	2
@@ -482,6 +500,7 @@ WebAPITests.Dynamic.ItemMasterTests+Part1	131
 WebAPITests.Dynamic.ItemMasterTests+Part2	81
 WebAPITests.Dynamic.ItemUnitPackageTests	104
 WebAPITests.Dynamic.ItemUomLookupUpgradeTests	9
+WebAPITests.Dynamic.LinePickFilterTests	40
 WebAPITests.Dynamic.LinePickTests	12
 WebAPITests.Dynamic.LineToleranceTests	63
 WebAPITests.Dynamic.LineTracePackageTests	10
@@ -497,6 +516,7 @@ WebAPITests.Dynamic.LockWhenReferencedTests	36
 WebAPITests.Dynamic.LookupActiveOnlyTests	49
 WebAPITests.Dynamic.LookupCandidatesTests	41
 WebAPITests.Dynamic.LookupHintTests	6
+WebAPITests.Dynamic.LookupOrderContributionUpgradeTests	20
 WebAPITests.Dynamic.LookupOrderTests	11
 WebAPITests.Dynamic.LookupOrderUpgradeTests	15
 WebAPITests.Dynamic.LookupValueTests	35
@@ -552,11 +572,22 @@ WebAPITests.Dynamic.PeriodLocks.PeriodLockApiTests	12
 WebAPITests.Dynamic.PeriodLocks.PeriodLockConcurrencyTests	12
 WebAPITests.Dynamic.PeriodLocks.PeriodLockInventoryTests	97
 WebAPITests.Dynamic.PeriodLocks.PeriodLockTraceAnnotationTests	8
+WebAPITests.Dynamic.PermissionAxes.AdminRevokedWhileWaitingTests	23
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesEventTests	1
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesHeaderDefaultTests	1
 WebAPITests.Dynamic.PermissionAxes.PermissionAxesUpgradeTests	5
 WebAPITests.Dynamic.PermissionAxes.SystemPrivilegesApiTests	3
 WebAPITests.Dynamic.PermissionsApiTests	1
+WebAPITests.Dynamic.PlanReorderTests+Availability	235
+WebAPITests.Dynamic.PlanReorderTests+Basics	94
+WebAPITests.Dynamic.PlanReorderTests+MaskedRefs	126
+WebAPITests.Dynamic.PlanReorderTests+Masking	361
+WebAPITests.Dynamic.PlanReorderTests+RunLog	180
+WebAPITests.Dynamic.PlanReorderTests+Schedule	496
+WebAPITests.Dynamic.PlanReorderTests+Supply	156
+WebAPITests.Dynamic.PlanReorderTests+Upgrade	266
+WebAPITests.Dynamic.PlanReorderTests+UpgradeFrom330	58
+WebAPITests.Dynamic.PlanReorderTests+WriteLimit	35
 WebAPITests.Dynamic.PolicyApiTests	19
 WebAPITests.Dynamic.PrintApiTests	42
 WebAPITests.Dynamic.ProductionBomTests	116
@@ -581,6 +612,7 @@ WebAPITests.Dynamic.RefGuardListTests	13
 WebAPITests.Dynamic.RefGuardTests	32
 WebAPITests.Dynamic.ReferenceLockTitleTests	33
 WebAPITests.Dynamic.RelationsApiTests	3
+WebAPITests.Dynamic.Restore.RestoreGuardTests	27
 WebAPITests.Dynamic.RowPreviewTests	20
 WebAPITests.Dynamic.S2g5FinalReviewTests	31
 WebAPITests.Dynamic.S4p2CoreTests	60
@@ -604,6 +636,7 @@ WebAPITests.Dynamic.SharedMasterDesignerTests	31
 WebAPITests.Dynamic.SharedMasterExportTests	12
 WebAPITests.Dynamic.SharedMasterFeasibilityTests	13
 WebAPITests.Dynamic.SharedMasterFreezeTests	34
+WebAPITests.Dynamic.SharedMasterGrantImpactTests	256
 WebAPITests.Dynamic.SharedMasterImportTests	13
 WebAPITests.Dynamic.SharedMasterMergeTests	48
 WebAPITests.Dynamic.SharedMasterOpenTests	32
@@ -631,11 +664,16 @@ WebAPITests.Dynamic.TemplateInstantiateTests	29
 WebAPITests.Dynamic.TitleTemplateApiTests	4
 WebAPITests.Dynamic.TraceFeasibilityProbeTests	5
 WebAPITests.Dynamic.TraceGuardTests	27
+WebAPITests.Dynamic.TraceTotalFormulaUpgradeTests	124
 WebAPITests.Dynamic.TraceTotalPackageTests	204
 WebAPITests.Dynamic.TraceTotalTests	46
 WebAPITests.Dynamic.TracedLineFieldLockTests	41
 WebAPITests.Dynamic.UnitAccessGuardTests	17
 WebAPITests.Dynamic.ViewsApiTests	3
+WebAPITests.Dynamic.VisibilityConditionTests	35
+WebAPITests.Dynamic.VisibilityPickTests	56
+WebAPITests.Dynamic.VisibilityReadCostTests	52
+WebAPITests.Dynamic.VisibilityTitleTests	235
 WebAPITests.Dynamic.WorkCalendarApiTests	17
 WebAPITests.EffectsDefinitionApiTests	4
 WebAPITests.EffectsRuntimeApiTests	7
