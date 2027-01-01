@@ -1,5 +1,6 @@
 using DynamicModules.Application.Dynamic.AccountService.SystemPrivileges;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Application.Dynamic.WorkflowService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -9,7 +10,7 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.AccountService.Commands.DeleteGroup;
 
-public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowRepository approvalFlows, ISystemSettingRepository settings, IModulePolicyRepository modulePolicies, IModuleRepository modules, IUnitOfWork uow, SystemPrivilegeHolders holders, IPeriodLockRepository periodLocks, IPermissionRepository permissions, DynamicModules.Application.Common.RequestLocale requestLocale, IEventRepository events) : IRequestHandler<DeleteGroupRequest, ServiceResult>
+public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowRepository approvalFlows, ISystemSettingRepository settings, IModulePolicyRepository modulePolicies, IModuleRepository modules, IUnitOfWork uow, SystemPrivilegeHolders holders, IPeriodLockRepository periodLocks, IPermissionRepository permissions, DynamicModules.Application.Common.RequestLocale requestLocale, IEventRepository events, IAppRepository apps) : IRequestHandler<DeleteGroupRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(DeleteGroupRequest request, CancellationToken ct)
     {
@@ -70,6 +71,8 @@ public class DeleteGroupHandler(IAccountRepository accounts, IApprovalFlowReposi
         foreach (var e in await events.ListTrackedAsync(ct))
             if (e.Definition.Amend is { NotifyGroupIds: { } notify } amend && notify.Contains(group.Id))
                 e.Definition = e.Definition with { Amend = amend with { NotifyGroupIds = notify.Where(others.Contains).ToList() } };
+        // 整合登記裡記著的通知群組同理：事件補建時會照它還原（#586）
+        IntegrationRegistry.ForgetGroup(await apps.ListIntegrationsAsync(ct), group.Id);
         await accounts.DeleteGroupAsync(group, ct);
         await uow.CommitAsync(ct);
         holders.Report(holdersBefore, await holders.SnapshotAsync(ct));

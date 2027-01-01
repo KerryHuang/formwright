@@ -33,9 +33,9 @@ public partial class IntegrationReconciler
             if (existing is null)
             {
                 if (old.Events.Contains(e.Code) && !allowCreate) return Why(MessageText.IntegrationEventMissingRetry, e.Code);
+                input = Restored(input, old, created, world.LiveGroups);
                 var made = await sender.Send(new CreateEventRequest(input), ct);
                 if (!made.IsSuccess) return $"事件 {e.Code}：{Describe(made)}";
-                NoteNotify(created, e.Code, NotifyOf(input));
             }
             else
             {
@@ -43,7 +43,7 @@ public partial class IntegrationReconciler
                 if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId, old))
                     return Why(MessageText.IntegrationEventChanged, e.Code);
                 NoteNotify(created, e.Code, InstalledNotify(old, existing, NotifyOf(fitted), world.LiveGroups));
-                KeepMark(old, created, e.Code);
+                KeepMark(old, created, e.Code, existing, world.LiveGroups);
                 var kept = KeepNotifyGroups(KeepPolicies(input, existing), existing, world.LiveGroups);
                 var written = WrittenNotify(old, existing, kept, input, world.LiveGroups);
                 // 舊版刪群組時沒清的殘留（#544）：調和時順手清掉並登記，不等下次改寫事件
@@ -163,10 +163,33 @@ public partial class IntegrationReconciler
         if (groups is not null) items.NotifyGroups[code] = groups;
     }
 
-    /// <summary>「客戶改過通知群組」的標記跟著事件走（#586）；事件重建時不帶，那是照宣告新裝的。</summary>
-    private static void KeepMark(IntegrationItems from, IntegrationItems to, string code)
+    /// <summary>
+    /// 客戶指定的通知群組（#586），扣掉已刪除的；沒有標記回 null。事件還在就以它的現值為準（標記之後又在設計器改過），
+    /// 事件被刪掉，或這一版的事件沒有通知設定，才用登記的。
+    /// </summary>
+    private static List<long>? CustomersNotify(IntegrationItems items, string code, ModuleEvent? existing, IReadOnlySet<long> living) =>
+        !items.NotifyEdited.TryGetValue(code, out var chosen) ? null
+            : Living(existing?.Definition.Amend is { Mode: null } amend ? amend.NotifyGroupIds ?? [] : chosen, living);
+
+    /// <summary>「客戶改過通知群組」的標記跟著事件走（#586）；事件不在了（<paramref name="existing"/> 是 null）就沿用登記的群組。</summary>
+    private static void KeepMark(IntegrationItems from, IntegrationItems to, string code, ModuleEvent? existing, IReadOnlySet<long> living)
     {
-        if (from.NotifyEdited.Contains(code)) to.NotifyEdited.Add(code);
+        if (CustomersNotify(from, code, existing, living) is { } mine) to.NotifyEdited[code] = mine;
+    }
+
+    /// <summary>
+    /// 事件要新建或補建時的通知群組，並登記：客戶指定過的照登記還原（空的就維持不通知，不改回宣告的），整合上次寫的群組也沿用；沒有標記的照宣告。
+    /// </summary>
+    private static EventInput Restored(EventInput input, IntegrationItems old, IntegrationItems to, IReadOnlySet<long> living)
+    {
+        if (CustomersNotify(old, input.Key, null, living) is not { } mine)
+        {
+            NoteNotify(to, input.Key, NotifyOf(input));
+            return input;
+        }
+        KeepMark(old, to, input.Key, null, living);
+        NoteNotify(to, input.Key, old.NotifyGroups.GetValueOrDefault(input.Key));
+        return WithNotify(input, mine);
     }
 
     /// <summary>宣告通知的套件群組照目前的對應解析成權限群組；沒對應、已刪除的不算。</summary>
@@ -207,22 +230,57 @@ public partial class IntegrationReconciler
     private static List<long>? WrittenNotify(IntegrationItems items, ModuleEvent existing, EventInput written, EventInput declared, IReadOnlySet<long> living) =>
         SameGroups(NotifyOf(written), NotifyOf(declared)) ? NotifyOf(declared) : InstalledNotify(items, existing, NotifyOf(declared), living);
 
+    /// <summary>升級時事件的通知群組用誰的：新宣告的、客戶指定的（有標記）、事件現在的；兩邊都改過是衝突。</summary>
+    private enum NotifyChoice { Declared, Customers, Current, Conflict }
+
     /// <summary>
-    /// 升級時的通知群組三方判斷（v4 修正輪主控裁決 5）：新舊宣告的代號沒變，保留現值；變了而客戶沒改過，用新宣告的；兩邊都改過是衝突（回 null）。
-    /// 只比代號與登記的群組，不看新代號對到誰，試走與套用的結果才會一樣。兩邊都先扣掉已刪除的群組：刪群組會順手從事件拿掉（#544），不算客戶改過。
-    /// 客戶在「調整通知群組」改過的有標記（#586），一律保留現值：代號沒變就留著，變了是衝突；舊宣告讀不出來時看不出有沒有變，留著，不擋恢復（#578）。
+    /// 升級時的通知群組三方判斷（v4 修正輪主控裁決 5）：新舊宣告的代號沒變，保留現值；變了而客戶沒改過，用新宣告的；兩邊都改過是衝突。
+    /// 只看代號、標記與登記的群組，不看新宣告解析成什麼：在解析之前就能判斷，新版事件引用這次才新增的欄位時，預覽也看得出衝突，試走與套用的結果才會一樣。
+    /// 都先扣掉已刪除的群組：刪群組會順手從事件拿掉（#544），不算客戶改過。
+    /// 客戶在「調整通知群組」改過的有標記（#586），一律保留他的：代號變了才是衝突；新版沒有宣告通知、舊版本來就沒有、或舊宣告讀不出來（不擋恢復，#578）都沒有兩邊都改的問題。
+    /// 沒有標記的，新版拿掉通知就照新版清空；宣告了但沒有群組（空清單）和沒有宣告是兩回事。
     /// </summary>
+    /// <param name="previous">原本的宣告；整份讀不出來是 null。</param>
     /// <param name="mapped">升級前的群組對應。</param>
-    private static EventInput? UpgradeNotify(EventInput input, AppEvent declared, AppEvent? previous, ModuleEvent existing, IntegrationItems old,
+    private static NotifyChoice ChooseNotify(AppEvent declared, AppEvent? previous, ModuleEvent? existing, IntegrationItems old,
         IReadOnlyDictionary<string, long> mapped, IReadOnlySet<long> living)
     {
-        static IReadOnlyCollection<string> Codes(AppEvent? e) => e?.Amend?.Notify?.Groups ?? [];
-        var same = Codes(declared).ToHashSet(StringComparer.Ordinal).SetEquals(Codes(previous));
-        if (old.NotifyEdited.Contains(existing.Key)) return same || previous is null ? KeepNotifyGroups(input, existing, living) : null;
-        if (same) return KeepNotify(input, existing, living);
+        static HashSet<string> Codes(AppEvent? e) => (e?.Amend?.Notify?.Groups ?? []).ToHashSet(StringComparer.Ordinal);
+        var same = Codes(declared).SetEquals(Codes(previous));
+        if (old.NotifyEdited.ContainsKey(declared.Code))
+            return same || declared.Amend?.Notify is null || previous?.Amend?.Notify is null ? NotifyChoice.Customers : NotifyChoice.Conflict;
+        if (existing is null || (declared.Amend?.Notify is null && previous?.Amend?.Notify is not null)) return NotifyChoice.Declared;
+        if (same) return NotifyChoice.Current;
         var before = Codes(previous).Where(mapped.ContainsKey).Select(c => mapped[c]).ToList();
         return InstalledNotify(old, existing, before, living) is { } installed
-            && SameGroups(Living(existing.Definition.Amend?.NotifyGroupIds, living), Living(installed, living)) ? input : null;
+            && SameGroups(Living(existing.Definition.Amend?.NotifyGroupIds, living), Living(installed, living)) ? NotifyChoice.Declared : NotifyChoice.Conflict;
+    }
+
+    /// <summary>
+    /// 升級預覽的權杖（#586）：這次更新改了通知宣告的事件，現在通知誰、客戶指定了誰。它們決定保留、照新版還是衝突，預覽之後變了就要重新預覽；
+    /// 通知宣告沒有變的不列，客戶怎麼調整都保留，不必讓預覽過期。
+    /// </summary>
+    public async Task<List<string>> NotifyTokenPartsAsync(App owner, IReadOnlyCollection<AppIntegrationDecl> decls, CancellationToken ct)
+    {
+        static string List(IEnumerable<long>? groups) => groups is null ? "-" : $"[{string.Join(",", groups.Order())}]";
+        var parts = new List<string>();
+        if (decls.Count == 0) return parts;
+        var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == owner.Id && r.Installed).ToDictionary(r => r.Code, StringComparer.Ordinal);
+        var living = (await Permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
+        foreach (var decl in decls.OrderBy(d => d.Code, StringComparer.Ordinal))
+        {
+            if (!rows.TryGetValue(decl.Code, out var row) || IntegrationRegistry.Items(row) is not { } items) continue;
+            var before = IntegrationRegistry.Declaration(owner, decl.Code)?.Events.ToDictionary(e => e.Code, StringComparer.Ordinal) ?? [];
+            foreach (var e in decl.Events.Where(e => items.Events.Contains(e.Code)).OrderBy(e => e.Code, StringComparer.Ordinal))
+            {
+                var (next, old) = (e.Amend?.Notify?.Groups, before.GetValueOrDefault(e.Code)?.Amend?.Notify?.Groups);
+                if ((next is null) == (old is null) && (next ?? []).ToHashSet(StringComparer.Ordinal).SetEquals(old ?? [])) continue;
+                var existing = await events.GetByKeyAsync(e.Code, ct);
+                parts.Add($"notify:{decl.Code}:{e.Code}:{(existing is null ? "x" : List(Living(existing.Definition.Amend?.NotifyGroupIds, living)))}:"
+                    + List(CustomersNotify(items, e.Code, existing, living)));
+            }
+        }
+        return parts;
     }
 
     internal static EventInput KeepPolicies(EventInput input, ModuleEvent existing) => input with

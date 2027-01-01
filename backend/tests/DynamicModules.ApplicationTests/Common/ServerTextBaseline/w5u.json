@@ -4,5 +4,17 @@
     "en-US": "Provide the list of notification groups; send an empty list to notify nobody",
     "th": "กรุณาระบุรายการกลุ่มแจ้งเตือน หากไม่ต้องการแจ้งใครให้ส่งรายการว่าง",
     "vi": "Hãy cung cấp danh sách nhóm thông báo; gửi danh sách trống nếu không muốn thông báo cho ai"
+  },
+  "IntegrationNotifyTokenRequired": {
+    "zh-TW": "請帶上這個通知設定的版本，重新整理頁面後再試",
+    "en-US": "Include the version of this notification setting; reload the page and try again",
+    "th": "กรุณาส่งเวอร์ชันของการตั้งค่าแจ้งเตือนนี้ โหลดหน้าใหม่แล้วลองอีกครั้ง",
+    "vi": "Hãy gửi kèm phiên bản của cài đặt thông báo này; tải lại trang rồi thử lại"
+  },
+  "IntegrationNotifyStale": {
+    "zh-TW": "通知設定已被別人改過，請確認目前的設定後再儲存",
+    "en-US": "Someone else has changed this notification setting. Check the current setting before saving again",
+    "th": "มีผู้อื่นเปลี่ยนการตั้งค่าแจ้งเตือนนี้แล้ว กรุณาตรวจสอบค่าปัจจุบันก่อนบันทึกอีกครั้ง",
+    "vi": "Người khác đã thay đổi cài đặt thông báo này. Hãy kiểm tra cài đặt hiện tại trước khi lưu lại"
   }
 }

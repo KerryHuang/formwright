@@ -77,21 +77,32 @@ public partial class IntegrationReconciler
 
         foreach (var e in AppFlowInstaller.InDependencyOrder(decl.Events))
         {
+            // 這幾項不必解析新宣告就知道套不了，先判斷：試走時引用這次才新增的欄位會解析不到，不能因此漏掉（#586）
+            var existing = await events.GetByKeyAsync(e.Code, ct);
+            var registered = old.Events.Contains(e.Code);
+            if (existing is not null && !registered) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
+            var located = world.ModuleIds.TryGetValue(e.Source, out var sourceId);
+            if (existing is not null && located && existing.SourceModuleId != sourceId) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
+            var choice = registered ? ChooseNotify(e, previous?.Events.FirstOrDefault(x => x.Code == e.Code), existing, old, mapped, world.LiveGroups) : NotifyChoice.Declared;
+            if (choice == NotifyChoice.Conflict) return Why(MessageText.IntegrationEventConflict, e.Code);
             var (input, errors) = AppEffectsCodec.ToInput(e, world.Lookups([]));
             if (input is null) { if (dryRun) continue; return $"unbound: 事件 {e.Code}：{string.Join("；", errors)}"; }
             var (fitted, unfit) = await FitFromStatesAsync(input, e.Code, ct);
             if (fitted is null) { if (dryRun) continue; return unfit; }
             NoteSkipped(next, e.Code, input, fitted);
             input = WithNotify(fitted, Living(NotifyOf(fitted), world.LiveGroups));
-            var existing = await events.GetByKeyAsync(e.Code, ct);
             ServiceResult r;
-            if (existing is not null && old.Events.Contains(e.Code))
+            if (existing is not null)
             {
-                if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || existing.SourceModuleId != sourceId) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
-                if (UpgradeNotify(input, e, previous?.Events.FirstOrDefault(x => x.Code == e.Code), existing, old, mapped, world.LiveGroups) is not { } decided)
-                    return Why(MessageText.IntegrationEventConflict, e.Code);
+                if (!located) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
+                var decided = choice switch
+                {
+                    NotifyChoice.Customers => WithNotify(input, CustomersNotify(old, e.Code, existing, world.LiveGroups)),
+                    NotifyChoice.Current => KeepNotify(input, existing, world.LiveGroups),
+                    _ => input
+                };
                 NoteNotify(next, e.Code, WrittenNotify(old, existing, decided, input, world.LiveGroups));
-                KeepMark(old, next, e.Code);
+                KeepMark(old, next, e.Code, existing, world.LiveGroups);
                 input = decided;
                 // 沒衝突但來源狀態比宣告少（夥伴補回當初略過的狀態）也要更新帶回，否則略過登記會在這輪消失（複審 N2）
                 if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId, old) && Serialize(existing.NameI18n) == Serialize(input.Name)
@@ -99,13 +110,21 @@ public partial class IntegrationReconciler
                                && SameGroups(existing.Definition.Amend?.NotifyGroupIds, NotifyOf(input)))) { next.Events.Add(e.Code); continue; }
                 r = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing) with { Active = existing.Active }, FromPackage: true), ct);
             }
-            else if (existing is not null) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
-            else if (!present || dryRun) continue;
+            else if (!present || dryRun)
+            {
+                // 被刪掉、現在又補不回來的：客戶指定過通知群組就留著登記，之後重試補建時才還原得了
+                if (registered && old.NotifyEdited.ContainsKey(e.Code))
+                {
+                    Restored(input, old, next, world.LiveGroups);
+                    next.Events.Add(e.Code);
+                }
+                continue;
+            }
             else
             {
+                input = Restored(input, old, next, world.LiveGroups);
                 r = await sender.Send(new CreateEventRequest(input with { Active = running && input.Active }), ct);
                 if (!running && input.Active) suspended.Events.Add(e.Code);
-                NoteNotify(next, e.Code, NotifyOf(input));
             }
             if (!r.IsSuccess) return $"事件 {e.Code}：{Describe(r)}";
             next.Events.Add(e.Code);
@@ -113,16 +132,16 @@ public partial class IntegrationReconciler
 
         foreach (var c in decl.Checks)
         {
+            var existing = await checks.GetByKeyAsync(c.Code, ct);
+            if (existing is not null && !old.Checks.Contains(c.Code)) return Why(MessageText.IntegrationCheckCodeTaken, c.Code);
             var (input, errors) = AppEffectsCodec.ToInput(c, world.Lookups([]));
             if (input is null) { if (dryRun) continue; return $"unbound: 檢查 {c.Code}：{string.Join("；", errors)}"; }
-            var existing = await checks.GetByKeyAsync(c.Code, ct);
             ServiceResult r;
-            if (existing is not null && old.Checks.Contains(c.Code))
+            if (existing is not null)
             {
                 if (dryRun || (!CheckConflicts(existing, input) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Checks.Add(c.Code); continue; }
                 r = await sender.Send(new UpdateCheckRequest(c.Code, KeepPolicies(input, existing) with { Active = existing.Active }), ct);
             }
-            else if (existing is not null) return Why(MessageText.IntegrationCheckCodeTaken, c.Code);
             else if (!present || dryRun) continue;
             else
             {
@@ -138,22 +157,21 @@ public partial class IntegrationReconciler
         {
             var input = AppFlowInstaller.ConversionInputOf(c, world.IdMap(), out var missing);
             var existing = await conversions.GetByKeyAsync(c.Code, ct);
-            if (existing is not null && old.Conversions.Contains(c.Code) && NotOwned(old, c.Code, existing))
+            if (existing is not null && (!old.Conversions.Contains(c.Code) || NotOwned(old, c.Code, existing)))
                 return Why(MessageText.IntegrationConversionCodeTaken, c.Code);
             // T48：已轉出過單據就不改追溯或數量欄位（已轉量照目前定義算，改了剩餘量會重算），和套件層轉換同一套判斷；試走與套用都擋
-            if (existing is not null && old.Conversions.Contains(c.Code) && TraceChanged(existing, c, world.IdMap())
+            if (existing is not null && TraceChanged(existing, c, world.IdMap())
                 && await ledger.ConvertedHeadersAsync(existing.TargetModuleId, existing.Definition.Header.SourceFieldId, ct) is > 0 and var inUse)
                 return $"{ConversionInUsePrefix}{inUse}: 轉換 {c.Code}";
             if (input is null) { if (dryRun) continue; return $"unbound: 轉換 {c.Code}：{string.Join("、", missing)}"; }
             ServiceResult r;
-            if (existing is not null && old.Conversions.Contains(c.Code))
+            if (existing is not null)
             {
                 next.ConversionIds[c.Code] = existing.Id;
                 if (dryRun || (!await ConversionConflictsAsync(existing, input, ct) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Conversions.Add(c.Code); continue; }
                 r = await sender.Send(
                     new UpdateConversionRequest(c.Code, KeepsTolerance(ClearsSet(input), existing) with { Active = existing.Active }), ct);
             }
-            else if (existing is not null) return Why(MessageText.IntegrationConversionCodeTaken, c.Code);
             else if (!present || dryRun) continue;
             else
             {

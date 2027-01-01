@@ -60,8 +60,8 @@ public record IntegrationResponse(
     public IReadOnlyList<IntegrationNotifyEvent> NotifyEvents { get; init; } = [];
 }
 
-/// <summary>整合事件的變更通知對象；Groups 是空的代表不通知任何人。</summary>
-public record IntegrationNotifyEvent(string Event, I18nText Name, IReadOnlyList<IntegrationNotifyGroup> Groups);
+/// <summary>整合事件的變更通知對象；Groups 是空的代表不通知任何人。Token 是目前的版本，調整時帶回來，之後有人改過就會被擋下。</summary>
+public record IntegrationNotifyEvent(string Event, I18nText Name, IReadOnlyList<IntegrationNotifyGroup> Groups, string Token);
 
 public record IntegrationNotifyGroup(long Id, I18nText Name);
 
@@ -135,7 +135,7 @@ public static class AppMessages
     public const string UpgradeDowngrade = "新版的版號比目前的小，不支援降版";
     public const string UpgradeStale = "內容已變更，請重新預覽";
     public const string UpgradeBlocked = "目前不能套用這次更新";
-    public const string UpgradeStaleCode = "upgradeStale";
+    public const string UpgradeStaleCode = "upgradeStale", IntegrationNotifyStaleCode = "integrationNotifyStale";
     public const string UpgradeBlockedCode = "upgradeBlocked";
     /// <summary>沒有可套用的新版（已是最新、沒有新版、降版）：套用時遇到就重新預覽，畫面收起舊清單。</summary>
     public const string UpgradeUnavailableCode = "upgradeUnavailable";

@@ -183,11 +183,13 @@ public sealed class AdminRevokedWhileWaitingTests : IDisposable
             .Concat(db.Set<AppIntegration>().AsNoTracking().ToList().Select(i => i.ItemsJson!))
             .Append($"a:{db.Set<AuditLogEntry>().Count(a => a.Action == "app.integrationNotify" && a.Result == AuditResult.Success)}").ToList());
         var before = State();
+        var detail = await JsonOf(await admin.GetAsync($"{Base}/apps/{AppUpgradeIntegrationNotifyTests.Job}"));
+        var token = detail.GetProperty("integrations")[0].GetProperty("notifyEvents")[0].TryGetProperty("token", out var t) ? t.GetString() : null;
         var second = _world.As("second");
         _pause.Before(() => revoke == Revoke.Demote ? DemoteAsync("second") : DeactivateAsync("second"));
 
         var res = await second.PutAsJsonAsync($"{Base}/apps/{AppUpgradeIntegrationNotifyTests.Job}/integrations/fromSrc/events/{AppUpgradeIntegrationNotifyTests.Event}/notify",
-            new { groupIds = new[] { _world.GBoth } });
+            new { groupIds = new[] { _world.GBoth }, token });
 
         _pause.Ran.Should().BeTrue();
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync());

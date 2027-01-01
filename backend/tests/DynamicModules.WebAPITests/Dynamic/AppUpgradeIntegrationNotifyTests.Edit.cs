@@ -27,12 +27,24 @@ public partial class AppUpgradeIntegrationNotifyTests
 
     private async Task AdjustAsync(params long[] groups)
     {
-        var res = await PutNotifyAsync(new { groupIds = groups });
+        var res = await PutNotifyAsync(new { groupIds = groups, token = await NotifyTokenAsync() });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
         Notify().Should().BeEquivalentTo(groups.Distinct());
     }
 
-    private List<string> Edited() => IntegrationItems.TryParse(Row().ItemsJson)!.NotifyEdited;
+    /// <summary>有「客戶改過」標記的事件；順便確認登記仍然可信（標記一定在登記的事件裡，必修 11）。</summary>
+    private List<string> Edited()
+    {
+        IntegrationItems.TryParse(Row().ItemsJson).Should().NotBeNull("正常流程不會產生讀不出來的登記");
+        return JsonNode.Parse(Row().ItemsJson!)!["notifyEdited"] is JsonObject marks ? marks.Select(m => m.Key).ToList() : [];
+    }
+
+    /// <summary>登記裡客戶指定的群組；沒有標記是 null。</summary>
+    private List<long>? Chosen() => JsonNode.Parse(Row().ItemsJson!)!["notifyEdited"]?[Event]?.AsArray().Select(x => x!.GetValue<long>()).ToList();
+
+    /// <summary>詳細頁上這個事件的版本權杖；沒有列出是 null。</summary>
+    private async Task<string?> NotifyTokenAsync() => (await IntegrationOfAsync()).GetProperty("notifyEvents").EnumerateArray()
+        .Where(e => e.GetProperty("event").GetString() == Event).Select(e => e.TryGetProperty("token", out var t) ? t.GetString() : null).SingleOrDefault();
 
     private async Task EnableAsync(bool on) => (await _rig.Admin.PutAsJsonAsync(Integration, new { enabled = on })).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -232,24 +244,27 @@ public partial class AppUpgradeIntegrationNotifyTests
         await EnableAsync(true);
 
         (await IntegrationOfAsync()).GetProperty("notifyEvents").GetArrayLength().Should().Be(0);
-        (await PutNotifyAsync(new { groupIds = new[] { X } })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await PutNotifyAsync(new { groupIds = new[] { X }, token = "t" })).StatusCode.Should().Be(HttpStatusCode.NotFound);
         Notify().Should().BeNullOrEmpty();
     }
 
     // ---- 拒絕 ----
 
-    /// <summary>群組不存在、沒帶 groupIds、寫成 null 都是 400，什麼都不寫：漏帶欄位不能當成清空。</summary>
+    /// <summary>群組不存在、沒帶 groupIds 或 token、寫成 null 都是 400，什麼都不寫：漏帶欄位不能當成清空，也不能略過版本比對。</summary>
     [Theory]
-    [InlineData("""{ "groupIds": [ 999999 ] }""", "groupIds")]
-    [InlineData("""{ }""", "groupIds")]
-    [InlineData("""{ "groupIds": null }""", "groupIds")]
-    [InlineData("""{ "groupIds": "1" }""", null)]
+    [InlineData("""{ "groupIds": [ 999999 ], "token": "$" }""", "groupIds")]
+    [InlineData("""{ "token": "$" }""", "groupIds")]
+    [InlineData("""{ "groupIds": null, "token": "$" }""", "groupIds")]
+    [InlineData("""{ "groupIds": "1", "token": "$" }""", null)]
+    [InlineData("""{ "groupIds": [] }""", "token")]
+    [InlineData("""{ "groupIds": [], "token": null }""", "token")]
+    [InlineData("""{ "groupIds": [], "token": " " }""", "token")]
     public async Task InvalidGroups_400_NothingWritten_576(string body, string? key)
     {
         await SetupAsync();
         var before = Row().ItemsJson;
 
-        var res = await _rig.Admin.PutAsync(NotifyUrl(), new StringContent(body, Encoding.UTF8, "application/json"));
+        var res = await _rig.Admin.PutAsync(NotifyUrl(), new StringContent(body.Replace("$", await NotifyTokenAsync()), Encoding.UTF8, "application/json"));
 
         var text = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
@@ -263,7 +278,7 @@ public partial class AppUpgradeIntegrationNotifyTests
     public async Task MixedGroups_AreAllOrNothing_AndDuplicatesCollapse_576()
     {
         await SetupAsync();
-        (await PutNotifyAsync(new { groupIds = new[] { Other, 999999 } })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await PutNotifyAsync(new { groupIds = new[] { Other, 999999 }, token = await NotifyTokenAsync() })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         Notify().Should().Equal(X);
 
         await AdjustAsync(Other, Other, Y);
@@ -276,7 +291,7 @@ public partial class AppUpgradeIntegrationNotifyTests
     {
         await SetupAsync();
         foreach (var url in new[] { NotifyUrl(app: "nope"), NotifyUrl(code: "nope"), NotifyUrl(ev: "nope"), NotifyUrl(app: Src) })
-            (await PutNotifyAsync(new { groupIds = new[] { Other } }, url: url)).StatusCode.Should().Be(HttpStatusCode.NotFound, url);
+            (await PutNotifyAsync(new { groupIds = new[] { Other }, token = "t" }, url: url)).StatusCode.Should().Be(HttpStatusCode.NotFound, url);
         Notify().Should().Equal(X);
     }
 
@@ -292,16 +307,22 @@ public partial class AppUpgradeIntegrationNotifyTests
                 { UserId = "designer-only", ProgramCode = SystemProgramCodes.Designer, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true });
         });
 
-        (await PutNotifyAsync(new { groupIds = new[] { Other } }, _rig.App.AsUser("designer-only"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await PutNotifyAsync(new { groupIds = new[] { Other }, token = "t" }, _rig.App.AsUser("designer-only"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         Notify().Should().Equal(X);
     }
 
-    /// <summary>登記或宣告讀不出來：明確拒絕，不猜；詳細頁不列事件。</summary>
+    /// <summary>登記或宣告讀不出來：明確拒絕，不猜；詳細頁不列事件。標記指到沒登記的事件也算（必修 11），重試不會把它洗掉。</summary>
     [Theory]
     [InlineData("items")]
     [InlineData("decl")]
-    [InlineData("mark")]
+    [InlineData("""{ "": [] }""")]
+    [InlineData("""{ "nt-other": [] }""")]
+    [InlineData("""{ "nt-make": null }""")]
+    [InlineData("""{ "nt-make": [ 0 ] }""")]
+    [InlineData("""{ "nt-make": [ "1" ] }""")]
+    [InlineData("""[ "nt-make" ]""")]
+    [InlineData("null")]
     public async Task Damaged_409_AndNotListed_576(string part)
     {
         await SetupAsync();
@@ -313,17 +334,22 @@ public partial class AppUpgradeIntegrationNotifyTests
             else
             {
                 var items = JsonNode.Parse(row.ItemsJson!)!;
-                items["notifyEdited"] = new JsonArray("");
+                items["notifyEdited"] = JsonNode.Parse(part);
                 row.ItemsJson = items.ToJsonString();
             }
         });
 
-        var res = await PutNotifyAsync(new { groupIds = new[] { Other } });
+        var res = await PutNotifyAsync(new { groupIds = new[] { Other }, token = "t" });
 
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
         (await res.Content.ReadAsStringAsync()).Should().Contain("讀不出來");
         Notify().Should().Equal(X);
         (await IntegrationOfAsync()).GetProperty("notifyEvents").GetArrayLength().Should().Be(0);
+        if (part is "decl" or "items") return;
+        var damaged = Row().ItemsJson;
+        await RetryAsync();
+        Row().Status.Should().Be(IntegrationStatus.Blocked);
+        Row().ItemsJson.Should().Be(damaged);
     }
 
     /// <summary>稽核記下哪個事件、改之前與之後的群組。</summary>

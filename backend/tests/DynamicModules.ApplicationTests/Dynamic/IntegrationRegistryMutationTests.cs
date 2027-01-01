@@ -213,10 +213,32 @@ public class IntegrationRegistryMutationTests
         [var key] when Optional.Contains(key) && key != "conversions" => kind is "remove" or "empty" || key == "suspendedActive" && kind == "null",
         ["suspendedActive", var list] => kind == "empty" || list == "conversions" && kind == "remove",
         ["suspendedActive", _, _] => kind == "remove",
-        ["traceTotals", _] or ["conversionIds", _] or ["skippedFromStates", _] or ["notifyGroups", _] => kind is "remove" || path[0] is "skippedFromStates" or "notifyGroups" && kind == "empty",
-        ["skippedFromStates" or "notifyGroups", _, _] or ["notifyEdited", _] => kind == "remove",
+        ["traceTotals", _] or ["conversionIds", _] or ["skippedFromStates", _] or ["notifyGroups", _] or ["notifyEdited", _] => kind is "remove" || path[0] is "skippedFromStates" or "notifyGroups" or "notifyEdited" && kind == "empty",
+        ["skippedFromStates" or "notifyGroups" or "notifyEdited", _, _] => kind == "remove",
         _ => false
     };
+
+    /// <summary>客戶改過通知群組的標記（#586 審查必修 11）：只能是登記過的事件，值是群組清單；整個鍵不存在的舊登記照樣可讀。</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("""{}""", true)]
+    [InlineData("""{ "e1": [] }""", true)]
+    [InlineData("""{ "e1": [ 7, 8 ] }""", true)]
+    [InlineData("""{ "e2": [ 7 ] }""", false)]
+    [InlineData("""{ "e1": [ 7 ], "e2": [] }""", false)]
+    [InlineData("""{ "E1": [ 7 ] }""", false)]
+    [InlineData("""{ "": [] }""", false)]
+    [InlineData("""{ "e1": null }""", false)]
+    [InlineData("""{ "e1": [ 0 ] }""", false)]
+    [InlineData("""{ "e1": 7 }""", false)]
+    [InlineData("""[ "e1" ]""", false)]
+    [InlineData("null", false)]
+    public void NotifyMark_MustBelongToARegisteredEvent_586(string? marks, bool trusted)
+    {
+        var json = JsonNode.Parse("""{ "fields": [], "events": [ "e1" ], "checks": [] }""")!;
+        if (marks is not null) json["notifyEdited"] = JsonNode.Parse(marks);
+        (IntegrationItems.TryParse(json.ToJsonString()) is not null).Should().Be(trusted);
+    }
 
     [Theory]
     [MemberData(nameof(Integrations))]
@@ -282,7 +304,7 @@ public class IntegrationRegistryMutationTests
             SuspendedActive = new IntegrationSuspendedItems(decl.Events.Select(e => e.Code).ToList(), [], []),
             SkippedFromStates = decl.Events.Take(1).ToDictionary(e => e.Code, _ => new List<long> { ++id }),
             NotifyGroups = decl.Events.Take(1).ToDictionary(e => e.Code, _ => new List<long> { ++id }),
-            NotifyEdited = decl.Events.Take(1).Select(e => e.Code).ToList()
+            NotifyEdited = decl.Events.Take(1).ToDictionary(e => e.Code, _ => new List<long> { ++id })
         };
         return (new App { Id = 1, Key = app, NameI18n = parsed.V2.Manifest.Name, IntegrationsJson = IntegrationDeclarations.ToJson([decl]) },
             new AppIntegration { AppId = 1, Code = code, Installed = true, Enabled = true, Status = IntegrationStatus.Active, ItemsJson = items.ToJson() });

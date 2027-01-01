@@ -62,10 +62,10 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
     public Dictionary<string, List<long>> NotifyGroups { get; init; } = [];
 
     /// <summary>
-    /// 客戶自己改過通知群組的事件代碼（#586），含改成不通知任何人的。只有「調整通知群組」會寫；刪群組順手清掉的不寫，所以分得出空的是誰弄的。
-    /// 有標記的一律保留現值，新版改了通知對象時當成兩邊都改過。沒有這個鍵的舊資料讀成空的。
+    /// 客戶自己改過通知群組的事件（代碼 → 他指定的群組，#586）；空清單是客戶決定不通知任何人。只有「調整通知群組」會加上或拿掉；刪群組只從清單扣掉那個群組。
+    /// 有標記的一律保留客戶的，新版改了通知對象時當成兩邊都改過；事件不見了，補建時照這裡還原。只會是登記過的事件，沒有這個鍵的舊資料讀成空的。
     /// </summary>
-    public List<string> NotifyEdited { get; init; } = [];
+    public Dictionary<string, List<long>> NotifyEdited { get; init; } = [];
 
     /// <summary>
     /// 升級時引用的欄位換了登記的整合，但還沒接過去的部分（#574）；沒有就是 null。重試、啟用、重新開啟時由調和先接完才算安裝完整，
@@ -118,7 +118,7 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
                 && Fields.DistinctBy(f => (f.Module, f.Code)).Count() == Fields.Count && Fields.DistinctBy(f => f.FieldId).Count() == Fields.Count
                 && Codes(Events) && Codes(Checks) && Codes(Conversions) && TraceTotals.All(x => !string.IsNullOrWhiteSpace(x))
                 && ConversionIds.All(x => x.Value > 0 && Conversions.Contains(x.Key)) && ConversionIds.Values.Distinct().Count() == ConversionIds.Count
-                && Ids(SkippedFromStates) && Ids(NotifyGroups) && Codes(NotifyEdited)
+                && Ids(SkippedFromStates) && Ids(NotifyGroups) && Ids(NotifyEdited) && NotifyEdited.Keys.All(Events.Contains)
                 && (SuspendedActive is null || Codes(SuspendedActive.Events) && Codes(SuspendedActive.Checks) && Codes(SuspendedActive.Conversions))
                 && (Rewire is null || Rewire.Fields.Values.All(x => x is not null) && Rewire.Events.Values.All(x => x is { Key: not null, Definition: not null }));
         }

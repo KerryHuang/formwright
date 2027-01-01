@@ -53,7 +53,7 @@ public sealed class AppResponseBuilder(
                     d.OnPartnerClosed ?? "skip", d.With.Select(w => new AppRequirementData(w.Id, w.Modules)).ToList())
                     {
                         CatchUp = withDependents && row.Installed ? await CatchUpAsync(row, ct) : [],
-                        NotifyEvents = withDependents && row.Installed ? await NotifyEventsAsync(d, row, ct) : []
+                        NotifyEvents = withDependents ? await NotifyEventsAsync(app, row, ct) : []
                     });
             }
             // 宣告讀不出來的（#578）：名稱與夥伴都在宣告裡，只列得出代號
@@ -81,18 +81,13 @@ public sealed class AppResponseBuilder(
         return options;
     }
 
-    private async Task<List<IntegrationNotifyEvent>> NotifyEventsAsync(AppIntegrationDecl decl, AppIntegration row, CancellationToken ct)
+    private async Task<List<IntegrationNotifyEvent>> NotifyEventsAsync(App app, AppIntegration row, CancellationToken ct)
     {
         var result = new List<IntegrationNotifyEvent>();
-        if (Integrations.IntegrationRegistry.Items(row) is not { } items) return result;
-        List<PermissionGroup>? groups = null;
-        foreach (var e in Commands.IntegrationNotify.Declared(decl, items))
-        {
-            if (await events.GetByKeyAsync(e.Code, ct) is not { } ev || Commands.IntegrationNotify.AmendOf(ev) is not { } amend) continue;
-            groups ??= await permissions.ListGroupsAsync(ct);
-            result.Add(new IntegrationNotifyEvent(ev.Key, ev.NameI18n,
-                groups.Where(g => amend.NotifyGroupIds?.Contains(g.Id) == true).Select(g => new IntegrationNotifyGroup(g.Id, g.NameI18n)).ToList()));
-        }
+        var groups = await permissions.ListGroupsAsync(ct);
+        foreach (var t in await Commands.IntegrationNotify.TargetsAsync(app, row, groups.Select(g => g.Id).ToHashSet(), apps, events, ct))
+            result.Add(new IntegrationNotifyEvent(t.Event.Key, t.Event.NameI18n,
+                groups.Where(g => t.Amend.NotifyGroupIds?.Contains(g.Id) == true).Select(g => new IntegrationNotifyGroup(g.Id, g.NameI18n)).ToList(), t.Token));
         return result;
     }
 

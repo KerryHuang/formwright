@@ -72,6 +72,21 @@ public static class IntegrationRegistry
     public static void Save(AppIntegration row, IntegrationItems items) => row.ItemsJson = items.ToJson();
 
     /// <summary>
+    /// 刪除群組：從每個整合登記的通知群組扣掉它，之後重用同一個 Id 的群組才不會收到通知。客戶改過的標記不加也不拿掉，扣完是空的就是不通知。
+    /// 登記讀不出來的不碰，照原樣留給調和回報。呼叫端負責提交。
+    /// </summary>
+    public static void ForgetGroup(IEnumerable<AppIntegration> rows, long groupId)
+    {
+        foreach (var row in rows)
+        {
+            if (Items(row) is not { Unwritten: false } items) continue;
+            // 每個清單都要扣，不能找到一個就停
+            var removed = items.NotifyEdited.Values.Concat(items.NotifyGroups.Values).Sum(groups => groups.RemoveAll(g => g == groupId));
+            if (removed > 0) Save(row, items);
+        }
+    }
+
+    /// <summary>
     /// 讀一個整合並判斷可不可信。除了兩份各自完整，安裝過的還要對得起來：
     /// <list type="bullet">
     /// <item>登記了宣告沒有的東西：宣告少了內容（升級拿掉項目時會同時取消登記，正常不會發生），宣告不可信。</item>
