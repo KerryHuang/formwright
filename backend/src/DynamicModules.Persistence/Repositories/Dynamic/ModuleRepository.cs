@@ -71,6 +71,22 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
         ? FullAsync(m => m.Id == id, q => q.FirstOrDefaultAsync(m => m.Id == id, ct))
         : db.Set<Module>().FirstOrDefaultAsync(m => m.Id == id, ct);
 
+    public async Task<IReadOnlyList<Module>> GetByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct)
+    {
+        var cacheable = Cacheable();
+        var found = new List<Module>();
+        var missing = new List<long>();
+        foreach (var id in ids.Distinct())
+            if (cacheable && _full.TryGetValue(id, out var hit) && db.Entry(hit).State != EntityState.Detached) found.Add(hit);
+            else missing.Add(id);
+        if (missing.Count == 0) return found;
+        var loaded = await WithChildren().Where(m => missing.Contains(m.Id)).ToListAsync(ct);
+        if (cacheable)
+            foreach (var module in loaded) _full[module.Id] = module;
+        found.AddRange(loaded);
+        return found;
+    }
+
     // 區塊→欄位→選項與規則是兩條平行的集合，單條 JOIN 會得到「選項列數 × 規則數」的笛卡兒積，模組變大時急遽放大，所以能拆就拆成多條查詢。
     // 但拆開後幾條 SQL 之間不是同一個快照：只在「目前 DbContext 已在交易中」才拆，其餘維持單條查詢（#254 審查必修）。
     // 交易中的讀取是一致的：EF 自己開的交易（EfTransactionManager／PostgresTransactionManager）一開始就持有全庫寫入鎖
@@ -103,13 +119,16 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
     public Task<bool> HostEntityExistsAsync(string hostEntityKey, CancellationToken ct) =>
         db.Set<Module>().AnyAsync(m => m.HostEntityKey == hostEntityKey, ct);
 
-    public async Task<IReadOnlyList<(Module Source, Field Field)>> ListIncomingReferenceFieldsAsync(string targetModuleKey, CancellationToken ct)
+    public Task<IReadOnlyList<(Module Source, Field Field)>> ListIncomingReferenceFieldsAsync(string targetModuleKey, CancellationToken ct) =>
+        ListIncomingReferenceFieldsAsync(new HashSet<string>(StringComparer.Ordinal) { targetModuleKey }, ct);
+
+    public async Task<IReadOnlyList<(Module Source, Field Field)>> ListIncomingReferenceFieldsAsync(IReadOnlySet<string> targetModuleKeys, CancellationToken ct)
     {
         var modules = await AllAsync(ct);
         return modules
             .SelectMany(m => m.Blocks.SelectMany(b => b.Fields).Select(f => (Source: m, Field: f)))
             .Where(x => x.Field is { Type: FieldType.Reference, Status: FieldStatus.Active }
-                        && x.Field.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } t && t.Key == targetModuleKey)
+                        && x.Field.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } t && targetModuleKeys.Contains(t.Key))
             .OrderBy(x => x.Field.Id).ToList();
     }
 

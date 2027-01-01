@@ -63,16 +63,14 @@ public sealed class AppDependencyChecker(IAppRepository apps, IModuleRepository 
             if (other.Requires.Apps.Any(r => r.Id == target.Key)) dependents[other.Key] = other;
 
         var unaffiliated = new HashSet<string>();
-        foreach (var member in target.Modules)
+        // 所有成員一次查完（#613）：逐個模組查的話，詳細頁的查詢次數跟著成員數增加
+        var memberIds = target.Modules.Select(m => m.ModuleId).ToHashSet();
+        var memberKeys = (await modules.ListAsync(ct)).Where(m => memberIds.Contains(m.Id)).Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var (source, field) in await modules.ListIncomingReferenceFieldsAsync(memberKeys, ct))
         {
-            var module = await modules.GetByIdAsync(member.ModuleId, includeChildren: false, ct);
-            if (module is null) continue;
-            foreach (var (source, field) in await modules.ListIncomingReferenceFieldsAsync(module.Key, ct))
-            {
-                if (integrationFields.Contains(field.Id) || ownContributions.Contains(field.Id)) continue;
-                if (!appOfModule.TryGetValue(source.Id, out var owner)) unaffiliated.Add(source.Key);
-                else if (owner.Key != target.Key && owner.Status == AppStatus.Open) dependents[owner.Key] = owner;
-            }
+            if (integrationFields.Contains(field.Id) || ownContributions.Contains(field.Id)) continue;
+            if (!appOfModule.TryGetValue(source.Id, out var owner)) unaffiliated.Add(source.Key);
+            else if (owner.Key != target.Key && owner.Status == AppStatus.Open) dependents[owner.Key] = owner;
         }
         return new DependentsResult(dependents.Values.OrderBy(a => a.Key, StringComparer.Ordinal).ToList(), unaffiliated.Order().ToList());
     }

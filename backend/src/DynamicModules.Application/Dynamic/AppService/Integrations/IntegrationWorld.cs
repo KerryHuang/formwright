@@ -53,10 +53,11 @@ internal sealed class IntegrationWorld
             var bindings = await apps.GetBindingsAsync(app.Id, ct);
             if (bindings.Fields.Count == 0)
                 return $"積木包 {app.Key} 是在整合功能之前開啟的，缺少欄位對照，請重建";
-            foreach (var member in app.Modules.Where(m => only is null || only.Contains(m.Code)))
+            var members = app.Modules.Where(m => only is null || only.Contains(m.Code)).ToList();
+            var loaded = (await modules.GetByIdsAsync(members.Select(m => m.ModuleId).ToList(), ct)).ToDictionary(m => m.Id);
+            foreach (var member in members)
             {
-                var module = await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct);
-                if (module is null) return $"模組 {prefix}{member.Code} 不存在";
+                if (!loaded.TryGetValue(member.ModuleId, out var module)) return $"模組 {prefix}{member.Code} 不存在";
                 world.ModuleKeys[prefix + member.Code] = module.Key;
                 world.ModuleIds[prefix + member.Code] = module.Id;
                 if (prefix == "") world.OwnerModules[member.Code] = module;

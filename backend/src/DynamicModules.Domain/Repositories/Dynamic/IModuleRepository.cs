@@ -18,6 +18,10 @@ public interface IModuleRepository
     Task<HashSet<string>> ListUserIdsAsync(CancellationToken ct);
     /// <summary>所有模組（含未啟用）中、啟用中且指向該模組的參照欄位；來源模組只載入區塊與欄位。呼叫端自行過濾來源模組狀態。</summary>
     Task<IReadOnlyList<(Module Source, Field Field)>> ListIncomingReferenceFieldsAsync(string targetModuleKey, CancellationToken ct);
+    /// <summary>同上，一次看多個目標模組：查詢次數和目標數無關（#613）。</summary>
+    Task<IReadOnlyList<(Module Source, Field Field)>> ListIncomingReferenceFieldsAsync(IReadOnlySet<string> targetModuleKeys, CancellationToken ct);
+    /// <summary>一次載入多個完整模組（含子項），查詢次數和 id 數無關（#613）；不存在的 id 不在結果裡。</summary>
+    Task<IReadOnlyList<Module>> GetByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
     /// <summary>所有模組（含未啟用）中指向該既有實體的參照欄位（含停用的欄位）；來源模組只載入區塊與欄位。核心部門、班別的刪除守衛用。</summary>
     Task<IReadOnlyList<(Module Source, Field Field)>> ListEntityReferenceFieldsAsync(string entityKey, CancellationToken ct);
     /// <summary>是否有任何參照欄位（含停用的欄位、任何模組、含自己）指向該模組。</summary>
