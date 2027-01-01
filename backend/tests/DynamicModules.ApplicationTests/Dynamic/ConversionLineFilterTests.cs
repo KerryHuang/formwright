@@ -146,6 +146,31 @@ public class ConversionLineFilterTests : DesignerTestBase
         }
     }
 
+    /// <summary>同一個 scope 先讀分組、改了參照到的記錄再讀：要拿到新值，刪掉之後當空白，不沿用寫入前記下的。</summary>
+    [Fact]
+    public async Task U4R3_Group_value_is_read_again_after_a_write_in_the_same_scope()
+    {
+        var r = await Build();
+        var item = await Item(r, r.Goods);
+        var owner = (await Svc<IModuleRepository>().GetByKeyAsync("wf-item", includeChildren: true, default))!;
+        var type = owner.Blocks.SelectMany(b => b.Fields).Single(f => f.Id == r.ItemType);
+        var via = r.Line.Blocks.SelectMany(b => b.Fields).Single(f => f.Id == r.Via);
+        var perms = new EffectivePermissions(new HashSet<PermissionAction> { PermissionAction.Read }, DataScope.All, RecordScope.All,
+            new HashSet<long>(), new HashSet<long>(), new HashSet<long>(), "");
+        var access = new ConversionGrouper.Access(false, [new ConversionGrouper.Part(new ConversionGroupKey(r.Via, r.ItemType), via, type, owner, perms)]);
+        using var request = NewScope();
+        var (grouper, sender) = (request.ServiceProvider.GetRequiredService<ConversionGrouper>(), request.ServiceProvider.GetRequiredService<MediatR.ISender>());
+        async Task<string?> ReadAsync() => (await grouper.ValueAsync(access, 1, Via(r, item.Id), default)).Values.Single()?.GetString();
+
+        (await ReadAsync()).Should().Be($"opt_{r.Goods}");
+        var updated = await sender.Send(new DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord.UpdateRecordRequest(
+            item.Id, new Dictionary<string, JsonElement?> { [$"f_{r.ItemType}"] = J($"\"opt_{r.Service}\"") }, item.RowVersion));
+        updated.IsSuccess.Should().BeTrue(updated.Message);
+        (await ReadAsync()).Should().Be($"opt_{r.Service}");
+        (await sender.Send(new DeleteRecordRequest(item.Id, ((DynamicRecordResponse)updated.Data!).RowVersion))).IsSuccess.Should().BeTrue();
+        (await ReadAsync()).Should().BeNull("已刪除的當空白");
+    }
+
     [Fact]
     public async Task Where_NoVia_UsesLineField()
     {

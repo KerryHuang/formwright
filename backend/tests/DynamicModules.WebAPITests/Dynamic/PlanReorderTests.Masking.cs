@@ -209,6 +209,41 @@ public abstract partial class PlanReorderTests
             }
         }
 
+        /// <summary>
+        /// vg1 U4：同一個 scope 先後送好幾個請求（MCP 改記錄先讀再寫就是這樣），中間同一個人的權限被收回或給回來：
+        /// 產出單號、連結與供給欄位每次都重新判斷，不沿用前一個請求的結果。
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task U4R3_Outputs_and_supply_are_judged_again_for_every_request_in_a_scope(bool grantedFirst)
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            var run = await RunAsync();
+            var number = run.Rows.Values.Single().Pr!;
+            var openPr = (await KeysAsync(RunLine))["未轉請購量"];
+            var group = await GroupAsync("只看補貨檢查", Reader);
+            await GrantAsync(Run, group, ["read"]);
+            await GrantAsync(Po, group, ["read"]);
+
+            using var scope = App.Services.CreateScope();
+            var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+            using var acting = ActingScope.Begin(Reader);
+            foreach (var granted in new[] { grantedFirst, !grantedFirst, grantedFirst })
+            {
+                await GrantAsync(Pr, group, granted ? ["read"] : []);
+                var result = await sender.Send(new GetRecordRequest(run.Id));
+                result.IsSuccess.Should().BeTrue(result.Message);
+                var record = (DynamicRecordResponse)result.Data!;
+                var line = record.Details![RunLine].Single().Values;
+                line.Values.Any(v => v?.ToString().Contains(number) == true).Should().Be(granted, "明細的單號");
+                record.Values.Values.Any(v => v?.ToString().Contains(number) == true).Should().Be(granted, "表頭的單號");
+                (record.PlanOutputs ?? []).Any(o => o.Title == number).Should().Be(granted, "產生的單據清單");
+                line.ContainsKey(openPr).Should().Be(granted, "供給欄位");
+            }
+        }
+
         /// <summary>T-P60 第 2、4 步：範圍是本人的人看不到別人建的；標題隱藏也看不到；刪掉的單據只有全部範圍的人看得到當時的單號；關閉後照同樣規則。</summary>
         [Fact]
         public async Task TP60_ScopeTitleAndDeleted()

@@ -10,21 +10,17 @@ namespace DynamicModules.Application.Dynamic.PlanService;
 /// 執行紀錄的讀取遮罩（s4p 設計 §8.3、§9.3，U-34、U-47），掛在權限守衛的出口，所有讀取路徑共用：
 /// 讀者讀不完整的來源，該欄與供給合計一起隱藏；產出單號對所有人隱藏原值（不能篩選、排序、搜尋、進報表），
 /// 另記在 <see cref="EffectivePermissions.ComposedFieldIds"/>，由 <see cref="PlanOutputText"/> 依讀者組字後才顯示。
-/// 判斷不了（宣告失效、來源不在、讀不到）一律隱藏。
+/// 判斷不了（宣告失效、來源不在、讀不到）一律隱藏。每次授權各自判斷、不留結果：同一個 scope 會連送好幾個請求，中間來源的權限可能變了。
 /// </summary>
-public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies, ICurrentUser user, ISystemIdentity system, IRequestChannel channel)
+public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies)
 {
     private sealed record Mask(IReadOnlySet<long> Hidden, IReadOnlySet<long> Outputs);
-
-    /// <summary>來源讀不讀得到，系統身分與 MCP 通道的答案和使用者自己在畫面上不同，要分開記。</summary>
-    private readonly Dictionary<(string Plan, string User, bool System, RequestChannel Channel), Mask?> _cache = [];
 
     /// <param name="guard">由守衛傳自己進來（來源的讀取權也由它判斷），避免建構時循環。</param>
     public async Task<EffectivePermissions> ApplyAsync(Module module, EffectivePermissions perms, IDynamicAccessGuard guard, CancellationToken ct)
     {
         if (module.PlanKey is not { } key) return perms;
-        var reader = (key, user.UserId, system.Active, channel.Channel);
-        if (!_cache.TryGetValue(reader, out var mask)) _cache[reader] = mask = await BuildAsync(key, guard, ct);
+        var mask = await BuildAsync(key, guard, ct);
         // 不知道哪些欄位該遮就全部遮
         var fields = module.Blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToList();
         var hidden = mask is null ? fields.ToHashSet() : fields.Where(id => mask.Hidden.Contains(id) || mask.Outputs.Contains(id)).ToHashSet();

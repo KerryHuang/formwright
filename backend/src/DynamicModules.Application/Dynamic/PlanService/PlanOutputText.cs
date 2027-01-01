@@ -22,16 +22,8 @@ public sealed record PlanOutputLink(string ModuleKey, string ModuleName, long Re
 /// </summary>
 public class PlanOutputText(
     IPlanRepository plans, IModuleRepository modules, IRecordGate gate, IMessageCatalog messages,
-    RequestLocale requestLocale, ICurrentUser user, ISystemIdentity system, IRequestChannel channel)
+    RequestLocale requestLocale)
 {
-    /// <summary>
-    /// 誰、從哪個通道、為了什麼用途看哪個模組。單筆回應會分表頭、明細、清單組好幾次，共用才不重複授權；
-    /// 同一個 scope 可能換操作者或先讀後匯出，鍵少一項就會拿到別人的結果。
-    /// </summary>
-    private readonly record struct Purpose(string UserId, bool System, RequestChannel Channel, bool ForExport, long ModuleId);
-
-    private readonly Dictionary<Purpose, IModuleView?> _targets = [];
-
     /// <summary>每筆紀錄（表頭或結果明細）的產出單號文字，鍵是記錄 Id → 欄位鍵；不是執行紀錄、或讀者本來就看不到這一欄時是空的。</summary>
     public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>> ForAsync(
         Module module, EffectivePermissions perms, IReadOnlyCollection<Record> rows, CancellationToken ct, LocaleContext? locale = null)
@@ -130,9 +122,8 @@ public class PlanOutputText(
         var targets = new Dictionary<long, IModuleView>();
         foreach (var group in outputs.GroupBy(o => o.OutputModuleId))
         {
-            var key = new Purpose(user.UserId, system.Active, channel.Channel, forExport, group.Key);
-            if (!_targets.TryGetValue(key, out var target)) _targets[key] = target = await TargetAsync(group.Key, forExport, ct);
-            if (target is null) continue;
+            // 每次組字各自授權，不留到下一次：同一個 scope 會連送好幾個請求（MCP 先讀再改、複製記錄），中間權限可能變了
+            if (await TargetAsync(group.Key, forExport, ct) is not { } target) continue;
             targets[group.Key] = target;
             var ids = group.Select(o => o.OutputRecordId).ToList();
             result.UnionWith(target.Unrestricted ? ids : await target.InScopeIdsAsync(ids, ct));

@@ -18,11 +18,11 @@ public sealed record LineGroupValue(string? Key, IReadOnlyList<JsonElement?> Val
 /// <summary>
 /// 分組拆單（K-01）讀分組值：依讀者權限判斷看不看得到每個分組欄位（看不到整個 fail closed），再逐列取值。
 /// 經參照（via）讀一層時，參照到的記錄也要在讀者的資料範圍內，否則這一列算看不到（不從看不到的記錄搬值）。
-/// 每個請求一份（scoped）；同一請求多列指向同一筆記錄時只讀一次。
+/// 每個請求一份（scoped）；同一請求多列指向同一筆記錄時只讀一次，中間有寫入就重讀。
 /// </summary>
 public class ConversionGrouper(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ConversionValidator validator, ReferenceResolver resolver,
-    PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages)
+    PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, IWriteJournal journal)
 {
     /// <summary>一個分組欄位：Owner 是欄位所屬模組（明細本身或 via 目標），OwnerPerms 是讀者對它的讀取權限。</summary>
     public sealed record Part(ConversionGroupKey Key, Field? Via, Field Field, Module Owner, EffectivePermissions OwnerPerms);
@@ -31,6 +31,7 @@ public class ConversionGrouper(
     public sealed record Access(bool Row, IReadOnlyList<Part> Parts);
 
     private readonly Dictionary<(long Module, long Id, string Scope), (IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible)> _cache = new();
+    private int _dataVersion = -1;
 
     /// <summary>
     /// 讀者看不到任何一個分組欄位（含 via 欄位、via 目標模組沒有讀取權）回 null（呼叫端回 403）；轉換沒有分組不會呼叫。
@@ -118,6 +119,11 @@ public class ConversionGrouper(
     /// </summary>
     private async Task<(IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible)> OwnerValuesAsync(Part part, long id, CancellationToken ct)
     {
+        if (_dataVersion != journal.DataVersion)
+        {
+            _cache.Clear();
+            _dataVersion = journal.DataVersion;
+        }
         // 鍵帶範圍：同一個 scope 可能換操作者，不沿用別人的判斷
         var key = (part.Owner.Id, id, part.OwnerPerms.Records.Canonical());
         if (_cache.TryGetValue(key, out var cached)) return cached;
