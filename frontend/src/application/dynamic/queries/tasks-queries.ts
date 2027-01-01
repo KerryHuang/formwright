@@ -3,6 +3,7 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { isTaskHidden, type TaskInput, type TaskListFilter, type TaskListTab, type TaskPatch } from 'src/domain/dynamic/task-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import { hideDenied } from './denied-queries';
 
 export function useMyTasks(tab: MaybeRefOrGetter<TaskListTab>, filter: MaybeRefOrGetter<TaskListFilter>, page: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
   return useQuery({
@@ -24,28 +25,28 @@ export function useTaskSummary() {
 
 /** `id` null (dialog closed) keeps the query off. */
 export function useTask(id: MaybeRefOrGetter<number | null>) {
-  return useQuery({
-    queryKey: computed(() => ['task', toValue(id)]),
+  return hideDenied(computed(() => ['task', toValue(id)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getTask(toValue(id)!),
     enabled: computed(() => toValue(id) !== null),
     retry: false,
-  });
+  }));
 }
 
 export function useRecordTasks(recordId: MaybeRefOrGetter<number>) {
-  return useQuery({
-    queryKey: computed(() => ['record-tasks', toValue(recordId)]),
+  return hideDenied(computed(() => ['record-tasks', toValue(recordId)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getRecordTasks(toValue(recordId)),
     enabled: computed(() => Number.isFinite(toValue(recordId))),
-  });
+  }));
 }
 
 export function useTaskComments(id: MaybeRefOrGetter<number | null>) {
-  return useQuery({
-    queryKey: computed(() => ['task-comments', toValue(id)]),
+  return hideDenied(computed(() => ['task-comments', toValue(id)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getTaskComments(toValue(id)!),
     enabled: computed(() => toValue(id) !== null),
-  });
+  }));
 }
 
 /** Typing "@abc" asks the server for at most 20 active users; empty keyword lists the first ones. */

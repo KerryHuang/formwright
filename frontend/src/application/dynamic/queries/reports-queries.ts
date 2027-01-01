@@ -3,9 +3,10 @@ import { toValue, type MaybeRef } from 'vue';
 import { NO_RUN_FILTER, type ReportDataset, type ReportDefinition, type ReportRunFilter, type StatementDrill } from 'src/domain/dynamic/report-types';
 import type { I18nText } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { hideDenied } from './denied-queries';
 
 export function useReports() {
-  return useQuery({ queryKey: ['reports'], queryFn: dynamicApi.getReports });
+  return hideDenied(['reports'], (o) => useQuery({ ...o, queryFn: dynamicApi.getReports }));
 }
 
 export function useReport(id: MaybeRef<number>) {
@@ -68,12 +69,12 @@ export function useSetReportShares() {
 }
 
 export function useReportCatalogModules(locale: MaybeRef<string>) {
-  return useQuery({ queryKey: ['report-catalog-modules', locale], queryFn: () => dynamicApi.getReportCatalogModules(toValue(locale)) });
+  return hideDenied(['report-catalog-modules', locale], (o) => useQuery({ ...o, queryFn: () => dynamicApi.getReportCatalogModules(toValue(locale)) }));
 }
 
 /** 系統資料來源（任務、任務事件）；空系統也有。 */
 export function useReportDatasets(locale: MaybeRef<string>) {
-  return useQuery({ queryKey: ['report-datasets', locale], queryFn: () => dynamicApi.getReportDatasets(toValue(locale)) });
+  return hideDenied(['report-datasets', locale], (o) => useQuery({ ...o, queryFn: () => dynamicApi.getReportDatasets(toValue(locale)) }));
 }
 
 /**
@@ -82,15 +83,15 @@ export function useReportDatasets(locale: MaybeRef<string>) {
  */
 export function useSourceCatalog(dataset: MaybeRef<ReportDataset | undefined>, moduleKey: MaybeRef<string | null | undefined>, locale: MaybeRef<string>) {
   const isModule = () => (toValue(dataset) ?? 'module') === 'module';
-  return useQuery({
-    queryKey: ['report-source-catalog', dataset, moduleKey, locale],
+  return hideDenied(['report-source-catalog', dataset, moduleKey, locale], (o) => useQuery({
+    ...o,
     queryFn: () => (isModule()
       ? dynamicApi.getReportCatalog(toValue(moduleKey)!, toValue(locale))
       : dynamicApi.getReportDatasetCatalog(toValue(dataset)!, toValue(locale))),
     enabled: () => (isModule() ? !!toValue(moduleKey) : true),
     staleTime: 0,
     retry: false,
-  });
+  }));
 }
 
 export function usePreviewReport() {

@@ -3,11 +3,12 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type { Workflow, WorkflowResponse } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import { hideDenied } from './denied-queries';
 
 /** `null` data means the module has no workflow (the server answers 404); an empty key disables the query. */
 export function useWorkflowQuery(key: MaybeRefOrGetter<string>) {
-  return useQuery({
-    queryKey: computed(() => ['workflow', toValue(key)]),
+  return hideDenied(computed(() => ['workflow', toValue(key)]), (o) => useQuery({
+    ...o,
     queryFn: async (): Promise<WorkflowResponse | null> => {
       try {
         return await dynamicApi.getWorkflow(toValue(key));
@@ -21,7 +22,7 @@ export function useWorkflowQuery(key: MaybeRefOrGetter<string>) {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
-  });
+  }));
 }
 
 /** Saving or removing bumps what the schema carries (`workflow`), so every schema goes stale. */

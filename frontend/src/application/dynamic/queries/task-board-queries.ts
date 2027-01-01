@@ -10,6 +10,7 @@ import type { I18nText } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import { invalidateTasks } from './tasks-queries';
+import { hideDenied } from './denied-queries';
 
 /** `invalidateTasks`（tasks-queries）以 `['task-board']` 前綴一併失效；任務有任何變動，看板欄跟著重抓。 */
 export const boardKey = (source: BoardSource) => ['task-board', 'columns', source.viewId ?? null, source.config ?? null] as const;
@@ -181,11 +182,11 @@ export function useTaskViews(kind: MaybeRefOrGetter<TaskViewKind>, enabled: Mayb
 
 /** 一個存檔看板的設定、權限與（擁有者／管理員才有的）分享對象。 */
 export function useTaskView(id: MaybeRefOrGetter<number | null>, enabled: MaybeRefOrGetter<boolean> = true) {
-  return useQuery({
-    queryKey: computed(() => ['task-view', toValue(id)]),
+  return hideDenied(computed(() => ['task-view', toValue(id)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getTaskView(toValue(id)!),
     enabled: computed(() => toValue(id) !== null && toValue(enabled)),
-  });
+  }));
 }
 
 /** 分享對話框的選項：使用者、部門、群組；任何登入者都讀得到。 */

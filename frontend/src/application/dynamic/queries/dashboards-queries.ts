@@ -4,10 +4,10 @@ import type { DashboardCard, DashboardDetail, DashboardLayout } from 'src/domain
 import type { I18nText } from 'src/domain/dynamic/types';
 import type { ReportDateRange } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { withForbidden } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 
 export function useDashboards() {
-  return useQuery({ queryKey: ['dashboards'], queryFn: dynamicApi.getDashboards, retry: false });
+  return hideDenied(['dashboards'], (o) => useQuery({ ...o, queryFn: dynamicApi.getDashboards, retry: false }));
 }
 
 /** id 為 null 時不查。版面與個人版隨時可能被改，每次進頁重取。 */

@@ -3,6 +3,7 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type { LedgerBody, LedgerConfig, LedgerPoliciesBody } from 'src/domain/dynamic/events-ledger';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import { hideDenied } from './denied-queries';
 
 /** `null` data means the module is not a ledger module (the server answers 404). */
 export function useLedgerQuery(moduleKey: MaybeRefOrGetter<string>) {
@@ -54,22 +55,22 @@ export const useDeleteLedgerMutation = (moduleKey: MaybeRefOrGetter<string>) =>
 
 /** Reverse button and the 'reverses / reversed by' links; always fresh, since reversing elsewhere changes it. */
 export function useRecordLedger(id: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
-  return useQuery({
-    queryKey: computed(() => ['record-ledger', toValue(id)]),
+  return hideDenied(computed(() => ['record-ledger', toValue(id)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getRecordLedger(toValue(id)),
     enabled: computed(() => Number.isFinite(toValue(id)) && toValue(enabled)),
     retry: false,
-  });
+  }));
 }
 
 /** Records this record's events created in other modules. */
 export function useRecordEffects(id: MaybeRefOrGetter<number>) {
-  return useQuery({
-    queryKey: computed(() => ['record-effects', toValue(id)]),
+  return hideDenied(computed(() => ['record-effects', toValue(id)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getRecordEffects(toValue(id)),
     enabled: computed(() => Number.isFinite(toValue(id))),
     retry: false,
-  });
+  }));
 }
 
 /** 補連動會在別的模組建記錄、寫事實與歷程註記。 */

@@ -3,6 +3,7 @@ import { useQueries } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDeniedKey } from 'src/application/dynamic/queries/denied-queries';
 import { useDesignerMutation } from 'src/application/dynamic/queries/modules-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DesignerBlock, DesignerField } from 'src/domain/dynamic/types';
@@ -45,10 +46,11 @@ function optionsOf(candidates: DesignerField[], current: number | null | undefin
 }
 // 參照欄位指向的模組要載入明細才知道它的人員依據是不是使用者欄位；載入中或失敗就不列（fail closed）。key 與 useModuleDetail 共用快取
 const targetKeys = computed(() => subjectTargetKeys(props.blocks, props.moduleKey));
+const isDenied = useDeniedKey();
 const targetQueries = useQueries({
   queries: computed(() => targetKeys.value.map((key) => ({ queryKey: ['module', key], queryFn: () => dynamicApi.getModule(key), retry: false }))),
 });
-const targets = computed<SubjectTargets>(() => Object.fromEntries(targetKeys.value.map((key, i) => [key, targetQueries.value[i]?.data])));
+const targets = computed<SubjectTargets>(() => Object.fromEntries(targetKeys.value.map((key, i) => [key, isDenied(['module', key]) ? undefined : targetQueries.value[i]?.data])));
 const personOptions = computed(() => optionsOf(personCandidates(props.blocks, props.moduleKey, targets.value), props.personFieldId));
 const departmentOptions = computed(() => optionsOf(departmentCandidates(props.blocks), props.departmentFieldId));
 

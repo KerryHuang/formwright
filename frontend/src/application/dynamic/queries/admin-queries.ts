@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { AdminUserCreate, AdminUserUpdate, SystemPrivileges } from 'src/domain/dynamic/types';
-import { toValue, type MaybeRef } from 'vue';
+import { toValue, type MaybeRef, type Ref } from 'vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { withForbidden } from './denied-queries';
+import { hideDenied } from './denied-queries';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
 
 export function useAdminUsers() {
-  return withForbidden(['admin-users'], (o) => useQuery({ ...o, queryFn: dynamicApi.getAdminUsers }));
+  return hideDenied(['admin-users'], (o) => useQuery({ ...o, queryFn: dynamicApi.getAdminUsers }));
 }
 
 /** useUsers is staleTime Infinity, so ['users'] must be invalidated or new accounts never show; ['me'] covers an admin editing their own flag; group lists carry member ids, so they change with a user's groups. */
@@ -32,19 +32,19 @@ export const useSetUserSystemPrivileges = () =>
   useAdminMutation((v: { id: string; body: SystemPrivileges }) => dynamicApi.setUserSystemPrivileges(v.id, v.body));
 export const useSetUserActive = () => useAdminMutation((v: { id: string; active: boolean }) => dynamicApi.setUserActive(v.id, v.active));
 
-export function useAdminGroups() {
-  return withForbidden(['admin-groups'], (o) => useQuery({ ...o, queryFn: dynamicApi.getAdminGroups }));
+export function useAdminGroups(opts: { enabled?: Ref<boolean>; networkMode?: 'always' } = {}) {
+  return hideDenied(['admin-groups'], (o) => useQuery({ ...o, ...opts, queryFn: dynamicApi.getAdminGroups }));
 }
 
 /** Always refetched: the impact must be what the server sees now, not a cached count. */
 export function useGroupImpact(id: MaybeRef<number | null>) {
-  return useQuery({
-    queryKey: ['group-impact', id],
+  return hideDenied(['group-impact', id], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getGroupImpact(toValue(id)!),
     enabled: () => toValue(id) !== null,
     staleTime: 0,
     gcTime: 0,
-  });
+  }));
 }
 
 const GROUP_KEYS = ['admin-groups', 'groups', 'admin-users'];

@@ -1,18 +1,18 @@
 import { useQuery } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { withForbidden } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 
 export function useEntities() {
-  return useQuery({ queryKey: ['entities'], queryFn: () => dynamicApi.entities() });
+  return hideDenied(['entities'], (o) => useQuery({ ...o, queryFn: () => dynamicApi.entities() }));
 }
 
 export function useRelatedTabs(recordId: Ref<number>) {
-  return useQuery({
-    queryKey: ['related', recordId],
+  return hideDenied(['related', recordId], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.related(recordId.value),
     enabled: computed(() => Number.isFinite(recordId.value)),
-  });
+  }));
 }
 
 export function useRelatedPaged(recordId: Ref<number>, fieldId: Ref<number | undefined>, page: Ref<number>, size: Ref<number>) {

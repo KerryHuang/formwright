@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import type { DesignerBlock, DesignerField } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { queryClientOf } from 'src/test-utils/query-client-of';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import SubjectSettings from './SubjectSettings.vue';
 import { departmentCandidates, personCandidates } from './subject-fields';
@@ -167,5 +168,24 @@ describe('SubjectSettings', () => {
     const gone = opts.find((o) => o.value === 5)!;
     expect(gone.label).toContain('已停用');
     expect(gone.disable).toBe(true);
+  });
+
+  it('#634：目標模組被拒後，透過它的人員候選拿掉，又 500 也不回來；其他候選照常', async () => {
+    const w = mountIt();
+    await flushPromises();
+    const ids = () => (sel(w, 'subject-person').props('options') as { value: number }[]).map((o) => o.value);
+    expect(ids()).toEqual([2, 3, 7]);
+    const client = queryClientOf(w);
+    const load = api.getModule.getMockImplementation()!;
+    for (const status of [403, 500]) {
+      api.getModule.mockImplementation((key) => (key === 'customer' ? Promise.reject(Object.assign(new Error('x'), { status })) : load(key)));
+      await client.refetchQueries();
+      await flushPromises();
+      expect(ids()).toEqual([2, 7]);
+    }
+    api.getModule.mockImplementation(load);
+    await client.refetchQueries();
+    await flushPromises();
+    expect(ids()).toEqual([2, 3, 7]);
   });
 });

@@ -3,9 +3,10 @@ import { computed, type Ref } from 'vue';
 import type { Conversion, ConvertBody } from 'src/domain/dynamic/types';
 import { retryUnlessClientError } from 'src/application/dynamic/queries/schema-queries';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { hideDenied } from './denied-queries';
 
 export function useConversions() {
-  return useQuery({ queryKey: ['conversions'], queryFn: dynamicApi.getConversions });
+  return hideDenied(['conversions'], (o) => useQuery({ ...o, queryFn: dynamicApi.getConversions }));
 }
 
 /** A new conversion is POSTed, an existing one (editing) PUT by its key. */
@@ -34,33 +35,33 @@ export function useDeleteConversionMutation() {
 
 /** Line-condition choices for the designer; labels come in the request language, module edits show up on reopening. */
 export function useConversionWhereOptions(sourceLineModuleKey: Ref<string>, locale: Ref<string>) {
-  return useQuery({
-    queryKey: ['conversion-where-options', sourceLineModuleKey, locale],
+  return hideDenied(['conversion-where-options', sourceLineModuleKey, locale], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getConversionWhereOptions(sourceLineModuleKey.value),
     enabled: computed(() => !!sourceLineModuleKey.value),
     staleTime: 0,
     retry: retryUnlessClientError,
-  });
+  }));
 }
 
 /** 「依欄位分組」的候選；來源明細或目標換了就重問。 */
 export function useConversionGroupOptions(sourceLineModuleKey: Ref<string>, targetModuleKey: Ref<string>, locale: Ref<string>) {
-  return useQuery({
-    queryKey: ['conversion-group-options', sourceLineModuleKey, targetModuleKey, locale],
+  return hideDenied(['conversion-group-options', sourceLineModuleKey, targetModuleKey, locale], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getConversionGroupOptions(sourceLineModuleKey.value, targetModuleKey.value),
     enabled: computed(() => !!sourceLineModuleKey.value && !!targetModuleKey.value),
     staleTime: 0,
     retry: retryUnlessClientError,
-  });
+  }));
 }
 
 /** What can be converted from one record, with remaining quantities; always fresh because converting elsewhere changes it. */
 export function useRecordConversions(id: Ref<number>, enabled: Ref<boolean> = computed(() => true)) {
-  return useQuery({
-    queryKey: ['record-conversions', id],
+  return hideDenied(['record-conversions', id], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getRecordConversions(id.value),
     enabled: computed(() => Number.isFinite(id.value) && enabled.value),
-  });
+  }));
 }
 
 /** Required target fields the user must fill before converting; asked each time the dialog opens, since the source may have changed. */

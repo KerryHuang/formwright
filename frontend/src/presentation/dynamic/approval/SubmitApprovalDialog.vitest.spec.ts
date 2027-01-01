@@ -240,4 +240,22 @@ describe('SubmitApprovalDialog', () => {
     expect(w.emitted('submitted')).toBeUndefined();
     w.unmount();
   });
+
+  it('#634：開著時預覽被拒，先前的關卡收掉、不能送出；之後又 500 也一樣，恢復後才能送', async () => {
+    const o: Opts = {};
+    const w = await mountDialog(o);
+    expect(sendBtn().disabled).toBe(false);
+    qc.setDefaultOptions({ queries: { retry: false } });
+    for (const status of [403, 500]) {
+      o.previewFail = new HttpFail(status, { message: 'x' });
+      void qc.refetchQueries({ queryKey: ['approval-preview'] });
+      await vi.waitFor(() => expect(body().querySelector('[data-testid="preview-error"]')).not.toBeNull(), { timeout: 8000 });
+      expect(body().textContent).not.toContain('王主管');
+      expect(sendBtn().disabled).toBe(true);
+    }
+    o.previewFail = undefined;
+    await qc.refetchQueries({ queryKey: ['approval-preview'] });
+    await vi.waitFor(() => expect(sendBtn().disabled).toBe(false));
+    w.unmount();
+  }, 15000);
 });

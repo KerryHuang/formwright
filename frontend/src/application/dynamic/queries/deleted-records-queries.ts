@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { withForbidden } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 
 /** 一個模組的已刪除記錄；換模組時不沿用前一個模組的列。 */
 export function useDeletedBatches(moduleKey: Ref<string>, page: Ref<number>, size: number) {
@@ -14,12 +14,12 @@ export function useDeletedBatches(moduleKey: Ref<string>, page: Ref<number>, siz
 
 /** 預覽每次打開都重抓：可能已被別人還原，不拿舊內容當現況。 */
 export function useDeletedBatch(id: Ref<number | null>) {
-  return useQuery({
-    queryKey: ['deleted-batch', id],
+  return hideDenied(['deleted-batch', id], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.deletedBatch(id.value!),
     enabled: computed(() => id.value !== null),
     gcTime: 0,
-  });
+  }));
 }
 
 /** 還原會連動別的模組（參照接回、彙總、任務、上游狀態），成功後把記錄相關的查詢都標成要重抓。 */

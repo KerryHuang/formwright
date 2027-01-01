@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import type { Ref } from 'vue';
 import type { PolicyValue } from 'src/domain/dynamic/policy-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { withForbidden } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 
 /** 語系清單（系統管理員；讀資料庫，不讀快照）。 */
 export function useInstalledLocaleAdmin() {
@@ -11,7 +11,7 @@ export function useInstalledLocaleAdmin() {
 
 /** 匯出設計資料時可選的應用程式與模組（勾了設計資料範圍才取）。 */
 export function useDesignScopes(enabled: Ref<boolean>) {
-  return useQuery({ queryKey: ['design-scopes'], queryFn: dynamicApi.getDesignScopes, enabled });
+  return hideDenied(['design-scopes'], (o) => useQuery({ ...o, queryFn: dynamicApi.getDesignScopes, enabled }));
 }
 
 /** 任何語系寫入成功後：清單、生效政策（語系清單與文字）、登入選項都要重取，語言選單與文字才會換上新的。 */

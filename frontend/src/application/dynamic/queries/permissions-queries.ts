@@ -3,6 +3,7 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type { ModulePermissions } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { hideDenied } from './denied-queries';
 
 export function useUsers(opts: { enabled?: MaybeRefOrGetter<boolean> } = {}) {
   return useQuery({ queryKey: ['users'], queryFn: dynamicApi.getUsers, staleTime: Infinity, enabled: computed(() => toValue(opts.enabled ?? true)) });
@@ -24,7 +25,7 @@ export function useModulePermissions(key: MaybeRefOrGetter<string>) {
 }
 
 export function useGroups(opts: { enabled?: MaybeRefOrGetter<boolean> } = {}) {
-  return useQuery({ queryKey: ['groups'], queryFn: dynamicApi.getGroups, enabled: computed(() => toValue(opts.enabled ?? true)) });
+  return hideDenied(['groups'], (o) => useQuery({ ...o, queryFn: dynamicApi.getGroups, enabled: computed(() => toValue(opts.enabled ?? true)) }));
 }
 
 export function useSaveModulePermissions(key: MaybeRefOrGetter<string>) {

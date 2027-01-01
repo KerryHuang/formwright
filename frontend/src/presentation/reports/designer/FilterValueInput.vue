@@ -7,6 +7,7 @@ import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import PopupSelect from 'src/components/framework/PopupSelect.vue';
 import type { CatalogField } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { reportNeedsValue } from './designer-state';
 
@@ -49,15 +50,20 @@ const refValues = computed(() => (kind.value === 'reference' && props.field.refK
   ? [props.modelValue].flat().filter((v): v is string | number => v !== null && v !== undefined && v !== '') : []));
 // 參照明細的已存條件值：一般挑選器與單筆入口都不收明細，查了只會被誤標成已失效，所以只說明選了幾筆
 const pickedCount = computed(() => [props.modelValue].flat().filter((v) => v !== null && v !== undefined && v !== '').length);
+// 已刪除、沒有讀取權是查到的答案，不是失敗：記成結果，之後的系統錯誤或斷線就不會把先前的名稱放回來（#634）
+const titleOf = (id: string | number) => dynamicApi.getRecord(Number(id)).then(
+  (r) => ({ state: 'ok', title: r.title }) as const,
+  (e: ApiError) => {
+    if (e.status !== 404 && !isForbidden(e)) throw e;
+    return { state: e.status === 404 ? 'missing' : 'restricted' } as const;
+  },
+);
 const recordTitles = useQueries({
-  queries: computed(() => refValues.value.map((id) => ({
-    queryKey: ['record-title', id], queryFn: () => dynamicApi.getRecord(Number(id)), retry: false, staleTime: 30_000,
-  }))),
+  queries: computed(() => refValues.value.map((id) => ({ queryKey: ['record-title', id], queryFn: () => titleOf(id), retry: false, staleTime: 30_000 }))),
 });
 const knownTitles = computed(() => Object.fromEntries(refValues.value.map((id, i) => {
-  const r = recordTitles.value[i];
-  const status = (r?.error as { status?: number } | null | undefined)?.status;
-  return [String(id), r?.data ? r.data.title : status === 404 ? t('dynamic.reference.missing') : status === 403 ? t('dynamic.reference.restricted') : String(id)];
+  const r = recordTitles.value[i]?.data;
+  return [String(id), !r ? String(id) : r.state === 'ok' ? r.title : t(`dynamic.reference.${r.state}`)];
 })));
 
 // datetime-local 只認 yyyy-MM-ddTHH:mm 的營運時區牆上時間；帶偏移的值換算成營運時區（政策 locale.timeZone），沒有偏移的值本來就是牆上時間

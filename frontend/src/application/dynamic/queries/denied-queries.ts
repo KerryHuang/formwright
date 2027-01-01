@@ -1,5 +1,5 @@
 import { hashKey, useQueryClient, type QueryClient, type QueryKey, type QueryMeta } from '@tanstack/vue-query';
-import { computed, shallowReactive, toValue, type ComputedRef } from 'vue';
+import { computed, shallowReactive, toValue, type ComputedRef, type Ref } from 'vue';
 import { isForbidden } from 'src/services/api/http';
 
 /**
@@ -92,6 +92,23 @@ export function withForbidden<K extends QueryKey | ComputedRef<QueryKey>, R exte
   });
   const query = use({ queryKey, meta: deniedScope === undefined ? {} : { deniedScope } }, keepPrevious);
   return { ...query, forbidden: computed(() => denied.has(id.value)) };
+}
+
+/**
+ * 當選單、名單、預覽用的查詢：被拒之後 `data` 就是沒有，和還沒讀到一樣，用它的地方不必各自再判斷一次（#634）。
+ * 整頁內容用 `withForbidden`，才分得出「無權限」和「載入失敗」。
+ */
+export function hideDenied<K extends QueryKey | ComputedRef<QueryKey>, R extends { data: Ref<unknown> }>(
+  queryKey: K, use: (options: { queryKey: K; meta: QueryMeta }, keepPrevious: ComputedRef<KeepPrevious>) => R, deniedScope?: number,
+): Omit<R, 'data'> & { data: ComputedRef<R['data']['value'] | undefined>; forbidden: ComputedRef<boolean> } {
+  const query = withForbidden(queryKey, use, deniedScope);
+  return { ...query, data: computed(() => (query.forbidden.value ? undefined : query.data.value)) };
+}
+
+/** 一次查好幾份、不能各自包 `hideDenied` 的地方（`useQueries`）：問某個查詢鍵現在是不是無權限。鍵要和別處同一份查詢一致。 */
+export function useDeniedKey(): (queryKey: QueryKey) => boolean {
+  const { denied } = accessOf(useQueryClient());
+  return (queryKey) => denied.has(hashKey(queryKey));
 }
 
 /** 不進查詢快取的請求（清單的「載入更多」）：結果算進 `scope` 那份清單，`scope` 是清單查詢鍵決定權限的那幾段。 */

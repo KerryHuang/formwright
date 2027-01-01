@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
 import { dynamicApi, type GroupMapTarget, type OpenAppBody, type UpgradeApplyBody, type UpgradeBody } from 'src/services/api/dynamic-api';
-import { withForbidden } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 
 /** Opening/closing changes module statuses, so menu, module list and every cached schema (readOnly) go stale. */
 const invalidateAll = (qc: QueryClient) => Promise.all(
   ['apps', 'app-packages', 'menu', 'modules', 'schema'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 
 export function useAppPackages() {
-  return withForbidden(['app-packages'], (o) => useQuery({ ...o, queryFn: dynamicApi.getAppPackages }));
+  return hideDenied(['app-packages'], (o) => useQuery({ ...o, queryFn: dynamicApi.getAppPackages }));
 }
 
 /** Upgrade preview; a 409 means up to date / no candidate / downgrade. */
@@ -31,7 +31,7 @@ export function useApplyAppUpgrade(key: string) {
 }
 
 export function useApps() {
-  return withForbidden(['apps'], (o) => useQuery({ ...o, queryFn: dynamicApi.getApps }));
+  return hideDenied(['apps'], (o) => useQuery({ ...o, queryFn: dynamicApi.getApps }));
 }
 
 /** One app for its detail page; a 404 is final. Key sits under 'apps' so opening/closing refreshes it too. */
@@ -77,7 +77,7 @@ export function useSetIntegrationNotify(key: Ref<string>) {
 }
 
 export function useAppGroupMap(key: Ref<string>) {
-  return useQuery({ queryKey: computed(() => ['app-group-map', key.value]), queryFn: () => dynamicApi.getAppGroupMap(key.value) });
+  return hideDenied(computed(() => ['app-group-map', key.value]), (o) => useQuery({ ...o, queryFn: () => dynamicApi.getAppGroupMap(key.value) }));
 }
 
 export function useSetAppGroupMap(key: Ref<string>) {

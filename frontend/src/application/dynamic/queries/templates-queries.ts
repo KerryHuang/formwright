@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { dynamicApi, type InstantiateBody } from 'src/services/api/dynamic-api';
+import { hideDenied } from './denied-queries';
 
 export function useTemplates() {
-  return useQuery({ queryKey: ['templates'], queryFn: dynamicApi.getTemplates });
+  return hideDenied(['templates'], (o) => useQuery({ ...o, queryFn: dynamicApi.getTemplates }));
 }
 
 /** New modules show up in the module list (and draft modules are not in the menu, but the schema caches may be stale). */

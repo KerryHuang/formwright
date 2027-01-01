@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { Ref } from 'vue';
 import type { ListView } from 'src/domain/dynamic/types';
 import { dynamicApi, type ViewBody } from 'src/services/api/dynamic-api';
+import { hideDenied } from './denied-queries';
 
 /** Own personal default first, then the shared default; undefined = use the schema's ShowInList fields. */
 export function pickDefaultView(views: ListView[]): ListView | undefined {
@@ -9,7 +10,7 @@ export function pickDefaultView(views: ListView[]): ListView | undefined {
 }
 
 export function useViews(key: Ref<string>) {
-  return useQuery({ queryKey: ['views', key], queryFn: () => dynamicApi.getViews(key.value) });
+  return hideDenied(['views', key], (o) => useQuery({ ...o, queryFn: () => dynamicApi.getViews(key.value) }));
 }
 
 export function useCreateView() {

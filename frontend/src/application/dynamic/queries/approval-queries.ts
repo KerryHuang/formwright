@@ -4,7 +4,7 @@ import type {
   AddSignBody, ApprovalBox, ApprovalInboxFilter, ApproveBody, CancelBody, ReassignBody, RejectBody, SubmitApprovalBody, TransferBody, WithdrawBody,
 } from 'src/domain/dynamic/approval-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { withForbidden } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 import { retryUnlessClientError } from './schema-queries';
 
 /**
@@ -26,24 +26,24 @@ function invalidateApproval(qc: QueryClient, recordId: number, moduleKey?: strin
 }
 
 export function useRecordApproval(recordId: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
-  return useQuery({
-    queryKey: computed(() => ['record-approval', toValue(recordId)]),
+  return hideDenied(computed(() => ['record-approval', toValue(recordId)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getRecordApproval(toValue(recordId)),
     enabled: computed(() => toValue(enabled) && Number.isFinite(toValue(recordId))),
     retry: retryUnlessClientError,
-  });
+  }));
 }
 
 /** Always asks the server again: who would approve depends on the organisation at this moment. */
 export function useApprovalPreview(recordId: MaybeRefOrGetter<number>, to: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
-  return useQuery({
-    queryKey: computed(() => ['approval-preview', toValue(recordId), toValue(to)]),
+  return hideDenied(computed(() => ['approval-preview', toValue(recordId), toValue(to)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.previewApproval(toValue(recordId), toValue(to)),
     enabled: computed(() => toValue(enabled)),
     staleTime: 0,
     gcTime: 0,
     retry: retryUnlessClientError,
-  });
+  }));
 }
 
 export function useSubmitApproval() {

@@ -2,9 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type { PolicyValue } from 'src/domain/dynamic/policy-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { hideDenied, withForbidden } from './denied-queries';
 
 export function useSystemPolicies(opts: { enabled?: MaybeRefOrGetter<boolean> } = {}) {
-  return useQuery({ queryKey: ['system-policies'], queryFn: dynamicApi.getSystemPolicies, enabled: computed(() => toValue(opts.enabled ?? true)) });
+  return withForbidden(['system-policies'], (o) => useQuery({ ...o, queryFn: dynamicApi.getSystemPolicies, enabled: computed(() => toValue(opts.enabled ?? true)) }));
 }
 
 export function useSaveSystemPolicy() {
@@ -17,10 +18,10 @@ export function useSaveSystemPolicy() {
 }
 
 export function useModulePolicies(moduleKey: MaybeRefOrGetter<string>) {
-  return useQuery({
-    queryKey: computed(() => ['module-policies', toValue(moduleKey)]),
+  return hideDenied(computed(() => ['module-policies', toValue(moduleKey)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getModulePolicies(toValue(moduleKey)),
-  });
+  }));
 }
 
 export function useSaveModulePolicy(moduleKey: MaybeRefOrGetter<string>) {
