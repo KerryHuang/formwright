@@ -483,12 +483,11 @@ describe('MyTasksPage', () => {
       const { w, router } = await mountPage('/tasks?view=board&board=5');
       await click('board-settings');
       expect(body('settings-apply')).not.toBeNull();
-      for (const board of ['8', '5']) {
+      for (const [board, name] of [['8', '業務部任務'], ['5', '我的到期']]) {
         await router.push(`/tasks?view=board&board=${board}`);
-        await vi.waitFor(() => expect(body('board-settings')?.hasAttribute('disabled')).toBe(false)); // 新看板的設定已載入
-        await new Promise((r) => setTimeout(r, 400)); // 超過對話框的關閉動畫
-        await flushPromises();
-        expect(body('settings-apply')).toBeNull();
+        await vi.waitFor(() => expect(pickerText(w)).toBe(name)); // 畫面已經是這一張
+        await vi.waitFor(() => expect(body('board-settings')?.hasAttribute('disabled')).toBe(false)); // 它的設定已載入
+        await vi.waitFor(() => expect(body('settings-apply')).toBeNull());
       }
       w.unmount();
     });

@@ -3,6 +3,7 @@ import { useQuasar } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useOpsCenterSentItem } from 'src/application/dynamic/queries/ops-queries';
+import { useCloseWhenDenied } from 'src/components/framework/useDialogScope';
 import { formatTime, labelOr, prettyJson } from 'src/domain/ops/ops-format';
 
 // 送出紀錄詳細（O3 設計 §13.1）：與事件詳細同一種寫法，手機全螢幕、其他寬度右側抽屜；原文 JSON 等寬字型、框內自己捲動
@@ -12,6 +13,7 @@ const { t, te } = useI18n();
 const $q = useQuasar();
 const query = useOpsCenterSentItem(() => props.sentId);
 const d = computed(() => query.data.value);
+useCloseWhenDenied(() => props.sentId, () => query.losses.value, () => emit('close'));
 const item = computed(() => d.value?.item);
 
 const fields = computed(() => {

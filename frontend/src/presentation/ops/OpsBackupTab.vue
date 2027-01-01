@@ -8,7 +8,7 @@ import { formatBytes } from 'src/domain/format-bytes';
 import { formatTime, labelOr } from 'src/domain/ops/ops-format';
 import type { BackupRun } from 'src/domain/ops/ops-types';
 import type { ApiError } from 'src/services/api/http';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useCloseWhenDenied, useDialogScope } from 'src/components/framework/useDialogScope';
 
 // 備份分頁（備份設計 §14.1、§14.3）：狀態卡、立即備份、歷程。所有判斷以 API 回應為準（雲端版不回路徑、停用原因由後端給），前端不自己判斷版本。
 const props = defineProps<{ paused?: boolean }>();
@@ -118,6 +118,7 @@ const visibleColumns = computed(() => columns.value.map((c) => c.name).filter((n
 const openId = ref<number | null>(null);
 const detail = useBackupRun(openId);
 useDialogScope({ denied: () => query.forbidden.value }, () => { openId.value = null; });
+useCloseWhenDenied(() => openId.value, () => detail.losses.value, () => { openId.value = null; });
 const d = computed(() => detail.data.value);
 type Field = [string, string];
 const fields = computed<Field[]>(() => {

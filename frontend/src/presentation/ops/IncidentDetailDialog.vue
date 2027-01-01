@@ -3,6 +3,7 @@ import { useQuasar } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useIncident } from 'src/application/dynamic/queries/ops-queries';
+import { useCloseWhenDenied } from 'src/components/framework/useDialogScope';
 import { auditActionLabel, formatHealthValue, formatTime, incidentTitle, labelOr, SEVERITY_ICON } from 'src/domain/ops/ops-format';
 import type { IncidentSummary } from 'src/domain/ops/ops-types';
 
@@ -12,7 +13,8 @@ const emit = defineEmits<{ close: []; acknowledge: [i: IncidentSummary]; resolve
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
 const query = useIncident(() => props.incidentId);
-const d = computed(() => (query.forbidden.value ? undefined : query.data.value));
+const d = computed(() => query.data.value);
+useCloseWhenDenied(() => props.incidentId, () => query.losses.value, () => emit('close'));
 
 const fields = computed(() => {
   const i = d.value;

@@ -2,6 +2,7 @@
 import { computed, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDrillCard } from 'src/application/dynamic/queries/dashboards-queries';
+import { useCloseWhenDenied } from 'src/components/framework/useDialogScope';
 import type { ReportDateRange } from 'src/domain/dynamic/report-types';
 import ReportResultView from 'src/presentation/reports/ReportResultView.vue';
 
@@ -10,6 +11,7 @@ const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
 const drill = useDrillCard(toRef(props, 'dashboardId'), toRef(props, 'cardId'), toRef(props, 'groupKeys'), toRef(props, 'filterRange'), locale);
 const result = computed(() => drill.data.value);
+useCloseWhenDenied(() => props.groupKeys, () => drill.losses.value, () => emit('close'));
 </script>
 
 <template>

@@ -2,12 +2,14 @@
 import { computed, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRunCard } from 'src/application/dynamic/queries/dashboards-queries';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { cardQuerySignature, cardTitle } from 'src/domain/dynamic/dashboard-layout';
 import type { DashboardCard } from 'src/domain/dynamic/dashboard-types';
 import type { ReportColumn, ReportDateRange } from 'src/domain/dynamic/report-types';
 import type { I18nText } from 'src/domain/dynamic/types';
 import ReportResultView from 'src/presentation/reports/ReportResultView.vue';
 import { formatValue } from 'src/presentation/reports/report-format';
+import { isForbidden } from 'src/services/api/http';
 import CardDrillDialog from './CardDrillDialog.vue';
 
 /** 一張卡片：各自查詢、各自顯示 spec §9 的狀態；一張壞掉不影響其他張。 */
@@ -26,6 +28,7 @@ const signature = computed(() => cardQuerySignature(props.card));
 const run = useRunCard(toRef(props, 'dashboardId'), computed(() => props.card.id), toRef(props, 'filterRange'), locale, signature, () => !props.unsaved);
 const result = computed(() => run.data.value);
 const drillKeys = ref<string[] | null>(null);
+useDialogScope({ denied: () => isForbidden(run.error.value), target: () => `${props.dashboardId}/${props.card.id}` }, () => { drillKeys.value = null; });
 
 // 圖表高度跟著卡片的列數走（一列 70px 加間距），扣掉標題與說明文字
 const chartHeight = computed(() => `${Math.max(140, props.card.h * 82 - 130)}px`);

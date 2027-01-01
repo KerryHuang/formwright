@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useFetchGanttToday, useGantt } from 'src/application/dynamic/queries/task-board-queries';
 import type { BoardCard, GanttSource, TaskGanttConfig, TaskGanttData, TaskGanttWindow } from 'src/domain/dynamic/task-board-types';
-import type { ApiError } from 'src/services/api/http';
+import { isForbidden, type ApiError } from 'src/services/api/http';
 import {
   barGeometry, canSchedule, dayAtX, dayNumber, draggedDates, formatGanttDate, formatGanttDayOfMonth, ganttLines, ganttWeeks, GANTT_LEFT_WIDTH, GANTT_LEFT_WIDTH_TABLET, minorTicks,
   monthTicks, phoneWindow, shiftPhoneWindow, shiftWindow, spanGeometry, todayPosition, windowDays, windowFor, type GanttDragPart, type GanttLine, type GanttScale,
@@ -23,7 +23,7 @@ import { useGanttSchedule } from './use-gantt-schedule';
  * 讀到第一份資料時送出 loaded（伺服器採用的設定），存檔甘特圖讀不到（404／403）時送出 notFound，由頁面走 D6。
  */
 const props = withDefaults(defineProps<{ viewId?: number | null; draft?: TaskGanttConfig | null }>(), { viewId: null, draft: null });
-const emit = defineEmits<{ open: [id: number]; loaded: [config: TaskGanttConfig]; notFound: [] }>();
+const emit = defineEmits<{ open: [id: number]; loaded: [config: TaskGanttConfig]; notFound: []; denied: [] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
 
@@ -63,6 +63,7 @@ watch(data, (d) => {
 }, { immediate: true });
 watch(() => query.error.value, (e) => {
   if (props.viewId !== null && [403, 404].includes((e as ApiError | null)?.status ?? 0)) emit('notFound');
+  else if (isForbidden(e)) emit('denied');
 }, { immediate: true });
 const shownScale = computed<GanttScale>(() => scale.value ?? data.value?.config.scale ?? 'week');
 // 上一段還沒換成新的一段前不能再平移（平移以畫面上的時間窗為起點）

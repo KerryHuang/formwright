@@ -1,5 +1,6 @@
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
-import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
+import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { usePrintTemplates } from 'src/application/dynamic/queries/print-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -29,7 +30,8 @@ export function usePrintAction(moduleKey: MaybeRefOrGetter<string>, recordId: Ma
     title.value = '';
     busy.value = false;
   }
-  watch(() => [toValue(moduleKey), toValue(recordId)], close);
+  // 範本清單被拒也一樣：預覽內容清掉，還在路上的列印作廢
+  useDialogScope({ denied: () => templates.losses.value, target: () => `${toValue(moduleKey)}/${toValue(recordId)}` }, close);
 
   async function show(key: string, name: string) {
     if (busy.value) return; // synchronous guard: a second click while loading must not send a second request

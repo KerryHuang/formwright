@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Notify } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSetTaskViewShares, useTaskView, useTaskViewShareTargets } from 'src/application/dynamic/queries/task-board-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { TaskViewKind, TaskViewShareKind } from 'src/domain/dynamic/task-board-types';
 import { useViewText } from './view-text';
+import { useCloseWhenDenied, useDialogScope } from 'src/components/framework/useDialogScope';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 /**
  * 分享看板：使用者、部門、群組三個分頁（版面沿用報表分享對話框）。分享只決定對方看不看得到看板設定，不授予任何任務權限。
@@ -21,6 +22,7 @@ const KINDS: TaskViewShareKind[] = ['user', 'department', 'group'];
 const view = useTaskView(() => props.viewId, () => props.open);
 const targets = useTaskViewShareTargets(() => props.open);
 const save = useSetTaskViewShares();
+const notifyKept = useSessionNotify();
 
 const tab = ref<TaskViewShareKind>('user');
 const selected = ref<string[]>([]);
@@ -33,6 +35,13 @@ const key = (kind: TaskViewShareKind, id: string) => `${kind}:${id}`;
 const seeded = ref(false);
 watch(() => props.open, (o) => { seeded.value = false; if (o) { tab.value = 'user'; search.value = ''; error.value = ''; seedFrom(); } }, { immediate: true });
 watch(() => [view.data.value, view.isFetching.value], seedFrom);
+// 詳細資料被拒或換了看板：先前的勾選不能留著整批送回去，關掉；重開時照當下的名單起算
+const dialogs = useDialogScope({ denied: () => view.losses.value, target: () => (props.open ? `${props.kind}:${props.viewId}` : null) }, () => {
+  seeded.value = false;
+  selected.value = [];
+  error.value = '';
+});
+useCloseWhenDenied(() => (props.open ? props.viewId : null), () => view.losses.value, () => emit('close'));
 function seedFrom() {
   const d = view.data.value;
   if (!props.open || seeded.value || view.isFetching.value || !d || d.id !== props.viewId) return;
@@ -64,19 +73,25 @@ const rows = computed(() => {
 });
 const countOf = (kind: TaskViewShareKind) => selected.value.filter((k) => k.startsWith(`${kind}:`)).length;
 
-function submit() {
-  if (props.viewId === null) return;
+async function submit() {
+  const id = props.viewId;
+  if (id === null || !seeded.value || !view.data.value) return;
   error.value = '';
+  const here = dialogs.mark();
   const order = (k: string) => KINDS.indexOf(k.slice(0, k.indexOf(':')) as TaskViewShareKind);
   const shares = [...selected.value].sort((a, b) => order(a) - order(b)).map((k) => {
     const i = k.indexOf(':');
     return { kind: k.slice(0, i) as TaskViewShareKind, id: k.slice(i + 1) };
   });
-  save.mutate({ id: props.viewId, shares }, {
-    onSuccess: () => { Notify.create({ type: 'positive', message: vt('share.saved') }); emit('close'); },
+  try {
+    await save.mutateAsync({ id, shares });
+    notifyKept({ type: 'positive', message: vt('share.saved'), timeout: 5000, closeBtn: false });
+    if (here()) emit('close');
+  } catch {
     // 伺服器的錯誤文字是中文，不直接顯示；原因通常是對象剛被刪除，重新開啟即可
-    onError: () => { error.value = vt('share.saveFailed'); },
-  });
+    if (here()) error.value = vt('share.saveFailed');
+    else notifyKept({ type: 'negative', message: vt('share.saveFailed') });
+  }
 }
 // 還沒起算好之前不能儲存：此時送出的是空名單，會把分享全部清掉
 const loading = computed(() => targets.isLoading.value || (props.open && props.viewId !== null && !seeded.value && !view.isError.value));

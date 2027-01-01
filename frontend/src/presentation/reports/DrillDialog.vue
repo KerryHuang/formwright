@@ -2,6 +2,7 @@
 import { computed, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDrillReport } from 'src/application/dynamic/queries/reports-queries';
+import { useCloseWhenDenied } from 'src/components/framework/useDialogScope';
 import { NO_RUN_FILTER, type ReportRunFilter, type StatementDrill } from 'src/domain/dynamic/report-types';
 import ReportResultView from './ReportResultView.vue';
 
@@ -11,6 +12,7 @@ const emit = defineEmits<{ close: []; openTask: [taskId: number] }>();
 const { t, locale } = useI18n();
 const drill = useDrillReport(toRef(props, 'reportId'), toRef(props, 'groupKeys'), locale, toRef(props, 'filter'), toRef(props, 'statement'));
 const result = computed(() => drill.data.value);
+useCloseWhenDenied(() => props.groupKeys, () => drill.losses.value, () => emit('close'));
 </script>
 
 <template>

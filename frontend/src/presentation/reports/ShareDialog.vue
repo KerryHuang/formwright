@@ -3,27 +3,43 @@ import { Notify } from 'quasar';
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useReportShareTargets, useSetReportShares } from 'src/application/dynamic/queries/reports-queries';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 const props = defineProps<{ reportId: number; open: boolean; groupIds: number[] }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
 const groups = useReportShareTargets();
 const save = useSetReportShares();
+const notifyKept = useSessionNotify();
 const selected = ref<number[]>([]);
 const error = ref('');
 // 每次開啟都從目前的分享狀態起算
-watch(() => props.open, (o) => { if (o) { selected.value = [...props.groupIds]; error.value = ''; } }, { immediate: true });
-
-function submit() {
+function restart() {
+  selected.value = [...props.groupIds];
   error.value = '';
-  save.mutate({ id: props.reportId, groupIds: selected.value }, {
-    onSuccess: () => { Notify.create({ type: 'positive', message: t('reports.shareSaved') }); emit('close'); },
-    onError: (e) => { error.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('reports.saveFailed'); },
-  });
+}
+watch(() => props.open, (o) => { if (o) restart(); }, { immediate: true });
+// 群組名單被拒或換報表：沒存的勾選不留（#634）；關掉再開也算另一次
+const dialogs = useDialogScope({ denied: () => groups.forbidden.value, target: () => (props.open ? props.reportId : null) }, restart);
+
+async function submit() {
+  if (!groups.data.value) return;
+  error.value = '';
+  const here = dialogs.mark();
+  try {
+    await save.mutateAsync({ id: props.reportId, groupIds: selected.value });
+    Notify.create({ type: 'positive', message: t('reports.shareSaved') });
+    if (here()) emit('close');
+  } catch (e) {
+    const message = joinList(leftoverMessages(e as ApiError, [])) || t('reports.saveFailed');
+    if (here()) error.value = message;
+    else notifyKept({ type: 'negative', message });
+  }
 }
 </script>
 

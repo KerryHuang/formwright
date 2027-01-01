@@ -9,7 +9,7 @@ import {
 } from 'src/application/dynamic/queries/dashboards-queries';
 import { useReports } from 'src/application/dynamic/queries/reports-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import { addCard, applyPositions, cardTitle, removeCard, sameLayout } from 'src/domain/dynamic/dashboard-layout';
 import type { DashboardLayout } from 'src/domain/dynamic/dashboard-types';
 import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -19,7 +19,7 @@ import AddCardDialog from 'src/presentation/dashboards/AddCardDialog.vue';
 import AdminCardPreview from 'src/presentation/dashboards/AdminCardPreview.vue';
 import DashboardGrid from 'src/presentation/dashboards/DashboardGrid.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
@@ -60,15 +60,21 @@ const reportNameOf = (id: number) => reports.data.value?.find((r) => r.id === id
 const cardLabel = (card: { title?: I18nText | null; reportId: number }) => cardTitle(card, reportNameOf(card.reportId), locale.value) || `#${card.reportId}`;
 const groupName = (g: { nameI18n: Parameters<typeof resolveI18n>[0] }) => resolveI18n(g.nameI18n, locale.value);
 const failText = (e: unknown, fallback: string) => ((e as ApiError).status === 409 ? t('dashboards.admin.conflict') : fallback);
+/** 錯誤寫在送出的那一張下面；已經選到別張就用通知說。 */
+function failed(id: number, message: string) {
+  if (selectedId.value === id) error.value = message;
+  else Notify.create({ type: 'negative', message });
+}
 const done = (message: string) => Notify.create({ type: 'positive', message });
 
 const create = useAdminCreateDashboard();
 const createOpen = ref(false);
+const sentCreate = useSentFrom(() => createOpen.value);
 const newName = ref<I18nText>({});
 const newNameInput = ref<{ validate(): Promise<boolean> } | null>(null);
 async function doCreate() {
   if (!(await newNameInput.value?.validate())) return;
-  const here = dialogs.mark();
+  const here = sentCreate();
   create.mutate({ name: compactI18n(newName.value) ?? {}, layout: { cards: [] } }, {
     onSuccess: (d) => { if (!here()) return; createOpen.value = false; newName.value = {}; selectedId.value = d.id; },
     onError: () => { error.value = t('dashboards.saveFailed'); },
@@ -80,19 +86,21 @@ async function saveLayout() {
   error.value = '';
   const here = dialogs.mark();
   if (!(await nameInput.value?.validate()) || !here() || selectedId.value === null) return;
-  update.mutate({ id: selectedId.value, name: compactI18n(name.value) ?? {}, layout: layout.value, version: version.value }, {
+  const id = selectedId.value;
+  update.mutate({ id, name: compactI18n(name.value) ?? {}, layout: layout.value, version: version.value }, {
     onSuccess: () => done(t('dashboards.admin.saved')),
-    onError: (e) => { error.value = failText(e, t('dashboards.saveFailed')); },
+    onError: (e) => failed(id, failText(e, t('dashboards.saveFailed'))),
   });
 }
 
 const assign = useAdminSetAssignments();
 function saveAssignments() {
   error.value = '';
-  if (selectedId.value === null) return;
-  assign.mutate({ id: selectedId.value, groupIds: groupIds.value }, {
+  const id = selectedId.value;
+  if (id === null || groups.forbidden.value) return;
+  assign.mutate({ id, groupIds: groupIds.value }, {
     onSuccess: () => done(t('dashboards.admin.saved')),
-    onError: (e) => { error.value = failText(e, t('dashboards.saveFailed')); },
+    onError: (e) => failed(id, failText(e, t('dashboards.saveFailed'))),
   });
 }
 
@@ -118,17 +126,22 @@ function onMove(positions: { i: string; x: number; y: number; w: number; h: numb
 const removeOpen = ref(false);
 const remove = useAdminDeleteDashboard();
 function doRemove() {
-  if (selectedId.value === null) return;
+  const id = selectedId.value;
+  if (id === null) return;
   const here = dialogs.mark();
-  remove.mutate(selectedId.value, {
-    onSuccess: () => { if (here()) selectedId.value = null; },
-    onError: () => { if (!here()) return; removeOpen.value = false; error.value = t('dashboards.saveFailed'); },
+  remove.mutate(id, {
+    // 刪掉後重抓會回 404，刪除框已經先收掉，所以看選的是不是同一張
+    onSuccess: () => { if (selectedId.value === id) selectedId.value = null; },
+    onError: () => { if (here()) removeOpen.value = false; failed(id, t('dashboards.saveFailed')); },
   });
 }
 
-const dialogs = useDialogScope({ denied: () => forbidden.value || isForbidden(detail.error.value), target: () => selectedId.value }, () => {
+// 新增只依賴清單；加卡片與刪除依賴選取的那一張
+useDialogScope({ denied: () => list.losses.value }, () => {
   createOpen.value = false;
   newName.value = {};
+});
+const dialogs = useDialogScope({ denied: () => list.losses.value + detail.losses.value, target: () => selectedId.value }, () => {
   addOpen.value = false;
   removeOpen.value = false;
 });
@@ -164,7 +177,7 @@ const dialogs = useDialogScope({ denied: () => forbidden.value || isForbidden(de
       </q-list>
 
       <div v-if="selectedId !== null" data-testid="admin-dashboard-editor">
-        <div v-if="detail.isError.value" class="text-negative">{{ t('dashboards.notFound') }}</div>
+        <div v-if="detail.isError.value || detail.forbidden.value || detail.gone.value" class="text-negative">{{ t('dashboards.notFound') }}</div>
         <template v-else-if="detail.data.value">
           <div class="row items-center q-gutter-sm q-mb-md">
             <I18nTextInput ref="nameInput" v-model="name" :original="nameOriginal" :maxlength="identity.nameLimits?.reportName" style="min-width: 240px" :label="t('dashboards.name')" data-testid="admin-name" />

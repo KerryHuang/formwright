@@ -218,6 +218,9 @@ useDialogScope({ denied: () => problem.value !== undefined && problem.value !== 
   confirming.value = false;
   print.close();
 });
+// 轉換清單、簽核狀態各自被拒：只收靠它打開的那個框，單據其他操作照常
+useDialogScope({ denied: () => conversionsQuery.losses.value }, () => { convertKey.value = null; });
+useDialogScope({ denied: () => approvalQuery.losses.value }, () => { submitTo.value = null; });
 const convertOpen = computed(() => (conversionsQuery.data.value ?? []).find((c) => c.key === convertKey.value));
 const convertTargetName = (c: RecordConversion) => resolveI18n(c.targetName, locale.value);
 const print = usePrintAction(moduleKey, recordId);
@@ -235,13 +238,13 @@ async function onCatchUp() {
   try {
     await catchUp.mutateAsync({ id, event: c.event, idempotencyKey: catchUpKey.key });
     catchUpKey = { scope: '', key: newIdempotencyKey() };
-    catchUpEvent.value = null;
+    if (catchUpEvent.value === c) catchUpEvent.value = null;
     $q.notify({ type: 'positive', message: t('dynamic.catchUp.done', { name: resolveI18n(c.name, locale.value) }) });
   } catch (e) {
     const err = e as ApiError;
     if (err.status === 422) catchUpKey = { scope: '', key: newIdempotencyKey() };
     // 伺服器明確拒絕（前提不成立、沒權限、輸入錯）：關閉確認框；網路失敗留著讓使用者用同一把鍵重試
-    if (err.status && err.status >= 400 && err.status < 500) catchUpEvent.value = null;
+    if (err.status && err.status >= 400 && err.status < 500 && catchUpEvent.value === c) catchUpEvent.value = null;
     $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
   }
 }

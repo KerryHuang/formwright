@@ -22,6 +22,7 @@ import TaskDialog from 'src/presentation/dynamic/tasks/TaskDialog.vue';
 import TaskFormDialog from 'src/presentation/dynamic/tasks/TaskFormDialog.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import EmptyState from 'src/components/framework/EmptyState.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 const BASE_TABS: TaskListTab[] = ['assigned', 'created', 'mentioned'];
 const ALL_TABS: TaskListTab[] = [...BASE_TABS, 'subordinates'];
@@ -74,7 +75,9 @@ const detail = useTaskView(boardId, hasViews);
 // 詳細資料端點不分種類：board= 帶到甘特檢視的 Id（或反過來）時不能把別種設定交給元件，當成找不到（D6）
 const boardDetail = computed(() => (detail.data.value?.kind === viewKind.value ? (detail.data.value as TaskViewDetail<TaskViewConfig>) : null));
 const ganttDefault = ref<TaskGanttConfig | null>(null);
-const defaultConfig = computed<TaskViewConfig | null>(() => (isGantt.value ? ganttDefault.value : boardQuery.data.value?.config ?? null));
+/** 預設甘特圖被拒的次數（查詢在 TaskGantt 裡）。 */
+const ganttLosses = ref(0);
+const defaultConfig = computed<TaskViewConfig | null>(() => (isGantt.value ? ganttDefault.value : boardQuery.forbidden.value ? null : boardQuery.data.value?.config ?? null));
 const savedConfig = computed<TaskViewConfig | null>(() => (boardId.value === null ? defaultConfig.value : boardDetail.value?.config ?? null));
 const config = computed(() => draft.value ?? savedConfig.value);
 const canSave = computed(() => boardId.value !== null && !!boardDetail.value?.canEdit);
@@ -146,7 +149,16 @@ const shareOpen = ref(false);
 const shareId = ref<number | null>(null);
 function openShare(id: number) { shareId.value = id; shareOpen.value = true; }
 // 未儲存的設定屬於它當下的看板：網址的看板一變就丟掉（各入口也會自己清，這裡擋住以後新增的路徑，例如通知連結帶 board）
-watch([boardId, viewKind], () => { draft.value = null; settingsOpen.value = false; });
+useDialogScope({
+  // 存檔的看板看詳細資料；預設看板的設定跟著欄查詢或甘特查詢來。被拒後草稿也不留，恢復時從存好的版本重新開始
+  denied: () => detail.losses.value + (boardId.value === null && isBoard.value ? boardQuery.losses.value : 0) + ganttLosses.value,
+  target: () => `${viewKind.value}:${boardId.value}`,
+}, () => {
+  draft.value = null;
+  settingsOpen.value = false;
+  shareOpen.value = false;
+  shareId.value = null;
+});
 watch(() => [hasViews.value, viewParam.value, boardId.value] as const, ([on, param, id]) => {
   if (on && param !== null && id === null) fallbackToDefault({ forget: false });
 }, { immediate: true });
@@ -164,6 +176,7 @@ function onGanttLoaded(c: TaskGanttConfig) {
   if (boardId.value === null && draft.value === null) ganttDefault.value = c;
   if (boardId.value !== null) writeLastTaskBoard(identity.userId, boardId.value, 'gantt');
 }
+const onGanttDenied = () => { if (boardId.value === null) ganttLosses.value += 1; };
 const onGanttNotFound = () => { if (isGantt.value && boardId.value !== null) fallbackToDefault({ forget: true }); };
 // 未儲存的設定本身無效（例如「近 N 天」的 N 不合格）時，欄查詢回 400，重試一定失敗：改提示設定無效，並給「捨棄未儲存的設定」
 const draftInvalid = computed(() => draft.value !== null && !boardQuery.data.value && (boardQuery.error.value as unknown as ApiError | null)?.status === 400);
@@ -213,7 +226,7 @@ const boardFailed = computed(() => !!boardQuery.error.value && !boardQuery.data.
       <TaskBoard v-if="boardQuery.data.value" :board="boardQuery.data.value" :source="boardSource" @open="setOpen" />
     </template>
     <TaskGantt
-      v-else-if="isGantt" ref="gantt" :view-id="boardId" :draft="(draft as TaskGanttConfig | null)" @open="setOpen" @loaded="onGanttLoaded" @not-found="onGanttNotFound"
+      v-else-if="isGantt" ref="gantt" :view-id="boardId" :draft="(draft as TaskGanttConfig | null)" @open="setOpen" @loaded="onGanttLoaded" @not-found="onGanttNotFound" @denied="onGanttDenied"
     />
     <template v-else>
       <q-tabs :model-value="tab" dense align="left" narrow-indicator class="text-primary" @update:model-value="(v) => setTab(v as TaskListTab)">

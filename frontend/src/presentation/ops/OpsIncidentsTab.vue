@@ -46,6 +46,8 @@ const ack = useAcknowledgeIncident();
 const resolve = useResolveIncident();
 const resolving = ref<IncidentSummary | null>(null);
 const resolveNote = ref('');
+/** 從詳細框發起的結案跟著詳細框走；從清單直接發起的不受網址上開著哪一筆影響。 */
+let resolvingFromDetail = false;
 function failed(e: unknown) {
   const err = e as ApiError;
   // 別人先按了：提示後清單已經重新整理（mutation onSettled）
@@ -55,20 +57,24 @@ function failed(e: unknown) {
 function acknowledge(i: IncidentSummary) {
   ack.mutate({ id: i.id, expectedStatus: i.status }, { onSuccess: () => $q.notify({ type: 'positive', message: t('ops.incidents.acknowledged') }), onError: failed });
 }
-function openResolve(i: IncidentSummary) {
+function openResolve(i: IncidentSummary, fromDetail = false) {
+  resolvingFromDetail = fromDetail;
   resolving.value = i;
   resolveNote.value = '';
 }
 function confirmResolve() {
   const i = resolving.value;
   if (!i) return;
+  // 送出後可能已經換成另一筆的結案框，只收自己那一筆
+  const done = () => { if (resolving.value === i) resolving.value = null; };
   resolve.mutate({ id: i.id, expectedStatus: i.status, note: resolveNote.value.trim() }, {
-    onSuccess: () => { resolving.value = null; $q.notify({ type: 'positive', message: t('ops.incidents.resolved') }); },
-    onError: (e) => { resolving.value = null; failed(e); },
+    onSuccess: () => { done(); $q.notify({ type: 'positive', message: t('ops.incidents.resolved') }); },
+    onError: (e) => { done(); failed(e); },
   });
 }
 // 沒權限就收掉；開著的詳細記在網址裡，也要拿掉，恢復後才不會自己再打開（#634）
 useDialogScope({ denied: () => query.forbidden.value }, () => { resolving.value = null; });
+useDialogScope({ target: () => props.incidentId }, () => { if (resolvingFromDetail) resolving.value = null; });
 watch(query.forbidden, (no) => { if (no && props.incidentId !== null) emit('openIncident', null); });
 const actionsOf = (i: IncidentSummary) => [
   ...(i.status === 'open' ? [{ label: t('ops.incidents.acknowledge'), run: () => acknowledge(i), testid: `incident-ack-${i.id}` }] : []),
@@ -165,7 +171,7 @@ const actionsOf = (i: IncidentSummary) => [
       <q-btn flat color="primary" :label="t('ops.loadMore')" :loading="query.isFetchingNextPage.value" data-testid="incident-more" @click="query.fetchNextPage()" />
     </div>
 
-    <IncidentDetailDialog :incident-id="props.incidentId" @close="emit('openIncident', null)" @acknowledge="acknowledge" @resolve="openResolve" />
+    <IncidentDetailDialog :incident-id="props.incidentId" @close="emit('openIncident', null)" @acknowledge="acknowledge" @resolve="(i) => openResolve(i, true)" />
 
     <q-dialog :model-value="!!resolving" @update:model-value="(v) => { if (!v) resolving = null; }">
       <q-card class="ops-confirm">

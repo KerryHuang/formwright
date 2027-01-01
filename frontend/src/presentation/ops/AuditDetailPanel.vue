@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAuditEntry } from 'src/application/dynamic/queries/ops-queries';
+import { useCloseWhenDenied } from 'src/components/framework/useDialogScope';
 import { auditActionLabel, auditDiff, formatTime, labelOr } from 'src/domain/ops/ops-format';
 
 // 稽核詳細（維運設計 §17.3 稽核頁）：全部欄位＋摘要；差異以「欄位：舊值 → 新值」列出，其餘結構化摘要縮排顯示。
@@ -11,6 +12,7 @@ const emit = defineEmits<{ close: [] }>();
 const { t, te } = useI18n();
 const q = useAuditEntry(() => props.auditId);
 const a = computed(() => q.data.value);
+useCloseWhenDenied(() => props.auditId, () => q.losses.value, () => emit('close'));
 const parts = computed(() => auditDiff(a.value?.summary));
 const rest = computed(() => (Object.keys(parts.value.rest).length ? JSON.stringify(parts.value.rest, null, 2) : ''));
 const fields = computed(() => {
