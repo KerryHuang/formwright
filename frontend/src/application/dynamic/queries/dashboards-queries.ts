@@ -12,13 +12,13 @@ export function useDashboards() {
 
 /** id 為 null 時不查。版面與個人版隨時可能被改，每次進頁重取。 */
 export function useDashboard(id: MaybeRef<number | null>) {
-  return useQuery({
-    queryKey: ['dashboard', id],
+  return withForbidden(['dashboard', id], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getDashboard(toValue(id)!),
     enabled: () => toValue(id) !== null,
     staleTime: 0,
     retry: false,
-  });
+  }));
 }
 
 /** 卡片各自查詢、各自失敗；結果每次都重算，不吃快取。 */
@@ -52,14 +52,14 @@ export function useDrillCard(
   dashboardId: MaybeRef<number>, cardId: MaybeRef<string>, groupKeys: MaybeRef<string[] | null>,
   filterRange: MaybeRef<ReportDateRange | null>, locale: MaybeRef<string>,
 ) {
-  return useQuery({
-    queryKey: ['dashboard-drill', dashboardId, cardId, groupKeys, filterRange, locale],
+  return hideDenied(['dashboard-drill', dashboardId, cardId, groupKeys, filterRange, locale], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.drillCard(toValue(dashboardId), toValue(cardId), toValue(groupKeys)!, toValue(filterRange), toValue(locale)),
     enabled: () => toValue(groupKeys) !== null,
     staleTime: 0,
     gcTime: 0,
     retry: false,
-  });
+  }));
 }
 
 function useStoreDetail() {
@@ -104,13 +104,13 @@ export function useAdminDashboards() {
 }
 
 export function useAdminDashboard(id: MaybeRef<number | null>) {
-  return useQuery({
-    queryKey: ['admin-dashboard', id],
+  return withForbidden(['admin-dashboard', id], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.adminGetDashboard(toValue(id)!),
     enabled: () => toValue(id) !== null,
     staleTime: 0,
     retry: false,
-  });
+  }));
 }
 
 /** 指派版變了，使用者端的清單與詳情也要重取。 */

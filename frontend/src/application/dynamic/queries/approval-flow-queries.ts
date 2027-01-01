@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type { ApprovalDraftPreviewBody, ApprovalFlowDraftInput, ApprovalFlowInput } from 'src/domain/dynamic/approval-flow-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { hideDenied } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 
 export function useApprovalFlows(moduleKey: MaybeRefOrGetter<string>, enabled: MaybeRefOrGetter<boolean> = true) {
   return hideDenied(computed(() => ['approval-flows', toValue(moduleKey)]), (o) => useQuery({
@@ -14,11 +14,11 @@ export function useApprovalFlows(moduleKey: MaybeRefOrGetter<string>, enabled: M
 
 /** One flow with its graph, layout and draft (the designer page); idle while `key` is null. */
 export function useApprovalFlow(key: MaybeRefOrGetter<string | null | undefined>) {
-  return useQuery({
-    queryKey: computed(() => ['approval-flow', toValue(key)]),
+  return withForbidden(computed(() => ['approval-flow', toValue(key)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getApprovalFlow(toValue(key)!),
     enabled: computed(() => !!toValue(key)),
-  });
+  }));
 }
 
 /**

@@ -76,24 +76,18 @@ const prefillTarget = computed(() => {
   const field = schemaQuery.data.value?.blocks.flatMap((b) => b.fields).find((f) => f.key === key);
   return field?.reference?.kind === 'module' ? { key: key!, id: Number(value) } : undefined;
 });
+const status = (e: unknown) => (e as ApiError | null)?.status;
 const targetQuery = useRecord(computed(() => prefillTarget.value?.id ?? Number.NaN));
-// 已經不存在的那一筆：再次讀到才恢復，之後遇到別的失敗也不能把快取的舊標題放回來（#634）
-const targetGone = ref<number>();
-watch([() => (targetQuery.error.value as ApiError | null)?.status, () => targetQuery.isSuccess.value, () => prefillTarget.value?.id], ([failed, found, id]) => {
-  if (failed === 404) targetGone.value = id;
-  else if (found) targetGone.value = undefined;
-}, { immediate: true, flush: 'sync' });
 const prefillReferences = computed<Record<string, ReferenceInfo> | undefined>(() => {
   const target = prefillTarget.value;
   if (!target) return undefined;
   const key = String(target.id);
   // 重抓失敗時快取仍留著舊資料：刪掉或沒權限了就不能再顯示舊標題
-  if (targetGone.value === target.id) return { [target.key]: { key, state: 'missing' } };
+  if (targetQuery.gone.value || status(targetQuery.error.value) === 404) return { [target.key]: { key, state: 'missing' } };
   if (targetQuery.data.value && !targetQuery.forbidden.value) return { [target.key]: { key, title: targetQuery.data.value.title, state: 'ok' } };
   return targetQuery.error.value ? { [target.key]: { key, state: 'restricted' } } : undefined;
 });
 
-const status = (e: unknown) => (e as ApiError | null)?.status;
 const schemaMissing = computed(() => status(schemaQuery.error.value) === 404);
 const recordMissing = computed(() => isEdit.value && (status(recordQuery.error.value) === 404
   || (!!recordQuery.data.value && recordQuery.data.value.moduleKey !== moduleKey.value)));

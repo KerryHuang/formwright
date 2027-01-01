@@ -19,7 +19,7 @@ const history = hideDenied(computed(() => ['period-lock-history', props.group.co
   ...o,
   queryFn: () => dynamicApi.getPeriodLockHistory(props.group.code, page.value, PAGE_SIZE),
 }), 2);
-useDialogScope({ denied: () => history.forbidden.value }, () => emit('close'));
+useDialogScope({ denied: () => history.losses.value }, () => emit('close'));
 const pages = computed(() => Math.max(1, Math.ceil((history.data.value?.total ?? 0) / PAGE_SIZE)));
 </script>
 

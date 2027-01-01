@@ -4,7 +4,7 @@ import type {
   AuditFilter, BackupOverview, HealthCheckUpdate, IncidentFilter, MailSettingsInput, SmtpChannelInput,
 } from 'src/domain/ops/ops-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { useScopedRequest, withForbidden } from './denied-queries';
+import { hideDenied, useScopedRequest, withForbidden } from './denied-queries';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
 
 // 維運監控、稽核、寄信設定（維運設計 §17.3、§17.5）。監控資料會變，所以不設長 staleTime；
@@ -61,12 +61,13 @@ export function useIncidents(filter: MaybeRefOrGetter<IncidentFilter>) {
   }), 1);
 }
 
-export const useIncident = (id: MaybeRefOrGetter<number | null>) =>
-  withForbidden(computed(() => ['ops-incident', toValue(id)]), (o) => useQuery({
+export function useIncident(id: MaybeRefOrGetter<number | null>) {
+  return hideDenied(computed(() => ['ops-incident', toValue(id)]), (o) => useQuery({
     ...o,
     queryFn: () => dynamicApi.getIncident(toValue(id)!),
     enabled: computed(() => toValue(id) !== null),
   }));
+}
 
 export const useAcknowledgeIncident = () =>
   useOpsMutation((v: { id: number; expectedStatus: string }) => dynamicApi.acknowledgeIncident(v.id, v.expectedStatus));
@@ -96,12 +97,13 @@ export function useAudit(filter: MaybeRefOrGetter<AuditFilter>) {
   }), 1);
 }
 
-export const useAuditEntry = (id: MaybeRefOrGetter<number | null>) =>
-  useQuery({
-    queryKey: computed(() => ['ops-audit-entry', toValue(id)]),
+export function useAuditEntry(id: MaybeRefOrGetter<number | null>) {
+  return hideDenied(computed(() => ['ops-audit-entry', toValue(id)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getAuditEntry(toValue(id)!),
     enabled: computed(() => toValue(id) !== null),
-  });
+  }));
+}
 
 export const useAuditActions = () => useQuery({ queryKey: ['ops-audit-actions'], queryFn: dynamicApi.getAuditActions, staleTime: Infinity });
 
@@ -119,8 +121,13 @@ export function useBackupPage() {
   const request = useScopedRequest();
   return (cursor: number) => request(['ops-backups'], () => dynamicApi.getBackups(cursor));
 }
-export const useBackupRun = (id: MaybeRefOrGetter<number | null>) =>
-  useQuery({ queryKey: computed(() => ['ops-backup', toValue(id)]), queryFn: () => dynamicApi.getBackup(toValue(id)!), enabled: computed(() => toValue(id) !== null) });
+export function useBackupRun(id: MaybeRefOrGetter<number | null>) {
+  return hideDenied(computed(() => ['ops-backup', toValue(id)]), (o) => useQuery({
+    ...o,
+    queryFn: () => dynamicApi.getBackup(toValue(id)!),
+    enabled: computed(() => toValue(id) !== null),
+  }));
+}
 export const useRequestBackup = () => useOpsMutation(() => dynamicApi.requestBackup(), ['ops-backups', 'ops-overview', 'ops-health-checks']);
 
 /** 維運中心狀態與送出紀錄（O3 §13.1）。送出紀錄用「載入更多」接在第一頁後面，所以第一頁走 useQuery、後面頁由呼叫端用 useSentPage 接。 */
@@ -130,10 +137,11 @@ export function useSentPage() {
   const request = useScopedRequest();
   return (beforeId: number) => request(['ops-center-sent'], () => dynamicApi.getOpsCenterSent(beforeId));
 }
-export const useOpsCenterSentItem = (id: MaybeRefOrGetter<number | null>) =>
-  useQuery({
-    queryKey: computed(() => ['ops-center-sent-item', toValue(id)]),
+export function useOpsCenterSentItem(id: MaybeRefOrGetter<number | null>) {
+  return hideDenied(computed(() => ['ops-center-sent-item', toValue(id)]), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getOpsCenterSentItem(toValue(id)!),
     enabled: computed(() => toValue(id) !== null),
-  });
+  }));
+}
 export const useCheckOpsCenterUpdate = () => useOpsMutation(() => dynamicApi.checkOpsCenterUpdate(), ['ops-center', 'ops-center-sent', 'ops-overview']);

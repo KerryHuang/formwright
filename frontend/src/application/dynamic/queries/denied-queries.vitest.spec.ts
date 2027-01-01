@@ -2,10 +2,11 @@ import { QueryClient, useQuery, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref, type Ref } from 'vue';
-import { useScopedRequest, withForbidden } from './denied-queries';
+import { hideDenied, useScopedRequest, withForbidden } from './denied-queries';
 
 const DENIED = { status: 403 };
 const DOWN = { status: 503 };
+const GONE = { status: 404 };
 let qc: QueryClient;
 let read: (id: number) => Promise<string>;
 
@@ -369,5 +370,70 @@ describe('useScopedRequest：不進快取的續頁請求', () => {
     await late;
     holdRequests();
     expect(view(ref(1), 1).q.forbidden.value).toBe(true);
+  });
+});
+
+describe('gone：讀到過又看不到（404）的單筆維持到再次讀到（#634）', () => {
+  beforeEach(() => {
+    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    read = (id) => Promise.resolve(`內容 ${id}`);
+  });
+  const masked = (id = 1) => {
+    let q!: ReturnType<typeof use>;
+    const use = () => hideDenied(['thing', id], (o) => useQuery({ ...o, queryFn: ({ queryKey }) => read(queryKey[1] as number) }));
+    const w = mount({ setup() { q = use(); return () => null; } }, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] } });
+    return { w, q };
+  };
+
+  it('404 之後又 500、離開再回來都看不到內容；再次讀到才恢復，而且不算無權限', async () => {
+    const { w, q } = masked();
+    await flushPromises();
+    expect([q.gone.value, q.data.value]).toEqual([false, '內容 1']);
+    await answer(GONE);
+    expect([q.gone.value, q.forbidden.value, q.data.value]).toEqual([true, false, undefined]);
+    await answer(DOWN);
+    w.unmount();
+    const again = masked().q;
+    await flushPromises();
+    expect([again.gone.value, again.data.value]).toEqual([true, undefined]);
+    await answer('新內容', true);
+    expect([again.gone.value, again.data.value]).toEqual([false, '新內容']);
+  });
+
+  it('第一次載入、或剛建立還沒讀到（程式自己寫進快取）的 404 不算', async () => {
+    read = () => Promise.reject(GONE);
+    const { q } = masked();
+    await flushPromises();
+    expect([q.gone.value, q.losses.value]).toEqual([false, 0]);
+    qc.setQueryData(['thing', 2], '剛建立的');
+    const made = masked(2).q;
+    await flushPromises();
+    await qc.refetchQueries();
+    expect(made.error.value).toEqual(GONE);
+    expect([made.gone.value, made.data.value]).toEqual([false, '剛建立的']);
+  });
+
+  it('晚到的舊 404 不蓋過較新的成功；登入結束歸零', async () => {
+    const { q, w } = masked();
+    await flushPromises();
+    await answer(GONE);
+    w.unmount();
+    qc.clear();
+    read = (id) => Promise.resolve(`新帳號 ${id}`);
+    const next = masked().q;
+    await flushPromises();
+    expect([next.gone.value, next.losses.value, next.data.value]).toEqual([false, 0, '新帳號 1']);
+    expect(q.gone.value).toBe(false);
+  });
+
+  it('losses：每被拒或看不到一次就加一，其他失敗與恢復都不動它', async () => {
+    const { q } = masked();
+    await flushPromises();
+    const seen: number[] = [];
+    for (const [result, ok] of [[DENIED], [DOWN], [DENIED], ['好', true], [GONE], [GONE]] as [unknown, boolean?][]) {
+      await answer(result, ok);
+      seen.push(q.losses.value);
+    }
+    expect(seen).toEqual([1, 1, 2, 2, 3, 4]);
   });
 });

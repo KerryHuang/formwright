@@ -7,7 +7,7 @@ import { HttpFail, mockHttp } from 'src/test-utils/mock-http';
 import { useDeniedKey } from './denied-queries';
 
 // #634：當選單、名單、預覽用的查詢被拒之後，用它的地方拿不到先前的資料；接著又失敗也一樣，再次讀到才有。
-type Masked = { data: Ref<unknown>; forbidden: Ref<boolean> };
+type Masked = { data: Ref<unknown>; forbidden: Ref<boolean>; gone: Ref<boolean> };
 const modules = import.meta.glob<Record<string, (...args: unknown[]) => Masked>>(['./*-queries.ts', '!./denied-queries.ts'], { eager: true });
 const sources = import.meta.glob<string>(['./*-queries.ts', '!./denied-queries.ts'], { eager: true, query: '?raw', import: 'default' });
 const on = ref(true);
@@ -20,6 +20,8 @@ const ARGS: Record<string, unknown[]> = {
   useAnnotationEligibility: [ref('m'), ref('text'), ref(1)], useRollupSources: [ref('m')], useOrganizationPeople: [], useGroups: [], useModulePolicies: ['m'],
   usePrintTemplates: ['m', 5], useEntities: [], useRelatedTabs: [ref(5)], useReports: [], useReportCatalogModules: ['zh-TW'], useReportDatasets: ['zh-TW'],
   useSourceCatalog: [undefined, 'm', 'zh-TW'], useTaskView: [1], useTask: [1], useRecordTasks: [5], useTaskComments: [1], useTemplates: [], useViews: [ref('m')], useWorkflowQuery: ['m'],
+  useIncident: [1], useAuditEntry: [1], useBackupRun: [1], useOpsCenterSentItem: [1], useDrillCard: [1, 'c', ['k'], null, 'zh-TW'], useDrillReport: [1, ['k'], 'zh-TW'],
+  useReportShareTargets: [], useConversionInputs: [ref(5), ref('k'), on],
 };
 const hooks = Object.assign({}, ...Object.values(modules)) as Record<string, (...args: unknown[]) => Masked>;
 
@@ -61,6 +63,29 @@ describe('hideDenied（#634）', () => {
     }
     await answer([]);
     expect(result.data.value).toEqual(first);
+  });
+
+  // useWorkflowQuery：後端用 404 表示「這個模組沒有流程」，查詢回 null，不是看不到
+  it.each(Object.keys(ARGS).filter((name) => name !== 'useWorkflowQuery'))('%s：讀到過又回 404 之後沒有資料，又 500、離開再回來也沒有，再次讀到才有（#634）', async (name) => {
+    reply = [];
+    const { result, answer, client } = use(() => hooks[name]!(...ARGS[name]!));
+    await flushPromises();
+    const first = result.data.value;
+    expect(first).toBeDefined();
+    for (const status of [404, 500]) {
+      await answer(new HttpFail(status, {}));
+      expect(result.data.value).toBeUndefined();
+      expect(result.gone.value).toBe(true);
+    }
+    wrapper!.unmount();
+    let again!: Masked;
+    wrapper = mount({ setup() { again = hooks[name]!(...ARGS[name]!); return () => null; } }, { global: { plugins: [createPinia(), [VueQueryPlugin, { queryClient: client }]] } });
+    await flushPromises();
+    expect(again.data.value).toBeUndefined();
+    reply = [];
+    await client.refetchQueries();
+    await flushPromises();
+    expect(again.data.value).toEqual(first);
   });
 
   it('useDeniedKey：一次查好幾份的地方，問得到同一個查詢鍵的結論', async () => {

@@ -31,11 +31,17 @@ const { sending, begin } = useSends();
 watch(open, (v) => {
   if (!v) return;
   serverErrors.value = props.initialErrors;
-  // 先前被拒過的那一筆再打開：重讀仍被拒就收掉
-  void recordQuery.refetch().then(() => { if (recordQuery.forbidden.value) open.value = false; });
+  const id = props.recordId;
+  // 第一次讀就已經不在（例如剛被別人刪掉）：沒有內容可以填，說明後收掉並讓看板重新整理，不能一直停在載入中
+  void recordQuery.refetch().then(({ error }) => {
+    if (!open.value || props.recordId !== id || (error as ApiError | null)?.status !== 404) return;
+    $q.notify({ type: 'warning', message: t('recordBoard.stale') });
+    open.value = false;
+    emit('stale');
+  });
 });
-useCloseWhenDenied(() => (open.value ? props.recordId : null), () => recordQuery.forbidden.value, () => { open.value = false; });
-const ready = computed(() => (recordQuery.forbidden.value ? undefined : recordQuery.data.value));
+useCloseWhenDenied(() => (open.value ? props.recordId : null), () => recordQuery.losses.value, () => { open.value = false; });
+const ready = computed(() => (recordQuery.forbidden.value || recordQuery.gone.value ? undefined : recordQuery.data.value));
 
 /**
  * 表單拿原記錄當唯讀判斷與變更比對的基準（審查 r1 必修 1：目標狀態若會觸發「全單唯讀」，不能提前鎖住表單）；
@@ -49,10 +55,11 @@ watch(() => recordQuery.data.value?.rowVersion, () => { uploadedRowVersion.value
 async function onSubmit(values: Record<string, unknown>, details: Record<string, DetailRowPayload[]>) {
   const r = ready.value;
   if (!open.value || !r || r.id !== props.recordId || r.moduleKey !== props.schema.key) return;
-  const here = () => open.value && props.recordId === r.id;
+  const [key, value] = [props.groupByKey, props.value];
+  const here = () => open.value && props.recordId === r.id && props.groupByKey === key && props.value === value;
   // 編輯模式只送改過的值；分欄欄位是預填的，要自己帶上
   const body = {
-    moduleKey: props.schema.key, id: r.id, values: { ...values, [props.groupByKey]: props.value }, rowVersion: uploadedRowVersion.value ?? r.rowVersion,
+    moduleKey: props.schema.key, id: r.id, values: { ...values, [key]: value }, rowVersion: uploadedRowVersion.value ?? r.rowVersion,
     details: Object.keys(details).length ? details : undefined,
   };
   const send = begin(`edit:${r.id}`, body);
@@ -63,7 +70,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
     send.succeeded();
     if (here()) open.value = false;
     // 後端略過不可寫的輸入仍回 200：分欄欄位沒變就是沒移成，通知並讓看板重新整理（審查 r1 必修 2）
-    if (!landedIn(saved, props.groupByKey, props.value)) {
+    if (!landedIn(saved, key, value)) {
       $q.notify({ type: 'negative', message: t('recordBoard.moveIgnored') });
       emit('stale');
       return;

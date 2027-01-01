@@ -17,6 +17,7 @@ import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFil
 import { useAppExport } from 'src/presentation/dynamic/upgrade/use-app-export';
 import type { AppInfo } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import { useDeniedKey } from 'src/application/dynamic/queries/denied-queries';
 
 /** 積木包詳細頁（階段 5 設計 §9）：摘要與開關、成員模組、相依、整合、匯出、群組對應。各區的動作照各自的權限，後端另外擋。 */
 const { t, locale } = useI18n();
@@ -28,9 +29,11 @@ const query = useApp(key);
 const apps = useApps();
 const packages = useAppPackages();
 const { canWrite, canDeleteApp, canUpgrade, reopen } = useAppActions();
-const app = computed(() => query.data.value);
+// 讀到過又不存在（404）：維持到再次讀到，快取裡的舊內容不再用（#634）
+const app = computed(() => (query.gone.value ? undefined : query.data.value));
 const error = computed(() => (query.error.value as ApiError | null));
 const forbidden = query.forbidden;
+const isDenied = useDeniedKey();
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
 
 const appByKey = computed(() => new Map((apps.data.value ?? []).map((a) => [a.key, a])));
@@ -65,8 +68,8 @@ const activeModule = (s: string) => s === 'Active';
 
 const closing = ref<AppInfo | null>(null);
 const deleting = ref<AppInfo | null>(null);
-const { downloading, nameFills, otherWarnings, download, closeExportWarnings } = useAppExport(() => key.value, { denied: () => forbidden.value, name: () => (app.value ? name(app.value.name) : key.value) });
-useDialogScope({ denied: () => forbidden.value, target: () => key.value }, () => {
+const { downloading, nameFills, otherWarnings, download, closeExportWarnings } = useAppExport(() => key.value, { denied: (k) => isDenied(['apps', k]), name: () => (app.value ? name(app.value.name) : key.value) });
+useDialogScope({ denied: () => query.losses.value, target: () => key.value }, () => {
   closing.value = null;
   deleting.value = null;
 });
@@ -83,7 +86,7 @@ useDialogScope({ denied: () => forbidden.value, target: () => key.value }, () =>
         </div>
       </div>
       <q-inner-loading :showing="query.isLoading.value" />
-      <div v-if="error?.status === 404" class="text-negative" data-testid="app-detail-not-found">{{ t('apps.detail.notFound') }}</div>
+      <div v-if="query.gone.value || error?.status === 404" class="text-negative" data-testid="app-detail-not-found">{{ t('apps.detail.notFound') }}</div>
       <LoadFailed v-else-if="error" :message="error.message || t('dynamic.loadFailed')" :loading="query.isFetching.value" data-testid="app-detail-error" @retry="query.refetch()" />
 
       <template v-else-if="app">
@@ -156,7 +159,7 @@ useDialogScope({ denied: () => forbidden.value, target: () => key.value }, () =>
       </template>
 
       <AppCloseDialog :app="closing" @close="closing = null" />
-      <AppDeleteDialog :model-value="!!deleting" :app="deleting" @update:model-value="deleting = null" @deleted="router.push('/system/apps')" />
+      <AppDeleteDialog :model-value="!!deleting" :app="deleting" @update:model-value="deleting = null" @deleted="(k) => { if (k === key) void router.push('/system/apps'); }" />
       <ExportNameFillDialog :groups="nameFills" :others="otherWarnings" @close="closeExportWarnings" />
     </template>
   </q-page>

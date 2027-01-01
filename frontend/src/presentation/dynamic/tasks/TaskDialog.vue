@@ -18,6 +18,7 @@ import SubtasksOpenDialog from './SubtasksOpenDialog.vue';
 import TaskTimeline from './TaskTimeline.vue';
 import { useMovedOutNotice } from './use-moved-out-notice';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 /** unavailableText：讀不到任務（403、404）時顯示的文字，沒給就用預設訊息；報表的下鑽用它說「這筆任務已無法查看」。 */
 const props = defineProps<{ taskId: number | null; unavailableText?: string }>();
@@ -31,16 +32,16 @@ const users = useUsers();
 const update = useUpdateTask();
 const del = useDeleteTask();
 const movedOut = useMovedOutNotice();
+const notifyKept = useSessionNotify();
 
-// 看不到的任務後端回 404：先前的內容要收掉，再次讀到才恢復，之後遇到別的失敗也不放回來（#634）
-const gone = ref(false);
-watch([() => (task.error.value as ApiError | null)?.status, () => task.isSuccess.value, () => props.taskId], ([failed, found]) => {
-  if (failed === 404) gone.value = true;
-  else if (found) gone.value = false;
-}, { immediate: true, flush: 'sync' });
-watch(() => props.taskId, () => { if ((task.error.value as ApiError | null)?.status !== 404) gone.value = false; }, { flush: 'sync' });
-const data = computed(() => (gone.value ? undefined : task.data.value));
-const missing = computed(() => gone.value || (!!task.error.value && !data.value));
+// 看不到的任務後端回 404：讀到過又看不到時 data 已經是沒有，維持到再次讀到（#634）
+const data = task.data;
+const missing = computed(() => task.gone.value || (!!task.error.value && !data.value));
+const missingText = computed(() => {
+  const notFound = task.gone.value || (task.error.value as ApiError | null)?.status === 404;
+  if (props.unavailableText && (notFound || task.forbidden.value)) return props.unavailableText;
+  return t(notFound ? 'tasks.notFound' : 'tasks.loadFailed');
+});
 const draft = ref({
   title: '', description: '', assignee: null as string | null, startDate: null as string | null, dueDate: null as string | null, status: 'todo' as TaskStatus,
 });
@@ -49,8 +50,17 @@ const confirming = ref(false);
 // 父任務改完成、還有未完成子任務：後端回 409 subtasksOpen，三選一後帶 cascade 重送
 const openCount = ref(0);
 const openChoice = ref(false);
-// 任務讀不到時框裡改成說明文字；疊在上面的確認框要收掉，換任務也一樣
-useDialogScope({ denied: () => gone.value || task.forbidden.value, target: () => props.taskId }, () => { confirming.value = false; openChoice.value = false; });
+const startServerError = ref('');
+// 任務讀不到時框裡改成說明文字；疊在上面的確認框要收掉，換任務也一樣，上一個任務的錯誤訊息也不留
+const dialogs = useDialogScope({ denied: () => task.losses.value, target: () => props.taskId }, () => {
+  confirming.value = false;
+  openChoice.value = false;
+  error.value = '';
+  startServerError.value = '';
+});
+/** 送出後已經關掉或換到別的任務：說是哪一個任務、為什麼沒成功。 */
+const notifyLate = (title: string, e: unknown) =>
+  notifyKept({ type: 'negative', message: `${title}${t('tasks.colon')}${(e as ApiError).message || t('tasks.saveFailed')}` });
 
 const draftOf = (d: NonNullable<typeof data.value>) => ({
   title: d.title, description: d.description ?? '', assignee: d.assigneeUserId, startDate: d.startDate, dueDate: d.dueDate, status: d.status,
@@ -101,7 +111,6 @@ const patch = computed<TaskPatch>(() => {
 });
 const dirty = computed(() => Object.keys(patch.value).length > 0);
 // 送了開始日就看寫入後的整對值，矛盾時伺服器回 400；只改到期日、早於開始日時伺服器把開始日推到新到期日（GT-Q1），儲存前先提示
-const startServerError = ref('');
 watch(() => [draft.value.startDate, draft.value.dueDate], () => { startServerError.value = ''; });
 const startError = computed(() => {
   if (patch.value.startDate === undefined) return startServerError.value;
@@ -128,18 +137,24 @@ function failureText(e: unknown): string {
 async function save(cascade?: TaskCascade) {
   if (!dirty.value || !draft.value.title.trim() || startError.value) return;
   error.value = '';
+  const id = props.taskId!;
+  const title = data.value!.title;
+  const here = dialogs.mark();
   try {
-    const id = props.taskId!;
     // 帶載入時的版本：別人先改過就 409 stale，不蓋掉對方的修改；cascade 重送時任務沒寫入，版本不變
     const expectedVersion = data.value!.version;
     const result = await update.mutateAsync({ id, patch: { ...patch.value, ...(cascade ? { cascade } : {}), expectedVersion } });
-    openChoice.value = false;
+    if (here()) openChoice.value = false;
     // The writer lost sight of the task (a manager handed it outside their scope): close and offer the undo
     if (isTaskHidden(result)) {
-      emit('update:taskId', null);
+      if (props.taskId === id) emit('update:taskId', null);
       movedOut.show(result.id, result.undoToken);
     }
   } catch (e) {
+    if (!here()) {
+      notifyLate(title, e);
+      return;
+    }
     const count = subtasksOpenCount(e);
     if (count !== null && !cascade) {
       openCount.value = count;
@@ -152,12 +167,19 @@ async function save(cascade?: TaskCascade) {
 }
 
 async function remove() {
+  const id = props.taskId;
+  if (id === null || !data.value) return;
+  const title = data.value.title;
+  const here = dialogs.mark();
   try {
-    await del.mutateAsync(props.taskId!);
-    emit('update:taskId', null);
+    await del.mutateAsync(id);
+    if (props.taskId === id) emit('update:taskId', null);
   } catch (e) {
+    if (!here()) {
+      notifyLate(title, e);
+      return;
+    }
     error.value = (e as ApiError).message || t('tasks.saveFailed');
-  } finally {
     confirming.value = false;
   }
 }
@@ -183,7 +205,7 @@ function goRecord() {
     <q-card style="width: 640px; max-width: 100vw" class="column no-wrap" data-testid="task-dialog">
       <template v-if="missing || !data">
         <q-card-section v-if="missing" class="text-negative" data-testid="task-not-found">
-          {{ unavailableText && [403, 404].includes((task.error.value as ApiError | null)?.status ?? 0) ? unavailableText : (task.error.value as ApiError | null)?.status === 404 ? t('tasks.notFound') : t('tasks.loadFailed') }}
+          {{ missingText }}
         </q-card-section>
         <q-card-section v-else class="text-muted">
           <q-spinner size="sm" />

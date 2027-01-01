@@ -3,7 +3,7 @@ import { toValue, type MaybeRef } from 'vue';
 import { NO_RUN_FILTER, type ReportDataset, type ReportDefinition, type ReportRunFilter, type StatementDrill } from 'src/domain/dynamic/report-types';
 import type { I18nText } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { hideDenied } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 
 export function useReports() {
   return hideDenied(['reports'], (o) => useQuery({ ...o, queryFn: dynamicApi.getReports }));
@@ -11,7 +11,7 @@ export function useReports() {
 
 export function useReport(id: MaybeRef<number>) {
   // 新增報表沒有 id（NaN）時不查
-  return useQuery({ queryKey: ['report', id], queryFn: () => dynamicApi.getReport(toValue(id)), enabled: () => !Number.isNaN(toValue(id)) });
+  return withForbidden(['report', id], (o) => useQuery({ ...o, queryFn: () => dynamicApi.getReport(toValue(id)), enabled: () => !Number.isNaN(toValue(id)) }));
 }
 
 /** 結果每次進頁都重算：報表依賴的記錄隨時在變，不吃快取。filter 是報表頁的暫時篩選，變動就重跑。 */
@@ -30,14 +30,14 @@ export function useDrillReport(
   id: MaybeRef<number>, groupKeys: MaybeRef<string[] | null>, locale: MaybeRef<string>, filter: MaybeRef<ReportRunFilter> = NO_RUN_FILTER,
   statement: MaybeRef<StatementDrill | null> = null,
 ) {
-  return useQuery({
-    queryKey: ['report-drill', id, groupKeys, locale, filter, statement],
+  return hideDenied(['report-drill', id, groupKeys, locale, filter, statement], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.drillReport(toValue(id), toValue(groupKeys)!, toValue(filter).range, toValue(locale), toValue(filter), toValue(statement)),
     enabled: () => toValue(groupKeys) !== null,
     staleTime: 0,
     gcTime: 0,
     retry: false,
-  });
+  }));
 }
 
 export function useCopyReport() {
@@ -57,7 +57,7 @@ export function useDeleteReport() {
 }
 
 export function useReportShareTargets() {
-  return useQuery({ queryKey: ['report-share-targets'], queryFn: () => dynamicApi.getReportShareTargets() });
+  return hideDenied(['report-share-targets'], (o) => useQuery({ ...o, queryFn: () => dynamicApi.getReportShareTargets() }));
 }
 
 export function useSetReportShares() {

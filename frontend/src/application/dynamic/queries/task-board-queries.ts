@@ -10,18 +10,18 @@ import type { I18nText } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import { invalidateTasks } from './tasks-queries';
-import { hideDenied } from './denied-queries';
+import { hideDenied, withForbidden } from './denied-queries';
 
 /** `invalidateTasks`（tasks-queries）以 `['task-board']` 前綴一併失效；任務有任何變動，看板欄跟著重抓。 */
 export const boardKey = (source: BoardSource) => ['task-board', 'columns', source.viewId ?? null, source.config ?? null] as const;
 
 /** 看板各欄的總數與第一頁卡片。 */
 export function useBoardColumns(source: MaybeRefOrGetter<BoardSource>, enabled: MaybeRefOrGetter<boolean> = true) {
-  return useQuery({
-    queryKey: computed(() => boardKey(toValue(source))),
+  return withForbidden(computed(() => boardKey(toValue(source))), (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getBoardColumns(toValue(source)),
     enabled: computed(() => toValue(enabled)),
-  });
+  }));
 }
 
 export const ganttKey = (s: GanttSource) => ['task-board', 'gantt', s.viewId ?? null, s.config ?? null, s.window ?? null] as const;
@@ -184,7 +184,8 @@ export function useTaskViews(kind: MaybeRefOrGetter<TaskViewKind>, enabled: Mayb
 export function useTaskView(id: MaybeRefOrGetter<number | null>, enabled: MaybeRefOrGetter<boolean> = true) {
   return hideDenied(computed(() => ['task-view', toValue(id)]), (o) => useQuery({
     ...o,
-    queryFn: () => dynamicApi.getTaskView(toValue(id)!),
+    // 用查詢鍵裡的編號：分享框和頁面看同一張看板，分享框的目標先清掉時，這份查詢重抓不能跟著變成沒有編號
+    queryFn: ({ queryKey }) => dynamicApi.getTaskView(queryKey[1] as number),
     enabled: computed(() => toValue(id) !== null && toValue(enabled)),
   }));
 }
