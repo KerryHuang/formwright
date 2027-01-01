@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useCopyReport, useDeleteReport, useReport, useRunReport, useSourceCatalog } from 'src/application/dynamic/queries/reports-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { NO_RUN_FILTER, type ReportFilter, type ReportRunFilter, type StatementDrill } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -111,17 +111,20 @@ async function saveAsCopy() {
   }
 }
 
+// 這一次進入這張報表：刪除成功後的導頁只看它。自己刪掉的那一張會先讀到 404，那不算離開
+const entered = useSentFrom(() => id.value);
 const confirmDelete = ref(false);
 const remove = useDeleteReport();
 const deleteError = ref('');
 async function doDelete() {
   deleteError.value = '';
   const here = dialogs.mark();
+  const still = entered();
   const notifyLate = late({ deletes: true });
   const name = reportName.value;
   try {
     await remove.mutateAsync(id.value);
-    if (here()) {
+    if (still()) {
       confirmDelete.value = false;
       void router.push('/reports');
     } else notifyLate({ type: 'positive', message: t('reports.deletedAfterLeaving', { name }) });

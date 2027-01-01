@@ -432,7 +432,8 @@ async function onDelete() {
     await del.mutateAsync({ moduleKey: module.key, id, rowVersion, idempotencyKey: send.key });
     send.succeeded();
     const left = () => trip.notifyLeft('positive', t('designer.delete.leftDone', label));
-    const place = await trip.where();
+    // 只看人還在不在這一次進入的頁面：自己刪掉的那一筆會先讀到 404、把框收掉，那不算離開
+    const place = await trip.away();
     if (place === 'left') left();
     if (place === 'here') await openResult(trip, `/dynamic/${module.key}`, module.name, left);
     if (place !== 'ended') void dropDeletedRecord(qc, id);

@@ -103,7 +103,7 @@ function retry() {
 </script>
 
 <template>
-  <q-dialog :model-value="open" :maximized="$q.screen.lt.sm" @update:model-value="emit('close')" @hide="emit('hidden')">
+  <q-dialog no-route-dismiss :model-value="open" :maximized="$q.screen.lt.sm" @update:model-value="emit('close')" @hide="emit('hidden')">
     <q-card :style="$q.screen.lt.sm ? undefined : 'width: 480px; max-width: 95vw'" class="column no-wrap" data-testid="task-share">
       <q-card-section class="text-h6">{{ vt('share.title') }}</q-card-section>
       <q-tabs v-model="tab" dense align="left" class="text-primary" data-testid="task-share-tabs">

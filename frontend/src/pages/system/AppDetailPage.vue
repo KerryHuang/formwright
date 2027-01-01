@@ -159,7 +159,7 @@ useDialogScope({ denied: () => query.losses.value, target: () => key.value }, ()
       </template>
 
       <AppCloseDialog :app="closing" @close="closing = null" />
-      <AppDeleteDialog :model-value="!!deleting" :app="deleting" @update:model-value="deleting = null" @deleted="(k) => { if (k === key) void router.push('/system/apps'); }" />
+      <AppDeleteDialog :model-value="!!deleting" :app="deleting" :page="key" @update:model-value="deleting = null" @deleted="router.push('/system/apps')" />
       <ExportNameFillDialog :groups="nameFills" :others="otherWarnings" @close="closeExportWarnings" />
     </template>
   </q-page>

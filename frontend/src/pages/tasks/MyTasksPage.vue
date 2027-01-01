@@ -156,9 +156,11 @@ useDialogScope({
 }, () => {
   draft.value = null;
   settingsOpen.value = false;
-  shareOpen.value = false;
-  shareId.value = null;
 });
+// 分享框跟著被分享的那一張（可以從選擇器分享別張）：它被拒時框自己會關。這裡只管離開：換成另一種檢視，或離開的正是這一張
+watch([viewKind, boardId], ([kind], [beforeKind, beforeId]) => {
+  if (kind !== beforeKind || beforeId === shareId.value) shareOpen.value = false;
+}, { flush: 'sync' });
 watch(() => [hasViews.value, viewParam.value, boardId.value] as const, ([on, param, id]) => {
   if (on && param !== null && id === null) fallbackToDefault({ forget: false });
 }, { immediate: true });

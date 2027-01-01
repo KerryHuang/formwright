@@ -9,14 +9,14 @@ import { dynamicApi, type AppDeleteCheck, type AppInfo } from 'src/services/api/
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useLateNotify } from 'src/components/framework/useLateNotify';
 import { useSessionToast } from 'src/stores/session-notices';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 
 /**
  * 刪除應用程式：先唯讀預檢（擋下只列原因，可刪才列會一起刪掉的東西並要勾選確認），
  * 送出時帶預檢回的 purgedTotal；後端筆數對不上回 409，這裡重新預檢。擋下的判斷全在後端，這裡只呈現。
  */
-const props = defineProps<{ modelValue: boolean; app: AppInfo | null }>();
-const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [key: string] }>();
+const props = defineProps<{ modelValue: boolean; app: AppInfo | null; /** 開著這個框的頁面現在是誰；有給的話，送出後換過就不發 `deleted`（繞一圈回來也算）。自己刪掉的那一個先讀到 404 不算離開。 */ page?: string }>();
+const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [] }>();
 
 const { t, te, locale } = useI18n();
 const toast = useSessionToast();
@@ -70,11 +70,13 @@ watch(() => [props.modelValue, props.app?.key] as const, ([open]) => {
 
 // 框關掉、換到另一個積木包或離開頁面後才回來的結果，只說是哪一個積木包，不動現在開著的框
 const dialogs = useDialogScope({ target: () => (props.modelValue ? props.app?.key : null) }, () => {});
+const enteredPage = useSentFrom(() => props.page);
 async function submit() {
   const app = props.app;
   const c = check.value;
   if (!app || !c || !canSubmit.value) return;
   const here = dialogs.mark();
+  const entered = enteredPage();
   const notifyLate = late({ deletes: true });
   const named = (message: string) => `${name(app.name)}${t('tasks.colon')}${message}`;
   try {
@@ -82,7 +84,7 @@ async function submit() {
     if (here()) toast({ type: 'positive', message: t('apps.delete.done') });
     else notifyLate({ type: 'positive', message: named(t('apps.delete.done')) });
     (r.warnings ?? []).forEach((w) => notifyLate({ type: 'warning', message: w }));
-    emit('deleted', app.key);
+    if (entered()) emit('deleted');
     if (here()) emit('update:modelValue', false);
   } catch (e) {
     const err = e as ApiError;

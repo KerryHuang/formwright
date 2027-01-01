@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQueryClient } from '@tanstack/vue-query';
-import { useQuasar } from 'quasar';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { refreshAfterDelete } from 'src/application/dynamic/queries/modules-queries';
@@ -9,20 +8,21 @@ import type { DeleteCheck, DeleteTargetRef } from 'src/domain/dynamic/types';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useSessionToast } from 'src/stores/session-notices';
 
 /**
  * 模組、欄位、區塊的安全刪除：先預檢（擋下就列出原因與來源），可刪才顯示永久清除的警告與筆數，
  * 確認時把使用者看到的筆數一起送出；後端筆數對不上（又有人刪了記錄）會回 409，這裡換成新數字並要求重新確認。
+ * 刪掉整個模組成功後帶去模組清單。`module`：這一頁的模組，區塊與欄位的名稱都從它讀來。
  */
-/** `module`：這一頁的模組，區塊與欄位的名稱都從它讀來。 */
 const props = defineProps<{ modelValue: boolean; target: DeleteTargetRef | null; name: string; module: string }>();
-const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [] }>();
+const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>();
 
 const { t } = useI18n();
-const $q = useQuasar();
+const toast = useSessionToast();
 const notifyError = useNotifyError();
 const qc = useQueryClient();
-const { watchLeave } = useLeaveNotify(() => [['module', props.module]]);
+const { watchLeave, openResult } = useLeaveNotify(() => [['module', props.module]]);
 let gone = false;
 onUnmounted(() => { gone = true; });
 
@@ -76,17 +76,19 @@ async function submit() {
   const trip = watchLeave(() => !gone && props.modelValue && props.target === target, { deletes: target.kind === 'module' });
   try {
     await dynamicApi.deleteTarget(target, check.value.purge.records);
-    const place = await trip.where();
+    // 刪掉的是整個模組時，這一頁可能已經先讀到 404、把框收掉，那不算離開：只看人還在不在這一次進入的頁面
+    const place = await (target.kind === 'module' ? trip.away() : trip.where());
     if (place === 'ended') return;
-    if (place === 'left') {
-      // 頁面的 deleted 處理不能跑（會把人帶到模組清單），清單與選單在這裡作廢
-      void refreshAfterDelete(qc, target);
-      trip.notifyLeft('positive', t('designer.delete.leftDone', label));
-      return;
-    }
-    $q.notify({ type: 'positive', message: t('designer.delete.done') });
-    emit('deleted');
-    emit('update:modelValue', false);
+    const left = () => trip.notifyLeft('positive', t('designer.delete.leftDone', label));
+    if (place === 'here') {
+      toast({ type: 'positive', message: t('designer.delete.done') });
+      emit('update:modelValue', false);
+    } else left();
+    const refreshed = refreshAfterDelete(qc, target);
+    if (place !== 'here' || target.kind !== 'module') return;
+    await refreshed;
+    // 清單重抓期間自己走掉的，不再帶去模組清單
+    if (await trip.away() === 'here') await openResult(trip, '/system/dynamic-modules', t('designer.modules'), left);
   } catch (e) {
     const err = e as ApiError;
     const place = await trip.where();

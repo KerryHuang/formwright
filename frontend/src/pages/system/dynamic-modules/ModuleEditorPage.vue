@@ -5,7 +5,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { enqueueModuleSave } from 'src/application/dynamic/module-save-queue';
-import { refreshAfterDelete, useDesignerMutation, useModuleDetail } from 'src/application/dynamic/queries/modules-queries';
+import { useDesignerMutation, useModuleDetail } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
 import { useEntities } from 'src/application/dynamic/queries/relation-queries';
@@ -177,18 +177,6 @@ function askDelete(target: DeleteTargetRef, name: string) {
   deleteTarget.value = target;
   deleteName.value = name;
   deleteDialog.value = true;
-}
-async function onDeleted() {
-  const target = deleteTarget.value;
-  if (!target) return;
-  const label = { name: deleteName.value };
-  const trip = watchLeave(undefined, { deletes: true });
-  await refreshAfterDelete(qc, target);
-  // 清單重抓期間自己走掉的，不再帶去模組清單
-  if (target.kind === 'module' && await trip.where() === 'here') {
-    await openResult(trip, '/system/dynamic-modules', t('designer.modules'), () => trip.notifyLeft('positive', t('designer.delete.leftDone', label)));
-  }
-  trip.stop();
 }
 
 // ---- blocks ----
@@ -755,7 +743,7 @@ function saveSection() {
         </q-card>
       </q-dialog>
 
-      <DeleteDialog v-model="deleteDialog" :module="moduleKey" :target="deleteTarget" :name="deleteName" @deleted="onDeleted" />
+      <DeleteDialog v-model="deleteDialog" :module="moduleKey" :target="deleteTarget" :name="deleteName" />
 
       <ExportNameFillDialog :groups="nameFills" @close="nameFills = []" />
 

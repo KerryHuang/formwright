@@ -129,7 +129,7 @@ describe('DeleteDialog', () => {
     w.unmount();
   });
 
-  it('confirming sends the purge count the user saw, then emits deleted', async () => {
+  it('confirming sends the purge count the user saw, then closes and goes to the module list', async () => {
     api.deleteCheck.mockResolvedValue(clean);
     api.deleteTarget.mockResolvedValue(undefined as never);
     const w = await mountDialog({ kind: 'module', key: 'cust' });
@@ -137,8 +137,8 @@ describe('DeleteDialog', () => {
     submit().click();
     await flushPromises();
     expect(api.deleteTarget).toHaveBeenCalledWith({ kind: 'module', key: 'cust' }, 3);
-    expect(w.emitted('deleted')).toHaveLength(1);
     expect(w.emitted('update:modelValue')?.at(-1)).toEqual([false]);
+    await vi.waitFor(() => expect(w.vm.$route.path).toBe('/system/dynamic-modules'));
     w.unmount();
   });
 
@@ -164,7 +164,7 @@ describe('DeleteDialog', () => {
     await flushPromises();
     expect(q('delete-warning')!.textContent).toContain('5');
     expect(q('delete-stale')).not.toBeNull();
-    expect(w.emitted('deleted')).toBeUndefined();
+    expect(w.emitted('update:modelValue')).toBeUndefined();
     expect(submit().disabled).toBe(true); // 要重新輸入代碼確認
     w.unmount();
   });
