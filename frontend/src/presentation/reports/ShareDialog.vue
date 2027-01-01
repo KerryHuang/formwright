@@ -3,7 +3,8 @@ import { Notify } from 'quasar';
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useReportShareTargets, useSetReportShares } from 'src/application/dynamic/queries/reports-queries';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import DeniedField from 'src/components/framework/DeniedField.vue';
+import { useLockedWhenDenied, useSentFrom } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
@@ -18,19 +19,21 @@ const save = useSetReportShares();
 const notifyKept = useSessionNotify();
 const selected = ref<number[]>([]);
 const error = ref('');
-// 每次開啟都從目前的分享狀態起算
-function restart() {
+const opened = () => (props.open ? props.reportId : null);
+// 每次開啟、換報表都從目前的分享狀態起算
+watch(opened, (id) => {
+  if (id === null) return;
   selected.value = [...props.groupIds];
   error.value = '';
-}
-watch(() => props.open, (o) => { if (o) restart(); }, { immediate: true });
-// 群組名單被拒或換報表：沒存的勾選不留（#634）；關掉再開也算另一次
-const dialogs = useDialogScope({ denied: () => groups.forbidden.value, target: () => (props.open ? props.reportId : null) }, restart);
+}, { immediate: true });
+// 名單是唯一的內容：這次開著的期間被拒過就不能再送；正在送的那一次照常有結果（#634）
+const locked = useLockedWhenDenied(opened, groups);
+const sentFrom = useSentFrom(opened);
 
 async function submit() {
-  if (!groups.data.value) return;
+  if (!groups.data.value || locked.value) return;
   error.value = '';
-  const here = dialogs.mark();
+  const here = sentFrom();
   try {
     await save.mutateAsync({ id: props.reportId, groupIds: selected.value });
     Notify.create({ type: 'positive', message: t('reports.shareSaved') });
@@ -52,16 +55,17 @@ async function submit() {
           {{ t('reports.shareLoadFailed') }}
           <q-btn flat dense no-caps color="primary" :label="t('reports.shareRetry')" data-testid="share-retry" @click="groups.refetch()" />
         </div>
+        <DeniedField v-if="locked" :label="t('reports.shareTitle')" reopen />
         <q-checkbox
-          v-for="g in groups.data.value ?? []" :key="g.id" v-model="selected" :val="g.id" dense
+          v-for="g in locked ? [] : groups.data.value ?? []" :key="g.id" v-model="selected" :val="g.id" dense
           :label="resolveI18n(g.name, locale)" :data-testid="`share-group-${g.id}`"
         />
-        <div v-if="groups.data.value && groups.data.value.length === 0" class="text-muted">{{ t('reports.noGroups') }}</div>
+        <div v-if="!locked && groups.data.value && groups.data.value.length === 0" class="text-muted">{{ t('reports.noGroups') }}</div>
         <div v-if="error" class="text-negative q-mt-sm" data-testid="share-error">{{ error }}</div>
       </q-card-section>
       <q-card-actions align="right">
         <q-btn flat :label="t('reports.cancel')" data-testid="share-cancel" @click="emit('close')" />
-        <q-btn color="primary" :label="t('reports.save')" :loading="save.isPending.value" :disable="!groups.data.value" data-testid="share-save" @click="submit" />
+        <q-btn color="primary" :label="t('reports.save')" :loading="save.isPending.value" :disable="!groups.data.value || locked" data-testid="share-save" @click="submit" />
       </q-card-actions>
     </q-card>
   </q-dialog>

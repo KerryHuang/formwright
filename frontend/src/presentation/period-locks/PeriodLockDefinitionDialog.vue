@@ -7,6 +7,7 @@ import { useGroups } from 'src/application/dynamic/queries/permissions-queries';
 import { useSavePeriodLock } from 'src/application/dynamic/queries/period-lock-queries';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import DeniedField from 'src/components/framework/DeniedField.vue';
+import { useLockedWhenDenied } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { isExactCount, type PeriodLockDefinition, type PeriodLockGroup, type PeriodLockMemberInput, type PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
 import type { I18nText, ModuleDetail, WorkflowResponse } from 'src/domain/dynamic/types';
@@ -26,8 +27,10 @@ const save = useSavePeriodLock();
 const groups = useGroups();
 const identity = useIdentityStore();
 const modules = useModules();
-// 群組或模組名單被拒：選項與已選的名稱都不能再看，也就不能送出
-const optionsDenied = computed(() => groups.forbidden.value || modules.forbidden.value);
+// 群組或模組名單在這次開框期間被拒過：選項與已選的名稱都不能再看；定義是整份送出，所以也不能存，重開才恢復
+const groupsLocked = useLockedWhenDenied(() => true, groups);
+const modulesLocked = useLockedWhenDenied(() => true, modules);
+const optionsDenied = computed(() => groupsLocked.value || modulesLocked.value);
 
 const original: I18nText | undefined = props.group ? { ...props.group.name } : undefined;
 const form = reactive<PeriodLockDefinition>({
@@ -131,20 +134,20 @@ async function submit() {
         <q-card v-for="(m, i) in form.members" :key="i" flat bordered :data-testid="`period-lock-member-${i}`">
           <q-card-section class="row q-col-gutter-sm items-start">
             <div class="col-12 col-sm-4">
-              <DeniedField v-if="modules.forbidden.value" :label="t('periodLocks.module')" />
+              <DeniedField v-if="modulesLocked" reopen :label="t('periodLocks.module')" />
               <q-select
                 v-else :model-value="m.module" :options="moduleOptions" emit-value map-options outlined dense :label="t('periodLocks.module')"
                 :error="!!fieldError(`members[${i}].module`)" :error-message="fieldError(`members[${i}].module`)" @update:model-value="(v: string) => onModule(i, v)"
               />
             </div>
-            <div v-if="!modules.forbidden.value" class="col-12 col-sm-4">
+            <div v-if="!modulesLocked" class="col-12 col-sm-4">
               <q-select
                 v-model="m.dateField" :options="dateFields(m)" emit-value map-options outlined dense :label="t('periodLocks.dateField')" :disable="!m.module"
                 :hint="m.module && details[m.module] && !dateFields(m).length ? t('periodLocks.noDateField') : undefined"
                 :error="!!fieldError(`members[${i}].dateField`)" :error-message="fieldError(`members[${i}].dateField`)"
               />
             </div>
-            <div v-if="!modules.forbidden.value" class="col-12 col-sm-4">
+            <div v-if="!modulesLocked" class="col-12 col-sm-4">
               <q-select
                 v-model="m.openStates" :options="stateOptions(m)" emit-value map-options multiple use-chips outlined dense
                 :label="t('periodLocks.openStates')" :disable="!stateOptions(m).length"
@@ -156,16 +159,16 @@ async function submit() {
           </q-card-actions>
         </q-card>
         <div>
-          <q-btn outline no-caps color="primary" icon="add" :label="t('periodLocks.addMember')" data-testid="period-lock-add-member" @click="addMember" />
+          <q-btn outline no-caps color="primary" icon="add" :disable="modulesLocked" :label="t('periodLocks.addMember')" data-testid="period-lock-add-member" @click="addMember" />
         </div>
         <div class="text-caption text-muted">{{ t('periodLocks.requiredHint') }}</div>
 
-        <DeniedField v-if="groups.forbidden.value" :label="t('periodLocks.lockGroups')" data-testid="period-lock-lock-groups" />
+        <DeniedField v-if="groupsLocked" reopen :label="t('periodLocks.lockGroups')" data-testid="period-lock-lock-groups" />
         <q-select
           v-else v-model="form.lockGroups" :options="groupOptions" emit-value map-options multiple use-chips outlined dense :label="t('periodLocks.lockGroups')"
           data-testid="period-lock-lock-groups"
         />
-        <DeniedField v-if="groups.forbidden.value" :label="t('periodLocks.unlockGroups')" data-testid="period-lock-unlock-groups" />
+        <DeniedField v-if="groupsLocked" reopen :label="t('periodLocks.unlockGroups')" data-testid="period-lock-unlock-groups" />
         <q-select
           v-else v-model="form.unlockGroups" :options="groupOptions" emit-value map-options multiple use-chips outlined dense :label="t('periodLocks.unlockGroups')"
           data-testid="period-lock-unlock-groups"

@@ -5,8 +5,9 @@ import { useI18n } from 'vue-i18n';
 import {
   useAdminGroups, useAdminUsers, useCreateGroup, useDeleteGroup, useGroupImpact, useRenameGroup, useSetGroupMembers, useSetGroupSystemPrivileges,
 } from 'src/application/dynamic/queries/admin-queries';
+import DeniedField from 'src/components/framework/DeniedField.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useLockedWhenDenied, useSentFrom } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import {
   copySystemPrivileges, designerActions, noSystemPrivileges, sameSystemPrivileges, systemPrivilegeTags,
@@ -46,8 +47,9 @@ const savedName = ref('');
 const selected = ref<string[]>([]);
 // 已存進後端的成員：成員成功、系統權限失敗重試時不再重送成員
 const savedMembers = ref<string[]>([]);
-/** 使用者名單被拒時丟掉了還沒存的成員變更：存好其他資料後要說出來，不能只說「已儲存」。 */
-const membersDropped = ref(false);
+/** 這次開著的期間使用者名單被拒過：成員不能改也不送，重開才恢復。改了還沒存的，存好其他資料後要說出來。 */
+const membersLocked = useLockedWhenDenied(() => dialog.value, users);
+const membersChanged = () => selected.value.length !== savedMembers.value.length || selected.value.some((id) => !savedMembers.value.includes(id));
 const formError = ref('');
 const privileges = ref<SystemPrivileges>(noSystemPrivileges());
 /** 已存進後端的系統權限：和它相同就不送，系統權限失敗重試時也以它比較。 */
@@ -69,25 +71,19 @@ function openEditor(g?: AdminGroup) {
   savedName.value = name.value;
   selected.value = g ? [...g.memberUserIds] : [];
   savedMembers.value = [...selected.value];
-  membersDropped.value = false;
   privileges.value = copySystemPrivileges(g?.systemPrivileges);
   savedPrivileges.value = copySystemPrivileges(g?.systemPrivileges);
   formError.value = '';
   dialog.value = true;
-}
-/** 存檔途中使用者名單被拒時，選取已經退回舊名單：要跟上剛存好的，重試才不會把舊名單送回去。 */
-function membersSaved(members: string[]) {
-  savedMembers.value = members;
-  if (users.forbidden.value) selected.value = [...members];
-  membersDropped.value = false;
 }
 function save() {
   formError.value = '';
   const g = editing.value;
   const here = dialogs.mark();
   const done = () => {
+    const dropped = membersLocked.value && membersChanged();
     if (here()) dialog.value = false;
-    if (membersDropped.value) notifyKept({ type: 'warning', message: t('groups.membersNotSaved') });
+    if (dropped) notifyKept({ type: 'warning', message: t('groups.membersNotSaved') });
     else $q.notify({ type: 'positive', message: t('groups.saved') });
   };
   const showError = (message: string) => { if (here()) formError.value = message; else notifyKept({ type: 'negative', message }); };
@@ -100,18 +96,16 @@ function save() {
     if (sameSystemPrivileges(sent, savedPrivileges.value)) { done(); return; }
     setPrivileges.mutate({ id: g.id, body: sent }, {
       onSuccess: () => { savedPrivileges.value = sent; done(); },
-      onError: (e) => showError(t('systemPrivileges.partialSaved', { reason: errorText(e) })),
+      // 成員其實沒存時，不能說它已儲存
+      onError: (e) => showError(membersLocked.value && membersChanged() ? errorText(e) : t('systemPrivileges.partialSaved', { reason: errorText(e) })),
     });
   };
   // 名稱先存；成員是另一個呼叫，名稱出錯時對話框保持開啟
   const saveMembers = () => {
     if (!here()) { showError(t('groups.saveFailed')); return; }
-    const saved = savedMembers.value;
-    const unchanged = selected.value.length === saved.length && selected.value.every((id) => saved.includes(id));
-    // 看不到使用者名單時不送成員
-    if (unchanged || users.forbidden.value) { savePrivileges(); return; }
+    if (membersLocked.value || !membersChanged()) { savePrivileges(); return; }
     const members = [...selected.value];
-    setMembers.mutate({ id: g.id, userIds: members }, { onSuccess: () => { membersSaved(members); savePrivileges(); }, onError: fail });
+    setMembers.mutate({ id: g.id, userIds: members }, { onSuccess: () => { savedMembers.value = members; savePrivileges(); }, onError: fail });
   };
   if (name.value === savedName.value) saveMembers();
   else {
@@ -163,12 +157,6 @@ const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
   editing.value = null;
   deleteTarget.value = null;
   conflictOptions.value = null;
-});
-// 使用者名單被拒：成員那一區收起來，還沒送出的勾選也不算；名稱與系統權限照常能改
-useDialogScope({ denied: () => users.forbidden.value }, () => {
-  const saved = savedMembers.value;
-  if (selected.value.length !== saved.length || selected.value.some((id) => !saved.includes(id))) membersDropped.value = true;
-  selected.value = [...saved];
 });
 </script>
 
@@ -234,8 +222,9 @@ useDialogScope({ denied: () => users.forbidden.value }, () => {
               <q-input v-model="name" :label="t('groups.name')" dense outlined data-testid="group-name" @keyup.enter="save" />
             </div>
             <template v-if="editing">
-              <div v-if="!users.forbidden.value" class="col-12 text-subtitle2">{{ t('groups.members') }}</div>
-              <div v-if="!users.forbidden.value" class="col-12 row q-col-gutter-sm" style="max-height: 50vh; overflow: auto">
+              <div v-if="membersLocked" class="col-12"><DeniedField :label="t('groups.members')" reopen /></div>
+              <div v-if="!membersLocked" class="col-12 text-subtitle2">{{ t('groups.members') }}</div>
+              <div v-if="!membersLocked" class="col-12 row q-col-gutter-sm" style="max-height: 50vh; overflow: auto">
                 <div v-for="u in memberOptions" :key="u.userId" class="col-12 col-sm-6">
                   <q-checkbox
                     v-model="selected" :val="u.userId" dense :data-testid="`member-${u.userId}`"

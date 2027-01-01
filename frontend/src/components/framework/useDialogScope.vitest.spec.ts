@@ -1,8 +1,10 @@
-import { mount } from '@vue/test-utils';
+import { QueryClient, useQuery, VueQueryPlugin } from '@tanstack/vue-query';
+import { flushPromises, mount } from '@vue/test-utils';
 import type { DialogChainObject } from 'quasar';
 import { describe, expect, it, vi } from 'vitest';
-import { defineComponent, ref } from 'vue';
-import { useCloseWhenDenied, useDialogScope, useOpenedDialog, useSentFrom } from './useDialogScope';
+import { computed, defineComponent, ref, type Ref } from 'vue';
+import { withForbidden } from 'src/application/dynamic/queries/denied-queries';
+import { useCloseWhenDenied, useDialogScope, useLockedWhenDenied, useOpenedDialog, useSentFrom } from './useDialogScope';
 
 const host = (setup: () => void) => mount(defineComponent({ setup() { setup(); return () => null; } }));
 
@@ -47,6 +49,103 @@ describe('useDialogScope（#634）', () => {
     if (how === 'leave') w.unmount();
     expect(here()).toBe(false);
     expect(scope.mark()()).toBe(true);
+  });
+});
+
+// 次數跟著查詢鍵：換到另一份查詢，讀到的是那一份先前累計的次數，不是這次又被拒（第三輪必修 7）
+describe('useDialogScope、useCloseWhenDenied 接真的查詢：換查詢鍵先取新基準', () => {
+  const REPLY = { ok: () => Promise.resolve('內容'), denied: () => Promise.reject({ status: 403 }), gone: () => Promise.reject({ status: 404 }) };
+  type How = keyof typeof REPLY;
+  const answers = new Map<string, How>();
+  function view(key: Ref<string>) {
+    const reset = vi.fn();
+    const close = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mount(defineComponent({
+      setup() {
+        const q = withForbidden(computed(() => ['x', key.value]), (o) => useQuery({ ...o, queryFn: ({ queryKey }) => REPLY[answers.get(queryKey[1] as string) ?? 'ok']() }));
+        useDialogScope({ denied: () => q.losses.value }, reset);
+        useCloseWhenDenied(() => 1, () => q.losses.value, close);
+        return () => null;
+      },
+    }), { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] } });
+    const answer = async (k: string, how: How) => {
+      answers.set(k, how);
+      await qc.refetchQueries({ queryKey: ['x', k] });
+      await flushPromises();
+    };
+    const go = async (k: string) => { key.value = k; await flushPromises(); };
+    return { reset, close, answer, go };
+  }
+
+  it.each(['denied', 'gone'] as const)('曾經 %s 又恢復的那一份，離開再換回來不算；同一份再被拒才算，每次只算一次', async (how) => {
+    answers.clear();
+    const key = ref('甲');
+    const { reset, close, answer, go } = view(key);
+    await flushPromises();
+    await go('丙');
+    await answer('丙', how);
+    expect([reset.mock.calls.length, close.mock.calls.length]).toEqual([1, 1]);
+    await go('甲');
+    await answer('丙', 'ok');
+    await go('丙');
+    expect([reset.mock.calls.length, close.mock.calls.length], '換回曾被拒的那一份').toEqual([1, 1]);
+    await answer('丙', how);
+    expect([reset.mock.calls.length, close.mock.calls.length], '這次又被拒').toEqual([2, 2]);
+  });
+
+  it('從次數多的換到次數少的，少的那一份第一次被拒也要算', async () => {
+    answers.clear();
+    const key = ref('丙');
+    const { reset, answer, go } = view(key);
+    await flushPromises();
+    await answer('丙', 'denied');
+    await answer('丙', 'denied');
+    await go('甲');
+    expect(reset).toHaveBeenCalledTimes(2);
+    await answer('甲', 'denied');
+    expect(reset).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('useLockedWhenDenied（第三輪必修 1–3）', () => {
+  function locking() {
+    const opened = ref<number | null>(null);
+    const list = { forbidden: ref(false), losses: ref(0) };
+    let locked!: ReturnType<typeof useLockedWhenDenied>;
+    host(() => { locked = useLockedWhenDenied(() => opened.value, list); });
+    return { opened, locked, allow: () => { list.forbidden.value = false; }, deny: () => { list.forbidden.value = true; list.losses.value += 1; } };
+  }
+
+  it('這次開著的期間被拒過就一直鎖著，恢復也一樣；關掉重開、換對象才解除', () => {
+    const { opened, locked, allow, deny } = locking();
+    for (const next of [1, 2]) {
+      opened.value = next;
+      expect(locked.value, '剛開').toBe(false);
+      deny();
+      expect(locked.value, '被拒').toBe(true);
+      allow();
+      expect(locked.value, '恢復').toBe(true);
+    }
+    opened.value = null;
+    opened.value = 2;
+    expect(locked.value, '重開同一個').toBe(false);
+  });
+
+  it('開之前就被拒：讀到之前鎖著；開了之後才讀到就能改，又被拒才鎖到重開', () => {
+    const { opened, locked, allow, deny } = locking();
+    deny();
+    opened.value = 1;
+    expect(locked.value).toBe(true);
+    allow();
+    expect(locked.value, '這次開著的期間沒有被拒過').toBe(false);
+    deny();
+    allow();
+    expect(locked.value).toBe(true);
+    opened.value = 2;
+    deny();
+    opened.value = 3;
+    expect(locked.value, '換對象時還被拒').toBe(true);
   });
 });
 

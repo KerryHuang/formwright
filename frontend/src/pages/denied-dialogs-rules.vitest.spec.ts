@@ -1,5 +1,6 @@
 import { flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { h } from 'vue';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { shareTargetsWire, boardWire, cardWire, columnWire, viewDetailWire, viewSummaryWire } from 'src/presentation/tasks/board/board-fixtures';
 import { ganttWire } from 'src/presentation/tasks/gantt/gantt-fixtures';
@@ -451,82 +452,235 @@ describe('規則二：結果晚到，不動已經換掉的對象', () => {
   });
 });
 
-describe('規則二：分階段儲存，被拒後重試只送還沒成功的（必修 1）', () => {
+describe('規則二：名單這次開框被拒過，就不再送出那個欄位，重開才恢復（必修 1–3）', () => {
   const GROUP = withData(caseOf('群組'), { '/admin/groups': [groupOf(1, '業務', ['amy2'])], '/admin/users': [userOf('amy2', '甲'), userOf('bob', '乙')] });
   const USER = withData(caseOf('使用者'), { '/admin/users': [userOf('bob', '鮑伯')], '/groups': [{ id: 1, key: 'g1', name: zh('業務') }, { id: 2, key: 'g2', name: zh(S) }] });
+  const SHARE = withData(REPORT, { '/reports/share-targets': [{ id: 1, name: zh(S) }] });
   const privilege = () => {
     const editor = wrapper!.findComponent({ name: 'SystemPrivilegesEditor' });
     editor.vm.$emit('update:modelValue', { ...editor.props('modelValue'), permissionAdmin: true });
   };
-  const memberPuts = () => calls.filter((c) => c.method === 'put' && c.url === '/admin/groups/1/members').map((c) => (bodyOf(c) as { userIds: string[] }).userIds);
-  const userPuts = () => calls.filter((c) => c.method === 'put' && c.url === '/admin/users/bob').map((c) => (bodyOf(c) as { groupIds: number[] }).groupIds);
+  const bodies = (method: string, url: string) => calls.filter((c) => c.method === method && c.url === url).map(bodyOf);
+  interface List {
+    name: string; page: Page;
+    /** 打開框、改名單、改一個排在名單後面才送的欄位。 */
+    open: Step[]; change: Step[]; later: Step[];
+    /** 名單的查詢；名單欄位被拒前後的元件；送出名單與後段的請求。 */
+    list: string; field: string; put: string; after: string; save: string; error: string;
+    /** 送出的名單；改之前與改之後。 */
+    ids: (body: unknown) => unknown; changed: unknown; notSaved: string;
+  }
+  const LISTS: List[] = [
+    { name: '群組的成員', page: GROUP, open: ['group-row-1'], change: ['member-amy2', 'member-bob'], later: [privilege], list: '/admin/users', field: 'member-bob', put: '/admin/groups/1/members', after: '/admin/groups/1/system-privileges', save: 'group-save', error: 'group-error', ids: (b) => (b as { userIds: string[] }).userIds, changed: ['bob'], notSaved: zhTW.groups.membersNotSaved },
+    { name: '使用者的群組', page: USER, open: ['user-row-bob'], change: [pick('user-groups', [2])], later: [privilege], list: '/groups', field: 'user-groups', put: '/admin/users/bob', after: '/admin/users/bob/system-privileges', save: 'user-save', error: 'user-error', ids: (b) => (b as { groupIds: number[] }).groupIds, changed: [2], notSaved: zhTW.users.groupsNotSaved },
+  ];
+  const puts = (x: List) => bodies('put', x.put).map(x.ids);
+  /** 名單欄位停用，並說明要重開。 */
+  const locked = (x: List, when: string) => {
+    expect(find(x.field), when).toBeNull();
+    expect(text(), when).toContain(zhTW.dynamic.reopenToEdit);
+  };
+  const deny = async (url: string) => { replies[url] = () => DENIED; await client.refetchQueries({ predicate: (q) => q.isActive() }); await flushPromises(); };
+  const allow = async (url: string) => { replies[url] = undefined; await client.refetchQueries({ predicate: (q) => q.isActive() }); await flushPromises(); };
 
-  it.each(['存好之前', '存好之後'])('群組：使用者名單在成員%s被拒，系統權限失敗後重試，不會把舊成員送回去', async (when) => {
-    await mountAt(GROUP);
-    await run(['group-row-1', 'member-amy2', 'member-bob', privilege]);
-    const late = hold(() => null);
-    replies['put /admin/groups/1/members'] = when === '存好之前' ? late.reply : () => { replies['get /admin/users'] = () => DENIED; return null; };
-    replies['put /admin/groups/1/system-privileges'] = () => BOOM;
-    await click('group-save');
-    await vi.waitFor(() => expect(memberPuts()).toHaveLength(1));
-    if (when === '存好之前') {
-      replies['get /admin/users'] = () => DENIED;
-      await client.refetchQueries({ queryKey: ['admin-users'] });
-      late.release();
-    }
-    await vi.waitFor(() => expect(find('group-error')).not.toBeNull());
-    expect(find('member-bob')).toBeNull();
-    replies['put /admin/groups/1/system-privileges'] = undefined;
-    await click('group-save');
-    await noDialog('重試成功');
-    expect(memberPuts()).toEqual([['bob']]);
-    expect(calls.filter((c) => c.method === 'put' && c.url.endsWith('system-privileges'))).toHaveLength(2);
-    expect(notices()).not.toContain(zhTW.groups.membersNotSaved);
-  });
+  it.each(LISTS.flatMap((x) => (['送出後還沒回來時', '存好之後重抓時'] as const).flatMap((at) => [true, false].map((recovered) => ({ x, at, recovered, name: x.name })))))(
+    '$name：$at 名單被拒（後段失敗前恢復：$recovered）→ 後段失敗 → 重試，名單只送過使用者改的那一次', async ({ x, at, recovered }) => {
+      await mountAt(x.page);
+      await run([...x.open, ...x.change, ...x.later]);
+      const late = hold(() => null);
+      replies[`put ${x.put}`] = at === '送出後還沒回來時' ? late.reply : () => { replies[x.list] = () => DENIED; return null; };
+      const held = hold(() => BOOM);
+      replies[`put ${x.after}`] = held.reply;
+      await click(x.save);
+      await vi.waitFor(() => expect(puts(x)).toHaveLength(1));
+      if (at === '送出後還沒回來時') {
+        await deny(x.list);
+        locked(x, '被拒');
+        if (recovered) replies[x.list] = undefined;   // 存好之後的重抓就已經恢復：比呼叫端的成功回呼更早
+        late.release();
+      }
+      await vi.waitFor(() => expect(bodies('put', x.after)).toHaveLength(1));
+      if (recovered) await allow(x.list);
+      held.release();
+      await vi.waitFor(() => expect(find(x.error)).not.toBeNull());
+      locked(x, '後段失敗');
+      replies[`put ${x.after}`] = undefined;
+      await click(x.save);
+      await noDialog('重試成功');
+      expect(puts(x)).toEqual([x.changed]);
+      expect(bodies('put', x.after)).toHaveLength(2);
+      await vi.waitFor(() => expect(notices()).not.toBe(''));
+      expect(notices(), '名單其實存好了').not.toContain(x.notSaved);
+    });
 
-  it('群組：改了成員還沒存，使用者名單就被拒；存其他資料時不送成員，並說出成員沒存', async () => {
-    await mountAt(GROUP);
-    await run(['group-row-1', 'member-bob', privilege]);
-    await fail('/admin/users');
-    await click('group-save');
+  it.each(LISTS.flatMap((x) => [true, false].map((recovered) => ({ x, recovered, name: x.name }))))(
+    '$name：改了沒存 → 被拒（恢復：$recovered）→ 存，不送名單、說出沒存；重開後可以改、照改的送', async ({ x, recovered }) => {
+      await mountAt(x.page);
+      await run([...x.open, ...x.change, ...x.later]);
+      await fail(x.list);
+      locked(x, '被拒');
+      expect(shown()).not.toContain(S);
+      if (recovered) await recover(x.list);
+      locked(x, recovered ? '恢復' : '還被拒');
+      await click(x.save);
+      await noDialog('存檔後');
+      expect(puts(x)).toEqual([]);
+      expect(bodies('put', x.after)).toHaveLength(1);
+      await vi.waitFor(() => expect(notices()).toContain(x.notSaved));
+      await recover(x.list);
+      await run([...x.open, ...x.change]);
+      await click(x.save);
+      await noDialog('重開後存檔');
+      expect(puts(x)).toEqual([x.changed]);
+    });
+
+  it.each(LISTS)('$name：開框之前就被拒，讀到之前鎖著；讀到之後可以改、照改的送；又被拒就鎖到重開', async (x) => {
+    await mountAt(x.page);
+    await fail(x.list);
+    await run(x.open);
+    await isOpen();
+    locked(x, '開框時被拒');
+    await recover(x.list);
+    await run(x.change);
+    await click(x.save);
     await noDialog('存檔後');
-    expect(memberPuts()).toEqual([]);
-    await vi.waitFor(() => expect(notices()).toContain(zhTW.groups.membersNotSaved));
+    expect(puts(x)).toEqual([x.changed]);
+    await run(x.open);
+    await fail(x.list);
+    await recover(x.list);
+    locked(x, '開著的時候又被拒過');
   });
 
-  it.each(['存好之前', '存好之後'])('使用者：群組名單在帳號%s被拒，系統權限失敗後重試，不會把舊群組送回去', async (when) => {
-    await mountAt(USER);
-    await run(['user-row-bob', pick('user-groups', [2]), privilege]);
-    const late = hold(() => null);
-    replies['put /admin/users/bob'] = when === '存好之前' ? late.reply : () => { replies['/groups'] = () => DENIED; return null; };
-    replies['put /admin/users/bob/system-privileges'] = () => BOOM;
-    await click('user-save');
-    await vi.waitFor(() => expect(userPuts()).toHaveLength(1));
-    if (when === '存好之前') {
-      replies['/groups'] = () => DENIED;
-      await client.refetchQueries({ queryKey: ['groups'] });
+  it.each(LISTS)('$name：名單沒存、後段又失敗，不能說名單已儲存', async (x) => {
+    await mountAt(x.page);
+    await run([...x.open, ...x.change, ...x.later]);
+    await fail(x.list);
+    replies[`put ${x.after}`] = () => BOOM;
+    await click(x.save);
+    await vi.waitFor(() => expect(find(x.error)).not.toBeNull());
+    expect(find(x.error)!.textContent).not.toContain(zhTW.systemPrivileges.partialSaved.split('{')[0]);
+  });
+
+  describe('使用者：帳號資料要帶整份群組，只有使用者改過才送', () => {
+    const others = (groupIds: number[]) => { replies['/admin/users'] = () => [{ ...userOf('bob', '鮑伯'), groupIds }]; return refetch(); };
+    const admin = () => wrapper!.findAllComponents({ name: 'QToggle' }).find((c) => c.attributes('data-testid') === 'user-admin')!.vm.$emit('update:modelValue', true);
+
+    it.each([false, true])('別人同時改了群組，這裡只改系統權限：不送帳號資料（群組名單被拒：%s）', async (denied) => {
+      await mountAt(USER);
+      await run(['user-row-bob', privilege]);
+      await others([1, 2]);
+      if (denied) await fail('/groups');
+      await click('user-save');
+      await noDialog('存檔後');
+      expect(bodies('put', '/admin/users/bob')).toEqual([]);
+      expect(bodies('put', '/admin/users/bob/system-privileges')).toHaveLength(1);
+      expect(notices()).not.toContain(zhTW.users.groupsNotSaved);
+    });
+
+    it.each([false, true])('別人同時改了群組，這裡改名稱或系統管理員：帶最新讀到的群組（群組名單被拒：%s）', async (denied) => {
+      for (const change of [() => input('user-name', '鮑伯二'), admin]) {
+        await mountAt(USER);
+        await run(['user-row-bob', change]);
+        await others([1, 2]);
+        if (denied) await fail('/groups');
+        await click('user-save');
+        await noDialog('存檔後');
+        expect(bodies('put', '/admin/users/bob').map((b) => (b as { groupIds: number[] }).groupIds)).toEqual([[1, 2]]);
+        wrapper!.unmount();
+        clearBody();
+      }
+    });
+
+    it('別人同時改了群組，這裡也改了群組：照使用者選的送', async () => {
+      await mountAt(USER);
+      await run(['user-row-bob', pick('user-groups', [2])]);
+      await others([1, 3]);
+      await click('user-save');
+      await noDialog('存檔後');
+      expect(bodies('put', '/admin/users/bob').map((b) => (b as { groupIds: number[] }).groupIds)).toEqual([[2]]);
+    });
+
+    it('讀不到最新的群組：帳號資料不送、說出來，其他資料照存；讀得到後重試只補帳號資料', async () => {
+      await mountAt(USER);
+      await run(['user-row-bob', () => input('user-name', '鮑伯二'), privilege]);
+      await fail('/groups');
+      await fail('/admin/users', BOOM);
+      await click('user-save');
+      await vi.waitFor(() => expect(find('user-error')?.textContent).toContain(zhTW.users.accountNotSaved));
+      expect(bodies('put', '/admin/users/bob')).toEqual([]);
+      expect(bodies('put', '/admin/users/bob/system-privileges')).toHaveLength(1);
+      await others([1, 2]);
+      await click('user-save');
+      await noDialog('重試成功');
+      expect(bodies('put', '/admin/users/bob')).toEqual([{ displayName: '鮑伯二', groupIds: [1, 2], isSystemAdmin: false }]);
+      expect(bodies('put', '/admin/users/bob/system-privileges')).toHaveLength(1);
+    });
+
+    it('新增使用者：選好群組後名單被拒，帳號照建、不帶群組，並說出群組沒存', async () => {
+      await mountAt(USER);
+      await run(['user-create', () => input('user-id', 'new1'), () => input('user-name', '新人'), () => input('user-password', 'Password-1'), pick('user-groups', [2])]);
+      await fail('/groups');
+      await recover('/groups');
+      await click('user-save');
+      await noDialog('存檔後');
+      expect(bodies('post', '/admin/users')).toEqual([expect.objectContaining({ userId: 'new1', groupIds: [] })]);
+      await vi.waitFor(() => expect(notices()).toContain(zhTW.users.groupsNotSaved));
+    });
+  });
+
+  describe('報表分享：名單是唯一的內容，被拒過就不能再送', () => {
+    const PUT = '/reports/7/shares';
+    const shares = () => bodies('put', PUT).map((b) => (b as { groupIds: number[] }).groupIds);
+
+    it.each([true, false])('改了沒存 → 被拒（恢復：%s）：名稱收掉、不能儲存；重開後照最新的分享起算', async (recovered) => {
+      await denySecondary(SHARE, ['report-share', 'share-group-1'], '/reports/share-targets', S);
+      if (recovered) await recover('/reports/share-targets');
+      expect(shown()).not.toContain(S);
+      expect(text()).toContain(zhTW.dynamic.reopenToEdit);
+      expect(disabled('share-save')).toBe(true);
+      replies['/reports/7'] = () => ({ ...(SHARE.data['/reports/7'] as object), sharedGroupIds: [1] });   // 別人同時分享給甲
+      replies['/reports/share-targets'] = undefined;
+      await refetch();
+      expect(disabled('share-save'), '框還開著').toBe(true);
+      await click('share-cancel');
+      await noDialog('取消');
+      await click('report-share');
+      await vi.waitFor(() => expect(find('share-group-1')?.getAttribute('aria-checked')).toBe('true'));
+      await click('share-save');
+      await noDialog('重開後儲存');
+      expect(shares()).toEqual([[1]]);
+    });
+
+    it.each([true, false])('送出途中被拒（回來前恢復：%s），那一次成功就照常關框，不會再用舊選取送一次', async (recovered) => {
+      await mountAt(SHARE);
+      await run(['report-share', 'share-group-1']);
+      const late = hold(() => null);
+      replies[`put ${PUT}`] = late.reply;
+      await click('share-save');
+      await vi.waitFor(() => expect(shares()).toHaveLength(1));
+      await deny('/reports/share-targets');
+      if (recovered) await allow('/reports/share-targets');
+      await isOpen('還沒回來，框留著');
       late.release();
-    }
-    await vi.waitFor(() => expect(find('user-error')).not.toBeNull());
-    expect(find('user-groups')).toBeNull();
-    replies['put /admin/users/bob/system-privileges'] = undefined;
-    await input('user-name', '鮑伯二');   // 帳號資料又改了：群組要帶剛存好的那一份
-    await click('user-save');
-    await noDialog('重試成功');
-    expect(userPuts()).toEqual([[2], [2]]);
-  });
+      await noDialog('那一次成功');
+      expect(shares()).toEqual([[1]]);
+      await vi.waitFor(() => expect(notices()).toContain(zhTW.reports.shareSaved));
+    });
 
-  it('使用者：改了群組還沒存，群組名單就被拒；存其他資料時帶原本的群組，並說出群組沒存', async () => {
-    await mountAt(USER);
-    await run(['user-row-bob', pick('user-groups', [2])]);
-    await vi.waitFor(() => expect(shown()).toContain(S));
-    await fail('/groups');
-    expect(shown()).not.toContain(S);
-    await input('user-name', '鮑伯二');
-    await click('user-save');
-    await noDialog('存檔後');
-    expect(userPuts()).toEqual([[1]]);
-    await vi.waitFor(() => expect(notices()).toContain(zhTW.users.groupsNotSaved));
+    it('送出途中被拒又恢復，那一次失敗：框留著顯示錯誤，不能再送', async () => {
+      await mountAt(SHARE);
+      await run(['report-share', 'share-group-1']);
+      const late = hold(() => BOOM);
+      replies[`put ${PUT}`] = late.reply;
+      await click('share-save');
+      await vi.waitFor(() => expect(shares()).toHaveLength(1));
+      await deny('/reports/share-targets');
+      await allow('/reports/share-targets');
+      late.release();
+      await vi.waitFor(() => expect(find('share-error')).not.toBeNull());
+      expect(disabled('share-save')).toBe(true);
+      expect(shares()).toEqual([[1]]);
+    });
   });
 });
 
@@ -540,16 +694,21 @@ const preview = (k: 'groups' | 'masters') => {
 };
 const OPENING = { ...(caseOf('積木包清單').data['/apps/packages/mes/preview'] as object), groups: [{ code: 'sales', name: zh('業務'), suggestion: 'map', suggestedGroupId: 1 }] };
 const APP = caseOf('積木包詳細');
-interface Name { name: string; page: Page; steps: Step[]; url: string; submit?: string; never?: string; /** 被拒後還在的東西：整塊消失不算通過。 */ stays?: string; /** 不是對話框，直接在分頁上。 */ inline?: boolean }
+interface Name { name: string; page: Page; steps: Step[]; url: string; submit?: string; never?: string; /** 送出整份名單的框：恢復後還是不能送，重開才行。值是關掉它的步驟；沒有關閉鈕的是離開再回來。 */ reopen?: Step[] | 'page'; /** 被拒後還在的東西：整塊消失不算通過。 */ stays?: string; /** 不是對話框，直接在分頁上。 */ inline?: boolean }
+/** 沒有 testid 的取消鈕。 */
+const cancel = () => [...document.querySelectorAll<HTMLElement>('.q-dialog button')].find((b) => b.textContent!.trim() === zhTW.dynamic.cancel)!.click();
+const DASHBOARD = { id: 1, name: zh('甲'), layout: { cards: [] }, groupIds: [1], version: 1 };
+const MAPPED = { modules: [], fields: [], options: [], notApplied: [], skipped: [], substitutions: [] };
 const NAMES: Name[] = [
-  { name: '開啟積木包', page: withData(caseOf('積木包清單'), { '/apps/packages/mes/preview': OPENING, '/admin/groups': [groupOf(1, S)] }), steps: ['app-open', pick('open-group-choice', 'map:1')], url: '/admin/groups', submit: 'open-confirm', never: '/apps/open' },
-  { name: '更新積木包（只有應用程式自己的群組）', page: withData(caseOf('積木包更新'), { '/apps/crm/upgrade/preview': preview('groups'), '/admin/groups': [groupOf(1, S)] }), steps: [], url: '/admin/groups', submit: 'upgrade-apply' },
-  { name: '更新積木包（共用主檔的群組）', page: withData(caseOf('積木包更新'), { '/apps/crm/upgrade/preview': preview('masters'), '/admin/groups': [groupOf(1, S)] }), steps: [], url: '/admin/groups', submit: 'upgrade-apply' },
-  { name: '期間鎖定的群組', page: withData(LOCK, { '/period-locks': { ...(LOCK.data['/period-locks'] as object), groups: [{ ...lockGroup, lockGroups: [1], unlockGroups: [] }] }, '/groups': [{ id: 1, key: 'g1', name: zh(S) }] }), steps: ['period-lock-edit-g'], url: '/groups', submit: 'period-lock-save' },
-  { name: '調整群組對應', page: withData(APP, { '/admin/groups': [groupOf(1, S), groupOf(7, '業務部')], '/app-group-maps/crm/preview': { modules: [], fields: [], options: [], notApplied: [], skipped: [] } }), steps: ['group-map-adjust', pick('group-map-target', 'map:1')], url: '/admin/groups' },
-  { name: '變更通知的收件群組', page: withData(APP, { '/apps/crm': appOf('crm', '客戶管理', { integrations: [{ ...(APP.data['/apps/crm'] as { integrations: object[] }).integrations[0]!, notifyEvents: [{ event: 'e1', name: zh('變更'), groups: [{ id: 1, name: zh('收件') }], missing: [], token: 't' }] }] }), '/admin/groups': [groupOf(1, S)] }), steps: ['integration-notify-adjust'], url: '/admin/groups', submit: 'integration-notify-save' },
+  { name: '儀表板的指派群組', page: withData(caseOf('儀表板管理'), { '/admin/groups': [groupOf(1, S)], '/admin/dashboards/1': DASHBOARD }), steps: [], url: '/admin/groups', submit: 'admin-save-assign', never: 'put /admin/dashboards/1/assignments', reopen: ['admin-dashboard-2', 'admin-dashboard-1'] },
+  { name: '開啟積木包', page: withData(caseOf('積木包清單'), { '/apps/packages/mes/preview': OPENING, '/admin/groups': [groupOf(1, S)] }), steps: ['app-open', pick('open-group-choice', 'map:1')], url: '/admin/groups', submit: 'open-confirm', never: 'post /apps/packages/mes/open', reopen: ['open-cancel'] },
+  { name: '更新積木包（只有應用程式自己的群組）', page: withData(caseOf('積木包更新'), { '/apps/crm/upgrade/preview': preview('groups'), '/admin/groups': [groupOf(1, S)] }), steps: [], url: '/admin/groups', submit: 'upgrade-apply', never: 'post /apps/crm/upgrade', reopen: 'page' },
+  { name: '更新積木包（共用主檔的群組）', page: withData(caseOf('積木包更新'), { '/apps/crm/upgrade/preview': preview('masters'), '/admin/groups': [groupOf(1, S)] }), steps: [], url: '/admin/groups', submit: 'upgrade-apply', never: 'post /apps/crm/upgrade', reopen: 'page' },
+  { name: '期間鎖定的群組', page: withData(LOCK, { '/period-locks': { ...(LOCK.data['/period-locks'] as object), groups: [{ ...lockGroup, lockGroups: [1], unlockGroups: [] }] }, '/groups': [{ id: 1, key: 'g1', name: zh(S) }] }), steps: ['period-lock-edit-g'], url: '/groups', submit: 'period-lock-save', never: 'put /period-locks/g', reopen: [cancel] },
+  { name: '調整群組對應', page: withData(APP, { '/admin/groups': [groupOf(1, S), groupOf(7, '業務部')], '/app-group-maps/crm/preview': MAPPED, 'put /app-group-maps/crm/sales': MAPPED }), steps: ['group-map-adjust', pick('group-map-target', 'map:1')], url: '/admin/groups', submit: 'group-map-apply', never: 'put /app-group-maps/crm/sales', reopen: [cancel] },
+  { name: '變更通知的收件群組', page: withData(APP, { '/apps/crm': appOf('crm', '客戶管理', { integrations: [{ ...(APP.data['/apps/crm'] as { integrations: object[] }).integrations[0]!, notifyEvents: [{ event: 'e1', name: zh('變更'), groups: [{ id: 1, name: zh('收件') }], missing: [], token: 't' }] }] }), '/admin/groups': [groupOf(1, S)] }), steps: ['integration-notify-adjust'], url: '/admin/groups', submit: 'integration-notify-save', never: 'put /apps/crm/integrations/i1/events/e1/notify', reopen: [cancel] },
   {
-    name: '狀態可修改的群組', url: '/groups', steps: [pick('state-edit-group-ids-11', [1])], inline: true, stays: 'workflow-status-field', submit: 'save-workflow',
+    name: '狀態可修改的群組', url: '/groups', steps: [pick('state-edit-group-ids-11', [1])], inline: true, stays: 'workflow-status-field', submit: 'save-workflow', never: 'put /modules/m/workflow',
     page: withData(caseOf('狀態流程分頁'), { '/modules/m/workflow': { ...(caseOf('狀態流程分頁').data['/modules/m/workflow'] as object), states: [11, 12].map((optionId) => ({ optionId, readOnly: false, editGroupIds: [1] })), transitions: [{ from: 11, to: 12, groupIds: [] }] }, '/groups': [{ id: 1, key: 'g1', name: zh(S) }] }),
   },
   {
@@ -602,14 +761,59 @@ const IN_EDITORS: Name[] = [
 describe('規則三：名單被拒後，選好的名稱不再出現，也不能照它送出', () => {
   it.each([...NAMES, ...IN_EDITORS])('$name', async (x) => {
     await denySecondary(x.page, x.steps, x.url, S, undefined, x.inline);
+    const sends = () => calls.filter((c) => `${c.method} ${c.url}` === x.never);
+    const blocked = async (when: string) => {
+      if (!x.submit) return;
+      expect(disabled(x.submit), when).toBe(true);
+      await click(x.submit);
+      expect(x.never ? sends() : [], `${when}：送出了 ${x.never}`).toEqual([]);
+    };
     await vi.waitFor(() => expect(shown()).not.toContain(S));
     if (x.stays) expect(find(x.stays), `${x.stays} 也不見了；畫面：${text()}`).not.toBeNull();
-    if (x.submit) expect(disabled(x.submit)).toBe(true);
+    await blocked('被拒');
     await fail(x.url, BOOM);
     expect(shown()).not.toContain(S);
-    if (x.submit) expect(disabled(x.submit)).toBe(true);
+    await blocked('接著讀取失敗');
     await recover(x.url);
-    if (x.submit) await vi.waitFor(() => expect(disabled(x.submit!)).toBe(false));
+    if (!x.submit) return;
+    if (x.reopen) {
+      await blocked('恢復了，還沒重開');
+      expect(text()).toContain(zhTW.dynamic.reopenToEdit);
+      if (x.reopen === 'page') await leaveAndReturn(x.page.path);
+      else await run(x.reopen);
+      await run(x.steps);
+      await settle();
+    }
+    await vi.waitFor(() => expect(disabled(x.submit!)).toBe(false));
+    await click(x.submit);
+    if (x.submit === 'upgrade-apply') await click('upgrade-confirm-ok');
+    await vi.waitFor(() => expect(sends(), `應該送得出 ${x.never}`).toHaveLength(1));
+  });
+
+  // 狀態流程、權限是分頁上整份的草稿，不是開關的框：名單被拒時不能存，但沒有程式去改草稿，恢復後送的就是畫面上的那一份，所以不鎖到重開
+  it('狀態流程、權限：名單被拒又恢復，改了沒存的還在，照畫面上的送', async () => {
+    const flow = NAMES.find((x) => x.submit === 'save-workflow')!;
+    await mountAt(withData(flow.page, { '/groups': [1, 2].map((id) => ({ id, key: `g${id}`, name: zh(`群組${id}`) })) }));
+    await run([pick('state-edit-group-ids-11', [1, 2])]);
+    await fail('/groups');
+    await click('save-workflow');
+    await recover('/groups');
+    await click('save-workflow');
+    const workflows = sent('put', '/modules/m/workflow').map((c) => (bodyOf(c) as { states: { optionId: number; editGroupIds?: number[] }[] }).states.find((s) => s.optionId === 11)!.editGroupIds);
+    expect(workflows).toEqual([[1, 2]]);
+    wrapper!.unmount();
+    clearBody();
+
+    const Tab = (await import('src/presentation/dynamic/permissions/PermissionsTab.vue')).default;
+    await mountAt({ load: () => Promise.resolve({ default: { render: () => h(Tab, { moduleKey: 'm' }) } }), path: '/p', route: '/p', data: {
+      '/modules/m/permissions': { groups: [], users: [], fields: [], options: [] }, '/groups': [{ id: 1, key: 'g1', name: zh('業務'), members: [] }],
+    } });
+    await click('g-1-read');
+    await fail('/groups');
+    expect(find('save-permissions')).toBeNull();
+    await recover('/groups');
+    await click('save-permissions');
+    expect(sent('put', '/modules/m/permissions').map((c) => (bodyOf(c) as { groups: unknown[] }).groups)).toEqual([[expect.objectContaining({ groupId: 1, privileges: expect.objectContaining({ read: true }) })]]);
   });
 
   it.each(['groups', 'masters'] as const)('更新積木包：確認框開著時群組名單（%s）被拒，確認框收掉，不送出', async (k) => {
@@ -627,14 +831,6 @@ describe('規則三：名單被拒後，選好的名稱不再出現，也不能�
     await recover('/reports');
     await vi.waitFor(() => expect(shown()).toContain(S));
     expect(disabled('add-confirm')).toBe(true);
-  });
-
-  it('報表分享：群組名單被拒，名稱收掉、不能儲存；恢復後照存好的分享起算', async () => {
-    await denySecondary(withData(REPORT, { '/reports/share-targets': [{ id: 1, name: zh(S) }] }), ['report-share', 'share-group-1'], '/reports/share-targets', S);
-    expect(shown()).not.toContain(S);
-    expect(disabled('share-save')).toBe(true);
-    await recover('/reports/share-targets');
-    await vi.waitFor(() => expect(find('share-group-1')?.getAttribute('aria-checked')).toBe('false'));
   });
 
   it('從範本建立：選好範本後清單被拒，範本內容收掉', async () => {

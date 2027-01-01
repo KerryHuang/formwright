@@ -9,7 +9,8 @@ import {
 } from 'src/application/dynamic/queries/dashboards-queries';
 import { useReports } from 'src/application/dynamic/queries/reports-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
+import DeniedField from 'src/components/framework/DeniedField.vue';
+import { useDialogScope, useLockedWhenDenied, useSentFrom } from 'src/components/framework/useDialogScope';
 import { addCard, applyPositions, cardTitle, removeCard, sameLayout } from 'src/domain/dynamic/dashboard-layout';
 import type { DashboardLayout } from 'src/domain/dynamic/dashboard-types';
 import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -93,11 +94,13 @@ async function saveLayout() {
   });
 }
 
+/** 選著這一張的期間群組名單被拒過：指派不能改也不送，重新選這一張才恢復。 */
+const groupsLocked = useLockedWhenDenied(() => selectedId.value, groups);
 const assign = useAdminSetAssignments();
 function saveAssignments() {
   error.value = '';
   const id = selectedId.value;
-  if (id === null || groups.forbidden.value) return;
+  if (id === null || groupsLocked.value) return;
   assign.mutate({ id, groupIds: groupIds.value }, {
     onSuccess: () => done(t('dashboards.admin.saved')),
     onError: (e) => failed(id, failText(e, t('dashboards.saveFailed'))),
@@ -189,10 +192,11 @@ const dialogs = useDialogScope({ denied: () => list.losses.value + detail.losses
           <div v-if="error" class="text-negative q-mb-sm" data-testid="admin-error">{{ error }}</div>
 
           <!-- 群組名單被拒：不知道有哪些群組，就不能指派；卡片與版面照常 -->
-          <div v-if="!groups.forbidden.value" class="text-subtitle2 q-mb-xs">{{ t('dashboards.admin.assignTo') }}</div>
-          <div v-if="!groups.forbidden.value" class="q-mb-md">
-            <q-option-group v-model="groupIds" type="checkbox" inline :options="(groups.data.value ?? []).map((g) => ({ value: g.id, label: groupName(g) }))" data-testid="admin-groups" />
-            <q-btn class="q-mt-sm" outline no-caps :label="t('dashboards.admin.saveAssign')" :loading="assign.isPending.value" data-testid="admin-save-assign" @click="saveAssignments" />
+          <div class="text-subtitle2 q-mb-xs">{{ t('dashboards.admin.assignTo') }}</div>
+          <div class="q-mb-md">
+            <DeniedField v-if="groupsLocked" reopen :aria-label="t('dashboards.admin.assignTo')" />
+            <q-option-group v-else v-model="groupIds" type="checkbox" inline :options="(groups.data.value ?? []).map((g) => ({ value: g.id, label: groupName(g) }))" data-testid="admin-groups" />
+            <q-btn class="q-mt-sm" outline no-caps :label="t('dashboards.admin.saveAssign')" :disable="groupsLocked" :loading="assign.isPending.value" data-testid="admin-save-assign" @click="saveAssignments" />
           </div>
           <div v-if="!groupIds.length" class="text-caption text-muted q-mb-md" data-testid="admin-unassigned">{{ t('dashboards.admin.unassigned') }}</div>
 

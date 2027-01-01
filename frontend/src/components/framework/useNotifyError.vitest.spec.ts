@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { endSessionNotices } from 'src/stores/session-notices';
 import { useNotifyError } from './useNotifyError';
 
 const notify = vi.fn();
@@ -37,6 +38,13 @@ describe('useNotifyError', () => {
   it.each([undefined, null, 'boom', 42])('非 Error 值 %s：顯示 fallback', (e) => {
     setup()(e, '備用');
     shown('備用');
+  });
+
+  it('登入結束後才回來的錯誤不顯示給下一個帳號（第三輪必修 6）', () => {
+    const notifyError = setup();
+    endSessionNotices();
+    notifyError({ status: 409, message: '上一個帳號看得到的' });
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('沒有訊息可顯示時用 fallback；沒給 fallback 就用通用系統錯誤', () => {

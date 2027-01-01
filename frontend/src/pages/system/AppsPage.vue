@@ -16,7 +16,7 @@ import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/d
 import { useAppActions } from 'src/presentation/dynamic/apps/use-app-actions';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import DeniedField from 'src/components/framework/DeniedField.vue';
-import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useLockedWhenDenied, useSentFrom } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { AppInfo, AppPackageSummary, ApprovalSubstitution, GroupMap, GroupSuggestion, MasterNotApplied, OpenAppBody, OpenPreview } from 'src/services/api/dynamic-api';
 import { isForbidden } from 'src/services/api/http';
@@ -172,8 +172,9 @@ useDialogScope({ denied: () => forbidden.value }, () => {
   closing.value = null;
   deleting.value = null;
 });
-// 對應群組要讀得到群組名單；被拒時不能改選，有群組要對應就先不讓開啟
-const groupsDenied = computed(() => adminGroups.forbidden.value && (!!result.value?.groups.length || masterGroups.value.length > 0));
+// 對應群組要讀得到群組名單；這次開框期間被拒過就不能改選，有群組要對應就不讓開啟，重開才恢復
+const groupsLocked = useLockedWhenDenied(() => opening.value, adminGroups);
+const groupsDenied = computed(() => groupsLocked.value && (!!result.value?.groups.length || masterGroups.value.length > 0));
 </script>
 
 <template>
@@ -262,7 +263,7 @@ const groupsDenied = computed(() => adminGroups.forbidden.value && (!!result.val
             <div v-if="result.groups.length" class="q-mb-sm" data-testid="open-groups">
               <div v-for="g in result.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs" data-testid="open-group">
                 <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
-                <DeniedField v-if="adminGroups.forbidden.value" class="col-12 col-sm-7" :aria-label="`${name(g.name)} (${g.code})`" />
+                <DeniedField v-if="groupsLocked" reopen class="col-12 col-sm-7" :aria-label="`${name(g.name)} (${g.code})`" />
                 <q-select v-else class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, null)"
                   :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-group-choice" @update:model-value="(v: string) => choose(null, g.code, v)" />
                 <div v-if="skipHint(g)" class="col-12 text-caption text-warning">
@@ -274,7 +275,7 @@ const groupsDenied = computed(() => adminGroups.forbidden.value && (!!result.val
               <div class="text-caption text-muted">{{ t('apps.masterGroups', { name: name(m.name) }) }}</div>
               <div v-for="g in m.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs" data-testid="open-group">
                 <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
-                <DeniedField v-if="adminGroups.forbidden.value" class="col-12 col-sm-7" :aria-label="`${name(g.name)} (${g.code})`" />
+                <DeniedField v-if="groupsLocked" reopen class="col-12 col-sm-7" :aria-label="`${name(g.name)} (${g.code})`" />
                 <q-select v-else class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, m.id)"
                   :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-master-group-choice" @update:model-value="(v: string) => choose(m.id, g.code, v)" />
               </div>

@@ -11,6 +11,7 @@ import type { AppIntegrationNotifyEvent } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import LoadFailed from './LoadFailed.vue';
 import DeniedField from 'src/components/framework/DeniedField.vue';
+import { useLockedWhenDenied } from 'src/components/framework/useDialogScope';
 
 /** 調整整合事件的變更通知群組（#576）：多選，全部拿掉就是不通知任何人。 */
 const props = defineProps<{ appKey: string; code: string; event: AppIntegrationNotifyEvent }>();
@@ -39,8 +40,10 @@ watch([existing, current], () => {
 const missing = computed(() => (adminGroups.data.value ? picked.value.filter((id) => !existing.value.some((o) => o.value === id)) : [])
   .map((id) => ({ value: id, label: seen.get(id) ?? `#${id}` })));
 const options = computed(() => [...existing.value, ...missing.value.map((m) => ({ ...m, label: t('apps.detail.integration.notify.deleted', { name: m.label }) }))]);
+// 名單在這次開框期間被拒過就不能改也不能存，重開才恢復（#634）
+const locked = useLockedWhenDenied(() => true, adminGroups);
 // 重抓期間還不知道選到的群組在不在，抓完才能存
-const ready = computed(() => !!adminGroups.data.value && !adminGroups.isError.value && !adminGroups.isFetching.value);
+const ready = computed(() => !locked.value && !!adminGroups.data.value && !adminGroups.isError.value && !adminGroups.isFetching.value);
 const busy = ref(false);
 
 async function submit() {
@@ -90,7 +93,7 @@ async function reload(changed: boolean) {
       <q-card-section class="q-pt-none">
         <LoadFailed v-if="adminGroups.isError.value" class="q-mb-sm" :message="t('apps.detail.groupMap.groupsFailed')" :loading="adminGroups.isFetching.value"
           data-testid="integration-notify-groups-failed" @retry="adminGroups.refetch()" />
-        <DeniedField v-if="adminGroups.forbidden.value" :label="t('apps.detail.integration.notify.groups')" />
+        <DeniedField v-if="locked" reopen :label="t('apps.detail.integration.notify.groups')" />
         <q-select v-else v-model="picked" dense outlined multiple use-chips emit-value map-options :options="options" :loading="adminGroups.isLoading.value"
           :label="t('apps.detail.integration.notify.groups')" :disable="busy || !adminGroups.data.value" data-testid="integration-notify-groups" />
         <div v-if="stale" class="text-warning q-mt-sm" role="alert" data-testid="integration-notify-stale">{{ t('apps.detail.integration.notify.stale') }}</div>

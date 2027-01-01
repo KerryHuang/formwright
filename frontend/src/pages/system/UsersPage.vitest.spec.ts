@@ -262,6 +262,7 @@ describe('UsersPage', () => {
     api.updateUser.mockResolvedValue(user('sales01'));
     await mountPage();
     await click('user-row-sales01');
+    await fill('user-name', '業務一');
     await click('user-save');
     expect(api.updateUser).toHaveBeenCalled();
     expect(api.setUserDepartment).not.toHaveBeenCalled();
@@ -528,8 +529,9 @@ describe('UsersPage', () => {
       expect(q('system-privileges-inherited')!.textContent).toBe('另經群組取得：動態模組設計（讀取、修改）來自『IT』；權限設定來自『IT』');
       expect(q('system-privileges-admin-hint')).toBeNull();
       await click('sp-designer-delete');
+      await fill('user-name', '王大明');
       await click('user-save');
-      expect(api.updateUser).toHaveBeenCalledWith('wang', { displayName: '名-wang', groupIds: [1], isSystemAdmin: false });
+      expect(api.updateUser).toHaveBeenCalledWith('wang', { displayName: '王大明', groupIds: [1], isSystemAdmin: false });
       expect(api.setUserSystemPrivileges).toHaveBeenCalledWith('wang', sp({ add: true, delete: true }));
     });
 
@@ -538,6 +540,7 @@ describe('UsersPage', () => {
       api.setUserSystemPrivileges.mockResolvedValue(sp({ read: true, add: true }));
       await mountPage(LIST);
       await click('user-row-wang');
+      await fill('user-name', '王大明');
       await click('user-save');
       // 不改系統權限：只存帳號，不送系統權限（不多一筆稽核）
       expect(api.updateUser).toHaveBeenCalledTimes(1);
@@ -570,6 +573,7 @@ describe('UsersPage', () => {
       await mountPage(LIST);
       await click('user-row-wang');
       await click('sp-permission-admin');
+      await fill('user-name', '王大明');
       await click('user-save');
       expect(api.updateUser).toHaveBeenCalledTimes(1);
       expect(q('user-error')!.textContent).toBe('名稱與成員已儲存，系統權限未儲存：伺服器錯誤');
@@ -582,6 +586,7 @@ describe('UsersPage', () => {
       await mountPage(LIST);
       await click('user-row-wang');
       await click('sp-permission-admin');
+      await fill('user-name', '王大明');
       await click('user-save');
       expect(q('user-error')!.textContent).toBe('名稱與成員已儲存，系統權限未儲存：伺服器錯誤');
       await click('user-save');
@@ -597,6 +602,7 @@ describe('UsersPage', () => {
       await mountPage(LIST);
       await click('user-row-wang');
       await click('sp-permission-admin');
+      await fill('user-name', '王大明');
       await click('user-save');
       await fill('user-name', '王小明');
       await click('user-save');
@@ -636,6 +642,7 @@ describe('UsersPage', () => {
       await mountPage(LIST);
       await click('user-row-wang');
       await click('sp-permission-admin');
+      await fill('user-name', '王大明');
       await click('user-save');
       // 重試只送系統權限，這時的失效全來自系統權限的 mutation
       const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
@@ -651,6 +658,7 @@ describe('UsersPage', () => {
       const w = await mountPage(LIST);
       await click('user-row-wang');
       await click('sp-permission-admin');
+      await fill('user-name', '王大明');
       await click('user-save');
       await click('user-cancel');
       q('user-row-sales01')?.click();
@@ -658,9 +666,9 @@ describe('UsersPage', () => {
       expect(q('user-id')!.value).toBe('wang');
       finish(wang);
       await flushPromises();
-      const vm = w.findComponent(UsersPage).vm as unknown as { editingId: string; savedMain: { displayName: string } | null };
+      const vm = w.findComponent(UsersPage).vm as unknown as { editingId: string; savedMain: { displayName: string } };
       expect(vm.editingId).toBe('wang');
-      expect(vm.savedMain?.displayName).toBe('名-wang');
+      expect(vm.savedMain.displayName).toBe('王大明');
       expect(q('user-error')!.textContent).toBe('名稱與成員已儲存，系統權限未儲存：伺服器錯誤');
     });
 

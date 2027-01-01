@@ -1,5 +1,5 @@
 import type { DialogChainObject } from 'quasar';
-import { onBeforeUnmount, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue';
 
 /**
  * 對話框跟著它依賴的內容走（#634）：那份內容被拒、或畫面換到另一個對象時，`reset` 把對話框關掉並清掉目標；
@@ -38,6 +38,20 @@ export const useSentFrom = (opened: () => unknown) => useDialogScope({ target: o
  */
 export function useCloseWhenDenied(target: () => unknown, losses: () => number, close: () => void) {
   watch([target, losses], ([now, count], [before, previous]) => { if (now != null && now === before && count > previous) close(); }, { flush: 'sync' });
+}
+
+/**
+ * 送出整份名單的欄位（#634）：這次開著的期間名單只要被拒過一次，就鎖到關掉重開為止，恢復了也一樣。
+ * 鎖住時欄位停用、不送這個欄位；不用再分辨被拒、恢復、送出誰先誰後。`opened` 是開著的框或它的對象，`list` 是名單的查詢。
+ * 開框之前就被拒的，讀到之前一樣鎖著。關框之後就不算數，要先問再關。
+ */
+export function useLockedWhenDenied(opened: () => unknown, list: { forbidden: Ref<boolean>; losses: Ref<number> }): ComputedRef<boolean> {
+  const lost = ref(false);
+  watch([opened, list.losses], ([now, count], [before, previous]) => {
+    if (now !== before) lost.value = false;
+    else if (count > previous) lost.value = true;
+  }, { flush: 'sync' });
+  return computed(() => list.forbidden.value || lost.value);
 }
 
 /** 程式開的框（`$q.dialog`）：記住還開著的那一個。已經關掉的再收一次 Quasar 會丟例外，所以關掉就忘記。 */

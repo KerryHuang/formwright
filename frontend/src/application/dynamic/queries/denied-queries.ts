@@ -1,5 +1,5 @@
 import { hashKey, useQueryClient, type QueryClient, type QueryKey, type QueryMeta } from '@tanstack/vue-query';
-import { computed, shallowReactive, toValue, type ComputedRef, type Ref } from 'vue';
+import { computed, ref, shallowReactive, toValue, watch, type ComputedRef, type Ref } from 'vue';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
 /**
@@ -13,6 +13,8 @@ interface Access {
   gone: Set<string>;
   /** 每個範圍被拒（403）或讀到過又看不到（404）的次數：對話框用它認出「這一次」被拒，而不是看先前留下的結論。 */
   losses: Map<string, number>;
+  /** 其中被拒（403）的次數。 */
+  refusals: Map<string, number>;
   /** 送出一個請求，回傳它的順序。 */
   send: () => number;
   settle: (id: string, order: number, allowed: boolean) => void;
@@ -38,7 +40,8 @@ function accessOf(qc: QueryClient): Access {
   const gone = shallowReactive(new Set(cache.getAll().filter((q) => notFound(q.state.error) && q.state.data !== undefined).map(idOf)));
   const settledGone = new Map<string, number>();
   const losses = shallowReactive(new Map<string, number>());
-  const lose = (id: string) => losses.set(id, (losses.get(id) ?? 0) + 1);
+  const refusals = new Map<string, number>();
+  const add = (counts: Map<string, number>, id: string) => counts.set(id, (counts.get(id) ?? 0) + 1);
   /** 伺服器真的給過內容的查詢（程式自己寫進快取的不算）。 */
   const read = new WeakSet<object>(cache.getAll().filter((q) => q.state.data !== undefined));
   /** 每個查詢目前在等的是第幾個請求；重抓取代還在路上的請求時也會再發一次 fetch 事件。 */
@@ -49,6 +52,7 @@ function accessOf(qc: QueryClient): Access {
     denied,
     gone,
     losses,
+    refusals,
     send: () => ++last,
     settle(id, order, allowed) {
       if (order < (settled.get(id) ?? sessionStart)) return;
@@ -56,7 +60,8 @@ function accessOf(qc: QueryClient): Access {
       if (allowed) denied.delete(id);
       else {
         denied.add(id);
-        lose(id);
+        add(refusals, id);
+        add(losses, id);
       }
     },
   };
@@ -66,7 +71,7 @@ function accessOf(qc: QueryClient): Access {
     if (found) gone.delete(id);
     else if (known || gone.has(id)) {
       gone.add(id);
-      lose(id);
+      add(losses, id);
     }
   };
   accessByCache.set(cache, access);
@@ -83,6 +88,7 @@ function accessOf(qc: QueryClient): Access {
         gone.clear();
         settledGone.clear();
         losses.clear();
+        refusals.clear();
         sessionStart = last + 1;   // 上一次登入送出的請求晚到也不算
         session = markSession();
       } else {
@@ -110,12 +116,13 @@ function accessOf(qc: QueryClient): Access {
   return access;
 }
 
-interface Reach { forbidden: ComputedRef<boolean>; gone: ComputedRef<boolean>; losses: ComputedRef<number> }
+interface Reach { forbidden: ComputedRef<boolean>; gone: ComputedRef<boolean>; losses: Ref<number> }
 
 /**
  * 查詢加上 `forbidden`：被拒絕過、還沒再次成功。用查詢結果判斷要不要顯示內容的畫面一律看它，不看 `error`。
  * `use` 的第二個參數給 `placeholderData`：換頁、換篩選時先墊上一份，只墊同一範圍的，所以來源被拒時 `forbidden` 也會同時成立。
- * `gone`：這一筆讀到過、後來看不到了（404），同樣維持到再次讀到。`losses`：被拒或變成看不到的次數，給 `useDialogScope`、`useCloseWhenDenied`。
+ * `gone`：這一筆讀到過、後來看不到了（404），同樣維持到再次讀到。`losses`：這個畫面看著的期間被拒或變成看不到的次數，只增不減，給 `useDialogScope`、`useCloseWhenDenied`；
+ * 換查詢鍵時不動（另一份先前累計的次數不算這次被拒），所以不同查詢的次數可以直接相加。
  * `deniedScope`：權限只看查詢鍵的前幾段時填段數；沒填就是整個鍵，換一筆、換一個模組就是另一個查詢。
  */
 export function withForbidden<K extends QueryKey | ComputedRef<QueryKey>, R extends object>(
@@ -129,7 +136,9 @@ export function withForbidden<K extends QueryKey | ComputedRef<QueryKey>, R exte
     return (prev, prevQuery) => (prevQuery && idOf(prevQuery) === current ? prev : undefined);
   });
   const query = use({ queryKey, meta: deniedScope === undefined ? {} : { deniedScope } }, keepPrevious);
-  return { ...query, forbidden: computed(() => denied.has(id.value)), gone: computed(() => gone.has(id.value)), losses: computed(() => losses.get(id.value) ?? 0) };
+  const seen = ref(0);
+  watch([id, () => losses.get(id.value) ?? 0], ([now, count], [before, previous]) => { if (now === before && count > previous) seen.value += count - previous; }, { flush: 'sync' });
+  return { ...query, forbidden: computed(() => denied.has(id.value)), gone: computed(() => gone.has(id.value)), losses: seen };
 }
 
 /**
@@ -147,6 +156,19 @@ export function hideDenied<K extends QueryKey | ComputedRef<QueryKey>, R extends
 export function useDeniedKey(): (queryKey: QueryKey) => boolean {
   const { denied } = accessOf(useQueryClient());
   return (queryKey) => denied.has(hashKey(queryKey));
+}
+
+/**
+ * 送出時記下來源（查詢鍵，要和查詢自己的一致），之後問它在這中間是不是失去過讀取權：被拒，或讀到過又看不到，恢復了也算。
+ * `deleted`：這次就是把它刪掉，之後的 404 是正常結果，只看有沒有被拒。
+ */
+export function useReadLoss(): (keys: QueryKey[]) => (deleted?: boolean) => boolean {
+  const { denied, gone, losses, refusals } = accessOf(useQueryClient());
+  return (keys) => {
+    const sources = keys.map(hashKey).map((id) => ({ id, losses: losses.get(id) ?? 0, refusals: refusals.get(id) ?? 0 }));
+    return (deleted = false) => sources.some((s) => denied.has(s.id) || (refusals.get(s.id) ?? 0) > s.refusals
+      || (!deleted && (gone.has(s.id) || (losses.get(s.id) ?? 0) > s.losses)));
+  };
 }
 
 /** 不進查詢快取的請求（清單的「載入更多」）：結果算進 `scope` 那份清單，`scope` 是清單查詢鍵決定權限的那幾段。 */
