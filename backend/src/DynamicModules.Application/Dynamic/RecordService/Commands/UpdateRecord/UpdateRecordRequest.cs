@@ -22,6 +22,13 @@ public record UpdateRecordRequest(
     /// <summary>以系統身分寫入、但值是人送來的部分（簽核人改可編輯欄位，vg1 設計 §7.3）；只供內部程式使用。</summary>
     [JsonIgnore]
     public OperatorInput? ByOperator { get; init; }
+
+    /// <summary>
+    /// 人已經填過、不能被帶值蓋掉的表頭欄位鍵，含這次沒有重送的（匯入分兩步寫同一列，匯入設計 §5.4）；只供內部程式使用。
+    /// 不放進 <see cref="Values"/> 重送：那會被當成這次要改的欄位，受唯讀與已記帳的鎖。
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlySet<string>? ManualKeys { get; init; }
 }
 
 /// <summary>

@@ -17,12 +17,12 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord
 
 public class UpdateRecordHandler(
     IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry,
-    ICurrentUser user, IBusinessTime time, IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ReferenceResolver resolver,
+    ICurrentUser user, IBusinessTime time, IDynamicAccessGuard guard, ReferenceValidator refs, UpdateInputFill inputFill, ReferenceResolver resolver,
     DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordHistoryWriter history, WorkflowEnforcer workflow,
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
-    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, AmountScaleResponses amountScales, ScaleFromCheck scaleCheck, ErrorAudience audience, PerUnitPrice perUnit,
+    IRecordAmendmentRepository amendments, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, AmountScaleResponses amountScales, ScaleFromCheck scaleCheck, ErrorAudience audience,
     LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow,
     StateEditGate stateEdit, ISystemIdentity system, RecordEditAccess editAccess, Common.Behaviors.WriteResponseRefresh refreshResponse,
     PlanService.PlanRunGuard planRuns, PlanService.PlanOutputText planOutputs, Common.Visibility.IRecordGate gate)
@@ -122,7 +122,7 @@ public class UpdateRecordHandler(
         // 錯誤能帶哪些欄位，看收到它的人：簽核人送值看他看得到的，其他系統身分的寫入看原操作者
         var shownTo = request.ByOperator is { } sender
             ? ErrorReader.Fixed(perms with { HiddenFieldIds = perms.HiddenFieldIds.Union(sender.HiddenFieldIds).ToHashSet() }) : audience.Of(module, record, perms);
-        var filled = await FillInputAsync(request, module, record, previous, perms, userIds, along, shownTo, ct);
+        var filled = await inputFill.ApplyAsync(module, record.Id, request.Values, previous, perms, userIds, along, shownTo, ct, request.SystemKeys, request.ByOperator, request.ManualKeys);
         if (filled.Failure is { } fillFailed) return fillFailed;
         var (input, validRefKeys, systemKeys, picked) = (filled.Input, filled.ValidRefKeys, filled.SystemKeys, filled.Picked);
         WorkflowEnforcer.SeedMissingState(module, previous, input, systemKeys);
@@ -216,63 +216,6 @@ public class UpdateRecordHandler(
                 Details = await detailReader.ReadAsync(written, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),
                 StateEditLocked = await stateEdit.LockedAsync(module, record, ct) ? true : null
             }, null, ct));
-    }
-
-    /// <summary>送來的值補完手選推得、帶值鏈與查表後的結果；Failure 有值時整個請求以它結束。</summary>
-    private sealed record Filled(ServiceResult? Failure, Dictionary<string, JsonElement?> Input,
-        IReadOnlyDictionary<long, IReadOnlySet<string>> ValidRefKeys, HashSet<string> SystemKeys, LinePickStep.Outcome Picked)
-    {
-        public static Filled Fail(ServiceResult failure) => new(failure, [], new Dictionary<long, IReadOnlySet<string>>(), [], null!);
-    }
-
-    /// <summary>
-    /// 驗證送來的參照並帶值。值是人送的（<see cref="UpdateRecordRequest.ByOperator"/>）時整段暫時離開系統身分：
-    /// 挑選條件、參照範圍與帶入的來源值都以送的人判斷，和他自己存檔的結果相同（vg1 設計 §7.3）。
-    /// </summary>
-    private async Task<Filled> FillInputAsync(UpdateRecordRequest request, Module module, Record record,
-        Dictionary<string, JsonElement?> previous, EffectivePermissions perms, IReadOnlySet<string> userIds, IReadOnlySet<string> along, ErrorReader reader, CancellationToken ct)
-    {
-        var byOperator = request.ByOperator;
-        // 沒有開放手選的明細追溯只收系統寫的值：人送來的一律擋，清空與送原值也算，所以排在略過空值、相同值的檢查之前
-        if (byOperator is not null && module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active
-                && f.Config is { Relation: ReferenceRelation.LineTrace, LinePick: null } && byOperator.Keys.Contains(f.Key)).Select(f => f.Key).ToList() is { Count: > 0 } traces)
-            return Filled.Fail(ServiceResult.Invalid(traces.ToDictionary(k => k, _ => new[] { MessageRef.Of(FieldErrors.RefNotFound) })));
-        using var asOperator = byOperator is null ? null : system.Suspend();
-        // 可手選明細追溯的推得、鎖與凍結（s2e §4.3）排在參照驗證與帶值之前：推得的參照以系統身分驗證，推得的品項仍觸發它自己的帶值
-        var input = new Dictionary<string, JsonElement?>(request.Values);
-        var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today, along);
-        var picked = await linePick.ApplyAsync(module, record.Id, input, previous, request.SystemKeys, mirror: false, writable, reader, ct,
-            canSee: f => perms.CanSee(f) && byOperator?.HiddenFieldIds.Contains(f.Id) != true, operatorKeys: byOperator?.Keys);
-        if (picked.Result is { } pickFailed) return Filled.Fail(pickFailed);
-        var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.DerivedReferenceIds);
-        RecordValueProcessor.RejectFrozenInput(module, request.Values, previous, userIds, registry, perms, validRefKeys, request.SystemKeys, locale.SystemDefault);
-        var dropped = RecordValueProcessor.DropUnwritable(module, input, perms, writable,
-            new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]));
-        validRefKeys = RecordValueProcessor.Without(validRefKeys, dropped);
-        var systemKeys = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct));
-        var refFilled = systemKeys.ToHashSet();
-        var chainDefaults = new Dictionary<string, JsonElement?>();
-        systemKeys.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, null, new HashSet<long>(), writable, reader, ct, chainDefaults));
-        systemKeys.UnionWith(picked.SystemKeys);
-        if (request.SystemKeys is not null) systemKeys.UnionWith(request.SystemKeys);
-        // 查表帶值不寫 fromUser 欄位；fromUser 在它之後讀這次實際會保存的依據值，follow 欄位手改回 400（HRM 設計 §7.2、§7.4，審查 r2 P2）
-        var noLookup = new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys, .. FromUserFields.TargetKeys(module)]);
-        var beforeLookup = FromUserFields.FeedsLookup(module) ? new Dictionary<string, JsonElement?>(input) : null;
-        var looked = await lookupFill.ApplyAsync(module, input, previous, null, record.Id, noLookup, writable, ct);
-        var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, perms.Frozen, reader, ct);
-        if (fromUserResult.Errors.Count > 0) return Filled.Fail(ServiceResult.Invalid(fromUserResult.Errors));
-        validRefKeys = fromUserResult.ValidRefKeys;
-        systemKeys.UnionWith(fromUserResult.SystemKeys);
-        if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
-        {
-            // 第一次查表的結果連同系統帶值標記一起丟掉，只留補跑實際寫入的（HRM 設計 §7.4 第 17 條，複審 r5 必修 1）
-            FromUserFields.ResetForRefill(input, beforeLookup, fromUserResult.SystemKeys);
-            looked = await lookupFill.ApplyAsync(module, input, previous, null, record.Id, noLookup, writable, ct);
-        }
-        systemKeys.UnionWith(looked);
-        systemKeys.UnionWith(await perUnit.ApplyAsync(module, input, previous, null, record.Id, refFilled, chainDefaults, writable, ct,
-            new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys])));
-        return new Filled(null, input, validRefKeys, systemKeys, picked);
     }
 
     /// <summary>唯讀狀態混改的整筆 409：狀態看得到時說是唯讀狀態，看不到時不帶原因（第四次複審 M3）。</summary>

@@ -253,6 +253,7 @@ public static class DependencyInjection
         services.AddPerRequestState<ConditionViewerSource>();
         services.AddScoped<Dynamic.ImportService.ImportPlanner>();
         services.AddScoped<Dynamic.ImportService.ImportStatusPlanner>();
+        services.AddScoped<Dynamic.RecordService.UpdateInputFill>();
         // 日期時間欄位的營運時區偏移從全系統政策快照讀（每次呼叫取當下的值）
         services.AddSingleton(sp => FieldTypeRegistry.CreateDefault(() => sp.GetRequiredService<Dynamic.PolicyService.CachedSystemPolicy>().BusinessOffset));
         services.AddSingleton<Dynamic.ExportService.ExportOptions>();

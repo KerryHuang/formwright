@@ -12,6 +12,11 @@ public sealed partial class AllocationCoreTests
 {
     private async Task<(HttpStatusCode Status, JsonElement Body)> ImportAsync(string module, string? acknowledge, params string[] lines)
     {
+        return await SendImportAsync(module, acknowledge, null, lines);
+    }
+
+    private async Task<(HttpStatusCode Status, JsonElement Body)> SendImportAsync(string module, string? acknowledge, string? key, string[] lines)
+    {
         var file = new ByteArrayContent(Encoding.UTF8.GetBytes(string.Join("\r\n", lines) + "\r\n"));
         file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
         var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/modules/{module}/import?commit=true")
@@ -19,6 +24,7 @@ public sealed partial class AllocationCoreTests
             Content = new MultipartFormDataContent { { file, "file", "import.csv" } }
         };
         if (acknowledge is not null) req.Headers.Add("X-Acknowledge", acknowledge);
+        if (key is not null) req.Headers.Add("Idempotency-Key", key);
         var res = await _admin.SendAsync(req);
         return (res.StatusCode, await JsonOf(res));
     }
@@ -47,6 +53,17 @@ public sealed partial class AllocationCoreTests
         var (ok, saved) = await ImportAsync(Doc, "tal-large", file);
         ok.Should().Be(HttpStatusCode.OK, saved.ToString());
         (await CountAsync(Doc)).Should().Be(4);
+    }
+
+    /// <summary>T-IM02：同一份檔案、同一把鍵同時送好幾次，只匯入一次，每個回應都是那一次的結果。</summary>
+    [Fact]
+    public async Task TIM02_Import_ConcurrentResends_SameKey_ImportOnce()
+    {
+        await SetupAsync();
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => SendImportAsync(Doc, null, "im1-same-key-0001", ["物件,數量", "測試物件,1", "測試物件,2"])));
+
+        responses.Should().OnlyContain(r => r.Status == HttpStatusCode.OK && r.Body.GetProperty("created").GetInt32() == 2);
+        (await CountAsync(Doc)).Should().Be(2);
     }
 
     [Fact]

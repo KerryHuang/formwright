@@ -483,7 +483,7 @@ public static class MessageText
         // import-file-limit
         ImportFileTooLarge = nameof(ImportFileTooLarge),
         // im1（匯入走同一套寫入請求）
-        ImportTransitionNotDirect = nameof(ImportTransitionNotDirect), ImportTransitionNeedsApproval = nameof(ImportTransitionNeedsApproval), ImportTransitionAutoMoved = nameof(ImportTransitionAutoMoved), ImportCellNotWritable = nameof(ImportCellNotWritable), ImportRestUnchecked = nameof(ImportRestUnchecked), ImportRowFailed = nameof(ImportRowFailed),
+        ImportTransitionNotDirect = nameof(ImportTransitionNotDirect), ImportTransitionNeedsApproval = nameof(ImportTransitionNeedsApproval), ImportTransitionNeedsReason = nameof(ImportTransitionNeedsReason), ImportTransitionAutoMoved = nameof(ImportTransitionAutoMoved), ImportCellNotWritable = nameof(ImportCellNotWritable), ImportRestUnchecked = nameof(ImportRestUnchecked), ImportRowFailed = nameof(ImportRowFailed),
         // approval-pick-candidates
         ApprovalPickCandidatesStillRequired = nameof(ApprovalPickCandidatesStillRequired),
         // 套件更新預覽的原因 detail（#100）：流程驗證器與整合調和回的繁中字面值，由 UpgradeDetailText 對回這些鍵
@@ -2595,6 +2595,9 @@ public static class MessageText
         [ImportTransitionNeedsApproval] = ("轉到「{0}」要送簽，請先匯入再到單據送簽", "Moving to \"{0}\" requires approval. Import first, then submit the record for approval",
             "การเปลี่ยนเป็น \"{0}\" ต้องขออนุมัติ โปรดนำเข้าก่อนแล้วจึงส่งขออนุมัติที่เอกสาร",
             "Chuyển sang \"{0}\" cần phê duyệt. Hãy nhập trước rồi gửi duyệt trên chứng từ"),
+        [ImportTransitionNeedsReason] = ("轉到「{0}」要填變更原因，請先匯入再到單據變更狀態", "Moving to \"{0}\" requires a reason for the change. Import first, then change the status on the record",
+            "การเปลี่ยนเป็น \"{0}\" ต้องระบุเหตุผลการแก้ไข โปรดนำเข้าก่อนแล้วจึงเปลี่ยนสถานะที่เอกสาร",
+            "Chuyển sang \"{0}\" cần nhập lý do thay đổi. Hãy nhập trước rồi đổi trạng thái trên chứng từ"),
         [ImportTransitionAutoMoved] = ("建立後狀態已自動變成「{0}」，不能再轉到「{1}」，請把狀態欄留空", "After the record was created its status changed automatically to \"{0}\", so it cannot move to \"{1}\". Leave the status cell blank",
             "หลังสร้างแล้วสถานะเปลี่ยนเป็น \"{0}\" โดยอัตโนมัติ จึงเปลี่ยนเป็น \"{1}\" ไม่ได้ โปรดเว้นช่องสถานะว่างไว้",
             "Sau khi tạo, trạng thái đã tự động đổi thành \"{0}\" nên không thể chuyển sang \"{1}\". Hãy để trống ô trạng thái"),

@@ -29,8 +29,8 @@ public sealed record ImportStatusSteps(
 /// 用的是存檔那一套驗證；錯誤只提使用者看得到、寫得進去的欄位。
 /// </summary>
 public sealed class ImportStatusPlanner(
-    IDynamicAccessGuard guard, WorkflowEnforcer workflow, RecordCreator creator, ReferenceValidator refs, IModuleRepository modules, FieldTypeRegistry registry,
-    IBusinessTime time, FormulaEnvSource envs, RequestLocale locale, IMessageCatalog messages)
+    IDynamicAccessGuard guard, WorkflowEnforcer workflow, RecordCreator creator, UpdateInputFill inputFill, ReferenceValidator refs, LookupCandidateCheck candidates,
+    ScaleFromResolver scales, ScaleFromCheck scaleCheck, IModuleRepository modules, FieldTypeRegistry registry, IBusinessTime time, FormulaEnvSource envs, RequestLocale locale, IMessageCatalog messages)
 {
     public async Task<ImportStatusAccess> AccessAsync(Module module, CancellationToken ct) =>
         (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions is { } perms
@@ -45,7 +45,9 @@ public sealed class ImportStatusPlanner(
         if (wf.AutoPairOf(wf.InitialOptionId, to) is not null || wf.Find(wf.InitialOptionId, to) is not { } transition)
             return MessageRef.Of(MessageText.ImportTransitionNotDirect, StateName(module, wf.InitialOptionId));
         if (!access.Permitted.Any(t => t.From == transition.From && t.To == to)) return MessageRef.Of(MessageText.WorkflowNotPermitted);
-        return transition.Approval is { Required: true } ? MessageRef.Of(MessageText.ImportTransitionNeedsApproval, StateName(module, to)) : null;
+        if (transition.Approval is { Required: true }) return MessageRef.Of(MessageText.ImportTransitionNeedsApproval, StateName(module, to));
+        // 變更原因是存檔時另外問的，檔案裡沒有地方填
+        return wf.AmendingOf(to) is { ReasonRequired: true } ? MessageRef.Of(MessageText.ImportTransitionNeedsReason, StateName(module, to)) : null;
     }
 
     public static object StateName(Module module, long option) =>
@@ -79,12 +81,15 @@ public sealed class ImportStatusPlanner(
         foreach (var key in first.Keys)
             if (!errors.ContainsKey(key) && !Stored(fields[key], first[key], values.GetValueOrDefault(key))) errors[key] = NotStored();
 
-        var second = await SecondAsync(module, edit, values, later, to, ct);
+        var second = await SecondAsync(module, edit, values, later, input.Keys.ToHashSet(), to, ct);
+        if (second.Denied is not null) return new ImportStatusSteps(first, later, values, errors, second.Denied);
         foreach (var (key, error) in second.Errors)
             errors[key] = errors.TryGetValue(key, out var known) ? [.. known.Union(error)] : error;
         foreach (var key in later.Keys.Where(k => !errors.ContainsKey(k)))
             if (!second.Writable(fields[key])) errors[key] = original.GetValueOrDefault(key) ?? NotStored();
             else if (!Stored(fields[key], later[key], second.Values.GetValueOrDefault(key))) errors[key] = NotStored();
+        // 建立時存好的格子，轉移那一步也不能被帶值換掉
+        foreach (var key in first.Keys.Where(k => !errors.ContainsKey(k) && !Stored(fields[k], first[k], second.Values.GetValueOrDefault(k))).ToList()) errors[key] = NotStored();
         return new ImportStatusSteps(first, later, second.Values, errors, null);
     }
 
@@ -100,9 +105,9 @@ public sealed class ImportStatusPlanner(
         return EventFactLock.Same(result.IsValid ? result.Value : value, stored);
     }
 
-    /// <summary>轉移那一步：以建立後的值加上狀態與留下的欄位，跑和存檔同一套處理。</summary>
-    private async Task<(Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors, Func<Field, bool> Writable)> SecondAsync(
-        Module module, EffectivePermissions perms, Dictionary<string, JsonElement?> previous, Dictionary<string, JsonElement?> later, long to, CancellationToken ct)
+    /// <summary>轉移那一步：以建立後的值加上狀態與留下的欄位，跑和存檔同一套帶值與驗證。<paramref name="filledIn"/> 是檔案有填的欄位，帶值不蓋掉它們。</summary>
+    private async Task<(Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors, Func<Field, bool> Writable, ServiceResult? Denied)> SecondAsync(
+        Module module, EffectivePermissions perms, Dictionary<string, JsonElement?> previous, Dictionary<string, JsonElement?> later, IReadOnlySet<string> filledIn, long to, CancellationToken ct)
     {
         var wf = module.Workflow!;
         var input = new Dictionary<string, JsonElement?>(later) { [wf.StatusFieldKey] = JsonSerializer.SerializeToElement($"opt_{to}") };
@@ -117,10 +122,20 @@ public sealed class ImportStatusPlanner(
         }
         var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today, along);
         if (StatusField(module) is not { } status || !writable(status))
-            return (previous, new Dictionary<string, string[]> { [wf.StatusFieldKey] = [messages.Get(locale.Current, MessageText.WorkflowNotPermitted)] }, writable);
-        var (values, errors) = RecordValueProcessor.Process(module, input, previous, userIds, registry, perms,
-            new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, await envs.ForAsync(module, ct)),
-            await refs.ValidKeysAsync(module, input, previous, ct), alongStatus: along);
-        return (values, errors, writable);
+            return (previous, new Dictionary<string, string[]> { [wf.StatusFieldKey] = [messages.Get(locale.Current, MessageText.WorkflowNotPermitted)] }, writable, null);
+        // 匯入者自己看錯誤，和他直接存檔時相同
+        var reader = ErrorReader.Fixed(perms);
+        var filled = await inputFill.ApplyAsync(module, null, input, previous, perms, userIds, along, reader, ct, manualKeys: filledIn);
+        if (filled.Failure is { } failure)
+            return (previous, failure.ErrorsIn(messages, locale.Current).ToDictionary(e => e.Key, e => e.Value), writable, failure.IsInvalid ? null : failure);
+        var merged = new Dictionary<string, JsonElement?>(previous);
+        foreach (var (key, value) in filled.Input) merged[key] = value;
+        var (values, errors) = RecordValueProcessor.Process(module, filled.Input, previous, userIds, registry, perms,
+            new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault, await envs.ForAsync(module, ct)), filled.ValidRefKeys,
+            systemKeys: filled.SystemKeys, scaleOverrides: await scales.FormulaOverridesAsync(module, merged, null, ct), requiredAnyway: filled.Picked.SkippedKeys, alongStatus: along);
+        await refs.AddParentErrorsAsync(module, values, previous, reader, null, errors, ct);
+        await candidates.AddErrorsAsync(module, values, previous, reader, null, null, null, null, errors, ct);
+        await scaleCheck.AddErrorsAsync(module, values, previous, reader, null, null, errors, ct);
+        return (values, errors, writable, null);
     }
 }

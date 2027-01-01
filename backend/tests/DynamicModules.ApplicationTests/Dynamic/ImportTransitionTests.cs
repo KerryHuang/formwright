@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.FieldService.Commands.AddOption;
 using DynamicModules.Application.Dynamic.ImportService;
@@ -309,16 +310,148 @@ public class ImportTransitionTests : ImportWriteTestBase
     }
 
     /// <summary>自動轉移的目標不能另有手動入口，所以建立後就已經是目標狀態只會來自事件回寫：新增 → 記一筆 → 那一筆把原單改成已過帳。</summary>
+    private async Task PostOnCreate(Flow f)
+    {
+        var log = $"{f.Key}-log";
+        await NewModule(log);
+        var origin = await MustAdd(log, FieldType.Reference, RefTo(f.Key), "原單");
+        await Send(new ActivateModuleRequest(log));
+        await AddEvent(Event($"{f.Key}-new", f.Key, OnCreate, Create("log", log, null, Const(await Title(log), "\"x\""),
+            new EventSet(origin.Id, new EventFrom("header", 0, Row: true), null, null, false))));
+        await AddEvent(Event($"{f.Key}-back", log, OnCreate, UpdateVia("post", f.Key, origin.Id, Const(f.Status, $"\"{Opt(f.Posted)}\""))));
+    }
+
+    /// <summary>
+    /// 權限不變式：填了下一個狀態的列，建立後不管停在起始狀態、已被事件帶到目標、還是被自動轉移帶到別的狀態，
+    /// 不在匯入者修改範圍內的一律是同一個錯，不成功、也不說出目前狀態。
+    /// </summary>
+    [Theory]
+    [InlineData("initial")]
+    [InlineData("target")]
+    [InlineData("other")]
+    public async Task TIM03_8_edit_scope_is_checked_wherever_the_new_record_ended_up(string state)
+    {
+        var f = await BuildFlow("it19");
+        var person = await MustAdd(f.Key, FieldType.User, label: "負責人");
+        if (state == "target") await PostOnCreate(f);
+        await GrantModuleAsync(f.Key, User, AddEdit, DataScope.All);
+        await OwnEditAsync(f.Key);
+        (await Send(new SetModuleSubjectRequest(f.Key, person.Id, null))).IsSuccess.Should().BeTrue();
+        As(User);
+
+        var r = await Import(f.Key, $"{K(f.Title)},狀態,負責人,結案量", $"a,已過帳,admin,{(state == "other" ? "1" : "")}");
+
+        r.IsInvalid.Should().BeTrue(Dump(r));
+        r.Errors.Keys.Should().BeEquivalentTo($"rows[2].{K(f.Status)}", "rows[2]._record");
+        r.Errors[$"rows[2].{K(f.Status)}"].Should().Equal("你沒有權限執行這個狀態轉移");
+        Records(f.Key).Should().BeEmpty();
+        if (state == "target") await MustImport(f.Key, $"{K(f.Title)},狀態,負責人", $"mine,已過帳,{User}");
+    }
+
+    /// <summary>能改、但讀不到這筆的人，錯誤訊息不說出它目前的狀態。</summary>
+    [Fact]
+    public async Task TIM03_8_current_state_is_not_told_to_someone_who_cannot_read_the_record()
+    {
+        var f = await BuildFlow("it20");
+        var person = await MustAdd(f.Key, FieldType.User, label: "負責人");
+        await GrantModuleAsync(f.Key, User, AddEdit, DataScope.All);
+        await OwnEditAsync(f.Key, read: DataScope.Own, edit: DataScope.All);
+        (await Send(new SetModuleSubjectRequest(f.Key, person.Id, null))).IsSuccess.Should().BeTrue();
+        As(User);
+        var header = $"{K(f.Title)},狀態,負責人,結案量";
+
+        var hidden = await Import(f.Key, header, "a,已過帳,admin,1");
+        hidden.IsInvalid.Should().BeTrue(Dump(hidden));
+        Dump(hidden).Should().NotContain("已結案");
+        (await Import(f.Key, header, $"a,已過帳,{User},1")).Code.Should().Be(MessageText.ImportTransitionAutoMoved, "自己的看得到");
+    }
+
+    /// <summary>
+    /// 不變式：檔案有填的格子，匯入後就是那個值；空白的格子照存檔一樣帶入。帶入的來源要到轉移那一步才存得進去時也一樣
+    /// （<paramref name="by"/>：參照帶值、帶值鏈、查表）。
+    /// </summary>
+    [Theory]
+    [InlineData("fill")]
+    [InlineData("chain")]
+    [InlineData("lookup")]
+    public async Task TIM03_14_source_deferred_to_the_transition_never_overwrites_a_filled_cell(string by)
+    {
+        var (f, level) = await DeferredSource("it21", by);
+        var header = $"{K(f.Title)},狀態,{(by == "lookup" ? "備註" : "客戶")},等級";
+
+        await MustImport(f.Key, header, "a,已過帳,甲,B", "b,已過帳,甲,");
+
+        Records(f.Key).Select(r => Value(r, level)).Should().Equal("B", "A");
+    }
+
+    /// <summary>鎖定帶值的目的欄位一定是唯讀：檔案有這一欄時預覽就說明整欄略過，不是收下再換掉。</summary>
+    [Fact]
+    public async Task TIM03_14_column_filled_by_a_locked_fill_is_skipped_with_a_reason()
+    {
+        var (f, level) = await DeferredSource("it22", "lock");
+        var header = $"{K(f.Title)},狀態,客戶,等級";
+
+        (await Preview(f.Key, header, "a,已過帳,甲,B")).Columns.Single(c => c.Header == "等級").IgnoredReason.Should().Be(ImportPlanner.ReadOnlyColumn);
+        await MustImport(f.Key, header, "a,已過帳,甲,B");
+
+        Value(Records(f.Key).Single(), level).Should().Be("A");
+    }
+
+    /// <summary>等級由客戶（或備註）帶入，過帳時必填；草稿時客戶與備註只能空白，所以那一格要留到轉移才送。</summary>
+    private async Task<(Flow Flow, long Level)> DeferredSource(string p, string by)
+    {
+        await NewModule($"{p}-src");
+        var source = await MustAdd($"{p}-src", FieldType.Text, label: "等級");
+        await Send(new ActivateModuleRequest($"{p}-src"));
+        var sourceTitle = await Title($"{p}-src");
+        await MustImport($"{p}-src", $"{K(sourceTitle)},等級", "甲,A");
+        var f = await BuildFlow(p);
+        var level = await MustAdd(f.Key, FieldType.Text, by == "lock" ? new FieldConfig { ReadOnly = true } : null, "等級");
+        var config = RefTo($"{p}-src");
+        if (by is "fill" or "lock") config = config with { Fill = new FillConfig(by == "lock" ? FillConfig.Lock : FillConfig.Default, [new FillMapping(source.Id, level.Id)]) };
+        var customer = await MustAdd(f.Key, FieldType.Reference, config, "客戶");
+        if (by is "chain" or "lookup")
+        {
+            // 帶值鏈與查表只能由套件定義，設計器存不了
+            var srcModule = (await Detail($"{p}-src")).Id;
+            Db.Context.ChangeTracker.Clear();
+            var field = await Db.Context.Set<Field>().SingleAsync(x => x.Id == level.Id);
+            field.Config = by == "chain"
+                ? field.Config with { DefaultChain = [new DefaultChainLink(customer.Id, false, source.Id)] }
+                : field.Config with { Lookup = new LookupConfig(srcModule, [new LookupMatchItem(sourceTitle, f.Note, null, false, null)], null, source.Id, null, null, null, false, false) };
+            await Db.Context.SaveForTestsAsync();
+            Db.Context.ChangeTracker.Clear();
+        }
+        string EmptyWhileDraft(long field) => $"{{\"any\":[{{\"field\":{f.Status},\"op\":\"ne\",\"value\":\"{Opt(f.Draft)}\"}},{{\"field\":{field},\"op\":\"isEmpty\"}}]}}";
+        await Rules(f, Rule(RuleKind.Validation, EmptyWhileDraft(customer.Id), customer.Id, "草稿時客戶要空白"),
+            Rule(RuleKind.Validation, EmptyWhileDraft(f.Note), f.Note, "草稿時備註要空白"), Rule(RuleKind.Required, When(f, f.Posted), level.Id));
+        return (f, level.Id);
+    }
+
+    /// <summary>變更原因是存檔時另外問的，檔案沒有地方填：預覽就說明，不留到確認才失敗。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TIM03_2_transition_that_asks_for_a_reason_is_refused_up_front(bool reasonRequired)
+    {
+        var status = new Field { Id = 9, Type = FieldType.Enum, Options = [new FieldOption { Id = 1, LabelI18n = Text("草稿") }, new FieldOption { Id = 2, LabelI18n = Text("變更中") }] };
+        var step = new WorkflowTransition(1, 2, []);
+        var module = new Module
+        {
+            Key = "m", Blocks = [new Block { Fields = [status] }],
+            Workflow = new Workflow { StatusFieldId = 9, InitialOptionId = 1, States = [new WorkflowState(1), new WorkflowState(2, Amending: new AmendingFlag(reasonRequired))], Transitions = [step] },
+        };
+        var access = new ImportStatusAccess(new EffectivePermissions(new HashSet<PermissionAction>(), DataScope.All, RecordScope.All, new HashSet<long>(), new HashSet<long>(), new HashSet<long>(), User), [step]);
+
+        ImportStatusPlanner.Reject(module, access, 2)?.Key.Should().Be(reasonRequired ? "ImportTransitionNeedsReason" : null);
+        (ImportStatusPlanner.Reject(module, access, 2) is null).Should().Be(!reasonRequired);
+    }
+
     [Fact]
     public async Task TIM03_record_already_moved_to_the_target_by_an_event_is_a_success()
     {
         var f = await BuildFlow("it18");
-        await NewModule("it18-log");
-        var origin = await MustAdd("it18-log", FieldType.Reference, RefTo(f.Key), "原單");
-        await Send(new ActivateModuleRequest("it18-log"));
-        await AddEvent(Event("it18-new", f.Key, OnCreate, Create("log", "it18-log", null, Const(await Title("it18-log"), "\"x\""),
-            new EventSet(origin.Id, new EventFrom("header", 0, Row: true), null, null, false))));
-        await AddEvent(Event("it18-back", "it18-log", OnCreate, UpdateVia("post", f.Key, origin.Id, Const(f.Status, $"\"{Opt(f.Posted)}\""))));
+        await PostOnCreate(f);
 
         await MustImport(f.Key, $"{K(f.Title)},狀態", "a,已過帳", "b,");
 
@@ -356,12 +489,12 @@ public class ImportTransitionTests : ImportWriteTestBase
         saved.IsSuccess.Should().BeTrue(Dump(saved));
     }
 
-    /// <summary>逐動作範圍（共用主檔才有，設計器存不了）：讀取、新增是全部，修改只有本人。</summary>
-    private async Task OwnEditAsync(string module)
+    /// <summary>逐動作範圍（共用主檔才有，設計器存不了）：新增是全部；預設讀取全部、修改只有本人。</summary>
+    private async Task OwnEditAsync(string module, DataScope read = DataScope.All, DataScope edit = DataScope.Own)
     {
         var id = (await Detail(module)).Id;
         var group = Db.Context.Set<PermissionGroup>().AsNoTracking().Single(g => g.Key == $"{module}-{User}").Id;
-        foreach (var (action, scope) in new[] { (PermissionAction.Read, DataScope.All), (PermissionAction.Add, DataScope.All), (PermissionAction.Edit, DataScope.Own) })
+        foreach (var (action, scope) in new[] { (PermissionAction.Read, read), (PermissionAction.Add, DataScope.All), (PermissionAction.Edit, edit) })
             Db.Context.Add(new ModuleActionScope { ModuleId = id, GroupId = group, Action = action, Scope = scope });
         await Db.Context.SaveForTestsAsync();
         Db.Context.ChangeTracker.Clear();

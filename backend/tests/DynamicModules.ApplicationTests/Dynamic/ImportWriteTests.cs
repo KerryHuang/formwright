@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.ImportService.Commands.ImportRecords;
 using DynamicModules.Application.Dynamic.OpsService.RulePause;
@@ -6,6 +7,7 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using DynamicModules.TestSupport;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
@@ -38,7 +40,8 @@ public class ImportWriteTests : ImportWriteTestBase
         var docs = Records(s.Doc);
         docs.Should().HaveCount(2).And.OnlyContain(r => Value(r, s.DocStatus) == Opt(s.DocDone));
         var written = docs.Concat(Records("imw-log")).Concat(Records(s.Move)).ToList();
-        written.Should().HaveCount(6, "新增事件與轉移事件各觸發兩次");
+        Records("imw-log").Should().HaveCount(2, "新增事件每列一次");
+        Records(s.Move).Should().HaveCount(2, "轉移事件每列一次");
         foreach (var id in written.Select(r => r.Id))
             Db.Context.Set<RecordHistory>().AsNoTracking().Where(h => h.RecordId == id).ToList()
                 .Should().NotBeEmpty().And.OnlyContain(h => h.Cause == "import" && h.OperationId == "imw-key-0001");
@@ -207,6 +210,32 @@ public class ImportWriteTests : ImportWriteTestBase
 
         Records("im5-log").Should().HaveCount(3);
     }
+
+    /// <summary>事件事實自己會去重，只看產物抓不到重跑；直接數寫入後階段跑了幾次。</summary>
+    [Fact]
+    public async Task TIM05_write_stages_run_once_per_inner_request_and_never_for_the_import_itself()
+    {
+        var s = await BuildStock("im6");
+        _stageRuns.Clear();
+        await MustImport(s.Doc, $"{K(await Title(s.Doc))},狀態", "a,已完成", "b,");
+        _stageRuns.Should().Equal([1, 1, 1], "兩次新增、一次轉移，每次只看得到自己寫的那一筆");
+    }
+
+    private readonly List<int> _stageRuns = [];
+
+    private sealed class CountingStage(IWriteJournal journal, List<int> runs) : IWriteStage
+    {
+        public int Order => int.MaxValue;
+
+        public Task<ServiceResult?> RunAsync(CancellationToken ct)
+        {
+            runs.Add(JournalView.Merge(journal.Entries).Count);
+            return Task.FromResult<ServiceResult?>(null);
+        }
+    }
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddScoped<IWriteStage>(sp => new CountingStage(sp.GetRequiredService<IWriteJournal>(), _stageRuns));
 
     [Fact]
     public void TIM05_outer_request_is_idempotent_but_not_a_record_write()
