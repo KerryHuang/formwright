@@ -65,8 +65,8 @@ const phone = computed(() => $q.screen.lt.sm);
 const bottomActions = computed(() => (phone.value && !props.menuOnly ? props.actions.filter((a) => a.bottom) : []));
 const menuSource = computed(() => (props.menuOnly ? props.actions : props.actions.filter((a) => !a.bottom)));
 const menu = computed<RowAction[]>(() => menuSource.value.flatMap((a): RowAction[] => (a.children
-  ? a.children.map((c) => ({ label: c.menuLabel ?? c.label, run: c.run, disable: c.disable, testid: c.testid }))
-  : [{ label: a.menuLabel ?? a.label, run: a.run ?? (() => { if (a.to) void router.push(a.to); }), disable: a.disable, hint: a.disable ? a.hint : undefined, negative: a.negative, testid: a.testid }])));
+  ? a.children.map((c) => ({ label: c.menuLabel ?? c.label, run: c.run, disable: c.disable || a.loading, testid: c.testid }))
+  : [{ label: a.menuLabel ?? a.label, run: a.run ?? (() => { if (a.to) void router.push(a.to); }), disable: a.disable || a.loading, hint: a.disable ? a.hint : undefined, negative: a.negative, testid: a.testid }])));
 const showBottom = computed(() => phone.value && !props.menuOnly && (bottomActions.value.length > 0 || menu.value.length > 0));
 const barTitle = computed(() => props.title || (phone.value ? props.backLabel : undefined));
 

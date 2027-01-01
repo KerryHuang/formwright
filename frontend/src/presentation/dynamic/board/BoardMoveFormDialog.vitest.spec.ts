@@ -80,6 +80,26 @@ describe('BoardMoveFormDialog（審查 r1 必修 1、7）', () => {
     expect(w.emitted('saved')).toBeTruthy();
   });
 
+  it('冪等鍵跟著內容：重送同樣的內容沿用，改過說明就換；同一筆送出中不會再送', async () => {
+    const update = vi.spyOn(dynamicApi, 'updateRecord').mockRejectedValue({ status: 0 });
+    const w = mountDialog();
+    await flushPromises();
+    for (const text of ['更換軸承', '更換軸承', '更換馬達']) {
+      await resolutionInput(w).setValue(text);
+      await submit(w);
+    }
+    const keys = update.mock.calls.map((c) => c[4]);
+    expect(keys).toHaveLength(3);
+    for (const k of keys) expect(k).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    update.mockReturnValue(new Promise(() => {}));
+    w.findComponent(DynamicForm).vm.$emit('submit', { f_2: 'x' }, {});
+    w.findComponent(DynamicForm).vm.$emit('submit', { f_2: 'x' }, {});
+    await flushPromises();
+    expect(update).toHaveBeenCalledTimes(4);
+  });
+
   it('表單裡上傳附件後，存檔用上傳回來的新版本', async () => {
     const update = vi.spyOn(dynamicApi, 'updateRecord').mockResolvedValue({ ...record, values: { f_1: 'opt_2', f_2: '更換軸承' }, rowVersion: 'rv3' });
     const w = mountDialog();

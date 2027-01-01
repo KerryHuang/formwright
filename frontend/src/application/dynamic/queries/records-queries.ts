@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { computed, type Ref } from 'vue';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/vue-query';
+import { computed, nextTick, type Ref } from 'vue';
 import type { ApprovalListFilter } from 'src/domain/dynamic/approval-types';
 import { serializeFilter } from 'src/domain/dynamic/condition';
 import type { ConditionNode, DynamicRecord, ViewSort } from 'src/domain/dynamic/types';
 import { dynamicApi, type DetailsPayload, type RecordValues } from 'src/services/api/dynamic-api';
+import type { ApiError } from 'src/services/api/http';
 
 export interface RecordsState {
   page: number;
@@ -32,12 +33,37 @@ export function usePagedRecords(key: Ref<string>, state: Ref<RecordsState>, enab
   });
 }
 
-export function useRecord(id: Ref<number>) {
+/** `draft`：拿來當表單的底，重抓會換掉還沒存的內容（見 recheckRecord）。 */
+export function useRecord(id: Ref<number>, draft = false) {
   return useQuery({
     queryKey: ['record', id],
     queryFn: () => dynamicApi.getRecord(id.value),
     enabled: computed(() => Number.isFinite(id.value)),
+    meta: { draft },
   });
+}
+
+/**
+ * 動作沒成功、那一筆可能變了：重抓。有畫面正在編輯這一筆時重抓會蓋掉還沒存的內容，只標過期，存檔時由版本檢查擋下；
+ * 已經讀不到才重抓，讓畫面收掉。
+ */
+export async function recheckRecord(qc: QueryClient, id: number): Promise<void> {
+  const queryKey = ['record', id];
+  const editing = qc.getQueryCache().find({ queryKey })?.observers.some((o) => o.options.meta?.draft);
+  if (!editing) return qc.invalidateQueries({ queryKey });
+  await qc.invalidateQueries({ queryKey, refetchType: 'none' });
+  try {
+    await dynamicApi.getRecord(id);
+  } catch (e) {
+    if ([403, 404].includes((e as ApiError).status)) await qc.invalidateQueries({ queryKey });
+  }
+}
+
+/** 已經刪掉的那一筆：沒有畫面在用的從快取拿掉，還有人在用的重抓成「找不到」。換頁後呼叫，要等舊畫面收掉。 */
+export async function dropDeletedRecord(qc: QueryClient, id: number): Promise<void> {
+  await nextTick();
+  for (const key of ['record', 'record-history']) qc.removeQueries({ queryKey: [key, id], type: 'inactive' });
+  await qc.invalidateQueries({ queryKey: ['record', id] });
 }
 
 export function useRecordHistory(id: Ref<number>, page: Ref<number>, size: Ref<number>, locale: Ref<string>) {
@@ -88,7 +114,7 @@ export function useCommitImport() {
   });
 }
 
-/** 正在畫面上的那一筆不從快取拿掉，由呼叫端決定：要換頁的換完再拿掉，留著的重抓成「找不到」（#622）。 */
+/** 正在畫面上的那一筆不從快取拿掉：呼叫端換完頁再呼叫 dropDeletedRecord（#622）。 */
 export function useDeleteRecord() {
   const qc = useQueryClient();
   return useMutation({

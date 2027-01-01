@@ -76,6 +76,21 @@ describe('RecordHeaderBar', () => {
     expect(save.attributes('form')).toBe('record-form');
   });
 
+  it('phone: an action (or its parent menu) that is still running cannot be started again from the menu', async () => {
+    const list = actions().map((a) => (a.key === 'delete' || a.key === 'print' ? { ...a, loading: true } : a));
+    const w = await mountBar({ actions: list }, 390);
+    await w.find('[data-testid="record-more"]').trigger('click');
+    await flushPromises();
+    const item = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    for (const id of ['a-delete', 'a-print-sheet']) {
+      expect(item(id).getAttribute('aria-disabled')).toBe('true');
+      item(id).click();
+    }
+    expect(run).not.toHaveBeenCalled();
+    item('a-convert').click();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('wide: a disabled action shows with its reason as the tooltip and does not run', async () => {
     const w = await mountBar({ actions: [{ key: 'delete', label: '刪除', outline: true, testid: 'a-delete', run, disable: true, hint: '所屬期間已鎖定' }] });
     const btn = w.find('[data-testid="a-delete"]');

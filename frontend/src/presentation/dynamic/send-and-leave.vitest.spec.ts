@@ -51,6 +51,12 @@ interface Site {
   ok: unknown; target: string; left: string; failed: string;
   /** 送出後自己關掉對話框的按鈕；刪除進行中不能關。 */
   close?: () => Promise<void>;
+  /** 框還開著時再按一次送出的按鈕，與送出的那個 API（單據頁的在 record-leave.vitest.spec.ts）。 */
+  again?: [button: string, mock: () => unknown];
+  /** 留在原頁成功後，除了網址還要看的結果。 */
+  settled?: () => Promise<void>;
+  /** 動作成功但結果頁打不開、人還在原頁時，原畫面該有的樣子。 */
+  stranded?: () => Promise<void>;
 }
 const buttonText = (text: string) => [...document.body.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent!.trim() === text)!;
 
@@ -98,13 +104,14 @@ const SITES: Site[] = [
     arrange: () => { api.getConversionInputs.mockResolvedValue([]); return defer(api.convertRecord); },
     send: () => click('convert-submit'),
     ok: { id: 99, moduleKey: 'order', title: 'SO-1' }, target: '/dynamic/order/99', left: '「#5」轉成訂單已完成', failed: '「#5」轉成訂單沒有成功',
-    close: () => click('convert-cancel'),
+    close: () => click('convert-cancel'), again: ['convert-submit', () => api.convertRecord],
   },
   {
     name: '沖銷', at: '/dynamic/stock/5', component: RecordLedger, props: { recordId: 5, moduleKey: 'stock' },
     arrange: () => { api.getRecordLedger.mockResolvedValue({ reversible: true } as never); return defer(api.reverseRecord); },
     send: async () => { await click('reverse-open'); await click('reverse-confirm'); },
     ok: { id: 99, moduleKey: 'stock', title: 'IN-2' }, target: '/dynamic/stock/99', left: '「#5」已建立沖銷紀錄', failed: '「#5」的沖銷沒有成功',
+    again: ['reverse-confirm', () => api.reverseRecord],
     close: async () => {
       await click('reverse-cancel');   // v-close-popup 下一輪才真的關
       await vi.waitFor(() => expect(q('reverse-dialog')).toBeNull());
@@ -121,6 +128,7 @@ const SITES: Site[] = [
     send: async () => { await click('template-sales'); await click('template-create'); },
     ok: { modules: [{ code: 'order', key: 'order', id: 1 }], warnings: [] }, target: '/system/dynamic-modules/order',
     left: '已從範本「銷售」建立模組，請檢查後再啟用', failed: '從範本「銷售」建立模組沒有成功',
+    again: ['template-create', () => api.instantiateTemplate],
     close: async () => { buttonText(zhTW.designer.close).click(); await flushPromises(); },
   },
   {
@@ -142,6 +150,7 @@ const SITES: Site[] = [
       await click('delete-submit');
     },
     ok: null, target: '/system/dynamic-modules', left: '「模組」已刪除', failed: '「模組」刪除沒有成功',
+    again: ['delete-submit', () => api.deleteTarget],
   },
   {
     name: '單據新增', at: '/dynamic/m/new', component: FormPage,
@@ -168,6 +177,11 @@ const SITES: Site[] = [
     },
     ok: null, target: '/dynamic/m', left: '「記錄五」已刪除', failed: '「記錄五」刪除沒有成功',
     close: closeDialog,
+    stranded: async () => {
+      await vi.waitFor(() => expect(document.body.querySelector('.q-dialog')).toBeNull());
+      for (const id of ['record-delete', 'record-copy', 'record-edit', 'record-title']) expect(q(id)).toBeNull();
+      expect(document.body.textContent).toContain(zhTW.dynamic.unavailable.recordMissingTitle.replace('{module}', '模組'));
+    },
   },
   {
     // 修訂留在原頁、不換頁：結果頁就是自己
@@ -176,6 +190,12 @@ const SITES: Site[] = [
     send: async () => { await click('amend-opt_12'); await click('amend-confirm'); },
     ok: recordOf(5, '記錄五'), target: '/dynamic/m/5', left: '「記錄五」已進入變更中', failed: '「記錄五」進入變更中沒有成功',
     close: closeDialog,
+    settled: async () => {
+      await vi.waitFor(() => expect(q('amend-dialog')).toBeNull());
+      // 重抓後是變更中：這個狀態不能再進入變更
+      expect(q('amend-opt_12')).toBeNull();
+      expect(q('record-copy')).not.toBeNull();
+    },
   },
 ];
 
@@ -187,12 +207,21 @@ describe.each(SITES)('$name：送出後的結果（#612 第二輪）', (site) =>
   /** 換去 /slow 的導覽停在 guard，由測試決定放行、擋下或拋錯；開不了目標頁時 guard 拋錯（懶載入的檔案抓不到）。 */
   let slow: Pending;
   let targetBroken: boolean;
+  /** 設了以後，結果頁的導覽停在 guard。 */
+  let result: { gate: Promise<boolean>; started: boolean } & Pending | undefined;
+  const holdResult = () => {
+    const r = { started: false } as NonNullable<typeof result>;
+    r.gate = new Promise((resolve, reject) => { r.resolve = resolve as Pending['resolve']; r.reject = reject; });
+    r.gate.catch(() => {});
+    return (result = r);
+  };
 
   beforeEach(async () => {
     vi.clearAllMocks();
     document.body.innerHTML = '';
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     targetBroken = false;
+    result = undefined;
     slow = {} as Pending;
     const gate = new Promise((resolve, reject) => { slow.resolve = resolve; slow.reject = reject; });
     done = site.arrange();
@@ -215,6 +244,12 @@ describe.each(SITES)('$name：送出後的結果（#612 第二輪）', (site) =>
     });
     router.beforeEach((to) => {
       if (to.path === '/slow') return gate as Promise<boolean>;
+      if (to.path === site.target && result) {
+        const { gate: held } = result;
+        result.started = true;
+        result = undefined; // 只停第一次
+        return held;
+      }
       if (to.path === site.target && targetBroken) throw new Error('Failed to fetch dynamically imported module');
       return true;
     });
@@ -234,6 +269,13 @@ describe.each(SITES)('$name：送出後的結果（#612 第二輪）', (site) =>
     await flushPromises();
     expect(at()).toBe(site.target);
     expect(notes().map((n) => n.message)).not.toContain(site.left);
+  });
+
+  it.runIf(site.settled)('留在原頁：成功後畫面更新、框收掉', async () => {
+    api.getRecord.mockImplementation(async (id) => ({ ...recordOf(id, '記錄五'), values: { f_1: '記錄五', f_5: 'opt_12' } }) as never);
+    done.resolve(site.ok);
+    await flushPromises();
+    await site.settled!();
   });
 
   it.each([['成功', true], ['失敗', false]] as const)('必修 6：導覽進行中%s，先等導覽；放行後只用通知說', async (_, ok) => {
@@ -271,13 +313,69 @@ describe.each(SITES)('$name：送出後的結果（#612 第二輪）', (site) =>
 
   it.runIf(site.target !== site.at)('必修 13：已完成但結果頁打不開：只說打不開，不說動作失敗', async () => {
     targetBroken = true;
+    if (site.stranded) api.getRecord.mockRejectedValue(Object.assign(new Error('x'), { status: 404 }));
     done.resolve(site.ok);
     await flushPromises();
+    await site.stranded?.();
     expect(at()).toBe(site.at);
     const bad = notes().filter((n) => n.type === 'negative');
     expect(bad).toHaveLength(1);
     expect(bad[0]!.message).toContain('無法開啟');
     expect(document.body.querySelector('[data-testid="template-error"]')).toBeNull();
+  });
+
+  it.runIf(site.again)('必修 2：已經成功、使用者自己的導覽還沒定：再按不會多送一次', async () => {
+    const [button, mock] = site.again!;
+    await startLeaving();
+    done.resolve(site.ok);
+    await flushPromises();
+    await click(button);
+    expect(mock()).toHaveBeenCalledTimes(1);
+  });
+
+  // 結果頁的導覽也可能沒到（#622 第二輪必修 3）：被別的導覽取代不會拋錯，要看回傳值；每次都重問登入還在不在、人在哪裡
+  describe.runIf(site.target !== site.at)('必修 3：結果頁還在載入', () => {
+    const opening = async () => {
+      const r = holdResult();
+      done.resolve(site.ok);
+      await flushPromises();
+      expect(r.started).toBe(true);
+      return r;
+    };
+    const bad = () => notes().filter((n) => n.message.includes('無法開啟'));
+
+    it.each([['載入成功', (r: Pending) => r.resolve(true)], ['載入失敗', (r: Pending) => r.reject(new Error('chunk'))]] as const)('自己改去別頁，之後結果頁才%s：不帶走，補說動作成功', async (_, settle) => {
+      const r = await opening();
+      await router.push('/other');
+      settle(r);
+      await flushPromises();
+      expect(at()).toBe('/other');
+      expect(notes().filter((n) => n.message === site.left)).toEqual([expect.objectContaining({ timeout: 0 })]);
+      expect(bad()).toEqual([]);
+    });
+
+    it('改去別頁但那次導覽被擋下，人還在原頁：照常帶去結果頁', async () => {
+      const r = await opening();
+      await startLeaving();
+      r.resolve(true);
+      await flushPromises();
+      expect(at()).toBe(site.at);
+      slow.resolve(false);
+      await flushPromises();
+      expect(at()).toBe(site.target);
+      expect(notes().map((n) => n.message)).not.toContain(site.left);
+    });
+
+    it.each([['登出', ''], ['登出後同一個帳號重新登入', 'amy'], ['換帳號', 'bob']])('%s後才載入失敗：上一次登入的名稱不帶到這次', async (_, next) => {
+      const r = await opening();
+      useIdentityStore().clear();
+      if (next) useIdentityStore().setSession(next);
+      notified.mockClear();
+      created.mockClear();
+      r.reject(new Error('chunk'));
+      await flushPromises();
+      expect(notes()).toEqual([]);
+    });
   });
 
   it.runIf(site.close).each([['成功', true], ['失敗', false]] as const)('必修 12：送出後自己關掉對話框，%s：不換頁，結果用通知說', async (_, ok) => {

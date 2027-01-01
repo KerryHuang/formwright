@@ -5,8 +5,8 @@ import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRecordLedger, useReverseRecord } from 'src/application/dynamic/queries/ledger-queries';
+import { useSends } from 'src/presentation/dynamic/pending-sends';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
-import { newIdempotencyKey } from 'src/services/api/idempotency';
 import type { ApiError } from 'src/services/api/http';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord } from 'src/domain/dynamic/types';
@@ -28,9 +28,7 @@ const confirming = ref(false);
 // 確認框關掉就不再屬於進行中的那次送出
 let closed = 0;
 watch(confirming, (open) => { if (!open) closed++; }, { flush: 'sync' });
-// One key per record (the component is reused between records). Kept across a failed attempt so a resend takes effect once;
-// dropped after a success or a 422 (key used for other content).
-const idempotencyKeys = new Map<number, string>();
+const { sending, begin } = useSends();
 // 換到另一筆而元件沿用時收掉，開著的確認框不能拿來沖銷別筆
 watch(() => props.recordId, () => { confirming.value = false; });
 
@@ -47,25 +45,26 @@ async function submit() {
   // 換到另一筆時元件可能沿用：通知要用的字送出前就記下
   const id = props.recordId;
   const label = { source: qc.getQueryData<DynamicRecord>(['record', id])?.title || `#${id}` };
-  const idempotencyKey = idempotencyKeys.get(id) ?? newIdempotencyKey();
-  idempotencyKeys.set(id, idempotencyKey);
+  const send = begin(`reverse:${id}`, { id });
+  if (!send) return;
   const mine = closed;
   const trip = watchLeave(() => closed === mine);
   try {
-    const rec = await reverse.mutateAsync({ id, idempotencyKey });
-    idempotencyKeys.delete(id);
+    const rec = await reverse.mutateAsync({ id, idempotencyKey: send.key });
+    send.succeeded();
     const place = await trip.where();
     if (place === 'ended') return;
+    const left = () => notifyLeft('positive', t('ledger.reverse.leftDone', label), rec.title ? [rec.title] : []);
     if (place === 'left') {
-      notifyLeft('positive', t('ledger.reverse.leftDone', label), rec.title ? [rec.title] : []);
+      left();
       return;
     }
     confirming.value = false;
     $q.notify({ type: 'positive', message: t('ledger.reverse.done') });
-    await openResult(`/dynamic/${rec.moduleKey}/${rec.id}`, rec.title || `#${rec.id}`);
+    await openResult(trip, `/dynamic/${rec.moduleKey}/${rec.id}`, rec.title || `#${rec.id}`, left);
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) idempotencyKeys.delete(id);
+    send.rejected(err.status);
     const place = await trip.where();
     if (place === 'ended') return;
     // a conflict means the entry changed, so show its real state (the record that was sent, which may not be the one on screen)
@@ -81,6 +80,7 @@ async function submit() {
     notifyError(err, t('designer.saveFailed'));
   } finally {
     trip.stop();
+    send.end();
   }
 }
 </script>
@@ -111,7 +111,7 @@ async function submit() {
         <q-card-section v-else-if="periodLocked" class="q-pt-none text-warning" data-testid="reverse-period-hint">{{ t('periodLocks.reverseHint') }}</q-card-section>
         <q-card-actions align="right">
           <q-btn v-close-popup flat :label="t('dynamic.cancel')" data-testid="reverse-cancel" />
-          <q-btn color="primary" :label="t('ledger.reverse.ok')" :loading="reverse.isPending.value" data-testid="reverse-confirm" @click="submit" />
+          <q-btn color="primary" :label="t('ledger.reverse.ok')" :loading="sending(`reverse:${recordId}`)" data-testid="reverse-confirm" @click="submit" />
         </q-card-actions>
       </q-card>
     </q-dialog>

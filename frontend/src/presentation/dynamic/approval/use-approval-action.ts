@@ -8,6 +8,7 @@ import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
+import { recheckRecord } from 'src/application/dynamic/queries/records-queries';
 import { resultNotice } from './approval-actions';
 
 interface Options {
@@ -43,7 +44,7 @@ export function useApprovalAction(o: Options) {
   });
 
   const reload = () => Promise.all([
-    qc.invalidateQueries({ queryKey: ['record', o.recordId()] }),
+    recheckRecord(qc, o.recordId()),
     qc.invalidateQueries({ queryKey: ['record-approval', o.recordId()] }),
     qc.invalidateQueries({ queryKey: ['approval-inbox'] }),
   ]);

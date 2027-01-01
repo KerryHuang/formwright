@@ -9,6 +9,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { duplicateModuleName } from 'src/domain/dynamic/module-name';
 import type { I18nText } from 'src/domain/dynamic/types';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
+import { useSends } from 'src/presentation/dynamic/pending-sends';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { check, uncheck } from 'src/presentation/dynamic/designer/template-selection';
@@ -24,6 +25,7 @@ const instantiate = useInstantiateTemplate();
 const modules = useModules();
 const me = useMe();
 const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
+const { sending, begin } = useSends();
 // 按關閉（父層也會把對話框拿掉）就不再屬於進行中的那次送出
 let closed = 0;
 onUnmounted(() => { closed++; });
@@ -57,6 +59,9 @@ const headerName = (code: string) => {
 
 async function submit() {
   const tpl = picked.value!;
+  // 建立沒有冪等鍵，只用來擋重複送出
+  const send = begin(`template:${tpl.key}`, null);
+  if (!send) return;
   messages.value = [];
   // 撞名只提醒、不擋建立：用送出前的模組清單比對（建立成功後清單會重抓，新模組自己也在裡面）；明細模組不上選單，不提醒
   const duplicates = new Set(tpl.modules.filter((m) => !m.detailOf)
@@ -76,9 +81,12 @@ async function submit() {
     });
     const place = await trip.where();
     if (place === 'ended') return;
-    if (place === 'left') {
+    const left = () => {
       const lines = [...r.warnings, ...[...duplicates].map((d) => t('designer.duplicateName', { name: d }))];
       notifyLeft(lines.length ? 'warning' : 'positive', t('designer.template.leftDone', { name }), lines);
+    };
+    if (place === 'left') {
+      left();
       return;
     }
     for (const message of r.warnings) Notify.create({ type: 'warning', message });
@@ -91,7 +99,7 @@ async function submit() {
     }
     open.value = false;
     const first = r.modules[0];
-    if (first) await openResult(`/system/dynamic-modules/${first.key}`, names.get(first.code) ?? first.key);
+    if (first) await openResult(trip, `/system/dynamic-modules/${first.key}`, names.get(first.code) ?? first.key, left);
   } catch (e) {
     const msgs = leftoverMessages(e as ApiError, []);
     if (!msgs.length) msgs.push(t('designer.saveFailed'));
@@ -100,6 +108,7 @@ async function submit() {
     else if (place === 'here') messages.value = msgs;
   } finally {
     trip.stop();
+    send.end();
   }
 }
 </script>
@@ -159,7 +168,7 @@ async function submit() {
       <q-card-actions align="right">
         <q-btn v-if="picked" flat :label="t('designer.template.back')" @click="picked = null" />
         <q-btn flat :label="t('designer.close')" @click="open = false" />
-        <q-btn v-if="picked" color="primary" :label="t('designer.template.create')" :loading="instantiate.isPending.value" data-testid="template-create" @click="submit" />
+        <q-btn v-if="picked" color="primary" :label="t('designer.template.create')" :loading="!!picked && sending(`template:${picked.key}`)" data-testid="template-create" @click="submit" />
       </q-card-actions>
     </q-card>
   </q-dialog>

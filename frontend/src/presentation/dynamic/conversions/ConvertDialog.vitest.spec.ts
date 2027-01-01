@@ -365,6 +365,21 @@ describe('ConvertDialog', () => {
     again.w.unmount();
   });
 
+  it('數量改過就換新的鍵，改回來沿用原來那把', async () => {
+    api.convertRecord.mockRejectedValue({ status: 0 });
+    const { w } = await mountDialog(conversion());
+    for (const n of ['3', '2', '3']) {
+      await type(1, n);
+      submitBtn().click();
+      await flushPromises();
+    }
+    const keys = api.convertRecord.mock.calls.map((c) => c[3]);
+    for (const k of keys) expect(k).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+    w.unmount();
+  });
+
   it('puts a server quantity error on the line it belongs to', async () => {
     api.convertRecord.mockRejectedValue({ status: 400, errors: { 'lines[0].quantity': ['超過剩餘量'] } });
     const { w, push } = await mountDialog(conversion());

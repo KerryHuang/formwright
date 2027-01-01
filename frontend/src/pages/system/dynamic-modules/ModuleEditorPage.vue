@@ -179,10 +179,13 @@ function askDelete(target: DeleteTargetRef, name: string) {
 async function onDeleted() {
   const target = deleteTarget.value;
   if (!target) return;
+  const label = { name: deleteName.value };
   const trip = watchLeave();
   await refreshAfterDelete(qc, target);
   // 清單重抓期間自己走掉的，不再帶去模組清單
-  if (target.kind === 'module' && await trip.where() === 'here') await openResult('/system/dynamic-modules', t('designer.modules'));
+  if (target.kind === 'module' && await trip.where() === 'here') {
+    await openResult(trip, '/system/dynamic-modules', t('designer.modules'), () => notifyLeft('positive', t('designer.delete.leftDone', label)));
+  }
   trip.stop();
 }
 

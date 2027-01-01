@@ -6,6 +6,7 @@ import { useForm } from 'vee-validate';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useConversionInputs, useConvertRecord } from 'src/application/dynamic/queries/conversions-queries';
+import { recheckRecord } from 'src/application/dynamic/queries/records-queries';
 import { fetchModuleSchema, useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
 import { canConvert, convertLines, defaultQuantities, groupPreview, lineErrorKey, quantityErrors, serverLineErrors } from 'src/domain/dynamic/conversion';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -13,8 +14,8 @@ import type { ConversionLineStatus, ConvertBody, ConvertedTargetResult, DynamicR
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
 import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
+import { useSends } from 'src/presentation/dynamic/pending-sends';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
-import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
 import { useSessionNotify } from 'src/stores/session-notices';
@@ -59,11 +60,10 @@ const quantities = reactive<Record<number, number | null>>({});
 // 建出多張時留在視窗列出結果，逐張可點；只有一張照舊直接開啟
 const created = ref<ConvertedTargetResult[]>([]);
 const serverErrors = ref(new Map<number, string[]>());
-// New per opened dialog; a resend after a failure reuses it, a success or a 422 (same key, other content) replaces it.
-let idempotencyKey = newIdempotencyKey();
+const { sending, begin } = useSends();
+const sendScope = computed(() => `convert:${props.recordId}:${props.conversion.key}`);
 watch(() => [props.modelValue, props.conversion] as const, ([open]) => {
   if (!open) return;
-  idempotencyKey = newIdempotencyKey();
   created.value = [];
   serverErrors.value = new Map();
   resetForm({ values: {} });
@@ -116,7 +116,7 @@ const setQuantity = (lineId: number, v: string | number | null) => {
 function reload() {
   close();
   return Promise.all([
-    qc.invalidateQueries({ queryKey: ['record', props.recordId] }),
+    recheckRecord(qc, props.recordId),
     qc.invalidateQueries({ queryKey: ['record-conversions', props.recordId] }),
   ]);
 }
@@ -167,19 +167,19 @@ async function submit() {
   };
   const titles = new Map((lines.value ?? []).map((l) => [l.lineId, l.title]));
   const { targetModuleKey } = props.conversion;
-  const key = idempotencyKey;
-  // 關掉重開的框已經換過鍵，不動它的
-  const renewKey = () => { if (idempotencyKey === key) idempotencyKey = newIdempotencyKey(); };
+  const send = begin(sendScope.value, body);
+  if (!send) return;
   const mine = closed;
   const trip = watchLeave(() => closed === mine);
   try {
-    const rec = await convert.mutateAsync({ id: props.recordId, key: props.conversion.key, body, idempotencyKey: key });
-    renewKey();
+    const rec = await convert.mutateAsync({ id: props.recordId, key: props.conversion.key, body, idempotencyKey: send.key });
+    send.succeeded();
     const place = await trip.where();
     if (place === 'ended') return;
+    const made = (rec.created?.map((c) => c.title) ?? [rec.title]).filter(Boolean);
+    const left = (notices: string[] = []) => notifyLeft(notices.length ? 'warning' : 'positive', t('docflow.convert.leftDone', label), [...made, ...notices]);
     if (place === 'left') {
-      const made = (rec.created?.map((c) => c.title) ?? [rec.title]).filter(Boolean);
-      notifyLeft(rec.notices?.length ? 'warning' : 'positive', t('docflow.convert.leftDone', label), [...made, ...rec.notices ?? []]);
+      left(rec.notices);
       return;
     }
     $q.notify({ type: 'positive', message: t('docflow.convert.done') });
@@ -190,10 +190,10 @@ async function submit() {
       return;
     }
     close();
-    await openResult(`/dynamic/${rec.moduleKey}/${rec.id}`, rec.title || `#${rec.id}`);
+    await openResult(trip, `/dynamic/${rec.moduleKey}/${rec.id}`, rec.title || `#${rec.id}`, left);
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) renewKey();
+    send.rejected(err.status);
     if (await trip.where() === 'ended') return;
     // 主檔欄位與目標明細欄的錯誤要有目標模組的 schema 才知道是哪一欄；等它的時候人可能離開，之後每次動畫面前都重問
     const needSchema = err.status === 400 && Object.keys(err.errors ?? {}).some((k) => {
@@ -231,6 +231,7 @@ async function submit() {
     } else notifyError(err, t('designer.saveFailed'));
   } finally {
     trip.stop();
+    send.end();
   }
 }
 </script>
@@ -340,7 +341,7 @@ async function submit() {
       </q-card-actions>
       <q-card-actions v-else align="right">
         <q-btn flat :label="t('dynamic.cancel')" data-testid="convert-cancel" @click="close" />
-        <q-btn color="primary" :label="t('docflow.convert.submit')" :disable="!valid" :loading="convert.isPending.value" data-testid="convert-submit" @click="submit" />
+        <q-btn color="primary" :label="t('docflow.convert.submit')" :disable="!valid" :loading="sending(sendScope)" data-testid="convert-submit" @click="submit" />
       </q-card-actions>
     </q-card>
   </q-dialog>

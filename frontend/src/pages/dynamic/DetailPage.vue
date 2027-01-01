@@ -7,7 +7,7 @@ import { useRoute } from 'vue-router';
 import { useRecordApproval } from 'src/application/dynamic/queries/approval-queries';
 import { useRecordConversions } from 'src/application/dynamic/queries/conversions-queries';
 import { useCatchUpRecord, useRunRecordAction } from 'src/application/dynamic/queries/ledger-queries';
-import { useCopyRecord, useDeleteRecord, useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
+import { dropDeletedRecord, recheckRecord, useCopyRecord, useDeleteRecord, useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
 import { useModuleSchema, useRecordScopedSchema } from 'src/application/dynamic/queries/schema-queries';
 import { recordRecentRecord } from 'src/application/dynamic/recent-records';
 import { hasApprovalActions } from 'src/presentation/dynamic/approval/approval-actions';
@@ -32,6 +32,7 @@ import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
 import { statusChipOf } from 'src/presentation/dynamic/status-chip';
 import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { unavailableView, type UnavailableKind } from 'src/presentation/dynamic/unavailable';
+import { useSends } from 'src/presentation/dynamic/pending-sends';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import DeleteBlockedDialog from 'src/presentation/dynamic/related/DeleteBlockedDialog.vue';
 import RecordHistory from 'src/presentation/dynamic/history/RecordHistory.vue';
@@ -80,13 +81,7 @@ const blocked = ref<DeleteBlocked | null>(null);
 // 複製、刪除、修訂送出後可以離開，或換到另一筆而元件沿用（#622）：冪等鍵與結果都跟著送出的那一筆。
 const qc = useQueryClient();
 const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
-// One key per action and record. Kept across a failed attempt so a resend takes effect once; dropped after a success or a 422 (key used for other content).
-const idempotencyKeys = new Map<string, string>();
-function keyOf(scope: string): string {
-  const key = idempotencyKeys.get(scope) ?? newIdempotencyKey();
-  idempotencyKeys.set(scope, key);
-  return key;
-}
+const { sending, begin } = useSends();
 /** 框關掉或重開，就不再屬於上一次送出。回傳的函式在送出時呼叫。 */
 function boxOf(open: Ref<unknown>) {
   let seq = 0;
@@ -97,7 +92,7 @@ const deleteBox = boxOf(confirming);
 const sourceName = () => recordQuery.data.value?.title || `#${recordId.value}`;
 /** 離開後才失敗：說原因；那一筆的狀態可能變了，下次看到要是新的。 */
 function leftFailed(id: number, message: string, err: ApiError) {
-  if ([403, 404, 409].includes(err.status)) void qc.invalidateQueries({ queryKey: ['record', id] });
+  if ([403, 404, 409].includes(err.status)) void recheckRecord(qc, id);
   notifyLeft('negative', message, [isStale(err) ? t('dynamic.stale') : joinList(Object.values(err.errors ?? {}).flat()) || err.message || t('common.serverError')]);
 }
 
@@ -275,18 +270,20 @@ async function onAmend(reason: string) {
   const to = amendTo.value;
   const rec = recordQuery.data.value;
   if (!to || !rec || !workflow.value) return;
-  const scope = `amend:${rec.id}:${to}`;
+  const body = { moduleKey: moduleKey.value, id: rec.id, values: { [workflow.value.statusFieldKey]: to }, rowVersion: rec.rowVersion, amendReason: reason };
+  const send = begin(`amend:${rec.id}`, body);
+  if (!send) return;
   const label = { source: sourceName(), state: optionLabel(to) };
   const trip = watchLeave(amendBox());
   try {
-    await save.mutateAsync({ moduleKey: moduleKey.value, id: rec.id, values: { [workflow.value.statusFieldKey]: to }, rowVersion: rec.rowVersion, idempotencyKey: keyOf(scope), amendReason: reason });
-    idempotencyKeys.delete(scope);
+    await save.mutateAsync({ ...body, idempotencyKey: send.key });
+    send.succeeded();
     const place = await trip.where();
     if (place === 'left') notifyLeft('positive', t('dynamic.left.amended', label));
     if (place === 'here') amendTo.value = null;
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) idempotencyKeys.delete(scope);
+    send.rejected(err.status);
     const place = await trip.where();
     if (place === 'left') leftFailed(rec.id, t('dynamic.left.amendFailed', label), err);
     if (place !== 'here') return;
@@ -294,6 +291,7 @@ async function onAmend(reason: string) {
     $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
   } finally {
     trip.stop();
+    send.end();
   }
 }
 
@@ -301,27 +299,30 @@ async function onAmend(reason: string) {
 const copy = useCopyRecord();
 async function onCopy() {
   const id = recordId.value;
-  const scope = `copy:${id}`;
+  const send = begin(`copy:${id}`, { id });
+  if (!send) return;
   const label = { source: sourceName() };
   const trip = watchLeave();
   try {
-    const rec = await copy.mutateAsync({ id, idempotencyKey: keyOf(scope) });
-    idempotencyKeys.delete(scope);
+    const rec = await copy.mutateAsync({ id, idempotencyKey: send.key });
+    send.succeeded();
     const title = rec.title || `#${rec.id}`;
+    const left = () => notifyLeft('positive', t('dynamic.left.copied', label), [title]);
     const place = await trip.where();
-    if (place === 'left') notifyLeft('positive', t('dynamic.left.copied', label), [title]);
+    if (place === 'left') left();
     if (place !== 'here') return;
     $q.notify({ type: 'positive', message: t('dynamic.copy.done') });
-    await openResult(`/dynamic/${rec.moduleKey}/${rec.id}`, title);
+    await openResult(trip, `/dynamic/${rec.moduleKey}/${rec.id}`, title, left);
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) idempotencyKeys.delete(scope);
+    send.rejected(err.status);
     const place = await trip.where();
     if (place === 'left') leftFailed(id, t('dynamic.left.copyFailed', label), err);
     if (place !== 'here') return;
     $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
   } finally {
     trip.stop();
+    send.end();
   }
 }
 
@@ -333,7 +334,7 @@ const headerActions = computed<HeaderAction[]>(() => {
   for (const to of amendOptions.value.filter((x) => optionLabel(x))) {
     list.push({
       key: `amend-${to}`, label: t('dynamic.amend.action', { state: optionLabel(to) }), icon: 'edit_note', outline: true, color: 'primary',
-      testid: `amend-${to}`, run: () => { amendTo.value = to; },
+      loading: sending(`amend:${recordId.value}`), testid: `amend-${to}`, run: () => { amendTo.value = to; },
     });
   }
   if (!grant.value) {
@@ -368,7 +369,7 @@ const headerActions = computed<HeaderAction[]>(() => {
   }
   if (!grant.value && schema.value?.canCopy && !schema.value.readOnly) {
     list.push({
-      key: 'copy', label: t('dynamic.copy.button'), icon: 'content_copy', outline: true, color: 'primary', loading: copy.isPending.value && copy.variables.value?.id === recordId.value,
+      key: 'copy', label: t('dynamic.copy.button'), icon: 'content_copy', outline: true, color: 'primary', loading: sending(`copy:${recordId.value}`),
       testid: 'record-copy', run: () => void onCopy(),
     });
   }
@@ -389,7 +390,7 @@ const headerActions = computed<HeaderAction[]>(() => {
   if (deleteRight.value) {
     list.push({
       key: 'delete', label: t('dynamic.delete'), color: 'negative', outline: true, negative: true, run: () => { confirming.value = true; },
-      disable: !canDelete.value, hint: periodLockHint.value, testid: 'record-delete',
+      disable: !canDelete.value, hint: periodLockHint.value, loading: sending(`delete:${recordId.value}`), testid: 'record-delete',
     });
   }
   // Phone: one main button on the bottom bar: Edit, else the first submit target.
@@ -402,26 +403,24 @@ const barPad = computed(() => approvalBar.value || bottomBar.value);
 
 async function onDelete() {
   const id = recordId.value;
-  const scope = `delete:${id}`;
+  const { rowVersion } = recordQuery.data.value!;
+  const send = begin(`delete:${id}`, { id, rowVersion });
+  if (!send) return;
   const label = { name: sourceName() };
   const module = { key: moduleKey.value, name: moduleName.value };
   const mine = deleteBox();
   const trip = watchLeave(mine);
   try {
-    await del.mutateAsync({ moduleKey: module.key, id, rowVersion: recordQuery.data.value!.rowVersion, idempotencyKey: keyOf(scope) });
-    idempotencyKeys.delete(scope);
+    await del.mutateAsync({ moduleKey: module.key, id, rowVersion, idempotencyKey: send.key });
+    send.succeeded();
+    const left = () => notifyLeft('positive', t('designer.delete.leftDone', label));
     const place = await trip.where();
-    if (place === 'left') {
-      void qc.invalidateQueries({ queryKey: ['record', id] }); // 人可能又回到這一筆：重抓成「找不到」
-      notifyLeft('positive', t('designer.delete.leftDone', label));
-    }
-    if (place !== 'here') return;
-    await openResult(`/dynamic/${module.key}`, module.name);
-    qc.removeQueries({ queryKey: ['record', id] });
-    qc.removeQueries({ queryKey: ['record-history', id] });
+    if (place === 'left') left();
+    if (place === 'here') await openResult(trip, `/dynamic/${module.key}`, module.name, left);
+    if (place !== 'ended') void dropDeletedRecord(qc, id);
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) idempotencyKeys.delete(scope);
+    send.rejected(err.status);
     const place = await trip.where();
     if (place === 'left') leftFailed(id, t('designer.delete.leftFailed', label), err);
     if (place !== 'here') return;
@@ -432,11 +431,12 @@ async function onDelete() {
     } else if (err.status === 409) {
       $q.notify({
         type: 'warning', message: t('dynamic.stale'),
-        actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => void recordQuery.refetch() }],
+        actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => void recheckRecord(qc, id) }],
       });
     } else $q.notify({ type: 'negative', message: err.message ?? String(err.status) });
   } finally {
     trip.stop();
+    send.end();
     if (mine()) confirming.value = false; // 已經換到另一筆、另外開的確認框不動
   }
 }
@@ -515,7 +515,7 @@ async function onDelete() {
         @update:model-value="convertKey = null"
       />
       <AmendReasonDialog
-        v-if="amendTo !== null" :model-value="true" :state-label="optionLabel(amendTo)" :reason-required="amendReasonRequired" :loading="save.isPending.value && save.variables.value?.id === recordId"
+        v-if="amendTo !== null" :model-value="true" :state-label="optionLabel(amendTo)" :reason-required="amendReasonRequired" :loading="sending(`amend:${recordId}`)"
         @update:model-value="amendTo = null" @confirm="onAmend"
       />
       <PrintPreviewDialog v-if="print.items.value.length" v-model="print.open.value" :html="print.html.value" :title="print.title.value" />
@@ -535,7 +535,7 @@ async function onDelete() {
           <q-card-section>{{ t('dynamic.confirmDelete') }}</q-card-section>
           <q-card-actions align="right">
             <q-btn flat :label="t('dynamic.cancel')" v-close-popup />
-            <q-btn color="negative" :label="t('dynamic.delete')" :loading="del.isPending.value && del.variables.value?.id === recordId" @click="onDelete" />
+            <q-btn color="negative" :label="t('dynamic.delete')" :loading="sending(`delete:${recordId}`)" @click="onDelete" />
           </q-card-actions>
         </q-card>
       </q-dialog>

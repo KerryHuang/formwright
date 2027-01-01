@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuasar } from 'quasar';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
@@ -13,8 +13,8 @@ import { parseDetailKey } from 'src/presentation/dynamic/details/detail-rows';
 import type { DetailRowPayload, ModuleSchema, ReferenceInfo } from 'src/domain/dynamic/types';
 import RecordUnavailable from 'src/presentation/dynamic/components/RecordUnavailable.vue';
 import { unavailableView, type UnavailableKind } from 'src/presentation/dynamic/unavailable';
+import { useSends } from 'src/presentation/dynamic/pending-sends';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
-import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -28,18 +28,24 @@ const recordId = computed(() => Number(route.params.id));
 const isEdit = computed(() => route.params.id !== undefined);
 
 const schemaQuery = useModuleSchema(moduleKey);
-const recordQuery = useRecord(recordId);
+const recordQuery = useRecord(recordId, true);
 const save = useSaveRecord();
 const serverErrors = ref<Record<string, string[]>>();
 const detailErrors = ref<Record<string, string[]>>();
 const form = ref<InstanceType<typeof DynamicForm>>();
-// One key per opened form: a resend after a timeout reuses it (the server then replays the first result), a success or a 422 replaces it.
-let idempotencyKey = newIdempotencyKey();
-// 換到另一筆、另一個模組時元件會沿用，算另一次打開：冪等鍵換新，上一張表單還在送也不擋這一張
+const { sending, begin } = useSends();
+const source = computed(() => (isEdit.value ? `edit:${recordId.value}` : `create:${moduleKey.value}`));
+const saving = computed(() => sending(source.value));
+// 換到另一筆、另一個模組時元件會沿用，算另一次打開：表單重新掛載，上一張的錯誤與通知上的「重新載入」不作用到這一張
 const visit = ref(0);
-const sendingVisit = ref(-1);
-const saving = computed(() => sendingVisit.value === visit.value);
-watch([moduleKey, recordId], () => { visit.value++; idempotencyKey = newIdempotencyKey(); }, { flush: 'sync' });
+watch([moduleKey, recordId], () => {
+  visit.value++;
+  serverErrors.value = undefined;
+  detailErrors.value = undefined;
+  hostError.value = undefined;
+  hostKey.value = null;
+}, { flush: 'sync' });
+onBeforeUnmount(() => { visit.value++; });
 const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
 // Set by an attachment upload (it bumps the stored rowVersion); a reloaded record supersedes it.
 const uploadedRowVersion = ref<string>();
@@ -75,8 +81,10 @@ const prefillReferences = computed<Record<string, ReferenceInfo> | undefined>(()
   const target = prefillTarget.value;
   if (!target) return undefined;
   const key = String(target.id);
-  if (targetQuery.data.value) return { [target.key]: { key, title: targetQuery.data.value.title, state: 'ok' } };
-  if (targetQuery.error.value) return { [target.key]: { key, state: status(targetQuery.error.value) === 404 ? 'missing' : 'restricted' } };
+  // 重抓失敗時快取仍留著舊資料：刪掉或沒權限了就不能再顯示舊標題
+  const failed = status(targetQuery.error.value);
+  if (targetQuery.data.value && failed !== 403 && failed !== 404) return { [target.key]: { key, title: targetQuery.data.value.title, state: 'ok' } };
+  if (targetQuery.error.value) return { [target.key]: { key, state: failed === 404 ? 'missing' : 'restricted' } };
   return undefined;
 });
 
@@ -161,7 +169,7 @@ function leftReasons(err: ApiError, schema: ModuleSchema | undefined): string[] 
 }
 
 async function onSubmit(values: Record<string, unknown>, details: Record<string, DetailRowPayload[]>) {
-  if (saving.value) return; // 驗證是非同步的，連按兩下會在檢查後才走到這裡
+  if (saving.value) return; // 送出中不清錯誤、不導頁；真正的攔截在 begin
   serverErrors.value = undefined;
   detailErrors.value = undefined;
   const sentDetails = Object.keys(details).length ? details : undefined;
@@ -170,29 +178,30 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
     hostError.value = t('designer.extension.hostEntityRequired');
     return;
   }
-  // 換到另一筆時元件會沿用：通知要用的字、結果頁與冪等鍵送出前就記下
-  const key = idempotencyKey;
-  const renewKey = () => { if (idempotencyKey === key) idempotencyKey = newIdempotencyKey(); };
-  const source = isEdit.value ? { name: recordQuery.data.value!.title || `#${recordId.value}` } : undefined;
+  // 換到另一筆時元件會沿用：通知要用的字、結果頁送出前就記下
+  const edited = isEdit.value ? { name: recordQuery.data.value!.title || `#${recordId.value}` } : undefined;
   const module = { key: moduleKey.value, name: moduleName.value, schema: schemaQuery.data.value };
   const mine = visit.value;
+  const body = isEdit.value
+    ? { moduleKey: module.key, id: recordId.value, values, rowVersion: uploadedRowVersion.value ?? recordQuery.data.value!.rowVersion, details: sentDetails }
+    : { moduleKey: module.key, values, ...(isExtensionNew.value && { hostKey: hostKey.value! }), details: sentDetails };
+  const send = begin(source.value, body);
+  if (!send) return;
   const trip = watchLeave();
-  sendingVisit.value = mine;
   try {
-    const rec = isEdit.value
-      ? await save.mutateAsync({ moduleKey: moduleKey.value, id: recordId.value, values, rowVersion: uploadedRowVersion.value ?? recordQuery.data.value!.rowVersion, details: sentDetails, idempotencyKey })
-      : await save.mutateAsync({ moduleKey: moduleKey.value, values, ...(isExtensionNew.value && { hostKey: hostKey.value! }), details: sentDetails, idempotencyKey });
-    renewKey();
+    const rec = await save.mutateAsync({ ...body, idempotencyKey: send.key });
+    send.succeeded();
     const title = rec.title || `#${rec.id}`;
+    const left = () => notifyLeft('positive', edited ? t('designer.leftSaved', edited) : t('dynamic.left.created', { module: module.name, title }));
     const place = await trip.where();
-    if (place === 'left') notifyLeft('positive', source ? t('designer.leftSaved', source) : t('dynamic.left.created', { module: module.name, title }));
-    if (place === 'here') await openResult(`/dynamic/${module.key}/${rec.id}`, title);
+    if (place === 'left') left();
+    if (place === 'here') await openResult(trip, `/dynamic/${module.key}/${rec.id}`, title, left);
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) renewKey(); // the key was used for other content; the next send is a new request
+    send.rejected(err.status);
     const place = await trip.where();
     if (place === 'left') {
-      notifyLeft('negative', source ? t('designer.leftFailed', source) : t('dynamic.left.createFailed', { module: module.name }), leftReasons(err, module.schema));
+      notifyLeft('negative', edited ? t('designer.leftFailed', edited) : t('dynamic.left.createFailed', { module: module.name }), leftReasons(err, module.schema));
     }
     if (place !== 'here') return;
     if (err.status === 400 && err.errors) {
@@ -216,12 +225,12 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
     } else if (err.status === 409 && isEdit.value) {
       $q.notify({
         type: 'warning', message: t('dynamic.stale'),
-        actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => { serverErrors.value = undefined; detailErrors.value = undefined; void recordQuery.refetch(); } }],
+        actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => { if (visit.value !== mine) return; serverErrors.value = undefined; detailErrors.value = undefined; void recordQuery.refetch(); } }],
       });
     } else $q.notify({ type: 'negative', message: err.message ?? t('designer.saveFailed') });
   } finally {
     trip.stop();
-    if (sendingVisit.value === mine) sendingVisit.value = -1;
+    send.end();
   }
 }
 </script>
@@ -245,7 +254,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
         />
         <div v-if="plan?.hint && !isEdit" class="text-muted q-mb-md" style="overflow-wrap: anywhere" data-testid="plan-hint">{{ resolveI18n(plan.hint, locale) }}</div>
         <DynamicForm
-          id="record-form" ref="form" hide-submit :schema="formSchema!" :mode="isEdit ? 'edit' : 'create'" :record="isEdit ? recordQuery.data.value : undefined" :initial="prefill" :references="prefillReferences"
+          id="record-form" :key="visit" ref="form" hide-submit :schema="formSchema!" :mode="isEdit ? 'edit' : 'create'" :record="isEdit ? recordQuery.data.value : undefined" :initial="prefill" :references="prefillReferences"
           :server-errors="serverErrors" :detail-errors="detailErrors" :saving="saving" @submit="onSubmit" @row-version="(v) => (uploadedRowVersion = v)"
         />
       </template>

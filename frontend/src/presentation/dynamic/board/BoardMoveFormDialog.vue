@@ -7,9 +7,9 @@ import type { DetailRowPayload, ModuleSchema } from 'src/domain/dynamic/types';
 import { landedIn } from 'src/domain/dynamic/record-board';
 import DynamicForm from 'src/presentation/dynamic/components/DynamicForm.vue';
 import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
+import { useSends } from 'src/presentation/dynamic/pending-sends';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
-import { newIdempotencyKey } from 'src/services/api/idempotency';
 
 /**
  * 拖到要補欄位的欄（後端回 400、錯誤不在分欄欄位上）時開的表單（階段 5 設計 §6.4）：同一份動態表單，分欄欄位已預填成目標欄，
@@ -23,14 +23,13 @@ const emit = defineEmits<{ saved: []; stale: [] }>();
 const { t } = useI18n();
 const $q = useQuasar();
 
-const recordQuery = useRecord(computed(() => (open.value ? props.recordId : Number.NaN)));
+const recordQuery = useRecord(computed(() => (open.value ? props.recordId : Number.NaN)), true);
 const save = useSaveRecord();
 const serverErrors = ref<Record<string, string[]>>();
-let idempotencyKey = newIdempotencyKey();
+const { sending, begin } = useSends();
 watch(open, (v) => {
   if (!v) return;
   serverErrors.value = props.initialErrors;
-  idempotencyKey = newIdempotencyKey();
   void recordQuery.refetch();
 });
 
@@ -46,13 +45,17 @@ watch(() => recordQuery.data.value?.rowVersion, () => { uploadedRowVersion.value
 async function onSubmit(values: Record<string, unknown>, details: Record<string, DetailRowPayload[]>) {
   const r = recordQuery.data.value;
   if (!r) return;
+  // 編輯模式只送改過的值；分欄欄位是預填的，要自己帶上
+  const body = {
+    moduleKey: props.schema.key, id: r.id, values: { ...values, [props.groupByKey]: props.value }, rowVersion: uploadedRowVersion.value ?? r.rowVersion,
+    details: Object.keys(details).length ? details : undefined,
+  };
+  const send = begin(`edit:${r.id}`, body);
+  if (!send) return;
   serverErrors.value = undefined;
   try {
-    // 編輯模式只送改過的值；分欄欄位是預填的，要自己帶上
-    const saved = await save.mutateAsync({
-      moduleKey: props.schema.key, id: r.id, values: { ...values, [props.groupByKey]: props.value }, rowVersion: uploadedRowVersion.value ?? r.rowVersion,
-      details: Object.keys(details).length ? details : undefined, idempotencyKey,
-    });
+    const saved = await save.mutateAsync({ ...body, idempotencyKey: send.key });
+    send.succeeded();
     open.value = false;
     // 後端略過不可寫的輸入仍回 200：分欄欄位沒變就是沒移成，通知並讓看板重新整理（審查 r1 必修 2）
     if (!landedIn(saved, props.groupByKey, props.value)) {
@@ -63,7 +66,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
     emit('saved');
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) idempotencyKey = newIdempotencyKey();
+    send.rejected(err.status);
     if (err.status === 400 && err.errors) {
       serverErrors.value = err.errors;
       const keys = ['_record', ...props.schema.blocks.flatMap((b) => b.fields.map((f) => f.key))];
@@ -74,6 +77,8 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
       open.value = false;
       emit('stale');
     } else $q.notify({ type: 'negative', message: err.message ?? t('recordBoard.moveFailed') });
+  } finally {
+    send.end();
   }
 }
 </script>
@@ -89,7 +94,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
         <q-inner-loading :showing="!recordQuery.data.value" />
         <DynamicForm
           v-if="recordQuery.data.value" mode="edit" :schema="schema" :record="recordQuery.data.value" :changes="changes"
-          :server-errors="serverErrors" :saving="save.isPending.value" @submit="onSubmit" @row-version="(v) => (uploadedRowVersion = v)"
+          :server-errors="serverErrors" :saving="sending(`edit:${recordId}`)" @submit="onSubmit" @row-version="(v) => (uploadedRowVersion = v)"
         />
       </q-card-section>
     </q-card>

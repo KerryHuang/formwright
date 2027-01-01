@@ -5,6 +5,7 @@ import { computed, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useApprovalPreview, useSubmitApproval } from 'src/application/dynamic/queries/approval-queries';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
+import { recheckRecord } from 'src/application/dynamic/queries/records-queries';
 import type { PickRequirement, SubmitApprovalResult } from 'src/domain/dynamic/approval-types';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
@@ -54,7 +55,7 @@ const loadError = computed(() => (preview.error.value as ApiError | null)?.messa
 
 const close = () => emit('update:modelValue', false);
 const refetchRecord = () => Promise.all([
-  qc.invalidateQueries({ queryKey: ['record', props.recordId] }),
+  recheckRecord(qc, props.recordId),
   qc.invalidateQueries({ queryKey: ['record-approval', props.recordId] }),
 ]);
 
