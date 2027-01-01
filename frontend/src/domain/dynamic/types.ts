@@ -329,6 +329,8 @@ export interface SchemaPlanRun {
   action?: I18nText | null;
   /** 執行前的說明（例：要在哪些群組）。 */
   hint?: I18nText | null;
+  /** 說明文件的網址（伺服器只收 https）。 */
+  guide?: string | null;
   /** 畫面窄時結果明細留著的欄位，其餘收進展開區。 */
   primaryKeys: string[];
   /** 排程現在的狀態：開、關、因內容變更被關掉；計畫沒宣告排程時沒有值。 */

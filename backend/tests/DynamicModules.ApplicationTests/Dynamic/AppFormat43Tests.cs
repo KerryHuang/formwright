@@ -74,6 +74,7 @@ public class AppFormat43Tests : IDisposable
     [InlineData("demand", null)]
     [InlineData("explode", null)]
     [InlineData("recycle", null)]
+    [InlineData("guide", null)]
     [InlineData("supply.1", "date")]
     [InlineData("supply.1", "origin")]
     [InlineData("outputs.0", "structureField")]
@@ -353,6 +354,30 @@ public class AppFormat43Tests : IDisposable
             Print(g => Output(g).Remove("overflow")), Print(g => Output(g).Remove("when")), Print(g => Output(g)["lineSet"]!.AsArray().RemoveAt(3)),
             Print(g => g.Remove("planOutputs")), Print(g => { var o = Output(g).DeepClone(); o["code"] = "more"; g["planOutputs"]!.AsArray().Add(o); }),
         }.Should().NotContain(original).And.OnlyHaveUniqueItems();
+    }
+
+    /// <summary>說明網址由套件提供、畫面直接做成連結：只收 https，其他協定（javascript: 等）與相對路徑一律退回。</summary>
+    [Theory]
+    [InlineData("https://example.com/manual#mrp", true)]
+    [InlineData("http://example.com", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("/manual", false)]
+    [InlineData("", false)]
+    public void Guide_must_be_https(string url, bool ok)
+    {
+        foreach (var app in new[] { "production", "purchase" })
+        {
+            var p = Load(app);
+            p["plans"]![0]!["guide"] = url;
+            Schema(p).Should().Be(ok);
+            (Errors(p).Count == 0).Should().Be(ok);
+        }
+        // 42 以下的補貨計畫帶了一律拒絕
+        var old = Load("purchase");
+        AppSchemaTests.StripFormat43(old);
+        (old["formatVersion"], old["plans"]![0]!["guide"]) = (42, url);
+        Schema(old).Should().BeFalse();
+        Errors(old).Should().Contain(e => e.Contains("guide") && e.Contains("43"));
     }
 
     /// <summary>計畫和夥伴互相引用的東西，啟動時就要對得起來（單一套件的驗證看不到對方）。</summary>

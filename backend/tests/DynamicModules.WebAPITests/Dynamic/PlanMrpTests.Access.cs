@@ -87,6 +87,19 @@ public abstract partial class PlanMrpTests
             (await RejectedAsync(await PostMrpAsync(runner), HttpStatusCode.Forbidden, Forbidden)).Should().NotContain("「報工」的讀取").And.NotContain("「工令」的讀取").And.Contain("「庫存異動」的讀取");
         }
 
+        /// <summary>執行頁拿得到兩條給權限的路與手冊連結（D-119）；沒宣告連結的計畫不給。</summary>
+        [Fact]
+        public async Task TP36_Schema_CarriesTheGuide()   // T-P36、設計 §10.4
+        {
+            await OpenMrpAsync();
+            await GrantAsync(Mrp, await MrpGroupAsync(), ["read", "add"]);
+            await MembersAsync("生管組", Planner);
+            var plan = (await JsonOf(await App.AsUser(Planner).GetAsync($"{Base}/modules/{Mrp}/schema"))).GetProperty("plan");
+            plan.GetProperty("guide").GetString().Should().StartWith("https://").And.Contain("docs/manual.md#");
+            plan.GetProperty("hint").GetProperty("zh-TW").GetString().Should().ContainAll("銷售查詢", "採購主管", "庫存採購", "自建");
+            (await JsonOf(await Admin.GetAsync($"{Base}/modules/{Run}/schema"))).GetProperty("plan").TryGetProperty("guide", out _).Should().BeFalse();
+        }
+
         /// <summary>T-P36 第 5 步：採購與銷售關著時不要求它們的權限，生管加上庫存異動讀取就能執行。</summary>
         [Fact]
         public async Task TP36_ClosedApps_NeedNoPermission()   // T-P36 第 5 步

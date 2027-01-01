@@ -1,4 +1,10 @@
 {
+  "PlanGuideUrl": {
+    "zh-TW": "{0}: 要是 https:// 開頭的網址",
+    "en-US": "{0}: must be a URL starting with https://",
+    "th": "{0}: ต้องเป็น URL ที่ขึ้นต้นด้วย https://",
+    "vi": "{0}: phải là URL bắt đầu bằng https://"
+  },
   "PlanKeyWrongKind": {
     "zh-TW": "{0}: 只能用在 {1}",
     "en-US": "{0}: only allowed with {1}",

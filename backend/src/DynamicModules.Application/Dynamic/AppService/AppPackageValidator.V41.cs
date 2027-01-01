@@ -44,6 +44,8 @@ public static partial class AppPackageValidator
             CheckAllLocales(plan.Name, $"{at}.name", errors, p.FormatVersion);
             if (plan.Action is not null) CheckAllLocales(plan.Action, $"{at}.action", errors, p.FormatVersion);
             if (plan.Hint is not null) CheckAllLocales(plan.Hint, $"{at}.hint", errors, p.FormatVersion);
+            if (plan.Guide is not null && !(Uri.TryCreate(plan.Guide, UriKind.Absolute, out var guide) && guide.Scheme == Uri.UriSchemeHttps))
+                Keyed(errors, refs, MessageText.PlanGuideUrl, $"{at}.guide");
             if (plan.Kind != PlanKinds.Reorder && !(plan.Kind == PlanKinds.Net && p.FormatVersion >= NetPlanFormatVersion))
                 errors.Add($"{at}.kind: 只能是 {PlanKinds.Reorder}{(p.FormatVersion >= NetPlanFormatVersion ? $" 或 {PlanKinds.Net}" : "")}");
             if (plan.Subject?.Module is null || plan.RunLog?.Header is null || plan.RunLog.Columns is null || plan.RunLog.Results is null
