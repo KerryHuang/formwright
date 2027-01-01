@@ -18,6 +18,8 @@ vi.setConfig({ testTimeout: 20_000 });
 beforeEach(async () => { endSessionNotices(); await vi.waitFor(() => expect(notices()).toBe('')); });
 
 const BAD = new HttpFail(500, { message: `不能處理${S}` });
+/** 沒有回應：不知道伺服器存了沒。 */
+const TIMEOUT = { code: 'ETIMEDOUT', message: 'timeout' };
 interface Late {
   name: string; page: Page; act: Step[];
   /** 送出的請求與它讀自哪個查詢。 */
@@ -25,9 +27,11 @@ interface Late {
   /** 成功的回應；沒填是成功時本來就不帶名稱、或不另外通知。 */
   ok?: unknown;
   /** 失敗的回應；預設是帶名稱的 500。null 是不測失敗。 */
-  bad?: HttpFail | null;
+  bad?: HttpFail | typeof TIMEOUT | null;
   /** 這次就是把它刪掉：成功後來源的 404 是正常結果，照常說名稱。 */
   deletes?: true;
+  /** 來源讀不到時的通用句；預設照成功、失敗。逾時是「不確定」，不說成失敗。 */
+  generic?: string;
   /** 失敗時本來就不帶名稱的固定句。 */
   plain?: string;
   /** 怎麼離開；預設換頁。mutate 的回呼跟著頁面卸載，這幾個改成關框；null 是等待中關不掉，只有讀不到才會收掉。 */
@@ -87,6 +91,13 @@ const LATE: Late[] = [
     name: '模組刪除', page: withData(caseOf('模組設計'), { '/modules/m': moduleOf('m', S), '/modules/m/delete-check': { canDelete: true, blockers: [], purge: { records: 0, indexRows: 0, historyRows: 0 } } }),
     act: ['delete-module', async () => { await vi.waitFor(() => expect(find('delete-confirm-input')).not.toBeNull()); await input('delete-confirm-input', 'm'); }, 'delete-submit'], url: 'delete /modules/m', source: '/modules/m', ok: null, deletes: true,
   },
+  { name: '模組存檔逾時', page: withData(caseOf('模組設計'), { '/modules/m': moduleOf('m', S) }), act: [() => component('IconSelect').vm.$emit('update:modelValue', 'home')], url: 'patch /modules/m', source: '/modules/m', bad: TIMEOUT, generic: zhTW.designer.saveUncertain },
+  {
+    name: '積木包開啟', page: withData(caseOf('積木包清單'), { '/apps/packages/mes/preview': { ...(caseOf('積木包清單').data['/apps/packages/mes/preview'] as object) } }), act: ['app-open', 'open-confirm'],
+    url: 'post /apps/packages/mes/open', source: '/apps/packages', leave: null,
+  },
+  { name: '積木包重新開啟（清單）', page: caseOf('積木包清單'), act: ['app-reopen'], url: 'post /apps/erp/reopen', source: '/apps/packages', ok: { warnings: [`${S}的欄位`] }, leave: null },
+  { name: '積木包重新開啟（詳細）', page: caseOf('積木包詳細（已關閉）'), act: ['app-reopen'], url: 'post /apps/crm/reopen', source: '/apps/crm', ok: { warnings: [`${S}的欄位`] }, leave: null },
   { name: '從範本建立', page: withData(caseOf('模組清單'), { '/templates': [template] }), act: ['from-template', 'template-t', 'template-create'], url: 'post /templates/t/instantiate', source: '/templates', ok: { modules: [moduleOf('abc', '範本模組')], warnings: [] } },
   { name: '流程設計存草稿', page: withData(caseOf('流程設計'), { '/approval-flows/po': flowOf('po', S) }), act: [() => component('DesignerToolbar').vm.$emit('save')], url: 'put /approval-flows/po/draft', source: '/approval-flows/po' },
   {
@@ -108,14 +119,14 @@ const LOSSES = [
 ];
 const RESULTS = LATE.flatMap((x) => [
   ...('ok' in x ? [{ ...x, ends: '成功', reply: x.ok, generic: zhTW.common.lateDone, positive: true }] : []),
-  ...(x.bad === null ? [] : [{ ...x, ends: '失敗', reply: x.bad ?? BAD, generic: zhTW.common.lateFailed, positive: false }]),
+  ...(x.bad === null ? [] : [{ ...x, ends: '失敗', reply: x.bad ?? BAD, generic: x.generic ?? zhTW.common.lateFailed, positive: false }]),
 ]);
 
 const leave = (x: Late) => (x.leave ? click(x.leave) : router.push('/elsewhere'));
 
 async function start(x: (typeof RESULTS)[number]) {
   await mountAt(x.page);
-  const late = hold(() => x.reply);
+  const late = hold(() => { if (x.reply === TIMEOUT) throw TIMEOUT; return x.reply; });
   replies[x.url] = late.reply;
   await run(x.act);
   await vi.waitFor(() => expect(calls.some((c) => `${c.method} ${c.url}` === x.url), `沒有送出 ${x.url}；${calls.slice(-3).map((c) => `${c.method} ${c.url}`).join()}；畫面：${text().slice(-400)}`).toBe(true));

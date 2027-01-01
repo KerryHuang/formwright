@@ -330,14 +330,9 @@ async function putModule(save: ModuleSave): Promise<boolean> {
   return true;
 }
 /** 逾時不知道伺服器存了沒：不重送，重抓讓畫面以伺服器為準（名稱打過的字照失敗分支留在欄位上）。 */
-async function reloadAfterTimeout(key: string, left: { name: string } | null, afterReload?: () => void) {
-  const notice = {
-    type: 'warning', message: t('designer.saveUncertain'), multiLine: true,
-    attrs: { 'data-testid': 'module-save-uncertain' },
-  };
-  // 已經離開的那次：說是哪個模組，留到使用者按掉
-  if (left) notifyKept({ ...notice, caption: left.name });
-  else toast({ ...notice, timeout: 10000 });
+async function reloadAfterTimeout(key: string, left: (() => void) | null, afterReload?: () => void) {
+  if (left) left();
+  else toast({ type: 'warning', message: t('designer.saveUncertain'), multiLine: true, attrs: { 'data-testid': 'module-save-uncertain' }, timeout: 10000 });
   await qc.invalidateQueries({ queryKey: ['module', key] });
   if (alive && key === moduleKey.value) afterReload?.();
 }
@@ -359,7 +354,9 @@ function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?:
     const place = await trip.where();
     if (place === 'ended') return;
     const timeout = (e as ApiError).code === 'timeout';
-    if (timeout) void reloadAfterTimeout(save.key, place === 'left' ? label : null, afterTimeoutReload);
+    // 已經離開的那次：說是哪個模組，留到使用者按掉
+    const left = () => trip.notifyLeft('warning', t('designer.saveUncertain'), [label.name], t('designer.saveUncertain'));
+    if (timeout) void reloadAfterTimeout(save.key, place === 'left' ? left : null, afterTimeoutReload);
     if (place === 'here') onError(e);
     else if (!timeout) leftFailed(trip, label, e);
   }).finally(trip.stop);

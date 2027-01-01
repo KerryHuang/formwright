@@ -17,7 +17,7 @@ export interface Trip {
   /** 同 `where`，但只看人有沒有換頁，不管對話框還在不在。 */
   away: () => Promise<SendPlace>;
   /** 離開後的結果：留到使用者按掉，登出或換帳號就不顯示；送出後來源讀不到了就不帶名稱與內容（`useLateNotify`）。 */
-  notifyLeft: (type: 'positive' | 'warning' | 'negative', message: string, lines?: string[]) => void;
+  notifyLeft: (type: 'positive' | 'warning' | 'negative', message: string, lines?: string[], generic?: string) => void;
   stop: () => void;
 }
 
@@ -29,8 +29,8 @@ export function useLeaveNotify(sources: () => QueryKey[] = () => []) {
   const sameSession = useSameSession();
   const $q = useQuasar();
   const { t } = useI18n();
-  const tell = (notify: ReturnType<typeof late>): Trip['notifyLeft'] => (type, message, lines = []) =>
-    notify({ type, message, caption: lines.join('\n') || undefined, classes: 'notify-lines', multiLine: lines.length > 0 });
+  const tell = (notify: ReturnType<typeof late>): Trip['notifyLeft'] => (type, message, lines = [], generic) =>
+    notify({ type, message, caption: lines.join('\n') || undefined, classes: 'notify-lines', multiLine: lines.length > 0 }, generic);
   return {
     /**
      * 每次送出前呼叫一次。之後每個 await 完、要碰畫面或發通知前都要再問 `where()`；用完要 `stop()`。

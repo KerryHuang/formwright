@@ -1410,7 +1410,7 @@ describe('ModuleEditorPage', () => {
       slow.reject(timedOut);
       await flushPromises();
       expect(notify).toHaveBeenCalledTimes(1);
-      expect(notify).toHaveBeenCalledWith(expect.objectContaining(uncertain));
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: zhTW.designer.saveUncertain, caption: '模組', timeout: 0 }));
     });
   });
 

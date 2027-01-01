@@ -20,13 +20,11 @@ import { useDialogScope, useLockedWhenDenied, useSentFrom } from 'src/components
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { AppInfo, AppPackageSummary, ApprovalSubstitution, GroupMap, GroupSuggestion, MasterNotApplied, OpenAppBody, OpenPreview } from 'src/services/api/dynamic-api';
 import { isForbidden } from 'src/services/api/http';
-import { useSessionNotify } from 'src/stores/session-notices';
 import { joinList } from 'src/i18n/translate';
 
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
-const notifyKept = useSessionNotify();
-const { canWrite, canDeleteApp, canUpgrade, fail, reopen } = useAppActions();
+const { canWrite, canDeleteApp, canUpgrade, fail, send, reopen } = useAppActions();
 const packages = useAppPackages();
 const apps = useApps();
 const importPackage = useImportAppPackage();
@@ -60,12 +58,14 @@ async function onFile(ev: Event) {
     $q.notify({ type: 'negative', message: tooBig });
     return;
   }
-  importPackage.mutate(await file.text(), {
+  const content = await file.text();
+  const sent = send();
+  importPackage.mutate(content, {
     onSuccess: (r) => {
       $q.notify({ type: 'positive', message: t(r.merged ? 'apps.merged' : 'apps.imported') });
-      (r.warnings ?? []).forEach((w) => notifyKept({ type: 'warning', message: w }));
+      sent.warn(r);
     },
-    onError: (e) => fail(e, t('apps.importFailed')),
+    onError: (e) => sent.fail(e, t('apps.importFailed')),
   });
 }
 
@@ -151,6 +151,7 @@ function confirmOpen() {
   const p = opening.value;
   if (!p || groupsDenied.value) return;
   const here = sentOpen();
+  const sent = send();
   openApp.mutate({ id: p.id, body: openBody.value }, {
     onSuccess: (r) => {
       const [substitutions, notApplied] = [r.approvalSubstitutions ?? [], r.masterNotApplied ?? []];
@@ -158,7 +159,7 @@ function confirmOpen() {
       if (here()) opening.value = null;
       $q.notify({ type: 'positive', message: t('apps.opened') });
     },
-    onError: (e) => fail(e, t('apps.openFailed')),
+    onError: (e) => sent.fail(e, t('apps.openFailed')),
   });
 }
 
