@@ -61,6 +61,9 @@ public sealed class VisibleRecord
     public long Id { get; }
     public long ModuleId { get; }
 
+    /// <summary>這次讀到的版本：確認和另一次讀取是不是同一個內容（查表提示）；不是欄位值。</summary>
+    internal string Version => SourceRow.RowVersion;
+
     /// <summary>已刪除；只有明說要含已刪除的讀取（<see cref="IModuleView.ByIdsWithDeletedAsync"/>）才會是 true。</summary>
     public bool Deleted { get; }
 

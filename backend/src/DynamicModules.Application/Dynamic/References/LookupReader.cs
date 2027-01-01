@@ -40,10 +40,12 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         // 沒有查表條件的列（任一來源空白）：取基準值（計畫 P-05）
         if (Conditions(lookup, row, header, selfId) is not { } conditions)
             return lookup.Baseline?.Value is { } fallback ? new LookupHit(fallback, null) : null;
-        if (lookup.Baseline is { Value: { } baseValue, OnFieldId: { } on }
-            && LookupMatch.KeyOf(row.GetValueOrDefault(KeyOfField(on))) is { } chosen
-            && chosen == LookupMatch.KeyOf(await BaselineValueAsync(lookup, row, ct)))
-            return new LookupHit(baseValue, null);
+        LookupSource? baseline = null;
+        if (lookup.Baseline is { Value: { } baseValue, OnFieldId: { } on } && LookupMatch.KeyOf(row.GetValueOrDefault(KeyOfField(on))) is { } chosen)
+        {
+            (var compared, baseline) = await BaselineAsync(lookup, row, ct);
+            if (chosen == LookupMatch.KeyOf(compared)) return new LookupHit(baseValue, null, null, baseline);
+        }
 
         DateOnly? onOrBefore = null;
         if (lookup.Date is { } date)
@@ -63,13 +65,15 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
             && lookup.Match.Select(m => m.FieldId).Concat(lookup.Date is { } dd ? [dd.FieldId] : []).Any(id => Find(source, id) is not { } f || !perms!.CanSee(f)))
             return null;
 
-        var rows = (await RowsAsync(source, conditions, ct, access?.Rows ?? RecordScope.All))
+        var found = await RowsAsync(source, conditions, ct, access?.Rows ?? RecordScope.All);
+        var versions = found.ToDictionary(r => r.Record.Id, r => r.Record.RowVersion);
+        var rows = found
             .Select(r => new LookupRow(r.Record.Id,
                 lookup.Date is { } d ? DateOf(r.Values.GetValueOrDefault(KeyOfField(d.FieldId))) : null,
                 r.Record.ModifiedTime ?? r.Record.CreatedTime,
                 lookup.ValueIsSelf ? JsonSerializer.SerializeToElement(r.Record.Id) : r.Values.GetValueOrDefault(KeyOfField(valueId))))
             .ToList();
-        return LookupMatch.Pick(rows, onOrBefore).Row is { } hit ? new LookupHit(hit.Value, hit.Date, hit.Id) : null;
+        return LookupMatch.Pick(rows, onOrBefore).Row is { } hit ? new LookupHit(hit.Value, hit.Date, new LookupSource(hit.Id, versions[hit.Id]), baseline) : null;
     }
 
     /// <summary>查表列欄位 Id → 要等於的值；任一本模組（表頭、本筆）來源空白回 null。</summary>
@@ -92,23 +96,28 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
     }
 
     /// <summary>基準值：有 RefFieldId 時讀它指向的記錄，否則是本模組欄位這次的值。</summary>
-    public async Task<JsonElement?> BaselineValueAsync(LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row, CancellationToken ct)
+    public async Task<JsonElement?> BaselineValueAsync(LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row, CancellationToken ct) =>
+        (await BaselineAsync(lookup, row, ct)).Value;
+
+    /// <summary>同上，另帶讀的是哪一筆的哪個版本；值在本列上或參照空白時沒有，有參照卻讀不到時是 <see cref="LookupSource.Unread"/>。</summary>
+    private async Task<(JsonElement? Value, LookupSource? Source)> BaselineAsync(
+        LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row, CancellationToken ct)
     {
-        if (lookup.Baseline is not { } baseline) return null;
-        if (baseline.RefFieldId is not { } refId) return row.GetValueOrDefault(KeyOfField(baseline.FieldId));
-        if (!long.TryParse(LookupMatch.KeyOf(row.GetValueOrDefault(KeyOfField(refId))), NumberStyles.None, CultureInfo.InvariantCulture, out var recordId))
-            return null;
+        if (lookup.Baseline is not { } baseline) return default;
+        if (baseline.RefFieldId is not { } refId) return (row.GetValueOrDefault(KeyOfField(baseline.FieldId)), null);
+        if (LookupMatch.KeyOf(row.GetValueOrDefault(KeyOfField(refId))) is not { } refKey) return default;
+        if (!long.TryParse(refKey, NumberStyles.None, CultureInfo.InvariantCulture, out var recordId)) return (null, LookupSource.Unread(0));
         var record = await records.GetAsync(recordId, ct);
         if (record is null || record.DeleteFlag || await ModuleAsync(record.ModuleId, ct) is not { } target
-            || Find(target, baseline.FieldId) is not { } field) return null;
+            || Find(target, baseline.FieldId) is not { } field) return (null, LookupSource.Unread(recordId));
         if (!lookup.AsSystem)
         {
             // 照讀者權限時，值只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來定位所屬模組
             if (await ReadAccessAsync(target, ct) is not { } access || !access.Perms.CanSee(field)
-                || await records.ReadInScopeAsync(access.Rows, record, ct) is not { } seen) return null;
+                || await records.ReadInScopeAsync(access.Rows, record, ct) is not { } seen) return (null, LookupSource.Unread(recordId));
             record = seen;
         }
-        return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(field.Key);
+        return (RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(field.Key), new LookupSource(record.Id, record.RowVersion));
     }
 
     public async Task<Module?> ModuleAsync(long moduleId, CancellationToken ct)
@@ -151,5 +160,17 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
             ? date : null;
 }
 
-/// <summary>查表結果：值、那一列的日期（沒有 date 條件或取基準值時是 null）與那一列的 id（取基準值時是 null；要對外說明時用來判斷讀者看不看得到）。</summary>
-public sealed record LookupHit(JsonElement? Value, DateOnly? Date, long? RowId = null);
+/// <summary>查表讀到的是哪一筆的哪個版本。要對外說明時，讀者以自己的範圍重讀同一筆，版本相同才算看到同一個內容。</summary>
+public sealed record LookupSource(long RecordId, string Version)
+{
+    /// <summary>有指到記錄但讀不到：沒有版本對得上，不能拿來說明。</summary>
+    public static LookupSource Unread(long recordId) => new(recordId, "");
+
+    public bool Matches(Common.Visibility.VisibleRecord? seen) => Version.Length > 0 && seen?.Id == RecordId && seen.Version == Version;
+}
+
+/// <summary>
+/// 查表結果：值、那一列的日期（沒有 date 條件或取基準值時是 null）、查到的那一列（取基準值時是 null），
+/// 與基準比較讀到的目標記錄（沒有比較、或基準在本列上時是 null；比較結果不相等也帶，走到查表本身就是比較的結果）。
+/// </summary>
+public sealed record LookupHit(JsonElement? Value, DateOnly? Date, LookupSource? Row = null, LookupSource? Baseline = null);

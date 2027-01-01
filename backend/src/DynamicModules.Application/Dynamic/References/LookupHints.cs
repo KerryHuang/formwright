@@ -20,7 +20,9 @@ public sealed record RecordHint(string Field, string Kind, IReadOnlyDictionary<s
 /// <summary>
 /// 查表預設的提示：讀時以記錄目前的值重新查一次表（同預設鏈的查表項，照它的 asSystem 與讀者的權限），只提示、不擋存檔。
 /// 只看表頭（本模組）欄位；欄位本身、查表條件的來源欄位或日期欄位讀者看不到時不提示（不從提示反推看不到的值）。
-/// 提示會說出來源表的日期與查到的值，所以來源表的比對、日期與取值欄位、查到的那一列也都要讀者看得到；以系統身分查的一樣，取值本身不受影響。
+/// 提示會說出來源表的日期與查到的值，所以來源表的比對、日期與取值欄位、查到的那一列也都要讀者看得到；以系統身分查的一樣，取值本身不受影響：
+/// 系統查表只用來定位來源列，讀者以自己的範圍重讀同一列、版本相同才提示，不一致就不提示，也不改挑另一筆。
+/// 基準比較（相等取基準值、不相等才查表）用到的本列欄位、參照與目標欄位同樣都要看得到：出不出提示、提示哪個值，都會透露比較的結果。
 /// 門檻是模組層政策 lookup.deviationWarnPercent、lookup.staleWarnDays（0＝不提示）。
 /// 取記錄本身的查表（value "$id"，s4p2 C-01 擴充）不提示：值是記錄 Id，不能算偏離；查到的日期是版本的生效日，早於單據日期是常態、不算過期。
 /// </summary>
@@ -41,7 +43,9 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies, IRecordGa
             if (!await SourceTableVisibleAsync(lookup, ct)) continue;
             if (await lookups.HitAsync(module, field, lookup, values, null, null, ct) is not { Value: { ValueKind: JsonValueKind.Number } found } hit)
                 continue;
-            if (lookup.AsSystem && hit.RowId is { } rowId && await gate.FindAnyAsync(rowId, ct) is null) continue;   // 照讀者權限查的已經套過範圍
+            // 照讀者權限查的，查到的那一列已經套過範圍，值也取自那次查詢
+            if (lookup.AsSystem && hit.Row is { } row && !row.Matches(await gate.FindAnyAsync(row.RecordId, ct))) continue;
+            if (hit.Baseline is { } compared && !await BaselineVisibleAsync(lookup.Baseline!, compared, fields, ct)) continue;
             if (hit.Date is { } on)
             {
                 hints.Add(new RecordHint(field.Key, AsOf, new Dictionary<string, object> { ["date"] = Text(on) }));
@@ -72,12 +76,19 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies, IRecordGa
         return used.All(id => fields.TryGetValue(id, out var f) && perms.CanSee(f));
     }
 
-    /// <summary>查表條件的本模組來源欄位與日期欄位，讀者都要看得到；有表頭來源（明細列）時不提示。</summary>
+    /// <summary>基準比較讀到的那一筆與它的比較欄位，讀者以參照的判準讀得到，而且和比較時是同一個版本。</summary>
+    private async Task<bool> BaselineVisibleAsync(LookupBaseline baseline, LookupSource compared, List<Field> fields, CancellationToken ct) =>
+        fields.FirstOrDefault(f => f.Id == baseline.RefFieldId) is { } reference
+        && await gate.FindReferencedAsync(reference, compared.RecordId, ct) is { } seen && compared.Matches(seen)
+        && seen.View.Module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == baseline.FieldId) is { } field && seen.CanSee(field);
+
+    /// <summary>查表條件、日期與基準比較的本模組來源欄位，讀者都要看得到；有表頭來源（明細列）時不提示。</summary>
     private static bool SourcesVisible(LookupConfig lookup, List<Field> fields, EffectivePermissions reader)
     {
         if (lookup.Date is { Parent: true } || lookup.Match.Any(m => m.EqParent)) return false;
         var ids = lookup.Match.Where(m => m.EqFieldId is not null).Select(m => m.EqFieldId!.Value);
         if (lookup.Date is { } d) ids = ids.Append(d.OnOrBeforeFieldId);
+        if (lookup.Baseline is { Value: not null } b) ids = ids.Concat(new[] { b.OnFieldId, b.RefFieldId ?? b.FieldId }.OfType<long>());
         return ids.All(id => fields.FirstOrDefault(f => f.Id == id) is { } f && reader.CanSee(f));
     }
 
@@ -92,7 +103,7 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies, IRecordGa
             if (fields.FirstOrDefault(f => f.Id == id) is not { Type: FieldType.Reference } source) continue;
             if (LookupMatch.KeyOf(values.GetValueOrDefault(source.Key)) is not { } key) continue;
             if (!long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var refId)) return false;
-            if (await gate.FindAnyAsync(refId, ct) is null) return false;
+            if (await gate.FindReferencedAsync(source, refId, ct) is null) return false;
         }
         return true;
     }

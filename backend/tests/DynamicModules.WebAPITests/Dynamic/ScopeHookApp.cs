@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Domain.Repositories.Dynamic;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -31,12 +32,16 @@ public sealed class ScopeHookApp : TestApp
     /// </summary>
     public IServiceProvider? RequestServices { get; private set; }
 
+    /// <summary>給了清單就記下對讀者關卡的每次呼叫（方法名稱、參數）：驗「成功時不為訊息多查」「一批標題只問一次」。</summary>
+    public List<(string Method, object?[] Args)>? GateCalls { get; set; }
+
     public ScopeHookApp()
     {
         ExtraServices = s =>
         {
             Wrap<IRecordRepository, ScopeHookRecords>(s);
             Wrap<ITaskRepository, ScopeHookTasks>(s);   // 任務列的記錄 stub（#539）
+            Wrap<IRecordGate, ScopeHookGate>(s);   // 只用來記呼叫（GateCalls）
             Wrap<IDynamicAccessGuard, ScopeHookGuard>(s);   // 授權之後、下一次授權之前（vg1 U4）：掛鉤的 Id 是模組 Id
         };
     }
@@ -60,6 +65,15 @@ public sealed class ScopeHookApp : TestApp
     public class ScopeHookTasks : ScopeHookProxy;
 
     public class ScopeHookGuard : ScopeHookProxy;
+
+    public class ScopeHookGate : ScopeHookProxy
+    {
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            App.GateCalls?.Add((method!.Name, args!));
+            return base.Invoke(method, args);
+        }
+    }
 
     public class ScopeHookProxy : System.Reflection.DispatchProxy
     {
@@ -109,6 +123,7 @@ public sealed class ScopeHookApp : TestApp
             {
                 Domain.Entities.Dynamic.Record r => r.Id == id,
                 IEnumerable<Domain.Entities.Dynamic.Record> rows => rows.Any(r => r.Id == id),
+                IEnumerable<RecordLocation> places => places.Any(l => l.Id == id),   // 一批 id 的定位（vg1 U4）
                 IEnumerable<RecordStub> stubs => stubs.Any(s => s.Id == id),
                 IEnumerable<RecordValues> values => values.Any(v => v.Id == id),   // 全量取值（期間鎖定筆數，#539 修正第一輪）
                 IEnumerable<RecordWithPending> pending => pending.Any(v => v.Id == id),   // 帶出進行中簽核的帶範圍查詢（#539 修正第二輪）

@@ -16,7 +16,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public class LookupHintTests : IDisposable
 {
     private const string Apps = Base + "/apps";
-    private readonly TestApp _app = new();
+    private readonly ScopeHookApp _app = new();
     private readonly HttpClient _admin;
 
     public LookupHintTests() => _admin = _app.AsUser();
@@ -33,10 +33,17 @@ public class LookupHintTests : IDisposable
                 { "code": "ccy", "type": "text", "label": { "zh-TW": "ccy" }, "config": { "required": true } },
                 { "code": "day", "type": "date", "label": { "zh-TW": "day" }, "config": { "required": true } },
                 { "code": "value", "type": "decimal", "label": { "zh-TW": "value" }, "config": { "scale": 4 } } ] } ] },
+            { "code": "plan", "key": "ht-plan", "name": { "zh-TW": "方案" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "name" }, "config": { "required": true } },
+                { "code": "base", "type": "text", "label": { "zh-TW": "base" }, "config": {} } ] } ] },
             { "code": "quote", "key": "ht-quote", "name": { "zh-TW": "報價" }, "kind": "standalone", "titleField": "ccy",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "ccy", "type": "text", "label": { "zh-TW": "ccy" }, "config": { "required": true } },
                 { "code": "qday", "type": "date", "label": { "zh-TW": "qday" }, "config": {} },
+                { "code": "pick", "type": "text", "label": { "zh-TW": "pick" }, "config": {} },
+                { "code": "own", "type": "text", "label": { "zh-TW": "own" }, "config": {} },
+                { "code": "plan", "type": "reference", "label": { "zh-TW": "plan" }, "config": { "refTarget": { "kind": "module", "key": "plan" } } },
                 { "code": "fx", "type": "decimal", "label": { "zh-TW": "fx" },
                   "config": { "scale": 4, "required": true,
                     "defaultChain": [ { "lookup": { "module": "rate",
@@ -207,6 +214,142 @@ public class LookupHintTests : IDisposable
                 Hints(record).Select(h => h.Kind).Should().BeEquivalentTo(hinted ? kinds : []);
             Hints(await JsonOf(await _admin.GetAsync(url))).Select(h => h.Kind).Should().BeEquivalentTo(kinds, "看得到的人照舊");
         }
+    }
+
+    private void Lookup(Func<Domain.ValueObjects.LookupConfig, Domain.ValueObjects.LookupConfig> change) => VisibilityTestKit.Db(_app, db =>
+    {
+        var id = long.Parse(_keys["fx"][2..]);
+        var fx = db.Set<DynamicModules.Domain.Entities.Dynamic.Field>().Single(f => f.Id == id);
+        fx.Config = fx.Config with { DefaultChain = [fx.Config.DefaultChain![0] with { Lookup = change(fx.Config.DefaultChain[0].Lookup!) }] };
+    });
+
+    private static long FieldId(string key) => long.Parse(key[2..]);
+
+    /// <summary>目前匯率表那一天的列。</summary>
+    private async Task<long> RateOn(string day)
+    {
+        var key = (await Keys("ht-rate"))["day"];
+        long id = 0;
+        VisibilityTestKit.Db(_app, db => id = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsEnumerable().Single(r => r.ValuesJson.Contains(key) && r.ValuesJson.Contains(day)).Id);
+        return id;
+    }
+
+    /// <summary>模擬另一筆交易改了這一列：主體、值與版本一起變。</summary>
+    private void Change(long id, string owner, string key, object value, string? key2 = null, object? value2 = null) => VisibilityTestKit.Db(_app, db =>
+    {
+        var row = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == id);
+        var values = JsonSerializer.Deserialize<Dictionary<string, object?>>(row.ValuesJson)!;
+        values[key] = value;
+        if (key2 is not null) values[key2] = value2;
+        (row.OwnerUserId, row.ValuesJson, row.RowVersion) = (owner, JsonSerializer.Serialize(values), Guid.NewGuid().ToString("N"));
+    });
+
+    /// <summary>
+    /// 系統查表定位到範圍外的那一列，提示前它改了主體與值：那次讀到的日期與值不是讀者看得到的版本，這次不提示；下一次讀照新的內容提示。
+    /// 範圍外的列被查到時，也不改用另一筆看得到的列湊出提示。
+    /// </summary>
+    [Fact]
+    public async Task U4R3_Hints_use_the_same_version_of_the_row_the_reader_sees()
+    {
+        await Open();
+        foreach (var module in new[] { "ht-quote", "ht-rate" }) _app.GrantBusinessGroups(module);
+        Lookup(l => l with { AsSystem = true });
+        foreach (var group in new[] { "sales", "inv-viewer" }) VisibilityTestKit.OwnOnly(_app, "ht-rate", group);
+        var (older, hit) = (await RateOn("2026-12-01"), await RateOn("2026-12-04"));
+        VisibilityTestKit.OwnedBy(_app, "sales01", older);
+        var created = await Create("2026-12-20", 35m);
+        var url = $"{Base}/records/{created.GetProperty("id").GetInt64()}";
+        var sales = _app.AsUser("sales01");
+        Hints(await JsonOf(await sales.GetAsync(url))).Should().BeEmpty("查到的是範圍外的那一列，不改挑看得到的 12-01");
+
+        var rate = await Keys("ht-rate");
+        _app.HookMethods = [nameof(DynamicModules.Domain.Repositories.Dynamic.IRecordRepository.ListWhereValuesInAsync)];
+        _app.AfterScopeCheck = (hit, () => Change(hit, "sales01", rate["value"], 20m, rate["day"], "2026-12-05"));
+        Hints(await JsonOf(await sales.GetAsync(url))).Should().BeEmpty("查到的版本讀者從來看不到");
+        _app.AfterScopeCheck.Should().BeNull("掛鉤要在查表時觸發");
+
+        var next = Hints(await JsonOf(await sales.GetAsync(url)));
+        next.Single(h => h.Kind == "asOf").Params.GetProperty("date").GetString().Should().Be("2026-12-05");
+        next.Single(h => h.Kind == "deviation").Params.GetProperty("expected").GetDecimal().Should().Be(20m);
+    }
+
+    /// <summary>基準比較的情境：挑的 pick 等於基準（本列的 own，或方案 plan 的 base）時用基準值 30，不等時查匯率表。</summary>
+    private async Task<(string Url, long Plan, Dictionary<string, string> PlanKeys)> BaselineAsync(bool byRef, bool same, bool asSystem)
+    {
+        await Open();
+        var plan = await Keys("ht-plan");
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/ht-plan/records", new { values = new Dictionary<string, object?> { [plan["name"]] = "方案甲", [plan["base"]] = "A" } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var planId = (await JsonOf(res)).GetProperty("id").GetInt64();
+        Lookup(l => l with
+        {
+            AsSystem = asSystem,
+            Baseline = new Domain.ValueObjects.LookupBaseline(byRef ? FieldId(_keys["plan"]) : null, FieldId(byRef ? plan["base"] : _keys["own"]),
+                JsonSerializer.SerializeToElement(30m), FieldId(_keys["pick"]))
+        });
+        var saved = await _admin.PostAsJsonAsync($"{Base}/modules/ht-quote/records", new
+        {
+            values = new Dictionary<string, object?>
+            {
+                [_keys["ccy"]] = "USD", [_keys["qday"]] = "2026-12-20", [_keys["fx"]] = 35m, [_keys["pick"]] = same ? "A" : "B", [_keys["own"]] = "A", [_keys["plan"]] = planId
+            }
+        });
+        saved.StatusCode.Should().Be(HttpStatusCode.Created, await saved.Content.ReadAsStringAsync());
+        return ($"{Base}/records/{(await JsonOf(saved)).GetProperty("id").GetInt64()}", planId, plan);
+    }
+
+    public static TheoryData<bool, bool, bool, string> BaselineCases()
+    {
+        var data = new TheoryData<bool, bool, bool, string>();
+        foreach (var asSystem in new[] { true, false })
+            foreach (var same in new[] { true, false })
+            {
+                foreach (var hide in new[] { "none", "pick", "own" }) data.Add(asSystem, false, same, hide);
+                foreach (var hide in new[] { "none", "pick", "plan", "base", "scope", "module", "gone" }) data.Add(asSystem, true, same, hide);
+            }
+        return data;
+    }
+
+    /// <summary>
+    /// 有沒有提示、提示哪個數字會透露基準比較的結果：比較用到的本列欄位、參照欄位、目標記錄與目標欄位都看得到才提示，相等與不相等都一樣。
+    /// 目標已刪除時無從判斷，也不提示。存著的值不變。
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(BaselineCases))]
+    public async Task U4R3_Hints_need_every_field_of_the_baseline_visible(bool asSystem, bool byRef, bool same, string hide)
+    {
+        var (url, planId, plan) = await BaselineAsync(byRef, same, asSystem);
+        foreach (var module in new[] { "ht-quote", "ht-rate" }) _app.GrantBusinessGroups(module);
+        if (hide != "module") _app.GrantBusinessGroups("ht-plan");
+        string[] kinds = same ? ["deviation"] : ["asOf", "stale", "deviation"];
+        var key = hide switch { "pick" or "own" or "plan" => _keys[hide], "base" => plan["base"], _ => null };
+        if (key is not null) VisibilityTestKit.HideField(_app, FieldId(key), "sales");
+        if (hide == "scope")
+            foreach (var group in new[] { "sales", "inv-viewer" }) VisibilityTestKit.OwnOnly(_app, "ht-plan", group);
+        if (hide == "gone") VisibilityTestKit.Db(_app, db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == planId).DeleteFlag = true);
+
+        var read = await JsonOf(await _app.AsUser("sales01").GetAsync(url));
+        read.GetProperty("values").GetProperty(_keys["fx"]).GetDecimal().Should().Be(35m);
+        Hints(read).Select(h => h.Kind).Should().BeEquivalentTo(hide == "none" ? kinds : []);
+        if (hide == "gone") return;
+        var full = Hints(await JsonOf(await _admin.GetAsync(url)));
+        full.Select(h => h.Kind).Should().BeEquivalentTo(kinds, "看得到的人照舊");
+        full.Single(h => h.Kind == "deviation").Params.GetProperty("expected").GetDecimal().Should().Be(same ? 30m : 31.8m);
+    }
+
+    /// <summary>基準比較讀到目標之後，目標才改成讀者看得到：那次比較用的是看不到的版本，不提示；下一次照新的內容。</summary>
+    [Fact]
+    public async Task U4R3_Hints_compare_the_baseline_with_the_version_the_reader_sees()
+    {
+        var (url, planId, plan) = await BaselineAsync(byRef: true, same: true, asSystem: true);
+        foreach (var module in new[] { "ht-quote", "ht-rate", "ht-plan" }) _app.GrantBusinessGroups(module);
+        foreach (var group in new[] { "sales", "inv-viewer" }) VisibilityTestKit.OwnOnly(_app, "ht-plan", group);
+        var sales = _app.AsUser("sales01");
+        _app.HookMethods = [nameof(DynamicModules.Domain.Repositories.Dynamic.IRecordRepository.GetAsync)];
+        _app.AfterScopeCheck = (planId, () => Change(planId, "sales01", plan["base"], "C"));
+        Hints(await JsonOf(await sales.GetAsync(url))).Should().BeEmpty();
+        _app.AfterScopeCheck.Should().BeNull("掛鉤要在讀基準目標時觸發");
+        Hints(await JsonOf(await sales.GetAsync(url))).Select(h => h.Kind).Should().BeEquivalentTo("asOf", "stale", "deviation");
     }
 
     [Fact]
