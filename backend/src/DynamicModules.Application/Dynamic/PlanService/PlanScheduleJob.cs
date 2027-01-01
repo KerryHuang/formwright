@@ -32,13 +32,14 @@ public sealed class PlanScheduleJob(IServiceScopeFactory scopes, IDatabaseErrors
         var now = services.GetRequiredService<IBusinessTime>().Now;
         var due = new PlanDue(DateOnly.FromDateTime(now), TimeOnly.FromDateTime(now));
         var declared = (await services.GetRequiredService<PlanCatalog>().DeclaredAsync(ct)).Where(p => p.App.Status == AppStatus.Open).ToDictionary(p => p.Key, StringComparer.Ordinal);
+        var all = await services.GetRequiredService<IAppRepository>().ListAsync(ct);
         var (ran, failed) = (0, 0);
         foreach (var setting in (await services.GetRequiredService<IPlanRepository>().ListSettingsAsync(ct)).Where(s => s.Active).OrderBy(s => s.PlanKey, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             if (!declared.TryGetValue(setting.PlanKey, out var plan) || setting.RunAsUserId is not { } runAs) continue;
             if (!due.IsDue(setting, plan.Decl)) continue;
-            if (PlanFingerprint.Of(plan.Decl) != setting.Fingerprint)
+            if (PlanFingerprint.Of(plan.App, plan.Decl, all) != setting.Fingerprint)
             {
                 if (!await CloseAsync(context, setting.PlanKey, plan.App.Id, ct)) { ran++; failed++; }
                 continue;
@@ -127,7 +128,7 @@ public static class PlanFailureReason
     private static readonly HashSet<string> Allowed =
     [
         MessageText.PlanForbidden, MessageText.PlanUnavailable, MessageText.PlanIndexIncomplete, MessageText.PlanAmountOverflow, MessageText.PlanSourceOutdated,
-        MessageText.PlanRunAsInactive, MessageText.PlanTooManyWrites,
+        MessageText.PlanRunAsInactive, MessageText.PlanTooManyWrites, MessageText.PlanPartnerOutdated,
     ];
 
     public static MessageRef Of(ServiceResult result) =>
@@ -161,7 +162,7 @@ public sealed class PlanScheduleHandlers(
     public async Task<ServiceResult> Handle(ClosePlanScheduleRequest request, CancellationToken ct)
     {
         if (await LostAsync(request.Fence, ct) is { } lost) return lost;
-        if ((await apps.ListAsync(ct)).FirstOrDefault(a => a.Id == request.AppId) is { } app) await installer.CloseChangedAsync(app, ct);
+        await installer.CloseChangedAsync(request.AppId, ct);
         return ServiceResult.Success();
     }
 
@@ -173,7 +174,7 @@ public sealed class PlanScheduleHandlers(
         var found = (await catalog.DeclaredAsync(ct)).FirstOrDefault(p => p.Key == run.PlanKey);
         if (found.Decl is not { } decl || found.App.Status != AppStatus.Open || await plans.GetSettingAsync(run.PlanKey, ct) is not { } setting
             || !run.Due.IsDue(setting, decl) || setting.RunAsUserId != run.RunAsUserId
-            || setting.Fingerprint != run.Fingerprint || PlanFingerprint.Of(decl) != run.Fingerprint) return ServiceResult.Success();
+            || setting.Fingerprint != run.Fingerprint || PlanFingerprint.Of(found.App, decl, await apps.ListAsync(ct)) != run.Fingerprint) return ServiceResult.Success();
         // 停用的帳號明確檢查，不靠權限算出來剛好是空的
         if (await accounts.GetAsync(run.RunAsUserId, ct) is not { IsActive: true })
             return ServiceResult.Conflict(MessageRef.Of(MessageText.PlanRunAsInactive, await NameAsync(run.RunAsUserId, ct)), MessageText.PlanRunAsInactive);

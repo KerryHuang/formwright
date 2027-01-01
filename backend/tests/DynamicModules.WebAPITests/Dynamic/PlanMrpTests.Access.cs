@@ -175,7 +175,8 @@ public abstract partial class PlanMrpTests
             var seen = await ReadMrpAsync(run.Id, c);
             seen.Rows[leg].Should().BeEquivalentTo(new
             {
-                Demand = (decimal?)null, OnHand = (decimal?)null, OpenPo = (decimal?)null, OpenPr = (decimal?)null, Total = (decimal?)null, Qty = 5m, UnitQty = 5m, Outcome = Suggested, Doc = NoAccess,
+                Demand = (decimal?)null, OnHand = (decimal?)null, OpenPo = (decimal?)null, OpenPr = (decimal?)null, Total = (decimal?)null, Net = (decimal?)null,
+                Qty = 5m, UnitQty = 5m, Outcome = Suggested, Doc = NoAccess,
             });
             seen.Rows[top].Doc.Should().StartWith("WO", "工令讀得到");
 
@@ -188,6 +189,62 @@ public abstract partial class PlanMrpTests
             await MembersAsync("請購人員", Planner);
             await MrpGroupAsync();
             (await ReadMrpAsync(run.Id, c)).Rows[leg].Should().BeEquivalentTo(run.Rows[leg]);
+        }
+
+        /// <summary>
+        /// U-34：淨需求＝總需求－供給合計，讀不完整任一邊的人都不能看，不然另一邊加減就得出來。沒有建議的列（例：供應方式未設定）沒有建議數量可看，
+        /// 淨需求是唯一露出缺量的地方。列表、單筆、匯出、列印、歷程、MCP、報表都一樣，原本看得到、來源權限被撤掉的人重看舊紀錄也一樣。
+        /// </summary>
+        [Theory]
+        [InlineData("需求")]
+        [InlineData("供給")]
+        public async Task TP60_Net_HiddenWithDemandOrSupply_Everywhere(string side)   // T-P60、U-34、D-110
+        {
+            const string reader = "sales03";
+            await OpenMrpAsync();
+            var unset = await ItemAsync("供應方式未填", null, supply: null, opening: 1234);
+            await OrderAsync((unset, 4321, "2027-01-15"));
+            var run = await MrpAsync();
+            run.Rows[unset].Should().BeEquivalentTo(new { Demand = 4321m, Total = 1234m, Net = 3087m, Qty = (decimal?)null });
+
+            var labels = await KeysAsync(MrpLine);
+            string P(string label) => "{{" + labels[label] + "}}";
+            await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{Mrp}/print-templates", new
+            {
+                key = "t-run", name = new Dictionary<string, string> { ["zh-TW"] = "測試" }, active = true,
+                body = "<table><tbody>{{#each " + MrpLine + "}}" + $"<tr><td>[{P("總需求")}]</td><td>[{P("供給合計")}]</td><td>[{P("淨需求")}]</td></tr>" + "{{/each}}</tbody></table>",
+            }));
+            var group = await GroupAsync("只看 MRP 結果", reader);
+            await GrantAsync(Mrp, group, ["read", "printExport"]);
+            foreach (var source in new[] { R.Order, Pr, Po, "inv-move", Wo, "prod-report" }) await GrantAsync(source, group, ["read"]);
+            async Task<string> ReportAsync()
+            {
+                object Ref(string label) => new { source = "child", fieldId = FieldId(labels[label]), viaFieldId = (long?)null };
+                var c = App.AsUser(reader);
+                var body = new Dictionary<string, object?>
+                {
+                    ["version"] = 1, ["mainModuleKey"] = Mrp, ["child"] = new { moduleKey = MrpLine, linkFieldId = FieldId(labels["MRP 執行"]) }, ["columns"] = new[] { Ref("總需求"), Ref("供給合計"), Ref("淨需求") },
+                    ["groups"] = Array.Empty<object>(), ["measures"] = Array.Empty<object>(), ["filters"] = Array.Empty<object>(), ["primaryDateField"] = null, ["dateRange"] = null,
+                    ["sort"] = Array.Empty<object>(), ["viz"] = "table",
+                };
+                return R.Text(await (await c.PostAsJsonAsync($"{Base}/reports/preview", body)).Content.ReadAsStringAsync());
+            }
+
+            var c = App.AsUser(reader);
+            (await ReadMrpAsync(run.Id, c)).Rows[unset].Net.Should().Be(3087m, "兩邊都讀得到就看得到");
+            (await ReportAsync()).Should().Contain("3087", "測試前提：報表列得出這一欄");
+
+            await GrantAsync(side == "需求" ? R.Order : "inv-move", group, []);
+            string[] secret = side == "需求" ? ["3087", "3,087", "4321", "4,321"] : ["3087", "3,087", "1234", "1,234"];
+            (await ReadMrpAsync(run.Id, c)).Rows[unset].Should().BeEquivalentTo(new
+            {
+                Demand = side == "需求" ? (decimal?)null : 4321m, Total = side == "需求" ? 1234m : (decimal?)null, Net = (decimal?)null, Outcome = "供應方式未設定",
+            });
+            foreach (var (name, text) in (await EverywhereAsync(reader, run.Id, Mrp)).Append(new("report", await ReportAsync())))
+                foreach (var number in secret) text.Should().NotContain(number, name);
+            (await OkAsync(await c.GetAsync($"{Base}/modules/{Mrp}/schema"))).Should().NotContain("淨需求");
+            var filter = JsonSerializer.Serialize(new { field = FieldId(labels["淨需求"]), op = "gt", value = 3000 });
+            (await c.GetAsync($"{Base}/modules/{MrpLine}/records/paged?currentPage=1&pagesSize=50&filter={Uri.EscapeDataString(filter)}")).IsSuccessStatusCode.Should().BeFalse("看不到的數字不能拿來篩選");
         }
 
         /// <summary>T-P38 第 5 步：刪掉只被「為訂單」指到的訂單，草稿與已發放的工令都只清空那個欄位，預留照舊。</summary>

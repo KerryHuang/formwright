@@ -26,29 +26,6 @@ public abstract partial class PlanReorderTests
     {
         private const string Reader = "sales03", NoAccess = "（無權限）";
 
-        /// <summary>這個讀者在所有出口看到的整份文字：列表、單筆（含明細）、匯出、列印、歷程、MCP。</summary>
-        private async Task<Dictionary<string, string>> EverywhereAsync(string user, long run)
-        {
-            var c = App.AsUser(user);
-            var result = new Dictionary<string, string>();
-            async Task Add(string name, HttpResponseMessage res) => result[name] = await OkAsync(res);
-            await Add("list", await c.GetAsync($"{Base}/modules/{Run}/records/paged?currentPage=1&pagesSize=50"));
-            await Add("record", await c.GetAsync($"{Base}/records/{run}"));
-            await Add("export", await c.GetAsync($"{Base}/modules/{Run}/export?format=csv"));
-            await Add("print", await c.GetAsync($"{Base}/records/{run}/print/t-run"));
-            await Add("history", await c.GetAsync($"{Base}/records/{run}/history"));
-            Mcp.McpTestKit.EnableMcp(App);
-            Mcp.McpTestKit.EnsureUser(App, user, u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
-            await using var mcp = await Mcp.McpTestKit.ConnectAsync(App, Mcp.McpTestKit.IssueToken(App, user).Raw);
-            foreach (var (tool, args) in new (string, Dictionary<string, object?>)[] { ("query_records", new() { ["moduleKey"] = Run }), ("get_record", new() { ["recordId"] = run }) })
-            {
-                var answer = (await mcp.CallToolAsync(tool, args)).StructuredContent!.Value;
-                answer.TryGetProperty("error", out _).Should().BeFalse(answer.GetRawText());
-                result["mcp " + tool] = R.Text(answer.GetRawText());
-            }
-            return result;
-        }
-
         private async Task PrintTemplateAsync()
         {
             var (h, l) = (await KeysAsync(Run), await KeysAsync(RunLine));
@@ -370,6 +347,29 @@ public abstract partial class PlanReorderTests
             (await JsonOf(await Admin.GetAsync(url))).GetProperty("items").EnumerateArray().Select(R.Id).Should().Equal(pr);
             (await JsonOf(await App.AsUser(Reader).GetAsync(url))).GetProperty("items").GetArrayLength().Should().Be(0);
         }
+    }
+
+    /// <summary>這個讀者在所有出口看到的整份文字：列表、單筆（含明細）、匯出、列印、歷程、MCP。</summary>
+    private protected async Task<Dictionary<string, string>> EverywhereAsync(string user, long run, string module = Run)
+    {
+        var c = App.AsUser(user);
+        var result = new Dictionary<string, string>();
+        async Task Add(string name, HttpResponseMessage res) => result[name] = await OkAsync(res);
+        await Add("list", await c.GetAsync($"{Base}/modules/{module}/records/paged?currentPage=1&pagesSize=50"));
+        await Add("record", await c.GetAsync($"{Base}/records/{run}"));
+        await Add("export", await c.GetAsync($"{Base}/modules/{module}/export?format=csv"));
+        await Add("print", await c.GetAsync($"{Base}/records/{run}/print/t-run"));
+        await Add("history", await c.GetAsync($"{Base}/records/{run}/history"));
+        Mcp.McpTestKit.EnableMcp(App);
+        Mcp.McpTestKit.EnsureUser(App, user, u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        await using var mcp = await Mcp.McpTestKit.ConnectAsync(App, Mcp.McpTestKit.IssueToken(App, user).Raw);
+        foreach (var (tool, args) in new (string, Dictionary<string, object?>)[] { ("query_records", new() { ["moduleKey"] = module }), ("get_record", new() { ["recordId"] = run }) })
+        {
+            var answer = (await mcp.CallToolAsync(tool, args)).StructuredContent!.Value;
+            answer.TryGetProperty("error", out _).Should().BeFalse(answer.GetRawText());
+            result["mcp " + tool] = R.Text(answer.GetRawText());
+        }
+        return result;
     }
 
     /// <summary>直接寫系統政策值（測試不經政策 API）。</summary>

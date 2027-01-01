@@ -71,7 +71,7 @@ public static partial class AppPackageValidator
 
     /// <summary>淨需求計畫與夥伴產出（格式 43）的規則在 AppPackageValidator.V43.cs。</summary>
     private sealed partial class PlanChecker(
-        AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope, AppPlan plan, string at, List<string> errors, Dictionary<string, MessageRef> refs)
+        AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope, AppPlan plan, string at, List<string> errors, Dictionary<string, MessageRef> refs, bool seen = true)
     {
         private readonly Dictionary<string, string> parents = TemplateInstantiator.DetailParentsOf(AppPackageAdapter.ToTemplate(p));
         private readonly HashSet<string> own = p.Modules.Select(m => m.Code).ToHashSet(StringComparer.Ordinal);
@@ -104,6 +104,7 @@ public static partial class AppPackageValidator
         private bool ModuleExists(string? symbol, string key)
         {
             if (symbol is not null && own.Contains(symbol)) return true;
+            if (!seen && (Own(symbol) || SplitPartner(symbol) is { } named && Own(named.Remainder))) return true;
             if (MasterScope.Parse(symbol) is { Tail: null } s && scope.ModuleError(s.App, s.Module) is not { } error) return true;
             else error = MasterScope.Parse(symbol) is { Tail: null } m ? scope.ModuleError(m.App, m.Module)! : $"模組 {symbol} 不在積木包內";
             errors.Add($"{at}.{key}: {error}");
@@ -115,6 +116,7 @@ public static partial class AppPackageValidator
             if (symbol is not null && TemplateQualified.ModuleOf(symbol) is { } module)
             {
                 if (fields.TryGetValue(symbol, out var f)) return new PlanField(module, f);
+                if (!seen && !string.IsNullOrWhiteSpace(TemplateQualified.FieldOf(symbol)) && (Own(module) || SplitPartner(module) is { } named && Own(named.Remainder))) return new PlanField(module, null);
                 if (MasterScope.Parse(symbol) is not null)
                 {
                     var (field, error) = scope.Field(symbol);
@@ -131,7 +133,7 @@ public static partial class AppPackageValidator
         private TemplateField? On(string? symbol, string module, string key)
         {
             if (Resolve(symbol, key) is not { } r) return null;
-            if (r.Module != module) { errors.Add($"{at}.{key}: 要是 {module} 的欄位"); return null; }
+            if (r.Module != module && module != UnseenSubject) { errors.Add($"{at}.{key}: 要是 {module} 的欄位"); return null; }
             if (r.Field?.Active == false) { errors.Add($"{at}.{key}: 欄位 {symbol} 已停用"); return null; }
             return r.Field;
         }
@@ -270,18 +272,19 @@ public static partial class AppPackageValidator
             if (o.Per != PlanOutputs.PerRun) errors.Add($"{at}.{key}.per: 只能是 {PlanOutputs.PerRun}{(Net ? $" 或 {PlanOutputs.PerSubject}" : "")}");
             if (o.Overflow is not (null or PlanOutputs.Split)) errors.Add($"{at}.{key}.overflow: 只能是 {PlanOutputs.Split}");
             if (o.OrderBy is not null) OnSubject(o.OrderBy, $"{key}.orderBy");
-            if (!own.Contains(o.Target ?? "") || parents.GetValueOrDefault(o.Lines ?? "") != o.Target)
+            if (!Own(o.Target) || !DetailOf(o.Lines, o.Target))
             {
                 errors.Add($"{at}.{key}: target 要是本積木包的模組、lines 要是它的明細模組");
                 return;
             }
             if (o.Target == plan.RunLog?.Module) errors.Add($"{at}.{key}.target: 不能是執行紀錄");
             Sets(o.Set ?? [], o.Target!, $"{key}.set", o, header: true);
-            Sets(o.LineSet, o.Lines!, $"{key}.lineSet", o, header: false);
-            if (o.LineSet.Count(s => s.From == PlanValues.Subject) != 1 || o.LineSet.Count(s => s.From == PlanValues.Qty) != 1)
+            var rows = o.LineSet ?? [];
+            Sets(rows, o.Lines!, $"{key}.lineSet", o, header: false);
+            if (rows.Count(s => s.From == PlanValues.Subject) != 1 || rows.Count(s => s.From == PlanValues.Qty) != 1)
                 errors.Add($"{at}.{key}.lineSet: 要帶 {PlanValues.Subject} 與 {PlanValues.Qty} 各一次");
             if (o.Unit is not { } unit) return;
-            if (o.LineSet.Count(s => s.From == PlanValues.Unit) != 1) errors.Add($"{at}.{key}.lineSet: 有 unit 時要帶 {PlanValues.Unit} 一次");
+            if (rows.Count(s => s.From == PlanValues.Unit) != 1) errors.Add($"{at}.{key}.lineSet: 有 unit 時要帶 {PlanValues.Unit} 一次");
             Unit(unit, $"{key}.unit");
         }
 
@@ -291,6 +294,9 @@ public static partial class AppPackageValidator
             foreach (var s in sets)
             {
                 var to = OnAdded(s.To, module, s.Integration, $"{key}.to");
+                // 沒有它就產不出單據，不能跟著整合有時帶、有時不帶（D-116）
+                if (s.Integration is not null && (s.From is PlanValues.Subject or PlanValues.Qty || s.From == PlanValues.Unit && o.Unit is not null))
+                    Keyed(errors, refs, MessageText.PlanKeyWrongKind, $"{at}.{key}.integration: {s.From}", $"{PlanValues.Date}, {PlanValues.Origin}, {Subject}.*");
                 if (to is { Type: FieldType.Formula or FieldType.Rollup or FieldType.AutoNumber or FieldType.Attachment }) errors.Add($"{at}.{key}.to: {s.To} 不能帶值");
                 switch (s.From)
                 {
@@ -307,9 +313,18 @@ public static partial class AppPackageValidator
                     default:
                         var from = OnSubject(s.From, $"{key}.from");
                         if (from is not null && to is not null && from.Type != to.Type) errors.Add($"{at}.{key}: {s.From} 與 {s.To} 型別不同");
+                        else if (from is { Type: FieldType.Reference } && to is not null && !SameTarget(from, Subject, to)) errors.Add($"{at}.{key}: {s.From} 與 {s.To} 參照的對象不同");
                         break;
                 }
             }
+        }
+
+        /// <summary>主檔定義裡的參照指向同主檔的模組時不帶主檔 id。</summary>
+        private static bool SameTarget(TemplateField from, string fromModule, TemplateField to)
+        {
+            var (a, b) = (TargetOf(from), TargetOf(to));
+            if (a is null || b is null) return a == b && ConfigObject(from.Config, "refTarget")?.GetRawText() == ConfigObject(to.Config, "refTarget")?.GetRawText();
+            return a == b || fromModule.Contains('/') && b == $"{fromModule[..fromModule.IndexOf('/')]}/{a}";
         }
 
         private void Unit(AppPlanUnit unit, string key)

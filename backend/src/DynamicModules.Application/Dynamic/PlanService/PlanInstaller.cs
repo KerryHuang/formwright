@@ -35,6 +35,7 @@ public class PlanInstaller(
     private static bool SameMask(AppPlan old, AppPlan now) =>
         old.RunLog.Columns.Total == now.RunLog.Columns.Total
         && old.RunLog.Columns.Demand == now.RunLog.Columns.Demand
+        && old.RunLog.Columns.Net == now.RunLog.Columns.Net
         && (old.Demand ?? []).All(s => (now.Demand ?? []).FirstOrDefault(x => x.Code == s.Code) is { } same && SameSource(s, same))
         && old.Supply.All(s => now.Supply.FirstOrDefault(x => x.Code == s.Code) is { } same && SameSource(s, same)
             && now.RunLog.Columns.Supply.GetValueOrDefault(s.Code) == old.RunLog.Columns.Supply.GetValueOrDefault(s.Code));
@@ -68,7 +69,8 @@ public class PlanInstaller(
     {
         var before = _upgrading ? _previous : app.PlansJson;
         app.PlansJson = PlanDeclarations.ToJson(package.Plans);
-        if (before is null && app.PlansJson is null) return [];
+        // 自己沒有計畫，但可能替別的應用程式的計畫加產出
+        if (before is null && app.PlansJson is null) return await CloseChangedAsync(null, ct);
         var keys = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var plan in package.Plans ?? [])
             keys[plan.RunLog.Module] = keys[plan.RunLog.Lines] = PlanDeclarations.KeyOf(app.Key, plan.Code);
@@ -87,7 +89,7 @@ public class PlanInstaller(
             if (await catalog.ResolveAsync(app, plan, all, ct) is { Plan: null } broken)
                 warnings.Add($"{plan.Name.Resolve(lc)}: {messages.Get(lc, MessageText.PlanUnavailable, (broken.Broken ?? app.NameI18n).Resolve(lc))}");
         await RenewClosedAsync(app, before, ct);
-        warnings.AddRange(await CloseChangedAsync(app, ct));
+        warnings.AddRange(await CloseChangedAsync(null, ct));
         return warnings;
     }
 
@@ -112,15 +114,21 @@ public class PlanInstaller(
         if (renewed) await uow.CommitAsync(ct);
     }
 
-    /// <summary>開著的排程，計畫範圍和開啟當時不同就關掉（保留時間與執行身分）並通知系統管理員；回給結果頁看的說明。</summary>
-    public async Task<List<string>> CloseChangedAsync(App app, CancellationToken ct)
+    /// <summary>
+    /// 開著的排程，計畫範圍（含夥伴加的產出，D-118）和開啟當時不同就關掉（保留時間與執行身分）並通知系統管理員；回給結果頁看的說明。
+    /// <paramref name="appId"/> 是 null 時看全部應用程式：夥伴開啟或升版也可能改到別人的計畫。
+    /// </summary>
+    public async Task<List<string>> CloseChangedAsync(long? appId, CancellationToken ct)
     {
         var closed = new List<string>();
-        var declared = PlanDeclarations.Parse(app.PlansJson).ToDictionary(d => PlanDeclarations.KeyOf(app.Key, d.Code), StringComparer.Ordinal);
-        foreach (var row in (await plans.ListSettingsAsync(ct)).Where(s => s.AppId == app.Id && s.Active))
+        var rows = (await plans.ListSettingsAsync(ct)).Where(s => s.Active && (appId is null || s.AppId == appId)).ToList();
+        if (rows.Count == 0) return closed;
+        var all = await apps.ListAsync(ct);
+        foreach (var row in rows)
         {
-            var decl = declared.GetValueOrDefault(row.PlanKey);
-            if (decl?.Schedule is not null && PlanFingerprint.Of(decl) == row.Fingerprint) continue;
+            if (all.FirstOrDefault(a => a.Id == row.AppId) is not { } app) continue;
+            var decl = PlanDeclarations.Parse(app.PlansJson).FirstOrDefault(d => PlanDeclarations.KeyOf(app.Key, d.Code) == row.PlanKey);
+            if (decl?.Schedule is not null && PlanFingerprint.Of(app, decl, all) == row.Fingerprint) continue;
             if (await plans.GetSettingAsync(row.PlanKey, ct) is not { Active: true } setting) continue;
             setting.Active = false;
             setting.ClosedByChange = true;

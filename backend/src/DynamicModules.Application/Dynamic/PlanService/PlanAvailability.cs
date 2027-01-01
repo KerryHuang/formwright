@@ -75,6 +75,8 @@ public class PlanAvailability(
             if (!await UsableAsync(m, ct)) return PlanMessages.Unavailable(m.NameI18n);
         // 3. 整合：來源的，再來是帶值項目與夥伴產出的
         if (plan.Unreadable.Count > 0) return PlanMessages.Unavailable(plan.Unreadable[0].NameI18n);
+        // 夥伴開著、卻沒有這個計畫要的產出：不能當成夥伴沒開而少做（D-117）
+        if (plan.Outdated.Count > 0) return PlanMessages.PartnerOutdated(plan.Outdated[0].NameI18n);
         var rows = await apps.ListIntegrationsAsync(ct);
         foreach (var use in plan.Sources.Where(s => s.Decl.Integration is not null).Select(s => new PlanIntegrationUse(plan.App, s.Decl.Integration!)).Concat(plan.Uses).Distinct())
             if (rows.FirstOrDefault(r => r.AppId == use.Owner.Id && r.Code == use.Code) is not { } row || !await reconciler.IsRunningAsync(row, appList, ct))

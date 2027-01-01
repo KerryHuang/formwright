@@ -92,6 +92,11 @@ public static class AppCatalogChecks
             return t.TryGetProperty("app", out var a) && a.GetString() is { } other && other != app.Manifest.Id ? $"{other}/{key.GetString()}" : key.GetString();
         }
 
+        // 參照指到的模組一律寫成 應用程式/模組，兩邊才比得起來
+        static string Full(AppPackageData app, string module) => module.Contains('/') ? module : $"{app.Manifest.Id}/{module}";
+        static bool Numeric((string Code, FieldType Type, JsonElement Config, List<TemplateOption> Options) f) => f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency
+            || f.Type == FieldType.Formula && f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("resultType", out var r) && r.GetString() == "number";
+
         foreach (var owner in packages)
         {
             foreach (var plan in owner.Plans ?? [])
@@ -110,6 +115,17 @@ public static class AppCatalogChecks
                             : fields.Any(f => $"{s.Module}.{f.Code}" == symbol);
                         if (!found) yield return $"{prefix} 引用了夥伴沒有的欄位：{symbol}";
                     }
+                    // 欄位在還不夠：用途、型別、指向的模組要和計畫自己的來源受同樣的檢查（D-116）
+                    (string Code, FieldType Type, JsonElement Config, List<TemplateOption> Options)? Of(string? symbol) =>
+                        symbol is null || symbol == PlanParent.Self ? null
+                        : symbol.StartsWith(PlanParent.Prefix, StringComparison.Ordinal) ? FieldsOf(source.App, header).Where(f => f.Code == symbol[PlanParent.Prefix.Length..]).Select(f => ((string, FieldType, JsonElement, List<TemplateOption>)?)f).FirstOrDefault()
+                        : fields.Where(f => $"{s.Module}.{f.Code}" == symbol).Select(f => ((string, FieldType, JsonElement, List<TemplateOption>)?)f).FirstOrDefault();
+                    var wanted = Full(owner, plan.Subject.Module);
+                    if (Of(s.Subject) is { } of && (Target(source.App, of.Config) is not { } to || Full(source.App, to) != wanted)) yield return $"{prefix}：{s.Subject} 不是指向 {wanted} 的參照";
+                    if (Of(s.Qty) is { } qty && !Numeric(qty)) yield return $"{prefix}：{s.Qty} 不是數字";
+                    foreach (var symbol in (s.Date ?? []).Where(x => Of(x) is { } f && f.Type != FieldType.Date)) yield return $"{prefix}：{symbol} 不是日期";
+                    foreach (var o in s.Origin ?? [])
+                        if (Of(o.Field) is { } origin && Full(source.App, Target(source.App, origin.Config) ?? "") != Full(source.App, header)) yield return $"{prefix}：{o.Field} 不是指向 {Full(source.App, header)} 的參照";
                     var status = source.App.Workflows.FirstOrDefault(w => w.Module == header)?.StatusField;
                     var options = FieldsOf(source.App, header).FirstOrDefault(f => f.Code == status).Options ?? [];
                     foreach (var state in (s.HeaderStates ?? []).Where(x => options.All(o => o.Code != x)))
@@ -125,7 +141,7 @@ public static class AppCatalogChecks
                     if (Partner(o.Plan) is not { } target) continue;
                     var prefix = $"{owner.Manifest.Id} 的整合 {g.Code} 的產出 {o.Code}";
                     if (target.App.Plans?.FirstOrDefault(p => p.Code == target.Code) is not { Kind: PlanKinds.Net } plan) { yield return $"{prefix} 引用了夥伴沒有的淨需求計畫：{o.Plan}"; continue; }
-                    var to = o.LineSet.Concat(o.Set ?? []).FirstOrDefault(s => s.From == PlanValues.Subject)?.To.Split('.');
+                    var to = (o.LineSet ?? []).Concat(o.Set ?? []).FirstOrDefault(s => s.From == PlanValues.Subject)?.To.Split('.');
                     var carried = to is [var module, var field] ? FieldsOf(owner, module).FirstOrDefault(f => f.Code == field).Config : default;
                     if (Target(owner, carried) is not { } subject || (subject.Contains('/') ? subject : $"{owner.Manifest.Id}/{subject}") != (plan.Subject.Module.Contains('/') ? plan.Subject.Module : $"{target.App.Manifest.Id}/{plan.Subject.Module}"))
                         yield return $"{prefix} 的對象和計畫 {o.Plan} 不同";

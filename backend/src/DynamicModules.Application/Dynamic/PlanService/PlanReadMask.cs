@@ -9,7 +9,7 @@ namespace DynamicModules.Application.Dynamic.PlanService;
 
 /// <summary>
 /// 執行紀錄的讀取遮罩（s4p 設計 §8.3、§9.3，U-34、U-47），掛在權限守衛的出口，所有讀取路徑共用：
-/// 讀者讀不完整的供給來源，該欄與供給合計一起隱藏；讀不完整的需求來源，總需求隱藏；產出單號對所有人隱藏原值（不能篩選、排序、搜尋、進報表），
+/// 讀者讀不完整的供給來源，該欄與供給合計一起隱藏；讀不完整的需求來源，總需求隱藏；其中任一邊讀不完整，淨需求也隱藏（和另一邊加減就得出來，D-110）；產出單號對所有人隱藏原值（不能篩選、排序、搜尋、進報表），
 /// 另記在 <see cref="EffectivePermissions.ComposedFieldIds"/>，由 <see cref="PlanOutputText"/> 依讀者組字後才顯示。
 /// 判斷不了（宣告失效、來源不在、讀不到）一律隱藏。每次授權各自判斷、不留結果：同一個 scope 會連送好幾個請求，中間來源的權限可能變了。
 /// </summary>
@@ -44,6 +44,7 @@ public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies, IA
             foreach (var source in plan?.Demand ?? [])
                 if (!await ReadableAsync(source, guard, ct) && !await NeverCountedAsync(plan!, source, ct)) hidden.Add(demand);
         if (plan is null && log.Demand is { } unknown) hidden.Add(unknown);
+        if (log.Net is { } net && hidden.Count > 0) hidden.Add(net);
         return new Mask(hidden, log.Outputs);
     }
 

@@ -138,6 +138,29 @@ public class NoBusinessWordsTests
         hits.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// s4p T-P41：計畫核心（補貨與淨需求、排程、回收、遮罩）與格式 41、43 的驗證不出現業務詞；整個資料夾都掃，之後加的檔案自動涵蓋。
+    /// </summary>
+    [Fact]
+    public void Plan_core_contains_no_planning_words()
+    {
+        string[] words = ["請購", "採購", "補貨", "物料", "物料表", "工令", "製程", "供應商", "廠商", "訂單", "庫存", "BOM", "MRP", "supplier", "vendor", "requisition", "purchase", "workorder", "inventory"];
+        var src = Path.Combine(Root(), "src");
+        var app = Path.Combine(src, "DynamicModules.Application", "Dynamic");
+        string[] dirs = [Path.Combine(app, "PlanService"), Path.Combine(src, "DynamicModules.Domain", "Plans")];
+        var files = dirs.SelectMany(d => Directory.EnumerateFiles(d, "*.cs", SearchOption.AllDirectories)).Concat(
+        [
+            Path.Combine(app, "AppService", "AppPackageValidator.V41.cs"), Path.Combine(app, "AppService", "AppPackageValidator.V43.cs"),
+            Path.Combine(src, "DynamicModules.Domain", "Repositories", "Dynamic", "IPlanRepository.cs"),
+            Path.Combine(src, "DynamicModules.Persistence", "Repositories", "Dynamic", "PlanRepository.cs"),
+        ]).ToList();
+        files.Should().OnlyContain(f => File.Exists(f));
+        files.Select(Path.GetFileName).Should().Contain(["PlanRunner.cs", "PlanRecycler.cs", "PlanCatalog.cs", "PlanReadMask.cs", "NetPlan.cs", "PlanMath.cs"], "掃描不能落空");
+        var hits = files.SelectMany(f => words.Where(w => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), $@"(?<![A-Za-z]){w}(?![A-Za-z])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Select(w => $"{Path.GetFileName(f)}: {w}")).ToList();
+        hits.Should().BeEmpty();
+    }
+
     /// <summary>gr1：狀態的可修改群組（K-01）的核心程式不出現請購、採購這類詞（「哪個狀態、哪些群組」全是設計者設定的資料）。</summary>
     [Fact]
     public void State_edit_groups_core_contains_no_planning_words()
