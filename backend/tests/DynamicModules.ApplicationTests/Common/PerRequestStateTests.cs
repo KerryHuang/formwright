@@ -1,12 +1,20 @@
 using System.Collections;
 using System.Reflection;
+using System.Text;
 using DynamicModules.Application;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Time;
 using DynamicModules.ApplicationTests.Dynamic;
-using DynamicModules.ApplicationTests.Persistence;
-using DynamicModules.Persistence;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Mcp;
+using DynamicModules.Persistence.Repositories.Dynamic;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using PostgresSetup = DynamicModules.Persistence.Postgres.DependencyInjection;
+using SqliteSetup = DynamicModules.Persistence.DependencyInjection;
 
 namespace DynamicModules.ApplicationTests.Common;
 
@@ -37,7 +45,9 @@ public class PerRequestStateTests : DesignerTestBase
         ["IntegrationEventGate"] = Definition, ["IntegrationConversionGate"] = Definition, ["PlanAvailability"] = Definition, ["PlanCatalog"] = Definition,
         ["ApprovalNotifier"] = Definition, ["TraceGraph"] = Definition, ["CatchUpPlanner"] = Definition,
         ["StructureCatalog"] = Definition + "，而且比對應用程式清單的實例",
-        ["ReferenceProviderRegistry"] = "建構時固定的清單",
+        ["ReferenceProviderRegistry"] = "建構時固定的清單", ["DepartmentReferenceProvider"] = "建構時固定的名稱", ["WorkScheduleReferenceProvider"] = "建構時固定的名稱",
+        // 交易與寫入鎖要留到整批結束：整批是同一個交易，鎖跟著交易放開；交易管理本身不存狀態，交易與閘門的許可在最外層手上
+        ["DynamicDbContext"] = "整批同一個交易與連線，每步由執行器清掉追蹤的實體；存檔閘門每次 SaveChanges 結束就放開，定義版次只增不減（改過定義就讓快取失效）",
         ["SequentialWriter"] = "執行器自己的包裝，沒有請求的資料",
         ["RecordHistoryWriter"] = "歷程時間：同一批用同一個時間，換了模擬時間會重取",
         ["TaskRuleHealthGate"] = "在途失敗的序號：每次載入規則健康狀況都先覆寫",
@@ -52,27 +62,49 @@ public class PerRequestStateTests : DesignerTestBase
         ["McpConfirmationScope"] = McpOnly, ["McpWriteScope"] = McpOnly, ["McpAiVisibility"] = McpOnly, ["McpToolInvoker"] = McpOnly,
     };
 
-    private static ServiceCollection Registered()
+    /// <summary>放在唯讀欄位也不算狀態的型別；本身不能有改得了的欄位（下面一併檢查）。</summary>
+    private static readonly Dictionary<Type, string> Fixed = new()
     {
-        var services = new ServiceCollection();
-        services.AddApplication();
-        services.AddPersistenceRepositories();
-        TestDb.AddProviderServices(services);
-        return services;
+        [typeof(McpToolDescriptor)] = "每個 MCP 工具各指向靜態目錄 McpToolCatalog 的一筆說明",
+    };
+
+    /// <summary>用工廠登記、但不是轉交給另一個已登記實例的服務：包裝器自己沒有狀態，被包的實作另外列在這裡。</summary>
+    private static readonly Dictionary<string, string> Wrapped = new()
+    {
+        ["IPermissionRepository"] = "ChannelPermissionRepository 包著 PermissionRepository，兩者都沒有可變狀態",
+        ["ICurrentUser"] = "ActingCurrentUser 包著主機的目前使用者，每次讀取都現查",
+    };
+
+    /// <summary>正式主機的註冊：兩種資料庫各一份（DbContext、交易、鎖都在裡面），加上 Program.cs 之後疊上去的包裝。</summary>
+    private static IEnumerable<IServiceCollection> Production()
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Dynamic"] = "Data Source=:memory:" }).Build();
+        foreach (var addDatabase in new Func<IServiceCollection, IConfiguration, IServiceCollection>[]
+            { SqliteSetup.AddSqliteDatabase, PostgresSetup.AddPostgresDatabase })
+        {
+            var services = new ServiceCollection();
+            services.AddApplication();
+            addDatabase(services, settings);
+            services.AddScoped<ICurrentUser, HostUser>();
+            services.AddSingleton<IBusinessTime, HostTime>();
+            services.AddChannelPermissionMasking();
+            services.AddActingOverrides();
+            yield return services;
+        }
     }
 
     [Fact]
     public void Every_stateful_service_is_reset_per_request_or_listed_with_a_reason()
     {
-        var stateful = Registered().Where(d => d.Lifetime != ServiceLifetime.Singleton).Select(d => d.ImplementationType).OfType<Type>().Distinct()
-            .Where(t => Fields(t).Any(HoldsState)).ToList();
+        var stateful = Production().SelectMany(Stateful).Distinct().ToList();
         stateful.Should().HaveCountGreaterThan(50, "掃不到就是掃描壞了");
 
         var reset = stateful.Where(t => typeof(IPerRequestState).IsAssignableFrom(t)).Select(t => t.Name).ToList();
-        stateful.Select(t => t.Name).Except(reset).Except(Shared.Keys).Should().BeEmpty("帶狀態的服務要實作 IPerRequestState，或列進 Shared 寫明理由");
-        Shared.Keys.Except(stateful.Select(t => t.Name)).Should().BeEmpty("已經沒有狀態或改名的要從名單拿掉");
+        string.Join("、", stateful.Select(t => t.Name).Except(reset).Except(Shared.Keys)).Should().BeEmpty("帶狀態的服務要實作 IPerRequestState，或列進 Shared 寫明理由");
+        string.Join("、", Shared.Keys.Except(stateful.Select(t => t.Name))).Should().BeEmpty("已經沒有狀態或改名的要從名單拿掉");
         Shared.Keys.Intersect(reset).Should().BeEmpty("兩邊只能選一邊");
-        Shared.Values.Should().OnlyContain(reason => reason.Length > 0);
+        Shared.Values.Concat(Fixed.Values).Should().OnlyContain(reason => reason.Length > 0);
+        Fixed.Keys.Where(t => Fields(t).Any(f => !f.IsInitOnly)).Should().BeEmpty("固定資料不能有改得了的欄位");
     }
 
     /// <summary>實作了介面卻忘了登記，執行器就歸零不到它；登記的要是這個 scope 用的那一個實例。</summary>
@@ -81,37 +113,122 @@ public class PerRequestStateTests : DesignerTestBase
     {
         using var scope = NewScope();
         var registered = scope.ServiceProvider.GetServices<IPerRequestState>().ToList();
-        var declared = new[] { typeof(IPerRequestState).Assembly, typeof(global::DynamicModules.Persistence.DependencyInjection).Assembly }.SelectMany(a => a.GetTypes())
+        var declared = new[] { typeof(IPerRequestState).Assembly, typeof(SqliteSetup).Assembly, typeof(PostgresSetup).Assembly }.SelectMany(a => a.GetTypes())
             .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IPerRequestState).IsAssignableFrom(t)).ToList();
 
         registered.Select(s => s.GetType()).Should().BeEquivalentTo(declared);
-        foreach (var descriptor in Registered().Where(d => d.ImplementationType is { } t && declared.Contains(t)))
+        foreach (var descriptor in Production().SelectMany(s => s).Where(d => d.ImplementationType is { } t && declared.Contains(t)))
             registered.Should().Contain(s => ReferenceEquals(s, scope.ServiceProvider.GetRequiredService(descriptor.ServiceType)), descriptor.ServiceType.Name);
     }
 
-    /// <summary>上面的掃描看不到工廠委派登記的實作型別；它們只能轉交給另外用型別登記的服務，才一樣掃得到。</summary>
+    /// <summary>上面的掃描看不到工廠委派登記的實作型別；它們只能轉交給另外用型別登記的那一個實例，才一樣掃得到、也歸零得到。</summary>
     [Fact]
-    public void Services_registered_by_a_factory_only_forward_to_a_scanned_one()
+    public void Services_registered_by_a_factory_only_forward_to_the_scanned_instance()
     {
         using var scope = NewScope();
-        var services = Registered();
-        var scanned = services.Select(d => d.ImplementationType).OfType<Type>().ToHashSet();
-        var byFactory = services.Where(d => d.Lifetime != ServiceLifetime.Singleton && d.ImplementationFactory is not null && d.ServiceType.Namespace!.StartsWith("DynamicModules", StringComparison.Ordinal))
-            .Select(d => d.ServiceType).Distinct().ToList();
+        foreach (var services in Production())
+        {
+            ByFactory(services).Should().NotBeEmpty();
+            NotForwarded(services, scope.ServiceProvider, skip: Wrapped.Keys).Should().BeEmpty("工廠另建一個實例時，執行器歸零的就不是大家在用的那一個");
+            Wrapped.Keys.Except(ByFactory(services).Select(t => t.Name)).Should().BeEmpty("已經不用工廠登記的要從名單拿掉");
+        }
+        new[] { typeof(ChannelPermissionRepository), typeof(PermissionRepository), typeof(ActingCurrentUser) }.Where(IsStateful).Should().BeEmpty("包裝器與被包的實作不能有狀態");
+    }
 
-        byFactory.Should().NotBeEmpty();
-        foreach (var type in byFactory)
-            scope.ServiceProvider.GetServices(type).Select(s => s!.GetType()).Except(scanned).Should().BeEmpty(type.Name);
+    // ---- 反例：守衛真的抓得到 ----
+
+    [Fact]
+    public void Guard_reports_state_that_only_the_production_database_setup_registers()
+    {
+        foreach (var services in Production()) Stateful(services).Should().Contain(typeof(DynamicDbContext));
+    }
+
+    [Theory]
+    [InlineData(typeof(HoldsObject), true)]
+    [InlineData(typeof(HoldsLazy), true)]
+    [InlineData(typeof(HoldsBuilder), true)]
+    [InlineData(typeof(HoldsSet), true)]
+    [InlineData(typeof(HoldsOwnCopy), true)]
+    [InlineData(typeof(HoldsMutable), true)]
+    [InlineData(typeof(HoldsNothing), false)]
+    public void Guard_reports_mutable_objects_kept_in_read_only_fields(Type type, bool reported)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<Counter>();
+        services.AddScoped(type);
+        Stateful(services).Contains(type).Should().Be(reported);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Guard_reports_a_factory_that_builds_its_own_instance(bool forwards)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<Counter>();
+        services.AddScoped<ICounter>(sp => forwards ? sp.GetRequiredService<Counter>() : new Counter());
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        NotForwarded(services, scope.ServiceProvider, []).Should().Equal(forwards ? [] : new[] { nameof(ICounter) });
+    }
+
+    private interface ICounter;
+    private sealed class Counter : ICounter { public int Count { get; set; } }
+    private sealed class HoldsObject { private readonly Counter _seen = new(); public int Seen => _seen.Count; }
+    private sealed class HoldsLazy { private readonly Lazy<Counter> _seen = new(() => new Counter()); public int Seen => _seen.Value.Count; }
+    private sealed class HoldsBuilder { private readonly StringBuilder _text = new(); public string Text => _text.ToString(); }
+    private sealed class HoldsSet { private readonly HashSet<long> _ids = []; public int Ids => _ids.Count; }
+    /// <summary>型別有登記，但這一份是自己建的，不是注入的那一個。</summary>
+    private sealed class HoldsOwnCopy { private readonly Counter _counter; public HoldsOwnCopy() => _counter = new Counter(); public int Seen => _counter.Count; }
+    private sealed class HoldsMutable { public int Seen { get; set; } }
+    private sealed class HoldsNothing(Counter counter)
+    {
+        private readonly Counter _injected = counter;
+        private readonly string _name = "x";
+        private readonly int? _limit = 3;
+        public string Show() => $"{_injected.Count}{_name}{_limit}";
+    }
+
+    private sealed class HostUser : ICurrentUser { public string UserId => "admin"; }
+    private sealed class HostTime : IBusinessTime { public DateTime Now => default; public DateOnly Today => default; }
+
+    private static bool Ours(Type type) => type.Namespace?.StartsWith("DynamicModules", StringComparison.Ordinal) == true;
+
+    private static List<Type> Stateful(IServiceCollection services) =>
+        [.. services.Where(d => d.Lifetime != ServiceLifetime.Singleton).Select(d => d.ImplementationType).OfType<Type>().Distinct().Where(IsStateful)];
+
+    private static List<Type> ByFactory(IServiceCollection services) =>
+        [.. services.Where(d => d.Lifetime != ServiceLifetime.Singleton && d.ImplementationFactory is not null && Ours(d.ServiceType)).Select(d => d.ServiceType).Distinct()];
+
+    /// <summary>工廠登記的服務裡，拿到的不是同一個 scope 內某個型別登記的那一個實例的。</summary>
+    private static List<string> NotForwarded(IServiceCollection services, IServiceProvider scope, IReadOnlyCollection<string> skip) =>
+        [.. ByFactory(services).Where(type => !skip.Contains(type.Name)).Where(type =>
+        {
+            var given = scope.GetServices(type).ToList();
+            return given.Count == 0 || given.Any(s => !services.Where(d => d.ImplementationType == s!.GetType())
+                .Any(d => scope.GetServices(d.ServiceType).Any(known => ReferenceEquals(known, s))));
+        }).Select(type => type.Name)];
+
+    private static bool IsStateful(Type type)
+    {
+        var injected = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .SelectMany(c => c.GetParameters()).Select(p => p.ParameterType).ToHashSet();
+        return Fields(type).Any(f => HoldsState(f, injected));
     }
 
     private static IEnumerable<FieldInfo> Fields(Type type)
     {
-        for (var t = type; t?.Namespace?.StartsWith("DynamicModules", StringComparison.Ordinal) == true; t = t.BaseType)
+        for (var t = type; t is not null && Ours(t); t = t.BaseType)
             foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)) yield return f;
     }
 
-    /// <summary>可以改的欄位，或內容可以改的集合。主建構子捕捉的參數（編譯成 <c>&lt;名稱&gt;P</c>）是注入的服務，不算。</summary>
-    private static bool HoldsState(FieldInfo f) =>
+    /// <summary>
+    /// 寧可多報、由名單表態：可以改的欄位都算；唯讀欄位只有三種不算——值本身改不了（數字、文字、列舉、日期）、列在 <see cref="Fixed"/>，或型別就是建構式收進來的服務。
+    /// 主建構子捕捉的參數（編譯成 <c>&lt;名稱&gt;P</c>）也是收進來的服務。
+    /// </summary>
+    private static bool HoldsState(FieldInfo f, IReadOnlySet<Type> injected) =>
         !(f.Name.StartsWith('<') && f.Name.EndsWith(">P"))
-        && (!f.IsInitOnly || f.FieldType != typeof(string) && typeof(IEnumerable).IsAssignableFrom(f.FieldType));
+        && (!f.IsInitOnly || !IsValue(Nullable.GetUnderlyingType(f.FieldType) ?? f.FieldType) && !Fixed.ContainsKey(f.FieldType) && (!injected.Contains(f.FieldType) || typeof(IEnumerable).IsAssignableFrom(f.FieldType)));
+
+    private static bool IsValue(Type t) => t.IsPrimitive || t.IsEnum || t == typeof(string) || t == typeof(decimal) || t == typeof(DateTime) || t == typeof(DateOnly) || t == typeof(TimeSpan) || t == typeof(Guid);
 }
