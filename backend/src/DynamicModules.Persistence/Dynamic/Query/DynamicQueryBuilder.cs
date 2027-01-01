@@ -217,9 +217,21 @@ public static class DynamicQueryBuilder
     private static string Node(ConditionNode node, Ctx ctx, DateOnly today) => node switch
     {
         ConditionGroup g => "(" + string.Join(g.All ? " AND " : " OR ", g.Children.Select(c => Node(c, ctx, today))) + ")",
+        FieldCondition { Target: { } target } c => $"({Condition(c, ctx, today)} AND {InTarget(c.Field, target, ctx)})",
         FieldCondition c => Condition(c, ctx, today),
         _ => throw new InvalidOperationException("未知的條件節點")
     };
+
+    /// <summary>沒填參照，或目標在範圍內（#635）；同樣是非相關子查詢。</summary>
+    private static string InTarget(Field field, ConditionTarget target, Ctx ctx)
+    {
+        var n = ctx.Count++;
+        var k = 0;
+        string Add(object value) { var name = $"t{n}_{k++}"; ctx.Parameters.Add(name, value); return "@" + name; }
+        var scope = new ScopeSql(Add, ctx.Dialect).Where(target.Scope, "rt");
+        return $"r.\"Id\" NOT IN (SELECT i.\"RecordId\" FROM \"Dynamic_RecordIndex\" i WHERE i.\"FieldId\" = {Add(field.Id)} AND (i.\"RefKey\" IS NULL OR i.\"RefKey\" NOT IN "
+            + $"(SELECT CAST(rt.\"Id\" AS TEXT) FROM \"Dynamic_Record\" rt WHERE rt.\"ModuleId\" = {Add(target.ModuleId)}{(scope is null ? "" : " AND " + scope)})))";
+    }
 
     private static string Condition(FieldCondition c, Ctx ctx, DateOnly today)
     {

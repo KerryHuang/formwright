@@ -44,6 +44,8 @@ public class ExportRecordsHandler(
         var query = await RecordQueryBuilder.BuildAsync(modules, registry, module, perms, request.Filter, request.SortBy,
             request.SortOrder, request.Q, request.Approval, time.Today, 1, 1, errors, ct, viewer: await viewers.GetAsync(ct), mineOnly: request.MineOnly);
         if (query is null) return ServiceResult.Invalid(errors);
+        // 參照條件的目標同樣不能超出列印匯出的範圍（#635）；算總數之前就套
+        query = query with { Filter = await ExportReferenceConditions.LimitAsync(query.Filter, modules, gate, ct) };
 
         // 先只查總數，超過上限就不載入資料列
         var view = gate.With(module, perms);

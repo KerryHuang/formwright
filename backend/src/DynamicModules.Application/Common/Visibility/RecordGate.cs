@@ -413,6 +413,8 @@ internal sealed class ModuleView : IModuleView
     public IReadOnlySet<string> VisibleKeys { get; }
     /// <summary>明細指向上一層的關係欄位；表頭是 null。</summary>
     internal Field? ParentLink => _parentLink;
+    /// <summary>這個模組的記錄要落在哪個範圍才看得到；給查詢條件限定參照目標用（<see cref="Dynamic.ExportService.ExportReferenceConditions"/>）。</summary>
+    internal RecordScope Scope => _scope;
 
     public bool CanSee(Field field) => _visible.Contains(field.Id);
 
