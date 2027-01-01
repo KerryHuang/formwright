@@ -1,6 +1,6 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
+import { createPinia, setActivePinia } from 'pinia';
 import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
@@ -9,6 +9,7 @@ import type { RecordConversion } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import PopupSelect from 'src/components/framework/PopupSelect.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import ConvertDialog from './ConvertDialog.vue';
 
 // 通知容器只在第一次通知時建立，跨測試不穩：改記錄 $q.notify 的呼叫來驗證
@@ -38,14 +39,16 @@ const conversion = (extra: Partial<RecordConversion> = {}): RecordConversion => 
 async function mountDialog(c: RecordConversion) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] });
   const push = vi.spyOn(router, 'push');
+  const pinia = createPinia();
+  setActivePinia(pinia);
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const w = mount(ConvertDialog, {
     props: { modelValue: true, recordId: 5, rowVersion: 'rv1', conversion: c },
     attachTo: document.body,
-    global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], createPinia(), router, i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
+    global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], pinia, router, i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
   });
   await flushPromises();
-  return { w, push };
+  return { w, push, router };
 }
 const input = (lineId: number) => document.body.querySelector(`[data-testid="convert-quantity-${lineId}"]`) as HTMLInputElement;
 const submitBtn = () => document.body.querySelector('[data-testid="convert-submit"]') as HTMLButtonElement;
@@ -617,5 +620,79 @@ describe('ConvertDialog parent filter', () => {
     await submit();
     expect(sentValues()).toEqual({ f_7: 6, f_8: null });
     w.unmount();
+  });
+});
+
+describe('ConvertDialog 送出後立刻離開 (#612)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getConversionInputs.mockResolvedValue([]);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  type Pending = { resolve: (r: unknown) => void; reject: (e: unknown) => void };
+  const OK = { id: 99, moduleKey: 'order', title: 'SO-1', notices: ['交期沒有帶入'] };
+  async function leaveWhileConverting(unmount = true) {
+    let done!: Pending;
+    api.convertRecord.mockImplementation(() => new Promise((resolve, reject) => { done = { resolve, reject }; }) as never);
+    const mounted = await mountDialog(conversion());
+    submitBtn().click();
+    await flushPromises();
+    await mounted.router.push('/elsewhere');
+    if (unmount) mounted.w.unmount();
+    else await mounted.w.setProps({ recordId: 6 });
+    mounted.push.mockClear();
+    return { ...mounted, done };
+  }
+  const only = () => {
+    expect(notified).toHaveBeenCalledTimes(1);
+    return notified.mock.calls[0]![0] as { type: string; message: string; caption?: string; timeout: number };
+  };
+
+  // 單據換到另一張時明細頁沿用同一個元件，不一定卸載
+  it.each([true, false])('成功（元件卸載 %s）：停在目前頁面，通知說是哪一張單據、建出什麼、哪些沒帶入', async (unmount) => {
+    const { done, push, router, w } = await leaveWhileConverting(unmount);
+    done.resolve(OK);
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
+    // 卸載整個 app 時 vue-router 會把目前路由歸零，只有沿用元件那條看得到路由
+    if (!unmount) expect(router.currentRoute.value.path).toBe('/elsewhere');
+    const note = only();
+    expect(note).toMatchObject({ type: 'warning', timeout: 0 });
+    expect(note.message).toBe('「#5」轉成訂單已完成');
+    expect(note.caption).toBe('SO-1\n交期沒有帶入');
+    // 沿用的元件已經指到另一張單據：框要收掉
+    if (!unmount) expect(w.emitted('update:modelValue')).toEqual([[false]]);
+    if (!unmount) w.unmount();
+  });
+
+  it.each([
+    ['逐列 400', { status: 400, errors: { 'lines[0].quantity': ['超過剩餘數量'] } }, '品項1：超過剩餘數量'],
+    ['資料過期 409', { status: 409, code: 'stale' }, zhTW.docflow.convert.stale],
+    ['系統錯誤 500', Object.assign(new Error('系統忙線'), { status: 500 }), '系統忙線'],
+  ])('失敗 %s：通知說是哪一張單據沒轉成與原因', async (_, error, reason) => {
+    const { done, push } = await leaveWhileConverting();
+    done.reject(error);
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
+    const note = only();
+    expect(note).toMatchObject({ type: 'negative', timeout: 0 });
+    expect(note.message).toBe('「#5」轉成訂單沒有成功');
+    expect(note.caption).toContain(reason);
+  });
+
+  it.each([
+    ['登出或 401 後成功', (d: Pending) => d.resolve(OK), false],
+    ['登出或 401 後失敗', (d: Pending) => d.reject(Object.assign(new Error('x'), { status: 401 })), false],
+    ['換帳號後成功', (d: Pending) => d.resolve(OK), true],
+    ['換帳號後失敗', (d: Pending) => d.reject(Object.assign(new Error('x'), { status: 500 })), true],
+  ] as const)('%s：不顯示', async (_, settle, again) => {
+    const { done } = await leaveWhileConverting();
+    useIdentityStore().clear();
+    if (again) useIdentityStore().setSession('bob');
+    settle(done);
+    await flushPromises();
+    expect(notified).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
+import { useQueryClient } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DeleteCheck, DeleteTargetRef } from 'src/domain/dynamic/types';
+import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
@@ -17,6 +19,10 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [] }>
 const { t } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
+const qc = useQueryClient();
+const { watchLeave, notifyLeft } = useLeaveNotify();
+let gone = false;
+onUnmounted(() => { gone = true; });
 
 const loading = ref(false);
 const forbidden = ref(false);
@@ -57,13 +63,30 @@ watch(() => props.modelValue, (open) => { if (open) void load(); }, { immediate:
 async function submit() {
   if (!props.target || !check.value || !canSubmit.value) return;
   deleting.value = true;
+  // 換到另一個模組時頁面沿用、props 換人：名稱送出前就記下
+  const label = { name: props.name };
+  const trip = watchLeave();
+  const left = () => trip.left() || gone;
   try {
     await dynamicApi.deleteTarget(props.target, check.value.purge.records);
+    if (left()) {
+      // 頁面的 deleted 處理不能跑（會把人帶到模組清單），清單與選單在這裡作廢
+      void qc.invalidateQueries();
+      notifyLeft('positive', t('designer.delete.leftDone', label));
+      return;
+    }
     $q.notify({ type: 'positive', message: t('designer.delete.done') });
     emit('deleted');
     emit('update:modelValue', false);
   } catch (e) {
     const err = e as ApiError;
+    if (left()) {
+      const reason = err.deleteCheck
+        ? (err.deleteCheck.canDelete ? [t('designer.delete.purgeChanged')] : err.deleteCheck.blockers.map(blockerLine))
+        : [err.message || t('designer.delete.failed')];
+      notifyLeft('negative', t('designer.delete.leftFailed', label), reason);
+      return;
+    }
     if (err.status === 409 && err.deleteCheck) {
       // 筆數變了或剛被別人引用：換成最新的檢查結果，已輸入的確認作廢
       stale.value = err.deleteCheck.canDelete;
@@ -75,6 +98,7 @@ async function submit() {
       notifyError(err, t('designer.delete.failed'));
     }
   } finally {
+    trip.stop();
     deleting.value = false;
   }
 }

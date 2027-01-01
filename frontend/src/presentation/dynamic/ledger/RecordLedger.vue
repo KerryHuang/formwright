@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
+import { useQueryClient } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useRecordLedger, useReverseRecord } from 'src/application/dynamic/queries/ledger-queries';
+import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import type { ApiError } from 'src/services/api/http';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import type { DynamicRecord } from 'src/domain/dynamic/types';
 
 /**
  * periodLocked：這筆記錄在已鎖定的期間，沖銷單的日期由伺服器改填今天（s3b §4.9），對話框先說明；
@@ -18,12 +21,16 @@ const { t, locale } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
 const router = useRouter();
+const qc = useQueryClient();
+const { watchLeave, notifyLeft } = useLeaveNotify();
 
 const ledger = useRecordLedger(() => props.recordId);
 const reverse = useReverseRecord();
 const confirming = ref(false);
 // Kept across a failed attempt so a resend takes effect once; replaced after a success or a 422 (key used for other content).
 let idempotencyKey = newIdempotencyKey();
+// 換到另一筆而元件沿用時收掉，開著的確認框不能拿來沖銷別筆
+watch(() => props.recordId, () => { confirming.value = false; });
 
 const info = computed(() => ledger.data.value);
 // A reversing entry is itself never reversed, whatever the server says about a stale cache.
@@ -35,14 +42,26 @@ const reverseDates = computed(() => (info.value?.reverseDates ?? []).map((d) => 
 const link = (r: { id: number; title: string }) => ({ to: `/dynamic/${props.moduleKey}/${r.id}`, text: r.title || `#${r.id}` });
 
 async function submit() {
+  // 換到另一筆時元件可能沿用：通知要用的字送出前就記下
+  const label = { source: qc.getQueryData<DynamicRecord>(['record', props.recordId])?.title || `#${props.recordId}` };
+  const trip = watchLeave();
   try {
     const rec = await reverse.mutateAsync({ id: props.recordId, idempotencyKey });
     idempotencyKey = newIdempotencyKey();
+    if (trip.left()) {
+      notifyLeft('positive', t('ledger.reverse.leftDone', label), rec.title ? [rec.title] : []);
+      return;
+    }
     confirming.value = false;
     $q.notify({ type: 'positive', message: t('ledger.reverse.done') });
     await router.push(`/dynamic/${rec.moduleKey}/${rec.id}`);
   } catch (e) {
     const err = e as ApiError;
+    if (trip.left()) {
+      const reason = Object.values(err.errors ?? {}).flat().join('\n') || err.message || t('designer.saveFailed');
+      notifyLeft('negative', t('ledger.reverse.leftFailed', label), [reason]);
+      return;
+    }
     if (err.status === 422) idempotencyKey = newIdempotencyKey();
     // a network failure or a rejected input leaves the dialog open for another try; a conflict means the entry changed, so show its real state
     if (err.status === 409 || err.status === 403 || err.status === 404) {
@@ -50,6 +69,8 @@ async function submit() {
       void ledger.refetch();
     }
     notifyError(err, t('designer.saveFailed'));
+  } finally {
+    trip.stop();
   }
 }
 </script>

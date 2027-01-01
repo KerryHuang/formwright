@@ -13,7 +13,8 @@ import { compactI18n, resolveI18n, sameI18n } from 'src/domain/dynamic/i18n-text
 import { duplicateModuleName } from 'src/domain/dynamic/module-name';
 import { joinList } from 'src/i18n/translate';
 import type { DeleteTargetRef, DesignerBlock, DesignerField, I18nText, Locale, ModuleDetail } from 'src/domain/dynamic/types';
-import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
+import { errorFor, leftoverMessages, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
+import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import DeleteDialog from 'src/presentation/dynamic/designer/DeleteDialog.vue';
 import FieldEditorDialog from 'src/presentation/dynamic/designer/FieldEditorDialog.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
@@ -38,6 +39,7 @@ import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useSessionNotify } from 'src/stores/session-notices';
 import { saveBlob } from 'src/services/file/save-blob';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { useIdentityStore } from 'src/stores/use-identity-store';
@@ -94,27 +96,37 @@ watch([() => route.query.tab, mod], ([q, m]) => {
 const forbidden = computed(() => isForbidden(query.error.value));
 const notFound = computed(() => (query.error.value as ApiError | null)?.status === 404);
 
+let alive = true;
+onBeforeUnmount(() => { alive = false; });
 const exporting = ref(false);
 async function exportTemplate() {
   exporting.value = true;
+  const label = leftLabel();
+  const trip = watchLeave();
+  const left = () => trip.left() || !alive;
   try {
     const key = moduleKey.value;
     const { blob, fileName, warningCount } = await dynamicApi.exportTemplate(key);
     saveBlob(blob, fileName);
-    if (warningCount > 0) await showNameFills(key);
+    if (warningCount > 0) await showNameFills(key, left, label);
   } catch (e) {
-    fail(e);
+    if (left()) notifyLeft('negative', t('designer.leftExportFailed', label), leftoverMessages(e as ApiError, []));
+    else fail(e);
   } finally {
+    trip.stop();
     exporting.value = false;
   }
 }
 
 // 缺繁中而補值的名稱（#190）；其他範本警告照舊只寫在檔案裡。檔案已經下載：清單取不到只提示，不當成匯出失敗
 const nameFills = ref<ExportNameFillGroup[]>([]);
-async function showNameFills(key: string) {
+async function showNameFills(key: string, left: () => boolean, label: { name: string }) {
   try {
-    nameFills.value = (await dynamicApi.getTemplateExportWarnings(key)).nameFills;
+    const fills = (await dynamicApi.getTemplateExportWarnings(key)).nameFills;
+    if (!left()) nameFills.value = fills;
+    else if (fills.length) notifyLeft('warning', t('apps.exportFill.title'), [label.name, ...fills.flatMap((f) => f.names)]);
   } catch (e) {
+    if (left()) return;
     $q.notify({ type: 'warning', message: t('apps.exportFill.loadFailed', { message: (e as ApiError).message }) });
   }
 }
@@ -124,6 +136,25 @@ const fail = (e: unknown, shown: string[] = []) => {
   notifyApiError((o) => $q.notify(o), e as ApiError, shown, t('designer.saveFailed'));
 };
 const mutation = <V, R>(fn: (v: V) => Promise<R>) => useDesignerMutation(fn, () => moduleKey.value);
+// ---- 送出途中離開（#612）：結果改用通知說是哪個模組，不動目前畫面的欄位、對話框與路由 ----
+const { watchLeave, notifyLeft } = useLeaveNotify();
+const notifyKept = useSessionNotify();
+const leftLabel = () => ({ name: mod.value ? resolveI18n(mod.value.name, locale.value) : moduleKey.value });
+const leftFailed = (label: { name: string }, e: unknown) => notifyLeft('negative', t('designer.leftFailed', label), leftoverMessages(e as ApiError, []));
+async function submitChange(run: () => Promise<unknown>, onError: (e: unknown) => void, onSaved?: () => void) {
+  const label = leftLabel();
+  const trip = watchLeave();
+  try {
+    await run();
+    if (trip.left()) notifyLeft('positive', t('designer.leftSaved', label));
+    else onSaved?.();
+  } catch (e) {
+    if (trip.left()) leftFailed(label, e);
+    else onError(e);
+  } finally {
+    trip.stop();
+  }
+}
 
 // ---- delete (module / block / field) ----
 // 沒有對應的設計器權限（Add／Edit／Delete）就不顯示入口（後端仍會擋，這裡只是不放一個按了只會 403 的按鈕）
@@ -141,8 +172,11 @@ function askDelete(target: DeleteTargetRef, name: string) {
 async function onDeleted() {
   if (deleteTarget.value?.kind === 'module') {
     qc.removeQueries({ queryKey: ['module', moduleKey.value] });
+    const trip = watchLeave();
     await Promise.all([qc.invalidateQueries({ queryKey: ['modules'] }), qc.invalidateQueries({ queryKey: ['menu'] })]);
-    await router.push('/system/dynamic-modules');
+    // 清單重抓期間自己走掉的，不再帶去模組清單
+    if (!trip.left()) await router.push('/system/dynamic-modules');
+    trip.stop();
     return;
   }
   await Promise.all(['module', 'schema', 'views', 'records', 'modules', 'rollup-sources'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
@@ -184,13 +218,14 @@ function openBlock(b?: DesignerBlock) {
 async function submitBlock() {
   if (!(await blockInput.value?.validate())) return;
   const { id, label, collapsed, columns } = blockForm.value;
-  const opts = {
-    onSuccess: () => { blockDialog.value = false; },
-    onError: (e: unknown) => { blockError.value = e as ApiError; fail(e, ['Label']); },
-  };
-  if (id === undefined) addBlock.mutate(label, opts);
-  else updateBlock.mutate({ id, label, collapsed, columns }, opts);
+  await submitChange(
+    () => (id === undefined ? addBlock.mutateAsync(label) : updateBlock.mutateAsync({ id, label, collapsed, columns })),
+    (e) => { blockError.value = e as ApiError; fail(e, ['Label']); },
+    () => { blockDialog.value = false; },
+  );
 }
+// 對話框開著就換到另一個模組：收掉，不讓它存到、刪到別的模組上
+watch(moduleKey, () => { blockDialog.value = false; deleteDialog.value = false; });
 
 // ---- fields ----
 const typeLabel = (f: DesignerField) => t(`designer.types.${f.type}`);
@@ -201,9 +236,9 @@ function move(index: number, delta: -1 | 1) {
   if (!b) return;
   const ids = b.fields.map((f) => f.id);
   [ids[index], ids[index + delta]] = [ids[index + delta]!, ids[index]!];
-  reorder.mutate({ blockId: b.id, ids }, { onError: (e) => fail(e) });
+  void submitChange(() => reorder.mutateAsync({ blockId: b.id, ids }), fail);
 }
-const changeStatus = (id: number, status: 'active' | 'inactive') => setStatus.mutate({ id, status }, { onError: (e) => fail(e) });
+const changeStatus = (id: number, status: 'active' | 'inactive') => void submitChange(() => setStatus.mutateAsync({ id, status }), fail);
 /** 手機寬度「⋮」選單的內容；一項都沒有時整顆不顯示。 */
 function rowActions(f: DesignerField, i: number): RowAction[] {
   const actions: RowAction[] = [];
@@ -279,30 +314,39 @@ async function putModule(save: ModuleSave): Promise<boolean> {
   return true;
 }
 /** 逾時不知道伺服器存了沒：不重送，重抓讓畫面以伺服器為準（名稱打過的字照失敗分支留在欄位上）。 */
-async function reloadAfterTimeout(key: string, afterReload?: () => void) {
-  $q.notify({
+async function reloadAfterTimeout(key: string, left: { name: string } | null, afterReload?: () => void) {
+  const notice = {
     type: 'warning', message: t('designer.saveUncertain'), timeout: 10000, multiLine: true,
     attrs: { 'data-testid': 'module-save-uncertain' },
-  });
+  };
+  // 已經離開的那次：說是哪個模組，登出或換帳號後不顯示
+  if (left) notifyKept({ ...notice, caption: left.name });
+  else $q.notify(notice);
   await qc.invalidateQueries({ queryKey: ['module', key] });
   if (alive && key === moduleKey.value) afterReload?.();
 }
 // The menu shows the icon, so module updates also refresh it.
 const updateModule = useDesignerMutation((v: { key: string; sent: Promise<boolean> }) => v.sent, (v) => v.key, ['menu']);
-let alive = true;
-onBeforeUnmount(() => { alive = false; });
 // 成功與失敗接在存檔本身上，不用 mutate 的回呼：緊接著下一次存檔時它會被略過；mutation 只負責成功後的查詢失效
 function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?: () => void, afterTimeoutReload?: () => void) {
   const save: ModuleSave = { key: moduleKey.value, patch, userId: identity.userId, done: false };
   saves.push(save);
   // 離頁後排隊中的照樣送完
   const sent = enqueueModuleSave(qc, save.key, () => putModule(save));
-  // 離頁後欄位已經不在，錯誤全部改用通知
-  sent.then((ok) => { if (ok) onSaved?.(); }).catch((e: unknown) => {
-    if ((e as ApiError).code === 'timeout') void reloadAfterTimeout(save.key, afterTimeoutReload);
-    if (alive) onError(e);
-    else fail(e);
-  });
+  // 離頁後欄位已經不在，成功與錯誤全部改用通知
+  const label = leftLabel();
+  const trip = watchLeave();
+  const left = () => trip.left() || !alive;
+  void sent.then((ok) => {
+    if (!ok) return;
+    if (left()) notifyLeft('positive', t('designer.leftSaved', label));
+    onSaved?.();
+  }).catch((e: unknown) => {
+    const timeout = (e as ApiError).code === 'timeout';
+    if (timeout) void reloadAfterTimeout(save.key, left() ? label : null, afterTimeoutReload);
+    if (!left()) onError(e);
+    else if (!timeout) leftFailed(label, e);
+  }).finally(trip.stop);
   updateModule.mutateAsync({ key: save.key, sent }).catch(() => {});
 }
 /**

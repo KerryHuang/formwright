@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Notify } from 'quasar';
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useModules } from 'src/application/dynamic/queries/modules-queries';
@@ -10,6 +10,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { duplicateModuleName } from 'src/domain/dynamic/module-name';
 import type { I18nText } from 'src/domain/dynamic/types';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
+import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { check, uncheck } from 'src/presentation/dynamic/designer/template-selection';
 import type { TemplateFieldSummary, TemplateSummary } from 'src/services/api/dynamic-api';
@@ -24,6 +25,10 @@ const templates = useTemplates();
 const instantiate = useInstantiateTemplate();
 const modules = useModules();
 const me = useMe();
+const { watchLeave, notifyLeft } = useLeaveNotify();
+// 按關閉等父層把對話框拿掉，也算離開
+let gone = false;
+onUnmounted(() => { gone = true; });
 // 沒有「權限設定」時後端照建、略過範本的權限建議，成功後的 warnings 會再說一次
 const skipsPermissions = computed(() => me.data.value !== undefined && !me.data.value.permissionAdmin);
 
@@ -52,37 +57,46 @@ const headerName = (code: string) => {
   return h ? resolveI18n(h.name, locale.value) : code;
 };
 
-function submit() {
+async function submit() {
   const tpl = picked.value!;
   messages.value = [];
   // 撞名只提醒、不擋建立：用送出前的模組清單比對（建立成功後清單會重抓，新模組自己也在裡面）；明細模組不上選單，不提醒
   const duplicates = new Set(tpl.modules.filter((m) => !m.detailOf)
     .map((m) => duplicateModuleName(modules.data.value ?? [], forms.value[m.code]!.name, locale.value))
     .filter((name) => name !== undefined));
-  instantiate.mutate({
-    key: tpl.key,
-    body: {
-      modules: tpl.modules.map((m) => ({ code: m.code, key: forms.value[m.code]!.key, name: forms.value[m.code]!.name })),
-      excludeFields: flat.value.filter((f) => !selected.value.has(f.code)).map((f) => f.code),
-    },
-  }, {
-    onSuccess: (r) => {
-      for (const message of r.warnings) Notify.create({ type: 'warning', message });
-      Notify.create({ type: 'positive', message: t('designer.template.created') });
-      for (const name of duplicates) {
-        Notify.create({
-          type: 'warning', message: t('designer.duplicateName', { name }), timeout: 10000, multiLine: true,
-          attrs: { 'data-testid': 'module-name-duplicate-hint' },
-        });
-      }
-      open.value = false;
-      if (r.modules[0]) router.push(`/system/dynamic-modules/${r.modules[0].key}`);
-    },
-    onError: (e) => {
-      const msgs = leftoverMessages(e as unknown as ApiError, []);
-      messages.value = msgs.length ? msgs : [t('designer.saveFailed')];
-    },
-  });
+  const name = resolveI18n(tpl.name, locale.value);
+  const trip = watchLeave();
+  const left = () => trip.left() || gone || !open.value;
+  try {
+    const r = await instantiate.mutateAsync({
+      key: tpl.key,
+      body: {
+        modules: tpl.modules.map((m) => ({ code: m.code, key: forms.value[m.code]!.key, name: forms.value[m.code]!.name })),
+        excludeFields: flat.value.filter((f) => !selected.value.has(f.code)).map((f) => f.code),
+      },
+    });
+    if (left()) {
+      const lines = [...r.warnings, ...[...duplicates].map((d) => t('designer.duplicateName', { name: d }))];
+      notifyLeft(lines.length ? 'warning' : 'positive', t('designer.template.leftDone', { name }), lines);
+      return;
+    }
+    for (const message of r.warnings) Notify.create({ type: 'warning', message });
+    Notify.create({ type: 'positive', message: t('designer.template.created') });
+    for (const duplicate of duplicates) {
+      Notify.create({
+        type: 'warning', message: t('designer.duplicateName', { name: duplicate }), timeout: 10000, multiLine: true,
+        attrs: { 'data-testid': 'module-name-duplicate-hint' },
+      });
+    }
+    open.value = false;
+    if (r.modules[0]) await router.push(`/system/dynamic-modules/${r.modules[0].key}`);
+  } catch (e) {
+    const msgs = leftoverMessages(e as ApiError, []);
+    if (left()) notifyLeft('negative', t('designer.template.leftFailed', { name }), msgs.length ? msgs : [t('designer.saveFailed')]);
+    else messages.value = msgs.length ? msgs : [t('designer.saveFailed')];
+  } finally {
+    trip.stop();
+  }
 }
 </script>
 

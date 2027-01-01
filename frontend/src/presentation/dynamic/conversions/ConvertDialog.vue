@@ -10,10 +10,11 @@ import { useConversionInputs, useConvertRecord } from 'src/application/dynamic/q
 import { fetchModuleSchema, useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
 import { canConvert, convertLines, defaultQuantities, groupPreview, lineErrorKey, quantityErrors, serverLineErrors } from 'src/domain/dynamic/conversion';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { ConversionLineStatus, ConvertBody, ConvertedTargetResult, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
+import type { ConversionLineStatus, ConvertBody, ConvertedTargetResult, DynamicRecord, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
 import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
+import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
@@ -24,6 +25,7 @@ const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const notifyKept = useSessionNotify();
+const { watchLeave, notifyLeft } = useLeaveNotify();
 const notifyError = useNotifyError();
 const router = useRouter();
 const qc = useQueryClient();
@@ -71,6 +73,9 @@ watch(() => [props.modelValue, props.conversion] as const, ([open]) => {
   for (const k of Object.keys(quantities)) delete quantities[Number(k)];
   Object.assign(quantities, defaultQuantities(lines.value ?? []));
 }, { immediate: true });
+
+// 換到另一張單據而元件沿用時收掉，開著的框不能拿來轉別張單據
+watch(() => props.recordId, () => emit('update:modelValue', false));
 
 // 逐列的有效容許比例（s2f §8.3，伺服器算好）；舊伺服器沒給就用轉換設定的
 const lineTolerance = (l: { tolerancePercent?: number }) => l.tolerancePercent ?? props.conversion.tolerancePercent ?? 0;
@@ -137,6 +142,15 @@ async function showServerFieldErrors(errors: Record<string, string[]>) {
   setErrors(Object.fromEntries(Object.entries(errors).filter(([k]) => shown.has(k)).map(([k, v]) => [k, joinList(v)])));
 }
 
+/** 離開畫面後才回來的失敗原因；欄列錯誤帶上那一列的名稱。 */
+async function leftReasons(err: ApiError, sent: NonNullable<ConvertBody['lines']>, titles: Map<number, string>) {
+  if (isStale(err)) return [t('docflow.convert.stale')];
+  if (err.status !== 400 || !err.errors) return [joinList(Object.values(err.errors ?? {}).flat()) || err.message || t('designer.saveFailed')];
+  const rows = await lineMessages(err.errors, sent);
+  const rest = messagesOutside(err.errors, Object.keys(err.errors).filter((k) => lineErrorKey(k)));
+  return [...[...rows].map(([id, messages]) => `${titles.get(id) ?? ''}${t('tasks.colon')}${joinList(messages)}`), ...rest];
+}
+
 async function submit() {
   serverErrors.value = new Map();
   const sent = lines.value ? convertLines(lines.value, quantities as Record<number, number>) : undefined;
@@ -146,9 +160,21 @@ async function submit() {
     inputFields.value.filter((f) => emptied(f) || !isBlank(formValues[f.key])).map((f) => [f.key, formValues[f.key]]),
   );
   const body: ConvertBody = { rowVersion: props.rowVersion, ...(Object.keys(filled).length && { values: filled }), ...(sent && { lines: sent }) };
+  // 換到另一張單據時元件可能沿用、props 換人：通知要用的字送出前就記下
+  const label = {
+    source: qc.getQueryData<DynamicRecord>(['record', props.recordId])?.title || `#${props.recordId}`,
+    name: targetName.value,
+  };
+  const titles = new Map((lines.value ?? []).map((l) => [l.lineId, l.title]));
+  const trip = watchLeave();
   try {
     const rec = await convert.mutateAsync({ id: props.recordId, key: props.conversion.key, body, idempotencyKey });
     idempotencyKey = newIdempotencyKey();
+    if (trip.left()) {
+      const made = (rec.created?.map((c) => c.title) ?? [rec.title]).filter(Boolean);
+      notifyLeft(rec.notices?.length ? 'warning' : 'positive', t('docflow.convert.leftDone', label), [...made, ...rec.notices ?? []]);
+      return;
+    }
     $q.notify({ type: 'positive', message: t('docflow.convert.done') });
     // Copied values the server left blank (not under this record's parent): one line each, kept until closed.
     rec.notices?.forEach((message) => notifyKept({ type: 'warning', message }));
@@ -160,6 +186,10 @@ async function submit() {
     await router.push(`/dynamic/${rec.moduleKey}/${rec.id}`);
   } catch (e) {
     const err = e as ApiError;
+    if (trip.left()) {
+      notifyLeft('negative', t('docflow.convert.leftFailed', label), await leftReasons(err, sent ?? [], titles));
+      return;
+    }
     if (err.status === 422) idempotencyKey = newIdempotencyKey();
     if (err.status === 400 && err.errors) {
       const messages = await lineMessages(err.errors, sent ?? []);
@@ -182,6 +212,8 @@ async function submit() {
         actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => void reload() }],
       });
     } else notifyError(err, t('designer.saveFailed'));
+  } finally {
+    trip.stop();
   }
 }
 </script>

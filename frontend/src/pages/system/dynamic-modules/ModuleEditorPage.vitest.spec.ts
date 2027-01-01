@@ -19,8 +19,20 @@ import { TEST_LIMITS } from 'src/stores/test-limits';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import ModuleEditorPage from './ModuleEditorPage.vue';
 
+const notified = vi.hoisted(() => vi.fn());
+vi.mock('quasar', async (orig) => {
+  const actual = await orig<typeof import('quasar')>();
+  return {
+    ...actual,
+    useQuasar: () => {
+      const q = actual.useQuasar();
+      return Object.create(q, { notify: { value: (o: unknown) => { notified(o); return (q.notify as (o: unknown) => unknown)(o); } } });
+    },
+  };
+});
+
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getModule: vi.fn(), patchModule: vi.fn(), entities: vi.fn(), getPreviewSchema: vi.fn(), exportTemplate: vi.fn(), getTemplateExportWarnings: vi.fn(), deleteCheck: vi.fn(), deleteTarget: vi.fn(), getMe: vi.fn(),
-  getEvents: vi.fn(), getChecks: vi.fn(), getLedger: vi.fn(), getWorkflow: vi.fn(), getApprovalFlows: vi.fn(), getModules: vi.fn(), getModulePolicies: vi.fn(), saveModulePolicy: vi.fn(), getTaskRules: vi.fn(), getEffectivePolicies: vi.fn(), addBlock: vi.fn(), updateBlock: vi.fn() } }));
+  getEvents: vi.fn(), getChecks: vi.fn(), getLedger: vi.fn(), getWorkflow: vi.fn(), getApprovalFlows: vi.fn(), getModules: vi.fn(), getModulePolicies: vi.fn(), saveModulePolicy: vi.fn(), getTaskRules: vi.fn(), getEffectivePolicies: vi.fn(), addBlock: vi.fn(), updateBlock: vi.fn(), reorderFields: vi.fn(), setFieldStatus: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
 
 const detail: ModuleDetail = {
@@ -1174,7 +1186,7 @@ describe('ModuleEditorPage', () => {
       w.unmount();
       slow.reject(nameRejected);
       await flushPromises();
-      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: '名稱必須有英文' }));
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: '「模組」的變更沒有儲存', caption: expect.stringContaining('名稱必須有英文') }));
     });
   });
 
@@ -1386,5 +1398,157 @@ describe('ModuleEditorPage', () => {
       expect(w.get('[data-testid="field-5"]').text()).not.toContain('f_5');
       w.unmount();
     });
+  });
+});
+
+describe('ModuleEditorPage 送出後立刻離開 (#612)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    document.body.innerHTML = '';
+    api.getModules.mockResolvedValue([]);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  const field = (id: number) => ({
+    id, key: `f_${id}`, type: 'text' as const, label: { 'zh-TW': `欄${id}` }, blockId: 9, sequence: id, status: 'Active' as const, options: [],
+    config: { required: false, readOnly: false, showInList: false, isFilterable: false, isSortable: false },
+  });
+  const withBlock: ModuleDetail = { ...detail, status: 'Draft', blocks: [{ id: 9, label: { 'zh-TW': '區塊' }, sequence: 1, collapsed: false, columns: 2, fields: [field(1), field(2)] }] };
+  type Pending = { resolve: (r: unknown) => void; reject: (e: unknown) => void };
+  const defer = (mock: { mockImplementation: (f: () => never) => unknown }) => {
+    const done = {} as Pending;
+    mock.mockImplementation(() => new Promise((resolve, reject) => { done.resolve = resolve; done.reject = reject; }) as never);
+    return done;
+  };
+  const q = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+  type Page = Awaited<ReturnType<typeof mountPage>>;
+  const button = (title: string) => [...document.body.querySelectorAll<HTMLElement>(`button[title="${title}"]`)].find((b) => !(b as HTMLButtonElement).disabled)!;
+  const byText = (text: string) => [...document.body.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent!.trim().endsWith(text))!;
+
+  /** 掛在 document 上才點得到對話框。 */
+  async function page() {
+    const w = await mountPage(withBlock);
+    document.body.appendChild(w.element);
+    return w;
+  }
+  const routerOf = (w: Page) => (w.findComponent(ModuleEditorPage).vm as unknown as { $router: import('vue-router').Router }).$router;
+  async function leave(w: Page) {
+    const router = routerOf(w);
+    await router.push('/m/other');
+    await flushPromises();
+    notified.mockClear();
+    return router;
+  }
+
+  // 每一種送出：[名稱, 送出, 暫緩哪個 API]
+  const ACTIONS: [string, (w: Page) => Promise<void>, () => Pending][] = [
+    ['模組設定', async (w) => { (w.findComponent(IconSelect).vm.$emit as (e: string, v: string) => void)('update:modelValue', 'star'); await flushPromises(); }, () => defer(api.patchModule)],
+    ['新增區塊', async (w) => {
+      q('add-block').click();
+      await flushPromises();
+      const input = document.body.querySelector<HTMLInputElement>('.q-dialog [data-testid="i18n-zh-TW"] input, .q-dialog input')!;
+      input.value = '新區塊';
+      input.dispatchEvent(new Event('input'));
+      await flushPromises();
+      byText(zhTW.designer.save).click();
+      await flushPromises();
+    }, () => defer(api.addBlock)],
+    ['欄位排序', async () => { button(zhTW.designer.moveDown).click(); await flushPromises(); }, () => defer(api.reorderFields)],
+    ['停用欄位', async () => { byText(zhTW.designer.deactivate).click(); await flushPromises(); }, () => defer(api.setFieldStatus)],
+  ];
+
+  it.each(ACTIONS)('%s，成功：通知說是哪個模組，不動目前頁面', async (_, send, pending) => {
+    const w = await page();
+    const done = pending();
+    await send(w);
+    const router = await leave(w);
+    done.resolve({});
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/m/other');
+    expect(notified).toHaveBeenCalledTimes(1);
+    expect(notified.mock.calls[0]![0]).toMatchObject({ type: 'positive', message: '「模組」的變更已儲存', timeout: 0 });
+    w.unmount();
+  });
+
+  it.each(ACTIONS)('%s，失敗：通知說是哪個模組沒存成與原因', async (_, send, pending) => {
+    const w = await page();
+    const done = pending();
+    await send(w);
+    await leave(w);
+    done.reject(Object.assign(new Error('名稱已被使用'), { status: 409 }));
+    await flushPromises();
+    expect(notified).toHaveBeenCalledTimes(1);
+    expect(notified.mock.calls[0]![0]).toMatchObject({ type: 'negative', message: '「模組」的變更沒有儲存', caption: '名稱已被使用', timeout: 0 });
+    w.unmount();
+  });
+
+  it.each(ACTIONS)('%s，登出或換帳號後：不顯示', async (_, send, pending) => {
+    for (const ok of [true, false]) {
+      const w = await page();
+      const done = pending();
+      await send(w);
+      await leave(w);
+      useIdentityStore(lastPinia).clear();
+      useIdentityStore(lastPinia).setSession('bob');
+      if (ok) done.resolve({});
+      else done.reject(Object.assign(new Error('x'), { status: 401 }));
+      await flushPromises();
+      w.unmount();
+    }
+    expect(notified).not.toHaveBeenCalled();
+  });
+
+  async function deleteModule() {
+    api.deleteCheck.mockResolvedValue({ canDelete: true, blockers: [], purge: { records: 0, indexRows: 0, historyRows: 0 } });
+    const w = await page();
+    const done = defer(api.deleteTarget);
+    q('delete-module').click();
+    await flushPromises();
+    const input = document.body.querySelector<HTMLInputElement>('input[data-testid="delete-confirm-input"], [data-testid="delete-confirm-input"] input')!;
+    input.value = 'm';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    q('delete-submit').click();
+    await flushPromises();
+    return { w, done };
+  }
+
+  it.each([true, false])('刪除模組後離開（頁面卸載 %s），成功：通知刪了哪個，不把人帶到模組清單', async (unmount) => {
+    const { w, done } = await deleteModule();
+    const router = await leave(w);
+    const push = vi.spyOn(router, 'push');
+    if (unmount) w.unmount();
+    done.resolve({});
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
+    expect(notified).toHaveBeenCalledTimes(1);
+    expect(notified.mock.calls[0]![0]).toMatchObject({ type: 'positive', message: '「模組」已刪除', timeout: 0 });
+    if (!unmount) w.unmount();
+  });
+
+  it('對話框開著就換到另一個模組：收掉', async () => {
+    const { w } = await deleteModule();
+    await leave(w);
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="delete-confirm-input"]')).toBeNull());
+    w.unmount();
+  });
+
+  it('刪除模組後離開，失敗：通知沒刪成與原因；登出後不顯示', async () => {
+    const { w, done } = await deleteModule();
+    await leave(w);
+    w.unmount();
+    done.reject(Object.assign(new Error('模組還有記錄'), { status: 500 }));
+    await flushPromises();
+    expect(notified.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ type: 'negative', message: '「模組」刪除沒有成功', caption: '模組還有記錄' })]);
+
+    const again = await deleteModule();
+    await leave(again.w);
+    useIdentityStore(lastPinia).clear();
+    again.done.resolve({});
+    await flushPromises();
+    expect(notified).not.toHaveBeenCalled();
+    again.w.unmount();
   });
 });

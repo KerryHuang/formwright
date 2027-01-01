@@ -1,6 +1,6 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
+import { createPinia, setActivePinia } from 'pinia';
 import * as quasar from 'quasar';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
@@ -8,7 +8,20 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { dynamicApi, type TemplateSummary } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import TemplateDialog from './TemplateDialog.vue';
+
+const notified = vi.hoisted(() => vi.fn());
+vi.mock('quasar', async (orig) => {
+  const actual = await orig<typeof import('quasar')>();
+  return {
+    ...actual,
+    useQuasar: () => {
+      const q = actual.useQuasar();
+      return Object.create(q, { notify: { value: (o: unknown) => { notified(o); return (q.notify as (o: unknown) => unknown)(o); } } });
+    },
+  };
+});
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getTemplates: vi.fn(), instantiateTemplate: vi.fn(), getMe: vi.fn(), getModules: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
@@ -31,9 +44,11 @@ async function mountDialog(permissionAdmin = true) {
   router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { render: () => null } }, { path: '/system/dynamic-modules/:k', component: { render: () => null } }] });
   await router.push('/');
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+  const pinia = createPinia();
+  setActivePinia(pinia);
   const w = mount(TemplateDialog, {
     props: { modelValue: true }, attachTo: document.body,
-    global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], router, i18n, createPinia(),
+    global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], router, i18n, pinia,
       [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]] },
   });
   await flushPromises();
@@ -164,5 +179,67 @@ describe('TemplateDialog', () => {
     expect(title()).toBe('order');
     expect(q('module-card-order')!.querySelector('.text-subtitle2 .code')!.textContent).toBe('order');
     w.unmount();
+  });
+});
+
+describe('TemplateDialog 送出後立刻離開 (#612)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = '';
+    api.getModules.mockResolvedValue([]);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+
+  type Pending = { resolve: (r: unknown) => void; reject: (e: unknown) => void };
+  const OK = { modules: [{ code: 'order', key: 'order', id: 1 }], warnings: ['群組「x」不存在'] };
+  async function leaveWhileCreating(how: 'route' | 'close') {
+    let done!: Pending;
+    api.instantiateTemplate.mockImplementation(() => new Promise((resolve, reject) => { done = { resolve, reject }; }) as never);
+    const w = await mountDialog();
+    await click('template-sales');
+    await click('template-create');
+    if (how === 'route') await router.push('/system/dynamic-modules/elsewhere');
+    w.unmount();   // 換頁，或按關閉後父層把對話框拿掉
+    return { done, at: router.currentRoute.value.path };
+  }
+  const only = () => {
+    expect(notified).toHaveBeenCalledTimes(1);
+    return notified.mock.calls[0]![0] as { type: string; message: string; caption?: string; timeout: number };
+  };
+
+  it.each(['route', 'close'] as const)('成功（%s）：不導頁，通知說從哪個範本建好與要注意的事', async (how) => {
+    const { done, at } = await leaveWhileCreating(how);
+    done.resolve(OK);
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe(at);
+    const note = only();
+    expect(note).toMatchObject({ type: 'warning', timeout: 0 });
+    expect(note.message).toBe('已從範本「銷售」建立模組，請檢查後再啟用');
+    expect(note.caption).toBe('群組「x」不存在');
+  });
+
+  it('失敗：通知說是哪個範本沒建成與原因', async () => {
+    const { done } = await leaveWhileCreating('route');
+    done.reject(Object.assign(new Error('代號已被使用'), { status: 409 }));
+    await flushPromises();
+    const note = only();
+    expect(note).toMatchObject({ type: 'negative', timeout: 0 });
+    expect(note.message).toBe('從範本「銷售」建立模組沒有成功');
+    expect(note.caption).toBe('代號已被使用');
+  });
+
+  it.each([
+    ['登出或 401 後', false],
+    ['換帳號後', true],
+  ])('%s：不顯示', async (_, again) => {
+    for (const ok of [true, false]) {
+      const { done } = await leaveWhileCreating('route');
+      useIdentityStore().clear();
+      if (again) useIdentityStore().setSession('bob');
+      if (ok) done.resolve(OK);
+      else done.reject(Object.assign(new Error('x'), { status: 500 }));
+      await flushPromises();
+    }
+    expect(notified).not.toHaveBeenCalled();
   });
 });
