@@ -307,7 +307,7 @@ describe('單據頁送出後換記錄或離開（#622）', () => {
       submitOnce();
       await vi.waitFor(() => expect(release).toBeTypeOf('function'));
       submitOnce();
-      await flushPromises();
+      await new Promise((r) => setTimeout(r, 50)); // 表單驗證跑完才會送出，等它有機會送
       expect(api.createRecord).toHaveBeenCalledTimes(1);
       release();
       await flushPromises();
