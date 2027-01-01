@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import { useDeleteTask, useTask, useTaskComments, useUpdateTask } from 'src/application/dynamic/queries/tasks-queries';
 import DateSelect from 'src/components/framework/DateSelect.vue';
@@ -31,8 +32,15 @@ const update = useUpdateTask();
 const del = useDeleteTask();
 const movedOut = useMovedOutNotice();
 
-const data = computed(() => task.data.value);
-const missing = computed(() => !!task.error.value && !data.value);
+// 看不到的任務後端回 404：先前的內容要收掉，再次讀到才恢復，之後遇到別的失敗也不放回來（#634）
+const gone = ref(false);
+watch([() => (task.error.value as ApiError | null)?.status, () => task.isSuccess.value, () => props.taskId], ([failed, found]) => {
+  if (failed === 404) gone.value = true;
+  else if (found) gone.value = false;
+}, { immediate: true, flush: 'sync' });
+watch(() => props.taskId, () => { if ((task.error.value as ApiError | null)?.status !== 404) gone.value = false; }, { flush: 'sync' });
+const data = computed(() => (gone.value ? undefined : task.data.value));
+const missing = computed(() => gone.value || (!!task.error.value && !data.value));
 const draft = ref({
   title: '', description: '', assignee: null as string | null, startDate: null as string | null, dueDate: null as string | null, status: 'todo' as TaskStatus,
 });
@@ -41,6 +49,8 @@ const confirming = ref(false);
 // 父任務改完成、還有未完成子任務：後端回 409 subtasksOpen，三選一後帶 cascade 重送
 const openCount = ref(0);
 const openChoice = ref(false);
+// 任務讀不到時框裡改成說明文字；疊在上面的確認框要收掉，換任務也一樣
+useDialogScope({ denied: () => gone.value || task.forbidden.value, target: () => props.taskId }, () => { confirming.value = false; openChoice.value = false; });
 
 const draftOf = (d: NonNullable<typeof data.value>) => ({
   title: d.title, description: d.description ?? '', assignee: d.assigneeUserId, startDate: d.startDate, dueDate: d.dueDate, status: d.status,

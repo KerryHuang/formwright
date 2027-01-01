@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { queryClientOf } from 'src/test-utils/query-client-of';
 import { recentFailedRequestId } from 'src/services/ops/last-failure';
 import { bodyOf, HttpFail, HttpRaw, mockHttp, type Call } from 'src/test-utils/mock-http';
 import TaskDialog from './TaskDialog.vue';
@@ -911,6 +912,31 @@ describe('TaskDialog subtasks', () => {
     await flushPromises();
     await new Promise((r) => setTimeout(r, 20));
     expect(calls.filter((c) => c.url === '/tasks/5/subtasks')).toHaveLength(1);
+    w.unmount();
+  });
+
+  it.each([403, 404])('#634：確認刪除開著時任務被拒（%s），確認框收掉、內容改成看不到，恢復後不再打開', async (status) => {
+    const o: Opts = { task: { title: '機密', canDelete: true } };
+    const w = await mountDialog(o);
+    const client = queryClientOf(w);
+    client.setDefaultOptions({ queries: { retry: false } });
+    const open = () => [...body().querySelectorAll('[data-testid="task-delete-confirm"]')].length;
+    (body().querySelector('[data-testid="task-delete"]') as HTMLElement).click();
+    await vi.waitFor(() => expect(open()).toBe(1));
+    o.taskStatus = status;
+    await client.refetchQueries();
+    await vi.waitFor(() => expect(open()).toBe(0));
+    for (const later of [status, 500]) {
+      o.taskStatus = later;
+      await client.refetchQueries();
+      await flushPromises();
+      expect(body().textContent).not.toContain('機密');
+      expect(body().querySelector('[data-testid="task-not-found"]')).not.toBeNull();
+    }
+    o.taskStatus = undefined;
+    await client.refetchQueries();
+    await vi.waitFor(() => expect(body().querySelector('[data-testid="task-delete"]')).not.toBeNull());
+    expect(open()).toBe(0);
     w.unmount();
   });
 });

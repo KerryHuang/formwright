@@ -2,6 +2,7 @@
 import { Dialog } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDialogScope, useOpenedDialog } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import type { I18nText, ListView } from 'src/domain/dynamic/types';
@@ -37,9 +38,12 @@ function submit() {
   saving.value = false;
   emit('saveAs', { name: { ...Object.fromEntries(requiredTextLocales().map((l) => [l, name])), [locale.value]: name }, shared: form.value.shared, isDefault: form.value.isDefault, mineOnly: form.value.mineOnly });
 }
+const confirming = useOpenedDialog();
 function confirmRemove() {
-  Dialog.create({ message: t('dynamic.view.confirmDelete'), cancel: true, persistent: true }).onOk(() => emit('remove'));
+  confirming.track(Dialog.create({ message: t('dynamic.view.confirmDelete'), cancel: true, persistent: true })).onOk(() => emit('remove'));
 }
+// 刪的是「目前的檢視」：檢視換了、換模組或沒權限（選單卸載）就收掉確認框
+useDialogScope({ target: () => props.current?.id }, confirming.hide);
 </script>
 
 <template>

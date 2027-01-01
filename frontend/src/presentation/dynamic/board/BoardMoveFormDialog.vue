@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
 import type { DetailRowPayload, ModuleSchema } from 'src/domain/dynamic/types';
+import { useCloseWhenDenied } from 'src/components/framework/useDialogScope';
 import { landedIn } from 'src/domain/dynamic/record-board';
 import DynamicForm from 'src/presentation/dynamic/components/DynamicForm.vue';
 import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
@@ -30,8 +31,11 @@ const { sending, begin } = useSends();
 watch(open, (v) => {
   if (!v) return;
   serverErrors.value = props.initialErrors;
-  void recordQuery.refetch();
+  // 先前被拒過的那一筆再打開：重讀仍被拒就收掉
+  void recordQuery.refetch().then(() => { if (recordQuery.forbidden.value) open.value = false; });
 });
+useCloseWhenDenied(() => (open.value ? props.recordId : null), () => recordQuery.forbidden.value, () => { open.value = false; });
+const ready = computed(() => (recordQuery.forbidden.value ? undefined : recordQuery.data.value));
 
 /**
  * 表單拿原記錄當唯讀判斷與變更比對的基準（審查 r1 必修 1：目標狀態若會觸發「全單唯讀」，不能提前鎖住表單）；
@@ -43,8 +47,9 @@ const uploadedRowVersion = ref<string>();
 watch(() => recordQuery.data.value?.rowVersion, () => { uploadedRowVersion.value = undefined; });
 
 async function onSubmit(values: Record<string, unknown>, details: Record<string, DetailRowPayload[]>) {
-  const r = recordQuery.data.value;
-  if (!r) return;
+  const r = ready.value;
+  if (!open.value || !r || r.id !== props.recordId || r.moduleKey !== props.schema.key) return;
+  const here = () => open.value && props.recordId === r.id;
   // 編輯模式只送改過的值；分欄欄位是預填的，要自己帶上
   const body = {
     moduleKey: props.schema.key, id: r.id, values: { ...values, [props.groupByKey]: props.value }, rowVersion: uploadedRowVersion.value ?? r.rowVersion,
@@ -56,7 +61,7 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
   try {
     const saved = await save.mutateAsync({ ...body, idempotencyKey: send.key });
     send.succeeded();
-    open.value = false;
+    if (here()) open.value = false;
     // 後端略過不可寫的輸入仍回 200：分欄欄位沒變就是沒移成，通知並讓看板重新整理（審查 r1 必修 2）
     if (!landedIn(saved, props.groupByKey, props.value)) {
       $q.notify({ type: 'negative', message: t('recordBoard.moveIgnored') });
@@ -67,14 +72,14 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
   } catch (e) {
     const err = e as ApiError;
     send.rejected(err.status);
-    if (err.status === 400 && err.errors) {
+    if (err.status === 400 && err.errors && here()) {
       serverErrors.value = err.errors;
       const keys = ['_record', ...props.schema.blocks.flatMap((b) => b.fields.map((f) => f.key))];
       const rest = messagesOutside(err.errors, keys);
       if (rest.length) $q.notify({ type: 'negative', message: joinList(rest) });
     } else if (err.status === 409 && isStale(err)) {
       $q.notify({ type: 'warning', message: t('recordBoard.stale') });
-      open.value = false;
+      if (here()) open.value = false;
       emit('stale');
     } else $q.notify({ type: 'negative', message: err.message ?? t('recordBoard.moveFailed') });
   } finally {
@@ -91,9 +96,9 @@ async function onSubmit(values: Record<string, unknown>, details: Record<string,
         <q-btn flat round dense icon="close" :aria-label="t('dynamic.cancel')" data-testid="board-move-form-close" @click="open = false" />
       </q-card-section>
       <q-card-section class="board-move-form__body">
-        <q-inner-loading :showing="!recordQuery.data.value" />
+        <q-inner-loading :showing="!ready" />
         <DynamicForm
-          v-if="recordQuery.data.value" mode="edit" :schema="schema" :record="recordQuery.data.value" :changes="changes"
+          v-if="ready" mode="edit" :schema="schema" :record="ready" :changes="changes"
           :server-errors="serverErrors" :saving="sending(`edit:${recordId}`)" @submit="onSubmit" @row-version="(v) => (uploadedRowVersion = v)"
         />
       </q-card-section>

@@ -22,13 +22,14 @@ export function usePrintAction(moduleKey: MaybeRefOrGetter<string>, recordId: Ma
 
   // Each request gets a number; a record switch bumps it, so an answer that arrives after the switch is dropped instead of opening on the new record.
   let seq = 0;
-  watch(() => [toValue(moduleKey), toValue(recordId)], () => {
+  function close() {
     seq += 1;
     open.value = false;
     html.value = '';
     title.value = '';
     busy.value = false;
-  });
+  }
+  watch(() => [toValue(moduleKey), toValue(recordId)], close);
 
   async function show(key: string, name: string) {
     if (busy.value) return; // synchronous guard: a second click while loading must not send a second request
@@ -47,5 +48,5 @@ export function usePrintAction(moduleKey: MaybeRefOrGetter<string>, recordId: Ma
     }
   }
 
-  return { items, html, title, open, busy, show };
+  return { items, html, title, open, busy, show, close };
 }

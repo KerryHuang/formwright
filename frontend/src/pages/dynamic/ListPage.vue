@@ -40,6 +40,7 @@ import ToolbarPanel from 'src/presentation/dynamic/list/ToolbarPanel.vue';
 import ViewMenu from 'src/presentation/dynamic/list/ViewMenu.vue';
 import EmptyState from 'src/components/framework/EmptyState.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { formatLocalMinute } from 'src/presentation/format-minute';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -381,8 +382,13 @@ async function loadMore(key: string) {
 
 /** 拖拉或「移到…」：送既有的 PUT 只改分欄欄位（D-03）；要補欄位時開表單，其他錯誤退回原欄並顯示訊息（§6.4）。 */
 const saveRecord = useSaveRecord();
-const moveForm = ref<{ open: boolean; recordId: number; value: unknown; columnLabel: string; errors?: Record<string, string[]> }>({
-  open: false, recordId: 0, value: null, columnLabel: '',
+type MoveForm = { open: boolean; recordId: number; value: unknown; columnLabel: string; errors?: Record<string, string[]> };
+const noMove = (): MoveForm => ({ open: false, recordId: 0, value: null, columnLabel: '' });
+const moveForm = ref(noMove());
+const dialogs = useDialogScope({ denied: () => forbidden.value, target: () => moduleKey.value }, () => {
+  moveForm.value = noMove();
+  settingsOpen.value = false;
+  importing.value = false;
 });
 async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
   const b = board.value;
@@ -394,26 +400,27 @@ async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
     return;
   }
   const value = moveValue(column);
+  const here = dialogs.mark();
   try {
     const saved = await saveRecord.mutateAsync({
       moduleKey: moduleKey.value, id: card.record.id, values: { [b.groupByKey]: value }, rowVersion: card.record.rowVersion,
     });
     if (!landedIn(saved, b.groupByKey, value)) {
       Notify.create({ type: 'negative', message: t('recordBoard.moveIgnored') });
-      void boardQuery.refetch();
+      if (here()) void boardQuery.refetch();
       return;
     }
     Notify.create({ type: 'positive', message: t('recordBoard.moved', { column: columnLabel(column, t) }) });
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 400 && needsForm(err.errors, b.groupByKey)) {
+    if (err.status === 400 && needsForm(err.errors, b.groupByKey) && here()) {
       moveForm.value = { open: true, recordId: card.record.id, value, columnLabel: columnLabel(column, t), errors: err.errors };
     } else if (err.status === 400) {
       const message = Object.values(err.errors ?? {}).flat().find((m) => !!m);
       Notify.create({ type: 'negative', message: message ?? t('recordBoard.moveFailed') });
     } else if (err.status === 409 && isStale(err)) {
       Notify.create({ type: 'warning', message: t('recordBoard.stale') });
-      void boardQuery.refetch();
+      if (here()) void boardQuery.refetch();
     } else Notify.create({ type: 'negative', message: err.message ?? t('recordBoard.moveFailed') });
   }
 }
@@ -440,7 +447,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
           />
         </div>
         <ViewMenu
-          class="list-toolbar__view" :views="views" :current="currentView" :modified="modified" :mine-only="mineOnly"
+          :key="moduleKey" class="list-toolbar__view" :views="views" :current="currentView" :modified="modified" :mine-only="mineOnly"
           @select="(id) => applyView(views.find((v) => v.id === id))"
           @save-as="saveAs" @update="updateCurrent" @remove="removeCurrent" @set-default="setDefault"
         />

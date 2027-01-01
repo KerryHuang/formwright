@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -64,13 +65,13 @@ const recordId = computed(() => Number(route.params.id));
 // goes out in parallel with the record, and only a refusal falls back to the record-scoped one.
 const viaApproval = computed(() => route.query.via === 'approval');
 const schemaQuery = useModuleSchema(moduleKey, computed(() => !viaApproval.value));
-const viaGrant = computed(() => viaApproval.value || isForbidden(schemaQuery.error.value));
+const viaGrant = computed(() => viaApproval.value || schemaQuery.forbidden.value);
 const recordQuery = useRecord(recordId);
 // An approver who can read the module anyway may see more rollups on this one record than the plain schema lists (approvalRollups).
 const rollupScoped = computed(() => !!recordQuery.data.value?.approvalRollups);
 const grantSchemaQuery = useRecordScopedSchema(moduleKey, recordId, computed(() => viaGrant.value || rollupScoped.value));
 const schema = computed(() => (rollupScoped.value ? grantSchemaQuery.data.value : undefined)
-  ?? schemaQuery.data.value ?? grantSchemaQuery.data.value);
+  ?? (viaGrant.value ? undefined : schemaQuery.data.value) ?? grantSchemaQuery.data.value);
 const moduleName = computed(() => resolveI18n(schema.value?.name, locale.value));
 // While the plain schema is refused (or skipped), the record-scoped request decides what went wrong.
 const schemaError = computed(() => (viaGrant.value ? grantSchemaQuery.error.value : schemaQuery.error.value));
@@ -206,14 +207,16 @@ watch(() => (contentShown.value ? recordQuery.data.value?.id : undefined), (id) 
 }, { immediate: true });
 const conversionsQuery = useRecordConversions(recordId, computed(() => contentShown.value && !grant.value));
 const convertKey = ref<string | null>(null);
-// 換到另一張單據就收掉：框由這裡的鍵決定開關，那張的轉換清單晚到時不能再把它打開
-watch(recordId, () => {
+// 換到另一張單據、或讀取權限被收回就收掉：框由這裡的鍵決定開關，那張的轉換清單晚到時不能再把它打開
+// 讀取失敗（failed）只是一時的，不收；看不到這一筆（403、404）才收
+useDialogScope({ denied: () => problem.value !== undefined && problem.value !== 'failed', target: () => `${moduleKey.value}/${recordId.value}` }, () => {
   convertKey.value = null;
   submitTo.value = null;
   amendTo.value = null;
   catchUpEvent.value = null;
   blocked.value = null;
   confirming.value = false;
+  print.close();
 });
 const convertOpen = computed(() => (conversionsQuery.data.value ?? []).find((c) => c.key === convertKey.value));
 const convertTargetName = (c: RecordConversion) => resolveI18n(c.targetName, locale.value);
@@ -493,13 +496,13 @@ async function onDelete() {
       <RecordLedger v-if="schema.ledger && !grant" :record-id="recordId" :module-key="moduleKey" :period-locked="!!periodLock" />
       <RecordConversions v-if="!grant" :record-id="recordId" :closed="schema.readOnly" />
       <ApprovalPanel
-        v-if="approval && approvalQuery.data.value" :approval="approvalQuery.data.value" :schema="schema" :record="recordQuery.data.value" :record-id="recordId" :module-key="moduleKey"
+        v-if="approval && approvalQuery.data.value" :key="recordId" :approval="approvalQuery.data.value" :schema="schema" :record="recordQuery.data.value" :record-id="recordId" :module-key="moduleKey"
         :readonly="!!schema.readOnly"
       />
       <DynamicDetail :schema="schema" :record="recordQuery.data.value" />
       <DetailTables v-if="schema.details?.length" class="q-mt-md" :details="schema.details" :rows="recordQuery.data.value.details ?? {}" :primary-keys="schema.plan?.primaryKeys" />
       <RecordStructures v-if="schema.structures?.length && !grant" :record-id="recordId" :module-key="moduleKey" :structures="schema.structures" />
-      <RecordTasks v-if="schema.tasksEnabled !== false && !grant" :record-id="recordId" :closed="!!schema.readOnly" />
+      <RecordTasks v-if="schema.tasksEnabled !== false && !grant" :key="recordId" :record-id="recordId" :closed="!!schema.readOnly" />
       <template v-if="!grant">
         <RecordEffects :record-id="recordId" />
         <RelatedTabs :record-id="recordId" />

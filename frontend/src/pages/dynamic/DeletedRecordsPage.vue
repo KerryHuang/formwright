@@ -7,12 +7,14 @@ import { useDeletedBatch, useDeletedBatches, useRestoreBatch } from 'src/applica
 import { useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
 import EmptyState from 'src/components/framework/EmptyState.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { useCloseWhenDenied, useDialogScope } from 'src/components/framework/useDialogScope';
 import type { DeletedBatch, RestoreMissing, RestoreResult } from 'src/domain/dynamic/deleted-records';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { formatTime } from 'src/domain/ops/ops-format';
 import DynamicDetail from 'src/presentation/dynamic/components/DynamicDetail.vue';
 import DetailTables from 'src/presentation/dynamic/details/DetailTables.vue';
 import type { ApiError } from 'src/services/api/http';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 /** 已刪除的記錄（階段 5 設計 §8.2）：列出、唯讀預覽、逐筆還原。能不能還原由後端判斷，這裡只顯示原因。 */
 const SIZE = 20;
@@ -57,25 +59,32 @@ const missingInfo = computed(() => {
   // 只有一筆時訊息已經講了，不重複列；認不出目標模組的例外，要說明
   return m.missing.length > 1 || more > 0 || hidden > 0 || m.missing.some((x) => !x.targetModuleKey) ? { items: m.missing, more, hidden } : undefined;
 });
-watch(moduleKey, () => { page.value = 1; previewId.value = null; done.value = undefined; blocked.value = undefined; });
+watch(moduleKey, () => { page.value = 1; });
+const dialogs = useDialogScope({ denied: () => forbidden.value, target: () => moduleKey.value }, () => { previewId.value = null; done.value = undefined; blocked.value = undefined; });
+useCloseWhenDenied(() => previewId.value, () => preview.forbidden.value, () => { previewId.value = null; });
 
 const restoring = useRestoreBatch();
 const restoringId = ref<number>();
+const notifyKept = useSessionNotify();
 async function restore(b: DeletedBatch) {
   const title = titleOf(b);
+  const here = dialogs.mark();
   done.value = undefined;
   blocked.value = undefined;
   restoringId.value = b.id;
   try {
-    done.value = { title, result: await restoring.mutateAsync({ id: b.id, rowVersion: b.rowVersion }) };
+    const result = await restoring.mutateAsync({ id: b.id, rowVersion: b.rowVersion });
+    if (here()) done.value = { title, result };
     Notify.create({ type: 'positive', message: t('dynamic.deletedRecords.restored', { title }) });
   } catch (e) {
     const err = e as ApiError;
     const field = Object.values(err.errors ?? {}).flat().find((m) => !!m);
-    blocked.value = { title, message: field ?? err.message ?? t('dynamic.deletedRecords.failed'), missing: err.restoreMissing };
+    const message = field ?? err.message ?? t('dynamic.deletedRecords.failed');
+    if (here()) blocked.value = { title, message, missing: err.restoreMissing };
+    else notifyKept({ type: 'negative', message: t('dynamic.deletedRecords.blocked', { title }), caption: message });
   } finally {
     restoringId.value = undefined;
-    previewId.value = null;
+    if (here()) previewId.value = null;
   }
 }
 </script>

@@ -146,7 +146,7 @@ const shareOpen = ref(false);
 const shareId = ref<number | null>(null);
 function openShare(id: number) { shareId.value = id; shareOpen.value = true; }
 // 未儲存的設定屬於它當下的看板：網址的看板一變就丟掉（各入口也會自己清，這裡擋住以後新增的路徑，例如通知連結帶 board）
-watch([boardId, viewKind], () => { draft.value = null; });
+watch([boardId, viewKind], () => { draft.value = null; settingsOpen.value = false; });
 watch(() => [hasViews.value, viewParam.value, boardId.value] as const, ([on, param, id]) => {
   if (on && param !== null && id === null) fallbackToDefault({ forget: false });
 }, { immediate: true });

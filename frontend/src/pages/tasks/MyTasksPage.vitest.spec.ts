@@ -479,6 +479,17 @@ describe('MyTasksPage', () => {
       w.unmount();
     });
 
+    it('#634：設定開著時網址換到另一張看板，設定的對話框收掉，換回來也不再打開', async () => {
+      const { w, router } = await mountPage('/tasks?view=board&board=5');
+      await click('board-settings');
+      expect(body('settings-apply')).not.toBeNull();
+      for (const board of ['8', '5']) {
+        await router.push(`/tasks?view=board&board=${board}`);
+        await vi.waitFor(() => expect(body('settings-apply')).toBeNull());
+      }
+      w.unmount();
+    });
+
     it('picking another board drops the unsaved config', async () => {
       const { w } = await mountPage('/tasks?view=board&board=5');
       await click('board-settings');

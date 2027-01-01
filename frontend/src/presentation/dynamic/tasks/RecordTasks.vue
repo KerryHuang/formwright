@@ -10,6 +10,7 @@ import SubtaskProgress from './SubtaskProgress.vue';
 import SubtasksOpenDialog from './SubtasksOpenDialog.vue';
 import TaskDialog from './TaskDialog.vue';
 import TaskFormDialog from './TaskFormDialog.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 const props = defineProps<{ recordId: number; closed: boolean }>();
 const { t, locale } = useI18n();
@@ -31,14 +32,20 @@ const locked = (task: TaskSummary) => props.closed || !task.canEdit;
 // A parent with open subtasks answers 409 subtasksOpen: ask what to do with them, then send again with `cascade`.
 const pendingDone = ref<{ id: number; count: number } | null>(null);
 const choiceOpen = ref(false);
-const sendStatus = (id: number, done: boolean, cascade?: TaskCascade) =>
+const dialogs = useDialogScope({ denied: () => query.forbidden.value, target: () => props.recordId }, () => {
+  openId.value = null;
+  adding.value = false;
+  choiceOpen.value = false;
+  pendingDone.value = null;
+});
+const sendStatus = (id: number, done: boolean, cascade?: TaskCascade, here = dialogs.mark()) =>
   update.mutate(
     { id, patch: { status: done ? 'done' : 'todo', ...(cascade ? { cascade } : {}) } },
     {
       onSuccess: () => { choiceOpen.value = false; },
       onError: (e) => {
         const count = subtasksOpenCount(e);
-        if (count !== null && !cascade) {
+        if (count !== null && !cascade && here()) {
           pendingDone.value = { id, count };
           choiceOpen.value = true;
           return;
