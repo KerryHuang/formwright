@@ -500,10 +500,10 @@ public abstract class OrderToShipmentTests : IDisposable
 
             var opened = await _sales.OpenAsync("production");
             opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should()
-                .BeEquivalentTo(["workorder", "wo-op", "report", "process", "bom", "bom-line", "bom-op", "wo-material"], "生產沒有出貨單（s4p3 加工令用料；s4p2 加物料表三個模組）；pb4 設備、報修、保養、零件搬到設備保養，品質異常搬到品質管理");
+                .BeEquivalentTo(["workorder", "wo-op", "report", "process", "bom", "bom-line", "bom-op", "wo-material", "mrp-run", "mrp-line"], "生產沒有出貨單（s4p5 加 MRP 執行與結果明細；s4p3 加工令用料；s4p2 加物料表三個模組）；pb4 設備、報修、保養、零件搬到設備保養，品質異常搬到品質管理");
             var export = await R.OkAsync(await _admin.GetAsync($"{R.Apps}/production/export"), HttpStatusCode.OK);
             export.GetProperty("integrations").EnumerateArray().Select(i => i.GetProperty("code").GetString()).Should()
-                .Equal(["fromSales", "toInventory"], "生產有參照銷售訂單與完工入庫（s2e-b2）兩個整合；出貨扣庫存的整合已刪");
+                .Equal(["fromSales", "toInventory", "withPurchase"], "生產有參照銷售訂單、完工入庫（s2e-b2）與 MRP 讀請購採購（s4p5）三個整合；出貨扣庫存的整合已刪");
             (await _sales.KeysAsync(R.Workorder)).Keys.Should().NotContain(["已出貨量", "未取消出貨單"]);
         }
 

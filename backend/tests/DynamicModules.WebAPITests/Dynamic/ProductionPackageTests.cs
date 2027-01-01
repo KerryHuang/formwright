@@ -234,7 +234,8 @@ public class ProductionPackageTests : IDisposable
 
         var opened = await _rig.OpenAsync("production");
         opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString())
-            .Should().BeEquivalentTo([R.Workorder, WoOp, Report, Process, "prod-bom", "prod-bom-line", "prod-bom-op", "prod-wo-material"], "s4p2 加物料表三個模組、s4p3 加工令用料");
+            .Should().BeEquivalentTo([R.Workorder, WoOp, Report, Process, "prod-bom", "prod-bom-line", "prod-bom-op", "prod-wo-material", "prod-mrp-run", "prod-mrp-line"],
+                "s4p2 加物料表三個模組、s4p3 加工令用料、s4p5 加 MRP 執行與結果明細（設計 §10：計畫的執行紀錄是生產自己的模組）");
         var apps = (await R.OkAsync(await Admin.GetAsync(R.Apps), HttpStatusCode.OK)).EnumerateArray()
             .ToDictionary(a => a.GetProperty("key").GetString()!, a => a.GetProperty("status").GetString());
         apps.GetValueOrDefault("partner").Should().NotBe("Open", "生產只依賴品項，往來對象不跟著開");

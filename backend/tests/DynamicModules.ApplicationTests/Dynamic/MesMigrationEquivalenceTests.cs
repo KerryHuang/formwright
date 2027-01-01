@@ -319,8 +319,8 @@ public class MesMigrationEquivalenceTests
             .AsArray().Select(f => $"{(string)f!["module"]!}.{(string)f["code"]!}->{(string?)f["config"]?["refTarget"]?["app"]}/{(string?)f["config"]?["refTarget"]?["key"]}"));
         Fields(Quality, "fromProduction").Should().Be("quality.workOrder->production/workorder");
         Fields(Quality, "fromSales").Should().Be("quality.order->sales/order");
-        // s2e-a：工令多一個可手選的來源訂單明細（帶入來源訂單）
-        Fields(Mes, "fromSales").Should().Be("workorder.order->sales/order,workorder.orderLine->sales/order-line");
+        // s2e-a：工令多一個可手選的來源訂單明細（帶入來源訂單）；s4p5：MRP 開的工令註明為了哪些訂單（設計 §10「為訂單（參考）」），同樣只在銷售開著時存在
+        Fields(Mes, "fromSales").Should().Be("workorder.order->sales/order,workorder.orderLine->sales/order-line,workorder.forOrder->sales/order");
         Quality["integrations"]!.AsArray().Select(i => (string)i!["onPartnerClosed"]!).Should().OnlyContain(x => x == "skip");
     }
 }

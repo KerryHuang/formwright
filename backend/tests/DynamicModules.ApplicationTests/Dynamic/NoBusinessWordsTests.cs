@@ -152,14 +152,45 @@ public class NoBusinessWordsTests
         [
             Path.Combine(app, "AppService", "AppPackageValidator.V41.cs"), Path.Combine(app, "AppService", "AppPackageValidator.V43.cs"),
             Path.Combine(src, "DynamicModules.Domain", "Repositories", "Dynamic", "IPlanRepository.cs"),
-            Path.Combine(src, "DynamicModules.Persistence", "Repositories", "Dynamic", "PlanRepository.cs"),
-        ]).ToList();
+        ]).Concat(Directory.EnumerateFiles(Path.Combine(src, "DynamicModules.Persistence", "Repositories", "Dynamic"), "Plan*.cs")).ToList();
         files.Should().OnlyContain(f => File.Exists(f));
-        files.Select(Path.GetFileName).Should().Contain(["PlanRunner.cs", "PlanRecycler.cs", "PlanCatalog.cs", "PlanReadMask.cs", "NetPlan.cs", "PlanMath.cs"], "掃描不能落空");
-        var hits = files.SelectMany(f => words.Where(w => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), $@"(?<![A-Za-z]){w}(?![A-Za-z])",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Select(w => $"{Path.GetFileName(f)}: {w}")).ToList();
-        hits.Should().BeEmpty();
+        files.Select(Path.GetFileName).Should().Contain(["PlanRunner.cs", "PlanRecycler.cs", "PlanCatalog.cs", "PlanReadMask.cs", "NetPlan.cs", "PlanMath.cs", "PlanRepository.cs", "PlanEvidence.cs"], "掃描不能落空");
+        files.SelectMany(f => WordsIn(File.ReadAllText(f), words).Select(w => $"{Path.GetFileName(f)}: {w}")).Should().BeEmpty();
     }
+
+    /// <summary>
+    /// 中文直接找；英文要是完整的一個字，也認得識別字裡的字：前面是字母以外、或小寫接大寫的駝峰起頭，後面不是小寫字母（複數除外）。
+    /// </summary>
+    private static List<string> WordsIn(string text, IEnumerable<string> words) => [.. words.Where(w => w[0] > 127 ? text.Contains(w) : Forms(w).Any(f => System.Text.RegularExpressions.Regex.IsMatch(text, f)))];
+
+    private static IEnumerable<string> Forms(string word)
+    {
+        var (lower, pascal) = (word.ToLowerInvariant(), char.ToUpperInvariant(word[0]) + word[1..].ToLowerInvariant());
+        // 兩個字合成的（workorder）也認中間大寫的寫法
+        string Loose(string w) => w.EndsWith("order", StringComparison.Ordinal) ? w[..^5] + "[oO]rder" : w;
+        yield return $"(?<![A-Za-z]){Loose(lower)}s?(?![a-z])";
+        yield return $"{Loose(pascal)}s?(?![a-z])";
+        yield return $"(?<![A-Z]){word.ToUpperInvariant()}(?![a-z])";
+    }
+
+    /// <summary>掃描抓得到識別字裡的業務詞，也不誤抓只是字母相同的字。</summary>
+    [Theory]
+    [InlineData("var purchaseOrder = 1;", true)]
+    [InlineData("class PurchaseOrder;", true)]
+    [InlineData("int openPurchase;", true)]
+    [InlineData("List<long> Suppliers", true)]
+    [InlineData("var x = \"purchase/po\";", true)]
+    [InlineData("int workOrderId;", true)]
+    [InlineData("string BomCode; ", true)]
+    [InlineData("string bomCode;", true)]
+    [InlineData("const int MAX_MRP = 1;", true)]
+    [InlineData("class MRPRunner;", true)]
+    [InlineData("// 依物料表展開", true)]
+    [InlineData("PURCHASE_LIMIT", true)]
+    [InlineData("the bombastic repurchased embodiment", false)]
+    [InlineData("var planOrder = orderBy;", false)]
+    public void Word_scan_sees_identifiers(string text, bool hit) =>
+        (WordsIn(text, ["物料", "BOM", "MRP", "supplier", "purchase", "workorder"]).Count > 0).Should().Be(hit);
 
     /// <summary>gr1：狀態的可修改群組（K-01）的核心程式不出現請購、採購這類詞（「哪個狀態、哪些群組」全是設計者設定的資料）。</summary>
     [Fact]
