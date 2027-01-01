@@ -9,13 +9,14 @@ import type { DeleteBlocker } from 'src/domain/dynamic/types';
 import { dynamicApi, type AppDeleteCheck, type AppInfo } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useSessionNotify } from 'src/stores/session-notices';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 /**
  * 刪除應用程式：先唯讀預檢（擋下只列原因，可刪才列會一起刪掉的東西並要勾選確認），
  * 送出時帶預檢回的 purgedTotal；後端筆數對不上回 409，這裡重新預檢。擋下的判斷全在後端，這裡只呈現。
  */
 const props = defineProps<{ modelValue: boolean; app: AppInfo | null }>();
-const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [] }>();
+const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [key: string] }>();
 
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
@@ -67,24 +68,28 @@ watch(() => [props.modelValue, props.app?.key] as const, ([open]) => {
   if (open) { stale.value = false; void load(); } else seq++;
 }, { immediate: true });
 
-function submit() {
+// 框關掉、換到另一個積木包或離開頁面後才回來的結果，只說是哪一個積木包，不動現在開著的框
+const dialogs = useDialogScope({ target: () => (props.modelValue ? props.app?.key : null) }, () => {});
+async function submit() {
   const app = props.app;
   const c = check.value;
   if (!app || !c || !canSubmit.value) return;
-  del.mutate({ key: app.key, purged: c.purgedTotal }, {
-    onSuccess: (r) => {
-      $q.notify({ type: 'positive', message: t('apps.delete.done') });
-      (r.warnings ?? []).forEach((w) => notifyKept({ type: 'warning', message: w }));
-      emit('deleted');
-      emit('update:modelValue', false);
-    },
-    onError: async (e) => {
-      const err = e as unknown as ApiError;
-      if (err.status === 409) { await load(); stale.value = true; }
-      else if (isForbidden(e)) forbidden.value = true;
-      else notifyError(err, t('apps.delete.failed'));
-    },
-  });
+  const here = dialogs.mark();
+  const late = (type: string, message: string) => notifyKept({ type, message: `${name(app.name)}${t('tasks.colon')}${message}` });
+  try {
+    const r = await del.mutateAsync({ key: app.key, purged: c.purgedTotal });
+    if (here()) $q.notify({ type: 'positive', message: t('apps.delete.done') });
+    else late('positive', t('apps.delete.done'));
+    (r.warnings ?? []).forEach((w) => notifyKept({ type: 'warning', message: w }));
+    emit('deleted', app.key);
+    if (here()) emit('update:modelValue', false);
+  } catch (e) {
+    const err = e as ApiError;
+    if (!here()) late('negative', err.message || t('apps.delete.failed'));
+    else if (err.status === 409) { await load(); stale.value = true; }
+    else if (isForbidden(e)) forbidden.value = true;
+    else notifyError(err, t('apps.delete.failed'));
+  }
 }
 
 const SENTENCE_KINDS = ['liveRecords', 'appDependent', 'referenceField', 'dashboard', 'personalDashboard', 'appNotClosed', 'masterInUse', 'event', 'report', 'integrationHistory'];

@@ -6,7 +6,7 @@ import {
   useClearLocaleOverrides, useInstalledLocaleAdmin, useRemoveLocale, useRollbackLocalePack,
 } from 'src/application/dynamic/queries/locale-packs-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import type { LocaleAdminEntry } from 'src/domain/dynamic/locale-pack-types';
 import { previewLocale } from 'src/i18n/locale-preview';
 import { switchLocale } from 'src/i18n/ui-messages';
@@ -67,18 +67,20 @@ const confirmText = computed(() => {
 
 const busy = computed(() => rollback.isPending.value || clear.isPending.value || remove.isPending.value);
 
+const sentFrom = useSentFrom(() => pending.value);
 function confirmRun() {
   const p = pending.value;
   if (!p) return;
+  const here = sentFrom();
   const mutation = { rollback, clear, remove }[p.action];
   mutation.mutate(p.locale.code, {
     onSuccess: () => {
       $q.notify({ type: 'positive', message: t(`localePacks.done.${p.action}`) });
-      pending.value = null;
+      if (here()) pending.value = null;
     },
     onError: (e) => {
       notifyApiError((o) => $q.notify(o), e as unknown as ApiError, [], t('localePacks.failed'));
-      pending.value = null;
+      if (here()) pending.value = null;
     },
   });
 }

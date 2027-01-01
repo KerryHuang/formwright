@@ -43,19 +43,24 @@ function resetConfirmation() {
 }
 
 async function load() {
-  if (!props.target) return;
+  const { target } = props;
+  if (!target) return;
+  // 檢查途中可以先關掉、改刪別的：晚到的結果只屬於當時那一個（#634）
+  const here = () => props.target === target;
   loading.value = true;
   forbidden.value = false;
   check.value = null;
   stale.value = false;
   resetConfirmation();
   try {
-    check.value = await dynamicApi.deleteCheck(props.target);
+    const result = await dynamicApi.deleteCheck(target);
+    if (here()) check.value = result;
   } catch (e) {
+    if (!here()) return;
     if (isForbidden(e)) forbidden.value = true;
     else notifyError(e, t('designer.delete.checkFailed'));
   } finally {
-    loading.value = false;
+    if (here()) loading.value = false;
   }
 }
 

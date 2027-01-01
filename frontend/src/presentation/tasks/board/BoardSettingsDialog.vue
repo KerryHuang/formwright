@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Notify } from 'quasar';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useCreateTaskView, useUpdateTaskView } from 'src/application/dynamic/queries/task-board-queries';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
@@ -18,6 +18,7 @@ import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import type { ApiError } from 'src/services/api/http';
 import { useViewText } from './view-text';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 /**
  * 看板設定（D4）。「套用」只影響目前畫面（不寫回、頁面標「（未儲存）」）；「儲存」才寫回，只有自己的存檔看板有；
@@ -78,7 +79,16 @@ function reset() {
   error.value = '';
   rangeError.value = '';
 }
-watch(() => props.modelValue, (open) => { if (open) reset(); }, { immediate: true });
+// 結果回來時框可能已經關掉、重開、或換成另一張看板：還是同一次才關框、寫錯誤、換看板，否則只用通知說（#634）
+const notifyKept = useSessionNotify();
+let opening = 0;
+function sentFrom() {
+  const mine = opening;
+  const { kind, viewId } = props;
+  return { same: () => mine === opening && kind === props.kind && viewId === props.viewId, still: () => mine === opening && props.modelValue };
+}
+onBeforeUnmount(() => { opening += 1; });
+watch(() => props.modelValue, (open) => { if (open) { opening += 1; reset(); } }, { immediate: true });
 
 const built = computed<TaskViewConfig>(() => (isGantt.value ? buildGanttConfig(form, ganttGroupBy.value, ganttScale.value) : buildBoardConfig(form)));
 const nameError = ref('');
@@ -133,18 +143,33 @@ async function requireName(asNew: boolean): Promise<boolean> {
 async function save() {
   if (props.viewId === null || !(await requireName(false)) || !rangeOk()) return;
   error.value = '';
-  update.mutate({ id: props.viewId, name: compactI18n(nameDraft.value) ?? {}, config: built.value, rowVersion: openedRowVersion }, {
-    onSuccess: (detail) => { Notify.create({ type: 'positive', message: vt('settings.saved') }); emit('saved', detail); close(); },
-    onError: (e) => { error.value = failure(e); },
-  });
+  const at = sentFrom();
+  const name = compactI18n(nameDraft.value) ?? {};
+  try {
+    const detail = await update.mutateAsync({ id: props.viewId, name, config: built.value, rowVersion: openedRowVersion });
+    const notify = at.still() ? Notify.create : notifyKept;
+    notify({ type: 'positive', message: vt('settings.saved') });
+    if (at.same()) emit('saved', detail);
+    if (at.still()) close();
+  } catch (e) { failed(at, name, e); }
+}
+function failed(at: ReturnType<typeof sentFrom>, name: I18nText, e: unknown) {
+  if (at.still()) error.value = failure(e);
+  else notifyKept({ type: 'negative', message: `${resolveI18n(name, locale.value)}${t('tasks.colon')}${failure(e)}` });
 }
 async function saveAs() {
   if (!(await requireName(true)) || !rangeOk()) return;
   error.value = '';
-  create.mutate({ kind: props.kind, name: compactI18n(nameDraft.value) ?? {}, config: saveAsConfig(built.value, props.hasSubordinates) }, {
-    onSuccess: (detail) => { Notify.create({ type: 'positive', message: vt('picker.created', { name: resolveI18n(detail.name, locale.value) }) }); emit('savedAsNew', detail); close(); },
-    onError: (e) => { error.value = failure(e); },
-  });
+  const at = sentFrom();
+  const name = compactI18n(nameDraft.value) ?? {};
+  try {
+    const detail = await create.mutateAsync({ kind: props.kind, name, config: saveAsConfig(built.value, props.hasSubordinates) });
+    const message = vt('picker.created', { name: resolveI18n(detail.name, locale.value) });
+    if (!at.still()) { notifyKept({ type: 'positive', message }); return; }
+    Notify.create({ type: 'positive', message });
+    emit('savedAsNew', detail);
+    close();
+  } catch (e) { failed(at, name, e); }
 }
 </script>
 

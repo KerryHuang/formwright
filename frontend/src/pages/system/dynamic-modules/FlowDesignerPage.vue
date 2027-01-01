@@ -57,9 +57,10 @@ const fields = computed(() => (moduleQuery.data.value ? toSchemaFields(moduleQue
 
 // ---- 載入：第一次拿到資料、或換了另一條流程時載入；之後的重抓（存檔後 invalidate）不覆蓋工作副本 ----
 const loadFailed = ref(false);
-const notFound = computed(() => (flowQuery.error.value as ApiError | null)?.status === 404);
+const notFound = computed(() => flowQuery.gone.value || (flowQuery.error.value as ApiError | null)?.status === 404);
 /** 沒有權限：讀不到流程、模組或單據流程（403），或沒有編輯權的人進「新增流程」。 */
-const forbidden = computed(() => isForbidden(flowQuery.error.value) || isForbidden(moduleQuery.error.value) || isForbidden(workflow.error.value) || (isNewRoute.value && !!me.data.value && !canEdit.value));
+const cannotCreate = computed(() => isNewRoute.value && !!me.data.value && !canEdit.value);
+const forbidden = computed(() => flowQuery.forbidden.value || isForbidden(moduleQuery.error.value) || isForbidden(workflow.error.value) || cannotCreate.value);
 // 新節點名稱涵蓋每個已安裝語系：先載入各語系的文字（最多等 STARTUP_BUDGET_MS），建初始圖與允許新增節點都在這之後（i4b 計畫判斷 16）
 const namesReady = ref(false);
 void ensureLocaleMessages(i18n, installedLocales()).finally(() => { namesReady.value = true; });
@@ -87,12 +88,16 @@ const sequenceNotice = computed(() => {
 let suppressRedirect = false;
 /** 新流程第一次存成功後網址換成它的代碼：還是同一條流程，不算換目標。 */
 let createdKey: string | null = null;
+/** 第幾個對象：換到另一條流程（或模組）就加一。 */
+const subject = ref(0);
 const actions = useDesignerActions(designer, {
   moduleKey: () => moduleKey.value,
   flows: () => flowsQuery.data.value ?? [],
   reload: async () => (await flowQuery.refetch()).data,
   onCreated: (key) => { createdKey = key; if (!suppressRedirect) void router.replace({ name: 'flow-designer', params: { moduleKey: moduleKey.value, flowKey: key }, query: route.query }); },
   onDeleted: () => back(),
+  subject: () => subject.value,
+  denied: () => forbidden.value,
   notify: (type, message) => $q.notify({ type, message }),
   t,
 });
@@ -218,12 +223,11 @@ function confirmLeave() {
 }
 
 // ---- 對話框跟著目前這條流程走（#634）----
-const subject = ref(0);
 watch([flowKey, moduleKey], ([key, mod], [oldKey, oldMod]) => {
   if (oldKey !== null || key !== createdKey || mod !== oldMod) subject.value += 1;
   createdKey = null;
 }, { flush: 'sync' });
-useDialogScope({ denied: () => forbidden.value, target: () => subject.value }, () => {
+useDialogScope({ denied: () => flowQuery.losses.value + moduleQuery.losses.value + workflow.losses.value + Number(cannotCreate.value), target: () => subject.value }, () => {
   actions.reset();
   confirmDiscard.value = false;
   confirmDelete.value = false;

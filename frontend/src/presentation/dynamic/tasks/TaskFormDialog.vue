@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useSentFrom } from 'src/components/framework/useDialogScope';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import { useCreateTask } from 'src/application/dynamic/queries/tasks-queries';
 import DateSelect from 'src/components/framework/DateSelect.vue';
@@ -8,6 +9,8 @@ import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import { startAfterDue, type TaskDetail } from 'src/domain/dynamic/task-types';
 import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useSessionNotify } from 'src/stores/session-notices';
+import { joinList } from 'src/i18n/translate';
 
 // Creates a task: on a record (recordId) or a personal one (no recordId).
 const props = defineProps<{ modelValue: boolean; recordId?: number; defaultAssignee?: string }>();
@@ -26,6 +29,9 @@ const startServerError = ref('');
 const error = ref('');
 const titleError = ref('');
 
+// 結果回來時框可能已經關掉或重開：不關掉新的草稿，失敗改用通知說（#634）
+const notifyKept = useSessionNotify();
+const sentFrom = useSentFrom(() => props.modelValue);
 // Start blank every time it opens, so a cancelled draft does not leak into the next task.
 watch(() => props.modelValue, (open) => {
   if (!open) return;
@@ -45,21 +51,26 @@ const startError = computed(() => (startAfterDue(startDate.value, dueDate.value)
 const userOptions = computed(() => (users.data.value ?? []).map((u) => ({ value: u.userId, label: u.displayName })));
 
 async function submit() {
-  const text = title.value.trim();
-  titleError.value = text ? '' : t('tasks.titleRequired');
-  if (!text || startAfterDue(startDate.value, dueDate.value)) return;
+  const name = title.value.trim();
+  titleError.value = name ? '' : t('tasks.titleRequired');
+  if (!name || startAfterDue(startDate.value, dueDate.value)) return;
   error.value = '';
+  const still = sentFrom();
   try {
     const task = await create.mutateAsync({
       recordId: props.recordId,
       body: {
-        title: text, description: description.value.trim() || null, assigneeUserId: assignee.value, dueDate: dueDate.value, startDate: startDate.value,
+        title: name, description: description.value.trim() || null, assigneeUserId: assignee.value, dueDate: dueDate.value, startDate: startDate.value,
       },
     });
     emit('created', task);
-    emit('update:modelValue', false);
+    if (still()) emit('update:modelValue', false);
   } catch (e) {
     const err = e as ApiError;
+    if (!still()) {
+      notifyKept({ type: 'negative', message: `${name}${t('tasks.colon')}${err.errors ? joinList(Object.values(err.errors).flat()) : err.message || t('tasks.saveFailed')}` });
+      return;
+    }
     // 開始日的伺服器訊息掛在欄位下，其餘照舊顯示在表單底下
     const { startDate: startErrors, ...others } = err.errors ?? {};
     startServerError.value = startErrors?.[0] ?? '';

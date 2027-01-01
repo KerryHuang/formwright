@@ -10,7 +10,7 @@ import { useAuthOptions } from 'src/application/dynamic/queries/auth-queries';
 import { useDepartments, useSetUserDepartment } from 'src/application/dynamic/queries/organization-queries';
 import { useGroups } from 'src/application/dynamic/queries/permissions-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import RowActionMenu, { type RowAction } from 'src/components/framework/RowActionMenu.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { departmentPath } from 'src/domain/dynamic/organization';
@@ -80,6 +80,11 @@ const editingId = ref<string | null>(null);
 const form = ref({ userId: '', displayName: '', password: '', groupIds: [] as number[], isSystemAdmin: false, departmentId: null as number | null });
 /** 已存進後端的帳號資料：系統權限失敗重試時，和它相同就不重送帳號（不多一筆 user.update 稽核）。 */
 const savedMain = ref<{ displayName: string; groupIds: number[]; isSystemAdmin: boolean } | null>(null);
+/** 後端目前的群組：載入時的，存好就換成剛存的。 */
+const savedGroups = ref<number[]>([]);
+/** 群組名單被拒時丟掉了還沒存的群組變更：存好其他資料後要說出來，不能只說「已儲存」。 */
+const groupsDropped = ref(false);
+const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((id) => b.includes(id));
 /** Department before editing: the department endpoint is only called when it changed. */
 const originalDepartment = ref<number | null>(null);
 /** 個人直接設定（不含經群組取得的）；和載入時相同就不送。 */
@@ -99,6 +104,8 @@ function openCreate() {
   form.value = { userId: '', displayName: '', password: '', groupIds: [], isSystemAdmin: false, departmentId: null };
   originalDepartment.value = null;
   savedMain.value = null;
+  savedGroups.value = [];
+  groupsDropped.value = false;
   privileges.value = noSystemPrivileges();
   originalPrivileges.value = noSystemPrivileges();
   error.value = '';
@@ -114,18 +121,33 @@ function openEdit(u: AdminUser) {
   };
   originalDepartment.value = u.departmentId ?? null;
   savedMain.value = null;
+  savedGroups.value = [...u.groupIds];
+  groupsDropped.value = false;
   privileges.value = copySystemPrivileges(u.systemPrivileges);
   originalPrivileges.value = copySystemPrivileges(u.systemPrivileges);
   error.value = '';
   dialog.value = true;
 }
+/** 存檔途中群組名單被拒時，表單已經退回舊群組：要跟上剛存好的，重試才不會把舊群組送回去。 */
+function mainSaved(main: { displayName: string; groupIds: number[]; isSystemAdmin: boolean }) {
+  savedMain.value = main;
+  savedGroups.value = [...main.groupIds];
+  if (groups.forbidden.value) form.value.groupIds = [...main.groupIds];
+}
 function save() {
   error.value = '';
-  const { userId, displayName, password, groupIds, isSystemAdmin, departmentId } = form.value;
+  const { userId, displayName, password, isSystemAdmin, departmentId } = form.value;
+  // 看不到群組名單時不改群組；這個 API 一定要帶群組，帶後端目前的
+  const withoutGroups = groups.forbidden.value;
+  const groupIds = withoutGroups ? [...savedGroups.value] : form.value.groupIds;
   const here = dialogs.mark();
   const show = failTo(error, here);
   const showError = (e: unknown) => show(reasonOf(e));
-  const done = () => { if (here()) dialog.value = false; $q.notify({ type: 'positive', message: t('users.saved') }); };
+  const done = () => {
+    if (here()) dialog.value = false;
+    if (groupsDropped.value) notifyKept({ type: 'warning', message: t('users.groupsNotSaved') });
+    else $q.notify({ type: 'positive', message: t('users.saved') });
+  };
   // 系統權限是最後一個呼叫（只在編輯時有）；失敗時帳號資料已存，提示只有系統權限沒存
   const sent = copySystemPrivileges(privileges.value);
   // 改自己：取消系統管理員後就沒有權限存系統權限，第二個請求必定 403；送出前攔下，請使用者分兩次存
@@ -154,13 +176,18 @@ function save() {
     }),
     onError: showError,
   };
-  if (!editingId.value) { create.send({ userId, displayName, groupIds, isSystemAdmin }, { password }, handlers); return; }
-  const saved = savedMain.value;
-  const mainUnchanged = !!saved && saved.displayName === displayName && saved.isSystemAdmin === isSystemAdmin
-    && saved.groupIds.length === groupIds.length && saved.groupIds.every((id, i) => id === groupIds[i]);
-  if (mainUnchanged) { handlers.onSuccess(); return; }
   const main = { displayName, groupIds: [...groupIds], isSystemAdmin };
-  update.mutate({ id: editingId.value, body: main }, { onSuccess: () => { if (here()) savedMain.value = main; handlers.onSuccess(); }, onError: showError });
+  const mainHandlers = { onSuccess: () => {
+    if (here()) mainSaved(main);
+    if (!withoutGroups) groupsDropped.value = false;   // 使用者改的群組這次真的送出去了
+    handlers.onSuccess();
+  }, onError: showError };
+  if (!editingId.value) { create.send({ userId, displayName, groupIds, isSystemAdmin }, { password }, mainHandlers); return; }
+  // 還沒存過就和載入時的比；看得到群組名單時第一次照舊送出
+  const saved = savedMain.value ?? (groups.forbidden.value ? editingUser.value : null);
+  const mainUnchanged = !!saved && saved.displayName === displayName && saved.isSystemAdmin === isSystemAdmin && sameIds(saved.groupIds, groupIds);
+  if (mainUnchanged) { handlers.onSuccess(); return; }
+  update.mutate({ id: editingId.value, body: main }, mainHandlers);
 }
 
 // 重設密碼對話框（帳號安全設計 §7.5）：對方 Email 已驗證時預設「寄重設連結」，否則只有暫時密碼；自己那列只提示改用「變更密碼」，沒有輸入框與送出鈕（#105）
@@ -178,11 +205,12 @@ function openReset(u: AdminUser) {
   resetPassword.value = '';
   resetError.value = '';
 }
+const sentReset = useSentFrom(() => resetTarget.value);
 function submitReset() {
   const id = resetTarget.value;
   if (!id) return;
   resetError.value = '';
-  const here = dialogs.mark();
+  const here = sentReset();
   const fail = (e: unknown) => failTo(resetError, here)(reasonOf(e));
   if (resetMode.value === 'link') {
     sendLink.mutate(id, {
@@ -210,10 +238,11 @@ function openEmail(u: AdminUser) {
   emailInput.value = u.email ?? '';
   emailError.value = '';
 }
+const sentEmail = useSentFrom(() => emailTarget.value);
 function submitEmail() {
   if (!emailTarget.value) return;
   emailError.value = '';
-  const here = dialogs.mark();
+  const here = sentEmail();
   setEmail.mutate({ id: emailTarget.value.userId, email: emailInput.value.trim() || null }, {
     onSuccess: (r) => {
       if (here()) emailTarget.value = null;
@@ -224,7 +253,7 @@ function submitEmail() {
 }
 function resend() {
   if (!emailTarget.value) return;
-  const here = dialogs.mark();
+  const here = sentEmail();
   resendEmail.mutate(emailTarget.value.userId, {
     onSuccess: () => { if (here()) emailTarget.value = null; $q.notify({ type: 'positive', message: t('users.emailResent') }); },
     onError: (e) => failTo(emailError, here)(reasonOf(e)),
@@ -234,11 +263,14 @@ function resend() {
 // 重設雙因素（帳號安全設計 §8.8）：自己那列不顯示（本人到「帳號安全」頁關閉，後端對自己回 400）
 const twoFactorTarget = ref<AdminUser | null>(null);
 const resetTwoFactor = useResetUserTwoFactor();
+const sentTwoFactor = useSentFrom(() => twoFactorTarget.value);
 function runResetTwoFactor() {
   if (!twoFactorTarget.value) return;
+  const here = sentTwoFactor();
+  const close = () => { if (here()) twoFactorTarget.value = null; };
   resetTwoFactor.mutate(twoFactorTarget.value.userId, {
-    onSuccess: () => { twoFactorTarget.value = null; $q.notify({ type: 'positive', message: t('users.twoFactorReset') }); },
-    onError: (e) => { twoFactorTarget.value = null; notifyFail(e); },
+    onSuccess: () => { close(); $q.notify({ type: 'positive', message: t('users.twoFactorReset') }); },
+    onError: (e) => { close(); notifyFail(e); },
   });
 }
 
@@ -263,10 +295,13 @@ function rowActions(u: AdminUser): RowAction[] {
   });
   return list;
 }
+const sentActive = useSentFrom(() => deactivateTarget.value);
 function runSetActive(u: AdminUser, active: boolean) {
+  const here = sentActive();
+  const close = () => { if (here()) deactivateTarget.value = null; };
   setActive.mutate({ id: u.userId, active }, {
-    onSuccess: () => { deactivateTarget.value = null; },
-    onError: (e) => { deactivateTarget.value = null; notifyFail(e); },
+    onSuccess: close,
+    onError: (e) => { close(); notifyFail(e); },
   });
 }
 
@@ -281,7 +316,10 @@ const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
   deactivateTarget.value = null;
 });
 // 群組名單被拒：群組欄收起來，還沒送出的改選也不算；其他資料照常能改
-useDialogScope({ denied: () => groups.forbidden.value }, () => { form.value.groupIds = [...editingUser.value?.groupIds ?? []]; });
+useDialogScope({ denied: () => groups.forbidden.value }, () => {
+  if (!sameIds(form.value.groupIds, savedGroups.value)) groupsDropped.value = true;
+  form.value.groupIds = [...savedGroups.value];
+});
 </script>
 
 <template>

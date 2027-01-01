@@ -9,6 +9,7 @@ import type { SchemaField } from 'src/domain/dynamic/types';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { TEST_LIMITS } from 'src/stores/test-limits';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { HttpFail, mockHttp } from 'src/test-utils/mock-http';
 import TaskRuleEditorDialog from './TaskRuleEditorDialog.vue';
 
 const owner: SchemaField = {
@@ -43,5 +44,29 @@ describe('TaskRuleEditorDialog 上限訊息（#239）', () => {
     expect(errors).toContain('任務標題每個語系不能超過 4 字');
     expect(errors).toContain('任務說明每個語系不能超過 3 字');
     expect(errors).toContain('至多 7 字');
+  });
+
+  it.each([['成功', rule], ['失敗', new HttpFail(500, { message: '存不了' })]])('#634：甲的儲存%s晚到，已經改開乙，不關掉乙、不把錯誤寫到乙', async (_how, reply) => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useIdentityStore().setNameLimits({ ...TEST_LIMITS, taskOffsetDays: 999 });
+    let release: () => void = () => undefined;
+    const calls = mockHttp((c) => (c.method === 'put' ? new Promise((resolve) => { release = () => resolve(reply); }) : []));
+    const w = mount(TaskRuleEditorDialog, {
+      props: { modelValue: true, moduleKey: 'm', fields: [owner], rule, maxTasks: 20 }, attachTo: document.body,
+      global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], pinia, createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } }),
+        [VueQueryPlugin, { queryClient: new QueryClient() }]] },
+    });
+    await flushPromises();
+    (document.body.querySelector('[data-testid="task-rule-save"]') as HTMLElement).click();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'put')).toBe(true));
+    await w.setProps({ modelValue: false });
+    await w.setProps({ modelValue: true, rule: { ...rule, key: 'other' } });
+    release();
+    await flushPromises();
+    await flushPromises();
+    expect(w.emitted('update:modelValue')).toBeUndefined();
+    expect(document.body.querySelector('[data-testid="task-rule-errors"]')).toBeNull();
+    w.unmount();
   });
 });

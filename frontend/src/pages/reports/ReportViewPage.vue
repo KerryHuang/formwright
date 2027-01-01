@@ -89,38 +89,45 @@ async function exportXlsx() {
   }
 }
 
+const reportName = computed(() => resolveI18n(detail.value?.name, locale.value));
 // 另存：400 是報表用到觀看者看不到的欄位，不是一般錯誤
 const copy = useCopyReport();
 const copyError = ref('');
-function saveAsCopy() {
+async function saveAsCopy() {
   copyError.value = '';
   const here = dialogs.mark();
-  copy.mutate(id.value, {
-    onSuccess: (d) => { if (here()) void router.push(`/reports/${d.id}`); },
-    onError: (e) => {
-      const message = [400, 403].includes((e as unknown as ApiError).status) ? t('reports.copyUnseeable') : t('reports.saveFailed');
-      if (here()) copyError.value = message;
-      else notifyKept({ type: 'negative', message });
-    },
-  });
+  const name = reportName.value;
+  try {
+    const d = await copy.mutateAsync(id.value);
+    if (here()) void router.push(`/reports/${d.id}`);
+    else notifyKept({ type: 'positive', message: t('reports.copiedAfterLeaving', { name }) });
+  } catch (e) {
+    const message = [400, 403].includes((e as ApiError).status) ? t('reports.copyUnseeable') : t('reports.saveFailed');
+    if (here()) copyError.value = message;
+    else notifyKept({ type: 'negative', message: `${name}${t('tasks.colon')}${message}` });
+  }
 }
 
 const confirmDelete = ref(false);
 const remove = useDeleteReport();
 const deleteError = ref('');
-function doDelete() {
+async function doDelete() {
   deleteError.value = '';
   const here = dialogs.mark();
-  remove.mutate(id.value, {
-    onSuccess: () => { if (here()) { confirmDelete.value = false; void router.push('/reports'); } },
-    onError: () => {
-      if (here()) deleteError.value = t('reports.saveFailed');
-      else notifyKept({ type: 'negative', message: t('reports.saveFailed') });
-    },
-  });
+  const name = reportName.value;
+  try {
+    await remove.mutateAsync(id.value);
+    if (here()) {
+      confirmDelete.value = false;
+      void router.push('/reports');
+    } else notifyKept({ type: 'positive', message: t('reports.deletedAfterLeaving', { name }) });
+  } catch {
+    if (here()) deleteError.value = t('reports.saveFailed');
+    else notifyKept({ type: 'negative', message: `${name}${t('tasks.colon')}${t('reports.saveFailed')}` });
+  }
 }
 
-const dialogs = useDialogScope({ denied: () => forbidden.value, target: () => id.value }, () => {
+const dialogs = useDialogScope({ denied: () => report.losses.value, target: () => id.value }, () => {
   shareOpen.value = false;
   confirmDelete.value = false;
   deleteError.value = '';
@@ -129,6 +136,8 @@ const dialogs = useDialogScope({ denied: () => forbidden.value, target: () => id
   closeDrill();
   openTaskId.value = null;
 });
+// 結果被拒就看不到下鑽的來源了；報表本身還讀得到，其他框不動
+useDialogScope({ denied: () => isForbidden(run.error.value) }, closeDrill);
 </script>
 
 <template>

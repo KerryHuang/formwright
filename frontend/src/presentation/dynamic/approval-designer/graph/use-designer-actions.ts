@@ -28,6 +28,10 @@ export interface ActionContext {
   /** 新流程第一次存成功後：換到 `…/:flowKey`。 */
   onCreated: (key: string) => void;
   onDeleted: () => void;
+  /** 頁面現在是第幾個對象；換到另一條流程就不同。 */
+  subject: () => number;
+  /** 頁面現在是不是沒有權限。 */
+  denied: () => boolean;
   notify: (type: 'positive' | 'negative' | 'info', message: string) => void;
   t: Translate;
 }
@@ -65,10 +69,19 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
     publishInfo.value = null;
     issuesOpen.value = false;
   }
-  /** 結果只套回送出時的那條流程；等待期間可能已經換到另一條。 */
+  let left = false;
+  onBeforeUnmount(() => { left = true; });
+  /**
+   * 結果只套回送出時的那條流程；等待期間可能已經換到另一條。`here`：對話框還沒被收過，可以再打開。
+   * `stays`：還在這一頁、這條流程而且看得到，可以換網址。不能用 `here` 判斷：刪掉自己這條後重抓會回 404，`here` 就不成立了。
+   */
   function sentFrom() {
-    const [server, mine] = [designer.server.value, epoch];
-    return { same: () => designer.server.value === server, here: () => mine === epoch };
+    const [server, mine, subject] = [designer.server.value, epoch, ctx.subject()];
+    return {
+      same: () => !left && designer.server.value === server,
+      here: () => mine === epoch,
+      stays: () => !left && ctx.subject() === subject && !ctx.denied(),
+    };
   }
 
   const errorCount = computed(() => {
@@ -163,7 +176,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
       if (from.same()) {
         designer.replaceServer(flow);
         designer.markSaved(built.sentJson); // 請求期間的修改仍算未存
-        if (s.isNew) ctx.onCreated(flow.key);
+        if (s.isNew && from.stays()) ctx.onCreated(flow.key);
       }
       if (!opts.silent) ctx.notify('positive', ctx.t('approval.designer.graph.draftSaved'));
       return from.here() ? flow : undefined;
@@ -231,7 +244,7 @@ export function useDesignerActions(designer: GraphDesigner, ctx: ActionContext) 
       await deleteM.mutateAsync(s.key);
       if (from.same()) designer.markSaved(); // 離開不再問未儲存
       ctx.notify('positive', ctx.t('approval.designer.list.deleted'));
-      if (from.same()) ctx.onDeleted();
+      if (from.stays()) ctx.onDeleted();
     } catch (err) { fail(err, 'discard', from.here()); }
   }
 

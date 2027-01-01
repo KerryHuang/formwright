@@ -13,9 +13,12 @@ import { groupByCategory, policyHelpText, policyRangeText, policyValueText, same
 import { TWO_FACTOR_MODE, TWO_FACTOR_REQUIRE_ADMINS, adminsFixed, operatorMustEnrollAfterSave } from 'src/domain/dynamic/two-factor-policy';
 import PolicyValueEditor from 'src/presentation/policies/PolicyValueEditor.vue';
 import { useRecipientNames } from 'src/presentation/policies/useRecipientNames';
+import { joinList } from 'src/i18n/translate';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 const { t, locale } = useI18n();
 const me = useMe();
+const notifyKept = useSessionNotify();
 const isAdmin = computed(() => me.data.value?.isSystemAdmin === true);
 // 非系統管理員不送請求（API 本來就會回 403）
 const policies = useSystemPolicies({ enabled: isAdmin });
@@ -75,7 +78,7 @@ const saving = ref(false);
 
 const asking = useOpenedDialog();
 // 收掉確認框等於按取消：後面的項目不會送出
-useDialogScope({ denied: () => policies.forbidden.value }, asking.hide);
+useDialogScope({ denied: () => policies.losses.value }, asking.hide);
 function ask(message: string, ok: string): Promise<boolean> {
   return new Promise((resolve) => {
     asking.track(Dialog.create({ message, cancel: true, persistent: true, ok: { label: ok } }))
@@ -131,16 +134,27 @@ async function saveCategory(items: SystemPolicy[]) {
   saving.value = true;
   let saved = 0;
   let failed = 0;
+  // 送出清單與值先定下來：前面幾項存檔後清單會重抓
+  const queue = items.filter(dirty).map((p) => ({ p, value: resets[p.code] ? null : drafts[p.code]! }));
+  // 送出途中權限被收回：剩下的不再送，說出哪些已經存了
+  const lost = policies.losses.value;
+  const stopped = () => policies.losses.value > lost;
+  const done = new Set<string>();
   try {
-    // 送出清單與值先定下來：前面幾項存檔後清單會重抓
-    const queue = items.filter(dirty).map((p) => ({ p, value: resets[p.code] ? null : drafts[p.code]! }));
     for (const { p, value } of queue) {
-      if (!(await confirmItem(p, value))) break;
-      if (await send(p, value)) saved++;
-      else failed++;
+      if (stopped() || !(await confirmItem(p, value)) || stopped()) break;
+      if (await send(p, value)) {
+        saved++;
+        done.add(p.code);
+      } else failed++;
     }
   } finally {
     saving.value = false;
+  }
+  if (stopped() && done.size < queue.length) {
+    const list = (yes: boolean) => joinList(queue.filter(({ p }) => done.has(p.code) === yes).map(({ p }) => t(nameKey(p.code)))) || t('policies.none');
+    notifyKept({ type: 'warning', message: t('policies.stopped', { saved: list(true), rest: list(false) }) });
+    return;
   }
   if (failed) Notify.create({ type: 'warning', message: t('policies.savedPartial', { n: saved, m: failed }) });
   else if (saved) Notify.create({ type: 'positive', message: t('policies.savedCount', { n: saved }) });

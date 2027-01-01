@@ -63,6 +63,22 @@ describe('DeleteDialog', () => {
     w.unmount();
   });
 
+  it('#634：甲的檢查還沒回來就改刪乙，甲的結果晚到不會當成乙的', async () => {
+    let release: (c: DeleteCheck) => void = () => undefined;
+    api.deleteCheck.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const w = await mountDialog({ kind: 'module', key: 'cust' });
+    await w.setProps({ modelValue: false });
+    api.deleteCheck.mockResolvedValue(blocked);
+    await w.setProps({ modelValue: true, target: { kind: 'module', key: 'order' } });
+    await flushPromises();
+    expect(q('delete-blockers')).not.toBeNull();
+    release(clean);
+    await flushPromises();
+    expect(q('delete-blockers')).not.toBeNull();
+    expect(q('delete-submit')).toBeNull();
+    w.unmount();
+  });
+
   it('uses module display names, never raw i18n keys or module codes', async () => {
     api.deleteCheck.mockResolvedValue({
       canDelete: false, purge: { records: 0, indexRows: 0, historyRows: 0 },

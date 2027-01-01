@@ -2,6 +2,7 @@
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { joinList } from 'src/i18n/translate';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import {
   useCreatePrintTemplate, useDeletePrintTemplate, usePrintTemplateDefinitions, useUpdatePrintTemplate,
@@ -63,11 +64,14 @@ const insertLoop = () => {
   if (m) insert(`{{#each ${m}}}\n{{_index}}\n{{/each}}`);
 };
 
-function fail(e: unknown) {
+/** 送出後可能已經選了別的範本：錯誤只寫在送出的那一份下面，否則用通知說（#634）。 */
+function fail(e: unknown, d: PrintTemplateDefinition) {
   const err = e as ApiError;
-  errors.value = messagesOutside(err.errors, []);
-  if (!errors.value.length && err.message) errors.value = [err.message];
-  if (!errors.value.length) $q.notify({ type: 'negative', message: t('designer.saveFailed') });
+  const lines = messagesOutside(err.errors, []);
+  if (!lines.length && err.message) lines.push(err.message);
+  if (draft.value === d) errors.value = lines;
+  else if (lines.length) $q.notify({ type: 'negative', message: joinList(lines) });
+  if (!lines.length) $q.notify({ type: 'negative', message: t('designer.saveFailed') });
 }
 function submit() {
   const d = draft.value;
@@ -75,9 +79,9 @@ function submit() {
   errors.value = [];
   const done = () => {
     $q.notify({ type: 'positive', message: t('print.saved') });
-    isNew.value = false;
+    if (draft.value === d) isNew.value = false;
   };
-  (isNew.value ? create : update).mutate(d, { onSuccess: done, onError: fail });
+  (isNew.value ? create : update).mutate(d, { onSuccess: done, onError: (e) => fail(e, d) });
 }
 const confirmingRemove = ref(false);
 function removeTemplate() {
@@ -85,8 +89,8 @@ function removeTemplate() {
   confirmingRemove.value = false;
   if (!d) return;
   remove.mutate(d.key, {
-    onSuccess: () => { draft.value = null; $q.notify({ type: 'positive', message: t('print.removed') }); },
-    onError: fail,
+    onSuccess: () => { if (draft.value === d) draft.value = null; $q.notify({ type: 'positive', message: t('print.removed') }); },
+    onError: (e) => fail(e, d),
   });
 }
 // 設定被拒就收掉，恢復後不再自己打開（#634）

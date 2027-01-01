@@ -2,6 +2,7 @@
 import { Notify } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useSentFrom } from 'src/components/framework/useDialogScope';
 import { useCreateTaskView, useDeleteTaskView } from 'src/application/dynamic/queries/task-board-queries';
 import { saveAsConfig } from 'src/domain/dynamic/task-board-config';
 import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -11,6 +12,7 @@ import type { ApiError } from 'src/services/api/http';
 import type { TaskViewConfig, TaskViewDetail, TaskViewKind, TaskViewList, TaskViewSummary } from 'src/domain/dynamic/task-board-types';
 import { useViewText } from './view-text';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 /**
  * 看板選擇器：預設看板、我的看板、分享給我的（帶建立者姓名）、另存為新看板。甘特圖（kind=gantt）用同一個元件，字換成甘特圖的（§11.5.4.1）。
@@ -58,6 +60,9 @@ const button = ref<{ $el: HTMLElement } | null>(null);
 function focusButton() { if (!document.activeElement || document.activeElement === document.body) button.value?.$el.focus(); }
 defineExpose({ focusButton });
 
+// 結果回來時框可能已經關掉、或改成別的對象：還是同一次才關框、寫錯誤、換看板，否則只用通知說（#634）
+const notifyKept = useSessionNotify();
+
 // ---- 另存為新看板 ----
 const saving = ref(false);
 const name = ref<I18nText>({});
@@ -71,41 +76,48 @@ function openSaveAs() {
   createError.value = '';
   saving.value = true;
 }
+const sentSaveAs = useSentFrom(() => saving.value);
 async function submitSaveAs() {
   const trimmed = compactI18n(name.value);
   nameError.value = trimmed ? '' : vt('picker.nameRequired');
   if (!trimmed || !props.config || !(await nameInput.value?.validate())) return;
   createError.value = '';
-  create.mutate({ kind: props.kind, name: trimmed, config: saveAsConfig(props.config, props.hasSubordinates) }, {
-    onSuccess: (detail) => {
-      saving.value = false;
-      Notify.create({ type: 'positive', message: vt('picker.created', { name: resolveI18n(detail.name, locale.value) }) });
-      emit('created', detail);
-    },
+  const still = sentSaveAs();
+  try {
+    const detail = await create.mutateAsync({ kind: props.kind, name: trimmed, config: saveAsConfig(props.config, props.hasSubordinates) });
+    const message = vt('picker.created', { name: resolveI18n(detail.name, locale.value) });
+    if (!still()) { notifyKept({ type: 'positive', message }); return; }
+    saving.value = false;
+    Notify.create({ type: 'positive', message });
+    emit('created', detail);
+  } catch {
     // 伺服器的錯誤文字是中文，不直接顯示
-    onError: () => { createError.value = vt('picker.createFailed'); },
-  });
+    if (still()) createError.value = vt('picker.createFailed');
+    else notifyKept({ type: 'negative', message: `${resolveI18n(trimmed, locale.value)}${t('tasks.colon')}${vt('picker.createFailed')}` });
+  }
 }
 
 // ---- 刪除 ----
 const deleting = ref<TaskViewSummary | null>(null);
 const deleteError = ref('');
-function confirmDelete() {
+const sentDelete = useSentFrom(() => deleting.value);
+async function confirmDelete() {
   const v = deleting.value;
   if (!v) return;
   deleteError.value = '';
-  del.mutate(v.id, {
-    onSuccess: () => {
-      deleting.value = null;
-      Notify.create({ type: 'positive', message: vt('picker.deleted') });
-      emit('deleted', v.id);
-    },
-    onError: (e) => {
-      // 已被別人刪掉：目的達成，當成已刪除（清單由 mutation 重抓）
-      if ((e as unknown as ApiError).status === 404) { deleting.value = null; emit('deleted', v.id); return; }
-      deleteError.value = vt('picker.deleteFailed');
-    },
-  });
+  const still = sentDelete();
+  // 頁面只在目前就是這一張時才換回預設看板
+  const done = () => { if (still()) deleting.value = null; emit('deleted', v.id); };
+  try {
+    await del.mutateAsync(v.id);
+    Notify.create({ type: 'positive', message: vt('picker.deleted') });
+    done();
+  } catch (e) {
+    // 已被別人刪掉：目的達成，當成已刪除（清單由 mutation 重抓）
+    if ((e as ApiError).status === 404) done();
+    else if (still()) deleteError.value = vt('picker.deleteFailed');
+    else notifyKept({ type: 'negative', message: `${nameOf(v)}${t('tasks.colon')}${vt('picker.deleteFailed')}` });
+  }
 }
 </script>
 

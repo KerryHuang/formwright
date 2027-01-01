@@ -16,16 +16,18 @@ const closeApp = useCloseApp();
 const { fail } = useAppActions();
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
 
-function submit(cascade: boolean) {
-  if (!props.app) return;
-  closeApp.mutate({ key: props.app.key, cascade }, {
-    onSuccess: (r) => {
-      emit('close');
-      $q.notify({ type: 'positive', message: t('apps.closed', { n: r.closed.length }) });
-      r.warnings.forEach((w) => $q.notify({ type: 'warning', message: w }));
-    },
-    onError: (e) => fail(e, t('apps.closeFailed')),
-  });
+async function submit(cascade: boolean) {
+  const app = props.app;
+  if (!app) return;
+  try {
+    const r = await closeApp.mutateAsync({ key: app.key, cascade });
+    // 送出後可能已經關掉、改開另一個積木包的框，只收自己那一個
+    if (props.app?.key === app.key) emit('close');
+    $q.notify({ type: 'positive', message: t('apps.closed', { n: r.closed.length }) });
+    r.warnings.forEach((w) => $q.notify({ type: 'warning', message: w }));
+  } catch (e) {
+    fail(e, t('apps.closeFailed'));
+  }
 }
 </script>
 

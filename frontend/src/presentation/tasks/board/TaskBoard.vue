@@ -17,6 +17,7 @@ import MoveConfirmDialog from './MoveConfirmDialog.vue';
 import TaskBoardColumn from './TaskBoardColumn.vue';
 import { useCardDrag } from './use-card-drag';
 import { useElementWidth } from './use-element-width';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 /**
  * 看板：欄依容器寬度分段顯示（D1），不換行也不橫向捲動；全部欄一屏放得下時撐滿寬度，要分段時固定一屏欄數。
@@ -139,10 +140,16 @@ watch(() => props.board, async () => {
 });
 onBeforeUnmount(() => clearTimeout(followTimer));
 
+const notifyKept = useSessionNotify();
+let left = false;
+onBeforeUnmount(() => { left = true; });
+const boardAt = () => (left ? null : JSON.stringify([props.source, groupBy.value]));
 async function doMove(card: BoardCard, to: BoardColumn, dueDate?: string, focus: FocusPlan | null = null, cascade?: TaskCascade) {
   if (moving.has(card.id)) return;
   followPlan = null;
   moving.add(card.id);
+  // 送出後可能換到另一張看板、換分欄或離開：那時不再開「還有子任務」的框（選了會照新看板的分欄送），只說移動失敗（#634）
+  const at = boardAt();
   try {
     const run = move.mutateAsync({ card, groupBy: groupBy.value, toColumn: to.key, dueDate, cascade });
     if (focus) void restoreFocus(focus);
@@ -159,7 +166,8 @@ async function doMove(card: BoardCard, to: BoardColumn, dueDate?: string, focus:
   } catch (e) {
     liveText.value = '';
     const open = subtasksOpenCount(e);
-    if (open !== null && !cascade) {
+    if (open !== null && !cascade && at !== boardAt()) notifyKept({ type: 'negative', message: `${card.title}${t('tasks.colon')}${t('taskBoard.moveFailed')}` });
+    else if (open !== null && !cascade) {
       // 還有未完成的子任務：卡片已被還原，問使用者怎麼處理；選了之後用同一張卡（同一版本）重送
       cascadeFor.value = { card, to, focus, count: open };
       cascadeOpen.value = true;

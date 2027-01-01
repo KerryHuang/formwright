@@ -6,7 +6,7 @@ import { useConversions, useDeleteConversionMutation } from 'src/application/dyn
 import { useModules } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { Conversion } from 'src/domain/dynamic/types';
 import ConversionEditorDialog from 'src/presentation/dynamic/conversions/ConversionEditorDialog.vue';
@@ -43,10 +43,12 @@ function open(c?: Conversion) {
 
 const deleting = ref<Conversion | null>(null);
 const remove = useDeleteConversionMutation();
+const sentDelete = useSentFrom(() => deleting.value);
 function confirmDelete() {
   if (!deleting.value) return;
+  const here = sentDelete();
   remove.mutate(deleting.value.key, {
-    onSuccess: () => { deleting.value = null; $q.notify({ type: 'positive', message: t('docflow.conversion.deleted') }); },
+    onSuccess: () => { if (here()) deleting.value = null; $q.notify({ type: 'positive', message: t('docflow.conversion.deleted') }); },
     onError: (e) => $q.notify({ type: 'negative', message: joinList(leftoverMessages(e as unknown as ApiError, [])) || t('designer.saveFailed') }),
   });
 }

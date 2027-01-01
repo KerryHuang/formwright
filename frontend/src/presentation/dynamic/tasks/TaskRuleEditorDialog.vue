@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useSentFrom } from 'src/components/framework/useDialogScope';
 import { useSaveTaskRule } from 'src/application/dynamic/queries/task-rules-queries';
 import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import { isNestedCondition } from 'src/domain/dynamic/condition';
@@ -16,6 +17,7 @@ import ConditionEditor from 'src/presentation/dynamic/list/ConditionEditor.vue';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -36,6 +38,9 @@ const errors = ref<string[]>([]);
 // 開啟時的名稱與各任務標題（獨立副本，任務以代碼對應）：必填語系增加後，沒改文字的既有規則不要求補語系；新加的任務不在其中
 const original = ref<{ name: I18nText; titles: Record<string, I18nText> } | undefined>();
 
+// 結果回來時框可能已經關掉或換成另一條規則：不關掉它、不把錯誤寫上去，失敗改用通知說（#634）
+const notifyKept = useSessionNotify();
+const sentFrom = useSentFrom(() => props.modelValue && (props.rule?.key ?? ''));
 watch(() => [props.modelValue, props.rule] as const, ([open]) => {
   if (!open) return;
   draft.value = props.rule ? fromTaskRule(props.rule) : blankTaskRuleDraft();
@@ -84,7 +89,7 @@ function addTask() {
 const removeTask = (i: number) => draft.value.tasks.splice(i, 1);
 const setWhen = (target: { when?: ConditionNode | null }, v: ConditionNode | undefined) => { target.when = v ?? null; };
 
-function submit() {
+async function submit() {
   const problems = validateDraft(draft.value, props.fields, { maxTasks: props.maxTasks, originalTaskCount: props.rule?.tasks.length ?? 0 }, identity.nameLimits, original.value);
   const limits = identity.nameLimits;
   errors.value = problems.map((k) => t(k, {
@@ -92,15 +97,20 @@ function submit() {
     nameMax: limits?.taskRuleName, titleMax: limits?.taskTitle, descriptionMax: limits?.taskDescription, offsetMax: limits?.taskOffsetDays, codeMax: limits?.taskCode,
   }));
   if (problems.length) return;
-  save.mutate({ ruleKey: props.rule?.key, body: toTaskRuleBody(draft.value) }, {
-    onSuccess: () => { emit('saved'); emit('update:modelValue', false); },
-    onError: (e) => {
-      const err = e as unknown as ApiError;
-      const msgs = Object.values(err.errors ?? {}).flat();
-      if (err.message) msgs.push(err.message);
-      errors.value = msgs.length ? [joinList(msgs)] : [t('taskRules.saveFailed')];
-    },
-  });
+  const still = sentFrom();
+  const name = resolveI18n(draft.value.name, locale.value);
+  try {
+    await save.mutateAsync({ ruleKey: props.rule?.key, body: toTaskRuleBody(draft.value) });
+    emit('saved');
+    if (still()) emit('update:modelValue', false);
+  } catch (e) {
+    const err = e as ApiError;
+    const msgs = Object.values(err.errors ?? {}).flat();
+    if (err.message) msgs.push(err.message);
+    const message = msgs.length ? joinList(msgs) : t('taskRules.saveFailed');
+    if (still()) errors.value = [message];
+    else notifyKept({ type: 'negative', message: `${name}${t('tasks.colon')}${message}` });
+  }
 }
 </script>
 

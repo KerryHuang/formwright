@@ -6,7 +6,7 @@ import {
   useAdminGroups, useAdminUsers, useCreateGroup, useDeleteGroup, useGroupImpact, useRenameGroup, useSetGroupMembers, useSetGroupSystemPrivileges,
 } from 'src/application/dynamic/queries/admin-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import {
   copySystemPrivileges, designerActions, noSystemPrivileges, sameSystemPrivileges, systemPrivilegeTags,
@@ -46,6 +46,8 @@ const savedName = ref('');
 const selected = ref<string[]>([]);
 // 已存進後端的成員：成員成功、系統權限失敗重試時不再重送成員
 const savedMembers = ref<string[]>([]);
+/** 使用者名單被拒時丟掉了還沒存的成員變更：存好其他資料後要說出來，不能只說「已儲存」。 */
+const membersDropped = ref(false);
 const formError = ref('');
 const privileges = ref<SystemPrivileges>(noSystemPrivileges());
 /** 已存進後端的系統權限：和它相同就不送，系統權限失敗重試時也以它比較。 */
@@ -67,16 +69,27 @@ function openEditor(g?: AdminGroup) {
   savedName.value = name.value;
   selected.value = g ? [...g.memberUserIds] : [];
   savedMembers.value = [...selected.value];
+  membersDropped.value = false;
   privileges.value = copySystemPrivileges(g?.systemPrivileges);
   savedPrivileges.value = copySystemPrivileges(g?.systemPrivileges);
   formError.value = '';
   dialog.value = true;
 }
+/** 存檔途中使用者名單被拒時，選取已經退回舊名單：要跟上剛存好的，重試才不會把舊名單送回去。 */
+function membersSaved(members: string[]) {
+  savedMembers.value = members;
+  if (users.forbidden.value) selected.value = [...members];
+  membersDropped.value = false;
+}
 function save() {
   formError.value = '';
   const g = editing.value;
   const here = dialogs.mark();
-  const done = () => { if (here()) dialog.value = false; $q.notify({ type: 'positive', message: t('groups.saved') }); };
+  const done = () => {
+    if (here()) dialog.value = false;
+    if (membersDropped.value) notifyKept({ type: 'warning', message: t('groups.membersNotSaved') });
+    else $q.notify({ type: 'positive', message: t('groups.saved') });
+  };
   const showError = (message: string) => { if (here()) formError.value = message; else notifyKept({ type: 'negative', message }); };
   const fail = (e: unknown) => showError(errorText(e));
   if (!g) { create.mutate({ name: name.value, locale: locale.value }, { onSuccess: done, onError: fail }); return; }
@@ -95,9 +108,10 @@ function save() {
     if (!here()) { showError(t('groups.saveFailed')); return; }
     const saved = savedMembers.value;
     const unchanged = selected.value.length === saved.length && selected.value.every((id) => saved.includes(id));
-    if (unchanged) { savePrivileges(); return; }
+    // 看不到使用者名單時不送成員
+    if (unchanged || users.forbidden.value) { savePrivileges(); return; }
     const members = [...selected.value];
-    setMembers.mutate({ id: g.id, userIds: members }, { onSuccess: () => { savedMembers.value = members; savePrivileges(); }, onError: fail });
+    setMembers.mutate({ id: g.id, userIds: members }, { onSuccess: () => { membersSaved(members); savePrivileges(); }, onError: fail });
   };
   if (name.value === savedName.value) saveMembers();
   else {
@@ -129,9 +143,10 @@ function openDelete(g: AdminGroup) {
   conflictOptions.value = null;
   deleteError.value = '';
 }
+const sentDelete = useSentFrom(() => deleteTarget.value);
 function confirmDelete() {
   if (!deleteTarget.value) return;
-  const here = dialogs.mark();
+  const here = sentDelete();
   remove.mutate(deleteTarget.value.id, {
     onSuccess: () => { if (here()) deleteTarget.value = null; $q.notify({ type: 'positive', message: t('groups.saved') }); },
     onError: (e) => {
@@ -150,7 +165,11 @@ const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
   conflictOptions.value = null;
 });
 // 使用者名單被拒：成員那一區收起來，還沒送出的勾選也不算；名稱與系統權限照常能改
-useDialogScope({ denied: () => users.forbidden.value }, () => { selected.value = [...savedMembers.value]; });
+useDialogScope({ denied: () => users.forbidden.value }, () => {
+  const saved = savedMembers.value;
+  if (selected.value.length !== saved.length || selected.value.some((id) => !saved.includes(id))) membersDropped.value = true;
+  selected.value = [...saved];
+});
 </script>
 
 <template>

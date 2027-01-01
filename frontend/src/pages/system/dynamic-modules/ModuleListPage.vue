@@ -20,7 +20,7 @@ import ShowCodesToggle from 'src/presentation/dynamic/designer/ShowCodesToggle.v
 import { dynamicApi, type ModuleSummary } from 'src/services/api/dynamic-api';
 import RowActionMenu from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import type { ApiError } from 'src/services/api/http';
@@ -131,22 +131,27 @@ function openDialog() {
   hostError.value = false;
   dialog.value = true;
 }
+const sentCreate = useSentFrom(() => dialog.value);
 async function submit() {
-  const here = dialogs.mark();
+  const here = sentCreate();
   if (!(await nameInput.value?.validate()) || !here()) return;
   error.value = null;
   hostError.value = form.value.kind === 'extension' && !form.value.hostEntityKey;
   if (hostError.value) return;
   // 撞名只提醒、不擋存檔：用送出前的模組清單比對（建立成功後清單會重抓，新模組自己也在裡面）
+  const { key } = form.value;
   const duplicate = duplicateModuleName(modules.data.value ?? [], form.value.name, locale.value);
   create.mutate(undefined, {
     onSuccess: () => {
       if (!here()) return;
       dialog.value = false;
       if (duplicate) warnDuplicateName(duplicate);
-      router.push(`/system/dynamic-modules/${form.value.key}`);
+      router.push(`/system/dynamic-modules/${key}`);
     },
-    onError: (e) => { error.value = e as unknown as ApiError; notifyFail(e, ['Key', 'Name', 'HostEntityKey', 'Section']); },
+    onError: (e) => {
+      if (here()) error.value = e as unknown as ApiError;
+      notifyFail(e, here() ? ['Key', 'Name', 'HostEntityKey', 'Section'] : []);
+    },
   });
 }
 

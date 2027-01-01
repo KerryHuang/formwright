@@ -10,7 +10,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ModuleDetail } from 'src/domain/dynamic/types';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { isForbidden, type ApiError } from 'src/services/api/http';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import EventEditorDialog from './EventEditorDialog.vue';
 import { joinList } from 'src/i18n/translate';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
@@ -52,10 +52,12 @@ function open(ev?: ModuleEvent) {
 
 const deleting = ref<ModuleEvent | null>(null);
 const remove = useDeleteEventMutation();
+const sentDelete = useSentFrom(() => deleting.value);
 function confirmDelete() {
   if (!deleting.value) return;
+  const here = sentDelete();
   remove.mutate(deleting.value.key, {
-    onSuccess: () => { deleting.value = null; $q.notify({ type: 'positive', message: t('events.deleted') }); },
+    onSuccess: () => { if (here()) deleting.value = null; $q.notify({ type: 'positive', message: t('events.deleted') }); },
     onError: (e) => $q.notify({ type: 'negative', message: joinList(leftoverMessages(e as unknown as ApiError, [])) || t('designer.saveFailed') }),
   });
 }

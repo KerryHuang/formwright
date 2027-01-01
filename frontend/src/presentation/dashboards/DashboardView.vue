@@ -18,8 +18,7 @@ import CardOptionsDialog from './CardOptionsDialog.vue';
 import DashboardCardView from './DashboardCardView.vue';
 import DashboardGrid from './DashboardGrid.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
-import { isForbidden } from 'src/services/api/http';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 
 /**
  * 一張儀表板：標題列、暫時的日期篩選、個人版提示、卡片版面。拖放與卡片異動都立刻存檔
@@ -121,13 +120,15 @@ function onOptionsSave(change: { title: I18nText | null; viz: ReportViz; options
 }
 
 const confirmRestore = ref(false);
+const sentRestore = useSentFrom(() => confirmRestore.value);
 function doRestore() {
+  const here = sentRestore();
   restore.mutate(props.dashboardId, {
-    onSuccess: () => { confirmRestore.value = false; Notify.create({ type: 'positive', message: t('dashboards.restored') }); },
-    onError: () => { confirmRestore.value = false; Notify.create({ type: 'negative', message: t('dashboards.restoreFailed') }); },
+    onSuccess: () => { if (here()) confirmRestore.value = false; Notify.create({ type: 'positive', message: t('dashboards.restored') }); },
+    onError: () => { if (here()) confirmRestore.value = false; Notify.create({ type: 'negative', message: t('dashboards.restoreFailed') }); },
   });
 }
-useDialogScope({ denied: () => isForbidden(dash.error.value), target: () => props.dashboardId }, () => {
+useDialogScope({ denied: () => dash.losses.value, target: () => props.dashboardId }, () => {
   addOpen.value = false;
   optionsCardId.value = null;
   renameOpen.value = false;

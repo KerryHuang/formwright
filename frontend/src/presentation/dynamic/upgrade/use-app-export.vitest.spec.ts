@@ -18,18 +18,19 @@ const api = vi.mocked(dynamicApi);
 describe('useAppExport：警告清單晚到', () => {
   const WARNINGS = { nameFills: [{ kind: 'Field', names: ['甲'] }], otherWarnings: ['乙'] };
   let release: () => void;
+  let breakIt: () => void;
   const key = ref('crm');
-  const denied = ref(false);
+  const denied = ref<string[]>([]);
   let out!: ReturnType<typeof useAppExport>;
   let w: ReturnType<typeof mount>;
   const notices = () => document.body.querySelector('.q-notifications')?.textContent ?? '';
 
   beforeEach(async () => {
     key.value = 'crm';
-    denied.value = false;
+    denied.value = [];
     api.exportApp.mockResolvedValue({ blob: new Blob(['x']), fileName: 'a.json', warningCount: 2 } as never);
-    api.getAppExportWarnings.mockReturnValue(new Promise((resolve) => { release = () => resolve(WARNINGS as never); }));
-    w = mount({ setup() { out = useAppExport(() => key.value, { denied: () => denied.value, name: () => `名稱 ${key.value}` }); return () => null; } }, {
+    api.getAppExportWarnings.mockReturnValue(new Promise((resolve, reject) => { release = () => resolve(WARNINGS as never); breakIt = () => reject(new HttpFail(500)); }));
+    w = mount({ setup() { out = useAppExport(() => key.value, { denied: (k) => denied.value.includes(k), name: () => `名稱 ${key.value}` }); return () => null; } }, {
       global: { plugins: [[quasar.Quasar, { plugins: { Notify: quasar.Notify }, config: { notify: { timeout: 50 } } }], createPinia(), createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } })] },
     });
     void out.download();
@@ -58,10 +59,23 @@ describe('useAppExport：警告清單晚到', () => {
   });
 
   it('這一包的權限被收回：不顯示清單，也不通知', async () => {
-    denied.value = true;
+    denied.value = ['crm'];
     release();
     await flushPromises();
     expect(notices()).not.toContain('名稱 crm');
+    expect(out.otherWarnings.value).toEqual([]);
+  });
+
+  it.each([
+    ['匯出的那一包先被拒、再換到看得到的另一包', () => { denied.value = ['crm']; key.value = 'erp'; }, false],
+    ['換走之後匯出的那一包才被拒', () => { key.value = 'erp'; denied.value = ['crm']; }, false],
+    ['匯出的那一包看得到、換去的那一包被拒', () => { key.value = 'erp'; denied.value = ['erp']; }, true],
+  ])('%s：要不要通知看匯出的那一包', async (_how, go, told) => {
+    go();
+    release();
+    await flushPromises();
+    if (told) await vi.waitFor(() => expect(notices()).toContain('「名稱 crm」已下載'));
+    else expect(notices()).not.toContain('名稱 crm');
     expect(out.otherWarnings.value).toEqual([]);
   });
 
@@ -74,8 +88,9 @@ describe('useAppExport：警告清單晚到', () => {
   });
 
   it('離開後清單查詢失敗：仍說檔案已下載、取不到警告', async () => {
-    api.getAppExportWarnings.mockRejectedValueOnce(new HttpFail(500) as never);
-    await out.download();
+    w.unmount();
+    breakIt();
+    await flushPromises();
     await vi.waitFor(() => expect(notices()).toContain('檔案已下載，但取不到匯出警告'));
   });
 });

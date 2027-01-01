@@ -10,7 +10,7 @@ import { pickDashboard, readLastDashboard, writeLastDashboard } from 'src/applic
 import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { I18nText } from 'src/domain/dynamic/types';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import DashboardSideList from 'src/presentation/dashboards/DashboardSideList.vue';
 import DashboardView from 'src/presentation/dashboards/DashboardView.vue';
@@ -44,8 +44,9 @@ const createOpen = ref(false);
 const newName = ref<I18nText>({});
 const newNameInput = ref<{ validate(): Promise<boolean> } | null>(null);
 const create = useCreateDashboard();
+const sentCreate = useSentFrom(() => createOpen.value);
 async function doCreate() {
-  const here = dialogs.mark();
+  const here = sentCreate();
   if (!(await newNameInput.value?.validate()) || !here()) return;
   create.mutate({ name: compactI18n(newName.value) ?? {}, layout: { cards: [] } }, {
     onSuccess: (d) => { if (!here()) return; createOpen.value = false; newName.value = {}; router.push(`/dashboards/${d.id}`); },
@@ -55,16 +56,17 @@ async function doCreate() {
 
 const removeId = ref<number | null>(null);
 const remove = useDeleteDashboard();
+const sentRemove = useSentFrom(() => removeId.value);
 function doRemove() {
   if (removeId.value === null) return;
-  const here = dialogs.mark();
+  const here = sentRemove();
   remove.mutate(removeId.value, {
     onSuccess: () => { if (!here()) return; removeId.value = null; router.replace('/dashboards'); },
-    onError: () => { removeId.value = null; Notify.create({ type: 'negative', message: t('dashboards.saveFailed') }); },
+    onError: () => { if (here()) removeId.value = null; Notify.create({ type: 'negative', message: t('dashboards.saveFailed') }); },
   });
 }
 
-const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
+useDialogScope({ denied: () => forbidden.value }, () => {
   createOpen.value = false;
   newName.value = {};
   removeId.value = null;

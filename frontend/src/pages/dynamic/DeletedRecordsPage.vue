@@ -61,7 +61,7 @@ const missingInfo = computed(() => {
 });
 watch(moduleKey, () => { page.value = 1; });
 const dialogs = useDialogScope({ denied: () => forbidden.value, target: () => moduleKey.value }, () => { previewId.value = null; done.value = undefined; blocked.value = undefined; });
-useCloseWhenDenied(() => previewId.value, () => preview.forbidden.value, () => { previewId.value = null; });
+useCloseWhenDenied(() => previewId.value, () => preview.losses.value, () => { previewId.value = null; });
 
 const restoring = useRestoreBatch();
 const restoringId = ref<number>();
@@ -84,7 +84,7 @@ async function restore(b: DeletedBatch) {
     else notifyKept({ type: 'negative', message: t('dynamic.deletedRecords.blocked', { title }), caption: message });
   } finally {
     restoringId.value = undefined;
-    if (here()) previewId.value = null;
+    if (here() && previewId.value === b.id) previewId.value = null;   // 途中可能已經打開另一批的預覽
   }
 }
 </script>

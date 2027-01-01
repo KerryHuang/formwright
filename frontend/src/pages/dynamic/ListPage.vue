@@ -382,14 +382,18 @@ async function loadMore(key: string) {
 
 /** 拖拉或「移到…」：送既有的 PUT 只改分欄欄位（D-03）；要補欄位時開表單，其他錯誤退回原欄並顯示訊息（§6.4）。 */
 const saveRecord = useSaveRecord();
-type MoveForm = { open: boolean; recordId: number; value: unknown; columnLabel: string; errors?: Record<string, string[]> };
-const noMove = (): MoveForm => ({ open: false, recordId: 0, value: null, columnLabel: '' });
+type MoveForm = { open: boolean; recordId: number; groupByKey: string; value: unknown; columnLabel: string; errors?: Record<string, string[]> };
+const noMove = (): MoveForm => ({ open: false, recordId: 0, groupByKey: '', value: null, columnLabel: '' });
 const moveForm = ref(noMove());
-const dialogs = useDialogScope({ denied: () => forbidden.value, target: () => moduleKey.value }, () => {
-  moveForm.value = noMove();
+useDialogScope({ denied: () => forbidden.value, target: () => moduleKey.value }, () => {
   settingsOpen.value = false;
   importing.value = false;
 });
+// 移動只屬於開始時的那個看板（檢視與分欄欄位）：同一個模組換看板後，晚到的結果不能在新看板上打開補填表單
+const moves = useDialogScope({
+  denied: () => forbidden.value,
+  target: () => (isBoard.value ? `${moduleKey.value}/${currentViewId.value ?? ''}/${boardConfig.value?.groupBy}` : ''),
+}, () => { moveForm.value = noMove(); });
 async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
   const b = board.value;
   const column = b?.columns.find((c) => c.key === toKey);
@@ -400,7 +404,7 @@ async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
     return;
   }
   const value = moveValue(column);
-  const here = dialogs.mark();
+  const here = moves.mark();
   try {
     const saved = await saveRecord.mutateAsync({
       moduleKey: moduleKey.value, id: card.record.id, values: { [b.groupByKey]: value }, rowVersion: card.record.rowVersion,
@@ -414,7 +418,7 @@ async function moveCard(card: RecordBoardCard, fromKey: string, toKey: string) {
   } catch (e) {
     const err = e as ApiError;
     if (err.status === 400 && needsForm(err.errors, b.groupByKey) && here()) {
-      moveForm.value = { open: true, recordId: card.record.id, value, columnLabel: columnLabel(column, t), errors: err.errors };
+      moveForm.value = { open: true, recordId: card.record.id, groupByKey: b.groupByKey, value, columnLabel: columnLabel(column, t), errors: err.errors };
     } else if (err.status === 400) {
       const message = Object.values(err.errors ?? {}).flat().find((m) => !!m);
       Notify.create({ type: 'negative', message: message ?? t('recordBoard.moveFailed') });
@@ -504,7 +508,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
           v-model="settingsOpen" :schema="schema" :config="boardConfig" :max-card-fields="identity.nameLimits?.boardCardFields" @apply="applyBoardConfig"
         />
         <BoardMoveFormDialog
-          v-if="board" v-model="moveForm.open" :schema="schema" :record-id="moveForm.recordId" :group-by-key="board.groupByKey" :value="moveForm.value"
+          v-if="board" v-model="moveForm.open" :schema="schema" :record-id="moveForm.recordId" :group-by-key="moveForm.groupByKey" :value="moveForm.value"
           :column-label="moveForm.columnLabel" :initial-errors="moveForm.errors" @stale="boardQuery.refetch()"
         />
       </template>
