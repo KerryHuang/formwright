@@ -126,8 +126,9 @@ async function showNameFills(key: string, left: () => boolean, label: { name: st
     if (!left()) nameFills.value = fills;
     else if (fills.length) notifyLeft('warning', t('apps.exportFill.title'), [label.name, ...fills.flatMap((f) => f.names)]);
   } catch (e) {
-    if (left()) return;
-    $q.notify({ type: 'warning', message: t('apps.exportFill.loadFailed', { message: (e as ApiError).message }) });
+    const message = t('apps.exportFill.loadFailed', { message: (e as ApiError).message });
+    if (left()) notifyLeft('warning', message, [label.name]);
+    else $q.notify({ type: 'warning', message });
   }
 }
 

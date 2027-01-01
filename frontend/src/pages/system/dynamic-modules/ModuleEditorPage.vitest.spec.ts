@@ -1528,6 +1528,45 @@ describe('ModuleEditorPage 送出後立刻離開 (#612)', () => {
     if (!unmount) w.unmount();
   });
 
+  async function exportThenLeave() {
+    const w = await page();
+    const done = defer(api.exportTemplate);
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    q('export-template').click();
+    await flushPromises();
+    await leave(w);
+    return { w, done };
+  }
+  const FILE = { blob: new Blob(['{}']), fileName: 'm.template.json', warningCount: 1 };
+
+  it.each([
+    ['有補繁中的名稱', () => api.getTemplateExportWarnings.mockResolvedValue({ warnings: ['a'], nameFills: [{ kind: 'Field', names: ['模組 / Ghi chú'] }], otherWarnings: [] }), '模組 / Ghi chú'],
+    ['清單取不到', () => api.getTemplateExportWarnings.mockRejectedValue(new Error('伺服器忙線')), '伺服器忙線'],
+  ] as const)('匯出範本後離開，%s：用通知說，不在目前頁面跳對話框', async (_, arrange, expected) => {
+    arrange();
+    const { w, done } = await exportThenLeave();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    done.resolve(FILE);
+    await flushPromises();
+    click.mockRestore();
+    expect(document.body.querySelector('[data-testid="export-fill-dialog"]')).toBeNull();
+    expect(notified).toHaveBeenCalledTimes(1);
+    const note = notified.mock.calls[0]![0] as { type: string; message: string; caption: string; timeout: number };
+    expect(note).toMatchObject({ type: 'warning', timeout: 0 });
+    expect(note.message + note.caption).toContain(expected);
+    expect(note.caption).toContain('模組');
+    w.unmount();
+  });
+
+  it('匯出範本後離開，失敗：通知哪個模組匯出沒成功', async () => {
+    const { w, done } = await exportThenLeave();
+    done.reject(Object.assign(new Error('伺服器忙線'), { status: 500 }));
+    await flushPromises();
+    expect(notified.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ type: 'negative', message: '「模組」的範本匯出沒有成功', caption: '伺服器忙線', timeout: 0 })]);
+    w.unmount();
+  });
+
   it('對話框開著就換到另一個模組：收掉', async () => {
     const { w } = await deleteModule();
     await leave(w);
