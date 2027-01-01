@@ -150,7 +150,7 @@ function confirm() {
           </q-banner>
           <template v-if="hasErrors">
             <q-table
-              flat bordered dense hide-pagination row-key="id" :rows="errorRows" :columns="errorCols"
+              flat bordered dense wrap-cells hide-pagination row-key="id" :rows="errorRows" :columns="errorCols"
               :rows-per-page-options="[0]" :no-data-label="t('dynamic.noData')" data-testid="import-errors"
             />
             <div class="text-negative">{{ t('dynamic.import.fixAndReselect') }}</div>
