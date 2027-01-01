@@ -1,9 +1,5 @@
 using DynamicModules.Application.Common.Acting;
-using DynamicModules.Application.Dynamic.ApprovalService;
-using DynamicModules.Application.Dynamic.AttachmentService;
 using DynamicModules.Application.Dynamic.EventService;
-using DynamicModules.Application.Dynamic.ReportService;
-using DynamicModules.Application.Dynamic.TaskService;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
 
@@ -23,39 +19,32 @@ public sealed record SequentialFailure(int Index, ServiceResult Result);
 /// 和使用者一筆一筆存相同；任一步失敗就停，由外層回滾。Demo 產生器與匯入共用。
 /// 外層請求不能是 <see cref="IRecordWriteRequest"/>：寫入後階段已在每個內層請求跑過，外層再跑一次會重播最後一步的日誌。
 /// </summary>
-public sealed class SequentialWriter(
-    ISender sender, IUnitOfWork uow, IWriteJournal journal, EffectBudget budget, ApprovalWriteContext approvalContext, ApprovalLockService approvalLock,
-    AttachmentUploadTracker uploadTracker, TaskVisibilityService taskVisibility, TaskReportSource taskReports)
+public sealed class SequentialWriter(ISender sender, IUnitOfWork uow, EffectBudget budget, IEnumerable<IPerRequestState> states)
 {
     private ISender? _wrapped;
 
-    /// <summary>每個請求送出前都先歸零的 sender。</summary>
+    /// <summary>每個請求送出前都先歸零的 sender；寫入額度也各算各的（Demo 產生器：每個請求就是使用者的一次操作）。</summary>
     public ISender Sender => _wrapped ??= new SequentialSender(sender, BeginRequest);
-
-    /// <summary>把「每個 HTTP 請求一份」的 scoped 狀態歸零；執行器每個請求前與測試的每次請求共用這一份清單。</summary>
-    public static void ResetPerRequestState(IWriteJournal journal, EffectBudget budget,
-        ApprovalWriteContext approvalContext, ApprovalLockService approvalLock,
-        AttachmentUploadTracker uploadTracker, TaskVisibilityService taskVisibility, TaskReportSource taskReports)
-    {
-        journal.Clear();
-        budget.Reset();
-        approvalContext.Clear();
-        approvalLock.Reset();
-        uploadTracker.Forget();
-        taskVisibility.Reset();
-        taskReports.Reset();
-    }
 
     /// <summary>下一個請求開始：歸零每請求狀態，放掉追蹤中的實體（累積下來每次存檔都要掃一遍，#200）；先前拿到的實體之後只能讀、不能改。</summary>
     public void BeginRequest()
     {
-        ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports);
+        foreach (var state in states) state.BeginRequest();
         uow.Discard();
     }
 
+    /// <summary>
+    /// 匯入用：一步（檔案的一列）內連送的請求共用一份寫入額度（<see cref="EffectBudget"/>），到下一步才重新計；
+    /// 其餘狀態照樣每個請求歸零（匯入設計 §5.8）。
+    /// </summary>
     /// <returns>全部成功回 null。</returns>
     public Task<SequentialFailure?> RunAsync(IEnumerable<SequentialStep> steps, CancellationToken ct, Action<int>? stepDone = null) =>
-        RunAsync(Sender, BeginRequest, steps, ct, stepDone);
+        RunAsync(new SequentialSender(sender, () =>
+        {
+            foreach (var state in states)
+                if (!ReferenceEquals(state, budget)) state.BeginRequest();
+            uow.Discard();
+        }), BeginRequest, steps, ct, stepDone);
 
     /// <summary>給已經拿著包過的 sender 的呼叫端（Demo 時間軸）；<paramref name="beginStep"/> 在每一步開始前呼叫。</summary>
     public static async Task<SequentialFailure?> RunAsync(

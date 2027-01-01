@@ -35,23 +35,17 @@ public class AttachmentUploadTrackerTests
     }
 
     [Fact]
-    public void ResetPerRequestState_ForgetsTrackedIds()
+    public void BeginRequest_ForgetsTrackedIds()
     {
         var store = new RecordingStore();
         var tracker = Make(store);
         tracker.Track("committed");
 
-        tracker.Forget(); // SequentialWriter.ResetPerRequestState 呼叫的就是這個
+        ((IPerRequestState)tracker).BeginRequest(); // SequentialWriter 每個請求前呼叫的就是這個
         tracker.DeleteAll();
 
         store.Deleted.Should().BeEmpty();
     }
-
-    [Fact]
-    public void ResetPerRequestState_SignatureIncludesTracker() =>
-        typeof(SequentialWriter).GetMethod(nameof(SequentialWriter.ResetPerRequestState))!.GetParameters()
-            .Select(p => p.ParameterType).Should().Contain(typeof(AttachmentUploadTracker))
-            .And.Contain(typeof(DynamicModules.Application.Dynamic.ReportService.TaskReportSource));
 
     [Fact]
     public void DeleteAll_IOException_DoesNotThrow_AndKeepsDeletingTheRest()

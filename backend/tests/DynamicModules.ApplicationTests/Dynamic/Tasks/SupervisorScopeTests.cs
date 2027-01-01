@@ -1,10 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.TaskService;
 using DynamicModules.Application.Common;
-using DynamicModules.Application.Dynamic.ApprovalService;
-using DynamicModules.Application.Dynamic.AttachmentService;
 using DynamicModules.Application.Dynamic.DemoService;
-using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Tasks;
 using DynamicModules.Domain.Policies;
@@ -250,10 +247,7 @@ public class SupervisorScopeTests : TaskTestBase
         await Db.Context.Set<Department>().Where(d => d.ManagerUserId == "ops01")
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.ManagerUserId, (string?)null));
         Db.Context.ChangeTracker.Clear();
-        SequentialWriter.ResetPerRequestState(sp.GetRequiredService<IWriteJournal>(), sp.GetRequiredService<EffectBudget>(),
-            sp.GetRequiredService<ApprovalWriteContext>(), sp.GetRequiredService<ApprovalLockService>(),
-            sp.GetRequiredService<AttachmentUploadTracker>(), visibility,
-            sp.GetRequiredService<DynamicModules.Application.Dynamic.ReportService.TaskReportSource>());
+        foreach (var state in sp.GetServices<IPerRequestState>()) state.BeginRequest();
 
         (await visibility.SubordinatesAsync(default)).Should().BeEmpty();
         (await visibility.ForCurrentUserAsync(default)).Subordinates.Should().BeEmpty();

@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.AllocationService;
 /// 成立前提的值看不到時不標；門檻看不到時只標「已過期」（它不依門檻）。
 /// 一批記錄一起算：候選記錄、成立前提與門檻各一次查回，查詢數不隨列數成長（#594）。
 /// </summary>
-public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRecordRepository records, EventService.MatchDisclosure disclosure, IBusinessTime time)
+public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRecordRepository records, EventService.MatchDisclosure disclosure, IBusinessTime time) : Common.IPerRequestState
 {
     public const string Expired = "expired", Soon = "soon";
 
@@ -29,6 +29,13 @@ public class DueMarks(ILedgerRepository ledgers, IModuleRepository modules, IRec
     private Dictionary<long, (Field Dim, long TargetId)>? _byFillModule;
     private readonly Dictionary<long, EffectivePermissions?> _views = [];
     private readonly Dictionary<long, string?> _states = [];
+
+    /// <summary>只忘掉讀者的權限與記錄算出的標示；規則是定義，寫記錄不會改到。</summary>
+    void Common.IPerRequestState.BeginRequest()
+    {
+        _views.Clear();
+        _states.Clear();
+    }
 
     private async Task LoadAsync(CancellationToken ct)
     {

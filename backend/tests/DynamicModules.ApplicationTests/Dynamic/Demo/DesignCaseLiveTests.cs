@@ -27,13 +27,7 @@ internal static class DesignCasePlaybook
     {
         // 整個測試共用同一個 scope：每次請求前把「每個請求一份」的狀態歸零（同 DemoStructure 的 BeginStep）
         var sp = host.Services;
-        SequentialWriter.ResetPerRequestState(sp.GetRequiredService<IWriteJournal>(),
-            sp.GetRequiredService<DynamicModules.Application.Dynamic.EventService.EffectBudget>(),
-            sp.GetRequiredService<DynamicModules.Application.Dynamic.ApprovalService.ApprovalWriteContext>(),
-            sp.GetRequiredService<DynamicModules.Application.Dynamic.ApprovalService.ApprovalLockService>(),
-            sp.GetRequiredService<DynamicModules.Application.Dynamic.AttachmentService.AttachmentUploadTracker>(),
-            sp.GetRequiredService<DynamicModules.Application.Dynamic.TaskService.TaskVisibilityService>(),
-            sp.GetRequiredService<DynamicModules.Application.Dynamic.ReportService.TaskReportSource>());
+        foreach (var state in sp.GetServices<IPerRequestState>()) state.BeginRequest();
         using var _ = ActingScope.Begin(user);
         return await host.Send(request);
     }

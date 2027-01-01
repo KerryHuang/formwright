@@ -69,7 +69,7 @@ public interface IWriteJournal
     void RollbackTo(int checkpoint);
 }
 
-public sealed class WriteJournal : IWriteJournal
+public sealed class WriteJournal : IWriteJournal, IPerRequestState
 {
     private readonly List<JournalEntry> _entries = [];
     private readonly HashSet<object> _silent = new(ReferenceEqualityComparer.Instance);
@@ -110,6 +110,8 @@ public sealed class WriteJournal : IWriteJournal
         InputSeqEnd = Math.Min(InputSeqEnd, checkpoint);
         DataVersion++;
     }
+
+    void IPerRequestState.BeginRequest() => Clear();
 
     public void Clear()
     {

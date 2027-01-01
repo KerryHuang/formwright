@@ -11,9 +11,11 @@ namespace DynamicModules.Application.Dynamic.PeriodLockService;
 /// 誰能鎖定、解鎖（s3b 設計 §4.7、U-04）：鎖定組各有兩份群組名單，屬於任一群組就可以；系統管理員由政策 <c>periodLock.adminOverride</c> 決定。
 /// 不 fail-open：帳號停用、讀不到、AI 連線一律不可以；名單裡的群組被刪掉就少一個人有權。
 /// </summary>
-public sealed class PeriodLockAccess(ICurrentUser user, IPermissionRepository permissions, CachedSystemPolicy policies, IRequestChannel channel)
+public sealed class PeriodLockAccess(ICurrentUser user, IPermissionRepository permissions, CachedSystemPolicy policies, IRequestChannel channel) : Common.IPerRequestState
 {
     private (bool Admin, IReadOnlySet<long> Groups)? _who;
+
+    void Common.IPerRequestState.BeginRequest() => _who = null;
 
     public bool IsMcp => channel.Channel == RequestChannel.Mcp;
 

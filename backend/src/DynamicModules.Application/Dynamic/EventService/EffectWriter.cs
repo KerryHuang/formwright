@@ -13,10 +13,10 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.EventService;
 
 /// <summary>
-/// 一次請求內事件效果寫入的記錄數（設計 §4.6 總量上限，政策 event.maxWritesPerRequest）。每個請求一份，第一次使用時讀上限；
-/// Demo 產生器在同一個範圍內連送多個請求，每步開始前歸零。
+/// 一次操作內的寫入額度：事件效果寫入的記錄數（設計 §4.6 總量上限，政策 event.maxWritesPerRequest）與存檔檢查的分組數（政策 check.maxGroupsPerWrite）。
+/// 一般是每個請求一份；匯入的一列連送新增與轉移兩個請求，兩個合計（匯入設計 §5.8，<see cref="SequentialWriter"/>）。第一次使用時讀上限。
 /// </summary>
-public class EffectBudget(IPolicyReader policies)
+public class EffectBudget(IPolicyReader policies) : IPerRequestState
 {
     private int? _max;
     public int Written { get; private set; }
@@ -34,7 +34,14 @@ public class EffectBudget(IPolicyReader policies)
     /// <summary>這次請求有寫入因為超過上限被拒過（外掛效果重建錯誤時會丟掉代碼，計畫執行靠它辨認，s4p4）。</summary>
     public bool Refused { get; private set; }
 
-    public void Reset() => (Written, Refused) = (0, false);
+    private int _checkGroups;
+
+    /// <summary>這次又要求值 <paramref name="count"/> 組，回累計的組數；上限由 <c>CheckStage</c> 比。</summary>
+    public int AddCheckGroups(int count) => _checkGroups += count;
+
+    public void Reset() => (Written, Refused, _checkGroups) = (0, false, 0);
+
+    void IPerRequestState.BeginRequest() => Reset();
 }
 
 /// <summary>

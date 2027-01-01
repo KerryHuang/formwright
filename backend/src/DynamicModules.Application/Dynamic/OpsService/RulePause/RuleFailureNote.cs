@@ -21,7 +21,7 @@ public sealed record RuleFailureNoteEntry(string RuleKind, long RuleId, string C
 /// 這個請求裡事件與檢查回傳的已知錯誤碼（scoped；維運設計 §17.2.2、O2-T17）。請求結果是失敗時，<c>RuleFailureBehavior</c> 在交易外
 /// 開或更新客戶設定事件，不計數、不暫停。巢狀請求共用同一個 scope，所以內層記的也由最外層處理。
 /// </summary>
-public sealed class RuleFailureNote
+public sealed class RuleFailureNote : Common.IPerRequestState
 {
     private readonly List<RuleFailureNoteEntry> _entries = [];
 
@@ -34,4 +34,6 @@ public sealed class RuleFailureNote
     }
 
     public void Clear() => _entries.Clear();
+
+    void Common.IPerRequestState.BeginRequest() => Clear();
 }

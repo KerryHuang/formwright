@@ -26,10 +26,12 @@ public enum TaskCascade { Complete, Cancel }
 /// <summary>
 /// 任務寫入的唯一出口：系統記錄、參與者、通知事件都從這裡出去。待送的通知在 <see cref="FlushAsync"/> 送出後清空，不跨請求保留。
 /// </summary>
-public sealed class TaskWriter(ICurrentUser user, IBusinessTime time, ITaskRepository tasks, ITaskNotifier notifier, IUnitOfWork uow)
+public sealed class TaskWriter(ICurrentUser user, IBusinessTime time, ITaskRepository tasks, ITaskNotifier notifier, IUnitOfWork uow) : Common.IPerRequestState
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly List<TaskChange> _pending = [];
+
+    void Common.IPerRequestState.BeginRequest() => _pending.Clear();
 
     /// <summary>新增；記 created 系統記錄、建立者與負責人參與者，有負責人時記一筆 Assigned 變更。</summary>
     public TaskItem Create(NewTask input)

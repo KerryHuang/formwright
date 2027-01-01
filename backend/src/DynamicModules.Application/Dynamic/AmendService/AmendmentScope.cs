@@ -7,10 +7,16 @@ namespace DynamicModules.Application.Dynamic.AmendService;
 public sealed record ClosedAmendment(RecordAmendment Row, AmendmentSnapshot Before, AmendmentDiffData Diff);
 
 /// <summary>這次請求開啟與結束的變更紀錄，給同一請求後段（調和、回應）讀。每個請求一份。</summary>
-public class AmendmentScope
+public class AmendmentScope : Common.IPerRequestState
 {
     private readonly Dictionary<long, RecordAmendment> _opened = [];
     private readonly Dictionary<long, ClosedAmendment> _closed = [];
+
+    void Common.IPerRequestState.BeginRequest()
+    {
+        _opened.Clear();
+        _closed.Clear();
+    }
 
     public void Opened(long recordId, RecordAmendment amendment) => _opened[recordId] = amendment;
 

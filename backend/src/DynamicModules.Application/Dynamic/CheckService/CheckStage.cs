@@ -21,22 +21,24 @@ namespace DynamicModules.Application.Dynamic.CheckService;
 public partial class CheckStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IUnitOfWork uow, CheckEvaluator evaluator, RuleFailureNote notes,
     IPolicyReader policies, RequestLocale requestLocale, AppService.Integrations.TemplatePartnerScan templatePartners,
-    WriteAcknowledgement acknowledgement, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time)
+    WriteAcknowledgement acknowledgement, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time, EventService.EffectBudget budget)
     : IWriteStage
 {
     public const string TooBig = "數值太大，無法精確加總（此欄位被存檔檢查引用）";
 
     public int Order => 11;
 
-    public Task<ServiceResult?> RunAsync(CancellationToken ct) => EvaluateAsync(JournalView.Merge(journal.Entries), ct, journal.Entries);
+    public Task<ServiceResult?> RunAsync(CancellationToken ct) => EvaluateAsync(JournalView.Merge(journal.Entries), ct, journal.Entries, budget);
 
     /// <summary>
     /// 對指定的（已合併）日誌項目跑檢查：寫入前與寫入後兩邊的組都驗。管線外的自動轉移協調者（s2e §4.9「管線外的狀態後檢查」）
     /// 在整批狀態寫入完成後，以本批的項目呼叫同一份評估，語意與這個階段相同。
     /// <paramref name="raw"/>：未合併的日誌；進入狀態時才驗的檢查（D-105）依它逐筆找「實際發生的狀態進入」，
     /// 同一個請求連續轉移（A → B → C）時中間狀態 B 也會驗（fix2 N4）。沒給就用合併後的項目。
+    /// <paramref name="quota"/>：分組數累計在這份額度上（匯入的一列有兩個請求，合計才是上限）；管線外的批次不給，每次呼叫自己從 0 計。
     /// </summary>
-    public async Task<ServiceResult?> EvaluateAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct, IReadOnlyList<JournalEntry>? raw = null)
+    public async Task<ServiceResult?> EvaluateAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct, IReadOnlyList<JournalEntry>? raw = null,
+        EventService.EffectBudget? quota = null)
     {
         if (merged.Count == 0) return null;
         merged = await WithDetailsOfCancelToggledAsync(merged, ct);
@@ -44,7 +46,7 @@ public partial class CheckStage(
         var violations = new List<string>();
         var warnings = new List<WriteWarning>();   // 警告等級（s2g4 C-07）：確認後放行
         var flushed = false;
-        var groupCount = 0;
+        var groupCount = 0;   // 沒給 quota 時用
         List<string>? templatePartnerChecks = null;
         async Task<IReadOnlyList<ModuleCheck>> ActiveAsync(long moduleId, bool onEnter)
         {
@@ -144,7 +146,7 @@ public partial class CheckStage(
                         && !afterIds.Contains(before.Id))
                         groups.TryAdd(before.Id + "\u0000" + LimitKey(prepared!.Check.Definition.Assert.Limit, before), before);
                 var maxGroups = await policies.IntAsync(PolicyCatalog.CheckMaxGroupsPerWrite, null, ct);   // 同一個請求有快取
-                if ((groupCount += groups.Count) > maxGroups)
+                if ((quota?.AddCheckGroups(groups.Count) ?? (groupCount += groups.Count)) > maxGroups)
                     return ServiceResult.Conflict(CheckMessages.TooManyGroups(maxGroups));
 
                 foreach (var group in groups.Values)

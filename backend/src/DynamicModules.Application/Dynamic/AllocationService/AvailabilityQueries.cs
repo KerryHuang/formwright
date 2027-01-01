@@ -55,9 +55,11 @@ public sealed record AvailabilityHint(string AllocationModuleKey, IReadOnlyList<
 /// D-61、複審 N1）都要能讀、資料範圍是全部、數量與維度欄位沒有被隱藏，否則 403（不給任何數字）。
 /// 維度指向的記錄另外逐筆看讀取權與資料範圍，看不到就不給標題；單位要看得到維度記錄上的單位欄位與單位記錄（複審 R1b）。
 /// </summary>
-public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard guard, AvailabilityCalculator calculator, IRecordRepository records)
+public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard guard, AvailabilityCalculator calculator, IRecordRepository records) : IPerRequestState
 {
     private readonly Dictionary<long, EffectivePermissions?> _byModule = [];
+
+    void IPerRequestState.BeginRequest() => _byModule.Clear();
 
     public async Task<(AllocationSetup? Setup, ServiceResult? Failure)> LoadAsync(string allocationKey, CancellationToken ct)
     {

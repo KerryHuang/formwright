@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.FieldTypes;
@@ -230,6 +231,26 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.Rollups.RollupRecalc>();
         services.AddScoped<Dynamic.RecordService.RecordCreator>();
         services.AddScoped<Common.SequentialWriter>();
+        // 同一個 scope 連送多個請求時，每個請求前要歸零的狀態（im1 C-01）；事件事實的在 Persistence 登記
+        services.AddPerRequestState<Common.IWriteJournal>();
+        services.AddPerRequestState<Dynamic.EventService.EffectBudget>();
+        services.AddPerRequestState<Dynamic.ApprovalService.ApprovalWriteContext>();
+        services.AddPerRequestState<Dynamic.ApprovalService.ApprovalLockService>();
+        services.AddPerRequestState<Dynamic.ApprovalService.ApprovalAlert>();
+        services.AddPerRequestState<Dynamic.AttachmentService.AttachmentUploadTracker>();
+        services.AddPerRequestState<Dynamic.TaskService.TaskWriter>();
+        services.AddPerRequestState<Dynamic.TaskService.TaskVisibilityService>();
+        services.AddPerRequestState<Dynamic.ReportService.TaskReportSource>();
+        services.AddPerRequestState<Dynamic.AmendService.AmendmentScope>();
+        services.AddPerRequestState<Dynamic.AmendService.AmendRequestContext>();
+        services.AddPerRequestState<Dynamic.PlanService.PlanRunState>();
+        services.AddPerRequestState<Dynamic.PlanService.PlanWritePermit>();
+        services.AddPerRequestState<Dynamic.OpsService.RulePause.RuleFailureNote>();
+        services.AddPerRequestState<Dynamic.PeriodLockService.PeriodLockAccess>();
+        services.AddPerRequestState<Dynamic.AllocationService.AvailabilityAccess>();
+        services.AddPerRequestState<Dynamic.AllocationService.DueMarks>();
+        services.AddPerRequestState<Dynamic.ConversionService.ConversionGrouper>();
+        services.AddPerRequestState<ConditionViewerSource>();
         services.AddScoped<Dynamic.ImportService.ImportPlanner>();
         services.AddScoped<Dynamic.ImportService.ImportStatusPlanner>();
         // 日期時間欄位的營運時區偏移從全系統政策快照讀（每次呼叫取當下的值）

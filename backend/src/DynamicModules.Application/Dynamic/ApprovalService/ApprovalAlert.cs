@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.ApprovalService;
 /// 一個請求內待送的系統管理員警示（scoped）：執行期再驗失敗時 Raise，主交易回滾後由 <see cref="Common.Behaviors.ApprovalAlertBehavior{TReq,TRes}"/>
 /// 另開一筆交易寫通知（設計 §5.2 末段、§8.3）。
 /// </summary>
-public sealed class ApprovalAlert
+public sealed class ApprovalAlert : IPerRequestState
 {
     public (long InstanceId, string Reason)? Pending { get; private set; }
 
@@ -30,6 +30,8 @@ public sealed class ApprovalAlert
         Pending = (inst.Id, reason);
         Snapshot = new ApprovalAlertSnapshot(inst.RecordId, inst.ModuleId, inst.TitleSnapshot);
     }
+
+    void IPerRequestState.BeginRequest() => Clear();
 
     public void Clear()
     {

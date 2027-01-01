@@ -10,12 +10,14 @@ namespace DynamicModules.Application.Dynamic.ApprovalService;
 /// 寫入後盾、記錄更新、設計器顯示都問這裡。沒有狀態機或沒有需簽核轉移時回 <see cref="ApprovalLock.None"/>，不查資料庫。
 /// scoped：沒傳候選狀態機時依模組 Id 在一個請求內快取。
 /// </summary>
-public sealed class ApprovalLockService(IApprovalFlowRepository flows, IModuleRepository modules)
+public sealed class ApprovalLockService(IApprovalFlowRepository flows, IModuleRepository modules) : Common.IPerRequestState
 {
     private readonly Dictionary<long, ApprovalLock> _cache = [];
 
     /// <summary>清掉快取：同一個 scope 連續送多個請求時（Demo 產生器），前一步可能改了流程或狀態機。</summary>
     public void Reset() => _cache.Clear();
+
+    void Common.IPerRequestState.BeginRequest() => Reset();
 
     /// <param name="wf">候選或剛存的狀態機；null 用 <c>module.Workflow</c>（並快取）。有傳時不快取。</param>
     public async Task<ApprovalLock> ForModuleAsync(Module module, Workflow? wf, CancellationToken ct)

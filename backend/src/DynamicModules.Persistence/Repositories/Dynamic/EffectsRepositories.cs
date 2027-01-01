@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -5,9 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.Persistence.Repositories.Dynamic;
 
-public class EventFactRepository(DynamicDbContext db) : IEventFactRepository
+public class EventFactRepository(DynamicDbContext db) : IEventFactRepository, IPerRequestState
 {
     private readonly List<EventFact> _addedThisRequest = [];
+
+    void IPerRequestState.BeginRequest() => _addedThisRequest.Clear();
 
     public Task<EventFact?> FindAsync(string eventKey, string effectCode, long sourceRecordId, long itemKey, CancellationToken ct) =>
         db.Set<EventFact>().AsNoTracking().FirstOrDefaultAsync(

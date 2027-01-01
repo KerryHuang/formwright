@@ -22,7 +22,7 @@ public sealed record LineGroupValue(string? Key, IReadOnlyList<JsonElement?> Val
 /// </summary>
 public class ConversionGrouper(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ConversionValidator validator, ReferenceResolver resolver,
-    PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, IWriteJournal journal)
+    PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, IWriteJournal journal) : Common.IPerRequestState
 {
     /// <summary>一個分組欄位：Owner 是欄位所屬模組（明細本身或 via 目標），OwnerPerms 是讀者對它的讀取權限。</summary>
     public sealed record Part(ConversionGroupKey Key, Field? Via, Field Field, Module Owner, EffectivePermissions OwnerPerms);
@@ -32,6 +32,8 @@ public class ConversionGrouper(
 
     private readonly Dictionary<(long Module, long Id, string Scope), (IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible)> _cache = new();
     private int _dataVersion = -1;
+
+    void Common.IPerRequestState.BeginRequest() { _cache.Clear(); _dataVersion = -1; }
 
     /// <summary>
     /// 讀者看不到任何一個分組欄位（含 via 欄位、via 目標模組沒有讀取權）回 null（呼叫端回 403）；轉換沒有分組不會呼叫。
