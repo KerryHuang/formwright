@@ -14,7 +14,7 @@ import { textWithoutHistory } from 'src/test-utils/page-text';
 
 vi.mock('src/services/api/dynamic-api', () => ({
   dynamicApi: {
-    getModuleSchema: vi.fn(), getRecord: vi.fn(), related: vi.fn(), recordHistory: vi.fn(), getRecordConversions: vi.fn(), convertRecord: vi.fn(),
+    getModuleSchema: vi.fn(), getRecord: vi.fn(), related: vi.fn(), recordHistory: vi.fn(), getRecordConversions: vi.fn(), convertRecord: vi.fn(), getConversionInputs: vi.fn(),
   },
 }));
 const api = vi.mocked(dynamicApi);
@@ -64,6 +64,39 @@ async function mountPage(s: ModuleSchema, rec: DynamicRecord, conversions: Recor
 
 const conversion = (extra: Partial<RecordConversion> = {}): RecordConversion => ({
   key: 'q2o', name: { 'zh-TW': '報價轉訂單' }, targetModuleKey: 'order', targetName: { 'zh-TW': '訂單' }, allowed: true, targets: [], tolerancePercent: 0, ...extra,
+});
+
+describe('必修 7：轉單框開著就換到另一張單據 (#612)', () => {
+  // 沒有快取的那張，轉換清單晚到；有快取的立刻就有
+  it.each([['有快取', true], ['沒有快取', false]])('%s：框收掉，不會在新單據上重開；原本那次的結果用通知說', async (_, cached) => {
+    vi.clearAllMocks();
+    document.querySelectorAll('.q-dialog').forEach((el) => el.remove());
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    let done!: (r: unknown) => void;
+    api.getConversionInputs.mockResolvedValue([]);
+    api.convertRecord.mockImplementation(() => new Promise((r) => { done = r; }) as never);
+    const w = await mountPage(schema(), record('opt_11'), [conversion()]);
+    const router = w.vm.$router;
+    api.getRecord.mockImplementation(async (id) => ({ ...record('opt_11'), id, title: id === 5 ? '記錄五' : `記錄${id}` }));
+    if (cached) { await router.push('/dynamic/m/6'); await flushPromises(); await router.push('/dynamic/m/5'); await flushPromises(); }
+    const dialog = () => document.body.querySelector('[data-testid="convert-dialog"]');
+    await w.get('[data-testid="convert-open-q2o"]').trigger('click');
+    await flushPromises();
+    document.body.querySelector<HTMLElement>('[data-testid="convert-submit"]')!.click();
+    await flushPromises();
+    expect(api.convertRecord).toHaveBeenCalledOnce();
+    await router.push('/dynamic/m/6');
+    await flushPromises();
+    expect(w.find('[data-testid="convert-open-q2o"]').exists()).toBe(true); // 新單據也有同一個轉換
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    const notify = vi.spyOn(w.vm.$q, 'notify');
+    done({ id: 99, moduleKey: 'order', title: 'SO-1' });
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/dynamic/m/6');
+    expect(dialog()).toBeNull();
+    expect(notify.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ message: '「記錄五」轉成訂單已完成', timeout: 0 })]);
+    w.unmount();
+  });
 });
 
 describe('DetailPage document flow', () => {

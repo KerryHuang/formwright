@@ -60,8 +60,18 @@ describe('RecordLedger 送出後立刻離開 (#612)', () => {
     else await w.setProps({ recordId: 6 });
     await flushPromises();
     const push = vi.spyOn(router, 'push');
-    return { done, push, w };
+    return { done, push, w, client, router, failLatest: () => done.reject(Object.assign(new Error('x'), { status: 0 })) };
   }
+  /** 在目前這筆開確認框並送出。 */
+  const reverseAgain = async () => {
+    await vi.waitFor(() => expect(q('reverse-dialog')).toBeNull());
+    q('reverse-open').click();
+    await flushPromises();
+    q('reverse-confirm').click();
+    await flushPromises();
+    const [id, , key] = api.reverseRecord.mock.calls.at(-1)!;
+    return { id, key };
+  };
   const only = () => {
     expect(notified).toHaveBeenCalledTimes(1);
     return notified.mock.calls[0]![0] as { type: string; message: string; caption?: string; timeout: number };
@@ -91,6 +101,38 @@ describe('RecordLedger 送出後立刻離開 (#612)', () => {
     expect(note.message).toBe('「IN-1」的沖銷沒有成功');
     expect(note.caption).toBe('這筆紀錄剛被別人沖銷');
     expect(api.getRecordLedger.mock.calls.length).toBe(calls);
+    w.unmount();
+  });
+
+  // 冪等鍵綁定來源記錄：元件在記錄間沿用，離開後才失敗的那次也要照規則換鍵
+  it.each([
+    ['422（鍵用在別的內容）：換新鍵', 422, false],
+    ['斷線：沿用同一把，重送只生效一次', 0, true],
+  ])('必修 9：離開後 %s；別筆不共用', async (_, status, same) => {
+    const { done, w, router, failLatest } = await leaveWhileReversing(false);
+    const first = api.reverseRecord.mock.calls[0]![2];
+    done.reject(Object.assign(new Error('x'), { status }));
+    await flushPromises();
+    const other = await reverseAgain();
+    expect(other.id).toBe(6);
+    expect(other.key).not.toBe(first);
+    await router.push('/dynamic/stock/5');
+    await w.setProps({ recordId: 5 });
+    // 前一筆的送出按鈕還在等，先讓它結束
+    failLatest();
+    await flushPromises();
+    const again = await reverseAgain();
+    expect(again.id).toBe(5);
+    expect(again.key === first).toBe(same);
+    w.unmount();
+  });
+
+  it.each([[409, true], [403, true], [404, true], [500, false]])('必修 9：離開後 %s，送出的那一筆要重抓：%s', async (status, stale) => {
+    const { done, w, client } = await leaveWhileReversing(false);
+    done.reject(Object.assign(new Error('x'), { status }));
+    await flushPromises();
+    expect(client.getQueryState(['record-ledger', 5])!.isInvalidated).toBe(stale);
+    expect(client.getQueryState(['record-ledger', 6])!.isInvalidated).toBe(false);
     w.unmount();
   });
 

@@ -682,6 +682,56 @@ describe('ConvertDialog 送出後立刻離開 (#612)', () => {
     expect(note.caption).toContain(reason);
   });
 
+  // 錯誤要等目標模組的 schema 才知道是哪一欄；等的時候才離開也不能無聲消失
+  describe('必修 8：400 等 schema 的時候', () => {
+    const ERR = { status: 400, errors: { 'details.order-line[0].f_22': ['不可為空'], f_7: ['必填'] } };
+    async function waitingForSchema() {
+      let done!: Pending;
+      let schema!: (s: unknown) => void;
+      api.convertRecord.mockImplementation(() => new Promise((resolve, reject) => { done = { resolve, reject }; }) as never);
+      api.getModuleSchema.mockImplementation(() => new Promise((r) => { schema = r; }) as never);
+      const mounted = await mountDialog(conversion());
+      submitBtn().click();
+      await flushPromises();
+      return { ...mounted, fail: async () => { done.reject(ERR); await flushPromises(); }, answer: async () => {
+        schema({ blocks: [], details: [{ moduleKey: 'order-line', fields: [{ key: 'f_22', label: { 'zh-TW': '單價' } }] }] });
+        await flushPromises();
+      } };
+    }
+
+    it('離開：用通知說哪一列、哪一欄與原因', async () => {
+      const { fail, answer, router, w } = await waitingForSchema();
+      await fail();
+      expect(notified).not.toHaveBeenCalled();
+      await router.push('/elsewhere');
+      await w.setProps({ recordId: 6, conversion: conversion({ targetModuleKey: 'other', targetName: { 'zh-TW': '別的' }, lines: [] }) });
+      await answer();
+      const note = only();
+      expect(note).toMatchObject({ type: 'negative', timeout: 0, message: '「#5」轉成訂單沒有成功' });
+      expect(note.caption).toContain('品項1');
+      expect(note.caption).toContain('單價');
+      expect(note.caption).toContain('不可為空');
+      expect(note.caption).toContain('必填');
+      expect(api.getModuleSchema.mock.calls.map((c) => c[0])).toEqual(['order']);
+      w.unmount();
+    });
+
+    it('登入結束：不顯示；400 回來前就結束的連 schema 也不問', async () => {
+      const first = await waitingForSchema();
+      await first.fail();
+      useIdentityStore().clear();
+      await first.answer();
+      first.w.unmount();
+      api.getModuleSchema.mockClear();
+      const second = await waitingForSchema();
+      useIdentityStore().clear();
+      await second.fail();
+      expect(api.getModuleSchema).not.toHaveBeenCalled();
+      expect(notified).not.toHaveBeenCalled();
+      second.w.unmount();
+    });
+  });
+
   it.each([
     ['登出或 401 後成功', (d: Pending) => d.resolve(OK), false],
     ['登出或 401 後失敗', (d: Pending) => d.reject(Object.assign(new Error('x'), { status: 401 })), false],

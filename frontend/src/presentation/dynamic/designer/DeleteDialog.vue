@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { refreshAfterDelete } from 'src/application/dynamic/queries/modules-queries';
 import type { DeleteCheck, DeleteTargetRef } from 'src/domain/dynamic/types';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -65,13 +66,15 @@ async function submit() {
   deleting.value = true;
   // 換到另一個模組時頁面沿用、props 換人：名稱送出前就記下
   const label = { name: props.name };
-  const trip = watchLeave();
-  const left = () => trip.left() || gone;
+  const target = props.target;
+  const trip = watchLeave(() => !gone && props.modelValue && props.target === target);
   try {
-    await dynamicApi.deleteTarget(props.target, check.value.purge.records);
-    if (left()) {
+    await dynamicApi.deleteTarget(target, check.value.purge.records);
+    const place = await trip.where();
+    if (place === 'ended') return;
+    if (place === 'left') {
       // 頁面的 deleted 處理不能跑（會把人帶到模組清單），清單與選單在這裡作廢
-      void qc.invalidateQueries();
+      void refreshAfterDelete(qc, target);
       notifyLeft('positive', t('designer.delete.leftDone', label));
       return;
     }
@@ -80,7 +83,9 @@ async function submit() {
     emit('update:modelValue', false);
   } catch (e) {
     const err = e as ApiError;
-    if (left()) {
+    const place = await trip.where();
+    if (place === 'ended') return;
+    if (place === 'left') {
       const reason = err.deleteCheck
         ? (err.deleteCheck.canDelete ? [t('designer.delete.purgeChanged')] : err.deleteCheck.blockers.map(blockerLine))
         : [err.message || t('designer.delete.failed')];

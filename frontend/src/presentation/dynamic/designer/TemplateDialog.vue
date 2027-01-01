@@ -2,7 +2,6 @@
 import { Notify } from 'quasar';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
 import { useModules } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useInstantiateTemplate, useTemplates } from 'src/application/dynamic/queries/templates-queries';
@@ -20,15 +19,14 @@ import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 const open = defineModel<boolean>({ required: true });
 const { t, locale } = useI18n();
 const codes = useDesignerCodesStore();
-const router = useRouter();
 const templates = useTemplates();
 const instantiate = useInstantiateTemplate();
 const modules = useModules();
 const me = useMe();
-const { watchLeave, notifyLeft } = useLeaveNotify();
-// 按關閉等父層把對話框拿掉，也算離開
-let gone = false;
-onUnmounted(() => { gone = true; });
+const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
+// 按關閉（父層也會把對話框拿掉）就不再屬於進行中的那次送出
+let closed = 0;
+onUnmounted(() => { closed++; });
 // 沒有「權限設定」時後端照建、略過範本的權限建議，成功後的 warnings 會再說一次
 const skipsPermissions = computed(() => me.data.value !== undefined && !me.data.value.permissionAdmin);
 
@@ -41,7 +39,7 @@ const messages = ref<string[]>([]);
 const flat = computed<TemplateFieldSummary[]>(() =>
   (picked.value?.modules ?? []).flatMap((m) => m.fields.map((f) => ({ ...f, code: `${m.code}.${f.code}` }))));
 
-watch(open, (v) => { if (!v) picked.value = null; });
+watch(open, (v) => { if (!v) { closed++; picked.value = null; } }, { flush: 'sync' });
 
 function pick(tpl: TemplateSummary) {
   picked.value = tpl;
@@ -65,8 +63,9 @@ async function submit() {
     .map((m) => duplicateModuleName(modules.data.value ?? [], forms.value[m.code]!.name, locale.value))
     .filter((name) => name !== undefined));
   const name = resolveI18n(tpl.name, locale.value);
-  const trip = watchLeave();
-  const left = () => trip.left() || gone || !open.value;
+  const names = new Map(tpl.modules.map((m) => [m.code, resolveI18n(forms.value[m.code]!.name, locale.value)]));
+  const mine = closed;
+  const trip = watchLeave(() => closed === mine && picked.value === tpl);
   try {
     const r = await instantiate.mutateAsync({
       key: tpl.key,
@@ -75,7 +74,9 @@ async function submit() {
         excludeFields: flat.value.filter((f) => !selected.value.has(f.code)).map((f) => f.code),
       },
     });
-    if (left()) {
+    const place = await trip.where();
+    if (place === 'ended') return;
+    if (place === 'left') {
       const lines = [...r.warnings, ...[...duplicates].map((d) => t('designer.duplicateName', { name: d }))];
       notifyLeft(lines.length ? 'warning' : 'positive', t('designer.template.leftDone', { name }), lines);
       return;
@@ -89,11 +90,14 @@ async function submit() {
       });
     }
     open.value = false;
-    if (r.modules[0]) await router.push(`/system/dynamic-modules/${r.modules[0].key}`);
+    const first = r.modules[0];
+    if (first) await openResult(`/system/dynamic-modules/${first.key}`, names.get(first.code) ?? first.key);
   } catch (e) {
     const msgs = leftoverMessages(e as ApiError, []);
-    if (left()) notifyLeft('negative', t('designer.template.leftFailed', { name }), msgs.length ? msgs : [t('designer.saveFailed')]);
-    else messages.value = msgs.length ? msgs : [t('designer.saveFailed')];
+    if (!msgs.length) msgs.push(t('designer.saveFailed'));
+    const place = await trip.where();
+    if (place === 'left') notifyLeft('negative', t('designer.template.leftFailed', { name }), msgs);
+    else if (place === 'here') messages.value = msgs;
   } finally {
     trip.stop();
   }

@@ -1,4 +1,4 @@
-import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, QueryObserver, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import * as quasar from 'quasar';
@@ -1428,8 +1428,8 @@ describe('ModuleEditorPage 送出後立刻離開 (#612)', () => {
   const byText = (text: string) => [...document.body.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent!.trim().endsWith(text))!;
 
   /** 掛在 document 上才點得到對話框。 */
-  async function page() {
-    const w = await mountPage(withBlock);
+  async function page(client?: QueryClient) {
+    const w = await mountPage(withBlock, true, true, true, '/m/m', { client });
     document.body.appendChild(w.element);
     return w;
   }
@@ -1459,7 +1459,139 @@ describe('ModuleEditorPage 送出後立刻離開 (#612)', () => {
     ['停用欄位', async () => { byText(zhTW.designer.deactivate).click(); await flushPromises(); }, () => defer(api.setFieldStatus)],
   ];
 
-  it.each(ACTIONS)('%s，成功：通知說是哪個模組，不動目前頁面', async (_, send, pending) => {
+  it('模組設定離開欄位就自動存：換頁後才成功，不跳通知（主控裁決）', async () => {
+    const [, send, pending] = ACTIONS[0]!;
+    const w = await page();
+    const done = pending();
+    await send(w);
+    const router = await leave(w);
+    done.resolve({});
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/m/other');
+    expect(notified).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it.each([['還在原頁', false, 10000], ['已離開', true, 0]] as const)('必修 11：存檔逾時，%s：通知停留 %s 毫秒（0＝按掉才消失）', async (_, left, timeout) => {
+    const [, send, pending] = ACTIONS[0]!;
+    const w = await page();
+    const done = pending();
+    await send(w);
+    if (left) await leave(w);
+    done.reject({ status: 0, code: 'timeout', message: 'x' });
+    await flushPromises();
+    expect(notified.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ message: zhTW.designer.saveUncertain, timeout })]);
+    w.unmount();
+  });
+
+  it.each([['沒有登出（對照組）', null, 1], ['清單回來前登出', true, 0], ['改名存好前登出', false, 0]] as const)('必修 10：改名撞名，%s', async (_, afterSave, hints) => {
+    const w = await page();
+    const saved = defer(api.patchModule);
+    const lists: ((r: never) => void)[] = [];   // 頁面自己的清單查詢也會重抓，全部一起放行
+    api.getModules.mockImplementation(() => new Promise((r) => { lists.push(r); }) as never);
+    const input = w.get('[data-testid="module-name"] [data-testid="i18n-zh-TW"] input');
+    await input.setValue('出貨單');
+    await input.trigger('change');
+    await flushPromises();
+    if (afterSave === false) useIdentityStore(lastPinia).clear();
+    saved.resolve({});
+    await flushPromises();
+    if (afterSave) useIdentityStore(lastPinia).clear();
+    lists.forEach((r) => r([{ key: 'inv', name: { 'zh-TW': '出貨單' }, status: 'Active' }] as never));
+    await flushPromises();
+    expect(notified).toHaveBeenCalledTimes(hints);
+    w.unmount();
+  });
+
+  // ---- 必修 12：區塊對話框每開一次是一個新的序號 ----
+  const ADD = ACTIONS[1]!;
+  const closeDialog = async () => { byText(zhTW.designer.close).click(); await flushPromises(); await vi.waitFor(() => expect(q('block-save')).toBeNull()); };
+  const blockInput = () => document.body.querySelector<HTMLInputElement>('.q-dialog [data-testid="i18n-zh-TW"] input, .q-dialog input')!;
+
+  it.each([['成功', true], ['失敗', false]])('必修 12：關掉再開新的區塊框，舊的%s不關掉、不污染新的', async (_, ok) => {
+    const w = await page();
+    const done = ADD[2]();
+    await ADD[1](w);
+    await closeDialog();
+    q('add-block').click();
+    await flushPromises();
+    notified.mockClear();
+    if (ok) done.resolve({}); else done.reject({ status: 400, errors: { Label: ['名稱必須有英文'] } });
+    await flushPromises();
+    expect(q('block-save')).not.toBeNull();
+    expect(blockInput().value).toBe('');
+    expect(document.body.querySelector('.q-dialog')!.textContent).not.toContain('名稱必須有英文');
+    expect(notified.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining(ok
+      ? { type: 'positive', message: '「模組」的變更已儲存', timeout: 0 }
+      : { type: 'negative', message: '「模組」的變更沒有儲存', caption: '名稱必須有英文', timeout: 0 })]);
+    w.unmount();
+  });
+
+  it('必修 12：只關掉框沒換頁，名稱錯誤用通知說，不遺失', async () => {
+    const w = await page();
+    const done = ADD[2]();
+    await ADD[1](w);
+    await closeDialog();
+    done.reject({ status: 400, errors: { Label: ['名稱必須有英文'] } });
+    await flushPromises();
+    expect(notified.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ type: 'negative', caption: '名稱必須有英文', timeout: 0 })]);
+    w.unmount();
+  });
+
+  it('必修 12：連按兩下儲存只送一次；失敗後可以再送', async () => {
+    const w = await page();
+    const done = ADD[2]();
+    q('add-block').click();
+    await flushPromises();
+    blockInput().value = '新區塊';
+    blockInput().dispatchEvent(new Event('input'));
+    await flushPromises();
+    q('block-save').click();
+    q('block-save').click();
+    await flushPromises();
+    q('block-save').click();
+    await flushPromises();
+    expect(api.addBlock).toHaveBeenCalledTimes(1);
+    done.reject({ status: 500, message: 'x' });
+    await flushPromises();
+    q('block-save').click();
+    await flushPromises();
+    expect(api.addBlock).toHaveBeenCalledTimes(2);
+    w.unmount();
+  });
+
+  it.each(ACTIONS.slice(1))('既有 1：%s，換到另一個模組後才成功：作廢送出的那個模組，不是畫面上的', async (_, send, pending) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = await page(client);
+    const done = pending();
+    await send(w);
+    await leave(w);
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    done.resolve({});
+    await flushPromises();
+    const keys = invalidate.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey?: unknown[] }).queryKey));
+    expect(keys).toEqual(expect.arrayContaining(['["module","m"]', '["views","m"]', '["records","m"]']));
+    expect(keys.filter((k) => k.includes('other'))).toEqual([]);
+    w.unmount();
+  });
+
+  it('必修 14：離開後才刪完，只重抓刪除相關的查詢，別頁的查詢不動', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const unrelated = vi.fn(async () => 'x');
+    const menu = vi.fn(async () => 'y');
+    const stops = [new QueryObserver(client, { queryKey: ['ops-channel'], queryFn: unrelated }), new QueryObserver(client, { queryKey: ['menu', 'amy'], queryFn: menu })].map((o) => o.subscribe(() => {}));
+    const { w, done } = await deleteModule(client);
+    await leave(w);
+    w.unmount();
+    expect([unrelated.mock.calls.length, menu.mock.calls.length]).toEqual([1, 1]);
+    done.resolve({});
+    await flushPromises();
+    expect([unrelated.mock.calls.length, menu.mock.calls.length]).toEqual([1, 2]);
+    expect(client.getQueryState(['module', 'm'])).toBeUndefined();
+    stops.forEach((stop) => stop());
+  });
+
+  it.each(ACTIONS.slice(1))('%s，成功：通知說是哪個模組，不動目前頁面', async (_, send, pending) => {
     const w = await page();
     const done = pending();
     await send(w);
@@ -1500,9 +1632,9 @@ describe('ModuleEditorPage 送出後立刻離開 (#612)', () => {
     expect(notified).not.toHaveBeenCalled();
   });
 
-  async function deleteModule() {
+  async function deleteModule(client?: QueryClient) {
     api.deleteCheck.mockResolvedValue({ canDelete: true, blockers: [], purge: { records: 0, indexRows: 0, historyRows: 0 } });
-    const w = await page();
+    const w = await page(client);
     const done = defer(api.deleteTarget);
     q('delete-module').click();
     await flushPromises();

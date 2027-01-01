@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
 import { useRecordLedger, useReverseRecord } from 'src/application/dynamic/queries/ledger-queries';
 import { useLeaveNotify } from 'src/presentation/dynamic/use-leave-notify';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
@@ -20,15 +19,18 @@ const props = defineProps<{ recordId: number; moduleKey: string; periodLocked?: 
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
-const router = useRouter();
 const qc = useQueryClient();
-const { watchLeave, notifyLeft } = useLeaveNotify();
+const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
 
 const ledger = useRecordLedger(() => props.recordId);
 const reverse = useReverseRecord();
 const confirming = ref(false);
-// Kept across a failed attempt so a resend takes effect once; replaced after a success or a 422 (key used for other content).
-let idempotencyKey = newIdempotencyKey();
+// 確認框關掉就不再屬於進行中的那次送出
+let closed = 0;
+watch(confirming, (open) => { if (!open) closed++; }, { flush: 'sync' });
+// One key per record (the component is reused between records). Kept across a failed attempt so a resend takes effect once;
+// dropped after a success or a 422 (key used for other content).
+const idempotencyKeys = new Map<number, string>();
 // 換到另一筆而元件沿用時收掉，開著的確認框不能拿來沖銷別筆
 watch(() => props.recordId, () => { confirming.value = false; });
 
@@ -43,31 +45,39 @@ const link = (r: { id: number; title: string }) => ({ to: `/dynamic/${props.modu
 
 async function submit() {
   // 換到另一筆時元件可能沿用：通知要用的字送出前就記下
-  const label = { source: qc.getQueryData<DynamicRecord>(['record', props.recordId])?.title || `#${props.recordId}` };
-  const trip = watchLeave();
+  const id = props.recordId;
+  const label = { source: qc.getQueryData<DynamicRecord>(['record', id])?.title || `#${id}` };
+  const idempotencyKey = idempotencyKeys.get(id) ?? newIdempotencyKey();
+  idempotencyKeys.set(id, idempotencyKey);
+  const mine = closed;
+  const trip = watchLeave(() => closed === mine);
   try {
-    const rec = await reverse.mutateAsync({ id: props.recordId, idempotencyKey });
-    idempotencyKey = newIdempotencyKey();
-    if (trip.left()) {
+    const rec = await reverse.mutateAsync({ id, idempotencyKey });
+    idempotencyKeys.delete(id);
+    const place = await trip.where();
+    if (place === 'ended') return;
+    if (place === 'left') {
       notifyLeft('positive', t('ledger.reverse.leftDone', label), rec.title ? [rec.title] : []);
       return;
     }
     confirming.value = false;
     $q.notify({ type: 'positive', message: t('ledger.reverse.done') });
-    await router.push(`/dynamic/${rec.moduleKey}/${rec.id}`);
+    await openResult(`/dynamic/${rec.moduleKey}/${rec.id}`, rec.title || `#${rec.id}`);
   } catch (e) {
     const err = e as ApiError;
-    if (trip.left()) {
+    if (err.status === 422) idempotencyKeys.delete(id);
+    const place = await trip.where();
+    if (place === 'ended') return;
+    // a conflict means the entry changed, so show its real state (the record that was sent, which may not be the one on screen)
+    const changed = err.status === 409 || err.status === 403 || err.status === 404;
+    if (changed) void qc.invalidateQueries({ queryKey: ['record-ledger', id] });
+    if (place === 'left') {
       const reason = Object.values(err.errors ?? {}).flat().join('\n') || err.message || t('designer.saveFailed');
       notifyLeft('negative', t('ledger.reverse.leftFailed', label), [reason]);
       return;
     }
-    if (err.status === 422) idempotencyKey = newIdempotencyKey();
-    // a network failure or a rejected input leaves the dialog open for another try; a conflict means the entry changed, so show its real state
-    if (err.status === 409 || err.status === 403 || err.status === 404) {
-      confirming.value = false;
-      void ledger.refetch();
-    }
+    // a network failure or a rejected input leaves the dialog open for another try
+    if (changed) confirming.value = false;
     notifyError(err, t('designer.saveFailed'));
   } finally {
     trip.stop();

@@ -13,12 +13,18 @@ export function endSessionNotices(): void {
   shown.clear();
 }
 
+/** 在元件 setup 呼叫，回傳的函式說現在是不是還在同一次登入。 */
+export function useSameSession(): () => boolean {
+  const mine = session;
+  return () => mine === session;
+}
+
 /** 在元件 setup 呼叫，回傳的函式只在同一次登入內顯示通知，並留到使用者按掉或這次登入結束。 */
 export function useSessionNotify(): (options: QNotifyCreateOptions) => void {
   const $q = useQuasar();
-  const mine = session;
+  const same = useSameSession();
   return (options) => {
-    if (mine !== session) return;
+    if (!same()) return;
     const dismiss = $q.notify({ timeout: 0, closeBtn: true, ...options }) as (() => void) | undefined;
     if (dismiss) shown.add(dismiss);   // 使用者已經按掉的，再收一次沒有作用
   };

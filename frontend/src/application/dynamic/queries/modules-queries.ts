@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
-import type { FieldType } from 'src/domain/dynamic/types';
+import type { DeleteTargetRef, FieldType } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
@@ -44,6 +44,16 @@ export function useRollupSources(key: Ref<string>) {
 }
 
 /**
+ * 刪除模組、欄位、區塊後要重抓的查詢；留在原頁或離開後才刪完都用這一份。
+ * 不重抓全站：別頁的查詢被重抓會蓋掉那頁還沒存的內容（#612）。
+ */
+export function refreshAfterDelete(qc: QueryClient, target: DeleteTargetRef) {
+  if (target.kind === 'module') qc.removeQueries({ queryKey: ['module', target.key] });
+  const keys = target.kind === 'module' ? ['modules', 'menu'] : ['module', 'schema', 'views', 'records', 'modules', 'rollup-sources'];
+  return Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+}
+
+/**
  * Wraps one designer write. On success it invalidates the module's GetModule, all schemas, views and record pages (so the generic pages
  * pick up the change) and the module list; `extra` adds more prefixes (e.g. ['menu'] when status changes).
  */
@@ -55,8 +65,9 @@ export function useDesignerMutation<V, R>(
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: (_r, vars) => {
-      const key = moduleKey(vars);
+    // 送出當下就定下是哪個模組：元件在模組間沿用，結果回來時畫面可能已經是另一個模組
+    onMutate: (vars) => moduleKey(vars),
+    onSuccess: (_r, _vars, key) => {
       return Promise.all([
         qc.invalidateQueries({ queryKey: ['module', key] }),
         // all schemas: changing a detail module changes its header's schema

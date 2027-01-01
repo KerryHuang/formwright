@@ -5,12 +5,11 @@ import { useQuasar } from 'quasar';
 import { useForm } from 'vee-validate';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
 import { useConversionInputs, useConvertRecord } from 'src/application/dynamic/queries/conversions-queries';
 import { fetchModuleSchema, useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
 import { canConvert, convertLines, defaultQuantities, groupPreview, lineErrorKey, quantityErrors, serverLineErrors } from 'src/domain/dynamic/conversion';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { ConversionLineStatus, ConvertBody, ConvertedTargetResult, DynamicRecord, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
+import type { ConversionLineStatus, ConvertBody, ConvertedTargetResult, DynamicRecord, ModuleSchema, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
 import { isStale, messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
@@ -25,9 +24,8 @@ const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const notifyKept = useSessionNotify();
-const { watchLeave, notifyLeft } = useLeaveNotify();
+const { watchLeave, notifyLeft, openResult } = useLeaveNotify();
 const notifyError = useNotifyError();
-const router = useRouter();
 const qc = useQueryClient();
 const convert = useConvertRecord();
 
@@ -74,8 +72,14 @@ watch(() => [props.modelValue, props.conversion] as const, ([open]) => {
   Object.assign(quantities, defaultQuantities(lines.value ?? []));
 }, { immediate: true });
 
+// 關掉就不再屬於進行中的那次送出。不看元件卸載：成功後重抓也會把這個框收掉，人還在等結果
+let closed = 0;
+function close() {
+  closed++;
+  emit('update:modelValue', false);
+}
 // 換到另一張單據而元件沿用時收掉，開著的框不能拿來轉別張單據
-watch(() => props.recordId, () => emit('update:modelValue', false));
+watch(() => props.recordId, close);
 
 // 逐列的有效容許比例（s2f §8.3，伺服器算好）；舊伺服器沒給就用轉換設定的
 const lineTolerance = (l: { tolerancePercent?: number }) => l.tolerancePercent ?? props.conversion.tolerancePercent ?? 0;
@@ -110,7 +114,7 @@ const setQuantity = (lineId: number, v: string | number | null) => {
 };
 
 function reload() {
-  emit('update:modelValue', false);
+  close();
   return Promise.all([
     qc.invalidateQueries({ queryKey: ['record', props.recordId] }),
     qc.invalidateQueries({ queryKey: ['record-conversions', props.recordId] }),
@@ -118,10 +122,7 @@ function reload() {
 }
 
 /** Row errors by source line. One about a target detail column is prefixed with the column's name, so the user knows what to fix. */
-async function lineMessages(errors: Record<string, string[]>, sent: NonNullable<ConvertBody['lines']>) {
-  const schema = Object.keys(errors).some((k) => lineErrorKey(k)?.module)
-    ? await fetchModuleSchema(qc, props.conversion.targetModuleKey).catch(() => undefined)
-    : undefined;
+function lineMessages(errors: Record<string, string[]>, sent: NonNullable<ConvertBody['lines']>, schema: ModuleSchema | undefined) {
   return serverLineErrors(errors, sent, (module, key, messages) => {
     const field = schema?.details?.find((d) => d.moduleKey === module)?.fields.find((f) => f.key === key);
     return field ? [t('docflow.convert.lineError', { field: resolveI18n(field.label, locale.value), message: joinList(messages) })] : messages;
@@ -129,10 +130,9 @@ async function lineMessages(errors: Record<string, string[]>, sent: NonNullable<
 }
 
 /** Puts server errors on the fields they belong to; a target field not asked for yet is added to the list first. */
-async function showServerFieldErrors(errors: Record<string, string[]>) {
+async function showServerFieldErrors(errors: Record<string, string[]>, schema: ModuleSchema | undefined) {
   const candidates = Object.keys(errors).filter((k) => !lineErrorKey(k));
   if (!candidates.length) return; // row errors belong to the lines table
-  const schema = await fetchModuleSchema(qc, props.conversion.targetModuleKey).catch(() => undefined);
   const known = new Set((schema?.blocks ?? []).flatMap((b) => b.fields).map((f) => f.key));
   const added = candidates.filter((k) => known.has(k) && !inputKeys.value.includes(k));
   if (added.length) extraKeys.value = [...extraKeys.value, ...added];
@@ -143,10 +143,10 @@ async function showServerFieldErrors(errors: Record<string, string[]>) {
 }
 
 /** 離開畫面後才回來的失敗原因；欄列錯誤帶上那一列的名稱。 */
-async function leftReasons(err: ApiError, sent: NonNullable<ConvertBody['lines']>, titles: Map<number, string>) {
+function leftReasons(err: ApiError, sent: NonNullable<ConvertBody['lines']>, titles: Map<number, string>, schema: ModuleSchema | undefined) {
   if (isStale(err)) return [t('docflow.convert.stale')];
   if (err.status !== 400 || !err.errors) return [joinList(Object.values(err.errors ?? {}).flat()) || err.message || t('designer.saveFailed')];
-  const rows = await lineMessages(err.errors, sent);
+  const rows = lineMessages(err.errors, sent, schema);
   const rest = messagesOutside(err.errors, Object.keys(err.errors).filter((k) => lineErrorKey(k)));
   return [...[...rows].map(([id, messages]) => `${titles.get(id) ?? ''}${t('tasks.colon')}${joinList(messages)}`), ...rest];
 }
@@ -166,11 +166,18 @@ async function submit() {
     name: targetName.value,
   };
   const titles = new Map((lines.value ?? []).map((l) => [l.lineId, l.title]));
-  const trip = watchLeave();
+  const { targetModuleKey } = props.conversion;
+  const key = idempotencyKey;
+  // 關掉重開的框已經換過鍵，不動它的
+  const renewKey = () => { if (idempotencyKey === key) idempotencyKey = newIdempotencyKey(); };
+  const mine = closed;
+  const trip = watchLeave(() => closed === mine);
   try {
-    const rec = await convert.mutateAsync({ id: props.recordId, key: props.conversion.key, body, idempotencyKey });
-    idempotencyKey = newIdempotencyKey();
-    if (trip.left()) {
+    const rec = await convert.mutateAsync({ id: props.recordId, key: props.conversion.key, body, idempotencyKey: key });
+    renewKey();
+    const place = await trip.where();
+    if (place === 'ended') return;
+    if (place === 'left') {
       const made = (rec.created?.map((c) => c.title) ?? [rec.title]).filter(Boolean);
       notifyLeft(rec.notices?.length ? 'warning' : 'positive', t('docflow.convert.leftDone', label), [...made, ...rec.notices ?? []]);
       return;
@@ -182,23 +189,33 @@ async function submit() {
       created.value = rec.created!;
       return;
     }
-    emit('update:modelValue', false);
-    await router.push(`/dynamic/${rec.moduleKey}/${rec.id}`);
+    close();
+    await openResult(`/dynamic/${rec.moduleKey}/${rec.id}`, rec.title || `#${rec.id}`);
   } catch (e) {
     const err = e as ApiError;
-    if (trip.left()) {
-      notifyLeft('negative', t('docflow.convert.leftFailed', label), await leftReasons(err, sent ?? [], titles));
-      return;
-    }
-    if (err.status === 422) idempotencyKey = newIdempotencyKey();
+    if (err.status === 422) renewKey();
+    if (await trip.where() === 'ended') return;
+    // 主檔欄位與目標明細欄的錯誤要有目標模組的 schema 才知道是哪一欄；等它的時候人可能離開，之後每次動畫面前都重問
+    const needSchema = err.status === 400 && Object.keys(err.errors ?? {}).some((k) => {
+      const line = lineErrorKey(k);
+      return !line || !!line.module;
+    });
+    const schema = needSchema ? await fetchModuleSchema(qc, targetModuleKey).catch(() => undefined) : undefined;
+    const away = async () => {
+      const place = await trip.where();
+      if (place === 'left') notifyLeft('negative', t('docflow.convert.leftFailed', label), leftReasons(err, sent ?? [], titles, schema));
+      return place !== 'here';
+    };
+    if (await away()) return;
     if (err.status === 400 && err.errors) {
-      const messages = await lineMessages(err.errors, sent ?? []);
+      const messages = lineMessages(err.errors, sent ?? [], schema);
       // The quantities stay editable while the request runs: an answer about a quantity changed since is no longer
       // about that line, so it is told in a notice instead. Without it a refused submit would look like nothing happened.
       const changed = new Set((sent ?? []).flatMap((s, i) => (quantities[s.sourceLineId] !== s.quantity ? [i] : [])));
       for (const i of changed) messages.delete(sent![i]!.sourceLineId);
       serverErrors.value = messages;
-      await showServerFieldErrors(err.errors);
+      await showServerFieldErrors(err.errors, schema);
+      if (await away()) return;
       const fieldKeys = inputFields.value.map((f) => f.key);
       const onLines = Object.keys(err.errors).filter((k) => {
         const index = lineErrorKey(k)?.index ?? Infinity;
@@ -219,7 +236,7 @@ async function submit() {
 </script>
 
 <template>
-  <q-dialog :model-value="modelValue" persistent :maximized="phone" @update:model-value="(v) => emit('update:modelValue', v)">
+  <q-dialog :model-value="modelValue" persistent :maximized="phone" @update:model-value="close">
     <q-card :style="phone ? undefined : 'min-width: 640px; max-width: 95vw'" data-testid="convert-dialog">
       <q-card-section class="text-h6">{{ t('docflow.convert.title', { name: resolveI18n(conversion.targetName, locale) }) }}</q-card-section>
       <q-card-section v-if="created.length" data-testid="convert-created">
@@ -319,10 +336,10 @@ async function submit() {
       </q-card-section>
       <q-card-section v-else-if="!created.length">{{ t('docflow.convert.headerOnly', { name: resolveI18n(conversion.targetName, locale) }) }}</q-card-section>
       <q-card-actions v-if="created.length" align="right">
-        <q-btn flat :label="t('docflow.convert.group.close')" data-testid="convert-created-close" @click="emit('update:modelValue', false)" />
+        <q-btn flat :label="t('docflow.convert.group.close')" data-testid="convert-created-close" @click="close" />
       </q-card-actions>
       <q-card-actions v-else align="right">
-        <q-btn flat :label="t('dynamic.cancel')" data-testid="convert-cancel" @click="emit('update:modelValue', false)" />
+        <q-btn flat :label="t('dynamic.cancel')" data-testid="convert-cancel" @click="close" />
         <q-btn color="primary" :label="t('docflow.convert.submit')" :disable="!valid" :loading="convert.isPending.value" data-testid="convert-submit" @click="submit" />
       </q-card-actions>
     </q-card>

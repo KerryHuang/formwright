@@ -188,6 +188,8 @@ watch(() => (contentShown.value ? recordQuery.data.value?.id : undefined), (id) 
 }, { immediate: true });
 const conversionsQuery = useRecordConversions(recordId, computed(() => contentShown.value && !grant.value));
 const convertKey = ref<string | null>(null);
+// 換到另一張單據就收掉：框由這裡的鍵決定開關，那張的轉換清單晚到時不能再把它打開
+watch(recordId, () => { convertKey.value = null; });
 const convertOpen = computed(() => (conversionsQuery.data.value ?? []).find((c) => c.key === convertKey.value));
 const convertTargetName = (c: RecordConversion) => resolveI18n(c.targetName, locale.value);
 const print = usePrintAction(moduleKey, recordId);
