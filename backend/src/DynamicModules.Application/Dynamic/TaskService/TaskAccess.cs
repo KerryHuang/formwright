@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
@@ -20,19 +21,23 @@ public sealed record TaskPermissions(bool CanSee, bool CanEdit, bool CanComment,
 /// <summary>只看得到子任務的人也拿得到父任務標題（U13），但不給父任務的其他內容；Visible 是操作者看不看得到父任務。</summary>
 public sealed record TaskParentRef(long Id, string Title, bool Visible);
 
-public sealed record RecordTaskAccess(Record Record, Module Module, bool CanAdd, bool CanEditTasks, bool TitleVisible);
+/// <summary>記錄頁的任務入口；記錄是讀者看得到的內容，要寫進任務的標題快照與規則條件由寫入端另以同一個範圍讀真實值。</summary>
+public sealed record RecordTaskAccess(VisibleRecord Record, Module Module, bool CanAdd, bool CanEditTasks, bool TitleVisible);
 
 /// <summary>
 /// 任務的檢視與修改權限（設計 §7）。看得到：系統管理員、參與者、看得到記錄的人（Read 加資料範圍，已刪除的記錄用 stub 判斷）、
-/// 部屬任務的主管（看板設計 §4）、看得到父任務的人（子任務，§10.3）。記錄 stub 與父任務各一次批次取得；模組權限只在單次
-/// <see cref="EvaluateManyAsync"/> 內快取，查詢次數不隨任務數成長。
+/// 部屬任務的主管（看板設計 §4）、看得到父任務的人（子任務，§10.3）。記錄 stub 與父任務各一次批次取得；記錄經關卡依模組各讀一次，
+/// 查詢次數不隨任務數成長。
 /// </summary>
-public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules, IRecordRepository records,
+public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules, IRecordGate gate,
     IDynamicAccessGuard guard, IPermissionRepository permissions, ICurrentUser user, TaskVisibilityService visibility)
 {
     private static readonly TaskRecordRef Hidden = new(false, null, null, null, false);
 
-    private sealed record ModuleAccess(Module Module, EffectivePermissions? Read, EffectivePermissions? Edit);
+    /// <param name="Read">讀者對這個模組的視圖；讀不到是 null。</param>
+    /// <param name="Seen">範圍有限時，任務掛的記錄裡看得到的（含已刪除的）；範圍不限是 null，直接用記錄摘要。</param>
+    /// <param name="Editable">看得到的裡面，在修改範圍內的。</param>
+    private sealed record ModuleAccess(Module Module, IModuleView? Read, IReadOnlyDictionary<long, VisibleRecord>? Seen, IReadOnlySet<long> Editable);
 
     public async Task<TaskPermissions> EvaluateAsync(TaskItem task, CancellationToken ct) =>
         (await EvaluateManyAsync([task], ct))[0];
@@ -46,15 +51,12 @@ public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules,
         var parentIds = items.Where(t => t.ParentTaskId is not null).Select(t => t.ParentTaskId!.Value).ToList();
         var parents = parentIds.Count == 0 ? [] : (await tasks.ListByIdsAsync(parentIds, ct)).ToDictionary(t => t.Id);
         var byModule = new Dictionary<long, ModuleAccess?>();
-        var result = new List<TaskPermissions>(items.Count);
-        foreach (var task in items)
-            result.Add(await EvaluateOneAsync(task, admin, isSubordinateTask, stubs, parents, byModule, ct));
-        return result;
+        foreach (var group in stubs.Values.GroupBy(s => s.ModuleId, s => s.Id)) byModule[group.Key] = await ModuleAccessAsync(group.Key, group.ToList(), ct);
+        return items.Select(task => EvaluateOne(task, admin, isSubordinateTask, stubs, parents, byModule)).ToList();
     }
 
-    private async Task<TaskPermissions> EvaluateOneAsync(TaskItem task, bool admin, Func<TaskItem, bool> isSubordinateTask,
-        IReadOnlyDictionary<long, TaskRecordStub> stubs, IReadOnlyDictionary<long, TaskItem> parents, Dictionary<long, ModuleAccess?> byModule,
-        CancellationToken ct)
+    private TaskPermissions EvaluateOne(TaskItem task, bool admin, Func<TaskItem, bool> isSubordinateTask,
+        IReadOnlyDictionary<long, TaskRecordStub> stubs, IReadOnlyDictionary<long, TaskItem> parents, IReadOnlyDictionary<long, ModuleAccess?> byModule)
     {
         var me = user.UserId;
         var participant = task.Participants.Any(p => p.UserId == me);
@@ -73,20 +75,17 @@ public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules,
         if (task.RecordId is { } recordId)
         {
             var stub = stubs.GetValueOrDefault(recordId);
-            var access = stub is null ? null : await ModuleAccessAsync(stub.ModuleId, byModule, ct);
+            var access = stub is null ? null : byModule[stub.ModuleId];
             frozen = access is null || !access.Module.IsWritable();
             tasksEnabled = access?.Module.TasksEnabled == true;
             // 標題與刪除狀態只採範圍判斷那一次查詢讀到的（#539），不用批次先讀到的摘要；範圍不限時沒有範圍可以在兩次查詢之間改變
-            var seen = stub is null || access?.Read is not { } read ? null
-                : read.Records.IsAll ? stub
-                : (await records.ListInScopeAsync(stub.ModuleId, [stub.Id], read.Records, ct)).FirstOrDefault() is { } r
-                    ? new TaskRecordStub(r.Id, r.ModuleId, r.OwnerUserId, r.Title, r.DeleteFlag) : null;
+            (string? Title, bool Deleted)? seen = stub is null || access?.Read is not { } read ? null
+                : access.Seen is null ? (read.TitleVisible ? stub.Title : null, stub.Deleted)
+                : access.Seen.GetValueOrDefault(recordId) is { } r ? (r.Title, r.Deleted) : null;
             recordVisible = seen is not null;
-            recordEditable = recordVisible && access?.Edit is { } edit && await records.InScopeAsync(edit.Records, seen!.ModuleId, seen.Id, ct);
-            recordRef = recordVisible
-                ? new TaskRecordRef(true, access!.Module.Key, seen!.Id,
-                    access.Module.TitleVisibleTo(access.Read!) ? (seen.Deleted ? task.RecordTitleSnapshot : seen.Title) : null,
-                    seen.Deleted)
+            recordEditable = recordVisible && access!.Editable.Contains(recordId);
+            recordRef = seen is { } s
+                ? new TaskRecordRef(true, access!.Module.Key, recordId, s.Title is null ? null : s.Deleted ? task.RecordTitleSnapshot : s.Title, s.Deleted)
                 : Hidden;
         }
 
@@ -110,34 +109,28 @@ public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules,
     /// <summary>null 代表 404：記錄不存在、屬於明細模組、模組不可讀、沒有 Read、記錄在範圍外。</summary>
     public async Task<RecordTaskAccess?> ForRecordAsync(long recordId, CancellationToken ct)
     {
-        var located = await records.GetAsync(recordId, ct);
-        if (located is null) return null;
-        var module = await modules.GetByIdAsync(located.ModuleId, includeChildren: true, ct);
-        if (!module.IsReadable() || ModuleRelations.IsDetail(module)) return null;
-        var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        // 交出的記錄（標題快照、手動規則的條件）只採範圍判斷那一次查詢讀到的（#539）
-        if (read is null || await records.ReadInScopeAsync(read, located, ct) is not { } record) return null;
+        // 交出的記錄只採範圍判斷那一次查詢讀到的（#539）
+        if (await gate.LocateAsync(recordId, ct) is not { } located || await gate.OpenAsync(located.Module, ct) is not { } view
+            || await view.ReadAsync(located, ct) is not { } record) return null;
+        var module = located.Module;
         var edit = (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions;
-        var canEditTasks = edit is not null && await records.InScopeAsync(edit, record, ct);
-        return new RecordTaskAccess(record, module, module.IsWritable(), canEditTasks, module.TitleVisibleTo(read));
+        var canEditTasks = edit is not null && await gate.With(module, edit).InScopeAsync(located, ct);
+        return new RecordTaskAccess(record, module, module.IsWritable(), canEditTasks, view.TitleVisible);
     }
 
     /// <summary>啟用中且是系統管理員。</summary>
     public async Task<bool> IsSystemAdminAsync(CancellationToken ct) =>
         await permissions.GetUserAsync(user.UserId, ct) is { IsActive: true, IsSystemAdmin: true };
 
-    private async Task<ModuleAccess?> ModuleAccessAsync(long moduleId, Dictionary<long, ModuleAccess?> byModule, CancellationToken ct)
+    private async Task<ModuleAccess?> ModuleAccessAsync(long moduleId, IReadOnlyCollection<long> recordIds, CancellationToken ct)
     {
-        if (byModule.TryGetValue(moduleId, out var cached)) return cached;
-        var module = await modules.GetByIdAsync(moduleId, includeChildren: true, ct);
-        ModuleAccess? access = null;
-        if (module.IsReadable() && !ModuleRelations.IsDetail(module))
-            access = new ModuleAccess(module,
-                (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions,
-                (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions);
-        else if (module is not null)
-            access = new ModuleAccess(module, null, null);
-        byModule[moduleId] = access;
-        return access;
+        if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } module) return null;
+        var none = new HashSet<long>();
+        if (!module.IsReadable() || ModuleRelations.IsDetail(module) || await gate.OpenAsync(module, ct) is not { } read) return new ModuleAccess(module, null, null, none);
+        var seen = read.Unrestricted ? null : await read.ByIdsWithDeletedAsync(recordIds, ct);
+        if ((await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions is not { } perms) return new ModuleAccess(module, read, seen, none);
+        var edit = gate.With(module, perms);
+        IEnumerable<long> visible = seen is null ? recordIds : seen.Keys;
+        return new ModuleAccess(module, read, seen, (edit.Unrestricted ? visible : (await edit.ByIdsWithDeletedAsync(visible.ToList(), ct)).Keys).ToHashSet());
     }
 }

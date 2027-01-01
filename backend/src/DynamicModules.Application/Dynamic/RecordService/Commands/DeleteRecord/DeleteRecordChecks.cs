@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -23,7 +24,8 @@ public sealed class DeleteRecordChecks(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceDeletePlanner planner,
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, FieldLocks locks,
     Dynamic.ApprovalService.ApprovalGate approvalGate, DeleteSourceDisclosure disclosure,
-    Dynamic.TraceService.TraceGraph traceGraph, Dynamic.TraceService.TraceMessages traceMessages, Dynamic.WorkflowService.StateEditGate stateEdit)
+    Dynamic.TraceService.TraceGraph traceGraph, Dynamic.TraceService.TraceMessages traceMessages, Dynamic.WorkflowService.StateEditGate stateEdit,
+    IRecordGate gate)
 {
     /// <param name="requireDisclosable">
     /// 預演（要把影響列給 AI）時為 true：連帶刪除或清空的來源有任一筆使用者看不到，就在其他會帶出來源資訊的檢查（凍結欄位）之前整次拒絕、請改用畫面（複審 N2）。
@@ -32,9 +34,9 @@ public sealed class DeleteRecordChecks(
         bool requireDisclosable = false)
     {
         // 看不到這筆（也沒有刪除權限）就和不存在相同（#15）；看得到之後才回 Closed 的 409、缺權限的 403
-        if (await RecordReadGate.ForActionAsync(id, PermissionAction.Delete, records, modules, guard, ct) is not { } gate)
+        if (await RecordReadGate.ForActionAsync(id, PermissionAction.Delete, records, modules, guard, ct) is not { } found)
             return (null, RecordReadGate.NotFound());
-        var (record, module, access) = gate;
+        var (record, module, access) = found;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (null, blocked);
         if (access.Permissions is not { } perms) return (null, access.Denied!);
         if (!await records.InScopeAsync(perms, record, ct)) return (null, RecordReadGate.NotFound());
@@ -61,7 +63,7 @@ public sealed class DeleteRecordChecks(
         if (plan.DepthExceeded) return (null, ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteTooDeep))); // 提早停止時 Blocking 不完整，先判深度
         if (plan.Blocking.Count > 0)
             return (null, ServiceResult.ConflictWith(MessageRef.Of(MessageText.DeleteReferenced),
-                new DeleteBlockedResponse(await WithTitlesAsync(plan.Blocking.Take(MaxListed), ct), plan.BlockingTotal)));
+                new DeleteBlockedResponse(await WithTitlesAsync(plan.Blocking.Take(MaxListed).ToList(), ct), plan.BlockingTotal)));
 
         var deletedIds = plan.ToDelete.Select(r => r.Id).Append(record.Id).ToHashSet();
         var cleared = plan.ToClear.Where(c => !deletedIds.Contains(c.Record.Id)).ToList();
@@ -135,21 +137,9 @@ public sealed class DeleteRecordChecks(
     private const int MaxListed = 10;
 
     /// <summary>使用者有來源模組的 Read、來源記錄在資料範圍內、標題欄位看得到，才帶標題；否則 null。</summary>
-    private async Task<List<BlockingRef>> WithTitlesAsync(IEnumerable<BlockingRef> refs, CancellationToken ct)
+    private async Task<List<BlockingRef>> WithTitlesAsync(IReadOnlyList<BlockingRef> refs, CancellationToken ct)
     {
-        var result = new List<BlockingRef>();
-        foreach (var group in refs.GroupBy(r => r.ModuleKey))
-        {
-            var source = await modules.GetByKeyAsync(group.Key, includeChildren: true, ct);
-            var perms = source is null ? null : (await guard.AuthorizeAsync(source, PermissionAction.Read, ct)).Permissions;
-            var readable = perms is not null && source!.TitleVisibleTo(perms);
-            foreach (var b in group)
-            {
-                // 標題只採範圍判斷那一次查詢讀到的（#539）
-                var seen = readable && await records.GetAsync(b.RecordId, ct) is { } located ? await records.ReadInScopeAsync(perms, located, ct) : null;
-                result.Add(b with { Title = seen?.Title });
-            }
-        }
-        return result;
+        var seen = await gate.FindManyAsync(refs.Select(r => r.RecordId).ToList(), ct);
+        return refs.GroupBy(r => r.ModuleKey).SelectMany(g => g).Select(b => b with { Title = seen.GetValueOrDefault(b.RecordId)?.Title }).ToList();
     }
 }

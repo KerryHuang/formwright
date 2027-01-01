@@ -9,6 +9,7 @@ using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.TaskRuleService;
 using DynamicModules.Application.Dynamic.TaskService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -117,6 +118,30 @@ public class TaskRuleManualTests : TaskTestBase
         (await RecordTasks(rec)).ManualRules.Should().ContainSingle().Which.Applicable.Should().BeFalse();
         var res = await Run(new ApplyTaskRuleRequest(rec, "m-cond"));
 
+        res.IsConflict.Should().BeTrue();
+        res.Message.Should().Be("這筆記錄不符合規則條件");
+        (await Tasks(rec)).Should().BeEmpty();
+    }
+
+    /// <summary>vg1 U4（設計 §5.4、T-12）：條件欄位對業務隱藏時，不論實際成不成立都是「不能套用」，直接呼叫套用也拒絕，分不出值；看得到的人照舊。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VG51_Manual_hidden_condition_is_never_applicable_for_the_reader(bool flag)
+    {
+        var r = await BuildRig();
+        await CreateRule(r, "m-cond", when: FlagIsTrue(r));
+        var rec = await NewRecord(r, flag);
+        async Task<bool> Applicable(string user) =>
+            ((RecordTasksResponse)(await Run(new GetRecordTasksRequest(rec), user)).Data!).ManualRules.Single().Applicable;
+        (await Applicable("sales01")).Should().Be(flag, "對照：看得到條件時照實際值");
+
+        Db.Context.Add(new FieldPermission { FieldId = r.Flag, GroupId = (await Db.Context.Set<PermissionGroup>().SingleAsync(g => g.Key == "sales")).Id, Access = FieldAccess.Hidden });
+        await Db.Context.SaveForTestsAsync();
+
+        (await Applicable("sales01")).Should().BeFalse();
+        (await Applicable("admin")).Should().Be(flag);
+        var res = await Run(new ApplyTaskRuleRequest(rec, "m-cond"), "sales01");
         res.IsConflict.Should().BeTrue();
         res.Message.Should().Be("這筆記錄不符合規則條件");
         (await Tasks(rec)).Should().BeEmpty();

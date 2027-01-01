@@ -212,14 +212,14 @@ public partial class EffectApplier(
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         // 比對鍵以外的欄位只用範圍判斷那一次查詢讀到的值（#539），不用以系統身分比對到的那份
         var seen = await disclosure.SeenAsync(target, found, ct);
-        var seenValues = seen is { } visibleRow ? RecordValueProcessor.Parse(visibleRow.Seen.ValuesJson) : null;
         var texts = new Dictionary<string, string>();
         foreach (var token in CheckService.CheckMessageFields.Tokens(message))
         {
             if (!long.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || !fields.TryGetValue(id, out var field)) { texts[token] = ""; continue; }
             var own = match.FieldIds.Contains(id);
-            if (!own && (seen is not { } visible || visible.View.HiddenFieldIds.Contains(id))) { texts[token] = McpService.McpAuditSummary.Elided; continue; }
-            var v = (own ? values : seenValues!).GetValueOrDefault(field.Key);
+            JsonElement? v;
+            if (own) v = values.GetValueOrDefault(field.Key);
+            else if (seen?.Get(field).TryGet(out v) != true) { texts[token] = McpService.McpAuditSummary.Elided; continue; }
             texts[token] = v switch
             {
                 { ValueKind: JsonValueKind.Number or JsonValueKind.String } when field.Type == FieldType.Reference
@@ -558,9 +558,9 @@ public partial class EffectApplier(
             // 值只採範圍判斷那一次查詢讀到的（#539）；第一次讀取只用來定位
             || await Disclosure.SeenAsync(module, located, ct) is not { } seen
             || module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active) is not { } field
-            || !seen.View.CanSee(field))
+            || !seen.Get(field).TryGet(out var value))
             return null;
-        return RecordValueProcessor.Parse(seen.Seen.ValuesJson).GetValueOrDefault($"f_{fieldId}");
+        return value;
     }
 
     /// <summary>參照欄位的值 → 記錄 Id；空白或格式不對回 null。</summary>

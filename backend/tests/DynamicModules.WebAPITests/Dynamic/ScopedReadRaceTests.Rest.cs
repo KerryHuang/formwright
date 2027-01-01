@@ -201,7 +201,7 @@ public partial class ScopedReadRaceTests
         var note = await CreateAsync(_admin, memo, new() { [title] = Secret, [refKey] = order });
         var version = (await JsonOf(await _sales.GetAsync($"{Base}/records/{order}"))).GetProperty("rowVersion").GetString();
 
-        FlipOnFirstTouch(note, title, nameof(IRecordRepository.GetAsync));
+        FlipOnFirstTouch(note, title, nameof(IRecordRepository.ListInScopeAsync));
         var body = await Body(await _sales.DeleteAsync($"{Base}/records/{order}?rowVersion={Uri.EscapeDataString(version!)}"), HttpStatusCode.Conflict);
         _app.AfterScopeCheck.Should().BeNull("掛鉤要在讀擋下刪除的記錄時觸發");
         body.Should().NotContain(Secret);

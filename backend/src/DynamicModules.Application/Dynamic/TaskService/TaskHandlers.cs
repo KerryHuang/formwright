@@ -88,7 +88,8 @@ public class CreateTaskHandler(TaskSupport support, TaskWriter writer, TaskAcces
     }
 }
 
-public class CreateRecordTaskHandler(TaskSupport support, TaskWriter writer, TaskAccess access, ICurrentUser user)
+public class CreateRecordTaskHandler(TaskSupport support, TaskWriter writer, TaskAccess access, ICurrentUser user,
+    IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard)
     : IRequestHandler<CreateRecordTaskRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CreateRecordTaskRequest request, CancellationToken ct)
@@ -99,9 +100,11 @@ public class CreateRecordTaskHandler(TaskSupport support, TaskWriter writer, Tas
         if (!target.Module.TasksEnabled) return ServiceResult.Conflict(MessageRef.Of(MessageText.TasksDisabled));
         var input = request.Input;
         if (await support.ValidateInputAsync(input, ct) is { Count: > 0 } errors) return ServiceResult.Invalid(errors);
+        // 標題快照存真實標題（標題欄位對建立者隱藏也一樣），同樣只採帶範圍那次查詢讀到的（#539）；回應的標題另由關卡判斷
+        if (await RecordReadGate.ReadAsync(request.RecordId, records, modules, guard, ct) is not { } source) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
         var task = writer.Create(new NewTask(input.Title.Trim(), TaskEditParser.NullIfBlank(input.Description),
             TaskEditParser.NullIfBlank(input.AssigneeUserId), input.DueDate,
-            target.Module.Id, target.Record.Id, target.Record.Title, null, null, null, user.UserId, StartDate: input.StartDate));
+            target.Module.Id, source.Record.Id, source.Record.Title, null, null, null, user.UserId, StartDate: input.StartDate));
         await writer.FlushAsync(ct);
         return ServiceResult.Created(await support.DetailAsync(task, await access.EvaluateAsync(task, ct), ct));
     }

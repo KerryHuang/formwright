@@ -2,6 +2,7 @@ using DynamicModules.Domain.Authorization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -85,37 +86,30 @@ public class ReverseRecordHandler(
 }
 
 public class GetRecordLedgerHandler(
-    ILedgerRepository ledgers, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LedgerReverser reverser)
+    ILedgerRepository ledgers, IRecordGate gate, IDynamicAccessGuard guard, LedgerReverser reverser)
     : IRequestHandler<GetRecordLedgerRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordLedgerRequest request, CancellationToken ct)
     {
         // 看不到這筆就和不存在相同（#15）
-        if (await RecordReadGate.ReadAsync(request.Id, records, modules, guard, ct) is not { } seen) return RecordReadGate.NotFound();
-        var (record, module, perms) = seen;
+        if (await gate.FindAsync(request.Id, ct) is not { } record) return RecordReadGate.NotFound();
+        var module = record.View.Module;
 
         var ledger = await ledgers.GetByModuleAsync(module.Id, ct);
         if (ledger is null) return ServiceResult.Success(new RecordLedgerResponse(false, null, null));
 
-        var titleIds = module.TitleFieldIds();
-        var titleVisible = module.Blocks.SelectMany(b => b.Fields).Where(f => titleIds.Contains(f.Id)).All(perms.CanSee);
-        async Task<LedgerLink?> Link(long? id)
-        {
-            // 沖銷單與原單同模組；範圍判斷與取值同一次查詢（#539），標題不用不帶範圍先讀到的
-            if (id is not { } rid
-                || (await records.ListInScopeAsync(module.Id, [rid], perms.Records, ct)).FirstOrDefault() is not { DeleteFlag: false } r) return null;
-            return new LedgerLink(r.Id, titleVisible ? r.Title : "");
-        }
-
         var reversedBy = await ledgers.FindReversalOfAsync(record.Id, ct);
         var reverses = await ledgers.FindReversalByAsync(record.Id, ct);
+        // 沖銷單與原單同模組，用同一個視圖一次讀；看不到的不列，標題看不到時是空字串
+        var linked = await record.View.ByIdsAsync(new[] { reversedBy?.ReversalRecordId, reverses?.OriginalRecordId }.OfType<long>().ToList(), ct);
+        LedgerLink? Link(long? id) => id is { } rid && linked[rid].Record is { } r ? new LedgerLink(r.Id, r.Title ?? "") : null;
         var canAdd = (await guard.AuthorizeAsync(module, PermissionAction.Add, ct)).Permissions is not null;
         var reversible = canAdd && reversedBy is null && reverses is null && module.IsWritable();
         var dates = reversible
-            ? (await reverser.LockedDateReplacementsAsync(module, RecordValueProcessor.Parse(record.ValuesJson), ct))
-                .Where(x => perms.CanSee(x.Field)).Select(x => new ReversalDate(x.Field.Key, x.Field.LabelI18n, x.Value)).ToList()
+            ? (await reverser.LockedDateReplacementsAsync(module, record.VisibleValues, ct))
+                .Where(x => record.CanSee(x.Field)).Select(x => new ReversalDate(x.Field.Key, x.Field.LabelI18n, x.Value)).ToList()
             : [];
         return ServiceResult.Success(new RecordLedgerResponse(
-            reversible, await Link(reversedBy?.ReversalRecordId), await Link(reverses?.OriginalRecordId), dates.Count > 0 ? dates : null));
+            reversible, Link(reversedBy?.ReversalRecordId), Link(reverses?.OriginalRecordId), dates.Count > 0 ? dates : null));
     }
 }

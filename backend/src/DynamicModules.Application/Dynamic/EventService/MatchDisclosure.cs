@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -12,15 +13,15 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// 才算看得到這筆；看得到時再依欄位可見性逐欄判斷。讀不到權限輸入一律當看不到（fail closed）。
 /// </summary>
 public class MatchDisclosure(IPermissionRepository permissions, IProgramRepository programs, RollupSourceMasks sources, ICurrentUser user,
-    ApprovalHiddenFields hiddenFields, IModuleRepository modules, IRecordRepository records)
+    ApprovalHiddenFields hiddenFields, IModuleRepository modules, IRecordGate gate)
 {
     /// <summary>
-    /// 看得到這筆記錄時回它的有效權限（含隱藏欄位）與範圍判斷那一次查詢讀到的記錄；看不到回 null。
+    /// 原操作者看得到這筆記錄時回範圍判斷那一次查詢讀到的內容；看不到、已刪除或是明細回 null。
     /// 呼叫端手上那筆（例：以系統身分比對到的）只用來定位，揭露的值要取自回傳的記錄（#539）。
     /// </summary>
-    public async Task<(EffectivePermissions View, Record Seen)?> SeenAsync(Module module, Record record, CancellationToken ct) =>
-        record.DeleteFlag || await ModuleViewAsync(module, ct) is not { } view
-            || await records.ReadInScopeAsync(view, module, record, ct) is not { } seen ? null : (view, seen);
+    public async Task<VisibleRecord?> SeenAsync(Module module, Record record, CancellationToken ct) =>
+        record.DeleteFlag || record.ModuleId != module.Id || ModuleRelations.IsDetail(module) || await gate.OpenAsync(module, ct) is not { } view
+            ? null : await view.ReadAsync(new LocatedRecord(module, record), ct);
 
     /// <summary>
     /// 模組層級的讀取：模組可讀、不是明細、program 啟用、有讀取權時回有效權限（記錄範圍由呼叫端用 <see cref="RecordScopeCheck"/> 判斷）；
@@ -52,5 +53,5 @@ public class MatchDisclosure(IPermissionRepository permissions, IProgramReposito
 
     /// <summary>記錄的標題：看得到這筆、且組成標題的欄位都看得到才回標題；否則 null。</summary>
     public async Task<string?> TitleAsync(Module module, Record record, CancellationToken ct) =>
-        await SeenAsync(module, record, ct) is { } s && !module.TitleFieldIds().Any(s.View.HiddenFieldIds.Contains) ? s.Seen.Title : null;
+        (await SeenAsync(module, record, ct))?.Title;
 }

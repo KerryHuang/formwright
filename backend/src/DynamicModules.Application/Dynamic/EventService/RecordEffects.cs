@@ -1,9 +1,6 @@
-using DynamicModules.Domain.Authorization;
 using DynamicModules.Application.Common;
-using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
-using DynamicModules.Domain.Entities.Dynamic;
-using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using MediatR;
@@ -20,37 +17,29 @@ public record RecordEffectsResponse(IReadOnlyList<EffectItem> Items, int HiddenC
 /// <summary>這筆記錄產生了哪些連動記錄（設計 §11.2）。</summary>
 public record GetRecordEffectsRequest(long Id) : IRequest<ServiceResult>;
 
-public class GetRecordEffectsHandler(
-    IModuleRepository modules, IRecordRepository records, IEventFactRepository facts, ILedgerRepository ledgers, IDynamicAccessGuard guard)
+public class GetRecordEffectsHandler(IRecordGate gate, IEventFactRepository facts, ILedgerRepository ledgers)
     : IRequestHandler<GetRecordEffectsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordEffectsRequest request, CancellationToken ct)
     {
         // 看不到這筆就和不存在相同（#15）
-        if (await RecordReadGate.ReadAsync(request.Id, records, modules, guard, ct) is not { } seen) return RecordReadGate.NotFound();
-        var (record, module, perms) = seen;
+        if (await gate.FindAsync(request.Id, ct) is not { } record) return RecordReadGate.NotFound();
 
         var items = new List<EffectItem>();
         var hidden = 0;
-        var access = new Dictionary<long, (Module Module, EffectivePermissions? Perms)>();
-        foreach (var fact in await facts.ListBySourceAsync(record.Id, ct))
+        var produced = await facts.ListBySourceAsync(record.Id, ct);
+        var targets = await gate.FindManyAsync(produced.Select(f => f.TargetRecordId).ToList(), ct);
+        foreach (var fact in produced)
         {
-            // 第一次讀取只用來定位所屬模組；標題只採範圍判斷那一次查詢讀到的（#539）
-            var located = await records.GetAsync(fact.TargetRecordId, ct);
-            if (located is null) continue;
-            if (!access.TryGetValue(located.ModuleId, out var entry))
-            {
-                var m = (await modules.GetByIdAsync(located.ModuleId, includeChildren: true, ct))!;
-                access[located.ModuleId] = entry = (m, (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions);
-            }
-            if (entry.Perms is not { } p || await records.ReadInScopeAsync(p, located, ct) is not { } target)
+            if (!targets.TryGetValue(fact.TargetRecordId, out var target)) continue;   // 已刪除
+            if (target is null)
             {
                 hidden++;
                 continue;
             }
             var kind = await ledgers.FindReversalByAsync(target.Id, ct) is null ? "create" : "reverse";
-            items.Add(new EffectItem(fact.EventKey, fact.EffectCode, kind, entry.Module.Key, entry.Module.NameI18n,
-                target.Id, entry.Module.TitleVisibleTo(p) ? target.Title : null, fact.CreatedTime));
+            var module = target.View.Module;
+            items.Add(new EffectItem(fact.EventKey, fact.EffectCode, kind, module.Key, module.NameI18n, target.Id, target.Title, fact.CreatedTime));
         }
         return ServiceResult.Success(new RecordEffectsResponse(items, hidden));
     }
