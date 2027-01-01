@@ -3,6 +3,7 @@ import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useSentFrom } from 'src/components/framework/useDialogScope';
 import { joinList } from 'src/i18n/translate';
 import { useSaveConversionMutation } from 'src/application/dynamic/queries/conversions-queries';
 import { useModuleDetail, useModules } from 'src/application/dynamic/queries/modules-queries';
@@ -138,15 +139,17 @@ const clearLineTargetFields = () => Object.assign(form, { sourceLineFieldId: nul
 // ---- save ----
 const save = useSaveConversionMutation();
 const body = computed(() => buildConversion(form));
+const sentFrom = useSentFrom(() => props.modelValue);
 async function submit() {
   if (!(await nameInput.value?.validate()) || !body.value) return;
   error.value = null;
+  const here = sentFrom();
   save.mutate({ conversion: body.value, isNew: !isEdit.value }, {
-    onSuccess: () => { emit('update:modelValue', false); $q.notify({ type: 'positive', message: t('docflow.conversion.saved') }); },
+    onSuccess: () => { if (here()) emit('update:modelValue', false); $q.notify({ type: 'positive', message: t('docflow.conversion.saved') }); },
     onError: (e) => {
       const err = e as unknown as ApiError;
-      error.value = err;
-      if (!Object.keys(err.errors ?? {}).length) notifyError(err, t('designer.saveFailed'));
+      if (here()) error.value = err;
+      if (!here() || !Object.keys(err.errors ?? {}).length) notifyError(err, t('designer.saveFailed'));
     },
   });
 }
@@ -162,7 +165,8 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
   <q-dialog :model-value="modelValue" persistent @update:model-value="(v) => emit('update:modelValue', v)">
     <q-card style="width: 640px; max-width: 95vw">
       <q-card-section class="text-h6">{{ isEdit ? t('docflow.conversion.edit') : t('docflow.conversion.create') }}</q-card-section>
-      <q-card-section class="q-gutter-md scroll" style="max-height: 70vh">
+      <!-- key：依賴的模組被拒就重掛，QSelect 才不會從自己的快取拿回先前的名稱（#634） -->
+      <q-card-section :key="[modules, source, target, lineSource, lineTarget, workflow].map((q) => q.losses.value).join()" class="q-gutter-md scroll" style="max-height: 70vh">
         <q-input
           v-model="form.key" :label="t('docflow.conversion.key')" :hint="t('docflow.conversion.keyHint')" :readonly="isEdit" outlined dense
           data-testid="conversion-key" :error="!!keyError || undefined" :error-message="keyError"

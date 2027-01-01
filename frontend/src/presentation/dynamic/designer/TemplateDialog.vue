@@ -16,6 +16,7 @@ import { check, uncheck } from 'src/presentation/dynamic/designer/template-selec
 import type { TemplateFieldSummary, TemplateSummary } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 const open = defineModel<boolean>({ required: true });
 const { t, locale } = useI18n();
@@ -41,6 +42,8 @@ const messages = ref<string[]>([]);
 const flat = computed<TemplateFieldSummary[]>(() =>
   (picked.value?.modules ?? []).flatMap((m) => m.fields.map((f) => ({ ...f, code: `${m.code}.${f.code}` }))));
 
+// 範本清單被拒：選好的範本連同內容一起收掉；送出中的結果改用通知說
+useDialogScope({ denied: () => templates.losses.value }, () => { picked.value = null; messages.value = []; });
 watch(open, (v) => { if (!v) { closed++; picked.value = null; } }, { flush: 'sync' });
 
 function pick(tpl: TemplateSummary) {

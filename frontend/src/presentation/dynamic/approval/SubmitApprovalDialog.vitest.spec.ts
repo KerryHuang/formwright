@@ -248,8 +248,11 @@ describe('SubmitApprovalDialog', () => {
     qc.setDefaultOptions({ queries: { retry: false } });
     for (const status of [403, 500]) {
       o.previewFail = new HttpFail(status, { message: 'x' });
-      void qc.refetchQueries({ queryKey: ['approval-preview'] });
-      await vi.waitFor(() => expect(body().querySelector('[data-testid="preview-error"]')).not.toBeNull(), { timeout: 8000 });
+      await qc.refetchQueries({ queryKey: ['approval-preview'] });
+      await flushPromises();
+      const query = qc.getQueryCache().find({ queryKey: ['approval-preview'], exact: false })!;
+      expect((query.state.error as { status?: number } | null)?.status).toBe(status); // 這一輪真的失敗，不是上一輪留下的錯誤
+      expect(body().querySelector('[data-testid="preview-error"]')).not.toBeNull();
       expect(body().textContent).not.toContain('王主管');
       expect(sendBtn().disabled).toBe(true);
     }

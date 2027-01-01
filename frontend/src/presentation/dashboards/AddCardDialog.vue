@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useReports } from 'src/application/dynamic/queries/reports-queries';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ReportViz } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -15,10 +16,20 @@ const reportId = ref<number | null>(null);
 const viz = ref<ReportViz>('bar');
 const VIZS: ReportViz[] = ['table', 'indicator', 'line', 'bar', 'donut'];
 
+/** 只有名單上還看得到的報表能加；名單被拒就清掉已選的，恢復後要重選（#634）。 */
+const picked = computed(() => reports.data.value?.find((r) => r.id === reportId.value));
+useDialogScope({ denied: () => reports.forbidden.value }, () => { reportId.value = null; });
+
 watch(() => props.open, (o) => { if (o) { reportId.value = null; viz.value = 'bar'; } });
 async function pick(id: number) {
   reportId.value = id;
-  try { viz.value = (await dynamicApi.getReport(id)).definition.viz; } catch { /* 預設呈現方式只是便利，取不到就維持目前的選擇 */ }
+  try {
+    const report = await dynamicApi.getReport(id);
+    if (reportId.value === id) viz.value = report.definition.viz;
+  } catch { /* 預設呈現方式只是便利，取不到就維持目前的選擇 */ }
+}
+function confirm() {
+  if (picked.value) emit('add', picked.value.id, viz.value);
 }
 </script>
 
@@ -42,7 +53,7 @@ async function pick(id: number) {
           </q-item>
         </q-list>
       </q-card-section>
-      <q-card-section v-if="reportId !== null">
+      <q-card-section v-if="picked">
         <q-select
           v-model="viz" :options="VIZS" :option-label="(v: string) => t(`reports.designer.vizName.${v}`)" emit-value map-options
           outlined dense :label="t('dashboards.options.viz')" data-testid="add-viz"
@@ -50,7 +61,7 @@ async function pick(id: number) {
       </q-card-section>
       <q-card-actions align="right">
         <q-btn flat :label="t('reports.cancel')" data-testid="add-cancel" @click="emit('close')" />
-        <q-btn color="primary" :label="t('dashboards.add.confirm')" :disable="reportId === null" data-testid="add-confirm" @click="emit('add', reportId!, viz)" />
+        <q-btn color="primary" :label="t('dashboards.add.confirm')" :disable="!picked" data-testid="add-confirm" @click="confirm" />
       </q-card-actions>
     </q-card>
   </q-dialog>

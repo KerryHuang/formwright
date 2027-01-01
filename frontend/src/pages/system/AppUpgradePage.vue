@@ -9,6 +9,7 @@ import { useQuasar } from 'quasar';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useAppUpgradePreview, useApplyAppUpgrade, useApps } from 'src/application/dynamic/queries/apps-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import DeniedField from 'src/components/framework/DeniedField.vue';
 import { useDialogScope } from 'src/components/framework/useDialogScope';
 import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFillDialog.vue';
 import { useAppExport } from 'src/presentation/dynamic/upgrade/use-app-export';
@@ -204,7 +205,7 @@ const headerTitle = computed(() => {
 const applyErrors = ref<{ label: string; messages: string[] }[]>([]);
 watch(() => data.value?.token, () => { applyErrors.value = []; });
 async function apply() {
-  if (!data.value) return;
+  if (!data.value || groupsDenied.value) return;
   applyErrors.value = [];
   const here = dialogs.mark();
   const title = name(data.value.name);
@@ -266,7 +267,10 @@ const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
   done.value = null;
 });
 // 對應群組要讀得到群組名單；被拒時不能改選，已改選的也沒辦法再核對，所以有群組要對應就先不讓套用
-const groupsDenied = computed(() => adminGroups.forbidden.value && sections.value.some((s) => s.pendingGroups.length));
+const groupsDenied = computed(() => adminGroups.forbidden.value && !!data.value && [data.value, ...data.value.masters].some((x) => x.groups.length > 0));
+useDialogScope({ denied: () => groupsDenied.value }, () => { confirming.value = false; });
+// 完整內容的框裡可能有群組名稱
+useDialogScope({ denied: () => adminGroups.forbidden.value }, () => { viewing.value = null; });
 </script>
 
 <template>
@@ -313,7 +317,8 @@ const groupsDenied = computed(() => adminGroups.forbidden.value && sections.valu
             <div class="col-12 col-sm-5 text-body2">
               {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>{{ t('tasks.colon') }}{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
             </div>
-            <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :disable="adminGroups.forbidden.value" :model-value="choiceValue(g.choice)"
+            <DeniedField v-if="adminGroups.forbidden.value" class="col-12 col-sm-7" :aria-label="g.code" />
+            <q-select v-else class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="choiceValue(g.choice)"
               :aria-label="g.code" data-testid="upgrade-group-choice" @update:model-value="(v: string) => choose(null, g.code, v)" />
           </div>
         </div>
@@ -335,7 +340,8 @@ const groupsDenied = computed(() => adminGroups.forbidden.value && sections.valu
               <div class="col-12 col-sm-5 text-body2">
                 {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>{{ t('tasks.colon') }}{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
               </div>
-              <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :disable="adminGroups.forbidden.value" :model-value="choiceValue(g.choice)"
+              <DeniedField v-if="adminGroups.forbidden.value" class="col-12 col-sm-7" :aria-label="`${name(g.name)} (${g.code})`" />
+              <q-select v-else class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="choiceValue(g.choice)"
                 :aria-label="`${name(g.name)} (${g.code})`" data-testid="upgrade-master-group-choice"
                 @update:model-value="(v: string) => choose(s.master, g.code, v)" />
             </div>
@@ -423,7 +429,7 @@ const groupsDenied = computed(() => adminGroups.forbidden.value && sections.valu
           </q-card-section>
           <q-card-actions align="right">
             <q-btn flat no-caps :label="t('apps.upgrade.close')" v-close-popup />
-            <q-btn color="primary" unelevated no-caps :label="t('apps.upgrade.apply')" :loading="applying.isPending.value"
+            <q-btn color="primary" unelevated no-caps :label="t('apps.upgrade.apply')" :disable="groupsDenied" :loading="applying.isPending.value"
               data-testid="upgrade-confirm-ok" @click="apply" />
           </q-card-actions>
         </q-card>

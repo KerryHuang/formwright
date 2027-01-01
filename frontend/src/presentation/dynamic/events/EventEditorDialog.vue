@@ -3,6 +3,7 @@ import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useSentFrom } from 'src/components/framework/useDialogScope';
 import { useEvents, useHiddenFieldIds, useSaveEventMutation } from 'src/application/dynamic/queries/events-queries';
 import { useModules } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
@@ -95,20 +96,22 @@ const body = computed(() => buildEvent(form, props.module.key, originalName.valu
 // 看實際送出的 payload：常值旗標、沖銷附帶的 set 送出時不帶旗標，不擋
 const blockedByConsent = computed(() => consentLocked.value && usesAllowHiddenSource(body.value));
 const incomplete = computed(() => form.effects.some((e) => !e.custom && e.set.some((s) => !setIsComplete(s))));
+const sentFrom = useSentFrom(() => props.modelValue);
 async function submit() {
   if (!(await nameInput.value?.validate()) || !body.value) return;
   error.value = null;
+  const here = sentFrom();
   save.mutate({ event: body.value, isNew: !isEdit.value }, {
     onSuccess: (saved) => {
-      emit('update:modelValue', false);
+      if (here()) emit('update:modelValue', false);
       const warnings = saved.warnings ?? [];
       $q.notify({ type: warnings.length ? 'warning' : 'positive', message: t(warnings.length ? 'events.warnings' : 'events.saved') });
       for (const message of warnings) $q.notify({ type: 'warning', message });
     },
     onError: (e) => {
       const err = e as unknown as ApiError;
-      error.value = err;
-      if (!Object.keys(err.errors ?? {}).length) notifyError(err, t('designer.saveFailed'));
+      if (here()) error.value = err;
+      if (!here() || !Object.keys(err.errors ?? {}).length) notifyError(err, t('designer.saveFailed'));
     },
   });
 }
@@ -196,8 +199,9 @@ const joined = (lines: string[]) => joinList(lines) || undefined;
       </div>
       <div v-if="maxEffects !== undefined" class="text-caption text-muted">{{ t('events.effectsHint', { max: maxEffects }) }}</div>
       <div v-if="!form.effects.length" class="text-muted">{{ t('events.noEffects') }}</div>
+      <!-- key：依賴的模組被拒就重掛，QSelect 才不會從自己的快取拿回先前的名稱（#634） -->
       <EventEffectEditor
-        v-for="(effect, i) in form.effects" :key="i" :model-value="effect" :index="i" :source-module="module" :modules="modules.data.value ?? []"
+        v-for="(effect, i) in form.effects" :key="`${i}:${modules.losses.value}`" :model-value="effect" :index="i" :source-module="module" :modules="modules.data.value ?? []"
         :events="savedEvents" :hidden-header="hiddenHeader" :errors="errors.effects.get(i)" :consent-locked="consentLocked"
         @update:model-value="(e) => setEffect(i, e)" @remove="removeEffect(i)"
       />

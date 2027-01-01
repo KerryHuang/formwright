@@ -2,6 +2,7 @@
 import { useQuasar, type QSelect } from 'quasar';
 import { computed, nextTick, reactive, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useSentFrom } from 'src/components/framework/useDialogScope';
 import { useAnnotationEligibility, useDesignerMutation, useModuleDetail, useModules, useRollupSources } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useEntities } from 'src/application/dynamic/queries/relation-queries';
@@ -401,10 +402,10 @@ function buildConfig(): FieldConfig {
 }
 
 const SHOWN = ['Label', 'Config.EditableAfterBooking', 'Config.MaxLength', 'Config.Scale', 'Config.DefaultValue', 'Config.DefaultToday', 'Config.ParentDefaultFieldId', 'Config.Formula', 'Config.ResultType', 'Config.Format', 'Config.RefTarget', 'Config.OnDelete', 'Config.Rollup', 'Config.Relation', 'Config.Scope', 'Config.Fill', 'Config.ParentFilter'];
-const onError = (e: unknown) => {
+const onError = (e: unknown, here: () => boolean) => {
   const err = e as ApiError;
-  error.value = err;
-  notifyApiError((o) => $q.notify(o), err, SHOWN, t('designer.saveFailed'));
+  if (here()) error.value = err;
+  notifyApiError((o) => $q.notify(o), err, here() ? SHOWN : [], t('designer.saveFailed'));
 };
 
 // menu: a new detail field turns this module into a detail, which the sidebar no longer lists
@@ -430,19 +431,21 @@ function notifyPreserved(f?: DesignerField) {
   if (n) $q.notify({ type: 'warning', message: t('designer.field.preservedRecords', { n }), timeout: 8000, multiLine: true });
 }
 
+const sentFrom = useSentFrom(() => props.modelValue);
 async function submit() {
   if (!(await labelInput.value?.validate())) return;
   error.value = null;
+  const here = sentFrom();
   if (isEdit.value) {
     update.mutate(undefined, {
       onSuccess: (f) => {
         notifyPreserved(f);
-        emit('update:modelValue', false);
+        if (here()) emit('update:modelValue', false);
       },
-      onError,
+      onError: (e) => onError(e, here),
     });
   }
-  else create.mutate(undefined, { onSuccess: (f) => { notifyPreserved(f); emit('created', f); }, onError });
+  else create.mutate(undefined, { onSuccess: (f) => { notifyPreserved(f); if (here()) emit('created', f); }, onError: (e) => onError(e, here) });
 }
 const saving = computed(() => create.isPending.value || update.isPending.value);
 </script>
@@ -451,7 +454,11 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
   <q-dialog :model-value="modelValue" persistent @update:model-value="(v) => emit('update:modelValue', v)">
     <q-card style="min-width: 560px; max-width: 90vw">
       <q-card-section class="text-h6">{{ isEdit ? t('designer.editField') : t('designer.addField') }}</q-card-section>
-      <q-card-section class="q-gutter-md scroll" style="max-height: 70vh">
+      <!-- key：依賴的模組被拒就重掛，QSelect 才不會從自己的快取拿回先前的名稱（#634） -->
+      <q-card-section
+        :key="[headerDetail, sourcesQuery, sourceDetail, modulesQuery, entitiesQuery, fillTargetDetail].map((q) => q.losses.value).join()" class="q-gutter-md scroll"
+        style="max-height: 70vh"
+      >
         <I18nTextInput ref="labelInput" v-model="form.label" :original="originalLabel" :label="t('designer.fieldLabel')" :error="errorFor(error, 'Label')" />
 
         <div data-testid="type-select">

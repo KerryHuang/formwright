@@ -19,6 +19,8 @@ const props = defineProps<{
   reference?: ReferenceInfo;
   /** 已知的標題（鍵為值的字串）；還沒開過挑選視窗時，已存的值靠這個顯示標題。 */
   knownTitles?: Record<string, string>;
+  /** 查過、確定看不到的值（鍵為值的字串）：優先於這裡自己記住的名稱（#634）。 */
+  unreadable?: Record<string, 'missing' | 'restricted'>;
   multiple?: boolean;
   label?: string;
   error?: string;
@@ -67,7 +69,13 @@ watch(items, (list) => list.forEach((i) => titles.value.set(i.key, i.title)));
 
 const toValue = (key: string): Key => (props.valueKind === 'number' ? Number(key) : key);
 const current = computed<Key[]>(() => [props.modelValue ?? []].flat());
-const titleOf = (v: Key) => titles.value.get(String(v)) ?? props.knownTitles?.[String(v)] ?? String(v);
+// 候選清單被拒、或確定那一筆看不到，先前瀏覽或挑選時記住的名稱就不能再用
+watch(forbidden, (no) => { if (no) titles.value.clear(); }, { flush: 'sync' });
+const titleOf = (v: Key) => {
+  const state = props.unreadable?.[String(v)];
+  if (state) return t(`dynamic.reference.${state}`);
+  return titles.value.get(String(v)) ?? props.knownTitles?.[String(v)] ?? (forbidden.value ? t('dynamic.reference.restricted') : String(v));
+};
 const display = computed(() => {
   if (props.multiple) return joinList(current.value.map(titleOf));
   const v = current.value[0];

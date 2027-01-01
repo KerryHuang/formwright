@@ -15,7 +15,8 @@ import MasterNotAppliedList from 'src/presentation/dynamic/apps/MasterNotApplied
 import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
 import { useAppActions } from 'src/presentation/dynamic/apps/use-app-actions';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { useDialogScope } from 'src/components/framework/useDialogScope';
+import DeniedField from 'src/components/framework/DeniedField.vue';
+import { useDialogScope, useSentFrom } from 'src/components/framework/useDialogScope';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { AppInfo, AppPackageSummary, ApprovalSubstitution, GroupMap, GroupSuggestion, MasterNotApplied, OpenAppBody, OpenPreview } from 'src/services/api/dynamic-api';
 import { isForbidden } from 'src/services/api/http';
@@ -108,11 +109,12 @@ function choose(master: string | null, code: string, value: string) {
 const openBody = computed<OpenAppBody>(() => (result.value ? bodyOf(result.value) : { groupMap: {}, locale: locale.value }));
 const masterGroups = computed(() => (result.value?.masters ?? []).filter((m) => m.action === 'open' && m.groups.length));
 
+const sentOpen = useSentFrom(() => opening.value);
 function startOpen(p: AppPackageSummary) {
   opening.value = p;
   result.value = null;
   chosen.value = { groupMap: {}, masters: {} };
-  const here = dialogs.mark();
+  const here = sentOpen();
   const failed = (e: unknown) => { if (here()) opening.value = null; fail(e, t('apps.previewFailed')); };
   // 第一次不帶對應只為取得建議；警告要以「套用建議後」的結果為準，所以再預覽一次
   preview.mutate({ id: p.id, body: { locale: locale.value } }, {
@@ -147,8 +149,8 @@ const done = ref<{ name: string; substitutions: ApprovalSubstitution[]; notAppli
 const closeOpen = () => { opening.value = null; done.value = null; };
 function confirmOpen() {
   const p = opening.value;
-  if (!p) return;
-  const here = dialogs.mark();
+  if (!p || groupsDenied.value) return;
+  const here = sentOpen();
   openApp.mutate({ id: p.id, body: openBody.value }, {
     onSuccess: (r) => {
       const [substitutions, notApplied] = [r.approvalSubstitutions ?? [], r.masterNotApplied ?? []];
@@ -164,7 +166,7 @@ function confirmOpen() {
 const closing = ref<AppInfo | null>(null);
 const deleting = ref<AppInfo | null>(null);
 
-const dialogs = useDialogScope({ denied: () => forbidden.value }, () => {
+useDialogScope({ denied: () => forbidden.value }, () => {
   closeOpen();
   result.value = null;
   closing.value = null;
@@ -260,7 +262,8 @@ const groupsDenied = computed(() => adminGroups.forbidden.value && (!!result.val
             <div v-if="result.groups.length" class="q-mb-sm" data-testid="open-groups">
               <div v-for="g in result.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs" data-testid="open-group">
                 <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
-                <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :disable="adminGroups.forbidden.value" :model-value="currentChoice(g, null)"
+                <DeniedField v-if="adminGroups.forbidden.value" class="col-12 col-sm-7" :aria-label="`${name(g.name)} (${g.code})`" />
+                <q-select v-else class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, null)"
                   :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-group-choice" @update:model-value="(v: string) => choose(null, g.code, v)" />
                 <div v-if="skipHint(g)" class="col-12 text-caption text-warning">
                   <a href="#" class="text-warning" data-testid="open-skip-hint" @click.prevent="scrollToSubst">{{ t('apps.subst.hint', { n: skipHint(g) }) }}</a>
@@ -271,7 +274,8 @@ const groupsDenied = computed(() => adminGroups.forbidden.value && (!!result.val
               <div class="text-caption text-muted">{{ t('apps.masterGroups', { name: name(m.name) }) }}</div>
               <div v-for="g in m.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs" data-testid="open-group">
                 <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
-                <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :disable="adminGroups.forbidden.value" :model-value="currentChoice(g, m.id)"
+                <DeniedField v-if="adminGroups.forbidden.value" class="col-12 col-sm-7" :aria-label="`${name(g.name)} (${g.code})`" />
+                <q-select v-else class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, m.id)"
                   :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-master-group-choice" @update:model-value="(v: string) => choose(m.id, g.code, v)" />
               </div>
             </div>

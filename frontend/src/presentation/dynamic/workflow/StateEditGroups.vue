@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
+import DeniedField from 'src/components/framework/DeniedField.vue';
 
 /**
  * 狀態的可修改群組（gr1 K-01）：「有修改權限的人」（沒有清單）或「只有這些群組」（群組多選，同轉移的群組多選）。
@@ -12,6 +13,8 @@ const props = defineProps<{
   optionId: number;
   modelValue: number[] | undefined;
   groupOptions: { value: number; label: string }[];
+  /** 群組名單被拒：已選的只說沒有權限，不顯示名稱。 */
+  groupsDenied?: boolean;
   disable: boolean;
   readOnlyState: boolean;
 }>();
@@ -35,8 +38,9 @@ const setMode = (v: 'anyone' | 'groups') => emit('update:modelValue', v === 'gro
         :disable="disable || readOnlyState" emit-value map-options outlined dense :data-testid="`state-edit-mode-${optionId}`"
         @update:model-value="setMode"
       />
+      <DeniedField v-if="mode === 'groups' && groupsDenied" class="col-12 col-sm-8" :label="t('docflow.workflow.editGroups.groups')" />
       <q-select
-        v-if="mode === 'groups'" class="col-12 col-sm-8" :model-value="modelValue" :options="sel.filterBy(groupOptions)"
+        v-else-if="mode === 'groups'" class="col-12 col-sm-8" :model-value="modelValue" :options="sel.filterBy(groupOptions)"
         :label="t('docflow.workflow.editGroups.groups')" :disable="disable || readOnlyState"
         multiple use-chips emit-value map-options outlined dense use-input input-debounce="0" :data-testid="`state-edit-group-ids-${optionId}`"
         @filter="sel.onFilter" @popup-hide="sel.reset" @update:model-value="(v: number[] | null) => emit('update:modelValue', v ?? [])"

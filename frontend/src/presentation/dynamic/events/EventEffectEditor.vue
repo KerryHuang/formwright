@@ -107,7 +107,8 @@ const argsText = computed(() => (e.value.custom?.args === undefined ? '' : JSON.
       />
     </div>
 
-    <div v-else class="column q-gutter-y-md">
+    <!-- key：依賴的模組被拒就重掛，QSelect 才不會從自己的快取拿回先前的名稱（#634） -->
+    <div v-else :key="`${target.losses.value}:${eachModule.losses.value}`" class="column q-gutter-y-md">
       <div class="row q-col-gutter-sm items-start">
         <div class="col-12 col-sm-5">
           <q-input

@@ -49,6 +49,7 @@ const hiddenBlocked = computed(() => loaded.value && state.hasHidden);
 
 const modules = useReportCatalogModules(locale);
 const datasets = useReportDatasets(locale);
+const sourcesDenied = computed(() => (state.dataset === 'module' ? modules : datasets).forbidden.value);
 const catalogQuery = useSourceCatalog(computed(() => state.dataset), computed(() => state.mainModuleKey), locale);
 const catalog = computed(() => catalogQuery.data.value ?? null);
 const unavailable = computed(() => (catalog.value ? unavailableRefs(state, catalog.value) : unavailableRefs(state, { fields: [], via: [], children: [] })));
@@ -112,7 +113,7 @@ function doSave() {
         <div v-if="unavailable.any" class="text-negative q-mb-md" data-testid="designer-unavailable">{{ t('reports.designer.unavailableBanner') }}</div>
         <div v-if="catalogQuery.isError.value" class="text-negative q-mb-md" data-testid="catalog-error">{{ t('reports.designer.catalogFailed') }}</div>
 
-        <StepSource v-if="step === 0" :state="state" :modules="modules.data.value ?? []" :datasets="datasets.data.value ?? []" :catalog="catalog" :unavailable="unavailable" />
+        <StepSource v-if="step === 0" :state="state" :modules="modules.data.value ?? []" :datasets="datasets.data.value ?? []" :denied="sourcesDenied" :catalog="catalog" :unavailable="unavailable" />
         <template v-else-if="catalog">
           <StepFields v-if="step === 1" :state="state" :catalog="catalog" :unavailable="unavailable" />
           <StepFilters v-else-if="step === 2" :state="state" :catalog="catalog" :unavailable="unavailable" />

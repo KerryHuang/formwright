@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import DeniedField from 'src/components/framework/DeniedField.vue';
 import type { CatalogModule, ModuleCatalog, ReportDatasetItem } from 'src/domain/dynamic/report-types';
 import { hasContent, setChild, setSource, type DesignerState, type Unavailable } from './designer-state';
 
 const props = defineProps<{
   state: DesignerState; modules: CatalogModule[]; datasets: ReportDatasetItem[]; catalog: ModuleCatalog | null; unavailable: Unavailable;
+  /** 目前選的那一種來源的名單被拒：不能改選，也不顯示先前的名稱。 */
+  denied?: boolean;
 }>();
 const { t } = useI18n();
 const s = props.state;
@@ -51,8 +54,9 @@ function pickChild(v: string) {
 
 <template>
   <div class="column q-gutter-y-md" data-testid="designer-step-0">
+    <DeniedField v-if="denied" :label="t('reports.designer.source')" />
     <q-select
-      dense outlined emit-value map-options :label="t('reports.designer.source')" :options="sourceOptions"
+      v-else dense outlined emit-value map-options :label="t('reports.designer.source')" :options="sourceOptions"
       :model-value="sourceValue" data-testid="main-module" @update:model-value="pickSource"
     >
       <template #option="scope">

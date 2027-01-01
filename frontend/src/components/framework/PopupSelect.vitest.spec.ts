@@ -45,6 +45,35 @@ describe('PopupSelect', () => {
     w.unmount();
   });
 
+  it.each([['單選', false, 1], ['多選', true, [1, 2]]])('#634：%s挑好之後候選清單被拒，先前記住的名稱不再顯示；之後 500 也一樣，恢復後才有', async (_how, multiple, value) => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mountSelect({ modelValue: value, multiple }, queryClient);
+    const shown = () => (w.get('input').element as HTMLInputElement).value + w.text() + dialogText();
+    await openDialog(w);
+    expect(shown()).toContain('嵐岳精密');
+    for (const status of [403, 500]) {
+      light.mockRejectedValueOnce({ status });
+      await queryClient.refetchQueries();
+      await flushPromises();
+      expect(shown()).not.toContain('嵐岳精密');
+    }
+    await queryClient.refetchQueries();
+    await flushPromises();
+    expect(shown()).toContain('嵐岳精密');
+    w.unmount();
+  });
+
+  it('#634：上層說這一筆看不到時，優先於自己記住的名稱', async () => {
+    const w = mountSelect({ modelValue: [1, 2], multiple: true });
+    await openDialog(w);
+    const value = () => (w.get('input').element as HTMLInputElement).value;
+    expect(value()).toContain('嵐岳精密');
+    await w.setProps({ unreadable: { 1: 'restricted' } });
+    expect(value()).not.toContain('嵐岳精密');
+    expect(value()).toContain('恆川機械');
+    w.unmount();
+  });
+
   it('keyword triggers search after debounce', async () => {
     const w = mountSelect();
     await openDialog(w);

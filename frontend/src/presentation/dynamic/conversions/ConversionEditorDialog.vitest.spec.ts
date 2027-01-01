@@ -91,6 +91,23 @@ describe('ConversionEditorDialog 明細條件（pb1 D-12）', () => {
   });
   afterEach(() => { document.body.innerHTML = ''; });
 
+  it.each([['成功', null], ['失敗', { status: 400, errors: { key: ['代號重複'] } }]])('#634：儲存%s晚到，框已經關掉再開，不關掉新的、不把錯誤寫進去', async (_how, error) => {
+    let finish: () => void = () => undefined;
+    api.updateConversion.mockImplementationOnce((_k, c) => new Promise((resolve, reject) => { finish = () => (error ? reject(error) : resolve(c)); }));
+    const c = conversion();
+    const w = await mountDialog(c);
+    await save();
+    expect(api.updateConversion).toHaveBeenCalled();
+    await w.setProps({ modelValue: false });
+    await w.setProps({ modelValue: true, conversion: c });
+    finish();
+    await flushPromises();
+    await flushPromises();
+    expect(w.emitted('update:modelValue')).toBeUndefined();
+    expect(w.text() + document.body.querySelector('.q-dialog')!.textContent).not.toContain('代號重複');
+    w.unmount();
+  });
+
   it('ConversionEditorDialog: 未改條件時存檔保留既有 where', async () => {
     const c = conversion({ viaFieldId: 31, fieldId: 41, optionIds: [1] });
     const w = await mountDialog(c);

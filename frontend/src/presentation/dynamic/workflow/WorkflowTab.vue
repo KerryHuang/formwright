@@ -17,6 +17,7 @@ import {
 import { fieldOptions } from 'src/presentation/dynamic/designer/field-options';
 import type { ApiError } from 'src/services/api/http';
 import { useDialogScope } from 'src/components/framework/useDialogScope';
+import DeniedField from 'src/components/framework/DeniedField.vue';
 
 const props = defineProps<{ module: ModuleDetail }>();
 const emit = defineEmits<{ 'open-flows': [toOptionId: number] }>();
@@ -305,7 +306,7 @@ useDialogScope({ denied: () => query.forbidden.value }, () => { confirmingTransi
             <tr v-if="isIncluded(o.value)" :data-testid="`state-edit-row-${o.value}`">
               <td colspan="8">
                 <StateEditGroups
-                  :option-id="o.value" :model-value="editGroupsOf(o.value)" :group-options="groupOptions" :disable="readonly" :read-only-state="isReadOnly(o.value)"
+                  :option-id="o.value" :model-value="editGroupsOf(o.value)" :group-options="groupOptions" :groups-denied="groups.forbidden.value" :disable="readonly" :read-only-state="isReadOnly(o.value)"
                   @update:model-value="(v: number[] | null) => edit(setStateEditGroups(draft!, o.value, v))"
                 />
               </td>
@@ -363,7 +364,7 @@ useDialogScope({ denied: () => query.forbidden.value }, () => { confirmingTransi
               />
             </div>
             <StateEditGroups
-              v-if="isIncluded(o.value)" class="q-mt-xs" :option-id="o.value" :model-value="editGroupsOf(o.value)" :group-options="groupOptions" :disable="readonly"
+              v-if="isIncluded(o.value)" class="q-mt-xs" :option-id="o.value" :model-value="editGroupsOf(o.value)" :group-options="groupOptions" :groups-denied="groups.forbidden.value" :disable="readonly"
               :read-only-state="isReadOnly(o.value)" @update:model-value="(v: number[] | null) => edit(setStateEditGroups(draft!, o.value, v))"
             />
             <div v-if="isIncluded(o.value) && editableReason(o.value)" class="text-caption text-muted" :data-testid="`state-editable-reason-${o.value}`">{{ editableReason(o.value) }}</div>
@@ -416,8 +417,9 @@ useDialogScope({ denied: () => query.forbidden.value }, () => { confirmingTransi
               >
                 <template #no-option><SelectNoOption /></template>
               </q-select>
+              <DeniedField v-if="groups.forbidden.value" class="col-12 col-md-4" :label="t('docflow.workflow.groups')" />
               <q-select
-                class="col-12 col-md-4" :model-value="tr.groupIds" :options="groupSel.filterBy(groupOptions)" :label="t('docflow.workflow.groups')"
+                v-else class="col-12 col-md-4" :model-value="tr.groupIds" :options="groupSel.filterBy(groupOptions)" :label="t('docflow.workflow.groups')"
                 :hint="tr.groupIds.length ? undefined : t('docflow.workflow.anyoneWithEdit')" :disable="readonly || !!tr.auto"
                 multiple use-chips emit-value map-options outlined dense use-input input-debounce="0" :data-testid="`transition-groups-${i}`"
                 @filter="groupSel.onFilter" @popup-hide="groupSel.reset" @update:model-value="(v: number[]) => setTransition(i, { groupIds: v })"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
-import { computed, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useApprovalPreview, useSubmitApproval } from 'src/application/dynamic/queries/approval-queries';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
@@ -15,6 +15,8 @@ import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import type { ApiError } from 'src/services/api/http';
 import PreviewStages from './PreviewStages.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
+import { useSessionNotify } from 'src/stores/session-notices';
 
 const props = defineProps<{
   modelValue: boolean; recordId: number; moduleKey: string; to: number; toLabel: string; recordRowVersion: string;
@@ -25,6 +27,7 @@ const { t, locale } = useI18n();
 const $q = useQuasar();
 const qc = useQueryClient();
 const submit = useSubmitApproval();
+const notifyKept = useSessionNotify();
 const preview = useApprovalPreview(() => props.recordId, () => props.to, () => props.modelValue);
 const policies = useEffectivePolicies(() => props.moduleKey);
 
@@ -53,6 +56,14 @@ const options = (p: PickRequirement) => p.candidates.map((c) => ({ label: c.disp
 const pickHint = (p: PickRequirement) => (p.min === p.max ? t('approval.submit.pickExact', { n: p.min }) : t('approval.submit.pickRange', { min: p.min, max: p.max }));
 const loadError = computed(() => (preview.error.value as ApiError | null)?.message ?? (preview.error.value ? t('approval.submit.previewFailed') : ''));
 
+// 預覽這次被拒或看不到：照它選的人不能再送（#634）
+useDialogScope({ denied: () => preview.losses.value }, () => {
+  for (const k of Object.keys(picks)) delete picks[k];
+  fieldErrors.value = {};
+});
+/** 框已經收掉（換單據、簽核狀態被拒）：結果只用通知說。 */
+let left = false;
+onBeforeUnmount(() => { left = true; });
 const close = () => emit('update:modelValue', false);
 const refetchRecord = () => Promise.all([
   recheckRecord(qc, props.recordId),
@@ -67,6 +78,8 @@ async function refetchPreview() {
 }
 
 async function onSubmit() {
+  if (!canSubmit.value) return;
+  const label = props.toLabel;
   topError.value = '';
   fieldErrors.value = {};
   const required = data.value?.picks ?? [];
@@ -80,10 +93,15 @@ async function onSubmit() {
       },
     });
     idempotencyKey = newIdempotencyKey();
+    if (left) notifyKept({ type: 'positive', message: t(`approval.submit.outcome.${result.outcome}`, { state: label }) });
     emit('submitted', result.outcome);
     close();
   } catch (e) {
     const err = e as ApiError;
+    if (left) {
+      notifyKept({ type: 'negative', message: err.message ?? t('designer.saveFailed') });
+      return;
+    }
     if (err.status === 422) idempotencyKey = newIdempotencyKey(); // the key was used for other content
     if (err.status === 400 && err.errors) {
       // Only a pick the preview shows has a select to hold its message; any other key means the preview is out of date.

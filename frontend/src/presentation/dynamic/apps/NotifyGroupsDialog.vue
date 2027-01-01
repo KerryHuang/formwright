@@ -10,6 +10,7 @@ import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import type { AppIntegrationNotifyEvent } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 import LoadFailed from './LoadFailed.vue';
+import DeniedField from 'src/components/framework/DeniedField.vue';
 
 /** 調整整合事件的變更通知群組（#576）：多選，全部拿掉就是不通知任何人。 */
 const props = defineProps<{ appKey: string; code: string; event: AppIntegrationNotifyEvent }>();
@@ -89,7 +90,8 @@ async function reload(changed: boolean) {
       <q-card-section class="q-pt-none">
         <LoadFailed v-if="adminGroups.isError.value" class="q-mb-sm" :message="t('apps.detail.groupMap.groupsFailed')" :loading="adminGroups.isFetching.value"
           data-testid="integration-notify-groups-failed" @retry="adminGroups.refetch()" />
-        <q-select v-model="picked" dense outlined multiple use-chips emit-value map-options :options="options" :loading="adminGroups.isLoading.value"
+        <DeniedField v-if="adminGroups.forbidden.value" :label="t('apps.detail.integration.notify.groups')" />
+        <q-select v-else v-model="picked" dense outlined multiple use-chips emit-value map-options :options="options" :loading="adminGroups.isLoading.value"
           :label="t('apps.detail.integration.notify.groups')" :disable="busy || !adminGroups.data.value" data-testid="integration-notify-groups" />
         <div v-if="stale" class="text-warning q-mt-sm" role="alert" data-testid="integration-notify-stale">{{ t('apps.detail.integration.notify.stale') }}</div>
         <div v-if="missing.length" class="text-negative q-mt-sm" role="alert" data-testid="integration-notify-missing">{{ t('apps.detail.integration.notify.missing', { groups: joinList(missing.map((m) => m.label)) }) }}</div>

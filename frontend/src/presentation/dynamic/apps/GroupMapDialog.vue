@@ -13,6 +13,8 @@ import AppSubstitutionList from './AppSubstitutionList.vue';
 import { groupChoiceOptions, parseChoice } from './group-choice';
 import LoadFailed from './LoadFailed.vue';
 import { useNotApplied } from './not-applied';
+import DeniedField from 'src/components/framework/DeniedField.vue';
+import { useDialogScope } from 'src/components/framework/useDialogScope';
 
 /** 調整一個積木包群組的對應（階段 5 設計 §9.3）：選目標、看伺服器算的預覽、套用。只新增或放寬，原群組的權限不動。 */
 const props = defineProps<{ appKey: string; group: AppGroupMapRow }>();
@@ -56,13 +58,15 @@ async function load() {
     if (mine === seq) loading.value = false;
   }
 }
+// 群組名單被拒：選好的目標與它的預覽都是名單裡的內容，一起清掉；路上的預覽也不再採用（#634）
+useDialogScope({ denied: () => adminGroups.forbidden.value }, () => { seq++; choice.value = null; preview.value = null; loading.value = false; });
 function choose(value: string) { choice.value = value; stale.value = false; void load(); }
 function rename(value: string | number | null) { newName.value = String(value ?? ''); stale.value = false; void load(); }
 
 function submit() {
   const body = target.value;
   const p = preview.value;
-  if (!body || !p) return;
+  if (!body || !p || adminGroups.forbidden.value) return;
   stale.value = false;
   error.value = '';
   apply.mutate({ group: props.group.code, body: { ...body, token: p.token } }, {
@@ -122,7 +126,8 @@ const skippedLine = (s: GroupMapPreview['skipped'][number]) =>
       <q-card-section class="group-map-dialog__body scroll q-pt-none">
         <LoadFailed v-if="adminGroups.isError.value" class="q-mb-sm" :message="t('apps.detail.groupMap.groupsFailed')" :loading="adminGroups.isFetching.value"
           data-testid="group-map-groups-failed" @retry="adminGroups.refetch()" />
-        <q-select dense outlined emit-value map-options class="q-mb-sm" :options="options" :loading="adminGroups.isLoading.value" :model-value="choice" :label="t('apps.detail.groupMap.target')"
+        <DeniedField v-if="adminGroups.forbidden.value" class="q-mb-sm" :label="t('apps.detail.groupMap.target')" />
+        <q-select v-else dense outlined emit-value map-options class="q-mb-sm" :options="options" :loading="adminGroups.isLoading.value" :model-value="choice" :label="t('apps.detail.groupMap.target')"
           :disable="apply.isPending.value || !adminGroups.data.value" data-testid="group-map-target" @update:model-value="choose" />
         <q-input v-if="choice === 'create'" dense outlined class="q-mb-sm" debounce="400" :model-value="newName" :label="t('apps.detail.groupMap.newName')"
           :disable="apply.isPending.value" data-testid="group-map-name" @update:model-value="rename" />

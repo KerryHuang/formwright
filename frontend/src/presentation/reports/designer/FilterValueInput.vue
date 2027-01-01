@@ -61,10 +61,9 @@ const titleOf = (id: string | number) => dynamicApi.getRecord(Number(id)).then(
 const recordTitles = useQueries({
   queries: computed(() => refValues.value.map((id) => ({ queryKey: ['record-title', id], queryFn: () => titleOf(id), retry: false, staleTime: 30_000 }))),
 });
-const knownTitles = computed(() => Object.fromEntries(refValues.value.map((id, i) => {
-  const r = recordTitles.value[i]?.data;
-  return [String(id), !r ? String(id) : r.state === 'ok' ? r.title : t(`dynamic.reference.${r.state}`)];
-})));
+const answers = computed(() => refValues.value.map((id, i) => [String(id), recordTitles.value[i]?.data] as const));
+const knownTitles = computed(() => Object.fromEntries(answers.value.flatMap(([id, r]) => (r?.state === 'ok' ? [[id, r.title]] : []))));
+const unreadable = computed(() => Object.fromEntries(answers.value.flatMap(([id, r]) => (r && r.state !== 'ok' ? [[id, r.state]] : []))));
 
 // datetime-local 只認 yyyy-MM-ddTHH:mm 的營運時區牆上時間；帶偏移的值換算成營運時區（政策 locale.timeZone），沒有偏移的值本來就是牆上時間
 function toLocalInput(v: unknown): string {
@@ -92,7 +91,7 @@ const setPair = (i: 0 | 1, v: unknown) => emit('update:modelValue', i === 0 ? [s
     <div v-else-if="kind === 'reference'" class="col">
       <PopupSelect
         :model-value="(modelValue as string | number | (string | number)[] | null | undefined)" :light-url="lightUrl"
-        :value-kind="field.refKind === 'entity' ? 'string' : 'number'" :multiple="need === 'list'" :known-titles="knownTitles"
+        :value-kind="field.refKind === 'entity' ? 'string' : 'number'" :multiple="need === 'list'" :known-titles="knownTitles" :unreadable="unreadable"
         @update:model-value="emit('update:modelValue', $event)"
       />
     </div>

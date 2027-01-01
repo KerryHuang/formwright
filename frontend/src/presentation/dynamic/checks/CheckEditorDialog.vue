@@ -3,6 +3,7 @@ import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useSentFrom } from 'src/components/framework/useDialogScope';
 import { useSaveCheckMutation } from 'src/application/dynamic/queries/checks-queries';
 import { useModuleDetail } from 'src/application/dynamic/queries/modules-queries';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
@@ -78,21 +79,23 @@ const setWhere = (n: ConditionNode | undefined) => { if (n) form.where = n; else
 // ---- save ----
 const save = useSaveCheckMutation();
 const body = computed(() => buildCheck(form, props.module.key, original.value));
+const sentFrom = useSentFrom(() => props.modelValue);
 async function submit() {
   const names = await Promise.all([nameInput.value?.validate(), messageInput.value?.validate()]);
   if (names.some((ok) => !ok) || !body.value) return;
   error.value = null;
+  const here = sentFrom();
   save.mutate({ check: body.value, isNew: !isEdit.value }, {
     onSuccess: (saved) => {
-      emit('update:modelValue', false);
+      if (here()) emit('update:modelValue', false);
       $q.notify({ type: 'positive', message: t('checks.saved') });
       // e.g. "filtering was switched on for a field": a side effect the designer did not ask for
       for (const message of saved.notices ?? []) $q.notify({ type: 'info', message });
     },
     onError: (e) => {
       const err = e as unknown as ApiError;
-      error.value = err;
-      if (!Object.keys(err.errors ?? {}).length) notifyError(err, t('designer.saveFailed'));
+      if (here()) error.value = err;
+      if (!here() || !Object.keys(err.errors ?? {}).length) notifyError(err, t('designer.saveFailed'));
     },
   });
 }
@@ -194,8 +197,9 @@ const joined = (lines: string[]) => joinList(lines) || undefined;
             </q-select>
           </div>
           <div class="col-12 col-sm-6">
+            <!-- key：依賴的模組被拒就重掛，QSelect 才不會從自己的快取拿回先前的名稱（#634） -->
             <q-select
-              :model-value="form.limitField" :options="viaFieldSel.filtered.value" :label="t('checks.viaField')" :disable="form.limitVia == null"
+              :key="target.losses.value" :model-value="form.limitField" :options="viaFieldSel.filtered.value" :label="t('checks.viaField')" :disable="form.limitVia == null"
               emit-value map-options outlined dense use-input input-debounce="0" fill-input hide-selected data-testid="check-limit-via-field"
               @filter="viaFieldSel.onFilter" @popup-hide="viaFieldSel.reset" @update:model-value="(v: number) => (form.limitField = v)"
             >
